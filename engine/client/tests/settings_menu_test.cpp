@@ -1,10 +1,12 @@
 #include <engine/client/render/hd2d_post.hpp>
+#include <engine/client/settings/preview_session.hpp>
 #include <engine/client/settings/registry.hpp>
 #include <engine/client/ui/menu_registry.hpp>
 
 #include <algorithm>
 #include <array>
 #include <doctest/doctest.h>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -658,6 +660,84 @@ ui_scale_y = 10
     CHECK(client::PlanHd2dPasses(balanced, 1920u, 1080u).passes.size() == 6u);
     const client::Hd2dPostConfig classic = client::MakeHd2dPostPreset(client::Hd2dPresetId::ClassicCrisp);
     CHECK((!classic.modern_lighting && !classic.modern_shadows));
+}
+
+TEST_CASE("preview_session: compare modes, split ratio clamping, and apply-confirm close flow") {
+    ClientSettings persisted{};
+    persisted.video.bloom = 1;
+    persisted.video.color_grade = 0;
+
+    DisplayPreviewSession session;
+    session.Begin(persisted, {1280u, 720u});
+    CHECK(session.Active());
+    CHECK(session.CompareMode() == PreviewCompareMode::Off);
+    CHECK(session.SplitRatio() == doctest::Approx(kDefaultPreviewSplitRatio));
+    CHECK_FALSE(session.HasUnappliedChanges());
+    CHECK_FALSE(session.CloseConfirmPending());
+
+    // SplitScreen mode + split ratio clamping [0.05, 0.95] + NaN fallback.
+    session.SetCompareMode(PreviewCompareMode::SplitScreen);
+    CHECK(session.CompareMode() == PreviewCompareMode::SplitScreen);
+    CHECK_FALSE(session.CompareHeld());
+    CHECK_FALSE(session.SuppressesConfirmAndSearch());
+
+    session.SetSplitRatio(0.01f);
+    CHECK(session.SplitRatio() == doctest::Approx(kMinPreviewSplitRatio));
+    session.SetSplitRatio(0.99f);
+    CHECK(session.SplitRatio() == doctest::Approx(kMaxPreviewSplitRatio));
+    session.SetSplitRatio(0.35f);
+    CHECK(session.SplitRatio() == doctest::Approx(0.35f));
+    session.SetSplitRatio(std::numeric_limits<f32>::quiet_NaN());
+    CHECK(session.SplitRatio() == doctest::Approx(kDefaultPreviewSplitRatio));
+
+    // HoldOriginal switches EffectiveSettings to snapshot and suppresses confirm/search.
+    session.Draft().video.bloom = 3;
+    CHECK(session.HasUnappliedChanges());
+    session.SetCompareMode(PreviewCompareMode::HoldOriginal);
+    CHECK(session.CompareHeld());
+    CHECK(session.SuppressesConfirmAndSearch());
+    CHECK(session.EffectiveSettings().video.bloom == 1);
+    session.SetCompareMode(PreviewCompareMode::Off);
+    CHECK(session.EffectiveSettings().video.bloom == 3);
+
+    // RequestClose on dirty session asks for confirmation without closing.
+    CHECK(session.RequestClose());
+    CHECK(session.Active());
+    CHECK(session.CloseConfirmPending());
+
+    // ConfirmApply commits draft to persisted and closes session cleanly.
+    CHECK(session.ConfirmApply(persisted));
+    CHECK(persisted.video.bloom == 3);
+    CHECK_FALSE(session.Active());
+    CHECK_FALSE(session.CloseConfirmPending());
+    CHECK(session.CompareMode() == PreviewCompareMode::Off);
+
+    // RequestClose on clean session closes immediately without confirmation.
+    session.Begin(persisted, {1920u, 1080u});
+    CHECK_FALSE(session.RequestClose());
+    CHECK_FALSE(session.Active());
+
+    // DiscardChanges reverts live settings and window size and closes session.
+    session.Begin(persisted, {1920u, 1080u});
+    session.Draft().video.color_grade = 5;
+    ClientSettings live = session.Draft();
+    core::UVec2 live_win{1280u, 720u};
+    CHECK(session.RequestClose());
+    session.DiscardChanges(live, live_win);
+    CHECK_FALSE(session.Active());
+    CHECK(live.video.color_grade == 0);
+    CHECK(live_win == core::UVec2{1920u, 1080u});
+
+    // Compact preview drawer width (<= 27%) and instant preset switcher.
+    CHECK(ComputePreviewDrawerWidthPx(1920u) <= 519u);
+    CHECK(ComputePreviewDrawerWidthPx(1280u) <= 346u);
+    session.Begin(persisted, {1920u, 1080u});
+    ClientSettings preset = persisted;
+    preset.video.bloom = 2;
+    preset.video.color_grade = 4;
+    session.ApplyPresetInstant(preset);
+    CHECK((session.HasUnappliedChanges() && session.EffectiveSettings().video.bloom == 2 &&
+           session.EffectiveSettings().video.color_grade == 4));
 }
 
 } // namespace

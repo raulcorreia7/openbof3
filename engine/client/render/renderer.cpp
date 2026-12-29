@@ -95,8 +95,9 @@ template <class CreateFn>
 bool FillScenePipelineTable(Device& device, std::array<PipelineHandle, kScenePipelineCount>& table,
                             TextureFormat color_fmt, TextureFormat depth_fmt, bool hdr, CreateFn&& create_fn) {
     constexpr std::array kBlends{BlendState::Alpha, BlendState::Additive, BlendState::Subtractive};
+    constexpr usize kVariantsPerBlend = 8u;
     for (usize i = 0u; i < kScenePipelineCount; ++i) {
-        const BlendState blend = kBlends[i / 8u];
+        const BlendState blend = kBlends[i / kVariantsPerBlend];
         const bool dt = ((i >> 2u) & 1u) != 0u;
         const bool dw = ((i >> 1u) & 1u) != 0u;
         const bool flash = (i & 1u) != 0u;
@@ -118,6 +119,38 @@ struct HdPipelineFormats {
     TextureFormat depth_fmt = TextureFormat::D32Float;
     TextureFormat hdr_fmt = TextureFormat::RGBA16Float;
 };
+
+void PrewarmHdPipelines(Device& device, const CompiledSceneShaders& shaders, const ExtraSceneShaderBlobs& extra,
+                        const HdPipelineFormats& fmts, PipelineSet& out) {
+    // Prewarm primary world HD and HD mask pipelines at init to eliminate first-frame hitches.
+    const WorldShaderBlobs world_blobs = ExtractWorldShaders(shaders);
+    const MaskShaderBlobs mask_blobs = ExtractMaskShaders(shaders);
+    for (const bool dw : {false, true}) {
+        const usize idx = PipelineIndex(BlendState::Alpha, true, dw, false);
+        const PipelineCreateDesc wd{.color_format = fmts.hdr_fmt,
+                                    .depth_format = fmts.depth_fmt,
+                                    .blend_state = BlendState::Alpha,
+                                    .depth_test = true,
+                                    .depth_write = dw,
+                                    .solid_flash = false,
+                                    .hdr = true};
+        out.world_hd_pipelines[idx] = CreateWorldPipeline(device, world_blobs, wd);
+        if (!extra.world_precise.vertex.empty()) {
+            out.world_hd_precise_pipelines[idx] = CreateWorldPipeline(device, extra.world_precise, wd);
+        }
+    }
+    for (const bool dt : {false, true}) {
+        const usize idx = PipelineIndex(BlendState::Alpha, dt, false, false);
+        out.hd_mask_pipelines[idx] = CreateMaskPipeline(device, mask_blobs,
+                                                        PipelineCreateDesc{.color_format = fmts.hdr_fmt,
+                                                                           .depth_format = fmts.depth_fmt,
+                                                                           .blend_state = BlendState::Alpha,
+                                                                           .depth_test = dt,
+                                                                           .depth_write = false,
+                                                                           .alpha_mask = true,
+                                                                           .hdr = true});
+    }
+}
 
 bool TryCreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, const ExtraSceneShaderBlobs& extra,
                           const DeviceCapabilities& caps, const HdPipelineFormats& fmts, PipelineSet& out) {
@@ -143,13 +176,16 @@ bool TryCreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, c
     out.bloom_blur_pso = CreateFullscreenPostPipeline(
         device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_bloom_blur, fmts.hdr_fmt, 1u, 1u,
                                            "hd2d_bloom_blur"});
+    constexpr u32 kCompositeSamplerCount = 3u;
     out.composite_pso = CreateFullscreenPostPipeline(
-        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_hd2d_composite, fmts.swap_fmt, 2u, 1u,
-                                           "hd2d_composite"});
+        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_hd2d_composite, fmts.swap_fmt,
+                                           kCompositeSamplerCount, 1u, "hd2d_composite"});
     if (!device.Valid(out.bloom_extract_pso) || !device.Valid(out.bloom_blur_pso) || !device.Valid(out.composite_pso)) {
         DestroyHdHandles(device, out);
         return false;
     }
+
+    PrewarmHdPipelines(device, shaders, extra, fmts, out);
     out.hd_ready = true;
     out.resolved_hdr_format = fmts.hdr_fmt;
     return true;
@@ -216,11 +252,11 @@ void AssignPipelineSet(StateT& state, PipelineSet& next, const CompiledSceneShad
     state.ui_pipelines = next.ui_pipelines;
     state.ui_mask_pipelines = next.ui_mask_pipelines;
     state.hd_pipelines = next.hd_pipelines;
-    state.hd_mask_pipelines = {};
+    state.hd_mask_pipelines = next.hd_mask_pipelines;
     state.world_pipelines = {};
-    state.world_hd_pipelines = {};
+    state.world_hd_pipelines = next.world_hd_pipelines;
     state.world_precise_pipelines = {};
-    state.world_hd_precise_pipelines = {};
+    state.world_hd_precise_pipelines = next.world_hd_precise_pipelines;
     state.world_shaders = ExtractWorldShaders(shaders);
     state.world_precise_shaders = extra.world_precise;
     state.mask_shaders = ExtractMaskShaders(shaders);
@@ -282,6 +318,46 @@ template <class StateT> [[nodiscard]] PipelineSet CollectPipelineSet(const State
            (frame.environment.hd_lighting || frame.environment.tonemap != 0u || HasAnyHdPostFeature(effective_post));
 }
 
+[[nodiscard]] TextureHandle CreateParticleAtlasTexture(Device& device) {
+    std::vector<byte> atlas_rgba;
+    u32 atlas_w = 0u;
+    u32 atlas_h = 0u;
+    BuildProceduralParticleAtlasRgba8(atlas_rgba, atlas_w, atlas_h);
+    const TextureHandle ptex =
+        device.CreateTexture({atlas_w, atlas_h, 1u, TextureFormat::RGBA8Unorm, "particle_atlas", false, true});
+    if (device.Valid(ptex) && device.UploadTextureRgba8(ptex, ByteSpan{atlas_rgba})) {
+        return ptex;
+    }
+    if (device.Valid(ptex)) {
+        device.DestroyTexture(ptex);
+    }
+    return {};
+}
+
+template <class StateT> bool InitScenePipelinesAndSamplers(StateT& state) {
+    auto& device = state.device;
+    const auto shaders =
+        CompileSceneShaders(state.filter, state.shader_cache, state.shader_dir, &state.last_shader_error, state.jobs);
+    if (!shaders) return false;
+    const auto extra =
+        CompileExtraSceneShaders(*shaders, state.shader_cache, state.shader_dir, &state.last_shader_error, state.jobs);
+    if (!extra) return false;
+    state.swapchain_format = device.SwapchainFormat(rhi::WindowHandle{state.window});
+    state.hdr_format = SelectHdrTargetFormat(state.caps, false);
+    PipelineSet set{};
+    if (!CreateScenePipelines(device, *shaders, *extra, state.swapchain_format, state.depth_format, state.caps, set)) {
+        return false;
+    }
+    AssignPipelineSet(state, set, *shaders, *extra);
+    state.linear = device.CreateSampler(MakeLinear2DSamplerDesc());
+    state.nearest = device.CreateSampler(MakePixelSamplerDesc());
+    state.anisotropy_enabled = false;
+    if (!device.Valid(state.linear) || !device.Valid(state.nearest)) return false;
+    state.particle_atlas_tex = CreateParticleAtlasTexture(device);
+    state.scene.particle_atlas_tex = state.particle_atlas_tex;
+    return true;
+}
+
 } // namespace
 
 Renderer::Impl::~Impl() {
@@ -298,7 +374,7 @@ Renderer::Impl::~Impl() {
         present_vb = {};
     }
     for (TextureHandle* th : {&scene_color, &depth, &hdr_color, &hdr_lit, &scene_receiver, &rc_c0, &rc_c1, &bloom_a,
-                              &bloom_b, &black_tex}) {
+                              &bloom_b, &black_tex, &particle_atlas_tex}) {
         if (*th) device.DestroyTexture(*th);
         *th = {};
     }
@@ -396,24 +472,7 @@ bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cst
     state->caps = device.CachedCapabilities();
     state->depth_format = state->caps.preferred_depth_format;
     state->post_config = ResolveEffectivePostConfig(state->raw_post_config, state->caps);
-    const auto shaders =
-        CompileSceneShaders(filter, state->shader_cache, state->shader_dir, &state->last_shader_error, state->jobs);
-    if (!shaders) return false;
-    const auto extra = CompileExtraSceneShaders(*shaders, state->shader_cache, state->shader_dir,
-                                                &state->last_shader_error, state->jobs);
-    if (!extra) return false;
-    state->swapchain_format = device.SwapchainFormat(rhi::WindowHandle{window});
-    state->hdr_format = SelectHdrTargetFormat(state->caps, false);
-    PipelineSet set{};
-    if (!CreateScenePipelines(device, *shaders, *extra, state->swapchain_format, state->depth_format, state->caps,
-                              set)) {
-        return false;
-    }
-    AssignPipelineSet(*state, set, *shaders, *extra);
-    state->linear = device.CreateSampler(MakeLinear2DSamplerDesc());
-    state->nearest = device.CreateSampler(MakePixelSamplerDesc());
-    state->anisotropy_enabled = false;
-    if (!device.Valid(state->linear) || !device.Valid(state->nearest)) return false;
+    if (!InitScenePipelinesAndSamplers(*state)) return false;
     state->last_shader_error.clear();
     ENGINE_LOG_INFO("renderer", Str{"RHI driver="} + Str{device.DriverName()} + (window ? " swapchain" : " offscreen"));
     m_impl = std::move(state);

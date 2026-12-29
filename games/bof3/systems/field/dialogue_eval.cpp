@@ -1,7 +1,11 @@
 #include "dialogue_staged.hpp"
 
+#include <algorithm>
+
 namespace bof3 {
 namespace {
+
+constexpr u32 kMaxEvalSteps = 4096u;
 
 bool ApplyFlagOp(DialogueFlagOp op, bool current, bool& next) noexcept {
     switch (op) {
@@ -149,10 +153,11 @@ bool DialogueRunner::CommitStaged(StagedState& staged) const {
 }
 
 DialogueRunner::SettleResult DialogueRunner::Settle(usize start, StagedState& staged) const {
-    const u32 limit = m_context.max_branch_steps == 0 ? kDefaultBranchSteps : m_context.max_branch_steps;
+    if (m_story == nullptr) return {.ok = false, .node = start, .blocked = DialogueBlock::MissingNode};
+    const u32 requested_limit = m_context.max_branch_steps == 0u ? kDefaultBranchSteps : m_context.max_branch_steps;
+    const u32 limit = std::min(requested_limit, kMaxEvalSteps);
     usize node = start;
-    u32 steps = 0;
-    for (;;) {
+    for (u32 steps = 0u; steps <= limit; ++steps) {
         if (node >= m_story->nodes.size()) return {.ok = false, .node = node, .blocked = DialogueBlock::MissingNode};
         const auto& current = m_story->nodes[node];
         if (!std::holds_alternative<DialogueBranch>(current.body)) {
@@ -162,7 +167,6 @@ DialogueRunner::SettleResult DialogueRunner::Settle(usize start, StagedState& st
             return {.ok = true, .node = node, .blocked = DialogueBlock::None};
         }
         if (steps >= limit) return {.ok = false, .node = node, .blocked = DialogueBlock::BranchStepLimit};
-        ++steps;
         const auto& branch = std::get<DialogueBranch>(current.body);
         bool taken = false;
         for (const auto& edge : branch.edges) {
@@ -182,6 +186,7 @@ DialogueRunner::SettleResult DialogueRunner::Settle(usize start, StagedState& st
         }
         if (!taken) return {.ok = false, .node = node, .blocked = DialogueBlock::NoBranch};
     }
+    return {.ok = false, .node = node, .blocked = DialogueBlock::BranchStepLimit};
 }
 
 } // namespace bof3

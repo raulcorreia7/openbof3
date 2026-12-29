@@ -31,7 +31,7 @@ using core::Vec3;
 using core::Vec4;
 
 inline constexpr usize kMaxWeatherParticles = 1024u;
-inline constexpr usize kMaxWeatherParticleLights = 8u;
+inline constexpr usize kMaxWeatherParticleLights = 12u;
 inline constexpr usize kVerticesPerWeatherParticle = core::kQuadVertexCount;
 inline constexpr usize kIndicesPerWeatherParticle = core::kQuadTriangleIndexCount;
 inline constexpr usize kWeatherAreaSlotCount = 512u;

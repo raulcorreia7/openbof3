@@ -261,6 +261,8 @@ public:
     [[nodiscard]] sim::InputGlyphFamily ActiveInputGlyphFamily() const noexcept {
         return sim::DetectGlyphFamilyFromDeviceName(m_host.ActiveGamepadName());
     }
+    [[nodiscard]] u32 GamepadReconnectGeneration() const noexcept { return m_gamepad_reconnect_gen; }
+    void NotifyGamepadTopologyChanged() noexcept { ++m_gamepad_reconnect_gen; }
     [[nodiscard]] bool ConsumeEditorTogglePressed() noexcept;
 
     [[nodiscard]] InputActionMap& ActionMap() noexcept { return m_action_map; }
@@ -268,6 +270,7 @@ public:
 
 private:
     void SyncDisplayMetrics() noexcept;
+    void SyncGamepadConnectionState() noexcept;
     void SyncStateFromHost(f64 dt_sec) noexcept;
 
     platform::SdlWindowHost m_host{};
@@ -283,6 +286,9 @@ private:
     f32 m_right_trigger = 0.0f;
     std::array<f64, 32u> m_hold_time_sec{};
     std::array<f64, 32u> m_repeat_accum_sec{};
+    u32 m_gamepad_reconnect_gen = 0u;
+    Str m_last_gamepad_name{};
+    bool m_had_gamepad_active = false;
     bool m_editor_toggle_pressed = false;
 };
 

@@ -1,3 +1,4 @@
+#include <engine/client/render/frame_pacer.hpp>
 #include <engine/client/render/shader_library.hpp>
 #include <engine/client/render/visual_fx.hpp>
 #include <engine/client/render/weather_particles.hpp>
@@ -783,15 +784,18 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
         ResolveActorAuraSignature({.aura_flags = kAuraFlagActive | kAuraFlagPoisoned}).priority == 1));
 
     VisualFxSystem lfx;
-    for (const auto& [id, inten] : std::array<std::pair<u32, f32>, 4>{{{1, 0.2f}, {2, 0.5f}, {3, 0.3f}, {4, 0.9f}}})
-        CHECK(lfx.SubmitLocalLight({.radius = 30, .intensity = inten, .source_id = id, .active = true}));
+    CHECK(lfx.SubmitLocalLight({.radius = 30, .intensity = 0.1f, .source_id = 1u, .active = true}));
+    for (u32 id = 2u; id <= static_cast<u32>(kMaxLocalLightSlots) + 1u; ++id) {
+        CHECK(lfx.SubmitLocalLight(
+            {.radius = 30, .intensity = 0.3f + 0.05f * static_cast<f32>(id), .source_id = id, .active = true}));
+    }
     bool has1 = false;
-    bool has4 = false;
+    bool has_last = false;
     for (const auto& s : lfx.LocalLights()) {
         has1 |= (s.source_id == 1u);
-        has4 |= (s.source_id == 4u);
+        has_last |= (s.source_id == static_cast<u32>(kMaxLocalLightSlots) + 1u);
     }
-    CHECK((lfx.ActiveLocalLightCount() == kMaxLocalLightSlots && !has1 && has4));
+    CHECK((lfx.ActiveLocalLightCount() == kMaxLocalLightSlots && !has1 && has_last));
     CHECK(lfx.SubmitShadowCaster(
         {.anchor_pos = {10, 20, 0}, .foot_pos = {10, 22, 0}, .radius = 8, .entity_id = 77u, .active = true}));
     CHECK(lfx.SubmitShadowCaster(
@@ -1268,6 +1272,337 @@ TEST_CASE("renderer: radiance_cascades_wall_occlusion_tonemap_semantics_and_prec
         const DecodedImage affine_img = render_img(wm_frame, w_cfg, "world_affine.png", &bridge);
         CHECK(pixel_rgb_sum(precise_img, 80u, 60u) > 0);
         CHECK(pixel_rgb_sum(affine_img, 80u, 60u) > 0);
+    }
+}
+
+TEST_CASE("shadows_v130: overhead smoothness, secondary ramp, temporal smoother, 16 lights, atlas, and wing reveal") {
+    static_assert(kMaxUnifiedLocalLights == 16u);
+    static_assert(kMaxWeatherParticleLights == 12u);
+    static_assert(sizeof(UnifiedSceneHdUniforms) == 640u);
+    static_assert(std::is_trivially_destructible_v<ShadowTemporalSmoother>);
+    static_assert(std::is_trivially_destructible_v<WidescreenWingRevealTracker>);
+
+    // 1. Overhead-light smoothness (no 180-deg flip) & zero-slope walking reach continuity.
+    {
+        WorldLightingState l{};
+        l.viewport = {320u, 240u};
+        l.sun_direction = {0.0f, 1.0f, 0.0f};
+        l.sun_color = {0.2f, 0.2f, 0.2f};
+        l.sun_intensity = 0.05f;
+        l.ambient_color = {0.25f, 0.25f, 0.25f};
+        l.shadow_strength = 0.85f;
+        l.ao_strength = 0.60f;
+        l.shadow_strength_scale = 1.0f;
+        l.shadows_enabled = true;
+        l.local_light_count = 1u;
+        l.local_lights[0] = UnifiedLocalLight{
+            .screen_pos = {0.5f, 0.5f, 0.0f},
+            .screen_radius = 0.20f,
+            .linear_color = {1.0f, 0.85f, 0.6f},
+            .intensity = 2.0f,
+            .active = true,
+        };
+
+        const auto under_lamp = SolveCharacterShadow({160.0f, 120.0f}, 12.0f, 28.0f, l);
+        const auto beside_lamp = SolveCharacterShadow({190.0f, 120.0f}, 12.0f, 28.0f, l);
+        CHECK(under_lamp.cast_length_px < beside_lamp.cast_length_px * 0.5f);
+        CHECK(under_lamp.contact_opacity >= beside_lamp.contact_opacity);
+
+        // Walking across the local light's reach boundary has zero sudden pop-in (C2 Hermite falloff).
+        const f32 reach_px = l.local_lights[0].screen_radius * 2.5f * 240.0f;
+        const auto just_inside = SolveCharacterShadow({160.0f + reach_px - 2.0f, 120.0f}, 12.0f, 28.0f, l);
+        const auto just_outside = SolveCharacterShadow({160.0f + reach_px + 2.0f, 120.0f}, 12.0f, 28.0f, l);
+        CHECK(std::abs(just_inside.cast_opacity - just_outside.cast_opacity) < 0.01f);
+        CHECK(std::abs(just_inside.cast_length_px - just_outside.cast_length_px) < 0.5f);
+    }
+
+    // 2. Smooth secondary shadow ramp across opposing_ratio [0.15, 0.40].
+    {
+        WorldLightingState l{};
+        l.viewport = {320u, 240u};
+        l.sun_direction = {0.8f, 0.6f, 0.1f};
+        l.sun_color = {1.0f, 1.0f, 1.0f};
+        l.sun_intensity = 1.0f;
+        l.ambient_color = {0.3f, 0.3f, 0.3f};
+        l.shadow_strength = 0.85f;
+        l.shadow_strength_scale = 1.0f;
+        l.shadows_enabled = true;
+        l.local_light_count = 1u;
+        l.local_lights[0] = UnifiedLocalLight{
+            .screen_pos = {0.35f, 0.5f, 0.0f},
+            .screen_radius = 0.35f,
+            .linear_color = {1.0f, 0.8f, 0.5f},
+            .intensity = 0.05f,
+            .active = true,
+        };
+        const auto low_opp = SolveCharacterShadow({160.0f, 120.0f}, 12.0f, 28.0f, l);
+        l.local_lights[0].intensity = 0.38f;
+        const auto mid_opp = SolveCharacterShadow({160.0f, 120.0f}, 12.0f, 28.0f, l);
+        l.local_lights[0].intensity = 1.80f;
+        const auto high_opp = SolveCharacterShadow({160.0f, 120.0f}, 12.0f, 28.0f, l);
+        CHECK_FALSE(low_opp.has_secondary);
+        CHECK(mid_opp.has_secondary);
+        CHECK(high_opp.has_secondary);
+        CHECK(mid_opp.secondary_opacity > 0.0f);
+        CHECK(mid_opp.secondary_opacity < high_opp.secondary_opacity);
+    }
+
+    // 3. ShadowTemporalSmoother: edge-entry ramp, smooth convergence, and camera-cut snap.
+    {
+        ShadowTemporalSmoother smoother;
+        CharacterShadowProjection target{};
+        target.cast_dir_2d = {1.0f, 0.0f};
+        target.cast_length_px = 24.0f;
+        target.cast_opacity = 0.40f;
+        target.contact_opacity = 0.35f;
+
+        // First appearance near viewport edge ramps smoothly from 0 (no walking pop-in).
+        const auto edge_first = smoother.Smooth(42u, {6.0f, 120.0f}, target, 0.016f, kDefaultShadowSmoothTauSec,
+                                                kDefaultShadowCutDistancePx, {320u, 240u});
+        CHECK(edge_first.cast_opacity < target.cast_opacity * 0.4f);
+        CHECK(edge_first.contact_opacity < target.contact_opacity * 0.4f);
+
+        // Direction change glides smoothly via shortest-arc blend without snapping.
+        CharacterShadowProjection flipped = target;
+        flipped.cast_dir_2d = {0.0f, 1.0f};
+        const auto step1 = smoother.Smooth(42u, {10.0f, 120.0f}, flipped, 0.016f);
+        CHECK(step1.cast_dir_2d.x > 0.5f);
+        CHECK(step1.cast_dir_2d.y > 0.05f);
+        CHECK(std::sqrt(step1.cast_dir_2d.x * step1.cast_dir_2d.x + step1.cast_dir_2d.y * step1.cast_dir_2d.y) ==
+              doctest::Approx(1.0f).epsilon(1e-3f));
+
+        // Teleport / camera-cut (> 48px) snaps immediately to target.
+        const auto snapped = smoother.Smooth(42u, {200.0f, 120.0f}, flipped, 0.016f);
+        CHECK(snapped.cast_dir_2d.y == doctest::Approx(1.0f).epsilon(1e-4f));
+        CHECK(snapped.cast_opacity == doctest::Approx(flipped.cast_opacity));
+        CHECK(smoother.ActiveCount() == 1u);
+    }
+
+    // 4. support_y ground projection, altitude attenuation, and feathered outer-ring alpha == 0.
+    {
+        const ankerl::unordered_dense::map<u64, WorldTextureSlot> empty_tex;
+        SceneEnvironment env{};
+        env.hd_lighting = true;
+        env.sun_direction = {0.5f, 0.8f, 0.3f};
+        env.sun_color = {1.0f, 0.96f, 0.9f, 1.0f};
+        const auto post = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+        VisualFxSystem fx{};
+        WeatherParticlePool pool{};
+        const auto lighting = BuildWorldLightingState(env, post, fx, pool, {320u, 240u}, 1.0f);
+
+        auto run_sprite = [&](f32 y_world, f32 support_y) -> Scene {
+            Scene s;
+            RenderFrameOutput f{};
+            f.camera = MakeCam(10.0f, 0.1f, 100.0f, {0.0f, 0.0f, 0.0f});
+            SceneSprite sp{};
+            sp.world_space = true;
+            sp.position = {0.0f, y_world, 0.0f};
+            sp.size = {2.0f, 3.0f};
+            sp.pivot = {0.5f, 1.0f};
+            sp.texture_id = 777u;
+            sp.layer = 2u;
+            f.world_sprites.push_back(sp);
+            contract::DrawMeta meta{};
+            meta.struct_size = static_cast<u32>(sizeof(contract::DrawMeta));
+            meta.draw_id = 777u;
+            meta.render_class = 3u;
+            meta.flags = contract::kDrawMetaFlagGrounded;
+            meta.support_y = support_y;
+            f.draw_meta.push_back(meta);
+            const auto basis = BuildWorldCameraBasis(f.camera, {320u, 240u});
+            AppendWorldGeometryWithBasis(s, f, basis, true, empty_tex, &lighting);
+            return s;
+        };
+
+        const Scene grounded = run_sprite(0.0f, 0.0f);
+        const Scene elevated = run_sprite(2.0f, 0.0f);
+        REQUIRE(!grounded.quad_vertices.empty());
+        REQUIRE(!elevated.quad_vertices.empty());
+
+        auto max_alpha_and_has_zero = [](const Scene& s) -> std::pair<f32, bool> {
+            f32 peak = 0.0f;
+            bool has_zero = false;
+            for (const auto& v : s.quad_vertices) {
+                peak = std::max(peak, v.color.w);
+                if (v.color.w == 0.0f) has_zero = true;
+            }
+            return {peak, has_zero};
+        };
+        const auto [g_peak, g_zero] = max_alpha_and_has_zero(grounded);
+        const auto [e_peak, e_zero] = max_alpha_and_has_zero(elevated);
+        CHECK(g_zero);
+        CHECK(e_zero);
+        CHECK(g_peak > e_peak);
+        CHECK(grounded.quad_vertices.front().position.z > 0.0f);
+    }
+
+    // 5. 16 unified local lights selection + deterministic warm micro-flicker gate.
+    {
+        SceneEnvironment env{};
+        env.hd_lighting = true;
+        auto post = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+        VisualFxSystem fx{};
+        fx.SetViewportSize(320.0f, 240.0f);
+        for (u32 i = 0u; i < kMaxLocalLightSlots; ++i) {
+            REQUIRE(fx.SubmitLocalLight({.position = {80.0f + 40.0f * static_cast<f32>(i), 120.0f, 0.0f},
+                                         .radius = 64.0f,
+                                         .linear_color = {1.0f, 0.7f, 0.35f},
+                                         .intensity = 1.2f + 0.2f * static_cast<f32>(i),
+                                         .source_id = 10u + i,
+                                         .active = true}));
+        }
+        WeatherParticlePool pool{};
+        pool.Seed(7u);
+        for (u32 i = 0u; i < 14u; ++i) {
+            (void)pool.Emit({.kind = ParticleKind::Ember,
+                             .layer = ParticleLayer::Effect,
+                             .count = 1u,
+                             .origin_x = 0.2f + 0.04f * static_cast<f32>(i),
+                             .origin_y = 0.5f,
+                             .speed = 0.0f,
+                             .life_sec = 2.0f,
+                             .emissive = 0.9f,
+                             .color_rgb = 0xFFAA44u});
+        }
+        pool.Step(0.25f, WeatherPreset::Clear);
+
+        const auto lit_a = BuildWorldLightingState(env, post, fx, pool, {320u, 240u}, 0.5f);
+        const auto lit_b = BuildWorldLightingState(env, post, fx, pool, {320u, 240u}, 1.25f);
+        CHECK(lit_a.local_light_count == kMaxUnifiedLocalLights);
+        CHECK(lit_a.local_light_count <= kMaxUnifiedLocalLights);
+        CHECK(lit_a.local_lights[0].linear_color.x != doctest::Approx(lit_b.local_lights[0].linear_color.x));
+
+        post.reduced_motion = true;
+        const auto calm_a = BuildWorldLightingState(env, post, fx, pool, {320u, 240u}, 0.5f);
+        const auto calm_b = BuildWorldLightingState(env, post, fx, pool, {320u, 240u}, 1.25f);
+        CHECK(calm_a.local_lights[0].linear_color.x == doctest::Approx(calm_b.local_lights[0].linear_color.x));
+    }
+
+    // 6. Procedural 8-shape anti-aliased particle atlas + per-cell UV emission.
+    {
+        std::vector<byte> rgba;
+        u32 w = 0u;
+        u32 h = 0u;
+        BuildProceduralParticleAtlasRgba8(rgba, w, h);
+        REQUIRE((w == kParticleAtlasWidth && h == kParticleAtlasHeight && rgba.size() == usize{w} * h * 4u));
+        auto cell_alpha = [&](u32 cell, u32 lx, u32 ly) -> u8 {
+            const u32 ox = (cell % kParticleAtlasCols) * kParticleAtlasCellSize + lx;
+            const u32 oy = (cell / kParticleAtlasCols) * kParticleAtlasCellSize + ly;
+            return static_cast<u8>(rgba[(static_cast<usize>(oy) * w + ox) * 4u + 3u]);
+        };
+        for (u32 cell = 0u; cell < kParticleAtlasCols * kParticleAtlasRows; ++cell) {
+            CHECK(cell_alpha(cell, 0u, 0u) == 0u);
+            CHECK(cell_alpha(cell, kParticleAtlasCellSize - 1u, kParticleAtlasCellSize - 1u) == 0u);
+            u8 max_a = 0u;
+            for (u32 y = 0u; y < kParticleAtlasCellSize; ++y) {
+                for (u32 x = 0u; x < kParticleAtlasCellSize; ++x) {
+                    max_a = std::max(max_a, cell_alpha(cell, x, y));
+                }
+            }
+            CHECK(max_a > 128u);
+        }
+        // Orb (cell 0) is bright at center; Ring (cell 3) is hollow at center.
+        CHECK(cell_alpha(0u, 32u, 32u) > 200u);
+        CHECK(cell_alpha(3u, 32u, 32u) < 32u);
+
+        Scene pscene;
+        pscene.particle_atlas_tex = TextureHandle{99u, 1u};
+        VisualFxSystem fx{};
+        WeatherParticlePool pool{};
+        (void)pool.Emit({.kind = ParticleKind::StarGlimmer,
+                         .layer = ParticleLayer::Effect,
+                         .count = 1u,
+                         .origin_x = 0.5f,
+                         .origin_y = 0.5f,
+                         .speed = 0.0f,
+                         .life_sec = 2.0f,
+                         .emissive = 0.8f,
+                         .color_rgb = 0xFFFFFFu});
+        pool.Step(0.25f, WeatherPreset::Clear);
+        pscene.AppendFxGeometry(fx, pool, {320u, 240u});
+        REQUIRE(pscene.quad_vertices.size() >= kQuadVertexCount);
+        const u32 star_cell = ResolveParticleAtlasCell(ParticleKind::StarGlimmer);
+        CHECK(star_cell == 2u);
+        CHECK(pscene.quad_vertices[0].texel.x >= static_cast<f32>(star_cell * kParticleAtlasCellSize));
+        CHECK(pscene.quad_vertices[1].texel.x <= static_cast<f32>((star_cell + 1u) * kParticleAtlasCellSize));
+    }
+
+    // 7. Widescreen wing staged-actor veil & smooth reveal across 16:9 / 21:9 / 32:9.
+    {
+        for (const f32 aspect : std::array<f32, 3>{16.0f / 9.0f, 21.0f / 9.0f, 32.0f / 9.0f}) {
+            WidescreenWingRevealTracker tracker;
+            // Deep in widescreen wing: veiled completely to 0 alpha.
+            const auto deep = tracker.Evaluate(501u, 0.96f, aspect, true, 0.016f);
+            CHECK_FALSE(deep.revealed);
+            CHECK(deep.alpha == doctest::Approx(0.0f));
+            CHECK(deep.rgb_scale < 0.5f);
+
+            // Moving into 4:3 core triggers reveal and smooth ease-out to 1.0 over ~0.35s.
+            const auto enter = tracker.Evaluate(501u, 0.10f, aspect, true, 0.05f);
+            CHECK(enter.revealed);
+            CHECK(enter.alpha > 0.0f);
+            CHECK(enter.alpha < 1.0f);
+
+            WingRevealResult settled = enter;
+            for (u32 step = 0u; step < 25u; ++step) {
+                settled = tracker.Evaluate(501u, 0.10f, aspect, true, 0.02f);
+            }
+            CHECK(settled.alpha == doctest::Approx(1.0f));
+            CHECK(settled.rgb_scale == doctest::Approx(1.0f));
+
+            // Once revealed, stays 1.0 even if panning back into the wing until scene cut.
+            const auto stays = tracker.Evaluate(501u, 0.96f, aspect, true, 0.016f);
+            CHECK(stays.revealed);
+            CHECK(stays.alpha == doctest::Approx(1.0f));
+
+            tracker.ResetForSceneCut();
+            CHECK(tracker.ActiveCount() == 0u);
+            const auto after_cut = tracker.Evaluate(501u, 0.96f, aspect, true, 0.016f);
+            CHECK_FALSE(after_cut.revealed);
+            CHECK(after_cut.alpha == doctest::Approx(0.0f));
+        }
+
+        // 4:3 viewport keeps staged actors un-veiled; non-staged actors softly fade only at extreme border.
+        CHECK(ComputeWidescreenWingAlpha(0.95f, 4.0f / 3.0f, true, false, 0.016f) == doctest::Approx(1.0f));
+        CHECK(ComputeWidescreenWingAlpha(0.50f, 16.0f / 9.0f, false, false, 0.016f) == doctest::Approx(1.0f));
+        CHECK(ComputeWidescreenWingAlpha(0.98f, 16.0f / 9.0f, false, false, 0.016f) < 0.8f);
+    }
+
+    // 8. LightPriorityTier sovereignty, SceneContinuityController, and audio-haptic skew bound.
+    {
+        WorldLightingState ls{};
+        ls.viewport = {320u, 240u};
+        ls.shadows_enabled = true;
+        ls.shadow_strength = 1.0f;
+        ls.sun_intensity = 0.25f;
+        ls.local_lights[0] = UnifiedLocalLight{.screen_pos = {0.25f, 0.50f, 0.0f},
+                                               .screen_radius = 0.60f,
+                                               .linear_color = {1.0f, 0.85f, 0.65f},
+                                               .intensity = 1.2f,
+                                               .priority = LightPriorityTier::PersistentWorld,
+                                               .active = true};
+        ls.local_lights[1] = UnifiedLocalLight{.screen_pos = {0.75f, 0.50f, 0.0f},
+                                               .screen_radius = 0.80f,
+                                               .linear_color = {0.4f, 0.8f, 1.0f},
+                                               .intensity = 4.0f,
+                                               .priority = LightPriorityTier::SecondaryAccent,
+                                               .active = true};
+        ls.local_light_count = 2u;
+        const auto sh = SolveCharacterShadow({160.0f, 120.0f}, 12.0f, 28.0f, ls);
+        CHECK((sh.cast_dir_2d.x > 0.0f && sh.cast_opacity > 0.0f));
+
+        SceneContinuityController cont;
+        cont.BeginPhase(PresentationPhase::Field, ContinuitySnapshot{.exposure_ev = 0.0f, .ambient_scale = 1.0f});
+        cont.BeginPhase(PresentationPhase::Battle, ContinuitySnapshot{.exposure_ev = 0.4f, .ambient_scale = 0.8f},
+                        0.20f);
+        const auto mid = cont.Step(0.10f);
+        CHECK((cont.IsBlending() && mid.exposure_ev > 0.0f && mid.exposure_ev < 0.4f));
+        const auto done = cont.Step(0.20f);
+        CHECK((!cont.IsBlending() && done.exposure_ev == doctest::Approx(0.4f)));
+        cont.NotifySceneWarp(PresentationPhase::Overworld, ContinuitySnapshot{.exposure_ev = -0.2f});
+        CHECK((!cont.IsBlending() && cont.Current().exposure_ev == doctest::Approx(-0.2f)));
+
+        CHECK((IsAudioHapticAligned(1000.0, 1015.0) && !IsAudioHapticAligned(1000.0, 1030.0)));
     }
 }
 

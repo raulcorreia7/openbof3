@@ -5,6 +5,7 @@ set(_client_core_headers
 	editor/platform.hpp
 	render/display_layout.hpp
 	render/frame_graph.hpp
+	render/frame_pacer.hpp
 	render/hd2d_post.hpp
 	render/interpolation.hpp
 	render/presentation.hpp
@@ -29,6 +30,7 @@ engine_library(engine_client
 	HEADER_BASE "${_engine_root}"
 	SOURCES
 		render/frame_graph.cpp
+		render/frame_pacer.cpp
 		render/tonemap.cpp
 		render/interpolation.cpp
 		render/hd2d_post.cpp

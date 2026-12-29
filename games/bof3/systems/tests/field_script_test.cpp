@@ -2,6 +2,7 @@
 #include <bof3/systems/field/camp_menu.hpp>
 #include <bof3/systems/field/camp_scene.hpp>
 #include <bof3/systems/field/controller.hpp>
+#include <bof3/systems/field/dialogue.hpp>
 #include <bof3/systems/field/dialogue_box.hpp>
 #include <bof3/systems/field/fairy_village_controller.hpp>
 #include <bof3/systems/field/fishing_controller.hpp>
@@ -13,6 +14,7 @@
 #include <array>
 #include <doctest/doctest.h>
 #include <fixtures/test_helpers.hpp>
+#include <limits>
 
 namespace {
 
@@ -555,6 +557,40 @@ TEST_CASE("Script VMs: SetupStreamVM 21 tests, ActorScriptVM ops/labels/fuel, VM
            FieldController::SampleWalkmeshHeight(bm, 1.5, 1.5, 1.8) == doctest::Approx(2.0) &&
            FieldController::SampleCellHeightFixed(bm, 1, 1, 0) == 0 &&
            FieldController::SampleCellHeightFixed(bm, 1, 1, 240) == 256));
+}
+
+TEST_CASE("Bounds & softlock guards (#4124): FairyVillageController and DialogueRunner") {
+    FairyVillageController vil{};
+    REQUIRE(vil.GrowPopulation(2u) == 2u);
+    CHECK_FALSE(vil.AssignJob(0u, FairyJob::RoomWork, 128u));
+    CHECK_FALSE(vil.BuildRoom(128u, VillageRoomKind::Inn));
+    CHECK_FALSE(vil.LaunchExpedition(0u, static_cast<ExpeditionTier>(9u), 2u));
+
+    // Bounded population growth and tick stepping prevent runaway/softlock loops.
+    const u32 capped_added = vil.GrowPopulation(1'000'000u);
+    CHECK((capped_added > 0u && capped_added <= 256u));
+    vil.StepTicks(1'000'000u);
+    CHECK(vil.FairyCount() == 2u + capped_added);
+
+    // Cyclic dialogue branch graph terminates via kMaxEvalSteps even with max_branch_steps == UINT32_MAX.
+    DialogueStory story{};
+    story.id = "cyclic_guard";
+    story.initial = "loop";
+    DialogueNode loop_node{};
+    loop_node.id = "loop";
+    DialogueBranch branch{};
+    DialogueBranchEdge edge{};
+    edge.target = "loop";
+    branch.edges.push_back(std::move(edge));
+    loop_node.body = std::move(branch);
+    story.nodes.push_back(std::move(loop_node));
+
+    DialogueContext ctx{};
+    ctx.max_branch_steps = std::numeric_limits<u32>::max();
+    DialogueRunner runner{story, ctx};
+    CHECK_FALSE(runner.Start());
+    const auto cur = runner.Cursor();
+    CHECK((cur.status == DialogueStatus::Blocked && cur.blocked == DialogueBlock::BranchStepLimit));
 }
 
 } // namespace

@@ -254,6 +254,12 @@ void Media::Update(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height)
     frame.audio_triggers.clear();
 }
 
+void Media::SetAudioMastering(bool studio_mastering, bool audio_ducking) noexcept {
+    if (!m_audio) return;
+    m_audio->SetStudioMastering(studio_mastering);
+    m_audio->SetAudioDucking(audio_ducking);
+}
+
 void Media::Shutdown() noexcept {
     if (m_audio) {
         (void)m_audio->DetachSynthNode();

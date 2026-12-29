@@ -279,7 +279,7 @@ float3 evalElementalFxPrism(float2 p, float3 baseSrgb, float3 litLin, float4 mat
 }
 
 float3 evalCombatantAuras(float2 p, float3 litLin, StylizedSurfaceInfo surf, bool muted,
-                          float lumaGate, int count, int match, bool edge, bool sacred)
+                          float lumaGate, int count, int match, bool edge, bool sacred, float surfaceZ)
 {
     float3 add = 0.0;
     float ink = surf.isSprite ? surf.inkGate : 1.0;
@@ -299,10 +299,26 @@ float3 evalCombatantAuras(float2 p, float3 litLin, StylizedSurfaceInfo surf, boo
         add += evalCharacterAuraAndBeam(p, ap, ac, surf.isSprite, ink, surf.maxBase, time, muted, edge);
         if (!sacred)
             continue;
-        if (surf.isGround && dy > -12.0 && dy < 16.0)
+        if (surf.isGround)
         {
-            float halo = sacredCrestHalo(dx, dy, time);
-            add += ac.rgb * min(halo * 0.040 * ap.w, 0.042) * lumaGate;
+            float4 foot = combatants[a].footXY_viewZ_teamSign;
+            float2 ringAnchor = foot.x > -500.0 ? foot.xy : ap.xy;
+            float depthGate = 1.0;
+            if (surfaceZ > 0.0 && foot.z > 0.0)
+            {
+                depthGate = 1.0 - smoothstep(0.03 * foot.z, 0.09 * foot.z, abs(surfaceZ - foot.z));
+            }
+            if (depthGate > 0.001)
+            {
+                float depthScale = foot.z > 0.0 ? clamp(320.0 / max(foot.z, 120.0), 0.65, 1.45) : 1.0;
+                float rdx = (p.x - ringAnchor.x) / depthScale;
+                float rdy = (p.y - ringAnchor.y) / depthScale;
+                if (abs(rdx) < 28.0 && rdy > -12.0 && rdy < 16.0)
+                {
+                    float halo = sacredCrestHalo(rdx, rdy, time) * depthGate;
+                    add += ac.rgb * min(halo * 0.040 * ap.w, 0.042) * lumaGate;
+                }
+            }
         }
         if (!muted && dy < 10.0 && dy > -46.0)
         {

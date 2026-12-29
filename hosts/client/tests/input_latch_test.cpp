@@ -1,4 +1,5 @@
 #include <engine/client/editor/platform.hpp>
+#include <engine/client/render/frame_pacer.hpp>
 #include <engine/client/render/interpolation.hpp>
 #include <engine/core/asset_store.hpp>
 #include <engine/core/jobs/jobs.hpp>
@@ -555,4 +556,174 @@ TEST_CASE("hosts/client InputActionMap profiles, gamepad rebind TOML round-trip,
     CHECK(recovery.AccumulatedSec() == doctest::Approx(0.0));
     CHECK_FALSE(recovery.Step(true, true, 0.500));
     CHECK(recovery.Step(true, true, 0.500));
+}
+
+TEST_CASE("hosts/client FramePacer 120 Hz VRR clock probe preserves catch-up VBlanks and bounded phase drift") {
+    constexpr core::f64 kSimTickSec = 1.0 / 60.0;
+    constexpr core::f64 kNominalHz = 120.0;
+    constexpr core::f64 kVrrMidHz = 107.5;
+    constexpr core::f64 kVrrAmpHz = 12.5;
+    constexpr core::f64 kPhaseStepRad = 0.07;
+    constexpr core::u32 kProbeFrames = 2000u;
+    constexpr core::f64 kMaxPhaseDriftSec = 1.0e-6;
+
+    client::FramePacer pacer;
+    pacer.Configure(kSimTickSec, client::FramePacer::kDefaultMaxCatchupTicks);
+    pacer.Reset(0.0, kNominalHz);
+
+    client::DisplayCadence auto_vrr_cadence;
+    auto_vrr_cadence.Reset(kNominalHz);
+
+    core::f64 now_sec = 0.0;
+    core::u64 total_sim_ticks = 0u;
+    for (core::u32 frame = 0u; frame < kProbeFrames; ++frame) {
+        const core::f64 hz = kVrrMidHz + (kVrrAmpHz * std::sin(static_cast<core::f64>(frame) * kPhaseStepRad));
+        const core::f64 dt_sec = 1.0 / hz;
+        now_sec += dt_sec;
+
+        auto_vrr_cadence.ObservePresentInterval(dt_sec, kNominalHz, false);
+        const client::PacedPlan plan = pacer.PlanNextFrame(now_sec, kNominalHz, true);
+        total_sim_ticks += plan.sim_ticks;
+
+        CHECK(plan.vrr_active);
+        CHECK(plan.motion_alpha >= 0.0);
+        CHECK(plan.motion_alpha <= 1.0);
+        CHECK(plan.sampled_deadline_sec == doctest::Approx(now_sec));
+    }
+
+    CHECK(pacer.Cadence().IsVrrActive());
+    CHECK(auto_vrr_cadence.IsVrrActive());
+
+    const auto expected_ticks = static_cast<core::u64>(std::floor((now_sec + 1.0e-9) / kSimTickSec));
+    CHECK(total_sim_ticks == expected_ticks);
+    CHECK(pacer.TotalSimTicks() == expected_ticks);
+
+    const core::f64 accounted_sec = (static_cast<core::f64>(total_sim_ticks) * kSimTickSec) + pacer.AccumulatorSec();
+    CHECK(std::abs(accounted_sec - now_sec) < kMaxPhaseDriftSec);
+}
+
+TEST_CASE("hosts/client FramePacer 144 Hz wake-up jitter probe keeps RefreshLiveMotionAlpha error below 0.01 ticks") {
+    constexpr core::f64 kSimTickSec = 1.0 / 60.0;
+    constexpr core::f64 kDisplayHz = 144.0;
+    constexpr core::f64 kDisplayPeriodSec = 1.0 / kDisplayHz;
+    constexpr core::u32 kProbeFrames = 720u;
+    constexpr core::f64 kMaxAlphaErrorTicks = 0.01;
+    constexpr std::array<core::f64, 8u> kSpikePatternSec{
+        0.0, 0.0008, 0.0021, 0.0039, 0.0014, 0.0040, 0.0003, 0.0029,
+    };
+
+    client::FramePacer pacer;
+    pacer.Configure(kSimTickSec, client::FramePacer::kDefaultMaxCatchupTicks);
+    pacer.Reset(0.0, kDisplayHz);
+
+    core::f64 max_alpha_err = 0.0;
+    for (core::u32 frame = 1u; frame <= kProbeFrames; ++frame) {
+        const core::f64 ideal_deadline_sec = static_cast<core::f64>(frame) * kDisplayPeriodSec;
+        const core::f64 wakeup_jitter_sec = kSpikePatternSec[frame % kSpikePatternSec.size()];
+        const core::f64 work_spike_sec = kSpikePatternSec[(frame + 3u) % kSpikePatternSec.size()];
+
+        const client::PacedPlan plan = pacer.PlanNextFrame(ideal_deadline_sec + wakeup_jitter_sec, kDisplayHz, false);
+        const core::f64 live_alpha =
+            pacer.RefreshLiveMotionAlpha(plan, ideal_deadline_sec + wakeup_jitter_sec + work_spike_sec);
+
+        const core::f64 ideal_ticks = ideal_deadline_sec / kSimTickSec;
+        const core::f64 ideal_alpha = ideal_ticks - std::floor(ideal_ticks + 1.0e-9);
+        const core::f64 wrapped_diff =
+            std::min(std::abs(live_alpha - ideal_alpha), 1.0 - std::abs(live_alpha - ideal_alpha));
+        max_alpha_err = std::max(max_alpha_err, wrapped_diff);
+
+        CHECK(plan.sampled_deadline_sec > 0.0);
+        CHECK_FALSE(plan.vrr_active);
+        CHECK(wrapped_diff < kMaxAlphaErrorTicks);
+    }
+
+    CHECK_FALSE(pacer.Cadence().IsVrrActive());
+    CHECK(max_alpha_err < kMaxAlphaErrorTicks);
+}
+
+TEST_CASE("hosts/client FocusInputGuard suppresses held buttons across focus loss, minimize, and gamepad reconnect") {
+    constexpr core::u32 kBtnConfirm = client::InputKeyConfirm;
+    constexpr core::u32 kBtnRight = client::InputKeyRight;
+    constexpr core::u32 kBtnUp = client::InputKeyUp;
+    constexpr core::u32 kBtnMenu = client::InputKeyMenu;
+    constexpr core::u32 kBtnAction = client::InputKeyAction;
+
+    client::FocusInputGuard guard;
+
+    // 1. Normal focused input passes through.
+    {
+        const auto out = guard.Update(true, false, 1u, kBtnConfirm, kBtnConfirm, 0u);
+        CHECK_FALSE(out.cleared);
+        CHECK(out.held == kBtnConfirm);
+        CHECK(out.pressed == kBtnConfirm);
+        CHECK(out.repeated == 0u);
+    }
+
+    // 2. Focus loss while holding Confirm+Right clears and latches held buttons.
+    {
+        const auto lost = guard.Update(false, false, 1u, kBtnConfirm | kBtnRight, 0u, kBtnRight);
+        CHECK(lost.cleared);
+        CHECK((lost.held == 0u && lost.pressed == 0u && lost.repeated == 0u));
+
+        // Focus restore while buttons are still physically held keeps them suppressed.
+        const auto restored = guard.Update(true, false, 1u, kBtnConfirm | kBtnRight, kBtnConfirm, kBtnRight);
+        CHECK(restored.cleared);
+        CHECK((restored.held == 0u && restored.pressed == 0u && restored.repeated == 0u));
+
+        const auto still_held = guard.Update(true, false, 1u, kBtnConfirm | kBtnRight, 0u, kBtnRight);
+        CHECK_FALSE(still_held.cleared);
+        CHECK((still_held.held == 0u && still_held.pressed == 0u && still_held.repeated == 0u));
+
+        // Pressing an unrelated button (Up) succeeds immediately while Confirm+Right stay suppressed.
+        const auto fresh_other = guard.Update(true, false, 1u, kBtnConfirm | kBtnRight | kBtnUp, kBtnUp, 0u);
+        CHECK_FALSE(fresh_other.cleared);
+        CHECK((fresh_other.held == kBtnUp && fresh_other.pressed == kBtnUp && fresh_other.repeated == 0u));
+
+        // Releasing Confirm clears its suppression; fresh press resumes cleanly while Right stays suppressed.
+        const auto released_confirm = guard.Update(true, false, 1u, kBtnRight, 0u, 0u);
+        CHECK((released_confirm.held == 0u && released_confirm.pressed == 0u));
+
+        const auto repressed_confirm = guard.Update(true, false, 1u, kBtnConfirm | kBtnRight, kBtnConfirm, 0u);
+        CHECK_FALSE(repressed_confirm.cleared);
+        CHECK((repressed_confirm.held == kBtnConfirm && repressed_confirm.pressed == kBtnConfirm));
+
+        // Release everything to return to neutral.
+        const auto neutral = guard.Update(true, false, 1u, 0u, 0u, 0u);
+        CHECK((neutral.held == 0u && guard.SuppressedMask() == 0u));
+    }
+
+    // 3. Minimize and restore while holding Menu suppresses until released.
+    {
+        const auto min_out = guard.Update(true, true, 1u, kBtnMenu, kBtnMenu, 0u);
+        CHECK(min_out.cleared);
+        CHECK((min_out.held == 0u && min_out.pressed == 0u));
+
+        const auto unmin_out = guard.Update(true, false, 1u, kBtnMenu, 0u, kBtnMenu);
+        CHECK(unmin_out.cleared);
+        CHECK((unmin_out.held == 0u && unmin_out.pressed == 0u && unmin_out.repeated == 0u));
+
+        const auto held_after = guard.Update(true, false, 1u, kBtnMenu, 0u, kBtnMenu);
+        CHECK((held_after.held == 0u && held_after.repeated == 0u));
+
+        (void)guard.Update(true, false, 1u, 0u, 0u, 0u);
+        const auto resumed = guard.Update(true, false, 1u, kBtnMenu, kBtnMenu, 0u);
+        CHECK((!resumed.cleared && resumed.held == kBtnMenu && resumed.pressed == kBtnMenu));
+    }
+
+    // 4. Same-ID gamepad reconnect (monotonic generation bump) latches and suppresses held buttons until release.
+    {
+        const auto reconnected = guard.Update(true, false, 2u, kBtnAction | kBtnUp, kBtnAction, kBtnUp);
+        CHECK(reconnected.cleared);
+        CHECK((reconnected.held == 0u && reconnected.pressed == 0u && reconnected.repeated == 0u));
+
+        const auto held_post_reconnect = guard.Update(true, false, 2u, kBtnAction | kBtnUp, 0u, kBtnUp);
+        CHECK_FALSE(held_post_reconnect.cleared);
+        CHECK((held_post_reconnect.held == 0u && held_post_reconnect.pressed == 0u &&
+               held_post_reconnect.repeated == 0u));
+
+        (void)guard.Update(true, false, 2u, 0u, 0u, 0u);
+        const auto fresh_post_reconnect = guard.Update(true, false, 2u, kBtnAction, kBtnAction, 0u);
+        CHECK_FALSE(fresh_post_reconnect.cleared);
+        CHECK((fresh_post_reconnect.held == kBtnAction && fresh_post_reconnect.pressed == kBtnAction));
+    }
 }

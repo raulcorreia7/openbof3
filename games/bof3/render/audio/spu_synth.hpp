@@ -5,6 +5,7 @@
 
 #include <bof3/assets/codecs/xa.hpp>
 #include <bof3/render/audio/reverb_presets.hpp>
+#include <engine/core/audio_dsp.hpp>
 #include <engine/core/audio_synth.h>
 #include <engine/core/memory/spsc_ring.hpp>
 #include <engine/core/scalars.hpp>
@@ -64,6 +65,11 @@ enum class AdsrStage : u8 {
     Sustain = 2u,
     Release = 3u,
     Off = 4u,
+};
+
+enum class AudioMixQuality : u8 {
+    Hardware16 = 0u,
+    StudioFloat32 = 1u,
 };
 
 struct VoiceParams {
@@ -258,6 +264,12 @@ public:
     void SetReverbRegisters(const ReverbRegisterSet& regs) noexcept;
     void SetReverbMasterEnable(bool enabled) noexcept;
     void SetReverbQuality(ReverbQuality quality);
+    void SetMixQuality(AudioMixQuality quality);
+    [[nodiscard]] AudioMixQuality MixQuality() const noexcept { return m_producer_mix_quality; }
+    void SetSfxDuckingEnabled(bool enabled) noexcept;
+    [[nodiscard]] bool SfxDuckingEnabled() const noexcept {
+        return m_sfx_ducking_enabled.load(std::memory_order_acquire);
+    }
     void ReserveReverbDelaySamples(usize sample_count);
     [[nodiscard]] usize ReverbDelaySamples() const noexcept { return m_producer_reverb_delay_samples; }
     [[nodiscard]] ReverbQuality CurrentReverbQuality() const noexcept { return m_producer_reverb_quality; }
@@ -436,6 +448,7 @@ private:
         SetReverbRegisters,
         SetReverbMasterEnable,
         SetReverbQuality,
+        SetMixQuality,
         ResizeReverbDelay,
         LoadSepTrack,
         StartSequencer,
@@ -480,11 +493,30 @@ private:
     static void DeleteSepTrack(void* ptr) noexcept;
     static void DeleteStudioHd(void* ptr) noexcept;
 
+    struct ChunkMixBuffers {
+        i32* dry_l = nullptr;
+        i32* dry_r = nullptr;
+        i32* rev_l = nullptr;
+        i32* rev_r = nullptr;
+        i32* bgm_l = nullptr;
+        i32* bgm_r = nullptr;
+    };
+
+    struct VoiceChunkBuffers {
+        i16* pcm = nullptr;
+        i16* env = nullptr;
+    };
+
     [[nodiscard]] bool PushCommand(const SpuCommand& cmd) noexcept;
     [[nodiscard]] bool PushAllocatingCommand(const SpuCommand& cmd) noexcept;
+    void EnqueueStudioQualityCommand(CmdKind kind, u32 quality_value, bool need_studio_hd);
     void RetireResourceRt(void* ptr, ReclaimDeleterFn deleter) noexcept;
     void DrainCommandsRt() noexcept;
     [[nodiscard]] bool ApplyResourceCommandRt(const SpuCommand& cmd) noexcept;
+    void ApplyResizeVoicesRt(void* payload, ReclaimDeleterFn deleter) noexcept;
+    void ApplyResizeReverbDelayRt(void* payload, ReclaimDeleterFn deleter) noexcept;
+    void AdoptStudioHdPayloadRt(void* payload, ReclaimDeleterFn deleter) noexcept;
+    void ApplyLoadSepTrackRt(void* payload, ReclaimDeleterFn deleter) noexcept;
     [[nodiscard]] bool ApplyVoiceCommandRt(const SpuCommand& cmd) noexcept;
     void ApplyMixerCommandRt(const SpuCommand& cmd) noexcept;
     void ApplyGuaranteedStopsRt() noexcept;
@@ -525,6 +557,9 @@ private:
                                            u32 frames) noexcept;
     void ProcessReverbStudioHd(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r, u32 frames) noexcept;
     void ResetStudioHd() noexcept;
+    void ResetMasteringDspRt() noexcept;
+    [[nodiscard]] bool IsMusicVoiceRt(usize voice_idx) const noexcept;
+    [[nodiscard]] bool IsCoreIdle() const noexcept;
     [[nodiscard]] u32 ReverbProcessChunk(u32 pairs, const i16* in_l, const i16* in_r, i32* out_l, i32* out_r) noexcept;
     [[nodiscard]] i16 StepReverbNetworkScalar(u32 ch, i32 input) noexcept;
 
@@ -533,9 +568,15 @@ private:
     void RenderStereoI16Drained(i16* out_interleaved, u32 frames) noexcept;
     void RenderStereoF32Drained(f32* out_interleaved, u32 frames) noexcept;
     void ResampleStereoBlockRt(f32* out_interleaved, u32 frames, f64 step) noexcept;
-    void MixActiveVoicesChunk(i32* dry_l, i32* dry_r, i32* rev_l, i32* rev_r, u32 chunk, bool& any_reverb) noexcept;
+    [[nodiscard]] bool PrepareStudioDuckingRt() noexcept;
+    [[nodiscard]] u32 AdvanceVoiceChunkRt(Voice& voice, u32 chunk, const VoiceChunkBuffers& work,
+                                          u32& out_start_pos) noexcept;
+    void MixActiveVoicesChunk(const ChunkMixBuffers& bufs, u32 chunk, bool& any_reverb) noexcept;
+    void MixXaChunkRt(const ChunkMixBuffers& bufs, u32 chunk) noexcept;
+    void ApplyStudioFloat32Mastering(const ChunkMixBuffers& bufs, i16* out_chunk, u32 chunk, bool any_reverb) noexcept;
     void FinishChunkReverb(const i32* dry_l, const i32* dry_r, const i32* rev_acc_l, const i32* rev_acc_r,
                            i16* out_chunk, u32 chunk, bool any_reverb) noexcept;
+    void FinishChunkStudioFloat32(const ChunkMixBuffers& bufs, i16* out_chunk, u32 chunk, bool any_reverb) noexcept;
     static void SynthRenderCallback(void* userdata, f32* out_interleaved, u32 frames, u32 channels,
                                     u32 sample_rate) noexcept;
 
@@ -544,6 +585,7 @@ private:
     usize m_producer_voice_count = kSpuVoiceCount;
     usize m_producer_reverb_delay_samples = kSpuRamBytes / 2u;
     ReverbQuality m_producer_reverb_quality = ReverbQuality::Hardware;
+    AudioMixQuality m_producer_mix_quality = AudioMixQuality::Hardware16;
     bool m_producer_has_seq_score = false;
     usize m_in_flight_reclaims = 0u;
 
@@ -564,6 +606,7 @@ private:
     std::atomic<u32> m_eon_mask_atomic{0u};
     std::atomic<bool> m_seq_playing_atomic{false};
     std::atomic<bool> m_studio_hd_allocated{false};
+    std::atomic<bool> m_sfx_ducking_enabled{false};
     std::array<std::atomic<u8>, kSpuVoiceMirrorCapacity> m_voice_active_mirror{};
     std::array<std::atomic<i32>, kSpuVoiceMirrorCapacity> m_voice_env_mirror{};
 
@@ -577,7 +620,15 @@ private:
     SequencerState m_seq{};
     XaStreamState m_xa{};
     ReverbQuality m_reverb_quality = ReverbQuality::Hardware;
+    AudioMixQuality m_mix_quality = AudioMixQuality::Hardware16;
     std::unique_ptr<extras::StudioHdReverb, StudioHdDeleter> m_studio_hd;
+    ::core::dsp::FirstOrderHighPass m_dc_blocker_l{};
+    ::core::dsp::FirstOrderHighPass m_dc_blocker_r{};
+    ::core::dsp::StereoLookaheadLimiter m_limiter{};
+    ::core::dsp::ImpactDucker m_ducker{};
+    u32 m_limiter_tail_frames = 0u;
+    bool m_rt_ducking_prev = false;
+    bool m_mastering_dsp_configured = false;
     // Host sample-rate linear resampler state for AudioSynthNode callback.
     f64 m_cb_resample_pos = 0.0;
     i16 m_cb_prev_l = 0;

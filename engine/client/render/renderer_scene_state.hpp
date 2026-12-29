@@ -51,6 +51,13 @@ struct Batch {
     return true;
 }
 
+struct ProjectedSpriteMeta {
+    Vec3 world_pos{};
+    u64 texture_id = 0u;
+    usize source_index = 0u;
+    bool world_space = false;
+};
+
 struct Scene {
     std::vector<Batch> batches;
     std::vector<Vertex> vertices;
@@ -59,7 +66,13 @@ struct Scene {
     std::vector<Batch> static_batches;
     std::vector<RetainedDrawItem> retained_draws;
     std::vector<ProjectedSprite> projected_sprites;
+    std::vector<ProjectedSpriteMeta> projected_sprite_meta;
     SceneLocalLightBlock local_lights{};
+    TextureHandle particle_atlas_tex{};
+    ShadowTemporalSmoother shadow_smoother{};
+    WidescreenWingRevealTracker wing_reveal{};
+    u64 last_camera_cut_epoch = 0u;
+    f32 last_anim_time_sec = 0.0f;
     u64 cached_static_hash = 0u;
     u64 cached_static_handle_hash = 0u;
     u64 static_geometry_generation = 0u;
@@ -107,12 +120,56 @@ struct CharacterShadowQuadParams {
     f32 opacity_scale = 1.0f;
     f32 contact_y_aspect = 0.45f;
     UVec2 viewport{};
+    f32 depth = 0.0f;
+    u64 entity_id = 0u;
+    f32 dt_sec = 0.0f;
 };
+
+inline constexpr u32 kParticleAtlasWidth = 256u;
+inline constexpr u32 kParticleAtlasHeight = 128u;
+inline constexpr u32 kParticleAtlasCellSize = 64u;
+inline constexpr u32 kParticleAtlasCols = 4u;
+inline constexpr u32 kParticleAtlasRows = 2u;
+
+void BuildProceduralParticleAtlasRgba8(std::vector<byte>& out_rgba, u32& out_w, u32& out_h);
+
+[[nodiscard]] constexpr u32 ResolveParticleAtlasCell(ParticleKind kind) noexcept {
+    switch (kind) {
+    case ParticleKind::Rain:
+    case ParticleKind::DesertSand:
+        return 1u;
+    case ParticleKind::StarGlimmer:
+    case ParticleKind::ArcaneSpark:
+        return 2u;
+    case ParticleKind::ImpactRing:
+    case ParticleKind::SacredSigil:
+    case ParticleKind::SoundWave:
+    case ParticleKind::RainSplash:
+        return 3u;
+    case ParticleKind::CrystalSparkle:
+    case ParticleKind::IceShard:
+    case ParticleKind::ShieldHex:
+        return 4u;
+    case ParticleKind::SlashArc:
+    case ParticleKind::ClawRend:
+    case ParticleKind::LightningBolt:
+        return 5u;
+    case ParticleKind::FlameCinder:
+    case ParticleKind::LightBeam:
+    case ParticleKind::VoidWisp:
+        return 6u;
+    case ParticleKind::LeafPetal:
+    case ParticleKind::StatusSpiral:
+        return 7u;
+    default:
+        return 0u;
+    }
+}
 
 void SortSceneBatches(Scene& scene);
 void MergeAdjacentCompatibleBatches(Scene& scene);
 void EmitDirectedShadowQuad(Scene& scene, Vec2 foot_px, f32 radius_px, Vec2 dir_2d, f32 length_px, Vec4 color,
-                            UVec2 viewport);
+                            UVec2 viewport, f32 depth = 0.0f);
 void EmitCharacterShadowQuads(Scene& scene, const CharacterShadowQuadParams& params,
                               const WorldLightingState& lighting);
 

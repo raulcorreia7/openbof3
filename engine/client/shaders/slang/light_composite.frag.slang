@@ -486,7 +486,7 @@ float4 main(FragmentInput input) : SV_Target0
     }
     if (doStatusAura)
         litLin = evalCombatantAuras(p, litLin, surf, muted, lumaGate, anchorCount, match, edge,
-                                    expFxAura == 2 || expFxAura == 3);
+                                    expFxAura == 2 || expFxAura == 3, surfaceZ);
     if (doCombatModern)
         litLin = evalModernCombatArenaFx(p, litLin, material, ground, actor, doGi, muted,
                                          modernParams.z, actor ? surf.inkGate : 1.0, lumaGate,

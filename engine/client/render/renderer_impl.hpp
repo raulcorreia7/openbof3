@@ -48,6 +48,7 @@ struct Renderer::Impl {
     internal::TextureHandle bloom_a{};
     internal::TextureHandle bloom_b{};
     internal::TextureHandle black_tex{};
+    internal::TextureHandle particle_atlas_tex{};
     internal::UVec2 scene_color_size{};
     internal::TextureFormat scene_color_format = internal::TextureFormat::RGBA8Unorm;
     internal::UVec2 depth_size{};
@@ -110,6 +111,7 @@ struct Renderer::Impl {
     WorldLightingState world_lighting{};
     WeatherConfig active_weather{};
     f32 anim_time_sec = 0.0f;
+    f32 compare_split_x = 0.0f;
     internal::u64 fx_epoch = 0u;
     internal::u64 scene_color_cache_key = 0u;
     internal::u64 scene_color_cache_hits = 0u;

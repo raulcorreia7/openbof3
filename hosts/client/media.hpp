@@ -43,6 +43,7 @@ public:
     enum class Playback { Live, Offscreen };
     void Submit(Span<const i16> stereo, sim::RenderFrameOutput& frame, Playback mode);
     void ApplyFrameAudio(sim::RenderFrameOutput& frame);
+    void SetAudioMastering(bool studio_mastering, bool audio_ducking) noexcept;
     void BindVideoProvider(sim::HostBridge& bridge, const io::AsyncVFS* vfs) noexcept;
     void Update(sim::RenderFrameOutput& frame, f64 dt, u32 width = 1280, u32 height = 720);
     [[nodiscard]] AudioMeterSnapshot MeterSnapshot() const noexcept {

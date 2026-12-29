@@ -1,5 +1,6 @@
 #include <bof3/extras/enhanced_settings.hpp>
 #include <bof3/extras/scaling_runtime.hpp>
+#include <bof3/systems/battle/combat_resolver.hpp>
 #include <bof3/systems/battle/enemy_action_director.hpp>
 #include <bof3/systems/battle/selection.hpp>
 #include <bof3/systems/core/area_cache.hpp>
@@ -641,6 +642,48 @@ TEST_CASE("EnhancedSettings clamping and GameplayPresetId apply/detect round-tri
     sim::scaling::ScalingConfig mutated_cfg = dyn_cfg;
     mutated_cfg.dragon_tier.max_tier = 10;
     CHECK(DetectGameplayPreset(dyn, mutated_cfg) == GameplayPresetId::Custom);
+}
+
+TEST_CASE("CombatResolver: #4124 dragon gene ID and AP bounds guards") {
+    using bof3::battle::BattleActor;
+    using bof3::battle::BattleRoster;
+    using bof3::battle::CombatOptions;
+    using bof3::battle::CombatResolver;
+    using bof3::battle::FormationId;
+
+    const DragonCatalog dragons{};
+    BattleRoster roster{};
+    BattleActor ryu{};
+    ryu.base = {.max_hp = 200, .max_ap = 100, .power = 40, .defense = 30, .agility = 25, .intelligence = 20};
+    ryu.stats = {
+        .level = 10, .max_hp = 200, .max_ap = 100, .power = 40, .defense = 30, .agility = 25, .intelligence = 20};
+    ryu.vitals = {.hp = 200, .ap = 50};
+    const BattlerId ryu_id = roster.CreateActor(ryu);
+    const std::array<BattlerId, 1u> allies{ryu_id};
+    const std::array<BattlerId, 0u> enemies{};
+    sim::DeterministicRng rng{4124u};
+    CombatResolver resolver{};
+
+    // Out-of-range GeneId is rejected cleanly without draining AP.
+    CombatOptions opts{.dragon_catalog = &dragons,
+                       .dragon_genes = {static_cast<GeneId>(42u), GeneId::Empty, GeneId::Empty}};
+    const auto bad_out = resolver.ResolveAction(roster, nullptr, ryu_id, {.kind = ActionKind::Dragon}, allies, enemies,
+                                                FormationId::Normal, 0u, false, opts, rng);
+    CHECK((!bad_out.executed && !bad_out.dragon_transformed && roster.Find(ryu_id)->vitals.ap == 50));
+
+    // Negative / insufficient AP is rejected without underflow.
+    opts.dragon_genes = {GeneId::Force, GeneId::Empty, GeneId::Empty};
+    roster.Find(ryu_id)->vitals.ap = -5;
+    const auto neg_out = resolver.ResolveAction(roster, nullptr, ryu_id, {.kind = ActionKind::Dragon}, allies, enemies,
+                                                FormationId::Normal, 0u, false, opts, rng);
+    CHECK((!neg_out.executed && roster.Find(ryu_id)->vitals.ap == -5));
+
+    // Valid transform succeeds and deducts exact AP cost without underflow.
+    roster.Find(ryu_id)->vitals.ap = 50;
+    const auto ok_out = resolver.ResolveAction(roster, nullptr, ryu_id, {.kind = ActionKind::Dragon}, allies, enemies,
+                                               FormationId::Normal, 0u, false, opts, rng);
+    CHECK((ok_out.executed && ok_out.dragon_transformed && roster.Find(ryu_id)->vitals.ap >= 0 &&
+           roster.Find(ryu_id)->vitals.ap < 50));
 }
 
 } // namespace

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <charconv>
 #include <format>
+#include <limits>
 #include <string>
 
 namespace bof3::field {
@@ -27,6 +28,10 @@ constexpr f32 kWorkDrain = 0.03f;
 constexpr f32 kIdleRecover = 0.04f;
 constexpr u32 kBuildCultureStep = 25u;
 constexpr u32 kRoomWorkDiv = 4u;
+constexpr u32 kMaxRejectionRetries = 64u;
+constexpr u32 kMaxGrowBatch = 256u;
+constexpr u32 kMaxStepTicks = 4096u;
+constexpr usize kMaxActiveExpeditions = 64u;
 
 [[nodiscard]] u32 ParseU32(StrView text, u32 fallback) noexcept {
     u32 out = fallback;
@@ -82,8 +87,8 @@ void StepFairyJobTick(FairyRecord& f, u32& food_stock, u32& uncleared_lots, u32&
     case FairyJob::Build:
         build_progress += std::max<u32>(1u, f.strength);
         if (build_progress >= kBuildCultureStep) {
-            build_progress -= kBuildCultureStep;
-            ++culture;
+            culture += build_progress / kBuildCultureStep;
+            build_progress %= kBuildCultureStep;
         }
         f.energy = std::max(kMinEnergy, f.energy - kWorkDrain);
         break;
@@ -216,17 +221,31 @@ bool FairyVillageController::RecruitFairy(FairyRecord fairy) {
 u32 FairyVillageController::GrowPopulation(u32 count, StrView prefix) {
     u32 added = 0u;
     u32 next_id = 0u;
-    for (const auto& f : m_roster) next_id = std::max(next_id, f.id + 1u);
+    for (const auto& f : m_roster) {
+        if (f.id < std::numeric_limits<u32>::max()) {
+            next_id = std::max(next_id, f.id + 1u);
+        }
+    }
 
-    for (u32 i = 0u; i < count; ++i) {
+    const u32 capped_count = std::min(count, kMaxGrowBatch);
+    for (u32 i = 0u; i < capped_count; ++i) {
         if (m_vanilla_cap && m_roster.size() >= kRetailFairyCap) break;
+        u32 candidate_id = next_id;
+        u32 retries = 0u;
+        while (FindFairy(candidate_id) != nullptr && retries < kMaxRejectionRetries) {
+            ++candidate_id;
+            ++retries;
+        }
+        if (FindFairy(candidate_id) != nullptr) break;
+        next_id = candidate_id + 1u;
+
         FairyRecord rec{};
-        rec.id = next_id++;
+        rec.id = candidate_id;
         rec.name = std::format("{}{}", prefix, rec.id);
-        rec.hunting = static_cast<u8>(m_rng.Range(1u, kMaxFairyRollStat));
-        rec.strength = static_cast<u8>(m_rng.Range(1u, kMaxFairyRollStat));
-        rec.business = static_cast<u8>(m_rng.Range(1u, kMaxFairyRollStat));
-        rec.intelligence = static_cast<u8>(m_rng.Range(1u, kMaxFairyRollStat));
+        rec.hunting = static_cast<u8>(std::clamp(m_rng.Range(1u, kMaxFairyRollStat), 1u, kMaxFairyRollStat));
+        rec.strength = static_cast<u8>(std::clamp(m_rng.Range(1u, kMaxFairyRollStat), 1u, kMaxFairyRollStat));
+        rec.business = static_cast<u8>(std::clamp(m_rng.Range(1u, kMaxFairyRollStat), 1u, kMaxFairyRollStat));
+        rec.intelligence = static_cast<u8>(std::clamp(m_rng.Range(1u, kMaxFairyRollStat), 1u, kMaxFairyRollStat));
         m_roster.push_back(std::move(rec));
         ++added;
     }
@@ -234,10 +253,11 @@ u32 FairyVillageController::GrowPopulation(u32 count, StrView prefix) {
 }
 
 bool FairyVillageController::AssignJob(u32 fairy_id, FairyJob job, u32 room_index, sim::EventBus* events) {
+    if (job == FairyJob::RoomWork && room_index >= m_rooms.size()) return false;
     for (auto& f : m_roster) {
         if (f.id != fairy_id) continue;
         f.job = job;
-        f.assigned_room = room_index;
+        f.assigned_room = room_index < m_rooms.size() ? room_index : 0u;
         if (events != nullptr) {
             events->Emit<FairyAssigned>(fairy_id, static_cast<u32>(job));
         }
@@ -248,6 +268,7 @@ bool FairyVillageController::AssignJob(u32 fairy_id, FairyJob job, u32 room_inde
 
 bool FairyVillageController::BuildRoom(u32 room_index, VillageRoomKind kind) {
     if (room_index >= m_rooms.size()) return false;
+    if (static_cast<u8>(kind) > static_cast<u8>(VillageRoomKind::FortuneGift)) return false;
     auto& room = m_rooms[room_index];
     if (room.built && room.kind == kind) {
         ++room.level;
@@ -262,6 +283,8 @@ bool FairyVillageController::BuildRoom(u32 room_index, VillageRoomKind kind) {
 
 bool FairyVillageController::LaunchExpedition(u32 fairy_id, ExpeditionTier tier, u32 duration_ticks) {
     if (FindFairy(fairy_id) == nullptr) return false;
+    if (static_cast<u8>(tier) > static_cast<u8>(ExpeditionTier::Distant)) return false;
+    if (m_active_expeditions.size() >= kMaxActiveExpeditions) return false;
     m_active_expeditions.push_back(VillageExpedition{
         .fairy_id = fairy_id,
         .tier = tier,
@@ -288,7 +311,8 @@ void FairyVillageController::ResolveExpedition(VillageExpedition& exp, party::In
         const auto tier_idx = static_cast<usize>(exp.tier);
         if (tier_idx < m_expedition_tables.size() && !m_expedition_tables[tier_idx].empty()) {
             const auto& table = m_expedition_tables[tier_idx];
-            exp.reward = table[m_rng.Range(0u, static_cast<u32>(table.size() - 1u))];
+            const auto rolled = static_cast<usize>(m_rng.Range(0u, static_cast<u32>(table.size() - 1u)));
+            exp.reward = table[std::min(rolled, table.size() - 1u)];
         } else {
             exp.reward = {1u + static_cast<u32>(exp.tier), 0u};
         }
@@ -300,7 +324,8 @@ void FairyVillageController::ResolveExpedition(VillageExpedition& exp, party::In
 }
 
 void FairyVillageController::StepTicks(u32 ticks, party::Inventory* inventory) {
-    for (u32 t = 0u; t < ticks; ++t) {
+    const u32 bounded_ticks = std::min(ticks, kMaxStepTicks);
+    for (u32 t = 0u; t < bounded_ticks; ++t) {
         for (auto& f : m_roster) {
             StepFairyJobTick(f, m_food_stock, m_uncleared_lots, m_build_progress, m_culture);
         }

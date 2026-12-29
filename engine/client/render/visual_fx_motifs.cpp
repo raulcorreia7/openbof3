@@ -45,12 +45,20 @@ constexpr f32 kConeHalf = 1.57f;
 constexpr f32 kDefaultMotifSpeed = 0.36f;
 constexpr f32 kDefaultMotifSize = 0.90f;
 constexpr f32 kDefaultMotifLifeSec = 0.40f;
+constexpr f32 kDefaultMotifDrag = 2.2f;
+constexpr f32 kDefaultMotifEmissive = 0.80f;
+constexpr usize kDefaultMotifBaseCount = 6u;
+constexpr usize kDefaultMotifAccentCount = 4u;
+constexpr f32 kDefaultMotifWaveRadius = 48.0f;
 
 constexpr f32 kCustomImpulsePeakScale = 0.18f;
 constexpr f32 kCustomImpulseDurationSec = 0.22f;
 constexpr f32 kMaxWaveIntensityScale = 1.25f;
 constexpr f32 kDefaultWaveDurationSec = 0.26f;
 
+constexpr f32 kCombatMinIntensityInput = 0.25f;
+constexpr f32 kCombatMinScale = 0.35f;
+constexpr f32 kCombatMaxScale = 1.75f;
 constexpr f32 kCombatPrimarySpreadX = 0.036f;
 constexpr f32 kCombatPrimarySpreadY = 0.030f;
 constexpr f32 kCombatPrimaryAlpha = 0.85f;
@@ -73,15 +81,15 @@ struct CombatMotifPreset {
     f32 size = kDefaultMotifSize;
     f32 life_sec = kDefaultMotifLifeSec;
     f32 gravity = 0.0f;
-    f32 drag = 2.2f;
+    f32 drag = kDefaultMotifDrag;
     f32 cone_rad = kPiRad;
-    f32 emissive = 0.80f;
-    usize base_count = 6u;
-    usize accent_count = 4u;
+    f32 emissive = kDefaultMotifEmissive;
+    usize base_count = kDefaultMotifBaseCount;
+    usize accent_count = kDefaultMotifAccentCount;
     usize beam_count = 0u;
     usize glimmer_count = 2u;
     f32 wave_intensity = 0.0f;
-    f32 wave_radius = 48.0f;
+    f32 wave_radius = kDefaultMotifWaveRadius;
     bool velocity_aligned = false;
 };
 
@@ -148,7 +156,7 @@ constexpr std::array<CombatMotifPreset, kCombatMotifCount> kCombatMotifTable = {
      .speed = 0.56f, .size = 0.92f, .life_sec = 0.38f, .gravity = -0.08f, .drag = 1.8f, .cone_rad = kConeTight,
      .emissive = 0.92f, .base_count = 8u, .beam_count = 1u, .wave_intensity = 0.26f, .wave_radius = 56.0f, .velocity_aligned = true},
     {.name = "heal_bloom", .primary = ParticleKind::HolyMote, .secondary = ParticleKind::StarGlimmer,
-     .pigment = {0xA4FFD0u, 0xFFF2A8u}, .impulse = LightImpulsePreset::Heal,
+     .pigment = {kOkabeHealRgb, kOkabeRegenEndRgb}, .impulse = LightImpulsePreset::Heal,
      .speed = 0.16f, .size = 0.84f, .life_sec = 0.56f, .gravity = -0.24f, .drag = 1.8f, .cone_rad = kConeWide,
      .emissive = 0.78f, .base_count = 5u, .beam_count = 2u, .glimmer_count = 3u, .wave_radius = 42.0f},
     {.name = "revive_pillar", .primary = ParticleKind::SacredSigil, .secondary = ParticleKind::HolyMote,
@@ -168,9 +176,9 @@ constexpr std::array<CombatMotifPreset, kCombatMotifCount> kCombatMotifTable = {
      .speed = 0.20f, .size = 0.78f, .life_sec = 0.44f, .gravity = -0.18f, .drag = 2.0f, .cone_rad = kConeTight,
      .emissive = 0.74f, .base_count = 4u, .accent_count = 3u, .beam_count = 2u, .wave_radius = 40.0f},
     {.name = "venom_cloud", .primary = ParticleKind::VenomBubble, .secondary = ParticleKind::AuraMote,
-     .pigment = {0x9BC44Eu, 0x4E6828u}, .luminance = VisualLuminanceTier::NonLuminous,
+     .pigment = {kOkabePoisonRgb, kOkabePoisonEndRgb}, .luminance = VisualLuminanceTier::NonLuminous,
      .speed = 0.14f, .size = 0.84f, .life_sec = 0.58f, .gravity = -0.14f, .drag = 1.8f,
-     .emissive = 0.30f, .base_count = 5u, .accent_count = 3u, .glimmer_count = 0u, .wave_radius = 36.0f},
+     .emissive = 0.0f, .base_count = 5u, .accent_count = 3u, .glimmer_count = 0u, .wave_radius = 36.0f},
     {.name = "status_spiral", .primary = ParticleKind::StatusSpiral, .secondary = ParticleKind::VoidWisp,
      .pigment = {0xC498FFu, 0x624898u}, .impulse = LightImpulsePreset::Arcane, .luminance = VisualLuminanceTier::SubtleGlint,
      .speed = 0.18f, .size = 0.90f, .life_sec = 0.52f, .gravity = -0.10f, .drag = 2.0f,
@@ -361,8 +369,9 @@ StrView CombatMotifName(CombatMotifId id) noexcept {
 VisualMotifDesc MakeCombatMotif(CombatMotifId id, const CombatMotifParams& params) noexcept {
     const usize idx = core::ToIndex(id);
     const CombatMotifPreset& preset = idx < kCombatMotifTable.size() ? kCombatMotifTable[idx] : kCombatMotifTable[0];
-    const f32 scale =
-        std::clamp(VisualIntensityScale(std::max(1, params.level)) * std::max(0.25f, params.intensity), 0.35f, 1.75f);
+    const f32 scale = std::clamp(VisualIntensityScale(std::max(1, params.level)) *
+                                     std::max(kCombatMinIntensityInput, params.intensity),
+                                 kCombatMinScale, kCombatMaxScale);
     PigmentPair pigment = preset.pigment;
     if (id == CombatMotifId::TransformShift && params.pigment_hint > 0u) {
         pigment = ResolveTransformPigment(params.pigment_hint);
@@ -424,6 +433,288 @@ VisualMotifDesc MakeCombatMotif(CombatMotifId id, const CombatMotifParams& param
     };
     AttachCombatMotifExtras(motif, preset, params, pigment, scale);
     return motif;
+}
+
+namespace {
+
+constexpr usize kDefaultVitalsBaseCount = 4u;
+constexpr f32 kDefaultVitalsSpeed = 0.14f;
+constexpr f32 kDefaultVitalsSize = 0.78f;
+constexpr f32 kDefaultVitalsLifeSec = 0.52f;
+constexpr f32 kDefaultVitalsGravity = -0.22f;
+constexpr f32 kDefaultVitalsEmissive = 0.55f;
+constexpr f32 kDefaultVitalsImpulseBase = 0.04f;
+
+constexpr f32 kVitalsMinIntensityScale = 0.25f;
+constexpr f32 kVitalsSpreadX = 0.028f;
+constexpr f32 kVitalsSpreadY = 0.022f;
+constexpr f32 kVitalsAlphaScale = 0.88f;
+
+struct VitalsTuning {
+    ParticleKind kind = ParticleKind::HolyMote;
+    usize base_count = kDefaultVitalsBaseCount;
+    usize cap_count = kMaxRegenParticles;
+    u32 start_rgb = kOkabeHealRgb;
+    u32 end_rgb = kOkabeRegenEndRgb;
+    f32 speed = kDefaultVitalsSpeed;
+    f32 size = kDefaultVitalsSize;
+    f32 life_sec = kDefaultVitalsLifeSec;
+    f32 gravity = kDefaultVitalsGravity;
+    f32 emissive = kDefaultVitalsEmissive;
+    f32 impulse_base = kDefaultVitalsImpulseBase;
+    f32 impulse_cap = kMaxRegenImpulseIntensity;
+};
+
+constexpr VitalsTuning kVitalsHpRegen{
+    .kind = ParticleKind::HolyMote,
+    .base_count = 4u,
+    .cap_count = kMaxRegenParticles,
+    .start_rgb = kOkabeHealRgb,
+    .end_rgb = kOkabeRegenEndRgb,
+    .speed = 0.12f,
+    .size = 0.72f,
+    .life_sec = 0.54f,
+    .gravity = -0.22f,
+    .emissive = 0.50f,
+    .impulse_base = 0.04f,
+    .impulse_cap = kMaxRegenImpulseIntensity,
+};
+
+constexpr VitalsTuning kVitalsHeal{
+    .kind = ParticleKind::HolyMote,
+    .base_count = 8u,
+    .cap_count = kMaxHealApParticles,
+    .start_rgb = kOkabeHealRgb,
+    .end_rgb = kOkabeRegenEndRgb,
+    .speed = 0.16f,
+    .size = 0.82f,
+    .life_sec = 0.58f,
+    .gravity = -0.24f,
+    .emissive = 0.68f,
+    .impulse_base = 0.12f,
+    .impulse_cap = 0.16f,
+};
+
+constexpr VitalsTuning kVitalsApRestore{
+    .kind = ParticleKind::CrystalSparkle,
+    .base_count = 8u,
+    .cap_count = kMaxHealApParticles,
+    .start_rgb = kOkabeApLightRgb,
+    .end_rgb = kOkabeApDeepRgb,
+    .speed = 0.17f,
+    .size = 0.80f,
+    .life_sec = 0.54f,
+    .gravity = -0.20f,
+    .emissive = 0.64f,
+    .impulse_base = 0.10f,
+    .impulse_cap = 0.14f,
+};
+
+constexpr VitalsTuning kVitalsPoisonDrain{
+    .kind = ParticleKind::VenomBubble,
+    .base_count = 6u,
+    .cap_count = kMaxHealApParticles,
+    .start_rgb = kOkabePoisonRgb,
+    .end_rgb = kOkabePoisonEndRgb,
+    .speed = 0.14f,
+    .size = 0.80f,
+    .life_sec = 0.56f,
+    .gravity = -0.14f,
+    .emissive = 0.0f,
+    .impulse_base = 0.0f,
+    .impulse_cap = 0.0f,
+};
+
+constexpr VitalsTuning kVitalsDamage{
+    .kind = ParticleKind::ShimmerGlint,
+    .base_count = 7u,
+    .cap_count = kMaxHealApParticles,
+    .start_rgb = kOkabeDamageRgb,
+    .end_rgb = 0x7A2E00u,
+    .speed = 0.34f,
+    .size = 0.86f,
+    .life_sec = 0.32f,
+    .gravity = 0.25f,
+    .emissive = 0.72f,
+    .impulse_base = 0.14f,
+    .impulse_cap = 0.20f,
+};
+
+constexpr VitalsTuning kVitalsCritical{
+    .kind = ParticleKind::StarGlimmer,
+    .base_count = 12u,
+    .cap_count = kMaxCritWeakParticles,
+    .start_rgb = kOkabeCritRgb,
+    .end_rgb = kOkabeDamageRgb,
+    .speed = 0.44f,
+    .size = 0.96f,
+    .life_sec = 0.36f,
+    .gravity = 0.18f,
+    .emissive = 0.88f,
+    .impulse_base = 0.22f,
+    .impulse_cap = 0.30f,
+};
+
+constexpr std::array<VitalsTuning, 6u> kVitalsTuningTable{
+    kVitalsHpRegen, kVitalsHeal, kVitalsApRestore, kVitalsPoisonDrain, kVitalsDamage, kVitalsCritical,
+};
+
+constexpr VitalsTuning ResolveVitalsTuning(VitalsFeedbackKind kind) noexcept {
+    const auto idx = static_cast<usize>(kind);
+    return idx < kVitalsTuningTable.size() ? kVitalsTuningTable[idx] : VitalsTuning{};
+}
+
+constexpr usize kTransformGatherCount = 8u;
+constexpr usize kTransformExpandCount = 6u;
+constexpr usize kTransformSettleCount = 6u;
+constexpr f32 kTransformGatherEmissive = 0.65f;
+constexpr f32 kTransformExpandEmissive = 0.82f;
+constexpr f32 kTransformSettleEmissive = 0.45f;
+constexpr f32 kTransformExpandWaveBase = 0.42f;
+constexpr f32 kTransformExpandRadius = 62.0f;
+constexpr f32 kTransformExpandDurationSec = 0.30f;
+constexpr f32 kTransformMinIntensity = 0.25f;
+constexpr f32 kTransformAlphaScale = 0.86f;
+constexpr f32 kTransformExpandBounceBase = 0.24f;
+constexpr u32 kTransformBounceSourceId = 0x54524E53u;
+
+struct TransformBeatTuning {
+    ParticleKind kind;
+    usize count;
+    f32 spread_x;
+    f32 spread_y;
+    f32 speed;
+    f32 size;
+    f32 life_sec;
+    f32 gravity;
+    f32 drag;
+    f32 emissive;
+};
+
+constexpr TransformBeatTuning kTransformGatherTuning{
+    ParticleKind::CrystalSparkle, kTransformGatherCount, 0.055f, 0.045f, 0.16f, 0.84f, 0.38f, -0.06f, 2.8f,
+    kTransformGatherEmissive,
+};
+constexpr TransformBeatTuning kTransformExpandTuning{
+    ParticleKind::SacredSigil, kTransformExpandCount, 0.032f, 0.024f, 0.28f, 1.08f, 0.46f, -0.14f, 2.0f,
+    kTransformExpandEmissive,
+};
+constexpr TransformBeatTuning kTransformSettleTuning{
+    ParticleKind::CrystalSparkle, kTransformSettleCount, 0.048f, 0.036f, 0.10f, 0.72f, 0.52f, 0.18f, 3.0f,
+    kTransformSettleEmissive,
+};
+
+} // namespace
+
+VitalsFeedbackResult EmitMinimalVitalsFeedback(WeatherParticlePool& pool, VitalsFeedbackKind kind, Vec2 screen_pos,
+                                               f32 intensity, f32 viewport_w, f32 viewport_h) noexcept {
+    if (intensity <= 0.0f) return {};
+    const VitalsTuning tuning = ResolveVitalsTuning(kind);
+    const VisualViewportCoord coord = MapScreenToVisualCoord(screen_pos.x, screen_pos.y, viewport_w, viewport_h);
+    if (!coord.in_view) return {};
+
+    const f32 clamped_scale = std::clamp(intensity, kVitalsMinIntensityScale, 2.0f);
+    const auto scaled_count = static_cast<usize>(std::lround(static_cast<f32>(tuning.base_count) * clamped_scale));
+    const usize count = std::clamp<usize>(scaled_count, 1u, tuning.cap_count);
+    const usize emitted = pool.Emit(ParticleEmitParams{
+        .kind = tuning.kind,
+        .layer = ParticleLayer::EffectFront,
+        .count = count,
+        .origin_x = coord.norm_x,
+        .origin_y = coord.norm_y,
+        .spread_x = kVitalsSpreadX,
+        .spread_y = kVitalsSpreadY,
+        .speed = tuning.speed,
+        .size = tuning.size,
+        .life_sec = tuning.life_sec,
+        .emissive = tuning.emissive,
+        .color_rgb = tuning.start_rgb,
+        .end_color_rgb = tuning.end_rgb,
+        .alpha_scale = kVitalsAlphaScale,
+        .dir_angle_rad = vfx::kUpAngle,
+        .cone_half_angle_rad = kConeWide,
+        .gravity = tuning.gravity,
+        .drag = 2.0f,
+        .animated_lifetime = true,
+    });
+    return VitalsFeedbackResult{
+        .emitted_particles = emitted,
+        .light_impulse_intensity = std::clamp(tuning.impulse_base * clamped_scale, 0.0f, tuning.impulse_cap),
+        .start_rgb = tuning.start_rgb,
+        .end_rgb = tuning.end_rgb,
+    };
+}
+
+TransformShiftResult EmitTransformShiftChoreography(const TransformShiftSpec& spec, WeatherParticlePool& pool,
+                                                    VisualFxSystem* fx) noexcept {
+    if (!spec.anchor.in_view || spec.intensity <= 0.0f) return {};
+    const f32 clamped_intensity = std::clamp(spec.intensity, kTransformMinIntensity, 2.0f);
+    const f32 spill_cap = std::clamp(spec.actor_spill_cap, 0.0f, kMaxActorSpillCap);
+    const u32 start_rgb = (spec.pigment.start_rgb != 0u) ? spec.pigment.start_rgb : kOkabeApLightRgb;
+    const u32 end_rgb = (spec.pigment.end_rgb != 0u) ? spec.pigment.end_rgb : kOkabeGoldRgb;
+
+    const TransformBeatTuning* beat_tuning = &kTransformSettleTuning;
+    if (spec.beat == TransformBeat::Gather) {
+        beat_tuning = &kTransformGatherTuning;
+    } else if (spec.beat == TransformBeat::Expand) {
+        beat_tuning = &kTransformExpandTuning;
+    }
+
+    const f32 emissive = spec.non_luminous ? 0.0f : beat_tuning->emissive;
+    const ParticleEmitParams params{
+        .kind = beat_tuning->kind,
+        .layer = ParticleLayer::EffectFront,
+        .count = beat_tuning->count,
+        .origin_x = spec.anchor.norm_x,
+        .origin_y = spec.anchor.norm_y,
+        .spread_x = beat_tuning->spread_x,
+        .spread_y = beat_tuning->spread_y,
+        .speed = beat_tuning->speed * clamped_intensity,
+        .size = beat_tuning->size,
+        .life_sec = beat_tuning->life_sec,
+        .emissive = emissive,
+        .color_rgb = start_rgb,
+        .end_color_rgb = end_rgb,
+        .alpha_scale = kTransformAlphaScale,
+        .gravity = beat_tuning->gravity,
+        .drag = beat_tuning->drag,
+        .animated_lifetime = true,
+    };
+
+    TransformShiftResult result{};
+    result.emitted_particles = pool.Emit(params);
+    result.applied_emissive = emissive;
+
+    if (!spec.non_luminous && spec.beat == TransformBeat::Expand && fx != nullptr) {
+        const f32 bounce_intensity = std::min(spill_cap, kTransformExpandBounceBase * clamped_intensity);
+        if (bounce_intensity > 0.0f) {
+            const LocalLightSlot bounce{
+                .position = Vec3{spec.anchor.screen_x, spec.anchor.screen_y, 0.0f},
+                .radius = kTransformExpandRadius,
+                .linear_color = vfx::Rgb24ToLinearVec3(start_rgb),
+                .intensity = bounce_intensity,
+                .remaining_sec = kTransformExpandDurationSec,
+                .duration_sec = kTransformExpandDurationSec,
+                .source_id = kTransformBounceSourceId,
+                .active = true,
+            };
+            if (fx->SubmitLocalLight(bounce)) {
+                result.impulse_id = bounce.source_id;
+            }
+        }
+        const f32 wave_peak = std::min(kMaxBattleWavePeakIntensity, kTransformExpandWaveBase * clamped_intensity);
+        result.applied_wave_peak = wave_peak;
+        result.wave_triggered = fx->TriggerImpactPulse(ImpactPulseDesc{
+            .screen_x = spec.anchor.screen_x,
+            .screen_y = spec.anchor.screen_y,
+            .intensity = wave_peak,
+            .radius = kTransformExpandRadius,
+            .duration_sec = kTransformExpandDurationSec,
+            .color_rgb = start_rgb,
+            .shockwave = true,
+        });
+    }
+    return result;
 }
 
 } // namespace client

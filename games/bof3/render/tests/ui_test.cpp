@@ -4,6 +4,7 @@
 #include <bof3/render/ui/retail_ui_presenter.hpp>
 #include <bof3/render/ui/widgets_render.hpp>
 #include <bof3/render/ui/window_chrome.hpp>
+#include <bof3/systems/battle/command_ring.hpp>
 #include <bof3/systems/field/camp_menu.hpp>
 #include <bof3/systems/party/inventory.hpp>
 #include <engine/core/vfs/vfs.hpp>
@@ -279,4 +280,77 @@ TEST_CASE("bof3_ui: SortInventory, HUD zero-overlap rects, pointer hit-testing, 
             CHECK((src.has_value() && (*src)->size() > 0u));
         }
     }
+}
+
+TEST_CASE("bof3_ui: BattleHud Guardian 2+1 non-overlap, SMPTE title-safe bounds, and Okabe-Ito colors") {
+    MockRenderHost host{};
+    RetailUiPresenter presenter{};
+    REQUIRE(presenter.Upload(&host.services, MakeSyntheticUIArt()));
+
+    const std::array<battle::BattlePartyCardView, 3u> party{{
+        {.name = "Ryu", .hp = 180, .max_hp = 200, .ap = 45, .max_ap = 60, .active_turn = true},
+        {.name = "Nina", .hp = 120, .max_hp = 140, .ap = 70, .max_ap = 80},
+        {.name = "Garr", .hp = 240, .max_hp = 260, .ap = 20, .max_ap = 30},
+    }};
+    const std::array<battle::BattleDamagePopup, 2u> popups{{
+        {.logical_x = 120.0f, .logical_y = 90.0f, .amount = 75, .heal = true},
+        {.logical_x = 180.0f, .logical_y = 90.0f, .amount = 320, .critical = true},
+    }};
+    const battle::BattleHudView hud{
+        .party = party,
+        .popups = popups,
+        .layout = battle::BattleHudLayout::Guardian2Plus1,
+    };
+
+    UiDrawBatch batch{};
+    constexpr u32 kViewportW = 640u;
+    constexpr u32 kViewportH = 480u;
+    RenderBattleHud(presenter, batch, hud, SkinFromIndex(0u, 0u), 0u, kViewportW, kViewportH);
+
+    const ViewportCanvas c = RetailUiPresenter::MakeCanvas(kViewportW, kViewportH);
+    const u64 win_tex = presenter.TextureId(UIArt::Window);
+    std::vector<ChromeRect> card_rects{};
+    for (const auto& sp : batch.sprites) {
+        if (sp.texture_id == win_tex && sp.layer == kDefaultWindowLayer) {
+            card_rects.push_back({sp.position.x, sp.position.y, sp.size.x, sp.size.y});
+        }
+    }
+    REQUIRE(card_rects.size() == 3u);
+
+    const f32 safe_min_x = c.X(16.0f) - 1e-4f;
+    const f32 safe_max_x = c.X(304.0f) + 1e-4f;
+    const f32 safe_min_y = c.Y(12.0f) - 1e-4f;
+    const f32 safe_max_y = c.Y(228.0f) + 1e-4f;
+    const f32 center_min_x = c.X(115.0f);
+    const f32 center_max_x = c.X(205.0f);
+    for (usize i = 0u; i < card_rects.size(); ++i) {
+        const auto& r = card_rects[i];
+        CHECK((r.x >= safe_min_x && r.x + r.w <= safe_max_x && r.y >= safe_min_y && r.y + r.h <= safe_max_y));
+        const bool overlaps_center = (r.x < center_max_x && r.x + r.w > center_min_x);
+        CHECK_FALSE(overlaps_center);
+        for (usize j = i + 1u; j < card_rects.size(); ++j) {
+            const auto& o = card_rects[j];
+            const bool overlap = (r.x < o.x + o.w && r.x + r.w > o.x && r.y < o.y + o.h && r.y + r.h > o.y);
+            CHECK_FALSE(overlap);
+        }
+    }
+
+    auto approx_color = [](const sdk::ColorRGBA& a, f32 r, f32 g, f32 b) {
+        return std::abs(a.r - r) < 1e-3f && std::abs(a.g - g) < 1e-3f && std::abs(a.b - b) < 1e-3f;
+    };
+    bool saw_ap_sky = false;
+    for (const auto& q : batch.quads) {
+        if (q.layer == kDefaultGaugeLayer + 1u &&
+            approx_color(q.color, 86.0f / 255.0f, 180.0f / 255.0f, 233.0f / 255.0f)) {
+            saw_ap_sky = true;
+        }
+    }
+    bool saw_heal_green = false;
+    bool saw_crit_yellow = false;
+    for (const auto& sp : batch.sprites) {
+        if (sp.layer != kDefaultCursorLayer + 3u) continue;
+        if (sp.color.g > sp.color.r + 0.3f && sp.color.g > sp.color.b) saw_heal_green = true;
+        if (sp.color.r > 0.85f && sp.color.g > 0.80f && sp.color.b < 0.35f) saw_crit_yellow = true;
+    }
+    CHECK((saw_ap_sky && saw_heal_green && saw_crit_yellow));
 }

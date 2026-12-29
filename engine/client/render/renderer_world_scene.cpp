@@ -322,86 +322,232 @@ void EmitProjectedSprite(Scene& scene, const ProjectedSprite& sp) {
     scene.batches.back().count += kQuadIndexCount;
 }
 
-void EmitSpriteWorldShadows(Scene& scene, Span<const ProjectedSprite> projected,
-                            Span<const contract::DrawMeta> draw_meta, const WorldLightingState& lighting) {
+constexpr u64 kDrawIdLow48Mask = 0x0000'FFFF'FFFF'FFFFULL;
+constexpr u8 kActorClass = 3u;
+constexpr u8 kFlagNoBloom = 1u;
+constexpr u8 kFlagGrounded = 2u;
+constexpr u8 kFlagWidescreenStaged = 8u;
+constexpr f32 kShadowDepthBias = 1e-4f;
+constexpr f32 kAltitudeOpacityFalloff = 0.45f;
+constexpr f32 kAltitudeRadiusExpand = 0.12f;
+constexpr f32 kShadowEdgeFadeMarginPx = 24.0f;
+constexpr f32 kShadowMinOpacityScale = 1e-3f;
+constexpr f32 kMaxFrameDtSec = 0.1f;
+constexpr f32 kSmoothstepCoeffA = 3.0f;
+
+[[nodiscard]] f32 SmoothstepF(f32 edge0, f32 edge1, f32 x) noexcept {
+    const f32 span = edge1 - edge0;
+    if (std::abs(span) < kDepthRangeEpsilon) return x >= edge1 ? 1.0f : 0.0f;
+    const f32 t = std::clamp((x - edge0) / span, 0.0f, 1.0f);
+    return t * t * (kSmoothstepCoeffA - 2.0f * t);
+}
+
+[[nodiscard]] const contract::DrawMeta* FindSpriteDrawMeta(const ProjectedSpriteMeta& sp_meta, usize total_sprites,
+                                                           Span<const contract::DrawMeta> draw_meta) noexcept {
+    for (const auto& meta : draw_meta) {
+        const bool match_tex = sp_meta.texture_id != 0u && (meta.draw_id == sp_meta.texture_id ||
+                                                            (meta.draw_id & kDrawIdLow48Mask) == sp_meta.texture_id);
+        if (match_tex || meta.draw_id == static_cast<u64>(sp_meta.source_index)) {
+            return &meta;
+        }
+    }
+    if (draw_meta.size() == total_sprites && sp_meta.source_index < draw_meta.size()) {
+        return &draw_meta[sp_meta.source_index];
+    }
+    return nullptr;
+}
+
+[[nodiscard]] bool IsGroundedActorMeta(const contract::DrawMeta* meta) noexcept {
+    if (meta == nullptr) return true;
+    if (meta->render_class != kActorClass) return false;
+    if ((meta->flags & kFlagGrounded) != 0u) return true;
+    return (meta->flags & kFlagNoBloom) == 0u;
+}
+
+[[nodiscard]] f32 ApplyWidescreenWingVeil(Scene& scene, ProjectedSprite& sp, const ProjectedSpriteMeta& sp_meta,
+                                          const contract::DrawMeta* meta, f32 viewport_aspect, f32 dt_sec) noexcept {
+    if (!sp_meta.world_space || sp.layer < 2 || sp.layer >= kUiOverlayMinLayer) return 1.0f;
+    const bool staged = meta != nullptr && (meta->flags & kFlagWidescreenStaged) != 0u;
+    const f32 ndc_x = (sp.bl.x + sp.br.x) - 1.0f;
+    u64 draw_id = static_cast<u64>(sp_meta.source_index) + 1u;
+    if (meta != nullptr) {
+        draw_id = meta->draw_id;
+    } else if (sp_meta.texture_id != 0u) {
+        draw_id = sp_meta.texture_id;
+    }
+    const WingRevealResult res = scene.wing_reveal.Evaluate(draw_id, ndc_x, viewport_aspect, staged, dt_sec);
+    sp.color.x *= res.rgb_scale;
+    sp.color.y *= res.rgb_scale;
+    sp.color.z *= res.rgb_scale;
+    sp.color.w *= res.alpha;
+    return res.alpha;
+}
+
+struct SpriteWorldShadowInput {
+    Span<const ProjectedSprite> projected{};
+    Span<const ProjectedSpriteMeta> sprite_meta{};
+    Span<const f32> wing_alphas{};
+    usize total_sprites = 0u;
+    Span<const contract::DrawMeta> draw_meta{};
+    const CameraBasis& cam;
+    const WorldLightingState& lighting;
+    f32 dt_sec = 0.0f;
+};
+
+void EmitSpriteWorldShadows(Scene& scene, const SpriteWorldShadowInput& in) {
     constexpr f32 kContactYAspect = 0.42f;
     constexpr f32 kMinSpritePx = 4.0f;
+    constexpr f32 kMinSpriteRampMult = 2.5f;
     constexpr f32 kSpriteRadiusScale = 0.45f;
-    constexpr u8 kActorClass = 3u;
-    constexpr u8 kFlagNoBloom = 1u;
-    constexpr u8 kFlagGrounded = 2u;
-    const f32 view_w = static_cast<f32>(std::max(1u, lighting.viewport.x));
-    const f32 view_h = static_cast<f32>(std::max(1u, lighting.viewport.y));
-    for (usize i = 0u; i < projected.size(); ++i) {
-        const ProjectedSprite& sp = projected[i];
+    const f32 view_w = static_cast<f32>(std::max(1u, in.lighting.viewport.x));
+    const f32 view_h = static_cast<f32>(std::max(1u, in.lighting.viewport.y));
+
+    for (usize i = 0u; i < in.projected.size(); ++i) {
+        const ProjectedSprite& sp = in.projected[i];
+        const ProjectedSpriteMeta& sp_meta = in.sprite_meta[i];
         if (sp.layer < 2 || sp.layer >= kUiOverlayMinLayer || sp.blend != sim::BlendMode::Alpha || sp.flash) continue;
-        bool grounded = true;
-        for (const auto& meta : draw_meta) {
-            if (meta.draw_id == static_cast<u64>(i)) {
-                if (meta.render_class != kActorClass) {
-                    grounded = false;
-                } else if ((meta.flags & kFlagNoBloom) != 0u && (meta.flags & kFlagGrounded) == 0u) {
-                    grounded = false;
-                }
-                break;
-            }
-        }
-        if (!grounded) continue;
+        const contract::DrawMeta* meta = FindSpriteDrawMeta(sp_meta, in.total_sprites, in.draw_meta);
+        if (!IsGroundedActorMeta(meta)) continue;
+
         const f32 width_px = std::abs(sp.br.x - sp.bl.x) * view_w;
         const f32 height_px = std::abs(sp.bl.y - sp.tl.y) * view_h;
-        if (width_px < kMinSpritePx || height_px < kMinSpritePx) continue;
-        const Vec2 foot_px{0.5f * (sp.bl.x + sp.br.x) * view_w, 0.5f * (sp.bl.y + sp.br.y) * view_h};
+        const f32 size_fade =
+            SmoothstepF(kMinSpritePx, kMinSpritePx * kMinSpriteRampMult, std::min(width_px, height_px));
+        if (size_fade <= kShadowMinOpacityScale) continue;
+
+        Vec2 foot_px{0.5f * (sp.bl.x + sp.br.x) * view_w, 0.5f * (sp.bl.y + sp.br.y) * view_h};
+        f32 shadow_depth = std::clamp(sp.sort_depth - kShadowDepthBias, 0.0f, 1.0f);
+        f32 alt_opacity = 1.0f;
+        f32 alt_radius = 1.0f;
+
+        if (sp_meta.world_space && meta != nullptr && std::isfinite(meta->support_y)) {
+            const Vec3 ground_cam =
+                WorldToCameraSpace(in.cam, Vec3{sp_meta.world_pos.x, meta->support_y, sp_meta.world_pos.z});
+            Vec3 ground_ndc{};
+            if (ProjectCameraSpacePoint(in.cam, ground_cam, ground_ndc)) {
+                foot_px = Vec2{ground_ndc.x * view_w, ground_ndc.y * view_h};
+                shadow_depth = std::clamp(ground_ndc.z - kShadowDepthBias, 0.0f, 1.0f);
+            }
+            const f32 altitude = std::max(0.0f, sp_meta.world_pos.y - meta->support_y);
+            alt_opacity = 1.0f / (1.0f + altitude * kAltitudeOpacityFalloff);
+            alt_radius = 1.0f + altitude * kAltitudeRadiusExpand;
+        }
+
+        const f32 dist_inside = std::min({foot_px.x, view_w - foot_px.x, foot_px.y, view_h - foot_px.y});
+        const f32 edge_fade = SmoothstepF(-kShadowEdgeFadeMarginPx, kShadowEdgeFadeMarginPx, dist_inside);
+        const f32 wing_alpha = i < in.wing_alphas.size() ? in.wing_alphas[i] : 1.0f;
+        const f32 opacity_scale = alt_opacity * size_fade * edge_fade * wing_alpha * wing_alpha;
+        if (opacity_scale <= kShadowMinOpacityScale) continue;
+
+        const u64 entity_id =
+            sp_meta.texture_id != 0u ? sp_meta.texture_id : (static_cast<u64>(sp_meta.source_index) + 1u);
         EmitCharacterShadowQuads(scene,
-                                 CharacterShadowQuadParams{foot_px, width_px * kSpriteRadiusScale, height_px, 1.0f,
-                                                           kContactYAspect, lighting.viewport},
-                                 lighting);
+                                 CharacterShadowQuadParams{
+                                     .foot_px = foot_px,
+                                     .radius_px = width_px * kSpriteRadiusScale * alt_radius,
+                                     .height_px = height_px,
+                                     .opacity_scale = opacity_scale,
+                                     .contact_y_aspect = kContactYAspect,
+                                     .viewport = in.lighting.viewport,
+                                     .depth = shadow_depth,
+                                     .entity_id = entity_id,
+                                     .dt_sec = in.dt_sec,
+                                 },
+                                 in.lighting);
     }
 }
 
-void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, Span<const contract::DrawMeta> draw_meta,
-                        const CameraBasis& cam, bool has_cam,
-                        const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures,
-                        const WorldLightingState* lighting) {
+struct WingRevealPassInput {
+    usize total_sprites = 0u;
+    Span<const contract::DrawMeta> draw_meta{};
+    bool has_cam = false;
+    const WorldLightingState* lighting = nullptr;
+    f32 dt_sec = 0.0f;
+};
+
+void ComputeWingRevealAlphas(Scene& scene, const WingRevealPassInput& in, MutSpan<f32> wing_alphas) noexcept {
     auto& projected = scene.projected_sprites;
-    projected.clear();
-    if (projected.capacity() < sprites.size()) {
-        projected.reserve(sprites.size());
+    const auto& sprite_meta = scene.projected_sprite_meta;
+    const f32 aspect = (in.lighting != nullptr && in.lighting->viewport.y > 0u)
+                           ? (static_cast<f32>(in.lighting->viewport.x) / static_cast<f32>(in.lighting->viewport.y))
+                           : kReferenceAspect;
+    for (usize i = 0u; i < projected.size(); ++i) {
+        const contract::DrawMeta* meta = FindSpriteDrawMeta(sprite_meta[i], in.total_sprites, in.draw_meta);
+        const f32 wa =
+            in.has_cam ? ApplyWidescreenWingVeil(scene, projected[i], sprite_meta[i], meta, aspect, in.dt_sec) : 1.0f;
+        if (i < wing_alphas.size()) wing_alphas[i] = wa;
     }
-    for (const auto& sprite : sprites) {
-        ProjectedSprite item{};
-        if (ProjectSprite(sprite, cam, has_cam, world_textures, item)) {
-            projected.push_back(item);
-        }
-    }
-    if (projected.empty()) return;
-    if (has_cam && lighting != nullptr && lighting->shadows_enabled && !lighting->has_explicit_shadow_casters) {
-        EmitSpriteWorldShadows(scene, projected, draw_meta, *lighting);
-    }
+}
+
+void EmitSortedProjectedSprites(Scene& scene, Span<const ProjectedSprite> projected, core::ScratchGuard& scratch) {
     scene.vertices.reserve(scene.vertices.size() + projected.size() * kQuadIndexCount);
     if (projected.size() == 1u) {
         EmitProjectedSprite(scene, projected.front());
         return;
     }
-    // Sort lightweight 12-byte keys in thread-local scratch arena (0 heap allocs/frame, exact index stability).
-    core::ScratchGuard scratch = core::AcquireScratch();
     MutSpan<SpriteSortKey> keys = scratch.Arena().AllocSpanNoZero<SpriteSortKey>(projected.size());
-    if (keys.size() == projected.size()) {
-        for (usize i = 0u; i < projected.size(); ++i) {
-            keys[i] = SpriteSortKey{projected[i].layer, projected[i].sort_depth, static_cast<u32>(i)};
-        }
-        std::ranges::sort(keys, [](const SpriteSortKey& a, const SpriteSortKey& b) noexcept {
-            if (a.layer != b.layer) return a.layer < b.layer;
-            if (a.sort_depth != b.sort_depth) return a.sort_depth > b.sort_depth;
-            return a.index < b.index;
-        });
-        for (const auto& key : keys) {
-            EmitProjectedSprite(scene, projected[key.index]);
-        }
+    if (keys.size() != projected.size()) {
+        for (const auto& sp : projected) EmitProjectedSprite(scene, sp);
         return;
     }
-    for (const auto& sp : projected) {
-        EmitProjectedSprite(scene, sp);
+    for (usize i = 0u; i < projected.size(); ++i) {
+        keys[i] = SpriteSortKey{projected[i].layer, projected[i].sort_depth, static_cast<u32>(i)};
     }
+    std::ranges::sort(keys, [](const SpriteSortKey& a, const SpriteSortKey& b) noexcept {
+        if (a.layer != b.layer) return a.layer < b.layer;
+        if (a.sort_depth != b.sort_depth) return a.sort_depth > b.sort_depth;
+        return a.index < b.index;
+    });
+    for (const auto& key : keys) EmitProjectedSprite(scene, projected[key.index]);
+}
+
+void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, Span<const contract::DrawMeta> draw_meta,
+                        const CameraBasis& cam, bool has_cam,
+                        const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures,
+                        const WorldLightingState* lighting, f32 dt_sec) {
+    auto& projected = scene.projected_sprites;
+    auto& sprite_meta = scene.projected_sprite_meta;
+    projected.clear();
+    sprite_meta.clear();
+    if (projected.capacity() < sprites.size()) {
+        projected.reserve(sprites.size());
+        sprite_meta.reserve(sprites.size());
+    }
+    for (usize idx = 0u; idx < sprites.size(); ++idx) {
+        const auto& sprite = sprites[idx];
+        ProjectedSprite item{};
+        if (ProjectSprite(sprite, cam, has_cam, world_textures, item)) {
+            projected.push_back(item);
+            sprite_meta.push_back(ProjectedSpriteMeta{
+                .world_pos = sprite.position,
+                .texture_id = sprite.texture_id,
+                .source_index = idx,
+                .world_space = sprite.world_space,
+            });
+        }
+    }
+    if (projected.empty()) return;
+
+    core::ScratchGuard scratch = core::AcquireScratch();
+    MutSpan<f32> wing_alphas = scratch.Arena().AllocSpanNoZero<f32>(projected.size());
+    ComputeWingRevealAlphas(scene, WingRevealPassInput{sprites.size(), draw_meta, has_cam, lighting, dt_sec},
+                            wing_alphas);
+
+    if (has_cam && lighting != nullptr && lighting->shadows_enabled && !lighting->has_explicit_shadow_casters) {
+        EmitSpriteWorldShadows(
+            scene,
+            SpriteWorldShadowInput{
+                .projected = projected,
+                .sprite_meta = sprite_meta,
+                .wing_alphas = Span<const f32>{wing_alphas.data(), std::min(wing_alphas.size(), projected.size())},
+                .total_sprites = sprites.size(),
+                .draw_meta = draw_meta,
+                .cam = cam,
+                .lighting = *lighting,
+                .dt_sec = dt_sec,
+            });
+    }
+    EmitSortedProjectedSprites(scene, projected, scratch);
 }
 
 } // namespace
@@ -448,10 +594,11 @@ TextureHandle LookupWorldTexture(const ankerl::unordered_dense::map<u64, WorldTe
 
 bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTextureSlot>& cache,
                        Span<const sim::SceneTexture> uploads) {
+    constexpr usize kRgbaBytesPerPixel = 4u;
     usize valid_count = 0u;
     for (const auto& src : uploads) {
         if (src.id == 0u || src.width == 0u || src.height == 0u) continue;
-        const usize expected = static_cast<usize>(src.width) * src.height * 4u;
+        const usize expected = static_cast<usize>(src.width) * src.height * kRgbaBytesPerPixel;
         if (src.rgba8.size() != expected || expected > std::numeric_limits<u32>::max()) return false;
         ++valid_count;
         auto& slot = cache[src.id];
@@ -484,11 +631,23 @@ void AppendWorldGeometryWithBasis(Scene& scene, const sim::RenderFrameOutput& fr
                                   bool has_cam,
                                   const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures,
                                   const WorldLightingState* lighting) {
+    if (frame.camera.cut_epoch != scene.last_camera_cut_epoch) {
+        scene.last_camera_cut_epoch = frame.camera.cut_epoch;
+        scene.shadow_smoother.Reset();
+        scene.wing_reveal.ResetForSceneCut();
+    }
+    f32 dt_sec = 0.0f;
+    if (lighting != nullptr) {
+        if (lighting->anim_time_sec >= scene.last_anim_time_sec) {
+            dt_sec = std::clamp(lighting->anim_time_sec - scene.last_anim_time_sec, 0.0f, kMaxFrameDtSec);
+        }
+        scene.last_anim_time_sec = lighting->anim_time_sec;
+    }
     if (has_cam && !frame.world_meshes.empty()) {
         AppendWorldMeshes(scene, frame.world_meshes, cam, world_textures);
     }
     if (!frame.world_sprites.empty()) {
-        AppendWorldSprites(scene, frame.world_sprites, frame.draw_meta, cam, has_cam, world_textures, lighting);
+        AppendWorldSprites(scene, frame.world_sprites, frame.draw_meta, cam, has_cam, world_textures, lighting, dt_sec);
     }
 }
 

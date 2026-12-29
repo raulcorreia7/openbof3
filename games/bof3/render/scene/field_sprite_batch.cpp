@@ -1,4 +1,5 @@
 #include <bof3/assets/schema/map_geometry.hpp>
+#include <bof3/extras/field_light_zones.hpp>
 
 #include "host_internal.hpp"
 #include "render_scratch.hpp"
@@ -36,6 +37,21 @@ constexpr sdk::ColorRGBA kWhiteColor{1.0f, 1.0f, 1.0f, 1.0f};
 constexpr f32 kPartySpriteHeight = 1.5f;
 constexpr f32 kPlacementSpriteHeight = 1.4f;
 constexpr usize kWhelpFieldBaseSlot = 43u;
+constexpr u32 kFieldPartyDrawIdShift = 48u;
+constexpr u64 kDrawIdLow48Mask = 0x0000'FFFF'FFFF'FFFFULL;
+constexpr u32 kChestFlagBase = 512u;
+constexpr u32 kChestFlagsPerArea = 32u;
+constexpr u32 kChestSlotMask = 31u;
+
+[[nodiscard]] sdk::DrawMeta MakeActorDrawMeta(u64 draw_id, f32 support_y, u8 extra_flags = 0u) noexcept {
+    sdk::DrawMeta meta{};
+    meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
+    meta.draw_id = draw_id;
+    meta.render_class = static_cast<u8>(ENGINE_RENDER_CLASS_ACTOR);
+    meta.flags = static_cast<u8>(ENGINE_DRAW_META_FLAG_NO_BLOOM | ENGINE_DRAW_META_FLAG_GROUNDED | extra_flags);
+    meta.support_y = support_y;
+    return meta;
+}
 
 [[nodiscard]] bool ValidImage(const sim::RenderImage& img) noexcept {
     const ByteSpan span = img.view.empty() ? ByteSpan{img.rgba.data(), img.rgba.size()} : img.view;
@@ -163,10 +179,11 @@ void BuildPartySprites(const sdk::HostServiceTable* services, const GameContent*
             pos = Vec3{prev.x + (curr.x - prev.x) * clamped_alpha, prev.y + (curr.y - prev.y) * clamped_alpha,
                        prev.z + (curr.z - prev.z) * clamped_alpha};
         }
-        const f32 y =
-            area.corner_heights.empty()
-                ? pos.y
-                : std::max(pos.y, SampleTerrainHeight(area.width, area.height, area.corner_heights, {pos.x, pos.z}));
+        const f32 ground_y = area.corner_heights.empty()
+                                 ? pos.y
+                                 : SampleTerrainHeight(area.width, area.height, area.corner_heights, {pos.x, pos.z});
+        const f32 finite_ground_y = std::isfinite(ground_y) ? ground_y : 0.0f;
+        const f32 y = std::isfinite(pos.y) ? std::max(pos.y, finite_ground_y) : finite_ground_y;
         const bool flip_x = (rel_oct >= kRightOctantMin && rel_oct <= kRightOctantMax);
         scratch.sprites.push_back(sdk::SpriteDraw{{pos.x, y, pos.z},
                                                   ComputeSpriteWorldSize(active_img, 1.0f, kPartySpriteHeight),
@@ -183,14 +200,9 @@ void BuildPartySprites(const sdk::HostServiceTable* services, const GameContent*
                                                   true,
                                                   false,
                                                   false});
-        sdk::DrawMeta meta{};
-        meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
-        constexpr u32 kFieldPartyDrawIdShift = 48u;
-        meta.draw_id = (tex_id != 0u ? tex_id : (kSpriteTexBaseId + slot)) ^ (u64{i + 1u} << kFieldPartyDrawIdShift);
-        meta.render_class = static_cast<u8>(ENGINE_RENDER_CLASS_ACTOR);
-        meta.flags = static_cast<u8>(ENGINE_DRAW_META_FLAG_NO_BLOOM | ENGINE_DRAW_META_FLAG_GROUNDED);
-        meta.support_y = std::isfinite(y) ? y : 0.0f;
-        scratch.draw_meta.push_back(meta);
+        const u64 base_tex_id = tex_id != 0u ? tex_id : (kSpriteTexBaseId + slot);
+        const u64 draw_id = (u64{i + 1u} << kFieldPartyDrawIdShift) | (base_tex_id & kDrawIdLow48Mask);
+        scratch.draw_meta.push_back(MakeActorDrawMeta(draw_id, finite_ground_y));
     }
 }
 
@@ -222,13 +234,24 @@ void ResolvePlacementPose(const Placement& p, usize placement_index, const Field
     out_flip = st->facing_left;
 }
 
+[[nodiscard]] u16 ParseAreaNumericId(StrView area_id, u32 fallback_index) noexcept {
+    constexpr u32 kDecimalRadix = 10u;
+    u32 parsed = 0u;
+    bool has_digit = false;
+    for (const char ch : area_id) {
+        if (ch >= '0' && ch <= '9') {
+            parsed = parsed * kDecimalRadix + static_cast<u32>(ch - '0');
+            has_digit = true;
+        }
+    }
+    return static_cast<u16>(has_digit ? parsed : fallback_index);
+}
+
 void BuildPlacementSprites(const sdk::HostServiceTable* services, const FieldMap& area, u32 area_index,
                            const FieldStory& story, const bof3::core::FlagBank& flags, const FieldScene* field_scene,
                            u32 anim_tick, f32 alpha, RenderScratch& scratch) {
-    constexpr u32 kChestFlagBase = 512u;
-    constexpr u32 kChestFlagsPerArea = 32u;
-    constexpr u32 kChestSlotMask = 31u;
     const u8 area_gen = AreaGenerationTag(area, area_index);
+    const u16 area_num = ParseAreaNumericId(area.area_id, area_index);
     scratch.sprites.reserve(scratch.sprites.size() + area.placements.size());
     scratch.draw_meta.reserve(scratch.draw_meta.size() + area.placements.size());
     for (usize idx = 0u; idx < area.placements.size(); ++idx) {
@@ -256,8 +279,9 @@ void BuildPlacementSprites(const sdk::HostServiceTable* services, const FieldMap
             }
         }
         if (!ValidImage(*active_img)) continue;
-        const f32 y = SampleTerrainHeight(area.width, area.height, area.corner_heights, ppos);
-        scratch.sprites.push_back(sdk::SpriteDraw{{ppos.x, y, ppos.y},
+        const f32 ground_y = SampleTerrainHeight(area.width, area.height, area.corner_heights, ppos);
+        const f32 finite_ground_y = std::isfinite(ground_y) ? ground_y : 0.0f;
+        scratch.sprites.push_back(sdk::SpriteDraw{{ppos.x, finite_ground_y, ppos.y},
                                                   ComputeSpriteWorldSize(active_img, 1.0f, kPlacementSpriteHeight),
                                                   {0.5f, 1.0f},
                                                   {0.0f, 0.0f},
@@ -272,13 +296,11 @@ void BuildPlacementSprites(const sdk::HostServiceTable* services, const FieldMap
                                                   true,
                                                   false,
                                                   false});
-        sdk::DrawMeta meta{};
-        meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
-        meta.draw_id = tid;
-        meta.render_class = static_cast<u8>(ENGINE_RENDER_CLASS_ACTOR);
-        meta.flags = static_cast<u8>(ENGINE_DRAW_META_FLAG_NO_BLOOM | ENGINE_DRAW_META_FLAG_GROUNDED);
-        meta.support_y = std::isfinite(y) ? y : 0.0f;
-        scratch.draw_meta.push_back(meta);
+        const bool is_interior = extras::ResolveAreaLightZone(area_num, ppos) == extras::AreaLightZone::Indoor;
+        const bool is_staged = extras::IsWidescreenStagedCornerPlacement(area_num, ppos, area.width, area.height,
+                                                                         is_interior, !p.script_program.empty());
+        const u8 extra_flags = is_staged ? static_cast<u8>(ENGINE_DRAW_META_FLAG_WIDESCREEN_STAGED) : 0u;
+        scratch.draw_meta.push_back(MakeActorDrawMeta(tid, finite_ground_y, extra_flags));
     }
 }
 

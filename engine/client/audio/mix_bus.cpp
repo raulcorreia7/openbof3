@@ -75,6 +75,35 @@ u32 CountAudibleFramesRt(const f32* out_interleaved, usize total_samples, u32 ch
 
 } // namespace
 
+void SoundWorld::ApplyMasteringRt(f32* out_interleaved, u32 frames, u32 channels) noexcept {
+    const bool enabled = m_studio_mastering.load(std::memory_order_acquire);
+    if (enabled != m_mastering.active) {
+        ResetMasteringStateRt();
+        m_mastering.active = enabled;
+    }
+    if (!enabled) return;
+
+    if (channels == 2u) {
+        for (u32 f = 0u; f < frames; ++f) {
+            const usize idx = static_cast<usize>(f) * 2u;
+            f32 l = m_mastering.dc_blocker_l.Process(out_interleaved[idx]);
+            f32 r = m_mastering.dc_blocker_r.Process(out_interleaved[idx + 1u]);
+            m_mastering.limiter.ProcessFrame(l, r);
+            out_interleaved[idx] = l;
+            out_interleaved[idx + 1u] = r;
+        }
+        return;
+    }
+
+    for (u32 f = 0u; f < frames; ++f) {
+        const usize idx = static_cast<usize>(f) * channels;
+        f32 mono = m_mastering.dc_blocker_l.Process(out_interleaved[idx]);
+        f32 mirror = mono;
+        m_mastering.limiter.ProcessFrame(mono, mirror);
+        out_interleaved[idx] = mono;
+    }
+}
+
 void SoundWorld::RenderAudioFrames(f32* out_interleaved, u32 frames, u32 channels) noexcept {
     ENGINE_PROFILE_ZONE_NAMED("audio_render_frames");
     if (out_interleaved == nullptr || frames == 0u || channels == 0u) return;
@@ -108,6 +137,7 @@ void SoundWorld::RenderAudioFrames(f32* out_interleaved, u32 frames, u32 channel
     const f32 master_bus = m_master_gain.load(std::memory_order_relaxed);
     const bool downmix_mono = m_mono.load(std::memory_order_relaxed);
     ApplyBusMixRt(out_interleaved, total_samples, channels, master_bus, downmix_mono);
+    ApplyMasteringRt(out_interleaved, frames, channels);
 
     m_audible_frames.fetch_add(CountAudibleFramesRt(out_interleaved, total_samples, channels),
                                std::memory_order_release);

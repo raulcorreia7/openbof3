@@ -6,7 +6,7 @@ layout(std140, set = 3, binding = 0) uniform Hd2dCompositeUniforms {
     vec4 tonemap;        // x=exposure, y=contrast, z=saturation, w=op (0=None,1=Reinhard,2=Aces,3=Agx,4=PbrNeutral)
     vec4 bloom_vignette; // x=bloom_intensity, y=vignette_intensity, z=roundness, w=smoothness
     vec4 fade_flash;     // rgb=fade color, a=fade factor
-    vec4 output_params;  // x=srgb_encode, y=color_grade (0..8), z=hdr_mode (0=SDR,1=scRGB,2=PQ), w=reserved
+    vec4 output_params;  // x=srgb_encode, y=color_grade (0..8), z=hdr_mode (0=SDR,1=scRGB,2=PQ), w=split_x (0=off)
     vec4 hdr_params;     // x=peak_nits, y=paper_white_nits, z=reserved, w=reserved
 } u_post;
 layout(location = 0) in vec2 uv;
@@ -124,8 +124,12 @@ vec3 apply_color_grade(vec3 c, int grade) {
         return max(soft * 0.90 + vec3(0.07), vec3(0.0));
     }
     if (grade == 5) {
-        // Filmic Neutral
-        vec3 neutral = mix(vec3(luma), c, 0.96);
+        // Filmic Neutral: cool shade tint, warm paper highlight, soft contrast.
+        vec3 shade_tint = vec3(0.95, 0.98, 1.04);
+        vec3 highlight_tint = vec3(1.03, 1.01, 0.96);
+        float t = smoothstep(0.12, 0.82, luma);
+        vec3 tinted = c * mix(shade_tint, highlight_tint, t);
+        vec3 neutral = mix(vec3(luma), tinted, 0.96);
         return max((neutral - vec3(0.5)) * 1.04 + vec3(0.5), vec3(0.0));
     }
     if (grade == 6) {
@@ -162,11 +166,19 @@ vec3 linear_to_pq_st2084(vec3 linear_nits) {
 }
 
 void main() {
-    vec3 hdr = max(texture(u_hdr_scene, uv).rgb, vec3(0.0));
+    vec3 raw_hdr = max(texture(u_hdr_scene, uv).rgb, vec3(0.0));
     vec3 bloom = max(texture(u_bloom_tex, uv).rgb, vec3(0.0));
     float actor_mask = texture(u_scene_receiver, uv).a;
-    hdr += bloom * u_post.bloom_vignette.x * (1.0 - step(0.75, actor_mask));
+    bool is_actor = actor_mask > 0.5;
+
+    vec3 hdr = raw_hdr;
+    if (!is_actor) {
+        hdr += bloom * u_post.bloom_vignette.x;
+    }
     hdr *= u_post.tonemap.x;
+    if (is_actor) {
+        hdr = min(hdr, vec3(1.18));
+    }
 
     int hdr_mode = int(u_post.output_params.z + 0.5);
     bool is_sdr = (hdr_mode == 0);
@@ -188,11 +200,20 @@ void main() {
 
     float vig_int = u_post.bloom_vignette.y;
     if (vig_int > 0.0) {
+        vec2 tex_sz = vec2(textureSize(u_hdr_scene, 0));
+        float aspect = tex_sz.x / max(tex_sz.y, 1.0);
         vec2 p = (uv - vec2(0.5)) * 2.0;
+        p.x *= mix(1.0, aspect / (16.0 / 9.0), 0.35);
         float dist = length(p * mix(vec2(1.0), abs(p), clamp(u_post.bloom_vignette.z, 0.0, 1.0)));
         float smooth_edge = max(u_post.bloom_vignette.w, 0.01);
         float vig = 1.0 - smoothstep(1.0 - smooth_edge, 1.45, dist) * clamp(vig_int, 0.0, 1.0);
         mapped *= vig;
+    }
+
+    float split_x = u_post.output_params.w;
+    bool split_active = (split_x > 0.001 && split_x < 0.999);
+    if (split_active && uv.x < split_x) {
+        mapped = clamp(raw_hdr, vec3(0.0), vec3(headroom));
     }
 
     vec3 out_rgb = mapped;
@@ -207,6 +228,12 @@ void main() {
         out_rgb = u_post.output_params.x > 0.5
             ? pow(clamp(mapped, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2))
             : clamp(mapped, vec3(0.0), vec3(1.0));
+    }
+    if (split_active) {
+        float seam_half = max(fwidth(uv.x) * 0.75, 0.0008);
+        if (abs(uv.x - split_x) <= seam_half) {
+            out_rgb = mix(out_rgb, vec3(0.92, 0.94, 0.98), 0.75);
+        }
     }
     out_rgb = mix(out_rgb, u_post.fade_flash.rgb, clamp(u_post.fade_flash.a, 0.0, 1.0));
     out_color = vec4(out_rgb, 1.0);

@@ -5,6 +5,7 @@
 // portable auto-vectorized stereo mixing, and optional SDL_AudioStream output seam.
 
 #include <engine/core/audio_clip.hpp>
+#include <engine/core/audio_dsp.hpp>
 #include <engine/core/audio_synth.h>
 #include <engine/core/math/vector.hpp>
 #include <engine/core/memory/heap_box.hpp>
@@ -138,6 +139,11 @@ public:
     }
     // Lock-free atomic master/SFX bus gains and mono downmix toggle (safe to call from game thread).
     void SetBusMix(f32 master_gain, f32 sfx_gain, bool mono) noexcept;
+    // Lock-free atomic mastering (12 Hz DC block + true-peak lookahead limiter) and dynamic ducking controls.
+    void SetStudioMastering(bool enabled) noexcept;
+    [[nodiscard]] bool StudioMastering() const noexcept { return m_studio_mastering.load(std::memory_order_acquire); }
+    void SetAudioDucking(bool enabled) noexcept;
+    [[nodiscard]] bool AudioDucking() const noexcept { return m_audio_ducking.load(std::memory_order_acquire); }
     // Lock-free RT audio telemetry ring buffer (bounded SPSC, non-RT drain).
     void SetTraceEnabled(bool enabled) noexcept;
     [[nodiscard]] bool TraceEnabled() const noexcept { return m_trace_enabled.load(std::memory_order_acquire); }
@@ -238,14 +244,23 @@ private:
         bool active = false;
     };
 
+    struct MasteringState {
+        core::dsp::FirstOrderHighPass dc_blocker_l{};
+        core::dsp::FirstOrderHighPass dc_blocker_r{};
+        core::dsp::StereoLookaheadLimiter limiter{};
+        bool active = false;
+    };
+
     [[nodiscard]] VoiceHandle AllocateVoiceHandle() noexcept;
     [[nodiscard]] SynthBusHandle AllocateSynthBusHandle() noexcept;
     void DrainCommandsRt() noexcept;
     void ResetReverbStateRt() noexcept;
+    void ResetMasteringStateRt() noexcept;
     void StopAllRt(bool detach_synths) noexcept;
     void RecordTraceEventRt(u64 start_us, u32 duration_us, u32 frames, u32 active_voices,
                             u32 active_synth_buses) noexcept;
     void ApplyReverbRt(f32* out_interleaved, u32 frames, u32 channels) noexcept;
+    void ApplyMasteringRt(f32* out_interleaved, u32 frames, u32 channels) noexcept;
     void MixVoicesRt(f32* out_interleaved, u32 frames, u32 channels, f32 sfx_bus, u32& active_count,
                      bool& had_voice_output) noexcept;
 
@@ -260,6 +275,8 @@ private:
     std::atomic<f32> m_sfx_gain{1.0f};
     std::atomic<bool> m_mono{false};
     std::atomic<bool> m_reverb_enabled{false};
+    std::atomic<bool> m_studio_mastering{false};
+    std::atomic<bool> m_audio_ducking{false};
     std::atomic<bool> m_pending_stop_all{false};
     std::atomic<bool> m_pending_stop_detach_synths{false};
     std::atomic<bool> m_trace_enabled{false};
@@ -271,6 +288,7 @@ private:
     std::vector<Voice> m_voices;
     std::vector<f32> m_synth_scratch;
     ReverbCombState m_reverb{};
+    MasteringState m_mastering{};
     std::array<SynthBusSlot, kMaxSynthBuses> m_synth_buses{};
     u32 m_sample_rate = kDefaultAudioSampleRateHz;
     u32 m_channels = kDefaultAudioChannels;

@@ -3,6 +3,7 @@
 // Opt-in 8x8 Hadamard FDN + Dark Velvet Noise StudioHd reverb (strictly outside classic SPU hardware state).
 // Runtime-dispatched 8-wide SIMD (AVX2+FMA / AVX2 / SSE2 / NEON / WASM / Scalar).
 
+#include <engine/core/audio_dsp.hpp>
 #include <engine/core/scalars.hpp>
 
 #include <array>
@@ -21,8 +22,13 @@ public:
     static constexpr usize kLines = 8u;
     static constexpr usize kMaxDelay = 4096u;
     static constexpr usize kVelvetTaps = 8u;
+    static constexpr f32 kSampleRateHz = 44100.0f;
+    static constexpr f32 kWetHighPassHz = 240.00f;
 
-    StudioHdReverb() noexcept = default;
+    StudioHdReverb() noexcept {
+        m_wet_hpf_l.Configure(kWetHighPassHz, kSampleRateHz);
+        m_wet_hpf_r.Configure(kWetHighPassHz, kSampleRateHz);
+    }
 
     void Reset() noexcept;
 
@@ -45,6 +51,8 @@ private:
     alignas(32) std::array<f32, kMaxDelay> m_velvet_buf{};
     usize m_velvet_pos = 0u;
     f32 m_velvet_lp = 0.0f;
+    ::core::dsp::FirstOrderHighPass m_wet_hpf_l{};
+    ::core::dsp::FirstOrderHighPass m_wet_hpf_r{};
 
     friend struct StudioHdSimdOps;
 };

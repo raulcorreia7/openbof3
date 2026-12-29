@@ -1,3 +1,4 @@
+#include <engine/client/render/frame_pacer.hpp>
 #include <engine/core/clock.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/utf8.hpp>
@@ -38,6 +39,40 @@ constexpr long kMinAutoPresentHz = 60L;
 constexpr long kMaxAutoPresentHz = 360L;
 constexpr i32 kMinimizedWaitMs = 100;
 constexpr i32 kUnfocusedThrottleMs = 33;
+constexpr f64 kDefaultDisplayHz = 60.0;
+
+struct ActiveRunLoopState {
+    Clock::time_point origin = Clock::now();
+    FocusInputGuard input_guard{};
+    FramePacer frame_pacer{};
+    f64 now_sec = 0.0;
+    f64 display_hz = kDefaultDisplayHz;
+    bool vrr_hint = false;
+};
+
+thread_local ActiveRunLoopState* active_run_state = nullptr;
+
+class ScopedRunLoopState final {
+public:
+    explicit ScopedRunLoopState(ActiveRunLoopState& state) noexcept : m_prev(active_run_state) {
+        active_run_state = &state;
+    }
+    ~ScopedRunLoopState() { active_run_state = m_prev; }
+    ScopedRunLoopState(const ScopedRunLoopState&) = delete;
+    ScopedRunLoopState& operator=(const ScopedRunLoopState&) = delete;
+
+private:
+    ActiveRunLoopState* m_prev = nullptr;
+};
+
+[[nodiscard]] f64 ElapsedSeconds(Clock::time_point origin, Clock::time_point now) noexcept {
+    return std::chrono::duration<f64>(now - origin).count();
+}
+
+[[nodiscard]] bool IsVrrHintActive(const ClientWindow& window) noexcept {
+    const auto mode = window.CurrentVSyncMode();
+    return mode == platform::VSyncMode::Adaptive || mode == platform::VSyncMode::Off;
+}
 
 [[nodiscard]] u32 ResolveTargetPresentHz(const core::RuntimePerfConfig& perf, const ClientWindow& window) noexcept {
     if (!perf.high_hz_interpolation) return perf.present_hz;
@@ -74,10 +109,31 @@ void Client::HandleRebinding() {
     m_sim.late_input.clear();
 }
 
+void PublishGuardedLiveInput(ClientWindow& window, LateLatchInput& late_input, ActiveRunLoopState& run_state,
+                             bool rebinding, bool minimized, u32& suppressed) noexcept {
+    const auto filtered =
+        run_state.input_guard.Update(window.HasFocus(), minimized, window.GamepadReconnectGeneration(),
+                                     window.InputMask(), window.PressedMask(), window.RepeatedMask());
+    if (filtered.cleared || rebinding) late_input.clear();
+    if (rebinding) run_state.input_guard.SuppressMask(window.InputMask() | window.PressedMask());
+    suppressed = run_state.input_guard.SuppressedMask();
+    const bool blocked = rebinding || filtered.cleared || !window.HasFocus() || minimized;
+    const LiveAnalogSample analog = SampleLiveAnalog(window, blocked);
+    late_input.Publish(blocked ? 0u : filtered.held, blocked ? 0u : filtered.pressed, analog.move.x, analog.move.y,
+                       blocked ? 0u : filtered.repeated, analog.look.x, analog.look.y, analog.trigger_l,
+                       analog.trigger_r);
+}
+
 void Client::PollLiveInput(u32& suppressed) {
     auto& window = m_present.window;
     const bool rebinding = m_sim.bridge.rebind_action_bit != 0u;
-    if (rebinding || !window.HasFocus()) m_sim.late_input.clear();
+    const auto fb_size = window.FramebufferSize();
+    const bool minimized = (fb_size.x == 0u || fb_size.y == 0u);
+    if (active_run_state != nullptr) {
+        PublishGuardedLiveInput(window, m_sim.late_input, *active_run_state, rebinding, minimized, suppressed);
+        return;
+    }
+    if (rebinding || !window.HasFocus() || minimized) m_sim.late_input.clear();
     suppressed &= window.InputMask();
     if (rebinding) suppressed |= window.InputMask() | window.PressedMask();
     const LiveAnalogSample analog = SampleLiveAnalog(window, rebinding);
@@ -89,14 +145,29 @@ void Client::PollLiveInput(u32& suppressed) {
 }
 
 void Client::PresentDecoupledFrame(FixedTimestepClock& fixed_clock, f64 elapsed) {
-    const auto res = fixed_clock.Advance(elapsed);
-    m_sim.bridge.present_alpha = res.alpha;
-    if (res.sim_ticks > 0u) {
+    u32 sim_ticks = 0u;
+    PacedPlan plan{};
+    if (active_run_state != nullptr) {
+        plan = active_run_state->frame_pacer.PlanNextFrame(active_run_state->now_sec, active_run_state->display_hz,
+                                                           active_run_state->vrr_hint);
+        sim_ticks = plan.sim_ticks;
+        m_sim.bridge.present_alpha = active_run_state->frame_pacer.RefreshLiveMotionAlpha(
+            plan, ElapsedSeconds(active_run_state->origin, Clock::now()));
+    } else {
+        const auto res = fixed_clock.Advance(elapsed);
+        sim_ticks = res.sim_ticks;
+        m_sim.bridge.present_alpha = res.alpha;
+    }
+    if (sim_ticks > 0u) {
         const auto latched = m_sim.late_input.Latch(true, {});
-        Step({latched, res.sim_ticks, {}, {}, {}});
+        Step({latched, sim_ticks, {}, {}, {}});
         return;
     }
     SyncViewportForFrame();
+    if (active_run_state != nullptr) {
+        m_sim.bridge.present_alpha = active_run_state->frame_pacer.RefreshLiveMotionAlpha(
+            plan, ElapsedSeconds(active_run_state->origin, Clock::now()));
+    }
     if (!m_present.media.PlayingMovie()) m_sim.host.RenderExtract(m_sim.bridge.present_alpha);
     if (m_present.overlay_host && m_present.overlay_host->IsInitialized() && !m_present.media.PlayingMovie()) {
         if (m_present.overlay_viewport != m_session.window_size) {
@@ -127,8 +198,9 @@ void Client::StepPacedFrame(FrameSchedule& schedule, FrameSchedule& present_sche
                             bool decoupled_present, f64& elapsed) {
     if (decoupled_present) {
         PresentDecoupledFrame(fixed_clock, elapsed);
+        const bool vrr_active = active_run_state != nullptr && active_run_state->frame_pacer.Cadence().IsVrrActive();
         (void)present_schedule.Advance(Clock::now());
-        if (present_schedule.SleepDuration(Clock::now()).count() > 0) {
+        if (!vrr_active && present_schedule.SleepDuration(Clock::now()).count() > 0) {
             core::SleepPreciseUntil(present_schedule.Deadline());
         }
         return;
@@ -143,11 +215,20 @@ void Client::StepPacedFrame(FrameSchedule& schedule, FrameSchedule& present_sche
     }
 }
 
+void UpdateRunLoopCadence(ActiveRunLoopState& run_state, Clock::time_point frame_now,
+                          const core::RuntimePerfConfig& effective_perf, const ClientWindow& window) noexcept {
+    run_state.now_sec = ElapsedSeconds(run_state.origin, frame_now);
+    const u32 live_present_hz = ResolveTargetPresentHz(effective_perf, window);
+    run_state.display_hz = live_present_hz > 0u ? static_cast<f64>(live_present_hz) : kDefaultDisplayHz;
+    run_state.vrr_hint = IsVrrHintActive(window);
+}
+
 void Client::Run() {
     auto& bridge = m_sim.bridge;
     const auto& options = m_sim.options;
+    const auto run_origin = Clock::now();
     const auto period = std::chrono::nanoseconds{std::llround(1e9 * m_session.tick_seconds)};
-    FrameSchedule schedule(Clock::now(), period);
+    FrameSchedule schedule(run_origin, period);
     const auto effective_perf = bridge.perf.Effective();
     const u32 target_present_hz = ResolveTargetPresentHz(effective_perf, m_present.window);
     const bool decoupled_present =
@@ -156,8 +237,14 @@ void Client::Run() {
     const auto present_period =
         decoupled_present ? std::chrono::nanoseconds{std::llround(1e9 / static_cast<f64>(target_present_hz))} : period;
     FixedTimestepClock fixed_clock(m_session.tick_seconds, FrameSchedule::kCatchUpLimit);
-    FrameSchedule present_schedule(Clock::now(), present_period);
-    core::FrameClock frame_clock(Clock::now());
+    FrameSchedule present_schedule(run_origin, present_period);
+    core::FrameClock frame_clock(run_origin);
+    ActiveRunLoopState run_state{};
+    run_state.origin = run_origin;
+    UpdateRunLoopCadence(run_state, run_origin, effective_perf, m_present.window);
+    run_state.frame_pacer.Configure(m_session.tick_seconds, FrameSchedule::kCatchUpLimit);
+    run_state.frame_pacer.Reset(0.0, run_state.display_hz);
+    ScopedRunLoopState run_scope(run_state);
     Str line;
     u32 suppressed = 0u;
     const bool allow_bg_throttle = !options.offscreen && !options.capture_only;
@@ -167,7 +254,9 @@ void Client::Run() {
             if (!StepOffscreenCommand(line)) break;
             continue;
         }
-        f64 frame_dt = frame_clock.Tick(Clock::now());
+        const auto frame_now = Clock::now();
+        f64 frame_dt = frame_clock.Tick(frame_now);
+        UpdateRunLoopCadence(run_state, frame_now, effective_perf, m_present.window);
         m_present.window.PollEvents(frame_dt);
         ApplyResetBindings();
         HandleRebinding();
@@ -180,6 +269,7 @@ void Client::Run() {
             present_schedule = FrameSchedule(after_wait + present_period, present_period);
             fixed_clock.Reset();
             frame_clock.Reset(after_wait);
+            run_state.frame_pacer.Reset(ElapsedSeconds(run_origin, after_wait), run_state.display_hz);
             continue;
         }
         if (size != m_session.window_size) {

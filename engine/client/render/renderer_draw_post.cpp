@@ -238,7 +238,7 @@ bool Renderer::Impl::RenderCompositePass(CommandListHandle cmd, TextureHandle ta
              post_config.vignette.smoothness},
         Vec4{0.0f, 0.0f, 0.0f, 0.0f},
         Vec4{NeedsShaderSrgbEncode(swapchain_format) ? 1.0f : 0.0f, static_cast<f32>(post_config.color_grade),
-             static_cast<f32>(post_config.hdr_mode), 0.0f},
+             static_cast<f32>(post_config.hdr_mode), std::clamp(compare_split_x, 0.0f, 1.0f)},
         Vec4{post_config.hdr_peak_nits, post_config.hdr_paper_white_nits, 0.0f, 0.0f},
     };
     const TextureHandle receiver_tex = scene_receiver ? scene_receiver : black_tex;
@@ -298,6 +298,7 @@ u64 Renderer::Impl::ComputeWorldSceneCacheKey(UVec2 rt_extent, Vec4 clear, bool 
     key = HashPod(key, post_config.light_intensity_scale);
     key = HashPod(key, post_config.light_reach_scale);
     key = HashPod(key, post_config.shadow_strength_scale);
+    key = HashPod(key, compare_split_x);
     key = HashPod(key, has_draw_meta);
     key = HashPod(key, draw_meta_hash);
     key = HashPod(key, has_world_cam);

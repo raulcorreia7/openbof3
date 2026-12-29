@@ -15,6 +15,61 @@ namespace client::internal {
 namespace {
 
 constexpr Vec2 kWhite{0.5f, 0.5f};
+constexpr f32 kLabelMaxRightNorm = 0.99f;
+constexpr f32 kFallbackAscentRatio = 0.85f;
+constexpr f32 kLabelShadowLumaThreshold = 0.35f;
+constexpr f32 kParticleAdditiveEmissiveThreshold = 0.25f;
+
+void EmitWeatherParticleQuads(Scene& scene, WeatherParticlePool& pool, f32 view_w, f32 view_h) {
+    if (pool.ActiveCount() == 0u) return;
+    const usize max_verts = pool.ActiveCount() * kVerticesPerWeatherParticle;
+    core::ScratchGuard scratch = core::AcquireScratch();
+    core::MutSpan<WeatherParticleVertex> pverts = scratch.Arena().AllocSpanNoZero<WeatherParticleVertex>(max_verts);
+    if (pverts.size() < kVerticesPerWeatherParticle) return;
+
+    const usize written = pool.FillParticleVertices(pverts, view_w, view_h);
+    const f32 inv_w = 1.0f / view_w;
+    const f32 inv_h = 1.0f / view_h;
+    constexpr i32 kParticleLayer = 6;
+    constexpr Vec3 kParticleNormal{0.0f, 0.0f, 1.0f};
+    constexpr f32 kCellSizeF = static_cast<f32>(kParticleAtlasCellSize);
+    constexpr f32 kHalfTexelInset = 0.5f;
+    const bool use_atlas = static_cast<bool>(scene.particle_atlas_tex);
+
+    for (usize i = 0u; i + core::kQuadVertexCount <= written; i += core::kQuadVertexCount) {
+        const WeatherParticleVertex& v0 = pverts[i];
+        const sim::BlendMode blend =
+            v0.emissive > kParticleAdditiveEmissiveThreshold ? sim::BlendMode::Additive : sim::BlendMode::Alpha;
+        scene.BeginQuads(kParticleLayer, use_atlas ? scene.particle_atlas_tex : TextureHandle{}, blend);
+        if (use_atlas) {
+            scene.batches.back().use_nearest_sampler = false;
+            const i32 raw_kind =
+                std::clamp(static_cast<i32>(std::floor(v0.kind)), 0, static_cast<i32>(kParticleKindCount) - 1);
+            const u32 cell = ResolveParticleAtlasCell(static_cast<ParticleKind>(raw_kind));
+            const u32 col_idx = cell % kParticleAtlasCols;
+            const u32 row_idx = cell / kParticleAtlasCols;
+            const f32 col = static_cast<f32>(col_idx);
+            const f32 row = static_cast<f32>(row_idx);
+            const f32 u0 = col * kCellSizeF + kHalfTexelInset;
+            const f32 u1 = (col + 1.0f) * kCellSizeF - kHalfTexelInset;
+            const f32 vt0 = row * kCellSizeF + kHalfTexelInset;
+            const f32 vt1 = (row + 1.0f) * kCellSizeF - kHalfTexelInset;
+            for (usize c = 0u; c < core::kQuadVertexCount; ++c) {
+                const WeatherParticleVertex& pv = pverts[i + c];
+                const Vec2 texel{u0 + (u1 - u0) * pv.u, vt0 + (vt1 - vt0) * pv.v};
+                scene.quad_vertices.push_back(Vertex{Vec3{pv.x * inv_w, pv.y * inv_h, 0.0f}, texel,
+                                                     Vec4{pv.r, pv.g, pv.b, pv.a}, kParticleNormal});
+            }
+        } else {
+            for (usize c = 0u; c < core::kQuadVertexCount; ++c) {
+                const WeatherParticleVertex& pv = pverts[i + c];
+                scene.quad_vertices.push_back(Vertex{Vec3{pv.x * inv_w, pv.y * inv_h, 0.0f}, kWhite,
+                                                     Vec4{pv.r, pv.g, pv.b, pv.a}, kParticleNormal});
+            }
+        }
+        scene.batches.back().count += core::kQuadVertexCount;
+    }
+}
 
 } // namespace
 
@@ -26,13 +81,13 @@ bool Scene::Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewpor
     }
     const auto& run = cached.run;
     if (run.glyphs.empty()) return false;
-    const f32 available = std::max(0.0f, 0.99f - label.x) * viewport.x;
+    const f32 available = std::max(0.0f, kLabelMaxRightNorm - label.x) * viewport.x;
     const f32 scale = std::min(label.height * viewport.y / kFontSize, available / std::max(1.0f, run.total_advance_x));
     const FontMetrics fm = atlas.shaper.Metrics();
-    const f32 ascent_px = fm.ascent > 0.0f ? fm.ascent : (0.85f * static_cast<f32>(kFontSize));
+    const f32 ascent_px = fm.ascent > 0.0f ? fm.ascent : (kFallbackAscentRatio * static_cast<f32>(kFontSize));
     const Vec2 origin{label.x * viewport.x, label.y * viewport.y + ascent_px * scale};
     BeginQuads(static_cast<i32>(label.layer));
-    const bool shadowed = std::max({label.rgba.x, label.rgba.y, label.rgba.z}) > 0.35f;
+    const bool shadowed = std::max({label.rgba.x, label.rgba.y, label.rgba.z}) > kLabelShadowLumaThreshold;
     const auto emit_run = [&](Vec2 shadow_shift, Vec4 color) {
         Vec2 pen = origin;
         for (const auto& shaped : run.glyphs) {
@@ -104,25 +159,7 @@ void Scene::AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool
              Vec4{0.0f, 0.0f, 0.0f, caster_opacity * kMaxShadowAlpha});
     }
 
-    if (pool.ActiveCount() == 0u) return;
-    const usize max_verts = pool.ActiveCount() * kVerticesPerWeatherParticle;
-    core::ScratchGuard scratch = core::AcquireScratch();
-    core::MutSpan<WeatherParticleVertex> pverts = scratch.Arena().AllocSpanNoZero<WeatherParticleVertex>(max_verts);
-    if (pverts.size() < kVerticesPerWeatherParticle) return;
-    const usize written = pool.FillParticleVertices(pverts, view_w, view_h);
-    constexpr i32 kParticleLayer = 6;
-    constexpr Vec3 kParticleNormal{0.0f, 0.0f, 1.0f};
-    for (usize i = 0u; i + core::kQuadVertexCount <= written; i += core::kQuadVertexCount) {
-        const WeatherParticleVertex& v0 = pverts[i];
-        const sim::BlendMode blend = v0.emissive > 0.25f ? sim::BlendMode::Additive : sim::BlendMode::Alpha;
-        BeginQuads(kParticleLayer, {}, blend);
-        for (usize c = 0u; c < core::kQuadVertexCount; ++c) {
-            const WeatherParticleVertex& pv = pverts[i + c];
-            quad_vertices.push_back(
-                Vertex{Vec3{pv.x * inv_w, pv.y * inv_h, 0.0f}, kWhite, Vec4{pv.r, pv.g, pv.b, pv.a}, kParticleNormal});
-        }
-        batches.back().count += core::kQuadVertexCount;
-    }
+    EmitWeatherParticleQuads(*this, pool, view_w, view_h);
 }
 
 bool Capture(Device& device, const Texture& target, cstr path) {

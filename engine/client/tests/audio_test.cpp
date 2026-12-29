@@ -667,4 +667,151 @@ TEST_CASE("audio_test: multi_bus_synth_stop_voice_stop_all_and_trace_ring") {
     }
 }
 
+TEST_CASE("AudioDsp: -1.313 dBTP limiter, ImpactDucker envelope/hysteresis, and SoundWorld mastering parity") {
+    using core::dsp::ImpactDucker;
+    using core::dsp::StereoLookaheadLimiter;
+
+    // 1. StereoLookaheadLimiter -1.313 dBTP ceiling on hot inter-sample impulses.
+    {
+        StereoLookaheadLimiter limiter{};
+        limiter.Configure(48000.0f);
+        limiter.Reset();
+
+        constexpr usize kTotalFrames = 320u;
+        std::vector<f32> out_l(kTotalFrames, 0.0f);
+        std::vector<f32> out_r(kTotalFrames, 0.0f);
+        for (usize i = 0u; i < kTotalFrames; ++i) {
+            // Alternating +2, +2, -2, -2 pattern generates strong inter-sample overshoot (>2.4 linear).
+            const f32 sign = ((i / 2u) % 2u == 0u) ? 2.0f : -2.0f;
+            const f32 hot = (i < 160u) ? sign : 0.0f;
+            f32 l = hot;
+            f32 r = hot;
+            limiter.ProcessFrame(l, r);
+            out_l[i] = l;
+            out_r[i] = r;
+        }
+
+        f32 max_true_peak = 0.0f;
+        for (usize i = 3u; i < kTotalFrames; ++i) {
+            max_true_peak = std::max(max_true_peak, StereoLookaheadLimiter::EstimateTruePeak4(
+                                                        out_l[i - 3u], out_l[i - 2u], out_l[i - 1u], out_l[i]));
+            max_true_peak = std::max(max_true_peak, StereoLookaheadLimiter::EstimateTruePeak4(
+                                                        out_r[i - 3u], out_r[i - 2u], out_r[i - 1u], out_r[i]));
+        }
+        CHECK(max_true_peak > 0.5f);
+        CHECK(max_true_peak <= 0.865f);
+
+        limiter.Reset();
+        f32 zl = 0.0f;
+        f32 zr = 0.0f;
+        limiter.ProcessFrame(zl, zr);
+        CHECK((zl == 0.0f && zr == 0.0f));
+    }
+
+    // 2. ImpactDucker 22 ms attack, 100 ms hold, 460 ms release, hysteresis, and clean reset.
+    {
+        constexpr f32 kSr = 48000.0f;
+        ImpactDucker ducker{};
+        ducker.Configure(kSr);
+        ducker.Reset();
+
+        f32 gain = 1.0f;
+        ducker.ProcessFrame(0.0f, gain);
+        CHECK(gain == doctest::Approx(1.0f));
+
+        // Trigger sustained impact (0.50 >= 0.28 engage); must NOT retrigger while held above 0.14 rearm.
+        constexpr u32 kFrames22Ms = 1056u;
+        constexpr u32 kFrames100Ms = 4800u;
+        constexpr u32 kFrames460Ms = 22080u;
+        f32 gain_at_22ms = 1.0f;
+        f32 gain_at_100ms = 1.0f;
+        for (u32 f = 0u; f < kFrames100Ms; ++f) {
+            ducker.ProcessFrame(0.50f, gain);
+            if (f + 1u == kFrames22Ms) gain_at_22ms = gain;
+        }
+        gain_at_100ms = gain;
+        CHECK(gain_at_22ms < 0.72f);
+        CHECK(gain_at_22ms > 0.55f);
+        CHECK(gain_at_100ms < 0.50f);
+
+        // Keep energy high (0.50 > 0.14 rearm) for 460 ms: hysteresis must allow smooth release without retrigger.
+        for (u32 f = 0u; f < kFrames460Ms; ++f) {
+            ducker.ProcessFrame(0.50f, gain);
+        }
+        CHECK(gain > 0.75f);
+
+        // Drop below rearm threshold (0.10 <= 0.14), then re-engage with a fresh impact (0.40 >= 0.28).
+        for (u32 f = 0u; f < 32u; ++f) ducker.ProcessFrame(0.10f, gain);
+        for (u32 f = 0u; f < kFrames22Ms; ++f) ducker.ProcessFrame(0.40f, gain);
+        CHECK(gain < 0.72f);
+
+        ducker.Reset();
+        ducker.ProcessFrame(0.0f, gain);
+        CHECK(gain == doctest::Approx(1.0f));
+    }
+
+    // 3. SoundWorld mastering: 0-LSB parity when disabled, -1.313 dBTP & 0 RT allocs when enabled, clean toggle reset.
+    {
+        struct HotBurstSynth {
+            u32 frame = 0u;
+        };
+        auto hot_render = [](void* ud, f32* out, u32 frames, u32 ch, u32) noexcept {
+            auto* st = static_cast<HotBurstSynth*>(ud);
+            for (u32 f = 0u; f < frames; ++f) {
+                const u32 idx = st->frame + f;
+                const f32 sign = ((idx / 2u) % 2u == 0u) ? 2.0f : -2.0f;
+                const f32 v = (idx < 256u) ? sign : 0.0f;
+                for (u32 c = 0u; c < ch; ++c) out[static_cast<usize>(f) * ch + c] = v;
+            }
+            st->frame += frames;
+        };
+
+        SoundWorld base{48000u, 2u, 16u, 512u};
+        SoundWorld tested{48000u, 2u, 16u, 512u};
+        CHECK_FALSE(tested.StudioMastering());
+        CHECK_FALSE(tested.AudioDucking());
+
+        PhaseSynthState s_base{};
+        PhaseSynthState s_tested{};
+        REQUIRE(base.AttachSynthNode(MakeSynthNode("parity_bus", &s_base, &PhaseSynthRender)));
+        REQUIRE(tested.AttachSynthNode(MakeSynthNode("parity_bus", &s_tested, &PhaseSynthRender)));
+
+        std::vector<f32> out_base(512u * 2u, 0.0f);
+        std::vector<f32> out_tested(512u * 2u, 0.0f);
+        base.RenderAudioFrames(out_base.data(), 512u, 2u);
+        tested.RenderAudioFrames(out_tested.data(), 512u, 2u);
+        CHECK(std::memcmp(out_base.data(), out_tested.data(), out_base.size() * sizeof(f32)) == 0);
+
+        // Enable StudioMastering + AudioDucking and verify zero RT allocs & -1.313 dBTP true-peak ceiling.
+        SoundWorld hot_eng{48000u, 2u, 16u, 512u};
+        HotBurstSynth hot_st{};
+        REQUIRE(hot_eng.AttachSynthNode(MakeSynthNode("hot_bus", &hot_st, +hot_render)));
+        hot_eng.SetStudioMastering(true);
+        hot_eng.SetAudioDucking(true);
+        CHECK((hot_eng.StudioMastering() && hot_eng.AudioDucking()));
+
+        std::vector<f32> hot_out(512u * 2u, 0.0f);
+        {
+            RtAllocGuard rt;
+            hot_eng.RenderAudioFrames(hot_out.data(), 512u, 2u);
+            RtAllocGuard::AssertZero("SoundWorld StudioMastering performed RT heap allocations!");
+        }
+        f32 max_tp = 0.0f;
+        for (usize i = 3u; i < 512u; ++i) {
+            max_tp = std::max(max_tp,
+                              StereoLookaheadLimiter::EstimateTruePeak4(hot_out[(i - 3u) * 2u], hot_out[(i - 2u) * 2u],
+                                                                        hot_out[(i - 1u) * 2u], hot_out[i * 2u]));
+        }
+        CHECK(max_tp > 0.5f);
+        CHECK(max_tp <= 0.865f);
+
+        // Toggle mastering on and back off on `tested`: must reset cleanly and match `base` 0-LSB.
+        tested.SetStudioMastering(true);
+        tested.SetStudioMastering(false);
+        base.RenderAudioFrames(out_base.data(), 512u, 2u);
+        tested.RenderAudioFrames(out_tested.data(), 512u, 2u);
+        CHECK(std::memcmp(out_base.data(), out_tested.data(), out_base.size() * sizeof(f32)) == 0);
+    }
+}
+
 } // namespace

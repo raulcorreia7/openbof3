@@ -38,11 +38,11 @@ void trace_interval(vec2 origin_uv, float origin_depth, vec2 dir, float dist_sta
         float sample_depth = rcv.r;
         float is_actor = rcv.a;
 
-        // Wall occluder check: closer non-actor geometry blocks light transport.
+        // Wall occluder check: closer non-actor geometry blocks light transport (rejects opposing lamps behind walls).
         if (origin_depth > 0.0005 && sample_depth > 0.0005 && is_actor < 0.5) {
             if (sample_depth < origin_depth - wall_thresh) {
                 out_T *= (1.0 - opaque_thresh);
-                if (out_T <= (1.0 - opaque_thresh) + 1e-4) {
+                if (dist <= u_rc.rc_params.x * 2.0 || out_T <= (1.0 - opaque_thresh) + 1e-4) {
                     out_T = 0.0;
                     break;
                 }
@@ -72,6 +72,12 @@ void main() {
     vec2 cell_uv = (vec2(gid) + vec2(0.5)) * u_rc.grid_info.zw;
     vec4 cell_rcv = textureLod(u_scene_receiver, cell_uv, 0.0);
     float cell_depth = cell_rcv.r;
+    // Fast empty-cell skip: void/sky cells with no receiver geometry need no raymarch.
+    if (cell_depth <= 0.0005) {
+        imageStore(u_out_c0, gid, vec4(0.0, 0.0, 0.0, 1.0));
+        imageStore(u_out_c1, gid, vec4(0.0, 0.0, 1.0, 1.0));
+        return;
+    }
 
     float spacing = max(u_rc.rc_params.x, 1.0);
     float reach = max(u_rc.rc_params.z, spacing * 4.0);

@@ -7,16 +7,20 @@ engine_library(bof3_extras
 		achievements.cpp
 		dev_room_map.cpp
 		dev_room_roster.cpp
+		field_light_zones.cpp
 		hud_overlays.cpp
 		scaling_runtime.cpp
+		spell_vfx_catalog.cpp
 		studio_hd_reverb.cpp
 	HEADERS
 		achievements.hpp
 		dev_room.hpp
 		enhanced_settings.hpp
+		field_light_zones.hpp
 		gameplay_fixes.hpp
 		hud_overlays.hpp
 		scaling_runtime.hpp
+		spell_vfx_catalog.hpp
 		studio_hd_reverb.hpp
 	PUBLIC_LIBS
 		bof3::schema
