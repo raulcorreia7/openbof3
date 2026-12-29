@@ -28,9 +28,10 @@ releases use SemVer prerelease tags and sections here.
     cutting LRU cache lookup instructions by 22% with zero regressions across all release
     benchmarks.
 - **Build, tests, and documentation**
-  - Aligned `Makefile` Docker builds to `make docker-build TARGET=linux-gcc`, simplified regex
-    rules in `cmake/CheckLayerHygiene.cmake` and `rules/ast-grep/no-game-leaks-in-engine.yml`, and
-    expanded `README.md` contributor credits.
+  - Aligned `Makefile` Docker builds to `make docker-build TARGET=linux-gcc`, preferred plain `.zip`
+    mod packs with optional legacy `.pk4` read fallback, simplified regex rules in
+    `cmake/CheckLayerHygiene.cmake` and `rules/ast-grep/no-game-leaks-in-engine.yml`, and expanded
+    `README.md` contributor credits.
   - Consolidated test fixtures into `tests/fixtures/test_helpers.hpp` and merged redundant test
     suites, cutting test code by 42.9% (-21,660 lines) while keeping all 42 dev and 34 ASan test
     targets passing.

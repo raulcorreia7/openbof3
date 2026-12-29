@@ -310,7 +310,7 @@ async function applySourcesToml(text) {
       cacheMode: cfg.disc.cache,
       onProgress: (loaded, total) => setProgress(`mod:${mod.id}`, loaded, total),
     });
-    writeAndMountBytes(`${mod.id}.pk4`, res.bytes);
+    writeAndMountBytes(`${mod.id}.zip`, res.bytes);
   }
 
   for (const cat of cfg.catalogs) {

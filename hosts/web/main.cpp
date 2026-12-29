@@ -38,7 +38,7 @@ core::memory::HeapBox<WebRuntime> g_runtime;
 
 bool is_archive_extension(const std::filesystem::path& path) {
     const std::string ext = path.extension().string();
-    return ext == ".zip" || ext == ".ZIP";
+    return ext == ".zip" || ext == ".ZIP" || ext == ".pk4" || ext == ".PK4";
 }
 
 void render_one_frame(WebRuntime& rt) {

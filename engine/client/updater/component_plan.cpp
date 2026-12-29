@@ -57,9 +57,13 @@ constexpr usize kDotSlashLen = 2u;
     if (entry.destination.size() > kMaxComponentPathChars || !core::IsSafeConfinedRelativeRef(entry.destination)) {
         return std::unexpected(std::format("component '{}' has unsafe destination '{}'", entry.id, entry.destination));
     }
-    if (entry.kind == ComponentKind::Mod &&
-        (entry.destination.find_first_of("/\\") != Str::npos || !ToLowerAscii(entry.destination).ends_with(".pk4"))) {
-        return std::unexpected(std::format("mod component '{}' destination must be a .pk4 filename", entry.id));
+    if (entry.kind == ComponentKind::Mod) {
+        const Str lower_dest = ToLowerAscii(entry.destination);
+        const bool ok_ext = lower_dest.ends_with(".zip") || lower_dest.ends_with(".pk4");
+        if (entry.destination.find_first_of("/\\") != Str::npos || !ok_ext) {
+            return std::unexpected(
+                std::format("mod component '{}' destination must be a .zip or legacy .pk4 filename", entry.id));
+        }
     }
     return {};
 }
@@ -85,7 +89,7 @@ constexpr usize kDotSlashLen = 2u;
     if (const auto dest = table.GetString("destination")) {
         entry.destination = NormalizeSlashes(*dest);
     } else if (entry.kind == ComponentKind::Mod) {
-        entry.destination = entry.id + ".pk4";
+        entry.destination = entry.id + ".zip";
     }
     return ValidateComponentDestination(entry);
 }

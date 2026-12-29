@@ -191,7 +191,7 @@ TEST_CASE("updater: component manifest TOML parsing and update planner") {
         Str{kShaEmpty} +
         "\"\ndestination = \"modules/libsample.so\"\n\n"
         "[[components]]\nid = \"hd-pack\"\nkind = \"mod\"\nversion = \"1.0.0\"\n"
-        "url = \"https://example.invalid/hd-pack.pk4\"\nsha256 = \"" +
+        "url = \"https://example.invalid/hd-pack.zip\"\nsha256 = \"" +
         Str{kShaOther} +
         "\"\n\n"
         "[[components]]\nid = \"win-only\"\nkind = \"engine\"\nversion = \"2.0.0\"\ntarget = \"windows-x64\"\n"
@@ -200,7 +200,20 @@ TEST_CASE("updater: component manifest TOML parsing and update planner") {
 
     const auto manifest = ParseComponentManifestToml(toml, true);
     REQUIRE((manifest && manifest->components.size() == 4u));
-    CHECK((manifest->components[1].abi_version == 2u && manifest->components[2].destination == "hd-pack.pk4"));
+    CHECK((manifest->components[1].abi_version == 2u && manifest->components[2].destination == "hd-pack.zip"));
+
+    const Str legacy_mod = "schema = 1\n[[components]]\nid = \"legacy-pack\"\nkind = \"mod\"\nversion = \"1.0.0\"\n"
+                           "url = \"https://example.invalid/legacy-pack.pk4\"\ndestination = \"legacy-pack.pk4\"\n"
+                           "sha256 = \"" +
+                           Str{kShaOther} + "\"\n";
+    const auto legacy = ParseComponentManifestToml(legacy_mod, true);
+    REQUIRE((legacy && legacy->components.size() == 1u));
+    CHECK(legacy->components[0].destination == "legacy-pack.pk4");
+
+    const Str bad_mod = "schema = 1\n[[components]]\nid = \"bad\"\nkind = \"mod\"\nversion = \"1.0.0\"\n"
+                        "url = \"https://example.invalid/bad.bin\"\ndestination = \"bad.bin\"\nsha256 = \"" +
+                        Str{kShaOther} + "\"\n";
+    CHECK_FALSE(ParseComponentManifestToml(bad_mod, true).has_value());
 
     const std::array<InstalledComponent, 2u> installed{{
         {.id = "core-engine", .kind = ComponentKind::Engine, .version = "1.9.0", .sha256 = Str{kShaEmpty}},

@@ -48,7 +48,7 @@ cache = "opfs"
 
 [[mods]]
 id = "hd-ui"
-url = "./mods/hd-ui.pk4"
+url = "./mods/hd-ui.zip"
 sha256 = "${validHash}"
 enabled = true
 
@@ -100,7 +100,7 @@ test("rejects bad sha256, forbidden URL schemes, invalid enums, and missing mod 
     /unsupported format/,
   );
   assert.throws(
-    () => parseAndValidateSourcesToml(`schema = 1\n[[mods]]\nurl = "https://example.invalid/a.pk4"\n`),
+    () => parseAndValidateSourcesToml(`schema = 1\n[[mods]]\nurl = "https://example.invalid/a.zip"\n`),
     /mods\[0\]\.id/,
   );
 });
@@ -144,7 +144,7 @@ test("fetchWithProgressAndCache streams progress, caches hits, and rejects bad s
 
   const progress = [];
   const first = await fetchWithProgressAndCache({
-    url: "https://example.invalid/test.pk4",
+    url: "https://example.invalid/test.zip",
     expectedSha256: expected,
     cacheMode: "cache-api",
     fetchImpl: fetchMock,
@@ -159,7 +159,7 @@ test("fetchWithProgressAndCache streams progress, caches hits, and rejects bad s
   ]);
 
   const second = await fetchWithProgressAndCache({
-    url: "https://example.invalid/test.pk4",
+    url: "https://example.invalid/test.zip",
     expectedSha256: expected,
     cacheMode: "cache-api",
     fetchImpl: fetchMock,
@@ -171,7 +171,7 @@ test("fetchWithProgressAndCache streams progress, caches hits, and rejects bad s
   await assert.rejects(
     () =>
       fetchWithProgressAndCache({
-        url: "https://example.invalid/corrupt.pk4",
+        url: "https://example.invalid/corrupt.zip",
         expectedSha256: "0".repeat(64),
         cacheMode: "none",
         fetchImpl: fetchMock,

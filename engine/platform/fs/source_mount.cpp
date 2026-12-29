@@ -173,7 +173,7 @@ private:
 }
 
 [[nodiscard]] bool IsZipExtension(core::StrView ext) noexcept {
-    return ext == ".zip";
+    return ext == ".zip" || ext == ".pk4";
 }
 
 [[nodiscard]] bool IsImageExtension(core::StrView ext) noexcept {
