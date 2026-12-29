@@ -10,6 +10,66 @@ releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-29
+
+### Added
+
+- **Rendering, lighting, and visual modernization**
+  - Added multi-color-target RHI pipelines (`kMaxColorTargets = 4`, `ColorTargetDesc`,
+    `sample_count`, and honest `depth_mrt` probing) plus a sampleable `RGBA16Float`
+    `scene_receiver` MRT target with an explicit `actor_mask` so character bloom stays strictly
+    zero and cosmetic actor lift stays capped.
+  - Added size-gated C11 `EngineDrawMeta` tail extensions on `EngineRender` with atomic validation
+    in `GameHost::CbSubmitDrawMeta` and per-draw metadata emission for BOF3 terrain and grounded
+    actors.
+  - Added compute Radiance Cascades (`light_rc.comp`), receiver-aware 2x2 GI, wall-occluded cone
+    steering, 18-tap indoor boot contact shadows, 4-axis horizon AO (`light_ao_shadow.frag`), paired
+    perspective and affine world UV shaders, AgX/Reinhard/ACES/PbrNeutral/None tonemapping, color
+    grades 0 to 8, and SDR/scRGB/PQ output transfer.
+  - Raised automatic widescreen support to 4:1 (368 columns per side) with `FitCrt` (128/105 PAR),
+    `Stretch`, 48-column guardband, single-phase `RenderExtract(alpha)` forwarding, and wide boss
+    framing shifts.
+  - Added Enhanced Look (`Vanilla` through `ModernHd` and `Custom`), Scene (Cycle-1 ladder and
+    `Diorama`), Audio, Feedback, and Gameplay (`Off` through `Overdrive` and `Custom`) presets with
+    live `SettingsRegistry` host binding and reversible `DisplayPreviewSession`.
+- **Audio, FMV, and deterministic playback**
+  - Added 8-bit mono and stereo XA decoding, a fixed-point Q15 7-phase 29-tap zig-zag FIR
+    resampler with 32-sample gain ramp and 64-sample underrun decay, an exact rational NTSC/PAL SPU
+    audio clock, atomic full-state SPU snapshots (`SPUS` v1), and FMV 2-VSync cadence tracking with
+    strict skip.
+  - Added unified `sim::EffectiveLaunchPolicy` enforcement across client and headless hosts,
+    deterministic FNV-1a 64 oracle checkpoints with honest `open_domains`, OBSH v3 handover with
+    full `GameRandSnapshot` rollback, and rewind capacity-0 / byte-budget eviction.
+- **Modding, localization, UI, and input**
+  - Unified runtime mod archive limits to 8,192 entries / 256 MiB (`ZipLimits::ModArchive()`),
+    added `MountLayerKind::AssetsOnly`, monotonic `StagedMountStack::generation`, `.zip`
+    superseding legacy `.pk4`, `MessageTable` precedence (`script > mod > local > language >
+    fallback`), `LuauLimits::EnhancedCompat()`, atomic reload rollback, and verified `ModStore`
+    installs.
+  - Added multi-family and multi-weight TTF/OTF font support in `RmlFontBackend`, canonical
+    settings root tabs with safe navigation stack fallback, `InputProfile::Enhanced`, gamepad
+    rebinding with `[gamepad]` TOML persistence, `ChordCaptureState`, opposing-direction
+    cancellation, and 1000 ms recovery holds.
+  - Unified `StepVisualFx` across onscreen and offscreen paths, added weather presets 0 to 11 with
+    camera jump guards, 6-slot combat aura selection, event deduplication, and accessibility/focus
+    rumble filtering.
+- **Gameplay extras, saves, updater, and platform hardening**
+  - Added the Dark Chrysm Lab (9 stations, 12 subrooms, Area 190 / `0xFF00` round-trip, lamp banks,
+    Gaist duel stage, and `LabExtensionRegistry`) and the `EnemyActionDirector` ticket system.
+  - Added portable 10-slot state envelopes with suspend and auto-backup, `SafeBoundaryQueue`,
+    Hardcore/Vanilla `IntegrityPolicy`, diagnostic credential redaction, durable-vs-toast
+    `AchievementRegistry` separation, and byte-exact 128 KiB memory card copy/move/swap and export
+    loss analysis.
+  - Added protected user-data path guards and atomic rollback swaps in the updater, Launcher
+    `[updates]` policy resolution, Android `system_fonts.cpp` CMake wiring, SAF disc validation,
+    and touch pad lifecycle clamping.
+
+### Fixed
+
+- Fixed AgX and ACES tonemap enum ordering, sky-depth Radiance Cascades leakage, `Scene::Rect`
+  depth propagation, steady-state heap allocations in `PsxPrimEmitter::FlushToMeshDraws`, and
+  duplicate helper and nesting regressions flagged by static analysis.
+
 ## [1.1.0] - 2026-12-29
 
 ### Changed
