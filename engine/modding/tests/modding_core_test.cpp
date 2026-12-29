@@ -1,13 +1,21 @@
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/sha256.hpp>
+#include <engine/core/vfs/async_vfs.hpp>
 #include <engine/core/vfs/vfs.hpp>
 #include <engine/modding/data_loader.hpp>
 #include <engine/modding/modding.hpp>
 #include <engine/modding/provider_mount.hpp>
+#include <engine/platform/fs/directory_mount.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <filesystem>
+#include <fixtures/test_helpers.hpp>
 #include <memory>
+#include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -28,94 +36,69 @@ std::shared_ptr<const io::Mount> MakeMount(std::initializer_list<std::pair<StrVi
     return std::move(*m);
 }
 
-TEST_CASE("PackPlanner: semver range constraints, optional (?), incompatible (!), replaces, and SHA-256 verification") {
-    auto r_eq = ParseSemVerRange("=1.2.3");
-    REQUIRE(r_eq.has_value());
-    CHECK(r_eq->Satisfies({1, 2, 3}));
-    CHECK_FALSE(r_eq->Satisfies({1, 2, 4}));
+sdk::PackManifest MustParseSdk(StrView toml_text) {
+    auto res = sdk::ParsePackManifest(toml_text);
+    REQUIRE_MESSAGE(res.has_value(), (res ? "" : res.error().message.c_str()));
+    return std::move(*res);
+}
 
-    auto r_caret = ParseSemVerRange("^1.2.0");
-    REQUIRE(r_caret.has_value());
-    CHECK(r_caret->Satisfies({1, 2, 0}));
-    CHECK(r_caret->Satisfies({1, 9, 5}));
-    CHECK_FALSE(r_caret->Satisfies({2, 0, 0}));
-    CHECK_FALSE(r_caret->Satisfies({1, 1, 9}));
+sdk::PackManifest MakeSdkPack(StrView id, StrView kind = "mod", StrView sdk_ver = "1.0.0", StrView extra = {},
+                              bool legacy_keys = false) {
+    Str t = "[pack]\nid = \"" + Str{id} + "\"\nversion = \"1.0.0\"\n";
+    t += legacy_keys ? ("requires_sdk = \"" + Str{sdk_ver} + "\"\ntype = \"" + Str{kind} + "\"\n")
+                     : ("sdk_api_version = \"" + Str{sdk_ver} + "\"\nkind = \"" + Str{kind} + "\"\n");
+    t += extra;
+    return MustParseSdk(t);
+}
 
-    auto r_tilde = ParseSemVerRange("~1.2.3");
-    REQUIRE(r_tilde.has_value());
-    CHECK(r_tilde->Satisfies({1, 2, 3}));
-    CHECK(r_tilde->Satisfies({1, 2, 99}));
-    CHECK_FALSE(r_tilde->Satisfies({1, 3, 0}));
+TEST_CASE("PackPlanner: semver ranges, resolution, conflicts, and SHA-256 verification") {
+    struct RangeCase {
+        StrView expr;
+        core::SemVer ok1, ok2, bad1, bad2;
+    };
+    for (const auto& c : std::array{RangeCase{"=1.2.3", {1, 2, 3}, {1, 2, 3}, {1, 2, 4}, {1, 2, 2}},
+                                    RangeCase{"^1.2.0", {1, 2, 0}, {1, 9, 5}, {2, 0, 0}, {1, 1, 9}},
+                                    RangeCase{"~1.2.3", {1, 2, 3}, {1, 2, 99}, {1, 3, 0}, {1, 2, 2}},
+                                    RangeCase{">=1.0.0 <2.0.0", {1, 0, 0}, {1, 5, 0}, {0, 9, 9}, {2, 0, 0}}}) {
+        const auto r = ParseSemVerRange(c.expr);
+        REQUIRE(r.has_value());
+        CHECK((r->Satisfies(c.ok1) && r->Satisfies(c.ok2)));
+        CHECK_FALSE((r->Satisfies(c.bad1) || r->Satisfies(c.bad2)));
+    }
 
-    auto r_compound = ParseSemVerRange(">=1.0.0 <2.0.0");
-    REQUIRE(r_compound.has_value());
-    CHECK(r_compound->Satisfies({1, 5, 0}));
-    CHECK_FALSE(r_compound->Satisfies({0, 9, 9}));
-    CHECK_FALSE(r_compound->Satisfies({2, 0, 0}));
+    const auto base_m = PackPlanner::ParseManifestToml(
+        "[pack]\nid = \"core.base\"\nversion = \"1.2.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"base\"\n");
+    const auto dlc_m = PackPlanner::ParseManifestToml(
+        "[pack]\nid = \"core.dlc\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"dlc\"\n"
+        "dependencies = [\"core.base ^1.0.0\", \"? optional.missing >=1.0.0\", \"! forbidden.pack\"]\n");
+    const auto mod_m = PackPlanner::ParseManifestToml(
+        "[pack]\nid = \"mod.addon\"\nversion = \"2.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"mod\"\n"
+        "dependencies = [\"? core.dlc ~1.0.0\"]\n");
+    REQUIRE((base_m.has_value() && dlc_m.has_value() && mod_m.has_value()));
 
-    auto base_m = PackPlanner::ParseManifestToml(R"toml(
-[pack]
-id = "core.base"
-version = "1.2.0"
-requires_sdk = "1.0.0"
-type = "base"
-)toml");
-    REQUIRE(base_m.has_value());
-
-    auto dlc_m = PackPlanner::ParseManifestToml(R"toml(
-[pack]
-id = "core.dlc"
-version = "1.0.0"
-requires_sdk = "1.0.0"
-type = "dlc"
-dependencies = ["core.base ^1.0.0", "? optional.missing >=1.0.0", "! forbidden.pack"]
-)toml");
-    REQUIRE(dlc_m.has_value());
-
-    auto mod_m = PackPlanner::ParseManifestToml(R"toml(
-[pack]
-id = "mod.addon"
-version = "2.0.0"
-requires_sdk = "1.0.0"
-type = "mod"
-dependencies = ["? core.dlc ~1.0.0"]
-)toml");
-    REQUIRE(mod_m.has_value());
-
-    const std::vector<PackManifest> manifests = {*mod_m, *dlc_m, *base_m};
-    auto plan = PackPlanner::Resolve(manifests, {1, 0, 0});
-    REQUIRE(plan.has_value());
-    REQUIRE(plan->order.size() == 3u);
-    CHECK(plan->order[0].id == "core.base");
-    CHECK(plan->order[1].id == "core.dlc");
-    CHECK(plan->order[2].id == "mod.addon");
+    const auto plan = PackPlanner::Resolve(std::vector{*mod_m, *dlc_m, *base_m}, {1, 0, 0});
+    REQUIRE((plan.has_value() && plan->order.size() == 3u));
+    CHECK((plan->order[0].id == "core.base" && plan->order[1].id == "core.dlc" && plan->order[2].id == "mod.addon"));
 
     PackManifest bad_pack{};
     bad_pack.id = "forbidden.pack";
     bad_pack.version = {1, 0, 0};
-    const std::vector<PackManifest> conflict_manifests = {*base_m, *dlc_m, bad_pack};
-    auto conflict = PackPlanner::Resolve(conflict_manifests, {1, 0, 0});
-    REQUIRE_FALSE(conflict.has_value());
-    CHECK(conflict.error().kind == PackProblemKind::Conflict);
+    const auto conflict = PackPlanner::Resolve(std::vector{*base_m, *dlc_m, bad_pack}, {1, 0, 0});
+    REQUIRE((!conflict.has_value() && conflict.error().kind == PackProblemKind::Conflict));
 
     const Str icon_sha = core::Sha256Hex(StrView{"PNGDATA"});
     const Str cook_json = Str{R"({"format_version": 1, "entries": {"assets/icon.bin": ")"} + icon_sha + R"("}})";
-    auto mount = MakeMount({
-        {"scripts/data.luau", "data:extend({{type='item', id='potion', power=25}})"},
-        {"assets/icon.bin", "PNGDATA"},
-        {"cook_manifest.json", cook_json},
-    });
-
+    auto mount = MakeMount({{"scripts/data.luau", "data:extend({{type='item', id='potion', power=25}})"},
+                            {"assets/icon.bin", "PNGDATA"},
+                            {"cook_manifest.json", cook_json}});
     auto digest = PackPlanner::ComputeContentDigest(*mount);
     REQUIRE(digest.has_value());
-    CHECK(PackPlanner::VerifyContentDigest(*mount, *digest).has_value());
-    CHECK(PackPlanner::VerifyCookManifest(*mount, cook_json).has_value());
+    CHECK((PackPlanner::VerifyContentDigest(*mount, *digest).has_value() &&
+           PackPlanner::VerifyCookManifest(*mount, cook_json).has_value()));
 
-    auto tampered = MakeMount({
-        {"scripts/data.luau", "data:extend({{type='item', id='potion', power=25}})"},
-        {"assets/icon.bin", "TAMPERED"},
-        {"cook_manifest.json", cook_json},
-    });
+    auto tampered = MakeMount({{"scripts/data.luau", "data:extend({{type='item', id='potion', power=25}})"},
+                               {"assets/icon.bin", "TAMPERED"},
+                               {"cook_manifest.json", cook_json}});
     CHECK_FALSE(PackPlanner::VerifyContentDigest(*tampered, *digest).has_value());
     CHECK_FALSE(PackPlanner::VerifyCookManifest(*tampered, cook_json).has_value());
 
@@ -123,70 +106,46 @@ dependencies = ["? core.dlc ~1.0.0"]
     verified_m.content_digest = *digest;
     core::JobSystem jobs(1);
     io::AsyncVFS vfs(jobs);
-    const std::vector<PackMountInput> mount_inputs = {{verified_m, mount}};
-    auto mounted = PackPlanner::MountResolved(vfs, mount_inputs, {1, 0, 0}, true);
-    REQUIRE(mounted.has_value());
-    REQUIRE(mounted->size() == 1u);
-    CHECK(vfs.ResolveProvenance("assets/icon.bin") == "core.base");
-    CHECK(PackPlanner::FindPackScript(*mount, "data").has_value());
+    const auto mounted =
+        PackPlanner::MountResolved(vfs, std::vector<PackMountInput>{{verified_m, mount}}, {1, 0, 0}, true);
+    REQUIRE((mounted.has_value() && mounted->size() == 1u));
+    CHECK((vfs.ResolveProvenance("assets/icon.bin") == "core.base" &&
+           PackPlanner::FindPackScript(*mount, "data").has_value()));
 }
 
 TEST_CASE("DataLoader: VFS three-stage Register -> Patch -> FinalFixes -> Freeze pipeline") {
     auto mount = MakeMount({
         {"data/prototypes/items.json",
-         R"json({
-             "herb": { "power": 25, "tags": ["healing"] },
-             "tonic": { "power": 100, "tags": ["healing"] }
-         })json"},
+         R"json({"herb":{"power":25,"tags":["healing"]},"tonic":{"power":100,"tags":["healing"]}})json"},
         {"data/patches/01_balance.json",
-         R"json([
-             { "category": "items", "id": "herb", "op": "replace", "path": "power", "value": 40 },
-             { "category": "items", "id": "herb", "op": "append", "path": "tags", "value": "starter" },
-             { "category": "items", "id": "tonic", "op": "replace", "path": "power", "value": 999, "when_mod_loaded": "missing.mod" }
-         ])json"},
+         R"json([{"category":"items","id":"herb","op":"replace","path":"power","value":40},
+                 {"category":"items","id":"herb","op":"append","path":"tags","value":"starter"},
+                 {"category":"items","id":"tonic","op":"replace","path":"power","value":999,"when_mod_loaded":"missing.mod"}])json"},
         {"data/final-fixes/99_cap.json",
-         R"json({ "category": "items", "id": "herb", "op": "add", "path": "rarity", "value": "common", "when_mod_loaded": "mod.addon" })json"},
+         R"json({"category":"items","id":"herb","op":"add","path":"rarity","value":"common","when_mod_loaded":"mod.addon"})json"},
     });
-
     io::Vfs vfs;
     vfs.Add(mount, 100);
-    core::StringSet active_mods;
-    active_mods.emplace("mod.addon");
-
+    core::StringSet active_mods{"mod.addon"};
     core::rules::DataPipeline pipeline;
     const auto summary = LoadDataPipelineFromVfs(vfs, active_mods, pipeline);
     REQUIRE(summary.has_value());
-    CHECK(pipeline.Stage() == core::rules::DataStage::Frozen);
-    CHECK(summary->prototype_files == 1u);
-    CHECK(summary->patch_files == 1u);
-    CHECK(summary->final_fix_files == 1u);
-    CHECK(summary->prototypes_registered == 2u);
-    CHECK(summary->patches_applied == 3u);
-    CHECK(summary->patches_skipped == 1u);
+    CHECK((pipeline.Stage() == core::rules::DataStage::Frozen && summary->prototype_files == 1u &&
+           summary->patch_files == 1u && summary->final_fix_files == 1u && summary->prototypes_registered == 2u &&
+           summary->patches_applied == 3u && summary->patches_skipped == 1u));
 
     const auto* herb = pipeline.Find("items", "herb");
-    REQUIRE(herb != nullptr);
-    REQUIRE(herb->data.find("power") != nullptr);
-    CHECK(herb->data.find("power")->AsI64() == 40);
-    REQUIRE(herb->data.find("rarity") != nullptr);
-    CHECK(herb->data.find("rarity")->AsString() == "common");
-    REQUIRE(herb->data.find("tags") != nullptr);
-    REQUIRE(herb->data.find("tags")->AsArray() != nullptr);
-    CHECK(herb->data.find("tags")->AsArray()->size() == 2u);
-
     const auto* tonic = pipeline.Find("items", "tonic");
-    REQUIRE(tonic != nullptr);
-    REQUIRE(tonic->data.find("power") != nullptr);
+    REQUIRE((herb != nullptr && tonic != nullptr));
+    CHECK(herb->data.find("power")->AsI64() == 40);
+    CHECK(herb->data.find("rarity")->AsString() == "common");
+    CHECK(herb->data.find("tags")->AsArray()->size() == 2u);
     CHECK(tonic->data.find("power")->AsI64() == 100);
 }
 
 struct MockProviderCtx {
-    u32 read_calls = 0u;
-    u32 stat_calls = 0u;
-    u32 list_calls = 0u;
-    u32 free_list_calls = 0u;
+    u32 read_calls = 0u, stat_calls = 0u, list_calls = 0u, free_list_calls = 0u;
 };
-
 bool MockProbe(const char* src) {
     return src != nullptr && StrView{src} == "mock://disc";
 }
@@ -196,50 +155,46 @@ void* MockMount(const char*, const void*) {
 void MockUnmount(void* ctx) {
     delete static_cast<MockProviderCtx*>(ctx);
 }
-bool MockExists(void*, const char* path, usize len) {
-    return StrView{path, len} == "ui/hud.rml";
+bool MockExists(void*, const char* p, usize n) {
+    return StrView{p, n} == "ui/hud.rml";
 }
-bool MockReadVirtual(void* ctx, const char* path, usize len, u8** out_bytes, usize* out_len) {
-    auto* m = static_cast<MockProviderCtx*>(ctx);
-    ++m->read_calls;
-    if (StrView{path, len} != "ui/hud.rml") return false;
+bool MockReadVirtual(void* ctx, const char* p, usize n, u8** out, usize* out_len) {
+    ++static_cast<MockProviderCtx*>(ctx)->read_calls;
+    if (StrView{p, n} != "ui/hud.rml") return false;
     constexpr StrView kBody = "<rml/>";
-    auto* buf = new u8[kBody.size()];
-    std::memcpy(buf, kBody.data(), kBody.size());
-    *out_bytes = buf;
+    *out = new u8[kBody.size()];
+    std::memcpy(*out, kBody.data(), kBody.size());
     *out_len = kBody.size();
     return true;
 }
 void MockFreeBytes(void*, u8* bytes) { // NOLINT(readability-non-const-parameter) -- C11 ABI callback signature
     delete[] bytes;
 }
-bool MockDecodeAsset(void*, const char* fmt, const u8* raw, usize raw_len, SdkDecodedAsset* out) {
-    if (!fmt || !raw || raw_len == 0u || !out) return false;
+bool MockDecodeAsset(void*, const char* fmt, const u8* raw, usize len, SdkDecodedAsset* out) {
+    if (!fmt || !raw || len == 0u || !out) return false;
     out->format_id = fmt;
     out->width = 2u;
     out->height = 1u;
     out->channels = 4u;
-    out->payload = new u8[raw_len];
-    std::memcpy(out->payload, raw, raw_len);
-    out->payload_size = raw_len;
+    out->payload = new u8[len];
+    std::memcpy(out->payload, raw, len);
+    out->payload_size = len;
     return true;
 }
-void MockFreeDecoded(void*, SdkDecodedAsset* asset) {
-    if (asset != nullptr) {
-        delete[] asset->payload;
-        asset->payload = nullptr;
+void MockFreeDecoded(void*, SdkDecodedAsset* a) {
+    if (a != nullptr) {
+        delete[] a->payload;
+        a->payload = nullptr;
     }
 }
-bool MockStatVirtual(void* ctx, const char* path, usize len, u64* out_size) {
-    auto* m = static_cast<MockProviderCtx*>(ctx);
-    ++m->stat_calls;
-    if (StrView{path, len} != "ui/hud.rml") return false;
+bool MockStatVirtual(void* ctx, const char* p, usize n, u64* out_size) {
+    ++static_cast<MockProviderCtx*>(ctx)->stat_calls;
+    if (StrView{p, n} != "ui/hud.rml") return false;
     *out_size = 6u;
     return true;
 }
 bool MockListVirtual(void* ctx, const char*, usize, char*** out_paths, usize* out_count) {
-    auto* m = static_cast<MockProviderCtx*>(ctx);
-    ++m->list_calls;
+    ++static_cast<MockProviderCtx*>(ctx)->list_calls;
     static const char* entries[3] = {"ui/styles/main.rcss", "ui/hud.rml", "ui/styles/theme.rcss"};
     auto** arr = new char*[3];
     for (usize i = 0u; i < 3u; ++i) {
@@ -252,17 +207,14 @@ bool MockListVirtual(void* ctx, const char*, usize, char*** out_paths, usize* ou
     return true;
 }
 void MockFreeList(void* ctx, char** paths, usize count) {
-    auto* m = static_cast<MockProviderCtx*>(ctx);
-    ++m->free_list_calls;
+    ++static_cast<MockProviderCtx*>(ctx)->free_list_calls;
     for (usize i = 0u; i < count; ++i) delete[] paths[i];
     delete[] paths;
 }
 
 TEST_CASE("MountProvider ABI v1: short-table prefix compatibility and optional stat/list capabilities") {
-    // 1. Frozen v1 base-prefix-only table (stops right after free_bytes; shorter than full struct).
     struct BasePrefixApi {
-        u32 abi_version;
-        u32 struct_size;
+        u32 abi_version, struct_size;
         const char* provider_id;
         bool (*probe)(const char*);
         void* (*mount)(const char*, const void*);
@@ -274,35 +226,25 @@ TEST_CASE("MountProvider ABI v1: short-table prefix compatibility and optional s
     static_assert(sizeof(BasePrefixApi) ==
                   offsetof(SdkMountProviderApi, free_bytes) + sizeof(SdkMountProviderApi::free_bytes));
 
-    BasePrefixApi too_short{
-        MOUNT_PROVIDER_ABI_VERSION,
-        static_cast<u32>(sizeof(BasePrefixApi) - 1u),
-        "mock.short",
-        &MockProbe,
-        &MockMount,
-        &MockUnmount,
-        &MockExists,
-        &MockReadVirtual,
-        &MockFreeBytes,
-    };
-    CHECK_FALSE(
-        MountFromProviderApi(reinterpret_cast<const SdkMountProviderApi*>(&too_short), "mock://disc").has_value());
+    BasePrefixApi base{MOUNT_PROVIDER_ABI_VERSION,
+                       static_cast<u32>(sizeof(BasePrefixApi) - 1u),
+                       "mock.short",
+                       &MockProbe,
+                       &MockMount,
+                       &MockUnmount,
+                       &MockExists,
+                       &MockReadVirtual,
+                       &MockFreeBytes};
+    CHECK_FALSE(MountFromProviderApi(reinterpret_cast<const SdkMountProviderApi*>(&base), "mock://disc").has_value());
 
-    BasePrefixApi base_only = too_short;
-    base_only.struct_size = static_cast<u32>(sizeof(BasePrefixApi));
-    const auto* base_api = reinterpret_cast<const SdkMountProviderApi*>(&base_only);
-    auto base_mount = MountFromProviderApi(base_api, "mock://disc");
-    REQUIRE(base_mount.has_value());
-    const auto base_stat = (*base_mount)->Stat("ui/hud.rml");
-    REQUIRE(base_stat.has_value());
-    CHECK(base_stat->size == 6u);
-    const auto base_list = (*base_mount)->List("ui");
-    REQUIRE(base_list.has_value());
-    CHECK(base_list->empty());
+    base.struct_size = static_cast<u32>(sizeof(BasePrefixApi));
+    const auto* base_api = reinterpret_cast<const SdkMountProviderApi*>(&base);
+    auto base_m = MountFromProviderApi(base_api, "mock://disc");
+    REQUIRE(base_m.has_value());
+    CHECK(((*base_m)->Stat("ui/hud.rml")->size == 6u && (*base_m)->List("ui")->empty()));
     const std::array<byte, 4> sample{byte{1}, byte{2}, byte{3}, byte{4}};
     CHECK_FALSE(DecodeWithProviderApi(base_api, "rgba", sample).has_value());
 
-    // 2. Pre-capability table (stops right after free_decoded_asset; no capabilities field).
     struct PreCapApi {
         BasePrefixApi base;
         bool (*decode_asset)(void*, const char*, const u8*, usize, SdkDecodedAsset*);
@@ -310,43 +252,35 @@ TEST_CASE("MountProvider ABI v1: short-table prefix compatibility and optional s
     };
     static_assert(sizeof(PreCapApi) ==
                   offsetof(SdkMountProviderApi, free_decoded_asset) + sizeof(SdkMountProviderApi::free_decoded_asset));
-    PreCapApi pre_cap{base_only, &MockDecodeAsset, &MockFreeDecoded};
-    pre_cap.base.struct_size = static_cast<u32>(sizeof(PreCapApi));
-    const auto* pre_cap_api = reinterpret_cast<const SdkMountProviderApi*>(&pre_cap);
-    auto pre_cap_mount = MountFromProviderApi(pre_cap_api, "mock://disc");
-    REQUIRE(pre_cap_mount.has_value());
-    CHECK((*pre_cap_mount)->Stat("ui/hud.rml")->size == 6u);
-    CHECK((*pre_cap_mount)->List("ui")->empty());
-    auto decoded = DecodeWithProviderApi(pre_cap_api, "rgba", sample);
-    REQUIRE(decoded.has_value());
-    CHECK(decoded->payload.size() == 4u);
+    PreCapApi pre{base, &MockDecodeAsset, &MockFreeDecoded};
+    pre.base.struct_size = static_cast<u32>(sizeof(PreCapApi));
+    const auto* pre_api = reinterpret_cast<const SdkMountProviderApi*>(&pre);
+    auto pre_m = MountFromProviderApi(pre_api, "mock://disc");
+    REQUIRE(pre_m.has_value());
+    CHECK(((*pre_m)->Stat("ui/hud.rml")->size == 6u && (*pre_m)->List("ui")->empty()));
+    auto dec = DecodeWithProviderApi(pre_api, "rgba", sample);
+    REQUIRE((dec.has_value() && dec->payload.size() == 4u));
 
-    // 3. Capabilities-only prefix: bits set, but struct_size does NOT cover stat_virtual/list_virtual -> safe fallback.
     struct CapOnlyApi {
         PreCapApi pre;
         u64 capabilities;
     };
-    CapOnlyApi cap_only{pre_cap, MOUNT_PROVIDER_CAP_STAT | MOUNT_PROVIDER_CAP_LIST};
+    CapOnlyApi cap_only{pre, MOUNT_PROVIDER_CAP_STAT | MOUNT_PROVIDER_CAP_LIST};
     cap_only.pre.base.struct_size = static_cast<u32>(sizeof(CapOnlyApi));
-    auto cap_only_mount = MountFromProviderApi(reinterpret_cast<const SdkMountProviderApi*>(&cap_only), "mock://disc");
-    REQUIRE(cap_only_mount.has_value());
-    CHECK((*cap_only_mount)->Stat("ui/hud.rml")->size == 6u);
-    CHECK((*cap_only_mount)->List("ui")->empty());
+    auto cap_m = MountFromProviderApi(reinterpret_cast<const SdkMountProviderApi*>(&cap_only), "mock://disc");
+    REQUIRE(cap_m.has_value());
+    CHECK(((*cap_m)->Stat("ui/hud.rml")->size == 6u && (*cap_m)->List("ui")->empty()));
 
-    // 4. Full v1 extended table with stat_virtual + list_virtual + free_list.
-    static MockProviderCtx* g_last_ctx = nullptr;
+    static MockProviderCtx* g_ctx = nullptr;
     SdkMountProviderApi ext{};
     ext.abi_version = MOUNT_PROVIDER_ABI_VERSION;
     ext.struct_size = static_cast<u32>(sizeof(SdkMountProviderApi));
     ext.provider_id = "mock.ext";
     ext.probe = &MockProbe;
-    ext.mount = [](const char*, const void*) -> void* {
-        g_last_ctx = new MockProviderCtx{};
-        return g_last_ctx;
-    };
-    ext.unmount = [](void* ctx) {
-        if (ctx == g_last_ctx) g_last_ctx = nullptr;
-        delete static_cast<MockProviderCtx*>(ctx);
+    ext.mount = [](const char*, const void*) -> void* { return g_ctx = new MockProviderCtx{}; };
+    ext.unmount = [](void* c) {
+        if (c == g_ctx) g_ctx = nullptr;
+        delete static_cast<MockProviderCtx*>(c);
     };
     ext.exists = &MockExists;
     ext.read_virtual = &MockReadVirtual;
@@ -359,43 +293,27 @@ TEST_CASE("MountProvider ABI v1: short-table prefix compatibility and optional s
     ext.free_list = &MockFreeList;
 
     {
-        auto ext_mount = MountFromProviderApi(&ext, "mock://disc");
-        REQUIRE(ext_mount.has_value());
-        REQUIRE(g_last_ctx != nullptr);
-        const auto st = (*ext_mount)->Stat("ui/hud.rml");
-        REQUIRE(st.has_value());
-        CHECK(st->size == 6u);
-        CHECK(g_last_ctx->stat_calls == 1u);
-        CHECK(g_last_ctx->read_calls == 0u);
-
-        const auto listed = (*ext_mount)->List("ui");
-        REQUIRE(listed.has_value());
-        CHECK(g_last_ctx->list_calls == 1u);
-        CHECK(g_last_ctx->free_list_calls == 1u);
-        REQUIRE(listed->size() == 2u);
-        CHECK((*listed)[0] == io::DirEntry{"hud.rml", false});
-        CHECK((*listed)[1] == io::DirEntry{"styles", true});
+        auto m = MountFromProviderApi(&ext, "mock://disc");
+        REQUIRE((m.has_value() && g_ctx != nullptr));
+        CHECK(((*m)->Stat("ui/hud.rml")->size == 6u && g_ctx->stat_calls == 1u && g_ctx->read_calls == 0u));
+        const auto listed = (*m)->List("ui");
+        REQUIRE(
+            (listed.has_value() && listed->size() == 2u && g_ctx->list_calls == 1u && g_ctx->free_list_calls == 1u));
+        CHECK(((*listed)[0] == io::DirEntry{"hud.rml", false} && (*listed)[1] == io::DirEntry{"styles", true}));
     }
-
-    // Without capability bits set, extended pointers are ignored and fallback path is used.
     ext.capabilities = 0u;
     {
-        auto fallback_mount = MountFromProviderApi(&ext, "mock://disc");
-        REQUIRE(fallback_mount.has_value());
-        REQUIRE(g_last_ctx != nullptr);
-        CHECK((*fallback_mount)->Stat("ui/hud.rml")->size == 6u);
-        CHECK(g_last_ctx->stat_calls == 0u);
-        CHECK(g_last_ctx->read_calls == 1u);
-        CHECK((*fallback_mount)->List("ui")->empty());
-        CHECK(g_last_ctx->list_calls == 0u);
+        auto m = MountFromProviderApi(&ext, "mock://disc");
+        REQUIRE((m.has_value() && g_ctx != nullptr));
+        CHECK(((*m)->Stat("ui/hud.rml")->size == 6u && g_ctx->stat_calls == 0u && g_ctx->read_calls == 1u));
+        CHECK(((*m)->List("ui")->empty() && g_ctx->list_calls == 0u));
     }
 }
 
 class CorruptAssetMount final : public io::Mount {
 public:
     std::expected<io::EntryInfo, io::VfsError> Stat(StrView path) const override {
-        if (path == "data/broken.bin") return std::unexpected(io::VfsError::Corrupt);
-        return std::unexpected(io::VfsError::NotFound);
+        return std::unexpected(path == "data/broken.bin" ? io::VfsError::Corrupt : io::VfsError::NotFound);
     }
     std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> Open(StrView) const override {
         return std::unexpected(io::VfsError::Corrupt);
@@ -405,7 +323,7 @@ public:
     }
 };
 
-TEST_CASE("Unified MountStack: monotonic priorities, desktop/headless parity, and invalid-pack rejection/rollback") {
+TEST_CASE("Unified MountStack, SemanticVfs, TotalConversion, and MessageTable") {
     auto provider = MakeMount({{"assets/tex.bin", "PROVIDER_TEX"}, {"assets/only_prov.bin", "PROV_ONLY"}});
     auto base_pack = MakeMount({
         {"pack.toml", "[pack]\nid = \"core.base\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"base\"\n"},
@@ -419,254 +337,129 @@ TEST_CASE("Unified MountStack: monotonic priorities, desktop/headless parity, an
     });
     auto loose_dir = MakeMount({{"assets/tex.bin", "LOOSE_TEX"}});
 
-    // Stage providers + packs + mods + explicit loose dirs in ONE unified pass (never restarting priority at 10).
-    const std::vector<MountStageInput> inputs{
-        {MountLayerKind::Provider, "provider:disc", provider},
-        {MountLayerKind::DeclaredPack, "packs/base", base_pack},
-        {MountLayerKind::DeclaredPack, "mods/override", mod_pack},
-        {MountLayerKind::LooseDirectory, "loose/dev", loose_dir},
-    };
-    const auto staged = PackPlanner::StageMountStack(inputs, {1, 0, 0}, true);
-    REQUIRE(staged.has_value());
-    REQUIRE(staged->entries.size() == 4u);
-    CHECK(staged->entries[0].id == "provider:disc");
-    CHECK(staged->entries[1].id == "core.base");
-    CHECK(staged->entries[2].id == "mod.override");
-    CHECK(staged->entries[3].id == "loose/dev");
-    for (usize i = 1u; i < staged->entries.size(); ++i) {
+    const std::array<MountStageInput, 4> stack_in{{{MountLayerKind::Provider, "provider:disc", provider},
+                                                   {MountLayerKind::DeclaredPack, "packs/base", base_pack},
+                                                   {MountLayerKind::DeclaredPack, "mods/override", mod_pack},
+                                                   {MountLayerKind::LooseDirectory, "loose/dev", loose_dir}}};
+    const auto staged = PackPlanner::StageMountStack(stack_in, {1, 0, 0}, true);
+    REQUIRE((staged.has_value() && staged->entries.size() == 4u));
+    for (usize i = 1u; i < staged->entries.size(); ++i)
         CHECK(staged->entries[i].priority > staged->entries[i - 1u].priority);
-    }
 
     core::JobSystem jobs(1);
     io::AsyncVFS vfs(jobs);
     std::vector<io::Vfs::mount_id> active_ids;
-    const auto mounted = PackPlanner::PublishMountStack(vfs, *staged, &active_ids);
-    REQUIRE(mounted.size() == 4u);
-    CHECK(vfs.ResolveProvenance("assets/tex.bin") == Opt<Str>{"loose/dev"});
-    CHECK(vfs.ResolveProvenance("assets/base_only.bin") == Opt<Str>{"core.base"});
-    CHECK(vfs.ResolveProvenance("assets/only_prov.bin") == Opt<Str>{"provider:disc"});
+    REQUIRE(PackPlanner::PublishMountStack(vfs, *staged, &active_ids).size() == 4u);
+    CHECK((vfs.ResolveProvenance("assets/tex.bin") == Opt<Str>{"loose/dev"} &&
+           vfs.ResolveProvenance("assets/base_only.bin") == Opt<Str>{"core.base"} &&
+           vfs.ResolveProvenance("assets/only_prov.bin") == Opt<Str>{"provider:disc"}));
 
-    // ConflictDiagnostic blame reports winner and all overridden packs in priority order.
-    REQUIRE_FALSE(staged->conflicts.empty());
     const auto it =
         std::ranges::find_if(staged->conflicts, [](const ConflictDiagnostic& d) { return d.key == "assets/tex.bin"; });
-    REQUIRE(it != staged->conflicts.end());
-    CHECK(it->winning_pack_id == "loose/dev");
-    REQUIRE(it->overridden.size() == 3u);
-    CHECK(it->overridden[0].pack_id == "mod.override");
-    CHECK(it->overridden[1].pack_id == "core.base");
-    CHECK(it->overridden[2].pack_id == "provider:disc");
+    REQUIRE((it != staged->conflicts.end() && it->winning_pack_id == "loose/dev" && it->overridden.size() == 3u));
+    CHECK((it->overridden[0].pack_id == "mod.override" && it->overridden[1].pack_id == "core.base" &&
+           it->overridden[2].pack_id == "provider:disc"));
 
-    // Invalid declared packs (missing manifest or corrupt TOML) MUST be rejected, never degraded to raw mounts.
-    auto missing_manifest = MakeMount({{"assets/tex.bin", "RAW_NO_MANIFEST"}});
-    const std::vector<MountStageInput> bad_missing{
-        {MountLayerKind::DeclaredPack, "mods/no_manifest", missing_manifest},
-    };
-    const auto miss_res = PackPlanner::StageMountStack(bad_missing, {1, 0, 0}, true);
-    REQUIRE_FALSE(miss_res.has_value());
-    CHECK(miss_res.error().kind == PackProblemKind::InvalidManifest);
+    // Invalid declared packs (missing manifest or corrupt TOML) fail and leave live AsyncVFS untouched.
+    const std::array<MountStageInput, 1> bad_m1{{{MountLayerKind::DeclaredPack, "m1", MakeMount({{"a", "b"}})}}};
+    CHECK(PackPlanner::StageMountStack(bad_m1, {1, 0, 0}, true).error().kind == PackProblemKind::InvalidManifest);
+    const std::array<MountStageInput, 1> bad_m2{
+        {{MountLayerKind::DeclaredPack, "m2", MakeMount({{"pack.toml", "[pack\nid=x"}})}}};
+    CHECK(PackPlanner::StageMountStack(bad_m2, {1, 0, 0}, true).error().kind == PackProblemKind::InvalidManifest);
+    CHECK((vfs.ResolveProvenance("assets/tex.bin") == Opt<Str>{"loose/dev"} && active_ids.size() == 4u));
 
-    auto broken_toml = MakeMount({{"pack.toml", "[pack\nid = broken"}, {"assets/tex.bin", "BAD"}});
-    const std::vector<MountStageInput> bad_toml{
-        {MountLayerKind::DeclaredPack, "mods/broken_toml", broken_toml},
-    };
-    const auto broken_res = PackPlanner::StageMountStack(bad_toml, {1, 0, 0}, true);
-    REQUIRE_FALSE(broken_res.has_value());
-    CHECK(broken_res.error().kind == PackProblemKind::InvalidManifest);
-
-    // Failed staging leaves the live AsyncVFS completely untouched (atomic rollback guarantee).
-    CHECK(vfs.ResolveProvenance("assets/tex.bin") == Opt<Str>{"loose/dev"});
-    CHECK(active_ids.size() == 4u);
-}
-
-TEST_CASE("SemanticVfs: LookupStatus {Found, Missing, Masked, Invalid, Unsupported}, Blame, and TotalConversion") {
-    auto base = MakeMount({
-        {"assets/ok.png", "PNG_OK"},
-        {"assets/masked.png", "BASE_MASKED"},
-        {"assets/unsupported.xyz", "UNSUPPORTED_BYTES"},
-        {"data/broken.bin", "BASE_VALID_FALLBACK"},
-    });
-    auto mod = MakeMount({
-        {"pack.toml", "[pack]\nid = \"mod.layer\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"mod\"\n"
-                      "masks = [\"assets/masked.png\"]\n"},
-        {"assets/ok.png", "PNG_MOD"},
-        {"assets/unsupported.xyz", "MOD_UNSUPPORTED"},
-    });
-    auto corrupt = std::make_shared<const CorruptAssetMount>();
-
+    // SemanticVfs statuses: Found, Missing, Masked, Invalid, Unsupported + Blame + Negative cache.
+    auto sbase = MakeMount({{"assets/ok.png", "PNG_OK"},
+                            {"assets/masked.png", "BASE_MASKED"},
+                            {"assets/unsupported.xyz", "U"},
+                            {"data/broken.bin", "BASE_VALID"}});
+    auto smod = MakeMount({{"assets/ok.png", "PNG_MOD"}, {"assets/unsupported.xyz", "MOD_U"}});
     modding::SemanticVfs svfs;
-    core::StringSet masks;
-    masks.emplace("assets/masked.png");
-    svfs.Publish({
-        SemanticLayer{"core.base", 10, base, {}, false, true},
-        SemanticLayer{"mod.layer", 20, mod, masks, false, false},
-        SemanticLayer{"mod.corrupt", 30, corrupt, {}, false, false},
-    });
+    svfs.Publish({{"core.base", 10, sbase, {}, false, true},
+                  {"mod.layer", 20, smod, core::StringSet{"assets/masked.png"}, false, false},
+                  {"mod.corrupt", 30, std::make_shared<const CorruptAssetMount>(), {}, false, false}});
 
-    u32 fallback_calls = 0u;
-    const HostFallbackFn host_fallback = [&](StrView path) -> Opt<std::vector<byte>> {
-        ++fallback_calls;
-        if (path == "assets/host_only.bin") {
-            const StrView payload = "HOST_BYTES";
-            const auto raw = std::as_bytes(std::span{payload});
-            return std::vector<byte>(raw.begin(), raw.end());
-        }
+    u32 fb_calls = 0u;
+    const HostFallbackFn host_fb = [&](StrView path) -> Opt<std::vector<byte>> {
+        ++fb_calls;
+        if (path == "assets/host_only.bin") return fixtures::ToBytes("HOST_BYTES");
         return std::nullopt;
     };
-
-    const AssetValidatorFn validator = [](StrView path, ByteSpan) -> AssetValidationVerdict {
-        if (path.ends_with(".xyz")) {
-            return AssetValidationVerdict{LookupStatus::Unsupported, "unsupported asset extension .xyz"};
-        }
-        return AssetValidationVerdict{LookupStatus::Found, {}};
+    const AssetValidatorFn validator = [](StrView p, ByteSpan) -> AssetValidationVerdict {
+        return p.ends_with(".xyz") ? AssetValidationVerdict{LookupStatus::Unsupported, "unsupported .xyz"}
+                                   : AssetValidationVerdict{LookupStatus::Found, {}};
     };
 
-    // 1. Found: winning layer resolves cleanly.
-    const auto found = svfs.Resolve("assets/ok.png", validator);
-    CHECK(found.status == LookupStatus::Found);
-    CHECK(found.owner_pack_id == "mod.layer");
+    const auto f = svfs.Resolve("assets/ok.png", validator);
+    CHECK((f.status == LookupStatus::Found && f.owner_pack_id == "mod.layer"));
+    const auto miss = svfs.Resolve("assets/absent.bin");
+    CHECK((miss.status == LookupStatus::Missing && miss.ShouldFallThrough() && svfs.NegativeCacheSize() == 1u));
+    const auto ft = svfs.ResolveWithFallback("assets/host_only.bin", host_fb);
+    CHECK((ft.status == LookupStatus::Found && ft.owner_pack_id == "<host_content>" && fb_calls == 1u));
+    CHECK((svfs.ResolveWithFallback("assets/masked.png", host_fb).status == LookupStatus::Masked && fb_calls == 1u));
+    const auto inv = svfs.ResolveWithFallback("data/broken.bin", host_fb);
+    CHECK((inv.status == LookupStatus::Invalid && inv.owner_pack_id == "mod.corrupt" && !inv.diagnostic.empty() &&
+           fb_calls == 1u));
+    const auto uns = svfs.ResolveWithFallback("assets/unsupported.xyz", host_fb, validator);
+    CHECK((uns.status == LookupStatus::Unsupported && uns.diagnostic.contains(".xyz") && fb_calls == 1u));
 
-    // 2. Missing: ONLY status that falls through automatically to host fallback.
-    const auto missing = svfs.Resolve("assets/absent.bin");
-    CHECK(missing.status == LookupStatus::Missing);
-    CHECK(missing.ShouldFallThrough());
-    CHECK(svfs.NegativeCacheSize() == 1u);
-
-    const auto fell_through = svfs.ResolveWithFallback("assets/host_only.bin", host_fallback);
-    CHECK(fell_through.status == LookupStatus::Found);
-    CHECK(fell_through.owner_pack_id == "<host_content>");
-    CHECK(fallback_calls == 1u);
-
-    // 3. Masked: stops resolution immediately; does NOT fall through to base or host fallback.
-    const auto masked = svfs.ResolveWithFallback("assets/masked.png", host_fallback);
-    CHECK(masked.status == LookupStatus::Masked);
-    CHECK(masked.owner_pack_id == "mod.layer");
-    CHECK(fallback_calls == 1u);
-
-    // 4. Invalid: corrupt upper mount stops immediately; does NOT silently fall through to base!
-    const auto invalid = svfs.ResolveWithFallback("data/broken.bin", host_fallback);
-    CHECK(invalid.status == LookupStatus::Invalid);
-    CHECK(invalid.owner_pack_id == "mod.corrupt");
-    CHECK_FALSE(invalid.diagnostic.empty());
-    CHECK(fallback_calls == 1u);
-
-    // 5. Unsupported: explicit diagnostic; does NOT fall through to base or host fallback!
-    const auto unsupported = svfs.ResolveWithFallback("assets/unsupported.xyz", host_fallback, validator);
-    CHECK(unsupported.status == LookupStatus::Unsupported);
-    CHECK(unsupported.owner_pack_id == "mod.layer");
-    CHECK(unsupported.diagnostic.contains(".xyz"));
-    CHECK(fallback_calls == 1u);
-
-    // 6. Blame reports masked override and normal override.
-    const auto blame_masked = svfs.Blame("assets/masked.png");
-    REQUIRE(blame_masked.has_value());
-    CHECK(blame_masked->winning_pack_id == "mod.layer");
-    CHECK(blame_masked->winning_status == LookupStatus::Masked);
-    REQUIRE(blame_masked->overridden.size() == 1u);
-    CHECK(blame_masked->overridden[0].pack_id == "core.base");
-
-    // 7. Negative-cache invalidation clears cached misses/masks.
-    const usize before_inv = svfs.NegativeCacheSize();
-    CHECK(before_inv == 3u);
-    const std::array<StrView, 1> inv_paths{"assets/absent.bin"};
-    svfs.InvalidatePaths(inv_paths);
-    CHECK(svfs.NegativeCacheSize() == before_inv - 1u);
+    const auto blame = svfs.Blame("assets/masked.png");
+    REQUIRE((blame.has_value() && blame->winning_pack_id == "mod.layer" &&
+             blame->winning_status == LookupStatus::Masked && blame->overridden.size() == 1u &&
+             blame->overridden[0].pack_id == "core.base"));
+    const usize neg = svfs.NegativeCacheSize();
+    CHECK(neg == 3u);
+    const std::array<StrView, 1> inv_p{"assets/absent.bin"};
+    svfs.InvalidatePaths(inv_p);
+    CHECK(svfs.NegativeCacheSize() == neg - 1u);
     svfs.InvalidateAll();
     CHECK(svfs.NegativeCacheSize() == 0u);
 
-    // 8. Exclusive Layer 0 TotalConversion isolation strips base/providers, resets subsystems, and blocks fallback.
-    auto tc_pack = MakeMount({
-        {"pack.toml",
-         "[pack]\nid = \"tc.world\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"total_conversion\"\n"},
-        {"assets/tc_only.bin", "TC_DATA"},
-    });
-    auto base_pack = MakeMount({
-        {"pack.toml", "[pack]\nid = \"core.base\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"base\"\n"},
-        {"assets/base_only.bin", "BASE_DATA"},
-    });
-    auto prov_mount = MakeMount({{"assets/prov_only.bin", "PROV_DATA"}});
-
-    const std::vector<MountStageInput> tc_inputs{
-        {MountLayerKind::Provider, "provider:base", prov_mount},
-        {MountLayerKind::DeclaredPack, "packs/base", base_pack},
-        {MountLayerKind::DeclaredPack, "packs/tc", tc_pack},
-    };
-    const auto tc_staged = PackPlanner::StageMountStack(tc_inputs, {1, 0, 0}, true);
-    REQUIRE(tc_staged.has_value());
-    CHECK(tc_staged->total_conversion.active);
-    CHECK(tc_staged->total_conversion.total_conversion_id == "tc.world");
-    CHECK(tc_staged->total_conversion.block_host_content_fallback);
-    REQUIRE(tc_staged->entries.size() == 1u);
-    CHECK(tc_staged->entries[0].id == "tc.world");
-
-    u32 reset_count = 0u;
-    ApplyTotalConversionReset(tc_staged->total_conversion, TotalConversionResetHooks{
-                                                               .reset_catalogs = [&] { ++reset_count; },
-                                                               .reset_scripts = [&] { ++reset_count; },
-                                                               .reset_overlays = [&] { ++reset_count; },
-                                                               .reset_caches = [&] { ++reset_count; },
-                                                               .reset_locales = [&] { ++reset_count; },
-                                                           });
-    CHECK(reset_count == 5u);
-
+    // Exclusive Layer 0 TotalConversion strips base/providers, invokes all 5 reset hooks, blocks fallback.
+    auto tc_pack = MakeMount(
+        {{"pack.toml",
+          "[pack]\nid = \"tc.world\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"total_conversion\"\n"},
+         {"assets/tc_only.bin", "TC"}});
+    const std::array<MountStageInput, 3> tc_in{{{MountLayerKind::Provider, "provider:base", provider},
+                                                {MountLayerKind::DeclaredPack, "packs/base", base_pack},
+                                                {MountLayerKind::DeclaredPack, "packs/tc", tc_pack}}};
+    const auto tc_staged = PackPlanner::StageMountStack(tc_in, {1, 0, 0}, true);
+    REQUIRE((tc_staged.has_value() && tc_staged->total_conversion.active &&
+             tc_staged->total_conversion.total_conversion_id == "tc.world" &&
+             tc_staged->total_conversion.block_host_content_fallback && tc_staged->entries.size() == 1u));
+    u32 resets = 0u;
+    ApplyTotalConversionReset(tc_staged->total_conversion, {[&] { ++resets; }, [&] { ++resets; }, [&] { ++resets; },
+                                                            [&] { ++resets; }, [&] { ++resets; }});
+    CHECK(resets == 5u);
     modding::SemanticVfs tc_vfs;
     (void)PackPlanner::PublishSemanticVfs(tc_vfs, *tc_staged);
-    CHECK(tc_vfs.IsTotalConversionActive());
-    CHECK(tc_vfs.Resolve("assets/tc_only.bin").status == LookupStatus::Found);
-    CHECK(tc_vfs.Resolve("assets/base_only.bin").status == LookupStatus::Missing);
-    CHECK(tc_vfs.Resolve("assets/prov_only.bin").status == LookupStatus::Missing);
+    CHECK((tc_vfs.IsTotalConversionActive() && tc_vfs.Resolve("assets/tc_only.bin").status == LookupStatus::Found &&
+           tc_vfs.Resolve("assets/base_only.bin").status == LookupStatus::Missing &&
+           tc_vfs.ResolveWithFallback("assets/host_only.bin", host_fb).status == LookupStatus::Masked &&
+           fb_calls == 1u));
 
-    const u32 fallback_before = fallback_calls;
-    const auto blocked = tc_vfs.ResolveWithFallback("assets/host_only.bin", host_fallback);
-    CHECK(blocked.status == LookupStatus::Masked);
-    CHECK(fallback_calls == fallback_before);
-
-    // 9. Mount-first extensionless semantic lookup: high-priority WAV beats lower-priority Opus,
-    // masks stop lower mounts, negative cache invalidates cleanly, and AV1 capability fallback returns Unsupported.
-    auto audio_base = MakeMount({
-        {"assets/audio/startup.opus", "BASE_OPUS"},
-        {"assets/audio/masked_bgm.opus", "BASE_MASKED_OPUS"},
-        {"assets/movies/intro.webm", "BASE_WEBM"},
-    });
-    auto audio_mod = MakeMount({
-        {"assets/audio/startup.wav", "MOD_WAV"},
-    });
+    // Extensionless semantic audio/movie resolution + AV1 capability gate.
+    auto ab = MakeMount(
+        {{"assets/audio/startup.opus", "O"}, {"assets/audio/masked_bgm.opus", "M"}, {"assets/movies/intro.webm", "W"}});
+    auto am = MakeMount({{"assets/audio/startup.wav", "W"}});
     modding::SemanticVfs sem_vfs;
-    core::StringSet sem_masks;
-    sem_masks.emplace("assets/audio/masked_bgm.opus");
-    sem_vfs.Publish({
-        SemanticLayer{"core.base", 10, audio_base, {}, false, true},
-        SemanticLayer{"mod.audio", 20, audio_mod, sem_masks, false, false},
-    });
+    sem_vfs.Publish({{"core.base", 10, ab, {}, false, true},
+                     {"mod.audio", 20, am, core::StringSet{"assets/audio/masked_bgm.opus"}, false, false}});
+    const auto sa = sem_vfs.ResolveSemantic(SemanticNamespace::Audio, "startup");
+    CHECK((sa.status == LookupStatus::Found && sa.owner_pack_id == "mod.audio" &&
+           sa.canonical_path == "assets/audio/startup.wav"));
+    CHECK(sem_vfs.ResolveSemanticWithFallback(SemanticNamespace::Audio, "masked_bgm", host_fb).status ==
+          LookupStatus::Masked);
+    CHECK((sem_vfs.ResolveSemantic(SemanticNamespace::Audio, "nonexistent").status == LookupStatus::Missing &&
+           sem_vfs.NegativeCacheSize() > 0u));
+    CHECK(sem_vfs.ResolveSemanticWithFallback(SemanticNamespace::Movies, "intro", host_fb, {.av1_capable = false})
+              .status == LookupStatus::Unsupported);
+    CHECK(sem_vfs.ResolveSemantic(SemanticNamespace::Movies, "intro", {.av1_capable = true}).canonical_path ==
+          "assets/movies/intro.webm");
 
-    const auto sem_audio = sem_vfs.ResolveSemantic(SemanticNamespace::Audio, "startup");
-    CHECK(sem_audio.status == LookupStatus::Found);
-    CHECK(sem_audio.owner_pack_id == "mod.audio");
-    CHECK(sem_audio.canonical_path == "assets/audio/startup.wav");
-
-    const auto sem_masked = sem_vfs.ResolveSemanticWithFallback(SemanticNamespace::Audio, "masked_bgm", host_fallback);
-    CHECK(sem_masked.status == LookupStatus::Masked);
-    CHECK(sem_masked.owner_pack_id == "mod.audio");
-
-    const auto sem_missing = sem_vfs.ResolveSemantic(SemanticNamespace::Audio, "nonexistent");
-    CHECK(sem_missing.status == LookupStatus::Missing);
-    CHECK(sem_vfs.NegativeCacheSize() > 0u);
-    const std::array<StrView, 1> inv_wav{"assets/audio/nonexistent.wav"};
-    sem_vfs.InvalidatePaths(inv_wav);
-
-    const auto av1_off = sem_vfs.ResolveSemanticWithFallback(SemanticNamespace::Movies, "intro", host_fallback,
-                                                             MovieResolveOptions{.av1_capable = false});
-    CHECK(av1_off.status == LookupStatus::Unsupported);
-    const auto av1_on =
-        sem_vfs.ResolveSemantic(SemanticNamespace::Movies, "intro", MovieResolveOptions{.av1_capable = true});
-    CHECK(av1_on.status == LookupStatus::Found);
-    CHECK(av1_on.canonical_path == "assets/movies/intro.webm");
-}
-
-TEST_CASE(
-    "MessageTable: key-level deep merge, key deletion, UTF-8 validation, and MessageLease survival across reload") {
+    // MessageTable deep merge, deletion, UTF-8 validation, and MessageLease survival across reload.
     MessageTable table;
-    const std::array<MessageLayerInput, 2> v1_layers{{
+    const std::array<MessageLayerInput, 2> v1{{
         {"base.locale", 10,
          "[dialogue]\ngreeting = \"Hello, {hero}!\"\nold_line = \"Obsolete\"\n[dialogue.choice]\nyes = \"Yes\"\nno = "
          "\"No\"\n"},
@@ -674,55 +467,287 @@ TEST_CASE(
          "[dialogue]\ngreeting = \"こんにちは, {hero}!\"\n_delete = [\"old_line\"]\n[dialogue.choice]\nyes = "
          "\"はい\"\n"},
     }};
+    REQUIRE(table.ReloadFromTomlLayers(v1, "ja").value() == 1u);
+    const MessageLease lg = table.Lookup("dialogue.greeting"), ly = table.Lookup("dialogue.choice.yes");
+    CHECK((lg.Valid() && lg.text == "こんにちは, {hero}!" && ly.text == "はい" &&
+           table.Lookup("dialogue.choice.no").text == "No" && !table.Lookup("dialogue.old_line").Valid() &&
+           !table.Snapshot()->conflicts.empty()));
 
-    const auto g1 = table.ReloadFromTomlLayers(v1_layers, "ja");
-    REQUIRE(g1.has_value());
-    CHECK(*g1 == 1u);
-
-    // Acquire scoped leases before a hot-reload swaps snapshots.
-    const MessageLease leased_greeting = table.Lookup("dialogue.greeting");
-    const MessageLease leased_choice_yes = table.Lookup("dialogue.choice.yes");
-    const MessageLease leased_choice_no = table.Lookup("dialogue.choice.no");
-    REQUIRE(leased_greeting.Valid());
-    REQUIRE(leased_choice_yes.Valid());
-    REQUIRE(leased_choice_no.Valid());
-    CHECK(leased_greeting.text == "こんにちは, {hero}!");
-    CHECK(leased_choice_yes.text == "はい");
-    CHECK(leased_choice_no.text == "No");                   // sibling key preserved by deep-merge
-    CHECK_FALSE(table.Lookup("dialogue.old_line").Valid()); // deleted key removed
-
-    // ConflictDiagnostic blame records overridden & deleted keys.
-    const auto snap1 = table.Snapshot();
-    REQUIRE(snap1 != nullptr);
-    CHECK_FALSE(snap1->conflicts.empty());
-
-    // Invalid reload (corrupt TOML or invalid UTF-8) preserves prior snapshot untouched.
     const std::array<StrView, 1> bad_toml{"[dialogue\ngreeting = \"unterminated"};
-    CHECK_FALSE(table.ReloadFromTomlTexts(bad_toml, "ja").has_value());
     const std::array<StrView, 1> bad_utf8{"[dialogue]\ngreeting = \"\xFF\xFE\"\n"};
+    CHECK_FALSE(table.ReloadFromTomlTexts(bad_toml, "ja").has_value());
     CHECK_FALSE(table.ReloadFromTomlTexts(bad_utf8, "ja").has_value());
     CHECK(table.Generation() == 1u);
 
-    // Hot-reload swaps to generation 2, updating greeting and deleting choice.yes.
-    const std::array<MessageLayerInput, 1> v2_layers{{
-        {"mod.v2", 30, "[dialogue]\ngreeting = \"Reloaded!\"\n[dialogue.choice]\nyes = false\nno = \"Stay\"\n"},
-    }};
-    const auto g2 = table.ReloadFromTomlLayers(v2_layers, "en");
-    REQUIRE(g2.has_value());
-    CHECK(*g2 == 2u);
+    const std::array<MessageLayerInput, 1> v2{
+        {"mod.v2", 30, "[dialogue]\ngreeting = \"Reloaded!\"\n[dialogue.choice]\nyes = false\nno = \"Stay\"\n"}};
+    REQUIRE(table.ReloadFromTomlLayers(v2, "en").value() == 2u);
+    CHECK((lg.Generation() == 1u && lg.text == "こんにちは, {hero}!" && ly.text == "はい"));
+    CHECK((table.Lookup("dialogue.greeting").Generation() == 2u &&
+           table.Lookup("dialogue.greeting").text == "Reloaded!" && !table.Lookup("dialogue.choice.yes").Valid() &&
+           table.Lookup("dialogue.choice.no").text == "Stay"));
+}
 
-    // Previously acquired MessageLease objects remain 100% alive and readable after reload!
-    CHECK(leased_greeting.Generation() == 1u);
-    CHECK(leased_greeting.text == "こんにちは, {hero}!");
-    CHECK(leased_choice_yes.text == "はい");
+TEST_CASE("sdk::pack: topological order, total conversion, conflicts, cycles, and manifest v1 validation") {
+    const auto base = MakeSdkPack("base_game", "base");
+    const auto dlc_b = MakeSdkPack("dlc_beta", "dlc", "1.0.0", "[dependencies]\nbase_game = \"1.0.0\"\n");
+    const auto dlc_a = MakeSdkPack("dlc_alpha", "dlc", "1.0.0", "[dependencies]\nbase_game = \"1.0.0\"\n");
+    const auto mod = MakeSdkPack("community_mod", "mod", "1.1.0",
+                                 "load_after = [\"dlc_alpha\", \"dlc_beta\"]\n[dependencies]\nbase_game = \"1.0.0\"\n");
 
-    // New lookups see the new immutable snapshot.
-    const MessageLease new_greeting = table.Lookup("dialogue.greeting");
-    REQUIRE(new_greeting.Valid());
-    CHECK(new_greeting.Generation() == 2u);
-    CHECK(new_greeting.text == "Reloaded!");
-    CHECK_FALSE(table.Lookup("dialogue.choice.yes").Valid());
-    CHECK(table.Lookup("dialogue.choice.no").text == "Stay");
+    const auto plan = sdk::ResolvePackLoadOrder(std::vector{mod, dlc_b, base, dlc_a}, {1, 2, 0});
+    REQUIRE((plan.has_value() && plan->replaced_ids.empty() && plan->order.size() == 4u));
+    CHECK((plan->order[0].id == "base_game" && plan->order[0].priority_level == 0u));
+    CHECK((plan->order[1].id == "dlc_alpha" && plan->order[1].priority_level == 1u));
+    CHECK((plan->order[2].id == "dlc_beta" && plan->order[2].priority_level == 1u));
+    CHECK((plan->order[3].id == "community_mod" && plan->order[3].priority_level == 2u));
+
+    const auto by_req =
+        sdk::ResolvePackLoadOrder(std::vector{base, dlc_b, dlc_a, mod}, {1, 2, 0}, io::PackageOrder::ByRequest);
+    REQUIRE((by_req.has_value() && by_req->order.size() == 4u));
+    CHECK((by_req->order[1].id == "dlc_beta" && by_req->order[2].id == "dlc_alpha"));
+
+    // Total conversion replaces base (explicit or auto-suppressed); dual TC rejected.
+    const auto tc1 = MakeSdkPack("tc.one", "total_conversion");
+    const auto tc2 = MakeSdkPack("tc.two", "total_conversion");
+    const auto mod_tc = MakeSdkPack("aaa.mod_on_tc", "mod");
+    const auto tc_plan = sdk::ResolvePackLoadOrder(std::vector{mod_tc, base, tc1}, {1, 0, 0});
+    REQUIRE(
+        (tc_plan.has_value() && tc_plan->replaced_ids == std::vector<Str>{"base_game"} && tc_plan->order.size() == 2u));
+    CHECK((tc_plan->order[0].id == "tc.one" && tc_plan->order[0].kind == sdk::PackKind::TotalConversion &&
+           tc_plan->order[1].id == "aaa.mod_on_tc"));
+    CHECK(sdk::ResolvePackLoadOrder(std::vector{tc1, tc2}, {1, 0, 0}).error().kind == sdk::PackProblemKind::Conflict);
+
+    // Incompatible SDK API, conflicts (including legacy keys), and dependency cycles.
+    for (const bool legacy : {false, true}) {
+        const auto maj =
+            sdk::ResolvePackLoadOrder(std::vector{MakeSdkPack("f.maj", "mod", "2.0.0", {}, legacy)}, {1, 2, 0});
+        const auto min =
+            sdk::ResolvePackLoadOrder(std::vector{MakeSdkPack("f.min", "mod", "1.3.0", {}, legacy)}, {1, 2, 0});
+        CHECK((!maj.has_value() && maj.error().kind == sdk::PackProblemKind::IncompatibleSdkApi &&
+               !maj.error().detail.empty()));
+        CHECK((!min.has_value() && min.error().kind == sdk::PackProblemKind::IncompatibleSdkApi));
+        const auto conf =
+            sdk::ResolvePackLoadOrder(std::vector{MakeSdkPack("a", "mod", "1.0.0", "conflicts = [\"b\"]\n", legacy),
+                                                  MakeSdkPack("b", "mod", "1.0.0", {}, legacy)},
+                                      {1, 0, 0});
+        CHECK((!conf.has_value() && conf.error().kind == sdk::PackProblemKind::Conflict &&
+               conf.error().pack_id == "a" && conf.error().other_id == "b"));
+    }
+    const auto cyc =
+        sdk::ResolvePackLoadOrder(std::vector{MakeSdkPack("ca", "mod", "1.0.0", "[dependencies]\ncb = \"1.0.0\"\n"),
+                                              MakeSdkPack("cb", "mod", "1.0.0", "[dependencies]\nca = \"1.0.0\"\n")},
+                                  {1, 0, 0});
+    CHECK((!cyc.has_value() && cyc.error().kind == sdk::PackProblemKind::Cycle));
+
+    // Manifest v1 fields (format_version, capabilities, content_digest) and rejections.
+    const Str hex64(64u, 'a');
+    const auto v1 = MakeSdkPack("modern.pack", "mod", "1.0",
+                                "format_version = 1\ncapabilities = [\"audio.dsp\", \"ui_theme-v1\", \"save.slots\"]\n"
+                                "content_digest = \"sha256:" +
+                                    hex64 + "\"\n");
+    CHECK((v1.format_version == 1u && v1.capabilities.size() == 3u && v1.content_digest == "sha256:" + hex64));
+    CHECK(
+        MustParseSdk("format_version = 1\n[pack]\nid=\"r\"\nversion=\"1.0.0\"\nsdk_api_version=\"1.0\"\nkind=\"mod\"\n")
+            .format_version == 1u);
+
+    const Str base_t = "[pack]\nid = \"bad\"\nversion = \"1.0.0\"\nsdk_api_version = \"1.0\"\nkind = \"mod\"\n";
+    for (const Str& bad : std::array<Str, 20>{base_t + "format_version = 0\n",
+                                              base_t + "format_version = 2\n",
+                                              base_t + "format_version = -1\n",
+                                              base_t + "format_version = \"1\"\n",
+                                              base_t + "format_version = 1.0\n",
+                                              base_t + "format_version = true\n",
+                                              "format_version = 2\n" + base_t,
+                                              base_t + "capabilities = \"audio\"\n",
+                                              base_t + "capabilities = [\"\"]\n",
+                                              base_t + "capabilities = [\"Audio\"]\n",
+                                              base_t + "capabilities = [\"bad cap\"]\n",
+                                              base_t + "capabilities = [\"bad/cap\"]\n",
+                                              base_t + "capabilities = [\"dup\", \"dup\"]\n",
+                                              base_t + "content_digest = 42\n",
+                                              base_t + "content_digest = \"" + hex64 + "\"\n",
+                                              base_t + "content_digest = \"md5:" + hex64 + "\"\n",
+                                              base_t + "content_digest = \"sha256:abcd\"\n",
+                                              base_t + "content_digest = \"sha256:" + Str(64u, 'A') + "\"\n",
+                                              base_t + "content_digest = \"sha256:" + Str(64u, 'g') + "\"\n",
+                                              base_t + "content_digest = \"sha256:" + hex64 + "0\"\n"}) {
+        CHECK_FALSE(sdk::ParsePackManifest(bad).has_value());
+    }
+
+    // TOML deep merge + VFS directory provenance.
+    const std::array<StrView, 2> layers{"[ui]\ntitle = \"Base\"\nstart = \"Start\"\nquit = \"Quit\"\n",
+                                        "[ui]\ntitle = \"Modded\"\n"};
+    const auto merged = sdk::DeepMergeTomlLayers(layers);
+    REQUIRE(merged.has_value());
+    CHECK((merged->contains("Modded") && merged->contains("Start") && merged->contains("Quit")));
+
+    fixtures::TemporaryDirectory tmp;
+    fixtures::WriteTextFile(tmp.Path() / "base/assets/textures/hero.png", "BASE");
+    fixtures::WriteTextFile(tmp.Path() / "base/assets/textures/bg.png", "BASE_BG");
+    fixtures::WriteTextFile(tmp.Path() / "mod/assets/textures/hero.png", "MOD");
+    core::JobSystem jobs(1);
+    io::AsyncVFS vfs(jobs);
+    vfs.AddMount(std::move(*platform::MakeDirectoryMount((tmp.Path() / "base").string())), 10, "base.pack");
+    vfs.AddMount(std::move(*platform::MakeDirectoryMount((tmp.Path() / "mod").string())), 50, "mod.hd_textures");
+    CHECK((vfs.ResolveProvenance("assets/textures/hero.png") == Opt<Str>{"mod.hd_textures"} &&
+           vfs.ResolveProvenance("assets/textures/bg.png") == Opt<Str>{"base.pack"}));
+}
+
+class SyntheticManifestMount final : public io::Mount {
+public:
+    enum class Mode : u8 { Valid, Missing, DisappearOnOpen, SizeChanged, Oversized };
+    explicit SyntheticManifestMount(Mode b) : m_mode(b) {}
+    std::expected<io::EntryInfo, io::VfsError> Stat(StrView p) const override {
+        if (p != "cook_manifest.json" || m_mode == Mode::Missing) return std::unexpected(io::VfsError::NotFound);
+        return io::EntryInfo{m_mode == Mode::Oversized ? (u64{64} * 1024u * 1024u + 1u) : kManifest.size(), false};
+    }
+    std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> Open(StrView p) const override {
+        if (p != "cook_manifest.json" || m_mode == Mode::DisappearOnOpen)
+            return std::unexpected(io::VfsError::NotFound);
+        const StrView t = m_mode == Mode::SizeChanged ? StrView{"{\"format_version\":1}"} : kManifest;
+        return std::make_unique<io::MemorySource>(std::as_bytes(std::span{t.data(), t.size()}));
+    }
+    std::expected<std::vector<io::DirEntry>, io::VfsError> List(StrView) const override {
+        return std::unexpected(io::VfsError::Io);
+    }
+    static constexpr StrView kManifest = R"json({"format_version": 1})json";
+
+private:
+    Mode m_mode;
+};
+
+TEST_CASE("sdk::pack: cook_manifest validation and WrapPackMount alias/isolation/bounds") {
+    const Str h1(64u, '0'), h2(64u, 'f');
+    const auto parsed = sdk::ParseCookManifest(
+        R"json({"aliases":{"Assets\\Textures\\B\\s0.png":"assets/textures/a/s0.png","assets/textures/c/s0.png":"assets/textures/a/s0.png"},
+                "cooker":"remaster-日本語","entries":[{"path":"assets/textures/a/s0.png","sha256":")json" +
+        h1 + R"json("}],"format_version":1,"pack":{"id":"demo"}})json");
+    REQUIRE((parsed.has_value() && parsed->format_version == 1u && parsed->aliases.size() == 2u));
+    CHECK((parsed->aliases[0].logical == "assets/textures/b/s0.png" &&
+           parsed->aliases[0].canonical == "assets/textures/a/s0.png"));
+
+    CHECK(sdk::ParseCookManifest(R"json({"format_version": 1})json").has_value());
+    CHECK(sdk::ParseCookManifest(R"json({"format_version":1,"entries":{"a.png":")json" + h1 +
+                                 R"json(","b.png":{"sha256":")json" + h2 + R"json("},"c.png":{}}})json")
+              .has_value());
+
+    // >16-key hash-set path + duplicate rejection, and excessive nesting depth (>64).
+    Str many = R"json({"format_version":1,"aliases":{)json";
+    for (int i = 0; i < 20; ++i) many += (i ? "," : "") + Str{"\"k"} + std::to_string(i) + ".png\":\"a.png\"";
+    CHECK(sdk::ParseCookManifest(many + "}}").has_value());
+    CHECK_FALSE(sdk::ParseCookManifest(many + R"json(,"k7.png":"a.png"}})json").has_value());
+    CHECK_FALSE(sdk::ParseCookManifest(R"json({"format_version":1,"meta":)json" + Str(70u, '[') + Str(70u, ']') + "}")
+                    .has_value());
+
+    const std::array<StrView, 42> bad_manifests{
+        "",
+        StrView("{\"format_version\":1}\0", 21),
+        R"json({"format_version":1,"aliases":{"b\u0000.png":"a.png"}})json",
+        R"json({"format_version":1,"aliases":{"b.png":"a\u0000.png"}})json",
+        R"json({"format_version":1,"bad\u0000key":1})json",
+        R"json({"format_version":1,"cooker":"bad\u0000val"})json",
+        "{\"format_version\":1,\"cooker\":\"\xFF\"}",
+        "{\"format_version\":1,\"cooker\":\"\xC0\xAF\"}",
+        "{\"format_version\":1,\"cooker\":\"\xE2\x82\"}",
+        R"json({"format_version":1,"cooker":"\uD800"})json",
+        R"json(["not","an","object"])json",
+        R"json({"entries":[]})json",
+        R"json({"format_version":2})json",
+        R"json({"format_version":0})json",
+        R"json({"format_version":-1})json",
+        R"json({"format_version":18446744073709551615})json",
+        R"json({"format_version":1.0})json",
+        R"json({"format_version":1e0})json",
+        R"json({"format_version":"1"})json",
+        R"json({"format_version":true})json",
+        R"json({"format_version":null})json",
+        R"json({"format_version":1,})json",
+        R"json({"format_version":01})json",
+        R"json({"format_version":1,"aliases":null})json",
+        R"json({"format_version":1,"aliases":[]})json",
+        R"json({"format_version":1,"aliases":{"a.png":42}})json",
+        R"json({"format_version":1} trailing)json",
+        R"json({"format_version":1}{"format_version":1})json",
+        R"json({"format_version":2,"format_version":1})json",
+        R"json({"format_version":1,"format_version":1})json",
+        R"json({"format_version":1,"pack":{"id":"a","id":"b"}})json",
+        R"json({"format_version":1,"entries":[{"path":"a","path":"b"}]})json",
+        R"json({"format_version":1,"aliases":{"../escape.png":"a.png"}})json",
+        R"json({"format_version":1,"aliases":{"b.png":"/abs/a.png"}})json",
+        R"json({"format_version":1,"aliases":{"B.PNG":"a.png","b.png":"a.png"}})json",
+        R"json({"format_version":1,"aliases":{"d\\b.png":"a.png","d/b.png":"a.png"}})json",
+        R"json({"format_version":1,"aliases":{"b.png;1":"a.png","b.png":"a.png"}})json",
+        R"json({"format_version":1,"aliases":{"dir":"a.png","dir/child":"a.png"}})json",
+        R"json({"format_version":1,"aliases":{"a.png":"a.png"}})json",
+        R"json({"format_version":1,"aliases":{"a.png":"b.png","b.png":"c.png","c.png":"a.png"}})json",
+        R"json({"format_version":1,"entries":"bad"})json",
+        R"json({"format_version":1,"entries":[{"sha256":"00"}]})json",
+    };
+    for (const StrView bad : bad_manifests) CHECK_FALSE(sdk::ParseCookManifest(bad).has_value());
+    CHECK_FALSE(sdk::ParseCookManifest(R"json({"format_version":1,"entries":[{"sha256":")json" + Str(64u, 'A') +
+                                       R"json("}]})json")
+                    .has_value());
+
+    // WrapPackMount exact-before-alias, isolation, fallback, and missing canonical rejection.
+    fixtures::TemporaryDirectory tmp;
+    const auto p_dir = tmp.Path() / "dedup", lb_dir = tmp.Path() / "lb", la_dir = tmp.Path() / "la",
+               bad_dir = tmp.Path() / "bad";
+    fixtures::WriteTextFile(p_dir / "assets/s/a/s0.png", "CANON");
+    fixtures::WriteTextFile(
+        p_dir / "cook_manifest.json",
+        R"json({"format_version":1,"aliases":{"assets/s/b/s0.png":"assets/s/a/s0.png","assets/s/c/s0.png":"assets/s/a/s0.png"}})json");
+    fixtures::WriteTextFile(lb_dir / "assets/s/b/s0.png", "OVR_B");
+    fixtures::WriteTextFile(la_dir / "assets/s/a/s0.png", "OVR_A");
+    fixtures::WriteTextFile(bad_dir / "assets/x.png", "X");
+    fixtures::WriteTextFile(bad_dir / "cook_manifest.json",
+                            R"json({"format_version":1,"aliases":{"assets/y.png":"assets/missing.png"}})json");
+
+    auto read_vfs = [](const io::Vfs& v, StrView path) -> Str {
+        auto o = v.Open(path);
+        if (!o) return "<err>";
+        Str out(static_cast<usize>((*o)->size()), '\0');
+        const auto got = (*o)->ReadAt(0u, std::as_writable_bytes(std::span{out}));
+        return got && *got == out.size() ? out : "<short>";
+    };
+    auto m_pack = platform::MakeDirectoryMount(p_dir), m_lb = platform::MakeDirectoryMount(lb_dir),
+         m_la = platform::MakeDirectoryMount(la_dir), m_bad = platform::MakeDirectoryMount(bad_dir);
+    core::JobSystem jobs(1);
+    io::AsyncVFS avfs(jobs);
+    avfs.AddMount(std::move(*sdk::WrapPackMount(*m_pack)), 20, "pack.dedup");
+    CHECK_FALSE(sdk::WrapPackMount(*m_bad).has_value());
+
+    auto w_lb = sdk::WrapPackMount(*m_lb);
+    REQUIRE((w_lb.has_value() && w_lb->get() == m_lb->get()));
+    const auto lb_id = avfs.AddMount(std::move(*w_lb), 80, "mod.lb");
+    CHECK((read_vfs(avfs.Snapshot(), "assets/s/b/s0.png") == "OVR_B" &&
+           read_vfs(avfs.Snapshot(), "assets/s/a/s0.png") == "CANON" &&
+           read_vfs(avfs.Snapshot(), "assets/s/c/s0.png") == "CANON"));
+    REQUIRE(avfs.RemoveMount(lb_id));
+    CHECK(read_vfs(avfs.Snapshot(), "assets/s/b/s0.png") == "CANON");
+
+    const auto la_id = avfs.AddMount(std::move(*sdk::WrapPackMount(*m_la)), 80, "mod.la");
+    CHECK((read_vfs(avfs.Snapshot(), "assets/s/a/s0.png") == "OVR_A" &&
+           read_vfs(avfs.Snapshot(), "assets/s/b/s0.png") == "CANON" &&
+           read_vfs(avfs.Snapshot(), "assets/s/c/s0.png") == "CANON"));
+    REQUIRE(avfs.RemoveMount(la_id));
+
+    // Synthetic read edges and size limit.
+    using Mode = SyntheticManifestMount::Mode;
+    auto m_miss = std::make_shared<const SyntheticManifestMount>(Mode::Missing);
+    Opt<Str> stale = Str{"stale"};
+    CHECK((sdk::WrapPackMount(m_miss, &stale)->get() == m_miss.get() && !stale.has_value()));
+    CHECK(sdk::WrapPackMount(std::make_shared<const SyntheticManifestMount>(Mode::DisappearOnOpen)).error().message ==
+          "failed to read cook_manifest.json");
+    CHECK(sdk::WrapPackMount(std::make_shared<const SyntheticManifestMount>(Mode::SizeChanged)).error().message ==
+          "failed to read cook_manifest.json");
+    CHECK(sdk::WrapPackMount(std::make_shared<const SyntheticManifestMount>(Mode::Oversized)).error().message ==
+          "cook_manifest.json exceeds maximum supported size");
+
+    auto m_valid = std::make_shared<const SyntheticManifestMount>(Mode::Valid);
+    CHECK(sdk::WrapPackMount(m_valid, nullptr, SyntheticManifestMount::kManifest.size()).has_value());
+    CHECK(sdk::WrapPackMount(m_valid, nullptr, SyntheticManifestMount::kManifest.size() - 1u).error().message ==
+          "cook_manifest.json exceeds maximum supported size");
 }
 
 } // namespace

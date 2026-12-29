@@ -8,7 +8,7 @@ ignores:
   - "sdk/abi/**"
   - "games/**/retail/**"
   - "engine/sim/tests/engine_contract_test.cpp"
-  - "engine/sim/tests/test_module_*.cpp"
+  - "engine/sim/tests/test_module*.cpp"
   - "engine/sim/tests/test_game_*.cpp"
   - "third_party/**"
 rule:

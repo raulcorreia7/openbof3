@@ -53,11 +53,6 @@ endif()
 if(BUILD_TESTING)
 	engine_test(engine_modding_tests
 		SOURCES tests/modding_core_test.cpp
-		LIBS engine::modding
-	)
-
-	engine_test(sdk_pack_tests
-		SOURCES tests/pack_test.cpp
-		LIBS engine::pack engine::core engine::platform
+		LIBS engine::modding engine::platform
 	)
 endif()

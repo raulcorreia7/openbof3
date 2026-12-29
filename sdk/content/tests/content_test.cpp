@@ -14,15 +14,13 @@
   #include <string_view>
 #endif
 
-namespace text_section {
+TEST_CASE("sdk_content_localization_text") {
+    using namespace sdk::l10n;
+    using enum TextEncoding;
+    using std::byte;
 
-using namespace sdk::l10n;
-using enum TextEncoding;
-using std::byte;
-
-namespace {
-
-void CheckRoundTrip(const std::vector<byte>& bytes) {
+    const std::vector<byte> bytes{byte{0x41}, byte{0xff}, byte{5},    byte{0}, byte{1},
+                                  byte{0x8d}, byte{0x8f}, byte{0x91}, byte{0}, byte{0}};
     const auto text = DecodeText(Message, bytes);
     const auto& t = text.tokens;
     REQUIRE(t.size() == 9);
@@ -34,14 +32,6 @@ void CheckRoundTrip(const std::vector<byte>& bytes) {
     CHECK(std::get<byte>(t[6]) == byte{0x91});
     CHECK(EncodeText(text) == bytes);
     CHECK(std::get<byte>(DecodeText(Name, bytes).tokens[3]) == byte{1});
-}
-
-} // namespace
-
-TEST_CASE("sdk_content_localization_text") {
-    const std::vector<byte> bytes{byte{0x41}, byte{0xff}, byte{5},    byte{0}, byte{1},
-                                  byte{0x8d}, byte{0x8f}, byte{0x91}, byte{0}, byte{0}};
-    CheckRoundTrip(bytes);
 
     for (core::i32 i = 0; i < 256; ++i) {
         const std::vector<byte> pair{static_cast<byte>(i), byte{0}};
@@ -58,58 +48,33 @@ TEST_CASE("sdk_content_localization_text") {
     CHECK_THROWS_AS((void)EncodeText({Name, {TextControl{TextCode::Page, {}}}}), std::runtime_error);
 }
 
-} // namespace text_section
-
 #if defined(ENGINE_CONTENT_HAS_DATA)
-namespace addon_section {
-
-namespace {
-
-void Rejects(std::string_view json) {
-    CHECK_THROWS_AS((void)sdk::content::ParseAddon(json), std::runtime_error);
-}
-
-} // namespace
-
 TEST_CASE("sdk_content_addon") {
     const auto forecast =
         sdk::content::ParseAddon(R"json( { "feature" : "forecast", "id" : "second-sight", "version" : 1 } )json");
-    REQUIRE_MESSAGE((forecast.id == "second-sight" && forecast.feature == sdk::content::Feature::Forecast),
-                    "forecast addon was not parsed");
-
+    REQUIRE((forecast.id == "second-sight" && forecast.feature == sdk::content::Feature::Forecast));
     const auto lighting =
         sdk::content::ParseAddon(R"json({"version":1,"id":"alternate-addon-2","feature":"lighting"})json");
-    REQUIRE_MESSAGE((lighting.id == "alternate-addon-2" && lighting.feature == sdk::content::Feature::Lighting),
-                    "lighting addon or custom id was not parsed");
+    REQUIRE((lighting.id == "alternate-addon-2" && lighting.feature == sdk::content::Feature::Lighting));
 
-    Rejects(R"json({"version":1,"id":"prism","feature":"lighting","extra":0})json");
-    Rejects(R"json({"version":1,"id":"prism","feature":true})json");
-    Rejects(R"json({"version":1,"id":"Bad ID","feature":"forecast"})json");
-    Rejects(R"json({"version":1,"id":"prism","feature":"lighting","id":"other"})json");
-    Rejects(R"json({"version":1,"\u0069d":"prism","id":"other","feature":"lighting"})json");
-    Rejects(R"json({"version":1.0,"id":"prism","feature":"lighting"})json");
+    for (std::string_view bad : {
+             R"json({"version":1,"id":"prism","feature":"lighting","extra":0})json",
+             R"json({"version":1,"id":"prism","feature":true})json",
+             R"json({"version":1,"id":"Bad ID","feature":"forecast"})json",
+             R"json({"version":1,"id":"prism","feature":"lighting","id":"other"})json",
+             R"json({"version":1,"\u0069d":"prism","id":"other","feature":"lighting"})json",
+             R"json({"version":1.0,"id":"prism","feature":"lighting"})json",
+         }) {
+        CHECK_THROWS_AS((void)sdk::content::ParseAddon(bad), std::runtime_error);
+    }
 }
 
-} // namespace addon_section
-
-namespace campaign_section {
-
-namespace {
-
-constexpr std::string_view kValidCampaign = R"json({
-  "version": 1,
-  "id": "test-campaign",
-  "title": "Synthetic Test",
-  "tagline": "A small test world",
-  "hero": "Test Hero",
-  "ability": "Bright Spark",
-  "item": "Test Tonic",
-  "ending_a": "The first synthetic ending.",
-  "ending_b": "The second synthetic ending.",
-  "palette": ["001122", "334455", "AABBCC", "DDEEFF"],
-  "max_hp": 100,
-  "attack": 12,
-  "heal": 25,
+TEST_CASE("sdk_content_campaign") {
+    constexpr std::string_view kValid = R"json({
+  "version": 1, "id": "test-campaign", "title": "Synthetic Test", "tagline": "A small test world",
+  "hero": "Test Hero", "ability": "Bright Spark", "item": "Test Tonic",
+  "ending_a": "The first synthetic ending.", "ending_b": "The second synthetic ending.",
+  "palette": ["001122", "334455", "AABBCC", "DDEEFF"], "max_hp": 100, "attack": 12, "heal": 25,
   "chapters": [
     {"place":"Test Field","intro":"A synthetic opening.","foe":"Paper Beast","choice_a":"Follow the light","choice_b":"Stay on the path","outro":"The field is quiet.","hp":30,"power":4,"price":2},
     {"place":"Test Bridge","intro":"A synthetic crossing.","foe":"Paper Wisp","choice_a":"Cross carefully","choice_b":"Call for help","outro":"The bridge holds.","hp":45,"power":7,"price":3},
@@ -117,54 +82,39 @@ constexpr std::string_view kValidCampaign = R"json({
   ]
 })json";
 
-void Rejects(std::string_view json, std::string_view expected) {
-    try {
-        (void)sdk::content::ParseCampaign(json);
-    } catch (const std::runtime_error& error) {
-        CHECK_MESSAGE(std::string_view(error.what()).contains(expected), error.what());
-        return;
+    const auto c = sdk::content::ParseCampaign(kValid);
+    REQUIRE(c.id == "test-campaign");
+    REQUIRE((c.palette[0] == 0x001122 && c.palette[3] == 0xddeeff));
+    REQUIRE((c.chapters.size() == 3 && c.chapters[2].hp == 60));
+
+    auto rejects = [](std::string_view json, std::string_view expected) {
+        try {
+            (void)sdk::content::ParseCampaign(json);
+            FAIL("invalid campaign was accepted");
+        } catch (const std::runtime_error& e) {
+            CHECK_MESSAGE(std::string_view(e.what()).contains(expected), e.what());
+        }
+    };
+    struct Case {
+        std::string_view find, rep, expected;
+        bool insert;
+    };
+    for (const auto& tc : std::array<Case, 6>{{
+             {"\"max_hp\"", "\"surprise\": true,\n  ", "unknown field 'surprise'", true},
+             {"test-campaign", "Test-Campaign", "id", false},
+             {"\"max_hp\": 100", "\"max_hp\": true", "max_hp", false},
+             {"001122", "#01122", "palette.sky_dark", false},
+             {"\"id\"", R"("\u0069d":"other",)", "duplicate field", true},
+             {"\"hp\"", R"("hp":100,)", "duplicate field", true},
+         }}) {
+        std::string s(kValid);
+        const auto pos = s.find(tc.find);
+        if (tc.insert)
+            s.insert(pos, tc.rep);
+        else
+            s.replace(pos, tc.find.size(), tc.rep);
+        rejects(s, tc.expected);
     }
-    FAIL("invalid campaign was accepted");
+    rejects(std::string(kValid) + " {}", "invalid campaign JSON");
 }
-
-} // namespace
-
-TEST_CASE("sdk_content_campaign") {
-    const auto campaign = sdk::content::ParseCampaign(kValidCampaign);
-    REQUIRE_MESSAGE((campaign.id == "test-campaign"), "campaign id was not parsed");
-    REQUIRE_MESSAGE((campaign.palette[0] == 0x001122 && campaign.palette[3] == 0xddeeff),
-                    "palette colors were not decoded");
-    REQUIRE_MESSAGE((campaign.chapters.size() == 3 && campaign.chapters[2].hp == 60), "chapters were not parsed");
-
-    auto invalid = std::string(kValidCampaign);
-    invalid.insert(invalid.find("\"max_hp\""), "\"surprise\": true,\n  ");
-    Rejects(invalid, "unknown field 'surprise'");
-
-    invalid = std::string(kValidCampaign);
-    const auto id = invalid.find("test-campaign");
-    invalid.replace(id, std::string("test-campaign").size(), "Test-Campaign");
-    Rejects(invalid, "id");
-
-    invalid = std::string(kValidCampaign);
-    const auto hp = invalid.find("\"max_hp\": 100");
-    invalid.replace(hp, std::string("\"max_hp\": 100").size(), "\"max_hp\": true");
-    Rejects(invalid, "max_hp");
-
-    invalid = std::string(kValidCampaign);
-    const auto color = invalid.find("001122");
-    invalid.replace(color, 6, "#01122");
-    Rejects(invalid, "palette.sky_dark");
-
-    invalid = std::string(kValidCampaign);
-    invalid.insert(invalid.find("\"id\""), R"("\u0069d":"other",)");
-    Rejects(invalid, "duplicate field");
-
-    invalid = std::string(kValidCampaign);
-    invalid.insert(invalid.find("\"hp\""), R"("hp":100,)");
-    Rejects(invalid, "duplicate field");
-
-    Rejects(std::string(kValidCampaign) + " {}", "invalid campaign JSON");
-}
-
-} // namespace campaign_section
 #endif

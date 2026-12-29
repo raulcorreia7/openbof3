@@ -5,9 +5,7 @@
 #include <cerrno>
 #include <dirent.h>
 #include <doctest/doctest.h>
-#include <fixtures/temporary_directory.hpp>
-#include <fstream>
-#include <string>
+#include <fixtures/test_helpers.hpp>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -18,29 +16,22 @@ bool fail_directory_fsync = false;
 } // namespace
 
 extern "C" {
-dirent* RealReaddir(DIR* directory) asm("__real_readdir");
-int RealFstatat(int directory, const char* name, struct stat* status, int flags) asm("__real_fstatat");
+dirent* RealReaddir(DIR* d) asm("__real_readdir");
+int RealFstatat(int d, const char* n, struct stat* s, int f) asm("__real_fstatat");
 int RealFsync(int fd) asm("__real_fsync");
-
-dirent* WrapReaddir(DIR* directory) asm("__wrap_readdir");
-int WrapFstatat(int directory, const char* name, struct stat* status, int flags) asm("__wrap_fstatat");
+dirent* WrapReaddir(DIR* d) asm("__wrap_readdir");
+int WrapFstatat(int d, const char* n, struct stat* s, int f) asm("__wrap_fstatat");
 int WrapFsync(int fd) asm("__wrap_fsync");
 
-dirent* WrapReaddir(DIR* directory) {
-    if (!fail_readdir) return RealReaddir(directory);
-    errno = EIO;
-    return nullptr;
+dirent* WrapReaddir(DIR* d) {
+    return fail_readdir ? (errno = EIO, nullptr) : RealReaddir(d);
 }
-
-int WrapFstatat(int directory, const char* name, struct stat* status, int flags) {
-    if (!fail_fstatat) return RealFstatat(directory, name, status, flags);
-    errno = EIO;
-    return -1;
+int WrapFstatat(int d, const char* n, struct stat* s, int f) {
+    return fail_fstatat ? (errno = EIO, -1) : RealFstatat(d, n, s, f);
 }
-
 int WrapFsync(int fd) {
-    struct stat status{};
-    if (fail_directory_fsync && ::fstat(fd, &status) == 0 && S_ISDIR(status.st_mode)) {
+    struct stat st{};
+    if (fail_directory_fsync && ::fstat(fd, &st) == 0 && S_ISDIR(st.st_mode)) {
         errno = EIO;
         return -1;
     }
@@ -49,15 +40,12 @@ int WrapFsync(int fd) {
 }
 
 TEST_CASE("core_platform_faults") {
-    namespace fs = std::filesystem;
     using io::VfsError;
-    const fixtures::TemporaryDirectory temporary;
-    const auto root = temporary.Path();
-    fs::create_directories(root / "one");
-    fs::create_directories(root / "empty");
-    std::ofstream(root / "one/file") << "x";
+    const fixtures::TemporaryDirectory tmp;
+    const auto root = tmp.Path();
+    std::filesystem::create_directories(root / "empty");
+    fixtures::WriteTextFile(root / "one/file", "x");
 
-    // Enumeration errors fail the mount instead of publishing a partial one; an empty directory is fine.
     CHECK(platform::MakeDirectoryMount(root / "empty").has_value());
     fail_readdir = true;
     CHECK(platform::MakeDirectoryMount(root / "one") == std::unexpected(VfsError::Io));
@@ -72,7 +60,6 @@ TEST_CASE("core_platform_faults") {
     CHECK(store.List("") == std::unexpected(VfsError::Io));
     fail_fstatat = false;
 
-    // A failed directory flush after the rename reports the new file as published, not the old one as kept.
     fail_directory_fsync = true;
     CHECK(store.Replace("slot", std::as_bytes(std::span("2", 1))) == std::unexpected(VfsError::Unsynced));
     CHECK(store.Remove("slot") == std::unexpected(VfsError::Unsynced));

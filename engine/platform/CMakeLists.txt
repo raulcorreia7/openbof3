@@ -210,7 +210,7 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::platform)
 			LIBS engine::platform engine::core engine::paths Threads::Threads
 		)
 		if(TARGET engine::archive)
-			target_sources(engine_platform_tests PRIVATE tests/zip_mount.cpp)
+			target_compile_definitions(engine_platform_tests PRIVATE ENGINE_PLATFORM_HAS_ZIP=1)
 			target_link_libraries(engine_platform_tests PRIVATE ZLIB::ZLIB)
 		endif()
 	endif()

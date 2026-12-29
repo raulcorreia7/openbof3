@@ -6,25 +6,18 @@
 #include <engine/core/vfs/async_vfs.hpp>
 #include <engine/core/vfs/source.hpp>
 
+#include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <fixtures/test_helpers.hpp>
 #include <limits>
 #include <vector>
 
 namespace {
 
 using namespace core;
-
-TEST_CASE("format_adapters: heap_alloc_and_purge") {
-    ENGINE_PROFILE_ZONE_NAMED("test_heap_purge");
-    void* heap_p = HeapAlloc(1024, 64);
-    REQUIRE_MESSAGE(heap_p != nullptr, "HeapAlloc failed");
-    CHECK((reinterpret_cast<uptr>(heap_p) % 64u) == 0u);
-    HeapFree(heap_p);
-    PurgeHeapMemory();
-}
+using fixtures::ToBytes;
 
 constexpr u8 kRed1x1Png[] = {
     0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
@@ -33,258 +26,189 @@ constexpr u8 kRed1x1Png[] = {
     0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 };
 
-void VerifyPngAdapter(FormatRegistry& reg) {
-    // 1. Valid 1x1 red RGBA PNG (70 bytes) — decoded via Wuffs memory-safe PNG decoder
-    CHECK(StrView(core::ImageDecoderBackendName()) == "wuffs");
-    auto png_res = reg.Decode(kFormatPng, ByteSpan{reinterpret_cast<const byte*>(kRed1x1Png), sizeof(kRed1x1Png)});
-    REQUIRE_MESSAGE(png_res.has_value(), "PNG decode failed");
-    auto png_img = std::static_pointer_cast<const DecodedImage>(png_res->custom);
-    REQUIRE_MESSAGE((png_img && png_img->width == 1u && png_img->height == 1u && png_img->rgba8.size() == 4u &&
-                     png_img->rgba8[0] == byte{0xFF} && png_img->rgba8[3] == byte{0xFF}),
-                    "PNG decoded pixels mismatch");
+constexpr u8 kMinimalWebm[] = {
+    0x1A, 0x45, 0xDF, 0xA3, 0x85, 0x42, 0x82, 0x82, 'w',  'm',  0x18, 0x53, 0x80, 0x67, 0xFF, 0x16, 0x54,
+    0xAE, 0x6B, 0xAF, 0xAE, 0x9B, 0xD7, 0x81, 0x01, 0x86, 0x85, 'V',  '_',  'A',  'V',  '1',  0xE0, 0x88,
+    0xB0, 0x82, 0x01, 0x40, 0xBA, 0x82, 0x00, 0xF0, 0x23, 0xE3, 0x83, 0x83, 0x01, 0xF4, 0x00, 0xAE, 0x90,
+    0xD7, 0x81, 0x02, 0x86, 0x86, 'A',  '_',  'O',  'P',  'U',  'S',  0xE1, 0x83, 0x9F, 0x81, 0x02,
+};
+
+ByteSpan AsSpan(const auto& c) {
+    return ByteSpan{reinterpret_cast<const byte*>(std::data(c)), std::size(c)};
 }
 
-void VerifyKtx2Adapter(FormatRegistry& reg) {
-    // 2. Valid KTX2 header + RGBA8 level-0 pixel payload (VkFormat 37 = R8G8B8A8_UNORM)
-    std::vector<u8> ktx2(80u + 24u + 16u, 0u);
-    static constexpr u8 kKtx2Magic[12] = {0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A};
-    std::memcpy(ktx2.data(), kKtx2Magic, 12);
-    const u32 vk_rgba8 = 37u;
-    const u32 w = 2u;
-    const u32 h = 2u;
-    const u32 mips = 1u;
-    std::memcpy(ktx2.data() + 12, &vk_rgba8, 4);
-    std::memcpy(ktx2.data() + 20, &w, 4);
-    std::memcpy(ktx2.data() + 24, &h, 4);
-    std::memcpy(ktx2.data() + 40, &mips, 4);
-    const u64 lvl_off = 104u;
-    const u64 lvl_len = 16u;
-    std::memcpy(ktx2.data() + 80, &lvl_off, 8);
-    std::memcpy(ktx2.data() + 88, &lvl_len, 8);
-    std::memcpy(ktx2.data() + 96, &lvl_len, 8);
-    ktx2[104] = 0x11u;
-    ktx2[105] = 0x22u;
-    ktx2[106] = 0x33u;
-    ktx2[107] = 0xFFu;
-    auto ktx_res = reg.Decode(kFormatKtx2, ByteSpan{reinterpret_cast<const byte*>(ktx2.data()), ktx2.size()});
-    REQUIRE_MESSAGE(ktx_res.has_value(), "KTX2 decode failed");
-    auto ktx_hdr = std::static_pointer_cast<const DecodedKTX2Header>(ktx_res->custom);
-    REQUIRE_MESSAGE((ktx_hdr && ktx_hdr->pixel_width == 2u && ktx_hdr->pixel_height == 2u &&
-                     ktx_hdr->level_count == 1u && ktx_hdr->rgba8_level0.size() == 16u &&
-                     ktx_hdr->rgba8_level0[0] == byte{0x11} && ktx_hdr->rgba8_level0[3] == byte{0xFF}),
-                    "KTX2 header/level0 mismatch");
-
-    const ByteSpan container{reinterpret_cast<const byte*>(ktx2.data()), ktx2.size()};
-    CHECK_FALSE(reg.Decode(kFormatKtx2, container.first(80)));
-    ktx2[88] = 15;
-    CHECK_FALSE(reg.Decode(kFormatKtx2, container));
-    std::memset(ktx2.data() + 80, 0xff, 8);
-    CHECK_FALSE(reg.Decode(kFormatKtx2, container));
+void PushBe32(std::vector<byte>& out, u32 v) {
+    out.push_back(static_cast<byte>((v >> 24u) & 0xFFu));
+    out.push_back(static_cast<byte>((v >> 16u) & 0xFFu));
+    out.push_back(static_cast<byte>((v >> 8u) & 0xFFu));
+    out.push_back(static_cast<byte>(v & 0xFFu));
 }
 
-void VerifyCsvAdapter(FormatRegistry& reg) {
-    const Str csv_text = "id,name,cost\n1,Herb,8\n2,Vitamin,50\n";
-    auto csv_res = reg.Decode(kFormatCsv, ByteSpan{reinterpret_cast<const byte*>(csv_text.data()), csv_text.size()});
-    REQUIRE_MESSAGE(csv_res.has_value(), "CSV decode failed");
-    auto csv = std::static_pointer_cast<const DecodedCSV>(csv_res->custom);
-    REQUIRE_MESSAGE((csv && csv->rows.size() == 3u && csv->rows[1][1] == "Herb" && csv->rows[2][2] == "50"),
-                    "CSV rows mismatch");
+void PushPngChunk(std::vector<byte>& out, const char type[4], ByteSpan payload) {
+    PushBe32(out, static_cast<u32>(payload.size()));
+    const usize off = out.size();
+    for (int i = 0; i < 4; ++i) out.push_back(static_cast<byte>(type[i]));
+    out.insert(out.end(), payload.begin(), payload.end());
+    PushBe32(out, fixtures::Crc32Ieee(ByteSpan{out}.subspan(off)));
 }
 
-void VerifyWebmAdapter(FormatRegistry& reg) {
-    // 5. WebM (AV1+Opus via dav1d+libopus) adapter registered & opens valid WebM header, rejects garbage
-    const Str junk = "not_a_webm_stream";
-    auto webm_bad = reg.Decode(kFormatWebm, ByteSpan{reinterpret_cast<const byte*>(junk.data()), junk.size()});
-    REQUIRE_MESSAGE(!webm_bad.has_value(), "invalid WebM stream should fail cleanly");
-
-    // Minimal valid EBML + Segment + Tracks(V_AV1 320x240 + A_OPUS 48kHz stereo) container
-    static constexpr u8 kMinimalWebm[] = {
-        // EBML header (ID 0x1A45DFA3, size 5 -> 0x85)
-        0x1A,
-        0x45,
-        0xDF,
-        0xA3,
-        0x85,
-        0x42,
-        0x82,
-        0x82,
-        'w',
-        'm',
-        // Segment (ID 0x18538067, unknown size 0xFF)
-        0x18,
-        0x53,
-        0x80,
-        0x67,
-        0xFF,
-        // Tracks (ID 0x1654AE6B, size 0x2F -> 0xAF)
-        0x16,
-        0x54,
-        0xAE,
-        0x6B,
-        0xAF,
-        // TrackEntry #1 (AV1): ID 0xAE, size 0x1B (0x9B)
-        0xAE,
-        0x9B,
-        0xD7,
-        0x81,
-        0x01, // TrackNumber = 1 (3B)
-        0x86,
-        0x85,
-        'V',
-        '_',
-        'A',
-        'V',
-        '1', // CodecID = "V_AV1" (7B)
-        0xE0,
-        0x88, // Video (10B total)
-        0xB0,
-        0x82,
-        0x01,
-        0x40, // PixelWidth = 320
-        0xBA,
-        0x82,
-        0x00,
-        0xF0, // PixelHeight = 240
-        0x23,
-        0xE3,
-        0x83,
-        0x83,
-        0x01,
-        0xF4,
-        0x00, // DefaultDuration (7B)
-        // TrackEntry #2 (Opus): ID 0xAE, size 0x10 (0x90)
-        0xAE,
-        0x90,
-        0xD7,
-        0x81,
-        0x02, // TrackNumber = 2 (3B)
-        0x86,
-        0x86,
-        'A',
-        '_',
-        'O',
-        'P',
-        'U',
-        'S', // CodecID = "A_OPUS" (8B)
-        0xE1,
-        0x83, // Audio (5B total)
-        0x9F,
-        0x81,
-        0x02, // Channels = 2
-    };
-    auto webm_mv = core::OpenWebmAv1Movie(ByteSpan{reinterpret_cast<const byte*>(kMinimalWebm), sizeof(kMinimalWebm)});
-#if defined(ENGINE_HAS_AV1)
-    REQUIRE_MESSAGE(webm_mv.has_value(), "valid WebM AV1+Opus header failed to open");
-    CHECK((*webm_mv)->Codec() == core::MovieCodec::Av1Webm);
-    CHECK((*webm_mv)->Width() == 320u);
-    CHECK((*webm_mv)->Height() == 240u);
-    CHECK((*webm_mv)->AudioSampleRate() == 48000u);
-    CHECK((*webm_mv)->AudioChannels() == 2u);
-#else
-    CHECK_FALSE(webm_mv.has_value());
-#endif
-    CHECK(StrView(core::Ktx2DecoderBackendName()) == "builtin");
-}
-
-TEST_CASE("format_adapters: test_standard_format_adapters") {
-    FormatRegistry reg;
-    RegisterStandardFormatAdapters(reg);
-
-    VerifyPngAdapter(reg);
-    VerifyKtx2Adapter(reg);
-    VerifyCsvAdapter(reg);
-    VerifyWebmAdapter(reg);
-}
-
-namespace {
-
-u32 TestCrc32(const u8* data, usize len) noexcept {
-    u32 crc = 0xFFFFFFFFu;
-    for (usize i = 0; i < len; ++i) {
-        crc ^= data[i];
-        for (int bit = 0; bit < 8; ++bit) {
-            crc = (crc & 1u) != 0u ? ((crc >> 1u) ^ 0xEDB88320u) : (crc >> 1u);
+std::vector<byte> MakePng(u32 w, u32 h, bool with_idat, u8 r = 0u, u8 g = 0u, u8 b = 0u, u8 a = 0xFFu) {
+    std::vector<byte> out = {byte{0x89}, byte{0x50}, byte{0x4E}, byte{0x47},
+                             byte{0x0D}, byte{0x0A}, byte{0x1A}, byte{0x0A}};
+    std::vector<byte> ihdr;
+    PushBe32(ihdr, w);
+    PushBe32(ihdr, h);
+    for (u8 v : {u8{8}, u8{6}, u8{0}, u8{0}, u8{0}}) ihdr.push_back(static_cast<byte>(v));
+    PushPngChunk(out, "IHDR", ihdr);
+    if (with_idat) {
+        const usize row = 1u + static_cast<usize>(w) * kRgbaChannels;
+        std::vector<u8> raw(row * h, 0u);
+        for (u32 y = 0u; y < h; ++y) {
+            for (u32 x = 0u; x < w; ++x) {
+                const usize p = static_cast<usize>(y) * row + 1u + static_cast<usize>(x) * kRgbaChannels;
+                raw[p] = r;
+                raw[p + 1u] = g;
+                raw[p + 2u] = b;
+                raw[p + 3u] = a;
+            }
         }
+        std::vector<byte> z{byte{0x78}, byte{0x01}};
+        for (usize off = 0u; off < raw.size(); off += 65535u) {
+            const usize chunk = std::min<usize>(65535u, raw.size() - off);
+            z.push_back((off + chunk == raw.size()) ? byte{0x01} : byte{0x00});
+            const auto len = static_cast<u16>(chunk);
+            fixtures::AppendLe16(z, len);
+            fixtures::AppendLe16(z, static_cast<u16>(~len));
+            const auto* ptr = reinterpret_cast<const byte*>(raw.data() + off);
+            z.insert(z.end(), ptr, ptr + chunk);
+        }
+        u32 s1 = 1u, s2 = 0u;
+        for (u8 v : raw) {
+            s1 = (s1 + v) % 65521u;
+            s2 = (s2 + s1) % 65521u;
+        }
+        PushBe32(z, (s2 << 16u) | s1);
+        PushPngChunk(out, "IDAT", z);
     }
-    return ~crc;
+    PushPngChunk(out, "IEND", {});
+    return out;
 }
 
-std::vector<byte> MakePngHeaderOnly(u32 width, u32 height) {
-    std::vector<u8> out;
-    out.reserve(64u);
-    out.insert(out.end(), {0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au});
-    auto push_be32 = [&](u32 v) {
-        out.push_back(static_cast<u8>((v >> 24u) & 0xFFu));
-        out.push_back(static_cast<u8>((v >> 16u) & 0xFFu));
-        out.push_back(static_cast<u8>((v >> 8u) & 0xFFu));
-        out.push_back(static_cast<u8>(v & 0xFFu));
+std::vector<byte> MakeKtx2(u32 vk_fmt, u32 w, u32 h, u32 levels, const std::vector<std::vector<u8>>& mips,
+                           u32 supercomp = 0u, const std::vector<u64>& uncomp_lens = {}) {
+    static constexpr u8 kMagic[12] = {0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A};
+    const u32 n = levels == 0u ? 1u : levels;
+    const usize tbl_end = 80u + static_cast<usize>(n) * 24u;
+    std::vector<byte> out(tbl_end, byte{0});
+    std::memcpy(out.data(), kMagic, 12u);
+    fixtures::PutLe32(out, 12u, vk_fmt);
+    fixtures::PutLe32(out, 20u, w);
+    fixtures::PutLe32(out, 24u, h);
+    fixtures::PutLe32(out, 40u, levels);
+    fixtures::PutLe32(out, 44u, supercomp);
+    usize off = tbl_end;
+    for (u32 i = 0u; i < n; ++i) {
+        const auto& d = mips[i];
+        const usize e = 80u + static_cast<usize>(i) * 24u;
+        StoreLe(out.data() + e, static_cast<u64>(off));
+        StoreLe(out.data() + e + 8u, static_cast<u64>(d.size()));
+        StoreLe(out.data() + e + 16u, i < uncomp_lens.size() ? uncomp_lens[i] : static_cast<u64>(d.size()));
+        for (u8 v : d) out.push_back(static_cast<byte>(v));
+        off += d.size();
+    }
+    return out;
+}
+
+std::vector<byte> MakeTriangleBin() {
+    std::vector<byte> bin;
+    bin.reserve(152u);
+    auto push_f = [&](f32 v) {
+        u32 b = 0u;
+        std::memcpy(&b, &v, 4u);
+        AppendLe<u32>(bin, b);
     };
-    // IHDR chunk (13 bytes)
-    push_be32(13u);
-    const usize ihdr_type_off = out.size();
-    out.insert(out.end(), {'I', 'H', 'D', 'R'});
-    push_be32(width);
-    push_be32(height);
-    out.insert(out.end(), {8u, 6u, 0u, 0u, 0u}); // 8-bit RGBA
-    push_be32(TestCrc32(out.data() + ihdr_type_off, 17u));
-    // IEND chunk
-    push_be32(0u);
-    const usize iend_type_off = out.size();
-    out.insert(out.end(), {'I', 'E', 'N', 'D'});
-    push_be32(TestCrc32(out.data() + iend_type_off, 4u));
-
-    std::vector<byte> bytes(out.size());
-    std::memcpy(bytes.data(), out.data(), out.size());
-    return bytes;
+    for (f32 v : {0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 1.f, 0.f, 0.f, 1.f,
+                  0.f, 0.f, 1.f, 0.f, 0.f, 1.f, 1.f, 0.f, 0.f, 1.f, 0.f, 1.f, 0.f, 1.f, 0.f, 0.f, 1.f, 1.f})
+        push_f(v);
+    for (u16 idx : {u16{0}, u16{1}, u16{2}, u16{0}}) AppendLe<u16>(bin, idx);
+    return bin;
 }
 
-} // namespace
+Str MakeTriangleGltfJson(StrView buf_uri, StrView img_uri) {
+    Str j = R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":152)";
+    if (!buf_uri.empty()) j += Str(R"(,"uri":")") + Str(buf_uri) + '"';
+    j += R"(}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36,"target":34962},)"
+         R"({"buffer":0,"byteOffset":36,"byteLength":36,"target":34962},)"
+         R"({"buffer":0,"byteOffset":72,"byteLength":24,"target":34962},)"
+         R"({"buffer":0,"byteOffset":96,"byteLength":48,"target":34962},)"
+         R"({"buffer":0,"byteOffset":144,"byteLength":6,"target":34963}],"accessors":[)"
+         R"({"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},)"
+         R"({"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},)"
+         R"({"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"},)"
+         R"({"bufferView":3,"componentType":5126,"count":3,"type":"VEC4"},)"
+         R"({"bufferView":4,"componentType":5123,"count":3,"type":"SCALAR"}],)";
+    if (!img_uri.empty()) j += Str(R"("images":[{"uri":")") + Str(img_uri) + R"("}],)";
+    return j +
+           R"("meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2,"COLOR_0":3},"indices":4}]}]})";
+}
 
-TEST_CASE("format_adapters: rejects_oversized_and_malicious_png") {
+std::vector<byte> MakeTriangleGlb() {
+    Str j = MakeTriangleGltfJson({}, {});
+    while ((j.size() % 4u) != 0u) j.push_back(' ');
+    const auto bin = MakeTriangleBin();
+    std::vector<byte> glb;
+    AppendLe<u32>(glb, 0x46546C67u);
+    AppendLe<u32>(glb, 2u);
+    AppendLe<u32>(glb, static_cast<u32>(28u + j.size() + bin.size()));
+    AppendLe<u32>(glb, static_cast<u32>(j.size()));
+    AppendLe<u32>(glb, 0x4E4F534Au);
+    for (char c : j) glb.push_back(static_cast<byte>(c));
+    AppendLe<u32>(glb, static_cast<u32>(bin.size()));
+    AppendLe<u32>(glb, 0x004E4942u);
+    glb.insert(glb.end(), bin.begin(), bin.end());
+    return glb;
+}
+
+TEST_CASE("format_adapters: heap_purge, standard adapters, Wuffs multi-format, and image limits") {
+    ENGINE_PROFILE_ZONE_NAMED("test_heap_purge");
+    void* hp = HeapAlloc(1024u, 64u);
+    REQUIRE(hp != nullptr);
+    CHECK((reinterpret_cast<uptr>(hp) % 64u) == 0u);
+    HeapFree(hp);
+    PurgeHeapMemory();
+
     FormatRegistry reg;
     RegisterStandardFormatAdapters(reg);
+    CHECK((StrView(ImageDecoderBackendName()) == "wuffs" && StrView(Ktx2DecoderBackendName()) == "builtin"));
 
-    // Exceeds per-axis dimension cap (> 16384)
-    const auto huge_dim = MakePngHeaderOnly(20000u, 20000u);
-    const auto res_dim = reg.Decode(kFormatPng, ByteSpan{huge_dim});
-    CHECK(!res_dim.has_value());
-    CHECK(res_dim.error() == AssetError::DecodeFailed);
+    auto check_1x1 = [&](StrID fmt, ByteSpan data, std::array<byte, 4> rgba) {
+        auto res = reg.Decode(fmt, data);
+        REQUIRE(res);
+        auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
+        REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
+        CHECK((img->rgba8[0] == rgba[0] && img->rgba8[1] == rgba[1] && img->rgba8[2] == rgba[2] &&
+               img->rgba8[3] == rgba[3]));
+    };
 
-    // Within per-axis cap (16384x16384) but exceeds total pixel cap (268M > 64M pixels)
-    const auto huge_pixels = MakePngHeaderOnly(16384u, 16384u);
-    const auto res_pixels = reg.Decode(kFormatPng, ByteSpan{huge_pixels});
-    CHECK(!res_pixels.has_value());
-    CHECK(res_pixels.error() == AssetError::DecodeFailed);
+    check_1x1(kFormatPng, AsSpan(kRed1x1Png), {byte{0xFF}, byte{0x00}, byte{0x00}, byte{0xFF}});
 
-    // Zero dimension header
-    const auto zero_dim = MakePngHeaderOnly(0u, 16u);
-    const auto res_zero = reg.Decode(kFormatPng, ByteSpan{zero_dim});
-    CHECK(!res_zero.has_value());
-    CHECK(res_zero.error() == AssetError::DecodeFailed);
+    // CSV & WebM basic open/reject.
+    auto csv_res = reg.Decode(kFormatCsv, ToBytes("id,name,cost\n1,Herb,8\n2,Vitamin,50\n"));
+    REQUIRE(csv_res);
+    auto csv = std::static_pointer_cast<const DecodedCSV>(csv_res->custom);
+    CHECK((csv && csv->rows.size() == 3u && csv->rows[1][1] == "Herb" && csv->rows[2][2] == "50"));
+    CHECK_FALSE(reg.Decode(kFormatWebm, ToBytes("not_a_webm_stream")).has_value());
+    auto wmv = OpenWebmAv1Movie(AsSpan(kMinimalWebm));
+#if defined(ENGINE_HAS_AV1)
+    REQUIRE(wmv);
+    CHECK(((*wmv)->Codec() == MovieCodec::Av1Webm && (*wmv)->Width() == 320u && (*wmv)->Height() == 240u &&
+           (*wmv)->AudioSampleRate() == 48000u && (*wmv)->AudioChannels() == 2u));
+#else
+    CHECK_FALSE(wmv.has_value());
+#endif
 
-    // Corrupt PNG payload with valid signature must fail and never fall through
-    static constexpr u8 kCorruptPng[] = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0xDE, 0xAD, 0xBE, 0xEF};
-    const auto res_corrupt =
-        reg.Decode(kFormatPng, ByteSpan{reinterpret_cast<const byte*>(kCorruptPng), sizeof(kCorruptPng)});
-    CHECK(!res_corrupt.has_value());
-    CHECK(res_corrupt.error() == AssetError::DecodeFailed);
-}
-
-void VerifyExact1x1Image(FormatRegistry& reg, StrID format, ByteSpan bytes, const char* fail_msg,
-                         const std::array<byte, 4>& expected_rgba) {
-    auto res = reg.Decode(format, bytes);
-    REQUIRE_MESSAGE(res.has_value(), fail_msg);
-    auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
-    REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
-    CHECK(img->rgba8[0] == expected_rgba[0]);
-    CHECK(img->rgba8[1] == expected_rgba[1]);
-    CHECK(img->rgba8[2] == expected_rgba[2]);
-    CHECK(img->rgba8[3] == expected_rgba[3]);
-}
-
-void VerifyJpeg1x1Wuffs(FormatRegistry& reg) {
-    // 1. 1x1 JPEG (red, ~255,0,0,255) via Wuffs JPEG decoder
-    static constexpr u8 kRed1x1Jpeg[] = {
+    // Wuffs JPEG, BMP, GIF, TGA, WebP, QOI + guarded stb_image PPM fallback.
+    static constexpr u8 kJpeg[] = {
         0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01,
         0x00, 0x00, 0xFF, 0xDB, 0x00, 0x43, 0x00, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
         0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
@@ -322,1104 +246,372 @@ void VerifyJpeg1x1Wuffs(FormatRegistry& reg) {
         0x0C, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3F, 0x00, 0xFC, 0x5F, 0xA2, 0x8A, 0x2B, 0xFC, 0xA7,
         0x3F, 0xEF, 0xE0, 0xFF, 0xD9,
     };
-    auto res = reg.Decode(kFormatJpeg, ByteSpan{reinterpret_cast<const byte*>(kRed1x1Jpeg), sizeof(kRed1x1Jpeg)});
-    REQUIRE_MESSAGE(res.has_value(), "JPEG Wuffs decode failed");
-    auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
-    REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
-    CHECK(static_cast<u8>(img->rgba8[0]) > 240u);
-    CHECK(static_cast<u8>(img->rgba8[1]) < 15u);
-    CHECK(static_cast<u8>(img->rgba8[2]) < 15u);
-    CHECK(img->rgba8[3] == byte{0xFF});
-}
+    auto jres = reg.Decode(kFormatJpeg, AsSpan(kJpeg));
+    REQUIRE(jres);
+    auto jimg = std::static_pointer_cast<const DecodedImage>(jres->custom);
+    CHECK((jimg && jimg->width == 1u && static_cast<u8>(jimg->rgba8[0]) > 240u &&
+           static_cast<u8>(jimg->rgba8[1]) < 15u && static_cast<u8>(jimg->rgba8[2]) < 15u &&
+           jimg->rgba8[3] == byte{0xFF}));
 
-void VerifyExoticFallbackAndBounds(FormatRegistry& reg) {
-    // 7. Exotic format not handled by Wuffs (binary PPM P6) -> strictly guarded stb_image fallback
-    static constexpr u8 kExotic1x1Ppm[] = {'P', '6', '\n', '1', ' ', '1', '\n', '2', '5', '5', '\n', 0x12, 0x34, 0x56};
-    VerifyExact1x1Image(
-        reg, kFormatImage, ByteSpan{reinterpret_cast<const byte*>(kExotic1x1Ppm), sizeof(kExotic1x1Ppm)},
-        "Exotic PPM fallback via guarded stb_image failed", {byte{0x12}, byte{0x34}, byte{0x56}, byte{0xFF}});
+    static constexpr u8 kBmp[] = {0x42, 0x4D, 0x3A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x36, 0x00,
+                                  0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00,
+                                  0x00, 0x00, 0x01, 0x00, 0x18, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00,
+                                  0x00, 0x00, 0xC4, 0x0E, 0x00, 0x00, 0xC4, 0x0E, 0x00, 0x00, 0x00, 0x00,
+                                  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00};
+    static constexpr u8 kGif[] = {0x47, 0x49, 0x46, 0x38, 0x37, 0x61, 0x01, 0x00, 0x01, 0x00, 0x81,
+                                  0x00, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                  0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01,
+                                  0x00, 0x00, 0x08, 0x04, 0x00, 0x01, 0x04, 0x04, 0x00, 0x3B};
+    static constexpr u8 kTga[] = {0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                  0x01, 0x00, 0x01, 0x00, 0x18, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00,
+                                  0x00, 0x00, 0x00, 0x00, 0x00, 0x54, 0x52, 0x55, 0x45, 0x56, 0x49, 0x53,
+                                  0x49, 0x4F, 0x4E, 0x2D, 0x58, 0x46, 0x49, 0x4C, 0x45, 0x2E, 0x00};
+    static constexpr u8 kWebp[] = {0x52, 0x49, 0x46, 0x46, 0x1C, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+                                   0x56, 0x50, 0x38, 0x4C, 0x0F, 0x00, 0x00, 0x00, 0x2F, 0x00, 0x00, 0x00,
+                                   0x00, 0x07, 0xD0, 0xFF, 0x88, 0xFE, 0x07, 0x22, 0xA2, 0xFF, 0x01, 0x00};
+    static constexpr u8 kQoi[] = {0x71, 0x6F, 0x69, 0x66, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x00,
+                                  0xFF, 0x11, 0x22, 0x33, 0xCC, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01};
+    static constexpr u8 kPpm[] = {'P', '6', '\n', '1', ' ', '1', '\n', '2', '5', '5', '\n', 0x12, 0x34, 0x56};
+    check_1x1(kFormatBmp, AsSpan(kBmp), {byte{0x00}, byte{0xFF}, byte{0x00}, byte{0xFF}});
+    check_1x1(kFormatGif, AsSpan(kGif), {byte{0x00}, byte{0x00}, byte{0xFF}, byte{0xFF}});
+    check_1x1(kFormatTga, AsSpan(kTga), {byte{0xFF}, byte{0xFF}, byte{0x00}, byte{0xFF}});
+    check_1x1(kFormatWebp, AsSpan(kWebp), {byte{0x00}, byte{0xFF}, byte{0x00}, byte{0xFF}});
+    check_1x1(kFormatQoi, AsSpan(kQoi), {byte{0x11}, byte{0x22}, byte{0x33}, byte{0xCC}});
+    check_1x1(kFormatImage, AsSpan(kPpm), {byte{0x12}, byte{0x34}, byte{0x56}, byte{0xFF}});
 
-    // 8. Guarded stb_image fallback rejects oversized exotic images BEFORE stbi_load_from_memory
-    static constexpr u8 kOversizedPpmDim[] = {
-        'P', '6', '\n', '2', '0', '0', '0', '0', ' ', '2', '0', '0', '0', '0', '\n', '2', '5', '5', '\n', 0, 0, 0,
-    };
-    const auto res_ppm_dim =
-        reg.Decode(kFormatImage, ByteSpan{reinterpret_cast<const byte*>(kOversizedPpmDim), sizeof(kOversizedPpmDim)});
-    CHECK(!res_ppm_dim.has_value());
-    CHECK(res_ppm_dim.error() == AssetError::DecodeFailed);
-
-    static constexpr u8 kOversizedPpmPx[] = {
-        'P', '6', '\n', '1', '6', '3', '8', '4', ' ', '1', '6', '3', '8', '4', '\n', '2', '5', '5', '\n', 0, 0, 0,
-    };
-    const auto res_ppm_px =
-        reg.Decode(kFormatImage, ByteSpan{reinterpret_cast<const byte*>(kOversizedPpmPx), sizeof(kOversizedPpmPx)});
-    CHECK(!res_ppm_px.has_value());
-    CHECK(res_ppm_px.error() == AssetError::DecodeFailed);
-}
-
-TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
-    FormatRegistry reg;
-    RegisterStandardFormatAdapters(reg);
-
-    VerifyJpeg1x1Wuffs(reg);
-
-    // 2. 1x1 BMP (green: 0,255,0,255) via Wuffs BMP decoder
-    static constexpr u8 kGreen1x1Bmp[] = {
-        0x42, 0x4D, 0x3A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x36, 0x00, 0x00, 0x00, 0x28,
-        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x18, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0xC4, 0x0E, 0x00, 0x00, 0xC4, 0x0E, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00,
-    };
-    VerifyExact1x1Image(reg, kFormatBmp, ByteSpan{reinterpret_cast<const byte*>(kGreen1x1Bmp), sizeof(kGreen1x1Bmp)},
-                        "BMP Wuffs decode failed", {byte{0x00}, byte{0xFF}, byte{0x00}, byte{0xFF}});
-
-    // 3. 1x1 GIF (blue: 0,0,255,255) via Wuffs GIF decoder
-    static constexpr u8 kBlue1x1Gif[] = {
-        0x47, 0x49, 0x46, 0x38, 0x37, 0x61, 0x01, 0x00, 0x01, 0x00, 0x81, 0x00, 0x00, 0x00, 0x00,
-        0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00,
-        0x01, 0x00, 0x01, 0x00, 0x00, 0x08, 0x04, 0x00, 0x01, 0x04, 0x04, 0x00, 0x3B,
-    };
-    VerifyExact1x1Image(reg, kFormatGif, ByteSpan{reinterpret_cast<const byte*>(kBlue1x1Gif), sizeof(kBlue1x1Gif)},
-                        "GIF Wuffs decode failed", {byte{0x00}, byte{0x00}, byte{0xFF}, byte{0xFF}});
-
-    // 4. 1x1 TGA (yellow: 255,255,0,255) via Wuffs TARGA decoder
-    static constexpr u8 kYellow1x1Tga[] = {
-        0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00,
-        0x18, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x54, 0x52, 0x55,
-        0x45, 0x56, 0x49, 0x53, 0x49, 0x4F, 0x4E, 0x2D, 0x58, 0x46, 0x49, 0x4C, 0x45, 0x2E, 0x00,
-    };
-    VerifyExact1x1Image(reg, kFormatTga, ByteSpan{reinterpret_cast<const byte*>(kYellow1x1Tga), sizeof(kYellow1x1Tga)},
-                        "TGA Wuffs decode failed", {byte{0xFF}, byte{0xFF}, byte{0x00}, byte{0xFF}});
-
-    // 5. 1x1 WebP lossless VP8L (green: 0,255,0,255) via Wuffs WebP decoder
-    static constexpr u8 kGreen1x1Webp[] = {
-        0x52, 0x49, 0x46, 0x46, 0x1C, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4C, 0x0F, 0x00,
-        0x00, 0x00, 0x2F, 0x00, 0x00, 0x00, 0x00, 0x07, 0xD0, 0xFF, 0x88, 0xFE, 0x07, 0x22, 0xA2, 0xFF, 0x01, 0x00,
-    };
-    VerifyExact1x1Image(reg, kFormatWebp, ByteSpan{reinterpret_cast<const byte*>(kGreen1x1Webp), sizeof(kGreen1x1Webp)},
-                        "WebP Wuffs decode failed", {byte{0x00}, byte{0xFF}, byte{0x00}, byte{0xFF}});
-
-    // 6. 1x1 QOI (0x11, 0x22, 0x33, 0xCC) via Wuffs QOI decoder
-    static constexpr u8 kPixel1x1Qoi[] = {
-        0x71, 0x6F, 0x69, 0x66, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x00,
-        0xFF, 0x11, 0x22, 0x33, 0xCC, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
-    };
-    VerifyExact1x1Image(reg, kFormatQoi, ByteSpan{reinterpret_cast<const byte*>(kPixel1x1Qoi), sizeof(kPixel1x1Qoi)},
-                        "QOI Wuffs decode failed", {byte{0x11}, byte{0x22}, byte{0x33}, byte{0xCC}});
-
-    VerifyExoticFallbackAndBounds(reg);
-}
-
-std::vector<u8> MakeKtx2Image(u32 vk_format, u32 width, u32 height, u32 level_count,
-                              const std::vector<std::vector<u8>>& level_data, u32 supercompression_scheme = 0u,
-                              const std::vector<u64>& uncompressed_lengths = {}) {
-    static constexpr u8 kKtx2Magic[12] = {0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A};
-    const u32 entries = level_count == 0u ? 1u : level_count;
-    const usize table_end = 80u + static_cast<usize>(entries) * 24u;
-    std::vector<u8> out(table_end, 0u);
-    std::memcpy(out.data(), kKtx2Magic, sizeof(kKtx2Magic));
-
-    auto put_u32 = [&](usize off, u32 value) { std::memcpy(out.data() + off, &value, sizeof(value)); };
-    auto put_u64 = [&](usize off, u64 value) { std::memcpy(out.data() + off, &value, sizeof(value)); };
-    put_u32(12u, vk_format);
-    put_u32(20u, width);
-    put_u32(24u, height);
-    put_u32(40u, level_count);
-    put_u32(44u, supercompression_scheme);
-
-    usize payload_offset = table_end;
-    for (u32 i = 0; i < entries; ++i) {
-        const auto& data = level_data[i];
-        const usize entry = 80u + static_cast<usize>(i) * 24u;
-        put_u64(entry, payload_offset);
-        put_u64(entry + 8u, data.size());
-        const u64 uncompressed = i < uncompressed_lengths.size() ? uncompressed_lengths[i] : data.size();
-        put_u64(entry + 16u, uncompressed);
-        out.insert(out.end(), data.begin(), data.end());
-        payload_offset += data.size();
+    // Oversized & malicious PNG/PPM rejections + configurable decode limits.
+    for (const auto& bad : {MakePng(20000u, 20000u, false), MakePng(16384u, 16384u, false), MakePng(0u, 16u, false)}) {
+        const auto r = reg.Decode(kFormatPng, bad);
+        CHECK((!r && r.error() == AssetError::DecodeFailed));
     }
-    return out;
+    static constexpr u8 kCorruptPng[] = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0xDE, 0xAD, 0xBE, 0xEF};
+    CHECK(reg.Decode(kFormatPng, AsSpan(kCorruptPng)).error() == AssetError::DecodeFailed);
+    for (const StrView ppm : {"P6\n20000 20000\n255\n000", "P6\n16384 16384\n255\n000"})
+        CHECK(reg.Decode(kFormatImage, ToBytes(ppm)).error() == AssetError::DecodeFailed);
+
+    CHECK((!ImageDimensionsAllowed(20000u, 1u) && ImageDimensionsAllowed(20000u, 1u, ImageDecodeLimits::Unbounded()) &&
+           !ImageDimensionsAllowed(0u, 1u, ImageDecodeLimits::Unbounded()) &&
+           !ImageDimensionsAllowed(1u, 0u, ImageDecodeLimits::Unbounded()) &&
+           !ImageDimensionsAllowed(std::numeric_limits<u64>::max(), 2u, ImageDecodeLimits::Unbounded()) &&
+           !ImageDimensionsAllowed(std::numeric_limits<u32>::max(), std::numeric_limits<u32>::max(),
+                                   ImageDecodeLimits::Unbounded())));
+    const auto wide_png = MakePng(20000u, 1u, true, 0x12u, 0x34u, 0x56u, 0xFFu);
+    CHECK(DecodeImage(wide_png).error() == AssetError::DecodeFailed);
+    const auto acc = DecodeImage(wide_png, ImageDecodeLimits::Unbounded());
+    REQUIRE((acc && acc->width == 20000u && acc->height == 1u && acc->rgba8.size() == 80000u));
+    CHECK((acc->rgba8[0] == byte{0x12} && acc->rgba8[3] == byte{0xFF} && acc->rgba8[79996] == byte{0x12} &&
+           acc->rgba8[79999] == byte{0xFF}));
 }
 
-TEST_CASE("format_adapters: ktx2_uncompressed_color_formats_channel_order") {
+TEST_CASE("format_adapters: ktx2 channel orders, mip validation, bounds, and supercompression") {
     FormatRegistry reg;
     RegisterStandardFormatAdapters(reg);
 
-    struct FormatCase {
-        u32 vk_format;
-        u8 channels;
+    struct FmtCase {
+        u32 fmt;
+        u8 ch;
         bool bgr;
     };
-    constexpr FormatCase kCases[] = {
-        {9u, 1u, false}, {15u, 1u, false}, {16u, 2u, false}, {22u, 2u, false}, {23u, 3u, false}, {29u, 3u, false},
-        {30u, 3u, true}, {36u, 3u, true},  {37u, 4u, false}, {43u, 4u, false}, {44u, 4u, true},  {50u, 4u, true},
-    };
-
-    for (const FormatCase& tc : kCases) {
-        std::vector<u8> source(2u * tc.channels);
-        for (u32 px = 0; px < 2u; ++px) {
-            for (u32 ch = 0; ch < tc.channels; ++ch) {
-                source[px * tc.channels + ch] = static_cast<u8>(0x10u * px + ch + 1u);
-            }
-        }
-        const auto ktx2 = MakeKtx2Image(tc.vk_format, 2u, 1u, 1u, {source});
-        const ByteSpan span{reinterpret_cast<const byte*>(ktx2.data()), ktx2.size()};
-        const auto res = reg.Decode(kFormatKtx2, span);
-        REQUIRE_MESSAGE(res.has_value(), "KTX2 format " << tc.vk_format << " decode failed");
+    for (const FmtCase tc : std::array<FmtCase, 12>{{
+             {9u, 1u, false},
+             {15u, 1u, false},
+             {16u, 2u, false},
+             {22u, 2u, false},
+             {23u, 3u, false},
+             {29u, 3u, false},
+             {30u, 3u, true},
+             {36u, 3u, true},
+             {37u, 4u, false},
+             {43u, 4u, false},
+             {44u, 4u, true},
+             {50u, 4u, true},
+         }}) {
+        std::vector<u8> src(2u * tc.ch);
+        for (u32 px = 0u; px < 2u; ++px)
+            for (u32 c = 0u; c < tc.ch; ++c) src[px * tc.ch + c] = static_cast<u8>(0x10u * px + c + 1u);
+        const auto res = reg.Decode(kFormatKtx2, MakeKtx2(tc.fmt, 2u, 1u, 1u, {src}));
+        REQUIRE(res);
         const auto hdr = std::static_pointer_cast<const DecodedKTX2Header>(res->custom);
-        REQUIRE(hdr);
-        REQUIRE_MESSAGE(hdr->rgba8_level0.size() == 8u, "KTX2 format " << tc.vk_format << " RGBA8 size mismatch");
-
-        for (u32 px = 0; px < 2u; ++px) {
-            const u8* p = source.data() + px * tc.channels;
-            u8 r = p[0];
-            const u8 g = tc.channels >= 2u ? p[1] : 0u;
-            u8 b = tc.channels >= 3u ? p[2] : 0u;
-            const u8 a = tc.channels == 4u ? p[3] : 0xFFu;
+        REQUIRE((hdr && hdr->rgba8_level0.size() == 8u));
+        for (u32 px = 0u; px < 2u; ++px) {
+            const u8* p = src.data() + px * tc.ch;
+            u8 r = p[0], g = tc.ch >= 2u ? p[1] : 0u, b = tc.ch >= 3u ? p[2] : 0u, a = tc.ch == 4u ? p[3] : 0xFFu;
             if (tc.bgr) std::swap(r, b);
-            CHECK(hdr->rgba8_level0[px * 4u + 0u] == static_cast<byte>(r));
-            CHECK(hdr->rgba8_level0[px * 4u + 1u] == static_cast<byte>(g));
-            CHECK(hdr->rgba8_level0[px * 4u + 2u] == static_cast<byte>(b));
-            CHECK(hdr->rgba8_level0[px * 4u + 3u] == static_cast<byte>(a));
+            CHECK((hdr->rgba8_level0[px * 4u] == static_cast<byte>(r) &&
+                   hdr->rgba8_level0[px * 4u + 1u] == static_cast<byte>(g) &&
+                   hdr->rgba8_level0[px * 4u + 2u] == static_cast<byte>(b) &&
+                   hdr->rgba8_level0[px * 4u + 3u] == static_cast<byte>(a)));
         }
     }
-}
 
-TEST_CASE("format_adapters: ktx2_mip_size_validation_and_bounds") {
-    FormatRegistry reg;
-    RegisterStandardFormatAdapters(reg);
-    auto span = [](const std::vector<u8>& bytes) {
-        return ByteSpan{reinterpret_cast<const byte*>(bytes.data()), bytes.size()};
-    };
-
-    // 2x2 RGB8 with two tightly packed mips: 12 bytes then 3 bytes.
-    const std::vector<std::vector<u8>> mip_data = {
-        {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u},
-        {0xAAu, 0xBBu, 0xCCu},
-    };
-    auto ktx2 = MakeKtx2Image(23u, 2u, 2u, 2u, mip_data);
-    auto res = reg.Decode(kFormatKtx2, span(ktx2));
+    // 2x2 RGB8 with 2 mips + malformed length/offset/overlap/truncation checks.
+    const std::vector<std::vector<u8>> mips = {{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, {0xAA, 0xBB, 0xCC}};
+    auto ktx2 = MakeKtx2(23u, 2u, 2u, 2u, mips);
+    auto res = reg.Decode(kFormatKtx2, ktx2);
     REQUIRE(res);
     auto hdr = std::static_pointer_cast<const DecodedKTX2Header>(res->custom);
-    REQUIRE((hdr && hdr->levels.size() == 2u && hdr->levels[1].byte_length == 3u));
-    REQUIRE(hdr->rgba8_level0.size() == 16u);
-    CHECK(hdr->rgba8_level0[0] == byte{0x00});
-    CHECK(hdr->rgba8_level0[2] == byte{0x02});
-    CHECK(hdr->rgba8_level0[3] == byte{0xFF});
+    CHECK((hdr && hdr->levels.size() == 2u && hdr->levels[1].byte_length == 3u && hdr->rgba8_level0.size() == 16u &&
+           hdr->rgba8_level0[0] == byte{0x00} && hdr->rgba8_level0[2] == byte{0x02} &&
+           hdr->rgba8_level0[3] == byte{0xFF}));
 
-    // Non-tight level sizes and mismatched uncompressed lengths are rejected for every mip.
-    auto wrong_uncompressed = MakeKtx2Image(23u, 2u, 2u, 2u, mip_data, 0u, {12u, 4u});
-    CHECK_FALSE(reg.Decode(kFormatKtx2, span(wrong_uncompressed)));
+    CHECK_FALSE(reg.Decode(kFormatKtx2, ByteSpan{ktx2}.first(80u)));
+    CHECK_FALSE(reg.Decode(kFormatKtx2, MakeKtx2(23u, 2u, 2u, 2u, mips, 0u, {12u, 4u})));
+    CHECK_FALSE(reg.Decode(kFormatKtx2, MakeKtx2(23u, 2u, 2u, 3u, {mips[0], mips[1], mips[1]})));
+    auto mut = [&](usize off, u64 val) {
+        auto b = ktx2;
+        StoreLe(b.data() + off, val);
+        return b;
+    };
+    CHECK_FALSE(reg.Decode(kFormatKtx2, mut(80u + 24u + 8u, 4u)));    // wrong mip length
+    CHECK_FALSE(reg.Decode(kFormatKtx2, mut(80u, 96u)));              // overlaps level table
+    CHECK_FALSE(reg.Decode(kFormatKtx2, mut(88u, 0u)));               // zero length
+    CHECK_FALSE(reg.Decode(kFormatKtx2, mut(80u, ktx2.size() + 1u))); // out of range
+    CHECK_FALSE(reg.Decode(kFormatKtx2, mut(80u, std::numeric_limits<u64>::max())));
+    CHECK_FALSE(reg.Decode(kFormatKtx2, mut(80u + 24u, 80u + 48u))); // overlapping mip ranges
+    auto trunc = ktx2;
+    trunc.pop_back();
+    CHECK_FALSE(reg.Decode(kFormatKtx2, trunc));
 
-    auto wrong_mip_length = ktx2;
-    const u64 bad_length = 4u;
-    std::memcpy(wrong_mip_length.data() + 80u + 24u + 8u, &bad_length, sizeof(bad_length));
-    CHECK_FALSE(reg.Decode(kFormatKtx2, span(wrong_mip_length)));
-
-    // level_count beyond the mip chain defined by the dimensions is rejected.
-    auto too_many_mips = MakeKtx2Image(23u, 2u, 2u, 3u, {mip_data[0], mip_data[1], mip_data[1]});
-    CHECK_FALSE(reg.Decode(kFormatKtx2, span(too_many_mips)));
-
-    // Strict payload bounds: truncated, overlapping the level table, zero length, and out of range.
-    auto truncated = ktx2;
-    truncated.pop_back();
-    CHECK_FALSE(reg.Decode(kFormatKtx2, span(truncated)));
-
-    auto overlaps_table = ktx2;
-    const u64 bad_offset = 96u;
-    std::memcpy(overlaps_table.data() + 80u, &bad_offset, sizeof(bad_offset));
-    CHECK_FALSE(reg.Decode(kFormatKtx2, span(overlaps_table)));
-
-    auto zero_length = ktx2;
-    const u64 zero = 0u;
-    std::memcpy(zero_length.data() + 80u + 8u, &zero, sizeof(zero));
-    CHECK_FALSE(reg.Decode(kFormatKtx2, span(zero_length)));
-
-    auto out_of_range = ktx2;
-    const u64 past_end = ktx2.size() + 1u;
-    std::memcpy(out_of_range.data() + 80u, &past_end, sizeof(past_end));
-    CHECK_FALSE(reg.Decode(kFormatKtx2, span(out_of_range)));
+    // Supercompressed container path preserved.
+    const auto sc = MakeKtx2(0u, 1u, 1u, 1u, {{0x10, 0x20, 0x30, 0x40}}, 1u);
+    const auto sc_res = reg.Decode(kFormatKtx2, sc);
+    REQUIRE(sc_res);
+    const auto sc_hdr = std::static_pointer_cast<const DecodedKTX2Header>(sc_res->custom);
+    CHECK((sc_hdr && sc_hdr->supercompression_scheme == 1u && sc_hdr->rgba8_level0.empty() &&
+           sc_res->bytes.size() == sc.size() && sc_hdr->levels.size() == 1u && sc_hdr->levels[0].byte_length == 4u));
 }
 
-TEST_CASE("format_adapters: ktx2_compressed_container_path_preserved") {
-    FormatRegistry reg;
-    RegisterStandardFormatAdapters(reg);
+#if defined(ENGINE_HAS_AV1)
+TEST_CASE("format_adapters: webm bounds rejection and 80 MiB streaming bounded window") {
+    static constexpr u8 kBad1[] = {0x1A, 0x45, 0xDF, 0xA3, 0xFF, 0x42, 0x82, 0x82,
+                                   'w',  'm',  0x18, 0x53, 0x80, 0x67, 0xFF, 0x00};
+    static constexpr u8 kBad2[] = {0x1A, 0x45, 0xDF, 0xA3, 0x01, 0xFF, 0xFF, 0xFF, 0xFF,
+                                   0xFF, 0xFF, 0xFE, 0x18, 0x53, 0x80, 0x67, 0xFF, 0x00};
+    static constexpr u8 kBad3[] = {0x1A, 0x45, 0xDF, 0xA3, 0x85, 0x42, 0x82, 0x82, 'w',  'm',  0x18, 0x53, 0x80, 0x67,
+                                   0xFF, 0x16, 0x54, 0xAE, 0x6B, 0x81, 0xAE, 0x85, 0xD7, 0x81, 0x01, 0x86, 0x81, 'V'};
+    static constexpr u8 kBad4[] = {0x1A, 0x45, 0xDF, 0xA3, 0x85, 0x42, 0x82, 0x82, 'w',  'm',  0x18, 0x53, 0x80, 0x67,
+                                   0xFF, 0x16, 0x54, 0xAE, 0x6B, 0x96, 0xAE, 0x94, 0xD7, 0x81, 0x01, 0x86, 0x85, 'V',
+                                   '_',  'A',  'V',  '1',  0xE0, 0x88, 0xB0, 0x82, 0x01, 0x40, 0xBA, 0x82, 0x00, 0xF0,
+                                   0x1F, 0x43, 0xB6, 0x75, 0xFF, 0xA3, 0xFE, 0x81, 0x00, 0x00, 0x00};
+    for (const ByteSpan bad : {AsSpan(kBad1), AsSpan(kBad2), AsSpan(kBad3), AsSpan(kBad4)})
+        CHECK_FALSE(OpenWebmAv1Movie(bad).has_value());
 
-    const std::vector<std::vector<u8>> payload = {{0x10u, 0x20u, 0x30u, 0x40u}};
-    const auto ktx2 = MakeKtx2Image(0u, 1u, 1u, 1u, payload, 1u);
-    const ByteSpan span{reinterpret_cast<const byte*>(ktx2.data()), ktx2.size()};
-    const auto res = reg.Decode(kFormatKtx2, span);
-    REQUIRE(res);
-    const auto hdr = std::static_pointer_cast<const DecodedKTX2Header>(res->custom);
-    REQUIRE(hdr);
-    CHECK(hdr->supercompression_scheme == 1u);
-    CHECK(hdr->rgba8_level0.empty());
-    CHECK(res->bytes.size() == ktx2.size());
-    REQUIRE(hdr->levels.size() == 1u);
-    CHECK(hdr->levels[0].byte_length == payload[0].size());
-}
-
-namespace {
-
-u32 TestAdler32(const u8* data, usize len) noexcept {
-    constexpr u32 kAdlerMod = 65521u;
-    u32 s1 = 1u;
-    u32 s2 = 0u;
-    for (usize i = 0; i < len; ++i) {
-        s1 = (s1 + data[i]) % kAdlerMod;
-        s2 = (s2 + s1) % kAdlerMod;
-    }
-    return (s2 << 16u) | s1;
-}
-
-std::vector<byte> MakeValidRgbaPng(u32 width, u32 height, u8 r, u8 g, u8 b, u8 a) {
-    const usize row_bytes = 1u + static_cast<usize>(width) * kRgbaChannels;
-    std::vector<u8> raw(row_bytes * static_cast<usize>(height), 0u);
-    for (u32 y = 0; y < height; ++y) {
-        const usize row_off = static_cast<usize>(y) * row_bytes;
-        raw[row_off] = 0u; // PNG filter type None
-        for (u32 x = 0; x < width; ++x) {
-            const usize px = row_off + 1u + static_cast<usize>(x) * kRgbaChannels;
-            raw[px + 0u] = r;
-            raw[px + 1u] = g;
-            raw[px + 2u] = b;
-            raw[px + 3u] = a;
+    // Synthetic 80 MiB streaming source: minimal WebM + Cluster 1 audio + 80 MiB Void gap + Cluster 2.
+    class StreamSrc final : public io::ByteSource {
+    public:
+        StreamSrc(std::vector<u8> p, u64 tot, u64 c2o, std::vector<u8> c2)
+            : m_p(std::move(p)), m_c2(std::move(c2)), m_tot(tot), m_c2o(c2o) {}
+        u64 size() const noexcept override { return m_tot; }
+        std::expected<usize, io::ReadError> ReadAt(u64 off, MutByteSpan out) const override {
+            if (off > m_tot) return std::unexpected(io::ReadError::OutOfRange);
+            const usize n = static_cast<usize>(std::min<u64>(out.size(), m_tot - off));
+            total_read += n;
+            max_read = std::max(max_read, n);
+            max_off = std::max(max_off, off + n);
+            std::memset(out.data(), 0, n);
+            auto copy = [&](u64 ro, const std::vector<u8>& src) {
+                const u64 lo = std::max(off, ro), hi = std::min(off + n, ro + src.size());
+                if (lo < hi)
+                    std::memcpy(out.data() + static_cast<usize>(lo - off), src.data() + static_cast<usize>(lo - ro),
+                                static_cast<usize>(hi - lo));
+            };
+            copy(0u, m_p);
+            copy(m_c2o, m_c2);
+            return n;
         }
-    }
+        mutable u64 total_read = 0u, max_off = 0u;
+        mutable usize max_read = 0u;
 
-    // Wrap raw scanlines in a valid uncompressed (stored-block) zlib stream.
-    std::vector<u8> zdata = {0x78u, 0x01u};
-    constexpr usize kMaxStoredBlock = 65535u;
-    for (usize off = 0; off < raw.size(); off += kMaxStoredBlock) {
-        const usize chunk = std::min(kMaxStoredBlock, raw.size() - off);
-        const bool is_final = (off + chunk) == raw.size();
-        zdata.push_back(is_final ? 0x01u : 0x00u);
-        const auto len = static_cast<u16>(chunk);
-        const auto nlen = static_cast<u16>(~len);
-        zdata.push_back(static_cast<u8>(len & 0xFFu));
-        zdata.push_back(static_cast<u8>((len >> 8u) & 0xFFu));
-        zdata.push_back(static_cast<u8>(nlen & 0xFFu));
-        zdata.push_back(static_cast<u8>((nlen >> 8u) & 0xFFu));
-        zdata.insert(zdata.end(), raw.begin() + static_cast<isize>(off), raw.begin() + static_cast<isize>(off + chunk));
-    }
-    const u32 adler = TestAdler32(raw.data(), raw.size());
-    zdata.push_back(static_cast<u8>((adler >> 24u) & 0xFFu));
-    zdata.push_back(static_cast<u8>((adler >> 16u) & 0xFFu));
-    zdata.push_back(static_cast<u8>((adler >> 8u) & 0xFFu));
-    zdata.push_back(static_cast<u8>(adler & 0xFFu));
-
-    std::vector<u8> out = {0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au};
-    auto push_be32 = [&](u32 v) {
-        out.push_back(static_cast<u8>((v >> 24u) & 0xFFu));
-        out.push_back(static_cast<u8>((v >> 16u) & 0xFFu));
-        out.push_back(static_cast<u8>((v >> 8u) & 0xFFu));
-        out.push_back(static_cast<u8>(v & 0xFFu));
-    };
-    auto push_chunk = [&](const char type[4], const u8* payload, usize len) {
-        push_be32(static_cast<u32>(len));
-        const usize type_off = out.size();
-        out.insert(out.end(), type, type + 4);
-        if (len > 0u) out.insert(out.end(), payload, payload + len);
-        push_be32(TestCrc32(out.data() + type_off, 4u + len));
+    private:
+        std::vector<u8> m_p, m_c2;
+        u64 m_tot = 0u, m_c2o = 0u;
     };
 
-    std::vector<u8> ihdr;
-    ihdr.reserve(13u);
-    auto put_ihdr_u32 = [&](u32 v) {
-        ihdr.push_back(static_cast<u8>((v >> 24u) & 0xFFu));
-        ihdr.push_back(static_cast<u8>((v >> 16u) & 0xFFu));
-        ihdr.push_back(static_cast<u8>((v >> 8u) & 0xFFu));
-        ihdr.push_back(static_cast<u8>(v & 0xFFu));
-    };
-    put_ihdr_u32(width);
-    put_ihdr_u32(height);
-    ihdr.insert(ihdr.end(), {8u, 6u, 0u, 0u, 0u});
-    push_chunk("IHDR", ihdr.data(), ihdr.size());
-    push_chunk("IDAT", zdata.data(), zdata.size());
-    push_chunk("IEND", nullptr, 0u);
-
-    std::vector<byte> bytes(out.size());
-    std::memcpy(bytes.data(), out.data(), out.size());
-    return bytes;
-}
-
-} // namespace
-
-TEST_CASE("format_adapters: configurable_image_decode_limits") {
-    CHECK_FALSE(ImageDimensionsAllowed(20000u, 1u));
-    CHECK(ImageDimensionsAllowed(20000u, 1u, ImageDecodeLimits::Unbounded()));
-    CHECK_FALSE(ImageDimensionsAllowed(0u, 1u, ImageDecodeLimits::Unbounded()));
-    CHECK_FALSE(ImageDimensionsAllowed(1u, 0u, ImageDecodeLimits::Unbounded()));
-    CHECK_FALSE(ImageDimensionsAllowed(std::numeric_limits<u64>::max(), 2u, ImageDecodeLimits::Unbounded()));
-    CHECK_FALSE(ImageDimensionsAllowed(std::numeric_limits<u32>::max(), std::numeric_limits<u32>::max(),
-                                       ImageDecodeLimits::Unbounded()));
-
-    constexpr u32 kWideWidth = 20000u;
-    const auto wide_png = MakeValidRgbaPng(kWideWidth, 1u, 0x12u, 0x34u, 0x56u, 0xFFu);
-
-    const auto rejected = DecodeImage(ByteSpan{wide_png});
-    CHECK_FALSE(rejected.has_value());
-    CHECK(rejected.error() == AssetError::DecodeFailed);
-
-    const auto accepted = DecodeImage(ByteSpan{wide_png}, ImageDecodeLimits::Unbounded());
-    REQUIRE(accepted.has_value());
-    CHECK(accepted->width == kWideWidth);
-    CHECK(accepted->height == 1u);
-    REQUIRE(accepted->rgba8.size() == static_cast<usize>(kWideWidth) * kRgbaChannels);
-    CHECK(accepted->rgba8[0] == byte{0x12u});
-    CHECK(accepted->rgba8[1] == byte{0x34u});
-    CHECK(accepted->rgba8[2] == byte{0x56u});
-    CHECK(accepted->rgba8[3] == byte{0xFFu});
-    const usize last = accepted->rgba8.size() - kRgbaChannels;
-    CHECK(accepted->rgba8[last + 0u] == byte{0x12u});
-    CHECK(accepted->rgba8[last + 1u] == byte{0x34u});
-    CHECK(accepted->rgba8[last + 2u] == byte{0x56u});
-    CHECK(accepted->rgba8[last + 3u] == byte{0xFFu});
-}
-
-#if defined(ENGINE_HAS_AV1)
-TEST_CASE("format_adapters: webm_ebml_bounds_and_wrap_rejection") {
-    auto to_bytes = [](std::span<const u8> raw) {
-        std::vector<byte> out(raw.size());
-        std::memcpy(out.data(), raw.data(), raw.size());
-        return out;
-    };
-
-    // 1. EBML header with unknown size (0xFF) must be rejected.
-    static constexpr u8 kUnknownEbmlHdr[] = {
-        0x1A, 0x45, 0xDF, 0xA3, 0xFF, 0x42, 0x82, 0x82, 'w', 'm', 0x18, 0x53, 0x80, 0x67, 0xFF, 0x00,
-    };
-    CHECK_FALSE(core::OpenWebmAv1Movie(to_bytes(kUnknownEbmlHdr)).has_value());
-
-    // 2. EBML header with 8-byte VINT size near u64 max (wrap/OOB skip) must be rejected.
-    static constexpr u8 kHugeEbmlHdr[] = {
-        0x1A, 0x45, 0xDF, 0xA3, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE, 0x18, 0x53, 0x80, 0x67, 0xFF, 0x00,
-    };
-    CHECK_FALSE(core::OpenWebmAv1Movie(to_bytes(kHugeEbmlHdr)).has_value());
-
-    // 3. Child element header crossing parent Tracks wire-byte end (would underflow te - ts) must be rejected.
-    static constexpr u8 kCrossParentTracks[] = {
-        // EBML header (size 5)
-        0x1A,
-        0x45,
-        0xDF,
-        0xA3,
-        0x85,
-        0x42,
-        0x82,
-        0x82,
-        'w',
-        'm',
-        // Segment (unknown size)
-        0x18,
-        0x53,
-        0x80,
-        0x67,
-        0xFF,
-        // Tracks declaring size 1 byte (0x81), but contains a 2-byte TrackEntry header followed by trailing bytes.
-        0x16,
-        0x54,
-        0xAE,
-        0x6B,
-        0x81,
-        0xAE,
-        0x85,
-        0xD7,
-        0x81,
-        0x01,
-        0x86,
-        0x81,
-        'V',
-    };
-    CHECK_FALSE(core::OpenWebmAv1Movie(to_bytes(kCrossParentTracks)).has_value());
-
-    // 4. Valid Tracks followed by a Cluster whose SimpleBlock claims wire bytes past buffer end must be rejected.
-    static constexpr u8 kTruncatedClusterBlock[] = {
-        0x1A,
-        0x45,
-        0xDF,
-        0xA3,
-        0x85,
-        0x42,
-        0x82,
-        0x82,
-        'w',
-        'm',
-        0x18,
-        0x53,
-        0x80,
-        0x67,
-        0xFF,
-        0x16,
-        0x54,
-        0xAE,
-        0x6B,
-        0x96,
-        0xAE,
-        0x94,
-        0xD7,
-        0x81,
-        0x01,
-        0x86,
-        0x85,
-        'V',
-        '_',
-        'A',
-        'V',
-        '1',
-        0xE0,
-        0x88,
-        0xB0,
-        0x82,
-        0x01,
-        0x40,
-        0xBA,
-        0x82,
-        0x00,
-        0xF0,
-        // Cluster (unknown size) + SimpleBlock claiming 0x7E (126) bytes when only 4 remain.
-        0x1F,
-        0x43,
-        0xB6,
-        0x75,
-        0xFF,
-        0xA3,
-        0xFE,
-        0x81,
-        0x00,
-        0x00,
-        0x00,
-    };
-    CHECK_FALSE(core::OpenWebmAv1Movie(to_bytes(kTruncatedClusterBlock)).has_value());
-}
-#endif
-
-namespace {
-
-[[nodiscard]] std::vector<byte> ToTextBytes(StrView text) {
-    return std::vector<byte>{reinterpret_cast<const byte*>(text.data()),
-                             reinterpret_cast<const byte*>(text.data() + text.size())};
-}
-
-[[nodiscard]] std::vector<byte> MakeTriangleBinBuffer() {
-    // Layout: 3 positions (36B) + 3 normals (36B) + 3 uvs (24B) + 3 colors (48B) + 3 u16 indices (6B) + 2B pad = 152B.
-    std::vector<byte> bin;
-    bin.reserve(152u);
-    auto push_f32 = [&](f32 v) {
-        u32 bits = 0u;
-        std::memcpy(&bits, &v, sizeof(bits));
-        AppendLe<u32>(bin, bits);
-    };
-    const std::array<f32, 9u> pos{0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
-    const std::array<f32, 9u> nrm{0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f};
-    const std::array<f32, 6u> uvs{0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f};
-    const std::array<f32, 12u> col{1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f};
-    for (f32 v : pos) push_f32(v);
-    for (f32 v : nrm) push_f32(v);
-    for (f32 v : uvs) push_f32(v);
-    for (f32 v : col) push_f32(v);
-    AppendLe<u16>(bin, 0u);
-    AppendLe<u16>(bin, 1u);
-    AppendLe<u16>(bin, 2u);
-    AppendLe<u16>(bin, 0u);
-    return bin;
-}
-
-[[nodiscard]] Str MakeTriangleGltfJson(StrView buffer_uri, StrView image_uri) {
-    Str json = R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":152)";
-    if (!buffer_uri.empty()) {
-        json += R"(,"uri":")";
-        json += buffer_uri;
-        json += R"(")";
-    }
-    json += R"(}],"bufferViews":[)";
-    json += R"({"buffer":0,"byteOffset":0,"byteLength":36,"target":34962},)";
-    json += R"({"buffer":0,"byteOffset":36,"byteLength":36,"target":34962},)";
-    json += R"({"buffer":0,"byteOffset":72,"byteLength":24,"target":34962},)";
-    json += R"({"buffer":0,"byteOffset":96,"byteLength":48,"target":34962},)";
-    json += R"({"buffer":0,"byteOffset":144,"byteLength":6,"target":34963}],)";
-    json += R"("accessors":[)";
-    json += R"({"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},)";
-    json += R"({"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},)";
-    json += R"({"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"},)";
-    json += R"({"bufferView":3,"componentType":5126,"count":3,"type":"VEC4"},)";
-    json += R"({"bufferView":4,"componentType":5123,"count":3,"type":"SCALAR"}],)";
-    if (!image_uri.empty()) {
-        json += R"("images":[{"uri":")";
-        json += image_uri;
-        json += R"("}],)";
-    }
-    json +=
-        R"("meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2,"COLOR_0":3},"indices":4}]}]})";
-    return json;
-}
-
-[[nodiscard]] std::vector<byte> MakeMinimalTriangleGlb() {
-    Str json = MakeTriangleGltfJson({}, {});
-    while ((json.size() % 4u) != 0u) json.push_back(' ');
-    const std::vector<byte> bin = MakeTriangleBinBuffer();
-    const u32 total_len = static_cast<u32>(12u + 8u + json.size() + 8u + bin.size());
-
-    std::vector<byte> glb;
-    glb.reserve(total_len);
-    AppendLe<u32>(glb, 0x46546C67u); // "glTF"
-    AppendLe<u32>(glb, 2u);
-    AppendLe<u32>(glb, total_len);
-    AppendLe<u32>(glb, static_cast<u32>(json.size()));
-    AppendLe<u32>(glb, 0x4E4F534Au); // "JSON"
-    for (char ch : json) glb.push_back(static_cast<byte>(ch));
-    AppendLe<u32>(glb, static_cast<u32>(bin.size()));
-    AppendLe<u32>(glb, 0x004E4942u); // "BIN\0"
-    glb.insert(glb.end(), bin.begin(), bin.end());
-    return glb;
-}
-
-} // namespace
-
-TEST_CASE("semantic_vfs: 11_namespace_table_and_winning_mount_first") {
-    const auto specs = AllSemanticNamespaceSpecs();
-    REQUIRE(specs.size() == kSemanticNamespaceCount);
-    CHECK(ClassifySemanticPath("assets/textures/ui/panel.ktx2") == Opt<SemanticNamespace>{SemanticNamespace::Textures});
-    CHECK(ClassifySemanticPath("assets/sprites/hero.png") == Opt<SemanticNamespace>{SemanticNamespace::Sprites});
-    CHECK(ClassifySemanticPath("assets/models/house.glb") == Opt<SemanticNamespace>{SemanticNamespace::Models});
-    CHECK(ClassifySemanticPath("assets/materials/stone.mat.toml") ==
-          Opt<SemanticNamespace>{SemanticNamespace::Materials});
-    CHECK(ClassifySemanticPath("assets/shaders/scene/scene.frag") ==
-          Opt<SemanticNamespace>{SemanticNamespace::Shaders});
-    CHECK(ClassifySemanticPath("assets/audio/startup.wav") == Opt<SemanticNamespace>{SemanticNamespace::Audio});
-    CHECK(ClassifySemanticPath("assets/fonts/ui.toml") == Opt<SemanticNamespace>{SemanticNamespace::Fonts});
-    CHECK(ClassifySemanticPath("assets/movies/intro.webm") == Opt<SemanticNamespace>{SemanticNamespace::Movies});
-    CHECK(ClassifySemanticPath("assets/locales/en.toml") == Opt<SemanticNamespace>{SemanticNamespace::Locales});
-    CHECK(ClassifySemanticPath("assets/overlays/hud.rml") == Opt<SemanticNamespace>{SemanticNamespace::Overlays});
-    CHECK(ClassifySemanticPath("assets/data/items.toml") == Opt<SemanticNamespace>{SemanticNamespace::Data});
-
-    // Reject path escapes and schemes.
-    CHECK_FALSE(IsSafeConfinedRelativeRef("../escape.png"));
-    CHECK_FALSE(IsSafeConfinedRelativeRef("/abs/path.png"));
-    CHECK_FALSE(IsSafeConfinedRelativeRef("data:image/png;base64,AAAA"));
-    CHECK_FALSE(IsSafeConfinedRelativeRef("http://example.invalid/x.png"));
-    CHECK_FALSE(IsSafeConfinedRelativeRef("sub/%2e%2e/x.png"));
-
-    // Pack A (prio 10) provides higher-priority format .ktx2; Pack B (prio 20) provides .png.
-    // Winning mount MUST be chosen BEFORE selecting format within it -> Pack B's .png wins!
-    const auto ktx_raw = MakeKtx2Image(37u, 1u, 1u, 1u, {{0x11u, 0x22u, 0x33u, 0xFFu}});
-    std::vector<byte> ktx_bytes(ktx_raw.size());
-    std::memcpy(ktx_bytes.data(), ktx_raw.data(), ktx_raw.size());
-    const std::vector<byte> png_bytes{reinterpret_cast<const byte*>(kRed1x1Png),
-                                      reinterpret_cast<const byte*>(kRed1x1Png) + sizeof(kRed1x1Png)};
-
-    auto mount_a = io::MakeMemoryMount({
-        {"assets/textures/hero.ktx2", ktx_bytes},
-        {"assets/textures/only_base.ktx2", ktx_bytes},
-        {"assets/locales/en.toml", ToTextBytes("ok = \"base\"\n")},
-        {"assets/data/items.toml", ToTextBytes("count = 1\n")},
-    });
-    auto mount_b = io::MakeMemoryMount({{"assets/textures/hero.png", png_bytes}});
-    REQUIRE(mount_a.has_value());
-    REQUIRE(mount_b.has_value());
-
-    SemanticVfs svfs;
-    const auto id_a = svfs.AddMount(*mount_a, 10, "pack.base");
-    const auto id_b = svfs.AddMount(*mount_b, 20, "pack.override");
-
-    const auto hero = svfs.Resolve(SemanticNamespace::Textures, "hero");
-    REQUIRE(hero.has_value());
-    CHECK(hero->pack_id == "pack.override");
-    CHECK(hero->path == "assets/textures/hero.png");
-    CHECK(hero->extension == ".png");
-
-    const auto loaded_hero = LoadSemanticTexture(svfs, "hero");
-    REQUIRE(loaded_hero.has_value());
-    CHECK_FALSE(loaded_hero->from_ktx2);
-    CHECK(loaded_hero->width == 1u);
-    CHECK(loaded_hero->rgba8[0] == byte{0xFFu});
-
-    const auto loaded_base = LoadSemanticTexture(svfs, "only_base");
-    REQUIRE(loaded_base.has_value());
-    CHECK(loaded_base->from_ktx2);
-    CHECK(loaded_base->rgba8[0] == byte{0x11u});
-
-    // Generation bump invalidates pinned resolutions cleanly.
-    CHECK(svfs.BumpGeneration(id_b));
-    const auto stale_read = svfs.ReadPrimary(*hero);
-    CHECK_FALSE(stale_read.has_value());
-    CHECK(stale_read.error() == SemanticError::CrossMountEscape);
-
-    // Same-priority conflict across different formats is Ambiguous.
-    auto mount_rival = io::MakeMemoryMount({{"assets/textures/only_base.png", png_bytes}});
-    REQUIRE(mount_rival.has_value());
-    (void)svfs.AddMount(*mount_rival, 10, "pack.rival");
-    const auto conflict = svfs.Resolve(SemanticNamespace::Textures, "only_base");
-    CHECK_FALSE(conflict.has_value());
-    CHECK(conflict.error() == SemanticError::Ambiguous);
-    CHECK(svfs.Generation(id_a) == 1u);
-
-    // KTX2 overlapping mip ranges must be rejected.
-    FormatRegistry reg;
-    RegisterStandardFormatAdapters(reg);
-    auto overlap_ktx =
-        MakeKtx2Image(23u, 2u, 2u, 2u, {{0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u}, {0xAAu, 0xBBu, 0xCCu}});
-    const u64 mip0_offset = 80u + 48u;
-    std::memcpy(overlap_ktx.data() + 80u + 24u, &mip0_offset, sizeof(mip0_offset));
-    CHECK_FALSE(reg.Decode(kFormatKtx2, ByteSpan{reinterpret_cast<const byte*>(overlap_ktx.data()), overlap_ktx.size()})
-                    .has_value());
-}
-
-TEST_CASE("semantic_vfs: sprites_materials_fonts_movies_overlays") {
-    const auto png_4x2 = MakeValidRgbaPng(4u, 2u, 0x20u, 0x40u, 0x80u, 0xFFu);
-    const auto bm_4x2 = MakeValidRgbaPng(4u, 2u, 0xFFu, 0xFFu, 0x00u, 0xFFu);
-    const auto png_1x1 = MakeValidRgbaPng(1u, 1u, 0x10u, 0x20u, 0x30u, 0xFFu);
-
-    const Str sprite_meta = R"(
-fps = 15.0
-brightmap = "hero_glow.png"
-
-[[frames]]
-x = 0
-y = 0
-w = 2
-h = 2
-pivot_x = 0.5
-pivot_y = 1.0
-
-[[frames]]
-x = 2
-y = 0
-w = 2
-h = 2
-pivot_px_x = 1.0
-pivot_px_y = 1.0
-)";
-
-    const Str mat_toml = R"(
-albedo = "textures/stone_albedo.png"
-normal = "textures/stone_normal.png"
-roughness = "textures/stone_rough.png"
-metallic = 0.25
-brightmap = "textures/stone_glow.png"
-alpha_mode = "mask"
-alpha_cutoff = 0.4
-)";
-
-    const Str font_r8 = R"(
-kind = "r8unorm"
-atlas = "ui_r8.png"
-width = 1
-height = 1
-channels = 1
-)";
-
-    const Str font_msdf = R"(
-kind = "msdf_rgb_linear"
-atlas = "ui_msdf.png"
-width = 1
-height = 1
-channels = 3
-px_range = 4.0
-em_size = 32.0
-)";
-
-    auto base_mount = io::MakeMemoryMount({
-        {"assets/sprites/hero.png", png_4x2},
-        {"assets/sprites/hero.meta.toml", ToTextBytes(sprite_meta)},
-        {"assets/sprites/hero_glow.png", bm_4x2},
-        {"assets/materials/stone.mat.toml", ToTextBytes(mat_toml)},
-        {"assets/fonts/ui_r8.toml", ToTextBytes(font_r8)},
-        {"assets/fonts/ui_r8.png", png_1x1},
-        {"assets/fonts/ui_msdf.toml", ToTextBytes(font_msdf)},
-        {"assets/fonts/ui_msdf.png", png_1x1},
-        {"assets/movies/intro.webm", ToTextBytes("WEBM_STUB")},
-        {"assets/overlays/hud.rml", ToTextBytes("<rml/>")},
-        {"assets/overlays/hud.rcss", ToTextBytes("body {}")},
-        {"assets/overlays/cross.rcss", ToTextBytes("p {}")},
-    });
-    auto top_mount = io::MakeMemoryMount({
-        {"assets/sprites/split.png", png_4x2},
-        {"assets/sprites/split.meta.toml",
-         ToTextBytes("fps = 10\nbrightmap = \"hero_glow.png\"\n[[frames]]\nx = 0\ny = 0\nw = 2\nh = 2\n")},
-        {"assets/overlays/hud.rml", ToTextBytes("<rml>top</rml>")},
-        {"assets/overlays/hud.rcss", ToTextBytes("body { color: white; }")},
-    });
-    REQUIRE(base_mount.has_value());
-    REQUIRE(top_mount.has_value());
-
-    SemanticVfs svfs;
-    (void)svfs.AddMount(*base_mount, 10, "pack.base");
-    (void)svfs.AddMount(*top_mount, 20, "pack.top");
-
-    // 1. Sprite atomic unit + UV normalization + brightmap.
-    const auto sprite = LoadSemanticSprite(svfs, "hero");
-    REQUIRE(sprite.has_value());
-    REQUIRE(sprite->brightmap.has_value());
-    REQUIRE(sprite->meta.frames.size() == 2u);
-    CHECK(sprite->meta.fps == doctest::Approx(15.0f));
-    CHECK(sprite->meta.frames[0].u0 == doctest::Approx(0.0f));
-    CHECK(sprite->meta.frames[0].u1 == doctest::Approx(0.5f));
-    CHECK(sprite->meta.frames[1].u0 == doctest::Approx(0.5f));
-    CHECK(sprite->meta.frames[1].u1 == doctest::Approx(1.0f));
-    CHECK(sprite->meta.frames[1].pivot_x == doctest::Approx(0.5f));
-
-    // Cross-mount brightmap in top_mount referencing base_mount's hero_glow.png must be rejected.
-    const auto split = LoadSemanticSprite(svfs, "split");
-    CHECK_FALSE(split.has_value());
-    CHECK(split.error() == SemanticError::CrossMountEscape);
-
-    // Invalid sprite meta rejected (out-of-bounds rect, invalid fps).
-    CHECK_FALSE(ParseSpriteMetaToml("fps = 12\n[[frames]]\nx = 3\ny = 0\nw = 2\nh = 2\n", 4u, 2u).has_value());
-    CHECK_FALSE(ParseSpriteMetaToml("fps = -1\n[[frames]]\nx = 0\ny = 0\nw = 1\nh = 1\n", 4u, 2u).has_value());
-
-    // 2. Materials: parsed manifest, zero-cost flat fallback when absent, invalid rejection.
-    const auto mat = LoadSemanticMaterial(svfs, "stone");
-    REQUIRE(mat.has_value());
-    CHECK(mat->from_manifest);
-    CHECK(mat->albedo == "textures/stone_albedo.png");
-    CHECK(mat->alpha_mode == MaterialAlphaMode::Mask);
-    CHECK(mat->metallic_factor == doctest::Approx(0.25f));
-
-    const auto fallback_mat = LoadSemanticMaterial(svfs, "missing_material");
-    REQUIRE(fallback_mat.has_value());
-    CHECK_FALSE(fallback_mat->from_manifest);
-    CHECK(fallback_mat->alpha_mode == MaterialAlphaMode::Opaque);
-
-    CHECK_FALSE(ParseMaterialToml("alpha_mode = \"invalid\"\n").has_value());
-    CHECK_FALSE(ParseMaterialToml("albedo = \"../escape.png\"\n").has_value());
-
-    // 3. Fonts: R8Unorm vs 3-channel linear MSDF + invalid sRGB MSDF rejection.
-    const auto r8 = LoadSemanticFontMeta(svfs, "ui_r8.toml");
-    REQUIRE(r8.has_value());
-    CHECK(r8->kind == FontAtlasKind::ScalarCoverageR8);
-    CHECK(r8->channels == 1u);
-
-    const auto msdf = LoadSemanticFontMeta(svfs, "ui_msdf.toml");
-    REQUIRE(msdf.has_value());
-    CHECK(msdf->kind == FontAtlasKind::MsdfRgbLinear);
-    CHECK(msdf->channels == 3u);
-    CHECK(msdf->linear_color);
-    CHECK(msdf->px_range == doctest::Approx(4.0f));
-
-    CHECK_FALSE(ParseFontAtlasMetaToml("kind = \"msdf\"\nsrgb = true\npx_range = 4.0\n").has_value());
-    CHECK_FALSE(ParseFontAtlasMetaToml("kind = \"msdf\"\nchannels = 1\npx_range = 4.0\n").has_value());
-    CHECK_FALSE(ParseFontAtlasMetaToml("kind = \"msdf\"\nchannels = 3\n").has_value());
-
-    // 4. Movies: capability switch for AV1 off (Android/Emscripten) vs on.
-    const auto mv_on = svfs.Resolve(SemanticNamespace::Movies, "intro", MovieResolveOptions{.av1_capable = true});
-    REQUIRE(mv_on.has_value());
-    CHECK(mv_on->path == "assets/movies/intro.webm");
-    const auto mv_off = svfs.Resolve(SemanticNamespace::Movies, "intro", MovieResolveOptions{.av1_capable = false});
-    CHECK_FALSE(mv_off.has_value());
-    CHECK(mv_off.error() == SemanticError::UnsupportedCapability);
-
-    // 5. Overlays: nested RCSS/font/image resolution confined to same winning mount.
-    const auto hud = svfs.Resolve(SemanticNamespace::Overlays, "hud.rml");
-    REQUIRE(hud.has_value());
-    CHECK(hud->pack_id == "pack.top");
-    const auto same_mount_rcss = svfs.ResolveConfinedOverlayAsset(*hud, "hud.rcss", SemanticNamespace::Overlays);
-    REQUIRE(same_mount_rcss.has_value());
-    CHECK(same_mount_rcss->pack_id == "pack.top");
-
-    const auto cross_mount_rcss = svfs.ResolveConfinedOverlayAsset(*hud, "cross.rcss", SemanticNamespace::Overlays);
-    CHECK_FALSE(cross_mount_rcss.has_value());
-    CHECK(cross_mount_rcss.error() == SemanticError::CrossMountEscape);
-
-    const auto cross_mount_font =
-        svfs.ResolveConfinedOverlayAsset(*hud, "assets/fonts/ui_r8.png", SemanticNamespace::Fonts);
-    CHECK_FALSE(cross_mount_font.has_value());
-    CHECK(cross_mount_font.error() == SemanticError::CrossMountEscape);
-
-    CHECK_FALSE(svfs.ResolveConfinedOverlayAsset(*hud, "../fonts/ui_r8.png", SemanticNamespace::Fonts).has_value());
-}
-
-TEST_CASE("semantic_vfs: cgltf_static_model_and_uri_confinement") {
-    const std::vector<byte> glb = MakeMinimalTriangleGlb();
-    const auto parsed = ParseStaticGlb(ByteSpan{glb});
-    REQUIRE(parsed.has_value());
-    REQUIRE(parsed->vertices.size() == 3u);
-    REQUIRE(parsed->indices.size() == 3u);
-    CHECK(parsed->indices[0] == 0u);
-    CHECK(parsed->indices[1] == 1u);
-    CHECK(parsed->indices[2] == 2u);
-    CHECK(parsed->vertices[1].position.x == doctest::Approx(1.0f));
-    CHECK(parsed->vertices[1].uv.x == doctest::Approx(1.0f));
-    CHECK(parsed->vertices[2].color.b == doctest::Approx(1.0f));
-    CHECK(parsed->vertices[0].normal.z == doctest::Approx(1.0f));
-
-    const std::vector<byte> bin = MakeTriangleBinBuffer();
-    const auto tex = MakeValidRgbaPng(1u, 1u, 0xFFu, 0x00u, 0x00u, 0xFFu);
-
-    auto base_mount = io::MakeMemoryMount({
-        {"assets/models/crate/crate.gltf", ToTextBytes(MakeTriangleGltfJson("crate.bin", "crate.png"))},
-        {"assets/models/crate/crate.bin", bin},
-        {"assets/models/crate/crate.png", tex},
-        {"assets/models/cross/mesh.bin", bin},
-    });
-    auto top_mount = io::MakeMemoryMount({
-        {"assets/models/cross/mesh.gltf", ToTextBytes(MakeTriangleGltfJson("mesh.bin", {}))},
-        {"assets/models/escape_dotdot.gltf", ToTextBytes(MakeTriangleGltfJson("../crate/crate.bin", {}))},
-        {"assets/models/escape_abs.gltf", ToTextBytes(MakeTriangleGltfJson("/etc/passwd", {}))},
-        {"assets/models/escape_data.gltf",
-         ToTextBytes(MakeTriangleGltfJson("data:application/octet-stream;base64,AAAA", {}))},
-        {"assets/models/escape_http.gltf", ToTextBytes(MakeTriangleGltfJson("http://example.invalid/a.bin", {}))},
-        {"assets/models/escape_img.gltf", ToTextBytes(MakeTriangleGltfJson("ok.bin", "https://example.invalid/x.png"))},
-        {"assets/models/ok.bin", bin},
-    });
-    REQUIRE(base_mount.has_value());
-    REQUIRE(top_mount.has_value());
-
-    SemanticVfs svfs;
-    (void)svfs.AddMount(*base_mount, 10, "pack.base");
-    (void)svfs.AddMount(*top_mount, 20, "pack.top");
-
-    const auto crate = LoadSemanticModel(svfs, "crate/crate");
-    REQUIRE(crate.has_value());
-    CHECK(crate->vertices.size() == 3u);
-    REQUIRE(crate->image_paths.size() == 1u);
-    CHECK(crate->image_paths[0] == "assets/models/crate/crate.png");
-
-    // Cross-mount .bin and URI escapes MUST be rejected.
-    for (const StrView bad :
-         {"cross/mesh", "escape_dotdot", "escape_abs", "escape_data", "escape_http", "escape_img"}) {
-        const auto res = LoadSemanticModel(svfs, bad);
-        CHECK_FALSE_MESSAGE(res.has_value(), "expected rejection for model " << bad);
-        CHECK(res.error() == SemanticError::CrossMountEscape);
-    }
-}
-
-TEST_CASE("semantic_vfs: unified_mount_first_precedence_and_thread_safety") {
-    // Low-priority mount has higher-preference extension (.opus); high-priority mount has lower-preference (.wav).
-    // Both core::SemanticVfs and core::ResolveSemanticPath(io::Vfs) MUST pick the high-priority mount's .wav!
-    auto base_mount = io::MakeMemoryMount({
-        {"assets/audio/startup.opus", ToTextBytes("BASE_OPUS")},
-        {"assets/audio/only_base.opus", ToTextBytes("ONLY_BASE_OPUS")},
-    });
-    auto high_mount = io::MakeMemoryMount({
-        {"assets/audio/startup.wav", ToTextBytes("HIGH_WAV")},
-    });
-    REQUIRE(base_mount.has_value());
-    REQUIRE(high_mount.has_value());
-
-    SemanticVfs svfs;
-    const auto base_id = svfs.AddMount(*base_mount, 10, "pack.base");
-    const auto high_id = svfs.AddMount(*high_mount, 20, "pack.override");
-    CHECK(svfs.PublishedGeneration() == 2u);
-
-    const auto svfs_hit = svfs.Resolve(SemanticNamespace::Audio, "startup");
-    REQUIRE(svfs_hit.has_value());
-    CHECK(svfs_hit->pack_id == "pack.override");
-    CHECK(svfs_hit->path == "assets/audio/startup.wav");
-    CHECK(svfs_hit->extension == ".wav");
-
-    const io::Vfs vfs = svfs.BuildVfs();
-    const auto vfs_hit = ResolveSemanticPath(vfs, SemanticNamespace::Audio, "startup");
-    REQUIRE(vfs_hit.has_value());
-    CHECK(vfs_hit->path == "assets/audio/startup.wav");
-    CHECK(vfs_hit->extension == ".wav");
-
-    // Fallback to lower mount still selects its preferred extension when absent from high mount.
-    const auto base_hit = ResolveSemanticPath(vfs, SemanticNamespace::Audio, "only_base");
-    REQUIRE(base_hit.has_value());
-    CHECK(base_hit->path == "assets/audio/only_base.opus");
-    CHECK(base_hit->extension == ".opus");
-
-    // Same-priority cross-extension conflict MUST return Ambiguous in ResolveSemanticPath too.
-    auto rival_mount = io::MakeMemoryMount({{"assets/audio/only_base.wav", ToTextBytes("RIVAL_WAV")}});
-    REQUIRE(rival_mount.has_value());
-    io::Vfs conflict_vfs;
-    (void)conflict_vfs.Add(*base_mount, 10);
-    (void)conflict_vfs.Add(*rival_mount, 10);
-    const auto conflict = ResolveSemanticPath(conflict_vfs, SemanticNamespace::Audio, "only_base");
-    CHECK_FALSE(conflict.has_value());
-    CHECK(conflict.error() == SemanticError::Ambiguous);
-
-    // Concurrent reads + generation bumps under std::shared_mutex remain race-free.
-    CHECK(svfs.BumpGeneration(base_id));
-    CHECK(svfs.BumpGeneration(high_id));
-    CHECK(svfs.PublishedGeneration() == 4u);
-}
-
-#if defined(ENGINE_HAS_AV1)
-namespace {
-
-class SyntheticStreamingWebmSource final : public io::ByteSource {
-public:
-    SyntheticStreamingWebmSource(std::vector<u8> prefix, u64 total_size, u64 cluster2_offset, std::vector<u8> cluster2)
-        : m_prefix(std::move(prefix)), m_total_size(total_size), m_cluster2_offset(cluster2_offset),
-          m_cluster2(std::move(cluster2)) {}
-
-    [[nodiscard]] u64 size() const noexcept override { return m_total_size; }
-
-    [[nodiscard]] std::expected<usize, io::ReadError> ReadAt(u64 offset, MutByteSpan out) const override {
-        if (offset > m_total_size) return std::unexpected(io::ReadError::OutOfRange);
-        const usize n = static_cast<usize>(std::min<u64>(static_cast<u64>(out.size()), m_total_size - offset));
-        ++read_calls;
-        total_bytes_read += static_cast<u64>(n);
-        max_single_read = std::max(max_single_read, n);
-        max_offset_read = std::max(max_offset_read, offset + static_cast<u64>(n));
-
-        std::memset(out.data(), 0, n);
-        CopyOverlap(offset, out.first(n), 0u, m_prefix);
-        CopyOverlap(offset, out.first(n), m_cluster2_offset, m_cluster2);
-        return n;
-    }
-
-    mutable u64 read_calls = 0u;
-    mutable u64 total_bytes_read = 0u;
-    mutable usize max_single_read = 0u;
-    mutable u64 max_offset_read = 0u;
-
-private:
-    static void CopyOverlap(u64 read_off, MutByteSpan dst, u64 region_off, const std::vector<u8>& src) {
-        const u64 read_end = read_off + static_cast<u64>(dst.size());
-        const u64 region_end = region_off + static_cast<u64>(src.size());
-        const u64 lo = std::max(read_off, region_off);
-        const u64 hi = std::min(read_end, region_end);
-        if (lo >= hi) return;
-        std::memcpy(dst.data() + static_cast<usize>(lo - read_off), src.data() + static_cast<usize>(lo - region_off),
-                    static_cast<usize>(hi - lo));
-    }
-
-    std::vector<u8> m_prefix;
-    u64 m_total_size = 0u;
-    u64 m_cluster2_offset = 0u;
-    std::vector<u8> m_cluster2;
-};
-
-void PushBe64Vint(std::vector<u8>& out, u64 value) {
-    out.push_back(0x01u);
-    for (int shift = 48; shift >= 0; shift -= 8) {
-        out.push_back(static_cast<u8>((value >> static_cast<unsigned>(shift)) & 0xFFu));
-    }
-}
-
-} // namespace
-
-TEST_CASE("format_adapters: webm_streaming_bounded_window_no_full_file_buffering") {
-    // Build a synthetic 80 MiB WebM ByteSource (zero 80 MiB RAM allocation) with:
-    // EBML Header + Segment(unknown) + Tracks(V_AV1 320x240 + A_OPUS 2ch) + Cluster 1 (with 80 MiB Void gap) +
-    // Cluster 2.
-    std::vector<u8> prefix = {
-        // EBML header (ID 0x1A45DFA3, size 5)
-        0x1A,
-        0x45,
-        0xDF,
-        0xA3,
-        0x85,
-        0x42,
-        0x82,
-        0x82,
-        'w',
-        'm',
-        // Segment (ID 0x18538067, unknown size 0xFF)
-        0x18,
-        0x53,
-        0x80,
-        0x67,
-        0xFF,
-        // Tracks (ID 0x1654AE6B, size 0x2F -> 0xAF)
-        0x16,
-        0x54,
-        0xAE,
-        0x6B,
-        0xAF,
-        // TrackEntry #1 (AV1 320x240)
-        0xAE,
-        0x9B,
-        0xD7,
-        0x81,
-        0x01,
-        0x86,
-        0x85,
-        'V',
-        '_',
-        'A',
-        'V',
-        '1',
-        0xE0,
-        0x88,
-        0xB0,
-        0x82,
-        0x01,
-        0x40,
-        0xBA,
-        0x82,
-        0x00,
-        0xF0,
-        0x23,
-        0xE3,
-        0x83,
-        0x83,
-        0x01,
-        0xF4,
-        0x00,
-        // TrackEntry #2 (Opus 2ch)
-        0xAE,
-        0x90,
-        0xD7,
-        0x81,
-        0x02,
-        0x86,
-        0x86,
-        'A',
-        '_',
-        'O',
-        'P',
-        'U',
-        'S',
-        0xE1,
-        0x83,
-        0x9F,
-        0x81,
-        0x02,
-        // Cluster 1 (ID 0x1F43B675, explicit size = 10B: one 8B audio SimpleBlock for track 2)
-        0x1F,
-        0x43,
-        0xB6,
-        0x75,
-        0x8A,
-        // SimpleBlock (ID 0xA3, size 8): track 2 (0x82), timecode 0x0000, flags 0x00, 4B payload
-        0xA3,
-        0x88,
-        0x82,
-        0x00,
-        0x00,
-        0x00,
-        0xDE,
-        0xAD,
-        0xBE,
-        0xEF,
-    };
-
-    // Insert a Void element (ID 0xEC) spanning 80 MiB so Cluster 2 starts past 80 MiB.
-    constexpr u64 kGapPayloadBytes = u64{80} * kBytesPerMiB;
+    std::vector<u8> prefix(std::begin(kMinimalWebm), std::end(kMinimalWebm));
+    const std::array<u8, 15> c1 = {0x1F, 0x43, 0xB6, 0x75, 0x8A, 0xA3, 0x88, 0x82,
+                                   0x00, 0x00, 0x00, 0xDE, 0xAD, 0xBE, 0xEF};
+    prefix.insert(prefix.end(), c1.begin(), c1.end());
+    constexpr u64 kGap = u64{80} * kBytesPerMiB;
     prefix.push_back(0xECu);
-    PushBe64Vint(prefix, kGapPayloadBytes);
-    const u64 cluster2_offset = static_cast<u64>(prefix.size()) + kGapPayloadBytes;
-
-    // Cluster 2: empty finite cluster at the 80 MiB mark.
-    std::vector<u8> cluster2 = {0x1F, 0x43, 0xB6, 0x75, 0x80};
-    const u64 total_size = cluster2_offset + static_cast<u64>(cluster2.size());
-
-    auto source = std::make_shared<SyntheticStreamingWebmSource>(std::move(prefix), total_size, cluster2_offset,
-                                                                 std::move(cluster2));
-    auto movie = core::OpenWebmAv1Movie(source);
-    REQUIRE(movie.has_value());
-    CHECK((*movie)->Width() == 320u);
-    CHECK((*movie)->Height() == 240u);
-    CHECK((*movie)->AudioSampleRate() == 48000u);
-    CHECK((*movie)->AudioChannels() == 2u);
-
-    // Open() MUST NOT read or buffer the 80 MiB source; only the initial bounded window is read.
-    CHECK(source->total_bytes_read <= usize{64} * 1024u);
-    CHECK(source->max_single_read <= usize{64} * 1024u);
-    CHECK(source->max_offset_read <= usize{64} * 1024u);
-
-    // Streaming through the video track skips both the audio block and the 80 MiB Void gap via seeks,
-    // reaching EOF cleanly without ever reading the 80 MiB gap into RAM!
+    prefix.push_back(0x01u);
+    for (int sh = 48; sh >= 0; sh -= 8) prefix.push_back(static_cast<u8>((kGap >> static_cast<unsigned>(sh)) & 0xFFu));
+    const u64 c2o = prefix.size() + kGap;
+    std::vector<u8> c2 = {0x1F, 0x43, 0xB6, 0x75, 0x80};
+    auto src = std::make_shared<StreamSrc>(std::move(prefix), c2o + c2.size(), c2o, std::move(c2));
+    auto mv = OpenWebmAv1Movie(src);
+    REQUIRE(mv);
+    CHECK(((*mv)->Width() == 320u && (*mv)->Height() == 240u && (*mv)->AudioSampleRate() == 48000u &&
+           (*mv)->AudioChannels() == 2u && src->total_read <= 65536u && src->max_read <= 65536u &&
+           src->max_off <= 65536u));
     std::vector<byte> rgba;
-    CHECK_FALSE((*movie)->DecodeNextFrameRgba(rgba));
-    CHECK((*movie)->HasEnded());
-    CHECK(source->max_single_read <= usize{64} * 1024u);
-    CHECK(source->total_bytes_read <= usize{128} * 1024u);
+    CHECK((!(*mv)->DecodeNextFrameRgba(rgba) && (*mv)->HasEnded() && src->max_read <= 65536u &&
+           src->total_read <= 131072u));
 }
 #endif
+
+TEST_CASE("semantic_vfs: namespaces, winning-mount precedence, sprites, materials, fonts, movies, overlays, models") {
+    REQUIRE(AllSemanticNamespaceSpecs().size() == kSemanticNamespaceCount);
+    for (const auto& [path, ns] : std::array<std::pair<StrView, SemanticNamespace>, 11>{{
+             {"assets/textures/ui/panel.ktx2", SemanticNamespace::Textures},
+             {"assets/sprites/hero.png", SemanticNamespace::Sprites},
+             {"assets/models/house.glb", SemanticNamespace::Models},
+             {"assets/materials/stone.mat.toml", SemanticNamespace::Materials},
+             {"assets/shaders/scene/scene.frag", SemanticNamespace::Shaders},
+             {"assets/audio/startup.wav", SemanticNamespace::Audio},
+             {"assets/fonts/ui.toml", SemanticNamespace::Fonts},
+             {"assets/movies/intro.webm", SemanticNamespace::Movies},
+             {"assets/locales/en.toml", SemanticNamespace::Locales},
+             {"assets/overlays/hud.rml", SemanticNamespace::Overlays},
+             {"assets/data/items.toml", SemanticNamespace::Data},
+         }}) {
+        CHECK(ClassifySemanticPath(path) == Opt<SemanticNamespace>{ns});
+    }
+    for (const StrView bad : {"../escape.png", "/abs/path.png", "data:image/png;base64,AAAA",
+                              "http://example.invalid/x.png", "sub/%2e%2e/x.png"})
+        CHECK_FALSE(IsSafeConfinedRelativeRef(bad));
+
+    // Winning-mount-first precedence across textures & audio (SemanticVfs + ResolveSemanticPath(io::Vfs)).
+    const auto ktx_b = MakeKtx2(37u, 1u, 1u, 1u, {{0x11, 0x22, 0x33, 0xFF}});
+    const std::vector<byte> png_b(reinterpret_cast<const byte*>(kRed1x1Png),
+                                  reinterpret_cast<const byte*>(kRed1x1Png) + sizeof(kRed1x1Png));
+    auto ma = io::MakeMemoryMount({{"assets/textures/hero.ktx2", ktx_b},
+                                   {"assets/textures/only_base.ktx2", ktx_b},
+                                   {"assets/audio/startup.opus", ToBytes("BASE_OPUS")},
+                                   {"assets/audio/only_base.opus", ToBytes("ONLY_BASE")}});
+    auto mb =
+        io::MakeMemoryMount({{"assets/textures/hero.png", png_b}, {"assets/audio/startup.wav", ToBytes("HIGH_WAV")}});
+    auto mr = io::MakeMemoryMount(
+        {{"assets/textures/only_base.png", png_b}, {"assets/audio/only_base.wav", ToBytes("RIVAL_WAV")}});
+    REQUIRE((ma && mb && mr));
+
+    SemanticVfs svfs;
+    const auto ida = svfs.AddMount(*ma, 10, "pack.base");
+    const auto idb = svfs.AddMount(*mb, 20, "pack.override");
+    CHECK(svfs.PublishedGeneration() == 2u);
+    const auto hero = svfs.Resolve(SemanticNamespace::Textures, "hero");
+    REQUIRE((hero && hero->pack_id == "pack.override" && hero->path == "assets/textures/hero.png" &&
+             hero->extension == ".png"));
+    const auto lh = LoadSemanticTexture(svfs, "hero"), lb = LoadSemanticTexture(svfs, "only_base");
+    CHECK((lh && !lh->from_ktx2 && lh->rgba8[0] == byte{0xFF} && lb && lb->from_ktx2 && lb->rgba8[0] == byte{0x11}));
+    const auto ah = svfs.Resolve(SemanticNamespace::Audio, "startup");
+    CHECK((ah && ah->pack_id == "pack.override" && ah->path == "assets/audio/startup.wav"));
+    const io::Vfs vfs = svfs.BuildVfs();
+    CHECK((ResolveSemanticPath(vfs, SemanticNamespace::Audio, "startup")->path == "assets/audio/startup.wav" &&
+           ResolveSemanticPath(vfs, SemanticNamespace::Audio, "only_base")->path == "assets/audio/only_base.opus"));
+
+    CHECK((svfs.BumpGeneration(idb) && svfs.ReadPrimary(*hero).error() == SemanticError::CrossMountEscape));
+    (void)svfs.AddMount(*mr, 10, "pack.rival");
+    CHECK((svfs.Resolve(SemanticNamespace::Textures, "only_base").error() == SemanticError::Ambiguous &&
+           svfs.Generation(ida) == 1u));
+    io::Vfs cvfs;
+    (void)cvfs.Add(*ma, 10);
+    (void)cvfs.Add(*mr, 10);
+    CHECK(ResolveSemanticPath(cvfs, SemanticNamespace::Audio, "only_base").error() == SemanticError::Ambiguous);
+    CHECK((svfs.BumpGeneration(ida) && svfs.PublishedGeneration() == 5u));
+
+    // Sprites, materials, fonts, movies, overlays.
+    const auto png42 = MakePng(4u, 2u, true, 0x20, 0x40, 0x80), bm42 = MakePng(4u, 2u, true, 0xFF, 0xFF, 0x00),
+               png11 = MakePng(1u, 1u, true, 0x10, 0x20, 0x30);
+    auto bm = io::MakeMemoryMount({
+        {"assets/sprites/hero.png", png42},
+        {"assets/sprites/hero_glow.png", bm42},
+        {"assets/sprites/hero.meta.toml",
+         ToBytes("fps = 15.0\nbrightmap = "
+                 "\"hero_glow.png\"\n[[frames]]\nx=0\ny=0\nw=2\nh=2\npivot_x=0.5\npivot_y=1.0\n[[frames]]\nx=2\ny=0\nw="
+                 "2\nh=2\npivot_px_x=1.0\npivot_px_y=1.0\n")},
+        {"assets/materials/stone.mat.toml",
+         ToBytes("albedo=\"textures/stone_albedo.png\"\nnormal=\"textures/stone_normal.png\"\nroughness=\"textures/"
+                 "stone_rough.png\"\nmetallic=0.25\nbrightmap=\"textures/"
+                 "stone_glow.png\"\nalpha_mode=\"mask\"\nalpha_cutoff=0.4\n")},
+        {"assets/fonts/ui_r8.toml", ToBytes("kind=\"r8unorm\"\natlas=\"ui_r8.png\"\nwidth=1\nheight=1\nchannels=1\n")},
+        {"assets/fonts/ui_r8.png", png11},
+        {"assets/fonts/ui_msdf.toml", ToBytes("kind=\"msdf_rgb_linear\"\natlas=\"ui_msdf.png\"\nwidth=1\nheight="
+                                              "1\nchannels=3\npx_range=4.0\nem_size=32.0\n")},
+        {"assets/fonts/ui_msdf.png", png11},
+        {"assets/movies/intro.webm", ToBytes("WEBM_STUB")},
+        {"assets/overlays/hud.rml", ToBytes("<rml/>")},
+        {"assets/overlays/hud.rcss", ToBytes("body {}")},
+        {"assets/overlays/cross.rcss", ToBytes("p {}")},
+    });
+    auto tm = io::MakeMemoryMount({
+        {"assets/sprites/split.png", png42},
+        {"assets/sprites/split.meta.toml",
+         ToBytes("fps=10\nbrightmap=\"hero_glow.png\"\n[[frames]]\nx=0\ny=0\nw=2\nh=2\n")},
+        {"assets/overlays/hud.rml", ToBytes("<rml>top</rml>")},
+        {"assets/overlays/hud.rcss", ToBytes("body { color: white; }")},
+    });
+    REQUIRE((bm && tm));
+    SemanticVfs avfs;
+    (void)avfs.AddMount(*bm, 10, "pack.base");
+    (void)avfs.AddMount(*tm, 20, "pack.top");
+
+    const auto sp = LoadSemanticSprite(avfs, "hero");
+    REQUIRE((sp && sp->brightmap && sp->meta.frames.size() == 2u));
+    CHECK((sp->meta.fps == doctest::Approx(15.0f) && sp->meta.frames[0].u0 == doctest::Approx(0.0f) &&
+           sp->meta.frames[0].u1 == doctest::Approx(0.5f) && sp->meta.frames[1].u0 == doctest::Approx(0.5f) &&
+           sp->meta.frames[1].u1 == doctest::Approx(1.0f) && sp->meta.frames[1].pivot_x == doctest::Approx(0.5f)));
+    CHECK(LoadSemanticSprite(avfs, "split").error() == SemanticError::CrossMountEscape);
+    CHECK_FALSE(ParseSpriteMetaToml("fps=12\n[[frames]]\nx=3\ny=0\nw=2\nh=2\n", 4u, 2u).has_value());
+    CHECK_FALSE(ParseSpriteMetaToml("fps=-1\n[[frames]]\nx=0\ny=0\nw=1\nh=1\n", 4u, 2u).has_value());
+
+    const auto mat = LoadSemanticMaterial(avfs, "stone"), fmat = LoadSemanticMaterial(avfs, "missing_material");
+    CHECK((mat && mat->from_manifest && mat->albedo == "textures/stone_albedo.png" &&
+           mat->alpha_mode == MaterialAlphaMode::Mask && mat->metallic_factor == doctest::Approx(0.25f) && fmat &&
+           !fmat->from_manifest && fmat->alpha_mode == MaterialAlphaMode::Opaque));
+    CHECK((!ParseMaterialToml("alpha_mode=\"invalid\"\n") && !ParseMaterialToml("albedo=\"../escape.png\"\n")));
+
+    const auto r8 = LoadSemanticFontMeta(avfs, "ui_r8.toml"), msdf = LoadSemanticFontMeta(avfs, "ui_msdf.toml");
+    CHECK((r8 && r8->kind == FontAtlasKind::ScalarCoverageR8 && r8->channels == 1u && msdf &&
+           msdf->kind == FontAtlasKind::MsdfRgbLinear && msdf->channels == 3u && msdf->linear_color &&
+           msdf->px_range == doctest::Approx(4.0f)));
+    for (const StrView bad : {"kind=\"msdf\"\nsrgb=true\npx_range=4.0\n", "kind=\"msdf\"\nchannels=1\npx_range=4.0\n",
+                              "kind=\"msdf\"\nchannels=3\n"})
+        CHECK_FALSE(ParseFontAtlasMetaToml(bad).has_value());
+
+    CHECK(avfs.Resolve(SemanticNamespace::Movies, "intro", {.av1_capable = true})->path == "assets/movies/intro.webm");
+    CHECK(avfs.Resolve(SemanticNamespace::Movies, "intro", {.av1_capable = false}).error() ==
+          SemanticError::UnsupportedCapability);
+
+    const auto hud = avfs.Resolve(SemanticNamespace::Overlays, "hud.rml");
+    REQUIRE((hud && hud->pack_id == "pack.top"));
+    CHECK(avfs.ResolveConfinedOverlayAsset(*hud, "hud.rcss", SemanticNamespace::Overlays)->pack_id == "pack.top");
+    CHECK(avfs.ResolveConfinedOverlayAsset(*hud, "cross.rcss", SemanticNamespace::Overlays).error() ==
+          SemanticError::CrossMountEscape);
+    CHECK(avfs.ResolveConfinedOverlayAsset(*hud, "assets/fonts/ui_r8.png", SemanticNamespace::Fonts).error() ==
+          SemanticError::CrossMountEscape);
+    CHECK_FALSE(avfs.ResolveConfinedOverlayAsset(*hud, "../fonts/ui_r8.png", SemanticNamespace::Fonts).has_value());
+
+    // cgltf static GLB + URI confinement.
+    const auto parsed = ParseStaticGlb(MakeTriangleGlb());
+    REQUIRE((parsed && parsed->vertices.size() == 3u && parsed->indices == std::vector<u32>{0u, 1u, 2u}));
+    CHECK((parsed->vertices[1].position.x == doctest::Approx(1.0f) &&
+           parsed->vertices[1].uv.x == doctest::Approx(1.0f) && parsed->vertices[2].color.b == doctest::Approx(1.0f) &&
+           parsed->vertices[0].normal.z == doctest::Approx(1.0f)));
+
+    const auto bin = MakeTriangleBin();
+    auto gm_base = io::MakeMemoryMount(
+        {{"assets/models/crate/crate.gltf", ToBytes(MakeTriangleGltfJson("crate.bin", "crate.png"))},
+         {"assets/models/crate/crate.bin", bin},
+         {"assets/models/crate/crate.png", png11},
+         {"assets/models/cross/mesh.bin", bin}});
+    auto gm_top = io::MakeMemoryMount(
+        {{"assets/models/cross/mesh.gltf", ToBytes(MakeTriangleGltfJson("mesh.bin", {}))},
+         {"assets/models/escape_dotdot.gltf", ToBytes(MakeTriangleGltfJson("../crate/crate.bin", {}))},
+         {"assets/models/escape_abs.gltf", ToBytes(MakeTriangleGltfJson("/etc/passwd", {}))},
+         {"assets/models/escape_data.gltf",
+          ToBytes(MakeTriangleGltfJson("data:application/octet-stream;base64,AAAA", {}))},
+         {"assets/models/escape_http.gltf", ToBytes(MakeTriangleGltfJson("http://example.invalid/a.bin", {}))},
+         {"assets/models/escape_img.gltf", ToBytes(MakeTriangleGltfJson("ok.bin", "https://example.invalid/x.png"))},
+         {"assets/models/ok.bin", bin}});
+    REQUIRE((gm_base && gm_top));
+    SemanticVfs mvfs;
+    (void)mvfs.AddMount(*gm_base, 10, "pack.base");
+    (void)mvfs.AddMount(*gm_top, 20, "pack.top");
+    const auto crate = LoadSemanticModel(mvfs, "crate/crate");
+    CHECK((crate && crate->vertices.size() == 3u &&
+           crate->image_paths == std::vector<Str>{"assets/models/crate/crate.png"}));
+    for (const StrView bad : {"cross/mesh", "escape_dotdot", "escape_abs", "escape_data", "escape_http", "escape_img"})
+        CHECK(LoadSemanticModel(mvfs, bad).error() == SemanticError::CrossMountEscape);
+}
 
 } // namespace

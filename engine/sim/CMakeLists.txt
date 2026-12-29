@@ -103,9 +103,7 @@ if(BUILD_TESTING)
 		SOURCES
 			tests/events_scheduler.cpp
 			tests/luau_mod_test.cpp
-			tests/luau_extensibility_test.cpp
 			tests/mod_config_test.cpp
-			tests/rules_scaling_test.cpp
 			tests/snapshot_rewind_test.cpp
 			tests/system_layers_test.cpp
 			tests/physics_test.cpp
@@ -116,8 +114,10 @@ if(BUILD_TESTING)
 	engine_enable_pch(engine_sim_tests)
 
 	# Strictly flat C ABI game modules: zero link dependency on libengine_sim or libengine_core.
-	engine_library(test_module_v1 TYPE SHARED SOURCES tests/test_module_v1.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
-	engine_library(test_module_v2 TYPE SHARED SOURCES tests/test_module_v2.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
+	engine_library(test_module_v1 TYPE SHARED SOURCES tests/test_module.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
+	target_compile_definitions(test_module_v1 PRIVATE TEST_MODULE_REV=1)
+	engine_library(test_module_v2 TYPE SHARED SOURCES tests/test_module.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
+	target_compile_definitions(test_module_v2 PRIVATE TEST_MODULE_REV=2)
 	engine_library(test_module_bad_abi TYPE SHARED SOURCES tests/test_module_bad_abi.cpp PRIVATE_LIBS engine::game_abi engine::scalars)
 	foreach(_mod IN ITEMS test_module_v1 test_module_v2 test_module_bad_abi)
 		set_target_properties(${_mod} PROPERTIES
