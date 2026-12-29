@@ -1,4 +1,4 @@
-<rml>
+<template name="toast_stack" content="component-toast-stack">
 <head>
     <title>Toast Stack Component</title>
     <link type="text/rcss" href="../styles/tokens.rcss" />
@@ -14,4 +14,4 @@
         </div>
     </div>
 </body>
-</rml>
+</template>

@@ -1132,7 +1132,7 @@ TEST_CASE("foundation_host_zip_mount") {
 
         constexpr u64 kMovie = u64{70} * core::kBytesPerMiB;
         auto movie_src = std::make_shared<SyntheticStoreZipSource>("assets/movies/intro.webm", kMovie, 0xA5u);
-        CHECK(io::MakeZipMount(movie_src) == std::unexpected(VfsError::TooLarge));
+        CHECK(io::MakeZipMount(movie_src).has_value());
         auto mm = io::MakeZipMount(movie_src, io::ZipLimits::MovieCapable());
         REQUIRE(mm);
         CHECK((*mm)->Stat("assets/movies/intro.webm")->size == kMovie);

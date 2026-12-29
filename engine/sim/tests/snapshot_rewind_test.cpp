@@ -1,3 +1,4 @@
+#include <engine/core/jobs/jobs.hpp>
 #include <engine/core/random/rng.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/identity.hpp>
@@ -261,10 +262,10 @@ TEST_CASE("sim::CanonicalInputFrame & RewindBuffer: quantization, round-trip, an
     f.cam_yaw = 1024;
     f.cam_pitch = -512;
     f.repeat_phase = 2u;
-    for (u32 i = 0u; i < CanonicalInputFrame::kMaxGuiActions; ++i) {
+    for (u32 i = 0u; i < 32u; ++i) {
         CHECK(f.PushGuiAction({1000u + i, 1u + (i % 3u), static_cast<i32>(i * 10u), i}));
     }
-    CHECK_FALSE(f.PushGuiAction({.element_id = 9999u}));
+    CHECK(f.GuiActions().size() == 32u);
     std::vector<byte> enc{};
     EncodeInputFrame(f, enc);
     CanonicalInputFrame dec{};
@@ -538,6 +539,47 @@ TEST_CASE(
     REQUIRE(pie.PlayStore()->SetProperty(actor, kPropSpeed, 42.0));
     CHECK(pie.Stop() < 10.0);
     CHECK(std::get<f64>(*edit_store.ResolveProperty(actor, kPropSpeed)) == doctest::Approx(5.0));
+}
+
+TEST_CASE("sim::RewindBuffer: async zstd compression via core::JobSystem and double-buffered staging") {
+    core::JobSystem jobs{2u};
+    RewindBuffer rb({.capacity = 32u, .compression_level = -2, .job_system = &jobs});
+    CHECK(rb.JobSystem() == &jobs);
+
+    // Non-blocking TryPushBytes enqueues into double-buffered staging; FlushPending commits in exact order.
+    usize accepted = 0u;
+    for (u64 t = 1u; t <= 16u; ++t) {
+        const RewindStatePod s{static_cast<f32>(t) * 5.0f, t};
+        if (rb.TryPushBytes(t, 1u, {reinterpret_cast<const byte*>(&s), sizeof(s)})) {
+            ++accepted;
+        }
+    }
+    CHECK(accepted >= 2u);
+    rb.FlushPending();
+    CHECK((rb.PendingCount() == 0u && rb.Size() == accepted && rb.TotalCompressedBytes() > 0u));
+
+    // Blocking PushBytes with JobSystem* waits only when both staging slots are busy and preserves every tick.
+    rb.Clear();
+    for (u64 t = 1u; t <= 12u; ++t) {
+        const RewindStatePod s{static_cast<f32>(t) * 2.0f, t};
+        REQUIRE(rb.PushBytes(t, 3u, {reinterpret_cast<const byte*>(&s), sizeof(s)}));
+    }
+    u32 schema = 0u;
+    std::vector<byte> raw{};
+    REQUIRE(rb.RestoreBytes(7u, schema, raw));
+    REQUIRE((schema == 3u && raw.size() == sizeof(RewindStatePod)));
+    RewindStatePod out{};
+    std::memcpy(&out, raw.data(), sizeof(out));
+    CHECK((out.tick == 7u && out.x == doctest::Approx(14.0f) && rb.Size() == 7u));
+
+    // Clear() invalidates in-flight async compressions without resurrecting stale ticks.
+    for (u64 t = 100u; t <= 104u; ++t) {
+        const RewindStatePod s{static_cast<f32>(t), t};
+        (void)rb.TryPushBytes(t, 1u, {reinterpret_cast<const byte*>(&s), sizeof(s)});
+    }
+    rb.Clear();
+    rb.FlushPending();
+    CHECK((rb.Empty() && rb.TotalCompressedBytes() == 0u));
 }
 
 } // namespace

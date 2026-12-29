@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 namespace client {
@@ -85,24 +86,91 @@ void Client::HandleHostCommands(Command& cmd) {
     if (cmd.input.held_mask & InputKeyEscape) cmd.input.held_mask |= InputKeyCancel;
 }
 
-void Client::RenderOverlay() {
-    if (!m_present.overlay_host) return;
-    if (!ShouldRenderOverlayHost(m_present.overlay_host->IsInitialized(), m_present.overlay_host->HasActiveDocument(),
-                                 m_present.media.PlayingMovie(),
-                                 m_sim.bridge.perf.vanilla_mode || m_sim.options.vanilla)) {
+bool Client::OverlayEnabled() const noexcept {
+    const auto* host = m_present.overlay_host.get();
+    const bool widgets = !m_present.widgets.empty();
+    const bool native = m_sim.options.vanilla || m_sim.bridge.perf.vanilla_mode || m_sim.options.preset == "classic";
+    return ShouldRenderOverlayHost(widgets || (host && host->IsInitialized()),
+                                   widgets || (host && host->HasActiveDocument()), m_present.media.PlayingMovie(),
+                                   native);
+}
+
+u32 Client::ActiveReplacedUiScreensMask() const noexcept {
+    if (!OverlayEnabled()) return 0u;
+    u32 mask = m_present.overlay_host ? m_present.overlay_host->ReplacedScreensMask() : 0u;
+    if (!m_present.widgets.empty()) mask |= std::to_underlying(UiScreenBit::ModWidgets);
+    return mask;
+}
+
+void Client::ProjectModGuiTree(const sim::ModGuiTree& tree) {
+    auto& widgets = m_present.widgets;
+    widgets.clear();
+    widgets.reserve(tree.NodeCount());
+    auto& pending = m_present.widget_nodes;
+    pending.clear();
+    pending.reserve(tree.NodeCount());
+    for (const auto anchor :
+         {ModGuiAnchor::Top, ModGuiAnchor::Left, ModGuiAnchor::Center, ModGuiAnchor::Right, ModGuiAnchor::Screen}) {
+        if (const auto* root = tree.Find(ModGuiTree::RootId(anchor))) pending.append_range(root->children);
+    }
+    for (usize index = 0; index < pending.size(); ++index) {
+        const auto* node = tree.Find(pending[index]);
+        if (!node || !node->visible) continue;
+        pending.append_range(node->children);
+        widgets.push_back({.id = IntToStr(node->id),
+                           .parent_id = ModGuiTree::IsRootId(node->parent_id) ? Str{} : IntToStr(node->parent_id),
+                           .owner_pack = node->owner_mod,
+                           .generation = node->reload_generation,
+                           .kind = static_cast<ui::ModWidgetKind>(node->type),
+                           .caption = node->caption,
+                           .value = node->value,
+                           .min_value = node->min_value,
+                           .max_value = node->max_value,
+                           .enabled = node->enabled});
+    }
+    if (widgets.empty()) m_present.mod_gui.Clear(&m_present.overlays);
+}
+
+void Client::RenderModWidgets() {
+    if (m_present.widgets.empty()) return;
+    if (m_present.overlay_host &&
+        (m_present.overlay_host->ReplacedScreensMask() & std::to_underlying(UiScreenBit::ModWidgets)) != 0u) {
+        m_present.mod_gui.Clear(&m_present.overlays);
         return;
     }
-    const i32 width = static_cast<i32>(m_session.window_size.x);
-    const i32 height = static_cast<i32>(m_session.window_size.y);
-    if (m_present.overlay_viewport != m_session.window_size) {
-        m_present.overlay_host->Resize(width, height);
-        m_present.overlay_viewport = m_session.window_size;
+    const auto& spaces = m_present.spaces;
+    const auto size = spaces.client_res;
+    ArenaScope scope{m_core.memory.FrameBuffers().Current()};
+    ArenaUIDrawList list{scope.Arena(), std::numeric_limits<usize>::max()};
+    m_present.mod_gui.LayoutAndRender(m_present.widgets, size.x, size.y, m_present.overlays, list);
+    auto& frame = m_sim.bridge.frame;
+    for (const auto& q : list.Quads()) {
+        frame.quads.push_back({.x = q.rect.x / size.x,
+                               .y = q.rect.y / size.y,
+                               .w = q.rect.w / size.x,
+                               .h = q.rect.h / size.y,
+                               .rgba = q.rgba,
+                               .layer = q.layer});
+    }
+    for (const auto& label : list.Labels()) {
+        const f32 height = label.font_scale * spaces.body_font_px / spaces.dp_ratio;
+        frame.labels.push_back({label.rect.x / size.x, (label.rect.y + (label.rect.h - height) * 0.5f) / size.y,
+                                height / size.y, Str{label.text}, label.rgba, label.layer});
+    }
+}
+
+void Client::RenderOverlay(bool interpolated) {
+    if (!OverlayEnabled()) return;
+    RenderModWidgets();
+    auto* host = m_present.overlay_host.get();
+    if (!host || !host->HasActiveDocument()) return;
+    const auto platform = m_present.spaces.platform_res;
+    if (!interpolated) {
+        host->AdvanceClock(m_session.tick_seconds);
         m_present.overlay_frame.InvalidateCache();
     }
-    m_present.overlay_host->AdvanceClock(m_session.tick_seconds);
-    m_present.overlay_host->UpdateAndRender(m_present.overlay_frame);
-    m_present.overlay_frame.cached_has_focus = m_present.window.HasFocus();
-    EmitOverlayFrameQuads(m_present.overlay_frame, width, height, kDefaultOverlayLayer, m_sim.bridge.frame);
+    (void)EmitOverlayFrame(*host, m_present.overlay_frame, static_cast<i32>(platform.x), static_cast<i32>(platform.y),
+                           m_present.window.HasFocus(), kDefaultOverlayLayer, m_sim.bridge.frame);
 }
 
 void Client::PresentFrame(const Command& cmd, bool extract_game, bool take_screenshot, cstr error_msg) {

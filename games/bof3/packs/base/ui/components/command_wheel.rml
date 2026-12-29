@@ -1,4 +1,4 @@
-<rml>
+<template name="command_wheel" content="component-command-wheel">
 <head>
     <title>Command Wheel Component</title>
     <link type="text/rcss" href="../styles/tokens.rcss" />
@@ -13,4 +13,4 @@
         <button id="cmd-defend" class="ui-touch-target" nav-up="cmd-gene" nav-down="cmd-attack" nav-left="cmd-ability" nav-right="cmd-item">Defend</button>
     </div>
 </body>
-</rml>
+</template>

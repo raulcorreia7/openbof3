@@ -217,7 +217,7 @@ constexpr std::array<StrView, 5> kPresets = {"classic", "balanced", "hd2d", "han
 constexpr std::array<StrView, 3> kVsyncModes = {"adaptive", "on", "off"};
 constexpr std::array<StrView, 2> kUiBackends = {"overlay", "document"};
 
-constexpr std::array<ValueFlagSpec, 36> kValueFlags = {{
+constexpr std::array<ValueFlagSpec, 38> kValueFlags = {{
     {"--aspect", [](StrView, const char* v, Options& o) { o.display.aspect_mode = ParseAspectMode(v); }},
     {"--widescreen",
      [](StrView f, const char* v, Options& o) { o.display.aspect_mode = ParseWidescreenMode(RequireNonEmpty(v, f)); }},
@@ -254,6 +254,8 @@ constexpr std::array<ValueFlagSpec, 36> kValueFlags = {{
          o.ui_backend = ValidateChoice(f, v, kUiBackends, "expected --ui-backend overlay or document");
      }},
     {"--disc", [](StrView, const char* v, Options& o) { o.disc = v; }},
+    {"--disc-url", [](StrView f, const char* v, Options& o) { o.disc_url = RequireNonEmpty(v, f); }},
+    {"--vfs-url", [](StrView f, const char* v, Options& o) { o.vfs_url = RequireNonEmpty(v, f); }},
     {"--source", [](StrView, const char* v, Options& o) { o.disc = v; }},
     {"--config",
      [](StrView, const char* v, Options& o) {
@@ -335,7 +337,16 @@ bool ParseCliArg(int& i, int argc, char** argv, bool& end_of_flags, Options& opt
 }
 
 void ValidateLaunchMode(const Options& opts) {
+    const bool remote = !opts.disc_url.empty() || !opts.vfs_url.empty();
+    for (const StrView url : {StrView{opts.disc_url}, StrView{opts.vfs_url}}) {
+        if (!url.empty() &&
+            (!url.starts_with("http://") || url == "http://" || url.find_first_of("?#") != StrView::npos))
+            throw std::invalid_argument("remote mounts require an http://host[:port] base URL");
+    }
+    if (!opts.disc_url.empty() && !opts.disc.empty())
+        throw std::invalid_argument("--disc-url cannot be combined with a local disc");
     if (!opts.cook_pack.empty()) {
+        if (remote) throw std::invalid_argument("--cook-pack requires local sources");
         if (opts.disc.empty()) throw std::invalid_argument("--cook-pack requires --disc PATH");
         if (opts.adapter.empty()) throw std::invalid_argument("--cook-pack requires --adapter FILE");
         return;
@@ -348,11 +359,11 @@ void ValidateLaunchMode(const Options& opts) {
         if (!opts.movie.empty()) throw std::invalid_argument("--standalone is incompatible with --movie");
         return;
     }
-    if (!opts.packs.empty() && opts.disc.empty()) {
+    if ((!opts.packs.empty() || remote) && opts.disc.empty()) {
         if (opts.game.empty())
             throw std::invalid_argument("game module is required: pass --game FILE (no default game was configured)");
         if (!opts.movie.empty() && opts.movie == "disc")
-            throw std::invalid_argument("--pack without --disc cannot use --movie disc");
+            throw std::invalid_argument("--movie disc requires a local disc");
         return;
     }
     if (opts.disc.empty())
@@ -368,7 +379,7 @@ void ValidateLaunchMode(const Options& opts) {
 void FinalizeOptions(Options& opts, StrView argv0) {
     if (!opts.game_explicit) opts.game = ResolveDefaultModulePath(DEFAULT_GAME_PATH, argv0);
     if (!opts.adapter_explicit) opts.adapter = ResolveDefaultModulePath(DEFAULT_ADAPTER_PATH, argv0);
-    if (!opts.standalone && opts.disc.empty() && opts.packs.empty()) {
+    if (!opts.standalone && opts.disc.empty() && opts.disc_url.empty() && opts.vfs_url.empty() && opts.packs.empty()) {
         if (const char* env_disc = std::getenv("ENGINE_DISC"); env_disc != nullptr && *env_disc != '\0') {
             opts.disc = env_disc;
         }

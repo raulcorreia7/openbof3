@@ -8,6 +8,7 @@
 
 #include <array>
 #include <type_traits>
+#include <vector>
 
 namespace client {
 
@@ -28,9 +29,8 @@ using core::Vec3;
 
 inline constexpr usize kImpactPulseSlotCount = 4u;
 inline constexpr usize kMaxLocalLightSlots = 16u;
-inline constexpr usize kMaxShadowCasterSlots = 32u;
-inline constexpr usize kMaxActiveCombatAuras = 6u;
-inline constexpr usize kMaxPerSideCombatAuras = 3u;
+inline constexpr usize kInitialShadowCasterReserve = 32u;
+inline constexpr usize kDefaultCombatAuraSlots = 6u;
 inline constexpr usize kCombatMotifCount = 25u;
 inline constexpr usize kTransformPaletteCount = 26u;
 inline constexpr usize kStatBuffPaletteCount = 4u;
@@ -393,6 +393,7 @@ struct VisualDispatchResult {
 [[nodiscard]] ActorAuraSignature ResolveActorAuraSignature(const ActorAuraInput& actor) noexcept;
 [[nodiscard]] usize SelectTopCombatAuras(Span<const CombatAuraCandidate> candidates,
                                          MutSpan<CombatAuraCandidate> out_slots) noexcept;
+[[nodiscard]] std::vector<CombatAuraCandidate> SelectRankedCombatAuras(Span<const CombatAuraCandidate> candidates);
 [[nodiscard]] FilteredRumble FilterRumbleOutput(const FeedbackGatePolicy& policy, FeedbackCategory category,
                                                 f32 low_freq, f32 high_freq, u32 duration_ms) noexcept;
 
@@ -760,13 +761,12 @@ private:
     usize m_active_pulse_count = 0u;
     std::array<LocalLightSlot, kMaxLocalLightSlots> m_local_lights{};
     usize m_local_light_count = 0u;
-    std::array<ShadowCasterDesc, kMaxShadowCasterSlots> m_shadow_casters{};
+    std::vector<ShadowCasterDesc> m_shadow_casters{};
     usize m_shadow_caster_count = 0u;
     u32 m_next_impulse_id = 1u;
     u64 m_last_event_seq = 0u;
 };
 
-static_assert(std::is_trivially_destructible_v<VisualFxSystem>, "VisualFxSystem must own zero heap allocations");
 static_assert(std::is_trivially_destructible_v<FlashSafetyGovernor>,
               "FlashSafetyGovernor must own zero heap allocations");
 static_assert(std::is_trivially_destructible_v<KinestheticsState>, "KinestheticsState must own zero heap allocations");

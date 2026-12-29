@@ -1,4 +1,4 @@
-<rml>
+<template name="confirm_modal" content="component-confirm-modal">
 <head>
     <title>Confirm Modal Component</title>
     <link type="text/rcss" href="../styles/tokens.rcss" />
@@ -14,4 +14,4 @@
         </div>
     </div>
 </body>
-</rml>
+</template>

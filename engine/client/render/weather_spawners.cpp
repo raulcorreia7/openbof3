@@ -152,14 +152,72 @@ void WeatherParticlePool::SpawnAmbient(const WeatherConfig& cfg) noexcept {
 }
 
 void WeatherParticlePool::StepSpawner(const WeatherConfig& cfg, f32 dt) noexcept {
+    if (m_vanilla_disabled || dt <= 0.0f) return;
     const f32 rate = SpawnRateFor(cfg);
-    if (rate <= 0.0f) return;
-    m_spawn_accum += rate * dt;
-    while (m_spawn_accum >= 1.0f && m_count < kMaxWeatherParticles) {
-        m_spawn_accum -= 1.0f;
-        SpawnAmbient(cfg);
+    if (rate > 0.0f) {
+        m_spawn_accum += rate * dt;
+        while (m_spawn_accum >= 1.0f) {
+            m_spawn_accum -= 1.0f;
+            SpawnAmbient(cfg);
+        }
     }
-    if (m_count >= kMaxWeatherParticles) m_spawn_accum = 0.0f;
+
+    const f32 derived_gust = cfg.gust_strength > 0.0f
+                                 ? cfg.gust_strength
+                                 : ((cfg.enabled && cfg.intensity > 0.0f)
+                                        ? std::clamp(std::abs(cfg.wind_x) + cfg.intensity * 0.35f, 0.0f, 1.0f)
+                                        : 0.0f);
+    if (derived_gust <= 0.0f) return;
+    const WindWispParams wisp =
+        ResolveWindWispParams(derived_gust, cfg.indoor_or_menu, m_vanilla_disabled, cfg.reduced_motion);
+    if (!wisp.active || wisp.wisp_alpha <= 0.0f) return;
+
+    constexpr f32 kBaseWindWispRate = 4.0f;
+    constexpr f32 kGustWindWispRate = 8.0f;
+    constexpr f32 kMoteSpawnChance = 0.35f;
+    constexpr Vec3 kWispTint{0.93f, 0.96f, 1.0f};
+    constexpr Vec3 kMoteTint{0.98f, 0.94f, 0.84f};
+    const f32 wisp_rate = kBaseWindWispRate + kGustWindWispRate * std::clamp(derived_gust, 0.0f, 1.0f);
+    m_wind_spawn_accum += wisp_rate * dt;
+    while (m_wind_spawn_accum >= 1.0f) {
+        m_wind_spawn_accum -= 1.0f;
+        const bool spawn_mote = NextFloat01() < kMoteSpawnChance;
+        const ParticleLayer layer =
+            NextFloat01() < kFrontLayerChance ? ParticleLayer::EffectFront : ParticleLayer::Effect;
+        const f32 vx = wisp.flow_speed > 0.0f ? (wisp.flow_speed * NextRange(0.75f, 1.25f) + cfg.wind_x * 0.5f) : 0.0f;
+        const f32 vy = wisp.flow_speed > 0.0f ? NextRange(-0.025f, 0.025f) : 0.0f;
+        if (spawn_mote) {
+            const f32 sz = NextRange(wisp.mote_min_px, wisp.mote_max_px);
+            PushParticle(ParticleInit{
+                .kind = ParticleKind::DesertSand,
+                .layer = layer,
+                .px = NextRange(0.02f, 0.98f),
+                .py = NextRange(0.06f, 0.92f),
+                .vx = vx * 0.25f,
+                .vy = vy * 0.5f,
+                .sx = sz,
+                .sy = sz,
+                .life_sec = NextRange(2.4f, 4.4f),
+                .start_rgb = kMoteTint,
+                .alpha = wisp.mote_alpha,
+            });
+        } else {
+            PushParticle(ParticleInit{
+                .kind = ParticleKind::WindWisp,
+                .layer = layer,
+                .px = wisp.flow_speed > 0.0f ? NextRange(-0.08f, 0.35f) : NextRange(0.05f, 0.95f),
+                .py = NextRange(0.08f, 0.90f),
+                .vx = vx,
+                .vy = vy,
+                .sx = NextRange(18.0f, 30.0f),
+                .sy = NextRange(2.2f, 3.8f),
+                .life_sec = NextRange(1.2f, 2.2f),
+                .start_rgb = kWispTint,
+                .alpha = wisp.wisp_alpha,
+                .flags = wisp.flow_speed > 0.0f ? weather::kParticleFlagVelocityAligned : u8{0u},
+            });
+        }
+    }
 }
 
 WindWispParams ResolveWindWispParams(f32 gust_strength, bool indoor_or_menu, bool vanilla,

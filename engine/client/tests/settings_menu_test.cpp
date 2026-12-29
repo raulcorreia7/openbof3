@@ -654,11 +654,24 @@ ui_scale_y = 10
            post.hdr_paper_white_nits == doctest::Approx(240.0f) && post.cas.enabled &&
            post.cas.sharpness == doctest::Approx(0.40f)));
 
-    // Smart Occlusion Reveal: BacklitRim default keeps foreground walls ~90% solid.
+    // Smart Occlusion Reveal: verify all 8 modes (0..7) resolve distinct/valid wall opacity and rim parameters.
     const auto rim = client::ResolveOcclusionRevealParams(client::OcclusionRevealMode::BacklitRim, 70, 50);
     CHECK((rim.wall_opacity >= 0.88f && rim.wall_opacity <= 0.92f && rim.rim_intensity == doctest::Approx(0.70f)));
     const auto off = client::ResolveOcclusionRevealParams(client::OcclusionRevealMode::Off, 70, 50);
     CHECK((off.wall_opacity == doctest::Approx(1.0f) && off.rim_intensity == 0.0f));
+    for (u8 m = 1u; m <= 7u; ++m) {
+        const auto p = client::ResolveOcclusionRevealParams(static_cast<client::OcclusionRevealMode>(m), 80, 60);
+        CHECK((p.mode == static_cast<client::OcclusionRevealMode>(m) && p.wall_opacity > 0.50f &&
+               p.wall_opacity < 1.0f && p.rim_intensity == doctest::Approx(0.80f) &&
+               p.edge_softness == doctest::Approx(0.60f)));
+        VideoSettings vm = v;
+        vm.occlusion_reveal = static_cast<i32>(m);
+        vm.occlusion_reveal_strength = 80;
+        vm.occlusion_reveal_softness = 60;
+        const client::Hd2dPostConfig pm = client::BuildHd2dPostConfigFromSettings(vm);
+        CHECK((pm.occlusion_reveal == m && pm.occlusion_reveal_strength == doctest::Approx(0.80f) &&
+               pm.occlusion_reveal_softness == doctest::Approx(0.60f)));
+    }
 
     // Preset pass count invariant for zero_frame_alloc_test.
     const client::Hd2dPostConfig balanced = client::MakeHd2dPostPreset(client::Hd2dPresetId::Hd2dBalanced);

@@ -557,10 +557,7 @@ TEST_CASE("shader_library: embedded modules, dev > vfs > embedded precedence, an
 }
 
 TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, culling, pulses, Oklab, and weather TOML") {
-    static_assert(std::is_trivially_destructible_v<WeatherParticlePool>);
-    static_assert(std::is_trivially_destructible_v<VisualFxSystem>);
-
-    // 1. All 25 combat motifs + 3 local lights + 6 shadow casters into Scene::AppendFxGeometry.
+    // 1. All 25 combat motifs + unbounded local lights + >32 shadow casters into Scene::AppendFxGeometry.
     WeatherParticlePool pool;
     pool.Seed(99u);
     VisualFxSystem fx;
@@ -589,7 +586,8 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
                                    .intensity = 0.25f + 0.1f * static_cast<f32>(i),
                                    .source_id = i + 1u,
                                    .active = true}));
-    for (u32 i = 0; i < kMaxShadowCasterSlots; ++i)
+    constexpr u32 kShadowTestCount = 40u;
+    for (u32 i = 0; i < kShadowTestCount; ++i)
         CHECK(fx.SubmitShadowCaster({.anchor_pos = {30.0f * static_cast<f32>(i + 1u), 120, 0},
                                      .foot_pos = {30.0f * static_cast<f32>(i + 1u), 128, 0},
                                      .radius = 12,
@@ -600,12 +598,12 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
     pool.Step(0.05f, WeatherPreset::Clear);
     Scene fx_scene;
     fx_scene.AppendFxGeometry(fx, pool, {320u, 240u});
-    CHECK((fx.ActiveLocalLightCount() == kMaxLocalLightSlots && fx.ActiveShadowCasterCount() == kMaxShadowCasterSlots &&
-           fx_scene.local_lights.count == kSceneMaxLocalLights &&
-           fx_scene.quad_vertices.size() >= kMaxShadowCasterSlots * kQuadVertexCount && !fx_scene.batches.empty()));
+    CHECK((fx.ActiveLocalLightCount() == kMaxLocalLightSlots && fx.ActiveShadowCasterCount() == kShadowTestCount &&
+           fx_scene.local_lights.count >= kMaxLocalLightSlots &&
+           fx_scene.quad_vertices.size() >= kShadowTestCount * kQuadVertexCount && !fx_scene.batches.empty()));
 
-    // 2. Zero-alloc noexcept steady-state step + depth-ordered layers + top-8 brightest lights.
-    std::array<WeatherParticleVertex, kMaxWeatherParticles * kVerticesPerWeatherParticle> verts{};
+    // 2. Growable noexcept steady-state step + depth-ordered layers + top-12 brightest lights.
+    std::vector<WeatherParticleVertex> verts(kInitialWeatherParticleCapacity * 2u * kVerticesPerWeatherParticle);
     std::array<ParticleLight, kMaxWeatherParticleLights> lights{};
     static_assert(noexcept(pool.Step(0.016f, WeatherPreset::Embers)) && noexcept(pool.Emit(ParticleEmitParams{})) &&
                   noexcept(pool.FillParticleVertices(verts, 426.0f, 240.0f)) &&
@@ -637,7 +635,9 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
         }
         pool.Step(1.0f / 60.0f, WeatherPreset::Embers, 1.0f);
         fx.Step(1.0f / 60.0f);
-        CHECK(pool.ActiveCount() <= kMaxWeatherParticles);
+        if (verts.size() < pool.ActiveCount() * kVerticesPerWeatherParticle) {
+            verts.resize(pool.ActiveCount() * kVerticesPerWeatherParticle);
+        }
         const usize vc = pool.FillParticleVertices(verts, 426.0f, 240.0f);
         const usize lc = pool.FillParticleLights(lights, 426.0f);
         CHECK(((vc % kVerticesPerWeatherParticle) == 0u && lc <= kMaxWeatherParticleLights));
@@ -1278,7 +1278,7 @@ TEST_CASE("renderer: radiance_cascades_wall_occlusion_tonemap_semantics_and_prec
 TEST_CASE("shadows_v130: overhead smoothness, secondary ramp, temporal smoother, 16 lights, atlas, and wing reveal") {
     static_assert(kMaxUnifiedLocalLights == 16u);
     static_assert(kMaxWeatherParticleLights == 12u);
-    static_assert(sizeof(UnifiedSceneHdUniforms) == 640u);
+    static_assert(sizeof(UnifiedSceneHdUniforms) == 704u);
     static_assert(std::is_trivially_destructible_v<ShadowTemporalSmoother>);
     static_assert(std::is_trivially_destructible_v<WidescreenWingRevealTracker>);
 
@@ -1523,6 +1523,7 @@ TEST_CASE("shadows_v130: overhead smoothness, secondary ramp, temporal smoother,
         REQUIRE(pscene.quad_vertices.size() >= kQuadVertexCount);
         const u32 star_cell = ResolveParticleAtlasCell(ParticleKind::StarGlimmer);
         CHECK(star_cell == 2u);
+        CHECK(ResolveParticleAtlasCell(ParticleKind::WindWisp) == 8u);
         CHECK(pscene.quad_vertices[0].texel.x >= static_cast<f32>(star_cell * kParticleAtlasCellSize));
         CHECK(pscene.quad_vertices[1].texel.x <= static_cast<f32>((star_cell + 1u) * kParticleAtlasCellSize));
     }
@@ -1675,6 +1676,190 @@ TEST_CASE("shadows_v130: overhead smoothness, secondary ramp, temporal smoother,
         CHECK(reduced_scene.quad_vertices[4].color.x == doctest::Approx(0.18f));
         CHECK(reduced_scene.quad_vertices[8].color.x == doctest::Approx(1.0f));
     }
+}
+
+TEST_CASE("renderer: live compare_split, occlusion_reveal 0..7, continuity, alive_world_cue, and sprite_extensions") {
+    // 1. Unbounded display extent when max_texture_dim=0 vs proportional clamp to driver max_texture_dim.
+    DisplayInput huge_in{};
+    huge_in.drawable_width = huge_in.logical_width = 1280;
+    huge_in.drawable_height = huge_in.logical_height = 720;
+    DisplayConfig huge_cfg{};
+    huge_cfg.internal_res = InternalResolution{0u, 12000u, 6000u};
+    const ViewportPlan unclamped_plan = ResolveViewportPlan(huge_in, huge_cfg, true, 0u);
+    const ViewportPlan clamped_plan = ResolveViewportPlan(huge_in, huge_cfg, true, 8192u);
+    CHECK((unclamped_plan.render_extent == UVec2{12000u, 6000u} && clamped_plan.render_extent == UVec2{8192u, 4096u}));
+
+    // 2. Live Renderer paths: SetCompareSplit, OcclusionReveal 0..7 + DrawMeta, ContinuityController, AliveWorldCue,
+    // and SpriteExtensionRegistry::ResolveComposition.
+    Renderer r;
+    if (!r.Open(nullptr, nullptr, PresentationFilter::Nearest)) return;
+    if (r.Caps().is_software_rasterizer || !rhi::HasHdrTargetSupport(r.Caps()) || !r.Caps().supports_depth_mrt) return;
+
+    CHECK(r.CompareSplit() == doctest::Approx(0.0f));
+    r.SetCompareSplit(0.50f);
+    CHECK(r.CompareSplit() == doctest::Approx(0.50f));
+    r.SetCompareSplit(std::numeric_limits<f32>::quiet_NaN());
+    CHECK(r.CompareSplit() == doctest::Approx(0.0f));
+
+    constexpr u32 kW = 160u;
+    constexpr u32 kH = 120u;
+    const fixtures::TemporaryDirectory tmp;
+    const auto render_img = [&](const RenderFrameOutput& f, StrView name) -> DecodedImage {
+        const auto png_path = tmp.Path() / Str{name};
+        const Str path_utf8 = PathToUtf8(png_path);
+        REQUIRE(r.Draw(f, kW, kH, path_utf8.c_str()));
+        const auto png_bytes = fixtures::ReadHostFile(png_path);
+        REQUIRE_FALSE(png_bytes.empty());
+        const auto decoded = DecodeImage(png_bytes);
+        REQUIRE(decoded.has_value());
+        return *decoded;
+    };
+    const auto pixel_rgb_sum = [](const DecodedImage& img, u32 x, u32 y) -> i32 {
+        const usize off = (static_cast<usize>(y) * img.width + x) * 4u;
+        return static_cast<i32>(img.rgba8[off]) + static_cast<i32>(img.rgba8[off + 1u]) +
+               static_cast<i32>(img.rgba8[off + 2u]);
+    };
+
+    RenderFrameOutput frame{};
+    frame.camera = MakeCam(10.0f, 0.1f, 100.0f);
+    frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+    frame.environment.hd_lighting = true;
+    frame.environment.ambient_color = {0.70f, 0.72f, 0.76f, 1.0f};
+    frame.environment.sun_color = {1.0f, 0.96f, 0.90f, 1.0f};
+
+    SceneTexture white_tex{};
+    white_tex.id = 1u;
+    white_tex.width = 16u;
+    white_tex.height = 16u;
+    white_tex.revision = 1u;
+    white_tex.rgba8.assign(16u * 16u * 4u, byte{255u});
+    frame.textures.push_back(white_tex);
+
+    // Foreground occluder wall tagged with ENGINE_DRAW_META_FLAG_OCCLUDER covering [48..84] x [24..96],
+    // drawn in front of the actor so pixel (80, 60) is occluded wall adjacent to exposed actor pixels.
+    frame.quads.push_back({.x = 0.30f,
+                           .y = 0.20f,
+                           .w = 0.225f,
+                           .h = 0.60f,
+                           .rgba = {0.35f, 0.38f, 0.42f, 1.0f},
+                           .depth = 0.25f,
+                           .layer = 3u,
+                           .blend = BlendMode::Alpha});
+    contract::DrawMeta wall_meta{};
+    wall_meta.struct_size = static_cast<u32>(sizeof(contract::DrawMeta));
+    wall_meta.draw_id = 0u;
+    wall_meta.render_class = 2u;
+    wall_meta.flags = contract::kDrawMetaFlagOccluder;
+    frame.draw_meta.push_back(wall_meta);
+
+    // Actor positioned behind the occluder wall (partially peeking out to the right).
+    SceneSprite actor{};
+    actor.world_space = false;
+    actor.position = {0.44f, 0.35f, 0.55f};
+    actor.size = {0.16f, 0.30f};
+    actor.pivot = {0.0f, 0.0f};
+    actor.color = {0.95f, 0.85f, 0.65f, 1.0f};
+    actor.texture_id = 1u;
+    actor.layer = 2u;
+    frame.world_sprites.push_back(actor);
+
+    // Verify all 8 OcclusionReveal modes (0..7) execute cleanly through FrameGraph and mode 1 differs from mode 0.
+    Hd2dPostConfig occ_cfg = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+    occ_cfg.vignette.enabled = false;
+    occ_cfg.bloom.enabled = false;
+    occ_cfg.occlusion_reveal = 0u;
+    occ_cfg.occlusion_reveal_strength = 0.85f;
+    occ_cfg.occlusion_reveal_softness = 0.60f;
+    r.SetPostConfig(occ_cfg);
+    const DecodedImage img_occ_off = render_img(frame, "occ_mode_0.png");
+    CHECK(r.LastPostPassCount() > 0u);
+
+    for (u8 mode = 1u; mode <= 7u; ++mode) {
+        occ_cfg.occlusion_reveal = mode;
+        r.SetPostConfig(occ_cfg);
+        const DecodedImage img_mode = render_img(frame, Str{"occ_mode_"} + std::to_string(mode) + ".png");
+        if (mode == 1u) {
+            CHECK(pixel_rgb_sum(img_mode, 80u, 60u) != pixel_rgb_sum(img_occ_off, 80u, 60u));
+        }
+    }
+
+    // Verify SetCompareSplit(0.5f) splits left (raw) vs right (graded) visually.
+    occ_cfg.occlusion_reveal = 0u;
+    occ_cfg.color_grade = 8u; // Sepia on right half
+    occ_cfg.tonemap.exposure_ev = 0.75f;
+    r.SetPostConfig(occ_cfg);
+    r.SetCompareSplit(0.0f);
+    const DecodedImage img_no_split = render_img(frame, "split_off.png");
+    r.SetCompareSplit(0.5f);
+    const DecodedImage img_split = render_img(frame, "split_half.png");
+    const usize left_px = (static_cast<usize>(60u) * kW + 52u) * 4u;
+    const bool left_differs = img_split.rgba8[left_px] != img_no_split.rgba8[left_px] ||
+                              img_split.rgba8[left_px + 1u] != img_no_split.rgba8[left_px + 1u] ||
+                              img_split.rgba8[left_px + 2u] != img_no_split.rgba8[left_px + 2u];
+    CHECK(left_differs);
+    r.SetCompareSplit(0.0f);
+
+    // Verify live SceneContinuityController ticking inside StepVisualFx modulates rendered exposure smoothly.
+    occ_cfg.color_grade = 0u;
+    occ_cfg.tonemap.exposure_ev = 0.0f;
+    r.SetPostConfig(occ_cfg);
+    r.NotifySceneWarp(PresentationPhase::Field, ContinuitySnapshot{.exposure_ev = -1.2f, .ambient_scale = 0.5f});
+    const DecodedImage img_dark = render_img(frame, "cont_dark.png");
+    r.BeginPresentationPhase(PresentationPhase::Battle, ContinuitySnapshot{.exposure_ev = 0.8f, .ambient_scale = 1.2f},
+                             0.20f);
+    r.StepVisualFx(0.10f);
+    CHECK(r.Continuity().IsBlending());
+    const DecodedImage img_mid = render_img(frame, "cont_mid.png");
+    r.StepVisualFx(0.20f);
+    CHECK_FALSE(r.Continuity().IsBlending());
+    const DecodedImage img_bright = render_img(frame, "cont_bright.png");
+    CHECK(pixel_rgb_sum(img_bright, 80u, 60u) > pixel_rgb_sum(img_dark, 80u, 60u));
+    CHECK(pixel_rgb_sum(img_mid, 80u, 60u) >= pixel_rgb_sum(img_dark, 80u, 60u));
+
+    // Verify live AliveWorldCue, SubmitLocalLight, and SubmitShadowCaster dispatch through Renderer.
+    const VisualDispatchResult cue_res = r.DispatchAliveWorldCue(AliveWorldCue::BattleCrit, {80.0f, 60.0f}, 0.5f);
+    CHECK((cue_res.emitted_particles > 0u || cue_res.impulse_id > 0u || cue_res.wave_triggered));
+    CHECK(r.SubmitLocalLight(LocalLightSlot{.position = {80.0f, 60.0f, 0.0f},
+                                            .radius = 48.0f,
+                                            .linear_color = {1.0f, 0.8f, 0.4f},
+                                            .intensity = 1.0f,
+                                            .source_id = 42u,
+                                            .active = true}));
+    CHECK(r.SubmitShadowCaster(ShadowCasterDesc{.foot_pos = {80.0f, 70.0f, 0.0f},
+                                                .radius = 12.0f,
+                                                .height = 24.0f,
+                                                .opacity = 0.9f,
+                                                .entity_id = 99u,
+                                                .active = true}));
+    CHECK(r.Draw(frame, kW, kH));
+
+    // Verify live SpriteExtensionRegistry::LoadFromVfs + ResolveComposition during sprite submission.
+    constexpr StrView kExtJson = R"json({
+        "schema": 2,
+        "areas": [7],
+        "tiles": [{
+            "id": "cape_overlay",
+            "op": "attach",
+            "layer": "front",
+            "parent_joint": {"u": 0, "v": 0, "size": 16},
+            "rel_x": 2,
+            "rel_y": 0,
+            "w": 16,
+            "h": 16,
+            "file_1x": "cape_1x.png",
+            "file_4x": "cape_4x.png"
+        }]
+    })json";
+    auto ext_mount = io::MakeMemoryMount({
+        {"media/sprite_extensions/test_pack/extensions.json", fixtures::ToBytes(kExtJson)},
+    });
+    REQUIRE(ext_mount.has_value());
+    io::Vfs ext_vfs;
+    ext_vfs.Add(*ext_mount);
+    const auto loaded_packs = r.ReloadSpriteExtensions(ext_vfs);
+    REQUIRE((loaded_packs.has_value() && *loaded_packs == 1u && r.SpriteExtensions().PackCount() == 1u));
+    r.SetActiveAreaId(7u);
+    CHECK(r.Draw(frame, kW, kH));
 }
 
 } // namespace

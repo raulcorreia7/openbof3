@@ -18,7 +18,6 @@ constexpr f32 kBoundsMarginScale = 0.5f;
 constexpr f32 kMinPositiveDurationSec = 0.05f;
 constexpr f32 kCenterNorm = 0.5f;
 constexpr u32 kValidatorRngSeed = 0x51A7C0DEu;
-constexpr usize kVertexScratchCount = kMaxWeatherParticles * kVerticesPerWeatherParticle;
 constexpr f32 kPi = std::numbers::pi_v<f32>;
 
 struct AnomalyLatch {
@@ -101,12 +100,15 @@ void TriggerEntryEffect(const VfxCatalogEntry& entry, const VisualViewportCoord&
 }
 
 void InspectFrameVertices(ValidationRunContext& ctx, f32 time_sec) {
-    static thread_local std::array<WeatherParticleVertex, kVertexScratchCount> verts{};
+    static thread_local std::vector<WeatherParticleVertex> verts{};
+    const usize needed = ctx.pool.ActiveCount() * kVerticesPerWeatherParticle;
+    if (needed == 0u) return;
+    verts.resize(needed);
     const f32 view_w = static_cast<f32>(ctx.viewport.x);
     const f32 view_h = static_cast<f32>(ctx.viewport.y);
     const f32 margin_x = view_w * kBoundsMarginScale;
     const f32 margin_y = view_h * kBoundsMarginScale;
-    const usize count = ctx.pool.FillParticleVertices(verts, view_w, view_h);
+    const usize count = ctx.pool.FillParticleVertices(MutSpan<WeatherParticleVertex>{verts}, view_w, view_h);
 
     for (usize i = 0u; i < count; ++i) {
         const WeatherParticleVertex& v = verts[i];

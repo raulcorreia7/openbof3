@@ -128,6 +128,13 @@ struct EmitMotion {
         motion.sy =
             std::max(base_size * (params.velocity_aligned ? kEmitSlashAlignedY : kEmitSlashHeightY), kEmitSlashMinH);
         return motion;
+    case ParticleKind::WindWisp: {
+        constexpr f32 kEmitWindWispWidth = 22.0f;
+        constexpr f32 kEmitWindWispHeight = 3.0f;
+        motion.sx = kEmitWindWispWidth * size_scale;
+        motion.sy = kEmitWindWispHeight * size_scale;
+        return motion;
+    }
     default:
         return motion;
     }
@@ -188,6 +195,22 @@ void WeatherParticlePool::Seed(u32 seed) noexcept {
 void WeatherParticlePool::Clear() noexcept {
     m_count = 0u;
     m_spawn_accum = 0.0f;
+    m_wind_spawn_accum = 0.0f;
+}
+
+bool WeatherParticlePool::EnsureCapacity(usize needed) noexcept {
+    if (needed <= m_pos_x.size()) return true;
+    try {
+        usize next_cap = m_pos_x.empty() ? kInitialWeatherParticleCapacity : m_pos_x.size();
+        while (next_cap < needed) next_cap *= 2u;
+        ForEachParticleField([next_cap](auto& vec) { vec.resize(next_cap); }, m_pos_x, m_pos_y, m_vel_x, m_vel_y,
+                             m_size_x, m_size_y, m_life, m_max_life, m_phase, m_r, m_g, m_b, m_end_r, m_end_g, m_end_b,
+                             m_a, m_emissive, m_gravity, m_drag, m_kind, m_layer, m_flags, m_light_candidates,
+                             m_light_intensities);
+        return true;
+    } catch (...) {
+        return false;
+    }
 }
 
 void WeatherParticlePool::SetVanillaDisabled(bool disabled) noexcept {
@@ -217,7 +240,7 @@ f32 WeatherParticlePool::NextRange(f32 lo, f32 hi) noexcept {
 }
 
 void WeatherParticlePool::PushParticle(const ParticleInit& init) noexcept {
-    if (m_count >= kMaxWeatherParticles) return;
+    if (!EnsureCapacity(m_count + 1u)) return;
     const usize i = m_count++;
     m_pos_x[i] = init.px;
     m_pos_y[i] = init.py;
@@ -282,6 +305,12 @@ bool WeatherParticlePool::StepOne(usize idx, f32 dt, f32 cam_dx_norm, f32 cam_dy
     }
     if (kind == ParticleKind::Snow || kind == ParticleKind::LeafPetal) {
         vx += std::sin((m_life[idx] * kSnowSwayFreq) + m_phase[idx]) * kSnowSwayAmp * dt;
+    } else if (kind == ParticleKind::WindWisp) {
+        if (std::abs(vx) > 1e-4f || std::abs(vy) > 1e-4f) {
+            constexpr f32 kWispSwayFreq = 3.2f;
+            constexpr f32 kWispSwayAmp = 0.035f;
+            vy += std::sin((m_life[idx] * kWispSwayFreq) + m_phase[idx]) * kWispSwayAmp * dt;
+        }
     } else if (kind == ParticleKind::Firefly || kind == ParticleKind::Ember || kind == ParticleKind::DesertSand ||
                kind == ParticleKind::FlameCinder || kind == ParticleKind::HolyMote || kind == ParticleKind::AuraMote ||
                kind == ParticleKind::CrystalSparkle) {
@@ -327,13 +356,14 @@ bool WeatherParticlePool::StepOne(usize idx, f32 dt, f32 cam_dx_norm, f32 cam_dy
 }
 
 usize WeatherParticlePool::Emit(const ParticleEmitParams& params) noexcept {
-    if (m_vanilla_disabled || params.count == 0u || m_count >= kMaxWeatherParticles) return 0u;
+    if (m_vanilla_disabled || params.count == 0u) return 0u;
+    if (!EnsureCapacity(m_count + params.count)) return 0u;
     const Vec3 color = UnpackRgb24(params.color_rgb);
     const bool has_end_rgb = (params.end_color_rgb & weather::kRgbMask) != 0u;
     const Vec3 end_color = has_end_rgb ? UnpackRgb24(params.end_color_rgb) : color;
     const Vec3 shift_end = HasColorShift(color, end_color, has_end_rgb) ? end_color : Vec3{-1.0f, -1.0f, -1.0f};
     const f32 alpha_val = kEmitDefaultAlpha * std::clamp(params.alpha_scale, kMinAlphaScale, kMaxAlphaScale);
-    const usize to_emit = std::min(params.count, kMaxWeatherParticles - m_count);
+    const usize to_emit = params.count;
     const f32 size_scale = std::max(kEmitMinSizeScale, params.size);
     const bool use_cone = params.cone_half_angle_rad < kFullConeThreshold;
     const u8 flags = ResolveEmitFlags(params);

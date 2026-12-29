@@ -169,7 +169,8 @@ Rml::TextureHandle RmlRenderBackend::LoadTexture(Rml::Vector2i& texture_dimensio
         .width = 1,
         .height = 1,
         .revision = rev,
-        .rgba = {kWhiteChannel, kWhiteChannel, kWhiteChannel, kWhiteChannel},
+        // Missing optional decorators leave the underlying palette visible.
+        .rgba = {0u, 0u, 0u, 0u},
     };
     const core::u64 id = m_next_texture_id++;
     m_textures.emplace(id, std::move(tex));

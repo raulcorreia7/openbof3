@@ -1,8 +1,11 @@
 #include <engine/core/log/log.hpp>
 
 #include "luau_internal.hpp"
+#include "luau_values.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstring>
 
 namespace sim {
@@ -11,7 +14,7 @@ namespace {
 
 constexpr int kLuaTableRawSetIdx = -3;
 constexpr int kLuaDeepCopyHeadroom = 6;
-constexpr u32 kMaxDeepCopyDepth = 64u;
+constexpr u32 kMaxDeepCopyDepth = 256u;
 
 StrView SaveString(lua_State* state, int index) {
     usize length{};
@@ -66,7 +69,8 @@ template <core::LogLevel Level> int ModLogFn(lua_State* l) {
 }
 
 void DeepCopyValue(lua_State* l, int src_idx, int seen_idx, u32 depth) {
-    if (depth > kMaxDeepCopyDepth) luaL_error(l, "util.deepcopy exceeded maximum depth");
+    if (depth > kMaxDeepCopyDepth) luaL_error(l, "util.deepcopy exceeded safety depth (256)");
+    lua_checkstack(l, kLuaDeepCopyHeadroom);
     const int abs_src = src_idx < 0 ? (lua_gettop(l) + src_idx + 1) : src_idx;
     const int vt = lua_type(l, abs_src);
     if (vt == LUA_TBUFFER) {
@@ -172,11 +176,316 @@ int SettingsProxyNewIndex(lua_State* l) {
     luaL_error(l, "settings table is read-only");
 }
 
+// --- Host-callback-backed modular capability namespaces ---
+
+int CapNoOp(lua_State*) {
+    return 0;
+}
+
+int CapFalse(lua_State* l) {
+    lua_pushboolean(l, 0);
+    return 1;
+}
+
+int CapZero(lua_State* l) {
+    lua_pushnumber(l, 0.0);
+    return 1;
+}
+
+int CapZeroPair(lua_State* l) {
+    lua_pushnumber(l, 0.0);
+    lua_pushnumber(l, 0.0);
+    return 2;
+}
+
+int CapNil(lua_State* l) {
+    lua_pushnil(l);
+    return 1;
+}
+
+int CapEmptyStr(lua_State* l) {
+    lua_pushlstring(l, "", 0);
+    return 1;
+}
+
+// --- Built-in deterministic timers.* registry ---
+
+template <bool Repeating> int TimersSchedule(lua_State* l) {
+    auto& host = *GetHost(l);
+    if (host.in_on_load) luaL_error(l, "timers cannot be scheduled during script.on_load");
+    if (host.current_mod_id.empty()) luaL_error(l, "timers requires an active mod");
+    f64 duration_sec = 0.0;
+    if (!ReadNumber(l, 1, duration_sec) || duration_sec <= 0.0) {
+        luaL_error(l, "timers delay/interval must be a positive finite number");
+    }
+    luaL_checktype(l, 2, LUA_TFUNCTION);
+    const int fn_ref = lua_ref(l, 2);
+    const u64 id = host.next_timer_id++;
+    if (host.next_timer_id == 0u) host.next_timer_id = 1u;
+    auto& rt = host.EnsureModRuntime(host.current_mod_id);
+    rt.timers.push_back(LuauHost::Impl::SavedTimer{id, duration_sec, duration_sec, Repeating, fn_ref});
+    if (!host.pending) {
+        host.active_timers.push_back(
+            LuauHost::Impl::TimerEntry{Str(host.current_mod_id), id, duration_sec, duration_sec, Repeating, fn_ref});
+        ++host.timer_generation;
+        host.SyncTimerSystem();
+    }
+    lua_pushnumber(l, static_cast<f64>(id));
+    return 1;
+}
+
+int TimersCancel(lua_State* l) {
+    auto& host = *GetHost(l);
+    if (host.in_on_load) luaL_error(l, "timers.cancel is not allowed during script.on_load");
+    if (host.current_mod_id.empty()) luaL_error(l, "timers.cancel requires an active mod");
+    u64 id = 0u;
+    if (!ReadNumber(l, 1, id) || id == 0u) {
+        lua_pushboolean(l, 0);
+        return 1;
+    }
+    auto& rt = host.EnsureModRuntime(host.current_mod_id);
+    const auto it = std::ranges::find(rt.timers, id, &LuauHost::Impl::SavedTimer::id);
+    if (it == rt.timers.end()) {
+        lua_pushboolean(l, 0);
+        return 1;
+    }
+    const int fn_ref = it->fn_ref;
+    rt.timers.erase(it);
+    if (!host.pending) {
+        if (std::erase_if(host.active_timers, [&](const LuauHost::Impl::TimerEntry& t) {
+                return t.id == id && t.mod_id == host.current_mod_id;
+            }) > 0u) {
+            ++host.timer_generation;
+        }
+        host.SyncTimerSystem();
+    }
+    lua_unref(l, fn_ref);
+    lua_pushboolean(l, 1);
+    return 1;
+}
+
+int TimersClear(lua_State* l) {
+    auto& host = *GetHost(l);
+    if (host.in_on_load) luaL_error(l, "timers.clear is not allowed during script.on_load");
+    if (host.current_mod_id.empty()) luaL_error(l, "timers.clear requires an active mod");
+    auto& rt = host.EnsureModRuntime(host.current_mod_id);
+    const usize cleared = rt.timers.size();
+    for (const auto& t : rt.timers) lua_unref(l, t.fn_ref);
+    rt.timers.clear();
+    if (!host.pending) {
+        if (std::erase_if(host.active_timers,
+                          [&](const LuauHost::Impl::TimerEntry& t) { return t.mod_id == host.current_mod_id; }) > 0u) {
+            ++host.timer_generation;
+        }
+        host.SyncTimerSystem();
+    }
+    lua_pushnumber(l, static_cast<f64>(cleared));
+    return 1;
+}
+
+int TimersActiveCount(lua_State* l) {
+    auto& host = *GetHost(l);
+    const auto it = host.mods.find(host.current_mod_id);
+    lua_pushnumber(l, static_cast<f64>(it != host.mods.end() ? it->second.timers.size() : 0u));
+    return 1;
+}
+
+// --- Built-in deterministic game_hooks.* registry ---
+
+int GameHooksOn(lua_State* l) {
+    auto& host = *GetHost(l);
+    if (host.in_on_load) luaL_error(l, "game_hooks.on is not allowed during script.on_load");
+    if (host.current_mod_id.empty()) luaL_error(l, "game_hooks.on requires an active mod");
+    const StrID hook_id{CheckedName(l, 1)};
+    luaL_checktype(l, 2, LUA_TFUNCTION);
+    const i32 priority = lua_isnoneornil(l, 3) ? 0 : internal::CheckedPriority(l, 3);
+    const int fn_ref = lua_ref(l, 2);
+    const u64 handle = host.next_hook_handle++;
+    if (host.next_hook_handle == 0u) host.next_hook_handle = 1u;
+    auto& rt = host.EnsureModRuntime(host.current_mod_id);
+    const u64 mod_order = host.SystemOrderFor(rt);
+    const u64 seq = rt.game_hooks.size();
+    rt.game_hooks.push_back(LuauHost::Impl::SavedGameHook{handle, hook_id, priority, mod_order, seq, fn_ref});
+    if (!host.pending) {
+        host.AddGameHookEntry(
+            hook_id, LuauHost::Impl::GameHookEntry{Str(host.current_mod_id), handle, priority, mod_order, seq, fn_ref});
+    }
+    lua_pushnumber(l, static_cast<f64>(handle));
+    return 1;
+}
+
+int GameHooksOff(lua_State* l) {
+    auto& host = *GetHost(l);
+    if (host.in_on_load) luaL_error(l, "game_hooks.off is not allowed during script.on_load");
+    if (host.current_mod_id.empty()) luaL_error(l, "game_hooks.off requires an active mod");
+    u64 handle = 0u;
+    if (!ReadNumber(l, 1, handle) || handle == 0u) {
+        lua_pushboolean(l, 0);
+        return 1;
+    }
+    auto& rt = host.EnsureModRuntime(host.current_mod_id);
+    const auto it = std::ranges::find(rt.game_hooks, handle, &LuauHost::Impl::SavedGameHook::handle);
+    if (it == rt.game_hooks.end()) {
+        lua_pushboolean(l, 0);
+        return 1;
+    }
+    const StrID hook_id = it->name;
+    const int fn_ref = it->fn_ref;
+    rt.game_hooks.erase(it);
+    if (!host.pending) {
+        if (const auto hit = host.game_hooks.find(hook_id); hit != host.game_hooks.end()) {
+            if (std::erase_if(hit->second, [&](const LuauHost::Impl::GameHookEntry& h) {
+                    return h.handle == handle && h.mod_id == host.current_mod_id;
+                }) > 0u) {
+                ++host.game_hooks_generation;
+            }
+            if (hit->second.empty()) host.game_hooks.erase(hit);
+        }
+    }
+    lua_unref(l, fn_ref);
+    lua_pushboolean(l, 1);
+    return 1;
+}
+
+int GameHooksInvoke(lua_State* l) {
+    auto& host = *GetHost(l);
+    const StrID hook_id{CheckedName(l, 1)};
+    f64 value = 0.0;
+    if (!lua_isnoneornil(l, 2) && !ReadNumber(l, 2, value)) {
+        luaL_error(l, "game_hooks.invoke value must be a finite number");
+    }
+    StrView tag{};
+    if (!lua_isnoneornil(l, 3)) {
+        luaL_checktype(l, 3, LUA_TSTRING);
+        usize len = 0;
+        const char* raw = lua_tolstring(l, 3, &len);
+        tag = StrView{raw, len};
+    }
+    const auto [out_value, cancelled] = host.InvokeGameHookImpl(hook_id, value, tag);
+    lua_pushnumber(l, out_value);
+    lua_pushboolean(l, cancelled ? 1 : 0);
+    return 2;
+}
+
+int GameHooksHas(lua_State* l) {
+    auto& host = *GetHost(l);
+    const StrID hook_id{CheckedName(l, 1)};
+    const auto it = host.game_hooks.find(hook_id);
+    lua_pushboolean(l, (it != host.game_hooks.end() && !it->second.empty()) ? 1 : 0);
+    return 1;
+}
+
+int GameHooksCount(lua_State* l) {
+    auto& host = *GetHost(l);
+    usize total = 0u;
+    if (lua_isnoneornil(l, 1)) {
+        for (const auto& [_, list] : host.game_hooks) total += list.size();
+    } else {
+        const StrID hook_id{CheckedName(l, 1)};
+        if (const auto it = host.game_hooks.find(hook_id); it != host.game_hooks.end()) total = it->second.size();
+    }
+    lua_pushnumber(l, static_cast<f64>(total));
+    return 1;
+}
+
+void PushReadOnlyCapTable(lua_State* l, LuauHost::Impl* host, cstr name, LuauLibrary functions) {
+    PushLibTable(l, host, name, functions);
+    lua_getglobal(l, name);
+    lua_setreadonly(l, -1, 1);
+    lua_pop(l, 1);
+}
+
 } // namespace
+
+namespace internal {
+
+bool IsBuiltinCapabilityNamespace(StrView table_name) noexcept {
+    constexpr std::array<StrView, 11> kNamespaces{
+        "render", "vfx", "weather", "audio", "input", "haptics", "vfs", "sprite_ext", "rmlui", "timers", "game_hooks",
+    };
+    return std::ranges::contains(kNamespaces, table_name);
+}
+
+void RegisterLuauCapabilities(lua_State* l, LuauHost::Impl* host) {
+    PushReadOnlyCapTable(l, host, "render",
+                         {{"set_feature", &CapFalse},
+                          {"is_feature_enabled", &CapFalse},
+                          {"set_param", &CapFalse},
+                          {"get_param", &CapNil},
+                          {"set_post_effect", &CapFalse},
+                          {"viewport_size", &CapZeroPair},
+                          {"set_exposure", &CapFalse},
+                          {"set_camera_fov", &CapFalse}});
+    PushReadOnlyCapTable(l, host, "vfx",
+                         {{"spawn", &CapZero},
+                          {"stop", &CapFalse},
+                          {"set_param", &CapFalse},
+                          {"burst", &CapFalse},
+                          {"clear_all", &CapNoOp}});
+    PushReadOnlyCapTable(l, host, "weather",
+                         {{"set_preset", &CapFalse},
+                          {"current_preset", &CapEmptyStr},
+                          {"set_intensity", &CapFalse},
+                          {"set_wind", &CapFalse},
+                          {"set_time_of_day", &CapFalse}});
+    PushReadOnlyCapTable(l, host, "audio",
+                         {{"play_sfx", &CapZero},
+                          {"stop_sfx", &CapFalse},
+                          {"play_music", &CapFalse},
+                          {"stop_music", &CapFalse},
+                          {"set_bus_volume", &CapFalse},
+                          {"get_bus_volume", &CapZero},
+                          {"set_reverb", &CapFalse}});
+    PushReadOnlyCapTable(l, host, "input",
+                         {{"is_action_down", &CapFalse},
+                          {"is_action_pressed", &CapFalse},
+                          {"get_axis", &CapZero},
+                          {"get_pointer", &CapZeroPair},
+                          {"set_context", &CapFalse},
+                          {"action_glyph", &CapEmptyStr}});
+    PushReadOnlyCapTable(
+        l, host, "haptics",
+        {{"rumble", &CapFalse}, {"trigger_preset", &CapFalse}, {"stop", &CapNoOp}, {"is_supported", &CapFalse}});
+    PushReadOnlyCapTable(l, host, "vfs",
+                         {{"exists", &CapFalse},
+                          {"read_text", &CapNil},
+                          {"file_size", &CapNil},
+                          {"is_directory", &CapFalse},
+                          {"resolve_path", &CapNil}});
+    PushReadOnlyCapTable(l, host, "sprite_ext",
+                         {{"set_tint", &CapFalse},
+                          {"set_scale", &CapFalse},
+                          {"set_shader_param", &CapFalse},
+                          {"play_anim", &CapFalse},
+                          {"clear_override", &CapFalse}});
+    PushReadOnlyCapTable(l, host, "rmlui",
+                         {{"load_document", &CapFalse},
+                          {"close_document", &CapFalse},
+                          {"set_visible", &CapFalse},
+                          {"set_text", &CapFalse},
+                          {"set_class", &CapFalse},
+                          {"set_attr", &CapFalse},
+                          {"dispatch_event", &CapFalse}});
+    PushReadOnlyCapTable(l, host, "timers",
+                         {{"after", &TimersSchedule<false>},
+                          {"every", &TimersSchedule<true>},
+                          {"cancel", &TimersCancel},
+                          {"clear", &TimersClear},
+                          {"active_count", &TimersActiveCount}});
+    PushReadOnlyCapTable(l, host, "game_hooks",
+                         {{"on", &GameHooksOn},
+                          {"off", &GameHooksOff},
+                          {"invoke", &GameHooksInvoke},
+                          {"has", &GameHooksHas},
+                          {"count", &GameHooksCount}});
+}
+
+} // namespace internal
 
 void RegisterLuauModBridge(lua_State* l, LuauHost::Impl* host) {
     internal::RegisterLuauDataBridge(l, host);
     internal::RegisterLuauGuiBridge(l, host);
+    internal::RegisterLuauCapabilities(l, host);
 
     // Register read-only settings proxy global (enforces Stage 0 read ban and runtime-per-user isolation).
     lua_newtable(l);

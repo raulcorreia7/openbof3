@@ -103,6 +103,8 @@ constexpr auto kKindAliases = std::to_array<KindAlias>({
     {"status_spiral", ParticleKind::StatusSpiral},
     {"sound_wave", ParticleKind::SoundWave},
     {"shield_hex", ParticleKind::ShieldHex},
+    {"wind_wisp", ParticleKind::WindWisp},
+    {"wisp", ParticleKind::WindWisp},
 });
 
 constexpr std::array<StrView, kWeatherPresetCount> kPresetNames = {
@@ -114,6 +116,7 @@ constexpr std::array<StrView, kParticleKindCount> kKindNames = {
     "leaf_petal", "flame_cinder", "ice_shard",     "arcane_spark", "holy_mote",     "aura_mote",      "shimmer_glint",
     "light_beam", "star_glimmer", "slash_arc",     "impact_ring",  "claw_rend",     "lightning_bolt", "venom_bubble",
     "void_wisp",  "rock_debris",  "water_droplet", "sacred_sigil", "status_spiral", "sound_wave",     "shield_hex",
+    "wind_wisp",
 };
 
 void ParseConfigSection(const core::toml::Table& tbl, WeatherConfig& out) noexcept {

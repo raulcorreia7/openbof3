@@ -1,0 +1,407 @@
+name: release-game-module
+
+on:
+  push:
+    tags:
+      - 'game-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-game-module-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: >-
+      ${{
+        (github.actor == github.repository_owner
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
+      }}
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve game module version
+        id: meta
+        env:
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+
+          raw = pathlib.Path("CMakeLists.txt").read_text(encoding="utf-8")
+          match = re.search(r"project\s*\(\s*OpenBOF\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)", raw)
+          if not match:
+              raise SystemExit("Could not parse project(OpenBOF VERSION ...)")
+          base = match.group(1)
+          pre_match = re.search(r'set\s*\(\s*OPENBOF_VERSION_PRERELEASE\s+"([^"]*)"\s*\)', raw)
+          pre = pre_match.group(1).strip() if pre_match else ""
+          version = f"{base}-{pre}" if pre else base
+
+          ref = os.environ.get("GITHUB_REF", "")
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          if ref.startswith("refs/tags/game-v"):
+              version = ref_name[len("game-v"):]
+          else:
+              version = f"{version}-dev.{os.environ.get('GITHUB_SHA', '')[:7]}"
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"version={version}\n")
+          print(f"Game module version={version}")
+          PY
+
+  linux-x64:
+    needs: prepare
+    runs-on: >-
+      ${{
+        (github.actor == github.repository_owner
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
+      }}
+    timeout-minutes: 30
+    env:
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Expose mise shims on self-hosted runners
+        if: runner.environment == 'self-hosted'
+        run: |
+          if [ -d "$HOME/.local/share/mise/shims" ]; then
+            echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
+          fi
+
+      - name: Install Linux build tools and libraries
+        run: |
+          if ! pkg-config --exists sdl3 shaderc harfbuzz opus dav1d; then
+            if command -v apt-get >/dev/null 2>&1; then
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends \
+                build-essential git cmake ninja-build ccache pkg-config python3 python3-yaml \
+                zlib1g-dev libzstd-dev libopus-dev libdav1d-dev \
+                libsdl3-dev libshaderc-dev libharfbuzz-dev libfreetype-dev fonts-dejavu-core
+            fi
+          fi
+
+      - name: Configure ccache
+        run: |
+          echo "CCACHE_COMPRESS=1" >> "$GITHUB_ENV"
+          echo "CCACHE_COMPRESSLEVEL=1" >> "$GITHUB_ENV"
+          echo "CCACHE_DEPEND=1" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
+          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache/ccache ]; then
+            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
+          else
+            echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
+            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+          fi
+
+      - name: Cache ccache
+        if: runner.environment != 'self-hosted'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-game-module-linux-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ runner.os }}-game-module-linux-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-
+            ccache-${{ runner.os }}-game-module-linux-
+
+      - name: Configure and build Linux x64 game module
+        run: |
+          cmake --preset linux-release \
+            -DBUILD_TESTING=OFF \
+            -DENABLE_STRICT_WARNINGS=OFF \
+            -DCMAKE_VERIFY_INTERFACE_HEADER_SETS=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build --preset linux-release --target bof3_game -j "$(nproc)" -- -l "$(nproc)"
+
+      - name: Package Linux x64 game module
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          stage="dist/game-module-${VERSION}-linux-x64"
+          mkdir -p "$stage"
+          cp build/linux-release/lib/game.so "$stage/game.so"
+          cat > "$stage/README.txt" <<EOF
+          OpenBOF standalone game module ${VERSION} for Linux x64.
+
+          Copy game.so into the lib directory of a compatible OpenBOF installation.
+          The module uses the stable C11/POD game module ABI and checks compatibility on load.
+          EOF
+          tar -C dist -czf "dist/game-module-${VERSION}-linux-x64.tar.gz" "game-module-${VERSION}-linux-x64"
+          (
+            cd dist
+            sha256sum "game-module-${VERSION}-linux-x64.tar.gz" > "game-module-${VERSION}-linux-x64.tar.gz.sha256"
+            sha256sum "game-module-${VERSION}-linux-x64.tar.gz" > SHA256SUMS-linux-x64.txt
+            sha256sum --check SHA256SUMS-linux-x64.txt
+          )
+
+      - name: Upload Linux x64 game module artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: game-module-linux-x64
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+            dist/SHA256SUMS-linux-x64.txt
+          if-no-files-found: error
+
+      - name: Show ccache statistics
+        if: always()
+        run: ccache -s
+
+  windows-x64-mingw:
+    needs: prepare
+    runs-on: >-
+      ${{
+        (github.actor == github.repository_owner
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
+      }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Expose mise shims on self-hosted runners
+        if: runner.environment == 'self-hosted'
+        run: |
+          if [ -d "$HOME/.local/share/mise/shims" ]; then
+            echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
+          fi
+
+      - name: Install MinGW-w64 cross toolchain
+        run: |
+          if ! command -v x86_64-w64-mingw32-g++ >/dev/null 2>&1 || ! command -v pkg-config >/dev/null 2>&1; then
+            if command -v apt-get >/dev/null 2>&1; then
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends \
+                build-essential cmake ninja-build ccache pkg-config python3 python3-yaml \
+                mingw-w64 libz-mingw-w64-dev
+            fi
+          fi
+
+      - name: Locate MinGW cross library sysroot
+        id: cross
+        env:
+          MINGW_SYSROOT: ${{ vars.MINGW_SYSROOT }}
+          MINGW_PKG_CONFIG_LIBDIR: ${{ vars.MINGW_PKG_CONFIG_LIBDIR }}
+        run: |
+          if ! command -v pkg-config >/dev/null 2>&1; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Windows game module skipped::pkg-config is not available."
+            exit 0
+          fi
+          pkg_config=""
+          libdir="${MINGW_PKG_CONFIG_LIBDIR:-}"
+          if command -v x86_64-w64-mingw32-pkg-config >/dev/null 2>&1; then
+            pkg_config="$(command -v x86_64-w64-mingw32-pkg-config)"
+          elif [ -n "$libdir" ] && [ -d "$libdir" ]; then
+            pkg_config="$(command -v pkg-config)"
+            echo "PKG_CONFIG_LIBDIR=$libdir" >> "$GITHUB_ENV"
+            echo "PKG_CONFIG_PATH=" >> "$GITHUB_ENV"
+          elif [ -d /usr/x86_64-w64-mingw32/lib/pkgconfig ]; then
+            pkg_config="$(command -v pkg-config)"
+            libdir="/usr/x86_64-w64-mingw32/lib/pkgconfig"
+            echo "PKG_CONFIG_LIBDIR=$libdir" >> "$GITHUB_ENV"
+            echo "PKG_CONFIG_PATH=" >> "$GITHUB_ENV"
+          fi
+          if [ -z "$pkg_config" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Windows game module skipped::No MinGW cross pkg-config sysroot found. Set vars.MINGW_SYSROOT or vars.MINGW_PKG_CONFIG_LIBDIR to enable."
+            exit 0
+          fi
+          missing=""
+          for module in zlib libzstd harfbuzz freetype2; do
+            if ! "$pkg_config" --exists "$module"; then
+              missing="$missing $module"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Windows game module skipped::Missing MinGW cross libraries:$missing"
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          echo "pkg_config=$pkg_config" >> "$GITHUB_OUTPUT"
+          if [ -n "$MINGW_SYSROOT" ]; then
+            echo "MINGW_SYSROOT=$MINGW_SYSROOT" >> "$GITHUB_ENV"
+          fi
+
+      - name: Configure ccache
+        if: steps.cross.outputs.ready == 'true'
+        run: |
+          echo "CCACHE_COMPRESS=1" >> "$GITHUB_ENV"
+          echo "CCACHE_COMPRESSLEVEL=1" >> "$GITHUB_ENV"
+          echo "CCACHE_DEPEND=1" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
+          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache/ccache ]; then
+            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
+          else
+            echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
+            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+          fi
+
+      - name: Cache ccache
+        if: steps.cross.outputs.ready == 'true' && runner.environment != 'self-hosted'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-game-module-mingw-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ runner.os }}-game-module-mingw-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-
+            ccache-${{ runner.os }}-game-module-mingw-
+
+      - name: Configure and build Windows x64 game module with MinGW
+        if: steps.cross.outputs.ready == 'true'
+        run: |
+          cmake --preset windows-mingw-release \
+            -DBUILD_TESTING=OFF \
+            -DENABLE_STRICT_WARNINGS=OFF \
+            -DENGINE_RHI_BACKEND=null \
+            -DENABLE_SLANG=OFF \
+            -DENGINE_ENABLE_AV1=OFF \
+            -DPKG_CONFIG_EXECUTABLE="${{ steps.cross.outputs.pkg_config }}" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build --preset windows-mingw-release --target bof3_game -j "$(nproc)" -- -l "$(nproc)"
+
+      - name: Package Windows x64 game module
+        if: steps.cross.outputs.ready == 'true'
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import os
+          import pathlib
+          import zipfile
+
+          root = pathlib.Path.cwd()
+          version = os.environ["VERSION"]
+          module = root / "build" / "windows-mingw-release" / "lib" / "game.dll"
+          if not module.is_file():
+              raise SystemExit(f"Missing Windows game module {module}")
+          archive = root / "dist" / f"game-module-{version}-windows-x64.zip"
+          archive.parent.mkdir(parents=True, exist_ok=True)
+          readme = (
+              f"OpenBOF standalone game module {version} for Windows x64.\n\n"
+              "Copy game.dll into the lib directory of a compatible OpenBOF installation.\n"
+              "The module uses the stable C11/POD game module ABI and checks compatibility on load.\n"
+          )
+          with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+              bundle.write(module, "game.dll")
+              bundle.writestr("README.txt", readme)
+          with archive.open("rb") as handle:
+              digest = hashlib.file_digest(handle, "sha256").hexdigest()
+          (archive.parent / f"{archive.name}.sha256").write_text(
+              f"{digest}  {archive.name}\n", encoding="utf-8"
+          )
+          (archive.parent / "SHA256SUMS-windows-x64.txt").write_text(
+              f"{digest}  {archive.name}\n", encoding="utf-8"
+          )
+          print(f"Packaged {archive.name}")
+          PY
+          (cd dist && sha256sum --check SHA256SUMS-windows-x64.txt)
+
+      - name: Upload Windows x64 game module artifact
+        if: steps.cross.outputs.ready == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: game-module-windows-x64
+          path: |
+            dist/*.zip
+            dist/*.sha256
+            dist/SHA256SUMS-windows-x64.txt
+          if-no-files-found: error
+
+      - name: Show ccache statistics
+        if: always() && steps.cross.outputs.ready == 'true'
+        run: ccache -s
+
+  publish:
+    needs: [prepare, linux-x64, windows-x64-mingw]
+    if: startsWith(github.ref, 'refs/tags/game-v')
+    runs-on: >-
+      ${{
+        (github.actor == github.repository_owner
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
+      }}
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download Linux x64 game module artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: game-module-linux-x64
+          path: dist
+
+      - name: Download Windows x64 game module artifact
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: game-module-windows-x64
+          path: dist
+
+      - name: Verify checksums
+        run: |
+          (cd dist && sha256sum --check SHA256SUMS-linux-x64.txt)
+          if [ -f dist/SHA256SUMS-windows-x64.txt ]; then
+            (cd dist && sha256sum --check SHA256SUMS-windows-x64.txt)
+          fi
+
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          cat > notes.md <<EOF
+          Standalone BOF3 game module ${VERSION} built against the stable C11/POD game module ABI.
+
+          Replace lib/game.so on Linux x64 or lib/game.dll on Windows x64 in a compatible OpenBOF installation.
+          Keep the matching engine build; the module verifies ABI compatibility on load.
+          EOF
+          shopt -s nullglob
+          FILES=(dist/*.tar.gz dist/*.zip dist/*.sha256 dist/SHA256SUMS-*.txt)
+          gh release create "$TAG" \
+            --draft \
+            --verify-tag \
+            --title "OpenBOF game module $VERSION" \
+            --notes-file notes.md \
+            "${FILES[@]}"

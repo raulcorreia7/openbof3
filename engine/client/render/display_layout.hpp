@@ -153,30 +153,34 @@ enum class PresentTargetKind : u8 {
 }
 
 [[nodiscard]] ViewportPlan ResolveViewportPlan(const DisplayInput& display, const DisplayConfig& config,
-                                               bool camera_allow_widescreen = true) noexcept;
+                                               bool camera_allow_widescreen = true, u32 max_texture_dim = 0u) noexcept;
 
 [[nodiscard]] inline ViewportPlan ResolveViewportPlan(const DisplayInput& display, const DisplayConfig& config,
-                                                      PresentTargetKind target,
-                                                      bool camera_allow_widescreen = true) noexcept {
-    return ResolveViewportPlan(display, config, CanUseWideDisplay(config, target, camera_allow_widescreen));
+                                                      PresentTargetKind target, bool camera_allow_widescreen = true,
+                                                      u32 max_texture_dim = 0u) noexcept {
+    return ResolveViewportPlan(display, config, CanUseWideDisplay(config, target, camera_allow_widescreen),
+                               max_texture_dim);
 }
 
 struct ViewportPlanCache {
     DisplayInput input{};
     DisplayConfig config{};
     bool camera_allow_widescreen = true;
+    u32 max_texture_dim = 0u;
     bool valid = false;
     ViewportPlan plan{};
 
     [[nodiscard]] const ViewportPlan& Resolve(const DisplayInput& display, const DisplayConfig& cfg,
-                                              bool allow_widescreen = true) noexcept {
-        if (valid && camera_allow_widescreen == allow_widescreen && config == cfg && input == display) {
+                                              bool allow_widescreen = true, u32 max_dim = 0u) noexcept {
+        if (valid && camera_allow_widescreen == allow_widescreen && max_texture_dim == max_dim && config == cfg &&
+            input == display) {
             return plan;
         }
         input = display;
         config = cfg;
         camera_allow_widescreen = allow_widescreen;
-        plan = ResolveViewportPlan(display, cfg, allow_widescreen);
+        max_texture_dim = max_dim;
+        plan = ResolveViewportPlan(display, cfg, allow_widescreen, max_dim);
         valid = true;
         return plan;
     }

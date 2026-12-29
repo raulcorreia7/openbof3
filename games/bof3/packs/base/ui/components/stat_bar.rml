@@ -1,4 +1,4 @@
-<rml>
+<template name="stat_bar" content="component-stat-bar">
 <head>
     <title>Stat Bar Component</title>
     <link type="text/rcss" href="../styles/tokens.rcss" />
@@ -12,4 +12,4 @@
         </div>
     </div>
 </body>
-</rml>
+</template>

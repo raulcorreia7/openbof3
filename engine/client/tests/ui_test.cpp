@@ -574,6 +574,60 @@ TEST_CASE("overlay_host: lifecycle, VFS loader, staggered teardown, and system f
     CHECK(OverlayHost::ActiveHostCount() == 0u);
 }
 
+TEST_CASE("overlay_host: only visible documents claim screens and dispatch bound actions") {
+    OverlayHost host;
+    host.SetFileLoader({.read = [](void*, StrView path, Str& out) {
+        if (path != "ui/screens/battle_hud.rml") return false;
+        out = R"(<rml><head><style>body{margin:0;width:100%;height:100%;}
+            button{display:block;width:90px;height:40px;background-color:#204080;tab-index:auto;}</style></head>
+            <body data-model="hud"><button autofocus id="accept" data-attr-value="selection.name"></button>
+            <div data-for="row : entries" style="display:block;width:8px;height:8px;background-color:#ff0000;"></div>
+            </body></rml>)";
+        return true;
+    }});
+    REQUIRE(host.Initialize(320, 200));
+    host.SetScreenVisible("field_hud", true);
+    CHECK(host.ReplacedScreensMask() == 0u);
+    host.SyncBinding("selection.name", "first");
+    host.SetScreenVisible("battle_hud", true);
+    REQUIRE(host.ReplacedScreensMask() == std::to_underlying(UiScreenBit::BattleHud));
+    OverlayFrameOutput frame;
+    host.UpdateAndRender(frame);
+    const auto count = frame.vertices.size();
+    REQUIRE(count > 0u);
+    host.SyncBinding("selection.name", "second");
+    host.SyncBinding("entries[0].name", "choice");
+    host.UpdateAndRender(frame);
+    CHECK(frame.vertices.size() > count);
+    host.SyncBinding("entries.size", "0");
+    host.UpdateAndRender(frame);
+    CHECK(frame.vertices.size() == count);
+    const auto generation = host.ContentGeneration();
+    host.SyncBinding("selection.name", "second");
+    host.SetScreenVisible("battle_hud", true);
+    host.SetDpRatio(1.0f);
+    CHECK(host.ContentGeneration() == generation);
+    host.SetDpRatio(2.0f);
+    CHECK(host.ContentGeneration() > generation);
+    using Kind = OverlayInputEvent::Kind;
+    host.ForwardInput({Kind::Move, 12, 12});
+    host.ForwardInput({Kind::Press});
+    host.ForwardInput({Kind::Release});
+    const auto actions = host.DrainActions();
+    REQUIRE(actions.size() == 1u);
+    CHECK((actions.front().screen_id == "battle_hud" && actions.front().action_id == "accept" &&
+           actions.front().value == "second"));
+    CHECK(host.DrainActions().empty());
+    host.SetScreenVisible("battle_hud", false);
+    host.ForwardInput({Kind::Confirm});
+    CHECK((host.ReplacedScreensMask() == 0u && host.DrainActions().empty() && !host.HasActiveDocument()));
+    host.SetScreenVisible("battle_hud", true);
+    host.ForwardInput({Kind::Confirm});
+    CHECK(host.DrainActions().size() == 1u);
+    host.UnloadAllDocuments();
+    CHECK(host.ReplacedScreensMask() == 0u);
+}
+
 TEST_CASE("overlay_host: glyph atlas, scissor clipping, >60Hz caching, and IOverlayHost factory/mock") {
     REQUIRE(OverlayHost::IsAvailable());
     constexpr const char* kClipped = R"rml(<rml><head><style>
@@ -680,6 +734,11 @@ body{display:block;width:400px;height:200px;margin:0;}
             m_h = h;
             ++m_gen;
         }
+        void SyncBinding(StrView, StrView) override {}
+        void SetScreenVisible(StrView, bool) override {}
+        void ForwardInput(const OverlayInputEvent&) override {}
+        std::vector<OverlayAction> DrainActions() override { return {}; }
+        u32 ReplacedScreensMask() const noexcept override { return 0u; }
         void AdvanceClock(f64) noexcept override {}
         void MarkContentDirty() noexcept override { ++m_gen; }
         u64 ContentGeneration() const noexcept override { return m_gen; }
@@ -983,7 +1042,7 @@ TEST_CASE("ui_test: layout_craft themes WCAG contrast, non-stretchy solver, stud
            retina.dp_ratio == doctest::Approx(3.0f) && retina.pixel_aspect == doctest::Approx(1.0f)));
 
     // 7. Single-authority UI exclusivity + zero-pixel bypass in Vanilla/Classic or when inactive.
-    constexpr u32 kBattleHudBit = 1u << 2u;
+    constexpr u32 kBattleHudBit = std::to_underlying(UiScreenBit::BattleHud);
     CHECK(client::ShouldRenderOverlayHost(true, true, false, false));
     CHECK_FALSE(client::ShouldRenderOverlayHost(true, false, false, false));
     CHECK_FALSE(client::ShouldRenderOverlayHost(true, true, true, false));

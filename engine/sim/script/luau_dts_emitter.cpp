@@ -244,6 +244,105 @@ export type UiApi = {
     submenu: (row: MenuRow) -> (),
 }
 
+export type RenderApi = {
+    set_feature: (name: string, enabled: boolean) -> boolean,
+    is_feature_enabled: (name: string) -> boolean,
+    set_param: (name: string, value: number) -> boolean,
+    get_param: (name: string) -> number?,
+    set_post_effect: (name: string, intensity: number) -> boolean,
+    viewport_size: () -> (number, number),
+    set_exposure: (ev: number) -> boolean,
+    set_camera_fov: (fovDeg: number) -> boolean,
+}
+
+export type VfxApi = {
+    spawn: (effectId: string, x: number, y: number, z: number, scale: number?) -> number,
+    stop: (handle: number) -> boolean,
+    set_param: (handle: number, name: string, value: number) -> boolean,
+    burst: (effectId: string, x: number, y: number, z: number, count: number?) -> boolean,
+    clear_all: () -> (),
+}
+
+export type WeatherApi = {
+    set_preset: (presetId: string, transitionSec: number?) -> boolean,
+    current_preset: () -> string,
+    set_intensity: (intensity: number) -> boolean,
+    set_wind: (x: number, y: number, z: number, speed: number?) -> boolean,
+    set_time_of_day: (hours: number) -> boolean,
+}
+
+export type AudioApi = {
+    play_sfx: (clipId: string, volume: number?, pitch: number?) -> number,
+    stop_sfx: (handle: number) -> boolean,
+    play_music: (trackId: string, fadeSec: number?, loop: boolean?) -> boolean,
+    stop_music: (fadeSec: number?) -> boolean,
+    set_bus_volume: (busName: string, volume: number) -> boolean,
+    get_bus_volume: (busName: string) -> number,
+    set_reverb: (presetId: string, wetMix: number?) -> boolean,
+}
+
+export type InputApi = {
+    is_action_down: (action: string) -> boolean,
+    is_action_pressed: (action: string) -> boolean,
+    get_axis: (axisName: string) -> number,
+    get_pointer: () -> (number, number),
+    set_context: (contextName: string) -> boolean,
+    action_glyph: (action: string) -> string,
+}
+
+export type HapticsApi = {
+    rumble: (lowFreq: number, highFreq: number, durationSec: number) -> boolean,
+    trigger_preset: (presetId: string, scale: number?) -> boolean,
+    stop: () -> (),
+    is_supported: () -> boolean,
+}
+
+export type VfsApi = {
+    exists: (path: string) -> boolean,
+    read_text: (path: string) -> string?,
+    file_size: (path: string) -> number?,
+    is_directory: (path: string) -> boolean,
+    resolve_path: (path: string) -> string?,
+}
+
+export type SpriteExtApi = {
+    set_tint: (spriteId: string, r: number, g: number, b: number, a: number?) -> boolean,
+    set_scale: (spriteId: string, sx: number, sy: number) -> boolean,
+    set_shader_param: (spriteId: string, param: string, value: number) -> boolean,
+    play_anim: (spriteId: string, animName: string, speed: number?) -> boolean,
+    clear_override: (spriteId: string) -> boolean,
+}
+
+export type RmlUiApi = {
+    load_document: (path: string, docId: string?) -> boolean,
+    close_document: (docId: string) -> boolean,
+    set_visible: (docId: string, visible: boolean) -> boolean,
+    set_text: (docId: string, elementId: string, text: string) -> boolean,
+    set_class: (docId: string, elementId: string, className: string, active: boolean) -> boolean,
+    set_attr: (docId: string, elementId: string, attrName: string, value: string) -> boolean,
+    dispatch_event: (docId: string, elementId: string, eventName: string, payload: string?) -> boolean,
+}
+
+export type TimerCallback = (timerId: number, elapsed: number) -> ()
+
+export type TimersApi = {
+    after: (delaySec: number, fn: TimerCallback) -> number,
+    every: (intervalSec: number, fn: TimerCallback) -> number,
+    cancel: (timerId: number) -> boolean,
+    clear: () -> number,
+    active_count: () -> number,
+}
+
+export type GameHookCallback = (value: number, tag: string, cancelled: boolean) -> (number?, boolean?)
+
+export type GameHooksApi = {
+    on: (hookName: string, fn: GameHookCallback, priority: number?) -> number,
+    off: (handle: number) -> boolean,
+    invoke: (hookName: string, value: number?, tag: string?) -> (number, boolean),
+    has: (hookName: string) -> boolean,
+    count: (hookName: string?) -> number,
+}
+
 )luau";
 
 } // namespace
@@ -290,6 +389,19 @@ Str LuauHost::EmitScriptDocsMarkdown(const SimRuntime& runtime, StrView module_t
     out += "| `log` | Structured logging (`trace`, `debug`, `info`, `warn`, `error`) |\n";
     out += "| `ui` | Declarative mod menu rows (`toggle`, `int`, `slider`, `choice`, `action`, `section`, `submenu`) "
            "|\n";
+    out += "| `render` | Host-callback renderer features, parameters, post-processing, exposure, FOV, and viewport "
+           "queries |\n";
+    out += "| `vfx` | Host-callback visual effect spawning, parameter control, bursts, and cleanup |\n";
+    out += "| `weather` | Host-callback weather presets, intensity, wind vector, and time-of-day hooks |\n";
+    out += "| `audio` | Host-callback SFX, music, bus volume, and reverb preset hooks |\n";
+    out += "| `input` | Host-callback action queries, axes, pointer position, context, and glyph lookups |\n";
+    out += "| `haptics` | Host-callback rumble, preset triggers, stop, and capability queries |\n";
+    out += "| `vfs` | Host-callback virtual filesystem existence, text reads, sizes, and path resolution |\n";
+    out += "| `sprite_ext` | Host-callback sprite tint, scale, shader parameter, animation, and override hooks |\n";
+    out += "| `rmlui` | Host-callback retained UI document lifecycle, attributes, classes, text, and events |\n";
+    out += "| `timers` | Deterministic tick-driven one-shot and repeating timers (`after`, `every`, `cancel`, "
+           "`clear`, `active_count`) |\n";
+    out += "| `game_hooks` | Deterministic named hook dispatch (`on`, `off`, `invoke`, `has`, `count`) |\n";
     return out;
 }
 

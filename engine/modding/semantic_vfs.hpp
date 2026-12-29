@@ -10,12 +10,13 @@
 #include <engine/modding/conflicts.hpp>
 
 #include <functional>
+#include <limits>
 #include <memory>
 #include <vector>
 
 namespace modding {
 
-inline constexpr core::usize kDefaultMaxSemanticAssetBytes = core::usize{64u} << 20u;
+inline constexpr core::usize kDefaultMaxSemanticAssetBytes = std::numeric_limits<core::usize>::max();
 
 enum class ResetScope : core::u32 {
     None = 0u,

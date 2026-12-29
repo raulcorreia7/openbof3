@@ -7,7 +7,8 @@ layout(std140, set = 3, binding = 0) uniform Hd2dCompositeUniforms {
     vec4 bloom_vignette; // x=bloom_intensity, y=vignette_intensity, z=roundness, w=smoothness
     vec4 fade_flash;     // rgb=fade color, a=fade factor
     vec4 output_params;  // x=srgb_encode, y=color_grade (0..8), z=hdr_mode (0=SDR,1=scRGB,2=PQ), w=split_x (0=off)
-    vec4 hdr_params;     // x=peak_nits, y=paper_white_nits, z=reserved, w=reserved
+    vec4 hdr_params;     // x=peak_nits, y=paper_white_nits, z=cas_sharpness, w=dof_max_blur_px
+    vec4 post_fx_params; // x=dof_focus_y, y=dof_band_half, z=dof_falloff, w=grade_strength
 } u_post;
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 out_color;
@@ -104,27 +105,22 @@ vec3 apply_color_grade(vec3 c, int grade) {
     if (grade <= 0) return c;
     float luma = luma709(c);
     if (grade == 1) {
-        // Warm
         vec3 warm = c * vec3(1.08, 1.01, 0.90) + vec3(0.015, 0.005, 0.0);
         return max(warm, vec3(0.0));
     }
     if (grade == 2) {
-        // Cool
         vec3 cool = c * vec3(0.91, 0.99, 1.10) + vec3(0.0, 0.004, 0.014);
         return max(cool, vec3(0.0));
     }
     if (grade == 3) {
-        // Rich
         vec3 sat = mix(vec3(luma), c, 1.18);
         return max((sat - vec3(0.5)) * 1.08 + vec3(0.5), vec3(0.0));
     }
     if (grade == 4) {
-        // Pastel
         vec3 soft = mix(vec3(luma), c, 0.80);
         return max(soft * 0.90 + vec3(0.07), vec3(0.0));
     }
     if (grade == 5) {
-        // Filmic Neutral: cool shade tint, warm paper highlight, soft contrast.
         vec3 shade_tint = vec3(0.95, 0.98, 1.04);
         vec3 highlight_tint = vec3(1.03, 1.01, 0.96);
         float t = smoothstep(0.12, 0.82, luma);
@@ -133,18 +129,15 @@ vec3 apply_color_grade(vec3 c, int grade) {
         return max((neutral - vec3(0.5)) * 1.04 + vec3(0.5), vec3(0.0));
     }
     if (grade == 6) {
-        // Vibrant
         vec3 vib = mix(vec3(luma), c, 1.28);
         return max(vib * 1.03, vec3(0.0));
     }
     if (grade == 7) {
-        // Twilight
         vec3 shadow_tint = vec3(0.84, 0.90, 1.16);
         vec3 high_tint = vec3(1.10, 0.96, 0.86);
         float t = smoothstep(0.15, 0.80, luma);
         return max(c * mix(shadow_tint, high_tint, t), vec3(0.0));
     }
-    // 8: Sepia
     vec3 sepia = vec3(
         dot(c, vec3(0.393, 0.769, 0.189)),
         dot(c, vec3(0.349, 0.686, 0.168)),
@@ -165,14 +158,57 @@ vec3 linear_to_pq_st2084(vec3 linear_nits) {
     return pow(clamp(num / max(den, vec3(1e-6)), vec3(0.0), vec3(1.0)), vec3(m2));
 }
 
+// Tilt-Shift Depth of Field (CoC driven by PlanHd2dPasses TiltShiftDof pass parameters).
+vec3 sample_tilt_shift_dof(vec2 sample_uv, vec3 center_hdr, bool is_actor) {
+    float max_blur_px = u_post.hdr_params.w;
+    if (is_actor || max_blur_px <= 0.05) {
+        return center_hdr;
+    }
+    float focus_y = clamp(u_post.post_fx_params.x, 0.0, 1.0);
+    float band_half = max(u_post.post_fx_params.y, 0.01);
+    float falloff = max(u_post.post_fx_params.z, 0.02);
+    float dist = max(abs(sample_uv.y - focus_y) - band_half, 0.0);
+    float coc = smoothstep(0.0, falloff, dist);
+    if (coc <= 0.01) {
+        return center_hdr;
+    }
+    vec2 inv_sz = 1.0 / max(vec2(textureSize(u_hdr_scene, 0)), vec2(1.0));
+    vec2 r = inv_sz * (coc * min(max_blur_px, 6.0) * 0.55);
+    vec3 acc = center_hdr * 0.36;
+    acc += max(texture(u_hdr_scene, clamp(sample_uv + vec2(r.x, 0.0), vec2(0.0), vec2(1.0))).rgb, vec3(0.0)) * 0.16;
+    acc += max(texture(u_hdr_scene, clamp(sample_uv + vec2(-r.x, 0.0), vec2(0.0), vec2(1.0))).rgb, vec3(0.0)) * 0.16;
+    acc += max(texture(u_hdr_scene, clamp(sample_uv + vec2(0.0, r.y), vec2(0.0), vec2(1.0))).rgb, vec3(0.0)) * 0.16;
+    acc += max(texture(u_hdr_scene, clamp(sample_uv + vec2(0.0, -r.y), vec2(0.0), vec2(1.0))).rgb, vec3(0.0)) * 0.16;
+    return acc;
+}
+
+// Contrast-Adaptive Sharpen (CAS) driven by PlanHd2dPasses CasSharpen pass parameters.
+vec3 apply_cas_sharpen(vec2 sample_uv, vec3 center_rgb, float sharpness, bool is_actor) {
+    if (sharpness <= 0.001 || is_actor) {
+        return center_rgb;
+    }
+    vec2 inv_sz = 1.0 / max(vec2(textureSize(u_hdr_scene, 0)), vec2(1.0));
+    vec3 n = max(texture(u_hdr_scene, clamp(sample_uv + vec2(0.0, -inv_sz.y), vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
+    vec3 s = max(texture(u_hdr_scene, clamp(sample_uv + vec2(0.0, inv_sz.y), vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
+    vec3 w = max(texture(u_hdr_scene, clamp(sample_uv + vec2(-inv_sz.x, 0.0), vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
+    vec3 e = max(texture(u_hdr_scene, clamp(sample_uv + vec2(inv_sz.x, 0.0), vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
+    vec3 avg = 0.25 * (n + s + w + e);
+    float contrast = length(center_rgb - avg);
+    float adapt = clamp(1.0 - contrast * 1.5, 0.15, 1.0);
+    return max(center_rgb + (center_rgb - avg) * (clamp(sharpness, 0.0, 1.0) * 0.45 * adapt), vec3(0.0));
+}
+
 void main() {
     vec3 raw_hdr = max(texture(u_hdr_scene, uv).rgb, vec3(0.0));
     vec3 bloom = max(texture(u_bloom_tex, uv).rgb, vec3(0.0));
-    float actor_mask = texture(u_scene_receiver, uv).a;
+    vec4 rcv = texture(u_scene_receiver, uv);
+    float actor_mask = rcv.a;
+    uint rcv_flags = uint(max(rcv.b, 0.0) + 0.5);
+    bool no_bloom = ((rcv_flags & 4u) != 0u);
     bool is_actor = actor_mask > 0.5;
 
-    vec3 hdr = raw_hdr;
-    if (!is_actor) {
+    vec3 hdr = sample_tilt_shift_dof(uv, raw_hdr, is_actor);
+    if (!is_actor && !no_bloom) {
         hdr += bloom * u_post.bloom_vignette.x;
     }
     hdr *= u_post.tonemap.x;
@@ -188,12 +224,15 @@ void main() {
 
     int op = int(u_post.tonemap.w + 0.5);
     vec3 mapped = apply_scene_tonemap(hdr, op, headroom, is_sdr);
+    mapped = apply_cas_sharpen(uv, mapped, u_post.hdr_params.z, is_actor);
 
     vec3 centered = (mapped - vec3(0.5)) * u_post.tonemap.y + vec3(0.5);
     mapped = max(centered, vec3(0.0));
     float luma = luma709(mapped);
     mapped = max(mix(vec3(luma), mapped, u_post.tonemap.z), vec3(0.0));
-    mapped = apply_color_grade(mapped, int(u_post.output_params.y + 0.5));
+    vec3 graded = apply_color_grade(mapped, int(u_post.output_params.y + 0.5));
+    float grade_str = clamp(u_post.post_fx_params.w, 0.0, 1.0);
+    mapped = mix(mapped, graded, grade_str);
     if (is_sdr) {
         mapped = clamp(mapped, vec3(0.0), vec3(1.0));
     }
@@ -218,10 +257,8 @@ void main() {
 
     vec3 out_rgb = mapped;
     if (hdr_mode == 1) {
-        // HDR scRGB linear output
         out_rgb = max(mapped, vec3(0.0)) * (paper_white / 80.0);
     } else if (hdr_mode == 2) {
-        // HDR10 PQ ST.2084 transfer
         vec3 nits = clamp(max(mapped, vec3(0.0)) * paper_white, vec3(0.0), vec3(peak_nits));
         out_rgb = linear_to_pq_st2084(nits);
     } else {

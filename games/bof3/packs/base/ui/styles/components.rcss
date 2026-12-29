@@ -29,6 +29,7 @@ body {
     align-items: center;
     justify-content: center;
     text-align: center;
+    tab-index: auto;
     min-width: var(--touch-min-size);
     min-height: var(--touch-min-size);
     padding: var(--space-sm) var(--space-md);

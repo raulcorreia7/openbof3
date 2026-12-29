@@ -1,8 +1,18 @@
 #include <engine/sim/game_host.hpp>
+#include <engine/sim/host_bridge.hpp>
 
 #include <algorithm>
 
 namespace sim {
+
+namespace internal {
+bool CbSubmitVfxCues(void* host, const VfxCue* cues, u32 count) noexcept;
+bool CbSubmitLocalLights(void* host, const LocalLight* lights, u32 count) noexcept;
+bool CbSubmitShadowCasters(void* host, const ShadowCaster* casters, u32 count) noexcept;
+u32 CbGetReplacedUiScreensMask(void* host) noexcept;
+u8 CbPollUiAction(void* host, UiActionEvent* out_event) noexcept;
+void CbSetMixQuality(void* host, u8 quality, u8 sfx_ducking) noexcept;
+} // namespace internal
 
 void GameHost::InitServiceTables() noexcept {
     m_render_services = {
@@ -12,7 +22,8 @@ void GameHost::InitServiceTables() noexcept {
         &GameHost::CbDrawMeshes,         &GameHost::CbDrawSprites,
         &GameHost::CbCreateMesh,         &GameHost::CbDestroyMesh,
         &GameHost::CbDrawRetainedMeshes, &GameHost::CbCaptureBackdrop,
-        &GameHost::CbSubmitDrawMeta,
+        &GameHost::CbSubmitDrawMeta,     &internal::CbSubmitVfxCues,
+        &internal::CbSubmitLocalLights,  &internal::CbSubmitShadowCasters,
     };
     m_audio_services = {
         contract::kContractABIVersion, static_cast<u32>(sizeof(contract::AudioServiceTable)),
@@ -21,6 +32,7 @@ void GameHost::InitServiceTables() noexcept {
         &GameHost::CbPlayVoice,        &GameHost::CbSetReverb,
         &GameHost::CbSetVolume,        &GameHost::CbSubmitPCM,
         &GameHost::CbSetVoiceParams,   &GameHost::CbAttachSynth,
+        &internal::CbSetMixQuality,
     };
     m_vfs_services = {
         contract::kContractABIVersion, static_cast<u32>(sizeof(contract::VFSServiceTable)),
@@ -31,7 +43,8 @@ void GameHost::InitServiceTables() noexcept {
         contract::kContractABIVersion, static_cast<u32>(sizeof(contract::UIServiceTable)),
         &GameHost::CbShowScreen,       &GameHost::CbHideScreen,
         &GameHost::CbSetUIValue,       &GameHost::CbNotify,
-        &GameHost::CbRumble,
+        &GameHost::CbRumble,           &internal::CbGetReplacedUiScreensMask,
+        &internal::CbPollUiAction,
     };
     m_video_services = {
         contract::kContractABIVersion, static_cast<u32>(sizeof(contract::VideoServiceTable)),

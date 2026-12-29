@@ -91,7 +91,6 @@ void ModGuiTree::InitAnchors() {
 
 Expected<u64, Str> ModGuiTree::AddNode(u64 parent_id, ModGuiNode node) {
     if (node.owner_mod.empty()) return std::unexpected(Str{"GUI node requires an owner mod"});
-    if (NodeCount() >= kMaxDynamicNodes) return std::unexpected(Str{"ModGuiTree node limit exceeded"});
     const auto pit = m_nodes.find(parent_id);
     if (pit == m_nodes.end()) return std::unexpected(Str{"Unknown GUI parent node"});
     if (!IsRootId(parent_id) && pit->second.owner_mod != node.owner_mod) {
@@ -344,9 +343,9 @@ bool ReadGuiPatch(lua_State* l, int tbl_idx, ModGuiNodePatch& p, Str& err) {
         ReadOptField(l, tbl_idx, "column_count", cols, err);
     if (!ok) return false;
     if (cols) {
-        constexpr f64 kMaxGuiColumnCount = 64.0;
-        if (*cols < 1.0 || std::trunc(*cols) != *cols || *cols > kMaxGuiColumnCount) {
-            err = "GUI field 'column_count' must be an integer in [1, 64]";
+        constexpr f64 kMaxU32ColumnCount = static_cast<f64>(std::numeric_limits<u32>::max());
+        if (*cols < 1.0 || std::trunc(*cols) != *cols || *cols > kMaxU32ColumnCount) {
+            err = "GUI field 'column_count' must be a positive 32-bit integer";
             return false;
         }
         p.column_count = static_cast<u32>(*cols);

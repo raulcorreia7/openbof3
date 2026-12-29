@@ -1,4 +1,4 @@
-<rml>
+<template name="portrait_card" content="component-portrait-card">
 <head>
     <title>Portrait Card Component</title>
     <link type="text/rcss" href="../styles/tokens.rcss" />
@@ -22,4 +22,4 @@
         </div>
     </button>
 </body>
-</rml>
+</template>

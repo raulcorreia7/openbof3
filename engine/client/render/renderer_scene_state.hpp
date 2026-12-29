@@ -1,5 +1,7 @@
 #pragma once
 
+#include <engine/modding/sprite_extensions.hpp>
+
 #include "renderer_types.hpp"
 
 namespace client::internal {
@@ -127,11 +129,11 @@ struct CharacterShadowQuadParams {
     f32 dt_sec = 0.0f;
 };
 
-inline constexpr u32 kParticleAtlasWidth = 256u;
-inline constexpr u32 kParticleAtlasHeight = 128u;
+inline constexpr u32 kParticleAtlasCols = 3u;
+inline constexpr u32 kParticleAtlasRows = 3u;
 inline constexpr u32 kParticleAtlasCellSize = 64u;
-inline constexpr u32 kParticleAtlasCols = 4u;
-inline constexpr u32 kParticleAtlasRows = 2u;
+inline constexpr u32 kParticleAtlasWidth = kParticleAtlasCols * kParticleAtlasCellSize;
+inline constexpr u32 kParticleAtlasHeight = kParticleAtlasRows * kParticleAtlasCellSize;
 
 void BuildProceduralParticleAtlasRgba8(std::vector<byte>& out_rgba, u32& out_w, u32& out_h);
 
@@ -163,6 +165,8 @@ void BuildProceduralParticleAtlasRgba8(std::vector<byte>& out_rgba, u32& out_w, 
     case ParticleKind::LeafPetal:
     case ParticleKind::StatusSpiral:
         return 7u;
+    case ParticleKind::WindWisp:
+        return 8u;
     default:
         return 0u;
     }
@@ -186,10 +190,18 @@ bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTe
                        Span<const sim::SceneTexture> uploads);
 void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec2 viewport,
                          const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures);
+struct SpriteCompositionContext {
+    const modding::SpriteExtensionRegistry* registry = nullptr;
+    const modding::SpriteExtensionScriptHook* script_hook = nullptr;
+    u32 area_id = 0u;
+    f64 anim_time_sec = 0.0;
+};
+
 void AppendWorldGeometryWithBasis(Scene& scene, const sim::RenderFrameOutput& frame, const WorldCameraBasis& cam,
                                   bool has_cam,
                                   const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures,
-                                  const WorldLightingState* lighting = nullptr);
+                                  const WorldLightingState* lighting = nullptr,
+                                  const SpriteCompositionContext* sprite_comp = nullptr);
 
 bool Capture(Device& device, const Texture& target, cstr path);
 

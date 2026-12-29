@@ -187,7 +187,10 @@ GameplayPresetId DetectGameplayPreset(const EnhancedSettings& settings, const Sc
                                        ::core::i32 party_avg_level) noexcept {
     const ::core::i32 clamped_base = std::max<::core::i32>(1, base_level);
     if (!state.IsActive()) return clamped_base;
-    const ::core::i32 max_lvl = state.vanilla_caps ? sim::scaling::kMaxLevelClassic : sim::scaling::kMaxLevelUnlocked;
+    const ::core::i32 max_lvl =
+        state.vanilla_caps ? sim::scaling::kMaxLevelClassic
+                           : static_cast<::core::i32>(std::min<::core::i64>(sim::scaling::kMaxLevelUnlocked,
+                                                                            std::numeric_limits<::core::i32>::max()));
     const ::core::i32 target = sim::scaling::EvalDragonTrialTargetLevel(
         clamped_base, std::max<::core::i32>(1, party_avg_level), state.dragon_tier);
     return std::clamp<::core::i32>(target, clamped_base, max_lvl);
@@ -217,7 +220,9 @@ GameplayPresetId DetectGameplayPreset(const EnhancedSettings& settings, const Sc
     const ::core::f64 lvl_mult =
         sim::scaling::EvalEnemyStatLevelMult(base_value, kind, base_level, effective_level, eff_tier, &state.config);
     const sim::scaling::WorldTierProfile wt = sim::scaling::EvalWorldTierProfile(
-        world_tier, std::max(1, effective_level), sim::scaling::kMaxLevelUnlocked, &state.config);
+        world_tier, std::max(1, effective_level),
+        static_cast<int>(std::min<::core::i64>(sim::scaling::kMaxLevelUnlocked, std::numeric_limits<int>::max())),
+        &state.config);
 
     ::core::f64 wt_mult = wt.core_mult;
     if (kind == sim::scaling::EnemyStatKind::Hp) {
@@ -289,7 +294,10 @@ template <class Req, class BuildPlanFn>
                                                    BuildPlanFn&& build_plan) noexcept {
     req.curve = state.active_curve;
     req.world_tier = state.dragon_tier;
-    req.max_level = state.vanilla_caps ? sim::scaling::kMaxLevelClassic : sim::scaling::kMaxLevelUnlocked;
+    req.max_level =
+        state.vanilla_caps
+            ? sim::scaling::kMaxLevelClassic
+            : static_cast<int>(std::min<::core::i64>(sim::scaling::kMaxLevelUnlocked, std::numeric_limits<int>::max()));
     req.cap = state.vanilla_caps ? kClassicDamageCap : sim::scaling::kDamageCapUncapped;
     req.config = &state.config;
     return sim::scaling::ScalingSystem::ResolveOnce(build_plan(req));
@@ -331,7 +339,10 @@ template <class Req, class BuildPlanFn>
     req.world_tier = state.dragon_tier;
     req.rng_bonus_pct = rng_bonus_pct;
     req.party_avg_level = std::max<::core::i32>(1, party_avg_level);
-    req.max_level = state.vanilla_caps ? sim::scaling::kMaxLevelClassic : sim::scaling::kMaxLevelUnlocked;
+    req.max_level =
+        state.vanilla_caps
+            ? sim::scaling::kMaxLevelClassic
+            : static_cast<int>(std::min<::core::i64>(sim::scaling::kMaxLevelUnlocked, std::numeric_limits<int>::max()));
     req.config = &state.config;
     return sim::scaling::EvalPhysicalCritChancePct(req);
 }
@@ -401,7 +412,10 @@ sim::scaling::DragonApRegenConsumeResult ConsumeDragonApRegenHook(sim::scaling::
     req.is_boss = is_boss;
     req.tier = is_boss ? sim::scaling::EnemyEncounterTier::MajorBoss : sim::scaling::EnemyEncounterTier::Normal;
     req.party_avg_level = std::max<::core::i32>(1, party_avg_level);
-    req.max_level = state.vanilla_caps ? sim::scaling::kMaxLevelClassic : sim::scaling::kMaxLevelUnlocked;
+    req.max_level =
+        state.vanilla_caps
+            ? sim::scaling::kMaxLevelClassic
+            : static_cast<int>(std::min<::core::i64>(sim::scaling::kMaxLevelUnlocked, std::numeric_limits<int>::max()));
     req.ceiling = state.vanilla_caps ? sim::scaling::kSafeRewardCeiling
                                      : std::numeric_limits<::core::i64>::max() / kRewardCeilingDiv;
     req.config = &state.config;

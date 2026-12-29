@@ -8,6 +8,7 @@
 #include <engine/core/vfs/overlay.hpp>
 
 #include <functional>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -272,7 +273,7 @@ struct SpriteFrameMeta {
 struct SpriteMeta {
     static constexpr f32 kDefaultFps = 12.0f;
     static constexpr f32 kMaxFps = 240.0f;
-    static constexpr usize kMaxFrames = 4096u;
+    static constexpr usize kMaxFrames = std::numeric_limits<usize>::max();
 
     f32 fps = kDefaultFps;
     u32 albedo_width = 0u;
@@ -300,10 +301,10 @@ struct StaticMeshVertex {
 };
 
 struct StaticMeshAsset {
-    static constexpr usize kMaxVertices = 500000u;
-    static constexpr usize kMaxIndices = 1500000u;
-    static constexpr usize kMaxBuffers = 64u;
-    static constexpr usize kMaxImages = 64u;
+    static constexpr usize kMaxVertices = std::numeric_limits<usize>::max();
+    static constexpr usize kMaxIndices = std::numeric_limits<usize>::max();
+    static constexpr usize kMaxBuffers = std::numeric_limits<usize>::max();
+    static constexpr usize kMaxImages = std::numeric_limits<usize>::max();
 
     Str path;
     Str pack_id;

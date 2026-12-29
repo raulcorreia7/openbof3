@@ -20,7 +20,7 @@ using core::u32;
 using core::u8;
 using core::usize;
 
-inline constexpr usize kMaxHd2dPasses = 8u;
+inline constexpr usize kInlineHd2dPassCapacity = 16u;
 inline constexpr u32 kDefaultBloomMipCount = 4u;
 inline constexpr u32 kMaxBloomMipCount = 6u;
 inline constexpr f32 kDefaultBloomThresholdEv = 1.0f;
@@ -222,7 +222,7 @@ struct Hd2dPassDesc {
 };
 
 struct Hd2dPassPlan {
-    core::SmallVector<Hd2dPassDesc, kMaxHd2dPasses> passes;
+    core::SmallVector<Hd2dPassDesc, kInlineHd2dPassCapacity> passes;
     u32 source_width_px = 0u;
     u32 source_height_px = 0u;
 };

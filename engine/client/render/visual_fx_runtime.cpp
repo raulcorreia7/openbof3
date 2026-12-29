@@ -296,7 +296,7 @@ bool VisualFxSystem::SubmitLocalLight(const LocalLightSlot& light) noexcept {
 }
 
 void VisualFxSystem::ClearShadowCasters() noexcept {
-    m_shadow_casters = {};
+    m_shadow_casters.clear();
     m_shadow_caster_count = 0u;
 }
 
@@ -315,7 +315,14 @@ bool VisualFxSystem::SubmitShadowCaster(const ShadowCasterDesc& caster) noexcept
             return true;
         }
     }
-    return false;
+    try {
+        if (m_shadow_casters.empty()) m_shadow_casters.reserve(kInitialShadowCasterReserve);
+        m_shadow_casters.push_back(caster);
+        ++m_shadow_caster_count;
+        return true;
+    } catch (...) {
+        return false;
+    }
 }
 
 bool VisualFxSystem::TryConsumeEventSequence(u64 event_seq) noexcept {

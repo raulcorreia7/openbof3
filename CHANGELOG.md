@@ -14,6 +14,12 @@ releases use SemVer prerelease tags and sections here.
 
 ### Added
 
+- **Studio live preview streaming**
+  - Added on-demand 256 KiB chunked range streaming (`io::ChunkedRangeSource`) with an LRU cache so
+    browser and tool previews stream only requested sectors instead of loading full discs upfront,
+    and aligned the web host with the namespace-agnostic Studio Live Previewer embed protocol
+    (`ready`, `mount-inputs`, `stage-scene`, `apply-settings`, `read-range`, `play-slice`,
+    `load-state`, `unload-state`, and `telemetry`).
 - **Full Breath of Fire III gameplay parity**
   - Completed full native gameplay support across all 35 boss encounters, all 20 story scenarios and
     5 scene effects, all 124 battle spells, all 202 area scripts and puzzles, Fairy Village,

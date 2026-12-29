@@ -52,12 +52,86 @@ cbuffer LightCompositeModUbo
     float4 localCtrl;          // local count, valid per-light visibility, reserved
     float4 localPosZR[3];      // mask x/y, positive view Z, projected range
     float4 linearRGBI[3];      // linear RGB and intensity, same order as LightVis.gba
+    float4 occlusionReveal;    // x=mode(0..7), y=wall_opacity, z=rim_intensity, w=edge_softness
 };
 
 #include "light_surface.slang"
 #include "depth_normals.slang"
 #include "radiance_gi.slang"
 #include "combat_aura_fx.slang"
+
+float bayer4x4Slang(int2 px)
+{
+    int2 q = px & 3;
+    static const float kMat[16] = {
+        0.0 / 16.0,  8.0 / 16.0,  2.0 / 16.0, 10.0 / 16.0,
+       12.0 / 16.0,  4.0 / 16.0, 14.0 / 16.0,  6.0 / 16.0,
+        3.0 / 16.0, 11.0 / 16.0,  1.0 / 16.0,  9.0 / 16.0,
+       15.0 / 16.0,  7.0 / 16.0, 13.0 / 16.0,  5.0 / 16.0
+    };
+    return kMat[q.y * 4 + q.x];
+}
+
+// Smart Occlusion Reveal across all 8 modes (0..7) synced with live GLSL light_ao_shadow.frag.
+float3 evalSmartOcclusionReveal(float2 p, int2 fragPx, float3 wallLin, float2 maskToSrc,
+                                bool isCombat, bool isWater)
+{
+    int mode = int(occlusionReveal.x + 0.5);
+    float rimInt = saturate(occlusionReveal.z);
+    if (mode <= 0 || rimInt <= 0.001)
+        return wallLin;
+    float wallOpacity = clamp(occlusionReveal.y, 0.35, 1.0);
+    float softness = saturate(occlusionReveal.w);
+    float radius = lerp(4.0, 11.0, softness);
+    static const float2 kDirs[8] = {
+        float2(1.0, 0.0), float2(0.7071, 0.7071), float2(0.0, 1.0), float2(-0.7071, 0.7071),
+        float2(-1.0, 0.0), float2(-0.7071, -0.7071), float2(0.0, -1.0), float2(0.7071, -0.7071)
+    };
+    float hits = 0.0;
+    float3 actorAcc = float3(0.0, 0.0, 0.0);
+    [unroll]
+    for (int k = 0; k < 8; ++k)
+    {
+        float2 tp = p + kDirs[k] * radius;
+        float4 tm = surface(tp);
+        if (classifyStylizedSurface(tm, colorAt(tp, maskToSrc), isWater).isSprite)
+        {
+            hits += 0.125;
+            actorAcc += sceneLinear(colorAt(tp, maskToSrc));
+        }
+    }
+    float maskW = saturate(hits * 1.6);
+    if (maskW <= 0.01)
+        return wallLin;
+    float3 actorHint = hits > 0.01 ? (actorAcc / (hits * 8.0)) : float3(0.85, 0.88, 0.94);
+    float3 rimTint = isCombat ? float3(0.62, 0.92, 1.0) : float3(0.95, 0.88, 0.72);
+    float edgeBand = saturate(hits * 2.0 * (1.0 - hits * 0.45));
+    float3 softWall = wallLin * lerp(1.0, wallOpacity, maskW);
+    if (mode == 1)
+        return softWall + rimTint * (edgeBand * rimInt * 0.52);
+    if (mode == 2)
+    {
+        float cut = (1.0 - wallOpacity) * maskW * (0.6 + 0.6 * rimInt);
+        return bayer4x4Slang(fragPx) < cut ? lerp(actorHint, rimTint, 0.25) : wallLin;
+    }
+    if (mode == 3)
+        return lerp(wallLin, lerp(actorHint, wallLin * 0.45, 0.35),
+                    saturate((1.0 - wallOpacity) * maskW * (0.75 + 0.5 * rimInt)));
+    if (mode == 4)
+        return lerp(softWall, lerp(actorHint, float3(0.68, 0.86, 0.98), 0.42),
+                    maskW * (0.28 + 0.32 * rimInt)) + float3(0.82, 0.94, 1.0) * (edgeBand * rimInt * 0.42);
+    if (mode == 5)
+    {
+        float facet = 0.72 + 0.28 * sin(float(fragPx.x) * 0.45 + float(fragPx.y) * 0.35);
+        float3 crystal = lerp(float3(0.42, 0.82, 1.0), float3(0.76, 0.54, 1.0), 0.35) * facet;
+        return lerp(softWall, crystal, maskW * rimInt * 0.48) + crystal * (edgeBand * rimInt * 0.36);
+    }
+    if (mode == 6)
+        return lerp(softWall, float3(0.035, 0.032, 0.048), maskW * rimInt * 0.62) +
+               float3(0.92, 0.88, 0.80) * (edgeBand * rimInt * 0.28);
+    float iso = smoothstep(0.65, 0.95, abs(sin(maskW * 12.0 * 3.14159)));
+    return softWall + rimTint * ((edgeBand * 0.55 + iso * maskW * 0.45) * rimInt * 0.60);
+}
 
 // Normal and ORM companions are independent. In Diorama, a missing map
 // leaves the other map and the corresponding procedural fallback intact.
@@ -432,6 +506,27 @@ float4 main(FragmentInput input) : SV_Target0
     }
     shadow = clamp(shadow, 0.0, isCombat ? 0.45 : 0.58);
     float3 litLin = baseLin;
+    if (isWater && ground && !actor)
+    {
+        float wm = evalWaterMask(baseSrgb);
+        if (wm > 0.05)
+        {
+            float bankOpen = evalShorelineBankOpenness(p, maskToSrc);
+            litLin = applyBeerLambertWaterDepth(litLin, surf.luma, bankOpen, wm);
+            float2 wp = p * 0.075;
+            float2 flow = float2(0.80, 0.35) * eyeCandyTime.x;
+            float vorA = evalVoronoiCaustic(wp + flow * 0.45, eyeCandyTime.x);
+            float vorB = evalVoronoiCaustic(wp * 1.65 - flow.yx * 0.38, eyeCandyTime.x * 1.25);
+            float caustic = saturate(vorA * 0.68 + vorB * 0.52) * lerp(1.0, 0.38, bankOpen) * wm;
+            litLin += float3(0.95, 0.98, 1.0) * (caustic * 0.22);
+            litLin = evalPlanarWaterReflection(p, litLin, maskToSrc, eyeCandyTime.x, 0.22 * wm, true);
+        }
+    }
+    else if (!actor && ground && depthWetParams.x > 0.05)
+    {
+        litLin = evalPlanarWaterReflection(p, litLin, maskToSrc, eyeCandyTime.x,
+                                           0.12 * saturate(depthWetParams.x), false);
+    }
     float4 matProfile = surf.isGround ? matGround : (surf.isSprite ? matActor : matRaised);
     SharedSurfaceData sd = {};
     if (doGi || doPbr || (eyeCandyParams.w > 0.001 && !muted))
@@ -504,6 +599,8 @@ float4 main(FragmentInput input) : SV_Target0
     float3 shaded = (useVis && !(isCombat && ground)) ? min(litLin, baseLin) : litLin;
     float3 outLin = clamp(litLin - shaded * (stylizedShadowGlaze(expShadow) * shadow),
                           float3(0.0, 0.0, 0.0), float3(maxOut, maxOut, maxOut));
+    if (!actor && !ground && occlusionReveal.x > 0.5)
+        outLin = evalSmartOcclusionReveal(p, fragPx, outLin, maskToSrc, isCombat, isWater);
     // Interior-preserving subpixel pixel-art silhouette AA + coherent pigment-tinted dark-ink
     // outline continuity on exposed outer actor silhouette corners (Classic/Vanilla 0-LSB untouched).
     if (actor && (doPbr || doGi || details))

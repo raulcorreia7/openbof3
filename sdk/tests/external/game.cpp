@@ -74,6 +74,9 @@ bool LoadGame(const sdk::HostServiceTable* s, bool is_reload) {
     (void)ReadVfsIntoState(s, st, "pack.toml");
     if (sdk::SupportsAudio(s)) {
         if (s->audio->set_volume) (void)s->audio->set_volume(s->host, 0.85f, 0.70f, 0.90f, false);
+        if (engine_supports_audio_mix_quality(s)) {
+            s->audio->set_mix_quality(s->host, ENGINE_AUDIO_MIX_QUALITY_STUDIO_FLOAT32, 1u);
+        }
         if (s->audio->play_music) (void)s->audio->play_music(s->host, 1u, 0.50f, true);
         TriggerAudioCue(s, st, 10u);
     }
@@ -129,6 +132,12 @@ void UpdatePlay(PlayState& p, const sdk::GameInput& in, float dt) {
 
 void TickGame(const sdk::HostServiceTable* s, double dt) {
     if (dt > 0.0 && s->frame_index(s->host) == 1u) std::puts("external cpp game tick");
+    if (engine_supports_replaced_ui_screens(s)) (void)s->ui->get_replaced_ui_screens_mask(s->host);
+    if (engine_supports_ui_actions(s)) {
+        EngineUiActionEvent ev{};
+        while (s->ui->poll_ui_action(s->host, &ev) != 0u) {
+        }
+    }
     auto* st = GetPlayState(s);
     sdk::GameInput in{};
     if (!st || !s->read_input(s->host, &in)) return;
@@ -200,7 +209,47 @@ void RenderExtract(const sdk::HostServiceTable* s, double) {
     spr.layer = 1u;
     spr.blend = sdk::kBlendAlpha;
     spr.world_space = true;
+    spr.sprite_key_hash = 0x123456789ABCDEF0ULL;
+    spr.joint_u = 16u;
+    spr.joint_v = 32u;
+    spr.joint_size = 16u;
+    spr.area_id = 1u;
     if (s->render->draw_sprites) (void)s->render->draw_sprites(s->host, &spr, 1u);
+    if (engine_supports_vfx_cues(s)) {
+        EngineVfxCue cue{};
+        cue.kind = 1u;
+        cue.motif_id = 2u;
+        cue.x = p.ball_x;
+        cue.y = p.ball_y;
+        cue.target_x = p.ball_x;
+        cue.target_y = p.ball_y;
+        cue.intensity = 0.25f;
+        cue.scale = 1.0f;
+        (void)s->render->submit_vfx_cues(s->host, &cue, 1u);
+    }
+    if (engine_supports_local_lights(s)) {
+        EngineLocalLight light{};
+        light.x = p.ball_x;
+        light.y = p.ball_y;
+        light.radius = 2.0f;
+        light.r = 1.0f;
+        light.g = 0.95f;
+        light.b = 0.85f;
+        light.intensity = 0.5f;
+        light.priority = ENGINE_LIGHT_PRIORITY_PERSISTENT_WORLD;
+        (void)s->render->submit_local_lights(s->host, &light, 1u);
+    }
+    if (engine_supports_shadow_casters(s)) {
+        EngineShadowCaster caster{};
+        caster.entity_id = 1u;
+        caster.x = p.ball_x;
+        caster.y = p.ball_y;
+        caster.radius = 0.5f;
+        caster.height = 1.0f;
+        caster.alpha = 0.6f;
+        caster.flags = ENGINE_SHADOW_CASTER_FLAG_GROUNDED;
+        (void)s->render->submit_shadow_casters(s->host, &caster, 1u);
+    }
 }
 
 bool SerializeState(const sdk::HostServiceTable* s, const sdk::StateWriter* w) {

@@ -9,10 +9,12 @@
 #include <engine/sim/identity.hpp>
 
 #include <deque>
+#include <memory>
 #include <optional>
 #include <vector>
 
 namespace core {
+class JobSystem;
 class RNGHub;
 } // namespace core
 
@@ -21,9 +23,10 @@ namespace sim {
 class GameHost;
 
 struct RewindConfig {
-    core::usize capacity = 600u;      // 10 seconds at 60 Hz (0 disables capture)
-    int compression_level = -2;       // Fast zstd negative level for real-time capture
-    core::usize max_total_bytes = 0u; // 0 = unlimited by compressed byte budget
+    core::usize capacity = 600u;           // 10 seconds at 60 Hz (0 disables capture)
+    int compression_level = -2;            // Fast zstd negative level for real-time capture
+    core::usize max_total_bytes = 0u;      // 0 = unlimited by compressed byte budget
+    core::JobSystem* job_system = nullptr; // Optional worker pool for async zstd compression
 };
 
 struct RepeatState {
@@ -97,6 +100,16 @@ private:
 class RewindBuffer {
 public:
     explicit RewindBuffer(RewindConfig config = {}) noexcept;
+    RewindBuffer(RewindConfig config, core::JobSystem* job_system) noexcept;
+    ~RewindBuffer();
+
+    RewindBuffer(const RewindBuffer&) = delete;
+    RewindBuffer& operator=(const RewindBuffer&) = delete;
+    RewindBuffer(RewindBuffer&&) noexcept;
+    RewindBuffer& operator=(RewindBuffer&&) noexcept;
+
+    void SetJobSystem(core::JobSystem* job_system) noexcept { m_config.job_system = job_system; }
+    [[nodiscard]] core::JobSystem* JobSystem() const noexcept { return m_config.job_system; }
 
     void SetSimulationIdentity(const SimulationIdentity& identity) noexcept { m_identity = identity; }
     [[nodiscard]] const SimulationIdentity& Identity() const noexcept { return m_identity; }
@@ -108,9 +121,23 @@ public:
     [[nodiscard]] bool IsResimulating() const noexcept { return m_resimulating; }
     void SetResimulating(bool active) noexcept { m_resimulating = active; }
 
+    // Non-blocking async push using double-buffered staging when JobSystem* is set;
+    // falls back synchronously when JobSystem* is nullptr. Returns false if both staging slots are busy.
+    [[nodiscard]] bool TryPushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw);
+    [[nodiscard]] bool TryPushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw,
+                                    const HostRewindMetadata& meta);
+
+    // Synchronous when JobSystem* is nullptr; submits asynchronously when JobSystem* is set
+    // (waiting only if both double-buffered staging slots are saturated).
     [[nodiscard]] bool PushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw);
     [[nodiscard]] bool PushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw,
                                  const HostRewindMetadata& meta);
+
+    // Drains already-completed async entries in submission order without blocking.
+    void PollCompleted();
+    // Waits for all in-flight async compressions to complete and commits them in submission order.
+    void FlushPending();
+    [[nodiscard]] core::usize PendingCount() const noexcept;
 
     [[nodiscard]] std::optional<RestoredSnapshot> RestoreTo(core::u64 target_tick);
     [[nodiscard]] std::optional<RestoredSnapshot> RestoreTo(core::u64 target_tick,
@@ -121,6 +148,9 @@ public:
 
     [[nodiscard]] bool RestoreBytes(core::u64 tick, core::u32& out_schema_version, std::vector<core::byte>& out_raw);
     [[nodiscard]] bool StepBackBytes(core::u32& out_schema_version, std::vector<core::byte>& out_raw);
+
+    [[nodiscard]] bool TryPush(core::u64 tick, const GameHost& host);
+    [[nodiscard]] bool TryPush(core::u64 tick, const GameHost& host, const HostRewindMetadata& meta);
 
     [[nodiscard]] bool Push(core::u64 tick, const GameHost& host);
     [[nodiscard]] bool Push(core::u64 tick, const GameHost& host, const HostRewindMetadata& meta);
@@ -160,6 +190,16 @@ public:
     [[nodiscard]] std::optional<core::u64> LatestTick() const noexcept;
 
 private:
+    struct AsyncState;
+
+    [[nodiscard]] bool PushHostImpl(core::u64 tick, const GameHost& host, const HostRewindMetadata& meta,
+                                    bool non_blocking);
+    [[nodiscard]] bool PushBytesAsync(core::u64 tick, core::u32 schema_version, core::ByteSpan raw,
+                                      const HostRewindMetadata& meta, bool wait_for_slot);
+    [[nodiscard]] bool HasFreeStagingSlot() const noexcept;
+    void CommitEntry(core::u64 tick, core::u32 schema_version, const SimulationIdentity& identity,
+                     std::vector<core::byte> compressed);
+    void DrainCompleted();
     [[nodiscard]] bool PeekSnapshot(core::u64 target_tick, const SimulationIdentity& expected_identity,
                                     core::usize& out_index, RestoredSnapshot& out_snapshot) const;
     void TrimAfter(core::usize keep_index) noexcept;
@@ -168,8 +208,12 @@ private:
     SimulationIdentity m_identity{};
     std::deque<RewindEntry> m_entries{};
     std::vector<core::byte> m_envelope_scratch{};
+    std::shared_ptr<AsyncState> m_async{};
     core::usize m_total_bytes = 0u;
     core::u64 m_history_generation = 0u;
+    core::u64 m_async_epoch = 0u;
+    core::u64 m_next_submit_seq = 0u;
+    core::u64 m_next_commit_seq = 0u;
     bool m_resimulating = false;
 };
 

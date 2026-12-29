@@ -1,4 +1,4 @@
-<rml>
+<template name="panel" content="component-panel">
 <head>
     <title>Panel Component</title>
     <link type="text/rcss" href="../styles/tokens.rcss" />
@@ -10,4 +10,4 @@
         <div class="ui-panel-body">{{panel_body}}</div>
     </div>
 </body>
-</rml>
+</template>

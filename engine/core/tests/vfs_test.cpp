@@ -3,9 +3,11 @@
 #include <engine/core/cook/default_processors.hpp>
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
+#include <engine/core/vfs/chunked_source.hpp>
 #include <engine/core/vfs/dev_overlay.hpp>
 #include <engine/core/vfs/packages.hpp>
 #include <engine/core/vfs/path.hpp>
+#include <engine/core/vfs/remote_stream.hpp>
 #include <engine/core/vfs/source.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
@@ -1030,6 +1032,157 @@ TEST_CASE("StartupAssetCooker pipeline, warm cache, invalidation, mount, and aud
     std::vector<byte> norm_bytes(static_cast<usize>((*norm_src)->size()));
     REQUIRE((*norm_src)->ReadAt(0u, norm_bytes).has_value());
     CHECK(norm_bytes != quiet_pcm);
+}
+
+TEST_CASE("ChunkedRangeSource streams on-demand chunks with LRU caching and boundary reads") {
+    constexpr usize kTotalBytes = 1000u;
+    constexpr usize kChunkBytes = 256u;
+    std::vector<byte> backing(kTotalBytes);
+    for (usize i = 0u; i < kTotalBytes; ++i) {
+        backing[i] = static_cast<byte>((i * 31u + 7u) & 0xFFu);
+    }
+
+    usize fetch_calls = 0u;
+    bool fail_next = false;
+    io::ChunkedRangeSource source(
+        kTotalBytes,
+        [&](u64 offset, MutByteSpan out) -> Expected<usize, io::ReadError> {
+            if (fail_next) return std::unexpected(io::ReadError::SourceFailed);
+            if (offset >= backing.size()) return std::unexpected(io::ReadError::OutOfRange);
+            const usize avail = std::min<usize>(out.size(), backing.size() - static_cast<usize>(offset));
+            std::memcpy(out.data(), backing.data() + offset, avail);
+            ++fetch_calls;
+            return avail;
+        },
+        kChunkBytes, 2u);
+
+    CHECK(source.size() == kTotalBytes);
+    CHECK(source.ChunkSize() == kChunkBytes);
+
+    // Cross-chunk read spanning chunks 0 and 1 (only 2 chunks fetched, not all 4).
+    std::vector<byte> span_buf(64u);
+    const auto n1 = source.ReadAt(240u, MutByteSpan{span_buf});
+    REQUIRE(n1.has_value());
+    CHECK(*n1 == 64u);
+    CHECK(std::memcmp(span_buf.data(), backing.data() + 240u, 64u) == 0);
+    CHECK(fetch_calls == 2u);
+
+    // Repeated read inside cached chunk 1 hits LRU cache (0 additional fetches).
+    std::vector<byte> hit_buf(32u);
+    const auto n2 = source.ReadAt(260u, MutByteSpan{hit_buf});
+    REQUIRE(n2.has_value());
+    CHECK(*n2 == 32u);
+    CHECK(std::memcmp(hit_buf.data(), backing.data() + 260u, 32u) == 0);
+    CHECK(fetch_calls == 2u);
+    CHECK(source.Stats().chunk_hits == 1u);
+    CHECK(source.Stats().chunk_misses == 2u);
+    CHECK(source.Stats().bytes_fetched == 512u);
+
+    // Tail read past chunk 3 clamps at EOF and evicts LRU chunk 0 (cache capacity = 2).
+    std::vector<byte> tail_buf(64u);
+    const auto n3 = source.ReadAt(980u, MutByteSpan{tail_buf});
+    REQUIRE(n3.has_value());
+    CHECK(*n3 == 20u);
+    CHECK(std::memcmp(tail_buf.data(), backing.data() + 980u, 20u) == 0);
+    CHECK(source.Stats().cached_chunks == 2u);
+
+    // Out-of-range offset and fetch error propagation.
+    CHECK(source.ReadAt(kTotalBytes + 1u, MutByteSpan{hit_buf}) == std::unexpected(io::ReadError::OutOfRange));
+    fail_next = true;
+    CHECK(source.ReadAt(512u, MutByteSpan{hit_buf}) == std::unexpected(io::ReadError::SourceFailed));
+}
+
+TEST_CASE("RemoteRangeDiscSource fetches inclusive 256 KiB ranges and caches only complete chunks") {
+    constexpr usize kChunk = 256u * kBytesPerKiB;
+    constexpr usize kSize = kChunk + 2u;
+    const Str sha(kSha256HexLength, 'a');
+    usize requests = 0u;
+    auto disc = RemoteRangeDiscSource::Connect(
+        "http://origin/base/", [&](StrView url, Opt<HttpByteRange> range) -> Expected<HttpRangeResponse, ReadError> {
+            if (!range) {
+                CHECK(url == "http://origin/base/api/v1/disc/info");
+                return HttpRangeResponse{200u,
+                                         ToBytes(R"({"size":262146,"sector_size":2048,"sha256":")" + sha + R"("})")};
+            }
+            ++requests;
+            CHECK(url == "http://origin/base/api/v1/disc/range");
+            if (range->first == 0u) {
+                CHECK(range->last == kChunk - 1u);
+                return HttpRangeResponse{206u, std::vector<byte>(kChunk, byte{'x'})};
+            }
+            CHECK(range->first == kChunk);
+            CHECK(range->last == kSize - 1u);
+            return HttpRangeResponse{206u, ToBytes(requests == 2u ? "y" : "yz")};
+        });
+    REQUIRE(disc);
+    CHECK((*disc)->size() == kSize);
+    CHECK((*disc)->SectorSize() == 2048u);
+    CHECK((*disc)->SHA256() == sha);
+    CHECK(requests == 0u);
+    std::array<byte, 3> buffer{};
+    CHECK((*disc)->ReadAt(kChunk - 1u, buffer) == std::unexpected(ReadError::SourceFailed));
+    REQUIRE((*disc)->ReadAt(kChunk - 1u, buffer) == buffer.size());
+    CHECK(std::ranges::equal(buffer, ToBytes("xyz")));
+    CHECK((*disc)->ReadAt(kChunk, buffer) == 2u);
+    CHECK(requests == 3u);
+    const auto stats = (*disc)->Stats();
+    CHECK(stats.chunk_hits == 2u);
+    CHECK(stats.chunk_misses == 2u);
+    CHECK(stats.bytes_fetched == kSize);
+}
+
+TEST_CASE("RemoteVfsMount lists a canonical index and fetches files only when read") {
+    usize requests = 0u;
+    auto mount = RemoteVfsMount::Connect(
+        "http://origin", [&](StrView url, Opt<HttpByteRange> range) -> Expected<HttpRangeResponse, ReadError> {
+            if (!range) {
+                CHECK(url == "http://origin/api/v1/vfs/index");
+                return HttpRangeResponse{200u, ToBytes(R"({"entries":[
+                {"path":"empty","size":0,"directory":true},
+                {"path":"data/ui/title text","size":3,"directory":false}]})")};
+            }
+            ++requests;
+            CHECK(url == "http://origin/api/v1/vfs/data/ui/title%20text");
+            CHECK(range->first == 0u);
+            CHECK(range->last == 2u);
+            return HttpRangeResponse{200u, ToBytes("abc")};
+        });
+    REQUIRE(mount);
+    CHECK(Lists((*mount)->List(""), {{"data", true}, {"empty", true}}));
+    CHECK(Lists((*mount)->List("EMPTY/"), {}));
+    CHECK(Lists((*mount)->List("Data/UI"), {{"title text", false}}));
+    const auto stat = (*mount)->Stat("data/ui/title text");
+    REQUIRE(stat);
+    CHECK(stat->size == 3u);
+    CHECK((*mount)->Open("missing") == std::unexpected(VfsError::NotFound));
+    for (const StrView path : {"../secret", "a\\..\\secret", "/root", "C:/file", "%2e%2e/file", "a/%252f"}) {
+        CHECK((*mount)->Open(path) == std::unexpected(VfsError::InvalidPath));
+        CHECK((*mount)->Stat(path) == std::unexpected(VfsError::InvalidPath));
+        CHECK((*mount)->List(path) == std::unexpected(VfsError::InvalidPath));
+    }
+    auto file = (*mount)->Open("DATA\\ui/./Title Text");
+    REQUIRE(file);
+    CHECK(requests == 0u);
+    std::array<byte, 2> buffer{};
+    REQUIRE((*file)->ReadAt(1u, buffer) == buffer.size());
+    CHECK(std::ranges::equal(buffer, ToBytes("bc")));
+    REQUIRE((*file)->ReadAt(0u, buffer) == buffer.size());
+    CHECK(std::ranges::equal(buffer, ToBytes("ab")));
+    CHECK(requests == 1u);
+}
+
+TEST_CASE("RemoteVfsMount rejects malformed and ambiguous indexes before publishing") {
+    const auto connect = [](StrView index) {
+        return RemoteVfsMount::Connect("http://origin", [index](StrView, Opt<HttpByteRange> range) {
+            CHECK_FALSE(range);
+            return HttpRangeResponse{200u, ToBytes(index)};
+        });
+    };
+    CHECK(connect(R"([{"path":"a/../b","size":1,"directory":false}])") == std::unexpected(VfsError::InvalidPath));
+    CHECK(connect(R"([{"path":"%2E%2E/b","size":0,"directory":true}])") == std::unexpected(VfsError::InvalidPath));
+    CHECK(connect(R"([{"path":"a","size":-1,"directory":false}])") == std::unexpected(VfsError::Corrupt));
+    CHECK(connect(R"([{"path":"A","size":1,"directory":false},{"path":"a/b","size":2,"directory":false}])") ==
+          std::unexpected(VfsError::Ambiguous));
 }
 
 } // namespace

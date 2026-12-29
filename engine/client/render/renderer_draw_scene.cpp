@@ -55,9 +55,18 @@ namespace {
            batch.layer < kUiOverlayMinLayer && batch.blend == sim::BlendMode::Alpha && !batch.brightmap;
 }
 
+constexpr u8 kDrawMetaRenderClassRaisedProp = 2u;
 constexpr u8 kDrawMetaRenderClassActor = 3u;
-constexpr u8 kDrawMetaFlagNoBloomBit = 1u;
-constexpr u8 kDrawMetaFlagGroundedBit = 2u;
+constexpr u8 kDrawMetaRenderClassWater = 5u;
+constexpr u8 kDrawMetaFlagNoBloomBit = contract::kDrawMetaFlagNoBloom;
+constexpr u8 kDrawMetaFlagGroundedBit = contract::kDrawMetaFlagGrounded;
+constexpr u8 kDrawMetaFlagOccluderBit = contract::kDrawMetaFlagOccluder;
+
+constexpr u32 kReceiverFlagOccluder = 1u;
+constexpr u32 kReceiverFlagWater = 2u;
+constexpr u32 kReceiverFlagNoBloom = 4u;
+constexpr u32 kReceiverFlagBattleSideA = 8u;
+constexpr u32 kReceiverFlagBattleSideB = 16u;
 
 [[nodiscard]] u64 HashDrawMeta(Span<const contract::DrawMeta> items) noexcept {
     u64 h = core::kFnv1a64OffsetBasis;
@@ -66,8 +75,12 @@ constexpr u8 kDrawMetaFlagGroundedBit = 2u;
         h = (h ^ m.draw_id) * kPrime;
         h = (h ^ static_cast<u64>(m.render_class)) * kPrime;
         h = (h ^ static_cast<u64>(m.flags)) * kPrime;
+        h = (h ^ static_cast<u64>(m.reserved)) * kPrime;
         const u32 sy = std::bit_cast<u32>(m.support_y);
         h = (h ^ static_cast<u64>(sy)) * kPrime;
+        h = (h ^ m.normal_tex_id) * kPrime;
+        h = (h ^ m.orm_tex_id) * kPrime;
+        h = (h ^ m.emissive_tex_id) * kPrime;
     }
     return h;
 }
@@ -76,6 +89,16 @@ constexpr u8 kDrawMetaFlagGroundedBit = 2u;
     if (meta.render_class != kDrawMetaRenderClassActor) return 0u;
     const bool grounded = (meta.flags & kDrawMetaFlagGroundedBit) != 0u || (meta.flags & kDrawMetaFlagNoBloomBit) == 0u;
     return grounded ? 1u : 2u;
+}
+
+[[nodiscard]] u32 PackBatchReceiverFlags(bool is_occluder, bool is_water, bool no_bloom, u8 battle_side) noexcept {
+    u32 bits = 0u;
+    if (is_occluder) bits |= kReceiverFlagOccluder;
+    if (is_water) bits |= kReceiverFlagWater;
+    if (no_bloom) bits |= kReceiverFlagNoBloom;
+    if (battle_side == 1u) bits |= kReceiverFlagBattleSideA;
+    if (battle_side == 2u) bits |= kReceiverFlagBattleSideB;
+    return bits;
 }
 
 } // namespace
@@ -139,46 +162,217 @@ bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 s
     }
     has_world_cam = frame.camera.active;
     active_world_cam = has_world_cam ? BuildWorldCameraBasis(frame.camera, size) : WorldCameraBasis{};
+    if (frame.camera.cut_epoch != last_fx_cut_epoch) {
+        last_fx_cut_epoch = frame.camera.cut_epoch;
+        visual_fx.ClearOnSceneCut();
+        weather_particles.EvictWorldAnchored();
+    }
+    VisualFxPolicy fx_policy = visual_fx.Policy();
+    fx_policy.flash_reduction = post_config.flash_reduction;
+    fx_policy.diorama_details = post_config.diorama_details;
+    fx_policy.reduced_motion = post_config.reduced_motion;
+    visual_fx.SetPolicy(fx_policy);
     visual_fx.SetViewportSize(static_cast<f32>(size.x), static_cast<f32>(size.y));
+
+    // Synchronize SceneContinuityController with frame environment phase and warp_epoch.
+    if (frame.environment.warp_epoch != last_warp_epoch ||
+        frame.environment.presentation_phase != last_presentation_phase) {
+        constexpr u8 kMaxPhaseU8 = static_cast<u8>(PresentationPhase::Substate);
+        const auto next_phase =
+            static_cast<PresentationPhase>(std::min<u8>(frame.environment.presentation_phase, kMaxPhaseU8));
+        const f32 aspect = static_cast<f32>(std::max(1u, size.x)) / static_cast<f32>(std::max(1u, size.y));
+        const ContinuitySnapshot env_target{
+            .exposure_ev = 0.0f,
+            .ambient_scale = 1.0f,
+            .shadow_opacity = 1.0f,
+            .weather_intensity = frame.environment.weather_intensity,
+            .aspect_ratio = aspect,
+            .water_intensity = std::max(1.0f, EffectIntensityScale(post_config.water_effects)),
+            .grade_strength = 1.0f,
+        };
+        if (frame.environment.warp_epoch != last_warp_epoch) {
+            last_warp_epoch = frame.environment.warp_epoch;
+            last_presentation_phase = frame.environment.presentation_phase;
+            continuity.NotifySceneWarp(next_phase, env_target);
+        } else {
+            last_presentation_phase = frame.environment.presentation_phase;
+            const bool preserve = next_phase == PresentationPhase::Menu || next_phase == PresentationPhase::Camp ||
+                                  next_phase == PresentationPhase::Shop || next_phase == PresentationPhase::Fishing ||
+                                  next_phase == PresentationPhase::DualPageMenu ||
+                                  next_phase == PresentationPhase::Substate;
+            if (preserve) {
+                continuity.BeginSubstatePreserve(next_phase);
+            } else {
+                continuity.BeginPhase(next_phase, env_target);
+            }
+        }
+        continuity_snapshot = continuity.Current();
+        continuity_active = true;
+    }
+
+    // Dispatch per-frame VFX cues, local lights, and shadow casters from RenderFrameOutput into VisualFxSystem.
+    for (const auto& cue : frame.vfx_cues) {
+        VisualMotifDesc desc{};
+        const VisualViewportCoord anchor = visual_fx.MapScreen(cue.x, cue.y);
+        if (cue.kind == 1u) {
+            const auto combat_id = static_cast<CombatMotifId>(cue.motif_id % static_cast<u32>(kCombatMotifCount));
+            const VisualViewportCoord origin = visual_fx.MapScreen(cue.target_x, cue.target_y);
+            desc = MakeCombatMotif(combat_id, CombatMotifParams{
+                                                  .anchor = anchor,
+                                                  .origin = origin,
+                                                  .level = 2,
+                                                  .intensity = cue.intensity > 0.0f ? cue.intensity : 1.0f,
+                                                  .has_trajectory = (cue.target_x != 0.0f || cue.target_y != 0.0f),
+                                              });
+        } else {
+            constexpr u32 kMaxAliveCue = static_cast<u32>(AliveWorldCue::FieldDoorOpen);
+            const auto alive_cue = static_cast<AliveWorldCue>(std::min(cue.motif_id, kMaxAliveCue));
+            desc = MakeAliveWorldCue(alive_cue, Vec2{cue.x, cue.y}, cue.z);
+            desc.anchor = anchor;
+        }
+        (void)visual_fx.Dispatch(desc, weather_particles);
+    }
+    if (!frame.local_lights.empty()) {
+        for (usize i = 0u; i < frame.local_lights.size(); ++i) {
+            const auto& l = frame.local_lights[i];
+            (void)visual_fx.SubmitLocalLight(LocalLightSlot{
+                .position = Vec3{l.x, l.y, l.z},
+                .radius = l.radius,
+                .linear_color = Vec3{l.r, l.g, l.b},
+                .intensity = l.intensity,
+                .source_id = static_cast<u32>(i + 1u),
+                .priority = l.priority == 0u ? LightPriorityTier::PersistentWorld : LightPriorityTier::SecondaryAccent,
+                .active = true,
+            });
+        }
+    }
+    if (!frame.shadow_casters.empty()) {
+        for (const auto& c : frame.shadow_casters) {
+            (void)visual_fx.SubmitShadowCaster(ShadowCasterDesc{
+                .anchor_pos = Vec3{c.x, c.y, c.z},
+                .foot_pos = Vec3{c.x, c.y, c.z},
+                .radius = c.radius,
+                .height = c.height,
+                .opacity = c.alpha,
+                .entity_id = static_cast<u32>(c.entity_id),
+                .grounded = true,
+                .active = true,
+            });
+        }
+    }
+
     world_lighting =
         BuildWorldLightingState(active_env, post_config, visual_fx, weather_particles, size, anim_time_sec);
-    batch_actor_meta.clear();
+    if (continuity_active) {
+        world_lighting.ambient_color *= std::max(0.0f, continuity_snapshot.ambient_scale);
+        world_lighting.shadow_strength_scale *= std::max(0.0f, continuity_snapshot.shadow_opacity);
+        world_lighting.continuity_ambient_scale = continuity_snapshot.ambient_scale;
+        world_lighting.continuity_shadow_opacity = continuity_snapshot.shadow_opacity;
+        world_lighting.continuity_water_intensity =
+            continuity_snapshot.water_intensity > 0.0f ? continuity_snapshot.water_intensity : 1.0f;
+        world_lighting.continuity_grade_strength = continuity_snapshot.grade_strength;
+        if (continuity_snapshot.water_intensity > 0.0f) {
+            world_lighting.weather.water_ripple_strength *= continuity_snapshot.water_intensity;
+        }
+    }
+    active_occlusion_reveal = world_lighting.occlusion_reveal;
+
+    batch_draw_meta.clear();
     has_draw_meta = !frame.draw_meta.empty();
     draw_meta_hash = has_draw_meta ? HashDrawMeta(frame.draw_meta) : 0u;
+    const usize quad_batch_start = 0u;
     const usize retained_batch_start = scene.batches.size();
     AppendRetainedMeshes(frame);
     const usize world_batch_start = scene.batches.size();
-    AppendWorldGeometryWithBasis(scene, frame, active_world_cam, has_world_cam, world_textures, &world_lighting);
+    const SpriteCompositionContext comp_ctx{
+        .registry = &sprite_extensions,
+        .script_hook = sprite_extension_hook ? &sprite_extension_hook : nullptr,
+        .area_id = active_area_id,
+        .anim_time_sec = static_cast<f64>(anim_time_sec),
+    };
+    AppendWorldGeometryWithBasis(scene, frame, active_world_cam, has_world_cam, world_textures, &world_lighting,
+                                 &comp_ctx);
+
+    active_actor_focus_uv = Vec2{-1.0f, -1.0f};
+    active_actor_focus_side = 0u;
+    if (!scene.projected_sprites.empty()) {
+        for (const ProjectedSprite& sp : scene.projected_sprites) {
+            if (sp.layer < 2 || sp.layer >= kUiOverlayMinLayer) continue;
+            const f32 cx = 0.5f * (sp.bl.x + sp.br.x);
+            const f32 cy = 0.5f * (sp.tl.y + sp.bl.y);
+            if (cx >= 0.0f && cx <= 1.0f && cy >= 0.0f && cy <= 1.0f) {
+                active_actor_focus_uv = Vec2{cx, cy};
+                active_actor_focus_side = active_is_battle ? (cx < 0.5f ? u8{1u} : u8{2u}) : u8{0u};
+                break;
+            }
+        }
+    }
+
     if (has_draw_meta) {
-        ankerl::unordered_dense::map<u64, u8> meta_by_id{};
+        const auto build_batch_meta = [&](const contract::DrawMeta& m, f32 hint_x) noexcept -> BatchDrawMeta {
+            u8 side = static_cast<u8>(m.reserved & 3u);
+            if (side == 0u && active_is_battle && hint_x >= 0.0f) {
+                side = hint_x < 0.5f ? u8{1u} : u8{2u};
+            }
+            return BatchDrawMeta{
+                .actor_mode = ClassifyDrawMetaActorMode(m),
+                .is_occluder =
+                    (m.flags & kDrawMetaFlagOccluderBit) != 0u || m.render_class == kDrawMetaRenderClassRaisedProp,
+                .is_water = m.render_class == kDrawMetaRenderClassWater,
+                .no_bloom = (m.flags & kDrawMetaFlagNoBloomBit) != 0u,
+                .battle_side = side,
+                .normal_tex_id = m.normal_tex_id,
+                .orm_tex_id = m.orm_tex_id,
+                .emissive_tex_id = m.emissive_tex_id,
+            };
+        };
+
+        ankerl::unordered_dense::map<u64, const contract::DrawMeta*> meta_by_id{};
         meta_by_id.reserve(frame.draw_meta.size());
-        u8 fallback_actor_mode = 0u;
+        const contract::DrawMeta* fallback_actor_meta = nullptr;
         for (const auto& m : frame.draw_meta) {
-            const u8 mode = ClassifyDrawMetaActorMode(m);
-            meta_by_id[m.draw_id] = mode;
-            if (mode != 0u && fallback_actor_mode == 0u) fallback_actor_mode = mode;
+            meta_by_id[m.draw_id] = &m;
+            if (ClassifyDrawMetaActorMode(m) != 0u && fallback_actor_meta == nullptr) {
+                fallback_actor_meta = &m;
+            }
+        }
+        // Match 2D quads/triangles (e.g., occluder walls or water quads tagged by draw_id == batch index).
+        for (usize i = quad_batch_start; i < retained_batch_start; ++i) {
+            const Batch& b = scene.batches[i];
+            if (const auto it = meta_by_id.find(static_cast<u64>(i)); it != meta_by_id.end()) {
+                batch_draw_meta[b.order] = build_batch_meta(*it->second, -1.0f);
+            }
         }
         for (usize i = retained_batch_start; i < world_batch_start; ++i) {
             const Batch& b = scene.batches[i];
             if (b.retained_draw_idx < scene.retained_draws.size()) {
                 const u64 mesh_id = scene.retained_draws[b.retained_draw_idx].mesh_handle;
                 if (const auto it = meta_by_id.find(mesh_id); it != meta_by_id.end()) {
-                    batch_actor_meta[b.order] = it->second;
+                    batch_draw_meta[b.order] = build_batch_meta(*it->second, -1.0f);
                 }
             }
         }
         usize sprite_idx = 0u;
         for (usize i = world_batch_start; i < scene.batches.size(); ++i) {
             const Batch& b = scene.batches[i];
-            if (!IsActorSpriteBatch(b)) continue;
+            if (!IsActorSpriteBatch(b)) {
+                if (const auto it = meta_by_id.find(static_cast<u64>(i)); it != meta_by_id.end()) {
+                    batch_draw_meta[b.order] = build_batch_meta(*it->second, -1.0f);
+                }
+                continue;
+            }
+            const f32 hint_x =
+                sprite_idx < scene.projected_sprites.size()
+                    ? 0.5f * (scene.projected_sprites[sprite_idx].bl.x + scene.projected_sprites[sprite_idx].br.x)
+                    : -1.0f;
             if (const auto it = meta_by_id.find(static_cast<u64>(sprite_idx)); it != meta_by_id.end()) {
-                batch_actor_meta[b.order] = it->second;
+                batch_draw_meta[b.order] = build_batch_meta(*it->second, hint_x);
             } else if (sprite_idx < frame.world_sprites.size()) {
                 const u64 tex_id = frame.world_sprites[sprite_idx].texture_id;
                 if (const auto tit = meta_by_id.find(tex_id); tit != meta_by_id.end()) {
-                    batch_actor_meta[b.order] = tit->second;
-                } else if (fallback_actor_mode != 0u) {
-                    batch_actor_meta[b.order] = fallback_actor_mode;
+                    batch_draw_meta[b.order] = build_batch_meta(*tit->second, hint_x);
+                } else if (fallback_actor_meta != nullptr) {
+                    batch_draw_meta[b.order] = build_batch_meta(*fallback_actor_meta, hint_x);
                 }
             }
             ++sprite_idx;
@@ -339,24 +533,52 @@ bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, const 
     if (!device.CmdBindFragmentSampler(cmd, texture, sampler, 0u)) return false;
     if (args.hdr) {
         const bool has_brightmap = static_cast<bool>(batch.brightmap);
-        u8 actor_mode = 0u;
+        BatchDrawMeta dmeta{};
         if (has_draw_meta) {
-            if (const auto it = batch_actor_meta.find(batch.order); it != batch_actor_meta.end()) {
-                actor_mode = it->second;
+            if (const auto it = batch_draw_meta.find(batch.order); it != batch_draw_meta.end()) {
+                dmeta = it->second;
             } else if (IsActorSpriteBatch(batch)) {
-                actor_mode = 1u;
+                dmeta.actor_mode = 1u;
             }
         } else if (IsActorSpriteBatch(batch)) {
-            actor_mode = 1u;
+            dmeta.actor_mode = 1u;
         }
-        if (has_brightmap != state.bound_brightmap_active || actor_mode != state.bound_actor_mode) {
+        const TextureHandle normal_tex = LookupWorldTexture(world_textures, dmeta.normal_tex_id, nullptr);
+        const TextureHandle orm_tex = LookupWorldTexture(world_textures, dmeta.orm_tex_id, nullptr);
+        const TextureHandle emissive_tex = LookupWorldTexture(world_textures, dmeta.emissive_tex_id, nullptr);
+        const bool has_normal = static_cast<bool>(normal_tex);
+        const bool has_orm = static_cast<bool>(orm_tex);
+        const bool has_emissive = static_cast<bool>(emissive_tex);
+        const u32 rcv_flags =
+            PackBatchReceiverFlags(dmeta.is_occluder, dmeta.is_water, dmeta.no_bloom, dmeta.battle_side);
+        if (!state.uniforms_bound || has_brightmap != state.bound_brightmap_active ||
+            dmeta.actor_mode != state.bound_actor_mode || has_normal != state.bound_has_normal ||
+            has_orm != state.bound_has_orm || has_emissive != state.bound_has_emissive ||
+            rcv_flags != state.bound_receiver_flags) {
             UnifiedSceneHdUniforms scene_u = BuildUnifiedSceneHdUniforms(world_lighting, has_brightmap);
-            scene_u.viewport_inv.w = static_cast<f32>(actor_mode);
+            scene_u.viewport_inv.w = static_cast<f32>(dmeta.actor_mode);
+            scene_u.material_meta = Vec4{has_normal ? 1.0f : 0.0f, has_orm ? 1.0f : 0.0f, has_emissive ? 1.0f : 0.0f,
+                                         static_cast<f32>(rcv_flags)};
+            scene_u.battle_occlusion = Vec4{active_is_battle ? 1.0f : 0.0f, static_cast<f32>(dmeta.battle_side),
+                                            active_actor_focus_uv.x, active_actor_focus_uv.y};
             if (!device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&scene_u, 1u}))) return false;
             state.bound_brightmap_active = has_brightmap;
-            state.bound_actor_mode = actor_mode;
+            state.bound_actor_mode = dmeta.actor_mode;
+            state.bound_has_normal = has_normal;
+            state.bound_has_orm = has_orm;
+            state.bound_has_emissive = has_emissive;
+            state.bound_receiver_flags = rcv_flags;
+            state.uniforms_bound = true;
         }
-        if (!device.CmdBindFragmentSampler(cmd, has_brightmap ? batch.brightmap : black_tex, nearest, 1u)) return false;
+        constexpr u32 kNormalSlot = 2u;
+        constexpr u32 kOrmSlot = 3u;
+        constexpr u32 kEmissiveSlot = 4u;
+        if (!device.CmdBindFragmentSampler(cmd, has_brightmap ? batch.brightmap : black_tex, nearest, 1u) ||
+            !device.CmdBindFragmentSampler(cmd, has_normal ? normal_tex : black_tex, nearest, kNormalSlot) ||
+            !device.CmdBindFragmentSampler(cmd, has_orm ? orm_tex : black_tex, nearest, kOrmSlot) ||
+            !device.CmdBindFragmentSampler(cmd, has_emissive ? emissive_tex : black_tex, nearest, kEmissiveSlot)) {
+            return false;
+        }
     }
     return IssueBatchDraw(cmd, batch, state.bound_index_buffer);
 }
@@ -397,37 +619,151 @@ bool Renderer::Impl::RenderLdrScenePass(CommandListHandle cmd, TextureHandle tar
 
 bool Renderer::Impl::RenderWorldHdToTarget(CommandListHandle cmd, TextureHandle target, UVec2 extent, Vec4 clear,
                                            bool use_bloom) {
-    const UnifiedSceneHdUniforms scene_u = BuildUnifiedSceneHdUniforms(world_lighting, false);
-    const DisplayRectPx full_rect{0, 0, static_cast<i32>(extent.x), static_cast<i32>(extent.y)};
-    const std::array<ColorAttachmentDesc, 2> hdr_attach{{
-        ColorAttachmentDesc{hdr_color, LoadOp::Clear, StoreOp::Store, clear, true},
-        ColorAttachmentDesc{scene_receiver, LoadOp::Clear, StoreOp::Store, Vec4{0.0f, 0.0f, 0.0f, 0.0f}, true},
-    }};
-    RenderPassDesc hdr_pass{};
-    hdr_pass.debug_name = "scene_hdr";
-    hdr_pass.color_attachments = hdr_attach;
-    hdr_pass.depth_attachment = DepthAttachmentDesc{depth, LoadOp::Clear, StoreOp::DontCare, 1.0f, true};
-    device.CmdBeginPass(cmd, hdr_pass);
-    const bool ok =
-        device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&scene_u, 1u})) &&
-        RenderBatchRange(cmd,
-                         BatchRangeDesc{.extent = extent, .present_dst = full_rect, .hdr = true, .only_world = true});
-    device.CmdEndPass(cmd);
-    if (!ok) return false;
+    const Hd2dPassPlan post_plan = PlanHd2dPasses(post_config, extent.x, extent.y, caps);
+    last_post_pass_count = post_plan.passes.size();
+
+    bool plan_has_bloom_extract = false;
+    bool plan_has_bloom_blur = false;
+    for (const Hd2dPassDesc& p : post_plan.passes) {
+        if (p.kind == Hd2dPassKind::BloomExtract) plan_has_bloom_extract = true;
+        if (p.kind == Hd2dPassKind::BloomBlur) plan_has_bloom_blur = true;
+    }
+    const bool run_bloom = use_bloom && plan_has_bloom_extract && plan_has_bloom_blur;
+
     const bool use_rc = post_config.radiance_cascades != LightingQuality::Off && caps.supports_compute &&
                         device.Valid(rc_compute_pso) && device.Valid(rc_c0) && device.Valid(rc_c1) &&
                         rc_grid_size.x > 0u && rc_grid_size.y > 0u;
     const bool use_lighting_pass =
         (use_rc || post_config.ambient_occlusion != LightingQuality::Off || post_config.modern_shadows ||
-         post_config.soft_shadows != LightingQuality::Off || post_config.contact_shadows != EffectIntensity::Off) &&
+         post_config.soft_shadows != LightingQuality::Off || post_config.contact_shadows != EffectIntensity::Off ||
+         post_config.occlusion_reveal != 0u || post_config.water_effects != EffectIntensity::Off ||
+         post_config.pbr_shading != EffectIntensity::Off) &&
         device.Valid(ao_shadow_pso) && device.Valid(hdr_lit);
+
+    // Wire PlanHd2dPasses multi-pass post-FX through FrameGraph.
+    post_frame_graph.Reset();
+    const FGResourceHandle fg_hdr_color = post_frame_graph.ImportTexture(
+        hdr_color, TextureDesc{extent.x, extent.y, 1u, hdr_format, "hdr_color", true, true});
+    const FGResourceHandle fg_receiver = post_frame_graph.ImportTexture(
+        scene_receiver, TextureDesc{extent.x, extent.y, 1u, TextureFormat::RGBA16Float, "scene_receiver", true, true});
+    const FGResourceHandle fg_target = post_frame_graph.ImportTexture(
+        target, TextureDesc{extent.x, extent.y, 1u, swapchain_format, "hd_target", true, true});
+
+    bool pass_ok = true;
+    Renderer::Impl* const self = this;
+    bool* const ok_ptr = &pass_ok;
+
+    post_frame_graph.AddPass(
+        "scene_hdr", {{fg_hdr_color, FGAccess::Write}, {fg_receiver, FGAccess::Write}}, false,
+        post_frame_graph.AllocCallback([self, ok_ptr, extent, clear](Device& dev, CommandListHandle c) noexcept {
+            if (!*ok_ptr) return;
+            const UnifiedSceneHdUniforms scene_u = BuildUnifiedSceneHdUniforms(self->world_lighting, false);
+            const DisplayRectPx full_rect{0, 0, static_cast<i32>(extent.x), static_cast<i32>(extent.y)};
+            const std::array<ColorAttachmentDesc, 2> hdr_attach{{
+                ColorAttachmentDesc{self->hdr_color, LoadOp::Clear, StoreOp::Store, clear, true},
+                ColorAttachmentDesc{self->scene_receiver, LoadOp::Clear, StoreOp::Store, Vec4{0.0f, 0.0f, 0.0f, 0.0f},
+                                    true},
+            }};
+            RenderPassDesc hdr_pass{};
+            hdr_pass.debug_name = "scene_hdr";
+            hdr_pass.color_attachments = hdr_attach;
+            hdr_pass.depth_attachment = DepthAttachmentDesc{self->depth, LoadOp::Clear, StoreOp::DontCare, 1.0f, true};
+            dev.CmdBeginPass(c, hdr_pass);
+            const bool ok =
+                dev.CmdPushFragmentUniform(c, 0u, std::as_bytes(std::span{&scene_u, 1u})) &&
+                self->RenderBatchRange(
+                    c, BatchRangeDesc{.extent = extent, .present_dst = full_rect, .hdr = true, .only_world = true});
+            dev.CmdEndPass(c);
+            *ok_ptr = *ok_ptr && ok;
+        }));
+
+    FGResourceHandle fg_lit_source = fg_hdr_color;
+    TextureHandle lit_source_tex = hdr_color;
     if (use_lighting_pass) {
-        if (use_rc && !RenderRadianceCascadesPass(cmd, extent)) return false;
-        if (!RenderLightingAoShadowPass(cmd, extent, use_rc)) return false;
+        const FGResourceHandle fg_hdr_lit = post_frame_graph.ImportTexture(
+            hdr_lit, TextureDesc{extent.x, extent.y, 1u, hdr_format, "hdr_lit", true, true});
+        if (use_rc) {
+            const FGResourceHandle fg_rc0 = post_frame_graph.ImportTexture(
+                rc_c0, TextureDesc{rc_grid_size.x, rc_grid_size.y, 1u, TextureFormat::RGBA16Float, "rc_c0", false, true,
+                                   true, false});
+            const FGResourceHandle fg_rc1 = post_frame_graph.ImportTexture(
+                rc_c1, TextureDesc{rc_grid_size.x, rc_grid_size.y, 1u, TextureFormat::RGBA16Float, "rc_c1", false, true,
+                                   true, false});
+            post_frame_graph.AddPass(
+                "light_rc",
+                {{fg_hdr_color, FGAccess::Read},
+                 {fg_receiver, FGAccess::Read},
+                 {fg_rc0, FGAccess::Write},
+                 {fg_rc1, FGAccess::Write}},
+                false, post_frame_graph.AllocCallback([self, ok_ptr, extent](Device&, CommandListHandle c) noexcept {
+                    if (!*ok_ptr) return;
+                    *ok_ptr = *ok_ptr && self->RenderRadianceCascadesPass(c, extent);
+                }));
+            post_frame_graph.AddPass(
+                "light_ao_shadow",
+                {{fg_hdr_color, FGAccess::Read},
+                 {fg_receiver, FGAccess::Read},
+                 {fg_rc0, FGAccess::Read},
+                 {fg_rc1, FGAccess::Read},
+                 {fg_hdr_lit, FGAccess::Write}},
+                false, post_frame_graph.AllocCallback([self, ok_ptr, extent](Device&, CommandListHandle c) noexcept {
+                    if (!*ok_ptr) return;
+                    *ok_ptr = *ok_ptr && self->RenderLightingAoShadowPass(c, extent, true);
+                }));
+        } else {
+            post_frame_graph.AddPass(
+                "light_ao_shadow",
+                {{fg_hdr_color, FGAccess::Read}, {fg_receiver, FGAccess::Read}, {fg_hdr_lit, FGAccess::Write}}, false,
+                post_frame_graph.AllocCallback([self, ok_ptr, extent](Device&, CommandListHandle c) noexcept {
+                    if (!*ok_ptr) return;
+                    *ok_ptr = *ok_ptr && self->RenderLightingAoShadowPass(c, extent, false);
+                }));
+        }
+        fg_lit_source = fg_hdr_lit;
+        lit_source_tex = hdr_lit;
     }
-    const TextureHandle lit_source = use_lighting_pass ? hdr_lit : hdr_color;
-    if (use_bloom && !RenderBloomPasses(cmd, lit_source)) return false;
-    return RenderCompositePass(cmd, target, lit_source, use_bloom);
+
+    FGResourceHandle fg_bloom_out{};
+    if (run_bloom) {
+        fg_bloom_out = post_frame_graph.ImportTexture(
+            bloom_a, TextureDesc{bloom_size.x, bloom_size.y, 1u, hdr_format, "bloom_a", true, true});
+        post_frame_graph.AddPass(
+            "hd2d_bloom",
+            {{fg_lit_source, FGAccess::Read}, {fg_receiver, FGAccess::Read}, {fg_bloom_out, FGAccess::Write}}, false,
+            post_frame_graph.AllocCallback([self, ok_ptr, lit_source_tex](Device&, CommandListHandle c) noexcept {
+                if (!*ok_ptr) return;
+                *ok_ptr = *ok_ptr && self->RenderBloomPasses(c, lit_source_tex);
+            }));
+    }
+
+    const Hd2dPassPlan* const plan_ptr = &post_plan;
+    if (run_bloom) {
+        post_frame_graph.AddPass("hd2d_composite",
+                                 {{fg_lit_source, FGAccess::Read},
+                                  {fg_bloom_out, FGAccess::Read},
+                                  {fg_receiver, FGAccess::Read},
+                                  {fg_target, FGAccess::Write}},
+                                 true,
+                                 post_frame_graph.AllocCallback([self, ok_ptr, target, lit_source_tex,
+                                                                 plan_ptr](Device&, CommandListHandle c) noexcept {
+                                     if (!*ok_ptr) return;
+                                     *ok_ptr = *ok_ptr &&
+                                               self->RenderCompositePass(c, target, lit_source_tex, true, *plan_ptr);
+                                 }));
+    } else {
+        post_frame_graph.AddPass(
+            "hd2d_composite",
+            {{fg_lit_source, FGAccess::Read}, {fg_receiver, FGAccess::Read}, {fg_target, FGAccess::Write}}, true,
+            post_frame_graph.AllocCallback(
+                [self, ok_ptr, target, lit_source_tex, plan_ptr](Device&, CommandListHandle c) noexcept {
+                    if (!*ok_ptr) return;
+                    *ok_ptr = *ok_ptr && self->RenderCompositePass(c, target, lit_source_tex, false, *plan_ptr);
+                }));
+    }
+
+    (void)post_frame_graph.Compile();
+    post_frame_graph.ExecuteInto(device, cmd);
+    return pass_ok;
 }
 
 bool Renderer::Impl::RenderUiOverlayPass(CommandListHandle cmd, TextureHandle target, UVec2 extent,

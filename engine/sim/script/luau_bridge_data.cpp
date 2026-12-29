@@ -1,7 +1,10 @@
+#include <engine/core/raii/scope_exit.hpp>
+
 #include "luau_internal.hpp"
 #include "luau_values.hpp"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <cmath>
 #include <cstring>
 
@@ -59,8 +62,9 @@ bool ClassifyLuaTable(lua_State* l, int abs_idx, bool empty_is_array, bool check
 
 namespace {
 
-constexpr u32 kMaxPrototypeNestingDepth = 16u;
+constexpr u32 kMaxPrototypeNestingDepth = 256u;
 constexpr int kLuaPushNodeStackHeadroom = 4;
+constexpr int kLuaReadNodeStackHeadroom = 6;
 constexpr int kLuaTableRawSetIdx = -3;
 
 StrView PrototypeText(lua_State* state, int index) {
@@ -86,16 +90,18 @@ StrView PrototypeText(lua_State* state, int index) {
     return true;
 }
 
-[[nodiscard]] bool ReadNestedValue(lua_State* l, int idx, PrototypeTree& tree, u32 depth, u32& out_node, Str& err_out);
+[[nodiscard]] bool ReadNestedValue(lua_State* l, int idx, PrototypeTree& tree, u32 depth,
+                                   ankerl::unordered_dense::set<const void*>& ancestors, u32& out_node, Str& err_out);
 
 [[nodiscard]] bool ReadNestedArray(lua_State* l, int abs_idx, int array_len, PrototypeTree& tree, u32 depth,
-                                   u32& out_node, Str& err_out) {
+                                   ankerl::unordered_dense::set<const void*>& ancestors, u32& out_node, Str& err_out) {
+    lua_checkstack(l, kLuaReadNodeStackHeadroom);
     std::vector<u32> items;
     items.reserve(static_cast<usize>(array_len));
     for (int i = 1; i <= array_len; ++i) {
         lua_rawgeti(l, abs_idx, i);
         u32 child = 0u;
-        const bool ok = ReadNestedValue(l, lua_gettop(l), tree, depth + 1u, child, err_out);
+        const bool ok = ReadNestedValue(l, lua_gettop(l), tree, depth + 1u, ancestors, child, err_out);
         lua_pop(l, 1);
         if (!ok) return false;
         items.push_back(child);
@@ -109,8 +115,9 @@ StrView PrototypeText(lua_State* state, int index) {
     return true;
 }
 
-[[nodiscard]] bool ReadNestedMap(lua_State* l, int abs_idx, PrototypeTree& tree, u32 depth, u32& out_node,
-                                 Str& err_out) {
+[[nodiscard]] bool ReadNestedMap(lua_State* l, int abs_idx, PrototypeTree& tree, u32 depth,
+                                 ankerl::unordered_dense::set<const void*>& ancestors, u32& out_node, Str& err_out) {
+    lua_checkstack(l, kLuaReadNodeStackHeadroom);
     std::vector<PrototypeTableEntry> entries;
     lua_pushnil(l);
     while (lua_next(l, abs_idx) != 0) {
@@ -123,7 +130,7 @@ StrView PrototypeText(lua_State* state, int index) {
         u32 key_len = 0u;
         tree.AppendString(key, key_off, key_len);
         u32 child = 0u;
-        const bool ok = ReadNestedValue(l, lua_gettop(l), tree, depth + 1u, child, err_out);
+        const bool ok = ReadNestedValue(l, lua_gettop(l), tree, depth + 1u, ancestors, child, err_out);
         lua_pop(l, 1);
         if (!ok) {
             lua_pop(l, 1);
@@ -143,9 +150,10 @@ StrView PrototypeText(lua_State* state, int index) {
     return true;
 }
 
-[[nodiscard]] bool ReadNestedValue(lua_State* l, int idx, PrototypeTree& tree, u32 depth, u32& out_node, Str& err_out) {
+[[nodiscard]] bool ReadNestedValue(lua_State* l, int idx, PrototypeTree& tree, u32 depth,
+                                   ankerl::unordered_dense::set<const void*>& ancestors, u32& out_node, Str& err_out) {
     if (depth > kMaxPrototypeNestingDepth) {
-        err_out = "Prototype nested table exceeds maximum depth";
+        err_out = "Prototype nested table exceeds safety depth";
         return false;
     }
     const int abs_idx = idx < 0 ? (lua_gettop(l) + idx + 1) : idx;
@@ -176,13 +184,19 @@ StrView PrototypeText(lua_State* state, int index) {
         return true;
     }
     if (vtype == LUA_TTABLE) {
+        const void* ptr = lua_topointer(l, abs_idx);
+        if (!ancestors.insert(ptr).second) {
+            err_out = "Prototype nested table cannot contain cycles";
+            return false;
+        }
+        auto guard = core::raii::MakeScopeExit([&] { ancestors.erase(ptr); });
         bool is_array = false;
         int array_len = 0;
         if (!internal::ClassifyLuaTable(l, abs_idx, true, true, "Nested prototype", is_array, array_len, err_out)) {
             return false;
         }
-        return is_array ? ReadNestedArray(l, abs_idx, array_len, tree, depth, out_node, err_out)
-                        : ReadNestedMap(l, abs_idx, tree, depth, out_node, err_out);
+        return is_array ? ReadNestedArray(l, abs_idx, array_len, tree, depth, ancestors, out_node, err_out)
+                        : ReadNestedMap(l, abs_idx, tree, depth, ancestors, out_node, err_out);
     }
     err_out = "Nested prototype values must be numbers, strings, booleans, or tables";
     return false;
@@ -230,8 +244,10 @@ StrView PrototypeText(lua_State* state, int index) {
         } else if (vtype == LUA_TBOOLEAN) {
             rec.flags[Str(key)] = lua_toboolean(l, -1) != 0;
         } else if (vtype == LUA_TTABLE) {
+            ankerl::unordered_dense::set<const void*> ancestors;
+            ancestors.insert(lua_topointer(l, abs_idx));
             u32 root_idx = 0u;
-            if (!ReadNestedValue(l, lua_gettop(l), rec.tree, 1u, root_idx, err_out)) {
+            if (!ReadNestedValue(l, lua_gettop(l), rec.tree, 1u, ancestors, root_idx, err_out)) {
                 lua_pop(l, 2);
                 return false;
             }

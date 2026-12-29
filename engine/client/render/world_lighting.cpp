@@ -464,6 +464,11 @@ WorldLightingState BuildWorldLightingState(const sim::SceneEnvironment& env, con
     out.shadows_enabled =
         out.shadow_strength > 0.0f || out.ao_strength > 0.0f || out.contact_strength > 0.0f || post.modern_shadows;
     out.has_explicit_shadow_casters = fx.ActiveShadowCasterCount() > 0u;
+    const auto occ_mode = static_cast<OcclusionRevealMode>(
+        std::min<u8>(post.occlusion_reveal, static_cast<u8>(OcclusionRevealMode::Contour)));
+    const i32 occ_str_pct = static_cast<i32>(std::lround(post.occlusion_reveal_strength * 100.0f));
+    const i32 occ_soft_pct = static_cast<i32>(std::lround(post.occlusion_reveal_softness * 100.0f));
+    out.occlusion_reveal = ResolveOcclusionRevealParams(occ_mode, occ_str_pct, occ_soft_pct);
 
     const bool allow_flicker = !post.reduced_motion && !post.flash_reduction;
     SelectUnifiedLocalLights(fx, pool, allow_flicker, out);
@@ -590,6 +595,13 @@ UnifiedSceneHdUniforms BuildUnifiedSceneHdUniforms(const WorldLightingState& lig
             u.local_col_int[i] = Vec4{l.linear_color, l.intensity};
         }
     }
+    u.occlusion_reveal =
+        Vec4{static_cast<f32>(static_cast<u8>(lighting.occlusion_reveal.mode)), lighting.occlusion_reveal.wall_opacity,
+             lighting.occlusion_reveal.rim_intensity, lighting.occlusion_reveal.edge_softness};
+    u.material_meta = Vec4{0.0f, 0.0f, 0.0f, 0.0f};
+    u.battle_occlusion = Vec4{0.0f, 0.0f, -1.0f, -1.0f};
+    u.continuity_params = Vec4{lighting.continuity_ambient_scale, lighting.continuity_water_intensity,
+                               lighting.continuity_grade_strength, lighting.continuity_shadow_opacity};
     return u;
 }
 

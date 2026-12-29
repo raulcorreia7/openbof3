@@ -3,9 +3,14 @@
 #include <engine/client/editor/platform.hpp>
 #include <engine/client/render/interpolation.hpp>
 #include <engine/client/render/renderer.hpp>
+#include <engine/client/render/visual_fx.hpp>
+#include <engine/client/settings/preview_session.hpp>
+#include <engine/client/ui/layout_craft.hpp>
+#include <engine/client/ui/mod_gui_renderer.hpp>
 #include <engine/client/ui/overlay_host.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/sim/game_host.hpp>
+#include <engine/sim/mod_gui.hpp>
 #include <engine/sim/rewind.hpp>
 
 #include "../media.hpp"
@@ -30,6 +35,9 @@ public:
     void Screenshot() const;
     void Step(Command cmd);
     void TickGame(const sim::InputSnapshot& input, core::f64 dt, bool fast, bool extract);
+    [[nodiscard]] core::u32 ActiveReplacedUiScreensMask() const noexcept;
+    [[nodiscard]] std::vector<OverlayAction> DrainOverlayActions();
+    void ProjectModGuiTree(const sim::ModGuiTree& tree);
     void PrintFrame() const;
     void Close();
     void Run();
@@ -47,7 +55,15 @@ private:
     void WritePcmCapture(core::Span<const core::i16> samples);
     void FlushPcmCapture();
     void HandleHostCommands(Command& cmd);
-    void RenderOverlay();
+    void RenderOverlay(bool interpolated = false);
+    void ForwardOverlayInput(sim::InputSnapshot& input);
+    void ForwardOverlayPointer();
+    void QueueWidgetEvent(const ui::ModWidgetEvent& event);
+    void SyncOverlayCommands(core::f32 dt);
+    void ApplyPreviewAction(const OverlayAction& action);
+    void UpdateHaptics(core::f32 dt);
+    void RenderModWidgets();
+    [[nodiscard]] bool OverlayEnabled() const noexcept;
     void PresentFrame(const Command& cmd, bool extract_game, bool take_screenshot, core::cstr error_msg);
     void PresentSingleFrame(const Command& cmd, bool last, bool snapshot, std::chrono::steady_clock::time_point start);
     void RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot);
@@ -92,6 +108,22 @@ private:
         std::unique_ptr<IOverlayHost> overlay_host{};
         OverlayFrameOutput overlay_frame{};
         core::UVec2 overlay_viewport{0u, 0u};
+        ui::ResolutionSpaces spaces{};
+        settings::ClientSettings settings{};
+        settings::DisplayPreviewSession preview{};
+        ui::StudioPreviewCompare compare{};
+        HapticFeedbackMixer haptics{};
+        ui::OverlayStack overlays{};
+        ui::NotificationQueue notifications{};
+        ui::ModGuiRenderer mod_gui{};
+        std::vector<core::u64> widget_nodes{};
+        std::vector<ui::ModWidgetNode> widgets{};
+        std::vector<OverlayAction> widget_actions{};
+        std::vector<OverlayAction> pending_actions{};
+        bool pointer_down = false;
+        bool mod_pointer = false;
+        core::u32 pointer_edges = 0u;
+        core::Vec2 pointer_position{-1.0f, -1.0f};
     };
 
     struct PcmCapture;

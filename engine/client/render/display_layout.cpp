@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <utility>
 
@@ -20,7 +21,7 @@ constexpr f32 kMaxUiScale = 8.0f;
 constexpr f32 kMinFovRad = 0.01f;
 constexpr f32 kMaxFovRad = std::numbers::pi_v<f32> - 0.01f;
 constexpr f32 kWidescreenMinAspect = kStandard4x3Aspect * kWidescreenDeadzone;
-constexpr i64 kMaxRenderExtentDim = 8192;
+constexpr i64 kUnboundedEvenDimCeiling = static_cast<i64>(std::numeric_limits<i32>::max() & ~1);
 constexpr u32 kMaxInternalScaleFactor = 8u;
 constexpr f32 kDefaultSceneFocal = 1.6f;
 constexpr f64 kNtscCrtPixelAspect = 128.0 / 105.0;
@@ -30,10 +31,21 @@ constexpr u32 kWidescreenGuardCols = 48u;
 constexpr u32 kEnhanced4x3RingInsetExtra = 2u;
 constexpr i32 kWidescreenBaseHeight = 240;
 
-[[nodiscard]] u32 EvenDim(f64 value) noexcept {
+[[nodiscard]] u32 EvenDim(f64 value, u32 max_dim = 0u) noexcept {
     if (!std::isfinite(value) || value <= 2.0) return 2u;
+    const i64 ceiling = max_dim > 0u ? static_cast<i64>(max_dim) : kUnboundedEvenDimCeiling;
     const i64 rounded = std::llround(value * 0.5) * 2;
-    return static_cast<u32>(std::clamp<i64>(rounded, 2, kMaxRenderExtentDim));
+    return static_cast<u32>(std::clamp<i64>(rounded, 2, std::max<i64>(2, ceiling)));
+}
+
+[[nodiscard]] UVec2 ClampExtentProportional(UVec2 extent, u32 max_dim) noexcept {
+    if (max_dim == 0u || (extent.x <= max_dim && extent.y <= max_dim)) return extent;
+    if (extent.x >= extent.y) {
+        const u64 scaled_h = (static_cast<u64>(extent.y) * max_dim) / std::max(1u, extent.x);
+        return UVec2{max_dim, static_cast<u32>(std::max<u64>(1u, scaled_h))};
+    }
+    const u64 scaled_w = (static_cast<u64>(extent.x) * max_dim) / std::max(1u, extent.y);
+    return UVec2{static_cast<u32>(std::max<u64>(1u, scaled_w)), max_dim};
 }
 
 [[nodiscard]] f32 ResolveTargetAspect(DisplayAspectMode mode, f32 safe_aspect, f32 ref_aspect, f32 max_auto) noexcept {
@@ -85,17 +97,16 @@ constexpr i32 kWidescreenBaseHeight = 240;
     return DisplayRectPx{outer.x + (outer.w - cw) / 2, outer.y + (outer.h - ch) / 2, cw, ch};
 }
 
-[[nodiscard]] UVec2 ResolveExplicitInternalExtent(const InternalResolution& res, f32 target_aspect,
-                                                  u32 base_h) noexcept {
+[[nodiscard]] UVec2 ResolveExplicitInternalExtent(const InternalResolution& res, f32 target_aspect, u32 base_h,
+                                                  u32 max_texture_dim) noexcept {
     if (res.IsCustom()) {
-        const u32 cw = std::clamp<u32>(res.custom_width, 1u, static_cast<u32>(kMaxRenderExtentDim));
-        const u32 ch = std::clamp<u32>(res.custom_height, 1u, static_cast<u32>(kMaxRenderExtentDim));
-        return {cw, ch};
+        const UVec2 raw{std::max<u32>(res.custom_width, 1u), std::max<u32>(res.custom_height, 1u)};
+        return ClampExtentProportional(raw, max_texture_dim);
     }
     const u32 factor = std::clamp(res.scale_factor, 1u, kMaxInternalScaleFactor);
-    const u32 rh = std::clamp<u32>(factor * base_h, 1u, static_cast<u32>(kMaxRenderExtentDim));
+    const u32 rh = std::max<u32>(factor * base_h, 1u);
     const u32 rw = EvenDim(static_cast<f64>(rh) * static_cast<f64>(target_aspect));
-    return {rw, rh};
+    return ClampExtentProportional(UVec2{rw, rh}, max_texture_dim);
 }
 
 [[nodiscard]] constexpr i32 ScaleRationalRounded(i64 value, i64 num, i64 den) noexcept {
@@ -234,8 +245,8 @@ WidescreenLayout DetectWidescreenLayout(const DisplayInput& input) noexcept {
     return out;
 }
 
-ViewportPlan ResolveViewportPlan(const DisplayInput& display, const DisplayConfig& config,
-                                 bool camera_allow_widescreen) noexcept {
+ViewportPlan ResolveViewportPlan(const DisplayInput& display, const DisplayConfig& config, bool camera_allow_widescreen,
+                                 u32 max_texture_dim) noexcept {
     const i32 draw_w = display.drawable_width > 0 ? display.drawable_width : static_cast<i32>(kDefaultViewportWidth);
     const i32 draw_h = display.drawable_height > 0 ? display.drawable_height : static_cast<i32>(kDefaultViewportHeight);
     const i32 logical_w = display.logical_width > 0 ? display.logical_width : draw_w;
@@ -275,13 +286,15 @@ ViewportPlan ResolveViewportPlan(const DisplayInput& display, const DisplayConfi
             const i32 int_w = std::min(safe_rect.w, static_cast<i32>(EvenDim(static_cast<f64>(int_h) * display_ratio)));
             plan.integer_scale = static_cast<u32>(k);
             plan.present_rect = CenterRectIn(safe_rect, int_w, int_h);
-            plan.render_extent = {static_cast<u32>(plan.present_rect.w), static_cast<u32>(plan.present_rect.h)};
+            plan.render_extent = ClampExtentProportional(
+                {static_cast<u32>(plan.present_rect.w), static_cast<u32>(plan.present_rect.h)}, max_texture_dim);
         } else {
             plan.present_rect = fit_rect;
-            plan.render_extent = {static_cast<u32>(fit_rect.w), static_cast<u32>(fit_rect.h)};
+            plan.render_extent =
+                ClampExtentProportional({static_cast<u32>(fit_rect.w), static_cast<u32>(fit_rect.h)}, max_texture_dim);
         }
     } else {
-        plan.render_extent = ResolveExplicitInternalExtent(config.internal_res, target_aspect, base_h);
+        plan.render_extent = ResolveExplicitInternalExtent(config.internal_res, target_aspect, base_h, max_texture_dim);
         if (config.scale_mode == DisplayScaleMode::Integer && std::cmp_less_equal(plan.render_extent.x, safe_rect.w) &&
             std::cmp_less_equal(plan.render_extent.y, safe_rect.h)) {
             const i32 kx = safe_rect.w / static_cast<i32>(plan.render_extent.x);

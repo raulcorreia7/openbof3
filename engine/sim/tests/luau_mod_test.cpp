@@ -198,7 +198,7 @@ TEST_CASE("luau_mod: data_isolation_binary_saves_kv_security_and_ui_controls") {
 
 TEST_CASE("luau_mod: rule quarantine, scoping, validation, context, and on-demand execution") {
     SimRuntime w;
-    LuauHost luau{w};
+    LuauHost luau{w, LuauQuotas{.max_interrupt_ticks = 50'000u}};
 
     // Table-driven quarantine cases: bad cancel, NaN, Inf, string, exception, quota.
     struct BadRuleCase {
@@ -748,7 +748,11 @@ TEST_CASE("luau_extensibility: Stage 0/1/2 pipeline, data.raw, require, lifecycl
                 h2.EvalModChunk("leg", "v",
                                 "assert(storage.key=='value' and storage.stats.hp==120 and storage.bag[2]=='tonic')")
                     .has_value());
-            REQUIRE(h2.EvalModChunk("d", "d", "local c=storage for i=1,20 do c.n={} c=c.n end").has_value());
+            REQUIRE(
+                h2.EvalModChunk("d", "d20", "local c=storage.d20 or {} storage.d20=c for i=1,20 do c.n={} c=c.n end")
+                    .has_value());
+            CHECK(h2.SerializeModStorage("d").has_value());
+            REQUIRE(h2.EvalModChunk("d", "d260", "local c=storage for i=1,260 do c.n={} c=c.n end").has_value());
             CHECK(h2.SerializeModStorage("d").error().message.contains("depth"));
             REQUIRE(h2.EvalModChunk("b", "b", "storage.x=string.rep('x',300000)").has_value());
             CHECK(h2.SerializeModStorage("b").has_value());
@@ -757,7 +761,8 @@ TEST_CASE("luau_extensibility: Stage 0/1/2 pipeline, data.raw, require, lifecycl
         }
     }
 
-    // Remote RPC allowlist, marshaling isolation, recursion <= 8, quota, and deterministic math.random.
+    // Remote RPC allowlist, marshaling isolation, raised safety depth (64), cyclic rejection, quota, and deterministic
+    // math.random.
     REQUIRE(luau.EvalModChunk("prov", "c", R"luau(
         remote.add_interface("calc", {
             add = function(t, d) t.v = t.v + d; return { total = t.v } end,
@@ -770,9 +775,12 @@ TEST_CASE("luau_extensibility: Stage 0/1/2 pipeline, data.raw, require, lifecycl
         assert(remote.interfaces().calc.add == true)
         local p = { v = 10 }
         assert(remote.call("calc", "add", p, 5).total == 15 and p.v == 10)
+        local cyc = {}
+        cyc.self = cyc
+        assert(not pcall(function() remote.call("calc", "add", cyc, 1) end))
         assert(not pcall(function() remote.call("calc", "hidden") end))
         assert(not pcall(function() remote.call("calc", "add", function() end, 1) end))
-        assert(remote.call("calc", "rec", 7) == 7 and not pcall(function() remote.call("calc", "rec", 9) end))
+        assert(remote.call("calc", "rec", 20) == 20 and not pcall(function() remote.call("calc", "rec", 65) end))
         assert(remote.remove_interface("calc") == false)
     )luau")
                 .has_value());
@@ -828,71 +836,250 @@ TEST_CASE("luau_extensibility: Stage 0/1/2 pipeline, data.raw, require, lifecycl
            luau.EvalModChunk("gm", "chk2", "assert(saves.get('c2')=='1')").has_value()));
 }
 
-TEST_CASE("luau_mod: EnhancedCompat limits (256 KiB / 2 MiB / 128 scripts) and mod.luau fallback") {
-    const LuauLimits limits = LuauLimits::EnhancedCompat();
-    CHECK(limits.max_memory_bytes == usize{16u} * 1024u * 1024u);
-    CHECK(limits.max_interrupt_ticks == 10'000u);
-    CHECK(limits.max_failures == 3u);
-    CHECK(limits.max_scripts == 128u);
-    CHECK(limits.max_script_bytes == usize{256u} * 1024u);
-    CHECK(limits.max_aggregate_source_bytes == usize{2u} * 1024u * 1024u);
-    CHECK(limits.max_storage_bytes == usize{2u} * 1024u * 1024u);
+TEST_CASE("luau_mod: default unlimited quotas, explicit cap enforcement, and mod.luau fallback") {
+    const LuauQuotas defaults{};
+    const LuauLimits compat = LuauLimits::EnhancedCompat();
+    CHECK(defaults.max_memory_bytes == 0u);
+    CHECK(defaults.max_interrupt_ticks == 0u);
+    CHECK(defaults.max_failures == 0u);
+    CHECK(defaults.max_scripts == 0u);
+    CHECK(defaults.max_script_bytes == 0u);
+    CHECK(defaults.max_aggregate_source_bytes == 0u);
+    CHECK(defaults.max_storage_bytes == 0u);
+    CHECK(compat.max_memory_bytes == 0u);
+    CHECK(compat.max_interrupt_ticks == 0u);
+    CHECK(compat.max_scripts == 0u);
+    CHECK(compat.max_script_bytes == 0u);
+    CHECK(compat.max_aggregate_source_bytes == 0u);
+    CHECK(compat.max_storage_bytes == 0u);
 
-    SimRuntime world;
-    LuauHost luau{world, limits};
+    // Unlimited default accepts > 128 scripts, > 256 KiB single script, and > 2 MiB aggregate source.
+    {
+        SimRuntime uw;
+        LuauHost unlimited{uw, defaults};
+        std::vector<ModScriptSet> many;
+        many.reserve(160u);
+        for (usize i = 0u; i < 160u; ++i) {
+            ModScriptSet m{};
+            m.mod_id = "many_" + std::to_string(i);
+            m.control_luau = "local x = 1";
+            many.push_back(std::move(m));
+        }
+        REQUIRE(unlimited.RunStage2Control(many).has_value());
 
-    // 1. Per-source 256 KiB cap enforcement.
-    ModScriptSet oversized_single{};
-    oversized_single.mod_id = "oversized_single";
-    oversized_single.control_luau = "-- " + Str(limits.max_script_bytes, 'x');
-    CHECK_FALSE(luau.RunStage2Control(std::array{oversized_single}).has_value());
+        ModScriptSet large{};
+        large.mod_id = "large_single";
+        large.control_luau = "-- " + Str(usize{300u} * 1024u, 'x') + "\nsaves.set('ok','1')";
+        REQUIRE(unlimited.RunStage2Control(std::array{large}).has_value());
+        CHECK(unlimited.EvalModChunk("large_single", "chk", "assert(saves.get('ok') == '1')").has_value());
 
-    // 2. Aggregate 2 MiB source cap enforcement (each individual script <= 256 KiB).
-    constexpr usize kChunkBytes = usize{240u} * 1024u;
-    constexpr usize kAggregateOverflowCount = 9u; // 9 * 240 KiB = 2160 KiB > 2048 KiB
-    const Str medium_chunk = "-- " + Str(kChunkBytes - 3u, 'y');
-    std::vector<ModScriptSet> aggregate_overflow;
-    aggregate_overflow.reserve(kAggregateOverflowCount);
-    for (usize i = 0u; i < kAggregateOverflowCount; ++i) {
-        ModScriptSet m{};
-        m.mod_id = "agg_" + std::to_string(i);
-        m.control_luau = medium_chunk;
-        aggregate_overflow.push_back(std::move(m));
+        // Prototype nested cycle rejection & deep non-cyclic nesting (> 16) in Stage 1 Data.
+        {
+            SimRuntime s1_world;
+            LuauHost s1_host{s1_world, defaults};
+            ModScriptSet cyc_mod{};
+            cyc_mod.mod_id = "cyc_p";
+            cyc_mod.data_luau = "local a = {} a.self = a data.extend({{type='item',id='cyc',meta=a}})";
+            CHECK_FALSE(s1_host.RunStage1Data(std::array{cyc_mod}).has_value());
+
+            ModScriptSet deep_mod{};
+            deep_mod.mod_id = "deep_p";
+            deep_mod.data_luau = "local r = {} local c = r for i=1,32 do c.n = {} c = c.n end c.leaf = 7 "
+                                 "data.extend({{type='item',id='deep',meta=r}})";
+            CHECK(s1_host.RunStage1Data(std::array{deep_mod}).has_value());
+        }
+
+        // Unbounded ModGuiTree (> 4096 nodes) and column_count (> 64).
+        REQUIRE(unlimited
+                    .EvalModChunk("big_gui", "g",
+                                  "local r = gui.root('top') "
+                                  "local t = gui.add(r, { type = 'table', column_count = 128 }) "
+                                  "for i = 1, 4100 do gui.add(t, { type = 'label', caption = 'n' }) end")
+                    .has_value());
+        CHECK(unlimited.GuiTree().OwnedNodeCount("big_gui") == 4101u);
+
+        // mod.luau fallback when control.luau is absent with unlimited read limit (0).
+        auto fallback_mount = io::MakeMemoryMount({
+            {"scripts/mod.luau", fixtures::ToBytes("saves.set('entry', 'mod_luau_fallback')")},
+        });
+        REQUIRE(fallback_mount.has_value());
+        const auto discovered = LuauHost::DiscoverControlScript(*(*fallback_mount), defaults.max_script_bytes);
+        REQUIRE((discovered.has_value() && discovered->has_value()));
+        CHECK(discovered->value().contains("mod_luau_fallback"));
+
+        unlimited.SetModMount("compat_mod", *fallback_mount);
+        ModScriptSet compat_mod{};
+        compat_mod.mod_id = "compat_mod";
+        REQUIRE(unlimited.RunStage2Control(std::array{compat_mod}).has_value());
+        CHECK(unlimited.EvalModChunk("compat_mod", "chk", "assert(saves.get('entry') == 'mod_luau_fallback')")
+                  .has_value());
+
+        io::Vfs vfs;
+        vfs.Add(*fallback_mount, 10);
+        CHECK(unlimited.ReloadModFromFile("compat_mod", vfs, "scripts/control.luau").has_value());
+        CHECK_FALSE(unlimited.ReloadModFromFile("compat_mod", vfs, "../escape/mod.luau").has_value());
+        CHECK_FALSE(unlimited.ReloadModFromFile("compat_mod", vfs, "/etc/passwd").has_value());
     }
-    CHECK_FALSE(luau.RunStage2Control(aggregate_overflow).has_value());
 
-    // 3. 128 max scripts cap enforcement.
-    constexpr usize kTooManyScripts = 129u;
-    std::vector<ModScriptSet> too_many;
-    too_many.reserve(kTooManyScripts);
-    for (usize i = 0u; i < kTooManyScripts; ++i) {
-        ModScriptSet m{};
-        m.mod_id = "many_" + std::to_string(i);
-        m.control_luau = "local x = 1";
-        too_many.push_back(std::move(m));
+    // Explicit non-zero limits remain enforceable when configured.
+    {
+        const LuauLimits strict{
+            .max_memory_bytes = usize{16u} * 1024u * 1024u,
+            .max_interrupt_ticks = 10'000u,
+            .max_script_bytes = usize{256u} * 1024u,
+            .max_failures = 3u,
+            .max_scripts = 4u,
+            .max_aggregate_source_bytes = usize{300u} * 1024u,
+            .max_storage_bytes = usize{2u} * 1024u * 1024u,
+        };
+        SimRuntime sw;
+        LuauHost bounded{sw, strict};
+
+        ModScriptSet oversized{};
+        oversized.mod_id = "oversized";
+        oversized.control_luau = "-- " + Str(strict.max_script_bytes, 'x');
+        CHECK_FALSE(bounded.RunStage2Control(std::array{oversized}).has_value());
+
+        auto make_mod = [](StrView id, StrView control) {
+            ModScriptSet m{};
+            m.mod_id = Str(id);
+            m.control_luau = Str(control);
+            return m;
+        };
+
+        const Str medium = "-- " + Str(usize{200u} * 1024u, 'y');
+        CHECK_FALSE(bounded.RunStage2Control(std::array{make_mod("a1", medium), make_mod("a2", medium)}).has_value());
+
+        CHECK_FALSE(bounded
+                        .RunStage2Control(std::array{
+                            make_mod("m1", "local x = 1"),
+                            make_mod("m2", "local x = 1"),
+                            make_mod("m3", "local x = 1"),
+                            make_mod("m4", "local x = 1"),
+                            make_mod("m5", "local x = 1"),
+                        })
+                        .has_value());
     }
-    CHECK_FALSE(luau.RunStage2Control(too_many).has_value());
+}
 
-    // 4. mod.luau fallback when control.luau is absent, honoring strict source confinement.
-    auto fallback_mount = io::MakeMemoryMount({
-        {"scripts/mod.luau", fixtures::ToBytes("saves.set('entry', 'mod_luau_fallback')")},
-    });
-    REQUIRE(fallback_mount.has_value());
-    const auto discovered = LuauHost::DiscoverControlScript(*(*fallback_mount), limits.max_script_bytes);
-    REQUIRE((discovered.has_value() && discovered->has_value()));
-    CHECK(discovered->value().contains("mod_luau_fallback"));
+TEST_CASE("luau_mod: capability namespaces, host callback override/fallback, timers, and game_hooks") {
+    SimRuntime w;
+    LuauHost luau{w};
 
-    luau.SetModMount("compat_mod", *fallback_mount);
-    ModScriptSet compat{};
-    compat.mod_id = "compat_mod";
-    REQUIRE(luau.RunStage2Control(std::array{compat}).has_value());
-    CHECK(luau.EvalModChunk("compat_mod", "chk", "assert(saves.get('entry') == 'mod_luau_fallback')").has_value());
+    // Unbound capability namespaces return safe typed defaults and remain read-only.
+    REQUIRE(luau.EvalModChunk("caps_def", "c", R"luau(
+        assert(render.set_feature("bloom", true) == false)
+        assert(render.is_feature_enabled("bloom") == false)
+        assert(render.get_param("exposure") == nil)
+        local vw, vh = render.viewport_size()
+        assert(vw == 0 and vh == 0)
+        assert(vfx.spawn("spark", 1, 2, 3, 1) == 0)
+        vfx.clear_all()
+        assert(weather.current_preset() == "")
+        assert(audio.play_sfx("click", 1, 1) == 0)
+        assert(audio.get_bus_volume("master") == 0)
+        assert(input.is_action_down("confirm") == false)
+        local px, py = input.get_pointer()
+        assert(px == 0 and py == 0)
+        assert(input.action_glyph("confirm") == "")
+        assert(haptics.is_supported() == false)
+        haptics.stop()
+        assert(vfs.exists("missing.txt") == false and vfs.read_text("missing.txt") == nil)
+        assert(sprite_ext.set_tint("hero", 1, 1, 1, 1) == false)
+        assert(rmlui.load_document("ui/hud.rml", "hud") == false)
+        assert(not pcall(function() render.set_feature = nil end))
+    )luau")
+                .has_value());
 
-    io::Vfs vfs;
-    vfs.Add(*fallback_mount, 10);
-    CHECK(luau.ReloadModFromFile("compat_mod", vfs, "scripts/control.luau").has_value());
-    CHECK_FALSE(luau.ReloadModFromFile("compat_mod", vfs, "../escape/mod.luau").has_value());
-    CHECK_FALSE(luau.ReloadModFromFile("compat_mod", vfs, "/etc/passwd").has_value());
+    // Host callback registration overrides only the bound method while preserving sibling defaults.
+    bool bloom_enabled = false;
+    luau.RegisterHostFunction("render", "set_feature",
+                              [&](StrView, Span<const LuauScalar> args) -> Expected<std::vector<LuauScalar>, Str> {
+                                  if (args.size() < 2u) return std::unexpected(Str{"expected name and enabled"});
+                                  if (std::get<Str>(args[0]) == "bloom") bloom_enabled = std::get<bool>(args[1]);
+                                  return std::vector<LuauScalar>{true};
+                              });
+    luau.RegisterHostFunction("audio", "play_sfx",
+                              [&](StrView, Span<const LuauScalar>) -> Expected<std::vector<LuauScalar>, Str> {
+                                  return std::vector<LuauScalar>{42.0};
+                              });
+    REQUIRE(luau.EvalModChunk("caps_def", "bound", R"luau(
+        assert(render.set_feature("bloom", true) == true)
+        assert(render.is_feature_enabled("bloom") == false)
+        assert(audio.play_sfx("hit", 0.8, 1.0) == 42)
+        assert(audio.stop_sfx(42) == false)
+    )luau")
+                .has_value());
+    CHECK(bloom_enabled);
+
+    // Unregistering restores the default stub instead of wiping the method to nil.
+    luau.RegisterHostFunction("render", "set_feature", {});
+    REQUIRE(luau.EvalModChunk("caps_def", "unbound_again", "assert(render.set_feature('bloom', false) == false)")
+                .has_value());
+
+    // Deterministic timers (after / every / cancel / clear / reload cleanup).
+    REQUIRE(luau.EvalModChunk("tm", "t", R"luau(
+        saves.set("once", "0")
+        saves.set("rep", "0")
+        local rep_id = 0
+        timers.after(0.1, function()
+            saves.set("once", "1")
+        end)
+        rep_id = timers.every(0.05, function()
+            local n = (tonumber(saves.get("rep")) or 0) + 1
+            saves.set("rep", tostring(n))
+            if n == 2 then timers.cancel(rep_id) end
+        end)
+        local dead = timers.after(1.0, function() saves.set("dead", "1") end)
+        assert(timers.cancel(dead) == true and timers.cancel(dead) == false)
+        assert(timers.active_count() == 2)
+    )luau")
+                .has_value());
+    w.Tick(0.05);
+    CHECK(luau.EvalModChunk("tm", "c1", "assert(saves.get('once')=='0' and saves.get('rep')=='1')").has_value());
+    w.Tick(0.05);
+    CHECK(luau.EvalModChunk("tm", "c2",
+                            "assert(saves.get('once')=='1' and saves.get('rep')=='2' and timers.active_count()==0)")
+              .has_value());
+    REQUIRE(luau.EvalModChunk("tm", "clr", "timers.after(5.0, function() end) assert(timers.clear()==1)").has_value());
+
+    // Deterministic game_hooks priority ordering, cancellation, InvokeGameHook, and reload teardown.
+    REQUIRE(luau.EvalModChunk("hk_a", "h", R"luau(
+        game_hooks.on("calc_score", function(v, tag, c)
+            return v + (tag == "bonus" and 10 or 0), c
+        end, 10)
+        game_hooks.on("calc_score", function(v, _tag, _c)
+            return v * 2, true
+        end, 20)
+    )luau")
+                .has_value());
+    REQUIRE(luau.EvalModChunk("hk_b", "h", R"luau(
+        local h = game_hooks.on("calc_score", function(v, _tag, c) return v + 5, c end, 1)
+        assert(game_hooks.has("calc_score") and game_hooks.count("calc_score") == 3)
+        local out_v, out_c = game_hooks.invoke("calc_score", 10, "bonus")
+        assert(out_v == 50 and out_c == true)
+        assert(game_hooks.off(h) == true and game_hooks.off(h) == false)
+    )luau")
+                .has_value());
+    const auto [hv, hc] = luau.InvokeGameHook("calc_score", 10.0, "bonus");
+    CHECK((hv == doctest::Approx(40.0) && hc));
+    REQUIRE(luau.ReloadMod("hk_a", "local ok = true").has_value());
+    CHECK(luau.EvalModChunk("hk_a", "post_hk", "assert(game_hooks.count('calc_score') == 0)").has_value());
+
+    // Generated docs and .d.luau include all new capability namespaces.
+    const Str md = LuauHost::EmitScriptDocsMarkdown(w, "Caps SDK");
+    for (StrView tok : {"| `render` |", "| `vfx` |", "| `weather` |", "| `audio` |", "| `input` |", "| `haptics` |",
+                        "| `vfs` |", "| `sprite_ext` |", "| `rmlui` |", "| `timers` |", "| `game_hooks` |"}) {
+        CHECK(md.contains(tok));
+    }
+    const Str dts = LuauHost::EmitDts(w, "Caps SDK");
+    REQUIRE(LuauHost::ValidateLuauSyntax(dts).has_value());
+    for (StrView tok : {"export type RenderApi = {", "export type VfxApi = {", "export type WeatherApi = {",
+                        "export type AudioApi = {", "export type InputApi = {", "export type HapticsApi = {",
+                        "export type VfsApi = {", "export type SpriteExtApi = {", "export type RmlUiApi = {",
+                        "export type TimersApi = {", "export type GameHooksApi = {"}) {
+        CHECK(dts.contains(tok));
+    }
 }
 
 } // namespace

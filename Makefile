@@ -44,14 +44,14 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 	WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml=" \
 	$(if $(ENGINE_DISC),BOF3_DISC=$(DISC_PATH))
 
-.PHONY: help doctor setup sync vendors dev build release game headless headers tests run run-dev run-headless test asan tsan fuzz bench sdk ffi ffi-sdk editor-ffi gameplay bundle docker-build extract graph hygiene format lint check-fast check clean distclean FORCE
+.PHONY: help doctor setup sync vendors dev build release game windows-mingw headless headers tests run run-dev run-headless test asan tsan fuzz bench sdk ffi ffi-sdk editor-ffi gameplay bundle docker-build extract graph hygiene format lint check-fast check clean distclean FORCE
 
 ##@ Start
 help: ## Show available targets and variables.
 	@echo "OpenBOF: C++23 engine and BOF3 reimplementation (CMake presets)"
 	@awk 'BEGIN{FS=":.*## "} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-z0-9-]+:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
-	@echo "Presets:   linux-dev | linux-release | linux-asan | linux-tsan | macos-{dev,release} | windows-{dev,release} | wasm"
+	@echo "Presets:   linux-dev | linux-release | linux-asan | linux-tsan | macos-{dev,release} | windows-{dev,release} | windows-mingw-release | wasm"
 	@echo "Layout:    build/<preset>/{bin,lib,tests,captures}"
 	@echo "Variables: PRESET=$(PRESET), RELEASE_PRESET=$(RELEASE_PRESET), JOBS=$(JOBS), CHECK=$(CHECK), CMAKE_ARGS=..., ARGS=..."
 	@echo "Disc:      DISC=\"<USA disc or folder>\" (or BOF3_DISC=...); required for 'run', optional for 'test'"
@@ -89,6 +89,9 @@ release: ## Build RELEASE_PRESET into build/<release preset>/{bin,lib}.
 
 game: ## Build the optimized native game client, module, and importer (RELEASE_PRESET).
 	$(MAKE) build PRESET=$(RELEASE_PRESET)
+
+windows-mingw: build/windows-mingw-release/build.ninja ## Cross-build the Windows x64 client, launcher, module, and importer with MinGW-w64.
+	cmake --build --preset windows-mingw-release --target host_desktop host_launcher bof3_game bof3_importer -j $(JOBS) -- -l $(LOAD_LIMIT)
 
 headless: $(BUILD_DIR)/build.ninja ## Build the standalone headless simulation host and modules for PRESET.
 	cmake --build --preset $(PRESET) --target host_headless bof3_game bof3_importer -j $(JOBS) -- -l $(LOAD_LIMIT)

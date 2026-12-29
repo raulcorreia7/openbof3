@@ -1,9 +1,11 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/checked.hpp>
+#include <engine/core/raii/scope_exit.hpp>
 
 #include "luau_internal.hpp"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <bit>
 #include <charconv>
 #include <cmath>
@@ -15,7 +17,7 @@ namespace sim::internal {
 namespace {
 
 constexpr u8 kStorageVersion = 1u;
-constexpr u32 kMaxStorageDepth = 16u;
+constexpr u32 kMaxStorageDepth = 256u;
 constexpr int kMaxPreallocTableHint = 4096;
 constexpr usize kMinTableEntryBytes = 5u;
 constexpr usize kMinKvEntryBytes = 8u;
@@ -86,7 +88,7 @@ bool AppendStrChecked(std::vector<core::byte>& out, StrView text, Str& err) {
 
 struct EncodeContext {
     std::vector<core::byte>& out;
-    std::vector<const void*> ancestors{};
+    ankerl::unordered_dense::set<const void*> ancestors{};
     u32 node_count = 0u;
     Str err{};
 };
@@ -95,16 +97,17 @@ bool EncodeStorageValue(lua_State* l, int idx, u32 depth, EncodeContext& ctx);
 
 bool EncodeStorageTable(lua_State* l, int abs_idx, u32 depth, bool force_table, EncodeContext& ctx) {
     const void* ptr = lua_topointer(l, abs_idx);
-    if (std::ranges::contains(ctx.ancestors, ptr)) {
+    if (!ctx.ancestors.insert(ptr).second) {
         ctx.err = "storage cannot contain cyclic table references";
         return false;
     }
+    auto guard = core::raii::MakeScopeExit([&] { ctx.ancestors.erase(ptr); });
     bool is_array = false;
     int array_len = 0;
     if (!ClassifyLuaTable(l, abs_idx, false, false, "storage", is_array, array_len, ctx.err)) return false;
     if (force_table) is_array = false;
 
-    ctx.ancestors.push_back(ptr);
+    lua_checkstack(l, kLuaStackHeadroom);
     bool ok = true;
     if (is_array) {
         ok = AppendU8Checked(ctx.out, static_cast<u8>(StorageTag::Array), ctx.err) &&
@@ -136,13 +139,12 @@ bool EncodeStorageTable(lua_State* l, int abs_idx, u32 depth, bool force_table, 
             lua_pop(l, 1);
         }
     }
-    ctx.ancestors.pop_back();
     return ok;
 }
 
 bool EncodeStorageValue(lua_State* l, int idx, u32 depth, EncodeContext& ctx) {
     if (depth > kMaxStorageDepth) {
-        ctx.err = "storage nesting exceeds maximum depth (16)";
+        ctx.err = "storage nesting exceeds safety depth (256)";
         return false;
     }
     ++ctx.node_count;

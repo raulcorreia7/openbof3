@@ -327,11 +327,15 @@ TEST_CASE("frame_graph_test: combat_aura_ranking_event_dedup_and_rumble_gate") {
         make_cand(11u, 1u, 5, false, false, true, true, true, true),
         make_cand(12u, 1u, 5, false, false, true, true, false, false),
     }};
-    std::array<CombatAuraCandidate, kMaxActiveCombatAuras> out{};
+    std::array<CombatAuraCandidate, kDefaultCombatAuraSlots> out{};
     const usize selected = SelectTopCombatAuras(candidates, out);
-    REQUIRE(selected == kMaxActiveCombatAuras);
+    REQUIRE(selected == kDefaultCombatAuraSlots);
     CHECK((out[0].actor_index == 3u && out[1].actor_index == 1u && out[2].actor_index == 2u));
     CHECK((out[3].actor_index == 5u && out[4].actor_index == 6u && out[5].actor_index == 7u));
+
+    // Unbounded combat aura selection scales past 6 slots cleanly.
+    const std::vector<CombatAuraCandidate> all_ranked = SelectRankedCombatAuras(candidates);
+    CHECK(all_ranked.size() == 8u);
 
     const std::array<CombatAuraCandidate, 6u> party_heavy = {{
         make_cand(1u, 0u, 5, false, false),
@@ -342,7 +346,7 @@ TEST_CASE("frame_graph_test: combat_aura_ranking_event_dedup_and_rumble_gate") {
         make_cand(20u, 1u, 2, false, false),
     }};
     const usize backfill_selected = SelectTopCombatAuras(party_heavy, out);
-    REQUIRE(backfill_selected == kMaxActiveCombatAuras);
+    REQUIRE(backfill_selected == kDefaultCombatAuraSlots);
     CHECK((out[0].actor_index == 1u && out[1].actor_index == 2u && out[2].actor_index == 3u &&
            out[3].actor_index == 20u && out[4].actor_index == 4u && out[5].actor_index == 5u));
 
@@ -394,7 +398,15 @@ TEST_CASE("frame_graph_test: combat_aura_ranking_event_dedup_and_rumble_gate") {
 
 TEST_CASE("frame_graph_test: okabe_ito_palettes_caps_flash_governor_and_transform_shift") {
     CHECK(kMaxLocalLightSlots == 16u);
-    CHECK(kMaxShadowCasterSlots == 32u);
+    CHECK(kInitialShadowCasterReserve == 32u);
+    {
+        VisualFxSystem unbounded_fx{};
+        for (u32 i = 0u; i < 48u; ++i) {
+            CHECK(unbounded_fx.SubmitShadowCaster(
+                ShadowCasterDesc{.radius = 10.0f, .entity_id = 1000u + i, .active = true}));
+        }
+        CHECK(unbounded_fx.ActiveShadowCasterCount() == 48u);
+    }
     CHECK((kOkabeHealRgb == 0x009E73u && kOkabeDamageRgb == 0xD55E00u && kOkabeCritRgb == 0xF0E442u &&
            kOkabeApLightRgb == 0x56B4E9u && kOkabeApDeepRgb == 0x0072B2u && kOkabePoisonRgb == 0xCC79A7u &&
            kOkabeGoldRgb == 0xFFF4C8u));
@@ -682,6 +694,66 @@ TEST_CASE("frame_graph_test: vfx_validator_all_25_motifs_inspector_and_anomalies
            breeze.mote_alpha <= 0.14f));
     CHECK((gust.wisp_alpha >= 0.14f && gust.wisp_alpha <= 0.24f && indoor.wisp_alpha < breeze.wisp_alpha));
     CHECK((!vanilla.active && vanilla.wisp_alpha == 0.0f && reduced.flow_speed == 0.0f));
+
+    // Live WindWisp spawning via WeatherParticlePool::StepSpawner (outdoor, indoor, reduced_motion, vanilla, >1024).
+    WeatherParticlePool wpool{};
+    wpool.Seed(77u);
+    WeatherConfig wcfg{};
+    wcfg.gust_strength = 0.8f;
+    wpool.Step(0.5f, wcfg);
+    REQUIRE(wpool.ActiveCount() > 0u);
+    std::vector<WeatherParticleVertex> wverts(wpool.ActiveCount() * kVerticesPerWeatherParticle);
+    const usize wwritten = wpool.FillParticleVertices(wverts, 320.0f, 240.0f);
+    REQUIRE(wwritten > 0u);
+    bool saw_wind_wisp = false;
+    f32 outdoor_peak_alpha = 0.0f;
+    for (usize i = 0u; i < wwritten; i += kVerticesPerWeatherParticle) {
+        if (static_cast<u32>(std::floor(wverts[i].kind)) == static_cast<u32>(ParticleKind::WindWisp)) {
+            saw_wind_wisp = true;
+            outdoor_peak_alpha = std::max(outdoor_peak_alpha, wverts[i].a);
+        }
+    }
+    CHECK(saw_wind_wisp);
+
+    // Indoor attenuation lowers wisp alpha; reduced_motion spawns stationary wisps; Vanilla spawns 0.
+    wpool.Clear();
+    wpool.Seed(77u);
+    WeatherConfig indoor_cfg = wcfg;
+    indoor_cfg.indoor_or_menu = true;
+    wpool.Step(0.5f, indoor_cfg);
+    std::vector<WeatherParticleVertex> iverts(wpool.ActiveCount() * kVerticesPerWeatherParticle);
+    const usize iwritten = wpool.FillParticleVertices(iverts, 320.0f, 240.0f);
+    f32 indoor_peak_alpha = 0.0f;
+    for (usize i = 0u; i < iwritten; i += kVerticesPerWeatherParticle) {
+        if (static_cast<u32>(std::floor(iverts[i].kind)) == static_cast<u32>(ParticleKind::WindWisp)) {
+            indoor_peak_alpha = std::max(indoor_peak_alpha, iverts[i].a);
+        }
+    }
+    CHECK(indoor_peak_alpha < outdoor_peak_alpha);
+
+    wpool.Clear();
+    wpool.Seed(77u);
+    WeatherConfig reduced_cfg = wcfg;
+    reduced_cfg.reduced_motion = true;
+    wpool.Step(0.3f, reduced_cfg);
+    REQUIRE(wpool.ActiveCount() > 0u);
+    std::vector<WeatherParticleVertex> rverts0(wpool.ActiveCount() * kVerticesPerWeatherParticle);
+    const usize rw0 = wpool.FillParticleVertices(rverts0, 320.0f, 240.0f);
+    const f32 rx0 = rw0 > 0u ? rverts0[0].x : 0.0f;
+    wpool.Step(0.05f, WeatherConfig{});
+    std::vector<WeatherParticleVertex> rverts1(wpool.ActiveCount() * kVerticesPerWeatherParticle);
+    const usize rw1 = wpool.FillParticleVertices(rverts1, 320.0f, 240.0f);
+    if (rw0 > 0u && rw1 > 0u) CHECK(rverts1[0].x == doctest::Approx(rx0));
+
+    wpool.SetVanillaDisabled(true);
+    wpool.Step(0.5f, wcfg);
+    CHECK(wpool.ActiveCount() == 0u);
+
+    // Dynamic particle growth past 1024 particles (zero fixed array cap).
+    wpool.SetVanillaDisabled(false);
+    wpool.Clear();
+    CHECK(wpool.Emit(ParticleEmitParams{.kind = ParticleKind::WindWisp, .count = 1500u, .life_sec = 2.0f}) == 1500u);
+    CHECK(wpool.ActiveCount() == 1500u);
 }
 
 } // namespace

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <utility>
 
 namespace sim {
@@ -94,6 +95,7 @@ Expected<void, LuauError> RunStagedPhases(LuauHost::Impl& target, Span<const Mod
 
 [[nodiscard]] Expected<Opt<Str>, LuauError> DiscoverControlScriptFromMount(const io::Mount& mount,
                                                                            usize max_script_bytes) {
+    const usize read_limit = max_script_bytes == 0u ? std::numeric_limits<usize>::max() : max_script_bytes;
     constexpr std::array<StrView, 4> kControlCandidates{
         "scripts/control.luau",
         "control.luau",
@@ -101,7 +103,7 @@ Expected<void, LuauError> RunStagedPhases(LuauHost::Impl& target, Span<const Mod
         "mod.luau",
     };
     for (const StrView candidate : kControlCandidates) {
-        auto source = io::ReadText(mount, candidate, max_script_bytes);
+        auto source = io::ReadText(mount, candidate, read_limit);
         if (source) return Opt<Str>{std::move(*source)};
         if (source.error() != io::VfsError::NotFound) {
             return std::unexpected(LuauError{Str(candidate) + ": " + Str(io::VfsErrorName(source.error()))});
@@ -113,16 +115,16 @@ Expected<void, LuauError> RunStagedPhases(LuauHost::Impl& target, Span<const Mod
 [[nodiscard]] Expected<void, LuauError> AccountScriptBudget(const LuauQuotas& quotas, StrView mod_id, StrView label,
                                                             StrView source, usize& script_count, usize& total_bytes) {
     if (source.empty()) return {};
-    if (source.size() > quotas.max_script_bytes) {
+    if (quotas.max_script_bytes > 0u && source.size() > quotas.max_script_bytes) {
         return std::unexpected(
             LuauError{Str(mod_id) + "/" + Str(label) + ": script source too large (exceeds max_script_bytes)"});
     }
     ++script_count;
-    if (script_count > quotas.max_scripts) {
+    if (quotas.max_scripts > 0u && script_count > quotas.max_scripts) {
         return std::unexpected(LuauError{"script count exceeds max_scripts limit"});
     }
     const auto next_total = core::CheckedAdd(total_bytes, source.size());
-    if (!next_total || *next_total > quotas.max_aggregate_source_bytes) {
+    if (!next_total || (quotas.max_aggregate_source_bytes > 0u && *next_total > quotas.max_aggregate_source_bytes)) {
         return std::unexpected(LuauError{"aggregate script source exceeds max_aggregate_source_bytes limit"});
     }
     total_bytes = *next_total;
@@ -631,15 +633,17 @@ Expected<void, LuauError> LuauHost::ReloadModFromFile(StrView mod_id, const io::
     if (!IsSafeScriptPath(path)) {
         return std::unexpected(LuauError{Str(path) + ": blocked unsafe script path"});
     }
-    auto source = io::ReadText(files, path, m_impl->quotas.max_script_bytes);
+    const usize read_limit =
+        m_impl->quotas.max_script_bytes == 0u ? std::numeric_limits<usize>::max() : m_impl->quotas.max_script_bytes;
+    auto source = io::ReadText(files, path, read_limit);
     if (!source && source.error() == io::VfsError::NotFound) {
         constexpr StrView kControlLeaf = "control.luau";
         constexpr StrView kControlSlashLeaf = "/control.luau";
         if (path == kControlLeaf) {
-            source = io::ReadText(files, "mod.luau", m_impl->quotas.max_script_bytes);
+            source = io::ReadText(files, "mod.luau", read_limit);
         } else if (path.ends_with(kControlSlashLeaf)) {
             const Str fallback = Str{path.substr(0u, path.size() - kControlLeaf.size())} + "mod.luau";
-            source = io::ReadText(files, fallback, m_impl->quotas.max_script_bytes);
+            source = io::ReadText(files, fallback, read_limit);
         }
     }
     if (!source) return std::unexpected(LuauError{Str(path) + ": " + Str(io::VfsErrorName(source.error()))});

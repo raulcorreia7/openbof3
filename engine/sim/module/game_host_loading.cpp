@@ -51,6 +51,10 @@ void InitStagingBridge(ModuleStagingContext& ctx, const GameHost& host) {
     ctx.bridge.texture_cache.max_entries = live.texture_cache.max_entries;
     ctx.bridge.texture_cache.max_bytes = live.texture_cache.max_bytes;
     ctx.bridge.palette_cache.max_entries = live.palette_cache.max_entries;
+    ctx.bridge.palette_cache.max_bytes = live.palette_cache.max_bytes;
+    ctx.bridge.frame.ui_replaced_screens_mask = live.frame.ui_replaced_screens_mask;
+    ctx.bridge.frame.audio_mix_quality = live.frame.audio_mix_quality;
+    ctx.bridge.frame.audio_sfx_ducking = live.frame.audio_sfx_ducking;
     ctx.prev = t_staging_head;
     t_staging_head = &ctx;
 }
@@ -84,12 +88,23 @@ void CommitStagingRender(HostBridge& staged, HostBridge& live) {
     if (staged.frame.camera.active) {
         live.frame.camera = staged.frame.camera;
     }
+    if (!staged.frame.vfx_cues.empty()) {
+        live.frame.vfx_cues = std::move(staged.frame.vfx_cues);
+    }
+    if (!staged.frame.local_lights.empty()) {
+        live.frame.local_lights = std::move(staged.frame.local_lights);
+    }
+    if (!staged.frame.shadow_casters.empty()) {
+        live.frame.shadow_casters = std::move(staged.frame.shadow_casters);
+    }
 }
 
 void CommitStagingAudioAndUi(HostBridge& staged, HostBridge& live) {
     for (auto& bank : staged.frame.audio_banks) live.frame.audio_banks.push_back(std::move(bank));
     for (auto& synth : staged.frame.audio_synths) live.frame.audio_synths.push_back(std::move(synth));
     for (auto& cmd : staged.frame.audio_commands) live.frame.audio_commands.push_back(cmd);
+    live.frame.audio_mix_quality = staged.frame.audio_mix_quality;
+    live.frame.audio_sfx_ducking = staged.frame.audio_sfx_ducking;
     for (auto& s : staged.frame.ui_commands.show_screens) live.frame.ui_commands.show_screens.push_back(std::move(s));
     for (auto& s : staged.frame.ui_commands.hide_screens) live.frame.ui_commands.hide_screens.push_back(std::move(s));
     for (auto& b : staged.frame.ui_commands.bindings) live.frame.ui_commands.bindings.push_back(std::move(b));

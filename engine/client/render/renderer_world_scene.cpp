@@ -1,4 +1,5 @@
 #include <engine/client/render/display_layout.hpp>
+#include <engine/core/hash.hpp>
 #include <engine/core/memory/arena.hpp>
 
 #include "renderer_impl.hpp"
@@ -501,10 +502,75 @@ void EmitSortedProjectedSprites(Scene& scene, Span<const ProjectedSprite> projec
     for (const auto& key : keys) EmitProjectedSprite(scene, projected[key.index]);
 }
 
+[[nodiscard]] sim::BlendMode ParseLayerBlendMode(StrView mode, sim::BlendMode fallback) noexcept {
+    if (mode == "additive") return sim::BlendMode::Additive;
+    if (mode == "subtractive") return sim::BlendMode::Subtractive;
+    if (mode == "quarter_additive") return sim::BlendMode::QuarterAdditive;
+    if (mode == "alpha") return sim::BlendMode::Alpha;
+    return fallback;
+}
+
+[[nodiscard]] modding::SpriteJointBox DeriveSpriteJointBox(const sim::SceneSprite& sprite, UVec2 tex_size) noexcept {
+    if (sprite.joint_size > 0u) {
+        return modding::SpriteJointBox{sprite.joint_u, sprite.joint_v, sprite.joint_size};
+    }
+    const f32 tw = static_cast<f32>(std::max(1u, tex_size.x));
+    const f32 th = static_cast<f32>(std::max(1u, tex_size.y));
+    const auto clamp_u16 = [](f32 v) noexcept -> u16 {
+        return static_cast<u16>(std::clamp(std::lround(v), 0L, static_cast<long>(std::numeric_limits<u16>::max())));
+    };
+    const u16 u = clamp_u16(sprite.uv_min.x * tw);
+    const u16 v = clamp_u16(sprite.uv_min.y * th);
+    const f32 span =
+        std::max(std::abs(sprite.uv_max.x - sprite.uv_min.x) * tw, std::abs(sprite.uv_max.y - sprite.uv_min.y) * th);
+    return modding::SpriteJointBox{u, v, clamp_u16(span)};
+}
+
+[[nodiscard]] sim::SceneSprite
+BuildComposedLayerSprite(const sim::SceneSprite& parent, UVec2 parent_tex_size,
+                         const modding::SpriteCompositionLayer& layer,
+                         const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) noexcept {
+    sim::SceneSprite out = parent;
+    const f32 parent_px_w =
+        std::max(1.0f, std::abs(parent.uv_max.x - parent.uv_min.x) * static_cast<f32>(std::max(1u, parent_tex_size.x)));
+    const f32 parent_px_h =
+        std::max(1.0f, std::abs(parent.uv_max.y - parent.uv_min.y) * static_cast<f32>(std::max(1u, parent_tex_size.y)));
+    const f32 scale_unit_x = parent.size.x / parent_px_w;
+    const f32 scale_unit_y = parent.size.y / parent_px_h;
+    const f32 tile_w = layer.tile != nullptr ? static_cast<f32>(layer.tile->w) : parent_px_w;
+    const f32 tile_h = layer.tile != nullptr ? static_cast<f32>(layer.tile->h) : parent_px_h;
+
+    out.size = Vec2{tile_w * scale_unit_x * layer.scale_x, tile_h * scale_unit_y * layer.scale_y};
+    out.position.x = parent.position.x + layer.stitched_x * scale_unit_x;
+    out.position.y = parent.position.y + layer.stitched_y * scale_unit_y;
+    out.position.z = parent.position.z + layer.z_bias;
+    out.mirror = layer.flip_x;
+    out.uv_min = Vec2{layer.uv_min_x, layer.uv_min_y};
+    out.uv_max = Vec2{layer.uv_max_x, layer.uv_max_y};
+    out.color.w *= std::clamp(layer.alpha, 0.0f, 1.0f);
+    if (!layer.material.inherit_palette) {
+        out.palette_id = 0u;
+    }
+    if (layer.tile != nullptr) {
+        out.blend = ParseLayerBlendMode(layer.tile->blend_mode, parent.blend);
+    }
+    if (layer.layer_order == modding::SpriteLayerOrder::Overlay) {
+        out.layer = parent.layer + 1u;
+    }
+    if (!layer.active_file.empty()) {
+        const u64 file_tex_id =
+            core::Fnv1a64(std::as_bytes(std::span{layer.active_file.data(), layer.active_file.size()}));
+        if (world_textures.contains(file_tex_id)) {
+            out.texture_id = file_tex_id;
+        }
+    }
+    return out;
+}
+
 void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, Span<const contract::DrawMeta> draw_meta,
                         const CameraBasis& cam, bool has_cam,
                         const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures,
-                        const WorldLightingState* lighting, f32 dt_sec) {
+                        const WorldLightingState* lighting, f32 dt_sec, const SpriteCompositionContext* sprite_comp) {
     auto& projected = scene.projected_sprites;
     auto& sprite_meta = scene.projected_sprite_meta;
     projected.clear();
@@ -513,17 +579,69 @@ void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, Span
         projected.reserve(sprites.size());
         sprite_meta.reserve(sprites.size());
     }
-    for (usize idx = 0u; idx < sprites.size(); ++idx) {
-        const auto& sprite = sprites[idx];
+
+    const bool resolve_extensions =
+        sprite_comp != nullptr && sprite_comp->registry != nullptr && sprite_comp->registry->PackCount() > 0u;
+    std::vector<modding::SpriteJointBox> present_joints;
+    if (resolve_extensions) {
+        present_joints.reserve(sprites.size());
+        for (const auto& sp : sprites) {
+            UVec2 ts{1u, 1u};
+            (void)LookupWorldTexture(world_textures, sp.texture_id, &ts);
+            present_joints.push_back(DeriveSpriteJointBox(sp, ts));
+        }
+    }
+
+    const auto push_projected = [&](const sim::SceneSprite& sp, usize src_idx, f32 depth_bias) {
         ProjectedSprite item{};
-        if (ProjectSprite(sprite, cam, has_cam, world_textures, item)) {
+        if (ProjectSprite(sp, cam, has_cam, world_textures, item)) {
+            item.sort_depth = std::clamp(item.sort_depth + depth_bias, 0.0f, 1.0f);
             projected.push_back(item);
             sprite_meta.push_back(ProjectedSpriteMeta{
-                .world_pos = sprite.position,
-                .texture_id = sprite.texture_id,
-                .source_index = idx,
-                .world_space = sprite.world_space,
+                .world_pos = sp.position,
+                .texture_id = sp.texture_id,
+                .source_index = src_idx,
+                .world_space = sp.world_space,
             });
+        }
+    };
+
+    for (usize idx = 0u; idx < sprites.size(); ++idx) {
+        const auto& sprite = sprites[idx];
+        if (!resolve_extensions) {
+            push_projected(sprite, idx, 0.0f);
+            continue;
+        }
+        UVec2 parent_ts{1u, 1u};
+        (void)LookupWorldTexture(world_textures, sprite.texture_id, &parent_ts);
+        const modding::SpriteCompositionInput comp_in{
+            .area_id = sprite.area_id != 0u ? sprite.area_id : sprite_comp->area_id,
+            .parent_joint = present_joints[idx],
+            .present_joints = Span<const modding::SpriteJointBox>{present_joints},
+            .parent_width = std::abs(sprite.uv_max.x - sprite.uv_min.x) * static_cast<f32>(std::max(1u, parent_ts.x)),
+            .parent_height = std::abs(sprite.uv_max.y - sprite.uv_min.y) * static_cast<f32>(std::max(1u, parent_ts.y)),
+            .parent_flip_x = sprite.mirror,
+            .parent_flip_y = false,
+            .anim_time_sec = sprite_comp->anim_time_sec,
+            .high_res = true,
+        };
+        const modding::SpriteCompositionResult comp =
+            sprite_comp->script_hook != nullptr
+                ? sprite_comp->registry->ResolveComposition(comp_in, *sprite_comp->script_hook)
+                : sprite_comp->registry->ResolveComposition(comp_in);
+
+        constexpr f32 kBehindDepthBias = 1e-4f;
+        constexpr f32 kFrontDepthBias = -1e-4f;
+        for (const auto& layer : comp.layers) {
+            if (layer.layer_order != modding::SpriteLayerOrder::Behind) continue;
+            push_projected(BuildComposedLayerSprite(sprite, parent_ts, layer, world_textures), idx, kBehindDepthBias);
+        }
+        if (!comp.suppress_parent) {
+            push_projected(sprite, idx, 0.0f);
+        }
+        for (const auto& layer : comp.layers) {
+            if (layer.layer_order == modding::SpriteLayerOrder::Behind) continue;
+            push_projected(BuildComposedLayerSprite(sprite, parent_ts, layer, world_textures), idx, kFrontDepthBias);
         }
     }
     if (projected.empty()) return;
@@ -630,7 +748,7 @@ bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTe
 void AppendWorldGeometryWithBasis(Scene& scene, const sim::RenderFrameOutput& frame, const WorldCameraBasis& cam,
                                   bool has_cam,
                                   const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures,
-                                  const WorldLightingState* lighting) {
+                                  const WorldLightingState* lighting, const SpriteCompositionContext* sprite_comp) {
     if (frame.camera.cut_epoch != scene.last_camera_cut_epoch) {
         scene.last_camera_cut_epoch = frame.camera.cut_epoch;
         scene.shadow_smoother.Reset();
@@ -647,7 +765,8 @@ void AppendWorldGeometryWithBasis(Scene& scene, const sim::RenderFrameOutput& fr
         AppendWorldMeshes(scene, frame.world_meshes, cam, world_textures);
     }
     if (!frame.world_sprites.empty()) {
-        AppendWorldSprites(scene, frame.world_sprites, frame.draw_meta, cam, has_cam, world_textures, lighting, dt_sec);
+        AppendWorldSprites(scene, frame.world_sprites, frame.draw_meta, cam, has_cam, world_textures, lighting, dt_sec,
+                           sprite_comp);
     }
 }
 
@@ -655,7 +774,7 @@ void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec
                          const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) {
     const bool has_cam = frame.camera.active;
     const CameraBasis cam = has_cam ? BuildCameraBasis(frame.camera, viewport) : CameraBasis{};
-    AppendWorldGeometryWithBasis(scene, frame, cam, has_cam, world_textures, nullptr);
+    AppendWorldGeometryWithBasis(scene, frame, cam, has_cam, world_textures, nullptr, nullptr);
 }
 
 } // namespace client::internal

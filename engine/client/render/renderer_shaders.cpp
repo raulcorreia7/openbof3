@@ -251,7 +251,7 @@ PipelineHandle CreateMaskPipeline(Device& device, const MaskShaderBlobs& shaders
     desc.vertex_spirv = shaders.vertex;
     if (cfg.hdr) {
         desc.fragment_spirv = cfg.depth_write ? shaders.frag_hd_mask_cutout : shaders.frag_hd_mask;
-        desc.num_fragment_samplers = 2u;
+        desc.num_fragment_samplers = 5u;
         desc.num_fragment_uniform_buffers = 1u;
         desc.color_targets = hdr_targets;
         desc.debug_name = "scene_hd_mask";
@@ -303,7 +303,7 @@ PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shad
     desc.color_targets = hdr_targets;
     desc.enable_blend = true;
     desc.blend_state = cfg.blend_state;
-    desc.num_fragment_samplers = 2u;
+    desc.num_fragment_samplers = 5u;
     desc.num_fragment_uniform_buffers = 1u;
     desc.enable_depth_test = cfg.depth_test;
     desc.enable_depth_write = cfg.depth_write;
@@ -323,7 +323,7 @@ PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shade
         } else {
             desc.fragment_spirv = cfg.depth_write ? shaders.frag_hd_cutout : shaders.frag_hd_normal;
         }
-        desc.num_fragment_samplers = 2u;
+        desc.num_fragment_samplers = 5u;
         desc.num_fragment_uniform_buffers = 1u;
         desc.color_targets = hdr_targets;
         desc.debug_name = "scene_world_hd";

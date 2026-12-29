@@ -1,4 +1,4 @@
-<rml>
+<template name="item_row" content="component-item-row">
 <head>
     <title>Item Row Component</title>
     <link type="text/rcss" href="../styles/tokens.rcss" />
@@ -11,4 +11,4 @@
         <span class="ui-badge">{{item.price}}</span>
     </button>
 </body>
-</rml>
+</template>

@@ -1,5 +1,5 @@
 /* Named design tokens for Breath of Fire III RmlUi themes. */
-:root {
+body {
     --space-xs: 4dp;
     --space-sm: 8dp;
     --space-md: 12dp;
@@ -17,7 +17,7 @@
     --border-bevel: 2dp;
     --border-focus: 3dp;
 
-    --font-family-base: "OpenBOF Sans", sans-serif;
+    --font-family-base: "OpenBOF Sans";
     --font-size-xs: 12dp;
     --font-size-sm: 14dp;
     --font-size-md: 16dp;

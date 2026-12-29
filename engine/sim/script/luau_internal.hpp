@@ -151,6 +151,23 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
         int fn_ref = LUA_NOREF;
     };
 
+    struct SavedTimer {
+        u64 id = 0u;
+        f64 interval_sec = 0.0;
+        f64 remaining_sec = 0.0;
+        bool repeating = false;
+        int fn_ref = LUA_NOREF;
+    };
+
+    struct SavedGameHook {
+        u64 handle = 0u;
+        StrID name{};
+        i32 priority = 0;
+        u64 mod_order = 0u;
+        u64 seq = 0u;
+        int fn_ref = LUA_NOREF;
+    };
+
     struct ModRuntime {
         int env_ref = LUA_NOREF;
         int storage_ref = LUA_NOREF;
@@ -168,6 +185,8 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
         std::vector<std::pair<u64, int>> nth_tick_refs;
         std::vector<SavedRemoteInterface> registered_remotes;
         std::vector<SavedCommand> registered_commands;
+        std::vector<SavedTimer> timers;
+        std::vector<SavedGameHook> game_hooks;
         std::vector<SavedSystem> registered_systems;
         std::vector<SavedSystemOverride> system_overrides;
         std::vector<SavedSystemWrapper> system_wrappers;
@@ -198,6 +217,24 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
         int fn_ref = LUA_NOREF;
         u64 mod_order = 0u;
         u64 seq = 0u;
+    };
+
+    struct TimerEntry {
+        Str mod_id;
+        u64 id = 0u;
+        f64 interval_sec = 0.0;
+        f64 remaining_sec = 0.0;
+        bool repeating = false;
+        int fn_ref = LUA_NOREF;
+    };
+
+    struct GameHookEntry {
+        Str mod_id;
+        u64 handle = 0u;
+        i32 priority = 0;
+        u64 mod_order = 0u;
+        u64 seq = 0u;
+        int fn_ref = LUA_NOREF;
     };
 
     struct EventHandlerRef {
@@ -252,6 +289,13 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     ankerl::unordered_dense::map<Str, RegisteredCommand> commands;
     std::vector<NthTickHandlerRef> nth_tick_handlers;
     u64 nth_tick_generation = 0u;
+    bool timer_system_registered = false;
+    u64 next_timer_id = 1u;
+    u64 timer_generation = 0u;
+    std::vector<TimerEntry> active_timers;
+    u64 next_hook_handle = 1u;
+    u64 game_hooks_generation = 0u;
+    ankerl::unordered_dense::map<StrID, std::vector<GameHookEntry>> game_hooks;
     ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, LuauHostFn>> host_functions;
     std::deque<HostFnSlot> host_fn_slots;
     ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, u32>> host_fn_slot_index;
@@ -284,6 +328,10 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     void SetStorageReadOnly(int storage_ref, bool readonly) const;
     void SyncNthTickSystem();
     void DispatchNthTick(u64 tick);
+    void SyncTimerSystem();
+    void AdvanceTimers(f64 dt);
+    void AddGameHookEntry(StrID hook_id, GameHookEntry entry);
+    [[nodiscard]] std::pair<f64, bool> InvokeGameHookImpl(StrID hook_id, f64 value, StrView tag);
     void RecomputeIdentity();
     u64 SystemOrderFor(ModRuntime& rt) noexcept;
     void AddEventHandler(StrID event_id, EventHandlerRef handler);
@@ -380,6 +428,8 @@ void PushEventTableViews(lua_State* state, Span<const std::pair<StrView, LuauSca
                                        int ref = LUA_NOREF);
 
 int LuauSafeRequire(lua_State* l);
+[[nodiscard]] bool IsBuiltinCapabilityNamespace(StrView table_name) noexcept;
+void RegisterLuauCapabilities(lua_State* l, LuauHost::Impl* host);
 void RegisterLuauDataBridge(lua_State* l, LuauHost::Impl* host);
 void RegisterLuauGuiBridge(lua_State* l, LuauHost::Impl* host);
 void RegisterLuauCommands(lua_State* state, LuauHost::Impl* host);

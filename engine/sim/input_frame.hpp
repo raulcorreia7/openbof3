@@ -3,7 +3,6 @@
 #include <engine/core/scalars.hpp>
 #include <engine/core/types.hpp>
 
-#include <array>
 #include <type_traits>
 #include <vector>
 
@@ -21,7 +20,6 @@ struct ModGuiAction {
 static_assert(std::is_trivially_copyable_v<ModGuiAction>);
 
 struct CanonicalInputFrame {
-    static constexpr core::usize kMaxGuiActions = 8u;
     static constexpr core::i16 kAxisScale = 32767;
     static constexpr core::f32 kAxisScaleF32 = 32767.0f;
 
@@ -34,8 +32,7 @@ struct CanonicalInputFrame {
     core::i16 cam_yaw = 0;
     core::i16 cam_pitch = 0;
     core::u8 repeat_phase = 0u;
-    core::u8 gui_action_count = 0u;
-    std::array<ModGuiAction, kMaxGuiActions> gui_actions{};
+    std::vector<ModGuiAction> gui_actions{};
 
     [[nodiscard]] static core::i16 QuantizeAxis(core::f32 value) noexcept;
 
@@ -47,22 +44,17 @@ struct CanonicalInputFrame {
         return static_cast<core::f32>(clamped) / kAxisScaleF32;
     }
 
-    [[nodiscard]] constexpr bool PushGuiAction(const ModGuiAction& action) noexcept {
-        if (gui_action_count >= kMaxGuiActions) return false;
-        gui_actions[gui_action_count++] = action;
+    bool PushGuiAction(const ModGuiAction& action) {
+        gui_actions.push_back(action);
         return true;
     }
 
-    [[nodiscard]] constexpr core::Span<const ModGuiAction> GuiActions() const noexcept {
-        const core::usize count =
-            gui_action_count <= kMaxGuiActions ? static_cast<core::usize>(gui_action_count) : kMaxGuiActions;
-        return {gui_actions.data(), count};
+    [[nodiscard]] core::Span<const ModGuiAction> GuiActions() const noexcept {
+        return {gui_actions.data(), gui_actions.size()};
     }
 
-    [[nodiscard]] constexpr bool operator==(const CanonicalInputFrame&) const noexcept = default;
+    [[nodiscard]] bool operator==(const CanonicalInputFrame&) const noexcept = default;
 };
-
-static_assert(std::is_trivially_copyable_v<CanonicalInputFrame>);
 
 void EncodeInputFrame(const CanonicalInputFrame& frame, std::vector<core::byte>& out);
 [[nodiscard]] bool DecodeInputFrame(core::ByteSpan encoded, CanonicalInputFrame& out) noexcept;

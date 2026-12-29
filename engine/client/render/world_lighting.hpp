@@ -92,6 +92,11 @@ struct WorldLightingState {
     f32 shadow_strength_scale = 1.0f;
     LightingQuality rc_quality = LightingQuality::Off;
     f32 contact_strength = 0.0f;
+    OcclusionRevealParams occlusion_reveal{};
+    f32 continuity_ambient_scale = 1.0f;
+    f32 continuity_shadow_opacity = 1.0f;
+    f32 continuity_water_intensity = 1.0f;
+    f32 continuity_grade_strength = 1.0f;
     bool shadows_enabled = false;
     bool has_explicit_shadow_casters = false;
 };
@@ -119,9 +124,13 @@ struct alignas(16) UnifiedSceneHdUniforms {
     Vec4 viewport_inv{};
     std::array<Vec4, kMaxUnifiedLocalLights> local_pos_rad{};
     std::array<Vec4, kMaxUnifiedLocalLights> local_col_int{};
+    Vec4 occlusion_reveal{};  // x=mode(0..7), y=wall_opacity, z=rim_intensity, w=edge_softness
+    Vec4 material_meta{};     // x=has_normal, y=has_orm, z=has_emissive, w=packed_receiver_flags
+    Vec4 battle_occlusion{};  // x=is_battle, y=battle_side(0/1/2), z=focus_u, w=focus_v
+    Vec4 continuity_params{}; // x=ambient_scale, y=water_intensity, z=grade_strength, w=shadow_opacity
 };
 
-static_assert(sizeof(UnifiedSceneHdUniforms) == 640u, "UnifiedSceneHdUniforms must match std140 layout");
+static_assert(sizeof(UnifiedSceneHdUniforms) == 704u, "UnifiedSceneHdUniforms must match std140 layout");
 
 class ShadowTemporalSmoother {
 public:

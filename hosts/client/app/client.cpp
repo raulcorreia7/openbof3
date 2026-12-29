@@ -171,7 +171,8 @@ void OnTraceEnd() {
     return std::nullopt;
 }
 
-[[nodiscard]] Hd2dPostConfig ResolveHostPostConfig(const Options& options, const rhi::DeviceCapabilities& gpu_caps) {
+[[nodiscard]] Hd2dPostConfig ResolveHostPostConfig(const Options& options, const rhi::DeviceCapabilities& gpu_caps,
+                                                   settings::ClientSettings& loaded_settings) {
     if (options.vanilla) {
         Hd2dPostConfig classic = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
         classic.diorama_details = false;
@@ -181,7 +182,6 @@ void OnTraceEnd() {
     }
 
     settings::SettingsRegistry registry = settings::SettingsRegistry::WithBuiltins();
-    settings::ClientSettings loaded_settings{};
     bool loaded_from_file = false;
     const fs::path settings_path = PathFromUtf8(options.profile) / "settings.toml";
     if (fs::exists(settings_path)) {
@@ -386,10 +386,30 @@ void Client::OpenStreamAndMedia() {
 }
 
 void Client::SyncViewportForFrame() noexcept {
-    const UVec2 win = m_session.window_size;
-    const ViewportPlan vp = m_present.renderer.ResolveViewport(win.x, win.y);
-    m_sim.bridge.width = vp.render_extent.x;
-    m_sim.bridge.height = vp.render_extent.y;
+    const auto display = m_present.window.CurrentDisplayInput();
+    const auto drawable =
+        !m_sim.options.offscreen && display.drawable_width > 0 && display.drawable_height > 0
+            ? UVec2{static_cast<u32>(display.drawable_width), static_cast<u32>(display.drawable_height)}
+            : m_session.window_size;
+    m_session.window_size = drawable;
+    const auto vp = m_present.renderer.ResolveViewport(drawable.x, drawable.y);
+    const auto& preview = m_present.preview;
+    const auto& current = preview.Active() ? preview.EffectiveSettings() : m_present.settings;
+    const auto scale = static_cast<f32>(current.ui.ui_scale_percent) / settings::kDefaultUiScalePercent;
+    auto& spaces = m_present.spaces;
+    spaces =
+        ui::ResolveResolutionSpaces(vp.render_extent, drawable, m_sim.options.offscreen ? 1.0f : display.display_scale,
+                                    ui::LayoutDensityStyle::Modern, scale);
+    m_sim.bridge.width = spaces.game_res.x;
+    m_sim.bridge.height = spaces.game_res.y;
+    if (!m_present.overlay_host) return;
+    if (m_present.overlay_viewport != spaces.platform_res) {
+        m_present.overlay_viewport = spaces.platform_res;
+        m_present.overlay_host->Resize(static_cast<i32>(spaces.platform_res.x),
+                                       static_cast<i32>(spaces.platform_res.y));
+        m_present.overlay_frame.InvalidateCache();
+    }
+    m_present.overlay_host->SetDpRatio(spaces.dp_ratio);
 }
 
 void Client::OpenTelemetry() {
@@ -492,10 +512,13 @@ void Client::Open() {
     SyncViewportForFrame();
     const rhi::DeviceCapabilities gpu_caps = m_present.renderer.Caps();
     LogRuntimeCapabilities(m_present.renderer, gpu_caps);
-    const Hd2dPostConfig post_cfg = ResolveHostPostConfig(options, gpu_caps);
+    const Hd2dPostConfig post_cfg = ResolveHostPostConfig(options, gpu_caps, m_present.settings);
     m_services.post_config = ResolveEffectivePostConfig(post_cfg, gpu_caps);
     m_present.renderer.SetPostConfig(m_services.post_config);
     OpenOverlay();
+    // The module requests its first screen. An explicit document remains available for inspection.
+    if (m_present.overlay_host && options.ui_document.empty()) m_present.overlay_host->UnloadAllDocuments();
+    SyncViewportForFrame();
     OpenStreamAndMedia();
 }
 

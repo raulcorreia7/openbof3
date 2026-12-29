@@ -122,6 +122,7 @@ if(ENGINE_BUILD_PLATFORM)
 			fs/files.cpp
 			fs/source_mount.cpp
 			fs/writable_directory.cpp
+			http/http_client.cpp
 			iso/iso_cue_parser.cpp
 			iso/iso_mount.cpp
 			${_platform_fs_os_sources}
@@ -130,6 +131,7 @@ if(ENGINE_BUILD_PLATFORM)
 			fs/files.hpp
 			fs/source_mount.hpp
 			fs/writable_directory.hpp
+			http/http_client.hpp
 			iso/mount.hpp
 		PUBLIC_LIBS
 			engine::io
@@ -137,6 +139,9 @@ if(ENGINE_BUILD_PLATFORM)
 		PRIVATE_LIBS
 			engine::paths
 	)
+	if(WIN32)
+		target_link_libraries(engine_platform PRIVATE ws2_32)
+	endif()
 	if(TARGET engine::archive)
 		target_sources(engine_platform
 			PRIVATE zip/file_mount.cpp

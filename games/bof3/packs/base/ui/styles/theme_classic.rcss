@@ -1,5 +1,7 @@
 /* 1:1 classic crystal-blue beveled palette (theme id: bof3.classic). */
 body.theme-classic {
+    --font-family-base: sans-serif;
+    --font-size-md: 18dp;
     --color-bg-backdrop: #081230dd;
     --color-surface: #14368cff;
     --color-surface-alt: #1f4bb3ff;
@@ -28,4 +30,59 @@ body.theme-classic {
     --radius-sm: 2dp;
     --radius-md: 4dp;
     --border-bevel: 3dp;
+}
+
+/* The palette and borders remain visible when optional chrome is unavailable. */
+@spritesheet classic-frame {
+    src: ../../legacy-cooked/ui/chrome/window_frame_9slice.png;
+    frame-outer: 0px 0px 40px 40px;
+    frame-inner: 16px 16px 8px 8px;
+}
+
+@spritesheet classic-corners {
+    src: ../../legacy-cooked/ui/chrome/corner_ornaments.png;
+    corner-top-left: 0px 0px 16px 16px;
+    corner-top-right: 16px 0px 16px 16px;
+    corner-bottom-left: 0px 16px 16px 16px;
+    corner-bottom-right: 16px 16px 16px 16px;
+}
+
+@spritesheet classic-icons {
+    src: ../../legacy-cooked/ui/chrome/icons_8x8.png;
+    icon-first: 0px 0px 8px 8px;
+}
+
+body.theme-classic .ui-panel,
+body.theme-classic .ui-dialogue-box,
+body.theme-classic .ui-confirm-modal {
+    decorator: ninepatch(frame-outer, frame-inner);
+}
+
+body.theme-classic .ui-portrait-frame {
+    decorator: image(corner-top-left scale-none left top), image(corner-top-right scale-none right top),
+               image(corner-bottom-left scale-none left bottom), image(corner-bottom-right scale-none right bottom);
+}
+
+body.theme-classic .ui-touch-target {
+    tab-index: auto;
+    nav-left: auto;
+    nav-right: auto;
+    nav-up: auto;
+    nav-down: auto;
+}
+
+body.theme-classic .ui-touch-target:focus {
+    decorator: image(../../legacy-cooked/ui/chrome/cursor_hand.png scale-none left center);
+}
+
+body.theme-classic .ui-stat-bar-track {
+    decorator: image(../../legacy-cooked/ui/chrome/hp_ap_gauge.png repeat);
+}
+
+body.theme-classic .ui-panel-header {
+    decorator: image(../../legacy-cooked/ui/chrome/dividers.png repeat-x left bottom);
+}
+
+body.theme-classic .ui-icon-inset {
+    decorator: image(icon-first contain);
 }

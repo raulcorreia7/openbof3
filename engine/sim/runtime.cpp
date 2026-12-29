@@ -103,7 +103,7 @@ void EncodeInputFrame(const CanonicalInputFrame& frame, std::vector<core::byte>&
     core::AppendLe(out, static_cast<core::u16>(frame.cam_pitch));
     core::AppendLe(out, frame.repeat_phase);
     const auto actions = frame.GuiActions();
-    core::AppendLe(out, static_cast<core::u8>(actions.size()));
+    core::AppendLe(out, static_cast<core::u32>(actions.size()));
     for (const ModGuiAction& act : actions) {
         core::AppendLe(out, act.element_id);
         core::AppendLe(out, act.action_kind);
@@ -113,6 +113,7 @@ void EncodeInputFrame(const CanonicalInputFrame& frame, std::vector<core::byte>&
 }
 
 bool DecodeInputFrame(core::ByteSpan encoded, CanonicalInputFrame& out) noexcept {
+    constexpr core::usize kGuiActionWireBytes = sizeof(core::u64) + (3u * sizeof(core::u32));
     core::ByteReader reader(encoded);
     const auto tick = reader.Le<core::u64>();
     const auto peer_mask = reader.Le<core::u32>();
@@ -123,9 +124,10 @@ bool DecodeInputFrame(core::ByteSpan encoded, CanonicalInputFrame& out) noexcept
     const auto cam_yaw = reader.Le<core::u16>();
     const auto cam_pitch = reader.Le<core::u16>();
     const auto repeat_phase = reader.Le<core::u8>();
-    const auto action_count = reader.Le<core::u8>();
+    const auto action_count = reader.Le<core::u32>();
     if (!tick || !peer_mask || !held_mask || !pressed_edges || !move_x || !move_y || !cam_yaw || !cam_pitch ||
-        !repeat_phase || !action_count || *action_count > CanonicalInputFrame::kMaxGuiActions) {
+        !repeat_phase || !action_count ||
+        static_cast<core::usize>(*action_count) > (reader.Remaining() / kGuiActionWireBytes)) {
         return false;
     }
 
@@ -140,7 +142,7 @@ bool DecodeInputFrame(core::ByteSpan encoded, CanonicalInputFrame& out) noexcept
     parsed.cam_pitch = static_cast<core::i16>(*cam_pitch);
     parsed.repeat_phase = *repeat_phase;
 
-    for (core::u8 i = 0u; i < *action_count; ++i) {
+    for (core::u32 i = 0u; i < *action_count; ++i) {
         const auto elem = reader.Le<core::u64>();
         const auto kind = reader.Le<core::u32>();
         const auto val = reader.Le<core::u32>();

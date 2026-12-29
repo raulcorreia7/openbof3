@@ -228,6 +228,11 @@ struct RetainedMeshDrawCmd {
     bool flash = false;
 };
 
+using VfxCue = ::EngineVfxCue;
+using LocalLight = ::EngineLocalLight;
+using ShadowCaster = ::EngineShadowCaster;
+using UiActionEvent = ::EngineUiActionEvent;
+
 struct SceneSprite {
     Vec3 position{0.0f};
     Vec2 size{1.0f};
@@ -249,6 +254,11 @@ struct SceneSprite {
     u8 abr_mode = 0u;
     bool semi_transparent = false;
     SceneScissorRect scissor{};
+    u64 sprite_key_hash = 0u;
+    u16 joint_u = 0u;
+    u16 joint_v = 0u;
+    u16 joint_size = 0u;
+    u32 area_id = 0u;
 };
 
 struct SceneEnvironment {
@@ -263,6 +273,8 @@ struct SceneEnvironment {
     bool interior = false;
     u8 widescreen_mode = 0u;
     bool hd_lighting = false;
+    u8 presentation_phase = 0u;
+    u64 warp_epoch = 0u;
 };
 
 struct AudioBankUpload {
@@ -332,6 +344,9 @@ struct RenderFrameOutput {
     std::vector<u64> backdrop_captures;
     std::vector<SceneSprite> world_sprites;
     std::vector<contract::DrawMeta> draw_meta;
+    std::vector<VfxCue> vfx_cues;
+    std::vector<LocalLight> local_lights;
+    std::vector<ShadowCaster> shadow_casters;
     std::vector<SceneTexture> textures;
     std::vector<std::pair<u64, std::vector<u32>>> palettes;
     std::vector<AudioBankUpload> audio_banks;
@@ -340,8 +355,12 @@ struct RenderFrameOutput {
     std::vector<i16> pcm_buffer;
     u32 pcm_sample_rate = 0u;
     UIFrameCommands ui_commands;
+    u32 ui_replaced_screens_mask = 0u;
+    std::vector<UiActionEvent> ui_action_queue;
     std::vector<AudioTrigger> audio_triggers;
     AudioMixConfig audio_mix{};
+    u8 audio_mix_quality = 0u;
+    u8 audio_sfx_ducking = 0u;
     RumbleRequest rumble{};
     u8 window_style = 0u;
     Str active_mode;
@@ -409,9 +428,11 @@ struct HostVideoProvider {
     void (*close)(void* ctx, u64 stream_handle) = nullptr;
 };
 
-inline constexpr usize kMaxCachedSceneTextures = 1024u;
-inline constexpr usize kMaxCachedSceneTextureBytes = usize{32} * 1024u * 1024u;
-inline constexpr usize kMaxCachedScenePalettes = 1024u;
+// Zero denotes dynamic/unbounded cache sizing; hosts or tests may configure finite caps.
+inline constexpr usize kUnboundedSceneCache = 0u;
+inline constexpr usize kMaxCachedSceneTextures = kUnboundedSceneCache;
+inline constexpr usize kMaxCachedSceneTextureBytes = kUnboundedSceneCache;
+inline constexpr usize kMaxCachedScenePalettes = kUnboundedSceneCache;
 
 struct CachedResourceIndex {
     static constexpr u32 kInvalid = std::numeric_limits<u32>::max();
@@ -424,11 +445,16 @@ struct CachedResourceIndex {
     u32 head = kInvalid;
     u32 tail = kInvalid;
     usize bytes_used = 0u;
-    usize max_entries = kMaxCachedSceneTextures;
-    usize max_bytes = kMaxCachedSceneTextureBytes;
+    usize max_entries = kUnboundedSceneCache;
+    usize max_bytes = kUnboundedSceneCache;
 
-    CachedResourceIndex(usize max_entries_ = kMaxCachedSceneTextures, usize max_bytes_ = kMaxCachedSceneTextureBytes)
+    CachedResourceIndex(usize max_entries_ = kUnboundedSceneCache, usize max_bytes_ = kUnboundedSceneCache)
         : max_entries(max_entries_), max_bytes(max_bytes_) {}
+
+    void SetCaps(usize entries, usize bytes) noexcept {
+        max_entries = entries;
+        max_bytes = bytes;
+    }
 
     void Reset() noexcept;
     void Unlink(u32 idx) noexcept;

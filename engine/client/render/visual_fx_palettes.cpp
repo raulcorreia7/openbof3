@@ -165,19 +165,23 @@ struct RankedAuraCandidate {
     return a.candidate.actor_index < b.candidate.actor_index;
 }
 
-void InsertRankedAura(std::array<RankedAuraCandidate, kMaxActiveCombatAuras>& buf, usize& count,
-                      const RankedAuraCandidate& item) noexcept {
-    usize pos = count;
-    while (pos > 0u && IsBetterAura(item, buf[pos - 1u])) {
-        --pos;
+void PartitionAndRankAuras(Span<const CombatAuraCandidate> candidates, std::vector<RankedAuraCandidate>& party,
+                           std::vector<RankedAuraCandidate>& enemy) {
+    party.clear();
+    enemy.clear();
+    party.reserve(candidates.size());
+    enemy.reserve(candidates.size());
+    for (const CombatAuraCandidate& cand : candidates) {
+        if (!cand.alive || !cand.visible || cand.map_view || !cand.sig.active) continue;
+        const RankedAuraCandidate ranked{cand, ScoreCombatAura(cand)};
+        if (cand.team == 0u) {
+            party.push_back(ranked);
+        } else {
+            enemy.push_back(ranked);
+        }
     }
-    if (pos >= kMaxActiveCombatAuras) return;
-    const usize limit = std::min(count, kMaxActiveCombatAuras - 1u);
-    for (usize i = limit; i > pos; --i) {
-        buf[i] = buf[i - 1u];
-    }
-    buf[pos] = item;
-    if (count < kMaxActiveCombatAuras) ++count;
+    std::ranges::sort(party, IsBetterAura);
+    std::ranges::sort(enemy, IsBetterAura);
 }
 
 } // namespace
@@ -267,40 +271,41 @@ ActorAuraSignature ResolveActorAuraSignature(const ActorAuraInput& actor) noexce
 
 usize SelectTopCombatAuras(Span<const CombatAuraCandidate> candidates,
                            MutSpan<CombatAuraCandidate> out_slots) noexcept {
-    const usize limit = std::min(kMaxActiveCombatAuras, out_slots.size());
+    const usize limit = out_slots.size();
     if (limit == 0u || candidates.empty()) return 0u;
 
-    std::array<RankedAuraCandidate, kMaxActiveCombatAuras> party{};
-    std::array<RankedAuraCandidate, kMaxActiveCombatAuras> enemy{};
-    usize party_count = 0u;
-    usize enemy_count = 0u;
+    try {
+        std::vector<RankedAuraCandidate> party;
+        std::vector<RankedAuraCandidate> enemy;
+        PartitionAndRankAuras(candidates, party, enemy);
 
-    for (const CombatAuraCandidate& cand : candidates) {
-        if (!cand.alive || !cand.visible || cand.map_view || !cand.sig.active) continue;
-        const RankedAuraCandidate ranked{cand, ScoreCombatAura(cand)};
-        if (cand.team == 0u) {
-            InsertRankedAura(party, party_count, ranked);
-        } else {
-            InsertRankedAura(enemy, enemy_count, ranked);
+        const usize per_side_primary = (limit + 1u) / 2u;
+        usize written = 0u;
+        const usize party_primary = std::min({party.size(), per_side_primary, limit - written});
+        for (usize i = 0u; i < party_primary; ++i) {
+            out_slots[written++] = party[i].candidate;
         }
+        const usize enemy_primary = std::min({enemy.size(), limit - per_side_primary, limit - written});
+        for (usize i = 0u; i < enemy_primary; ++i) {
+            out_slots[written++] = enemy[i].candidate;
+        }
+        for (usize i = party_primary; i < party.size() && written < limit; ++i) {
+            out_slots[written++] = party[i].candidate;
+        }
+        for (usize i = enemy_primary; i < enemy.size() && written < limit; ++i) {
+            out_slots[written++] = enemy[i].candidate;
+        }
+        return written;
+    } catch (...) {
+        return 0u;
     }
+}
 
-    usize written = 0u;
-    const usize party_primary = std::min({party_count, kMaxPerSideCombatAuras, limit - written});
-    for (usize i = 0u; i < party_primary; ++i) {
-        out_slots[written++] = party[i].candidate;
-    }
-    const usize enemy_primary = std::min({enemy_count, kMaxPerSideCombatAuras, limit - written});
-    for (usize i = 0u; i < enemy_primary; ++i) {
-        out_slots[written++] = enemy[i].candidate;
-    }
-    for (usize i = party_primary; i < party_count && written < limit; ++i) {
-        out_slots[written++] = party[i].candidate;
-    }
-    for (usize i = enemy_primary; i < enemy_count && written < limit; ++i) {
-        out_slots[written++] = enemy[i].candidate;
-    }
-    return written;
+std::vector<CombatAuraCandidate> SelectRankedCombatAuras(Span<const CombatAuraCandidate> candidates) {
+    std::vector<CombatAuraCandidate> out(candidates.size());
+    const usize written = SelectTopCombatAuras(candidates, MutSpan<CombatAuraCandidate>{out});
+    out.resize(written);
+    return out;
 }
 
 } // namespace client

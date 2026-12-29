@@ -8,6 +8,7 @@
 #include <engine/core/types.hpp>
 
 #include <array>
+#include <limits>
 #include <vector>
 
 namespace io {
@@ -22,7 +23,7 @@ using core::u8;
 
 inline constexpr u32 kSaveArchiveSchemaVersion = 1U;
 inline constexpr std::array<byte, 4> kSaveArchiveMagic = {byte{'O'}, byte{'B'}, byte{'S'}, byte{'V'}};
-inline constexpr u64 kDefaultMaxSaveArchiveBytes = 256ULL * 1024ULL * 1024ULL;
+inline constexpr u64 kDefaultMaxSaveArchiveBytes = std::numeric_limits<u64>::max();
 
 enum class SaveArchiveError : u8 {
     InvalidMagic,

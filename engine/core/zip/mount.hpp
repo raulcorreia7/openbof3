@@ -14,11 +14,11 @@ class Mount;
 // Budgets apply before allocating the directory or opening an entry. Callers
 // importing larger packs can set their own policy independently of the format.
 struct ZipLimits {
-    static constexpr core::usize kDefaultMaxEntries = 65536u;
-    static constexpr core::u64 kDefaultMaxFileSize = core::u64{64} * core::kBytesPerMiB;
-    static constexpr core::u64 kDefaultMaxTotalSize = core::kBytesPerGiB;
-    static constexpr core::u64 kDefaultMaxRatio = 1000u;
-    static constexpr core::usize kDefaultMaxDirectoryBytes = core::usize{64} * core::kBytesPerMiB;
+    static constexpr core::usize kDefaultMaxEntries = std::numeric_limits<core::usize>::max();
+    static constexpr core::u64 kDefaultMaxFileSize = std::numeric_limits<core::u64>::max();
+    static constexpr core::u64 kDefaultMaxTotalSize = std::numeric_limits<core::u64>::max();
+    static constexpr core::u64 kDefaultMaxRatio = 0u;
+    static constexpr core::usize kDefaultMaxDirectoryBytes = std::numeric_limits<core::usize>::max();
     static constexpr core::u64 kMovieMaxFileSize = core::u64{256} * core::kBytesPerMiB;
     static constexpr core::u64 kMovieMaxTotalSize = core::u64{4} * core::kBytesPerGiB;
 
@@ -28,15 +28,7 @@ struct ZipLimits {
     core::u64 max_ratio = kDefaultMaxRatio;
     core::usize max_directory_bytes = kDefaultMaxDirectoryBytes;
 
-    [[nodiscard]] static constexpr ZipLimits Unlimited() noexcept {
-        ZipLimits limits{};
-        limits.max_entries = std::numeric_limits<core::usize>::max();
-        limits.max_file_size = std::numeric_limits<core::u64>::max();
-        limits.max_total_size = std::numeric_limits<core::u64>::max();
-        limits.max_ratio = 0u;
-        limits.max_directory_bytes = std::numeric_limits<core::usize>::max();
-        return limits;
-    }
+    [[nodiscard]] static constexpr ZipLimits Unlimited() noexcept { return {}; }
 
     [[nodiscard]] static constexpr ZipLimits MovieCapable() noexcept {
         ZipLimits limits{};

@@ -124,11 +124,113 @@ void PublishGuardedLiveInput(ClientWindow& window, LateLatchInput& late_input, A
                        analog.trigger_r);
 }
 
+void Client::QueueWidgetEvent(const ui::ModWidgetEvent& event) {
+    if (!m_present.mod_gui.IsEventCurrent(event)) return;
+    Str value;
+    AppendFloat(value, event.numeric_value);
+    const auto kind =
+        event.kind == ui::ModWidgetEventKind::Click ? OverlayAction::Kind::Click : OverlayAction::Kind::ValueChanged;
+    m_present.widget_actions.push_back(
+        {"mod_widgets", event.widget_id, std::move(value), kind, event.owner_pack, event.generation});
+}
+
+void Client::ForwardOverlayPointer() {
+    using Kind = OverlayInputEvent::Kind;
+    auto* host = m_present.overlay_host.get();
+    const bool active = host && host->HasActiveDocument();
+    if (!active && m_present.widgets.empty()) return;
+    const auto mouse = m_present.window.CurrentMouseState();
+    const auto& spaces = m_present.spaces;
+    const auto point = mouse.normalized_pos * spaces.client_res;
+    const auto pixels = point * spaces.dp_ratio;
+    const bool pressed = (mouse.pressed_buttons & kMouseButtonLeft) != 0u;
+    const bool held = (mouse.held_buttons & kMouseButtonLeft) != 0u;
+    auto& gui = m_present.mod_gui;
+    if (pressed) {
+        const auto event = gui.HandlePointerDown(point.x, point.y);
+        m_present.mod_pointer = event.has_value();
+        if (event) QueueWidgetEvent(*event);
+        m_present.pointer_down = true;
+        m_present.pointer_edges |= InputKeyConfirm;
+    } else if (m_present.mod_pointer) {
+        if (const auto event = gui.HandlePointerMove(point.x, point.y)) QueueWidgetEvent(*event);
+    }
+    if (active && !m_present.mod_pointer) {
+        if (pressed || m_present.pointer_position != pixels) {
+            host->ForwardInput({Kind::Move, static_cast<i32>(pixels.x), static_cast<i32>(pixels.y)});
+            m_present.pointer_position = pixels;
+        }
+        if (pressed) host->ForwardInput({Kind::Press});
+        if (!held && m_present.pointer_down) host->ForwardInput({Kind::Release});
+        if (mouse.wheel_y != 0) {
+            host->ForwardInput({.kind = Kind::Scroll, .wheel = -static_cast<f32>(mouse.wheel_y)});
+            m_present.pointer_edges |= mouse.wheel_y > 0 ? InputKeyUp : InputKeyDown;
+        }
+        if (m_present.window.TextInputEnabled()) {
+            const auto text = m_present.window.TakeTextInput();
+            if (!text.empty()) host->ForwardInput({.kind = Kind::Text, .text = text});
+        }
+    }
+    if (!held) {
+        gui.HandlePointerUp();
+        m_present.pointer_down = false;
+        m_present.mod_pointer = false;
+    }
+}
+
+void Client::ForwardOverlayInput(sim::InputSnapshot& input) {
+    using Kind = OverlayInputEvent::Kind;
+    const auto pointer_edges = std::exchange(m_present.pointer_edges, 0u);
+    // Pointer edges may arrive between simulation ticks. Publish each event for one tick.
+    m_present.pending_actions.clear();
+    if (!OverlayEnabled() || (!m_sim.options.offscreen && !m_present.window.HasFocus())) {
+        m_present.widget_actions.clear();
+        m_present.pointer_down = false;
+        m_present.mod_pointer = false;
+        m_present.mod_gui.HandlePointerUp();
+        if (m_present.overlay_host) (void)m_present.overlay_host->DrainActions();
+        return;
+    }
+    auto* host = m_present.overlay_host.get();
+    input.pressed_mask &= ~pointer_edges;
+    const auto edges = input.pressed_mask | input.repeated_mask;
+    if (host && host->HasActiveDocument()) {
+        constexpr std::pair<u32, Kind> kNavigation[] = {
+            {InputKeyUp, Kind::Up},           {InputKeyDown, Kind::Down},    {InputKeyLeft, Kind::Left},
+            {InputKeyRight, Kind::Right},     {InputKeyNext, Kind::Next},    {InputKeyPrevious, Kind::Previous},
+            {InputKeyConfirm, Kind::Confirm}, {InputKeyCancel, Kind::Cancel}};
+        for (const auto& [key, kind] : kNavigation)
+            if ((edges & key) != 0u) host->ForwardInput({kind});
+        if (m_present.preview.Active() && (edges & InputKeyCancel) != 0u)
+            ApplyPreviewAction({.action_id = "preview-discard"});
+        for (auto& action : host->DrainActions()) {
+            ApplyPreviewAction(action);
+            m_present.pending_actions.push_back(std::move(action));
+        }
+    } else if (!m_present.widgets.empty()) {
+        auto& gui = m_present.mod_gui;
+        if ((edges & (InputKeyNext | InputKeyPrevious)) != 0u) gui.HandleFocusNext((edges & InputKeyPrevious) != 0u);
+        if ((edges & InputKeyConfirm) != 0u) {
+            if (const auto event = gui.HandleConfirm()) QueueWidgetEvent(*event);
+        }
+    }
+    for (auto& action : m_present.widget_actions)
+        if (m_present.mod_gui.IsOwnerCurrent(action.owner_pack, action.generation))
+            m_present.pending_actions.push_back(std::move(action));
+    m_present.widget_actions.clear();
+    if (!m_present.pending_actions.empty()) {
+        m_present.haptics.Trigger(HapticCueKind::UiTick);
+        input.pressed_mask &= ~InputKeyConfirm;
+        input.repeated_mask &= ~InputKeyConfirm;
+    }
+}
+
 void Client::PollLiveInput(u32& suppressed) {
     auto& window = m_present.window;
     const bool rebinding = m_sim.bridge.rebind_action_bit != 0u;
     const auto fb_size = window.FramebufferSize();
     const bool minimized = (fb_size.x == 0u || fb_size.y == 0u);
+    if (!rebinding && !minimized && window.HasFocus() && OverlayEnabled()) ForwardOverlayPointer();
     if (active_run_state != nullptr) {
         PublishGuardedLiveInput(window, m_sim.late_input, *active_run_state, rebinding, minimized, suppressed);
         return;
@@ -169,17 +271,7 @@ void Client::PresentDecoupledFrame(FixedTimestepClock& fixed_clock, f64 elapsed)
             plan, ElapsedSeconds(active_run_state->origin, Clock::now()));
     }
     if (!m_present.media.PlayingMovie()) m_sim.host.RenderExtract(m_sim.bridge.present_alpha);
-    if (m_present.overlay_host &&
-        ShouldRenderOverlayHost(m_present.overlay_host->IsInitialized(), m_present.overlay_host->HasActiveDocument(),
-                                m_present.media.PlayingMovie(), m_sim.bridge.perf.vanilla_mode)) {
-        if (m_present.overlay_viewport != m_session.window_size) {
-            m_present.overlay_viewport = m_session.window_size;
-            m_present.overlay_frame.InvalidateCache();
-        }
-        (void)EmitOverlayFrame(*m_present.overlay_host, m_present.overlay_frame,
-                               static_cast<i32>(m_session.window_size.x), static_cast<i32>(m_session.window_size.y),
-                               m_present.window.HasFocus(), kDefaultOverlayLayer, m_sim.bridge.frame);
-    }
+    RenderOverlay(true);
     m_present.renderer.DrainRetiredMeshes(m_sim.bridge);
     if (!m_present.renderer.Draw(m_sim.bridge.frame, m_session.window_size.x, m_session.window_size.y, nullptr,
                                  &m_sim.bridge)) {

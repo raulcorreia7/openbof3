@@ -95,6 +95,7 @@ endif()
 set(engine_io_sources
 	vfs/path.cpp
 	vfs/source.cpp
+	vfs/chunked_source.cpp
 	vfs/name_table.cpp
 	vfs/memory_mount.cpp
 	vfs/aliases.cpp
@@ -117,6 +118,7 @@ engine_library(engine_io
 		vfs/packages.hpp
 		vfs/path.hpp
 		vfs/source.hpp
+		vfs/chunked_source.hpp
 		vfs/vfs.hpp
 		vfs/alias.hpp
 		vfs/entry.hpp
@@ -169,6 +171,7 @@ if(CORE_BUILD_RUNTIME)
 		memory/context.cpp
 		random/rng.cpp
 		vfs/async_vfs.cpp
+		vfs/remote_stream.cpp
 		rules/data_pipeline.cpp
 		rules/patch_operation.cpp
 		save/mod_bag_codec.cpp
@@ -251,6 +254,7 @@ if(CORE_BUILD_RUNTIME)
 			random/rng.hpp
 			jobs/jobs.hpp
 			vfs/async_vfs.hpp
+			vfs/remote_stream.hpp
 			rules/attribute_set.hpp
 			rules/data_pipeline.hpp
 			rules/patch_operation.hpp

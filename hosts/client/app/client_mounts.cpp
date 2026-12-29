@@ -1,9 +1,12 @@
 #include <engine/core/crash_report.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/core/vfs/remote_stream.hpp>
 #include <engine/core/vfs/text.hpp>
 #include <engine/modding/pack_planner.hpp>
 #include <engine/modding/provider_mount.hpp>
 #include <engine/platform/fs/directory_mount.hpp>
+#include <engine/platform/http/http_client.hpp>
+#include <engine/platform/iso/mount.hpp>
 #include <engine/platform/zip/file_mount.hpp>
 
 #include "client.hpp"
@@ -13,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <mutex>
 #include <stdexcept>
 #include <vector>
@@ -28,7 +32,7 @@ using core::PathFromUtf8;
 using core::PathToUtf8;
 namespace fs = std::filesystem;
 
-constexpr usize kMaxOverlayDocBytes = usize{4u} << 20u;
+constexpr usize kMaxOverlayDocBytes = std::numeric_limits<usize>::max();
 
 struct ActiveHostMountState {
     modding::StagedMountStack staged{};
@@ -104,6 +108,18 @@ CollectHostMountInputs(const Options& options, std::vector<Str>* out_effective_m
     if (auto ok = CollectProviderStageInputs(options.providers, options.disc, options.standalone, allow_mods, inputs);
         !ok) {
         return std::unexpected(std::move(ok.error()));
+    }
+    if (!options.disc_url.empty()) {
+        auto source = io::RemoteRangeDiscSource::Connect(options.disc_url, platform::HttpGet);
+        if (!source) return std::unexpected(Str{"cannot open remote disc: "} + Str{io::VfsErrorName(source.error())});
+        auto mount = platform::MakeIsoMount(std::move(*source));
+        if (!mount) return std::unexpected(Str{"cannot mount remote disc: "} + Str{io::VfsErrorName(mount.error())});
+        inputs.push_back({modding::MountLayerKind::Provider, "provider:remote-disc", std::move(*mount)});
+    }
+    if (!options.vfs_url.empty()) {
+        auto mount = io::RemoteVfsMount::Connect(options.vfs_url, platform::HttpGet);
+        if (!mount) return std::unexpected(Str{"cannot mount remote VFS: "} + Str{io::VfsErrorName(mount.error())});
+        inputs.push_back({modding::MountLayerKind::Provider, "provider:remote-vfs", std::move(*mount)});
     }
     const std::vector<Str> effective_packs = modding::FilterSupersededLegacyArchives(options.packs);
     if (auto ok = CollectPathStageInputs(effective_packs, modding::MountLayerKind::DeclaredPack, inputs); !ok) {
@@ -296,6 +312,13 @@ void Client::OpenOverlay() {
 void Client::OpenGame() {
     const auto& options = m_sim.options;
     auto& bridge = m_sim.bridge;
+    const bool shadow_copy = options.dev_mode || (bridge.perf.mod_live_reload && !bridge.perf.vanilla_mode);
+    // Remote providers are already mounted. The content adapter only accepts local filesystem paths.
+    if (options.disc.empty() && (!options.disc_url.empty() || !options.vfs_url.empty())) {
+        if (!m_sim.host.LoadDynamic(options.game, nullptr, shadow_copy))
+            throw std::runtime_error("cannot start game: " + bridge.frame.status_banner);
+        return;
+    }
     if (options.disc.empty()) throw std::runtime_error("game disc is required");
     Str resolved_adapter = platform::os::ResolveModulePath(options.adapter);
     if (resolved_adapter.empty()) resolved_adapter = options.adapter;
@@ -340,9 +363,9 @@ void Client::OpenGame() {
             (void)adapter_pin;
         });
     m_adapter = std::move(adapter_lib);
-    const bool shadow_copy = options.dev_mode || (bridge.perf.mod_live_reload && !bridge.perf.vanilla_mode);
     if (!m_sim.host.LoadDynamic(options.game, nullptr, shadow_copy))
         throw std::runtime_error("cannot start game: " + bridge.frame.status_banner);
+    if (!options.vanilla) (void)m_present.renderer.ReloadSpriteExtensions(m_core.vfs.Snapshot());
 }
 
 void Client::Report(StrView reason) const {

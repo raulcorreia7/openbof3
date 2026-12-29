@@ -146,6 +146,24 @@
       }
     },
     {
+      "name": "windows-mingw-release",
+      "displayName": "Windows x64 Cross (MinGW-w64 on Linux, Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/mingw-w64-x86_64.cmake",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "BUILD_TESTING": "OFF",
+        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "OFF",
+        "ENABLE_STRICT_WARNINGS": "ON"
+      }
+    },
+    {
       "name": "wasm",
       "displayName": "WebAssembly (Emscripten WebGL2, -O2)",
       "generator": "Ninja",
@@ -201,6 +219,10 @@
     {
       "name": "windows-release",
       "configurePreset": "windows-release"
+    },
+    {
+      "name": "windows-mingw-release",
+      "configurePreset": "windows-mingw-release"
     },
     {
       "name": "wasm",

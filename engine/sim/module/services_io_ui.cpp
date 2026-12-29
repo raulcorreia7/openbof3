@@ -142,4 +142,21 @@ void GameHost::CbVideoClose(void* host, u64 stream_handle) noexcept {
     bridge->video_provider.close(bridge->video_provider.context, stream_handle);
 }
 
+namespace internal {
+
+u32 CbGetReplacedUiScreensMask(void* host) noexcept {
+    const auto* bridge = FindProviderBridge(host);
+    return bridge != nullptr ? bridge->frame.ui_replaced_screens_mask : 0u;
+}
+
+u8 CbPollUiAction(void* host, UiActionEvent* out_event) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || !out_event || bridge->frame.ui_action_queue.empty()) return 0u;
+    *out_event = bridge->frame.ui_action_queue.front();
+    bridge->frame.ui_action_queue.erase(bridge->frame.ui_action_queue.begin());
+    return 1u;
+}
+
+} // namespace internal
+
 } // namespace sim

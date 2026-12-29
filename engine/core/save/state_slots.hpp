@@ -8,6 +8,7 @@
 #include <engine/core/types.hpp>
 
 #include <array>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -24,7 +25,7 @@ using core::usize;
 
 inline constexpr u32 kStateSlotSchemaVersion = 1u;
 inline constexpr std::array<byte, 4> kStateSlotMagic = {byte{'O'}, byte{'B'}, byte{'S'}, byte{'T'}};
-inline constexpr u64 kDefaultMaxStateSlotBytes = 64ULL * 1024ULL * 1024ULL;
+inline constexpr u64 kDefaultMaxStateSlotBytes = std::numeric_limits<u64>::max();
 inline constexpr u32 kStateSlotCount = 10u;
 inline constexpr u32 kSuspendSlotIndex = 100u;
 inline constexpr u32 kAutoBackupSlotIndex = 101u;
