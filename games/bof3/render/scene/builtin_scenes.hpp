@@ -17,7 +17,11 @@ namespace bof3::scene {
 void RegisterBuiltinScenes(SceneFactory& factory);
 
 // Factory helpers used by SceneHost::Enter* transitions to construct pre-configured built-in IScene nodes.
-[[nodiscard]] std::unique_ptr<IScene> MakeTitleSceneNode();
+[[nodiscard]] std::unique_ptr<IScene> MakeTitleSceneNode(const sdk::HostServiceTable* services = nullptr);
+void StartNewGame(SceneHost& host, StrView name, const ui::title::TitleConfigOptions& options);
+void EnterEndingCredits(SceneHost& host, const sdk::HostServiceTable* services);
+[[nodiscard]] bool WriteClearSave(SceneHost& host, u32 slot);
+void RefreshSavedCards(const SceneHost& host, save::MemoryCardBrowser& browser, u32 offset);
 [[nodiscard]] std::unique_ptr<IScene> MakeFieldSceneNode(FieldScene initial, const FieldMap* area, u32 area_index);
 [[nodiscard]] std::unique_ptr<IScene> MakeBattleSceneNode(BattleScene initial);
 [[nodiscard]] std::unique_ptr<IScene> MakeCampSceneNode(CampSceneState initial);

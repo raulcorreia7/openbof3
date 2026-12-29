@@ -7,6 +7,7 @@
 #include <bof3/systems/battle/boss_rules.hpp>
 #include <bof3/systems/battle/combat_formulas.hpp>
 #include <bof3/systems/battle/combat_resolver.hpp>
+#include <bof3/systems/battle/command_ring.hpp>
 #include <bof3/systems/battle/damage.hpp>
 #include <bof3/systems/battle/damage_numbers_policy.hpp>
 #include <bof3/systems/battle/encounter_pacing.hpp>
@@ -505,6 +506,27 @@ TEST_CASE("Injected CombatFormulas and all 9 battle GameplayFixes classic vs fix
                         exr);
     CHECK((exs.ExRoundQueue().size() == 1u && exs.ExRoundQueue()[0].actor == fid));
 
+    exs.Prioritize(aid);
+    REQUIRE(exs.NextTurn());
+    CHECK(exs.NextTurn()->actor == aid);
+    while (exs.HasRemainingTurns()) {
+        exs.MarkPrepared();
+        REQUIRE(exs.PopNextTurn().has_value());
+        CHECK_FALSE(exs.TurnPrepared());
+    }
+    REQUIRE(exs.NextTurn());
+    CHECK(exs.NextTurn()->extra_turn);
+    CHECK(exs.PopNextExTurn()->actor == fid);
+    CHECK_FALSE(exs.NextTurn());
+    exs.Reset(false, true);
+    exs.BuildRoundOrder(fast_pair, {.ex_turn_enabled = false}, exr);
+    CHECK((exs.Queue().size() == 1u && exs.NextTurn()->actor == fid));
+    exs.BuildRoundOrder(fast_pair, {.ex_turn_enabled = false}, exr);
+    CHECK(exs.Queue().size() == fast_pair.size());
+    exs.Reset(true, false);
+    exs.BuildRoundOrder(fast_pair, {.ex_turn_enabled = false}, exr);
+    CHECK((exs.Preemptive() && exs.Queue().size() == 1u && exs.NextTurn()->actor == aid));
+
     const auto dc_up = RoundEnd::StepDragonUpkeepAndRegen(2, 50, 5, 5, classic.fix_dragon_upkeep_order);
     const auto df_up = RoundEnd::StepDragonUpkeepAndRegen(2, 50, 5, 5, fixed.fix_dragon_upkeep_order);
     CHECK((!dc_up.dragon_reverted && dc_up.ap_after == 2 && df_up.dragon_reverted && df_up.ap_after == 7));
@@ -553,6 +575,13 @@ TEST_CASE("Fusion uses the selected genes and releases the party when the form f
     CombatResolver resolver{};
     const auto cost = catalog.Gene(party::GeneId::Fusion).ap_cost;
     roster.Find(caster)->vitals.ap = cost;
+    roster.Find(caster)->ailments.mask = kBattleStatusSilenced;
+    CHECK(resolver
+              .ResolveAction(roster, nullptr, caster, {.kind = ActionKind::Dragon, .action_id = kAbilityAccession},
+                             allies, {}, FormationId::Normal, 0u, false, options, rng)
+              .silenced_blocked);
+    CHECK(roster.Find(caster)->vitals.ap == cost);
+    roster.Find(caster)->ailments.mask = 0u;
     REQUIRE(resolver
                 .ResolveAction(roster, nullptr, caster, {.kind = ActionKind::Dragon}, allies, {}, FormationId::Normal,
                                0u, false, options, rng)
@@ -633,6 +662,92 @@ TEST_CASE("Imported battle availability flags do not turn an offensive spell int
     CHECK(roster.Find(caster)->vitals.ap == ap - 2);
 }
 
+TEST_CASE("Battle command selection keeps the chosen skill and addresses expanded parties") {
+    using namespace bof3::battle;
+    BattleRoster roster{};
+    const auto target = roster.CreateActor();
+    const std::array pool{target};
+    CommandRing ring{};
+    ring.SetTargetPool(pool);
+    REQUIRE(ring.HandleInput({.right = true, .confirm = true}).open_ability_menu);
+    ring.SetSelectedAbility(kAbilityLastResort);
+    CHECK(ring.HandleInput({.confirm = true}).choice.action_id == kAbilityLastResort);
+    REQUIRE(ring.HandleInput({.down = true, .confirm = true}).open_item_menu);
+    ring.SetSelectedItem(42u);
+    CHECK(ring.HandleInput({.confirm = true}).choice.action_id == 42u);
+
+    std::array<BattleSelection::Combatant, 6> members{};
+    members.back().present = true;
+    std::array<u8, 6> order{};
+    const BattleSelection::State state{.party = members};
+    BattleSelection selection{};
+    REQUIRE(selection.build_command_order(state, order, selection) == 1u);
+    CHECK(order.front() == 5u);
+    CHECK(selection.target_next(state, 0u, selection) == 5u);
+    party::PartyRoster party{};
+    Item item{};
+    item.id = 9u;
+    item.eligible = 1u;
+    CHECK_FALSE(party.CanEquip(item, 65u));
+    auto& permitted = party.equipment_eligibility[item.id];
+    permitted.resize(66u);
+    permitted.Set(65u);
+    CHECK(party.CanEquip(item, 65u));
+    CHECK_FALSE(party.CanEquip(item, 1u));
+}
+
+TEST_CASE("Physical skills, breaths and support effects use distinct retail rules") {
+    using namespace bof3::battle;
+    CHECK(AbilityActionFor(91u).bmagic_id == 91u);
+    CHECK(AbilityActionFor(193u).bmagic_id == 91u);
+    CHECK(AbilityActionFor(120u).bmagic_id == 120u);
+    CHECK(AbilityActionFor(5u).effect == AbilityEffectKind::Strike);
+    CHECK(AbilityActionFor(227u).effect == AbilityEffectKind::Dragon);
+    CHECK(AbilityActionFor(300u).bmagic_id == 300u);
+    BattleRoster roster{};
+    const auto caster = roster.CreateActor();
+    const auto target = roster.CreateActor();
+    auto& user = *roster.Find(caster);
+    auto& foe = *roster.Find(target);
+    user.base = {.max_hp = 300, .max_ap = 50, .power = 60, .defense = 20};
+    user.vitals = {.hp = 300, .ap = 25};
+    user.flags.always_hits = true;
+    foe.base = {.max_hp = 500, .max_ap = 100, .defense = 10};
+    foe.vitals = {.hp = 500, .ap = 100};
+    foe.combatant.is_ally = false;
+    (void)roster.ResolveAllDirtyStats();
+    sim::DeterministicRng rng{8u, sim::RngMode::Original};
+    const auto cast = [&](u32 id) {
+        return CombatResolver::ResolveMagic(roster, nullptr, caster,
+                                            {.kind = ActionKind::Ability, .action_id = id, .target = target},
+                                            std::array{caster}, std::array{target}, FormationId::Normal, {}, rng);
+    };
+    CHECK(cast(kAbilityLastResort).buff_applied);
+    CHECK(user.stats.power == 80);
+    CHECK(user.stats.defense == 0);
+    CHECK(foe.vitals.hp == 500);
+    (void)roster.RecomputeStats(caster);
+    CHECK(user.stats.power == 80);
+    CHECK(cast(119u).hits_landed == 2u);
+    foe.vitals.hp = 500;
+    const auto breath = cast(120u);
+    CHECK(breath.total_amount >= 75);
+    CHECK(breath.total_amount <= 110);
+    CHECK(cast(78u).hit);
+    CHECK(foe.vitals.ap == 80);
+    CHECK(user.vitals.ap == 45);
+    foe.vitals.hp = 1;
+    CHECK(cast(165u).hit);
+    CHECK(foe.vitals.hp == 1);
+    Ability buff{};
+    buff.id = kAbilityMight;
+    CHECK(CombatResolver::TargetsOwnSide(buff));
+    buff.id = kAbilityBlunt;
+    CHECK_FALSE(CombatResolver::TargetsOwnSide(buff));
+    buff.id = kAbilityRaiseDead;
+    CHECK(CombatResolver::Revives(buff));
+}
+
 TEST_CASE("Enemy tickets fall back to a legal action against the last standing ally") {
     using namespace bof3::battle;
     EnemyTicketState state{};
@@ -701,9 +816,12 @@ TEST_CASE("Examine learning, Dragon upkeep/rewind, StatusFade RNG parity, combat
     const auto initial_resistance = roster.Find(ryu)->affinity.resistance;
     roster.Find(ryu)->vitals.hp = 87;
     const i64 pwr0 = roster.Find(ryu)->stats.power;
+    roster.Find(ryu)->queued_genes = dopts.dragon_genes;
+    dopts.dragon_genes.fill(party::GeneId::Empty);
     CHECK(resolver
-              .ResolveAction(roster, nullptr, ryu, {.kind = ActionKind::Dragon, .target = foe}, allies, enemies,
-                             FormationId::Normal, 0u, false, dopts, rng)
+              .ResolveAction(roster, nullptr, ryu,
+                             {.kind = ActionKind::Dragon, .action_id = kAbilityAccession, .target = ryu}, allies,
+                             enemies, FormationId::Normal, 0u, false, dopts, rng)
               .dragon_transformed);
     CHECK((roster.Find(ryu)->active_dragon.active && roster.Find(ryu)->active_dragon.berserk &&
            roster.Find(ryu)->stats.power > pwr0));

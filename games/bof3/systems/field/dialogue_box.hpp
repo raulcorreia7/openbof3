@@ -56,6 +56,38 @@ struct DialogueTokens {
     Str hero_name{"Ryu"};
     Str gene_name{"Whelp"};
     std::vector<std::pair<Str, Str>> custom{};
+    Str leader_name{};
+    Str item_name{};
+    Str target_name{};
+    Str number_text{};
+    Str zenny_text{};
+};
+
+// Retail PS1 message control opcodes (0x05..0x16) plus opcode-driven scene/interaction commands.
+enum class MessageOpcodeKind : u8 {
+    None = 0u,
+    PlaySe,
+    SetColor,
+    ResetColor,
+    SetBoxPlacement,
+    SetStyle,
+    ToggleInstant,
+    ToggleShake,
+    BoxEndDelay,
+    OpenSaveBrowser,
+    OpenShop,
+    OpenInn,
+    GrantGene,
+    SetFlag,
+    WarpArea,
+};
+
+struct MessageOpcodeEvent {
+    MessageOpcodeKind kind = MessageOpcodeKind::None;
+    u32 char_position = 0u;
+    u32 param_a = 0u;
+    u32 param_b = 0u;
+    bool on_confirm_choice0 = false;
 };
 
 struct RetailMessageRequest {
@@ -77,8 +109,11 @@ struct DialoguePage {
     std::vector<Str> lines{};
     std::vector<u32> pause_positions{};
     std::vector<u32> pause_ticks{};
+    std::vector<MessageOpcodeEvent> opcodes{};
     i32 portrait_id = -1;
     PortraitMood mood = PortraitMood::Neutral;
+    u8 panel_placement = 0u;
+    u32 box_end_ticks = 0u;
 };
 
 enum class BoxState : u8 {
@@ -115,6 +150,7 @@ public:
 
     [[nodiscard]] static f32 SpeedCharsPerSecond(u8 message_speed) noexcept;
     [[nodiscard]] static Str ExpandTokens(StrView raw, const DialogueTokens& tokens);
+    [[nodiscard]] static Str DecodeRetailMessageStream(Span<const u8> bytes, std::vector<Str>* out_choices = nullptr);
     [[nodiscard]] static PortraitMood InferMood(StrView text, StrView speaker = {}) noexcept;
     [[nodiscard]] static SpeechViseme ClassifyViseme(char32_t cp) noexcept;
 
@@ -144,6 +180,14 @@ public:
     [[nodiscard]] Span<const i32> ChoiceActionIds() const noexcept { return m_choice_action_ids; }
     [[nodiscard]] const modding::MessageLease& ActiveMessageLease() const noexcept { return m_message_lease; }
     [[nodiscard]] Span<const modding::MessageLease> ChoiceLeases() const noexcept { return m_choice_leases; }
+    [[nodiscard]] Span<const MessageOpcodeEvent> PendingOpcodeEvents() const noexcept { return m_pending_opcodes; }
+    void ClearPendingOpcodeEvents() noexcept { m_pending_opcodes.clear(); }
+    void DrainOpcodeEvents(std::vector<MessageOpcodeEvent>& out);
+    [[nodiscard]] u8 ActiveColor() const noexcept { return m_active_color; }
+    [[nodiscard]] u8 PanelPlacement() const noexcept { return m_panel_placement; }
+    [[nodiscard]] bool ShakeTextActive() const noexcept { return m_shake_active; }
+    [[nodiscard]] bool InstantModeActive() const noexcept { return m_instant_mode; }
+    [[nodiscard]] bool HasPendingSaveBrowser() const noexcept;
     [[nodiscard]] Str VisiblePageText() const;
 
 private:
@@ -151,13 +195,17 @@ private:
         Str clean_text{};
         i32 portrait_id = -1;
         PortraitMood mood = PortraitMood::Neutral;
+        u8 panel_placement = 0u;
+        u32 box_end_ticks = 0u;
         std::vector<u32> pause_pos{};
         std::vector<u32> pause_dur{};
+        std::vector<MessageOpcodeEvent> opcodes{};
     };
 
     [[nodiscard]] ParsedMeta ParseTags(StrView expanded, i32 default_portrait, PortraitMood default_mood) const;
     void BuildPages(const ParsedMeta& meta);
-    void EnterPage(usize index) noexcept;
+    void EnterPage(usize index);
+    void DispatchPageOpcodesUpTo(usize revealed_cps);
     void FinishDialogue(i32 choice, sim::EventBus* bus);
 
     BoxConfig m_config{};
@@ -169,6 +217,8 @@ private:
     std::vector<Str> m_choices{};
     std::vector<Str> m_choice_keys{};
     std::vector<i32> m_choice_action_ids{};
+    std::vector<MessageOpcodeEvent> m_pending_opcodes{};
+    std::vector<MessageOpcodeEvent> m_confirm_opcodes{};
     modding::MessageLease m_speaker_lease{};
     modding::MessageLease m_message_lease{};
     std::vector<modding::MessageLease> m_choice_leases{};
@@ -178,8 +228,10 @@ private:
     usize m_page_chars = 0u;
     usize m_revealed = 0u;
     usize m_next_pause_idx = 0u;
+    usize m_next_opcode_idx = 0u;
     f64 m_char_accum = 0.0;
     f64 m_pause_remaining_sec = 0.0;
+    f64 m_box_end_remaining_sec = 0.0;
     usize m_choice_cursor = 0u;
     i32 m_last_choice = -1;
     i32 m_last_choice_action_id = -1;
@@ -188,6 +240,10 @@ private:
     i32 m_portrait_id = -1;
     PortraitMood m_mood = PortraitMood::Neutral;
     SpeechViseme m_last_viseme = SpeechViseme::Silence;
+    u8 m_active_color = 0u;
+    u8 m_panel_placement = 0u;
+    bool m_shake_active = false;
+    bool m_instant_mode = false;
     bool m_mood_dirty = false;
     bool m_allow_cancel = false;
     BoxState m_state = BoxState::Closed;

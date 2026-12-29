@@ -1,5 +1,4 @@
 // [bof3:story.characters] Field party preset catalog (PLCHAR).
-// Source: bof3-decomp src/overlays/plchar/
 #include <bof3/story/encounters/characters.hpp>
 
 #include <algorithm>
@@ -42,9 +41,9 @@ void RegisterFieldPartyPresets(ProgramRegistry<FieldPartyPreset>& registry) {
 }
 
 Opt<u32> FindFieldPartyPresetId(const ProgramRegistry<FieldPartyPreset>& registry,
-                                std::array<CharacterForm, kPartyGroupSlots> members) noexcept {
+                                ::core::Span<const CharacterForm> members) noexcept {
     for (const auto& entry : registry.Entries()) {
-        if (entry.program.members == members) {
+        if (std::ranges::equal(entry.program.members, members)) {
             return entry.id;
         }
     }

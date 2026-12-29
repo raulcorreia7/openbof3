@@ -54,6 +54,14 @@ struct PersonalActionHitResult {
     bool forage_caterpillar = false;
     u32 bonus_coins = 0u;
     Vec2 hit_cell{0.0f};
+    bool unlocked_door = false;
+    bool slashed_target = false;
+    bool kicked_target = false;
+    bool called_birds = false;
+    bool blasted_target = false;
+    bool headbutted_target = false;
+    bool triggered_switch = false;
+    u32 hit_placement_id = 0u;
 };
 
 struct PersonalActionProbeContext {
@@ -61,6 +69,10 @@ struct PersonalActionProbeContext {
     bool has_pushable_rock = false;
     bool has_destructible_target = false;
     i32 target_cell_code = 0;
+    bool has_locked_door = false;
+    bool has_switch_target = false;
+    bool has_bird_spot = false;
+    u32 target_placement_id = 0u;
 };
 
 // Manages physical personal-action actors (Ryu slash, Rei lockpick, Teepo kick, Nina/Momo/Peco/Garr actions)

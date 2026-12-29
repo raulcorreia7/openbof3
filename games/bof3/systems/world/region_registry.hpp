@@ -23,6 +23,18 @@ using ::core::Vec2;
 inline constexpr usize kWorldFolderCount = 5u; // world00..world04
 inline constexpr usize kRegionalMapCount = 11u;
 inline constexpr u16 kAreasPerWorldFolder = 38u;
+inline constexpr u16 kWyndiaTeleporterAreaId = 100u;
+inline constexpr u16 kDesertOfDeathAreaId = 189u;
+inline constexpr u16 kDesertManmoAreaId = 196u;
+inline constexpr u16 kManmoBossEncounterId = 49u;
+inline constexpr u32 kManmoEnemyId = 0xA6u;
+
+struct TeleporterPadSpec {
+    u16 area_id = 0u;
+    StrView display_name{};
+    Vec2 spawn_xz{12.0f, 12.0f};
+    u32 required_flag = 0u;
+};
 
 enum class WorldVehicle : u8 {
     Walk = 0,
@@ -50,5 +62,7 @@ struct RegionalWorldSpec {
 [[nodiscard]] std::vector<const RegionalWorldSpec*> RegionsInWorldFolder(u8 world_index);
 [[nodiscard]] Str ResolveRegionalEmiPath(u16 area_id);
 [[nodiscard]] bool IsWorldMapArea(u16 area_id) noexcept;
+[[nodiscard]] Span<const TeleporterPadSpec> AllTeleporterPads() noexcept;
+[[nodiscard]] const TeleporterPadSpec* FindTeleporterPadByArea(u16 area_id) noexcept;
 
 } // namespace bof3::world

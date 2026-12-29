@@ -14,6 +14,7 @@ struct WorldMapRenderStats {
     field::AreaPresentStats terrain_stats{};
     ::core::usize route_dot_sprites = 0u;
     ::core::usize pin_sprites = 0u;
+    ::core::usize sky_star_sprites = 0u;
     bool question_mark_drawn = false;
 };
 

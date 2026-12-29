@@ -30,6 +30,115 @@ using ::core::usize;
 inline constexpr usize kChildhoodScenarioCount = 6u;
 inline constexpr usize kAdultScenarioCount = 12u;
 inline constexpr usize kScenarioScriptVarCount = 4u;
+inline constexpr u8 kTriggerFacingAny = 8u;
+inline constexpr u32 kAnyCharId = 0xFFFFFFFFu;
+inline constexpr u32 kSceneFxOrthoLayerBackdrop = 18u;
+inline constexpr u32 kSceneFxOrthoLayerFront = 20u;
+inline constexpr u32 kSceneFxOrthoLayerUi = 22u;
+
+// Canonical story character IDs matching the active PartyRoster mapping.
+struct StoryCharIds {
+    u32 ryu = 0u;
+    u32 nina = 1u;
+    u32 rei = 2u;
+    u32 teepo = 3u;
+    u32 momo = 4u;
+    u32 peco = 5u;
+    u32 garr = 6u;
+};
+inline constexpr StoryCharIds kStoryChar{};
+
+// Retail item categories and IDs referenced by scenario progression triggers.
+struct StoryItemIds {
+    u16 cat_item = 0u;
+    u16 cat_vital = 4u;
+    u16 plate = 34u;
+    u16 shaly_seed = 35u;
+    u16 vinegar = 36u;
+    u16 mackerel = 77u;
+    u16 part_a = 78u;
+    u16 part_b = 79u;
+    u16 part_c = 80u;
+    u16 part_d = 81u;
+    u16 part_e = 82u;
+    u16 part_f = 83u;
+    u16 part_g = 84u;
+    u16 part_h = 85u;
+    u16 horseradish = 86u;
+    u16 vital_memo = 9u;
+    u16 vital_card_key_a = 12u;
+};
+inline constexpr StoryItemIds kStoryItem{};
+
+// Retail area IDs not yet exposed in bof3/story/ids.hpp.
+struct StoryAreaIds {
+    Area dauna_mine_adult = static_cast<Area>(1u);
+    Area mount_glaus = static_cast<Area>(23u);
+    Area mikba_checkpoint = static_cast<Area>(43u);
+    Area junk_town = static_cast<Area>(58u);
+    Area garr_deis_scene = static_cast<Area>(66u);
+    Area cafe = static_cast<Area>(68u);
+    Area steel_beach = static_cast<Area>(75u);
+    Area angel_tower_outside = static_cast<Area>(82u);
+    Area deis_room = static_cast<Area>(98u);
+    Area legendary_mariner_hut = static_cast<Area>(101u);
+    Area tidal_caves_outside = static_cast<Area>(105u);
+};
+inline constexpr StoryAreaIds kStoryArea{};
+
+// Retail boss/encounter IDs matching boss001..boss055 registry IDs.
+struct StoryEncounterIds {
+    Encounter nue_mount_glaus = static_cast<Encounter>(2u);
+    Encounter operator_boss = static_cast<Encounter>(7u);
+    Encounter rocky = static_cast<Encounter>(14u);
+    Encounter pooch = static_cast<Encounter>(15u);
+    Encounter bully_trio = static_cast<Encounter>(23u);
+    Encounter guardian = static_cast<Encounter>(33u);
+    Encounter mikba = static_cast<Encounter>(34u);
+    Encounter gaist = static_cast<Encounter>(35u);
+    Encounter angler = static_cast<Encounter>(36u);
+    Encounter elder = static_cast<Encounter>(37u);
+    Encounter ammonite = static_cast<Encounter>(38u);
+    Encounter huge_slug = static_cast<Encounter>(40u);
+    Encounter sample_4 = static_cast<Encounter>(42u);
+    Encounter manmo = static_cast<Encounter>(49u);
+    Encounter elder_archmage = static_cast<Encounter>(50u);
+    Encounter chimera = static_cast<Encounter>(51u);
+    Encounter teepo = static_cast<Encounter>(52u);
+    Encounter dragon_lord = static_cast<Encounter>(54u);
+    Encounter myria = static_cast<Encounter>(55u);
+};
+inline constexpr StoryEncounterIds kStoryEncounter{};
+
+// Extended scenario flags for bosses, arcs, and cutscenes not yet enumerated in StoryFlag.
+struct StoryFlagExt {
+    StoryFlag dauna_operator_defeated = static_cast<StoryFlag>(0x0005u);
+    StoryFlag cedar_bunyan_plate_delivered = static_cast<StoryFlag>(0x0106u);
+    StoryFlag cedar_nue_mount_glaus_defeated = static_cast<StoryFlag>(0x0107u);
+    StoryFlag manor_rocky_defeated = static_cast<StoryFlag>(0x0206u);
+    StoryFlag manor_pooch_defeated = static_cast<StoryFlag>(0x0207u);
+    StoryFlag maekyss_bully_defeated = static_cast<StoryFlag>(0x0605u);
+    StoryFlag adult_weretiger_guardian_defeated = static_cast<StoryFlag>(0x0804u);
+    StoryFlag adult_mikba_defeated = static_cast<StoryFlag>(0x0805u);
+    StoryFlag garr_flashback_cleared = static_cast<StoryFlag>(0x0A03u);
+    StoryFlag deis_meeting_cleared = static_cast<StoryFlag>(0x0A04u);
+    StoryFlag angel_tower_keys_unlocked = static_cast<StoryFlag>(0x0A05u);
+    StoryFlag angler_defeated = static_cast<StoryFlag>(0x0A06u);
+    StoryFlag dock_briefing_cleared = static_cast<StoryFlag>(0x0A07u);
+    StoryFlag shisu_cafe_cleared = static_cast<StoryFlag>(0x0B03u);
+    StoryFlag shisu_mariner_cleared = static_cast<StoryFlag>(0x0B04u);
+    StoryFlag black_ship_switch_toggled = static_cast<StoryFlag>(0x0C03u);
+    StoryFlag arwan_defeated = static_cast<StoryFlag>(0x0E03u);
+    StoryFlag dragon_lord_defeated = static_cast<StoryFlag>(0x0E04u);
+    StoryFlag myria_sample4_defeated = static_cast<StoryFlag>(0x0F06u);
+    StoryFlag myria_archmage_defeated = static_cast<StoryFlag>(0x0F07u);
+    StoryFlag myria_rei_room_visited = static_cast<StoryFlag>(0x0F08u);
+    StoryFlag myria_garr_room_visited = static_cast<StoryFlag>(0x0F09u);
+    StoryFlag myria_nina_room_visited = static_cast<StoryFlag>(0x0F0Au);
+    StoryFlag myria_momo_room_visited = static_cast<StoryFlag>(0x0F0Bu);
+    StoryFlag myria_peco_room_visited = static_cast<StoryFlag>(0x0F0Cu);
+};
+inline constexpr StoryFlagExt kStoryFlagExt{};
 
 struct CreditsLayoutConfig {
     u32 visible_rows = 16u;
@@ -77,6 +186,9 @@ struct ScenarioAction {
         SetCellPalette,
         ShakeCamera,
         AdvanceScenario,
+        GiveItem,
+        StartEffect,
+        StopEffects,
     };
 
     Kind kind = Kind::None;
@@ -150,6 +262,16 @@ struct ScenarioAction {
         return {.kind = Kind::AdvanceScenario, .param_a = next_chapter};
     }
     [[nodiscard]] static constexpr ScenarioAction Advance(Chapter next) noexcept { return Advance(Id(next)); }
+
+    [[nodiscard]] static constexpr ScenarioAction GiveItem(u16 category, u16 item_id, u32 count = 1u) noexcept {
+        return {.kind = Kind::GiveItem, .param_a = item_id, .param_b = count, .param_c = category};
+    }
+
+    [[nodiscard]] static constexpr ScenarioAction StartEffect(u8 effect_kind, u32 cx = 160u, u32 cy = 120u) noexcept {
+        return {.kind = Kind::StartEffect, .param_a = effect_kind, .param_b = cx, .param_c = cy};
+    }
+
+    [[nodiscard]] static constexpr ScenarioAction StopEffects() noexcept { return {.kind = Kind::StopEffects}; }
 };
 
 // Declarative trigger entry for ProbeTriggers().
@@ -162,133 +284,41 @@ struct ScenarioTrigger {
     i32 result = 0;
 };
 
-struct ScenarioProgram;
-
-struct ScenarioHost {
-    ScenarioState state{};
-    PsxPrimEmitter* prim_emitter = nullptr;
-    const ScenarioProgram* program = nullptr;
-    std::vector<ScenarioAction> actions{};
-    std::vector<std::pair<u32, bool>> flags{};
-
-    ScenarioHost& Emit(ScenarioAction action) {
-        actions.push_back(action);
-        return *this;
-    }
-
-    ScenarioHost& SetFlag(u32 flag_id, bool value = true) {
-        bool updated = false;
-        for (auto& [k, v] : flags) {
-            if (k == flag_id) {
-                v = value;
-                updated = true;
-                break;
-            }
-        }
-        if (!updated) flags.emplace_back(flag_id, value);
-        return Emit(ScenarioAction::Flag(flag_id, value));
-    }
-    ScenarioHost& Flag(StoryFlag flag, bool value = true) { return SetFlag(Id(flag), value); }
-
-    [[nodiscard]] bool TestFlag(u32 flag_id) const noexcept {
-        for (const auto& [k, v] : flags) {
-            if (k == flag_id) return v;
-        }
-        return false;
-    }
-    [[nodiscard]] bool HasFlag(StoryFlag flag) const noexcept { return TestFlag(Id(flag)); }
-
-    ScenarioHost& WarpTo(Area area, Cell pos) { return Emit(ScenarioAction::Warp(area, pos)); }
-    ScenarioHost& WarpTo(Location loc) { return Emit(ScenarioAction::Warp(loc)); }
-    ScenarioHost& WarpTo(u32 area_id, Cell pos) { return Emit(ScenarioAction::Warp(area_id, pos)); }
-
-    ScenarioHost& StartBattle(Area area, Encounter encounter) { return Emit(ScenarioAction::Battle(area, encounter)); }
-    ScenarioHost& StartBattle(u32 area_id, u32 encounter_id) {
-        return Emit(ScenarioAction::Battle(area_id, encounter_id));
-    }
-
-    ScenarioHost& ShowMessage(Area area, u32 msg_id) { return Emit(ScenarioAction::Message(area, msg_id)); }
-    ScenarioHost& ShowMessage(u32 area_id, u32 msg_id) { return Emit(ScenarioAction::Message(area_id, msg_id)); }
-
-    ScenarioHost& FadeOut() { return Emit(ScenarioAction::FadeOut()); }
-    ScenarioHost& FadeIn() { return Emit(ScenarioAction::FadeIn()); }
-
-    ScenarioHost& PlayBgm(Bgm bgm) { return Emit(ScenarioAction::PlayBgm(bgm)); }
-    ScenarioHost& PlayBgm(u32 bgm_id) { return Emit(ScenarioAction::PlayBgm(bgm_id)); }
-
-    ScenarioHost& PlaySfx(Sfx sfx) { return Emit(ScenarioAction::PlaySfx(sfx)); }
-    ScenarioHost& PlaySfx(u32 sfx_id) { return Emit(ScenarioAction::PlaySfx(sfx_id)); }
-
-    ScenarioHost& PlayVoice(u32 xa_id) { return Emit(ScenarioAction::PlayVoice(xa_id)); }
-    ScenarioHost& SetParty(PartyPreset preset) { return Emit(ScenarioAction::Party(preset)); }
-    ScenarioHost& SetParty(u32 preset_id) { return Emit(ScenarioAction::Party(preset_id)); }
-    ScenarioHost& ShakeCamera(u32 intensity = 1u) { return Emit(ScenarioAction::ShakeCamera(intensity)); }
-    ScenarioHost& AdvanceTo(Chapter next) { return Emit(ScenarioAction::Advance(next)); }
-    ScenarioHost& AdvanceTo(u32 next_id) { return Emit(ScenarioAction::Advance(next_id)); }
-
-    ScenarioHost& PaintCell(Area area, Cell cell, u16 palette_id) {
-        if (prim_emitter != nullptr) {
-            prim_emitter->CellSetPalette(cell.x, cell.y, palette_id);
-        }
-        return Emit(ScenarioAction::CellPalette(area, cell, palette_id));
-    }
-
-    ScenarioHost& EnterStep(u8 step) noexcept {
-        state.step = step;
-        state.sub_step = 0u;
-        state.script_active = true;
-        return *this;
-    }
-
-    template <typename StepEnum>
-        requires std::is_enum_v<StepEnum>
-    ScenarioHost& EnterStep(StepEnum step) noexcept {
-        return EnterStep(static_cast<u8>(std::to_underlying(step)));
-    }
-
-    ScenarioHost& FinishStep() noexcept {
-        state.script_active = false;
-        state.step = 0u;
-        state.sub_step = 0u;
-        return *this;
-    }
-
-    bool RunBattleStep(Area area, Encounter encounter, StoryFlag on_clear = StoryFlag::None) {
-        if (state.sub_step == 0u) {
-            StartBattle(area, encounter);
-            state.sub_step = 1u;
-            return false;
-        }
-        if (state.battle_busy) return false;
-        if (on_clear != StoryFlag::None) Flag(on_clear);
-        FinishStep();
-        return true;
-    }
-
-    bool RunMessageStep(Area area, u32 message_id, StoryFlag on_clear = StoryFlag::None) {
-        if (state.sub_step == 0u) {
-            ShowMessage(area, message_id);
-            state.sub_step = 1u;
-            return false;
-        }
-        if (state.message_busy) return false;
-        if (on_clear != StoryFlag::None) Flag(on_clear);
-        FinishStep();
-        return true;
-    }
-
-    [[nodiscard]] i32 ProbeTriggers(Cell pos, std::span<const ScenarioTrigger> triggers) noexcept {
-        for (const auto& trig : triggers) {
-            const bool area_match =
-                state.area_id == Id(trig.area) || (trig.alt_area != Area::None && state.area_id == Id(trig.alt_area));
-            if (!area_match || pos != trig.cell) continue;
-            if (trig.unless_flag != StoryFlag::None && HasFlag(trig.unless_flag)) continue;
-            EnterStep(trig.step);
-            return trig.result;
-        }
-        return -1;
-    }
+// Rect + facing + NPC/item/flag/party trigger descriptor matching retail step/arrive/cell triggers.
+struct ScenarioTriggerRect {
+    Area area = Area::None;
+    Area alt_area = Area::None;
+    u16 x_min = 0u;
+    u16 y_min = 0u;
+    u16 x_max = 0u;
+    u16 y_max = 0u;
+    u8 facing_mask = 0u;
+    u8 required_facing = kTriggerFacingAny;
+    u32 required_npc_id = 0u;
+    u32 required_item_id = 0u;
+    u16 required_item_cat = 0u;
+    u32 required_item_count = 1u;
+    StoryFlag required_flag = StoryFlag::None;
+    StoryFlag unless_flag = StoryFlag::None;
+    u32 required_leader_id = kAnyCharId;
+    u32 required_party_member_id = kAnyCharId;
+    u8 step = 0u;
+    u8 sub_step = 0u;
+    i32 result = 0;
+    bool require_interact = false;
 };
+
+struct ScenarioItemCount {
+    u16 category = 0u;
+    u16 item_id = 0u;
+    u32 count = 0u;
+};
+
+enum class SceneEffectKind : u8;
+struct PersistentSceneEffects;
+
+struct ScenarioHost;
+struct ScenarioProgram;
 
 // Declarative story beat specification (used uniformly across Act 1, Childhood, and Adult chapters).
 struct ScenarioBeatSpec {
@@ -314,6 +344,18 @@ struct ScenarioBeatSpec {
     Bgm bgm_on_complete = Bgm::None;
     u32 sfx_raw_id = 0u;
     u8 scene_effect_kind = 0u;
+    StoryFlag required_flag = StoryFlag::None;
+    u16 required_item_cat = 0u;
+    u16 required_item_id = 0u;
+    u32 required_item_count = 0u;
+    u16 reward_item_cat = 0u;
+    u16 reward_item_id = 0u;
+    u32 reward_item_count = 0u;
+    u32 required_npc_id = 0u;
+    u16 trigger_w = 1u;
+    u16 trigger_h = 1u;
+    u8 required_facing = kTriggerFacingAny;
+    u8 start_sub_step = 0u;
 };
 
 struct ScenarioTableSpec {
@@ -593,6 +635,109 @@ SceneEffectStepResult StepSceneBeamPillar(SceneBeamPillarState& state, u8 script
 // Stateless one-shot scene effect emission helper for declarative scenario beats.
 void EmitSceneEffectPreview(SceneEffectKind kind, PsxPrimEmitter* emitter, f32 center_x = 160.0f, f32 center_y = 120.0f,
                             u32 phase_tick = 0u);
+
+// Persistent per-host state for all 5 retail scene effect overlays, rendered on the 2D orthographic FX layer.
+struct PersistentSceneEffects {
+    SceneBandEffectState band{};
+    SceneFanPortalState fan{};
+    SceneOrbPortalState orb{};
+    SceneGlowScanState glow{};
+    SceneBeamPillarState beam{};
+    bool band_active = false;
+    bool fan_active = false;
+    bool orb_active = false;
+    bool orb_ring_active = false;
+    bool orb_ring_rewind = false;
+    bool orb_dissolve_active = false;
+    bool orb_reform_active = false;
+    bool glow_active = false;
+    bool beam_active = false;
+    u32 beam_draw_flags = 1u;
+    std::vector<u32> pending_sfx{};
+    std::vector<PsxPrimitive> ortho_prims{};
+    std::vector<sdk::Quad2D> ortho_quads{};
+    std::vector<sdk::Triangle2D> ortho_tris{};
+
+    [[nodiscard]] bool AnyActive() const noexcept {
+        return band_active || fan_active || orb_active || orb_ring_active || orb_dissolve_active || orb_reform_active ||
+               glow_active || beam_active;
+    }
+    void Clear() noexcept;
+};
+
+void StartPersistentSceneEffect(PersistentSceneEffects& fx, SceneEffectKind kind, f32 center_x = 160.0f,
+                                f32 center_y = 120.0f) noexcept;
+void StepPersistentSceneEffects(PersistentSceneEffects& fx, u8 script_var0, PsxPrimEmitter* emitter);
+void BuildSceneEffectOrtho2D(std::span<const PsxPrimitive> prims, std::vector<sdk::Quad2D>& out_quads,
+                             std::vector<sdk::Triangle2D>& out_tris);
+
+struct ScenarioHost {
+    ScenarioState state{};
+    PsxPrimEmitter* prim_emitter = nullptr;
+    const ScenarioProgram* program = nullptr;
+    std::vector<ScenarioAction> actions{};
+    std::vector<std::pair<u32, bool>> flags{};
+    u8 leader_facing = 0u;
+    u32 leader_char_id = 0u;
+    u32 active_npc_id = 0u;
+    bool interact_pressed = false;
+    bool party_setup_failed = false;
+    std::vector<u32> party_char_ids{};
+    std::vector<ScenarioItemCount> items{};
+    PersistentSceneEffects effects{};
+
+    ScenarioHost& Emit(ScenarioAction action) {
+        actions.push_back(action);
+        return *this;
+    }
+    ScenarioHost& SetFlag(u32 flag_id, bool value = true);
+    ScenarioHost& Flag(StoryFlag flag, bool value = true) { return SetFlag(Id(flag), value); }
+    [[nodiscard]] bool TestFlag(u32 flag_id) const noexcept;
+    [[nodiscard]] bool HasFlag(StoryFlag flag) const noexcept { return TestFlag(Id(flag)); }
+    ScenarioHost& SetItemCount(u16 category, u16 item_id, u32 count);
+    [[nodiscard]] u32 ItemCount(u16 category, u16 item_id) const noexcept;
+    ScenarioHost& GiveItem(u16 category, u16 item_id, u32 count = 1u);
+    [[nodiscard]] bool HasPartyMember(u32 char_id) const noexcept;
+    ScenarioHost& WarpTo(Area area, Cell pos) { return Emit(ScenarioAction::Warp(area, pos)); }
+    ScenarioHost& WarpTo(Location loc) { return Emit(ScenarioAction::Warp(loc)); }
+    ScenarioHost& WarpTo(u32 area_id, Cell pos) { return Emit(ScenarioAction::Warp(area_id, pos)); }
+    ScenarioHost& StartBattle(Area area, Encounter encounter) { return Emit(ScenarioAction::Battle(area, encounter)); }
+    ScenarioHost& StartBattle(u32 area_id, u32 encounter_id) {
+        return Emit(ScenarioAction::Battle(area_id, encounter_id));
+    }
+    ScenarioHost& ShowMessage(Area area, u32 msg_id) { return Emit(ScenarioAction::Message(area, msg_id)); }
+    ScenarioHost& ShowMessage(u32 area_id, u32 msg_id) { return Emit(ScenarioAction::Message(area_id, msg_id)); }
+    ScenarioHost& FadeOut() { return Emit(ScenarioAction::FadeOut()); }
+    ScenarioHost& FadeIn() { return Emit(ScenarioAction::FadeIn()); }
+    ScenarioHost& PlayBgm(Bgm bgm) { return Emit(ScenarioAction::PlayBgm(bgm)); }
+    ScenarioHost& PlayBgm(u32 bgm_id) { return Emit(ScenarioAction::PlayBgm(bgm_id)); }
+    ScenarioHost& PlaySfx(Sfx sfx) { return Emit(ScenarioAction::PlaySfx(sfx)); }
+    ScenarioHost& PlaySfx(u32 sfx_id) { return Emit(ScenarioAction::PlaySfx(sfx_id)); }
+    ScenarioHost& PlayVoice(u32 xa_id) { return Emit(ScenarioAction::PlayVoice(xa_id)); }
+    ScenarioHost& SetParty(PartyPreset preset) { return Emit(ScenarioAction::Party(preset)); }
+    ScenarioHost& SetParty(u32 preset_id) { return Emit(ScenarioAction::Party(preset_id)); }
+    ScenarioHost& ShakeCamera(u32 intensity = 1u) { return Emit(ScenarioAction::ShakeCamera(intensity)); }
+    ScenarioHost& AdvanceTo(Chapter next) { return Emit(ScenarioAction::Advance(next)); }
+    ScenarioHost& AdvanceTo(u32 next_id) { return Emit(ScenarioAction::Advance(next_id)); }
+    bool SetupPartyOrRecover(PartyPreset preset, u8 recovery_var0);
+    bool SetupPartyOrClear(PartyPreset preset);
+    ScenarioHost& StartSceneEffect(SceneEffectKind kind, f32 cx = 160.0f, f32 cy = 120.0f);
+    ScenarioHost& StopSceneEffects();
+    ScenarioHost& PaintCell(Area area, Cell cell, u16 palette_id);
+    ScenarioHost& EnterStep(u8 step, u8 sub_step = 0u) noexcept;
+    template <typename StepEnum>
+        requires std::is_enum_v<StepEnum>
+    ScenarioHost& EnterStep(StepEnum step, u8 sub_step = 0u) noexcept {
+        return EnterStep(static_cast<u8>(std::to_underlying(step)), sub_step);
+    }
+    ScenarioHost& FinishStep() noexcept;
+    bool RunBattleStep(Area area, Encounter encounter, StoryFlag on_clear = StoryFlag::None);
+    bool RunMessageStep(Area area, u32 message_id, StoryFlag on_clear = StoryFlag::None);
+    [[nodiscard]] i32 ProbeTriggers(Cell pos, std::span<const ScenarioTrigger> triggers) noexcept;
+    [[nodiscard]] i32 ProbeTriggerRects(Cell pos, std::span<const ScenarioTriggerRect> rects) noexcept;
+    [[nodiscard]] i32 ProbeRetailPackedTriggers(std::span<const u8> packed_table, usize count, Cell pos,
+                                                u8 facing) const noexcept;
+};
 
 // Shared declarative scenario runner & effect helpers.
 void InitChapter(ScenarioHost& host, Chapter chapter, Bgm bgm, PartyPreset party = PartyPreset::None);

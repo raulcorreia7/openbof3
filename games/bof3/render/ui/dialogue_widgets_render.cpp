@@ -5,9 +5,14 @@
 #include "widgets_internal.hpp"
 
 namespace bof3::ui {
+
+[[nodiscard]] bool ShouldRenderNativeUiScreen(::core::u32 screen_bit) noexcept;
+
 namespace {
 
 using namespace ::core;
+
+constexpr u32 kUiScreenBitDialogue = 1u << 3u;
 
 [[nodiscard]] Viseme MapUiViseme(dialogue::SpeechViseme v) noexcept {
     switch (v) {
@@ -60,6 +65,7 @@ void RenderDialogueChoices(const RetailUiPresenter& presenter, UiDrawBatch& out,
 
 void RenderDialogueBox(const dialogue::DialogueBox& box, const RetailUiPresenter& presenter, UiDrawBatch& out,
                        WindowSkin skin, u32 tick, u32 viewport_w, u32 viewport_h) {
+    if (!ShouldRenderNativeUiScreen(kUiScreenBitDialogue)) return;
     if (!box.Active()) return;
 
     constexpr ChromeRect kBoxRect{20.0f, 168.0f, 280.0f, 56.0f};

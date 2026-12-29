@@ -1,5 +1,6 @@
 #include <bof3/systems/party/growth_table.hpp>
 
+#include "builtin_scenes.hpp"
 #include "host_internal.hpp"
 #include "render_scratch.hpp"
 #include "story_audio_subhost.hpp"
@@ -225,9 +226,57 @@ void SceneHost::SyncScenarioHostFromShell(const FieldScene* field, u32 pressed_m
     st.fade_busy = m_fade.active;
     st.message_busy = field != nullptr && field->dialogue_box.Active();
     st.battle_busy = ActiveSceneKind() == SceneKind::Battle;
-    m_story_audio->scenario_host.state = st;
-    m_story_audio->scenario_host.prim_emitter = &m_render_subhost->scratch.emitter;
-    m_story_audio->scenario_host.actions.clear();
+
+    auto& host = m_story_audio->scenario_host;
+    host.state = st;
+    host.prim_emitter = &m_render_subhost->scratch.emitter;
+    host.actions.clear();
+    host.leader_facing = field != nullptr ? static_cast<u8>(field->controller.Leader().facing & 7u) : 0u;
+    host.interact_pressed = (pressed_mask & sdk::kInputConfirm) != 0u;
+    host.party_setup_failed = false;
+    host.party_char_ids.clear();
+    host.leader_char_id = 0u;
+    for (usize i = 0u; i < m_roster.active_members.size(); ++i) {
+        if (const auto* ch = m_roster.Find(m_roster.active_members[i]); ch != nullptr) {
+            if (i == 0u) host.leader_char_id = ch->identity.character_id;
+            host.party_char_ids.push_back(ch->identity.character_id);
+        }
+    }
+    struct TrackedStoryItem {
+        u16 cat;
+        u16 item_id;
+        ::core::StrID key;
+    };
+    static const auto kStoryTrackedItems = []() {
+        constexpr std::array<std::pair<u16, u16>, 15u> kPairs{{
+            {story::kStoryItem.cat_item, story::kStoryItem.plate},
+            {story::kStoryItem.cat_item, story::kStoryItem.shaly_seed},
+            {story::kStoryItem.cat_item, story::kStoryItem.vinegar},
+            {story::kStoryItem.cat_item, story::kStoryItem.mackerel},
+            {story::kStoryItem.cat_item, story::kStoryItem.horseradish},
+            {story::kStoryItem.cat_item, story::kStoryItem.part_a},
+            {story::kStoryItem.cat_item, story::kStoryItem.part_b},
+            {story::kStoryItem.cat_item, story::kStoryItem.part_c},
+            {story::kStoryItem.cat_item, story::kStoryItem.part_d},
+            {story::kStoryItem.cat_item, story::kStoryItem.part_e},
+            {story::kStoryItem.cat_item, story::kStoryItem.part_f},
+            {story::kStoryItem.cat_item, story::kStoryItem.part_g},
+            {story::kStoryItem.cat_item, story::kStoryItem.part_h},
+            {story::kStoryItem.cat_vital, story::kStoryItem.vital_memo},
+            {story::kStoryItem.cat_vital, story::kStoryItem.vital_card_key_a},
+        }};
+        std::array<TrackedStoryItem, kPairs.size()> out{};
+        for (usize i = 0u; i < kPairs.size(); ++i) {
+            out[i] = {kPairs[i].first, kPairs[i].second,
+                      ::core::StrID(std::format("item.{}.{}", kPairs[i].first, kPairs[i].second))};
+        }
+        return out;
+    }();
+    host.items.clear();
+    for (const auto& entry : kStoryTrackedItems) {
+        const i64 qty = party::StackCount(m_inventory, entry.key);
+        if (qty > 0) host.SetItemCount(entry.cat, entry.item_id, static_cast<u32>(qty));
+    }
     SyncScenarioFlagsFromBank();
 }
 
@@ -260,6 +309,23 @@ void SceneHost::ApplyStoryPartySetup(u32 preset_id) {
     const i64 era_level = (m_active_scenario_id >= story::Id(story::Chapter::AdultTimeskip)) ? 18 : 1;
     if (solo_split) {
         SidelineFollowersToReserve(m_roster);
+    } else if (preset_id == story::Id(story::PartyPreset::YoungRyuTeepoRei)) {
+        AppendPartyMemberCharacter(m_roster, m_catalog_view,
+                                   CompanionJoinSpec{2u, "Rei", "rei", era_level, m_enhanced.party_limit});
+        AppendPartyMemberCharacter(m_roster, m_catalog_view,
+                                   CompanionJoinSpec{3u, "Teepo", "teepo", era_level, m_enhanced.party_limit});
+    } else if (preset_id == story::Id(story::PartyPreset::RyuNinaMomo)) {
+        AppendPartyMemberCharacter(m_roster, m_catalog_view,
+                                   CompanionJoinSpec{kCharIdNina, "Nina", "nina", era_level, m_enhanced.party_limit});
+        AppendPartyMemberCharacter(m_roster, m_catalog_view,
+                                   CompanionJoinSpec{4u, "Momo", "momo", era_level, m_enhanced.party_limit});
+    } else if (preset_id == story::Id(story::PartyPreset::WithPeco)) {
+        AppendPartyMemberCharacter(m_roster, m_catalog_view,
+                                   CompanionJoinSpec{5u, "Peco", "peco", era_level, m_enhanced.party_limit});
+    } else if (preset_id == story::Id(story::PartyPreset::WithGarr) ||
+               preset_id == story::Id(story::PartyPreset::GarrFlashback)) {
+        AppendPartyMemberCharacter(m_roster, m_catalog_view,
+                                   CompanionJoinSpec{kCharIdGarr, "Garr", "garr", era_level, m_enhanced.party_limit});
     } else if (preset_id >= 1u && preset_id < kCompanionPresets.size()) {
         const auto& p = kCompanionPresets[preset_id];
         AppendPartyMemberCharacter(m_roster, m_catalog_view,
@@ -273,6 +339,7 @@ void SceneHost::ApplyStoryPartySetup(u32 preset_id) {
     if (auto* field = std::get_if<FieldScene>(&m_scene)) {
         SyncFieldPartyForms(*field);
     }
+    m_story_audio->scenario_host.party_setup_failed = (m_roster.ActiveCount() == 0u);
 }
 
 bool SceneHost::ExecuteSingleScenarioAction(const story::ScenarioAction& act, FieldScene* field) {
@@ -307,11 +374,19 @@ bool SceneHost::ExecuteSingleScenarioAction(const story::ScenarioAction& act, Fi
         PlayAudioScoreTrack(m_services, m_content, act.param_a, true, m_active_music_track);
         return false;
     case story::ScenarioAction::Kind::PlaySe:
-        PlaySfxCue(static_cast<u8>(act.param_a & kByteMask));
+        PlaySfxCue(static_cast<u16>(act.param_a & 0xFFFFu));
         return false;
     case story::ScenarioAction::Kind::StartXa:
-        PlayAudioScoreTrack(m_services, m_content, act.param_a, false, m_active_music_track);
-        PlaySfxCue(static_cast<u8>(act.param_a & kByteMask));
+        if (m_content != nullptr && act.param_a < m_content->xa_media_ids.size() &&
+            m_content->xa_media_ids[act.param_a] != 0u && sdk::SupportsAudio(m_services) &&
+            m_services->audio->play_music != nullptr) {
+            const u64 xa_id = m_content->xa_media_ids[act.param_a];
+            (void)m_services->audio->play_music(m_services->host, xa_id, 1.0f, false);
+            m_active_music_track = xa_id;
+        } else {
+            PlayAudioScoreTrack(m_services, m_content, act.param_a, false, m_active_music_track);
+        }
+        PlaySfxCue(static_cast<u16>(act.param_a & 0xFFFFu));
         return false;
     case story::ScenarioAction::Kind::SetFlag:
         if (act.param_b != 0u)
@@ -337,6 +412,21 @@ bool SceneHost::ExecuteSingleScenarioAction(const story::ScenarioAction& act, Fi
     case story::ScenarioAction::Kind::AdvanceScenario:
         RunScenarioInit(act.param_a > 0u ? act.param_a : (m_active_scenario_id + 1u));
         return true;
+    case story::ScenarioAction::Kind::GiveItem: {
+        const auto cat = static_cast<u16>(act.param_c & 0xFFFFu);
+        const auto item_id = static_cast<u16>(act.param_a & 0xFFFFu);
+        const i64 count = static_cast<i64>(std::max<u32>(1u, act.param_b));
+        (void)party::AddStack(m_inventory, ::core::StrID(std::format("item.{}.{}", cat, item_id)), count);
+        return false;
+    }
+    case story::ScenarioAction::Kind::StartEffect:
+        story::StartPersistentSceneEffect(m_story_audio->scenario_host.effects,
+                                          static_cast<story::SceneEffectKind>(act.param_a & kByteMask),
+                                          static_cast<f32>(act.param_b), static_cast<f32>(act.param_c));
+        return false;
+    case story::ScenarioAction::Kind::StopEffects:
+        m_story_audio->scenario_host.effects.Clear();
+        return false;
     default:
         return false;
     }
@@ -366,7 +456,9 @@ void SceneHost::ExecuteScenarioActions(FieldScene* field) {
     }
     if (m_story_audio->scenario_host.actions.empty()) return;
 
-    const auto actions = m_story_audio->scenario_host.actions;
+    static thread_local std::vector<story::ScenarioAction> actions{};
+    actions.assign(m_story_audio->scenario_host.actions.begin(), m_story_audio->scenario_host.actions.end());
+    m_story_audio->scenario_host.actions.clear();
     for (const auto& act : actions) {
         if (ExecuteSingleScenarioAction(act, field)) return;
     }
@@ -382,8 +474,8 @@ void SceneHost::RunScenarioInit(u32 scenario_id) {
     m_scenario_state.step = 0u;
     m_scenario_state.sub_step = 0u;
     if (scenario_id == story::Id(story::Chapter::EndingCredits)) {
-        m_ending_credits_active = true;
-        m_ending_credits_ticks = 0u;
+        EnterEndingCredits(*this, m_services);
+        return;
     } else if (scenario_id == story::Id(story::Chapter::NewGamePlus)) {
         m_ending_credits_active = false;
         m_flags.Set(story::Id(story::Chapter::NewGamePlus));
@@ -413,6 +505,15 @@ void SceneHost::StepFieldScenarioAndArea(FieldScene& field, u32 pressed) {
         if (moved) (void)scen->Probe(m_story_audio->scenario_host, tx, tz);
         scen->Tick(m_story_audio->scenario_host);
         ExecuteScenarioActions(&field);
+        // Step persistent scene effect state machines and emit 2D orthographic FX layer data
+        // (passing nullptr avoids pushing screen-space coordinates into the 3D world mesh emitter).
+        auto& fx = m_story_audio->scenario_host.effects;
+        if (fx.AnyActive()) {
+            story::StepPersistentSceneEffects(fx, m_scenario_state.script_vars[0], nullptr);
+            for (const u32 sfx_id : fx.pending_sfx) {
+                PlaySfxCue(static_cast<u8>(sfx_id & kByteMask));
+            }
+        }
         if (!std::holds_alternative<FieldScene>(m_scene) || field.dialogue_box.Active() || m_fade.active) return;
     }
     if (const auto* area_prog = m_story_audio->areas.Find(field.area_id); area_prog != nullptr) {
@@ -434,6 +535,7 @@ void SceneHost::StepFieldScenarioAndArea(FieldScene& field, u32 pressed) {
             actx.triggered_events.reserve(kInitialTriggeredEventsReserve);
         }
         actx.triggered_events.clear();
+        actx.actions.clear();
         actx.frame_count = static_cast<u32>(m_tick_count);
         actx.player_cell_x = static_cast<i32>(std::floor(lp.x));
         actx.player_cell_y = static_cast<i32>(std::floor(lp.z));

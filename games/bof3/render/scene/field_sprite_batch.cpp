@@ -9,6 +9,9 @@
 #include <cmath>
 
 namespace bof3::scene {
+
+[[nodiscard]] bool IsChestOpened(const bof3::core::FlagBank& flags, u16 area_id, u32 placement_id) noexcept;
+
 namespace {
 
 constexpr usize kRgbaBytesPerPixel = 4u;
@@ -257,6 +260,10 @@ void BuildPlacementSprites(const sdk::HostServiceTable* services, const FieldMap
     for (usize idx = 0u; idx < area.placements.size(); ++idx) {
         const auto& p = area.placements[idx];
         if (p.model_index.has_value() || !p.Active(story, area)) continue;
+        if (field_scene != nullptr && idx < field_scene->npc_states.size() &&
+            field_scene->npc_states[idx].script_state.hidden) {
+            continue;
+        }
         Vec2 ppos{};
         bool pflip = true;
         ResolvePlacementPose(p, idx, field_scene, alpha, ppos, pflip);
@@ -264,8 +271,7 @@ void BuildPlacementSprites(const sdk::HostServiceTable* services, const FieldMap
         const sim::RenderImage* active_img = &p.image;
         const u32 packed_sprite = (area_index << kAreaModelTexShift) | (p.id & kPlacementIdLowMask);
         u64 tid = kPlacementTexBaseId + (u64{area_index} << kAreaModelTexShift) + p.id;
-        if (p.kind == PlacementKind::Chest &&
-            flags.Test(kChestFlagBase + (area_index * kChestFlagsPerArea + (p.id & kChestSlotMask))) &&
+        if (p.kind == PlacementKind::Chest && IsChestOpened(flags, static_cast<u16>(area_index), p.id) &&
             ValidImage(p.opened)) {
             active_img = &p.opened;
             tid = MakeAnimFrameTextureId(kAnimKindPlacement, packed_sprite, kAnimClipOpened, 0u, area_gen);

@@ -52,7 +52,7 @@ void SceneHost::BeginFieldWarpFade(u16 target_area, StrView target_slug, Opt<Vec
 
 void SceneHost::EnterTitle(const io::Vfs* vfs) {
     m_runtime.Memory().ResetScene(true);
-    (void)ResetSceneStack(MakeTitleSceneNode());
+    (void)ResetSceneStack(MakeTitleSceneNode(m_services));
     if (auto* title = std::get_if<TitleScene>(&m_scene)) {
         title->overlay.Reset(m_hero_name, vfs, &m_story_audio->spu_synth);
         title->config.window_style = m_window_style;
@@ -126,10 +126,13 @@ void SceneHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
 
 void SceneHost::ApplyMenuConfig(const menu::CampMenuConfig& cfg, battle::FormationId formation) noexcept {
     m_window_style = cfg.window_skin;
+    m_window_clut = cfg.window_clut;
     m_message_speed = cfg.message_speed;
     m_mono_sound = !cfg.stereo;
     m_cursor_memory = cfg.cursor_memory;
     m_vibration = cfg.vibration;
+    m_autorun = cfg.auto_run;
+    m_controller_preset = cfg.controller_preset;
     m_battle_formation = formation;
     SyncAudioMix();
 }
@@ -179,10 +182,13 @@ void SceneHost::EnterMenu(menu::CampMenuTab tab, bool in_dungeon) {
     MenuScene menu_scene{};
     menu_scene.in_dungeon = in_dungeon;
     menu_scene.config.window_skin = m_window_style;
+    menu_scene.config.window_clut = m_window_clut;
     menu_scene.config.message_speed = m_message_speed;
     menu_scene.config.stereo = !m_mono_sound;
     menu_scene.config.cursor_memory = m_cursor_memory;
     menu_scene.config.vibration = m_vibration;
+    menu_scene.config.auto_run = m_autorun;
+    menu_scene.config.controller_preset = m_controller_preset;
     menu_scene.camp_menu.SetFormation(m_battle_formation);
     menu_scene.camp_menu.Open(tab);
     if (m_cursor_memory) menu_scene.camp_menu.RestoreCursorMemory(m_camp_cursor_memory);
@@ -196,8 +202,10 @@ void SceneHost::EnterMenu(menu::CampMenuTab tab, bool in_dungeon) {
 
 void SceneHost::EnterInn(const menu::InnOffer& offer) {
     CaptureReturnLocation();
+    menu::InnOffer resolved = offer;
+    resolved.offer_save = true;
     InnScene inn{};
-    inn.controller.Open(offer);
+    inn.controller.Open(resolved);
     if (ActiveSceneKind() == SceneKind::Inn) {
         (void)ReplaceScene(MakeInnSceneNode(std::move(inn)));
     } else {

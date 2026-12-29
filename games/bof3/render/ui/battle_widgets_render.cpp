@@ -8,9 +8,14 @@
 #include <cmath>
 
 namespace bof3::ui {
+
+[[nodiscard]] bool ShouldRenderNativeUiScreen(::core::u32 screen_bit) noexcept;
+
 namespace {
 
 using namespace ::core;
+
+constexpr u32 kUiScreenBitBattleHud = 1u << 1u;
 
 constexpr f32 kQuarterTurnRad = math::kPi * 0.5f;
 constexpr f32 kSelectedScale = 1.18f;
@@ -161,6 +166,7 @@ void RenderBattleSubmenuWindow(const RetailUiPresenter& presenter, UiDrawBatch& 
 
 void RenderCommandRing(const battle::CommandRing& ring, const RetailUiPresenter& presenter, UiDrawBatch& out,
                        f32 center_lx, f32 center_ly, WindowSkin skin, u32 tick, u32 viewport_w, u32 viewport_h) {
+    if (!ShouldRenderNativeUiScreen(kUiScreenBitBattleHud)) return;
     constexpr f32 kRingRadiusPx = 28.0f;
     constexpr f32 kBaseIconPx = 24.0f;
     constexpr f32 kTargetCursorOffsetX = 24.0f;
@@ -223,6 +229,7 @@ void RenderCommandRing(const battle::CommandRing& ring, const RetailUiPresenter&
 
 void RenderBattleHud(const RetailUiPresenter& presenter, UiDrawBatch& out, const battle::BattleHudView& hud,
                      WindowSkin skin, u32 tick, u32 viewport_w, u32 viewport_h) {
+    if (!ShouldRenderNativeUiScreen(kUiScreenBitBattleHud)) return;
     constexpr f32 kCardW = 92.0f;
     constexpr f32 kCardH = 24.0f;
     constexpr f32 kCardGap = 4.0f;

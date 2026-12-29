@@ -1,9 +1,12 @@
 #include <bof3/systems/core/dispatch_table.hpp>
+#include <bof3/systems/core/psx_prim_emitter.hpp>
 #include <bof3/systems/field/fishing_controller.hpp>
+#include <bof3/systems/field/shop_controller.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 
 namespace bof3::field {
 namespace {
@@ -259,10 +262,34 @@ void FishingController::StepUnderwater(const FishingInput& input, f32 dt, sim::E
 
     if (input.tech_button > 0u) (void)TriggerTech(input.tech_button);
     const auto* lure = FindLure(m_selected_lure_id);
+    const u32 family = lure != nullptr ? (lure->family % 4u) : 1u;
     const f32 sink = lure != nullptr ? lure->sink_rate : kDefaultSinkRate;
-    m_lure_depth = std::clamp(m_lure_depth + (sink * kSinkScale + input.axis_y * kDepthAxisScale) * dt, kMinLureDepth,
-                              kMaxLureDepth);
-    if ((input.held_mask & sdk::kInputConfirm) != 0u) {
+    const bool reeling = (input.held_mask & sdk::kInputConfirm) != 0u;
+
+    // Retail 4-family lure depth physics:
+    // 0 = Floater (buoyant toward surface), 1 = Spinner (mid-water, rises on reel),
+    // 2 = Minnow (dives on reel, floats when paused), 3 = Sinker (fast bottom sink).
+    constexpr f32 kFloaterTargetDepth = 0.15f;
+    constexpr f32 kFloaterRiseRate = 0.22f;
+    constexpr f32 kSpinnerTargetDepth = 0.45f;
+    constexpr f32 kSpinnerReelRise = 0.14f;
+    constexpr f32 kMinnowDiveRate = 0.35f;
+    constexpr f32 kMinnowFloatRate = 0.12f;
+    constexpr f32 kSinkerGravityScale = 0.55f;
+    f32 vertical_vel = sink * kSinkScale;
+    if (family == 0u) {
+        vertical_vel = m_lure_depth > kFloaterTargetDepth ? -kFloaterRiseRate : 0.0f;
+    } else if (family == 1u) {
+        vertical_vel = reeling ? -kSpinnerReelRise : (m_lure_depth < kSpinnerTargetDepth ? sink * kSinkScale : 0.0f);
+    } else if (family == 2u) {
+        vertical_vel = reeling ? kMinnowDiveRate : -kMinnowFloatRate;
+    } else {
+        vertical_vel = sink * kSinkerGravityScale;
+    }
+
+    m_lure_depth =
+        std::clamp(m_lure_depth + (vertical_vel + input.axis_y * kDepthAxisScale) * dt, kMinLureDepth, kMaxLureDepth);
+    if (reeling) {
         m_lure_x = std::max(kMinRecallX, m_lure_x - kReelRetrieveRate * dt);
     }
     if (m_lure_x <= kRecallThresholdX) {
@@ -289,7 +316,7 @@ void FishingController::StepUnderwater(const FishingInput& input, f32 dt, sim::E
     }
 }
 
-void FishingController::CompleteCatch(sim::EventBus* events) {
+void FishingController::CompleteCatch(sim::EventBus* events, party::Inventory* inventory) {
     if (!m_has_hooked || m_hooked_index >= m_active_fish.size()) {
         m_phase = FishingPhase::CastRadar;
         return;
@@ -309,8 +336,14 @@ void FishingController::CompleteCatch(sim::EventBus* events) {
     }
 
     GrantFish(fish.fish_id, 1u);
+    const u32 earned_coins = std::max(1u, pts / kPointsPerCoin);
+    if (inventory != nullptr) {
+        (void)party::AddStack(*inventory, menu::ShopController::ItemStackId(0u, fish.fish_id), 1);
+        (void)party::AddStack(*inventory, menu::ShopController::ItemStackId(0u, kManilloCoinItemId),
+                              static_cast<i64>(earned_coins));
+    }
     m_total_points += pts;
-    m_coins += std::max(1u, pts / kPointsPerCoin);
+    m_coins += earned_coins;
     m_last_catch = CatchRecord{
         .fish_id = fish.fish_id,
         .size_cm = fish.size_cm,
@@ -336,7 +369,8 @@ void FishingController::FailCatch(bool snapped) {
     m_phase = FishingPhase::CastRadar;
 }
 
-bool FishingController::ReelStep(f32 dt, bool fast_reel, bool release_slack, sim::EventBus* events) {
+bool FishingController::ReelStep(f32 dt, bool fast_reel, bool release_slack, sim::EventBus* events,
+                                 party::Inventory* inventory) {
     if (m_phase != FishingPhase::HookedReel || !m_has_hooked || m_hooked_index >= m_active_fish.size()) return false;
 
     const auto& fish = m_active_fish[m_hooked_index];
@@ -376,13 +410,67 @@ bool FishingController::ReelStep(f32 dt, bool fast_reel, bool release_slack, sim
     m_lure_x = std::clamp(m_hooked_distance_m / kMaxRodRangeMeters, 0.0f, kMaxLureClampX);
 
     if (m_hooked_distance_m <= kLandDistanceMeters) {
-        CompleteCatch(events);
+        CompleteCatch(events, inventory);
         return true;
     }
     return true;
 }
 
+void FishingController::StepTackleSelectInput(const FishingInput& input) {
+    if (!m_rods.empty() && ((input.pressed_mask & (sdk::kInputLeft | sdk::kInputRight)) != 0u)) {
+        usize idx = 0u;
+        for (usize i = 0u; i < m_rods.size(); ++i) {
+            if (m_rods[i].id == m_selected_rod_id) {
+                idx = i;
+                break;
+            }
+        }
+        const usize n = m_rods.size();
+        idx = (input.pressed_mask & sdk::kInputLeft) != 0u ? ((idx + n - 1u) % n) : ((idx + 1u) % n);
+        m_selected_rod_id = m_rods[idx].id;
+    }
+    if (!m_lures.empty() && ((input.pressed_mask & (sdk::kInputUp | sdk::kInputDown)) != 0u)) {
+        usize idx = 0u;
+        for (usize i = 0u; i < m_lures.size(); ++i) {
+            if (m_lures[i].id == m_selected_lure_id) {
+                idx = i;
+                break;
+            }
+        }
+        const usize n = m_lures.size();
+        idx = (input.pressed_mask & sdk::kInputUp) != 0u ? ((idx + n - 1u) % n) : ((idx + 1u) % n);
+        m_selected_lure_id = m_lures[idx].id;
+    }
+    if ((input.pressed_mask & sdk::kInputConfirm) != 0u) {
+        (void)SelectTackle(m_selected_rod_id, m_selected_lure_id);
+    }
+}
+
+void FishingController::StepManilloInput(const FishingInput& input, party::Inventory* inventory) {
+    if ((input.pressed_mask & sdk::kInputCancel) != 0u) {
+        CloseManilloShop();
+        return;
+    }
+    if ((input.pressed_mask & sdk::kInputAuxNorth) != 0u) {
+        m_manillo_coin_mode = !m_manillo_coin_mode;
+        return;
+    }
+    const auto trade_ids = ActiveSpotTradeIds();
+    if (trade_ids.empty()) return;
+    const usize count = trade_ids.size();
+    if (m_manillo_cursor >= count) m_manillo_cursor = count - 1u;
+    if ((input.pressed_mask & sdk::kInputUp) != 0u) m_manillo_cursor = (m_manillo_cursor + count - 1u) % count;
+    if ((input.pressed_mask & sdk::kInputDown) != 0u) m_manillo_cursor = (m_manillo_cursor + 1u) % count;
+    if ((input.pressed_mask & sdk::kInputConfirm) != 0u) {
+        (void)PurchaseManilloTrade(trade_ids[m_manillo_cursor], inventory, m_manillo_coin_mode);
+    }
+}
+
 void FishingController::Step(const FishingInput& input, f32 dt, sim::EventBus* events) {
+    Step(input, dt, events, nullptr);
+}
+
+void FishingController::Step(const FishingInput& input, f32 dt, sim::EventBus* events, party::Inventory* inventory) {
     if (input.open_manillo_shop) {
         OpenManilloShop();
         return;
@@ -392,6 +480,7 @@ void FishingController::Step(const FishingInput& input, f32 dt, sim::EventBus* e
         const FishingInput* input = nullptr;
         f32 dt = 0.0f;
         sim::EventBus* events = nullptr;
+        party::Inventory* inventory = nullptr;
         bool confirmed = false;
         bool canceled = false;
     };
@@ -400,9 +489,7 @@ void FishingController::Step(const FishingInput& input, f32 dt, sim::EventBus* e
         [](PhaseStepCtx& c) {
             if (c.confirmed) (void)c.self->EnterSpot(c.self->m_active_spot);
         },
-        [](PhaseStepCtx& c) {
-            if (c.confirmed) (void)c.self->SelectTackle(c.self->m_selected_rod_id, c.self->m_selected_lure_id);
-        },
+        [](PhaseStepCtx& c) { c.self->StepTackleSelectInput(*c.input); },
         [](PhaseStepCtx& c) {
             c.self->m_cast_aim_deg =
                 std::clamp(c.self->m_cast_aim_deg + c.input->axis_x * kAimSpeedDeg * c.dt, -kMaxAimDeg, kMaxAimDeg);
@@ -415,20 +502,19 @@ void FishingController::Step(const FishingInput& input, f32 dt, sim::EventBus* e
         [](PhaseStepCtx& c) { c.self->StepUnderwater(*c.input, c.dt, c.events); },
         [](PhaseStepCtx& c) {
             (void)c.self->ReelStep(c.dt, (c.input->held_mask & sdk::kInputConfirm) != 0u,
-                                   (c.input->held_mask & sdk::kInputCancel) != 0u, c.events);
+                                   (c.input->held_mask & sdk::kInputCancel) != 0u, c.events, c.inventory);
         },
         [](PhaseStepCtx& c) {
             if (c.confirmed || c.canceled) c.self->DismissCatchCard();
         },
-        [](PhaseStepCtx& c) {
-            if (c.canceled) c.self->CloseManilloShop();
-        },
+        [](PhaseStepCtx& c) { c.self->StepManilloInput(*c.input, c.inventory); },
     }};
     PhaseStepCtx ctx{
         .self = this,
         .input = &input,
         .dt = dt,
         .events = events,
+        .inventory = inventory,
         .confirmed = (input.pressed_mask & sdk::kInputConfirm) != 0u,
         .canceled = (input.pressed_mask & sdk::kInputCancel) != 0u,
     };
@@ -441,6 +527,203 @@ void FishingController::CloseManilloShop() noexcept {
 
 void FishingController::DismissCatchCard() noexcept {
     if (m_phase == FishingPhase::CatchCard) m_phase = FishingPhase::CastRadar;
+}
+
+// --- Interactive ShisuScene (retail shisu_screen.c / AREA130) ---
+
+u32 ShisuScene::ComputeToppingSize(u32 mackerel_best_cm) noexcept {
+    if (mackerel_best_cm < 0x26u) return 9u;
+    if (mackerel_best_cm < 0x28u) return 10u;
+    if (mackerel_best_cm < 0x2Du) return 11u;
+    if (mackerel_best_cm < 0x32u) return 12u;
+    if (mackerel_best_cm < 0x3Cu) return 13u;
+    if (mackerel_best_cm < 0x41u) return 14u;
+    if (mackerel_best_cm < 0x44u) return 15u;
+    return 16u;
+}
+
+u32 ShisuScene::ScoreRetailDish(u32 topping_size, const std::array<u8, kIngredientCount>& used, u8 rounds) noexcept {
+    auto ratio_score = [](i32 num, i32 den) noexcept -> i32 {
+        if (den <= 0) return 0;
+        const i32 s = (den - num > 0) ? (num * 100 / den) : (200 - num * 100 / den);
+        return std::max(0, s);
+    };
+    const i32 topping_score =
+        ratio_score((static_cast<i32>(used[1]) - static_cast<i32>(rounds)) * 5, static_cast<i32>(topping_size) * 4);
+    const i32 seasoning_score = ratio_score(static_cast<i32>(used[2]) * 4, static_cast<i32>(used[1]));
+    const i32 round_score = std::max(0, (2 - static_cast<i32>(rounds) > 0) ? (static_cast<i32>(rounds) * 25 + 50)
+                                                                           : (150 - static_cast<i32>(rounds) * 25));
+    const i32 balance_score =
+        ratio_score(static_cast<i32>(used[1]) - static_cast<i32>(rounds) + static_cast<i32>(used[3]),
+                    static_cast<i32>(topping_size) + static_cast<i32>(used[2]));
+    const i32 total = (static_cast<i32>(topping_size) * 10 * topping_score +
+                       static_cast<i32>(used[1]) * ((seasoning_score * round_score) / 100) + balance_score * 16) /
+                      100;
+    return total > 0 ? static_cast<u32>(total) : 0u;
+}
+
+u8 ShisuScene::RankFromScore(u32 score) noexcept {
+    if (score < 0x5Au) return 0u;
+    if (score < 0x78u) return 1u;
+    if (score < 0x96u) return 2u;
+    if (score < 0xAAu) return 3u;
+    if (score < 0xB4u) return 4u;
+    return 5u;
+}
+
+void ShisuScene::Begin(const party::Inventory& inventory, u32 mackerel_best_cm) noexcept {
+    m_active = true;
+    m_focus = ShisuMenuFocus::Command;
+    m_command_cursor = 0u;
+    m_ingredient_cursor = 0u;
+    m_rounds = 0u;
+    m_spin_frame = 0u;
+    m_used.fill(0u);
+    m_result = {};
+    m_topping_size = ComputeToppingSize(mackerel_best_cm);
+    for (usize i = 0u; i < kIngredientCount; ++i) {
+        const i64 count = party::StackCount(inventory, menu::ShopController::ItemStackId(0u, kRetailIngredientIds[i]));
+        m_held[i] = static_cast<u8>(std::clamp<i64>(count, 0, 99));
+    }
+    m_status = "Shisu: Pick ingredients or Mix!";
+}
+
+namespace {
+
+void StepShisuIngredientMenu(u32 repeated, u32 pressed, u8& cursor, ShisuMenuFocus& focus, std::array<u8, 4>& held,
+                             std::array<u8, 4>& used, Str& status, u8 max_seasoning) {
+    constexpr usize kCount = 4u;
+    if ((repeated & sdk::kInputUp) != 0u) {
+        if (cursor == 0u)
+            focus = ShisuMenuFocus::Command;
+        else
+            --cursor;
+        return;
+    }
+    if ((repeated & sdk::kInputDown) != 0u) {
+        if (cursor + 1u >= kCount)
+            focus = ShisuMenuFocus::Command;
+        else
+            ++cursor;
+        return;
+    }
+    if ((pressed & sdk::kInputCancel) != 0u) {
+        focus = ShisuMenuFocus::Command;
+        return;
+    }
+    if ((pressed & sdk::kInputConfirm) == 0u) return;
+    const usize idx = std::min<usize>(cursor, kCount - 1u);
+    if (idx == 2u && used[1] == 0u) {
+        status = "Add Shaly Seed before Vinegar!";
+    } else if (idx == 3u && used[0] == 0u) {
+        status = "Add Mackerel before Horseradish!";
+    } else {
+        const u8 cap = idx == 0u ? 1u : max_seasoning;
+        if (held[idx] == 0u) {
+            status = "None left!";
+        } else if (used[idx] >= cap) {
+            status = "Cannot add any more of that!";
+        } else {
+            ++used[idx];
+            --held[idx];
+            status = "Added ingredient.";
+        }
+    }
+}
+
+} // namespace
+
+ShisuResult ShisuScene::Tick(u32 repeated, u32 pressed, party::Inventory& inventory) {
+    if (!m_active) return m_result;
+    ++m_spin_frame;
+
+    auto finish_cooking = [&]() {
+        m_focus = ShisuMenuFocus::Finished;
+        m_active = false;
+        m_result.completed = true;
+        m_result.mix_rounds = m_rounds;
+        if (m_rounds > 0u) {
+            for (usize i = 0u; i < kIngredientCount; ++i) {
+                if (m_used[i] > 0u) {
+                    (void)party::RemoveStack(inventory, menu::ShopController::ItemStackId(0u, kRetailIngredientIds[i]),
+                                             static_cast<i64>(m_used[i]));
+                }
+            }
+            m_result.dish_score = ScoreRetailDish(m_topping_size, m_used, m_rounds);
+            m_result.passed = m_result.dish_score >= kPassScoreThreshold;
+            m_result.dish_rank = m_result.passed ? RankFromScore(m_result.dish_score) : 0u;
+            m_status = m_result.passed
+                           ? std::format("Shisu complete! Score {} (Rank {}).", m_result.dish_score, m_result.dish_rank)
+                           : std::format("Shisu failed (Score {}).", m_result.dish_score);
+        } else {
+            m_result.passed = false;
+            m_result.dish_score = 0u;
+            m_result.dish_rank = 0u;
+            m_status = "Left the Shisu kitchen.";
+        }
+    };
+
+    if (m_focus == ShisuMenuFocus::Command) {
+        if ((repeated & (sdk::kInputLeft | sdk::kInputRight)) != 0u) {
+            m_command_cursor ^= 1u;
+            m_status = m_command_cursor == 0u ? "Command: Mix" : "Command: Serve / Leave";
+        } else if ((repeated & (sdk::kInputUp | sdk::kInputDown)) != 0u) {
+            m_focus = ShisuMenuFocus::Ingredients;
+            m_ingredient_cursor = (repeated & sdk::kInputUp) != 0u ? static_cast<u8>(kIngredientCount - 1u) : 0u;
+        } else if ((pressed & sdk::kInputCancel) != 0u ||
+                   ((pressed & sdk::kInputConfirm) != 0u && m_command_cursor != 0u)) {
+            finish_cooking();
+        } else if ((pressed & sdk::kInputConfirm) != 0u) {
+            if (m_rounds >= kMaxMixRounds) {
+                m_status = "Cannot mix any more!";
+            } else if (m_rounds == 0u && (m_used[0] == 0u || m_used[1] == 0u)) {
+                m_status = "Need Mackerel and Shaly Seed first!";
+            } else {
+                ++m_rounds;
+                m_status = std::format("Mixed Shisu (round {}).", m_rounds);
+            }
+        }
+        return m_result;
+    }
+
+    if (m_focus == ShisuMenuFocus::Ingredients) {
+        StepShisuIngredientMenu(repeated, pressed, m_ingredient_cursor, m_focus, m_held, m_used, m_status,
+                                kMaxSeasoningCount);
+    }
+    return m_result;
+}
+
+void ShisuScene::Render(story::PsxPrimEmitter& emitter) const {
+    if (m_rounds == 0u) return;
+    constexpr f32 kRingCx = 160.0f;
+    constexpr f32 kRingCy = 120.0f;
+    constexpr f32 kRingSize = 18.0f;
+    const f32 angle = static_cast<f32>(m_spin_frame & 0x3Fu) * (6.2831853f / 64.0f);
+    const f32 ox = std::cos(angle) * 6.0f;
+    const f32 oy = std::sin(angle) * 4.0f;
+    const std::array<story::PsxVertex, 4> verts{{
+        {.position = {kRingCx + ox - kRingSize, kRingCy + oy - kRingSize, 0.0f},
+         .uv = {},
+         .r = 255u,
+         .g = 224u,
+         .b = 128u},
+        {.position = {kRingCx + ox + kRingSize, kRingCy + oy - kRingSize, 0.0f},
+         .uv = {},
+         .r = 255u,
+         .g = 224u,
+         .b = 128u},
+        {.position = {kRingCx + ox - kRingSize, kRingCy + oy + kRingSize, 0.0f},
+         .uv = {},
+         .r = 255u,
+         .g = 224u,
+         .b = 128u},
+        {.position = {kRingCx + ox + kRingSize, kRingCy + oy + kRingSize, 0.0f},
+         .uv = {},
+         .r = 255u,
+         .g = 224u,
+         .b = 128u},
+    }};
+    emitter.EmitPolyG4(verts, 0, 2u, true, story::PsxAbrMode::Additive);
 }
 
 } // namespace bof3::field

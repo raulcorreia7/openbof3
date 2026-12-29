@@ -63,28 +63,60 @@ constexpr u8 kRingCyan = 0xD0u;
     return {.screen_x = sx, .screen_y = screen_y, .visible = true};
 }
 
-void EmitStarQuad(PsxPrimEmitter* emitter, const DesertStarPoint& pt) {
+void EmitStarQuad(PsxPrimEmitter* emitter, const DesertStarPoint& pt, u8 r = kStarRed, u8 g = kStarGreen,
+                  u8 b = kStarBlue) {
     if (emitter == nullptr || !pt.visible) {
         return;
     }
     const f32 x = static_cast<f32>(pt.screen_x);
     const f32 y = static_cast<f32>(pt.screen_y);
     const std::array<PsxVertex, kPsxQuadVertexCount> quad{{
-        {.position = {x, y, 0.0f}, .r = kStarRed, .g = kStarGreen, .b = kStarBlue},
-        {.position = {x + kStarQuadSize, y, 0.0f}, .r = kStarRed, .g = kStarGreen, .b = kStarBlue},
-        {.position = {x, y + kStarQuadSize, 0.0f}, .r = kStarRed, .g = kStarGreen, .b = kStarBlue},
-        {.position = {x + kStarQuadSize, y + kStarQuadSize, 0.0f}, .r = kStarRed, .g = kStarGreen, .b = kStarBlue},
+        {.position = {x, y, 0.0f}, .r = r, .g = g, .b = b},
+        {.position = {x + kStarQuadSize, y, 0.0f}, .r = r, .g = g, .b = b},
+        {.position = {x, y + kStarQuadSize, 0.0f}, .r = r, .g = g, .b = b},
+        {.position = {x + kStarQuadSize, y + kStarQuadSize, 0.0f}, .r = r, .g = g, .b = b},
     }};
     emitter->EmitPolyG4(quad, kOverlayOtZSky, kOverlayLayerFx, true, PsxAbrMode::Additive, true);
+
+    // Retail Area_DesertMapSkyDrawTwinkle: soft halo arms around primary compass stars.
+    constexpr f32 kTwinkleSize = 2.0f;
+    const u8 hr = static_cast<u8>(r >> 2u);
+    const u8 hg = static_cast<u8>(g >> 2u);
+    const u8 hb = static_cast<u8>(b >> 2u);
+    const std::array<PsxVertex, kPsxQuadVertexCount> halo{{
+        {.position = {x - kTwinkleSize, y + 1.0f, 0.0f}, .r = hr, .g = hg, .b = hb},
+        {.position = {x + kStarQuadSize + kTwinkleSize, y + 1.0f, 0.0f}, .r = hr, .g = hg, .b = hb},
+        {.position = {x - kTwinkleSize, y + kStarQuadSize - 1.0f, 0.0f}, .r = hr, .g = hg, .b = hb},
+        {.position = {x + kStarQuadSize + kTwinkleSize, y + kStarQuadSize - 1.0f, 0.0f}, .r = hr, .g = hg, .b = hb},
+    }};
+    emitter->EmitPolyG4(halo, kOverlayOtZSky, kOverlayLayerFx, true, PsxAbrMode::Additive, true);
 }
 
 } // namespace
 
 void EmitDesertCompassOverlay(const DesertNavState& nav, PsxPrimEmitter* emitter) {
     const DesertStarCompass compass = ComputeDesertCompass(nav);
-    EmitStarQuad(emitter, compass.north_star);
-    EmitStarQuad(emitter, compass.evening_star);
-    EmitStarQuad(emitter, compass.fake_star);
+    // Retail area189_13.c star tints: North Star (warm red-gold), Evening Star (amber),
+    // Fake Star (pale white), and 3-star Oasis constellation (cool blue).
+    constexpr u8 kNorthR = 0xFFu;
+    constexpr u8 kNorthG = 0x78u;
+    constexpr u8 kNorthB = 0x60u;
+    constexpr u8 kOasisR = 0x60u;
+    constexpr u8 kOasisG = 0x88u;
+    constexpr u8 kOasisB = 0xFFu;
+    EmitStarQuad(emitter, compass.north_star, kNorthR, kNorthG, kNorthB);
+    EmitStarQuad(emitter, compass.evening_star, kStarRed, kStarGreen, kStarBlue);
+    EmitStarQuad(emitter, compass.fake_star, kStarRed, kStarRed, kStarRed);
+    if (compass.oasis_glow.visible) {
+        constexpr i32 kConstellationStepX = -10;
+        constexpr i32 kConstellationStepY = 8;
+        for (i32 i = 0; i < 3; ++i) {
+            DesertStarPoint star = compass.oasis_glow;
+            star.screen_x += i * kConstellationStepX;
+            star.screen_y += i * kConstellationStepY;
+            EmitStarQuad(emitter, star, kOasisR, kOasisG, kOasisB);
+        }
+    }
 }
 
 void ShisuAddIngredient(ShisuCookingState& state, ShisuIngredient ingredient) noexcept {

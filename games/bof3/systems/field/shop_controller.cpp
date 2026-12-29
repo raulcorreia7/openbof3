@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <array>
+#include <charconv>
+#include <cmath>
 #include <format>
 
 namespace bof3::menu {
@@ -19,7 +21,18 @@ constexpr u32 kCategoryAccessory = 3u;
 constexpr u32 kCategoryConsumable = 0u;
 constexpr u32 kFishingGearFirstId = 28u;
 constexpr u32 kFishingGearLastId = 55u;
-constexpr usize kShopModeCount = 6u;
+constexpr u32 kFirstFishId = 56u;
+constexpr usize kFishKeyPrefixLen = 5u;
+constexpr usize kShopModeCount = 10u;
+constexpr u8 kMaxElementalResistRank = 7u;
+constexpr StrView kInocModNamespace = "bof3";
+constexpr StrView kInocModKey = "inoculations";
+
+[[nodiscard]] u32 ParseU32(StrView text, u32 fallback) noexcept {
+    u32 out = fallback;
+    const auto res = std::from_chars(text.data(), text.data() + text.size(), out);
+    return res.ec == std::errc{} ? out : fallback;
+}
 
 [[nodiscard]] bool IsFishingGearItem(const Item& item) noexcept {
     return item.category == kCategoryAccessory && item.id >= kFishingGearFirstId && item.id <= kFishingGearLastId;
@@ -48,11 +61,17 @@ constexpr usize kShopModeCount = 6u;
     return true;
 }
 
-[[nodiscard]] i64 ComputeUnitPrice(const Item& item, ShopSide side, const ShopConfig& cfg) noexcept {
+[[nodiscard]] i64 ComputeUnitPrice(const Item& item, ShopSide side, const ShopConfig& cfg,
+                                   const party::Inventory* inventory = nullptr) noexcept {
     const ShopPrices pricing{};
     const i64 base = std::max<i64>(1, static_cast<i64>(item.price));
     if (side == ShopSide::Buy) {
-        const u32 pct = pricing.percent(cfg.discounts);
+        ShopDiscounts discounts = cfg.discounts;
+        if (inventory != nullptr && discounts.accepts_flier &&
+            party::HasVitalItem(*inventory, party::VitalItemId::Flier)) {
+            discounts.flier = true;
+        }
+        const u32 pct = pricing.percent(discounts);
         return std::max<i64>(1, pricing.buy(base, pct));
     }
     return std::max<i64>(1, pricing.sell(base, item.category, item.id, cfg.antique_buyer));
@@ -61,8 +80,64 @@ constexpr usize kShopModeCount = 6u;
 } // namespace
 
 core::StrID ShopController::ItemStackId(u32 category, u32 item_id) {
-    const Str key = std::format("item.{}.{}", category, item_id);
-    return core::StrID(key);
+    return party::MakeItemStackId(category, item_id);
+}
+
+usize ShopController::InoculationResistSlot(InoculationType type) noexcept {
+    constexpr std::array<usize, static_cast<usize>(InoculationType::Count)> kSlots{{0u, 1u, 2u, 3u, 4u, 6u, 7u, 8u}};
+    const auto idx = static_cast<usize>(type);
+    return idx < kSlots.size() ? kSlots[idx] : 0u;
+}
+
+StrView ShopController::InoculationName(InoculationType type) noexcept {
+    constexpr std::array<StrView, static_cast<usize>(InoculationType::Count)> kNames{
+        {"Fire", "Frost", "Electric", "Earth", "Wind", "Psionic", "Status", "Death"}};
+    const auto idx = static_cast<usize>(type);
+    return idx < kNames.size() ? kNames[idx] : "Fire";
+}
+
+i64 ShopController::InoculationCost(const party::Character& ch) noexcept {
+    const i64 lvl = std::max<i64>(1, ch.progression.level > 0 ? ch.progression.level : ch.stats.level);
+    return lvl * kInoculationCostPerLevel;
+}
+
+u8 ShopController::GetCharacterInoculation(const party::Character& ch) noexcept {
+    if (const auto* val = ch.mod_data.Find(kInocModNamespace, kInocModKey)) {
+        if (const auto* mask = std::get_if<i64>(val)) {
+            return static_cast<u8>(*mask & 0xFF);
+        }
+    }
+    return 0u;
+}
+
+bool ShopController::ApplyInoculation(party::Character& ch, InoculationType type, party::Inventory& inventory) {
+    const auto bit_idx = static_cast<u8>(type);
+    if (bit_idx >= static_cast<u8>(InoculationType::Count)) return false;
+    if (GetCharacterInoculation(ch) != 0u) return false;
+    const i64 cost = InoculationCost(ch);
+    if (inventory.currency < cost) return false;
+    inventory.currency -= cost;
+    const u8 mask = static_cast<u8>(1u << bit_idx);
+    ch.mod_data.SetInt(kInocModNamespace, kInocModKey, static_cast<i64>(mask));
+    const usize slot = InoculationResistSlot(type);
+    const u32 boosted = std::min<u32>(kMaxElementalResistRank,
+                                      static_cast<u32>(ch.affinity.resistance[slot]) + kInoculationResistBonus);
+    ch.affinity.resistance[slot] = static_cast<u8>(boosted);
+    return true;
+}
+
+bool ShopController::ClearInoculation(party::Character& ch) noexcept {
+    const u8 mask = GetCharacterInoculation(ch);
+    if (mask == 0u) return false;
+    for (u8 i = 0u; i < static_cast<u8>(InoculationType::Count); ++i) {
+        if ((mask & static_cast<u8>(1u << i)) == 0u) continue;
+        const usize slot = InoculationResistSlot(static_cast<InoculationType>(i));
+        const u8 cur = ch.affinity.resistance[slot];
+        ch.affinity.resistance[slot] =
+            cur > kInoculationResistBonus ? static_cast<u8>(cur - kInoculationResistBonus) : 0u;
+    }
+    (void)ch.mod_data.Erase(kInocModNamespace, kInocModKey);
+    return true;
 }
 
 void ShopController::Open(u32 store_index, const GameContent& content, const ShopConfig& config, sim::EventBus* bus,
@@ -70,18 +145,58 @@ void ShopController::Open(u32 store_index, const GameContent& content, const Sho
     m_store_index = store_index;
     m_config = config;
     if (catalog != nullptr) m_catalog = catalog;
-    m_mode = ShopMode::Root;
     m_tab = ShopTab::All;
     m_side = ShopSide::Buy;
     m_root_row = 0u;
     m_row = 0u;
     m_quantity = 1u;
     m_confirm_yes = true;
-    m_status = "Welcome! How can I help you?";
-    RebuildBuyListings(content);
+    m_equip_prompt_open = false;
+    m_equip_member_idx = 0u;
+    if (config.inoculation_clinic) {
+        m_mode = ShopMode::InoculationMember;
+        m_inoc_member_idx = 0u;
+        m_inoc_type = InoculationType::Fire;
+        m_status = "Choose a member for Inoculation.";
+    } else if (config.manillo_barter) {
+        m_mode = ShopMode::ManilloBarter;
+        RebuildManilloOffers(content);
+        m_status = "Manillo: Trade fish for rare goods!";
+    } else {
+        m_mode = ShopMode::Root;
+        m_status = "Welcome! How can I help you?";
+        RebuildBuyListings(content);
+    }
     if (bus != nullptr) {
         bus->Trigger<ShopOpened>(ShopOpened{store_index});
     }
+}
+
+void ShopController::OpenManilloBarter(u32 spot_index, const GameContent& content, const core::CatalogView* catalog,
+                                       sim::EventBus* bus) {
+    ShopConfig cfg{};
+    cfg.manillo_barter = true;
+    cfg.manillo_spot_index = spot_index;
+    cfg.offers_equip_on_buy = true;
+    Open(spot_index, content, cfg, bus, catalog);
+}
+
+void ShopController::OpenInoculation(sim::EventBus* bus) {
+    m_config = ShopConfig{.inoculation_clinic = true};
+    m_mode = ShopMode::InoculationMember;
+    m_inoc_member_idx = 0u;
+    m_inoc_type = InoculationType::Fire;
+    m_confirm_yes = true;
+    m_equip_prompt_open = false;
+    m_status = "Choose a member for Inoculation.";
+    if (bus != nullptr) {
+        bus->Trigger<ShopOpened>(ShopOpened{0u});
+    }
+}
+
+void ShopController::SetManilloOffers(Span<const ShopManilloOffer> offers) {
+    m_manillo_offers.assign(offers.begin(), offers.end());
+    m_row = 0u;
 }
 
 void ShopController::Close() noexcept {
@@ -89,6 +204,7 @@ void ShopController::Close() noexcept {
     m_equip_prompt_open = false;
     m_equip_prompt_yes = true;
     m_listings.clear();
+    m_manillo_offers.clear();
 }
 
 u32 ShopController::MaxQuantityForSelection(const party::Inventory& inventory) const noexcept {
@@ -166,12 +282,101 @@ void ShopController::RebuildSellListings(const GameContent& content, const party
     }
 }
 
+void ShopController::RebuildManilloOffers(const GameContent& content) {
+    m_manillo_offers.clear();
+    const core::CatalogView view = ResolveShopCatalog(content, m_catalog);
+    const sim::PrototypeDb* db = view.Prototypes();
+    if (db == nullptr) return;
+
+    std::vector<u32> allowed_trade_ids{};
+    const auto spot_key = std::to_string(m_config.manillo_spot_index);
+    if (const auto* spot_rec = db->find("fishing_spot", spot_key)) {
+        constexpr usize kSpotTradeSlots = 10u;
+        for (usize i = 0u; i < kSpotTradeSlots; ++i) {
+            const Str k = "trade_" + std::to_string(i);
+            if (spot_rec->numbers.contains(k)) {
+                allowed_trade_ids.push_back(core::CatalogView::ReadU32(*spot_rec, k, 0u));
+            }
+        }
+    }
+
+    const ShopPrices pricing{};
+    for (const auto& id : db->Ids("manillo")) {
+        const auto* rec = db->find("manillo", id);
+        if (rec == nullptr) continue;
+        const u32 tid = ParseU32(rec->id, 0u);
+        if (!allowed_trade_ids.empty() && std::ranges::find(allowed_trade_ids, tid) == allowed_trade_ids.end()) {
+            continue;
+        }
+        ShopManilloOffer offer{};
+        offer.trade_id = tid;
+        offer.item_id = core::CatalogView::ReadU32(*rec, "item", 0u);
+        offer.category = core::CatalogView::ReadU32(*rec, "category", 0u);
+        if (const auto item = view.ResolveItem(offer.item_id)) {
+            offer.slot = item->slot;
+            offer.offer_equip = pricing.offer_equip(m_config.offers_equip_on_buy, offer.category != kCategoryConsumable,
+                                                    IsFishingGearItem(*item));
+        }
+        for (const auto& [k, v] : rec->numbers) {
+            if (!k.starts_with("fish_") || v <= 0.0) continue;
+            const u32 fish_id = ParseU32(StrView{k}.substr(kFishKeyPrefixLen), 0u);
+            if (fish_id >= kFirstFishId) {
+                offer.fish_cost.push_back({fish_id, static_cast<u32>(std::llround(v))});
+            }
+        }
+        std::ranges::sort(offer.fish_cost, {}, &ShopBarterIngredient::fish_id);
+        m_manillo_offers.push_back(std::move(offer));
+    }
+    std::ranges::sort(m_manillo_offers, {}, &ShopManilloOffer::trade_id);
+}
+
+bool ShopController::CanAffordManilloOffer(usize index, const party::Inventory& inventory) const noexcept {
+    if (index >= m_manillo_offers.size()) return false;
+    const auto& offer = m_manillo_offers[index];
+    if (offer.fish_cost.empty()) return false;
+    for (const auto& ing : offer.fish_cost) {
+        if (party::StackCount(inventory, ItemStackId(kCategoryConsumable, ing.fish_id)) <
+            static_cast<i64>(ing.quantity)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ShopController::BarterManilloOffer(usize index, const GameContent& content, party::Inventory& inventory,
+                                        party::PartyRoster* roster) {
+    if (!CanAffordManilloOffer(index, inventory)) {
+        m_status = "Not enough fish for Manillo trade.";
+        return false;
+    }
+    const ShopManilloOffer& offer = m_manillo_offers[index];
+    for (const auto& ing : offer.fish_cost) {
+        (void)party::RemoveStack(inventory, ItemStackId(kCategoryConsumable, ing.fish_id),
+                                 static_cast<i64>(ing.quantity));
+    }
+    (void)party::AddStack(inventory, ItemStackId(offer.category, offer.item_id), 1);
+    const core::CatalogView view = ResolveShopCatalog(content, m_catalog);
+    const auto item = view.ResolveItem(offer.item_id);
+    if (offer.offer_equip && roster != nullptr) {
+        m_equip_prompt_open = true;
+        m_equip_prompt_yes = true;
+        m_equip_member_idx = 0u;
+        m_last_bought_item_id = offer.item_id;
+        m_last_bought_category = offer.category;
+        m_last_bought_slot = offer.slot;
+        m_status = "Traded! Equip now?";
+    } else {
+        m_status = item.has_value() ? std::format("Traded for {}!", item->name) : Str{"Manillo trade complete!"};
+    }
+    return true;
+}
+
 bool ShopController::BuyItem(u32 item_id, u32 quantity, const GameContent& content, party::Inventory& inventory) {
     if (quantity == 0u) return false;
     const core::CatalogView view = ResolveShopCatalog(content, m_catalog);
     const auto item = view.ResolveItem(item_id);
     if (!item.has_value()) return false;
-    const i64 total_cost = ComputeUnitPrice(*item, ShopSide::Buy, m_config) * static_cast<i64>(quantity);
+    const i64 total_cost = ComputeUnitPrice(*item, ShopSide::Buy, m_config, &inventory) * static_cast<i64>(quantity);
     if (inventory.currency < total_cost) {
         m_status = "Not enough Zenny.";
         return false;
@@ -288,8 +493,15 @@ void ShopController::TickQuantity(u32 repeated, u32 pressed, const party::Invent
 
 void ShopController::TickEquipPrompt(u32 repeated, u32 pressed, const GameContent& content, party::Inventory& inventory,
                                      party::PartyRoster* roster) {
-    if (((repeated | pressed) & (sdk::kInputUp | sdk::kInputDown | sdk::kInputLeft | sdk::kInputRight)) != 0u) {
+    if (((repeated | pressed) & (sdk::kInputUp | sdk::kInputDown)) != 0u) {
         m_equip_prompt_yes = !m_equip_prompt_yes;
+        return;
+    }
+    if (roster != nullptr && roster->active_members.size() >= 2u &&
+        ((repeated | pressed) & (sdk::kInputLeft | sdk::kInputRight)) != 0u) {
+        const usize n = roster->active_members.size();
+        const bool left = ((repeated | pressed) & sdk::kInputLeft) != 0u;
+        m_equip_member_idx = (m_equip_member_idx + (left ? (n - 1u) : 1u)) % n;
         return;
     }
     if ((pressed & sdk::kInputCancel) != 0u) {
@@ -297,13 +509,16 @@ void ShopController::TickEquipPrompt(u32 repeated, u32 pressed, const GameConten
         return;
     }
     if ((pressed & sdk::kInputConfirm) == 0u) return;
-    if (m_equip_prompt_yes && roster != nullptr) {
+    if (m_equip_prompt_yes && roster != nullptr && !roster->active_members.empty()) {
         const core::CatalogView view = ResolveShopCatalog(content, m_catalog);
         if (const auto item = view.ResolveItem(m_last_bought_item_id); item.has_value()) {
             constexpr u32 kMaxEquipSlotIdx = 5u;
             const auto base_slot = static_cast<EquipSlot>(std::min<u32>(m_last_bought_slot, kMaxEquipSlotIdx));
             const core::StrID stack_id = ItemStackId(m_last_bought_category, m_last_bought_item_id);
-            for (const CharacterId member : roster->active_members) {
+            const usize n = roster->active_members.size();
+            const usize start = m_equip_member_idx % n;
+            for (usize offset = 0u; offset < n; ++offset) {
+                const CharacterId member = roster->active_members[(start + offset) % n];
                 const auto* ch = roster->Find(member);
                 if (ch == nullptr) continue;
                 constexpr u32 kMaxCharBitShift = 32u;
@@ -328,6 +543,94 @@ void ShopController::TickEquipPrompt(u32 repeated, u32 pressed, const GameConten
     m_equip_prompt_open = false;
 }
 
+void ShopController::TickManilloBarter(u32 repeated, u32 pressed, const GameContent& content,
+                                       party::Inventory& inventory, party::PartyRoster* roster) {
+    if ((pressed & sdk::kInputCancel) != 0u) {
+        Close();
+        return;
+    }
+    if (m_manillo_offers.empty()) return;
+    const usize count = m_manillo_offers.size();
+    if (m_row >= count) m_row = count - 1u;
+    if ((repeated & sdk::kInputUp) != 0u) m_row = (m_row + count - 1u) % count;
+    if ((repeated & sdk::kInputDown) != 0u) m_row = (m_row + 1u) % count;
+    if ((pressed & sdk::kInputConfirm) != 0u) {
+        (void)BarterManilloOffer(m_row, content, inventory, roster);
+    }
+}
+
+void ShopController::TickInoculationMember(u32 repeated, u32 pressed, const party::PartyRoster* roster) {
+    if ((pressed & sdk::kInputCancel) != 0u) {
+        Close();
+        return;
+    }
+    if (roster == nullptr || roster->active_members.empty()) return;
+    const usize count = roster->active_members.size();
+    if (m_inoc_member_idx >= count) m_inoc_member_idx = 0u;
+    if ((repeated & sdk::kInputUp) != 0u) m_inoc_member_idx = (m_inoc_member_idx + count - 1u) % count;
+    if ((repeated & sdk::kInputDown) != 0u) m_inoc_member_idx = (m_inoc_member_idx + 1u) % count;
+    if ((pressed & sdk::kInputConfirm) == 0u) return;
+    const auto* ch = roster->Find(roster->active_members[m_inoc_member_idx]);
+    if (ch == nullptr) return;
+    if (GetCharacterInoculation(*ch) != 0u) {
+        m_status = "Already inoculated.";
+        return;
+    }
+    m_inoc_type = InoculationType::Fire;
+    m_mode = ShopMode::InoculationType;
+    m_status = std::format("Select resistance ({} Z).", InoculationCost(*ch));
+}
+
+void ShopController::TickInoculationType(u32 repeated, u32 pressed, const party::Inventory& inventory,
+                                         const party::PartyRoster* roster) {
+    if ((pressed & sdk::kInputCancel) != 0u) {
+        m_mode = ShopMode::InoculationMember;
+        return;
+    }
+    constexpr auto kTypeCount = static_cast<usize>(InoculationType::Count);
+    auto idx = static_cast<usize>(m_inoc_type);
+    if ((repeated & sdk::kInputUp) != 0u) idx = (idx + kTypeCount - 1u) % kTypeCount;
+    if ((repeated & sdk::kInputDown) != 0u) idx = (idx + 1u) % kTypeCount;
+    m_inoc_type = static_cast<InoculationType>(idx);
+    if ((pressed & sdk::kInputConfirm) == 0u || roster == nullptr ||
+        m_inoc_member_idx >= roster->active_members.size()) {
+        return;
+    }
+    const auto* ch = roster->Find(roster->active_members[m_inoc_member_idx]);
+    if (ch == nullptr) return;
+    const i64 cost = InoculationCost(*ch);
+    if (inventory.currency < cost) {
+        m_status = std::format("Not enough Zenny ({} Z required).", cost);
+        return;
+    }
+    m_confirm_yes = true;
+    m_mode = ShopMode::InoculationConfirm;
+    m_status = std::format("Inoculate {} for {} Z?", InoculationName(m_inoc_type), cost);
+}
+
+void ShopController::TickInoculationConfirm(u32 repeated, u32 pressed, party::Inventory& inventory,
+                                            party::PartyRoster* roster) {
+    if (((repeated | pressed) & (sdk::kInputUp | sdk::kInputDown | sdk::kInputLeft | sdk::kInputRight)) != 0u) {
+        m_confirm_yes = !m_confirm_yes;
+        return;
+    }
+    if ((pressed & sdk::kInputCancel) != 0u) {
+        m_mode = ShopMode::InoculationType;
+        return;
+    }
+    if ((pressed & sdk::kInputConfirm) == 0u) return;
+    if (m_confirm_yes && roster != nullptr && m_inoc_member_idx < roster->active_members.size()) {
+        if (auto* ch = roster->Find(roster->active_members[m_inoc_member_idx])) {
+            if (ApplyInoculation(*ch, m_inoc_type, inventory)) {
+                m_status = std::format("Inoculated against {} (+2 resist)!", InoculationName(m_inoc_type));
+            } else {
+                m_status = "Inoculation failed.";
+            }
+        }
+    }
+    m_mode = ShopMode::InoculationMember;
+}
+
 void ShopController::TickConfirm(u32 repeated, u32 pressed, const GameContent& content, party::Inventory& inventory) {
     (void)repeated;
     if ((pressed & (sdk::kInputUp | sdk::kInputDown | sdk::kInputLeft | sdk::kInputRight)) != 0u) {
@@ -345,6 +648,7 @@ void ShopController::TickConfirm(u32 repeated, u32 pressed, const GameContent& c
                 if (BuyItem(entry.item_id, m_quantity, content, inventory) && entry.offer_equip) {
                     m_equip_prompt_open = true;
                     m_equip_prompt_yes = true;
+                    m_equip_member_idx = 0u;
                     m_last_bought_item_id = entry.item_id;
                     m_last_bought_category = entry.category;
                     m_last_bought_slot = entry.slot;
@@ -375,6 +679,7 @@ void ShopController::Tick(u32 repeated, u32 pressed, const GameContent& content,
         u32 pressed = 0u;
         const GameContent* content = nullptr;
         party::Inventory* inventory = nullptr;
+        party::PartyRoster* roster = nullptr;
     };
     using ShopModeHandler = void (*)(ShopTickCtx&);
     constexpr std::array<ShopModeHandler, kShopModeCount> kModeHandlers{{
@@ -384,6 +689,10 @@ void ShopController::Tick(u32 repeated, u32 pressed, const GameContent& content,
         [](ShopTickCtx& c) { c.self->TickList(c.repeated, c.pressed, *c.content, *c.inventory); },
         [](ShopTickCtx& c) { c.self->TickQuantity(c.repeated, c.pressed, *c.inventory); },
         [](ShopTickCtx& c) { c.self->TickConfirm(c.repeated, c.pressed, *c.content, *c.inventory); },
+        [](ShopTickCtx& c) { c.self->TickManilloBarter(c.repeated, c.pressed, *c.content, *c.inventory, c.roster); },
+        [](ShopTickCtx& c) { c.self->TickInoculationMember(c.repeated, c.pressed, c.roster); },
+        [](ShopTickCtx& c) { c.self->TickInoculationType(c.repeated, c.pressed, *c.inventory, c.roster); },
+        [](ShopTickCtx& c) { c.self->TickInoculationConfirm(c.repeated, c.pressed, *c.inventory, c.roster); },
     }};
     ShopTickCtx ctx{
         .self = this,
@@ -391,6 +700,7 @@ void ShopController::Tick(u32 repeated, u32 pressed, const GameContent& content,
         .pressed = pressed,
         .content = &content,
         .inventory = &inventory,
+        .roster = roster,
     };
     (void)DispatchByteFrom(kModeHandlers, 0u, static_cast<usize>(m_mode), ctx);
 }

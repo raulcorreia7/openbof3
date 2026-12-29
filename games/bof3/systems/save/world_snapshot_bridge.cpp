@@ -6,11 +6,11 @@
 #include <bof3/systems/party/party.hpp>
 #include <bof3/systems/save/world_snapshot.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
+#include <engine/core/vfs/source.hpp>
 
 #include <algorithm>
 #include <cctype>
 #include <cstring>
-#include <format>
 
 namespace bof3::save {
 namespace {
@@ -23,8 +23,6 @@ constexpr u64 kMsPerHour = 3600000u;
 constexpr u64 kMsPerMinute = 60000u;
 constexpr u64 kMsPerSecond = 1000u;
 constexpr u8 kNoMasterSentinel = 0xFFu;
-constexpr u32 kMaxMasterLevelByte = 0xFFu;
-constexpr u64 kMaxSnapshotHours = 99u;
 constexpr f64 kDefaultRestoreAccuracyPct = 100.0;
 
 [[nodiscard]] SaveError MapArchiveError(io::SaveArchiveError err) noexcept {
@@ -78,6 +76,38 @@ void WriteCharacterName(CharacterIdentity& id, StrView name) noexcept {
 }
 
 } // namespace
+
+void SlotStorage::Resume(const SaveGame& game) {
+    m_flags = game.flags;
+    m_flags.extended_flags.clear();
+    m_progression = game.progression;
+    m_retail_payload = game.retail_payload;
+    m_ability_stock = game.inventory.ability_stock;
+}
+
+void SlotStorage::CaptureRetainedData(SaveGame& game) const {
+    game.flags = m_flags;
+    game.progression = m_progression;
+    game.retail_payload = m_retail_payload;
+    game.inventory.ability_stock = m_ability_stock;
+}
+
+Expected<void, SaveError> SlotStorage::WriteFile(StrView path, const SaveGame& game) {
+    if (!m_mount) return ArchiveFormat::SaveToSlot(m_memory, path, game);
+    auto encoded = ArchiveFormat::Encode(game, path);
+    if (!encoded) return std::unexpected(encoded.error());
+    if (!m_mount->Replace(path, *encoded)) return std::unexpected(SaveError::FileError);
+    return {};
+}
+
+Expected<SaveGame, SaveError> SlotStorage::ReadFile(StrView path) const {
+    if (!m_mount) return ArchiveFormat::LoadFromSlot(m_memory, path);
+    auto bytes = io::ReadBoundedFromMount(*m_mount, path, kMaxSaveDecodeBudgetBytes);
+    if (!bytes)
+        return std::unexpected(bytes.error() == io::VfsError::NotFound ? SaveError::SlotNotFound
+                                                                       : SaveError::FileError);
+    return ArchiveFormat::Decode(*bytes, path);
+}
 
 Expected<void, SaveError> ArchiveFormat::SaveToSlot(io::ISaveSlotStore& store, StrView slot_id, const SaveGame& game,
                                                     StrView title) {
@@ -192,16 +222,15 @@ PartyMember CapturePartyMember(const party::Character& ch, bool is_leader, bool 
     pm.master_special_reward_claimed = ch.apprenticeship.special_reward_claimed;
     if (ch.apprenticeship.current_master.has_value()) {
         pm.master_id = static_cast<u8>(*ch.apprenticeship.current_master);
-        pm.master_level = static_cast<u8>(std::min<u32>(ch.apprenticeship.levels_under_master, kMaxMasterLevelByte));
+        pm.master_level = ch.apprenticeship.levels_under_master;
     }
     pm.equip_slots.reserve(party::kRetailEquipSlotCount);
-    for (const u32 eq_id : ch.equipment.slots) pm.equip_slots.push_back(static_cast<u16>(eq_id));
-    for (const u32 sid : ch.progression.learned_abilities) pm.learned_abilities.push_back(static_cast<u16>(sid));
-    for (const u32 sid : ch.progression.learned_enemy_skills) pm.learned_enemy_skills.push_back(static_cast<u16>(sid));
-    for (const u32 gid : ch.dragon_form.genes) pm.spliced_genes.push_back(static_cast<u16>(gid));
+    for (const u32 eq_id : ch.equipment.slots) pm.equip_slots.push_back(eq_id);
+    for (const u32 sid : ch.progression.learned_abilities) pm.learned_abilities.push_back(sid);
+    for (const u32 sid : ch.progression.learned_enemy_skills) pm.learned_enemy_skills.push_back(sid);
+    for (const u32 gid : ch.dragon_form.genes) pm.spliced_genes.push_back(gid);
     pm.dragon_transformed = ch.active_dragon.active || ch.dragon_form.active;
-    pm.dragon_form_id =
-        ch.active_dragon.active ? static_cast<u16>(ch.active_dragon.form) : static_cast<u16>(ch.dragon_form.form_id);
+    pm.dragon_form_id = ch.active_dragon.active ? static_cast<u32>(ch.active_dragon.form) : ch.dragon_form.form_id;
     return pm;
 }
 
@@ -234,8 +263,8 @@ CharacterId RestorePartyMember(const PartyMember& pm, party::PartyRoster& roster
 
     ch.progression.level = static_cast<i64>(pm.level);
     ch.progression.total_exp = static_cast<i64>(pm.exp);
-    for (const u16 sid : pm.learned_abilities) ch.progression.learned_abilities.push_back(sid);
-    for (const u16 sid : pm.learned_enemy_skills) ch.progression.learned_enemy_skills.push_back(sid);
+    for (const u32 sid : pm.learned_abilities) ch.progression.learned_abilities.push_back(sid);
+    for (const u32 sid : pm.learned_enemy_skills) ch.progression.learned_enemy_skills.push_back(sid);
 
     ch.ailments.mask = pm.status_mask;
     ch.condition.status_mask = pm.status_mask;
@@ -247,7 +276,7 @@ CharacterId RestorePartyMember(const PartyMember& pm, party::PartyRoster& roster
         ch.apprenticeship.current_master = static_cast<party::MasterId>(pm.master_id);
         ch.apprenticeship.levels_under_master = pm.master_level;
     }
-    for (const u16 gid : pm.spliced_genes) ch.dragon_form.genes.push_back(gid);
+    for (const u32 gid : pm.spliced_genes) ch.dragon_form.genes.push_back(gid);
     if (pm.dragon_transformed) {
         ch.active_dragon.active = true;
         ch.active_dragon.form = static_cast<party::DragonSpliceId>(pm.dragon_form_id);
@@ -301,21 +330,22 @@ void RestorePartyRoster(const SaveGame& game, party::PartyRoster& out_roster, pa
 
 void CaptureInventory(const party::Inventory& inventory, const GameContent* content, SaveGame& out_game) {
     out_game.inventory.zenny = inventory.currency;
+    out_game.inventory.vital_items = inventory.vital_items;
     out_game.inventory.stacks.clear();
-    if (content == nullptr) return;
     for (const auto& st : inventory.stacks) {
         if (st.quantity <= 0) continue;
-        for (const auto& it : content->items) {
-            const ::core::StrID drop_id(std::format("item.{}.{}", it.category, it.id));
-            if (st.item_id == drop_id || st.item_id == ::core::StrID(it.name)) {
-                out_game.inventory.stacks.push_back(ItemStack{
-                    .item_id = static_cast<u16>(it.id),
-                    .category = static_cast<u8>(it.category),
-                    .quantity = static_cast<i32>(st.quantity),
-                });
-                break;
+        ItemStack stack{.quantity = st.quantity, .prototype_hash = st.item_id.hash};
+        if (content != nullptr) {
+            for (const auto& it : content->items) {
+                const auto drop_id = party::MakeItemStackId(it.category, it.id);
+                if (st.item_id == drop_id || st.item_id == ::core::StrID(it.name)) {
+                    stack.item_id = static_cast<u32>(it.id);
+                    stack.category = static_cast<u32>(it.category);
+                    break;
+                }
             }
         }
+        out_game.inventory.stacks.push_back(stack);
     }
 }
 
@@ -323,9 +353,11 @@ void RestoreInventory(const SaveGame& game, party::Inventory& out_inventory) {
     party::Inventory tmp_inventory = out_inventory;
     tmp_inventory.currency = game.inventory.zenny;
     tmp_inventory.stacks.clear();
+    tmp_inventory.vital_items = game.inventory.vital_items;
     for (const auto& st : game.inventory.stacks) {
         if (st.quantity <= 0) continue;
-        const ::core::StrID key(std::format("item.{}.{}", st.category, st.item_id));
+        const auto key = st.prototype_hash != 0u ? ::core::StrID{st.prototype_hash}
+                                                 : party::MakeItemStackId(st.category, st.item_id);
         (void)party::AddStack(tmp_inventory, key, st.quantity);
     }
     out_inventory = std::move(tmp_inventory);
@@ -334,15 +366,28 @@ void RestoreInventory(const SaveGame& game, party::Inventory& out_inventory) {
 void CaptureFlagsAndClock(const bof3::core::Flags& flags, const bof3::core::PlayClock::State& clock,
                           const ScenarioState* scenario, SaveGame& out_game) {
     out_game.flags.extended_flags = flags.Bits();
-    out_game.play_clock = PlayClock{
-        .hours = static_cast<u8>(std::min<u64>(clock.play_clock.hours, kMaxSnapshotHours)),
-        .minutes = clock.play_clock.minutes,
-        .seconds = clock.play_clock.seconds,
-        .thirtieths = clock.play_clock.thirtieths,
+    // Native story IDs use the chapter as the high byte and the row bit as the low byte.
+    for (usize chapter = 0; chapter < out_game.flags.scenario_rows.size(); ++chapter) {
+        auto& row = out_game.flags.scenario_rows[chapter];
+        row.fill(0u);
+        for (usize bit = 0; bit < row.size() * 8u; ++bit) {
+            if (flags.Test(static_cast<u32>((chapter << 8u) | bit))) row[bit / 8u] |= static_cast<u8>(1u << (bit % 8u));
+        }
+    }
+    constexpr u32 clear_event = 146u;
+    auto& events = out_game.flags.event_flags[clear_event / 8u];
+    constexpr u8 mask = 1u << (clear_event % 8u);
+    events = static_cast<u8>((events & ~mask) | (flags.Test(clear_event) ? mask : 0));
+    out_game.flag_variables.assign(flags.Vars().begin(), flags.Vars().end());
+    const auto capture = [](const bof3::core::PlayClock::Time& t) {
+        return PlayClock{t.hours, t.minutes, t.seconds, t.thirtieths};
     };
+    out_game.play_clock = capture(clock.play_clock);
+    out_game.celerity_timer = capture(clock.celerity_timer);
+    out_game.bonebreak_timer = capture(clock.bonebreak_timer);
     if (scenario != nullptr) {
         constexpr u32 kByteMask = 0xFFu;
-        out_game.vm.scenario_id = static_cast<u16>(std::max(0, scenario->scenario_id));
+        out_game.vm.scenario_id = static_cast<u32>(std::max(0, scenario->scenario_id));
         out_game.vm.scene_step = static_cast<u8>(static_cast<u32>(std::max(0, scenario->step)) & kByteMask);
         out_game.vm.scene_substep = static_cast<u8>(scenario->sub_step & kByteMask);
         out_game.vm.scene_event_timer = static_cast<u16>(scenario->timer);
@@ -359,13 +404,20 @@ void RestoreFlagsAndClock(const SaveGame& game, bof3::core::Flags& out_flags, bo
     for (const usize bit : game.flags.extended_flags) {
         tmp_flags.Set(static_cast<u32>(bit));
     }
-    bof3::core::PlayClock::State tmp_clock = out_clock;
-    tmp_clock.play_clock = bof3::core::PlayClock::Time{
-        .hours = game.play_clock.hours,
-        .minutes = game.play_clock.minutes,
-        .seconds = game.play_clock.seconds,
-        .thirtieths = game.play_clock.thirtieths,
+    for (usize chapter = 0; chapter < game.flags.scenario_rows.size(); ++chapter) {
+        const auto& row = game.flags.scenario_rows[chapter];
+        for (usize bit = 0; bit < row.size() * 8u; ++bit) {
+            if ((row[bit / 8u] & (1u << (bit % 8u))) != 0u) tmp_flags.Set(static_cast<u32>((chapter << 8u) | bit));
+        }
+    }
+    constexpr u32 clear_event = 146u;
+    if ((game.flags.event_flags[clear_event / 8u] & (1u << (clear_event % 8u))) != 0u) tmp_flags.Set(clear_event);
+    tmp_flags.LoadVars(game.flag_variables);
+    const auto restore = [](const PlayClock& t) {
+        return bof3::core::PlayClock::Time{t.hours, t.minutes, t.seconds, t.thirtieths};
     };
+    const bof3::core::PlayClock::State tmp_clock{restore(game.play_clock), restore(game.celerity_timer),
+                                                 restore(game.bonebreak_timer)};
     if (out_scenario != nullptr) {
         ScenarioState tmp_scenario = *out_scenario;
         tmp_scenario.scenario_id = static_cast<i32>(game.vm.scenario_id);

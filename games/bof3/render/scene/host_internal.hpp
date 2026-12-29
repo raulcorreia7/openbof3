@@ -169,10 +169,11 @@ public:
     [[nodiscard]] const bof3::core::GameClock& ClockCadence() const noexcept { return m_game_clock; }
     void SetGameplayClockMode(bof3::core::TickMode mode) noexcept { m_game_clock.SetMode(mode); }
     [[nodiscard]] const ReturnLocation& SavedReturnLocation() const noexcept { return m_return_location; }
-    void PlaySfxCue(u8 cue_id) noexcept;
+    void PlaySfxCue(u16 cue_id) noexcept;
     void PlayTitleMusic() noexcept;
     void PlayBattleMusic(u16 encounter_id = 0u) noexcept;
     void PlayVictoryMusic() noexcept;
+    void SetStudioMix(bool enabled, bool ducking) noexcept;
     void SyncAudioMix() noexcept;
     static void ApplyZoneEncounterRate(FieldScene& field, const FieldMap& area, Vec2 pos) noexcept;
     void SyncFieldPartyForms(FieldScene& field) const;
@@ -217,6 +218,8 @@ public:
     bool RestoreSnapshot(const save::WorldSnapshot& snap);
     [[nodiscard]] save::SaveGame BuildSaveGame() const;
     bool ApplySaveGame(const save::SaveGame& game);
+    [[nodiscard]] save::SlotStorage& SaveSlots() noexcept { return m_save_slots; }
+    [[nodiscard]] const save::SlotStorage& SaveSlots() const noexcept { return m_save_slots; }
     bool SaveToSlot(u32 slot_1_based, save::MemoryCardPort port = save::MemoryCardPort::Port1);
     bool LoadFromSlot(u32 slot_1_based, save::MemoryCardPort port = save::MemoryCardPort::Port1);
     void RunScenarioInit(u32 scenario_id);
@@ -282,6 +285,7 @@ public:
 private:
     void RegisterAllOverlays();
     void EnsureDefaultParty();
+    void SyncReplacementUi(u32 mask) const;
     void StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y, f32 look_x, f32 look_y,
                         f64 fixed_dt);
     void StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y, f32 look_x,
@@ -324,6 +328,7 @@ private:
 
     // Reverse destruction order: backing runtime/memory/content outlive sub-hosts and scenes.
     sim::SimRuntime m_runtime{};
+    sim::ConnectionGroup m_script_events{};
     std::shared_ptr<GameContent> m_cooked_content{};
     sim::DeterministicRng m_battle_rng{0x19970911ULL, sim::RngMode::Original};
     bof3::core::GameRand m_game_rand{0x19970911u, bof3::core::RngPolicy::RetailClassic};
@@ -336,7 +341,7 @@ private:
     u32 m_latched_pressed = 0u;
     u32 m_latched_repeated = 0u;
     u32 m_sfx_cue_count = 0u;
-    u8 m_last_sfx_cue = 0u;
+    u16 m_last_sfx_cue = 0u;
     bool m_autorun = false;
     u8 m_controller_preset = 0u;
     u8 m_message_speed = 1u;
@@ -376,7 +381,7 @@ private:
     bool m_ending_credits_active = false;
     u32 m_ending_credits_ticks = 0u;
 
-    std::array<Opt<save::SaveGame>, save::kPs1MemCardSlotCount> m_save_slots{};
+    save::SlotStorage m_save_slots{};
     std::array<std::vector<byte>, save::kPs1MemCardPortCount> m_memcards{};
     story::ScenarioState m_scenario_state{};
     battle::FormationId m_battle_formation = battle::FormationId::Normal;
@@ -386,6 +391,8 @@ private:
     ::core::AchievementRegistry m_achievements{};
     std::vector<::core::StrID> m_unlocked_scratch{};
     DevRoomReturnSnapshot m_dev_room_return{};
+    bool m_dev_room_studio_mix = false;
+    bool m_dev_room_ducking = false;
     FieldMap m_dev_room_map{};
     u8 m_dev_room_level_tier = 0u;
     u8 m_dev_room_scaling_tier = 0u;

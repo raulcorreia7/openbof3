@@ -32,7 +32,7 @@ constexpr Bgm kBgmAngelTimeskip = static_cast<Bgm>(0x63u);
     };
 }
 
-constexpr std::array<ScenarioBeatSpec, 4u> kMcNeilManorBeats{{
+constexpr std::array<ScenarioBeatSpec, 6u> kMcNeilManorBeats{{
     {
         .step = 1u,
         .trigger_area = Area::McNeilManorArea,
@@ -78,6 +78,27 @@ constexpr std::array<ScenarioBeatSpec, 4u> kMcNeilManorBeats{{
         .warp = {40u, 53u},
         .advance_to = Chapter::Wyndia,
         .fade_out = true,
+    },
+    {
+        .step = 5u,
+        .trigger_area = Area::McNeilManorCourtyard,
+        .trigger = {7u, 14u},
+        .completion_flag = kStoryFlagExt.manor_rocky_defeated,
+        .battle = kStoryEncounter.rocky,
+        .warp_area = Area::McNeilManorCourtyard,
+        .warp = {52u, 8u},
+        .trigger_w = 2u,
+        .trigger_h = 2u,
+    },
+    {
+        .step = 6u,
+        .trigger_area = Area::McNeilManor,
+        .trigger = {64u, 39u},
+        .completion_flag = kStoryFlagExt.manor_pooch_defeated,
+        .message_id = 127u,
+        .battle = kStoryEncounter.pooch,
+        .trigger_w = 2u,
+        .trigger_h = 2u,
     },
 }};
 constexpr ScenarioTableSpec kMcNeilManorTable{
@@ -240,7 +261,7 @@ constexpr ScenarioTableSpec kContestTable{
     .beats = kContestBeats,
 };
 
-constexpr std::array<ScenarioBeatSpec, 4u> kRhapalaBeats{{
+constexpr std::array<ScenarioBeatSpec, 5u> kRhapalaBeats{{
     {
         .step = 1u,
         .trigger_area = Area::BeydTraining,
@@ -277,6 +298,15 @@ constexpr std::array<ScenarioBeatSpec, 4u> kRhapalaBeats{{
         .warp = {52u, 20u},
         .advance_to = Chapter::AngelTower,
         .shake_camera = true,
+    },
+    {
+        .step = 5u,
+        .trigger_area = Area::MaekyssGorge,
+        .trigger = {32u, 24u},
+        .completion_flag = kStoryFlagExt.maekyss_bully_defeated,
+        .battle = kStoryEncounter.bully_trio,
+        .trigger_w = 2u,
+        .trigger_h = 2u,
     },
 }};
 constexpr ScenarioTableSpec kRhapalaTable{

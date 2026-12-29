@@ -300,11 +300,12 @@ RingResult CommandRing::HandleTacticalInput(const RingInput& input) noexcept {
 
 RingResult CommandRing::HandleTargetInput(const RingInput& input) noexcept {
     if (input.cancel) {
+        m_target_all = false;
         m_layer = m_pending_action == ActionKind::Examine ? RingLayer::Tactical : RingLayer::Primary;
         SyncTargetAngle();
         return {};
     }
-    if (input.toggle_all) m_target_all = !m_target_all;
+    if (input.toggle_all && m_pending_action == ActionKind::Ability) m_target_all = !m_target_all;
     if (!m_targets.empty()) {
         const usize n = m_targets.size();
         if (input.left || input.up) m_target_cursor = (m_target_cursor + n - 1u) % n;

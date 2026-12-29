@@ -156,7 +156,7 @@ constexpr f32 kPopupBounceDuration = 14.0f;
             cam_target = arena_center + (mid - arena_center) * kExecuteMidBias;
         }
         if (battle.hurt_flash_ticks > 0u) cam_target.x += ((tick & 1u) == 0u ? 1.0f : -1.0f) * kShakeAmp;
-    } else if (battle.phase == BattlePhase::Command && battle.ring.Layer() == battle::RingLayer::TargetSelect &&
+    } else if (IsBattleCommandPhase(battle.phase) && battle.ring.Layer() == battle::RingLayer::TargetSelect &&
                !battle.ring.TargetAll()) {
         if (const auto t_pos = ResolveBattleActorWorldPos(area, arena_center, battle, battle.ring.SelectedTarget())) {
             cam_target = arena_center + (*t_pos - arena_center) * kTargetBias;
@@ -447,7 +447,7 @@ void BuildBattlePartyCards(const BattleScene& battle, usize active_actor_index,
 [[nodiscard]] StrView ResolveBattleTargetBanner(const BattleScene& battle,
                                                 Span<const battle::BattlePartyCardView> cards) noexcept {
     if (!battle.banner.empty()) return battle.banner;
-    if (battle.phase != BattlePhase::Command || battle.ring.Layer() != battle::RingLayer::TargetSelect) return {};
+    if (!IsBattleCommandPhase(battle.phase) || battle.ring.Layer() != battle::RingLayer::TargetSelect) return {};
     if (battle.ring.TargetAll()) return battle.targeting_allies ? "All Allies" : "All Enemies";
     if (battle.targeting_allies) {
         const usize idx = battle.ring.TargetCursor();
@@ -511,7 +511,7 @@ void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
     render.ui_batch.Clear();
     const ui::WindowSkin skin = ActiveWindowSkin();
     const u32 tick = static_cast<u32>(m_tick_count);
-    if (battle.phase == BattlePhase::Command && !battle.submenu_open) {
+    if (IsBattleCommandPhase(battle.phase) && !battle.submenu_open) {
         if (battle.ring.Layer() == battle::RingLayer::TargetSelect) {
             RenderProjectedBattleTargetCursors(battle, m_current_area, arena_center, battle_cam, ui_presenter,
                                                render.ui_batch, tick, m_viewport_w, m_viewport_h);

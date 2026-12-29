@@ -31,6 +31,8 @@ void TurnScheduler::Reset(bool preemptive, bool ambush) noexcept {
     m_cursor = 0u;
     m_ex_cursor = 0u;
     m_round_number = 0u;
+    m_preemptive_round = false;
+    m_prepared = false;
     m_phase = RoundPhase::Intro;
     m_preemptive_pending = preemptive;
     m_ambush_pending = ambush && !preemptive;
@@ -172,6 +174,8 @@ void TurnScheduler::BuildRoundOrder(Span<const RoundCombatantInput> combatants, 
     m_cursor = 0u;
     m_ex_cursor = 0u;
     ++m_round_number;
+    m_prepared = false;
+    m_preemptive_round = m_preemptive_pending || opts.preemptive;
 
     const bool preemptive_only = m_preemptive_pending || opts.preemptive;
     const bool ambush_only = !preemptive_only && (m_ambush_pending || opts.ambush);
@@ -233,10 +237,17 @@ void TurnScheduler::BuildRoundOrder(Span<const RoundCombatantInput> combatants, 
     m_phase = (m_queue.empty() && m_ex_queue.empty()) ? RoundPhase::RoundEnd : RoundPhase::ExecuteTurn;
 }
 
+void TurnScheduler::Prioritize(BattlerId actor) noexcept {
+    auto remaining = MutSpan{m_queue}.subspan(m_cursor);
+    auto it = std::ranges::find(remaining, actor, &ScheduledTurn::actor);
+    if (it != remaining.end()) std::rotate(remaining.begin(), it, it + 1);
+}
+
 Opt<ScheduledTurn> TurnScheduler::PopNextExTurn(sim::EventBus* bus) noexcept {
     if (m_ex_cursor >= m_ex_queue.size()) {
         return std::nullopt;
     }
+    m_prepared = false;
     const ScheduledTurn next = m_ex_queue[m_ex_cursor++];
     m_phase = RoundPhase::ExecuteTurn;
     if (bus != nullptr) {
@@ -254,6 +265,7 @@ Opt<ScheduledTurn> TurnScheduler::PopNextTurn(sim::EventBus* bus) noexcept {
         m_phase = RoundPhase::RoundEnd;
         return std::nullopt;
     }
+    m_prepared = false;
     const ScheduledTurn next = m_queue[m_cursor++];
     m_phase = RoundPhase::ExecuteTurn;
     if (bus != nullptr) {

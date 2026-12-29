@@ -13,6 +13,18 @@ void RegisterArenaRulePipelines(sim::RulePipelineRegistry& registry) {
 }
 
 void RegisterLuauRulePipelines(sim::RulePipelineRegistry& registry) {
+    constexpr auto kScriptCaps = std::to_array<StrView>({
+        "bof3.stat_clamp_ap",
+        "bof3.stat_clamp_agl",
+        "bof3.stat_clamp_def",
+        "bof3.stat_clamp_int",
+        "bof3.damage_limit",
+        "bof3.battle_enemy_limit",
+        "bof3.village_fairy_limit",
+    });
+    for (const StrView name : kScriptCaps) {
+        (void)registry.GetOrCreate<sim::LuauRuleContext>(StrID{name});
+    }
     for (const StrView name : kAllRulePipelines) {
         (void)registry.GetOrCreate<sim::LuauRuleContext>(StrID{name});
     }

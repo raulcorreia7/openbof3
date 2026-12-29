@@ -1,4 +1,7 @@
+#include <bof3/systems/core/events.hpp>
 #include <bof3/systems/core/precision.hpp>
+#include <bof3/systems/core/rule_pipelines.hpp>
+#include <engine/core/hash.hpp>
 
 #include "builtin_scenes.hpp"
 #include "host_internal.hpp"
@@ -9,9 +12,16 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <limits>
+#include <sdk/game_api.hpp>
 
 namespace bof3::scene {
 namespace {
+
+// The host encodes visible documents and their input events with the same screen bits.
+constexpr u32 kFieldHud = 1u << 0u;
+constexpr u32 kBattleHud = 1u << 1u;
+constexpr u32 kDialogue = 1u << 3u;
 
 constexpr u32 kOpeningDaunaScene = 5u;
 constexpr f64 kDefaultEngineDt = 1.0 / 60.0;
@@ -67,6 +77,35 @@ SceneHost::SceneHost()
     m_story_audio->scenario_host.flags.reserve(kInitialScenarioFlags);
     m_story_audio->actor_script_host.events.reserve(kInitialActorScriptEvents);
     for (auto& card : m_memcards) card = save::MakeBlankMemoryCard();
+    // Resolve the live VM at dispatch time so a reload never leaves callbacks bound to the retired VM.
+    using Field = std::pair<StrView, sim::LuauScalar>;
+    m_script_events.Add(Bus().Subscribe<SpellCast>([this](const SpellCast& event) {
+        if (auto& vm = m_story_audio->luau_host) {
+            const std::array fields{Field{"spell_id", static_cast<f64>(event.spell_id)},
+                                    Field{"caster_index", static_cast<f64>(event.caster.index)},
+                                    Field{"caster_generation", static_cast<f64>(event.caster.generation)}};
+            vm->DispatchEvent(::core::StrID{"spell_cast"}, fields);
+            (void)vm->InvokeGameHook("spell_cast", event.spell_id);
+        }
+    }));
+    m_script_events.Add(Bus().Subscribe<BossPhaseChanged>([this](const BossPhaseChanged& event) {
+        if (auto& vm = m_story_audio->luau_host) {
+            const std::array fields{Field{"previous", static_cast<f64>(event.previous)},
+                                    Field{"current", static_cast<f64>(event.current)},
+                                    Field{"boss_index", static_cast<f64>(event.boss.index)},
+                                    Field{"boss_generation", static_cast<f64>(event.boss.generation)}};
+            vm->DispatchEvent(::core::StrID{"boss_phase_changed"}, fields);
+            (void)vm->InvokeGameHook("boss_phase_changed", event.current);
+        }
+    }));
+    m_script_events.Add(Bus().Subscribe<AreaLoaded>([this](const AreaLoaded& event) {
+        if (auto& vm = m_story_audio->luau_host) {
+            const std::array fields{Field{"area_index", static_cast<f64>(event.area_index)},
+                                    Field{"area_id", event.area_id}};
+            vm->DispatchEvent(::core::StrID{"area_loaded"}, fields);
+            (void)vm->InvokeGameHook("area_loaded", event.area_index, event.area_id);
+        }
+    }));
     RegisterBuiltinScenes(m_scene_factory);
     HydrateDefaultSpuBank();
     RegisterAllOverlays();
@@ -235,6 +274,21 @@ void SceneHost::StepFieldScene(FieldScene& field, const SceneTickInput& input) {
 }
 
 void SceneHost::StepBattleScene(BattleScene& battle, const SceneTickInput& input) {
+    // Preserve an existing combat modifier when scripts are reloaded during battle.
+    if (m_story_audio->luau_host && !battle.resolver.Formulas().normal_damage_modifier.Active()) {
+        auto formulas = battle.resolver.Formulas();
+        formulas.normal_damage_modifier.context.owner = &m_runtime.Rules();
+        formulas.normal_damage_modifier.callbacks.final_damage = [](CombatDamageModifier::Context context,
+                                                                    i32 damage) noexcept {
+            const auto* registry = static_cast<const sim::RulePipelineRegistry*>(context.owner);
+            const auto result =
+                bof3::core::EvaluateLuauRule(registry, ::core::StrID{"battle.damage"}, damage, "normal");
+            if (result.cancelled) return damage;
+            return static_cast<i32>(
+                std::clamp<f64>(result.value, std::numeric_limits<i32>::min(), std::numeric_limits<i32>::max()));
+        };
+        battle.resolver.SetFormulas(formulas);
+    }
     StepBattleTick(battle, input.pressed, input.repeated, input.fixed_dt);
 }
 
@@ -300,7 +354,8 @@ void SceneHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
     if (m_game_clock.Mode() == bof3::core::TickMode::Gameplay30Hz) {
         m_play_clock.play_clock = bof3::core::PlayClock::Advance(m_play_clock.play_clock);
     }
-    if (m_ending_credits_active) {
+    if (m_ending_credits_active &&
+        (m_scene_stack.Top() == nullptr || StrView{m_scene_stack.Top()->ModeName(*this)} != "EndingCredits")) {
         ++m_ending_credits_ticks;
         if ((pressed & (sdk::kInputConfirm | sdk::kInputCancel)) != 0u) {
             m_ending_credits_active = false;
@@ -317,9 +372,36 @@ void SceneHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
     m_scene_stack.Tick(*this, in);
 }
 
+void SceneHost::SyncReplacementUi(u32 mask) const {
+    const auto ui = sdk::HostServices{m_services}.UI();
+    const auto text = [&](const char* key, const Str& value) {
+        sdk::UIValue binding{};
+        binding.kind = sdk::kUIText;
+        binding.text = value.c_str();
+        (void)ui.SetValue(key, binding);
+    };
+    const auto number = [&](const char* key, i64 value) {
+        sdk::UIValue binding{};
+        binding.kind = sdk::kUIInt;
+        binding.integer = value;
+        (void)ui.SetValue(key, binding);
+    };
+    if (const auto* field = std::get_if<FieldScene>(&m_scene)) {
+        if ((mask & kFieldHud) != 0u && m_current_area != nullptr) {
+            text("field.area_name", m_current_area->display_name);
+            number("field.currency", m_inventory.currency);
+        }
+        if ((mask & kDialogue) != 0u && field->dialogue_box.Active()) {
+            text("dialogue.speaker", field->dialogue_box.Speaker());
+            text("dialogue.body", field->dialogue_box.VisiblePageText());
+        }
+    } else if (const auto* battle = std::get_if<BattleScene>(&m_scene); battle && (mask & kBattleHud) != 0u) {
+        number("battle.boss.phase", battle->boss_ctx.phase_tier);
+    }
+}
+
 void SceneHost::Tick(const sdk::HostServiceTable* services, f64 engine_dt) {
     m_services = services;
-    m_runtime.Memory().BeginFrame(false);
     u32 held = 0u;
     u32 pressed = 0u;
     u32 repeated = 0u;
@@ -346,6 +428,20 @@ void SceneHost::Tick(const sdk::HostServiceTable* services, f64 engine_dt) {
             }
         }
     }
+    const u32 replaced = sdk::GetReplacedUiScreensMask(services);
+    sdk::UiActionEvent action{};
+    while (sdk::PollUiAction(services, action)) {
+        if (action.action_type != 0u || (replaced & action.screen_id) == 0u || m_fade.active) continue;
+        const auto* field = std::get_if<FieldScene>(&m_scene);
+        if (!field) continue;
+        if (field->dialogue_box.Active() && action.screen_id == kDialogue &&
+            action.element_hash == ::core::Fnv1a64Str("dialogue-next")) {
+            pressed |= sdk::kInputConfirm;
+        } else if (!field->dialogue_box.Active() && action.screen_id == kFieldHud &&
+                   action.element_hash == ::core::Fnv1a64Str("field-open-camp")) {
+            pressed |= sdk::kInputMenu;
+        }
+    }
     const f64 clamped_dt = (engine_dt > 0.0 && std::isfinite(engine_dt)) ? engine_dt : kDefaultEngineDt;
     pressed |= (held & ~m_prev_buttons);
     if (repeated == 0u) repeated = m_repeater.Step(held, pressed, clamped_dt);
@@ -355,18 +451,29 @@ void SceneHost::Tick(const sdk::HostServiceTable* services, f64 engine_dt) {
     m_latched_repeated |= repeated;
 
     const auto batch = m_game_clock.Accumulate(clamped_dt);
-    if (batch.steps == 0u) return;
+    m_runtime.BeginFrame(clamped_dt, false);
 
     const u32 latched_pressed = m_latched_pressed;
     const u32 latched_repeated = m_latched_repeated;
-    m_latched_pressed = 0u;
-    m_latched_repeated = 0u;
+    if (batch.steps != 0u) {
+        m_latched_pressed = 0u;
+        m_latched_repeated = 0u;
+    }
 
     for (u32 step = 0u; step < batch.steps; ++step) {
         const u32 step_pressed = (step == 0u) ? latched_pressed : 0u;
         const u32 step_repeated = (step == 0u) ? latched_repeated : 0u;
+        const auto previous_area = m_current_area_index;
+        const auto previous_kind = ActiveSceneKind();
         StepSingleTick(held, step_pressed, step_repeated, move_x, move_y, look_x, look_y, batch.fixed_dt);
+        if (ActiveSceneKind() == SceneKind::Field &&
+            (previous_kind != SceneKind::Field || previous_area != m_current_area_index) && m_current_area != nullptr) {
+            Bus().Emit<AreaLoaded>(AreaLoaded{m_current_area_index, Str{m_current_area->area_id}});
+        }
+        m_runtime.Tick(batch.fixed_dt);
     }
+    if (replaced != 0u) SyncReplacementUi(replaced);
+    m_runtime.EndFrame();
 }
 
 u32 SceneHost::ActivePartyPresetId() const noexcept {

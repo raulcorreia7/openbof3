@@ -123,6 +123,17 @@ constexpr std::array<RegionalWorldSpec, kRegionalMapCount> kRegionalWorlds{{
      .default_spawn = {16.0f, 16.0f}},
 }};
 
+constexpr std::array<TeleporterPadSpec, 5u> kTeleporterPads{{
+    {.area_id = kWyndiaTeleporterAreaId,
+     .display_name = "Wyndia Basement",
+     .spawn_xz = {70.0f, 52.0f},
+     .required_flag = 0u},
+    {.area_id = 36u, .display_name = "Checkpoint", .spawn_xz = {20.0f, 25.0f}, .required_flag = 0u},
+    {.area_id = 59u, .display_name = "Plant / Mt. Myrneg", .spawn_xz = {18.0f, 20.0f}, .required_flag = 0u},
+    {.area_id = 116u, .display_name = "Kombinat", .spawn_xz = {16.0f, 16.0f}, .required_flag = 0u},
+    {.area_id = 165u, .display_name = "Caer Xhan", .spawn_xz = {20.0f, 20.0f}, .required_flag = 0u},
+}};
+
 } // namespace
 
 Span<const RegionalWorldSpec> AllRegionalWorlds() noexcept {
@@ -130,8 +141,22 @@ Span<const RegionalWorldSpec> AllRegionalWorlds() noexcept {
 }
 
 const RegionalWorldSpec* FindRegionalWorldByArea(u16 area_id) noexcept {
+    if (area_id == kDesertOfDeathAreaId) {
+        return &kRegionalWorlds[kRegionalMapCount - 1u];
+    }
     for (const auto& spec : kRegionalWorlds) {
         if (spec.area_id == area_id) return &spec;
+    }
+    return nullptr;
+}
+
+Span<const TeleporterPadSpec> AllTeleporterPads() noexcept {
+    return kTeleporterPads;
+}
+
+const TeleporterPadSpec* FindTeleporterPadByArea(u16 area_id) noexcept {
+    for (const auto& pad : kTeleporterPads) {
+        if (pad.area_id == area_id) return &pad;
     }
     return nullptr;
 }

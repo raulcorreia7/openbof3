@@ -14,6 +14,7 @@ enum class DaunaStep : u8 {
     WhelpAwaken = 2u,
     WorkerEscape = 3u,
     TrainCageEscape = 4u,
+    WhelpCaptureOperator = 5u,
 };
 
 enum class CagePhase : u8 {
@@ -41,7 +42,9 @@ constexpr CageEscapeConfig kCageEscape{};
 constexpr Cell kWhelpCrystalCell{99u, 20u};
 constexpr Cell kWhelpExitCell{52u, 67u};
 constexpr Cell kTrainDerailCell{16u, 48u};
+constexpr Cell kOperatorCell{47u, 29u};
 constexpr u16 kFloorCharPaletteId = 20u;
+constexpr u32 kDaunaOperatorMsgId = 14u;
 // Retail decomp audio cues from scena00/{dauna_mine_whelp,scenario_triggers,scene_frame}.c
 constexpr u32 kDaunaWhelpBgm = 3u;
 constexpr u32 kDaunaWorkerSfx = 4u;
@@ -162,13 +165,29 @@ void RunTrainCageEscape(ScenarioHost& host) {
     }
 }
 
+void RunWhelpCaptureOperator(ScenarioHost& host) {
+    auto& st = host.state;
+    if (st.sub_step == 0u) {
+        (void)host.SetupPartyOrRecover(PartyPreset::RyuSolo, 0x0Du);
+        host.StartBattle(kStoryArea.dauna_mine_adult, kStoryEncounter.operator_boss);
+        st.sub_step = 1u;
+    } else if (st.sub_step == 1u) {
+        if (st.battle_busy) return;
+        host.Flag(kStoryFlagExt.dauna_operator_defeated).ShowMessage(kStoryArea.dauna_mine_adult, kDaunaOperatorMsgId);
+        st.sub_step = 2u;
+    } else if (!st.message_busy) {
+        host.WarpTo(kStoryArea.dauna_mine_adult, kOperatorCell).FinishStep();
+    }
+}
+
 using ScenarioStepFn = void (*)(ScenarioHost&);
-constexpr std::array<ScenarioStepFn, 5u> kDaunaStepHandlers{{
+constexpr std::array<ScenarioStepFn, 6u> kDaunaStepHandlers{{
     nullptr,
     RunDaunaMineIntro,
     RunDaunaWhelpAwaken,
     RunDaunaWorkerEscape,
     RunTrainCageEscape,
+    RunWhelpCaptureOperator,
 }};
 
 void DispatchDaunaMine(ScenarioHost& host, u8 step) {
@@ -201,8 +220,20 @@ constexpr std::array<ScenarioTrigger, 4> kDaunaMineTriggers{{
      .result = 3},
 }};
 
+constexpr std::array<ScenarioTriggerRect, 1u> kDaunaMineRects{{
+    {.area = kStoryArea.dauna_mine_adult,
+     .x_min = 46u,
+     .y_min = 28u,
+     .x_max = 48u,
+     .y_max = 30u,
+     .unless_flag = kStoryFlagExt.dauna_operator_defeated,
+     .step = Id(DaunaStep::WhelpCaptureOperator),
+     .result = 4},
+}};
+
 i32 ProbeDaunaMine(ScenarioHost& host, u16 x, u16 y) {
-    return host.ProbeTriggers({x, y}, kDaunaMineTriggers);
+    if (const i32 hit = host.ProbeTriggers({x, y}, kDaunaMineTriggers); hit >= 0) return hit;
+    return host.ProbeTriggerRects({x, y}, kDaunaMineRects);
 }
 
 // --- Cedar Woods & Bunyan (SCENA01) ---
@@ -211,6 +242,8 @@ enum class CedarStep : u8 {
     CedarAmbush = 2u,
     BunyanNue = 3u,
     McNeilRooftop = 4u,
+    BunyanPlate = 5u,
+    MountGlausNue = 6u,
 };
 
 enum class CabinRestPhase : u8 {
@@ -224,14 +257,22 @@ struct CedarWoodsConfig {
     Cell cabin_rest{5u, 5u};
     Cell ambush{18u, 14u};
     Cell bunyan_plate{12u, 8u};
+    Cell bunyan_plate_warp{84u, 29u};
     Cell mcneil_roof{20u, 16u};
+    Cell mount_glaus_nue{30u, 26u};
     Cell fire_fx{0x49u, 0x0Cu};
     Cell mcneil_escape_spawn{12u, 12u};
     u16 fire_palette_id = 0x0Cu;
     u32 xa_rest_jingle = 1u;
+    u32 msg_plate_wrong_leader = 7u;
+    u32 msg_plate_delivered = 8u;
+    u32 sfx_plate_unlock = 3u;
     u8 rest_confirm_var = 0x64u;
     u8 rest_decline_var = 0x65u;
+    u8 rest_shop_open_var = 0xC8u;
+    u8 rest_shop_decline_var = 0xC9u;
     u8 rest_wake_var = 8u;
+    u8 rooftop_recover_var = 3u;
 };
 constexpr CedarWoodsConfig kCedarWoods{};
 
@@ -248,7 +289,11 @@ void RunCabinRest(ScenarioHost& host) {
             st.script_vars[0] = 0u;
             host.FadeOut();
             st.sub_step = Id(CabinRestPhase::FadeWait);
-        } else if (st.script_vars[0] == kCedarWoods.rest_decline_var) {
+        } else if (st.script_vars[0] == kCedarWoods.rest_decline_var ||
+                   st.script_vars[0] == kCedarWoods.rest_shop_decline_var ||
+                   st.script_vars[0] == kCedarWoods.rest_shop_open_var ||
+                   (!st.message_busy && st.script_vars[0] != 0u)) {
+            // Release unexpected/declined prompt states cleanly (avoids retail stuck prompt).
             st.script_vars.fill(0u);
             host.FinishStep();
         }
@@ -260,13 +305,13 @@ void RunCabinRest(ScenarioHost& host) {
         break;
     case CabinRestPhase::XaWait:
         if (!st.xa_idle) return;
+        // Handle any party size (1..N); retail softlocked outside party_size 2 or 3.
         st.script_vars[2] = kCedarWoods.rest_wake_var;
         host.WarpTo(Area::CedarWoodsHouse, kCedarWoods.cabin_rest).PlayBgm(Bgm::CedarWoods);
         st.sub_step = Id(CabinRestPhase::Done);
         break;
     case CabinRestPhase::Done:
-        st.script_vars[1] = 0u;
-        st.script_vars[2] = 0u;
+        st.script_vars.fill(0u);
         host.FinishStep();
         break;
     }
@@ -298,6 +343,7 @@ void RunBunyanNue(ScenarioHost& host) {
 void RunMcNeilRooftop(ScenarioHost& host) {
     auto& st = host.state;
     if (st.sub_step == 0u) {
+        (void)host.SetupPartyOrRecover(PartyPreset::WhelpSolo, kCedarWoods.rooftop_recover_var);
         host.PlayBgm(Bgm::McNeilNight)
             .PaintCell(Area::None, kCedarWoods.fire_fx, kCedarWoods.fire_palette_id)
             .StartBattle(Area::McNeilManorRoofAct1, Encounter::BalioSunder);
@@ -309,12 +355,43 @@ void RunMcNeilRooftop(ScenarioHost& host) {
     }
 }
 
-constexpr std::array<ScenarioStepFn, 5u> kCedarStepHandlers{{
+void RunBunyanPlate(ScenarioHost& host) {
+    auto& st = host.state;
+    if (st.sub_step == 0u) {
+        if (!host.party_char_ids.empty() && host.leader_char_id != kStoryChar.rei) {
+            host.ShowMessage(Area::CedarWoodsBunyan, kCedarWoods.msg_plate_wrong_leader);
+            st.sub_step = 1u;
+            return;
+        }
+        (void)host.SetupPartyOrClear(PartyPreset::None);
+        host.ShowMessage(Area::CedarWoodsBunyan, kCedarWoods.msg_plate_delivered);
+        st.sub_step = 2u;
+    } else if (st.sub_step == 1u) {
+        if (st.message_busy) return;
+        st.script_vars.fill(0u);
+        host.FinishStep();
+    } else if (!st.message_busy) {
+        host.PlaySfx(kCedarWoods.sfx_plate_unlock)
+            .GiveItem(kStoryItem.cat_item, kStoryItem.plate, 1u)
+            .Flag(kStoryFlagExt.cedar_bunyan_plate_delivered)
+            .WarpTo(Area::CedarWoodsBunyan, kCedarWoods.bunyan_plate_warp)
+            .FinishStep();
+    }
+}
+
+void RunMountGlausNue(ScenarioHost& host) {
+    (void)host.RunBattleStep(kStoryArea.mount_glaus, kStoryEncounter.nue_mount_glaus,
+                             kStoryFlagExt.cedar_nue_mount_glaus_defeated);
+}
+
+constexpr std::array<ScenarioStepFn, 7u> kCedarStepHandlers{{
     nullptr,
     RunCabinRest,
     RunCedarAmbush,
     RunBunyanNue,
     RunMcNeilRooftop,
+    RunBunyanPlate,
+    RunMountGlausNue,
 }};
 
 void DispatchCedarWoods(ScenarioHost& host, u8 step) {
@@ -348,8 +425,40 @@ constexpr std::array<ScenarioTrigger, 4> kCedarWoodsTriggers{{
      .result = 3},
 }};
 
+// Retail rects: Bunyan plate g_SceneWoodsCellTriggers (area 8, 50..51, 22, facing 7),
+// rooftop confrontation (x 27..28, y < 36), and Mount Glaus Nue encounter.
+constexpr std::array<ScenarioTriggerRect, 3u> kCedarWoodsRects{{
+    {.area = Area::CedarWoodsBunyan,
+     .x_min = 50u,
+     .y_min = 22u,
+     .x_max = 51u,
+     .y_max = 22u,
+     .required_facing = 7u,
+     .unless_flag = kStoryFlagExt.cedar_bunyan_plate_delivered,
+     .step = Id(CedarStep::BunyanPlate),
+     .result = 4},
+    {.area = Area::McNeilManorRoofAct1,
+     .alt_area = Area::McNeilFarm,
+     .x_min = 27u,
+     .y_min = 0u,
+     .x_max = 28u,
+     .y_max = 35u,
+     .unless_flag = StoryFlag::McNeilRoofEscaped,
+     .step = Id(CedarStep::McNeilRooftop),
+     .result = 3},
+    {.area = kStoryArea.mount_glaus,
+     .x_min = 29u,
+     .y_min = 25u,
+     .x_max = 31u,
+     .y_max = 27u,
+     .unless_flag = kStoryFlagExt.cedar_nue_mount_glaus_defeated,
+     .step = Id(CedarStep::MountGlausNue),
+     .result = 5},
+}};
+
 i32 ProbeCedarWoods(ScenarioHost& host, u16 x, u16 y) {
-    return host.ProbeTriggers({x, y}, kCedarWoodsTriggers);
+    if (const i32 hit = host.ProbeTriggers({x, y}, kCedarWoodsTriggers); hit >= 0) return hit;
+    return host.ProbeTriggerRects({x, y}, kCedarWoodsRects);
 }
 
 } // namespace

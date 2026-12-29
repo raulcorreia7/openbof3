@@ -279,8 +279,8 @@ void SceneHost::PlayAreaMusic(const FieldMap& area, Vec2 pos) noexcept {
     if (zone == nullptr) return;
     const u32 score_idx = zone->Track(m_story, area.initial_chapter);
     u64 track_id = score_idx;
-    if (m_content != nullptr && score_idx < m_content->score_media_ids.size()) {
-        track_id = m_content->score_media_ids[score_idx];
+    if (m_content != nullptr && score_idx > 0u && score_idx <= m_content->score_media_ids.size()) {
+        track_id = m_content->score_media_ids[score_idx - 1u];
     }
     if (track_id != 0u && track_id != m_active_music_track) {
         (void)m_services->audio->play_music(m_services->host, track_id, 1.0f, true);

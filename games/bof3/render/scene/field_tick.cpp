@@ -1,4 +1,6 @@
 #include <bof3/extras/scaling_runtime.hpp>
+#include <bof3/systems/script/setup_stream_vm.hpp>
+#include <bof3/systems/world/region_registry.hpp>
 
 #include "host_internal.hpp"
 #include "render_scratch.hpp"
@@ -7,8 +9,22 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <limits>
+#include <vector>
 
 namespace bof3::scene {
+
+[[nodiscard]] bool IsChestOpened(const bof3::core::FlagBank& flags, u16 area_id, u32 placement_id) noexcept;
+[[nodiscard]] bool GrantUnifiedDragonGene(SceneHost& host, FieldScene& field, u32 gene_index, Opt<u32> placement_id,
+                                          bool show_dialogue);
+void TriggerSaveBrowserOrFallback(SceneHost& host, FieldScene& field, u32 preferred_slot, u32 port_index);
+void OpenAreaMessageByIndex(SceneHost& host, FieldScene& field, const FieldMap& area, usize message_index,
+                            u32 save_slot_hint);
+void PopulateSetupStreamState(const SceneHost& host, const FieldScene& field, const FieldMap& area,
+                              script::SetupStreamState& out_state);
+void SyncFieldStoryState(SceneHost& host, FieldStory& story, const FieldScene& field, const FieldMap& area);
+[[nodiscard]] bool DrainAreaActions(SceneHost& host, FieldScene& field, const FieldMap& area,
+                                    story::AreaScriptContext& actx, story::PsxPrimEmitter* emitter);
 
 [[nodiscard]] f32 ResolveMoveAxis(u32 held, u32 neg_mask, u32 pos_mask, f32 analog) noexcept {
     constexpr f32 kAxisThreshold = 0.25f;
@@ -25,6 +41,18 @@ constexpr f32 kAxisThreshold = 0.25f;
 constexpr u32 kByteMask = 0xFFu;
 constexpr u8 kFacingLeftDirMin = 5u;
 constexpr f32 kPatrolArrivalEpsilon = 1e-4f;
+constexpr u16 kTalkCategory2Bit = 0x8000u;
+constexpr u16 kTalkRefMask = 0x0FFFu;
+constexpr f32 kDefaultDynamicBlockerRadius = 0.35f;
+constexpr f32 kQuakeShakeOffset = 0.22f;
+constexpr u32 kAreaGateFlagBase = 0x7800u;
+constexpr u32 kAreaCraneFlagBase = 0x7A00u;
+constexpr u32 kAreaSwitchFlagBase = 0x7C00u;
+constexpr u32 kDesertThirstDamageInterval = 30u;
+constexpr i32 kFallbackAreaBossHp = 120;
+constexpr i32 kFallbackAreaBossPwr = 18;
+constexpr i32 kFallbackAreaBossDef = 10;
+constexpr i32 kFallbackAreaBossAgl = 14;
 
 [[nodiscard]] i32 QuantizeAxis(f32 value) noexcept {
     if (value > kAxisThreshold) return 1;
@@ -156,7 +184,343 @@ void SyncRosterOnLeaderSwitch(SceneHost& host) noexcept {
     host.PlaySfxCue(sfx::kLeaderAction);
 }
 
+void SyncDynamicBlockersFromField(FieldScene& field, const FieldMap& area, const FieldStory& story) {
+    static thread_local std::vector<field::DynamicBlocker> blockers{};
+    blockers.clear();
+    if (blockers.capacity() < field.npc_states.size()) blockers.reserve(field.npc_states.size());
+    for (const auto& st : field.npc_states) {
+        const Placement* p = ResolvePlacement(area, st);
+        const bool is_static_blocker = p != nullptr && p->blocks_walk;
+        const bool is_solid_actor =
+            p != nullptr && p->kind == PlacementKind::Actor && (p->image.width > 0u || p->model_index.has_value());
+        if (!is_static_blocker && !is_solid_actor) continue;
+        const bool active = !st.script_state.hidden && p->Active(story, area);
+        const f32 radius = std::max(kDefaultDynamicBlockerRadius, std::max(p->half_extent.x, p->half_extent.y));
+        blockers.push_back(field::DynamicBlocker{
+            .position = st.position,
+            .radius = radius,
+            .placement_id = st.placement_id,
+            .active = active,
+        });
+    }
+    field.controller.SetDynamicBlockers(blockers);
+}
+
+[[nodiscard]] NpcRuntimeState* FindNpcStateNearPos(FieldScene& field, const FieldMap& area, Vec2 target_pos,
+                                                   u32 hint_id) noexcept {
+    if (hint_id != 0u) {
+        for (auto& st : field.npc_states) {
+            if (st.placement_id == hint_id) return &st;
+        }
+    }
+    constexpr f32 kMatchDistSq = 1.5f;
+    for (auto& st : field.npc_states) {
+        const f32 dx = st.position.x - target_pos.x;
+        const f32 dz = st.position.y - target_pos.y;
+        if ((dx * dx + dz * dz) <= kMatchDistSq) return &st;
+    }
+    for (usize i = 0u; i < area.placements.size() && i < field.placement_to_npc_state.size(); ++i) {
+        const auto& p = area.placements[i];
+        const f32 dx = p.position.x - target_pos.x;
+        const f32 dz = p.position.y - target_pos.y;
+        if ((dx * dx + dz * dz) <= kMatchDistSq) {
+            const u32 idx = field.placement_to_npc_state[i];
+            if (idx < field.npc_states.size()) return &field.npc_states[idx];
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] bool ApplyDecodedSetupRecord(SceneHost& host, FieldScene& field, const FieldMap& area,
+                                           story::AreaScriptContext& area_ctx, story::PsxPrimEmitter* emitter,
+                                           const script::DecodedSetupRecord& rec) {
+    if (!rec.valid) return false;
+    switch (rec.kind) {
+    case script::SetupRecordKind::Entity:
+    case script::SetupRecordKind::EntityNoRoute:
+    case script::SetupRecordKind::EntityAttached:
+    case script::SetupRecordKind::EntityVoiced:
+    case script::SetupRecordKind::EntityWithAction:
+    case script::SetupRecordKind::EntityAttachedFixedFlags:
+    case script::SetupRecordKind::EntityNoSceneRecord:
+    case script::SetupRecordKind::EntityBattleEntry:
+    case script::SetupRecordKind::EntityBlocker:
+    case script::SetupRecordKind::EntityDefRow:
+    case script::SetupRecordKind::PartyDefRow:
+    case script::SetupRecordKind::StagedActor: {
+        if (auto* st = FindNpcStateNearPos(field, area, rec.position, rec.scene_record_id); st != nullptr) {
+            if (rec.has_position) {
+                st->position = rec.position;
+                st->prev_position = rec.position;
+                st->script_state.position.x = rec.position.x;
+                st->script_state.position.z = rec.position.y;
+            }
+            st->script_state.hidden = false;
+            st->script_state.direction = static_cast<u8>(rec.direction & 7u);
+            st->facing_left = st->script_state.direction >= kFacingLeftDirMin;
+            if (rec.kind == script::SetupRecordKind::StagedActor ||
+                rec.kind == script::SetupRecordKind::EntityBattleEntry) {
+                st->script_state.script_active = true;
+            }
+        }
+        return false;
+    }
+    case script::SetupRecordKind::EntitySearchSpot: {
+        const u32 spot_flag_id =
+            rec.search_flag_bit != 0xFFu ? static_cast<u32>(rec.search_flag_bit) : u32{rec.scene_record_id};
+        if (IsChestOpened(host.Flags(), field.area_id, spot_flag_id)) {
+            if (auto* st = FindNpcStateNearPos(field, area, rec.position, spot_flag_id); st != nullptr) {
+                const Placement* p = ResolvePlacement(area, *st);
+                if (p == nullptr || p->opened.width == 0u) st->script_state.hidden = true;
+            }
+        }
+        return false;
+    }
+    case script::SetupRecordKind::ScrollRoute:
+        if (rec.route_id > 0u) area_ctx.puzzle.mode = rec.route_id;
+        return false;
+    case script::SetupRecordKind::EntityCallback:
+        if (rec.sets_message_id && rec.message_id < area.messages.size() && !field.dialogue_box.Active()) {
+            OpenAreaMessageByIndex(host, field, area, rec.message_id, 1u);
+        } else if (rec.sets_callback) {
+            area_ctx.actions.clear();
+            (void)host.DispatchAreaScript(rec.callback_index);
+            return DrainAreaActions(host, field, area, area_ctx, emitter);
+        }
+        return false;
+    case script::SetupRecordKind::Unknown:
+        return false;
+    }
+    return false;
+}
+
+void ExecuteAreaSetupListsLive(SceneHost& host, FieldScene& field, const FieldMap& area,
+                               story::AreaScriptContext& area_ctx, story::PsxPrimEmitter* emitter) {
+    if (area.setup_lists.empty()) return;
+
+    std::vector<bool> is_talk_dispatch(area.setup_lists.size(), false);
+    for (const auto& p : area.placements) {
+        if (p.talk_ref != Placement::kNoTalkRef && (p.talk_ref & kTalkCategory2Bit) != 0u) {
+            const usize slot = static_cast<usize>(p.talk_ref & kTalkRefMask);
+            if (slot < is_talk_dispatch.size()) is_talk_dispatch[slot] = true;
+        }
+    }
+
+    script::SetupStreamState setup_state{};
+    PopulateSetupStreamState(host, field, area, setup_state);
+    usize executed = 0u;
+
+    for (usize slot = 0u; slot < area.setup_lists.size(); ++slot) {
+        if (area.setup_lists[slot].empty()) continue;
+        if (slot > 0u && is_talk_dispatch[slot]) continue;
+        const auto res = field.setup_vm.Execute(area.setup_lists[slot], setup_state);
+        executed += res.records_executed;
+        for (const auto& rec : res.decoded) {
+            if (ApplyDecodedSetupRecord(host, field, area, area_ctx, emitter, rec)) {
+                host.ScenarioState().script_vars = setup_state.script_vars;
+                field.setup_records_executed = executed;
+                return;
+            }
+        }
+    }
+
+    host.ScenarioState().script_vars = setup_state.script_vars;
+    field.setup_records_executed = executed;
+}
+
+[[nodiscard]] std::vector<Enemy> BuildAreaBattleFoes(const SceneHost& host, const FieldMap& area, u32 encounter_id) {
+    std::vector<Enemy> foes{};
+    if (const auto* bprog = host.Bosses().Find(encounter_id); bprog != nullptr && bprog->part_count > 0u) {
+        const usize parts = std::min<usize>(bprog->part_count, story::boss::kMaxBossParts);
+        for (usize i = 0u; i < parts; ++i) {
+            const StrView pname = bprog->parts[i].name;
+            const Enemy* matched = nullptr;
+            if (host.Content() != nullptr) {
+                for (const auto& e : host.Content()->enemy_catalog) {
+                    if ((!pname.empty() && e.name == pname) || (encounter_id != 0u && e.special_id == encounter_id)) {
+                        matched = &e;
+                        break;
+                    }
+                }
+            }
+            if (matched != nullptr) {
+                foes.push_back(*matched);
+            } else {
+                Enemy boss{};
+                boss.id = std::max<u32>(1u, encounter_id);
+                boss.special_id = encounter_id;
+                boss.name = !pname.empty() ? Str{pname} : Str{bprog->display_name};
+                boss.hp = kFallbackAreaBossHp;
+                boss.pwr = kFallbackAreaBossPwr;
+                boss.def = kFallbackAreaBossDef;
+                boss.agl = kFallbackAreaBossAgl;
+                boss.boss = true;
+                foes.push_back(std::move(boss));
+            }
+        }
+    }
+    if (foes.empty() && !area.units.empty()) foes.push_back(area.units.front());
+    if (foes.empty()) {
+        Enemy fallback{};
+        fallback.id = std::max<u32>(1u, encounter_id);
+        fallback.name = "Boss";
+        fallback.hp = kFallbackAreaBossHp;
+        fallback.pwr = kFallbackAreaBossPwr;
+        fallback.def = kFallbackAreaBossDef;
+        fallback.agl = kFallbackAreaBossAgl;
+        fallback.boss = true;
+        foes.push_back(std::move(fallback));
+    }
+    return foes;
+}
+
+void ApplyOasisRefill(SceneHost& host) noexcept {
+    auto& roster = host.Roster();
+    const auto heal_list = [&](Span<const CharacterId> ids) noexcept {
+        for (const CharacterId cid : ids) {
+            auto* ch = roster.Find(cid);
+            if (ch == nullptr) continue;
+            ch->vitals.hp = std::max<i64>(1, ch->stats.max_hp);
+            ch->vitals.ap = std::max<i64>(0, ch->stats.max_ap);
+            ch->ailments = {};
+            ch->condition.status_mask = party::kStatusNone;
+        }
+    };
+    heal_list(roster.active_members);
+    heal_list(roster.reserve_members);
+}
+
+void ApplyDesertDehydrationTick(SceneHost& host, u32 water_level) noexcept {
+    if (water_level > 0u || (host.TickCount() % kDesertThirstDamageInterval) != 0u) return;
+    auto& roster = host.Roster();
+    for (const CharacterId cid : roster.active_members) {
+        auto* ch = roster.Find(cid);
+        if (ch != nullptr && ch->vitals.hp > 1) --ch->vitals.hp;
+    }
+}
+
 } // namespace
+
+bool DrainAreaActions(SceneHost& host, FieldScene& field, const FieldMap& area, story::AreaScriptContext& actx,
+                      story::PsxPrimEmitter* emitter) {
+    if (actx.actions.empty()) return false;
+    static thread_local std::vector<story::AreaAction> actions{};
+    actions.assign(actx.actions.begin(), actx.actions.end());
+    actx.actions.clear();
+
+    for (const auto& act : actions) {
+        switch (act.kind) {
+        case story::AreaAction::Kind::None:
+        case story::AreaAction::Kind::AreaEntered:
+        case story::AreaAction::Kind::FishingTick:
+        case story::AreaAction::Kind::AreaScriptDispatched:
+            break;
+        case story::AreaAction::Kind::WorldReload:
+            field.active_music_zone_track = 0u;
+            break;
+        case story::AreaAction::Kind::CameraRailUpdate:
+            if (actx.camera_locked) {
+                field.controller.Camera().Reset(field.controller.Leader().position, static_cast<i16>(act.signed_b),
+                                                static_cast<i16>(act.signed_a));
+            }
+            break;
+        case story::AreaAction::Kind::SetCellPalette:
+            if (emitter != nullptr) {
+                emitter->CellSetPalette(act.cell.x, act.cell.y, static_cast<u16>(act.param_a & 0xFFFFu));
+            }
+            break;
+        case story::AreaAction::Kind::EmitWallTrail:
+            if (emitter != nullptr) {
+                constexpr f32 kTrailSpriteSize = 0.35f;
+                constexpr u32 kTrailLayer = 3u;
+                constexpr i32 kTrailOtZ = 96;
+                emitter->EmitSprt(Vec3{static_cast<f32>(act.cell.x) + 0.5f, 0.5f, static_cast<f32>(act.cell.y) + 0.5f},
+                                  Vec2{kTrailSpriteSize, kTrailSpriteSize}, Vec2{0.0f, 0.0f}, Vec2{1.0f, 1.0f}, 0u,
+                                  kTrailOtZ, kTrailLayer, story::kPsxGouraudNeutral, story::kPsxGouraudNeutral,
+                                  story::kPsxGouraudNeutral, true, story::PsxAbrMode::Additive, true);
+            }
+            break;
+        case story::AreaAction::Kind::WarpArea: {
+            const auto dst = static_cast<u16>(act.area_id);
+            const bool to_world = world::IsWorldMapArea(dst);
+            const Str slug = to_world ? Str{"world"} : std::format("area{:03d}", dst);
+            const Opt<Vec3> pos =
+                (act.cell.x != 0u || act.cell.y != 0u)
+                    ? Opt<Vec3>{Vec3{static_cast<f32>(act.cell.x), 0.0f, static_cast<f32>(act.cell.y)}}
+                    : Opt<Vec3>{};
+            host.BeginFieldWarpFade(dst, slug, pos, to_world);
+            return true;
+        }
+        case story::AreaAction::Kind::TriggerAlarm:
+            if ((host.TickCount() % 15u) == 0u) host.PlaySfxCue(sfx::kCancel);
+            break;
+        case story::AreaAction::Kind::ToggleGate: {
+            const u32 bit = kAreaGateFlagBase + ((u32{field.area_id} & 0xFFu) << 4u);
+            const bool open = act.param_a != 0u;
+            if (host.Flags().Test(bit) != open) {
+                host.Flags().SetValue(bit, open);
+                host.PlaySfxCue(sfx::kConfirm);
+            }
+            break;
+        }
+        case story::AreaAction::Kind::ToggleCrane: {
+            const u32 bit = kAreaCraneFlagBase + ((u32{field.area_id} & 0xFFu) << 4u);
+            host.Flags().SetValue(bit, act.param_a != 0u);
+            host.PlaySfxCue(sfx::kLeaderAction);
+            break;
+        }
+        case story::AreaAction::Kind::TriggerQuake:
+            if (!host.EnhancedSettings().reduced_motion) {
+                const f32 amp = (act.param_a != 0u ? 1.5f : 1.0f) * kQuakeShakeOffset;
+                const f32 sign = (host.TickCount() & 1u) == 0u ? 1.0f : -1.0f;
+                const Vec3 cur = field.controller.Camera().Target();
+                field.controller.Camera().SnapCut(Vec3{cur.x + sign * amp, cur.y, cur.z - sign * amp});
+            }
+            if ((host.TickCount() % 8u) == 0u) {
+                host.PlaySfxCue(static_cast<u16>(story::Id(story::Sfx::CollapseShake)));
+            }
+            break;
+        case story::AreaAction::Kind::SwitchToggle: {
+            const u32 bit = kAreaSwitchFlagBase + ((u32{field.area_id} & 0xFFu) << 4u) + (act.param_a & 0xFu);
+            host.Flags().SetValue(bit, true);
+            host.PlaySfxCue(sfx::kConfirm);
+            break;
+        }
+        case story::AreaAction::Kind::EmitFx: {
+            const auto fx = static_cast<story::AreaFxKind>(act.param_a & kByteMask);
+            if (fx == story::AreaFxKind::MyriaBeam || fx == story::AreaFxKind::MyriaPulse) {
+                if ((host.TickCount() % 30u) == 0u) host.PlaySfxCue(sfx::kSpell);
+            }
+            break;
+        }
+        case story::AreaAction::Kind::SetFlag: {
+            const auto bank = static_cast<story::AreaFlagBank>(act.signed_a);
+            const u32 bit = bank == story::AreaFlagBank::Scene
+                                ? ((host.ActiveScenarioId() << 8u) | (act.param_a & kByteMask))
+                                : act.param_a;
+            host.Flags().SetValue(bit, act.param_b != 0u);
+            break;
+        }
+        case story::AreaAction::Kind::DesertTick:
+            ApplyDesertDehydrationTick(host, act.param_b);
+            break;
+        case story::AreaAction::Kind::OasisRefill:
+            ApplyOasisRefill(host);
+            host.PlaySfxCue(sfx::kSpell);
+            host.ShowToast("Water refilled at the oasis.");
+            break;
+        case story::AreaAction::Kind::StartBattle: {
+            const auto foes = BuildAreaBattleFoes(host, area, act.param_a);
+            host.EnterBattle(static_cast<u16>(act.param_a), foes, true);
+            return true;
+        }
+        case story::AreaAction::Kind::PlaySfx:
+            host.PlaySfxCue(static_cast<u16>(act.param_a & 0xFFFFu));
+            break;
+        }
+    }
+    return false;
+}
 
 void TriggerAreaEncounter(SceneHost& host, const FieldMap& area, Opt<u32> formation = {}) {
     std::vector<Enemy> foes{};
@@ -191,6 +555,7 @@ void SceneHost::StepNpcPatrols(FieldScene& field, const FieldMap& area, f64 fixe
     for (const u32 npc_idx : field.patrol_npc_indices) {
         if (npc_idx >= field.npc_states.size()) continue;
         auto& st = field.npc_states[npc_idx];
+        if (st.script_state.hidden) continue;
         const Placement* p = ResolvePlacement(area, st);
         if (p == nullptr || (!p->script_program.empty() && !st.script_state.ended) || p->waypoints.size() < 2u ||
             p->speed <= 0.0f)
@@ -224,9 +589,12 @@ void SceneHost::StepFieldActorScripts(FieldScene& field, const FieldMap& area) {
     actor_host.vars = m_scenario_state.script_vars;
     actor_host.message_busy = field.dialogue_box.Active();
     actor_host.window_busy = m_fade.active;
+    actor_host.battle_busy = ActiveSceneKind() == SceneKind::Battle;
+    actor_host.scroll_locked = m_story_audio->area_ctx.camera_locked;
     actor_host.xa_idle = m_scenario_state.xa_idle;
     actor_host.party_slot_moving = std::ranges::any_of(field.party_move_mode, [](u8 mode) { return mode != 0u; });
     actor_host.prim_emitter = &m_render_subhost->scratch.emitter;
+
     for (const u32 npc_idx : field.script_npc_indices) {
         if (npc_idx >= field.npc_states.size()) continue;
         auto& st = field.npc_states[npc_idx];
@@ -242,25 +610,50 @@ void SceneHost::StepFieldActorScripts(FieldScene& field, const FieldMap& area) {
         m_scenario_state.script_vars = actor_host.vars;
         if (actor.scenario_state != m_scenario_state.step) {
             m_scenario_state.step = actor.scenario_state;
-            m_scene_step = m_story.step = actor.scenario_state;
+            m_scene_step = actor.scenario_state;
+            SyncFieldStoryState(*this, m_story, field, area);
         }
         st.position = Vec2{actor.position.x, actor.position.z};
+
         for (const auto& ev : actor_host.events) {
             using Event = script::ActorScriptEvent::Kind;
             using Action = story::ScenarioAction::Kind;
             switch (ev.kind) {
             case Event::CallAreaScript: {
+                m_story_audio->area_ctx.actions.clear();
                 const u8 facing = DispatchAreaScript(static_cast<u8>(ev.param_a));
+                if (DrainAreaActions(*this, field, area, m_story_audio->area_ctx, &m_render_subhost->scratch.emitter)) {
+                    return;
+                }
                 actor_host.vars = m_scenario_state.script_vars;
                 if (facing < kFacingCount) actor.direction = facing;
                 break;
             }
-            case Event::RunTalkScript:
-                if (!field.dialogue_box.Active() && ev.param_a < area.messages.size())
-                    OpenSimpleDialogue(field, m_hero_name, area.messages[ev.param_a]);
+            case Event::RunTalkScript: {
+                if (field.dialogue_box.Active()) break;
+                if ((ev.param_a & kTalkCategory2Bit) != 0u) {
+                    const usize slot = static_cast<usize>(ev.param_a & kTalkRefMask);
+                    if (slot < area.setup_lists.size() && !area.setup_lists[slot].empty()) {
+                        script::SetupStreamState setup_state{};
+                        PopulateSetupStreamState(*this, field, area, setup_state);
+                        const auto res = field.setup_vm.Execute(area.setup_lists[slot], setup_state);
+                        m_scenario_state.script_vars = setup_state.script_vars;
+                        actor_host.vars = m_scenario_state.script_vars;
+                        for (const auto& rec : res.decoded) {
+                            if (rec.kind == script::SetupRecordKind::EntityCallback && rec.sets_message_id &&
+                                rec.message_id < area.messages.size()) {
+                                OpenAreaMessageByIndex(*this, field, area, rec.message_id, 1u);
+                                break;
+                            }
+                        }
+                    }
+                } else if (ev.param_a < area.messages.size()) {
+                    OpenAreaMessageByIndex(*this, field, area, ev.param_a, 1u);
+                }
                 break;
+            }
             case Event::PlaySe:
-                PlaySfxCue(static_cast<u8>(ev.param_a & kByteMask));
+                PlaySfxCue(static_cast<u16>(ev.param_a & 0xFFFFu));
                 break;
             case Event::PlayBgm:
             case Event::StartXa:
@@ -270,23 +663,86 @@ void SceneHost::StepFieldActorScripts(FieldScene& field, const FieldMap& area) {
                 break;
             case Event::FadeOutBgm:
                 if (sdk::SupportsAudio(m_services) && m_services->audio->stop_music != nullptr &&
-                    m_services->audio->stop_music(m_services->host, ev.param_a))
+                    m_services->audio->stop_music(m_services->host, ev.param_a)) {
                     m_active_music_track = 0u;
+                }
                 break;
+            case Event::FadeWhite:
+            case Event::FadeBlack: {
+                const bool fade_out = (ev.param_a == 0u || ev.param_b != 0u);
+                m_fade.active = true;
+                m_fade.fading_out = fade_out;
+                m_fade.fade_only = true;
+                m_fade.alpha = fade_out ? 0.0f : 1.0f;
+                m_game_clock.SetMode(bof3::core::TickMode::MovieOrFade60Hz);
+                break;
+            }
             case Event::CameraScroll:
                 field.controller.Camera().SnapCut(ev.target_pos);
                 break;
+            case Event::SpawnHelper: {
+                for (auto& helper : field.npc_states) {
+                    if (helper.placement_id == ev.param_a || helper.script_state.hidden) {
+                        helper.position = Vec2{ev.target_pos.x, ev.target_pos.z};
+                        helper.prev_position = helper.position;
+                        helper.script_state.position = ev.target_pos;
+                        helper.script_state.hidden = false;
+                        helper.script_state.ended = false;
+                        helper.script_state.script_active = true;
+                        break;
+                    }
+                }
+                break;
+            }
+            case Event::SetCellPalette: {
+                constexpr u16 kDefaultCellPaletteId = 1u;
+                m_render_subhost->scratch.emitter.CellSetPalette(static_cast<u16>(ev.param_a & 0xFFFFu),
+                                                                 static_cast<u16>(ev.param_b & 0xFFFFu),
+                                                                 kDefaultCellPaletteId);
+                break;
+            }
+            case Event::ClearCellPalette:
+                m_render_subhost->scratch.emitter.CellClearPalette(static_cast<u16>(ev.param_a & 0xFFFFu),
+                                                                   static_cast<u16>(ev.param_b & 0xFFFFu));
+                break;
             case Event::WarpArea: {
-                const u16 dst = static_cast<u16>(ev.param_a);
-                BeginFieldWarpFade(dst, std::format("area{:03d}", dst), ev.target_pos, false);
+                const auto dst = static_cast<u16>(ev.param_a);
+                const bool to_world = world::IsWorldMapArea(dst);
+                const Str slug = to_world ? Str{"world"} : std::format("area{:03d}", dst);
+                BeginFieldWarpFade(dst, slug, ev.target_pos, to_world);
                 return;
             }
-            default:
+            case Event::SnapParty:
+            case Event::MoveParty:
+                field.controller.TeleportLeader(area, ev.target_pos);
+                SyncPartyPosArray(field, true);
+                break;
+            case Event::ShowBattlers:
+                SyncFieldPartyForms(field);
+                for (auto& other : field.npc_states) {
+                    if (other.placement_id == ev.param_a) other.script_state.hidden = false;
+                }
+                break;
+            case Event::OpenSaveBrowser:
+                TriggerSaveBrowserOrFallback(*this, field, ev.param_a, ev.param_b);
+                return;
+            case Event::StartBattle:
+                (void)ExecuteSingleScenarioAction({.kind = Action::StartBattle, .param_a = ev.param_a}, &field);
+                return;
+            case Event::GrantGene:
+                (void)GrantUnifiedDragonGene(*this, field, ev.param_a, {}, true);
+                SyncFieldStoryState(*this, m_story, field, area);
+                break;
+            case Event::SetFlag:
+                m_flags.SetValue(ev.param_a, ev.param_b != 0u);
+                SyncFieldStoryState(*this, m_story, field, area);
+                break;
+            case Event::None:
                 break;
             }
         }
         st.facing_left = actor.direction >= kFacingLeftDirMin;
-        if (field.dialogue_box.Active() || m_fade.active) return;
+        if (field.dialogue_box.Active() || m_fade.active || !std::holds_alternative<FieldScene>(m_scene)) return;
     }
 }
 
@@ -294,6 +750,25 @@ void SceneHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repe
                               f32 look_x, f32 look_y, f64 fixed_dt) {
     SyncPartyPosArray(field, true);
     SnapshotNpcPrevPositions(field);
+    const FieldMap& area = m_current_area != nullptr ? *m_current_area : m_fallback_area;
+    SyncFieldStoryState(*this, m_story, field, area);
+
+    const bool fresh_entry = field.last_probe_tile_z == std::numeric_limits<u16>::max();
+    if (fresh_entry && !IsDevRoomArea(field.area_id)) {
+        field.last_probe_tile_z = static_cast<u16>(std::numeric_limits<u16>::max() - 1u);
+        ExecuteAreaSetupListsLive(*this, field, area, m_story_audio->area_ctx, &m_render_subhost->scratch.emitter);
+        if (!std::holds_alternative<FieldScene>(m_scene) || m_fade.active) return;
+        if (const auto* area_prog = m_story_audio->areas.Find(field.area_id); area_prog != nullptr) {
+            auto& actx = m_story_audio->area_ctx;
+            actx.area_id = field.area_id;
+            actx.actions.clear();
+            actx.prim_emitter = &m_render_subhost->scratch.emitter;
+            area_prog->Enter(actx);
+            if (DrainAreaActions(*this, field, area, actx, &m_render_subhost->scratch.emitter)) return;
+        }
+        SyncFieldStoryState(*this, m_story, field, area);
+    }
+
     if (field.dialogue_box.Active()) {
         StepFieldDialogue(field, repeated, pressed, fixed_dt);
         return;
@@ -302,15 +777,21 @@ void SceneHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repe
         EnterMenu(menu::CampMenuTab::Item, true);
         return;
     }
-    const FieldMap& area = m_current_area != nullptr ? *m_current_area : m_fallback_area;
     if ((pressed & sdk::kInputConfirm) != 0u && TryFieldInteract(field, area)) return;
 
+    SyncDynamicBlockersFromField(field, area, m_story);
     const field::FieldInput fi = BuildFieldInput(held, pressed, move_x, move_y, look_x, look_y,
                                                  field.controller.Camera(), m_precision, m_autorun);
     if (fi.personal_action) PlaySfxCue(sfx::kLeaderAction);
     const field::FieldTickReport report = field.controller.Tick(area, fi, m_runtime.Physics());
-    if (report.leader_switched) SyncRosterOnLeaderSwitch(*this);
-    if (!report.personal_hits.empty()) ApplyPersonalActionHits(*this, field, area, report.personal_hits);
+    if (report.leader_switched) {
+        SyncRosterOnLeaderSwitch(*this);
+        SyncFieldStoryState(*this, m_story, field, area);
+    }
+    if (!report.personal_hits.empty()) {
+        ApplyPersonalActionHits(*this, field, area, report.personal_hits);
+        SyncFieldStoryState(*this, m_story, field, area);
+    }
     if (field.dialogue_box.Active()) return;
     SyncPartyPosArray(field, false, fi.dash);
     StepNpcPatrols(field, area, fixed_dt);
@@ -319,8 +800,11 @@ void SceneHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repe
     StepFieldActorScripts(field, area);
     if (!std::holds_alternative<FieldScene>(m_scene) || m_fade.active || field.dialogue_box.Active()) return;
     if (!IsDevRoomArea(field.area_id)) {
+        m_story_audio->area_ctx.actions.clear();
         StepFieldScenarioAndArea(field, pressed);
         if (!std::holds_alternative<FieldScene>(m_scene) || m_fade.active || field.dialogue_box.Active()) return;
+        if (DrainAreaActions(*this, field, area, m_story_audio->area_ctx, &m_render_subhost->scratch.emitter)) return;
+        SyncFieldStoryState(*this, m_story, field, area);
     }
 
     CheckFieldPortalsAndMusic(field, area);

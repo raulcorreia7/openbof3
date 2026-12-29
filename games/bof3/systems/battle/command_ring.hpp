@@ -103,8 +103,14 @@ public:
     void Reset() noexcept;
     void Step(f32 dt_sec) noexcept;
     void SetObserveMode(bool observe) noexcept { m_observe_mode = observe; }
-    void SetSelectedAbility(u32 ability_id) noexcept { m_selected_ability_id = ability_id; }
-    void SetSelectedItem(u32 item_id) noexcept { m_selected_item_id = item_id; }
+    void SetSelectedAbility(u32 ability_id) noexcept {
+        m_selected_ability_id = ability_id;
+        if (m_pending_action == ActionKind::Ability) m_pending_action_id = ability_id;
+    }
+    void SetSelectedItem(u32 item_id) noexcept {
+        m_selected_item_id = item_id;
+        if (m_pending_action == ActionKind::Item) m_pending_action_id = item_id;
+    }
     void SetTargetPool(Span<const BattlerId> targets) noexcept;
 
     [[nodiscard]] RingResult HandleInput(const RingInput& input) noexcept;

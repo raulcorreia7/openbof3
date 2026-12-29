@@ -25,7 +25,7 @@ using ::core::usize;
 
 inline constexpr usize kRulePipelineCount = 26u;
 
-// All 26 canonical BOF3 RulePipeline IDs (8 vanilla_caps + 18 gameplay/modern hooks).
+// Shared native and script RulePipeline IDs (8 vanilla_caps + 18 gameplay/modern hooks).
 inline constexpr std::array<StrView, kRulePipelineCount> kAllRulePipelines{{
     // 8 vanilla_caps compatibility pipelines (packs/vanilla_caps/scripts/control.luau)
     "bof3.stat_clamp_hp",
@@ -88,7 +88,7 @@ struct RuleEvalResult {
 // Registers all 26 zero-alloc ArenaRuleContext pipelines on `registry`.
 void RegisterArenaRulePipelines(sim::RulePipelineRegistry& registry);
 
-// Registers all 26 LuauRuleContext pipelines on `registry` for Luau control.luau scripts.
+// Register shared rules and the additional script-only compatibility rules before control activation.
 void RegisterLuauRulePipelines(sim::RulePipelineRegistry& registry);
 
 // Evaluates an ArenaRuleContext pipeline using `arena` for parameter storage (zero heap allocations).

@@ -1,4 +1,5 @@
 #include <bof3/systems/party/post_battle_recovery.hpp>
+#include <bof3/systems/party/roster.hpp>
 
 #include "battle_internal.hpp"
 
@@ -17,21 +18,14 @@ void RevertAllActiveDragons(SceneHost& host, BattleScene& battle) {
     for (const BattlerId aid : battle.allies) {
         auto* actor = battle.roster.Find(aid);
         if (actor == nullptr) continue;
-        if (actor->source_character.has_value()) {
-            if (auto* ch = host.Roster().Find(*actor->source_character)) {
-                (void)party::DragonCatalog::Revert(*ch);
-                actor->active_dragon = ch->active_dragon;
-                actor->base = ch->base;
-                actor->dirty_stats = true;
-            }
-        } else if (actor->active_dragon.active) {
-            actor->active_dragon.saved_base.ApplyTo(actor->base);
-            actor->active_dragon.active = false;
-            actor->active_dragon.berserk = false;
-            actor->active_dragon.controlled = true;
-            actor->active_dragon.ap_per_turn = 0u;
-            actor->dirty_stats = true;
+        if (actor->active_dragon.active) {
+            (void)battle::CombatResolver::ResolveDragon(
+                battle.roster, host.Content(), aid,
+                {.kind = ActionKind::Dragon, .action_id = battle::kAbilityRestoreForm}, battle.allies, battle.enemies,
+                battle.formation, {}, host.BattleRng());
         }
+        actor->dragon_form.weretiger = false;
+        if (actor->source_character) (void)party::DragonCatalog::Revert(host.Roster(), *actor->source_character);
     }
 }
 
@@ -60,6 +54,27 @@ void CleanupBattleState(SceneHost& host, BattleScene& battle, party::BattleOutco
     battle.dragon_ap_turns.clear();
 }
 
+void PrepareOpening(SceneHost& host, BattleScene& battle) {
+    constexpr u32 kMaxChance = 100u;
+    const bof3::PartyRoster::Initiative initiative{};
+    const auto chance = [&](usize slot) {
+        auto* actor = battle.roster.Find(battle.allies[slot]);
+        const auto* member = actor && actor->source_character ? host.Roster().Find(*actor->source_character) : nullptr;
+        if (!member) return initiative.vacant_chance;
+        const auto bonus = host.Masters().ComputeSecondaryModifiers(*member);
+        return static_cast<u32>(std::clamp<i64>(i64{initiative.vacant_chance} + bonus.surprise_chance, 0, kMaxChance));
+    };
+    if (battle.scripted || host.Bosses().Find(battle.encounter_id) || battle.scheduler.Preemptive() ||
+        battle.scheduler.AmbushPending())
+        return;
+    const auto outcome = initiative.Roll(
+        battle.allies.size(), [&] { return host.BattleRng().RangeU32(0u, kMaxChance); }, chance, [](usize) {});
+    battle.scheduler.Reset(outcome == bof3::PartyRoster::Surprise::Party,
+                           outcome == bof3::PartyRoster::Surprise::Enemy);
+    if (battle.scheduler.Preemptive()) battle.banner = "Preemptive strike!";
+    if (battle.scheduler.AmbushPending()) battle.banner = "Ambush!";
+}
+
 void BeginExecutePhase(SceneHost& host, BattleScene& battle) {
     battle.phase = BattlePhase::Execute;
     battle.round_initialized = false;
@@ -69,9 +84,7 @@ void BeginExecutePhase(SceneHost& host, BattleScene& battle) {
     battle.execute_elapsed_ticks = 0u;
     battle.execute_effects_triggered = false;
     battle.active_actor_index = NextLivingPartyIndex(battle.roster, battle.allies, 0u);
-    if (const auto* boss = host.Bosses().Find(battle.encounter_id); boss && boss->on_event) {
-        boss->on_event(*boss, battle.boss_ctx, story::boss::BossEvent::RestartBegin, 0u, 0u);
-    }
+    DispatchBossEvent(host, battle, story::boss::BossEvent::RestartBegin);
 }
 
 void AdvanceCommandMemberOrExecute(SceneHost& host, BattleScene& battle) {
@@ -85,11 +98,15 @@ void AdvanceCommandMemberOrExecute(SceneHost& host, BattleScene& battle) {
     }
 }
 
-void CommitPlayerCommand(SceneHost& host, BattleScene& battle, const battle::RingResult& res) {
+} // namespace
+
+void battle_detail::QueueCommand(SceneHost& host, BattleScene& battle, CommandChoice choice) {
     if (battle.active_actor_index >= battle.allies.size()) return;
     const BattlerId actor = battle.allies[battle.active_actor_index];
 
-    CommandChoice choice = res.choice;
+    const auto* acting_member = battle.roster.Find(actor);
+    if (acting_member && acting_member->active_dragon.active && choice.kind == ActionKind::Ability)
+        choice.kind = ActionKind::Dragon;
     if (!choice.target.Valid()) {
         choice.target = battle.targeting_allies ? actor : FirstLiving(battle.roster, battle.enemies);
     }
@@ -105,10 +122,18 @@ void CommitPlayerCommand(SceneHost& host, BattleScene& battle, const battle::Rin
             acting->combatant.observing = true;
         }
     }
+    if (battle.phase == BattlePhase::ExCommand) {
+        battle.committed.clear();
+        battle.committed.emplace_back(actor, choice);
+        battle.phase = BattlePhase::Execute;
+        battle.exec_actor = kInvalidBattlerId;
+        return;
+    }
     battle.committed.emplace_back(actor, choice);
     AdvanceCommandMemberOrExecute(host, battle);
 }
 
+namespace {
 void ApplyBattleEndingScenarioVars(SceneHost& host, const BattleScene& battle) noexcept {
     if (battle.ending_decision.set_sub_step) host.ScenarioState().sub_step = battle.ending_decision.sub_step;
     if (battle.ending_decision.set_script_var0)
@@ -151,11 +176,12 @@ void StepDefeatBattlePhase(SceneHost& host, BattleScene& battle, bool ack) {
         }
         host.ReturnToField();
     } else {
-        host.EnterTitle(nullptr);
+        (void)host.ReplaceScene(kSceneIdGameOver);
     }
 }
 
-bool StepNonCommandBattlePhase(SceneHost& host, BattleScene& battle, u32 pressed) {
+bool StepNonCommandBattlePhase(SceneHost& host, BattleScene& battle, u32 pressed,
+                               const sdk::HostServiceTable* services) {
     const bool ack = (pressed & (sdk::kInputConfirm | sdk::kInputCancel)) != 0u;
     switch (battle.phase) {
     case BattlePhase::Victory:
@@ -168,10 +194,11 @@ bool StepNonCommandBattlePhase(SceneHost& host, BattleScene& battle, u32 pressed
         StepDefeatBattlePhase(host, battle, ack);
         return true;
     case BattlePhase::Execute:
-        StepExecuteBattlePhase(host, battle);
+        StepExecuteBattlePhase(host, battle, services);
         if (battle.phase == BattlePhase::Execute) StepBossProgram(host, battle);
         AdvanceEnemyDeathTimers(battle);
         return true;
+    case BattlePhase::ExCommand:
     case BattlePhase::Command:
         return false;
     }
@@ -180,9 +207,13 @@ bool StepNonCommandBattlePhase(SceneHost& host, BattleScene& battle, u32 pressed
 
 void AutoCommitRemainingParty(SceneHost& host, BattleScene& battle) {
     const BattlerId target = FirstLiving(battle.roster, battle.enemies);
+    if (battle.phase == BattlePhase::ExCommand) {
+        QueueCommand(host, battle, {.kind = ActionKind::Attack, .target = target});
+        return;
+    }
     while (battle.active_actor_index < battle.allies.size()) {
         const BattlerId aid = battle.allies[battle.active_actor_index];
-        if (IsAlive(battle.roster, aid)) {
+        if (CanCommand(battle.roster, aid)) {
             battle.committed.emplace_back(aid, CommandChoice{.kind = ActionKind::Attack, .target = target});
         }
         ++battle.active_actor_index;
@@ -204,24 +235,6 @@ void HandleCancelledMember(SceneHost& host, BattleScene& battle) {
     battle.targeting_allies = false;
     RefreshEnemyTargetPool(battle);
     host.PlaySfxCue(sfx::kCancel);
-}
-
-bool TryAutoCommitBerserkMember(SceneHost& host, BattleScene& battle) {
-    if (battle.active_actor_index >= battle.allies.size()) return false;
-    const BattlerId actor_id = battle.allies[battle.active_actor_index];
-    const auto* actor = battle.roster.Find(actor_id);
-    if (actor == nullptr || !actor->active_dragon.active || !actor->active_dragon.berserk) return false;
-    const BattlerId target = FirstLiving(battle.roster, battle.enemies);
-    const auto& sdef = host.Dragons().Splice(actor->active_dragon.form);
-    CommandChoice ch{.kind = ActionKind::Attack, .target = target};
-    if (sdef.ability_count > 0u && sdef.abilities[0] != 0u) {
-        ch.kind = ActionKind::Dragon;
-        ch.action_id = sdef.abilities[0];
-    }
-    battle.committed.emplace_back(actor_id, ch);
-    battle.banner = std::format("{} acts berserk!", MemberDisplayName(actor->identity));
-    AdvanceCommandMemberOrExecute(host, battle);
-    return true;
 }
 
 } // namespace
@@ -254,14 +267,11 @@ void SceneHost::StepBattleTick(BattleScene& battle, u32 pressed, u32 repeated, f
     if (battle.examine_ticks > 0u) --battle.examine_ticks;
     TickPopups(battle.popups);
     battle.vfx_emitter.BeginFrame();
-    if (battle.phase == BattlePhase::Command || battle.phase == BattlePhase::Execute) {
-        if (const auto* boss = Bosses().Find(battle.encounter_id); boss && boss->on_event) {
-            auto& ctx = battle.boss_ctx;
-            ctx.prim_emitter = &battle.vfx_emitter;
-            if (battle.anim_tick == 1u) boss->on_event(*boss, ctx, story::boss::BossEvent::EffectsLoaded, 0u, 0u);
-            boss->on_event(*boss, ctx, story::boss::BossEvent::Tick, ctx.active_battler, 0u);
-        }
-        if (battle.phase == BattlePhase::Command) StepBossProgram(*this, battle);
+    if (battle.anim_tick == 1u) PrepareOpening(*this, battle);
+    if (IsBattleCommandPhase(battle.phase) || battle.phase == BattlePhase::Execute) {
+        if (battle.anim_tick == 1u) DispatchBossEvent(*this, battle, story::boss::BossEvent::EffectsLoaded);
+        DispatchBossEvent(*this, battle, story::boss::BossEvent::Tick);
+        if (IsBattleCommandPhase(battle.phase)) StepBossProgram(*this, battle);
         if (battle.boss_ctx.last_sound_id != story::boss::kNoSoundId) {
             PlaySfxCue(static_cast<u8>(battle.boss_ctx.last_sound_id));
             battle.boss_ctx.last_sound_id = story::boss::kNoSoundId;
@@ -269,8 +279,14 @@ void SceneHost::StepBattleTick(BattleScene& battle, u32 pressed, u32 repeated, f
     }
     StepActiveBattleVfx(*this, battle);
 
-    if (StepNonCommandBattlePhase(*this, battle, pressed)) return;
-    if (TryAutoCommitBerserkMember(*this, battle)) return;
+    if (StepNonCommandBattlePhase(*this, battle, pressed, m_services)) return;
+    if (battle.phase == BattlePhase::Command) {
+        battle.active_actor_index = NextLivingPartyIndex(battle.roster, battle.allies, battle.active_actor_index);
+        if (battle.active_actor_index == battle.allies.size() || battle.scheduler.AmbushPending()) {
+            BeginExecutePhase(*this, battle);
+            return;
+        }
+    }
 
     if (battle.auto_battle) {
         if ((pressed & sdk::kInputCancel) != 0u) {
@@ -302,14 +318,20 @@ void SceneHost::StepBattleTick(BattleScene& battle, u32 pressed, u32 repeated, f
         .toggle_observe = (pressed & sdk::kInputAuxNorth) != 0u,
     };
     const auto res = battle.ring.HandleInput(r_in);
+    if (r_in.cancel && battle.ring.Layer() == battle::RingLayer::Primary) {
+        battle.targeting_allies = false;
+        RefreshEnemyTargetPool(battle);
+    }
     if (res.cancelled_member) {
         HandleCancelledMember(*this, battle);
     } else if (res.open_ability_menu) {
         PopulateSubmenu(*this, battle, false);
-        PlaySfxCue(sfx::kConfirm);
+        if (!battle.submenu_open) battle.ring.Reset();
+        PlaySfxCue(battle.submenu_open ? sfx::kConfirm : sfx::kError);
     } else if (res.open_item_menu) {
         PopulateSubmenu(*this, battle, true);
-        PlaySfxCue(sfx::kConfirm);
+        if (!battle.submenu_open) battle.ring.Reset();
+        PlaySfxCue(battle.submenu_open ? sfx::kConfirm : sfx::kError);
     } else if (res.open_formation_menu) {
         PopulateFormationSubmenu(*this, battle);
         PlaySfxCue(sfx::kConfirm);
@@ -323,7 +345,7 @@ void SceneHost::StepBattleTick(BattleScene& battle, u32 pressed, u32 repeated, f
         if (battle.auto_battle) AutoCommitRemainingParty(*this, battle);
     } else if (res.committed) {
         PlaySfxCue(sfx::kConfirm);
-        CommitPlayerCommand(*this, battle, res);
+        QueueCommand(*this, battle, res.choice);
     } else if ((repeated & (sdk::kInputLeft | sdk::kInputRight | sdk::kInputUp | sdk::kInputDown)) != 0u ||
                (pressed & (sdk::kInputPrevious | sdk::kInputNext | sdk::kInputAuxNorth)) != 0u) {
         PlaySfxCue((pressed & (sdk::kInputPrevious | sdk::kInputNext)) != 0u ? sfx::kRingSwitch : sfx::kCursor);

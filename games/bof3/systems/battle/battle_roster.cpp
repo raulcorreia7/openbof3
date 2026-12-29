@@ -17,7 +17,7 @@ namespace {
     for (usize i = 0u; i < values.size(); ++i) {
         const BattleActor& actor = values[i];
         if (actor.combatant.is_ally != want_allies) continue;
-        if (!actor.vitals.Alive() || actor.combatant.escaped) continue;
+        if (!actor.vitals.Alive() || actor.combatant.escaped || actor.flags.fused_into_dragon) continue;
         out.push_back(roster.actors.HandleAtDense(i));
     }
     std::ranges::sort(out, [&roster](BattlerId a, BattlerId b) noexcept {
@@ -116,7 +116,8 @@ void ApplyRetailBattleStatMultipliers(BattleActor& actor) noexcept {
     const auto& mults = actor.flags.stat_multipliers;
     const auto scale_i64 = [](i64 value, i8 mult) noexcept -> i64 {
         const i64 pct = kStatScalePercent + static_cast<i64>(mult) * 2;
-        return std::max<i64>(0, (value * pct) / kStatScalePercent);
+        return std::max<i64>(0, SaturatingAdd(SaturatingMul(value / kStatScalePercent, pct),
+                                              value % kStatScalePercent * pct / kStatScalePercent));
     };
     const auto scale_f64 = [](f64 value, i8 mult) noexcept -> f64 {
         const f64 pct = static_cast<f64>(kStatScalePercent + static_cast<i64>(mult) * 2);
@@ -133,10 +134,14 @@ void ApplyRetailBattleStatMultipliers(BattleActor& actor) noexcept {
     actor.stats.accuracy = scale_f64(actor.stats.accuracy, mults[static_cast<usize>(BattleStatIndex::Accuracy)]);
 
     if (actor.flags.weretiger_active) {
-        actor.stats.power *= kChargePowerMultiplier;
+        actor.stats.power = SaturatingMul(actor.stats.power, kChargePowerMultiplier);
     }
     if (actor.flags.berserk_charge) {
-        actor.stats.power *= kChargePowerMultiplier;
+        actor.stats.power = SaturatingMul(actor.stats.power, kChargePowerMultiplier);
+    }
+    if (actor.flags.last_resort) {
+        actor.stats.power = SaturatingAdd(actor.stats.power, actor.stats.defense);
+        actor.stats.defense = 0;
     }
 }
 

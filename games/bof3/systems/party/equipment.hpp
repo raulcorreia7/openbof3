@@ -105,4 +105,9 @@ struct EquipmentLoadout {
 [[nodiscard]] EquipStatBonus ComputeEquipTotals(const core::CatalogView& catalog,
                                                 const EquipmentLoadout& loadout) noexcept;
 
+struct Inventory;
+
+// Counts distinct carried weapon types in `inventory` (used by D'lonzo's 15-weapon prerequisite).
+[[nodiscard]] u32 CountDistinctCarriedWeapons(const Inventory& inventory, const GameContent* content) noexcept;
+
 } // namespace bof3::party

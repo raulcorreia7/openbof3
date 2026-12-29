@@ -104,6 +104,9 @@ struct PartyRoster {
     ::core::SmallVector<CharacterId, kInlineRosterCapacity> active_members{};
     ::core::SmallVector<CharacterId, kInlineRosterCapacity> reserve_members{};
     CharacterId leader = kInvalidCharacterId;
+    // Authored equipment may address character IDs beyond the imported item mask.
+    ankerl::unordered_dense::map<u32, ::core::DynamicBitSet> equipment_eligibility{};
+    [[nodiscard]] bool CanEquip(const Item& item, u32 character_id) const noexcept;
 
     [[nodiscard]] CharacterId CreateCharacter(Character init = {});
     bool DestroyCharacter(CharacterId id);

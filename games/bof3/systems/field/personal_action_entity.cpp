@@ -120,34 +120,120 @@ PersonalActionHitResult ProbePersonalAction(const PersonalActionEntity& ent, sim
     PersonalActionHitResult hit{};
     hit.kind = ent.kind;
     hit.hit_cell = Vec2{ent.position.x, ent.position.z};
+    hit.hit_placement_id = ctx.target_placement_id;
 
-    if (ent.kind == PersonalEntityKind::ReiLockpick && ctx.has_locked_chest) {
-        hit.hit_target = true;
-        hit.unlocked_chest = true;
-    } else if (ent.kind == PersonalEntityKind::RyuSlash || ent.kind == PersonalEntityKind::TeepoKick ||
-               ent.kind == PersonalEntityKind::PecoHeadbutt) {
+    const auto probe_forage_cell = [&]() {
         const auto cell_kind = PersonalActionRules::ClassifyKickCell(ctx.target_cell_code);
-        hit.hit_target = cell_kind != PersonalActionRules::KickCellKind::None;
+        if (cell_kind == PersonalActionRules::KickCellKind::None) return;
+        hit.hit_target = true;
         if (cell_kind == PersonalActionRules::KickCellKind::BerryTree) {
             const auto roll = static_cast<u32>(rng.Range(0u, kBerryRollMax));
             const auto berry = PersonalActionRules::KickBerryOutcome(roll);
             hit.forage_berries = berry == PersonalActionRules::BerryOutcome::Berries;
             hit.forage_caterpillar = berry == PersonalActionRules::BerryOutcome::Caterpillar;
-        } else if (hit.hit_target) {
+        } else {
             // Only debris can award Zenny. A berry roll never consumes a second draw.
             const u32 roll = rng.NextU32() & kFindMask;
             if (roll >= kBonusCoinsRollMin && roll <= kBonusCoinsRollMax) {
                 hit.bonus_coins = roll == kBonusCoinsRollMax ? kBonusCoinsHigh : kBonusCoinsLow;
             }
         }
-        if (!hit.hit_target && ent.kind == PersonalEntityKind::RyuSlash && ctx.has_destructible_target) {
+    };
+
+    switch (ent.kind) {
+    case PersonalEntityKind::RyuSlash:
+        probe_forage_cell();
+        if (ctx.has_destructible_target) {
+            hit.hit_target = true;
+            hit.slashed_target = true;
+        }
+        if (ctx.has_switch_target) {
+            hit.hit_target = true;
+            hit.slashed_target = true;
+            hit.triggered_switch = true;
+        }
+        if (hit.hit_target) hit.slashed_target = true;
+        break;
+    case PersonalEntityKind::ReiLockpick:
+        if (ctx.has_locked_chest) {
+            hit.hit_target = true;
+            hit.unlocked_chest = true;
+        } else if (ctx.has_locked_door) {
+            hit.hit_target = true;
+            hit.unlocked_door = true;
+        } else if (ctx.has_switch_target) {
+            hit.hit_target = true;
+            hit.triggered_switch = true;
+        }
+        break;
+    case PersonalEntityKind::TeepoKick:
+        probe_forage_cell();
+        if (ctx.has_destructible_target) {
+            hit.hit_target = true;
+            hit.kicked_target = true;
+        }
+        if (ctx.has_switch_target) {
+            hit.hit_target = true;
+            hit.kicked_target = true;
+            hit.triggered_switch = true;
+        }
+        if (hit.hit_target) hit.kicked_target = true;
+        break;
+    case PersonalEntityKind::NinaWing:
+        if (ctx.has_bird_spot) {
+            hit.hit_target = true;
+            hit.called_birds = true;
+        }
+        if (ctx.has_switch_target) {
+            hit.hit_target = true;
+            hit.triggered_switch = true;
+        }
+        if (!hit.hit_target && ctx.has_destructible_target && rock_rules.Valid()) {
+            hit.hit_target = true;
+            hit.called_birds = true;
+        }
+        break;
+    case PersonalEntityKind::MomoCannon:
+        if (ctx.has_destructible_target && rock_rules.Valid()) {
+            hit.hit_target = true;
+            hit.blasted_target = true;
+        }
+        if (ctx.has_switch_target && rock_rules.Valid()) {
+            hit.hit_target = true;
+            hit.blasted_target = true;
+            hit.triggered_switch = true;
+        }
+        break;
+    case PersonalEntityKind::PecoHeadbutt:
+        probe_forage_cell();
+        if (ctx.has_pushable_rock && rock_rules.Valid()) {
+            hit.hit_target = true;
+            hit.pushed_rock = true;
+            hit.headbutted_target = true;
+        }
+        if (ctx.has_destructible_target) {
+            hit.hit_target = true;
+            hit.headbutted_target = true;
+        }
+        if (ctx.has_switch_target) {
+            hit.hit_target = true;
+            hit.headbutted_target = true;
+            hit.triggered_switch = true;
+        }
+        if (hit.hit_target) hit.headbutted_target = true;
+        break;
+    case PersonalEntityKind::GarrPush:
+        if (ctx.has_pushable_rock && rock_rules.Valid()) {
+            hit.pushed_rock = true;
             hit.hit_target = true;
         }
-    } else if (ent.kind == PersonalEntityKind::GarrPush) {
-        hit.pushed_rock = ctx.has_pushable_rock && rock_rules.Valid();
-        hit.hit_target = hit.pushed_rock;
-    } else if (ent.kind == PersonalEntityKind::MomoCannon || ent.kind == PersonalEntityKind::NinaWing) {
-        hit.hit_target = ctx.has_destructible_target && rock_rules.Valid();
+        if (ctx.has_switch_target) {
+            hit.triggered_switch = true;
+            hit.hit_target = true;
+        }
+        break;
+    case PersonalEntityKind::None:
+        break;
     }
     return hit;
 }

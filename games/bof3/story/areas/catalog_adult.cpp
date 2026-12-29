@@ -122,6 +122,16 @@ constexpr std::array<AreaDesc, kAdultAreaCount> kAdultDescriptors{{
 
 void AdultOnEnter(AreaScriptContext& ctx) {
     ctx.triggered_events.push_back(kEventEnterAdultPrefix | ctx.area_id);
+    u32 features = 0u;
+    if (ctx.program != nullptr) {
+        features = ctx.program->features;
+    } else if (const auto* desc = FindDescriptor(ctx.area_id); desc != nullptr) {
+        features = desc->features;
+    }
+    ctx.EmitAction(AreaAction::Entered(ctx.area_id, features));
+    if (HasAreaFeature(features, F::HasWorldReload)) {
+        ctx.EmitAction(AreaAction::WorldReload(ctx.area_id));
+    }
     if (HasCustomAreaCallback(ctx.area_id)) {
         OnCustomAreaEnter(ctx);
     }
@@ -167,12 +177,16 @@ void AdultOnTick(AreaScriptContext& ctx) {
         EmitWallTrail(ctx, ctx.player_cell_x, ctx.player_cell_y);
     }
     if (HasAreaFeature(features, F::HasFishing)) {
-        ctx.triggered_events.push_back(kEventFishingTick | (ctx.frame_count & kFrameByteMask));
+        const u32 phase = ctx.frame_count & kFrameByteMask;
+        ctx.triggered_events.push_back(kEventFishingTick | phase);
+        ctx.EmitAction(AreaAction::Fishing(ctx.area_id, phase));
     }
     if (ctx.area_id == Id(Area::ParchShisu)) {
+        const u32 phase = ctx.frame_count & kFrameByteMask;
         ctx.triggered_events.push_back(kEventShisuSpinFx);
+        ctx.EmitAction(AreaAction::Fx(ctx.area_id, AreaFxKind::ShisuSpin, phase));
         ShisuCookingState spin_state{};
-        spin_state.spin_frame = static_cast<u8>(ctx.frame_count & kFrameByteMask);
+        spin_state.spin_frame = static_cast<u8>(phase);
         spin_state.parch_ring_active = true;
         EmitShisuParchSpinFx(spin_state, ctx.prim_emitter);
     } else if (ctx.area_id == Id(Area::DesertOfDeath)) {
@@ -188,9 +202,19 @@ void AdultOnTick(AreaScriptContext& ctx) {
         StepDesertNavigation(ctx.desert_nav, 0, 0, 1u, nullptr);
         ctx.player_cell_x = ctx.desert_nav.cell_x;
         ctx.player_cell_y = ctx.desert_nav.cell_y;
+        const u8 sky_phase = static_cast<u8>(ClassifyDesertSky(ctx.desert_nav.clock));
+        const Cell pos{static_cast<u16>(std::max(0, ctx.desert_nav.cell_x)),
+                       static_cast<u16>(std::max(0, ctx.desert_nav.cell_y))};
+        ctx.EmitAction(
+            AreaAction::Desert(ctx.area_id, pos, sky_phase, ctx.desert_nav.water, ctx.desert_nav.fatigue_hits));
+        ctx.EmitAction(AreaAction::Fx(ctx.area_id, AreaFxKind::DesertSky, sky_phase));
+        if (ctx.desert_nav.manmo_triggered) {
+            ctx.EmitAction(AreaAction::Battle(Id(Area::DesertManmo), Id(Encounter::Manmo)));
+        }
         EmitDesertCompassOverlay(ctx.desert_nav, ctx.prim_emitter);
     } else if (ctx.area_id == Id(Area::MyriaStationRoom)) {
         ctx.triggered_events.push_back(kEventMyriaPulseTick);
+        ctx.EmitAction(AreaAction::Fx(ctx.area_id, AreaFxKind::MyriaPulse, ctx.frame_count & kFrameByteMask));
     }
     if (HasCustomAreaCallback(ctx.area_id)) {
         OnCustomAreaTick(ctx);

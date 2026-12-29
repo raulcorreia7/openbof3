@@ -2,8 +2,16 @@
 
 #include <algorithm>
 
+namespace bof3::ui {
+[[nodiscard]] bool ShouldRenderNativeUiScreen(::core::u32 screen_bit) noexcept;
+} // namespace bof3::ui
+
 namespace bof3::ui::title {
 namespace {
+
+constexpr u32 kUiScreenBitTitle = 1u << 5u;
+constexpr u32 kUiScreenBitSettings = 1u << 6u;
+constexpr u32 kUiScreenBitSaveBrowser = 1u << 10u;
 
 [[nodiscard]] sdk::ColorRGBA ToRgba(Vec4 v) noexcept {
     return {v.x, v.y, v.z, v.w};
@@ -13,6 +21,7 @@ namespace {
 
 void TitleOverlay::RenderTitleScreenUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out,
                                        const ViewportCanvas& c) const {
+    if (!ui::ShouldRenderNativeUiScreen(kUiScreenBitTitle)) return;
     out.SetClearColor({0.0f, 0.0f, 0.0f, 1.0f});
     if (m_mural_alpha > detail::kMinAlpha) {
         const ui::ChromeRect mr{detail::kMuralRect.x - m_mural_scroll, detail::kMuralRect.y, detail::kMuralRect.w,
@@ -44,6 +53,7 @@ void TitleOverlay::RenderTitleScreenUi(const ui::RetailUiPresenter& presenter, u
 
 void TitleOverlay::RenderStartMenuUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out,
                                      const ViewportCanvas& c) const {
+    if (!ui::ShouldRenderNativeUiScreen(kUiScreenBitTitle)) return;
     out.SetClearColor({0.0f, 0.0f, 0.0f, 1.0f});
     const sdk::ColorRGBA dim{detail::kDimAlpha, detail::kDimAlpha, detail::kDimAlpha, 1.0f};
     (void)presenter.DrawArtSprite(out, UIArt::Numeral, 0u, c, detail::kNumeralRect, dim, detail::kLayerNumeral);
@@ -63,6 +73,7 @@ void TitleOverlay::RenderStartMenuUi(const ui::RetailUiPresenter& presenter, ui:
 void TitleOverlay::RenderLoadBrowserUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out,
                                        const ViewportCanvas& c, const TitleConfigOptions& options, u32 viewport_w,
                                        u32 viewport_h) const {
+    if (!ui::ShouldRenderNativeUiScreen(kUiScreenBitSaveBrowser)) return;
     RenderStartMenuUi(presenter, out, c);
     const ui::WindowSkin skin = detail::MakeSkin(options);
     const ui::SkinPalette pal = ui::LookupSkinPalette(skin);
@@ -92,6 +103,7 @@ void TitleOverlay::RenderLoadBrowserUi(const ui::RetailUiPresenter& presenter, u
 void TitleOverlay::RenderNameEntryUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out,
                                      const ViewportCanvas& c, const TitleConfigOptions& options, u32 viewport_w,
                                      u32 viewport_h, u64 ryu_sprite_tex_id) const {
+    if (!ui::ShouldRenderNativeUiScreen(kUiScreenBitTitle)) return;
     const ui::WindowSkin skin = detail::MakeSkin(options);
     presenter.DrawBackdrop(out, skin, c, detail::kLayerMural);
     const sdk::ColorRGBA white{1.0f, 1.0f, 1.0f, 1.0f};
@@ -141,6 +153,7 @@ void TitleOverlay::RenderNameEntryUi(const ui::RetailUiPresenter& presenter, ui:
 
 void TitleOverlay::RenderConfigUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const ViewportCanvas& c,
                                   const TitleConfigOptions& options, u32 viewport_w, u32 viewport_h) const {
+    if (!ui::ShouldRenderNativeUiScreen(kUiScreenBitSettings)) return;
     const ui::WindowSkin skin = detail::MakeSkin(options);
     presenter.DrawBackdrop(out, skin, c, detail::kLayerMural);
     presenter.DrawWindow(out, skin, c, detail::kConfigWindowRect, detail::kLayerWindow);

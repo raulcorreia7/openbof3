@@ -1338,4 +1338,229 @@ void EmitSceneEffectPreview(SceneEffectKind kind, PsxPrimEmitter* emitter, f32 c
     }
 }
 
+namespace {
+
+constexpr f32 kInvScreenWidth = 1.0f / kScreenWidth;
+constexpr f32 kInvScreenHeight = 1.0f / kScreenHeight;
+constexpr f32 kOrthoAlphaNorm = 1.0f / 255.0f;
+constexpr f32 kOrthoHalfAlpha = 0.5f;
+constexpr f32 kOrthoAdditiveAlpha = 0.75f;
+constexpr f32 kOrthoSubtractiveAlpha = 0.35f;
+constexpr f32 kOrthoQuarterAdditiveAlpha = 0.25f;
+constexpr f32 kAxisAlignedEps = 1e-3f;
+
+[[nodiscard]] constexpr u32 MapSceneFxOrthoLayer(u32 emitter_layer) noexcept {
+    if (emitter_layer <= kLayerBackdrop) return kSceneFxOrthoLayerBackdrop;
+    if (emitter_layer >= kLayerUi) return kSceneFxOrthoLayerUi;
+    return kSceneFxOrthoLayerFront;
+}
+
+[[nodiscard]] sdk::ColorRGBA ResolveOrthoFxColor(const PsxPrimitive& prim, usize vert_count) noexcept {
+    f32 r = 0.0f;
+    f32 g = 0.0f;
+    f32 b = 0.0f;
+    f32 a = 0.0f;
+    const usize n = std::max<usize>(1u, vert_count);
+    for (usize i = 0u; i < vert_count; ++i) {
+        r += std::clamp(PsxPrimEmitter::DecodeGouraud2x(prim.verts[i].r), 0.0f, 1.0f);
+        g += std::clamp(PsxPrimEmitter::DecodeGouraud2x(prim.verts[i].g), 0.0f, 1.0f);
+        b += std::clamp(PsxPrimEmitter::DecodeGouraud2x(prim.verts[i].b), 0.0f, 1.0f);
+        a += static_cast<f32>(prim.verts[i].a) * kOrthoAlphaNorm;
+    }
+    const f32 inv_n = 1.0f / static_cast<f32>(n);
+    f32 abr_scale = 1.0f;
+    if (prim.semi_transparent || prim.stp) {
+        switch (prim.abr) {
+        case PsxAbrMode::HalfAlpha:
+            abr_scale = kOrthoHalfAlpha;
+            break;
+        case PsxAbrMode::Additive:
+            abr_scale = kOrthoAdditiveAlpha;
+            break;
+        case PsxAbrMode::Subtractive:
+            abr_scale = kOrthoSubtractiveAlpha;
+            break;
+        case PsxAbrMode::QuarterAdditive:
+            abr_scale = kOrthoQuarterAdditiveAlpha;
+            break;
+        }
+    }
+    return {r * inv_n, g * inv_n, b * inv_n, std::clamp(a * inv_n * abr_scale, 0.0f, 1.0f)};
+}
+
+[[nodiscard]] sdk::Point2D ToOrthoNorm(const Vec3& p) noexcept {
+    return {p.x * kInvScreenWidth, p.y * kInvScreenHeight};
+}
+
+[[nodiscard]] bool IsAxisAlignedQuad(const PsxPrimitive& prim) noexcept {
+    const f32 x0 = prim.verts[0].position.x;
+    const f32 y0 = prim.verts[0].position.y;
+    const f32 x1 = prim.verts[1].position.x;
+    const f32 y1 = prim.verts[1].position.y;
+    const f32 x2 = prim.verts[2].position.x;
+    const f32 y2 = prim.verts[2].position.y;
+    const f32 x3 = prim.verts[3].position.x;
+    const f32 y3 = prim.verts[3].position.y;
+    const bool horiz_rect = std::fabs(y0 - y1) <= kAxisAlignedEps && std::fabs(y2 - y3) <= kAxisAlignedEps &&
+                            std::fabs(x0 - x2) <= kAxisAlignedEps && std::fabs(x1 - x3) <= kAxisAlignedEps;
+    const bool vert_rect = std::fabs(x0 - x1) <= kAxisAlignedEps && std::fabs(x2 - x3) <= kAxisAlignedEps &&
+                           std::fabs(y0 - y2) <= kAxisAlignedEps && std::fabs(y1 - y3) <= kAxisAlignedEps;
+    return horiz_rect || vert_rect;
+}
+
+void RecordStepSfx(PersistentSceneEffects& fx, const SceneEffectStepResult& step) {
+    if (step.sfx_id != 0u) fx.pending_sfx.push_back(step.sfx_id);
+}
+
+} // namespace
+
+void PersistentSceneEffects::Clear() noexcept {
+    band = {};
+    fan = {};
+    orb = {};
+    glow = {};
+    beam = {};
+    band_active = false;
+    fan_active = false;
+    orb_active = false;
+    orb_ring_active = false;
+    orb_ring_rewind = false;
+    orb_dissolve_active = false;
+    orb_reform_active = false;
+    glow_active = false;
+    beam_active = false;
+    beam_draw_flags = 1u;
+    pending_sfx.clear();
+    ortho_prims.clear();
+    ortho_quads.clear();
+    ortho_tris.clear();
+}
+
+void StartPersistentSceneEffect(PersistentSceneEffects& fx, SceneEffectKind kind, f32 center_x, f32 center_y) noexcept {
+    switch (kind) {
+    case SceneEffectKind::BandOrbit:
+        InitSceneBandEffect(fx.band, center_x, center_y);
+        fx.band_active = true;
+        break;
+    case SceneEffectKind::FanPortal:
+        InitSceneFanPortal(fx.fan, center_x, center_y);
+        fx.fan_active = true;
+        break;
+    case SceneEffectKind::OrbPortal:
+        InitSceneOrbPortal(fx.orb, center_x, center_y);
+        fx.orb_active = true;
+        fx.orb_ring_active = false;
+        fx.orb_dissolve_active = false;
+        fx.orb_reform_active = false;
+        break;
+    case SceneEffectKind::GlowScan:
+        InitSceneGlowScan(fx.glow, center_x, center_y);
+        fx.glow_active = true;
+        break;
+    case SceneEffectKind::BeamPillar:
+        InitSceneBeamPillar(fx.beam, center_x, center_y);
+        fx.beam_active = true;
+        fx.beam_draw_flags = 1u;
+        break;
+    case SceneEffectKind::None:
+        break;
+    }
+}
+
+void StepPersistentSceneEffects(PersistentSceneEffects& fx, u8 script_var0, PsxPrimEmitter* emitter) {
+    fx.pending_sfx.clear();
+    fx.ortho_prims.clear();
+    fx.ortho_quads.clear();
+    fx.ortho_tris.clear();
+    if (!fx.AnyActive()) return;
+
+    PsxPrimEmitter local_emitter{};
+    PsxPrimEmitter* target = emitter != nullptr ? emitter : &local_emitter;
+    const usize start_idx = target->PrimitiveCount();
+
+    if (fx.band_active) {
+        const auto res = StepSceneBandEffect(fx.band, target);
+        RecordStepSfx(fx, res);
+        if (res.finished) fx.band_active = false;
+    }
+    if (fx.fan_active) {
+        const auto res = StepSceneFanPortal(fx.fan, target);
+        RecordStepSfx(fx, res);
+        if (res.finished) fx.fan_active = false;
+    }
+    if (fx.orb_active) {
+        const auto res = StepSceneOrbPortal(fx.orb, script_var0, target);
+        RecordStepSfx(fx, res);
+        if (res.finished) fx.orb_active = false;
+    }
+    if (fx.orb_ring_active) {
+        const auto res = StepSceneRingPulse(fx.orb, fx.orb_ring_rewind, target);
+        RecordStepSfx(fx, res);
+        if (res.finished) fx.orb_ring_active = false;
+    }
+    if (fx.orb_dissolve_active) {
+        const auto res = StepSceneDissolve(fx.orb, target);
+        RecordStepSfx(fx, res);
+        if (res.finished) fx.orb_dissolve_active = false;
+    }
+    if (fx.orb_reform_active) {
+        const auto res = StepSceneReform(fx.orb, script_var0, target);
+        RecordStepSfx(fx, res);
+        if (res.finished) fx.orb_reform_active = false;
+    }
+    if (fx.glow_active) {
+        const auto res = StepSceneGlowScan(fx.glow, script_var0, target);
+        RecordStepSfx(fx, res);
+        if (res.finished) fx.glow_active = false;
+    }
+    if (fx.beam_active) {
+        const auto res = StepSceneBeamPillar(fx.beam, script_var0, fx.beam_draw_flags, target);
+        RecordStepSfx(fx, res);
+        if (res.finished) fx.beam_active = false;
+    }
+
+    const auto all_prims = target->Primitives();
+    if (start_idx < all_prims.size()) {
+        const auto added = all_prims.subspan(start_idx);
+        fx.ortho_prims.assign(added.begin(), added.end());
+        BuildSceneEffectOrtho2D(fx.ortho_prims, fx.ortho_quads, fx.ortho_tris);
+    }
+}
+
+void BuildSceneEffectOrtho2D(std::span<const PsxPrimitive> prims, std::vector<sdk::Quad2D>& out_quads,
+                             std::vector<sdk::Triangle2D>& out_tris) {
+    for (const auto& prim : prims) {
+        const u32 layer = MapSceneFxOrthoLayer(prim.layer);
+        if (prim.kind == PsxPrimKind::PolyG3) {
+            const sdk::ColorRGBA col = ResolveOrthoFxColor(prim, kPsxTriVertexCount);
+            out_tris.push_back({ToOrthoNorm(prim.verts[0].position), ToOrthoNorm(prim.verts[1].position),
+                                ToOrthoNorm(prim.verts[2].position), col, layer});
+            continue;
+        }
+        const sdk::ColorRGBA col = ResolveOrthoFxColor(prim, kPsxQuadVertexCount);
+        if (IsAxisAlignedQuad(prim)) {
+            const f32 min_x = std::min({prim.verts[0].position.x, prim.verts[1].position.x, prim.verts[2].position.x,
+                                        prim.verts[3].position.x});
+            const f32 max_x = std::max({prim.verts[0].position.x, prim.verts[1].position.x, prim.verts[2].position.x,
+                                        prim.verts[3].position.x});
+            const f32 min_y = std::min({prim.verts[0].position.y, prim.verts[1].position.y, prim.verts[2].position.y,
+                                        prim.verts[3].position.y});
+            const f32 max_y = std::max({prim.verts[0].position.y, prim.verts[1].position.y, prim.verts[2].position.y,
+                                        prim.verts[3].position.y});
+            const f32 w = (max_x - min_x) * kInvScreenWidth;
+            const f32 h = (max_y - min_y) * kInvScreenHeight;
+            if (w > 0.0f && h > 0.0f) {
+                out_quads.push_back({min_x * kInvScreenWidth, min_y * kInvScreenHeight, w, h, col, layer});
+            }
+            continue;
+        }
+        const sdk::Point2D p0 = ToOrthoNorm(prim.verts[0].position);
+        const sdk::Point2D p1 = ToOrthoNorm(prim.verts[1].position);
+        const sdk::Point2D p2 = ToOrthoNorm(prim.verts[2].position);
+        const sdk::Point2D p3 = ToOrthoNorm(prim.verts[3].position);
+        out_tris.push_back({p0, p1, p2, col, layer});
+        out_tris.push_back({p1, p3, p2, col, layer});
+    }
+}
+
 } // namespace bof3::story

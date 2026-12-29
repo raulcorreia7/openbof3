@@ -167,11 +167,17 @@ ActionOutcome CombatResolver::ResolveDragon(BattleRoster& roster, const GameCont
         return ActionOutcome{.executed = true, .hit = true, .dragon_reverted = true};
     }
 
-    if (!caster->active_dragon.active && opts.dragon_catalog != nullptr &&
-        std::ranges::any_of(opts.dragon_genes, [](party::GeneId gene) { return gene != party::GeneId::Empty; })) {
+    if (!caster->active_dragon.active) {
+        if (!opts.dragon_catalog || (choice.action_id != 0u && choice.action_id != kAbilityAccession)) return {};
+        if ((caster->ailments.mask & kBattleStatusSilenced) != 0u) return {.silenced_blocked = true};
+        if (opts.party_roster) {
+            const auto* member =
+                caster->source_character ? opts.party_roster->Find(*caster->source_character) : nullptr;
+            if (!member || !member->progression.HasAnySkill(kAbilityAccession)) return {};
+        }
         return TryTransformDragon(roster, actor, *caster, allies, opts);
     }
-    if (choice.action_id == 0u) return {};
+    if (choice.action_id == 0u || choice.action_id == kAbilityAccession) return {};
 
     return ResolveMagic(roster, content, actor, choice, allies, enemies, formation, opts, rng, bus, inventory,
                         active_field);
@@ -192,6 +198,11 @@ ActionOutcome CombatResolver::ResolveAction(BattleRoster& roster, const GameCont
     acting->flags.examine_target = acting->flags.examining ? choice.target : kInvalidBattlerId;
 
     CombatOptions effective_opts = opts;
+    effective_opts.formulas = &m_formulas;
+    if (choice.kind == ActionKind::Dragon && choice.action_id == kAbilityAccession) {
+        if (acting->queued_genes.front() != party::GeneId::Empty) effective_opts.dragon_genes = acting->queued_genes;
+        acting->queued_genes.fill(party::GeneId::Empty);
+    }
     if (effective_opts.catalog == nullptr && m_catalog != nullptr) {
         effective_opts.catalog = m_catalog;
     }
@@ -226,8 +237,8 @@ ActionOutcome CombatResolver::ResolveAction(BattleRoster& roster, const GameCont
     case ActionKind::Escape:
         res = ActionOutcome{
             .executed = true,
-            .escape = AttemptEscape(roster, allies, enemies, escape_attempts, is_scripted, false, effective_opts, rng,
-                                    &m_formulas),
+            .escape = AttemptEscape(roster, allies, enemies, escape_attempts, is_scripted, opts.preemptive,
+                                    effective_opts, rng, &m_formulas),
         };
         break;
     case ActionKind::None:

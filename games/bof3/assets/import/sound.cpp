@@ -1,3 +1,6 @@
+#include <engine/core/bytes.hpp>
+
+#include "disc_layout.hpp"
 #include "sound_internal.hpp"
 
 #include <algorithm>
@@ -20,7 +23,13 @@ using sound::RenderEffect;
 using sound::RenderMusic;
 
 constexpr u16 kEmiTypeCues = 8u;
+constexpr u16 kEmiTypeSeq = 9u;
 constexpr u16 kEmiTypeSep = 10u;
+constexpr usize kXaStreamSlot0Offset = 0xed230u;
+constexpr usize kXaCueStream0Offset = 0xed9c4u;
+constexpr usize kXaCueStream0MaxWords = 20u;
+constexpr u16 kXaCueChannelBoundaryBit = 0x8000u;
+constexpr u16 kXaCueOffsetMask = 0x7FFFu;
 
 std::vector<AudioClip> SoundBank(const DiscSource& disc) {
     std::vector<AudioClip> clips;
@@ -158,12 +167,24 @@ void IndexMusicTracksOnly(const DiscSource& disc, StrView path, std::vector<byte
     if (!io::ReadExact(**file, 0u, toc_sector)) throw std::runtime_error("short disc file read: " + Str(path));
     const auto toc = ParseEmiToc(toc_sector, file_size);
     for (const auto& entry : toc.entries) {
-        if (entry.file_type != kEmiTypeSep) continue;
+        if (entry.file_type != kEmiTypeSep && entry.file_type != kEmiTypeSeq) continue;
         ReadEntryRange(**file, entry, sep_buf);
-        const auto package = bof3::assets::formats::ParseSep(sep_buf);
-        for (u32 i = 0u; i < package.sequences.size(); ++i) {
-            if (sound::HasNotes(package.sequences[i]))
-                tracks.push_back({Str(path), entry.ram_ptr, i, TrackKind::Music});
+        if (entry.file_type == kEmiTypeSep) {
+            const auto package = bof3::assets::formats::ParseSep(sep_buf);
+            for (u32 i = 0u; i < package.sequences.size(); ++i) {
+                if (sound::HasNotes(package.sequences[i]))
+                    tracks.push_back({Str(path), entry.ram_ptr, i, TrackKind::Music});
+            }
+        } else if (!sep_buf.empty()) {
+            try {
+                const auto package = bof3::assets::formats::ParseSep(sep_buf);
+                for (u32 i = 0u; i < package.sequences.size(); ++i) {
+                    if (sound::HasNotes(package.sequences[i]))
+                        tracks.push_back({Str(path), entry.ram_ptr, i, TrackKind::Music});
+                }
+            } catch (...) {
+                // Skip non-SEP type-9 entries cleanly while preserving MediaCatalog track IDs.
+            }
         }
     }
 }
@@ -171,6 +192,47 @@ void IndexMusicTracksOnly(const DiscSource& disc, StrView path, std::vector<byte
 u32 FindMediaTrackId(Span<const Str> names, StrView target) noexcept {
     const auto it = std::ranges::find(names, target);
     return it == names.end() ? 0u : static_cast<u32>(it - names.begin()) + 1u;
+}
+
+// Resolves canonical scenario XA cue IDs (0..10 in g_SndXACueStream0) to their 1-based MediaCatalog track IDs
+// by reading g_SndXAStreamSlots[0] and the high-bit channel-boundary cue table directly from the mounted disc.
+void ResolveScenarioXaCueIds(const DiscSource& disc, Span<const Str> names, std::vector<u32>& out_xa_ids) {
+    const auto exe = disc.ReadFileShared("slus_004.22");
+    if (!exe) return;
+    const ByteSpan data{**exe};
+    const auto slot = core::ReadLe<u32>(data, kXaStreamSlot0Offset);
+    if (!slot) return;
+    const auto lba = DiscSector(data, *slot);
+    if (!lba || *lba == 0u) return;
+
+    Str stem{};
+    for (const auto& file : disc.ListFiles(".str")) {
+        if (file.lba == *lba) {
+            stem = std::filesystem::path(file.path).stem().string();
+            break;
+        }
+    }
+    if (stem.empty()) return;
+
+    std::vector<u32> cue_ids{};
+    u32 channel = 0u;
+    usize word_idx = 0u;
+    while (word_idx + 1u < kXaCueStream0MaxWords) {
+        const auto cur = core::ReadLe<u16>(data, kXaCueStream0Offset + word_idx * 2u);
+        const auto next = core::ReadLe<u16>(data, kXaCueStream0Offset + (word_idx + 1u) * 2u);
+        if (!cur || !next) break;
+        const u16 end_val = static_cast<u16>(*next & kXaCueOffsetMask);
+        if (end_val == 0u) break;
+        const Str label = "XA  " + stem + " / " + std::to_string(channel);
+        cue_ids.push_back(FindMediaTrackId(names, label));
+        if ((*cur & kXaCueChannelBoundaryBit) != 0u) {
+            ++channel;
+            word_idx += 2u;
+        } else {
+            ++word_idx;
+        }
+    }
+    if (!cue_ids.empty()) out_xa_ids = std::move(cue_ids);
 }
 
 } // namespace
@@ -189,10 +251,13 @@ ResolvedMediaIds ResolveMediaCatalogIds(const DiscSource& disc, Span<const Str> 
     std::vector<Str> names;
     names.reserve(tracks.size());
     ResolvedMediaIds out{};
+    std::vector<u32> raw_xa_ids{};
     for (usize i = 0u; i < tracks.size(); ++i) {
         names.push_back(TrackName(tracks[i]));
-        if (tracks[i].kind == TrackKind::Xa) out.xa_media_ids.push_back(static_cast<u32>(i) + 1u);
+        if (tracks[i].kind == TrackKind::Xa) raw_xa_ids.push_back(static_cast<u32>(i) + 1u);
     }
+    ResolveScenarioXaCueIds(disc, names, out.xa_media_ids);
+    if (out.xa_media_ids.empty()) out.xa_media_ids = std::move(raw_xa_ids);
     out.score_media_ids.reserve(scores.size());
     for (const Str& score : scores) out.score_media_ids.push_back(FindMediaTrackId(names, score));
     out.battle_media_ids.reserve(battle_packages.size());

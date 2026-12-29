@@ -352,6 +352,7 @@ bool ActorScriptVM::ExecWait(Span<const u8> code, u8 op, ActorScriptState& state
     switch (op) {
     case kOpWaitSnapParty:
         host.party_position = host.camera_target;
+        host.Emit(ActorScriptEvent{.kind = ActorScriptEvent::Kind::SnapParty, .target_pos = host.camera_target});
         AdvancePc(state, pc, 1u);
         return true;
     case kOpWaitCue:
@@ -364,7 +365,10 @@ bool ActorScriptVM::ExecWait(Span<const u8> code, u8 op, ActorScriptState& state
     case kOpMovePartySlot: {
         const Vec3 delta{SignedFixed(code, pc + 1u), SignedFixed(code, pc + kArgOff5),
                          SignedFixed(code, pc + kArgOff3)};
-        return MoveTo(state, out, state.position + delta, code[pc + kArgOff7], code.size());
+        const Vec3 dest = state.position + delta;
+        host.Emit(ActorScriptEvent{
+            .kind = ActorScriptEvent::Kind::MoveParty, .param_a = code[pc + kArgOff7], .target_pos = dest});
+        return MoveTo(state, out, dest, code[pc + kArgOff7], code.size());
     }
     case kOpWaitPartyMove:
         return WaitIfBusy(host.party_slot_moving, pc, state, out);

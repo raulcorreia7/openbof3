@@ -224,7 +224,12 @@ enum class BattlePhase : u8 {
     Victory = 2,
     Escaped = 3,
     Defeat = 4,
+    ExCommand = 5,
 };
+
+[[nodiscard]] constexpr bool IsBattleCommandPhase(BattlePhase phase) noexcept {
+    return phase == BattlePhase::Command || phase == BattlePhase::ExCommand;
+}
 
 enum class BattleSubmenuKind : u8 {
     None = 0,

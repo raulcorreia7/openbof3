@@ -334,6 +334,7 @@ bool SceneHost::ReloadMods(const sdk::HostServiceTable* services, const sdk::Str
         m_rules_registered = true;
     }
 
+    if (m_story_audio->luau_host && !m_story_audio->luau_host->TryPersistModSaves()) return false;
     std::unique_ptr<sim::LuauHost> candidate_luau{};
     bof3::core::StableIdRegistry staged_ids{};
     if (!staged.mod_scripts.empty()) {
@@ -343,6 +344,15 @@ bool SceneHost::ReloadMods(const sdk::HostServiceTable* services, const sdk::Str
         if (!bof3::core::RunStage1WithRetailSeed(*candidate_luau, baseline, staged.mod_scripts, &staged_ids)) {
             return false;
         }
+        candidate_luau->RegisterHostFunction("game", "tick", [this](StrView, Span<const sim::LuauScalar>) {
+            return std::vector<sim::LuauScalar>{static_cast<f64>(TickCount())};
+        });
+        candidate_luau->RegisterHostFunction("game", "area_index", [this](StrView, Span<const sim::LuauScalar>) {
+            return std::vector<sim::LuauScalar>{static_cast<f64>(CurrentAreaIndex())};
+        });
+        candidate_luau->RegisterHostFunction("game", "mode", [this](StrView, Span<const sim::LuauScalar>) {
+            return std::vector<sim::LuauScalar>{Str{ActiveModeName()}};
+        });
         sim::ControlActivation activation{};
         activation.previous = m_story_audio->luau_host.get();
         if (!candidate_luau->RunStage2Control(staged.mod_scripts, activation)) return false;

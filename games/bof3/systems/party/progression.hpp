@@ -54,4 +54,13 @@ struct SkillNoteTransferResult {
 SkillNoteTransferResult TransferSkillNote(CharacterProgression& from, CharacterProgression& to, u32 skill_id,
                                           u32& skill_ink_count, bool free_transfer = false);
 
+// Deposits a learned skill from `from` into a shared Skill Notes vault (`vault_skills`),
+// consuming 1 Skill Ink unless `free_transfer` is true.
+SkillNoteTransferResult DepositSkillToVault(CharacterProgression& from, std::vector<u32>& vault_skills, u32 skill_id,
+                                            u32& skill_ink_count, bool free_transfer = false);
+
+// Withdraws a banked skill from `vault_skills` onto `to` (free in retail BOF3).
+bool WithdrawSkillFromVault(std::vector<u32>& vault_skills, CharacterProgression& to, u32 skill_id,
+                            bool as_enemy_skill = true);
+
 } // namespace bof3::party

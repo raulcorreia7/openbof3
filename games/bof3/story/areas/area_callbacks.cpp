@@ -190,6 +190,7 @@ void StepDaunaDebrisBurst(AreaScriptContext& ctx) {
         ++ctx.puzzle.mode;
     }
     ctx.triggered_events.push_back(kEventCustomCallbackBase | ctx.area_id);
+    ctx.EmitAction(AreaAction::Fx(ctx.area_id, AreaFxKind::DaunaDebris, ctx.puzzle.mode));
 }
 
 void TickDaunaMine(AreaScriptContext& ctx) {
@@ -211,6 +212,7 @@ void TickDaunaMine(AreaScriptContext& ctx) {
             const u32 tier = ctx.puzzle.script_var_2 < kDaunaWorkerHighVar ? 1u : kDaunaWorkerHighTier;
             ctx.puzzle.sub_step = static_cast<u8>(tier);
             ctx.triggered_events.push_back(kEventMineSpark | tier);
+            ctx.EmitAction(AreaAction::Fx(ctx.area_id, AreaFxKind::DaunaSpark, tier));
         }
     } else if (ctx.area_id == Id(Area::DaunaMineTrain)) {
         const bool watch_x = (ctx.puzzle.scene_flags_mask & (kBitGuardWatchX | kBitPatrolWatchX)) != 0u;
@@ -218,6 +220,7 @@ void TickDaunaMine(AreaScriptContext& ctx) {
         if ((watch_x && ctx.player_cell_x < kManorGuardRangeX) || (watch_y && ctx.player_cell_y < kManorGuardRangeY)) {
             ctx.puzzle.alarm_triggered = true;
             ctx.triggered_events.push_back(kEventManorAlarm);
+            ctx.EmitAction(AreaAction::Alarm(ctx.area_id, 1u));
         }
     }
 }
@@ -235,11 +238,18 @@ void ScriptDaunaMineRail(AreaScriptContext& ctx, u8 script_index) {
         [](AreaScriptContext& c) { c.puzzle.scene_flags_mask &= ~kBitPatrolWatchX; },
         [](AreaScriptContext& c) { c.puzzle.scene_flags_mask |= kBitPatrolWatchY; },
         [](AreaScriptContext& c) { c.puzzle.scene_flags_mask &= ~kBitPatrolWatchY; },
-        [](AreaScriptContext& c) { c.puzzle.camera_offset_y -= kRailCameraOffsetStep; },
-        [](AreaScriptContext& c) { c.puzzle.camera_offset_y += kRailCameraOffsetStep; },
+        [](AreaScriptContext& c) {
+            c.puzzle.camera_offset_y -= kRailCameraOffsetStep;
+            c.EmitAction(AreaAction::CameraRail(c.area_id, c.camera_pitch, c.camera_yaw, c.puzzle.camera_offset_y));
+        },
+        [](AreaScriptContext& c) {
+            c.puzzle.camera_offset_y += kRailCameraOffsetStep;
+            c.EmitAction(AreaAction::CameraRail(c.area_id, c.camera_pitch, c.camera_yaw, c.puzzle.camera_offset_y));
+        },
         [](AreaScriptContext& c) {
             c.puzzle.camera_offset_y = 0;
             c.puzzle.alarm_triggered = false;
+            c.EmitAction(AreaAction::CameraRail(c.area_id, c.camera_pitch, c.camera_yaw, 0));
         },
     }};
     (void)DispatchByteFrom(kRailScripts, 0u, script_index, ctx);
@@ -252,6 +262,7 @@ void TickMcNeilManor(AreaScriptContext& ctx) {
     if (watch_active && ctx.player_cell_x <= kManorGuardRangeX && ctx.player_cell_y <= kManorGuardRangeY) {
         ctx.puzzle.alarm_triggered = true;
         ctx.triggered_events.push_back(kEventManorAlarm);
+        ctx.EmitAction(AreaAction::Alarm(ctx.area_id, 0u));
     }
 }
 
@@ -265,10 +276,12 @@ void ScriptMcNeilManor(AreaScriptContext& ctx, u8 script_index) {
         [](AreaScriptContext& c) {
             c.puzzle.gate_open = !c.puzzle.gate_open;
             c.triggered_events.push_back(kEventCustomCallbackBase | c.area_id);
+            c.EmitAction(AreaAction::Gate(c.area_id, c.puzzle.gate_open));
         },
         [](AreaScriptContext& c) {
             c.puzzle.gate_open = !c.puzzle.gate_open;
             c.triggered_events.push_back(kEventCustomCallbackBase | c.area_id);
+            c.EmitAction(AreaAction::Gate(c.area_id, c.puzzle.gate_open));
         },
     }};
     (void)DispatchByteFrom(kManorScripts, 0u, script_index, ctx);
@@ -279,15 +292,17 @@ void ApplyCatacombsChoiceFlag(AreaScriptContext& ctx, u32 flag_bit) {
     const bool swapped = (flag_bit == kCatacombsSwapFlagA || flag_bit == kCatacombsSwapFlagB);
     const bool trigger_palette = swapped ? (ctx.puzzle.message_choice == 1u) : (ctx.puzzle.message_choice == 0u);
     const bool set_flag = swapped ? (ctx.puzzle.message_choice == 0u) : (ctx.puzzle.message_choice == 1u);
+    const Cell pos{static_cast<u16>(std::max(0, ctx.player_cell_x)), static_cast<u16>(std::max(0, ctx.player_cell_y))};
     if (trigger_palette && ctx.player_cell_x >= 0 && ctx.player_cell_y >= 0) {
-        SetCellPalette(ctx, static_cast<u16>(ctx.player_cell_x), static_cast<u16>(ctx.player_cell_y),
-                       kCatacombsPalette);
+        SetCellPalette(ctx, pos.x, pos.y, kCatacombsPalette);
     }
     if (set_flag) {
         ctx.puzzle.scenario_flags_mask |= (1u << flag_bit);
+        ctx.EmitAction(AreaAction::Flag(ctx.area_id, AreaFlagBank::Scenario, flag_bit, true));
     }
     if (ctx.puzzle.message_choice != 2u) {
         ctx.triggered_events.push_back(kEventCatacombsDrop | flag_bit);
+        ctx.EmitAction(AreaAction::Switch(ctx.area_id, pos, flag_bit));
     }
 }
 
@@ -298,23 +313,28 @@ void ScriptWyndiaArea(AreaScriptContext& ctx, u8 script_index) {
         } else if (script_index == kCatacombsDropScript) {
             ctx.puzzle.step = 0u;
             ctx.triggered_events.push_back(kEventCatacombsDrop);
+            ctx.EmitAction(AreaAction::Switch(ctx.area_id, Cell{}, 0u));
         }
         return;
     }
     if (ctx.area_id == Id(Area::WyndiaBasementTeleporter)) {
         if (script_index == 1u && ctx.player_cell_x >= 0 && ctx.player_cell_y >= 0) {
-            SetCellPalette(ctx, static_cast<u16>(ctx.player_cell_x), static_cast<u16>(ctx.player_cell_y),
-                           kWyndiaTeleporterPalette);
+            const Cell pos{static_cast<u16>(ctx.player_cell_x), static_cast<u16>(ctx.player_cell_y)};
+            SetCellPalette(ctx, pos.x, pos.y, kWyndiaTeleporterPalette);
             ctx.puzzle.portal_triggered = true;
+            ctx.EmitAction(AreaAction::Switch(ctx.area_id, pos, 1u));
         }
         return;
     }
     // Wyndia Hide & Seek (area037/area038/area047): 4 kids found bits 0..3.
     if (script_index >= 1u && script_index <= kHideSeekMaxKidScript) {
-        ctx.puzzle.scenario_flags_mask |= (1u << static_cast<u32>(script_index - 1u));
+        const u32 kid_bit = static_cast<u32>(script_index - 1u);
+        ctx.puzzle.scenario_flags_mask |= (1u << kid_bit);
+        ctx.EmitAction(AreaAction::Flag(ctx.area_id, AreaFlagBank::Scenario, kid_bit, true));
         if ((ctx.puzzle.scenario_flags_mask & kBitHideSeekComplete) == kBitHideSeekComplete) {
             ctx.puzzle.gate_open = true;
             ctx.triggered_events.push_back(kEventCustomCallbackBase | ctx.area_id);
+            ctx.EmitAction(AreaAction::Gate(ctx.area_id, true));
         }
     }
 }
@@ -326,21 +346,29 @@ void ScriptContestArena(AreaScriptContext& ctx, u8 script_index) {
             ++c.puzzle.step;
             c.puzzle.gate_open = true;
             c.triggered_events.push_back(kEventContestRound | c.puzzle.step);
+            c.EmitAction(AreaAction::Gate(c.area_id, true));
+            c.EmitAction(AreaAction::Fx(c.area_id, AreaFxKind::ContestRound, c.puzzle.step));
         },
         [](AreaScriptContext& c) {
             ++c.puzzle.step;
             c.puzzle.gate_open = true;
             c.triggered_events.push_back(kEventContestRound | c.puzzle.step);
+            c.EmitAction(AreaAction::Gate(c.area_id, true));
+            c.EmitAction(AreaAction::Fx(c.area_id, AreaFxKind::ContestRound, c.puzzle.step));
         },
         [](AreaScriptContext& c) {
             c.puzzle.gate_open = false;
             c.puzzle.scenario_flags_mask |= (1u << c.puzzle.step);
             c.triggered_events.push_back(kEventContestRound | c.puzzle.step);
+            c.EmitAction(AreaAction::Gate(c.area_id, false));
+            c.EmitAction(AreaAction::Flag(c.area_id, AreaFlagBank::Scenario, c.puzzle.step, true));
         },
         [](AreaScriptContext& c) {
             c.puzzle.gate_open = false;
             c.puzzle.scenario_flags_mask |= (1u << c.puzzle.step);
             c.triggered_events.push_back(kEventContestRound | c.puzzle.step);
+            c.EmitAction(AreaAction::Gate(c.area_id, false));
+            c.EmitAction(AreaAction::Flag(c.area_id, AreaFlagBank::Scenario, c.puzzle.step, true));
         },
     }};
     (void)DispatchByteFrom(kContestScripts, 0u, script_index, ctx);
@@ -354,21 +382,24 @@ void ScriptLighthouse(AreaScriptContext& ctx, u8 script_index) {
     if ((ctx.puzzle.scenario_flags_mask & kBitLighthouseCleared) != 0u) {
         return;
     }
+    const Cell pos{static_cast<u16>(std::max(0, ctx.player_cell_x)), static_cast<u16>(std::max(0, ctx.player_cell_y))};
     if (script_index == 2u) {
         const bool match_a = (ctx.player_cell_x == kLighthouseSwitchAX && ctx.player_cell_y == kLighthouseSwitchAY);
         const bool match_b = (ctx.player_cell_x == kLighthouseSwitchBX && ctx.player_cell_y == kLighthouseSwitchBY);
         if (match_a || match_b) {
             ctx.puzzle.scene_mode = ctx.puzzle.scene_mode == 0u ? 1u : 0u;
-            SetCellPalette(ctx, static_cast<u16>(ctx.player_cell_x), static_cast<u16>(ctx.player_cell_y),
-                           kLighthousePalette);
+            SetCellPalette(ctx, pos.x, pos.y, kLighthousePalette);
             ctx.triggered_events.push_back(kEventLighthouseSwitch | ctx.puzzle.scene_mode);
+            ctx.EmitAction(AreaAction::Switch(ctx.area_id, pos, ctx.puzzle.scene_mode));
         }
     } else if (script_index == kLighthouseEnableScript) {
         ctx.puzzle.scene_mode = 1u;
         ctx.triggered_events.push_back(kEventLighthouseSwitch | 1u);
+        ctx.EmitAction(AreaAction::Switch(ctx.area_id, pos, 1u));
     } else if (script_index == kLighthouseDisableScript) {
         ctx.puzzle.scene_mode = 0u;
         ctx.triggered_events.push_back(kEventLighthouseSwitch);
+        ctx.EmitAction(AreaAction::Switch(ctx.area_id, pos, 0u));
     }
 }
 
@@ -377,6 +408,7 @@ void TickAngelTower(AreaScriptContext& ctx) {
     if (ctx.area_id == kAreaAngelTowerOutside && ctx.puzzle.mode > 0u && ctx.puzzle.mode < kAngelSkyMaxStep) {
         ++ctx.puzzle.mode;
         ctx.triggered_events.push_back(kEventAngelSkyStep | ctx.puzzle.mode);
+        ctx.EmitAction(AreaAction::Fx(ctx.area_id, AreaFxKind::AngelSky, ctx.puzzle.mode));
     }
 }
 
@@ -387,12 +419,15 @@ void ScriptAngelTower(AreaScriptContext& ctx, u8 script_index) {
             SetCellPalette(ctx, kAngelMomoCellX, kAngelMomoCellY, kAngelMomoPalette);
             ctx.puzzle.gate_open = true;
             ctx.triggered_events.push_back(kEventAngelSkyStep | kCharIdMomo);
+            ctx.EmitAction(AreaAction::Flag(ctx.area_id, AreaFlagBank::Event, 49u, true));
+            ctx.EmitAction(AreaAction::Gate(ctx.area_id, true));
         }
         return;
     }
     if (ctx.area_id == kAreaAngelTowerOutside && script_index == 1u) {
         ctx.puzzle.mode = 1u;
         ctx.triggered_events.push_back(kEventAngelSkyStep | 1u);
+        ctx.EmitAction(AreaAction::Fx(ctx.area_id, AreaFxKind::AngelSky, 1u));
     }
 }
 
@@ -445,6 +480,7 @@ void StepDeisMoteWall(AreaScriptContext& ctx) {
         ctx.puzzle.deis_wall_fade = static_cast<u8>(std::min<u32>(kDeisMaxShade, raw_fade));
         EmitDeisWallQuads(ctx, ctx.puzzle.deis_wall_fade);
         ctx.triggered_events.push_back(kEventDeisCornerFade | ctx.puzzle.deis_wall_fade);
+        ctx.EmitAction(AreaAction::Fx(ctx.area_id, AreaFxKind::DeisWallFade, ctx.puzzle.deis_wall_fade));
     }
     if (ctx.puzzle.deis_mote_active_count > 0u) {
         --ctx.puzzle.deis_mote_active_count;
@@ -462,6 +498,7 @@ void StepDeisMoteWallFade(AreaScriptContext& ctx) {
         const u32 raw_fade = static_cast<u32>(ctx.puzzle.screen_y - kDeisWallFadeBase) * kDeisWallFadeScale;
         ctx.puzzle.deis_wall_fade = static_cast<u8>(std::min<u32>(kDeisMaxShade, raw_fade));
         EmitDeisWallQuads(ctx, ctx.puzzle.deis_wall_fade);
+        ctx.EmitAction(AreaAction::Fx(ctx.area_id, AreaFxKind::DeisWallFade, ctx.puzzle.deis_wall_fade));
     }
     if (ctx.puzzle.screen_x > 0u) {
         --ctx.puzzle.screen_x;
@@ -493,16 +530,19 @@ void TickDeisRoom(AreaScriptContext& ctx) {
 void ScriptDeisRoom(AreaScriptContext& ctx, u8 script_index) {
     if (script_index == 1u) {
         ctx.puzzle.masters_met_mask |= kBitMasterDeis;
+        ctx.EmitAction(AreaAction::Flag(ctx.area_id, AreaFlagBank::Master, 9u, true));
         if (ctx.puzzle.message_choice == 0u) {
             ctx.puzzle.script_var_1 = 0u;
         } else {
             ctx.puzzle.scene_flags_mask |= kBitDeisSceneFlag;
             ctx.puzzle.script_var_1 = 1u;
+            ctx.EmitAction(AreaAction::Flag(ctx.area_id, AreaFlagBank::Scene, 26u, true));
         }
     } else if (script_index == 2u) {
         ctx.puzzle.pending_warp_area = kAreaDeisRoom;
         ctx.puzzle.pending_warp_cell = Cell{kDeisReturnX, kDeisReturnY};
         ctx.triggered_events.push_back(kEventDeisCornerFade);
+        ctx.EmitAction(AreaAction::Warp(kAreaDeisRoom, Cell{kDeisReturnX, kDeisReturnY}));
     }
 }
 
@@ -526,6 +566,8 @@ void StepTidalWaitInputToggle(AreaScriptContext& ctx) {
         ctx.puzzle.timer = kTidalQuakeDuration;
         ctx.puzzle.mode = kTidalModeQuake;
         ctx.triggered_events.push_back(kEventTidalQuake | (ctx.puzzle.tide_high ? 1u : 0u));
+        ctx.EmitAction(AreaAction::Flag(ctx.area_id, AreaFlagBank::Event, 7u, ctx.puzzle.tide_high));
+        ctx.EmitAction(AreaAction::Quake(ctx.area_id, ctx.puzzle.tide_high, ctx.puzzle.camera_offset_y));
     }
 }
 
@@ -540,6 +582,7 @@ void StepTidalQuake(AreaScriptContext& ctx) {
     } else {
         const i16 step = kShakeOffsets[ctx.puzzle.timer & kTidalShakeMask];
         ctx.puzzle.camera_offset_y = static_cast<i16>(ctx.puzzle.camera_offset_y + step * kTidalShakeScale);
+        ctx.EmitAction(AreaAction::Quake(ctx.area_id, ctx.puzzle.tide_high, ctx.puzzle.camera_offset_y));
     }
 }
 
@@ -564,6 +607,8 @@ void TickTidalCaves(AreaScriptContext& ctx) {
             SetCellPalette(ctx, kTidalRingCellX, kTidalRingCellY, kTidalRingPalette);
             ctx.puzzle.timer = 0u;
             ctx.triggered_events.push_back(kEventTidalQuake);
+            ctx.EmitAction(AreaAction::Flag(ctx.area_id, AreaFlagBank::Event, 8u, true));
+            ctx.EmitAction(AreaAction::Quake(ctx.area_id, ctx.puzzle.tide_high, 0));
         }
     }
 }
@@ -576,6 +621,7 @@ void StepFactoryGateOpen(AreaScriptContext& ctx) {
         ctx.puzzle.gate_open = true;
         ctx.puzzle.step = kFactoryGateStepOpenHold;
         ctx.triggered_events.push_back(kEventFactoryGate | 1u);
+        ctx.EmitAction(AreaAction::Gate(ctx.area_id, true));
     }
 }
 
@@ -586,6 +632,7 @@ void StepFactoryGateClose(AreaScriptContext& ctx) {
         ctx.puzzle.gate_open = false;
         ctx.puzzle.step = 1u;
         ctx.triggered_events.push_back(kEventFactoryGate);
+        ctx.EmitAction(AreaAction::Gate(ctx.area_id, false));
     }
 }
 
@@ -616,9 +663,11 @@ void ScriptFactoryArea(AreaScriptContext& ctx, u8 script_index) {
     if (script_index == 1u) {
         ctx.puzzle.event_flags_mask |= kBitEventFactoryGate;
         ctx.puzzle.step = 2u;
+        ctx.EmitAction(AreaAction::Flag(ctx.area_id, AreaFlagBank::Event, 20u, true));
     } else if (script_index == 2u) {
         ctx.puzzle.crane_active = !ctx.puzzle.crane_active;
         ctx.triggered_events.push_back(kEventFactoryGate | (ctx.puzzle.crane_active ? 2u : 0u));
+        ctx.EmitAction(AreaAction::Crane(ctx.area_id, ctx.puzzle.crane_active));
     }
 }
 
@@ -635,6 +684,7 @@ void TickContainerYard(AreaScriptContext& ctx) {
         ctx.puzzle.pending_warp_area = kAreaRelayPointPortal;
         ctx.puzzle.pending_warp_cell = Cell{kRelayPortalX, kRelayPortalY};
         ctx.triggered_events.push_back(kEventContainerPortal);
+        ctx.EmitAction(AreaAction::Warp(kAreaRelayPointPortal, Cell{kRelayPortalX, kRelayPortalY}));
     }
 }
 
@@ -659,6 +709,7 @@ void TickCaerXhanMyria(AreaScriptContext& ctx) {
                 ctx.puzzle.pending_warp_cell = Cell{kMyriaAfterUpX, kMyriaAfterUpY};
                 ctx.puzzle.step = 0u;
                 ctx.triggered_events.push_back(kEventLoopElevatorWarp | 1u);
+                ctx.EmitAction(AreaAction::Warp(Id(Area::MyriaAfterSamples), Cell{kMyriaAfterUpX, kMyriaAfterUpY}));
             }
         } else if (ctx.puzzle.step == kLoopDownStepStart) {
             if (ctx.puzzle.screen_y == kLoopElevatorDownWrapY) {
@@ -678,6 +729,7 @@ void TickCaerXhanMyria(AreaScriptContext& ctx) {
                 ctx.puzzle.pending_warp_cell = Cell{kMyriaAfterDownX, kMyriaAfterDownY};
                 ctx.puzzle.step = 0u;
                 ctx.triggered_events.push_back(kEventLoopElevatorWarp | 2u);
+                ctx.EmitAction(AreaAction::Warp(Id(Area::MyriaAfterSamples), Cell{kMyriaAfterDownX, kMyriaAfterDownY}));
             }
         }
         return;
@@ -689,8 +741,12 @@ void TickCaerXhanMyria(AreaScriptContext& ctx) {
         if (ctx.puzzle.step == 2u) {
             ctx.puzzle.gate_open = true;
             ctx.triggered_events.push_back(ctx.area_id == kAreaMyriaMainHall ? kEventMyriaBeam : kEventLockDoor);
+            ctx.EmitAction(AreaAction::Gate(ctx.area_id, true));
+            ctx.EmitAction(AreaAction::Fx(
+                ctx.area_id, ctx.area_id == kAreaMyriaMainHall ? AreaFxKind::MyriaBeam : AreaFxKind::LockDoor, 1u));
         } else if (ctx.puzzle.step == kCaerXhanStepClosed) {
             ctx.puzzle.gate_open = false;
+            ctx.EmitAction(AreaAction::Gate(ctx.area_id, false));
         }
     }
 }
@@ -704,9 +760,11 @@ void ScriptCaerXhanMyria(AreaScriptContext& ctx, u8 script_index) {
     if (script_index == 1u) {
         ctx.puzzle.step = 2u;
         ctx.puzzle.gate_open = true;
+        ctx.EmitAction(AreaAction::Gate(ctx.area_id, true));
     } else if (script_index == 2u) {
         ctx.puzzle.step = kCaerXhanStepClosed;
         ctx.puzzle.gate_open = false;
+        ctx.EmitAction(AreaAction::Gate(ctx.area_id, false));
     }
 }
 
@@ -716,8 +774,10 @@ void EnterDesertLandmark(AreaScriptContext& ctx) {
         ctx.desert_nav.water = kDesert.initial_water;
         ctx.desert_nav.oasis_returned = true;
         ctx.triggered_events.push_back(kEventOasisRefill);
+        ctx.EmitAction(AreaAction::Oasis(ctx.area_id, ctx.desert_nav.water));
     } else if (ctx.area_id == Id(Area::DesertManmo)) {
         ctx.desert_nav.manmo_triggered = true;
+        ctx.EmitAction(AreaAction::Battle(ctx.area_id, Id(Encounter::Manmo)));
     }
 }
 

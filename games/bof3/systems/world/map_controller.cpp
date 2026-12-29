@@ -63,9 +63,27 @@ namespace {
     if (nearest->fishing_spot > 0u) {
         return {WorldMapAction::EnterFishingSpot, nearest->area_id, nearest->fishing_spot, 0u, false};
     }
+    if (nearest->is_teleporter) return {WorldMapAction::UseTeleporter, nearest->area_id, 0u, 0u, false};
     if (nearest->is_sea_port) return {WorldMapAction::CrossOuterSea, nearest->area_id, 0u, 0u, false};
     if (events != nullptr) events->Emit<PortalEntered>(nearest->area_id, Vec2{0.0f, 0.0f}, false);
     return {WorldMapAction::EnterLocation, nearest->area_id, 0u, 0u, false};
+}
+
+[[nodiscard]] u8 Facing16FromMove(f32 move_x, f32 move_z) noexcept {
+    constexpr f32 kTwoPi = 6.283185307f;
+    f32 angle = std::atan2(move_x, -move_z);
+    if (angle < 0.0f) angle += kTwoPi;
+    const auto idx = static_cast<u32>(std::lround(angle * 16.0f / kTwoPi)) & story::kDesert.facing_mask;
+    return static_cast<u8>(idx);
+}
+
+[[nodiscard]] QuestionEventKind RollQuestionEventKind(bof3::core::GameRand* rng) noexcept {
+    if (rng == nullptr) return QuestionEventKind::Encounter;
+    const u32 roll = rng->Range(0u, 99u);
+    if (roll < 70u) return QuestionEventKind::Encounter;
+    if (roll < 82u) return QuestionEventKind::Treasure;
+    if (roll < 92u) return QuestionEventKind::Merchant;
+    return QuestionEventKind::RestSpot;
 }
 
 } // namespace
@@ -166,8 +184,12 @@ bool WorldMapController::EnterRegion(u16 world_area_id, const FieldMap* field_ma
     m_guide_open = false;
     m_banner_index = 0u;
     m_step_accum = 0.0f;
+    m_desert_step_accum = 0.0f;
     m_pulse_phase = 0.0f;
+    m_manmo_dispatched = false;
     m_question_mark = {};
+    m_desert_nav = {};
+    m_desert_nav.initialized = m_spec->is_desert;
     m_nodes.clear();
 
     PopulateNodesFromContent(content);
@@ -178,10 +200,13 @@ bool WorldMapController::EnterRegion(u16 world_area_id, const FieldMap* field_ma
         node.is_fairy_village = node.area_id >= kVillageFirst && node.area_id <= kVillageLast;
         if (node.is_fairy_village) node.label = "Fairy Village";
         if (IsWorldMapArea(node.area_id) && node.area_id != world_area_id) node.is_sea_port = true;
+        if (FindTeleporterPadByArea(node.area_id) != nullptr) node.is_teleporter = true;
+        if (m_discovered_areas.contains(node.area_id)) node.discovered = true;
     }
 
     Vec2 spawn = m_spec->default_spawn;
     if (return_from_area != 0u) {
+        DiscoverArea(return_from_area);
         for (const auto& node : m_nodes) {
             if (node.area_id == return_from_area && (node.position.x > 0.0f || node.position.y > 0.0f)) {
                 spawn = node.position;
@@ -192,6 +217,7 @@ bool WorldMapController::EnterRegion(u16 world_area_id, const FieldMap* field_ma
         spawn = m_nodes.front().position;
     }
     SetPosition(spawn);
+    DiscoverNearbyNodes();
 
     if (events != nullptr) {
         events->Emit<WorldMapEntered>(world_area_id);
@@ -219,11 +245,113 @@ void WorldMapController::RegisterSeaPortNode(u16 destination_world_area, Vec2 po
     m_nodes.push_back(std::move(node));
 }
 
+void WorldMapController::RegisterTeleporterNode(u16 destination_area, Vec2 position, Str label, u32 required_flag,
+                                                u32 min_chapter) {
+    WorldLocationNode node{};
+    node.area_id = destination_area;
+    node.region_index = m_region_index;
+    node.position = position;
+    node.label = std::move(label);
+    node.is_teleporter = true;
+    node.discovered = true;
+    node.required_flag = required_flag;
+    node.min_chapter = min_chapter;
+    m_nodes.push_back(std::move(node));
+}
+
+void WorldMapController::RegisterGatedLocationNode(u16 area_id, Vec2 position, Str label, bool initially_discovered,
+                                                   u32 required_flag, u32 min_chapter) {
+    WorldLocationNode node{};
+    node.area_id = area_id;
+    node.region_index = m_region_index;
+    node.position = position;
+    node.label = std::move(label);
+    node.discovered = initially_discovered || m_discovered_areas.contains(area_id);
+    node.required_flag = required_flag;
+    node.min_chapter = min_chapter;
+    m_nodes.push_back(std::move(node));
+}
+
+void WorldMapController::DiscoverArea(u16 area_id) {
+    if (area_id == 0u) return;
+    m_discovered_areas.insert(area_id);
+    for (auto& node : m_nodes) {
+        if (node.area_id == area_id) node.discovered = true;
+    }
+}
+
+bool WorldMapController::IsAreaDiscovered(u16 area_id) const noexcept {
+    if (m_discovered_areas.contains(area_id)) return true;
+    for (const auto& node : m_nodes) {
+        if (node.area_id == area_id) return node.discovered;
+    }
+    return false;
+}
+
+bool WorldMapController::CanEnterNode(const WorldLocationNode& node, const bof3::core::FlagBank* flags) const noexcept {
+    if (!node.discovered) return false;
+    if (m_chapter < node.min_chapter) return false;
+    if (node.required_flag != 0u && (flags == nullptr || !flags->Test(node.required_flag))) {
+        return false;
+    }
+    return true;
+}
+
+void WorldMapController::DiscoverNearbyNodes() {
+    const Vec2 leader{m_position.x, m_position.z};
+    for (auto& node : m_nodes) {
+        if (!node.discovered && Dist2D(leader, node.position) <= kNodeDiscoverRadius) {
+            node.discovered = true;
+            m_discovered_areas.insert(node.area_id);
+        }
+    }
+}
+
+bool WorldMapController::TryToggleShip(bool has_ship, bool has_black_ship) noexcept {
+    const bool allow_black = has_black_ship || m_black_ship_unlocked;
+    const bool allow_ship = has_ship || m_ship_unlocked || allow_black;
+    if (!allow_ship) return false;
+    const WorldVehicle sea_vehicle = allow_black ? WorldVehicle::BlackShip : WorldVehicle::Ship;
+    const Vec2 origin{m_position.x, m_position.z};
+    constexpr std::array<Vec2, 5u> kOffsets{{{0.0f, 0.0f}, {1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f}}};
+    if (m_vehicle == WorldVehicle::Walk) {
+        for (const Vec2 off : kOffsets) {
+            const Vec2 probe{origin.x + off.x, origin.y + off.y};
+            if (IsTilePassable(probe, sea_vehicle)) {
+                m_vehicle = sea_vehicle;
+                SetPosition(probe);
+                return true;
+            }
+        }
+        return false;
+    }
+    if (m_vehicle == WorldVehicle::Ship || m_vehicle == WorldVehicle::BlackShip) {
+        for (const Vec2 off : kOffsets) {
+            const Vec2 probe{origin.x + off.x, origin.y + off.y};
+            if (IsTilePassable(probe, WorldVehicle::Walk)) {
+                m_vehicle = WorldVehicle::Walk;
+                SetPosition(probe);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void WorldMapController::SetDesertCell(i32 cell_x, i32 cell_y) noexcept {
+    m_desert_nav.cell_x = cell_x;
+    m_desert_nav.cell_y = cell_y;
+    m_desert_nav.pos_x_fixed = cell_x << 8;
+    m_desert_nav.pos_y_fixed = cell_y << 8;
+    m_desert_nav.initialized = true;
+}
+
 const WorldLocationNode* WorldMapController::NearestNode() const noexcept {
     const WorldLocationNode* best = nullptr;
     f32 best_dist = kNodeEntryRadius;
     const Vec2 leader{m_position.x, m_position.z};
     for (const auto& node : m_nodes) {
+        if (!node.discovered) continue;
         const f32 d = Dist2D(leader, node.position);
         if (d <= best_dist) {
             best = &node;
@@ -266,8 +394,51 @@ Opt<WorldMapStepResult> WorldMapController::AdvanceMovement(const WorldMapInput&
         if (!IsTilePassable(probe, m_vehicle)) return std::nullopt;
     }
     SetPosition(next);
+    DiscoverNearbyNodes();
 
-    if (rate <= 0.0f || m_vehicle == WorldVehicle::Air) return std::nullopt;
+    // Live Desert of Death progression: clock, water reserve, dehydration, treasures, and Manmo (BOSS049).
+    u32 desert_hp_delta = 0u;
+    u32 desert_fatigue_delta = 0u;
+    if (IsDesertRegion()) {
+        m_desert_nav.camera_yaw = input.desert_camera_yaw;
+        m_desert_step_accum += dist;
+        constexpr f32 kDesertStepStride = 1.0f;
+        const u32 before_hp_drains = m_desert_nav.hp_drain_ticks;
+        const u32 before_fatigue = m_desert_nav.fatigue_hits;
+        while (m_desert_step_accum >= kDesertStepStride) {
+            m_desert_step_accum -= kDesertStepStride;
+            const u8 facing16 = Facing16FromMove(input.move_x, input.move_z);
+            story::StepDesertFacingCore(m_desert_nav, facing16, 4u);
+        }
+        desert_hp_delta = m_desert_nav.hp_drain_ticks - before_hp_drains;
+        desert_fatigue_delta = m_desert_nav.fatigue_hits - before_fatigue;
+        if (m_desert_nav.manmo_triggered && !m_manmo_dispatched) {
+            m_manmo_dispatched = true;
+            return WorldMapStepResult{
+                .action = WorldMapAction::StartManmoBoss,
+                .target_area = kDesertManmoAreaId,
+                .fishing_spot = 0u,
+                .encounter_slot = kManmoBossEncounterId,
+                .desert_event_camp = false,
+                .question_kind = QuestionEventKind::Encounter,
+                .reward_item_id = 0u,
+                .reward_zenny = 0u,
+                .desert_hp_drains = desert_hp_delta,
+                .desert_fatigue_hits = desert_fatigue_delta,
+            };
+        }
+    }
+
+    if (rate <= 0.0f || m_vehicle == WorldVehicle::Air) {
+        if (desert_hp_delta > 0u || desert_fatigue_delta > 0u) {
+            return WorldMapStepResult{
+                .action = WorldMapAction::None,
+                .desert_hp_drains = desert_hp_delta,
+                .desert_fatigue_hits = desert_fatigue_delta,
+            };
+        }
+        return std::nullopt;
+    }
 
     m_step_accum += dist * rate;
     if (m_step_accum >= kQuestionWarnDistance && !m_question_mark.active) {
@@ -282,11 +453,15 @@ Opt<WorldMapStepResult> WorldMapController::AdvanceMovement(const WorldMapInput&
             if (rng && count > 1u) slot += rng->Range(0u, count - 1u);
             slot %= count;
         }
+        const QuestionEventKind qkind = RollQuestionEventKind(rng);
         m_question_mark = QuestionMarkEncounter{
             .active = true,
             .forced = false,
+            .kind = qkind,
             .position = {m_position.x, m_position.z},
             .encounter_slot = slot,
+            .reward_item_id = qkind == QuestionEventKind::Treasure ? 1u : 0u,
+            .reward_zenny = qkind == QuestionEventKind::Treasure ? 120u : 0u,
             .remaining_seconds = kQuestionWindowSeconds,
         };
     }
@@ -302,6 +477,18 @@ Opt<WorldMapStepResult> WorldMapController::AdvanceMovement(const WorldMapInput&
             .fishing_spot = 0u,
             .encounter_slot = slot,
             .desert_event_camp = false,
+            .question_kind = QuestionEventKind::Encounter,
+            .reward_item_id = 0u,
+            .reward_zenny = 0u,
+            .desert_hp_drains = desert_hp_delta,
+            .desert_fatigue_hits = desert_fatigue_delta,
+        };
+    }
+    if (desert_hp_delta > 0u || desert_fatigue_delta > 0u) {
+        return WorldMapStepResult{
+            .action = WorldMapAction::None,
+            .desert_hp_drains = desert_hp_delta,
+            .desert_fatigue_hits = desert_fatigue_delta,
         };
     }
     return std::nullopt;
@@ -337,12 +524,34 @@ WorldMapStepResult WorldMapController::DispatchControl(WorldMapControls::Action 
     case WorldMapControls::Action::Spot:
     case WorldMapControls::Action::Enter:
         if (m_question_mark.active && (input.pressed_mask & sdk::kInputConfirm) != 0u) {
-            const u32 slot = m_question_mark.encounter_slot;
+            const auto q = m_question_mark;
             m_question_mark.active = false;
             m_step_accum = 0.0f;
-            if (events != nullptr) events->Emit<BattleStarted>(m_world_area_id, slot, false, false, false);
-            return {WorldMapAction::StartQuestionEncounter, m_world_area_id, 0u, slot, false};
+            if (q.kind == QuestionEventKind::Treasure) {
+                return WorldMapStepResult{.action = WorldMapAction::TriggerQuestionTreasure,
+                                          .target_area = m_world_area_id,
+                                          .question_kind = q.kind,
+                                          .reward_item_id = q.reward_item_id,
+                                          .reward_zenny = q.reward_zenny};
+            }
+            if (q.kind == QuestionEventKind::Merchant) {
+                return WorldMapStepResult{.action = WorldMapAction::TriggerQuestionMerchant,
+                                          .target_area = m_world_area_id,
+                                          .question_kind = q.kind};
+            }
+            if (q.kind == QuestionEventKind::RestSpot) {
+                if (IsDesertRegion()) RefillDesertWater();
+                return WorldMapStepResult{.action = WorldMapAction::TriggerQuestionRest,
+                                          .target_area = m_world_area_id,
+                                          .question_kind = q.kind};
+            }
+            if (events != nullptr) events->Emit<BattleStarted>(m_world_area_id, q.encounter_slot, false, false, false);
+            return {WorldMapAction::StartQuestionEncounter, m_world_area_id, 0u, q.encounter_slot, false};
         }
+        if (nearest != nullptr && !CanEnterNode(*nearest, input.flags)) {
+            return {};
+        }
+        if (nearest != nullptr) DiscoverArea(nearest->area_id);
         return DispatchEnterNode(nearest, events);
     case WorldMapControls::Action::Camp:
         return DispatchCampControl(m_controls, m_spec, m_vehicle, m_world_area_id, input, events);
@@ -370,8 +579,23 @@ WorldMapStepResult WorldMapController::Step(const WorldMapInput& input, f64 dt, 
             return DispatchControl(WorldMapControls::Action::Guide, nullptr, input, events);
         return {};
     }
+    if (input.toggle_ship && TryToggleShip(input.has_ship, input.has_black_ship)) {
+        return {WorldMapAction::ToggleShip, m_world_area_id, 0u, 0u, false};
+    }
     const auto dt_f = static_cast<f32>(dt);
     m_pulse_phase += dt_f * kPulseSpeed;
+
+    if (IsDesertRegion()) {
+        m_desert_nav.camera_yaw = input.desert_camera_yaw;
+        if (m_desert_nav.manmo_triggered && !m_manmo_dispatched) {
+            m_manmo_dispatched = true;
+            return WorldMapStepResult{
+                .action = WorldMapAction::StartManmoBoss,
+                .target_area = kDesertManmoAreaId,
+                .encounter_slot = kManmoBossEncounterId,
+            };
+        }
+    }
 
     const WorldLocationNode* nearest = NearestNode();
     const bool at_spot = nearest != nullptr || m_question_mark.active;
@@ -383,7 +607,7 @@ WorldMapStepResult WorldMapController::Step(const WorldMapInput& input, f64 dt, 
         .guide = (input.pressed_mask & sdk::kInputAuxNorth) != 0u,
         .at_spot = at_spot,
         .at_exit = nearest != nullptr,
-        .crossing = (nearest != nullptr && nearest->is_sea_port),
+        .crossing = (nearest != nullptr && (nearest->is_sea_port || nearest->is_teleporter)),
         .has_guide = !m_nodes.empty(),
     });
     if (action != WorldMapControls::Action::None) {
@@ -391,7 +615,11 @@ WorldMapStepResult WorldMapController::Step(const WorldMapInput& input, f64 dt, 
         if (result.action != WorldMapAction::None) return result;
     }
     if (const auto enc = AdvanceMovement(input, dt_f, rng); enc.has_value()) {
-        if (events) events->Emit<BattleStarted>(m_world_area_id, enc->encounter_slot, false, false, false);
+        if (enc->action == WorldMapAction::StartQuestionEncounter && events) {
+            events->Emit<BattleStarted>(m_world_area_id, enc->encounter_slot, false, false, false);
+        } else if (enc->action == WorldMapAction::StartManmoBoss && events) {
+            events->Emit<BattleStarted>(kDesertManmoAreaId, kManmoBossEncounterId, true, false, false);
+        }
         return *enc;
     }
     return {};

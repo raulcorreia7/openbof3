@@ -16,48 +16,17 @@ namespace {
     return actor == nullptr || std::cmp_greater_equal(actor->vitals.ap, cost);
 }
 
-[[nodiscard]] bool IsHealingAbility(const GameContent* content, u32 ability_id) noexcept {
-    if (content == nullptr) return false;
-    for (const auto& ab : content->abilities) {
-        if (ab.id != ability_id) continue;
-        return ab.type == 1u || ab.name.find("Heal") != Str::npos || ab.name.find("Cure") != Str::npos ||
-               ab.name.find("Restor") != Str::npos;
+bool SelectTargets(BattleScene& battle, bool own_side, bool revive) {
+    battle.targeting_allies = own_side;
+    auto& pool = battle.living_enemy_pool;
+    pool.clear();
+    for (auto id : own_side ? battle.allies : battle.enemies) {
+        const auto* actor = battle.roster.Find(id);
+        if (actor && !actor->flags.fused_into_dragon && !actor->combatant.escaped && actor->vitals.Alive() != revive)
+            pool.push_back(id);
     }
-    return false;
-}
-
-void ExecuteDragonTransform(SceneHost& host, BattleScene& battle, BattlerId actor_id) {
-    auto* actor = battle.roster.Find(actor_id);
-    if (actor == nullptr || !actor->source_character.has_value()) {
-        ClearBattleSubmenu(battle);
-        return;
-    }
-    auto* ch = host.Roster().Find(*actor->source_character);
-    if (ch == nullptr) {
-        ClearBattleSubmenu(battle);
-        return;
-    }
-    ::core::SmallVector<u8, battle::kInlineBattleTeamCapacity> other_ids{};
-    for (const BattlerId mid : battle.allies) {
-        if (mid == actor_id || !IsAlive(battle.roster, mid)) continue;
-        if (const auto* other = battle.roster.Find(mid)) {
-            other_ids.push_back(static_cast<u8>(other->identity.character_id));
-        }
-    }
-    const Span<const party::GeneId> picked{battle.selected_genes.data(), battle.selected_gene_count};
-    const auto splice =
-        host.Dragons().Transform(*ch, picked, Span<const u8>{other_ids.data(), other_ids.size()}, &host.Rng());
-    (void)host.Roster().RecomputeStats(*actor->source_character);
-    actor->base = ch->base;
-    actor->active_dragon = ch->active_dragon;
-    actor->dirty_stats = true;
-    (void)battle.roster.RecomputeStats(actor_id);
-    const auto& def = host.Dragons().Splice(splice.form);
-    battle.banner = std::format("Transformed into {}!", def.name);
-    battle.selected_gene_count = 0u;
-    battle.selected_genes.fill(party::GeneId::Empty);
-    ClearBattleSubmenu(battle);
-    host.PlaySfxCue(sfx::kSpell);
+    battle.ring.SetTargetPool(pool);
+    return !pool.empty();
 }
 
 void HandleDragonGeneConfirm(SceneHost& host, BattleScene& battle, u32 chosen_id) {
@@ -68,7 +37,18 @@ void HandleDragonGeneConfirm(SceneHost& host, BattleScene& battle, u32 chosen_id
         return;
     }
     if (chosen_id == kDragonConfirmGenesId && battle.selected_gene_count > 0u) {
-        ExecuteDragonTransform(host, battle, actor);
+        auto* member = battle.roster.Find(actor);
+        const auto cost = host.Dragons().ComputeGeneApCost(
+            Span<const party::GeneId>{battle.selected_genes}.first(battle.selected_gene_count));
+        if (!member || !ActorHasEnoughAp(battle, cost)) {
+            battle.banner = "Not enough AP!";
+            host.PlaySfxCue(sfx::kError);
+            return;
+        }
+        member->queued_genes = battle.selected_genes;
+        ClearBattleSubmenu(battle);
+        QueueCommand(host, battle,
+                     {.kind = ActionKind::Dragon, .action_id = battle::kAbilityAccession, .target = actor});
         return;
     }
     if (battle.selected_gene_count < party::kDragonMaxGenes) {
@@ -85,6 +65,9 @@ void HandleDragonGeneConfirm(SceneHost& host, BattleScene& battle, u32 chosen_id
 
 void SyncSwappedCharacterIntoBattleActor(const party::Character& ch, CharacterId cid, battle::BattleActor& actor) {
     const u32 slot = actor.combatant.slot;
+    actor.flags = {};
+    actor.affinity = ch.affinity;
+    actor.mod_data = ch.mod_data;
     actor.combatant = ch.combatant;
     actor.combatant.slot = slot;
     actor.combatant.is_ally = true;
@@ -111,7 +94,8 @@ void ConfirmFormationSubmenu(SceneHost& host, BattleScene& battle, BattlerId act
         const auto res_idx = static_cast<usize>(chosen_id - kBattleReserveSwapBaseId);
         auto& roster = host.Roster();
         auto* actor = battle.roster.Find(actor_id);
-        if (actor != nullptr && actor->source_character.has_value() && res_idx < roster.reserve_members.size()) {
+        if (actor != nullptr && !actor->active_dragon.active && actor->source_character.has_value() &&
+            res_idx < roster.reserve_members.size()) {
             const CharacterId outgoing = *actor->source_character;
             const CharacterId incoming = roster.reserve_members[res_idx];
             if (auto* out_ch = roster.Find(outgoing)) {
@@ -147,15 +131,11 @@ void ConfirmEquipSubmenu(SceneHost& host, BattleScene& battle, BattlerId actor_i
         battle.submenu_cursor < battle.submenu_stack_ids.size()) {
         const auto stack_id = battle.submenu_stack_ids[battle.submenu_cursor];
         if (const Item* it = menu::CampMenu::FindItemByStackId(host.Content(), stack_id); it != nullptr) {
-            constexpr u32 kMaxCharBitIndex = 32u;
-            const u32 char_bit =
-                actor->identity.character_id < kMaxCharBitIndex ? (1u << actor->identity.character_id) : 0u;
             const auto slot = static_cast<menu::EquipSlot>(std::min<u32>(it->slot, 5u));
             const CharacterId cid = *actor->source_character;
-            if (menu::CampMenu::IsItemEligible(*it, char_bit) && host.Roster().Contains(cid) &&
+            if (host.Roster().CanEquip(*it, actor->identity.character_id) && host.Roster().Contains(cid) &&
                 party::RemoveStack(host.Inventory(), stack_id, 1)) {
-                if (menu::CampMenu::EquipItem(host.Roster(), cid, host.Inventory(), *it, slot, char_bit,
-                                              host.Content())) {
+                if (menu::CampMenu::EquipItem(host.Roster(), cid, host.Inventory(), *it, slot, 0u, host.Content())) {
                     if (const auto* ch = host.Roster().Find(cid)) {
                         actor->equipment = ch->equipment;
                         actor->modifiers = ch->modifiers;
@@ -194,9 +174,15 @@ void ConfirmBattleSubmenuSelection(SceneHost& host, BattleScene& battle) {
         return;
     }
     if (battle.submenu_kind == BattleSubmenuKind::Item) {
+        const auto item = host.Catalog().ResolveItem(chosen_id);
+        if (!item) return;
+        const auto kind = battle::CombatResolver::ClassifyBattleItem(*item);
+        const bool own = kind != battle::ItemEffectKind::OffensiveDamage && kind != battle::ItemEffectKind::Debuff;
+        if (!SelectTargets(battle, own, kind == battle::ItemEffectKind::Revive)) {
+            host.PlaySfxCue(sfx::kError);
+            return;
+        }
         battle.ring.SetSelectedItem(chosen_id);
-        battle.targeting_allies = true;
-        battle.ring.SetTargetPool(battle.allies);
         battle.submenu_open = false;
         host.PlaySfxCue(sfx::kConfirm);
         return;
@@ -205,23 +191,19 @@ void ConfirmBattleSubmenuSelection(SceneHost& host, BattleScene& battle) {
         battle.selected_gene_count = 0u;
         battle.selected_genes.fill(party::GeneId::Empty);
         PopulateDragonGeneSubmenu(host, battle);
+        if (!battle.submenu_open) {
+            battle.ring.Reset();
+            battle.banner = "No genes available.";
+            host.PlaySfxCue(sfx::kError);
+            return;
+        }
         host.PlaySfxCue(sfx::kConfirm);
         return;
     }
     if (chosen_id == kDragonRevertCommandId) {
-        if (auto* actor = battle.roster.Find(actor_id); actor != nullptr && actor->source_character.has_value()) {
-            if (auto* ch = host.Roster().Find(*actor->source_character)) {
-                (void)party::DragonCatalog::Revert(*ch);
-                (void)host.Roster().RecomputeStats(*actor->source_character);
-                actor->active_dragon = ch->active_dragon;
-                actor->base = ch->base;
-                actor->dirty_stats = true;
-                (void)battle.roster.RecomputeStats(actor_id);
-            }
-        }
-        battle.banner = "Reverted from Dragon form.";
         ClearBattleSubmenu(battle);
-        host.PlaySfxCue(sfx::kConfirm);
+        QueueCommand(host, battle,
+                     {.kind = ActionKind::Dragon, .action_id = battle::kAbilityRestoreForm, .target = actor_id});
         return;
     }
     const u32 cost =
@@ -231,13 +213,19 @@ void ConfirmBattleSubmenuSelection(SceneHost& host, BattleScene& battle) {
         host.PlaySfxCue(sfx::kError);
         return;
     }
-    battle.ring.SetSelectedAbility(chosen_id);
-    battle.targeting_allies = IsHealingAbility(host.Content(), chosen_id);
-    if (battle.targeting_allies) {
-        battle.ring.SetTargetPool(battle.allies);
-    } else {
-        RefreshEnemyTargetPool(battle);
+    const auto ability = host.Catalog().ResolveAbility(chosen_id);
+    if (!ability) return;
+    if (battle::CombatResolver::SelfOnly(*ability)) {
+        ClearBattleSubmenu(battle);
+        QueueCommand(host, battle, {.kind = ActionKind::Ability, .action_id = chosen_id, .target = actor_id});
+        return;
     }
+    if (!SelectTargets(battle, battle::CombatResolver::TargetsOwnSide(*ability),
+                       battle::CombatResolver::Revives(*ability))) {
+        host.PlaySfxCue(sfx::kError);
+        return;
+    }
+    battle.ring.SetSelectedAbility(chosen_id);
     battle.submenu_open = false;
     host.PlaySfxCue(sfx::kConfirm);
 }
@@ -248,6 +236,8 @@ void StepBattleSubmenu(SceneHost& host, BattleScene& battle, u32 repeated, u32 p
     const usize count = battle.submenu_entries.size();
     if ((pressed & sdk::kInputCancel) != 0u) {
         ClearBattleSubmenu(battle);
+        battle.ring.Reset();
+        RefreshEnemyTargetPool(battle);
         host.PlaySfxCue(sfx::kCancel);
         return;
     }

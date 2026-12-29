@@ -1,11 +1,16 @@
 #include "builtin_scenes.hpp"
 
 #include <bof3/assets/schema/serde.hpp>
+#include <engine/core/bytes.hpp>
 
 #include "host_internal.hpp"
 #include "scene_frame_codec.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <format>
+#include <limits>
 #include <utility>
 
 namespace bof3::scene {
@@ -273,8 +278,28 @@ struct FairyVillageTraits {
     }
 };
 
+[[nodiscard]] std::vector<byte> ReadSceneAsset(const sdk::HostServiceTable* services, const char* path) {
+    const auto vfs = sdk::HostServices{services}.VFS();
+    sdk::FileStat info{};
+    if (!vfs.StatFile(path, &info) || !info.exists || info.is_directory || info.size == 0u ||
+        !std::in_range<usize>(info.size))
+        return {};
+    std::vector<byte> data(static_cast<usize>(info.size));
+    usize read = 0u;
+    if (!vfs.ReadFile(path, reinterpret_cast<u8*>(data.data()), data.size(), &read) || read != data.size()) return {};
+    return data;
+}
+
+void PlayScore(const SceneHost& host, const sdk::HostServiceTable* services, u32 cue) {
+    const auto* content = host.Content();
+    if (content && cue < content->score_media_ids.size() && content->score_media_ids[cue] != 0u) {
+        (void)sdk::HostServices{services}.Audio().PlayMusic(content->score_media_ids[cue]);
+    }
+}
+
 class TitleSceneNode final : public IScene {
 public:
+    explicit TitleSceneNode(const sdk::HostServiceTable* services = nullptr) : m_services(services) {}
     [[nodiscard]] StrView SceneId() const noexcept override { return kSceneIdTitle; }
     [[nodiscard]] Opt<SceneKind> BuiltinKind() const noexcept override { return SceneKind::Title; }
 
@@ -296,10 +321,92 @@ public:
         }
     }
     void Tick(SceneHost& host, const SceneTickInput& input) override {
-        if (auto* st = std::get_if<TitleScene>(&host.ActiveScene())) host.StepTitleScene(*st, input);
+        using ui::title::TitleAnimPhase;
+        using ui::title::TitleStage;
+        auto* st = std::get_if<TitleScene>(&host.ActiveScene());
+        if (!st) return;
+        auto& overlay = st->overlay;
+        if (std::exchange(m_boot, false) && overlay.Stage() == TitleStage::TitleScreen) {
+            OpenLogo(host, overlay);
+        }
+        if (m_attract) {
+            if (input.pressed != 0u || ++m_timer >= kAttractTicks) {
+                m_attract.reset();
+                m_timer = 0u;
+                overlay.Reset(host.HeroName(), nullptr, host.SpuSynth());
+                PlayScore(host, m_services, 0u);
+            } else {
+                const f32 progress = static_cast<f32>(m_timer) / kAttractTicks;
+                m_attract->controller.Camera().SnapCut({26.0f + 42.0f * progress, 0.0f, 8.5f});
+            }
+            return;
+        }
+        if (overlay.Stage() == TitleStage::TitleScreen && input.pressed == 0u) {
+            if (overlay.AnimPhase() == TitleAnimPhase::AdvanceFade && ++m_timer < kMuralTicks) return;
+            if (overlay.AnimPhase() == TitleAnimPhase::WaitStart && ++m_timer >= kPromptTicks) {
+                m_timer = 0u;
+                auto& field = m_attract.emplace();
+                field.area_id = static_cast<u16>(story::Area::DaunaMineIntro);
+                field.area_slug = "area004";
+                host.PrepareRestoredFieldScene(field, Vec3{26.0f, 0.0f, 8.5f});
+                field.curr_party_pos.clear();
+                field.prev_party_pos.clear();
+                host.Clock().play_clock = {};
+                PlayScore(host, m_services, 6u);
+                return;
+            }
+        }
+        if (overlay.Stage() == TitleStage::Config) {
+            Str hero = host.HeroName();
+            EmitMenuNavigationSfx(host, input.repeated, input.pressed);
+            const auto outcome = overlay.Tick(input.repeated, input.pressed, hero, st->config);
+            if (outcome.result == ui::title::TitleFlowResult::EnterNewGame) StartNewGame(host, hero, st->config);
+            return;
+        }
+        if (overlay.Stage() == TitleStage::LoadBrowser &&
+            (input.pressed & (sdk::kInputPrevious | sdk::kInputNext)) != 0u) {
+            constexpr u32 width = save::kPs1MemCardSlotCount;
+            constexpr u32 last = std::numeric_limits<u32>::max() - width;
+            const bool next = (input.pressed & sdk::kInputNext) != 0u;
+            if ((next && m_slot_offset == last) || (!next && m_slot_offset == 0u)) return;
+            if (m_slot_offset == 0u) m_first_page = overlay.MemoryCards();
+            m_slot_offset = next ? m_slot_offset + width : m_slot_offset - width;
+            if (m_slot_offset == 0u) {
+                overlay.MemoryCards() = std::move(*m_first_page);
+                m_first_page.reset();
+            } else {
+                RefreshSavedCards(host, overlay.MemoryCards(), m_slot_offset);
+            }
+            host.ShowToast(std::format("Slots {} to {}", m_slot_offset + 1u, m_slot_offset + width));
+            return;
+        }
+        if (overlay.Stage() == TitleStage::LoadBrowser && (input.pressed & sdk::kInputConfirm) != 0u) {
+            Str hero = host.HeroName();
+            const auto outcome = overlay.Tick(input.repeated, input.pressed, hero, st->config);
+            if (outcome.result == ui::title::TitleFlowResult::LoadSaveSlot &&
+                !host.LoadFromSlot(m_slot_offset + outcome.load_slot, outcome.load_port)) {
+                host.PlaySfxCue(sfx::kError);
+                host.ShowToast("Could not load this save.");
+            }
+            return;
+        }
+        const auto phase = overlay.AnimPhase();
+        const auto stage = overlay.Stage();
+        host.StepTitleScene(*st, input);
+        if (stage == TitleStage::StartMenu && overlay.Stage() == TitleStage::LoadBrowser)
+            RefreshSavedCards(host, overlay.MemoryCards(), 0u);
+        if (stage == TitleStage::LoadBrowser && overlay.Stage() != stage && m_first_page) {
+            overlay.MemoryCards() = std::move(*m_first_page);
+            m_first_page.reset();
+            m_slot_offset = 0u;
+        }
+        if (stage == TitleStage::TitleScreen && (input.pressed != 0u || overlay.AnimPhase() != phase)) m_timer = 0u;
     }
     void Render(const SceneHost& host, const sdk::HostServiceTable* services, f64 /*alpha*/) const override {
-        if (const auto* st = std::get_if<TitleScene>(&host.ActiveScene())) host.RenderTitleScene(services, *st);
+        if (m_attract)
+            host.RenderFieldScene(services, *m_attract);
+        else if (const auto* st = std::get_if<TitleScene>(&host.ActiveScene()))
+            host.RenderTitleScene(services, *st);
     }
     [[nodiscard]] bool SerializeFrame(const SceneHost& /*host*/, std::vector<byte>& out) const override {
         BinaryWriter{out}.Scalar(kSimpleFrameVersion);
@@ -314,8 +421,265 @@ public:
     }
 
 private:
+    // The host VFS ABI exposes whole-file reads. Keep the mounted data alive
+    // for the movie decoder and let an explicitly supplied boot VFS take precedence.
+    void OpenLogo(SceneHost& host, ui::title::TitleOverlay& overlay) {
+        if (!sdk::SupportsVFS(m_services)) return;
+        for (const auto* path : {"LOGO/CAPCOM30.STR", "logo/capcom30.str"}) {
+            auto bytes = ReadSceneAsset(m_services, path);
+            if (bytes.empty()) continue;
+            std::vector<io::NamedBytes> files;
+            files.push_back({Str{ui::title::kCapcomLogoStrPath}, std::move(bytes)});
+            if (auto mount = io::MakeMemoryMount(std::move(files))) {
+                m_vfs.Add(*mount);
+                overlay.Reset(host.HeroName(), &m_vfs, host.SpuSynth());
+            }
+            break;
+        }
+    }
+
+    static constexpr u32 kMuralTicks = 360u;
+    static constexpr u32 kPromptTicks = 900u;
+    static constexpr u32 kAttractTicks = 360u;
+    const sdk::HostServiceTable* m_services = nullptr;
+    io::Vfs m_vfs;
+    Opt<FieldScene> m_attract;
+    Opt<save::MemoryCardBrowser> m_first_page;
+    u32 m_slot_offset = 0u;
+    u32 m_timer = 0u;
+    bool m_boot = true;
     ui::title::TitleConfigOptions m_saved_config{};
     bool m_has_saved_config = false;
+};
+
+constexpr StrView kEndingSceneId = "bof3.ending_credits";
+
+// SCENA17 stores a pointer table interleaved with blank rows. Relative addresses
+// are resolved only inside the credit strings, never into overlay code.
+struct CreditLine {
+    Str text;
+    u8 color = 0u;
+};
+
+[[nodiscard]] std::vector<CreditLine> DecodeCredits(ByteSpan overlay) {
+    constexpr u32 base = 0x801F6C00u;
+    constexpr u32 text_begin = 4u;
+    constexpr u32 text_end = 0xB14u;
+    constexpr u32 table = 0x2C1Cu;
+    constexpr u32 rows = 360u;
+    if (overlay.size() < table + rows * sizeof(u32)) return {};
+    std::vector<CreditLine> result;
+    result.reserve(rows);
+    for (u32 row = 0u; row < rows; ++row) {
+        const auto address = ::core::LoadLe<u32>(overlay.data() + table + row * sizeof(u32));
+        if (address == std::numeric_limits<u32>::max()) return result;
+        auto& line = result.emplace_back();
+        if (address == 0u) continue;
+        if (address < base + text_begin || address >= base + text_end) return {};
+        usize cursor = address - base;
+        while (cursor < text_end && overlay[cursor] != byte{}) {
+            const char ch = static_cast<char>(overlay[cursor++]);
+            if (ch == '!' || ch == '#') {
+                if (cursor >= text_end || overlay[cursor] == byte{}) return {};
+                const char arg = static_cast<char>(overlay[cursor++]);
+                if (ch == '!')
+                    line.color = static_cast<u8>(arg - '0');
+                else
+                    line.text.push_back(arg);
+            } else if (ch == '@') {
+                line.text.append("CAPCOM");
+            } else {
+                line.text.push_back(ch);
+            }
+        }
+        if (cursor == text_end) return {};
+    }
+    return {};
+}
+
+class EndingCreditsScene final : public IScene {
+public:
+    explicit EndingCreditsScene(const sdk::HostServiceTable* services = nullptr) : m_services(services) {}
+    [[nodiscard]] StrView SceneId() const noexcept override { return kEndingSceneId; }
+    [[nodiscard]] const char* ModeName(const SceneHost&) const noexcept override { return "EndingCredits"; }
+    void OnEnter(SceneHost& host) override {
+        host.ActiveScene().emplace<CustomScenePlaceholder>();
+        m_field.area_id = static_cast<u16>(story::Area::EndGameSave);
+        m_field.area_slug = "area199";
+        host.PrepareRestoredFieldScene(m_field, Vec3{182.0f, 0.0f, 18.5f});
+        m_field.prev_party_pos.clear();
+        m_field.curr_party_pos.clear();
+        UpdateCamera();
+        LoadRoll();
+    }
+    void OnExit(SceneHost&) override { m_presenter.Unload(m_services); }
+    void OnSuspend(SceneHost&) override {}
+    void OnResume(SceneHost& host) override { host.ActiveScene().emplace<CustomScenePlaceholder>(); }
+
+    void Tick(SceneHost& host, const SceneTickInput& input) override {
+        if (m_step < kFlyover.size()) {
+            if (++m_ticks >= kFlyover[m_step].ticks) {
+                ++m_step;
+                m_ticks = 0u;
+                if (m_step == 3u) PlayScore(host, m_services, story::Id(story::Bgm::Ending));
+                if (m_step == kFlyover.size()) StartRoll(host);
+            }
+            UpdateCamera();
+            return;
+        }
+        if (!m_roll.finished) {
+            if (m_lines.empty()) {
+                LoadRoll();
+                if (m_lines.empty()) {
+                    host.ShowToast("Credits data unavailable.");
+                    m_roll.finished = true;
+                    return;
+                }
+            }
+            if (story::StepEndingCredits(m_roll)) PlayScore(host, m_services, story::Id(story::Bgm::ClearSave));
+            return;
+        }
+        if ((input.pressed & sdk::kInputCancel) != 0u) {
+            if (m_confirm)
+                m_confirm = false;
+            else
+                host.EnterTitle(nullptr);
+            return;
+        }
+        if (!m_confirm) {
+            if ((input.repeated & sdk::kInputLeft) != 0u && m_slot > 1u) --m_slot;
+            if ((input.repeated & sdk::kInputRight) != 0u && m_slot < std::numeric_limits<u32>::max()) ++m_slot;
+        }
+        if ((input.pressed & sdk::kInputConfirm) == 0u) return;
+        if (!m_confirm) {
+            m_confirm = true;
+        } else if (WriteClearSave(host, m_slot)) {
+            host.EnterTitle(nullptr);
+        } else {
+            m_confirm = false;
+            host.PlaySfxCue(sfx::kError);
+            host.ShowToast("Could not save your cleared game.");
+        }
+    }
+
+    void Render(const SceneHost& host, const sdk::HostServiceTable* services, f64 alpha) const override {
+        m_services = services;
+        if (m_step < kFlyover.size()) {
+            host.RenderFieldScene(services, m_field, alpha);
+            return;
+        }
+        if (!m_presenter.IsUploaded() && host.Content()) (void)m_presenter.Upload(services, *host.Content());
+        m_batch.Clear();
+        m_batch.SetClearColor({0.0f, 0.0f, 0.0f, 1.0f});
+        const auto canvas = ui::UICanvas::MakeCanvas(kDefaultViewportW, kDefaultViewportH);
+        if (m_roll.finished) {
+            const Str prompt = m_confirm ? std::format("Write Clear Save to slot {}?", m_slot)
+                                         : std::format("Clear Save   <  {}  >", m_slot);
+            (void)m_presenter.DrawText(m_batch, canvas, 32.0f, 100.0f, 12.0f, prompt);
+            (void)m_presenter.DrawText(m_batch, canvas, 32.0f, 126.0f, 10.0f,
+                                       m_confirm ? "Confirm / Back" : "Choose slot / Cancel to title");
+        } else {
+            for (u32 row = 0; row < story::kCreditsLayout.visible_rows; ++row) {
+                const usize index = m_roll.line_index + row;
+                if (index >= m_lines.size()) break;
+                const auto& line = m_lines[index];
+                if (line.text.empty()) continue;
+                const auto y =
+                    static_cast<f32>(row * story::kCreditsLayout.line_height_px) - static_cast<f32>(m_roll.scroll_px);
+                const sdk::ColorRGBA tint =
+                    line.color == 0u ? sdk::ColorRGBA{1, 1, 1, 1} : sdk::ColorRGBA{1.0f, 0.9f, 0.6f, 1.0f};
+                (void)m_presenter.DrawText(m_batch, canvas, 16.0f, y, 12.0f, line.text, tint);
+            }
+        }
+        (void)m_batch.Submit(services);
+    }
+
+    [[nodiscard]] bool SerializeFrame(const SceneHost&, std::vector<byte>& out) const override {
+        BinaryWriter w{out};
+        w.Scalar(kSimpleFrameVersion);
+        w.Scalar(m_step);
+        w.Scalar(m_ticks);
+        w.Scalar(m_roll.line_index);
+        w.Scalar(m_roll.scroll_px);
+        w.Scalar(m_slot);
+        w.Scalar(static_cast<u8>(m_roll.finished));
+        return true;
+    }
+    [[nodiscard]] bool DeserializeFrame(SceneHost&, ByteSpan payload) override {
+        BinaryReader r{payload};
+        u8 version = 0u;
+        u8 finished = 0u;
+        if (!r.Scalar(version) || version != kSimpleFrameVersion || !r.Scalar(m_step) || m_step > kFlyover.size() ||
+            !r.Scalar(m_ticks) || (m_step < kFlyover.size() && m_ticks >= kFlyover[m_step].ticks) ||
+            !r.Scalar(m_roll.line_index) || !r.Scalar(m_roll.scroll_px) ||
+            m_roll.scroll_px >= story::kCreditsLayout.line_height_px || !r.Scalar(m_slot) || m_slot == 0u ||
+            !r.Scalar(finished) || finished > 1u || r.pos != r.in.size())
+            return false;
+        m_roll.finished = finished != 0u;
+        UpdateCamera();
+        return true;
+    }
+
+private:
+    // SCENA17 camera targets in field cells, with the original fixed-angle pitch.
+    struct Shot {
+        u32 ticks;
+        f32 x;
+        f32 height;
+        i16 pitch;
+    };
+    static constexpr std::array<Shot, 16> kFlyover{{{1, 182, 6, -740},
+                                                    {1, 182, 6, -740},
+                                                    {90, 182, 6, -740},
+                                                    {30, 176, 6, -740},
+                                                    {128, 160, 6, -362},
+                                                    {96, 148, 6, -362},
+                                                    {64, 140, 6, -682},
+                                                    {448, 84, 6, -682},
+                                                    {384, 60, 4.5f, -682},
+                                                    {224, 46, 8.4375f, -682},
+                                                    {128, 38, 8.4375f, -810},
+                                                    {208, 25, 10.5f, -810},
+                                                    {100, 25, 10.5f, -810},
+                                                    {121, 25, 25.625f, -810},
+                                                    {15, 25, 25.625f, -810},
+                                                    {60, 25, 25.625f, -810}}};
+    void UpdateCamera() {
+        if (m_step >= kFlyover.size()) return;
+        const auto& shot = kFlyover[m_step];
+        const auto& prev = kFlyover[m_step == 0u ? 0u : m_step - 1u];
+        const auto t = static_cast<f32>(m_ticks + 1u) / static_cast<f32>(shot.ticks);
+        const auto pitch = static_cast<i16>(std::lerp(static_cast<f32>(prev.pitch), static_cast<f32>(shot.pitch), t));
+        m_field.controller.Camera().Reset({std::lerp(prev.x, shot.x, t), std::lerp(prev.height, shot.height, t), 19.5f},
+                                          m_step < 4u ? 300 : 512, pitch);
+    }
+    void LoadRoll() {
+        for (const auto* path : {"emi/scenario/scena17/00", "emi/scenario/scena17/00.bin"}) {
+            m_lines = DecodeCredits(ReadSceneAsset(m_services, path));
+            if (!m_lines.empty()) break;
+        }
+        m_roll.total_lines = static_cast<u32>(m_lines.size());
+    }
+    void StartRoll(const SceneHost& host) {
+        const auto audio = sdk::HostServices{m_services}.Audio();
+        (void)audio.StopMusic();
+        constexpr usize vocal = 8u;
+        if (const auto* content = host.Content();
+            content && content->xa_media_ids.size() > vocal && content->xa_media_ids[vocal] != 0u) {
+            (void)audio.PlayMusic(content->xa_media_ids[vocal], 1.0f, false);
+        }
+    }
+
+    mutable const sdk::HostServiceTable* m_services = nullptr;
+    mutable ui::RetailUiPresenter m_presenter;
+    mutable ui::UiDrawBatch m_batch;
+    FieldScene m_field{};
+    std::vector<CreditLine> m_lines;
+    story::EndingCreditsState m_roll{};
+    u32 m_step = 0u;
+    u32 m_ticks = 0u;
+    u32 m_slot = 1u;
+    bool m_confirm = false;
 };
 
 class FieldSceneNode final : public BuiltinSceneNodeBase<FieldScene, SceneKind::Field> {
@@ -411,7 +775,22 @@ public:
             }
         }
     }
-    void Render(const SceneHost& /*host*/, const sdk::HostServiceTable* /*services*/, f64 /*alpha*/) const override {}
+    void Render(const SceneHost& host, const sdk::HostServiceTable* services, f64 /*alpha*/) const override {
+        if constexpr (!kIsVictory) {
+            if (!sdk::SupportsRender(services)) return;
+            if (!m_presenter.IsUploaded() && host.Content()) (void)m_presenter.Upload(services, *host.Content());
+            m_batch.Clear();
+            m_batch.SetClearColor({0.02f, 0.02f, 0.04f, 1.0f});
+            const auto canvas = ui::UICanvas::MakeCanvas(kDefaultViewportW, kDefaultViewportH);
+            constexpr ui::ChromeRect kBox{64.0f, 82.0f, 192.0f, 72.0f};
+            constexpr sdk::ColorRGBA kTitleColor{0.96f, 0.34f, 0.34f, 1.0f};
+            constexpr sdk::ColorRGBA kHintColor{0.92f, 0.92f, 0.96f, 1.0f};
+            m_presenter.DrawWindow(m_batch, ui::WindowSkin{}, canvas, kBox, ui::kDefaultWindowLayer);
+            (void)m_presenter.DrawText(m_batch, canvas, 114.0f, 98.0f, 14.0f, "GAME OVER", kTitleColor);
+            (void)m_presenter.DrawText(m_batch, canvas, 82.0f, 126.0f, 9.0f, "Press Confirm to Return", kHintColor);
+            (void)m_batch.Submit(services);
+        }
+    }
     [[nodiscard]] bool SerializeFrame(const SceneHost& /*host*/, std::vector<byte>& out) const override {
         BinaryWriter{out}.Scalar(kSimpleFrameVersion);
         return true;
@@ -419,6 +798,10 @@ public:
     [[nodiscard]] bool DeserializeFrame(SceneHost& /*host*/, ByteSpan payload) override {
         return ValidateExactVersionPayload(payload, 0u);
     }
+
+private:
+    mutable ui::UICanvas m_presenter{};
+    mutable ui::UiDrawBatch m_batch{};
 };
 
 using BattleSceneNode = BuiltinSceneNode<BattleScene, BattleTraits>;
@@ -441,8 +824,9 @@ template <typename NodeT> std::unique_ptr<IScene> CreateNode() {
     return std::make_unique<NodeT>();
 }
 
-constexpr std::array<BuiltinFactoryEntry, 13> kBuiltinSceneTable{{
+constexpr std::array<BuiltinFactoryEntry, 14> kBuiltinSceneTable{{
     {kSceneIdTitle, &CreateNode<TitleSceneNode>},
+    {kEndingSceneId, &CreateNode<EndingCreditsScene>},
     {kSceneIdField, &CreateNode<FieldSceneNode>},
     {kSceneIdDevRoom, &CreateNode<FieldSceneNode>},
     {kSceneIdBattle, &CreateNode<BattleSceneNode>},
@@ -465,8 +849,32 @@ void RegisterBuiltinScenes(SceneFactory& factory) {
     }
 }
 
-std::unique_ptr<IScene> MakeTitleSceneNode() {
-    return std::make_unique<TitleSceneNode>();
+void EnterEndingCredits(SceneHost& host, const sdk::HostServiceTable* services) {
+    (void)host.ResetSceneStack(std::make_unique<EndingCreditsScene>(services));
+}
+
+void StartNewGame(SceneHost& host, StrView name, const ui::title::TitleConfigOptions& options) {
+    save::SaveGame game{};
+    game.hero_name = name.empty() ? Str{"Ryu"} : Str{name};
+    game.config.message_speed = static_cast<::core::i8>(options.message_speed);
+    game.config.window_style = options.window_style;
+    game.config.window_clut = options.window_clut;
+    game.config.mono_sound = options.mono_sound;
+    game.config.autorun = options.autorun;
+    game.config.controller_preset = options.controller_preset;
+    game.rng = {
+        .retail_seed = 0x19970911u, .sideband_seed = 0x19970911u, .rng_mode = static_cast<u8>(host.Rng().Policy())};
+    game.field.area_id = story::Id(story::Area::DaunaMineWhelp);
+    game.field.area_slug = "area024";
+    game.field.player_x_fixed = (host.Content() != nullptr ? 99 : 8) << 16;
+    game.field.player_z_fixed = (host.Content() != nullptr ? 12 : 8) << 16;
+    game.field.player_facing = 3u;
+    host.Inventory() = {};
+    (void)host.ApplySaveGame(game);
+}
+
+std::unique_ptr<IScene> MakeTitleSceneNode(const sdk::HostServiceTable* services) {
+    return std::make_unique<TitleSceneNode>(services);
 }
 std::unique_ptr<IScene> MakeFieldSceneNode(FieldScene initial, const FieldMap* area, u32 area_index) {
     return std::make_unique<FieldSceneNode>(std::move(initial), area, area_index);

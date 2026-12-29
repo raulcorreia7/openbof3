@@ -29,7 +29,7 @@ constexpr DevRoomEntitySpec Arena(u32 id, u16 enc, f32 x, f32 y, StrView name, S
 }
 
 // clang-format off
-constexpr std::array<DevRoomEntitySpec, 48u> kDevRoomRoster{{
+constexpr std::array<DevRoomEntitySpec, 49u> kDevRoomRoster{{
     // Central Hub: diegetic NPCs & healing shrine (walk up and interact; zero custom modal menus).
     Hub(9001u, Role::ReturnKeeper,  24.0f, 24.0f, "Return Gatekeeper", "Ready to return to your adventure?",              0xFFD9B84Cu, 0xFF34495Eu),
     Hub(9002u, Role::PartyKeeper,   20.0f, 19.0f, "Nina",              "Party formation updated and everyone healed!",     0xFF70A8F0u, 0xFFF4E49Au),
@@ -87,6 +87,7 @@ constexpr std::array<DevRoomEntitySpec, 48u> kDevRoomRoster{{
     Arena(9403u, 203u, 29.0f, 30.0f, "Ripper Pack",   "Multi-target AoE spell drill.", 0xFFD35400u, 0xFFFAD7A0u),
     Arena(9404u, 204u, 21.0f, 34.0f, "Guard Platoon", "Armored defense drill.",        0xFF566573u, 0xFFEC7063u),
     Arena(9405u, 207u, 27.0f, 34.0f, "Goo King",      "High-agility rare hunt drill.", 0xFF2980B9u, 0xFFF7DC6Fu),
+    Hub(9007u, Role::AudioMixer, 28.0f, 25.0f, "Audio Lab", "Compare the hardware and studio mixes.", 0xFF568BAFu, 0xFFF4E49Au),
 }};
 // clang-format on
 

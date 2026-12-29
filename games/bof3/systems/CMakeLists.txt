@@ -131,7 +131,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 		tests/field_script_test.cpp
 		tests/save_modding_test.cpp
 	)
-	target_link_libraries(bof3_systems_tests PRIVATE bof3::systems bof3::extras bof3::importer engine::archive engine::test_main engine::warnings)
+	target_link_libraries(bof3_systems_tests PRIVATE bof3::systems bof3::extras bof3::importer engine::archive engine::platform engine::test_main engine::warnings)
 	target_compile_definitions(bof3_systems_tests PRIVATE BOF3_PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../packs")
 	add_test(NAME bof3_systems_tests COMMAND bof3_systems_tests)
 	set_tests_properties(bof3_systems_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")

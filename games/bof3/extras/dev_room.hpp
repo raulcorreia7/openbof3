@@ -129,6 +129,7 @@ enum class DevRoomEntityRole : u8 {
     HealShrine,
     BossFight,
     EnemyFight,
+    AudioMixer,
 };
 
 struct DevRoomEntitySpec {

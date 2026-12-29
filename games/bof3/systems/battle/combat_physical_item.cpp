@@ -114,8 +114,8 @@ void TryResolveCounter(const CombatResolver& resolver, BattleRoster& roster, con
     const BattleActor* def_actor = roster.Find(ctx.target);
     const u16 live_status = static_cast<u16>(def_actor != nullptr ? def_actor->ailments.mask : 0u);
     if (ctx.attacker_is_ally == ctx.target_is_ally || ctx.def_flags.examining || !out.hit || out.fainted ||
-        !ctx.def_flags.can_counter || def_actor == nullptr || !def_actor->vitals.Alive() ||
-        ((ctx.target_status | live_status) & kCounterBlockedStatus) != 0u) {
+        (!ctx.def_flags.can_counter && !ctx.def_flags.reprisal_granted) || def_actor == nullptr ||
+        !def_actor->vitals.Alive() || ((ctx.target_status | live_status) & kCounterBlockedStatus) != 0u) {
         return;
     }
     i32 chance = static_cast<i32>(ctx.def_flags.reprisal_pct);
@@ -126,7 +126,7 @@ void TryResolveCounter(const CombatResolver& resolver, BattleRoster& roster, con
         ctx.def_comb.slot == 0u) {
         chance = std::min<i32>(static_cast<i32>(internal::kPercentFull), chance * 2);
     }
-    if (!rng.RollPercent(chance, ctx.target_is_ally)) return;
+    if (!ctx.def_flags.reprisal_granted && !rng.RollPercent(chance, ctx.target_is_ally)) return;
     bool ccrit = false;
     const BattleActor* atk_actor = roster.Find(ctx.actor);
     if (!atk_actor || !atk_actor->vitals.Alive()) return;
@@ -164,6 +164,95 @@ AttackContext BuildAttackContext(BattleRoster& roster, BattlerId actor_id, Battl
     atk_actor.flags.power_boost = false;
     atk_actor.flags.focus_counter = 0u;
     return ctx;
+}
+
+bool PreparePhysicalSkill(AttackContext& ctx, const BattleActor& caster, AbilityEffectKind effect,
+                          sim::DeterministicRng& rng) {
+    using enum AbilityEffectKind;
+    constexpr i64 kChargeAccuracy = 30;
+    constexpr u32 kRiskRoll = 3u;
+    ctx.hits = 1u;
+    ctx.has_death_touch = false;
+    switch (effect) {
+    case Risky:
+        if (rng.RangeU32(0u, kRiskRoll) != 0u) return false;
+        [[fallthrough]];
+    case Shadowwalk:
+        ctx.atk.crit_rate = internal::kPercentFull;
+        ctx.atk_flags.always_hits = true;
+        break;
+    case MindSword:
+        ctx.atk.power = ctx.atk.intelligence;
+        break;
+    case Kick:
+    case Charge:
+        ctx.atk.power = SaturatingAdd(caster.base.power, effect == Kick ? ctx.atk.agility : ctx.atk.defense);
+        ctx.atk.accuracy = static_cast<f64>(std::min(internal::kPercentFull, kChargeAccuracy + ctx.atk.agility / 2));
+        break;
+    case Jump:
+        ctx.atk.power = SaturatingMul(ctx.atk.power, rng.RangeU32(1u, 4u)) / 2;
+        break;
+    case Aura:
+        ctx.atk.power = SaturatingMul(ctx.atk.power, 2);
+        break;
+    case AirRaid:
+        ctx.atk.power = SaturatingAdd(ctx.atk.power, ctx.atk.power / 4);
+        break;
+    case Double:
+        ctx.hits = 2u;
+        break;
+    case Triple:
+        ctx.hits = 3u;
+        break;
+    case Combo:
+        ctx.hits = std::max<u8>(1u, caster.flags.combo_hits);
+        break;
+    case Multistrike:
+        ctx.hits = static_cast<u8>(rng.RangeU32(1u, 4u));
+        break;
+    case Blitz:
+        ctx.hits = 2u;
+        break;
+    default:
+        break;
+    }
+    return true;
+}
+
+i64 PhysicalSkillAmount(i64 amount, const Ability& skill, const BattleActor& defender) {
+    using enum AbilityEffectKind;
+    const auto effect = AbilityActionFor(skill.id).effect;
+    switch (effect) {
+    case Multistrike:
+    case Blitz:
+    case Dart:
+    case Poison:
+    case Blind:
+    case Half:
+    case Paralyzer:
+    case Target:
+        return amount / 2;
+    case Snap:
+        return amount / 2 + 1;
+    case Quarter:
+        return amount / 4;
+    case Backhand:
+        return std::min(amount, defender.vitals.hp - 1);
+    case Demonbane:
+        return defender.flags.demon_target ? SaturatingMul(amount, 2) : amount;
+    case Bonebreak:
+        return SaturatingMul(amount, 2);
+    case Strike:
+    case Aura: {
+        const auto elements = static_cast<u16>(effect == Aura ? kElementHoly : skill.elements);
+        if (!elements) return amount;
+        const i64 pct = ElementDamagePercent(defender.affinity.resistance, elements);
+        return SaturatingAdd(SaturatingMul(amount / internal::kPercentFull, pct),
+                             amount % internal::kPercentFull * pct / internal::kPercentFull);
+    }
+    default:
+        return amount;
+    }
 }
 
 void ResolveOffensiveItemEffect(BattleRoster& roster, BattlerId actor, BattlerId target, i64 magnitude, u16 elems,
@@ -288,8 +377,8 @@ void CollectEnemyRewards(const BattleRoster& roster, Span<const Enemy> defeated_
 
 ActionOutcome CombatResolver::ResolveAttack(BattleRoster& roster, BattlerId actor, BattlerId target,
                                             Span<const BattlerId> allies, FormationId formation,
-                                            const CombatOptions& opts, sim::DeterministicRng& rng,
-                                            sim::EventBus* bus) const {
+                                            const CombatOptions& opts, sim::DeterministicRng& rng, sim::EventBus* bus,
+                                            const Ability* skill) const {
     ActionOutcome out{.executed = true};
     BattleActor* atk_actor = roster.Find(actor);
     if (!atk_actor || !atk_actor->vitals.Alive() || atk_actor->flags.fused_into_dragon || atk_actor->combatant.escaped)
@@ -301,8 +390,14 @@ ActionOutcome CombatResolver::ResolveAttack(BattleRoster& roster, BattlerId acto
     if (!def_actor || !def_actor->vitals.Alive() || def_actor->flags.fused_into_dragon || def_actor->combatant.escaped)
         return {};
 
-    const AttackContext ctx = BuildAttackContext(roster, actor, target, *atk_actor, *def_actor, allies, m_formulas);
-    const bool attacker_blind = (atk_actor->ailments.mask & kBattleStatusBlind) != 0u;
+    AttackContext ctx = BuildAttackContext(roster, actor, target, *atk_actor, *def_actor, allies, m_formulas);
+    if (skill && !PreparePhysicalSkill(ctx, *atk_actor, AbilityActionFor(skill->id).effect, rng)) {
+        bool fainted = false;
+        ApplyDamageAndEvents(roster, actor, target, 0, false, true, bus, fainted);
+        return out;
+    }
+    const bool attacker_blind = (!skill || AbilityActionFor(skill->id).effect != AbilityEffectKind::Target) &&
+                                (atk_actor->ailments.mask & kBattleStatusBlind) != 0u;
     for (u8 h = 0u; h < ctx.hits && !out.fainted; ++h) {
         if (!RollAsymmetricPhysicalHit(m_formulas.damage, ctx, attacker_blind, rng)) {
             bool fainted = false;
@@ -310,9 +405,9 @@ ActionOutcome CombatResolver::ResolveAttack(BattleRoster& roster, BattlerId acto
             continue;
         }
         bool crit = false;
-        const i64 dmg =
-            RollPhysicalDamage(ctx.atk, ctx.def, ctx.party_def, ctx.target_status, ctx.charging, ctx.guarding,
-                               formation, ctx.target_is_ally, ctx.atk_flags, ctx.def_flags, opts, rng, crit);
+        i64 dmg = RollPhysicalDamage(ctx.atk, ctx.def, ctx.party_def, ctx.target_status, ctx.charging, ctx.guarding,
+                                     formation, ctx.target_is_ally, ctx.atk_flags, ctx.def_flags, opts, rng, crit);
+        if (skill) dmg = PhysicalSkillAmount(dmg, *skill, *def_actor);
         bool fainted = false;
         ApplyDamageAndEvents(roster, actor, target, dmg, crit, false, bus, fainted);
         out.hit = true;
@@ -325,7 +420,7 @@ ActionOutcome CombatResolver::ResolveAttack(BattleRoster& roster, BattlerId acto
         }
     }
 
-    TryResolveCounter(*this, roster, ctx, formation, opts, rng, bus, out);
+    if (!skill) TryResolveCounter(*this, roster, ctx, formation, opts, rng, bus, out);
     return out;
 }
 
@@ -351,6 +446,14 @@ ActionOutcome CombatResolver::ResolveItem(BattleRoster& roster, const GameConten
 
     i64 magnitude = (item->magnitude > 0u) ? static_cast<i64>(item->magnitude) : kFallbackItemMagnitude;
 
+    if (kind == ItemEffectKind::Buff || kind == ItemEffectKind::Debuff) {
+        const auto delta = ::core::SaturateCast<i16>(kind == ItemEffectKind::Buff ? magnitude : -magnitude);
+        AddStatMultiplierClamped(roster, target, BattleStatIndex::Power, delta);
+        (void)roster.RecomputeStats(target);
+        out.hit = out.buff_applied = true;
+        ++out.hits_landed;
+        return out;
+    }
     if (kind == ItemEffectKind::OffensiveDamage) {
         const u16 elems = static_cast<u16>(item->elements);
         ResolveOffensiveItemEffect(roster, actor, target, magnitude, elems, formation, opts, rng, bus, out);
@@ -387,8 +490,8 @@ RewardSummary CombatResolver::AwardVictory(BattleRoster& roster, Span<const Enem
     for (const BattlerId member : party_actors) {
         const BattleActor* actor = roster.Find(member);
         if (actor == nullptr) continue;
-        const bool blocked = !actor->vitals.Alive() || actor->combatant.escaped || !actor->combatant.is_ally ||
-                             (actor->ailments.mask & kBattleStatusKo) != 0u;
+        const bool blocked = actor->flags.exp_excluded || !actor->vitals.Alive() || actor->combatant.escaped ||
+                             !actor->combatant.is_ally || (actor->ailments.mask & kBattleStatusKo) != 0u;
         if (reward_rules.exp_recipient({.blocked = blocked, .action_flags = 0u})) survivors.push_back(member);
     }
 

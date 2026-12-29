@@ -576,8 +576,17 @@ struct WasmPolicy {
                 f32 sum_l = 0.0f;                                                                                      \
                 f32 sum_r = 0.0f;                                                                                      \
                 Policy::SumStereo(read, sum_l, sum_r);                                                                 \
-                const f32 wet_l = st.m_wet_hpf_l.Process((sum_l + er_l * kVelvetGain) * kOutputGain);                  \
-                const f32 wet_r = st.m_wet_hpf_r.Process((sum_r + er_r * kVelvetGain) * kOutputGain);                  \
+                f32 wet_l = st.m_wet_hpf_l.Process((sum_l + er_l * kVelvetGain) * kOutputGain);                        \
+                f32 wet_r = st.m_wet_hpf_r.Process((sum_r + er_r * kVelvetGain) * kOutputGain);                        \
+                if (st.m_tail_ducker.IsActive() || st.m_tail_duck_target < 1.0f || st.m_tail_duck_gain < 0.9999f) {    \
+                    const f32 env_duck = st.m_tail_ducker.Step();                                                      \
+                    st.m_tail_duck_gain =                                                                              \
+                        FlushDenormalScalar(st.m_tail_duck_target +                                                    \
+                                            (st.m_tail_duck_gain - st.m_tail_duck_target) * st.m_tail_duck_smooth);    \
+                    const f32 tail_scale = std::min(env_duck, st.m_tail_duck_gain);                                    \
+                    wet_l *= tail_scale;                                                                               \
+                    wet_r *= tail_scale;                                                                               \
+                }                                                                                                      \
                 out_l[pos + k] = Clamp16(static_cast<i32>(wet_l * kInt16Scale));                                       \
                 out_r[pos + k] = Clamp16(static_cast<i32>(wet_r * kInt16Scale));                                       \
             }                                                                                                          \
@@ -658,6 +667,66 @@ const StudioHdDispatch& ActiveDispatch() noexcept {
 
 } // namespace
 
+void PriorityDuckingEnvelope::Configure(f32 sample_rate_hz) noexcept {
+    constexpr f32 kMsToSec = 0.001f;
+    m_sample_rate_hz = std::max(sample_rate_hz, 1.0f);
+    m_high_attack_coeff = ::core::dsp::dsp_internal::ComputeExpCoeff(kHighAttackMs, m_sample_rate_hz);
+    m_high_release_coeff = ::core::dsp::dsp_internal::ComputeExpCoeff(kHighReleaseMs, m_sample_rate_hz);
+    m_normal_attack_coeff = ::core::dsp::dsp_internal::ComputeExpCoeff(kNormalAttackMs, m_sample_rate_hz);
+    m_normal_release_coeff = ::core::dsp::dsp_internal::ComputeExpCoeff(kNormalReleaseMs, m_sample_rate_hz);
+    m_high_hold_frames = static_cast<u32>(std::max(1.0f, std::round(m_sample_rate_hz * (kHighHoldMs * kMsToSec))));
+    m_normal_hold_frames = static_cast<u32>(std::max(1.0f, std::round(m_sample_rate_hz * (kNormalHoldMs * kMsToSec))));
+    if (m_attack_coeff <= 0.0f) m_attack_coeff = m_high_attack_coeff;
+    if (m_release_coeff <= 0.0f) m_release_coeff = m_high_release_coeff;
+}
+
+void PriorityDuckingEnvelope::Reset() noexcept {
+    m_gain = 1.0f;
+    m_target_gain = 1.0f;
+    m_hold_frames = 0u;
+    m_attack_coeff = m_high_attack_coeff;
+    m_release_coeff = m_high_release_coeff;
+}
+
+void PriorityDuckingEnvelope::Trigger(AudioCuePriority priority) noexcept {
+    if (priority == AudioCuePriority::Low || priority == AudioCuePriority::Cull) return;
+    if (priority == AudioCuePriority::High) {
+        m_target_gain = std::min(m_target_gain, kHighDuckGain);
+        m_attack_coeff = m_high_attack_coeff;
+        m_release_coeff = m_high_release_coeff;
+        m_hold_frames = std::max(m_hold_frames, m_high_hold_frames);
+        return;
+    }
+    if (m_hold_frames == 0u || m_target_gain > kNormalDuckGain) {
+        m_target_gain = kNormalDuckGain;
+        m_attack_coeff = m_normal_attack_coeff;
+        m_release_coeff = m_normal_release_coeff;
+    }
+    m_hold_frames = std::max(m_hold_frames, m_normal_hold_frames);
+}
+
+f32 PriorityDuckingEnvelope::Step() noexcept {
+    if (m_hold_frames > 0u) {
+        m_gain = FlushDenormalScalar(m_target_gain + (m_gain - m_target_gain) * m_attack_coeff);
+        --m_hold_frames;
+        if (m_hold_frames == 0u) m_target_gain = 1.0f;
+    } else {
+        m_gain = FlushDenormalScalar(1.0f + (m_gain - 1.0f) * m_release_coeff);
+        if (m_gain >= 0.9999f) m_gain = 1.0f;
+    }
+    return m_gain;
+}
+
+void StudioHdReverb::Configure(f32 sample_rate_hz, f32 wet_highpass_hz) noexcept {
+    constexpr f32 kTailSmoothMs = 25.0f;
+    m_sample_rate_hz = std::max(sample_rate_hz, 1.0f);
+    m_wet_hpf_hz = std::clamp(wet_highpass_hz, kMinWetHighPassHz, kMaxWetHighPassHz);
+    m_wet_hpf_l.Configure(m_wet_hpf_hz, m_sample_rate_hz);
+    m_wet_hpf_r.Configure(m_wet_hpf_hz, m_sample_rate_hz);
+    m_tail_ducker.Configure(m_sample_rate_hz);
+    m_tail_duck_smooth = ::core::dsp::dsp_internal::ComputeExpCoeff(kTailSmoothMs, m_sample_rate_hz);
+}
+
 void StudioHdReverb::Reset() noexcept {
     for (auto& buf : m_delay_buf) buf.fill(0.0f);
     m_write_pos.fill(0u);
@@ -665,10 +734,20 @@ void StudioHdReverb::Reset() noexcept {
     m_velvet_buf.fill(0.0f);
     m_velvet_pos = 0u;
     m_velvet_lp = 0.0f;
-    m_wet_hpf_l.Configure(kWetHighPassHz, kSampleRateHz);
-    m_wet_hpf_r.Configure(kWetHighPassHz, kSampleRateHz);
+    m_tail_duck_gain = 1.0f;
+    m_tail_duck_target = 1.0f;
+    Configure(m_sample_rate_hz, m_wet_hpf_hz);
     m_wet_hpf_l.Reset();
     m_wet_hpf_r.Reset();
+    m_tail_ducker.Reset();
+}
+
+void StudioHdReverb::SetTailDuckGain(f32 target_gain) noexcept {
+    m_tail_duck_target = std::clamp(target_gain, kMinTailDuckGain, 1.0f);
+}
+
+void StudioHdReverb::TriggerTailDuck(AudioCuePriority priority) noexcept {
+    m_tail_ducker.Trigger(priority);
 }
 
 void StudioHdReverb::StepStereoScalar(f32 in_l, f32 in_r, f32 feedback, f32 damp, f32& out_l, f32& out_r) noexcept {
@@ -686,6 +765,31 @@ void StudioHdReverb::StepStereoSimd(f32 in_l, f32 in_r, f32 feedback, f32 damp, 
 void StudioHdReverb::ProcessBlock(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r, u32 frames, i16 v_wall,
                                   i16 v_iir) noexcept {
     ActiveDispatch().block(*this, in_l, in_r, out_l, out_r, frames, v_wall, v_iir);
+}
+
+void StudioHdReverb::ProcessBlockF32(const f32* in_l, const f32* in_r, f32* out_l, f32* out_r, u32 frames, f32 feedback,
+                                     f32 damp) noexcept {
+    if (in_l == nullptr || in_r == nullptr || out_l == nullptr || out_r == nullptr || frames == 0u) return;
+    const f32 clamped_fb = std::clamp(feedback, kHdFeedbackMin, kHdFeedbackMax);
+    const f32 clamped_damp = std::clamp(damp, kHdDampMin, kHdDampMax);
+    const auto& dispatch = ActiveDispatch();
+    for (u32 i = 0u; i < frames; ++i) {
+        f32 wet_l = 0.0f;
+        f32 wet_r = 0.0f;
+        dispatch.step(*this, in_l[i], in_r[i], clamped_fb, clamped_damp, wet_l, wet_r);
+        wet_l = m_wet_hpf_l.Process(wet_l);
+        wet_r = m_wet_hpf_r.Process(wet_r);
+        if (m_tail_ducker.IsActive() || m_tail_duck_target < 1.0f || m_tail_duck_gain < 0.9999f) {
+            const f32 env_duck = m_tail_ducker.Step();
+            m_tail_duck_gain =
+                FlushDenormalScalar(m_tail_duck_target + (m_tail_duck_gain - m_tail_duck_target) * m_tail_duck_smooth);
+            const f32 tail_scale = std::min(env_duck, m_tail_duck_gain);
+            wet_l *= tail_scale;
+            wet_r *= tail_scale;
+        }
+        out_l[i] = wet_l;
+        out_r[i] = wet_r;
+    }
 }
 
 cstr StudioHdReverb::SimdTargetName() noexcept {

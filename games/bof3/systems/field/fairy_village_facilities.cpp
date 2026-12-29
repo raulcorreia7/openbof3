@@ -1,5 +1,6 @@
 #include <bof3/systems/core/dispatch_table.hpp>
 #include <bof3/systems/field/fairy_village_controller.hpp>
+#include <bof3/systems/field/inn_controller.hpp>
 #include <bof3/systems/field/shop_controller.hpp>
 
 #include <algorithm>
@@ -112,6 +113,17 @@ bool FairyVillageController::RestAtInn(u32 room_index, i64* out_fee) const {
     return true;
 }
 
+bool FairyVillageController::RestAtInn(u32 room_index, party::PartyRoster& roster, party::Inventory& inventory,
+                                       i64* out_fee) const {
+    i64 fee = 0;
+    if (!RestAtInn(room_index, &fee)) return false;
+    if (out_fee != nullptr) *out_fee = fee;
+    if (inventory.currency < fee) return false;
+    inventory.currency -= fee;
+    menu::InnController::RestoreAllMembers(roster);
+    return true;
+}
+
 std::vector<VillageReward> FairyVillageController::ShopStock(u32 room_index) const {
     const auto* room = FindRoom(room_index);
     if (room == nullptr || !room->built) return {};
@@ -129,6 +141,15 @@ std::vector<VillageReward> FairyVillageController::ShopStock(u32 room_index) con
     ShopStockQuery query{.tier = tier, .out = &stock};
     (void)DispatchByteFrom(kBuilders, 0u, static_cast<usize>(room->kind), query);
     return stock;
+}
+
+bool FairyVillageController::BuyFromVillageShop(u32 room_index, usize listing_index, party::Inventory& inventory,
+                                                i64 unit_price) const {
+    const auto stock = ShopStock(room_index);
+    if (listing_index >= stock.size() || unit_price < 0 || inventory.currency < unit_price) return false;
+    inventory.currency -= unit_price;
+    const auto& entry = stock[listing_index];
+    return party::AddStack(inventory, menu::ShopController::ItemStackId(entry.category, entry.item_id), 1) > 0;
 }
 
 bool FairyVillageController::SubmitCopyOrder(u32 room_index, u32 item_id, u32 item_price, u32 duration_ticks) {
@@ -207,6 +228,17 @@ CasinoSlotsOutcome FairyVillageController::SpinSlots(u32 room_index, u32 bet_coi
     return {.reels = reels, .bet = bet_coins, .payout = payout, .jackpot = jackpot};
 }
 
+bool FairyVillageController::BuyCasinoCoins(u32 room_index, u32 coin_count, party::Inventory& inventory) {
+    constexpr i64 kZennyPerCoin = 10;
+    const auto* room = FindRoom(room_index);
+    if (room == nullptr || !room->built || room->kind != VillageRoomKind::Casino || coin_count == 0u) return false;
+    const i64 cost = static_cast<i64>(coin_count) * kZennyPerCoin;
+    if (inventory.currency < cost) return false;
+    inventory.currency -= cost;
+    m_casino_coins += coin_count;
+    return true;
+}
+
 bool FairyVillageController::SelectJukeboxTrack(u32 room_index, u32 track_id) {
     const auto* room = FindRoom(room_index);
     if (room == nullptr || !room->built || room->kind != VillageRoomKind::Jukebox) return false;
@@ -240,6 +272,20 @@ Str FairyVillageController::ConsultScholar(u32 room_index) const {
         return m_village_texts[(room->level + bucket) % m_village_texts.size()];
     }
     return std::format("Culture {} / Population {} / Battles {}", m_culture, m_roster.size(), m_total_battles);
+}
+
+Opt<FortuneReading> FairyVillageController::ConsultFortuneTeller(u32 room_index) {
+    const auto* room = FindRoom(room_index);
+    if (room == nullptr || !room->built || room->kind != VillageRoomKind::FortuneTeller) return std::nullopt;
+    constexpr std::array<StrView, 4u> kProphecies{{
+        "A shadow lingers. Tread carefully in battle.",
+        "Steady winds favor a cautious journey.",
+        "Good fortune approaches! Rare treasures await.",
+        "Radiant luck! Critical strikes and drops shine bright!",
+    }};
+    const u32 roll = m_rng.Range(0u, 3u);
+    const u8 tier = static_cast<u8>(std::min<u32>(3u, roll + (room->level > 2u ? 1u : 0u)));
+    return FortuneReading{.luck_tier = tier, .message = Str{kProphecies[tier]}};
 }
 
 Opt<VillageReward> FairyVillageController::ClaimFortuneGift(u32 room_index, party::Inventory* inventory) {

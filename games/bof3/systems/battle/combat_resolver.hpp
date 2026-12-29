@@ -5,6 +5,7 @@
 // DivideExperienceAmongSurvivors, and Zenny + item drop deposition into Inventory.
 
 #include <bof3/assets/schema/content.hpp>
+#include <bof3/systems/battle/ability_rules.hpp>
 #include <bof3/systems/battle/battle_roster.hpp>
 #include <bof3/systems/battle/combat_formulas.hpp>
 #include <bof3/systems/battle/contracts.hpp>
@@ -46,7 +47,9 @@ inline constexpr u32 kItemFlagDebuff = 1u << 5;
 
 inline constexpr u32 kItemEffectOffensiveMin = 100u;
 
-// Typed retail BOF3 ability IDs (source: bof3-decomp include/game/ability.h).
+// Retail ability IDs used by the command and combat systems.
+inline constexpr u32 kAbilityCounter = 26u;
+inline constexpr u32 kAbilityAccession = 151u;
 inline constexpr u32 kAbilityBlind = 8u;
 inline constexpr u32 kAbilityCharge = 15u;
 inline constexpr u32 kAbilityWarShout = 38u;
@@ -108,7 +111,7 @@ inline constexpr u32 kAbilitySteal = 216u;
 inline constexpr u32 kAbilityRestoreForm = 217u;
 
 inline constexpr u32 kCharacterIdPeco = 6u;
-inline constexpr u16 kAbilityTraitLearnableMask = 1u << 9u;
+inline constexpr u16 kAbilityTraitLearnableMask = 1u << 1u;
 inline constexpr u32 kDeathTouchRollMod = 12u;
 inline constexpr u8 kDeathResistImmuneMin = 6u;
 inline constexpr usize kDeathResistIndex = 7u;
@@ -131,12 +134,6 @@ enum class ItemEffectKind : u8 {
     Debuff = 6,
 };
 
-struct InfluenceState {
-    bool active = false;
-    BattlerId caster = kInvalidBattlerId;
-    BattlerId target = kInvalidBattlerId;
-};
-
 struct SkillLearnOutcome {
     bool picked = false;
     bool learned = false;
@@ -149,10 +146,13 @@ struct CombatOptions {
     bool vanilla_caps = true;
     bool heal_on_undead = true;
     sim::RngMode rng_mode = sim::RngMode::Original;
+    const CombatFormulas* formulas = nullptr;
+    bool preemptive = false;
     bool midas_stone = false;
     const extras::ScalingRuntimeState* scaling = nullptr;
     const extras::GameplayFixes* fixes = nullptr;
     const core::CatalogView* catalog = nullptr;
+    const party::PartyRoster* party_roster = nullptr;
     const party::DragonCatalog* dragon_catalog = nullptr;
     std::array<party::GeneId, party::kDragonMaxGenes> dragon_genes{
         party::GeneId::Empty,
@@ -220,7 +220,7 @@ struct ActionOutcome {
     bool death_touch_ko = false;
     bool silenced_blocked = false;
     i64 total_amount = 0;
-    u8 hits_landed = 0u;
+    usize hits_landed = 0u;
     EscapeOutcome escape{};
     ExamineReport examine{};
 };
@@ -250,6 +250,10 @@ public:
     [[nodiscard]] static StrView FormationName(FormationId id) noexcept;
     static void ApplyFormationBonuses(BattleRoster& roster, Span<const BattlerId> party_slots, FormationId id);
 
+    [[nodiscard]] static bool TargetsOwnSide(const Ability& ability) noexcept;
+    [[nodiscard]] static bool Revives(const Ability& ability) noexcept;
+    [[nodiscard]] static bool SelfOnly(const Ability& ability) noexcept;
+    [[nodiscard]] static bool Silenced(const Ability& ability) noexcept;
     [[nodiscard]] static ItemEffectKind ClassifyBattleItem(const Item& item) noexcept;
     [[nodiscard]] static i64 DivideExperienceAmongSurvivors(i64 total_xp, usize survivor_count) noexcept;
 
@@ -272,7 +276,7 @@ public:
 
     ActionOutcome ResolveAttack(BattleRoster& roster, BattlerId actor, BattlerId target, Span<const BattlerId> allies,
                                 FormationId formation, const CombatOptions& opts, sim::DeterministicRng& rng,
-                                sim::EventBus* bus = nullptr) const;
+                                sim::EventBus* bus = nullptr, const Ability* skill = nullptr) const;
 
     static ActionOutcome ResolveMagic(BattleRoster& roster, const GameContent* content, BattlerId actor,
                                       const CommandChoice& choice, Span<const BattlerId> allies,

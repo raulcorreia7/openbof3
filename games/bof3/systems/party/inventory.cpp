@@ -1,10 +1,31 @@
 #include <bof3/systems/party/inventory.hpp>
 
 #include <algorithm>
+#include <array>
+#include <format>
 
 namespace bof3::party {
 
 namespace {
+
+constexpr std::array<StrView, kVitalItemCount> kVitalItemNames{{
+    "Nothing",
+    "Flier",
+    "Wallet",
+    "Egg",
+    "Passport",
+    "Guild Letter",
+    "ID Card",
+    "Guild Badge",
+    "System Disk",
+    "Memo",
+    "Sea Charts",
+    "Key",
+    "Card Key A",
+    "Card Key B",
+    "Old Passport",
+    "Fountain Pen",
+}};
 
 bool EraseCarriedUniqueItem(Inventory& inventory, UniqueItemId item_id) noexcept {
     for (usize i = 0u; i < inventory.carried_unique_items.size(); ++i) {
@@ -17,6 +38,32 @@ bool EraseCarriedUniqueItem(Inventory& inventory, UniqueItemId item_id) noexcept
 }
 
 } // namespace
+
+StrView VitalItemName(u32 vital_id) noexcept {
+    return vital_id < kVitalItemNames.size() ? kVitalItemNames[vital_id] : "Vital Item";
+}
+
+::core::StrID MakeItemStackId(u32 category, u32 item_id) {
+    const Str key = std::format("item.{}.{}", category, item_id);
+    return ::core::StrID(key);
+}
+
+bool AddVitalItem(Inventory& inventory, u32 vital_id) {
+    if (vital_id == 0u || HasVitalItem(inventory, vital_id)) return false;
+    inventory.vital_items.push_back(vital_id);
+    return true;
+}
+
+bool RemoveVitalItem(Inventory& inventory, u32 vital_id) noexcept {
+    const auto it = std::ranges::find(inventory.vital_items, vital_id);
+    if (it == inventory.vital_items.end()) return false;
+    inventory.vital_items.erase(it);
+    return true;
+}
+
+bool HasVitalItem(const Inventory& inventory, u32 vital_id) noexcept {
+    return vital_id != 0u && std::ranges::find(inventory.vital_items, vital_id) != inventory.vital_items.end();
+}
 
 UniqueItemId EquippedGear::Find(core::StrID slot_id) const noexcept {
     for (const EquippedEntry& entry : slots) {

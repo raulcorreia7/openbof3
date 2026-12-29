@@ -1,13 +1,13 @@
 #pragma once
 
 // [bof3:story.characters] Field party preset catalog (PLCHAR).
-// Source: bof3-decomp src/overlays/plchar/
 
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/story/registry.hpp>
 #include <bof3/systems/party/personal_actions.hpp>
 
 #include <array>
+#include <vector>
 
 namespace bof3::story {
 
@@ -22,17 +22,17 @@ inline constexpr usize kFieldPartyPresetCount = 19u;
 struct FieldPartyPreset {
     u32 id = 0u;
     Str name{};
-    std::array<CharacterForm, kPartyGroupSlots> members{};
+    std::vector<CharacterForm> members = std::vector<CharacterForm>(kPartyGroupSlots, CharacterForm::None);
 
     [[nodiscard]] FieldTurnProfile RouteProfileForSlot(usize slot) const noexcept {
-        if (slot >= kPartyGroupSlots) {
+        if (slot >= members.size()) {
             return {};
         }
         return PersonalActionRules::RouteProfile(members[slot]);
     }
 
     [[nodiscard]] PersonalActionProfile ActionProfileForSlot(usize slot) const noexcept {
-        if (slot >= kPartyGroupSlots) {
+        if (slot >= members.size()) {
             return {};
         }
         return PersonalActionRules::ActionProfile(members[slot]);
@@ -51,6 +51,6 @@ struct FieldPartyPreset {
 
 void RegisterFieldPartyPresets(ProgramRegistry<FieldPartyPreset>& registry);
 [[nodiscard]] Opt<u32> FindFieldPartyPresetId(const ProgramRegistry<FieldPartyPreset>& registry,
-                                              std::array<CharacterForm, kPartyGroupSlots> members) noexcept;
+                                              ::core::Span<const CharacterForm> members) noexcept;
 
 } // namespace bof3::story

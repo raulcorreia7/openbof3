@@ -6,11 +6,15 @@
 #include <bof3/systems/core/play_clock.hpp>
 #include <bof3/systems/core/types.hpp>
 #include <engine/core/memory/dynamic_bitset.hpp>
+#include <engine/core/random/rng.hpp>
 #include <engine/core/save/archive.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/core/vfs/mount.hpp>
 
 #include <array>
+#include <memory>
+#include <utility>
 #include <vector>
 
 namespace bof3 {
@@ -45,7 +49,7 @@ using ::core::u8;
 using ::core::usize;
 
 inline constexpr u32 kWorldSnapshotMagic = 0x5357424Fu; // "OBWS"
-inline constexpr u32 kWorldSnapshotVersion = 1u;
+inline constexpr u32 kWorldSnapshotVersion = 2u;
 inline constexpr usize kMaxWorldSnapshotBytes = usize{16} * 1024u * 1024u;
 inline constexpr usize kMaxSaveDecodeBudgetBytes = usize{32} * 1024u * 1024u;
 inline constexpr usize kMaxExtendedFlagBits = 1'048'576u; // 128 KiB bitmap max
@@ -68,10 +72,11 @@ enum class SaveError : u8 {
     Malformed,
     CompressionError,
     SlotNotFound,
+    FileError,
 };
 
 struct PlayClock {
-    u8 hours = 0u;
+    u64 hours = 0u;
     u8 minutes = 0u;
     u8 seconds = 0u;
     u8 thirtieths = 0u;
@@ -82,6 +87,9 @@ struct GameRand {
     u32 retail_seed = 1u;   // Canonical PS1 LCG: seed = seed * 0x41C64E6D + 0x3039
     u64 sideband_seed = 0u; // Widescreen/visual sideband stream
     u8 rng_mode = 0u;       // 0 = Retail/Classic
+    u8 battle_mode = 0u;
+    ::core::Xoshiro256PlusPlus::State world_state{};
+    ::core::Xoshiro256PlusPlus::State battle_state{};
     bool operator==(const GameRand&) const noexcept = default;
 };
 
@@ -130,35 +138,36 @@ struct PartyMember {
     i64 willpower = 0;
     u32 status_mask = 0u;
     i32 fatigue = 0;
-    u8 master_id = 0u;
-    u8 master_level = 0u;
+    u32 master_id = 0u;
+    u32 master_level = 0u;
     bool master_special_reward_claimed = false;
-    std::vector<u16> equip_slots{}; // Weapon, Shield, Helm, Armor, Acc1, Acc2 (+ modded slots)
-    std::vector<u16> learned_abilities{};
-    std::vector<u16> learned_enemy_skills{};
-    std::vector<u16> spliced_genes{};
+    std::vector<u32> equip_slots{}; // Weapon, Shield, Helm, Armor, Acc1, Acc2 (+ modded slots)
+    std::vector<u32> learned_abilities{};
+    std::vector<u32> learned_enemy_skills{};
+    std::vector<u32> spliced_genes{};
     bool dragon_transformed = false;
-    u16 dragon_form_id = 0u;
+    u32 dragon_form_id = 0u;
     bool operator==(const PartyMember&) const noexcept = default;
 };
 
 struct ItemStack {
-    u16 item_id = 0u;
-    u8 category = 0u;
-    i32 quantity = 0;
+    u32 item_id = 0u;
+    u32 category = 0u;
+    i64 quantity = 0;
+    u64 prototype_hash = 0u;
     bool operator==(const ItemStack&) const noexcept = default;
 };
 
 struct Inventory {
     i64 zenny = 0;
     std::vector<ItemStack> stacks{};
-    std::vector<u16> vital_items{};
-    std::vector<u16> ability_stock{};
+    std::vector<u32> vital_items{};
+    std::vector<u32> ability_stock{};
     bool operator==(const Inventory&) const noexcept = default;
 };
 
 struct FieldActor {
-    u16 actor_id = 0u;
+    u32 actor_id = 0u;
     i32 x_fixed = 0; // 16.16 fixed-point
     i32 y_fixed = 0;
     i32 z_fixed = 0;
@@ -170,7 +179,7 @@ struct FieldActor {
 };
 
 struct FieldState {
-    u16 area_id = 0u;
+    u32 area_id = 0u;
     Str area_slug{};
     i32 player_x_fixed = 0;
     i32 player_y_fixed = 0;
@@ -180,7 +189,7 @@ struct FieldState {
     u16 camera_angle_12bit = 0u;
     u32 encounter_gauge = 0u;
     u32 step_counter = 0u;
-    u16 return_area_id = 0u;
+    u32 return_area_id = 0u;
     i32 return_x_fixed = 0;
     i32 return_y_fixed = 0;
     u8 return_pending = 0u;
@@ -189,7 +198,7 @@ struct FieldState {
 };
 
 struct BattleEnemy {
-    u16 enemy_id = 0u;
+    u32 enemy_id = 0u;
     Str name{};
     i64 hp = 0;
     i64 max_hp = 1;
@@ -203,7 +212,7 @@ struct BattleEnemy {
 
 struct BattleState {
     bool in_battle = false;
-    u16 encounter_id = 0u;
+    u32 encounter_id = 0u;
     u32 turn_number = 0u;
     u8 phase = 0u;
     u8 active_actor_index = 0u;
@@ -211,14 +220,14 @@ struct BattleState {
     u8 target_cursor = 0u;
     u64 pending_exp = 0u;
     u64 pending_zenny = 0u;
-    std::vector<u16> pending_drops{};
+    std::vector<u32> pending_drops{};
     std::vector<u8> turn_queue{};
     std::vector<BattleEnemy> enemies{};
     bool operator==(const BattleState&) const noexcept = default;
 };
 
 struct ScriptVmState {
-    u16 scenario_id = 0u;
+    u32 scenario_id = 0u;
     u8 scene_step = 0u;
     u8 scene_substep = 0u;
     u16 scene_event_timer = 0u;
@@ -283,6 +292,12 @@ struct SaveGame {
     FieldState field{};
     BattleState battle{};
     ScriptVmState vm{};
+    PlayClock celerity_timer{};
+    PlayClock bonebreak_timer{};
+    std::vector<i32> flag_variables{};
+    // Preserve unmodeled bytes and sparse records from an imported card across native saves.
+    std::vector<u8> retail_payload{};
+    u8 return_facing = 0u;
     bool operator==(const SaveGame&) const noexcept = default;
 };
 
@@ -305,6 +320,27 @@ struct ArchiveFormat {
     [[nodiscard]] static Expected<std::vector<byte>, SaveError>
     Encode(const SaveGame& game, StrView slot_id = kDefaultSlotId, StrView title = kDefaultTitle);
     [[nodiscard]] static Expected<SaveGame, SaveError> Decode(ByteSpan archive_bytes, StrView slot_id = {});
+};
+
+// A host profile supplies the writable mount. Preview and headless sessions
+// without a profile keep their own isolated set of slots in memory.
+class SlotStorage {
+public:
+    // Retain data whose owner is the save itself, such as fairy records
+    // and bestiary bits, while the playable state lives in the scene host.
+    void Resume(const SaveGame& game);
+    void CaptureRetainedData(SaveGame& game) const;
+    void Bind(std::shared_ptr<const io::WritableMount> mount) { m_mount = std::move(mount); }
+    [[nodiscard]] Expected<void, SaveError> WriteFile(StrView path, const SaveGame& game);
+    [[nodiscard]] Expected<SaveGame, SaveError> ReadFile(StrView path) const;
+
+private:
+    std::shared_ptr<const io::WritableMount> m_mount;
+    io::MemorySaveSlotStore m_memory{"bof3"};
+    FlagBank m_flags;
+    Progression m_progression;
+    std::vector<u8> m_retail_payload;
+    std::vector<u32> m_ability_stock;
 };
 
 // Isolated PS1 Memory Card / 0x10B0 compatibility boundary (implemented exclusively in memory_card.cpp).

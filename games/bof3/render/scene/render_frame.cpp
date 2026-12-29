@@ -2,9 +2,11 @@
 
 #include "host_internal.hpp"
 #include "render_scratch.hpp"
+#include "story_audio_subhost.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <sdk/game_api.hpp>
 
 namespace bof3::scene {
 namespace {
@@ -212,11 +214,16 @@ void SceneHost::RenderFieldScene(const sdk::HostServiceTable* services, const Fi
         !m_render_subhost->scratch.ui_batch.labels.empty()) {
         MergeUiBatch(m_render_subhost->scratch.ui_batch, m_render_subhost->scratch);
     }
+    if (const auto& fx = m_story_audio->scenario_host.effects; fx.AnyActive()) {
+        for (const auto& q : fx.ortho_quads) m_render_subhost->scratch.quads.push_back(q);
+        for (const auto& t : fx.ortho_tris) m_render_subhost->scratch.tris.push_back(t);
+    }
     if (const f32 swirl_flash = field.controller.Swirl().FlashAlpha(); swirl_flash > 0.0f) {
         m_render_subhost->scratch.quads.push_back(
             {0.0f, 0.0f, 1.0f, 1.0f, {1.0f, 1.0f, 1.0f, std::clamp(swirl_flash, 0.0f, 1.0f)}, kFadeOverlayLayer - 1u});
     }
-    if (m_ending_credits_active) {
+    if (m_ending_credits_active &&
+        (m_scene_stack.Top() == nullptr || StrView{m_scene_stack.Top()->ModeName(*this)} != "EndingCredits")) {
         constexpr ui::ChromeRect kCreditsRect{44.0f, 84.0f, 232.0f, 68.0f};
         constexpr sdk::ColorRGBA kCreditsAccent{1.0f, 0.90f, 0.45f, 1.0f};
         constexpr f32 kCreditsTitleX = 78.0f;
@@ -339,6 +346,7 @@ void SceneHost::RenderExtract(const sdk::HostServiceTable* services, f64 alpha) 
     m_render_subhost->scratch.sprites.clear();
     m_render_subhost->scratch.draw_meta.clear();
 
+    ui::SetNativeUiReplacedScreens(sdk::GetReplacedUiScreensMask(services), m_enhanced.vanilla_caps);
     m_scene_stack.Render(*this, services, alpha);
     EmitFrameHud(services);
 }

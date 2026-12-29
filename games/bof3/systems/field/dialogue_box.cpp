@@ -95,18 +95,65 @@ f32 DialogueBox::SpeedCharsPerSecond(u8 message_speed) noexcept {
     return kNormalCharsPerSec;
 }
 
-void DialogueBox::EnterPage(usize index) noexcept {
+void DialogueBox::DispatchPageOpcodesUpTo(usize revealed_cps) {
+    if (m_page_index >= m_pages.size()) return;
+    const auto& ops = m_pages[m_page_index].opcodes;
+    while (m_next_opcode_idx < ops.size() && ops[m_next_opcode_idx].char_position <= revealed_cps) {
+        const auto& ev = ops[m_next_opcode_idx++];
+        switch (ev.kind) {
+        case MessageOpcodeKind::SetColor:
+            m_active_color = static_cast<u8>(ev.param_a & 0xFFu);
+            break;
+        case MessageOpcodeKind::ResetColor:
+            m_active_color = 0u;
+            break;
+        case MessageOpcodeKind::SetBoxPlacement:
+            m_panel_placement = static_cast<u8>(ev.param_a & 0xFFu);
+            break;
+        case MessageOpcodeKind::ToggleShake:
+            m_shake_active = (ev.param_a != 0u);
+            break;
+        case MessageOpcodeKind::ToggleInstant:
+            m_instant_mode = !m_instant_mode;
+            break;
+        case MessageOpcodeKind::BoxEndDelay:
+            m_box_end_remaining_sec = static_cast<f64>(ev.param_a) / kPauseTickRateHz;
+            break;
+        default:
+            break;
+        }
+        m_pending_opcodes.push_back(ev);
+    }
+}
+
+void DialogueBox::DrainOpcodeEvents(std::vector<MessageOpcodeEvent>& out) {
+    out.insert(out.end(), m_pending_opcodes.begin(), m_pending_opcodes.end());
+    m_pending_opcodes.clear();
+}
+
+bool DialogueBox::HasPendingSaveBrowser() const noexcept {
+    const auto is_save = [](const MessageOpcodeEvent& ev) noexcept {
+        return ev.kind == MessageOpcodeKind::OpenSaveBrowser;
+    };
+    return std::ranges::any_of(m_pending_opcodes, is_save) || std::ranges::any_of(m_confirm_opcodes, is_save);
+}
+
+void DialogueBox::EnterPage(usize index) {
     m_page_index = index;
     const auto& page = m_pages[index];
     m_page_chars = internal::PageCharCount(page);
     m_revealed = 0u;
     m_next_pause_idx = 0u;
+    m_next_opcode_idx = 0u;
     m_char_accum = 0.0;
     m_pause_remaining_sec = 0.0;
+    m_box_end_remaining_sec = page.box_end_ticks > 0u ? (static_cast<f64>(page.box_end_ticks) / kPauseTickRateHz) : 0.0;
+    m_panel_placement = page.panel_placement;
     m_portrait_id = page.portrait_id;
     m_mood = page.mood;
     m_mood_dirty = true;
     m_state = m_page_chars == 0u ? BoxState::WaitPage : BoxState::Typing;
+    DispatchPageOpcodesUpTo(0u);
 }
 
 void DialogueBox::Open(const RetailMessageRequest& request, const DialogueTokens& tokens, sim::EventBus* bus) {
@@ -124,6 +171,8 @@ void DialogueBox::Open(const RetailMessageRequest& request, const DialogueTokens
         const i32 action_id = i < request.choice_action_ids.size() ? request.choice_action_ids[i] : static_cast<i32>(i);
         m_choice_action_ids.push_back(action_id);
     }
+    m_pending_opcodes.clear();
+    m_confirm_opcodes.clear();
     m_speaker_lease = {};
     m_message_lease = {};
     m_choice_leases.assign(m_choices.size(), {});
@@ -134,9 +183,16 @@ void DialogueBox::Open(const RetailMessageRequest& request, const DialogueTokens
     m_default_mood = request.mood;
     m_allow_cancel = request.allow_cancel;
     m_last_viseme = SpeechViseme::Silence;
+    m_active_color = 0u;
+    m_panel_placement = 0u;
+    m_shake_active = false;
+    m_instant_mode = false;
 
     const Str expanded = ExpandTokens(request.raw_text, tokens);
     const ParsedMeta meta = ParseTags(expanded, request.portrait_id, request.mood);
+    for (const auto& op : meta.opcodes) {
+        if (op.on_confirm_choice0) m_confirm_opcodes.push_back(op);
+    }
     BuildPages(meta);
     EnterPage(0u);
     if (bus != nullptr) {
@@ -150,11 +206,19 @@ void DialogueBox::Close() noexcept {
     m_choices.clear();
     m_choice_keys.clear();
     m_choice_action_ids.clear();
+    m_pending_opcodes.clear();
+    m_confirm_opcodes.clear();
     m_speaker_lease = {};
     m_message_lease = {};
     m_choice_leases.clear();
     m_revealed = 0u;
     m_page_chars = 0u;
+    m_next_opcode_idx = 0u;
+    m_box_end_remaining_sec = 0.0;
+    m_active_color = 0u;
+    m_panel_placement = 0u;
+    m_shake_active = false;
+    m_instant_mode = false;
     m_last_viseme = SpeechViseme::Silence;
     m_mood_dirty = false;
 }
@@ -231,6 +295,11 @@ void DialogueBox::FinishDialogue(i32 choice, sim::EventBus* bus) {
     } else {
         m_last_choice_action_id = choice;
     }
+    if (choice == 0) {
+        for (const auto& op : m_confirm_opcodes) {
+            m_pending_opcodes.push_back(op);
+        }
+    }
     m_state = BoxState::Closed;
     if (bus != nullptr) {
         bus->Emit<DialogueFinished>(DialogueFinished{.message_index = m_message_index, .choice = choice});
@@ -263,7 +332,7 @@ FacialCue DialogueBox::Tick(f64 dt_sec, u32 repeated_mask, u32 pressed_mask, sim
             .last_viseme = m_last_viseme,
             .state = m_state,
         };
-        const u8 eff_speed = fast_forward ? kInstantMessageSpeed : m_config.message_speed;
+        const u8 eff_speed = (fast_forward || m_instant_mode) ? kInstantMessageSpeed : m_config.message_speed;
         AdvanceTypingOrPaused(m_pages[m_page_index], confirm, dt_sec, eff_speed, st, cue);
         m_char_accum = st.char_accum;
         m_revealed = st.revealed;
@@ -271,15 +340,31 @@ FacialCue DialogueBox::Tick(f64 dt_sec, u32 repeated_mask, u32 pressed_mask, sim
         m_pause_remaining_sec = st.pause_remaining_sec;
         m_last_viseme = st.last_viseme;
         m_state = st.state;
+        DispatchPageOpcodesUpTo(m_revealed);
+        if (m_instant_mode && m_state == BoxState::Typing) {
+            m_revealed = m_page_chars;
+            m_state = BoxState::WaitPage;
+            DispatchPageOpcodesUpTo(m_revealed);
+        }
         return cue;
     }
-    if (m_state == BoxState::WaitPage && confirm) {
-        if (m_page_index + 1u < m_pages.size()) {
-            EnterPage(m_page_index + 1u);
-        } else if (!m_choices.empty()) {
-            m_state = BoxState::Choosing;
-        } else {
-            FinishDialogue(0, bus);
+    if (m_state == BoxState::WaitPage) {
+        bool auto_advance = false;
+        if (m_box_end_remaining_sec > 0.0) {
+            m_box_end_remaining_sec -= std::max(0.0, dt_sec);
+            if (m_box_end_remaining_sec <= 0.0) {
+                m_box_end_remaining_sec = 0.0;
+                auto_advance = true;
+            }
+        }
+        if (confirm || auto_advance) {
+            if (m_page_index + 1u < m_pages.size()) {
+                EnterPage(m_page_index + 1u);
+            } else if (!m_choices.empty()) {
+                m_state = BoxState::Choosing;
+            } else {
+                FinishDialogue(0, bus);
+            }
         }
         return cue;
     }

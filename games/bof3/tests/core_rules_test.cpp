@@ -1,10 +1,13 @@
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/core/rpg_formulas.hpp>
+#include <bof3/systems/core/rule_pipelines.hpp>
 #include <bof3/systems/core/scenario_state.hpp>
 #include <bof3/systems/party/character_stats.hpp>
 #include <bof3/systems/party/personal_actions.hpp>
 #include <bof3/systems/party/progression_rules.hpp>
+#include <engine/sim/luau_host.hpp>
+#include <engine/sim/runtime.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
@@ -14,6 +17,27 @@
 namespace {
 
 using namespace bof3;
+
+TEST_CASE("Script compatibility rules accept control callbacks and preserve signed damage") {
+    sim::SimRuntime runtime;
+    auto& rules = runtime.Rules();
+    bof3::core::RegisterLuauRulePipelines(rules);
+    constexpr ::core::StrID damage{"bof3.damage_limit"};
+    REQUIRE(rules.find<sim::LuauRuleContext>(damage) != nullptr);
+    sim::LuauHost vm{runtime};
+    std::array<sim::ModScriptSet, 1u> mods{};
+    mods.front().mod_id = "damage_policy";
+    mods.front().control_luau = R"(
+        rules.add("bof3.damage_limit", "signed", "after", 10, function(value, cancelled)
+            return math.clamp(value, -42, 42), cancelled
+        end)
+    )";
+    REQUIRE(vm.RunStage1Data(mods).has_value());
+    REQUIRE(vm.RunStage2Control(mods).has_value());
+    CHECK(bof3::core::EvaluateLuauRule(&rules, damage, -80.0).value == -42.0);
+    CHECK(bof3::core::EvaluateLuauRule(&rules, damage, 80.0).value == 42.0);
+    CHECK(bof3::core::EvaluateLuauRule(&rules, damage, 7.0).value == 7.0);
+}
 
 TEST_CASE("RPG formulas: EXP, clamping, affinity, elemental/mental/holy tables, heal, and dragon slots") {
     constexpr std::array<u16, 4u> kInt{10u, 25u, 40u, 60u};

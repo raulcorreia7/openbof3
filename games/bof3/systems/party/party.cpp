@@ -2,6 +2,7 @@
 #include <bof3/systems/party/post_battle_recovery.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace bof3::party {
@@ -45,6 +46,14 @@ bool PartyRoster::DestroyCharacter(CharacterId id) {
 
 bool PartyRoster::IsMember(CharacterId id) const noexcept {
     return VectorContainsMember(active_members, id) || VectorContainsMember(reserve_members, id);
+}
+
+bool PartyRoster::CanEquip(const Item& item, u32 character_id) const noexcept {
+    const auto found = equipment_eligibility.find(item.id);
+    if (found != equipment_eligibility.end()) return found->second.Test(character_id);
+    if (item.eligible == 0u) return true;
+    return character_id < std::numeric_limits<decltype(item.eligible)>::digits &&
+           ((item.eligible >> character_id) & 1u) != 0u;
 }
 
 bool PartyRoster::AddMember(CharacterId id, bool active) {

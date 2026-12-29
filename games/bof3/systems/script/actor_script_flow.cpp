@@ -188,6 +188,8 @@ bool ExecFlowExtended(Span<const u8> code, u8 op, usize pc, ActorScriptState& st
     case kOpFlowShowBattlers:
         host.RecordModule(ActorScriptModule::FlowRunScript);
         state.show_battlers = ReadU8(code, pc + 1u) != 0u;
+        host.Emit(
+            ActorScriptEvent{.kind = ActorScriptEvent::Kind::ShowBattlers, .param_a = state.show_battlers ? 1u : 0u});
         AdvancePc(state, pc, 2u);
         return true;
     case kOpFlowSetPos:

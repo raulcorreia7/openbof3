@@ -24,6 +24,8 @@ enum class InnMode : u8 {
     Prompt = 1,
     Resting = 2,
     Result = 3,
+    SavePrompt = 4,
+    SaveSlot = 5,
 };
 
 enum class InnOutcome : u8 {
@@ -32,24 +34,31 @@ enum class InnOutcome : u8 {
     Declined = 2,
     InsufficientZenny = 3,
     NoParty = 4,
+    SaveRequested = 5,
 };
 
 struct InnOffer {
     u32 base_cost = kDefaultInnBaseCost;
     u32 per_member_cost = 0u;
     bool charge_per_member = false;
+    bool offer_save = false;
 };
 
 class InnController {
 public:
     static constexpr u32 kRestTransitionTicks = 30u;
+    static constexpr u32 kSaveSlotCount = 15u;
 
     void Open(const InnOffer& offer) noexcept;
+    void OpenSavePrompt() noexcept;
     void Close() noexcept;
 
     [[nodiscard]] bool IsOpen() const noexcept { return m_mode != InnMode::Closed; }
     [[nodiscard]] InnMode Mode() const noexcept { return m_mode; }
     [[nodiscard]] bool SelectedYes() const noexcept { return m_selected_yes; }
+    [[nodiscard]] bool SavePromptYes() const noexcept { return m_save_prompt_yes; }
+    [[nodiscard]] u32 SaveSlot() const noexcept { return m_save_slot; }
+    [[nodiscard]] u8 SavePortIndex() const noexcept { return m_save_port_index; }
     [[nodiscard]] InnOutcome LastOutcome() const noexcept { return m_last_outcome; }
     [[nodiscard]] u32 LastCostPaid() const noexcept { return m_last_cost_paid; }
     [[nodiscard]] u32 RestTicksRemaining() const noexcept { return m_rest_ticks_remaining; }
@@ -71,6 +80,9 @@ private:
     InnMode m_mode = InnMode::Closed;
     InnOffer m_offer{};
     bool m_selected_yes = true;
+    bool m_save_prompt_yes = true;
+    u32 m_save_slot = 1u;
+    u8 m_save_port_index = 0u;
     InnOutcome m_last_outcome = InnOutcome::None;
     u32 m_last_cost_paid = 0u;
     u32 m_rest_ticks_remaining = 0u;

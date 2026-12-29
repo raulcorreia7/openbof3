@@ -14,9 +14,14 @@
 #include <array>
 
 namespace bof3::ui {
+
+[[nodiscard]] bool ShouldRenderNativeUiScreen(::core::u32 screen_bit) noexcept;
+
 namespace {
 
 using namespace ::core;
+
+constexpr u32 kUiScreenBitShop = 1u << 4u;
 
 constexpr usize kRootMenuRows = 3u;
 
@@ -237,6 +242,7 @@ void RenderShopEquipPromptAndFooter(const RetailUiPresenter& presenter, UiDrawBa
 void RenderInn(const menu::InnController& inn, const RetailUiPresenter& presenter, UiDrawBatch& out,
                const party::PartyRoster& roster, const party::Inventory& inventory, WindowSkin skin, u32 tick,
                u32 viewport_w, u32 viewport_h) {
+    if (!ShouldRenderNativeUiScreen(kUiScreenBitShop)) return;
     if (!inn.IsOpen()) return;
 
     constexpr f32 kFontPx = 10.0f;
@@ -289,6 +295,7 @@ void RenderInn(const menu::InnController& inn, const RetailUiPresenter& presente
 void RenderShop(const menu::ShopController& shop, const RetailUiPresenter& presenter, UiDrawBatch& out,
                 const GameContent& content, const party::Inventory& inventory, WindowSkin skin, u32 tick,
                 u32 viewport_w, u32 viewport_h, const party::PartyRoster* roster) {
+    if (!ShouldRenderNativeUiScreen(kUiScreenBitShop)) return;
     if (!shop.IsOpen()) return;
 
     constexpr f32 kFontPx = 10.0f;

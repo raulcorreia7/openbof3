@@ -284,6 +284,8 @@ void CombatResolver::ApplyFormationBonuses(BattleRoster& roster, Span<const Batt
 }
 
 ItemEffectKind CombatResolver::ClassifyBattleItem(const Item& item) noexcept {
+    if ((item.flags & kItemFlagBuff) != 0u) return ItemEffectKind::Buff;
+    if ((item.flags & kItemFlagDebuff) != 0u) return ItemEffectKind::Debuff;
     if ((item.flags & kItemFlagOffensive) != 0u || item.effect >= kItemEffectOffensiveMin ||
         (item.elements & kBattleElementMask) != 0u) {
         return ItemEffectKind::OffensiveDamage;
@@ -291,8 +293,6 @@ ItemEffectKind CombatResolver::ClassifyBattleItem(const Item& item) noexcept {
     if ((item.flags & kItemFlagRevive) != 0u) return ItemEffectKind::Revive;
     if ((item.flags & kItemFlagHealAp) != 0u) return ItemEffectKind::HealAp;
     if ((item.flags & kItemFlagCureStatus) != 0u) return ItemEffectKind::CureStatus;
-    if ((item.flags & kItemFlagBuff) != 0u) return ItemEffectKind::Buff;
-    if ((item.flags & kItemFlagDebuff) != 0u) return ItemEffectKind::Debuff;
     return ItemEffectKind::HealHp;
 }
 
@@ -312,6 +312,8 @@ void CombatResolver::ApplyDamageAndEvents(BattleRoster& roster, BattlerId attack
                                           i64 signed_delta, bool critical, bool missed, sim::EventBus* bus,
                                           bool& out_fainted) {
     out_fainted = false;
+    const auto* recipient = roster.Find(defender);
+    if (signed_delta > 0 && recipient && recipient->flags.boss_immune) signed_delta = 0;
     const bool healed = signed_delta < 0;
     const i64 mag = healed ? SaturatingMul(signed_delta, -1) : signed_delta;
     BattleActor* def = roster.Find(defender);

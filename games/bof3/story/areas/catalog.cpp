@@ -28,7 +28,7 @@ constexpr u32 kAreaIdEventShift = 8u;
 
 } // namespace
 
-void ApplyCameraRail(AreaScriptContext& ctx, const AreaCameraRail& rail) noexcept {
+void ApplyCameraRail(AreaScriptContext& ctx, const AreaCameraRail& rail) {
     if (ctx.camera_locked) {
         return;
     }
@@ -38,27 +38,38 @@ void ApplyCameraRail(AreaScriptContext& ctx, const AreaCameraRail& rail) noexcep
     if (!in_zone) {
         return;
     }
+    const i16 prev_pitch = ctx.camera_pitch;
+    const i16 prev_yaw = ctx.camera_yaw;
     ctx.camera_pitch = StepToward(ctx.camera_pitch, rail.target_pitch, kCameraStep);
     ctx.camera_yaw = StepToward(ctx.camera_yaw, rail.target_yaw, kCameraStep);
+    if (ctx.camera_pitch != prev_pitch || ctx.camera_yaw != prev_yaw) {
+        ctx.EmitAction(
+            AreaAction::CameraRail(ctx.area_id, ctx.camera_pitch, ctx.camera_yaw, ctx.puzzle.camera_offset_y));
+    }
 }
 
 void SetCellPalette(AreaScriptContext& ctx, u16 cell_x, u16 cell_y, u16 palette_id) {
     if (ctx.prim_emitter != nullptr) {
         ctx.prim_emitter->CellSetPalette(cell_x, cell_y, palette_id);
     }
+    ctx.EmitAction(AreaAction::CellPalette(ctx.area_id, Cell{cell_x, cell_y}, palette_id));
 }
 
 void EmitWallTrail(AreaScriptContext& ctx, i32 cell_x, i32 cell_y) {
+    Cell pos{};
     if (cell_x >= 0 && cell_y >= 0) {
-        SetCellPalette(ctx, static_cast<u16>(cell_x), static_cast<u16>(cell_y), kWallTrailPaletteId);
+        pos = Cell{static_cast<u16>(cell_x), static_cast<u16>(cell_y)};
+        SetCellPalette(ctx, pos.x, pos.y, kWallTrailPaletteId);
     }
     ctx.triggered_events.push_back(kEventBaseWallTrail | (ctx.area_id & kAreaIdByteMask));
+    ctx.EmitAction(AreaAction::WallTrail(ctx.area_id, pos, kWallTrailPaletteId));
 }
 
 u8 RunDefaultAreaScript(AreaScriptContext& ctx, u8 script_index) {
     ctx.script_index = script_index;
     ctx.triggered_events.push_back(kEventBaseAreaScript | ((ctx.area_id & kAreaIdByteMask) << kAreaIdEventShift) |
                                    script_index);
+    ctx.EmitAction(AreaAction::Script(ctx.area_id, script_index, ctx.result_facing));
     return ctx.result_facing;
 }
 
@@ -123,7 +134,9 @@ void ApplyAreaTickFeatures(AreaScriptContext& ctx, u32 features, const AreaCamer
         EmitWallTrail(ctx, ctx.player_cell_x, ctx.player_cell_y);
     }
     if (HasAreaFeature(features, F::HasFishing)) {
-        ctx.triggered_events.push_back(kEventFishingTick | (ctx.frame_count & kFrameByteMask));
+        const u32 phase = ctx.frame_count & kFrameByteMask;
+        ctx.triggered_events.push_back(kEventFishingTick | phase);
+        ctx.EmitAction(AreaAction::Fishing(ctx.area_id, phase));
     }
 }
 
@@ -144,6 +157,16 @@ u8 OnAct1CustomScript(AreaScriptContext& ctx, u8 script_index) {
 
 void OnDefaultAreaEnter(AreaScriptContext& ctx) {
     ctx.triggered_events.push_back(kEventEnterPrefix | ctx.area_id);
+    u32 features = 0u;
+    if (ctx.program != nullptr) {
+        features = ctx.program->features;
+    } else if (ctx.area_id < kAct1AreaCount) {
+        features = kAct1Descriptors[ctx.area_id].features;
+    }
+    ctx.EmitAction(AreaAction::Entered(ctx.area_id, features));
+    if (HasAreaFeature(features, F::HasWorldReload)) {
+        ctx.EmitAction(AreaAction::WorldReload(ctx.area_id));
+    }
     if (HasCustomAreaCallback(ctx.area_id)) {
         OnCustomAreaEnter(ctx);
     }
@@ -312,6 +335,13 @@ constexpr std::array<AreaDesc, kChildhoodAreaCount> kChildhoodDescriptors{{
 
 void ChildhoodOnEnter(AreaScriptContext& ctx) {
     ctx.triggered_events.push_back(kEventEnterPrefix | ctx.area_id);
+    u32 features = 0u;
+    if (ctx.program != nullptr) {
+        features = ctx.program->features;
+    } else if (const auto* desc = FindChildDesc(ctx.area_id); desc != nullptr) {
+        features = desc->features;
+    }
+    ctx.EmitAction(AreaAction::Entered(ctx.area_id, features));
     if (HasCustomAreaCallback(ctx.area_id)) {
         OnCustomAreaEnter(ctx);
     }
@@ -319,6 +349,7 @@ void ChildhoodOnEnter(AreaScriptContext& ctx) {
         ApplyCameraRail(ctx, ctx.program->default_rail);
         if (HasAreaFeature(ctx.program->features, F::HasWorldReload)) {
             ctx.triggered_events.push_back(kEventWorldReload | ctx.area_id);
+            ctx.EmitAction(AreaAction::WorldReload(ctx.area_id));
         }
         return;
     }
@@ -326,6 +357,7 @@ void ChildhoodOnEnter(AreaScriptContext& ctx) {
         ApplyCameraRail(ctx, desc->rail);
         if (HasAreaFeature(desc->features, F::HasWorldReload)) {
             ctx.triggered_events.push_back(kEventWorldReload | ctx.area_id);
+            ctx.EmitAction(AreaAction::WorldReload(ctx.area_id));
         }
     }
 }
@@ -350,7 +382,9 @@ void ChildhoodOnTick(AreaScriptContext& ctx) {
         EmitWallTrail(ctx, ctx.player_cell_x, ctx.player_cell_y);
     }
     if (HasAreaFeature(features, F::HasFishing)) {
-        ctx.triggered_events.push_back(kEventFishingTick | (ctx.frame_count & kFrameByteMask));
+        const u32 phase = ctx.frame_count & kFrameByteMask;
+        ctx.triggered_events.push_back(kEventFishingTick | phase);
+        ctx.EmitAction(AreaAction::Fishing(ctx.area_id, phase));
     }
     if (HasCustomAreaCallback(ctx.area_id)) {
         OnCustomAreaTick(ctx);

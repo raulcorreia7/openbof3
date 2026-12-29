@@ -289,6 +289,59 @@ void FishingController::SpawnFishForSpot(u32 spot_index) {
     }
 }
 
+FishingPersistentState FishingController::ExportState() const {
+    return FishingPersistentState{
+        .record_cm = m_record_cm,
+        .fish_bag = m_fish_bag,
+        .total_points = m_total_points,
+        .coins = m_coins,
+        .snaps = m_snaps,
+        .escapes = m_escapes,
+        .trades_completed = m_trades_completed,
+        .selected_rod_id = m_selected_rod_id,
+        .selected_lure_id = m_selected_lure_id,
+    };
+}
+
+void FishingController::ImportState(const FishingPersistentState& state) {
+    m_record_cm = state.record_cm;
+    m_fish_bag = state.fish_bag;
+    m_total_points = state.total_points;
+    m_coins = state.coins;
+    m_snaps = state.snaps;
+    m_escapes = state.escapes;
+    m_trades_completed = state.trades_completed;
+    if (state.selected_rod_id >= kFirstRodId) m_selected_rod_id = state.selected_rod_id;
+    if (state.selected_lure_id >= kFirstLureId) m_selected_lure_id = state.selected_lure_id;
+}
+
+void FishingController::SyncFromInventory(const party::Inventory& inventory) {
+    constexpr u32 kLastFishId = 86u;
+    for (u32 fid = kFirstFishId; fid <= kLastFishId; ++fid) {
+        const i64 inv_count = party::StackCount(inventory, menu::ShopController::ItemStackId(0u, fid));
+        if (inv_count <= 0) continue;
+        const auto inv_u32 = static_cast<u32>(inv_count);
+        auto it = std::ranges::find_if(m_fish_bag, [fid](const auto& e) { return e.first == fid; });
+        if (it != m_fish_bag.end()) {
+            it->second = std::max(it->second, inv_u32);
+        } else {
+            m_fish_bag.emplace_back(fid, inv_u32);
+        }
+    }
+    const i64 inv_coins = party::StackCount(inventory, menu::ShopController::ItemStackId(0u, kManilloCoinItemId));
+    if (inv_coins > 0) m_coins = std::max(m_coins, static_cast<u32>(inv_coins));
+}
+
+std::vector<u32> FishingController::ActiveSpotTradeIds() const {
+    if (const auto* spot = FindSpot(m_active_spot); spot != nullptr && !spot->trade_ids.empty()) {
+        return spot->trade_ids;
+    }
+    std::vector<u32> out{};
+    out.reserve(m_trades.size());
+    for (const auto& t : m_trades) out.push_back(t.id);
+    return out;
+}
+
 bool FishingController::PurchaseManilloTrade(u32 trade_id, party::Inventory* inventory, bool use_coins) {
     const auto* trade = FindTrade(trade_id);
     if (trade == nullptr) return false;
@@ -296,13 +349,27 @@ bool FishingController::PurchaseManilloTrade(u32 trade_id, party::Inventory* inv
     if (use_coins) {
         if (m_coins < trade->coin_cost) return false;
         m_coins -= trade->coin_cost;
+        if (inventory != nullptr) {
+            (void)party::RemoveStack(*inventory, menu::ShopController::ItemStackId(0u, kManilloCoinItemId),
+                                     static_cast<i64>(trade->coin_cost));
+        }
     } else {
         for (const auto& ing : trade->fish_cost) {
-            if (BagCount(ing.fish_id) < ing.quantity) return false;
+            const u32 bag_have = BagCount(ing.fish_id);
+            const i64 inv_have = inventory != nullptr
+                                     ? party::StackCount(*inventory, menu::ShopController::ItemStackId(0u, ing.fish_id))
+                                     : 0;
+            if (std::max<i64>(static_cast<i64>(bag_have), inv_have) < static_cast<i64>(ing.quantity)) return false;
         }
         for (const auto& ing : trade->fish_cost) {
             auto it = std::ranges::find_if(m_fish_bag, [id = ing.fish_id](const auto& e) { return e.first == id; });
-            if (it != m_fish_bag.end()) it->second -= ing.quantity;
+            if (it != m_fish_bag.end()) {
+                it->second = it->second > ing.quantity ? (it->second - ing.quantity) : 0u;
+            }
+            if (inventory != nullptr) {
+                (void)party::RemoveStack(*inventory, menu::ShopController::ItemStackId(0u, ing.fish_id),
+                                         static_cast<i64>(ing.quantity));
+            }
         }
     }
 

@@ -2,7 +2,6 @@
 
 // [bof3:story.bosses] Unified boss encounter registry (35 encounters, BOSS001..BOSS055),
 // multi-part/phase/hook state machines, and prologue Gary & Mogu encounter controller.
-// Source: bof3-decomp src/overlays/boss/boss001/13/ .. boss055/16/, src/overlays/boss/shared/
 
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/story/encounters/spells.hpp>
@@ -32,7 +31,7 @@ inline constexpr u8 kDefaultNinaEscapeTurns = 8u;
 
 // Dauna Mine prologue (Gary & Mogu) tuning.
 struct GaryMoguConfig {
-    u16 whelp_breath_ability = 0x51u;
+    u16 whelp_breath_ability = 120u;
     u16 charred_scene_record = 0x5Fu;
     u16 gary_cell = 99u;
     u16 floor_cell = 100u;
@@ -57,7 +56,7 @@ inline constexpr GaryMoguConfig kGaryMogu{};
 
 // Mikba & Berserk Rei Weretiger encounter tuning.
 struct MikbaWeretigerConfig {
-    u16 weretiger_ability = 0x58u;
+    u16 weretiger_ability = 64u;
     u16 human_form_scene_record = 0x1C1u;
     i32 spin_start_width = 190;
     i32 spin_start_height = 104;

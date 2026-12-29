@@ -1,8 +1,6 @@
 #pragma once
 
 // [bof3:story.battle_flow] Battle flow controllers (setup, round loop, victory screen).
-// Source: bof3-decomp src/overlays/battle/battle/03/, src/overlays/battle/batl_end/00/,
-// src/overlays/battle/batl_ovr/00/
 
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/battle/battle_roster.hpp>
@@ -89,6 +87,8 @@ public:
                       const bof3::battle::TurnOrderOptions& opts, bof3::battle::TurnScheduler& scheduler,
                       sim::DeterministicRng& rng);
 
+    // Freeze the command once for both the animation and its later impact.
+    static CommandChoice ChooseTurn(const BattleStepContext& ctx);
     [[nodiscard]] static BattleStepOutcome Step(const BattleStepContext& ctx);
 };
 

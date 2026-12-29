@@ -239,25 +239,102 @@ std::vector<PersonalActionHitResult> FieldController::StepPersonalAction(const F
         });
     }
     PersonalActionProbeContext probe{.target_cell_code = ahead_code};
-    if (entity.kind == PersonalEntityKind::GarrPush && std::cmp_equal(ahead_code, BlockMotion::kBlockCode) &&
+    constexpr i32 kSwitchCellCodeMin = 0xF1;
+    constexpr i32 kSwitchCellCodeMax = 0xF2;
+    constexpr i32 kBirdSpotCellCode = 0xF3;
+    if (ahead_code >= kSwitchCellCodeMin && ahead_code <= kSwitchCellCodeMax) {
+        probe.has_switch_target = true;
+    } else if (ahead_code == kBirdSpotCellCode) {
+        probe.has_bird_spot = true;
+    }
+    const bool can_push =
+        entity.kind == PersonalEntityKind::GarrPush || entity.kind == PersonalEntityKind::PecoHeadbutt;
+    if (can_push && std::cmp_equal(ahead_code, BlockMotion::kBlockCode) &&
         TryPushRock(area, ahead_pos, m_party[0].facing, m_party[0].height_fixed)) {
         probe.has_pushable_rock = true;
     }
+    const bool matched_forage_cell =
+        PersonalActionRules::ClassifyKickCell(ahead_code) != PersonalActionRules::KickCellKind::None;
+    f32 best_match_dist_sq = 1e9f;
+    Vec2 best_placement_pos = target;
     for (const auto& p : area.placements) {
-        const f32 dx = p.position.x - ahead_pos.x;
-        const f32 dz = p.position.y - ahead_pos.y;
-        const f32 reach = entity.radius + std::max(p.half_extent.x, p.half_extent.y);
-        if ((dx * dx + dz * dz) > reach * reach) continue;
+        Vec2 live_pos = p.position;
+        bool visible = true;
+        if (p.id != 0u) {
+            for (const auto& b : m_dynamic_blockers) {
+                if (b.placement_id == p.id) {
+                    live_pos = b.position;
+                    visible = b.active;
+                    break;
+                }
+            }
+        }
+        if (!visible) continue;
+        const f32 hx = std::max(0.0f, p.half_extent.x);
+        const f32 hz = std::max(0.0f, p.half_extent.y);
+        const f32 clamped_x = std::clamp(ahead_pos.x, live_pos.x - hx, live_pos.x + hx);
+        const f32 clamped_z = std::clamp(ahead_pos.y, live_pos.y - hz, live_pos.y + hz);
+        const f32 dx = clamped_x - ahead_pos.x;
+        const f32 dz = clamped_z - ahead_pos.y;
+        const f32 dist_sq = dx * dx + dz * dz;
+        const f32 reach = entity.radius + (hx > 0.0f || hz > 0.0f ? 0.25f : 0.5f);
+        if (dist_sq > reach * reach) continue;
+        bool matched = false;
         if (p.kind == PlacementKind::Chest) {
             probe.has_locked_chest = true;
+            matched = true;
+        } else if (p.kind == PlacementKind::Warp && p.blocks_walk) {
+            probe.has_locked_door = true;
+            matched = true;
+        } else if (p.kind == PlacementKind::Actor) {
+            if (p.blocks_walk) {
+                if (can_push && TryPushRock(area, live_pos, m_party[0].facing, m_party[0].height_fixed)) {
+                    probe.has_pushable_rock = true;
+                }
+                probe.has_destructible_target = true;
+                matched = true;
+            }
+            if (!p.script_program.empty() || p.talk_ref != Placement::kNoTalkRef || p.value != 0u) {
+                probe.has_switch_target = true;
+                matched = true;
+            }
+        } else if (p.kind == PlacementKind::Decoration) {
+            if (p.blocks_walk) {
+                probe.has_destructible_target = true;
+                matched = true;
+            }
+            if (p.value != 0u) {
+                probe.has_bird_spot = true;
+                matched = true;
+            }
         }
-        if (p.blocks_walk && p.kind == PlacementKind::Actor) {
-            if (entity.kind == PersonalEntityKind::GarrPush &&
-                TryPushRock(area, p.position, m_party[0].facing, m_party[0].height_fixed)) {
+        if (matched && dist_sq < best_match_dist_sq) {
+            best_match_dist_sq = dist_sq;
+            probe.target_placement_id = p.id;
+            best_placement_pos = live_pos;
+        }
+    }
+    if (!probe.has_destructible_target) {
+        for (const auto& b : m_dynamic_blockers) {
+            if (!b.active) continue;
+            const f32 dx = b.position.x - ahead_pos.x;
+            const f32 dz = b.position.y - ahead_pos.y;
+            const f32 reach = entity.radius + std::max(0.25f, b.radius);
+            const f32 dist_sq = dx * dx + dz * dz;
+            if (dist_sq > reach * reach) continue;
+            probe.has_destructible_target = true;
+            if (can_push && TryPushRock(area, b.position, m_party[0].facing, m_party[0].height_fixed)) {
                 probe.has_pushable_rock = true;
             }
-            probe.has_destructible_target = true;
+            if (dist_sq < best_match_dist_sq) {
+                best_match_dist_sq = dist_sq;
+                probe.target_placement_id = b.placement_id;
+                best_placement_pos = b.position;
+            }
         }
+    }
+    if (!matched_forage_cell && best_match_dist_sq < 1e9f) {
+        target = best_placement_pos;
     }
     auto hits = m_personal_actions.Tick(m_sim_rng, m_rock_collision, m_field_forage, probe);
     for (auto& hit : hits) hit.hit_cell = target;

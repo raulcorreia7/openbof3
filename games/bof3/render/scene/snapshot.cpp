@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <utility>
 
 namespace bof3::scene {
 namespace {
@@ -41,7 +42,7 @@ void CaptureBattleSnapshot(const BattleScene& battle, save::WorldSnapshot& snap)
         if (actor == nullptr) continue;
         save::BattleEnemy se{};
         if (i < battle.enemy_defs.size()) {
-            se.enemy_id = static_cast<u16>(battle.enemy_defs[i].id);
+            se.enemy_id = static_cast<u32>(battle.enemy_defs[i].id);
             se.name = battle.enemy_defs[i].name;
             if (battle.enemy_defs[i].xp > 0) pending_exp += static_cast<u64>(battle.enemy_defs[i].xp);
             if (battle.enemy_defs[i].money > 0) pending_zenny += static_cast<u64>(battle.enemy_defs[i].money);
@@ -66,8 +67,8 @@ void CaptureBattleSnapshot(const BattleScene& battle, save::WorldSnapshot& snap)
             snap.party[i].ap = actor->vitals.ap;
             snap.party[i].status_mask = actor->ailments.mask | actor->condition.status_mask;
             snap.party[i].dragon_transformed = actor->active_dragon.active || actor->dragon_form.active;
-            snap.party[i].dragon_form_id = actor->active_dragon.active ? static_cast<u16>(actor->active_dragon.form)
-                                                                       : static_cast<u16>(actor->dragon_form.form_id);
+            snap.party[i].dragon_form_id =
+                actor->active_dragon.active ? static_cast<u32>(actor->active_dragon.form) : actor->dragon_form.form_id;
         }
     }
 }
@@ -88,6 +89,7 @@ void CaptureSceneIntoSnapshot(const SceneVariant& scene, const SceneStack& stack
         snap.field.return_x_fixed = static_cast<i32>(std::llround(return_loc.position.x * kFixedScale));
         snap.field.return_y_fixed = static_cast<i32>(std::llround(return_loc.position.z * kFixedScale));
         snap.field.return_pending = 1u;
+        snap.return_facing = return_loc.facing;
     }
     if (const auto* field = std::get_if<FieldScene>(&scene)) {
         WriteFieldIntoSnapshot(*field, snap);
@@ -147,11 +149,16 @@ save::WorldSnapshot SceneHost::CaptureSnapshot() const {
     snap.tick_count = m_tick_count;
     snap.save_count = m_save_count;
 
+    m_save_slots.CaptureRetainedData(snap);
     save::CaptureFlagsAndClock(m_flags, m_play_clock, nullptr, snap);
+    const auto battle_rng = m_battle_rng.SaveState();
     snap.rng = save::GameRand{
         .retail_seed = m_game_rand.RawSeed(),
-        .sideband_seed = static_cast<u64>(m_battle_rng.SaveState().lcg_state),
+        .sideband_seed = battle_rng.lcg_state,
         .rng_mode = static_cast<u8>(m_game_rand.Policy()),
+        .battle_mode = static_cast<u8>(battle_rng.mode),
+        .world_state = m_game_rand.SaveState().xoshiro_state,
+        .battle_state = battle_rng.xoshiro_state,
     };
     snap.progression.chapter = m_chapter;
     snap.config.message_speed = static_cast<::core::i8>(m_message_speed);
@@ -160,7 +167,8 @@ save::WorldSnapshot SceneHost::CaptureSnapshot() const {
     snap.config.mono_sound = m_mono_sound;
     snap.config.autorun = m_autorun;
     snap.config.controller_preset = m_controller_preset;
-    snap.vm.scenario_id = static_cast<u16>(m_scene_number);
+    snap.vm.scenario_id = m_active_scenario_id;
+    snap.vm.scene_event_timer = m_scenario_state.timer;
     snap.vm.scene_step = static_cast<u8>(m_scene_step & kByteMask);
     snap.vm.scene_substep = m_scenario_state.sub_step;
     for (usize i = 0u; i < snap.vm.script_vars.size() && i < m_scenario_state.script_vars.size(); ++i) {
@@ -173,6 +181,12 @@ save::WorldSnapshot SceneHost::CaptureSnapshot() const {
 }
 
 void SceneHost::RestoreBaseWorldState(const save::WorldSnapshot& snap) {
+    m_save_slots.Resume(snap);
+    m_return_location = {};
+    m_fade = {};
+    m_ending_credits_active = false;
+    m_ending_credits_ticks = 0u;
+    m_scenario_state = {};
     m_hero_name = snap.hero_name;
     m_tick_count = snap.tick_count;
     m_save_count = snap.save_count;
@@ -191,6 +205,7 @@ void SceneHost::RestoreBaseWorldState(const save::WorldSnapshot& snap) {
     m_scenario_state.scenario_id = static_cast<u8>(m_scene_number & kByteMask);
     m_scenario_state.step = static_cast<u8>(m_scene_step & kByteMask);
     m_scenario_state.sub_step = snap.vm.scene_substep;
+    m_scenario_state.timer = snap.vm.scene_event_timer;
     m_scenario_state.message_busy = false;
     m_scenario_state.battle_busy = false;
     m_scenario_state.fade_busy = false;
@@ -200,16 +215,29 @@ void SceneHost::RestoreBaseWorldState(const save::WorldSnapshot& snap) {
     }
     save::RestoreFlagsAndClock(snap, m_flags, m_play_clock, nullptr);
     SyncScenarioFlagsFromBank();
-    m_game_rand.SetPolicy(static_cast<bof3::core::RngPolicy>(snap.rng.rng_mode));
+    m_game_rand.SetPolicy(bof3::core::RngPolicyFromConfig(snap.rng.rng_mode));
     m_game_rand.Reseed(snap.rng.retail_seed);
+    if (snap.rng.world_state != ::core::Xoshiro256PlusPlus::State{}) {
+        m_game_rand.RestoreState({m_game_rand.Policy(), snap.rng.retail_seed, snap.rng.world_state});
+    }
+    m_battle_rng.SetMode(bof3::core::SimRngModeFromConfig(snap.rng.battle_mode));
+    m_battle_rng.Reseed(snap.rng.sideband_seed);
+    if (snap.rng.battle_state != ::core::Xoshiro256PlusPlus::State{}) {
+        m_battle_rng.RestoreState(
+            {m_battle_rng.Mode(), static_cast<u32>(snap.rng.sideband_seed), snap.rng.battle_state});
+    }
+    m_play_seconds =
+        static_cast<f64>(m_play_clock.play_clock.TotalTicks()) / bof3::core::PlayClock::kThirtiethsPerSecond;
+    SyncAudioMix();
     save::RestoreInventory(snap, m_inventory);
     save::RestorePartyRoster(snap, m_roster, m_inventory, m_content);
 
     if (snap.field.return_pending != 0u) {
-        m_return_location.area_id = snap.field.return_area_id;
+        m_return_location.area_id = static_cast<u16>(snap.field.return_area_id);
         m_return_location.area_slug = std::format("area{:03d}", snap.field.return_area_id);
         m_return_location.position = Vec3{static_cast<f32>(snap.field.return_x_fixed) / kFixedScale, 0.0f,
                                           static_cast<f32>(snap.field.return_y_fixed) / kFixedScale};
+        m_return_location.facing = snap.return_facing;
         m_return_location.valid = true;
     }
     m_prev_buttons = 0u;
@@ -220,6 +248,12 @@ void SceneHost::RestoreBaseWorldState(const save::WorldSnapshot& snap) {
 }
 
 bool SceneHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
+    // Current field and battle controllers take 16-bit handles. Reject unsupported
+    // destinations before mutating the session instead of loading a different map.
+    if (!std::in_range<u16>(snap.field.area_id) ||
+        (snap.field.return_pending != 0u && !std::in_range<u16>(snap.field.return_area_id)) ||
+        (snap.battle.in_battle && !std::in_range<u16>(snap.battle.encounter_id)))
+        return false;
     RestoreBaseWorldState(snap);
     RestoreSnapshotScene(snap);
     return true;
@@ -238,7 +272,7 @@ void SceneHost::RestoreSnapshotScene(const save::WorldSnapshot& snap) {
             e.ap = static_cast<u32>(std::max<i64>(0, se.max_ap));
             defs.push_back(std::move(e));
         }
-        EnterBattle(snap.battle.encounter_id, defs, false);
+        EnterBattle(static_cast<u16>(snap.battle.encounter_id), defs, false);
         if (auto* b = std::get_if<BattleScene>(&m_scene)) {
             b->scheduler.SetPhase(static_cast<battle::RoundPhase>(snap.battle.phase));
             for (usize i = 0u; i < b->enemies.size() && i < snap.battle.enemies.size(); ++i) {
@@ -255,12 +289,14 @@ void SceneHost::RestoreSnapshotScene(const save::WorldSnapshot& snap) {
                        static_cast<f32>(snap.field.player_z_fixed) / kFixedScale};
         const Str slug =
             snap.field.area_slug.empty() ? std::format("area{:03d}", snap.field.area_id) : snap.field.area_slug;
-        EnterField(snap.field.area_id, slug, pos);
+        const bool autosave = std::exchange(m_enhanced.auto_save_enabled, false);
+        EnterField(static_cast<u16>(snap.field.area_id), slug, pos);
+        m_enhanced.auto_save_enabled = autosave;
         if (auto* f = std::get_if<FieldScene>(&m_scene)) {
             f->controller.SetLeaderFacing(snap.field.player_facing);
         }
     } else if (kind == SceneKind::Camp) {
-        EnterCamp(snap.field.area_id);
+        EnterCamp(static_cast<u16>(snap.field.area_id));
     } else if (kind == SceneKind::Menu) {
         EnterMenu();
     } else if (kind == SceneKind::Inn) {
@@ -284,53 +320,87 @@ bool SceneHost::ApplySaveGame(const save::SaveGame& game) {
     return RestoreSnapshot(restored);
 }
 
-bool SceneHost::SaveToSlot(u32 slot_1_based, save::MemoryCardPort port) {
-    if (!CanSaveToMemoryCard()) return false;
-    if (slot_1_based < 1u || slot_1_based > save::kPs1MemCardSlotCount) return false;
-    const usize port_idx = port == save::MemoryCardPort::Port2 ? 1u : 0u;
-    std::vector<byte> card_copy = m_memcards[port_idx];
-    if (card_copy.size() != save::kPs1MemCardSize) {
-        card_copy = save::MakeBlankMemoryCard();
-    }
-    save::SaveGame game = BuildSaveGame();
-    game.save_count = m_save_count + 1u;
+namespace {
+
+[[nodiscard]] Str SlotPath(save::MemoryCardPort port, u32 slot) {
+    return std::format("saves/port{}-slot{}.obsv", std::to_underlying(port) + 1u, slot);
+}
+
+void UpdateCardPreview(std::vector<byte>& card, u32 slot, const save::SaveGame& game) {
+    if (card.size() != save::kPs1MemCardSize) card = save::MakeBlankMemoryCard();
     const auto raw = save::MemoryCardFormat::ExportRawPs1Block(game);
-    if (!raw.has_value() || raw->size() != save::kRetailSaveBlockSize) return false;
-
+    if (!raw) return;
     save::RetailSaveData sd{};
-    std::memcpy(&sd, raw->data(), save::kRetailSaveBlockSize);
-    save::ObsExtension obs{};
-    obs.version = save::kObsExtensionVersion;
-    obs.area_slug = game.field.area_slug;
-    obs.hero_full_name = game.hero_name;
-    const auto written = save::WriteRetailSaveToCard(card_copy, slot_1_based, sd, "BREATH OF FIRE III", &obs);
-    if (!written.has_value()) return false;
+    std::memcpy(&sd, raw->data(), sizeof(sd));
+    (void)save::WriteRetailSaveToCard(card, slot, sd, "BREATH OF FIRE III");
+}
 
-    m_memcards[port_idx] = std::move(card_copy);
-    ++m_save_count;
-    if (port == save::MemoryCardPort::Port1) {
-        m_save_slots[static_cast<usize>(slot_1_based - 1u)] = std::move(game);
+} // namespace
+
+bool WriteClearSave(SceneHost& host, u32 slot) {
+    if (slot == 0u) return false;
+    auto game = host.BuildSaveGame();
+    ++game.save_count;
+    game.vm = {};
+    game.vm.scenario_id = story::Id(story::Chapter::MyriaStation);
+    game.progression.chapter = game.vm.scenario_id;
+    game.field = {};
+    game.return_facing = 0u;
+    constexpr auto spawn = story::kClearSave.spawn;
+    game.field.area_id = story::Id(spawn.area);
+    game.field.area_slug = std::format("area{:03d}", game.field.area_id);
+    game.field.player_x_fixed = spawn.cell.x << 16;
+    game.field.player_z_fixed = (spawn.cell.y << 16) + (1 << 15);
+    game.field.player_facing = 3u;
+    game.flags.SetExtendedFlag(story::Id(story::StoryFlag::ClearSaveComplete));
+    game.flags.SetExtendedFlag(story::Id(story::StoryFlag::CreditsRollComplete));
+    game.flags.SetExtendedFlag(story::Id(story::StoryFlag::EndingGoodComplete));
+    constexpr u32 event = story::Id(story::StoryFlag::ClearSaveComplete);
+    game.flags.event_flags[event / 8u] |= 1u << (event % 8u);
+    for (u32 bit = story::kClearSave.reset_flag_first; bit < story::kClearSave.reset_flag_end; ++bit) {
+        game.flags.SetExtendedFlag((game.vm.scenario_id << 8u) | bit, false);
+        auto& row = game.flags.scenario_rows[game.vm.scenario_id];
+        row[bit / 8u] &= static_cast<u8>(~(1u << (bit % 8u)));
     }
-    if (auto* title = std::get_if<TitleScene>(&m_scene)) {
-        [[maybe_unused]] const auto loaded = title->overlay.MemoryCards().LoadCard(port, m_memcards[port_idx]);
+    return host.SaveSlots().WriteFile(SlotPath(save::MemoryCardPort::Port1, slot), game).has_value();
+}
+
+// Native saves are projected into card-sized pages on demand. Imported cards
+// remain visible alongside native saves on the first page of each port.
+void RefreshSavedCards(const SceneHost& host, save::MemoryCardBrowser& browser, u32 offset) {
+    for (auto port : {save::MemoryCardPort::Port1, save::MemoryCardPort::Port2}) {
+        const auto bytes = browser.CardBytes(port);
+        auto card = offset == 0u ? std::vector<byte>(bytes.begin(), bytes.end()) : save::MakeBlankMemoryCard();
+        for (u32 slot = 1u; slot <= save::kPs1MemCardSlotCount; ++slot) {
+            if (const auto game = host.SaveSlots().ReadFile(SlotPath(port, offset + slot))) {
+                UpdateCardPreview(card, slot, *game);
+            }
+        }
+        (void)browser.LoadCard(port, std::move(card));
+    }
+}
+
+bool SceneHost::SaveToSlot(u32 slot_1_based, save::MemoryCardPort port) {
+    if (!CanSaveToMemoryCard() || slot_1_based == 0u || std::to_underlying(port) >= m_memcards.size()) return false;
+    auto game = BuildSaveGame();
+    game.save_count = m_save_count + 1u;
+    if (!m_save_slots.WriteFile(SlotPath(port, slot_1_based), game)) return false;
+    m_save_count = game.save_count;
+    if (slot_1_based <= save::kPs1MemCardSlotCount) {
+        UpdateCardPreview(m_memcards[std::to_underlying(port)], slot_1_based, game);
     }
     return true;
 }
 
 bool SceneHost::LoadFromSlot(u32 slot_1_based, save::MemoryCardPort port) {
-    if (slot_1_based < 1u || slot_1_based > save::kPs1MemCardSlotCount) return false;
-    const auto idx = static_cast<usize>(slot_1_based - 1u);
-    if (port == save::MemoryCardPort::Port1 && m_save_slots[idx].has_value()) {
-        return ApplySaveGame(*m_save_slots[idx]);
-    }
-    const usize port_idx = port == save::MemoryCardPort::Port2 ? 1u : 0u;
-    if (m_memcards[port_idx].size() == save::kPs1MemCardSize) {
-        if (const auto imported = save::MemoryCardFormat::ImportMemoryCard(m_memcards[port_idx], slot_1_based);
-            imported.has_value()) {
-            return ApplySaveGame(*imported);
-        }
-    }
-    return false;
+    if (slot_1_based == 0u || std::to_underlying(port) >= m_memcards.size()) return false;
+    const auto game = m_save_slots.ReadFile(SlotPath(port, slot_1_based));
+    if (game) return ApplySaveGame(*game);
+    if (game.error() != save::SaveError::SlotNotFound || slot_1_based > save::kPs1MemCardSlotCount) return false;
+    ByteSpan card = m_memcards[std::to_underlying(port)];
+    if (auto* title = std::get_if<TitleScene>(&m_scene)) card = title->overlay.MemoryCards().CardBytes(port);
+    const auto imported = save::MemoryCardFormat::ImportMemoryCard(card, slot_1_based);
+    return imported && ApplySaveGame(*imported);
 }
 
 } // namespace bof3::scene

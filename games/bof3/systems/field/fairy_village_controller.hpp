@@ -11,6 +11,7 @@
 #include <bof3/systems/core/game_rand.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 #include <bof3/systems/party/inventory.hpp>
+#include <bof3/systems/party/party.hpp>
 #include <engine/sim/event_bus.hpp>
 
 #include <array>
@@ -62,6 +63,12 @@ enum class VillageRoomKind : u8 {
     Expeditions = 9,
     Scholar = 10,
     FortuneGift = 11,
+    FortuneTeller = 12,
+};
+
+struct FortuneReading {
+    u8 luck_tier = 0u; // 0..3 (poor, fair, good, great)
+    Str message{};
 };
 
 enum class ExpeditionTier : u8 {
@@ -110,6 +117,7 @@ struct VillageExpedition {
     u32 ticks_remaining = 0u;
     bool completed = false;
     bool succeeded = false;
+    bool reward_claimed = false;
     VillageReward reward{};
 };
 
@@ -118,6 +126,23 @@ struct VillageMilestoneGift {
     u32 threshold_battles = 0u;
     VillageReward reward{};
     bool claimed = false;
+};
+
+struct FairyVillagePersistentState {
+    std::vector<FairyRecord> roster{};
+    std::vector<VillageRoomSlot> rooms{};
+    std::vector<VillageExpedition> active_expeditions{};
+    std::vector<VillageCopyOrder> copy_orders{};
+    std::vector<VillageMilestoneGift> gifts{};
+    std::vector<u32> unlocked_artworks{};
+    u32 food_stock = 10u;
+    u32 uncleared_lots = 20u;
+    u32 build_progress = 0u;
+    u32 culture = 1u;
+    u32 total_battles = 0u;
+    u32 casino_coins = 100u;
+    u32 jukebox_track = 0u;
+    bool vanilla_cap = false;
 };
 
 struct CasinoNumbersOutcome {
@@ -148,6 +173,8 @@ public:
 
     void Reset(u32 seed = kDefaultSeed);
     void HydrateFromCatalog(const bof3::core::CatalogView& catalog);
+    [[nodiscard]] FairyVillagePersistentState ExportState() const;
+    void ImportState(const FairyVillagePersistentState& state);
 
     void SetVanillaCap(bool enabled) noexcept { m_vanilla_cap = enabled; }
     [[nodiscard]] bool VanillaCap() const noexcept { return m_vanilla_cap; }
@@ -161,26 +188,36 @@ public:
     bool BuildRoom(u32 room_index, VillageRoomKind kind);
     void StepTicks(u32 ticks, party::Inventory* inventory = nullptr);
     void RecordBattles(u32 count) noexcept { m_total_battles += count; }
+    // Retail battle-tick advancement (commu00/00/fairy_events.c): advances village jobs,
+    // copy orders, expeditions, food upkeep, and natural growth per completed battle.
+    void AdvanceBattles(u32 battles_completed, party::Inventory* inventory = nullptr);
 
     // Shops & Inn (commu01)
     bool RestAtInn(u32 room_index, i64* out_fee = nullptr) const;
+    bool RestAtInn(u32 room_index, party::PartyRoster& roster, party::Inventory& inventory,
+                   i64* out_fee = nullptr) const;
     [[nodiscard]] std::vector<VillageReward> ShopStock(u32 room_index) const;
+    bool BuyFromVillageShop(u32 room_index, usize listing_index, party::Inventory& inventory,
+                            i64 unit_price = 100) const;
 
     // Copy Shop & Expeditions (commu03)
     bool SubmitCopyOrder(u32 room_index, u32 item_id, u32 item_price, u32 duration_ticks = 4u);
     Opt<VillageCopyOrder> CollectCopyOrder(u32 room_index, party::Inventory* inventory = nullptr);
     bool LaunchExpedition(u32 fairy_id, ExpeditionTier tier, u32 duration_ticks = 3u);
+    u32 CollectCompletedExpeditions(party::Inventory* inventory = nullptr);
 
     // Casino Numbers, Casino Slots, Music Jukebox, Art Gallery (commu02)
     CasinoNumbersOutcome PlayNumbersGame(u32 room_index, u32 guess, u32 difficulty = 0u,
                                          party::Inventory* inventory = nullptr, Opt<u32> target_override = {});
     CasinoSlotsOutcome SpinSlots(u32 room_index, u32 bet_coins);
+    bool BuyCasinoCoins(u32 room_index, u32 coin_count, party::Inventory& inventory);
     bool SelectJukeboxTrack(u32 room_index, u32 track_id);
     bool UnlockArtwork(u32 room_index, u32 art_id);
     void AddCasinoCoins(u32 coins) noexcept { m_casino_coins += coins; }
 
-    // Scholar & Fortune Gift (commu04)
+    // Scholar, Fortune Teller & Fortune Gift (commu04)
     [[nodiscard]] Str ConsultScholar(u32 room_index) const;
+    [[nodiscard]] Opt<FortuneReading> ConsultFortuneTeller(u32 room_index);
     Opt<VillageReward> ClaimFortuneGift(u32 room_index, party::Inventory* inventory = nullptr);
 
     FairyVillageRenderStats Render(story::PsxPrimEmitter& emitter, u64 atlas_texture_id = 0xFA170001ULL) const;
@@ -188,14 +225,18 @@ public:
     [[nodiscard]] usize FairyCount() const noexcept { return m_roster.size(); }
     [[nodiscard]] Span<const FairyRecord> Fairies() const noexcept { return m_roster; }
     [[nodiscard]] usize RoomCount() const noexcept { return m_rooms.size(); }
+    [[nodiscard]] Span<const VillageRoomSlot> Rooms() const noexcept { return m_rooms; }
     [[nodiscard]] usize ExpeditionTableCount() const noexcept { return m_expedition_tables.size(); }
     [[nodiscard]] usize GiftCount() const noexcept { return m_gifts.size(); }
+    [[nodiscard]] Span<const VillageMilestoneGift> Gifts() const noexcept { return m_gifts; }
+    [[nodiscard]] Span<const VillageCopyOrder> ActiveCopyOrders() const noexcept { return m_copy_orders; }
     [[nodiscard]] usize NumbersPrizeCount() const noexcept { return m_numbers_prizes.size(); }
     [[nodiscard]] usize MenuLabelCount() const noexcept { return m_menu_labels.size(); }
     [[nodiscard]] u32 FoodStock() const noexcept { return m_food_stock; }
     [[nodiscard]] u32 UnclearedLots() const noexcept { return m_uncleared_lots; }
     [[nodiscard]] u32 BuildProgress() const noexcept { return m_build_progress; }
     [[nodiscard]] u32 Culture() const noexcept { return m_culture; }
+    [[nodiscard]] u32 TotalBattles() const noexcept { return m_total_battles; }
     [[nodiscard]] u32 CasinoCoins() const noexcept { return m_casino_coins; }
     [[nodiscard]] u32 SelectedJukeboxTrack() const noexcept { return m_jukebox_track; }
     [[nodiscard]] Span<const u32> UnlockedArtworks() const noexcept { return m_unlocked_artworks; }

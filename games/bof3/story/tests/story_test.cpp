@@ -1262,4 +1262,347 @@ TEST_CASE("bof3_battle: AI reactions, status/buff/AoE targeting, inventory gate,
     CHECK(pr.Find(pr.active_members[0])->ailments.mask == kBattleStatusPoisoned);
 }
 
+TEST_CASE("Scenario progression, softlock recovery, trigger rects, and persistent 2D ortho FX") {
+    ProgramRegistry<ScenarioProgram> scenarios;
+    ProgramRegistry<BossEncounter> bosses;
+    RegisterAllScenarioPrograms(scenarios);
+    RegisterAllBosses(bosses);
+    REQUIRE(scenarios.Count() == 20u);
+
+    // Every newly wired boss/encounter ID resolves to its registered retail boss overlay.
+    for (const Encounter enc :
+         {kStoryEncounter.operator_boss, kStoryEncounter.rocky, kStoryEncounter.pooch, kStoryEncounter.bully_trio,
+          kStoryEncounter.guardian, kStoryEncounter.mikba, kStoryEncounter.gaist, kStoryEncounter.angler,
+          kStoryEncounter.elder, kStoryEncounter.ammonite, kStoryEncounter.huge_slug, kStoryEncounter.sample_4,
+          kStoryEncounter.manmo, kStoryEncounter.elder_archmage, kStoryEncounter.chimera, kStoryEncounter.teepo,
+          kStoryEncounter.dragon_lord, kStoryEncounter.myria}) {
+        CHECK(bosses.Find(Id(enc)) != nullptr);
+    }
+
+    // SCENA00 Operator arc.
+    {
+        ScenarioHost h{};
+        const auto* s0 = scenarios.Find(Chapter::DaunaMine);
+        s0->Init(h);
+        h.state.area_id = Id(kStoryArea.dauna_mine_adult);
+        CHECK(s0->Probe(h, 47u, 29u) == 4);
+        s0->Tick(h);
+        CHECK(HasAction(h, ScenarioAction::Kind::StartBattle, Id(kStoryEncounter.operator_boss), true));
+        s0->Tick(h);
+        s0->Tick(h);
+        CHECK(h.HasFlag(kStoryFlagExt.dauna_operator_defeated));
+        CHECK_FALSE(h.state.script_active);
+    }
+
+    // SCENA01 softlock fixes: cabin rest unlocked party sizes (1 and 5), stale var recovery,
+    // Bunyan plate Rei check, rooftop party setup recovery, and Mount Glaus Nue.
+    {
+        ScenarioHost h{};
+        const auto* s1 = scenarios.Find(Chapter::CedarWoods);
+        s1->Init(h);
+        for (const u32 ps : {1u, 5u}) {
+            h.state.area_id = Id(Area::CedarWoodsHouse);
+            CHECK(s1->Probe(h, 5u, 5u) == 0);
+            h.state.party_size = ps;
+            h.state.script_vars[0] = 0x64u;
+            h.state.fade_busy = false;
+            h.state.xa_idle = true;
+            for (u32 i = 0u; i < 4u; ++i) s1->Tick(h);
+            CHECK_FALSE(h.state.script_active);
+        }
+        // Unexpected prompt value releases cleanly instead of softlocking.
+        CHECK(s1->Probe(h, 5u, 5u) == 0);
+        h.state.script_vars[0] = 0x77u;
+        h.state.message_busy = false;
+        s1->Tick(h);
+        CHECK_FALSE(h.state.script_active);
+
+        // Bunyan plate rejects non-Rei cleanly and grants Plate item to Rei.
+        h.state.area_id = Id(Area::CedarWoodsBunyan);
+        h.leader_facing = 7u;
+        h.leader_char_id = kStoryChar.ryu;
+        h.party_char_ids = {kStoryChar.ryu};
+        CHECK(s1->Probe(h, 50u, 22u) == 4);
+        s1->Tick(h);
+        s1->Tick(h);
+        CHECK_FALSE(h.state.script_active);
+        CHECK_FALSE(h.HasFlag(kStoryFlagExt.cedar_bunyan_plate_delivered));
+
+        h.leader_char_id = kStoryChar.rei;
+        h.party_char_ids = {kStoryChar.rei};
+        CHECK(s1->Probe(h, 51u, 22u) == 4);
+        s1->Tick(h);
+        s1->Tick(h);
+        CHECK(h.HasFlag(kStoryFlagExt.cedar_bunyan_plate_delivered));
+        CHECK(h.ItemCount(kStoryItem.cat_item, kStoryItem.plate) == 1u);
+
+        // Rooftop rect trigger + setup failure recovery forces script_vars[0] == 3.
+        h.state.area_id = Id(Area::McNeilManorRoofAct1);
+        h.party_setup_failed = true;
+        CHECK(s1->Probe(h, 27u, 12u) == 3);
+        s1->Tick(h);
+        CHECK(h.state.script_vars[0] == 3u);
+        s1->Tick(h);
+        CHECK(h.HasFlag(StoryFlag::McNeilRoofEscaped));
+
+        // Mount Glaus Nue encounter.
+        h.state.area_id = Id(kStoryArea.mount_glaus);
+        CHECK(s1->Probe(h, 30u, 26u) == 5);
+        s1->Tick(h);
+        s1->Tick(h);
+        CHECK(h.HasFlag(kStoryFlagExt.cedar_nue_mount_glaus_defeated));
+    }
+
+    // SCENA02 Rocky & Pooch, SCENA06 Bully Trio, SCENA08 Guardian/Adult Rei & Mikba.
+    {
+        ScenarioHost h{};
+        const auto* s2 = scenarios.Find(Chapter::McNeilManor);
+        s2->Init(h);
+        RunBeat(*s2, h, Area::McNeilManorCourtyard, 8u, 15u, 4, 2u);
+        CHECK(h.HasFlag(kStoryFlagExt.manor_rocky_defeated));
+        CHECK(HasAction(h, ScenarioAction::Kind::StartBattle, Id(kStoryEncounter.rocky), true));
+        RunBeat(*s2, h, Area::McNeilManor, 65u, 40u, 5, 2u);
+        CHECK(h.HasFlag(kStoryFlagExt.manor_pooch_defeated));
+        CHECK(HasAction(h, ScenarioAction::Kind::StartBattle, Id(kStoryEncounter.pooch), true));
+
+        const auto* s6 = scenarios.Find(Chapter::Rhapala);
+        s6->Init(h);
+        RunBeat(*s6, h, Area::MaekyssGorge, 33u, 25u, 4, 2u);
+        CHECK(h.HasFlag(kStoryFlagExt.maekyss_bully_defeated));
+        CHECK(HasAction(h, ScenarioAction::Kind::StartBattle, Id(kStoryEncounter.bully_trio), true));
+
+        const auto* s8 = scenarios.Find(Chapter::AdultTimeskip);
+        s8->Init(h);
+        RunBeat(*s8, h, Area::OgreRoad, 68u, 57u, 3, 2u);
+        CHECK(h.HasFlag(kStoryFlagExt.adult_weretiger_guardian_defeated));
+        CHECK(HasAction(h, ScenarioAction::Kind::StartBattle, Id(kStoryEncounter.guardian), true));
+        RunBeat(*s8, h, kStoryArea.mikba_checkpoint, 22u, 26u, 4, 2u);
+        CHECK(h.HasFlag(kStoryFlagExt.adult_mikba_defeated));
+        CHECK(HasAction(h, ScenarioAction::Kind::StartBattle, Id(kStoryEncounter.mikba), true));
+    }
+
+    // SCENA10 softlocks: Garr flashback recovery, Deis meeting, Angel Tower keys,
+    // Angler, Dock Briefing Memo, and retail 5-part ship stock requirement.
+    {
+        ScenarioHost h{};
+        const auto* s10 = scenarios.Find(Chapter::SeaAndGuild);
+        s10->Init(h);
+
+        h.state.area_id = Id(kStoryArea.garr_deis_scene);
+        h.party_setup_failed = true;
+        CHECK(s10->Probe(h, 25u, 18u) == 2);
+        s10->Tick(h);
+        CHECK(h.state.script_vars[0] == 0x19u);
+        CHECK(h.state.sub_step == 5u);
+
+        h.state.area_id = Id(kStoryArea.deis_room);
+        h.party_setup_failed = false;
+        h.FinishStep();
+        CHECK(s10->Probe(h, 56u, 36u) == 3);
+        s10->Tick(h);
+        CHECK(h.HasFlag(kStoryFlagExt.deis_meeting_cleared));
+
+        // Angel Tower outside without Garr releases cleanly; with Garr unlocks keys.
+        h.state.area_id = Id(kStoryArea.angel_tower_outside);
+        h.party_char_ids = {kStoryChar.ryu};
+        CHECK(s10->Probe(h, 35u, 61u) == 4);
+        s10->Tick(h);
+        CHECK_FALSE(h.state.script_active);
+        CHECK(h.state.script_vars[0] == 0x10u);
+
+        h.party_char_ids = {kStoryChar.ryu, kStoryChar.garr};
+        CHECK(s10->Probe(h, 69u, 35u) == 4);
+        s10->Tick(h);
+        CHECK(h.HasFlag(kStoryFlagExt.angel_tower_keys_unlocked));
+
+        RunBeat(*s10, h, kStoryArea.steel_beach, 2u, 108u, 5, 2u);
+        CHECK(h.HasFlag(kStoryFlagExt.angler_defeated));
+        CHECK(HasAction(h, ScenarioAction::Kind::StartBattle, Id(kStoryEncounter.angler), true));
+
+        RunBeat(*s10, h, Area::MachineGuildDock, 81u, 9u, 6, 1u);
+        CHECK(h.HasFlag(kStoryFlagExt.dock_briefing_cleared));
+        CHECK(h.ItemCount(kStoryItem.cat_vital, kStoryItem.vital_memo) == 1u);
+
+        h.state.script_vars[0] = 0u;
+        h.SetItemCount(kStoryItem.cat_item, kStoryItem.part_a, 2u);
+        h.SetItemCount(kStoryItem.cat_item, kStoryItem.part_c, 3u);
+        h.SetItemCount(kStoryItem.cat_item, kStoryItem.part_d, 2u);
+        h.SetItemCount(kStoryItem.cat_item, kStoryItem.part_f, 1u);
+        h.SetItemCount(kStoryItem.cat_item, kStoryItem.part_h, 2u);
+        RunBeat(*s10, h, Area::SteelGrave, 32u, 18u, 1, 1u);
+        CHECK(h.HasFlag(StoryFlag::ShipPartsComplete));
+    }
+
+    // SCENA11 Shisu ingredients, SCENA12 Black Ship Momo boost + switch, SCENA14 Dragon Lord.
+    {
+        ScenarioHost h{};
+        const auto* s11 = scenarios.Find(Chapter::ShisuVoyage);
+        s11->Init(h);
+        h.state.area_id = Id(Area::ParchShisu);
+        CHECK(s11->Probe(h, 48u, 25u) == 2);
+        s11->Tick(h);
+        CHECK_FALSE(h.state.script_active);
+        CHECK_FALSE(h.HasFlag(kStoryFlagExt.shisu_cafe_cleared));
+        h.SetItemCount(kStoryItem.cat_item, kStoryItem.shaly_seed, 1u);
+        h.SetItemCount(kStoryItem.cat_item, kStoryItem.vinegar, 1u);
+        h.SetItemCount(kStoryItem.cat_item, kStoryItem.horseradish, 1u);
+        h.SetItemCount(kStoryItem.cat_item, kStoryItem.mackerel, 1u);
+        RunBeat(*s11, h, Area::ParchShisu, 48u, 25u, 2, 2u);
+        CHECK(h.HasFlag(kStoryFlagExt.shisu_cafe_cleared));
+        RunBeat(*s11, h, kStoryArea.legendary_mariner_hut, 36u, 37u, 3, 1u);
+        CHECK(h.HasFlag(kStoryFlagExt.shisu_mariner_cleared));
+
+        const auto* s12 = scenarios.Find(Chapter::BlackShip);
+        s12->Init(h);
+        h.leader_char_id = kStoryChar.momo;
+        h.state.area_id = Id(Area::BlackShipBoost);
+        CHECK(s12->Probe(h, 9u, 90u) == 0);
+        s12->Tick(h);
+        CHECK(h.state.sub_step == 5u);
+        CHECK(h.effects.glow_active);
+        for (u32 i = 0u; i < 11u; ++i) s12->Tick(h);
+        CHECK(h.HasFlag(StoryFlag::BlackShipBoostCleared));
+        RunBeat(*s12, h, Area::BlackShipAmmonite, 57u, 71u, 2, 1u);
+        CHECK(h.HasFlag(kStoryFlagExt.black_ship_switch_toggled));
+
+        const auto* s14 = scenarios.Find(Chapter::DesertCaerXhan);
+        s14->Init(h);
+        RunBeat(*s14, h, Area::EdenTeepo, 44u, 39u, 3, 2u);
+        CHECK(h.HasFlag(kStoryFlagExt.arwan_defeated));
+        RunBeat(*s14, h, Area::EdenTeepo, 37u, 39u, 4, 2u);
+        CHECK(h.HasFlag(kStoryFlagExt.dragon_lord_defeated));
+        CHECK(HasAction(h, ScenarioAction::Kind::StartBattle, Id(kStoryEncounter.dragon_lord), true));
+        CHECK(h.ItemCount(kStoryItem.cat_vital, kStoryItem.vital_card_key_a) == 1u);
+    }
+
+    // SCENA15 Sample 4, Elder Archmage, separate Teepo vs Dragon Lord, Visions fallback,
+    // undecided Myria choice release, and companion room talks.
+    {
+        ScenarioHost h{};
+        const auto* s15 = scenarios.Find(Chapter::MyriaStation);
+        s15->Init(h);
+        RunBeat(*s15, h, Area::EdenTeepo, 24u, 14u, 1, 2u);
+        CHECK(HasAction(h, ScenarioAction::Kind::StartBattle, Id(kStoryEncounter.teepo), true));
+        RunBeat(*s15, h, Area::MyriaWorkers, 7u, 19u, 3, 2u);
+        CHECK(h.HasFlag(kStoryFlagExt.myria_sample4_defeated));
+        CHECK(HasAction(h, ScenarioAction::Kind::StartBattle, Id(kStoryEncounter.sample_4), true));
+        RunBeat(*s15, h, Area::MyriaChimera, 28u, 22u, 4, 2u);
+        CHECK(h.HasFlag(kStoryFlagExt.myria_archmage_defeated));
+        CHECK(HasAction(h, ScenarioAction::Kind::StartBattle, Id(kStoryEncounter.elder_archmage), true));
+        RunBeat(*s15, h, Area::EdenTeepo, 37u, 39u, 5, 2u);
+        CHECK(h.HasFlag(kStoryFlagExt.dragon_lord_defeated));
+        CHECK(HasAction(h, ScenarioAction::Kind::StartBattle, Id(kStoryEncounter.dragon_lord), true));
+
+        // Station Visions fallback sets script_vars[0] == 0x0E when party setup fails.
+        h.party_setup_failed = true;
+        h.state.area_id = Id(Area::MyriaAfterSamples);
+        CHECK(s15->Probe(h, 46u, 109u) == 6);
+        s15->Tick(h);
+        CHECK(h.state.script_vars[0] == 0x0Eu);
+        s15->Tick(h);
+        CHECK_FALSE(h.state.script_active);
+
+        // Undecided Myria choice exits cleanly instead of hanging.
+        h.state.script_vars[0] = Id(MyriaEndingChoice::Undecided);
+        h.state.message_busy = false;
+        h.state.area_id = Id(Area::MyriaStationRoom);
+        CHECK(s15->Probe(h, 49u, 40u) == 2);
+        s15->Tick(h);
+        CHECK_FALSE(h.state.script_active);
+
+        // Companion room talk flag.
+        h.party_setup_failed = false;
+        RunBeat(*s15, h, Area::MyriaStationRoom, 10u, 12u, 7, 1u);
+        CHECK(h.HasFlag(kStoryFlagExt.myria_rei_room_visited));
+    }
+
+    // Trigger rect + NPC/item/flag + retail packed 5-byte trigger tests.
+    {
+        ScenarioHost h{};
+        h.state.area_id = Id(Area::ParchShisu);
+        h.leader_facing = 2u;
+        h.leader_char_id = kStoryChar.momo;
+        h.party_char_ids = {kStoryChar.momo, kStoryChar.garr};
+        constexpr std::array<ScenarioTriggerRect, 1u> kRects{{
+            {.area = Area::ParchShisu,
+             .x_min = 4u,
+             .y_min = 6u,
+             .x_max = 8u,
+             .y_max = 10u,
+             .facing_mask = static_cast<u8>(1u << 2u),
+             .required_facing = kTriggerFacingAny,
+             .required_npc_id = 42u,
+             .required_item_id = kStoryItem.vinegar,
+             .required_item_cat = kStoryItem.cat_item,
+             .required_item_count = 2u,
+             .required_flag = StoryFlag::ShisuDishServed,
+             .unless_flag = StoryFlag::ZigBoatCrossed,
+             .required_leader_id = kStoryChar.momo,
+             .required_party_member_id = kStoryChar.garr,
+             .step = 7u,
+             .sub_step = 2u,
+             .result = 9,
+             .require_interact = true},
+        }};
+        CHECK(h.ProbeTriggerRects({6u, 8u}, kRects) == -1);
+        h.interact_pressed = true;
+        h.active_npc_id = 42u;
+        h.Flag(StoryFlag::ShisuDishServed);
+        h.SetItemCount(kStoryItem.cat_item, kStoryItem.vinegar, 2u);
+        CHECK(h.ProbeTriggerRects({6u, 8u}, kRects) == 9);
+        CHECK(h.state.step == 7u);
+        CHECK(h.state.sub_step == 2u);
+
+        // Retail packed trigger: horizontal span and vertical span (0x80).
+        constexpr std::array<u8, 10u> kPacked{{
+            0x08u,
+            0x32u,
+            0x16u,
+            0x07u,
+            0x02u, // horizontal area 8, x 50..51, y 22, facing 7
+            0x88u,
+            0x09u,
+            0x59u,
+            0x88u,
+            0x03u, // vertical area 136, x 9, y 89..91, any facing (8)
+        }};
+        h.state.area_id = 0x08u;
+        CHECK(h.ProbeRetailPackedTriggers(kPacked, 2u, {51u, 22u}, 7u) == 0);
+        CHECK(h.ProbeRetailPackedTriggers(kPacked, 2u, {51u, 22u}, 3u) == -1);
+        h.state.area_id = 0x88u;
+        CHECK(h.ProbeRetailPackedTriggers(kPacked, 2u, {9u, 91u}, 1u) == 1);
+    }
+
+    // Persistent state & 2D orthographic FX emission across all 5 retail scene effect overlays.
+    {
+        PersistentSceneEffects fx{};
+        for (const SceneEffectKind kind :
+             {SceneEffectKind::BandOrbit, SceneEffectKind::FanPortal, SceneEffectKind::OrbPortal,
+              SceneEffectKind::GlowScan, SceneEffectKind::BeamPillar}) {
+            fx.Clear();
+            StartPersistentSceneEffect(fx, kind, 160.0f, 120.0f);
+            CHECK(fx.AnyActive());
+            bool saw_ortho = false;
+            for (u32 frame = 0u; frame < 10u; ++frame) {
+                StepPersistentSceneEffects(fx, 0u, nullptr);
+                if (!fx.ortho_quads.empty() || !fx.ortho_tris.empty()) {
+                    saw_ortho = true;
+                    for (const auto& q : fx.ortho_quads) {
+                        CHECK(q.layer >= kSceneFxOrthoLayerBackdrop);
+                        CHECK(q.layer <= kSceneFxOrthoLayerUi);
+                    }
+                    for (const auto& t : fx.ortho_tris) {
+                        CHECK(t.layer >= kSceneFxOrthoLayerBackdrop);
+                        CHECK(t.layer <= kSceneFxOrthoLayerUi);
+                    }
+                }
+            }
+            CHECK(saw_ortho);
+            CHECK(fx.AnyActive());
+        }
+        fx.Clear();
+        CHECK_FALSE(fx.AnyActive());
+    }
+}
+
 } // namespace

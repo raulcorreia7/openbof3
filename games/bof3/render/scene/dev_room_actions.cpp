@@ -3,6 +3,7 @@
 #include <bof3/extras/dev_room.hpp>
 #include <bof3/extras/enhanced_settings.hpp>
 #include <bof3/extras/scaling_runtime.hpp>
+#include <bof3/render/audio/spu_synth.hpp>
 #include <bof3/story/encounters/bosses.hpp>
 #include <bof3/story/registry.hpp>
 #include <bof3/systems/core/catalog_view.hpp>
@@ -433,7 +434,9 @@ DevRoomEntryVerdict SceneHost::TryEnterDevRoom() {
             .facing = m_return_location.facing,
         };
     }
-    if (m_dev_room_map.width == 0u) BuildDevRoomFieldMap(m_dev_room_map);
+    BuildDevRoomFieldMap(m_dev_room_map, m_content);
+    m_dev_room_studio_mix = SpuSynth()->MixQuality() == audio::AudioMixQuality::StudioFloat32;
+    m_dev_room_ducking = SpuSynth()->SfxDuckingEnabled();
     PlaySfxCue(sfx::kConfirm);
     EnterField(kDevRoomAreaId, kDevRoomAreaSlug, kDevRoomHubSpawn);
     return DevRoomEntryVerdict::Allowed;
@@ -441,6 +444,7 @@ DevRoomEntryVerdict SceneHost::TryEnterDevRoom() {
 
 void SceneHost::ExitDevRoom() {
     const DevRoomReturnSnapshot ret = m_dev_room_return;
+    if (ret.valid) SetStudioMix(m_dev_room_studio_mix, m_dev_room_ducking);
     m_dev_room_return.valid = false;
     PlaySfxCue(sfx::kCancel);
     if (ret.valid) {
@@ -501,6 +505,14 @@ bool SceneHost::HandleDevRoomInteract(FieldScene& field, const Placement& target
         PlaySfxCue(sfx::kConfirm);
         OpenDevRoomDialogue(field, m_hero_name, spec->name,
                             std::format("Trial updated: {} / Dragon Tier {}.", curve_name, dt));
+        return true;
+    }
+    case DevRoomEntityRole::AudioMixer: {
+        const bool studio = SpuSynth()->MixQuality() == audio::AudioMixQuality::Hardware16;
+        SetStudioMix(studio, studio);
+        PlaySfxCue(sfx::kConfirm);
+        OpenDevRoomDialogue(field, m_hero_name, spec->name,
+                            studio ? "Studio mix with sound effect ducking." : "Hardware mix with ducking off.");
         return true;
     }
     case DevRoomEntityRole::HealShrine:

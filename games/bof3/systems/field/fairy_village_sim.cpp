@@ -322,9 +322,45 @@ bool FairyVillageController::AssignJob(u32 fairy_id, FairyJob job, u32 room_inde
     return false;
 }
 
+FairyVillagePersistentState FairyVillageController::ExportState() const {
+    return FairyVillagePersistentState{
+        .roster = m_roster,
+        .rooms = m_rooms,
+        .active_expeditions = m_active_expeditions,
+        .copy_orders = m_copy_orders,
+        .gifts = m_gifts,
+        .unlocked_artworks = m_unlocked_artworks,
+        .food_stock = m_food_stock,
+        .uncleared_lots = m_uncleared_lots,
+        .build_progress = m_build_progress,
+        .culture = m_culture,
+        .total_battles = m_total_battles,
+        .casino_coins = m_casino_coins,
+        .jukebox_track = m_jukebox_track,
+        .vanilla_cap = m_vanilla_cap,
+    };
+}
+
+void FairyVillageController::ImportState(const FairyVillagePersistentState& state) {
+    if (!state.roster.empty()) m_roster = state.roster;
+    if (!state.rooms.empty()) m_rooms = state.rooms;
+    m_active_expeditions = state.active_expeditions;
+    m_copy_orders = state.copy_orders;
+    if (!state.gifts.empty()) m_gifts = state.gifts;
+    m_unlocked_artworks = state.unlocked_artworks;
+    m_food_stock = state.food_stock;
+    m_uncleared_lots = state.uncleared_lots;
+    m_build_progress = state.build_progress;
+    m_culture = state.culture;
+    m_total_battles = state.total_battles;
+    m_casino_coins = state.casino_coins;
+    m_jukebox_track = state.jukebox_track;
+    m_vanilla_cap = state.vanilla_cap;
+}
+
 bool FairyVillageController::BuildRoom(u32 room_index, VillageRoomKind kind) {
     if (room_index >= m_rooms.size()) return false;
-    if (static_cast<u8>(kind) > static_cast<u8>(VillageRoomKind::FortuneGift)) return false;
+    if (static_cast<u8>(kind) > static_cast<u8>(VillageRoomKind::FortuneTeller)) return false;
     auto& room = m_rooms[room_index];
     if (room.built && room.kind == kind) {
         ++room.level;
@@ -335,6 +371,42 @@ bool FairyVillageController::BuildRoom(u32 room_index, VillageRoomKind kind) {
     }
     if (room.built) ++m_culture;
     return true;
+}
+
+u32 FairyVillageController::CollectCompletedExpeditions(party::Inventory* inventory) {
+    u32 collected = 0u;
+    auto it = m_active_expeditions.begin();
+    while (it != m_active_expeditions.end()) {
+        if (it->completed) {
+            if (it->succeeded && !it->reward_claimed && inventory != nullptr && it->reward.item_id > 0u) {
+                (void)party::AddStack(*inventory,
+                                      menu::ShopController::ItemStackId(it->reward.category, it->reward.item_id), 1);
+                it->reward_claimed = true;
+            }
+            it = m_active_expeditions.erase(it);
+            ++collected;
+        } else {
+            ++it;
+        }
+    }
+    return collected;
+}
+
+void FairyVillageController::AdvanceBattles(u32 battles_completed, party::Inventory* inventory) {
+    if (battles_completed == 0u) return;
+    const u32 bounded = std::min(battles_completed, kMaxStepTicks);
+    m_total_battles += bounded;
+    StepTicks(bounded, inventory);
+    // Natural village growth when food reserves comfortably exceed population.
+    constexpr u32 kBattlesPerGrowthCheck = 5u;
+    const u32 growth_checks = bounded / kBattlesPerGrowthCheck;
+    for (u32 g = 0u; g < growth_checks; ++g) {
+        const u32 upkeep = static_cast<u32>(m_roster.size());
+        if (m_food_stock > upkeep * 2u + 4u) {
+            m_food_stock -= std::min(m_food_stock, upkeep);
+            (void)GrowPopulation(1u, "Fairy");
+        }
+    }
 }
 
 bool FairyVillageController::LaunchExpedition(u32 fairy_id, ExpeditionTier tier, u32 duration_ticks) {
@@ -375,6 +447,7 @@ void FairyVillageController::ResolveExpedition(VillageExpedition& exp, party::In
         if (inventory != nullptr && exp.reward.item_id > 0u) {
             (void)party::AddStack(*inventory,
                                   menu::ShopController::ItemStackId(exp.reward.category, exp.reward.item_id), 1);
+            exp.reward_claimed = true;
         }
     }
 }

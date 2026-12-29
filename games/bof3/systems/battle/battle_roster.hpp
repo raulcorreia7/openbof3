@@ -5,6 +5,7 @@
 
 #include <bof3/systems/core/rpg_formulas.hpp>
 #include <bof3/systems/core/types.hpp>
+#include <bof3/systems/party/dragon.hpp>
 #include <bof3/systems/party/party.hpp>
 #include <engine/core/memory/mod_bag.hpp>
 #include <engine/core/memory/slot_map.hpp>
@@ -34,7 +35,20 @@ enum class BattleStatIndex : u8 {
     Accuracy = 7,
 };
 
+struct InfluenceState {
+    bool active = false;
+    BattlerId caster = kInvalidBattlerId;
+    BattlerId target = kInvalidBattlerId;
+};
+
 struct CombatFlags {
+    bool last_resort = false;
+    bool exp_excluded = false;
+    bool turn_cancelled = false;
+    bool boss_immune = false;
+    bool signature = false;
+    bool escalate_aoe = false;
+    bool reprisal_granted = false;
     bool skip_def_reduction = false;
     bool demon_weapon = false;
     bool demon_target = false;
@@ -93,6 +107,8 @@ struct BattleActor {
     party::PartyCondition condition{};
     ElementalAffinity affinity = DefaultBattleAffinity();
     CommandChoice command{};
+    std::array<party::GeneId, party::kDragonMaxGenes> queued_genes{party::GeneId::Empty, party::GeneId::Empty,
+                                                                   party::GeneId::Empty};
     TurnSlot turn{};
     CombatFlags flags{};
     ExperienceProgress experience{};
@@ -107,7 +123,11 @@ struct BattleRoster {
 
     [[nodiscard]] BattlerId CreateActor(BattleActor init = {});
     bool DestroyActor(BattlerId id) noexcept;
-    void Clear() noexcept { actors.Clear(); }
+    InfluenceState influence{};
+    void Clear() noexcept {
+        actors.Clear();
+        influence = {};
+    }
 
     [[nodiscard]] BattleActor* Find(BattlerId id) noexcept { return actors.Find(id); }
     [[nodiscard]] const BattleActor* Find(BattlerId id) const noexcept { return actors.Find(id); }

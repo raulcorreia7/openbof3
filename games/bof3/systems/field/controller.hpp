@@ -23,6 +23,7 @@ class PhysicsWorld;
 
 namespace bof3 {
 struct FieldMap;
+struct Placement;
 } // namespace bof3
 
 namespace bof3::field {
@@ -68,6 +69,13 @@ struct PartyMemberRuntime {
     bool active = false;
 };
 
+struct DynamicBlocker {
+    Vec2 position{0.0f};
+    f32 radius = 0.4f;
+    u32 placement_id = 0u;
+    bool active = true;
+};
+
 struct FieldTickReport {
     WalkStep::Action walk_action = WalkStep::Action::Blocked;
     WalkStep::Entry walk_entry = WalkStep::Entry::None;
@@ -108,6 +116,9 @@ public:
 
     void LoadArea(const FieldMap& area, Vec3 spawn_pos, u8 facing = 5u);
     void LoadAreaPrecise(const FieldMap& area, DVec3 spawn_pos, u8 facing = 5u);
+    void TeleportLeader(const FieldMap& area, Vec3 pos);
+    void SetDynamicBlockers(Span<const DynamicBlocker> blockers);
+    [[nodiscard]] Span<const DynamicBlocker> DynamicBlockers() const noexcept { return m_dynamic_blockers; }
     void SetParty(Span<const CharacterForm> forms);
     void SetEncounterZone(u32 base_steps, u32 variance_cap, bool keep_previous = false);
     void BeginGather(PartyGather::Mode mode);
@@ -123,6 +134,9 @@ public:
     [[nodiscard]] static f64 SampleWalkmeshHeight(const FieldMap& area, f64 x, f64 z, f64 actor_y) noexcept;
     [[nodiscard]] static i32 SampleCellHeightFixed(const FieldMap& area, i32 cx, i32 cz,
                                                    i32 actor_height_fixed) noexcept;
+
+    // Evaluates retail warp trigger bounds (axis-aligned half_extent AABB with circular fallback).
+    [[nodiscard]] static bool IsPointInWarpTrigger(Vec2 pos, const Placement& warp) noexcept;
 
     // Evaluates rock push collision using 1:1 RockCollision rules against the active FieldMap.
     [[nodiscard]] bool TryPushRock(const FieldMap& area, Vec2 rock_pos, u8 direction, i32 rock_z = 0) const noexcept;
@@ -177,6 +191,7 @@ private:
     PersonalActionManager m_personal_actions{};
 
     ::core::SmallVector<PartyMemberRuntime, kFieldPartyInlineCap> m_party{};
+    std::vector<DynamicBlocker> m_dynamic_blockers{};
     std::array<DVec3, kFollowerTrailCapacity> m_leader_trail{};
     std::array<u8, kFollowerTrailCapacity> m_leader_facing_trail{};
     usize m_trail_head = 0u;

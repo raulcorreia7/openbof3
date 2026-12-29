@@ -593,4 +593,418 @@ TEST_CASE("Bounds & softlock guards (#4124): FairyVillageController and Dialogue
     CHECK((cur.status == DialogueStatus::Blocked && cur.blocked == DialogueBlock::BranchStepLimit));
 }
 
+TEST_CASE("W2-B: SetupStreamVM decoded records and unified 18-bit found_genes bitmask") {
+    SetupStreamVM svm{};
+    SetupStreamState st{};
+    u32 gene_mask = 0u;
+    gene_mask = SetFoundGeneBit(gene_mask, 0u);
+    gene_mask = SetFoundGeneBit(gene_mask, 5u);
+    gene_mask = SetFoundGeneBit(gene_mask, 17u);
+    gene_mask = SetFoundGeneBit(gene_mask, 18u); // Out-of-range retail gene bit ignored.
+    CHECK((TestFoundGeneBit(gene_mask, 0u) && TestFoundGeneBit(gene_mask, 5u) && TestFoundGeneBit(gene_mask, 17u) &&
+           !TestFoundGeneBit(gene_mask, 18u) && !TestFoundGeneBit(gene_mask, 3u)));
+
+    SyncFoundGenesMaskToSetupState(gene_mask, st);
+    CHECK((ExtractFoundGenesMaskFromSetupState(st) == gene_mask &&
+           SetupStreamVM::EvaluateTest(SetupTestId::IsGeneFound, 5u, st) &&
+           !SetupStreamVM::EvaluateTest(SetupTestId::IsGeneFound, 4u, st)));
+
+    // Execute retail-length area setup stream gated on IsGeneFound(5) across major record families.
+    std::vector<u8> stream{0xF0u, 16u, 5u}; // If IsGeneFound(5)
+    // 0x83: EntityBlocker (12 bytes total: op + 11 payload) at (6.5, 9.0), dir=3, scene_record=0x0102
+    const std::array<u8, 12u> blocker{0x83u, 0x01u, 0x02u, 0x00u, 0x01u, 6u, 0x00u, 9u, 0u, 0u, 0u, 0u};
+    stream.insert(stream.end(), blocker.begin(), blocker.end());
+    // 0x91: EntitySearchSpot (13 bytes total: op + 12 payload) at (7.0, 8.5), flag=12, item=4, cat=0
+    const std::array<u8, 13u> spot{0x91u, 0x00u, 0x05u, 0x00u, 0x00u, 7u, 0x01u, 8u, 12u, 4u, 0u, 0u, 1u};
+    stream.insert(stream.end(), spot.begin(), spot.end());
+    // 0xC0: ScrollRoute (2 bytes total: op + route_id=9)
+    stream.push_back(0xC0u);
+    stream.push_back(9u);
+    // 0xD0: EntityCallback message_id=0x0007 (4 bytes total)
+    stream.insert(stream.end(), {0xD0u, 0x00u, 0x00u, 0x07u});
+    // 0xD0: EntityCallback callback_index=3 (4 bytes total)
+    stream.insert(stream.end(), {0xD0u, 0x01u, 0x00u, 0x03u});
+    // 0xE5: StagedActor (7 bytes total) at (4.5, 5.5), actor_type=2, link_slot=1
+    stream.insert(stream.end(), {0xE5u, 2u, 1u, 4u, 1u, 5u, 1u});
+    stream.push_back(0xFEu); // EndIf
+    stream.push_back(0xFFu); // EndStream
+
+    const auto res = svm.Execute(stream, st);
+    REQUIRE(res.decoded.size() == 6u);
+    CHECK((res.decoded[0].kind == SetupRecordKind::EntityBlocker && res.decoded[0].blocks_walk &&
+           res.decoded[0].direction == 3u && res.decoded[0].position.x == doctest::Approx(6.5f) &&
+           res.decoded[0].position.y == doctest::Approx(9.0f)));
+    CHECK((res.decoded[1].kind == SetupRecordKind::EntitySearchSpot && res.decoded[1].search_flag_bit == 12u &&
+           res.decoded[1].reward_item_id == 4u && res.decoded[1].position.x == doctest::Approx(7.0f) &&
+           res.decoded[1].position.y == doctest::Approx(8.5f)));
+    CHECK((res.decoded[2].kind == SetupRecordKind::ScrollRoute && res.decoded[2].route_id == 9u));
+    CHECK((res.decoded[3].kind == SetupRecordKind::EntityCallback && res.decoded[3].sets_message_id &&
+           res.decoded[3].message_id == 7u && !res.decoded[3].sets_callback));
+    CHECK((res.decoded[4].kind == SetupRecordKind::EntityCallback && res.decoded[4].sets_callback &&
+           res.decoded[4].callback_index == 3u && !res.decoded[4].sets_message_id));
+    CHECK((res.decoded[5].kind == SetupRecordKind::StagedActor && res.decoded[5].actor_type == 2u &&
+           res.decoded[5].position.x == doctest::Approx(4.5f) && res.decoded[5].position.y == doctest::Approx(5.5f)));
+}
+
+TEST_CASE("W2-B: ActorScriptVM extended events (ShowBattlers, SnapParty, MoveParty, fades, helper, palettes)") {
+    story::PsxPrimEmitter emitter{};
+    ActorScriptHost host{.prim_emitter = &emitter};
+    ActorScriptState state{.actor_id = 4u, .position = Vec3{2.0f, 0.0f, 3.0f}};
+
+    const std::vector<u8> code{
+        0x0Cu, 1u,                                           // kOpFlowShowBattlers(1)
+        0x84u, 10u,   14u,                                   // kOpStageSetTarget(10, 14)
+        0xD0u,                                               // kOpWaitSnapParty -> SnapParty(10, 14)
+        0x82u,                                               // kOpStageFadeWhite -> FadeWhite
+        0x83u,                                               // kOpStageFadeBlack -> FadeBlack
+        0x8Cu, 5u,                                           // kOpStageSpawnAt(5) -> SpawnHelper(5)
+        0xDCu,                                               // kOpWaitSetCellPal -> SetCellPalette(2, 3)
+        0xDDu,                                               // kOpWaitClrCellPal -> ClearCellPalette(2, 3)
+        0xD4u, 0x01u, 0x00u, 0x02u, 0x00u, 0x00u, 0x00u, 1u, // kOpMovePartySlot (1 tick -> MoveParty)
+        0xE5u,                                               // kOpCtrlEndScript
+    };
+    ActorStepOutcome out{};
+    for (u32 step = 0u; step < 8u && !out.ended; ++step) {
+        out = ActorScriptVM::Step(code, state, host);
+    }
+    CHECK(out.ended);
+    bool saw_battlers = false;
+    bool saw_snap = false;
+    bool saw_move = false;
+    bool saw_white = false;
+    bool saw_black = false;
+    bool saw_helper = false;
+    bool saw_set_pal = false;
+    bool saw_clr_pal = false;
+    for (const auto& ev : host.events) {
+        if (ev.kind == ActorScriptEvent::Kind::ShowBattlers && ev.param_a == 1u) saw_battlers = true;
+        if (ev.kind == ActorScriptEvent::Kind::SnapParty && ev.target_pos.x == doctest::Approx(10.0f) &&
+            ev.target_pos.z == doctest::Approx(14.0f)) {
+            saw_snap = true;
+        }
+        if (ev.kind == ActorScriptEvent::Kind::MoveParty && ev.param_a == 1u) saw_move = true;
+        if (ev.kind == ActorScriptEvent::Kind::FadeWhite) saw_white = true;
+        if (ev.kind == ActorScriptEvent::Kind::FadeBlack) saw_black = true;
+        if (ev.kind == ActorScriptEvent::Kind::SpawnHelper && ev.param_a == 5u) saw_helper = true;
+        if (ev.kind == ActorScriptEvent::Kind::SetCellPalette && ev.param_a == 2u && ev.param_b == 3u) {
+            saw_set_pal = true;
+        }
+        if (ev.kind == ActorScriptEvent::Kind::ClearCellPalette && ev.param_a == 2u && ev.param_b == 3u) {
+            saw_clr_pal = true;
+        }
+    }
+    CHECK((saw_battlers && saw_snap && saw_move && saw_white && saw_black && saw_helper && saw_set_pal && saw_clr_pal));
+}
+
+TEST_CASE("W2-B: DialogueBox retail message opcodes and SaveBrowserScene choice hookup") {
+    // Decode retail byte stream covering Box, Style, SE, Color, Shake, Insert, Goto(leader), Page, Var, Choice.
+    const std::vector<u8> raw_stream{
+        0x0Cu, 1u,                      // kRetailOpBox(1 = bottom)
+        0x0Fu, 2u,                      // kRetailOpStyle(2)
+        0x0Au, 9u,                      // kRetailOpSe(9)
+        0x05u, 3u,                      // kRetailOpColor(3)
+        0x0Du,                          // kRetailOpOffset (shake on)
+        0x04u, 0u,                      // kRetailOpInsert(0 -> {hero_name})
+        0xFFu, 0x8Bu, 0xFFu,            // " + "
+        0x03u,                          // kRetailOpGoto -> {leader}
+        0x06u,                          // kRetailOpNoColor
+        0x0Eu,                          // kRetailOpCursor (shake off)
+        0x02u,                          // kRetailOpPage (hard page break)
+        0x07u, 0u,    0xFFu, 0x07u, 1u, // {item} {number}
+        0x14u, 0u,    0x0Cu, 2u,        // kRetailOpChoice + kRetailOpBox(2 choices)
+        'Y',   'e',   's',   0x00u,     // Choice 0
+        'N',   'o',   0x00u,            // Choice 1
+    };
+    std::vector<Str> decoded_choices{};
+    const Str decoded = DialogueBox::DecodeRetailMessageStream(raw_stream, &decoded_choices);
+    REQUIRE(decoded_choices.size() == 2u);
+    CHECK((decoded_choices[0] == "Yes" && decoded_choices[1] == "No"));
+
+    DialogueBox box{};
+    box.SetConfig({.max_chars_per_line = 38u, .max_lines_per_page = 3u, .message_speed = 3u});
+    box.Open(
+        {.raw_text = decoded, .choices = decoded_choices},
+        {.hero_name = "Ryu", .gene_name = "Flame", .leader_name = "Nina", .item_name = "Herb", .number_text = "42"});
+    (void)box.Tick(1.0 / 30.0, 0u, 0u);
+    CHECK((box.PageCount() == 2u && box.VisiblePageText() == "Ryu + Nina" && box.PanelPlacement() == 1u));
+    std::vector<MessageOpcodeEvent> evs{};
+    box.DrainOpcodeEvents(evs);
+    bool saw_se = false;
+    bool saw_color = false;
+    bool saw_style = false;
+    for (const auto& ev : evs) {
+        if (ev.kind == MessageOpcodeKind::PlaySe && ev.param_a == 9u) saw_se = true;
+        if (ev.kind == MessageOpcodeKind::SetColor && ev.param_a == 3u) saw_color = true;
+        if (ev.kind == MessageOpcodeKind::SetStyle && ev.param_a == 2u) saw_style = true;
+    }
+    CHECK((saw_se && saw_color && saw_style));
+
+    // Advance to page 2 and verify expanded tokens.
+    (void)box.Tick(1.0 / 30.0, 0u, DialogueBox::kInputConfirm);
+    (void)box.Tick(1.0 / 30.0, 0u, 0u);
+    CHECK(box.VisiblePageText() == "Herb 42");
+
+    // Opcode-driven SaveBrowserScene hookup: emits OpenSaveBrowser on choice 0 confirm, never on choice 1 cancel.
+    DialogueBox save_box{};
+    save_box.SetConfig({.max_chars_per_line = 38u, .max_lines_per_page = 3u, .message_speed = 3u});
+    save_box.Open({.raw_text = "[save:3:1]Record your adventure?", .choices = {"Yes", "No"}});
+    CHECK(save_box.HasPendingSaveBrowser());
+    (void)save_box.Tick(1.0 / 30.0, 0u, 0u);
+    (void)save_box.Tick(1.0 / 30.0, 0u, DialogueBox::kInputConfirm);
+    CHECK(save_box.State() == BoxState::Choosing);
+    (void)save_box.Tick(1.0 / 30.0, 0u, DialogueBox::kInputConfirm);
+    std::vector<MessageOpcodeEvent> save_evs{};
+    save_box.DrainOpcodeEvents(save_evs);
+    CHECK((!save_box.Active() && save_evs.size() == 1u && save_evs[0].kind == MessageOpcodeKind::OpenSaveBrowser &&
+           save_evs[0].param_a == 3u && save_evs[0].param_b == 1u));
+
+    DialogueBox decline_box{};
+    decline_box.SetConfig({.max_chars_per_line = 38u, .max_lines_per_page = 3u, .message_speed = 3u});
+    decline_box.Open({.raw_text = "[save:2:0]Record your adventure?", .choices = {"Yes", "No"}});
+    (void)decline_box.Tick(1.0 / 30.0, 0u, 0u);
+    (void)decline_box.Tick(1.0 / 30.0, 0u, DialogueBox::kInputConfirm);
+    (void)decline_box.Tick(1.0 / 30.0, DialogueBox::kInputDown, 0u);
+    (void)decline_box.Tick(1.0 / 30.0, 0u, DialogueBox::kInputConfirm);
+    std::vector<MessageOpcodeEvent> decline_evs{};
+    decline_box.DrainOpcodeEvents(decline_evs);
+    CHECK((!decline_box.Active() && decline_box.LastChoice() == 1 && decline_evs.empty()));
+}
+
+TEST_CASE("W2-B: Warp half_extent AABB, dynamic NPC collision blocking, and TeleportLeader") {
+    // Warp AABB bounds (horizontal 4-tile portal, vertical 3-tile portal, zero-extent circular fallback).
+    Placement horiz{};
+    horiz.kind = PlacementKind::Warp;
+    horiz.position = {5.0f, 2.0f};
+    horiz.half_extent = {2.0f, 0.5f};
+    CHECK((FieldController::IsPointInWarpTrigger({3.1f, 2.0f}, horiz) &&
+           FieldController::IsPointInWarpTrigger({6.9f, 2.0f}, horiz) &&
+           !FieldController::IsPointInWarpTrigger({7.2f, 2.0f}, horiz) &&
+           !FieldController::IsPointInWarpTrigger({5.0f, 2.7f}, horiz)));
+
+    Placement vert{};
+    vert.kind = PlacementKind::Warp;
+    vert.position = {1.5f, 5.0f};
+    vert.half_extent = {0.5f, 1.5f};
+    CHECK((FieldController::IsPointInWarpTrigger({1.5f, 6.4f}, vert) &&
+           !FieldController::IsPointInWarpTrigger({1.5f, 6.7f}, vert)));
+
+    Placement point_warp{};
+    point_warp.kind = PlacementKind::Warp;
+    point_warp.position = {4.0f, 4.0f};
+    point_warp.half_extent = {0.0f, 0.0f};
+    CHECK((FieldController::IsPointInWarpTrigger({4.5f, 4.0f}, point_warp) &&
+           !FieldController::IsPointInWarpTrigger({5.0f, 4.0f}, point_warp)));
+
+    // Dynamic NPC collision blocking overrides stale static positions and blocks live positions.
+    FieldMap map{};
+    map.width = 10u;
+    map.height = 10u;
+    map.cell_flags.assign(100u, CellFlags::None);
+    map.cell_codes.assign(100u, 0u);
+    map.corner_heights.assign(100u, {0.0f, 0.0f, 0.0f, 0.0f});
+    Placement npc{};
+    npc.id = 42u;
+    npc.kind = PlacementKind::Actor;
+    npc.position = {4.5f, 4.5f};
+    npc.blocks_walk = true;
+    map.placements.push_back(npc);
+
+    FieldController retail_ctrl{0x1234ULL, sim::RngMode::Original, bof3::core::PrecisionPolicy::Retail()};
+    retail_ctrl.LoadArea(map, {3.5f, 0.0f, 4.5f}, 3u);
+    // NPC moved dynamically from (4.5, 4.5) -> (6.5, 4.5): old cell (4,4) must now be walkable.
+    const std::array<DynamicBlocker, 1> moved{
+        {{.position = {6.5f, 4.5f}, .radius = 0.4f, .placement_id = 42u, .active = true}}};
+    retail_ctrl.SetDynamicBlockers(moved);
+    const auto r_old = retail_ctrl.Tick(map, {.move_x = 1});
+    CHECK(r_old.moved);
+
+    // Teleport right next to the live NPC cell (5.5, 4.5) and attempt to walk east into (6.5, 4.5).
+    retail_ctrl.TeleportLeader(map, {5.5f, 0.0f, 4.5f});
+    const auto r_blocked = retail_ctrl.Tick(map, {.move_x = 1});
+    CHECK((!r_blocked.moved && r_blocked.walk_action == WalkStep::Action::Blocked));
+    CHECK_FALSE(retail_ctrl.TryPushRock(map, {5.5f, 4.5f}, 3u, 0));
+
+    // Hiding the NPC clears collision immediately.
+    const std::array<DynamicBlocker, 1> hidden{
+        {{.position = {6.5f, 4.5f}, .radius = 0.4f, .placement_id = 42u, .active = false}}};
+    retail_ctrl.SetDynamicBlockers(hidden);
+    const auto r_unblocked = retail_ctrl.Tick(map, {.move_x = 1});
+    CHECK((r_unblocked.moved && retail_ctrl.TryPushRock(map, {5.5f, 4.5f}, 3u, 0)));
+
+    // ModernContinuous mode also pushes circle out of active dynamic blocker.
+    FieldController modern_ctrl{0x1234ULL, sim::RngMode::Original, bof3::core::PrecisionPolicy::Modern()};
+    modern_ctrl.LoadArea(map, {5.5f, 0.0f, 4.5f}, 3u);
+    modern_ctrl.SetDynamicBlockers(moved);
+    for (u32 i = 0u; i < 20u; ++i) (void)modern_ctrl.Tick(map, {.analog_x = 1.0f});
+    CHECK(modern_ctrl.Leader().position.x < 6.0f);
+}
+
+TEST_CASE("W2-B: PersonalActionHitResult for all 7 characters (Ryu, Rei, Teepo, Nina, Momo, Peco, Garr)") {
+    const auto make_open_map = []() {
+        FieldMap m{};
+        m.width = 12u;
+        m.height = 12u;
+        m.cell_flags.assign(144u, CellFlags::None);
+        m.cell_codes.assign(144u, 0u);
+        m.corner_heights.assign(144u, {0.0f, 0.0f, 0.0f, 0.0f});
+        return m;
+    };
+    const auto run_action = [](FieldController& ctrl, const FieldMap& area, u32 max_ticks = 20u) {
+        std::vector<PersonalActionHitResult> all{};
+        for (u32 t = 0u; t < max_ticks; ++t) {
+            const auto rep = ctrl.Tick(area, {.personal_action = (t == 0u)});
+            all.insert(all.end(), rep.personal_hits.begin(), rep.personal_hits.end());
+            if (!all.empty()) break;
+        }
+        return all;
+    };
+
+    // 1. Ryu (RyuSlash): slashes destructible target & triggers switch.
+    {
+        FieldMap m = make_open_map();
+        Placement target{};
+        target.id = 101u;
+        target.kind = PlacementKind::Actor;
+        target.position = {5.5f, 4.5f};
+        target.blocks_walk = true;
+        target.value = 1u;
+        m.placements.push_back(target);
+        FieldController ctrl{};
+        const std::array<CharacterForm, 1> party{CharacterForm::RyuAdult};
+        ctrl.SetParty(party);
+        ctrl.LoadArea(m, {4.5f, 0.0f, 4.5f}, 3u);
+        const auto hits = run_action(ctrl, m);
+        REQUIRE(!hits.empty());
+        CHECK((hits[0].kind == PersonalEntityKind::RyuSlash && hits[0].slashed_target && hits[0].triggered_switch &&
+               hits[0].hit_placement_id == 101u));
+    }
+
+    // 2. Rei (ReiLockpick): unlocks chest and unlocks locked warp door.
+    {
+        FieldMap m = make_open_map();
+        Placement chest{};
+        chest.id = 201u;
+        chest.kind = PlacementKind::Chest;
+        chest.position = {5.5f, 4.5f};
+        m.placements.push_back(chest);
+        FieldController ctrl{};
+        const std::array<CharacterForm, 1> party{CharacterForm::Rei};
+        ctrl.SetParty(party);
+        ctrl.LoadArea(m, {4.5f, 0.0f, 4.5f}, 3u);
+        const auto chest_hits = run_action(ctrl, m);
+        REQUIRE(!chest_hits.empty());
+        CHECK((chest_hits[0].kind == PersonalEntityKind::ReiLockpick && chest_hits[0].unlocked_chest &&
+               chest_hits[0].hit_placement_id == 201u));
+
+        FieldMap dm = make_open_map();
+        Placement door{};
+        door.id = 202u;
+        door.kind = PlacementKind::Warp;
+        door.position = {5.5f, 4.5f};
+        door.blocks_walk = true;
+        dm.placements.push_back(door);
+        ctrl.LoadArea(dm, {4.5f, 0.0f, 4.5f}, 3u);
+        const auto door_hits = run_action(ctrl, dm);
+        REQUIRE(!door_hits.empty());
+        CHECK((door_hits[0].kind == PersonalEntityKind::ReiLockpick && door_hits[0].unlocked_door &&
+               door_hits[0].hit_placement_id == 202u));
+    }
+
+    // 3. Teepo (TeepoKick): kicks target & switch.
+    {
+        FieldMap m = make_open_map();
+        Placement crate{};
+        crate.id = 301u;
+        crate.kind = PlacementKind::Actor;
+        crate.position = {5.5f, 4.5f};
+        crate.blocks_walk = true;
+        m.placements.push_back(crate);
+        FieldController ctrl{};
+        const std::array<CharacterForm, 1> party{CharacterForm::Teepo};
+        ctrl.SetParty(party);
+        ctrl.LoadArea(m, {4.5f, 0.0f, 4.5f}, 3u);
+        const auto hits = run_action(ctrl, m);
+        REQUIRE(!hits.empty());
+        CHECK((hits[0].kind == PersonalEntityKind::TeepoKick && hits[0].kicked_target &&
+               hits[0].hit_placement_id == 301u));
+    }
+
+    // 4. Nina (NinaWing): calls birds at roost decoration spot.
+    {
+        FieldMap m = make_open_map();
+        Placement roost{};
+        roost.id = 401u;
+        roost.kind = PlacementKind::Decoration;
+        roost.position = {5.5f, 4.5f};
+        roost.value = 1u;
+        m.placements.push_back(roost);
+        FieldController ctrl{};
+        const std::array<CharacterForm, 1> party{CharacterForm::NinaAdult};
+        ctrl.SetParty(party);
+        ctrl.LoadArea(m, {4.5f, 0.0f, 4.5f}, 3u);
+        const auto hits = run_action(ctrl, m);
+        REQUIRE(!hits.empty());
+        CHECK(
+            (hits[0].kind == PersonalEntityKind::NinaWing && hits[0].called_birds && hits[0].hit_placement_id == 401u));
+    }
+
+    // 5. Momo (MomoCannon): projectile travels across tiles and blasts distant cracked obstacle.
+    {
+        FieldMap m = make_open_map();
+        Placement cracked{};
+        cracked.id = 501u;
+        cracked.kind = PlacementKind::Actor;
+        cracked.position = {7.5f, 4.5f};
+        cracked.blocks_walk = true;
+        m.placements.push_back(cracked);
+        FieldController ctrl{};
+        const std::array<CharacterForm, 1> party{CharacterForm::Momo};
+        ctrl.SetParty(party);
+        ctrl.LoadArea(m, {4.5f, 0.0f, 4.5f}, 3u);
+        const auto hits = run_action(ctrl, m, 24u);
+        REQUIRE(!hits.empty());
+        CHECK((hits[0].kind == PersonalEntityKind::MomoCannon && hits[0].blasted_target &&
+               hits[0].hit_placement_id == 501u));
+    }
+
+    // 6. Peco (PecoHeadbutt): headbutts & pushes rock.
+    {
+        FieldMap m = make_open_map();
+        Placement rock{};
+        rock.id = 601u;
+        rock.kind = PlacementKind::Actor;
+        rock.position = {5.5f, 4.5f};
+        rock.blocks_walk = true;
+        m.placements.push_back(rock);
+        FieldController ctrl{};
+        const std::array<CharacterForm, 1> party{CharacterForm::Peco};
+        ctrl.SetParty(party);
+        ctrl.LoadArea(m, {4.5f, 0.0f, 4.5f}, 3u);
+        const auto hits = run_action(ctrl, m);
+        REQUIRE(!hits.empty());
+        CHECK((hits[0].kind == PersonalEntityKind::PecoHeadbutt && hits[0].headbutted_target && hits[0].pushed_rock &&
+               hits[0].hit_placement_id == 601u));
+    }
+
+    // 7. Garr (GarrPush): pushes heavy rock & presses heavy switch.
+    {
+        FieldMap m = make_open_map();
+        Placement pillar{};
+        pillar.id = 701u;
+        pillar.kind = PlacementKind::Actor;
+        pillar.position = {5.5f, 4.5f};
+        pillar.blocks_walk = true;
+        pillar.value = 1u;
+        m.placements.push_back(pillar);
+        FieldController ctrl{};
+        const std::array<CharacterForm, 1> party{CharacterForm::Garr};
+        ctrl.SetParty(party);
+        ctrl.LoadArea(m, {4.5f, 0.0f, 4.5f}, 3u);
+        const auto hits = run_action(ctrl, m);
+        REQUIRE(!hits.empty());
+        CHECK((hits[0].kind == PersonalEntityKind::GarrPush && hits[0].pushed_rock && hits[0].triggered_switch &&
+               hits[0].hit_placement_id == 701u));
+    }
+}
+
 } // namespace

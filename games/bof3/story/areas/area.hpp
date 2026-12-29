@@ -7,6 +7,7 @@
 #include <bof3/story/ids.hpp>
 #include <bof3/story/registry.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
+#include <bof3/systems/core/scenario_state.hpp>
 
 #include <utility>
 #include <vector>
@@ -31,39 +32,7 @@ inline constexpr u32 kAdultAreaMinId = 116u;
 inline constexpr u32 kAdultAreaMaxId = 200u;
 inline constexpr usize kAdultAreaCount = 85u;
 
-// Desert of Death (AREA189) clock, water, grid bounds, and 12-bit star compass config.
-struct DesertConfig {
-    u16 dawn_tick = 0x1B0u;
-    u16 day_tick = 0x1E0u;
-    u16 dusk_tick = 0x390u;
-    u16 day_length = 0x3C0u;
-    u16 initial_water = 0xF0u;
-    u16 transition_water_bonus = 8u;
-    u16 day_water_drain = 3u;
-    u16 night_water_drain = 1u;
-    u8 hp_drains_per_fatigue = 4u;
-    u8 facing_count = 16u;
-    u8 facing_mask = 0x0Fu;
-
-    i32 min_x = 10;
-    i32 max_x = 30;
-    i32 min_y = 14;
-    i32 max_y = 24;
-    Cell start{24u, 23u};
-    i32 manmo_min_x = 22;
-    i32 manmo_max_x = 23;
-    i32 manmo_max_y = 16;
-
-    static constexpr usize kTreasureCount = 6u;
-
-    i32 compass_circle = 4096;
-    i32 compass_mask = 0xFFFu;
-    i32 north_star_angle = 0x200;
-    i32 evening_star_angle = 0x400;
-    i32 fake_star_angle = -0x200;
-};
-
-inline constexpr DesertConfig kDesert{};
+// DesertConfig (kDesert) and DesertNavState live in bof3/systems/core/scenario_state.hpp.
 
 enum class AreaFeatureFlags : u32 {
     None = 0u,
@@ -174,24 +143,132 @@ struct AreaPuzzleState {
     Cell pending_warp_cell{};
 };
 
-struct DesertNavState {
-    i32 cell_x = static_cast<i32>(kDesert.start.x);
-    i32 cell_y = static_cast<i32>(kDesert.start.y);
-    i32 pos_x_fixed = static_cast<i32>(kDesert.start.x) << 8;
-    i32 pos_y_fixed = static_cast<i32>(kDesert.start.y) << 8;
-    i32 camera_yaw = 0;
-    u16 clock = 0u;
-    u16 water = kDesert.initial_water;
-    u16 days_elapsed = 0u;
-    u32 fatigue_hits = 0u;
-    u32 hp_drain_ticks = 0u;
-    u8 facing = 2u;
-    u8 return_facing = 2u;
-    u8 drain_counter = 0u;
-    u8 treasure_flags_mask = 0u;
-    bool manmo_triggered = false;
-    bool oasis_returned = false;
-    bool initialized = false;
+enum class AreaFxKind : u8 {
+    None = 0u,
+    DaunaDebris,
+    DaunaSpark,
+    ShisuSpin,
+    DesertSky,
+    MyriaPulse,
+    DeisWallFade,
+    AngelSky,
+    ContestRound,
+    MyriaBeam,
+    LockDoor,
+};
+
+enum class AreaFlagBank : i32 {
+    Scenario = 0,
+    Scene = 1,
+    Event = 2,
+    Master = 3,
+};
+
+// Strongly-typed runtime command emitted by area enter/tick/script hooks across all 201 retail + custom areas.
+struct AreaAction {
+    enum class Kind : u8 {
+        None = 0u,
+        AreaEntered,
+        WorldReload,
+        CameraRailUpdate,
+        SetCellPalette,
+        EmitWallTrail,
+        FishingTick,
+        AreaScriptDispatched,
+        WarpArea,
+        TriggerAlarm,
+        ToggleGate,
+        ToggleCrane,
+        TriggerQuake,
+        SwitchToggle,
+        EmitFx,
+        SetFlag,
+        DesertTick,
+        OasisRefill,
+        StartBattle,
+        PlaySfx,
+    };
+
+    Kind kind = Kind::None;
+    u32 area_id = 0u;
+    Cell cell{};
+    u32 param_a = 0u;
+    u32 param_b = 0u;
+    i32 signed_a = 0;
+    i32 signed_b = 0;
+
+    [[nodiscard]] static constexpr AreaAction Entered(u32 area, u32 features) noexcept {
+        return {.kind = Kind::AreaEntered, .area_id = area, .param_a = features};
+    }
+    [[nodiscard]] static constexpr AreaAction WorldReload(u32 area) noexcept {
+        return {.kind = Kind::WorldReload, .area_id = area};
+    }
+    [[nodiscard]] static constexpr AreaAction CameraRail(u32 area, i16 pitch, i16 yaw, i16 offset_y = 0) noexcept {
+        return {.kind = Kind::CameraRailUpdate,
+                .area_id = area,
+                .param_a = static_cast<u32>(static_cast<u16>(offset_y)),
+                .signed_a = pitch,
+                .signed_b = yaw};
+    }
+    [[nodiscard]] static constexpr AreaAction CellPalette(u32 area, Cell pos, u16 palette_id) noexcept {
+        return {.kind = Kind::SetCellPalette, .area_id = area, .cell = pos, .param_a = palette_id};
+    }
+    [[nodiscard]] static constexpr AreaAction WallTrail(u32 area, Cell pos, u16 palette_id) noexcept {
+        return {.kind = Kind::EmitWallTrail, .area_id = area, .cell = pos, .param_a = palette_id};
+    }
+    [[nodiscard]] static constexpr AreaAction Fishing(u32 area, u32 frame_phase) noexcept {
+        return {.kind = Kind::FishingTick, .area_id = area, .param_a = frame_phase};
+    }
+    [[nodiscard]] static constexpr AreaAction Script(u32 area, u8 script_index, u8 facing) noexcept {
+        return {.kind = Kind::AreaScriptDispatched, .area_id = area, .param_a = script_index, .param_b = facing};
+    }
+    [[nodiscard]] static constexpr AreaAction Warp(u32 target_area, Cell dest) noexcept {
+        return {.kind = Kind::WarpArea, .area_id = target_area, .cell = dest};
+    }
+    [[nodiscard]] static constexpr AreaAction Alarm(u32 area, u32 alarm_kind = 0u) noexcept {
+        return {.kind = Kind::TriggerAlarm, .area_id = area, .param_a = alarm_kind};
+    }
+    [[nodiscard]] static constexpr AreaAction Gate(u32 area, bool open) noexcept {
+        return {.kind = Kind::ToggleGate, .area_id = area, .param_a = open ? 1u : 0u};
+    }
+    [[nodiscard]] static constexpr AreaAction Crane(u32 area, bool active) noexcept {
+        return {.kind = Kind::ToggleCrane, .area_id = area, .param_a = active ? 1u : 0u};
+    }
+    [[nodiscard]] static constexpr AreaAction Quake(u32 area, bool tide_high, i16 camera_offset_y) noexcept {
+        return {
+            .kind = Kind::TriggerQuake, .area_id = area, .param_a = tide_high ? 1u : 0u, .signed_a = camera_offset_y};
+    }
+    [[nodiscard]] static constexpr AreaAction Switch(u32 area, Cell pos, u32 mode_or_bit) noexcept {
+        return {.kind = Kind::SwitchToggle, .area_id = area, .cell = pos, .param_a = mode_or_bit};
+    }
+    [[nodiscard]] static constexpr AreaAction Fx(u32 area, AreaFxKind fx, u32 phase_or_tier = 0u) noexcept {
+        return {.kind = Kind::EmitFx, .area_id = area, .param_a = std::to_underlying(fx), .param_b = phase_or_tier};
+    }
+    [[nodiscard]] static constexpr AreaAction Flag(u32 area, AreaFlagBank bank, u32 bit, bool value = true) noexcept {
+        return {.kind = Kind::SetFlag,
+                .area_id = area,
+                .param_a = bit,
+                .param_b = value ? 1u : 0u,
+                .signed_a = std::to_underlying(bank)};
+    }
+    [[nodiscard]] static constexpr AreaAction Desert(u32 area, Cell pos, u8 sky_phase, u16 water,
+                                                     u32 fatigue_hits) noexcept {
+        return {.kind = Kind::DesertTick,
+                .area_id = area,
+                .cell = pos,
+                .param_a = sky_phase,
+                .param_b = water,
+                .signed_a = static_cast<i32>(fatigue_hits)};
+    }
+    [[nodiscard]] static constexpr AreaAction Oasis(u32 area, u16 water) noexcept {
+        return {.kind = Kind::OasisRefill, .area_id = area, .param_a = water};
+    }
+    [[nodiscard]] static constexpr AreaAction Battle(u32 area, u32 encounter_id) noexcept {
+        return {.kind = Kind::StartBattle, .area_id = area, .param_a = encounter_id};
+    }
+    [[nodiscard]] static constexpr AreaAction Sfx(u32 area, u32 sfx_id) noexcept {
+        return {.kind = Kind::PlaySfx, .area_id = area, .param_a = sfx_id};
+    }
 };
 
 struct AreaScriptContext {
@@ -209,6 +286,9 @@ struct AreaScriptContext {
     const AreaProgram* program = nullptr;
     std::vector<u32> triggered_events{};
     AreaPuzzleState puzzle{};
+    std::vector<AreaAction> actions{};
+
+    void EmitAction(AreaAction action) { actions.push_back(action); }
 };
 
 // Default area lifecycle hooks (inherited automatically by AreaProgram).
@@ -304,7 +384,7 @@ struct DesertStarCompass {
 };
 
 // Shared area lifecycle helpers.
-void ApplyCameraRail(AreaScriptContext& ctx, const AreaCameraRail& rail) noexcept;
+void ApplyCameraRail(AreaScriptContext& ctx, const AreaCameraRail& rail);
 void SetCellPalette(AreaScriptContext& ctx, u16 cell_x, u16 cell_y, u16 palette_id);
 void EmitWallTrail(AreaScriptContext& ctx, i32 cell_x, i32 cell_y);
 

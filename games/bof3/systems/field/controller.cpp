@@ -42,6 +42,7 @@ struct LeaderIntentContext {
 
 struct RetailWalkContext {
     const FieldMap* area = nullptr;
+    Span<const DynamicBlocker> dynamic_blockers{};
     i32 target_cx = 0;
     i32 target_cz = 0;
     i32 actor_height = 0;
@@ -49,10 +50,31 @@ struct RetailWalkContext {
     bool has_exit = false;
 };
 
-[[nodiscard]] bool HasBlockingPlacementAtCell(const FieldMap* area, i32 cx, i32 cz) noexcept {
+[[nodiscard]] bool HasDynamicOverride(Span<const DynamicBlocker> dynamic_blockers, u32 placement_id) noexcept {
+    if (placement_id == 0u) return false;
+    return std::ranges::any_of(
+        dynamic_blockers, [placement_id](const DynamicBlocker& b) noexcept { return b.placement_id == placement_id; });
+}
+
+[[nodiscard]] bool HasBlockingPlacementAtCell(const FieldMap* area, Span<const DynamicBlocker> dynamic_blockers, i32 cx,
+                                              i32 cz) noexcept {
+    for (const auto& b : dynamic_blockers) {
+        if (!b.active) continue;
+        if (::core::math::FloorI32(b.position.x) == cx && ::core::math::FloorI32(b.position.y) == cz) return true;
+    }
     if (area == nullptr) return false;
-    return std::ranges::any_of(area->placements, [cx, cz](const Placement& p) noexcept {
+    return std::ranges::any_of(area->placements, [&](const Placement& p) noexcept {
         if (!p.blocks_walk) return false;
+        if (HasDynamicOverride(dynamic_blockers, p.id)) return false;
+        if (p.half_extent.x > 0.5f || p.half_extent.y > 0.5f) {
+            const f32 min_x = p.position.x - p.half_extent.x;
+            const f32 max_x = p.position.x + p.half_extent.x;
+            const f32 min_z = p.position.y - p.half_extent.y;
+            const f32 max_z = p.position.y + p.half_extent.y;
+            const f32 cell_x = static_cast<f32>(cx) + 0.5f;
+            const f32 cell_z = static_cast<f32>(cz) + 0.5f;
+            return cell_x >= min_x && cell_x <= max_x && cell_z >= min_z && cell_z <= max_z;
+        }
         return ::core::math::FloorI32(p.position.x) == cx && ::core::math::FloorI32(p.position.y) == cz;
     });
 }
@@ -62,7 +84,7 @@ struct RetailWalkContext {
         .ctx = &walk_ctx,
         .probe = [](void* raw, u32, u32, bool) -> WalkStep::Hit {
             const auto* c = static_cast<const RetailWalkContext*>(raw);
-            return c != nullptr && HasBlockingPlacementAtCell(c->area, c->target_cx, c->target_cz)
+            return c != nullptr && HasBlockingPlacementAtCell(c->area, c->dynamic_blockers, c->target_cx, c->target_cz)
                        ? WalkStep::Hit::Blocked
                        : WalkStep::Hit::Clear;
         },
@@ -164,6 +186,7 @@ void FieldController::LoadAreaPrecise(const FieldMap& area, DVec3 spawn_pos, u8 
     m_switch_active = false;
     m_party_gather.Stop();
     m_personal_actions.Clear();
+    m_dynamic_blockers.clear();
     m_swirl.Reset();
     ResetFollowerTrail();
     m_camera.ClearZones();
@@ -180,6 +203,41 @@ void FieldController::LoadArea(const FieldMap& area, Vec3 spawn_pos, u8 facing) 
     LoadAreaPrecise(area,
                     DVec3{static_cast<f64>(spawn_pos.x), static_cast<f64>(spawn_pos.y), static_cast<f64>(spawn_pos.z)},
                     facing);
+}
+
+void FieldController::TeleportLeader(const FieldMap& area, Vec3 pos) {
+    const DVec3 precise =
+        m_precision.QuantizeDVec3(DVec3{static_cast<f64>(pos.x), static_cast<f64>(pos.y), static_cast<f64>(pos.z)});
+    m_party[0].position_precise = precise;
+    m_party[0].position = Vec3{static_cast<f32>(precise.x), static_cast<f32>(precise.y), static_cast<f32>(precise.z)};
+    if (area.width > 0u && area.height > 0u) {
+        if (m_precision.IsModernContinuous()) {
+            const f64 walk_y = SampleWalkmeshHeight(area, precise.x, precise.z, precise.y);
+            m_party[0].position_precise.y = walk_y;
+            m_party[0].position.y = static_cast<f32>(walk_y);
+            m_party[0].height_fixed = ::core::math::RoundI32(walk_y * static_cast<f64>(kTileHeightScale));
+        } else {
+            m_party[0].height_fixed = SampleCellHeightFixed(
+                area, ::core::math::FloorI32(m_party[0].position.x), ::core::math::FloorI32(m_party[0].position.z),
+                ::core::math::RoundI32(precise.y * static_cast<f64>(kTileHeightScale)));
+            m_party[0].position.y = static_cast<f32>(m_party[0].height_fixed) / static_cast<f32>(kTileHeightScale);
+            m_party[0].position_precise.y = static_cast<f64>(m_party[0].position.y);
+        }
+    } else {
+        m_party[0].height_fixed = ::core::math::RoundI32(precise.y * static_cast<f64>(kTileHeightScale));
+    }
+    for (usize i = 1u; i < m_party_count; ++i) {
+        m_party[i].position_precise = m_party[0].position_precise;
+        m_party[i].position = m_party[0].position;
+        m_party[i].height_fixed = m_party[0].height_fixed;
+    }
+    m_walk_ticks_remaining = 0u;
+    ResetFollowerTrail();
+    m_camera.SnapCut(m_party[0].position);
+}
+
+void FieldController::SetDynamicBlockers(Span<const DynamicBlocker> blockers) {
+    m_dynamic_blockers.assign(blockers.begin(), blockers.end());
 }
 
 void FieldController::SetParty(Span<const CharacterForm> forms) {
@@ -321,6 +379,7 @@ void FieldController::StepRetailMovement(const FieldMap& area, const FieldInput&
 
     RetailWalkContext walk_ctx{
         .area = &area,
+        .dynamic_blockers = m_dynamic_blockers,
         .target_cx = target_cx,
         .target_cz = target_cz,
         .actor_height = m_party[0].height_fixed,

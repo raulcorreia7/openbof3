@@ -55,6 +55,13 @@ struct BattleSelection {
         u8 surprise{};
         u8 action_lock{};
         bool preemptive_turn{};
+
+        // Some callers reserve trailing placeholders in their party buffer.
+        [[nodiscard]] usize EnemyBase() const noexcept {
+            usize end = party.size();
+            while (end > kPartySlots && !party[end - 1].present) --end;
+            return std::max<usize>(kPartySlots, end);
+        }
     };
 
     struct CommandMember {
@@ -73,73 +80,45 @@ struct BattleSelection {
     using MemberFn = CommandMember (*)(const State&, std::span<const u8>, usize, u8) noexcept;
 
     [[nodiscard]] static const Combatant* MemberAt(const State& state, u8 slot) noexcept {
-        return slot < kPartySlots && static_cast<usize>(slot) < state.party.size()
-                   ? &state.party[static_cast<usize>(slot)]
-                   : nullptr;
+        return slot < state.party.size() ? &state.party[static_cast<usize>(slot)] : nullptr;
     }
 
     [[nodiscard]] static const Combatant* EnemyAt(const State& state, u8 index) noexcept {
-        return index < kEnemySlots && static_cast<usize>(index) < state.enemies.size()
-                   ? &state.enemies[static_cast<usize>(index)]
-                   : nullptr;
+        return index < state.enemies.size() ? &state.enemies[static_cast<usize>(index)] : nullptr;
     }
 
     [[nodiscard]] static bool BlockedDefault(const State& state, u8 slot) noexcept {
-        if (slot < kPartySlots) {
+        if (slot < state.EnemyBase()) {
             const Combatant* member = MemberAt(state, slot);
             return !member || !member->present || (member->status & kStatusKo) != 0u;
         }
-        const Combatant* enemy = EnemyAt(state, static_cast<u8>(slot - kEnemyBase));
+        const Combatant* enemy = EnemyAt(state, static_cast<u8>(slot - state.EnemyBase()));
         return !enemy || !enemy->present || (enemy->status & kStatusKo) != 0u;
     }
 
-    [[nodiscard]] static u8 TargetNextDefault(const State& state, u8 start, const BattleSelection& rules) noexcept {
+    [[nodiscard]] static u8 Cycle(const State& state, u8 start, const BattleSelection& rules, bool reverse) noexcept {
         if (!rules.blocked) return kNone;
-        if (start < kPartySlots) {
-            for (u8 slot = start; slot < kPartySlots; ++slot) {
-                if (!rules.blocked(state, slot)) return slot;
-            }
-            for (u8 slot = 0; slot < start; ++slot) {
-                if (!rules.blocked(state, slot)) return slot;
-            }
-            return kNone;
-        }
-        if (start < kCombatants) {
-            for (u8 slot = start; slot < kCombatants; ++slot) {
-                if (!rules.blocked(state, slot)) return slot;
-            }
-        }
-        for (u8 slot = kEnemyBase; slot < start && slot < kCombatants; ++slot) {
-            if (!rules.blocked(state, slot)) return slot;
+        const usize base = state.EnemyBase();
+        const usize first = start < base ? 0u : base;
+        const usize end = std::min<usize>(kNone, start < base ? base : base + state.enemies.size());
+        if (first >= end) return kNone;
+        usize slot = start < end ? start : (reverse ? end - 1 : first);
+        for (usize i = first; i < end; ++i) {
+            if (!rules.blocked(state, static_cast<u8>(slot))) return static_cast<u8>(slot);
+            if (reverse)
+                slot = slot == first ? end - 1 : slot - 1;
+            else
+                slot = slot + 1 == end ? first : slot + 1;
         }
         return kNone;
     }
 
-    [[nodiscard]] static u8 TargetPrevDefault(const State& state, u8 slot, const BattleSelection& rules) noexcept {
-        if (!rules.blocked) return kNone;
-        if (slot < kPartySlots) {
-            for (i8 index = static_cast<i8>(slot); index >= 0; --index) {
-                const auto candidate = static_cast<u8>(index);
-                if (!rules.blocked(state, candidate)) return candidate;
-            }
-            const i8 wrap = static_cast<i8>(slot);
-            for (i8 index = static_cast<i8>(kPartySlots - 1u); wrap < index; --index) {
-                const auto candidate = static_cast<u8>(index);
-                if (!rules.blocked(state, candidate)) return candidate;
-            }
-            return kNone;
-        }
-        const u8 clamped = slot < kCombatants ? slot : static_cast<u8>(kCombatants - 1u);
-        for (i8 index = static_cast<i8>(clamped); index >= static_cast<i8>(kEnemyBase); --index) {
-            const auto candidate = static_cast<u8>(index);
-            if (!rules.blocked(state, candidate)) return candidate;
-        }
-        const i8 wrap = static_cast<i8>(clamped);
-        for (i8 index = static_cast<i8>(kCombatants - 1u); wrap < index; --index) {
-            const auto candidate = static_cast<u8>(index);
-            if (!rules.blocked(state, candidate)) return candidate;
-        }
-        return kNone;
+    [[nodiscard]] static u8 TargetNextDefault(const State& state, u8 start, const BattleSelection& rules) noexcept {
+        return Cycle(state, start, rules, false);
+    }
+
+    [[nodiscard]] static u8 TargetPrevDefault(const State& state, u8 start, const BattleSelection& rules) noexcept {
+        return Cycle(state, start, rules, true);
     }
 
     [[nodiscard]] static bool CombatantCanCommand(const State& state, const Combatant* combatant, u16 status_mask,
@@ -152,23 +131,23 @@ struct BattleSelection {
     }
 
     [[nodiscard]] static bool CanCommandDefault(const State& state, u8 slot) noexcept {
-        if (slot < kPartySlots) {
+        if (slot < state.EnemyBase()) {
             return CombatantCanCommand(state, MemberAt(state, slot), kPartyCommandBlocked, kCommandBlockingActions,
                                        kSurpriseParty);
         }
-        return CombatantCanCommand(state, EnemyAt(state, static_cast<u8>(slot - kEnemyBase)), kEnemyCommandBlocked,
-                                   kActionCharging, kSurpriseEnemy);
+        return CombatantCanCommand(state, EnemyAt(state, static_cast<u8>(slot - state.EnemyBase())),
+                                   kEnemyCommandBlocked, kActionCharging, kSurpriseEnemy);
     }
 
     [[nodiscard]] static bool CanActDefault(const State& state, u8 slot) noexcept {
-        if (slot < kPartySlots) {
+        if (slot < state.EnemyBase()) {
             const Combatant* member = MemberAt(state, slot);
             if (!member || !member->present) return false;
             if ((member->status & kPartyActBlocked) != 0u) return false;
             if (state.action_lock != 0u && (member->action_flags & kActionSuppressionExempt) == 0u) return false;
             return state.surprise != kSurpriseParty && state.surprise != kSurpriseBoth;
         }
-        const Combatant* enemy = EnemyAt(state, static_cast<u8>(slot - kEnemyBase));
+        const Combatant* enemy = EnemyAt(state, static_cast<u8>(slot - state.EnemyBase()));
         if (!enemy || !enemy->present) return false;
         if ((enemy->status & kEnemyActBlocked) != 0u) return false;
         if (state.action_lock != 0u && (enemy->action_flags & kActionSuppressionExempt) == 0u) return false;
@@ -181,8 +160,7 @@ struct BattleSelection {
         if (!rules.can_command) return 0;
 
         usize count = 0;
-        const usize party_limit =
-            std::min<usize>(std::min<usize>(state.party.size(), order.size()), static_cast<usize>(kPartySlots));
+        const usize party_limit = std::min<usize>({state.EnemyBase(), state.party.size(), order.size(), kNone});
         for (usize i = 0; i < party_limit; ++i) {
             const auto slot = static_cast<u8>(i);
             const Combatant& member = state.party[i];
@@ -221,7 +199,7 @@ struct BattleSelection {
                 const u8 slot = order[index];
                 if (slot == kNone) continue;
                 current = slot;
-                if (slot >= kPartySlots || static_cast<usize>(slot) >= state.party.size()) continue;
+                if (slot >= state.party.size() || !state.party[slot].present) continue;
                 const Combatant& member = state.party[slot];
                 if ((member.status & kStatusConfused) != 0u) continue;
                 if ((member.action_flags & kCommandBlockingActions) != 0u) continue;

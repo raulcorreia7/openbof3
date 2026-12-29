@@ -68,4 +68,36 @@ SkillNoteTransferResult TransferSkillNote(CharacterProgression& from, CharacterP
     return out;
 }
 
+SkillNoteTransferResult DepositSkillToVault(CharacterProgression& from, std::vector<u32>& vault_skills, u32 skill_id,
+                                            u32& skill_ink_count, bool free_transfer) {
+    SkillNoteTransferResult out{.remaining_ink = skill_ink_count};
+    if (skill_id == 0u || (!free_transfer && skill_ink_count == 0u)) return out;
+    if (!from.HasAnySkill(skill_id)) return out;
+    if (std::ranges::find(vault_skills, skill_id) != vault_skills.end()) return out;
+
+    const bool is_enemy = from.HasEnemySkill(skill_id);
+    const bool removed = is_enemy ? from.RemoveEnemySkill(skill_id) : from.RemoveAbility(skill_id);
+    if (!removed) return out;
+
+    vault_skills.push_back(skill_id);
+    if (!free_transfer) --skill_ink_count;
+
+    out.transferred = true;
+    out.skill_id = skill_id;
+    out.remaining_ink = skill_ink_count;
+    out.was_enemy_skill = is_enemy;
+    return out;
+}
+
+bool WithdrawSkillFromVault(std::vector<u32>& vault_skills, CharacterProgression& to, u32 skill_id,
+                            bool as_enemy_skill) {
+    if (skill_id == 0u || to.HasAnySkill(skill_id)) return false;
+    const auto it = std::ranges::find(vault_skills, skill_id);
+    if (it == vault_skills.end()) return false;
+    const bool added = as_enemy_skill ? to.AddEnemySkill(skill_id) : to.AddAbility(skill_id);
+    if (!added) return false;
+    vault_skills.erase(it);
+    return true;
+}
+
 } // namespace bof3::party

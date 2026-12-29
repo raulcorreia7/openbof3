@@ -1,4 +1,7 @@
 #include <bof3/systems/party/equipment.hpp>
+#include <bof3/systems/party/inventory.hpp>
+
+#include <ankerl/unordered_dense.h>
 
 namespace bof3::party {
 namespace {
@@ -76,6 +79,19 @@ EquipStatBonus ComputeEquipTotals(const core::CatalogView& catalog, const Equipm
         }
     }
     return total;
+}
+
+u32 CountDistinctCarriedWeapons(const Inventory& inventory, const GameContent* content) noexcept {
+    if (content == nullptr) return 0u;
+    ankerl::unordered_dense::set<u32> distinct{};
+    for (const Item& item : content->items) {
+        if (item.category != kCategoryWeapon) continue;
+        const ::core::StrID key = MakeItemStackId(item.category, item.id);
+        if (StackCount(inventory, key) > 0 || StackCount(inventory, ::core::StrID(item.name)) > 0) {
+            distinct.insert(item.id);
+        }
+    }
+    return static_cast<u32>(distinct.size());
 }
 
 } // namespace bof3::party

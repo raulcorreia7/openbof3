@@ -74,8 +74,41 @@ struct DecodeBudget {
 
 // --- Symmetric SaveGame schema visitation (shared by OBWS binary & JSON codecs) ---
 
+// The first OBWS revision stored hours and catalog keys in retail-width integers.
+// JSON numbers are already independent of the on-disk binary width.
+struct BinReader;
+
+template <typename Legacy, typename Ar, typename T> void VisitWide(Ar& ar, const char* key, T& value) {
+    if constexpr (std::is_same_v<Ar, BinReader>) {
+        if (ar.version == 1u) {
+            Legacy old{};
+            ar.Field(key, old);
+            value = old;
+            return;
+        }
+    }
+    ar.Field(key, value);
+}
+
+template <typename Ar> void VisitIDs(Ar& ar, const char* key, std::vector<u32>& values) {
+    if constexpr (std::is_same_v<Ar, BinReader>) {
+        if (ar.version == 1u) {
+            std::vector<u16> old;
+            ar.Vec(key, old, sizeof(u16));
+            values.assign(old.begin(), old.end());
+            return;
+        }
+    }
+    ar.Vec(key, values, sizeof(u32));
+}
+
+template <typename Ar> bool IsLegacy(const Ar& ar) {
+    if constexpr (std::is_same_v<Ar, BinReader>) return ar.version == 1u;
+    return false;
+}
+
 template <typename Ar> void VisitFields(Ar& ar, PlayClock& c) {
-    ar.Field("hours", c.hours);
+    VisitWide<u8>(ar, "hours", c.hours);
     ar.Field("minutes", c.minutes);
     ar.Field("seconds", c.seconds);
     ar.Field("thirtieths", c.thirtieths);
@@ -85,6 +118,11 @@ template <typename Ar> void VisitFields(Ar& ar, GameRand& r) {
     ar.Field("retail_seed", r.retail_seed);
     ar.Field("sideband_seed", r.sideband_seed);
     ar.Field("rng_mode", r.rng_mode);
+    if (!IsLegacy(ar)) {
+        ar.Field("battle_mode", r.battle_mode);
+        ar.FixedArray("world_state", r.world_state);
+        ar.FixedArray("battle_state", r.battle_state);
+    }
 }
 
 template <typename Ar> void VisitFields(Ar& ar, Config& c) {
@@ -149,32 +187,33 @@ template <typename Ar> void VisitFields(Ar& ar, PartyMember& m) {
     ar.Field("willpower", m.willpower);
     ar.Field("status_mask", m.status_mask);
     ar.Field("fatigue", m.fatigue);
-    ar.Field("master_id", m.master_id);
-    ar.Field("master_level", m.master_level);
+    VisitWide<u8>(ar, "master_id", m.master_id);
+    VisitWide<u8>(ar, "master_level", m.master_level);
     ar.Field("master_special_reward_claimed", m.master_special_reward_claimed);
-    ar.Vec("equip_slots", m.equip_slots, sizeof(u16));
-    ar.Vec("learned_abilities", m.learned_abilities, sizeof(u16));
-    ar.Vec("learned_enemy_skills", m.learned_enemy_skills, sizeof(u16));
-    ar.Vec("spliced_genes", m.spliced_genes, sizeof(u16));
+    VisitIDs(ar, "equip_slots", m.equip_slots);
+    VisitIDs(ar, "learned_abilities", m.learned_abilities);
+    VisitIDs(ar, "learned_enemy_skills", m.learned_enemy_skills);
+    VisitIDs(ar, "spliced_genes", m.spliced_genes);
     ar.Field("dragon_transformed", m.dragon_transformed);
-    ar.Field("dragon_form_id", m.dragon_form_id);
+    VisitWide<u16>(ar, "dragon_form_id", m.dragon_form_id);
 }
 
 template <typename Ar> void VisitFields(Ar& ar, ItemStack& st) {
-    ar.Field("item_id", st.item_id);
-    ar.Field("category", st.category);
-    ar.Field("quantity", st.quantity);
+    VisitWide<u16>(ar, "item_id", st.item_id);
+    VisitWide<u8>(ar, "category", st.category);
+    VisitWide<i32>(ar, "quantity", st.quantity);
+    if (!IsLegacy(ar)) ar.Field("prototype_hash", st.prototype_hash);
 }
 
 template <typename Ar> void VisitFields(Ar& ar, Inventory& inv) {
     ar.Field("zenny", inv.zenny);
     ar.Vec("stacks", inv.stacks, kItemStackWireBytes);
-    ar.Vec("vital_items", inv.vital_items, sizeof(u16));
-    ar.Vec("ability_stock", inv.ability_stock, sizeof(u16));
+    VisitIDs(ar, "vital_items", inv.vital_items);
+    VisitIDs(ar, "ability_stock", inv.ability_stock);
 }
 
 template <typename Ar> void VisitFields(Ar& ar, FieldActor& a) {
-    ar.Field("actor_id", a.actor_id);
+    VisitWide<u16>(ar, "actor_id", a.actor_id);
     ar.Field("x_fixed", a.x_fixed);
     ar.Field("y_fixed", a.y_fixed);
     ar.Field("z_fixed", a.z_fixed);
@@ -185,7 +224,7 @@ template <typename Ar> void VisitFields(Ar& ar, FieldActor& a) {
 }
 
 template <typename Ar> void VisitFields(Ar& ar, FieldState& f) {
-    ar.Field("area_id", f.area_id);
+    VisitWide<u16>(ar, "area_id", f.area_id);
     ar.Field("area_slug", f.area_slug);
     ar.Field("player_x_fixed", f.player_x_fixed);
     ar.Field("player_y_fixed", f.player_y_fixed);
@@ -195,7 +234,7 @@ template <typename Ar> void VisitFields(Ar& ar, FieldState& f) {
     ar.Field("camera_angle_12bit", f.camera_angle_12bit);
     ar.Field("encounter_gauge", f.encounter_gauge);
     ar.Field("step_counter", f.step_counter);
-    ar.Field("return_area_id", f.return_area_id);
+    VisitWide<u16>(ar, "return_area_id", f.return_area_id);
     ar.Field("return_x_fixed", f.return_x_fixed);
     ar.Field("return_y_fixed", f.return_y_fixed);
     ar.Field("return_pending", f.return_pending);
@@ -203,7 +242,7 @@ template <typename Ar> void VisitFields(Ar& ar, FieldState& f) {
 }
 
 template <typename Ar> void VisitFields(Ar& ar, BattleEnemy& e) {
-    ar.Field("enemy_id", e.enemy_id);
+    VisitWide<u16>(ar, "enemy_id", e.enemy_id);
     ar.Field("name", e.name);
     ar.Field("hp", e.hp);
     ar.Field("max_hp", e.max_hp);
@@ -216,7 +255,7 @@ template <typename Ar> void VisitFields(Ar& ar, BattleEnemy& e) {
 
 template <typename Ar> void VisitFields(Ar& ar, BattleState& b) {
     ar.Field("in_battle", b.in_battle);
-    ar.Field("encounter_id", b.encounter_id);
+    VisitWide<u16>(ar, "encounter_id", b.encounter_id);
     ar.Field("turn_number", b.turn_number);
     ar.Field("phase", b.phase);
     ar.Field("active_actor_index", b.active_actor_index);
@@ -224,13 +263,13 @@ template <typename Ar> void VisitFields(Ar& ar, BattleState& b) {
     ar.Field("target_cursor", b.target_cursor);
     ar.Field("pending_exp", b.pending_exp);
     ar.Field("pending_zenny", b.pending_zenny);
-    ar.Vec("pending_drops", b.pending_drops, sizeof(u16));
+    VisitIDs(ar, "pending_drops", b.pending_drops);
     ar.Vec("turn_queue", b.turn_queue, sizeof(u8));
     ar.Vec("enemies", b.enemies, kBattleEnemyWireBytes);
 }
 
 template <typename Ar> void VisitFields(Ar& ar, ScriptVmState& vm) {
-    ar.Field("scenario_id", vm.scenario_id);
+    VisitWide<u16>(ar, "scenario_id", vm.scenario_id);
     ar.Field("scene_step", vm.scene_step);
     ar.Field("scene_substep", vm.scene_substep);
     ar.Field("scene_event_timer", vm.scene_event_timer);
@@ -258,6 +297,13 @@ template <typename Ar> void VisitFields(Ar& ar, SaveGame& g) {
     ar.Obj("field", g.field);
     ar.Obj("battle", g.battle);
     ar.Obj("vm", g.vm);
+    if (!IsLegacy(ar)) {
+        ar.Obj("celerity_timer", g.celerity_timer);
+        ar.Obj("bonebreak_timer", g.bonebreak_timer);
+        ar.Vec("flag_variables", g.flag_variables, sizeof(i32));
+        ar.Vec("retail_payload", g.retail_payload, sizeof(u8));
+        ar.Field("return_facing", g.return_facing);
+    }
 }
 
 // --- Binary archive adapters (wrapping bof3::serde::BinaryWriter / BinaryReader) ---
@@ -305,6 +351,7 @@ struct BinWriter {
 
 struct BinReader {
     serde::BinaryReader r;
+    u32 version;
     DecodeBudget budget{};
 
     [[nodiscard]] usize Remaining() const noexcept { return r.in.size() - r.pos; }
@@ -595,7 +642,7 @@ Expected<SaveGame, SaveError> DeserializeSaveGame(ByteSpan bytes) {
     const u32 expected_crc = ::core::LoadLe<u32>(bytes.data() + kHeaderCrcOffset);
 
     if (magic != kWorldSnapshotMagic) return std::unexpected(SaveError::InvalidMagic);
-    if (version != kWorldSnapshotVersion) return std::unexpected(SaveError::UnsupportedVersion);
+    if (version != 1u && version != kWorldSnapshotVersion) return std::unexpected(SaveError::UnsupportedVersion);
     if (static_cast<usize>(payload_len) != bytes.size() - kHeaderBytes) {
         return std::unexpected(SaveError::Truncated);
     }
@@ -603,7 +650,7 @@ Expected<SaveGame, SaveError> DeserializeSaveGame(ByteSpan bytes) {
     const ByteSpan payload = bytes.subspan(kHeaderBytes, payload_len);
     if (::core::Crc32(payload) != expected_crc) return std::unexpected(SaveError::ChecksumMismatch);
 
-    BinReader ar{serde::BinaryReader{payload}};
+    BinReader ar{serde::BinaryReader{payload}, version};
     SaveGame game{};
     VisitFields(ar, game);
     if (!ar.r.ok || ar.Remaining() != 0u) return std::unexpected(SaveError::Malformed);
@@ -634,7 +681,7 @@ Expected<SaveGame, SaveError> FromJSON(StrView json_text) {
     const auto* ver = root.find("version");
     const auto ver_num = ver != nullptr ? ver->AsU64() : std::nullopt;
     if (!ver_num) return std::unexpected(SaveError::Malformed);
-    if (*ver_num != kWorldSnapshotVersion) return std::unexpected(SaveError::UnsupportedVersion);
+    if (*ver_num != 1u && *ver_num != kWorldSnapshotVersion) return std::unexpected(SaveError::UnsupportedVersion);
 
     JsonReader ar{&root};
     SaveGame game{};

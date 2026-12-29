@@ -40,15 +40,13 @@ void TryLearnObservedEnemySkill(SceneHost& host, BattleScene& battle, BattlerId 
     if (caster_actor == nullptr || caster_actor->combatant.is_ally) return;
 
     u8 difficulty = 0u;
-    bool learnable = true;
+    bool learnable = false;
     if (const GameContent* content = host.Content()) {
         for (const auto& ab : content->abilities) {
             if (ab.id == ability_id) {
                 constexpr u32 kAbilityDifficultyShift = 4u;
                 difficulty = static_cast<u8>(ab.type >> kAbilityDifficultyShift);
-                if (ab.ability_flags != 0u) {
-                    learnable = (ab.ability_flags & battle::kAbilityTraitLearnableMask) != 0u;
-                }
+                learnable = (ab.ability_flags & battle::kAbilityTraitLearnableMask) != 0u;
                 break;
             }
         }
@@ -65,9 +63,9 @@ void TryLearnObservedEnemySkill(SceneHost& host, BattleScene& battle, BattlerId 
         }
     }
 
-    const auto picked = battle::CombatResolver::PickSkillLearner(battle.roster, caster, ability_id, difficulty,
-                                                                 learnable, kInvalidBattlerId, true, battle.allies,
-                                                                 already_known, host.BattleRng());
+    const auto picked = battle::CombatResolver::PickSkillLearner(
+        battle.roster, caster, ability_id, difficulty, learnable, caster_actor->command.target,
+        caster_actor->command.target_all, battle.allies, already_known, host.BattleRng());
     if (!picked.picked) return;
     const auto learned = battle::CombatResolver::LearnPendingSkills(battle.roster, battle.allies, ability_id, learnable,
                                                                     &host.Roster(), &already_known);
@@ -84,20 +82,14 @@ void TryLearnObservedEnemySkill(SceneHost& host, BattleScene& battle, BattlerId 
 void ApplyVictoryLevelUps(SceneHost& host, BattleScene& battle) {
     battle.level_ups.clear();
     battle.roster.SyncBackToParty(host.Roster());
-    const i64 total_xp = battle.end_state.rewards.total_xp;
-    if (total_xp <= 0) return;
-
-    usize living = 0u;
-    for (const BattlerId aid : battle.allies) {
-        if (IsAlive(battle.roster, aid)) ++living;
-    }
-    const i64 share = battle.end_state.rewards.xp_per_survivor > 0
-                          ? battle.end_state.rewards.xp_per_survivor
-                          : std::max<i64>(1, total_xp / static_cast<i64>(std::max<usize>(1u, living)));
+    const i64 share = battle.end_state.rewards.xp_per_survivor;
+    if (share <= 0) return;
     const party::GrowthService growth(&host.Masters());
     for (const BattlerId aid : battle.allies) {
         auto* actor = battle.roster.Find(aid);
-        if (actor == nullptr || !actor->vitals.Alive() || !actor->source_character.has_value()) continue;
+        if (actor == nullptr || !actor->vitals.Alive() || actor->flags.exp_excluded || actor->combatant.escaped ||
+            (actor->ailments.mask & kBattleStatusKo) || !actor->source_character.has_value())
+            continue;
         const CharacterId cid = *actor->source_character;
         auto* ch = host.Roster().Find(cid);
         if (ch == nullptr) continue;
@@ -125,59 +117,6 @@ void ApplyVictoryLevelUps(SceneHost& host, BattleScene& battle) {
                 .int_gain = std::max<i64>(0, ch->base.intelligence - prev_base.intelligence),
                 .unlocked_skills = {sum.unlocked_skills.begin(), sum.unlocked_skills.end()},
             });
-        }
-    }
-}
-
-void RevertSingleDragonActor(SceneHost& host, BattleScene& battle, BattlerId aid, battle::BattleActor& actor) {
-    if (actor.source_character.has_value()) {
-        if (auto* ch = host.Roster().Find(*actor.source_character)) {
-            (void)party::DragonCatalog::Revert(*ch);
-            actor.active_dragon = ch->active_dragon;
-            actor.base = ch->base;
-            actor.dirty_stats = true;
-            (void)battle.roster.RecomputeStats(aid);
-            return;
-        }
-    }
-    actor.active_dragon.saved_base.ApplyTo(actor.base);
-    actor.active_dragon.active = false;
-    actor.active_dragon.berserk = false;
-    actor.active_dragon.controlled = true;
-    actor.active_dragon.ap_per_turn = 0u;
-    actor.dirty_stats = true;
-    (void)battle.roster.RecomputeStats(aid);
-}
-
-void StepDragonUpkeep(SceneHost& host, BattleScene& battle) {
-    if (battle.dragon_ap_turns.size() < battle.allies.size()) {
-        battle.dragon_ap_turns.resize(battle.allies.size());
-    }
-    const i32 current_round = static_cast<i32>(battle.scheduler.RoundNumber());
-    for (usize i = 0u; i < battle.allies.size(); ++i) {
-        const BattlerId aid = battle.allies[i];
-        auto* actor = battle.roster.Find(aid);
-        if (actor == nullptr || !actor->active_dragon.active) continue;
-        auto& turn_state = battle.dragon_ap_turns[i];
-        if (turn_state.HasResolvedRound(current_round) ||
-            extras::IsDragonFormRevertedThisRound(turn_state, current_round)) {
-            continue;
-        }
-        const i64 base_upkeep = static_cast<i64>(actor->active_dragon.ap_per_turn);
-        const auto resolved =
-            extras::ResolveDragonApUpkeep(turn_state, current_round, actor->vitals.ap, base_upkeep, 0);
-        if (turn_state.phase == sim::scaling::DragonApTurnPhase::Reverted) {
-            RevertSingleDragonActor(host, battle, aid, *actor);
-            extras::NotifyDragonFormReverted(turn_state, current_round);
-            battle.banner = "Dragon form reverted!";
-            continue;
-        }
-        actor->vitals.ap = std::max<i64>(0, actor->vitals.ap - resolved.upkeep_cost);
-        if (actor->source_character.has_value()) {
-            if (auto* ch = host.Roster().Find(*actor->source_character)) {
-                ch->vitals.ap = actor->vitals.ap;
-                ch->active_dragon = actor->active_dragon;
-            }
         }
     }
 }
@@ -210,7 +149,6 @@ void ApplyBattleRoundRegen(SceneHost& host, BattleScene& battle) {
 void FinalizeBattleRound(SceneHost& host, BattleScene& battle, const battle::CombatOptions& combat_opts) {
     EmitHpDeltaPopups(battle.roster, battle.enemies, battle.round_prev_enemy_hp, false, battle);
     EmitHpDeltaPopups(battle.roster, battle.allies, battle.round_prev_party_hp, true, battle);
-    StepDragonUpkeep(host, battle);
     ApplyBattleRoundRegen(host, battle);
 
     battle.committed.clear();
@@ -220,12 +158,14 @@ void FinalizeBattleRound(SceneHost& host, BattleScene& battle, const battle::Com
     // Ending handlers read the parts after the final hit and round recovery.
     StepBossProgram(host, battle);
 
-    if (AllDead(battle.roster, battle.enemies) || battle.boss_ctx.retreat_triggered) {
+    if (AllDead(battle.roster, battle.enemies) || battle.boss_ctx.retreat_triggered ||
+        (battle.boss_ctx.battle_result & BossRules::kBattleResultVictory)) {
         if (const auto* bprog = host.Bosses().Find(battle.encounter_id);
             bprog != nullptr && bprog->on_ending != nullptr) {
             battle.ending_decision = bprog->on_ending(*bprog, battle.boss_ctx, BossRules::kBattleResultVictory,
                                                       static_cast<u8>(host.ScenarioState().script_vars[0]));
         }
+        GrantBossSkills(host, battle);
         battle.phase = BattlePhase::Victory;
         const bool enc_boss = host.Bosses().Find(battle.encounter_id) != nullptr;
         const std::vector<Enemy> reward_defs = extras::BuildScaledRewardDefs(
@@ -265,39 +205,9 @@ void FinalizeBattleRound(SceneHost& host, BattleScene& battle, const battle::Com
     }
 }
 
-void BeginNextScheduledTurn(SceneHost& host, BattleScene& battle) {
-    const auto queue = battle.scheduler.Queue();
-    const usize cursor = battle.scheduler.Cursor();
-    if (cursor >= queue.size()) return;
-    const auto& next = queue[cursor];
-    battle.exec_actor = next.actor;
-    battle.exec_kind = ActionKind::Attack;
-    battle.exec_target =
-        next.is_ally ? FirstLiving(battle.roster, battle.enemies) : FirstLiving(battle.roster, battle.allies);
-    u32 action_id = 0u;
-    for (const auto& [aid, ch] : battle.committed) {
-        if (aid == next.actor) {
-            battle.exec_kind = ch.kind;
-            if (ch.target.Valid()) battle.exec_target = ch.target;
-            action_id = ch.action_id;
-            break;
-        }
-    }
-    UpdateTurnActionBanner(host, battle, next, action_id);
-    battle.exec_turn_ticks = EffectiveTurnDuration(battle);
-    battle.execute_elapsed_ticks = 0u;
-    battle.execute_effects_triggered = false;
-    battle.active_magic.impact_fired = false;
-    battle.bmagic_ctx.impact_fired = false;
-    TriggerTurnActionEffects(host, battle,
-                             TurnActionEffectDesc{battle.exec_actor, battle.exec_target, battle.exec_kind, action_id});
-}
-
-bool ResolveBattleImpactTick(SceneHost& host, BattleScene& battle, battle::CombatOptions& combat_opts) {
-    host.Bus().FlushType<DamageDealt>();
-    std::vector<DamageDealt> turn_damage{};
-    const auto sub = host.Bus().Subscribe<DamageDealt>([&](const DamageDealt& ev) { turn_damage.push_back(ev); });
-    const auto turn = story::battle::BattleRound::Step({
+story::battle::BattleStepContext StepContext(SceneHost& host, BattleScene& battle,
+                                             const battle::CombatOptions& combat_opts) {
+    return {
         .roster = battle.roster,
         .content = host.Content(),
         .allies = battle.allies,
@@ -313,16 +223,70 @@ bool ResolveBattleImpactTick(SceneHost& host, BattleScene& battle, battle::Comba
         .inventory = &host.Inventory(),
         .bus = &host.Bus(),
         .enemy_defs = battle.enemy_defs,
-    });
+    };
+}
+
+void BeginNextScheduledTurn(SceneHost& host, BattleScene& battle, const battle::CombatOptions& opts,
+                            bool resume = false) {
+    const auto* scheduled = battle.scheduler.NextTurn();
+    if (!scheduled) return;
+    const auto& next = *scheduled;
+    if (!resume && next.extra_turn && next.is_ally && CanCommand(battle.roster, next.actor) && !battle.auto_battle) {
+        battle.phase = BattlePhase::ExCommand;
+        battle.active_actor_index =
+            static_cast<usize>(std::ranges::find(battle.allies, next.actor) - battle.allies.begin());
+        battle.committed.clear();
+        battle.ring.Reset();
+        battle.targeting_allies = false;
+        RefreshEnemyTargetPool(battle);
+        battle.banner = std::format("{} - EX Turn!", MemberDisplayName(battle.roster, next.actor));
+        return;
+    }
+    if (next.extra_turn && next.is_ally && battle.auto_battle) {
+        battle.committed.clear();
+        battle.committed.emplace_back(next.actor, CommandChoice{.kind = ActionKind::Attack,
+                                                                .target = FirstLiving(battle.roster, battle.enemies)});
+    }
+    auto choice = story::battle::BattleRound::ChooseTurn(StepContext(host, battle, opts));
+    battle.exec_actor = next.actor;
+    if (choice.kind != ActionKind::None) DispatchBossEvent(host, battle, story::boss::BossEvent::ActionStart, &choice);
+    battle.exec_kind = choice.kind;
+    battle.exec_target = choice.target;
+    const auto action_id = choice.action_id;
+    UpdateTurnActionBanner(host, battle, next, action_id);
+    battle.exec_turn_ticks = EffectiveTurnDuration(battle);
+    battle.execute_elapsed_ticks = 0u;
+    battle.execute_effects_triggered = false;
+    battle.active_magic.impact_fired = false;
+    battle.bmagic_ctx.impact_fired = false;
+    if (choice.kind != ActionKind::None)
+        TriggerTurnActionEffects(
+            host, battle, TurnActionEffectDesc{battle.exec_actor, battle.exec_target, battle.exec_kind, action_id});
+}
+
+bool ResolveBattleImpactTick(SceneHost& host, BattleScene& battle, battle::CombatOptions& combat_opts,
+                             const sdk::HostServiceTable* services) {
+    host.Bus().FlushType<DamageDealt>();
+    std::vector<DamageDealt> turn_damage{};
+    const auto sub = host.Bus().Subscribe<DamageDealt>([&](const DamageDealt& ev) { turn_damage.push_back(ev); });
+    const auto turn = story::battle::BattleRound::Step(StepContext(host, battle, combat_opts));
     host.Bus().FlushType<DamageDealt>();
     if (!turn_damage.empty()) {
-        EmitDamageEventPopups(turn_damage, battle.allies, battle.enemies, battle);
+        if (battle.boss_ctx.ryu_dragon_form && !battle.allies.empty() &&
+            std::ranges::any_of(turn_damage, [&](const DamageDealt& ev) {
+                return ev.defender == battle.allies.front() && !ev.missed && !ev.healed;
+            })) {
+            battle.boss_ctx.reprisal_pending = true;
+            battle.boss_ctx.target_selector = 0u;
+        }
+        EmitDamageEventPopups(services, turn_damage, battle.allies, battle.enemies, battle);
         SyncRoundPrevHp(battle.roster, battle.enemies, battle.round_prev_enemy_hp);
         SyncRoundPrevHp(battle.roster, battle.allies, battle.round_prev_party_hp);
     } else {
         EmitHpDeltaPopups(battle.roster, battle.enemies, battle.round_prev_enemy_hp, false, battle);
         EmitHpDeltaPopups(battle.roster, battle.allies, battle.round_prev_party_hp, true, battle);
     }
+    DispatchBossEvent(host, battle, story::boss::BossEvent::TurnEnd);
     if (turn.countered) {
         battle.banner = "Counter!";
         host.PlaySfxCue(sfx::kHit);
@@ -345,7 +309,8 @@ bool ResolveBattleImpactTick(SceneHost& host, BattleScene& battle, battle::Comba
         battle.banner = battle.scripted ? "Cannot escape!" : "Couldn't escape!";
         host.PlaySfxCue(sfx::kError);
     }
-    if (turn.victory || turn.defeat || turn.round_finished) {
+    if (turn.victory || turn.defeat || turn.round_finished || battle.boss_ctx.retreat_triggered ||
+        (battle.boss_ctx.battle_result & BossRules::kBattleResultVictory)) {
         FinalizeBattleRound(host, battle, combat_opts);
         return true;
     }
@@ -439,27 +404,57 @@ void ApplyEnemyActionTickets(const SceneHost& host, BattleScene& battle) {
     }
 }
 
-void StepExecuteBattlePhase(SceneHost& host, BattleScene& battle) {
-    const battle::TurnOrderOptions order_opts{};
+void StepExecuteBattlePhase(SceneHost& host, BattleScene& battle, const sdk::HostServiceTable* services) {
+    const auto fixes = host.EnhancedSettings().EffectiveFixes();
+    const battle::TurnOrderOptions order_opts{
+        .rng_mode = host.BattleRng().Mode(),
+        .fix_agility_ex_turn_tie = fixes.fix_agility_ex_turn_tie,
+        .fix_enemy_ex_turns = fixes.fix_enemy_ex_turns,
+        .separate_ex_round = true,
+    };
     battle::CombatOptions combat_opts{};
     combat_opts.vanilla_caps = host.ScalingState().vanilla_caps;
+    combat_opts.fixes = &fixes;
+    combat_opts.rng_mode = host.BattleRng().Mode();
+    combat_opts.catalog = &host.Catalog();
+    combat_opts.party_roster = &host.Roster();
+    combat_opts.dragon_catalog = &host.Dragons();
+    combat_opts.influence = &battle.roster.influence;
+    combat_opts.preemptive = battle.scheduler.Preemptive();
+    constexpr u32 kMidasStone = 7u;
+    combat_opts.midas_stone = std::ranges::any_of(battle.allies, [&](BattlerId id) {
+        const auto* actor = battle.roster.Find(id);
+        return actor && (actor->equipment.Get(party::EquipSlot::Acc1) == kMidasStone ||
+                         actor->equipment.Get(party::EquipSlot::Acc2) == kMidasStone);
+    });
     combat_opts.scaling = &host.ScalingState();
     combat_opts.party_avg_level = extras::ComputePartyAverageLevel(battle.roster, battle.allies);
 
     if (!battle.round_initialized) {
         SnapshotRoundHp(battle);
-        if (const auto* boss = host.Bosses().Find(battle.encounter_id); boss && boss->on_event) {
-            boss->on_event(*boss, battle.boss_ctx, story::boss::BossEvent::RestartEnd, 0u, 0u);
+        DispatchBossEvent(host, battle, story::boss::BossEvent::RestartEnd);
+        for (auto id : battle.allies) {
+            auto* actor = battle.roster.Find(id);
+            if (!actor || !actor->source_character) continue;
+            const auto* member = host.Roster().Find(*actor->source_character);
+            actor->flags.can_counter = member && member->progression.HasAnySkill(battle::kAbilityCounter);
         }
         ApplyEnemyActionTickets(host, battle);
         story::battle::BattleRound::Begin(battle.roster, battle.allies, battle.enemies, battle.committed, order_opts,
                                           battle.scheduler, host.BattleRng());
         battle.round_initialized = true;
-        if (!battle.scheduler.HasRemainingTurns()) {
+        if (battle.boss_ctx.inserted_first_turn && battle.boss_ctx.inserted_turn_slot < battle.allies.size()) {
+            battle.scheduler.Prioritize(battle.allies[battle.boss_ctx.inserted_turn_slot]);
+            battle.boss_ctx.inserted_first_turn = false;
+        }
+        if (!battle.scheduler.NextTurn()) {
+            (void)story::battle::BattleRound::Step(StepContext(host, battle, combat_opts));
             FinalizeBattleRound(host, battle, combat_opts);
             return;
         }
-        BeginNextScheduledTurn(host, battle);
+        BeginNextScheduledTurn(host, battle, combat_opts);
+    } else if (!battle.exec_actor.Valid()) {
+        BeginNextScheduledTurn(host, battle, combat_opts, true);
     }
 
     ++battle.execute_elapsed_ticks;
@@ -476,7 +471,7 @@ void StepExecuteBattlePhase(SceneHost& host, BattleScene& battle) {
                         (!spell_active && battle.exec_turn_ticks <= EffectiveTurnDuration(battle) / 2u) || capped;
     if (!battle.execute_effects_triggered && impact) {
         battle.execute_effects_triggered = true;
-        if (ResolveBattleImpactTick(host, battle, combat_opts)) return;
+        if (ResolveBattleImpactTick(host, battle, combat_opts, services)) return;
     }
     if ((battle.exec_turn_ticks == 0u && !spell_active) || capped) {
         if (capped) {
@@ -485,8 +480,8 @@ void StepExecuteBattlePhase(SceneHost& host, BattleScene& battle) {
             battle.bmagic_ctx.finished = true;
             battle.active_magic.finished = true;
         }
-        if (battle.scheduler.HasRemainingTurns()) {
-            BeginNextScheduledTurn(host, battle);
+        if (battle.scheduler.NextTurn()) {
+            BeginNextScheduledTurn(host, battle, combat_opts);
         } else {
             FinalizeBattleRound(host, battle, combat_opts);
         }

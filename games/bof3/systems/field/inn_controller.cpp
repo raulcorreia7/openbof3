@@ -10,17 +10,27 @@
 
 namespace bof3::menu {
 namespace {
-constexpr usize kInnModeCount = 4u;
+constexpr usize kInnModeCount = 6u;
 } // namespace
 
 void InnController::Open(const InnOffer& offer) noexcept {
     m_offer = offer;
     m_mode = InnMode::Prompt;
     m_selected_yes = true;
+    m_save_prompt_yes = true;
+    m_save_slot = 1u;
+    m_save_port_index = 0u;
     m_last_outcome = InnOutcome::None;
     m_last_cost_paid = 0u;
     m_rest_ticks_remaining = 0u;
     m_status = "Would you like to rest for the night?";
+}
+
+void InnController::OpenSavePrompt() noexcept {
+    m_mode = InnMode::SavePrompt;
+    m_save_prompt_yes = true;
+    m_last_outcome = InnOutcome::None;
+    m_status = "Record your progress in the diary?";
 }
 
 void InnController::Close() noexcept {
@@ -127,9 +137,65 @@ InnOutcome InnController::Tick(u32 repeated, u32 pressed, party::PartyRoster& ro
         [](InnTickCtx& c) {
             auto& self = *c.self;
             if ((c.pressed & (sdk::kInputConfirm | sdk::kInputCancel)) != 0u) {
-                self.m_mode = InnMode::Closed;
+                if (self.m_offer.offer_save && self.m_last_outcome == InnOutcome::Rested) {
+                    self.m_save_prompt_yes = true;
+                    self.m_mode = InnMode::SavePrompt;
+                    self.m_status = "Record your progress in the diary?";
+                } else {
+                    self.m_mode = InnMode::Closed;
+                }
             }
             c.outcome = self.m_last_outcome;
+        },
+        [](InnTickCtx& c) {
+            auto& self = *c.self;
+            if ((c.repeated & (sdk::kInputUp | sdk::kInputDown | sdk::kInputLeft | sdk::kInputRight)) != 0u) {
+                self.m_save_prompt_yes = !self.m_save_prompt_yes;
+                c.outcome = InnOutcome::None;
+                return;
+            }
+            if ((c.pressed & sdk::kInputCancel) != 0u) {
+                self.m_mode = InnMode::Closed;
+                c.outcome = self.m_last_outcome;
+                return;
+            }
+            if ((c.pressed & sdk::kInputConfirm) != 0u) {
+                if (self.m_save_prompt_yes) {
+                    self.m_mode = InnMode::SaveSlot;
+                    self.m_status =
+                        std::format("Save to Slot {} (Port {})?", self.m_save_slot, self.m_save_port_index + 1u);
+                } else {
+                    self.m_mode = InnMode::Closed;
+                }
+            }
+            c.outcome = InnOutcome::None;
+        },
+        [](InnTickCtx& c) {
+            auto& self = *c.self;
+            if ((c.repeated & sdk::kInputUp) != 0u) {
+                self.m_save_slot = self.m_save_slot == 1u ? kSaveSlotCount : (self.m_save_slot - 1u);
+                self.m_status =
+                    std::format("Save to Slot {} (Port {})?", self.m_save_slot, self.m_save_port_index + 1u);
+            } else if ((c.repeated & sdk::kInputDown) != 0u) {
+                self.m_save_slot = self.m_save_slot >= kSaveSlotCount ? 1u : (self.m_save_slot + 1u);
+                self.m_status =
+                    std::format("Save to Slot {} (Port {})?", self.m_save_slot, self.m_save_port_index + 1u);
+            } else if ((c.pressed & (sdk::kInputLeft | sdk::kInputRight)) != 0u) {
+                self.m_save_port_index = self.m_save_port_index == 0u ? 1u : 0u;
+                self.m_status =
+                    std::format("Save to Slot {} (Port {})?", self.m_save_slot, self.m_save_port_index + 1u);
+            } else if ((c.pressed & sdk::kInputCancel) != 0u) {
+                self.m_mode = InnMode::SavePrompt;
+                self.m_status = "Record your progress in the diary?";
+            } else if ((c.pressed & sdk::kInputConfirm) != 0u) {
+                self.m_last_outcome = InnOutcome::SaveRequested;
+                self.m_mode = InnMode::Closed;
+                self.m_status =
+                    std::format("Saved to Slot {} (Port {}).", self.m_save_slot, self.m_save_port_index + 1u);
+                c.outcome = InnOutcome::SaveRequested;
+                return;
+            }
+            c.outcome = InnOutcome::None;
         },
     }};
     InnTickCtx ctx{

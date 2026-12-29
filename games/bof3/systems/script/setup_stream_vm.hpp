@@ -2,6 +2,7 @@
 
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/core/setup_script.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/types.hpp>
 
 #include <array>
@@ -9,16 +10,20 @@
 
 namespace bof3::script {
 
+using ::core::f32;
 using ::core::Span;
 using ::core::u16;
 using ::core::u32;
 using ::core::u8;
 using ::core::usize;
+using ::core::Vec2;
 inline constexpr usize kSetupTestCount = 17u;
 inline constexpr usize kSetupVarOpCount = 4u;
 inline constexpr usize kTotalSetupTests = kSetupTestCount + kSetupVarOpCount; // 21 retail tests/var-ops
 inline constexpr usize kSetupScriptVarCount = 4u;
 inline constexpr usize kSetupOpcodeGroupCount = 16u;
+inline constexpr usize kRetailDragonGeneCount = 18u;
+inline constexpr u32 kRetailDragonGeneMask = (1u << kRetailDragonGeneCount) - 1u;
 
 enum class SetupTestId : u8 {
     IsScenarioEqual = 0,
@@ -44,9 +49,52 @@ enum class SetupTestId : u8 {
     TestNever = 20,
 };
 
+// Retail AreaSetupType record families (high nibble 0x0..0xE of Area_RunSetupRecord).
+enum class SetupRecordKind : u8 {
+    Entity = 0x0u,
+    EntityNoRoute = 0x1u,
+    EntityAttached = 0x2u,
+    EntityVoiced = 0x3u,
+    EntityWithAction = 0x4u,
+    EntityAttachedFixedFlags = 0x5u,
+    EntityNoSceneRecord = 0x6u,
+    EntityBattleEntry = 0x7u,
+    EntityBlocker = 0x8u,
+    EntitySearchSpot = 0x9u,
+    EntityDefRow = 0xAu,
+    PartyDefRow = 0xBu,
+    ScrollRoute = 0xCu,
+    EntityCallback = 0xDu,
+    StagedActor = 0xEu,
+    Unknown = 0xFFu,
+};
+
 struct SetupRecord {
     u8 opcode = 0u;
     std::vector<u8> payload{};
+};
+
+struct DecodedSetupRecord {
+    SetupRecordKind kind = SetupRecordKind::Unknown;
+    u8 raw_opcode = 0u;
+    u8 direction = 0u;
+    u16 scene_record_id = 0u;
+    Vec2 position{0.0f, 0.0f};
+    u16 message_id = 0xFFFFu;
+    u8 callback_index = 0xFFu;
+    u8 route_id = 0u;
+    u8 search_flag_bit = 0xFFu;
+    u8 reward_item_id = 0u;
+    u8 reward_category = 0xFFu;
+    u8 search_param = 0u;
+    u8 actor_type = 0u;
+    u8 link_slot = 0u;
+    bool sets_message_id = false;
+    bool sets_callback = false;
+    bool blocks_walk = false;
+    bool semi_transparent = false;
+    bool has_position = false;
+    bool valid = false;
 };
 
 inline constexpr usize kSetupFlagTableSize = 256u;
@@ -66,11 +114,23 @@ struct SetupStreamState {
     std::array<bool, kSetupFlagTableSize> genes_found{};
 };
 
+// Unified 18-bit retail found_genes synchronization helpers (SetupTestId::IsGeneFound == 16).
+void SyncFoundGenesMaskToSetupState(u32 found_genes_mask, SetupStreamState& state) noexcept;
+[[nodiscard]] u32 ExtractFoundGenesMaskFromSetupState(const SetupStreamState& state) noexcept;
+[[nodiscard]] constexpr bool TestFoundGeneBit(u32 found_genes_mask, u32 gene_index) noexcept {
+    return gene_index < kRetailDragonGeneCount && ((found_genes_mask & (1u << gene_index)) != 0u);
+}
+[[nodiscard]] constexpr u32 SetFoundGeneBit(u32 found_genes_mask, u32 gene_index) noexcept {
+    return gene_index < kRetailDragonGeneCount ? ((found_genes_mask | (1u << gene_index)) & kRetailDragonGeneMask)
+                                               : (found_genes_mask & kRetailDragonGeneMask);
+}
+
 struct SetupStreamResult {
     usize records_executed = 0u;
     usize branches_evaluated = 0u;
     u8 final_scenario_id = 0u;
     std::vector<SetupRecord> records{};
+    std::vector<DecodedSetupRecord> decoded{};
 };
 
 enum class SetupHookDecision : u8 {
@@ -100,6 +160,7 @@ public:
 
     [[nodiscard]] static bool EvaluateTest(SetupTestId test_id, u8 arg, SetupStreamState& state) noexcept;
     [[nodiscard]] static bool EvaluateRawTest(u8 test_code, u8 arg, SetupStreamState& state) noexcept;
+    [[nodiscard]] static DecodedSetupRecord DecodeRecord(const SetupRecord& record) noexcept;
 
     [[nodiscard]] SetupStreamResult Execute(Span<const u8> stream, SetupStreamState& state) const;
 

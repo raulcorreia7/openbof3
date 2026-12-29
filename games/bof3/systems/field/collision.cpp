@@ -18,6 +18,10 @@ constexpr f64 kMoveEpsilon = 1e-9;
 constexpr f64 kMinPushDistance = 1e-8;
 constexpr u32 kWallResolvePasses = 2u;
 constexpr f32 kPhysicsHalfHeight = 0.9f;
+constexpr f32 kMinWarpHalfExtent = 0.5f;
+constexpr f32 kFallbackWarpTriggerDistSq = 0.64f;
+constexpr f32 kMinDynamicBlockerRadius = 0.25f;
+constexpr f64 kStaticBlockerMinHalf = 0.35;
 constexpr usize kCornerCount = 4u;
 constexpr f64 kOctantStepRad = std::numbers::pi_v<f64> / 4.0;
 constexpr f64 kTwoPiF64 = 2.0 * std::numbers::pi_v<f64>;
@@ -123,6 +127,49 @@ void ResolveCircleAgainstGrid(const FieldMap& area, DVec2& pos, f64 radius, cons
                 const f64 min_z = static_cast<f64>(cz);
                 PushCircleOutOfCell(pos, radius, min_x, min_x + 1.0, min_z, min_z + 1.0);
             }
+        }
+    }
+}
+
+void PushCircleOutOfCircle(DVec2& pos, f64 radius, DVec2 center, f64 other_radius) noexcept {
+    const f64 min_dist = radius + other_radius;
+    const f64 dx = pos.x - center.x;
+    const f64 dz = pos.y - center.y;
+    const f64 dist_sq = dx * dx + dz * dz;
+    if (dist_sq >= min_dist * min_dist) return;
+    if (dist_sq > kMinPushDistance * kMinPushDistance) {
+        const f64 dist = std::sqrt(dist_sq);
+        const f64 push = min_dist - dist;
+        pos.x += (dx / dist) * push;
+        pos.y += (dz / dist) * push;
+        return;
+    }
+    pos.x = center.x + min_dist;
+}
+
+[[nodiscard]] bool HasDynamicOverride(Span<const DynamicBlocker> dynamic_blockers, u32 placement_id) noexcept {
+    if (placement_id == 0u) return false;
+    return std::ranges::any_of(
+        dynamic_blockers, [placement_id](const DynamicBlocker& b) noexcept { return b.placement_id == placement_id; });
+}
+
+void ResolveCircleAgainstBlockers(const FieldMap& area, Span<const DynamicBlocker> dynamic_blockers, DVec2& pos,
+                                  f64 radius) noexcept {
+    for (u32 pass = 0u; pass < kWallResolvePasses; ++pass) {
+        for (const auto& b : dynamic_blockers) {
+            if (!b.active) continue;
+            const f64 b_rad = static_cast<f64>(std::max(kMinDynamicBlockerRadius, b.radius));
+            PushCircleOutOfCircle(pos, radius, DVec2{static_cast<f64>(b.position.x), static_cast<f64>(b.position.y)},
+                                  b_rad);
+        }
+        for (const auto& p : area.placements) {
+            if (!p.blocks_walk) continue;
+            if (HasDynamicOverride(dynamic_blockers, p.id)) continue;
+            const f64 hx = std::max(kStaticBlockerMinHalf, static_cast<f64>(p.half_extent.x));
+            const f64 hz = std::max(kStaticBlockerMinHalf, static_cast<f64>(p.half_extent.y));
+            const f64 cx = static_cast<f64>(p.position.x);
+            const f64 cz = static_cast<f64>(p.position.y);
+            PushCircleOutOfCell(pos, radius, cx - hx, cx + hx, cz - hz, cz + hz);
         }
     }
 }
@@ -327,10 +374,13 @@ void FieldController::StepContinuousMovement(const FieldMap& area, const FieldIn
         DVec2 next_xz{curr_xz.x + sub_delta.x, curr_xz.y + sub_delta.y};
         if (finite_grid) {
             ResolveCircleAgainstGrid(area, next_xz, kModernActorRadius, m_party[0], m_walk_step.rules.max_step);
+            ResolveCircleAgainstBlockers(area, m_dynamic_blockers, next_xz, kModernActorRadius);
             const f64 min_bound = kModernActorRadius;
             next_xz.x = std::clamp(next_xz.x, min_bound, std::max(min_bound, static_cast<f64>(area.width) - min_bound));
             next_xz.y =
                 std::clamp(next_xz.y, min_bound, std::max(min_bound, static_cast<f64>(area.height) - min_bound));
+        } else if (!m_dynamic_blockers.empty() || !area.placements.empty()) {
+            ResolveCircleAgainstBlockers(area, m_dynamic_blockers, next_xz, kModernActorRadius);
         }
         if (physics != nullptr) {
             const f64 sample_y = finite_grid
@@ -372,9 +422,31 @@ void FieldController::StepContinuousMovement(const FieldMap& area, const FieldIn
     }
 }
 
+bool FieldController::IsPointInWarpTrigger(Vec2 pos, const Placement& warp) noexcept {
+    if (warp.half_extent.x > 0.0f || warp.half_extent.y > 0.0f) {
+        const f32 hx = std::max(kMinWarpHalfExtent, warp.half_extent.x);
+        const f32 hz = std::max(kMinWarpHalfExtent, warp.half_extent.y);
+        return std::abs(pos.x - warp.position.x) <= hx && std::abs(pos.y - warp.position.y) <= hz;
+    }
+    const f32 dx = pos.x - warp.position.x;
+    const f32 dz = pos.y - warp.position.y;
+    return (dx * dx + dz * dz) <= kFallbackWarpTriggerDistSq;
+}
+
 bool FieldController::TryPushRock(const FieldMap& area, Vec2 rock_pos, u8 direction, i32 rock_z) const noexcept {
     RockMapContext ctx{.area = &area, .height = rock_z};
     const Vec2 dir = kFacingDirVec[direction & kFacingMask];
+    const i32 src_cx = ::core::math::FloorI32(rock_pos.x);
+    const i32 src_cz = ::core::math::FloorI32(rock_pos.y);
+    const i32 dst_cx = ::core::math::FloorI32(rock_pos.x + dir.x);
+    const i32 dst_cz = ::core::math::FloorI32(rock_pos.y + dir.y);
+    for (const auto& b : m_dynamic_blockers) {
+        if (!b.active) continue;
+        const i32 bx = ::core::math::FloorI32(b.position.x);
+        const i32 bz = ::core::math::FloorI32(b.position.y);
+        if (bx == src_cx && bz == src_cz) continue;
+        if (bx == dst_cx && bz == dst_cz) return false;
+    }
     const i32 fx = ::core::math::RoundI32(rock_pos.x * static_cast<f32>(RockCollision::kFixedOne));
     const i32 fy = ::core::math::RoundI32(rock_pos.y * static_cast<f32>(RockCollision::kFixedOne));
     const i32 step_x = ::core::math::RoundI32(dir.x * static_cast<f32>(RockCollision::kHalfFixed));

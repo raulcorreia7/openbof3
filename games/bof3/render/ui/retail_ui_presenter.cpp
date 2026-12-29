@@ -11,6 +11,21 @@ namespace {
 using detail::MakeScreenSprite;
 using detail::ToNorm;
 
+// Frame-scoped single-authority native UI gate matching UiScreenBit bits 0..11.
+struct NativeUiScreenGateState {
+    u32 replaced_screens_mask = 0u;
+    u32 active_screen_bit = 0u;
+    bool vanilla = false;
+};
+
+thread_local NativeUiScreenGateState g_native_ui_screen_gate{};
+
+[[nodiscard]] inline bool ActiveScreenSuppressed() noexcept {
+    const u32 bit = g_native_ui_screen_gate.active_screen_bit;
+    if (bit == 0u || g_native_ui_screen_gate.vanilla) return false;
+    return (g_native_ui_screen_gate.replaced_screens_mask & bit) != 0u;
+}
+
 constexpr f32 kCornerPx = 16.0f;
 constexpr f32 kEdgePx = 8.0f;
 constexpr f32 kSwatchPx = 16.0f;
@@ -72,7 +87,34 @@ void DrawNineSliceInterior(UiDrawBatch& out, const ViewportCanvas& canvas, Windo
 
 } // namespace
 
+void SetNativeUiReplacedScreens(u32 replaced_screens_mask, bool vanilla) noexcept {
+    g_native_ui_screen_gate.replaced_screens_mask = replaced_screens_mask;
+    g_native_ui_screen_gate.vanilla = vanilla;
+}
+
+void SetNativeUiActiveScreenBit(u32 screen_bit) noexcept {
+    g_native_ui_screen_gate.active_screen_bit = screen_bit;
+}
+
+u32 NativeUiReplacedScreensMask() noexcept {
+    return g_native_ui_screen_gate.replaced_screens_mask;
+}
+
+bool NativeUiVanillaMode() noexcept {
+    return g_native_ui_screen_gate.vanilla;
+}
+
+bool ShouldRenderNativeUiScreen(u32 replaced_screens_mask, u32 screen_bit, bool vanilla) noexcept {
+    return vanilla || ((replaced_screens_mask & screen_bit) == 0u);
+}
+
+bool ShouldRenderNativeUiScreen(u32 screen_bit) noexcept {
+    return ShouldRenderNativeUiScreen(g_native_ui_screen_gate.replaced_screens_mask, screen_bit,
+                                      g_native_ui_screen_gate.vanilla);
+}
+
 void RetailUiPresenter::DrawBackdrop(UiDrawBatch& out, WindowSkin skin, const ViewportCanvas& canvas, u32 layer) const {
+    if (ActiveScreenSuppressed()) return;
     const SkinPalette pal = LookupSkinPalette(skin);
     out.SetClearColor(pal.backdrop);
     const u64 tex = TextureId(UIArt::MenuBackdrop, skin.backdrop % kWindowBackdropCount);
@@ -99,6 +141,7 @@ void RetailUiPresenter::DrawBackdrop(UiDrawBatch& out, WindowSkin skin, const Vi
 
 void RetailUiPresenter::DrawWindow(UiDrawBatch& out, WindowSkin skin, const ViewportCanvas& canvas,
                                    ChromeRect logical_rect, u32 layer) const {
+    if (ActiveScreenSuppressed()) return;
     if (logical_rect.w <= 0.0f || logical_rect.h <= 0.0f) return;
     const NineSliceTextures tex = NineSlice(skin);
     DrawNineSliceInterior(out, canvas, skin, logical_rect, tex.window_swatch, TextureSize(UIArt::Window), layer);
@@ -150,6 +193,7 @@ void RetailUiPresenter::DrawWindow(UiDrawBatch& out, WindowSkin skin, const View
 
 void RetailUiPresenter::DrawHeaderBar(UiDrawBatch& out, WindowSkin skin, const ViewportCanvas& canvas, StrView prompt,
                                       u32 layer, u32 viewport_w, u32 viewport_h) const {
+    if (ActiveScreenSuppressed()) return;
     DrawWindow(out, skin, canvas, {kRetailMenuHeaderX, kRetailMenuHeaderY, kRetailMenuHeaderW, kRetailMenuHeaderH},
                layer);
     if (!prompt.empty()) {
@@ -162,6 +206,7 @@ void RetailUiPresenter::DrawHeaderBar(UiDrawBatch& out, WindowSkin skin, const V
 bool RetailUiPresenter::DrawPortrait(UiDrawBatch& out, const ViewportCanvas& canvas,
                                      const PortraitExpressionState& expr, f32 lx, f32 ly, f32 height_px, u32 tick,
                                      u32 layer) const {
+    if (ActiveScreenSuppressed()) return false;
     if (height_px <= 0.0f) return false;
     const u64 tex = PortraitTextureId(expr.actor);
     const usize actor_idx = std::min<usize>(static_cast<usize>(expr.actor), kPortraitActorCount - 1u);
@@ -210,6 +255,7 @@ void RetailUiPresenter::DrawGauge(UiDrawBatch& out, const ViewportCanvas& canvas
 void RetailUiPresenter::DrawTabs(UiDrawBatch& out, WindowSkin skin, const ViewportCanvas& canvas,
                                  ChromeRect logical_rect, Span<const StrView> titles, usize active_index, u32 layer,
                                  u32 viewport_w, u32 viewport_h) const {
+    if (ActiveScreenSuppressed()) return;
     if (titles.empty()) return;
     DrawWindow(out, skin, canvas, logical_rect, layer);
     const SkinPalette pal = LookupSkinPalette(skin);

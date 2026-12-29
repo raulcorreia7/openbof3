@@ -1,4 +1,5 @@
 #include <bof3/systems/core/dispatch_table.hpp>
+#include <bof3/systems/party/inventory.hpp>
 #include <bof3/systems/party/masters.hpp>
 #include <bof3/systems/party/party.hpp>
 
@@ -10,6 +11,21 @@ namespace bof3::party {
 namespace {
 
 using ::core::literals::operator""_id;
+
+constexpr u32 kWisdomFruitItemId = 15u;
+constexpr u32 kFlowerJewelItemId = 41u;
+constexpr u32 kDlonzoMinWeapons = 15u;
+constexpr u32 kFahlMinBattles = 30u;
+constexpr u32 kGiottoMinFishPoints = 2000u;
+constexpr u32 kEmitaiFeeZenny = 10000u;
+constexpr u32 kHachioFoodFullMask = 0x0Fu;
+constexpr u32 kLadonMinGenes = 18u;
+constexpr i32 kMaxElementalResistRank = 7;
+constexpr StrID kMasterSecondarySourceId = "master.secondary"_id;
+constexpr StrView kMasterModBagNamespace = "bof3";
+constexpr StrView kMasterAppliedResistPrefix = "master_res_";
+constexpr StrView kMasterSurpriseKey = "master_surprise";
+constexpr StrView kMasterReprisalKey = "master_reprisal";
 
 // Milestone ability IDs granted by Masters.
 constexpr u32 kAbilitySuperCombo = 3u;
@@ -67,9 +83,13 @@ struct MasterSeed {
     u32 special_reward_levels = 0u;
     std::array<MasterSecondaryMod, kMaxMasterSecondaryMods> secondary_mods{};
     u8 secondary_mod_count = 0u;
+    MasterPrerequisite prerequisite{};
+    u16 battle_encounter_id = 0u;
+    Opt<battle::FormationId> unlocked_formation{};
 };
 
-// Master stat growth deltas, skill milestones, and 3-level special rewards (sisyou/00/master.c).
+// Master stat growth deltas, skill milestones, secondary mods (vab_program_offsets.c),
+// prerequisites, battle encounters, and 3-level special rewards (sisyou/00/master.c).
 // Bais/Lang/Lee/Wynn have 0 skill milestones and grant 3-level special rewards.
 constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
     {MasterId::Bunyan,
@@ -81,7 +101,10 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::None,
      0u,
      {},
-     0u},
+     0u,
+     {MasterPrereqKind::None, 0u, 0u, "Visit Bunyan in Cedar Woods."},
+     0u,
+     {}},
     {MasterId::Mygas,
      "mygas",
      "Mygas",
@@ -91,7 +114,10 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::None,
      0u,
      {{{MasterModKind::SurpriseChance, 5}, {MasterModKind::Evasion, -2}}},
-     2u},
+     2u,
+     {MasterPrereqKind::DonateAllZenny, 0u, 0u, "Donate all current Zenny to Mygas."},
+     0u,
+     {}},
     {MasterId::Yggdrasil,
      "yggdrasil",
      "Yggdrasil",
@@ -101,7 +127,10 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::None,
      0u,
      {{{MasterModKind::FireResist, -1}}},
-     1u},
+     1u,
+     {MasterPrereqKind::GiveWisdomFruit, 1u, kWisdomFruitItemId, "Offer a Wisdom Fruit."},
+     0u,
+     {}},
     {MasterId::Dlonzo,
      "dlonzo",
      "D'lonzo",
@@ -111,7 +140,10 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::None,
      0u,
      {{{MasterModKind::SurpriseChance, 10}, {MasterModKind::Evasion, 5}, {MasterModKind::Accuracy, 5}}},
-     3u},
+     3u,
+     {MasterPrereqKind::DistinctWeaponsCount, kDlonzoMinWeapons, 0u, "Carry at least 15 different weapons."},
+     0u,
+     {}},
     {MasterId::Fahl,
      "fahl",
      "Fahl",
@@ -121,7 +153,10 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::None,
      0u,
      {{{MasterModKind::Evasion, -5}}},
-     1u},
+     1u,
+     {MasterPrereqKind::BattlesWithoutRest, kFahlMinBattles, 0u, "Fight 30 battles without resting."},
+     0u,
+     {}},
     {MasterId::Durandal,
      "durandal",
      "Durandal",
@@ -131,7 +166,10 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::None,
      0u,
      {},
-     0u},
+     0u,
+     {MasterPrereqKind::None, 0u, 0u, "Speak to Durandal at the Arena."},
+     0u,
+     {}},
     {MasterId::Giotto,
      "giotto",
      "Giotto",
@@ -141,7 +179,10 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::None,
      0u,
      {},
-     0u},
+     0u,
+     {MasterPrereqKind::FishingPoints, kGiottoMinFishPoints, 0u, "Earn at least 2,000 fishing points."},
+     0u,
+     {}},
     {MasterId::Hondara,
      "hondara",
      "Hondara",
@@ -151,7 +192,10 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::None,
      0u,
      {{{MasterModKind::HolyResist, 1}, {MasterModKind::DeathResist, 2}}},
-     2u},
+     2u,
+     {MasterPrereqKind::None, 0u, 0u, "Speak to Hondara in Urkan Tapa."},
+     0u,
+     {}},
     {MasterId::Emitai,
      "emitai",
      "Emitai",
@@ -161,7 +205,10 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::None,
      0u,
      {},
-     0u},
+     0u,
+     {MasterPrereqKind::PayZenny, kEmitaiFeeZenny, 0u, "Pay Emitai 10,000 Zenny."},
+     kMasterEmitaiEncounterId,
+     {}},
     {MasterId::Deis,
      "deis",
      "Deis",
@@ -175,7 +222,10 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::None,
      0u,
      {},
-     0u},
+     0u,
+     {MasterPrereqKind::AwakenDeis, 1u, 0u, "Awaken Deis in Angel Tower."},
+     0u,
+     {}},
     {MasterId::Hachio,
      "hachio",
      "Hachio",
@@ -185,7 +235,11 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::None,
      0u,
      {{{MasterModKind::CriticalChance, 3}}},
-     1u},
+     1u,
+     {MasterPrereqKind::DeliverFourFoods, kHachioFoodFullMask, 0u,
+      "Bring Beef Jerky, Martian Squid, Swallow Eye, and Angler."},
+     0u,
+     {}},
     // Bais, Lang, Lee, Wynn: 0 skill milestones; each grants a 3-level special reward.
     {MasterId::Bais,
      "bais",
@@ -196,7 +250,10 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::UnlockAttackFormation,
      kSpecialMasterRewardLevels,
      {},
-     0u},
+     0u,
+     {MasterPrereqKind::WinHideAndSeek, 1u, 0u, "Win Hide-and-Seek in Wyndia."},
+     0u,
+     battle::FormationId::Attack},
     {MasterId::Lang,
      "lang",
      "Lang",
@@ -206,7 +263,10 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::GrantCupidsLyre,
      kSpecialMasterRewardLevels,
      {},
-     0u},
+     0u,
+     {MasterPrereqKind::WinHideAndSeek, 1u, 0u, "Win Hide-and-Seek in Wyndia."},
+     0u,
+     {}},
     {MasterId::Lee,
      "lee",
      "Lee",
@@ -216,7 +276,10 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::UnlockChainFormation,
      kSpecialMasterRewardLevels,
      {},
-     0u},
+     0u,
+     {MasterPrereqKind::WinHideAndSeek, 1u, 0u, "Win Hide-and-Seek in Wyndia."},
+     0u,
+     battle::FormationId::Chain},
     {MasterId::Wynn,
      "wynn",
      "Wynn",
@@ -226,7 +289,10 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::UnlockRefugeFormation,
      kSpecialMasterRewardLevels,
      {},
-     0u},
+     0u,
+     {MasterPrereqKind::WinHideAndSeek, 1u, 0u, "Win Hide-and-Seek in Wyndia."},
+     0u,
+     battle::FormationId::Refuge},
     {MasterId::Ladon,
      "ladon",
      "Ladon",
@@ -236,7 +302,10 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::None,
      0u,
      {{{MasterModKind::FireResist, 3}, {MasterModKind::StatusResist, 1}, {MasterModKind::DeathResist, 1}}},
-     3u},
+     3u,
+     {MasterPrereqKind::CollectAllDragonGenes, kLadonMinGenes, 0u, "Collect all 18 Dragon Genes."},
+     0u,
+     {}},
     {MasterId::Meryleep,
      "meryleep",
      "Meryleep",
@@ -246,7 +315,10 @@ constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
      MasterSpecialRewardKind::None,
      0u,
      {{{MasterModKind::Evasion, 10}}},
-     1u},
+     1u,
+     {MasterPrereqKind::GiveFlowerJewel, 1u, kFlowerJewelItemId, "Offer a Flower Jewel."},
+     0u,
+     {}},
 }};
 
 std::array<MasterRecord, kMasterCount> BuildDefaultMasters() {
@@ -263,8 +335,36 @@ std::array<MasterRecord, kMasterCount> BuildDefaultMasters() {
         out[i].special_reward_levels = s.special_reward_levels;
         out[i].secondary_mods = s.secondary_mods;
         out[i].secondary_mod_count = s.secondary_mod_count;
+        out[i].prerequisite = s.prerequisite;
+        out[i].battle_encounter_id = s.battle_encounter_id;
+        out[i].unlocked_formation = s.unlocked_formation;
     }
     return out;
+}
+
+[[nodiscard]] i32 ResistIndexForMod(MasterModKind kind) noexcept {
+    switch (kind) {
+    case MasterModKind::FireResist:
+        return 0;
+    case MasterModKind::FrostResist:
+        return 1;
+    case MasterModKind::ElectricResist:
+        return 2;
+    case MasterModKind::EarthResist:
+        return 3;
+    case MasterModKind::WindResist:
+        return 4;
+    case MasterModKind::HolyResist:
+        return 5;
+    case MasterModKind::PsionicResist:
+        return 6;
+    case MasterModKind::StatusResist:
+        return 7;
+    case MasterModKind::DeathResist:
+        return 8;
+    default:
+        return -1;
+    }
 }
 
 void HydrateMilestones(MasterRecord& master, const sim::PrototypeRecord& rec) {
@@ -339,6 +439,193 @@ const MasterRecord* MasterRoster::FindBySlug(StrView slug) const noexcept {
     return it != m_records.end() ? it : nullptr;
 }
 
+MasterPrereqResult MasterRoster::CheckPrerequisite(MasterId id, const MasterEnrollContext& ctx) const noexcept {
+    const MasterPrerequisite& req = Get(id).prerequisite;
+    const auto has_item = [&](u32 item_id) noexcept {
+        return ctx.inventory != nullptr &&
+               StackCount(*ctx.inventory, MakeItemStackId(kCategoryConsumable, item_id)) > 0;
+    };
+    const i64 wallet = ctx.inventory != nullptr ? ctx.inventory->currency : ctx.zenny;
+    switch (req.kind) {
+    case MasterPrereqKind::None:
+        return {.satisfied = true, .reason = req.description};
+    case MasterPrereqKind::DonateAllZenny:
+        return {.satisfied = wallet >= 0, .reason = req.description};
+    case MasterPrereqKind::GiveWisdomFruit:
+        return {.satisfied = ctx.has_wisdom_fruit || has_item(req.item_id), .reason = req.description};
+    case MasterPrereqKind::DistinctWeaponsCount:
+        return {.satisfied = ctx.distinct_weapons >= req.threshold, .reason = req.description};
+    case MasterPrereqKind::BattlesWithoutRest:
+        return {.satisfied = ctx.battles_without_rest >= req.threshold, .reason = req.description};
+    case MasterPrereqKind::FishingPoints:
+        return {.satisfied = ctx.fishing_points >= req.threshold, .reason = req.description};
+    case MasterPrereqKind::PayZenny:
+        return {.satisfied = wallet >= static_cast<i64>(req.threshold), .reason = req.description};
+    case MasterPrereqKind::AwakenDeis:
+        return {.satisfied = ctx.deis_awakened, .reason = req.description};
+    case MasterPrereqKind::DeliverFourFoods:
+        return {.satisfied = (ctx.hachio_food_mask & req.threshold) == req.threshold, .reason = req.description};
+    case MasterPrereqKind::WinHideAndSeek:
+        return {.satisfied = ctx.hide_and_seek_won, .reason = req.description};
+    case MasterPrereqKind::CollectAllDragonGenes:
+        return {.satisfied = ctx.unlocked_genes >= req.threshold, .reason = req.description};
+    case MasterPrereqKind::GiveFlowerJewel:
+        return {.satisfied = ctx.has_flower_jewel || has_item(req.item_id), .reason = req.description};
+    }
+    return {.satisfied = false, .reason = req.description};
+}
+
+MasterPrereqResult MasterRoster::TryEnrollWithPrerequisite(PartyRoster& roster, CharacterId member, MasterId id,
+                                                           MasterEnrollContext& ctx) const {
+    const MasterPrereqResult check = CheckPrerequisite(id, ctx);
+    if (!check.satisfied) return check;
+    auto* ch = roster.Find(member);
+    if (ch == nullptr) return {.satisfied = false, .reason = "Invalid party member."};
+
+    const MasterPrerequisite& req = Get(id).prerequisite;
+    if (req.kind == MasterPrereqKind::DonateAllZenny) {
+        if (ctx.inventory != nullptr) ctx.inventory->currency = 0;
+        ctx.zenny = 0;
+    } else if (req.kind == MasterPrereqKind::PayZenny) {
+        const i64 fee = static_cast<i64>(req.threshold);
+        if (ctx.inventory != nullptr) ctx.inventory->currency -= fee;
+        ctx.zenny = std::max<i64>(0, ctx.zenny - fee);
+    } else if (req.kind == MasterPrereqKind::GiveWisdomFruit || req.kind == MasterPrereqKind::GiveFlowerJewel) {
+        if (ctx.inventory != nullptr) {
+            (void)RemoveStack(*ctx.inventory, MakeItemStackId(kCategoryConsumable, req.item_id), 1);
+        }
+        if (req.kind == MasterPrereqKind::GiveWisdomFruit) ctx.has_wisdom_fruit = false;
+        if (req.kind == MasterPrereqKind::GiveFlowerJewel) ctx.has_flower_jewel = false;
+    }
+
+    RemoveSecondaryMods(*ch);
+    Enroll(*ch, id);
+    ApplySecondaryMods(*ch);
+    return {.satisfied = true, .reason = "Apprenticeship accepted."};
+}
+
+MasterSecondarySummary MasterRoster::ComputeSecondaryModifiers(MasterId id) const noexcept {
+    MasterSecondarySummary out{};
+    const MasterRecord& rec = Get(id);
+    for (u8 i = 0u; i < rec.secondary_mod_count; ++i) {
+        const auto& mod = rec.secondary_mods[i];
+        const i32 res_idx = ResistIndexForMod(mod.kind);
+        if (res_idx >= 0 && static_cast<usize>(res_idx) < ElementalAffinity::kElementCount) {
+            out.resist_deltas[static_cast<usize>(res_idx)] += mod.delta;
+            continue;
+        }
+        switch (mod.kind) {
+        case MasterModKind::SurpriseChance:
+            out.surprise_chance += mod.delta;
+            break;
+        case MasterModKind::ReprisalChance:
+            out.reprisal_chance += mod.delta;
+            break;
+        case MasterModKind::CriticalChance:
+            out.critical_chance += mod.delta;
+            break;
+        case MasterModKind::Evasion:
+            out.evasion += mod.delta;
+            break;
+        case MasterModKind::Accuracy:
+            out.accuracy += mod.delta;
+            break;
+        default:
+            break;
+        }
+    }
+    return out;
+}
+
+MasterSecondarySummary MasterRoster::ComputeSecondaryModifiers(const Character& member) const noexcept {
+    if (!member.apprenticeship.current_master.has_value()) return {};
+    return ComputeSecondaryModifiers(*member.apprenticeship.current_master);
+}
+
+void MasterRoster::RemoveSecondaryMods(Character& member) noexcept {
+    (void)DetachModifiersBySource(member, kMasterSecondarySourceId);
+    for (usize idx = 0u; idx < ElementalAffinity::kElementCount; ++idx) {
+        const Str key = Str{kMasterAppliedResistPrefix} + std::to_string(idx);
+        if (const auto* val = member.mod_data.Find(kMasterModBagNamespace, key)) {
+            if (const auto* prev = std::get_if<i64>(val)) {
+                const i32 restored =
+                    std::clamp(static_cast<i32>(member.affinity.resistance[idx]) - static_cast<i32>(*prev), 0,
+                               kMaxElementalResistRank);
+                member.affinity.resistance[idx] = static_cast<u8>(restored);
+            }
+            (void)member.mod_data.Erase(kMasterModBagNamespace, key);
+        }
+    }
+    (void)member.mod_data.Erase(kMasterModBagNamespace, kMasterSurpriseKey);
+    (void)member.mod_data.Erase(kMasterModBagNamespace, kMasterReprisalKey);
+}
+
+void MasterRoster::ApplySecondaryMods(Character& member) const {
+    RemoveSecondaryMods(member);
+    if (!member.apprenticeship.current_master.has_value()) return;
+    const MasterSecondarySummary sum = ComputeSecondaryModifiers(*member.apprenticeship.current_master);
+    const auto add_stat = [&](StatKind stat, i32 delta) {
+        if (delta == 0) return;
+        AttachModifier(member, StatModifier{
+                                   .source_id = kMasterSecondarySourceId,
+                                   .stat = stat,
+                                   .op = ModifierOp::Flat,
+                                   .value = static_cast<f64>(delta),
+                               });
+    };
+    add_stat(StatKind::CritRate, sum.critical_chance);
+    add_stat(StatKind::Evasion, sum.evasion);
+    add_stat(StatKind::Accuracy, sum.accuracy);
+    if (sum.surprise_chance != 0)
+        member.mod_data.SetInt(kMasterModBagNamespace, kMasterSurpriseKey, sum.surprise_chance);
+    if (sum.reprisal_chance != 0)
+        member.mod_data.SetInt(kMasterModBagNamespace, kMasterReprisalKey, sum.reprisal_chance);
+
+    for (usize idx = 0u; idx < ElementalAffinity::kElementCount; ++idx) {
+        if (sum.resist_deltas[idx] == 0) continue;
+        const i32 before = static_cast<i32>(member.affinity.resistance[idx]);
+        const i32 after = std::clamp(before + sum.resist_deltas[idx], 0, kMaxElementalResistRank);
+        const i32 applied = after - before;
+        member.affinity.resistance[idx] = static_cast<u8>(after);
+        if (applied != 0) {
+            const Str key = Str{kMasterAppliedResistPrefix} + std::to_string(idx);
+            member.mod_data.SetInt(kMasterModBagNamespace, key, applied);
+        }
+    }
+}
+
+bool MasterRoster::ClaimSpecialReward(MasterSpecialRewardKind reward, Inventory* inventory,
+                                      u8* unlocked_formations_mask) {
+    switch (reward) {
+    case MasterSpecialRewardKind::UnlockAttackFormation:
+        if (unlocked_formations_mask != nullptr) {
+            *unlocked_formations_mask |= static_cast<u8>(1u << static_cast<u8>(battle::FormationId::Attack));
+            return true;
+        }
+        return false;
+    case MasterSpecialRewardKind::GrantCupidsLyre:
+        if (inventory != nullptr) {
+            return AddStack(*inventory, MakeItemStackId(kCategoryAccessory, kCupidsLyreAccessoryId), 1) > 0;
+        }
+        return false;
+    case MasterSpecialRewardKind::UnlockChainFormation:
+        if (unlocked_formations_mask != nullptr) {
+            *unlocked_formations_mask |= static_cast<u8>(1u << static_cast<u8>(battle::FormationId::Chain));
+            return true;
+        }
+        return false;
+    case MasterSpecialRewardKind::UnlockRefugeFormation:
+        if (unlocked_formations_mask != nullptr) {
+            *unlocked_formations_mask |= static_cast<u8>(1u << static_cast<u8>(battle::FormationId::Refuge));
+            return true;
+        }
+        return false;
+    case MasterSpecialRewardKind::None:
+        break;
+    }
+    return false;
+}
+
 void MasterRoster::Enroll(MasterApprenticeship& app, MasterId id) noexcept {
     app.current_master = id;
     app.levels_under_master = 0u;
@@ -362,6 +649,7 @@ void MasterRoster::Quit(MasterApprenticeship& app) noexcept {
 }
 
 void MasterRoster::Quit(Character& member) noexcept {
+    RemoveSecondaryMods(member);
     Quit(member.apprenticeship);
 }
 

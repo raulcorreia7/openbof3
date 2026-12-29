@@ -83,6 +83,15 @@ public:
     [[nodiscard]] Span<const ScheduledTurn> ExRoundQueue() const noexcept { return m_ex_queue; }
     [[nodiscard]] bool HasExRound() const noexcept { return m_ex_cursor < m_ex_queue.size(); }
     [[nodiscard]] Opt<ScheduledTurn> PopNextExTurn(sim::EventBus* bus = nullptr) noexcept;
+    [[nodiscard]] const ScheduledTurn* NextTurn() const noexcept {
+        if (HasRemainingTurns()) return &m_queue[m_cursor];
+        return HasExRound() ? &m_ex_queue[m_ex_cursor] : nullptr;
+    }
+    void Prioritize(BattlerId actor) noexcept;
+    [[nodiscard]] bool Preemptive() const noexcept { return m_preemptive_pending || m_preemptive_round; }
+    [[nodiscard]] bool AmbushPending() const noexcept { return m_ambush_pending; }
+    [[nodiscard]] bool TurnPrepared() const noexcept { return m_prepared; }
+    void MarkPrepared() noexcept { m_prepared = true; }
     [[nodiscard]] usize Cursor() const noexcept { return m_cursor; }
     [[nodiscard]] u32 RoundNumber() const noexcept { return m_round_number; }
     [[nodiscard]] RoundPhase Phase() const noexcept { return m_phase; }
@@ -118,6 +127,8 @@ private:
     usize m_ex_cursor = 0u;
     u32 m_round_number = 0u;
     RoundPhase m_phase = RoundPhase::Intro;
+    bool m_prepared = false;
+    bool m_preemptive_round = false;
     bool m_preemptive_pending = false;
     bool m_ambush_pending = false;
 };

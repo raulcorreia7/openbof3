@@ -1,5 +1,6 @@
 #include <bof3/render/scene/world_map_render.hpp>
 #include <bof3/render/ui/widgets_render.hpp>
+#include <bof3/story/areas/area.hpp>
 
 #include "host_internal.hpp"
 #include "render_scratch.hpp"
@@ -159,6 +160,45 @@ void SceneHost::RenderWorldMapScene(const sdk::HostServiceTable* services, const
     } else if (sdk::SupportsRender(services) && services->render->draw_meshes != nullptr) {
         (void)services->render->draw_meshes(services->host, m_render_subhost->scratch.meshes.data(),
                                             m_render_subhost->scratch.meshes.size());
+    }
+
+    // 2D Desert of Death sky stars & water reserve HUD overlay.
+    if (wm.controller.IsDesertRegion()) {
+        m_render_subhost->scratch.ui_batch.Clear();
+        const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
+        const auto& nav = wm.controller.DesertNav();
+        const auto sky_phase = story::ClassifyDesertSky(nav.clock);
+        const auto compass = story::ComputeDesertCompass(nav);
+        constexpr f32 kPsxWidth = 320.0f;
+        constexpr f32 kPsxHeight = 240.0f;
+        constexpr f32 kStarNormW = 4.0f / kPsxWidth;
+        constexpr f32 kStarNormH = 4.0f / kPsxHeight;
+        auto draw_star_2d = [&](const story::DesertStarPoint& pt, sdk::ColorRGBA color) {
+            if (!pt.visible) return;
+            const f32 nx = std::clamp(static_cast<f32>(pt.screen_x) / kPsxWidth, 0.0f, 1.0f - kStarNormW);
+            const f32 ny = std::clamp(static_cast<f32>(pt.screen_y) / kPsxHeight, 0.0f, 1.0f - kStarNormH);
+            m_render_subhost->scratch.ui_batch.PushQuad({nx, ny, kStarNormW, kStarNormH}, color,
+                                                        ui::kDefaultWindowLayer + 3u);
+        };
+        if (sky_phase != story::DesertSkyPhase::Day) {
+            draw_star_2d(compass.north_star, {1.0f, 0.48f, 0.38f, 1.0f});
+            draw_star_2d(compass.evening_star, {1.0f, 0.92f, 0.72f, 1.0f});
+            draw_star_2d(compass.fake_star, {0.95f, 0.95f, 0.98f, 0.85f});
+            draw_star_2d(compass.oasis_glow, {0.42f, 0.65f, 1.0f, 0.95f});
+        }
+        const StrView phase_label = sky_phase == story::DesertSkyPhase::Night  ? "Night"
+                                    : sky_phase == story::DesertSkyPhase::Dawn ? "Dawn"
+                                    : sky_phase == story::DesertSkyPhase::Day  ? "Day"
+                                                                               : "Dusk";
+        m_render_subhost->ui_presenter.DrawWindow(m_render_subhost->scratch.ui_batch, ActiveWindowSkin(), canvas,
+                                                  kMinigameHudRect, ui::kDefaultWindowLayer);
+        const auto desert_line = FormatStack("Desert {}  Water:{}/{}  Cell:({},{})  Day:{}", phase_label, nav.water,
+                                             story::kDesert.initial_water, nav.cell_x, nav.cell_y, nav.days_elapsed);
+        (void)m_render_subhost->ui_presenter.DrawText(
+            m_render_subhost->scratch.ui_batch, canvas, kMinigameHudRect.x + kHudTextPaddingX,
+            kMinigameHudRect.y + kHudTextPaddingY, kCompactHudFontPx, desert_line.View(), kWhiteColor,
+            ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
+        MergeUiBatch(m_render_subhost->scratch.ui_batch, m_render_subhost->scratch);
     }
     Submit2DAndSprites(services, m_render_subhost->scratch, m_fade);
 }

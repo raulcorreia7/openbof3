@@ -1,4 +1,5 @@
 #include <bof3/assets/schema/content.hpp>
+#include <bof3/story/ids.hpp>
 #include <bof3/systems/battle/combat_resolver.hpp>
 #include <bof3/systems/core/catalog_view.hpp>
 #include <bof3/systems/core/flag_bank.hpp>
@@ -24,6 +25,7 @@
 #include <engine/core/vfs/source.hpp>
 #include <engine/core/zip/mount.hpp>
 #include <engine/core/zip/writer.hpp>
+#include <engine/platform/fs/writable_directory.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/runtime.hpp>
 
@@ -326,6 +328,169 @@ TEST_CASE("bof3_save: RetailSaveData, .mcr OBS1 round-trip, MemoryCardBrowser, a
            heavy_loss.truncated_slots == 2u));
 }
 
+TEST_CASE("Retail story IDs select the matching field, party and boss archives") {
+    using namespace bof3::story;
+    CHECK(Id(Area::DaunaMineWorker) == 2u);
+    CHECK(Id(Area::DaunaMineWhelp) == 24u);
+    CHECK(Id(Area::DaunaMineZombieDragon) == 108u);
+    CHECK(Id(Area::EndGameSave) == 199u);
+    CHECK(Id(PartyPreset::YoungRyuTeepoRei) == 0x034u);
+    CHECK(Id(PartyPreset::AdultCore) == 0x278u);
+    CHECK(Id(StoryFlag::ClearSaveComplete) == 146u);
+    constexpr std::array encounters{Encounter::GaryMogu,
+                                    Encounter::NueMountGlaus,
+                                    Encounter::NueCave,
+                                    Encounter::MinerEngineer,
+                                    Encounter::EngineerForeman,
+                                    Encounter::MinerForeman,
+                                    Encounter::WorkerOperator,
+                                    Encounter::Torast,
+                                    Encounter::Kassen,
+                                    Encounter::Galtel,
+                                    Encounter::Doksen,
+                                    Encounter::Amalgam,
+                                    Encounter::BalioSunderCapture,
+                                    Encounter::Rocky,
+                                    Encounter::Pooch,
+                                    Encounter::BalioSunderRescue,
+                                    Encounter::Mutant,
+                                    Encounter::ContestClaw,
+                                    Encounter::ContestCawer,
+                                    Encounter::ContestPatrio,
+                                    Encounter::ContestEmitai,
+                                    Encounter::ContestGarr,
+                                    Encounter::Bully,
+                                    Encounter::Stallion,
+                                    Encounter::BeydTraining1,
+                                    Encounter::BeydTraining2,
+                                    Encounter::BeydZigDuel,
+                                    Encounter::Gazer,
+                                    Encounter::Dolphin,
+                                    Encounter::Gisshan,
+                                    Encounter::GarrAngelTower,
+                                    Encounter::DragonZombie,
+                                    Encounter::Weretiger,
+                                    Encounter::Mikba,
+                                    Encounter::Gaist,
+                                    Encounter::Angler,
+                                    Encounter::Elder,
+                                    Encounter::Ammonite,
+                                    Encounter::Sample1,
+                                    Encounter::Sample2,
+                                    Encounter::Sample3,
+                                    Encounter::Sample4,
+                                    Encounter::Sample5,
+                                    Encounter::Sample6,
+                                    Encounter::Sample7,
+                                    Encounter::Sample8,
+                                    Encounter::Sample9,
+                                    Encounter::Sample10,
+                                    Encounter::Manmo,
+                                    Encounter::Chimera,
+                                    Encounter::Arwan,
+                                    Encounter::DragonLord,
+                                    Encounter::HugeSlug,
+                                    Encounter::Shroom,
+                                    Encounter::Myria};
+    static_assert(encounters.size() == 55u);
+    for (usize i = 0; i < encounters.size(); ++i) CHECK(Id(encounters[i]) == i + 1u);
+    CHECK(Encounter::Nue == Encounter::Boss003);
+    CHECK(Encounter::TeepoDragonLord == Encounter::Boss052);
+}
+
+TEST_CASE("Retail saves preserve every payload byte and map entry Y to the native ground Z") {
+    auto sd = MakeRetailSave(24u, 50u, 2u, 12u);
+    sd.entry_y = 0xFFFC8000u;
+    sd.scene_state[0] = 15u;
+    sd.scene_state[5] = 2u;
+    sd.fairy_jobs[59].progress_anchor = 0x12345678u;
+    sd.inventory_ids[2][83] = 11u;
+    sd.inventory_counts[2][83] = 5u;
+    sd.characters[6].character_id = 6u;
+    sd.characters[6].level = 15u;
+    sd.characters[6].abilities.attack[3] = 22u;
+    sd.pad_103C[3] = 0xA5u;
+    FinalizeRetailSaveData(sd);
+    const auto bytes = ByteSpan{reinterpret_cast<const byte*>(&sd), sizeof(sd)};
+    auto game = MemoryCardFormat::ImportPs1Block(bytes);
+    REQUIRE(game);
+    CHECK(game->field.player_y_fixed == 0);
+    CHECK(game->field.player_z_fixed == -229376);
+    CHECK(game->vm.scenario_id == 15u);
+    CHECK(game->vm.scene_substep == 2u);
+    const auto restored = Load(*Save(*game));
+    REQUIRE(restored);
+    CHECK(std::ranges::equal(*MemoryCardFormat::ExportRawPs1Block(*restored), bytes));
+    game->party.back().hp = 71;
+    sd.characters[6].hp = 71u;
+    game->field.player_y_fixed = 0x8000;
+    game->field.player_z_fixed = 0x158000;
+    sd.entry_y = 0x158000u;
+    FinalizeRetailSaveData(sd);
+    CHECK(std::ranges::equal(*MemoryCardFormat::ExportRawPs1Block(*game), bytes));
+}
+
+TEST_CASE("Native archives persist wide IDs, clocks, flag variables and uncatalogued inventory on disk") {
+    fixtures::TemporaryDirectory dir;
+    constexpr StrView path = "slots/slot65537.obsv";
+    const auto mount = platform::WritableDirectory::OpenRoot(dir.Path());
+    REQUIRE(mount);
+    SlotStorage slots;
+    slots.Bind(*mount);
+    CHECK(slots.ReadFile(path).error() == SaveError::SlotNotFound);
+    SaveGame game = MakeRichSave();
+    bof3::core::PlayClock::State clock{};
+    clock.play_clock.hours = u64{1} << 34u;
+    clock.celerity_timer.seconds = 8u;
+    clock.bonebreak_timer.minutes = 7u;
+    Flags flags;
+    flags.SetVar(5u, -18);
+    flags.Set(0x0F18u);
+    flags.Set(146u);
+    game.rng.world_state = {7u, 8u, 9u, 10u};
+    game.rng.battle_state = {11u, 12u, 13u, 14u};
+    CaptureFlagsAndClock(flags, clock, nullptr, game);
+    game.party[0].equip_slots[0] = 0x123456u;
+    game.party[0].learned_abilities = {0x12345u};
+    game.field.area_id = 0x23456u;
+    game.battle.encounter_id = 0x34567u;
+    game.vm.scenario_id = 0x45678u;
+    bof3::party::Inventory inv;
+    inv.vital_items = {4u, 0x10001u};
+    const i64 quantity = i64{1} << 37u;
+    REQUIRE(bof3::party::AddStack(inv, "mod.ore"_id, quantity) == quantity);
+    CaptureInventory(inv, nullptr, game);
+    REQUIRE(slots.WriteFile(path, game));
+    game.hero_name = "Rei";
+    REQUIRE(slots.WriteFile(path, game));
+    SlotStorage reopened;
+    reopened.Bind(*mount);
+    auto loaded = reopened.ReadFile(path);
+    REQUIRE(loaded);
+    CHECK(*loaded == game);
+    CHECK(*FromJSON(ToJSON(game)) == game);
+    bof3::core::PlayClock::State resumed{};
+    Flags restored;
+    RestoreFlagsAndClock(*loaded, restored, resumed);
+    CHECK(resumed == clock);
+    CHECK(restored.Var(5u) == -18);
+    CHECK(loaded->flags.scenario_rows[15][3] == 1u);
+    CHECK((loaded->flags.event_flags[18] & 4u) != 0u);
+    reopened.Resume(*loaded);
+    SaveGame next;
+    reopened.CaptureRetainedData(next);
+    RestoreFlagsAndClock(next, restored, resumed);
+    CHECK(restored.Test(0x0F18u));
+    CHECK(restored.Test(146u));
+    CHECK(next.inventory.ability_stock == game.inventory.ability_stock);
+    bof3::party::Inventory items;
+    RestoreInventory(*loaded, items);
+    CHECK(bof3::party::StackCount(items, "mod.ore"_id) == quantity);
+    CHECK(items.vital_items == inv.vital_items);
+    REQUIRE((*mount)->Replace(path, ByteSpan{}));
+    CHECK_FALSE(slots.ReadFile(path));
+}
+
 TEST_CASE("bof3_save: SaveGame OBWS/OBSV/JSON/MCR/RawPs1 round-trip, master reward, and negative bounds") {
     const SaveGame rich = MakeRichSave(true);
     const auto bin = SerializeSaveGame(rich);
@@ -341,6 +506,11 @@ TEST_CASE("bof3_save: SaveGame OBWS/OBSV/JSON/MCR/RawPs1 round-trip, master rewa
     io::MemorySaveSlotStore store{"player1"};
     REQUIRE(ArchiveFormat::SaveToSlot(store, "slot_main", arch, "Cedar Woods").has_value());
     CHECK(*ArchiveFormat::LoadFromSlot(store, "slot_main") == arch);
+    const auto legacy = FromJSON(R"({"version":1,"play_clock":{"hours":83},"party":[{"equip_slots":[32,65535]}]})");
+    REQUIRE(legacy);
+    REQUIRE(legacy->party.size() == 1u);
+    CHECK(legacy->party.front().equip_slots == std::vector<u32>{32u, 65535u});
+    CHECK(legacy->play_clock.hours == 83u);
     const Str js = ToJSON(arch);
     CHECK((js.find("\"hero_name\":\"Ryu\"") != Str::npos && *FromJSON(js) == arch));
     const auto obsv = Save(arch, Format::Archive);
@@ -353,8 +523,8 @@ TEST_CASE("bof3_save: SaveGame OBWS/OBSV/JSON/MCR/RawPs1 round-trip, master rewa
     CHECK((mcr->size() == kPs1MemCardSize && Load(*mcr)->inventory.zenny == 9876 && Load(*mcr)->party[0].level == 14u &&
            raw->size() == kRetailSaveBlockSize && Load(*raw)->field.area_id == 24u));
 
-    // v1 unification, master special reward persistence, and Audit #31 negative bounds.
-    CHECK((kWorldSnapshotVersion == 1u && kObsExtensionVersion == 1u));
+    // Master rewards survive both codecs. Reject unsupported revisions and malformed payloads.
+    CHECK((kWorldSnapshotVersion == 2u && kObsExtensionVersion == 1u));
     bof3::party::PartyRoster pr{};
     bof3::party::Inventory pi{};
     bof3::party::Character ryu{};
@@ -367,21 +537,21 @@ TEST_CASE("bof3_save: SaveGame OBWS/OBSV/JSON/MCR/RawPs1 round-trip, master rewa
     SaveGame mg{};
     CapturePartyRoster(pr, mg);
     const auto mbin = SerializeSaveGame(mg);
-    CHECK((::core::LoadLe<u32>(mbin.data() + 4u) == 1u &&
+    CHECK((::core::LoadLe<u32>(mbin.data() + 4u) == kWorldSnapshotVersion &&
            DeserializeSaveGame(mbin)->party[0].master_special_reward_claimed &&
            FromJSON(ToJSON(mg))->party[0].master_special_reward_claimed));
     bof3::party::PartyRoster rr{};
     bof3::party::Inventory ri{};
     RestorePartyRoster(*DeserializeSaveGame(mbin), rr, ri);
     CHECK(rr.Find(rr.active_members[0])->apprenticeship.special_reward_claimed);
-    for (u32 bad_v : {2u, 3u}) {
+    for (u32 bad_v : {0u, 3u}) {
         auto ov = mbin;
         ::core::StoreLe<u32>(ov.data() + 4u, bad_v);
         CHECK(DeserializeSaveGame(ov).error() == SaveError::UnsupportedVersion);
     }
     CHECK((FromJSON(R"({"format":"bof3_save_json","version":3})").error() == SaveError::UnsupportedVersion &&
            FromJSON(R"({"format":"bof3_save_json"})").error() == SaveError::Malformed &&
-           FromJSON(R"({"format":"bof3_save_json","version":1,"flags":{"extended_flags_size":999999999}})").error() ==
+           FromJSON(R"({"format":"bof3_save_json","version":1,"flags":{"extended_flags_size":1073741824}})").error() ==
                SaveError::Malformed &&
            FromJSON(Str(40u, '[') + Str(40u, ']')).error() == SaveError::Malformed));
     std::vector<byte> bad_pl(64u);
@@ -685,9 +855,9 @@ data.extend({
            EvaluateLuauRule(&rt.Rules(), "battle.enemy_stat"_id, 100.0).value == doctest::Approx(110.0)));
 
     SaveGame mod_save = pre_save;
-    mod_save.party[0].equip_slots[0] = static_cast<u16>(sblade);
-    mod_save.party[0].learned_abilities = {1u, static_cast<u16>(sflare), static_cast<u16>(lbeam)};
-    mod_save.inventory.stacks.push_back({.item_id = static_cast<u16>(mtonic), .category = 0u, .quantity = 2});
+    mod_save.party[0].equip_slots[0] = sblade;
+    mod_save.party[0].learned_abilities = {1u, sflare, lbeam};
+    mod_save.inventory.stacks.push_back({.item_id = mtonic, .category = 0u, .quantity = 2});
     const auto mod_bytes = SerializeSaveGame(mod_save);
 
     const std::array<sim::ModScriptSet, 1u> only_a{ReadZipScripts("pack_a", *pack_a)};

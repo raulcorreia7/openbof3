@@ -98,6 +98,13 @@ struct ActorScriptEvent {
         ClearCellPalette,
         WarpArea,
         RunTalkScript,
+        SnapParty,
+        MoveParty,
+        ShowBattlers,
+        OpenSaveBrowser,
+        StartBattle,
+        GrantGene,
+        SetFlag,
     };
 
     Kind kind = Kind::None;

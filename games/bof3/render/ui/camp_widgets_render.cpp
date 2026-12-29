@@ -16,9 +16,14 @@
 #include <array>
 
 namespace bof3::ui {
+
+[[nodiscard]] bool ShouldRenderNativeUiScreen(::core::u32 screen_bit) noexcept;
+
 namespace {
 
 using namespace ::core;
+
+constexpr u32 kUiScreenBitCampMenu = 1u << 2u;
 
 constexpr u8 kMaxWindowSkins = 8u;
 constexpr sdk::ColorRGBA kExpBarColor{0.92f, 0.78f, 0.30f, 1.0f};
@@ -355,6 +360,7 @@ void RenderCampTabBody(const CampRenderCtx& ctx, const menu::CampMenuBindings& b
 void RenderCampMenu(const menu::CampMenu& camp_menu, const RetailUiPresenter& presenter, UiDrawBatch& out,
                     const menu::CampMenuBindings& bindings, u32 tick, u32 play_seconds, u32 viewport_w,
                     u32 viewport_h) {
+    if (!ShouldRenderNativeUiScreen(kUiScreenBitCampMenu)) return;
     if (!camp_menu.IsOpen()) return;
 
     constexpr u8 kOrnateSkinOffset = 4u;

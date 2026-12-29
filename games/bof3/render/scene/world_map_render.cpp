@@ -1,4 +1,5 @@
 #include <bof3/render/scene/world_map_render.hpp>
+#include <bof3/story/areas/area.hpp>
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 #include <bof3/systems/field/camera.hpp>
 #include <bof3/systems/world/map_controller.hpp>
@@ -160,6 +161,7 @@ WorldMapRenderStats RenderWorldMap(const WorldMapController& controller, field::
 
     const auto nodes = controller.Nodes();
     for (usize i = 0u; i + 1u < nodes.size(); ++i) {
+        if (!nodes[i].discovered || !nodes[i + 1u].discovered) continue;
         const Vec2 a = nodes[i].position;
         const Vec2 b = nodes[i + 1u].position;
         for (usize step = 1u; step <= kRouteDotsPerEdge; ++step) {
@@ -173,7 +175,11 @@ WorldMapRenderStats RenderWorldMap(const WorldMapController& controller, field::
         }
     }
 
+    constexpr u8 kTeleporterPinR = 140u;
+    constexpr u8 kTeleporterPinG = 255u;
+    constexpr u8 kTeleporterPinB = 255u;
     for (const auto& node : nodes) {
+        if (!node.discovered) continue;
         const f32 y = controller.SampleFieldHeight(node.position) + kPinLift;
         u8 r = kLocPinR;
         u8 g = kLocPinG;
@@ -182,6 +188,10 @@ WorldMapRenderStats RenderWorldMap(const WorldMapController& controller, field::
             r = kFairyPinR;
             g = kFairyPinG;
             b = kFairyPinB;
+        } else if (node.is_teleporter) {
+            r = kTeleporterPinR;
+            g = kTeleporterPinG;
+            b = kTeleporterPinB;
         } else if (node.fishing_spot > 0u) {
             r = kFishPinR;
             g = kFishPinG;
@@ -202,10 +212,33 @@ WorldMapRenderStats RenderWorldMap(const WorldMapController& controller, field::
 
     if (controller.ActiveQuestionMark().active) {
         const f32 pulse = kPulseBase + kPulseAmp * std::sin(controller.PulsePhase());
+        u8 qr = kQuestionR;
+        u8 qg = kQuestionG;
+        u8 qb = kQuestionB;
+        if (controller.ActiveQuestionMark().kind == QuestionEventKind::Treasure) {
+            qr = 120u;
+            qg = 255u;
+            qb = 140u;
+        } else if (controller.ActiveQuestionMark().kind == QuestionEventKind::Merchant) {
+            qr = 120u;
+            qg = 210u;
+            qb = 255u;
+        } else if (controller.ActiveQuestionMark().kind == QuestionEventKind::RestSpot) {
+            qr = 180u;
+            qg = 255u;
+            qb = 220u;
+        }
         emitter.EmitSprt({pos.x, pos.y + kQuestionLift, pos.z}, {kQuestionSize * pulse, kQuestionSize * pulse},
-                         {0.0f, 0.0f}, {1.0f, 1.0f}, options.atlas_texture_id, kQuestionOtZ, kSpriteLayerQuestion,
-                         kQuestionR, kQuestionG, kQuestionB);
+                         {0.0f, 0.0f}, {1.0f, 1.0f}, options.atlas_texture_id, kQuestionOtZ, kSpriteLayerQuestion, qr,
+                         qg, qb);
         stats.question_mark_drawn = true;
+    }
+
+    if (controller.IsDesertRegion()) {
+        const usize before_prims = emitter.PrimitiveCount();
+        story::EmitDesertCompassOverlay(controller.DesertNav(), &emitter);
+        const usize after_prims = emitter.PrimitiveCount();
+        stats.sky_star_sprites = after_prims > before_prims ? (after_prims - before_prims) : 0u;
     }
 
     return stats;

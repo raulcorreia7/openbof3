@@ -10,7 +10,6 @@ namespace bof3::battle {
 
 inline constexpr usize kFormationCount = 6u;
 inline constexpr usize kClassicPartySlots = 3u;
-inline constexpr usize kMaxPartySlots = kClassicPartySlots;
 
 enum class BattleHudLayout : u8 {
     ClassicRow = 0,
