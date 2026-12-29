@@ -18,14 +18,69 @@ constexpr f32 kSelectedBobPx = 2.0f;
 constexpr f32 kUnselectedAlpha = 0.72f;
 constexpr usize kObserveCellIndex = 7u;
 constexpr usize kTacticalCellStart = 8u;
-constexpr sdk::ColorRGBA kBattleApLineColor{0.42f, 0.18f, 0.88f, 1.0f};
+// Okabe-Ito CVD-safe palette (#009E73 heal, #F0E442 crit, #56B4E9 AP).
+constexpr sdk::ColorRGBA kOkabeItoHealColor{0.0f, 158.0f / 255.0f, 115.0f / 255.0f, 1.0f};
+constexpr sdk::ColorRGBA kOkabeItoCritColor{240.0f / 255.0f, 228.0f / 255.0f, 66.0f / 255.0f, 1.0f};
+constexpr sdk::ColorRGBA kBattleApLineColor{86.0f / 255.0f, 180.0f / 255.0f, 233.0f / 255.0f, 1.0f};
+
+// SMPTE ST 2046-1 safe zones on 320x240 logical coordinates: 90% Title Safe (5% margin), 93% Action Safe (3.5%).
+constexpr f32 kLogicalCanvasW = 320.0f;
+constexpr f32 kLogicalCanvasH = 240.0f;
+constexpr f32 kTitleSafeMarginFrac = 0.05f;
+constexpr f32 kActionSafeMarginFrac = 0.035f;
+
+[[nodiscard]] constexpr ChromeRect ClampToSafeZone(ChromeRect rect, f32 margin_frac) noexcept {
+    const f32 min_x = kLogicalCanvasW * margin_frac;
+    const f32 min_y = kLogicalCanvasH * margin_frac;
+    const f32 max_x = kLogicalCanvasW - min_x;
+    const f32 max_y = kLogicalCanvasH - min_y;
+    const f32 safe_w = max_x - min_x;
+    const f32 safe_h = max_y - min_y;
+    rect.w = std::clamp(rect.w, 0.0f, safe_w);
+    rect.h = std::clamp(rect.h, 0.0f, safe_h);
+    rect.x = std::clamp(rect.x, min_x, max_x - rect.w);
+    rect.y = std::clamp(rect.y, min_y, max_y - rect.h);
+    return rect;
+}
+
+[[nodiscard]] constexpr ChromeRect ClampToTitleSafe(ChromeRect rect) noexcept {
+    return ClampToSafeZone(rect, kTitleSafeMarginFrac);
+}
+
+[[nodiscard]] constexpr ChromeRect ClampToActionSafe(ChromeRect rect) noexcept {
+    return ClampToSafeZone(rect, kActionSafeMarginFrac);
+}
+
+[[nodiscard]] constexpr ChromeRect ComputePartyCardRect(usize index, battle::BattleHudLayout layout, f32 card_w,
+                                                        f32 card_h, f32 card_gap) noexcept {
+    constexpr f32 kCardY = 202.0f;
+    constexpr f32 kCardStartX = 18.0f;
+    constexpr f32 kCardRightEdgeX = 302.0f;
+    constexpr usize kCardsPerRow = 3u;
+    if (layout == battle::BattleHudLayout::Guardian2Plus1) {
+        const f32 left_x = kCardStartX;
+        const f32 right_x = kCardRightEdgeX - card_w;
+        const f32 row_step = card_h + card_gap;
+        if (index == 0u) return ClampToTitleSafe({left_x, kCardY, card_w, card_h});
+        if (index == 1u) return ClampToTitleSafe({right_x, kCardY, card_w, card_h});
+        if (index == 2u) return ClampToTitleSafe({right_x, kCardY - row_step, card_w, card_h});
+        const bool right_side = (index % 2u == 0u);
+        const usize stack_row = (index - 1u) / 2u;
+        const f32 cx = right_side ? right_x : left_x;
+        const f32 cy = kCardY - static_cast<f32>(stack_row) * row_step;
+        return ClampToTitleSafe({cx, cy, card_w, card_h});
+    }
+    const usize row = index / kCardsPerRow;
+    const usize col = index % kCardsPerRow;
+    const f32 cx = kCardStartX + static_cast<f32>(col) * (card_w + card_gap);
+    const f32 cy = kCardY - static_cast<f32>(row) * (card_h + 2.0f);
+    return ClampToActionSafe({cx, cy, card_w, card_h});
+}
 
 void RenderBattlePopups(const RetailUiPresenter& presenter, UiDrawBatch& out, const ViewportCanvas& c,
                         const battle::BattleHudView& hud, u32 viewport_w, u32 viewport_h) {
     constexpr f32 kPopupFontPx = 11.0f;
     constexpr u32 kPopupLayerOffset = 3u;
-    constexpr sdk::ColorRGBA kHealColor{0.36f, 0.96f, 0.48f, 1.0f};
-    constexpr sdk::ColorRGBA kCritColor{1.0f, 0.88f, 0.28f, 1.0f};
     constexpr sdk::ColorRGBA kDmgColor{1.0f, 1.0f, 1.0f, 1.0f};
     constexpr usize kPopupTextCap = 32u;
     for (const auto& pop : hud.popups) {
@@ -35,10 +90,10 @@ void RenderBattlePopups(const RetailUiPresenter& presenter, UiDrawBatch& out, co
         if (!pop.miss) {
             if (pop.heal) {
                 text_buf = FormatStack<kPopupTextCap>("+{}", pop.amount);
-                col = kHealColor;
+                col = kOkabeItoHealColor;
             } else {
                 text_buf = FormatStack<kPopupTextCap>("{}", pop.amount);
-                if (pop.critical) col = kCritColor;
+                if (pop.critical) col = kOkabeItoCritColor;
             }
             text = text_buf.View();
         }
@@ -168,11 +223,9 @@ void RenderCommandRing(const battle::CommandRing& ring, const RetailUiPresenter&
 
 void RenderBattleHud(const RetailUiPresenter& presenter, UiDrawBatch& out, const battle::BattleHudView& hud,
                      WindowSkin skin, u32 tick, u32 viewport_w, u32 viewport_h) {
-    constexpr f32 kCardY = 202.0f;
     constexpr f32 kCardW = 92.0f;
     constexpr f32 kCardH = 24.0f;
     constexpr f32 kCardGap = 4.0f;
-    constexpr f32 kCardStartX = 18.0f;
     constexpr f32 kCardPadX = 5.0f;
     constexpr f32 kCardNameOffsetY = 3.0f;
     constexpr f32 kCardStatOffsetX = 50.0f;
@@ -192,16 +245,13 @@ void RenderBattleHud(const RetailUiPresenter& presenter, UiDrawBatch& out, const
         presenter.DrawHeaderBar(out, skin, c, hud.banner, kDefaultWindowLayer, viewport_w, viewport_h);
     }
 
-    constexpr usize kCardsPerRow = 3u;
-    constexpr f32 kCardRowStep = kCardH + 2.0f;
     const usize count = hud.party.size();
     for (usize i = 0u; i < count; ++i) {
         const auto& card = hud.party[i];
-        const usize row = i / kCardsPerRow;
-        const usize col = i % kCardsPerRow;
-        const f32 cx = kCardStartX + static_cast<f32>(col) * (kCardW + kCardGap);
-        const f32 cy = kCardY - static_cast<f32>(row) * kCardRowStep;
-        presenter.DrawWindow(out, skin, c, {cx, cy, kCardW, kCardH}, kDefaultWindowLayer);
+        const ChromeRect card_rect = ComputePartyCardRect(i, hud.layout, kCardW, kCardH, kCardGap);
+        const f32 cx = card_rect.x;
+        const f32 cy = card_rect.y;
+        presenter.DrawWindow(out, skin, c, card_rect, kDefaultWindowLayer);
 
         const bool ko = (card.hp <= 0);
         const sdk::ColorRGBA active_col = card.active_turn ? pal.accent : pal.text;

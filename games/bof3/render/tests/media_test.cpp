@@ -1,3 +1,4 @@
+#include <bof3/extras/studio_hd_reverb.hpp>
 #include <bof3/render/audio/media.hpp>
 #include <bof3/render/ui/fmv_stage.hpp>
 
@@ -9,6 +10,7 @@
 #include <doctest/doctest.h>
 #include <fixtures/test_helpers.hpp>
 #include <memory>
+#include <numbers>
 #include <thread>
 #include <vector>
 
@@ -723,5 +725,149 @@ TEST_CASE("bof3::audio rational VBlank clock, XA 7-phase FIR/ramp/decay, full SP
         REQUIRE(fmv.OpenSource(std::make_unique<io::MemorySource>(str_bytes)));
         CHECK(fmv.PresentedFrameCount() == 0u);
         CHECK(fmv.Tick(sim::HostInputConfirm) == FmvStatus::Skipped);
+    }
+}
+
+TEST_CASE("SPUSynth: StudioFloat32 mastering, 240 Hz StudioHd wet HPF, ducking, and Hardware16 0-LSB parity") {
+    using bof3::extras::StudioHdReverb;
+    using core::dsp::StereoLookaheadLimiter;
+
+    // 1. StudioHdReverb 240.00 Hz wet-only high-pass attenuates 60 Hz strongly while passing 1 kHz cleanly.
+    {
+        auto measure_wet_rms = [](f32 freq_hz) -> f32 {
+            StudioHdReverb rev{};
+            rev.Reset();
+            constexpr u32 kFrames = 4096u;
+            std::vector<i16> in_l(kFrames, 0);
+            std::vector<i16> in_r(kFrames, 0);
+            std::vector<i32> out_l(kFrames, 0);
+            std::vector<i32> out_r(kFrames, 0);
+            const f32 step = 2.0f * std::numbers::pi_v<f32> * freq_hz / StudioHdReverb::kSampleRateHz;
+            for (u32 i = 0u; i < kFrames; ++i) {
+                const i16 s = static_cast<i16>(std::round(std::sin(static_cast<f32>(i) * step) * 16000.0f));
+                in_l[i] = s;
+                in_r[i] = s;
+            }
+            rev.ProcessBlock(in_l.data(), in_r.data(), out_l.data(), out_r.data(), kFrames, 0x3FFFu, 0x3FFFu);
+            f64 energy = 0.0;
+            constexpr u32 kStart = 2048u;
+            for (u32 i = kStart; i < kFrames; ++i) {
+                const f64 v = static_cast<f64>(out_l[i]) / 32768.0;
+                energy += v * v;
+            }
+            return static_cast<f32>(std::sqrt(energy / static_cast<f64>(kFrames - kStart)));
+        };
+
+        const f32 rms_60 = measure_wet_rms(60.0f);
+        const f32 rms_1k = measure_wet_rms(1000.0f);
+        CHECK(rms_1k > 0.01f);
+        CHECK(rms_60 < rms_1k * 0.45f);
+    }
+
+    // 2. Hardware16 0-LSB exact parity with classic SPU output (even with ducking flag enabled or after quality
+    // toggle).
+    {
+        const auto blk = MakePulseBlock(0x10u, 0x02u);
+        SPUSynth classic;
+        SPUSynth hw16;
+        classic.UploadRam(kSampleRamAddr, std::as_bytes(std::span<const u8>{blk}));
+        hw16.UploadRam(kSampleRamAddr, std::as_bytes(std::span<const u8>{blk}));
+
+        // Exercise switching to StudioFloat32 and back to Hardware16 before rendering.
+        hw16.SetMixQuality(AudioMixQuality::StudioFloat32);
+        CHECK(hw16.MixQuality() == AudioMixQuality::StudioFloat32);
+        hw16.SetMixQuality(AudioMixQuality::Hardware16);
+        CHECK(hw16.MixQuality() == AudioMixQuality::Hardware16);
+        hw16.SetSfxDuckingEnabled(true);
+        CHECK(hw16.SfxDuckingEnabled());
+
+        const VoiceParams vp{kSampleRamAddr, kSampleRamAddr, 0x1000u, kFullVol, kFullVol, kFastAttack, kFastRelease};
+        classic.SetReverbPreset(ReverbPreset::Hall);
+        classic.SetReverbMasterEnable(true);
+        classic.SetVoiceReverb(kVoice0, true);
+        classic.KeyOn(kVoice0, vp);
+
+        hw16.SetReverbPreset(ReverbPreset::Hall);
+        hw16.SetReverbMasterEnable(true);
+        hw16.SetVoiceReverb(kVoice0, true);
+        hw16.KeyOn(kVoice0, vp);
+
+        std::vector<i16> classic_out(kTestRenderFrames * 2u, 0);
+        std::vector<i16> hw16_out(kTestRenderFrames * 2u, 0);
+        classic.RenderStereoI16(classic_out.data(), static_cast<u32>(kTestRenderFrames));
+        hw16.RenderStereoI16(hw16_out.data(), static_cast<u32>(kTestRenderFrames));
+        CHECK(hw16_out == classic_out);
+    }
+
+    // 3. StudioFloat32 -1.313 dBTP true-peak ceiling on hot multi-voice impulses.
+    {
+        const auto blk = MakePulseBlock(0x00u, 0x02u);
+        SPUSynth studio;
+        studio.UploadRam(kSampleRamAddr, std::as_bytes(std::span<const u8>{blk}));
+        studio.SetMixQuality(AudioMixQuality::StudioFloat32);
+        studio.SetMainVolume(0x7FFF, 0x7FFF);
+        const VoiceParams hot_vp{kSampleRamAddr, kSampleRamAddr, 0x1000u, 0x7FFF, 0x7FFF, kFastAttack, kFastRelease};
+        for (u32 v = 0u; v < 4u; ++v) studio.KeyOn(v, hot_vp);
+
+        std::vector<i16> pcm(kTestRenderFrames * 2u, 0);
+        studio.RenderStereoI16(pcm.data(), static_cast<u32>(kTestRenderFrames));
+        f32 max_tp = 0.0f;
+        for (usize i = 3u; i < kTestRenderFrames; ++i) {
+            const auto to_f = [](i16 s) noexcept { return static_cast<f32>(s) / 32768.0f; };
+            max_tp = std::max(
+                max_tp, StereoLookaheadLimiter::EstimateTruePeak4(to_f(pcm[(i - 3u) * 2u]), to_f(pcm[(i - 2u) * 2u]),
+                                                                  to_f(pcm[(i - 1u) * 2u]), to_f(pcm[i * 2u])));
+        }
+        CHECK(max_tp > 0.1f);
+        CHECK(max_tp <= 0.865f);
+    }
+
+    // 4. StudioFloat32 SFX impact ducking attenuates XA BGM during the 100 ms hold window.
+    {
+        const auto sfx_blk = MakePulseBlock(0x00u, 0x01u); // One-shot SFX impulse block.
+        // Build an AC 8-bit stereo XA sector (~1 kHz square wave) so it passes the 12 Hz master DC blocker cleanly.
+        auto xa_sec = MakeXa8BitConstantSector(true, false, 0x40u);
+        {
+            namespace xa = bof3::assets::codecs::xa;
+            for (usize g = 0u; g < xa::kSoundGroupsPerSector; ++g) {
+                const usize base = xa::kSubheaderBytes + g * xa::kSoundGroupBytes;
+                for (usize i = 0u; i < xa::kSamplesPerBlock; ++i) {
+                    const u8 val = ((i / 7u) % 2u == 0u) ? 0x40u : 0xC0u;
+                    for (usize u = 0u; u < xa::kBlocksPerGroup8Bit; ++u) xa_sec[base + 16u + i * 4u + u] = val;
+                }
+            }
+        }
+        const auto xa_span = std::as_bytes(std::span<const u8>{xa_sec});
+
+        auto render_with_ducking = [&](bool enable_ducking) -> f32 {
+            SPUSynth spu;
+            spu.UploadRam(kSampleRamAddr, std::as_bytes(std::span<const u8>{sfx_blk}));
+            spu.SetMixQuality(AudioMixQuality::StudioFloat32);
+            spu.SetSfxDuckingEnabled(enable_ducking);
+            spu.SetXaVolume(kFullVol, kFullVol);
+            for (u32 s = 0u; s < 6u; ++s) (void)spu.PushXaSector(xa_span);
+
+            const VoiceParams sfx_vp{kSampleRamAddr, kSampleRamAddr, 0x1000u,     0x7FFF,
+                                     0x7FFF,         kFastAttack,    kFastRelease};
+            spu.KeyOn(kVoice0, sfx_vp);
+
+            constexpr u32 kFrames = 4096u;
+            std::vector<i16> pcm(kFrames * 2u, 0);
+            spu.RenderStereoI16(pcm.data(), kFrames);
+            // Measure RMS in the hold window after the short one-shot SFX block finishes (frames 2000..3500).
+            f64 energy = 0.0;
+            constexpr u32 kWinStart = 2000u;
+            constexpr u32 kWinEnd = 3500u;
+            for (u32 i = kWinStart; i < kWinEnd; ++i) {
+                const f64 v = static_cast<f64>(pcm[static_cast<usize>(i) * 2u]) / 32768.0;
+                energy += v * v;
+            }
+            return static_cast<f32>(std::sqrt(energy / static_cast<f64>(kWinEnd - kWinStart)));
+        };
+
+        const f32 rms_unducked = render_with_ducking(false);
+        const f32 rms_ducked = render_with_ducking(true);
+        CHECK(rms_unducked > 0.01f);
+        CHECK(rms_ducked < rms_unducked * 0.70f);
     }
 }

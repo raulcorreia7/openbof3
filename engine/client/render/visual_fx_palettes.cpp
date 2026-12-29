@@ -117,7 +117,7 @@ constexpr std::array<ElementalVisualSignature, 8u> kElementSignatures = {{
 constexpr PigmentPair kWardPigment{0x8CE4FFu, 0x5C98E8u};
 constexpr PigmentPair kStanceFocusPigment{0x7CEBFFu, 0x6280E8u};
 constexpr PigmentPair kStanceDefaultPigment{0xFFE694u, 0xF08C34u};
-constexpr PigmentPair kPoisonPigment{0x9BC44Eu, 0x4E6828u};
+constexpr PigmentPair kPoisonPigment{kOkabePoisonRgb, kOkabePoisonEndRgb};
 constexpr PigmentPair kCursePigment{0x9480B8u, 0x463864u};
 
 [[nodiscard]] ActorAuraSignature MakeAura(AuraTier tier, f32 shader_kind, f32 beam_strength,

@@ -10,6 +10,51 @@ releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-29
+
+### Added
+
+- **Shadow, lighting, water, and particle overhaul**
+  - Fixed world sprite shadow projection by matching `DrawMeta` IDs cleanly, projecting grounded
+    actor shadows onto terrain `support_y` with altitude opacity/radius attenuation and ground
+    depth ordering, and replacing hard rectangular/trapezoid shadows with smooth 16-segment
+    feathered elliptical contact shadows and feathered capsule cast shadows.
+  - Added `ShadowTemporalSmoother`, smooth C2 Hermite local-light attenuation, smooth overhead
+    light transitions, smooth secondary shadow ramps, viewport-edge/min-size fade ramps, and a
+    32-slot shadow caster pool to eliminate walking pop-in, twitching, and jitter.
+  - Expanded unified local lights from 3 to 16 with `LightPriorityTier` (`PersistentWorld`
+    sovereignty ahead of `SecondaryAccent` transient bounce), windowed inverse-square falloff,
+    organic warm micro-flicker, and `SurfaceBiomeDesc` multi-octave water currents, shoreline-clamped
+    refraction, dual-layer caustics, animated shoreline foam, and rolling mist.
+  - Replaced flat square particles with a deterministic 256x128 8-shape anti-aliased procedural
+    SDF particle atlas and added divergence-free 2D curl-noise turbulence to ambient particles.
+  - Added general widescreen staged-actor veiling and smooth ease-out reveal (`WidescreenWingRevealTracker`
+    and `ENGINE_DRAW_META_FLAG_WIDESCREEN_STAGED`) so off-4:3 corner-staged actors (such as Deis
+    Room `area098` and similar interior cutscene rooms) stay subtly hidden in widescreen wings and
+    fade in smoothly when revealed.
+  - Added strict per-channel linear actor pigment and dark-ink protection, upgraded Filmic Neutral
+    grading, 17-tap circular radial Gaussian indoor contact shadows, near-wall lamp occlusion,
+    4-corner black RC early-out, deferred HD pipeline prewarm, `SceneContinuityController` phase
+    blending, and Live Preview A/B split-screen compare + Apply-Confirm + compact 27% drawer sizing.
+- **Studio audio craft, zero-judder pacing, and Game Craft & Feel**
+  - Added header-only zero-allocation `core::dsp` mastering primitives (`FirstOrderHighPass`,
+    8x oversampled `-1.313 dBTP` 64-frame `StereoLookaheadLimiter`, and `22/100/460 ms`
+    `ImpactDucker` with hysteresis), `240.00 Hz` `StudioHdReverb` wet-only low-cut, and
+    `AudioMixQuality::StudioFloat32` while keeping `Hardware16` 0-LSB bit-exact.
+  - Added `DisplayCadence`, `FramePacer` (`sampled_deadline_sec` motion alpha), and
+    `FocusInputGuard` to eliminate CPU wake-up jitter, prevent VRR VBlank drops, and suppress held
+    buttons across focus loss, minimize, and same-ID gamepad reconnects.
+  - Added Okabe-Ito CVD-safe palettes and particle caps, XAG 118 / WCAG 2.1 flash safety governor,
+    3-beat crystalline transform shift choreography (preserving non-luminous Tiamat at zero
+    emissive), tiered ms-authored hitstop + smooth Perlin trauma shake, calibrated ERM-safe
+    `HapticFeedbackMixer`, and the 212-action / 18-dragon-breath BOF3 spell VFX catalog.
+- **BOF3 HUD, light zones, and safety hardening**
+  - Added native 2+1 Guardian Party HUD layout with SMPTE ST 2046-1 90% Title Safe / 93% Action
+    Safe clamping, 41-pose Gaist curved wing contours with decoupled Wide Boss Framing, BOF3
+    outdoor/indoor light zone boundaries, 21 projected lamp mounts, unlit 4-bit lantern culling,
+    unified `mask > rule > native` emission precedence, and bounded safety guards across Fairy
+    Village, dialogue script evaluation, and dragon gene dispatch.
+
 ## [1.2.0] - 2026-12-29
 
 ### Added

@@ -19,13 +19,19 @@ namespace client {
 
 using core::f32;
 using core::u32;
+using core::u64;
 using core::usize;
 using core::UVec2;
 using core::Vec2;
 using core::Vec3;
 using core::Vec4;
 
-inline constexpr usize kMaxUnifiedLocalLights = 3u;
+inline constexpr usize kMaxUnifiedLocalLights = 16u;
+inline constexpr usize kMaxSmoothedShadowEntities = 32u;
+inline constexpr usize kMaxWingRevealEntities = 64u;
+inline constexpr f32 kDefaultShadowSmoothTauSec = 0.085f;
+inline constexpr f32 kDefaultShadowCutDistancePx = 48.0f;
+inline constexpr f32 kDefaultWingRevealDurationSec = 0.35f;
 inline constexpr u32 kLightFlagDetails = 1u;
 inline constexpr u32 kLightFlagModernShadows = 2u;
 inline constexpr u32 kLightFlagModernLighting = 4u;
@@ -43,16 +49,29 @@ struct WeatherAtmosphere {
     Vec3 ground_bounce{0.18f, 0.16f, 0.14f};
 };
 
+struct SurfaceBiomeDesc {
+    Vec2 water_current_dir{0.80f, 0.35f};
+    f32 water_current_speed = 1.0f;
+    f32 refraction_strength = 0.008f;
+    f32 caustic_intensity = 0.35f;
+    f32 foam_intensity = 0.30f;
+    f32 mist_density = 0.0f;
+    f32 mist_drift_speed = 0.25f;
+    f32 particle_curl_strength = 0.18f;
+};
+
 struct UnifiedLocalLight {
     Vec3 screen_pos{0.5f, 0.5f, 0.0f};
     f32 screen_radius = 0.0f;
     Vec3 linear_color{0.0f, 0.0f, 0.0f};
     f32 intensity = 0.0f;
+    LightPriorityTier priority = LightPriorityTier::PersistentWorld;
     bool active = false;
 };
 
 struct WorldLightingState {
     WeatherAtmosphere weather{};
+    SurfaceBiomeDesc surface_biome{};
     Vec3 sun_direction{0.35f, 0.85f, 0.40f};
     Vec3 sun_color{1.0f, 0.96f, 0.88f};
     f32 sun_intensity = 1.0f;
@@ -102,7 +121,65 @@ struct alignas(16) UnifiedSceneHdUniforms {
     std::array<Vec4, kMaxUnifiedLocalLights> local_col_int{};
 };
 
-static_assert(sizeof(UnifiedSceneHdUniforms) == 224u, "UnifiedSceneHdUniforms must match std140 layout");
+static_assert(sizeof(UnifiedSceneHdUniforms) == 640u, "UnifiedSceneHdUniforms must match std140 layout");
+
+class ShadowTemporalSmoother {
+public:
+    void Reset() noexcept;
+
+    [[nodiscard]] CharacterShadowProjection Smooth(u64 entity_id, Vec2 foot_screen_px,
+                                                   const CharacterShadowProjection& target, f32 dt_sec,
+                                                   f32 tau_sec = kDefaultShadowSmoothTauSec,
+                                                   f32 cut_distance_px = kDefaultShadowCutDistancePx,
+                                                   UVec2 viewport = {0u, 0u}) noexcept;
+
+    [[nodiscard]] usize ActiveCount() const noexcept;
+
+private:
+    struct Entry {
+        u64 entity_id = 0u;
+        Vec2 last_foot_px{};
+        CharacterShadowProjection state{};
+        u64 last_use_tick = 0u;
+        bool active = false;
+    };
+
+    std::array<Entry, kMaxSmoothedShadowEntities> m_entries{};
+    u64 m_tick = 0u;
+};
+
+struct WingRevealResult {
+    f32 alpha = 1.0f;
+    f32 rgb_scale = 1.0f;
+    bool revealed = true;
+};
+
+[[nodiscard]] f32 ComputeWidescreenWingAlpha(f32 ndc_x, f32 viewport_aspect, bool staged_wing_actor,
+                                             bool already_revealed, f32 dt_sec) noexcept;
+
+class WidescreenWingRevealTracker {
+public:
+    void ResetForSceneCut() noexcept;
+
+    [[nodiscard]] WingRevealResult Evaluate(u64 draw_id, f32 ndc_x, f32 viewport_aspect, bool staged_wing_actor,
+                                            f32 dt_sec) noexcept;
+
+    [[nodiscard]] usize ActiveCount() const noexcept;
+
+private:
+    struct Entry {
+        u64 draw_id = 0u;
+        f32 current_alpha = 0.0f;
+        f32 start_alpha = 0.0f;
+        f32 reveal_t = 0.0f;
+        u64 last_use_tick = 0u;
+        bool revealed = false;
+        bool active = false;
+    };
+
+    std::array<Entry, kMaxWingRevealEntities> m_entries{};
+    u64 m_tick = 0u;
+};
 
 [[nodiscard]] WeatherAtmosphere ResolveWeatherAtmosphere(const sim::SceneEnvironment& env,
                                                          const Hd2dPostConfig& post) noexcept;

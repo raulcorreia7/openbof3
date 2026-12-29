@@ -326,22 +326,8 @@ void SPUSynth::ReserveReverbDelaySamples(usize sample_count) {
 
 void SPUSynth::SetReverbQuality(ReverbQuality quality) {
     m_producer_reverb_quality = quality;
-    SpuCommand cmd{};
-    cmd.kind = CmdKind::SetReverbQuality;
-    cmd.arg_a = static_cast<u32>(quality);
-    if (quality == ReverbQuality::StudioHd && !m_studio_hd_allocated.load(std::memory_order_acquire)) {
-        void* raw = core::HeapAlloc(sizeof(extras::StudioHdReverb), alignof(extras::StudioHdReverb));
-        if (raw != nullptr) {
-            auto* hd = std::construct_at(static_cast<extras::StudioHdReverb*>(raw));
-            cmd.payload = hd;
-            cmd.deleter = &SPUSynth::DeleteStudioHd;
-            if (PushAllocatingCommand(cmd)) {
-                m_studio_hd_allocated.store(true, std::memory_order_release);
-            }
-            return;
-        }
-    }
-    (void)PushCommand(cmd);
+    EnqueueStudioQualityCommand(CmdKind::SetReverbQuality, static_cast<u32>(quality),
+                                quality == ReverbQuality::StudioHd);
 }
 
 void SPUSynth::ResetStudioHd() noexcept {

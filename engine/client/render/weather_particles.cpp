@@ -282,9 +282,20 @@ bool WeatherParticlePool::StepOne(usize idx, f32 dt, f32 cam_dx_norm, f32 cam_dy
     }
     if (kind == ParticleKind::Snow || kind == ParticleKind::LeafPetal) {
         vx += std::sin((m_life[idx] * kSnowSwayFreq) + m_phase[idx]) * kSnowSwayAmp * dt;
-    } else if (kind == ParticleKind::Firefly) {
-        vx += std::cos((m_life[idx] * kFireflySwayFreqX) + m_phase[idx]) * kFireflySwayAmp * dt;
-        vy += std::sin((m_life[idx] * kFireflySwayFreqY) + m_phase[idx]) * kFireflySwayAmp * dt;
+    } else if (kind == ParticleKind::Firefly || kind == ParticleKind::Ember || kind == ParticleKind::DesertSand ||
+               kind == ParticleKind::FlameCinder || kind == ParticleKind::HolyMote || kind == ParticleKind::AuraMote ||
+               kind == ParticleKind::CrystalSparkle) {
+        // Divergence-free 2D curl turbulence for organic drifting currents.
+        constexpr f32 kCurlFreqX = 5.4f;
+        constexpr f32 kCurlFreqY = 4.7f;
+        constexpr f32 kCurlTimeFreq = 1.6f;
+        constexpr f32 kCurlStrength = 0.065f;
+        const f32 px = m_pos_x[idx] * kCurlFreqX + m_phase[idx];
+        const f32 py = m_pos_y[idx] * kCurlFreqY + m_life[idx] * kCurlTimeFreq;
+        const f32 curl_x = std::cos(py) * std::sin(px);
+        const f32 curl_y = -std::sin(py) * std::cos(px);
+        vx += curl_x * kCurlStrength * dt;
+        vy += curl_y * kCurlStrength * dt;
     }
     m_pos_x[idx] += vx * dt;
     m_pos_y[idx] += vy * dt;

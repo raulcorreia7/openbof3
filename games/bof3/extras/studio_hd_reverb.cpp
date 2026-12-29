@@ -74,7 +74,7 @@ constexpr std::array<usize, StudioHdReverb::kVelvetTaps> kVelvetOffsets = {
 }
 
 [[nodiscard]] inline f32 FlushDenormalScalar(f32 x) noexcept {
-    return (std::bit_cast<u32>(x) & kFloatExpMask) == 0u ? 0.0f : x;
+    return ::core::dsp::dsp_internal::FlushDenormal(x);
 }
 
 void ComputeParams(i16 v_wall, i16 v_iir, f32& feedback, f32& damp) noexcept {
@@ -576,10 +576,10 @@ struct WasmPolicy {
                 f32 sum_l = 0.0f;                                                                                      \
                 f32 sum_r = 0.0f;                                                                                      \
                 Policy::SumStereo(read, sum_l, sum_r);                                                                 \
-                out_l[pos + k] =                                                                                       \
-                    Clamp16(static_cast<i32>((sum_l + er_l * kVelvetGain) * (kOutputGain * kInt16Scale)));             \
-                out_r[pos + k] =                                                                                       \
-                    Clamp16(static_cast<i32>((sum_r + er_r * kVelvetGain) * (kOutputGain * kInt16Scale)));             \
+                const f32 wet_l = st.m_wet_hpf_l.Process((sum_l + er_l * kVelvetGain) * kOutputGain);                  \
+                const f32 wet_r = st.m_wet_hpf_r.Process((sum_r + er_r * kVelvetGain) * kOutputGain);                  \
+                out_l[pos + k] = Clamp16(static_cast<i32>(wet_l * kInt16Scale));                                       \
+                out_r[pos + k] = Clamp16(static_cast<i32>(wet_r * kInt16Scale));                                       \
             }                                                                                                          \
             for (usize ch = 0u; ch < kFdnCh; ++ch) {                                                                   \
                 const usize next = st.m_write_pos[ch] + safe;                                                          \
@@ -665,14 +665,22 @@ void StudioHdReverb::Reset() noexcept {
     m_velvet_buf.fill(0.0f);
     m_velvet_pos = 0u;
     m_velvet_lp = 0.0f;
+    m_wet_hpf_l.Configure(kWetHighPassHz, kSampleRateHz);
+    m_wet_hpf_r.Configure(kWetHighPassHz, kSampleRateHz);
+    m_wet_hpf_l.Reset();
+    m_wet_hpf_r.Reset();
 }
 
 void StudioHdReverb::StepStereoScalar(f32 in_l, f32 in_r, f32 feedback, f32 damp, f32& out_l, f32& out_r) noexcept {
     StudioHdSimdOps::StepBody<ScalarPolicy>(*this, in_l, in_r, feedback, damp, out_l, out_r);
+    out_l = m_wet_hpf_l.Process(out_l);
+    out_r = m_wet_hpf_r.Process(out_r);
 }
 
 void StudioHdReverb::StepStereoSimd(f32 in_l, f32 in_r, f32 feedback, f32 damp, f32& out_l, f32& out_r) noexcept {
     ActiveDispatch().step(*this, in_l, in_r, feedback, damp, out_l, out_r);
+    out_l = m_wet_hpf_l.Process(out_l);
+    out_r = m_wet_hpf_r.Process(out_r);
 }
 
 void StudioHdReverb::ProcessBlock(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r, u32 frames, i16 v_wall,

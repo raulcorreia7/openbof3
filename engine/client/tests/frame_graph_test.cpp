@@ -391,4 +391,180 @@ TEST_CASE("frame_graph_test: combat_aura_ranking_event_dedup_and_rumble_gate") {
            std::abs(scaled.high_frequency - 0.2f) < 1.0e-5f && scaled.duration_ms == 90u));
 }
 
+TEST_CASE("frame_graph_test: okabe_ito_palettes_caps_flash_governor_and_transform_shift") {
+    CHECK(kMaxLocalLightSlots == 16u);
+    CHECK(kMaxShadowCasterSlots == 32u);
+    CHECK((kOkabeHealRgb == 0x009E73u && kOkabeDamageRgb == 0xD55E00u && kOkabeCritRgb == 0xF0E442u &&
+           kOkabeApLightRgb == 0x56B4E9u && kOkabeApDeepRgb == 0x0072B2u && kOkabePoisonRgb == 0xCC79A7u &&
+           kOkabeGoldRgb == 0xFFF4C8u));
+    CHECK((kMaxRegenParticles == 5u && kMaxHealApParticles == 10u && kMaxCritWeakParticles == 14u &&
+           kMaxIdleAuraMotes == 2u));
+
+    const ActorAuraSignature poison_aura =
+        ResolveActorAuraSignature({.aura_flags = kAuraFlagActive | kAuraFlagPoisoned});
+    CHECK((poison_aura.active && poison_aura.pigment.start_rgb == kOkabePoisonRgb &&
+           poison_aura.pigment.end_rgb == 0x7A3E68u && poison_aura.pigment.start_rgb != kOkabeHealRgb));
+
+    WeatherParticlePool pool{};
+    pool.Seed(42u);
+    const VitalsFeedbackResult regen =
+        EmitMinimalVitalsFeedback(pool, VitalsFeedbackKind::HpRegen, Vec2{160.0f, 120.0f}, 1.0f);
+    CHECK((regen.emitted_particles == 4u && regen.light_impulse_intensity <= kMaxRegenImpulseIntensity &&
+           regen.start_rgb == kOkabeHealRgb && regen.end_rgb == kOkabeRegenEndRgb));
+    const VitalsFeedbackResult regen_hi =
+        EmitMinimalVitalsFeedback(pool, VitalsFeedbackKind::HpRegen, Vec2{160.0f, 120.0f}, 5.0f);
+    CHECK((regen_hi.emitted_particles <= kMaxRegenParticles &&
+           regen_hi.light_impulse_intensity <= kMaxRegenImpulseIntensity));
+
+    const VitalsFeedbackResult heal =
+        EmitMinimalVitalsFeedback(pool, VitalsFeedbackKind::Heal, Vec2{160.0f, 120.0f}, 5.0f);
+    CHECK((heal.emitted_particles <= kMaxHealApParticles && heal.start_rgb == kOkabeHealRgb));
+
+    const VitalsFeedbackResult ap =
+        EmitMinimalVitalsFeedback(pool, VitalsFeedbackKind::ApRestore, Vec2{160.0f, 120.0f}, 5.0f);
+    CHECK((ap.emitted_particles <= kMaxHealApParticles && ap.start_rgb == kOkabeApLightRgb &&
+           ap.end_rgb == kOkabeApDeepRgb));
+
+    const VitalsFeedbackResult poison =
+        EmitMinimalVitalsFeedback(pool, VitalsFeedbackKind::PoisonDrain, Vec2{160.0f, 120.0f}, 5.0f);
+    CHECK((poison.emitted_particles <= kMaxHealApParticles && poison.start_rgb == kOkabePoisonRgb));
+
+    const VitalsFeedbackResult crit =
+        EmitMinimalVitalsFeedback(pool, VitalsFeedbackKind::Critical, Vec2{160.0f, 120.0f}, 5.0f);
+    CHECK((crit.emitted_particles <= kMaxCritWeakParticles && crit.start_rgb == kOkabeCritRgb));
+
+    // XAG 118 / WCAG 2.1 SC 2.3.1 wall-clock flash governor (even at 4x turbo).
+    FlashSafetyGovernor gov{};
+    const FlashDecision f1 = gov.TryApprove({.wall_clock_sec = 10.00, .intensity = 0.90f, .screen_area_ratio = 0.50f});
+    const FlashDecision f2 = gov.TryApprove({.wall_clock_sec = 10.10, .intensity = 0.80f, .screen_area_ratio = 0.30f});
+    const FlashDecision f3 = gov.TryApprove({.wall_clock_sec = 10.20, .intensity = 0.70f, .screen_area_ratio = 0.15f});
+    const FlashDecision f4 = gov.TryApprove({.wall_clock_sec = 10.30, .intensity = 0.70f, .screen_area_ratio = 0.10f});
+    CHECK((f1.allowed && f1.clamped_intensity <= kMaxBattleWavePeakIntensity &&
+           f1.clamped_area_ratio < kMaxFlashAreaRatio));
+    CHECK((f2.allowed && f3.allowed && !f4.allowed && gov.FlashesInWindow(10.30) == 3u));
+    const FlashDecision f5 = gov.TryApprove({.wall_clock_sec = 11.05, .intensity = 0.60f, .screen_area_ratio = 0.10f});
+    CHECK(f5.allowed);
+    CHECK_FALSE(
+        gov.TryApprove(
+               {.wall_clock_sec = 12.00, .intensity = 0.50f, .screen_area_ratio = 0.10f, .flash_reduction = true})
+            .allowed);
+
+    // 3-beat TransformShift choreography & strict non-luminous invariant.
+    VisualFxSystem fx{};
+    const VisualViewportCoord anchor = fx.MapScreen(160.0f, 120.0f);
+    pool.Clear();
+    const TransformShiftResult b1 =
+        EmitTransformShiftChoreography({.anchor = anchor, .beat = TransformBeat::Gather}, pool, &fx);
+    const TransformShiftResult b2 =
+        EmitTransformShiftChoreography({.anchor = anchor, .beat = TransformBeat::Expand}, pool, &fx);
+    const TransformShiftResult b3 =
+        EmitTransformShiftChoreography({.anchor = anchor, .beat = TransformBeat::Settle}, pool, &fx);
+    CHECK((b1.emitted_particles > 0u && b2.emitted_particles > 0u && b3.emitted_particles > 0u));
+    CHECK((b2.impulse_id != 0u && b2.wave_triggered && b2.applied_wave_peak <= kMaxBattleWavePeakIntensity));
+
+    fx.Reset();
+    pool.Clear();
+    for (const TransformBeat beat : {TransformBeat::Gather, TransformBeat::Expand, TransformBeat::Settle}) {
+        const TransformShiftResult nl = EmitTransformShiftChoreography(
+            {.anchor = anchor, .beat = beat, .intensity = 1.5f, .non_luminous = true}, pool, &fx);
+        CHECK((nl.emitted_particles > 0u && nl.applied_emissive == 0.0f && nl.impulse_id == 0u && !nl.wave_triggered));
+    }
+    CHECK((fx.ActiveLocalLightCount() == 0u && fx.ActiveImpactPulseCount() == 0u));
+    pool.Step(0.05f, WeatherPreset::Clear);
+    std::array<WeatherParticleVertex, 256u> verts{};
+    const usize vcount = pool.FillParticleVertices(verts, 320.0f, 240.0f);
+    REQUIRE(vcount > 0u);
+    for (usize i = 0u; i < vcount; ++i) {
+        CHECK(verts[i].emissive == 0.0f);
+    }
+}
+
+TEST_CASE("frame_graph_test: hitstop_trauma_shake_and_erm_haptic_mixer") {
+    KinestheticsState kin{};
+    CHECK_FALSE(kin.ActorFrozen());
+    kin.TriggerHitstop(HitstopTier::Light);
+    CHECK((kin.ActorFrozen() && kin.HitstopRemainingMs() == doctest::Approx(42.0f)));
+    kin.TriggerHitstop(HitstopTier::Light);
+    kin.TriggerHitstop(HitstopTier::Light);
+    CHECK(kin.HitstopRemainingMs() <= kHitstopLightComboCapMs + 1.0e-3f);
+
+    kin.Reset();
+    kin.TriggerHitstop(HitstopTier::Heavy);
+    kin.TriggerHitstop(HitstopTier::Heavy);
+    kin.TriggerHitstop(HitstopTier::Heavy);
+    CHECK(kin.HitstopRemainingMs() <= kMaxHitstopMs);
+
+    // Trauma ticks and decays smoothly even while actors are frozen in hitstop.
+    kin.AddTrauma({.amount = 0.85f, .distance = 0.0f, .grounded_hit = true});
+    const f32 trauma_before = kin.Trauma();
+    const TraumaShakeOutput s0 = kin.EvaluateShake(1.0f, false, 6.0f);
+    kin.Step(0.016f);
+    const TraumaShakeOutput s1 = kin.EvaluateShake(1.0f, false, 6.0f);
+    CHECK((kin.ActorFrozen() && kin.Trauma() < trauma_before));
+    CHECK((std::abs(s0.offset_px.x) <= 6.0f && std::abs(s0.offset_px.y) <= 6.0f));
+    CHECK((std::abs(s1.offset_px.x) <= 6.0f && std::abs(s1.offset_px.y) <= 6.0f));
+    CHECK(kin.EvaluateShake(0.0f, false, 6.0f).offset_px == Vec2{0.0f, 0.0f});
+    CHECK(kin.EvaluateShake(1.0f, true, 6.0f).offset_px == Vec2{0.0f, 0.0f});
+
+    // ERM-safe HapticCueDef table invariants across all 8 cues.
+    for (u8 i = 0u; i < kHapticCueCount; ++i) {
+        const auto kind = static_cast<HapticCueKind>(i);
+        const HapticCueDef& def = ResolveHapticCueDef(kind);
+        REQUIRE(def.step_count > 0u);
+        bool uses_low = false;
+        for (usize s = 0u; s < def.step_count; ++s) {
+            if (def.steps[s].low > 0.0f) {
+                uses_low = true;
+                CHECK(def.steps[s].duration_ms >= kErmSafeLowDurationMs);
+            }
+            if (def.steps[s].duration_ms < kErmMinLowDurationMs) {
+                CHECK(def.steps[s].low == 0.0f);
+            }
+        }
+        CHECK(def.cooldown_ms >= (uses_low ? kHapticMinLfCooldownMs : kHapticMinHfCooldownMs));
+    }
+    CHECK((ResolveHapticCueDef(HapticCueKind::TransformShift).step_count == 6u &&
+           ResolveHapticCueDef(HapticCueKind::TransformShift).cooldown_ms == doctest::Approx(500.0f)));
+    CHECK(ResolveHapticCueDef(HapticCueKind::TransformRevert).cooldown_ms == doctest::Approx(300.0f));
+
+    // 2-motor pad trigger fold (+0.35 * max(trigL, trigR)), priority preemption, cooldowns, ducking, stop frame.
+    HapticFeedbackMixer mixer{};
+    mixer.SetConfig(
+        {.enabled = true, .master_strength = 1.0f, .has_trigger_motors = false, .fatigue_governor_enabled = true});
+    REQUIRE(mixer.Trigger(HapticCueKind::UiTick, 1.0f));
+    CHECK_FALSE(mixer.Trigger(HapticCueKind::UiTick, 1.0f)); // cooldown blocks immediate retrigger
+    const HapticMotorFrame ui_frame = mixer.Step(16.7f);
+    CHECK((ui_frame.active && ui_frame.low_u16 == 0u && ui_frame.high_u16 > 0u && ui_frame.trigger_l_u16 == 0u));
+    const HapticMotorFrame stop_frame = mixer.Step(16.7f);
+    CHECK((!stop_frame.active && stop_frame.is_stop_frame && stop_frame.low_u16 == 0u && stop_frame.high_u16 == 0u &&
+           stop_frame.trigger_l_u16 == 0u && stop_frame.trigger_r_u16 == 0u));
+
+    // Trigger fold verification on LightHit (high=0.55, trig=0.20 => folded high = 0.55 + 0.07 = 0.62).
+    mixer.Reset();
+    REQUIRE(mixer.Trigger(HapticCueKind::LightHit, 1.0f));
+    const HapticMotorFrame fold_frame = mixer.Step(16.7f);
+    CHECK((fold_frame.active && fold_frame.trigger_l_u16 == 0u && fold_frame.trigger_r_u16 == 0u &&
+           fold_frame.high_u16 == NormalizeHapticToU16(0.55f + 0.20f * kHapticTriggerFoldGain)));
+
+    // P0 preempts P1, and P3 ambient is ducked during P0/P1 + 100ms buffer.
+    mixer.Reset();
+    REQUIRE(mixer.Trigger(HapticCueKind::LightHit, 1.0f));
+    REQUIRE(mixer.Trigger(HapticCueKind::CritImpact, 1.0f));
+    CHECK(mixer.IsAmbientDucked());
+    CHECK_FALSE(mixer.Trigger(HapticCueKind::RegenMote, 1.0f));
+    const HapticMotorFrame crit_frame = mixer.Step(16.7f);
+    CHECK(crit_frame.low_u16 == NormalizeHapticToU16(0.95f));
+
+    // Fatigue governor attenuates sustained high rumble.
+    mixer.Reset();
+    const f32 initial_fatigue_gain = mixer.FatigueGain();
+    for (u32 n = 0u; n < 12u; ++n) {
+        (void)mixer.Trigger(HapticCueKind::CritImpact, 1.0f);
+        for (u32 step = 0u; step < 10u; ++step) {
+            (void)mixer.Step(16.7f);
+        }
+    }
+    CHECK(mixer.FatigueGain() < initial_fatigue_gain);
+}
+
 } // namespace

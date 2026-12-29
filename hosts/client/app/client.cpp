@@ -382,6 +382,7 @@ void Client::OpenStreamAndMedia() {
     if (!m_present.media.Open(*m_adapter, options.disc.c_str(), *movie ? movie : nullptr, &m_sim.bridge.media_names,
                               options.mute_audio, stream_rate, &m_core.vfs, !options.pcm_out.empty()))
         throw std::runtime_error("media initialization failed");
+    m_present.media.SetAudioMastering(!options.vanilla, !options.vanilla);
 }
 
 void Client::SyncViewportForFrame() noexcept {

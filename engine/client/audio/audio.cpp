@@ -167,6 +167,7 @@ SoundWorld::SoundWorld(u32 sample_rate, u32 channels, usize initial_voice_capaci
     m_voices.resize(std::max<usize>(initial_voice_capacity, kMinVoiceCapacity));
     const usize scratch_samples = static_cast<usize>(max_block_frames) * std::max<u32>(channels, 1u);
     m_synth_scratch.resize(scratch_samples, 0.0f);
+    ResetMasteringStateRt();
 }
 
 SoundWorld::~SoundWorld() {
@@ -326,6 +327,14 @@ void SoundWorld::SetBusMix(f32 master_gain, f32 sfx_gain, bool mono) noexcept {
     m_mono.store(mono, std::memory_order_relaxed);
 }
 
+void SoundWorld::SetStudioMastering(bool enabled) noexcept {
+    m_studio_mastering.store(enabled, std::memory_order_release);
+}
+
+void SoundWorld::SetAudioDucking(bool enabled) noexcept {
+    m_audio_ducking.store(enabled, std::memory_order_release);
+}
+
 void SoundWorld::SetTraceEnabled(bool enabled) noexcept {
     m_trace_enabled.store(enabled, std::memory_order_release);
 }
@@ -349,6 +358,18 @@ void SoundWorld::ResetReverbStateRt() noexcept {
     m_reverb.active = false;
 }
 
+void SoundWorld::ResetMasteringStateRt() noexcept {
+    constexpr f32 kMasterDcBlockHz = 12.0f;
+    const f32 sr = static_cast<f32>(std::max<u32>(m_sample_rate, 1u));
+    m_mastering.dc_blocker_l.Configure(kMasterDcBlockHz, sr);
+    m_mastering.dc_blocker_r.Configure(kMasterDcBlockHz, sr);
+    m_mastering.dc_blocker_l.Reset();
+    m_mastering.dc_blocker_r.Reset();
+    m_mastering.limiter.Configure(sr);
+    m_mastering.limiter.Reset();
+    m_mastering.active = false;
+}
+
 void SoundWorld::StopAllRt(bool detach_synths) noexcept {
     for (Voice& v : m_voices) v = Voice{};
     for (usize i = 0u; i < kVoiceMeterSlots; ++i) {
@@ -356,6 +377,7 @@ void SoundWorld::StopAllRt(bool detach_synths) noexcept {
     }
     m_active_voice_count.store(0u, std::memory_order_relaxed);
     ResetReverbStateRt();
+    ResetMasteringStateRt();
     if (detach_synths) {
         for (SynthBusSlot& slot : m_synth_buses) slot = SynthBusSlot{};
         m_active_synth_bus_count.store(0u, std::memory_order_release);

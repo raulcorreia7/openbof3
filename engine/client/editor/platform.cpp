@@ -124,6 +124,8 @@ bool ClientWindow::Initialize(const WindowDesc& desc) {
     m_right_trigger = 0.0f;
     m_hold_time_sec.fill(0.0);
     m_repeat_accum_sec.fill(0.0);
+    m_last_gamepad_name.clear();
+    m_had_gamepad_active = false;
     m_editor_toggle_pressed = false;
     return true;
 }
@@ -171,6 +173,8 @@ void ClientWindow::Shutdown() {
     m_right_trigger = 0.0f;
     m_hold_time_sec.fill(0.0);
     m_repeat_accum_sec.fill(0.0);
+    m_last_gamepad_name.clear();
+    m_had_gamepad_active = false;
     m_editor_toggle_pressed = false;
 }
 
@@ -179,8 +183,19 @@ void ClientWindow::SyncDisplayMetrics() noexcept {
     m_display_layout = DetectWidescreenLayout(m_display_input);
 }
 
+void ClientWindow::SyncGamepadConnectionState() noexcept {
+    const StrView active_gamepad = m_host.ActiveGamepadName();
+    const bool gamepad_active = !active_gamepad.empty();
+    if (gamepad_active != m_had_gamepad_active || (gamepad_active && active_gamepad != m_last_gamepad_name)) {
+        ++m_gamepad_reconnect_gen;
+        m_had_gamepad_active = gamepad_active;
+        m_last_gamepad_name.assign(active_gamepad.begin(), active_gamepad.end());
+    }
+}
+
 void ClientWindow::SyncStateFromHost(f64 dt_sec) noexcept {
     SyncDisplayMetrics();
+    SyncGamepadConnectionState();
     if (!m_host.HasFocus()) {
         m_input_mask = InputKeyNone;
         m_pressed_mask = InputKeyNone;

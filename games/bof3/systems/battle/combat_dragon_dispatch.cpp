@@ -9,6 +9,16 @@ namespace bof3::battle {
 namespace {
 
 constexpr i64 kDragonStatTenthsDiv = 10;
+constexpr u16 kMaxDragonApCost = 4096u;
+
+[[nodiscard]] bool IsValidGeneSlot(party::GeneId g) noexcept {
+    return g == party::GeneId::Empty || static_cast<usize>(g) < party::kDragonGeneCount;
+}
+
+[[nodiscard]] bool AreSelectedGenesValid(Span<const party::GeneId> genes) noexcept {
+    if (genes.size() > party::kDragonMaxGenes) return false;
+    return std::ranges::all_of(genes, IsValidGeneSlot);
+}
 
 [[nodiscard]] bool HasAnySelectedGene(Span<const party::GeneId> genes) noexcept {
     return std::ranges::any_of(genes, [](party::GeneId g) noexcept { return g != party::GeneId::Empty; });
@@ -22,17 +32,20 @@ void ApplyDragonSpliceToActor(BattleRoster& roster, BattlerId actor_id, BattleAc
     constexpr usize kStatIdxAgility = 3u;
     constexpr usize kStatIdxIntelligence = 4u;
     constexpr usize kResistCopyCount = std::min(ElementalAffinity::kElementCount, party::kDragonResistCount);
+    static_assert(kStatIdxIntelligence < party::kDragonStatCount);
+    static_assert(kResistCopyCount <= ElementalAffinity::kElementCount);
+    static_assert(kResistCopyCount <= party::kDragonResistCount);
+
+    const auto scale_stat = [](i64 base_val, i32 mult_tenths) noexcept -> i64 {
+        const i64 clamped_mult = std::max<i64>(1, static_cast<i64>(mult_tenths));
+        return std::max<i64>(1, (std::max<i64>(1, base_val) * clamped_mult) / kDragonStatTenthsDiv);
+    };
     caster.active_dragon.saved_base = party::PartyBaseStats::FromBase(caster.base);
-    caster.base.max_hp =
-        std::max<i64>(1, (caster.base.max_hp * splice.multipliers_tenths[kStatIdxMaxHp]) / kDragonStatTenthsDiv);
-    caster.base.power =
-        std::max<i64>(1, (caster.base.power * splice.multipliers_tenths[kStatIdxPower]) / kDragonStatTenthsDiv);
-    caster.base.defense =
-        std::max<i64>(1, (caster.base.defense * splice.multipliers_tenths[kStatIdxDefense]) / kDragonStatTenthsDiv);
-    caster.base.agility =
-        std::max<i64>(1, (caster.base.agility * splice.multipliers_tenths[kStatIdxAgility]) / kDragonStatTenthsDiv);
-    caster.base.intelligence = std::max<i64>(
-        1, (caster.base.intelligence * splice.multipliers_tenths[kStatIdxIntelligence]) / kDragonStatTenthsDiv);
+    caster.base.max_hp = scale_stat(caster.base.max_hp, splice.multipliers_tenths[kStatIdxMaxHp]);
+    caster.base.power = scale_stat(caster.base.power, splice.multipliers_tenths[kStatIdxPower]);
+    caster.base.defense = scale_stat(caster.base.defense, splice.multipliers_tenths[kStatIdxDefense]);
+    caster.base.agility = scale_stat(caster.base.agility, splice.multipliers_tenths[kStatIdxAgility]);
+    caster.base.intelligence = scale_stat(caster.base.intelligence, splice.multipliers_tenths[kStatIdxIntelligence]);
     for (usize i = 0u; i < kResistCopyCount; ++i) {
         caster.affinity.resistance[i] = splice.resistances[i];
     }
@@ -74,6 +87,26 @@ void RevertDragonOnActor(BattleRoster& roster, BattlerId actor_id, BattleActor& 
     }
 }
 
+ActionOutcome TryTransformDragon(BattleRoster& roster, BattlerId actor, BattleActor& caster,
+                                 Span<const BattlerId> allies, const CombatOptions& opts) {
+    if (!AreSelectedGenesValid(opts.dragon_genes)) return ActionOutcome{.executed = false};
+    ::core::SmallVector<u8, kInlineBattleTeamCapacity> living_others{};
+    for (const BattlerId aid : allies) {
+        if (aid == actor) continue;
+        if (const BattleActor* a = roster.Find(aid); a != nullptr && a->vitals.Alive()) {
+            living_others.push_back(static_cast<u8>(a->identity.character_id));
+        }
+    }
+    const auto splice = opts.dragon_catalog->ResolveSplice(opts.dragon_genes, living_others);
+    if (splice.total_ap_cost > kMaxDragonApCost || caster.vitals.ap < 0 ||
+        std::cmp_less(caster.vitals.ap, splice.total_ap_cost)) {
+        return ActionOutcome{.executed = false};
+    }
+    caster.vitals.ap = std::max<i64>(0, caster.vitals.ap - static_cast<i64>(splice.total_ap_cost));
+    ApplyDragonSpliceToActor(roster, actor, caster, splice, allies);
+    return ActionOutcome{.executed = true, .hit = true, .dragon_transformed = true};
+}
+
 } // namespace
 
 ActionOutcome CombatResolver::ResolveDragon(BattleRoster& roster, const GameContent* content, BattlerId actor,
@@ -90,20 +123,7 @@ ActionOutcome CombatResolver::ResolveDragon(BattleRoster& roster, const GameCont
     }
 
     if (!caster->active_dragon.active && opts.dragon_catalog != nullptr && HasAnySelectedGene(opts.dragon_genes)) {
-        ::core::SmallVector<u8, kInlineBattleTeamCapacity> living_others{};
-        for (const BattlerId aid : allies) {
-            if (aid == actor) continue;
-            if (const BattleActor* a = roster.Find(aid); a != nullptr && a->vitals.Alive()) {
-                living_others.push_back(static_cast<u8>(a->identity.character_id));
-            }
-        }
-        const auto splice = opts.dragon_catalog->ResolveSplice(opts.dragon_genes, living_others);
-        if (std::cmp_less(caster->vitals.ap, splice.total_ap_cost)) {
-            return ActionOutcome{.executed = false};
-        }
-        caster->vitals.ap -= static_cast<i64>(splice.total_ap_cost);
-        ApplyDragonSpliceToActor(roster, actor, *caster, splice, allies);
-        return ActionOutcome{.executed = true, .hit = true, .dragon_transformed = true};
+        return TryTransformDragon(roster, actor, *caster, allies, opts);
     }
 
     return ResolveMagic(roster, content, actor, choice, allies, enemies, formation, opts, rng, bus, inventory,

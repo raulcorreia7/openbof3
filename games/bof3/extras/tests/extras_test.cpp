@@ -1,9 +1,11 @@
 #include <bof3/extras/achievements.hpp>
 #include <bof3/extras/dev_room.hpp>
 #include <bof3/extras/enhanced_settings.hpp>
+#include <bof3/extras/field_light_zones.hpp>
 #include <bof3/extras/gameplay_fixes.hpp>
 #include <bof3/extras/hud_overlays.hpp>
 #include <bof3/extras/scaling_runtime.hpp>
+#include <bof3/extras/spell_vfx_catalog.hpp>
 #include <bof3/extras/studio_hd_reverb.hpp>
 #include <engine/sim/scaling/toml_codec.hpp>
 
@@ -282,6 +284,41 @@ TEST_CASE("bof3_extras dev_room: stations, subrooms, area mapping, lamp bank, li
     CHECK(DevRoomVerdictReason(DevRoomEntryVerdict::BlockedHardcoreIntegrity) != "blocked");
     CHECK(DevRoomVerdictReason(DevRoomEntryVerdict::BlockedDeveloperDisabled) != "blocked");
     CHECK(DevRoomVerdictReason(DevRoomEntryVerdict::BlockedPendingTransition) != "blocked");
+}
+
+TEST_CASE("bof3_extras: spell_vfx_catalog and field_light_zones invariants") {
+    const auto actions = SpellActionVfxCatalog();
+    REQUIRE(actions.size() == kBof3SpellActionCount);
+    for (core::u16 i = 0u; i < kBof3SpellActionCount; ++i) {
+        const auto& e = LookupSpellActionVfx(i);
+        CHECK(e.actor_spill_cap <= kBof3MaxActorSpillCap);
+        CHECK(e.particle_budget > 0u);
+    }
+    const auto breaths = DragonBreathVfxCatalog();
+    REQUIRE(breaths.size() == kBof3DragonBreathCount);
+    const auto& tiamat = LookupDragonBreathVfx(kBof3TiamatBreathId);
+    CHECK((tiamat.non_luminous && tiamat.emissive_scale == doctest::Approx(0.0f)));
+    CHECK((LookupSpellActionVfx(999u).actor_spill_cap <= kBof3MaxActorSpillCap &&
+           LookupDragonBreathVfx(99u).actor_spill_cap <= kBof3MaxActorSpillCap));
+
+    CHECK((ResolveAreaLightZone(kAreaWyndiaCastle, {16.0f, 18.0f}) == AreaLightZone::OutdoorSkyKey &&
+           ResolveAreaLightZone(kAreaWyndiaCastle, {4.0f, 4.0f}) == AreaLightZone::Indoor &&
+           kProjectedLampMounts.size() == kProjectedLampMountCount && !ShouldEmitLanternLight(0u) &&
+           ShouldEmitLanternLight(3u) &&
+           !ResolveEmissionPrecedence(core::Opt<bool>{false}, core::Opt<bool>{true}, true) &&
+           ResolveEmissionPrecedence(core::Opt<bool>{}, core::Opt<bool>{true}, false) &&
+           ResolveWideBossFramingEnabled(true, false) && !ResolveWideBossFramingEnabled(false, true)));
+
+    for (core::u32 pose = 0u; pose < kSharedWingPoseCount; ++pose) {
+        const auto wing = BuildCurvedWingContour(pose, (pose % 2u) == 0u, true);
+        CHECK((wing.pose_index == pose && wing.leading_rib.size() >= 3u && wing.outer_edge.size() >= 3u &&
+               wing.has_inner_veins && !wing.inner_veins.empty()));
+    }
+    CHECK((IsWidescreenStagedCornerPlacement(kAreaDeisRoom, {2.0f, 12.0f}, 32u, 32u, true, false) &&
+           IsWidescreenStagedCornerPlacement(kAreaGarrDeisScene, {28.0f, 10.0f}, 32u, 32u, true, false) &&
+           !IsWidescreenStagedCornerPlacement(kAreaDeisRoom, {16.0f, 12.0f}, 32u, 32u, true, true) &&
+           IsWidescreenStagedCornerPlacement(24u, {3.0f, 8.0f}, 32u, 32u, true, true) &&
+           !IsWidescreenStagedCornerPlacement(24u, {3.0f, 8.0f}, 32u, 32u, false, true)));
 }
 
 } // namespace

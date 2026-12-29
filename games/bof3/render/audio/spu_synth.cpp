@@ -1,6 +1,8 @@
 // [bof3:spu-synth] PS1 SPU public control API, RT command drain, resampler, and AudioSynthNode adapter.
+#include <bof3/extras/studio_hd_reverb.hpp>
 #include <bof3/render/audio/spu_synth.hpp>
 #include <engine/core/bytes.hpp>
+#include <engine/core/memory/arena.hpp>
 
 #include <algorithm>
 #include <array>
@@ -244,6 +246,23 @@ void SPUSynth::ResetUnlocked() noexcept {
     m_cb_resample_pos = 0.0;
     m_cb_seeded = false;
     ResetStudioHd();
+    ResetMasteringDspRt();
+}
+
+void SPUSynth::ResetMasteringDspRt() noexcept {
+    constexpr f32 kMasterDcBlockHz = 12.0f;
+    const f32 sr = static_cast<f32>(kSpuSampleRateHz);
+    m_dc_blocker_l.Configure(kMasterDcBlockHz, sr);
+    m_dc_blocker_r.Configure(kMasterDcBlockHz, sr);
+    m_dc_blocker_l.Reset();
+    m_dc_blocker_r.Reset();
+    m_limiter.Configure(sr);
+    m_limiter.Reset();
+    m_ducker.Configure(sr);
+    m_ducker.Reset();
+    m_limiter_tail_frames = 0u;
+    m_rt_ducking_prev = m_sfx_ducking_enabled.load(std::memory_order_acquire);
+    m_mastering_dsp_configured = true;
 }
 
 void SPUSynth::Reset() noexcept {
@@ -503,73 +522,118 @@ void SPUSynth::SetReverbMasterEnable(bool enabled) noexcept {
     (void)PushCommand(cmd);
 }
 
+void SPUSynth::EnqueueStudioQualityCommand(CmdKind kind, u32 quality_value, bool need_studio_hd) {
+    SpuCommand cmd{};
+    cmd.kind = kind;
+    cmd.arg_a = quality_value;
+    if (need_studio_hd && !m_studio_hd_allocated.load(std::memory_order_acquire)) {
+        void* raw = core::HeapAlloc(sizeof(extras::StudioHdReverb), alignof(extras::StudioHdReverb));
+        if (raw != nullptr) {
+            auto* hd = std::construct_at(static_cast<extras::StudioHdReverb*>(raw));
+            cmd.payload = hd;
+            cmd.deleter = &SPUSynth::DeleteStudioHd;
+            if (PushAllocatingCommand(cmd)) {
+                m_studio_hd_allocated.store(true, std::memory_order_release);
+            }
+            return;
+        }
+    }
+    (void)PushCommand(cmd);
+}
+
+void SPUSynth::SetMixQuality(AudioMixQuality quality) {
+    m_producer_mix_quality = quality;
+    EnqueueStudioQualityCommand(CmdKind::SetMixQuality, static_cast<u32>(quality),
+                                quality == AudioMixQuality::StudioFloat32);
+}
+
+void SPUSynth::SetSfxDuckingEnabled(bool enabled) noexcept {
+    m_sfx_ducking_enabled.store(enabled, std::memory_order_release);
+}
+
+void SPUSynth::ApplyResizeVoicesRt(void* payload, ReclaimDeleterFn deleter) noexcept {
+    auto* next_pool = static_cast<VoicePoolPayload*>(payload);
+    if (next_pool != nullptr && next_pool->voices.size() > m_voices.size()) {
+        std::ranges::copy(m_voices, next_pool->voices.begin());
+        std::ranges::copy(m_voice_eon, next_pool->eon.begin());
+        m_voices.swap(next_pool->voices);
+        m_voice_eon.swap(next_pool->eon);
+    }
+    RetireResourceRt(next_pool, deleter);
+}
+
+void SPUSynth::ApplyResizeReverbDelayRt(void* payload, ReclaimDeleterFn deleter) noexcept {
+    auto* next_delay = static_cast<ReverbDelayPayload*>(payload);
+    if (next_delay != nullptr && next_delay->delay_buf.size() > m_rev.delay_buf.size()) {
+        std::ranges::copy(m_rev.delay_buf, next_delay->delay_buf.begin());
+        m_rev.delay_buf.swap(next_delay->delay_buf);
+    }
+    RetireResourceRt(next_delay, deleter);
+}
+
+void SPUSynth::AdoptStudioHdPayloadRt(void* payload, ReclaimDeleterFn deleter) noexcept {
+    if (payload == nullptr) return;
+    auto* hd = static_cast<extras::StudioHdReverb*>(payload);
+    if (!m_studio_hd) {
+        m_studio_hd.reset(hd);
+        RetireResourceRt(nullptr, nullptr);
+    } else {
+        RetireResourceRt(hd, deleter);
+    }
+}
+
+void SPUSynth::ApplyLoadSepTrackRt(void* payload, ReclaimDeleterFn deleter) noexcept {
+    auto* next_track = static_cast<SepTrackPayload*>(payload);
+    if (next_track != nullptr) {
+        m_seq.score.swap(next_track->score);
+        m_seq.bank = next_track->bank;
+        m_seq.tpq = next_track->tpq;
+        m_seq.us_per_quarter = next_track->us_per_quarter;
+        m_seq.cursor = 0u;
+        m_seq.pending_delta_ticks = 0u;
+        m_seq.tick_accum = 0.0;
+        m_seq.running_status = 0u;
+        m_seq.chan_program.fill(0u);
+        m_seq.chan_vol.fill(kDefaultChanVol);
+        m_seq.chan_pan.fill(kDefaultChanPan);
+        m_seq.chan_reverb.fill(false);
+        m_seq.voice_for_note.fill(-1);
+        m_seq.playing = false;
+        m_seq_playing_atomic.store(false, std::memory_order_release);
+    }
+    RetireResourceRt(next_track, deleter);
+}
+
 bool SPUSynth::ApplyResourceCommandRt(const SpuCommand& cmd) noexcept {
     switch (cmd.kind) {
     case CmdKind::Reset:
         ResetUnlocked();
         return true;
     case CmdKind::SwapSampleBank: {
-        auto* next_bank = static_cast<SampleBank*>(cmd.payload);
         SampleBank* prev_bank = m_rt_sample_bank;
-        m_rt_sample_bank = next_bank;
+        m_rt_sample_bank = static_cast<SampleBank*>(cmd.payload);
         RetireResourceRt(prev_bank, cmd.deleter);
         return true;
     }
-    case CmdKind::ResizeVoices: {
-        auto* next_pool = static_cast<VoicePoolPayload*>(cmd.payload);
-        if (next_pool != nullptr && next_pool->voices.size() > m_voices.size()) {
-            std::ranges::copy(m_voices, next_pool->voices.begin());
-            std::ranges::copy(m_voice_eon, next_pool->eon.begin());
-            m_voices.swap(next_pool->voices);
-            m_voice_eon.swap(next_pool->eon);
-        }
-        RetireResourceRt(next_pool, cmd.deleter);
+    case CmdKind::ResizeVoices:
+        ApplyResizeVoicesRt(cmd.payload, cmd.deleter);
         return true;
-    }
-    case CmdKind::ResizeReverbDelay: {
-        auto* next_delay = static_cast<ReverbDelayPayload*>(cmd.payload);
-        if (next_delay != nullptr && next_delay->delay_buf.size() > m_rev.delay_buf.size()) {
-            std::ranges::copy(m_rev.delay_buf, next_delay->delay_buf.begin());
-            m_rev.delay_buf.swap(next_delay->delay_buf);
-        }
-        RetireResourceRt(next_delay, cmd.deleter);
+    case CmdKind::ResizeReverbDelay:
+        ApplyResizeReverbDelayRt(cmd.payload, cmd.deleter);
         return true;
-    }
-    case CmdKind::SetReverbQuality: {
+    case CmdKind::SetReverbQuality:
         m_reverb_quality = static_cast<ReverbQuality>(cmd.arg_a);
-        if (cmd.payload != nullptr) {
-            auto* hd = static_cast<extras::StudioHdReverb*>(cmd.payload);
-            if (!m_studio_hd) {
-                m_studio_hd.reset(hd);
-                RetireResourceRt(nullptr, nullptr);
-            } else {
-                RetireResourceRt(hd, cmd.deleter);
-            }
-        }
+        AdoptStudioHdPayloadRt(cmd.payload, cmd.deleter);
         return true;
-    }
-    case CmdKind::LoadSepTrack: {
-        auto* next_track = static_cast<SepTrackPayload*>(cmd.payload);
-        if (next_track != nullptr) {
-            m_seq.score.swap(next_track->score);
-            m_seq.bank = next_track->bank;
-            m_seq.tpq = next_track->tpq;
-            m_seq.us_per_quarter = next_track->us_per_quarter;
-            m_seq.cursor = 0u;
-            m_seq.pending_delta_ticks = 0u;
-            m_seq.tick_accum = 0.0;
-            m_seq.running_status = 0u;
-            m_seq.chan_program.fill(0u);
-            m_seq.chan_vol.fill(kDefaultChanVol);
-            m_seq.chan_pan.fill(kDefaultChanPan);
-            m_seq.chan_reverb.fill(false);
-            m_seq.voice_for_note.fill(-1);
-            m_seq.playing = false;
-            m_seq_playing_atomic.store(false, std::memory_order_release);
-        }
-        RetireResourceRt(next_track, cmd.deleter);
+    case CmdKind::SetMixQuality:
+        m_mix_quality = static_cast<AudioMixQuality>(cmd.arg_a);
+        AdoptStudioHdPayloadRt(cmd.payload, cmd.deleter);
+        ResetStudioHd();
+        ResetMasteringDspRt();
         return true;
-    }
+    case CmdKind::LoadSepTrack:
+        ApplyLoadSepTrackRt(cmd.payload, cmd.deleter);
+        return true;
     default:
         return false;
     }
@@ -1193,6 +1257,7 @@ bool SPUSynth::RestoreFullState(ByteSpan data) {
     m_cb_curr_l = cb_curr_l;
     m_cb_curr_r = cb_curr_r;
     m_cb_seeded = cb_seeded;
+    ResetMasteringDspRt();
 
     m_producer_voice_count = m_voices.size();
     m_producer_reverb_delay_samples = m_rev.delay_buf.size();

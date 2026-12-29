@@ -1,11 +1,14 @@
 # OpenBOF agent guide
 
-Project guide for OpenBOF, a C++23 game engine and native Breath of Fire III implementation
-(`MITNC-1.0`, based on CC0 `bof3-decomp` and `bof3-enhanced`). Native C++23 removes PlayStation
-hardware limits while offering an opt-in `vanilla_caps` pack for original PlayStation limits.
-Assets load at runtime from the user's legally obtained retail PlayStation disc image or extracted
-disc folder; no copyrighted assets or retail binaries ship here. For coding style, naming, and
-interface rules, see [`docs/coding-style.md`](docs/coding-style.md). For a short project index, see
+Project guide for OpenBOF: a generic, zero-limitation C++23 engine for any game, a specific
+unleashed Breath of Fire III refactor (`MITNC-1.0`, based on CC0 `bof3-decomp` and
+`bof3-enhanced`), and a Unity-like seamlessly integrated play-and-develop Studio for non-technical
+creators (live Play-in-Editor, visual inspectors, undo/redo, validation guardrails, one-click
+hot-reload). Native C++23 removes PlayStation hardware limits while offering an opt-in
+`vanilla_caps` pack for original PlayStation limits. Assets load at runtime from the user's legally
+obtained retail PlayStation disc image or extracted disc folder; no copyrighted assets or retail
+binaries ship here. For coding style, naming, and interface rules, see
+[`docs/coding-style.md`](docs/coding-style.md). For a short project index, see
 [`llms.txt`](llms.txt).
 
 ## Architecture and layer graph
@@ -65,9 +68,37 @@ pass `-march`, `-mtune`, or `-mavx*`). Client subsystems live in
   exotic formats), `dav1d` + `libopus` for WebM (AV1+Opus), built-in STR/MDEC decoder for disc
   video, zero FFmpeg, zero GPL/LGPL codecs.
 - **UI:** Native C++ Dear ImGui for debug/inspector overlays; never add `cimgui`. Use RmlUi for
-  replaceable player-facing documents.
+  replaceable player-facing documents behind `client::IOverlayHost`.
+
+## Visuals, audio, transitions, and native UI craft
+
+- **Lighting and shadows:** Persistent world lights stay sovereign in shadow casting and steering
+  (smooth continuous penumbra with zero jitter, squariness, or walking pop-in). Transient spell,
+  weapon, and attack particles remain localized secondary accents that never evict world lights or
+  clear world shadows.
+- **Dynamic world and transitions:** Drive water currents, refraction, caustics, foam, Fresnel
+  reflections, mist, and curling weather from data-driven surface/biome descriptors. Preserve
+  lighting, exposure, aspect, shadow, and weather continuity across overworld, field, battle,
+  casting, camp, and menu transitions with zero mid-phase resets. Keep `--vanilla` / `Hardware16`
+  audio 0-LSB bit-exact.
+- **Non-stretchy, non-boxy native UI:** Target WCAG `>= 4.5:1` contrast (with an AAA option), XAG
+  101/102 non-color focus indicators, SMPTE safe zones, and `<= 100ms` zero-lockout interruptible
+  feel. Preserve 1:1 uniform square-pixel aspect on typography, icons, radii, and spacing with
+  aspect-aware clamped logical bounds across `4:3` to `32:9` so panels never stretch into wide
+  banners. Replace heavy nested flat boxes with soft radii, layered translucent surfaces, delicate
+  1px hairlines, generous whitespace, and crisp focus pills.
+- **Curated iterative options:** Always offer multiple live-previewable choices rather than one
+  fixed layout: layout density (`Modern`, `Compact`, `Handheld`, `Classic`), themes (`Midnight
+  Slate`, `Chrysm Azure`, `Warm Paper`, `High Contrast`), motion feel (`Instant`, `Crisp`, `Fluid`),
+  and Live Preview A/B split compare with `Apply? [Yes/No]`.
 
 ## Modding and assets
+
+- **Pluggable startup asset post-processing:** Game modules extract user-supplied assets through
+  `IGameAssetExtractor` and modular `IAssetPostProcessor` stages into a content-addressed
+  incremental cache keyed by `(source_hash, pipeline_version, stage_config_hash)` with a first-run
+  progress bar, `<100ms` cached subsequent launch, Studio Inspect/Re-cook controls, and zero bundled
+  copyrighted media.
 
 - **Pack manifests:** OpenBOF packs use `pack.toml`; v1 texture packs use `mod.toml`. Keep pack
   sources and releases in their own directories and test a copy instead of patching an engine
@@ -129,8 +160,20 @@ Run with `PATH="$HOME/.local/share/mise/shims:$PATH"`:
   dropping game-specific prefixes on generic engine, SDK, and CMake infrastructure while keeping
   `bof3_` strictly for `games/bof3/` and preserving external C11 ABI names (`openbof_ffi`,
   `engine_game_sdk`).
-- **Clean up nearby issues:** After fixing a bug, check for similar occurrences in the touched path
-  and fix them together with matching regression tests. Leave touched files cleaner without
-  expanding a fix into a speculative rewrite.
+- **Clean up nearby issues:** Prefer battle-tested libraries over custom wrappers, and delete dead
+  wrappers, parsers, duplicate tests, and bloat whenever touching an area. After fixing a bug, check
+  for similar occurrences in the touched path and fix them together with matching regression tests.
+- **Shift-left self-attesting quality:** Run `ripwire --quality-delta`, `--dead-code`, and real
+  Vulkan validation (`VK_LAYER_KHRONOS_validation`, 0 VUIDs) locally before pushing so regressions
+  are caught at commit time.
+- **Individual spell and VFX QA:** Every spell and VFX entry must be individually selectable,
+  live-animated, previewable, and validated individually in Studio's VFX Inspector and automated
+  shift-left QA gates against visual anomalies (stray floating rings, erased shadows, off-target
+  spawns, stuck effects, clipped fades).
+- **Visual, shader, asset, and UI PR proof:** Every PR touching visuals, shaders, lighting, shadows,
+  water, particles, assets, or native UI uses `## Summary`, `## Visual Proof`, and `## Verification`
+  sections and embeds HTTP-200 verified `bof3-previews` URLs: before/after lossless WebPs + 2x crops
+  across `4:3`..`21:9` plus preset and Vanilla controls, and `<= 1.5 MB` silent `-an -movflags
+  +faststart` looping MP4/GIF shorts for animated, motion, or feel changes.
 - Keep boundaries explicit, interfaces shallow, modules small and cohesive, and tests
   deterministic.

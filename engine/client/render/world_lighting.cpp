@@ -65,8 +65,12 @@ constexpr f32 kShadowMinLocalLuma = 0.25f;
 constexpr f32 kShadowMinAmbientLuma = 0.15f;
 constexpr f32 kShadowContactFallbackScale = 0.75f;
 constexpr f32 kShadowSecondaryDotThreshold = -0.20f;
-constexpr f32 kShadowSecondaryMinRatio = 0.25f;
+constexpr f32 kShadowSecondaryRampLo = 0.15f;
+constexpr f32 kShadowSecondaryRampHi = 0.40f;
 constexpr f32 kShadowSecondaryMinOpacity = 0.02f;
+constexpr f32 kShadowOverheadRadiusUv = 0.045f;
+constexpr f32 kShadowOverheadLenSuppress = 0.85f;
+constexpr f32 kShadowOverheadContactBoost = 0.30f;
 constexpr f32 kShadowMaxCastOpacity = 0.54f;
 constexpr f32 kShadowMaxContactOpacity = 0.44f;
 constexpr f32 kShadowSecondaryOpacityScale = 0.55f;
@@ -77,6 +81,34 @@ constexpr f32 kShadowGlazeMinRG = 0.02f;
 constexpr f32 kShadowGlazeMaxRG = 0.22f;
 constexpr f32 kShadowGlazeMinB = 0.04f;
 constexpr f32 kShadowGlazeMaxB = 0.28f;
+
+constexpr f32 kLightEdgeMarginUv = 0.15f;
+constexpr f32 kLightEdgeRadScale = 1.25f;
+constexpr f32 kLightCenterWeightScale = 0.5f;
+constexpr f32 kLightMinScoreLuma = 0.05f;
+constexpr f32 kLightFlickerFreqA = 6.3f;
+constexpr f32 kLightFlickerFreqB = 13.7f;
+constexpr f32 kLightFlickerPhaseStep = 2.399963f;
+constexpr f32 kLightFlickerPhaseMul = 1.7f;
+constexpr f32 kLightFlickerAmpA = 0.028f;
+constexpr f32 kLightFlickerAmpB = 0.016f;
+constexpr f32 kLightFlickerWarmR = 1.0f;
+constexpr f32 kLightFlickerWarmG = 0.55f;
+constexpr f32 kLightFlickerWarmB = -0.30f;
+constexpr f32 kLightCapFadeMult = 1.5f;
+
+constexpr f32 kShadowEdgeEntryMarginPx = 36.0f;
+constexpr f32 kShadowEdgeEntryTauSec = 0.12f;
+constexpr f32 kShadowSecondaryFadeCutoff = 0.005f;
+
+constexpr f32 kCoreAspect4x3 = 4.0f / 3.0f;
+constexpr f32 kWidescreenAspectEps = 0.02f;
+constexpr f32 kWingCoreEdgeNdc = 1.02f;
+constexpr f32 kWingDeepEdgeNdc = 1.18f;
+constexpr f32 kWingVeilMaxAlpha = 0.18f;
+constexpr f32 kWingOuterFadeStartNdc = 0.94f;
+constexpr f32 kWingOuterFadeEndNdc = 1.02f;
+constexpr f32 kWingVeilRgbFloor = 0.35f;
 
 struct WeatherPaletteEntry {
     f32 wetness_scale = 0.0f;
@@ -199,6 +231,134 @@ constexpr std::array<WeatherPaletteEntry, kWeatherPresetCount> kWeatherPalettes{
     return SafeNormalize3(toward_sun, kDefaultSunDir);
 }
 
+constexpr f32 kSmoothstepCoeffA = 3.0f;
+
+[[nodiscard]] f32 Smoothstep(f32 edge0, f32 edge1, f32 x) noexcept {
+    const f32 span = edge1 - edge0;
+    if (std::abs(span) < kEpsilon) return x >= edge1 ? 1.0f : 0.0f;
+    const f32 t = std::clamp((x - edge0) / span, 0.0f, 1.0f);
+    return t * t * (kSmoothstepCoeffA - 2.0f * t);
+}
+
+[[nodiscard]] Vec2 BlendDirShortestArc(Vec2 from, Vec2 to, f32 alpha) noexcept {
+    const Vec2 a = SafeNormalize2(from, kDefaultSunCastDir);
+    const Vec2 b = SafeNormalize2(to, a);
+    const f32 dot_v = std::clamp(a.x * b.x + a.y * b.y, -1.0f, 1.0f);
+    const f32 cross_v = a.x * b.y - a.y * b.x;
+    const f32 delta = std::atan2(cross_v, dot_v) * std::clamp(alpha, 0.0f, 1.0f);
+    const f32 c = std::cos(delta);
+    const f32 s = std::sin(delta);
+    return SafeNormalize2(Vec2{a.x * c - a.y * s, a.x * s + a.y * c}, b);
+}
+
+struct LightCandidate {
+    UnifiedLocalLight light{};
+    f32 score = 0.0f;
+};
+
+[[nodiscard]] Vec3 ApplyWarmMicroFlicker(Vec3 linear_color, u32 seed_id, f32 anim_time_sec,
+                                         bool allow_flicker) noexcept {
+    if (!allow_flicker) return linear_color;
+    const f32 phase = static_cast<f32>(seed_id) * kLightFlickerPhaseStep;
+    const f32 wave = std::sin(anim_time_sec * kLightFlickerFreqA + phase) * kLightFlickerAmpA +
+                     std::sin(anim_time_sec * kLightFlickerFreqB + phase * kLightFlickerPhaseMul) * kLightFlickerAmpB;
+    return Vec3{
+        std::max(0.0f, linear_color.x * (1.0f + wave * kLightFlickerWarmR)),
+        std::max(0.0f, linear_color.y * (1.0f + wave * kLightFlickerWarmG)),
+        std::max(0.0f, linear_color.z * (1.0f + wave * kLightFlickerWarmB)),
+    };
+}
+
+[[nodiscard]] bool BuildLightCandidate(Vec3 screen_pos, f32 screen_radius, Vec3 linear_color, f32 intensity,
+                                       u32 seed_id, f32 anim_time_sec, bool allow_flicker, LightPriorityTier priority,
+                                       LightCandidate& out) noexcept {
+    if (screen_radius <= kEpsilon || intensity <= 0.0f) return false;
+    const f32 out_x = std::max(-screen_pos.x, screen_pos.x - 1.0f);
+    const f32 out_y = std::max(-screen_pos.y, screen_pos.y - 1.0f);
+    const f32 edge_dist = std::max({0.0f, out_x, out_y});
+    const f32 edge_atten = 1.0f - Smoothstep(0.0f, screen_radius * kLightEdgeRadScale + kLightEdgeMarginUv, edge_dist);
+    if (edge_atten <= kEpsilon) return false;
+
+    const Vec2 center_delta{screen_pos.x - 0.5f, screen_pos.y - 0.5f};
+    const f32 center_dist = std::sqrt(center_delta.x * center_delta.x + center_delta.y * center_delta.y);
+    const f32 center_weight = 1.0f / (1.0f + center_dist * kLightCenterWeightScale);
+    const f32 eff_intensity = intensity * edge_atten;
+
+    out.light.screen_pos = screen_pos;
+    out.light.screen_radius = screen_radius;
+    out.light.linear_color = ApplyWarmMicroFlicker(linear_color, seed_id, anim_time_sec, allow_flicker);
+    out.light.intensity = eff_intensity;
+    out.light.priority = priority;
+    out.light.active = true;
+    out.score =
+        eff_intensity * std::max(kLightMinScoreLuma, Luma(out.light.linear_color)) * screen_radius * center_weight;
+    return out.score > kEpsilon;
+}
+
+void SelectUnifiedLocalLights(const VisualFxSystem& fx, WeatherParticlePool& pool, bool allow_flicker,
+                              WorldLightingState& out) noexcept {
+    constexpr usize kMaxCandidates = kMaxLocalLightSlots + kMaxWeatherParticleLights;
+    std::array<LightCandidate, kMaxCandidates> candidates{};
+    usize cand_count = 0u;
+
+    const f32 view_w = static_cast<f32>(out.viewport.x);
+    const f32 view_h = static_cast<f32>(out.viewport.y);
+    const f32 inv_w = 1.0f / view_w;
+    const f32 inv_h = 1.0f / view_h;
+
+    for (const LocalLightSlot& light : fx.LocalLights()) {
+        if (!light.active || cand_count >= kMaxCandidates) continue;
+        LightCandidate cand{};
+        const Vec3 spos{light.position.x * inv_w, light.position.y * inv_h, light.position.z};
+        const f32 srad = light.radius * out.light_reach_scale * inv_w;
+        if (BuildLightCandidate(spos, srad, light.linear_color, light.intensity * out.light_intensity_scale,
+                                light.source_id, out.anim_time_sec, allow_flicker, light.priority, cand)) {
+            candidates[cand_count++] = cand;
+        }
+    }
+
+    if (pool.HasActiveLights()) {
+        std::array<ParticleLight, kMaxWeatherParticleLights> plights{};
+        const usize pcount = pool.FillParticleLights(plights, view_w);
+        for (usize i = 0u; i < pcount && cand_count < kMaxCandidates; ++i) {
+            if (!plights[i].enabled) continue;
+            const Vec3 srgb = UnpackRgb24(plights[i].color_rgb);
+            const Vec3 lin{core::SrgbToLinear(srgb.x), core::SrgbToLinear(srgb.y), core::SrgbToLinear(srgb.z)};
+            const Vec3 spos{plights[i].x * inv_w, plights[i].y * inv_h, plights[i].view_z};
+            const f32 srad = plights[i].radius * out.light_reach_scale * inv_w;
+            LightCandidate cand{};
+            if (BuildLightCandidate(spos, srad, lin, plights[i].intensity * out.light_intensity_scale, plights[i].id,
+                                    out.anim_time_sec, allow_flicker, LightPriorityTier::SecondaryAccent, cand)) {
+                candidates[cand_count++] = cand;
+            }
+        }
+    }
+
+    if (cand_count == 0u) return;
+    // Persistent world lights always reserve priority slots ahead of transient secondary accent bounce.
+    std::sort(candidates.begin(), candidates.begin() + static_cast<core::isize>(cand_count),
+              [](const LightCandidate& a, const LightCandidate& b) noexcept {
+                  if (a.light.priority != b.light.priority) {
+                      return static_cast<core::u8>(a.light.priority) < static_cast<core::u8>(b.light.priority);
+                  }
+                  return a.score > b.score;
+              });
+
+    const usize keep = std::min(cand_count, kMaxUnifiedLocalLights);
+    const f32 cutoff_score = cand_count > kMaxUnifiedLocalLights ? candidates[kMaxUnifiedLocalLights].score : 0.0f;
+    const LightPriorityTier cutoff_tier = cand_count > kMaxUnifiedLocalLights
+                                              ? candidates[kMaxUnifiedLocalLights].light.priority
+                                              : LightPriorityTier::SecondaryAccent;
+    for (usize i = 0u; i < keep; ++i) {
+        UnifiedLocalLight dst = candidates[i].light;
+        if (cutoff_score > kEpsilon && dst.priority == cutoff_tier) {
+            const f32 cap_fade = Smoothstep(cutoff_score, cutoff_score * kLightCapFadeMult, candidates[i].score);
+            dst.intensity *= cap_fade;
+        }
+        out.local_lights[out.local_light_count++] = dst;
+    }
+}
+
 [[nodiscard]] bool HasWorldRelighting(const sim::SceneEnvironment& env, const Hd2dPostConfig& post) noexcept {
     return env.hd_lighting || post.modern_lighting || post.diorama_details ||
            post.radiance_cascades != LightingQuality::Off || post.depth_fog != EffectIntensity::Off ||
@@ -305,38 +465,8 @@ WorldLightingState BuildWorldLightingState(const sim::SceneEnvironment& env, con
         out.shadow_strength > 0.0f || out.ao_strength > 0.0f || out.contact_strength > 0.0f || post.modern_shadows;
     out.has_explicit_shadow_casters = fx.ActiveShadowCasterCount() > 0u;
 
-    const f32 view_w = static_cast<f32>(out.viewport.x);
-    const f32 view_h = static_cast<f32>(out.viewport.y);
-    const f32 inv_w = 1.0f / view_w;
-    const f32 inv_h = 1.0f / view_h;
-
-    for (const LocalLightSlot& light : fx.LocalLights()) {
-        if (!light.active || light.radius <= 0.0f || light.intensity <= 0.0f ||
-            out.local_light_count >= kMaxUnifiedLocalLights) {
-            continue;
-        }
-        UnifiedLocalLight& dst = out.local_lights[out.local_light_count++];
-        dst.screen_pos = Vec3{light.position.x * inv_w, light.position.y * inv_h, light.position.z};
-        dst.screen_radius = std::max(kEpsilon, light.radius * out.light_reach_scale * inv_w);
-        dst.linear_color = light.linear_color;
-        dst.intensity = light.intensity * out.light_intensity_scale;
-        dst.active = true;
-    }
-
-    if (out.local_light_count < kMaxUnifiedLocalLights && pool.HasActiveLights()) {
-        std::array<ParticleLight, kMaxWeatherParticleLights> plights{};
-        const usize pcount = pool.FillParticleLights(plights, view_w);
-        for (usize i = 0u; i < pcount && out.local_light_count < kMaxUnifiedLocalLights; ++i) {
-            if (!plights[i].enabled || plights[i].radius <= 0.0f || plights[i].intensity <= 0.0f) continue;
-            const Vec3 srgb = UnpackRgb24(plights[i].color_rgb);
-            UnifiedLocalLight& dst = out.local_lights[out.local_light_count++];
-            dst.screen_pos = Vec3{plights[i].x * inv_w, plights[i].y * inv_h, plights[i].view_z};
-            dst.screen_radius = std::max(kEpsilon, plights[i].radius * out.light_reach_scale * inv_w);
-            dst.linear_color = Vec3{core::SrgbToLinear(srgb.x), core::SrgbToLinear(srgb.y), core::SrgbToLinear(srgb.z)};
-            dst.intensity = plights[i].intensity * out.light_intensity_scale;
-            dst.active = true;
-        }
-    }
+    const bool allow_flicker = !post.reduced_motion && !post.flash_reduction;
+    SelectUnifiedLocalLights(fx, pool, allow_flicker, out);
 
     return out;
 }
@@ -358,36 +488,46 @@ CharacterShadowProjection SolveCharacterShadow(Vec2 foot_screen_px, f32 radius_p
 
     Vec2 weighted_dir = sun_cast_dir * sun_weight;
     f32 total_direct = sun_weight;
+    f32 overhead_accum = 0.0f;
 
     f32 strongest_opposing_weight = 0.0f;
     Vec2 strongest_opposing_dir{0.0f, 0.0f};
     for (u32 i = 0u; i < lighting.local_light_count && i < kMaxUnifiedLocalLights; ++i) {
         const UnifiedLocalLight& light = lighting.local_lights[i];
-        if (!light.active || light.screen_radius <= kEpsilon || light.intensity <= 0.0f) continue;
+        if (!light.active || light.priority != LightPriorityTier::PersistentWorld || light.screen_radius <= kEpsilon ||
+            light.intensity <= 0.0f) {
+            continue;
+        }
         const Vec2 delta_uv{(foot_uv.x - light.screen_pos.x) * aspect, foot_uv.y - light.screen_pos.y};
         const f32 dist = std::sqrt(delta_uv.x * delta_uv.x + delta_uv.y * delta_uv.y);
         const f32 reach = light.screen_radius * kShadowLocalReachMult;
-        if (dist >= reach || dist < kEpsilon) continue;
-        const f32 t = 1.0f - (dist / reach);
-        const f32 atten = t * t;
+        if (dist >= reach) continue;
+        const f32 t = std::clamp(1.0f - (dist / reach), 0.0f, 1.0f);
+        // C2 Hermite smoothstep falloff gives zero-slope entry/exit across light reach (zero pop-in).
+        const f32 atten = t * t * (kSmoothstepCoeffA - 2.0f * t);
         const f32 local_weight =
             atten * light.intensity * std::max(kShadowMinLocalLuma, Luma(light.linear_color)) * kShadowLocalBoost;
+        const f32 overhead_factor = Smoothstep(0.0f, kShadowOverheadRadiusUv, dist);
         const Vec2 away_dir = SafeNormalize2(Vec2{delta_uv.x, delta_uv.y * kShadowIsoYScale}, sun_cast_dir);
-        weighted_dir += away_dir * local_weight;
+        weighted_dir += away_dir * (local_weight * overhead_factor);
         total_direct += local_weight;
+        overhead_accum += local_weight * (1.0f - overhead_factor);
 
         const f32 alignment = away_dir.x * sun_cast_dir.x + away_dir.y * sun_cast_dir.y;
-        if (alignment < kShadowSecondaryDotThreshold && local_weight > strongest_opposing_weight) {
-            strongest_opposing_weight = local_weight;
+        const f32 dir_weight = local_weight * overhead_factor;
+        if (alignment < kShadowSecondaryDotThreshold && dir_weight > strongest_opposing_weight) {
+            strongest_opposing_weight = dir_weight;
             strongest_opposing_dir = away_dir;
         }
     }
 
+    const f32 overhead_ratio = std::clamp(overhead_accum / std::max(kEpsilon, total_direct), 0.0f, 1.0f);
     out.cast_dir_2d = SafeNormalize2(weighted_dir, sun_cast_dir);
     const f32 eff_height = height_px > 0.0f ? height_px : radius_px * 2.0f;
     const f32 elev_stretch =
         std::clamp((1.0f / sun_elev) * kShadowBaseLenScale, kShadowMinLenFactor, kShadowMaxLenFactor);
-    out.cast_length_px = std::max(radius_px * kShadowMinRadiusFactor, eff_height * kShadowHeightScale * elev_stretch);
+    const f32 base_len = std::max(radius_px * kShadowMinRadiusFactor, eff_height * kShadowHeightScale * elev_stretch);
+    out.cast_length_px = base_len * (1.0f - kShadowOverheadLenSuppress * overhead_ratio);
 
     const f32 ambient_fill = std::max(kShadowMinAmbientLuma, Luma(lighting.ambient_color)) +
                              lighting.gi_strength * Luma(lighting.weather.sky_zenith + lighting.weather.ground_bounce);
@@ -400,8 +540,9 @@ CharacterShadowProjection SolveCharacterShadow(Vec2 foot_screen_px, f32 radius_p
                    kShadowMaxCastOpacity);
     const f32 contact_driver = std::max(
         {lighting.ao_strength, lighting.contact_strength, lighting.shadow_strength * kShadowContactFallbackScale});
-    out.contact_opacity =
-        std::clamp(contact_driver * shadow_scale * kShadowMaxContactOpacity, 0.0f, kShadowMaxContactOpacity);
+    const f32 contact_overhead_boost = 1.0f + kShadowOverheadContactBoost * overhead_ratio;
+    out.contact_opacity = std::clamp(contact_driver * shadow_scale * kShadowMaxContactOpacity * contact_overhead_boost,
+                                     0.0f, kShadowMaxContactOpacity);
 
     out.shadow_tint = Vec3{
         std::clamp(lighting.weather.sky_zenith.x * kShadowGlazeSkyWeight +
@@ -415,12 +556,13 @@ CharacterShadowProjection SolveCharacterShadow(Vec2 foot_screen_px, f32 radius_p
                    kShadowGlazeMinB, kShadowGlazeMaxB),
     };
 
-    if (strongest_opposing_weight > total_direct * kShadowSecondaryMinRatio &&
-        out.cast_opacity > kShadowSecondaryMinOpacity) {
+    const f32 opposing_ratio = strongest_opposing_weight / std::max(kEpsilon, total_direct);
+    const f32 secondary_ramp = Smoothstep(kShadowSecondaryRampLo, kShadowSecondaryRampHi, opposing_ratio);
+    if (secondary_ramp > kEpsilon && out.cast_opacity > kShadowSecondaryMinOpacity) {
         out.has_secondary = true;
         out.secondary_dir_2d = strongest_opposing_dir;
         out.secondary_length_px = out.cast_length_px * kShadowSecondaryLenScale;
-        out.secondary_opacity = out.cast_opacity * kShadowSecondaryOpacityScale;
+        out.secondary_opacity = out.cast_opacity * kShadowSecondaryOpacityScale * secondary_ramp;
     }
 
     return out;
@@ -449,6 +591,177 @@ UnifiedSceneHdUniforms BuildUnifiedSceneHdUniforms(const WorldLightingState& lig
         }
     }
     return u;
+}
+
+void ShadowTemporalSmoother::Reset() noexcept {
+    m_entries = {};
+    m_tick = 0u;
+}
+
+usize ShadowTemporalSmoother::ActiveCount() const noexcept {
+    return static_cast<usize>(std::ranges::count_if(m_entries, &Entry::active));
+}
+
+CharacterShadowProjection ShadowTemporalSmoother::Smooth(u64 entity_id, Vec2 foot_screen_px,
+                                                         const CharacterShadowProjection& target, f32 dt_sec,
+                                                         f32 tau_sec, f32 cut_distance_px, UVec2 viewport) noexcept {
+    ++m_tick;
+    usize slot = kMaxSmoothedShadowEntities;
+    usize lru_slot = 0u;
+    u64 oldest_tick = m_entries[0].last_use_tick;
+    for (usize i = 0u; i < kMaxSmoothedShadowEntities; ++i) {
+        if (m_entries[i].active && m_entries[i].entity_id == entity_id) {
+            slot = i;
+            break;
+        }
+        if (!m_entries[i].active) {
+            lru_slot = i;
+            oldest_tick = 0u;
+        } else if (oldest_tick != 0u && m_entries[i].last_use_tick < oldest_tick) {
+            lru_slot = i;
+            oldest_tick = m_entries[i].last_use_tick;
+        }
+    }
+
+    const bool is_new = (slot == kMaxSmoothedShadowEntities);
+    if (is_new) slot = lru_slot;
+    Entry& entry = m_entries[slot];
+
+    const Vec2 delta_px = foot_screen_px - entry.last_foot_px;
+    const f32 move_sq = delta_px.x * delta_px.x + delta_px.y * delta_px.y;
+    const bool is_cut = !is_new && (move_sq > cut_distance_px * cut_distance_px);
+    if (dt_sec <= 0.0f || tau_sec <= 0.0f || is_cut) {
+        entry = Entry{entity_id, foot_screen_px, target, m_tick, true};
+        return target;
+    }
+
+    if (is_new) {
+        bool near_edge = false;
+        if (viewport.x > 0u && viewport.y > 0u) {
+            const f32 vw = static_cast<f32>(viewport.x);
+            const f32 vh = static_cast<f32>(viewport.y);
+            const f32 edge_d =
+                std::min({foot_screen_px.x, vw - foot_screen_px.x, foot_screen_px.y, vh - foot_screen_px.y});
+            near_edge = edge_d < kShadowEdgeEntryMarginPx;
+        }
+        entry = Entry{entity_id, foot_screen_px, target, m_tick, true};
+        if (!near_edge) return target;
+        const f32 ramp = std::clamp(1.0f - std::exp(-dt_sec / kShadowEdgeEntryTauSec), 0.0f, 1.0f);
+        entry.state.cast_opacity = target.cast_opacity * ramp;
+        entry.state.contact_opacity = target.contact_opacity * ramp;
+        entry.state.secondary_opacity = target.secondary_opacity * ramp;
+        return entry.state;
+    }
+
+    const f32 alpha = std::clamp(1.0f - std::exp(-dt_sec / tau_sec), 0.0f, 1.0f);
+    CharacterShadowProjection next = entry.state;
+    next.cast_dir_2d = BlendDirShortestArc(entry.state.cast_dir_2d, target.cast_dir_2d, alpha);
+    next.cast_length_px += (target.cast_length_px - entry.state.cast_length_px) * alpha;
+    next.cast_opacity += (target.cast_opacity - entry.state.cast_opacity) * alpha;
+    next.contact_opacity += (target.contact_opacity - entry.state.contact_opacity) * alpha;
+    next.shadow_tint += (target.shadow_tint - entry.state.shadow_tint) * alpha;
+
+    if (target.has_secondary) {
+        next.secondary_dir_2d = entry.state.has_secondary
+                                    ? BlendDirShortestArc(entry.state.secondary_dir_2d, target.secondary_dir_2d, alpha)
+                                    : target.secondary_dir_2d;
+        next.secondary_length_px = entry.state.has_secondary
+                                       ? (entry.state.secondary_length_px +
+                                          (target.secondary_length_px - entry.state.secondary_length_px) * alpha)
+                                       : target.secondary_length_px;
+        const f32 prev_op = entry.state.has_secondary ? entry.state.secondary_opacity : 0.0f;
+        next.secondary_opacity = prev_op + (target.secondary_opacity - prev_op) * alpha;
+        next.has_secondary = next.secondary_opacity > kShadowSecondaryFadeCutoff;
+    } else if (entry.state.has_secondary) {
+        next.secondary_opacity = entry.state.secondary_opacity * (1.0f - alpha);
+        next.has_secondary = next.secondary_opacity > kShadowSecondaryFadeCutoff;
+    }
+
+    entry.last_foot_px = foot_screen_px;
+    entry.state = next;
+    entry.last_use_tick = m_tick;
+    return next;
+}
+
+f32 ComputeWidescreenWingAlpha(f32 ndc_x, f32 viewport_aspect, bool staged_wing_actor, bool already_revealed,
+                               f32 /*dt_sec*/) noexcept {
+    if (viewport_aspect <= kCoreAspect4x3 + kWidescreenAspectEps) return 1.0f;
+    const f32 abs_ndc = std::abs(ndc_x);
+    if (!staged_wing_actor) {
+        return Smoothstep(kWingOuterFadeEndNdc, kWingOuterFadeStartNdc, abs_ndc);
+    }
+    const f32 abs_core_x = abs_ndc * (viewport_aspect / kCoreAspect4x3);
+    if (already_revealed || abs_core_x <= kWingCoreEdgeNdc) return 1.0f;
+    if (abs_core_x >= kWingDeepEdgeNdc) return 0.0f;
+    return kWingVeilMaxAlpha * Smoothstep(kWingDeepEdgeNdc, kWingCoreEdgeNdc, abs_core_x);
+}
+
+void WidescreenWingRevealTracker::ResetForSceneCut() noexcept {
+    m_entries = {};
+    m_tick = 0u;
+}
+
+usize WidescreenWingRevealTracker::ActiveCount() const noexcept {
+    return static_cast<usize>(std::ranges::count_if(m_entries, &Entry::active));
+}
+
+WingRevealResult WidescreenWingRevealTracker::Evaluate(u64 draw_id, f32 ndc_x, f32 viewport_aspect,
+                                                       bool staged_wing_actor, f32 dt_sec) noexcept {
+    if (viewport_aspect <= kCoreAspect4x3 + kWidescreenAspectEps) {
+        return WingRevealResult{1.0f, 1.0f, true};
+    }
+    if (!staged_wing_actor) {
+        const f32 alpha = ComputeWidescreenWingAlpha(ndc_x, viewport_aspect, false, false, dt_sec);
+        return WingRevealResult{alpha, 1.0f, true};
+    }
+
+    ++m_tick;
+    usize slot = kMaxWingRevealEntities;
+    usize lru_slot = 0u;
+    u64 oldest_tick = m_entries[0].last_use_tick;
+    for (usize i = 0u; i < kMaxWingRevealEntities; ++i) {
+        if (m_entries[i].active && m_entries[i].draw_id == draw_id) {
+            slot = i;
+            break;
+        }
+        if (!m_entries[i].active) {
+            lru_slot = i;
+            oldest_tick = 0u;
+        } else if (oldest_tick != 0u && m_entries[i].last_use_tick < oldest_tick) {
+            lru_slot = i;
+            oldest_tick = m_entries[i].last_use_tick;
+        }
+    }
+
+    const bool is_new = (slot == kMaxWingRevealEntities);
+    if (is_new) slot = lru_slot;
+    Entry& entry = m_entries[slot];
+    const f32 abs_core_x = std::abs(ndc_x) * (viewport_aspect / kCoreAspect4x3);
+    if (is_new) {
+        const bool in_core = abs_core_x <= kWingCoreEdgeNdc;
+        const f32 init_alpha = in_core ? 1.0f : ComputeWidescreenWingAlpha(ndc_x, viewport_aspect, true, false, dt_sec);
+        entry = Entry{draw_id, init_alpha, init_alpha, in_core ? 1.0f : 0.0f, m_tick, in_core, true};
+    }
+    entry.last_use_tick = m_tick;
+
+    if (!entry.revealed && abs_core_x <= kWingCoreEdgeNdc) {
+        entry.revealed = true;
+        entry.start_alpha = entry.current_alpha;
+        entry.reveal_t = 0.0f;
+    }
+
+    if (entry.revealed) {
+        const f32 step = dt_sec > 0.0f ? (dt_sec / kDefaultWingRevealDurationSec) : 1.0f;
+        entry.reveal_t = std::clamp(entry.reveal_t + step, 0.0f, 1.0f);
+        const f32 inv_t = 1.0f - entry.reveal_t;
+        const f32 ease_out = 1.0f - inv_t * inv_t;
+        entry.current_alpha = entry.start_alpha + (1.0f - entry.start_alpha) * ease_out;
+        const f32 rgb_scale = kWingVeilRgbFloor + (1.0f - kWingVeilRgbFloor) * entry.current_alpha;
+        return WingRevealResult{entry.current_alpha, rgb_scale, true};
+    }
+
+    entry.current_alpha = ComputeWidescreenWingAlpha(ndc_x, viewport_aspect, true, false, dt_sec);
+    return WingRevealResult{entry.current_alpha, kWingVeilRgbFloor, false};
 }
 
 } // namespace client

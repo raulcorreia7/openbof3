@@ -338,6 +338,7 @@ typedef struct EngineEnvironment {
 #define ENGINE_DRAW_META_FLAG_NO_BLOOM 1u
 #define ENGINE_DRAW_META_FLAG_GROUNDED 2u
 #define ENGINE_DRAW_META_FLAG_OCCLUDER 4u
+#define ENGINE_DRAW_META_FLAG_WIDESCREEN_STAGED 8u
 
 typedef struct EngineDrawMeta {
     uint32_t struct_size;

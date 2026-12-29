@@ -3,6 +3,7 @@
 // Authentic BOF3 textured rotating 4-icon diamond command ring + 6-slot tactical shoulder ring.
 
 #include <bof3/assets/schema/types.hpp>
+#include <bof3/systems/battle/contracts.hpp>
 #include <bof3/systems/core/types.hpp>
 #include <engine/core/strings.hpp>
 
@@ -189,6 +190,7 @@ struct BattleHudView {
     BattleSubmenuView submenu{};
     Span<const BattleDamagePopup> popups{};
     StrView banner{};
+    BattleHudLayout layout = BattleHudLayout::ClassicRow;
 };
 
 } // namespace bof3::battle

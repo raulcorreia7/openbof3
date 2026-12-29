@@ -10,8 +10,8 @@ layout(std140, set = 3, binding = 0) uniform SceneHdUniforms {
     vec4 weather_fog;
     vec4 water_wet_time;
     vec4 viewport_inv;
-    vec4 local_pos_rad[3];
-    vec4 local_col_int[3];
+    vec4 local_pos_rad[16];
+    vec4 local_col_int[16];
 } u_scene;
 layout(location = 0) in vec2 uv;
 layout(location = 1) in vec4 tint;
@@ -81,17 +81,34 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
     float gi_str = clamp(u_scene.gi_sky_ground.a, 0.0, 1.0);
 
     float water_mask = (water_str > 0.001 && actor_mask < 0.5) ? eval_water_mask(base_srgb.rgb) : 0.0;
+    float water_caustic = 0.0;
+    float water_foam = 0.0;
     if (water_mask > 0.02) {
+        vec2 flow = vec2(0.80, 0.35) * anim_t;
         vec2 wp = frag_uv * vec2(42.0 * aspect, 42.0);
-        float w0 = sin(wp.x * 1.3 + wp.y * 0.7 + anim_t * 2.1);
-        float w1 = cos(wp.x * 0.9 - wp.y * 1.6 + anim_t * 2.7);
-        float ripple_amp = 0.09 * water_str * water_mask;
+        // Multi-octave water currents + clamped shoreline refraction offset.
+        float w0 = sin(wp.x * 1.3 + wp.y * 0.7 + flow.x * 2.1) + 0.5 * sin(wp.x * 2.7 - wp.y * 1.8 + flow.y * 3.4);
+        float w1 = cos(wp.x * 0.9 - wp.y * 1.6 + flow.x * 2.7) + 0.5 * cos(wp.x * 2.1 + wp.y * 2.9 - flow.y * 2.8);
+        float ripple_amp = 0.075 * water_str * water_mask;
         n = normalize(n + vec3(w0 * ripple_amp, 0.0, w1 * ripple_amp));
+        vec2 refr_off = clamp(vec2(w0, w1) * (0.45 * water_str * water_mask), vec2(-1.2), vec2(1.2));
+        vec4 refr_srgb = sample_albedo(texel_uv + refr_off);
+        if (refr_srgb.a > 0.5 && eval_water_mask(refr_srgb.rgb) > 0.02) {
+            base_lin = mix(base_lin, srgb_to_linear(refr_srgb.rgb), 0.35 * water_mask);
+        }
+        // Dual-layer animated caustics + shoreline foam along water-edge transition.
+        float c0 = sin(wp.x * 1.7 + wp.y * 1.1 + flow.x * 2.4);
+        float c1 = sin(wp.x * 1.2 - wp.y * 1.9 - flow.y * 2.6);
+        float c2 = cos(wp.x * 2.3 - wp.y * 1.4 + flow.x * 1.8);
+        water_caustic = pow(clamp(0.5 + 0.35 * (c0 * c1) + 0.15 * c2, 0.0, 1.0), 3.0) * water_str * water_mask;
+        float shore_band = smoothstep(0.02, 0.28, water_mask) * (1.0 - smoothstep(0.45, 0.85, water_mask));
+        float foam_wave = 0.55 + 0.45 * sin(wp.x * 1.9 + wp.y * 2.2 - anim_t * 3.1);
+        water_foam = shore_band * foam_wave * 0.24 * water_str;
     }
 
     vec3 view_dir = normalize(vec3(0.0, 0.42, 0.91));
     float base_rough = mix(0.68, 0.12, water_mask);
-    float roughness = mix(base_rough, 0.18, wetness * (1.0 - water_mask));
+    float roughness = mix(base_rough, 0.24, wetness * (1.0 - water_mask));
     float ndv = clamp(dot(n, view_dir), 0.0, 1.0);
     float fresnel = 0.04 + 0.96 * pow(1.0 - ndv, 4.0);
 
@@ -113,7 +130,7 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
 
     // Unified per-pixel local point lights (world torches, spells, fireflies, impacts).
     vec3 local_gi_bounce = vec3(0.0);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 16; ++i) {
         float rad = u_scene.local_pos_rad[i].w;
         float lint = u_scene.local_col_int[i].w;
         if (rad <= 0.0001 || lint <= 0.0001) continue;
@@ -121,8 +138,10 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
                           u_scene.local_pos_rad[i].y - frag_uv.y);
         float dist = length(delta);
         if (dist >= rad) continue;
-        float t = 1.0 - dist / rad;
-        float atten = t * t * lint;
+        float q = dist / rad;
+        float q2 = q * q;
+        float win = max(1.0 - q2, 0.0);
+        float atten = ((win * win) / (1.0 + 2.5 * q2)) * lint;
         vec3 ldir = normalize(vec3(delta.x, 0.35, -delta.y));
         float l_ndl = clamp(dot(n, ldir) * 0.65 + 0.35, 0.0, 1.0);
         vec3 lcol = u_scene.local_col_int[i].rgb * atten;
@@ -139,19 +158,24 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
     vec3 gi_hemi = mix(u_scene.gi_bounce_pbr.rgb, u_scene.gi_sky_ground.rgb, hemi) * (gi_str * 0.38);
     vec3 env_reflect = u_scene.gi_sky_ground.rgb * fresnel * max(water_mask * 0.42, wetness * 0.24);
 
-    vec3 cosmetic_lift = min(spec_acc + env_reflect, vec3(0.45));
+    vec3 cosmetic_lift =
+        min(spec_acc + env_reflect + sun_rad * (water_caustic * 0.24) + vec3(water_foam), vec3(0.48));
+    vec3 total_mult = diffuse_acc + gi_hemi + local_gi_bounce;
     if (actor_mask > 0.5) {
         float albedo_peak = max(base_srgb.r, max(base_srgb.g, base_srgb.b));
         bool is_ink_or_transparent = (base_srgb.a < 0.5) || (albedo_peak < 0.08);
+        vec3 max_mult = is_ink_or_transparent ? vec3(1.0) : vec3(1.22);
+        total_mult = clamp(total_mult, vec3(0.55), max_mult);
         float max_actor_lift = is_ink_or_transparent ? 0.0 : min(0.025, 0.06 * albedo_peak);
         cosmetic_lift = min(cosmetic_lift, vec3(max_actor_lift));
     }
 
-    vec3 lit = albedo_lin * (diffuse_acc + gi_hemi + local_gi_bounce) + cosmetic_lift;
+    vec3 lit = albedo_lin * total_mult + cosmetic_lift;
     lit = mix(base_lin, lit, u_scene.ambient_hd.a);
 
     float fog_depth = clamp(gl_FragCoord.z, 0.0, 1.0);
-    float fog_factor = clamp(u_scene.weather_fog.a * mix(0.35, 1.0, fog_depth), 0.0, 0.60);
+    float mist_wave = 0.85 + 0.15 * sin(frag_uv.x * 6.5 * aspect + anim_t * 0.55 + sin(frag_uv.y * 4.0 - anim_t * 0.35));
+    float fog_factor = clamp(u_scene.weather_fog.a * mist_wave * mix(0.35, 1.0, fog_depth), 0.0, 0.60);
     vec3 fogged = mix(lit, u_scene.weather_fog.rgb, fog_factor);
     return vec4(fogged + emissive, base_srgb.a);
 }

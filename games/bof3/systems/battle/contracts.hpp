@@ -12,6 +12,11 @@ inline constexpr usize kFormationCount = 6u;
 inline constexpr usize kClassicPartySlots = 3u;
 inline constexpr usize kMaxPartySlots = kClassicPartySlots;
 
+enum class BattleHudLayout : u8 {
+    ClassicRow = 0,
+    Guardian2Plus1 = 1,
+};
+
 enum class FormationId : u8 {
     Normal = 0,
     Attack = 1,

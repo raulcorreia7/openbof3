@@ -171,6 +171,8 @@ inline constexpr std::uint8_t kDrawMetaFlagNone = static_cast<std::uint8_t>(ENGI
 inline constexpr std::uint8_t kDrawMetaFlagNoBloom = static_cast<std::uint8_t>(ENGINE_DRAW_META_FLAG_NO_BLOOM);
 inline constexpr std::uint8_t kDrawMetaFlagGrounded = static_cast<std::uint8_t>(ENGINE_DRAW_META_FLAG_GROUNDED);
 inline constexpr std::uint8_t kDrawMetaFlagOccluder = static_cast<std::uint8_t>(ENGINE_DRAW_META_FLAG_OCCLUDER);
+inline constexpr std::uint8_t kDrawMetaFlagWidescreenStaged =
+    static_cast<std::uint8_t>(ENGINE_DRAW_META_FLAG_WIDESCREEN_STAGED);
 
 inline constexpr std::uint8_t kUIBool = static_cast<std::uint8_t>(ENGINE_UI_BOOL);
 inline constexpr std::uint8_t kUIInt = static_cast<std::uint8_t>(ENGINE_UI_INT);

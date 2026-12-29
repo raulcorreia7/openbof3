@@ -61,6 +61,7 @@ engine_library(engine_primitives
 	ALIAS engine::primitives
 	HEADER_BASE "${_engine_root}"
 	HEADERS
+		audio_dsp.hpp
 		bytes.hpp
 		checked.hpp
 		constants.hpp
