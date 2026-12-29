@@ -1,3 +1,4 @@
+#define ENGINE_IMPLEMENT_GAME_MODULE
 #include <bof3/render/scene/session.hpp>
 
 #include <optional>
@@ -113,6 +114,6 @@ const sdk::GameModuleContract kShellModuleApi{
 
 } // namespace
 
-extern "C" ENGINE_GAME_MODULE_VISIBLE const sdk::GameModuleContract* engine_game_module_get_api(void) {
+extern "C" ENGINE_GAME_MODULE_EXPORT const sdk::GameModuleContract* engine_game_module_get_api(void) {
     return &kShellModuleApi;
 }

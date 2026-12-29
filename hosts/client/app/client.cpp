@@ -361,7 +361,8 @@ void Client::ConfigureBridgeAndPerf() {
 void Client::OpenRuntimeModule() {
     const bool shadow_copy =
         m_sim.options.dev_mode || (m_sim.bridge.perf.mod_live_reload && !m_sim.bridge.perf.vanilla_mode);
-    if (m_sim.options.standalone || (!m_sim.options.packs.empty() && m_sim.options.disc.empty())) {
+    const Str& content_source = !m_sim.options.disc.empty() ? m_sim.options.disc : m_sim.options.disc_url;
+    if (m_sim.options.standalone || (!m_sim.options.packs.empty() && content_source.empty())) {
         if (!m_sim.host.LoadDynamic(m_sim.options.game, nullptr, shadow_copy))
             throw std::runtime_error("cannot start game module " + m_sim.options.game + ": " +
                                      m_sim.bridge.frame.status_banner);
@@ -374,12 +375,13 @@ void Client::OpenStreamAndMedia() {
     const auto& options = m_sim.options;
     const auto* movie = options.offscreen && options.movie.empty() ? "none" : options.movie.c_str();
     const auto* stream = m_sim.playback_stream ? &*m_sim.playback_stream : nullptr;
-    const bool pack_mode = !options.packs.empty() && options.disc.empty();
+    const Str& content_source = !options.disc.empty() ? options.disc : options.disc_url;
+    const bool pack_mode = !options.packs.empty() && content_source.empty();
     if (options.standalone && !pack_mode && !stream && options.pcm_out.empty()) return;
     m_session.tick_seconds = ResolveTickSeconds(stream, m_session.tick_seconds);
     OpenPcmCapture(options.pcm_out, stream != nullptr || m_sim.host.IsModuleContract());
     const u32 stream_rate = stream ? stream->sample_rate : 0u;
-    if (!m_present.media.Open(*m_adapter, options.disc.c_str(), *movie ? movie : nullptr, &m_sim.bridge.media_names,
+    if (!m_present.media.Open(*m_adapter, content_source.c_str(), *movie ? movie : nullptr, &m_sim.bridge.media_names,
                               options.mute_audio, stream_rate, &m_core.vfs, !options.pcm_out.empty()))
         throw std::runtime_error("media initialization failed");
     m_present.media.SetAudioMastering(!options.vanilla, !options.vanilla);

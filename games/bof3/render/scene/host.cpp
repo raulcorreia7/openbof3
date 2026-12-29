@@ -25,9 +25,11 @@ constexpr u32 kCampMenu = 1u << 2u;
 constexpr u32 kDialogue = 1u << 3u;
 constexpr u32 kShopMenu = 1u << 4u;
 constexpr u32 kTitleScreen = 1u << 5u;
+constexpr u32 kSettingsScreen = 1u << 6u;
 constexpr u32 kWorldMap = 1u << 7u;
 constexpr u32 kFishingHud = 1u << 8u;
 constexpr u32 kFairyVillage = 1u << 9u;
+constexpr u32 kSaveBrowser = 1u << 10u;
 
 constexpr u32 kOpeningDaunaScene = 5u;
 constexpr f64 kDefaultEngineDt = 1.0 / 60.0;
@@ -390,6 +392,7 @@ void SceneHost::SyncReplacementUi(u32 mask) {
     const auto ui = sdk::HostServices{m_services}.UI();
     const auto* field = std::get_if<FieldScene>(&m_scene);
     const auto* battle = std::get_if<BattleScene>(&m_scene);
+    const auto* camp = std::get_if<CampSceneState>(&m_scene);
     const auto sync_visibility = [&](u32 bit, const char* screen_id, bool active) {
         if (!active && (mask & bit) != 0u) {
             if (ui.HideScreen(screen_id)) m_auto_hidden_ui_screens |= bit;
@@ -397,19 +400,24 @@ void SceneHost::SyncReplacementUi(u32 mask) {
             if (ui.ShowScreen(screen_id)) m_auto_hidden_ui_screens &= ~bit;
         }
     };
+    const bool camp_dialogue_active = camp != nullptr && !camp->scene.ActiveDialogue().empty();
+    const bool dialogue_active = (field != nullptr && field->dialogue_box.Active()) || camp_dialogue_active;
     sync_visibility(kFieldHud, "field_hud", field != nullptr);
     sync_visibility(kBattleHud, "battle_hud", battle != nullptr);
-    sync_visibility(kCampMenu, "camp_menu",
-                    std::holds_alternative<MenuScene>(m_scene) || std::holds_alternative<CampSceneState>(m_scene));
-    sync_visibility(kDialogue, "dialogue_overlay", field != nullptr && field->dialogue_box.Active());
+    sync_visibility(kCampMenu, "camp_menu", std::holds_alternative<MenuScene>(m_scene));
+    sync_visibility(kDialogue, "dialogue_overlay", dialogue_active);
     sync_visibility(kShopMenu, "shop_menu", std::holds_alternative<ShopScene>(m_scene));
     const auto* title = std::get_if<TitleScene>(&m_scene);
     const bool title_root_active = title != nullptr && (title->overlay.Stage() == ui::title::TitleStage::TitleScreen ||
                                                         title->overlay.Stage() == ui::title::TitleStage::StartMenu);
+    const bool settings_active = title != nullptr && title->overlay.Stage() == ui::title::TitleStage::Config;
+    const bool save_browser_active = title != nullptr && title->overlay.Stage() == ui::title::TitleStage::LoadBrowser;
     sync_visibility(kTitleScreen, "title_screen", title_root_active);
+    sync_visibility(kSettingsScreen, "settings_and_mods", settings_active);
     sync_visibility(kWorldMap, "world_map", std::holds_alternative<WorldMapScene>(m_scene));
     sync_visibility(kFishingHud, "fishing_hud", std::holds_alternative<FishingScene>(m_scene));
     sync_visibility(kFairyVillage, "fairy_village", std::holds_alternative<FairyVillageScene>(m_scene));
+    sync_visibility(kSaveBrowser, "save_browser", save_browser_active);
     const auto text = [&](const char* key, const Str& value) {
         sdk::UIValue binding{};
         binding.kind = sdk::kUIText;
@@ -431,6 +439,8 @@ void SceneHost::SyncReplacementUi(u32 mask) {
             text("dialogue.speaker", field->dialogue_box.Speaker());
             text("dialogue.body", field->dialogue_box.VisiblePageText());
         }
+    } else if (camp_dialogue_active && (mask & kDialogue) != 0u) {
+        text("dialogue.body", camp->scene.ActiveDialogue());
     } else if (battle != nullptr && (mask & kBattleHud) != 0u) {
         number("battle.boss.phase", battle->boss_ctx.phase_tier);
     }

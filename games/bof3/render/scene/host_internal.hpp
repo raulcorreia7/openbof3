@@ -218,6 +218,7 @@ public:
     bool RestoreSnapshot(const save::WorldSnapshot& snap);
     [[nodiscard]] save::SaveGame BuildSaveGame() const;
     bool ApplySaveGame(const save::SaveGame& game);
+    void FlushModSaves() noexcept;
     [[nodiscard]] save::SlotStorage& SaveSlots() noexcept { return m_save_slots; }
     [[nodiscard]] const save::SlotStorage& SaveSlots() const noexcept { return m_save_slots; }
     bool SaveToSlot(u32 slot_1_based, save::MemoryCardPort port = save::MemoryCardPort::Port1);

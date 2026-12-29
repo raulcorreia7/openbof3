@@ -303,7 +303,11 @@ template <typename Ar> void VisitFields(Ar& ar, SaveGame& g) {
         ar.Vec("flag_variables", g.flag_variables, sizeof(i32));
         ar.Vec("retail_payload", g.retail_payload, sizeof(u8));
         ar.Field("return_facing", g.return_facing);
-        ar.Vec("mod_state_bytes", g.mod_state_bytes, sizeof(u8));
+        if constexpr (requires { ar.Remaining(); }) {
+            if (ar.Remaining() > 0u) ar.Vec("mod_state_bytes", g.mod_state_bytes, sizeof(u8));
+        } else {
+            ar.Vec("mod_state_bytes", g.mod_state_bytes, sizeof(u8));
+        }
     }
 }
 

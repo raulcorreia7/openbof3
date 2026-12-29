@@ -332,6 +332,9 @@ bool SceneHost::ApplySaveGame(const save::SaveGame& game) {
             m_runtime.ModSaves() = std::move(decoded_saves);
             if (m_story_audio->luau_host) m_story_audio->luau_host->RestoreModSaves();
         }
+    } else {
+        m_runtime.ModSaves().blobs.clear();
+        if (m_story_audio->luau_host) m_story_audio->luau_host->RestoreModSaves();
     }
     return true;
 }
@@ -353,8 +356,15 @@ void UpdateCardPreview(std::vector<byte>& card, u32 slot, const save::SaveGame& 
 
 } // namespace
 
+void SceneHost::FlushModSaves() noexcept {
+    if (m_story_audio->luau_host) {
+        (void)m_story_audio->luau_host->TryPersistModSaves();
+    }
+}
+
 bool WriteClearSave(SceneHost& host, u32 slot) {
     if (slot == 0u) return false;
+    host.FlushModSaves();
     auto game = host.BuildSaveGame();
     ++game.save_count;
     game.vm = {};

@@ -184,7 +184,15 @@ add_library(bof3_importer SHARED
 	import/retail_enemies.cpp
 )
 add_library(bof3::importer ALIAS bof3_importer)
-set_target_properties(bof3_importer PROPERTIES PREFIX "" OUTPUT_NAME bof3_importer)
+set_target_properties(bof3_importer PROPERTIES
+	PREFIX ""
+	OUTPUT_NAME bof3_importer
+	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
+	WINDOWS_EXPORT_ALL_SYMBOLS ON
+)
+if(MINGW)
+	target_link_options(bof3_importer PRIVATE -Wl,--export-all-symbols)
+endif()
 if(UNIX AND NOT APPLE)
 	target_compile_options(bof3_importer PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 	target_link_options(bof3_importer PRIVATE -Wl,--exclude-libs,ALL)

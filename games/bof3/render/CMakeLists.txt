@@ -99,6 +99,7 @@ add_library(bof3_game SHARED scene/game_module.cpp)
 set_target_properties(bof3_game PROPERTIES
 	PREFIX ""
 	OUTPUT_NAME game
+	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
 	C_VISIBILITY_PRESET hidden
 	CXX_VISIBILITY_PRESET hidden
 	VISIBILITY_INLINES_HIDDEN ON
