@@ -263,8 +263,8 @@ public:
     void StepFairyVillageScene(FairyVillageScene& village, const SceneTickInput& input);
 
     void RenderTitleScene(const sdk::HostServiceTable* services, const TitleScene& title) const;
-    void RenderFieldScene(const sdk::HostServiceTable* services, const FieldScene& field) const;
-    void RenderBattleScene(const sdk::HostServiceTable* services, const BattleScene& battle) const;
+    void RenderFieldScene(const sdk::HostServiceTable* services, const FieldScene& field, f64 alpha = 1.0) const;
+    void RenderBattleScene(const sdk::HostServiceTable* services, const BattleScene& battle, f64 alpha = 1.0) const;
     void RenderCampScene(const sdk::HostServiceTable* services, const CampSceneState& camp) const;
     void RenderWorldMapScene(const sdk::HostServiceTable* services, const WorldMapScene& wm) const;
     void RenderFishingScene(const sdk::HostServiceTable* services, const FishingScene& fishing) const;
@@ -319,7 +319,7 @@ private:
     [[nodiscard]] ui::WindowSkin ActiveWindowSkin() const noexcept;
     void RenderFieldAreaGeometry(const sdk::HostServiceTable* services, const FieldMap& area, u32 area_index,
                                  const field::FieldCamera& camera, const FieldScene* field_scene,
-                                 bool hide_field_actors) const;
+                                 bool hide_field_actors, f64 alpha = 1.0) const;
     void EmitFrameHud(const sdk::HostServiceTable* services) const;
 
     // Reverse destruction order: backing runtime/memory/content outlive sub-hosts and scenes.
@@ -417,5 +417,6 @@ void EmitMenuNavigationSfx(SceneHost& host, u32 repeated, u32 pressed) noexcept;
 void OpenSimpleDialogue(FieldScene& field, const Str& hero_name, StrView text);
 void ApplyPersonalActionHits(SceneHost& host, FieldScene& field, const FieldMap& area,
                              Span<const field::PersonalActionHitResult> hits);
+[[nodiscard]] f32 ComputeWideBossFramingShiftPx(u32 extra_cols, bool eligible) noexcept;
 
 } // namespace bof3::scene

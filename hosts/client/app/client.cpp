@@ -1,5 +1,6 @@
 #include "client.hpp"
 
+#include <engine/client/settings/registry.hpp>
 #include <engine/core/hardware_caps.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/memory/spsc_ring.hpp>
@@ -129,17 +130,102 @@ void OnTraceEnd() {
     return platform::VSyncMode::Adaptive;
 }
 
-[[nodiscard]] Hd2dPresetId ResolvePostPresetId(const Options& options,
-                                               const rhi::DeviceCapabilities& gpu_caps) noexcept {
-    if (options.vanilla) return Hd2dPresetId::ClassicCrisp;
-    if (options.preset == "classic") return Hd2dPresetId::ClassicCrisp;
-    if (options.preset == "balanced") return Hd2dPresetId::Hd2dBalanced;
-    if (options.preset == "hd2d") return Hd2dPresetId::Hd2dCinematic;
-    if (options.preset == "diorama") return Hd2dPresetId::Diorama;
-    if (options.preset == "handheld") return Hd2dPresetId::HandheldLowPower;
-    if (options.diorama) return Hd2dPresetId::Diorama;
-    return (gpu_caps.is_constrained_backend || gpu_caps.is_software_rasterizer) ? Hd2dPresetId::HandheldLowPower
-                                                                                : Hd2dPresetId::Hd2dBalanced;
+[[nodiscard]] bool TryApplyNamedPreset(StrView preset, settings::VideoSettings& video) noexcept {
+    if (preset == "enhanced") {
+        settings::ApplyLookPreset(video, settings::LookPresetId::Enhanced);
+        return true;
+    }
+    if (preset == "smooth") {
+        settings::ApplyLookPreset(video, settings::LookPresetId::Smooth);
+        return true;
+    }
+    if (preset == "steam_deck") {
+        settings::ApplyLookPreset(video, settings::LookPresetId::SteamDeck);
+        return true;
+    }
+    if (preset == "modern_hd") {
+        settings::ApplyLookPreset(video, settings::LookPresetId::ModernHd);
+        return true;
+    }
+    if (preset == "crisp_hd") {
+        settings::ApplyScenePreset(video, settings::ScenePresetId::CrispHd);
+        return true;
+    }
+    if (preset == "2d_hd") {
+        settings::ApplyScenePreset(video, settings::ScenePresetId::Hd2d);
+        return true;
+    }
+    if (preset == "2d_hd_plus") {
+        settings::ApplyScenePreset(video, settings::ScenePresetId::Hd2dPlus);
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] Opt<Hd2dPresetId> TryParseLegacyPresetId(StrView preset) noexcept {
+    if (preset == "classic") return Hd2dPresetId::ClassicCrisp;
+    if (preset == "balanced") return Hd2dPresetId::Hd2dBalanced;
+    if (preset == "hd2d") return Hd2dPresetId::Hd2dCinematic;
+    if (preset == "diorama") return Hd2dPresetId::Diorama;
+    if (preset == "handheld") return Hd2dPresetId::HandheldLowPower;
+    return std::nullopt;
+}
+
+[[nodiscard]] Hd2dPostConfig ResolveHostPostConfig(const Options& options, const rhi::DeviceCapabilities& gpu_caps) {
+    if (options.vanilla) {
+        Hd2dPostConfig classic = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
+        classic.diorama_details = false;
+        classic.reduced_motion = options.reduced_motion;
+        classic.flash_reduction = options.flash_reduction;
+        return classic;
+    }
+
+    settings::SettingsRegistry registry = settings::SettingsRegistry::WithBuiltins();
+    settings::ClientSettings loaded_settings{};
+    bool loaded_from_file = false;
+    const fs::path settings_path = PathFromUtf8(options.profile) / "settings.toml";
+    if (fs::exists(settings_path)) {
+        std::ifstream in(settings_path, std::ios::binary);
+        if (in) {
+            Str toml_text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            Str parse_err;
+            if (settings::ParseSettingsToml(toml_text, registry, loaded_settings, &parse_err)) {
+                loaded_from_file = true;
+            } else {
+                ENGINE_LOG_CH_WARN(core::LogChannel::Engine,
+                                   "settings.toml parse error (using defaults): " + parse_err);
+            }
+        }
+    }
+
+    Hd2dPostConfig post_cfg{};
+    if (!options.preset.empty()) {
+        if (TryApplyNamedPreset(options.preset, loaded_settings.video)) {
+            post_cfg = BuildHd2dPostConfigFromSettings(loaded_settings.video);
+        } else if (const Opt<Hd2dPresetId> legacy = TryParseLegacyPresetId(options.preset); legacy.has_value()) {
+            post_cfg = MakeHd2dPostPreset(*legacy);
+        } else {
+            post_cfg = loaded_from_file
+                           ? BuildHd2dPostConfigFromSettings(loaded_settings.video)
+                           : MakeHd2dPostPreset((gpu_caps.is_constrained_backend || gpu_caps.is_software_rasterizer)
+                                                    ? Hd2dPresetId::HandheldLowPower
+                                                    : Hd2dPresetId::Hd2dBalanced);
+        }
+    } else if (loaded_from_file) {
+        post_cfg = BuildHd2dPostConfigFromSettings(loaded_settings.video);
+    } else if (options.diorama) {
+        post_cfg = MakeHd2dPostPreset(Hd2dPresetId::Diorama);
+    } else {
+        post_cfg = MakeHd2dPostPreset((gpu_caps.is_constrained_backend || gpu_caps.is_software_rasterizer)
+                                          ? Hd2dPresetId::HandheldLowPower
+                                          : Hd2dPresetId::Hd2dBalanced);
+    }
+
+    post_cfg.diorama_details = post_cfg.diorama_details || options.diorama;
+    post_cfg.reduced_motion = post_cfg.reduced_motion || options.reduced_motion || loaded_settings.video.reduced_motion;
+    post_cfg.flash_reduction =
+        post_cfg.flash_reduction || options.flash_reduction || loaded_settings.ui.flash_reduction;
+    return post_cfg;
 }
 
 void LogRuntimeCapabilities(const Renderer& renderer, const rhi::DeviceCapabilities& gpu_caps) {
@@ -405,12 +491,9 @@ void Client::Open() {
     SyncViewportForFrame();
     const rhi::DeviceCapabilities gpu_caps = m_present.renderer.Caps();
     LogRuntimeCapabilities(m_present.renderer, gpu_caps);
-    const Hd2dPresetId post_preset = ResolvePostPresetId(options, gpu_caps);
-    Hd2dPostConfig post_cfg = MakeHd2dPostPreset(post_preset);
-    post_cfg.diorama_details = !options.vanilla && (post_cfg.diorama_details || options.diorama);
-    post_cfg.reduced_motion = options.reduced_motion;
-    post_cfg.flash_reduction = options.flash_reduction;
+    const Hd2dPostConfig post_cfg = ResolveHostPostConfig(options, gpu_caps);
     m_services.post_config = ResolveEffectivePostConfig(post_cfg, gpu_caps);
+    m_present.renderer.SetPostConfig(m_services.post_config);
     OpenOverlay();
     OpenStreamAndMedia();
 }

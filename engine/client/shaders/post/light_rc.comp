@@ -1,0 +1,114 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_hdr_scene;
+layout(set = 0, binding = 1) uniform sampler2D u_scene_receiver;
+layout(set = 1, binding = 0, rgba16f) uniform writeonly image2D u_out_c0;
+layout(set = 1, binding = 1, rgba16f) uniform writeonly image2D u_out_c1;
+layout(std140, set = 2, binding = 0) uniform RcUniforms {
+    vec4 grid_info;       // xy = grid size, zw = inv grid size
+    vec4 scene_info;      // xy = scene size, zw = inv scene size
+    vec4 rc_params;       // x = spacing_px, y = energy, z = reach_px, w = decay (0.013)
+    vec4 occluder_params; // x = opaque_thresh (0.995), y = wall_depth_thresh, z = emitter_thresh, w = quality
+} u_rc;
+
+const float kTwoPi = 6.283185307179586;
+
+float luma709(vec3 c) {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+void trace_interval(vec2 origin_uv, float origin_depth, vec2 dir, float dist_start, float dist_end,
+                    int steps, out vec3 out_L, out float out_T) {
+    out_L = vec3(0.0);
+    out_T = 1.0;
+    float step_len = (dist_end - dist_start) / float(max(steps, 1));
+    float decay = u_rc.rc_params.w;
+    float opaque_thresh = u_rc.occluder_params.x;
+    float wall_thresh = u_rc.occluder_params.y;
+    float emit_thresh = u_rc.occluder_params.z;
+
+    for (int s = 0; s < steps; ++s) {
+        float dist = dist_start + (float(s) + 0.5) * step_len;
+        vec2 sample_uv = origin_uv + dir * dist * u_rc.scene_info.zw;
+        if (sample_uv.x < 0.0 || sample_uv.x > 1.0 || sample_uv.y < 0.0 || sample_uv.y > 1.0) {
+            break;
+        }
+        vec4 rcv = textureLod(u_scene_receiver, sample_uv, 0.0);
+        float sample_depth = rcv.r;
+        float is_actor = rcv.a;
+
+        // Wall occluder check: closer non-actor geometry blocks light transport.
+        if (origin_depth > 0.0005 && sample_depth > 0.0005 && is_actor < 0.5) {
+            if (sample_depth < origin_depth - wall_thresh) {
+                out_T *= (1.0 - opaque_thresh);
+                if (out_T <= (1.0 - opaque_thresh) + 1e-4) {
+                    out_T = 0.0;
+                    break;
+                }
+            }
+        }
+
+        // Accumulate non-actor emitter radiance.
+        if (is_actor < 0.5) {
+            vec3 hdr = max(textureLod(u_hdr_scene, sample_uv, 0.0).rgb, vec3(0.0));
+            float peak = max(hdr.r, max(hdr.g, hdr.b));
+            if (peak > emit_thresh) {
+                vec3 emit = max(hdr - vec3(emit_thresh * 0.5), vec3(0.0));
+                float atten = exp(-dist * decay);
+                out_L += out_T * emit * atten * (step_len / max(u_rc.rc_params.z, 1.0)) * 2.5;
+            }
+        }
+    }
+}
+
+void main() {
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 grid_size = ivec2(u_rc.grid_info.xy + vec2(0.5));
+    if (gid.x >= grid_size.x || gid.y >= grid_size.y) {
+        return;
+    }
+
+    vec2 cell_uv = (vec2(gid) + vec2(0.5)) * u_rc.grid_info.zw;
+    vec4 cell_rcv = textureLod(u_scene_receiver, cell_uv, 0.0);
+    float cell_depth = cell_rcv.r;
+
+    float spacing = max(u_rc.rc_params.x, 1.0);
+    float reach = max(u_rc.rc_params.z, spacing * 4.0);
+    float near_start = spacing * 0.5;
+    float near_end = reach * 0.35;
+
+    vec3 sum_L = vec3(0.0);
+    float sum_T = 0.0;
+    float sum_far_T = 0.0;
+    vec2 moment = vec2(0.0);
+
+    // 8 angular directions: 22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.5 deg.
+    for (int d = 0; d < 8; ++d) {
+        float angle = (float(d) + 0.5) * (kTwoPi / 8.0);
+        vec2 ray_dir = vec2(cos(angle), sin(angle));
+
+        vec3 Ln;
+        float Tn;
+        trace_interval(cell_uv, cell_depth, ray_dir, near_start, near_end, 6, Ln, Tn);
+
+        vec3 Lf;
+        float Tf;
+        trace_interval(cell_uv, cell_depth, ray_dir, near_end, reach, 8, Lf, Tf);
+
+        // Front-to-back cascade merge: (Ln + Tn * Lf, Tn * Tf).
+        vec3 L_merged = Ln + Tn * Lf;
+        float T_merged = Tn * Tf;
+        sum_L += L_merged;
+        sum_T += T_merged;
+        sum_far_T += Tf;
+
+        float far_luma = luma709(Lf);
+        moment += ray_dir * (Tn * far_luma);
+    }
+
+    vec3 out_rad = (sum_L * 0.125) * u_rc.rc_params.y;
+    float out_T = clamp(sum_T * 0.125, 0.0, 1.0);
+    imageStore(u_out_c0, gid, vec4(out_rad, out_T));
+    imageStore(u_out_c1, gid, vec4(moment * 0.125, sum_T * 0.125, sum_far_T * 0.125));
+}

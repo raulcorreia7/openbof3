@@ -86,7 +86,7 @@ struct Scene {
     void Begin(const SceneBeginDesc& desc);
     void BeginQuads(i32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha,
                     bool has_scissor = false, ScissorRect scissor = {});
-    void Rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel = {0.5f, 0.5f}, Vec2 extent = {});
+    void Rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel = {0.5f, 0.5f}, Vec2 extent = {}, f32 depth = 0.0f);
     bool Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewport, Caption& cached);
     bool Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images);
     void AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool, UVec2 viewport,

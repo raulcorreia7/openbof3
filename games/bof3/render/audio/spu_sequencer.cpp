@@ -39,6 +39,29 @@ constexpr u8 kMidiChanMask = 0x0Fu;
 constexpr u32 kMetaTempoBytes = 3u;
 constexpr u32 kByteShift8 = 8u;
 constexpr u32 kByteShift16 = 16u;
+constexpr i32 kI16Min = -32768;
+constexpr i32 kI16Max = 32767;
+constexpr i32 kXaFirShift = 15;
+constexpr u8 kXaFirNoPushPhase = 6u;
+
+// 7-phase, 29-tap Q15 fixed-point zig-zag FIR resampler table (37.8 kHz -> 44.1 kHz, exact 6:7 ratio).
+// Every phase sums to exactly 32768 (unity DC gain); output is shifted >> 15 and clamped to i16.
+constexpr std::array<std::array<i16, kXaFirTapCount>, kXaFirPhaseCount> kXaZigZagFir = {{
+    {0,    -3,    5,    5,     -41,  125,  -275, 501, -791, 1103, -1354, 1404, -991, -798, 28686,
+     7894, -4511, 3037, -2013, 1238, -674, 299,  -82, -20,  49,   -42,   25,   -9,   1},
+    {0,     -1,    -3,   22,    -69, 158,  -295, 473, -658, 782, -736, 345, 736, -3724, 26346,
+     13028, -5697, 3277, -1888, 986, -412, 83,   70,  -113, 99,  -64,  32,  -11, 2},
+    {0,     1,     -9,   33,    -81, 161, -267, 376, -439, 375, -72, -643, 2111, -5488, 22704,
+     18121, -6101, 2978, -1419, 531, -45, -176, 232, -201, 139, -79, 36,   -12,  2},
+    {0,     2,     -12,  36,   -79, 139, -201, 232, -176, -45, 531, -1419, 2978, -6101, 18120,
+     22705, -5488, 2111, -643, -72, 375, -439, 376, -267, 161, -81, 33,    -9,   1},
+    {0,     2,     -11, 32,  -64,  99,  -113, 70,  83,   -412, 986, -1888, 3277, -5697, 13027,
+     26346, -3724, 736, 345, -736, 782, -658, 474, -295, 158,  -69, 22,    -3,   -1},
+    {0,     1,    -9,   25,   -42,   49,   -20,  -82, 299,  -674, 1238, -2013, 3037, -4511, 7895,
+     28685, -798, -991, 1404, -1354, 1103, -791, 501, -275, 125,  -41,  5,     5,    -3},
+    {1,    -6,    15,   -18,   0,    63,   -202, 443,  -802, 1271, -1812, 2361, -2837, 3162, 29490,
+     3162, -2837, 2361, -1812, 1271, -802, 443,  -202, 63,   0,    -18,   15,   -6,    1},
+}};
 
 constexpr std::array<f64, kSemitonesPerOctave> kSemitoneOctaveRatios = {
     1.0,
@@ -263,8 +286,19 @@ void SPUSynth::ClearXaStreamUnlocked() noexcept {
     m_xa.pcm_read = 0u;
     m_xa.pcm_count = 0u;
     m_xa.predictor = {};
+    m_xa.fir_ring_l.fill(0);
+    m_xa.fir_ring_r.fill(0);
+    m_xa.fir_pos = 0u;
+    m_xa.sixstep = 0u;
+    m_xa.gain_ramp = 0u;
+    m_xa.underrun_decay = 0u;
+    m_xa.half_rate = false;
+    m_xa.half_rate_hold = false;
+    m_xa.hold_l = 0;
+    m_xa.hold_r = 0;
+    m_xa.last_out_l = 0;
+    m_xa.last_out_r = 0;
     m_xa.resample_pos = 0.0;
-    m_xa.resample_step = static_cast<f64>(assets::codecs::xa::kFullSampleRateHz) / static_cast<f64>(kSpuSampleRateHz);
     m_xa.seeded = false;
 }
 
@@ -291,9 +325,13 @@ usize SPUSynth::QueuedXaSectors() const noexcept {
 void SPUSynth::DecodeXaSectorRt(const XaSectorPacket& pkt) noexcept {
     const ByteSpan raw = std::as_bytes(std::span<const u8, kXaSectorBytes>{pkt.bytes});
     const auto header = assets::codecs::xa::ParseHeader(raw);
-    if (!header || !header->IsAudio() || header->Is8Bit()) return;
+    if (!header || !header->IsAudio()) return;
 
-    m_xa.resample_step = static_cast<f64>(header->SampleRateHz()) / static_cast<f64>(kSpuSampleRateHz);
+    const bool next_half_rate = (header->SampleRateHz() == assets::codecs::xa::kHalfSampleRateHz);
+    if (m_xa.half_rate != next_half_rate) {
+        m_xa.half_rate = next_half_rate;
+        m_xa.half_rate_hold = false;
+    }
 
     std::array<i16, assets::codecs::xa::kMaxSectorSamples> decoded{};
     const auto count = assets::codecs::xa::DecodeSector(raw, m_xa.predictor, decoded);
@@ -326,45 +364,112 @@ void SPUSynth::PumpXaSectorsRt() noexcept {
 }
 
 void SPUSynth::PullXaSampleRt(i32& out_l, i32& out_r) noexcept {
-    const auto pop_raw = [&](i16& l, i16& r) noexcept -> bool {
+    const auto pop_37k = [&](i16& l, i16& r) noexcept -> bool {
+        if (m_xa.half_rate && m_xa.half_rate_hold) {
+            l = m_xa.hold_l;
+            r = m_xa.hold_r;
+            m_xa.half_rate_hold = false;
+            return true;
+        }
         if (m_xa.pcm_count == 0u) return false;
         l = m_xa.pcm_ring[m_xa.pcm_read * 2u];
         r = m_xa.pcm_ring[m_xa.pcm_read * 2u + 1u];
         m_xa.pcm_read = (m_xa.pcm_read + 1u) & (kXaPcmRingFrames - 1u);
         --m_xa.pcm_count;
+        if (m_xa.half_rate) {
+            m_xa.hold_l = l;
+            m_xa.hold_r = r;
+            m_xa.half_rate_hold = true;
+        }
         return true;
     };
 
-    if (!m_xa.seeded) {
-        if (!pop_raw(m_xa.prev_l, m_xa.prev_r)) {
+    const auto step_underrun_decay = [&]() noexcept {
+        if (!m_xa.seeded) {
             out_l = 0;
             out_r = 0;
             return;
         }
-        if (!pop_raw(m_xa.curr_l, m_xa.curr_r)) {
-            m_xa.curr_l = m_xa.prev_l;
-            m_xa.curr_r = m_xa.prev_r;
+        if (m_xa.underrun_decay == 0u) {
+            if (m_xa.last_out_l == 0 && m_xa.last_out_r == 0) {
+                m_xa.seeded = false;
+                m_xa.gain_ramp = 0u;
+                out_l = 0;
+                out_r = 0;
+                return;
+            }
+            m_xa.underrun_decay = static_cast<u8>(kXaUnderrunDecaySamples);
+            m_xa.gain_ramp = 0u;
         }
-        m_xa.seeded = true;
-    }
-
-    while (m_xa.resample_pos >= 1.0) {
-        m_xa.prev_l = m_xa.curr_l;
-        m_xa.prev_r = m_xa.curr_r;
-        if (!pop_raw(m_xa.curr_l, m_xa.curr_r)) {
-            out_l = 0;
-            out_r = 0;
+        --m_xa.underrun_decay;
+        out_l = (static_cast<i32>(m_xa.last_out_l) * static_cast<i32>(m_xa.underrun_decay)) /
+                static_cast<i32>(kXaUnderrunDecaySamples);
+        out_r = (static_cast<i32>(m_xa.last_out_r) * static_cast<i32>(m_xa.underrun_decay)) /
+                static_cast<i32>(kXaUnderrunDecaySamples);
+        if (m_xa.underrun_decay == 0u) {
             m_xa.seeded = false;
-            m_xa.resample_pos = 0.0;
+            m_xa.last_out_l = 0;
+            m_xa.last_out_r = 0;
+        }
+    };
+
+    if (m_xa.sixstep < kXaFirNoPushPhase) {
+        i16 in_l = 0;
+        i16 in_r = 0;
+        if (!pop_37k(in_l, in_r)) {
+            step_underrun_decay();
             return;
         }
-        m_xa.resample_pos -= 1.0;
+        if (!m_xa.seeded || m_xa.underrun_decay > 0u) {
+            m_xa.seeded = true;
+            m_xa.underrun_decay = 0u;
+            m_xa.gain_ramp = 0u;
+        }
+        m_xa.fir_ring_l[m_xa.fir_pos] = in_l;
+        m_xa.fir_ring_r[m_xa.fir_pos] = in_r;
+        m_xa.fir_pos = static_cast<u8>((m_xa.fir_pos + 1u) & (kXaFirRingSize - 1u));
+    } else {
+        if (m_xa.underrun_decay > 0u) {
+            if (m_xa.pcm_count == 0u && !m_xa.half_rate_hold) {
+                step_underrun_decay();
+                return;
+            }
+            m_xa.underrun_decay = 0u;
+            m_xa.gain_ramp = 0u;
+        } else if (!m_xa.seeded) {
+            if (m_xa.pcm_count == 0u && !m_xa.half_rate_hold) {
+                out_l = 0;
+                out_r = 0;
+                return;
+            }
+            m_xa.seeded = true;
+            m_xa.gain_ramp = 0u;
+        }
     }
 
-    const f64 t = m_xa.resample_pos;
-    out_l = static_cast<i32>(static_cast<f64>(m_xa.prev_l) + static_cast<f64>(m_xa.curr_l - m_xa.prev_l) * t);
-    out_r = static_cast<i32>(static_cast<f64>(m_xa.prev_r) + static_cast<f64>(m_xa.curr_r - m_xa.prev_r) * t);
-    m_xa.resample_pos += m_xa.resample_step;
+    const auto& coeffs = kXaZigZagFir[m_xa.sixstep];
+    i32 acc_l = 0;
+    i32 acc_r = 0;
+    for (usize t = 0u; t < kXaFirTapCount; ++t) {
+        const usize idx = (static_cast<usize>(m_xa.fir_pos) - 1u - t) & (kXaFirRingSize - 1u);
+        const i32 c = static_cast<i32>(coeffs[t]);
+        acc_l += static_cast<i32>(m_xa.fir_ring_l[idx]) * c;
+        acc_r += static_cast<i32>(m_xa.fir_ring_r[idx]) * c;
+    }
+    i32 sample_l = static_cast<i32>(::core::ClampTo<i16>(acc_l >> kXaFirShift, kI16Min, kI16Max));
+    i32 sample_r = static_cast<i32>(::core::ClampTo<i16>(acc_r >> kXaFirShift, kI16Min, kI16Max));
+    m_xa.sixstep = static_cast<u8>((m_xa.sixstep + 1u) % kXaFirPhaseCount);
+
+    if (m_xa.gain_ramp < kXaGainRampSamples) {
+        ++m_xa.gain_ramp;
+        sample_l = (sample_l * static_cast<i32>(m_xa.gain_ramp)) / static_cast<i32>(kXaGainRampSamples);
+        sample_r = (sample_r * static_cast<i32>(m_xa.gain_ramp)) / static_cast<i32>(kXaGainRampSamples);
+    }
+
+    m_xa.last_out_l = static_cast<i16>(sample_l);
+    m_xa.last_out_r = static_cast<i16>(sample_r);
+    out_l = sample_l;
+    out_r = sample_r;
 }
 
 } // namespace bof3::audio

@@ -22,6 +22,7 @@ struct AreaPresentOptions {
     f32 aspect_ratio = 4.0f / 3.0f; // 4:3 .. 32:9 widescreen support
     bool allow_widescreen = true;
     u64 atlas_texture_id = 0x100000ULL;
+    u32 guard_columns = 48u;
 };
 
 struct AreaPresentStats {

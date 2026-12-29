@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace bof3::scene {
 namespace {
@@ -141,6 +142,8 @@ void BuildPartySprites(const sdk::HostServiceTable* services, const GameContent*
     const auto party = field_scene.controller.Party();
     const f32 clamped_alpha = std::clamp(alpha, 0.0f, 1.0f);
     const i32 cam_oct = ::core::math::RoundI32(field_scene.controller.Camera().YawRadians() / kFacingOctantRad);
+    scratch.sprites.reserve(scratch.sprites.size() + party.size());
+    scratch.draw_meta.reserve(scratch.draw_meta.size() + party.size());
     for (usize i = 0u; i < party.size(); ++i) {
         if (!party[i].active) continue;
         const auto rel_oct = static_cast<usize>((static_cast<i32>(party[i].facing & kFacingMask) - cam_oct) & 7);
@@ -180,6 +183,14 @@ void BuildPartySprites(const sdk::HostServiceTable* services, const GameContent*
                                                   true,
                                                   false,
                                                   false});
+        sdk::DrawMeta meta{};
+        meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
+        constexpr u32 kFieldPartyDrawIdShift = 48u;
+        meta.draw_id = (tex_id != 0u ? tex_id : (kSpriteTexBaseId + slot)) ^ (u64{i + 1u} << kFieldPartyDrawIdShift);
+        meta.render_class = static_cast<u8>(ENGINE_RENDER_CLASS_ACTOR);
+        meta.flags = static_cast<u8>(ENGINE_DRAW_META_FLAG_NO_BLOOM | ENGINE_DRAW_META_FLAG_GROUNDED);
+        meta.support_y = std::isfinite(y) ? y : 0.0f;
+        scratch.draw_meta.push_back(meta);
     }
 }
 
@@ -218,6 +229,8 @@ void BuildPlacementSprites(const sdk::HostServiceTable* services, const FieldMap
     constexpr u32 kChestFlagsPerArea = 32u;
     constexpr u32 kChestSlotMask = 31u;
     const u8 area_gen = AreaGenerationTag(area, area_index);
+    scratch.sprites.reserve(scratch.sprites.size() + area.placements.size());
+    scratch.draw_meta.reserve(scratch.draw_meta.size() + area.placements.size());
     for (usize idx = 0u; idx < area.placements.size(); ++idx) {
         const auto& p = area.placements[idx];
         if (p.model_index.has_value() || !p.Active(story, area)) continue;
@@ -259,6 +272,13 @@ void BuildPlacementSprites(const sdk::HostServiceTable* services, const FieldMap
                                                   true,
                                                   false,
                                                   false});
+        sdk::DrawMeta meta{};
+        meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
+        meta.draw_id = tid;
+        meta.render_class = static_cast<u8>(ENGINE_RENDER_CLASS_ACTOR);
+        meta.flags = static_cast<u8>(ENGINE_DRAW_META_FLAG_NO_BLOOM | ENGINE_DRAW_META_FLAG_GROUNDED);
+        meta.support_y = std::isfinite(y) ? y : 0.0f;
+        scratch.draw_meta.push_back(meta);
     }
 }
 

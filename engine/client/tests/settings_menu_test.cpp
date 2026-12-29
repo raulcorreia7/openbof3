@@ -1,3 +1,4 @@
+#include <engine/client/render/hd2d_post.hpp>
 #include <engine/client/settings/registry.hpp>
 #include <engine/client/ui/menu_registry.hpp>
 
@@ -478,6 +479,185 @@ max_level = 999
     CHECK((rt == parsed && ReadSettingInt(*active, rt) == 1));
     CHECK((reg.RemoveByOwner(7u, 2u) == 1u && reg.Find("mod_alpha.preset") == nullptr &&
            reg.RegisteredSpecs().size() == base_n));
+}
+
+TEST_CASE("settings_test: look, scene, audio, and feedback presets round-trip") {
+    // Look presets 0..4 round-trip, clear scene FX, reset light sliders, and detect mutations.
+    for (const LookPresetId id : {LookPresetId::Vanilla, LookPresetId::Enhanced, LookPresetId::Smooth,
+                                  LookPresetId::SteamDeck, LookPresetId::ModernHd}) {
+        VideoSettings v{};
+        v.modern_lighting = true;
+        v.modern_shadows = true;
+        v.bloom = 3;
+        v.battle_modern_fx = 2;
+        v.experimental_pbr_mode = 3;
+        v.light_intensity = 200;
+        v.light_reach = 200;
+        v.shadow_strength = 200;
+        v.base_light = 70;
+
+        ApplyLookPreset(v, id);
+        CHECK(v.look_preset == static_cast<i32>(id));
+        CHECK(DetectLookPreset(v) == id);
+        CHECK((!v.modern_lighting && !v.modern_shadows && v.bloom == 0 && v.battle_modern_fx == 0 &&
+               v.experimental_pbr_mode == 0));
+        CHECK((v.light_intensity == kDefaultLightIntensity && v.light_reach == kDefaultLightReach &&
+               v.shadow_strength == kDefaultShadowStrength && v.base_light == kDefaultBaseLight));
+
+        VideoSettings mutated = v;
+        mutated.present_shader = (mutated.present_shader == 1) ? 2 : 1;
+        CHECK(DetectLookPreset(mutated) == LookPresetId::Custom);
+    }
+
+    // Scene presets: verify enum IDs (Custom == 4, Diorama == 5), light ladder, Vanilla slider preservation.
+    CHECK(static_cast<i32>(ScenePresetId::Custom) == 4);
+    CHECK(static_cast<i32>(ScenePresetId::Diorama) == 5);
+
+    {
+        VideoSettings v{};
+        v.light_intensity = 175;
+        v.light_reach = 190;
+        v.shadow_strength = 160;
+        v.weather = 4;
+        v.base_light = 80;
+        ApplyScenePreset(v, ScenePresetId::Vanilla);
+        CHECK(v.scene_preset == 0);
+        CHECK(DetectScenePreset(v) == ScenePresetId::Vanilla);
+        CHECK((v.light_intensity == 175 && v.light_reach == 190 && v.shadow_strength == 160));
+        CHECK((v.weather == 0 && v.day_night_cycle == 0 && v.color_grade == 0 && v.base_light == 100));
+        v.light_intensity = 40;
+        CHECK(DetectScenePreset(v) == ScenePresetId::Vanilla);
+        v.bloom = 1;
+        CHECK(DetectScenePreset(v) == ScenePresetId::Custom);
+    }
+
+    struct SceneLadderCase {
+        ScenePresetId id;
+        i32 intensity;
+        i32 reach;
+        i32 shadow;
+    };
+    for (const SceneLadderCase& tc : std::array<SceneLadderCase, 4u>{{
+             {ScenePresetId::CrispHd, 75, 90, 75},
+             {ScenePresetId::Hd2d, 100, 115, 100},
+             {ScenePresetId::Hd2dPlus, 125, 135, 125},
+             {ScenePresetId::Diorama, 130, 140, 135},
+         }}) {
+        VideoSettings v{};
+        ApplyScenePreset(v, tc.id);
+        CHECK(v.scene_preset == static_cast<i32>(tc.id));
+        CHECK(DetectScenePreset(v) == tc.id);
+        CHECK((v.light_intensity == tc.intensity && v.light_reach == tc.reach && v.shadow_strength == tc.shadow &&
+               v.base_light == 100 && v.modern_lighting && v.modern_shadows));
+
+        VideoSettings mutated = v;
+        mutated.base_light = 90;
+        CHECK(DetectScenePreset(mutated) == ScenePresetId::Custom);
+    }
+
+    // Audio presets round-trip + width tolerance + mutation.
+    for (const AudioPresetId id : {AudioPresetId::Vanilla, AudioPresetId::ModernStudio, AudioPresetId::WarmAnalog,
+                                   AudioPresetId::WideCinema, AudioPresetId::HeadphonesNight}) {
+        AudioSettings a{};
+        ApplyAudioPreset(a, id);
+        CHECK(DetectAudioPreset(a) == id);
+        a.audio_stereo_width += 0.004f;
+        CHECK(DetectAudioPreset(a) == id);
+        a.audio_stereo_width += 0.05f;
+        CHECK(DetectAudioPreset(a) == AudioPresetId::Custom);
+    }
+
+    // Feedback presets round-trip + mutation.
+    for (const FeedbackPresetId id : {FeedbackPresetId::Off, FeedbackPresetId::Subtle, FeedbackPresetId::Modern,
+                                      FeedbackPresetId::Arcade, FeedbackPresetId::HapticsOnly}) {
+        GameplaySettings g{};
+        ApplyFeedbackPreset(g, id);
+        CHECK(DetectFeedbackPreset(g) == id);
+        g.screen_shake = (g.screen_shake == 15) ? 16 : 15;
+        CHECK(DetectFeedbackPreset(g) == FeedbackPresetId::Custom);
+    }
+}
+
+TEST_CASE("settings_test: enhanced bounds and hd2d post config mapping") {
+    constexpr StrView kBoundsHigh = R"toml(schema_version = 1
+[video]
+light_intensity = 999
+light_reach = 999
+shadow_strength = 999
+base_light = 999
+weather = 99
+occlusion_reveal = 99
+[ui]
+ui_font_scale = 999
+ui_scale_x = 999
+ui_scale_y = 999
+)toml";
+    ClientSettings hi{};
+    Str err;
+    REQUIRE_MESSAGE(ParseSettingsToml(kBoundsHigh, hi, &err), err);
+    CHECK((hi.video.light_intensity == 300 && hi.video.light_reach == 250 && hi.video.shadow_strength == 250 &&
+           hi.video.base_light == 100 && hi.video.weather == 11 && hi.video.occlusion_reveal == 5 &&
+           hi.ui.ui_font_scale == 200 && hi.ui.ui_scale_x == 200 && hi.ui.ui_scale_y == 200));
+
+    constexpr StrView kBoundsLow = R"toml(schema_version = 1
+[video]
+light_intensity = -10
+light_reach = -10
+shadow_strength = -10
+base_light = 0
+weather = -5
+occlusion_reveal = -1
+[ui]
+ui_font_scale = 10
+ui_scale_x = 10
+ui_scale_y = 10
+)toml";
+    ClientSettings lo{};
+    REQUIRE_MESSAGE(ParseSettingsToml(kBoundsLow, lo, &err), err);
+    CHECK((lo.video.light_intensity == 25 && lo.video.light_reach == 25 && lo.video.shadow_strength == 0 &&
+           lo.video.base_light == 50 && lo.video.weather == 0 && lo.video.occlusion_reveal == 0 &&
+           lo.ui.ui_font_scale == 75 && lo.ui.ui_scale_x == 50 && lo.ui.ui_scale_y == 50));
+
+    // Tonemap shader op canonical IDs and names.
+    CHECK(client::ResolveTonemapShaderOp(client::Hd2dTonemapMode::None) == 0u);
+    CHECK(client::ResolveTonemapShaderOp(client::Hd2dTonemapMode::Reinhard) == 1u);
+    CHECK(client::ResolveTonemapShaderOp(client::Hd2dTonemapMode::Aces) == 2u);
+    CHECK(client::ResolveTonemapShaderOp(client::Hd2dTonemapMode::Agx) == 3u);
+    CHECK(client::ResolveTonemapShaderOp(client::Hd2dTonemapMode::Neutral) == 4u);
+    CHECK((client::Hd2dTonemapModeName(client::Hd2dTonemapMode::None) == "none" &&
+           client::Hd2dTonemapModeName(client::Hd2dTonemapMode::Reinhard) == "reinhard"));
+
+    // BuildHd2dPostConfigFromSettings semantic mapping.
+    VideoSettings v{};
+    ApplyScenePreset(v, ScenePresetId::Diorama);
+    v.tonemap_mode = static_cast<i32>(TonemapMode::PbrNeutral);
+    v.hide_painted_shadows = true;
+    v.occlusion_reveal = 5;
+    v.cas_sharpness = 40;
+    v.hdr_mode = static_cast<i32>(HdrMode::On);
+    v.hdr_peak_nits = 1200;
+    v.hdr_paper_white_nits = 240;
+
+    const client::Hd2dPostConfig post = client::BuildHd2dPostConfigFromSettings(v);
+    CHECK(post.tonemap.mode == client::Hd2dTonemapMode::Neutral);
+    CHECK(client::ResolveTonemapShaderOp(post.tonemap.mode) == 4u);
+    CHECK((post.bloom.enabled && post.bloom.intensity == doctest::Approx(0.22f)));
+    CHECK((post.modern_lighting && post.modern_shadows && post.hide_painted_shadows && post.diorama_details));
+    CHECK((post.light_intensity_scale == doctest::Approx(1.30f) && post.light_reach_scale == doctest::Approx(1.40f) &&
+           post.shadow_strength_scale == doctest::Approx(1.35f) && post.base_light_scale == doctest::Approx(1.00f)));
+    CHECK((post.contact_shadows == client::EffectIntensity::Strong &&
+           post.pbr_shading == client::EffectIntensity::Balanced &&
+           post.pbr_micro_relief == client::EffectIntensity::Subtle));
+    CHECK((post.occlusion_reveal == 5u && post.hdr_mode == 2u && post.hdr_peak_nits == doctest::Approx(1200.0f) &&
+           post.hdr_paper_white_nits == doctest::Approx(240.0f) && post.cas.enabled &&
+           post.cas.sharpness == doctest::Approx(0.40f)));
+
+    // Preset pass count invariant for zero_frame_alloc_test.
+    const client::Hd2dPostConfig balanced = client::MakeHd2dPostPreset(client::Hd2dPresetId::Hd2dBalanced);
+    CHECK((balanced.modern_lighting && balanced.modern_shadows));
+    CHECK(client::PlanHd2dPasses(balanced, 1920u, 1080u).passes.size() == 6u);
+    const client::Hd2dPostConfig classic = client::MakeHd2dPostPreset(client::Hd2dPresetId::ClassicCrisp);
+    CHECK((!classic.modern_lighting && !classic.modern_shadows));
 }
 
 } // namespace

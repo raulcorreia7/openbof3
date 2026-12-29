@@ -655,4 +655,133 @@ TEST_CASE("session: deterministic oracle checkpoint hashes, ModernXoshiro handov
            live.Rng().SaveState() == live_rng_before));
 }
 
+TEST_CASE("session: Act 1 canonical progression determinism without synthetic warps") {
+    struct Act1Outcome {
+        u64 flags_crc = 0u;
+        i64 hp = 0;
+        i64 ap = 0;
+        i64 xp = 0;
+        i64 currency = 0;
+        bof3::core::GameRandSnapshot rng{};
+        sim::RngSnapshot battle_rng{};
+        Str oracle{};
+    };
+
+    constexpr u16 kAct1WorldAreaId = 16u;
+    constexpr u16 kCedarWoodsAreaId = 1u;
+    WorldMapContent wm_content{};
+    {
+        WorldMapContent::Region reg{};
+        reg.area = kAct1WorldAreaId;
+        reg.title = 0u;
+        reg.landmarks.reserve(2u);
+        reg.landmarks.push_back(
+            {.area = kDaunaMineAreaId, .caption = {}, .guide = {}, .spot = 0u, .position = {8.0f, 8.0f}});
+        reg.landmarks.push_back(
+            {.area = kCedarWoodsAreaId, .caption = {}, .guide = {}, .spot = 1u, .position = {8.2f, 8.0f}});
+        wm_content.regions.push_back(std::move(reg));
+    }
+
+    auto pulse_host = [](SceneHost& h, MockHost& m, u32 btn) {
+        m.input.held_mask = m.input.pressed_mask = btn;
+        h.Tick(&m.services, kStepDt30Hz);
+        m.input.held_mask = m.input.pressed_mask = 0u;
+        h.Tick(&m.services, kStepDt30Hz);
+    };
+
+    auto run_act1 = [&]() -> Act1Outcome {
+        MockHost mock{};
+        SceneHost host{};
+        REQUIRE(host.Load(&mock.services, false));
+
+        // Title -> New Game -> Dauna Mine (SCENA00 / area024) using canonical inputs only.
+        host.Tick(&mock.services, kStepDt30Hz);
+        pulse_host(host, mock, sdk::kInputMenu);
+        pulse_host(host, mock, sdk::kInputMenu);
+        for (u32 i = 0u; i < 24u; ++i) host.Tick(&mock.services, kStepDt30Hz);
+        pulse_host(host, mock, sdk::kInputConfirm);
+        pulse_host(host, mock, sdk::kInputMenu);
+        pulse_host(host, mock, sdk::kInputMenu);
+        REQUIRE(host.ActiveSceneKind() == SceneKind::Field);
+        const auto* dauna = std::get_if<FieldScene>(&host.ActiveScene());
+        REQUIRE((dauna != nullptr && dauna->area_id == kDaunaMineAreaId));
+        const Vec3 start_pos = dauna->controller.Leader().position;
+
+        // Field movement in Dauna Mine.
+        mock.input.held_mask = sdk::kInputRight;
+        mock.input.move_x = 1.0f;
+        for (u32 i = 0u; i < 20u; ++i) host.Tick(&mock.services, kStepDt30Hz);
+        mock.input.held_mask = sdk::kInputDown;
+        mock.input.move_x = 0.0f;
+        mock.input.move_y = 1.0f;
+        for (u32 i = 0u; i < 10u; ++i) host.Tick(&mock.services, kStepDt30Hz);
+        mock.input = {};
+        REQUIRE(host.ActiveSceneKind() == SceneKind::Field);
+        CHECK(std::get<FieldScene>(host.ActiveScene()).controller.Leader().position != start_pos);
+
+        // Battle -> Victory/rewards -> return to Field.
+        Enemy mine_foe = MakeEnemy(101u, "Eye Goo", 1, 2, 0, 1);
+        mine_foe.xp = 45;
+        mine_foe.money = 30;
+        const i64 zenny_before = host.Inventory().currency;
+        const auto& active_ids = host.Roster().active_members;
+        REQUIRE(!active_ids.empty());
+        const i64 xp_before = host.Roster().Find(active_ids[0])->progression.total_exp;
+
+        host.EnterBattle(1u, std::array{mine_foe}, false);
+        auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
+        REQUIRE(battle != nullptr);
+        battle->roster.Find(battle->allies[0])->stats.power = 200;
+        battle->roster.Find(battle->allies[0])->stats.agility = 100;
+        for (u32 t = 0u; t < 400u && battle->phase != BattlePhase::Victory; ++t) {
+            mock.input.held_mask = mock.input.pressed_mask = (t % 2u == 0u) ? sdk::kInputConfirm : 0u;
+            host.Tick(&mock.services, kStepDt30Hz);
+        }
+        REQUIRE(battle->phase == BattlePhase::Victory);
+        for (u32 t = 0u; t < 24u && host.ActiveSceneKind() == SceneKind::Battle; ++t) {
+            mock.input.held_mask = mock.input.pressed_mask = (t % 2u == 0u) ? sdk::kInputConfirm : 0u;
+            host.Tick(&mock.services, kStepDt30Hz);
+        }
+        mock.input = {};
+        REQUIRE(host.ActiveSceneKind() == SceneKind::Field);
+        CHECK(host.Inventory().currency == zenny_before + 30);
+        CHECK(host.Roster().Find(active_ids[0])->progression.total_exp >= xp_before);
+
+        // World Map -> Cedar Woods traversal.
+        REQUIRE(host.EnterWorldMap(kAct1WorldAreaId, nullptr, &wm_content, kDaunaMineAreaId));
+        REQUIRE(host.ActiveSceneKind() == SceneKind::WorldMap);
+        for (u32 i = 0u; i < 6u; ++i) {
+            mock.input.held_mask = sdk::kInputRight;
+            mock.input.move_x = 1.0f;
+            host.Tick(&mock.services, kStepDt30Hz);
+        }
+        mock.input = {};
+        pulse_host(host, mock, sdk::kInputConfirm);
+        for (u32 i = 0u; i < 10u; ++i) host.Tick(&mock.services, kStepDt30Hz);
+
+        const auto* hero = host.Roster().Find(active_ids[0]);
+        REQUIRE(hero != nullptr);
+        std::array<char, kReplyBuf> obuf{};
+        usize osz = 0u;
+        REQUIRE(host.QueryDomainJson("oracle", obuf.data(), obuf.size(), &osz));
+        return Act1Outcome{
+            .flags_crc = Fnv1a64(std::as_bytes(std::span<const u64>{host.Flags().Words()})),
+            .hp = hero->vitals.hp,
+            .ap = hero->vitals.ap,
+            .xp = hero->progression.total_exp,
+            .currency = host.Inventory().currency,
+            .rng = host.Rng().SaveState(),
+            .battle_rng = host.BattleRng().SaveState(),
+            .oracle = Str{obuf.data(), std::min(osz, obuf.size() - 1u)},
+        };
+    };
+
+    const Act1Outcome run_a = run_act1();
+    const Act1Outcome run_b = run_act1();
+    CHECK(run_a.flags_crc == run_b.flags_crc);
+    CHECK((run_a.hp == run_b.hp && run_a.ap == run_b.ap && run_a.xp == run_b.xp && run_a.currency == run_b.currency));
+    CHECK((run_a.rng == run_b.rng && run_a.battle_rng == run_b.battle_rng));
+    CHECK(run_a.oracle == run_b.oracle);
+}
+
 } // namespace

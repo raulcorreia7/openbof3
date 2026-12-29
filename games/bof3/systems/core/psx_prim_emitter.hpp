@@ -60,6 +60,7 @@ struct PsxPrimitive {
     u64 texture_id = 0u;
     i32 ot_z = 0;
     u32 layer = 1u;
+    u32 emit_order = 0u;
     PsxAbrMode abr = PsxAbrMode::HalfAlpha;
     bool semi_transparent = false;
     bool stp = false;

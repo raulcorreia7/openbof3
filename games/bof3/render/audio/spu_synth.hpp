@@ -45,6 +45,11 @@ inline constexpr usize kReverbOutputRingSize = 32u;
 inline constexpr usize kXaSectorBytes = 2336u;
 inline constexpr usize kXaSectorRingCapacity = 64u;
 inline constexpr usize kXaPcmRingFrames = 8192u;
+inline constexpr usize kXaFirRingSize = 32u;
+inline constexpr usize kXaFirTapCount = 29u;
+inline constexpr u32 kXaFirPhaseCount = 7u;
+inline constexpr u32 kXaGainRampSamples = 32u;
+inline constexpr u32 kXaUnderrunDecaySamples = 64u;
 inline constexpr usize kSepMaxPrograms = 128u;
 inline constexpr usize kSepChannelCount = 16u;
 inline constexpr usize kMidiNoteCount = 128u;
@@ -164,6 +169,15 @@ void SpuConvertI16ToF32Simd(const i16* src, f32* dst, usize sample_count) noexce
 
 // Internal pointer to the 256x4 hardware Gaussian table (defined in spu_dsp.cpp).
 [[nodiscard]] const i16* SpuGaussTableData() noexcept;
+
+// Exact rational PS1 VBlank-to-SPU audio frame clock (0 cumulative drift).
+struct AudioClockState {
+    u64 remainder = 0u;
+    bool pal = false;
+    bool first_field = true;
+};
+
+[[nodiscard]] u32 StepVBlankAudioFrames(AudioClockState& clock) noexcept;
 
 // Hardware-exact snapshot POD (StudioHd state lives strictly outside this struct).
 struct SpuHardwareSnapshot {
@@ -290,6 +304,15 @@ public:
     // Production chunked reverb block step (vectorized FIR + scalar wrap-free IIR chunks).
     void ProcessHardwareReverbBlock(const i16* in_l, const i16* in_r, i32* out_l, i32* out_r, u32 frames) noexcept;
 
+    // Exact rational PS1 VBlank audio clock and VBlank-sized render helper.
+    [[nodiscard]] AudioClockState& AudioClock() noexcept { return m_audio_clock; }
+    [[nodiscard]] const AudioClockState& AudioClock() const noexcept { return m_audio_clock; }
+    [[nodiscard]] u32 RenderVBlankI16(std::vector<i16>& out);
+
+    // Full deterministic SPU state snapshot & atomic rollback restore.
+    [[nodiscard]] bool SaveFullState(std::vector<byte>& out);
+    [[nodiscard]] bool RestoreFullState(ByteSpan data);
+
     // C11 AudioSynthNode adapter for SoundWorld::AttachSynthNode().
     [[nodiscard]] AudioSynthNode AsSynthNode() noexcept;
 
@@ -368,12 +391,19 @@ private:
         usize pcm_read = 0u;
         usize pcm_count = 0u;
         assets::codecs::xa::PredictorState predictor{};
+        std::array<i16, kXaFirRingSize> fir_ring_l{};
+        std::array<i16, kXaFirRingSize> fir_ring_r{};
+        u8 fir_pos = 0u;
+        u8 sixstep = 0u;
+        u8 gain_ramp = 0u;
+        u8 underrun_decay = 0u;
+        bool half_rate = false;
+        bool half_rate_hold = false;
+        i16 hold_l = 0;
+        i16 hold_r = 0;
+        i16 last_out_l = 0;
+        i16 last_out_r = 0;
         f64 resample_pos = 0.0;
-        f64 resample_step = 1.0;
-        i16 prev_l = 0;
-        i16 prev_r = 0;
-        i16 curr_l = 0;
-        i16 curr_r = 0;
         bool seeded = false;
         i16 vol_left = 0x3FFFu;
         i16 vol_right = 0x3FFFu;
@@ -542,6 +572,7 @@ private:
     std::vector<Voice> m_voices;
     std::vector<u8> m_voice_eon;
     SpuHardwareSnapshot m_hw{};
+    AudioClockState m_audio_clock{};
     ReverbRuntime m_rev{};
     SequencerState m_seq{};
     XaStreamState m_xa{};

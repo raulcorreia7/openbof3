@@ -75,8 +75,8 @@ public:
         if (auto* st = this->ResolveActiveState(host)) Traits::Step(host, *st, input);
     }
 
-    void Render(const SceneHost& host, const sdk::HostServiceTable* services, f64 /*alpha*/) const override {
-        if (const auto* st = this->ResolveState(host)) Traits::Render(host, services, *st);
+    void Render(const SceneHost& host, const sdk::HostServiceTable* services, f64 alpha) const override {
+        if (const auto* st = this->ResolveState(host)) Traits::Render(host, services, *st, alpha);
     }
 
     [[nodiscard]] bool SerializeFrame(const SceneHost& host, std::vector<byte>& out) const override {
@@ -94,8 +94,8 @@ struct BattleTraits {
     static constexpr StrView kId = kSceneIdBattle;
     static constexpr SceneKind kKind = SceneKind::Battle;
     static void Step(SceneHost& h, BattleScene& s, const SceneTickInput& in) { h.StepBattleScene(s, in); }
-    static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const BattleScene& s) {
-        h.RenderBattleScene(sv, s);
+    static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const BattleScene& s, f64 alpha) {
+        h.RenderBattleScene(sv, s, alpha);
     }
     static bool Serialize(const SceneHost&, const BattleScene& s, std::vector<byte>& out) {
         return SerializeBattleStatePayload(s, out);
@@ -107,7 +107,7 @@ struct CampTraits {
     static constexpr StrView kId = kSceneIdCamp;
     static constexpr SceneKind kKind = SceneKind::Camp;
     static void Step(SceneHost& h, CampSceneState& s, const SceneTickInput& in) { h.StepCampScene(s, in); }
-    static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const CampSceneState& s) {
+    static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const CampSceneState& s, f64 /*alpha*/) {
         h.RenderCampScene(sv, s);
     }
     static bool Serialize(const SceneHost&, const CampSceneState& s, std::vector<byte>& out) {
@@ -131,7 +131,7 @@ struct MenuTraits {
     static constexpr StrView kId = kSceneIdMenu;
     static constexpr SceneKind kKind = SceneKind::Menu;
     static void Step(SceneHost& h, MenuScene& s, const SceneTickInput& in) { h.StepMenuScene(s, in); }
-    static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const MenuScene& s) {
+    static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const MenuScene& s, f64 /*alpha*/) {
         h.RenderMenuScene(sv, s);
     }
     static bool Serialize(const SceneHost&, const MenuScene& s, std::vector<byte>& out) {
@@ -164,7 +164,7 @@ struct InnTraits {
     static constexpr StrView kId = kSceneIdInn;
     static constexpr SceneKind kKind = SceneKind::Inn;
     static void Step(SceneHost& h, InnScene& s, const SceneTickInput& in) { h.StepInnScene(s, in); }
-    static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const InnScene& s) {
+    static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const InnScene& s, f64 /*alpha*/) {
         h.RenderInnScene(sv, s);
     }
     static bool Serialize(const SceneHost&, const InnScene&, std::vector<byte>& out) {
@@ -182,7 +182,7 @@ struct ShopTraits {
     static constexpr StrView kId = kSceneIdShop;
     static constexpr SceneKind kKind = SceneKind::Shop;
     static void Step(SceneHost& h, ShopScene& s, const SceneTickInput& in) { h.StepShopScene(s, in); }
-    static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const ShopScene& s) {
+    static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const ShopScene& s, f64 /*alpha*/) {
         h.RenderShopScene(sv, s);
     }
     static bool Serialize(const SceneHost&, const ShopScene&, std::vector<byte>& out) {
@@ -196,7 +196,7 @@ struct WorldMapTraits {
     static constexpr StrView kId = kSceneIdWorldMap;
     static constexpr SceneKind kKind = SceneKind::WorldMap;
     static void Step(SceneHost& h, WorldMapScene& s, const SceneTickInput& in) { h.StepWorldMapScene(s, in); }
-    static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const WorldMapScene& s) {
+    static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const WorldMapScene& s, f64 /*alpha*/) {
         h.RenderWorldMapScene(sv, s);
     }
     static bool Serialize(const SceneHost&, const WorldMapScene& s, std::vector<byte>& out) {
@@ -221,7 +221,7 @@ struct FishingTraits {
     static constexpr StrView kId = kSceneIdFishing;
     static constexpr SceneKind kKind = SceneKind::Fishing;
     static void Step(SceneHost& h, FishingScene& s, const SceneTickInput& in) { h.StepFishingScene(s, in); }
-    static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const FishingScene& s) {
+    static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const FishingScene& s, f64 /*alpha*/) {
         h.RenderFishingScene(sv, s);
     }
     static bool Serialize(const SceneHost&, const FishingScene& s, std::vector<byte>& out) {
@@ -246,7 +246,7 @@ struct FairyVillageTraits {
     static constexpr StrView kId = kSceneIdFairyVillage;
     static constexpr SceneKind kKind = SceneKind::FairyVillage;
     static void Step(SceneHost& h, FairyVillageScene& s, const SceneTickInput& in) { h.StepFairyVillageScene(s, in); }
-    static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const FairyVillageScene& s) {
+    static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const FairyVillageScene& s, f64 /*alpha*/) {
         h.RenderFairyVillageScene(sv, s);
     }
     static bool Serialize(const SceneHost&, const FairyVillageScene& s, std::vector<byte>& out) {
@@ -357,8 +357,8 @@ public:
         if (auto* st = ResolveActiveState(host)) host.StepFieldScene(*st, input);
     }
 
-    void Render(const SceneHost& host, const sdk::HostServiceTable* services, f64 /*alpha*/) const override {
-        if (const auto* st = ResolveState(host)) host.RenderFieldScene(services, *st);
+    void Render(const SceneHost& host, const sdk::HostServiceTable* services, f64 alpha) const override {
+        if (const auto* st = ResolveState(host)) host.RenderFieldScene(services, *st, alpha);
     }
 
     [[nodiscard]] bool SerializeFrame(const SceneHost& host, std::vector<byte>& out) const override {

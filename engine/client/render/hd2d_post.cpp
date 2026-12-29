@@ -1,4 +1,5 @@
 #include <engine/client/render/hd2d_post.hpp>
+#include <engine/client/settings/settings.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -25,6 +26,25 @@ constexpr f32 kCinematicSaturation = 1.08f;
 constexpr f32 kCinematicContrast = 1.06f;
 constexpr f32 kHandheldCasSharpness = 0.45f;
 constexpr u32 kLowPowerBloomMips = 2u;
+constexpr f32 kPercentToScale = 0.01f;
+constexpr f32 kBloomSubtleIntensity = 0.14f;
+constexpr f32 kBloomBalancedIntensity = 0.22f;
+constexpr f32 kBloomStrongIntensity = 0.34f;
+constexpr f32 kMinBaseLightScale = 0.50f;
+constexpr f32 kMaxBaseLightScale = 1.00f;
+constexpr f32 kDefaultBaseLightScale = 1.00f;
+constexpr f32 kMinLightIntensityScale = 0.25f;
+constexpr f32 kMaxLightIntensityScale = 3.00f;
+constexpr f32 kDefaultLightIntensityScale = 0.65f;
+constexpr f32 kMinLightReachScale = 0.25f;
+constexpr f32 kMaxLightReachScale = 2.50f;
+constexpr f32 kDefaultLightReachScale = 0.80f;
+constexpr f32 kMinShadowStrengthScale = 0.00f;
+constexpr f32 kMaxShadowStrengthScale = 2.50f;
+constexpr f32 kDefaultShadowStrengthScale = 0.55f;
+constexpr u8 kMaxHdrModeU8 = static_cast<u8>(settings::HdrMode::On);
+constexpr u8 kMaxColorGradeU8 = static_cast<u8>(settings::kMaxColorGradeMode);
+constexpr u8 kMaxOcclusionRevealU8 = static_cast<u8>(settings::kMaxOcclusionReveal);
 
 [[nodiscard]] f32 ClampFinite(f32 value, f32 lo, f32 hi, f32 fallback) noexcept {
     if (!std::isfinite(value)) return fallback;
@@ -72,6 +92,35 @@ void ClampAllEffects(Hd2dPostConfig& cfg, LightingQuality max_lighting, EffectIn
     cfg.surface_sheen = ClampEffectIntensity(cfg.surface_sheen, max_fx);
     cfg.water_effects = ClampEffectIntensity(cfg.water_effects, max_fx);
     cfg.scene_detail = ClampEffectIntensity(cfg.scene_detail, max_fx);
+    cfg.contact_shadows = ClampEffectIntensity(cfg.contact_shadows, max_fx);
+    cfg.pbr_shading = ClampEffectIntensity(cfg.pbr_shading, max_fx);
+    cfg.pbr_micro_relief = ClampEffectIntensity(cfg.pbr_micro_relief, max_fx);
+}
+
+[[nodiscard]] LightingQuality IntToLightingQuality(core::i32 value) noexcept {
+    const core::i32 clamped = std::clamp(value, 0, static_cast<core::i32>(LightingQuality::Ultra));
+    return static_cast<LightingQuality>(static_cast<u8>(clamped));
+}
+
+[[nodiscard]] EffectIntensity IntToEffectIntensity(core::i32 value) noexcept {
+    const core::i32 clamped = std::clamp(value, 0, static_cast<core::i32>(EffectIntensity::Strong));
+    return static_cast<EffectIntensity>(static_cast<u8>(clamped));
+}
+
+[[nodiscard]] Hd2dTonemapMode MapSettingsTonemapMode(core::i32 mode) noexcept {
+    switch (static_cast<settings::TonemapMode>(mode)) {
+    case settings::TonemapMode::None:
+        return Hd2dTonemapMode::None;
+    case settings::TonemapMode::Reinhard:
+        return Hd2dTonemapMode::Reinhard;
+    case settings::TonemapMode::Aces:
+        return Hd2dTonemapMode::Aces;
+    case settings::TonemapMode::Agx:
+        return Hd2dTonemapMode::Agx;
+    case settings::TonemapMode::PbrNeutral:
+        return Hd2dTonemapMode::Neutral;
+    }
+    return Hd2dTonemapMode::None;
 }
 
 } // namespace
@@ -100,6 +149,10 @@ StrView Hd2dTonemapModeName(Hd2dTonemapMode mode) noexcept {
         return "agx";
     case Hd2dTonemapMode::Aces:
         return "aces";
+    case Hd2dTonemapMode::None:
+        return "none";
+    case Hd2dTonemapMode::Reinhard:
+        return "reinhard";
     }
     return "neutral";
 }
@@ -123,6 +176,11 @@ Hd2dPostConfig MakeHd2dPostPreset(Hd2dPresetId id) noexcept {
         cfg.tonemap.mode = Hd2dTonemapMode::Agx;
         cfg.cas.enabled = true;
         cfg.vignette.enabled = true;
+        cfg.modern_lighting = true;
+        cfg.modern_shadows = true;
+        cfg.light_intensity_scale = 1.0f;
+        cfg.light_reach_scale = 1.0f;
+        cfg.shadow_strength_scale = 1.0f;
         SetAllEffects(cfg, LightingQuality::High, EffectIntensity::Balanced);
         break;
     case Hd2dPresetId::Hd2dCinematic:
@@ -138,6 +196,8 @@ Hd2dPostConfig MakeHd2dPostPreset(Hd2dPresetId id) noexcept {
         cfg.cas.enabled = true;
         cfg.vignette.enabled = true;
         cfg.vignette.intensity = kCinematicVignetteIntensity;
+        cfg.modern_lighting = true;
+        cfg.modern_shadows = true;
         SetAllEffects(cfg, LightingQuality::Ultra, EffectIntensity::Strong);
         break;
     case Hd2dPresetId::HandheldLowPower:
@@ -148,6 +208,8 @@ Hd2dPostConfig MakeHd2dPostPreset(Hd2dPresetId id) noexcept {
         cfg.cas.enabled = true;
         cfg.cas.sharpness = kHandheldCasSharpness;
         cfg.vignette.enabled = false;
+        cfg.modern_lighting = true;
+        cfg.modern_shadows = true;
         SetAllEffects(cfg, LightingQuality::Low, EffectIntensity::Subtle);
         cfg.depth_of_field_tier = EffectIntensity::Off;
         cfg.light_shafts = EffectIntensity::Off;
@@ -161,10 +223,78 @@ Hd2dPostConfig MakeHd2dPostPreset(Hd2dPresetId id) noexcept {
         cfg.cas.enabled = true;
         cfg.vignette.enabled = true;
         cfg.diorama_details = true;
+        cfg.modern_lighting = true;
+        cfg.modern_shadows = true;
         SetAllEffects(cfg, LightingQuality::High, EffectIntensity::Balanced);
         break;
     }
     return cfg;
+}
+
+Hd2dPostConfig BuildHd2dPostConfigFromSettings(const settings::VideoSettings& video) noexcept {
+    Hd2dPostConfig cfg{};
+    cfg.vignette.enabled = false;
+    cfg.light_shafts = EffectIntensity::Off;
+
+    cfg.bloom_tier = IntToEffectIntensity(video.bloom);
+    switch (cfg.bloom_tier) {
+    case EffectIntensity::Off:
+        cfg.bloom.enabled = false;
+        cfg.bloom.intensity = 0.0f;
+        break;
+    case EffectIntensity::Subtle:
+        cfg.bloom.enabled = true;
+        cfg.bloom.intensity = kBloomSubtleIntensity;
+        break;
+    case EffectIntensity::Balanced:
+        cfg.bloom.enabled = true;
+        cfg.bloom.intensity = kBloomBalancedIntensity;
+        break;
+    case EffectIntensity::Strong:
+        cfg.bloom.enabled = true;
+        cfg.bloom.intensity = kBloomStrongIntensity;
+        break;
+    }
+
+    cfg.depth_of_field_tier = IntToEffectIntensity(video.depth_of_field);
+    cfg.dof.enabled = (cfg.depth_of_field_tier != EffectIntensity::Off);
+    cfg.dof.max_blur_px = kDefaultDofMaxBlurPx * EffectIntensityScale(cfg.depth_of_field_tier);
+
+    cfg.tonemap.mode = MapSettingsTonemapMode(video.tonemap_mode);
+    cfg.cas.enabled = (video.cas_sharpness > 0);
+    cfg.cas.sharpness = static_cast<f32>(video.cas_sharpness) * kPercentToScale;
+
+    cfg.radiance_cascades = IntToLightingQuality(video.radiance_cascades);
+    cfg.soft_shadows = IntToLightingQuality(video.soft_shadows);
+    cfg.ambient_occlusion = IntToLightingQuality(video.ambient_occlusion);
+    cfg.depth_fog = IntToEffectIntensity(video.depth_fog);
+    cfg.rim_lighting = IntToEffectIntensity(video.rim_lighting);
+    cfg.surface_sheen = IntToEffectIntensity(video.surface_sheen);
+    cfg.water_effects = IntToEffectIntensity(video.water_effects);
+    cfg.scene_detail = IntToEffectIntensity(video.scene_detail);
+    cfg.contact_shadows = IntToEffectIntensity(video.contact_shadows);
+    cfg.pbr_shading = IntToEffectIntensity(video.pbr_shading);
+    cfg.pbr_micro_relief = IntToEffectIntensity(video.pbr_micro_relief);
+
+    cfg.diorama_details = video.diorama_details;
+    cfg.reduced_motion = video.reduced_motion;
+    cfg.modern_lighting = video.modern_lighting;
+    cfg.modern_shadows = video.modern_shadows;
+    cfg.hide_painted_shadows = video.hide_painted_shadows;
+    cfg.radiance_all_lighting = video.radiance_all_lighting;
+    cfg.precise_geometry = video.precise_geometry;
+
+    cfg.color_grade = static_cast<u8>(std::clamp(video.color_grade, 0, settings::kMaxColorGradeMode));
+    cfg.hdr_mode = static_cast<u8>(std::clamp(video.hdr_mode, 0, static_cast<core::i32>(settings::HdrMode::On)));
+    cfg.hdr_peak_nits = static_cast<f32>(video.hdr_peak_nits);
+    cfg.hdr_paper_white_nits = static_cast<f32>(video.hdr_paper_white_nits);
+    cfg.base_light_scale = static_cast<f32>(video.base_light) * kPercentToScale;
+    cfg.light_intensity_scale = static_cast<f32>(video.light_intensity) * kPercentToScale;
+    cfg.light_reach_scale = static_cast<f32>(video.light_reach) * kPercentToScale;
+    cfg.shadow_strength_scale = static_cast<f32>(video.shadow_strength) * kPercentToScale;
+    cfg.occlusion_reveal = static_cast<u8>(std::clamp(video.occlusion_reveal, 0, settings::kMaxOcclusionReveal));
+
+    return SanitizeHd2dPostConfig(cfg);
 }
 
 Hd2dPostConfig SanitizeHd2dPostConfig(const Hd2dPostConfig& config) noexcept {
@@ -189,6 +319,27 @@ Hd2dPostConfig SanitizeHd2dPostConfig(const Hd2dPostConfig& config) noexcept {
     out.vignette.intensity = ClampFinite(config.vignette.intensity, 0.0f, kUnitMax, kDefaultVignetteIntensity);
     out.vignette.roundness = ClampFinite(config.vignette.roundness, 0.0f, kUnitMax, kDefaultVignetteRoundness);
     out.vignette.smoothness = ClampFinite(config.vignette.smoothness, 0.0f, kUnitMax, kDefaultVignetteSmoothness);
+
+    out.color_grade = std::min(config.color_grade, kMaxColorGradeU8);
+    out.hdr_mode = std::min(config.hdr_mode, kMaxHdrModeU8);
+    out.hdr_peak_nits =
+        ClampFinite(config.hdr_peak_nits, static_cast<f32>(settings::kMinHdrPeakNits),
+                    static_cast<f32>(settings::kMaxHdrPeakNits), static_cast<f32>(settings::kDefaultHdrPeakNits));
+    out.hdr_paper_white_nits = ClampFinite(
+        config.hdr_paper_white_nits, static_cast<f32>(settings::kMinHdrPaperWhiteNits),
+        static_cast<f32>(settings::kMaxHdrPaperWhiteNits), static_cast<f32>(settings::kDefaultHdrPaperWhiteNits));
+    out.base_light_scale =
+        ClampFinite(config.base_light_scale, kMinBaseLightScale, kMaxBaseLightScale, kDefaultBaseLightScale);
+    out.light_intensity_scale = ClampFinite(config.light_intensity_scale, kMinLightIntensityScale,
+                                            kMaxLightIntensityScale, kDefaultLightIntensityScale);
+    out.light_reach_scale =
+        ClampFinite(config.light_reach_scale, kMinLightReachScale, kMaxLightReachScale, kDefaultLightReachScale);
+    out.shadow_strength_scale = ClampFinite(config.shadow_strength_scale, kMinShadowStrengthScale,
+                                            kMaxShadowStrengthScale, kDefaultShadowStrengthScale);
+    out.contact_shadows = ClampEffectIntensity(config.contact_shadows, EffectIntensity::Strong);
+    out.pbr_shading = ClampEffectIntensity(config.pbr_shading, EffectIntensity::Strong);
+    out.pbr_micro_relief = ClampEffectIntensity(config.pbr_micro_relief, EffectIntensity::Strong);
+    out.occlusion_reveal = std::min(config.occlusion_reveal, kMaxOcclusionRevealU8);
     return out;
 }
 
@@ -206,6 +357,8 @@ Hd2dPostConfig ResolveEffectivePostConfig(const Hd2dPostConfig& config, const rh
         out.depth_fog = EffectIntensity::Off;
         out.surface_sheen = EffectIntensity::Off;
         out.ambient_occlusion = LightingQuality::Off;
+        out.contact_shadows = EffectIntensity::Off;
+        out.pbr_micro_relief = EffectIntensity::Off;
         out.diorama_details = false;
     }
     if (tier == rhi::FeatureTier::Basic) {
@@ -213,7 +366,13 @@ Hd2dPostConfig ResolveEffectivePostConfig(const Hd2dPostConfig& config, const rh
         out.dof.enabled = false;
         out.vignette.enabled = false;
         out.diorama_details = false;
+        out.modern_lighting = false;
+        out.modern_shadows = false;
+        out.radiance_all_lighting = false;
         SetAllEffects(out, LightingQuality::Off, EffectIntensity::Off);
+        out.contact_shadows = EffectIntensity::Off;
+        out.pbr_shading = EffectIntensity::Off;
+        out.pbr_micro_relief = EffectIntensity::Off;
     } else if (tier == rhi::FeatureTier::Standard) {
         out.bloom.mip_count = std::min(out.bloom.mip_count, kLowPowerBloomMips);
         ClampAllEffects(out, LightingQuality::High, EffectIntensity::Balanced);

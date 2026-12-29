@@ -14,8 +14,10 @@ inline constexpr ::core::usize kSubheaderBytes = 8u;
 inline constexpr ::core::usize kSoundGroupsPerSector = 18u;
 inline constexpr ::core::usize kSoundGroupBytes = 128u;
 inline constexpr ::core::usize kBlocksPerGroup = 8u;
+inline constexpr ::core::usize kBlocksPerGroup8Bit = 4u;
 inline constexpr ::core::usize kSamplesPerBlock = 28u;
 inline constexpr ::core::usize kMaxSectorSamples = kSoundGroupsPerSector * kBlocksPerGroup * kSamplesPerBlock;
+inline constexpr ::core::usize kMaxSectorSamples8Bit = kSoundGroupsPerSector * kBlocksPerGroup8Bit * kSamplesPerBlock;
 inline constexpr ::core::u32 kFullSampleRateHz = 37800u;
 inline constexpr ::core::u32 kHalfSampleRateHz = 18900u;
 
@@ -50,10 +52,10 @@ struct PredictorState {
 // Parses and validates the duplicated 8-byte CD-ROM XA subheader at the start of a 2336-byte sector.
 [[nodiscard]] std::expected<Header, std::string_view> ParseHeader(::core::ByteSpan sector) noexcept;
 
-// Decodes one 2336-byte 4-bit XA ADPCM audio sector into caller-supplied out_pcm.
-// For stereo sectors, out_pcm receives 2016 interleaved L/R frames (4032 i16 samples).
-// For mono sectors, out_pcm receives 4032 mono i16 samples.
-// Returns the total number of i16 samples written (kMaxSectorSamples). Zero heap allocations.
+// Decodes one 2336-byte 4-bit or 8-bit XA ADPCM audio sector into caller-supplied out_pcm.
+// For 4-bit sectors, out_pcm receives 4032 i16 samples (2016 stereo L/R frames or 4032 mono samples).
+// For 8-bit sectors, out_pcm receives 2016 i16 samples (1008 stereo L/R frames or 2016 mono samples).
+// Returns the total number of i16 samples written. Zero heap allocations.
 [[nodiscard]] std::expected<::core::usize, std::string_view>
 DecodeSector(::core::ByteSpan sector, PredictorState& state, std::span<::core::i16> out_pcm) noexcept;
 

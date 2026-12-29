@@ -23,7 +23,9 @@ constexpr u8 kNibbleMask = 0x0Fu;
 constexpr u8 kFilterMask = 0x03u;
 constexpr u32 kNibbleBits = 4u;
 constexpr u32 kSampleShift = 12u;
+constexpr u32 kSampleShift8Bit = 8u;
 constexpr i32 kMaxShift = 12;
+constexpr i32 kMaxShift8Bit = 8;
 constexpr i32 kReservedShift = 9;
 constexpr i32 kRoundBias = 32;
 constexpr i32 kPredictorShift = 6;
@@ -66,6 +68,31 @@ void DecodeUnit4Bit(core::ByteSpan group, usize unit, usize channel, PredictorSt
     state.prev2[channel] = p2;
 }
 
+void DecodeUnit8Bit(core::ByteSpan group, usize unit, usize channel, PredictorState& state,
+                    std::span<i16, kSamplesPerBlock> out) noexcept {
+    const u8 hdr = std::to_integer<u8>(group[kHeaderOffset + unit]);
+    const i32 shift = std::min(static_cast<i32>(hdr & kNibbleMask), kMaxShift8Bit);
+    const auto filter = static_cast<usize>((hdr >> kNibbleBits) & kFilterMask);
+    const i32 f0 = kPosCoeff[filter];
+    const i32 f1 = kNegCoeff[filter];
+
+    i32 p1 = state.prev1[channel];
+    i32 p2 = state.prev2[channel];
+
+    for (usize s = 0u; s < kSamplesPerBlock; ++s) {
+        const u8 packed = std::to_integer<u8>(group[kPayloadOffset + s * kRowStride + unit]);
+        const i32 scaled = static_cast<i32>(static_cast<i16>(static_cast<u16>(packed) << kSampleShift8Bit)) >> shift;
+        const i32 pred = (p1 * f0 + p2 * f1 + kRoundBias) >> kPredictorShift;
+        const i16 val = Clamp16(scaled + pred);
+        out[s] = val;
+        p2 = p1;
+        p1 = val;
+    }
+
+    state.prev1[channel] = p1;
+    state.prev2[channel] = p2;
+}
+
 } // namespace
 
 std::expected<Header, std::string_view> ParseHeader(core::ByteSpan sector) noexcept {
@@ -87,8 +114,9 @@ std::expected<usize, std::string_view> DecodeSector(core::ByteSpan sector, Predi
     const auto header = ParseHeader(sector);
     if (!header) return std::unexpected(header.error());
     if (!header->IsAudio()) return std::unexpected("XA sector is not audio");
-    if (header->Is8Bit()) return std::unexpected("unsupported 8-bit XA stream");
-    if (out_pcm.size() < kMaxSectorSamples) return std::unexpected("XA output buffer too small");
+    const bool is_8bit = header->Is8Bit();
+    const usize required_samples = is_8bit ? kMaxSectorSamples8Bit : kMaxSectorSamples;
+    if (out_pcm.size() < required_samples) return std::unexpected("XA output buffer too small");
 
     const bool stereo = header->IsStereo();
     const core::ByteSpan payload = sector.subspan(kSubheaderBytes);
@@ -98,7 +126,25 @@ std::expected<usize, std::string_view> DecodeSector(core::ByteSpan sector, Predi
 
     for (usize g = 0u; g < kSoundGroupsPerSector; ++g) {
         const core::ByteSpan group = payload.subspan(g * kSoundGroupBytes, kSoundGroupBytes);
-        if (stereo) {
+        if (is_8bit) {
+            if (stereo) {
+                for (usize u = 0u; u < kBlocksPerGroup8Bit; u += 2u) {
+                    DecodeUnit8Bit(group, u, 0u, state, left_buf);
+                    DecodeUnit8Bit(group, u + 1u, 1u, state, right_buf);
+                    for (usize s = 0u; s < kSamplesPerBlock; ++s) {
+                        out_pcm[write_pos++] = left_buf[s];
+                        out_pcm[write_pos++] = right_buf[s];
+                    }
+                }
+            } else {
+                for (usize u = 0u; u < kBlocksPerGroup8Bit; ++u) {
+                    DecodeUnit8Bit(group, u, 0u, state, left_buf);
+                    for (usize s = 0u; s < kSamplesPerBlock; ++s) {
+                        out_pcm[write_pos++] = left_buf[s];
+                    }
+                }
+            }
+        } else if (stereo) {
             for (usize u = 0u; u < kBlocksPerGroup; u += 2u) {
                 DecodeUnit4Bit(group, u, 0u, state, left_buf);
                 DecodeUnit4Bit(group, u + 1u, 1u, state, right_buf);

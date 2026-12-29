@@ -205,11 +205,17 @@ void PsxPrimEmitter::FlushToMeshDraws(std::vector<sdk::MeshVertex>& out_vertices
         return;
     }
 
-    std::ranges::stable_sort(m_prims, [](const PsxPrimitive& a, const PsxPrimitive& b) noexcept {
+    for (usize i = 0u; i < m_prims.size(); ++i) {
+        m_prims[i].emit_order = static_cast<u32>(i);
+    }
+    std::ranges::sort(m_prims, [](const PsxPrimitive& a, const PsxPrimitive& b) noexcept {
         if (a.layer != b.layer) {
             return a.layer < b.layer;
         }
-        return a.ot_z > b.ot_z;
+        if (a.ot_z != b.ot_z) {
+            return a.ot_z > b.ot_z;
+        }
+        return a.emit_order < b.emit_order;
     });
 
     for (const auto& prim : m_prims) {

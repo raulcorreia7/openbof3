@@ -174,9 +174,22 @@ TEST_CASE("display_layout: viewport plan and scene camera focals") {
            p219.render_extent == UVec2{2560u, 1080u} && !p219.uses_offscreen_target));
 
     const auto p329_a = ResolveViewportPlan(MakeDisplay(5120, 1440), DisplayConfig{});
-    CHECK((p329_a.present_rect == DisplayRectPx{880, 0, 3360, 1440} && p329_a.uses_offscreen_target));
+    CHECK((p329_a.present_rect == DisplayRectPx{0, 0, 5120, 1440} && !p329_a.uses_offscreen_target));
+    const auto p4x1_a = ResolveViewportPlan(MakeDisplay(3840, 960), DisplayConfig{});
+    CHECK((p4x1_a.present_rect == DisplayRectPx{0, 0, 3840, 960} && !p4x1_a.uses_offscreen_target));
+    const auto p5x1_a = ResolveViewportPlan(MakeDisplay(5000, 1000), DisplayConfig{});
+    CHECK((p5x1_a.present_rect == DisplayRectPx{500, 0, 4000, 1000} && p5x1_a.uses_offscreen_target));
     const auto p329_f = ResolveViewportPlan(MakeDisplay(5120, 1440), {.aspect_mode = DisplayAspectMode::SuperWide32x9});
     CHECK((p329_f.present_rect == DisplayRectPx{0, 0, 5120, 1440} && !p329_f.uses_offscreen_target));
+
+    const auto p_crt = ResolveViewportPlan(MakeDisplay(1920, 1080), {.aspect_mode = DisplayAspectMode::Classic4x3,
+                                                                     .scale_mode = DisplayScaleMode::FitCrt});
+    const i32 expected_crt_w = static_cast<i32>(std::llround(1080.0 * (4.0 / 3.0) * (128.0 / 105.0)));
+    CHECK((p_crt.present_rect.w == expected_crt_w && p_crt.present_rect.h == 1080 &&
+           p_crt.present_rect.x == (1920 - expected_crt_w) / 2 && p_crt.uses_offscreen_target));
+    const auto p_stretch = ResolveViewportPlan(MakeDisplay(1920, 1080), {.aspect_mode = DisplayAspectMode::Classic4x3,
+                                                                         .scale_mode = DisplayScaleMode::Stretch});
+    CHECK((p_stretch.present_rect == DisplayRectPx{0, 0, 1920, 1080} && !p_stretch.uses_offscreen_target));
 
     const auto p_int43 = ResolveViewportPlan(MakeDisplay(1920, 1080), {.aspect_mode = DisplayAspectMode::Classic4x3,
                                                                        .scale_mode = DisplayScaleMode::Integer});
@@ -203,6 +216,38 @@ TEST_CASE("display_layout: viewport plan and scene camera focals") {
            f169.x == doctest::Approx(kRef / (16.0f / 9.0f)) && f54.x == doctest::Approx(6.25f) &&
            f54.y == doctest::Approx(6.25f * 1.25f) && fp.x == doctest::Approx(6.25f) &&
            fp.y == doctest::Approx(6.25f * 9.0f / 16.0f)));
+}
+
+TEST_CASE("display_layout: widescreen column math, deadzone, guardband, and integer mode") {
+    const auto dz_off = ComputeWidescreenColumns(kStandard4x3Aspect * 1.025f, kStandard4x3Aspect, false, false);
+    CHECK((dz_off.base_width == 320u && dz_off.extra_per_side == 0u && dz_off.total_width == 320u &&
+           dz_off.guard_per_side == 0u && dz_off.ring_inset_extra == 0u));
+    const auto dz_enh = ComputeWidescreenColumns(kStandard4x3Aspect * 1.02f, kStandard4x3Aspect, false, true);
+    CHECK((dz_enh.extra_per_side == 0u && dz_enh.total_width == 320u && dz_enh.guard_per_side == 0u &&
+           dz_enh.ring_inset_extra == 2u));
+
+    const auto c3210 = ComputeWidescreenColumns(32.0f / 10.0f);
+    CHECK((c3210.extra_per_side == 224u && c3210.total_width == 768u && c3210.guard_per_side == 48u &&
+           c3210.ring_inset_extra == (224u + 128u + 19u) / 20u));
+
+    const auto c329 = ComputeWidescreenColumns(32.0f / 9.0f);
+    CHECK((c329.extra_per_side == 267u && c329.total_width == 854u && c329.guard_per_side == 48u &&
+           c329.ring_inset_extra == (267u + 128u + 19u) / 20u));
+
+    const auto c4x1 = ComputeWidescreenColumns(4.0f);
+    CHECK((c4x1.extra_per_side == 320u && c4x1.total_width == 960u && c4x1.guard_per_side == 48u &&
+           c4x1.ring_inset_extra == (320u + 128u + 19u) / 20u));
+
+    const auto c_clamp = ComputeWidescreenColumns(6.0f);
+    CHECK((c_clamp.extra_per_side == 368u && c_clamp.total_width == 1056u && c_clamp.guard_per_side == 48u));
+
+    const auto c_int_wide = ComputeWidescreenColumns(16.0f / 9.0f, kStandard4x3Aspect, true, false, 1920, 1080);
+    CHECK((c_int_wide.extra_per_side == 80u && c_int_wide.total_width == 480u && c_int_wide.guard_per_side == 48u &&
+           c_int_wide.ring_inset_extra == (80u + 128u + 19u) / 20u));
+
+    const auto c_int_43 = ComputeWidescreenColumns(4.0f / 3.0f, kStandard4x3Aspect, true, true, 1280, 960);
+    CHECK((c_int_43.extra_per_side == 0u && c_int_43.total_width == 320u && c_int_43.guard_per_side == 0u &&
+           c_int_43.ring_inset_extra == 2u));
 }
 
 void RunInterpolationProfile(u32 sim_hz, u32 present_hz) {

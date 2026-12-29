@@ -22,11 +22,27 @@ struct BloomBlurUniforms {
     Vec4 step_scatter;
 };
 
+struct RcUniforms {
+    Vec4 grid_info;
+    Vec4 scene_info;
+    Vec4 rc_params;
+    Vec4 occluder_params;
+};
+
+struct LightAoUniforms {
+    Vec4 scene_info;
+    Vec4 rc_grid_info;
+    Vec4 strengths;
+    Vec4 flags_env;
+    Vec4 shadow_params;
+};
+
 struct Hd2dCompositeUniforms {
     Vec4 tonemap;
     Vec4 bloom_vignette;
     Vec4 fade_flash;
     Vec4 output_params;
+    Vec4 hdr_params;
 };
 
 struct FullscreenPassDesc {
@@ -39,9 +55,11 @@ struct FullscreenPassDesc {
     TextureHandle tex0{};
     TextureHandle tex1{};
     TextureHandle tex2{};
+    TextureHandle tex3{};
     SamplerHandle sampler{};
     SamplerHandle tex1_sampler{};
     SamplerHandle tex2_sampler{};
+    SamplerHandle tex3_sampler{};
     ByteSpan uniform_bytes{};
     BufferHandle vertex_buffer{};
     Opt<Viewport> viewport{};
@@ -64,6 +82,10 @@ bool RunFullscreenPass(Device& device, CommandListHandle cmd, const FullscreenPa
     if (ok && d.tex2) {
         ok = device.CmdBindFragmentSampler(cmd, d.tex2, d.tex2_sampler ? d.tex2_sampler : d.sampler, 2u);
     }
+    if (ok && d.tex3) {
+        constexpr u32 kTex3Slot = 3u;
+        ok = device.CmdBindFragmentSampler(cmd, d.tex3, d.tex3_sampler ? d.tex3_sampler : d.sampler, kTex3Slot);
+    }
     if (ok && !d.uniform_bytes.empty()) ok = device.CmdPushFragmentUniform(cmd, 0u, d.uniform_bytes);
     if (ok) {
         if (d.vertex_buffer) device.CmdBindVertexBuffer(cmd, d.vertex_buffer, 0u, 0u);
@@ -76,9 +98,6 @@ bool RunFullscreenPass(Device& device, CommandListHandle cmd, const FullscreenPa
 constexpr u64 kHashCombineGolden = 0x9E3779B97F4A7C15ULL;
 constexpr u32 kHashCombineShiftL = 6u;
 constexpr u32 kHashCombineShiftR = 2u;
-constexpr f32 kTonemapOpNeutral = 1.0f;
-constexpr f32 kTonemapOpAgx = 2.0f;
-constexpr f32 kTonemapOpAces = 3.0f;
 
 template <typename T> [[nodiscard]] u64 HashPod(u64 seed, const T& value) noexcept {
     const u64 h = ankerl::unordered_dense::detail::hash_bytes(&value, sizeof(T));
@@ -97,14 +116,86 @@ template <typename T> [[nodiscard]] u64 HashSpanPod(u64 seed, Span<const T> valu
 
 [[nodiscard]] f32 ResolveTonemapOp(u8 env_tonemap, Hd2dTonemapMode post_mode) noexcept {
     if (env_tonemap != 0u) return static_cast<f32>(env_tonemap);
-    if (post_mode == Hd2dTonemapMode::Agx) return kTonemapOpAgx;
-    if (post_mode == Hd2dTonemapMode::Aces) return kTonemapOpAces;
-    return kTonemapOpNeutral;
+    return static_cast<f32>(ResolveTonemapShaderOp(post_mode));
 }
 
 } // namespace
 
-bool Renderer::Impl::RenderBloomPasses(CommandListHandle cmd) {
+bool Renderer::Impl::RenderRadianceCascadesPass(CommandListHandle cmd, UVec2 extent) {
+    constexpr f32 kRcDecay = 0.013f;
+    constexpr f32 kRcOpaqueThresh = 0.995f;
+    constexpr f32 kRcWallDepthThresh = 0.025f;
+    constexpr f32 kRcEmitterThresh = 0.65f;
+    constexpr u32 kRcWorkgroupSize = 8u;
+    const f32 gw = static_cast<f32>(std::max(1u, rc_grid_size.x));
+    const f32 gh = static_cast<f32>(std::max(1u, rc_grid_size.y));
+    const f32 sw = static_cast<f32>(std::max(1u, extent.x));
+    const f32 sh = static_cast<f32>(std::max(1u, extent.y));
+    const f32 q_tier = static_cast<f32>(static_cast<u8>(post_config.radiance_cascades));
+    const f32 spacing = std::max(2.0f, sw / gw);
+    const f32 reach = std::clamp(spacing * (14.0f + q_tier * 8.0f) * world_lighting.light_reach_scale, 24.0f,
+                                 std::max(sw, sh) * 0.75f);
+    const f32 energy = (0.75f + 0.15f * q_tier) * world_lighting.light_intensity_scale;
+    const RcUniforms rc_u{
+        Vec4{gw, gh, 1.0f / gw, 1.0f / gh},
+        Vec4{sw, sh, 1.0f / sw, 1.0f / sh},
+        Vec4{spacing, energy, reach, kRcDecay},
+        Vec4{kRcOpaqueThresh, kRcWallDepthThresh, kRcEmitterThresh, q_tier},
+    };
+    const std::array<StorageTextureBinding, 2> storage_out{{
+        StorageTextureBinding{rc_c0, 0u, 0u, true},
+        StorageTextureBinding{rc_c1, 0u, 0u, true},
+    }};
+    ComputePassDesc cpass{};
+    cpass.debug_name = "light_rc";
+    cpass.storage_textures = storage_out;
+    if (!device.CmdBeginComputePass(cmd, cpass)) return false;
+    device.CmdBindComputePipeline(cmd, rc_compute_pso);
+    const bool ok = device.CmdBindComputeSampler(cmd, hdr_color, linear, 0u) &&
+                    device.CmdBindComputeSampler(cmd, scene_receiver, nearest, 1u) &&
+                    device.CmdPushComputeUniform(cmd, 0u, std::as_bytes(std::span{&rc_u, 1u}));
+    if (ok) {
+        const u32 gx = (rc_grid_size.x + kRcWorkgroupSize - 1u) / kRcWorkgroupSize;
+        const u32 gy = (rc_grid_size.y + kRcWorkgroupSize - 1u) / kRcWorkgroupSize;
+        device.CmdDispatch(cmd, gx, gy, 1u);
+    }
+    device.CmdEndComputePass(cmd);
+    return ok;
+}
+
+bool Renderer::Impl::RenderLightingAoShadowPass(CommandListHandle cmd, UVec2 extent, bool use_rc) {
+    const f32 sw = static_cast<f32>(std::max(1u, extent.x));
+    const f32 sh = static_cast<f32>(std::max(1u, extent.y));
+    const f32 gw = static_cast<f32>(std::max(1u, rc_grid_size.x));
+    const f32 gh = static_cast<f32>(std::max(1u, rc_grid_size.y));
+    const f32 day_factor = active_env.interior ? 0.0f : std::clamp(world_lighting.sun_intensity, 0.0f, 1.0f);
+    const f32 local_blend = world_lighting.local_light_count > 0u ? 0.35f : 0.0f;
+    const LightAoUniforms light_u{
+        Vec4{sw, sh, 1.0f / sw, 1.0f / sh},
+        Vec4{gw, gh, 1.0f / gw, 1.0f / gh},
+        Vec4{world_lighting.gi_strength, world_lighting.ao_strength, world_lighting.shadow_strength,
+             world_lighting.contact_strength},
+        Vec4{static_cast<f32>(world_lighting.light_flags), day_factor, local_blend, use_rc ? 1.0f : 0.0f},
+        Vec4{-world_lighting.sun_direction.x, world_lighting.sun_direction.z * 0.52f,
+             world_lighting.shadow_strength_scale, world_lighting.base_light_scale},
+    };
+    const TextureHandle receiver_tex = scene_receiver ? scene_receiver : black_tex;
+    return RunFullscreenPass(device, cmd,
+                             FullscreenPassDesc{.debug_name = "light_ao_shadow",
+                                                .target = hdr_lit,
+                                                .pipeline = ao_shadow_pso,
+                                                .tex0 = hdr_color,
+                                                .tex1 = receiver_tex,
+                                                .tex2 = use_rc ? rc_c0 : black_tex,
+                                                .tex3 = use_rc ? rc_c1 : black_tex,
+                                                .sampler = linear,
+                                                .tex1_sampler = nearest,
+                                                .tex2_sampler = linear,
+                                                .tex3_sampler = linear,
+                                                .uniform_bytes = std::as_bytes(std::span{&light_u, 1u})});
+}
+
+bool Renderer::Impl::RenderBloomPasses(CommandListHandle cmd, TextureHandle source_hdr) {
     constexpr f32 kBloomKnee = 0.5f;
     const f32 inv_w = 1.0f / static_cast<f32>(bloom_size.x);
     const f32 inv_h = 1.0f / static_cast<f32>(bloom_size.y);
@@ -116,7 +207,7 @@ bool Renderer::Impl::RenderBloomPasses(CommandListHandle cmd) {
                              FullscreenPassDesc{.debug_name = "hd2d_bloom_extract",
                                                 .target = bloom_a,
                                                 .pipeline = bloom_extract_pso,
-                                                .tex0 = hdr_color,
+                                                .tex0 = source_hdr,
                                                 .tex1 = receiver_tex,
                                                 .sampler = linear,
                                                 .tex1_sampler = nearest,
@@ -137,7 +228,8 @@ bool Renderer::Impl::RenderBloomPasses(CommandListHandle cmd) {
                                                 .uniform_bytes = std::as_bytes(std::span{&blur_v, 1u})});
 }
 
-bool Renderer::Impl::RenderCompositePass(CommandListHandle cmd, TextureHandle target, bool use_bloom) {
+bool Renderer::Impl::RenderCompositePass(CommandListHandle cmd, TextureHandle target, TextureHandle source_hdr,
+                                         bool use_bloom) {
     const Hd2dCompositeUniforms comp_u{
         Vec4{std::exp2(post_config.tonemap.exposure_ev), post_config.tonemap.contrast, post_config.tonemap.saturation,
              ResolveTonemapOp(active_env.tonemap, post_config.tonemap.mode)},
@@ -145,7 +237,9 @@ bool Renderer::Impl::RenderCompositePass(CommandListHandle cmd, TextureHandle ta
              post_config.vignette.enabled ? post_config.vignette.intensity : 0.0f, post_config.vignette.roundness,
              post_config.vignette.smoothness},
         Vec4{0.0f, 0.0f, 0.0f, 0.0f},
-        Vec4{NeedsShaderSrgbEncode(swapchain_format) ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f},
+        Vec4{NeedsShaderSrgbEncode(swapchain_format) ? 1.0f : 0.0f, static_cast<f32>(post_config.color_grade),
+             static_cast<f32>(post_config.hdr_mode), 0.0f},
+        Vec4{post_config.hdr_peak_nits, post_config.hdr_paper_white_nits, 0.0f, 0.0f},
     };
     const TextureHandle receiver_tex = scene_receiver ? scene_receiver : black_tex;
     return RunFullscreenPass(device, cmd,
@@ -153,7 +247,7 @@ bool Renderer::Impl::RenderCompositePass(CommandListHandle cmd, TextureHandle ta
                                                 .target = target,
                                                 .cycle_target = false,
                                                 .pipeline = composite_pso,
-                                                .tex0 = hdr_color,
+                                                .tex0 = source_hdr,
                                                 .tex1 = use_bloom ? bloom_a : black_tex,
                                                 .tex2 = receiver_tex,
                                                 .sampler = linear,
@@ -194,6 +288,18 @@ u64 Renderer::Impl::ComputeWorldSceneCacheKey(UVec2 rt_extent, Vec4 clear, bool 
     key = HashPod(key, clear);
     key = HashPod(key, active_env);
     key = HashPod(key, post_config);
+    key = HashPod(key, post_config.precise_geometry);
+    key = HashPod(key, post_config.modern_lighting);
+    key = HashPod(key, post_config.modern_shadows);
+    key = HashPod(key, post_config.hide_painted_shadows);
+    key = HashPod(key, post_config.color_grade);
+    key = HashPod(key, post_config.hdr_mode);
+    key = HashPod(key, post_config.base_light_scale);
+    key = HashPod(key, post_config.light_intensity_scale);
+    key = HashPod(key, post_config.light_reach_scale);
+    key = HashPod(key, post_config.shadow_strength_scale);
+    key = HashPod(key, has_draw_meta);
+    key = HashPod(key, draw_meta_hash);
     key = HashPod(key, has_world_cam);
     if (has_world_cam) key = HashPod(key, active_world_cam);
     key = HashPod(key, scene.local_lights);

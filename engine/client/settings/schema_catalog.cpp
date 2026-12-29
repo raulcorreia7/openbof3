@@ -188,7 +188,7 @@ using M = SliceRow<&ClientSettings::mods>;
 using S = SliceRow<&ClientSettings::assist>;
 using D = SliceRow<&ClientSettings::debug>;
 
-constexpr std::array<BuiltinDef, 53u> kVideoSpecs = {{
+constexpr std::array<BuiltinDef, 68u> kVideoSpecs = {{
     V::Choice<&VideoSettings::internal_res>("video.internal_res", kInternalResChoices, true, 0,
                                             static_cast<i64>(kMaxInternalResSetting)),
     V::Int<&VideoSettings::window_width>("video.window_width", 0, static_cast<i32>(kMaxWindowDimension)),
@@ -220,9 +220,16 @@ constexpr std::array<BuiltinDef, 53u> kVideoSpecs = {{
     V::Bool<&VideoSettings::diorama_details>("video.diorama_details"),
     V::Bool<&VideoSettings::reduced_motion>("video.reduced_motion"),
     V::Choice<&VideoSettings::soft_shadows>("video.soft_shadows", kQualityChoices),
-    V::Int<&VideoSettings::light_intensity>("video.light_intensity", 0, kMaxLightPercent),
-    V::Int<&VideoSettings::light_reach>("video.light_reach", 0, kMaxLightPercent),
-    V::Int<&VideoSettings::shadow_strength>("video.shadow_strength", 0, kMaxLightPercent),
+    V::Int<&VideoSettings::light_intensity>("video.light_intensity", kMinLightIntensity, kMaxLightIntensity),
+    V::Int<&VideoSettings::light_reach>("video.light_reach", kMinLightReach, kMaxLightReach),
+    V::Int<&VideoSettings::shadow_strength>("video.shadow_strength", kMinShadowStrength, kMaxShadowStrength),
+    V::Int<&VideoSettings::base_light>("video.base_light", kMinBaseLight, kMaxBaseLight),
+    V::Bool<&VideoSettings::modern_lighting>("video.modern_lighting"),
+    V::Bool<&VideoSettings::modern_shadows>("video.modern_shadows"),
+    V::Bool<&VideoSettings::hide_painted_shadows>("video.hide_painted_shadows"),
+    V::Bool<&VideoSettings::wide_boss_framing>("video.wide_boss_framing"),
+    V::Int<&VideoSettings::look_preset>("video.look_preset", 0, kMaxLookPreset),
+    V::Int<&VideoSettings::scene_preset>("video.scene_preset", 0, kMaxScenePreset),
     V::Choice<&VideoSettings::ambient_occlusion>("video.ambient_occlusion", kQualityChoices),
     V::Choice<&VideoSettings::rim_lighting>("video.rim_lighting", kEffectTierChoices),
     V::Choice<&VideoSettings::bloom>("video.bloom", kEffectTierChoices),
@@ -239,6 +246,14 @@ constexpr std::array<BuiltinDef, 53u> kVideoSpecs = {{
     V::Choice<&VideoSettings::scene_detail>("video.scene_detail", kEffectTierChoices),
     V::Choice<&VideoSettings::surface_sheen>("video.surface_sheen", kEffectTierChoices),
     V::Choice<&VideoSettings::depth_of_field>("video.depth_of_field", kEffectTierChoices),
+    V::Choice<&VideoSettings::battle_modern_fx>("video.battle_modern_fx", kEffectTierChoices),
+    V::Choice<&VideoSettings::combat_particles>("video.combat_particles", kEffectTierChoices),
+    V::Choice<&VideoSettings::spell_impact_fx>("video.spell_impact_fx", kEffectTierChoices),
+    V::Choice<&VideoSettings::spell_particles>("video.spell_particles", kEffectTierChoices),
+    V::Choice<&VideoSettings::status_aura_fx>("video.status_aura_fx", kEffectTierChoices),
+    V::Int<&VideoSettings::experimental_pbr_mode>("video.experimental_pbr_mode", 0, kMaxEffectTier),
+    V::Int<&VideoSettings::experimental_shadow_mode>("video.experimental_shadow_mode", 0, kMaxEffectTier),
+    V::Int<&VideoSettings::experimental_spell_aura_mode>("video.experimental_spell_aura_mode", 0, kMaxEffectTier),
     V::Choice<&VideoSettings::vsync_mode>("video.vsync_mode", kVsyncChoices),
     V::Int<&VideoSettings::frame_limit>("video.frame_limit", kFrameLimitUnlimited, kMaxExplicitFrameLimitFps,
                                         IntNormalizerKind::FrameLimit),
@@ -308,13 +323,16 @@ constexpr std::array<BuiltinDef, 39u> kGameplaySpecs = {{
     G::String<&GameplaySettings::save_slot2>("gameplay.save_slot2"),
 }};
 
-constexpr std::array<BuiltinDef, 6u> kUiSpecs = {{
+constexpr std::array<BuiltinDef, 9u> kUiSpecs = {{
     U::Bool<&UiSettings::flash_reduction>("ui.flash_reduction"),
     U::Choice<&UiSettings::metrics_hud_mode>("ui.metrics_hud_mode", kMetricsHudChoices),
     U::Int<&UiSettings::hud_opacity>("ui.hud_opacity", kMinHudOpacity, kMaxHudOpacity),
     U::Int<&UiSettings::hud_corner>("ui.hud_corner", 0, kMaxHudCorner),
     U::Int<&UiSettings::ui_font>("ui.ui_font", 0, kMaxUiFont),
     U::Int<&UiSettings::ui_scale_percent>("ui.ui_scale_percent", kMinUiScalePercent, kMaxUiScalePercent),
+    U::Int<&UiSettings::ui_font_scale>("ui.ui_font_scale", kMinUiFontScale, kMaxUiFontScale),
+    U::Int<&UiSettings::ui_scale_x>("ui.ui_scale_x", kMinUiAxisScale, kMaxUiAxisScale),
+    U::Int<&UiSettings::ui_scale_y>("ui.ui_scale_y", kMinUiAxisScale, kMaxUiAxisScale),
 }};
 
 constexpr std::array<BuiltinDef, 24u> kModSpecs = {{

@@ -94,6 +94,7 @@ file(GLOB_RECURSE ENGINE_CLIENT_SHADER_FILES CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.vert"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.frag"
+	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.comp"
 )
 set(_embed_glslang_args)
 if(ENGINE_GLSLANG_VALIDATOR)

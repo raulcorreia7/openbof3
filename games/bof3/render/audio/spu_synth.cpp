@@ -1,10 +1,12 @@
 // [bof3:spu-synth] PS1 SPU public control API, RT command drain, resampler, and AudioSynthNode adapter.
 #include <bof3/render/audio/spu_synth.hpp>
+#include <engine/core/bytes.hpp>
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <chrono>
+#include <cstring>
 #include <new>
 #include <thread>
 
@@ -20,8 +22,116 @@ constexpr usize kRenderChunkFrames = 512u;
 constexpr u8 kDefaultChanVol = 100u;
 constexpr u8 kDefaultChanPan = 64u;
 constexpr u32 kGuaranteedKeyOffBits = 64u;
+constexpr std::array<byte, 4> kSpuSnapshotMagic = {byte{'S'}, byte{'P'}, byte{'U'}, byte{'S'}};
+constexpr u32 kSpuSnapshotVersion = 1u;
+constexpr usize kMaxSnapshotVoices = 4096u;
+constexpr usize kMaxSnapshotScoreBytes = 16u * 1024u * 1024u;
+constexpr usize kMaxSnapshotDelaySamples = 4u * 1024u * 1024u;
+constexpr usize kStereoFrameBytes = 4u;
+constexpr usize kSnapshotReserveOverhead = 16384u;
+constexpr u64 kNtscFirstFieldLines = 240u;
+constexpr u64 kNtscSteadyFieldLines = 263u;
+constexpr u64 kNtscCyclesPerLine = 3413u;
+constexpr u64 kNtscMasterClockHz = 53693175u;
+constexpr u64 kPalFieldLines = 314u;
+constexpr u64 kPalCyclesPerLine = 3406u;
+constexpr u64 kPalMasterClockHz = 53203425u;
+constexpr f64 kUsPerSec = 1'000'000.0;
+
+void AppendBool(std::vector<byte>& out, bool value) {
+    core::AppendLe<u8>(out, value ? 1u : 0u);
+}
+
+void AppendI16(std::vector<byte>& out, i16 value) {
+    core::AppendLe<u16>(out, static_cast<u16>(value));
+}
+
+void AppendI32(std::vector<byte>& out, i32 value) {
+    core::AppendLe<u32>(out, static_cast<u32>(value));
+}
+
+void AppendF64(std::vector<byte>& out, f64 value) {
+    core::AppendLe<u64>(out, std::bit_cast<u64>(value));
+}
+
+[[nodiscard]] bool ReadBool(core::ByteReader& r, bool& out) noexcept {
+    const auto v = r.Le<u8>();
+    if (!v || *v > 1u) return false;
+    out = (*v != 0u);
+    return true;
+}
+
+[[nodiscard]] bool ReadU8(core::ByteReader& r, u8& out) noexcept {
+    const auto v = r.Le<u8>();
+    if (!v) return false;
+    out = *v;
+    return true;
+}
+
+[[nodiscard]] bool ReadI8(core::ByteReader& r, i8& out) noexcept {
+    const auto v = r.Le<u8>();
+    if (!v) return false;
+    out = static_cast<i8>(*v);
+    return true;
+}
+
+[[nodiscard]] bool ReadU16(core::ByteReader& r, u16& out) noexcept {
+    const auto v = r.Le<u16>();
+    if (!v) return false;
+    out = *v;
+    return true;
+}
+
+[[nodiscard]] bool ReadI16(core::ByteReader& r, i16& out) noexcept {
+    const auto v = r.Le<u16>();
+    if (!v) return false;
+    out = static_cast<i16>(*v);
+    return true;
+}
+
+[[nodiscard]] bool ReadU32(core::ByteReader& r, u32& out) noexcept {
+    const auto v = r.Le<u32>();
+    if (!v) return false;
+    out = *v;
+    return true;
+}
+
+[[nodiscard]] bool ReadI32(core::ByteReader& r, i32& out) noexcept {
+    const auto v = r.Le<u32>();
+    if (!v) return false;
+    out = static_cast<i32>(*v);
+    return true;
+}
+
+[[nodiscard]] bool ReadU64(core::ByteReader& r, u64& out) noexcept {
+    const auto v = r.Le<u64>();
+    if (!v) return false;
+    out = *v;
+    return true;
+}
+
+[[nodiscard]] bool ReadF64(core::ByteReader& r, f64& out) noexcept {
+    const auto v = r.Le<u64>();
+    if (!v) return false;
+    out = std::bit_cast<f64>(*v);
+    return true;
+}
 
 } // namespace
+
+u32 StepVBlankAudioFrames(AudioClockState& clock) noexcept {
+    if (clock.pal) {
+        clock.first_field = false;
+        const u64 num = u64{kSpuSampleRateHz} * kPalFieldLines * kPalCyclesPerLine + clock.remainder;
+        clock.remainder = num % kPalMasterClockHz;
+        return static_cast<u32>(num / kPalMasterClockHz);
+    }
+    const u64 lines = clock.first_field ? kNtscFirstFieldLines : kNtscSteadyFieldLines;
+    clock.first_field = false;
+    const u64 num = u64{kSpuSampleRateHz} * kNtscCyclesPerLine * lines + clock.remainder;
+    clock.remainder = num % kNtscMasterClockHz;
+    return static_cast<u32>(num / kNtscMasterClockHz);
+}
 
 void SPUSynth::DeleteSampleBank(void* ptr) noexcept {
     delete static_cast<SampleBank*>(ptr);
@@ -117,6 +227,7 @@ void SPUSynth::ResetUnlocked() noexcept {
     StopAllVoicesUnlocked();
     std::ranges::fill(m_voice_eon, static_cast<u8>(0u));
     m_hw = SpuHardwareSnapshot{};
+    m_audio_clock = AudioClockState{};
     m_rev.ClearState();
     m_seq.playing = false;
     m_seq_playing_atomic.store(false, std::memory_order_release);
@@ -715,6 +826,399 @@ AudioSynthNode SPUSynth::AsSynthNode() noexcept {
         ENGINE_AUDIO_SYNTH_ABI_VERSION, static_cast<u32>(sizeof(AudioSynthNode)), "bof3.spu", this,
         &SPUSynth::SynthRenderCallback,
     };
+}
+
+u32 SPUSynth::RenderVBlankI16(std::vector<i16>& out) {
+    const u32 frames = StepVBlankAudioFrames(m_audio_clock);
+    out.resize(static_cast<usize>(frames) * 2u);
+    RenderStereoI16(out.data(), frames);
+    return frames;
+}
+
+bool SPUSynth::SaveFullState(std::vector<byte>& out) {
+    DrainCommandsRt();
+    PumpXaSectorsRt();
+
+    out.clear();
+    out.reserve(m_rev.delay_buf.size() * 2u + m_seq.score.size() + m_xa.pcm_count * kStereoFrameBytes +
+                kSnapshotReserveOverhead);
+
+    out.insert(out.end(), kSpuSnapshotMagic.begin(), kSpuSnapshotMagic.end());
+    core::AppendLe<u32>(out, kSpuSnapshotVersion);
+
+    // SpuHardwareSnapshot
+    core::AppendLe<u32>(out, m_hw.ticks);
+    core::AppendLe<u32>(out, m_hw.eon_mask);
+    core::AppendLe<u32>(out, m_hw.reverb_cursor);
+    core::AppendLe<u16>(out, m_hw.reverb_work_addr);
+    AppendBool(out, m_hw.reverb_master_enable);
+    AppendI16(out, m_hw.main_vol_l);
+    AppendI16(out, m_hw.main_vol_r);
+    AppendI16(out, m_hw.rev_vol_l);
+    AppendI16(out, m_hw.rev_vol_r);
+    for (const u16 reg : m_hw.reverb_regs) core::AppendLe<u16>(out, reg);
+
+    // AudioClockState
+    core::AppendLe<u64>(out, m_audio_clock.remainder);
+    AppendBool(out, m_audio_clock.pal);
+    AppendBool(out, m_audio_clock.first_field);
+
+    // Voices & EON flags
+    core::AppendLe<u32>(out, static_cast<u32>(m_voices.size()));
+    for (usize i = 0u; i < m_voices.size(); ++i) {
+        const Voice& v = m_voices[i];
+        AppendBool(out, v.active);
+        core::AppendLe<u32>(out, v.cur_addr);
+        core::AppendLe<u32>(out, v.loop_addr);
+        AppendI16(out, v.hist1);
+        AppendI16(out, v.hist2);
+        for (const i16 s : v.samples) AppendI16(out, s);
+        for (const i16 g : v.gauss_win) AppendI16(out, g);
+        core::AppendLe<u8>(out, v.gauss_pos);
+        core::AppendLe<u8>(out, v.block_flags);
+        core::AppendLe<u8>(out, v.sample_idx);
+        AppendBool(out, v.needs_decode);
+        core::AppendLe<u32>(out, v.pitch_pos);
+        core::AppendLe<u16>(out, v.pitch);
+        AppendI16(out, v.vol_left);
+        AppendI16(out, v.vol_right);
+        core::AppendLe<u16>(out, v.adsr1);
+        core::AppendLe<u16>(out, v.adsr2);
+        AppendI32(out, v.env_vol);
+        core::AppendLe<u32>(out, v.env_counter);
+        core::AppendLe<u8>(out, static_cast<u8>(v.env_stage));
+        AppendBool(out, v.key_off);
+        core::AppendLe<u8>(out, i < m_voice_eon.size() ? m_voice_eon[i] : 0u);
+    }
+
+    // SequencerState
+    AppendBool(out, m_seq.playing);
+    AppendBool(out, m_seq.loop);
+    core::AppendLe<u64>(out, static_cast<u64>(m_seq.cursor));
+    AppendF64(out, m_seq.tick_accum);
+    core::AppendLe<u32>(out, m_seq.pending_delta_ticks);
+    core::AppendLe<u16>(out, m_seq.tpq);
+    core::AppendLe<u32>(out, m_seq.us_per_quarter);
+    const f64 samples_per_tick = (static_cast<f64>(kSpuSampleRateHz) * static_cast<f64>(m_seq.us_per_quarter)) /
+                                 (kUsPerSec * static_cast<f64>(std::max<u16>(m_seq.tpq, 1u)));
+    AppendF64(out, samples_per_tick);
+    core::AppendLe<u8>(out, m_seq.running_status);
+    for (const u8 p : m_seq.chan_program) core::AppendLe<u8>(out, p);
+    for (const u8 v : m_seq.chan_vol) core::AppendLe<u8>(out, v);
+    for (const u8 p : m_seq.chan_pan) core::AppendLe<u8>(out, p);
+    for (const bool r : m_seq.chan_reverb) AppendBool(out, r);
+    for (const i8 v : m_seq.voice_for_note) core::AppendLe<u8>(out, static_cast<u8>(v));
+    for (const SepProgram& prog : m_seq.bank.programs) {
+        core::AppendLe<u32>(out, prog.sample_addr);
+        core::AppendLe<u32>(out, prog.loop_addr);
+        core::AppendLe<u16>(out, prog.adsr1);
+        core::AppendLe<u16>(out, prog.adsr2);
+        core::AppendLe<u8>(out, prog.base_note);
+        core::AppendLe<u8>(out, prog.volume);
+        core::AppendLe<u8>(out, prog.pan);
+        AppendBool(out, prog.reverb);
+        AppendBool(out, prog.valid);
+    }
+    core::AppendLe<u32>(out, static_cast<u32>(m_seq.score.size()));
+    if (!m_seq.score.empty()) {
+        const auto score_bytes = std::as_bytes(std::span<const u8>{m_seq.score});
+        out.insert(out.end(), score_bytes.begin(), score_bytes.end());
+    }
+
+    // XA stream state
+    AppendI32(out, m_xa.predictor.prev1[0]);
+    AppendI32(out, m_xa.predictor.prev1[1]);
+    AppendI32(out, m_xa.predictor.prev2[0]);
+    AppendI32(out, m_xa.predictor.prev2[1]);
+    for (const i16 s : m_xa.fir_ring_l) AppendI16(out, s);
+    for (const i16 s : m_xa.fir_ring_r) AppendI16(out, s);
+    core::AppendLe<u8>(out, m_xa.fir_pos);
+    core::AppendLe<u8>(out, m_xa.sixstep);
+    core::AppendLe<u8>(out, m_xa.gain_ramp);
+    core::AppendLe<u8>(out, m_xa.underrun_decay);
+    AppendBool(out, m_xa.half_rate);
+    AppendBool(out, m_xa.half_rate_hold);
+    AppendI16(out, m_xa.hold_l);
+    AppendI16(out, m_xa.hold_r);
+    AppendI16(out, m_xa.last_out_l);
+    AppendI16(out, m_xa.last_out_r);
+    AppendBool(out, m_xa.seeded);
+    AppendI16(out, m_xa.vol_left);
+    AppendI16(out, m_xa.vol_right);
+    core::AppendLe<u32>(out, static_cast<u32>(m_xa.pcm_count));
+    for (usize i = 0u; i < m_xa.pcm_count; ++i) {
+        const usize idx = (m_xa.pcm_read + i) & (kXaPcmRingFrames - 1u);
+        AppendI16(out, m_xa.pcm_ring[idx * 2u]);
+        AppendI16(out, m_xa.pcm_ring[idx * 2u + 1u]);
+    }
+
+    // Reverb state (input/output FIR rings + delay buffer)
+    for (const auto& half : m_rev.in_half_l) {
+        for (const i16 s : half) AppendI16(out, s);
+    }
+    for (const auto& half : m_rev.in_half_r) {
+        for (const i16 s : half) AppendI16(out, s);
+    }
+    for (const auto& ring : m_rev.out_ring) {
+        for (const i16 s : ring) AppendI16(out, s);
+    }
+    for (const u32 t : m_rev.out_ticks) core::AppendLe<u32>(out, t);
+    core::AppendLe<u32>(out, m_rev.silent_frames);
+    AppendBool(out, m_rev.dirty);
+    core::AppendLe<u32>(out, static_cast<u32>(m_rev.delay_buf.size()));
+    for (const i16 s : m_rev.delay_buf) AppendI16(out, s);
+
+    // Host callback resampler state
+    AppendF64(out, m_cb_resample_pos);
+    AppendI16(out, m_cb_prev_l);
+    AppendI16(out, m_cb_prev_r);
+    AppendI16(out, m_cb_curr_l);
+    AppendI16(out, m_cb_curr_r);
+    AppendBool(out, m_cb_seeded);
+
+    return true;
+}
+
+bool SPUSynth::RestoreFullState(ByteSpan data) {
+    core::ByteReader r{data};
+    const auto magic = r.Take(kSpuSnapshotMagic.size());
+    if (!magic || std::memcmp(magic->data(), kSpuSnapshotMagic.data(), kSpuSnapshotMagic.size()) != 0) return false;
+
+    u32 version = 0u;
+    if (!ReadU32(r, version) || version != kSpuSnapshotVersion) return false;
+
+    // Parse into locals; live members are untouched until full validation succeeds.
+    SpuHardwareSnapshot hw{};
+    if (!ReadU32(r, hw.ticks) || !ReadU32(r, hw.eon_mask) || !ReadU32(r, hw.reverb_cursor) ||
+        !ReadU16(r, hw.reverb_work_addr) || !ReadBool(r, hw.reverb_master_enable) || !ReadI16(r, hw.main_vol_l) ||
+        !ReadI16(r, hw.main_vol_r) || !ReadI16(r, hw.rev_vol_l) || !ReadI16(r, hw.rev_vol_r)) {
+        return false;
+    }
+    for (u16& reg : hw.reverb_regs) {
+        if (!ReadU16(r, reg)) return false;
+    }
+
+    AudioClockState clock{};
+    if (!ReadU64(r, clock.remainder) || !ReadBool(r, clock.pal) || !ReadBool(r, clock.first_field)) return false;
+
+    u32 voice_count = 0u;
+    if (!ReadU32(r, voice_count) || voice_count < kSpuVoiceCount || voice_count > kMaxSnapshotVoices) return false;
+    std::vector<Voice> voices(voice_count);
+    std::vector<u8> voice_eon(voice_count, 0u);
+    for (u32 i = 0u; i < voice_count; ++i) {
+        Voice& v = voices[i];
+        u8 stage_raw = 0u;
+        u8 eon_raw = 0u;
+        if (!ReadBool(r, v.active) || !ReadU32(r, v.cur_addr) || !ReadU32(r, v.loop_addr) || !ReadI16(r, v.hist1) ||
+            !ReadI16(r, v.hist2)) {
+            return false;
+        }
+        for (i16& s : v.samples) {
+            if (!ReadI16(r, s)) return false;
+        }
+        for (i16& g : v.gauss_win) {
+            if (!ReadI16(r, g)) return false;
+        }
+        if (!ReadU8(r, v.gauss_pos) || !ReadU8(r, v.block_flags) || !ReadU8(r, v.sample_idx) ||
+            !ReadBool(r, v.needs_decode) || !ReadU32(r, v.pitch_pos) || !ReadU16(r, v.pitch) ||
+            !ReadI16(r, v.vol_left) || !ReadI16(r, v.vol_right) || !ReadU16(r, v.adsr1) || !ReadU16(r, v.adsr2) ||
+            !ReadI32(r, v.env_vol) || !ReadU32(r, v.env_counter) || !ReadU8(r, stage_raw) || !ReadBool(r, v.key_off) ||
+            !ReadU8(r, eon_raw)) {
+            return false;
+        }
+        if (v.gauss_pos >= kGaussWinSize || v.sample_idx > kAdpcmBlockSamples ||
+            stage_raw > static_cast<u8>(AdsrStage::Off) || eon_raw > 1u) {
+            return false;
+        }
+        v.env_stage = static_cast<AdsrStage>(stage_raw);
+        voice_eon[i] = eon_raw;
+    }
+
+    SequencerState seq{};
+    u64 seq_cursor = 0u;
+    f64 samples_per_tick = 0.0;
+    if (!ReadBool(r, seq.playing) || !ReadBool(r, seq.loop) || !ReadU64(r, seq_cursor) || !ReadF64(r, seq.tick_accum) ||
+        !ReadU32(r, seq.pending_delta_ticks) || !ReadU16(r, seq.tpq) || !ReadU32(r, seq.us_per_quarter) ||
+        !ReadF64(r, samples_per_tick) || !ReadU8(r, seq.running_status)) {
+        return false;
+    }
+    if (seq.tpq == 0u || seq.us_per_quarter == 0u) return false;
+    (void)samples_per_tick;
+    for (u8& p : seq.chan_program) {
+        if (!ReadU8(r, p)) return false;
+    }
+    for (u8& v : seq.chan_vol) {
+        if (!ReadU8(r, v)) return false;
+    }
+    for (u8& p : seq.chan_pan) {
+        if (!ReadU8(r, p)) return false;
+    }
+    for (bool& rev_flag : seq.chan_reverb) {
+        if (!ReadBool(r, rev_flag)) return false;
+    }
+    for (i8& v : seq.voice_for_note) {
+        if (!ReadI8(r, v)) return false;
+    }
+    for (SepProgram& prog : seq.bank.programs) {
+        if (!ReadU32(r, prog.sample_addr) || !ReadU32(r, prog.loop_addr) || !ReadU16(r, prog.adsr1) ||
+            !ReadU16(r, prog.adsr2) || !ReadU8(r, prog.base_note) || !ReadU8(r, prog.volume) || !ReadU8(r, prog.pan) ||
+            !ReadBool(r, prog.reverb) || !ReadBool(r, prog.valid)) {
+            return false;
+        }
+    }
+    u32 score_len = 0u;
+    if (!ReadU32(r, score_len) || score_len > kMaxSnapshotScoreBytes || seq_cursor > score_len) return false;
+    seq.cursor = static_cast<usize>(seq_cursor);
+    if (score_len > 0u) {
+        const auto score_span = r.Take(score_len);
+        if (!score_span) return false;
+        seq.score.resize(score_len);
+        std::memcpy(seq.score.data(), score_span->data(), score_len);
+    }
+
+    // XA stream locals
+    assets::codecs::xa::PredictorState xa_pred{};
+    std::array<i16, kXaFirRingSize> xa_fir_l{};
+    std::array<i16, kXaFirRingSize> xa_fir_r{};
+    u8 xa_fir_pos = 0u;
+    u8 xa_sixstep = 0u;
+    u8 xa_gain_ramp = 0u;
+    u8 xa_underrun_decay = 0u;
+    bool xa_half_rate = false;
+    bool xa_half_rate_hold = false;
+    i16 xa_hold_l = 0;
+    i16 xa_hold_r = 0;
+    i16 xa_last_l = 0;
+    i16 xa_last_r = 0;
+    bool xa_seeded = false;
+    i16 xa_vol_l = 0;
+    i16 xa_vol_r = 0;
+    u32 xa_pcm_count = 0u;
+    if (!ReadI32(r, xa_pred.prev1[0]) || !ReadI32(r, xa_pred.prev1[1]) || !ReadI32(r, xa_pred.prev2[0]) ||
+        !ReadI32(r, xa_pred.prev2[1])) {
+        return false;
+    }
+    for (i16& s : xa_fir_l) {
+        if (!ReadI16(r, s)) return false;
+    }
+    for (i16& s : xa_fir_r) {
+        if (!ReadI16(r, s)) return false;
+    }
+    if (!ReadU8(r, xa_fir_pos) || !ReadU8(r, xa_sixstep) || !ReadU8(r, xa_gain_ramp) || !ReadU8(r, xa_underrun_decay) ||
+        !ReadBool(r, xa_half_rate) || !ReadBool(r, xa_half_rate_hold) || !ReadI16(r, xa_hold_l) ||
+        !ReadI16(r, xa_hold_r) || !ReadI16(r, xa_last_l) || !ReadI16(r, xa_last_r) || !ReadBool(r, xa_seeded) ||
+        !ReadI16(r, xa_vol_l) || !ReadI16(r, xa_vol_r) || !ReadU32(r, xa_pcm_count)) {
+        return false;
+    }
+    if (xa_fir_pos >= kXaFirRingSize || xa_sixstep >= kXaFirPhaseCount || xa_gain_ramp > kXaGainRampSamples ||
+        xa_underrun_decay > kXaUnderrunDecaySamples || xa_pcm_count > kXaPcmRingFrames) {
+        return false;
+    }
+    std::vector<i16> xa_pcm;
+    xa_pcm.resize(static_cast<usize>(xa_pcm_count) * 2u);
+    for (i16& s : xa_pcm) {
+        if (!ReadI16(r, s)) return false;
+    }
+
+    // Reverb locals
+    ReverbRuntime rev{};
+    for (auto& half : rev.in_half_l) {
+        for (i16& s : half) {
+            if (!ReadI16(r, s)) return false;
+        }
+    }
+    for (auto& half : rev.in_half_r) {
+        for (i16& s : half) {
+            if (!ReadI16(r, s)) return false;
+        }
+    }
+    for (auto& ring : rev.out_ring) {
+        for (i16& s : ring) {
+            if (!ReadI16(r, s)) return false;
+        }
+    }
+    for (u32& t : rev.out_ticks) {
+        if (!ReadU32(r, t)) return false;
+    }
+    u32 delay_len = 0u;
+    if (!ReadU32(r, rev.silent_frames) || !ReadBool(r, rev.dirty) || !ReadU32(r, delay_len) ||
+        delay_len < kSpuRamBytes / 2u || delay_len > kMaxSnapshotDelaySamples) {
+        return false;
+    }
+    rev.delay_buf.resize(delay_len);
+    for (i16& s : rev.delay_buf) {
+        if (!ReadI16(r, s)) return false;
+    }
+
+    // Callback resampler locals
+    f64 cb_resample_pos = 0.0;
+    i16 cb_prev_l = 0;
+    i16 cb_prev_r = 0;
+    i16 cb_curr_l = 0;
+    i16 cb_curr_r = 0;
+    bool cb_seeded = false;
+    if (!ReadF64(r, cb_resample_pos) || !ReadI16(r, cb_prev_l) || !ReadI16(r, cb_prev_r) || !ReadI16(r, cb_curr_l) ||
+        !ReadI16(r, cb_curr_r) || !ReadBool(r, cb_seeded)) {
+        return false;
+    }
+    if (r.Remaining() != 0u) return false;
+
+    // Validation succeeded: commit atomically into live SPU state.
+    DrainCommandsRt();
+    XaSectorPacket dummy{};
+    while (m_xa.sector_ring.Pop(dummy)) {
+    }
+
+    m_hw = hw;
+    m_audio_clock = clock;
+    m_voices = std::move(voices);
+    m_voice_eon = std::move(voice_eon);
+    m_seq = std::move(seq);
+    m_rev = std::move(rev);
+
+    m_xa.pcm_ring.fill(0);
+    if (!xa_pcm.empty()) std::memcpy(m_xa.pcm_ring.data(), xa_pcm.data(), xa_pcm.size() * sizeof(i16));
+    m_xa.pcm_read = 0u;
+    m_xa.pcm_count = xa_pcm_count;
+    m_xa.predictor = xa_pred;
+    m_xa.fir_ring_l = xa_fir_l;
+    m_xa.fir_ring_r = xa_fir_r;
+    m_xa.fir_pos = xa_fir_pos;
+    m_xa.sixstep = xa_sixstep;
+    m_xa.gain_ramp = xa_gain_ramp;
+    m_xa.underrun_decay = xa_underrun_decay;
+    m_xa.half_rate = xa_half_rate;
+    m_xa.half_rate_hold = xa_half_rate_hold;
+    m_xa.hold_l = xa_hold_l;
+    m_xa.hold_r = xa_hold_r;
+    m_xa.last_out_l = xa_last_l;
+    m_xa.last_out_r = xa_last_r;
+    m_xa.resample_pos = 0.0;
+    m_xa.seeded = xa_seeded;
+    m_xa.vol_left = xa_vol_l;
+    m_xa.vol_right = xa_vol_r;
+
+    m_cb_resample_pos = cb_resample_pos;
+    m_cb_prev_l = cb_prev_l;
+    m_cb_prev_r = cb_prev_r;
+    m_cb_curr_l = cb_curr_l;
+    m_cb_curr_r = cb_curr_r;
+    m_cb_seeded = cb_seeded;
+
+    m_producer_voice_count = m_voices.size();
+    m_producer_reverb_delay_samples = m_rev.delay_buf.size();
+    m_producer_has_seq_score = !m_seq.score.empty();
+    m_eon_mask_atomic.store(m_hw.eon_mask, std::memory_order_release);
+    m_seq_playing_atomic.store(m_seq.playing, std::memory_order_release);
+    for (usize i = 0u; i < kSpuVoiceMirrorCapacity; ++i) {
+        if (i < m_voices.size()) {
+            PublishVoiceMirrorRt(static_cast<u32>(i));
+        } else {
+            m_voice_active_mirror[i].store(0u, std::memory_order_relaxed);
+            m_voice_env_mirror[i].store(0, std::memory_order_relaxed);
+        }
+    }
+    return true;
 }
 
 } // namespace bof3::audio

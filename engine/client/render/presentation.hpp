@@ -20,7 +20,7 @@ enum class PresentationFilter : u8 {
 
 // How much of the game world to frame horizontally and vertically.
 enum class DisplayAspectMode : u8 {
-    Auto = 0,      // Hor+ above 4:3 (capped at 21:9), Vert+ below 4:3
+    Auto = 0,      // Hor+ above 4:3 (up to max_auto_aspect), Vert+ below 4:3
     Classic4x3,    // Authentic 4:3 framing (pillarboxed/letterboxed, never stretched)
     Wide16x10,     // Explicit 16:10 Hor+ framing
     Wide16x9,      // Explicit 16:9 Hor+ framing
@@ -33,6 +33,8 @@ enum class DisplayScaleMode : u8 {
     Fit = 0, // Aspect-preserving maximum fit inside the usable safe area
     Integer, // Whole-number pixel multiple centered in safe area
     Fill,    // Edge-to-edge fill across the usable safe area
+    FitCrt,  // Aspect-preserving fit with console NTSC CRT pixel aspect ratio (128:105)
+    Stretch, // Direct stretch across the usable safe area
 };
 
 // Internal game rasterization density independent of window size.
@@ -53,7 +55,7 @@ struct DisplayConfig {
     DisplayScaleMode scale_mode = DisplayScaleMode::Fit;
     InternalResolution internal_res{};
     f32 reference_aspect = 4.0f / 3.0f;
-    f32 max_auto_aspect = 2.45f; // Covers 21:9 displays (2560x1080..3840x1600) while capping 32:9
+    f32 max_auto_aspect = 4.0f; // Covers up to 4:1 super-ultrawide displays (368 extra cols/side)
     u32 base_logical_height = 240u;
 
     [[nodiscard]] constexpr bool operator==(const DisplayConfig&) const noexcept = default;

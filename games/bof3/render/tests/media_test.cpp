@@ -1,4 +1,5 @@
 #include <bof3/render/audio/media.hpp>
+#include <bof3/render/ui/fmv_stage.hpp>
 
 #include <algorithm>
 #include <array>
@@ -7,6 +8,7 @@
 #include <cstring>
 #include <doctest/doctest.h>
 #include <fixtures/test_helpers.hpp>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -36,6 +38,24 @@ std::array<u8, kStrSectorBytes> MakeXaAudioSector() {
     std::memcpy(s.data() + 4u, s.data(), 4u);
     s[12u] = s[13u] = 0x02u;
     for (usize i = 0u; i < 28u; ++i) s[24u + i * 4u] = 0x75u;
+    return s;
+}
+
+std::array<u8, kStrSectorBytes> MakeXa8BitConstantSector(bool stereo, bool half_rate, u8 payload_byte) {
+    namespace xa = bof3::assets::codecs::xa;
+    std::array<u8, kStrSectorBytes> s{};
+    s[0] = s[1] = 1u;
+    s[2] = static_cast<u8>(xa::kSubmodeAudioFlag | xa::kSubmodeForm2Flag);
+    s[3] = static_cast<u8>(xa::kCoding8BitFlag | (stereo ? xa::kCodingStereoFlag : 0u) |
+                           (half_rate ? xa::kCodingHalfRateFlag : 0u));
+    std::memcpy(s.data() + 4u, s.data(), 4u);
+    for (usize g = 0u; g < xa::kSoundGroupsPerSector; ++g) {
+        const usize base = xa::kSubheaderBytes + g * xa::kSoundGroupBytes;
+        for (usize u = 0u; u < xa::kBlocksPerGroup8Bit; ++u) s[base + 4u + u] = 0x01u;
+        for (usize i = 0u; i < xa::kSamplesPerBlock; ++i) {
+            for (usize u = 0u; u < xa::kBlocksPerGroup8Bit; ++u) s[base + 16u + i * 4u + u] = payload_byte;
+        }
+    }
     return s;
 }
 
@@ -519,5 +539,189 @@ TEST_CASE("bof3::audio SPUSynth 48kHz parity, voice boundaries, chunk-boundary S
         stop.store(true, std::memory_order_release);
         rt.join();
         CHECK((c.VoiceCount() >= 48u && c.Ram().size() > kSpuRamBytes));
+    }
+}
+
+TEST_CASE("bof3::audio rational VBlank clock, XA 7-phase FIR/ramp/decay, full SPU snapshot, and FmvStage timing") {
+    // 1. Exact rational PS1 VBlank audio clock (NTSC & PAL over 1,000 VBlanks, 0 drift).
+    {
+        constexpr u32 kVBlanks = 1000u;
+        AudioClockState ntsc{};
+        u64 ntsc_sum = 0u;
+        for (u32 i = 0u; i < kVBlanks; ++i) {
+            const u32 frames = StepVBlankAudioFrames(ntsc);
+            if (i == 0u) {
+                CHECK((frames >= 672u && frames <= 673u));
+            } else {
+                CHECK((frames == 737u || frames == 738u));
+            }
+            ntsc_sum += frames;
+        }
+        const u64 ntsc_expected = (u64{44100u} * u64{3413u} * (u64{240u} + u64{999u} * u64{263u})) / u64{53693175u};
+        CHECK(ntsc_sum == ntsc_expected);
+
+        AudioClockState pal{.remainder = 0u, .pal = true, .first_field = true};
+        u64 pal_sum = 0u;
+        for (u32 i = 0u; i < kVBlanks; ++i) {
+            const u32 frames = StepVBlankAudioFrames(pal);
+            CHECK((frames == 886u || frames == 887u));
+            pal_sum += frames;
+        }
+        const u64 pal_expected = (u64{44100u} * u64{314u} * u64{3406u} * u64{1000u}) / u64{53203425u};
+        CHECK(pal_sum == pal_expected);
+
+        SPUSynth clk_spu;
+        std::vector<i16> vb_pcm;
+        const u32 vb0 = clk_spu.RenderVBlankI16(vb_pcm);
+        CHECK((vb0 == 672u && vb_pcm.size() == usize{vb0} * 2u && !clk_spu.AudioClock().first_field));
+    }
+
+    // 2. XA 7-phase zig-zag FIR resampler + 32-sample gain ramp + 64-sample underrun decay (including 8-bit XA).
+    {
+        const auto sec8_stereo = MakeXa8BitConstantSector(true, false, 0x40u);
+        SPUSynth spu;
+        spu.SetMainVolume(kFullVol, kFullVol);
+        spu.SetXaVolume(kFullVol, kFullVol);
+        REQUIRE(spu.PushXaSector(std::as_bytes(std::span<const u8>{sec8_stereo})));
+
+        constexpr u32 kTotalFrames = 1400u;
+        std::vector<i16> pcm(kTotalFrames * 2u, 0);
+        spu.RenderStereoI16(pcm.data(), kTotalFrames);
+
+        // Gain ramp: after FIR warms up (around frame 20), amplitude grows into steady state (> frame 40).
+        CHECK(std::abs(static_cast<i32>(pcm[20u * 2u])) < std::abs(static_cast<i32>(pcm[100u * 2u])));
+        CHECK(std::abs(static_cast<i32>(pcm[100u * 2u])) > 2000);
+
+        // Underrun decay: 1008 stereo frames at 37.8 kHz -> 1176 frames at 44.1 kHz, followed by 64-sample smooth
+        // decay.
+        u32 decay_nonzero = 0u;
+        for (u32 f = 1176u; f < 1245u; ++f) {
+            if (pcm[f * 2u] != 0) ++decay_nonzero;
+        }
+        CHECK(decay_nonzero >= 32u);
+        CHECK(std::abs(static_cast<i32>(pcm[1210u * 2u])) < std::abs(static_cast<i32>(pcm[1180u * 2u])));
+        CHECK((pcm[1300u * 2u] == 0 && pcm[1399u * 2u] == 0));
+
+        // 8-bit mono at 18.9 kHz (half-rate, each decoded sample doubled into FIR ring).
+        const auto sec8_mono18 = MakeXa8BitConstantSector(false, true, 0x38u);
+        SPUSynth spu18;
+        spu18.SetMainVolume(kFullVol, kFullVol);
+        spu18.SetXaVolume(kFullVol, kFullVol);
+        REQUIRE(spu18.PushXaSector(std::as_bytes(std::span<const u8>{sec8_mono18})));
+        std::vector<i16> pcm18(2048u * 2u, 0);
+        spu18.RenderStereoI16(pcm18.data(), 2048u);
+        CHECK(std::abs(static_cast<i32>(pcm18[500u * 2u])) > 1000);
+    }
+
+    // 3. Full SPU deterministic snapshot & restore (mid-note + reverb tail + XA stream + atomic rollback).
+    {
+        const auto blk = MakePulseBlock(0x11u, 0x06u);
+        const auto xa_sec = MakeXa8BitConstantSector(true, false, 0x30u);
+        SPUSynth spu;
+        spu.UploadRam(kSampleRamAddr, std::as_bytes(std::span<const u8>{blk}));
+        spu.SetMainVolume(kFullVol, kFullVol);
+        spu.SetReverbVolume(0x2800, 0x2800);
+        spu.SetReverbPreset(ReverbPreset::Hall);
+        spu.SetReverbMasterEnable(true);
+        spu.SetEonMask(1u);
+        spu.SetXaVolume(0x2000, 0x2000);
+        spu.KeyOn(kVoice0, {.start_addr = kSampleRamAddr,
+                            .loop_addr = kSampleRamAddr,
+                            .pitch = 0x1150u,
+                            .vol_left = kFullVol / 2,
+                            .vol_right = kFullVol / 2,
+                            .adsr1 = kFastAttack,
+                            .adsr2 = 0x000Fu});
+        REQUIRE(spu.PushXaSector(std::as_bytes(std::span<const u8>{xa_sec})));
+
+        std::vector<i16> warmup;
+        (void)spu.RenderVBlankI16(warmup);
+        (void)spu.RenderVBlankI16(warmup);
+
+        std::vector<byte> snap;
+        REQUIRE(spu.SaveFullState(snap));
+        REQUIRE(!snap.empty());
+
+        std::vector<i16> expected(kTestRenderFrames * 2u, 0);
+        spu.RenderStereoI16(expected.data(), static_cast<u32>(kTestRenderFrames));
+        CHECK(std::ranges::any_of(expected, [](i16 s) { return s != 0; }));
+
+        // Diverge live state significantly before restoring.
+        spu.KeyOff(kVoice0);
+        spu.SetMainVolume(0x0400, 0x0400);
+        std::vector<i16> diverge(kTestRenderFrames * 2u, 0);
+        spu.RenderStereoI16(diverge.data(), static_cast<u32>(kTestRenderFrames));
+
+        REQUIRE(spu.RestoreFullState(snap));
+        std::vector<i16> replayed(kTestRenderFrames * 2u, 0);
+        spu.RenderStereoI16(replayed.data(), static_cast<u32>(kTestRenderFrames));
+        CHECK(replayed == expected);
+
+        // Truncated/corrupt restores return false without mutating live SPU state.
+        SPUSynth twin;
+        twin.UploadRam(kSampleRamAddr, std::as_bytes(std::span<const u8>{blk}));
+        REQUIRE(spu.RestoreFullState(snap));
+        REQUIRE(twin.RestoreFullState(snap));
+
+        CHECK_FALSE(spu.RestoreFullState(ByteSpan{snap}.first(snap.size() / 2u)));
+        std::vector<byte> bad_magic = snap;
+        bad_magic[0] ^= byte{0xFFu};
+        CHECK_FALSE(spu.RestoreFullState(bad_magic));
+        std::vector<byte> bad_ver = snap;
+        bad_ver[4] ^= byte{0x01u};
+        CHECK_FALSE(spu.RestoreFullState(bad_ver));
+        std::vector<byte> extra = snap;
+        extra.push_back(byte{0xAAu});
+        CHECK_FALSE(spu.RestoreFullState(extra));
+
+        std::vector<i16> after_fail(512u * 2u, 0);
+        std::vector<i16> twin_out(512u * 2u, 0);
+        spu.RenderStereoI16(after_fail.data(), 512u);
+        twin.RenderStereoI16(twin_out.data(), 512u);
+        CHECK(after_fail == twin_out);
+    }
+
+    // 4. FmvStage 2-VSync cadence, separate decoded vs presented counts, skip on Start/Confirm, ignore Cancel/D-pad.
+    {
+        using namespace bof3::ui::title;
+        const auto f1 = MakeStrVideoSector(1u, 32u, 32u);
+        const auto f2 = MakeStrVideoSector(2u, 32u, 32u);
+        const auto f3 = MakeStrVideoSector(3u, 32u, 32u);
+        std::vector<byte> str_bytes;
+        str_bytes.reserve(kStrSectorBytes * 3u);
+        for (const auto* sec : {&f1, &f2, &f3}) {
+            const auto sp = std::as_bytes(std::span<const u8>{*sec});
+            str_bytes.insert(str_bytes.end(), sp.begin(), sp.end());
+        }
+
+        FmvStage fmv;
+        REQUIRE(fmv.OpenSource(std::make_unique<io::MemorySource>(str_bytes)));
+        CHECK((fmv.Status() == FmvStatus::Playing && fmv.DecodedFrames() == 1u && fmv.PresentedFrameCount() == 0u));
+
+        sim::RenderFrameOutput rframe{};
+        fmv.Render(rframe, 4.0f / 3.0f);
+        CHECK((fmv.PresentedFrameCount() == 1u && fmv.DecodedFrames() == 1u && rframe.images.size() == 1u));
+
+        // Cancel & D-pad must be ignored; tick 1 of 2 keeps DecodedFrames at 1.
+        constexpr u32 kIgnoredMask =
+            sim::HostInputCancel | sim::HostInputUp | sim::HostInputDown | sim::HostInputLeft | sim::HostInputRight;
+        CHECK(fmv.Tick(kIgnoredMask) == FmvStatus::Playing);
+        CHECK(fmv.DecodedFrames() == 1u);
+        fmv.Render(rframe, 4.0f / 3.0f);
+        CHECK((fmv.PresentedFrameCount() == 2u && fmv.DecodedFrames() == 1u));
+
+        // Tick 2 of 2 decodes frame 2 while presented count advances independently.
+        CHECK(fmv.Tick(0u) == FmvStatus::Playing);
+        CHECK(fmv.DecodedFrames() == 2u);
+        fmv.Render(rframe, 4.0f / 3.0f);
+        CHECK((fmv.PresentedFrameCount() == 3u && fmv.DecodedFrames() == 2u));
+
+        // Skip on Start (HostInputMenu).
+        CHECK(fmv.Tick(sim::HostInputMenu) == FmvStatus::Skipped);
+
+        // Re-open and verify skip on Confirm (Cross / HostInputConfirm).
+        REQUIRE(fmv.OpenSource(std::make_unique<io::MemorySource>(str_bytes)));
+        CHECK(fmv.PresentedFrameCount() == 0u);
+        CHECK(fmv.Tick(sim::HostInputConfirm) == FmvStatus::Skipped);
     }
 }

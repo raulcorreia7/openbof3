@@ -10,6 +10,10 @@
 
 namespace client {
 
+namespace settings {
+struct VideoSettings;
+} // namespace settings
+
 using core::f32;
 using core::StrView;
 using core::u32;
@@ -43,9 +47,27 @@ enum class Hd2dPresetId : u8 {
 
 enum class Hd2dTonemapMode : u8 {
     Neutral = 0,
-    Agx,
-    Aces,
+    Agx = 1,
+    Aces = 2,
+    None = 3,
+    Reinhard = 4,
 };
+
+[[nodiscard]] constexpr u32 ResolveTonemapShaderOp(Hd2dTonemapMode mode) noexcept {
+    switch (mode) {
+    case Hd2dTonemapMode::None:
+        return 0u;
+    case Hd2dTonemapMode::Reinhard:
+        return 1u;
+    case Hd2dTonemapMode::Aces:
+        return 2u;
+    case Hd2dTonemapMode::Agx:
+        return 3u;
+    case Hd2dTonemapMode::Neutral:
+        return 4u;
+    }
+    return 4u;
+}
 
 enum class LightingQuality : u8 {
     Off = 0,
@@ -144,6 +166,23 @@ struct Hd2dPostConfig {
     bool diorama_details = false;
     bool reduced_motion = false;
     bool flash_reduction = false;
+    bool modern_lighting = false;
+    bool modern_shadows = false;
+    bool hide_painted_shadows = false;
+    bool radiance_all_lighting = false;
+    bool precise_geometry = true;
+    u8 color_grade = 0u;
+    u8 hdr_mode = 0u;
+    f32 hdr_peak_nits = 1000.0f;
+    f32 hdr_paper_white_nits = 200.0f;
+    f32 base_light_scale = 1.0f;
+    f32 light_intensity_scale = 0.65f;
+    f32 light_reach_scale = 0.80f;
+    f32 shadow_strength_scale = 0.55f;
+    EffectIntensity contact_shadows = EffectIntensity::Off;
+    EffectIntensity pbr_shading = EffectIntensity::Off;
+    EffectIntensity pbr_micro_relief = EffectIntensity::Off;
+    u8 occlusion_reveal = 0u;
 };
 
 struct Hd2dPassDesc {
@@ -174,6 +213,7 @@ struct Hd2dPassPlan {
 [[nodiscard]] StrView Hd2dPresetName(Hd2dPresetId id) noexcept;
 [[nodiscard]] StrView Hd2dTonemapModeName(Hd2dTonemapMode mode) noexcept;
 [[nodiscard]] Hd2dPostConfig MakeHd2dPostPreset(Hd2dPresetId id) noexcept;
+[[nodiscard]] Hd2dPostConfig BuildHd2dPostConfigFromSettings(const settings::VideoSettings& video) noexcept;
 [[nodiscard]] Hd2dPostConfig SanitizeHd2dPostConfig(const Hd2dPostConfig& config) noexcept;
 [[nodiscard]] Hd2dPostConfig ResolveEffectivePostConfig(const Hd2dPostConfig& config,
                                                         const rhi::DeviceCapabilities& caps) noexcept;

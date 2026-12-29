@@ -327,11 +327,11 @@ void Scene::BeginQuads(i32 layer, TextureHandle image, sim::BlendMode blend, boo
     });
 }
 
-void Scene::Rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel, Vec2 extent) {
-    quad_vertices.push_back({Vec3{pos, 0.0f}, texel, color});
-    quad_vertices.push_back({Vec3{pos + Vec2{size.x, 0.0f}, 0.0f}, texel + Vec2{extent.x, 0.0f}, color});
-    quad_vertices.push_back({Vec3{pos + size, 0.0f}, texel + extent, color});
-    quad_vertices.push_back({Vec3{pos + Vec2{0.0f, size.y}, 0.0f}, texel + Vec2{0.0f, extent.y}, color});
+void Scene::Rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel, Vec2 extent, f32 depth) {
+    quad_vertices.push_back({Vec3{pos, depth}, texel, color});
+    quad_vertices.push_back({Vec3{pos + Vec2{size.x, 0.0f}, depth}, texel + Vec2{extent.x, 0.0f}, color});
+    quad_vertices.push_back({Vec3{pos + size, depth}, texel + extent, color});
+    quad_vertices.push_back({Vec3{pos + Vec2{0.0f, size.y}, depth}, texel + Vec2{0.0f, extent.y}, color});
     batches.back().count += core::kQuadVertexCount;
 }
 
@@ -370,7 +370,7 @@ bool Scene::Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images) 
     AppendDynamicTriangles(*this, frame.triangles, images);
     for (const auto& quad : frame.quads) {
         BeginQuads(static_cast<i32>(quad.layer), {}, quad.blend);
-        Rect({quad.x, quad.y}, {quad.w, quad.h}, ApplyBlendColor(quad.rgba, quad.blend));
+        Rect({quad.x, quad.y}, {quad.w, quad.h}, ApplyBlendColor(quad.rgba, quad.blend), {0.5f, 0.5f}, {}, quad.depth);
     }
     AppendImages(*this, frame.images, images);
     return true;

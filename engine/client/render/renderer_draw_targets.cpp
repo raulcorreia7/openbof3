@@ -13,13 +13,14 @@ using namespace rhi;
 using namespace internal;
 
 void Renderer::Impl::RetireHdrTargets() noexcept {
-    for (TextureHandle* th : {&hdr_color, &scene_receiver, &bloom_a, &bloom_b}) {
+    for (TextureHandle* th : {&hdr_color, &hdr_lit, &scene_receiver, &rc_c0, &rc_c1, &bloom_a, &bloom_b}) {
         if (*th) {
             device.DestroyTexture(*th);
             *th = {};
         }
     }
     hdr_size = {};
+    rc_grid_size = {};
     bloom_size = {};
     InvalidateSceneColorCache();
 }
@@ -108,18 +109,39 @@ bool Renderer::Impl::EnsureHdrTargets(UVec2 extent, bool need_bloom) {
         return false;
     };
     if (!black_tex) return fail_and_latch();
-    if (!hdr_color || !scene_receiver || hdr_size != extent) {
-        for (TextureHandle* th : {&hdr_color, &scene_receiver}) {
+    if (!hdr_color || !hdr_lit || !scene_receiver || hdr_size != extent) {
+        for (TextureHandle* th : {&hdr_color, &hdr_lit, &scene_receiver, &rc_c0, &rc_c1}) {
             if (*th) {
                 device.DestroyTexture(*th);
                 *th = {};
             }
         }
         hdr_color = device.CreateTexture({extent.x, extent.y, 1u, hdr_format, "hdr_color", true, true});
+        hdr_lit = device.CreateTexture({extent.x, extent.y, 1u, hdr_format, "hdr_lit", true, true});
         scene_receiver =
             device.CreateTexture({extent.x, extent.y, 1u, TextureFormat::RGBA16Float, "scene_receiver", true, true});
-        if (!device.Valid(hdr_color) || !device.Valid(scene_receiver)) return fail_and_latch();
+        if (!device.Valid(hdr_color) || !device.Valid(hdr_lit) || !device.Valid(scene_receiver)) {
+            return fail_and_latch();
+        }
         hdr_size = extent;
+        rc_grid_size = {};
+        if (caps.supports_compute) {
+            const UVec2 rc_ext{std::max(1u, extent.x / 2u), std::max(1u, extent.y / 2u)};
+            rc_c0 = device.CreateTexture(
+                TextureDesc{rc_ext.x, rc_ext.y, 1u, TextureFormat::RGBA16Float, "rc_c0", false, true, true, false});
+            rc_c1 = device.CreateTexture(
+                TextureDesc{rc_ext.x, rc_ext.y, 1u, TextureFormat::RGBA16Float, "rc_c1", false, true, true, false});
+            if (device.Valid(rc_c0) && device.Valid(rc_c1)) {
+                rc_grid_size = rc_ext;
+            } else {
+                for (TextureHandle* th : {&rc_c0, &rc_c1}) {
+                    if (*th) {
+                        device.DestroyTexture(*th);
+                        *th = {};
+                    }
+                }
+            }
+        }
     }
     auto destroy_bloom = [&]() noexcept {
         for (TextureHandle* th : {&bloom_a, &bloom_b}) {

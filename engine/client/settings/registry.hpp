@@ -204,4 +204,52 @@ private:
 [[nodiscard]] Str SerializeSettingsToml(const ClientSettings& settings);
 [[nodiscard]] Str SerializeSettingsToml(const ClientSettings& settings, const ISettingsRegistry& registry);
 
+enum class LookPresetId : i32 {
+    Vanilla = 0,
+    Enhanced = 1,
+    Smooth = 2,
+    SteamDeck = 3,
+    ModernHd = 4,
+    Custom = 5,
+};
+
+void ApplyLookPreset(VideoSettings& v, LookPresetId id) noexcept;
+[[nodiscard]] LookPresetId DetectLookPreset(const VideoSettings& v) noexcept;
+
+enum class ScenePresetId : i32 {
+    Vanilla = 0,
+    CrispHd = 1,
+    Hd2d = 2,
+    Hd2dPlus = 3,
+    Custom = 4,
+    Diorama = 5,
+};
+
+void ApplyScenePreset(VideoSettings& v, ScenePresetId id) noexcept;
+[[nodiscard]] ScenePresetId DetectScenePreset(const VideoSettings& v) noexcept;
+
+enum class AudioPresetId : i32 {
+    Vanilla = 0,
+    ModernStudio = 1,
+    WarmAnalog = 2,
+    WideCinema = 3,
+    HeadphonesNight = 4,
+    Custom = 5,
+};
+
+void ApplyAudioPreset(AudioSettings& a, AudioPresetId id) noexcept;
+[[nodiscard]] AudioPresetId DetectAudioPreset(const AudioSettings& a) noexcept;
+
+enum class FeedbackPresetId : i32 {
+    Off = 0,
+    Subtle = 1,
+    Modern = 2,
+    Arcade = 3,
+    HapticsOnly = 4,
+    Custom = 5,
+};
+
+void ApplyFeedbackPreset(GameplaySettings& g, FeedbackPresetId id) noexcept;
+[[nodiscard]] FeedbackPresetId DetectFeedbackPreset(const GameplaySettings& g) noexcept;
+
 } // namespace client::settings

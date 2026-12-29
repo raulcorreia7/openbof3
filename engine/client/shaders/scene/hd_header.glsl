@@ -20,9 +20,11 @@ layout(location = 0) out vec4 out_hdr;
 layout(location = 1) out vec4 out_receiver;
 
 vec4 build_receiver_output(float alpha) {
-    float actor_mask = (u_scene.viewport_inv.w > 0.5 && alpha > 0.01) ? 1.0 : 0.0;
+    float actor_mode = u_scene.viewport_inv.w;
+    float actor_mask = (actor_mode > 0.5 && alpha > 0.01) ? 1.0 : 0.0;
+    float grounded_mask = (actor_mode > 0.5 && actor_mode < 1.5 && alpha > 0.01) ? 1.0 : 0.0;
     float view_depth = max(clamp(gl_FragCoord.z, 0.0, 1.0), 1e-4);
-    return vec4(view_depth, 0.0, 0.0, actor_mask);
+    return vec4(view_depth, grounded_mask, 0.0, actor_mask);
 }
 
 vec4 sample_albedo(vec2 texel_uv) {
@@ -65,7 +67,8 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
         emissive = srgb_to_linear(bm.rgb) * bm.a * u_scene.sun_emissive.a;
     }
     if (u_scene.ambient_hd.a <= 0.001) {
-        return vec4(base_lin + emissive, base_srgb.a);
+        float base_scale = max(u_scene.water_wet_time.w, 0.01);
+        return vec4(base_lin * base_scale + emissive, base_srgb.a);
     }
 
     vec3 n = length(v_normal) > 0.001 ? normalize(v_normal) : vec3(0.0, 1.0, 0.0);

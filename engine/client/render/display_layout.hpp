@@ -25,7 +25,7 @@ inline constexpr f32 kWide16x10Aspect = 16.0f / 10.0f;
 inline constexpr f32 kWide16x9Aspect = 16.0f / 9.0f;
 inline constexpr f32 kMobileWideAspect = 18.0f / 9.0f;
 inline constexpr f32 kUltrawide21x9Aspect = 21.0f / 9.0f;
-inline constexpr f32 kMaxAutoWidescreenAspect = 2.45f;
+inline constexpr f32 kMaxAutoWidescreenAspect = 4.0f;
 inline constexpr f32 kSuperUltrawide32x9Aspect = 32.0f / 9.0f;
 inline constexpr u32 kBaseLogicalHeightPx = 240u;
 inline constexpr f32 kWidescreenDeadzone = 1.025f;
@@ -196,5 +196,19 @@ struct ViewportPlanCache {
 
 [[nodiscard]] Vec2 ResolveSceneCameraFocals(f32 base_focal, f32 render_aspect,
                                             f32 reference_aspect = kStandard4x3Aspect) noexcept;
+
+struct WidescreenColumns {
+    u32 base_width = 320u;
+    u32 extra_per_side = 0u;
+    u32 total_width = 320u;
+    u32 guard_per_side = 0u;
+    u32 ring_inset_extra = 0u;
+
+    [[nodiscard]] constexpr bool operator==(const WidescreenColumns&) const noexcept = default;
+};
+
+[[nodiscard]] WidescreenColumns ComputeWidescreenColumns(f32 effective_aspect, f32 base_aspect = kStandard4x3Aspect,
+                                                         bool integer_mode = false, bool enhanced_4x3 = false,
+                                                         i32 safe_w = 0, i32 safe_h = 0) noexcept;
 
 } // namespace client

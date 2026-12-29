@@ -85,12 +85,18 @@ AreaPresentStats AreaPresenter::Present(const FieldMap& area, const FieldCamera&
     }
 
     // Emit widescreen plume particles using strictly the sideband RNGHub stream so simulation RNG is untouched.
+    // Guardband columns extend the margin coverage beyond the 4:3 core inset without touching simulation streams.
     const f32 extra_aspect = options.allow_widescreen ? std::max(0.0f, options.aspect_ratio - kRetailAspect43) : 0.0f;
-    const u32 extra_cols = std::min(kMaxPlumeMarginCols, static_cast<u32>(std::ceil(extra_aspect * 2.0f)));
+    const u32 guard_bonus = (extra_aspect > 0.0f && options.guard_columns > 0u) ? 1u : 0u;
+    const u32 extra_cols =
+        extra_aspect > 0.0f
+            ? std::min(kMaxPlumeMarginCols, static_cast<u32>(std::ceil(extra_aspect * 2.0f)) + guard_bonus)
+            : 0u;
+    const f32 guard_margin_tiles = extra_cols > 0u ? (static_cast<f32>(options.guard_columns) / 32.0f) * 0.25f : 0.0f;
     for (u32 m = 0u; m < extra_cols; ++m) {
         const i32 jitter = SampleSidebandPlumeJitter(width + m, 0u, 0u, options.frame_count, true);
         const Vec3 origin{
-            static_cast<f32>(width + m) + static_cast<f32>(jitter) * kPlumeJitterScale,
+            static_cast<f32>(width + m) + guard_margin_tiles + static_cast<f32>(jitter) * kPlumeJitterScale,
             0.5f,
             cam_target.z,
         };
