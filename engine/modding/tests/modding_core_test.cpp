@@ -5,6 +5,7 @@
 #include <engine/modding/data_loader.hpp>
 #include <engine/modding/modding.hpp>
 #include <engine/modding/provider_mount.hpp>
+#include <engine/modding/sprite_extensions.hpp>
 #include <engine/platform/fs/directory_mount.hpp>
 
 #include <algorithm>
@@ -855,6 +856,126 @@ TEST_CASE("MessageTable: source precedence, schema-1 flattening, and 16 MiB cata
     CHECK_FALSE(rejected.has_value());
     CHECK(table.Generation() == *gen1);
     CHECK(table.Lookup("ui.title").text == "FromScript");
+}
+
+TEST_CASE("SpriteExtensionRegistry: schema-1 parsing, VFS discovery, suppression, precedence, and CWE-22") {
+    constexpr StrView kAlphaJson = R"json({
+        "schema": 1,
+        "areas": [10, 20],
+        "tiles": [
+            {
+                "id": "ext_hat",
+                "parent_joint": {"u": 16, "v": 32, "size": 8},
+                "unless_present": {"u": 24, "v": 32, "size": 8},
+                "rel_x": -4,
+                "rel_y": -12,
+                "w": 16,
+                "h": 12,
+                "file_1x": "alpha/hat_1x.png",
+                "file_4x": "alpha/hat_4x.png"
+            },
+            {
+                "id": "ext_cape",
+                "parent_joint": {"u": 16, "v": 32, "size": 8},
+                "unless_present": null,
+                "rel_x": 0,
+                "rel_y": 8,
+                "w": 20,
+                "h": 24,
+                "file_1x": "alpha/cape_1x.png",
+                "file_4x": "alpha/cape_4x.png"
+            }
+        ]
+    })json";
+
+    constexpr StrView kBetaJson = R"json({
+        "schema": 1,
+        "areas": [10],
+        "tiles": [
+            {
+                "id": "ext_hat",
+                "parent_joint": {"u": 16, "v": 32, "size": 8},
+                "unless_present": {"u": 24, "v": 32, "size": 8},
+                "rel_x": -2,
+                "rel_y": -10,
+                "w": 18,
+                "h": 14,
+                "file_1x": "beta/hat_1x.png",
+                "file_4x": "beta/hat_4x.png"
+            }
+        ]
+    })json";
+
+    // Direct schema-1 parsing and SelectFile(high_res).
+    const auto parsed = ParseSpriteExtensionsJson("01_alpha", kAlphaJson);
+    REQUIRE((parsed.has_value() && parsed->pack_name == "01_alpha" && parsed->areas == std::vector<u32>{10u, 20u} &&
+             parsed->tiles.size() == 2u));
+    CHECK((parsed->tiles[0].SelectFile(false) == "alpha/hat_1x.png" &&
+           parsed->tiles[0].SelectFile(true) == "alpha/hat_4x.png" && parsed->tiles[0].unless_present.has_value() &&
+           !parsed->tiles[1].unless_present.has_value()));
+
+    // VFS discovery in deterministic sorted pack order + area filtering + pack override + unless_present suppression.
+    auto mount = MakeMount({
+        {"media/sprite_extensions/02_beta/extensions.json", kBetaJson},
+        {"media/sprite_extensions/01_alpha/extensions.json", kAlphaJson},
+        {"media/sprite_extensions/03_empty/readme.txt", "ignored"},
+    });
+    io::Vfs vfs;
+    vfs.Add(mount, 100);
+
+    SpriteExtensionRegistry reg;
+    const auto loaded = reg.LoadFromVfs(vfs);
+    REQUIRE((loaded.has_value() && *loaded == 2u && reg.PackCount() == 2u));
+
+    const SpriteJointBox parent{16u, 32u, 8u};
+    const SpriteJointBox blocker{24u, 32u, 8u};
+    const SpriteJointBox other{64u, 64u, 8u};
+
+    // Area 10: 02_beta overrides 01_alpha for ext_hat; ext_cape remains from 01_alpha.
+    const auto area10 = reg.QueryActiveTiles(10u, parent, Span<const SpriteJointBox>{});
+    REQUIRE(area10.size() == 2u);
+    CHECK((area10[0]->id == "ext_hat" && area10[0]->SelectFile(false) == "beta/hat_1x.png" &&
+           area10[0]->SelectFile(true) == "beta/hat_4x.png" && area10[0]->w == 18u));
+    CHECK((area10[1]->id == "ext_cape" && area10[1]->SelectFile(false) == "alpha/cape_1x.png"));
+
+    // Area 20: 02_beta did not target area 20, so 01_alpha's ext_hat remains active.
+    const auto area20 = reg.QueryActiveTiles(20u, parent, Span<const SpriteJointBox>{});
+    REQUIRE(area20.size() == 2u);
+    CHECK(area20[0]->SelectFile(false) == "alpha/hat_1x.png");
+
+    // Area 99 or non-matching parent_joint returns empty.
+    CHECK(reg.QueryActiveTiles(99u, parent, Span<const SpriteJointBox>{}).empty());
+    CHECK(reg.QueryActiveTiles(10u, other, Span<const SpriteJointBox>{}).empty());
+
+    // unless_present suppresses ext_hat when blocker is present, leaving ext_cape active.
+    const std::array<SpriteJointBox, 1> present{blocker};
+    const auto suppressed = reg.QueryActiveTiles(10u, parent, present);
+    REQUIRE(suppressed.size() == 1u);
+    CHECK(suppressed[0]->id == "ext_cape");
+
+    // CWE-22 path traversal rejection on pack_name, file_1x, and file_4x.
+    CHECK_FALSE(ParseSpriteExtensionsJson("../escape", kAlphaJson).has_value());
+    CHECK_FALSE(ParseSpriteExtensionsJson("/abs", kAlphaJson).has_value());
+    CHECK_FALSE(ParseSpriteExtensionsJson("bad\\pack", kAlphaJson).has_value());
+    CHECK_FALSE(ParseSpriteExtensionsJson(StrView{"bad\0pack", 8u}, kAlphaJson).has_value());
+
+    const auto make_tile_json = [](StrView schema, StrView f1, StrView f4, StrView w = "16") -> Str {
+        return Str{R"({"schema":)"} + Str{schema} +
+               R"(,"areas":[1],"tiles":[{"id":"t","parent_joint":{"u":0,"v":0,"size":8},"rel_x":0,"rel_y":0,"w":)" +
+               Str{w} + R"(,"h":8,"file_1x":")" + Str{f1} + R"(","file_4x":")" + Str{f4} + R"("}]})";
+    };
+    for (const StrView bad_path :
+         std::array<StrView, 4>{"../secret.png", "/etc/passwd", "dir\\\\bad.png", "bad\\u0000.png"}) {
+        CHECK_FALSE(ParseSpriteExtensionsJson("ok", make_tile_json("1", bad_path, "ok4x.png")).has_value());
+        CHECK_FALSE(ParseSpriteExtensionsJson("ok", make_tile_json("1", "ok1x.png", bad_path)).has_value());
+    }
+
+    // Invalid schema and dimension rejections.
+    for (const StrView bad_schema : std::array<StrView, 6>{"0", "2", "-1", "1.0", "\"1\"", "true"}) {
+        CHECK_FALSE(ParseSpriteExtensionsJson("ok", make_tile_json(bad_schema, "a.png", "b.png")).has_value());
+    }
+    CHECK_FALSE(ParseSpriteExtensionsJson("ok", make_tile_json("1", "a.png", "b.png", "0")).has_value());
+    CHECK_FALSE(ParseSpriteExtensionsJson("ok", R"({"areas":[1],"tiles":[]})").has_value());
 }
 
 } // namespace

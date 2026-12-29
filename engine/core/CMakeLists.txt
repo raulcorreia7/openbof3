@@ -178,6 +178,9 @@ if(CORE_BUILD_RUNTIME)
 		asset_loader_texture.cpp
 		asset_loader_mesh.cpp
 		asset_loader_material.cpp
+		cook/asset_pipeline.cpp
+		cook/default_processors.cpp
+		qa_attestation.cpp
 		format/registry.cpp
 		format/adapters.cpp
 		format/sha256.cpp
@@ -223,6 +226,9 @@ if(CORE_BUILD_RUNTIME)
 			bounds.hpp
 			audio_clip.hpp
 			audio_synth.h
+			cook/asset_pipeline.hpp
+			cook/default_processors.hpp
+			qa_attestation.hpp
 			log/log.hpp
 			math/batch_simd.hpp
 			math/pixel_simd.hpp

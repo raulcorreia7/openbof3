@@ -499,7 +499,7 @@ float4 main(FragmentInput input) : SV_Target0
     litLin = applySoftKneeAdditiveLimit(baseLin, litLin, isCombat ? 0.11 : 0.18, hdrHeadroom,
                                         hdrActive);
     float maxOut = hdrActive ? hdrHeadroom : 1.0;
-    float3 shaded = useVis ? min(litLin, baseLin) : litLin;
+    float3 shaded = (useVis && !(isCombat && ground)) ? min(litLin, baseLin) : litLin;
     float3 outLin = clamp(litLin - shaded * (stylizedShadowGlaze(expShadow) * shadow),
                           float3(0.0, 0.0, 0.0), float3(maxOut, maxOut, maxOut));
     // Authored brightmap panes are light sources gated by uniform controls, independent of

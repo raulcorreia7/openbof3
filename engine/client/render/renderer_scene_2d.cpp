@@ -292,6 +292,24 @@ void AppendImages(Scene& scene, Span<const sim::RenderImage> frame_images, Span<
     }
 }
 
+constexpr f32 kUiAdditiveFlashMinArea = 0.20f;
+constexpr f32 kUiAdditiveFlashModernScale = 0.65f;
+constexpr f32 kUiAdditiveFlashReducedScale = 0.18f;
+
+[[nodiscard]] constexpr Vec4 AttenuateUiAdditiveQuad(const sim::RenderQuad2D& quad, bool attenuate_modern,
+                                                     bool flash_reduction) noexcept {
+    if (quad.blend != sim::BlendMode::Additive) return quad.rgba;
+    if (quad.w * quad.h < kUiAdditiveFlashMinArea) return quad.rgba;
+    f32 scale = 1.0f;
+    if (flash_reduction) {
+        scale = kUiAdditiveFlashReducedScale;
+    } else if (attenuate_modern) {
+        scale = kUiAdditiveFlashModernScale;
+    }
+    if (scale >= 1.0f) return quad.rgba;
+    return Vec4{quad.rgba.x * scale, quad.rgba.y * scale, quad.rgba.z * scale, quad.rgba.w * scale};
+}
+
 } // namespace
 
 void Scene::Begin(const SceneBeginDesc& desc) {
@@ -369,8 +387,9 @@ bool Scene::Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images) 
     quad_vertices.reserve(frame.quads.size() * core::kQuadVertexCount);
     AppendDynamicTriangles(*this, frame.triangles, images);
     for (const auto& quad : frame.quads) {
+        const Vec4 rgba = AttenuateUiAdditiveQuad(quad, attenuate_ui_flashes, flash_reduction);
         BeginQuads(static_cast<i32>(quad.layer), {}, quad.blend);
-        Rect({quad.x, quad.y}, {quad.w, quad.h}, ApplyBlendColor(quad.rgba, quad.blend), {0.5f, 0.5f}, {}, quad.depth);
+        Rect({quad.x, quad.y}, {quad.w, quad.h}, ApplyBlendColor(rgba, quad.blend), {0.5f, 0.5f}, {}, quad.depth);
     }
     AppendImages(*this, frame.images, images);
     return true;

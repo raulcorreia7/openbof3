@@ -47,6 +47,8 @@ set(_engine_sim_sources
 	physics/bodies.cpp
 	physics/character.cpp
 	physics/spatial_hash.cpp
+	studio/document_store.cpp
+	studio/pie_coordinator.cpp
 	anim.cpp
 )
 
@@ -81,6 +83,8 @@ engine_library(engine_sim
 		spatial_hash.hpp
 		anim.hpp
 		save_schema.hpp
+		studio/document_store.hpp
+		studio/pie_coordinator.hpp
 	PUBLIC_LIBS
 		engine::core
 		ankerl::unordered_dense

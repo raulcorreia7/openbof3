@@ -5,6 +5,7 @@
 #include <bof3/systems/battle/selection.hpp>
 #include <bof3/systems/core/area_cache.hpp>
 #include <bof3/systems/core/catalog_view.hpp>
+#include <bof3/systems/core/dispatch_table.hpp>
 #include <bof3/systems/core/flag_bank.hpp>
 #include <bof3/systems/core/flag_bits.hpp>
 #include <bof3/systems/core/game_rand.hpp>
@@ -684,6 +685,31 @@ TEST_CASE("CombatResolver: #4124 dragon gene ID and AP bounds guards") {
                                                FormationId::Normal, 0u, false, opts, rng);
     CHECK((ok_out.executed && ok_out.dragon_transformed && roster.Find(ryu_id)->vitals.ap >= 0 &&
            roster.Find(ryu_id)->vitals.ap < 50));
+}
+
+TEST_CASE("dispatch_table: DispatchByteFrom bounds checks offset tables without pointer decay") {
+    using StepFn = void (*)(i32&);
+    constexpr std::array<StepFn, 4u> kSteps{
+        [](i32& v) { v += 1; },
+        [](i32& v) { v += 10; },
+        nullptr,
+        [](i32& v) { v += 100; },
+    };
+
+    i32 acc = 0;
+    CHECK(DispatchByteFrom(kSteps, 1u, 0u, acc));
+    CHECK(acc == 10);
+    // Offset 1 + index 1 hits nullptr cleanly without crashing.
+    CHECK(!DispatchByteFrom(kSteps, 1u, 1u, acc));
+    CHECK(acc == 10);
+    // Offset 1 + index 2 reaches slot 3 (previously softlocked when arr+1 decayed to pointer).
+    CHECK(DispatchByteFrom(kSteps, 1u, 2u, acc));
+    CHECK(acc == 110);
+    // Out-of-bounds offset, index, or overflow rejected safely.
+    CHECK(!DispatchByteFrom(kSteps, 1u, 3u, acc));
+    CHECK(!DispatchByteFrom(kSteps, 4u, 0u, acc));
+    CHECK(!DispatchByteFrom(kSteps, 2u, static_cast<usize>(-1), acc));
+    CHECK(acc == 110);
 }
 
 } // namespace

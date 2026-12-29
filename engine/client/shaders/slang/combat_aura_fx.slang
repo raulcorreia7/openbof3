@@ -10,15 +10,15 @@ float evalCombatImpactRefraction(float2 p, float2 maskToSrc, float2 invSceneSize
     float2 dv = p - combatImpactPos.xy;
     float dist = length(dv);
     float prog = abs(combatImpactPos.w);
-    float rad = max(combatImpactPos.z, 12.0);
-    float crest = (dist - prog * rad) / 5.5;
-    float wave = combatImpactPos.w < 0.0
-                     ? exp(-crest * crest) * (1.0 - prog)
-                     : exp(-(dist * dist) / max(rad * rad * 0.45, 16.0)) * (1.0 - prog) *
-                           sin(dist * 0.45 - prog * 9.0);
-    // Diorama uses the crest for the impact. Keep the underlying pose and its
+    float rad = min(max(combatImpactPos.z, 12.0), 48.0);
+    float radialFalloff = exp(-(dist * dist) / max(rad * rad * 0.38, 16.0)) * (1.0 - prog);
+    float angle = atan2(dv.y, dv.x);
+    float spoke = pow(0.5 + 0.5 * cos(angle * 8.0 + prog * 1.6), 3.0);
+    float burstLen = smoothstep(0.0, 2.5, dist) * (1.0 - smoothstep(rad * 0.25, rad * 0.72, dist));
+    float wave = radialFalloff * (0.35 + 0.65 * spoke * burstLen);
+    // Diorama uses the spoke burst for the impact. Keep the underlying pose and its
     // shadow registered to the same pixel, including thin weapon silhouettes.
-    float strength = max(wave, 0.0) * combatImpactColor.w * min(modernParams.z, 1.25);
+    float strength = min(max(wave, 0.0) * combatImpactColor.w * min(modernParams.z, 1.25), 0.35);
     if (modernParams.y > 0.5)
         return strength;
     float2 dir = dist > 0.5 ? (dv / dist) : float2(0.0, 0.0);
@@ -148,11 +148,17 @@ float3 evalModernCombatArenaFx(float2 p, float3 litLin, float4 material, bool gr
     if (ground && !muted && combatFocusPos.z > -500.0)
     {
         float2 tf = p - combatFocusPos.zw;
-        float ed = length(float2(tf.x / 20.0, tf.y / 9.5));
-        float breath = 0.80 + 0.20 * sin(eyeCandyTime.x * 2.6);
-        float ring = (1.0 - smoothstep(0.04, 0.18, abs(ed - 1.0))) * breath;
+        float ed = length(float2(tf.x / 18.0, tf.y / 8.0));
+        float focusZ = sampleViewDepth(combatFocusPos.zw + float2(0.0, 2.0));
+        float depthGate = 1.0;
+        if (surfaceZ > 0.0 && focusZ > 0.0)
+        {
+            depthGate = 1.0 - smoothstep(0.015 * focusZ, 0.040 * focusZ, abs(surfaceZ - focusZ));
+        }
+        float breath = 0.82 + 0.18 * sin(eyeCandyTime.x * 2.4);
+        float wash = exp(-ed * ed * 2.2) * breath * depthGate;
         litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                  float3(1.0, 0.84, 0.56) * min(ring * 0.024 * bmLvl, 0.026) * lumaGate;
+                  float3(1.0, 0.86, 0.60) * min(wash * 0.022 * bmLvl, 0.024) * lumaGate;
     }
     // A lantern, crystal or authored brightmap can emit without being an active spell effect.
     bool emitter = max3(material.rgb) > 0.04;
@@ -306,7 +312,7 @@ float3 evalCombatantAuras(float2 p, float3 litLin, StylizedSurfaceInfo surf, boo
             float depthGate = 1.0;
             if (surfaceZ > 0.0 && foot.z > 0.0)
             {
-                depthGate = 1.0 - smoothstep(0.03 * foot.z, 0.09 * foot.z, abs(surfaceZ - foot.z));
+                depthGate = 1.0 - smoothstep(0.015 * foot.z, 0.040 * foot.z, abs(surfaceZ - foot.z));
             }
             if (depthGate > 0.001)
             {
@@ -315,8 +321,10 @@ float3 evalCombatantAuras(float2 p, float3 litLin, StylizedSurfaceInfo surf, boo
                 float rdy = (p.y - ringAnchor.y) / depthScale;
                 if (abs(rdx) < 28.0 && rdy > -12.0 && rdy < 16.0)
                 {
-                    float halo = sacredCrestHalo(rdx, rdy, time) * depthGate;
-                    add += ac.rgb * min(halo * 0.040 * ap.w, 0.042) * lumaGate;
+                    float stance = length(float2(rdx / 16.0, rdy / 6.5));
+                    float wash = exp(-stance * stance * 2.0) * (0.82 + 0.18 * sin(time * 2.0));
+                    float halo = (wash * 0.65 + sacredCrestHalo(rdx, rdy, time) * 0.35) * depthGate;
+                    add += ac.rgb * min(halo * 0.036 * ap.w, 0.038) * lumaGate;
                 }
             }
         }

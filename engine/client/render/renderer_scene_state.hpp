@@ -82,6 +82,8 @@ struct Scene {
     u32 next_batch_order = 0u;
     bool static_vb_dirty = true;
     bool static_geometry_dirty = true;
+    bool flash_reduction = false;
+    bool attenuate_ui_flashes = false;
 
     struct Caption {
         Str text;

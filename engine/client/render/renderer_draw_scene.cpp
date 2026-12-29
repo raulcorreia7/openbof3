@@ -131,6 +131,8 @@ void Renderer::Impl::AppendRetainedMeshes(const sim::RenderFrameOutput& frame) {
 bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 size,
                                     const sim::HostBridge* retained_bridge) {
     if (!EnsurePresentVertexBuffer() || !EnsureBlackTexture()) return false;
+    scene.flash_reduction = post_config.flash_reduction;
+    scene.attenuate_ui_flashes = post_config.modern_lighting;
     if (!SyncImages(frame.images) || !SyncWorldTextures(device, world_textures, frame.textures) ||
         !SyncRetainedMeshes(frame, retained_bridge) || !scene.Geometry(frame, images)) {
         return false;

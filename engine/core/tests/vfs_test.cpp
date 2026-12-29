@@ -1,4 +1,6 @@
 #include <engine/core/asset_store.hpp>
+#include <engine/core/cook/asset_pipeline.hpp>
+#include <engine/core/cook/default_processors.hpp>
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
 #include <engine/core/vfs/dev_overlay.hpp>
@@ -863,6 +865,171 @@ TEST_CASE("vfs_assets: off-main-thread 128 MiB streaming, zstd roundtrip/bomb ca
                av2.ResolveProvenance("assets/sprites/a.png") == Opt<Str>{"pack.remaster"} &&
                read_sync("assets/sprites/a.png") == "CANON"));
     }
+}
+
+TEST_CASE("StartupAssetCooker pipeline, warm cache, invalidation, mount, and audio modes") {
+    using namespace core::cook;
+
+    class MockExtractor final : public IGameAssetExtractor {
+    public:
+        mutable usize extract_calls = 0u;
+        Str fingerprint = "fp_v1";
+        std::vector<RawExtractedAsset> items;
+
+        [[nodiscard]] StrView ExtractorId() const noexcept override { return "test.extractor"; }
+        [[nodiscard]] StrView PipelineVersion() const noexcept override { return "1.0.0"; }
+        [[nodiscard]] Expected<Str, Str> ComputeSourceFingerprint() const override { return fingerprint; }
+        [[nodiscard]] Expected<void, Str> ExtractAssets(const AssetCallback& on_asset,
+                                                        const ProgressCallback&) const override {
+            ++extract_calls;
+            for (const auto& item : items) {
+                if (auto res = on_asset(item); !res) return res;
+            }
+            return {};
+        }
+    };
+
+    auto make_pcm16 = [](std::initializer_list<i16> samples) {
+        std::vector<byte> out;
+        out.reserve(samples.size() * 2u);
+        for (const i16 s : samples) {
+            const auto u = static_cast<u16>(s);
+            out.push_back(static_cast<byte>(u & 0xFFu));
+            out.push_back(static_cast<byte>((u >> 8u) & 0xFFu));
+        }
+        return out;
+    };
+
+    MockExtractor ext;
+    // 2x2 RGBA8 pixel-art texture: 2 opaque bright pixels, 2 transparent pixels.
+    RawExtractedAsset tex{};
+    tex.virtual_path = "textures/tile.rgba8";
+    tex.kind = AssetKind::Texture2D;
+    tex.mime_or_format = "rgba8";
+    tex.width = 2u;
+    tex.height = 2u;
+    tex.raw_bytes = {byte{240}, byte{240}, byte{240}, byte{255}, byte{40}, byte{80}, byte{120}, byte{255},
+                     byte{0},   byte{0},   byte{0},   byte{0},   byte{10}, byte{20}, byte{30},  byte{64}};
+    ext.items.push_back(std::move(tex));
+
+    RawExtractedAsset mat{};
+    mat.virtual_path = "materials/water.json";
+    mat.kind = AssetKind::MaterialDesc;
+    mat.mime_or_format = "json";
+    mat.raw_bytes = ToBytes(R"({"surface":"water","roughness":0.2,"water_foam":true})");
+    ext.items.push_back(std::move(mat));
+
+    const auto quiet_pcm = make_pcm16({1000, -1000, 2000, -2000});
+    RawExtractedAsset clip{};
+    clip.virtual_path = "audio/chime.pcm16";
+    clip.kind = AssetKind::AudioClip;
+    clip.mime_or_format = "pcm16";
+    clip.sample_rate = 44100u;
+    clip.channels = 1u;
+    clip.raw_bytes = quiet_pcm;
+    ext.items.push_back(std::move(clip));
+
+    RawExtractedAsset tbl{};
+    tbl.virtual_path = "tables/items.json";
+    tbl.kind = AssetKind::DataTable;
+    tbl.mime_or_format = "json";
+    tbl.raw_bytes = ToBytes(R"({"z":2,"a":1})");
+    ext.items.push_back(std::move(tbl));
+
+    AudioPostProcessConfig vanilla_audio_cfg{};
+    vanilla_audio_cfg.passthrough_vanilla_0lsb = true;
+
+    StartupAssetCooker cooker;
+    cooker.AddPostProcessor(std::make_unique<PixelFaithfulTexturePostProcessor>());
+    cooker.AddPostProcessor(std::make_unique<SurfaceMaterialDescriptorPostProcessor>());
+    cooker.AddPostProcessor(std::make_unique<AudioNormalizationPostProcessor>(vanilla_audio_cfg));
+    cooker.AddPostProcessor(std::make_unique<SchemaDataTablePostProcessor>());
+
+    // 1. Cold cook + progress callback.
+    usize progress_events = 0u;
+    f32 last_frac = 0.0f;
+    auto cold = cooker.RunStartupCook(ext, [&](const CookProgress& p) {
+        ++progress_events;
+        last_frac = p.fraction;
+    });
+    REQUIRE(cold.has_value());
+    CHECK((cold->total_assets == 4u && cold->cooked_count == 4u && cold->cache_hit_count == 0u &&
+           !cold->warm_boot_fast_path && ext.extract_calls == 1u && progress_events == 4u && last_frac == 1.0f));
+
+    // 2. Warm boot fast path (< 100 ms, 0 re-extracts) + JSON cache index round-trip.
+    auto warm = cooker.RunStartupCook(ext);
+    REQUIRE(warm.has_value());
+    CHECK((warm->warm_boot_fast_path && warm->cooked_count == 0u && warm->cache_hit_count == 4u &&
+           warm->elapsed_ms < 100.0 && ext.extract_calls == 1u));
+
+    const Str index_json = cooker.SerializeCacheIndexJson();
+    StartupAssetCooker restored;
+    restored.AddPostProcessor(std::make_unique<PixelFaithfulTexturePostProcessor>());
+    restored.AddPostProcessor(std::make_unique<SurfaceMaterialDescriptorPostProcessor>());
+    restored.AddPostProcessor(std::make_unique<AudioNormalizationPostProcessor>(vanilla_audio_cfg));
+    restored.AddPostProcessor(std::make_unique<SchemaDataTablePostProcessor>());
+    REQUIRE(restored.LoadCacheIndexJson(index_json).has_value());
+    auto warm2 = restored.RunStartupCook(ext);
+    REQUIRE(warm2.has_value());
+    CHECK((warm2->warm_boot_fast_path && warm2->cache_hit_count == 4u && warm2->elapsed_ms < 100.0 &&
+           ext.extract_calls == 1u));
+
+    // 3. Read-only legacy-cooked/ mount + overlay override precedence without mutating cooked data.
+    auto cooked_mount = restored.BuildReadOnlyMount();
+    REQUIRE(cooked_mount != nullptr);
+    Vfs vfs;
+    (void)vfs.Add(cooked_mount, 0);
+    CHECK(ReadAll(vfs, "legacy-cooked/tables/items.json") == R"({"a":1,"z":2})");
+
+    // Verify 0-LSB vanilla audio passthrough is bit-exact.
+    auto audio_src = vfs.Open("legacy-cooked/audio/chime.pcm16");
+    REQUIRE(audio_src.has_value());
+    std::vector<byte> cooked_audio(static_cast<usize>((*audio_src)->size()));
+    REQUIRE((*audio_src)->ReadAt(0u, cooked_audio).has_value());
+    CHECK(cooked_audio == quiet_pcm);
+
+    // Higher-priority project:// / mod:// overlay overrides without mutating legacy-cooked mount.
+    (void)vfs.Add(Mem({{"legacy-cooked/tables/items.json", ToBytes(R"({"mod":true})")}}), 100);
+    CHECK(ReadAll(vfs, "legacy-cooked/tables/items.json") == R"({"mod":true})");
+    auto base_open = cooked_mount->Open("legacy-cooked/tables/items.json");
+    REQUIRE(base_open.has_value());
+    Str base_str(static_cast<usize>((*base_open)->size()), '\0');
+    REQUIRE((*base_open)->ReadAt(0u, std::as_writable_bytes(std::span{base_str})).has_value());
+    CHECK(base_str == R"({"a":1,"z":2})");
+
+    // 4. Single-stage config-hash invalidation: changing only Texture2D stage re-cooks only Texture2D.
+    PixelTextureConfig premul_cfg{};
+    premul_cfg.premultiply_alpha = true;
+    cooker.ClearPostProcessors();
+    cooker.AddPostProcessor(std::make_unique<PixelFaithfulTexturePostProcessor>(premul_cfg));
+    cooker.AddPostProcessor(std::make_unique<SurfaceMaterialDescriptorPostProcessor>());
+    cooker.AddPostProcessor(std::make_unique<AudioNormalizationPostProcessor>(vanilla_audio_cfg));
+    cooker.AddPostProcessor(std::make_unique<SchemaDataTablePostProcessor>());
+    auto partial = cooker.RunStartupCook(ext);
+    REQUIRE(partial.has_value());
+    CHECK((!partial->warm_boot_fast_path && partial->cooked_count == 1u && partial->cache_hit_count == 3u));
+
+    // 5. Studio InspectCatalogJson + RecookAsset + normalized audio mode.
+    const Str catalog_json = cooker.InspectCatalogJson();
+    CHECK((catalog_json.find("\"asset_count\":4") != Str::npos &&
+           catalog_json.find("textures/tile.rgba8") != Str::npos &&
+           catalog_json.find("pixel_faithful_texture") != Str::npos));
+
+    AudioPostProcessConfig norm_audio_cfg{};
+    norm_audio_cfg.passthrough_vanilla_0lsb = false;
+    norm_audio_cfg.target_peak_dbfs = -1.0f;
+    cooker.ClearPostProcessors();
+    cooker.AddPostProcessor(std::make_unique<AudioNormalizationPostProcessor>(norm_audio_cfg));
+    auto recooked = cooker.RecookAsset(ext, "audio/chime.pcm16", true);
+    REQUIRE(recooked.has_value());
+    CHECK(recooked->metadata.at("audio_mode") == "normalized");
+    auto norm_mount = cooker.BuildReadOnlyMount();
+    REQUIRE(norm_mount != nullptr);
+    auto norm_src = norm_mount->Open("legacy-cooked/audio/chime.pcm16");
+    REQUIRE(norm_src.has_value());
+    std::vector<byte> norm_bytes(static_cast<usize>((*norm_src)->size()));
+    REQUIRE((*norm_src)->ReadAt(0u, norm_bytes).has_value());
+    CHECK(norm_bytes != quiet_pcm);
 }
 
 } // namespace

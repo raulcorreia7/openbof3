@@ -1,4 +1,5 @@
 #include <engine/client/settings/registry.hpp>
+#include <engine/client/ui/layout_craft.hpp>
 #include <engine/client/ui/menu_registry.hpp>
 #include <engine/client/ui/mod_gui_renderer.hpp>
 #include <engine/client/ui/overlay_host.hpp>
@@ -851,6 +852,112 @@ TEST_CASE("ui_test: RegisterEnhancedRootTabs and TabNavStack navigation, focus r
     nav.Push("mod.vanished", "item_x", 5.0f);
     REQUIRE(nav.OnPageUnregistered("mod.vanished", &registry));
     REQUIRE((nav.Current() != nullptr && nav.Current()->page_id == "play"));
+}
+
+TEST_CASE("ui_test: layout_craft themes WCAG contrast, non-stretchy solver, studio viewport, motion, and compare") {
+    using namespace client::ui;
+
+    // 1. WCAG contrast validation across all 4 curated theme presets.
+    for (const UiThemePreset preset : {UiThemePreset::MidnightSlate, UiThemePreset::AzureCrystal,
+                                       UiThemePreset::WarmPaper, UiThemePreset::HighContrast}) {
+        const ThemePalette p = ResolveThemePalette(preset);
+        const f32 min_text = (preset == UiThemePreset::HighContrast) ? 7.0f : 4.5f;
+        const f32 min_accent = (preset == UiThemePreset::HighContrast) ? 7.0f : 3.0f;
+
+        CHECK(ComputeWcagContrastRatio(p.text_primary, p.bg_surface) >= min_text);
+        CHECK(ComputeWcagContrastRatio(p.text_primary, p.bg_elevated) >= min_text);
+        CHECK(ComputeWcagContrastRatio(p.text_secondary, p.bg_surface) >= min_text);
+        CHECK(ComputeWcagContrastRatio(p.text_secondary, p.bg_elevated) >= min_text);
+        CHECK(ComputeWcagContrastRatio(p.accent, p.bg_surface) >= min_accent);
+        CHECK(ComputeWcagContrastRatio(p.accent, p.bg_elevated) >= min_accent);
+        CHECK(ComputeWcagContrastRatio(p.focus_pill_rgb, p.bg_surface) >= min_accent);
+        CHECK(ComputeWcagContrastRatio(p.focus_pill_rgb, p.bg_elevated) >= min_accent);
+
+        const SurfaceStyleTokens modern = ResolveSurfaceStyle(LayoutDensityStyle::Modern, preset);
+        const SurfaceStyleTokens compact = ResolveSurfaceStyle(LayoutDensityStyle::Compact, preset);
+        CHECK((modern.hairline_px == 1.0f && modern.padding_x_px > compact.padding_x_px &&
+               modern.surface_alpha == doctest::Approx(p.surface_alpha)));
+    }
+
+    // 2. Non-stretchy 1:1 pixel aspect & bounded widths across 4:3, 16:10, 16:9, 21:9, and 32:9.
+    const std::array<std::pair<u32, u32>, 5u> viewports{
+        {{960u, 720u}, {1280u, 800u}, {1920u, 1080u}, {2560u, 1080u}, {3840u, 1080u}}};
+    const NonStretchyPanelRect panel_16_9 =
+        ComputeNonStretchyPanelRect(1920u, 1080u, LayoutDensityStyle::Modern, false, true);
+    for (const auto& [vw, vh] : viewports) {
+        const f32 fw = static_cast<f32>(vw);
+        const f32 fh = static_cast<f32>(vh);
+        for (const LayoutDensityStyle density : {LayoutDensityStyle::Modern, LayoutDensityStyle::Compact,
+                                                 LayoutDensityStyle::Handheld, LayoutDensityStyle::Classic}) {
+            const NonStretchyPanelRect panel = ComputeNonStretchyPanelRect(vw, vh, density, false, true);
+            const NonStretchyPanelRect drawer = ComputeNonStretchyPanelRect(vw, vh, density, true, true);
+            CHECK((panel.pixel_aspect == 1.0f && drawer.pixel_aspect == 1.0f));
+            CHECK((panel.x >= fw * 0.05f - 0.01f && panel.x + panel.w <= fw * 0.95f + 0.01f &&
+                   panel.y >= fh * 0.05f - 0.01f && panel.y + panel.h <= fh * 0.95f + 0.01f));
+            CHECK((drawer.x >= fw * 0.05f - 0.01f && drawer.x + drawer.w <= fw * 0.95f + 0.01f &&
+                   drawer.w <= fw * 0.27f + 0.01f));
+        }
+    }
+    const NonStretchyPanelRect panel_21_9 =
+        ComputeNonStretchyPanelRect(2560u, 1080u, LayoutDensityStyle::Modern, false, true);
+    const NonStretchyPanelRect panel_32_9 =
+        ComputeNonStretchyPanelRect(3840u, 1080u, LayoutDensityStyle::Modern, false, true);
+    CHECK((panel_21_9.w == doctest::Approx(panel_16_9.w) && panel_32_9.w == doctest::Approx(panel_16_9.w)));
+
+    // 3. Studio viewport area >= 55% at 1920x1080 across all non-focus tiers, and 100% in focus mode.
+    for (const StudioDisclosureTier tier :
+         {StudioDisclosureTier::Beginner, StudioDisclosureTier::Creator, StudioDisclosureTier::Engineer}) {
+        const StudioViewportMetrics norm = ComputeStudioViewportLayout(1920u, 1080u, tier, false);
+        const StudioViewportMetrics focus = ComputeStudioViewportLayout(1920u, 1080u, tier, true);
+        CHECK((norm.area_ratio >= 0.55f && norm.pixel_aspect == 1.0f));
+        CHECK((focus.area_ratio == doctest::Approx(1.0f) && focus.viewport_w == doctest::Approx(1920.0f) &&
+               focus.viewport_h == doctest::Approx(1080.0f) && focus.pixel_aspect == 1.0f));
+    }
+
+    // 4. Motion timing profiles <= 100 ms, interruptible, and reduced_motion forces 0 ms.
+    for (const MotionFeelProfile profile :
+         {MotionFeelProfile::Instant, MotionFeelProfile::Crisp, MotionFeelProfile::Fluid}) {
+        const MotionTimingSpec active = ResolveMotionTiming(profile, false);
+        const MotionTimingSpec reduced = ResolveMotionTiming(profile, true);
+        CHECK((active.transition_ms <= 100.0f && active.hover_ms <= 100.0f && active.focus_ring_ms <= 100.0f &&
+               active.interruptible));
+        CHECK((reduced.transition_ms == 0.0f && reduced.hover_ms == 0.0f && reduced.focus_ring_ms == 0.0f &&
+               reduced.interruptible));
+    }
+    CHECK((ResolveMotionTiming(MotionFeelProfile::Instant, false).transition_ms == 0.0f &&
+           ResolveMotionTiming(MotionFeelProfile::Crisp, false).transition_ms == doctest::Approx(65.0f) &&
+           ResolveMotionTiming(MotionFeelProfile::Fluid, false).transition_ms == doctest::Approx(95.0f)));
+
+    // 5. 8-slot StudioPreviewCompare wipe/blink/split/GPU-ms telemetry.
+    StudioPreviewCompare cmp{};
+    CHECK((cmp.Mode() == StudioCompareMode::Off && cmp.WipeRatio() == doctest::Approx(0.5f) && !cmp.BlinkShowingB()));
+    cmp.SetMode(StudioCompareMode::Wipe);
+    cmp.SetWipeRatio(0.01f);
+    CHECK(cmp.WipeRatio() == doctest::Approx(0.05f));
+    cmp.SetWipeRatio(0.99f);
+    CHECK(cmp.WipeRatio() == doctest::Approx(0.95f));
+    cmp.SetMode(StudioCompareMode::Blink);
+    cmp.ToggleBlink();
+    CHECK(cmp.BlinkShowingB());
+    cmp.ToggleBlink();
+    CHECK_FALSE(cmp.BlinkShowingB());
+    cmp.SetMode(StudioCompareMode::SplitLocked);
+    CHECK(cmp.Mode() == StudioCompareMode::SplitLocked);
+
+    for (usize i = 0u; i < StudioPreviewCompare::kSnapshotSlotCount; ++i) {
+        REQUIRE(cmp.CaptureSnapshot(i, "Preset", 100u + i, 1.5f + static_cast<f32>(i) * 0.25f));
+        const auto* slot = cmp.Slot(i);
+        REQUIRE((slot != nullptr && slot->occupied && slot->settings_hash == 100u + i));
+    }
+    CHECK_FALSE(cmp.CaptureSnapshot(StudioPreviewCompare::kSnapshotSlotCount, "Overflow", 0u, 1.0f));
+    CHECK(cmp.Slot(StudioPreviewCompare::kSnapshotSlotCount) == nullptr);
+    REQUIRE(cmp.SelectCompareSlots(2u, 7u));
+    CHECK((cmp.SelectedSlotA() == 2u && cmp.SelectedSlotB() == 7u));
+    CHECK_FALSE(cmp.SelectCompareSlots(0u, StudioPreviewCompare::kSnapshotSlotCount));
+    cmp.SetLiveGpuMs(4.25f);
+    CHECK(cmp.LiveGpuMs() == doctest::Approx(4.25f));
+    cmp.SetLiveGpuMs(-1.0f);
+    CHECK(cmp.LiveGpuMs() == 0.0f);
 }
 
 } // namespace

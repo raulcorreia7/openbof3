@@ -10,12 +10,14 @@ set(_client_core_headers
 	render/interpolation.hpp
 	render/presentation.hpp
 	render/shader_library.hpp
+	render/vfx_validator.hpp
 	render/visual_fx.hpp
 	render/weather_particles.hpp
 	render/world_lighting.hpp
 	settings/preview_session.hpp
 	settings/registry.hpp
 	settings/settings.hpp
+	ui/layout_craft.hpp
 	ui/menu_registry.hpp
 	ui/mod_gui_renderer.hpp
 	ui/overlay_stack.hpp
@@ -36,6 +38,7 @@ engine_library(engine_client
 		render/hd2d_post.cpp
 		render/shader_library.cpp
 		render/display_layout.cpp
+		render/vfx_validator.cpp
 		render/visual_fx_palettes.cpp
 		render/visual_fx_motifs.cpp
 		render/visual_fx_runtime.cpp
@@ -57,6 +60,7 @@ engine_library(engine_client
 		audio/decode.cpp
 		audio/sdl_stream.cpp
 		audio/simd.cpp
+		ui/layout_craft.cpp
 		ui/menu_builder.cpp
 		ui/menu_registry.cpp
 		ui/menu_search.cpp

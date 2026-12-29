@@ -67,6 +67,7 @@ target_sources(bof3_systems PUBLIC
 	FILES
 		core/area_cache.hpp
 		core/catalog_view.hpp
+		core/dispatch_table.hpp
 		core/flag_bank.hpp
 		core/game_rand.hpp
 		core/play_clock.hpp

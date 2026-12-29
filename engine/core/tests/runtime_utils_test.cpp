@@ -11,6 +11,7 @@
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/memory/lru_cache.hpp>
 #include <engine/core/perf_config.hpp>
+#include <engine/core/qa_attestation.hpp>
 #include <engine/core/random/rng.hpp>
 #include <engine/core/save/state_slots.hpp>
 #include <engine/core/strings.hpp>
@@ -738,6 +739,70 @@ TEST_CASE("state_slots: envelope round-trip, legacy rejection, safe-boundary que
     CHECK_FALSE(ach.IsUnlocked("ach.guarded"_id));
     ach.DrainAllToasts(toasts);
     CHECK(toasts.empty());
+}
+
+TEST_CASE("qa_attestation: statement_v1_round_trip_and_tamper_detection") {
+    const qa::AttestationReport report{
+        .commit_sha = "0123456789abcdef0123456789abcdef01234567",
+        .builder_id = "ci-linux-x86_64",
+        .timestamp_utc = "2026-12-29T16:00:00Z",
+        .vulkan_vuid_count = 0u,
+        .audio_vanilla_zero_lsb = true,
+        .subjects =
+            {
+                {.name = "engine_client_tests",
+                 .sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+                {.name = "engine_core_tests",
+                 .sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+            },
+        .gates =
+            {
+                {.gate_id = "layer_hygiene",
+                 .tier = "tier0",
+                 .passed = true,
+                 .duration_ms = 142.5,
+                 .metric_summary = "0 violations"},
+                {.gate_id = "vfx_validator",
+                 .tier = "tier1",
+                 .passed = true,
+                 .duration_ms = 38.25,
+                 .metric_summary = "25/25 motifs clean"},
+            },
+    };
+
+    const Str statement = qa::BuildAttestationStatementJson(report);
+    CHECK((statement.contains(qa::kInTotoStatementType) && statement.contains(qa::kDefaultPredicateType) &&
+           statement.contains("predicateDigest")));
+    CHECK(qa::VerifyAttestationStatementJson(statement));
+
+    // Tamper with gate verdict.
+    Str tampered_gate = statement;
+    const usize passed_pos = tampered_gate.find("\"passed\":true");
+    REQUIRE(passed_pos != Str::npos);
+    tampered_gate.replace(passed_pos, 13u, "\"passed\":false");
+    CHECK_FALSE(qa::VerifyAttestationStatementJson(tampered_gate));
+
+    // Tamper with Vulkan VUID count.
+    Str tampered_vuid = statement;
+    const usize vuid_pos = tampered_vuid.find("\"vulkanVuidCount\":0");
+    REQUIRE(vuid_pos != Str::npos);
+    tampered_vuid.replace(vuid_pos, 19u, "\"vulkanVuidCount\":1");
+    CHECK_FALSE(qa::VerifyAttestationStatementJson(tampered_vuid));
+
+    // Tamper with predicate digest or statement type or malformed JSON.
+    Str tampered_digest = statement;
+    const usize dig_pos = tampered_digest.find(R"("predicateDigest":{"sha256":")");
+    REQUIRE(dig_pos != Str::npos);
+    const usize hex_idx = dig_pos + 29u;
+    tampered_digest[hex_idx] = (tampered_digest[hex_idx] == '0') ? '1' : '0';
+    CHECK_FALSE(qa::VerifyAttestationStatementJson(tampered_digest));
+
+    Str tampered_type = statement;
+    const usize type_pos = tampered_type.find("Statement/v1");
+    REQUIRE(type_pos != Str::npos);
+    tampered_type.replace(type_pos, 12u, "Statement/v0");
+    CHECK_FALSE(qa::VerifyAttestationStatementJson(tampered_type));
+    CHECK_FALSE(qa::VerifyAttestationStatementJson("{not valid json"));
 }
 
 } // namespace

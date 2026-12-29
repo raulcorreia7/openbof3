@@ -1,5 +1,6 @@
 #include <engine/client/editor/platform.hpp>
 #include <engine/client/render/frame_graph.hpp>
+#include <engine/client/render/vfx_validator.hpp>
 #include <engine/client/render/visual_fx.hpp>
 #include <engine/client/render/weather_particles.hpp>
 #include <engine/rhi/rhi.hpp>
@@ -565,6 +566,104 @@ TEST_CASE("frame_graph_test: hitstop_trauma_shake_and_erm_haptic_mixer") {
         }
     }
     CHECK(mixer.FatigueGain() < initial_fatigue_gain);
+}
+
+TEST_CASE("frame_graph_test: vfx_validator_all_25_motifs_inspector_and_anomalies") {
+    WorldLightingState baseline{};
+    baseline.viewport = kDefaultVfxValidationViewport;
+    baseline.shadows_enabled = true;
+    baseline.shadow_strength = 0.85f;
+    baseline.ao_strength = 0.55f;
+    baseline.sun_intensity = 1.0f;
+    baseline.ambient_color = Vec3{0.40f, 0.42f, 0.46f};
+    const f32 base_opacity = SolveCharacterShadow(Vec2{160.0f, 120.0f}, 14.0f, 28.0f, baseline).cast_opacity;
+    REQUIRE(base_opacity > 0.1f);
+
+    // Validate all 25 combat motifs cleanly with zero anomalies.
+    std::vector<VfxCatalogEntry> catalog;
+    catalog.reserve(kCombatMotifCount);
+    for (usize i = 0u; i < kCombatMotifCount; ++i) {
+        const auto motif = static_cast<CombatMotifId>(i);
+        VfxCatalogEntry entry{
+            .id = static_cast<u32>(100u + i),
+            .name = Str{CombatMotifName(motif)},
+            .category = "combat",
+            .motif = motif,
+            .non_luminous = (motif == CombatMotifId::VenomCloud),
+            .expected_max_duration_sec = 2.5f,
+            .max_actor_spill_cap = kMaxActorSpillCap,
+        };
+        const VfxValidationReport report = ValidateVfxEffectRun(entry, baseline);
+        CHECK((report.passed && report.anomalies.empty() && report.peak_particles > 0u &&
+               report.surviving_particles_post_expiry == 0u &&
+               report.min_world_shadow_opacity >= base_opacity - 1.0e-4f));
+        catalog.push_back(std::move(entry));
+    }
+
+    // Strict non-luminous TransformShift validation.
+    const VfxValidationReport nl_shift = ValidateVfxEffectRun(
+        VfxCatalogEntry{
+            .id = 900u,
+            .name = "non_luminous_shift",
+            .category = "transform",
+            .motif = CombatMotifId::TransformShift,
+            .non_luminous = true,
+            .expected_max_duration_sec = 2.5f,
+            .max_actor_spill_cap = 0.25f,
+        },
+        baseline);
+    CHECK((nl_shift.passed && nl_shift.anomalies.empty() && nl_shift.peak_particles > 0u));
+
+    // VfxInspectorSession selection, play/pause, looping, and deterministic scrub.
+    VfxInspectorSession session{};
+    session.RegisterCatalog(catalog);
+    CHECK_FALSE(session.SelectedIndex().has_value());
+    CHECK_FALSE(session.SelectByIndex(999u));
+    CHECK_FALSE(session.SelectById(9999u));
+    REQUIRE(session.SelectById(105u));
+    CHECK((session.SelectedIndex() == Opt<usize>{5u} && session.SelectedEntry() != nullptr &&
+           session.SelectedEntry()->motif == CombatMotifId::FireBurst));
+
+    VisualFxSystem fx{};
+    WeatherParticlePool pool{};
+    const VisualViewportCoord anchor = fx.MapScreen(160.0f, 120.0f);
+    session.SetPlaying(true);
+    session.SetLooping(true);
+    session.StepPreview(0.05f, anchor, fx, pool);
+    CHECK((session.CurrentTimeSec() == doctest::Approx(0.05f) && pool.ActiveCount() > 0u));
+
+    session.SetPlaying(false);
+    session.ScrubTo(0.10f);
+    session.StepPreview(0.50f, anchor, fx, pool);
+    CHECK(session.CurrentTimeSec() == doctest::Approx(0.10f));
+
+    // Negative anomaly detection: StrayFloatingRing, ClippedFade, ErasedWorldShadow.
+    CHECK_FALSE(CheckGroundRingAnomaly(Vec2{160.0f, 120.0f}, Vec2{162.0f, 121.0f}, 0.50f, 0.50f, 12.0f).has_value());
+    const auto stray_offset = CheckGroundRingAnomaly(Vec2{200.0f, 120.0f}, Vec2{160.0f, 120.0f}, 0.50f, 0.50f, 12.0f);
+    REQUIRE(stray_offset.has_value());
+    CHECK(stray_offset->kind == VfxAnomalyKind::StrayFloatingRing);
+    const auto stray_depth = CheckGroundRingAnomaly(Vec2{160.0f, 120.0f}, Vec2{160.0f, 120.0f}, -0.25f, 0.50f, 12.0f);
+    REQUIRE(stray_depth.has_value());
+    CHECK(stray_depth->kind == VfxAnomalyKind::StrayFloatingRing);
+
+    const VfxValidationReport bad_spill = ValidateVfxEffectRun(
+        VfxCatalogEntry{
+            .id = 901u,
+            .name = "excessive_spill",
+            .category = "combat",
+            .motif = CombatMotifId::FireBurst,
+            .max_actor_spill_cap = 0.60f,
+        },
+        baseline);
+    CHECK_FALSE(bad_spill.passed);
+    REQUIRE_FALSE(bad_spill.anomalies.empty());
+    CHECK(bad_spill.anomalies.front().kind == VfxAnomalyKind::ClippedFade);
+
+    WorldLightingState erased = baseline;
+    erased.shadow_strength = 0.20f;
+    const auto shadow_err = CheckWorldShadowAnomaly(baseline, erased, Vec2{160.0f, 120.0f}, 0.25f);
+    REQUIRE(shadow_err.has_value());
+    CHECK(shadow_err->kind == VfxAnomalyKind::ErasedWorldShadow);
 }
 
 } // namespace

@@ -1,3 +1,5 @@
+#include <engine/core/cook/default_processors.hpp>
+#include <engine/core/sha256.hpp>
 #include <engine/core/strings.hpp>
 
 #include "editor_session_internal.hpp"
@@ -5,6 +7,48 @@
 #include <algorithm>
 
 using namespace editor_ffi;
+
+namespace {
+
+[[nodiscard]] core::cook::AssetKind InferAssetKind(StrView path) noexcept {
+    if (path.ends_with(".mat.json")) return core::cook::AssetKind::MaterialDesc;
+    if (path.ends_with(".json")) return core::cook::AssetKind::DataTable;
+    if (path.ends_with(".pcm16")) return core::cook::AssetKind::AudioClip;
+    return core::cook::AssetKind::Shader;
+}
+
+void RegisterDefaultCookStages(core::cook::StartupAssetCooker& cooker) {
+    cooker.AddPostProcessor(std::make_unique<core::cook::SurfaceMaterialDescriptorPostProcessor>());
+    cooker.AddPostProcessor(std::make_unique<core::cook::AudioNormalizationPostProcessor>());
+    cooker.AddPostProcessor(std::make_unique<core::cook::SchemaDataTablePostProcessor>());
+}
+
+class SingleVfsAssetExtractor final : public core::cook::IGameAssetExtractor {
+public:
+    SingleVfsAssetExtractor(Str path, std::vector<byte> bytes) : m_path(std::move(path)), m_bytes(std::move(bytes)) {}
+
+    [[nodiscard]] StrView ExtractorId() const noexcept override { return "editor.vfs"; }
+    [[nodiscard]] StrView PipelineVersion() const noexcept override { return "1.0.0"; }
+    [[nodiscard]] core::Expected<Str, Str> ComputeSourceFingerprint() const override {
+        return core::Sha256Hex(m_bytes);
+    }
+    [[nodiscard]] core::Expected<void, Str> ExtractAssets(const AssetCallback& on_asset,
+                                                          const ProgressCallback&) const override {
+        core::cook::RawExtractedAsset raw{};
+        raw.virtual_path = m_path;
+        raw.kind = InferAssetKind(m_path);
+        raw.mime_or_format = m_path.ends_with(".json") ? "json" : "bytes";
+        raw.raw_bytes = m_bytes;
+        raw.source_hash = core::Sha256Hex(m_bytes);
+        return on_asset(std::move(raw));
+    }
+
+private:
+    Str m_path;
+    std::vector<byte> m_bytes;
+};
+
+} // namespace
 
 extern "C" {
 
@@ -29,6 +73,7 @@ engine_editor_status_t engine_editor_attach(void* game_host_ptr, engine_editor_s
         session->luau = std::make_unique<sim::LuauHost>(session->host->Runtime());
         session->luau->Prototypes().Freeze();
         session->rewind = sim::RewindBuffer(sim::RewindConfig{.capacity = kDefaultRewindCapacity});
+        RegisterDefaultCookStages(session->cooker);
 
         auto stack = BuildVfsStack({}, {});
         if (!stack) return ENGINE_EDITOR_INTERNAL_ERROR;
@@ -53,6 +98,7 @@ engine_editor_status_t engine_editor_create_standalone(const engine_editor_confi
         auto session = std::make_unique<engine_editor_session>();
         session->owner_thread = std::this_thread::get_id();
         session->is_standalone = true;
+        RegisterDefaultCookStages(session->cooker);
         const auto st = SetupStandaloneRuntime(*session, *cfg);
         if (st != ENGINE_EDITOR_OK) {
             UninstallVfsBridge(*session);
@@ -363,6 +409,38 @@ engine_editor_status_t engine_editor_luau_take_rule_error(engine_editor_session_
             session->pending_rule_error.reset();
         }
         return res;
+    });
+}
+
+engine_editor_status_t engine_editor_cook_inspect_json(const engine_editor_session_t* session, char* out_json,
+                                                       core::usize cap, core::usize* out_written) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        const Str json = session->cooker.InspectCatalogJson();
+        return WriteUtf8Buffer(session, json, out_json, cap, out_written);
+    });
+}
+
+engine_editor_status_t engine_editor_cook_recook(engine_editor_session_t* session, const char* virtual_path) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (virtual_path == nullptr || virtual_path[0] == '\0') {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "empty virtual_path");
+        }
+        if (session->cook_extractor != nullptr) {
+            auto rec = session->cooker.RecookAsset(*session->cook_extractor, virtual_path, true);
+            if (!rec) return SetError(session, ENGINE_EDITOR_NOT_FOUND, rec.error());
+            ClearError(session);
+            return ENGINE_EDITOR_OK;
+        }
+        std::vector<byte> raw_bytes;
+        const auto rd = ReadVfsAll(*session, virtual_path, raw_bytes);
+        if (rd != ENGINE_EDITOR_OK) {
+            return SetError(session, rd, "failed to read asset for recook");
+        }
+        SingleVfsAssetExtractor extractor{Str{virtual_path}, std::move(raw_bytes)};
+        auto rec = session->cooker.RecookAsset(extractor, virtual_path, true);
+        if (!rec) return SetError(session, ENGINE_EDITOR_PARSE_ERROR, rec.error());
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
     });
 }
 

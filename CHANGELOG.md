@@ -10,6 +10,51 @@ releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-29
+
+### Added
+
+- **Pluggable startup asset post-processing pipeline (`engine/core/cook/`)**
+  - Added generic `IGameAssetExtractor`, `IAssetPostProcessor`, and `StartupAssetCooker` with
+    content-addressed SHA-256 keys, incremental per-stage invalidation, sub-100ms warm-boot fast
+    path, progress callbacks, read-only `legacy-cooked/` VFS mount, and Studio `InspectCatalogJson`
+    plus `RecookAsset` hooks exposed through additive C11 `sdk/editor_ffi.h` APIs.
+  - Added reusable default post-processors (`PixelFaithfulTexturePostProcessor`,
+    `SurfaceMaterialDescriptorPostProcessor`, `AudioNormalizationPostProcessor` with 0-LSB vanilla
+    passthrough, and `SchemaDataTablePostProcessor`) and `DiscAssetExtractor` in `games/bof3/assets`.
+- **Generic sprite extension mod-pack loader (`engine/modding/sprite_extensions.*`)**
+  - Added `schema: 1` `media/sprite_extensions/<pack>/extensions.json` loader and registry with
+    strict CWE-22 path safety, `unless_present` suppression, deterministic pack precedence, and
+    1x/4x asset selection.
+- **Non-ECS Studio `DocumentStore` and dual-world `PieCoordinator` (`engine/sim/studio/`)**
+  - Added `SlotMap`-backed `DocumentStore` with prototype override bits, removed-children
+    tombstones, `merge_key` delta undo/redo, and plain-language `Validate`/`ApplyFix` transactions.
+  - Added dual-world `PieCoordinator` supporting `Edit`/`Play`/`Simulate` (Eject and Possess),
+    Fiedler fixed-dt clamping (`<= 0.25s`), `PreSim` live patch queue, `KeepSimulationChanges`,
+    sub-10ms teardown, and `ScopedResimulation`.
+- **Curated multi-option non-stretchy UI and Studio layout craft (`engine/client/ui/layout_craft.*`)**
+  - Added 1:1 uniform-aspect panel/drawer solver across `4:3..32:9` (`<= 27%` drawer cap, `>= 55%`
+    Studio viewport at 1920x1080), WCAG AA/AAA verified theme palettes, `<= 100ms` motion profiles,
+    and 8-slot `StudioPreviewCompare`.
+- **Individual Spell/VFX anomaly validator and QA attestation (`engine/client/render/vfx_validator.*`, `engine/core/qa_attestation.*`)**
+  - Added `VfxInspectorSession` and `ValidateVfxEffectRun` checking stray floating rings, erased
+    world shadows, off-target spawns, stuck effects, clipped fades, and flash hazards across all 25
+    combat motifs and 212 spell actions + 18 dragon breaths.
+  - Added canonical `in-toto` Statement v1 JSON attestation builder and constant-time verifier.
+
+### Fixed
+
+- **Offset dispatch table safety (`games/bof3/systems/core/dispatch_table.hpp`)**
+  - Added bounds-checked `DispatchByteFrom` span helper immune to C array-to-pointer decay
+    softlocks on offset step tables.
+- **Split GameUI additive spell flash attenuation (`engine/client/render/renderer_scene_2d.cpp`)**
+  - Routed large untextured additive UI spell flashes through modern and `flash_reduction`
+    attenuation while keeping Classic/Vanilla 0-LSB untouched.
+- **Battle floor shadow sovereignty and grounded combat marks (`engine/client/shaders/slang/`)**
+  - Attenuated full accumulated battle-floor illumination (GI, aura, impact, prism) under grounded
+    shadows, capped battle impulse reach to 48px / 35% radiance gain with a short 8-spoke burst,
+    and tightened combat ground washes to 1.5%..4% near/far depth fade anchored to `footXY`.
+
 ## [1.3.0] - 2026-12-29
 
 ### Added

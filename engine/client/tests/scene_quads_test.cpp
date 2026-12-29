@@ -1604,6 +1604,54 @@ TEST_CASE("shadows_v130: overhead smoothness, secondary ramp, temporal smoother,
 
         CHECK((IsAudioHapticAligned(1000.0, 1015.0) && !IsAudioHapticAligned(1000.0, 1030.0)));
     }
+
+    SUBCASE("split GameUI additive spell flashes honor modern and flash_reduction attenuation") {
+        sim::RenderFrameOutput frame{};
+        // Two-band untextured additive UI flash (e.g. y 0..1/3 and 1/3..1) plus small spark quad.
+        frame.quads.push_back(sim::RenderQuad2D{.x = 0.0f,
+                                                .y = 0.0f,
+                                                .w = 1.0f,
+                                                .h = 0.34f,
+                                                .rgba = {1.0f, 1.0f, 1.0f, 1.0f},
+                                                .layer = 10u,
+                                                .blend = sim::BlendMode::Additive});
+        frame.quads.push_back(sim::RenderQuad2D{.x = 0.0f,
+                                                .y = 0.34f,
+                                                .w = 1.0f,
+                                                .h = 0.66f,
+                                                .rgba = {1.0f, 1.0f, 1.0f, 1.0f},
+                                                .layer = 10u,
+                                                .blend = sim::BlendMode::Additive});
+        frame.quads.push_back(sim::RenderQuad2D{.x = 0.45f,
+                                                .y = 0.45f,
+                                                .w = 0.05f,
+                                                .h = 0.05f,
+                                                .rgba = {1.0f, 1.0f, 1.0f, 1.0f},
+                                                .layer = 10u,
+                                                .blend = sim::BlendMode::Additive});
+
+        Scene vanilla_scene{};
+        REQUIRE(vanilla_scene.Geometry(frame, {}));
+        REQUIRE(vanilla_scene.quad_vertices.size() == 12u);
+        CHECK(vanilla_scene.quad_vertices[0].color.x == doctest::Approx(1.0f));
+        CHECK(vanilla_scene.quad_vertices[4].color.x == doctest::Approx(1.0f));
+
+        Scene modern_scene{};
+        modern_scene.attenuate_ui_flashes = true;
+        REQUIRE(modern_scene.Geometry(frame, {}));
+        CHECK(modern_scene.quad_vertices[0].color.x == doctest::Approx(0.65f));
+        CHECK(modern_scene.quad_vertices[4].color.x == doctest::Approx(0.65f));
+        // Small additive spark quad is untouched.
+        CHECK(modern_scene.quad_vertices[8].color.x == doctest::Approx(1.0f));
+
+        Scene reduced_scene{};
+        reduced_scene.attenuate_ui_flashes = true;
+        reduced_scene.flash_reduction = true;
+        REQUIRE(reduced_scene.Geometry(frame, {}));
+        CHECK(reduced_scene.quad_vertices[0].color.x == doctest::Approx(0.18f));
+        CHECK(reduced_scene.quad_vertices[4].color.x == doctest::Approx(0.18f));
+        CHECK(reduced_scene.quad_vertices[8].color.x == doctest::Approx(1.0f));
+    }
 }
 
 } // namespace

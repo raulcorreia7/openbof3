@@ -287,15 +287,6 @@ TEST_CASE("bof3_extras dev_room: stations, subrooms, area mapping, lamp bank, li
 }
 
 TEST_CASE("bof3_extras: spell_vfx_catalog and field_light_zones invariants") {
-    const auto actions = SpellActionVfxCatalog();
-    REQUIRE(actions.size() == kBof3SpellActionCount);
-    for (core::u16 i = 0u; i < kBof3SpellActionCount; ++i) {
-        const auto& e = LookupSpellActionVfx(i);
-        CHECK(e.actor_spill_cap <= kBof3MaxActorSpillCap);
-        CHECK(e.particle_budget > 0u);
-    }
-    const auto breaths = DragonBreathVfxCatalog();
-    REQUIRE(breaths.size() == kBof3DragonBreathCount);
     const auto& tiamat = LookupDragonBreathVfx(kBof3TiamatBreathId);
     CHECK((tiamat.non_luminous && tiamat.emissive_scale == doctest::Approx(0.0f)));
     CHECK((LookupSpellActionVfx(999u).actor_spill_cap <= kBof3MaxActorSpillCap &&
@@ -319,6 +310,20 @@ TEST_CASE("bof3_extras: spell_vfx_catalog and field_light_zones invariants") {
            !IsWidescreenStagedCornerPlacement(kAreaDeisRoom, {16.0f, 12.0f}, 32u, 32u, true, true) &&
            IsWidescreenStagedCornerPlacement(24u, {3.0f, 8.0f}, 32u, 32u, true, true) &&
            !IsWidescreenStagedCornerPlacement(24u, {3.0f, 8.0f}, 32u, 32u, false, true)));
+}
+
+TEST_CASE("bof3_extras: spell_vfx_catalog exhaustive action and breath bounds") {
+    const auto check_entry = [](const SpellVfxEntry& e) {
+        CHECK((std::isfinite(e.actor_spill_cap) && e.actor_spill_cap >= 0.0f &&
+               e.actor_spill_cap <= kBof3MaxActorSpillCap));
+        CHECK((std::isfinite(e.emissive_scale) && e.emissive_scale >= 0.0f));
+        CHECK((e.particle_budget > 0u && static_cast<core::usize>(e.motif) < 25u));
+        if (e.non_luminous) CHECK(e.emissive_scale == doctest::Approx(0.0f));
+    };
+    REQUIRE(SpellActionVfxCatalog().size() == kBof3SpellActionCount);
+    for (core::u16 i = 0u; i < kBof3SpellActionCount; ++i) check_entry(LookupSpellActionVfx(i));
+    REQUIRE(DragonBreathVfxCatalog().size() == kBof3DragonBreathCount);
+    for (core::u8 b = 0u; b < kBof3DragonBreathCount; ++b) check_entry(LookupDragonBreathVfx(b));
 }
 
 } // namespace

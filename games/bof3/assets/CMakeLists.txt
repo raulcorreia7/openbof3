@@ -150,6 +150,7 @@ add_library(bof3_importer SHARED
 	import/disc_index.cpp
 	import/disc_mount.cpp
 	import/catalog_source.cpp
+	import/bof3_asset_extractor.cpp
 	import/boot.cpp
 	import/content.cpp
 	import/cook_disc.cpp
@@ -198,6 +199,7 @@ target_sources(bof3_importer PUBLIC
 		import/retail_tables.hpp
 		import/disc_mount.hpp
 		import/disc_source.hpp
+		import/bof3_asset_extractor.hpp
 )
 if(NOT TARGET ZLIB::ZLIB)
 	find_package(ZLIB 1.2.9 REQUIRED)
