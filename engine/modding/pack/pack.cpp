@@ -1,4 +1,3 @@
-#include "internal.hpp"
 #include "toml_internal.hpp"
 
 #include <algorithm>
@@ -7,15 +6,15 @@
 
 namespace sdk {
 
-namespace {
-
-[[nodiscard]] Expected<PackKind, PackError> ParsePackKind(StrView text) {
+Expected<PackKind, PackError> ParsePackKind(StrView text) {
     if (text == "base") return PackKind::Base;
     if (text == "dlc") return PackKind::Dlc;
     if (text == "mod") return PackKind::Mod;
     if (text == "total_conversion") return PackKind::TotalConversion;
     return std::unexpected(PackError{"unknown pack kind: " + Str(text)});
 }
+
+namespace {
 
 [[nodiscard]] Expected<StrView, PackError> ReadStringWithFallback(const core::toml::Table& section, StrView primary,
                                                                   StrView fallback, StrView error_msg) {
@@ -82,7 +81,7 @@ namespace {
 
     const auto digest = node->AsString();
     constexpr StrView kPrefix = "sha256:";
-    if (!digest || !digest->starts_with(kPrefix) || !detail::IsSha256Hex(digest->substr(kPrefix.size()))) {
+    if (!digest || !digest->starts_with(kPrefix) || !core::IsSha256Hex(digest->substr(kPrefix.size()))) {
         return std::unexpected(PackError{"'content_digest' must be 'sha256:' followed by 64 lowercase hex chars"});
     }
     return Str(*digest);

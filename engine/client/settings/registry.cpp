@@ -898,15 +898,6 @@ const SettingSpec* SettingsRegistry::Find(StrView id) const noexcept {
     return nullptr;
 }
 
-const SettingSpec* SettingsRegistry::FindBySectionKey(StrView section, StrView key) const noexcept {
-    for (const SettingSpec* spec : m_specs) {
-        if (spec != nullptr && SettingConfigSection(*spec) == section && SettingConfigKey(*spec) == key) {
-            return spec;
-        }
-    }
-    return nullptr;
-}
-
 Span<const SettingSpec* const> SettingsRegistry::RegisteredSpecs() const noexcept {
     return m_specs;
 }

@@ -8,7 +8,7 @@ quick-start instructions live in [`README.md`](../README.md), agent rules in
 
 ## Core architecture contracts
 
-Developer and modder branch, worktree, and folder rules live in [`docs/AGENTS.md`](AGENTS.md). Coding style, prefix policy, and the authoritative C++23 / `openbof_ffi` vs Rust FFI consumer boundary live in [`docs/coding-style.md`](coding-style.md).
+Branch, worktree, and layer-ownership rules live in [`AGENTS.md`](../AGENTS.md). Coding style, prefix policy, and the authoritative C++23 / `openbof_ffi` vs Rust FFI consumer boundary live in [`docs/coding-style.md`](coding-style.md).
 
 | Document                                                                       | Scope                                                                                    |
 | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |

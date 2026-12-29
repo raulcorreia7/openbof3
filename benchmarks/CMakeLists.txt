@@ -4,14 +4,9 @@ if(PkgConfig_FOUND)
 endif()
 
 add_executable(benchmarks
-	main.cpp
-	arena.cpp
-	math.cpp
-	slot_map.cpp
-	memory_simd.cpp
-	audio_sim.cpp
-	render_io.cpp
-	mdec_scaling.cpp
+	bench_main.cpp
+	bench_core.cpp
+	bench_runtime.cpp
 )
 set_target_properties(benchmarks PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/benchmarks")
 target_compile_features(benchmarks PRIVATE cxx_std_23)

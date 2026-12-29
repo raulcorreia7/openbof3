@@ -278,6 +278,13 @@ std::string TemporaryName(std::string_view name, core::u64 instance, core::u64 s
            std::to_string(instance) + ":" + std::to_string(sequence);
 }
 
+#if !(defined(__linux__) && !defined(__ANDROID__))
+int OpenAtRooted(int dirfd, const char* name, int flags, unsigned int mode) {
+    return (flags & O_CREAT) != 0 ? ::openat(dirfd, name, flags | O_NOFOLLOW, static_cast<mode_t>(mode))
+                                  : ::openat(dirfd, name, flags | O_NOFOLLOW);
+}
+#endif
+
 } // namespace platform::backend
 
 namespace platform {

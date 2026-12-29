@@ -66,7 +66,7 @@ On unload the game removes active option references before destroying the runtim
 
 ### Engine Runtime Extension Points (`engine/sim`)
 
-Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engine/sim/events.hpp), [`scheduler.hpp`](../../engine/sim/scheduler.hpp), and [`sdk/luau/engine.d.luau`](../../sdk/luau/engine.d.luau) provides four extension points:
+Runtime extensibility in [`event_bus.hpp`](../../engine/sim/event_bus.hpp), [`scheduler.hpp`](../../engine/sim/scheduler.hpp), and [`sdk/luau/engine.d.luau`](../../sdk/luau/engine.d.luau) provides four extension points:
 
 1. `rules.add(pipeline, id, stage, priority, fn)` registers a rule owned by the active mod. Order is `(stage, priority, owner, id)` with `before`, `resolve`, then `after`. The callback receives the current value and cancellation flag. A nil return field leaves that field unchanged. After rules always run and cancellation is permanent. A thrown error, non-finite value or wrong result type leaves both fields unchanged and quarantines that rule until a successful reload. `rules.tag()` and `rules.param(name)` expose the active context. They return nil outside a rule, as does a missing parameter.
 2. `events.emit` delivers named events at the next phase barrier. `events.subscribe` preserves mod and registration order across reload. Events emitted during a flush wait until the following barrier.
@@ -86,17 +86,12 @@ Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engi
 
 ## Per-world rules
 
-Session ABI 39 binds rules through [FieldControls](../../games/bof3/systems/field/controls.hpp) and [CombatFormulas](../../games/bof3/systems/battle/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
+Session ABI 39 binds rules through [CombatFormulas](../../games/bof3/systems/battle/combat_formulas.hpp) and the standalone `bof3_gameplay` policies. Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
 
 | Policy                                                                     | Responsibility                                              |
 | -------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| [ActorMotion](../../games/bof3/systems/field/actor_motion.hpp)             | Velocity, grid alignment and motion reset                   |
-| [ActorTurn](../../games/bof3/systems/field/actor_turn.hpp)                 | Ramp state, angle deltas and random facing                  |
-| [MovementStep](../../games/bof3/systems/field/movement_step.hpp)           | Velocity, slope probes and movement completion              |
-| [RouteWait](../../games/bof3/systems/field/route_wait.hpp)                 | Route timers, contact, alternatives and resuming movement   |
-| [RockCollision](../../games/bof3/systems/field/rock_collision.hpp)         | Cell and edge probes, rock and projectile contacts          |
-| [BlockMotion](../../games/bof3/systems/field/block_motion.hpp)             | Cell claims, path probes, pushes, slides and shattering     |
-| [ActorEffects](../../games/bof3/systems/field/actor_effects_policy.hpp)    | Toss arcs, landing and one-shot animations                  |
+| [BlockMotion](../../games/bof3/systems/field/block_motion.hpp)             | Block code classification and field puzzle probes           |
+| [PartyGather](../../games/bof3/systems/field/party_gather.hpp)             | Party member gather and follow-up positioning               |
 | [BattleDamage](../../games/bof3/systems/battle/damage.hpp)                 | Hits, damage rolls, defenses and status effects             |
 | [TurnOrder](../../games/bof3/systems/battle/turn_order.hpp)                | Eligibility, priority, preemptive turns and sorting         |
 | [TurnQueue](../../games/bof3/systems/battle/turn_queue.hpp)                | Cancellation, insertion, attack commands and reprisals      |

@@ -1,52 +1,21 @@
 #include "pack.hpp"
 
 #include <ankerl/unordered_dense.h>
-#include <set>
 #include <utility>
 
 namespace sdk {
 
 namespace internal {
 
-[[nodiscard]] constexpr u8 PackKindRank(PackKind kind) noexcept {
-    switch (kind) {
-    case PackKind::TotalConversion:
-        return 0u;
-    case PackKind::Base:
-        return 0u;
-    case PackKind::Dlc:
-        return 1u;
-    case PackKind::Mod:
-        return 2u;
-    }
-    return 2u;
-}
-
-[[nodiscard]] Opt<PackProblem> ValidateSdkCompatibility(Span<const PackManifest> packs,
-                                                        io::Version current_sdk_version) {
-    for (const PackManifest& pack : packs) {
-        const bool major_mismatch = pack.sdk_api_version.major != current_sdk_version.major;
-        const bool minor_too_new = pack.sdk_api_version.minor > current_sdk_version.minor;
-        if (major_mismatch || minor_too_new) {
-            return PackProblem{
-                PackProblemKind::IncompatibleSdkApi,
-                pack.id,
-                {},
-                "pack requires incompatible sdk_api_version",
-            };
-        }
-    }
-    return std::nullopt;
-}
-
-[[nodiscard]] Opt<PackProblem> ValidateTotalConversionExclusivity(Span<const PackManifest> packs, Str& out_tc_id) {
-    std::set<StrView> replaced;
-    for (const PackManifest& pack : packs) {
+[[nodiscard]] Opt<PackProblem> ValidateTotalConversionExclusivity(Span<const PackResolveEntry> packs,
+                                                                  ankerl::unordered_dense::set<StrView>& replaced,
+                                                                  Str& out_tc_id) {
+    for (const PackResolveEntry& pack : packs) {
         for (const Str& rep : pack.replaces) {
             if (!rep.empty() && rep != pack.id) replaced.insert(rep);
         }
     }
-    for (const PackManifest& pack : packs) {
+    for (const PackResolveEntry& pack : packs) {
         if (replaced.contains(pack.id) || pack.kind != PackKind::TotalConversion) continue;
         if (!out_tc_id.empty()) {
             return PackProblem{
@@ -57,6 +26,24 @@ namespace internal {
             };
         }
         out_tc_id = pack.id;
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] Opt<PackProblem> ValidateSdkCompatibility(Span<const PackResolveEntry> packs,
+                                                        const ankerl::unordered_dense::set<StrView>& replaced,
+                                                        io::Version current_sdk_version) {
+    for (const PackResolveEntry& pack : packs) {
+        if (replaced.contains(pack.id)) continue;
+        if (pack.sdk_api_version.major != current_sdk_version.major ||
+            pack.sdk_api_version.minor > current_sdk_version.minor) {
+            return PackProblem{
+                PackProblemKind::IncompatibleSdkApi,
+                pack.id,
+                {},
+                "pack requires incompatible sdk_api_version",
+            };
+        }
     }
     return std::nullopt;
 }
@@ -97,32 +84,38 @@ namespace internal {
 
 } // namespace internal
 
-Expected<PackPlan, PackProblem> ResolvePackLoadOrder(Span<const PackManifest> packs, io::Version current_sdk_version,
-                                                     io::PackageOrder order) {
-    if (auto incompat = internal::ValidateSdkCompatibility(packs, current_sdk_version)) {
-        return std::unexpected(std::move(*incompat));
-    }
-
+Expected<PackPlan, PackProblem> ResolveCanonicalPackOrder(Span<const PackResolveEntry> packs,
+                                                          io::Version current_sdk_version, io::PackageOrder order) {
+    ankerl::unordered_dense::set<StrView> replaced;
     Str active_tc_id;
-    if (auto tc_err = internal::ValidateTotalConversionExclusivity(packs, active_tc_id)) {
+    if (auto tc_err = internal::ValidateTotalConversionExclusivity(packs, replaced, active_tc_id)) {
         return std::unexpected(std::move(*tc_err));
+    }
+    if (!active_tc_id.empty()) {
+        for (const PackResolveEntry& pack : packs) {
+            if (pack.kind == PackKind::Base && pack.id != active_tc_id) replaced.insert(pack.id);
+        }
+    }
+    if (auto incompat = internal::ValidateSdkCompatibility(packs, replaced, current_sdk_version)) {
+        return std::unexpected(std::move(*incompat));
     }
 
     std::vector<io::Package> packages;
     ankerl::unordered_dense::map<Str, PackKind> kind_by_id;
     packages.reserve(packs.size());
 
-    for (const PackManifest& pack : packs) {
+    for (const PackResolveEntry& pack : packs) {
         io::Package pkg{};
         pkg.id = pack.id;
         pkg.version = pack.version;
-        pkg.depends = pack.dependencies;
-        pkg.after = pack.load_after;
+        pkg.depends = pack.depends;
+        pkg.optional_depends = pack.optional_depends;
+        pkg.after = pack.after;
         pkg.conflicts = pack.conflicts;
         pkg.replaces = pack.replaces;
-        pkg.tie_break_rank = internal::PackKindRank(pack.kind);
+        pkg.tie_break_rank = PackKindRank(pack.kind);
         if (!active_tc_id.empty() && pack.id == active_tc_id) {
-            for (const PackManifest& other : packs) {
+            for (const PackResolveEntry& other : packs) {
                 if (other.kind == PackKind::Base && other.id != active_tc_id) {
                     pkg.replaces.push_back(other.id);
                 }
@@ -147,13 +140,29 @@ Expected<PackPlan, PackProblem> ResolvePackLoadOrder(Span<const PackManifest> pa
 
     plan.order.reserve(planned->size());
     for (const auto& entry : *planned) {
-        plan.order.push_back(PlannedPack{
-            entry.id,
-            kind_by_id.at(entry.id),
-            entry.level,
-        });
+        plan.order.push_back(PlannedPack{entry.id, kind_by_id.at(entry.id), entry.level});
     }
     return plan;
+}
+
+Expected<PackPlan, PackProblem> ResolvePackLoadOrder(Span<const PackManifest> packs, io::Version current_sdk_version,
+                                                     io::PackageOrder order) {
+    std::vector<PackResolveEntry> entries;
+    entries.reserve(packs.size());
+    for (const PackManifest& pack : packs) {
+        entries.push_back(PackResolveEntry{
+            .id = pack.id,
+            .kind = pack.kind,
+            .version = pack.version,
+            .sdk_api_version = pack.sdk_api_version,
+            .depends = pack.dependencies,
+            .optional_depends = {},
+            .after = pack.load_after,
+            .conflicts = pack.conflicts,
+            .replaces = pack.replaces,
+        });
+    }
+    return ResolveCanonicalPackOrder(entries, current_sdk_version, order);
 }
 
 } // namespace sdk

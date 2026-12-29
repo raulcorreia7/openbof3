@@ -743,10 +743,6 @@ void WeatherParticlePool::SetVanillaDisabled(bool disabled) noexcept {
     }
 }
 
-void WeatherParticlePool::SetLogicalViewWidth(f32 width) noexcept {
-    m_logical_view_w = std::max(kDefaultWeatherViewW, width);
-}
-
 bool WeatherParticlePool::HasActiveLights() const noexcept {
     if (m_vanilla_disabled) return false;
     for (usize i = 0u; i < m_count; ++i) {
@@ -1242,7 +1238,7 @@ usize WeatherParticlePool::FillParticleLights(MutSpan<ParticleLight> out, f32 lo
                           m_light_candidates.begin() + static_cast<isize>(cand_count),
                           [this](usize a, usize b) { return m_light_intensities[a] > m_light_intensities[b]; });
     }
-    const f32 logical_w = logical_view_w >= kDefaultWeatherViewW ? logical_view_w : m_logical_view_w;
+    const f32 logical_w = logical_view_w >= kDefaultWeatherViewW ? logical_view_w : kDefaultWeatherViewW;
     const f32 margin = 0.5f * (logical_w - kDefaultWeatherViewW);
     for (usize c = 0u; c < limit; ++c) {
         const usize idx = m_light_candidates[c];
@@ -1261,14 +1257,6 @@ usize WeatherParticlePool::FillParticleLights(MutSpan<ParticleLight> out, f32 lo
         };
     }
     return limit;
-}
-
-WeatherConfig WeatherParticlePool::ResolveAreaConfig(const WeatherPresetTable& table, u16 area_id) const noexcept {
-    if (m_vanilla_disabled) return {};
-    if (area_id < table.area_overrides.size() && table.area_overrides[area_id].has_value()) {
-        return *table.area_overrides[area_id];
-    }
-    return table.global;
 }
 
 } // namespace client

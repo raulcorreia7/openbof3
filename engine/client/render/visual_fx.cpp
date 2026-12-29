@@ -60,9 +60,6 @@ constexpr CascadeLayerTuning kGlimmerTuning{
 constexpr f32 kGlimmerEmissiveScale = 0.90f;
 constexpr f32 kGlimmerAlpha = 0.76f;
 
-constexpr f32 kMoteSpreadX = 0.032f;
-constexpr f32 kMoteSpreadY = 0.028f;
-constexpr f32 kMoteSize = 0.62f;
 constexpr f32 kPresenceDrag = 1.6f;
 constexpr f32 kPresenceAlpha = 0.62f;
 constexpr f32 kPresenceGravity = -0.10f;
@@ -918,23 +915,6 @@ VisualViewportCoord MapScreenToVisualCoord(f32 screen_x, f32 screen_y, f32 viewp
     };
 }
 
-VisualViewportCoord MapOptionalScreenToVisualCoord(const OptionalCoordSpec& spec) noexcept {
-    if (spec.raw_x == spec.unset_sentinel || spec.raw_y == spec.unset_sentinel) {
-        const f32 logical_w = std::max(kDefaultVisualViewportW, spec.viewport_w);
-        const f32 logical_h = std::max(kDefaultVisualViewportH, spec.viewport_h);
-        const f32 margin_x = 0.5f * (logical_w - kDefaultVisualViewportW);
-        return VisualViewportCoord{
-            .norm_x = std::clamp((spec.fallback_x + margin_x) / logical_w, kNormXMin, kNormXMax),
-            .norm_y = std::clamp(spec.fallback_y / logical_h, kNormYMin, kNormYMax),
-            .screen_x = spec.fallback_x,
-            .screen_y = spec.fallback_y,
-            .in_view = true,
-        };
-    }
-    return MapScreenToVisualCoord(static_cast<f32>(spec.raw_x), static_cast<f32>(spec.raw_y), spec.viewport_w,
-                                  spec.viewport_h);
-}
-
 f32 ComputeVisualTrajectoryAngle(const VisualViewportCoord& from, const VisualViewportCoord& to,
                                  f32 fallback_rad) noexcept {
     const f32 dx = to.screen_x - from.screen_x;
@@ -983,31 +963,6 @@ VisualMotifDesc MakePillarAndGlimmerMotif(const VisualViewportCoord& anchor, con
     motif.glimmer_size = kDefaultGlimmerSize;
     motif.cascade_emissive = spec.emissive;
     motif.cascade_world_anchored = spec.world_anchored;
-    return motif;
-}
-
-VisualMotifDesc MakeSustainedMoteMotif(const VisualViewportCoord& anchor, const SustainedMoteSpec& spec) noexcept {
-    VisualMotifDesc motif = MakeBurstMotif(anchor, ParticleEmitParams{
-                                                       .kind = spec.kind,
-                                                       .layer = ParticleLayer::Effect,
-                                                       .count = 1u,
-                                                       .origin_x = anchor.norm_x,
-                                                       .origin_y = anchor.norm_y,
-                                                       .spread_x = kMoteSpreadX,
-                                                       .spread_y = kMoteSpreadY,
-                                                       .speed = spec.speed,
-                                                       .size = kMoteSize,
-                                                       .life_sec = spec.life_sec,
-                                                       .emissive = spec.emissive,
-                                                       .color_rgb = spec.pigment.start_rgb,
-                                                       .end_color_rgb = spec.pigment.end_rgb,
-                                                       .alpha_scale = spec.alpha_scale,
-                                                       .dir_angle_rad = kUpAngle,
-                                                       .cone_half_angle_rad = kPiRad,
-                                                       .gravity = spec.gravity,
-                                                       .drag = kPresenceDrag,
-                                                   });
-    motif.kind = VisualMotifKind::SustainedMote;
     return motif;
 }
 

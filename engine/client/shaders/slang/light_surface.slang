@@ -20,6 +20,12 @@ float3 colorAt(float2 p, float2 maskToSrc)
     return scene.Load(int3(int2(srcRect.xy + p * maskToSrc), 0)).rgb;
 }
 
+float3 lightAtSingle(float2 p, float2 radMax, float2 invRadSize)
+{
+    float2 probe = clamp(p / params.x, float2(0.5, 0.5), radMax);
+    return radiance.SampleLevel(probe * invRadSize, 0.0).rgb;
+}
+
 float evalWaterMask(float3 c)
 {
     float cyanExcess = min(c.g, c.b) - c.r;

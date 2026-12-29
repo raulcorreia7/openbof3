@@ -654,29 +654,15 @@ WorldTierProfile EvalWorldTierProfile(int raw_tier, int party_avg_level, int max
     };
 }
 
-core::i64 ScalePlayerLevelUpGain(core::i64 gain, ScaleCurve curve, int world_tier,
-                                 const ScalingConfig* config) noexcept {
-    if (gain <= 0) {
-        return gain;
-    }
-    const ScalingConfig& cfg = ResolveConfig(config);
-    const core::i32 dt_bonus = EvalWorldTierProfile(world_tier, 1, kMaxLevelClassic, &cfg).party_growth_bonus_pct;
-    const core::i32 pct = cfg.Curve(curve).player_growth_pct + dt_bonus;
-    if (pct <= kPercent) {
-        return gain;
-    }
-    return SafeScale(gain, EvalPercentMult(pct), gain, std::numeric_limits<core::i64>::max() / kStatCapDivisor);
-}
-
 core::i64 EvalEffectiveStat(core::i64 raw, core::i64 soft_cap, ScaleCurve curve, const ScalingConfig* config) noexcept {
     if (raw <= 0) {
         return 0;
     }
-    if (curve == ScaleCurve::Off) {
-        return SoftCap(raw, soft_cap);
-    }
     if (soft_cap <= 0 || raw <= soft_cap) {
         return raw;
+    }
+    if (curve == ScaleCurve::Off) {
+        return soft_cap + ((raw - soft_cap) / 2);
     }
     const auto cap = static_cast<double>(soft_cap);
     const double tail_k = ResolveConfig(config).Curve(curve).stat_tail_k;
@@ -686,37 +672,6 @@ core::i64 EvalEffectiveStat(core::i64 raw, core::i64 soft_cap, ScaleCurve curve,
         return kMaxSafeStat;
     }
     return std::max<core::i64>(soft_cap, std::llround(curved));
-}
-
-ScalingPlan ScalingSystem::BuildEconomyPlan(const EconomyScaleRequest& req) noexcept {
-    const core::i64 ceiling =
-        (req.kind == EconomyKind::ApCost || req.kind == EconomyKind::DragonApCost) ? kApCostCeiling : req.ceiling;
-    ScalingPlan plan{
-        .base_value = req.value,
-        .outcome = OutcomeKind::Economy,
-        .is_party = true,
-        .min_floor = 0,
-        .max_ceiling = ceiling,
-    };
-    if (req.value <= 0) {
-        return plan;
-    }
-    if (req.percent <= 0 || !std::isfinite(req.curve_mult) || req.curve_mult <= 0.0) {
-        return plan.WithClamp(0, 0).WithBaseTier(0.0);
-    }
-    if (req.percent != kPercent) {
-        plan = plan.WithStatAxis(EvalPercentMult(req.percent));
-    }
-    if (req.curve_mult != 1.0) {
-        plan = plan.WithEconomyCurve(req.curve_mult);
-    }
-    return plan.WithClamp(1, ceiling);
-}
-
-core::i64 ScaleEconomyPrice(const EconomyScaleRequest& req) noexcept {
-    return (req.value <= 0 || (req.percent == kPercent && req.curve_mult == 1.0))
-               ? req.value
-               : ScalingSystem::ResolveOnce(ScalingSystem::BuildEconomyPlan(req));
 }
 
 ScalingPlan ScalingSystem::BuildAbilityPlan(const AbilityScaleRequest& req, bool absorbed_element) noexcept {
@@ -781,93 +736,6 @@ ScalingPlan ScalingSystem::BuildRewardPlan(const RewardScaleRequest& req) noexce
         return factor_mult != 1.0 ? plan.WithBaseTier(factor_mult) : plan;
     }
     return BuildEnemyRewardPlan(req, plan);
-}
-
-core::u32 EvalPostTableExp(int row_index, int vanilla_rows, core::u64 base, core::u64 step, core::u64 ceiling,
-                           ScaleCurve curve, const ScalingConfig* config) noexcept {
-    const auto k = static_cast<core::u64>(std::max(0, row_index - (vanilla_rows - 1)));
-    const core::u64 max_u32 = std::min<core::u64>(ceiling, UINT32_MAX);
-    if (curve == ScaleCurve::Off) {
-        if (step > 0U && k > (ceiling > base ? (ceiling - base) / step : 0U)) {
-            return static_cast<core::u32>(max_u32);
-        }
-        return static_cast<core::u32>(std::min<core::u64>({base + (step * k), max_u32}));
-    }
-    const double exp = ResolveConfig(config).Curve(curve).post_table_exp;
-    const double total =
-        static_cast<double>(base) + (static_cast<double>(step) * std::pow(static_cast<double>(k), exp));
-    const auto limit = static_cast<double>(max_u32);
-    if (!std::isfinite(total) || total >= limit) {
-        return static_cast<core::u32>(max_u32);
-    }
-    return static_cast<core::u32>(std::max(0.0, std::round(total)));
-}
-
-core::i64 EvalFormationCurveBonusPct(int formation, int slot, bool is_party, FormationBonusKind kind, ScaleCurve curve,
-                                     const ScalingConfig* config) noexcept {
-    if (!is_party || curve == ScaleCurve::Off) {
-        return kPercent;
-    }
-    const core::i32 syn = ResolveConfig(config).Curve(curve).formation_synergy_pct;
-    return syn <= 0 ? kPercent : (kPercent + EvalFormationBonusDelta(formation, slot, kind, syn));
-}
-
-core::i64 ScaleElementResistanceRate(core::i64 rate, core::u16 element_mask, bool is_party_target, bool is_boss_target,
-                                     ScaleCurve curve, const ScalingConfig* config) noexcept {
-    constexpr core::u16 kStatusBitsMask = 0x3F00U;
-    constexpr core::i64 kMaxElemRate = 255;
-    if (curve == ScaleCurve::Off || rate <= 0) {
-        return rate;
-    }
-    const ScaleCurveProfile& profile = ResolveConfig(config).Curve(curve);
-    if ((element_mask & kStatusBitsMask) != 0U) {
-        const core::i32 shift = profile.status_resist_shift_pct;
-        if (shift == 0) {
-            return rate;
-        }
-        if (is_party_target) {
-            return std::clamp<core::i64>(rate - shift, 1, kPercent);
-        }
-        if (is_boss_target) {
-            return rate;
-        }
-        return std::clamp<core::i64>(rate + shift, 1, kPercent);
-    }
-    if (is_party_target) {
-        return rate;
-    }
-    if (rate > kPercent && profile.weakness_mult > 1.0) {
-        const core::i64 pct = std::llround(profile.weakness_mult * static_cast<double>(kPercent));
-        return ScalePercentRoundPositive(rate, pct, kMaxElemRate);
-    }
-    if (rate < kPercent && profile.resistance_pen_pct > 0) {
-        return std::min<core::i64>(kPercent, rate + profile.resistance_pen_pct);
-    }
-    return rate;
-}
-
-core::i64 EvalElementalPropertyScalePct(core::i64 element_dmg_mod, bool is_party_attacker, bool is_undead_target,
-                                        bool is_dragon_action, ScaleCurve curve, const ScalingConfig* config) noexcept {
-    constexpr core::i64 kWeakBonusCapPct = 160;
-    constexpr core::i64 kUndeadHolyBonusPct = 8;
-    constexpr core::i64 kDragonSynergyPct = 6;
-    if (!is_party_attacker || curve == ScaleCurve::Off || element_dmg_mod <= 0) {
-        return kPercent;
-    }
-    const ScaleCurveProfile& profile = ResolveConfig(config).Curve(curve);
-    core::i64 mult_pct = kPercent;
-    if (element_dmg_mod > kPercent && profile.weakness_mult > 1.0) {
-        mult_pct = SafeScale(kPercent, profile.weakness_mult, kPercent, kWeakBonusCapPct);
-    } else if (element_dmg_mod < kPercent && profile.resistance_pen_pct > 0) {
-        mult_pct += profile.resistance_pen_pct;
-    }
-    if (is_undead_target && profile.weakness_mult > 1.0) {
-        mult_pct += kUndeadHolyBonusPct;
-    }
-    if (is_dragon_action && profile.formation_synergy_pct > 0) {
-        mult_pct += kDragonSynergyPct;
-    }
-    return mult_pct;
 }
 
 } // namespace sim::scaling

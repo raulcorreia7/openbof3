@@ -1,7 +1,7 @@
 #pragma once
 
 #include <engine/core/strings.hpp>
-#include <engine/sim/connection_group.hpp>
+#include <engine/sim/event_queue.hpp>
 
 #include <functional>
 #include <utility>
@@ -16,6 +16,25 @@ using core::Str;
 using core::StrView;
 using core::u64;
 using core::usize;
+
+class ConnectionGroup {
+public:
+    ConnectionGroup() = default;
+    ~ConnectionGroup() = default;
+
+    ConnectionGroup(const ConnectionGroup&) = delete;
+    ConnectionGroup& operator=(const ConnectionGroup&) = delete;
+    ConnectionGroup(ConnectionGroup&&) noexcept = default;
+    ConnectionGroup& operator=(ConnectionGroup&&) noexcept = default;
+
+    void Add(EventSubscription conn);
+    void DisconnectAll() noexcept;
+    [[nodiscard]] usize size() const noexcept { return m_event_subscriptions.size(); }
+    [[nodiscard]] bool empty() const noexcept { return m_event_subscriptions.empty(); }
+
+private:
+    std::vector<EventSubscription> m_event_subscriptions;
+};
 
 // Built-in cross-subsystem lifecycle events dispatched on EventBus.
 struct FrameBeginEvent {

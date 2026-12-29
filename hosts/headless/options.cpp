@@ -58,41 +58,6 @@ bool ParseSingleFlag(StrView arg, HostOptions& opts) noexcept {
     return false;
 }
 
-Str PackKindName(modding::PackKind kind) {
-    switch (kind) {
-    case modding::PackKind::Base:
-        return "base";
-    case modding::PackKind::Dlc:
-        return "dlc";
-    case modding::PackKind::Mod:
-        return "mod";
-    case modding::PackKind::TotalConversion:
-        return "total_conversion";
-    }
-    return "mod";
-}
-
-bool ParsePackManifest(const io::Mount& mount, StrView pack_dir, Str& pack_id, Str& pack_kind) {
-    constexpr usize kMaxManifestBytes = 16u << 20;
-    const auto manifest = io::ReadText(mount, "pack.toml", kMaxManifestBytes);
-    if (!manifest && manifest.error() != io::VfsError::NotFound) {
-        std::cerr << "headless: failed to read pack.toml: " << io::VfsErrorName(manifest.error()) << '\n';
-        return false;
-    }
-    if (!manifest || manifest->empty()) {
-        std::cerr << "headless: missing or empty pack.toml in " << pack_dir << '\n';
-        return false;
-    }
-    const auto parsed = modding::PackPlanner::ParseManifestToml(*manifest);
-    if (!parsed) {
-        std::cerr << "headless: failed to parse pack.toml: " << parsed.error() << '\n';
-        return false;
-    }
-    pack_id = parsed->id;
-    pack_kind = PackKindName(parsed->kind);
-    return !pack_id.empty();
-}
-
 bool ApplyGameplayValueArg(int argc, char** argv, int& index, HostOptions& opts, Opt<int>& exit_code) {
     StrView value{};
     if (MatchValueArg(argc, argv, index, "--save-dir", value) || MatchValueArg(argc, argv, index, "--profile", value)) {
@@ -225,24 +190,6 @@ Opt<int> ParseHostOptions(int argc, char** argv, HostOptions& opts) {
         return 2;
     }
     return std::nullopt;
-}
-
-Opt<MountedPack> MountPackDirs(StrView pack_dir) {
-    const auto fs_path = core::PathFromUtf8(pack_dir);
-    std::error_code ec;
-    const bool is_dir = std::filesystem::is_directory(fs_path, ec);
-    const auto mount = is_dir ? platform::MakeDirectoryMount(fs_path) : platform::MakeZipMount(fs_path);
-    if (!mount) {
-        std::cerr << "headless: failed to mount pack: " << io::VfsErrorName(mount.error()) << '\n';
-        return std::nullopt;
-    }
-
-    MountedPack packed{};
-    if (!ParsePackManifest(**mount, pack_dir, packed.pack_id, packed.pack_kind)) {
-        return std::nullopt;
-    }
-    packed.mount = *mount;
-    return packed;
 }
 
 bool LoadModScripts(const io::Mount& mount, const Str& pack_id, usize max_script_bytes,

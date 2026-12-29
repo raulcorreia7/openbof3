@@ -9,33 +9,31 @@
 #include <engine/core/vfs/async_vfs.hpp>
 #include <engine/core/vfs/packages.hpp>
 #include <engine/core/vfs/vfs.hpp>
+#include <engine/modding/pack/pack.hpp>
 #include <engine/modding/semantic_vfs.hpp>
 
-#include <compare>
 #include <memory>
 #include <vector>
 
 namespace modding {
 
 using core::Expected;
+using core::FormatSemVer;
 using core::i32;
 using core::Opt;
+using core::ParseSemVer;
+using core::SemVer;
 using core::Span;
 using core::Str;
 using core::StrView;
 using core::u32;
 using core::u8;
 using core::usize;
+using sdk::PackKind;
+using sdk::PackPlan;
+using sdk::PlannedPack;
 
 inline constexpr i32 kDefaultMountPriorityStep = 10;
-
-struct SemVer {
-    u32 major = 0;
-    u32 minor = 0;
-    u32 patch = 0;
-
-    [[nodiscard]] constexpr auto operator<=>(const SemVer&) const noexcept = default;
-};
 
 enum class SemVerOp : u8 {
     Exact = 0, // =
@@ -61,16 +59,7 @@ struct SemVerRange {
     [[nodiscard]] bool Satisfies(SemVer candidate) const noexcept;
 };
 
-[[nodiscard]] Expected<SemVer, Str> ParseSemVer(StrView text);
-[[nodiscard]] Str FormatSemVer(SemVer ver);
 [[nodiscard]] Expected<SemVerRange, Str> ParseSemVerRange(StrView text);
-
-enum class PackKind : u8 {
-    Base = 0,
-    Dlc,
-    Mod,
-    TotalConversion,
-};
 
 enum class DependencyKind : u8 {
     Required = 0,
@@ -116,19 +105,6 @@ struct PackProblem {
     Str pack_id;
     Str other_id;
     Str detail;
-};
-
-struct PlannedPack {
-    Str id;
-    PackKind kind = PackKind::Mod;
-    u32 priority_level = 0;
-
-    [[nodiscard]] auto operator<=>(const PlannedPack&) const = default;
-};
-
-struct PackPlan {
-    std::vector<PlannedPack> order;
-    std::vector<Str> replaced_ids;
 };
 
 struct PackMountInput {

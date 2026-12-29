@@ -215,9 +215,6 @@ public:
     [[nodiscard]] Expected<SemanticResolution, SemanticError> Resolve(SemanticNamespace ns, StrView logical_id,
                                                                       MovieResolveOptions movie_opts = {}) const;
 
-    [[nodiscard]] Expected<std::unique_ptr<io::ByteSource>, SemanticError> OpenPrimary(const SemanticResolution& res,
-                                                                                       usize max_bytes = 0u) const;
-
     [[nodiscard]] Expected<std::vector<byte>, SemanticError> ReadPrimary(const SemanticResolution& res,
                                                                          usize max_bytes = 0u) const;
 
@@ -242,11 +239,6 @@ struct VfsSemanticHit {
 
 [[nodiscard]] Expected<VfsSemanticHit, SemanticError>
 ResolveSemanticPath(const io::Vfs& vfs, SemanticNamespace ns, StrView logical_id, MovieResolveOptions movie_opts = {});
-
-[[nodiscard]] Expected<std::vector<byte>, SemanticError> ReadConfinedVfsSibling(const io::Vfs& vfs,
-                                                                                io::Vfs::mount_id owner_mount,
-                                                                                StrView parent_virtual_path,
-                                                                                StrView sibling_ref, usize max_bytes);
 
 // Concrete semantic loaders and bounded parsers across the 11 namespaces.
 struct DecodedTextureAsset {
@@ -341,10 +333,6 @@ struct MaterialAsset {
     MaterialAlphaMode alpha_mode = MaterialAlphaMode::Opaque;
     bool from_manifest = false;
 };
-
-[[nodiscard]] constexpr MaterialAsset MakeFlatFallbackMaterial() noexcept {
-    return MaterialAsset{};
-}
 
 [[nodiscard]] Expected<MaterialAsset, SemanticError> ParseMaterialToml(StrView toml_text);
 [[nodiscard]] Expected<MaterialAsset, SemanticError> LoadSemanticMaterial(const SemanticVfs& vfs, StrView logical_id);

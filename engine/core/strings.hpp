@@ -218,6 +218,58 @@ static_assert(!std::is_polymorphic_v<StringInterner>, "StringInterner must remai
     return true;
 }
 
+inline constexpr usize kSha256HexLength = 64u;
+
+[[nodiscard]] constexpr bool IsSha256Hex(StrView text) noexcept {
+    if (text.size() != kSha256HexLength) return false;
+    for (const c8 ch : text) {
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+    }
+    return true;
+}
+
+struct SemVer {
+    u32 major = 0u;
+    u32 minor = 0u;
+    u32 patch = 0u;
+
+    [[nodiscard]] constexpr auto operator<=>(const SemVer&) const noexcept = default;
+};
+
+[[nodiscard]] inline Expected<SemVer, Str> ParseSemVer(StrView text) {
+    text = TrimAscii(text);
+    const usize d1 = text.find('.');
+    if (d1 == StrView::npos) return std::unexpected(Str{"semver requires major.minor[.patch]"});
+    const usize d2 = text.find('.', d1 + 1u);
+    if (d2 != StrView::npos && text.find('.', d2 + 1u) != StrView::npos) {
+        return std::unexpected(Str{"semver requires major.minor[.patch]"});
+    }
+    auto parse_part = [](StrView part) -> Expected<u32, Str> {
+        if (part.empty()) return std::unexpected(Str{"empty version component"});
+        u32 val = 0u;
+        const auto* end = part.data() + part.size();
+        const auto [ptr, ec] = std::from_chars(part.data(), end, val);
+        if (ec != std::errc{} || ptr != end) return std::unexpected(Str{"invalid integer in semver"});
+        return val;
+    };
+    auto maj = parse_part(text.substr(0u, d1));
+    if (!maj) return std::unexpected(std::move(maj.error()));
+    if (d2 == StrView::npos) {
+        auto min = parse_part(text.substr(d1 + 1u));
+        if (!min) return std::unexpected(std::move(min.error()));
+        return SemVer{*maj, *min, 0u};
+    }
+    auto min = parse_part(text.substr(d1 + 1u, d2 - d1 - 1u));
+    if (!min) return std::unexpected(std::move(min.error()));
+    auto pat = parse_part(text.substr(d2 + 1u));
+    if (!pat) return std::unexpected(std::move(pat.error()));
+    return SemVer{*maj, *min, *pat};
+}
+
+[[nodiscard]] inline Str FormatSemVer(SemVer ver) {
+    return std::to_string(ver.major) + "." + std::to_string(ver.minor) + "." + std::to_string(ver.patch);
+}
+
 template <std::integral T>
     requires(!std::same_as<std::remove_cv_t<T>, bool>)
 inline void AppendInt(Str& out, T value, int base = 10) {

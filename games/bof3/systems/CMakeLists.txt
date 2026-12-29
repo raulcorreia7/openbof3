@@ -40,7 +40,6 @@ add_library(bof3_systems STATIC
 	field/fishing_catalog.cpp
 	field/fishing_controller.cpp
 	field/inn_controller.cpp
-	field/menu_overlay_helpers.cpp
 	field/personal_action_entity.cpp
 	field/shop_controller.cpp
 	world/region_registry.cpp
@@ -91,7 +90,6 @@ target_sources(bof3_systems PUBLIC
 		field/controller.hpp
 		field/fishing_controller.hpp
 		field/inn_controller.hpp
-		field/menu_overlay_helpers.hpp
 		field/personal_action_entity.hpp
 		field/shop_controller.hpp
 		world/map_controller.hpp

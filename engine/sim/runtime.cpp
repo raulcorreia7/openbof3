@@ -1,5 +1,5 @@
 #include <engine/core/bytes.hpp>
-#include <engine/sim/events.hpp>
+#include <engine/sim/event_bus.hpp>
 #include <engine/sim/identity.hpp>
 #include <engine/sim/input_frame.hpp>
 #include <engine/sim/physics.hpp>

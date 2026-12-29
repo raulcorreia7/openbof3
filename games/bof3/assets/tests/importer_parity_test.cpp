@@ -987,38 +987,6 @@ void CheckExtendedPartyEquipmentAndAdapters(DiscCueReader& disc) {
     CHECK(find_item(3u, 23u).flags != 0u);
     CHECK(find_item(3u, 25u).flags != 0u);
     CHECK(find_item(3u, 26u).flags != 0u);
-
-    core::FormatRegistry reg;
-    RegisterRetailFormatAdapters(reg);
-    const std::vector<byte> bad{byte{0xFF}, byte{0xFF}, byte{0x00}, byte{0x01}};
-    CHECK_FALSE(reg.Decode(kFormatBof3Sprite, {}).has_value());
-    CHECK_FALSE(reg.Decode(kFormatBof3Sprite, bad).has_value());
-    CHECK_FALSE(reg.Decode(kFormatBof3Table, {}).has_value());
-    CHECK_FALSE(reg.Decode(kFormatBof3Table, bad).has_value());
-    CHECK_FALSE(reg.Decode(kFormatBof3Text, {}).has_value());
-    CHECK_FALSE(reg.Decode(kFormatBof3Text, std::vector<byte>{byte{0x05}}).has_value());
-    const auto drg = reg.Decode(kFormatBof3Sprite, Entry(ReadArchive(disc, "bin/bplchar/drg00_00.emi"),
-                                                         bof3::assets::formats::kUsaAddresses.sprites[0]));
-    REQUIRE(drg.has_value());
-    CHECK(std::static_pointer_cast<const bof3::assets::formats::SpriteData>(drg->custom)->Sections().size() == 1u);
-    const auto packed = reg.Decode(kFormatBof3Sprite, Entry(ReadArchive(disc, "bin/bplchar/bpld012.emi"),
-                                                            bof3::assets::formats::kUsaAddresses.sprite_magic, 1));
-    REQUIRE(packed.has_value());
-    CHECK(std::static_pointer_cast<const bof3::assets::formats::PackedSprite>(packed->custom)
-              ->Sprite()
-              .Sections()
-              .size() == 3u);
-    const auto tbl = reg.Decode(
-        kFormatBof3Table, Entry(ReadArchive(disc, "bin/etc/game.emi"), bof3::assets::formats::kUsaAddresses.game));
-    REQUIRE(tbl.has_value());
-    CHECK(std::static_pointer_cast<const bof3::assets::formats::AbilityTable>(tbl->custom)->rows.size() == 228u);
-    const auto msg = reg.Decode(kFormatBof3Text, Entry(ReadArchive(disc, "bin/world00/area000.emi"),
-                                                       bof3::assets::formats::kUsaAddresses.messages));
-    REQUIRE(msg.has_value());
-    CHECK_FALSE(std::static_pointer_cast<const bof3::assets::formats::MessageTable>(msg->custom)->messages.empty());
-    const auto txt = reg.Decode(kFormatBof3Text, std::vector<byte>{byte{'R'}, byte{'y'}, byte{'u'}, byte{0x00}});
-    REQUIRE(txt.has_value());
-    CHECK(std::static_pointer_cast<const sdk::l10n::GameText>(txt->custom)->tokens.size() == 4u);
 }
 
 void CheckAudioAndEmiFirstWords(const char* source, DiscCueReader& disc) {
@@ -1034,13 +1002,6 @@ void CheckAudioAndEmiFirstWords(const char* source, DiscCueReader& disc) {
         else
             CHECK(std::ranges::any_of(clips[i].pcm_interleaved, [](f32 v) { return std::abs(v) > 0.01f; }));
     }
-    SpuSynthState spu{&clips.front()};
-    client::SoundWorld audio;
-    REQUIRE(audio.AttachSynthNode(MakeSpuSynthNode(&spu)));
-    std::vector<f32> mixed(4096 * 2);
-    audio.RenderAudioFrames(mixed.data(), 4096, 2);
-    CHECK(audio.AudibleFrames() > 3000);
-    CHECK(audio.XrunCount() == 0);
 
     std::vector<DiscFileEntry> archives;
     for (const auto& f : disc.ListFiles(""))
@@ -1076,39 +1037,7 @@ void CheckAudioAndEmiFirstWords(const char* source, DiscCueReader& disc) {
 
 } // namespace
 
-TEST_CASE("retail_adapter: registration, SPU synth hook, memory card import, and negative ABI") {
-    core::FormatRegistry registry;
-    RegisterRetailFormatAdapters(registry);
-    for (StrID fmt :
-         {kFormatBof3Emi, kFormatBof3AreaMap, kFormatBof3Cells, kFormatBof3Texture, kFormatBof3Sprite, kFormatBof3Table,
-          kFormatBof3Text, kFormatBof3Script, kFormatBof3Vab, kFormatBof3Sep, kFormatBof3Xa})
-        REQUIRE(registry.HasAdapter(fmt));
-
-    const core::AudioClip clip{48000, 2, std::vector<f32>(512 * 2, 0.5f)};
-    SpuSynthState spu{&clip, 0.5f};
-    client::SoundWorld audio(48000, 2, 16, 512);
-    REQUIRE(audio.AttachSynthNode(MakeSpuSynthNode(&spu)));
-    std::vector<f32> out(512u * 2u, 0.0f);
-    audio.RenderAudioFrames(out.data(), 512, 2);
-    REQUIRE(spu.rendered_frames == 512);
-    REQUIRE(audio.XrunCount() == 0u);
-    CHECK(*std::ranges::max_element(out) == 0.25f);
-    audio.RenderAudioFrames(out.data(), 512, 2);
-    CHECK(audio.AudibleFrames() == 512);
-
-    Ps1MemoryCardImport expected{"cedar_woods", 12345, 14u, 240, 48, {{101u, 12}, {205u, 3}}};
-    auto raw = EncodeSyntheticPs1McBlock(expected);
-    const auto imported = ImportPs1MemoryCardBlock(raw);
-    REQUIRE(imported.has_value());
-    CHECK(imported->area_id == expected.area_id);
-    CHECK(imported->zenny == expected.zenny);
-    CHECK(imported->hero_level == expected.hero_level);
-    CHECK(imported->hero_hp == expected.hero_hp);
-    CHECK(imported->hero_pwr == expected.hero_pwr);
-    CHECK(imported->inventory_items == expected.inventory_items);
-    raw[100] ^= byte{0xFFu};
-    CHECK_FALSE(ImportPs1MemoryCardBlock(raw).has_value());
-
+TEST_CASE("retail_adapter: negative ABI and invalid disc sources") {
     std::vector<FieldMap> areas(1);
     areas.front().area_id = "previous";
     Str err;
@@ -1142,26 +1071,6 @@ TEST_CASE("retail_adapter: disc streaming, inventory, consumer families, and C11
     REQUIRE(disc.Open(source).has_value());
     const auto emis = disc.ListFiles(".emi");
     REQUIRE(emis.size() >= 800);
-
-    core::JobSystem jobs(2);
-    const fixtures::TemporaryDirectory temp;
-    const auto cache_dir = temp.Path() / "cache";
-    usize cooked = 0;
-    Str first_area;
-    for (const auto& entry : emis) {
-        if (!entry.path.contains("area")) continue;
-        auto res = StreamAndCookAreaAsync(disc, entry.path, jobs, cache_dir.string());
-        if (res && res->has_area_map && res->map_width > 0 && res->map_height > 0 && res->tile_count > 0) {
-            if (first_area.empty()) first_area = entry.path;
-            if (++cooked >= 3) break;
-        }
-    }
-    REQUIRE(cooked >= 3);
-    const auto cached = StreamAndCookAreaAsync(disc, first_area, jobs, cache_dir.string());
-    REQUIRE(cached.has_value());
-    CHECK(cached->from_disk_cache);
-    CHECK(cached->has_area_map);
-    CHECK_FALSE(StreamAndCookAreaAsync(disc, "bin/world00/area999.emi", jobs, cache_dir.string()).has_value());
 
     CheckConsumerFamilies(disc);
     CheckMalformedPayloadsAndMediaBounds(source);

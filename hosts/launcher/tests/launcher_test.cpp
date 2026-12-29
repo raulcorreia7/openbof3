@@ -1,5 +1,6 @@
+#include <engine/platform/process.hpp>
+
 #include "config.hpp"
-#include "process.hpp"
 
 #include <algorithm>
 #include <doctest/doctest.h>
@@ -102,19 +103,19 @@ TEST_CASE("launcher: CLI flags override config and BuildClientArgs emits clean a
 }
 
 TEST_CASE("launcher: Win32 CreateProcessW argument quoting escapes spaces, quotes, and backslashes") {
-    CHECK(launcher::QuoteWindowsArg("plain") == "plain");
-    CHECK(launcher::QuoteWindowsArg("") == "\"\"");
-    CHECK(launcher::QuoteWindowsArg("C:\\Program Files\\EngineClient\\client.exe") ==
+    CHECK(platform::os::QuoteWindowsArg("plain") == "plain");
+    CHECK(platform::os::QuoteWindowsArg("") == "\"\"");
+    CHECK(platform::os::QuoteWindowsArg("C:\\Program Files\\EngineClient\\client.exe") ==
           "\"C:\\Program Files\\EngineClient\\client.exe\"");
-    CHECK(launcher::QuoteWindowsArg("C:\\my dir\\") == "\"C:\\my dir\\\\\"");
-    CHECK(launcher::QuoteWindowsArg("say \"hi\"") == "\"say \\\"hi\\\"\"");
-    CHECK(launcher::QuoteWindowsArg("a\\\"b") == "\"a\\\\\\\"b\"");
-    CHECK(launcher::QuoteWindowsArg("tab\there") == "\"tab\there\"");
+    CHECK(platform::os::QuoteWindowsArg("C:\\my dir\\") == "\"C:\\my dir\\\\\"");
+    CHECK(platform::os::QuoteWindowsArg("say \"hi\"") == "\"say \\\"hi\\\"\"");
+    CHECK(platform::os::QuoteWindowsArg("a\\\"b") == "\"a\\\\\\\"b\"");
+    CHECK(platform::os::QuoteWindowsArg("tab\there") == "\"tab\there\"");
 
     const std::vector<core::Str> cmd = {
         R"(C:\My Games\engine_client.exe)", "--disc", R"(D:\Game Discs\Alpha\)", "--widescreen", "on",
     };
-    CHECK(launcher::BuildWindowsCommandLine(cmd) ==
+    CHECK(platform::os::BuildWindowsCommandLine(cmd) ==
           R"("C:\My Games\engine_client.exe" --disc "D:\Game Discs\Alpha\\" --widescreen on)");
 }
 

@@ -6,13 +6,9 @@
 #include <bof3/assets/formats/cues.hpp>
 #include <bof3/assets/formats/emi.hpp>
 #include <bof3/assets/formats/encounters.hpp>
-#include <bof3/assets/formats/font.hpp>
-#include <bof3/assets/formats/localization_registry.hpp>
 #include <bof3/assets/formats/memcard.hpp>
-#include <bof3/assets/formats/memcard_save_bridge.hpp>
 #include <bof3/assets/formats/messages.hpp>
 #include <bof3/assets/formats/module.hpp>
-#include <bof3/assets/formats/mounted.hpp>
 #include <bof3/assets/formats/packed_sprite.hpp>
 #include <bof3/assets/formats/records.hpp>
 #include <bof3/assets/formats/registry.hpp>
@@ -28,6 +24,7 @@
 #include <content/localization/text.hpp>
 #include <engine/core/bytes.hpp>
 #include <engine/core/scalars.hpp>
+#include <engine/core/vfs/vfs.hpp>
 #include <engine/platform/fs/directory_mount.hpp>
 
 #include <algorithm>
@@ -76,6 +73,17 @@ void Reject(Operation operation, std::string_view needle = {}) {
         return;
     }
     throw std::runtime_error("accepted malformed input");
+}
+
+std::expected<std::vector<byte>, io::VfsError> ReadAsset(const io::Vfs& files, std::string_view path, usize limit) {
+    auto source = files.Open(path);
+    if (!source) return std::unexpected(source.error());
+    const auto size = (*source)->size();
+    std::vector<byte> bytes;
+    if (size > limit || size > bytes.max_size()) return std::unexpected(io::VfsError::TooLarge);
+    bytes.resize(static_cast<usize>(size));
+    if (!io::ReadExact(**source, 0, bytes)) return std::unexpected(io::VfsError::Io);
+    return bytes;
 }
 
 struct Disc {
@@ -235,12 +243,6 @@ std::vector<u8> DecodeSheet(const std::vector<byte>& body, u16 width_words, u16 
     return DecodeSpriteSheet(SpriteSheet{width_words, height, storage, body});
 }
 
-std::vector<byte> PatternBytes(usize n, u8 seed) {
-    std::vector<byte> out(n);
-    for (usize i = 0; i < n; ++i) out[i] = static_cast<byte>((usize{seed} + (i * 13U)) & 0xFFU);
-    return out;
-}
-
 void CheckMemcardCorruption(std::vector<byte>& card, std::span<const byte> payload) {
     auto bad = card;
     bad[0] = byte{'X'};
@@ -273,40 +275,6 @@ void CheckMemcardCorruption(std::vector<byte>& card, std::span<const byte> paylo
     CHECK_THROWS_AS(WriteMemcardSlot(card, 1U, ""), std::invalid_argument);
     CHECK_THROWS_AS(WriteMemcardSlot(card, 1U, "123456789012345678901"), std::invalid_argument);
     CHECK_THROWS_AS(WriteMemcardSlot(card, 1U, "BASLUS-00422TEST", payload.first(16U)), std::invalid_argument);
-}
-
-void CheckMemcardBridge(const std::vector<byte>& card, const std::vector<byte>& expected_b,
-                        const std::vector<byte>& expected_c) {
-    auto imported = ImportMemcardToArchive(card, "retro-profile");
-    REQUIRE(imported.has_value());
-    CHECK(imported->schema_version == io::kSaveArchiveSchemaVersion);
-    REQUIRE(imported->slots.size() == 2U);
-    imported->slots[0].UpsertSection({.kind = io::SectionKind::ModData,
-                                      .schema_version = 1U,
-                                      .namespace_id = "mod.extra",
-                                      .data = PatternBytes(16U, 99U)});
-
-    const auto archive_bytes = io::EncodeSaveArchive(*imported);
-    REQUIRE(archive_bytes.has_value());
-    const auto redecoded = io::DecodeSaveArchive(*archive_bytes);
-    REQUIRE(redecoded.has_value());
-
-    const auto exported_card = ExportArchiveToMemcard(*redecoded);
-    REQUIRE(exported_card.has_value());
-    CHECK(ValidateMemcard(*exported_card));
-    const auto reimported = ImportMemcardToArchive(*exported_card);
-    REQUIRE(reimported.has_value());
-    REQUIRE(reimported->slots.size() == 2U);
-    CHECK(reimported->FindSlot("BASLUS-00422B")->payload == expected_b);
-    CHECK(reimported->FindSlot("BASLUS-00422C")->payload == expected_c);
-
-    io::SaveArchive big;
-    for (u32 i = 0; i < 16U; ++i)
-        big.slots.push_back({.id = "s" + std::to_string(i),
-                             .title = "S",
-                             .payload = PatternBytes(64U, static_cast<u8>(i)),
-                             .sections = {}});
-    CHECK_FALSE(ExportArchiveToMemcard(big).has_value());
 }
 
 void CheckDecodedSpriteSheets() {
@@ -930,21 +898,7 @@ TEST_CASE("bof3_retail_audio_formats") {
     Reject([&] { ValidateVabBodyBytes(audio); });
 }
 
-TEST_CASE("bof3_retail_font_messages_module_and_resources") {
-    std::vector<byte> font(32768);
-    font[2048] = byte{0xd3};
-    auto sheet = ParseFont(font);
-    Require(sheet.indices[128] == 3 && sheet.indices[129] == 13 && EncodeFont(sheet) == font, "font tile order");
-    auto indices = sheet.indices;
-    indices[0] = 16;
-    Reject([&] { EncodeFont({indices}); });
-    Reject([&] { ParseFont(std::span(font).first(32767)); });
-    Require(LookupGlyphCell(Face::Message, 0x12).x == 16 && LookupGlyphCell(Face::Message, 0x4f).y == 84 &&
-                LookupGlyphCell(Face::Small, 0x4f).y == 128 && LookupGlyphCell(Face::Ascii, 0x41).y == 8 &&
-                LookupGlyphCell(Face::Digits, 0x39).x == 248,
-            "glyph coordinates");
-    Reject([] { LookupGlyphCell(Face::Digits, 0x3a); });
-
+TEST_CASE("bof3_retail_messages_module_and_resources") {
     std::vector msg{byte{8},  byte{}, byte{10},   byte{}, byte{8},   byte{},
                     byte{11}, byte{}, byte{0x41}, byte{}, byte{0xef}};
     auto mtable = ParseMessages(msg);
@@ -1013,42 +967,11 @@ TEST_CASE("bof3_retail_memcard") {
     CHECK(cleared.data[0] == byte{0});
     CHECK(cleared.data[kMemcardBlockSize - 1U] == byte{0});
     CheckMemcardCorruption(card, payload);
-}
 
-TEST_CASE("bof3_retail_memcard_multiblock_and_bridge") {
     CHECK(DetectMemcardImageFormat("slot1.mcr") == MemCardImageFormat::Mcr);
     CHECK(DetectMemcardImageFormat("CARD.MCD") == MemCardImageFormat::Mcd);
     CHECK(DetectMemcardImageFormat("game.Srm") == MemCardImageFormat::Srm);
     CHECK(DetectMemcardImageFormat("save.bin") == MemCardImageFormat::Unknown);
-
-    auto card = MakeBlankMemcard();
-    const auto save_a = PatternBytes(kMemcardBlockSize, 1U);
-    const auto save_b = PatternBytes(kMemcardBlockSize * 2U + 123U, 7U);
-    CHECK(WriteMemcardSave(card, "BASLUS-00422A", save_a, 1U) == 1U);
-    const u32 slot_b = WriteMemcardSave(card, "BASLUS-00422B", save_b);
-    CHECK(slot_b == 2U);
-    CHECK(ValidateMemcard(card));
-    const auto loaded_b = ReadMemcardSave(card, slot_b);
-    CHECK(loaded_b.blocks.size() == 3U);
-    CHECK(loaded_b.data.size() == kMemcardBlockSize * 3U);
-    CHECK(std::equal(save_b.begin(), save_b.end(), loaded_b.data.begin()));
-
-    DeleteMemcardSave(card, 1U);
-    CHECK(ValidateMemcard(card));
-    const auto save_c = PatternBytes(kMemcardBlockSize + 50U, 19U);
-    CHECK(WriteMemcardSave(card, "BASLUS-00422C", save_c) == 1U);
-    CHECK(ValidateMemcard(card));
-    const auto loaded_c = ReadMemcardSave(card, 1U);
-    CHECK(loaded_c.blocks == std::vector<u32>{1U, 5U});
-    CHECK(std::equal(save_c.begin(), save_c.end(), loaded_c.data.begin()));
-
-    auto cyclic = card;
-    cyclic[kMemcardFrameSize + 8U] = byte{0x00};
-    cyclic[kMemcardFrameSize + 9U] = byte{0x00};
-    cyclic[kMemcardFrameSize + kMemcardFrameSize - 1U] = byte{MemcardFrameChecksum(
-        std::span<const byte, kMemcardFrameSize>(cyclic.data() + kMemcardFrameSize, kMemcardFrameSize))};
-    CHECK_THROWS_AS((void)ReadMemcardSave(cyclic, 1U), std::runtime_error);
-    CheckMemcardBridge(card, loaded_b.data, loaded_c.data);
 }
 
 TEST_CASE("bof3_retail_sprites_and_packed") {
@@ -1137,49 +1060,18 @@ TEST_CASE("bof3_retail_texture") {
     }
 }
 
-TEST_CASE("bof3_retail_mounted_and_registry") {
+TEST_CASE("bof3_retail_registry") {
     CheckRelocatedRegistry();
-    auto all = LocalizationFormats();
-    std::set<std::string_view> ids;
-    for (const auto& format : all) {
-        Require(ids.insert(format.id).second && !format.family.empty(), "duplicate or unnamed format");
-        Require(&FindFormat(format.id, "usa", 1, all) == &format, "wrong registry identity");
-    }
     Reject<std::invalid_argument>([] { FindFormat("emi", "unknown"); });
     Reject<std::invalid_argument>([] { FindFormat("tim", "usa", 2); });
     Reject<std::invalid_argument>([] { FindFormat("missing"); });
-    const auto& message = FindFormat("message", "usa", 1, all);
-    const auto& name = FindFormat("name", "usa", 1, all);
-    std::vector tbytes{byte{1}, byte{0}};
-    auto text = message.decode({tbytes});
-    Require(message.encode(text) == tbytes && name.encode(name.decode({tbytes})) == tbytes, "text");
-    Reject<std::invalid_argument>([&] { name.encode(text); });
-    Reject<std::invalid_argument>([&] { FindFormat("emi").encode(text); });
     const auto& tim_fmt = FindFormat("tim");
     auto image = EncodeTim({TimMode::Direct15, {}, {0, 0, 1, 1, {7}}});
     Require(tim_fmt.probe({image}) && tim_fmt.encode(tim_fmt.decode({image})) == image, "TIM");
+    std::vector tbytes{byte{1}, byte{0}};
     Reject([&] { tim_fmt.Validate({tbytes}); });
     Require(!ClassifyEntry({image, 99, 0}), "file signature selected an unknown EMI type");
     Require(ClassifyEntry({image, 3, 0}) == &FindFormat("vram-upload"), "TIM shadowed an upload");
-
-    io::Vfs files;
-    auto base = EncodeTim({TimMode::Direct15, {}, {0, 0, 1, 1, {12}}});
-    auto edit = EncodeTim({TimMode::Direct15, {}, {0, 0, 1, 1, {34}}});
-    files.Add(io::MakeMemoryMount({{"image.TIM", base}}).value());
-    auto snapshot = files;
-    auto overlay = files.Add(io::MakeMemoryMount({{"IMAGE.TIM;1", edit}}).value());
-    auto decoded = DecodeAsset(files, "image.tim", edit.size(), tim_fmt);
-    REQUIRE_MESSAGE((decoded && tim_fmt.encode(*decoded) == edit), "overlay priority");
-    REQUIRE_MESSAGE(ReadAsset(snapshot, "image.tim", base.size()).value() == base, "snapshot");
-    auto short_budget = ReadAsset(files, "image.tim", edit.size() - 1);
-    REQUIRE_MESSAGE((!short_budget && short_budget.error() == io::VfsError::TooLarge), "limit ignored");
-    auto missing = DecodeAsset(files, "absent", 32, tim_fmt);
-    REQUIRE_MESSAGE((!missing && missing.error() == io::VfsError::NotFound), "lost mount error");
-    REQUIRE_MESSAGE(files.Remove(overlay), "remove");
-    REQUIRE_MESSAGE(tim_fmt.encode(*decoded) == edit, "borrowed a removed overlay");
-    REQUIRE_MESSAGE(tim_fmt.encode(DecodeAsset(files, "image.tim", 100, tim_fmt).value()) == base, "restore");
-    files.Add(io::MakeMemoryMount({{"image.tim", {byte{1}}}}).value());
-    Reject([&] { [[maybe_unused]] const auto ignored = DecodeAsset(files, "image.tim", 100, tim_fmt); });
 }
 
 TEST_CASE("bof3_retail_str_and_xa") {
@@ -1269,7 +1161,6 @@ TEST_CASE("bof3_retail_disc_corpus" * doctest::skip(DiscDirectory() == nullptr))
     Require(cues == 8608, "cue coverage");
     Entries<EncounterBlock>(bin, "area-encounters", 200,
                             [](const EncounterBlock& b) { Require(b.tail.empty(), "unexpected encounter suffix"); });
-    Entries<FontSheet>(bin, "font", 2, [](const FontSheet&) {}, LocalizationFormats());
     Entries<MessageTable>(bin, "area-message", 200, [&](const MessageTable& t) {
         for (const auto& m : t.messages) {
             Require(sdk::l10n::EncodeText(sdk::l10n::DecodeText(sdk::l10n::TextEncoding::Message, m)) == m,

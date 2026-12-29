@@ -11,14 +11,12 @@ if(ENGINE_BUILD_CLIENT AND ENABLE_SLANG)
 	)
 endif()
 
-# Both null-backend archives share one compilation of null/*.cpp.
+# Both null-backend archives share one compilation of the software RHI + null hooks.
 engine_library(engine_rhi_null_objects
 	TYPE OBJECT
 	SOURCES
+		common/software_device.cpp
 		null/device.cpp
-		null/resources.cpp
-		null/pipelines.cpp
-		null/commands.cpp
 	PRIVATE_LIBS
 		engine::core
 		engine::primitives
@@ -64,10 +62,8 @@ elseif(ENGINE_RHI_BACKEND STREQUAL "webgl2")
 		message(FATAL_ERROR "engine_rhi: ENGINE_RHI_BACKEND='webgl2' requires Emscripten.")
 	endif()
 	target_sources(engine_rhi PRIVATE
+		common/software_device.cpp
 		webgl2/device.cpp
-		webgl2/resources.cpp
-		webgl2/pipelines.cpp
-		webgl2/commands.cpp
 	)
 else()
 	message(FATAL_ERROR "engine_rhi: unsupported ENGINE_RHI_BACKEND='${ENGINE_RHI_BACKEND}'. Supported: null, sdl_gpu, webgl2.")

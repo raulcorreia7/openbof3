@@ -1,11 +1,5 @@
 import color_space;
 
-struct FragmentInput
-{
-    [[vk::location(0)]] float2 vUv : LOCATION0;
-    float4 fragCoord : SV_Position;
-};
-
 [[vk::binding(0, 2)]] Sampler2D field;
 [[vk::binding(1, 2)]] Sampler2D farther;
 

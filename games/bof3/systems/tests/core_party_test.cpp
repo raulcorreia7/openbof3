@@ -507,43 +507,6 @@ TEST_CASE("DragonCatalog hydrates from CatalogView and resolves all 18 genes and
     CHECK(roster.Find(ryu)->base.power == 50);
 }
 
-TEST_CASE("story::CopyString never overflows destination buffer and setup script loops respect step fuel") {
-    std::array<u8, 6> src{'H', 'e', 'l', 'l', 'o', 0u};
-    std::array<u8, 6> dst{};
-    dst.fill(0xAAu);
-
-    // limit = 4 means dst[0..3] capacity: copies 3 chars + NUL at dst[3], sentinel dst[4] untouched.
-    bof3::story::CopyString(dst.data(), src.data(), 4);
-    CHECK(dst[0] == 'H');
-    CHECK(dst[1] == 'e');
-    CHECK(dst[2] == 'l');
-    CHECK(dst[3] == 0u);
-    CHECK(dst[4] == 0xAAu);
-
-    // limit <= 0 or null pointers are safe no-ops.
-    dst.fill(0xBBu);
-    bof3::story::CopyString(dst.data(), src.data(), 0);
-    CHECK(dst[0] == 0xBBu);
-    bof3::story::CopyString(dst.data(), src.data(), -5);
-    CHECK(dst[0] == 0xBBu);
-    bof3::story::CopyString(nullptr, src.data(), 4);
-
-    // Malformed setup scripts (unknown control opcode 0xF2, StreamEnd 0xFF, zero-length opcode) terminate cleanly.
-    constexpr std::array<u8, 16> kZeroLens{};
-    std::array<u8, 8> malformed_if{0xF0u, 0x01u, 0x02u, 0xF2u, 0x00u, 0x00u, 0x00u, 0x00u};
-    CHECK(bof3::story::SkipSetupIf(malformed_if.data(), kZeroLens) == malformed_if.data() + 3u);
-
-    std::array<u8, 8> malformed_chain{0xF4u, 0x01u, 0xFFu, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
-    CHECK(bof3::story::SkipSetupIfChain(malformed_chain.data(), kZeroLens) == malformed_chain.data() + 2u);
-
-    std::array<u8, 8> zero_len_body{0x10u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u};
-    CHECK(bof3::story::SkipSetupChainBody(zero_len_body.data(), kZeroLens) == zero_len_body.data());
-
-    // Non-advancing RunSetupChainBody callback terminates cleanly instead of infinite-looping.
-    auto stall_cb = [](u8* p) -> u8* { return p; };
-    CHECK(bof3::story::RunSetupChainBody(zero_len_body.data(), stall_cb, stall_cb) == zero_len_body.data());
-}
-
 TEST_CASE("BattleSelection bounds party slots below kPartySlots and never aliases into enemy array") {
     BattleSelection sel{};
     // 4-member party where slot 3 is KO'd, while enemy 0 is alive and fast.

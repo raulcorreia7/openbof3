@@ -500,11 +500,6 @@ bool ParseScalingConfigTOML(std::string_view toml_text, const ScalingConfig& bas
     return true;
 }
 
-bool ValidateScalingConfigTOML(std::string_view toml_text, std::string* error_out) {
-    ParsedScalingBundle parsed{};
-    return ParseScalingConfigTOML(toml_text, DefaultScalingConfig(), parsed, error_out);
-}
-
 void ApplyParsedScalingBundle(const ParsedScalingBundle& bundle, bool reset_enemy_overrides) noexcept {
     SetActiveScalingConfig(bundle.config);
     if (reset_enemy_overrides) {

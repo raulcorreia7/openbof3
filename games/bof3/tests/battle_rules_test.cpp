@@ -6,22 +6,15 @@
 #include <bof3/extras/dev_room.hpp>
 #include <bof3/extras/gameplay_fixes.hpp>
 #include <bof3/extras/scaling_runtime.hpp>
-#include <bof3/systems/battle/attack_command.hpp>
 #include <bof3/systems/battle/battle_roster.hpp>
 #include <bof3/systems/battle/bmagic_rules.hpp>
 #include <bof3/systems/battle/boss_rules.hpp>
 #include <bof3/systems/battle/combat_formulas.hpp>
 #include <bof3/systems/battle/combat_resolver.hpp>
-#include <bof3/systems/battle/command_grid_icon.hpp>
 #include <bof3/systems/battle/damage.hpp>
 #include <bof3/systems/battle/damage_numbers_policy.hpp>
-#include <bof3/systems/battle/effect_slots.hpp>
 #include <bof3/systems/battle/encounter_pacing.hpp>
-#include <bof3/systems/battle/enemy_initializer.hpp>
-#include <bof3/systems/battle/examine_command.hpp>
 #include <bof3/systems/battle/flow.hpp>
-#include <bof3/systems/battle/levelup_formats.hpp>
-#include <bof3/systems/battle/members.hpp>
 #include <bof3/systems/battle/party.hpp>
 #include <bof3/systems/battle/rewards.hpp>
 #include <bof3/systems/battle/round_end.hpp>
@@ -274,150 +267,6 @@ TEST_CASE("BattleFlow transitions form end, overlays, music reload, and KO write
 
     policy.form_effect = nullptr;
     CHECK_FALSE(policy.Valid());
-}
-
-// --- Battle members (migrated onto battle::BattleRoster + BattlerId + BattleParty oracle) ---
-
-struct BattleMembersFixture {
-    using Point = EncounterLayout::Point;
-    BattleFormation formation{};
-    std::vector<BattleMember> members;
-    bool formed{};
-
-    bool Begin(u32 encounter, Point origin, f64 spacing) noexcept {
-        members.clear();
-        formation = BattleFormation{encounter, spacing, origin.x, origin.y};
-        formed = true;
-        return true;
-    }
-    bool Position(Point offset, u32 direction, Point* output) const noexcept {
-        if (!formed) return false;
-        const auto at = BattleMemberRules::Locate(formation, offset, direction);
-        if (output) *output = at;
-        return true;
-    }
-    bool Append(u32 character, u32 slot, Point position) noexcept {
-        if (!formed) return false;
-        bool found = false;
-        u32 order = 0;
-        for (const auto& m : members) {
-            if (!found || m.order > order) {
-                order = m.order;
-                found = true;
-            }
-        }
-        members.push_back({character, slot, BattleMemberRules::NextOrder(found, order), position.x, position.y});
-        return true;
-    }
-    bool Erase(u32 character) noexcept {
-        usize chosen = members.size();
-        for (usize i = 0; i < members.size(); ++i) {
-            if (BattleMemberRules::Matches(members[i], character) &&
-                (chosen == members.size() || BattleMemberRules::Before(members[chosen], members[i]))) {
-                chosen = i;
-            }
-        }
-        if (chosen == members.size()) return false;
-        members.erase(members.begin() + static_cast<isize>(chosen));
-        return true;
-    }
-    bool Find(u32 character, BattleMember* out) const noexcept {
-        const BattleMember* best = nullptr;
-        for (const auto& m : members) {
-            if (BattleMemberRules::Matches(m, character) && (!best || BattleMemberRules::Before(m, *best))) best = &m;
-        }
-        if (!best || !out) return false;
-        *out = *best;
-        return true;
-    }
-    BattleMembers Bind() noexcept {
-        return {
-            this,
-            [](void* o, u32 e, Point pt, f64 sp) noexcept {
-                return static_cast<BattleMembersFixture*>(o)->Begin(e, pt, sp);
-            },
-            [](const void* o, Point off, u32 d, Point* out) noexcept {
-                return static_cast<const BattleMembersFixture*>(o)->Position(off, d, out);
-            },
-            [](void* o, u32 c, u32 s, Point pt) noexcept {
-                return static_cast<BattleMembersFixture*>(o)->Append(c, s, pt);
-            },
-            [](void* o, u32 c) noexcept { return static_cast<BattleMembersFixture*>(o)->Erase(c); },
-            [](const void* o, u32 c, BattleMember* out) noexcept {
-                return static_cast<const BattleMembersFixture*>(o)->Find(c, out);
-            },
-            [](const void* o, BattleFormation* out) noexcept {
-                const auto& self = *static_cast<const BattleMembersFixture*>(o);
-                if (!out || !self.formed) return false;
-                *out = self.formation;
-                return true;
-            },
-            [](const void* o) noexcept {
-                return static_cast<u32>(static_cast<const BattleMembersFixture*>(o)->members.size());
-            },
-            [](void* o) noexcept {
-                auto& self = *static_cast<BattleMembersFixture*>(o);
-                self.members.clear();
-                self.formation = {};
-                self.formed = false;
-            },
-            [](void* o) noexcept {
-                auto& self = *static_cast<BattleMembersFixture*>(o);
-                self.members.clear();
-                self.formation = {};
-                self.formed = false;
-            },
-        };
-    }
-};
-
-TEST_CASE("BattleMembers match BattleParty oracle across duplicate placements, clears, and seeds") {
-    BattleParty oracle{};
-    oracle.spacing = 1.5;
-    oracle.begin(7, {3.5, 5.0});
-
-    BattleMembersFixture fx{};
-    const auto bridge = fx.Bind();
-    REQUIRE(bridge.Valid());
-    REQUIRE(bridge.begin(7, {3.5, 5.0}, 1.5));
-
-    EncounterLayout::Point pos{};
-    REQUIRE(bridge.Place(4, 2, {1.0, -0.5}, 1, &pos));
-    const auto p0 = oracle.Place(4, 2, {1.0, -0.5}, 1);
-    CHECK(pos.x == p0.x);
-    CHECK(pos.y == p0.y);
-    REQUIRE(bridge.Place(7, 0, {0.5, 0.25}, 2, &pos));
-    REQUIRE(bridge.Place(4, 1, {-0.75, 0.5}, 3, &pos));
-    CHECK(bridge.Count() == 3u);
-
-    BattleMember earliest{};
-    REQUIRE(bridge.find(4, &earliest));
-    CHECK(earliest.slot == 2u);
-    CHECK(earliest.order == 0u);
-    REQUIRE(bridge.erase(4)); // removes latest appended entry (order 2)
-    CHECK(bridge.Count() == 2u);
-    REQUIRE(bridge.find(4, &earliest));
-    CHECK(earliest.slot == 2u);
-
-    bridge.clear();
-    CHECK(bridge.Count() == 0u);
-    BattleFormation form{};
-    CHECK_FALSE(bridge.Formation(&form));
-    CHECK_FALSE(bridge.Append(4, 1, {0.0, 0.0}));
-
-    ::core::Xoshiro256PlusPlus rng{42u};
-    REQUIRE(bridge.begin(9u, {2.0, -1.0}, 0.5));
-    oracle.spacing = 0.5;
-    oracle.begin(9u, {2.0, -1.0});
-    for (u32 i = 0; i < 8u; ++i) {
-        const EncounterLayout::Point off{static_cast<f64>(rng.Range(0, 16)) / 4.0 - 2.0,
-                                         static_cast<f64>(rng.Range(0, 16)) / 4.0 - 2.0};
-        const auto dir = static_cast<u32>(rng.Range(0, 7));
-        const auto expected = oracle.Place(512u + i, i, off, dir);
-        REQUIRE(bridge.Place(512u + i, i, off, dir, &pos));
-        CHECK(pos.x == expected.x);
-        CHECK(pos.y == expected.y);
-    }
 }
 
 TEST_CASE("BattleRoster tracks BattlerId lifecycle, team living filters, and dirty stats") {
@@ -689,7 +538,7 @@ TEST_CASE("DamageNumbers covers start layout, rise/bounce/end steps, labels, and
     CHECK(dn.rolling_advance(9) == 0);
 }
 
-TEST_CASE("BMagicRules covers slot alloc, fade timing, ring curves, Jolt release, and group heal") {
+TEST_CASE("BMagicRules covers slot alloc, fade timing, and zero-tick completion") {
     struct Slot {
         u8 flags{};
         u8 pad[11]{};
@@ -701,28 +550,11 @@ TEST_CASE("BMagicRules covers slot alloc, fade timing, ring curves, Jolt release
     CHECK(BMagicRules::AllocFreeSlot(&pool[0].flags, sizeof(Slot), pool.size()) == BMagicRules::kNoSlot);
 
     u8 count = 1u;
-    u8 mode = 1u;
-    CHECK(BMagicRules::StepCountdownAdvance(count, mode, BMagicRules::kPaletteFadeFrames));
-    CHECK(mode == 2u);
-    count = 1u;
-    CHECK(BMagicRules::StepPaletteFade(BMagicPaletteFadeDirection::Brighten, count, mode).delta == 1);
-    CHECK(BMagicRules::SparkleLaunchDelay(5u, 4u) == 6u);
-
-    const auto ebon = BMagicRules::RingSpec(BMagicRingSpell::Ebonfire);
-    u8 radius = 15u;
-    u8 shade = 15u;
-    u8 rmode = 1u;
-    CHECK(BMagicRules::StepRingExpand(radius, shade, rmode, ebon.expand_limit));
-    CHECK(rmode == 2u);
-
-    u8 arg = 1u;
-    u8 ptimer = 0u;
-    u8 timer = 9u;
-    u8 step = 0u;
-    CHECK(BMagicRules::StepCountdownPickRandom(arg, ptimer, timer, step, 0xABu));
-    CHECK(ptimer == 0x0Bu);
-    CHECK(BMagicRules::TargetBattlerId(true, 4u) == 7u);
-    CHECK(BMagicRules::GroupHealSpec(BMagicGroupHealSpell::Vitalize).fade_handler_id == 0x26u);
+    u8 mode = 2u;
+    const auto fade = BMagicRules::StepPaletteFade(BMagicPaletteFadeDirection::Brighten, count, mode);
+    CHECK(fade.delta == 1);
+    CHECK(fade.finished);
+    CHECK(mode == 3u);
     CHECK(BMagicRules::ShouldFinishOnZeroTick(0u, 0u));
 }
 
@@ -746,139 +578,6 @@ TEST_CASE("BossRules parameterizes simple bosses, mine collapse, and specialized
     CHECK(BossRules::EnemySpec(44u).own_mode);
     CHECK(BossRules::EvaluateEnding(30u, BossRules::kBattleResultVictory, 7u).script_var0 == 8u);
     CHECK(BossRules::EncounterSpec(38u).center_camera_on_enemy7);
-}
-
-struct DomainCmdState {
-    u8 ui_step{}, ui_mode{}, target{}, cmd_type{}, cmd_count{};
-    u32 dmg_flags{};
-    u16 pressed{};
-    i32 dismissed{};
-
-    bof3::core::battle::attack_command::Host Host() noexcept {
-        using namespace bof3::core::battle;
-        attack_command::Host h{};
-        h.user = this;
-        h.ui_step = [](void* u) { return static_cast<DomainCmdState*>(u)->ui_step; };
-        h.set_ui_step = [](void* u, u8 v) { static_cast<DomainCmdState*>(u)->ui_step = v; };
-        h.set_phase = [](void*, u8, u8) {};
-        h.set_selection_latch = [](void*, u8) {};
-        h.reset_repeat = [](void*) {};
-        h.target_next = [](void*, u8 v) { return v; };
-        h.target_prev = [](void*, u8 v) { return v; };
-        h.wrap_target = [](void*, i32 hi, i32 lo, i32 c) {
-            if (c > hi) return static_cast<u8>(lo);
-            if (c < lo) return static_cast<u8>(hi);
-            return static_cast<u8>(c);
-        };
-        h.current_target = [](void* u) { return static_cast<DomainCmdState*>(u)->target; };
-        h.set_target = [](void* u, u8 v) { static_cast<DomainCmdState*>(u)->target = v; };
-        h.set_command_type = [](void* u, u8 v) { static_cast<DomainCmdState*>(u)->cmd_type = v; };
-        h.set_damage_flag = [](void* u, u32 m) { static_cast<DomainCmdState*>(u)->dmg_flags |= m; };
-        h.set_action_name = [](void*, i32, i32) {};
-        h.set_message_mode = [](void*, u8) {};
-        h.dismiss_target_panels = [](void* u) { ++static_cast<DomainCmdState*>(u)->dismissed; };
-        h.increment_command_count = [](void* u) { ++static_cast<DomainCmdState*>(u)->cmd_count; };
-        h.enemy_count = [](void*) -> u8 { return 3u; };
-        h.pressed_buttons = [](void* u) { return static_cast<DomainCmdState*>(u)->pressed; };
-        h.confirm_mask = [](void*) -> u16 { return 0x0040u; };
-        h.cancel_mask = [](void*) -> u16 { return 0x0020u; };
-        h.repeated_buttons = [](void*, u16 m) { return m; };
-        h.play_se = [](void*, u32) {};
-        h.ui_mode = [](void* u) { return static_cast<DomainCmdState*>(u)->ui_mode; };
-        h.set_ui_mode = [](void* u, u8 v) { static_cast<DomainCmdState*>(u)->ui_mode = v; };
-        h.party_count = [](void*) -> u8 { return 3u; };
-        return h;
-    }
-};
-
-TEST_CASE("Domain battle helpers cover formats, icon, and effect slots") {
-    using namespace bof3::core::battle;
-    CHECK(std::strcmp(levelup_formats::kGainFormat.data(), "%d") == 0);
-    CHECK(levelup_formats::kDropFormat[0] == '*');
-
-    struct IconSt {
-        command_grid_icon::IconState icon{.header_mode = 2u, .arg_count = 1u, .timer = 3u};
-        i16 saved{};
-        u8 selected{};
-    } ist{};
-    command_grid_icon::Host icon_host{
-        &ist,
-        [](void* u) { return static_cast<IconSt*>(u)->icon; },
-        [](void* u, const command_grid_icon::IconState& s) { static_cast<IconSt*>(u)->icon = s; },
-        [](void*) -> i16 { return 4; },
-        [](void* u, i16 r) { static_cast<IconSt*>(u)->saved = r; },
-        [](void*, i32 r, u8 c) -> u8 { return (r == 5 && c == 3u) ? 9u : 0xFFu; },
-        [](void* u, u8 s) { static_cast<IconSt*>(u)->selected = s; },
-    };
-    command_grid_icon::StartIcon(icon_host);
-    CHECK(ist.icon.header_mode == 3u);
-    CHECK(ist.selected == 9u);
-
-    std::array<effect_slots::EffectSlot, effect_slots::kEffectSlotCount> slots{};
-    CHECK(effect_slots::AllocateSlot(slots, 2u, 7u) == 0u);
-    i32 dispatched = 0;
-    effect_slots::UpdateSlots(slots, [](void* u, usize, void*, u8) { ++(*static_cast<i32*>(u)); }, &dispatched);
-    CHECK(dispatched == 1);
-    effect_slots::ClearAllSlots(slots);
-    CHECK(slots[0].flags == 0u);
-}
-
-TEST_CASE("Domain battle helpers cover examine/attack commands and enemy initialization") {
-    using namespace bof3::core::battle;
-    DomainCmdState ex{};
-    auto eh = ex.Host();
-    examine_command::StartTarget(eh);
-    ex.pressed = examine_command::kPadRight;
-    examine_command::SelectTarget(eh);
-    examine_command::Confirm(eh);
-    CHECK(ex.target == 4u);
-    CHECK((ex.dmg_flags & examine_command::kDamageFlagExamining) != 0u);
-    CHECK(ex.cmd_count == 1u);
-
-    DomainCmdState at{};
-    auto ah = at.Host();
-    attack_command::ShowName(ah);
-    attack_command::StartTarget(ah);
-    at.pressed = attack_command::kPadDown;
-    attack_command::SelectEnemyTarget(ah);
-    CHECK(at.target == 0u);
-    at.pressed = 0x0020u;
-    attack_command::SelectPartyTarget(ah);
-    CHECK(at.ui_mode == 4u);
-    attack_command::Cancel(ah);
-    CHECK(at.ui_mode == 0u);
-    CHECK(at.dismissed == 1);
-
-    struct InitSt {
-        enemy_initializer::EnemySlotState written{};
-        u8 identified{}, count{};
-        bool loaded{};
-    } en{};
-    enemy_initializer::Host init_host{
-        &en,
-        [](void*, u8) {},
-        [](void*, u16) -> enemy_initializer::EncounterInfo {
-            return {.scene_id = enemy_initializer::kSpecialSceneIdA, .enemy_type = 42u};
-        },
-        [](void*) -> u8 { return 1u; },
-        [](void*, i32, i32) -> i16 { return 12; },
-        [](void*, u16) {},
-        [](void* u, u8, u16) { static_cast<InitSt*>(u)->loaded = true; },
-        [](void*, u8, u16) {},
-        [](void*, u8 t) -> u8 { return t == 42u ? 1u : 0u; },
-        [](void* u, u8, const enemy_initializer::EnemySlotState& s) { static_cast<InitSt*>(u)->written = s; },
-        [](void* u, u8, u8 id) {
-            auto* p = static_cast<InitSt*>(u);
-            REQUIRE(p->loaded);
-            p->identified = id;
-        },
-        [](void* u) { ++static_cast<InitSt*>(u)->count; },
-    };
-    enemy_initializer::InitEnemy(init_host, 2u, 5u, 100, 200);
-    CHECK(en.written.flags == enemy_initializer::kSpecialBossFlags);
-    CHECK(en.written.pos_z_int == 12);
-    CHECK(en.identified == 1u);
-    CHECK(en.count == 1u);
 }
 
 TEST_CASE("Injected CombatFormulas overrides drive CombatResolver and TurnScheduler") {

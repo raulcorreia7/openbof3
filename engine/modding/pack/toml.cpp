@@ -1,6 +1,5 @@
 #include "toml_internal.hpp"
 
-#include <charconv>
 #include <utility>
 
 namespace sdk {
@@ -65,43 +64,14 @@ Expected<io::Version, PackError> ParseSemver(StrView text, StrView field_name) {
     if (text.empty()) {
         return std::unexpected(PackError{"empty version string for " + Str(field_name)});
     }
-
-    constexpr usize kSemverPartCount = 3;
-    io::Version out{};
-    usize pos = 0;
-    u32 parts[kSemverPartCount] = {0, 0, 0};
-    usize part_idx = 0;
-
-    while (pos < text.size() && part_idx < kSemverPartCount) {
-        const usize dot = text.find('.', pos);
-        const StrView token = dot == StrView::npos ? text.substr(pos) : text.substr(pos, dot - pos);
-        if (token.empty()) {
-            return std::unexpected(PackError{"malformed version component in " + Str(field_name)});
-        }
-        u32 value = 0;
-        const auto [ptr, ec] = std::from_chars(token.data(), token.data() + token.size(), value);
-        if (ec != std::errc{} || ptr != token.data() + token.size()) {
-            return std::unexpected(PackError{"non-numeric version component in " + Str(field_name)});
-        }
-        parts[part_idx++] = value;
-        if (dot == StrView::npos) {
-            pos = text.size();
-            break;
-        }
-        pos = dot + 1;
-        if (pos == text.size()) {
-            return std::unexpected(PackError{"trailing dot in version for " + Str(field_name)});
-        }
+    if (text != core::TrimAscii(text)) {
+        return std::unexpected(PackError{"non-numeric version component in " + Str(field_name)});
     }
-
-    if (pos < text.size() || part_idx < 2) {
-        return std::unexpected(PackError{"expected MAJOR.MINOR[.PATCH] for " + Str(field_name)});
+    auto parsed = core::ParseSemVer(text);
+    if (!parsed) {
+        return std::unexpected(PackError{parsed.error() + " for " + Str(field_name)});
     }
-
-    out.major = parts[0];
-    out.minor = parts[1];
-    out.patch = parts[2];
-    return out;
+    return io::Version{parsed->major, parsed->minor, parsed->patch};
 }
 
 Expected<std::vector<Str>, PackError> ParseStringArray(const core::toml::Table& tbl, StrView key) {

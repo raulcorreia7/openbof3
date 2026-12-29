@@ -3,7 +3,6 @@
 // Public Engine SDK UI (Flexbox + HarfBuzz/FreeType shaping + DebugHud) and Audio (AudioSynthNode) surface.
 
 #include <engine/client/audio/audio.hpp>
-#include <engine/client/render/facial_anim.hpp>
 #include <engine/client/ui/ui.hpp>
 #include <engine/sim/input_glyphs.hpp>
 
@@ -19,8 +18,6 @@ using client::ComputeFlexboxLayout;
 using client::DebugHUDContext;
 using client::DebugHUDRegistry;
 using client::DecodeAudioMemory;
-using client::FacialMood;
-using client::FacialRig;
 using client::FlexAlign;
 using client::FlexDirection;
 using client::FlexJustify;
@@ -32,7 +29,6 @@ using client::TextShaper;
 using client::UINode;
 using client::UIRect;
 using client::UIStyle;
-using client::Viseme;
 using core::AudioClip;
 using sim::ButtonGlyphSpec;
 using sim::DetectGlyphFamilyFromDeviceName;

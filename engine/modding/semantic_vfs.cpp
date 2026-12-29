@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <array>
 #include <mutex>
-#include <set>
 #include <shared_mutex>
 #include <utility>
 
@@ -28,24 +27,14 @@ namespace internal {
 
 [[nodiscard]] Expected<std::vector<byte>, Str> ReadMountFileBytes(const io::Mount& mount, StrView canonical_path,
                                                                   u64 expected_size, usize max_bytes) {
-    if (expected_size > static_cast<u64>(max_bytes)) {
-        return std::unexpected(Str{"asset exceeds maximum size limit"});
-    }
-    auto opened = mount.Open(canonical_path);
-    if (!opened) {
-        return std::unexpected(Str{"failed to open asset: "} + Str{io::VfsErrorName(opened.error())});
-    }
-    const u64 actual_size = (*opened)->size();
-    if (actual_size != expected_size || actual_size > static_cast<u64>(max_bytes)) {
-        return std::unexpected(Str{"asset size changed or exceeded limit during read"});
-    }
-    std::vector<byte> bytes(static_cast<usize>(actual_size));
-    if (!bytes.empty()) {
-        if (auto ok = io::ReadExact(**opened, 0u, MutByteSpan{bytes}); !ok) {
-            return std::unexpected(Str{"failed reading asset bytes"});
+    auto bytes = io::ReadBoundedFromMount(mount, canonical_path, max_bytes, expected_size);
+    if (!bytes) {
+        if (bytes.error() == io::VfsError::TooLarge) {
+            return std::unexpected(Str{"asset exceeds maximum size limit"});
         }
+        return std::unexpected(Str{"failed reading asset: "} + Str{io::VfsErrorName(bytes.error())});
     }
-    return bytes;
+    return std::move(*bytes);
 }
 
 struct PriorityClaim {
@@ -407,18 +396,18 @@ std::vector<ConflictDiagnostic> SemanticVfs::CollectConflicts() const {
     const auto snap = m_impl->CurrentStack();
     if (snap == nullptr) return {};
 
-    std::set<Str> all_paths;
+    std::vector<Str> all_paths;
     for (const SemanticLayer& layer : snap->layers) {
         for (const Str& masked : layer.masked_paths) {
-            all_paths.insert(masked);
+            all_paths.push_back(masked);
         }
         if (layer.mount == nullptr) continue;
         if (auto files = layer.mount->ListFiles()) {
-            for (const Str& file : *files) {
-                all_paths.insert(file);
-            }
+            all_paths.insert(all_paths.end(), files->begin(), files->end());
         }
     }
+    std::ranges::sort(all_paths);
+    all_paths.erase(std::ranges::unique(all_paths).begin(), all_paths.end());
 
     std::vector<ConflictDiagnostic> conflicts;
     for (const Str& path : all_paths) {

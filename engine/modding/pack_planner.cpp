@@ -1,5 +1,4 @@
 #include <engine/core/checked.hpp>
-#include <engine/core/json/json.hpp>
 #include <engine/core/sha256.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/toml/toml.hpp>
@@ -8,8 +7,6 @@
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
-#include <charconv>
-#include <set>
 #include <utility>
 
 namespace modding {
@@ -18,38 +15,9 @@ using namespace core;
 
 namespace internal {
 
-constexpr usize kSha256HexLen = 64u;
 constexpr StrView kSha256Prefix = "sha256:";
 constexpr usize kMaxManifestBytes = usize{16u} * kBytesPerMiB;
 constexpr usize kMaxCookManifestBytes = usize{64u} * kBytesPerMiB;
-
-[[nodiscard]] constexpr u8 PackKindRank(PackKind kind) noexcept {
-    switch (kind) {
-    case PackKind::TotalConversion:
-    case PackKind::Base:
-        return 0u;
-    case PackKind::Dlc:
-        return 1u;
-    case PackKind::Mod:
-        return 2u;
-    }
-    return 2u;
-}
-
-[[nodiscard]] bool IsLowerHex64(StrView s) noexcept {
-    if (s.size() != kSha256HexLen) return false;
-    return std::ranges::all_of(s, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
-}
-
-[[nodiscard]] Expected<u32, Str> ParseU32(StrView part) {
-    if (part.empty()) return std::unexpected(Str{"empty version component"});
-    u32 val = 0u;
-    const auto* begin = part.data();
-    const auto* end = begin + part.size();
-    const auto [ptr, ec] = std::from_chars(begin, end, val);
-    if (ec != std::errc{} || ptr != end) return std::unexpected(Str{"invalid integer in semver"});
-    return val;
-}
 
 [[nodiscard]] Expected<SemVerConstraint, Str> ParseSingleConstraint(StrView tok) {
     tok = TrimAscii(tok);
@@ -80,14 +48,6 @@ constexpr usize kMaxCookManifestBytes = usize{64u} * kBytesPerMiB;
     auto ver = ParseSemVer(TrimAscii(tok));
     if (!ver) return std::unexpected(std::move(ver.error()));
     return SemVerConstraint{op, *ver};
-}
-
-[[nodiscard]] Expected<PackKind, Str> ParsePackKind(StrView raw) {
-    if (raw == "base") return PackKind::Base;
-    if (raw == "dlc") return PackKind::Dlc;
-    if (raw == "mod") return PackKind::Mod;
-    if (raw == "total_conversion") return PackKind::TotalConversion;
-    return std::unexpected(Str{"unknown pack kind: "} + Str(raw));
 }
 
 [[nodiscard]] Expected<u32, Str> ParseResetScopeNames(const std::vector<Str>& names) {
@@ -132,15 +92,15 @@ void CollectMountFiles(const io::Mount& mount, StrView dir, std::vector<Str>& ou
 }
 
 [[nodiscard]] Expected<void, Str> VerifyOneCookEntry(const io::Mount& mount, StrView path, StrView expected_hex) {
-    if (!IsLowerHex64(expected_hex)) {
+    if (path.empty()) return std::unexpected(Str{"cook_manifest.json array entry requires string path"});
+    if (!core::IsSha256Hex(expected_hex)) {
         return std::unexpected(Str{"invalid sha256 hex for cook entry '"} + Str(path) + "'");
     }
     auto bytes = io::ReadText(mount, path, kMaxCookManifestBytes);
     if (!bytes) {
         return std::unexpected(Str{"cook_manifest.json entry missing or unreadable: '"} + Str(path) + "'");
     }
-    const Str actual = core::Sha256Hex(StrView{*bytes});
-    if (actual != expected_hex) {
+    if (core::Sha256Hex(StrView{*bytes}) != expected_hex) {
         return std::unexpected(Str{"SHA-256 mismatch for '"} + Str(path) + "'");
     }
     return {};
@@ -176,8 +136,7 @@ void CollectMountFiles(const io::Mount& mount, StrView dir, std::vector<Str>& ou
         for (const auto& [k, v] : deps_tbl->entries) {
             const auto sv = v.AsString();
             if (!sv) return std::unexpected(Str{"[dependencies] values must be version range strings"});
-            const Str combined = k + " " + Str(*sv);
-            auto dep = PackPlanner::ParseDependencySpec(combined);
+            auto dep = PackPlanner::ParseDependencySpec(k + " " + Str(*sv));
             if (!dep) return std::unexpected(std::move(dep.error()));
             out.push_back(std::move(*dep));
         }
@@ -217,12 +176,12 @@ void CollectMountFiles(const io::Mount& mount, StrView dir, std::vector<Str>& ou
     }
     const auto kind_str = sec.GetString("kind").or_else([&] { return sec.GetString("type"); });
     if (kind_str) {
-        auto k = ParsePackKind(*kind_str);
-        if (!k) return std::unexpected(std::move(k.error()));
+        auto k = sdk::ParsePackKind(*kind_str);
+        if (!k) return std::unexpected(std::move(k.error().message));
         m.kind = *k;
     }
     if (const auto digest = sec.GetString("content_digest")) {
-        if (!digest->starts_with(kSha256Prefix) || !IsLowerHex64(digest->substr(kSha256Prefix.size()))) {
+        if (!digest->starts_with(kSha256Prefix) || !core::IsSha256Hex(digest->substr(kSha256Prefix.size()))) {
             return std::unexpected(Str{"invalid content_digest format"});
         }
         m.content_digest = Str(*digest);
@@ -230,82 +189,28 @@ void CollectMountFiles(const io::Mount& mount, StrView dir, std::vector<Str>& ou
     return {};
 }
 
-[[nodiscard]] Expected<void, Str> VerifyCookEntriesObject(const io::Mount& mount,
-                                                          const core::json::Value::Object& obj) {
-    for (const auto& [path, val] : obj) {
-        StrView sha;
-        if (const auto s = val.AsString()) {
-            sha = *s;
-        } else if (val.IsObject()) {
-            const auto* sha_val = val.find("sha256");
-            if (sha_val == nullptr) continue;
-            const auto sha_str = sha_val->AsString();
-            if (!sha_str) return std::unexpected(Str{"invalid cook_manifest.json entry sha256"});
-            sha = *sha_str;
-        } else {
-            return std::unexpected(Str{"invalid cook_manifest.json entry"});
-        }
-        if (auto ok = VerifyOneCookEntry(mount, path, sha); !ok) return ok;
-    }
-    return {};
-}
-
-[[nodiscard]] Expected<void, Str> VerifyCookEntriesArray(const io::Mount& mount, const core::json::Value::Array& arr) {
-    for (const auto& item : arr) {
-        if (!item.IsObject()) return std::unexpected(Str{"invalid cook_manifest.json entry"});
-        const auto* path_val = item.find("path");
-        const auto* sha_val = item.find("sha256");
-        const auto path = path_val != nullptr ? path_val->AsString() : std::nullopt;
-        if (!path) {
-            return std::unexpected(Str{"cook_manifest.json array entry requires string path"});
-        }
-        if (sha_val == nullptr) continue;
-        const auto sha = sha_val->AsString();
-        if (!sha) {
-            return std::unexpected(Str{"cook_manifest.json array entry sha256 must be string"});
-        }
-        if (auto ok = VerifyOneCookEntry(mount, *path, *sha); !ok) return ok;
-    }
-    return {};
-}
-
-[[nodiscard]] PackProblemKind MapIoProblemKind(io::PackageProblem::Kind kind) noexcept {
+[[nodiscard]] PackProblemKind MapSdkProblemKind(sdk::PackProblemKind kind) noexcept {
     switch (kind) {
-    case io::PackageProblem::Kind::DuplicateId:
+    case sdk::PackProblemKind::IncompatibleSdkApi:
+        return PackProblemKind::IncompatibleSdkApi;
+    case sdk::PackProblemKind::DuplicateID:
         return PackProblemKind::DuplicateID;
-    case io::PackageProblem::Kind::MissingDependency:
+    case sdk::PackProblemKind::MissingDependency:
         return PackProblemKind::MissingDependency;
-    case io::PackageProblem::Kind::VersionTooOld:
+    case sdk::PackProblemKind::VersionTooOld:
         return PackProblemKind::VersionMismatch;
-    case io::PackageProblem::Kind::Conflict:
+    case sdk::PackProblemKind::Conflict:
         return PackProblemKind::Conflict;
-    case io::PackageProblem::Kind::Cycle:
+    case sdk::PackProblemKind::Cycle:
         return PackProblemKind::Cycle;
     }
     return PackProblemKind::Conflict;
 }
 
-[[nodiscard]] Str FormatIoProblemDetail(const io::PackageProblem& prob) {
-    switch (prob.what) {
-    case io::PackageProblem::Kind::DuplicateId:
-        return "duplicate pack id '" + prob.package + "'";
-    case io::PackageProblem::Kind::MissingDependency:
-        return "pack '" + prob.package + "' missing dependency '" + prob.other + "'";
-    case io::PackageProblem::Kind::VersionTooOld:
-        return "pack '" + prob.package + "' version constraint failed for '" + prob.other + "'";
-    case io::PackageProblem::Kind::Conflict:
-        return "pack '" + prob.package + "' conflicts with '" + prob.other + "'";
-    case io::PackageProblem::Kind::Cycle:
-        return "dependency cycle involving '" + prob.package + "'";
-    }
-    return "pack resolution error";
-}
-
-[[nodiscard]] Opt<PackProblem> CollectActiveAndCheckTc(Span<const PackManifest> packs, SemVer sdk_ver,
-                                                       std::vector<usize>& out_active,
-                                                       ankerl::unordered_dense::map<Str, usize>& out_by_id,
-                                                       Str& out_tc_id) {
-    std::set<StrView> replaced;
+[[nodiscard]] Opt<PackProblem> ValidateSemVerRanges(Span<const PackManifest> packs,
+                                                    ankerl::unordered_dense::map<Str, usize>& out_by_id) {
+    ankerl::unordered_dense::set<StrView> replaced;
+    Str active_tc_id;
     for (const PackManifest& p : packs) {
         for (const Str& rep : p.replaces) {
             if (!rep.empty() && rep != p.id) replaced.insert(rep);
@@ -316,46 +221,31 @@ void CollectMountFiles(const io::Mount& mount, StrView dir, std::vector<Str>& ou
         if (p.id.empty()) {
             return PackProblem{PackProblemKind::InvalidManifest, {}, {}, "pack id must not be empty"};
         }
-        if (p.kind == PackKind::TotalConversion) {
-            if (!out_tc_id.empty()) {
-                return PackProblem{PackProblemKind::Conflict, p.id, out_tc_id,
-                                   "at most one total_conversion pack may be active at a time"};
-            }
-            out_tc_id = p.id;
-        }
+        if (p.kind == PackKind::TotalConversion && active_tc_id.empty()) active_tc_id = p.id;
     }
-    if (!out_tc_id.empty()) {
+    if (!active_tc_id.empty()) {
         for (const PackManifest& p : packs) {
-            if (p.kind == PackKind::Base && p.id != out_tc_id) replaced.insert(p.id);
+            if (p.kind == PackKind::Base && p.id != active_tc_id) replaced.insert(p.id);
         }
     }
 
+    std::vector<usize> active;
     for (usize i = 0u; i < packs.size(); ++i) {
         const PackManifest& p = packs[i];
         if (replaced.contains(p.id)) continue;
-        if (p.sdk_api_version.major != sdk_ver.major || p.sdk_api_version.minor > sdk_ver.minor) {
-            return PackProblem{PackProblemKind::IncompatibleSdkApi, p.id, {}, "pack requires incompatible sdk api"};
-        }
         if (!out_by_id.emplace(p.id, i).second) {
             return PackProblem{PackProblemKind::DuplicateID, p.id, {}, "duplicate pack id '" + p.id + "'"};
         }
-        out_active.push_back(i);
+        active.push_back(i);
     }
-    return std::nullopt;
-}
 
-[[nodiscard]] Opt<PackProblem> ValidateSemVerConstraints(Span<const PackManifest> packs,
-                                                         const std::vector<usize>& active,
-                                                         const ankerl::unordered_dense::map<Str, usize>& by_id) {
-    std::vector<usize> sorted_active = active;
-    std::ranges::sort(sorted_active, [&](usize a, usize b) { return packs[a].id < packs[b].id; });
-
-    for (const usize idx : sorted_active) {
+    std::ranges::sort(active, [&](usize a, usize b) { return packs[a].id < packs[b].id; });
+    for (const usize idx : active) {
         const PackManifest& p = packs[idx];
         for (const PackDependency& dep : p.dependencies) {
-            const auto it = by_id.find(dep.id);
             if (dep.kind == DependencyKind::Incompatible) continue;
-            if (it == by_id.end()) continue;
+            const auto it = out_by_id.find(dep.id);
+            if (it == out_by_id.end()) continue;
             if (!dep.range.Satisfies(packs[it->second].version)) {
                 return PackProblem{PackProblemKind::VersionMismatch, p.id, dep.id,
                                    "pack '" + p.id + "' version constraint failed for '" + dep.id + "'"};
@@ -363,43 +253,6 @@ void CollectMountFiles(const io::Mount& mount, StrView dir, std::vector<Str>& ou
         }
     }
     return std::nullopt;
-}
-
-[[nodiscard]] std::vector<io::Package> BuildIoPackages(Span<const PackManifest> packs,
-                                                       const ankerl::unordered_dense::map<Str, usize>& by_id,
-                                                       StrView active_tc_id) {
-    std::vector<io::Package> io_pkgs;
-    io_pkgs.reserve(packs.size());
-    for (const PackManifest& p : packs) {
-        io::Package pkg{};
-        pkg.id = p.id;
-        pkg.version = io::Version{p.version.major, p.version.minor, p.version.patch};
-        pkg.after = p.load_after;
-        pkg.conflicts = p.conflicts;
-        pkg.replaces = p.replaces;
-        pkg.tie_break_rank = PackKindRank(p.kind);
-        if (!active_tc_id.empty() && p.id == active_tc_id) {
-            for (const PackManifest& other : packs) {
-                if (other.kind == PackKind::Base && other.id != active_tc_id) {
-                    pkg.replaces.push_back(other.id);
-                }
-            }
-        }
-        for (const PackDependency& dep : p.dependencies) {
-            if (dep.kind == DependencyKind::Required) {
-                pkg.depends.push_back(io::Dependency{dep.id, io::Version{0u, 0u, 0u}});
-            } else if (dep.kind == DependencyKind::Optional) {
-                pkg.optional_depends.push_back(io::Dependency{dep.id, io::Version{0u, 0u, 0u}});
-            } else if (dep.kind == DependencyKind::Incompatible) {
-                const auto it = by_id.find(dep.id);
-                if (it != by_id.end() && (dep.range.Empty() || dep.range.Satisfies(packs[it->second].version))) {
-                    pkg.conflicts.push_back(dep.id);
-                }
-            }
-        }
-        io_pkgs.push_back(std::move(pkg));
-    }
-    return io_pkgs;
 }
 
 [[nodiscard]] Expected<PackManifest, PackProblem> ReadDeclaredPackManifest(const MountStageInput& input) {
@@ -529,32 +382,6 @@ bool SemVerRange::Satisfies(SemVer candidate) const noexcept {
     return std::ranges::all_of(constraints, [&](const SemVerConstraint& c) { return c.Satisfies(candidate); });
 }
 
-Expected<SemVer, Str> ParseSemVer(StrView text) {
-    text = TrimAscii(text);
-    const usize d1 = text.find('.');
-    if (d1 == StrView::npos) return std::unexpected(Str{"semver requires major.minor[.patch]"});
-    const usize d2 = text.find('.', d1 + 1u);
-    if (d2 != StrView::npos && text.find('.', d2 + 1u) != StrView::npos) {
-        return std::unexpected(Str{"semver requires major.minor[.patch]"});
-    }
-    auto maj = internal::ParseU32(text.substr(0u, d1));
-    if (!maj) return std::unexpected(std::move(maj.error()));
-    if (d2 == StrView::npos) {
-        auto min = internal::ParseU32(text.substr(d1 + 1u));
-        if (!min) return std::unexpected(std::move(min.error()));
-        return SemVer{*maj, *min, 0u};
-    }
-    auto min = internal::ParseU32(text.substr(d1 + 1u, d2 - d1 - 1u));
-    if (!min) return std::unexpected(std::move(min.error()));
-    auto pat = internal::ParseU32(text.substr(d2 + 1u));
-    if (!pat) return std::unexpected(std::move(pat.error()));
-    return SemVer{*maj, *min, *pat};
-}
-
-Str FormatSemVer(SemVer ver) {
-    return std::to_string(ver.major) + "." + std::to_string(ver.minor) + "." + std::to_string(ver.patch);
-}
-
 Expected<SemVerRange, Str> ParseSemVerRange(StrView text) {
     text = TrimAscii(text);
     SemVerRange range{};
@@ -634,35 +461,45 @@ Expected<PackManifest, Str> PackPlanner::ParseManifestToml(StrView toml_text) {
 
 Expected<PackPlan, PackProblem> PackPlanner::Resolve(Span<const PackManifest> packs, SemVer current_sdk_version,
                                                      io::PackageOrder order) {
-    std::vector<usize> active;
     ankerl::unordered_dense::map<Str, usize> by_id;
-    Str active_tc_id;
-    if (auto err = internal::CollectActiveAndCheckTc(packs, current_sdk_version, active, by_id, active_tc_id)) {
-        return std::unexpected(std::move(*err));
-    }
-    if (auto err = internal::ValidateSemVerConstraints(packs, active, by_id)) {
+    if (auto err = internal::ValidateSemVerRanges(packs, by_id)) {
         return std::unexpected(std::move(*err));
     }
 
-    const std::vector<io::Package> io_pkgs = internal::BuildIoPackages(packs, by_id, active_tc_id);
-    PackPlan plan{};
-    auto planned = io::PlanPackages(io_pkgs, order, &plan.replaced_ids);
-    if (!planned) {
-        const auto& prob = planned.error();
-        return std::unexpected(PackProblem{
-            internal::MapIoProblemKind(prob.what),
-            prob.package,
-            prob.other,
-            internal::FormatIoProblemDetail(prob),
-        });
+    std::vector<sdk::PackResolveEntry> entries;
+    entries.reserve(packs.size());
+    for (const PackManifest& p : packs) {
+        sdk::PackResolveEntry entry{};
+        entry.id = p.id;
+        entry.kind = p.kind;
+        entry.version = io::Version{p.version.major, p.version.minor, p.version.patch};
+        entry.sdk_api_version = io::Version{p.sdk_api_version.major, p.sdk_api_version.minor, p.sdk_api_version.patch};
+        entry.after = p.load_after;
+        entry.conflicts = p.conflicts;
+        entry.replaces = p.replaces;
+        for (const PackDependency& dep : p.dependencies) {
+            if (dep.kind == DependencyKind::Required) {
+                entry.depends.push_back(io::Dependency{dep.id, io::Version{0u, 0u, 0u}});
+            } else if (dep.kind == DependencyKind::Optional) {
+                entry.optional_depends.push_back(io::Dependency{dep.id, io::Version{0u, 0u, 0u}});
+            } else if (dep.kind == DependencyKind::Incompatible) {
+                const auto it = by_id.find(dep.id);
+                if (it != by_id.end() && (dep.range.Empty() || dep.range.Satisfies(packs[it->second].version))) {
+                    entry.conflicts.push_back(dep.id);
+                }
+            }
+        }
+        entries.push_back(std::move(entry));
     }
 
-    plan.order.reserve(planned->size());
-    for (const io::PlannedPackage& entry : *planned) {
-        const PackManifest& src = packs[by_id.at(entry.id)];
-        plan.order.push_back(PlannedPack{entry.id, src.kind, entry.level});
+    const io::Version sdk_ver{current_sdk_version.major, current_sdk_version.minor, current_sdk_version.patch};
+    auto plan = sdk::ResolveCanonicalPackOrder(entries, sdk_ver, order);
+    if (!plan) {
+        const auto& prob = plan.error();
+        return std::unexpected(
+            PackProblem{internal::MapSdkProblemKind(prob.kind), prob.pack_id, prob.other_id, prob.detail});
     }
-    return plan;
+    return std::move(*plan);
 }
 
 Expected<Str, Str> PackPlanner::ComputeContentDigest(const io::Mount& mount) {
@@ -688,7 +525,7 @@ Expected<Str, Str> PackPlanner::ComputeContentDigest(const io::Mount& mount) {
 
 Expected<void, Str> PackPlanner::VerifyContentDigest(const io::Mount& mount, StrView expected_digest) {
     if (!expected_digest.starts_with(internal::kSha256Prefix) ||
-        !internal::IsLowerHex64(expected_digest.substr(internal::kSha256Prefix.size()))) {
+        !core::IsSha256Hex(expected_digest.substr(internal::kSha256Prefix.size()))) {
         return std::unexpected(Str{"malformed expected content_digest"});
     }
     auto computed = ComputeContentDigest(mount);
@@ -701,19 +538,12 @@ Expected<void, Str> PackPlanner::VerifyContentDigest(const io::Mount& mount, Str
 }
 
 Expected<void, Str> PackPlanner::VerifyCookManifest(const io::Mount& mount, StrView cook_manifest_json) {
-    if (cook_manifest_json.empty() || cook_manifest_json.size() > internal::kMaxCookManifestBytes) {
-        return std::unexpected(Str{"cook_manifest.json empty or oversized"});
+    auto parsed = sdk::ParseCookManifest(cook_manifest_json);
+    if (!parsed) return std::unexpected(std::move(parsed.error().message));
+    for (const sdk::CookEntryDigest& entry : parsed->entries) {
+        if (auto ok = internal::VerifyOneCookEntry(mount, entry.path, entry.sha256); !ok) return ok;
     }
-    const auto root = core::json::ParseText(cook_manifest_json);
-    if (!root || !root->IsObject()) return std::unexpected(Str{"invalid cook_manifest.json"});
-    const auto* fv = root->find("format_version");
-    const auto version = (fv != nullptr && (fv->IsInt() || fv->IsUint())) ? fv->AsI64() : std::nullopt;
-    if (!version || *version != 1) return std::unexpected(Str{"cook_manifest.json requires format_version = 1"});
-    const auto* entries = root->find("entries");
-    if (entries == nullptr) return {};
-    if (const auto* obj = entries->AsObject()) return internal::VerifyCookEntriesObject(mount, *obj);
-    if (const auto* arr = entries->AsArray()) return internal::VerifyCookEntriesArray(mount, *arr);
-    return std::unexpected(Str{"cook_manifest.json entries must be object or array"});
+    return {};
 }
 
 Expected<StagedMountStack, PackProblem> PackPlanner::StageMountStack(Span<const MountStageInput> inputs,

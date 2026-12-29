@@ -1,29 +1,23 @@
-add_library(host_android_bridge STATIC
-	bridge.cpp
-)
-target_sources(host_android_bridge PUBLIC
-	FILE_SET HEADERS
-	BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}"
-	FILES bridge.hpp
-)
-target_compile_features(host_android_bridge PUBLIC cxx_std_23)
-target_link_libraries(host_android_bridge
-	PUBLIC
+engine_library(host_android_bridge
+	SOURCES bridge.cpp
+	HEADERS bridge.hpp
+	HEADER_BASE "${CMAKE_CURRENT_SOURCE_DIR}"
+	PUBLIC_LIBS
 		engine::math
 		engine::primitives
-	PRIVATE
-		engine::warnings
 )
 
 if(ANDROID)
-	add_library(host_android SHARED jni_entry.cpp)
-	target_compile_features(host_android PRIVATE cxx_std_23)
-	target_link_libraries(host_android PRIVATE host_android_bridge android log engine::warnings)
+	engine_library(host_android
+		TYPE SHARED
+		SOURCES jni_entry.cpp
+		PRIVATE_LIBS host_android_bridge android log
+	)
 endif()
 
 if(BUILD_TESTING AND TARGET engine::test_main)
-	add_executable(host_android_tests tests/android_bridge_test.cpp)
-	target_link_libraries(host_android_tests PRIVATE host_android_bridge engine::test_main engine::warnings)
-	add_test(NAME host_android_tests COMMAND host_android_tests)
-	set_tests_properties(host_android_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
+	engine_test(host_android_tests
+		SOURCES tests/android_bridge_test.cpp
+		LIBS host_android_bridge
+	)
 endif()

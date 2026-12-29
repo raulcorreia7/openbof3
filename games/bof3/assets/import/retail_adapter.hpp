@@ -5,13 +5,9 @@
 // Strictly optional: games/bof3/ native game links ZERO bof3_retail or bof3_importer.{dll,so,dylib}.
 
 #include <bof3/assets/import/disc_source.hpp>
-#include <engine/core/asset_store.hpp>
 #include <engine/core/audio_clip.hpp>
-#include <engine/core/audio_synth.h>
 #include <engine/core/strings.hpp>
 
-#include <functional>
-#include <memory>
 #include <vector>
 
 namespace bof3::assets::import {
@@ -24,48 +20,6 @@ using ::core::StrView;
 using ::core::u32;
 using ::core::u64;
 using ::core::usize;
-inline constexpr StrID kFormatBof3Emi = ::core::literals::operator""_id("bof3.emi", sizeof("bof3.emi") - 1u);
-inline constexpr StrID kFormatBof3AreaMap =
-    ::core::literals::operator""_id("bof3.area_map", sizeof("bof3.area_map") - 1u);
-inline constexpr StrID kFormatBof3Cells = ::core::literals::operator""_id("bof3.cells", sizeof("bof3.cells") - 1u);
-inline constexpr StrID kFormatBof3Texture =
-    ::core::literals::operator""_id("bof3.texture", sizeof("bof3.texture") - 1u);
-inline constexpr StrID kFormatBof3Sprite = ::core::literals::operator""_id("bof3.sprite", sizeof("bof3.sprite") - 1u);
-inline constexpr StrID kFormatBof3Table = ::core::literals::operator""_id("bof3.table", sizeof("bof3.table") - 1u);
-inline constexpr StrID kFormatBof3Text = ::core::literals::operator""_id("bof3.text", sizeof("bof3.text") - 1u);
-inline constexpr StrID kFormatBof3Script = ::core::literals::operator""_id("bof3.script", sizeof("bof3.script") - 1u);
-inline constexpr StrID kFormatBof3Vab = ::core::literals::operator""_id("bof3.vab", sizeof("bof3.vab") - 1u);
-inline constexpr StrID kFormatBof3Sep = ::core::literals::operator""_id("bof3.sep", sizeof("bof3.sep") - 1u);
-inline constexpr StrID kFormatBof3Xa = ::core::literals::operator""_id("bof3.xa", sizeof("bof3.xa") - 1u);
-
-struct CookedAreaSummary {
-    Str emi_path;
-    usize emi_entry_count = 0;
-    u32 map_width = 0;
-    u32 map_height = 0;
-    usize tile_count = 0;
-    usize cell_count = 0;
-    bool has_area_map = false;
-    bool from_disk_cache = false;
-};
-
-struct SpuSynthState {
-    // The producer retains the decoded SPU clip until the callback has stopped.
-    const core::AudioClip* clip = nullptr;
-    f32 gain = 1.0f;
-    u64 rendered_frames = 0;
-};
-
-// Registers all 11 optional retail FormatAdapters into core::FormatRegistry.
-void RegisterRetailFormatAdapters(core::FormatRegistry& registry);
-
-// Streams a retail area .EMI asynchronously from a read-only DiscSource on JobSystem worker threads,
-// decodes its EMI entries + AreaMap, and caches neutral metadata to `cache_dir` when non-empty.
-[[nodiscard]] Expected<CookedAreaSummary, Str> StreamAndCookAreaAsync(const DiscSource& disc, StrView emi_path,
-                                                                      core::JobSystem& jobs, StrView cache_dir = {});
-
-// Builds an AudioSynthNode C-ABI custom synth hook for SPU ADPCM/voice playback.
-[[nodiscard]] AudioSynthNode MakeSpuSynthNode(SpuSynthState* state) noexcept;
 
 // Decode the score and effect bank to immutable 48 kHz stereo clips. Slot zero is the looping score.
 extern "C" bool engine_load_audio(const char* source, std::vector<core::AudioClip>* clips, Str* error);

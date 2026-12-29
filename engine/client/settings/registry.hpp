@@ -161,7 +161,6 @@ public:
     [[nodiscard]] static SettingsRegistry WithBuiltins();
 
     [[nodiscard]] const SettingSpec* Find(StrView id) const noexcept override;
-    [[nodiscard]] const SettingSpec* FindBySectionKey(StrView section, StrView key) const noexcept;
     [[nodiscard]] Span<const SettingSpec* const> RegisteredSpecs() const noexcept override;
     bool RegisterSpec(const SettingSpec& spec) override;
     bool RegisterOwnedSpec(SettingSpec spec, u32 owner_pack_id, u64 generation) override;

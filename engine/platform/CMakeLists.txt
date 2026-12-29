@@ -6,13 +6,8 @@ set(_engine_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 set(_platform_os_sources dynlib.cpp paths.cpp process.cpp)
 if(EMSCRIPTEN)
 	list(APPEND _platform_os_sources
-		stub/clock.cpp
+		stub/platform_stub.cpp
 		emscripten/dynlib.cpp
-		stub/hardware_caps.cpp
-		stub/paths.cpp
-		stub/process.cpp
-		stub/system_fonts.cpp
-		stub/udp_socket.cpp
 		emscripten/vm.cpp
 	)
 elseif(WIN32)
@@ -42,7 +37,6 @@ elseif(ANDROID)
 	list(APPEND _platform_os_sources
 		posix/clock.cpp
 		posix/dynlib.cpp
-		posix/dynlib_probe.cpp
 		posix/hardware_caps.cpp
 		android/paths.cpp
 		posix/process.cpp
@@ -67,7 +61,6 @@ elseif(UNIX)
 	list(APPEND _platform_os_sources
 		posix/clock.cpp
 		posix/dynlib.cpp
-		posix/dynlib_probe.cpp
 		posix/hardware_caps.cpp
 		posix/paths.cpp
 		posix/exe_dir.cpp
@@ -78,14 +71,7 @@ elseif(UNIX)
 	)
 else()
 	list(APPEND _platform_os_sources
-		stub/clock.cpp
-		stub/dynlib.cpp
-		stub/hardware_caps.cpp
-		stub/paths.cpp
-		stub/process.cpp
-		stub/system_fonts.cpp
-		stub/udp_socket.cpp
-		stub/vm.cpp
+		stub/platform_stub.cpp
 	)
 endif()
 
@@ -126,7 +112,7 @@ if(ENGINE_BUILD_PLATFORM)
 	elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
 		set(_platform_fs_os_sources posix/fs.cpp linux/fs_openat.cpp)
 	else()
-		set(_platform_fs_os_sources posix/fs.cpp posix/fs_openat.cpp)
+		set(_platform_fs_os_sources posix/fs.cpp)
 	endif()
 	engine_library(engine_platform
 		ALIAS engine::platform

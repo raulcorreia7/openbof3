@@ -17,29 +17,15 @@ add_subdirectory(story)
 add_subdirectory(render)
 
 if(BUILD_TESTING)
-	add_executable(bof3_runtime_tests)
-	target_include_directories(bof3_runtime_tests PRIVATE "${PROJECT_SOURCE_DIR}/sdk/tests")
-	target_link_libraries(bof3_runtime_tests
-		PRIVATE
+	engine_test(bof3_runtime_tests
+		SOURCES
+			tests/core_rules_test.cpp
+			tests/field_rules_test.cpp
+			tests/battle_rules_test.cpp
+		LIBS
 			bof3::systems
 			bof3::gameplay
 			bof3::schema
 			sdk::api
-			engine::test_main
-			engine::warnings
 	)
-	target_compile_definitions(bof3_runtime_tests PRIVATE
-		GAME_LIB_PATH="$<TARGET_FILE:bof3_game>"
-		PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs"
-		TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests"
-	)
-	add_dependencies(bof3_runtime_tests bof3_game)
-
-	target_sources(bof3_runtime_tests PRIVATE
-		tests/core_rules_test.cpp
-		tests/field_rules_test.cpp
-		tests/battle_rules_test.cpp
-	)
-	add_test(NAME bof3_runtime_tests COMMAND bof3_runtime_tests)
-	set_tests_properties(bof3_runtime_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 endif()

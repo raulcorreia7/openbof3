@@ -48,12 +48,9 @@ engine_library(engine_sim
 	HEADER_BASE "${_engine_root}"
 	SOURCES ${_engine_sim_sources}
 	HEADERS
-		sim.hpp
 		runtime.hpp
-		connection_group.hpp
 		event_queue.hpp
 		rule_pipeline.hpp
-		events.hpp
 		event_bus.hpp
 		scheduler.hpp
 		scaling_math.hpp

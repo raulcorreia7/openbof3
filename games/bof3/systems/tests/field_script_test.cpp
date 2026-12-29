@@ -6,7 +6,6 @@
 #include <bof3/systems/field/fairy_village_controller.hpp>
 #include <bof3/systems/field/fishing_controller.hpp>
 #include <bof3/systems/field/inn_controller.hpp>
-#include <bof3/systems/field/menu_overlay_helpers.hpp>
 #include <bof3/systems/field/shop_controller.hpp>
 #include <bof3/systems/script/actor_script_vm.hpp>
 #include <bof3/systems/script/setup_stream_vm.hpp>
@@ -639,61 +638,6 @@ TEST_CASE("commu00..05 FairyVillageController covers jobs, shops, copy shop, cas
     CHECK(stats.fairy_sprites == village.FairyCount());
 }
 
-TEST_CASE("Menu subsystem helpers cover Gene Splicing, Master Apprenticeship, Skill Ink, Save, Shisu, Bate") {
-    party::DragonCatalog dragons{};
-    GeneSpliceMenuController gene_menu{};
-    const std::array<party::GeneId, 3> unlocked{party::GeneId::Flame, party::GeneId::Force, party::GeneId::Infinity};
-    gene_menu.Open(&dragons, unlocked);
-    CHECK(gene_menu.ToggleGene(party::GeneId::Flame));
-    CHECK(gene_menu.ToggleGene(party::GeneId::Force));
-    CHECK(gene_menu.Preview().gene_count == 2u);
-    REQUIRE(gene_menu.Confirm().has_value());
-    CHECK_FALSE(gene_menu.IsOpen());
-
-    party::MasterRoster masters{};
-    party::PartyRoster roster{};
-    const CharacterId ryu = roster.CreateCharacter();
-    MasterMenuController master_menu{};
-    master_menu.Open(&masters, party::MasterId::Lang);
-    REQUIRE(master_menu.EnrollMember(roster, ryu));
-    roster.Find(ryu)->apprenticeship.levels_under_master = party::kSpecialMasterRewardLevels;
-    CHECK(master_menu.InspectMember(roster, ryu).special_reward_ready);
-    party::Inventory inv{};
-    CHECK(master_menu.ClaimSpecialReward(roster, ryu, &inv));
-    CHECK(party::StackCount(inv, ShopController::ItemStackId(3u, party::kCupidsLyreAccessoryId)) == 1);
-
-    const CharacterId nina = roster.CreateCharacter();
-    (void)roster.Find(ryu)->progression.AddEnemySkill(55u);
-    using ::core::literals::operator""_id;
-    (void)party::AddStack(inv, "item.skill_ink"_id, 1);
-
-    SkillInkMenuController ink_menu{};
-    ink_menu.Open(false);
-    CHECK(ink_menu.TransferSkill(roster, inv, ryu, nina, 55u));
-    CHECK(party::StackCount(inv, "item.skill_ink"_id) == 0);
-    CHECK(roster.Find(nina)->progression.HasEnemySkill(55u));
-
-    SubmenuOverlayController sub{};
-    sub.OpenSave(save::MemoryCardPort::Port1);
-    save::RetailSaveData save_data{};
-    save_data.zenny = 1234u;
-    REQUIRE(sub.SaveToSlot(1u, save_data).has_value());
-    const auto loaded = sub.LoadFromSlot(1u);
-    REQUIRE(loaded.has_value());
-    CHECK(loaded->data.zenny == 1234u);
-
-    sub.OpenShisu();
-    CHECK(sub.AddShisuTopping(1u));
-    CHECK(sub.AddShisuTopping(3u));
-    CHECK(sub.FinalizeShisuDish() > 0u);
-    CHECK(sub.ShisuState().completed);
-
-    sub.OpenBate(2u);
-    sub.SelectBateEquipmentSlot(EquipSlot::Armor);
-    CHECK(sub.BateContestant() == 2u);
-    CHECK(sub.BateEquipSlot() == EquipSlot::Armor);
-}
-
 TEST_CASE("Real-disc hydration of area030 Fishing and commu00..05 Fairy Village from BOF3_DISC") {
     const char* source = std::getenv("BOF3_DISC");
     if (source == nullptr || source[0] == '\0') return;
@@ -892,7 +836,7 @@ TEST_CASE("ActorScriptVM ignores 0x0A operand bytes as labels and bounds kOpAppT
     CHECK(wait_ended);
 }
 
-TEST_CASE("CampMenu equip failure preserves inventory stack and MasterMenuController sets FormationId bits") {
+TEST_CASE("CampMenu equip failure preserves inventory stack") {
     party::PartyRoster roster{};
     const CharacterId ryu = CreateMember(roster, "Ryu", 80, 100, 20, 30);
     roster.Find(ryu)->identity.character_id = 0u;
@@ -913,31 +857,6 @@ TEST_CASE("CampMenu equip failure preserves inventory stack and MasterMenuContro
     // Direct EquipItem on ineligible character must fail and leave inventory untouched.
     CHECK_FALSE(CampMenu::EquipItem(roster, ryu, inv, nina_rod, EquipSlot::Weapon, 1u << 0u, &content));
     CHECK(party::StackCount(inv, stack_id) == 1);
-
-    // MasterMenuController special rewards unlock exact FormationId enum bits.
-    party::MasterRoster masters{};
-    MasterMenuController master_menu{};
-    u32 formation_flags = 0u;
-
-    master_menu.Open(&masters, party::MasterId::Bais);
-    REQUIRE(master_menu.EnrollMember(roster, ryu));
-    roster.Find(ryu)->apprenticeship.levels_under_master = 20u;
-    REQUIRE(master_menu.ClaimSpecialReward(roster, ryu, &inv, &formation_flags));
-    CHECK((formation_flags & (1u << static_cast<u32>(battle::FormationId::Attack))) != 0u);
-
-    formation_flags = 0u;
-    master_menu.Open(&masters, party::MasterId::Lee);
-    REQUIRE(master_menu.EnrollMember(roster, ryu));
-    roster.Find(ryu)->apprenticeship.levels_under_master = 20u;
-    REQUIRE(master_menu.ClaimSpecialReward(roster, ryu, &inv, &formation_flags));
-    CHECK(formation_flags == (1u << static_cast<u32>(battle::FormationId::Chain)));
-
-    formation_flags = 0u;
-    master_menu.Open(&masters, party::MasterId::Wynn);
-    REQUIRE(master_menu.EnrollMember(roster, ryu));
-    roster.Find(ryu)->apprenticeship.levels_under_master = 20u;
-    REQUIRE(master_menu.ClaimSpecialReward(roster, ryu, &inv, &formation_flags));
-    CHECK(formation_flags == (1u << static_cast<u32>(battle::FormationId::Refuge)));
 }
 
 TEST_CASE("ActorScriptVM and SetupStreamVM invoke optional opcode, event, record, and branch hooks") {
@@ -1094,18 +1013,6 @@ TEST_CASE("Field bridge elevation heights[], typed Heal lookup, and Inoculation 
     menu.Open(CampMenuTab::Magic);
     (void)menu.Tick(0u, sdk::kInputConfirm, bindings);
     CHECK(roster.Find(ryu)->vitals.hp > 20);
-
-    // 3. InoculationMenuController quotes level * 10Z, enforces single inoculation, and boosts resistance.
-    u8 inoc_bits = 0u;
-    CHECK(InoculationMenuController::QuoteCost(*roster.Find(ryu)) == 120);
-    const auto applied = InoculationMenuController::ApplyInoculation(roster, inv, ryu, 0u, inoc_bits);
-    CHECK(applied.result == InoculationResult::Applied);
-    CHECK(applied.cost_zenny == 120);
-    CHECK(inv.currency == 30);
-    CHECK(inoc_bits == 1u);
-    CHECK(roster.Find(ryu)->affinity.resistance[0] == 1u);
-    const auto dup = InoculationMenuController::ApplyInoculation(roster, inv, ryu, 1u, inoc_bits);
-    CHECK(dup.result == InoculationResult::AlreadyInoculated);
 }
 
 TEST_CASE("M4U CampMenu: L1/R1 tabs, Left/Right config/equip, cursor_memory, picker reset, item target & QuickHeal") {

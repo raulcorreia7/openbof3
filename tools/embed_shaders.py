@@ -132,7 +132,6 @@ def build_stage_list(entries: dict[str, str]) -> list[tuple[str, str, str]]:
             "frag",
             header + helpers + entries["post/present_scale2x.frag"],
         ),
-        ("ui_overlay.frag", "frag", header + entries["ui/overlay.frag"]),
     ]
 
     return stages

@@ -1,7 +1,6 @@
 add_executable(host_launcher
 	main.cpp
 	config.cpp
-	process.cpp
 )
 set_target_properties(host_launcher PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 target_include_directories(host_launcher PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -12,7 +11,6 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	add_executable(host_launcher_tests
 		tests/launcher_test.cpp
 		config.cpp
-		process.cpp
 	)
 	target_include_directories(host_launcher_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 	target_link_libraries(host_launcher_tests PRIVATE engine::core engine::platform_os engine::test_main engine::warnings)

@@ -223,8 +223,6 @@ ParseGitHubReleaseJson(core::StrView json, core::StrView target_substr = {},
 ParseReleasesAtomXml(core::StrView xml, core::StrView tag_prefix = "v", core::StrView channel = kDefaultUpdateChannel);
 [[nodiscard]] UpdateCheckResult CheckForUpdate(const UpdateSourceConfig& config, core::StrView current_version,
                                                const UpdateFetchFn& fetch);
-[[nodiscard]] UpdateCheckResult CheckForUpdateStreaming(const UpdateSourceConfig& config, core::StrView current_version,
-                                                        const UpdateStreamFetchFn& stream_fetch);
 
 [[nodiscard]] core::Opt<ComponentKind> ParseComponentKind(core::StrView text) noexcept;
 [[nodiscard]] core::Expected<ComponentManifest, core::Str> ParseComponentManifestToml(core::StrView toml_text,

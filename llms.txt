@@ -8,7 +8,6 @@
 - [AGENTS.md](AGENTS.md): Authoritative layer DAG, shared-library isolation rules, C90 ABI rule, build presets, and mandatory verification gate.
 - [docs/coding-style.md](docs/coding-style.md): Interfaces, naming and prefix policy, scalar aliases, `#ifdef` policy, complexity limits, and authoritative C++23 / `openbof_ffi` vs Rust FFI consumer boundary.
 - [docs/README.md](docs/README.md): Full documentation index across architecture, modding, plans, and benchmarks.
-- [docs/AGENTS.md](docs/AGENTS.md): Developer and modder branch, worktree, and folder rules.
 
 ## Architecture and contracts
 

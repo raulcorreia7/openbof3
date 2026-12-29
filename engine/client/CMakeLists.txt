@@ -4,7 +4,6 @@ set(_client_core_headers
 	audio/audio.hpp
 	editor/platform.hpp
 	render/display_layout.hpp
-	render/facial_anim.hpp
 	render/frame_graph.hpp
 	render/hd2d_post.hpp
 	render/interpolation.hpp
@@ -33,7 +32,6 @@ engine_library(engine_client
 		render/hd2d_post.cpp
 		render/shader_library.cpp
 		render/display_layout.cpp
-		render/facial_anim.cpp
 		render/visual_fx.cpp
 		render/weather_particles.cpp
 		render/world_lighting.cpp

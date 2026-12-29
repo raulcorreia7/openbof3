@@ -3,11 +3,6 @@ import light_coverage;
 import pbr_brdf;
 import stylized_shading;
 
-struct FragmentInput
-{
-    [[vk::location(0)]] float2 vUv : LOCATION0;
-};
-
 [[vk::binding(0, 2)]] Sampler2D scene;
 [[vk::binding(1, 2)]] Sampler2D mask;
 [[vk::binding(2, 2)]] Sampler2D radiance;

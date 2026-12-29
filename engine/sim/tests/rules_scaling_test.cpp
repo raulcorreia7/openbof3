@@ -1,5 +1,6 @@
-#include <engine/sim/events.hpp>
+#include <engine/sim/event_bus.hpp>
 #include <engine/sim/rng_modes.hpp>
+#include <engine/sim/rule_pipeline.hpp>
 #include <engine/sim/scaling_math.hpp>
 
 #include <algorithm>

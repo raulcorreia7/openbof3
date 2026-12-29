@@ -29,8 +29,6 @@ struct ParsedScalingBundle {
 [[nodiscard]] bool ParseScalingConfigTOML(std::string_view toml_text, const ScalingConfig& base_config,
                                           ParsedScalingBundle& out_bundle, std::string* error_out = nullptr);
 
-[[nodiscard]] bool ValidateScalingConfigTOML(std::string_view toml_text, std::string* error_out = nullptr);
-
 // Apply parsed config + enemy overrides to the active in-process scaling store.
 // When `reset_enemy_overrides` is true, clears prior enemy overrides before applying.
 void ApplyParsedScalingBundle(const ParsedScalingBundle& bundle, bool reset_enemy_overrides = true) noexcept;

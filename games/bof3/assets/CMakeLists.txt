@@ -74,15 +74,12 @@ add_library(bof3_formats STATIC
 	formats/vab.cpp
 	formats/xa.cpp
 	formats/animation.cpp
-	formats/font.cpp
 	formats/packed_sprite.cpp
 	formats/sprite.cpp
 	formats/texture.cpp
-	formats/localization_registry.cpp
 	formats/area.cpp
 	formats/cells.cpp
 	formats/memcard.cpp
-	formats/memcard_saves.cpp
 	formats/registry.cpp
 	formats/script.cpp
 	formats/abilities.cpp
@@ -111,8 +108,6 @@ target_sources(bof3_formats PUBLIC
 		formats/cues.hpp
 		formats/emi.hpp
 		formats/encounters.hpp
-		formats/font.hpp
-		formats/localization_registry.hpp
 		formats/memcard.hpp
 		formats/messages.hpp
 		formats/module.hpp
@@ -130,23 +125,6 @@ target_sources(bof3_formats PUBLIC
 		formats/xa.hpp
 )
 
-if(TARGET engine::io)
-	add_library(bof3_formats_mounted STATIC
-		formats/mounted.cpp
-		formats/memcard_save_bridge.cpp
-	)
-	add_library(bof3::formats_mounted ALIAS bof3_formats_mounted)
-	target_sources(bof3_formats_mounted PUBLIC
-		FILE_SET HEADERS
-		BASE_DIRS "${_games_root}"
-		FILES
-			formats/mounted.hpp
-			formats/memcard_save_bridge.hpp
-	)
-	target_link_libraries(bof3_formats_mounted PUBLIC bof3::formats engine::io)
-	target_compile_options(bof3_formats_mounted PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
-endif()
-
 # --- import (VFS disc/folder -> .zip & native C++ JSON/TOML/PNG/WAV importers) ---
 add_library(bof3_emi STATIC
 	import/virtual_emi.cpp
@@ -163,7 +141,6 @@ target_link_libraries(bof3_emi PUBLIC engine::io bof3::formats PRIVATE bof3::gam
 add_library(bof3_importer SHARED
 	import/importer_abi.cpp
 	import/mount_provider_abi.cpp
-	import/retail_adapter.cpp
 	import/disc_source.cpp
 	import/disc_source_index.cpp
 	import/disc_location.cpp
@@ -200,7 +177,6 @@ add_library(bof3_importer SHARED
 	import/retail_tables.cpp
 	import/retail_equipment_modifiers.cpp
 	import/retail_enemies.cpp
-	import/ps1_mc_block.cpp
 )
 add_library(bof3::importer ALIAS bof3_importer)
 set_target_properties(bof3_importer PROPERTIES PREFIX "" OUTPUT_NAME bof3_importer)
@@ -247,7 +223,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	add_executable(bof3_formats_tests tests/formats_test.cpp)
 	target_include_directories(bof3_formats_tests PRIVATE tests)
 	target_compile_definitions(bof3_formats_tests PRIVATE OPENBOF_GOLDEN_DIR_ENV="BOF3_GOLDEN_DIR")
-	target_link_libraries(bof3_formats_tests PRIVATE bof3::formats bof3::formats_mounted content::localization engine::platform engine::test_main)
+	target_link_libraries(bof3_formats_tests PRIVATE bof3::formats content::localization engine::io engine::platform engine::test_main)
 	add_test(NAME bof3_formats_tests COMMAND bof3_formats_tests)
 	set_tests_properties(bof3_formats_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 

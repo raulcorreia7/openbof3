@@ -17,7 +17,6 @@ add_library(bof3_render STATIC
 	ui/title_overlay_ui_render.cpp
 	ui/camp_widgets_render.cpp
 	ui/widgets_render.cpp
-	ui/view_model_snapshot.cpp
 	ui/window_chrome.cpp
 	scene/area_presenter.cpp
 	scene/builtin_scenes.cpp
@@ -55,7 +54,6 @@ target_sources(bof3_render PUBLIC
 		ui/retail_ui_presenter.hpp
 		ui/title_overlay.hpp
 		ui/widgets_render.hpp
-		ui/view_model_snapshot.hpp
 		ui/window_chrome.hpp
 		scene/area_presenter.hpp
 		scene/session.hpp

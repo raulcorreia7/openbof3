@@ -26,6 +26,7 @@ engine_library(engine_modding
 	PUBLIC_LIBS
 		engine::core
 		engine::game_abi
+		engine::pack
 	PRIVATE_LIBS
 		engine::platform_os
 		ankerl::unordered_dense

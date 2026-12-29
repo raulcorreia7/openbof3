@@ -5,8 +5,8 @@ Authoritative guide for OpenBOF, an unshackled C++23 engine and Breath of Fire I
 an opt-in `vanilla_caps` pack for 1:1 classic parity. Assets load at runtime from the user's legally
 obtained retail PlayStation disc image or extracted disc folder; zero copyrighted assets or retail
 binaries ship here. For coding style, naming, and interface rules, see
-[`docs/coding-style.md`](docs/coding-style.md). For branch, worktree, and modder workspace rules,
-see [`docs/AGENTS.md`](docs/AGENTS.md). For fast LLM/agent orientation, see [`llms.txt`](llms.txt).
+[`docs/coding-style.md`](docs/coding-style.md). For fast LLM/agent orientation, see
+[`llms.txt`](llms.txt).
 
 ## Architecture and layer DAG
 
@@ -68,6 +68,9 @@ Stack: C++23, non-ECS `core::memory::SlotMap` and `sim::SimRuntime`, Luau `0.751
 
 ## Modding and assets
 
+- **Pack manifests:** OpenBOF packs use `pack.toml`; v1 texture packs use `mod.toml`. Keep pack
+  sources and releases in their own directories and test a copy instead of patching an engine branch
+  for one pack.
 - **Two-stage loading:** `data.luau` -> `data-updates.luau` -> `data-final-fixes.luau` ->
   prototype freeze -> `control.luau`.
 - **Strict Luau (`tools/check_luau.py`):** Put `--!strict` on line 1 of every `.luau` file; use
@@ -118,6 +121,14 @@ Run with `PATH="$HOME/.local/share/mise/shims:$PATH"`:
 
 ## Workspace, branches, and engineering rules
 
-- Work in your own topic branch and Git worktree; never edit a shared `main` checkout directly.
-- Keep boundaries explicit, interfaces shallow, modules small and cohesive, and tests
-  deterministic. Leave every touched file cleaner than you found it.
+- Create a worktree per task (`git worktree add ../openbof3-<topic> -b feat/<topic>`). Build and
+  verify there, then open a PR; never edit a shared `main` checkout directly.
+- Keep disc images and memory card test inputs read-only; point tests at temporary copies.
+- Name files, folders, and symbols by their domain (`vfs`, `input`, `audio`, `formats`, `module`),
+  dropping `bof3`/`openbof3` prefixes on generic engine, SDK, and CMake infrastructure while keeping
+  `bof3_` strictly for `games/bof3/` and preserving external C11 ABI names (`openbof_ffi`,
+  `engine_game_sdk`).
+- **Boy Scout Rule:** After fixing any bug, audit similar occurrences in the touched path and fix
+  them together with matching regression tests and checks. Leave every touched file cleaner than you
+  found it without expanding a fix into a speculative rewrite.
+- Keep boundaries explicit, interfaces shallow, modules small and cohesive, and tests deterministic.

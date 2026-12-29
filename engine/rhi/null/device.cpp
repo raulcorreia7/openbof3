@@ -1,28 +1,17 @@
 // Deterministic headless CI test seam ONLY (null RHI backend).
 // Does NOT execute Vulkan/DX12/RTX hardware GPU work.
 #include "../common/software_state.hpp"
-#include "internal.hpp"
 
-namespace rhi {
+namespace rhi::internal {
 
-Device::Device() : m_impl(std::make_unique<Impl>()) {
-    m_impl->cached_caps = Capabilities();
-}
+namespace {
 
-Device::~Device() = default;
-
-void Device::ConfigureDevicePreferences(StrView /*driver*/, bool /*debug_mode*/) noexcept {}
-
-RHIBackendKind Device::Backend() noexcept {
-    return RHIBackendKind::Null;
-}
-
-DeviceCapabilities Device::Capabilities() noexcept {
+[[nodiscard]] DeviceCapabilities NullCapabilities() noexcept {
     DeviceCapabilities caps{};
-    caps.max_fragment_samplers = internal::kNullMaxFragmentSamplers;
-    caps.max_vertex_uniform_slots = internal::kNullMaxUniformSlots;
-    caps.max_fragment_uniform_slots = internal::kNullMaxUniformSlots;
-    caps.max_uniform_slot_bytes = internal::kNullMaxUniformBytes;
+    caps.max_fragment_samplers = kSoftwareMaxFragmentSamplers;
+    caps.max_vertex_uniform_slots = kSoftwareMaxUniformSlots;
+    caps.max_fragment_uniform_slots = kSoftwareMaxUniformSlots;
+    caps.max_uniform_slot_bytes = kSoftwareMaxUniformBytes;
     caps.supports_instanced_draw = true;
     caps.supports_negative_vertex_offset = true;
     caps.supports_r8_textures = true;
@@ -39,73 +28,19 @@ DeviceCapabilities Device::Capabilities() noexcept {
     return caps;
 }
 
-const DeviceCapabilities& Device::CachedCapabilities() const noexcept {
-    return m_impl->cached_caps;
+[[nodiscard]] StrView NullDriverName(const SoftwareDeviceState&) noexcept {
+    return "null";
 }
 
-StrView Device::DriverName() const noexcept {
-    return m_impl != nullptr ? "null" : "unavailable";
+} // namespace
+
+const SoftwareBackendHooks& GetSoftwareBackendHooks() noexcept {
+    static constexpr SoftwareBackendHooks kHooks{
+        .backend = RHIBackendKind::Null,
+        .capabilities = &NullCapabilities,
+        .driver_name = &NullDriverName,
+    };
+    return kHooks;
 }
 
-bool Device::IsReady() const noexcept {
-    return m_impl != nullptr;
-}
-
-bool Device::SupportsRayQueries() const noexcept {
-    return m_impl->ray_queries_supported;
-}
-
-void Device::SetRayQuerySupport(bool supported) noexcept {
-    m_impl->ray_queries_supported = supported;
-}
-
-u32 Device::BindTextureBindless(TextureHandle h) {
-    return internal::SoftwareBindBindless(*m_impl, h);
-}
-
-u32 Device::BindBufferBindless(BufferHandle h) {
-    return internal::SoftwareBindBindless(*m_impl, h);
-}
-
-usize Device::BindlessSlotCount() const noexcept {
-    return m_impl->bindless_table.size();
-}
-
-bool Device::ClaimWindow(WindowHandle /*window*/) {
-    return m_impl != nullptr;
-}
-
-void Device::ReleaseWindow(WindowHandle /*window*/) {
-    (void)m_impl;
-}
-
-bool Device::SupportsSwapchainComposition(WindowHandle /*window*/, SwapchainComposition composition) const noexcept {
-    return m_impl != nullptr && composition == SwapchainComposition::SDR;
-}
-
-bool Device::ConfigureSwapchain(WindowHandle /*window*/, SwapchainComposition preferred, PresentMode present) {
-    (void)preferred;
-    (void)present;
-    return m_impl != nullptr;
-}
-
-SwapchainComposition Device::GetSwapchainComposition(WindowHandle /*window*/) const noexcept {
-    (void)m_impl;
-    return SwapchainComposition::SDR;
-}
-
-TextureFormat Device::SwapchainFormat(WindowHandle /*window*/) const noexcept {
-    (void)m_impl;
-    return TextureFormat::RGBA8Unorm;
-}
-
-bool Device::AcquireSwapchainTexture(CommandListHandle /*cmd*/, WindowHandle /*window*/, TextureHandle& out_tex,
-                                     u32& out_w, u32& out_h) {
-    (void)m_impl;
-    out_tex = TextureHandle{};
-    out_w = 0;
-    out_h = 0;
-    return false;
-}
-
-} // namespace rhi
+} // namespace rhi::internal

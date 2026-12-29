@@ -383,25 +383,15 @@ constexpr std::array<SemanticNamespaceSpec, kSemanticNamespaceCount> kSemanticSp
     return EqualsIgnoreCaseAscii(value.substr(0u, prefix.size()), prefix);
 }
 
-[[nodiscard]] Expected<std::vector<byte>, SemanticError> ReadBoundedFromMount(const io::Mount& mount,
-                                                                              StrView canonical_path, usize max_bytes) {
-    auto opened = mount.Open(canonical_path);
-    if (!opened) {
-        return std::unexpected(opened.error() == io::VfsError::NotFound ? SemanticError::NotFound
-                                                                        : SemanticError::IoFailed);
-    }
-    const u64 file_size = (*opened)->size();
-    if (max_bytes > 0u && file_size > static_cast<u64>(max_bytes)) {
-        return std::unexpected(SemanticError::BudgetExceeded);
-    }
-    if (file_size > static_cast<u64>(std::numeric_limits<usize>::max())) {
-        return std::unexpected(SemanticError::BudgetExceeded);
-    }
-    std::vector<byte> out(static_cast<usize>(file_size));
-    if (!out.empty() && !io::ReadExact(**opened, 0u, MutByteSpan{out})) {
+[[nodiscard]] Expected<std::vector<byte>, SemanticError> ReadSemanticBounded(const io::Mount& mount,
+                                                                             StrView canonical_path, usize max_bytes) {
+    auto bytes = io::ReadBoundedFromMount(mount, canonical_path, max_bytes);
+    if (!bytes) {
+        if (bytes.error() == io::VfsError::NotFound) return std::unexpected(SemanticError::NotFound);
+        if (bytes.error() == io::VfsError::TooLarge) return std::unexpected(SemanticError::BudgetExceeded);
         return std::unexpected(SemanticError::IoFailed);
     }
-    return out;
+    return std::move(*bytes);
 }
 
 template <typename MountSpan, typename GetPriority, typename GetProvider, typename MakeResult>
@@ -997,30 +987,13 @@ Expected<SemanticResolution, SemanticError> SemanticVfs::Resolve(SemanticNamespa
         });
 }
 
-Expected<std::unique_ptr<io::ByteSource>, SemanticError> SemanticVfs::OpenPrimary(const SemanticResolution& res,
-                                                                                  usize max_bytes) const {
-    if (!res.owner || Generation(res.mount_id) != res.generation) {
-        return std::unexpected(SemanticError::CrossMountEscape);
-    }
-    const usize limit = max_bytes == 0u ? GetSemanticNamespaceSpec(res.ns).max_asset_bytes : max_bytes;
-    auto opened = res.owner->Open(res.path);
-    if (!opened) {
-        return std::unexpected(opened.error() == io::VfsError::NotFound ? SemanticError::NotFound
-                                                                        : SemanticError::IoFailed);
-    }
-    if (limit > 0u && (*opened)->size() > static_cast<u64>(limit)) {
-        return std::unexpected(SemanticError::BudgetExceeded);
-    }
-    return std::move(*opened);
-}
-
 Expected<std::vector<byte>, SemanticError> SemanticVfs::ReadPrimary(const SemanticResolution& res,
                                                                     usize max_bytes) const {
     if (!res.owner || Generation(res.mount_id) != res.generation) {
         return std::unexpected(SemanticError::CrossMountEscape);
     }
     const usize limit = max_bytes == 0u ? GetSemanticNamespaceSpec(res.ns).max_asset_bytes : max_bytes;
-    return ReadBoundedFromMount(*res.owner, res.path, limit);
+    return ReadSemanticBounded(*res.owner, res.path, limit);
 }
 
 Expected<std::vector<byte>, SemanticError>
@@ -1045,7 +1018,7 @@ SemanticVfs::ReadConfinedSibling(const SemanticResolution& parent, StrView sibli
     }
 
     const usize limit = max_bytes == 0u ? GetSemanticNamespaceSpec(parent.ns).max_asset_bytes : max_bytes;
-    auto read = ReadBoundedFromMount(*parent.owner, target_path, limit);
+    auto read = ReadSemanticBounded(*parent.owner, target_path, limit);
     if (!read && read.error() == SemanticError::NotFound) {
         for (const auto& m : snap->mounts) {
             if (m.id == parent.mount_id || !m.provider) continue;
@@ -1120,30 +1093,6 @@ Expected<VfsSemanticHit, SemanticError> ResolveSemanticPath(const io::Vfs& vfs, 
         return std::unexpected(SemanticError::NotFound);
     }
     return hit;
-}
-
-Expected<std::vector<byte>, SemanticError> ReadConfinedVfsSibling(const io::Vfs& vfs, io::Vfs::mount_id owner_mount,
-                                                                  StrView parent_virtual_path, StrView sibling_ref,
-                                                                  usize max_bytes) {
-    auto target = ResolveConfinedSiblingPath(parent_virtual_path, sibling_ref);
-    if (!target) return std::unexpected(target.error());
-    const auto resolved = vfs.Resolve(*target);
-    if (!resolved) {
-        return std::unexpected(resolved.error() == io::VfsError::NotFound ? SemanticError::NotFound
-                                                                          : SemanticError::IoFailed);
-    }
-    if (resolved->info.directory) return std::unexpected(SemanticError::NotFound);
-    if (resolved->mount != owner_mount) return std::unexpected(SemanticError::CrossMountEscape);
-    if (max_bytes > 0u && resolved->info.size > static_cast<u64>(max_bytes)) {
-        return std::unexpected(SemanticError::BudgetExceeded);
-    }
-    auto opened = vfs.Open(*target);
-    if (!opened) return std::unexpected(SemanticError::IoFailed);
-    std::vector<byte> out(static_cast<usize>(resolved->info.size));
-    if (!out.empty() && !io::ReadExact(**opened, 0u, MutByteSpan{out})) {
-        return std::unexpected(SemanticError::IoFailed);
-    }
-    return out;
 }
 
 Expected<DecodedTextureAsset, SemanticError> LoadSemanticTexture(const SemanticVfs& vfs, StrView logical_id) {
@@ -1300,7 +1249,7 @@ Expected<MaterialAsset, SemanticError> ParseMaterialToml(StrView toml_text) {
 Expected<MaterialAsset, SemanticError> LoadSemanticMaterial(const SemanticVfs& vfs, StrView logical_id) {
     auto res = vfs.Resolve(SemanticNamespace::Materials, logical_id);
     if (!res) {
-        if (res.error() == SemanticError::NotFound) return MakeFlatFallbackMaterial();
+        if (res.error() == SemanticError::NotFound) return MaterialAsset{};
         return std::unexpected(res.error());
     }
     auto bytes = vfs.ReadPrimary(*res);

@@ -2,7 +2,6 @@
 #include <engine/modding/message_table.hpp>
 
 #include <algorithm>
-#include <map>
 #include <utility>
 
 namespace modding {
@@ -87,7 +86,7 @@ struct KeyHistoryEntry {
 
 struct MergeContext {
     core::StringMap<Str> entries{};
-    std::map<Str, std::vector<KeyHistoryEntry>> history{};
+    core::StringMap<std::vector<KeyHistoryEntry>> history{};
 };
 
 void EraseKeyOrPrefix(MergeContext& ctx, StrView target_key, const Str& pack_id, i32 priority) {
@@ -187,6 +186,7 @@ void EraseKeyOrPrefix(MergeContext& ctx, StrView target_key, const Str& pack_id,
         }
         out.push_back(std::move(diag));
     }
+    std::ranges::sort(out, {}, &ConflictDiagnostic::key);
     return out;
 }
 

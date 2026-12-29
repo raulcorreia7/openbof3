@@ -14,7 +14,6 @@ struct EnemyStatScaleRequest;
 struct HealScaleRequest;
 struct ItemScaleRequest;
 struct RewardScaleRequest;
-struct EconomyScaleRequest;
 
 enum class ScaleCurve : core::u8 {
     Off = 0,
@@ -49,22 +48,6 @@ enum class ScalingDomain : core::u16 {
     Crit = static_cast<core::u16>(1U << 7U),
     EconomyCurve = static_cast<core::u16>(1U << 8U),
     DifficultyBonus = static_cast<core::u16>(1U << 9U),
-};
-
-// Flat data-oriented scaling context passed explicitly (zero hidden globals).
-struct ScalingContext {
-    ScaleCurve curve = ScaleCurve::Off;
-    int world_tier = kWorldTierNeutral;
-    int boss_scaling_mode = kBossScalingNative;
-    core::i32 extra_edge_pct = 0;
-    core::i32 comeback_pct = 0;
-    int party_avg_level = 0;
-    int max_level = kMaxLevelClassic;
-    int formation = 0;
-    core::i32 magic_int_scaling = 0;
-    core::i32 skill_pwr_scaling = 0;
-    core::i32 healing_int_scaling = 0;
-    int monster_level_scaling = kAreaScalingOff;
 };
 
 // Flat value-type deferred scaling plan: compose orthogonal multipliers once, then ResolveOnce().
@@ -137,40 +120,10 @@ struct ScalingPlan {
         return next;
     }
 
-    [[nodiscard]] constexpr ScalingPlan WithFormation(double mult) const noexcept {
-        ScalingPlan next = *this;
-        if (next.outcome != OutcomeKind::AbsorbedElement) {
-            next.ApplySlot(ScalingDomain::Formation, next.formation_mult, mult);
-        }
-        return next;
-    }
-
-    [[nodiscard]] constexpr ScalingPlan WithElemental(double mult) const noexcept {
-        ScalingPlan next = *this;
-        next.ApplySlot(ScalingDomain::Elemental, next.elemental_mult, mult);
-        return next;
-    }
-
     [[nodiscard]] constexpr ScalingPlan WithTriage(double mult) const noexcept {
         ScalingPlan next = *this;
         if (next.is_party && next.outcome == OutcomeKind::Heal) {
             next.ApplySlot(ScalingDomain::Triage, next.triage_mult, mult);
-        }
-        return next;
-    }
-
-    [[nodiscard]] constexpr ScalingPlan WithCrit(double mult) const noexcept {
-        ScalingPlan next = *this;
-        if (next.outcome == OutcomeKind::Damage) {
-            next.ApplySlot(ScalingDomain::Crit, next.crit_mult, mult);
-        }
-        return next;
-    }
-
-    [[nodiscard]] constexpr ScalingPlan WithEconomyCurve(double mult) const noexcept {
-        ScalingPlan next = *this;
-        if (next.outcome == OutcomeKind::Economy) {
-            next.ApplySlot(ScalingDomain::EconomyCurve, next.economy_curve_mult, mult);
         }
         return next;
     }
@@ -180,12 +133,6 @@ struct ScalingPlan {
         if (next.outcome == OutcomeKind::Reward) {
             next.ApplySlot(ScalingDomain::DifficultyBonus, next.difficulty_bonus_mult, mult);
         }
-        return next;
-    }
-
-    [[nodiscard]] constexpr ScalingPlan WithFlatBonus(core::i64 bonus) const noexcept {
-        ScalingPlan next = *this;
-        next.flat_bonus = bonus;
         return next;
     }
 
@@ -199,10 +146,6 @@ struct ScalingPlan {
 
 // Stateless subsystem facade for deferred plan construction and single-pass resolve.
 struct ScalingSystem {
-    [[nodiscard]] static constexpr bool ShouldRouteToHeal(OutcomeKind outcome) noexcept {
-        return outcome == OutcomeKind::Heal || outcome == OutcomeKind::RestoreAp;
-    }
-
     [[nodiscard]] static constexpr core::i64 AbsClamped(core::i64 value, core::i64 ceiling) noexcept {
         if (value >= 0) {
             return value;
@@ -218,7 +161,6 @@ struct ScalingSystem {
 
     [[nodiscard]] static core::i64 ResolveOnce(const ScalingPlan& plan) noexcept;
 
-    [[nodiscard]] static ScalingPlan BuildEconomyPlan(const EconomyScaleRequest& req) noexcept;
     [[nodiscard]] static ScalingPlan BuildAbilityPlan(const AbilityScaleRequest& req,
                                                       bool absorbed_element = false) noexcept;
     [[nodiscard]] static ScalingPlan BuildHealPlan(const HealScaleRequest& req, bool restore_ap = false) noexcept;

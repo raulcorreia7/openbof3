@@ -1,7 +1,7 @@
 #include <engine/core/utf8.hpp>
+#include <engine/platform/process.hpp>
 
 #include "config.hpp"
-#include "process.hpp"
 
 #include <filesystem>
 #include <iostream>
@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
             std::cout << '\n';
             return 0;
         }
-        auto rc = launcher::SpawnAndWait(args);
+        auto rc = platform::os::SpawnAndWait(args);
         if (!rc) {
             std::cerr << rc.error() << '\n';
             return 1;

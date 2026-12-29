@@ -2,7 +2,7 @@
 #include <engine/core/vfs/name_table.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
-#include "internal.hpp"
+#include "pack.hpp"
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
@@ -57,35 +57,48 @@ constexpr usize kMaxCookJsonDepth = 64u;
     return "failed to apply cook_manifest.json aliases";
 }
 
-[[nodiscard]] bool ValidCookEntrySha256(const core::json::Value& entry) {
-    const auto* sha_val = entry.find("sha256");
-    if (sha_val == nullptr) return true;
-    const auto sha = sha_val->AsString();
-    return sha && detail::IsSha256Hex(*sha);
-}
-
-[[nodiscard]] Expected<void, PackError> ValidateCookEntries(const core::json::Value& root) {
+[[nodiscard]] Expected<std::vector<CookEntryDigest>, PackError> ParseCookEntries(const core::json::Value& root) {
+    std::vector<CookEntryDigest> out;
     const auto* entries = root.find("entries");
-    if (entries == nullptr) return {};
+    if (entries == nullptr) return out;
 
     if (const auto* arr = entries->AsArray()) {
         for (const auto& item : *arr) {
-            if (!item.IsObject() || !ValidCookEntrySha256(item)) {
+            if (!item.IsObject()) {
                 return std::unexpected(PackError{"cook_manifest.json entry has invalid sha256"});
             }
+            const auto* sha_val = item.find("sha256");
+            if (sha_val == nullptr) continue;
+            const auto sha = sha_val->AsString();
+            if (!sha || !core::IsSha256Hex(*sha)) {
+                return std::unexpected(PackError{"cook_manifest.json entry has invalid sha256"});
+            }
+            const auto* path_val = item.find("path");
+            const auto path = path_val != nullptr ? path_val->AsString() : std::nullopt;
+            out.push_back(CookEntryDigest{path ? Str{*path} : Str{}, Str{*sha}});
         }
-        return {};
+        return out;
     }
     if (const auto* obj = entries->AsObject()) {
         for (const auto& [key, val] : *obj) {
-            (void)key;
-            const auto str = val.AsString();
-            const bool ok = (str && detail::IsSha256Hex(*str)) || (val.IsObject() && ValidCookEntrySha256(val));
-            if (!ok) {
+            if (const auto str = val.AsString()) {
+                if (!core::IsSha256Hex(*str)) {
+                    return std::unexpected(PackError{"cook_manifest.json entry has invalid sha256"});
+                }
+                out.push_back(CookEntryDigest{key, Str{*str}});
+            } else if (val.IsObject()) {
+                const auto* sha_val = val.find("sha256");
+                if (sha_val == nullptr) continue;
+                const auto sha = sha_val->AsString();
+                if (!sha || !core::IsSha256Hex(*sha)) {
+                    return std::unexpected(PackError{"cook_manifest.json entry has invalid sha256"});
+                }
+                out.push_back(CookEntryDigest{key, Str{*sha}});
+            } else {
                 return std::unexpected(PackError{"cook_manifest.json entry has invalid sha256"});
             }
         }
-        return {};
+        return out;
     }
     return std::unexpected(PackError{"cook_manifest.json entries must be an object or array"});
 }
@@ -133,12 +146,17 @@ Expected<CookManifest, PackError> ReadManifest(StrView json_text) {
     if (!version || std::cmp_not_equal(*version, kCookManifestFormatVersion)) {
         return std::unexpected(PackError{"cook_manifest.json requires integer format_version 1"});
     }
-    if (auto entries_ok = ValidateCookEntries(*parsed); !entries_ok) {
-        return std::unexpected(entries_ok.error());
+    auto entries = ParseCookEntries(*parsed);
+    if (!entries) {
+        return std::unexpected(entries.error());
     }
     auto aliases = ParseCookAliases(*parsed);
     if (!aliases) return std::unexpected(aliases.error());
-    return CookManifest{.format_version = static_cast<u32>(*version), .aliases = std::move(*aliases)};
+    return CookManifest{
+        .format_version = static_cast<u32>(*version),
+        .aliases = std::move(*aliases),
+        .entries = std::move(*entries),
+    };
 }
 
 } // namespace

@@ -17,8 +17,6 @@ using namespace internal;
 
 namespace {
 
-constexpr f32 kDefaultEmissiveGain = 2.5f;
-
 [[nodiscard]] Viewport ComputePresentViewport(Vec4 rect, DisplayRectPx dst) noexcept {
     const f32 w = static_cast<f32>(std::max(1, dst.w));
     const f32 h = static_cast<f32>(std::max(1, dst.h));

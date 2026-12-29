@@ -1054,21 +1054,6 @@ UpdateCheckResult CheckForUpdate(const UpdateSourceConfig& config, StrView curre
     return RunUpdateCheck(config, current_version, bounded);
 }
 
-UpdateCheckResult CheckForUpdateStreaming(const UpdateSourceConfig& config, StrView current_version,
-                                          const UpdateStreamFetchFn& stream_fetch) {
-    if (!stream_fetch) {
-        UpdateCheckResult out{};
-        out.current_version = Str{TrimAscii(current_version)};
-        out.error = "update check requires a streaming fetch callback";
-        return out;
-    }
-    const InternalFetchFn bounded = [&config, &stream_fetch](StrView url,
-                                                             usize max_bytes) -> Expected<UpdateFetchResponse, Str> {
-        return FetchBounded(url, max_bytes, config.allow_custom_source, stream_fetch);
-    };
-    return RunUpdateCheck(config, current_version, bounded);
-}
-
 Opt<ComponentKind> ParseComponentKind(StrView text) noexcept {
     const Str lower = ToLowerAscii(TrimAscii(text));
     if (lower == "engine") return ComponentKind::Engine;
