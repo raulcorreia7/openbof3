@@ -32,6 +32,38 @@ constexpr f32 kModelDiffuse = 0.45f;
 constexpr sdk::ColorRGBA kWhiteColor{1.0f, 1.0f, 1.0f, 1.0f};
 constexpr u8 kAbrQuarterAdditive = 3u;
 constexpr u32 kQuadIndexLast = 3u;
+constexpr usize kInitialDrawMetaReserve = 256u;
+
+[[nodiscard]] char ToLowerAscii(char c) noexcept {
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+[[nodiscard]] bool ContainsCaseInsensitive(StrView haystack, StrView needle) noexcept {
+    if (needle.empty() || haystack.size() < needle.size()) return false;
+    const usize limit = haystack.size() - needle.size();
+    for (usize i = 0u; i <= limit; ++i) {
+        bool match = true;
+        for (usize j = 0u; j < needle.size(); ++j) {
+            if (ToLowerAscii(haystack[i + j]) != ToLowerAscii(needle[j])) {
+                match = false;
+                break;
+            }
+        }
+        if (match) return true;
+    }
+    return false;
+}
+
+[[nodiscard]] bool ClassifyInteriorArea(const FieldMap& area, u32 area_index) noexcept {
+    if (area_index == kDaunaMineAreaId || IsDevRoomArea(static_cast<u16>(area_index))) return true;
+    constexpr std::array<StrView, 22> kInteriorKeywords{{
+        "mine",    "cave", "house", "inn",    "shop",   "tower", "castle", "dungeon", "room",  "hall",   "plant",
+        "factory", "lab",  "crypt", "shrine", "temple", "cabin", "tent",   "jail",    "sewer", "tunnel", "interior",
+    }};
+    return std::ranges::any_of(kInteriorKeywords, [&](const StrView kw) noexcept {
+        return ContainsCaseInsensitive(area.area_id, kw) || ContainsCaseInsensitive(area.display_name, kw);
+    });
+}
 
 constexpr std::array<f32, 8> kFacingAnglesRad{{
     3.0f * kFacingOctantRad,
@@ -481,16 +513,21 @@ bool TryDrawRetainedField(const sdk::HostServiceTable* services, const FieldMap&
 
 void SceneHost::RenderFieldAreaGeometry(const sdk::HostServiceTable* services, const FieldMap& area, u32 area_index,
                                         const field::FieldCamera& camera, const FieldScene* field_scene,
-                                        bool hide_field_actors) const {
+                                        bool hide_field_actors, f64 alpha) const {
     if (!sdk::SupportsRender(services)) return;
     auto& scratch = m_render_subhost->scratch;
     scratch.ResetBatches();
     scratch.meshes.clear();
+    scratch.draw_meta.clear();
+    if (scratch.draw_meta.capacity() < kInitialDrawMetaReserve) {
+        scratch.draw_meta.reserve(kInitialDrawMetaReserve);
+    }
     scratch.last_geometry_count = 0u;
     scratch.last_model_count = 0u;
 
     const u32 anim_tick = static_cast<u32>(m_game_clock.TotalTicks());
-    const f32 interp_alpha = static_cast<f32>(m_game_clock.Alpha());
+    const f32 interp_alpha =
+        (m_fade.active || !std::isfinite(alpha)) ? 1.0f : static_cast<f32>(std::clamp(alpha, 0.0, 1.0));
     UploadAreaTextures(services, m_content, area, area_index, scratch);
 
     const bool used_retained = TryDrawRetainedField(services, area, area_index, m_story, anim_tick, scratch);
@@ -521,6 +558,28 @@ void SceneHost::RenderFieldAreaGeometry(const sdk::HostServiceTable* services, c
                                                    true, batch.depth_write, false, false});
         }
     }
+    const usize retained_meta_count = has_retained_meshes ? scratch.retained.draws.size() : 0u;
+    scratch.draw_meta.reserve(scratch.draw_meta.size() + retained_meta_count + scratch.meshes.size());
+    if (has_retained_meshes) {
+        for (const auto& rdraw : scratch.retained.draws) {
+            sdk::DrawMeta meta{};
+            meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
+            meta.draw_id = rdraw.mesh_handle;
+            meta.render_class = static_cast<u8>(ENGINE_RENDER_CLASS_TERRAIN);
+            meta.flags = static_cast<u8>(ENGINE_DRAW_META_FLAG_NONE);
+            meta.support_y = 0.0f;
+            scratch.draw_meta.push_back(meta);
+        }
+    }
+    for (usize i = 0u; i < scratch.meshes.size(); ++i) {
+        sdk::DrawMeta meta{};
+        meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
+        meta.draw_id = scratch.meshes[i].texture_id ^ (u64{area_index} << kModelActiveBitShift) ^ u64 { i + 1u };
+        meta.render_class = static_cast<u8>(ENGINE_RENDER_CLASS_TERRAIN);
+        meta.flags = static_cast<u8>(ENGINE_DRAW_META_FLAG_NONE);
+        meta.support_y = 0.0f;
+        scratch.draw_meta.push_back(meta);
+    }
     if (services->render->draw_meshes != nullptr) {
         (void)services->render->draw_meshes(services->host, scratch.meshes.data(), scratch.meshes.size());
     }
@@ -534,13 +593,21 @@ void SceneHost::RenderFieldAreaGeometry(const sdk::HostServiceTable* services, c
                                         0.0f,
                                         0.0f,
                                         sdk::kTonemapOriginal,
-                                        false,
+                                        ClassifyInteriorArea(area, area_index),
                                         1u,
                                         false};
         (void)services->render->set_environment(services->host, &env);
     }
     if (services->render->set_camera != nullptr) {
-        const auto cam = camera.ToCameraView(true, field_scene != nullptr ? &field_scene->controller.Swirl() : nullptr);
+        auto cam = camera.ToCameraView(true, field_scene != nullptr ? &field_scene->controller.Swirl() : nullptr);
+        if (field_scene != nullptr && !field_scene->prev_party_pos.empty() && !field_scene->curr_party_pos.empty()) {
+            const Vec3& prev = field_scene->prev_party_pos.front();
+            const Vec3& curr = field_scene->curr_party_pos.front();
+            const f32 back = 1.0f - interp_alpha;
+            cam.target.x += (prev.x - curr.x) * back;
+            cam.target.y += (prev.y - curr.y) * back;
+            cam.target.z += (prev.z - curr.z) * back;
+        }
         (void)services->render->set_camera(services->host, &cam);
     }
 }

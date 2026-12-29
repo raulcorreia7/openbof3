@@ -219,6 +219,8 @@ struct SampledAnimFrame {
 void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameContent& content, const FieldMap* area,
                          Vec3 arena_center, const BattleScene& battle, RenderScratch& scratch) {
     const u8 gen = ContentGenerationTag(content);
+    scratch.sprites.reserve(scratch.sprites.size() + battle.enemy_defs.size());
+    scratch.draw_meta.reserve(scratch.draw_meta.size() + battle.enemy_defs.size());
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
         const BattlerId eid = i < battle.enemies.size() ? battle.enemies[i] : kInvalidBattlerId;
         const auto* actor = battle.roster.Find(eid);
@@ -256,6 +258,14 @@ void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameConten
                                                   true,
                                                   false,
                                                   false});
+        sdk::DrawMeta meta{};
+        meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
+        constexpr u32 kEnemyDrawIdShift = 40u;
+        meta.draw_id = tid ^ (u64{i + 1u} << kEnemyDrawIdShift);
+        meta.render_class = static_cast<u8>(ENGINE_RENDER_CLASS_ACTOR);
+        meta.flags = static_cast<u8>(ENGINE_DRAW_META_FLAG_NO_BLOOM | ENGINE_DRAW_META_FLAG_GROUNDED);
+        meta.support_y = std::isfinite(epos.y) ? epos.y : 0.0f;
+        scratch.draw_meta.push_back(meta);
     }
 }
 
@@ -312,6 +322,8 @@ void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameC
     constexpr f32 kBattlePartySpriteH = 1.5f;
     const u8 gen = ContentGenerationTag(content);
     const usize count = battle.allies.size();
+    scratch.sprites.reserve(scratch.sprites.size() + count);
+    scratch.draw_meta.reserve(scratch.draw_meta.size() + count);
     for (usize i = 0u; i < count; ++i) {
         const BattlerId aid = battle.allies[i];
         const auto* actor = battle.roster.Find(aid);
@@ -360,6 +372,14 @@ void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameC
                             true,
                             false,
                             false});
+        sdk::DrawMeta meta{};
+        meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
+        constexpr u32 kPartyDrawIdShift = 44u;
+        meta.draw_id = ptid ^ (u64{i + 1u} << kPartyDrawIdShift);
+        meta.render_class = static_cast<u8>(ENGINE_RENDER_CLASS_ACTOR);
+        meta.flags = static_cast<u8>(ENGINE_DRAW_META_FLAG_NO_BLOOM | ENGINE_DRAW_META_FLAG_GROUNDED);
+        meta.support_y = std::isfinite(ppos.y) ? ppos.y : 0.0f;
+        scratch.draw_meta.push_back(meta);
     }
 }
 
@@ -442,18 +462,43 @@ void BuildBattlePartyCards(const BattleScene& battle, usize active_actor_index,
 
 } // namespace
 
-void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const BattleScene& battle) const {
+f32 ComputeWideBossFramingShiftPx(u32 extra_cols, bool eligible) noexcept {
+    constexpr f32 kShiftThresholdCols = 16.0f;
+    constexpr f32 kMaxShiftPx = 22.0f;
+    return eligible ? std::clamp(static_cast<f32>(extra_cols) - kShiftThresholdCols, 0.0f, kMaxShiftPx) : 0.0f;
+}
+
+void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const BattleScene& battle, f64 alpha) const {
+    constexpr f32 kBaseAspect4x3 = 4.0f / 3.0f;
+    constexpr f32 kWideDeadzone = 1.025f;
+    constexpr u32 kMaxWideExtraCols = 368u;
+    constexpr f32 kPxToWorldX = 1.0f / 28.444444f;
+
     auto& render = m_render_subhost->scratch;
     auto& ui_presenter = m_render_subhost->ui_presenter;
-    const Vec3 arena_center =
+    Vec3 arena_center =
         m_return_location.valid ? m_return_location.position : Vec3{kBattleCamCenter, 0.0f, kBattleCamCenter};
+    const f32 aspect = static_cast<f32>(std::max(1u, m_viewport_w)) / static_cast<f32>(std::max(1u, m_viewport_h));
+    u32 extra_cols = 0u;
+    if (aspect > kBaseAspect4x3 * kWideDeadzone) {
+        const f64 raw = std::round(160.0 * (static_cast<f64>(aspect) / static_cast<f64>(kBaseAspect4x3) - 1.0));
+        extra_cols =
+            static_cast<u32>(std::clamp<i64>(std::isfinite(raw) ? static_cast<i64>(raw) : 0, 0, kMaxWideExtraCols));
+    }
+    const bool boss_framing_eligible = battle.scripted && battle.enemy_defs.size() == 1u;
+    const f32 boss_shift_px = ComputeWideBossFramingShiftPx(extra_cols, boss_framing_eligible);
+    if (boss_shift_px != 0.0f) {
+        arena_center.x += boss_shift_px * kPxToWorldX;
+    }
+
     field::FieldCamera battle_cam{};
     battle_cam.Reset(
         ComputeDynamicBattleCameraTarget(m_current_area, arena_center, battle, static_cast<u32>(m_tick_count)));
     if (m_current_area != nullptr) {
-        RenderFieldAreaGeometry(services, *m_current_area, m_current_area_index, battle_cam, nullptr, true);
+        RenderFieldAreaGeometry(services, *m_current_area, m_current_area_index, battle_cam, nullptr, true, alpha);
     } else {
         render.meshes.clear();
+        render.draw_meta.clear();
     }
     FlushEmitterAndSubmitMeshes(services, battle.vfx_emitter, render);
     if (sdk::SupportsRender(services) && m_content != nullptr) {

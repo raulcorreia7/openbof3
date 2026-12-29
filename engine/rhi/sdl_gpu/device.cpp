@@ -250,7 +250,7 @@ void ProbeAdapterClassification(SDL_GPUDevice* gpu, StrView driver_name, ProbedG
                                                           SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
     out.supports_d24_unorm = SDL_GPUTextureSupportsFormat(gpu, SDL_GPU_TEXTUREFORMAT_D24_UNORM, SDL_GPU_TEXTURETYPE_2D,
                                                           SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
-    out.depth_mrt = out.supports_d32_float || out.supports_d24_unorm;
+    out.depth_mrt = (out.supports_d32_float || out.supports_d24_unorm) && out.hdr_float;
     out.preferred_depth_format = out.supports_d32_float ? TextureFormat::D32Float : TextureFormat::D24Unorm;
     out.msaa_4x = SDL_GPUTextureSupportsSampleCount(gpu, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_SAMPLECOUNT_4);
 

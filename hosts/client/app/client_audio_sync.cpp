@@ -1,3 +1,5 @@
+#include <engine/client/render/visual_fx.hpp>
+
 #include "client.hpp"
 
 #include <stdexcept>
@@ -43,7 +45,7 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
     }
     m_sim.runtime.BeginFrame(dt);
     m_sim.host.Tick(dt);
-    if (!options.offscreen && !options.vanilla) {
+    if (!options.vanilla) {
         m_present.renderer.StepVisualFx(static_cast<f32>(dt));
     }
     const bool update_media = !options.standalone || !options.packs.empty() || m_sim.playback_stream.has_value();
@@ -60,8 +62,16 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
         bridge.frame.audio_triggers.clear();
     }
     if (bridge.frame.rumble.duration_ms > 0u) {
-        m_present.window.Rumble(bridge.frame.rumble.low_frequency, bridge.frame.rumble.high_frequency,
-                                bridge.frame.rumble.duration_ms);
+        const FeedbackGatePolicy gate{
+            .vanilla = options.vanilla,
+            .focused = !options.offscreen && m_present.window.HasFocus(),
+        };
+        const FilteredRumble filtered =
+            FilterRumbleOutput(gate, FeedbackCategory::Combat, bridge.frame.rumble.low_frequency,
+                               bridge.frame.rumble.high_frequency, bridge.frame.rumble.duration_ms);
+        if (filtered.active) {
+            m_present.window.Rumble(filtered.low_frequency, filtered.high_frequency, filtered.duration_ms);
+        }
         bridge.frame.rumble = {};
     }
     bridge.frame.ui_commands = {};

@@ -26,6 +26,10 @@ using core::Vec3;
 using core::Vec4;
 
 inline constexpr usize kMaxUnifiedLocalLights = 3u;
+inline constexpr u32 kLightFlagDetails = 1u;
+inline constexpr u32 kLightFlagModernShadows = 2u;
+inline constexpr u32 kLightFlagModernLighting = 4u;
+inline constexpr u32 kLightFlagHidePaintedShadows = 8u;
 
 struct WeatherAtmosphere {
     WeatherPreset preset = WeatherPreset::Clear;
@@ -62,6 +66,13 @@ struct WorldLightingState {
     UVec2 viewport{1280u, 720u};
     std::array<UnifiedLocalLight, kMaxUnifiedLocalLights> local_lights{};
     u32 local_light_count = 0u;
+    u32 light_flags = 0u;
+    f32 base_light_scale = 1.0f;
+    f32 light_intensity_scale = 1.0f;
+    f32 light_reach_scale = 1.0f;
+    f32 shadow_strength_scale = 1.0f;
+    LightingQuality rc_quality = LightingQuality::Off;
+    f32 contact_strength = 0.0f;
     bool shadows_enabled = false;
     bool has_explicit_shadow_casters = false;
 };

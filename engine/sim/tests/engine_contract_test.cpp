@@ -9,6 +9,7 @@
 #include <cstring>
 #include <doctest/doctest.h>
 #include <fixtures/test_helpers.hpp>
+#include <limits>
 #include <tuple>
 #include <vector>
 
@@ -694,6 +695,125 @@ TEST_CASE("engine_contract: play_input, draw_2d validation, subtables, v1.1 exte
     REQUIRE((host.ReloadMods(ml) && host.QueryDomainJson("party", reply) && reply == "{\"hp\":100}"));
     REQUIRE((host.ExecDevCommand("inc_8k", reply) && reply.size() == 8192u && g_cmd_calls == 1u));
     CHECK((!host.ExecDevCommand("inc_huge", reply) && reply.empty() && g_cmd_calls == 2u));
+    host.Unload();
+}
+
+TEST_CASE("engine_contract: submit_draw_meta validation, frame clear, and backward compatibility") {
+    SimRuntime world;
+    GameHost host{world};
+    auto& br = world.Bridge();
+    const EngineServices& svc = host.Services();
+    const contract::HostServices hs{&svc};
+
+    CHECK((engine_supports_draw_meta(&svc) && contract::SupportsDrawMeta(&svc) && hs.Render().SupportsDrawMeta()));
+
+    EngineDrawMeta items[2]{};
+    items[0].struct_size = static_cast<u32>(sizeof(EngineDrawMeta));
+    items[0].draw_id = 101u;
+    items[0].render_class = static_cast<u8>(contract::RenderClass::Terrain);
+    items[0].flags = contract::kDrawMetaFlagGrounded | contract::kDrawMetaFlagOccluder;
+    items[0].support_y = 0.0f;
+    items[0].normal_tex_id = 1001u;
+    items[0].orm_tex_id = 1002u;
+    items[0].emissive_tex_id = 0u;
+
+    items[1].struct_size = static_cast<u32>(sizeof(EngineDrawMeta));
+    items[1].draw_id = 202u;
+    items[1].render_class = static_cast<u8>(contract::RenderClass::Actor);
+    items[1].flags = contract::kDrawMetaFlagNoBloom;
+    items[1].support_y = 1.75f;
+    items[1].normal_tex_id = 2001u;
+    items[1].orm_tex_id = 2002u;
+    items[1].emissive_tex_id = 2003u;
+
+    // Inactive host rejects submit_draw_meta before module load.
+    CHECK_FALSE(hs.Render().SubmitDrawMeta(items, 2u));
+    CHECK(br.frame.draw_meta.empty());
+
+    REQUIRE(host.LoadStatic(&GetPlayModule));
+
+    // Valid submit copies by value (zero retained pointers).
+    REQUIRE(hs.Render().SubmitDrawMeta(items, 2u));
+    items[0].draw_id = 9999u;
+    items[0].support_y = -99.0f;
+    REQUIRE(br.frame.draw_meta.size() == 2u);
+    CHECK((br.frame.draw_meta[0].draw_id == 101u &&
+           br.frame.draw_meta[0].render_class == static_cast<u8>(contract::RenderClass::Terrain) &&
+           br.frame.draw_meta[0].flags == (contract::kDrawMetaFlagGrounded | contract::kDrawMetaFlagOccluder) &&
+           br.frame.draw_meta[0].support_y == doctest::Approx(0.0f) && br.frame.draw_meta[0].normal_tex_id == 1001u &&
+           br.frame.draw_meta[0].orm_tex_id == 1002u));
+    CHECK((br.frame.draw_meta[1].draw_id == 202u &&
+           br.frame.draw_meta[1].render_class == static_cast<u8>(contract::RenderClass::Actor) &&
+           br.frame.draw_meta[1].flags == contract::kDrawMetaFlagNoBloom &&
+           br.frame.draw_meta[1].support_y == doctest::Approx(1.75f) &&
+           br.frame.draw_meta[1].emissive_tex_id == 2003u));
+
+    // Restore valid items[0] and verify invalid submissions reject cleanly without mutating draw_meta.
+    items[0].draw_id = 101u;
+    items[0].support_y = 0.0f;
+
+    EngineDrawMeta short_size = items[0];
+    short_size.struct_size = static_cast<u32>(sizeof(EngineDrawMeta) - 1u);
+    CHECK_FALSE(hs.Render().SubmitDrawMeta(&short_size, 1u));
+    short_size.struct_size = 0u;
+    CHECK_FALSE(hs.Render().SubmitDrawMeta(&short_size, 1u));
+
+    EngineDrawMeta nan_y = items[0];
+    nan_y.support_y = std::nanf("");
+    CHECK_FALSE(hs.Render().SubmitDrawMeta(&nan_y, 1u));
+
+    EngineDrawMeta pos_inf_y = items[0];
+    pos_inf_y.support_y = std::numeric_limits<f32>::infinity();
+    CHECK_FALSE(hs.Render().SubmitDrawMeta(&pos_inf_y, 1u));
+
+    EngineDrawMeta neg_inf_y = items[0];
+    neg_inf_y.support_y = -std::numeric_limits<f32>::infinity();
+    CHECK_FALSE(hs.Render().SubmitDrawMeta(&neg_inf_y, 1u));
+
+    EngineDrawMeta bad_class = items[0];
+    bad_class.render_class = static_cast<u8>(ENGINE_RENDER_CLASS_UI + 1u);
+    CHECK_FALSE(hs.Render().SubmitDrawMeta(&bad_class, 1u));
+    bad_class.render_class = 255u;
+    CHECK_FALSE(hs.Render().SubmitDrawMeta(&bad_class, 1u));
+
+    // Second item invalid after valid first item must not partially mutate draw_meta.
+    EngineDrawMeta mixed[2] = {items[0], bad_class};
+    CHECK_FALSE(hs.Render().SubmitDrawMeta(mixed, 2u));
+
+    // Null pointer with count > 0 and oversized count (> 65536) fail cleanly.
+    CHECK_FALSE(hs.Render().SubmitDrawMeta(nullptr, 1u));
+    CHECK_FALSE(hs.Render().SubmitDrawMeta(items, 65537u));
+
+    // Previous valid draw_meta must remain intact after all rejected calls.
+    REQUIRE(br.frame.draw_meta.size() == 2u);
+    CHECK((br.frame.draw_meta[0].draw_id == 101u && br.frame.draw_meta[1].draw_id == 202u));
+
+    // Clearing on next frame (count == 0 with null pointer) succeeds and empties draw_meta.
+    REQUIRE(hs.Render().SubmitDrawMeta(nullptr, 0u));
+    CHECK(br.frame.draw_meta.empty());
+
+    // Backward compatibility: older EngineRender with smaller struct_size or null submit_draw_meta.
+    EngineRender old_render = *svc.render;
+    old_render.struct_size = static_cast<u32>(offsetof(EngineRender, submit_draw_meta));
+    EngineServices old_svc = svc;
+    old_svc.render = &old_render;
+    const contract::HostServices old_hs{&old_svc};
+    CHECK((contract::SupportsRender(&old_svc) && !contract::SupportsDrawMeta(&old_svc) &&
+           !old_hs.Render().SupportsDrawMeta() && !old_hs.Render().SubmitDrawMeta(items, 2u)));
+
+    // Existing render calls continue working unchanged on older EngineRender.
+    const EngineSprite sp{{0, 1, 2}, {1.0f, 1.0f},       {0.5f, 1.0f}, {0, 0}, {1, 1}, {1, 1, 1, 1}, 0u,   0u,
+                          2u,        ENGINE_BLEND_ALPHA, true,         false,  true,   false,        false};
+    REQUIRE((old_hs.Render().DrawSprites(&sp, 1u) && br.frame.world_sprites.size() == 1u));
+
+    EngineRender null_cb_render = *svc.render;
+    null_cb_render.submit_draw_meta = nullptr;
+    EngineServices null_cb_svc = svc;
+    null_cb_svc.render = &null_cb_render;
+    const contract::HostServices null_cb_hs{&null_cb_svc};
+    CHECK((contract::SupportsRender(&null_cb_svc) && !contract::SupportsDrawMeta(&null_cb_svc) &&
+           !null_cb_hs.Render().SupportsDrawMeta() && !null_cb_hs.Render().SubmitDrawMeta(items, 2u)));
+
     host.Unload();
 }
 

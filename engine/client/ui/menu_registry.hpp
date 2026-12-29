@@ -362,4 +362,35 @@ private:
     mutable SearchCache m_search_cache{};
 };
 
+struct TabNavEntry {
+    core::Str page_id{};
+    core::Str focused_row_id{};
+    core::f32 scroll_y = 0.0f;
+};
+
+class TabNavStack {
+public:
+    void Push(core::Str page_id, core::Str focused_row_id = {}, core::f32 scroll_y = 0.0f);
+    // Pops the top entry when depth > 1, preserving the root page. Returns true if popped.
+    bool Back() noexcept;
+    void SaveFocus(core::StrView focused_row_id, core::f32 scroll_y);
+    [[nodiscard]] const TabNavEntry* Current() const noexcept;
+    [[nodiscard]] TabNavEntry* Current() noexcept;
+    [[nodiscard]] core::usize Depth() const noexcept { return m_entries.size(); }
+    [[nodiscard]] bool Empty() const noexcept { return m_entries.empty(); }
+    void Clear() noexcept { m_entries.clear(); }
+
+    // Safely removes any stack entries for `page_id`, popping to the nearest surviving ancestor
+    // or falling back to `fallback_page_id` / registry root when the active page is unregistered.
+    bool OnPageUnregistered(core::StrView page_id, const PageRegistry* registry = nullptr,
+                            core::StrView fallback_page_id = {});
+
+private:
+    std::vector<TabNavEntry> m_entries{};
+};
+
+// Registers the 6 canonical Enhanced root tabs (`play`, `gameplay`, `display`, `audio`, `controls`,
+// `system`), their root pages, and the `system.mods` / `system.mod_store` child routes.
+void RegisterEnhancedRootTabs(PageRegistry& registry);
+
 } // namespace client::ui

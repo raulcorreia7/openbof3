@@ -138,4 +138,63 @@ TEST_CASE("launcher: ValidateDiscSource accepts directories and disc image exten
     std::filesystem::remove(tmp_txt, ec);
 }
 
+TEST_CASE("launcher: [updates] TOML round-trip and ResolveLauncherUpdateDecision matrix") {
+    const auto tmp = std::filesystem::temp_directory_path() / "engine_launcher_updates_cfg_test.toml";
+    std::error_code ec;
+    std::filesystem::remove(tmp, ec);
+
+    launcher::LauncherConfig cfg{};
+    cfg.update_channel = "beta";
+    cfg.skip_version = "2.4.0";
+    cfg.check_updates_automatically = false;
+    cfg.offline_mode = true;
+
+    const auto saved = launcher::SaveLauncherConfig(tmp.string(), cfg);
+    REQUIRE(saved.has_value());
+
+    {
+        std::ifstream in(tmp, std::ios::binary);
+        REQUIRE(in.is_open());
+        const core::Str raw((std::istreambuf_iterator<core::c8>(in)), std::istreambuf_iterator<core::c8>());
+        CHECK(raw.find("[updates]") != core::Str::npos);
+    }
+
+    const auto loaded = launcher::LoadLauncherConfig(tmp.string());
+    std::filesystem::remove(tmp, ec);
+    REQUIRE(loaded.has_value());
+    CHECK(loaded->update_channel == "beta");
+    CHECK(loaded->skip_version == "2.4.0");
+    CHECK_FALSE(loaded->check_updates_automatically);
+    CHECK(loaded->offline_mode);
+
+    launcher::LauncherConfig decision_cfg{};
+    CHECK(launcher::ResolveLauncherUpdateDecision(decision_cfg, false, "2.5.0") ==
+          launcher::LauncherUpdateDecision::CheckOnline);
+    CHECK(launcher::ResolveLauncherUpdateDecision(decision_cfg, true, "2.5.0") ==
+          launcher::LauncherUpdateDecision::ApplyPendingOnLaunch);
+
+    decision_cfg.skip_version = "2.5.0";
+    CHECK(launcher::ResolveLauncherUpdateDecision(decision_cfg, false, "2.5.0") ==
+          launcher::LauncherUpdateDecision::SkipVersionMatched);
+    CHECK(launcher::ResolveLauncherUpdateDecision(decision_cfg, false, "2.6.0") ==
+          launcher::LauncherUpdateDecision::CheckOnline);
+    CHECK(launcher::ResolveLauncherUpdateDecision(decision_cfg, true, "2.5.0") ==
+          launcher::LauncherUpdateDecision::ApplyPendingOnLaunch);
+
+    decision_cfg.skip_version.clear();
+    decision_cfg.check_updates_automatically = false;
+    CHECK(launcher::ResolveLauncherUpdateDecision(decision_cfg, false, "2.5.0") ==
+          launcher::LauncherUpdateDecision::LaunchDirectly);
+
+    decision_cfg.check_updates_automatically = true;
+    decision_cfg.offline_mode = true;
+    CHECK(launcher::ResolveLauncherUpdateDecision(decision_cfg, true, "2.5.0") ==
+          launcher::LauncherUpdateDecision::LaunchDirectly);
+
+    decision_cfg.offline_mode = false;
+    decision_cfg.vanilla = true;
+    CHECK(launcher::ResolveLauncherUpdateDecision(decision_cfg, true, "2.5.0") ==
+          launcher::LauncherUpdateDecision::LaunchDirectly);
+}
+
 } // namespace

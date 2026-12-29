@@ -12,6 +12,7 @@ void GameHost::InitServiceTables() noexcept {
         &GameHost::CbDrawMeshes,         &GameHost::CbDrawSprites,
         &GameHost::CbCreateMesh,         &GameHost::CbDestroyMesh,
         &GameHost::CbDrawRetainedMeshes, &GameHost::CbCaptureBackdrop,
+        &GameHost::CbSubmitDrawMeta,
     };
     m_audio_services = {
         contract::kContractABIVersion, static_cast<u32>(sizeof(contract::AudioServiceTable)),

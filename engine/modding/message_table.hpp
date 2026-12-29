@@ -4,6 +4,7 @@
 // and key deletion. Callers always receive a scoped MessageLease pinning the immutable snapshot,
 // preventing dangling StrView lifetimes across live ReloadMods swaps.
 
+#include <engine/core/constants.hpp>
 #include <engine/core/memory/string_map.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
@@ -36,10 +37,22 @@ struct MessageLease {
     [[nodiscard]] core::u64 Generation() const noexcept { return snapshot != nullptr ? snapshot->generation : 0u; }
 };
 
+inline constexpr core::usize kMaxSingleCatalogBytes = core::usize{16u} * core::kBytesPerMiB;
+inline constexpr core::usize kMaxAggregateCatalogBytes = core::usize{64u} * core::kBytesPerMiB;
+
+enum class MessageLayerSource : core::u8 {
+    Fallback = 0,
+    Language = 1,
+    Local = 2,
+    Mod = 3,
+    Script = 4,
+};
+
 struct MessageLayerInput {
     core::Str pack_id{};
     core::i32 priority = 0;
     core::StrView toml_text{};
+    MessageLayerSource source = MessageLayerSource::Mod;
 };
 
 class MessageTable {

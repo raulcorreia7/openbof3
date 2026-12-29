@@ -1,12 +1,17 @@
 #include <engine/core/asset_store.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/toml/toml.hpp>
+#include <engine/core/utf8.hpp>
 
 #include "updater_internal.hpp"
 
 #include <algorithm>
+#include <array>
+#include <filesystem>
 #include <format>
+#include <system_error>
 #include <utility>
+#include <vector>
 
 namespace client::updater {
 namespace {
@@ -29,12 +34,85 @@ using core::usize;
 constexpr usize kMaxComponentPathChars = 512u;
 constexpr usize kMaxComponentIdChars = 64u;
 constexpr usize kDotSlashLen = 2u;
+constexpr core::u8 kMinPrintableAscii = 0x20u;
+
+constexpr std::array<StrView, 12u> kProtectedUserDataRoots{{
+    "saves",
+    "states",
+    "mods",
+    "mod-storage",
+    "guides",
+    "cache",
+    "crashes",
+    "config",
+    "settings.toml",
+    "input.toml",
+    "logs",
+    "registry",
+}};
 
 [[nodiscard]] Str NormalizeSlashes(StrView path) {
     Str out{path};
     std::ranges::replace(out, '\\', '/');
     while (out.starts_with("./")) out.erase(0u, kDotSlashLen);
     return out;
+}
+
+[[nodiscard]] bool IsAbsoluteComponentPath(StrView path) noexcept {
+    if (path.empty()) return false;
+    if (path.front() == '/' || path.front() == '\\') return true;
+    return path.size() >= kDotSlashLen && core::IsAsciiAlpha(path[0]) && path[1] == ':';
+}
+
+[[nodiscard]] Expected<Str, Str> ValidateSwapOwnedPath(StrView raw_path, StrView list_name) {
+    if (raw_path.empty()) {
+        return std::unexpected(std::format("swap {} contains an empty path", list_name));
+    }
+    if (internal::HasControlChars(raw_path)) {
+        return std::unexpected(std::format("swap {} contains invalid control characters", list_name));
+    }
+    if (IsAbsoluteComponentPath(raw_path)) {
+        return std::unexpected(std::format("swap {} rejects absolute path '{}'", list_name, raw_path));
+    }
+    if (internal::ContainsPathTraversal(raw_path)) {
+        return std::unexpected(std::format("swap {} rejects path traversal '{}'", list_name, raw_path));
+    }
+    Str normalized = NormalizeSlashes(raw_path);
+    if (normalized.empty() || normalized == "." || IsAbsoluteComponentPath(normalized)) {
+        return std::unexpected(std::format("swap {} contains invalid relative path '{}'", list_name, raw_path));
+    }
+    if (IsProtectedUserDataPath(normalized)) {
+        return std::unexpected(std::format("swap {} refuses protected user-data path '{}'", list_name, raw_path));
+    }
+    return normalized;
+}
+
+[[nodiscard]] Expected<std::filesystem::path, Str> ValidateSwapRootDir(StrView raw_dir, StrView label) {
+    const StrView trimmed = TrimAscii(raw_dir);
+    if (trimmed.empty()) {
+        return std::unexpected(std::format("swap {} is empty", label));
+    }
+    if (internal::HasControlChars(trimmed) || internal::ContainsPathTraversal(trimmed)) {
+        return std::unexpected(std::format("swap {} '{}' is unsafe", label, trimmed));
+    }
+    return core::PathFromUtf8(trimmed);
+}
+
+[[nodiscard]] Expected<void, Str> CopyFileCreatingParents(const std::filesystem::path& src,
+                                                          const std::filesystem::path& dst) {
+    std::error_code ec;
+    if (const std::filesystem::path parent = dst.parent_path(); !parent.empty()) {
+        std::filesystem::create_directories(parent, ec);
+        if (ec) {
+            return std::unexpected(std::format("failed to create directory '{}': {}", parent.string(), ec.message()));
+        }
+    }
+    std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec) {
+        return std::unexpected(
+            std::format("failed to copy '{}' to '{}': {}", src.string(), dst.string(), ec.message()));
+    }
+    return {};
 }
 
 [[nodiscard]] bool IsValidComponentId(StrView id) noexcept {
@@ -215,6 +293,163 @@ ComponentUpdatePlan PlanComponentUpdates(const ComponentManifest& manifest, Span
         plan.items.push_back({.entry = entry, .action = action, .installed_version = existing->version});
     }
     return plan;
+}
+
+bool IsProtectedUserDataPath(StrView rel_path) noexcept {
+    StrView view = TrimAscii(rel_path);
+    while (!view.empty()) {
+        if (view.front() == '/' || view.front() == '\\') {
+            view.remove_prefix(1u);
+            continue;
+        }
+        if (view.starts_with("./") || view.starts_with(".\\")) {
+            view.remove_prefix(kDotSlashLen);
+            continue;
+        }
+        break;
+    }
+    if (view.empty()) return false;
+    const usize sep = view.find_first_of("/\\");
+    const StrView first_segment = sep == StrView::npos ? view : view.substr(0u, sep);
+    if (first_segment.empty()) return false;
+    return std::ranges::any_of(kProtectedUserDataRoots,
+                               [&](StrView root) noexcept { return core::EqualsIgnoreCaseAscii(first_segment, root); });
+}
+
+Expected<ProtectedSwapResult, Str> ExecuteProtectedUpdateSwap(StrView install_dir, StrView staging_dir,
+                                                              StrView backup_dir, Span<const Str> owned_files,
+                                                              Span<const Str> previous_owned_files,
+                                                              bool inject_fail_after_backup) {
+    const auto install_root = ValidateSwapRootDir(install_dir, "install_dir");
+    if (!install_root) return std::unexpected(install_root.error());
+    const auto staging_root = ValidateSwapRootDir(staging_dir, "staging_dir");
+    if (!staging_root) return std::unexpected(staging_root.error());
+    const auto backup_root = ValidateSwapRootDir(backup_dir, "backup_dir");
+    if (!backup_root) return std::unexpected(backup_root.error());
+
+    std::vector<Str> norm_owned;
+    norm_owned.reserve(owned_files.size());
+    for (const Str& rel : owned_files) {
+        auto clean = ValidateSwapOwnedPath(rel, "owned_files");
+        if (!clean) return std::unexpected(std::move(clean.error()));
+        const std::filesystem::path staged_file = *staging_root / core::PathFromUtf8(*clean);
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(staged_file, ec)) {
+            return std::unexpected(std::format("staged file missing for '{}'", *clean));
+        }
+        norm_owned.push_back(std::move(*clean));
+    }
+
+    std::vector<Str> norm_previous;
+    norm_previous.reserve(previous_owned_files.size());
+    for (const Str& rel : previous_owned_files) {
+        auto clean = ValidateSwapOwnedPath(rel, "previous_owned_files");
+        if (!clean) return std::unexpected(std::move(clean.error()));
+        norm_previous.push_back(std::move(*clean));
+    }
+
+    std::error_code ec;
+    std::filesystem::create_directories(*install_root, ec);
+    if (ec) return std::unexpected(std::format("failed to create install_dir: {}", ec.message()));
+    std::filesystem::remove_all(*backup_root, ec);
+    ec.clear();
+    std::filesystem::create_directories(*backup_root, ec);
+    if (ec) return std::unexpected(std::format("failed to create backup_dir: {}", ec.message()));
+
+    std::vector<Str> backed_up;
+    backed_up.reserve(norm_owned.size() + norm_previous.size());
+    std::vector<Str> newly_created;
+    newly_created.reserve(norm_owned.size());
+
+    auto already_backed_up = [&](StrView rel) noexcept {
+        return std::ranges::any_of(backed_up, [&](const Str& item) noexcept { return item == rel; });
+    };
+
+    for (const Str& rel : norm_owned) {
+        const std::filesystem::path installed_path = *install_root / core::PathFromUtf8(rel);
+        if (std::filesystem::exists(installed_path, ec)) {
+            if (!already_backed_up(rel)) {
+                const std::filesystem::path bak = *backup_root / core::PathFromUtf8(rel);
+                if (auto res = CopyFileCreatingParents(installed_path, bak); !res) {
+                    return std::unexpected(std::move(res.error()));
+                }
+                backed_up.push_back(rel);
+            }
+        } else {
+            newly_created.push_back(rel);
+        }
+    }
+
+    std::vector<Str> stale_files;
+    stale_files.reserve(norm_previous.size());
+    for (const Str& rel : norm_previous) {
+        const bool still_owned = std::ranges::any_of(norm_owned, [&](const Str& cur) noexcept { return cur == rel; });
+        if (still_owned) continue;
+        stale_files.push_back(rel);
+        const std::filesystem::path installed_path = *install_root / core::PathFromUtf8(rel);
+        if (std::filesystem::exists(installed_path, ec) && !already_backed_up(rel)) {
+            const std::filesystem::path bak = *backup_root / core::PathFromUtf8(rel);
+            if (auto res = CopyFileCreatingParents(installed_path, bak); !res) {
+                return std::unexpected(std::move(res.error()));
+            }
+            backed_up.push_back(rel);
+        }
+    }
+
+    auto rollback = [&](Str reason) -> Expected<ProtectedSwapResult, Str> {
+        for (const Str& rel : backed_up) {
+            const std::filesystem::path bak = *backup_root / core::PathFromUtf8(rel);
+            const std::filesystem::path dst = *install_root / core::PathFromUtf8(rel);
+            if (auto res = CopyFileCreatingParents(bak, dst); !res) {
+                return std::unexpected(std::format("rollback failed after '{}': {}", reason, res.error()));
+            }
+        }
+        for (const Str& rel : newly_created) {
+            const std::filesystem::path dst = *install_root / core::PathFromUtf8(rel);
+            std::error_code rm_ec;
+            std::filesystem::remove(dst, rm_ec);
+        }
+        return ProtectedSwapResult{
+            .committed = false,
+            .rolled_back = true,
+            .removed_stale_files = 0u,
+            .error = std::move(reason),
+        };
+    };
+
+    for (const Str& rel : norm_owned) {
+        const std::filesystem::path src = *staging_root / core::PathFromUtf8(rel);
+        const std::filesystem::path dst = *install_root / core::PathFromUtf8(rel);
+        if (auto res = CopyFileCreatingParents(src, dst); !res) {
+            return rollback(std::move(res.error()));
+        }
+        if (inject_fail_after_backup) {
+            return rollback(Str{"injected mid-swap failure after backup"});
+        }
+    }
+    if (inject_fail_after_backup) {
+        return rollback(Str{"injected mid-swap failure after backup"});
+    }
+
+    usize removed_stale = 0u;
+    for (const Str& rel : stale_files) {
+        if (IsProtectedUserDataPath(rel)) continue;
+        const std::filesystem::path dst = *install_root / core::PathFromUtf8(rel);
+        std::error_code rm_ec;
+        if (std::filesystem::exists(dst, rm_ec)) {
+            if (!std::filesystem::remove(dst, rm_ec) || rm_ec) {
+                return rollback(std::format("failed to remove stale file '{}': {}", rel, rm_ec.message()));
+            }
+            ++removed_stale;
+        }
+    }
+
+    return ProtectedSwapResult{
+        .committed = true,
+        .rolled_back = false,
+        .removed_stale_files = removed_stale,
+        .error = {},
+    };
 }
 
 } // namespace client::updater

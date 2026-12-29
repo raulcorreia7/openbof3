@@ -49,6 +49,8 @@ inline constexpr f32 kDefaultEmitSpeed = 0.25f;
 inline constexpr f32 kDefaultEmitLifeSec = 1.2f;
 inline constexpr f32 kDefaultParticleLightRadius = 32.0f;
 inline constexpr f32 kPiRad = std::numbers::pi_v<f32>;
+inline constexpr f32 kMaxCameraScrollStepLogicalPx = 48.0f;
+inline constexpr u32 kMaxFxCatchUpSteps = 6u;
 
 static_assert(kMaxWeatherParticles * kVerticesPerWeatherParticle <= std::numeric_limits<u16>::max(),
               "Weather particle vertex indices must fit in u16");
@@ -204,10 +206,15 @@ struct OklabTriplet {
 [[nodiscard]] u32 PackRgb24(Vec3 srgb) noexcept;
 
 [[nodiscard]] Opt<WeatherPreset> FindWeatherPreset(StrView name) noexcept;
+[[nodiscard]] Opt<WeatherPreset> ResolveWeatherPresetAlias(StrView name) noexcept;
 [[nodiscard]] StrView WeatherPresetName(WeatherPreset preset) noexcept;
 [[nodiscard]] Opt<ParticleKind> FindParticleKind(StrView name) noexcept;
+[[nodiscard]] Opt<ParticleKind> ResolveParticleKindAlias(StrView name) noexcept;
 [[nodiscard]] StrView ParticleKindName(ParticleKind kind) noexcept;
 [[nodiscard]] WeatherConfig MakeDefaultWeatherConfig(WeatherPreset preset, f32 intensity = 1.0f) noexcept;
+[[nodiscard]] WeatherConfig ResolveWeatherPriority(bool vanilla_disabled, Opt<WeatherConfig> area,
+                                                   Opt<WeatherConfig> global, Opt<WeatherConfig> builtin) noexcept;
+[[nodiscard]] WeatherConfig MapWeatherSettingToConfig(i32 weather_setting, u32 frame_tick = 0u) noexcept;
 [[nodiscard]] bool ParseWeatherPresetsToml(StrView text, WeatherPresetTable& out);
 
 class WeatherParticlePool final {
@@ -223,6 +230,8 @@ public:
     void Step(f32 dt_sec, WeatherPreset preset, f32 intensity = 1.0f, f32 cam_dx_norm = 0.0f,
               f32 cam_dy_norm = 0.0f) noexcept;
     void Step(f32 dt_sec, const WeatherConfig& config, f32 cam_dx_norm = 0.0f, f32 cam_dy_norm = 0.0f) noexcept;
+    void ApplyCameraDelta(f32 dx_logical_px, f32 dy_logical_px, f32 view_w, f32 view_h) noexcept;
+    void EvictWorldAnchored() noexcept;
 
     [[nodiscard]] usize FillParticleVertices(MutSpan<WeatherParticleVertex> out, f32 view_w, f32 view_h) const noexcept;
 

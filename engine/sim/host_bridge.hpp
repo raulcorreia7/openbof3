@@ -331,6 +331,7 @@ struct RenderFrameOutput {
     std::vector<RetainedMeshDrawCmd> retained_mesh_draws;
     std::vector<u64> backdrop_captures;
     std::vector<SceneSprite> world_sprites;
+    std::vector<contract::DrawMeta> draw_meta;
     std::vector<SceneTexture> textures;
     std::vector<std::pair<u64, std::vector<u32>>> palettes;
     std::vector<AudioBankUpload> audio_banks;

@@ -1,3 +1,4 @@
+#include <engine/client/editor/platform.hpp>
 #include <engine/client/render/interpolation.hpp>
 #include <engine/core/asset_store.hpp>
 #include <engine/core/jobs/jobs.hpp>
@@ -294,4 +295,264 @@ TEST_CASE("hosts/client Media obeys mount-first audio precedence and streams Web
     runtime.Bridge().video_provider.close(runtime.Bridge().video_provider.context, h);
 #endif
     media.Shutdown();
+}
+
+TEST_CASE("hosts/client ResolveLaunchPolicy enforces strict --vanilla policy and flag-order independence") {
+    // 1. Normal non-vanilla launch allows all capabilities.
+    {
+        sim::GameplayCliOptions opts{};
+        opts.precision = "modern";
+        opts.difficulty = "challenge";
+        opts.dragon_tier = 5;
+        opts.diorama = true;
+        opts.auto_battle = true;
+        sim::EffectiveLaunchPolicy policy{};
+        core::Str err{};
+        REQUIRE(sim::ResolveLaunchPolicy(opts, true, true, 60u, policy, err));
+        CHECK(err.empty());
+        CHECK_FALSE(policy.vanilla);
+        CHECK((policy.allow_mods && policy.allow_loose_overrides && policy.allow_scripts && policy.allow_live_reload &&
+               policy.allow_editor && policy.allow_dev_mode && policy.allow_rewind && policy.allow_fast_forward &&
+               policy.allow_diorama && policy.allow_non_vanilla_overrides));
+    }
+
+    // 2. Clean --vanilla launch (including neutral defaults) disables every allow_* capability.
+    {
+        sim::GameplayCliOptions opts{};
+        opts.vanilla = true;
+        opts.precision = "retail";
+        opts.difficulty = "classic";
+        opts.dragon_tier = 0;
+        opts.encounter_rate = 100;
+        opts.exp_mult = 100;
+        opts.currency_mult = 100;
+        sim::EffectiveLaunchPolicy policy{};
+        core::Str err{};
+        REQUIRE(sim::ResolveLaunchPolicy(opts, false, false, 0u, policy, err));
+        CHECK(err.empty());
+        CHECK(policy.vanilla);
+        CHECK_FALSE(policy.allow_mods);
+        CHECK_FALSE(policy.allow_loose_overrides);
+        CHECK_FALSE(policy.allow_scripts);
+        CHECK_FALSE(policy.allow_live_reload);
+        CHECK_FALSE(policy.allow_editor);
+        CHECK_FALSE(policy.allow_dev_mode);
+        CHECK_FALSE(policy.allow_rewind);
+        CHECK_FALSE(policy.allow_fast_forward);
+        CHECK_FALSE(policy.allow_diorama);
+        CHECK_FALSE(policy.allow_non_vanilla_overrides);
+
+        opts.difficulty = "off";
+        CHECK(sim::ResolveLaunchPolicy(opts, false, false, 0u, policy, err));
+    }
+
+    // 3. Direct ResolveLaunchPolicy rejects every conflicting flag under --vanilla.
+    {
+        auto check_conflict = [](const sim::GameplayCliOptions& opts, bool dev_mode, bool editor_mode,
+                                 core::u32 rewind_frames) {
+            sim::EffectiveLaunchPolicy policy{};
+            core::Str err{};
+            CHECK_FALSE(sim::ResolveLaunchPolicy(opts, dev_mode, editor_mode, rewind_frames, policy, err));
+            CHECK_FALSE(err.empty());
+        };
+        sim::GameplayCliOptions base{};
+        base.vanilla = true;
+        check_conflict(base, true, false, 0u);
+        check_conflict(base, false, true, 0u);
+        check_conflict(base, false, false, 30u);
+
+        {
+            auto o = base;
+            o.precision = "modern";
+            check_conflict(o, false, false, 0u);
+        }
+        {
+            auto o = base;
+            o.diorama = true;
+            check_conflict(o, false, false, 0u);
+        }
+        {
+            auto o = base;
+            o.auto_battle = true;
+            check_conflict(o, false, false, 0u);
+        }
+        {
+            auto o = base;
+            o.dragon_tier = 1;
+            check_conflict(o, false, false, 0u);
+        }
+        {
+            auto o = base;
+            o.difficulty = "balanced";
+            check_conflict(o, false, false, 0u);
+        }
+        {
+            auto o = base;
+            o.party_limit = 4;
+            check_conflict(o, false, false, 0u);
+        }
+        {
+            auto o = base;
+            o.encounter_rate = 50;
+            check_conflict(o, false, false, 0u);
+        }
+        {
+            auto o = base;
+            o.exp_mult = 200;
+            check_conflict(o, false, false, 0u);
+        }
+        {
+            auto o = base;
+            o.currency_mult = 150;
+            check_conflict(o, false, false, 0u);
+        }
+    }
+
+    // 4. ParseOptions rejects conflicting flags in BOTH orders under --vanilla.
+    {
+        const auto clean =
+            ParseArgs({"host_desktop", "--standalone", "--game", "dummy.so", "--vanilla", "--difficulty", "classic"});
+        CHECK(clean.launch_policy.vanilla);
+        CHECK_FALSE(clean.launch_policy.allow_mods);
+        CHECK_FALSE(clean.launch_policy.allow_loose_overrides);
+        CHECK_FALSE(clean.launch_policy.allow_scripts);
+        CHECK_FALSE(clean.launch_policy.allow_live_reload);
+        CHECK_FALSE(clean.launch_policy.allow_rewind);
+
+        const std::vector<std::vector<const char*>> conflicts = {
+            {"--dev-mode"},
+            {"--editor"},
+            {"--precision", "modern"},
+            {"--diorama"},
+            {"--rewind-frames", "30"},
+            {"--auto-battle"},
+            {"--dragon-tier", "2"},
+            {"--difficulty", "challenge"},
+            {"--party-limit", "4"},
+            {"--encounter-rate", "50"},
+            {"--exp-mult", "200"},
+            {"--currency-mult", "150"},
+        };
+        for (const auto& flag_args : conflicts) {
+            std::vector<std::string> vanilla_first = {"host_desktop", "--standalone", "--game", "dummy.so",
+                                                      "--vanilla"};
+            for (const char* a : flag_args) vanilla_first.emplace_back(a);
+            std::vector<char*> argv1;
+            argv1.reserve(vanilla_first.size());
+            for (auto& s : vanilla_first) argv1.push_back(s.data());
+            CHECK_THROWS_AS((void)client::ParseOptions(static_cast<int>(argv1.size()), argv1.data()),
+                            std::invalid_argument);
+
+            std::vector<std::string> vanilla_last = {"host_desktop", "--standalone", "--game", "dummy.so"};
+            for (const char* a : flag_args) vanilla_last.emplace_back(a);
+            vanilla_last.emplace_back("--vanilla");
+            std::vector<char*> argv2;
+            argv2.reserve(vanilla_last.size());
+            for (auto& s : vanilla_last) argv2.push_back(s.data());
+            CHECK_THROWS_AS((void)client::ParseOptions(static_cast<int>(argv2.size()), argv2.data()),
+                            std::invalid_argument);
+        }
+    }
+}
+
+TEST_CASE("hosts/client InputActionMap profiles, gamepad rebind TOML round-trip, chords, opposing axes, and recovery") {
+    using client::CancelOpposingDirections;
+    using client::ChordCapturePhase;
+    using client::ChordCaptureState;
+    using client::InputActionMap;
+    using client::InputProfile;
+    using client::RecoveryHoldTracker;
+
+    // 1. Default vs Enhanced profiles.
+    InputActionMap def_map;
+    def_map.ResetDefaults(InputProfile::Default);
+    CHECK((def_map.ActionMaskForKey(43u) & client::InputKeyMenu) != 0u);
+    CHECK((def_map.ActionMaskForKey(66u) & client::InputKeyLoad) != 0u);
+    CHECK((def_map.ActionMaskForKey(21u) & client::InputKeyRewind) != 0u);
+
+    InputActionMap enh_map;
+    enh_map.ResetDefaults(InputProfile::Enhanced);
+    CHECK((enh_map.ActionMaskForKey(41u) & client::InputKeyMenu) != 0u);
+    CHECK((enh_map.ActionMaskForKey(58u) & client::InputKeyShare) != 0u);
+    CHECK((enh_map.ActionMaskForKey(10u) & client::InputKeySelect) != 0u);
+    CHECK((enh_map.ActionMaskForKey(43u) & client::InputKeyFastForward) != 0u);
+    CHECK((enh_map.ActionMaskForKey(61u) & client::InputKeyRewind) != 0u);
+    CHECK((enh_map.ActionMaskForKey(62u) & client::InputKeySave) != 0u);
+    CHECK((enh_map.ActionMaskForKey(63u) & client::InputKeyMods) != 0u);
+    CHECK((enh_map.ActionMaskForKey(64u) & client::InputKeyLoad) != 0u);
+    CHECK((enh_map.ActionMaskForKey(65u) & client::InputKeyDevOverlay) != 0u);
+    CHECK((enh_map.ActionMaskForKey(66u) & client::InputKeyDevConsole) != 0u);
+    CHECK((enh_map.ActionMaskForKey(68u) & client::InputKeyReload) != 0u);
+    CHECK((enh_map.ActionMaskForKey(69u) & client::InputKeyScreenshot) != 0u);
+    CHECK((enh_map.ActionMaskForKey(19u) & client::InputKeyPause) != 0u);
+    CHECK(enh_map.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::South)) ==
+          client::InputKeyConfirm);
+    CHECK(enh_map.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::East)) ==
+          client::InputKeyCancel);
+
+    // 2. Gamepad rebinding + TOML round-trip + backward compatibility with keyboard-only TOML.
+    enh_map.RebindGamepadButton(client::InputKeyConfirm, static_cast<core::u32>(platform::GamepadButton::East));
+    enh_map.AddGamepadBinding(static_cast<core::u32>(platform::GamepadButton::South), client::InputKeyCancel);
+    CHECK(enh_map.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::East)) ==
+          client::InputKeyConfirm);
+    CHECK(enh_map.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::South)) ==
+          client::InputKeyCancel);
+
+    const core::Str serialized = enh_map.SerializeToml();
+    CHECK(serialized.find("[gamepad]") != core::Str::npos);
+
+    InputActionMap restored;
+    REQUIRE(restored.LoadToml(serialized));
+    CHECK(restored.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::East)) ==
+          client::InputKeyConfirm);
+    CHECK(restored.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::South)) ==
+          client::InputKeyCancel);
+
+    constexpr core::StrView kKeyboardOnlyToml = "[keyboard]\nconfirm = [\"Key#40\"]\n";
+    REQUIRE(restored.LoadToml(kKeyboardOnlyToml));
+    CHECK(restored.ActionMaskForKey(40u) == client::InputKeyConfirm);
+    CHECK(restored.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::East)) ==
+          client::InputKeyConfirm);
+
+    // 3. ChordCaptureState: neutral wait -> largest simultaneous chord -> commit on first release -> Escape cancel.
+    ChordCaptureState capture;
+    capture.Begin();
+    const std::array<core::u32, 1u> enter_key{40u};
+    const std::array<core::u32, 1u> mod_key{224u};
+    const std::array<core::u32, 2u> chord_keys{224u, 22u};
+    const std::array<core::u32, 2u> esc_keys{224u, ChordCaptureState::kEscapeScancode};
+    const std::array<core::u32, 1u> pad_south{static_cast<core::u32>(platform::GamepadButton::South)};
+
+    CHECK(capture.Update(enter_key, {}) == ChordCapturePhase::WaitingForNeutral);
+    CHECK(capture.Update({}, {}) == ChordCapturePhase::Capturing);
+    CHECK(capture.Update(mod_key, {}) == ChordCapturePhase::Capturing);
+    CHECK(capture.Update(chord_keys, pad_south) == ChordCapturePhase::Capturing);
+    CHECK(capture.Update(mod_key, pad_south) == ChordCapturePhase::Committed);
+    REQUIRE(capture.IsCommitted());
+    CHECK(capture.Captured().keys == std::vector<core::u32>{22u, 224u});
+    CHECK(capture.Captured().gamepad_buttons == std::vector<core::u32>{0u});
+
+    capture.Begin();
+    CHECK(capture.Update({}, {}) == ChordCapturePhase::Capturing);
+    CHECK(capture.Update(mod_key, {}) == ChordCapturePhase::Capturing);
+    CHECK(capture.Update(esc_keys, {}) == ChordCapturePhase::Cancelled);
+    CHECK((capture.IsCancelled() && capture.Captured().Empty()));
+
+    // 4. CancelOpposingDirections.
+    CHECK(CancelOpposingDirections(client::InputKeyLeft | client::InputKeyRight) == client::InputKeyNone);
+    CHECK(CancelOpposingDirections(client::InputKeyUp | client::InputKeyDown) == client::InputKeyNone);
+    CHECK(CancelOpposingDirections(client::InputKeyLeft | client::InputKeyRight | client::InputKeyUp |
+                                   client::InputKeyConfirm) == (client::InputKeyUp | client::InputKeyConfirm));
+    CHECK(CancelOpposingDirections(client::InputKeyLeft | client::InputKeyDown) ==
+          (client::InputKeyLeft | client::InputKeyDown));
+
+    // 5. RecoveryHoldTracker: 0.999s false, 1.000s true strictly once, release resets immediately.
+    RecoveryHoldTracker recovery;
+    CHECK_FALSE(recovery.Step(true, true, 0.999));
+    CHECK(recovery.Step(true, true, 0.001));
+    CHECK_FALSE(recovery.Step(true, true, 0.250));
+    CHECK_FALSE(recovery.Step(true, false, 0.016));
+    CHECK(recovery.AccumulatedSec() == doctest::Approx(0.0));
+    CHECK_FALSE(recovery.Step(true, true, 0.500));
+    CHECK(recovery.Step(true, true, 0.500));
 }

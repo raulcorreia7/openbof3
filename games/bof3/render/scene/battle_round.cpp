@@ -1,4 +1,5 @@
 #include <bof3/extras/scaling_runtime.hpp>
+#include <bof3/systems/battle/enemy_action_director.hpp>
 #include <bof3/systems/core/events.hpp>
 #include <bof3/systems/party/growth_table.hpp>
 #include <bof3/systems/party/masters.hpp>
@@ -366,6 +367,72 @@ void PerformExamineAction(SceneHost& host, BattleScene& battle, BattlerId target
     }
 }
 
+void ApplyEnemyActionTickets(const SceneHost& host, BattleScene& battle) {
+    const u8 preset_raw = host.EnhancedSettings().enemy_ticket_preset;
+    if (preset_raw == 0u || battle.enemies.empty()) return;
+
+    const auto preset = static_cast<battle::EnemyTicketPreset>(preset_raw);
+    const battle::EnemyTicketConfig cfg = battle::ResolveTicketPresetConfig(preset);
+
+    std::vector<u32> alive_allies{};
+    alive_allies.reserve(battle.allies.size());
+    for (usize i = 0u; i < battle.allies.size(); ++i) {
+        if (IsAlive(battle.roster, battle.allies[i])) {
+            alive_allies.push_back(static_cast<u32>(i));
+        }
+    }
+
+    const u32 default_target = alive_allies.empty() ? 0u : alive_allies.front();
+    std::vector<battle::EnemyTicketCandidate> candidates{};
+    candidates.reserve(battle.enemies.size());
+    for (usize i = 0u; i < battle.enemies.size(); ++i) {
+        const auto* actor = battle.roster.Find(battle.enemies[i]);
+        const bool alive = actor != nullptr && actor->vitals.Alive();
+        const bool confused = actor != nullptr && (actor->ailments.mask & kBattleStatusConfused) != 0u;
+        candidates.push_back(battle::EnemyTicketCandidate{
+            .actor_index = static_cast<u32>(i),
+            .preferred_role = battle.scripted ? battle::EnemyActionRole::Scripted : battle::EnemyActionRole::Attack,
+            .preferred_target = default_target,
+            .active = actor != nullptr,
+            .alive = alive,
+            .confused = confused,
+            .charging = false,
+            .scripted = battle.scripted,
+            .can_aoe = false,
+            .can_support = false,
+            .can_examine = false,
+        });
+    }
+
+    battle::EnemyTicketState ticket_state{};
+    ticket_state.round_index = battle.scheduler.RoundNumber();
+
+    std::vector<battle::EnemyTicketDecision> decisions(candidates.size());
+    const usize decided =
+        battle::DecideEnemyRoundTickets(cfg, ticket_state, candidates, alive_allies, MutSpan{decisions});
+    if (decided == 0u) return;
+
+    battle.committed.reserve(battle.committed.size() + decided);
+    for (usize i = 0u; i < decided; ++i) {
+        const battle::EnemyTicketDecision& decision = decisions[i];
+        if (decision.actor_index >= battle.enemies.size()) continue;
+        CommandChoice choice{};
+        if (decision.assigned_role == battle::EnemyActionRole::Defend) {
+            choice.kind = ActionKind::Defend;
+        } else if (decision.assigned_role == battle::EnemyActionRole::Examine) {
+            choice.kind = ActionKind::Examine;
+        } else {
+            choice.kind = ActionKind::Attack;
+        }
+        if (decision.assigned_target < battle.allies.size()) {
+            choice.target = battle.allies[decision.assigned_target];
+        } else {
+            choice.target = FirstLiving(battle.roster, battle.allies);
+        }
+        battle.committed.emplace_back(battle.enemies[decision.actor_index], choice);
+    }
+}
+
 void StepExecuteBattlePhase(SceneHost& host, BattleScene& battle) {
     const battle::TurnOrderOptions order_opts{};
     battle::CombatOptions combat_opts{};
@@ -375,6 +442,7 @@ void StepExecuteBattlePhase(SceneHost& host, BattleScene& battle) {
 
     if (!battle.round_initialized) {
         SnapshotRoundHp(battle);
+        ApplyEnemyActionTickets(host, battle);
         story::battle::BattleRound::Begin(battle.roster, battle.allies, battle.enemies, battle.committed, order_opts,
                                           battle.scheduler, host.BattleRng());
         battle.round_initialized = true;

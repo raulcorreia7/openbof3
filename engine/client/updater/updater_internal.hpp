@@ -15,6 +15,18 @@ inline constexpr core::u8 kMinPrintableAscii = 0x20u;
                                [](core::c8 ch) noexcept { return static_cast<core::u8>(ch) < kMinPrintableAscii; });
 }
 
+[[nodiscard]] inline bool ContainsPathTraversal(core::StrView path) noexcept {
+    core::usize pos = 0u;
+    while (pos <= path.size()) {
+        const core::usize sep = path.find_first_of("/\\", pos);
+        const core::StrView seg = sep == core::StrView::npos ? path.substr(pos) : path.substr(pos, sep - pos);
+        if (seg == "..") return true;
+        if (sep == core::StrView::npos) break;
+        pos = sep + 1u;
+    }
+    return false;
+}
+
 [[nodiscard]] inline core::StrView TrimHorizontalSpace(core::StrView text) noexcept {
     while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1u);
     while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) text.remove_suffix(1u);

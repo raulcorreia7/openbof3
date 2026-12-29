@@ -2,6 +2,7 @@
 
 #include "visual_fx_internal.hpp"
 
+#include <algorithm>
 #include <array>
 
 namespace client {
@@ -144,6 +145,41 @@ constexpr std::array<u32, 10u> kImpulsePresetRgbTable = {
     0x8CF4C8u, // Heal
 };
 
+constexpr i32 kAuraActiveScoreBonus = 10000;
+constexpr i32 kAuraTargetScoreBonus = 5000;
+constexpr i32 kAuraPriorityScoreWeight = 10;
+
+struct RankedAuraCandidate {
+    CombatAuraCandidate candidate{};
+    i32 score = 0;
+};
+
+[[nodiscard]] i32 ScoreCombatAura(const CombatAuraCandidate& cand) noexcept {
+    const i32 active_bonus = cand.is_active ? kAuraActiveScoreBonus : 0;
+    const i32 target_bonus = cand.is_target ? kAuraTargetScoreBonus : 0;
+    return active_bonus + target_bonus + (cand.sig.priority * kAuraPriorityScoreWeight);
+}
+
+[[nodiscard]] bool IsBetterAura(const RankedAuraCandidate& a, const RankedAuraCandidate& b) noexcept {
+    if (a.score != b.score) return a.score > b.score;
+    return a.candidate.actor_index < b.candidate.actor_index;
+}
+
+void InsertRankedAura(std::array<RankedAuraCandidate, kMaxActiveCombatAuras>& buf, usize& count,
+                      const RankedAuraCandidate& item) noexcept {
+    usize pos = count;
+    while (pos > 0u && IsBetterAura(item, buf[pos - 1u])) {
+        --pos;
+    }
+    if (pos >= kMaxActiveCombatAuras) return;
+    const usize limit = std::min(count, kMaxActiveCombatAuras - 1u);
+    for (usize i = limit; i > pos; --i) {
+        buf[i] = buf[i - 1u];
+    }
+    buf[pos] = item;
+    if (count < kMaxActiveCombatAuras) ++count;
+}
+
 } // namespace
 
 namespace vfx {
@@ -227,6 +263,44 @@ ActorAuraSignature ResolveActorAuraSignature(const ActorAuraInput& actor) noexce
         return MakeAura(AuraTier::Ailment, 1.0f, 0.0f, kCursePigment);
     }
     return {};
+}
+
+usize SelectTopCombatAuras(Span<const CombatAuraCandidate> candidates,
+                           MutSpan<CombatAuraCandidate> out_slots) noexcept {
+    const usize limit = std::min(kMaxActiveCombatAuras, out_slots.size());
+    if (limit == 0u || candidates.empty()) return 0u;
+
+    std::array<RankedAuraCandidate, kMaxActiveCombatAuras> party{};
+    std::array<RankedAuraCandidate, kMaxActiveCombatAuras> enemy{};
+    usize party_count = 0u;
+    usize enemy_count = 0u;
+
+    for (const CombatAuraCandidate& cand : candidates) {
+        if (!cand.alive || !cand.visible || cand.map_view || !cand.sig.active) continue;
+        const RankedAuraCandidate ranked{cand, ScoreCombatAura(cand)};
+        if (cand.team == 0u) {
+            InsertRankedAura(party, party_count, ranked);
+        } else {
+            InsertRankedAura(enemy, enemy_count, ranked);
+        }
+    }
+
+    usize written = 0u;
+    const usize party_primary = std::min({party_count, kMaxPerSideCombatAuras, limit - written});
+    for (usize i = 0u; i < party_primary; ++i) {
+        out_slots[written++] = party[i].candidate;
+    }
+    const usize enemy_primary = std::min({enemy_count, kMaxPerSideCombatAuras, limit - written});
+    for (usize i = 0u; i < enemy_primary; ++i) {
+        out_slots[written++] = enemy[i].candidate;
+    }
+    for (usize i = party_primary; i < party_count && written < limit; ++i) {
+        out_slots[written++] = party[i].candidate;
+    }
+    for (usize i = enemy_primary; i < enemy_count && written < limit; ++i) {
+        out_slots[written++] = enemy[i].candidate;
+    }
+    return written;
 }
 
 } // namespace client

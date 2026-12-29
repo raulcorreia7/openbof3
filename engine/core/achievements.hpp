@@ -41,6 +41,10 @@ public:
     bool Register(const AchievementDef& def);
     bool Increment(StrID id, i64 delta, u64 tick = 0u);
     bool Unlock(StrID id, u64 tick = 0u);
+    bool UnlockGuarded(StrView id, bool resimulating, bool synthetic_warp, u64 tick = 0u);
+
+    void SetNotificationsEnabled(bool enabled) noexcept { m_notifications_enabled = enabled; }
+    [[nodiscard]] bool NotificationsEnabled() const noexcept { return m_notifications_enabled; }
 
     [[nodiscard]] bool IsUnlocked(StrID id) const noexcept;
     [[nodiscard]] Opt<AchievementProgress> Progress(StrID id) const noexcept;
@@ -53,6 +57,10 @@ public:
     void DrainNewlyUnlocked(std::vector<StrID>& out);
     [[nodiscard]] bool HasPendingUnlocks() const noexcept { return !m_pending_unlocks.empty(); }
 
+    // Drains transient toast notifications queued since the last drain call.
+    void DrainAllToasts(std::vector<Str>& out);
+    [[nodiscard]] bool HasPendingToasts() const noexcept { return !m_pending_toasts.empty(); }
+
     [[nodiscard]] std::vector<AchievementSnapshotRecord> CaptureState() const;
     void RestoreState(Span<const AchievementSnapshotRecord> records) noexcept;
     void ResetProgress() noexcept;
@@ -63,6 +71,8 @@ private:
 
     std::vector<AchievementEntry> m_entries{};
     std::vector<StrID> m_pending_unlocks{};
+    std::vector<Str> m_pending_toasts{};
+    bool m_notifications_enabled = true;
 };
 
 } // namespace core

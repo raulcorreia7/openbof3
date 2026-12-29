@@ -7,6 +7,7 @@ namespace client::internal {
 struct SceneShaderSources {
     Str vertex;
     Str world_vertex;
+    Str world_vertex_precise;
     Str world_frag_normal;
     Str world_frag_cutout;
     Str world_frag_flash;
@@ -29,6 +30,8 @@ struct SceneShaderSources {
     Str frag_hd_mask;
     Str frag_hd_mask_cutout;
     Str fullscreen_vert;
+    Str comp_light_rc;
+    Str frag_light_ao_shadow;
     Str frag_bloom_extract;
     Str frag_bloom_blur;
     Str frag_hd2d_composite;
@@ -36,6 +39,16 @@ struct SceneShaderSources {
     cstr present_path = nullptr;
 };
 
+struct ExtraSceneShaderBlobs {
+    WorldShaderBlobs world_precise{};
+    std::vector<byte> comp_light_rc{};
+    std::vector<byte> frag_light_ao_shadow{};
+};
+
 [[nodiscard]] SceneShaderSources BuildSceneShaderSources(PresentationFilter filter);
+[[nodiscard]] Opt<ExtraSceneShaderBlobs>
+CompileExtraSceneShaders(const CompiledSceneShaders& base, rhi::ShaderCache& cache, StrView shader_override_dir = {},
+                         Str* error_out = nullptr, core::JobSystem* jobs = nullptr);
+[[nodiscard]] PipelineHandle CreateRcComputePipeline(Device& device, Span<const byte> spirv);
 
 } // namespace client::internal

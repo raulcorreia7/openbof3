@@ -3,6 +3,7 @@
 // Dev Room entity interaction actions (hero recruitment, Lv 1..1000 mentoring, gene unlock,
 // scaling tier cycling, full party heal, and boss/enemy encounter building) decoupled from SceneHost.
 
+#include <engine/core/math/vector.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
@@ -37,6 +38,8 @@ struct BossEncounter;
 
 namespace bof3::extras {
 
+enum class DevRoomChamber : ::core::u8;
+enum class LabLampBank : ::core::u8;
 struct DevRoomEntitySpec;
 struct EnhancedSettings;
 struct ScalingRuntimeState;
@@ -65,5 +68,8 @@ void UnlockAllDevRoomDragonGenes(bof3::core::FlagBank& flags) noexcept;
 [[nodiscard]] std::vector<Enemy>
 BuildDevRoomEncounterFoes(const story::ProgramRegistry<story::boss::BossEncounter>& bosses,
                           const DevRoomEntitySpec& spec);
+[[nodiscard]] ::core::Vec3 DevRoomChamberSpawn(DevRoomChamber chamber) noexcept;
+[[nodiscard]] LabLampBank ActiveDevRoomLampBank() noexcept;
+[[nodiscard]] LabLampBank CycleActiveDevRoomLampBank() noexcept;
 
 } // namespace bof3::extras

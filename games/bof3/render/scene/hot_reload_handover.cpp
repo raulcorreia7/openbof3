@@ -15,8 +15,9 @@ using bof3::serde::BinaryReader;
 using bof3::serde::BinaryWriter;
 
 constexpr u32 kHandoverMagic = 0x4853424Fu; // "OBSH"
-constexpr u32 kHandoverLegacyVersion = 1u;
-constexpr u32 kHandoverVersion = 2u;
+constexpr u32 kHandoverLegacyV1 = 1u;
+constexpr u32 kHandoverLegacyV2 = 2u;
+constexpr u32 kHandoverVersion = 3u;
 constexpr usize kMaxHandoverBytes = usize{16} * 1024u * 1024u;
 constexpr u32 kMaxSerializedStackDepth = 32u;
 constexpr u32 kMaxSceneIdBytes = 256u;
@@ -43,6 +44,8 @@ struct HandoverInputLatchState {
 struct ParsedHandoverEnvelope {
     save::WorldSnapshot base_snapshot{};
     sim::RngSnapshot battle_rng{};
+    bool has_game_rand_snapshot = false;
+    bof3::core::GameRandSnapshot game_rand{};
     HandoverInputLatchState input_latch{};
     std::vector<ParsedStackFrame> frames{};
 };
@@ -92,6 +95,25 @@ void WriteRngSnapshot(BinaryWriter& w, const sim::RngSnapshot& rng) {
     return true;
 }
 
+void WriteGameRandSnapshot(BinaryWriter& w, const bof3::core::GameRandSnapshot& rng) {
+    w.Scalar(static_cast<u8>(rng.policy));
+    w.Scalar(rng.lcg_seed);
+    for (const u64 word : rng.xoshiro_state) w.Scalar(word);
+}
+
+[[nodiscard]] bool ReadGameRandSnapshot(BinaryReader& r, bof3::core::GameRandSnapshot& out) noexcept {
+    u8 policy = 0u;
+    if (!r.Scalar(policy) || policy > static_cast<u8>(bof3::core::RngPolicy::ModernXoshiro) ||
+        !r.Scalar(out.lcg_seed)) {
+        return false;
+    }
+    out.policy = static_cast<bof3::core::RngPolicy>(policy);
+    for (u64& word : out.xoshiro_state) {
+        if (!r.Scalar(word)) return false;
+    }
+    return true;
+}
+
 [[nodiscard]] bool ParseHandoverFrames(BinaryReader& r, const SceneFactory& factory,
                                        std::vector<ParsedStackFrame>& out_frames) {
     u32 frame_count = 0u;
@@ -117,9 +139,8 @@ void WriteRngSnapshot(BinaryWriter& w, const sim::RngSnapshot& rng) {
     u32 version = 0u;
     u32 body_size = 0u;
     u64 expected_hash = 0u;
-    if (!r.Scalar(magic) || magic != kHandoverMagic || !r.Scalar(version) ||
-        (version != kHandoverVersion && version != kHandoverLegacyVersion) || !r.Scalar(body_size) ||
-        !r.Scalar(expected_hash) || !r.Require(body_size)) {
+    if (!r.Scalar(magic) || magic != kHandoverMagic || !r.Scalar(version) || version < kHandoverLegacyV1 ||
+        version > kHandoverVersion || !r.Scalar(body_size) || !r.Scalar(expected_hash) || !r.Require(body_size)) {
         return false;
     }
     const ByteSpan body = r.in.subspan(r.pos, body_size);
@@ -137,23 +158,23 @@ void WriteRngSnapshot(BinaryWriter& w, const sim::RngSnapshot& rng) {
 
     if (!ReadRngSnapshot(br, out.battle_rng)) return false;
     out.input_latch = {};
-    if (version >= kHandoverVersion && !ReadInputLatchState(br, out.input_latch)) return false;
+    if (version >= kHandoverLegacyV2 && !ReadInputLatchState(br, out.input_latch)) return false;
+    out.has_game_rand_snapshot = false;
+    out.game_rand = {};
+    if (version >= kHandoverVersion) {
+        if (!ReadGameRandSnapshot(br, out.game_rand)) return false;
+        out.has_game_rand_snapshot = true;
+    }
     return ParseHandoverFrames(br, factory, out.frames);
 }
 
 [[nodiscard]] bool StageAndValidateHandoverFrames(const SceneFactory& factory, Span<const ParsedStackFrame> frames,
-                                                  std::vector<std::unique_ptr<IScene>>& out_created,
-                                                  bool& out_has_custom_frame) {
+                                                  std::vector<std::unique_ptr<IScene>>& out_created) {
     out_created.clear();
     out_created.reserve(frames.size());
-    out_has_custom_frame = false;
     for (const auto& f : frames) {
         const Opt<bool> builtin_valid = internal::ValidateBuiltinSceneFramePayload(f.scene_id, f.payload);
-        if (builtin_valid.has_value()) {
-            if (!*builtin_valid) return false;
-        } else {
-            out_has_custom_frame = true;
-        }
+        if (builtin_valid.has_value() && !*builtin_valid) return false;
         auto scene = factory.Create(f.scene_id);
         if (!scene) return false;
         out_created.push_back(std::move(scene));
@@ -165,6 +186,9 @@ void WriteRngSnapshot(BinaryWriter& w, const sim::RngSnapshot& rng) {
 
 usize SceneHost::Serialize(std::vector<byte>& out_bytes) const {
     out_bytes.clear();
+    const usize stack_depth = m_scene_stack.Depth();
+    if (stack_depth == 0u || stack_depth > kMaxSerializedStackDepth) return 0u;
+
     const save::WorldSnapshot snap = CaptureSnapshot();
     const std::vector<byte> snap_bytes = save::SerializeWorldSnapshot(snap);
     std::vector<byte> body{};
@@ -176,8 +200,9 @@ usize SceneHost::Serialize(std::vector<byte>& out_bytes) const {
     bw.Bytes(ByteSpan{snap_bytes.data(), snap_bytes.size()});
     WriteRngSnapshot(bw, m_battle_rng.SaveState());
     WriteInputLatchState(bw, m_prev_buttons, m_latched_pressed, m_latched_repeated, m_repeater, m_game_clock);
+    WriteGameRandSnapshot(bw, m_game_rand.SaveState());
 
-    const u32 depth = static_cast<u32>(std::min<usize>(m_scene_stack.Depth(), kMaxSerializedStackDepth));
+    const u32 depth = static_cast<u32>(stack_depth);
     bw.Scalar(depth);
     std::vector<byte> payload{};
     for (u32 i = 0u; i < depth; ++i) {
@@ -214,11 +239,10 @@ bool SceneHost::Deserialize(ByteSpan bytes) {
     if (!ParseHandoverEnvelope(bytes, m_scene_factory, env)) return false;
 
     std::vector<std::unique_ptr<IScene>> created{};
-    bool has_custom_frame = false;
-    if (!StageAndValidateHandoverFrames(m_scene_factory, env.frames, created, has_custom_frame)) return false;
+    if (!StageAndValidateHandoverFrames(m_scene_factory, env.frames, created)) return false;
 
     std::vector<byte> rollback_blob{};
-    const bool have_rollback = has_custom_frame && (Serialize(rollback_blob) > 0u);
+    const bool have_rollback = Serialize(rollback_blob) > 0u;
 
     auto apply_envelope = [&](const ParsedHandoverEnvelope& target,
                               std::vector<std::unique_ptr<IScene>>& scenes) -> bool {
@@ -229,8 +253,12 @@ bool SceneHost::Deserialize(ByteSpan bytes) {
             if (!m_scene_stack.Top()->DeserializeFrame(*this, target.frames[i].payload)) return false;
         }
         m_battle_rng.RestoreState(target.battle_rng);
-        m_game_rand.SetPolicy(static_cast<bof3::core::RngPolicy>(target.base_snapshot.rng.rng_mode));
-        m_game_rand.Reseed(target.base_snapshot.rng.retail_seed);
+        if (target.has_game_rand_snapshot) {
+            m_game_rand.RestoreState(target.game_rand);
+        } else {
+            m_game_rand.SetPolicy(static_cast<bof3::core::RngPolicy>(target.base_snapshot.rng.rng_mode));
+            m_game_rand.Reseed(target.base_snapshot.rng.retail_seed);
+        }
         if (target.input_latch.present) {
             m_prev_buttons = target.input_latch.prev_buttons;
             m_latched_pressed = target.input_latch.latched_pressed;
@@ -252,9 +280,8 @@ bool SceneHost::Deserialize(ByteSpan bytes) {
         if (have_rollback) {
             ParsedHandoverEnvelope rb_env{};
             std::vector<std::unique_ptr<IScene>> rb_scenes{};
-            bool rb_custom = false;
             if (ParseHandoverEnvelope(rollback_blob, m_scene_factory, rb_env) &&
-                StageAndValidateHandoverFrames(m_scene_factory, rb_env.frames, rb_scenes, rb_custom)) {
+                StageAndValidateHandoverFrames(m_scene_factory, rb_env.frames, rb_scenes)) {
                 (void)apply_envelope(rb_env, rb_scenes);
             }
         }

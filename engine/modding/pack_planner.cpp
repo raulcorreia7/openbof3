@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
+#include <atomic>
 #include <utility>
 
 namespace modding {
@@ -16,8 +17,49 @@ using namespace core;
 namespace internal {
 
 constexpr StrView kSha256Prefix = "sha256:";
+constexpr StrView kLegacyPk4Ext = ".pk4";
+constexpr StrView kZipExt = ".zip";
 constexpr usize kMaxManifestBytes = usize{16u} * kBytesPerMiB;
 constexpr usize kMaxCookManifestBytes = usize{64u} * kBytesPerMiB;
+
+std::atomic<u64> g_mount_stack_generation{0u};
+
+[[nodiscard]] u64 NextMountStackGeneration() noexcept {
+    return g_mount_stack_generation.fetch_add(1u, std::memory_order_relaxed) + 1u;
+}
+
+struct CanonicalArchiveStem {
+    Str stem{};
+    bool is_legacy_pk4 = false;
+};
+
+[[nodiscard]] CanonicalArchiveStem ParseArchiveStem(StrView raw_path) {
+    Str normalized;
+    normalized.reserve(raw_path.size());
+    for (const char ch : raw_path) {
+        normalized.push_back(ch == '\\' ? '/' : ch);
+    }
+    while (!normalized.empty() && normalized.back() == '/') {
+        normalized.pop_back();
+    }
+    const usize slash = normalized.find_last_of('/');
+    const StrView base = (slash == StrView::npos) ? StrView{normalized} : StrView{normalized}.substr(slash + 1u);
+    Str lower = core::ToLowerAscii(base);
+    if (lower.ends_with(kLegacyPk4Ext)) {
+        lower.resize(lower.size() - kLegacyPk4Ext.size());
+        return CanonicalArchiveStem{std::move(lower), true};
+    }
+    if (lower.ends_with(kZipExt)) {
+        lower.resize(lower.size() - kZipExt.size());
+        return CanonicalArchiveStem{std::move(lower), false};
+    }
+    return CanonicalArchiveStem{std::move(lower), false};
+}
+
+[[nodiscard]] bool IsSafeScriptStem(StrView stage_stem) noexcept {
+    return !stage_stem.empty() && !stage_stem.contains('/') && !stage_stem.contains('\\') &&
+           !stage_stem.contains("..") && !stage_stem.contains(':') && !stage_stem.contains('\0');
+}
 
 [[nodiscard]] Expected<SemVerConstraint, Str> ParseSingleConstraint(StrView tok) {
     tok = TrimAscii(tok);
@@ -546,10 +588,35 @@ Expected<void, Str> PackPlanner::VerifyCookManifest(const io::Mount& mount, StrV
     return {};
 }
 
+std::vector<Str> FilterSupersededLegacyArchives(Span<const Str> archive_paths) {
+    ankerl::unordered_dense::set<Str> superseding_stems;
+    std::vector<internal::CanonicalArchiveStem> parsed;
+    parsed.reserve(archive_paths.size());
+    for (const Str& path : archive_paths) {
+        internal::CanonicalArchiveStem info = internal::ParseArchiveStem(path);
+        if (!info.is_legacy_pk4 && !info.stem.empty()) {
+            superseding_stems.insert(info.stem);
+        }
+        parsed.push_back(std::move(info));
+    }
+
+    std::vector<Str> filtered;
+    filtered.reserve(archive_paths.size());
+    for (usize i = 0u; i < archive_paths.size(); ++i) {
+        const internal::CanonicalArchiveStem& info = parsed[i];
+        if (info.is_legacy_pk4 && !info.stem.empty() && superseding_stems.contains(info.stem)) {
+            continue;
+        }
+        filtered.push_back(archive_paths[i]);
+    }
+    return filtered;
+}
+
 Expected<StagedMountStack, PackProblem> PackPlanner::StageMountStack(Span<const MountStageInput> inputs,
                                                                      SemVer current_sdk_version, bool verify_digests,
                                                                      io::PackageOrder order, i32 base_priority) {
     std::vector<const MountStageInput*> providers;
+    std::vector<const MountStageInput*> assets_only;
     std::vector<const MountStageInput*> loose_dirs;
     std::vector<PackMountInput> declared_packs;
 
@@ -560,6 +627,8 @@ Expected<StagedMountStack, PackProblem> PackPlanner::StageMountStack(Span<const 
         }
         if (in.kind == MountLayerKind::Provider) {
             providers.push_back(&in);
+        } else if (in.kind == MountLayerKind::AssetsOnly) {
+            assets_only.push_back(&in);
         } else if (in.kind == MountLayerKind::LooseDirectory) {
             loose_dirs.push_back(&in);
         } else {
@@ -602,6 +671,12 @@ Expected<StagedMountStack, PackProblem> PackPlanner::StageMountStack(Span<const 
         return std::unexpected(std::move(ok.error()));
     }
 
+    for (const MountStageInput* asset_pack : assets_only) {
+        staged.entries.push_back(StagedMountEntry{MountLayerKind::AssetsOnly, asset_pack->source_label, std::nullopt,
+                                                  asset_pack->mount, next_priority});
+        next_priority = core::SaturatingAdd(next_priority, kDefaultMountPriorityStep);
+    }
+
     for (const MountStageInput* dir : loose_dirs) {
         staged.entries.push_back(StagedMountEntry{MountLayerKind::LooseDirectory, dir->source_label, std::nullopt,
                                                   dir->mount, next_priority});
@@ -614,8 +689,34 @@ Expected<StagedMountStack, PackProblem> PackPlanner::StageMountStack(Span<const 
     return staged;
 }
 
+std::vector<MountedPackInfo> PackPlanner::PublishMountStack(io::AsyncVFS& vfs, StagedMountStack& staged,
+                                                            std::vector<io::Vfs::mount_id>* previous_mount_ids) {
+    staged.generation = internal::NextMountStackGeneration();
+    const StagedMountStack& const_staged = staged;
+    if (previous_mount_ids != nullptr) {
+        for (const io::Vfs::mount_id old_id : *previous_mount_ids) {
+            (void)vfs.RemoveMount(old_id);
+        }
+        previous_mount_ids->clear();
+    }
+    std::vector<MountedPackInfo> mounted;
+    mounted.reserve(const_staged.entries.size());
+    for (const StagedMountEntry& entry : const_staged.entries) {
+        io::Vfs::mount_id mid{};
+        if (entry.mount != nullptr) {
+            mid = vfs.AddMount(entry.mount, entry.priority, entry.id);
+            if (previous_mount_ids != nullptr) previous_mount_ids->push_back(mid);
+        }
+        PackManifest manifest = entry.manifest.value_or(PackManifest{});
+        if (manifest.id.empty()) manifest.id = entry.id;
+        mounted.push_back(MountedPackInfo{std::move(manifest), entry.mount, mid, entry.priority});
+    }
+    return mounted;
+}
+
 std::vector<MountedPackInfo> PackPlanner::PublishMountStack(io::AsyncVFS& vfs, const StagedMountStack& staged,
                                                             std::vector<io::Vfs::mount_id>* previous_mount_ids) {
+    (void)internal::NextMountStackGeneration();
     if (previous_mount_ids != nullptr) {
         for (const io::Vfs::mount_id old_id : *previous_mount_ids) {
             (void)vfs.RemoveMount(old_id);
@@ -675,11 +776,21 @@ PackPlanner::MountResolved(io::AsyncVFS& vfs, Span<const PackMountInput> inputs,
 }
 
 Opt<Str> PackPlanner::FindPackScript(const io::Mount& mount, StrView stage_stem, usize max_bytes) {
+    if (!internal::IsSafeScriptStem(stage_stem)) return std::nullopt;
     const Str nested = "scripts/" + Str(stage_stem) + ".luau";
     if (auto s = io::ReadText(mount, nested, max_bytes)) return std::move(*s);
     const Str root = Str(stage_stem) + ".luau";
     if (auto s = io::ReadText(mount, root, max_bytes)) return std::move(*s);
+    if (stage_stem == "control") {
+        if (auto s = io::ReadText(mount, "scripts/mod.luau", max_bytes)) return std::move(*s);
+        if (auto s = io::ReadText(mount, "mod.luau", max_bytes)) return std::move(*s);
+    }
     return std::nullopt;
+}
+
+Opt<Str> PackPlanner::FindPackScript(const StagedMountEntry& entry, StrView stage_stem, usize max_bytes) {
+    if (!entry.AllowsScripts() || entry.mount == nullptr) return std::nullopt;
+    return FindPackScript(*entry.mount, stage_stem, max_bytes);
 }
 
 } // namespace modding

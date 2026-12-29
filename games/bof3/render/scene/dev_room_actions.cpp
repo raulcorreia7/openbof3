@@ -107,7 +107,42 @@ constexpr i32 kDrillMoney = 30;
     return has_in(roster.active_members) || has_in(roster.reserve_members);
 }
 
+[[nodiscard]] LabLampBank& LampBankState() noexcept {
+    static LabLampBank bank = LabLampBank::Mixed;
+    return bank;
+}
+
 } // namespace
+
+::core::Vec3 DevRoomChamberSpawn(DevRoomChamber chamber) noexcept {
+    constexpr ::core::Vec3 kNorthWingSpawn{24.0f, 0.0f, 12.0f};
+    constexpr ::core::Vec3 kEastWingSpawn{34.0f, 0.0f, 20.0f};
+    constexpr ::core::Vec3 kWestWingSpawn{15.0f, 0.0f, 20.0f};
+    constexpr ::core::Vec3 kSouthWingSpawn{24.0f, 0.0f, 29.0f};
+    switch (chamber) {
+    case DevRoomChamber::CentralHub:
+        return kDevRoomHubSpawn;
+    case DevRoomChamber::NorthAct1Bosses:
+        return kNorthWingSpawn;
+    case DevRoomChamber::EastMidGameBosses:
+        return kEastWingSpawn;
+    case DevRoomChamber::WestEndgameBosses:
+        return kWestWingSpawn;
+    case DevRoomChamber::SouthEnemyArena:
+        return kSouthWingSpawn;
+    }
+    return kDevRoomHubSpawn;
+}
+
+LabLampBank ActiveDevRoomLampBank() noexcept {
+    return LampBankState();
+}
+
+LabLampBank CycleActiveDevRoomLampBank() noexcept {
+    auto& bank = LampBankState();
+    bank = CycleLabLampBank(bank);
+    return bank;
+}
 
 void RecruitAllDevRoomHeroes(DevRoomActionContext& ctx) {
     if (ctx.roster == nullptr || ctx.catalog == nullptr) return;

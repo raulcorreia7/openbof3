@@ -38,10 +38,16 @@ def build_stage_list(entries: dict[str, str]) -> list[tuple[str, str, str]]:
     world_hd_header = hd_header.replace(
         " in vec2 uv;", " noperspective in vec2 uv;"
     ).replace(" in vec4 tint;", " noperspective in vec4 tint;")
+    world_vert_precise = (
+        entries["scene/world.vert"]
+        .replace("noperspective out vec2 uv;", "out vec2 uv;")
+        .replace("noperspective out vec4 tint;", "out vec4 tint;")
+    )
     helpers = entries["common/present_helpers.glsl"]
     stages: list[tuple[str, str, str]] = [
         ("scene.vert", "vert", entries["scene/scene.vert"]),
         ("scene_world.vert", "vert", entries["scene/world.vert"]),
+        ("scene_world_precise.vert", "vert", world_vert_precise),
         ("scene_world.frag", "frag", world_header + entries["scene/scene.frag"]),
         (
             "scene_world_cutout.frag",
@@ -78,6 +84,38 @@ def build_stage_list(entries: dict[str, str]) -> list[tuple[str, str, str]]:
             "frag",
             world_hd_header + entries["scene/hd_flash_cutout.frag"],
         ),
+        ("scene_world_precise.frag", "frag", header + entries["scene/scene.frag"]),
+        (
+            "scene_world_cutout_precise.frag",
+            "frag",
+            header + entries["scene/cutout.frag"],
+        ),
+        (
+            "scene_world_flash_precise.frag",
+            "frag",
+            header + entries["scene/flash.frag"],
+        ),
+        (
+            "scene_world_flash_cutout_precise.frag",
+            "frag",
+            header + entries["scene/flash_cutout.frag"],
+        ),
+        ("scene_world_hd_precise.frag", "frag", hd_header + entries["scene/hd.frag"]),
+        (
+            "scene_world_hd_cutout_precise.frag",
+            "frag",
+            hd_header + entries["scene/hd_cutout.frag"],
+        ),
+        (
+            "scene_world_hd_flash_precise.frag",
+            "frag",
+            hd_header + entries["scene/hd_flash.frag"],
+        ),
+        (
+            "scene_world_hd_flash_cutout_precise.frag",
+            "frag",
+            hd_header + entries["scene/hd_flash_cutout.frag"],
+        ),
         ("scene.frag", "frag", header + entries["scene/scene.frag"]),
         ("scene_cutout.frag", "frag", header + entries["scene/cutout.frag"]),
         ("scene_flash.frag", "frag", header + entries["scene/flash.frag"]),
@@ -103,6 +141,8 @@ def build_stage_list(entries: dict[str, str]) -> list[tuple[str, str, str]]:
             hd_header + entries["scene/hd_flash_cutout.frag"],
         ),
         ("fullscreen.vert", "vert", entries["post/fullscreen.vert"]),
+        ("light_rc.comp", "comp", entries["post/light_rc.comp"]),
+        ("light_ao_shadow.frag", "frag", entries["post/light_ao_shadow.frag"]),
         ("hd2d_bloom_extract.frag", "frag", entries["post/hd2d_bloom_extract.frag"]),
         ("hd2d_bloom_blur.frag", "frag", entries["post/hd2d_bloom_blur.frag"]),
         ("hd2d_composite.frag", "frag", entries["post/hd2d_composite.frag"]),

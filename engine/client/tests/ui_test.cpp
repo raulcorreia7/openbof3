@@ -1,4 +1,5 @@
 #include <engine/client/settings/registry.hpp>
+#include <engine/client/ui/menu_registry.hpp>
 #include <engine/client/ui/mod_gui_renderer.hpp>
 #include <engine/client/ui/overlay_host.hpp>
 #include <engine/client/ui/overlay_stack.hpp>
@@ -714,6 +715,142 @@ body{display:block;width:400px;height:200px;margin:0;}
     CHECK((EmitOverlayFrame(mock, mc, 320, 240, true, 900u, mo) && mock.calls == 1u));
     mock.MarkContentDirty();
     CHECK((!EmitOverlayFrame(mock, mc, 320, 240, true, 900u, mo) && mock.calls == 2u));
+}
+
+TEST_CASE("overlay_host: multi-weight regular and bold faces at same size and font reload revision") {
+    REQUIRE(OverlayHost::IsAvailable());
+    const Str regular_font = FindSystemFont();
+    REQUIRE_FALSE(regular_font.empty());
+
+    Str bold_font{};
+    std::error_code ec;
+    for (const char* p :
+         {"/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+          "/usr/share/fonts/TTF/Hack-Bold.ttf", "/usr/share/fonts/Adwaita/AdwaitaSans-Bold.ttf"}) {
+        if (std::filesystem::exists(p, ec)) {
+            bold_font = p;
+            break;
+        }
+    }
+
+    constexpr const char* kDualWeightDoc = R"rml(<rml><head><style>
+body{display:flex;flex-direction:column;width:480px;height:160px;margin:0;}
+.reg{font-family:sans-serif;font-weight:normal;font-size:18px;color:#ffffff;}
+.bld{font-family:sans-serif;font-weight:bold;font-size:18px;color:#ffffff;}
+</style></head><body><p class="reg">MMMMMM</p><p class="bld">MMMMMM</p></body></rml>)rml";
+
+    OverlayHost host;
+    REQUIRE(host.Initialize(480, 160, "multi_weight_ctx"));
+    REQUIRE(host.LoadFontFace(regular_font, false));
+    if (!bold_font.empty()) REQUIRE(host.LoadFontFace(bold_font, false));
+    REQUIRE(host.LoadDocumentFromMemory(kDualWeightDoc));
+
+    OverlayFrameOutput frame1{};
+    host.UpdateAndRender(frame1);
+    REQUIRE((!frame1.commands.empty() && !frame1.textures.empty()));
+
+    // Collect distinct UV bounding boxes across textured glyph commands to verify Regular and Bold
+    // at identical pixel size never collide in the glyph atlas.
+    std::vector<u64> textured_cmds{};
+    textured_cmds.reserve(frame1.commands.size());
+    f32 first_min_u = 1.0f;
+    f32 first_max_u = 0.0f;
+    f32 second_min_u = 1.0f;
+    f32 second_max_u = 0.0f;
+    for (const auto& cmd : frame1.commands) {
+        if (cmd.texture_id == 0u || cmd.vertex_count == 0u) continue;
+        textured_cmds.push_back(cmd.texture_id);
+        f32 min_u = 1.0f;
+        f32 max_u = 0.0f;
+        for (usize vi = 0u; vi < cmd.vertex_count; ++vi) {
+            const auto& v = frame1.vertices[cmd.vertex_offset + vi];
+            min_u = std::min(min_u, v.u);
+            max_u = std::max(max_u, v.u);
+        }
+        if (textured_cmds.size() == 1u) {
+            first_min_u = min_u;
+            first_max_u = max_u;
+        } else if (textured_cmds.size() == 2u) {
+            second_min_u = min_u;
+            second_max_u = max_u;
+        }
+    }
+    REQUIRE(textured_cmds.size() >= 2u);
+    CHECK((first_min_u != second_min_u || first_max_u != second_max_u));
+
+    const u64 gen_before = host.ContentGeneration();
+    const u64 tex_id_before = frame1.textures.front().id;
+    const u64 tex_rev_before = frame1.textures.front().revision;
+
+    // Reloading the font must bump content generation and invalidate stale atlas textures cleanly.
+    REQUIRE(host.LoadFontFace(regular_font, false));
+    CHECK(host.ContentGeneration() > gen_before);
+    host.AdvanceClock(1.0 / 60.0);
+    OverlayFrameOutput frame2{};
+    host.UpdateAndRender(frame2);
+    REQUIRE_FALSE(frame2.textures.empty());
+    CHECK((frame2.textures.front().id != tex_id_before || frame2.textures.front().revision > tex_rev_before));
+    host.Shutdown();
+}
+
+TEST_CASE("ui_test: RegisterEnhancedRootTabs and TabNavStack navigation, focus restore, and unregister fallback") {
+    using namespace client::ui;
+    PageRegistry registry{};
+    RegisterEnhancedRootTabs(registry);
+
+    MenuContext ctx{};
+    const auto tabs = registry.Tabs(ctx);
+    REQUIRE(tabs.size() == 6u);
+    const std::array<StrView, 6u> expected_tabs{"play", "gameplay", "display", "audio", "controls", "system"};
+    for (usize i = 0u; i < expected_tabs.size(); ++i) {
+        CHECK(tabs[i]->id == expected_tabs[i]);
+        CHECK(registry.FindPage(expected_tabs[i]) != nullptr);
+    }
+
+    const PageSpec* mods_page = registry.FindPage("system.mods");
+    const PageSpec* store_page = registry.FindPage("system.mod_store");
+    REQUIRE((mods_page != nullptr && store_page != nullptr));
+    CHECK((mods_page->parent_id == "system" && mods_page->tab_id == "system"));
+    CHECK((store_page->parent_id == "system" && store_page->tab_id == "system"));
+    CHECK(registry.Breadcrumb("system.mods", ctx, true) == "System > Mods");
+
+    const BuiltPage system_built = registry.BuildPage("system", ctx);
+    CHECK(system_built.rows.size() == 2u);
+
+    TabNavStack nav{};
+    CHECK((nav.Empty() && nav.Current() == nullptr && !nav.Back()));
+
+    nav.Push("system", "row_mods", 12.0f);
+    nav.SaveFocus("row_mod_store", 48.0f);
+    nav.Push("system.mods", "mod_alpha", 96.0f);
+    REQUIRE((nav.Depth() == 2u && nav.Current() != nullptr));
+    CHECK((nav.Current()->page_id == "system.mods" && nav.Current()->focused_row_id == "mod_alpha" &&
+           nav.Current()->scroll_y == doctest::Approx(96.0f)));
+
+    REQUIRE(nav.Back());
+    REQUIRE((nav.Depth() == 1u && nav.Current() != nullptr));
+    CHECK((nav.Current()->page_id == "system" && nav.Current()->focused_row_id == "row_mod_store" &&
+           nav.Current()->scroll_y == doctest::Approx(48.0f)));
+    CHECK_FALSE(nav.Back());
+
+    // Unregistering the active child page pops back to its saved parent entry.
+    nav.Push("system.mods", "mod_beta", 32.0f);
+    REQUIRE(nav.OnPageUnregistered("system.mods", &registry));
+    REQUIRE((nav.Depth() == 1u && nav.Current() != nullptr && nav.Current()->page_id == "system" &&
+             nav.Current()->focused_row_id == "row_mod_store"));
+
+    // Unregistering a sole active page falls back to its registered parent when available.
+    registry.AddPage(PageSpec{.id = "mod.custom", .tab_id = "system", .parent_id = "system", .title = "Custom"});
+    nav.Clear();
+    nav.Push("mod.custom", "item_1", 10.0f);
+    REQUIRE(nav.OnPageUnregistered("mod.custom", &registry));
+    REQUIRE((nav.Current() != nullptr && nav.Current()->page_id == "system"));
+
+    // Unregistering an unknown sole page falls back safely to the first root tab ("play").
+    nav.Clear();
+    nav.Push("mod.vanished", "item_x", 5.0f);
+    REQUIRE(nav.OnPageUnregistered("mod.vanished", &registry));
+    REQUIRE((nav.Current() != nullptr && nav.Current()->page_id == "play"));
 }
 
 } // namespace

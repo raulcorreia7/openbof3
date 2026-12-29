@@ -416,4 +416,28 @@ bool GameHost::CbCaptureBackdrop(void* host, u64 target_texture_id) noexcept {
     }
 }
 
+bool GameHost::CbSubmitDrawMeta(void* host, const contract::DrawMeta* items, usize count) noexcept {
+    constexpr usize kMaxDrawMetaPerFrame = 65536u;
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || (count > 0u && !items) || count > kMaxDrawMetaPerFrame) return false;
+    for (usize i = 0u; i < count; ++i) {
+        const auto& item = items[i];
+        if (item.struct_size < sizeof(contract::DrawMeta) ||
+            item.render_class > static_cast<u8>(contract::RenderClass::UI) || !std::isfinite(item.support_y)) {
+            return false;
+        }
+    }
+    try {
+        auto& out = bridge->frame.draw_meta;
+        if (count == 0u) {
+            out.clear();
+        } else {
+            out.assign(items, items + count);
+        }
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
 } // namespace sim

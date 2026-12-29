@@ -1,4 +1,6 @@
 #include <bof3/story/source_catalog.hpp>
+#include <engine/core/bytes.hpp>
+#include <engine/core/hash.hpp>
 
 #include "host_internal.hpp"
 
@@ -64,11 +66,67 @@ namespace {
     return "balanced";
 }
 
+[[nodiscard]] StrView ClockModeLabel(bof3::core::TickMode mode) noexcept {
+    return mode == bof3::core::TickMode::MovieOrFade60Hz ? "60hz" : "30hz";
+}
+
+[[nodiscard]] StrView RngPolicyLabel(bof3::core::RngPolicy policy) noexcept {
+    return policy == bof3::core::RngPolicy::ModernXoshiro ? "modern_xoshiro" : "retail_classic";
+}
+
+[[nodiscard]] u64 HashXoshiroState(const ::core::Xoshiro256PlusPlus::State& state) noexcept {
+    u64 hash = ::core::kFnv1a64OffsetBasis;
+    for (const u64 word : state) {
+        hash = ::core::Fnv1a64MixU64(hash, word);
+    }
+    return hash;
+}
+
+[[nodiscard]] u64 HashBattleRngSnapshot(const sim::RngSnapshot& snap) noexcept {
+    constexpr usize kModeBytes = sizeof(u8);
+    constexpr usize kLcgBytes = sizeof(u32);
+    constexpr usize kXoshiroWords = 4u;
+    constexpr usize kTotalBytes = kModeBytes + kLcgBytes + (kXoshiroWords * sizeof(u64));
+    std::array<byte, kTotalBytes> buf{};
+    buf[0] = static_cast<byte>(snap.mode);
+    ::core::StoreLe(buf.data() + kModeBytes, snap.lcg_state);
+    usize offset = kModeBytes + kLcgBytes;
+    for (const u64 word : snap.xoshiro_state) {
+        ::core::StoreLe(buf.data() + offset, word);
+        offset += sizeof(u64);
+    }
+    return ::core::Fnv1a64(ByteSpan{buf.data(), buf.size()});
+}
+
+[[nodiscard]] u64 HashMemCards(Span<const std::vector<byte>> memcards) noexcept {
+    u64 hash = ::core::kFnv1a64OffsetBasis;
+    bool any_card = false;
+    for (usize port = 0u; port < memcards.size(); ++port) {
+        if (memcards[port].empty()) continue;
+        any_card = true;
+        hash = ::core::Fnv1a64MixU64(hash, static_cast<u64>(port));
+        hash = ::core::Fnv1a64MixU64(hash, static_cast<u64>(memcards[port].size()));
+        hash = ::core::Fnv1a64Update(hash, ByteSpan{memcards[port].data(), memcards[port].size()});
+    }
+    return any_card ? hash : 0u;
+}
+
+struct OracleCheckpointData {
+    u64 tick = 0u;
+    bof3::core::TickMode clock_mode = bof3::core::TickMode::Gameplay30Hz;
+    bof3::core::GameRandSnapshot game_rand{};
+    sim::RngSnapshot battle_rng{};
+    u64 state_crc = 0u;
+    u64 pcm_crc = 0u;
+    u64 pcm_samples = 0u;
+    u64 card_crc = 0u;
+};
+
 Str BuildOracleJson(const party::PartyRoster& roster, const party::Inventory& inv, const bof3::core::FlagBank& flags,
-                    u64 rng_seed, u32 active_scenario_id, u8 scenario_step, u32 plchar_id, const FieldScene* field,
-                    const BattleScene* battle) {
-    constexpr u64 kFnvOffset = 14695981039346656037ULL;
-    constexpr u64 kFnvPrime = 1099511628211ULL;
+                    u32 active_scenario_id, u8 scenario_step, u32 plchar_id, const FieldScene* field,
+                    const BattleScene* battle, const OracleCheckpointData& checkpoint) {
+    constexpr u64 kFnvOffset = ::core::kFnv1a64OffsetBasis;
+    constexpr u64 kFnvPrime = ::core::kFnv1a64Prime;
     u64 flags_crc = kFnvOffset;
     for (const u64 word : flags.Words()) flags_crc = (flags_crc ^ word) * kFnvPrime;
     u64 inv_crc = (kFnvOffset ^ static_cast<u64>(inv.currency)) * kFnvPrime;
@@ -120,10 +178,17 @@ Str BuildOracleJson(const party::PartyRoster& roster, const party::Inventory& in
         boss_id = battle->boss_ctx.boss_id;
         boss_phase = battle->boss_ctx.phase_tier;
     }
+
+    const u64 rng_xoshiro_crc = HashXoshiroState(checkpoint.game_rand.xoshiro_state);
+    const u64 battle_rng_crc = HashBattleRngSnapshot(checkpoint.battle_rng);
+
     return std::format(
-        R"({{"rng":{},"area":"{}","scene":{},"step":{},"flags_crc":{},"party_hp":{},"party_ap":{},"party_xp":{},"inv_crc":{},"x":{:.4f},"y":{:.4f},"z":{:.4f},"camera_yaw":{:.4f},"boss_id":{},"boss_phase":{},"plchar_id":{}}})",
-        rng_seed, area_slug, active_scenario_id, scenario_step, flags_crc, hp_arr, ap_arr, xp_arr, inv_crc, px, py, pz,
-        cam_yaw, boss_id, boss_phase, plchar_id);
+        R"({{"rng":{},"area":"{}","scene":{},"step":{},"flags_crc":{},"party_hp":{},"party_ap":{},"party_xp":{},"inv_crc":{},"x":{:.4f},"y":{:.4f},"z":{:.4f},"camera_yaw":{:.4f},"boss_id":{},"boss_phase":{},"plchar_id":{},"tick":{},"clock_mode":"{}","rng_policy":"{}","rng_lcg":{},"rng_xoshiro_crc":{},"battle_rng_crc":{},"state_crc":{},"pcm_crc":{},"pcm_samples":{},"card_crc":{},"open_domains":["ps1_ram","ps1_scratchpad","ps1_vram16","ps1_spu_ram"]}})",
+        checkpoint.game_rand.lcg_seed, area_slug, active_scenario_id, scenario_step, flags_crc, hp_arr, ap_arr, xp_arr,
+        inv_crc, px, py, pz, cam_yaw, boss_id, boss_phase, plchar_id, checkpoint.tick,
+        ClockModeLabel(checkpoint.clock_mode), RngPolicyLabel(checkpoint.game_rand.policy),
+        checkpoint.game_rand.lcg_seed, rng_xoshiro_crc, battle_rng_crc, checkpoint.state_crc, checkpoint.pcm_crc,
+        checkpoint.pcm_samples, checkpoint.card_crc);
 }
 
 struct CmdContext {
@@ -141,7 +206,7 @@ bool CmdHelp(const CmdContext& c) {
     return c.Reply("commands: help status trace save load quick_save quick_load open_menu enter_battle enter_world_map "
                    "enter_fishing enter_fairy_village warp precision difficulty dragon_tier party_limit party_swap "
                    "sort_inventory encounter_rate exp_mult currency_mult auto_battle autosave boss_hp_bar vanilla "
-                   "achievements dev_room exit_dev_room area_script");
+                   "achievements dev_room exit_dev_room devroom area_script");
 }
 
 bool CmdTrace(const CmdContext& c) {
@@ -191,6 +256,60 @@ bool CmdExitDevRoom(const CmdContext& c) {
     if (field == nullptr || !IsDevRoomArea(field->area_id)) return c.Reply("refused: not in dev_room");
     c.host.ExitDevRoom();
     return c.Reply("ok: exited dev_room");
+}
+
+bool EnsureInsideDevRoom(const CmdContext& c, DevRoomEntryVerdict& out_verdict) {
+    const auto* field = std::get_if<FieldScene>(&c.host.ActiveScene());
+    if (field != nullptr && IsDevRoomArea(field->area_id)) {
+        out_verdict = DevRoomEntryVerdict::Allowed;
+        return true;
+    }
+    out_verdict = c.host.TryEnterDevRoom();
+    return out_verdict == DevRoomEntryVerdict::Allowed;
+}
+
+bool CmdDevRoomAlias(const CmdContext& c) {
+    StrView r = c.rest;
+    const StrView sub = NextToken(r);
+    if (sub.empty()) return CmdDevRoom(c);
+    if (sub == "exit") return CmdExitDevRoom(c);
+    if (sub == "bank") {
+        const extras::LabLampBank bank = extras::CycleActiveDevRoomLampBank();
+        return c.Reply(std::format("ok: devroom bank={}", extras::LabLampBankName(bank)));
+    }
+    if (sub == "hall") {
+        constexpr u32 kMaxHallIndex = 4u;
+        const StrView idx_tok = NextToken(r);
+        u32 hall_idx = 0u;
+        if (!idx_tok.empty()) {
+            const auto parsed = ParseU32(idx_tok);
+            if (!parsed.has_value() || *parsed > kMaxHallIndex) {
+                return c.Reply("refused: invalid hall index (0..4)");
+            }
+            hall_idx = *parsed;
+        }
+        DevRoomEntryVerdict verdict = DevRoomEntryVerdict::Allowed;
+        if (!EnsureInsideDevRoom(c, verdict)) {
+            return c.Reply("refused: " + Str{DevRoomVerdictReason(verdict)});
+        }
+        const auto chamber = static_cast<DevRoomChamber>(hall_idx);
+        c.host.EnterField(kDevRoomAreaId, kDevRoomAreaSlug, extras::DevRoomChamberSpawn(chamber));
+        return c.Reply(std::format("ok: devroom hall {}", hall_idx));
+    }
+    if (sub == "room") {
+        const auto room_id = ParseU32(NextToken(r));
+        const extras::LabSubRoomSpec* room = room_id.has_value() ? extras::FindLabSubRoom(*room_id) : nullptr;
+        if (room == nullptr) {
+            return c.Reply("refused: invalid subroom id (1..12)");
+        }
+        DevRoomEntryVerdict verdict = DevRoomEntryVerdict::Allowed;
+        if (!EnsureInsideDevRoom(c, verdict)) {
+            return c.Reply("refused: " + Str{DevRoomVerdictReason(verdict)});
+        }
+        c.host.EnterField(kDevRoomAreaId, kDevRoomAreaSlug, Vec3{room->entrance_pos.x, 0.0f, room->entrance_pos.y});
+        return c.Reply(std::format("ok: devroom room {} ({})", room->room_id, room->slug));
+    }
+    return c.Reply("refused: usage devroom [hall [0..4]|room <1..12>|bank|exit]");
 }
 
 bool CmdAreaScript(const CmdContext& c) {
@@ -343,7 +462,7 @@ struct DevCommandEntry {
     bool (*fn)(const CmdContext&);
 };
 
-constexpr std::array<DevCommandEntry, 32> kDevCommands{{
+constexpr std::array<DevCommandEntry, 33> kDevCommands{{
     {"help", &CmdHelp},
     {"trace", &CmdTrace},
     {"status", &CmdStatus},
@@ -351,6 +470,7 @@ constexpr std::array<DevCommandEntry, 32> kDevCommands{{
     {"precision", &CmdPrecision},
     {"dev_room", &CmdDevRoom},
     {"exit_dev_room", &CmdExitDevRoom},
+    {"devroom", &CmdDevRoomAlias},
     {"area_script", &CmdAreaScript},
     {"difficulty", &CmdDifficulty},
     {"dragon_tier", &CmdDragonTier},
@@ -427,9 +547,20 @@ bool SceneHost::QueryDomainJson(StrView domain_name, char* out_json, usize capac
         const usize count = m_roster.characters.Size() + (battle != nullptr ? battle->roster.Size() : 0u);
         json = std::format(R"({{"count":{}}})", count);
     } else if (domain_name == "oracle") {
-        json = BuildOracleJson(m_roster, m_inventory, m_flags, m_game_rand.RawSeed(), m_active_scenario_id,
-                               m_scenario_state.step, ActivePartyPresetId(), std::get_if<FieldScene>(&m_scene),
-                               std::get_if<BattleScene>(&m_scene));
+        const std::vector<byte> world_bytes = save::SerializeWorldSnapshot(CaptureSnapshot());
+        const OracleCheckpointData checkpoint{
+            .tick = m_tick_count,
+            .clock_mode = m_game_clock.Mode(),
+            .game_rand = m_game_rand.SaveState(),
+            .battle_rng = m_battle_rng.SaveState(),
+            .state_crc = ::core::Fnv1a64(ByteSpan{world_bytes.data(), world_bytes.size()}),
+            .pcm_crc = 0u,
+            .pcm_samples = 0u,
+            .card_crc = HashMemCards(Span<const std::vector<byte>>{m_memcards.data(), m_memcards.size()}),
+        };
+        json = BuildOracleJson(m_roster, m_inventory, m_flags, m_active_scenario_id, m_scenario_state.step,
+                               ActivePartyPresetId(), std::get_if<FieldScene>(&m_scene),
+                               std::get_if<BattleScene>(&m_scene), checkpoint);
     } else if (domain_name == "trace") {
         const auto refs = bof3::AllSourceRefs();
         json = std::format(R"({{"count":{},"sample_first":"{}","sample_last":"{}"}})", refs.size(),

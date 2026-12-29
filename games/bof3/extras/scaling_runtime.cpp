@@ -3,6 +3,7 @@
 #include <engine/sim/scaling/toml_codec.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <string>
@@ -34,7 +35,139 @@ constexpr ::core::f64 kMaxSafeI64AsDouble = 4611686018427387903.0;
     return z ^ (z >> kSplitMixShift3);
 }
 
+struct GameplayPresetSpec {
+    GameplayPresetId id = GameplayPresetId::Off;
+    ::core::i32 exp_mult_pct = kNeutralMultPct;
+    ::core::i32 currency_mult_pct = kNeutralMultPct;
+    ::core::i32 bench_exp_pct = 0;
+    ::core::i32 ap_cost_pct = kNeutralMultPct;
+    ::core::i32 world_tier = 0;
+    sim::scaling::ScaleCurve curve = sim::scaling::ScaleCurve::Off;
+    bool adaptive_director = false;
+};
+
+constexpr ::core::usize kGameplayPresetSpecCount = 5u;
+
+constexpr std::array<GameplayPresetSpec, kGameplayPresetSpecCount> kGameplayPresetSpecs{{
+    {
+        .id = GameplayPresetId::Off,
+        .exp_mult_pct = 100,
+        .currency_mult_pct = 100,
+        .bench_exp_pct = 0,
+        .ap_cost_pct = 100,
+        .world_tier = 0,
+        .curve = sim::scaling::ScaleCurve::Off,
+        .adaptive_director = false,
+    },
+    {
+        .id = GameplayPresetId::Balanced,
+        .exp_mult_pct = 125,
+        .currency_mult_pct = 200,
+        .bench_exp_pct = 25,
+        .ap_cost_pct = 100,
+        .world_tier = 0,
+        .curve = sim::scaling::ScaleCurve::Balanced,
+        .adaptive_director = false,
+    },
+    {
+        .id = GameplayPresetId::Dynamic,
+        .exp_mult_pct = 125,
+        .currency_mult_pct = 200,
+        .bench_exp_pct = 25,
+        .ap_cost_pct = 100,
+        .world_tier = 2,
+        .curve = sim::scaling::ScaleCurve::Dynamic,
+        .adaptive_director = true,
+    },
+    {
+        .id = GameplayPresetId::Challenge,
+        .exp_mult_pct = 100,
+        .currency_mult_pct = 100,
+        .bench_exp_pct = 0,
+        .ap_cost_pct = 125,
+        .world_tier = 5,
+        .curve = sim::scaling::ScaleCurve::Challenge,
+        .adaptive_director = false,
+    },
+    {
+        .id = GameplayPresetId::Overdrive,
+        .exp_mult_pct = 150,
+        .currency_mult_pct = 300,
+        .bench_exp_pct = 50,
+        .ap_cost_pct = 75,
+        .world_tier = 4,
+        .curve = sim::scaling::ScaleCurve::Overdrive,
+        .adaptive_director = false,
+    },
+}};
+
+[[nodiscard]] const GameplayPresetSpec* FindGameplayPresetSpec(GameplayPresetId preset) noexcept {
+    for (const GameplayPresetSpec& spec : kGameplayPresetSpecs) {
+        if (spec.id == preset) {
+            return &spec;
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] bool MatchesGameplayPresetSpec(const EnhancedSettings& settings,
+                                             const GameplayPresetSpec& spec) noexcept {
+    return settings.exp_mult_pct == spec.exp_mult_pct && settings.currency_mult_pct == spec.currency_mult_pct &&
+           settings.bench_exp_pct == spec.bench_exp_pct && settings.ap_cost_pct == spec.ap_cost_pct &&
+           settings.world_tier == spec.world_tier && settings.scale_curve == static_cast<::core::u8>(spec.curve) &&
+           settings.adaptive_director == spec.adaptive_director;
+}
+
 } // namespace
+
+void ApplyGameplayPreset(EnhancedSettings& settings, sim::scaling::ScalingConfig& config,
+                         GameplayPresetId preset) noexcept {
+    const GameplayPresetSpec* spec = FindGameplayPresetSpec(preset);
+    if (spec == nullptr) {
+        return;
+    }
+    config = sim::scaling::DefaultScalingConfig();
+    settings.exp_mult_pct = spec->exp_mult_pct;
+    settings.currency_mult_pct = spec->currency_mult_pct;
+    settings.bench_exp_pct = spec->bench_exp_pct;
+    settings.ap_cost_pct = spec->ap_cost_pct;
+    settings.world_tier = spec->world_tier;
+    settings.scale_curve = static_cast<::core::u8>(spec->curve);
+    settings.adaptive_director = spec->adaptive_director;
+    settings.Clamp();
+}
+
+GameplayPresetId DetectGameplayPreset(const EnhancedSettings& settings,
+                                      const sim::scaling::ScalingConfig& config) noexcept {
+    if (config != sim::scaling::DefaultScalingConfig()) {
+        return GameplayPresetId::Custom;
+    }
+    for (const GameplayPresetSpec& spec : kGameplayPresetSpecs) {
+        if (MatchesGameplayPresetSpec(settings, spec)) {
+            return spec.id;
+        }
+    }
+    return GameplayPresetId::Custom;
+}
+
+void ApplyGameplayPreset(EnhancedSettings& settings, ScalingRuntimeState& state, GameplayPresetId preset) noexcept {
+    if (preset == GameplayPresetId::Custom) {
+        return;
+    }
+    ApplyGameplayPreset(settings, state.config, preset);
+    state.dragon_tier = settings.world_tier;
+    state.active_curve = static_cast<sim::scaling::ScaleCurve>(settings.scale_curve);
+    state.adaptive_director = settings.adaptive_director;
+}
+
+GameplayPresetId DetectGameplayPreset(const EnhancedSettings& settings, const ScalingRuntimeState& state) noexcept {
+    if (state.dragon_tier != settings.world_tier ||
+        static_cast<::core::u8>(state.active_curve) != settings.scale_curve ||
+        state.adaptive_director != settings.adaptive_director) {
+        return GameplayPresetId::Custom;
+    }
+    return DetectGameplayPreset(settings, state.config);
+}
 
 ::core::Expected<ScalingRuntimeState, ::core::Str> LoadScalingConfigFromText(::core::StrView toml_text,
                                                                              bool vanilla_caps) {

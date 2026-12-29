@@ -181,9 +181,7 @@ ScopedResimulation::~ScopedResimulation() noexcept {
     }
 }
 
-RewindBuffer::RewindBuffer(RewindConfig config) noexcept : m_config(config) {
-    if (m_config.capacity == 0u) m_config.capacity = 1u;
-}
+RewindBuffer::RewindBuffer(RewindConfig config) noexcept : m_config(config) {}
 
 void RewindBuffer::InvalidateHistory() noexcept {
     Clear();
@@ -196,12 +194,17 @@ bool RewindBuffer::PushBytes(core::u64 tick, core::u32 schema_version, core::Byt
 
 bool RewindBuffer::PushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw,
                              const HostRewindMetadata& meta) {
+    if (m_config.capacity == 0u) return false;
+
     const SimulationIdentity effective_identity = meta.identity.IsZero() ? m_identity : meta.identity;
     EncodeSnapshotEnvelopeInto(tick, schema_version, meta.frame_index, meta.clock_phase, meta.prev_buttons,
                                meta.repeat_state, meta.pending_edges, effective_identity, raw, meta.host_rng_state,
                                meta.mod_storage_bytes, m_envelope_scratch);
     auto compressed = core::format::zstd::Compress(m_envelope_scratch, m_config.compression_level);
     if (!compressed) return false;
+    if (m_config.max_total_bytes > 0u && compressed->size() > m_config.max_total_bytes) {
+        return false;
+    }
 
     while (!m_entries.empty() && m_entries.back().tick >= tick) {
         m_total_bytes -= m_entries.back().compressed.size();
@@ -210,6 +213,12 @@ bool RewindBuffer::PushBytes(core::u64 tick, core::u32 schema_version, core::Byt
     while (m_entries.size() >= m_config.capacity) {
         m_total_bytes -= m_entries.front().compressed.size();
         m_entries.pop_front();
+    }
+    if (m_config.max_total_bytes > 0u) {
+        while (!m_entries.empty() && m_total_bytes + compressed->size() > m_config.max_total_bytes) {
+            m_total_bytes -= m_entries.front().compressed.size();
+            m_entries.pop_front();
+        }
     }
 
     m_total_bytes += compressed->size();
@@ -292,6 +301,8 @@ bool RewindBuffer::Push(core::u64 tick, const GameHost& host) {
 }
 
 bool RewindBuffer::Push(core::u64 tick, const GameHost& host, const HostRewindMetadata& meta) {
+    if (m_config.capacity == 0u) return false;
+
     core::u32 schema_version = 0u;
     std::vector<core::byte> raw{};
     if (!host.SaveModuleState(schema_version, raw)) return false;

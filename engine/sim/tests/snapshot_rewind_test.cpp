@@ -202,13 +202,44 @@ TEST_CASE("sim::RewindBuffer: wraparound, GameHost rewind, failed-restore safety
     REQUIRE(rb.Push(10u, host));
     g_rewind_state = {99.0f, 15u};
     CHECK_FALSE(rb.RestoreTo(10u, host, id_ba).has_value());
+    CHECK((g_rewind_state.tick == 15u && g_rewind_state.x == doctest::Approx(99.0f) && rb.Size() == 1u));
     rb.SetSimulationIdentity(id_ba);
     CHECK_FALSE(rb.RewindTo(10u, host));
+    CHECK((g_rewind_state.tick == 15u && g_rewind_state.x == doctest::Approx(99.0f) && rb.Size() == 1u));
     const auto ok = rb.RestoreTo(10u, host, id_ab);
     REQUIRE((ok.has_value() && ok->restored_tick == 10u && ok->identity == id_ab && g_rewind_state.tick == 10u));
     const u64 gen = rb.HistoryGeneration();
     rb.InvalidateHistory();
     CHECK((rb.Empty() && rb.HistoryGeneration() == gen + 1u));
+
+    // Capacity 0 disables rewind capture with zero entries and zero compressed bytes.
+    RewindBuffer disabled_rb({.capacity = 0u, .compression_level = -2});
+    CHECK((disabled_rb.Capacity() == 0u && disabled_rb.Size() == 0u && disabled_rb.TotalCompressedBytes() == 0u));
+    const RewindStatePod zero_pod{1.0f, 1u};
+    CHECK_FALSE(disabled_rb.PushBytes(1u, 1u, {reinterpret_cast<const byte*>(&zero_pod), sizeof(zero_pod)}));
+    CHECK_FALSE(disabled_rb.Push(1u, host));
+    CHECK((disabled_rb.Size() == 0u && disabled_rb.Empty() && disabled_rb.TotalCompressedBytes() == 0u));
+
+    // max_total_bytes evicts oldest entries cleanly and rejects single entries exceeding budget.
+    RewindBuffer probe_rb({.capacity = 4u, .compression_level = -2});
+    REQUIRE(probe_rb.PushBytes(1u, 1u, {reinterpret_cast<const byte*>(&zero_pod), sizeof(zero_pod)}));
+    const usize one_entry_bytes = probe_rb.TotalCompressedBytes();
+    REQUIRE(one_entry_bytes > 0u);
+
+    RewindBuffer tight_rb({.capacity = 16u, .compression_level = -2, .max_total_bytes = one_entry_bytes - 1u});
+    CHECK_FALSE(tight_rb.PushBytes(1u, 1u, {reinterpret_cast<const byte*>(&zero_pod), sizeof(zero_pod)}));
+    CHECK((tight_rb.Empty() && tight_rb.TotalCompressedBytes() == 0u));
+
+    const usize budget_bytes = (one_entry_bytes * 2u) + 16u;
+    RewindBuffer bounded_rb({.capacity = 16u, .compression_level = -2, .max_total_bytes = budget_bytes});
+    for (u64 t = 1u; t <= 6u; ++t) {
+        const RewindStatePod s{static_cast<f32>(t) * 3.0f, t};
+        REQUIRE(bounded_rb.PushBytes(t, 1u, {reinterpret_cast<const byte*>(&s), sizeof(s)}));
+        CHECK(bounded_rb.TotalCompressedBytes() <= budget_bytes);
+    }
+    CHECK((bounded_rb.Size() >= 1u && bounded_rb.Size() < 6u && *bounded_rb.OldestTick() > 1u &&
+           *bounded_rb.LatestTick() == 6u && bounded_rb.TotalCompressedBytes() <= budget_bytes));
+
     host.Unload();
     CHECK_FALSE(rb.RewindTo(1u, host));
 }

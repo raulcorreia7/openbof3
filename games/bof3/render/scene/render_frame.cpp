@@ -102,6 +102,9 @@ void Submit2DAndSprites(const sdk::HostServiceTable* services, RenderScratch& sc
     if (sdk::SupportsRender(services) && services->render->draw_sprites != nullptr) {
         (void)services->render->draw_sprites(services->host, scratch.sprites.data(), scratch.sprites.size());
     }
+    if (sdk::SupportsDrawMeta(services)) {
+        (void)services->render->submit_draw_meta(services->host, scratch.draw_meta.data(), scratch.draw_meta.size());
+    }
     const sdk::DrawList2D draw{scratch.chrome.clear_color, scratch.quads.data(), scratch.quads.size()};
     (void)services->draw_2d(services->host, &draw);
 }
@@ -132,6 +135,7 @@ void ClearWorldDrawState(const sdk::HostServiceTable* services) {
     if (services->render->set_camera != nullptr) (void)services->render->set_camera(services->host, &inactive);
     if (services->render->draw_meshes != nullptr) (void)services->render->draw_meshes(services->host, nullptr, 0u);
     if (services->render->draw_sprites != nullptr) (void)services->render->draw_sprites(services->host, nullptr, 0u);
+    if (sdk::SupportsDrawMeta(services)) (void)services->render->submit_draw_meta(services->host, nullptr, 0u);
 }
 
 void ApplyCameraAndEnvironment(const sdk::HostServiceTable* services, Vec3 target,
@@ -191,9 +195,11 @@ void SceneHost::RenderTitleScene(const sdk::HostServiceTable* services, const Ti
     SubmitUiBatchWithFade(services, m_render_subhost->scratch.ui_batch, m_fade, m_render_subhost->scratch);
 }
 
-void SceneHost::RenderFieldScene(const sdk::HostServiceTable* services, const FieldScene& field) const {
+void SceneHost::RenderFieldScene(const sdk::HostServiceTable* services, const FieldScene& field, f64 alpha) const {
     const FieldMap& area = m_current_area != nullptr ? *m_current_area : m_fallback_area;
-    RenderFieldAreaGeometry(services, area, m_current_area_index, field.controller.Camera(), &field, false);
+    const f64 phase_alpha = (m_fade.active || !std::isfinite(alpha)) ? 1.0 : std::clamp(alpha, 0.0, 1.0);
+    RenderFieldAreaGeometry(services, area, m_current_area_index, field.controller.Camera(), &field, false,
+                            phase_alpha);
     FlushEmitterAndSubmitMeshes(services, m_render_subhost->scratch.emitter, m_render_subhost->scratch);
     m_render_subhost->scratch.chrome.clear_color = ClampSafeColor(area.clear_color);
     m_render_subhost->scratch.ui_batch.Clear();
@@ -331,6 +337,7 @@ void SceneHost::RenderExtract(const sdk::HostServiceTable* services, f64 alpha) 
     m_render_subhost->scratch.tris.clear();
     m_render_subhost->scratch.labels.clear();
     m_render_subhost->scratch.sprites.clear();
+    m_render_subhost->scratch.draw_meta.clear();
 
     m_scene_stack.Render(*this, services, alpha);
     EmitFrameHud(services);

@@ -6,6 +6,7 @@
 
 #include "renderer_shader_sources.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 
@@ -148,6 +149,15 @@ CompiledSceneShaders PackCompiledStages(std::array<ShaderStageResult, kSceneStag
     return "scene_alpha";
 }
 
+[[nodiscard]] std::array<ColorTargetDesc, 2> MakeHdrColorTargets(TextureFormat hdr_format,
+                                                                 BlendState blend_state) noexcept {
+    const bool preserve_receiver = blend_state != BlendState::Alpha;
+    return {{
+        ColorTargetDesc{hdr_format, true, blend_state},
+        ColorTargetDesc{TextureFormat::RGBA16Float, preserve_receiver, BlendState::Additive},
+    }};
+}
+
 } // namespace
 
 Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::ShaderCache& cache,
@@ -228,11 +238,13 @@ PipelineHandle CreateUiPipeline(Device& device, const CompiledSceneShaders& shad
 
 PipelineHandle CreateMaskPipeline(Device& device, const MaskShaderBlobs& shaders, const PipelineCreateDesc& cfg) {
     GraphicsPipelineDesc desc{};
+    const auto hdr_targets = MakeHdrColorTargets(cfg.color_format, cfg.blend_state);
     desc.vertex_spirv = shaders.vertex;
     if (cfg.hdr) {
         desc.fragment_spirv = cfg.depth_write ? shaders.frag_hd_mask_cutout : shaders.frag_hd_mask;
         desc.num_fragment_samplers = 2u;
         desc.num_fragment_uniform_buffers = 1u;
+        desc.color_targets = hdr_targets;
         desc.debug_name = "scene_hd_mask";
     } else {
         desc.fragment_spirv = cfg.depth_write ? shaders.frag_mask_cutout : shaders.frag_mask;
@@ -269,6 +281,7 @@ PipelineHandle CreatePresentTargetPipeline(Device& device, const CompiledSceneSh
 
 PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shaders, const PipelineCreateDesc& cfg) {
     GraphicsPipelineDesc desc{};
+    const auto hdr_targets = MakeHdrColorTargets(cfg.color_format, cfg.blend_state);
     desc.vertex_spirv = shaders.vertex;
     if (cfg.solid_flash) {
         desc.fragment_spirv = cfg.depth_write ? shaders.frag_hd_flash_cutout : shaders.frag_hd_flash;
@@ -278,6 +291,7 @@ PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shad
     desc.vertex_stride = sizeof(Vertex);
     desc.vertex_attributes = kSceneVertexAttributes;
     desc.color_format = cfg.color_format;
+    desc.color_targets = hdr_targets;
     desc.enable_blend = true;
     desc.blend_state = cfg.blend_state;
     desc.num_fragment_samplers = 2u;
@@ -292,6 +306,7 @@ PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shad
 
 PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shaders, const PipelineCreateDesc& cfg) {
     GraphicsPipelineDesc desc{};
+    const auto hdr_targets = MakeHdrColorTargets(cfg.color_format, cfg.blend_state);
     desc.vertex_spirv = shaders.vertex;
     if (cfg.hdr) {
         if (cfg.solid_flash) {
@@ -301,6 +316,7 @@ PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shade
         }
         desc.num_fragment_samplers = 2u;
         desc.num_fragment_uniform_buffers = 1u;
+        desc.color_targets = hdr_targets;
         desc.debug_name = "scene_world_hd";
     } else {
         if (cfg.solid_flash) {
@@ -325,19 +341,89 @@ PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shade
 }
 
 PipelineHandle CreateFullscreenPostPipeline(Device& device, const FullscreenPostPipelineDesc& cfg) {
+    constexpr u32 kBloomExtractSamplers = 2u;
+    constexpr u32 kCompositeSamplers = 3u;
+    u32 sampler_count = cfg.num_samplers;
+    const StrView name = cfg.debug_name != nullptr ? StrView{cfg.debug_name} : StrView{};
+    if (name == "hd2d_bloom_extract") {
+        sampler_count = std::max(sampler_count, kBloomExtractSamplers);
+    } else if (name == "hd2d_composite") {
+        sampler_count = std::max(sampler_count, kCompositeSamplers);
+    }
     GraphicsPipelineDesc desc{};
     desc.vertex_spirv = cfg.vertex_spirv;
     desc.fragment_spirv = cfg.fragment_spirv;
     desc.vertex_stride = 0u;
     desc.color_format = cfg.format;
     desc.enable_blend = false;
-    desc.num_fragment_samplers = cfg.num_samplers;
+    desc.num_fragment_samplers = sampler_count;
     desc.num_fragment_uniform_buffers = cfg.num_fragment_uniforms;
     desc.enable_depth_test = false;
     desc.enable_depth_write = false;
     desc.has_depth_target = false;
     desc.debug_name = cfg.debug_name;
     return device.CreateGraphicsPipeline(desc);
+}
+
+Opt<ExtraSceneShaderBlobs> CompileExtraSceneShaders(const CompiledSceneShaders& base, rhi::ShaderCache& cache,
+                                                    StrView shader_override_dir, Str* error_out,
+                                                    core::JobSystem* jobs) {
+    ENGINE_PROFILE_ZONE_NAMED("compile_extra_scene_shaders");
+    const SceneShaderSources src = BuildSceneShaderSources(PresentationFilter::Nearest);
+    constexpr usize kExtraStageCount = 3u;
+    const std::array<ShaderStageSpec, kExtraStageCount> stages{{
+        {"scene_world_precise.vs"_id, "scene_world_precise.vert", src.world_vertex_precise, rhi::ShaderStage::Vertex},
+        {"light_rc.cs"_id, "light_rc.comp", src.comp_light_rc, rhi::ShaderStage::Compute},
+        {"light_ao_shadow.fs"_id, "light_ao_shadow.frag", src.frag_light_ao_shadow, rhi::ShaderStage::Fragment},
+    }};
+    std::array<ShaderStageResult, kExtraStageCount> results{};
+    if (jobs != nullptr) {
+        const Str cache_dir{cache.CacheDir()};
+        jobs->ParallelFor(static_cast<u32>(stages.size()), 1u, [&](u32 start, u32 end, u32) {
+            rhi::ShaderCache worker_cache(cache_dir);
+            for (u32 i = start; i < end; ++i) {
+                (void)CompileStage(worker_cache, stages[i], shader_override_dir, results[i]);
+            }
+        });
+    } else {
+        for (usize i = 0u; i < stages.size(); ++i) {
+            if (!CompileStage(cache, stages[i], shader_override_dir, results[i])) break;
+        }
+    }
+    for (const ShaderStageResult& res : results) {
+        if (!res.ok) {
+            if (error_out) {
+                *error_out = res.error.empty() ? Str{"Extra scene shader compilation failed"} : res.error;
+            }
+            ENGINE_LOG_WARN("renderer",
+                            error_out ? StrView{*error_out} : StrView{"Extra scene shader compilation failed"});
+            return std::nullopt;
+        }
+    }
+    ExtraSceneShaderBlobs out{};
+    out.world_precise = WorldShaderBlobs{
+        std::move(results[0].blob), base.frag_normal,    base.frag_cutout,    base.frag_flash,
+        base.frag_flash_cutout,     base.frag_hd_normal, base.frag_hd_cutout, base.frag_hd_flash,
+        base.frag_hd_flash_cutout,
+    };
+    out.comp_light_rc = std::move(results[1].blob);
+    out.frag_light_ao_shadow = std::move(results[2].blob);
+    return out;
+}
+
+PipelineHandle CreateRcComputePipeline(Device& device, Span<const byte> spirv) {
+    ComputePipelineDesc desc{};
+    desc.spirv = spirv;
+    desc.entry = "main";
+    desc.num_samplers = 2u;
+    desc.num_readwrite_storage_textures = 2u;
+    desc.num_uniform_buffers = 1u;
+    constexpr u32 kRcWorkgroupSize = 8u;
+    desc.threadcount_x = kRcWorkgroupSize;
+    desc.threadcount_y = kRcWorkgroupSize;
+    desc.threadcount_z = 1u;
+    desc.debug_name = "light_rc";
+    return device.CreateComputePipeline(desc);
 }
 
 } // namespace client::internal

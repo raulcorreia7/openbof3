@@ -5,6 +5,8 @@ engine_library(host_android_bridge
 	PUBLIC_LIBS
 		engine::math
 		engine::primitives
+	PRIVATE_LIBS
+		engine::core
 )
 
 if(ANDROID)

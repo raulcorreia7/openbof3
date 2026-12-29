@@ -23,6 +23,12 @@ constexpr f32 kWidescreenMinAspect = kStandard4x3Aspect * kWidescreenDeadzone;
 constexpr i64 kMaxRenderExtentDim = 8192;
 constexpr u32 kMaxInternalScaleFactor = 8u;
 constexpr f32 kDefaultSceneFocal = 1.6f;
+constexpr f64 kNtscCrtPixelAspect = 128.0 / 105.0;
+constexpr u32 kWidescreenBaseWidth = 320u;
+constexpr u32 kWidescreenMaxExtraCols = 368u;
+constexpr u32 kWidescreenGuardCols = 48u;
+constexpr u32 kEnhanced4x3RingInsetExtra = 2u;
+constexpr i32 kWidescreenBaseHeight = 240;
 
 [[nodiscard]] u32 EvenDim(f64 value) noexcept {
     if (!std::isfinite(value) || value <= 2.0) return 2u;
@@ -49,23 +55,25 @@ constexpr f32 kDefaultSceneFocal = 1.6f;
         return ref_aspect;
     }
     if (safe_aspect > max_auto) {
-        return std::min(max_auto, kUltrawide21x9Aspect);
+        return max_auto;
     }
     return safe_aspect;
 }
 
 [[nodiscard]] DisplayRectPx ComputeFitRect(DisplayRectPx safe_rect, f64 display_ratio,
                                            DisplayScaleMode scale_mode) noexcept {
-    if (scale_mode == DisplayScaleMode::Fill || safe_rect.IsEmpty()) {
+    if (scale_mode == DisplayScaleMode::Fill || scale_mode == DisplayScaleMode::Stretch || safe_rect.IsEmpty()) {
         return safe_rect;
     }
+    const f64 effective_ratio =
+        (scale_mode == DisplayScaleMode::FitCrt) ? (display_ratio * kNtscCrtPixelAspect) : display_ratio;
     const f64 safe_ratio = static_cast<f64>(safe_rect.w) / static_cast<f64>(safe_rect.h);
     i32 fit_w = safe_rect.w;
     i32 fit_h = safe_rect.h;
-    if (safe_ratio >= display_ratio) {
-        fit_w = std::clamp(static_cast<i32>(std::llround(static_cast<f64>(fit_h) * display_ratio)), 1, safe_rect.w);
+    if (safe_ratio >= effective_ratio) {
+        fit_w = std::clamp(static_cast<i32>(std::llround(static_cast<f64>(fit_h) * effective_ratio)), 1, safe_rect.w);
     } else {
-        fit_h = std::clamp(static_cast<i32>(std::llround(static_cast<f64>(fit_w) / display_ratio)), 1, safe_rect.h);
+        fit_h = std::clamp(static_cast<i32>(std::llround(static_cast<f64>(fit_w) / effective_ratio)), 1, safe_rect.h);
     }
     return DisplayRectPx{safe_rect.x + (safe_rect.w - fit_w) / 2, safe_rect.y + (safe_rect.h - fit_h) / 2, fit_w,
                          fit_h};
@@ -368,6 +376,53 @@ Vec2 ResolveSceneCameraFocals(f32 base_focal, f32 render_aspect, f32 reference_a
     const f32 focal_x = focal / ref;
     const f32 focal_y = std::max(focal_x * aspect, min_focal_y);
     return Vec2{focal_y / aspect, focal_y};
+}
+
+WidescreenColumns ComputeWidescreenColumns(f32 effective_aspect, f32 base_aspect, bool integer_mode, bool enhanced_4x3,
+                                           i32 safe_w, i32 safe_h) noexcept {
+    const f32 base = SanitizePositive(base_aspect, kStandard4x3Aspect);
+    const f32 eff = SanitizePositive(effective_aspect, base);
+
+    WidescreenColumns out{};
+    out.base_width = kWidescreenBaseWidth;
+
+    constexpr u32 kRingInsetBaseCols = 128u;
+    constexpr u32 kRingInsetCellCols = 20u;
+    const auto compute_wide_ring_inset = [](u32 extra_cols) noexcept -> u32 {
+        return (extra_cols + kRingInsetBaseCols + (kRingInsetCellCols - 1u)) / kRingInsetCellCols;
+    };
+
+    if (integer_mode && safe_w > 0 && safe_h >= kWidescreenBaseHeight) {
+        const i32 k = std::max<i32>(1, safe_h / kWidescreenBaseHeight);
+        const i32 residual = std::max<i32>(0, (safe_w / k) - static_cast<i32>(kWidescreenBaseWidth));
+        const u32 extra = std::clamp<u32>(static_cast<u32>(residual / 2), 0u, kWidescreenMaxExtraCols);
+        out.extra_per_side = extra;
+        out.total_width = kWidescreenBaseWidth + 2u * extra;
+        out.guard_per_side = extra > 0u ? kWidescreenGuardCols : 0u;
+        if (extra > 0u) {
+            out.ring_inset_extra = compute_wide_ring_inset(extra);
+        } else {
+            out.ring_inset_extra = enhanced_4x3 ? kEnhanced4x3RingInsetExtra : 0u;
+        }
+        return out;
+    }
+
+    if (eff <= base * kWidescreenDeadzone) {
+        out.extra_per_side = 0u;
+        out.total_width = kWidescreenBaseWidth;
+        out.guard_per_side = 0u;
+        out.ring_inset_extra = enhanced_4x3 ? kEnhanced4x3RingInsetExtra : 0u;
+        return out;
+    }
+
+    const f64 raw_extra = std::round(160.0 * (static_cast<f64>(eff) / static_cast<f64>(base) - 1.0));
+    const i64 extra_i64 = std::isfinite(raw_extra) ? static_cast<i64>(raw_extra) : 0;
+    const u32 extra = static_cast<u32>(std::clamp<i64>(extra_i64, 0, static_cast<i64>(kWidescreenMaxExtraCols)));
+    out.extra_per_side = extra;
+    out.total_width = kWidescreenBaseWidth + 2u * extra;
+    out.guard_per_side = extra > 0u ? kWidescreenGuardCols : 0u;
+    out.ring_inset_extra = compute_wide_ring_inset(extra);
+    return out;
 }
 
 } // namespace client

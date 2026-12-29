@@ -30,9 +30,20 @@ struct LauncherConfig {
     bool vanilla = false;
     bool auto_battle = false;
     bool no_autosave = false;
+    core::Str update_channel{"stable"};
+    core::Str skip_version{};
+    bool check_updates_automatically = true;
+    bool offline_mode = false;
     std::vector<core::Str> packs{};
     std::vector<core::Str> mods{};
     std::vector<core::Str> providers{};
+};
+
+enum class LauncherUpdateDecision : core::u8 {
+    LaunchDirectly = 0u,
+    CheckOnline,
+    ApplyPendingOnLaunch,
+    SkipVersionMatched,
 };
 
 struct LauncherCliMeta {
@@ -50,5 +61,7 @@ struct LauncherCliMeta {
 [[nodiscard]] std::vector<core::Str> BuildClientArgs(const LauncherConfig& cfg, core::StrView client_path);
 [[nodiscard]] core::Expected<void, core::Str> ParseLauncherCli(int argc, char** argv, LauncherConfig& cfg,
                                                                LauncherCliMeta& meta);
+[[nodiscard]] LauncherUpdateDecision ResolveLauncherUpdateDecision(const LauncherConfig& cfg, bool has_pending_update,
+                                                                   core::StrView available_version = {}) noexcept;
 
 } // namespace launcher

@@ -23,10 +23,14 @@ using core::f32;
 using core::f64;
 using core::i32;
 using core::MutByteSpan;
+using core::Opt;
+using core::Span;
 using core::Str;
 using core::StrView;
 using core::u32;
 using core::u64;
+using core::u8;
+using core::usize;
 using core::UVec2;
 using core::Vec2;
 using platform::kDefaultFileWatcherDebounceMs;
@@ -99,16 +103,87 @@ private:
     WidescreenLayout m_display_layout{};
 };
 
+enum class InputProfile : u8 {
+    Default = 0,
+    Enhanced = 1,
+};
+
+struct InputChord {
+    std::vector<u32> keys{};
+    std::vector<u32> gamepad_buttons{};
+
+    [[nodiscard]] bool Empty() const noexcept { return keys.empty() && gamepad_buttons.empty(); }
+    [[nodiscard]] usize Size() const noexcept { return keys.size() + gamepad_buttons.size(); }
+    [[nodiscard]] bool operator==(const InputChord&) const noexcept = default;
+};
+
+enum class ChordCapturePhase : u8 {
+    Idle = 0,
+    WaitingForNeutral,
+    Capturing,
+    Committed,
+    Cancelled,
+};
+
+// Captures simultaneous keyboard/gamepad chords: waits for all inputs neutral, tracks the largest
+// simultaneous set held, commits on the first release, and cancels cleanly on Escape.
+class ChordCaptureState {
+public:
+    static constexpr u32 kEscapeScancode = 41u;
+
+    void Begin() noexcept;
+    void Reset() noexcept;
+    ChordCapturePhase Update(Span<const u32> held_keys, Span<const u32> held_gamepad_buttons);
+
+    [[nodiscard]] ChordCapturePhase Phase() const noexcept { return m_phase; }
+    [[nodiscard]] bool Active() const noexcept {
+        return m_phase == ChordCapturePhase::WaitingForNeutral || m_phase == ChordCapturePhase::Capturing;
+    }
+    [[nodiscard]] bool IsCommitted() const noexcept { return m_phase == ChordCapturePhase::Committed; }
+    [[nodiscard]] bool IsCancelled() const noexcept { return m_phase == ChordCapturePhase::Cancelled; }
+    [[nodiscard]] const InputChord& Captured() const noexcept { return m_peak_chord; }
+
+private:
+    ChordCapturePhase m_phase = ChordCapturePhase::Idle;
+    InputChord m_peak_chord{};
+    InputChord m_last_chord{};
+};
+
+// Clears opposing cardinal directions when held simultaneously (Left+Right and Up+Down).
+[[nodiscard]] u32 CancelOpposingDirections(u32 mask) noexcept;
+
+// Tracks simultaneous Start+Back hold for menu/input recovery; triggers strictly once at >= 1.0s
+// and resets immediately if either button is released.
+class RecoveryHoldTracker {
+public:
+    static constexpr f64 kTriggerDurationSec = 1.0;
+
+    [[nodiscard]] bool Step(bool start_held, bool back_held, f64 dt_sec) noexcept;
+    void Reset() noexcept {
+        m_accum_sec = 0.0;
+        m_triggered = false;
+    }
+    [[nodiscard]] f64 AccumulatedSec() const noexcept { return m_accum_sec; }
+
+private:
+    f64 m_accum_sec = 0.0;
+    bool m_triggered = false;
+};
+
 // Rebindable keyboard-scancode & gamepad-button map (100% platform-header-free; persisted in input.toml).
 class InputActionMap {
 public:
     InputActionMap();
 
-    void ResetDefaults();
+    void ResetDefaults(InputProfile profile = InputProfile::Default);
     // Replaces the primary keyboard binding for `action_bit` while keeping secondary aliases unless they collide.
     void RebindPrimaryKey(u32 action_bit, u32 scancode);
     void ClearKeyBindings(u32 action_bit);
     void AddKeyBinding(u32 scancode, u32 action_bit);
+    // Replaces the gamepad button binding for `action_bit`, removing collisions on the same button.
+    void RebindGamepadButton(u32 action_bit, u32 button);
+    void ClearGamepadBindings(u32 action_bit);
+    void AddGamepadBinding(u32 button, u32 action_bit);
     [[nodiscard]] u32 ActionMaskForKey(u32 scancode) const noexcept;
     [[nodiscard]] u32 ActionMaskForGamepadButton(u32 button) const noexcept;
     [[nodiscard]] Str FormatActionKeys(u32 action_bit) const;
@@ -125,6 +200,8 @@ public:
     [[nodiscard]] static u32 ActionBitFromName(StrView name) noexcept;
     [[nodiscard]] static Str ScancodeName(u32 scancode);
     [[nodiscard]] static u32 ScancodeFromName(StrView name);
+    [[nodiscard]] static StrView GamepadButtonName(u32 button) noexcept;
+    [[nodiscard]] static Opt<u32> GamepadButtonFromName(StrView name) noexcept;
 
 private:
     std::vector<std::pair<u32, u32>> m_key_bindings;     // (scancode, action_bit)

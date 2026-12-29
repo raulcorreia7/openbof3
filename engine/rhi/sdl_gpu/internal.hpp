@@ -96,6 +96,9 @@ struct PipelineRecord {
     bool is_compute = false;
     usize live_idx = 0;
     bool has_depth_target = false;
+    u32 color_target_count = 1u;
+    std::array<TextureFormat, kMaxColorTargets> color_formats{};
+    u32 sample_count = 1u;
 };
 
 struct SamplerRecord {
@@ -109,6 +112,8 @@ struct CommandListRecord {
     bool in_compute_pass = false;
     bool pass_requested_native = false;
     bool pass_has_depth_target = false;
+    u32 pass_color_target_count = 0u;
+    std::array<TextureFormat, kMaxColorTargets> pass_color_formats{};
     bool has_gpu_pipeline_bound = false;
     bool has_gpu_compute_pipeline_bound = false;
     bool acquired_swapchain = false;

@@ -1,5 +1,6 @@
 #include <bof3/extras/dev_room.hpp>
 
+#include <algorithm>
 #include <array>
 
 namespace bof3::extras {
@@ -164,8 +165,97 @@ StrView DevRoomVerdictReason(DevRoomEntryVerdict verdict) noexcept {
         return "blocking story area";
     case DevRoomEntryVerdict::BlockedAlreadyInside:
         return "already inside dev room";
+    case DevRoomEntryVerdict::BlockedHardcoreIntegrity:
+        return "hardcore integrity mode active";
+    case DevRoomEntryVerdict::BlockedDeveloperDisabled:
+        return "developer tools disabled";
+    case DevRoomEntryVerdict::BlockedPendingTransition:
+        return "scene transition in progress";
     }
     return "blocked";
+}
+
+bool LabExtensionRegistry::RegisterRoom(Str owner, u32 room_id, Str slug, Str title) {
+    if (owner.empty() || slug.empty() || room_id < kLabCustomRoomIdMin) return false;
+    if (FindCustomRoom(room_id) != nullptr) return false;
+    m_rooms.push_back(LabCustomRoomEntry{
+        .owner = std::move(owner),
+        .room_id = room_id,
+        .slug = std::move(slug),
+        .title = std::move(title),
+    });
+    return true;
+}
+
+bool LabExtensionRegistry::RegisterStation(Str owner, u32 station_id, Str name, Vec2 pos) {
+    if (owner.empty() || name.empty() || station_id == 0u) return false;
+    const auto canonical = LabStations();
+    const bool occupied_canonical =
+        std::ranges::any_of(canonical, [station_id](const LabStationSpec& s) noexcept { return s.id == station_id; });
+    if (occupied_canonical || FindCustomStation(station_id) != nullptr) return false;
+    m_stations.push_back(LabCustomStationEntry{
+        .owner = std::move(owner),
+        .station_id = station_id,
+        .name = std::move(name),
+        .pos = pos,
+    });
+    return true;
+}
+
+usize LabExtensionRegistry::UnregisterOwner(StrView owner) {
+    const usize erased_rooms =
+        std::erase_if(m_rooms, [owner](const LabCustomRoomEntry& entry) noexcept { return entry.owner == owner; });
+    const usize erased_stations = std::erase_if(
+        m_stations, [owner](const LabCustomStationEntry& entry) noexcept { return entry.owner == owner; });
+    return erased_rooms + erased_stations;
+}
+
+const LabCustomRoomEntry* LabExtensionRegistry::FindCustomRoom(u32 room_id) const noexcept {
+    for (const auto& entry : m_rooms) {
+        if (entry.room_id == room_id) return &entry;
+    }
+    return nullptr;
+}
+
+const LabCustomStationEntry* LabExtensionRegistry::FindCustomStation(u32 station_id) const noexcept {
+    for (const auto& entry : m_stations) {
+        if (entry.station_id == station_id) return &entry;
+    }
+    return nullptr;
+}
+
+usize SelectLabLightMounts(Vec2 viewer_pos, Span<const LabLightMount> mounts,
+                           MutSpan<LabLightMount> out_selected) noexcept {
+    const usize max_select = std::min(out_selected.size(), kLabMaxSelectedLights);
+    usize selected_count = 0u;
+    for (usize slot = 0u; slot < max_select; ++slot) {
+        const LabLightMount* best = nullptr;
+        f32 best_score = -1.0f;
+        for (const auto& mount : mounts) {
+            if (mount.dial_emissive_only || mount.intensity <= 0.0f || mount.radius <= 0.0f) continue;
+            bool bank_taken = false;
+            for (usize i = 0u; i < selected_count; ++i) {
+                if (out_selected[i].color_bank == mount.color_bank) {
+                    bank_taken = true;
+                    break;
+                }
+            }
+            if (bank_taken) continue;
+            const f32 dx = mount.pos.x - viewer_pos.x;
+            const f32 dy = mount.pos.y - viewer_pos.y;
+            const f32 dist_sq = dx * dx + dy * dy;
+            const f32 radius_sq = mount.radius * mount.radius;
+            const f32 score = mount.intensity / (1.0f + dist_sq / radius_sq);
+            if (best == nullptr || score > best_score) {
+                best = &mount;
+                best_score = score;
+            }
+        }
+        if (best == nullptr) break;
+        out_selected[selected_count] = *best;
+        ++selected_count;
+    }
+    return selected_count;
 }
 
 void BuildDevRoomFieldMap(FieldMap& out_map, const GameContent* content) {

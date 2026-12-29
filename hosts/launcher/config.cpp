@@ -193,6 +193,20 @@ core::Expected<LauncherConfig, core::Str> LoadLauncherConfig(core::StrView path)
     if (auto b = t.GetBool("windowed")) cfg.windowed = *b;
     if (auto b = t.GetBool("mute")) cfg.mute = *b;
     LoadConfigGameplayFields(t, cfg);
+    if (const toml::Table* updates = t.GetTable("updates"); updates != nullptr) {
+        if (auto s = updates->GetString("channel"); s && !s->empty()) {
+            cfg.update_channel = Str{*s};
+        } else if (auto alt = updates->GetString("update_channel"); alt && !alt->empty()) {
+            cfg.update_channel = Str{*alt};
+        }
+        if (auto s = updates->GetString("skip_version")) cfg.skip_version = Str{*s};
+        if (auto b = updates->GetBool("check_automatically")) {
+            cfg.check_updates_automatically = *b;
+        } else if (auto alt = updates->GetBool("check_updates_automatically")) {
+            cfg.check_updates_automatically = *alt;
+        }
+        if (auto b = updates->GetBool("offline_mode")) cfg.offline_mode = *b;
+    }
     ReadStringArray(t, "packs", cfg.packs);
     ReadStringArray(t, "mods", cfg.mods);
     ReadStringArray(t, "providers", cfg.providers);
@@ -225,6 +239,11 @@ core::Expected<void, core::Str> SaveLauncherConfig(core::StrView path, const Lau
     WriteStringArray(t, "packs", cfg.packs);
     WriteStringArray(t, "mods", cfg.mods);
     WriteStringArray(t, "providers", cfg.providers);
+    toml::Table& updates = t.EnsureTable("updates");
+    updates.Set("channel", toml::Value{cfg.update_channel});
+    updates.Set("skip_version", toml::Value{cfg.skip_version});
+    updates.Set("check_automatically", toml::Value{cfg.check_updates_automatically});
+    updates.Set("offline_mode", toml::Value{cfg.offline_mode});
 
     std::ofstream out(core::PathFromUtf8(path), std::ios::binary | std::ios::trunc);
     if (!out.good()) return std::unexpected(Str{"cannot write launcher config: "} + Str{path});
@@ -303,6 +322,17 @@ core::Expected<void, core::Str> ParseLauncherCli(int argc, char** argv, Launcher
         if (auto res = ApplyValueFlag(flag, val, cfg, meta); !res) return res;
     }
     return {};
+}
+
+LauncherUpdateDecision ResolveLauncherUpdateDecision(const LauncherConfig& cfg, bool has_pending_update,
+                                                     core::StrView available_version) noexcept {
+    if (cfg.offline_mode || cfg.vanilla) return LauncherUpdateDecision::LaunchDirectly;
+    if (has_pending_update) return LauncherUpdateDecision::ApplyPendingOnLaunch;
+    if (!cfg.skip_version.empty() && cfg.skip_version == available_version) {
+        return LauncherUpdateDecision::SkipVersionMatched;
+    }
+    if (!cfg.check_updates_automatically) return LauncherUpdateDecision::LaunchDirectly;
+    return LauncherUpdateDecision::CheckOnline;
 }
 
 } // namespace launcher

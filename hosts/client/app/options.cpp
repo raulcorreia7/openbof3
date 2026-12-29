@@ -374,11 +374,10 @@ void FinalizeOptions(Options& opts, StrView argv0) {
         }
     }
     ValidateLaunchMode(opts);
-    if (opts.vanilla) {
-        if (opts.editor) throw std::invalid_argument("--editor is incompatible with --vanilla");
-        if (opts.dev_mode) throw std::invalid_argument("--dev-mode is incompatible with --vanilla");
-        if (opts.precision == "modern")
-            throw std::invalid_argument("--precision modern is incompatible with --vanilla");
+    Str policy_err{};
+    if (!sim::ResolveLaunchPolicy(opts, opts.dev_mode, opts.editor, opts.rewind_frames, opts.launch_policy,
+                                  policy_err)) {
+        throw std::invalid_argument(policy_err);
     }
     if (opts.dev_mode && !opts.log_level_explicit) opts.log_level = "debug";
     if (opts.profile.empty()) {

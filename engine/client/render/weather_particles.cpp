@@ -366,11 +366,44 @@ void WeatherParticlePool::Step(f32 dt_sec, WeatherPreset preset, f32 intensity, 
 
 void WeatherParticlePool::Step(f32 dt_sec, const WeatherConfig& config, f32 cam_dx_norm, f32 cam_dy_norm) noexcept {
     if (m_vanilla_disabled || dt_sec <= 0.0f) return;
-    const f32 dt = std::min(dt_sec, weather::kMaxDtSec);
-    StepSpawner(config, dt);
+    f32 remaining = dt_sec;
+    for (u32 step = 0u; step < kMaxFxCatchUpSteps && remaining > 0.0f; ++step) {
+        const f32 dt = std::min(remaining, weather::kMaxDtSec);
+        remaining -= dt;
+        const f32 step_cam_dx = step == 0u ? cam_dx_norm : 0.0f;
+        const f32 step_cam_dy = step == 0u ? cam_dy_norm : 0.0f;
+        StepSpawner(config, dt);
+        usize i = 0u;
+        while (i < m_count) {
+            if (!StepOne(i, dt, step_cam_dx, step_cam_dy)) {
+                RemoveAt(i);
+                continue;
+            }
+            ++i;
+        }
+    }
+}
+
+void WeatherParticlePool::ApplyCameraDelta(f32 dx_logical_px, f32 dy_logical_px, f32 view_w, f32 view_h) noexcept {
+    if (m_vanilla_disabled || m_count == 0u || view_w <= 0.0f || view_h <= 0.0f) return;
+    if (std::abs(dx_logical_px) >= kMaxCameraScrollStepLogicalPx ||
+        std::abs(dy_logical_px) >= kMaxCameraScrollStepLogicalPx) {
+        return;
+    }
+    const f32 dx_norm = dx_logical_px / view_w;
+    const f32 dy_norm = dy_logical_px / view_h;
+    for (usize i = 0u; i < m_count; ++i) {
+        if ((m_flags[i] & weather::kParticleFlagWorldAnchored) != 0u) {
+            m_pos_x[i] -= dx_norm;
+            m_pos_y[i] -= dy_norm;
+        }
+    }
+}
+
+void WeatherParticlePool::EvictWorldAnchored() noexcept {
     usize i = 0u;
     while (i < m_count) {
-        if (!StepOne(i, dt, cam_dx_norm, cam_dy_norm)) {
+        if ((m_flags[i] & weather::kParticleFlagWorldAnchored) != 0u) {
             RemoveAt(i);
             continue;
         }

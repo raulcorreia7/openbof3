@@ -27,6 +27,7 @@ using core::Span;
 using core::Str;
 using core::StrView;
 using core::u32;
+using core::u64;
 using core::u8;
 using core::usize;
 using sdk::PackKind;
@@ -122,6 +123,7 @@ struct MountedPackInfo {
 enum class MountLayerKind : u8 {
     Provider = 0,   // Base disc/archive providers (suppressed by exclusive TotalConversion)
     DeclaredPack,   // Declared pack or mod (--pack / --mod): MUST declare a valid pack.toml or mod.toml
+    AssetsOnly,     // Manifestless visual/audio/media ZIP or directory: data files ONLY, never executes scripts
     LooseDirectory, // Explicit loose override directory (--asset-dir)
 };
 
@@ -137,14 +139,21 @@ struct StagedMountEntry {
     Opt<PackManifest> manifest{};
     std::shared_ptr<const io::Mount> mount{};
     i32 priority = 0;
+
+    [[nodiscard]] bool AllowsScripts() const noexcept { return layer_kind == MountLayerKind::DeclaredPack; }
 };
 
 struct StagedMountStack {
+    u64 generation = 0u;
     std::vector<StagedMountEntry> entries{}; // strictly monotonic priority, lowest -> highest
     std::vector<Str> replaced_ids{};
     TotalConversionIsolation total_conversion{};
     std::vector<ConflictDiagnostic> conflicts{};
 };
+
+// Deterministically filters legacy .pk4 archives superseded by a .zip archive or directory
+// sharing the same canonical pack stem/ID while preserving input order.
+[[nodiscard]] std::vector<Str> FilterSupersededLegacyArchives(Span<const Str> archive_paths);
 
 class PackPlanner {
 public:
@@ -178,7 +187,12 @@ public:
                     bool verify_digests = true, io::PackageOrder order = io::PackageOrder::ByLevel,
                     i32 base_priority = kDefaultMountPriorityStep);
 
-    // Atomically publishes a pre-validated StagedMountStack to AsyncVFS, replacing any previous_mount_ids.
+    // Atomically publishes a pre-validated StagedMountStack to AsyncVFS, replacing any previous_mount_ids,
+    // and monotonically assigns staged.generation.
+    [[nodiscard]] static std::vector<MountedPackInfo>
+    PublishMountStack(io::AsyncVFS& vfs, StagedMountStack& staged,
+                      std::vector<io::Vfs::mount_id>* previous_mount_ids = nullptr);
+
     [[nodiscard]] static std::vector<MountedPackInfo>
     PublishMountStack(io::AsyncVFS& vfs, const StagedMountStack& staged,
                       std::vector<io::Vfs::mount_id>* previous_mount_ids = nullptr);
@@ -193,8 +207,13 @@ public:
                   bool verify_digests = true, i32 base_priority = kDefaultMountPriorityStep,
                   io::PackageOrder order = io::PackageOrder::ByLevel);
 
-    // Resolves either "scripts/<stage_stem>.luau" or "<stage_stem>.luau" from a pack mount.
+    // Resolves "scripts/<stage_stem>.luau" or "<stage_stem>.luau" from a pack mount (with "mod.luau" fallback
+    // when stage_stem == "control").
     [[nodiscard]] static Opt<Str> FindPackScript(const io::Mount& mount, StrView stage_stem,
+                                                 usize max_bytes = usize{4} << 20u);
+
+    // Resolves scripts only for DeclaredPack entries; AssetsOnly/Provider/LooseDirectory never execute scripts.
+    [[nodiscard]] static Opt<Str> FindPackScript(const StagedMountEntry& entry, StrView stage_stem,
                                                  usize max_bytes = usize{4} << 20u);
 };
 

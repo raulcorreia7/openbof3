@@ -150,6 +150,12 @@ void Device::ResetUploadStats() noexcept {
 }
 
 TextureHandle Device::CreateTexture(const TextureDesc& desc) {
+    constexpr u32 kSampleCount1 = 1u;
+    constexpr u32 kSampleCount4 = 4u;
+    if (desc.sample_count != kSampleCount1 &&
+        (desc.sample_count != kSampleCount4 || !m_impl->cached_caps.supports_msaa_4x)) {
+        return {};
+    }
     const auto& hooks = internal::GetSoftwareBackendHooks();
     return internal::SoftwareCreateTexture<internal::TextureRecord>(*m_impl, desc, [&](internal::TextureRecord& rec) {
         if (hooks.on_create_texture != nullptr) hooks.on_create_texture(*m_impl, rec);
@@ -222,6 +228,17 @@ PipelineHandle Device::CreatePipeline(const PipelineDesc& desc) {
 }
 
 PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) {
+    constexpr u32 kSampleCount1 = 1u;
+    constexpr u32 kSampleCount4 = 4u;
+    if (desc.color_targets.size() > kMaxColorTargets) return {};
+    if (desc.sample_count != kSampleCount1 &&
+        (desc.sample_count != kSampleCount4 || !m_impl->cached_caps.supports_msaa_4x)) {
+        return {};
+    }
+    for (const ColorTargetDesc& ct : desc.color_targets) {
+        if (IsDepthTextureFormat(ct.format)) return {};
+    }
+    if (desc.color_targets.empty() && IsDepthTextureFormat(desc.color_format)) return {};
     return internal::SoftwareCreateGraphicsPipeline<internal::PipelineRecord>(*m_impl, desc, Backend());
 }
 

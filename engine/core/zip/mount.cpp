@@ -303,6 +303,7 @@ struct IndexedDirectory {
         u64 seen = 0u;
         while (err == MZ_OK) {
             ++seen;
+            if (seen > limits.max_entries) return std::unexpected(VfsError::TooLarge);
             if (auto ok = ValidateAndRecordEntry(session.zip, limits, remaining, owned_names, entries); !ok) {
                 return std::unexpected(ok.error());
             }

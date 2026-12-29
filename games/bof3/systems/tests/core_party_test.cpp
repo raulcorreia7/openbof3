@@ -1,3 +1,6 @@
+#include <bof3/extras/enhanced_settings.hpp>
+#include <bof3/extras/scaling_runtime.hpp>
+#include <bof3/systems/battle/enemy_action_director.hpp>
 #include <bof3/systems/battle/selection.hpp>
 #include <bof3/systems/core/area_cache.hpp>
 #include <bof3/systems/core/catalog_view.hpp>
@@ -355,6 +358,289 @@ TEST_CASE("BattleSelection slot bounds and WorldMapController vehicle navigabili
     CHECK((wm.IsTilePassable({2.5f, 2.5f}, bof3::world::WorldVehicle::BlackShip) &&
            !wm.IsTilePassable({4.5f, 4.5f}, bof3::world::WorldVehicle::BlackShip) &&
            !wm.IsTilePassable({6.5f, 6.5f}, bof3::world::WorldVehicle::BlackShip)));
+}
+
+TEST_CASE("EnemyActionDirector: Off passthrough, presets, degradation, debt, anti-dogpile, filtering, and serde") {
+    using bof3::battle::DecideEnemyRoundTickets;
+    using bof3::battle::DeserializeTicketState;
+    using bof3::battle::EnemyActionRole;
+    using bof3::battle::EnemyTicketCandidate;
+    using bof3::battle::EnemyTicketConfig;
+    using bof3::battle::EnemyTicketDecision;
+    using bof3::battle::EnemyTicketPreset;
+    using bof3::battle::EnemyTicketState;
+    using bof3::battle::ResolveTicketPresetConfig;
+    using bof3::battle::SerializeTicketState;
+
+    // Preset config resolution.
+    const auto cfg_auto = ResolveTicketPresetConfig(EnemyTicketPreset::Auto);
+    const auto cfg_tact = ResolveTicketPresetConfig(EnemyTicketPreset::Tactical);
+    const auto cfg_aggr = ResolveTicketPresetConfig(EnemyTicketPreset::Aggressive);
+    CHECK((cfg_auto.attackers == 2u && cfg_auto.aoe == 1u && cfg_auto.support == 1u && cfg_auto.defend == 1u));
+    CHECK((cfg_tact.attackers == 2u && cfg_tact.aoe == 1u && cfg_tact.support == 2u && cfg_tact.defend == 1u));
+    CHECK((cfg_aggr.attackers == 3u && cfg_aggr.aoe == 2u && cfg_aggr.support == 1u && cfg_aggr.defend == 0u));
+
+    const std::array<u32, 3> allies{10u, 20u, 30u};
+
+    // 1. Off preset: exact passthrough with zero state mutation.
+    {
+        EnemyTicketState state{};
+        state.round_index = 4u;
+        state.offense_debt = 2;
+        state.ally_target_hits[0] = 3u;
+        const EnemyTicketState before = state;
+        const std::array<EnemyTicketCandidate, 2> cands{{
+            {.actor_index = 0u, .preferred_role = EnemyActionRole::Aoe, .preferred_target = 10u},
+            {.actor_index = 1u, .preferred_role = EnemyActionRole::Attack, .preferred_target = 10u},
+        }};
+        std::array<EnemyTicketDecision, 4> out{};
+        const usize n = DecideEnemyRoundTickets(ResolveTicketPresetConfig(EnemyTicketPreset::Off), state, cands, allies,
+                                                MutSpan{out});
+        CHECK((n == 2u && state == before && out[0].assigned_role == EnemyActionRole::Aoe &&
+               out[0].assigned_target == 10u && !out[0].modified && out[1].assigned_role == EnemyActionRole::Attack &&
+               out[1].assigned_target == 10u && !out[1].modified));
+    }
+
+    // 2. Role exhaustion & degradation (AOE -> Attack -> Examine/Defend; Attack -> Support -> Examine -> Defend).
+    {
+        EnemyTicketState state{};
+        EnemyTicketConfig cfg = ResolveTicketPresetConfig(EnemyTicketPreset::Auto);
+        cfg.anti_dogpile = false;
+        const std::array<EnemyTicketCandidate, 6> cands{{
+            {.actor_index = 0u, .preferred_role = EnemyActionRole::Aoe, .preferred_target = 10u, .can_aoe = true},
+            {.actor_index = 1u, .preferred_role = EnemyActionRole::Aoe, .preferred_target = 10u, .can_aoe = true},
+            {.actor_index = 2u, .preferred_role = EnemyActionRole::Attack, .preferred_target = 10u},
+            {.actor_index = 3u,
+             .preferred_role = EnemyActionRole::Attack,
+             .preferred_target = 10u,
+             .can_support = true},
+            {.actor_index = 4u,
+             .preferred_role = EnemyActionRole::Attack,
+             .preferred_target = 10u,
+             .can_examine = true},
+            {.actor_index = 5u, .preferred_role = EnemyActionRole::Attack, .preferred_target = 10u},
+        }};
+        std::array<EnemyTicketDecision, 6> out{};
+        const usize n = DecideEnemyRoundTickets(cfg, state, cands, allies, MutSpan{out});
+        REQUIRE(n == 6u);
+        CHECK((out[0].assigned_role == EnemyActionRole::Aoe && !out[0].modified));
+        CHECK((out[1].assigned_role == EnemyActionRole::Attack && out[1].modified));
+        CHECK((out[2].assigned_role == EnemyActionRole::Attack && !out[2].modified));
+        CHECK((out[3].assigned_role == EnemyActionRole::Support && out[3].modified));
+        CHECK((out[4].assigned_role == EnemyActionRole::Examine && out[4].modified));
+        CHECK((out[5].assigned_role == EnemyActionRole::Defend && out[5].modified));
+    }
+
+    // 3. Optional Examine disabled -> degrades to Defend instead of Examine.
+    {
+        EnemyTicketState state{};
+        EnemyTicketConfig cfg{
+            .preset = EnemyTicketPreset::Custom,
+            .attackers = 0u,
+            .aoe = 0u,
+            .support = 0u,
+            .defend = 1u,
+            .anti_dogpile = false,
+            .allow_examine = false,
+        };
+        const std::array<EnemyTicketCandidate, 1> cands{{
+            {.actor_index = 0u,
+             .preferred_role = EnemyActionRole::Attack,
+             .preferred_target = 10u,
+             .can_examine = true},
+        }};
+        std::array<EnemyTicketDecision, 2> out{};
+        const usize n = DecideEnemyRoundTickets(cfg, state, cands, allies, MutSpan{out});
+        REQUIRE(n == 1u);
+        CHECK((out[0].assigned_role == EnemyActionRole::Defend && out[0].modified && state.offense_debt == 1));
+    }
+
+    // 4. Offense debt recovery: 0-attacker round increments debt, next round grants +1 attacker and decrements debt.
+    {
+        EnemyTicketState state{};
+        const EnemyTicketConfig cfg{
+            .preset = EnemyTicketPreset::Custom,
+            .attackers = 0u,
+            .aoe = 0u,
+            .support = 0u,
+            .defend = 2u,
+            .anti_dogpile = false,
+            .allow_examine = false,
+        };
+        const std::array<EnemyTicketCandidate, 1> cands{{
+            {.actor_index = 0u, .preferred_role = EnemyActionRole::Attack, .preferred_target = 10u},
+        }};
+        std::array<EnemyTicketDecision, 1> out{};
+        REQUIRE(DecideEnemyRoundTickets(cfg, state, cands, allies, MutSpan{out}) == 1u);
+        CHECK((out[0].assigned_role == EnemyActionRole::Defend && state.offense_debt == 1 && state.round_index == 1u));
+        REQUIRE(DecideEnemyRoundTickets(cfg, state, cands, allies, MutSpan{out}) == 1u);
+        CHECK((out[0].assigned_role == EnemyActionRole::Attack && state.offense_debt == 0 && state.round_index == 2u));
+    }
+
+    // 5. Anti-dogpile target spreading with preferred_target tie-break, then lowest index.
+    {
+        EnemyTicketState state{};
+        const EnemyTicketConfig cfg = ResolveTicketPresetConfig(EnemyTicketPreset::Aggressive);
+        const std::array<EnemyTicketCandidate, 3> cands{{
+            {.actor_index = 0u, .preferred_role = EnemyActionRole::Attack, .preferred_target = 20u},
+            {.actor_index = 1u, .preferred_role = EnemyActionRole::Attack, .preferred_target = 20u},
+            {.actor_index = 2u, .preferred_role = EnemyActionRole::Attack, .preferred_target = 20u},
+        }};
+        std::array<EnemyTicketDecision, 3> out{};
+        REQUIRE(DecideEnemyRoundTickets(cfg, state, cands, allies, MutSpan{out}) == 3u);
+        CHECK((out[0].assigned_target == 20u && !out[0].modified));
+        CHECK((out[1].assigned_target == 10u && out[1].modified));
+        CHECK((out[2].assigned_target == 30u && out[2].modified));
+        CHECK((state.ally_target_hits[0] == 1u && state.ally_target_hits[1] == 1u && state.ally_target_hits[2] == 1u));
+    }
+
+    // 6. Scripted bypass + confused/charging/dead/inactive filtering.
+    {
+        EnemyTicketState state{};
+        const EnemyTicketConfig cfg{
+            .preset = EnemyTicketPreset::Custom,
+            .attackers = 1u,
+            .aoe = 0u,
+            .support = 0u,
+            .defend = 1u,
+            .anti_dogpile = true,
+            .allow_examine = true,
+        };
+        const std::array<EnemyTicketCandidate, 6> cands{{
+            {.actor_index = 0u, .preferred_role = EnemyActionRole::Attack, .active = false},
+            {.actor_index = 1u, .preferred_role = EnemyActionRole::Attack, .alive = false},
+            {.actor_index = 2u, .preferred_role = EnemyActionRole::Attack, .confused = true},
+            {.actor_index = 3u, .preferred_role = EnemyActionRole::Attack, .charging = true},
+            {.actor_index = 4u, .preferred_role = EnemyActionRole::Aoe, .preferred_target = 30u, .scripted = true},
+            {.actor_index = 5u, .preferred_role = EnemyActionRole::Attack, .preferred_target = 10u},
+        }};
+        std::array<EnemyTicketDecision, 6> out{};
+        const usize n = DecideEnemyRoundTickets(cfg, state, cands, allies, MutSpan{out});
+        REQUIRE(n == 2u);
+        CHECK((out[0].actor_index == 4u && out[0].assigned_role == EnemyActionRole::Aoe &&
+               out[0].assigned_target == 30u && !out[0].modified));
+        CHECK((out[1].actor_index == 5u && out[1].assigned_role == EnemyActionRole::Attack &&
+               out[1].assigned_target == 10u && !out[1].modified));
+    }
+
+    // 7. Serialization round-trip (exact same-turn rollback) + truncated buffer rejection.
+    {
+        EnemyTicketState state{};
+        state.round_index = 7u;
+        state.offense_debt = 1;
+        state.ally_target_hits = {2u, 1u, 3u, 0u, 0u, 0u, 0u, 0u};
+
+        std::vector<byte> blob{};
+        SerializeTicketState(state, blob);
+
+        EnemyTicketState restored{};
+        REQUIRE(DeserializeTicketState(blob, restored));
+        CHECK(restored == state);
+
+        // Exact same-turn rollback produces identical decisions and post-state.
+        const EnemyTicketConfig cfg = ResolveTicketPresetConfig(EnemyTicketPreset::Tactical);
+        const std::array<EnemyTicketCandidate, 2> cands{{
+            {.actor_index = 0u, .preferred_role = EnemyActionRole::Attack, .preferred_target = 10u},
+            {.actor_index = 1u, .preferred_role = EnemyActionRole::Attack, .preferred_target = 10u},
+        }};
+        std::array<EnemyTicketDecision, 2> out_a{};
+        std::array<EnemyTicketDecision, 2> out_b{};
+        const usize na = DecideEnemyRoundTickets(cfg, state, cands, allies, MutSpan{out_a});
+        const usize nb = DecideEnemyRoundTickets(cfg, restored, cands, allies, MutSpan{out_b});
+        CHECK((na == nb && out_a == out_b && state == restored));
+
+        // Truncated buffer rejected without mutating output.
+        EnemyTicketState untouched{};
+        untouched.round_index = 99u;
+        CHECK_FALSE(DeserializeTicketState(ByteSpan{blob.data(), blob.size() - 1u}, untouched));
+        CHECK_FALSE(DeserializeTicketState(ByteSpan{}, untouched));
+        CHECK(untouched.round_index == 99u);
+    }
+}
+
+TEST_CASE("EnhancedSettings clamping and GameplayPresetId apply/detect round-trip") {
+    using bof3::extras::ApplyGameplayPreset;
+    using bof3::extras::DetectGameplayPreset;
+    using bof3::extras::EnhancedSettings;
+    using bof3::extras::GameplayPresetId;
+    using bof3::extras::ScalingRuntimeState;
+
+    // Clamping of assist/QoL fields.
+    EnhancedSettings s{};
+    s.bench_exp_pct = 250;
+    s.ap_cost_pct = 10;
+    s.dragon_ap_pct = 500;
+    s.fish_multiplier = 99;
+    s.fishing_tension_mode = 9u;
+    s.master_level_mode = 9u;
+    s.master_penalty_mode = 9u;
+    s.desert_water_mode = 9u;
+    s.fairy_speed = 9u;
+    s.enemy_ticket_preset = 9u;
+    s.world_tier = 99;
+    s.scale_curve = 9u;
+    s.Clamp();
+    CHECK((s.bench_exp_pct == 100 && s.ap_cost_pct == 25 && s.dragon_ap_pct == 200 && s.fish_multiplier == 10 &&
+           s.fishing_tension_mode == 2u && s.master_level_mode == 2u && s.master_penalty_mode == 2u &&
+           s.desert_water_mode == 2u && s.fairy_speed == 3u && s.enemy_ticket_preset == 4u && s.world_tier == 20 &&
+           s.scale_curve == 4u));
+
+    // All 5 presets round-trip via ScalingConfig and ScalingRuntimeState.
+    const std::array<GameplayPresetId, 5> presets{
+        GameplayPresetId::Off,       GameplayPresetId::Balanced,  GameplayPresetId::Dynamic,
+        GameplayPresetId::Challenge, GameplayPresetId::Overdrive,
+    };
+    for (const GameplayPresetId preset : presets) {
+        EnhancedSettings cfg_settings{};
+        sim::scaling::ScalingConfig scaling_cfg = sim::scaling::DefaultScalingConfig();
+        ApplyGameplayPreset(cfg_settings, scaling_cfg, preset);
+        CHECK(DetectGameplayPreset(cfg_settings, scaling_cfg) == preset);
+
+        EnhancedSettings rt_settings{};
+        ScalingRuntimeState rt_state{};
+        ApplyGameplayPreset(rt_settings, rt_state, preset);
+        CHECK(DetectGameplayPreset(rt_settings, rt_state) == preset);
+    }
+
+    // Verify exact values for Dynamic and Overdrive + single-field mutation -> Custom.
+    EnhancedSettings dyn{};
+    sim::scaling::ScalingConfig dyn_cfg = sim::scaling::DefaultScalingConfig();
+    ApplyGameplayPreset(dyn, dyn_cfg, GameplayPresetId::Dynamic);
+    CHECK((dyn.exp_mult_pct == 125 && dyn.currency_mult_pct == 200 && dyn.bench_exp_pct == 25 &&
+           dyn.ap_cost_pct == 100 && dyn.world_tier == 2 &&
+           dyn.scale_curve == static_cast<u8>(sim::scaling::ScaleCurve::Dynamic) && dyn.adaptive_director));
+
+    EnhancedSettings mutated = dyn;
+    mutated.exp_mult_pct = 130;
+    CHECK(DetectGameplayPreset(mutated, dyn_cfg) == GameplayPresetId::Custom);
+
+    mutated = dyn;
+    mutated.currency_mult_pct = 150;
+    CHECK(DetectGameplayPreset(mutated, dyn_cfg) == GameplayPresetId::Custom);
+
+    mutated = dyn;
+    mutated.bench_exp_pct = 50;
+    CHECK(DetectGameplayPreset(mutated, dyn_cfg) == GameplayPresetId::Custom);
+
+    mutated = dyn;
+    mutated.ap_cost_pct = 75;
+    CHECK(DetectGameplayPreset(mutated, dyn_cfg) == GameplayPresetId::Custom);
+
+    mutated = dyn;
+    mutated.world_tier = 3;
+    CHECK(DetectGameplayPreset(mutated, dyn_cfg) == GameplayPresetId::Custom);
+
+    mutated = dyn;
+    mutated.scale_curve = static_cast<u8>(sim::scaling::ScaleCurve::Balanced);
+    CHECK(DetectGameplayPreset(mutated, dyn_cfg) == GameplayPresetId::Custom);
+
+    mutated = dyn;
+    mutated.adaptive_director = false;
+    CHECK(DetectGameplayPreset(mutated, dyn_cfg) == GameplayPresetId::Custom);
+
+    sim::scaling::ScalingConfig mutated_cfg = dyn_cfg;
+    mutated_cfg.dragon_tier.max_tier = 10;
+    CHECK(DetectGameplayPreset(dyn, mutated_cfg) == GameplayPresetId::Custom);
 }
 
 } // namespace

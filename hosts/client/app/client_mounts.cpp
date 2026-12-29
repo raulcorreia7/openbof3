@@ -8,10 +8,12 @@
 
 #include "client.hpp"
 
+#include <ankerl/unordered_dense.h>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <stdexcept>
 #include <vector>
 
@@ -28,30 +30,46 @@ namespace fs = std::filesystem;
 
 constexpr usize kMaxOverlayDocBytes = usize{4u} << 20u;
 
-void CollectProviderStageInputs(Span<const Str> specs, StrView disc_path, bool standalone,
-                                std::vector<modding::MountStageInput>& out) {
-    if (!specs.empty()) {
+struct ActiveHostMountState {
+    modding::StagedMountStack staged{};
+    std::vector<io::Vfs::mount_id> mount_ids{};
+};
+
+struct HostMountTracker {
+    std::mutex mutex{};
+    ankerl::unordered_dense::map<const io::AsyncVFS*, ActiveHostMountState> by_vfs{};
+};
+
+HostMountTracker& GlobalHostMountTracker() {
+    static HostMountTracker tracker{};
+    return tracker;
+}
+
+[[nodiscard]] Expected<void, Str> CollectProviderStageInputs(Span<const Str> specs, StrView disc_path, bool standalone,
+                                                             bool allow_custom_providers,
+                                                             std::vector<modding::MountStageInput>& out) {
+    if (allow_custom_providers && !specs.empty()) {
         for (const StrView spec : specs) {
             const usize eq = spec.find('=');
             if (eq == StrView::npos || eq == 0u || eq + 1u >= spec.size()) {
-                throw std::runtime_error("malformed --provider spec: " + Str{spec});
+                return std::unexpected(Str{"malformed --provider spec: "} + Str{spec});
             }
             const StrView lib = spec.substr(0u, eq);
             const StrView src = spec.substr(eq + 1u);
             auto mount = modding::LoadMountProvider(lib, src);
             if (!mount) {
-                throw std::runtime_error("failed to mount provider " + Str{lib} + ": " + mount.error());
+                return std::unexpected(Str{"failed to mount provider "} + Str{lib} + ": " + mount.error());
             }
             out.push_back(modding::MountStageInput{modding::MountLayerKind::Provider, Str{"provider:"} + Str{lib},
                                                    std::move(*mount)});
         }
-        return;
+        return {};
     }
 #ifdef DEFAULT_PROVIDER_PATH
     constexpr StrView kDefaultProvider = DEFAULT_PROVIDER_PATH;
-    if (standalone || kDefaultProvider.empty() || disc_path.empty()) return;
+    if (standalone || kDefaultProvider.empty() || disc_path.empty()) return {};
     const auto probed = modding::ProbeMountProvider(kDefaultProvider, disc_path);
-    if (!probed || !probed->probed) return;
+    if (!probed || !probed->probed) return {};
     if (auto mount = modding::LoadMountProvider(kDefaultProvider, disc_path)) {
         out.push_back(
             modding::MountStageInput{modding::MountLayerKind::Provider, Str{"provider:default"}, std::move(*mount)});
@@ -60,20 +78,53 @@ void CollectProviderStageInputs(Span<const Str> specs, StrView disc_path, bool s
     (void)disc_path;
     (void)standalone;
 #endif
+    return {};
 }
 
-void CollectPathStageInputs(Span<const Str> paths, modding::MountLayerKind kind,
-                            std::vector<modding::MountStageInput>& out) {
+[[nodiscard]] Expected<void, Str> CollectPathStageInputs(Span<const Str> paths, modding::MountLayerKind kind,
+                                                         std::vector<modding::MountStageInput>& out) {
     for (const Str& path : paths) {
         const fs::path fs_path = PathFromUtf8(path);
         std::error_code ec;
         auto raw = fs::is_directory(fs_path, ec) ? platform::MakeDirectoryMount(fs_path)
-                                                 : platform::MakeZipMount(fs_path, platform::ZipLimits::MovieCapable());
+                                                 : platform::MakeZipMount(fs_path, platform::ZipLimits::ModArchive());
         if (!raw) {
-            throw std::runtime_error("failed to open mount '" + path + "': " + Str{io::VfsErrorName(raw.error())});
+            return std::unexpected(Str{"failed to open mount '"} + path + "': " + Str{io::VfsErrorName(raw.error())});
         }
         out.push_back(modding::MountStageInput{kind, path, std::move(*raw)});
     }
+    return {};
+}
+
+[[nodiscard]] Expected<std::vector<modding::MountStageInput>, Str>
+CollectHostMountInputs(const Options& options, std::vector<Str>* out_effective_mods = nullptr) {
+    const bool allow_mods = !options.vanilla && options.launch_policy.allow_mods;
+    const bool allow_loose = !options.vanilla && options.launch_policy.allow_loose_overrides;
+    std::vector<modding::MountStageInput> inputs;
+    if (auto ok = CollectProviderStageInputs(options.providers, options.disc, options.standalone, allow_mods, inputs);
+        !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    const std::vector<Str> effective_packs = modding::FilterSupersededLegacyArchives(options.packs);
+    if (auto ok = CollectPathStageInputs(effective_packs, modding::MountLayerKind::DeclaredPack, inputs); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    if (allow_mods) {
+        std::vector<Str> effective_mods = modding::FilterSupersededLegacyArchives(options.mods);
+        if (auto ok = CollectPathStageInputs(effective_mods, modding::MountLayerKind::DeclaredPack, inputs); !ok) {
+            return std::unexpected(std::move(ok.error()));
+        }
+        if (out_effective_mods != nullptr) *out_effective_mods = std::move(effective_mods);
+    } else if (out_effective_mods != nullptr) {
+        out_effective_mods->clear();
+    }
+    if (allow_loose) {
+        if (auto ok = CollectPathStageInputs(options.asset_dirs, modding::MountLayerKind::LooseDirectory, inputs);
+            !ok) {
+            return std::unexpected(std::move(ok.error()));
+        }
+    }
+    return inputs;
 }
 
 bool ReadVfsTextForOverlay(void* ctx, StrView path, Str& out) {
@@ -139,21 +190,79 @@ void ValidateAdapterContentSchema(const platform::os::DynLib& adapter, u64 schem
 } // namespace
 
 void StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options) {
-    std::vector<modding::MountStageInput> inputs;
-    CollectProviderStageInputs(options.providers, options.disc, options.standalone, inputs);
-    CollectPathStageInputs(options.packs, modding::MountLayerKind::DeclaredPack, inputs);
-    if (!options.vanilla) {
-        CollectPathStageInputs(options.mods, modding::MountLayerKind::DeclaredPack, inputs);
+    auto inputs = CollectHostMountInputs(options);
+    if (!inputs) {
+        throw std::runtime_error(inputs.error());
     }
-    CollectPathStageInputs(options.asset_dirs, modding::MountLayerKind::LooseDirectory, inputs);
-    if (inputs.empty()) return;
+    if (inputs->empty()) return;
 
-    auto staged = modding::PackPlanner::StageMountStack(inputs, modding::SemVer{1, 0, 0}, true);
+    auto staged = modding::PackPlanner::StageMountStack(*inputs, modding::SemVer{1, 0, 0}, true);
     if (!staged) {
         throw std::runtime_error("pack/mod staging failed for '" + staged.error().pack_id +
                                  "': " + staged.error().detail);
     }
-    (void)modding::PackPlanner::PublishMountStack(vfs, *staged);
+    std::scoped_lock lock{GlobalHostMountTracker().mutex};
+    ActiveHostMountState& state = GlobalHostMountTracker().by_vfs[&vfs];
+    (void)modding::PackPlanner::PublishMountStack(vfs, *staged, &state.mount_ids);
+    state.staged = std::move(*staged);
+}
+
+Expected<u64, Str> ReloadHostMountsAndMods(io::AsyncVFS& vfs, sim::GameHost& host, const Options& options) {
+    if (options.vanilla || !options.launch_policy.allow_mods) {
+        return std::unexpected(Str{"mod reload is disabled under --vanilla or locked launch policy"});
+    }
+    std::vector<Str> effective_mods;
+    auto inputs = CollectHostMountInputs(options, &effective_mods);
+    if (!inputs) {
+        return std::unexpected(std::move(inputs.error()));
+    }
+    auto staged = modding::PackPlanner::StageMountStack(*inputs, modding::SemVer{1, 0, 0}, true);
+    if (!staged) {
+        return std::unexpected(Str{"pack/mod staging failed for '"} + staged.error().pack_id +
+                               "': " + staged.error().detail);
+    }
+
+    std::vector<StrView> mod_views;
+    mod_views.reserve(effective_mods.size());
+    for (const Str& path : effective_mods) {
+        mod_views.emplace_back(path);
+    }
+
+    ActiveHostMountState previous{};
+    std::vector<io::Vfs::mount_id> active_ids;
+    {
+        std::scoped_lock lock{GlobalHostMountTracker().mutex};
+        if (const auto it = GlobalHostMountTracker().by_vfs.find(&vfs); it != GlobalHostMountTracker().by_vfs.end()) {
+            previous = it->second;
+            active_ids = previous.mount_ids;
+        }
+    }
+
+    (void)modding::PackPlanner::PublishMountStack(vfs, *staged, &active_ids);
+    if (!host.ReloadMods(mod_views)) {
+        // Restore the previous mount stack so both AsyncVFS and module state remain untouched on failure.
+        for (const io::Vfs::mount_id new_id : active_ids) {
+            (void)vfs.RemoveMount(new_id);
+        }
+        std::vector<io::Vfs::mount_id> restored_ids;
+        restored_ids.reserve(previous.staged.entries.size());
+        for (const modding::StagedMountEntry& entry : previous.staged.entries) {
+            if (entry.mount != nullptr) {
+                restored_ids.push_back(vfs.AddMount(entry.mount, entry.priority, entry.id));
+            }
+        }
+        std::scoped_lock lock{GlobalHostMountTracker().mutex};
+        GlobalHostMountTracker().by_vfs[&vfs] =
+            ActiveHostMountState{std::move(previous.staged), std::move(restored_ids)};
+        return std::unexpected(Str{"game module rejected mod reload"});
+    }
+
+    const u64 generation = staged->generation;
+    {
+        std::scoped_lock lock{GlobalHostMountTracker().mutex};
+        GlobalHostMountTracker().by_vfs[&vfs] = ActiveHostMountState{std::move(*staged), std::move(active_ids)};
+    }
+    return generation;
 }
 
 void Client::OpenOverlay() {

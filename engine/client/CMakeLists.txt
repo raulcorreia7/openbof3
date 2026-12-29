@@ -12,6 +12,7 @@ set(_client_core_headers
 	render/visual_fx.hpp
 	render/weather_particles.hpp
 	render/world_lighting.hpp
+	settings/preview_session.hpp
 	settings/registry.hpp
 	settings/settings.hpp
 	ui/menu_registry.hpp
@@ -19,6 +20,7 @@ set(_client_core_headers
 	ui/overlay_stack.hpp
 	ui/overlay_host.hpp
 	ui/ui.hpp
+	updater/mod_store.hpp
 	updater/updater.hpp
 )
 
@@ -39,6 +41,7 @@ engine_library(engine_client
 		render/weather_spawners.cpp
 		render/weather_particles.cpp
 		render/world_lighting.cpp
+		settings/preview_session.cpp
 		settings/schema_catalog.cpp
 		settings/value_codec.cpp
 		settings/registry.cpp
@@ -65,6 +68,7 @@ engine_library(engine_client
 		ui/ui.cpp
 		ui/text_shaper.cpp
 		ui/text_bidi.cpp
+		updater/mod_store.cpp
 		updater/release_parsers.cpp
 		updater/update_verify.cpp
 		updater/component_plan.cpp
@@ -94,6 +98,7 @@ file(GLOB_RECURSE ENGINE_CLIENT_SHADER_FILES CONFIGURE_DEPENDS
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.vert"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.frag"
+	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.comp"
 )
 set(_embed_glslang_args)
 if(ENGINE_GLSLANG_VALIDATOR)

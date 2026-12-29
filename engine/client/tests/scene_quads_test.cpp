@@ -1,6 +1,7 @@
 #include <engine/client/render/shader_library.hpp>
 #include <engine/client/render/visual_fx.hpp>
 #include <engine/client/render/weather_particles.hpp>
+#include <engine/core/format_adapters.hpp>
 #include <engine/core/quad_geometry.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/mount.hpp>
@@ -887,11 +888,387 @@ TEST_CASE("interpolation & world_lighting: scrolling UV wrap, skip_motion_interp
     const auto uni = BuildUnifiedSceneHdUniforms(loc_l, true);
     CHECK((loc_l.local_light_count == 1u && loc_sh.cast_dir_2d.x > 0.2f && loc_sh.has_secondary &&
            uni.ambient_hd.w == doctest::Approx(1.0f) && uni.sun_emissive.w > 1.0f && uni.gi_sky_ground.w > 0.5f &&
-           uni.local_pos_rad[0].w > 0.0f && uni.local_col_int[0].w == doctest::Approx(2.0f)));
+           uni.local_pos_rad[0].w > 0.0f &&
+           uni.local_col_int[0].w == doctest::Approx(2.0f * bal.light_intensity_scale)));
 
     Scene sc;
     sc.AppendFxGeometry(fx, pool, {320, 240}, &loc_l);
     CHECK(sc.quad_vertices.size() >= 12u);
+}
+
+TEST_CASE("renderer: actor_bloom_isolation_zero_character_bloom_and_visible_emitter_bloom") {
+    Renderer r;
+    if (!r.Open(nullptr, nullptr, PresentationFilter::Nearest)) return;
+    if (r.Caps().is_software_rasterizer || !rhi::HasHdrTargetSupport(r.Caps()) || !r.Caps().supports_depth_mrt) return;
+
+    constexpr u32 kW = 160u;
+    constexpr u32 kH = 120u;
+    RenderFrameOutput frame{};
+    frame.camera = MakeCam(10.0f, 0.1f, 100.0f);
+    frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+    frame.environment.hd_lighting = true;
+    frame.environment.ambient_color = {1.0f, 1.0f, 1.0f, 1.0f};
+    frame.environment.sun_color = {1.0f, 1.0f, 1.0f, 1.0f};
+
+    SceneTexture white_tex{};
+    white_tex.id = 1u;
+    white_tex.width = 4u;
+    white_tex.height = 4u;
+    white_tex.revision = 1u;
+    white_tex.rgba8.assign(4u * 4u * 4u, byte{255u});
+    frame.textures.push_back(white_tex);
+
+    // Bright white actor sprite on the left half ([16..56] x [36..84]).
+    SceneSprite actor{};
+    actor.world_space = false;
+    actor.position = {0.10f, 0.30f, 0.0f};
+    actor.size = {0.25f, 0.40f};
+    actor.pivot = {0.0f, 0.0f};
+    actor.uv_min = {0.0f, 0.0f};
+    actor.uv_max = {1.0f, 1.0f};
+    actor.color = {1.0f, 1.0f, 1.0f, 1.0f};
+    actor.texture_id = 1u;
+    actor.layer = 2u;
+    actor.blend = BlendMode::Alpha;
+    frame.world_sprites.push_back(actor);
+
+    // Bright over-1.0 terrain emitter quad on the right half ([96..136] x [36..84]).
+    frame.quads.push_back({.x = 0.60f,
+                           .y = 0.30f,
+                           .w = 0.25f,
+                           .h = 0.40f,
+                           .rgba = {2.5f, 2.5f, 2.5f, 1.0f},
+                           .layer = 1u,
+                           .blend = BlendMode::Alpha});
+
+    const fixtures::TemporaryDirectory tmp;
+    const auto render_and_decode = [&](bool enable_bloom, StrView name) -> DecodedImage {
+        auto post = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+        post.bloom.enabled = enable_bloom;
+        post.bloom.threshold_ev = 0.0f;
+        post.bloom.intensity = 0.85f;
+        post.bloom.scatter = 0.75f;
+        post.vignette.enabled = false;
+        post.tonemap.mode = Hd2dTonemapMode::Agx;
+        post.tonemap.exposure_ev = 0.0f;
+        r.SetPostConfig(post);
+        const auto png_path = tmp.Path() / Str{name};
+        const Str path_utf8 = PathToUtf8(png_path);
+        REQUIRE(r.Draw(frame, kW, kH, path_utf8.c_str()));
+        const auto png_bytes = fixtures::ReadHostFile(png_path);
+        REQUIRE_FALSE(png_bytes.empty());
+        const auto decoded = DecodeImage(png_bytes);
+        REQUIRE(decoded.has_value());
+        REQUIRE((decoded->width == kW && decoded->height == kH));
+        return *decoded;
+    };
+
+    const DecodedImage with_bloom = render_and_decode(true, "bloom_on.png");
+    const DecodedImage without_bloom = render_and_decode(false, "bloom_off.png");
+
+    const auto pixel_luma = [](const DecodedImage& img, u32 x, u32 y) -> int {
+        const usize off = (static_cast<usize>(y) * img.width + x) * 4u;
+        return static_cast<int>(img.rgba8[off]) + static_cast<int>(img.rgba8[off + 1u]) +
+               static_cast<int>(img.rgba8[off + 2u]);
+    };
+
+    // 1. Actor center receives strictly zero additive bloom.
+    const int actor_on = pixel_luma(with_bloom, 36u, 60u);
+    const int actor_off = pixel_luma(without_bloom, 36u, 60u);
+    CHECK(actor_on > 300);
+    CHECK(std::abs(actor_on - actor_off) <= 3);
+
+    // 2. Dark sky immediately beside the bright white actor has strictly zero bloom halo.
+    const int actor_halo_on = pixel_luma(with_bloom, 12u, 60u);
+    const int actor_halo_off = pixel_luma(without_bloom, 12u, 60u);
+    CHECK(actor_halo_on == actor_halo_off);
+
+    // 3. Dark sky immediately beside the bright terrain emitter blooms visibly.
+    const int emitter_halo_on = pixel_luma(with_bloom, 140u, 60u);
+    const int emitter_halo_off = pixel_luma(without_bloom, 140u, 60u);
+    CHECK(emitter_halo_on > emitter_halo_off + 24);
+}
+
+TEST_CASE("renderer: isolated_modern_shadows_indoor_boot_contact_and_unchanged_background") {
+    Renderer r;
+    if (!r.Open(nullptr, nullptr, PresentationFilter::Nearest)) return;
+    if (r.Caps().is_software_rasterizer || !rhi::HasHdrTargetSupport(r.Caps()) || !r.Caps().supports_depth_mrt) return;
+
+    constexpr u32 kW = 160u;
+    constexpr u32 kH = 120u;
+    RenderFrameOutput frame{};
+    frame.camera = MakeCam(10.0f, 0.1f, 100.0f);
+    frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+    frame.environment.hd_lighting = false;
+    frame.environment.interior = true;
+    frame.environment.ambient_color = {1.0f, 1.0f, 1.0f, 1.0f};
+    frame.environment.sun_color = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    SceneTexture white_tex{};
+    white_tex.id = 1u;
+    white_tex.width = 4u;
+    white_tex.height = 4u;
+    white_tex.revision = 1u;
+    white_tex.rgba8.assign(4u * 4u * 4u, byte{255u});
+    frame.textures.push_back(white_tex);
+
+    // Uniform indoor floor/wall background across full screen at depth 0.5.
+    frame.quads.push_back({.x = 0.0f,
+                           .y = 0.0f,
+                           .w = 1.0f,
+                           .h = 1.0f,
+                           .rgba = {0.55f, 0.55f, 0.55f, 1.0f},
+                           .depth = 0.5f,
+                           .layer = 1u,
+                           .blend = BlendMode::Alpha});
+
+    // Grounded actor sprite on left half ([32..48] x [36..72]).
+    SceneSprite actor{};
+    actor.world_space = false;
+    actor.position = {0.20f, 0.30f, 0.5f};
+    actor.size = {0.10f, 0.30f};
+    actor.pivot = {0.0f, 0.0f};
+    actor.uv_min = {0.0f, 0.0f};
+    actor.uv_max = {1.0f, 1.0f};
+    actor.color = {0.85f, 0.85f, 0.85f, 1.0f};
+    actor.texture_id = 1u;
+    actor.layer = 2u;
+    actor.blend = BlendMode::Alpha;
+    frame.world_sprites.push_back(actor);
+
+    const fixtures::TemporaryDirectory tmp;
+    const auto render_img = [&](const Hd2dPostConfig& post, StrView name) -> DecodedImage {
+        r.SetPostConfig(post);
+        const auto png_path = tmp.Path() / Str{name};
+        const Str path_utf8 = PathToUtf8(png_path);
+        REQUIRE(r.Draw(frame, kW, kH, path_utf8.c_str()));
+        const auto png_bytes = fixtures::ReadHostFile(png_path);
+        REQUIRE_FALSE(png_bytes.empty());
+        const auto decoded = DecodeImage(png_bytes);
+        REQUIRE(decoded.has_value());
+        return *decoded;
+    };
+
+    const auto pixel_luma = [](const DecodedImage& img, u32 x, u32 y) -> i32 {
+        const usize off = (static_cast<usize>(y) * img.width + x) * 4u;
+        return static_cast<i32>(img.rgba8[off]) + static_cast<i32>(img.rgba8[off + 1u]) +
+               static_cast<i32>(img.rgba8[off + 2u]);
+    };
+
+    Hd2dPostConfig off_cfg = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
+    off_cfg.modern_shadows = false;
+    off_cfg.modern_lighting = false;
+    off_cfg.bloom.enabled = false;
+    off_cfg.diorama_details = false;
+    off_cfg.vignette.enabled = false;
+    off_cfg.tonemap.mode = Hd2dTonemapMode::None;
+
+    Hd2dPostConfig sh_cfg = off_cfg;
+    sh_cfg.modern_shadows = true;
+    sh_cfg.hide_painted_shadows = true;
+    sh_cfg.shadow_strength_scale = 1.0f;
+    sh_cfg.base_light_scale = 1.0f;
+
+    const DecodedImage img_off = render_img(off_cfg, "shadows_off.png");
+    const DecodedImage img_on = render_img(sh_cfg, "shadows_on.png");
+
+    // Floor immediately below the grounded actor's boots (x=40, y=74) is visibly darkened.
+    const i32 boot_off = pixel_luma(img_off, 40u, 74u);
+    const i32 boot_on = pixel_luma(img_on, 40u, 74u);
+    CHECK(boot_on + 12 < boot_off);
+
+    // Unlit background wall far from the actor (x=136, y=60) retains original brightness.
+    const i32 bg_off = pixel_luma(img_off, 136u, 60u);
+    const i32 bg_on = pixel_luma(img_on, 136u, 60u);
+    CHECK(std::abs(bg_on - bg_off) <= 4);
+}
+
+TEST_CASE("renderer: radiance_cascades_wall_occlusion_tonemap_semantics_and_precise_world") {
+    Renderer r;
+    if (!r.Open(nullptr, nullptr, PresentationFilter::Nearest)) return;
+    if (r.Caps().is_software_rasterizer || !rhi::HasHdrTargetSupport(r.Caps()) || !r.Caps().supports_depth_mrt) return;
+
+    constexpr u32 kW = 160u;
+    constexpr u32 kH = 120u;
+    const fixtures::TemporaryDirectory tmp;
+
+    const auto render_img = [&](const RenderFrameOutput& f, const Hd2dPostConfig& post, StrView name,
+                                const HostBridge* bridge = nullptr) -> DecodedImage {
+        r.SetPostConfig(post);
+        const auto png_path = tmp.Path() / Str{name};
+        const Str path_utf8 = PathToUtf8(png_path);
+        REQUIRE(r.Draw(f, kW, kH, path_utf8.c_str(), bridge));
+        const auto png_bytes = fixtures::ReadHostFile(png_path);
+        REQUIRE_FALSE(png_bytes.empty());
+        const auto decoded = DecodeImage(png_bytes);
+        REQUIRE(decoded.has_value());
+        return *decoded;
+    };
+
+    const auto pixel_rgb_sum = [](const DecodedImage& img, u32 x, u32 y) -> i32 {
+        const usize off = (static_cast<usize>(y) * img.width + x) * 4u;
+        return static_cast<i32>(img.rgba8[off]) + static_cast<i32>(img.rgba8[off + 1u]) +
+               static_cast<i32>(img.rgba8[off + 2u]);
+    };
+
+    // 1. Compute Radiance Cascades: open floor near emitter brightens, depth wall blocks opposite side.
+    if (r.Caps().supports_compute) {
+        RenderFrameOutput rc_frame{};
+        rc_frame.camera = MakeCam(10.0f, 0.1f, 100.0f);
+        rc_frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+        rc_frame.environment.hd_lighting = false;
+        rc_frame.environment.interior = true;
+        // Floor across entire frame at depth 0.8.
+        rc_frame.quads.push_back({.x = 0.0f,
+                                  .y = 0.0f,
+                                  .w = 1.0f,
+                                  .h = 1.0f,
+                                  .rgba = {0.18f, 0.18f, 0.18f, 1.0f},
+                                  .depth = 0.8f,
+                                  .layer = 1u});
+        // Bright warm emitter at x=[64..80] (0.40..0.50), y=[48..72] (0.40..0.60), depth 0.8.
+        rc_frame.quads.push_back({.x = 0.40f,
+                                  .y = 0.40f,
+                                  .w = 0.10f,
+                                  .h = 0.20f,
+                                  .rgba = {3.5f, 2.2f, 0.8f, 1.0f},
+                                  .depth = 0.8f,
+                                  .layer = 1u});
+        // Tall vertical depth wall occluder at x=[84..92] (0.525..0.575), depth 0.15 (closer than floor!).
+        rc_frame.quads.push_back({.x = 0.525f,
+                                  .y = 0.0f,
+                                  .w = 0.05f,
+                                  .h = 1.0f,
+                                  .rgba = {0.18f, 0.18f, 0.18f, 1.0f},
+                                  .depth = 0.15f,
+                                  .layer = 1u});
+
+        Hd2dPostConfig rc_cfg = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
+        rc_cfg.radiance_cascades = LightingQuality::High;
+        rc_cfg.light_intensity_scale = 1.0f;
+        rc_cfg.light_reach_scale = 1.0f;
+        rc_cfg.bloom.enabled = false;
+        rc_cfg.vignette.enabled = false;
+        rc_cfg.tonemap.mode = Hd2dTonemapMode::None;
+
+        const DecodedImage rc_img = render_img(rc_frame, rc_cfg, "rc_occlusion.png");
+        // Open floor 16px left of emitter (x=48, y=60) vs occluded floor 16px right of emitter behind wall (x=96,
+        // y=60).
+        const i32 open_floor = pixel_rgb_sum(rc_img, 48u, 60u);
+        const i32 occluded_floor = pixel_rgb_sum(rc_img, 96u, 60u);
+        CHECK(open_floor > occluded_floor + 8);
+    }
+
+    // 2. Semantic tonemap verification: None, Reinhard, Aces, Agx, PbrNeutral execute cleanly and Agx != Aces.
+    {
+        RenderFrameOutput tm_frame{};
+        tm_frame.camera = MakeCam(10.0f, 0.1f, 100.0f);
+        tm_frame.environment.hd_lighting = false;
+        tm_frame.quads.push_back(
+            {.x = 0.0f, .y = 0.0f, .w = 1.0f, .h = 1.0f, .rgba = {3.2f, 1.6f, 0.5f, 1.0f}, .depth = 0.5f, .layer = 1u});
+
+        Hd2dPostConfig tm_base = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
+        tm_base.modern_lighting = false;
+        tm_base.bloom.enabled = false;
+        tm_base.vignette.enabled = false;
+        tm_base.color_grade = 0u;
+        tm_base.diorama_details = false;
+        tm_base.tonemap.exposure_ev = 0.0f;
+        tm_base.tonemap.contrast = 1.0f;
+        tm_base.tonemap.saturation = 1.0f;
+        // Force HD path via modern_shadows (no actor present -> zero darkening on quad).
+        tm_base.modern_shadows = true;
+
+        std::array<DecodedImage, 5> outputs{};
+        const std::array<Hd2dTonemapMode, 5> modes{
+            Hd2dTonemapMode::None, Hd2dTonemapMode::Reinhard, Hd2dTonemapMode::Aces,
+            Hd2dTonemapMode::Agx,  Hd2dTonemapMode::Neutral,
+        };
+        const std::array<StrView, 5> names{"tm_none.png", "tm_reinhard.png", "tm_aces.png", "tm_agx.png", "tm_pbr.png"};
+        for (usize i = 0u; i < modes.size(); ++i) {
+            tm_base.tonemap.mode = modes[i];
+            outputs[i] = render_img(tm_frame, tm_base, names[i]);
+        }
+        const usize mid = (static_cast<usize>(60u) * kW + 80u) * 4u;
+        const bool agx_differs_from_aces = outputs[2].rgba8[mid] != outputs[3].rgba8[mid] ||
+                                           outputs[2].rgba8[mid + 1u] != outputs[3].rgba8[mid + 1u] ||
+                                           outputs[2].rgba8[mid + 2u] != outputs[3].rgba8[mid + 2u];
+        CHECK(agx_differs_from_aces);
+    }
+
+    // 3. Zero character bloom still holds with RC + AO + bloom + AgX all enabled.
+    {
+        RenderFrameOutput zb_frame{};
+        zb_frame.camera = MakeCam(10.0f, 0.1f, 100.0f);
+        zb_frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+        zb_frame.environment.hd_lighting = true;
+        zb_frame.environment.ambient_color = {1.0f, 1.0f, 1.0f, 1.0f};
+        zb_frame.environment.sun_color = {1.0f, 1.0f, 1.0f, 1.0f};
+
+        SceneTexture white_tex{};
+        white_tex.id = 1u;
+        white_tex.width = 4u;
+        white_tex.height = 4u;
+        white_tex.revision = 1u;
+        white_tex.rgba8.assign(4u * 4u * 4u, byte{255u});
+        zb_frame.textures.push_back(white_tex);
+
+        SceneSprite actor{};
+        actor.world_space = false;
+        actor.position = {0.10f, 0.30f, 0.0f};
+        actor.size = {0.25f, 0.40f};
+        actor.pivot = {0.0f, 0.0f};
+        actor.color = {1.0f, 1.0f, 1.0f, 1.0f};
+        actor.texture_id = 1u;
+        actor.layer = 2u;
+        zb_frame.world_sprites.push_back(actor);
+
+        zb_frame.quads.push_back(
+            {.x = 0.60f, .y = 0.30f, .w = 0.25f, .h = 0.40f, .rgba = {2.5f, 2.5f, 2.5f, 1.0f}, .layer = 1u});
+
+        Hd2dPostConfig zb_cfg = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+        zb_cfg.radiance_cascades = LightingQuality::Medium;
+        zb_cfg.ambient_occlusion = LightingQuality::Medium;
+        zb_cfg.tonemap.mode = Hd2dTonemapMode::Agx;
+        zb_cfg.bloom.threshold_ev = 0.0f;
+        zb_cfg.bloom.intensity = 0.85f;
+        zb_cfg.vignette.enabled = false;
+
+        zb_cfg.bloom.enabled = true;
+        const DecodedImage zb_on = render_img(zb_frame, zb_cfg, "zb_full_on.png");
+        zb_cfg.bloom.enabled = false;
+        const DecodedImage zb_off = render_img(zb_frame, zb_cfg, "zb_full_off.png");
+
+        CHECK(pixel_rgb_sum(zb_on, 12u, 60u) == pixel_rgb_sum(zb_off, 12u, 60u));
+        CHECK(pixel_rgb_sum(zb_on, 140u, 60u) > pixel_rgb_sum(zb_off, 140u, 60u) + 20);
+    }
+
+    // 4. Both precise_geometry=true and precise_geometry=false retained world pipelines render cleanly.
+    {
+        HostBridge bridge{};
+        SceneMesh mesh{};
+        mesh.layer = 1u;
+        mesh.vertices = {
+            {{-2.0f, -1.0f, 0.0f}, {0.0f, 0.0f}, {0.8f, 0.4f, 0.2f, 1.0f}, {0.0f, 0.0f, 1.0f}},
+            {{2.0f, -1.0f, 0.0f}, {1.0f, 0.0f}, {0.2f, 0.8f, 0.4f, 1.0f}, {0.0f, 0.0f, 1.0f}},
+            {{0.0f, 2.0f, 0.0f}, {0.5f, 1.0f}, {0.2f, 0.4f, 0.9f, 1.0f}, {0.0f, 0.0f, 1.0f}},
+        };
+        mesh.indices = {0u, 1u, 2u};
+        bridge.retained_meshes.emplace(42u, mesh);
+
+        RenderFrameOutput wm_frame{};
+        wm_frame.camera = MakeCam(6.0f, 0.1f, 100.0f);
+        wm_frame.environment.hd_lighting = true;
+        wm_frame.retained_mesh_draws.push_back(RetainedMeshDrawCmd{.mesh_handle = 42u, .layer = 1u});
+
+        Hd2dPostConfig w_cfg = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+        w_cfg.precise_geometry = true;
+        const DecodedImage precise_img = render_img(wm_frame, w_cfg, "world_precise.png", &bridge);
+        w_cfg.precise_geometry = false;
+        const DecodedImage affine_img = render_img(wm_frame, w_cfg, "world_affine.png", &bridge);
+        CHECK(pixel_rgb_sum(precise_img, 80u, 60u) > 0);
+        CHECK(pixel_rgb_sum(affine_img, 80u, 60u) > 0);
+    }
 }
 
 } // namespace

@@ -1,3 +1,4 @@
+#include <engine/core/achievements.hpp>
 #include <engine/core/clock.hpp>
 #include <engine/core/crash_report.hpp>
 #include <engine/core/format_adapters.hpp>
@@ -11,6 +12,7 @@
 #include <engine/core/memory/lru_cache.hpp>
 #include <engine/core/perf_config.hpp>
 #include <engine/core/random/rng.hpp>
+#include <engine/core/save/state_slots.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
 #include <engine/core/vfs/vfs.hpp>
@@ -583,6 +585,159 @@ TEST_CASE("perf_primitives: RuntimePerfConfig, BoundedLRUCache, AsyncTextureDeco
     std::vector<u8> fdst(320u * 240u * 4u, 0u);
     UnpackRgb24ToRgba8(fsrc.data(), fdst.data(), 320u * 240u);
     CHECK((fdst[0] == 0x5Au && fdst[3] == 0xFFu && fdst.back() == 0xFFu));
+}
+
+TEST_CASE("state_slots: envelope round-trip, legacy rejection, safe-boundary queue, policy, and achievements") {
+    constexpr usize kThumbBytes = usize{io::kStateThumbWidth} * usize{io::kStateThumbHeight} * 3u;
+    constexpr u64 kToggleDigest = 0xA1B2C3D4E5F60718ULL;
+    constexpr u64 kTimestampUtc = 1767000000ULL;
+    const Str disc_sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    std::vector<byte> thumb(kThumbBytes);
+    for (usize i = 0u; i < kThumbBytes; ++i) {
+        thumb[i] = static_cast<byte>((i * 17u + 5u) & 0xFFu);
+    }
+
+    // 1. Round-trip all 10 user slots + suspend + auto-backup with 160x120 RGB thumbnail.
+    std::vector<u32> tested_slots;
+    tested_slots.reserve(usize{io::kStateSlotCount} + 2u);
+    for (u32 s = 0u; s < io::kStateSlotCount; ++s) tested_slots.push_back(s);
+    tested_slots.push_back(io::kSuspendSlotIndex);
+    tested_slots.push_back(io::kAutoBackupSlotIndex);
+
+    for (const u32 slot : tested_slots) {
+        io::StateSlotEnvelope env{
+            .schema_version = io::kStateSlotSchemaVersion,
+            .slot_index = slot,
+            .disc_sha256 = disc_sha,
+            .toggle_digest = kToggleDigest,
+            .enabled_mod_ids = {"core.base", "pack.alpha"},
+            .timestamp_utc = kTimestampUtc + u64{slot},
+            .thumb_w = io::kStateThumbWidth,
+            .thumb_h = io::kStateThumbHeight,
+            .thumb_rgb = thumb,
+            .payload = {byte{0x11u}, byte{0x22u}, static_cast<byte>(slot & 0xFFu), byte{0x44u}},
+        };
+        const auto encoded = io::EncodeStateSlotEnvelope(env);
+        REQUIRE(encoded.has_value());
+        const auto decoded = io::DecodeStateSlotEnvelope(*encoded, disc_sha, kToggleDigest);
+        REQUIRE(decoded.has_value());
+        CHECK((decoded->slot_index == slot && decoded->disc_sha256 == disc_sha &&
+               decoded->toggle_digest == kToggleDigest && decoded->enabled_mod_ids == env.enabled_mod_ids &&
+               decoded->timestamp_utc == env.timestamp_utc && decoded->thumb_w == io::kStateThumbWidth &&
+               decoded->thumb_h == io::kStateThumbHeight && decoded->thumb_rgb == thumb &&
+               decoded->payload == env.payload));
+    }
+
+    // 2. Corruption, disc/toggle mismatch, and parameterized legacy snapshot rejection.
+    const io::StateSlotEnvelope sample_env{
+        .slot_index = 2u,
+        .disc_sha256 = disc_sha,
+        .toggle_digest = kToggleDigest,
+        .enabled_mod_ids = {"core.base"},
+        .timestamp_utc = kTimestampUtc,
+        .thumb_w = io::kStateThumbWidth,
+        .thumb_h = io::kStateThumbHeight,
+        .thumb_rgb = thumb,
+        .payload = {byte{0xAAu}, byte{0xBBu}},
+    };
+    const auto sample_bytes = io::EncodeStateSlotEnvelope(sample_env);
+    REQUIRE(sample_bytes.has_value());
+
+    auto corrupted = *sample_bytes;
+    corrupted[corrupted.size() / 2u] ^= byte{0x55u};
+    CHECK(io::DecodeStateSlotEnvelope(corrupted).error() == io::StateSlotError::ChecksumMismatch);
+    CHECK(io::DecodeStateSlotEnvelope(*sample_bytes, "ffffffff", kToggleDigest).error() ==
+          io::StateSlotError::DiscMismatch);
+    CHECK(io::DecodeStateSlotEnvelope(*sample_bytes, disc_sha, kToggleDigest ^ 1u).error() ==
+          io::StateSlotError::ToggleMismatch);
+
+    const Str legacy_blob = "LEGACYSNAP_v0_raw_machine_dump";
+    const ByteSpan legacy_span = std::as_bytes(std::span{legacy_blob.data(), legacy_blob.size()});
+    const std::array<StrView, 2> legacy_magics{"OLDEMU", "LEGACYSNAP"};
+    CHECK(io::DecodeStateSlotEnvelope(legacy_span, {}, 0u, legacy_magics).error() ==
+          io::StateSlotError::UnsupportedLegacySnapshot);
+
+    // 3. Explicit startup load always outranks suspend slot.
+    CHECK(io::SelectStartupRestoreSlot(u32{3u}, true) == Opt<u32>{3u});
+    CHECK(io::SelectStartupRestoreSlot(u32{0u}, false) == Opt<u32>{0u});
+    CHECK(io::SelectStartupRestoreSlot(std::nullopt, true) == Opt<u32>{io::kSuspendSlotIndex});
+    CHECK_FALSE(io::SelectStartupRestoreSlot(std::nullopt, false).has_value());
+
+    // 4. SafeBoundaryQueue: safe-tick dispatch, 8s save timeout, 60s load timeout, and cancel.
+    io::SafeBoundaryQueue queue{};
+    queue.EnqueueSave(4u);
+    CHECK((queue.HasPending() && !queue.TimedOut()));
+    CHECK_FALSE(queue.Step(1.0, false).has_value());
+    const auto dispatched_save = queue.Step(0.5, true);
+    REQUIRE(dispatched_save.has_value());
+    CHECK((dispatched_save->first == io::PendingBoundaryOp::Save && dispatched_save->second == 4u &&
+           !queue.HasPending() && !queue.TimedOut()));
+
+    queue.EnqueueSave(5u);
+    CHECK_FALSE(queue.Step(7.5, false).has_value());
+    CHECK((queue.HasPending() && !queue.TimedOut()));
+    CHECK_FALSE(queue.Step(0.5, false).has_value());
+    CHECK((!queue.HasPending() && queue.TimedOut()));
+
+    queue.EnqueueLoad(6u);
+    CHECK_FALSE(queue.Step(59.0, false).has_value());
+    CHECK((queue.HasPending() && !queue.TimedOut()));
+    CHECK_FALSE(queue.Step(1.0, false).has_value());
+    CHECK((!queue.HasPending() && queue.TimedOut()));
+
+    queue.EnqueueLoad(7u);
+    queue.Cancel();
+    CHECK((!queue.HasPending() && !queue.TimedOut()));
+
+    // 5. IntegrityPolicy locks all 6 surfaces under Hardcore or Vanilla mode.
+    const io::IntegrityPolicy open_policy{};
+    CHECK((!open_policy.IsRestricted() && open_policy.AllowsMods() && open_policy.AllowsAssists() &&
+           open_policy.AllowsRewind() && open_policy.AllowsStateSlots() && open_policy.AllowsFastForward() &&
+           open_policy.AllowsDevMode()));
+    for (const io::IntegrityPolicy locked :
+         {io::IntegrityPolicy{.vanilla_locked = true}, io::IntegrityPolicy{.hardcore_locked = true}}) {
+        CHECK((locked.IsRestricted() && !locked.AllowsMods() && !locked.AllowsAssists() && !locked.AllowsRewind() &&
+               !locked.AllowsStateSlots() && !locked.AllowsFastForward() && !locked.AllowsDevMode()));
+    }
+
+    // 6. Diagnostic credential redaction never leaks secrets.
+    const Str redacted =
+        io::RedactCredentialForDiagnostics("Authorization: Bearer super_secret_jwt_999 token=abc123xyz user=ok");
+    CHECK((!redacted.contains("super_secret_jwt_999") && !redacted.contains("abc123xyz") &&
+           redacted.contains("[REDACTED]") && redacted.contains("user=ok")));
+
+    // 7. AchievementRegistry: durable unlock history vs transient toast queue & resimulation suppression.
+    AchievementRegistry ach{};
+    REQUIRE(ach.Register({.id = "ach.first"_id, .title = "First"}));
+    REQUIRE(ach.Register({.id = "ach.second"_id, .title = "Second"}));
+    REQUIRE(ach.Register({.id = "ach.silent"_id, .title = "Silent"}));
+    REQUIRE(ach.Register({.id = "ach.guarded"_id, .title = "Guarded"}));
+
+    // Multiple same-frame unlocks drain cleanly.
+    CHECK(ach.UnlockGuarded("ach.first", false, false, 10u));
+    CHECK(ach.UnlockGuarded("ach.second", false, false, 10u));
+    std::vector<Str> toasts;
+    ach.DrainAllToasts(toasts);
+    REQUIRE(toasts.size() == 2u);
+    CHECK((toasts[0] == "ach.first" && toasts[1] == "ach.second" && !ach.HasPendingToasts()));
+
+    // Notifications disabled: durable unlock still records without enqueuing toast.
+    ach.SetNotificationsEnabled(false);
+    CHECK_FALSE(ach.NotificationsEnabled());
+    CHECK(ach.UnlockGuarded("ach.silent", false, false, 20u));
+    CHECK(ach.IsUnlocked("ach.silent"_id));
+    toasts.clear();
+    ach.DrainAllToasts(toasts);
+    CHECK(toasts.empty());
+
+    // Resimulation and synthetic warp suppress both durable unlock and toast.
+    ach.SetNotificationsEnabled(true);
+    CHECK_FALSE(ach.UnlockGuarded("ach.guarded", true, false, 30u));
+    CHECK_FALSE(ach.UnlockGuarded("ach.guarded", false, true, 31u));
+    CHECK_FALSE(ach.IsUnlocked("ach.guarded"_id));
+    ach.DrainAllToasts(toasts);
+    CHECK(toasts.empty());
 }
 
 } // namespace

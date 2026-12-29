@@ -63,6 +63,28 @@ std::vector<byte> MakeXaAudioSector(u8 channel, u8 coding) {
     return sec;
 }
 
+std::vector<byte> MakeXa8BitAudioSector(u8 channel, u8 coding, u8 hdr_byte, u8 payload_seed) {
+    std::vector<byte> sec(xa::kSectorBytes, byte{0});
+    sec[0] = byte{1};
+    sec[1] = static_cast<byte>(channel);
+    sec[2] = static_cast<byte>(xa::kSubmodeAudioFlag | xa::kSubmodeForm2Flag);
+    sec[3] = static_cast<byte>(coding | xa::kCoding8BitFlag);
+    std::memcpy(sec.data() + 4u, sec.data(), 4u);
+    for (usize g = 0u; g < xa::kSoundGroupsPerSector; ++g) {
+        const usize base = xa::kSubheaderBytes + g * xa::kSoundGroupBytes;
+        for (usize u = 0u; u < xa::kBlocksPerGroup8Bit; ++u) {
+            sec[base + 4u + u] = static_cast<byte>(hdr_byte);
+        }
+        for (usize s = 0u; s < xa::kSamplesPerBlock; ++s) {
+            for (usize u = 0u; u < xa::kBlocksPerGroup8Bit; ++u) {
+                const u8 val = static_cast<u8>(payload_seed + g * 3u + s * 5u + u * 31u);
+                sec[base + 16u + s * 4u + u] = static_cast<byte>(val);
+            }
+        }
+    }
+    return sec;
+}
+
 std::vector<byte> MakeStrVideoSector2336(u32 frame_num, u16 width, u16 height, ByteSpan bs) {
     std::vector<byte> sec(str::kSectorBytes, byte{0});
     sec[0] = sec[1] = byte{1};
@@ -305,4 +327,78 @@ TEST_CASE("bof3::assets::codecs::str StreamDemuxer framing, multi-chunk, and mal
     REQUIRE(d2.FeedSector(mk_chunk(1u, ByteSpan{payload}.subspan(str::kChunkPayloadBytes)), frame));
     CHECK((frame.header.frame_number == 4u && frame.bitstream.size() == kTwoChunkBytes &&
            d2.PeakBitstreamBytes() >= kTwoChunkBytes));
+}
+
+TEST_CASE("bof3::assets::codecs::xa 8-bit mono and stereo decode at 37.8kHz and 18.9kHz") {
+    constexpr usize kExpected8BitSamples = 2016u;
+    constexpr u8 kFilter1Shift2 = 0x12u;
+    constexpr u8 kShiftClampedHigh = 0x1Fu;
+    constexpr u8 kShiftClampedMax = 0x18u;
+
+    // 8-bit mono 37.8 kHz + predictor continuity across consecutive sectors.
+    const auto mono37 = MakeXa8BitAudioSector(1u, 0u, kFilter1Shift2, 0x20u);
+    const auto mono37_hdr = xa::ParseHeader(mono37);
+    REQUIRE(mono37_hdr.has_value());
+    CHECK((mono37_hdr->IsAudio() && mono37_hdr->Is8Bit() && !mono37_hdr->IsStereo() &&
+           mono37_hdr->SampleRateHz() == xa::kFullSampleRateHz));
+
+    xa::PredictorState st_mono{};
+    std::array<i16, xa::kMaxSectorSamples8Bit> pcm_m1{};
+    std::array<i16, xa::kMaxSectorSamples8Bit> pcm_m2_cont{};
+    std::array<i16, xa::kMaxSectorSamples8Bit> pcm_m2_fresh{};
+    REQUIRE(xa::DecodeSector(mono37, st_mono, pcm_m1).value_or(0u) == kExpected8BitSamples);
+    CHECK(std::ranges::any_of(pcm_m1, [](i16 v) { return v != 0; }));
+    CHECK((st_mono.prev1[0] != 0 || st_mono.prev2[0] != 0));
+
+    const auto mono37_next = MakeXa8BitAudioSector(1u, 0u, kFilter1Shift2, 0x35u);
+    REQUIRE(xa::DecodeSector(mono37_next, st_mono, pcm_m2_cont).value_or(0u) == kExpected8BitSamples);
+    xa::PredictorState st_fresh{};
+    REQUIRE(xa::DecodeSector(mono37_next, st_fresh, pcm_m2_fresh).value_or(0u) == kExpected8BitSamples);
+    CHECK(pcm_m2_cont != pcm_m2_fresh);
+
+    // 8-bit stereo 37.8 kHz + distinct L/R channels + consecutive sector predictor continuity.
+    const auto stereo37 = MakeXa8BitAudioSector(2u, xa::kCodingStereoFlag, kFilter1Shift2, 0x18u);
+    const auto stereo37_hdr = xa::ParseHeader(stereo37);
+    REQUIRE(stereo37_hdr.has_value());
+    CHECK(
+        (stereo37_hdr->Is8Bit() && stereo37_hdr->IsStereo() && stereo37_hdr->SampleRateHz() == xa::kFullSampleRateHz));
+
+    xa::PredictorState st_stereo{};
+    std::array<i16, xa::kMaxSectorSamples8Bit> pcm_s1{};
+    std::array<i16, xa::kMaxSectorSamples8Bit> pcm_s2_cont{};
+    std::array<i16, xa::kMaxSectorSamples8Bit> pcm_s2_fresh{};
+    REQUIRE(xa::DecodeSector(stereo37, st_stereo, pcm_s1).value_or(0u) == kExpected8BitSamples);
+    bool lr_differ = false;
+    for (usize i = 0u; i + 1u < kExpected8BitSamples; i += 2u) {
+        if (pcm_s1[i] != pcm_s1[i + 1u]) {
+            lr_differ = true;
+            break;
+        }
+    }
+    CHECK(lr_differ);
+    CHECK((st_stereo.prev1[0] != 0 && st_stereo.prev1[1] != 0));
+    REQUIRE(xa::DecodeSector(stereo37, st_stereo, pcm_s2_cont).value_or(0u) == kExpected8BitSamples);
+    xa::PredictorState st_stereo_fresh{};
+    REQUIRE(xa::DecodeSector(stereo37, st_stereo_fresh, pcm_s2_fresh).value_or(0u) == kExpected8BitSamples);
+    CHECK(pcm_s2_cont != pcm_s2_fresh);
+
+    // 8-bit mono & stereo at 18.9 kHz (half-rate).
+    const auto mono18 = MakeXa8BitAudioSector(3u, xa::kCodingHalfRateFlag, kFilter1Shift2, 0x24u);
+    const auto stereo18 = MakeXa8BitAudioSector(4u, static_cast<u8>(xa::kCodingStereoFlag | xa::kCodingHalfRateFlag),
+                                                kFilter1Shift2, 0x28u);
+    CHECK(xa::ParseHeader(mono18)->SampleRateHz() == xa::kHalfSampleRateHz);
+    CHECK(xa::ParseHeader(stereo18)->SampleRateHz() == xa::kHalfSampleRateHz);
+    xa::PredictorState st_half{};
+    CHECK(xa::DecodeSector(mono18, st_half, pcm_m1).value_or(0u) == kExpected8BitSamples);
+    CHECK(xa::DecodeSector(stereo18, st_half, pcm_s1).value_or(0u) == kExpected8BitSamples);
+
+    // Shift > 8 clamps to 8 in 8-bit mode, and undersized output buffers are rejected.
+    const auto hi_shift = MakeXa8BitAudioSector(1u, 0u, kShiftClampedHigh, 0x40u);
+    const auto max_shift = MakeXa8BitAudioSector(1u, 0u, kShiftClampedMax, 0x40u);
+    xa::PredictorState st_hi{};
+    xa::PredictorState st_max{};
+    REQUIRE(xa::DecodeSector(hi_shift, st_hi, pcm_m1).value_or(0u) == kExpected8BitSamples);
+    REQUIRE(xa::DecodeSector(max_shift, st_max, pcm_m2_fresh).value_or(0u) == kExpected8BitSamples);
+    CHECK(pcm_m1 == pcm_m2_fresh);
+    CHECK_FALSE(xa::DecodeSector(mono37, st_hi, std::span<i16>{pcm_m1}.first(kExpected8BitSamples - 1u)).has_value());
 }

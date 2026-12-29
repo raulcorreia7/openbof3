@@ -104,6 +104,7 @@ set(engine_io_sources
 	vfs/dev_overlay.cpp
 	save/archive.cpp
 	save/archive_codec.cpp
+	save/state_slots.cpp
 )
 engine_library(engine_io
 	ALIAS engine::io
@@ -123,6 +124,7 @@ engine_library(engine_io
 		vfs/overlay.hpp
 		vfs/text.hpp
 		save/archive.hpp
+		save/state_slots.hpp
 	PUBLIC_LIBS engine::primitives
 )
 

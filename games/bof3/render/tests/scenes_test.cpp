@@ -2,6 +2,7 @@
 #include <bof3/assets/import/retail_adapter.hpp>
 #include <bof3/assets/schema/content.hpp>
 #include <bof3/render/scene/area_presenter.hpp>
+#include <bof3/render/scene/host_internal.hpp>
 #include <bof3/render/scene/world_map_render.hpp>
 #include <bof3/render/ui/fmv_stage.hpp>
 #include <bof3/render/ui/title_overlay.hpp>
@@ -467,6 +468,136 @@ TEST_CASE(
     for (u32 t = 0u; t < 16u; ++t) (void)uc.Tick(unb, {.analog_x = 0.6f, .analog_y = 0.8f, .dash = true});
     CHECK((uc.Leader().position_precise.x == doctest::Approx(100001.45).epsilon(1e-6) &&
            uc.Leader().position_precise.z == doctest::Approx(250002.35).epsilon(1e-6)));
+}
+
+TEST_CASE("scene_host: single-phase RenderExtract interpolation, DrawMeta emission, and wide boss framing") {
+    using namespace bof3::scene;
+
+    // 1. Wide boss framing helper: clamp(extra - 16, 0, 22) when eligible, 0 when ineligible.
+    CHECK(ComputeWideBossFramingShiftPx(0u, true) == doctest::Approx(0.0f));
+    CHECK(ComputeWideBossFramingShiftPx(16u, true) == doctest::Approx(0.0f));
+    CHECK(ComputeWideBossFramingShiftPx(24u, true) == doctest::Approx(8.0f));
+    CHECK(ComputeWideBossFramingShiftPx(38u, true) == doctest::Approx(22.0f));
+    CHECK(ComputeWideBossFramingShiftPx(267u, true) == doctest::Approx(22.0f));
+    CHECK(ComputeWideBossFramingShiftPx(267u, false) == doctest::Approx(0.0f));
+    CHECK(ComputeWideBossFramingShiftPx(30u, false) == doctest::Approx(0.0f));
+
+    // 2. Single-phase RenderExtract(0.0 / 0.5 / 1.0) interpolation + DrawMeta + interior env.
+    struct CaptureHost {
+        sdk::GameInput input{};
+        sdk::RenderServiceTable render{};
+        sdk::HostServiceTable services{};
+        std::vector<sdk::SpriteDraw> last_sprites{};
+        std::vector<sdk::DrawMeta> last_draw_meta{};
+        sdk::CameraView last_camera{};
+        sdk::SceneEnvironment last_env{};
+        u64 draw_meta_calls = 0u;
+
+        CaptureHost() {
+            render.abi_version = sdk::kContractABIVersion;
+            render.struct_size = static_cast<u32>(sizeof(sdk::RenderServiceTable));
+            render.upload_texture = [](void*, const sdk::TextureUpload*) -> bool { return true; };
+            render.set_camera = [](void* h, const sdk::CameraView* cam) -> bool {
+                if (cam != nullptr) static_cast<CaptureHost*>(h)->last_camera = *cam;
+                return true;
+            };
+            render.set_environment = [](void* h, const sdk::SceneEnvironment* env) -> bool {
+                if (env != nullptr) static_cast<CaptureHost*>(h)->last_env = *env;
+                return true;
+            };
+            render.draw_meshes = [](void*, const sdk::MeshDraw*, usize) -> bool { return true; };
+            render.draw_sprites = [](void* h, const sdk::SpriteDraw* items, usize count) -> bool {
+                auto* self = static_cast<CaptureHost*>(h);
+                self->last_sprites.assign(items, items + count);
+                return true;
+            };
+            render.submit_draw_meta = [](void* h, const sdk::DrawMeta* items, usize count) -> bool {
+                auto* self = static_cast<CaptureHost*>(h);
+                ++self->draw_meta_calls;
+                self->last_draw_meta.assign(items, items + count);
+                return true;
+            };
+
+            services.abi_version = sdk::kContractABIVersion;
+            services.struct_size = static_cast<u32>(sizeof(sdk::HostServiceTable));
+            services.capability_flags = sdk::kServiceCapInstanceStorage | sdk::kServiceCapInput |
+                                        sdk::kServiceCapDraw2D | sdk::kServiceCapFrameHUD | sdk::kServiceCapRender;
+            services.host = this;
+            services.instance_storage = [](void*, usize, usize) -> void* { return nullptr; };
+            services.read_input = [](void* h, sdk::GameInput* out) -> bool {
+                *out = static_cast<CaptureHost*>(h)->input;
+                return true;
+            };
+            services.draw_2d = [](void*, const sdk::DrawList2D*) -> bool { return true; };
+            services.submit_hud = [](void*, const sdk::FrameHUD*) -> bool { return true; };
+            services.render = &render;
+        }
+    };
+
+    CaptureHost cap{};
+    SceneHost host{};
+    REQUIRE(host.Load(&cap.services, false));
+
+    // Verify interior environment classification and DrawMeta emission in Dauna Mine.
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{6.0f, 0.0f, 6.0f});
+    host.RenderExtract(&cap.services, 1.0);
+    CHECK(cap.last_env.interior);
+    REQUIRE(cap.draw_meta_calls > 0u);
+    REQUIRE_FALSE(cap.last_draw_meta.empty());
+    bool saw_terrain = false;
+    bool saw_actor = false;
+    for (const auto& meta : cap.last_draw_meta) {
+        CHECK(meta.struct_size == sizeof(sdk::DrawMeta));
+        CHECK(std::isfinite(meta.support_y));
+        if (meta.render_class == ENGINE_RENDER_CLASS_TERRAIN) {
+            saw_terrain = true;
+        }
+        if (meta.render_class == ENGINE_RENDER_CLASS_ACTOR &&
+            meta.flags == static_cast<u8>(ENGINE_DRAW_META_FLAG_NO_BLOOM | ENGINE_DRAW_META_FLAG_GROUNDED)) {
+            saw_actor = true;
+        }
+    }
+    CHECK(saw_terrain);
+    CHECK(saw_actor);
+
+    // Verify single-phase RenderExtract(0.0 / 0.5 / 1.0) interpolation without mutating ticks or RNG.
+    host.EnterField(5u, "area005", Vec3{6.0f, 0.0f, 6.0f});
+    cap.input.held_mask = sdk::kInputRight;
+    host.Tick(&cap.services, 1.0 / 30.0);
+    host.Tick(&cap.services, 1.0 / 30.0);
+
+    const u64 ticks_before = host.TickCount();
+    const u32 rng_before = host.Rng().RawSeed();
+
+    host.RenderExtract(&cap.services, 0.0);
+    REQUIRE_FALSE(cap.last_sprites.empty());
+    const f32 x0 = cap.last_sprites.front().position.x;
+    const f32 z0 = cap.last_sprites.front().position.z;
+    const f32 cam_x0 = cap.last_camera.target.x;
+    const f32 cam_z0 = cap.last_camera.target.z;
+
+    host.RenderExtract(&cap.services, 0.5);
+    REQUIRE_FALSE(cap.last_sprites.empty());
+    const f32 x5 = cap.last_sprites.front().position.x;
+    const f32 z5 = cap.last_sprites.front().position.z;
+    const f32 cam_x5 = cap.last_camera.target.x;
+    const f32 cam_z5 = cap.last_camera.target.z;
+
+    host.RenderExtract(&cap.services, 1.0);
+    REQUIRE_FALSE(cap.last_sprites.empty());
+    const f32 x1 = cap.last_sprites.front().position.x;
+    const f32 z1 = cap.last_sprites.front().position.z;
+    const f32 cam_x1 = cap.last_camera.target.x;
+    const f32 cam_z1 = cap.last_camera.target.z;
+
+    CHECK(host.TickCount() == ticks_before);
+    CHECK(host.Rng().RawSeed() == rng_before);
+    CHECK(std::hypot(x1 - x0, z1 - z0) > 1e-4f);
+    CHECK(x5 == doctest::Approx(0.5f * (x0 + x1)).epsilon(1e-4f));
+    CHECK(z5 == doctest::Approx(0.5f * (z0 + z1)).epsilon(1e-4f));
+    CHECK(cam_x5 == doctest::Approx(0.5f * (cam_x0 + cam_x1)).epsilon(1e-4f));
+    CHECK(cam_z5 == doctest::Approx(0.5f * (cam_z0 + cam_z1)).epsilon(1e-4f));
+    CHECK_FALSE(cap.last_env.interior);
 }
 
 } // namespace

@@ -52,6 +52,7 @@ void FmvStage::Close() noexcept {
     m_cached_width = 0u;
     m_cached_height = 0u;
     m_cached_size = 0u;
+    m_frames_presented = 0u;
 }
 
 FmvStatus FmvStage::Tick(u32 pressed) noexcept {
@@ -97,6 +98,7 @@ void FmvStage::Render(sim::RenderFrameOutput& frame, f32 aspect_ratio, u32 layer
     }
     const core::ByteSpan view{m_frame_scratch[m_scratch_slot]};
     frame.images.push_back({c.origin_x, c.origin_y, c.width, c.height, vf.width, vf.height, {}, layer, view});
+    ++m_frames_presented;
 }
 
 } // namespace bof3::ui::title

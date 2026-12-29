@@ -21,8 +21,9 @@ namespace sim {
 class GameHost;
 
 struct RewindConfig {
-    core::usize capacity = 600u; // 10 seconds at 60 Hz
-    int compression_level = -2;  // Fast zstd negative level for real-time capture
+    core::usize capacity = 600u;      // 10 seconds at 60 Hz (0 disables capture)
+    int compression_level = -2;       // Fast zstd negative level for real-time capture
+    core::usize max_total_bytes = 0u; // 0 = unlimited by compressed byte budget
 };
 
 struct RepeatState {
@@ -151,6 +152,7 @@ public:
 
     [[nodiscard]] core::usize Size() const noexcept { return m_entries.size(); }
     [[nodiscard]] core::usize Capacity() const noexcept { return m_config.capacity; }
+    [[nodiscard]] core::usize MaxTotalBytes() const noexcept { return m_config.max_total_bytes; }
     [[nodiscard]] bool Empty() const noexcept { return m_entries.empty(); }
     [[nodiscard]] core::usize TotalCompressedBytes() const noexcept { return m_total_bytes; }
 

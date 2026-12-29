@@ -54,6 +54,7 @@ struct Options : sim::GameplayCliOptions {
     bool help = false;
     bool help_all = false;
     bool version = false;
+    sim::EffectiveLaunchPolicy launch_policy{};
 };
 
 Options ParseOptions(int argc, char** argv);

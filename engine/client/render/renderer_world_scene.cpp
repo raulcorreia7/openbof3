@@ -322,14 +322,31 @@ void EmitProjectedSprite(Scene& scene, const ProjectedSprite& sp) {
     scene.batches.back().count += kQuadIndexCount;
 }
 
-void EmitSpriteWorldShadows(Scene& scene, Span<const ProjectedSprite> projected, const WorldLightingState& lighting) {
+void EmitSpriteWorldShadows(Scene& scene, Span<const ProjectedSprite> projected,
+                            Span<const contract::DrawMeta> draw_meta, const WorldLightingState& lighting) {
     constexpr f32 kContactYAspect = 0.42f;
     constexpr f32 kMinSpritePx = 4.0f;
     constexpr f32 kSpriteRadiusScale = 0.45f;
+    constexpr u8 kActorClass = 3u;
+    constexpr u8 kFlagNoBloom = 1u;
+    constexpr u8 kFlagGrounded = 2u;
     const f32 view_w = static_cast<f32>(std::max(1u, lighting.viewport.x));
     const f32 view_h = static_cast<f32>(std::max(1u, lighting.viewport.y));
-    for (const ProjectedSprite& sp : projected) {
+    for (usize i = 0u; i < projected.size(); ++i) {
+        const ProjectedSprite& sp = projected[i];
         if (sp.layer < 2 || sp.layer >= kUiOverlayMinLayer || sp.blend != sim::BlendMode::Alpha || sp.flash) continue;
+        bool grounded = true;
+        for (const auto& meta : draw_meta) {
+            if (meta.draw_id == static_cast<u64>(i)) {
+                if (meta.render_class != kActorClass) {
+                    grounded = false;
+                } else if ((meta.flags & kFlagNoBloom) != 0u && (meta.flags & kFlagGrounded) == 0u) {
+                    grounded = false;
+                }
+                break;
+            }
+        }
+        if (!grounded) continue;
         const f32 width_px = std::abs(sp.br.x - sp.bl.x) * view_w;
         const f32 height_px = std::abs(sp.bl.y - sp.tl.y) * view_h;
         if (width_px < kMinSpritePx || height_px < kMinSpritePx) continue;
@@ -341,7 +358,8 @@ void EmitSpriteWorldShadows(Scene& scene, Span<const ProjectedSprite> projected,
     }
 }
 
-void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, const CameraBasis& cam, bool has_cam,
+void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, Span<const contract::DrawMeta> draw_meta,
+                        const CameraBasis& cam, bool has_cam,
                         const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures,
                         const WorldLightingState* lighting) {
     auto& projected = scene.projected_sprites;
@@ -357,7 +375,7 @@ void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, cons
     }
     if (projected.empty()) return;
     if (has_cam && lighting != nullptr && lighting->shadows_enabled && !lighting->has_explicit_shadow_casters) {
-        EmitSpriteWorldShadows(scene, projected, *lighting);
+        EmitSpriteWorldShadows(scene, projected, draw_meta, *lighting);
     }
     scene.vertices.reserve(scene.vertices.size() + projected.size() * kQuadIndexCount);
     if (projected.size() == 1u) {
@@ -470,7 +488,7 @@ void AppendWorldGeometryWithBasis(Scene& scene, const sim::RenderFrameOutput& fr
         AppendWorldMeshes(scene, frame.world_meshes, cam, world_textures);
     }
     if (!frame.world_sprites.empty()) {
-        AppendWorldSprites(scene, frame.world_sprites, cam, has_cam, world_textures, lighting);
+        AppendWorldSprites(scene, frame.world_sprites, frame.draw_meta, cam, has_cam, world_textures, lighting);
     }
 }
 

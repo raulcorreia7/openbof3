@@ -13,6 +13,7 @@ using ::core::byte;
 using ::core::ByteSpan;
 using ::core::Expected;
 using ::core::i32;
+using ::core::i64;
 using ::core::MutByteSpan;
 using ::core::Str;
 using ::core::StrView;
@@ -75,8 +76,25 @@ WriteRetailSaveToCard(MutByteSpan card, u32 slot_1_based, const RetailSaveData& 
 // Reads and verifies a RetailSaveData (+ optional OBS extension) from slot 1..15 of a PS1 .mcr image.
 [[nodiscard]] Expected<DecodedPs1SaveBlock, MemoryCardError> ReadRetailSaveFromCard(ByteSpan card, u32 slot_1_based);
 
+struct RetailExportLossReport {
+    bool has_losses = false;
+    u32 truncated_stats = 0u;
+    u32 truncated_items = 0u;
+    u32 truncated_slots = 0u;
+};
+
+// Analyzes whether exporting an unlocked save to retail PS1 format truncates stats, items, or party slots.
+[[nodiscard]] RetailExportLossReport AnalyzeRetailExportLosses(i64 max_hp, i64 max_ap, i64 currency,
+                                                               usize active_party_count,
+                                                               usize item_stack_overflows) noexcept;
+
 // Deletes slot 1..15 from a PS1 .mcr image (marks directory frame free and updates XOR checksum).
 [[nodiscard]] Expected<void, MemoryCardError> DeleteCardSlot(MutByteSpan card, u32 slot_1_based);
+
+// Atomically copies, moves, or swaps slots 1..15 on a PS1 .mcr image, preserving all padding and foreign blocks.
+[[nodiscard]] Expected<void, MemoryCardError> CopyCardSlot(MutByteSpan card, u32 src_slot, u32 dst_slot);
+[[nodiscard]] Expected<void, MemoryCardError> MoveCardSlot(MutByteSpan card, u32 src_slot, u32 dst_slot);
+[[nodiscard]] Expected<void, MemoryCardError> SwapCardSlots(MutByteSpan card, u32 slot_a, u32 slot_b);
 
 // Scans all 15 blocks of a PS1 .mcr image on the given port.
 [[nodiscard]] Expected<std::array<MemoryCardSlotInfo, kPs1MemCardSlotCount>, MemoryCardError>
@@ -110,6 +128,9 @@ public:
     SaveToSelected(const RetailSaveData& data, StrView title = "BREATH OF FIRE III", const ObsExtension* obs = nullptr);
     [[nodiscard]] Expected<DecodedPs1SaveBlock, MemoryCardError> LoadFromSelected() const;
     [[nodiscard]] Expected<void, MemoryCardError> DeleteSelected();
+    [[nodiscard]] Expected<void, MemoryCardError> CopySlot(u32 src_slot, u32 dst_slot);
+    [[nodiscard]] Expected<void, MemoryCardError> MoveSlot(u32 src_slot, u32 dst_slot);
+    [[nodiscard]] Expected<void, MemoryCardError> SwapSlots(u32 slot_a, u32 slot_b);
 
 private:
     void RefreshPort(MemoryCardPort port);

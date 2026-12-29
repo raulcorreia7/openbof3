@@ -55,10 +55,11 @@ public:
     [[nodiscard]] FmvStatus Status() const noexcept { return m_status; }
     [[nodiscard]] bool IsPlaying() const noexcept { return m_status == FmvStatus::Playing; }
     [[nodiscard]] u32 DecodedFrames() const noexcept { return m_player.DecodedFrameCount(); }
+    [[nodiscard]] u32 PresentedFrameCount() const noexcept { return m_frames_presented; }
     [[nodiscard]] u32 DemuxedAudioSectors() const noexcept { return m_player.DemuxedAudioSectors(); }
     [[nodiscard]] const audio::StrVideoFrame& CurrentFrame() const noexcept { return m_player.CurrentFrame(); }
 
-    // Number of 30 Hz gameplay ticks per decoded STR video frame (default 2 = 15 fps PS1 STR cadence, 1 = 30 fps).
+    // Number of VSync ticks per decoded STR video frame (default 2 = 2 VSyncs per 30 fps frame at 60 Hz).
     void SetTicksPerVideoFrame(u32 ticks_per_frame) noexcept {
         m_ticks_per_frame = ticks_per_frame > 0u ? ticks_per_frame : 1u;
     }
@@ -74,6 +75,7 @@ private:
     mutable u32 m_cached_height = 0u;
     mutable usize m_cached_size = 0u;
     mutable u8 m_scratch_slot = 0u;
+    mutable u32 m_frames_presented = 0u;
     FmvStatus m_status = FmvStatus::Idle;
     u32 m_tick_accum = 0u;
     u32 m_ticks_per_frame = 2u;

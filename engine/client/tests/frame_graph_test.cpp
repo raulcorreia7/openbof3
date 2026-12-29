@@ -1,5 +1,7 @@
 #include <engine/client/editor/platform.hpp>
 #include <engine/client/render/frame_graph.hpp>
+#include <engine/client/render/visual_fx.hpp>
+#include <engine/client/render/weather_particles.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/rhi/shader_compiler.hpp>
 
@@ -192,6 +194,201 @@ TEST_CASE("frame_graph_test: headless_platform_and_rhi_contract_validation") {
     dev.DestroyBuffer(vb);
     dev.DestroyTexture(rgba);
     dev.DestroyTexture(r8);
+}
+
+TEST_CASE("frame_graph_test: weather_priority_settings_aliases_camera_guard_and_catchup") {
+    const WeatherConfig area_cfg = MakeDefaultWeatherConfig(WeatherPreset::Rain, 0.9f);
+    const WeatherConfig global_cfg = MakeDefaultWeatherConfig(WeatherPreset::Snow, 0.8f);
+    const WeatherConfig builtin_cfg = MakeDefaultWeatherConfig(WeatherPreset::Dust, 0.7f);
+
+    const WeatherConfig vanilla_res = ResolveWeatherPriority(true, area_cfg, global_cfg, builtin_cfg);
+    CHECK((!vanilla_res.enabled && vanilla_res.preset == WeatherPreset::Clear));
+    const WeatherConfig area_res = ResolveWeatherPriority(false, area_cfg, global_cfg, builtin_cfg);
+    CHECK((area_res.enabled && area_res.preset == WeatherPreset::Rain));
+    const WeatherConfig global_res = ResolveWeatherPriority(false, std::nullopt, global_cfg, builtin_cfg);
+    CHECK((global_res.enabled && global_res.preset == WeatherPreset::Snow));
+    const WeatherConfig builtin_res = ResolveWeatherPriority(false, std::nullopt, std::nullopt, builtin_cfg);
+    CHECK((builtin_res.enabled && builtin_res.preset == WeatherPreset::Dust));
+    const WeatherConfig empty_res = ResolveWeatherPriority(false, std::nullopt, std::nullopt, std::nullopt);
+    CHECK((!empty_res.enabled && empty_res.preset == WeatherPreset::Clear));
+
+    CHECK(MapWeatherSettingToConfig(0).preset == WeatherPreset::Clear);
+    CHECK_FALSE(MapWeatherSettingToConfig(0).enabled);
+    CHECK(MapWeatherSettingToConfig(1).preset == WeatherPreset::Rain);
+    CHECK(MapWeatherSettingToConfig(2).preset == WeatherPreset::Storm);
+    CHECK(MapWeatherSettingToConfig(3).preset == WeatherPreset::Snow);
+    CHECK(MapWeatherSettingToConfig(4).preset == WeatherPreset::Blizzard);
+    CHECK(MapWeatherSettingToConfig(5).preset == WeatherPreset::Dust);
+    CHECK(MapWeatherSettingToConfig(6).preset == WeatherPreset::Fireflies);
+    CHECK(MapWeatherSettingToConfig(7).preset == WeatherPreset::Embers);
+    CHECK(MapWeatherSettingToConfig(8).preset == WeatherPreset::Sandstorm);
+
+    const WeatherConfig drizzle = MapWeatherSettingToConfig(9);
+    CHECK((drizzle.enabled && drizzle.preset == WeatherPreset::Rain && drizzle.intensity > 0.0f &&
+           drizzle.intensity < 1.0f));
+    const WeatherConfig blizzard = MapWeatherSettingToConfig(10);
+    CHECK((blizzard.enabled && blizzard.preset == WeatherPreset::Blizzard));
+
+    constexpr u32 kChangingStepTicks = 1800u;
+    CHECK(MapWeatherSettingToConfig(11, 0u).preset == WeatherPreset::Clear);
+    CHECK(MapWeatherSettingToConfig(11, kChangingStepTicks).preset == WeatherPreset::Rain);
+    CHECK(MapWeatherSettingToConfig(11, kChangingStepTicks * 2u).preset == WeatherPreset::Leaves);
+    CHECK(MapWeatherSettingToConfig(11, kChangingStepTicks * 3u).preset == WeatherPreset::Snow);
+    CHECK(MapWeatherSettingToConfig(11, kChangingStepTicks * 4u).preset == WeatherPreset::Clear);
+
+    CHECK(ResolveWeatherPresetAlias("prism") == WeatherPreset::Crystal);
+    CHECK(ResolveParticleKindAlias("icicle") == ParticleKind::IceShard);
+
+    WeatherParticlePool pool{};
+    pool.Seed(1234u);
+    constexpr f32 kViewW = 320.0f;
+    constexpr f32 kViewH = 240.0f;
+    constexpr f32 kValidScrollPx = 47.0f;
+    constexpr f32 kJumpScrollPx = 48.0f;
+    constexpr f32 kPosEps = 0.05f;
+    ParticleEmitParams anchored{};
+    anchored.kind = ParticleKind::Ember;
+    anchored.count = 1u;
+    anchored.origin_x = 0.5f;
+    anchored.origin_y = 0.5f;
+    anchored.spread_x = 0.0f;
+    anchored.spread_y = 0.0f;
+    anchored.speed = 0.0f;
+    anchored.life_sec = 2.0f;
+    anchored.world_anchored = true;
+    REQUIRE(pool.Emit(anchored) == 1u);
+
+    pool.Step(0.05f, WeatherPreset::Clear, 0.0f);
+    std::array<WeatherParticleVertex, kVerticesPerWeatherParticle> verts{};
+    REQUIRE(pool.FillParticleVertices(verts, kViewW, kViewH) == kVerticesPerWeatherParticle);
+    const f32 x_before = 0.5f * (verts[0].x + verts[2].x);
+
+    pool.ApplyCameraDelta(kValidScrollPx, 0.0f, kViewW, kViewH);
+    REQUIRE(pool.FillParticleVertices(verts, kViewW, kViewH) == kVerticesPerWeatherParticle);
+    const f32 x_after_scroll = 0.5f * (verts[0].x + verts[2].x);
+    CHECK(std::abs((x_before - x_after_scroll) - kValidScrollPx) < kPosEps);
+
+    pool.ApplyCameraDelta(kJumpScrollPx, 0.0f, kViewW, kViewH);
+    REQUIRE(pool.FillParticleVertices(verts, kViewW, kViewH) == kVerticesPerWeatherParticle);
+    const f32 x_after_jump_x = 0.5f * (verts[0].x + verts[2].x);
+    CHECK(std::abs(x_after_jump_x - x_after_scroll) < kPosEps);
+
+    pool.ApplyCameraDelta(10.0f, -kJumpScrollPx, kViewW, kViewH);
+    REQUIRE(pool.FillParticleVertices(verts, kViewW, kViewH) == kVerticesPerWeatherParticle);
+    const f32 x_after_jump_y = 0.5f * (verts[0].x + verts[2].x);
+    CHECK(std::abs(x_after_jump_y - x_after_scroll) < kPosEps);
+
+    ParticleEmitParams screen_fx = anchored;
+    screen_fx.world_anchored = false;
+    REQUIRE(pool.Emit(screen_fx) == 1u);
+    REQUIRE(pool.ActiveCount() == 2u);
+    pool.EvictWorldAnchored();
+    CHECK(pool.ActiveCount() == 1u);
+
+    pool.Clear();
+    ParticleEmitParams short_life = screen_fx;
+    short_life.life_sec = 0.5f;
+    ParticleEmitParams long_life = screen_fx;
+    long_life.life_sec = 0.8f;
+    REQUIRE(pool.Emit(short_life) == 1u);
+    REQUIRE(pool.Emit(long_life) == 1u);
+    pool.Step(5.0f, WeatherPreset::Clear, 0.0f);
+    CHECK(pool.ActiveCount() == 1u);
+}
+
+TEST_CASE("frame_graph_test: combat_aura_ranking_event_dedup_and_rumble_gate") {
+    const auto make_cand = [](u32 idx, u8 team, i32 priority, bool active, bool target, bool alive = true,
+                              bool visible = true, bool map_view = false, bool sig_active = true) {
+        CombatAuraCandidate c{};
+        c.actor_index = idx;
+        c.team = team;
+        c.is_active = active;
+        c.is_target = target;
+        c.alive = alive;
+        c.visible = visible;
+        c.map_view = map_view;
+        c.sig.active = sig_active;
+        c.sig.priority = priority;
+        return c;
+    };
+
+    const std::array<CombatAuraCandidate, 12u> candidates = {{
+        make_cand(10u, 0u, 1, false, false),
+        make_cand(1u, 0u, 2, false, false),
+        make_cand(2u, 0u, 2, false, false),
+        make_cand(3u, 0u, 1, true, false),
+        make_cand(4u, 0u, 5, false, false, false, true, false, true),
+        make_cand(5u, 1u, 1, false, true),
+        make_cand(6u, 1u, 4, false, false),
+        make_cand(7u, 1u, 4, false, false),
+        make_cand(8u, 1u, 3, false, false),
+        make_cand(9u, 1u, 5, false, false, true, false, false, true),
+        make_cand(11u, 1u, 5, false, false, true, true, true, true),
+        make_cand(12u, 1u, 5, false, false, true, true, false, false),
+    }};
+    std::array<CombatAuraCandidate, kMaxActiveCombatAuras> out{};
+    const usize selected = SelectTopCombatAuras(candidates, out);
+    REQUIRE(selected == kMaxActiveCombatAuras);
+    CHECK((out[0].actor_index == 3u && out[1].actor_index == 1u && out[2].actor_index == 2u));
+    CHECK((out[3].actor_index == 5u && out[4].actor_index == 6u && out[5].actor_index == 7u));
+
+    const std::array<CombatAuraCandidate, 6u> party_heavy = {{
+        make_cand(1u, 0u, 5, false, false),
+        make_cand(2u, 0u, 4, false, false),
+        make_cand(3u, 0u, 3, false, false),
+        make_cand(4u, 0u, 2, false, false),
+        make_cand(5u, 0u, 1, false, false),
+        make_cand(20u, 1u, 2, false, false),
+    }};
+    const usize backfill_selected = SelectTopCombatAuras(party_heavy, out);
+    REQUIRE(backfill_selected == kMaxActiveCombatAuras);
+    CHECK((out[0].actor_index == 1u && out[1].actor_index == 2u && out[2].actor_index == 3u &&
+           out[3].actor_index == 20u && out[4].actor_index == 4u && out[5].actor_index == 5u));
+
+    VisualFxSystem fx{};
+    VisualFxPolicy policy{};
+    policy.flash_reduction = true;
+    fx.SetPolicy(policy);
+    CHECK(fx.TryConsumeEventSequence(0u));
+    CHECK(fx.TryConsumeEventSequence(1u));
+    CHECK_FALSE(fx.TryConsumeEventSequence(1u));
+    CHECK(fx.TryConsumeEventSequence(5u));
+    CHECK_FALSE(fx.TryConsumeEventSequence(3u));
+
+    CHECK(fx.TriggerImpactPulse(ImpactPulseDesc{.intensity = 0.4f, .duration_sec = 0.3f}));
+    CHECK(
+        fx.SubmitLocalLight(LocalLightSlot{.radius = 32.0f, .intensity = 0.5f, .duration_sec = 0.5f, .active = true}));
+    CHECK(fx.SubmitShadowCaster(ShadowCasterDesc{.radius = 12.0f, .entity_id = 7u, .active = true}));
+    REQUIRE(
+        (fx.ActiveImpactPulseCount() == 1u && fx.ActiveLocalLightCount() == 1u && fx.ActiveShadowCasterCount() == 1u));
+
+    fx.ClearOnSceneCut();
+    CHECK(
+        (fx.ActiveImpactPulseCount() == 0u && fx.ActiveLocalLightCount() == 0u && fx.ActiveShadowCasterCount() == 0u));
+    CHECK(fx.Policy().flash_reduction);
+    CHECK(fx.TryConsumeEventSequence(1u));
+
+    FeedbackGatePolicy gate{};
+    const FilteredRumble base = FilterRumbleOutput(gate, FeedbackCategory::Combat, 0.8f, 0.4f, 120u);
+    CHECK((base.active && std::abs(base.low_frequency - 0.8f) < 1.0e-5f &&
+           std::abs(base.high_frequency - 0.4f) < 1.0e-5f && base.duration_ms == 120u));
+
+    gate.focused = false;
+    CHECK_FALSE(FilterRumbleOutput(gate, FeedbackCategory::Combat, 0.8f, 0.4f, 120u).active);
+    gate.focused = true;
+    gate.vanilla = true;
+    CHECK_FALSE(FilterRumbleOutput(gate, FeedbackCategory::Combat, 0.8f, 0.4f, 120u).active);
+    gate.vanilla = false;
+    gate.resimulating = true;
+    CHECK_FALSE(FilterRumbleOutput(gate, FeedbackCategory::Combat, 0.8f, 0.4f, 120u).active);
+    gate.resimulating = false;
+    gate.field_vib = false;
+    CHECK_FALSE(FilterRumbleOutput(gate, FeedbackCategory::Field, 0.8f, 0.4f, 120u).active);
+    gate.field_vib = true;
+    gate.vibration_strength = 0.5f;
+    const FilteredRumble scaled = FilterRumbleOutput(gate, FeedbackCategory::Ui, 0.8f, 0.4f, 90u);
+    CHECK((scaled.active && std::abs(scaled.low_frequency - 0.4f) < 1.0e-5f &&
+           std::abs(scaled.high_frequency - 0.2f) < 1.0e-5f && scaled.duration_ms == 90u));
 }
 
 } // namespace

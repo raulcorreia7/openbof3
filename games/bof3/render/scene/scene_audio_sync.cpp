@@ -59,8 +59,7 @@ void SceneHost::PlayBattleMusic(u16 encounter_id) noexcept {
     u32 track = 0u;
     if (encounter_id < m_content->battle_media_ids.size()) {
         track = m_content->battle_media_ids[encounter_id];
-        if (track == 0u && encounter_id < m_content->battle_packages.size() &&
-            m_content->battle_packages[encounter_id].empty()) {
+        if (track == 0u && encounter_id < m_content->battle_packages.size()) {
             return;
         }
     }

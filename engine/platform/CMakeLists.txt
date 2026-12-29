@@ -40,7 +40,7 @@ elseif(ANDROID)
 		posix/hardware_caps.cpp
 		android/paths.cpp
 		posix/process.cpp
-		posix/system_fonts.cpp
+		android/system_fonts.cpp
 		posix/udp_socket.cpp
 		posix/vm.cpp
 	)

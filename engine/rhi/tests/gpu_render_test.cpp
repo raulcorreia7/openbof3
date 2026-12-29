@@ -669,4 +669,173 @@ void main() { frag_color = v_color; })",
            patched[5u * 64u] == byte{0xCCu} && patched[6u * 64u] == byte{0x22u}));
 }
 
+TEST_CASE("GPU: mrt_two_rgba16f_targets_with_d32_depth_and_validation") {
+    GpuTestFixture fx;
+    auto& dev = fx.device;
+    const auto& caps = dev.CachedCapabilities();
+    if (!caps.supports_hdr_float || !caps.supports_d32_float) return;
+    CHECK(caps.supports_depth_mrt);
+
+    const auto mrt_vs = fx.Compile("gpu.mrt.vs"_id, "mrt.vert", R"(#version 450
+layout(location = 0) in vec3 in_pos;
+layout(location = 1) in vec4 in_c0;
+layout(location = 2) in vec4 in_c1;
+layout(location = 0) out vec4 v_c0;
+layout(location = 1) out vec4 v_c1;
+void main() {
+    gl_Position = vec4(in_pos, 1.0);
+    v_c0 = in_c0;
+    v_c1 = in_c1;
+})",
+                                   ShaderStage::Vertex);
+    const auto mrt_fs = fx.Compile("gpu.mrt.fs"_id, "mrt.frag", R"(#version 450
+layout(location = 0) in vec4 v_c0;
+layout(location = 1) in vec4 v_c1;
+layout(location = 0) out vec4 out_c0;
+layout(location = 1) out vec4 out_c1;
+void main() {
+    out_c0 = v_c0;
+    out_c1 = v_c1;
+})",
+                                   ShaderStage::Fragment);
+    const auto blit_vs = fx.Compile("gpu.mrt_blit.vs"_id, "mrt_blit.vert", R"(#version 450
+layout(location = 0) out vec2 v_uv;
+void main() {
+    vec2 pos = vec2((gl_VertexIndex == 1) ? 3.0 : -1.0, (gl_VertexIndex == 2) ? -3.0 : 1.0);
+    v_uv = vec2((gl_VertexIndex == 1) ? 2.0 : 0.0, (gl_VertexIndex == 2) ? 2.0 : 0.0);
+    gl_Position = vec4(pos, 0.0, 1.0);
+})",
+                                    ShaderStage::Vertex);
+    const auto blit_fs = fx.Compile("gpu.mrt_blit.fs"_id, "mrt_blit.frag", R"(#version 450
+layout(set = 2, binding = 0) uniform sampler2D u_src;
+layout(location = 0) in vec2 v_uv;
+layout(location = 0) out vec4 out_color;
+void main() {
+    out_color = clamp(texture(u_src, v_uv), vec4(0.0), vec4(1.0));
+})",
+                                    ShaderStage::Fragment);
+
+    struct MrtVert {
+        f32 x, y, z;
+        f32 r0, g0, b0, a0;
+        f32 r1, g1, b1, a1;
+    };
+    const std::array<VertexAttributeDesc, 3> attrs{{
+        {0u, 0u, VertexFormat::Float3, 0u},
+        {1u, 0u, VertexFormat::Float4, sizeof(f32) * 3u},
+        {2u, 0u, VertexFormat::Float4, sizeof(f32) * 7u},
+    }};
+    const std::array<ColorTargetDesc, 2> mrt_targets{{
+        {TextureFormat::RGBA16Float, false, BlendState::Alpha},
+        {TextureFormat::RGBA16Float, false, BlendState::Alpha},
+    }};
+
+    // Validate MRT count and sample_count guards.
+    TextureDesc bad_msaa_tex{16u, 16u, 1u, TextureFormat::RGBA8Unorm, "bad_msaa", true, true};
+    bad_msaa_tex.sample_count = 3u;
+    CHECK_FALSE(dev.Valid(dev.CreateTexture(bad_msaa_tex)));
+
+    const std::array<ColorTargetDesc, kMaxColorTargets + 1u> too_many{};
+    GraphicsPipelineDesc bad_pd{};
+    bad_pd.vertex_spirv = mrt_vs;
+    bad_pd.fragment_spirv = mrt_fs;
+    bad_pd.vertex_stride = sizeof(MrtVert);
+    bad_pd.vertex_attributes = attrs;
+    bad_pd.color_targets = too_many;
+    CHECK_FALSE(dev.Valid(dev.CreateGraphicsPipeline(bad_pd)));
+    bad_pd.color_targets = mrt_targets;
+    bad_pd.sample_count = 3u;
+    CHECK_FALSE(dev.Valid(dev.CreateGraphicsPipeline(bad_pd)));
+
+    GraphicsPipelineDesc mrt_pd{};
+    mrt_pd.vertex_spirv = mrt_vs;
+    mrt_pd.fragment_spirv = mrt_fs;
+    mrt_pd.vertex_stride = sizeof(MrtVert);
+    mrt_pd.vertex_attributes = attrs;
+    mrt_pd.color_targets = mrt_targets;
+    mrt_pd.has_depth_target = true;
+    mrt_pd.enable_depth_test = true;
+    mrt_pd.enable_depth_write = true;
+    mrt_pd.depth_format = TextureFormat::D32Float;
+    mrt_pd.debug_name = "mrt_2x_rgba16f_d32";
+    const auto mrt_pso = fx.Pipe(mrt_pd);
+
+    GraphicsPipelineDesc blit_pd{};
+    blit_pd.vertex_spirv = blit_vs;
+    blit_pd.fragment_spirv = blit_fs;
+    blit_pd.color_format = TextureFormat::RGBA8Unorm;
+    blit_pd.num_fragment_samplers = 1u;
+    blit_pd.debug_name = "mrt_blit_pso";
+    const auto blit_pso = fx.Pipe(blit_pd);
+
+    constexpr u32 kW = 32u;
+    constexpr u32 kH = 32u;
+    const auto mrt0 = fx.Tex({kW, kH, 1u, TextureFormat::RGBA16Float, "mrt_color0", true, true});
+    const auto mrt1 = fx.Tex({kW, kH, 1u, TextureFormat::RGBA16Float, "mrt_color1", true, true});
+    const auto depth = fx.Tex({kW, kH, 1u, TextureFormat::D32Float, "mrt_depth", false, false});
+    const auto rb0 = fx.Tex({kW, kH, 1u, TextureFormat::RGBA8Unorm, "mrt_rb0", true, true});
+    const auto rb1 = fx.Tex({kW, kH, 1u, TextureFormat::RGBA8Unorm, "mrt_rb1", true, true});
+    const auto nearest = fx.Sampler({false, false});
+
+    // Draw near center quad first (z = 0.25), then far fullscreen quad (z = 0.75) to prove depth testing.
+    const std::array<MrtVert, 12> verts{{
+        // Near center quad ([-0.5, 0.5], z = 0.25)
+        {-0.5f, -0.5f, 0.25f, 0.8f, 0.2f, 0.1f, 1.0f, 0.25f, 0.5f, 0.75f, 1.0f},
+        {0.5f, -0.5f, 0.25f, 0.8f, 0.2f, 0.1f, 1.0f, 0.25f, 0.5f, 0.75f, 1.0f},
+        {0.5f, 0.5f, 0.25f, 0.8f, 0.2f, 0.1f, 1.0f, 0.25f, 0.5f, 0.75f, 1.0f},
+        {-0.5f, -0.5f, 0.25f, 0.8f, 0.2f, 0.1f, 1.0f, 0.25f, 0.5f, 0.75f, 1.0f},
+        {0.5f, 0.5f, 0.25f, 0.8f, 0.2f, 0.1f, 1.0f, 0.25f, 0.5f, 0.75f, 1.0f},
+        {-0.5f, 0.5f, 0.25f, 0.8f, 0.2f, 0.1f, 1.0f, 0.25f, 0.5f, 0.75f, 1.0f},
+        // Far fullscreen quad ([-1, 1], z = 0.75)
+        {-1.0f, -1.0f, 0.75f, 0.1f, 0.8f, 0.4f, 1.0f, 0.9f, 0.1f, 0.5f, 1.0f},
+        {1.0f, -1.0f, 0.75f, 0.1f, 0.8f, 0.4f, 1.0f, 0.9f, 0.1f, 0.5f, 1.0f},
+        {1.0f, 1.0f, 0.75f, 0.1f, 0.8f, 0.4f, 1.0f, 0.9f, 0.1f, 0.5f, 1.0f},
+        {-1.0f, -1.0f, 0.75f, 0.1f, 0.8f, 0.4f, 1.0f, 0.9f, 0.1f, 0.5f, 1.0f},
+        {1.0f, 1.0f, 0.75f, 0.1f, 0.8f, 0.4f, 1.0f, 0.9f, 0.1f, 0.5f, 1.0f},
+        {-1.0f, 1.0f, 0.75f, 0.1f, 0.8f, 0.4f, 1.0f, 0.9f, 0.1f, 0.5f, 1.0f},
+    }};
+    const auto vb = fx.Buf({sizeof(verts), sizeof(MrtVert), "mrt_vb", BufferUsage::Vertex});
+    REQUIRE(dev.UploadBuffer(vb, std::as_bytes(std::span{verts})));
+
+    const auto cmd = dev.BeginCommandList();
+    const std::array<ColorAttachmentDesc, 2> mrt_attach{{
+        {mrt0, LoadOp::Clear, StoreOp::Store, Vec4{0.0f}, true},
+        {mrt1, LoadOp::Clear, StoreOp::Store, Vec4{0.0f}, true},
+    }};
+    RenderPassDesc mrt_pass{};
+    mrt_pass.debug_name = "mrt_scene";
+    mrt_pass.color_attachments = mrt_attach;
+    mrt_pass.depth_attachment = DepthAttachmentDesc{depth, LoadOp::Clear, StoreOp::DontCare, 1.0f, true};
+    dev.CmdBeginPass(cmd, mrt_pass);
+    dev.CmdBindPipeline(cmd, mrt_pso);
+    dev.CmdBindVertexBuffer(cmd, vb, 0u, 0u);
+    dev.CmdDraw(cmd, 12u, 1u);
+    dev.CmdEndPass(cmd);
+
+    const auto blit_target = [&](TextureHandle src, TextureHandle dst, const char* name) {
+        const std::array<ColorAttachmentDesc, 1> attach{{{dst, LoadOp::DontCare, StoreOp::Store, Vec4{0.0f}, true}}};
+        RenderPassDesc pass{};
+        pass.debug_name = name;
+        pass.color_attachments = attach;
+        dev.CmdBeginPass(cmd, pass);
+        dev.CmdBindPipeline(cmd, blit_pso);
+        REQUIRE(dev.CmdBindFragmentSampler(cmd, src, nearest, 0u));
+        dev.CmdDraw(cmd, 3u, 1u);
+        dev.CmdEndPass(cmd);
+    };
+    blit_target(mrt0, rb0, "blit_mrt0");
+    blit_target(mrt1, rb1, "blit_mrt1");
+    const FrameStats st = dev.Submit(cmd);
+    CHECK((st.pass_count == 3u && st.draw_calls == 3u));
+
+    const auto out0 = fx.Download(rb0);
+    const auto out1 = fx.Download(rb1);
+    const usize center = (static_cast<usize>(kH / 2u) * kW + static_cast<usize>(kW / 2u)) * 4u;
+    const usize corner = (static_cast<usize>(2u) * kW + static_cast<usize>(2u)) * 4u;
+    CheckRgba(out0, center, 204u, 51u, 26u, 255u, 3);
+    CheckRgba(out1, center, 64u, 128u, 191u, 255u, 3);
+    CheckRgba(out0, corner, 26u, 204u, 102u, 255u, 3);
+    CheckRgba(out1, corner, 230u, 26u, 128u, 255u, 3);
+}
+
 } // namespace

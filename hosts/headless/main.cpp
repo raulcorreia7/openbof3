@@ -193,7 +193,8 @@ Opt<MountedPack> StageAndPublishHeadlessMounts(io::AsyncVFS& vfs, const HostOpti
     const auto fs_path = core::PathFromUtf8(opts.pack_dir);
     std::error_code ec;
     const bool is_dir = std::filesystem::is_directory(fs_path, ec);
-    auto pack_mount = is_dir ? platform::MakeDirectoryMount(fs_path) : platform::MakeZipMount(fs_path);
+    auto pack_mount = is_dir ? platform::MakeDirectoryMount(fs_path)
+                             : platform::MakeZipMount(fs_path, platform::ZipLimits::ModArchive());
     if (!pack_mount) {
         std::cerr << "headless: failed to mount pack: " << io::VfsErrorName(pack_mount.error()) << '\n';
         return std::nullopt;
@@ -225,7 +226,9 @@ bool LoadHeadlessGameModule(sim::SimRuntime& world, sim::GameHost& game_host, io
     bridge.width = bridge.height = 0;
     if (!opts.save_dir.empty()) bridge.profile_dir = opts.save_dir;
     bridge.perf.vanilla_mode = opts.vanilla;
-    {
+    if (opts.vanilla) {
+        bridge.perf.mod_live_reload = false;
+    } else {
         using core::operator""_id;
         bridge.reload_options.emplace_back("precision"_id, opts.precision == "modern" ? 1 : 0);
     }
@@ -261,17 +264,20 @@ int RunHeadlessHost(const HostOptions& opts) {
     sim::LuauHost luau(world, kQuotas);
     std::array<sim::ModScriptSet, 1> ordered_mods{};
     auto& mod_scripts = ordered_mods.front();
-    if (!headless::LoadModScripts(*packed->mount, packed->pack_id, kQuotas.max_script_bytes, mod_scripts))
-        return kExitModLoadFailed;
-    if (auto s1 = luau.RunStage1Data(ordered_mods); !s1) {
-        std::cerr << "headless: data stage failed: " << s1.error().message << '\n';
-        return kExitModLoadFailed;
+    const bool allow_scripts = !opts.vanilla && opts.launch_policy.allow_scripts;
+    if (allow_scripts) {
+        if (!headless::LoadModScripts(*packed->mount, packed->pack_id, kQuotas.max_script_bytes, mod_scripts))
+            return kExitModLoadFailed;
+        if (auto s1 = luau.RunStage1Data(ordered_mods); !s1) {
+            std::cerr << "headless: data stage failed: " << s1.error().message << '\n';
+            return kExitModLoadFailed;
+        }
     }
     luau.Prototypes().Freeze();
 
     sim::GameHost game_host(world, &jobs, &assets, &core::GlobalInterner(), &rng);
     if (!LoadHeadlessGameModule(world, game_host, vfs, opts)) return kExitGameLoadFailed;
-    if (!mod_scripts.control_luau.empty()) {
+    if (allow_scripts && !mod_scripts.control_luau.empty()) {
         if (auto s2 = luau.RunStage2Control(ordered_mods); !s2) {
             std::cerr << "headless: control.luau failed: " << s2.error().message << '\n';
             return kExitModLoadFailed;

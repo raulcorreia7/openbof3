@@ -7,6 +7,7 @@
 #include <bof3/extras/studio_hd_reverb.hpp>
 #include <engine/sim/scaling/toml_codec.hpp>
 
+#include <array>
 #include <cmath>
 #include <doctest/doctest.h>
 #include <vector>
@@ -142,6 +143,145 @@ TEST_CASE("bof3_extras scaling_runtime: TOML, HP scaling, regen cap, crit latch,
     CHECK((dts.phase == DragonApTurnPhase::FormReverted && IsDragonFormRevertedThisRound(dts, 3)));
     const auto reg = ConsumeDragonApRegenHook(dts, 3, false, 12);
     CHECK((reg.handled && reg.clear_regen_acc && reg.value == 12));
+}
+
+TEST_CASE("bof3_extras dev_room: stations, subrooms, area mapping, lamp bank, lights, Gaist duel, registry, verdicts") {
+    CHECK(kDevRoomAreaId == 0xFF00u);
+    CHECK(kDevRoomAreaSlug == "dev_room");
+    CHECK(kDarkLabExternalAreaId == 190u);
+    CHECK(MapExternalDevAreaId(kDarkLabExternalAreaId) == kDevRoomAreaId);
+    CHECK(MapExternalDevAreaId(kDevRoomAreaId) == kDevRoomAreaId);
+    CHECK(MapExternalDevAreaId(24u) == 24u);
+    CHECK(IsDarkLabOrDevRoomArea(kDarkLabExternalAreaId));
+    CHECK(IsDarkLabOrDevRoomArea(kDevRoomAreaId));
+    CHECK_FALSE(IsDarkLabOrDevRoomArea(24u));
+
+    CHECK(CycleLabLampBank(LabLampBank::Mixed) == LabLampBank::Amber);
+    CHECK(CycleLabLampBank(LabLampBank::Amber) == LabLampBank::Chrysm);
+    CHECK(CycleLabLampBank(LabLampBank::Chrysm) == LabLampBank::Mixed);
+
+    const auto stations = LabStations();
+    REQUIRE(stations.size() == 9u);
+    CHECK((stations[0].name == "Monitor" && stations[0].tile_pos.x == doctest::Approx(50.0f) &&
+           stations[0].tile_pos.y == doctest::Approx(36.0f) && stations[0].workbench_tab == 14));
+    CHECK((stations[1].name == "GATE" && stations[1].tile_pos.x == doctest::Approx(50.0f) &&
+           stations[1].tile_pos.y == doctest::Approx(20.0f) && stations[1].workbench_tab == 0));
+    CHECK((stations[2].name == "BOSS" && stations[2].tile_pos.x == doctest::Approx(75.0f) &&
+           stations[2].tile_pos.y == doctest::Approx(40.0f) && stations[2].workbench_tab == 2));
+    CHECK((stations[3].name == "ITEM" && stations[3].tile_pos.x == doctest::Approx(25.0f) &&
+           stations[3].tile_pos.y == doctest::Approx(40.0f) && stations[3].workbench_tab == 4));
+    CHECK((stations[4].name == "GENE" && stations[4].tile_pos.x == doctest::Approx(50.0f) &&
+           stations[4].tile_pos.y == doctest::Approx(61.0f) && stations[4].workbench_tab == 8));
+    CHECK((stations[5].name == "VFX" && stations[5].tile_pos.x == doctest::Approx(25.0f) &&
+           stations[5].tile_pos.y == doctest::Approx(20.0f) && stations[5].workbench_tab == 6));
+    CHECK((stations[6].name == "Audio Lab" && stations[6].tile_pos.x == doctest::Approx(75.0f) &&
+           stations[6].tile_pos.y == doctest::Approx(20.0f) && stations[6].workbench_tab == -1));
+    CHECK((stations[7].name == "Scenario Lab" && stations[7].tile_pos.x == doctest::Approx(75.0f) &&
+           stations[7].tile_pos.y == doctest::Approx(61.0f) && stations[7].workbench_tab == -1));
+    CHECK((stations[8].name == "Modder Wing" && stations[8].tile_pos.x == doctest::Approx(25.0f) &&
+           stations[8].tile_pos.y == doctest::Approx(61.0f) && stations[8].workbench_tab == -1));
+
+    const auto rooms = LabSubRooms();
+    REQUIRE(rooms.size() == 12u);
+    for (core::u32 id = 1u; id <= 12u; ++id) {
+        const LabSubRoomSpec* room = FindLabSubRoom(id);
+        REQUIRE(room != nullptr);
+        CHECK((room->room_id == id && room->width == 40u && room->height == 32u));
+        CHECK((room->return_door.x == doctest::Approx(50.0f) && room->return_door.y == doctest::Approx(53.0f)));
+    }
+    CHECK(FindLabSubRoom(0u) == nullptr);
+    CHECK(FindLabSubRoom(13u) == nullptr);
+    const LabSubRoomSpec* dark_lab = FindLabSubRoom(12u);
+    REQUIRE(dark_lab != nullptr);
+    CHECK((dark_lab->slug == "dark_lab" && dark_lab->title == "Dark Lab Observatory" &&
+           dark_lab->entrance_pos.x == doctest::Approx(30.0f) && dark_lab->entrance_pos.y == doctest::Approx(15.0f)));
+
+    CHECK(kLabShadowStrengthScale == doctest::Approx(1.55f));
+    CHECK(kLabShadowSoftnessScale == doctest::Approx(0.55f));
+    CHECK(kLabBounceGainScale == doctest::Approx(0.34f));
+    CHECK(kLabBounceRadiusScale == doctest::Approx(0.65f));
+
+    constexpr std::array<LabLightMount, 6u> kMounts{{
+        {.id = 1u,
+         .color_bank = 0u,
+         .pos = {50.0f, 36.0f},
+         .intensity = 9.0f,
+         .radius = 8.0f,
+         .dial_emissive_only = true},
+        {.id = 2u,
+         .color_bank = 0u,
+         .pos = {52.0f, 36.0f},
+         .intensity = 2.0f,
+         .radius = 6.0f,
+         .dial_emissive_only = false},
+        {.id = 3u,
+         .color_bank = 0u,
+         .pos = {70.0f, 36.0f},
+         .intensity = 3.0f,
+         .radius = 6.0f,
+         .dial_emissive_only = false},
+        {.id = 4u,
+         .color_bank = 1u,
+         .pos = {50.0f, 38.0f},
+         .intensity = 4.0f,
+         .radius = 8.0f,
+         .dial_emissive_only = false},
+        {.id = 5u,
+         .color_bank = 2u,
+         .pos = {54.0f, 36.0f},
+         .intensity = 3.0f,
+         .radius = 8.0f,
+         .dial_emissive_only = false},
+        {.id = 6u,
+         .color_bank = 3u,
+         .pos = {80.0f, 80.0f},
+         .intensity = 1.0f,
+         .radius = 4.0f,
+         .dial_emissive_only = false},
+    }};
+    std::array<LabLightMount, 4u> selected{};
+    const core::usize picked = SelectLabLightMounts({50.0f, 36.0f}, kMounts, selected);
+    REQUIRE(picked == 3u);
+    CHECK(selected[0].id == 4u);
+    CHECK(selected[1].id == 5u);
+    CHECK(selected[2].id == 2u);
+
+    const GaistDuelStageSpec gaist = MakeGaistDuelStageSpec();
+    CHECK((gaist.encounter_id == 35u && gaist.area_id == 120u && gaist.zone_id == 5u));
+    CHECK((gaist.spawn_pos.x == doctest::Approx(33.0f) && gaist.spawn_pos.y == doctest::Approx(116.5f)));
+    CHECK((gaist.tripod_target_slot_a != gaist.tripod_target_slot_b && !gaist.grant_synthetic_rewards));
+
+    LabExtensionRegistry registry{};
+    CHECK_FALSE(registry.RegisterRoom("mod_a", 99u, "low_room", "Invalid Low ID"));
+    CHECK(registry.RegisterRoom("mod_a", 100u, "arena_ext", "Modder Arena"));
+    CHECK_FALSE(registry.RegisterRoom("mod_b", 100u, "dup_room", "Duplicate ID"));
+    CHECK(registry.RegisterRoom("mod_b", 101u, "other_room", "Other Mod Room"));
+    CHECK_FALSE(registry.RegisterStation("mod_a", 1u, "Canonical Clash", {10.0f, 10.0f}));
+    CHECK(registry.RegisterStation("mod_a", 100u, "Custom Bench", {42.0f, 42.0f}));
+    CHECK_FALSE(registry.RegisterStation("mod_b", 100u, "Duplicate Bench", {43.0f, 43.0f}));
+    CHECK(registry.FindCustomRoom(100u) != nullptr);
+    CHECK(registry.FindCustomStation(100u) != nullptr);
+    CHECK(registry.UnregisterOwner("mod_a") == 2u);
+    CHECK(registry.FindCustomRoom(100u) == nullptr);
+    CHECK(registry.FindCustomStation(100u) == nullptr);
+    CHECK(registry.FindCustomRoom(101u) != nullptr);
+
+    constexpr std::array<DevRoomEntryVerdict, 8u> kVerdicts{{
+        DevRoomEntryVerdict::Allowed,
+        DevRoomEntryVerdict::BlockedNotInGameplay,
+        DevRoomEntryVerdict::BlockedActiveCutscene,
+        DevRoomEntryVerdict::BlockedStoryLockArea,
+        DevRoomEntryVerdict::BlockedAlreadyInside,
+        DevRoomEntryVerdict::BlockedHardcoreIntegrity,
+        DevRoomEntryVerdict::BlockedDeveloperDisabled,
+        DevRoomEntryVerdict::BlockedPendingTransition,
+    }};
+    for (const DevRoomEntryVerdict verdict : kVerdicts) {
+        CHECK_FALSE(DevRoomVerdictReason(verdict).empty());
+    }
+    CHECK(DevRoomVerdictReason(DevRoomEntryVerdict::BlockedHardcoreIntegrity) != "blocked");
+    CHECK(DevRoomVerdictReason(DevRoomEntryVerdict::BlockedDeveloperDisabled) != "blocked");
+    CHECK(DevRoomVerdictReason(DevRoomEntryVerdict::BlockedPendingTransition) != "blocked");
 }
 
 } // namespace

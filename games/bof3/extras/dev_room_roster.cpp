@@ -103,4 +103,61 @@ const DevRoomEntitySpec* FindDevRoomEntity(u32 placement_id) noexcept {
     return nullptr;
 }
 
+namespace {
+
+constexpr u32 kLabSubRoomWidth = 40u;
+constexpr u32 kLabSubRoomHeight = 32u;
+constexpr Vec2 kLabReturnDoorPos{50.0f, 53.0f};
+constexpr Vec2 kLabDefaultEntrancePos{20.0f, 28.0f};
+constexpr Vec2 kDarkLabEntrancePos{30.0f, 15.0f};
+
+constexpr usize kLabStationCount = 9u;
+constexpr usize kLabSubRoomCount = 12u;
+
+// clang-format off
+constexpr std::array<LabStationSpec, kLabStationCount> kLabStations{{
+    {1u, "Monitor",      {50.0f, 36.0f}, 14, "diagnostics"},
+    {2u, "GATE",         {50.0f, 20.0f},  0, "areas"},
+    {3u, "BOSS",         {75.0f, 40.0f},  2, "bosses"},
+    {4u, "ITEM",         {25.0f, 40.0f},  4, "items"},
+    {5u, "GENE",         {50.0f, 61.0f},  8, "party"},
+    {6u, "VFX",          {25.0f, 20.0f},  6, "abilities"},
+    {7u, "Audio Lab",    {75.0f, 20.0f}, -1, "audio_lab"},
+    {8u, "Scenario Lab", {75.0f, 61.0f}, -1, "scenario_lab"},
+    {9u, "Modder Wing",  {25.0f, 61.0f}, -1, "modder_wing"},
+}};
+
+constexpr std::array<LabSubRoomSpec, kLabSubRoomCount> kLabSubRooms{{
+    { 1u, "story_boss_coliseum",       "Story Boss Coliseum",          kLabSubRoomWidth, kLabSubRoomHeight, kLabReturnDoorPos, kLabDefaultEntrancePos},
+    { 2u, "endgame_superboss_sanctum", "Endgame & Superboss Sanctum",  kLabSubRoomWidth, kLabSubRoomHeight, kLabReturnDoorPos, kLabDefaultEntrancePos},
+    { 3u, "armory_shops",              "Armory & Shops",               kLabSubRoomWidth, kLabSubRoomHeight, kLabReturnDoorPos, kLabDefaultEntrancePos},
+    { 4u, "sprite_animation_gallery",  "Sprite & Animation Gallery",   kLabSubRoomWidth, kLabSubRoomHeight, kLabReturnDoorPos, kLabDefaultEntrancePos},
+    { 5u, "visual_weather_stage",      "Visual & Weather Stage",       kLabSubRoomWidth, kLabSubRoomHeight, kLabReturnDoorPos, kLabDefaultEntrancePos},
+    { 6u, "audio_reverb_studio",       "Audio & Reverb Studio",        kLabSubRoomWidth, kLabSubRoomHeight, kLabReturnDoorPos, kLabDefaultEntrancePos},
+    { 7u, "localization_ui_lab",       "Localization & UI Lab",        kLabSubRoomWidth, kLabSubRoomHeight, kLabReturnDoorPos, kLabDefaultEntrancePos},
+    { 8u, "modder_sandbox",            "Modder Sandbox",               kLabSubRoomWidth, kLabSubRoomHeight, kLabReturnDoorPos, kLabDefaultEntrancePos},
+    { 9u, "retail_area_preview",       "Retail Area Preview",          kLabSubRoomWidth, kLabSubRoomHeight, kLabReturnDoorPos, kLabDefaultEntrancePos},
+    {10u, "enemy_menagerie",           "Enemy Menagerie",              kLabSubRoomWidth, kLabSubRoomHeight, kLabReturnDoorPos, kLabDefaultEntrancePos},
+    {11u, "master_dragon_gene_dojo",   "Master & Dragon Gene Dojo",    kLabSubRoomWidth, kLabSubRoomHeight, kLabReturnDoorPos, kLabDefaultEntrancePos},
+    {12u, "dark_lab",                  "Dark Lab Observatory",         kLabSubRoomWidth, kLabSubRoomHeight, kLabReturnDoorPos, kDarkLabEntrancePos},
+}};
+// clang-format on
+
+} // namespace
+
+Span<const LabStationSpec> LabStations() noexcept {
+    return kLabStations;
+}
+
+Span<const LabSubRoomSpec> LabSubRooms() noexcept {
+    return kLabSubRooms;
+}
+
+const LabSubRoomSpec* FindLabSubRoom(u32 room_id) noexcept {
+    for (const auto& room : kLabSubRooms) {
+        if (room.room_id == room_id) return &room;
+    }
+    return nullptr;
+}
+
 } // namespace bof3::extras

@@ -338,8 +338,15 @@ void SceneHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
     }
 
     if (m_current_area == nullptr) {
+        constexpr u32 kFallbackAreaDim = 16u;
+        constexpr usize kFallbackCells = usize{kFallbackAreaDim} * kFallbackAreaDim;
         m_fallback_area = {};
         m_fallback_area.area_id = field.area_slug;
+        m_fallback_area.width = kFallbackAreaDim;
+        m_fallback_area.height = kFallbackAreaDim;
+        m_fallback_area.cell_flags.assign(kFallbackCells, CellFlags::None);
+        m_fallback_area.cell_codes.assign(kFallbackCells, 0u);
+        m_fallback_area.corner_heights.assign(kFallbackCells, {0.0f, 0.0f, 0.0f, 0.0f});
         m_current_area = &m_fallback_area;
     }
 

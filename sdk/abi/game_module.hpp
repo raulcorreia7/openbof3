@@ -43,6 +43,7 @@ using MeshVertex = ::EngineVertex;
 using MeshDraw = ::EngineMesh;
 using RetainedMeshDraw = ::EngineRetainedMeshDraw;
 using SpriteDraw = ::EngineSprite;
+using DrawMeta = ::EngineDrawMeta;
 using TextureUpload = ::EngineTexture;
 using TextureFormat = ::EngineTextureFormat;
 using CameraView = ::EngineCamera;
@@ -156,6 +157,21 @@ inline constexpr std::uint8_t kReverbStudio = static_cast<std::uint8_t>(ENGINE_R
 inline constexpr std::uint8_t kTextureFormatRGBA8 = static_cast<std::uint8_t>(ENGINE_TEXTURE_FORMAT_RGBA8);
 inline constexpr std::uint8_t kTextureFormatR8Indexed = static_cast<std::uint8_t>(ENGINE_TEXTURE_FORMAT_R8_INDEXED);
 
+enum class RenderClass : std::uint8_t {
+    Unclassified = static_cast<std::uint8_t>(ENGINE_RENDER_CLASS_UNCLASSIFIED),
+    Terrain = static_cast<std::uint8_t>(ENGINE_RENDER_CLASS_TERRAIN),
+    RaisedProp = static_cast<std::uint8_t>(ENGINE_RENDER_CLASS_RAISED_PROP),
+    Actor = static_cast<std::uint8_t>(ENGINE_RENDER_CLASS_ACTOR),
+    Effect = static_cast<std::uint8_t>(ENGINE_RENDER_CLASS_EFFECT),
+    Water = static_cast<std::uint8_t>(ENGINE_RENDER_CLASS_WATER),
+    UI = static_cast<std::uint8_t>(ENGINE_RENDER_CLASS_UI),
+};
+
+inline constexpr std::uint8_t kDrawMetaFlagNone = static_cast<std::uint8_t>(ENGINE_DRAW_META_FLAG_NONE);
+inline constexpr std::uint8_t kDrawMetaFlagNoBloom = static_cast<std::uint8_t>(ENGINE_DRAW_META_FLAG_NO_BLOOM);
+inline constexpr std::uint8_t kDrawMetaFlagGrounded = static_cast<std::uint8_t>(ENGINE_DRAW_META_FLAG_GROUNDED);
+inline constexpr std::uint8_t kDrawMetaFlagOccluder = static_cast<std::uint8_t>(ENGINE_DRAW_META_FLAG_OCCLUDER);
+
 inline constexpr std::uint8_t kUIBool = static_cast<std::uint8_t>(ENGINE_UI_BOOL);
 inline constexpr std::uint8_t kUIInt = static_cast<std::uint8_t>(ENGINE_UI_INT);
 inline constexpr std::uint8_t kUIFloat = static_cast<std::uint8_t>(ENGINE_UI_FLOAT);
@@ -182,6 +198,10 @@ inline constexpr float kDefaultNotifyTtlSec = 3.0f;
 
 [[nodiscard]] inline bool SupportsRender(const HostServiceTable* services) noexcept {
     return engine_supports_render(services);
+}
+
+[[nodiscard]] inline bool SupportsDrawMeta(const HostServiceTable* services) noexcept {
+    return engine_supports_draw_meta(services);
 }
 
 [[nodiscard]] inline bool SupportsAudio(const HostServiceTable* services) noexcept {
@@ -364,6 +384,10 @@ struct HostServices {
             const auto need = offsetof(RenderServiceTable, capture_backdrop) + sizeof(raw->render->capture_backdrop);
             return raw->render->struct_size >= need && raw->render->capture_backdrop &&
                    raw->render->capture_backdrop(raw->host, target_texture_id);
+        }
+        [[nodiscard]] bool SupportsDrawMeta() const noexcept { return contract::SupportsDrawMeta(raw); }
+        [[nodiscard]] bool SubmitDrawMeta(const DrawMeta* items, std::size_t count) const noexcept {
+            return contract::SupportsDrawMeta(raw) && raw->render->submit_draw_meta(raw->host, items, count);
         }
     };
 

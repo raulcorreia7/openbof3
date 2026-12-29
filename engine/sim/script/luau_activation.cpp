@@ -1,4 +1,5 @@
 #include <engine/core/bytes.hpp>
+#include <engine/core/checked.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/sha256.hpp>
 #include <engine/core/vfs/vfs.hpp>
@@ -82,6 +83,114 @@ Expected<void, LuauError> RunStagedPhases(LuauHost::Impl& target, Span<const Mod
                 return std::unexpected(std::move(res.error()));
             }
         }
+    }
+    return {};
+}
+
+[[nodiscard]] bool IsSafeScriptPath(StrView path) noexcept {
+    return !path.empty() && path.front() != '/' && path.front() != '\\' && !path.contains("..") &&
+           !path.contains('\\') && !path.contains(':') && !path.contains('\0');
+}
+
+[[nodiscard]] Expected<Opt<Str>, LuauError> DiscoverControlScriptFromMount(const io::Mount& mount,
+                                                                           usize max_script_bytes) {
+    constexpr std::array<StrView, 4> kControlCandidates{
+        "scripts/control.luau",
+        "control.luau",
+        "scripts/mod.luau",
+        "mod.luau",
+    };
+    for (const StrView candidate : kControlCandidates) {
+        auto source = io::ReadText(mount, candidate, max_script_bytes);
+        if (source) return Opt<Str>{std::move(*source)};
+        if (source.error() != io::VfsError::NotFound) {
+            return std::unexpected(LuauError{Str(candidate) + ": " + Str(io::VfsErrorName(source.error()))});
+        }
+    }
+    return Opt<Str>{std::nullopt};
+}
+
+[[nodiscard]] Expected<void, LuauError> AccountScriptBudget(const LuauQuotas& quotas, StrView mod_id, StrView label,
+                                                            StrView source, usize& script_count, usize& total_bytes) {
+    if (source.empty()) return {};
+    if (source.size() > quotas.max_script_bytes) {
+        return std::unexpected(
+            LuauError{Str(mod_id) + "/" + Str(label) + ": script source too large (exceeds max_script_bytes)"});
+    }
+    ++script_count;
+    if (script_count > quotas.max_scripts) {
+        return std::unexpected(LuauError{"script count exceeds max_scripts limit"});
+    }
+    const auto next_total = core::CheckedAdd(total_bytes, source.size());
+    if (!next_total || *next_total > quotas.max_aggregate_source_bytes) {
+        return std::unexpected(LuauError{"aggregate script source exceeds max_aggregate_source_bytes limit"});
+    }
+    total_bytes = *next_total;
+    return {};
+}
+
+[[nodiscard]] Expected<void, LuauError> ValidateModSetBudgets(const LuauQuotas& quotas,
+                                                              Span<const ModScriptSet> ordered_mods,
+                                                              usize& script_count, usize& total_bytes) {
+    for (const ModScriptSet& mod : ordered_mods) {
+        const std::array<std::pair<StrView, StrView>, 7> parts{{
+            {"settings.luau", mod.settings_luau},
+            {"settings-updates.luau", mod.settings_updates_luau},
+            {"settings-final-fixes.luau", mod.settings_final_fixes_luau},
+            {"data.luau", mod.data_luau},
+            {"data-updates.luau", mod.data_updates_luau},
+            {"data-final-fixes.luau", mod.data_final_fixes_luau},
+            {"control.luau", mod.control_luau},
+        }};
+        for (const auto& [label, src] : parts) {
+            if (auto ok = AccountScriptBudget(quotas, mod.mod_id, label, src, script_count, total_bytes); !ok) {
+                return ok;
+            }
+        }
+    }
+    return {};
+}
+
+[[nodiscard]] Expected<void, LuauError> CollectControlScripts(const LuauHost::Impl& impl,
+                                                              Span<const ModScriptSet> ordered_mods,
+                                                              usize& script_count, usize& total_bytes,
+                                                              std::vector<Str>& owned_sources,
+                                                              std::vector<LuauHost::Impl::Script>& out_scripts) {
+    struct ResolvedSlot {
+        StrView mod_id{};
+        StrView inline_source{};
+        Opt<usize> owned_index{};
+    };
+    std::vector<ResolvedSlot> slots;
+    slots.reserve(ordered_mods.size());
+    owned_sources.reserve(ordered_mods.size());
+
+    for (const ModScriptSet& mod : ordered_mods) {
+        if (!mod.control_luau.empty()) {
+            slots.push_back(ResolvedSlot{mod.mod_id, mod.control_luau, std::nullopt});
+            continue;
+        }
+        const auto mit = impl.mod_mounts.find(mod.mod_id);
+        if (mit == impl.mod_mounts.end() || mit->second == nullptr) continue;
+        auto discovered = DiscoverControlScriptFromMount(*mit->second, impl.quotas.max_script_bytes);
+        if (!discovered) return std::unexpected(std::move(discovered.error()));
+        if (!discovered->has_value()) continue;
+        if (auto ok =
+                AccountScriptBudget(impl.quotas, mod.mod_id, "control.luau", **discovered, script_count, total_bytes);
+            !ok) {
+            return ok;
+        }
+        const usize idx = owned_sources.size();
+        owned_sources.push_back(std::move(**discovered));
+        slots.push_back(ResolvedSlot{mod.mod_id, {}, idx});
+    }
+
+    out_scripts.clear();
+    out_scripts.reserve(slots.size());
+    for (const ResolvedSlot& slot : slots) {
+        const StrView src =
+            slot.owned_index.has_value() ? StrView{owned_sources[*slot.owned_index]} : slot.inline_source;
+        out_scripts.push_back(LuauHost::Impl::Script{slot.mod_id, src});
     }
     return {};
 }
@@ -356,6 +465,11 @@ Expected<void, LuauError> LuauHost::RunStage0Settings(Span<const ModScriptSet> o
     if (m_impl->pending || m_impl->CallbacksLive()) {
         return std::unexpected(LuauError{"Cannot load settings during dispatch"});
     }
+    usize script_count = 0u;
+    usize total_bytes = 0u;
+    if (auto ok = ValidateModSetBudgets(m_impl->quotas, ordered_mods, script_count, total_bytes); !ok) {
+        return ok;
+    }
     auto built = RunStage0Scratch(*m_impl, ordered_mods, user_overrides);
     if (!built) return std::unexpected(std::move(built.error()));
     m_impl->settings = std::move(*built);
@@ -372,6 +486,11 @@ Expected<void, LuauError> LuauHost::RunStage1Data(const PrototypeDb& base_protot
                                                   Span<const ModScriptSet> ordered_mods) {
     if (m_impl->pending || m_impl->CallbacksLive())
         return std::unexpected(LuauError{"Cannot load data during dispatch"});
+    usize script_count = 0u;
+    usize total_bytes = 0u;
+    if (auto ok = ValidateModSetBudgets(m_impl->quotas, ordered_mods, script_count, total_bytes); !ok) {
+        return ok;
+    }
     auto built = RunStage1Scratch(*m_impl, base_prototypes, m_impl->settings, ordered_mods);
     if (!built) return std::unexpected(std::move(built.error()));
     m_impl->prototypes = std::move(*built);
@@ -382,12 +501,18 @@ Expected<void, LuauError> LuauHost::RunStage1Data(const PrototypeDb& base_protot
 
 Expected<void, LuauError> LuauHost::RunStage2Control(Span<const ModScriptSet> ordered_mods,
                                                      const ControlActivation& activation) {
-    m_impl->prototypes.Freeze();
-    std::vector<Impl::Script> scripts;
-    scripts.reserve(ordered_mods.size());
-    for (const auto& mod : ordered_mods) {
-        if (!mod.control_luau.empty()) scripts.push_back({mod.mod_id, mod.control_luau});
+    usize script_count = 0u;
+    usize total_bytes = 0u;
+    if (auto ok = ValidateModSetBudgets(m_impl->quotas, ordered_mods, script_count, total_bytes); !ok) {
+        return ok;
     }
+    std::vector<Str> owned_sources;
+    std::vector<Impl::Script> scripts;
+    if (auto ok = CollectControlScripts(*m_impl, ordered_mods, script_count, total_bytes, owned_sources, scripts);
+        !ok) {
+        return ok;
+    }
+    m_impl->prototypes.Freeze();
     return m_impl->Activate(scripts, activation);
 }
 
@@ -397,6 +522,17 @@ Expected<void, LuauError> LuauHost::RunAllStagesAtomic(const PrototypeDb& base_p
                                                        const ControlActivation& activation) {
     if (m_impl->pending || m_impl->CallbacksLive()) {
         return std::unexpected(LuauError{"Cannot run atomic stage load during dispatch"});
+    }
+    usize script_count = 0u;
+    usize total_bytes = 0u;
+    if (auto ok = ValidateModSetBudgets(m_impl->quotas, ordered_mods, script_count, total_bytes); !ok) {
+        return ok;
+    }
+    std::vector<Str> owned_sources;
+    std::vector<Impl::Script> scripts;
+    if (auto ok = CollectControlScripts(*m_impl, ordered_mods, script_count, total_bytes, owned_sources, scripts);
+        !ok) {
+        return ok;
     }
     auto staged_settings = RunStage0Scratch(*m_impl, ordered_mods, setting_values);
     if (!staged_settings) return std::unexpected(std::move(staged_settings.error()));
@@ -422,12 +558,6 @@ Expected<void, LuauError> LuauHost::RunAllStagesAtomic(const PrototypeDb& base_p
     const auto next_startup = staged_settings->CanonicalStartupBytes();
     const SimulationIdentity staged_identity = ComputeSimulationIdentity(
         id_entries, next_startup, staged_settings->CanonicalRuntimeGlobalBytes(), staged_registry.CanonicalBytes());
-
-    std::vector<Impl::Script> scripts;
-    scripts.reserve(ordered_mods.size());
-    for (const auto& mod : ordered_mods) {
-        if (!mod.control_luau.empty()) scripts.push_back({mod.mod_id, mod.control_luau});
-    }
 
     Impl::AtomicStageState state{
         .prototypes = std::move(*staged_prototypes),
@@ -489,12 +619,29 @@ Expected<void, LuauError> LuauHost::ReloadMod(StrView mod_id, StrView new_contro
     return result;
 }
 
+Expected<Opt<Str>, LuauError> LuauHost::DiscoverControlScript(const io::Mount& mount, usize max_script_bytes) {
+    return DiscoverControlScriptFromMount(mount, max_script_bytes);
+}
+
 Expected<void, LuauError> LuauHost::ReloadModFromFile(StrView mod_id, const io::Vfs& files, StrView path) {
     if (m_impl->CallbacksLive() || m_impl->pending) {
         return std::unexpected(
             LuauError{Str("cannot reload mod '") + Str(mod_id) + "' while callbacks are dispatching"});
     }
+    if (!IsSafeScriptPath(path)) {
+        return std::unexpected(LuauError{Str(path) + ": blocked unsafe script path"});
+    }
     auto source = io::ReadText(files, path, m_impl->quotas.max_script_bytes);
+    if (!source && source.error() == io::VfsError::NotFound) {
+        constexpr StrView kControlLeaf = "control.luau";
+        constexpr StrView kControlSlashLeaf = "/control.luau";
+        if (path == kControlLeaf) {
+            source = io::ReadText(files, "mod.luau", m_impl->quotas.max_script_bytes);
+        } else if (path.ends_with(kControlSlashLeaf)) {
+            const Str fallback = Str{path.substr(0u, path.size() - kControlLeaf.size())} + "mod.luau";
+            source = io::ReadText(files, fallback, m_impl->quotas.max_script_bytes);
+        }
+    }
     if (!source) return std::unexpected(LuauError{Str(path) + ": " + Str(io::VfsErrorName(source.error()))});
     return ReloadMod(mod_id, *source);
 }

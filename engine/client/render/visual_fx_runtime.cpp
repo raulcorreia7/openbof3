@@ -316,10 +316,42 @@ bool VisualFxSystem::SubmitShadowCaster(const ShadowCasterDesc& caster) noexcept
     return false;
 }
 
-void VisualFxSystem::Reset() noexcept {
+bool VisualFxSystem::TryConsumeEventSequence(u64 event_seq) noexcept {
+    if (event_seq == 0u) return true;
+    if (event_seq <= m_last_event_seq) return false;
+    m_last_event_seq = event_seq;
+    return true;
+}
+
+void VisualFxSystem::ClearOnSceneCut() noexcept {
     ClearImpactPulses();
     ClearLocalLights();
     ClearShadowCasters();
+    m_last_event_seq = 0u;
+}
+
+void VisualFxSystem::Reset() noexcept {
+    ClearOnSceneCut();
+}
+
+FilteredRumble FilterRumbleOutput(const FeedbackGatePolicy& policy, FeedbackCategory category, f32 low_freq,
+                                  f32 high_freq, u32 duration_ms) noexcept {
+    if (policy.vanilla || !policy.focused || policy.resimulating || duration_ms == 0u) return {};
+    const bool category_enabled = (category == FeedbackCategory::Combat && policy.combat_vib) ||
+                                  (category == FeedbackCategory::Field && policy.field_vib) ||
+                                  (category == FeedbackCategory::Ui && policy.ui_vib);
+    if (!category_enabled) return {};
+    const f32 strength = std::clamp(policy.vibration_strength, 0.0f, 1.0f);
+    if (strength <= 0.0f) return {};
+    const f32 scaled_low = std::clamp(low_freq, 0.0f, 1.0f) * strength;
+    const f32 scaled_high = std::clamp(high_freq, 0.0f, 1.0f) * strength;
+    if (scaled_low <= 0.0f && scaled_high <= 0.0f) return {};
+    return FilteredRumble{
+        .low_frequency = scaled_low,
+        .high_frequency = scaled_high,
+        .duration_ms = duration_ms,
+        .active = true,
+    };
 }
 
 } // namespace client

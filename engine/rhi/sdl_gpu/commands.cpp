@@ -15,7 +15,6 @@ using internal::FnvMixU64;
 
 namespace {
 
-constexpr usize kMaxColorTargets = 8u;
 constexpr u64 kScissorHashTag = 0x5C15u;
 
 [[nodiscard]] SDL_GPULoadOp ToSdlLoadOp(LoadOp op) noexcept {
@@ -41,7 +40,7 @@ constexpr u64 kScissorHashTag = 0x5C15u;
 }
 
 bool FillColorAttachmentInfo(internal::ResourcePool<TextureRecord>& textures, const ColorAttachmentDesc& attach,
-                             SDL_GPUColorTargetInfo& out) noexcept {
+                             SDL_GPUColorTargetInfo& out, TextureFormat& out_format) noexcept {
     auto* rec = textures.get(
         internal::ResourcePool<TextureRecord>::HandleType{attach.texture.index, attach.texture.generation});
     if (rec == nullptr || rec->gpu_tex == nullptr || !rec->desc.render_target ||
@@ -55,16 +54,19 @@ bool FillColorAttachmentInfo(internal::ResourcePool<TextureRecord>& textures, co
     out.load_op = ToSdlLoadOp(attach.load_op);
     out.store_op = ToSdlStoreOp(attach.store_op);
     out.cycle = ResolveAttachmentCycle(attach.cycle, attach.load_op, rec->is_swapchain);
+    out_format = rec->desc.format;
     return true;
 }
 
 bool BuildColorTargets(internal::ResourcePool<TextureRecord>& textures, const RenderPassDesc& desc,
-                       std::array<SDL_GPUColorTargetInfo, kMaxColorTargets>& out, u32& out_count) noexcept {
+                       std::array<SDL_GPUColorTargetInfo, kMaxColorTargets>& out,
+                       std::array<TextureFormat, kMaxColorTargets>& out_formats, u32& out_count) noexcept {
     out_count = 0u;
     if (!desc.color_attachments.empty()) {
         if (desc.color_attachments.size() > out.size()) return false;
         for (const ColorAttachmentDesc& attach : desc.color_attachments) {
-            if (!FillColorAttachmentInfo(textures, attach, out[out_count++])) return false;
+            if (!FillColorAttachmentInfo(textures, attach, out[out_count], out_formats[out_count])) return false;
+            ++out_count;
         }
         return true;
     }
@@ -72,7 +74,8 @@ bool BuildColorTargets(internal::ResourcePool<TextureRecord>& textures, const Re
     const LoadOp load_op = desc.clear_color ? LoadOp::Clear : LoadOp::Load;
     for (const TextureHandle th : desc.color_targets) {
         const ColorAttachmentDesc legacy{th, load_op, StoreOp::Store, desc.clear_value, false};
-        if (!FillColorAttachmentInfo(textures, legacy, out[out_count++])) return false;
+        if (!FillColorAttachmentInfo(textures, legacy, out[out_count], out_formats[out_count])) return false;
+        ++out_count;
     }
     return true;
 }
@@ -167,6 +170,8 @@ void Device::CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc) {
     cl->in_pass = true;
     cl->pass_requested_native = has_colors || has_depth;
     cl->pass_has_depth_target = false;
+    cl->pass_color_target_count = 0u;
+    cl->pass_color_formats = {};
     cl->has_gpu_pipeline_bound = false;
     cl->bound_pipeline = {};
     cl->bound_vb = {};
@@ -181,8 +186,9 @@ void Device::CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc) {
     if (m_impl->gpu == nullptr || !has_colors) return;
 
     std::array<SDL_GPUColorTargetInfo, kMaxColorTargets> color_infos{};
+    std::array<TextureFormat, kMaxColorTargets> color_formats{};
     u32 color_count = 0u;
-    if (!BuildColorTargets(m_impl->textures, desc, color_infos, color_count)) return;
+    if (!BuildColorTargets(m_impl->textures, desc, color_infos, color_formats, color_count)) return;
     SDL_GPUDepthStencilTargetInfo depth_info{};
     TextureRecord* depth_rec = nullptr;
     if (!BuildDepthTarget(m_impl->textures, desc, depth_info, depth_rec)) return;
@@ -195,6 +201,8 @@ void Device::CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc) {
     cl->render_pass = SDL_BeginGPURenderPass(cl->cmd_buf, color_infos.data(), color_count, depth_ptr);
     if (cl->render_pass != nullptr) {
         cl->pass_has_depth_target = (depth_rec != nullptr);
+        cl->pass_color_target_count = color_count;
+        cl->pass_color_formats = color_formats;
         InvalidatePassTargets(m_impl->textures, desc, depth_rec);
     }
 }
@@ -250,6 +258,8 @@ void Device::CmdEndPass(CommandListHandle cmd) {
     cl->has_gpu_pipeline_bound = false;
     cl->pass_requested_native = false;
     cl->pass_has_depth_target = false;
+    cl->pass_color_target_count = 0u;
+    cl->pass_color_formats = {};
     cl->in_pass = false;
 }
 

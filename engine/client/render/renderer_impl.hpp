@@ -5,6 +5,7 @@
 #include <engine/rhi/shader_compiler.hpp>
 
 #include "renderer_internal.hpp"
+#include "renderer_shader_sources.hpp"
 
 #include <array>
 #include <vector>
@@ -22,10 +23,15 @@ struct Renderer::Impl {
     std::array<internal::PipelineHandle, 24> hd_mask_pipelines{};
     std::array<internal::PipelineHandle, 24> world_pipelines{};
     std::array<internal::PipelineHandle, 24> world_hd_pipelines{};
+    std::array<internal::PipelineHandle, 24> world_precise_pipelines{};
+    std::array<internal::PipelineHandle, 24> world_hd_precise_pipelines{};
     internal::WorldShaderBlobs world_shaders{};
+    internal::WorldShaderBlobs world_precise_shaders{};
     internal::MaskShaderBlobs mask_shaders{};
     internal::PipelineHandle present_pipeline{};
     internal::PipelineHandle present_target_pipeline{};
+    internal::PipelineHandle rc_compute_pso{};
+    internal::PipelineHandle ao_shadow_pso{};
     internal::PipelineHandle bloom_extract_pso{};
     internal::PipelineHandle bloom_blur_pso{};
     internal::PipelineHandle composite_pso{};
@@ -35,6 +41,10 @@ struct Renderer::Impl {
     internal::TextureHandle scene_color{};
     internal::TextureHandle depth{};
     internal::TextureHandle hdr_color{};
+    internal::TextureHandle hdr_lit{};
+    internal::TextureHandle scene_receiver{};
+    internal::TextureHandle rc_c0{};
+    internal::TextureHandle rc_c1{};
     internal::TextureHandle bloom_a{};
     internal::TextureHandle bloom_b{};
     internal::TextureHandle black_tex{};
@@ -43,6 +53,7 @@ struct Renderer::Impl {
     internal::UVec2 depth_size{};
     internal::TextureFormat depth_format = internal::TextureFormat::D32Float;
     internal::UVec2 hdr_size{};
+    internal::UVec2 rc_grid_size{};
     internal::UVec2 bloom_size{};
     internal::UVec2 hdr_failed_extent{};
     bool hdr_failed_need_bloom = false;
@@ -103,6 +114,9 @@ struct Renderer::Impl {
     internal::u64 scene_color_cache_key = 0u;
     internal::u64 scene_color_cache_hits = 0u;
     internal::u64 scene_color_cache_misses = 0u;
+    ankerl::unordered_dense::map<internal::u32, internal::u8> batch_actor_meta{};
+    internal::u64 draw_meta_hash = 0u;
+    bool has_draw_meta = false;
     bool scene_color_cache_valid = false;
     bool scene_color_cache_hdr = false;
     bool scene_color_cache_bloom = false;
@@ -123,6 +137,7 @@ struct Renderer::Impl {
         bool custom_viewport = false;
         bool custom_scissor = false;
         bool bound_brightmap_active = false;
+        internal::u8 bound_actor_mode = 0u;
     };
 
     struct DrawBatchArgs {
@@ -177,8 +192,11 @@ struct Renderer::Impl {
     bool DrawBatch(internal::CommandListHandle cmd, const internal::Batch& batch, const DrawBatchArgs& args,
                    DrawBatchState& state);
     bool RenderBatchRange(internal::CommandListHandle cmd, const BatchRangeDesc& desc);
-    bool RenderBloomPasses(internal::CommandListHandle cmd);
-    bool RenderCompositePass(internal::CommandListHandle cmd, internal::TextureHandle target, bool use_bloom);
+    bool RenderRadianceCascadesPass(internal::CommandListHandle cmd, internal::UVec2 extent);
+    bool RenderLightingAoShadowPass(internal::CommandListHandle cmd, internal::UVec2 extent, bool use_rc);
+    bool RenderBloomPasses(internal::CommandListHandle cmd, internal::TextureHandle source_hdr);
+    bool RenderCompositePass(internal::CommandListHandle cmd, internal::TextureHandle target,
+                             internal::TextureHandle source_hdr, bool use_bloom);
     bool RenderLdrScenePass(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,
                             DisplayRectPx rect, internal::Vec4 clear);
     bool RenderWorldHdToTarget(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,

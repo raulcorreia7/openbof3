@@ -199,11 +199,16 @@ constexpr std::array<WeatherPaletteEntry, kWeatherPresetCount> kWeatherPalettes{
     return SafeNormalize3(toward_sun, kDefaultSunDir);
 }
 
+[[nodiscard]] bool HasWorldRelighting(const sim::SceneEnvironment& env, const Hd2dPostConfig& post) noexcept {
+    return env.hd_lighting || post.modern_lighting || post.diorama_details ||
+           post.radiance_cascades != LightingQuality::Off || post.depth_fog != EffectIntensity::Off ||
+           post.water_effects != EffectIntensity::Off || post.surface_sheen != EffectIntensity::Off ||
+           post.pbr_shading != EffectIntensity::Off;
+}
+
 [[nodiscard]] bool HasAnyModernLighting(const sim::SceneEnvironment& env, const Hd2dPostConfig& post) noexcept {
-    return env.hd_lighting || post.radiance_cascades != LightingQuality::Off ||
-           post.soft_shadows != LightingQuality::Off || post.ambient_occlusion != LightingQuality::Off ||
-           post.depth_fog != EffectIntensity::Off || post.water_effects != EffectIntensity::Off ||
-           post.surface_sheen != EffectIntensity::Off || post.diorama_details;
+    return HasWorldRelighting(env, post) || post.modern_shadows || post.soft_shadows != LightingQuality::Off ||
+           post.ambient_occlusion != LightingQuality::Off || post.contact_shadows != EffectIntensity::Off;
 }
 
 } // namespace
@@ -258,15 +263,46 @@ WorldLightingState BuildWorldLightingState(const sim::SceneEnvironment& env, con
     out.ambient_color = Vec3{std::max(0.0f, env.ambient_color.x), std::max(0.0f, env.ambient_color.y),
                              std::max(0.0f, env.ambient_color.z)};
 
-    const bool modern = HasAnyModernLighting(env, post);
-    out.hd_mix = modern ? 1.0f : 0.0f;
+    const bool relight = HasWorldRelighting(env, post);
+    out.hd_mix = relight ? 1.0f : 0.0f;
+    out.light_flags = 0u;
+    if (post.diorama_details) out.light_flags |= kLightFlagDetails;
+    if (post.modern_shadows || post.soft_shadows != LightingQuality::Off) out.light_flags |= kLightFlagModernShadows;
+    if (post.modern_lighting || env.hd_lighting || post.radiance_cascades != LightingQuality::Off) {
+        out.light_flags |= kLightFlagModernLighting;
+    }
+    if (post.hide_painted_shadows) out.light_flags |= kLightFlagHidePaintedShadows;
+
+    constexpr f32 kMinBaseLightScale = 0.25f;
+    constexpr f32 kMaxBaseLightScale = 2.0f;
+    constexpr f32 kMaxLightScale = 3.0f;
+    constexpr f32 kMinReachScale = 0.10f;
+    constexpr f32 kMaxShadowScale = 2.0f;
+    out.base_light_scale = std::isfinite(post.base_light_scale)
+                               ? std::clamp(post.base_light_scale, kMinBaseLightScale, kMaxBaseLightScale)
+                               : 1.0f;
+    out.light_intensity_scale =
+        std::isfinite(post.light_intensity_scale) ? std::clamp(post.light_intensity_scale, 0.0f, kMaxLightScale) : 1.0f;
+    out.light_reach_scale = std::isfinite(post.light_reach_scale)
+                                ? std::clamp(post.light_reach_scale, kMinReachScale, kMaxLightScale)
+                                : 1.0f;
+    out.shadow_strength_scale = std::isfinite(post.shadow_strength_scale)
+                                    ? std::clamp(post.shadow_strength_scale, 0.0f, kMaxShadowScale)
+                                    : 1.0f;
+    out.rc_quality = post.radiance_cascades;
+    out.contact_strength = EffectIntensityScale(post.contact_shadows);
+
     out.gi_strength = ResolveGiStrength(post.radiance_cascades);
-    out.pbr_strength =
-        std::clamp(EffectIntensityScale(post.surface_sheen) + (post.diorama_details ? kPbrDioramaBonus : 0.0f), 0.0f,
-                   kPbrMaxStrength);
-    out.shadow_strength = ResolveShadowStrength(post.soft_shadows);
+    const f32 pbr_base = std::max(EffectIntensityScale(post.surface_sheen), EffectIntensityScale(post.pbr_shading));
+    out.pbr_strength = std::clamp(pbr_base + (post.diorama_details ? kPbrDioramaBonus : 0.0f), 0.0f, kPbrMaxStrength);
+    if (post.soft_shadows != LightingQuality::Off) {
+        out.shadow_strength = ResolveShadowStrength(post.soft_shadows);
+    } else {
+        out.shadow_strength = post.modern_shadows ? kShadowMedium : 0.0f;
+    }
     out.ao_strength = ResolveAoStrength(post.ambient_occlusion);
-    out.shadows_enabled = out.shadow_strength > 0.0f || out.ao_strength > 0.0f;
+    out.shadows_enabled =
+        out.shadow_strength > 0.0f || out.ao_strength > 0.0f || out.contact_strength > 0.0f || post.modern_shadows;
     out.has_explicit_shadow_casters = fx.ActiveShadowCasterCount() > 0u;
 
     const f32 view_w = static_cast<f32>(out.viewport.x);
@@ -281,9 +317,9 @@ WorldLightingState BuildWorldLightingState(const sim::SceneEnvironment& env, con
         }
         UnifiedLocalLight& dst = out.local_lights[out.local_light_count++];
         dst.screen_pos = Vec3{light.position.x * inv_w, light.position.y * inv_h, light.position.z};
-        dst.screen_radius = std::max(kEpsilon, light.radius * inv_w);
+        dst.screen_radius = std::max(kEpsilon, light.radius * out.light_reach_scale * inv_w);
         dst.linear_color = light.linear_color;
-        dst.intensity = light.intensity;
+        dst.intensity = light.intensity * out.light_intensity_scale;
         dst.active = true;
     }
 
@@ -295,9 +331,9 @@ WorldLightingState BuildWorldLightingState(const sim::SceneEnvironment& env, con
             const Vec3 srgb = UnpackRgb24(plights[i].color_rgb);
             UnifiedLocalLight& dst = out.local_lights[out.local_light_count++];
             dst.screen_pos = Vec3{plights[i].x * inv_w, plights[i].y * inv_h, plights[i].view_z};
-            dst.screen_radius = std::max(kEpsilon, plights[i].radius * inv_w);
+            dst.screen_radius = std::max(kEpsilon, plights[i].radius * out.light_reach_scale * inv_w);
             dst.linear_color = Vec3{core::SrgbToLinear(srgb.x), core::SrgbToLinear(srgb.y), core::SrgbToLinear(srgb.z)};
-            dst.intensity = plights[i].intensity;
+            dst.intensity = plights[i].intensity * out.light_intensity_scale;
             dst.active = true;
         }
     }
@@ -358,10 +394,14 @@ CharacterShadowProjection SolveCharacterShadow(Vec2 foot_screen_px, f32 radius_p
     const f32 contrast = total_direct / std::max(kEpsilon, total_direct + ambient_fill);
     const f32 overcast_atten = 1.0f - lighting.weather.overcast * kShadowOvercastAtten;
 
-    out.cast_opacity = std::clamp(lighting.shadow_strength * contrast * overcast_atten * kShadowMaxCastOpacity, 0.0f,
-                                  kShadowMaxCastOpacity);
-    const f32 contact_driver = std::max(lighting.ao_strength, lighting.shadow_strength * kShadowContactFallbackScale);
-    out.contact_opacity = std::clamp(contact_driver * kShadowMaxContactOpacity, 0.0f, kShadowMaxContactOpacity);
+    const f32 shadow_scale = std::max(0.0f, lighting.shadow_strength_scale);
+    out.cast_opacity =
+        std::clamp(lighting.shadow_strength * shadow_scale * contrast * overcast_atten * kShadowMaxCastOpacity, 0.0f,
+                   kShadowMaxCastOpacity);
+    const f32 contact_driver = std::max(
+        {lighting.ao_strength, lighting.contact_strength, lighting.shadow_strength * kShadowContactFallbackScale});
+    out.contact_opacity =
+        std::clamp(contact_driver * shadow_scale * kShadowMaxContactOpacity, 0.0f, kShadowMaxContactOpacity);
 
     out.shadow_tint = Vec3{
         std::clamp(lighting.weather.sky_zenith.x * kShadowGlazeSkyWeight +
@@ -399,8 +439,8 @@ UnifiedSceneHdUniforms BuildUnifiedSceneHdUniforms(const WorldLightingState& lig
     u.gi_bounce_pbr = Vec4{lighting.weather.ground_bounce, lighting.pbr_strength};
     u.weather_fog = Vec4{lighting.weather.fog_color, lighting.weather.fog_density};
     u.water_wet_time = Vec4{lighting.weather.wetness, lighting.weather.water_ripple_strength, lighting.anim_time_sec,
-                            lighting.ao_strength};
-    u.viewport_inv = Vec4{inv_w, inv_h, aspect, lighting.weather.overcast};
+                            lighting.base_light_scale};
+    u.viewport_inv = Vec4{inv_w, inv_h, aspect, 0.0f};
     for (usize i = 0u; i < kMaxUnifiedLocalLights; ++i) {
         const UnifiedLocalLight& l = lighting.local_lights[i];
         if (l.active) {

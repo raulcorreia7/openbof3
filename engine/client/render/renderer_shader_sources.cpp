@@ -54,6 +54,26 @@ struct PresentVariant {
     return out;
 }
 
+[[nodiscard]] Str MakePerspectiveWorldVertex(StrView src) {
+    Str out{src};
+    const auto strip = [&](StrView from, StrView to) {
+        if (const usize pos = out.find(from); pos != Str::npos) {
+            out.replace(pos, from.size(), to);
+        }
+    };
+    strip("noperspective out vec2 uv;", "out vec2 uv;");
+    strip("noperspective out vec4 tint;", "out vec4 tint;");
+    return out;
+}
+
+[[nodiscard]] Str PatchHdFlashReceiver(StrView body) {
+    Str out{body};
+    if (const usize pos = out.rfind('}'); pos != Str::npos) {
+        out.insert(pos, "    out_receiver = build_receiver_output(out_hdr.a);\n");
+    }
+    return out;
+}
+
 } // namespace
 
 SceneShaderSources BuildSceneShaderSources(PresentationFilter filter) {
@@ -67,11 +87,12 @@ SceneShaderSources BuildSceneShaderSources(PresentationFilter filter) {
     const Str src_flash_cutout{RequireEmbedded("scene/flash_cutout.frag")};
     const Str src_hd_normal{RequireEmbedded("scene/hd.frag")};
     const Str src_hd_cutout{RequireEmbedded("scene/hd_cutout.frag")};
-    const Str src_hd_flash{RequireEmbedded("scene/hd_flash.frag")};
-    const Str src_hd_flash_cutout{RequireEmbedded("scene/hd_flash_cutout.frag")};
+    const Str src_hd_flash = PatchHdFlashReceiver(RequireEmbedded("scene/hd_flash.frag"));
+    const Str src_hd_flash_cutout = PatchHdFlashReceiver(RequireEmbedded("scene/hd_flash_cutout.frag"));
     SceneShaderSources out{};
     out.vertex = Str{RequireEmbedded("scene/scene.vert")};
     out.world_vertex = Str{RequireEmbedded("scene/world.vert")};
+    out.world_vertex_precise = MakePerspectiveWorldVertex(out.world_vertex);
     out.world_frag_normal = world_header + src_normal;
     out.world_frag_cutout = world_header + src_cutout;
     out.world_frag_flash = world_header + src_flash;
@@ -93,6 +114,8 @@ SceneShaderSources BuildSceneShaderSources(PresentationFilter filter) {
     out.frag_hd_mask = hd_header + Str{kHdMaskBody};
     out.frag_hd_mask_cutout = hd_header + Str{kHdMaskCutoutBody};
     out.fullscreen_vert = Str{RequireEmbedded("post/fullscreen.vert")};
+    out.comp_light_rc = Str{RequireEmbedded("post/light_rc.comp")};
+    out.frag_light_ao_shadow = Str{RequireEmbedded("post/light_ao_shadow.frag")};
     out.frag_bloom_extract = Str{RequireEmbedded("post/hd2d_bloom_extract.frag")};
     out.frag_bloom_blur = Str{RequireEmbedded("post/hd2d_bloom_blur.frag")};
     out.frag_hd2d_composite = Str{RequireEmbedded("post/hd2d_composite.frag")};

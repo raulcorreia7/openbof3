@@ -240,4 +240,152 @@ BuiltPage PageRegistry::BuildPage(core::StrView page_id, MenuContext& context) c
     return built;
 }
 
+void TabNavStack::Push(core::Str page_id, core::Str focused_row_id, core::f32 scroll_y) {
+    if (page_id.empty()) return;
+    if (!m_entries.empty() && m_entries.back().page_id == page_id) {
+        if (!focused_row_id.empty()) m_entries.back().focused_row_id = std::move(focused_row_id);
+        m_entries.back().scroll_y = scroll_y;
+        return;
+    }
+    m_entries.push_back(TabNavEntry{
+        .page_id = std::move(page_id),
+        .focused_row_id = std::move(focused_row_id),
+        .scroll_y = scroll_y,
+    });
+}
+
+bool TabNavStack::Back() noexcept {
+    if (m_entries.size() <= 1u) return false;
+    m_entries.pop_back();
+    return true;
+}
+
+void TabNavStack::SaveFocus(core::StrView focused_row_id, core::f32 scroll_y) {
+    if (m_entries.empty()) return;
+    m_entries.back().focused_row_id = core::Str{focused_row_id};
+    m_entries.back().scroll_y = scroll_y;
+}
+
+const TabNavEntry* TabNavStack::Current() const noexcept {
+    return m_entries.empty() ? nullptr : &m_entries.back();
+}
+
+TabNavEntry* TabNavStack::Current() noexcept {
+    return m_entries.empty() ? nullptr : &m_entries.back();
+}
+
+bool TabNavStack::OnPageUnregistered(core::StrView page_id, const PageRegistry* registry,
+                                     core::StrView fallback_page_id) {
+    if (page_id.empty() || m_entries.empty()) return false;
+    const auto matches = [page_id](const TabNavEntry& entry) noexcept { return entry.page_id == page_id; };
+    if (!std::ranges::any_of(m_entries, matches)) return false;
+
+    core::Str resolved_parent{};
+    if (registry != nullptr) {
+        if (const PageSpec* spec = registry->FindPage(page_id); spec != nullptr) {
+            if (!spec->parent_id.empty() && spec->parent_id != page_id &&
+                registry->FindPage(spec->parent_id) != nullptr) {
+                resolved_parent = spec->parent_id;
+            } else if (!spec->tab_id.empty()) {
+                if (const TabSpec* tab = registry->FindTab(spec->tab_id);
+                    tab != nullptr && !tab->root_page.empty() && tab->root_page != page_id &&
+                    registry->FindPage(tab->root_page) != nullptr) {
+                    resolved_parent = tab->root_page;
+                }
+            }
+        }
+    }
+
+    (void)std::erase_if(m_entries, matches);
+    if (!m_entries.empty()) return true;
+
+    if (!resolved_parent.empty()) {
+        m_entries.push_back(TabNavEntry{.page_id = std::move(resolved_parent)});
+        return true;
+    }
+    if (!fallback_page_id.empty() && fallback_page_id != page_id) {
+        m_entries.push_back(TabNavEntry{.page_id = core::Str{fallback_page_id}});
+        return true;
+    }
+    if (registry != nullptr) {
+        MenuContext empty_ctx{};
+        const std::vector<const TabSpec*> tabs = registry->Tabs(empty_ctx);
+        for (const TabSpec* tab : tabs) {
+            if (tab != nullptr && !tab->root_page.empty() && tab->root_page != page_id &&
+                registry->FindPage(tab->root_page) != nullptr) {
+                m_entries.push_back(TabNavEntry{.page_id = tab->root_page});
+                return true;
+            }
+        }
+    }
+    return true;
+}
+
+void RegisterEnhancedRootTabs(PageRegistry& registry) {
+    struct RootTabDef {
+        core::StrView id;
+        core::StrView label_key;
+        core::StrView title;
+        core::i32 order;
+    };
+    constexpr core::i32 kOrderPlay = 0;
+    constexpr core::i32 kOrderGameplay = 1;
+    constexpr core::i32 kOrderDisplay = 2;
+    constexpr core::i32 kOrderAudio = 3;
+    constexpr core::i32 kOrderControls = 4;
+    constexpr core::i32 kOrderSystem = 5;
+    constexpr core::i32 kOrderSystemMods = 0;
+    constexpr core::i32 kOrderSystemModStore = 1;
+
+    constexpr RootTabDef kRootTabs[] = {
+        {"play", "ui.tab.play", "Play", kOrderPlay},
+        {"gameplay", "ui.tab.gameplay", "Gameplay", kOrderGameplay},
+        {"display", "ui.tab.display", "Display", kOrderDisplay},
+        {"audio", "ui.tab.audio", "Audio", kOrderAudio},
+        {"controls", "ui.tab.controls", "Controls", kOrderControls},
+        {"system", "ui.tab.system", "System", kOrderSystem},
+    };
+
+    for (const RootTabDef& def : kRootTabs) {
+        registry.AddTab(TabSpec{
+            .id = core::Str{def.id},
+            .label_key = core::Str{def.label_key},
+            .title = core::Str{def.title},
+            .root_page = core::Str{def.id},
+            .order = def.order,
+        });
+        PageSpec page{
+            .id = core::Str{def.id},
+            .tab_id = core::Str{def.id},
+            .label_key = core::Str{def.label_key},
+            .title = core::Str{def.title},
+            .order = def.order,
+        };
+        if (def.id == "system") {
+            page.build = [](PageBuilder& builder, MenuContext&) {
+                builder.LinkPage("system.mods");
+                builder.LinkPage("system.mod_store");
+            };
+        }
+        registry.AddPage(std::move(page));
+    }
+
+    registry.AddPage(PageSpec{
+        .id = "system.mods",
+        .tab_id = "system",
+        .parent_id = "system",
+        .label_key = "ui.page.system.mods",
+        .title = "Mods",
+        .order = kOrderSystemMods,
+    });
+    registry.AddPage(PageSpec{
+        .id = "system.mod_store",
+        .tab_id = "system",
+        .parent_id = "system",
+        .label_key = "ui.page.system.mod_store",
+        .title = "Mod Store",
+        .order = kOrderSystemModStore,
+    });
+}
+
 } // namespace client::ui

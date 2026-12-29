@@ -1152,5 +1152,90 @@ TEST_CASE("foundation_host_zip_mount") {
         REQUIRE(cm);
         CHECK((*cm)->Open("assets/movies/corrupt.webm") == std::unexpected(VfsError::Corrupt));
     }
+
+    // 9. ZipLimits::ModArchive() boundary checks: 8,192 vs 8,193 entries (including directories) and 256 MiB total cap.
+    {
+        constexpr auto kModLimits = io::ZipLimits::ModArchive();
+        CHECK(kModLimits.max_entries == 8192u);
+        CHECK(kModLimits.max_file_size == u64{64} * core::kBytesPerMiB);
+        CHECK(kModLimits.max_total_size == u64{256} * core::kBytesPerMiB);
+        CHECK(kModLimits.max_ratio == 1000u);
+        CHECK(kModLimits.max_directory_bytes == usize{64} * core::kBytesPerMiB);
+
+        auto build_entry_count_zip = [](usize file_count, usize dir_count) {
+            std::vector<byte> out;
+            std::vector<byte> cd;
+            out.reserve((file_count + dir_count) * 48u);
+            cd.reserve((file_count + dir_count) * 64u);
+            const std::string one = "x";
+            const auto one_crc = static_cast<u32>(
+                ::crc32(0u, reinterpret_cast<const Bytef*>(one.data()), static_cast<uInt>(one.size())));
+            for (usize i = 0u; i < file_count; ++i) {
+                const std::string name = "f" + std::to_string(i) + ".txt";
+                const auto off = static_cast<u32>(out.size());
+                AppendZipLocalAndCd(out, cd, name, AsBytes(one), 1u, one_crc, 20u, 0u, off);
+            }
+            for (usize i = 0u; i < dir_count; ++i) {
+                const std::string name = "d" + std::to_string(i) + "/";
+                const auto off = static_cast<u32>(out.size());
+                AppendZipLocalAndCd(out, cd, name, {}, 0u, 0u, 20u, 0u, off);
+            }
+            const auto cd_off = static_cast<u32>(out.size());
+            AppendEocd(out, cd, static_cast<u16>(file_count + dir_count), cd_off);
+            return std::make_shared<io::MemorySource>(std::move(out));
+        };
+
+        // 4,096 files + 4,096 directories = 8,192 entries -> accepted.
+        CHECK(io::MakeZipMount(build_entry_count_zip(4096u, 4096u), kModLimits).has_value());
+        // 4,096 files + 4,097 directories = 8,193 entries -> rejected (directories count toward max_entries).
+        CHECK(io::MakeZipMount(build_entry_count_zip(4096u, 4097u), kModLimits) == std::unexpected(VfsError::TooLarge));
+
+        // 256 MiB total size cap: 4 x 64 MiB = 256 MiB accepted; 4 x 64 MiB + 1 byte rejected.
+        class SyntheticMultiStoreZipSource final : public io::ByteSource {
+        public:
+            explicit SyntheticMultiStoreZipSource(const std::vector<std::pair<std::string, u32>>& entries) {
+                std::vector<byte> cd;
+                u64 offset = 0u;
+                for (const auto& [name, sz] : entries) {
+                    std::vector<byte> local;
+                    AppendZipLocalAndCd(local, cd, name, {}, sz, 0u, 20u, 0u, static_cast<u32>(offset));
+                    PutLe32(cd, cd.size() - name.size() - 26u, sz);
+                    offset += local.size() + sz;
+                }
+                m_cd_off = offset;
+                AppendEocd(m_tail, cd, static_cast<u16>(entries.size()), static_cast<u32>(m_cd_off));
+                m_total = m_cd_off + m_tail.size();
+            }
+
+            [[nodiscard]] u64 size() const noexcept override { return m_total; }
+
+            [[nodiscard]] std::expected<usize, io::ReadError> ReadAt(u64 off, std::span<std::byte> out) const override {
+                if (off > m_total) return std::unexpected(io::ReadError::OutOfRange);
+                const usize n = static_cast<usize>(std::min<u64>(out.size(), m_total - off));
+                std::memset(out.data(), 0, n);
+                const u64 lo = std::max(off, m_cd_off);
+                const u64 hi = std::min(off + n, m_cd_off + m_tail.size());
+                if (lo < hi) {
+                    std::memcpy(out.data() + static_cast<usize>(lo - off),
+                                m_tail.data() + static_cast<usize>(lo - m_cd_off), static_cast<usize>(hi - lo));
+                }
+                return n;
+            }
+
+        private:
+            std::vector<byte> m_tail;
+            u64 m_cd_off = 0u;
+            u64 m_total = 0u;
+        };
+
+        constexpr u32 k64MiB = static_cast<u32>(u64{64} * core::kBytesPerMiB);
+        auto exact_256 = std::make_shared<SyntheticMultiStoreZipSource>(std::vector<std::pair<std::string, u32>>{
+            {"a.bin", k64MiB}, {"b.bin", k64MiB}, {"c.bin", k64MiB}, {"d.bin", k64MiB}});
+        CHECK(io::MakeZipMount(exact_256, kModLimits).has_value());
+
+        auto over_256 = std::make_shared<SyntheticMultiStoreZipSource>(std::vector<std::pair<std::string, u32>>{
+            {"a.bin", k64MiB}, {"b.bin", k64MiB}, {"c.bin", k64MiB}, {"d.bin", k64MiB}, {"e.bin", 1u}});
+        CHECK(io::MakeZipMount(over_256, kModLimits) == std::unexpected(VfsError::TooLarge));
+    }
 }
 #endif

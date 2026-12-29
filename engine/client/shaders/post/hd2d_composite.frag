@@ -1,67 +1,190 @@
 #version 450
 layout(set = 2, binding = 0) uniform sampler2D u_hdr_scene;
 layout(set = 2, binding = 1) uniform sampler2D u_bloom_tex;
+layout(set = 2, binding = 2) uniform sampler2D u_scene_receiver;
 layout(std140, set = 3, binding = 0) uniform Hd2dCompositeUniforms {
-    vec4 tonemap;
-    vec4 bloom_vignette;
-    vec4 fade_flash;
-    vec4 output_params; // x = 1.0 for UNORM SDR shader sRGB encode, 0.0 for SRGB/HDR linear output
+    vec4 tonemap;        // x=exposure, y=contrast, z=saturation, w=op (0=None,1=Reinhard,2=Aces,3=Agx,4=PbrNeutral)
+    vec4 bloom_vignette; // x=bloom_intensity, y=vignette_intensity, z=roundness, w=smoothness
+    vec4 fade_flash;     // rgb=fade color, a=fade factor
+    vec4 output_params;  // x=srgb_encode, y=color_grade (0..8), z=hdr_mode (0=SDR,1=scRGB,2=PQ), w=reserved
+    vec4 hdr_params;     // x=peak_nits, y=paper_white_nits, z=reserved, w=reserved
 } u_post;
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 out_color;
 
-vec3 khronos_pbr_neutral(vec3 color) {
-    const float start_compression = 0.8 - 0.04;
+const float kInvReinhardWhite = 1.6;
+const float kInvAcesWhite = 3.16 / 2.54;
+const vec3 kInvAgxWhite = vec3(1.69498102, 1.69432007, 1.69427920);
+const float kInvKhronosWhite = 1.15062762;
+
+float luma709(vec3 c) {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+vec3 TonemapReinhard(vec3 rgb, float headroom) {
+    float h = max(headroom, 1.0);
+    float wp = h * 2.0;
+    float wp2 = wp * wp;
+    vec3 v = max(rgb, vec3(0.0));
+    return min((v * (1.0 + v / wp2)) / (1.0 + v), vec3(h));
+}
+
+vec3 TonemapAces(vec3 rgb, float headroom) {
+    float h = max(headroom, 1.0);
+    vec3 v = max(rgb, vec3(0.0)) / h;
+    vec3 num = v * (2.51 * v + 0.03);
+    vec3 den = v * (2.43 * v + 0.59) + 0.14;
+    return clamp(num / max(den, vec3(1e-6)), vec3(0.0), vec3(1.0)) * h;
+}
+
+vec3 AgxContrastApprox(vec3 x) {
+    vec3 v = clamp(x, vec3(0.0), vec3(1.0));
+    vec3 x2 = v * v;
+    vec3 x4 = x2 * x2;
+    return 15.5 * x4 * x2 - 40.14 * x4 * v + 31.96 * x4 - 6.868 * x2 * v + 0.4298 * x2 +
+           0.1191 * v - 0.00232;
+}
+
+vec3 TonemapAgx(vec3 rgb, float headroom) {
+    float h = max(headroom, 1.0);
+    vec3 scaled = max(rgb, vec3(0.0)) / h;
+    vec3 inset = vec3(
+        dot(scaled, vec3(0.842479, 0.0784336, 0.0792237)),
+        dot(scaled, vec3(0.0423282, 0.8784686, 0.0791661)),
+        dot(scaled, vec3(0.0423756, 0.0784336, 0.8791430)));
+    vec3 ev = clamp(log2(max(inset, vec3(1e-6))), vec3(-12.47393), vec3(4.026069));
+    vec3 curved = max(AgxContrastApprox((ev - vec3(-12.47393)) / (4.026069 - (-12.47393))), vec3(0.0));
+    vec3 outset = vec3(
+        dot(curved, vec3(1.1968790, -0.0980208, -0.0990297)),
+        dot(curved, vec3(-0.0528968, 1.1519031, -0.0989611)),
+        dot(curved, vec3(-0.0529716, -0.0980434, 1.1510736)));
+    return clamp(pow(max(outset, vec3(0.0)), vec3(2.2)), vec3(0.0), vec3(1.0)) * h;
+}
+
+vec3 tonemapKhronosPbrNeutral(vec3 rgb, float headroom) {
+    float h = max(headroom, 1.0);
+    vec3 color = max(rgb, vec3(0.0)) / h;
+    const float startCompression = 0.8 - 0.04;
     const float desaturation = 0.15;
-    vec3 c = max(color, vec3(0.0));
-    float x = min(c.r, min(c.g, c.b));
+    float x = min(color.r, min(color.g, color.b));
     float offset = x < 0.08 ? (x - 6.25 * x * x) : 0.04;
-    c = max(c - vec3(offset), vec3(0.0));
-    float peak = max(c.r, max(c.g, c.b));
-    if (peak < start_compression) {
-        return clamp(c, vec3(0.0), vec3(1.0));
+    color = max(color - vec3(offset), vec3(0.0));
+    float peak = max(color.r, max(color.g, color.b));
+    if (peak < startCompression) {
+        return clamp(color, vec3(0.0), vec3(1.0)) * h;
     }
-    float d = 1.0 - start_compression;
-    float new_peak = 1.0 - d * d / (peak + d - start_compression);
-    c *= new_peak / peak;
-    float g = 1.0 - 1.0 / (desaturation * (peak - new_peak) + 1.0);
-    return clamp(mix(c, vec3(new_peak), g), vec3(0.0), vec3(1.0));
+    const float d = 1.0 - startCompression;
+    float newPeak = 1.0 - d * d / (peak + d - startCompression);
+    color *= newPeak / max(peak, 1e-6);
+    float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+    return clamp(mix(color, vec3(newPeak), g), vec3(0.0), vec3(1.0)) * h;
 }
 
-float aces20_channel(float x) {
-    float num = x * (2.51 * x + 0.03);
-    float den = x * (2.43 * x + 0.59) + 0.14;
-    return clamp(num / den, 0.0, 1.0);
+vec3 apply_scene_tonemap(vec3 lin, int tone_op, float headroom, bool sdr) {
+    if (tone_op == 1) {
+        vec3 mapped = TonemapReinhard(lin, headroom);
+        return sdr ? clamp(mapped * kInvReinhardWhite, vec3(0.0), vec3(1.0)) : mapped;
+    }
+    if (tone_op == 2) {
+        vec3 mapped = TonemapAces(lin, headroom);
+        return sdr ? clamp(mapped * kInvAcesWhite, vec3(0.0), vec3(1.0)) : mapped;
+    }
+    if (tone_op == 3) {
+        vec3 mapped = TonemapAgx(lin, headroom);
+        return sdr ? clamp(mapped * kInvAgxWhite, vec3(0.0), vec3(1.0)) : mapped;
+    }
+    if (tone_op == 4) {
+        vec3 mapped = tonemapKhronosPbrNeutral(lin, headroom);
+        return sdr ? clamp(mapped * kInvKhronosWhite, vec3(0.0), vec3(1.0)) : mapped;
+    }
+    return clamp(lin, vec3(0.0), vec3(headroom));
 }
 
-vec3 agx_rolloff(vec3 rgb) {
-    vec3 safe = max(rgb, vec3(0.0));
-    float luma = dot(safe, vec3(0.2126, 0.7152, 0.0722));
-    float desat = clamp(luma / (luma + 2.5), 0.0, 0.35);
-    vec3 inset = mix(safe, vec3(luma), desat);
-    return clamp(inset / (inset + vec3(1.0)), vec3(0.0), vec3(1.0));
+vec3 apply_color_grade(vec3 c, int grade) {
+    if (grade <= 0) return c;
+    float luma = luma709(c);
+    if (grade == 1) {
+        // Warm
+        vec3 warm = c * vec3(1.08, 1.01, 0.90) + vec3(0.015, 0.005, 0.0);
+        return max(warm, vec3(0.0));
+    }
+    if (grade == 2) {
+        // Cool
+        vec3 cool = c * vec3(0.91, 0.99, 1.10) + vec3(0.0, 0.004, 0.014);
+        return max(cool, vec3(0.0));
+    }
+    if (grade == 3) {
+        // Rich
+        vec3 sat = mix(vec3(luma), c, 1.18);
+        return max((sat - vec3(0.5)) * 1.08 + vec3(0.5), vec3(0.0));
+    }
+    if (grade == 4) {
+        // Pastel
+        vec3 soft = mix(vec3(luma), c, 0.80);
+        return max(soft * 0.90 + vec3(0.07), vec3(0.0));
+    }
+    if (grade == 5) {
+        // Filmic Neutral
+        vec3 neutral = mix(vec3(luma), c, 0.96);
+        return max((neutral - vec3(0.5)) * 1.04 + vec3(0.5), vec3(0.0));
+    }
+    if (grade == 6) {
+        // Vibrant
+        vec3 vib = mix(vec3(luma), c, 1.28);
+        return max(vib * 1.03, vec3(0.0));
+    }
+    if (grade == 7) {
+        // Twilight
+        vec3 shadow_tint = vec3(0.84, 0.90, 1.16);
+        vec3 high_tint = vec3(1.10, 0.96, 0.86);
+        float t = smoothstep(0.15, 0.80, luma);
+        return max(c * mix(shadow_tint, high_tint, t), vec3(0.0));
+    }
+    // 8: Sepia
+    vec3 sepia = vec3(
+        dot(c, vec3(0.393, 0.769, 0.189)),
+        dot(c, vec3(0.349, 0.686, 0.168)),
+        dot(c, vec3(0.272, 0.534, 0.131)));
+    return max(mix(c, sepia, 0.85), vec3(0.0));
+}
+
+vec3 linear_to_pq_st2084(vec3 linear_nits) {
+    vec3 y = clamp(linear_nits / 10000.0, vec3(0.0), vec3(1.0));
+    const float m1 = 0.1593017578125;
+    const float m2 = 78.84375;
+    const float c1 = 0.8359375;
+    const float c2 = 18.8515625;
+    const float c3 = 18.6875;
+    vec3 ym = pow(y, vec3(m1));
+    vec3 num = c1 + c2 * ym;
+    vec3 den = 1.0 + c3 * ym;
+    return pow(clamp(num / max(den, vec3(1e-6)), vec3(0.0), vec3(1.0)), vec3(m2));
 }
 
 void main() {
     vec3 hdr = max(texture(u_hdr_scene, uv).rgb, vec3(0.0));
     vec3 bloom = max(texture(u_bloom_tex, uv).rgb, vec3(0.0));
-    hdr += bloom * u_post.bloom_vignette.x;
+    float actor_mask = texture(u_scene_receiver, uv).a;
+    hdr += bloom * u_post.bloom_vignette.x * (1.0 - step(0.75, actor_mask));
     hdr *= u_post.tonemap.x;
 
+    int hdr_mode = int(u_post.output_params.z + 0.5);
+    bool is_sdr = (hdr_mode == 0);
+    float peak_nits = max(u_post.hdr_params.x, 100.0);
+    float paper_white = max(u_post.hdr_params.y, 80.0);
+    float headroom = is_sdr ? 1.0 : max(peak_nits / paper_white, 1.0);
+
     int op = int(u_post.tonemap.w + 0.5);
-    vec3 mapped = clamp(hdr, vec3(0.0), vec3(1.0));
-    if (op == 1) {
-        mapped = khronos_pbr_neutral(hdr);
-    } else if (op == 2) {
-        mapped = agx_rolloff(hdr);
-    } else if (op == 3) {
-        mapped = vec3(aces20_channel(hdr.r), aces20_channel(hdr.g), aces20_channel(hdr.b));
-    }
+    vec3 mapped = apply_scene_tonemap(hdr, op, headroom, is_sdr);
 
     vec3 centered = (mapped - vec3(0.5)) * u_post.tonemap.y + vec3(0.5);
     mapped = max(centered, vec3(0.0));
-    float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-    mapped = clamp(mix(vec3(luma), mapped, u_post.tonemap.z), vec3(0.0), vec3(1.0));
+    float luma = luma709(mapped);
+    mapped = max(mix(vec3(luma), mapped, u_post.tonemap.z), vec3(0.0));
+    mapped = apply_color_grade(mapped, int(u_post.output_params.y + 0.5));
+    if (is_sdr) {
+        mapped = clamp(mapped, vec3(0.0), vec3(1.0));
+    }
 
     float vig_int = u_post.bloom_vignette.y;
     if (vig_int > 0.0) {
@@ -72,9 +195,19 @@ void main() {
         mapped *= vig;
     }
 
-    vec3 out_rgb = u_post.output_params.x > 0.5
-        ? pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2))
-        : max(mapped, vec3(0.0));
+    vec3 out_rgb = mapped;
+    if (hdr_mode == 1) {
+        // HDR scRGB linear output
+        out_rgb = max(mapped, vec3(0.0)) * (paper_white / 80.0);
+    } else if (hdr_mode == 2) {
+        // HDR10 PQ ST.2084 transfer
+        vec3 nits = clamp(max(mapped, vec3(0.0)) * paper_white, vec3(0.0), vec3(peak_nits));
+        out_rgb = linear_to_pq_st2084(nits);
+    } else {
+        out_rgb = u_post.output_params.x > 0.5
+            ? pow(clamp(mapped, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2))
+            : clamp(mapped, vec3(0.0), vec3(1.0));
+    }
     out_rgb = mix(out_rgb, u_post.fade_flash.rgb, clamp(u_post.fade_flash.a, 0.0, 1.0));
     out_color = vec4(out_rgb, 1.0);
 }

@@ -126,6 +126,7 @@ struct RenderScratch {
     std::vector<sdk::Triangle2D> tris{};
     std::vector<sdk::Label2D> labels{};
     std::vector<sdk::SpriteDraw> sprites{};
+    std::vector<sdk::DrawMeta> draw_meta{};
     std::vector<MeshBatch> batches{};
     ankerl::unordered_dense::map<BatchKey, usize, BatchKeyHash> batch_lookup{};
     usize last_batch_idx = 0u;

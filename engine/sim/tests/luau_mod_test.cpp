@@ -828,4 +828,71 @@ TEST_CASE("luau_extensibility: Stage 0/1/2 pipeline, data.raw, require, lifecycl
            luau.EvalModChunk("gm", "chk2", "assert(saves.get('c2')=='1')").has_value()));
 }
 
+TEST_CASE("luau_mod: EnhancedCompat limits (256 KiB / 2 MiB / 128 scripts) and mod.luau fallback") {
+    const LuauLimits limits = LuauLimits::EnhancedCompat();
+    CHECK(limits.max_memory_bytes == usize{16u} * 1024u * 1024u);
+    CHECK(limits.max_interrupt_ticks == 10'000u);
+    CHECK(limits.max_failures == 3u);
+    CHECK(limits.max_scripts == 128u);
+    CHECK(limits.max_script_bytes == usize{256u} * 1024u);
+    CHECK(limits.max_aggregate_source_bytes == usize{2u} * 1024u * 1024u);
+    CHECK(limits.max_storage_bytes == usize{2u} * 1024u * 1024u);
+
+    SimRuntime world;
+    LuauHost luau{world, limits};
+
+    // 1. Per-source 256 KiB cap enforcement.
+    ModScriptSet oversized_single{};
+    oversized_single.mod_id = "oversized_single";
+    oversized_single.control_luau = "-- " + Str(limits.max_script_bytes, 'x');
+    CHECK_FALSE(luau.RunStage2Control(std::array{oversized_single}).has_value());
+
+    // 2. Aggregate 2 MiB source cap enforcement (each individual script <= 256 KiB).
+    constexpr usize kChunkBytes = usize{240u} * 1024u;
+    constexpr usize kAggregateOverflowCount = 9u; // 9 * 240 KiB = 2160 KiB > 2048 KiB
+    const Str medium_chunk = "-- " + Str(kChunkBytes - 3u, 'y');
+    std::vector<ModScriptSet> aggregate_overflow;
+    aggregate_overflow.reserve(kAggregateOverflowCount);
+    for (usize i = 0u; i < kAggregateOverflowCount; ++i) {
+        ModScriptSet m{};
+        m.mod_id = "agg_" + std::to_string(i);
+        m.control_luau = medium_chunk;
+        aggregate_overflow.push_back(std::move(m));
+    }
+    CHECK_FALSE(luau.RunStage2Control(aggregate_overflow).has_value());
+
+    // 3. 128 max scripts cap enforcement.
+    constexpr usize kTooManyScripts = 129u;
+    std::vector<ModScriptSet> too_many;
+    too_many.reserve(kTooManyScripts);
+    for (usize i = 0u; i < kTooManyScripts; ++i) {
+        ModScriptSet m{};
+        m.mod_id = "many_" + std::to_string(i);
+        m.control_luau = "local x = 1";
+        too_many.push_back(std::move(m));
+    }
+    CHECK_FALSE(luau.RunStage2Control(too_many).has_value());
+
+    // 4. mod.luau fallback when control.luau is absent, honoring strict source confinement.
+    auto fallback_mount = io::MakeMemoryMount({
+        {"scripts/mod.luau", fixtures::ToBytes("saves.set('entry', 'mod_luau_fallback')")},
+    });
+    REQUIRE(fallback_mount.has_value());
+    const auto discovered = LuauHost::DiscoverControlScript(*(*fallback_mount), limits.max_script_bytes);
+    REQUIRE((discovered.has_value() && discovered->has_value()));
+    CHECK(discovered->value().contains("mod_luau_fallback"));
+
+    luau.SetModMount("compat_mod", *fallback_mount);
+    ModScriptSet compat{};
+    compat.mod_id = "compat_mod";
+    REQUIRE(luau.RunStage2Control(std::array{compat}).has_value());
+    CHECK(luau.EvalModChunk("compat_mod", "chk", "assert(saves.get('entry') == 'mod_luau_fallback')").has_value());
+
+    io::Vfs vfs;
+    vfs.Add(*fallback_mount, 10);
+    CHECK(luau.ReloadModFromFile("compat_mod", vfs, "scripts/control.luau").has_value());
+    CHECK_FALSE(luau.ReloadModFromFile("compat_mod", vfs, "../escape/mod.luau").has_value());
+    CHECK_FALSE(luau.ReloadModFromFile("compat_mod", vfs, "/etc/passwd").has_value());
+}
+
 } // namespace

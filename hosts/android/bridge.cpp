@@ -4,6 +4,65 @@
 #include <string>
 
 namespace android_host {
+namespace {
+
+constexpr core::i32 kMinTouchOpacity = 0;
+constexpr core::i32 kMaxTouchOpacity = 100;
+constexpr core::i32 kMinTouchScale = 50;
+constexpr core::i32 kMaxTouchScale = 150;
+constexpr core::i32 kMinTouchLayout = 0;
+constexpr core::i32 kMaxTouchLayout = 2;
+constexpr core::i32 kMinTouchStickMode = 0;
+constexpr core::i32 kMaxTouchStickMode = 2;
+
+[[nodiscard]] bool HasPathTraversal(core::StrView uri) {
+    if (uri.find("..") != core::StrView::npos) return true;
+    const core::Str lower = core::ToLowerAscii(uri);
+    return lower.find("%2e%2e") != core::Str::npos;
+}
+
+[[nodiscard]] bool IsCueUri(core::StrView uri) {
+    const core::usize query_pos = uri.find_first_of("?#");
+    const core::StrView stripped = query_pos == core::StrView::npos ? uri : uri.substr(0u, query_pos);
+    const core::Str lower = core::ToLowerAscii(core::TrimAscii(stripped));
+    return lower.ends_with(".cue");
+}
+
+} // namespace
+
+void TouchPadConfig::Clamp() noexcept {
+    opacity = std::clamp(opacity, kMinTouchOpacity, kMaxTouchOpacity);
+    scale = std::clamp(scale, kMinTouchScale, kMaxTouchScale);
+    layout = std::clamp(layout, kMinTouchLayout, kMaxTouchLayout);
+    stick_mode = std::clamp(stick_mode, kMinTouchStickMode, kMaxTouchStickMode);
+}
+
+void TouchLifecycleState::ReleaseAllTouches() noexcept {
+    active_pointer_mask = 0u;
+}
+
+void TouchLifecycleState::OnPause() noexcept {
+    paused = true;
+    ReleaseAllTouches();
+}
+
+void TouchLifecycleState::OnResume() noexcept {
+    paused = false;
+    low_memory_trimmed = false;
+    ReleaseAllTouches();
+}
+
+void TouchLifecycleState::OnAudioFocusLost() noexcept {
+    audio_interrupted = true;
+}
+
+void TouchLifecycleState::OnAudioFocusGained() noexcept {
+    audio_interrupted = false;
+}
+
+void TouchLifecycleState::OnLowMemory() noexcept {
+    low_memory_trimmed = true;
+}
 
 core::Str NormalizeSafUri(core::StrView uri) {
     constexpr core::StrView kFilePrefix = "file://";
@@ -61,6 +120,37 @@ std::vector<core::Str> BuildAndroidClientArgs(const AndroidLaunchParams& params)
     if (params.mute) args.emplace_back("--mute");
     if (params.vanilla) args.emplace_back("--vanilla");
     return args;
+}
+
+core::Expected<void, core::Str> ValidateAndroidDiscImport(const AndroidDiscImportRequest& req) {
+    const core::StrView primary = core::TrimAscii(req.primary_uri);
+    if (primary.empty()) {
+        return std::unexpected(core::Str{"android disc import primary_uri is empty"});
+    }
+    if (!req.grant_persisted) {
+        return std::unexpected(core::Str{"android disc import requires a persisted SAF URI permission grant"});
+    }
+    if (HasPathTraversal(primary)) {
+        return std::unexpected(core::Str{"android disc import primary_uri contains path traversal"});
+    }
+    if (req.byte_size == 0u) {
+        return std::unexpected(core::Str{"android disc import byte_size must be non-zero"});
+    }
+
+    bool has_non_empty_companion = false;
+    for (const core::Str& companion : req.companion_uris) {
+        const core::StrView trimmed = core::TrimAscii(companion);
+        if (trimmed.empty()) continue;
+        if (HasPathTraversal(trimmed)) {
+            return std::unexpected(core::Str{"android disc import companion_uri contains path traversal"});
+        }
+        has_non_empty_companion = true;
+    }
+
+    if (IsCueUri(primary) && !has_non_empty_companion) {
+        return std::unexpected(core::Str{"android disc import .cue sheet requires at least one companion track URI"});
+    }
+    return {};
 }
 
 } // namespace android_host

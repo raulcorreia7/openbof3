@@ -34,8 +34,12 @@ struct PipelineSet {
     std::array<PipelineHandle, kScenePipelineCount> hd_mask_pipelines{};
     std::array<PipelineHandle, kScenePipelineCount> world_pipelines{};
     std::array<PipelineHandle, kScenePipelineCount> world_hd_pipelines{};
+    std::array<PipelineHandle, kScenePipelineCount> world_precise_pipelines{};
+    std::array<PipelineHandle, kScenePipelineCount> world_hd_precise_pipelines{};
     PipelineHandle present_pipeline{};
     PipelineHandle present_target_pipeline{};
+    PipelineHandle rc_compute_pso{};
+    PipelineHandle ao_shadow_pso{};
     PipelineHandle bloom_extract_pso{};
     PipelineHandle bloom_blur_pso{};
     PipelineHandle composite_pso{};
@@ -54,6 +58,9 @@ void DestroyHdHandles(Device& device, PipelineSet& set) noexcept {
     for (PipelineHandle& pso : set.hd_pipelines) DestroyHandle(device, pso);
     for (PipelineHandle& pso : set.hd_mask_pipelines) DestroyHandle(device, pso);
     for (PipelineHandle& pso : set.world_hd_pipelines) DestroyHandle(device, pso);
+    for (PipelineHandle& pso : set.world_hd_precise_pipelines) DestroyHandle(device, pso);
+    DestroyHandle(device, set.rc_compute_pso);
+    DestroyHandle(device, set.ao_shadow_pso);
     DestroyHandle(device, set.bloom_extract_pso);
     DestroyHandle(device, set.bloom_blur_pso);
     DestroyHandle(device, set.composite_pso);
@@ -66,6 +73,7 @@ void DestroyPipelineSet(Device& device, PipelineSet& set) noexcept {
     for (PipelineHandle& pso : set.ui_pipelines) DestroyHandle(device, pso);
     for (PipelineHandle& pso : set.ui_mask_pipelines) DestroyHandle(device, pso);
     for (PipelineHandle& pso : set.world_pipelines) DestroyHandle(device, pso);
+    for (PipelineHandle& pso : set.world_precise_pipelines) DestroyHandle(device, pso);
     DestroyHandle(device, set.present_pipeline);
     DestroyHandle(device, set.present_target_pipeline);
     DestroyHdHandles(device, set);
@@ -105,30 +113,45 @@ bool FillScenePipelineTable(Device& device, std::array<PipelineHandle, kScenePip
     return true;
 }
 
-bool TryCreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, TextureFormat swap_fmt,
-                          TextureFormat depth_fmt, TextureFormat hdr_fmt, PipelineSet& out) {
+struct HdPipelineFormats {
+    TextureFormat swap_fmt = TextureFormat::BGRA8Unorm;
+    TextureFormat depth_fmt = TextureFormat::D32Float;
+    TextureFormat hdr_fmt = TextureFormat::RGBA16Float;
+};
+
+bool TryCreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, const ExtraSceneShaderBlobs& extra,
+                          const DeviceCapabilities& caps, const HdPipelineFormats& fmts, PipelineSet& out) {
     const bool ok =
-        FillScenePipelineTable(device, out.hd_pipelines, hdr_fmt, depth_fmt, true,
+        FillScenePipelineTable(device, out.hd_pipelines, fmts.hdr_fmt, fmts.depth_fmt, true,
                                [&](const PipelineCreateDesc& d) { return CreateHdPipeline(device, shaders, d); });
     if (!ok) {
         DestroyHdHandles(device, out);
         return false;
     }
+    if (!extra.frag_light_ao_shadow.empty()) {
+        constexpr u32 kAoShadowSamplerCount = 4u;
+        out.ao_shadow_pso = CreateFullscreenPostPipeline(
+            device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, extra.frag_light_ao_shadow, fmts.hdr_fmt,
+                                               kAoShadowSamplerCount, 1u, "light_ao_shadow"});
+    }
+    if (caps.supports_compute && !extra.comp_light_rc.empty()) {
+        out.rc_compute_pso = CreateRcComputePipeline(device, extra.comp_light_rc);
+    }
     out.bloom_extract_pso = CreateFullscreenPostPipeline(
-        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_bloom_extract, hdr_fmt, 1u, 1u,
+        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_bloom_extract, fmts.hdr_fmt, 1u, 1u,
                                            "hd2d_bloom_extract"});
     out.bloom_blur_pso = CreateFullscreenPostPipeline(
-        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_bloom_blur, hdr_fmt, 1u, 1u,
+        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_bloom_blur, fmts.hdr_fmt, 1u, 1u,
                                            "hd2d_bloom_blur"});
     out.composite_pso = CreateFullscreenPostPipeline(
-        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_hd2d_composite, swap_fmt, 2u, 1u,
+        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_hd2d_composite, fmts.swap_fmt, 2u, 1u,
                                            "hd2d_composite"});
     if (!device.Valid(out.bloom_extract_pso) || !device.Valid(out.bloom_blur_pso) || !device.Valid(out.composite_pso)) {
         DestroyHdHandles(device, out);
         return false;
     }
     out.hd_ready = true;
-    out.resolved_hdr_format = hdr_fmt;
+    out.resolved_hdr_format = fmts.hdr_fmt;
     return true;
 }
 
@@ -155,8 +178,9 @@ bool CreateUiPipelines(Device& device, const CompiledSceneShaders& shaders, Text
     return true;
 }
 
-bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
-                          TextureFormat depth_fmt, const DeviceCapabilities& caps, PipelineSet& out) {
+bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, const ExtraSceneShaderBlobs& extra,
+                          TextureFormat format, TextureFormat depth_fmt, const DeviceCapabilities& caps,
+                          PipelineSet& out) {
     if (!FillScenePipelineTable(device, out.pipelines, format, depth_fmt, false,
                                 [&](const PipelineCreateDesc& d) { return CreatePipeline(device, shaders, d); })) {
         DestroyPipelineSet(device, out);
@@ -173,15 +197,20 @@ bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, T
     }
     if (HasHdrTargetSupport(caps) && !caps.is_software_rasterizer && ClassifyFeatureTier(caps) != FeatureTier::Basic) {
         const TextureFormat primary_hdr = SelectHdrTargetFormat(caps, false);
-        if (!TryCreateHdPipelines(device, shaders, format, depth_fmt, primary_hdr, out) &&
+        const HdPipelineFormats primary_fmts{.swap_fmt = format, .depth_fmt = depth_fmt, .hdr_fmt = primary_hdr};
+        if (!TryCreateHdPipelines(device, shaders, extra, caps, primary_fmts, out) &&
             primary_hdr != TextureFormat::RGBA16Float && caps.supports_hdr_float) {
-            (void)TryCreateHdPipelines(device, shaders, format, depth_fmt, TextureFormat::RGBA16Float, out);
+            const HdPipelineFormats fallback_fmts{
+                .swap_fmt = format, .depth_fmt = depth_fmt, .hdr_fmt = TextureFormat::RGBA16Float};
+            (void)TryCreateHdPipelines(device, shaders, extra, caps, fallback_fmts, out);
         }
     }
     return true;
 }
 
-template <class StateT> void AssignPipelineSet(StateT& state, PipelineSet& next, const CompiledSceneShaders& shaders) {
+template <class StateT>
+void AssignPipelineSet(StateT& state, PipelineSet& next, const CompiledSceneShaders& shaders,
+                       const ExtraSceneShaderBlobs& extra) {
     state.pipelines = next.pipelines;
     state.mask_pipelines = {};
     state.ui_pipelines = next.ui_pipelines;
@@ -190,10 +219,15 @@ template <class StateT> void AssignPipelineSet(StateT& state, PipelineSet& next,
     state.hd_mask_pipelines = {};
     state.world_pipelines = {};
     state.world_hd_pipelines = {};
+    state.world_precise_pipelines = {};
+    state.world_hd_precise_pipelines = {};
     state.world_shaders = ExtractWorldShaders(shaders);
+    state.world_precise_shaders = extra.world_precise;
     state.mask_shaders = ExtractMaskShaders(shaders);
     state.present_pipeline = next.present_pipeline;
     state.present_target_pipeline = next.present_target_pipeline;
+    state.rc_compute_pso = next.rc_compute_pso;
+    state.ao_shadow_pso = next.ao_shadow_pso;
     state.bloom_extract_pso = next.bloom_extract_pso;
     state.bloom_blur_pso = next.bloom_blur_pso;
     state.composite_pso = next.composite_pso;
@@ -203,10 +237,37 @@ template <class StateT> void AssignPipelineSet(StateT& state, PipelineSet& next,
 
 template <class StateT> [[nodiscard]] PipelineSet CollectPipelineSet(const StateT& state) noexcept {
     return PipelineSet{
-        state.pipelines,        state.mask_pipelines,          state.ui_pipelines,      state.ui_mask_pipelines,
-        state.hd_pipelines,     state.hd_mask_pipelines,       state.world_pipelines,   state.world_hd_pipelines,
-        state.present_pipeline, state.present_target_pipeline, state.bloom_extract_pso, state.bloom_blur_pso,
-        state.composite_pso,    state.hd_pipelines_ready,      state.hdr_format};
+        state.pipelines,
+        state.mask_pipelines,
+        state.ui_pipelines,
+        state.ui_mask_pipelines,
+        state.hd_pipelines,
+        state.hd_mask_pipelines,
+        state.world_pipelines,
+        state.world_hd_pipelines,
+        state.world_precise_pipelines,
+        state.world_hd_precise_pipelines,
+        state.present_pipeline,
+        state.present_target_pipeline,
+        state.rc_compute_pso,
+        state.ao_shadow_pso,
+        state.bloom_extract_pso,
+        state.bloom_blur_pso,
+        state.composite_pso,
+        state.hd_pipelines_ready,
+        state.hdr_format,
+    };
+}
+
+[[nodiscard]] bool HasAnyHdPostFeature(const Hd2dPostConfig& effective_post) noexcept {
+    return effective_post.modern_lighting || effective_post.modern_shadows ||
+           effective_post.radiance_cascades != LightingQuality::Off ||
+           effective_post.soft_shadows != LightingQuality::Off ||
+           effective_post.ambient_occlusion != LightingQuality::Off ||
+           effective_post.contact_shadows != EffectIntensity::Off || effective_post.bloom.enabled ||
+           effective_post.vignette.enabled || effective_post.diorama_details || effective_post.color_grade != 0u ||
+           effective_post.hdr_mode != 0u || effective_post.water_effects != EffectIntensity::Off ||
+           effective_post.depth_fog != EffectIntensity::Off;
 }
 
 [[nodiscard]] bool ShouldRunHdPost(const sim::RenderFrameOutput& frame, const Hd2dPostConfig& effective_post,
@@ -218,8 +279,7 @@ template <class StateT> [[nodiscard]] PipelineSet CollectPipelineSet(const State
     const bool has_world = frame.camera.active || !frame.world_meshes.empty() || !frame.world_sprites.empty() ||
                            !frame.retained_mesh_draws.empty();
     return has_world &&
-           (frame.environment.hd_lighting || frame.environment.tonemap != 0u || effective_post.bloom.enabled ||
-            effective_post.vignette.enabled || effective_post.diorama_details);
+           (frame.environment.hd_lighting || frame.environment.tonemap != 0u || HasAnyHdPostFeature(effective_post));
 }
 
 } // namespace
@@ -237,7 +297,8 @@ Renderer::Impl::~Impl() {
         device.DestroyBuffer(present_vb);
         present_vb = {};
     }
-    for (TextureHandle* th : {&scene_color, &depth, &hdr_color, &bloom_a, &bloom_b, &black_tex}) {
+    for (TextureHandle* th : {&scene_color, &depth, &hdr_color, &hdr_lit, &scene_receiver, &rc_c0, &rc_c1, &bloom_a,
+                              &bloom_b, &black_tex}) {
         if (*th) device.DestroyTexture(*th);
         *th = {};
     }
@@ -251,14 +312,19 @@ bool Renderer::Impl::RebuildPipelines(TextureFormat next_format, StrView next_sh
         last_shader_error = error.empty() ? Str{"shader compilation failed"} : std::move(error);
         return false;
     }
+    const auto extra = CompileExtraSceneShaders(*shaders, shader_cache, next_shader_dir, &error, jobs);
+    if (!extra) {
+        last_shader_error = error.empty() ? Str{"extra shader compilation failed"} : std::move(error);
+        return false;
+    }
     PipelineSet next{};
-    if (!CreateScenePipelines(device, *shaders, next_format, depth_format, caps, next)) {
+    if (!CreateScenePipelines(device, *shaders, *extra, next_format, depth_format, caps, next)) {
         last_shader_error = fail_msg;
         return false;
     }
     PipelineSet old = CollectPipelineSet(*this);
     DestroyPipelineSet(device, old);
-    AssignPipelineSet(*this, next, *shaders);
+    AssignPipelineSet(*this, next, *shaders, *extra);
     InvalidateSceneColorCache();
     hdr_failed_extent = {};
     hdr_failed_need_bloom = false;
@@ -291,8 +357,7 @@ void Renderer::SetPostConfig(const Hd2dPostConfig& config) noexcept {
     m_impl->InvalidateSceneColorCache();
     m_impl->hdr_failed_extent = {};
     m_impl->hdr_failed_need_bloom = false;
-    if (!m_impl->post_config.bloom.enabled && !m_impl->post_config.vignette.enabled &&
-        !m_impl->post_config.diorama_details) {
+    if (!HasAnyHdPostFeature(m_impl->post_config)) {
         m_impl->RetireHdrTargets();
     }
 }
@@ -334,13 +399,17 @@ bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cst
     const auto shaders =
         CompileSceneShaders(filter, state->shader_cache, state->shader_dir, &state->last_shader_error, state->jobs);
     if (!shaders) return false;
+    const auto extra = CompileExtraSceneShaders(*shaders, state->shader_cache, state->shader_dir,
+                                                &state->last_shader_error, state->jobs);
+    if (!extra) return false;
     state->swapchain_format = device.SwapchainFormat(rhi::WindowHandle{window});
     state->hdr_format = SelectHdrTargetFormat(state->caps, false);
     PipelineSet set{};
-    if (!CreateScenePipelines(device, *shaders, state->swapchain_format, state->depth_format, state->caps, set)) {
+    if (!CreateScenePipelines(device, *shaders, *extra, state->swapchain_format, state->depth_format, state->caps,
+                              set)) {
         return false;
     }
-    AssignPipelineSet(*state, set, *shaders);
+    AssignPipelineSet(*state, set, *shaders, *extra);
     state->linear = device.CreateSampler(MakeLinear2DSamplerDesc());
     state->nearest = device.CreateSampler(MakePixelSamplerDesc());
     state->anisotropy_enabled = false;
@@ -437,9 +506,9 @@ bool Renderer::Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, 
     const WeatherAtmosphere atmo = ResolveWeatherAtmosphere(frame.environment, state.post_config);
     const bool weather_active = atmo.intensity > 0.0f && atmo.preset != WeatherPreset::Clear;
     state.active_weather = weather_active ? MakeDefaultWeatherConfig(atmo.preset, atmo.intensity) : WeatherConfig{};
-    state.weather_particles.SetVanillaDisabled(state.post_config.radiance_cascades == LightingQuality::Off &&
-                                               state.post_config.soft_shadows == LightingQuality::Off &&
-                                               !frame.environment.hd_lighting);
+    state.weather_particles.SetVanillaDisabled(
+        !state.post_config.modern_lighting && state.post_config.radiance_cascades == LightingQuality::Off &&
+        state.post_config.soft_shadows == LightingQuality::Off && !frame.environment.hd_lighting);
     const auto update_hd_post = [&]() noexcept {
         state.hd_post_active = ShouldRunHdPost(frame, state.post_config, state.caps, state.hd_pipelines_ready) &&
                                device.Valid(state.composite_pso);

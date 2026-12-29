@@ -9,6 +9,8 @@ namespace rhi {
 
 using core::Vec4;
 
+inline constexpr u32 kMaxColorTargets = 4u;
+
 struct BufferDesc {
     u64 size = 0;
     u32 stride = 0;
@@ -27,6 +29,7 @@ struct TextureDesc {
     bool storage = false;
     // SDL_GPU forbids combining sampled with compute storage read; keep mutually exclusive.
     bool storage_read = false;
+    u32 sample_count = 1u;
 };
 
 struct TextureRegionUpload {
@@ -48,6 +51,12 @@ struct VertexAttributeDesc {
     VertexFormat format = VertexFormat::Float2;
     u32 offset = 0;
     bool instanced = false;
+};
+
+struct ColorTargetDesc {
+    TextureFormat format = TextureFormat::RGBA8Unorm;
+    bool enable_blend = false;
+    BlendState blend_state = BlendState::Alpha;
 };
 
 struct GraphicsPipelineDesc {
@@ -73,6 +82,8 @@ struct GraphicsPipelineDesc {
     ByteSpan fragment_dxil{};
     ByteSpan vertex_msl{};
     ByteSpan fragment_msl{};
+    Span<const ColorTargetDesc> color_targets{};
+    u32 sample_count = 1u;
 };
 
 struct SamplerDesc {
