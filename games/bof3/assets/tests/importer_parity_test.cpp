@@ -54,8 +54,12 @@ Counts AuditFile(const DiscCueReader& disc, const DiscFileEntry& file) {
         Sectors(disc, file, [&](ByteSpan payload) {
             const auto xa = ParseXa(payload);
             REQUIRE(std::ranges::equal(EncodeXa(xa), payload));
-            const char* key =
-                (xa.submode & 4u) ? "audio-sector" : ((xa.submode & 2u) ? "video-sector" : "other-sector");
+            const char* key = "other-sector";
+            if ((xa.submode & 4u) != 0u) {
+                key = "audio-sector";
+            } else if ((xa.submode & 2u) != 0u) {
+                key = "video-sector";
+            }
             ++counts[key];
             if (file.path.starts_with("logo/")) movie.insert(movie.end(), payload.begin(), payload.end());
         });
@@ -113,7 +117,8 @@ StrView ClassifyFamily(StrView path) {
 }
 
 bool TileHasPixel(const FieldMap& area, u32 slot, u32 cols, bool opaque_black) {
-    const u32 sx = (slot % cols) * 16u, sy = (slot / cols) * 16u;
+    const u32 sx = (slot % cols) * 16u;
+    const u32 sy = (slot / cols) * 16u;
     for (u32 py = 0; py < 16u; ++py)
         for (u32 px = 0; px < 16u; ++px) {
             const usize o = ((sy + py) * area.atlas_width + (sx + px)) * 4u;
@@ -172,14 +177,17 @@ void CheckUiArt(const std::vector<sim::RenderImage>& art) {
 
     const auto& win = art[std::to_underlying(UIArt::Window)];
     REQUIRE((win.width == 80u && win.height == 16u));
-    std::array<u32, 5> ar{}, ag{}, ab{};
+    std::array<u32, 5> ar{};
+    std::array<u32, 5> ag{};
+    std::array<u32, 5> ab{};
     for (u32 s = 0; s < 5u; ++s) {
         u32 wm = 0;
         for (u32 y = 0; y < 16u; ++y)
             for (u32 x = 0; x < 16u; ++x) {
                 const usize o = (usize{y} * win.width + s * 16u + x) * 4u;
-                const u32 r = std::to_integer<u32>(win.rgba[o]), g = std::to_integer<u32>(win.rgba[o + 1u]),
-                          b = std::to_integer<u32>(win.rgba[o + 2u]);
+                const u32 r = std::to_integer<u32>(win.rgba[o]);
+                const u32 g = std::to_integer<u32>(win.rgba[o + 1u]);
+                const u32 b = std::to_integer<u32>(win.rgba[o + 2u]);
                 ar[s] += r;
                 ag[s] += g;
                 ab[s] += b;
@@ -199,8 +207,20 @@ void CheckAreasCorpus(const char* source) {
     REQUIRE_MESSAGE(engine_load_areas(source, &areas, &error), error.c_str());
     REQUIRE(areas.size() == 200u);
 
-    usize tiles = 0, cells = 0, trav = 0, ground = 0, ord = 0, units = 0, forms = 0, scripted = 0, faces = 0;
-    usize anim_maps = 0, timelines = 0, keyframes = 0, patched = 0, rated = 0;
+    usize tiles = 0;
+    usize cells = 0;
+    usize trav = 0;
+    usize ground = 0;
+    usize ord = 0;
+    usize units = 0;
+    usize forms = 0;
+    usize scripted = 0;
+    usize faces = 0;
+    usize anim_maps = 0;
+    usize timelines = 0;
+    usize keyframes = 0;
+    usize patched = 0;
+    usize rated = 0;
     for (const auto& a : areas) {
         const usize cnt = usize{a.width} * a.height;
         REQUIRE((cnt > 0u && a.tiles.size() == cnt && a.grid.size() == cnt && a.cell_flags.size() == cnt &&
@@ -244,7 +264,8 @@ void CheckAreasCorpus(const char* source) {
             ++bq;
         }
     CHECK(bq >= 30u);
-    const auto &a24 = areas[24], &a67 = areas[67];
+    const auto& a24 = areas[24];
+    const auto& a67 = areas[67];
     CHECK((a24.models.size() >= 3u && a24.models[0].quads.size() == 27u && !a24.model_textures.empty() &&
            a24.tile_blend.size() > 1000u && !a24.animations.empty() && a67.models.size() >= 4u &&
            !a67.model_textures.empty()));
@@ -252,7 +273,10 @@ void CheckAreasCorpus(const char* source) {
         return TileHasPixel(a24, t.frames[0].second, a24.atlas_width / 16u, false);
     }));
 
-    const auto &glaus = areas[23], &manor = areas[15], &haz = areas[103], &first = areas[0];
+    const auto& glaus = areas[23];
+    const auto& manor = areas[15];
+    const auto& haz = areas[103];
+    const auto& first = areas[0];
     CHECK((std::ranges::count_if(glaus.cell_flags, [](auto f) { return bof3::HasFlag(f, bof3::CellFlags::Ladder); }) ==
                8 &&
            bof3::IsLadderFacingAllowed(glaus.cell_flags[65u * glaus.width + 27u], 3u) &&
@@ -293,7 +317,8 @@ void CheckAreasCorpus(const char* source) {
     CHECK(doorway() == 12u);
 
     // Enemies, sprites, system messages, and battle animations.
-    std::vector<sim::RenderImage> monsters, sprites;
+    std::vector<sim::RenderImage> monsters;
+    std::vector<sim::RenderImage> sprites;
     REQUIRE_MESSAGE(engine_load_enemies(source, &monsters, &error), error.c_str());
     CHECK((std::ranges::count_if(monsters, [](const auto& i) { return !i.rgba.empty(); }) == 175 &&
            monsters[181].width == 302 && monsters[181].height == 319 && monsters[425].width == 228));
@@ -324,7 +349,9 @@ void CheckAreasCorpus(const char* source) {
 
 void CheckMediaOverlaysAndFirstWords(const char* source, DiscCueReader& disc) {
     Str error;
-    u32 limit = 0, skip = 0, movie_id = 0;
+    u32 limit = 0;
+    u32 skip = 0;
+    u32 movie_id = 0;
     engine_opening_policy(&limit, &skip);
     CHECK((limit == 220 && skip == sim::HostInputMenu && OpeningMovie(disc) == "logo/capcom30.str"));
     std::vector<Str> names;
@@ -413,7 +440,8 @@ void CheckMediaOverlaysAndFirstWords(const char* source, DiscCueReader& disc) {
     for (const auto& f : disc.ListFiles(""))
         if (f.path.ends_with(".emi")) archives.push_back(f);
     core::JobSystem jobs(4);
-    std::atomic<usize> verified{0}, failed{0};
+    std::atomic<usize> verified{0};
+    std::atomic<usize> failed{0};
     jobs.ParallelFor(static_cast<u32>(archives.size()), 4u, [&](u32 s, u32 e, u32) {
         for (u32 idx = s; idx < e; ++idx) {
             const auto raw = disc.ReadFile(archives[idx].path);

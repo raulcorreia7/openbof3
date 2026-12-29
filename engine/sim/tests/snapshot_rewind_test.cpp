@@ -18,7 +18,8 @@ using namespace sim;
 using fixtures::ToBytes;
 
 TEST_CASE("save_schema: deterministic encoding, CRUD, mod diff, error cases, and OBS1 golden fixture") {
-    SaveEnvelope a, b;
+    SaveEnvelope a;
+    SaveEnvelope b;
     a.created_at = b.created_at = 1700000000ULL;
     a.play_seconds = b.play_seconds = 12345ULL;
     a.mods = {{"pack.zeta", "2.0.0", "sha_z"}, {"pack.alpha", "1.0.0", "sha_a"}};
@@ -28,7 +29,8 @@ TEST_CASE("save_schema: deterministic encoding, CRUD, mod diff, error cases, and
              b.UpsertRecord({"party.roster", 1u, ToBytes("roster")}).has_value() &&
              b.UpsertRecord({"world.flags", 2u, ToBytes("flags")}).has_value()));
 
-    const auto ba = EncodeSave(a), bb = EncodeSave(b);
+    const auto ba = EncodeSave(a);
+    const auto bb = EncodeSave(b);
     REQUIRE((ba.has_value() && bb.has_value() && *ba == *bb));
     const auto dec = DecodeSave(*ba);
     REQUIRE((dec.has_value() && dec->magic == kSaveSchemaMagic && dec->schema == kSaveSchemaVersion &&
@@ -175,15 +177,18 @@ TEST_CASE("sim::RewindBuffer: wraparound, GameHost rewind, failed-restore safety
     REQUIRE(rb.PushBytes(5u, 999u, {reinterpret_cast<const byte*>(&bad), sizeof(bad)}));
     g_rewind_state = {60.0f, 6u};
     REQUIRE(rb.Push(6u, host));
-    const usize orig_sz = rb.Size(), orig_b = rb.TotalCompressedBytes();
+    const usize orig_sz = rb.Size();
+    const usize orig_b = rb.TotalCompressedBytes();
     CHECK((!rb.StepBack(host) && !rb.RewindTo(5u, host) && rb.Size() == orig_sz &&
            rb.TotalCompressedBytes() == orig_b && g_rewind_state.tick == 6u));
     REQUIRE((rb.RewindTo(3u, host) && rb.Size() == 3u && g_rewind_state.tick == 3u));
 
     // SimulationIdentity order sensitivity & restore rejection.
-    const auto sha_a = core::Sha256(core::StrView{"a"}), sha_b = core::Sha256(core::StrView{"b"});
-    const auto st = core::Sha256(core::StrView{"s"}), gl = core::Sha256(core::StrView{"g"}),
-               rg = core::Sha256(core::StrView{"r"});
+    const auto sha_a = core::Sha256(core::StrView{"a"});
+    const auto sha_b = core::Sha256(core::StrView{"b"});
+    const auto st = core::Sha256(core::StrView{"s"});
+    const auto gl = core::Sha256(core::StrView{"g"});
+    const auto rg = core::Sha256(core::StrView{"r"});
     const std::array<PackIdentityEntry, 2> ab{{{"alpha", sha_a}, {"beta", sha_b}}};
     const std::array<PackIdentityEntry, 2> ba{{{"beta", sha_b}, {"alpha", sha_a}}};
     const auto id_ab = ComputeSimulationIdentity(ab, st, gl, rg);
@@ -239,7 +244,8 @@ TEST_CASE("sim::CanonicalInputFrame & RewindBuffer: quantization, round-trip, an
         u32 tap_count = 0u, gui_sum = 0u;
     };
     static ReplayPod g_sim{};
-    static u32 g_audio = 0u, g_toast = 0u;
+    static u32 g_audio = 0u;
+    static u32 g_toast = 0u;
     auto get_mod = []() -> const contract::GameModuleContract* {
         static const contract::GameModuleContract api{
             contract::kContractABIVersion,
@@ -333,7 +339,8 @@ TEST_CASE("sim::CanonicalInputFrame & RewindBuffer: quantization, round-trip, an
         }
         step(h, tl[t]);
     }
-    const u32 a0 = g_audio, t0 = g_toast;
+    const u32 a0 = g_audio;
+    const u32 t0 = g_toast;
     const auto rest = rb.RestoreExactOrEarlier(12u, h, id);
     REQUIRE((rest.has_value() && rest->restored_tick == 10u && rest->clock_phase == 1000u &&
              rest->repeat_state.phase == 1u && !rest->host_rng_state.empty() && !rest->mod_storage_bytes.empty()));

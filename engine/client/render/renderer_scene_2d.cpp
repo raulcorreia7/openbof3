@@ -49,8 +49,14 @@ void PackStaticTriangle(PackedStaticTri& out, rhi::TextureHandle handle, const s
     out.z_a = tri.z_a;
     out.z_b = tri.z_b;
     out.z_c = tri.z_c;
-    out.flags = (tri.has_vertex_colors ? 1u : 0u) | (tri.depth_test ? 2u : 0u) | (tri.depth_write ? 4u : 0u) |
-                (tri.solid_flash ? 8u : 0u) | (static_cast<u32>(tri.blend) << 4u);
+    constexpr u32 kFlagVertexColors = 1u;
+    constexpr u32 kFlagDepthTest = 2u;
+    constexpr u32 kFlagDepthWrite = 4u;
+    constexpr u32 kFlagSolidFlash = 8u;
+    constexpr u32 kFlagBlendShift = 4u;
+    out.flags = (tri.has_vertex_colors ? kFlagVertexColors : 0u) | (tri.depth_test ? kFlagDepthTest : 0u) |
+                (tri.depth_write ? kFlagDepthWrite : 0u) | (tri.solid_flash ? kFlagSolidFlash : 0u) |
+                (static_cast<u32>(tri.blend) << kFlagBlendShift);
     out.rgba_b = tri.has_vertex_colors ? tri.rgba_b : Vec4{};
     out.rgba_c = tri.has_vertex_colors ? tri.rgba_c : Vec4{};
 }
@@ -79,14 +85,18 @@ struct StaticScanResult {
     u64 handle_hash = 0u;
 };
 
+constexpr u64 kFnv1aPrime = 0x100000001b3ULL;
+constexpr u64 kFnv1aOffsetBasis = 0xcbf29ce484222325ULL;
+constexpr u64 kStaticHashSeed = 0x9e3779b97f4a7c15ULL;
+
 [[nodiscard]] constexpr u64 MixHandleHash(u64 acc, TextureHandle handle) noexcept {
-    return (acc ^ handle.Packed()) * 0x100000001b3ULL;
+    return (acc ^ handle.Packed()) * kFnv1aPrime;
 }
 
 bool ValidateStaticTrianglesFast(Span<const sim::RenderTriangle> triangles, Span<const Texture> images,
                                  usize& out_count, u64& out_handle_hash) noexcept {
     out_count = 0u;
-    u64 handle_hash = 0xcbf29ce484222325ULL;
+    u64 handle_hash = kFnv1aOffsetBasis;
     for (const auto& tri : triangles) {
         if (tri.texture > images.size()) return false;
         if (!IsStaticTerrain(tri)) continue;
@@ -102,8 +112,8 @@ bool ScanStaticTriangles(Span<const sim::RenderTriangle> triangles, Span<const T
     constexpr usize kBatchSize = 16u;
     std::array<PackedStaticTri, kBatchSize> batch{};
     usize buffered = 0u;
-    u64 hash = 0x9e3779b97f4a7c15ULL;
-    u64 handle_hash = 0xcbf29ce484222325ULL;
+    u64 hash = kStaticHashSeed;
+    u64 handle_hash = kFnv1aOffsetBasis;
     const auto flush = [&]() noexcept {
         if (buffered == 0u) return;
         const u64 chunk = ankerl::unordered_dense::detail::hash_bytes(batch.data(), buffered * sizeof(PackedStaticTri));

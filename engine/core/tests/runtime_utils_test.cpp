@@ -71,7 +71,8 @@ constexpr u8 kValidPng1x1[] = {
 };
 
 TEST_CASE("clock: FixedStepClock, FrameClock, and SleepPrecise") {
-    FixedStepClock clock(9ms), combined(9ms);
+    FixedStepClock clock(9ms);
+    FixedStepClock combined(9ms);
     u64 steps = 0u;
     for (const auto d : std::array{1ms, 17ms, 0ms, 2ms, 13ms}) steps += clock.Advance(d);
     CHECK((steps == 3u && steps == combined.Advance(33ms) && clock.Remainder() == 6ms &&
@@ -221,7 +222,8 @@ TEST_CASE("jobs: parallel_for, pinned, nested wait, scratch/interner stress, log
         CHECK((!t.invalid.load() && t.covered.load() == u64{kMaxU32}));
     }
 
-    JobSystem outer{6}, inner{1};
+    JobSystem outer{6};
+    JobSystem inner{1};
     std::atomic<bool> foreign_bad{false};
     outer.ParallelFor(24u, 1u, [&](u32 s, u32 e, u32) {
         for (u32 i = s; i < e; ++i) {
@@ -245,7 +247,8 @@ TEST_CASE("jobs: parallel_for, pinned, nested wait, scratch/interner stress, log
 }
 
 TEST_CASE("rng: Xoshiro256PlusPlus determinism, serialization, SplitMix64 avalanche, jump/split, and RNGHub") {
-    Xoshiro256PlusPlus a{123456789ULL}, b{123456789ULL};
+    Xoshiro256PlusPlus a{123456789ULL};
+    Xoshiro256PlusPlus b{123456789ULL};
     for (int i = 0; i < 100; ++i) CHECK(a.NextU64() == b.NextU64());
     for (int i = 0; i < 100; ++i) {
         const f64 d = a.NextF64();
@@ -296,7 +299,8 @@ TEST_CASE("rng: Xoshiro256PlusPlus determinism, serialization, SplitMix64 avalan
     Xoshiro256PlusPlus br{kBase};
     const auto bs = br.GetState();
     const u64 bo = br.NextU64();
-    usize tot_st = 0u, tot_out = 0u;
+    usize tot_st = 0u;
+    usize tot_out = 0u;
     for (u32 bit = 0u; bit < 64u; ++bit) {
         Xoshiro256PlusPlus fl{kBase ^ (u64{1} << bit)};
         const auto fs_st = fl.GetState();
@@ -310,7 +314,10 @@ TEST_CASE("rng: Xoshiro256PlusPlus determinism, serialization, SplitMix64 avalan
            static_cast<f64>(tot_out) / 64.0 > 26.0 && static_cast<f64>(tot_out) / 64.0 < 38.0));
 
     // Jump / LongJump commutation & SplitStream purity.
-    Xoshiro256PlusPlus ja{42ULL}, jb{42ULL}, la{42ULL}, lb{42ULL};
+    Xoshiro256PlusPlus ja{42ULL};
+    Xoshiro256PlusPlus jb{42ULL};
+    Xoshiro256PlusPlus la{42ULL};
+    Xoshiro256PlusPlus lb{42ULL};
     ja.Jump();
     la.LongJump();
     for (int i = 0; i < 37; ++i) {
@@ -330,7 +337,8 @@ TEST_CASE("rng: Xoshiro256PlusPlus determinism, serialization, SplitMix64 avalan
            par.SplitStream(0u).GetState() != par.SplitStream("loot_table"_id).GetState()));
 
     // RNGHub isolation, reseed, canonical serialization.
-    RNGHub h1{77777ULL}, h2{77777ULL};
+    RNGHub h1{77777ULL};
+    RNGHub h2{77777ULL};
     for (int i = 0; i < 500; ++i) (void)h1.FxCosmetic().NextU64();
     for (int i = 0; i < 32; ++i) {
         CHECK((h1.Battle().NextU64() == h2.Battle().NextU64() && h1.Encounter().NextU64() == h2.Encounter().NextU64() &&
@@ -344,7 +352,9 @@ TEST_CASE("rng: Xoshiro256PlusPlus determinism, serialization, SplitMix64 avalan
     h1.Reseed(77777ULL);
     CHECK(h1.Battle().NextU64() == RNGHub{77777ULL}.Battle().NextU64());
 
-    RNGHub oa{998877ULL}, ob{998877ULL}, rest{123ULL};
+    RNGHub oa{998877ULL};
+    RNGHub ob{998877ULL};
+    RNGHub rest{123ULL};
     (void)oa.Stream("alpha"_id).NextU64();
     (void)oa.Stream("beta"_id).NextU64();
     (void)ob.Stream("beta"_id).NextU64();
@@ -472,7 +482,8 @@ TEST_CASE("perf_primitives: RuntimePerfConfig, BoundedLRUCache, AsyncTextureDeco
            *churn.find(19999u) == 19999u * 3u));
 
     constexpr usize kMaxU = std::numeric_limits<usize>::max();
-    BoundedLRUCache<u32, u32> bnd{4u, kMaxU}, unb{4u, 0u};
+    BoundedLRUCache<u32, u32> bnd{4u, kMaxU};
+    BoundedLRUCache<u32, u32> unb{4u, 0u};
     CHECK((bnd.Put(1u, 10u, kMaxU - 100u) && bnd.Put(2u, 20u, 200u) && !bnd.contains(1u) && bnd.BytesUsed() == 200u));
     bnd.clear();
     CHECK((bnd.Put(1u, 10u, kMaxU - 100u) && bnd.Put(2u, 20u, 50u) && bnd.Put(2u, 25u, 200u) && !bnd.contains(1u) &&
@@ -507,10 +518,20 @@ TEST_CASE("perf_primitives: RuntimePerfConfig, BoundedLRUCache, AsyncTextureDeco
                       Plane{Vec3{0.0f, 0.0f, -1.0f}, -0.1f}, Plane{Vec3{0.0f, 0.0f, 1.0f}, 100.0f}}};
 
     for (usize n = 0u; n <= 67u; ++n) {
-        std::vector<u8> rgb(n * 3u), dst(n * 4u, 0u), idx(n), vis(n, 255u);
+        std::vector<u8> rgb(n * 3u);
+        std::vector<u8> dst(n * 4u, 0u);
+        std::vector<u8> idx(n);
+        std::vector<u8> vis(n, 255u);
         std::vector<u16> s555(n);
-        std::vector<f32> fa(n), fb(n), fo(n), cx(n), cy(n), cz(n), rad(n, 1.25f);
-        std::vector<Vec3> pi(n), po(n);
+        std::vector<f32> fa(n);
+        std::vector<f32> fb(n);
+        std::vector<f32> fo(n);
+        std::vector<f32> cx(n);
+        std::vector<f32> cy(n);
+        std::vector<f32> cz(n);
+        std::vector<f32> rad(n, 1.25f);
+        std::vector<Vec3> pi(n);
+        std::vector<Vec3> po(n);
         for (usize i = 0u; i < n * 3u; ++i) rgb[i] = static_cast<u8>((i * 37u + 13u) & 0xFFu);
         for (usize i = 0u; i < n; ++i) {
             const f32 fi = static_cast<f32>(i);
@@ -558,7 +579,8 @@ TEST_CASE("perf_primitives: RuntimePerfConfig, BoundedLRUCache, AsyncTextureDeco
             CHECK(vis[i] == (fr.Intersects(Sphere{Vec3{cx[i], cy[i], cz[i]}, rad[i]}) ? u8{1u} : u8{0u}));
         }
     }
-    std::vector<u8> fsrc(320u * 240u * 3u, 0x5Au), fdst(320u * 240u * 4u, 0u);
+    std::vector<u8> fsrc(320u * 240u * 3u, 0x5Au);
+    std::vector<u8> fdst(320u * 240u * 4u, 0u);
     UnpackRgb24ToRgba8(fsrc.data(), fdst.data(), 320u * 240u);
     CHECK((fdst[0] == 0x5Au && fdst[3] == 0xFFu && fdst.back() == 0xFFu));
 }

@@ -221,7 +221,8 @@ bool DecodeStorageTable(lua_State* l, core::ByteReader& reader, u32 depth, u32& 
             lua_pop(l, push_new ? 2 : 1);
             return false;
         }
-        lua_rawset(l, -3);
+        constexpr int kLuaTableRawSetIdx = -3;
+        lua_rawset(l, kLuaTableRawSetIdx);
     }
     return true;
 }

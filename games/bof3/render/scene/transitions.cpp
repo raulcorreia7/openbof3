@@ -224,11 +224,14 @@ bool SceneHost::EnterWorldMap(u16 world_area_id, const FieldMap* field_map, cons
     m_runtime.Memory().ResetScene(true);
     WorldMapScene wm{};
     wm.world_area_id = world_area_id;
-    const WorldMapContent* resolved_content =
-        content != nullptr ? content : (m_content != nullptr ? &m_content->world_map : nullptr);
-    const FieldMap* resolved_map =
-        field_map != nullptr ? field_map
-                             : (m_content != nullptr ? m_area_cache.GetOrLoad(*m_content, world_area_id) : nullptr);
+    const WorldMapContent* resolved_content = content;
+    if (resolved_content == nullptr && m_content != nullptr) {
+        resolved_content = &m_content->world_map;
+    }
+    const FieldMap* resolved_map = field_map;
+    if (resolved_map == nullptr && m_content != nullptr) {
+        resolved_map = m_area_cache.GetOrLoad(*m_content, world_area_id);
+    }
     if (!wm.controller.EnterRegion(world_area_id, resolved_map, resolved_content, return_from_area, &Bus())) {
         return false;
     }
@@ -241,8 +244,10 @@ bool SceneHost::EnterFishing(u32 spot_index, const bof3::core::CatalogView* cata
     CaptureReturnLocation();
     FishingScene fishing{};
     fishing.spot_index = spot_index;
-    const bof3::core::CatalogView* resolved =
-        catalog != nullptr ? catalog : (m_catalog_view.HasCatalog() ? &m_catalog_view : nullptr);
+    const bof3::core::CatalogView* resolved = catalog;
+    if (resolved == nullptr && m_catalog_view.HasCatalog()) {
+        resolved = &m_catalog_view;
+    }
     if (resolved != nullptr) fishing.controller.HydrateFromCatalog(*resolved);
     if (!fishing.controller.EnterSpot(spot_index)) return false;
     if (ActiveSceneKind() == SceneKind::Fishing) {
@@ -258,8 +263,10 @@ void SceneHost::EnterFairyVillage(field::CommuZone zone, const bof3::core::Catal
     CaptureReturnLocation();
     FairyVillageScene village{};
     village.zone = zone;
-    const bof3::core::CatalogView* resolved =
-        catalog != nullptr ? catalog : (m_catalog_view.HasCatalog() ? &m_catalog_view : nullptr);
+    const bof3::core::CatalogView* resolved = catalog;
+    if (resolved == nullptr && m_catalog_view.HasCatalog()) {
+        resolved = &m_catalog_view;
+    }
     if (resolved != nullptr) village.controller.HydrateFromCatalog(*resolved);
     village.controller.SetActiveZone(zone);
     if (ActiveSceneKind() == SceneKind::FairyVillage) {

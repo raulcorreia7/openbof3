@@ -87,7 +87,7 @@ void CachedResourceIndex::Touch(u32 idx) noexcept {
 core::i16 CanonicalInputFrame::QuantizeAxis(core::f32 value) noexcept {
     if (!std::isfinite(value)) return 0;
     const core::f32 clamped = std::clamp(value, -1.0f, 1.0f);
-    const core::i64 rounded = static_cast<core::i64>(std::llround(clamped * kAxisScaleF32));
+    const auto rounded = static_cast<core::i64>(std::llround(clamped * kAxisScaleF32));
     return static_cast<core::i16>(
         std::clamp<core::i64>(rounded, -static_cast<core::i64>(kAxisScale), static_cast<core::i64>(kAxisScale)));
 }

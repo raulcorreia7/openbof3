@@ -15,9 +15,10 @@ constexpr u8 kDefeatStepHumanForm = 4u;
 constexpr u8 kMikbaHumanScriptId = 8u;
 constexpr u8 kPartSlotCore = 2u;
 constexpr u8 kPartSlotOverlay = 3u;
+constexpr usize kGaryMoguScriptCount = kGaryMogu.gary_charred_scripts.size();
 
-void ApplyCharredActorState(GaryMoguActorState& actor, i32 sampled_height, const std::array<u8, 12>& charred_scripts,
-                            u8 script_id) noexcept {
+void ApplyCharredActorState(GaryMoguActorState& actor, i32 sampled_height,
+                            const std::array<u8, kGaryMoguScriptCount>& charred_scripts, u8 script_id) noexcept {
     actor.pos_y_fixed += kGaryMogu.coord_half;
     actor.pos_z_int = sampled_height;
     actor.scene_record = kGaryMogu.charred_scene_record;

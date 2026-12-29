@@ -74,6 +74,10 @@ constexpr i16 kRingStepRadius = 3;
 constexpr i16 kAct1BoltHalfWidth = 6;
 constexpr i16 kAct1BoltTopY = 16;
 constexpr i16 kHealQuadHalf = 18;
+constexpr i16 kWhelpBaseHalfHeight = 6;
+constexpr i16 kWhelpTipHalfHeight = 14;
+constexpr i32 kRingSegmentCount = 4;
+constexpr u8 kHealTexMaxUv = 31u;
 constexpr u8 kFullChannel = 255u;
 constexpr u8 kMidChannel = 160u;
 constexpr u8 kLowChannel = 64u;
@@ -107,11 +111,13 @@ void EmitAct1SpellPrimitives(ChildhoodSpellState& state, const ChildhoodSpellDes
         const auto tip_y =
             static_cast<i16>(state.origin_y + static_cast<i16>((state.target_y - state.origin_y) * frac));
         emitter.EmitPolyG4(
-            {state.origin_x, static_cast<i16>(state.origin_y - 6), kFullChannel, kMidChannel, kDimChannel},
-            {state.origin_x, static_cast<i16>(state.origin_y + 6), kFullChannel, kMidChannel, kDimChannel},
-            {tip_x, static_cast<i16>(tip_y - 14), kFullChannel, kLowChannel, kDimChannel},
-            {tip_x, static_cast<i16>(tip_y + 14), kFullChannel, kLowChannel, kDimChannel}, AbrMode::Additive, true,
-            true);
+            {state.origin_x, static_cast<i16>(state.origin_y - kWhelpBaseHalfHeight), kFullChannel, kMidChannel,
+             kDimChannel},
+            {state.origin_x, static_cast<i16>(state.origin_y + kWhelpBaseHalfHeight), kFullChannel, kMidChannel,
+             kDimChannel},
+            {tip_x, static_cast<i16>(tip_y - kWhelpTipHalfHeight), kFullChannel, kLowChannel, kDimChannel},
+            {tip_x, static_cast<i16>(tip_y + kWhelpTipHalfHeight), kFullChannel, kLowChannel, kDimChannel},
+            AbrMode::Additive, true, true);
         if (state.whelp_stream.task_signal == 1u) {
             emitter.EmitSprt({tip_x, tip_y, kFullChannel, kMidChannel, kLowChannel}, kWhelpPuffSize, kWhelpPuffSize,
                              kWhelpClut, AbrMode::Additive, true);
@@ -137,9 +143,9 @@ void EmitAct1SpellPrimitives(ChildhoodSpellState& state, const ChildhoodSpellDes
         const u8 g = state.magic_id == Id(SpellId::Flare) ? kLowChannel : kDimChannel;
         const u8 b = state.magic_id == Id(SpellId::Ebonfire) ? kFullChannel : kDimChannel;
         const auto radius = static_cast<i16>(kAct1RingBaseRadius + static_cast<i16>(state.tick) * kRingStepRadius);
-        for (i32 i = 0; i < 4; ++i) {
-            const f32 a0 = (static_cast<f32>(i) / 4.0f) * 2.0f * kAct1Pi;
-            const f32 a1 = (static_cast<f32>(i + 1) / 4.0f) * 2.0f * kAct1Pi;
+        for (i32 i = 0; i < kRingSegmentCount; ++i) {
+            const f32 a0 = (static_cast<f32>(i) / static_cast<f32>(kRingSegmentCount)) * 2.0f * kAct1Pi;
+            const f32 a1 = (static_cast<f32>(i + 1) / static_cast<f32>(kRingSegmentCount)) * 2.0f * kAct1Pi;
             emitter.EmitPolyG3({state.target_x, state.target_y, r, g, b},
                                {static_cast<i16>(state.target_x + static_cast<i16>(std::cos(a0) * radius)),
                                 static_cast<i16>(state.target_y + static_cast<i16>(std::sin(a0) * radius)), r, g, b},
@@ -158,8 +164,9 @@ void EmitAct1SpellPrimitives(ChildhoodSpellState& state, const ChildhoodSpellDes
     const i16 x1 = static_cast<i16>(state.target_x + kHealQuadHalf);
     const i16 y0 = static_cast<i16>(state.target_y - kHealQuadHalf);
     const i16 y1 = static_cast<i16>(state.target_y + kHealQuadHalf);
-    emitter.EmitPolyFt4({x0, y0, r, g, b, 0u, 0u}, {x1, y0, r, g, b, 31u, 0u}, {x0, y1, r, g, b, 0u, 31u},
-                        {x1, y1, r, g, b, 31u, 31u}, kDefaultTpage, kDefaultClut, desc.blend_mode, true, true);
+    emitter.EmitPolyFt4({x0, y0, r, g, b, 0u, 0u}, {x1, y0, r, g, b, kHealTexMaxUv, 0u},
+                        {x0, y1, r, g, b, 0u, kHealTexMaxUv}, {x1, y1, r, g, b, kHealTexMaxUv, kHealTexMaxUv},
+                        kDefaultTpage, kDefaultClut, desc.blend_mode, true, true);
 }
 
 } // namespace

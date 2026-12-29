@@ -113,13 +113,17 @@ constexpr f32 kPopupBounceDuration = 14.0f;
 
 [[nodiscard]] bool ProjectWorldToLogical320x240(const field::FieldCamera& cam, Vec3 world_pos, u32 viewport_w,
                                                 u32 viewport_h, Vec2& out_logical) noexcept {
-    constexpr f32 kMinProjectDepth = 0.1f, kLogicalEdgePad = 8.0f, kRefAspect = 4.0f / 3.0f;
+    constexpr f32 kMinProjectDepth = 0.1f;
+    constexpr f32 kLogicalEdgePad = 8.0f;
+    constexpr f32 kRefAspect = 4.0f / 3.0f;
     const Vec3 eye = cam.EyePosition();
     const Vec3 fwd = math::Normalize(cam.Target() - eye);
     const Vec3 right = math::Normalize(math::Cross(fwd, Vec3{0.0f, 1.0f, 0.0f}));
     const Vec3 up = math::Cross(right, fwd);
     const Vec3 rel = world_pos - eye;
-    const f32 vx = math::Dot(rel, right), vy = math::Dot(rel, up), vz = math::Dot(rel, fwd);
+    const f32 vx = math::Dot(rel, right);
+    const f32 vy = math::Dot(rel, up);
+    const f32 vz = math::Dot(rel, fwd);
     if (vz <= kMinProjectDepth) return false;
     const f32 focal = field::FieldCamera::kRetailFocalLength;
     const f32 aspect = static_cast<f32>(std::max(1u, viewport_w)) / static_cast<f32>(std::max(1u, viewport_h));
@@ -128,7 +132,8 @@ constexpr f32 kPopupBounceDuration = 14.0f;
     const f32 norm_x = 0.5f + 0.5f * (vx / vz) * focal_x;
     const f32 norm_y = 0.5f - 0.5f * (vy / vz) * focal_y;
     const auto canvas = ui::UICanvas::MakeCanvas(viewport_w, viewport_h);
-    const f32 sx = canvas.W(1.0f), sy = canvas.H(1.0f);
+    const f32 sx = canvas.W(1.0f);
+    const f32 sy = canvas.H(1.0f);
     const f32 inv_w = sx > 1e-5f ? (1.0f / sx) : 0.0f;
     const f32 inv_h = sy > 1e-5f ? (1.0f / sy) : 0.0f;
     out_logical.x = std::clamp((norm_x - canvas.X(0.0f)) * inv_w, kLogicalEdgePad, kLogicalScreenW - kLogicalEdgePad);
@@ -138,7 +143,10 @@ constexpr f32 kPopupBounceDuration = 14.0f;
 
 [[nodiscard]] Vec3 ComputeDynamicBattleCameraTarget(const FieldMap* area, Vec3 arena_center, const BattleScene& battle,
                                                     u32 tick) noexcept {
-    constexpr f32 kTargetBias = 0.30f, kExecuteMidBias = 0.45f, kShakeAmp = 0.14f, kVictoryCamOffsetZ = 0.8f;
+    constexpr f32 kTargetBias = 0.30f;
+    constexpr f32 kExecuteMidBias = 0.45f;
+    constexpr f32 kShakeAmp = 0.14f;
+    constexpr f32 kVictoryCamOffsetZ = 0.8f;
     Vec3 cam_target = arena_center;
     if (battle.phase == BattlePhase::Execute) {
         const auto a_pos = ResolveBattleActorWorldPos(area, arena_center, battle, battle.exec_actor);
@@ -201,7 +209,9 @@ struct SampledAnimFrame {
     if (!alive) {
         const f32 fade =
             1.0f - std::clamp(static_cast<f32>(death_ticks) / static_cast<f32>(kEnemyDeathDissolveTicks), 0.0f, 1.0f);
-        return {1.0f, 0.38f, 0.28f, fade};
+        constexpr f32 kDeathDissolveG = 0.38f;
+        constexpr f32 kDeathDissolveB = 0.28f;
+        return {1.0f, kDeathDissolveG, kDeathDissolveB, fade};
     }
     return is_targeted ? kTargetHighlightColor : kWhiteColor;
 }
@@ -298,7 +308,8 @@ void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameConten
 void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameContent& content, const FieldMap* area,
                               Vec3 arena_center, const BattleScene& battle, bool adult_era, bool whelp_solo,
                               RenderScratch& scratch) {
-    constexpr f32 kBattlePartySpriteW = 1.2f, kBattlePartySpriteH = 1.5f;
+    constexpr f32 kBattlePartySpriteW = 1.2f;
+    constexpr f32 kBattlePartySpriteH = 1.5f;
     const u8 gen = ContentGenerationTag(content);
     const usize count = battle.allies.size();
     for (usize i = 0u; i < count; ++i) {
@@ -319,9 +330,14 @@ void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameC
                              : MakeBattleAnimTextureId(kAnimKindBattleParty, sampled.sprite_id, sampled.clip_id,
                                                        sampled.frame_idx, gen);
         UploadEnemyImageCached(services, scratch.uploaded_stamps, ptid, *sampled.image);
-        sdk::ColorRGBA tint =
-            !alive ? kKoTintColor
-                   : (is_hurt ? kHurtFlashColor : (actor->combatant.guarding ? kGuardTintColor : kWhiteColor));
+        sdk::ColorRGBA tint = kWhiteColor;
+        if (!alive) {
+            tint = kKoTintColor;
+        } else if (is_hurt) {
+            tint = kHurtFlashColor;
+        } else if (actor->combatant.guarding) {
+            tint = kGuardTintColor;
+        }
         Vec3 ppos = ComputeBattlePartyWorldPos(area, arena_center, battle.formation, i, count, is_acting);
         if (is_hurt) ppos.z += kBattleHurtRecoilZ;
         if (battle.phase == BattlePhase::Victory && alive &&
@@ -350,7 +366,9 @@ void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameC
 void RenderProjectedBattleTargetCursors(const BattleScene& battle, const FieldMap* area, Vec3 arena_center,
                                         const field::FieldCamera& battle_cam, const ui::RetailUiPresenter& presenter,
                                         ui::UiDrawBatch& out, u32 tick, u32 viewport_w, u32 viewport_h) {
-    constexpr f32 kCursorSizePx = 12.0f, kCursorOffsetX = 18.0f, kCursorHeightY = 0.85f;
+    constexpr f32 kCursorSizePx = 12.0f;
+    constexpr f32 kCursorOffsetX = 18.0f;
+    constexpr f32 kCursorHeightY = 0.85f;
     const auto canvas = ui::UICanvas::MakeCanvas(viewport_w, viewport_h);
     const auto draw_at = [&](BattlerId id) {
         Vec2 lpos{kBattleRingCenterX, kBattleRingCenterY};

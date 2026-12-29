@@ -65,15 +65,20 @@ bool RunFullscreenPass(Device& device, CommandListHandle cmd, const FullscreenPa
     return ok;
 }
 
+constexpr u64 kHashCombineGolden = 0x9E3779B97F4A7C15ULL;
+constexpr u32 kHashCombineShiftL = 6u;
+constexpr u32 kHashCombineShiftR = 2u;
+constexpr f32 kTonemapOpAces = 3.0f;
+
 template <typename T> [[nodiscard]] u64 HashPod(u64 seed, const T& value) noexcept {
     const u64 h = ankerl::unordered_dense::detail::hash_bytes(&value, sizeof(T));
-    return seed ^ (h + 0x9E3779B97F4A7C15ULL + (seed << 6u) + (seed >> 2u));
+    return seed ^ (h + kHashCombineGolden + (seed << kHashCombineShiftL) + (seed >> kHashCombineShiftR));
 }
 
 template <typename T> [[nodiscard]] u64 HashSpanPod(u64 seed, Span<const T> values) noexcept {
     if (values.empty()) return seed;
     const u64 h = ankerl::unordered_dense::detail::hash_bytes(values.data(), values.size() * sizeof(T));
-    return seed ^ (h + 0x9E3779B97F4A7C15ULL + (seed << 6u) + (seed >> 2u));
+    return seed ^ (h + kHashCombineGolden + (seed << kHashCombineShiftL) + (seed >> kHashCombineShiftR));
 }
 
 [[nodiscard]] bool HasMovingFx(const VisualFxSystem& fx, const WeatherParticlePool& pool) noexcept {
@@ -83,7 +88,7 @@ template <typename T> [[nodiscard]] u64 HashSpanPod(u64 seed, Span<const T> valu
 [[nodiscard]] f32 ResolveTonemapOp(u8 env_tonemap, Hd2dTonemapMode post_mode) noexcept {
     if (env_tonemap != 0u) return static_cast<f32>(env_tonemap);
     if (post_mode == Hd2dTonemapMode::Agx) return 2.0f;
-    if (post_mode == Hd2dTonemapMode::Aces) return 3.0f;
+    if (post_mode == Hd2dTonemapMode::Aces) return kTonemapOpAces;
     return 1.0f;
 }
 

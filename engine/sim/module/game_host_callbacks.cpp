@@ -174,7 +174,8 @@ u64 GameHost::CbRngNextU64(void* host_ptr, u64 stream_id) {
 
 void GameHost::OnPodBoundaryEvent(const PodBoundaryEvent& ev) {
     // Snapshot so re-entrant subscribe/unsubscribe during dispatch stays safe without heap allocs <= 8 subs.
-    core::SmallVector<PodEventSub, 8> snapshot;
+    constexpr usize kInlinePodEventSubs = 8u;
+    core::SmallVector<PodEventSub, kInlinePodEventSubs> snapshot;
     snapshot.reserve(m_pod_event_subs.size());
     for (const PodEventSub& sub : m_pod_event_subs) snapshot.push_back(sub);
     const void* data = ev.payload.empty() ? nullptr : ev.payload.data();

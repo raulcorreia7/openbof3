@@ -228,8 +228,13 @@ void SceneHost::EnsureDefaultParty() {
 
 void SceneHost::SyncFieldPartyForms(FieldScene& field) const {
     constexpr u32 kAdultScenarioThreshold = 8u;
-    constexpr usize kSlotRyu = 0u, kSlotNina = 1u, kSlotRei = 2u, kSlotTeepo = 3u, kSlotMomo = 4u, kSlotPeco = 5u,
-                    kSlotGarr = 6u;
+    constexpr usize kSlotRyu = 0u;
+    constexpr usize kSlotNina = 1u;
+    constexpr usize kSlotRei = 2u;
+    constexpr usize kSlotTeepo = 3u;
+    constexpr usize kSlotMomo = 4u;
+    constexpr usize kSlotPeco = 5u;
+    constexpr usize kSlotGarr = 6u;
     const bool adult_era = (m_active_scenario_id >= kAdultScenarioThreshold);
     const bool whelp_solo = (m_active_scenario_id == story::Id(story::Chapter::DaunaMine) &&
                              m_roster.ActiveCount() <= 1u && field.area_id == kDaunaMineAreaId);
@@ -246,7 +251,11 @@ void SceneHost::SyncFieldPartyForms(FieldScene& field) const {
         CharacterForm form = CharacterForm::RyuChild;
         switch (slot) {
         case kSlotRyu:
-            form = whelp_solo ? CharacterForm::Whelp : (adult_era ? CharacterForm::RyuAdult : CharacterForm::RyuChild);
+            if (whelp_solo) {
+                form = CharacterForm::Whelp;
+            } else {
+                form = adult_era ? CharacterForm::RyuAdult : CharacterForm::RyuChild;
+            }
             break;
         case kSlotNina:
             form = adult_era ? CharacterForm::NinaAdult : CharacterForm::NinaChild;

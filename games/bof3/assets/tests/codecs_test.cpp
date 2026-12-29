@@ -26,7 +26,8 @@ namespace xa = bof3::assets::codecs::xa;
 std::vector<byte> MakeValidMdecV2Bitstream(u16 width, u16 height, u16 qscale, u32 y_dc10) {
     const usize total_blocks = ((usize{width} + 15u) / 16u) * ((usize{height} + 15u) / 16u) * 6u;
     std::vector<u16> words;
-    u32 bit_buf = 0u, bit_count = 0u;
+    u32 bit_buf = 0u;
+    u32 bit_count = 0u;
     const auto push_bits = [&](u32 val, u32 cnt) {
         bit_buf = (bit_buf << cnt) | (val & ((1u << cnt) - 1u));
         bit_count += cnt;
@@ -89,23 +90,28 @@ TEST_CASE("bof3::assets::codecs::adpcm clamping and full filter/shift reference 
     for (usize i = 0u; i < 14u; ++i) inv[2u + i] = (i & 1u) == 0u ? byte{0x77} : byte{0x99};
     auto clamped = inv;
     clamped[0] = byte{0x09};
-    adpcm::PredictorState sa{1234, -567}, sb{1234, -567};
-    std::array<i16, adpcm::kBlockSamples> oa{}, ob{};
+    adpcm::PredictorState sa{1234, -567};
+    adpcm::PredictorState sb{1234, -567};
+    std::array<i16, adpcm::kBlockSamples> oa{};
+    std::array<i16, adpcm::kBlockSamples> ob{};
     adpcm::DecodeBlock(inv, sa, oa);
     adpcm::DecodeBlock(clamped, sb, ob);
     CHECK((sa.prev1 == sb.prev1 && sa.prev2 == sb.prev2 && oa == ob));
     CHECK(std::ranges::any_of(oa, [](i16 v) { return v != 0; }));
 
-    constexpr std::array<i32, 5> kPos = {0, 60, 115, 98, 122}, kNeg = {0, 0, -52, -55, -60};
+    constexpr std::array<i32, 5> kPos = {0, 60, 115, 98, 122};
+    constexpr std::array<i32, 5> kNeg = {0, 0, -52, -55, -60};
     std::array<byte, adpcm::kBlockBytes> blk{};
     for (usize i = 0u; i < 14u; ++i) blk[2u + i] = static_cast<byte>(((i * 5u + 3u) << 4u) | ((i * 7u + 1u) & 0x0Fu));
     for (u8 f = 0u; f <= 4u; ++f) {
         for (u8 sh = 0u; sh <= 12u; ++sh) {
             blk[0] = static_cast<byte>((f << 4u) | sh);
             adpcm::PredictorState st{12000, -14000};
-            std::array<i16, adpcm::kBlockSamples> got{}, ref{};
+            std::array<i16, adpcm::kBlockSamples> got{};
+            std::array<i16, adpcm::kBlockSamples> ref{};
             adpcm::DecodeBlock(blk, st, got);
-            i32 p1 = 12000, p2 = -14000;
+            i32 p1 = 12000;
+            i32 p2 = -14000;
             auto step = [&](u16 nib) {
                 const i32 s = std::clamp((static_cast<i32>(static_cast<i16>(nib << 12u)) >> sh) +
                                              ((p1 * kPos[f]) >> 6) + ((p2 * kNeg[f]) >> 6),
@@ -149,14 +155,17 @@ TEST_CASE("bof3::assets::codecs::xa and mdec decode + SIMD bit-exact parity") {
     // IDCT SIMD vs scalar (single-col, DC-only cols, 128 randomized sparse/dense blocks).
     using namespace mdec::detail;
     auto check_idct = [](const Block& coeff, u8 cols, u64 col_rows) {
-        Block simd_out{}, scalar_out{};
+        Block simd_out{};
+        Block scalar_out{};
         Idct2d(coeff, cols, col_rows, simd_out);
         Idct2dScalar(coeff, cols, col_rows, scalar_out);
         CHECK(simd_out == scalar_out);
     };
     {
-        Block c1{}, c2{};
-        u64 r1 = 0u, r2 = 0u;
+        Block c1{};
+        Block c2{};
+        u64 r1 = 0u;
+        u64 r2 = 0u;
         u8 cols2 = 0u;
         for (usize i = 0u; i < 8u; ++i) {
             c1[i * 8u] =
@@ -193,17 +202,22 @@ TEST_CASE("bof3::assets::codecs::xa and mdec decode + SIMD bit-exact parity") {
     }
 
     // YCbCr RGBA8 & RGB24 SIMD vs scalar.
-    Block y_blk{}, cr_blk{}, cb_blk{};
+    Block y_blk{};
+    Block cr_blk{};
+    Block cb_blk{};
     for (usize iter = 0u; iter < 64u; ++iter) {
         for (usize i = 0u; i < kBlockSize; ++i) {
             y_blk[i] = static_cast<i16>(static_cast<i32>((iter * 37u + i * 19u) & 0xFFu) - 128);
             cr_blk[i] = static_cast<i16>(static_cast<i32>((iter * 53u + i * 11u) & 0xFFu) - 128);
             cb_blk[i] = static_cast<i16>(static_cast<i32>((iter * 71u + i * 23u) & 0xFFu) - 128);
         }
-        const bool cr_dc = (iter & 1u) != 0u, cb_dc = (iter & 2u) != 0u;
+        const bool cr_dc = (iter & 1u) != 0u;
+        const bool cb_dc = (iter & 2u) != 0u;
         const usize c_off = ((iter & 4u) != 0u ? 32u : 0u) + ((iter & 8u) != 0u ? 4u : 0u);
-        std::array<byte, kBlockSize * 4u> rgba_sc{}, rgba_sm{};
-        std::array<byte, kBlockSize * 3u> rgb_sc{}, rgb_sm{};
+        std::array<byte, kBlockSize * 4u> rgba_sc{};
+        std::array<byte, kBlockSize * 4u> rgba_sm{};
+        std::array<byte, kBlockSize * 3u> rgb_sc{};
+        std::array<byte, kBlockSize * 3u> rgb_sm{};
         ConvertYcbcrSubblockRgba8Scalar(rgba_sc.data(), kBlockDim * 4u, cr_blk, cb_blk, cr_dc, cb_dc, cr_blk[0],
                                         cb_blk[0], c_off, y_blk);
         ConvertYcbcrSubblockRgba8Simd(rgba_sm.data(), kBlockDim * 4u, cr_blk, cb_blk, cr_dc, cb_dc, cr_blk[0],
@@ -250,7 +264,8 @@ TEST_CASE("bof3::assets::codecs::str StreamDemuxer framing, multi-chunk, and mal
     // Raw 2352-byte and stripped 2048-byte ISO streams.
     constexpr std::array<byte, 12> kSync = {byte{0},    byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF},
                                             byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0}};
-    std::vector<byte> raw(str::kRawSectorBytes, byte{0}), iso(str::kIsoSectorBytes, byte{0});
+    std::vector<byte> raw(str::kRawSectorBytes, byte{0});
+    std::vector<byte> iso(str::kIsoSectorBytes, byte{0});
     std::memcpy(raw.data(), kSync.data(), kSync.size());
     std::memcpy(raw.data() + str::kRawHeaderBytes, v1.data(), str::kSectorBytes);
     std::memcpy(iso.data(), v1.data() + xa::kSubheaderBytes, str::kIsoSectorBytes);

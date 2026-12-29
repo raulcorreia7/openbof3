@@ -75,7 +75,7 @@ core::usize RmlFileBackend::Length(Rml::FileHandle file) {
 core::Str RmlFileBackend::NormalizePath(core::StrView raw) {
     core::Str cleaned{raw};
     std::ranges::replace(cleaned, '\\', '/');
-    const core::Str lexical = std::filesystem::path{cleaned}.lexically_normal().generic_string();
+    core::Str lexical = std::filesystem::path{cleaned}.lexically_normal().generic_string();
     if (const auto norm = io::NormalizePath(lexical); norm.has_value()) {
         return *norm;
     }

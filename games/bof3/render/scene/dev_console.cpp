@@ -102,8 +102,12 @@ Str BuildOracleJson(const party::PartyRoster& roster, const party::Inventory& in
     xp_arr.push_back(']');
 
     Str area_slug = "-";
-    f32 px = 0.0f, py = 0.0f, pz = 0.0f, cam_yaw = 0.0f;
-    u32 boss_id = 0u, boss_phase = 0u;
+    f32 px = 0.0f;
+    f32 py = 0.0f;
+    f32 pz = 0.0f;
+    f32 cam_yaw = 0.0f;
+    u32 boss_id = 0u;
+    u32 boss_phase = 0u;
     if (field != nullptr) {
         area_slug = field->area_slug;
         const Vec3 pos = field->controller.Leader().position;
@@ -228,13 +232,17 @@ bool CmdEnterBattle(const CmdContext& c) {
     if (area != nullptr && !area->units.empty()) {
         foes.push_back(area->units.front());
     } else {
+        constexpr i32 kFallbackFoeHp = 85;
+        constexpr i32 kFallbackFoePwr = 14;
+        constexpr i32 kFallbackFoeDef = 6;
+        constexpr i32 kFallbackFoeAgl = 11;
         Enemy e{};
         e.id = 1u;
         e.name = "Gary";
-        e.hp = 85;
-        e.pwr = 14;
-        e.def = 6;
-        e.agl = 11;
+        e.hp = kFallbackFoeHp;
+        e.pwr = kFallbackFoePwr;
+        e.def = kFallbackFoeDef;
+        e.agl = kFallbackFoeAgl;
         foes.push_back(std::move(e));
     }
     c.host.EnterBattle(enc, foes, enc == 1u);

@@ -215,7 +215,8 @@ TEST_CASE("RockCollision cell, point walk, edge transform, hit, and projectile r
     CHECK((rules.projectile_hit(nullptr, prq) && t.events == "fhc"));
 
     RockCollision custom{};
-    static i32 ex = 0, ey = 0;
+    static i32 ex = 0;
+    static i32 ey = 0;
     custom.point_blocked = [](void*, const RockCollision::PointQuery& q, const RockCollision&) noexcept {
         ex = q.x;
         ey = q.y;
@@ -297,7 +298,8 @@ TEST_CASE("Dialogue validation, atomic commits, loop guards, cursors, localizati
     wide.nodes.push_back({"root", DialogueChoiceNode{"prompt", std::move(ch)}});
     fx.AddText("prompt", "Prompt EN", "en");
     fx.AddText("prompt", "プロンプト", "ja");
-    DialogueRunner en(wide, fx.Context("en")), ja(wide, fx.Context("ja"));
+    DialogueRunner en(wide, fx.Context("en"));
+    DialogueRunner ja(wide, fx.Context("ja"));
     REQUIRE(en.Start());
     CHECK((en.Frame().text == "Prompt EN" && en.Frame().choices.size() == 300u));
     REQUIRE(ja.Resume(en.Cursor()));

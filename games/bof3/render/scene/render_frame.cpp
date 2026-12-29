@@ -213,16 +213,22 @@ void SceneHost::RenderFieldScene(const sdk::HostServiceTable* services, const Fi
     if (m_ending_credits_active) {
         constexpr ui::ChromeRect kCreditsRect{44.0f, 84.0f, 232.0f, 68.0f};
         constexpr sdk::ColorRGBA kCreditsAccent{1.0f, 0.90f, 0.45f, 1.0f};
+        constexpr f32 kCreditsTitleX = 78.0f;
+        constexpr f32 kCreditsTitleY = 98.0f;
+        constexpr f32 kCreditsTitleSizePx = 11.0f;
+        constexpr f32 kCreditsFinX = 118.0f;
+        constexpr f32 kCreditsFinY = 122.0f;
+        constexpr f32 kCreditsFinSizePx = 10.0f;
         m_render_subhost->scratch.ui_batch.Clear();
         const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
         m_render_subhost->ui_presenter.DrawWindow(m_render_subhost->scratch.ui_batch, ActiveWindowSkin(), canvas,
                                                   kCreditsRect, ui::kDefaultWindowLayer);
-        (void)m_render_subhost->ui_presenter.DrawText(m_render_subhost->scratch.ui_batch, canvas, 78.0f, 98.0f, 11.0f,
-                                                      "Breath of Fire III", kWhiteColor, ui::kDefaultTextLayer,
-                                                      m_viewport_w, m_viewport_h);
-        (void)m_render_subhost->ui_presenter.DrawText(m_render_subhost->scratch.ui_batch, canvas, 118.0f, 122.0f, 10.0f,
-                                                      "- Fin -", kCreditsAccent, ui::kDefaultTextLayer, m_viewport_w,
-                                                      m_viewport_h);
+        (void)m_render_subhost->ui_presenter.DrawText(m_render_subhost->scratch.ui_batch, canvas, kCreditsTitleX,
+                                                      kCreditsTitleY, kCreditsTitleSizePx, "Breath of Fire III",
+                                                      kWhiteColor, ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
+        (void)m_render_subhost->ui_presenter.DrawText(m_render_subhost->scratch.ui_batch, canvas, kCreditsFinX,
+                                                      kCreditsFinY, kCreditsFinSizePx, "- Fin -", kCreditsAccent,
+                                                      ui::kDefaultTextLayer, m_viewport_w, m_viewport_h);
         MergeUiBatch(m_render_subhost->scratch.ui_batch, m_render_subhost->scratch);
     }
     Submit2DAndSprites(services, m_render_subhost->scratch, m_fade);

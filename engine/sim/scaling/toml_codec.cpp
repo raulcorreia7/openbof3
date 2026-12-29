@@ -199,7 +199,9 @@ template <typename Struct, typename Tuple>
 [[nodiscard]] bool ParseTableFields(const core::toml::Table& tbl, Struct& target, const Tuple& specs,
                                     std::string_view sec, std::string* err,
                                     core::Span<const std::string_view> skip_keys = {}, bool* any_applied = nullptr) {
-    for (const auto& [key, node] : tbl.entries) {
+    for (const auto& entry : tbl.entries) {
+        const auto& key = entry.first;
+        const auto& node = entry.second;
         if (std::ranges::find(skip_keys, std::string_view{key}) != skip_keys.end()) continue;
         bool matched = false;
         bool ok = true;
@@ -249,15 +251,19 @@ template <typename Struct, core::usize N, typename Tuple>
             ++targets;
         }
     }
+    constexpr core::i64 kMaxEnemyTypeId = 255;
+    constexpr core::i64 kMaxEncounterIdCount = 512;
     if (const auto* n = tbl.find("id")) {
         const auto v = n->IsI64() ? n->AsI64() : std::nullopt;
-        if (!v || *v < 0 || *v > 255) return Fail(err, sec + ".id: expected integer in 0..255");
+        if (!v || *v < 0 || *v > kMaxEnemyTypeId) return Fail(err, sec + ".id: expected integer in 0..255");
         rule.enemy_type = static_cast<core::u8>(*v);
         ++targets;
     }
     if (const auto* n = tbl.find("encounter_id")) {
         const auto v = n->IsI64() ? n->AsI64() : std::nullopt;
-        if (!v || *v < 0 || *v >= 512) return Fail(err, sec + ".encounter_id: expected integer in 0..511");
+        if (!v || *v < 0 || *v >= kMaxEncounterIdCount) {
+            return Fail(err, sec + ".encounter_id: expected integer in 0..511");
+        }
         rule.encounter_id = static_cast<int>(*v);
         ++targets;
     }
@@ -284,7 +290,7 @@ template <typename Struct, core::usize N, typename Tuple>
         if (!ParseEnemyRuleTarget(*tbl, sec, rule, err)) return false;
         if (const auto* n = tbl->find("tier")) {
             const auto s = n->AsString();
-            const auto it =
+            const auto* const it =
                 s ? std::ranges::find_if(kTierNames, [&](const auto& p) { return p.first == *s; }) : kTierNames.end();
             if (it == kTierNames.end()) return Fail(err, sec + ".tier: unknown tier name");
             rule.tier = static_cast<EnemyEncounterTier>(it->second);

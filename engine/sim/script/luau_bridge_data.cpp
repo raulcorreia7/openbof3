@@ -462,8 +462,9 @@ int DataRawIter(lua_State* l) {
         PushCategoryRawTable(l, host->prototypes, cat);
         lua_rawset(l, kLuaTableRawSetIdx);
     }
+    constexpr int kIterReturnCount = 3;
     lua_pushnil(l);
-    return 3;
+    return kIterReturnCount;
 }
 
 int DataRawNewIndex(lua_State* l) {

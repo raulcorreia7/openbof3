@@ -169,7 +169,8 @@ TEST_CASE("Cooked content round-trips header, catalog, images, animation shards,
 }
 
 TEST_CASE("CharacterStats, saturating math, LevelUp, Progression caps, and PersonalActionRules") {
-    constexpr auto kMax = std::numeric_limits<i64>::max(), kMin = std::numeric_limits<i64>::min();
+    constexpr auto kMax = std::numeric_limits<i64>::max();
+    constexpr auto kMin = std::numeric_limits<i64>::min();
     static_assert(SaturatingAdd(kMax, 1) == kMax && SaturatingAdd(kMin, -1) == kMin && SaturatingMul(kMax, 2) == kMax &&
                   SaturatingMul(kMin, -1) == kMax);
     CHECK((SaturatingAdd(kMax, kMax) == kMax && SaturatingAdd(kMin, kMin) == kMin && SaturatingAdd(kMax, kMin) == -1 &&
@@ -224,7 +225,8 @@ TEST_CASE("CharacterStats, saturating math, LevelUp, Progression caps, and Perso
     CHECK_FALSE(LevelUp(max_lv, gain));
 
     // Progression caps.
-    const Progression van{}, wid{.hp_limit = 0, .ap_limit = 0, .stat_limit = 0};
+    const Progression van{};
+    const Progression wid{.hp_limit = 0, .ap_limit = 0, .stat_limit = 0};
     CHECK((van.Valid() && van.HpCap(999) == 999 && wid.HpCap(999) == 65535 &&
            Progression{.hp_limit = 5000, .ap_limit = 4000, .stat_limit = 3000}.StatCap(999) == 3000 &&
            !Progression{.hp_limit = 65536}.Valid() && Progression{.stat_limit = 65535}.Valid()));
@@ -269,17 +271,24 @@ TEST_CASE("CharacterStats, saturating math, LevelUp, Progression caps, and Perso
            PersonalActionRules::ActionProfile(CharacterForm::Teepo).windup_ticks == 8 &&
            PersonalActionRules::ActionProfile(CharacterForm::Peco).has_clearance_check));
     for (i32 c = 0; c < 256; ++c) {
-        const bool deb = c == 0xF0 || c == 0xF1 || c == 0xF4, tree = c == 0xF6 || c == 0xF7;
-        const auto exp =
-            deb ? PersonalActionRules::KickCellKind::Debris
-                : (tree ? PersonalActionRules::KickCellKind::BerryTree : PersonalActionRules::KickCellKind::None);
+        const bool deb = c == 0xF0 || c == 0xF1 || c == 0xF4;
+        const bool tree = c == 0xF6 || c == 0xF7;
+        PersonalActionRules::KickCellKind exp = PersonalActionRules::KickCellKind::None;
+        if (deb) {
+            exp = PersonalActionRules::KickCellKind::Debris;
+        } else if (tree) {
+            exp = PersonalActionRules::KickCellKind::BerryTree;
+        }
         CHECK((PersonalActionRules::ClassifyKickCell(c) == exp &&
                PersonalActionRules::CellBlocksKick(c) == (deb || tree)));
     }
     for (u32 r = 0; r < 16; ++r) {
-        const auto exp = r < 7 ? PersonalActionRules::BerryOutcome::Berries
-                               : (r < 12 ? PersonalActionRules::BerryOutcome::Empty
-                                         : PersonalActionRules::BerryOutcome::Caterpillar);
+        PersonalActionRules::BerryOutcome exp = PersonalActionRules::BerryOutcome::Caterpillar;
+        if (r < 7) {
+            exp = PersonalActionRules::BerryOutcome::Berries;
+        } else if (r < 12) {
+            exp = PersonalActionRules::BerryOutcome::Empty;
+        }
         CHECK(PersonalActionRules::KickBerryOutcome(r) == exp);
     }
     CHECK((!PersonalActionRules::KickDebrisBonus(5) && PersonalActionRules::KickDebrisBonus(6) &&

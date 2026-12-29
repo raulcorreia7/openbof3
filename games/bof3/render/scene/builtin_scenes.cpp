@@ -143,7 +143,9 @@ struct MenuTraits {
     }
     static bool Deserialize(SceneHost& h, MenuScene& s, ByteSpan p) {
         BinaryReader r{p};
-        u8 ver = 0u, in_dung = 0u, tab = 0u;
+        u8 ver = 0u;
+        u8 in_dung = 0u;
+        u8 tab = 0u;
         if (!r.Scalar(ver) || ver != kSimpleFrameVersion || !r.Scalar(in_dung) || !r.Scalar(tab) ||
             r.pos != r.in.size()) {
             return false;
@@ -256,7 +258,8 @@ struct FairyVillageTraits {
     }
     static bool Deserialize(SceneHost& h, FairyVillageScene& s, ByteSpan p) {
         BinaryReader r{p};
-        u8 ver = 0u, zone = 0u;
+        u8 ver = 0u;
+        u8 zone = 0u;
         u32 cursor = 0u;
         if (!r.Scalar(ver) || ver != kSimpleFrameVersion || !r.Scalar(zone) || !r.Scalar(cursor) ||
             r.pos != r.in.size()) {

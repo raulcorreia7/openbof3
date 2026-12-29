@@ -275,7 +275,8 @@ void AppendEocd(std::vector<byte>& out, const std::vector<byte>& cd, u16 count, 
 }
 
 void MakeZip(const fs::path& path, const std::vector<ZipSpec>& files) {
-    std::vector<byte> out, cd;
+    std::vector<byte> out;
+    std::vector<byte> cd;
     for (const auto& f : files) {
         const auto off = static_cast<u32>(out.size());
         const auto crc = static_cast<u32>(
@@ -297,7 +298,7 @@ u64 PackedSize(const fs::path& path) {
 
 class SyntheticStoreZipSource final : public io::ByteSource {
 public:
-    SyntheticStoreZipSource(std::string name, u64 payload_size, u8 fill, Opt<u64> corrupt_off = std::nullopt,
+    SyntheticStoreZipSource(const std::string& name, u64 payload_size, u8 fill, Opt<u64> corrupt_off = std::nullopt,
                             Opt<u32> fake_eocd_cd_sz = std::nullopt)
         : m_fill(fill), m_corrupt_off(corrupt_off) {
         u32 crc = 0u;
@@ -541,6 +542,7 @@ TEST_CASE("foundation_host_directory_mount") {
         std::array<bool, 4> passed{};
         {
             std::vector<std::jthread> threads;
+            threads.reserve(4u);
             for (usize w = 0u; w < 4u; ++w) {
                 threads.emplace_back([&, w] {
                     bool ok = true;
@@ -786,7 +788,8 @@ TEST_CASE("platform::MakeIsoMount and MakeSourceMount support 2048/2336/2352, CU
             CHECK(st->size == 2u * kMode2SectorBytes);
             auto src = vfs.Open("media/clip.str");
             REQUIRE(src);
-            std::array<byte, kMode2SectorBytes> s0{}, s1{};
+            std::array<byte, kMode2SectorBytes> s0{};
+            std::array<byte, kMode2SectorBytes> s1{};
             REQUIRE((io::ReadExact(**src, 0u, s0) && io::ReadExact(**src, kMode2SectorBytes, s1)));
             CHECK((s0[2] == byte{0x24} && std::memcmp(s0.data() + 8u, "STREAM-SEC0", 11u) == 0 &&
                    std::memcmp(s1.data() + 8u, "STREAM-SEC1", 11u) == 0));
@@ -966,8 +969,10 @@ TEST_CASE("foundation_host_zip_mount") {
         const std::string second(100000u, 'b');
         MakeZip(path, {{"entry", first}});
         REQUIRE(PackedSize(path) > 32768u);
-        Vfs old_w, new_w;
-        auto m1 = platform::MakeZipMount(path), m2 = platform::MakeZipMount(path);
+        Vfs old_w;
+        Vfs new_w;
+        auto m1 = platform::MakeZipMount(path);
+        auto m2 = platform::MakeZipMount(path);
         REQUIRE((m1 && m2));
         const auto id1 = old_w.Add(std::move(*m1));
         const auto id2 = new_w.Add(std::move(*m2));
@@ -983,6 +988,7 @@ TEST_CASE("foundation_host_zip_mount") {
         std::array<bool, 4> matched{};
         {
             std::vector<std::jthread> workers;
+            workers.reserve(matched.size());
             for (bool& res : matched) {
                 workers.emplace_back([&] {
                     ready.arrive_and_wait();
@@ -1090,7 +1096,8 @@ TEST_CASE("foundation_host_zip_mount") {
         const auto crc = static_cast<u32>(
             ::crc32(0u, reinterpret_cast<const Bytef*>(payload.data()), static_cast<uInt>(payload.size())));
         const auto write_zstd = [&](const fs::path& p, ByteSpan body) {
-            std::vector<byte> zout, zcd;
+            std::vector<byte> zout;
+            std::vector<byte> zcd;
             AppendZipLocalAndCd(zout, zcd, "data/story.bin", body, static_cast<u32>(payload.size()), crc, 63u, 93u, 0u);
             const auto off = static_cast<u32>(zout.size());
             AppendEocd(zout, zcd, 1u, off);

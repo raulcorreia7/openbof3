@@ -32,7 +32,7 @@ namespace {
 
 } // namespace
 
-core::Expected<core::usize, UdpError> UdpSocket::SendTo(UdpAddress to, core::ByteSpan datagram) {
+core::Expected<core::usize, UdpError> UdpSocket::SendTo(UdpAddress to, core::ByteSpan datagram) const {
     if (m_handle == kInvalidHandle) return std::unexpected(UdpError::NotOpen);
     const int fd = static_cast<int>(m_handle);
     const sockaddr_in dest = ToSockAddr(to);
@@ -45,7 +45,7 @@ core::Expected<core::usize, UdpError> UdpSocket::SendTo(UdpAddress to, core::Byt
     return static_cast<core::usize>(sent);
 }
 
-core::Opt<UdpReceived> UdpSocket::PollReceive(core::MutByteSpan buffer) {
+core::Opt<UdpReceived> UdpSocket::PollReceive(core::MutByteSpan buffer) const {
     if (m_handle == kInvalidHandle) return std::nullopt;
     const int fd = static_cast<int>(m_handle);
     sockaddr_in from{};

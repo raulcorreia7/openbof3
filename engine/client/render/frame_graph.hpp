@@ -240,7 +240,7 @@ struct SwapchainHdrNegotiation {
 
 // Negotiates SDL_GPU HDR extended-linear swapchain composition when supported by the window,
 // falling back cleanly to SDR.
-[[nodiscard]] SwapchainHdrNegotiation NegotiateSwapchainHdr(rhi::Device& device, void* sdl_window,
+[[nodiscard]] SwapchainHdrNegotiation NegotiateSwapchainHdr(rhi::Device& device, void* native_window,
                                                             bool prefer_hdr = true,
                                                             rhi::PresentMode present = rhi::PresentMode::VSync);
 

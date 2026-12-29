@@ -109,8 +109,10 @@ SpellSweepResult RunSpellSweep(const SpellProgram& prog, SpellState& ctx, PsxPri
 }
 
 void VerifyBossPhasesAndReplay(const BossEncounter& prog) {
-    PsxPrimEmitter em_a, em_b;
-    BossState ctx_a{.prim_emitter = &em_a}, ctx_b{.prim_emitter = &em_b};
+    PsxPrimEmitter em_a;
+    PsxPrimEmitter em_b;
+    BossState ctx_a{.prim_emitter = &em_a};
+    BossState ctx_b{.prim_emitter = &em_b};
     prog.on_init(prog, ctx_a);
     CHECK(ctx_a.part_count == prog.part_count);
 
@@ -239,7 +241,7 @@ TEST_CASE("Childhood scenarios SCENA02..07 register and drive Act 2 beats") {
         Area warp;
         Chapter advance;
     };
-    constexpr std::array<ChildhoodBeat, 14> beats{{
+    constexpr std::array<ChildhoodBeat, 14> kBeats{{
         {Chapter::Wyndia, true, Area::WyndiaCastleBasement, 35u, 45u, 0, 2u, StoryFlag::CastleEscaped, 0u, Area::None,
          Chapter::None},
         {Chapter::Wyndia, false, Area::WyndianCatacombs, 16u, 24u, 2, 2u, StoryFlag::CatacombsCleared, 0x14u,
@@ -269,7 +271,7 @@ TEST_CASE("Childhood scenarios SCENA02..07 register and drive Act 2 beats") {
         {Chapter::AngelTower, false, Area::AngelTowerGarrFight, 37u, 28u, 3, 2u, StoryFlag::ChildhoodComplete, 0u,
          Area::DaunaMineGarr, Chapter::AdultTimeskip},
     }};
-    for (const auto& b : beats) {
+    for (const auto& b : kBeats) {
         const auto* prog = reg.Find(b.chapter);
         REQUIRE(prog != nullptr);
         if (b.init) prog->Init(host);
@@ -284,7 +286,8 @@ TEST_CASE("Childhood scenarios SCENA02..07 register and drive Act 2 beats") {
 }
 
 TEST_CASE("Childhood and Adult areas register and execute shared FX, fishing, and wall trail") {
-    ProgramRegistry<AreaProgram> child_reg, adult_reg;
+    ProgramRegistry<AreaProgram> child_reg;
+    ProgramRegistry<AreaProgram> adult_reg;
     RegisterAct1AreaPrograms(child_reg);
     RegisterChildhoodAreas(child_reg);
     RegisterAdultAreas(adult_reg);
@@ -381,7 +384,7 @@ TEST_CASE("Adult campaign SCENA08..SCENA19 covers timeskip through endings, cred
         u32 frames;
         StoryFlag flag;
     };
-    constexpr std::array<AdultBeat, 14> adult_beats{{
+    constexpr std::array<AdultBeat, 14> kAdultBeats{{
         {Chapter::AdultTimeskip, true, Area::DaunaMineAdult, 51u, 39u, 0, 2u, StoryFlag::AdultZombieDragonCleared},
         {Chapter::AdultTimeskip, false, Area::OgreRoad, 47u, 31u, 1, 2u, StoryFlag::AdultReiReunited},
         {Chapter::AdultTimeskip, false, Area::GarrTemple, 28u, 3u, 2, 1u, StoryFlag::AdultGarrTempleCleared},
@@ -397,7 +400,7 @@ TEST_CASE("Adult campaign SCENA08..SCENA19 covers timeskip through endings, cred
         {Chapter::DesertCaerXhan, true, Area::Oasis, 24u, 23u, 0, 1u, StoryFlag::DragnierElderDefeated},
         {Chapter::DesertCaerXhan, false, Area::DesertManmo, 22u, 16u, 1, 2u, StoryFlag::DesertCrossed},
     }};
-    for (const auto& b : adult_beats) {
+    for (const auto& b : kAdultBeats) {
         const auto* prog = reg.Find(b.ch);
         if (b.init) prog->on_init(host);
         RunBeat(*prog, host, b.area, b.x, b.y, b.probe, b.frames);
@@ -603,8 +606,10 @@ TEST_CASE("All 124/124 retail bmagic overlays register, hit on schedule, and cov
         seen_cats[static_cast<usize>(prog.category)] = true;
         seen_abrs[static_cast<usize>(prog.abr)] = true;
 
-        PsxPrimEmitter em_a, em_b;
-        SpellState ctx_a{}, ctx_b{};
+        PsxPrimEmitter em_a;
+        PsxPrimEmitter em_b;
+        SpellState ctx_a{};
+        SpellState ctx_b{};
         const auto run_a = RunSpellSweep(prog, ctx_a, em_a);
         CHECK(ctx_a.finished);
         CHECK(run_a.impacts == 1u);
@@ -954,7 +959,8 @@ TEST_CASE("ProgramRegistry live Upsert/Remove, string ownership, runtime beats, 
 
 TEST_CASE("bof3_battle: RNG jitter, CommandRing, magic defense, items, rewards, and battle loop") {
     sim::DeterministicRng rng(0x12345678ULL, sim::RngMode::Original);
-    i8 min_j = 127, max_j = -128;
+    i8 min_j = 127;
+    i8 max_j = -128;
     for (i32 i = 0; i < 512; ++i) {
         const i8 j = TurnScheduler::RollAgilityJitter(rng, sim::RngMode::Original);
         min_j = std::min(min_j, j);
@@ -976,7 +982,8 @@ TEST_CASE("bof3_battle: RNG jitter, CommandRing, magic defense, items, rewards, 
     REQUIRE(draws.size() == kTacticalRingSlotCount);
     CHECK(draws[0].label == "Formation");
 
-    sim::DeterministicRng r1(0xB0F3u, sim::RngMode::Original), r2(0xB0F3u, sim::RngMode::Original);
+    sim::DeterministicRng r1(0xB0F3u, sim::RngMode::Original);
+    sim::DeterministicRng r2(0xB0F3u, sim::RngMode::Original);
     const i64 d_low = CombatResolver::RollMagicDamage(40, 20, 0, 0u, nullptr, FormationId::Normal, false, false, false,
                                                       CombatOptions{}, r1);
     const i64 d_high = CombatResolver::RollMagicDamage(40, 20, 250, 0u, nullptr, FormationId::Normal, false, false,
@@ -1041,7 +1048,8 @@ TEST_CASE("bof3_battle: RNG jitter, CommandRing, magic defense, items, rewards, 
     CHECK(party::StackCount(inv, "item.0.9"_id) == 1);
 
     // batl_ini/sub/end loop, boss001 collapse, Act 1 spells, and source_catalog.
-    const std::array<BattlerId, 1> allies{ryu}, enemies{goblin};
+    const std::array<BattlerId, 1> allies{ryu};
+    const std::array<BattlerId, 1> enemies{goblin};
     roster.Find(goblin)->vitals.hp = 10;
     TurnScheduler sched{};
     CHECK(BattleSetup::Initialize(roster, allies, BattleInitRequest{}, sched, rng).ready);
@@ -1208,7 +1216,8 @@ TEST_CASE("bof3_battle: AI reactions, status/buff/AoE targeting, inventory gate,
         {{peco, {.kind = ActionKind::Defend, .target = peco}}, {nina, {.kind = ActionKind::Defend, .target = nina}}}};
     BattleRound::Begin(roster, allies, enemies, committed, {}, sched, rng);
     u8 esc = 0u;
-    bool cast_flare = false, round_ended = false;
+    bool cast_flare = false;
+    bool round_ended = false;
     for (i32 s = 0; s < 8 && !round_ended; ++s) {
         const auto out = BattleRound::Step({.roster = roster,
                                             .content = &content,

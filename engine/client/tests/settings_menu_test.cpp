@@ -1,6 +1,7 @@
 #include <engine/client/settings/registry.hpp>
 #include <engine/client/ui/menu_registry.hpp>
 
+#include <algorithm>
 #include <array>
 #include <doctest/doctest.h>
 #include <utility>
@@ -134,7 +135,8 @@ TEST_CASE("menu_registry: ordering, PageBuilder helpers, and cycle-safe ancestor
            built.rows[2].kind == MenuRowKind::Action && built.rows[2].label == "Reset EQ"));
 
     // PageBuilder deferred group header flush, LinkPage, Expander, Empty, FlushAdvanced.
-    bool exp_open = false, ran = false;
+    bool exp_open = false;
+    bool ran = false;
     ctx.expander_open = [&](core::StrView, bool def) { return exp_open || def; };
     ctx.expander_toggle = [&](core::StrView, bool) { exp_open = !exp_open; };
     ctx.build_setting_row = [](core::StrView id, bool) -> core::Opt<MenuRow> {
@@ -288,7 +290,9 @@ TEST_CASE("settings_test: schema registration, subscriptions, apply, and retired
 
     // Subscriptions + unsubscribe.
     SettingsRegistry breg = SettingsRegistry::WithBuiltins();
-    std::vector<Str> v_ev, e_ev, a_ev;
+    std::vector<Str> v_ev;
+    std::vector<Str> e_ev;
+    std::vector<Str> a_ev;
     const u64 vt = breg.Subscribe("video.", [&](StrView id) { v_ev.emplace_back(id); });
     const u64 et = breg.Subscribe("video.hdr_mode", [&](StrView id) { e_ev.emplace_back(id); });
     const u64 at = breg.Subscribe("", [&](StrView id) { a_ev.emplace_back(id); });
@@ -465,7 +469,8 @@ max_level = 999
         "schema_version = 1\n[video]\nfullscreen = false\nfuture_flag = true\n"
         "[mod_alpha]\npreset = \"turbo\"\n"
         "[unloaded_mod]\ndifficulty = 3\nratio = 1.75\ntitle = \"Hardcore\"\ntags = [\"challenge\", \"ironman\"]\n";
-    ClientSettings parsed{}, rt{};
+    ClientSettings parsed{};
+    ClientSettings rt{};
     REQUIRE_MESSAGE(ParseSettingsToml(kUnk, reg, parsed, &err), err);
     CHECK((!parsed.video.fullscreen && ReadSettingInt(*active, parsed) == 1 &&
            parsed.preserved_unknown_toml.size() == 5u));

@@ -246,8 +246,12 @@ constexpr std::array<SpellSpec, kSpellCount> kAllSpellSpecs{{
             spec.on_tick};
 }
 
+constexpr u32 kMaxTintChannel = 255u;
+constexpr u32 kSpellMagicIdMask = 0xFFFFu;
+
 void ApplyTintChannel(const sim::PrototypeRecord& rec, const Str& key, u8& field) {
-    if (rec.numbers.contains(key)) field = static_cast<u8>(std::min<u32>(CatalogView::ReadU32(rec, key, field), 255u));
+    if (rec.numbers.contains(key))
+        field = static_cast<u8>(std::min<u32>(CatalogView::ReadU32(rec, key, field), kMaxTintChannel));
 }
 
 void ApplyFlagIfPresent(const sim::PrototypeRecord& rec, const Str& key, bool& field) {
@@ -305,7 +309,7 @@ void HydrateSpellCategory(ProgramRegistry<SpellProgram>& registry, const sim::Pr
         const bool is_custom =
             category == "spell" || spell_id >= StableIdRegistry::kCustomIdBase || rec->numbers.contains("total_ticks");
         if (!is_custom) continue;
-        SpellProgram custom{.magic_id = static_cast<u16>(spell_id & 0xFFFFu), .name = rec->id};
+        SpellProgram custom{.magic_id = static_cast<u16>(spell_id & kSpellMagicIdMask), .name = rec->id};
         ApplySpellPrototypeRecord(*rec, custom);
         (void)registry.Upsert(spell_id, rec->id, std::move(custom));
     }

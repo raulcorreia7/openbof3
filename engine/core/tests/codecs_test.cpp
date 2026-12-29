@@ -66,7 +66,8 @@ TEST_CASE("sha256 & hmac-sha256: NIST/RFC 4231 vectors, streaming, move/reset, v
     CHECK(moved.FinalizeHex() == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
 
     // RFC 4231 cases 1, 2, 3, 6.
-    std::array<byte, 20> k1{}, k3{};
+    std::array<byte, 20> k1{};
+    std::array<byte, 20> k3{};
     std::array<byte, 50> d3{};
     std::array<byte, 131> k6{};
     k1.fill(byte{0x0bu});
@@ -90,7 +91,8 @@ TEST_CASE("sha256 & hmac-sha256: NIST/RFC 4231 vectors, streaming, move/reset, v
     CHECK_FALSE(VerifyHmacSha256(AsBytes("Jefe"), AsBytes("what do ya want for nothing?"), ByteSpan{}));
     std::array<byte, 33> too_long{};
     CHECK_FALSE(VerifyHmacSha256(AsBytes("Jefe"), AsBytes("what do ya want for nothing?"), too_long));
-    const std::array<byte, 4> a{byte{1}, byte{2}, byte{3}, byte{4}}, c{byte{1}, byte{2}, byte{3}, byte{5}};
+    const std::array<byte, 4> a{byte{1}, byte{2}, byte{3}, byte{4}};
+    const std::array<byte, 4> c{byte{1}, byte{2}, byte{3}, byte{5}};
     const std::array<byte, 3> d{byte{1}, byte{2}, byte{3}};
     CHECK(
         (ConstantTimeEqual(a, a) && !ConstantTimeEqual(a, c) && !ConstantTimeEqual(a, d) && ConstantTimeEqual({}, {})));
@@ -101,7 +103,8 @@ TEST_CASE("save_archive & mod_bag_codec: dynamic slots, errors, memory store, an
     SaveArchive archive;
     archive.profile_id = "player-main";
     archive.UpsertSection({SectionKind::CoreMetadata, 1u, "engine.profile", MakePattern(24u, 3u)});
-    constexpr usize kSlots = 40u, kLarge = 32u * 1024u;
+    constexpr usize kSlots = 40u;
+    constexpr usize kLarge = 32u * 1024u;
     for (usize i = 0u; i < kSlots; ++i) {
         SaveSlotRecord slot{.id = "slot-" + std::to_string(i),
                             .title = "Chapter " + std::to_string(i + 1u),
@@ -253,7 +256,8 @@ TEST_CASE("json & toml: escaping, round-trip serialization, and error rejection"
     deep.append(json::kMaxParseDepth + 8u, ']');
     CHECK_FALSE(json::ParseText(deep).has_value());
 
-    toml::Table root, video;
+    toml::Table root;
+    toml::Table video;
     root.Set("title", toml::Value{Str{"Engine \"Core\"\nTest"}});
     root.Set("enabled", toml::Value{true});
     root.Set("count", toml::Value{i64{7}});

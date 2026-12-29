@@ -25,7 +25,8 @@ void VerifyNoOverlapOrClipping(const UINode& p, f32 vw, f32 vh) {
     for (usize i = 0; i < p.children.size(); ++i) {
         VerifyNoOverlapOrClipping(p.children[i], vw, vh);
         for (usize j = i + 1; j < p.children.size(); ++j) {
-            const UIRect &a = p.children[i].computed, &b = p.children[j].computed;
+            const UIRect& a = p.children[i].computed;
+            const UIRect& b = p.children[j].computed;
             REQUIRE((a.x + a.w <= b.x + 0.01f || b.x + b.w <= a.x + 0.01f || a.y + a.h <= b.y + 0.01f ||
                      b.y + b.h <= a.y + 0.01f));
         }
@@ -207,7 +208,10 @@ TEST_CASE("ui_test: overlay_stack 7-band ordering and owning notification queue"
     NotificationQueue q{2u};
     u64 seq_a = 0u;
     {
-        Str k = "save.autosave", loc = "ui.toast.autosave", ak = "slot", av = "1";
+        Str k = "save.autosave";
+        Str loc = "ui.toast.autosave";
+        Str ak = "slot";
+        Str av = "1";
         seq_a = q.PushNotification({.dedup_key_text = k,
                                     .category = NotificationCategory::Gameplay,
                                     .severity = NotificationSeverity::Info,
@@ -374,8 +378,9 @@ TEST_CASE("ui_test: mod_gui_renderer layout, input blocking, hit-testing, slider
     dl.Reset();
     arena.Reset();
     r2.LayoutAndRender(g1, 640, 480, ov2, dl);
-    const auto ok_r = r2.FindWidgetRect("btn_ok"), dis_r = r2.FindWidgetRect("btn_dis"),
-               sl_r = r2.FindWidgetRect("slider_vol");
+    const auto ok_r = r2.FindWidgetRect("btn_ok");
+    const auto dis_r = r2.FindWidgetRect("btn_dis");
+    const auto sl_r = r2.FindWidgetRect("slider_vol");
     REQUIRE((ok_r && dis_r && sl_r));
     const auto clk = r2.HandlePointerDown(ok_r->x + 10, ok_r->y + 10);
     REQUIRE((clk && clk->kind == ModWidgetEventKind::Click && clk->widget_id == "btn_ok" &&
@@ -540,11 +545,13 @@ TEST_CASE("overlay_host: lifecycle, VFS loader, staggered teardown, and system f
 
     // Multi-instance staggered teardown + re-bootstrap.
     CHECK(OverlayHost::ActiveHostCount() == 0u);
-    auto ha = std::make_unique<OverlayHost>(), hb = std::make_unique<OverlayHost>();
+    auto ha = std::make_unique<OverlayHost>();
+    auto hb = std::make_unique<OverlayHost>();
     REQUIRE((ha->Initialize(800, 600, "shared_ctx") && hb->Initialize(1024, 768, "shared_ctx") &&
              OverlayHost::ActiveHostCount() == 2u && ha->LoadDocumentFromMemory(kFlexboxDoc) &&
              hb->LoadDocumentFromMemory(kFlexboxDoc)));
-    OverlayFrameOutput fa{}, fb{};
+    OverlayFrameOutput fa{};
+    OverlayFrameOutput fb{};
     ha->UpdateAndRender(fa);
     hb->UpdateAndRender(fb);
     CHECK((!fa.commands.empty() && !fb.commands.empty()));
@@ -579,7 +586,8 @@ body{display:block;width:400px;height:200px;margin:0;}
     host.UpdateAndRender(frame);
     REQUIRE((!frame.commands.empty() && !frame.textures.empty()));
 
-    bool saw_glyph = false, saw_scissor = false;
+    bool saw_glyph = false;
+    bool saw_scissor = false;
     for (const auto& cmd : frame.commands) {
         CHECK(cmd.blend_state == rhi::BlendState::PremultipliedAlpha);
         saw_scissor |= cmd.scissor.enabled;
@@ -587,7 +595,9 @@ body{display:block;width:400px;height:200px;margin:0;}
             const auto* tex = frame.FindTexture(cmd.texture_id);
             REQUIRE((tex && tex->width > 1 && tex->height > 1 &&
                      tex->rgba.size() == static_cast<usize>(tex->width) * static_cast<usize>(tex->height) * 4u));
-            bool has0 = false, has_nz = false, has_uv = false;
+            bool has0 = false;
+            bool has_nz = false;
+            bool has_uv = false;
             for (usize i = 3u; i < tex->rgba.size(); i += 4u) {
                 has0 |= (tex->rgba[i] == 0u);
                 has_nz |= (tex->rgba[i] > 0u);
@@ -632,7 +642,8 @@ body{display:block;width:400px;height:200px;margin:0;}
 
     // >60 Hz cache hit & invalidation on focus, resize, and dirty generation.
     OverlayFrameOutput cache{};
-    sim::RenderFrameOutput oa{}, ob{};
+    sim::RenderFrameOutput oa{};
+    sim::RenderFrameOutput ob{};
     CHECK((!EmitOverlayFrame(host, cache, 400, 200, true, 900u, oa) && !oa.triangles.empty()));
     CHECK((EmitOverlayFrame(host, cache, 400, 200, true, 900u, ob) && ob.triangles.size() == oa.triangles.size()));
     CHECK((!EmitOverlayFrame(host, cache, 400, 200, false, 900u, ob) &&

@@ -158,6 +158,25 @@ template <typename Fn> [[nodiscard]] bool ForEachMemElem(ByteSpan data, Fn&& fn)
     return 0.0;
 }
 
+[[nodiscard]] bool ParseVideoTrack(ByteSpan payload, u32& pw, u32& ph) {
+    return ForEachMemElem(payload, [&](u32 vid, ByteSpan vpl) {
+        if (vid == kEbmlIdPixelWidth) pw = static_cast<u32>(ReadEbmlUint(vpl));
+        if (vid == kEbmlIdPixelHeight) ph = static_cast<u32>(ReadEbmlUint(vpl));
+        return true;
+    });
+}
+
+[[nodiscard]] bool ParseAudioTrack(ByteSpan payload, u32& sample_rate, u32& channels) {
+    return ForEachMemElem(payload, [&](u32 aid, ByteSpan apl) {
+        if (aid == kEbmlIdSamplingFreq) {
+            if (const f64 sr = ReadEbmlFloat(apl); sr > 0.0) sample_rate = static_cast<u32>(sr);
+        } else if (aid == kEbmlIdChannels) {
+            if (const u64 ch = ReadEbmlUint(apl); ch >= 1u && ch <= 2u) channels = static_cast<u32>(ch);
+        }
+        return true;
+    });
+}
+
 [[nodiscard]] bool ParseTrackEntry(ByteSpan buf, WebmStreamInfo& out) {
     u64 track_num = 0u;
     Str codec_id;
@@ -168,28 +187,16 @@ template <typename Fn> [[nodiscard]] bool ForEachMemElem(ByteSpan data, Fn&& fn)
     u32 channels = 2u;
 
     const bool ok = ForEachMemElem(buf, [&](u32 id, ByteSpan payload) {
-        if (id == kEbmlIdTrackNumber) {
+        if (id == kEbmlIdTrackNumber)
             track_num = ReadEbmlUint(payload);
-        } else if (id == kEbmlIdCodecId) {
+        else if (id == kEbmlIdCodecId)
             codec_id.assign(reinterpret_cast<const char*>(payload.data()), payload.size());
-        } else if (id == kEbmlIdDefaultDuration) {
+        else if (id == kEbmlIdDefaultDuration)
             default_duration_ns = ReadEbmlUint(payload);
-        } else if (id == kEbmlIdVideo) {
-            return ForEachMemElem(payload, [&](u32 vid, ByteSpan vpl) {
-                if (vid == kEbmlIdPixelWidth) pw = static_cast<u32>(ReadEbmlUint(vpl));
-                if (vid == kEbmlIdPixelHeight) ph = static_cast<u32>(ReadEbmlUint(vpl));
-                return true;
-            });
-        } else if (id == kEbmlIdAudio) {
-            return ForEachMemElem(payload, [&](u32 aid, ByteSpan apl) {
-                if (aid == kEbmlIdSamplingFreq) {
-                    if (const f64 sr = ReadEbmlFloat(apl); sr > 0.0) sample_rate = static_cast<u32>(sr);
-                } else if (aid == kEbmlIdChannels) {
-                    if (const u64 ch = ReadEbmlUint(apl); ch >= 1u && ch <= 2u) channels = static_cast<u32>(ch);
-                }
-                return true;
-            });
-        }
+        else if (id == kEbmlIdVideo)
+            return ParseVideoTrack(payload, pw, ph);
+        else if (id == kEbmlIdAudio)
+            return ParseAudioTrack(payload, sample_rate, channels);
         return true;
     });
     if (!ok) return false;

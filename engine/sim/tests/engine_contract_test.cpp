@@ -162,7 +162,8 @@ TEST_CASE("engine_contract: abi validation, static lifecycle, event bus, and pla
         (host.LoadStatic([] { return &kWrongAbi; }) || host.LoadStatic([] { return &kTruncSize; }) || host.IsLoaded()));
 
     std::vector<TelemetryPod> tels;
-    std::vector<Str> loaded, unloading;
+    std::vector<Str> loaded;
+    std::vector<Str> unloading;
     auto st = world.EventsBus().Subscribe<PodBoundaryEvent>([&](const PodBoundaryEvent& ev) {
         if (ev.type_id == kTelemetryPodId && ev.payload.size() == sizeof(TelemetryPod)) {
             TelemetryPod p{};
@@ -221,7 +222,8 @@ TEST_CASE("engine_contract: abi validation, static lifecycle, event bus, and pla
     world.EventsBus().Trigger<TelemetryPod>(TelemetryPod{4u, 99});
     CHECK((lis.sum == 19 && lsum == 30));
 
-    u64 fb = 0, fe = 0;
+    u64 fb = 0;
+    u64 fe = 0;
     auto sb = world.EventsBus().Subscribe<FrameBeginEvent>([&](const auto& e) { fb = e.frame_index; });
     auto se = world.EventsBus().Subscribe<FrameEndEvent>([&](const auto& e) { fe = e.frame_index; });
     world.BeginFrame(1.0 / 60.0);
@@ -267,8 +269,10 @@ TEST_CASE("engine_contract: abi validation, static lifecycle, event bus, and pla
     CHECK_FALSE(engine_supports_play(&p3));
 
     // Isolated per-host play storage & lifetime.
-    SimRuntime wa, wb;
-    GameHost ha{wa}, hb{wb};
+    SimRuntime wa;
+    SimRuntime wb;
+    GameHost ha{wa};
+    GameHost hb{wb};
     CHECK(ha.Services().instance_storage(ha.Services().host, sizeof(PlayStorageState), alignof(PlayStorageState)) ==
           nullptr);
     REQUIRE((ha.LoadStatic(&GetPlayModule) && hb.LoadStatic(&GetPlayModule)));
@@ -373,7 +377,13 @@ TEST_CASE("engine_contract: luau hot-reload rollback and max_script_bytes enforc
     for (int ph = 0; ph < 3; ++ph) {
         ModScriptSet o{};
         o.mod_id = "o";
-        (ph == 0 ? o.data_luau : ph == 1 ? o.data_updates_luau : o.data_final_fixes_luau) = over_d;
+        if (ph == 0) {
+            o.data_luau = over_d;
+        } else if (ph == 1) {
+            o.data_updates_luau = over_d;
+        } else {
+            o.data_final_fixes_luau = over_d;
+        }
         CHECK(lim.RunStage1Data(std::array{o}).error().message.contains("too large"));
     }
     auto& qp = lw.Rules().GetOrCreate<LuauRuleContext>("qp"_id);
@@ -453,7 +463,8 @@ TEST_CASE("engine_contract: play_input, draw_2d validation, subtables, v1.1 exte
         EngineDrawList bl{list.clear_color, &bq, 1u};
         CHECK_FALSE(svc.draw_2d(svc.host, &bl));
     }
-    EngineDrawList nq{list.clear_color, nullptr, 1u}, ov{list.clear_color, quads, ~usize{0}};
+    EngineDrawList nq{list.clear_color, nullptr, 1u};
+    EngineDrawList ov{list.clear_color, quads, ~usize{0}};
     CHECK_FALSE((svc.draw_2d(svc.host, &nq) || svc.draw_2d(svc.host, &ov) || svc.draw_2d(svc.host, nullptr)));
     br.width = 0u;
     br.height = 0u;
@@ -599,7 +610,8 @@ TEST_CASE("engine_contract: play_input, draw_2d validation, subtables, v1.1 exte
         cbr.palette_cache.max_entries = 3u;
         REQUIRE(ch.LoadStatic(&GetPlayModule));
         const contract::HostServices csvc{&ch.Services()};
-        const std::array<u8, 16> pa{1, 2, 3, 255}, pb{9, 8, 7, 255};
+        const std::array<u8, 16> pa{1, 2, 3, 255};
+        const std::array<u8, 16> pb{9, 8, 7, 255};
         auto up = [&](u64 id, const std::array<u8, 16>& p) {
             return csvc.Render().UploadTexture({id, 2u, 2u, p.data(), 16u, true});
         };
@@ -648,16 +660,21 @@ TEST_CASE("engine_contract: play_input, draw_2d validation, subtables, v1.1 exte
         };
         a.query_domain_json = [](const EngineServices*, EngineStrView d, char* o, usize cap, usize* sz) {
             if (!sz || StrView{d.utf8, d.size} != "party") return false;
-            constexpr StrView j = "{\"hp\":100}";
-            *sz = j.size();
-            if (cap >= j.size() && o) std::memcpy(o, j.data(), j.size());
+            constexpr StrView kPartyJson = "{\"hp\":100}";
+            *sz = kPartyJson.size();
+            if (cap >= kPartyJson.size() && o) std::memcpy(o, kPartyJson.data(), kPartyJson.size());
             return true;
         };
         a.exec_dev_command = [](const EngineServices*, EngineStrView c, char* o, usize cap, usize* sz) {
             if (!sz) return false;
             ++g_cmd_calls;
             const StrView t{c.utf8, c.size};
-            const usize len = (t == "inc_8k") ? 8192u : (t == "inc_huge") ? 131072u : 0u;
+            usize len = 0u;
+            if (t == "inc_8k") {
+                len = 8192u;
+            } else if (t == "inc_huge") {
+                len = 131072u;
+            }
             if (len == 0u) return false;
             *sz = len;
             if (cap >= len && o) std::memset(o, 'A', len);

@@ -64,9 +64,15 @@ struct VictoryDrawCtx {
 };
 
 void RenderBattleVictoryLevelUps(const VictoryDrawCtx& ctx) {
-    constexpr f32 kSmallFontPx = 8.0f, kBodyFontPx = 9.0f, kTitleFontPx = 10.0f;
-    constexpr f32 kVicTextX = 56.0f, kVicTitleY = 70.0f, kVicLevelStartY = 90.0f, kVicLevelStepY = 22.0f;
-    constexpr f32 kVicGainOffsetY = 10.0f, kVicSkillY = 144.0f;
+    constexpr f32 kSmallFontPx = 8.0f;
+    constexpr f32 kBodyFontPx = 9.0f;
+    constexpr f32 kTitleFontPx = 10.0f;
+    constexpr f32 kVicTextX = 56.0f;
+    constexpr f32 kVicTitleY = 70.0f;
+    constexpr f32 kVicLevelStartY = 90.0f;
+    constexpr f32 kVicLevelStepY = 22.0f;
+    constexpr f32 kVicGainOffsetY = 10.0f;
+    constexpr f32 kVicSkillY = 144.0f;
     constexpr usize kMaxLevelUpLines = 2u;
     constexpr u32 kPagePeriodTicks = 90u;
 
@@ -101,9 +107,14 @@ void RenderBattleVictoryLevelUps(const VictoryDrawCtx& ctx) {
 }
 
 void RenderBattleVictoryDrops(const VictoryDrawCtx& ctx) {
-    constexpr f32 kSmallFontPx = 8.0f, kBodyFontPx = 9.0f, kTitleFontPx = 10.0f;
-    constexpr f32 kVicTextX = 56.0f, kVicTitleY = 70.0f, kVicBodyY = 92.0f, kVicDropStartY = 108.0f,
-                  kVicDropStepY = 12.0f;
+    constexpr f32 kSmallFontPx = 8.0f;
+    constexpr f32 kBodyFontPx = 9.0f;
+    constexpr f32 kTitleFontPx = 10.0f;
+    constexpr f32 kVicTextX = 56.0f;
+    constexpr f32 kVicTitleY = 70.0f;
+    constexpr f32 kVicBodyY = 92.0f;
+    constexpr f32 kVicDropStartY = 108.0f;
+    constexpr f32 kVicDropStepY = 12.0f;
     constexpr usize kMaxDropLines = 2u;
     constexpr u32 kPagePeriodTicks = 90u;
 
@@ -129,10 +140,13 @@ void RenderBattleVictoryDrops(const VictoryDrawCtx& ctx) {
 }
 
 void RenderBattleVictoryWindow(const VictoryDrawCtx& ctx) {
-    constexpr f32 kBodyFontPx = 9.0f, kTitleFontPx = 10.0f;
+    constexpr f32 kBodyFontPx = 9.0f;
+    constexpr f32 kTitleFontPx = 10.0f;
     constexpr u32 kOverlayLayerOffset = 3u;
     constexpr ui::ChromeRect kVicRect{44.0f, 60.0f, 232.0f, 102.0f};
-    constexpr f32 kVicTextX = 56.0f, kVicTitleY = 70.0f, kVicBodyY = 92.0f;
+    constexpr f32 kVicTextX = 56.0f;
+    constexpr f32 kVicTitleY = 70.0f;
+    constexpr f32 kVicBodyY = 92.0f;
 
     ctx.presenter.DrawWindow(ctx.out, ctx.skin, ctx.canvas, kVicRect, ui::kDefaultWindowLayer + kOverlayLayerOffset);
     if (ctx.battle.end_state.step == story::battle::VictoryStep::ExpSplit) {
@@ -171,11 +185,14 @@ void RenderBattleOverlayWindows(const BattleScene& battle, const GameContent* co
                                 const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, ui::WindowSkin skin,
                                 u32 viewport_w, u32 viewport_h) {
     constexpr ui::ChromeRect kExamineRect{20.0f, 44.0f, 280.0f, 24.0f};
-    constexpr f32 kExamineTextX = 28.0f, kExamineTextY = 51.0f;
-    constexpr f32 kSmallFontPx = 8.0f, kGameOverFontPx = 11.0f;
+    constexpr f32 kExamineTextX = 28.0f;
+    constexpr f32 kExamineTextY = 51.0f;
+    constexpr f32 kSmallFontPx = 8.0f;
+    constexpr f32 kGameOverFontPx = 11.0f;
     constexpr u32 kOverlayLayerOffset = 3u;
     constexpr ui::ChromeRect kDefRect{64.0f, 84.0f, 192.0f, 56.0f};
-    constexpr f32 kDefTitleY = 98.0f, kDefPromptY = 118.0f;
+    constexpr f32 kDefTitleY = 98.0f;
+    constexpr f32 kDefPromptY = 118.0f;
 
     const auto canvas = ui::UICanvas::MakeCanvas(viewport_w, viewport_h);
     const auto pal = ui::LookupSkinPalette(skin);
@@ -184,7 +201,8 @@ void RenderBattleOverlayWindows(const BattleScene& battle, const GameContent* co
         (void)presenter.DrawText(out, canvas, kExamineTextX, kExamineTextY, kSmallFontPx, battle.examine_report,
                                  pal.accent, ui::kDefaultTextLayer + 2u, viewport_w, viewport_h);
         if (battle.examine_report.find("Skill") != Str::npos || battle.examine_report.find("Learn") != Str::npos) {
-            constexpr f32 kLearnTextX = 246.0f, kLearnFontPx = 7.0f;
+            constexpr f32 kLearnTextX = 246.0f;
+            constexpr f32 kLearnFontPx = 7.0f;
             (void)presenter.DrawText(out, canvas, kLearnTextX, kExamineTextY, kLearnFontPx, "[LEARN]", kWhiteColor,
                                      ui::kDefaultTextLayer + kOverlayLayerOffset, viewport_w, viewport_h);
         }
@@ -218,7 +236,9 @@ void SceneHost::AppendScenePhaseHudOverlays(ui::UiDrawBatch& batch) const {
     const ui::WindowSkin skin = ActiveWindowSkin();
     constexpr u32 kOverlayWinLayer = ui::kDefaultWindowLayer + 6u;
     constexpr u32 kOverlayTextLayer = ui::kDefaultTextLayer + 6u;
-    constexpr f32 kSmallPx = 7.5f, kBadgePadX = 6.0f, kBossTextPadY = 3.0f;
+    constexpr f32 kSmallPx = 7.5f;
+    constexpr f32 kBadgePadX = 6.0f;
+    constexpr f32 kBossTextPadY = 3.0f;
 
     const auto draw_badge = [&](const auto& r, StrView text) {
         const ui::ChromeRect rect{r.x, r.y, r.w, r.h};

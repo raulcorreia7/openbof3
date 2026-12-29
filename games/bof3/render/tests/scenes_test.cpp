@@ -41,7 +41,8 @@ std::vector<byte> MakeSyntheticStrMovie(u32 frames, u16 w, u16 h) {
         sec[2] = byte{2};
         std::memcpy(sec.data() + 4u, sec.data(), 4u);
         std::vector<u16> words;
-        u32 bb = 0u, bc = 0u;
+        u32 bb = 0u;
+        u32 bc = 0u;
         auto push = [&](u32 v, u32 n) {
             bb = (bb << n) | (v & ((1u << n) - 1u));
             bc += n;
@@ -151,7 +152,8 @@ TEST_CASE("bof3_title: STR FMV streaming, authentic boot/name/config/load flow, 
             fmv.SetTicksPerVideoFrame(1u);
             REQUIRE(fmv.OpenFromVfs(dvfs, kCapcomLogoStrPath, &spu));
             for (u32 i = 0u; i < 5u && fmv.IsPlaying(); ++i) (void)fmv.Tick(0u);
-            sim::RenderFrameOutput f1{}, f2{};
+            sim::RenderFrameOutput f1{};
+            sim::RenderFrameOutput f2{};
             fmv.Render(f1, 4.0f / 3.0f);
             fmv.Render(f2, 4.0f / 3.0f);
             CHECK((fmv.DecodedFrames() >= 2u && f1.images[0].width == 320u &&
@@ -197,7 +199,8 @@ TEST_CASE("WorldMap: regional registry, traversal, encounters, desert/sea rules,
 
     bof3::core::GameRand rng{0x1234u};
     wm.SetPosition({2, 2});
-    bool saw_q = false, trig = false;
+    bool saw_q = false;
+    bool trig = false;
     for (u32 i = 0u; i < 40u && !trig; ++i) {
         const auto r = wm.Step({.move_x = 1.0f, .encounter_rate_scale = 1.5f}, 0.1, &rng, &bus);
         saw_q |= wm.ActiveQuestionMark().active;
@@ -212,7 +215,9 @@ TEST_CASE("WorldMap: regional registry, traversal, encounters, desert/sea rules,
         (rs.terrain_stats.terrain_quads == 1024u && rs.pin_sprites == wm.Nodes().size() && rs.route_dot_sprites > 0u));
 
     // Desert camp + Outer Sea no-camp + static terrain cache retention/rebuild.
-    FieldMap dm = MakeFlatMap(24u, 24u, 0.2f), big = MakeFlatMap(96u, 96u, 0.2f), sm = MakeFlatMap(16u, 16u, 0.2f);
+    FieldMap dm = MakeFlatMap(24u, 24u, 0.2f);
+    FieldMap big = MakeFlatMap(96u, 96u, 0.2f);
+    FieldMap sm = MakeFlatMap(16u, 16u, 0.2f);
     REQUIRE(wm.EnterRegion(152u, &dm, nullptr));
     CHECK(wm.Step({.pressed_mask = sdk::kInputMenu, .desert_event_active = true}, 0.016).action ==
           WorldMapAction::EnterDesertCamp);
@@ -269,7 +274,8 @@ TEST_CASE("FieldController: walk, encounters, rock push, leader switch, personal
     ctrl.LoadArea(area, {4, 0, 5}, 3u);
     ctrl.SetEncounterZone(2u, 0u, false);
     u32 steps = 0u;
-    bool bhit = false, sdone = false;
+    bool bhit = false;
+    bool sdone = false;
     for (u32 t = 0u; t < 24u && !bhit; ++t) {
         const auto r = ctrl.Tick(area, {.move_x = 1, .dash = true});
         steps += r.stepped_cell;
@@ -326,8 +332,10 @@ TEST_CASE("FieldController: walk, encounters, rock push, leader switch, personal
     CHECK(cam.YawPsx() == kAreaCameraRestYaw + kAreaCameraStep);
     cam.Tick({}, {5, 0, 5});
     CHECK(cam.YawPsx() == kAreaCameraRestYaw);
-    AreaPresenter p43{0xB0F30001ULL}, p329{0xB0F30001ULL};
-    story::PsxPrimEmitter e43, e329;
+    AreaPresenter p43{0xB0F30001ULL};
+    AreaPresenter p329{0xB0F30001ULL};
+    story::PsxPrimEmitter e43;
+    story::PsxPrimEmitter e329;
     e43.CellSetPalette(2u, 2u, 20u);
     e329.CellSetPalette(2u, 2u, 20u);
     const FieldMap m8 = MakeFlatMap(8u, 8u);
@@ -339,7 +347,8 @@ TEST_CASE("FieldController: walk, encounters, rock push, leader switch, personal
     // Interleaved instances have zero thread_local interference.
     FieldMap blk_a = MakeFlatMap(12u, 12u);
     blk_a.cell_flags[5u * 12u + 5u] = CellFlags::Blocked;
-    FieldController fa{0x1111ULL, sim::RngMode::Original}, fb{0x2222ULL, sim::RngMode::Original};
+    FieldController fa{0x1111ULL, sim::RngMode::Original};
+    FieldController fb{0x2222ULL, sim::RngMode::Original};
     fa.LoadArea(open, {4, 5, 5}, 3u);
     fb.LoadArea(blk_a, {4, 5, 5}, 3u);
     fa.SetEncounterZone(20u, 8u, false);
@@ -401,7 +410,8 @@ TEST_CASE(
             CHECK(m.Tick(arena, {.analog_x = static_cast<f32>(std::sin(rad)) * 0.5f,
                                  .analog_y = static_cast<f32>(std::cos(rad)) * 0.5f})
                       .moved);
-        const f64 dx = m.Leader().position_precise.x - 10.0, dz = m.Leader().position_precise.z - 10.0;
+        const f64 dx = m.Leader().position_precise.x - 10.0;
+        const f64 dz = m.Leader().position_precise.z - 10.0;
         CHECK((std::hypot(dx, dz) == doctest::Approx(1.0).epsilon(1e-3) &&
                std::abs(std::atan2(dx, dz) - std::atan2(std::sin(rad), std::cos(rad))) < 1e-3));
     }

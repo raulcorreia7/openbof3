@@ -21,12 +21,9 @@ constexpr std::array<StrID, 6u> kBuiltinIds{
 };
 
 [[nodiscard]] constexpr Opt<usize> BuiltinStreamIndex(StrID id) noexcept {
-    if (id == RNGHub::kStreamBattle) return 0u;
-    if (id == RNGHub::kStreamEncounter) return 1u;
-    if (id == RNGHub::kStreamDrops) return 2u;
-    if (id == RNGHub::kStreamAi) return 3u;
-    if (id == RNGHub::kStreamMinigame) return 4u;
-    if (id == RNGHub::kStreamFxCosmetic) return 5u;
+    for (usize i = 0u; i < kBuiltinIds.size(); ++i) {
+        if (kBuiltinIds[i] == id) return i;
+    }
     return std::nullopt;
 }
 

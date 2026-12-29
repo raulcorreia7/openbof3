@@ -44,13 +44,15 @@ SceneCamera MakeCam(f32 dist = 10.0f, f32 near_p = 0.1f, f32 far_p = 100.0f, Vec
 
 TEST_CASE("scene: quad capacity, indexed quad expansion, layers, fullscreen image, and static cache") {
     constexpr usize kLegacyCap = std::numeric_limits<u32>::max() / (kQuadTriangleIndexCount * sizeof(Vertex));
-    CHECK((Renderer::QuadCapacity() == kMaxIndexedQuadCapacity && Renderer::QuadCapacity() > kLegacyCap));
+    static_assert(kMaxIndexedQuadCapacity > kLegacyCap);
+    CHECK(Renderer::QuadCapacity() == kMaxIndexedQuadCapacity);
 
     // 4-vertex indexed quads + LoopCCW expansion + quarter additive alpha.
     Scene scene;
     CHECK(scene.Empty());
     RenderFrameOutput frame;
-    const Vec4 c0{0.2f, 0.4f, 0.6f, 0.8f}, c1{1.0f, 0.5f, 0.25f, 0.8f};
+    const Vec4 c0{0.2f, 0.4f, 0.6f, 0.8f};
+    const Vec4 c1{1.0f, 0.5f, 0.25f, 0.8f};
     frame.quads.push_back(
         {.x = 0.1f, .y = 0.2f, .w = 0.3f, .h = 0.4f, .rgba = c0, .layer = kLayerOverlay, .blend = BlendMode::Alpha});
     frame.quads.push_back({.x = 0.5f,
@@ -144,7 +146,9 @@ TEST_CASE("world_scene: 3D projection, near-plane clipping, uniforms, depth, and
 
     // 1. 3D mesh + depth-sorted sprites + Hor+ aspect scaling.
     {
-        Scene s, sn, sw;
+        Scene s;
+        Scene sn;
+        Scene sw;
         RenderFrameOutput f;
         f.camera = MakeCam(10.0f);
         SceneMesh m{};
@@ -193,7 +197,8 @@ TEST_CASE("world_scene: 3D projection, near-plane clipping, uniforms, depth, and
         f.world_meshes = {straddle, culled};
         AppendWorldGeometry(s, f, {1280u, 720u}, empty_tex);
         REQUIRE(s.vertices.size() == 9u);
-        bool saw_clip = false, saw_blend = false;
+        bool saw_clip = false;
+        bool saw_blend = false;
         for (const auto& v : s.vertices) {
             CHECK((v.position.z >= 0.0f && v.position.z <= 1.0f));
             if (v.position.z == doctest::Approx(0.0f)) {
@@ -328,8 +333,10 @@ TEST_CASE("scene: batch sorting, UI merging, texture caching, and renderer/post/
             bt.scissor = sc;
             return bt;
         };
-        const TextureHandle t1{1, 1}, t2{2, 1};
-        const ScissorRect sa{0, 0, 100, 100}, sb{10, 10, 80, 80};
+        const TextureHandle t1{1, 1};
+        const TextureHandle t2{2, 1};
+        const ScissorRect sa{0, 0, 100, 100};
+        const ScissorRect sb{10, 10, 80, 80};
         s.batches = {ui(0, t1, true, BlendMode::Alpha, sa),           ui(4, t1, true, BlendMode::Alpha, sa),
                      ui(8, t1, false, BlendMode::Alpha, sa),          ui(12, t1, false, BlendMode::Additive, sa),
                      ui(16, t2, false, BlendMode::Additive, sa),      ui(20, t2, false, BlendMode::Additive, sb),
@@ -556,7 +563,8 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
     pool.Seed(99u);
     VisualFxSystem fx;
     fx.SetViewportSize(320.0f, 240.0f);
-    const auto origin = fx.MapScreen(90.0f, 140.0f), anchor = fx.MapScreen(210.0f, 110.0f);
+    const auto origin = fx.MapScreen(90.0f, 140.0f);
+    const auto anchor = fx.MapScreen(210.0f, 110.0f);
     for (u8 i = 0; i < kCombatMotifCount; ++i) {
         const auto id = static_cast<CombatMotifId>(i);
         pool.Clear();
@@ -605,7 +613,8 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
     pool.Seed(1337u);
     fx.Reset();
     fx.SetViewportSize(426.0f, 240.0f);
-    usize tv = 0, tl = 0;
+    usize tv = 0;
+    usize tl = 0;
     const auto a2 = fx.MapScreen(160.0f, 120.0f);
     for (u32 f = 0; f < 120u; ++f) {
         if ((f % 15u) == 0u) {
@@ -627,7 +636,8 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
         pool.Step(1.0f / 60.0f, WeatherPreset::Embers, 1.0f);
         fx.Step(1.0f / 60.0f);
         CHECK(pool.ActiveCount() <= kMaxWeatherParticles);
-        const usize vc = pool.FillParticleVertices(verts, 426.0f, 240.0f), lc = pool.FillParticleLights(lights, 426.0f);
+        const usize vc = pool.FillParticleVertices(verts, 426.0f, 240.0f);
+        const usize lc = pool.FillParticleLights(lights, 426.0f);
         CHECK(((vc % kVerticesPerWeatherParticle) == 0u && lc <= kMaxWeatherParticleLights));
         tv += vc;
         tl += lc;
@@ -678,7 +688,8 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
     pool.Clear();
     fx.Reset();
     fx.SetViewportSize(320.0f, 240.0f);
-    const auto off = fx.MapScreen(-120, 120), on = fx.MapScreen(160, 120);
+    const auto off = fx.MapScreen(-120, 120);
+    const auto on = fx.MapScreen(160, 120);
     auto off_m = MakeMicroPresenceMotif(off, {.kind = ParticleKind::HolyMote,
                                               .count = 4,
                                               .spread_x = 0.04f,
@@ -741,13 +752,13 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
         CHECK((r.x == doctest::Approx(c.x).epsilon(1e-4f) && r.y == doctest::Approx(c.y).epsilon(1e-4f) &&
                r.z == doctest::Approx(c.z).epsilon(1e-4f)));
     }
-    const Vec3 gl = OklabToLinearRgb(LinearRgbToOklab({0, 1, 0})),
-               neg = OklabToLinearRgb(LinearRgbToOklab({-0.15f, 0.50f, -0.25f}));
+    const Vec3 gl = OklabToLinearRgb(LinearRgbToOklab({0, 1, 0}));
+    const Vec3 neg = OklabToLinearRgb(LinearRgbToOklab({-0.15f, 0.50f, -0.25f}));
     CHECK((gl.x == doctest::Approx(0.0f).epsilon(1e-4f) && gl.y == doctest::Approx(1.0f).epsilon(1e-4f) &&
            gl.z == doctest::Approx(0.0f).epsilon(1e-4f) && neg.x == doctest::Approx(-0.15f).epsilon(1e-4f) &&
            neg.y == doctest::Approx(0.50f).epsilon(1e-4f) && neg.z == doctest::Approx(-0.25f).epsilon(1e-4f)));
-    const Vec3 a0 = LerpOklabSrgb({1, 0.55f, 0.15f}, {0.20f, 0.60f, 0.95f}, 0.0f),
-               a1 = LerpOklabSrgb({1, 0.55f, 0.15f}, {0.20f, 0.60f, 0.95f}, 1.0f);
+    const Vec3 a0 = LerpOklabSrgb({1, 0.55f, 0.15f}, {0.20f, 0.60f, 0.95f}, 0.0f);
+    const Vec3 a1 = LerpOklabSrgb({1, 0.55f, 0.15f}, {0.20f, 0.60f, 0.95f}, 1.0f);
     CHECK((a0.x == doctest::Approx(1.0f).epsilon(1e-4f) && a1.z == doctest::Approx(0.95f).epsilon(1e-4f) &&
            LerpOklabRgb24(0xFFE07Au, 0x389CF0u, 0.0f) == 0xFFE07Au &&
            LerpOklabRgb24(0xFFE07Au, 0x389CF0u, 1.0f) == 0x389CF0u));
@@ -773,7 +784,8 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
     VisualFxSystem lfx;
     for (const auto [id, inten] : std::array<std::pair<u32, f32>, 4>{{{1, 0.2f}, {2, 0.5f}, {3, 0.3f}, {4, 0.9f}}})
         CHECK(lfx.SubmitLocalLight({.radius = 30, .intensity = inten, .source_id = id, .active = true}));
-    bool has1 = false, has4 = false;
+    bool has1 = false;
+    bool has4 = false;
     for (const auto& s : lfx.LocalLights()) {
         has1 |= (s.source_id == 1u);
         has4 |= (s.source_id == 4u);
@@ -830,8 +842,8 @@ TEST_CASE("interpolation & world_lighting: scrolling UV wrap, skip_motion_interp
     env.sun_color = {1, 0.96f, 0.88f, 1};
     env.ambient_color = {0.45f, 0.50f, 0.58f, 1};
     env.hd_lighting = true;
-    const auto bal = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced),
-               cls = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
+    const auto bal = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+    const auto cls = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
 
     auto c_env = env;
     c_env.hd_lighting = false;
@@ -844,7 +856,8 @@ TEST_CASE("interpolation & world_lighting: scrolling UV wrap, skip_motion_interp
     auto s_env = env;
     s_env.weather_kind = static_cast<u8>(WeatherPreset::Storm);
     s_env.weather_intensity = 1.0f;
-    const auto clr_a = ResolveWeatherAtmosphere(env, bal), stm_a = ResolveWeatherAtmosphere(s_env, bal);
+    const auto clr_a = ResolveWeatherAtmosphere(env, bal);
+    const auto stm_a = ResolveWeatherAtmosphere(s_env, bal);
     CHECK((stm_a.wetness > 0.7f && stm_a.overcast > 0.5f && stm_a.fog_density > clr_a.fog_density &&
            stm_a.water_ripple_strength > clr_a.water_ripple_strength));
 
@@ -852,8 +865,8 @@ TEST_CASE("interpolation & world_lighting: scrolling UV wrap, skip_motion_interp
     WeatherParticlePool pool{};
     const auto clr_l = BuildWorldLightingState(env, bal, fx, pool, {320, 240}, 1.5f);
     const auto stm_l = BuildWorldLightingState(s_env, bal, fx, pool, {320, 240}, 1.5f);
-    const auto sun_sh = SolveCharacterShadow({160, 120}, 12, 28, clr_l),
-               stm_sh = SolveCharacterShadow({160, 120}, 12, 28, stm_l);
+    const auto sun_sh = SolveCharacterShadow({160, 120}, 12, 28, clr_l);
+    const auto stm_sh = SolveCharacterShadow({160, 120}, 12, 28, stm_l);
     CHECK((sun_sh.cast_dir_2d.x < -0.5f && sun_sh.cast_opacity > stm_sh.cast_opacity && stm_sh.contact_opacity > 0.1f));
 
     REQUIRE(fx.SubmitLocalLight({.position = {120, 120, 0},

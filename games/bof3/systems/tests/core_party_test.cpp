@@ -30,7 +30,8 @@ using namespace bof3::core;
 using namespace bof3::party;
 
 TEST_CASE("Core utilities: PrecisionPolicy, TickCadence, GameRand, FlagBank, PlayClock, AreaCache, CatalogView") {
-    const PrecisionPolicy retail{}, modern{QuantizationMode::ModernContinuous};
+    const PrecisionPolicy retail{};
+    const PrecisionPolicy modern{QuantizationMode::ModernContinuous};
     const Coord c = Coord::FromFloat(3.5f);
     const f32 tiny = 1.0f + (1.0f / 262144.0f);
     CHECK((retail.IsRetailParity() && c.raw == (3 * kCoordOne) + (kCoordOne / 2) &&
@@ -61,11 +62,13 @@ TEST_CASE("Core utilities: PrecisionPolicy, TickCadence, GameRand, FlagBank, Pla
         CHECK((rng.Next15() == ((ref >> 16u) & 0x7FFFu) && rng.RawSeed() == ref));
     }
     const auto snap = rng.SaveState();
-    const u32 da = rng.NextU32(), db = rng.Range(10u, 99u);
+    const u32 da = rng.NextU32();
+    const u32 db = rng.Range(10u, 99u);
     rng.RestoreState(snap);
     CHECK((rng.NextU32() == da && rng.Range(10u, 99u) == db));
 
-    FlagBank bank, copy;
+    FlagBank bank;
+    FlagBank copy;
     bank.Set(5u);
     bank.Set(130u);
     bank.Clear(5u);
@@ -91,7 +94,8 @@ TEST_CASE("Core utilities: PrecisionPolicy, TickCadence, GameRand, FlagBank, Pla
     ent.position = Vec2{7.25f, 11.5f};
     ent.direction = 3u;
     area.placements.push_back(ent);
-    const auto sp1 = AreaCache::ResolveRetailSpawn(area), sp2 = AreaCache::ResolveRetailSpawn(area, Vec2{2.0f, 3.0f});
+    const auto sp1 = AreaCache::ResolveRetailSpawn(area);
+    const auto sp2 = AreaCache::ResolveRetailSpawn(area, Vec2{2.0f, 3.0f});
     CHECK((sp1.from_entrance && !sp1.from_explicit && sp1.xz.x == doctest::Approx(7.25f) && sp1.direction == 3u &&
            sp2.from_explicit && sp2.xz.x == doctest::Approx(2.0f)));
 
@@ -133,7 +137,8 @@ TEST_CASE("Core utilities: PrecisionPolicy, TickCadence, GameRand, FlagBank, Pla
 
 TEST_CASE("Party systems: CharacterProgression, Equipment, 17 Masters, GrowthService, and DragonCatalog") {
     PartyRoster roster;
-    const CharacterId ryu = roster.CreateCharacter(), nina = roster.CreateCharacter();
+    const CharacterId ryu = roster.CreateCharacter();
+    const CharacterId nina = roster.CreateCharacter();
     auto& prog = roster.Find(ryu)->progression;
     CHECK((prog.AddAbility(170u) && prog.AddEnemySkill(44u) && prog.TotalSkillCount() == 2u));
     u32 ink = 2u;

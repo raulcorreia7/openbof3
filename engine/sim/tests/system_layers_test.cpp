@@ -44,7 +44,10 @@ TEST_CASE("system_layers: registration, field-separated precedence, and tie-brea
 
     // Field-separated precedence & rollback.
     s.clear();
-    const StrID sys = "layered"_id, oa = "mod.a"_id, ob = "mod.b"_id, oc = "mod.c"_id;
+    const StrID sys = "layered"_id;
+    const StrID oa = "mod.a"_id;
+    const StrID ob = "mod.b"_id;
+    const StrID oc = "mod.c"_id;
     s.RegisterSystem(SimPhase::Sim, sys, push("base"));
     CHECK_FALSE((s.SetOverride("missing"_id, oa, 1, {}, true) || s.SetOverride(sys, StrID{}, 1, {}, true) ||
                  s.RemoveOverride("missing"_id, oa) || s.RemoveOverride(sys, StrID{}) || s.RemoveOverride(sys, oa)));
@@ -63,7 +66,9 @@ TEST_CASE("system_layers: registration, field-separated precedence, and tie-brea
 
     // Order dominates owner; owner breaks field ties.
     s.clear();
-    const StrID tie = "tie"_id, ta = "owner.a"_id, tb = "owner.b"_id;
+    const StrID tie = "tie"_id;
+    const StrID ta = "owner.a"_id;
+    const StrID tb = "owner.b"_id;
     const bool a_wins = tb < ta;
     s.RegisterSystem(SimPhase::Sim, tie, push("base"));
     CHECK((s.SetOverride(tie, ta, 7, push("a"), std::nullopt) && s.SetOverride(tie, tb, 7, push("b"), true)));
@@ -78,8 +83,13 @@ TEST_CASE("system_layers: registration, field-separated precedence, and tie-brea
 
 TEST_CASE("system_layers: stateful callbacks, dispatch guards, dormant layers, and priority") {
     PhaseScheduler s;
-    i32 base_hits = 0, base_seq = 0, rep_hits = 0, rep_seq = 0;
-    const StrID sys = "stateful"_id, own = "mod.state"_id, blk = "mod.block"_id;
+    i32 base_hits = 0;
+    i32 base_seq = 0;
+    i32 rep_hits = 0;
+    i32 rep_seq = 0;
+    const StrID sys = "stateful"_id;
+    const StrID own = "mod.state"_id;
+    const StrID blk = "mod.block"_id;
     s.RegisterSystem(SimPhase::Sim, sys, [&, seq = 0](f64) mutable {
         ++seq;
         ++base_hits;
@@ -114,8 +124,13 @@ TEST_CASE("system_layers: stateful callbacks, dispatch guards, dormant layers, a
 
     // Structural mutations rejected while dispatching (base and override).
     s.clear();
-    u32 r1 = 0u, r2 = 0u, rr = 0u;
-    const StrID f1 = "first"_id, f2 = "second"_id, ex = "mod.ex"_id, in = "mod.in"_id;
+    u32 r1 = 0u;
+    u32 r2 = 0u;
+    u32 rr = 0u;
+    const StrID f1 = "first"_id;
+    const StrID f2 = "second"_id;
+    const StrID ex = "mod.ex"_id;
+    const StrID in = "mod.in"_id;
     s.RegisterSystem(
         SimPhase::Sim, f1,
         [&](f64) {
@@ -153,7 +168,9 @@ TEST_CASE("system_layers: stateful callbacks, dispatch guards, dormant layers, a
     s.clear();
     std::vector<std::string> trace;
     auto push = MakePusher(trace);
-    const StrID d = "dormant"_id, oa = "mod.a"_id, ob = "mod.b"_id;
+    const StrID d = "dormant"_id;
+    const StrID oa = "mod.a"_id;
+    const StrID ob = "mod.b"_id;
     s.RegisterSystem(SimPhase::Sim, d, push("base1"));
     CHECK((s.SetOverride(d, oa, 20, push("a"), std::nullopt) && s.SetOverride(d, ob, 10, push("b"), std::nullopt)));
     CHECK(TickTrace(s, trace) == std::vector<std::string>{"a"});
@@ -169,7 +186,8 @@ TEST_CASE("system_layers: stateful callbacks, dispatch guards, dormant layers, a
 
     // SetPriority reordering & tie-break by id.
     s.clear();
-    const StrID alpha = "alpha"_id, beta = "beta"_id;
+    const StrID alpha = "alpha"_id;
+    const StrID beta = "beta"_id;
     const bool a_first = alpha < beta;
     s.RegisterSystem(SimPhase::Sim, alpha, push("a"));
     s.RegisterSystem(SimPhase::Sim, beta, push("b"));
@@ -186,12 +204,16 @@ TEST_CASE("system_layers: stateful callbacks, dispatch guards, dormant layers, a
 
 TEST_CASE("system_layers: stress override growth, removal, and mid-tick retirement under ASan") {
     PhaseScheduler s;
-    constexpr usize kSys = 128u, kExtra = 64u;
+    constexpr usize kSys = 128u;
+    constexpr usize kExtra = 64u;
     std::vector<StrID> ids;
-    std::vector<u32> base_h(kSys, 0u), ovr_h(kSys, 0u);
+    std::vector<u32> base_h(kSys, 0u);
+    std::vector<u32> ovr_h(kSys, 0u);
     for (usize i = 0u; i < kSys; ++i) {
-        const std::string sn = "stress.sys." + std::to_string(i), on = "owner.init." + std::to_string(i);
-        const StrID sid{StrView{sn}}, oid{StrView{on}};
+        const std::string sn = "stress.sys." + std::to_string(i);
+        const std::string on = "owner.init." + std::to_string(i);
+        const StrID sid{StrView{sn}};
+        const StrID oid{StrView{on}};
         ids.push_back(sid);
         auto p1 = std::make_shared<std::string>("b" + std::to_string(i));
         auto p2 = std::make_shared<std::string>("o" + std::to_string(i));
@@ -232,9 +254,15 @@ TEST_CASE("system_layers: stress override growth, removal, and mid-tick retireme
     for (usize i = 1u; i < kSys; ++i) CHECK((base_h[i] == (i % 2u) && ovr_h[i] == 1u - (i % 2u)));
 
     // Mid-tick retirement + exception safety in FinishTick.
-    const StrID s_self = "retire.self"_id, s_vic = "retire.vic"_id, s_sh = "retire.sh"_id, ol = "r.lo"_id,
-                oh = "r.hi"_id;
-    u32 self_r = 0u, vic_r = 0u, sh_hi = 0u, sh_base = 0u;
+    const StrID s_self = "retire.self"_id;
+    const StrID s_vic = "retire.vic"_id;
+    const StrID s_sh = "retire.sh"_id;
+    const StrID ol = "r.lo"_id;
+    const StrID oh = "r.hi"_id;
+    u32 self_r = 0u;
+    u32 vic_r = 0u;
+    u32 sh_hi = 0u;
+    u32 sh_base = 0u;
     REQUIRE(s.TryRegisterSystem(SimPhase::PostSim, s_self, [&](f64) { ++self_r; }, 1));
     REQUIRE(s.SetOverride(
         s_self, oh, 100u,

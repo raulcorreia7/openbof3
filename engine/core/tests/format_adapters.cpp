@@ -82,7 +82,8 @@ std::vector<byte> MakePng(u32 w, u32 h, bool with_idat, u8 r = 0u, u8 g = 0u, u8
             const auto* ptr = reinterpret_cast<const byte*>(raw.data() + off);
             z.insert(z.end(), ptr, ptr + chunk);
         }
-        u32 s1 = 1u, s2 = 0u;
+        u32 s1 = 1u;
+        u32 s2 = 0u;
         for (u8 v : raw) {
             s1 = (s1 + v) % 65521u;
             s2 = (s2 + s1) % 65521u;
@@ -335,7 +336,10 @@ TEST_CASE("format_adapters: ktx2 channel orders, mip validation, bounds, and sup
         REQUIRE((hdr && hdr->rgba8_level0.size() == 8u));
         for (u32 px = 0u; px < 2u; ++px) {
             const u8* p = src.data() + px * tc.ch;
-            u8 r = p[0], g = tc.ch >= 2u ? p[1] : 0u, b = tc.ch >= 3u ? p[2] : 0u, a = tc.ch == 4u ? p[3] : 0xFFu;
+            u8 r = p[0];
+            const u8 g = tc.ch >= 2u ? p[1] : 0u;
+            u8 b = tc.ch >= 3u ? p[2] : 0u;
+            const u8 a = tc.ch == 4u ? p[3] : 0xFFu;
             if (tc.bgr) std::swap(r, b);
             CHECK((hdr->rgba8_level0[px * 4u] == static_cast<byte>(r) &&
                    hdr->rgba8_level0[px * 4u + 1u] == static_cast<byte>(g) &&
@@ -410,7 +414,8 @@ TEST_CASE("format_adapters: webm bounds rejection and 80 MiB streaming bounded w
             max_off = std::max(max_off, off + n);
             std::memset(out.data(), 0, n);
             auto copy = [&](u64 ro, const std::vector<u8>& src) {
-                const u64 lo = std::max(off, ro), hi = std::min(off + n, ro + src.size());
+                const u64 lo = std::max(off, ro);
+                const u64 hi = std::min(off + n, ro + src.size());
                 if (lo < hi)
                     std::memcpy(out.data() + static_cast<usize>(lo - off), src.data() + static_cast<usize>(lo - ro),
                                 static_cast<usize>(hi - lo));
@@ -491,7 +496,8 @@ TEST_CASE("semantic_vfs: namespaces, winning-mount precedence, sprites, material
     const auto hero = svfs.Resolve(SemanticNamespace::Textures, "hero");
     REQUIRE((hero && hero->pack_id == "pack.override" && hero->path == "assets/textures/hero.png" &&
              hero->extension == ".png"));
-    const auto lh = LoadSemanticTexture(svfs, "hero"), lb = LoadSemanticTexture(svfs, "only_base");
+    const auto lh = LoadSemanticTexture(svfs, "hero");
+    const auto lb = LoadSemanticTexture(svfs, "only_base");
     CHECK((lh && !lh->from_ktx2 && lh->rgba8[0] == byte{0xFF} && lb && lb->from_ktx2 && lb->rgba8[0] == byte{0x11}));
     const auto ah = svfs.Resolve(SemanticNamespace::Audio, "startup");
     CHECK((ah && ah->pack_id == "pack.override" && ah->path == "assets/audio/startup.wav"));
@@ -510,8 +516,9 @@ TEST_CASE("semantic_vfs: namespaces, winning-mount precedence, sprites, material
     CHECK((svfs.BumpGeneration(ida) && svfs.PublishedGeneration() == 5u));
 
     // Sprites, materials, fonts, movies, overlays.
-    const auto png42 = MakePng(4u, 2u, true, 0x20, 0x40, 0x80), bm42 = MakePng(4u, 2u, true, 0xFF, 0xFF, 0x00),
-               png11 = MakePng(1u, 1u, true, 0x10, 0x20, 0x30);
+    const auto png42 = MakePng(4u, 2u, true, 0x20, 0x40, 0x80);
+    const auto bm42 = MakePng(4u, 2u, true, 0xFF, 0xFF, 0x00);
+    const auto png11 = MakePng(1u, 1u, true, 0x10, 0x20, 0x30);
     auto bm = io::MakeMemoryMount({
         {"assets/sprites/hero.png", png42},
         {"assets/sprites/hero_glow.png", bm42},
@@ -554,13 +561,15 @@ TEST_CASE("semantic_vfs: namespaces, winning-mount precedence, sprites, material
     CHECK_FALSE(ParseSpriteMetaToml("fps=12\n[[frames]]\nx=3\ny=0\nw=2\nh=2\n", 4u, 2u).has_value());
     CHECK_FALSE(ParseSpriteMetaToml("fps=-1\n[[frames]]\nx=0\ny=0\nw=1\nh=1\n", 4u, 2u).has_value());
 
-    const auto mat = LoadSemanticMaterial(avfs, "stone"), fmat = LoadSemanticMaterial(avfs, "missing_material");
+    const auto mat = LoadSemanticMaterial(avfs, "stone");
+    const auto fmat = LoadSemanticMaterial(avfs, "missing_material");
     CHECK((mat && mat->from_manifest && mat->albedo == "textures/stone_albedo.png" &&
            mat->alpha_mode == MaterialAlphaMode::Mask && mat->metallic_factor == doctest::Approx(0.25f) && fmat &&
            !fmat->from_manifest && fmat->alpha_mode == MaterialAlphaMode::Opaque));
     CHECK((!ParseMaterialToml("alpha_mode=\"invalid\"\n") && !ParseMaterialToml("albedo=\"../escape.png\"\n")));
 
-    const auto r8 = LoadSemanticFontMeta(avfs, "ui_r8.toml"), msdf = LoadSemanticFontMeta(avfs, "ui_msdf.toml");
+    const auto r8 = LoadSemanticFontMeta(avfs, "ui_r8.toml");
+    const auto msdf = LoadSemanticFontMeta(avfs, "ui_msdf.toml");
     CHECK((r8 && r8->kind == FontAtlasKind::ScalarCoverageR8 && r8->channels == 1u && msdf &&
            msdf->kind == FontAtlasKind::MsdfRgbLinear && msdf->channels == 3u && msdf->linear_color &&
            msdf->px_range == doctest::Approx(4.0f)));

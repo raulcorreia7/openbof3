@@ -16,6 +16,7 @@ namespace {
 using ::core::AppendLe;
 using ::core::json::Value;
 using ::core::json::Writer;
+using ScenarioRowsArray = decltype(FlagBank::scenario_rows);
 
 constexpr usize kHeaderBytes = sizeof(u32) * 4u; // magic, version, payload_size, payload_crc32
 constexpr usize kHeaderVersionOffset = 4u;
@@ -284,7 +285,7 @@ struct BinWriter {
         }
     }
 
-    void ScenarioRows(const char*, const std::array<std::array<u8, 8>, 20>& rows) {
+    void ScenarioRows(const char*, const ScenarioRowsArray& rows) {
         for (const auto& row : rows) {
             w.Bytes(ByteSpan{reinterpret_cast<const byte*>(row.data()), row.size()});
         }
@@ -344,7 +345,7 @@ struct BinReader {
         }
     }
 
-    void ScenarioRows(const char*, std::array<std::array<u8, 8>, 20>& rows) {
+    void ScenarioRows(const char*, ScenarioRowsArray& rows) {
         for (auto& row : rows) {
             if (!r.Bytes(reinterpret_cast<byte*>(row.data()), row.size())) return;
         }
@@ -422,7 +423,7 @@ struct JsonWriter {
         w.EndArray();
     }
 
-    void ScenarioRows(StrView key, const std::array<std::array<u8, 8>, 20>& rows) {
+    void ScenarioRows(StrView key, const ScenarioRowsArray& rows) {
         w.Key(key).BeginArray();
         for (const auto& row : rows) {
             w.BeginArray();
@@ -497,7 +498,7 @@ struct JsonReader {
         for (usize i = 0u; i < count; ++i) ReadScalar((*json_arr)[i], arr[i]);
     }
 
-    void ScenarioRows(StrView key, std::array<std::array<u8, 8>, 20>& rows) {
+    void ScenarioRows(StrView key, ScenarioRowsArray& rows) {
         if (!ok || cur == nullptr) return;
         const Value* node = cur->find(key);
         const auto* json_arr = node != nullptr ? node->AsArray() : nullptr;

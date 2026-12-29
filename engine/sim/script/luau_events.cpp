@@ -448,8 +448,9 @@ Expected<bool, LuauError> LuauHost::DispatchGuiEvent(const ModGuiEvent& event) {
         (event.kind == ModGuiEventKind::Click) ? mit->second.gui_click_ref : mit->second.gui_value_changed_ref;
     if (fn_ref == LUA_NOREF) return true;
     lua_State* state = m_impl->l;
+    constexpr int kGuiEventFieldCount = 5;
     lua_getref(state, fn_ref);
-    lua_createtable(state, 0, 5);
+    lua_createtable(state, 0, kGuiEventFieldCount);
     lua_pushnumber(state, static_cast<f64>(event.node_id));
     lua_setfield(state, -2, "node_id");
     PushStrView(state, event.owner_mod);

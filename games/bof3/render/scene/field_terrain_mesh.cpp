@@ -138,8 +138,10 @@ void EmitTerrainCell(const FieldMap& area, RenderScratch& scratch, u64 atlas_id,
                      usize idx) {
     const u32 raw_slot = grid[idx];
     if (raw_slot == 0u) return;
-    const f32 fx = static_cast<f32>(idx % area.width);
-    const f32 fz = static_cast<f32>(idx / area.width);
+    const usize col = idx % area.width;
+    const usize row = idx / area.width;
+    const f32 fx = static_cast<f32>(col);
+    const f32 fz = static_cast<f32>(row);
     const auto& h = heights[idx];
     const std::array<Vec3, kQuadCornerCount> verts{Vec3{fx, h[0], fz}, Vec3{fx + 1.0f, h[1], fz},
                                                    Vec3{fx, h[2], fz + 1.0f}, Vec3{fx + 1.0f, h[3], fz + 1.0f}};

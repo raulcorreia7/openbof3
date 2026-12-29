@@ -18,14 +18,18 @@ using namespace sim::scaling;
 
 TEST_CASE("bof3_extras: StudioHdReverb SIMD, DevRoom, HUD overlays, VanillaCaps, and GameplayFixes") {
     CHECK(StudioHdReverb::SimdTargetName() != nullptr);
-    StudioHdReverb ref{}, simd{};
+    StudioHdReverb ref{};
+    StudioHdReverb simd{};
     ref.Reset();
     simd.Reset();
     core::f32 max_err = 0.0f;
     for (core::u32 i = 0u; i < 2048u; ++i) {
         const core::f32 il = (i < 64u) ? std::sin(static_cast<core::f32>(i) * 0.23f) * 0.7f : 0.0f;
         const core::f32 ir = (i < 64u) ? std::cos(static_cast<core::f32>(i) * 0.31f) * 0.7f : 0.0f;
-        core::f32 rl = 0.0f, rr = 0.0f, sl = 0.0f, sr = 0.0f;
+        core::f32 rl = 0.0f;
+        core::f32 rr = 0.0f;
+        core::f32 sl = 0.0f;
+        core::f32 sr = 0.0f;
         ref.StepStereoScalar(il, ir, 0.76f, 0.34f, rl, rr);
         simd.StepStereoSimd(il, ir, 0.76f, 0.34f, sl, sr);
         max_err = std::max({max_err, std::abs(rl - sl), std::abs(rr - sr)});
@@ -56,7 +60,8 @@ TEST_CASE("bof3_extras: StudioHdReverb SIMD, DevRoom, HUD overlays, VanillaCaps,
            VanillaCaps::kMaxFieldActors == 30u && VanillaCaps::kMaxItemStack == 99u &&
            VanillaCaps::kMaxGearSlots == 6u && VanillaCaps::kMaxVillageFood == 99u &&
            VanillaCaps::kMaxVillageFairies == 60u));
-    VanillaCaps unlocked{}, vanilla{.enabled = true};
+    VanillaCaps unlocked{};
+    VanillaCaps vanilla{.enabled = true};
     CHECK((!unlocked.enabled && unlocked.ClampLevel(255) == 255 && unlocked.ClampHp(50000) == 50000 &&
            unlocked.ClampAp(2500) == 2500 && unlocked.ClampStat(1500) == 1500 && unlocked.ClampDamage(50000) == 50000 &&
            unlocked.ClampDamage(-50000) == -50000 && unlocked.ClampZenny(50000000) == 50000000 &&

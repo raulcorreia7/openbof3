@@ -54,7 +54,7 @@ struct RtAllocGuard {
         g_in_rt_audio = false;
 #endif
     }
-    void AssertZero(const char* msg = "RT audio thread performed heap allocations!") {
+    static void AssertZero(const char* msg = "RT audio thread performed heap allocations!") {
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
         g_in_rt_audio = false;
         REQUIRE_MESSAGE(g_rt_allocs.load(std::memory_order_acquire) == 0u, msg);
@@ -169,7 +169,8 @@ TEST_CASE("audio_test: wav_decode_10s_lock_free_mix_and_autovol_autopan_reverb")
         }
     });
 
-    constexpr u32 kTotal = 48000u * 10u, kBlock = 256u;
+    constexpr u32 kTotal = 48000u * 10u;
+    constexpr u32 kBlock = 256u;
     std::vector<f32> out_buf(kBlock * 2u, 0.0f);
     f64 energy = 0.0;
     {
@@ -178,20 +179,25 @@ TEST_CASE("audio_test: wav_decode_10s_lock_free_mix_and_autovol_autopan_reverb")
             engine.RenderAudioFrames(out_buf.data(), std::min(kBlock, kTotal - done), 2);
             energy += static_cast<f64>(std::abs(out_buf[0])) + static_cast<f64>(std::abs(out_buf[1]));
         }
-        rt.AssertZero();
+        RtAllocGuard::AssertZero();
     }
     stop.store(true, std::memory_order_release);
     producer.join();
     REQUIRE((engine.RenderedFrames() == kTotal && engine.XrunCount() == 0u && energy > 10.0));
 
     // Zero-alloc AutoVol, AutoPan, and Reverb enable/disable.
-    const AudioClip dc = MakeConstClip(4800u, 1.0f), burst = MakeConstClip(256u, 1.0f);
-    std::vector<f32> ramp_buf(2400u * 2u, 0.0f), hold_buf(64u * 2u, 0.0f), dry_buf(256u * 2u, 0.0f),
-        tail_buf(1024u * 2u, 0.0f);
-    const f32 kCenter = std::sqrt(0.5f);
+    const AudioClip dc = MakeConstClip(4800u, 1.0f);
+    const AudioClip burst = MakeConstClip(256u, 1.0f);
+    std::vector<f32> ramp_buf(2400u * 2u, 0.0f);
+    std::vector<f32> hold_buf(64u * 2u, 0.0f);
+    std::vector<f32> dry_buf(256u * 2u, 0.0f);
+    std::vector<f32> tail_buf(1024u * 2u, 0.0f);
+    const f32 center = std::sqrt(0.5f);
 
-    SoundWorld vol_eng{48000u, 2u, 16u, 512u}, pan_eng{48000u, 2u, 16u, 512u};
-    SoundWorld rev_off{48000u, 2u, 16u, 512u}, rev_on{48000u, 2u, 16u, 512u};
+    SoundWorld vol_eng{48000u, 2u, 16u, 512u};
+    SoundWorld pan_eng{48000u, 2u, 16u, 512u};
+    SoundWorld rev_off{48000u, 2u, 16u, 512u};
+    SoundWorld rev_on{48000u, 2u, 16u, 512u};
     CHECK_FALSE(vol_eng.SetVoiceAutoVol(VoiceHandle{}, 0.5f, 0.05f));
     const VoiceHandle vh = vol_eng.PlayVoice(&dc, Vec3{0.0f}, 1.0f, false);
     REQUIRE((vh.Valid() && vol_eng.SetVoiceAutoVol(vh, 0.2f, 0.05f)));
@@ -206,9 +212,20 @@ TEST_CASE("audio_test: wav_decode_10s_lock_free_mix_and_autovol_autopan_reverb")
     CHECK(rev_on.ReverbEnabled());
     REQUIRE(rev_on.PlayClip(&burst, Vec3{0.0f}, 1.0f, false));
 
-    f32 vol_start = 0, vol_mid = 0, vol_end = 0, vol_hold = 0;
-    f32 pan_sl = 0, pan_sr = 0, pan_ml = 0, pan_mr = 0, pan_el = 0, pan_er = 0;
-    f32 rev_off_pk = 0, rev_on_l = 0, rev_on_r = 0, rev_post_pk = 0;
+    f32 vol_start = 0;
+    f32 vol_mid = 0;
+    f32 vol_end = 0;
+    f32 vol_hold = 0;
+    f32 pan_sl = 0;
+    f32 pan_sr = 0;
+    f32 pan_ml = 0;
+    f32 pan_mr = 0;
+    f32 pan_el = 0;
+    f32 pan_er = 0;
+    f32 rev_off_pk = 0;
+    f32 rev_on_l = 0;
+    f32 rev_on_r = 0;
+    f32 rev_post_pk = 0;
     {
         RtAllocGuard rt;
         vol_eng.RenderAudioFrames(ramp_buf.data(), 2400u, 2u);
@@ -241,11 +258,11 @@ TEST_CASE("audio_test: wav_decode_10s_lock_free_mix_and_autovol_autopan_reverb")
         rev_on.RenderAudioFrames(tail_buf.data(), 1024u, 2u);
         rev_on.RenderAudioFrames(tail_buf.data(), 1024u, 2u);
         for (f32 s : tail_buf) rev_post_pk = std::max(rev_post_pk, std::abs(s));
-        rt.AssertZero("AutoVol/AutoPan/Reverb performed RT heap allocations!");
+        RtAllocGuard::AssertZero("AutoVol/AutoPan/Reverb performed RT heap allocations!");
     }
 
-    CHECK((std::abs(vol_start - kCenter) < 1e-3f && std::abs(vol_mid - 0.6f * kCenter) < 2e-3f &&
-           std::abs(vol_end - 0.2f * kCenter) < 2e-3f && std::abs(vol_hold - 0.2f * kCenter) < 1e-3f &&
+    CHECK((std::abs(vol_start - center) < 1e-3f && std::abs(vol_mid - 0.6f * center) < 2e-3f &&
+           std::abs(vol_end - 0.2f * center) < 2e-3f && std::abs(vol_hold - 0.2f * center) < 1e-3f &&
            vol_start > vol_mid && vol_mid > vol_end));
     CHECK((pan_sl > 0.99f && std::abs(pan_sr) < 1e-3f && std::abs(pan_ml - pan_mr) < 1e-2f &&
            std::abs(pan_el) < 1e-3f && pan_er > 0.99f));
@@ -254,7 +271,8 @@ TEST_CASE("audio_test: wav_decode_10s_lock_free_mix_and_autovol_autopan_reverb")
 }
 
 TEST_CASE("audio_test: sdl_audio_stream_callback_dummy_driver") {
-    SoundWorld engine{48000, 2, 64, 512}, other{48000, 2, 64, 512};
+    SoundWorld engine{48000, 2, 64, 512};
+    SoundWorld other{48000, 2, 64, 512};
     SineSynthState st{};
     REQUIRE(engine.AttachSynthNode(MakeSynthNode("sdl_stream_sine", &st, &SineSynthRender)));
     REQUIRE(engine.OpenOutputStream());
@@ -308,19 +326,22 @@ struct RefReverb {
         for (u32 f = 0; f < frames; ++f) {
             f32* out = buf + static_cast<usize>(f) * ch;
             wet = wet < tgt ? std::min(tgt, wet + step) : std::max(tgt, wet - step);
-            const f32 del_l = dl[(cur + kDelay - kDelayL) & kMask], del_r = dr[(cur + kDelay - kDelayR) & kMask];
+            const f32 del_l = dl[(cur + kDelay - kDelayL) & kMask];
+            const f32 del_r = dr[(cur + kDelay - kDelayR) & kMask];
             lp_l = del_l * (1.0f - kDamp) + lp_l * kDamp;
             lp_r = del_r * (1.0f - kDamp) + lp_r * kDamp;
             if (std::abs(lp_l) < 1e-15f) lp_l = 0.0f;
             if (std::abs(lp_r) < 1e-15f) lp_r = 0.0f;
             if (ch == 2u) {
-                const f32 dry_l = out[0], dry_r = out[1];
+                const f32 dry_l = out[0];
+                const f32 dry_r = out[1];
                 dl[cur] = (on ? dry_l : 0.0f) + lp_l * kFeedback;
                 dr[cur] = (on ? dry_r : 0.0f) + lp_r * kFeedback;
                 out[0] = dry_l + del_l * wet;
                 out[1] = dry_r + del_r * wet;
             } else {
-                const f32 dry = out[0], wm = 0.5f * (del_l + del_r) * wet;
+                const f32 dry = out[0];
+                const f32 wm = 0.5f * (del_l + del_r) * wet;
                 dl[cur] = (on ? dry : 0.0f) + lp_l * kFeedback;
                 dr[cur] = (on ? dry : 0.0f) + lp_r * kFeedback;
                 for (u32 c = 0; c < ch; ++c) out[c] += wm;
@@ -342,11 +363,14 @@ TEST_CASE("audio_test: reverb_scalar_reference_parity_and_wrap_boundaries") {
     constexpr u32 kBlocks[] = {13u, 256u, 300u, 557u, 677u, 512u, 1024u, 777u, 600u, 512u, 512u, 512u};
     for (const u32 ch : {1u, 2u}) {
         SoundWorld eng{kSr, ch, 16u, 1024u};
-        PhaseSynthState eng_st{}, ref_st{};
+        PhaseSynthState eng_st{};
+        PhaseSynthState ref_st{};
         REQUIRE(eng.AttachSynthNode(MakeSynthNode("reverb_parity_synth", &eng_st, &PhaseSynthRender)));
         RefReverb ref{};
-        std::vector<f32> eb(1024u * ch), rb(1024u * ch);
-        f32 max_diff = 0.0f, post_pk = 0.0f;
+        std::vector<f32> eb(1024u * ch);
+        std::vector<f32> rb(1024u * ch);
+        f32 max_diff = 0.0f;
+        f32 post_pk = 0.0f;
         u32 total = 0u;
         {
             RtAllocGuard rt;
@@ -366,7 +390,7 @@ TEST_CASE("audio_test: reverb_scalar_reference_parity_and_wrap_boundaries") {
                 }
                 total += n;
             }
-            rt.AssertZero("Reverb parity test performed RT heap allocations!");
+            RtAllocGuard::AssertZero("Reverb parity test performed RT heap allocations!");
         }
         REQUIRE(total > 4096u);
         CHECK((max_diff < 1e-6f && post_pk < 1e-6f));
@@ -396,8 +420,10 @@ TEST_CASE("audio_test: gain_ramp_pitched_pan_and_long_pan_ramp_trig_parity") {
         std::vector<f32> out(1024u * 2u, 0.0f);
         eng.RenderAudioFrames(out.data(), 1024u, 2u);
         const u32 rf = static_cast<u32>(std::round(0.015 * kSr));
-        const f32 step = (0.15f - 0.9f) / static_cast<f32>(rf), ang = 1.37f * 0.25f * std::numbers::pi_v<f32>;
-        f32 gain = 0.9f, diff = 0.0f;
+        const f32 step = (0.15f - 0.9f) / static_cast<f32>(rf);
+        const f32 ang = 1.37f * 0.25f * std::numbers::pi_v<f32>;
+        f32 gain = 0.9f;
+        f32 diff = 0.0f;
         for (u32 f = 0, rem = rf; f < 1024u; ++f) {
             const usize off = static_cast<usize>(f) * 2u;
             diff = std::max({diff, std::abs(out[off] - clip.pcm_interleaved[off] * gain * std::cos(ang)),
@@ -409,7 +435,8 @@ TEST_CASE("audio_test: gain_ramp_pitched_pan_and_long_pan_ramp_trig_parity") {
 
     // 2. Pitched looping voice + 3. Long multi-block pan ramp.
     const auto clip = make_stereo(256u, 0.11f, 0.07f);
-    constexpr u32 kTotal = 4096u, kBlk = 512u;
+    constexpr u32 kTotal = 4096u;
+    constexpr u32 kBlk = 512u;
     std::vector<f32> out(kTotal * 2u, 0.0f);
     {
         SoundWorld eng{kSr, 2u, 16u, kBlk};
@@ -417,12 +444,14 @@ TEST_CASE("audio_test: gain_ramp_pitched_pan_and_long_pan_ramp_trig_parity") {
         REQUIRE((pv.Valid() && eng.SetVoicePan(pv, -0.31f) && eng.SetVoicePitchRatio(pv, 1.05f)));
         for (u32 d = 0; d < kTotal; d += kBlk) eng.RenderAudioFrames(out.data() + static_cast<usize>(d) * 2u, kBlk, 2u);
         const f32 ang = (-0.31f + 1.0f) * 0.25f * std::numbers::pi_v<f32>;
-        const f32 gl = 0.6f * std::cos(ang), gr = 0.6f * std::sin(ang);
+        const f32 gl = 0.6f * std::cos(ang);
+        const f32 gr = 0.6f * std::sin(ang);
         f64 pos = 0.0;
         f32 diff = 0.0f;
         for (u32 f = 0; f < kTotal; ++f, pos += static_cast<f64>(1.05f)) {
             while (pos >= 256.0) pos -= 256.0;
-            const auto i0 = static_cast<usize>(pos), i1 = (i0 + 1u < 256u) ? (i0 + 1u) : 0u;
+            const auto i0 = static_cast<usize>(pos);
+            const usize i1 = (i0 + 1u < 256u) ? (i0 + 1u) : 0u;
             const f32 fr = static_cast<f32>(pos - static_cast<f64>(i0));
             const f32 rl =
                 (clip.pcm_interleaved[i0 * 2u] + (clip.pcm_interleaved[i1 * 2u] - clip.pcm_interleaved[i0 * 2u]) * fr) *
@@ -441,7 +470,8 @@ TEST_CASE("audio_test: gain_ramp_pitched_pan_and_long_pan_ramp_trig_parity") {
         REQUIRE((rv.Valid() && eng.SetVoiceAutoPan(rv, -1.0f, 0.0f) && eng.SetVoiceAutoPan(rv, 1.0f, 0.05f)));
         std::ranges::fill(out, 0.0f);
         for (u32 d = 0; d < kTotal; d += kBlk) eng.RenderAudioFrames(out.data() + static_cast<usize>(d) * 2u, kBlk, 2u);
-        f32 pan = -1.0f, diff = 0.0f;
+        f32 pan = -1.0f;
+        f32 diff = 0.0f;
         for (u32 f = 0, rem = 2400u; f < kTotal; ++f) {
             const f32 a = (pan + 1.0f) * 0.25f * std::numbers::pi_v<f32>;
             const usize src = static_cast<usize>(f % 256u) * 2u;
@@ -469,7 +499,8 @@ TEST_CASE("audio_test: simd_mix_scale_downmix_and_audible_parity") {
     constexpr std::pair<f32, f32> kGains[] = {{0, 0},          {1, 1},           {0.65f, 0.35f},
                                               {-0.75f, 0.25f}, {0.125f, -1.25f}, {-0.5f, -0.875f}};
     for (usize frames : kCounts) {
-        std::vector<f32> src(frames * 2u), base(frames * 2u);
+        std::vector<f32> src(frames * 2u);
+        std::vector<f32> base(frames * 2u);
         for (usize i = 0; i < frames; ++i) {
             const f32 t = static_cast<f32>(i);
             src[i * 2u] = std::sin(t * 0.13f) * 0.9f;
@@ -478,7 +509,8 @@ TEST_CASE("audio_test: simd_mix_scale_downmix_and_audible_parity") {
             base[i * 2u + 1u] = std::sin(t * 0.05f) * 0.3f + 0.2f;
         }
         for (const auto& [gl, gr] : kGains) {
-            auto simd = base, ref = base;
+            auto simd = base;
+            auto ref = base;
             MixAddStereoSimd(simd.data(), src.data(), frames, gl, gr);
             f32 diff = 0.0f;
             for (usize f = 0; f < frames; ++f) {
@@ -492,7 +524,9 @@ TEST_CASE("audio_test: simd_mix_scale_downmix_and_audible_parity") {
     }
 
     for (usize frames = 0u; frames <= 67u; ++frames) {
-        std::vector<f32> mono(frames), simd(frames * 2u), ref(frames * 2u);
+        std::vector<f32> mono(frames);
+        std::vector<f32> simd(frames * 2u);
+        std::vector<f32> ref(frames * 2u);
         for (usize i = 0u; i < frames; ++i) {
             mono[i] = std::sin(static_cast<f32>(i) * 0.21f) * 0.6f;
             simd[i * 2u] = ref[i * 2u] = (i % 5u == 0u) ? 0.0f : std::cos(static_cast<f32>(i) * 0.13f);
@@ -526,7 +560,10 @@ TEST_CASE("audio_test: multi_bus_synth_stop_voice_stop_all_and_trace_ring") {
     // 1. Multi-bus synth mixing, in-place replacement, gain, detach.
     {
         SoundWorld eng{48000u, 2u, 16u, 256u};
-        ConstSynthState m{0.10f, 0.05f}, pl{0.20f, 0.15f}, g{0.30f, 0.25f}, m2{0.05f, 0.02f};
+        ConstSynthState m{0.10f, 0.05f};
+        ConstSynthState pl{0.20f, 0.15f};
+        ConstSynthState g{0.30f, 0.25f};
+        ConstSynthState m2{0.05f, 0.02f};
         const SynthBusHandle mb = eng.AttachSynthBus(MakeSynthNode("movie", &m, &ConstSynthRender));
         const SynthBusHandle pb = eng.AttachSynthBus(MakeSynthNode("playlist", &pl, &ConstSynthRender));
         SynthBusHandle gb{};
@@ -537,7 +574,7 @@ TEST_CASE("audio_test: multi_bus_synth_stop_voice_stop_all_and_trace_ring") {
         {
             RtAllocGuard rt;
             eng.RenderAudioFrames(buf.data(), 128u, 2u);
-            rt.AssertZero();
+            RtAllocGuard::AssertZero();
         }
         CHECK(
             (eng.ActiveSynthBusCount() == 3u && std::abs(buf[0] - 0.60f) < 1e-5f && std::abs(buf[1] - 0.45f) < 1e-5f));
@@ -560,7 +597,8 @@ TEST_CASE("audio_test: multi_bus_synth_stop_voice_stop_all_and_trace_ring") {
 
     // 2. StopVoice / StopAll deterministic cleanup.
     {
-        const AudioClip a = MakeConstClip(256u, 0.5f), b = MakeConstClip(256u, 0.25f);
+        const AudioClip a = MakeConstClip(256u, 0.5f);
+        const AudioClip b = MakeConstClip(256u, 0.25f);
         SoundWorld eng{48000u, 2u, 16u, 256u};
         ConstSynthState st{0.1f, 0.1f};
         REQUIRE(eng.AttachSynthNode(MakeSynthNode("persist_bus", &st, &ConstSynthRender)));
@@ -582,7 +620,7 @@ TEST_CASE("audio_test: multi_bus_synth_stop_voice_stop_all_and_trace_ring") {
         {
             RtAllocGuard rt;
             eng.RenderAudioFrames(buf.data(), 256u, 2u);
-            rt.AssertZero();
+            RtAllocGuard::AssertZero();
         }
         const AudioMeterSnapshot snap = eng.MeterSnapshot();
         CHECK((snap.active_voices == 0u && eng.ActiveSynthBusCount() == 1u && std::abs(buf[0] - 0.1f) < 1e-5f));
@@ -606,7 +644,7 @@ TEST_CASE("audio_test: multi_bus_synth_stop_voice_stop_all_and_trace_ring") {
         {
             RtAllocGuard rt;
             for (usize i = 0; i < 8u; ++i) eng.RenderAudioFrames(buf.data(), 64u, 2u);
-            rt.AssertZero();
+            RtAllocGuard::AssertZero();
         }
         std::array<AudioTraceEvent, 32> drained{};
         REQUIRE(eng.DrainTraceEvents(drained) == 8u);
@@ -614,11 +652,12 @@ TEST_CASE("audio_test: multi_bus_synth_stop_voice_stop_all_and_trace_ring") {
         for (usize i = 0; i < 8u; ++i)
             CHECK((drained[i].frames == 64u && drained[i].active_synth_buses == 1u && drained[i].start_us > 0u));
 
-        constexpr usize kOverflow = kAudioTraceRingCapacity + 37u, kUsable = kAudioTraceRingCapacity - 1u;
+        constexpr usize kOverflow = kAudioTraceRingCapacity + 37u;
+        constexpr usize kUsable = kAudioTraceRingCapacity - 1u;
         {
             RtAllocGuard rt;
             for (usize i = 0; i < kOverflow; ++i) eng.RenderAudioFrames(buf.data(), 32u, 2u);
-            rt.AssertZero();
+            RtAllocGuard::AssertZero();
         }
         CHECK(eng.LostTraceEvents() == (kOverflow - kUsable));
         std::vector<AudioTraceEvent> full(kAudioTraceRingCapacity);

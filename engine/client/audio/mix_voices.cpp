@@ -283,7 +283,12 @@ void MixPitchedLoopRt(VoiceT& v, const VoiceMixDesc& d) noexcept {
             continue;
         }
         const auto idx0 = static_cast<usize>(st.pos);
-        const usize idx1 = (idx0 + 1u < d.clip_frames) ? (idx0 + 1u) : (v.looping ? 0u : idx0);
+        usize idx1 = idx0;
+        if (idx0 + 1u < d.clip_frames) {
+            idx1 = idx0 + 1u;
+        } else if (v.looping) {
+            idx1 = 0u;
+        }
         const f32 frac = static_cast<f32>(st.pos - static_cast<f64>(idx0));
         EmitPitchedFrameRt<kOutCh, kClipCh>(d, d.out + static_cast<usize>(f) * d.out_channels, idx0, idx1, frac,
                                             ComputePitchedGainPan<kRamping>(st));
@@ -318,7 +323,7 @@ void MixVoiceRt(VoiceT& v, f32* out, u32 frames, u32 channels, Vec3 listener_pos
     const f32 steady_pan = v.use_manual_pan ? v.pan : internal::ComputeSpatialPan(v.pos, listener_pos, listener_right);
 
     VoiceMixDesc desc{
-        .out = out,
+        .out = nullptr,
         .clip_pcm = v.clip->pcm_interleaved.data(),
         .clip_frames = clip_frames,
         .src_offset = v.frame_cursor,
@@ -332,6 +337,7 @@ void MixVoiceRt(VoiceT& v, f32* out, u32 frames, u32 channels, Vec3 listener_pos
         .gain_l = 0.0f,
         .gain_r = 0.0f,
     };
+    desc.out = out;
 
     const bool ramping = v.gain_ramp_frames > 0u || v.pan_ramp_frames > 0u;
     if (std::abs(v.pitch_ratio - 1.0f) > kPitchUnityEpsilon || v.frame_frac > 0.0) {

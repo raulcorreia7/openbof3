@@ -33,6 +33,10 @@ constexpr u32 kZip64LocatorSig = 0x07064B50u;
 constexpr u32 kZip64EocdSig = 0x06064B50u;
 constexpr u16 kEocdSentinel16 = 0xFFFFu;
 constexpr u32 kEocdSentinel32 = 0xFFFFFFFFu;
+constexpr usize kEocdEntriesOffset = 10u;
+constexpr usize kEocdCdSizeOffset = 12u;
+constexpr u32 kExternalFaUnixModeShift = 16u;
+constexpr u32 kLow16Mask = 0xFFFFu;
 constexpr usize kStoreVerifyChunkBytes = usize{64} * 1024u;
 
 class SharedSliceSource final : public io::ByteSource {
@@ -101,8 +105,8 @@ private:
     }
     if (!eocd_rel) return std::unexpected(VfsError::Corrupt);
 
-    u64 total_entries = ReadLe<u16>(ByteSpan{tail}, *eocd_rel + 10u).value_or(0u);
-    u64 cd_size = ReadLe<u32>(ByteSpan{tail}, *eocd_rel + 12u).value_or(0u);
+    u64 total_entries = ReadLe<u16>(ByteSpan{tail}, *eocd_rel + kEocdEntriesOffset).value_or(0u);
+    u64 cd_size = ReadLe<u32>(ByteSpan{tail}, *eocd_rel + kEocdCdSizeOffset).value_or(0u);
     if (auto ok = ReadZip64EocdBounds(source, ByteSpan{tail}, tail_start, tail_start + static_cast<u64>(*eocd_rel),
                                       total_entries, cd_size);
         !ok) {
@@ -146,8 +150,16 @@ i32 BsSeek(void* stream, i64 offset, i32 origin) {
     auto* bs = static_cast<ByteSourceStream*>(stream);
     if (bs == nullptr || bs->source == nullptr) return MZ_PARAM_ERROR;
     const i64 total = static_cast<i64>(bs->source->size());
-    const i64 base = origin == MZ_SEEK_SET ? 0 : (origin == MZ_SEEK_CUR ? static_cast<i64>(bs->pos) : total);
-    if (origin != MZ_SEEK_SET && origin != MZ_SEEK_CUR && origin != MZ_SEEK_END) return MZ_SEEK_ERROR;
+    i64 base = 0;
+    if (origin == MZ_SEEK_SET) {
+        base = 0;
+    } else if (origin == MZ_SEEK_CUR) {
+        base = static_cast<i64>(bs->pos);
+    } else if (origin == MZ_SEEK_END) {
+        base = total;
+    } else {
+        return MZ_SEEK_ERROR;
+    }
     const i64 target = base + offset;
     if (target < 0 || target > total) return MZ_SEEK_ERROR;
     bs->pos = static_cast<u64>(target);
@@ -217,7 +229,8 @@ struct IndexedDirectory {
 [[nodiscard]] bool IsUnixSymlink(const mz_zip_file* info) noexcept {
     const u8 host = static_cast<u8>(MZ_HOST_SYSTEM(info->version_madeby));
     return (host == kHostSystemUnix || host == kHostSystemMacos) &&
-           (static_cast<u16>((info->external_fa >> 16u) & 0xFFFFu) & kUnixFileTypeMask) == kUnixSymlinkType;
+           (static_cast<u16>((info->external_fa >> kExternalFaUnixModeShift) & kLow16Mask) & kUnixFileTypeMask) ==
+               kUnixSymlinkType;
 }
 
 [[nodiscard]] bool IsSupportedMethod(u16 method) noexcept {
@@ -312,7 +325,7 @@ struct IndexedDirectory {
     u64 remaining = total_size;
     while (remaining > 0u) {
         const auto chunk = static_cast<i32>(
-            std::min<u64>(remaining, std::min<u64>(chunk_cap, static_cast<u64>(std::numeric_limits<i32>::max()))));
+            std::min<u64>({remaining, static_cast<u64>(chunk_cap), static_cast<u64>(std::numeric_limits<i32>::max())}));
         const i32 got = mz_zip_entry_read(session.zip, dst, chunk);
         if (got <= 0) {
             (void)mz_zip_entry_close(session.zip);

@@ -33,13 +33,17 @@ void HandleWorldMapOutcome(SceneHost& host, u16 world_area_id, const FieldMap* w
         if (world_map != nullptr && !world_map->units.empty()) {
             TriggerAreaEncounter(host, *world_map);
         } else {
+            constexpr i32 kWildFoeHp = 40;
+            constexpr i32 kWildFoePwr = 10;
+            constexpr i32 kWildFoeDef = 5;
+            constexpr i32 kWildFoeAgl = 8;
             Enemy wild{};
             wild.id = std::max<u32>(1u, res.encounter_slot + 1u);
             wild.name = "Wild Foe";
-            wild.hp = 40;
-            wild.pwr = 10;
-            wild.def = 5;
-            wild.agl = 8;
+            wild.hp = kWildFoeHp;
+            wild.pwr = kWildFoePwr;
+            wild.def = kWildFoeDef;
+            wild.agl = kWildFoeAgl;
             const std::array<Enemy, 1> foes{wild};
             host.EnterBattle(static_cast<u16>(res.encounter_slot), foes, false);
         }

@@ -195,7 +195,8 @@ Vfs MakeVfs(std::initializer_list<NamedBytes> files) {
 
 EmiSlotClassifier ClassifyByType() {
     return [](usize, const EmiEntry& e) {
-        return e.file_type == 1 ? EmiSlotKind::OpaqueCode : (e.file_type == 2 ? EmiSlotKind::Table : EmiSlotKind::Data);
+        if (e.file_type == 1) return EmiSlotKind::OpaqueCode;
+        return e.file_type == 2 ? EmiSlotKind::Table : EmiSlotKind::Data;
     };
 }
 
@@ -292,7 +293,8 @@ TEST_CASE("disc mount: extracted folder, missing reader rejection, and real disc
     CHECK(mount.Open("bin/missing.emi") == std::unexpected(VfsError::NotFound));
     CHECK(mount.Stat("bin/missing.emi") == std::unexpected(VfsError::NotFound));
     CHECK(mount.List("missing") == std::unexpected(VfsError::NotFound));
-    const auto rl = mount.List(""), bl = mount.List("bin");
+    const auto rl = mount.List("");
+    const auto bl = mount.List("bin");
     REQUIRE((rl && bl));
     CHECK(std::ranges::find(*rl, DirEntry{"bin", true}) != rl->end());
     CHECK(std::ranges::find(*bl, DirEntry{"area001.emi", false}) != bl->end());
@@ -634,7 +636,9 @@ TEST_CASE("virtual_emi: overlays, fixed layout, and atomic rejection of invalid/
 
     const auto multi =
         MakeVfs({{"emi/bin/area001.emi/0.bin", ToBytes("abc")}, {"emi/bin/area001.emi/2.bin", ToBytes("de")}});
-    VirtualEmiOptions per_slot, total, exact;
+    VirtualEmiOptions per_slot;
+    VirtualEmiOptions total;
+    VirtualEmiOptions exact;
     per_slot.max_overlay_bytes = 2;
     total.max_total_overlay_bytes = 4;
     exact.max_total_overlay_bytes = 5;

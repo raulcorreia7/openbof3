@@ -488,10 +488,12 @@ Span<const StrView> RetiredVideoKeys() noexcept {
 }
 
 bool IsRetiredSettingKey(StrView key) noexcept {
-    if (key.starts_with("video.")) {
-        key.remove_prefix(6u);
-    } else if (key.starts_with("display.atmosphere.")) {
-        key.remove_prefix(19u);
+    constexpr StrView kVideoPrefix = "video.";
+    constexpr StrView kAtmospherePrefix = "display.atmosphere.";
+    if (key.starts_with(kVideoPrefix)) {
+        key.remove_prefix(kVideoPrefix.size());
+    } else if (key.starts_with(kAtmospherePrefix)) {
+        key.remove_prefix(kAtmospherePrefix.size());
     }
     return std::ranges::find(kRetiredVideoKeys, key) != kRetiredVideoKeys.end();
 }

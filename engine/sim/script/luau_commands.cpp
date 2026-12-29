@@ -178,9 +178,10 @@ int RemoteCall(lua_State* state) {
         std::vector<const void*> ancestors;
         lua_checkstack(state, argc + kLuaStackHeadroom);
         lua_getref(state, fn_ref);
+        constexpr int kRemoteFirstArgIdx = 3;
         for (int i = 0; i < argc; ++i) {
             ancestors.clear();
-            if (!MarshalRemoteValue(state, 3 + i, 0u, ancestors, err)) {
+            if (!MarshalRemoteValue(state, kRemoteFirstArgIdx + i, 0u, ancestors, err)) {
                 failed = true;
                 break;
             }
@@ -225,13 +226,14 @@ int CommandsAdd(lua_State* state) {
     if (name.contains(' ')) luaL_error(state, "Command name cannot contain spaces");
     usize hlen = 0;
     const char* hraw = luaL_checklstring(state, 2, &hlen);
-    luaL_checktype(state, 3, LUA_TFUNCTION);
+    constexpr int kCommandFnArgIdx = 3;
+    luaL_checktype(state, kCommandFnArgIdx, LUA_TFUNCTION);
     const Str key(name);
     if (const auto it = host.commands.find(key);
         it != host.commands.end() && it->second.owner_mod != host.current_mod_id) {
         luaL_error(state, "Command already registered by another mod");
     }
-    const int ref = lua_ref(state, 3);
+    const int ref = lua_ref(state, kCommandFnArgIdx);
     const Str help_text{hraw, hlen};
     auto& rt = host.EnsureModRuntime(host.current_mod_id);
     if (const auto own = std::ranges::find(rt.registered_commands, key, &Host::SavedCommand::name);

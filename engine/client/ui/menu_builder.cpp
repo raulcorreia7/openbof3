@@ -144,7 +144,12 @@ void PageBuilder::Filter(core::Str id, core::Str label, core::Span<const core::S
     const core::i32 max_index = row.max_value;
     row.set = [setter = std::move(set), max_index](core::i32 next) {
         if (!setter) return;
-        const core::i32 wrapped = next < 0 ? max_index : (next > max_index ? 0 : next);
+        core::i32 wrapped = next;
+        if (next < 0) {
+            wrapped = max_index;
+        } else if (next > max_index) {
+            wrapped = 0;
+        }
         setter(wrapped);
     };
     Add(std::move(row));

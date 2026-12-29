@@ -28,7 +28,8 @@ void CheckRoster(Random& rng) {
     constexpr unsigned kVacant = ~0u;
     using Roster = bof3::PartyRoster;
     const auto cap = static_cast<usize>(rng.Range(0, 3) == 0 ? rng.Range(1, 5) : rng.Range(256, 300));
-    std::array<unsigned, kSlots> field{}, battle{};
+    std::array<unsigned, kSlots> field{};
+    std::array<unsigned, kSlots> battle{};
     field.fill(kVacant);
     battle.fill(kVacant);
     for (usize i = 0; i < cap; ++i) field[i] = battle[i] = static_cast<unsigned>(i + 1);
@@ -54,7 +55,8 @@ void CheckRoster(Random& rng) {
 
     const auto pos = static_cast<usize>(rng.Range(0, cap - 1));
     const auto leaving = field[pos];
-    usize selects = 0, moves = 0;
+    usize selects = 0;
+    usize moves = 0;
     const bool removed = orders.Remove(leaving, [&](usize) { ++selects; }, [&](usize) { ++moves; });
     --orders.active;
     Check(removed && selects == cap - 1 - pos && moves == selects &&
@@ -71,7 +73,8 @@ template <std::unsigned_integral T> void CheckInventory(Random& rng) {
     using Result = bof3::InventoryRules::Result;
     constexpr auto kMax = static_cast<u64>(std::numeric_limits<T>::max());
     const auto cap = static_cast<usize>(rng.Range(0, 2) == 0 ? rng.Range(1, 8) : rng.Range(256, 300));
-    std::array<T, kSlots> ids{}, qty{};
+    std::array<T, kSlots> ids{};
+    std::array<T, kSlots> qty{};
     std::array<u64, 16> totals{};
     u64 sum = 0;
     const bof3::InventoryRules rules{};
@@ -89,9 +92,12 @@ template <std::unsigned_integral T> void CheckInventory(Random& rng) {
             const auto lim =
                 rng.Range(0, 1) == 0 ? held + amt : std::min(kMax, held + amt + static_cast<u64>(rng.Range(0, 400)));
             const auto free = std::ranges::find(row.ids, T{0});
-            const auto expected = std::ranges::find(row.ids, id) != row.ids.end()
-                                      ? Result::Applied
-                                      : (free == row.ids.end() ? Result::Rejected : Result::Inserted);
+            Result expected = Result::Inserted;
+            if (std::ranges::find(row.ids, id) != row.ids.end()) {
+                expected = Result::Applied;
+            } else if (free == row.ids.end()) {
+                expected = Result::Rejected;
+            }
             if (expected != Result::Rejected) {
                 totals[id] += amt;
                 sum += amt;

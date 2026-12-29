@@ -199,7 +199,8 @@ TEST_CASE("foundation_io_packages: ordering, problems, ByRequest, optional_depen
     CHECK(PlanPackages({{"b", {}, {}, {"a"}, {}}, {"a", {}, {}, {}, {}}}) ==
           std::vector<PlannedPackage>{{"a", 0}, {"b", 1}});
 
-    const Package pa{"a", {}, {}, {}, {}}, pz{"z", {}, {}, {}, {}};
+    const Package pa{"a", {}, {}, {}, {}};
+    const Package pz{"z", {}, {}, {}, {}};
     CHECK(PlanPackages({pa, pa}) == std::unexpected(PackageProblem{K::DuplicateId, "a", ""}));
     CHECK(PlanPackages({pz, pz, pa, pa}) == std::unexpected(PackageProblem{K::DuplicateId, "a", ""}));
     CHECK(PlanPackages({pa, pa, pz, pz}) == std::unexpected(PackageProblem{K::DuplicateId, "a", ""}));
@@ -268,7 +269,9 @@ TEST_CASE("foundation_io_packages: ordering, problems, ByRequest, optional_depen
 
 TEST_CASE("foundation_io_source: MemorySource, ReadExact, SliceSource, and CompositeSource") {
     const auto b10 = Seq(10u, 0u);
-    const MemorySource borrowed{std::span<const byte>{b10}}, owned{Seq(10u, 0u)}, empty{std::vector<byte>{}};
+    const MemorySource borrowed{std::span<const byte>{b10}};
+    const MemorySource owned{Seq(10u, 0u)};
+    const MemorySource empty{std::vector<byte>{}};
     for (const ByteSource* s : {static_cast<const ByteSource*>(&borrowed), static_cast<const ByteSource*>(&owned)}) {
         std::array<byte, 4> out{};
         CHECK((s->size() == 10u && s->ReadAt(3u, out) == 4u && StartsWith(out, 3u, 4u)));
@@ -292,7 +295,8 @@ TEST_CASE("foundation_io_source: MemorySource, ReadExact, SliceSource, and Compo
     CHECK(ReadExact(ShortSource{8u, 0u, true}, 0u, out4) == std::unexpected(ReadError::SourceFailed));
 
     const MemorySource p16{Seq(16u, 0u)};
-    const SliceSource sl{p16, 4u, 8u}, nested{sl, 2u, 3u};
+    const SliceSource sl{p16, 4u, 8u};
+    const SliceSource nested{sl, 2u, 3u};
     std::array<byte, 6> out6{};
     CHECK((sl.size() == 8u && sl.ReadAt(0u, out6) == 6u && StartsWith(out6, 4u, 6u) && sl.ReadAt(5u, out6) == 3u &&
            StartsWith(out6, 9u, 3u) && sl.ReadAt(8u, out6) == 0u &&
@@ -303,7 +307,10 @@ TEST_CASE("foundation_io_source: MemorySource, ReadExact, SliceSource, and Compo
     CHECK_THROWS_AS((void)SliceSource(p16, std::numeric_limits<u64>::max(), 2u), std::out_of_range);
     CHECK(SliceSource{ShortSource{8u, 2u}, 0u, 8u}.ReadAt(0u, out6) == std::unexpected(ReadError::SourceFailed));
 
-    const MemorySource ca{Seq(3u, 0u)}, cn{std::vector<byte>{}}, cb{Seq(4u, 3u)}, cc{Seq(2u, 7u)};
+    const MemorySource ca{Seq(3u, 0u)};
+    const MemorySource cn{std::vector<byte>{}};
+    const MemorySource cb{Seq(4u, 3u)};
+    const MemorySource cc{Seq(2u, 7u)};
     const CompositeSource joined{{&ca, &cn, &cb, &cn, &cc}};
     CHECK((joined.size() == 9u && joined.ReadAt(0u, buf) == 9u && StartsWith(buf, 0u, 9u) &&
            joined.ReadAt(2u, std::span{buf}.first(2u)) == 2u && StartsWith(buf, 2u, 2u) &&
@@ -314,7 +321,8 @@ TEST_CASE("foundation_io_source: MemorySource, ReadExact, SliceSource, and Compo
            ReadExact(joined, 1u, std::span{buf}.first(7u)).has_value() && StartsWith(buf, 1u, 7u) &&
            SliceSource{joined, 2u, 5u}.ReadAt(0u, buf) == 5u && StartsWith(buf, 2u, 5u) &&
            CompositeSource{{}}.size() == 0u && CompositeSource{{&cn, &cn}}.ReadAt(0u, buf) == 0u));
-    const ShortSource trunc{4u, 1u}, huge{std::numeric_limits<u64>::max(), 0u};
+    const ShortSource trunc{4u, 1u};
+    const ShortSource huge{std::numeric_limits<u64>::max(), 0u};
     const CompositeSource wt{{&ca, &trunc, &cc}};
     CHECK((wt.ReadAt(0u, std::span{buf}.first(3u)) == 3u &&
            wt.ReadAt(2u, std::span{buf}.first(3u)) == std::unexpected(ReadError::SourceFailed)));
@@ -486,8 +494,10 @@ TEST_CASE("foundation_io_vfs: mounts, priorities, conflicts, overlaps, slices, d
 
     // Kind conflicts, barrier, hidden conflict, merged dirs, Overlaps, incremental dir dedup.
     for (const bool file_first : {true, false}) {
-        Vfs c, h;
-        auto f = Mem({{"x", ToBytes("file")}}), d = Mem({{"x/y", ToBytes("child")}, {"w", ToBytes("w")}});
+        Vfs c;
+        Vfs h;
+        auto f = Mem({{"x", ToBytes("file")}});
+        auto d = Mem({{"x/y", ToBytes("child")}, {"w", ToBytes("w")}});
         c.Add(file_first ? f : d, 1);
         c.Add(file_first ? d : f, 1);
         CHECK((c.List("") == std::unexpected(VfsError::Ambiguous) &&
@@ -503,7 +513,11 @@ TEST_CASE("foundation_io_vfs: mounts, priorities, conflicts, overlaps, slices, d
         CHECK(h.List("") == std::unexpected(VfsError::Ambiguous));
     }
     {
-        Vfs fod, dof, bar, mrg, ov;
+        Vfs fod;
+        Vfs dof;
+        Vfs bar;
+        Vfs mrg;
+        Vfs ov;
         fod.Add(Mem({{"x/y", ToBytes("c")}, {"z", ToBytes("z")}}), 0);
         fod.Add(Mem({{"x", ToBytes("f")}}), 1);
         CHECK((ReadAll(fod, "x") == "f" && fod.Open("x/y") == std::unexpected(VfsError::NotFound) &&
@@ -526,15 +540,18 @@ TEST_CASE("foundation_io_vfs: mounts, priorities, conflicts, overlaps, slices, d
             ov.Add(Mem({{"a", ToBytes("1")}, {"b/x", ToBytes("2")}, {"c", ToBytes("3")}, {"only", ToBytes("4")}}), 0);
         const auto m = ov.Add(Mem({{"a", ToBytes("5")}, {"c/y", ToBytes("6")}}), 1);
         ov.Add(Mem({{"b", ToBytes("7")}}), 2);
-        const auto l = ov.Add(Mem({{"t", ToBytes("8")}}), 3), r = ov.Add(Mem({{"t", ToBytes("9")}}), 3);
+        const auto l = ov.Add(Mem({{"t", ToBytes("8")}}), 3);
+        const auto r = ov.Add(Mem({{"t", ToBytes("9")}}), 3);
         CHECK(ov.Overlaps() == std::vector<Vfs::Overlap>{{"a", {m, b}, m},
                                                          {"b/x", {b}, std::unexpected(VfsError::NotFound)},
                                                          {"c", {b}, m},
                                                          {"t", {l, r}, std::unexpected(VfsError::Ambiguous)}});
 
         std::vector<NamedBytes> deep;
+        deep.reserve(100u);
         for (int i = 0; i < 100; ++i) deep.push_back({"deep/a/b/c/file_" + std::to_string(i) + ".txt", ToBytes("ok")});
-        Vfs dv, ev;
+        Vfs dv;
+        Vfs ev;
         dv.Add(Mem(std::move(deep)));
         CHECK((Lists(dv.List(""), {{"deep", true}}) && dv.List("deep/a/b/c")->size() == 100u));
         ev.Add(Mem({{"a-1", ToBytes("1")},
@@ -576,7 +593,8 @@ TEST_CASE("foundation_io_vfs: mounts, priorities, conflicts, overlaps, slices, d
                ReadAll(t, "assets/sprites/bank_b/s0.png") == "CANON" && t.Remove(la) &&
                ReadAll(t, "assets/sprites/bank_a/s0.png") == "CANON"));
 
-        Vfs sm, pr;
+        Vfs sm;
+        Vfs pr;
         sm.Add(*MakeAliasedMount(Mem({{"a.png", ToBytes("C")}, {"b.png", ToBytes("ED")}}),
                                  {{"b.png", "a.png"}, {"c.png", "a.png"}}),
                10);
@@ -638,8 +656,13 @@ TEST_CASE("vfs_assets: off-main-thread 128 MiB streaming, zstd roundtrip/bomb ca
     {
         constexpr u64 kLarge = u64{128} * 1024 * 1024;
         const auto main_tid = std::this_thread::get_id();
-        std::atomic<bool> saw_main_src{false}, saw_main_cb{false}, bad_pat{false}, done{false};
-        std::atomic<u64> chunks{0u}, bytes{0u}, reported{0u};
+        std::atomic<bool> saw_main_src{false};
+        std::atomic<bool> saw_main_cb{false};
+        std::atomic<bool> bad_pat{false};
+        std::atomic<bool> done{false};
+        std::atomic<u64> chunks{0u};
+        std::atomic<u64> bytes{0u};
+        std::atomic<u64> reported{0u};
 
         class LargeSrc final : public ByteSource {
         public:
@@ -703,7 +726,8 @@ TEST_CASE("vfs_assets: off-main-thread 128 MiB streaming, zstd roundtrip/bomb ca
     {
         std::vector<byte> plain(usize{1024} * 1024u);
         for (usize i = 0u; i < plain.size(); ++i) plain[i] = static_cast<byte>(i % 13u);
-        auto c3 = ZstdCompress(plain, 3), cm2 = ZstdCompress(plain, -2);
+        auto c3 = ZstdCompress(plain, 3);
+        auto cm2 = ZstdCompress(plain, -2);
         REQUIRE((c3 && cm2 && c3->size() < plain.size() / 10u));
         CHECK((ZstdDecompress(*c3, plain.size()) == plain && ZstdDecompress(*cm2, plain.size()) == plain &&
                ZstdDecompress(*c3, usize{64} * 1024u) == std::unexpected(ZstdError::OutputTooLarge)));
@@ -800,7 +824,8 @@ TEST_CASE("vfs_assets: off-main-thread 128 MiB streaming, zstd roundtrip/bomb ca
             }
         };
         AsyncVFS avfs{jobs};
-        auto base = std::make_shared<StatOnlyMount>(), mod = std::make_shared<StatOnlyMount>();
+        auto base = std::make_shared<StatOnlyMount>();
+        auto mod = std::make_shared<StatOnlyMount>();
         base->dirs.insert("data");
         base->files["data/shared.dat"] = 1024u;
         base->files["data/base_only.dat"] = 512u;

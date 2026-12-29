@@ -231,8 +231,9 @@ void ReadSelection(lua_State* state, LuauOption& option) {
         }
         lua_pop(state, 1);
     } else if (option.kind != LuauOptionKind::Toggle) {
+        constexpr i32 kDefaultOptionMax = 100;
         option.minimum = OptionNumber(state, "min", 0);
-        option.maximum = OptionNumber(state, "max", 100);
+        option.maximum = OptionNumber(state, "max", kDefaultOptionMax);
         option.step = OptionNumber(state, "step", 1);
     }
     option.initial = OptionNumber(state, "default", option.minimum);

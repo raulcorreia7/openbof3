@@ -82,7 +82,9 @@ bool LoadGame(const sdk::HostServiceTable* s, bool is_reload) {
 
 void UpdatePlay(PlayState& p, const sdk::GameInput& in, float dt) {
     if (p.player_score == kMatchPoints || p.opponent_score == kMatchPoints) return;
-    constexpr float kSx = 1.0f / kAspect, kHalfH = kPaddleH * 0.5f, kRadius = kBallH * 0.5f;
+    constexpr float kSx = 1.0f / kAspect;
+    constexpr float kHalfH = kPaddleH * 0.5f;
+    constexpr float kRadius = kBallH * 0.5f;
     constexpr float kInset = kPaddleW * kSx * 0.5f + kBallH * kSx * 0.5f;
 
     float move = (in.move_y >= -1.0f && in.move_y <= 1.0f) ? in.move_y : 0.0f;
@@ -141,8 +143,10 @@ void RenderExtract(const sdk::HostServiceTable* s, double) {
     if (!st || !s->read_input(s->host, &in) || !in.width || !in.height) return;
     const auto& p = *st;
     const float ratio = kAspect * static_cast<float>(in.height) / static_cast<float>(in.width);
-    const float w = std::min(1.0f, ratio), h = std::min(1.0f, 1.0f / ratio);
-    constexpr sdk::ColorRGBA kGold{1.0f, 0.76f, 0.24f, 1.0f}, kBlue{0.18f, 0.90f, 0.97f, 1.0f};
+    const float w = std::min(1.0f, ratio);
+    const float h = std::min(1.0f, 1.0f / ratio);
+    constexpr sdk::ColorRGBA kGold{1.0f, 0.76f, 0.24f, 1.0f};
+    constexpr sdk::ColorRGBA kBlue{0.18f, 0.90f, 0.97f, 1.0f};
     constexpr sdk::ColorRGBA kLine{0.66f, 0.87f, 0.94f, 0.29f};
     std::array<sdk::Quad2D, 48 + 2 * kMatchPoints> quads;
     usize count = 0;

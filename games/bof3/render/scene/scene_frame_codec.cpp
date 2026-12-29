@@ -374,7 +374,12 @@ struct DecodedBattleFrame {
 [[nodiscard]] bool DecodeBattleStatePayload(ByteSpan payload, DecodedBattleFrame& out) {
     BinaryReader r{payload};
     auto& h = out.header;
-    u8 scr = 0u, ph = 0u, rph = 0u, form = 0u, rpri = 0u, rtgt = 0u;
+    u8 scr = 0u;
+    u8 ph = 0u;
+    u8 rph = 0u;
+    u8 form = 0u;
+    u8 rpri = 0u;
+    u8 rtgt = 0u;
     if (!r.Scalar(h.frame_version) ||
         (h.frame_version != kBattleFrameVersion && h.frame_version != kBattleFrameV2Version &&
          h.frame_version != kBattleFrameLegacyVersion) ||

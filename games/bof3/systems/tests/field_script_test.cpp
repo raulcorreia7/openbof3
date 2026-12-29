@@ -69,7 +69,8 @@ TEST_CASE("DialogueBox: tags, tokens, FacialCue, choices, instant UTF-8 wrap, an
         void OnStart(const DialogueStarted&) const noexcept { ++*s; }
         void OnEnd(const DialogueFinished& e) const noexcept { *c = e.choice; }
     } l{&started, &ended_choice};
-    auto s1 = bus.Connect<DialogueStarted, &L::OnStart>(l), s2 = bus.Connect<DialogueFinished, &L::OnEnd>(l);
+    auto s1 = bus.Connect<DialogueStarted, &L::OnStart>(l);
+    auto s2 = bus.Connect<DialogueFinished, &L::OnEnd>(l);
 
     box.Open({.area_index = 24u,
               .message_index = 1u,
@@ -80,7 +81,8 @@ TEST_CASE("DialogueBox: tags, tokens, FacialCue, choices, instant UTF-8 wrap, an
     bus.Flush();
     CHECK((box.Active() && started == 1u && box.PortraitId() == 4 && box.CurrentMood() == PortraitMood::Happy &&
            box.Speaker() == "Rei"));
-    bool mood = false, syl = false;
+    bool mood = false;
+    bool syl = false;
     for (u32 i = 0u; i < 60u; ++i) {
         const auto c = box.Tick(1.0 / 30.0, 0u, 0u, &bus);
         mood |= c.mood_changed;
@@ -95,7 +97,8 @@ TEST_CASE("DialogueBox: tags, tokens, FacialCue, choices, instant UTF-8 wrap, an
     CHECK((!box.Active() && box.LastChoice() == 1 && ended_choice == 1));
 
     // Instant UTF-8 wrapping + frame-rate independent pause.
-    DialogueBox ubox{}, pbox{};
+    DialogueBox ubox{};
+    DialogueBox pbox{};
     ubox.SetConfig({.max_chars_per_line = 8u, .max_lines_per_page = 3u, .message_speed = 3u});
     ubox.Open({.raw_text = "Café résumé naïve!"});
     (void)ubox.Tick(1.0 / 60.0, 0u, 0u);
@@ -153,10 +156,14 @@ TEST_CASE(
     (void)roster.Find(ryu)->progression.AddEnemySkill(102u);
 
     party::Inventory inv{};
-    const StrID id_herb = ShopController::ItemStackId(0u, 1u), id_vit = ShopController::ItemStackId(0u, 7u),
-                id_anti = ShopController::ItemStackId(0u, 3u), id_ammo = ShopController::ItemStackId(0u, 4u),
-                id_sw1 = ShopController::ItemStackId(1u, 20u), id_sw2 = ShopController::ItemStackId(1u, 21u),
-                id_mail = ShopController::ItemStackId(2u, 22u), id_rod = ShopController::ItemStackId(1u, 77u);
+    const StrID id_herb = ShopController::ItemStackId(0u, 1u);
+    const StrID id_vit = ShopController::ItemStackId(0u, 7u);
+    const StrID id_anti = ShopController::ItemStackId(0u, 3u);
+    const StrID id_ammo = ShopController::ItemStackId(0u, 4u);
+    const StrID id_sw1 = ShopController::ItemStackId(1u, 20u);
+    const StrID id_sw2 = ShopController::ItemStackId(1u, 21u);
+    const StrID id_mail = ShopController::ItemStackId(2u, 22u);
+    const StrID id_rod = ShopController::ItemStackId(1u, 77u);
     party::AddStack(inv, id_herb, 2);
     party::AddStack(inv, id_vit, 1);
     party::AddStack(inv, id_anti, 1);
@@ -443,7 +450,9 @@ TEST_CASE("Script VMs: SetupStreamVM 21 tests, ActorScriptVM ops/labels/fuel, VM
     big[0] = 1u;
     big[1] = 0x40u;
     big[2] = 0x10u;
-    const usize p10 = 4072u, p11 = 4084u, p20 = 4090u;
+    const usize p10 = 4072u;
+    const usize p11 = 4084u;
+    const usize p20 = 4090u;
     big[p10] = 0x0Au;
     big[p10 + 1] = 0x10u;
     big[p10 + 2] = 0xA2u;
@@ -474,9 +483,12 @@ TEST_CASE("Script VMs: SetupStreamVM 21 tests, ActorScriptVM ops/labels/fuel, VM
     ActorScriptState ls{};
     CHECK((ActorScriptVM::Step(op_lbl, ls, bh).ended && bh.vars[0] == 0x77u));
 
-    ActorScriptState ts{}, ps{}, ws{};
+    ActorScriptState ts{};
+    ActorScriptState ps{};
+    ActorScriptState ws{};
     CHECK((ActorScriptVM::Step(std::vector<u8>{0xC8u, 3u, 0u, 0xE5u}, ts, bh).ended && ts.direction == 3u));
-    bool pend = false, wend = false;
+    bool pend = false;
+    bool wend = false;
     for (u32 t = 0; t < ActorScriptState::kMaxTurnSteps + 4u && !pend; ++t)
         pend = ActorScriptVM::Step(std::vector<u8>{0xC8u, 1u, 2u, 0xE5u}, ps, bh).ended;
     for (u32 t = 0; t < ActorScriptState::kMaxVarWaitTicks * 2u + 8u && !wend; ++t)
@@ -484,7 +496,10 @@ TEST_CASE("Script VMs: SetupStreamVM 21 tests, ActorScriptVM ops/labels/fuel, VM
     CHECK((pend && ps.direction == 1u && wend));
 
     // ActorScriptVM + SetupStreamVM hooks.
-    u32 custom_hit = 0u, sup_se = 0u, rec_hit = 0u, br_seen = 0u;
+    u32 custom_hit = 0u;
+    u32 sup_se = 0u;
+    u32 rec_hit = 0u;
+    u32 br_seen = 0u;
     ActorScriptHost hh{};
     hh.hooks.userdata = &custom_hit;
     hh.hooks.on_opcode = [](void* u, Span<const u8> c, u8 op, ActorScriptState& s, ActorScriptHost& h,

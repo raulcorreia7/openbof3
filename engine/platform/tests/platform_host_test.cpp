@@ -85,7 +85,8 @@ TEST_CASE("platform::AudioOutputDevice pulls frames and HeadlessWindowHost lifec
 
 TEST_CASE("platform::FileWatcher Win32 notify parser bounds checks and overflow rescan") {
     std::vector<u8> valid_buf;
-    const std::u16string n1 = u"sub\\a.luau", n2 = u"b.png";
+    const std::u16string n1 = u"sub\\a.luau";
+    const std::u16string n2 = u"b.png";
     const u32 n1_b = static_cast<u32>(n1.size() * sizeof(char16_t));
     const u32 n2_b = static_cast<u32>(n2.size() * sizeof(char16_t));
     AppendNotifyRecord(valid_buf, (12u + n1_b + 3u) & ~3u, 3u, n1_b, n1);
@@ -161,7 +162,8 @@ TEST_CASE("platform::SdlWindowHost lifecycle, synthetic events, resize, refcount
     CHECK(host.NativeWindow() == nullptr);
 
     {
-        platform::SdlWindowHost first, second;
+        platform::SdlWindowHost first;
+        platform::SdlWindowHost second;
         REQUIRE(first.Initialize({}));
         REQUIRE(second.Initialize({}));
         first.Shutdown();

@@ -47,7 +47,8 @@ std::array<u8, kStrSectorBytes> MakeStrVideoSector(u32 frame_num, u16 width, u16
     auto sp = std::as_writable_bytes(std::span<u8>{sec});
     const usize total_blocks = ((usize{width} + 15u) / 16u) * ((usize{height} + 15u) / 16u) * 6u;
     std::vector<u16> words;
-    u32 bb = 0u, bc = 0u;
+    u32 bb = 0u;
+    u32 bc = 0u;
     auto push = [&](u32 v, u32 n) {
         bb = (bb << n) | (v & ((1u << n) - 1u));
         bc += n;
@@ -91,14 +92,20 @@ void CheckVoiceExact(const VoiceDebugState& a, const VoiceDebugState& b) {
 } // namespace
 
 TEST_CASE("bof3::audio ADPCM clamping, Reverb FIR/presets 0-LSB parity, EON routing, and MIDI pitch LUT") {
-    auto inv = MakePulseBlock(0x7Fu, 0u), clmp = MakePulseBlock(0x09u, 0u);
-    i16 p1a = 1234, p2a = -567, p1b = 1234, p2b = -567;
-    std::array<i16, kAdpcmBlockSamples> oa{}, ob{};
+    auto inv = MakePulseBlock(0x7Fu, 0u);
+    auto clmp = MakePulseBlock(0x09u, 0u);
+    i16 p1a = 1234;
+    i16 p2a = -567;
+    i16 p1b = 1234;
+    i16 p2b = -567;
+    std::array<i16, kAdpcmBlockSamples> oa{};
+    std::array<i16, kAdpcmBlockSamples> ob{};
     DecodeAdpcmBlock(inv.data(), p1a, p2a, oa.data());
     DecodeAdpcmBlock(clmp.data(), p1b, p2b, ob.data());
     CHECK((p1a == p1b && p2a == p2b && oa == ob));
     auto val = MakePulseBlock(0x22u, 0u);
-    i16 h1 = 0, h2 = 0;
+    i16 h1 = 0;
+    i16 h2 = 0;
     DecodeAdpcmBlock(val.data(), h1, h2, oa.data());
     CHECK(std::ranges::any_of(oa, [](i16 s) { return s != 0; }));
 
@@ -111,18 +118,23 @@ TEST_CASE("bof3::audio ADPCM clamping, Reverb FIR/presets 0-LSB parity, EON rout
     vec.fill(-32000);
     CHECK(ReverbFirDot20Simd(vec.data()) == ReverbFirDot20Scalar(vec.data()));
 
-    std::vector<i16> in_l(kTestReverbFrames), in_r(kTestReverbFrames);
+    std::vector<i16> in_l(kTestReverbFrames);
+    std::vector<i16> in_r(kTestReverbFrames);
     for (usize i = 0u; i < kTestReverbFrames; ++i) {
         in_l[i] = static_cast<i16>(std::sin(static_cast<f64>(i) * 0.13) * 16000.0);
         in_r[i] = static_cast<i16>(std::cos(static_cast<f64>(i) * 0.169) * 14000.0);
     }
     for (usize p = 0u; p < kReverbPresetCount; ++p) {
-        SPUSynth ref, prod;
+        SPUSynth ref;
+        SPUSynth prod;
         ref.SetReverbPreset(static_cast<ReverbPreset>(p));
         prod.SetReverbPreset(static_cast<ReverbPreset>(p));
         ref.SetReverbMasterEnable(true);
         prod.SetReverbMasterEnable(true);
-        std::vector<i32> rl(kTestReverbFrames), rr(kTestReverbFrames), pl(kTestReverbFrames), pr(kTestReverbFrames);
+        std::vector<i32> rl(kTestReverbFrames);
+        std::vector<i32> rr(kTestReverbFrames);
+        std::vector<i32> pl(kTestReverbFrames);
+        std::vector<i32> pr(kTestReverbFrames);
         ref.ProcessHardwareReverbBlockReference(in_l.data(), in_r.data(), rl.data(), rr.data(),
                                                 static_cast<u32>(kTestReverbFrames));
         prod.ProcessHardwareReverbBlock(in_l.data(), in_r.data(), pl.data(), pr.data(),
@@ -169,30 +181,47 @@ TEST_CASE("bof3::audio ADPCM clamping, Reverb FIR/presets 0-LSB parity, EON rout
 
 TEST_CASE("bof3::audio SPU SIMD micro-kernels and two-stage shift parity") {
     std::vector<i16> pcm(1200u);
-    for (usize i = 0u; i < pcm.size(); ++i)
-        pcm[i] =
-            (i % 19u == 0u)
-                ? -32768
-                : ((i % 17u == 0u) ? 32767 : static_cast<i16>(static_cast<i32>((i * 4517u + 131u) & 0xFFFFu) - 32768));
+    for (usize i = 0u; i < pcm.size(); ++i) {
+        if (i % 19u == 0u) {
+            pcm[i] = -32768;
+        } else if (i % 17u == 0u) {
+            pcm[i] = 32767;
+        } else {
+            pcm[i] = static_cast<i16>(static_cast<i32>((i * 4517u + 131u) & 0xFFFFu) - 32768);
+        }
+    }
     std::vector<i16> env(257u);
     for (usize i = 0u; i < env.size(); ++i) env[i] = static_cast<i16>((i * 127u) & 0x7FFFu);
 
     for (u32 frames : {1u, 3u, 4u, 7u, 8u, 15u, 64u, 255u, 256u}) {
         for (bool eon : {false, true}) {
-            std::vector<i32> sdl(frames, 123), sdr(frames, -456), srl(frames, 78), srr(frames, -90);
-            auto vdl = sdl, vdr = sdr, vrl = srl, vrr = srr;
+            std::vector<i32> sdl(frames, 123);
+            std::vector<i32> sdr(frames, -456);
+            std::vector<i32> srl(frames, 78);
+            std::vector<i32> srr(frames, -90);
+            auto vdl = sdl;
+            auto vdr = sdr;
+            auto vrl = srl;
+            auto vrr = srr;
             const SpuVoiceMixBlockParams p{pcm.data(), env.data(), 0x13700u, 0x15A30u, frames, 0x3A21, -0x2F10, eon};
             SpuMixVoiceBlockScalar(p, sdl.data(), sdr.data(), srl.data(), srr.data());
             SpuMixVoiceBlockSimd(p, vdl.data(), vdr.data(), vrl.data(), vrr.data());
             CHECK((vdl == sdl && vdr == sdr && vrl == srl && vrr == srr));
 
-            std::vector<i16> scl(frames), scr(frames), vcl(frames), vcr(frames), sdry(frames * 2u), vdry(frames * 2u),
-                swet(frames * 2u), vwet(frames * 2u);
+            std::vector<i16> scl(frames);
+            std::vector<i16> scr(frames);
+            std::vector<i16> vcl(frames);
+            std::vector<i16> vcr(frames);
+            std::vector<i16> sdry(frames * 2u);
+            std::vector<i16> vdry(frames * 2u);
+            std::vector<i16> swet(frames * 2u);
+            std::vector<i16> vwet(frames * 2u);
             const i32 sor = SpuClampReverbInputScalar(srl.data(), srr.data(), scl.data(), scr.data(), frames);
             const i32 vor = SpuClampReverbInputSimd(vrl.data(), vrr.data(), vcl.data(), vcr.data(), frames);
             SpuFinalizeDryChunkScalar(sdl.data(), sdr.data(), sdry.data(), frames, 0x3FFF, -0x3800);
             SpuFinalizeDryChunkSimd(vdl.data(), vdr.data(), vdry.data(), frames, 0x3FFF, -0x3800);
-            std::vector<i32> rol(frames), ror(frames);
+            std::vector<i32> rol(frames);
+            std::vector<i32> ror(frames);
             for (u32 k = 0u; k < frames; ++k) {
                 rol[k] = pcm[k];
                 ror[k] = pcm[k + 13u];
@@ -201,7 +230,8 @@ TEST_CASE("bof3::audio SPU SIMD micro-kernels and two-stage shift parity") {
                                                      frames, 0x2800, -0x2400, 0x3FFF, 0x3A00);
             const i32 vw = SpuFinalizeWetChunkSimd(vdl.data(), vdr.data(), rol.data(), ror.data(), vwet.data(), frames,
                                                    0x2800, -0x2400, 0x3FFF, 0x3A00);
-            std::vector<f32> sf(frames * 2u), vf(frames * 2u);
+            std::vector<f32> sf(frames * 2u);
+            std::vector<f32> vf(frames * 2u);
             SpuConvertI16ToF32Scalar(swet.data(), sf.data(), frames * 2u);
             SpuConvertI16ToF32Simd(vwet.data(), vf.data(), frames * 2u);
             CHECK(((sor != 0) == (vor != 0) && vcl == scl && vcr == scr && vdry == sdry && (sw != 0) == (vw != 0) &&
@@ -218,7 +248,14 @@ TEST_CASE("bof3::audio SPU SIMD micro-kernels and two-stage shift parity") {
                              (static_cast<i32>(GaussInterpolate(0u, 8192, 8192, 8192, 8192)) * 16384) >> 15)) *
                          8192) >>
                         14;
-    std::array<i32, 8> sdl{}, sdr{}, srl{}, srr{}, vdl{}, vdr{}, vrl{}, vrr{};
+    std::array<i32, 8> sdl{};
+    std::array<i32, 8> sdr{};
+    std::array<i32, 8> srl{};
+    std::array<i32, 8> srr{};
+    std::array<i32, 8> vdl{};
+    std::array<i32, 8> vdr{};
+    std::array<i32, 8> vrl{};
+    std::array<i32, 8> vrr{};
     const SpuVoiceMixBlockParams p2{p8.data(), e8.data(), 0u, 0u, 8u, 8192, 8192, true};
     SpuMixVoiceBlockScalar(p2, sdl.data(), sdr.data(), srl.data(), srr.data());
     SpuMixVoiceBlockSimd(p2, vdl.data(), vdr.data(), vrl.data(), vrr.data());
@@ -255,12 +292,17 @@ TEST_CASE("bof3::audio SEP sequencer, XA ring, StrStreamPlayer, STRMovie, >512Ki
            std::ranges::any_of(out48k, [](f32 s) { return std::abs(s) > 1e-4f; }) && spu.QueuedXaSectors() == 0u));
 
     // StrStreamPlayer (memory + ByteSource) and STRMovie (IMovieSource).
-    const auto v1 = MakeStrVideoSector(1u, 32u, 32u), a1 = MakeXaAudioSector(), v2 = MakeStrVideoSector(2u, 32u, 32u),
-               a2 = MakeXaAudioSector();
+    const auto v1 = MakeStrVideoSector(1u, 32u, 32u);
+    const auto a1 = MakeXaAudioSector();
+    const auto v2 = MakeStrVideoSector(2u, 32u, 32u);
+    const auto a2 = MakeXaAudioSector();
     std::vector<u8> stream;
     for (const auto* sec : {&v1, &a1, &v2, &a2}) stream.insert(stream.end(), sec->begin(), sec->end());
-    SPUSynth s1, s2, s3;
-    StrStreamPlayer p1, p2;
+    SPUSynth s1;
+    SPUSynth s2;
+    SPUSynth s3;
+    StrStreamPlayer p1;
+    StrStreamPlayer p2;
     p1.OpenMemoryView(std::as_bytes(std::span<const u8>{stream}), &s1);
     CHECK((p1.IsOpen() && p1.DecodeNextFrame() && p1.SectorsRead() == 1u && p1.CurrentFrame().rgba.size() == 4096u));
     CHECK((p1.DecodeNextFrame() && p1.DemuxedAudioSectors() == 1u && !p1.DecodeNextFrame() && p1.HasEnded() &&
@@ -313,7 +355,8 @@ TEST_CASE("bof3::audio SPUSynth 48kHz parity, voice boundaries, chunk-boundary S
         idle.AsSynthNode().render_fn(idle.AsSynthNode().userdata, out.data(), 512u, 2u, kHostRate48k);
         CHECK(std::ranges::all_of(out, [](f32 s) { return s == 0.0f; }));
     }
-    SPUSynth ref48, cb48;
+    SPUSynth ref48;
+    SPUSynth cb48;
     for (SPUSynth* s : {&ref48, &cb48}) {
         s->UploadRam(kSampleRamAddr, blk_span);
         s->SetMainVolume(kFullVol, kFullVol);
@@ -332,7 +375,8 @@ TEST_CASE("bof3::audio SPUSynth 48kHz parity, voice boundaries, chunk-boundary S
     const auto n48 = cb48.AsSynthNode();
     const f64 step = static_cast<f64>(kSpuSampleRateHz) / static_cast<f64>(kHostRate48k);
     f64 pos = 0.0;
-    std::array<i16, 2> prev{}, curr{};
+    std::array<i16, 2> prev{};
+    std::array<i16, 2> curr{};
     ref48.RenderStereoI16(prev.data(), 1u);
     ref48.RenderStereoI16(curr.data(), 1u);
     f32 max_d = 0.0f;
@@ -358,11 +402,18 @@ TEST_CASE("bof3::audio SPUSynth 48kHz parity, voice boundaries, chunk-boundary S
     std::array<u8, kAdpcmBlockBytes * 3u> lp{};
     for (usize b = 0u; b < 4u; ++b)
         std::memcpy(os.data() + b * 16u, MakePulseBlock(static_cast<u8>(0x11u + b), b == 3u ? 1u : 0u).data(), 16u);
-    for (usize b = 0u; b < 3u; ++b)
-        std::memcpy(lp.data() + b * 16u,
-                    MakePulseBlock(static_cast<u8>(0x21u + b), b == 0u ? 4u : (b == 2u ? 3u : 0u)).data(), 16u);
+    for (usize b = 0u; b < 3u; ++b) {
+        u8 flags = 0u;
+        if (b == 0u) {
+            flags = 4u;
+        } else if (b == 2u) {
+            flags = 3u;
+        }
+        std::memcpy(lp.data() + b * 16u, MakePulseBlock(static_cast<u8>(0x21u + b), flags).data(), 16u);
+    }
     auto verify_v = [&](ByteSpan sb, u16 pitch, u16 a1, u16 a2, bool ko) {
-        SPUSynth r, a;
+        SPUSynth r;
+        SPUSynth a;
         r.UploadRam(kSampleRamAddr, sb);
         a.UploadRam(kSampleRamAddr, sb);
         r.SetMainVolume(kFullVol, kFullVol);
@@ -382,7 +433,8 @@ TEST_CASE("bof3::audio SPUSynth 48kHz parity, voice boundaries, chunk-boundary S
                 r.KeyOff(0u);
                 a.KeyOff(0u);
             }
-            std::vector<i16> rp(kSeq[i] * 2u), ap(kSeq[i] * 2u);
+            std::vector<i16> rp(kSeq[i] * 2u);
+            std::vector<i16> ap(kSeq[i] * 2u);
             r.RenderStereoI16Reference(rp.data(), kSeq[i]);
             a.RenderStereoI16(ap.data(), kSeq[i]);
             CHECK(ap == rp);
@@ -407,7 +459,8 @@ TEST_CASE("bof3::audio SPUSynth 48kHz parity, voice boundaries, chunk-boundary S
     const auto mscore =
         std::to_array<u8>({1,  0x90, 60, 110,  2,    0x91, 67, 100,  3,    0xB0, 7,    80, 1, 0x80, 60,   0,    2, 0x90,
                            72, 127,  1,  0xFF, 0x51, 3,    4,  0x93, 0xE0, 2,    0x81, 67, 0, 2,    0xFF, 0x2F, 0});
-    SPUSynth rsep, psep;
+    SPUSynth rsep;
+    SPUSynth psep;
     for (SPUSynth* s : {&rsep, &psep}) {
         s->UploadRam(kSampleRamAddr, blk_span);
         s->SetMainVolume(kFullVol, kFullVol);
@@ -418,7 +471,8 @@ TEST_CASE("bof3::audio SPUSynth 48kHz parity, voice boundaries, chunk-boundary S
         s->StartSequencer(false);
     }
     for (u32 fr : {33u, 512u, 777u, 600u}) {
-        std::vector<i16> rp(fr * 2u), pp(fr * 2u);
+        std::vector<i16> rp(fr * 2u);
+        std::vector<i16> pp(fr * 2u);
         rsep.RenderStereoI16Reference(rp.data(), fr);
         psep.RenderStereoI16(pp.data(), fr);
         CHECK(pp == rp);

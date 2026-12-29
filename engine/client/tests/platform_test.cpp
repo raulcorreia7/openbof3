@@ -130,7 +130,8 @@ TEST_CASE("platform: file watchers classify, debounce, track multi-roots, and ha
         fixtures::WriteTextFile(root / "hero.png", "PNGDATA");
         const auto ch = w->PollChanges();
         REQUIRE(ch.size() == 2u);
-        bool saw_script = false, saw_tex = false;
+        bool saw_script = false;
+        bool saw_tex = false;
         for (const auto& ev : ch) {
             saw_script |= (ev.path == "scripts/control.luau" && ev.kind == io::WatchAssetKind::Script && !ev.removed);
             saw_tex |= (ev.path == "hero.png" && ev.kind == io::WatchAssetKind::Texture && !ev.removed);
@@ -153,13 +154,15 @@ TEST_CASE("platform: file watchers classify, debounce, track multi-roots, and ha
     // Multi-root full-path PollFileWatcher + relative factory isolation.
     {
         fixtures::TemporaryDirectory tmp;
-        const fs::path a = tmp.Path() / "a", b = tmp.Path() / "b";
+        const fs::path a = tmp.Path() / "a";
+        const fs::path b = tmp.Path() / "b";
         fixtures::WriteTextFile(a / "scripts/shared.luau", "return 1\n");
         fixtures::WriteTextFile(b / "scripts/shared.luau", "return 1\n");
 
         PollFileWatcher full;
         REQUIRE((full.WatchDirectory(a.string()) && full.WatchDirectory(b.string()) && full.PollChanges().empty()));
-        const Str pa = (a / "scripts/shared.luau").string(), pb = (b / "scripts/shared.luau").string();
+        const Str pa = (a / "scripts/shared.luau").string();
+        const Str pb = (b / "scripts/shared.luau").string();
 
         fixtures::WriteTextFile(b / "scripts/shared.luau", "return 22\n");
         const auto single = full.PollChanges();
@@ -192,8 +195,10 @@ TEST_CASE("platform: file watchers classify, debounce, track multi-roots, and ha
         fixtures::TemporaryDirectory tmp;
         constexpr StrView kUtf8 = "\xE6\xB8\xAC\xE8\xA9\xA6";
         const fs::path root = tmp.Path() / core::PathFromUtf8("utf8_" + Str{kUtf8});
-        const Str s_rel = "scripts/control_" + Str{kUtf8} + ".luau", n_rel = "note_" + Str{kUtf8} + ".toml";
-        const fs::path script = root / core::PathFromUtf8(s_rel), note = root / core::PathFromUtf8(n_rel);
+        const Str s_rel = "scripts/control_" + Str{kUtf8} + ".luau";
+        const Str n_rel = "note_" + Str{kUtf8} + ".toml";
+        const fs::path script = root / core::PathFromUtf8(s_rel);
+        const fs::path note = root / core::PathFromUtf8(n_rel);
         fixtures::WriteTextFile(script, "return 1\n");
 
         auto w = MakePollingFileWatcher(0u);
@@ -205,7 +210,8 @@ TEST_CASE("platform: file watchers classify, debounce, track multi-roots, and ha
         fixtures::WriteTextFile(note, "value = 1\n");
         const auto ch = w->PollChanges();
         REQUIRE(ch.size() == 2u);
-        bool saw_s = false, saw_n = false;
+        bool saw_s = false;
+        bool saw_n = false;
         for (const auto& ev : ch) {
             saw_s |= (ev.path == s_rel && ev.kind == io::WatchAssetKind::Script && !ev.removed);
             saw_n |= (ev.path == n_rel && ev.kind == io::WatchAssetKind::Data && !ev.removed);

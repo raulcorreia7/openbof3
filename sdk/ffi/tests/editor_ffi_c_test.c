@@ -12,7 +12,8 @@ static float AbsF(float v) {
 typedef engine_editor_status_t (*TextQueryFn)(const engine_editor_session_t*, char*, size_t, size_t*);
 
 static char* AllocQuery(const engine_editor_session_t* s, TextQueryFn fn, size_t min_size) {
-    size_t need = 0U, written = 0U;
+    size_t need = 0U;
+    size_t written = 0U;
     if (fn(s, NULL, 0U, &need) != ENGINE_EDITOR_OK || need <= min_size) return NULL;
     char* buf = (char*)malloc(need);
     if (!buf) return NULL;
@@ -142,7 +143,8 @@ static int TestStandaloneAndAttachedWithGame(const char* module_path, const char
           tl.play_state == (uint32_t)ENGINE_EDITOR_PLAY_RUNNING && tl.current_tick == 5U && tl.oldest_tick == 0U &&
           tl.latest_tick == 5U && tl.snapshot_count == 6U);
 
-    char domain_buf[512], reply[128];
+    char domain_buf[512];
+    char reply[128];
     size_t written = 0U;
     CHECK(engine_editor_query_domain_json(standalone, "state", domain_buf, sizeof(domain_buf), &written) ==
               ENGINE_EDITOR_OK &&
@@ -187,7 +189,8 @@ static int TestStandaloneAndAttachedWithGame(const char* module_path, const char
     const char* ov = "live_vfs_override_payload_v2";
     CHECK_EQ(engine_editor_vfs_put_override(attached, "data/live.txt", (const uint8_t*)ov, strlen(ov)),
              ENGINE_EDITOR_OK);
-    size_t vfs_len = 0U, list_need = 0U;
+    size_t vfs_len = 0U;
+    size_t list_need = 0U;
     uint8_t vfs_buf[64];
     CHECK(engine_editor_vfs_read(attached, "data/live.txt", NULL, 0U, &vfs_len) == ENGINE_EDITOR_OK &&
           vfs_len == strlen(ov));
@@ -233,7 +236,8 @@ static int TestStandaloneAndAttachedWithGame(const char* module_path, const char
               ENGINE_EDITOR_OK &&
           strstr(reply, "external.tc"));
 
-    engine_editor_camera_t cam = {0}, host_cam = {0};
+    engine_editor_camera_t cam = {0};
+    engine_editor_camera_t host_cam = {0};
     cam.struct_size = host_cam.struct_size = (uint32_t)sizeof(cam);
     CHECK(engine_editor_get_camera(attached, &cam) == ENGINE_EDITOR_OK && cam.active == 1U &&
           AbsF(cam.distance - 6.0f) < 0.01f);
@@ -269,7 +273,9 @@ int main(int argc, char** argv) {
     if (!pack_path) pack_path = EDITOR_FFI_TEST_PACK_PATH;
 #endif
     if (!module_path || !pack_path) {
-        (void)fprintf(stderr, "Usage: %s <game_module_path> <pack_path>\n", argv[0]);
+        (void)fputs("Usage: ", stderr);
+        (void)fputs(argv[0], stderr);
+        (void)fputs(" <game_module_path> <pack_path>\n", stderr);
         return 2;
     }
     if (TestStandaloneAndAttachedWithGame(module_path, pack_path) != 0) return 1;

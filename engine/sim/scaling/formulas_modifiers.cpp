@@ -404,12 +404,14 @@ ScalingPlan ScalingSystem::BuildHealPlan(const HealScaleRequest& req, bool resto
 }
 
 ScalingPlan ScalingSystem::BuildItemPlan(const ItemScaleRequest& req, bool absorbed_element) noexcept {
-    const OutcomeKind outcome =
-        absorbed_element
-            ? OutcomeKind::AbsorbedElement
-            : (req.kind == ItemEffectKind::HealHp
-                   ? OutcomeKind::Heal
-                   : (req.kind == ItemEffectKind::RestoreAp ? OutcomeKind::RestoreAp : OutcomeKind::Damage));
+    OutcomeKind outcome = OutcomeKind::Damage;
+    if (absorbed_element) {
+        outcome = OutcomeKind::AbsorbedElement;
+    } else if (req.kind == ItemEffectKind::HealHp) {
+        outcome = OutcomeKind::Heal;
+    } else if (req.kind == ItemEffectKind::RestoreAp) {
+        outcome = OutcomeKind::RestoreAp;
+    }
     ScalingPlan plan{
         .base_value = req.value,
         .outcome = outcome,
@@ -423,9 +425,12 @@ ScalingPlan ScalingSystem::BuildItemPlan(const ItemScaleRequest& req, bool absor
 }
 
 ScalingPlan ScalingSystem::BuildRewardPlan(const RewardScaleRequest& req) noexcept {
-    const core::i64 ceiling = req.kind == RewardKind::EnemyExp
-                                  ? kEnemyExpCap
-                                  : (req.kind == RewardKind::EnemyCurrency ? kEnemyCurrencyCap : req.ceiling);
+    core::i64 ceiling = req.ceiling;
+    if (req.kind == RewardKind::EnemyExp) {
+        ceiling = kEnemyExpCap;
+    } else if (req.kind == RewardKind::EnemyCurrency) {
+        ceiling = kEnemyCurrencyCap;
+    }
     ScalingPlan plan{
         .base_value = req.value,
         .outcome = OutcomeKind::Reward,

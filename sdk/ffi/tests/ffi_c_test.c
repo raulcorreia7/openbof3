@@ -11,8 +11,13 @@
 
 static uint8_t* ReadAll(const char* dir, const char* name, size_t* out_len) {
     char path[1024];
-    int n = snprintf(path, sizeof(path), "%s/%s", dir, name);
-    if (n <= 0 || (size_t)n >= sizeof(path)) return NULL;
+    const size_t dir_len = strlen(dir);
+    const size_t name_len = strlen(name);
+    if (dir_len == 0U || name_len == 0U || dir_len + 1U + name_len >= sizeof(path)) return NULL;
+    for (size_t i = 0U; i < dir_len; ++i) path[i] = dir[i];
+    path[dir_len] = '/';
+    for (size_t i = 0U; i < name_len; ++i) path[dir_len + 1U + i] = name[i];
+    path[dir_len + 1U + name_len] = '\0';
     FILE* f = fopen(path, "rb");
     if (!f) return NULL;
     long sz = (fseek(f, 0, SEEK_END) == 0) ? ftell(f) : -1;
@@ -47,6 +52,9 @@ static void PutU32(uint8_t* d, uint32_t v) {
     PutU16(d, (uint16_t)v);
     PutU16(d + 2, (uint16_t)(v >> 16U));
 }
+static void PutBytes(uint8_t* d, const char* s, size_t len) {
+    for (size_t i = 0U; i < len; ++i) d[i] = (uint8_t)s[i];
+}
 
 static size_t WriteTimBlock(uint8_t* d, uint16_t w, uint16_t h, const uint16_t* words) {
     size_t n = (size_t)w * (size_t)h;
@@ -80,7 +88,8 @@ static int TestAbiAndMemcardRoundtrip(void) {
     CHECK_FAIL(card && payload && read_back);
     CHECK_FAIL_EQ(openbof_memcard_format_blank(card, OPENBOF_MEMCARD_SIZE), OPENBOF_STATUS_OK);
 
-    uint8_t valid = 0, csum = 0;
+    uint8_t valid = 0;
+    uint8_t csum = 0;
     CHECK_FAIL(openbof_memcard_validate(card, OPENBOF_MEMCARD_SIZE, &valid) == OPENBOF_STATUS_OK && valid == 1);
     CHECK_FAIL(openbof_memcard_frame_checksum(card, OPENBOF_MEMCARD_FRAME_SIZE, &csum) == OPENBOF_STATUS_OK &&
                csum == 14);
@@ -122,11 +131,10 @@ fail:
 }
 
 static int TestSyntheticEmiExtract(void) {
-    uint8_t emi[4096];
-    memset(emi, 0, sizeof(emi));
+    uint8_t emi[4096] = {0};
     PutU32(emi, 2);
     PutU32(emi + 4, 0);
-    memcpy(emi + 8, "MATH_TBL", 8);
+    PutBytes(emi + 8, "MATH_TBL", 8U);
     PutU32(emi + 16, 16);
     PutU32(emi + 20, UINT32_C(0x80010000));
     PutU32(emi + 32, 0);
@@ -159,8 +167,10 @@ static int TestSyntheticTim(void) {
     clut[18] = 0x8004;
     clut[19] = 0x0001;
     const uint16_t img4[1] = {0x3210};
-    uint8_t tim[128], rgba[16];
-    uint32_t w = 0, h = 0;
+    uint8_t tim[128];
+    uint8_t rgba[16];
+    uint32_t w = 0;
+    uint32_t h = 0;
 
     /* 4bpp CLUT rows 0/1, sizing, and missing CLUT error. */
     size_t len = BuildTim(tim, 8U, clut, 16, 2, img4, 1, 1);
@@ -179,7 +189,9 @@ static int TestSyntheticTim(void) {
     CHECK_EQ(openbof_tim_decode_rgba8(tim, len, 0, rgba, sizeof(rgba), &w, &h), OPENBOF_STATUS_OUT_OF_RANGE);
 
     /* 8bpp valid + OOB CLUT index. */
-    const uint16_t clut8[4] = {0x0000, 0x001F, 0x83E0, 0x7C00}, img8_ok[1] = {0x0201}, img8_bad[1] = {0x0501};
+    const uint16_t clut8[4] = {0x0000, 0x001F, 0x83E0, 0x7C00};
+    const uint16_t img8_ok[1] = {0x0201};
+    const uint16_t img8_bad[1] = {0x0501};
     const uint8_t exp8[8] = {0xFF, 0, 0, 0xFF, 0, 0xFF, 0, 0x80};
     len = BuildTim(tim, 9U, clut8, 4, 1, img8_ok, 1, 1);
     CHECK(openbof_tim_decode_rgba8(tim, len, 0, rgba, sizeof(rgba), &w, &h) == OPENBOF_STATUS_OK && w == 2 && h == 1 &&
@@ -194,7 +206,8 @@ static int TestSyntheticTim(void) {
     CHECK(openbof_tim_decode_rgba8(tim, len, 0, rgba, sizeof(rgba), &w, &h) == OPENBOF_STATUS_OK && w == 4 && h == 1 &&
           memcmp(rgba, exp15, 16) == 0);
 
-    const uint16_t img24[3] = {0x2211, 0xAA33, 0xCCBB}, img24_bad[2] = {0, 0};
+    const uint16_t img24[3] = {0x2211, 0xAA33, 0xCCBB};
+    const uint16_t img24_bad[2] = {0, 0};
     const uint8_t exp24[8] = {0x11, 0x22, 0x33, 0xFF, 0xAA, 0xBB, 0xCC, 0xFF};
     len = BuildTim(tim, 3U, NULL, 0, 0, img24, 3, 1);
     CHECK(openbof_tim_decode_rgba8(tim, len, 0, rgba, sizeof(rgba), &w, &h) == OPENBOF_STATUS_OK && w == 2 && h == 1 &&
@@ -205,8 +218,9 @@ static int TestSyntheticTim(void) {
 }
 
 static int TestSyntheticVabDecode(void) {
-    uint8_t vh[2592] = {0}, vb[48] = {0};
-    memcpy(vh, "pBAV", 4);
+    uint8_t vh[2592] = {0};
+    uint8_t vb[48] = {0};
+    PutBytes(vh, "pBAV", 4U);
     PutU32(vh + 4, 7);
     PutU32(vh + 12, (uint32_t)(sizeof(vh) + sizeof(vb)));
     PutU16(vh + 22, 2);
@@ -250,10 +264,18 @@ static int TestSyntheticVabDecode(void) {
 
 static int TestGoldenFixtures(const char* dir) {
     int rc = 1;
-    size_t len = 0, tim_len = 0, vh_len = 0, vb_len = 0;
-    uint8_t *blank = ReadAll(dir, "memcard_blank.mcr", &len), *one_slot = NULL, *emi = NULL, *tim = NULL, *vh = NULL,
-            *vb = NULL;
-    uint8_t valid = 0, csum = 0;
+    size_t len = 0;
+    size_t tim_len = 0;
+    size_t vh_len = 0;
+    size_t vb_len = 0;
+    uint8_t* blank = ReadAll(dir, "memcard_blank.mcr", &len);
+    uint8_t* one_slot = NULL;
+    uint8_t* emi = NULL;
+    uint8_t* tim = NULL;
+    uint8_t* vh = NULL;
+    uint8_t* vb = NULL;
+    uint8_t valid = 0;
+    uint8_t csum = 0;
     openbof_memcard_slot_info_t slot_info;
 
     /* Memcard goldens. */
@@ -273,7 +295,8 @@ static int TestGoldenFixtures(const char* dir) {
     tim = ReadAll(dir, "synthetic.tim", &tim_len);
     CHECK_FAIL(emi && len == 6144 && tim && tim_len == 192);
     openbof_emi_info_t ei;
-    openbof_emi_entry_info_t e0, e1;
+    openbof_emi_entry_info_t e0;
+    openbof_emi_entry_info_t e1;
     CHECK_FAIL(openbof_emi_inspect(emi, len, &ei) == OPENBOF_STATUS_OK && ei.version == 0 && ei.entry_count == 2 &&
                ei.sector_size == 2048 && strcmp(ei.magic, "MATH_TBL") == 0);
     CHECK_FAIL(openbof_emi_entry_info(emi, len, 0, &e0) == OPENBOF_STATUS_OK && e0.size == 192 &&
@@ -296,7 +319,8 @@ static int TestGoldenFixtures(const char* dir) {
                   OPENBOF_STATUS_OUT_OF_RANGE);
 
     openbof_tim_info_t ti;
-    uint32_t w = 0, h = 0;
+    uint32_t w = 0;
+    uint32_t h = 0;
     uint8_t rgba[16 * 16 * 4];
     CHECK_FAIL(openbof_tim_inspect(tim, tim_len, &ti) == OPENBOF_STATUS_OK && ti.mode == OPENBOF_TIM_MODE_INDEXED4 &&
                ti.flags == 8 && ti.has_clut == 1 && ti.clut_width_words == 16 && ti.clut_height == 1 &&

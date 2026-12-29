@@ -216,8 +216,13 @@ void SceneHost::RenderFishingScene(const sdk::HostServiceTable* services, const 
     constexpr sdk::ColorRGBA kTensionGaugeColor{0.95f, 0.45f, 0.22f, 1.0f};
     constexpr ui::ChromeRect kAnglerRect{24.0f, 140.0f, 44.0f, 56.0f};
     constexpr ui::ChromeRect kLureRect{150.0f, 168.0f, 20.0f, 20.0f};
-    constexpr usize kMaxFishIcons = 4u, kFishSpriteStride = 4u;
-    constexpr f32 kFishStartX = 196.0f, kFishStepX = 26.0f, kFishY = 164.0f, kFishW = 24.0f, kFishH = 16.0f;
+    constexpr usize kMaxFishIcons = 4u;
+    constexpr usize kFishSpriteStride = 4u;
+    constexpr f32 kFishStartX = 196.0f;
+    constexpr f32 kFishStepX = 26.0f;
+    constexpr f32 kFishY = 164.0f;
+    constexpr f32 kFishW = 24.0f;
+    constexpr f32 kFishH = 16.0f;
     if (phase == field::FishingPhase::HookedReel || tension > 0.0f) {
         ui::RetailUiPresenter::DrawGauge(m_render_subhost->scratch.ui_batch, canvas, kTensionGaugeRect, tension,
                                          kTensionGaugeColor, ui::kDefaultGaugeLayer);
@@ -238,8 +243,13 @@ void SceneHost::RenderFishingScene(const sdk::HostServiceTable* services, const 
 }
 
 void SceneHost::RenderFairyVillageScene(const sdk::HostServiceTable* services, const FairyVillageScene& village) const {
-    constexpr usize kMaxVisibleFairies = 5u, kFairySpriteStride = 6u;
-    constexpr f32 kFairyStartX = 32.0f, kFairyStepX = 44.0f, kFairyY = 156.0f, kFairyW = 28.0f, kFairyH = 32.0f;
+    constexpr usize kMaxVisibleFairies = 5u;
+    constexpr usize kFairySpriteStride = 6u;
+    constexpr f32 kFairyStartX = 32.0f;
+    constexpr f32 kFairyStepX = 44.0f;
+    constexpr f32 kFairyY = 156.0f;
+    constexpr f32 kFairyW = 28.0f;
+    constexpr f32 kFairyH = 32.0f;
     constexpr ui::ChromeRect kJobIconRect{264.0f, 158.0f, 28.0f, 28.0f};
     m_render_subhost->scratch.chrome.clear_color = kVillageClearColor;
     ApplyCameraAndEnvironment(services, kVillageCamTarget, kVillageClearColor);
@@ -269,11 +279,14 @@ void SceneHost::RenderFairyVillageScene(const sdk::HostServiceTable* services, c
     }
     if (completed_expeditions > 0u) {
         constexpr ui::ChromeRect kReadyBadgeRect{206.0f, 46.0f, 98.0f, 16.0f};
+        constexpr f32 kReadyBadgePadX = 6.0f;
+        constexpr f32 kReadyBadgePadY = 4.0f;
         m_render_subhost->ui_presenter.DrawWindow(m_render_subhost->scratch.ui_batch, ActiveWindowSkin(), canvas,
                                                   kReadyBadgeRect, ui::kDefaultWindowLayer + 2u);
         (void)m_render_subhost->ui_presenter.DrawText(
-            m_render_subhost->scratch.ui_batch, canvas, kReadyBadgeRect.x + 6.0f, kReadyBadgeRect.y + 4.0f,
-            kCompactHudFontPx, FormatStack("EXP READY: {}", completed_expeditions).View(),
+            m_render_subhost->scratch.ui_batch, canvas, kReadyBadgeRect.x + kReadyBadgePadX,
+            kReadyBadgeRect.y + kReadyBadgePadY, kCompactHudFontPx,
+            FormatStack("EXP READY: {}", completed_expeditions).View(),
             ui::LookupSkinPalette(ActiveWindowSkin()).accent, ui::kDefaultTextLayer + 2u, m_viewport_w, m_viewport_h);
     }
     const usize fairy_vis = std::min<usize>(std::max<usize>(1u, village.controller.FairyCount()), kMaxVisibleFairies);

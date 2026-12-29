@@ -129,7 +129,9 @@ TEST_CASE("module_hot_reload: flat_c_abi_state_handover_pod_events_and_rollback"
     CHECK(watch.last_report.last_sp == 20 + static_cast<i64>(kUnitCount - 1u));
     CHECK(watch.last_report.last_combo == 10);
 
-    bool saw_game = false, saw_battle = false, saw_reload = false;
+    bool saw_game = false;
+    bool saw_battle = false;
+    bool saw_reload = false;
     for (const auto& [ch, msg] : logs.entries) {
         saw_game |= (ch == LogChannel::Game && msg.contains("test_module_v1"));
         saw_battle |= (ch == LogChannel::Battle && msg.contains("test_module_v2"));

@@ -42,6 +42,26 @@ constexpr f32 kConeTight = 0.45f;
 constexpr f32 kConeWide = 1.15f;
 constexpr f32 kConeHalf = 1.57f;
 
+constexpr f32 kDefaultMotifSpeed = 0.36f;
+constexpr f32 kDefaultMotifSize = 0.90f;
+constexpr f32 kDefaultMotifLifeSec = 0.40f;
+
+constexpr f32 kCustomImpulsePeakScale = 0.18f;
+constexpr f32 kCustomImpulseDurationSec = 0.22f;
+constexpr f32 kMaxWaveIntensityScale = 1.25f;
+constexpr f32 kDefaultWaveDurationSec = 0.26f;
+
+constexpr f32 kCombatPrimarySpreadX = 0.036f;
+constexpr f32 kCombatPrimarySpreadY = 0.030f;
+constexpr f32 kCombatPrimaryAlpha = 0.85f;
+constexpr f32 kCombatAccentSpreadX = 0.045f;
+constexpr f32 kCombatAccentSpreadY = 0.035f;
+constexpr f32 kCombatAccentSpeedScale = 0.65f;
+constexpr f32 kCombatAccentSizeScale = 0.85f;
+constexpr f32 kCombatAccentLifeScale = 0.90f;
+constexpr f32 kCombatAccentEmissiveScale = 0.90f;
+constexpr f32 kCombatAccentAlpha = 0.78f;
+
 struct CombatMotifPreset {
     StrView name;
     ParticleKind primary;
@@ -49,9 +69,9 @@ struct CombatMotifPreset {
     PigmentPair pigment;
     LightImpulsePreset impulse = LightImpulsePreset::Custom;
     VisualLuminanceTier luminance = VisualLuminanceTier::ElementalGlow;
-    f32 speed = 0.36f;
-    f32 size = 0.90f;
-    f32 life_sec = 0.40f;
+    f32 speed = kDefaultMotifSpeed;
+    f32 size = kDefaultMotifSize;
+    f32 life_sec = kDefaultMotifLifeSec;
     f32 gravity = 0.0f;
     f32 drag = 2.2f;
     f32 cone_rad = kPiRad;
@@ -186,8 +206,8 @@ void AttachCombatMotifExtras(VisualMotifDesc& motif, const CombatMotifPreset& pr
         } else {
             motif.custom_impulse_rgb = pigment.start_rgb;
             motif.custom_impulse_radius = preset.wave_radius;
-            motif.custom_impulse_peak = std::min(0.18f * scale, vfx::kMaxCustomImpulsePeak);
-            motif.custom_impulse_duration_sec = 0.22f;
+            motif.custom_impulse_peak = std::min(kCustomImpulsePeakScale * scale, vfx::kMaxCustomImpulsePeak);
+            motif.custom_impulse_duration_sec = kCustomImpulseDurationSec;
         }
     }
     if (preset.wave_intensity > 0.0f) {
@@ -195,9 +215,9 @@ void AttachCombatMotifExtras(VisualMotifDesc& motif, const CombatMotifPreset& pr
         motif.wave = ImpactPulseDesc{
             .screen_x = params.anchor.screen_x,
             .screen_y = params.anchor.screen_y,
-            .intensity = preset.wave_intensity * std::min(1.25f, scale),
+            .intensity = preset.wave_intensity * std::min(kMaxWaveIntensityScale, scale),
             .radius = preset.wave_radius,
-            .duration_sec = 0.26f,
+            .duration_sec = kDefaultWaveDurationSec,
             .color_rgb = pigment.start_rgb,
             .shockwave = true,
         };
@@ -362,15 +382,15 @@ VisualMotifDesc MakeCombatMotif(CombatMotifId id, const CombatMotifParams& param
                                                               .count = primary_count,
                                                               .origin_x = params.anchor.norm_x,
                                                               .origin_y = params.anchor.norm_y,
-                                                              .spread_x = 0.036f,
-                                                              .spread_y = 0.030f,
+                                                              .spread_x = kCombatPrimarySpreadX,
+                                                              .spread_y = kCombatPrimarySpreadY,
                                                               .speed = preset.speed * scale,
                                                               .size = preset.size,
                                                               .life_sec = preset.life_sec,
                                                               .emissive = preset.emissive,
                                                               .color_rgb = pigment.start_rgb,
                                                               .end_color_rgb = pigment.end_rgb,
-                                                              .alpha_scale = 0.85f,
+                                                              .alpha_scale = kCombatPrimaryAlpha,
                                                               .dir_angle_rad = dir,
                                                               .cone_half_angle_rad = preset.cone_rad,
                                                               .gravity = preset.gravity,
@@ -386,15 +406,15 @@ VisualMotifDesc MakeCombatMotif(CombatMotifId id, const CombatMotifParams& param
         .count = accent_count,
         .origin_x = params.anchor.norm_x,
         .origin_y = params.anchor.norm_y,
-        .spread_x = 0.045f,
-        .spread_y = 0.035f,
-        .speed = preset.speed * 0.65f,
-        .size = preset.size * 0.85f,
-        .life_sec = preset.life_sec * 0.90f,
-        .emissive = preset.emissive * 0.90f,
+        .spread_x = kCombatAccentSpreadX,
+        .spread_y = kCombatAccentSpreadY,
+        .speed = preset.speed * kCombatAccentSpeedScale,
+        .size = preset.size * kCombatAccentSizeScale,
+        .life_sec = preset.life_sec * kCombatAccentLifeScale,
+        .emissive = preset.emissive * kCombatAccentEmissiveScale,
         .color_rgb = pigment.start_rgb,
         .end_color_rgb = pigment.end_rgb,
-        .alpha_scale = 0.78f,
+        .alpha_scale = kCombatAccentAlpha,
         .dir_angle_rad = dir,
         .cone_half_angle_rad = preset.cone_rad,
         .gravity = preset.gravity * 0.5f,

@@ -82,7 +82,8 @@ TEST_CASE("events_scheduler: deferred events, bus/queue parity, lifetime, and di
     auto& bus = world.EventsBus();
 
     // Deferred enqueue & no same-flush reentrancy.
-    u32 flush_calls = 0u, spawned = 0u;
+    u32 flush_calls = 0u;
+    u32 spawned = 0u;
     events.Subscribe<SpawnRequestEvent>([&](const SpawnRequestEvent& ev) {
         ++flush_calls;
         spawned += ev.count;
@@ -99,7 +100,8 @@ TEST_CASE("events_scheduler: deferred events, bus/queue parity, lifetime, and di
     std::vector<i32> ordered;
     auto s1 = bus.Subscribe<CrossEvent>([&](const CrossEvent& e) { ordered.push_back(e.value * 10 + 1); });
     auto s2 = events.Subscribe<CrossEvent>([&](const CrossEvent& e) { ordered.push_back(e.value * 10 + 2); });
-    CrossProbe scoped_p, direct_p;
+    CrossProbe scoped_p;
+    CrossProbe direct_p;
     ConnectionGroup group;
     bus.ConnectScoped<CrossEvent, &CrossProbe::OnEvent>(group, scoped_p);
     auto direct = bus.Connect<CrossEvent, &CrossProbe::OnEvent>(direct_p);
@@ -127,7 +129,8 @@ TEST_CASE("events_scheduler: deferred events, bus/queue parity, lifetime, and di
 
     // Dormant event type enqueued during dispatch defers to next barrier.
     SimRuntime w2;
-    std::vector<i32> first_seen, dormant_seen;
+    std::vector<i32> first_seen;
+    std::vector<i32> dormant_seen;
     auto fs = w2.EventsBus().Subscribe<CrossEvent>([&](const CrossEvent& ev) {
         first_seen.push_back(ev.value);
         if (ev.value == 1) {
@@ -146,7 +149,8 @@ TEST_CASE("events_scheduler: deferred events, bus/queue parity, lifetime, and di
 
     // Subscription lifetime tracks queue across bus/queue destruction.
     EventQueue q;
-    EventSubscription sub, dsub;
+    EventSubscription sub;
+    EventSubscription dsub;
     CrossProbe p;
     i32 fired = 0;
     {
@@ -211,8 +215,12 @@ TEST_CASE("events_scheduler: queue dispatch guards, dynamic subscribe/unsubscrib
     // Reentrant clear/reserve/flush rejected mid-dispatch; self-unsubscribe + subscribe safe.
     EventQueue q2;
     seen.clear();
-    bool saw_disp = false, rej_clr = false, rej_res = false, rej_flu = false;
-    EventQueue::SubscriptionID first = EventQueue::kInvalidSubscription, second = EventQueue::kInvalidSubscription;
+    bool saw_disp = false;
+    bool rej_clr = false;
+    bool rej_res = false;
+    bool rej_flu = false;
+    EventQueue::SubscriptionID first = EventQueue::kInvalidSubscription;
+    EventQueue::SubscriptionID second = EventQueue::kInvalidSubscription;
     first = q2.Subscribe<CrossEvent>([&](const CrossEvent& ev) {
         saw_disp = q2.Dispatching();
         try {
@@ -309,7 +317,9 @@ TEST_CASE("rule_pipeline: priority, sticky cancel, scoped owners, guards, and re
 
     // Scoped owners, deterministic ordering, replacement, removal.
     RulePipeline<TraceContext> pipe;
-    const StrID mod_a{"mod.a"}, mod_b{"mod.b"}, shared{"shared"};
+    const StrID mod_a{"mod.a"};
+    const StrID mod_b{"mod.b"};
+    const StrID shared{"shared"};
     pipe.AddRule(shared, RuleStage::Resolve, 0, [](TraceContext& c, bool&) { c.trace.push_back("native"_id); });
     pipe.AddRule(mod_a, shared, RuleStage::Resolve, 0, [](TraceContext& c, bool&) { c.trace.push_back("a"_id); });
     pipe.AddRule(mod_b, shared, RuleStage::Resolve, 0, [](TraceContext& c, bool&) { c.trace.push_back("b"_id); });
@@ -355,7 +365,10 @@ TEST_CASE("rule_pipeline: priority, sticky cancel, scoped owners, guards, and re
 
     RulePipelineRegistry reg;
     auto& gp = reg.GetOrCreate<TraceContext>("guarded"_id);
-    bool rej_add = false, rej_rem = false, rej_clr = false, saw_disp = false;
+    bool rej_add = false;
+    bool rej_rem = false;
+    bool rej_clr = false;
+    bool saw_disp = false;
     gp.AddRule("g"_id, RuleStage::Before, 0, [&](TraceContext&, bool&) {
         saw_disp = reg.Dispatching();
         try {
@@ -433,7 +446,8 @@ TEST_CASE("scaling_math & rng_modes: C1 curve, advantage/comeback, 2RN, mitigati
 
     constexpr u64 kSeed = 0xC0FFEE123456789BULL;
     for (const RngMode mode : {RngMode::Original, RngMode::Modern, RngMode::Lucky, RngMode::RawModern}) {
-        DeterministicRng a(kSeed, mode), b(kSeed, mode);
+        DeterministicRng a(kSeed, mode);
+        DeterministicRng b(kSeed, mode);
         for (u32 i = 0; i < 16u; ++i) CHECK(a.NextU32() == b.NextU32());
         const RngSnapshot snap = a.SaveState();
         const u64 er = a.Range(0u, 9999u);
@@ -441,8 +455,12 @@ TEST_CASE("scaling_math & rng_modes: C1 curve, advantage/comeback, 2RN, mitigati
         a.RestoreState(snap);
         CHECK((a.Range(0u, 9999u) == er && a.NextUnit() == eu));
     }
-    DeterministicRng raw(42u, RngMode::RawModern), mod(42u, RngMode::Modern), lucky(42u, RngMode::Lucky);
-    u32 rh = 0u, mh = 0u, lh = 0u;
+    DeterministicRng raw(42u, RngMode::RawModern);
+    DeterministicRng mod(42u, RngMode::Modern);
+    DeterministicRng lucky(42u, RngMode::Lucky);
+    u32 rh = 0u;
+    u32 mh = 0u;
+    u32 lh = 0u;
     for (u32 i = 0; i < 4000u; ++i) {
         rh += raw.RollPercent(85, true) ? 1u : 0u;
         mh += mod.RollPercent(85, true) ? 1u : 0u;

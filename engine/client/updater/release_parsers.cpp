@@ -64,9 +64,13 @@ template <std::unsigned_integral T> [[nodiscard]] bool ParseUnsignedStrict(StrVi
     u64 rnum = 0u;
     const bool lhs_num = ParseUnsignedStrict(lhs, lnum);
     const bool rhs_num = ParseUnsignedStrict(rhs, rnum);
-    if (lhs_num && rhs_num) return lnum == rnum ? 0 : (lnum < rnum ? -1 : 1);
+    if (lhs_num && rhs_num) {
+        if (lnum == rnum) return 0;
+        return lnum < rnum ? -1 : 1;
+    }
     if (lhs_num != rhs_num) return lhs_num ? -1 : 1;
-    return lhs == rhs ? 0 : (lhs < rhs ? -1 : 1);
+    if (lhs == rhs) return 0;
+    return lhs < rhs ? -1 : 1;
 }
 
 [[nodiscard]] i32 ComparePrerelease(StrView lhs, StrView rhs) noexcept {
@@ -76,7 +80,8 @@ template <std::unsigned_integral T> [[nodiscard]] bool ParseUnsignedStrict(StrVi
     while (!lhs.empty() && !rhs.empty()) {
         if (const i32 cmp = ComparePrereleaseSegment(NextDotSegment(lhs), NextDotSegment(rhs)); cmp != 0) return cmp;
     }
-    return (lhs.empty() && rhs.empty()) ? 0 : (lhs.empty() ? -1 : 1);
+    if (lhs.empty() && rhs.empty()) return 0;
+    return lhs.empty() ? -1 : 1;
 }
 
 [[nodiscard]] bool LooksLikeHexToken(StrView token, usize min_len) noexcept {
@@ -145,7 +150,8 @@ template <std::unsigned_integral T> [[nodiscard]] bool ParseUnsignedStrict(StrVi
         return CleanChangelogLine(line, had_bullet);
     }
     const Str item = CleanChangelogLine(line, had_bullet);
-    return item.empty() ? Str{} : (had_bullet ? (Str{"- "} + item) : item);
+    if (item.empty()) return {};
+    return had_bullet ? (Str{"- "} + item) : item;
 }
 
 [[nodiscard]] Str TruncateUtf8Ellipsis(StrView src, usize max_chars) {
@@ -414,10 +420,11 @@ Opt<SemanticVersion> ParseVersion(StrView text) {
         if (dot == StrView::npos) break;
         pos = dot + 1u;
     }
+    constexpr usize kTweakPartIndex = 3u;
     out.major = parts[0u];
     out.minor = parts[1u];
     out.patch = parts[2u];
-    out.tweak = parts[3u];
+    out.tweak = parts[kTweakPartIndex];
     return out;
 }
 
@@ -431,7 +438,10 @@ i32 CompareVersions(const SemanticVersion& lhs, const SemanticVersion& rhs) noex
 i32 CompareVersions(StrView lhs, StrView rhs) noexcept {
     const auto left = ParseVersion(lhs);
     const auto right = ParseVersion(rhs);
-    if (!left || !right) return lhs == rhs ? 0 : (lhs < rhs ? -1 : 1);
+    if (!left || !right) {
+        if (lhs == rhs) return 0;
+        return lhs < rhs ? -1 : 1;
+    }
     return CompareVersions(*left, *right);
 }
 

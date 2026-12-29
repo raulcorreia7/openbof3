@@ -21,14 +21,16 @@ using Clock = std::chrono::steady_clock;
 
 TEST_CASE("luau_mod: two_stage_loader_hot_reload_sandbox_and_docs") {
     SimRuntime world;
-    u32 cpp_dis = 0, cpp_rep = 0;
+    u32 cpp_dis = 0;
+    u32 cpp_rep = 0;
     world.Scheduler().RegisterSystem(SimPhase::Sim, "cpp_to_disable"_id, [&](f64) { ++cpp_dis; });
     world.Scheduler().RegisterSystem(SimPhase::Sim, "cpp_to_replace"_id, [&](f64) { ++cpp_rep; });
     auto& dmg = world.Rules().GetOrCreate<LuauRuleContext>("damage_formula"_id);
     dmg.AddRule("cpp_base"_id, RuleStage::Resolve, 10, [](LuauRuleContext& c, bool&) { c.value *= 2.0; });
 
     LuauHost luau{world, LuauQuotas{usize{16} * 1024 * 1024, 50'000}};
-    ModScriptSet base_m{}, exp_m{};
+    ModScriptSet base_m{};
+    ModScriptSet exp_m{};
     base_m.mod_id = "base_pack";
     base_m.data_luau =
         "local b={} for i=1,200 do table.insert(b,{type='item',id='item_'..i,power=i*5}) end data.extend(b)";
@@ -164,7 +166,7 @@ TEST_CASE("luau_mod: data_isolation_binary_saves_kv_security_and_ui_controls") {
     {
         SimRuntime w;
         LuauHost luau{w};
-        constexpr StrView src = R"luau(
+        constexpr StrView kSrc = R"luau(
             ui.toggle { id = "enabled", label = "E", default = true, on_change = function(v) saves.set("enabled", tostring(v)) end }
             ui.submenu { id = "page", label = "D", visible_when = "enabled" }
             ui.section { id = "sec", label = "M", parent = "page" }
@@ -173,7 +175,7 @@ TEST_CASE("luau_mod: data_isolation_binary_saves_kv_security_and_ui_controls") {
             ui.slider { id = "sc", label = "S" }
             ui.action { id = "chk", label = "Ck", on_press = function() return saves.get("enabled") or "unknown" end }
         )luau";
-        REQUIRE((luau.EvalModChunk("a", "ui", src).has_value() && luau.EvalModChunk("b", "ui", src).has_value()));
+        REQUIRE((luau.EvalModChunk("a", "ui", kSrc).has_value() && luau.EvalModChunk("b", "ui", kSrc).has_value()));
         CHECK((luau.Options("a").size() == 7u && !luau.ActivateOption("a", "col", 0).has_value() &&
                luau.ActivateOption("a", "enabled", 1).has_value()));
         const auto saved = w.ModSaves();
@@ -229,7 +231,8 @@ TEST_CASE("luau_mod: rule quarantine, scoping, validation, context, and on-deman
         rules.add("s_p", "s1", "resolve", 0, function(v) return v + 3 end)
     )luau")
                 .has_value());
-    LuauRuleContext nc{14.0, "h", {}}, sc{5.0, "h", {}};
+    LuauRuleContext nc{14.0, "h", {}};
+    LuauRuleContext sc{5.0, "h", {}};
     CHECK((!w.Rules().GetOrCreate<LuauRuleContext>("nil_p"_id).Execute(nc) && nc.value == doctest::Approx(14.0)));
     CHECK((!w.Rules().GetOrCreate<LuauRuleContext>("nil_p"_id).Execute(nc) && !luau.TakeRuleError().has_value()));
     CHECK(luau.EvalModChunk("ok_m", "chk", "assert(saves.get('r')=='2')").has_value());
@@ -374,7 +377,8 @@ TEST_CASE("luau_mod: events, callback reentrancy, atomic reload, teardown, and s
             h.reset();
             c.value += 5.0;
         });
-        LuauRuleContext c1{10.0, "h", {}}, c2{10.0, "h", {}};
+        LuauRuleContext c1{10.0, "h", {}};
+        LuauRuleContext c2{10.0, "h", {}};
         REQUIRE_NOTHROW(p.Execute(c1));
         REQUIRE_NOTHROW(p.Execute(c2));
         CHECK((c1.value == doctest::Approx(16.0) && c2.value == doctest::Approx(15.0)));
@@ -384,7 +388,8 @@ TEST_CASE("luau_mod: events, callback reentrancy, atomic reload, teardown, and s
     // rejection.
     {
         SimRuntime w;
-        u32 nat = 0, pre = 0;
+        u32 nat = 0;
+        u32 pre = 0;
         w.Scheduler().RegisterSystem(SimPhase::Sim, "nat"_id, [&](f64) { ++nat; });
         w.Scheduler().RegisterSystem(SimPhase::Sim, "pre"_id, [&](f64) { ++pre; });
         REQUIRE(w.Scheduler().DisableSystem("pre"_id));
@@ -437,7 +442,8 @@ TEST_CASE("luau_mod: events, callback reentrancy, atomic reload, teardown, and s
             CHECK((ran == std::vector<f64>{3.0, 12.0} && pre == 0u));
 
             // Reload/Reset rejected during live scheduler/event/rule dispatch.
-            bool rej_sys = false, rej_rule = false;
+            bool rej_sys = false;
+            bool rej_rule = false;
             w.Scheduler().RegisterSystem(SimPhase::Sim, "lp"_id, [&](f64) {
                 rej_sys = !luau.ReloadMod("a", "saves.set('x','1')").has_value();
                 luau.Reset();
@@ -554,7 +560,8 @@ TEST_CASE("luau_extensibility: systems wrap/replace/priority, structured events,
                luau.EvalModChunk("ea", "c2", "assert(saves.get('k')=='ice:5')").has_value()));
 
         // Retained host-function closure rejects call after removal or re-registration (generation mismatch, zero UAF).
-        i32 v1c = 0, v2c = 0;
+        i32 v1c = 0;
+        i32 v2c = 0;
         luau.RegisterHostFunction("eph", "ping",
                                   [&](StrView, Span<const LuauScalar> a) -> Expected<std::vector<LuauScalar>, Str> {
                                       ++v1c;
@@ -607,7 +614,10 @@ TEST_CASE("luau_extensibility: Stage 0/1/2 pipeline, data.raw, require, lifecycl
     bs.id = "steel_blade";
     bs.numbers["power"] = 20.0;
     {
-        u32 ao = 0, al = 0, co = 0, cl = 0;
+        u32 ao = 0;
+        u32 al = 0;
+        u32 co = 0;
+        u32 cl = 0;
         bs.tree.AppendString("atk", ao, al);
         bs.tree.AppendString("crit", co, cl);
         bs.tree.nodes.push_back({.kind = PrototypeNodeKind::Number, .number_value = 10.0});
@@ -769,8 +779,10 @@ TEST_CASE("luau_extensibility: Stage 0/1/2 pipeline, data.raw, require, lifecycl
     CHECK(luau.EvalModChunk("call", "sp", "remote.call('calc','spin')").error().message.contains("quota"));
     CHECK(luau.EvalModChunk("call", "ok", "assert(remote.call('calc','rec',2)==2)").has_value());
 
-    SimRuntime rw1, rw2;
-    LuauHost rh1{rw1}, rh2{rw2};
+    SimRuntime rw1;
+    SimRuntime rw2;
+    LuauHost rh1{rw1};
+    LuauHost rh2{rw2};
     rh1.SeedRng(123456789ULL);
     rh2.SeedRng(123456789ULL);
     constexpr StrView kRng =
@@ -794,7 +806,8 @@ TEST_CASE("luau_extensibility: Stage 0/1/2 pipeline, data.raw, require, lifecycl
     )luau")
                 .has_value());
     CHECK(luau.GuiTree().OwnedNodeCount("gm") == 7u);
-    u64 bid = 0u, sid = 0u;
+    u64 bid = 0u;
+    u64 sid = 0u;
     for (const auto* n : luau.GuiTree().OwnedNodes("gm")) {
         if (n->type == ModGuiNodeType::Button) bid = n->id;
         if (n->type == ModGuiNodeType::Slider) sid = n->id;

@@ -55,10 +55,13 @@ TEST_CASE("mod_options: defaults, duplicate ids, visibility, restores, edits, me
         ModOptions opts = std::move(*built);
         REQUIRE(opts.Rows().size() == 16u);
 
-        const usize ae = RequireRow(opts, "alpha", "enabled"), an = RequireRow(opts, "alpha", "note"),
-                    ap = RequireRow(opts, "alpha", "page"), as = RequireRow(opts, "alpha", "sec"),
-                    ac = RequireRow(opts, "alpha", "color"), apg = RequireRow(opts, "alpha", "ping"),
-                    bp = RequireRow(opts, "beta", "page");
+        const usize ae = RequireRow(opts, "alpha", "enabled");
+        const usize an = RequireRow(opts, "alpha", "note");
+        const usize ap = RequireRow(opts, "alpha", "page");
+        const usize as = RequireRow(opts, "alpha", "sec");
+        const usize ac = RequireRow(opts, "alpha", "color");
+        const usize apg = RequireRow(opts, "alpha", "ping");
+        const usize bp = RequireRow(opts, "beta", "page");
         CHECK((opts.Rows()[ae].value == 1 && opts.Rows()[ac].value == 2 && opts.Visible(ap) && !opts.Visible(an)));
         RequireSaves(host, "alpha", "assert(saves.get('enabled') == 'true' and saves.get('pinged') == nil)");
 
@@ -99,11 +102,16 @@ TEST_CASE("mod_options: defaults, duplicate ids, visibility, restores, edits, me
         auto built = ModOptions::Build(host, std::vector<Str>{"g"}, restored);
         REQUIRE(built.has_value());
         ModOptions opts = std::move(*built);
-        const usize flag = RequireRow(opts, "g", "flag"), note = RequireRow(opts, "g", "note"),
-                    cnt = RequireRow(opts, "g", "count"), vol = RequireRow(opts, "g", "vol"),
-                    col = RequireRow(opts, "g", "col"), sc = RequireRow(opts, "g", "sc"),
-                    grd = RequireRow(opts, "g", "grd"), page = RequireRow(opts, "g", "page"),
-                    fail = RequireRow(opts, "g", "fail"), ok = RequireRow(opts, "g", "ok");
+        const usize flag = RequireRow(opts, "g", "flag");
+        const usize note = RequireRow(opts, "g", "note");
+        const usize cnt = RequireRow(opts, "g", "count");
+        const usize vol = RequireRow(opts, "g", "vol");
+        const usize col = RequireRow(opts, "g", "col");
+        const usize sc = RequireRow(opts, "g", "sc");
+        const usize grd = RequireRow(opts, "g", "grd");
+        const usize page = RequireRow(opts, "g", "page");
+        const usize fail = RequireRow(opts, "g", "fail");
+        const usize ok = RequireRow(opts, "g", "ok");
         CHECK((opts.Rows()[flag].value == 1 && opts.Rows()[cnt].value == 6 && opts.Rows()[col].value == 3 &&
                opts.Rows()[sc].value == 2 && opts.Rows()[vol].value == 1 && opts.Visible(note)));
 
@@ -246,8 +254,10 @@ void ExpectRejected(ByteSpan data) {
 
 TEST_CASE("mod_profile: roundtrip, embedded NUL, large loads, and malformed/duplicate rejection") {
     using namespace mod_profile_helpers;
-    ModStateSnapshot s1, s2;
-    const auto ab = BlobOf({0xAA, 0x00, 0x55}), bb = BlobOf({1, 2, 3, 4});
+    ModStateSnapshot s1;
+    ModStateSnapshot s2;
+    const auto ab = BlobOf({0xAA, 0x00, 0x55});
+    const auto bb = BlobOf({1, 2, 3, 4});
     s1.saves.Set("b", SpanOf(bb));
     s1.saves.Set("a", SpanOf(ab));
     s1.settings = {{"b", "vol", 7}, {"a", "diff", 3}, {"a", "auto", 1}};
@@ -255,7 +265,8 @@ TEST_CASE("mod_profile: roundtrip, embedded NUL, large loads, and malformed/dupl
     s2.saves.Set("b", SpanOf(bb));
     s2.settings = {{"a", "auto", 1}, {"b", "vol", 7}, {"a", "diff", 3}};
 
-    const auto b1 = EncodeModState(s1), b2 = EncodeModState(s2);
+    const auto b1 = EncodeModState(s1);
+    const auto b2 = EncodeModState(s2);
     REQUIRE((b1 == b2 && b1.size() > 4u && std::memcmp(b1.data(), "MODS", 4) == 0));
     ModStateSnapshot dec = Sentinel();
     REQUIRE((DecodeModState(SpanOf(b1), dec) && dec == Canonical(s1)));
@@ -263,7 +274,8 @@ TEST_CASE("mod_profile: roundtrip, embedded NUL, large loads, and malformed/dupl
 
     // Embedded NULs, empty blob, extreme i32, and large payloads (>1 MiB, 4096 settings, 70k id).
     ModStateSnapshot edge;
-    const Str nul_m("mod\0pack", 8), nul_o("opt\0ion", 7);
+    const Str nul_m("mod\0pack", 8);
+    const Str nul_o("opt\0ion", 7);
     edge.saves.Set(nul_m, SpanOf(BlobOf({0, 0x41, 0, 0xFF, 0})));
     edge.saves.Set("empty", SpanOf({}));
     std::vector<byte> big(1u << 20, byte{0});
@@ -311,7 +323,10 @@ TEST_CASE("mod_profile: roundtrip, embedded NUL, large loads, and malformed/dupl
     core::AppendLe(ovr_len, std::numeric_limits<u64>::max());
     ExpectRejected(SpanOf(ovr_len));
 
-    std::vector<byte> huge_cnt, huge_str, extra = SavePayload({{"p", vb}}), trunc_set;
+    std::vector<byte> huge_cnt;
+    std::vector<byte> huge_str;
+    std::vector<byte> extra = SavePayload({{"p", vb}});
+    std::vector<byte> trunc_set;
     core::AppendLe(huge_cnt, std::numeric_limits<u64>::max());
     core::AppendLe(huge_str, u64{1});
     core::AppendLe(huge_str, std::numeric_limits<u64>::max());

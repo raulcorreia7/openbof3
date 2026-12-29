@@ -293,6 +293,8 @@ bool WeatherParticlePool::StepOne(usize idx, f32 dt, f32 cam_dx_norm, f32 cam_dy
 
     if (kind == ParticleKind::Rain && m_pos_y[idx] >= kSplashGroundMinY && m_pos_y[idx] <= kSplashGroundMaxY &&
         NextFloat01() < (dt * kRainSplashChanceRate)) {
+        constexpr Vec3 kRainSplashRgb{0.82f, 0.91f, 1.0f};
+        constexpr f32 kRainSplashAlpha = 0.55f;
         PushParticle(ParticleInit{
             .kind = ParticleKind::RainSplash,
             .layer = ParticleLayer::Effect,
@@ -301,8 +303,8 @@ bool WeatherParticlePool::StepOne(usize idx, f32 dt, f32 cam_dx_norm, f32 cam_dy
             .sx = kRainSplashInitW,
             .sy = kRainSplashInitH,
             .life_sec = kRainSplashLife,
-            .start_rgb = Vec3{0.82f, 0.91f, 1.0f},
-            .alpha = 0.55f,
+            .start_rgb = kRainSplashRgb,
+            .alpha = kRainSplashAlpha,
         });
     }
     if (kind == ParticleKind::RainSplash) {

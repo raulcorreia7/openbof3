@@ -135,7 +135,13 @@ enum class ReloadReadStatus : u8 {
     const auto kind = sec->GetString("kind").or_else([&] { return sec->GetString("type"); });
     out_is_tc = kind.has_value() && *kind == "total_conversion";
     out_is_base = kind.has_value() && *kind == "base";
-    out_pkg.tie_break_rank = (out_is_tc || out_is_base) ? 0u : (kind == "dlc" ? 1u : 2u);
+    if (out_is_tc || out_is_base) {
+        out_pkg.tie_break_rank = 0u;
+    } else if (kind == "dlc") {
+        out_pkg.tie_break_rank = 1u;
+    } else {
+        out_pkg.tie_break_rank = 2u;
+    }
     return ParseReloadManifestDeps(*parsed, *sec, out_pkg);
 }
 
@@ -194,7 +200,13 @@ struct StagedModReload {
                                            std::vector<sim::ModScriptSet>& out_scripts) {
     const Str prefix = mod_path.empty() ? Str{} : (Str{mod_path} + "/");
     sim::ModScriptSet set{};
-    set.mod_id = !mod_id.empty() ? Str{mod_id} : (!mod_path.empty() ? Str{mod_path} : Str{"root_mod"});
+    if (!mod_id.empty()) {
+        set.mod_id = Str{mod_id};
+    } else if (!mod_path.empty()) {
+        set.mod_id = Str{mod_path};
+    } else {
+        set.mod_id = Str{"root_mod"};
+    }
     if (!StageOptionalScriptFile(services, prefix + "scripts/data.luau", set.data_luau) ||
         !StageOptionalScriptFile(services, prefix + "scripts/data-updates.luau", set.data_updates_luau) ||
         !StageOptionalScriptFile(services, prefix + "scripts/data-final-fixes.luau", set.data_final_fixes_luau) ||

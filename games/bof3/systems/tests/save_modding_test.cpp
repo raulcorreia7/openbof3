@@ -262,7 +262,9 @@ TEST_CASE("bof3_save: SaveGame OBWS/OBSV/JSON/MCR/RawPs1 round-trip, master rewa
     CHECK(*ArchiveFormat::LoadFromSlot(store, "slot_main") == arch);
     const Str js = ToJSON(arch);
     CHECK((js.find("\"hero_name\":\"Ryu\"") != Str::npos && *FromJSON(js) == arch));
-    const auto obsv = Save(arch, Format::Archive), obws = Save(arch, Format::Binary), jbytes = Save(arch, Format::Json);
+    const auto obsv = Save(arch, Format::Archive);
+    const auto obws = Save(arch, Format::Binary);
+    const auto jbytes = Save(arch, Format::Json);
     CHECK(((*obsv)[0] == byte{'O'} && (*obsv)[3] == byte{'V'} && *Load(*obsv) == arch && *Load(*obws) == arch &&
            *Load(*jbytes) == arch));
     const auto mcr = MemoryCardFormat::ExportMemoryCard(arch, 1u, "BREATH OF FIRE III");
@@ -301,7 +303,8 @@ TEST_CASE("bof3_save: SaveGame OBWS/OBSV/JSON/MCR/RawPs1 round-trip, master rewa
            FromJSON(R"({"format":"bof3_save_json","version":1,"flags":{"extended_flags_size":999999999}})").error() ==
                SaveError::Malformed &&
            FromJSON(Str(40u, '[') + Str(40u, ']')).error() == SaveError::Malformed));
-    std::vector<byte> bad_pl(64u), bad_obws;
+    std::vector<byte> bad_pl(64u);
+    std::vector<byte> bad_obws;
     ::core::AppendLe<u32>(bad_obws, kWorldSnapshotMagic);
     ::core::AppendLe<u32>(bad_obws, kWorldSnapshotVersion);
     ::core::AppendLe<u32>(bad_obws, 64u);
@@ -352,8 +355,8 @@ TEST_CASE("RulePipelines, packs/base vs packs/enhanced_modern, and deterministic
         const std::array<sim::ModScriptSet, 2u> ms{base_p, enh_p};
         REQUIRE((h.RunStage1Data(ms).has_value() && h.RunStage2Control(ms).has_value()));
         const std::array<std::pair<StrView, f64>, 1u> wt{{{"world_tier", 2.0}}};
-        const std::array<std::pair<StrView, f64>, 2u> pity{{{"misses", 19.0}, {"ceiling", 20.0}}},
-            regp{{{"max_pool", 500.0}, {"regen_pct", 2.0}}};
+        const std::array<std::pair<StrView, f64>, 2u> pity{{{"misses", 19.0}, {"ceiling", 20.0}}};
+        const std::array<std::pair<StrView, f64>, 2u> regp{{{"max_pool", 500.0}, {"regen_pct", 2.0}}};
         CHECK((EvaluateLuauRule(&rt.Rules(), "battle.enemy_stat"_id, 100.0).value == doctest::Approx(90.0) &&
                EvaluateLuauRule(&rt.Rules(), "battle.enemy_stat"_id, 100.0, {}, wt).value == doctest::Approx(109.0) &&
                EvaluateLuauRule(&rt.Rules(), "battle.hazard_damage"_id, 100.0).value == doctest::Approx(90.0) &&
@@ -398,7 +401,8 @@ saves.set("checkpoint", "cedar_woods")
 rules.add("battle.enemy_stat", "s", "resolve", 10, function(v, c) return v * 1.25, c end)
 )";
     REQUIRE(host.RunStage2Control(Span<const sim::ModScriptSet>{&live, 1u}).has_value());
-    const u64 gen0 = host.ReloadGeneration("act1_live"), rev0 = host.SaveRevision();
+    const u64 gen0 = host.ReloadGeneration("act1_live");
+    const u64 rev0 = host.SaveRevision();
     CHECK_FALSE(host.ReloadMod("act1_live", "rules.add( broken").has_value());
     CHECK_FALSE(host.ReloadMod("act1_live", R"(saves.set("checkpoint","bad") error("boom"))").has_value());
     CHECK((host.ReloadGeneration("act1_live") == gen0 && host.SaveRevision() == rev0 &&
@@ -553,7 +557,8 @@ data.extend({
     const auto gob = view.ResolveEnemy(10u);
     REQUIRE((gob.has_value() && gob->hp == 180));
     BattleRoster brost{};
-    BattleActor ra{}, fa{};
+    BattleActor ra{};
+    BattleActor fa{};
     ra.combatant = {.slot = 0u, .is_ally = true};
     ra.vitals = {.hp = 50, .ap = 40};
     ra.stats = {.level = 6,
@@ -568,8 +573,10 @@ data.extend({
     fa.vitals = {.hp = gob->hp};
     fa.stats = {
         .level = 3, .max_hp = gob->hp, .power = gob->pwr, .defense = gob->def, .agility = gob->agl, .intelligence = 5};
-    const auto rb = brost.CreateActor(ra), fb = brost.CreateActor(fa);
-    const std::array<bof3::BattlerId, 1u> al{rb}, en{fb};
+    const auto rb = brost.CreateActor(ra);
+    const auto fb = brost.CreateActor(fa);
+    const std::array<bof3::BattlerId, 1u> al{rb};
+    const std::array<bof3::BattlerId, 1u> en{fb};
     sim::DeterministicRng rng{12345u};
     CombatResolver res{};
     res.SetCatalog(&view);

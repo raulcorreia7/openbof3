@@ -23,9 +23,13 @@ constexpr usize kMaxTextureBytes = 256u * 1024u * 1024u;
 }
 
 [[nodiscard]] bool ComputeTextureUploadBytes(const contract::TextureUpload& texture, usize& out_expected) noexcept {
-    const u64 bpp = texture.format == contract::kTextureFormatR8Indexed
-                        ? 1u
-                        : (texture.format == contract::kTextureFormatRGBA8 ? 4u : 0u);
+    constexpr u64 kRgba8BytesPerPixel = 4u;
+    u64 bpp = 0u;
+    if (texture.format == contract::kTextureFormatR8Indexed) {
+        bpp = 1u;
+    } else if (texture.format == contract::kTextureFormatRGBA8) {
+        bpp = kRgba8BytesPerPixel;
+    }
     if (bpp == 0u) return false;
     const u64 max_bytes = static_cast<u64>(std::min<u64>(kMaxTextureBytes, std::numeric_limits<usize>::max()));
     u64 row_bytes = static_cast<u64>(texture.width) * bpp;
@@ -366,6 +370,7 @@ void GameHost::CbDestroyMesh(void* host, u64 mesh_handle) noexcept {
             bridge->retired_mesh_ids.push_back(mesh_handle);
         }
     } catch (...) {
+        return;
     }
 }
 

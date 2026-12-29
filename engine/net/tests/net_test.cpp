@@ -108,7 +108,8 @@ TEST_CASE("net::protocol: u16 wraparound ordered delivery and exponential backof
     const auto auth_cfg = MakeAuth(0x33u);
     const AuthContext c2h{.config = &auth_cfg, .peer_id = 7u, .direction = AuthDirection::ClientToHost};
 
-    ReliableOrderedChannel tx{kMaxAuthPayloadBytes}, rx{kMaxAuthPayloadBytes};
+    ReliableOrderedChannel tx{kMaxAuthPayloadBytes};
+    ReliableOrderedChannel rx{kMaxAuthPayloadBytes};
     constexpr u16 kStart = 65532u;
     tx.Reset(kStart);
     rx.Reset(kStart);
@@ -149,7 +150,8 @@ TEST_CASE("net::protocol: u16 wraparound ordered delivery and exponential backof
 }
 
 TEST_CASE("net::faults: auth, crc, rate-limit, reassembly caps, and lossy loopback transfer") {
-    const auto auth_cfg = MakeAuth(0x77u), wrong_cfg = MakeAuth(0x99u);
+    const auto auth_cfg = MakeAuth(0x77u);
+    const auto wrong_cfg = MakeAuth(0x99u);
     const AuthContext valid{.config = &auth_cfg, .peer_id = 1u, .direction = AuthDirection::ClientToHost};
     const AuthContext wrong{.config = &wrong_cfg, .peer_id = 1u, .direction = AuthDirection::ClientToHost};
 
@@ -186,13 +188,16 @@ TEST_CASE("net::faults: auth, crc, rate-limit, reassembly caps, and lossy loopba
     CHECK(reasm.ActiveCount() == 0u);
 
     auto bus = LoopbackNetwork::Create({15u, 10u, 0.20f, 0.25f, 0.10f, 35u, 0xC0FFEE1234ULL});
-    const Endpoint ep_a = Endpoint::Loopback(4001u), ep_b = Endpoint::Loopback(4002u);
+    const Endpoint ep_a = Endpoint::Loopback(4001u);
+    const Endpoint ep_b = Endpoint::Loopback(4002u);
     auto tr_a = bus->CreateEndpoint(ep_a, TransportTrust::AuthenticatedSession);
     auto tr_b = bus->CreateEndpoint(ep_b, TransportTrust::AuthenticatedSession);
-    ReliableOrderedChannel ch_a{kMaxAuthPayloadBytes}, ch_b{kMaxAuthPayloadBytes};
+    ReliableOrderedChannel ch_a{kMaxAuthPayloadBytes};
+    ReliableOrderedChannel ch_b{kMaxAuthPayloadBytes};
 
     constexpr usize kCount = 12u;
-    std::vector<std::vector<byte>> sent, got;
+    std::vector<std::vector<byte>> sent;
+    std::vector<std::vector<byte>> got;
     for (usize i = 0u; i < kCount; ++i) {
         auto m = MakePattern(300u + i * 100u, static_cast<u8>(i + 1u));
         REQUIRE(ch_a.QueueMessage(m).has_value());
@@ -255,7 +260,8 @@ TEST_CASE("net::session: lobby identity verification, handshake codecs, and delt
     CHECK(host.EvaluateHello(hello, 120u).error().reason == LobbyRejectReason::SessionFull);
 
     // Chunked XOR+zstd delta, missing-baseline fallback, corrupt atomic rejection, and pre-alloc caps.
-    SnapshotDeltaChannel tx{}, rx{};
+    SnapshotDeltaChannel tx{};
+    SnapshotDeltaChannel rx{};
     auto s10 = MakeEntropy(4096u, 0x9E37'79B9'7F4A'7C15ULL);
     const auto full = tx.EncodeStateChunks(10u, s10);
     REQUIRE((full.has_value() && full->size() >= 3u));
@@ -326,6 +332,7 @@ TEST_CASE("net::input_sync: rollback misprediction, WaitForRemote, and exact-tic
     CHECK(sync.DecideNextStep().action == StepAction::WaitForRemote);
 
     std::vector<NetInputFrame> remote;
+    remote.reserve(4u);
     for (u64 t = 0u; t < 4u; ++t)
         remote.push_back({.tick = t, .peer_mask = 0x03u, .held_mask = (t == 2u) ? 0x08u : 0u});
     const auto rb_wire = EncodeInputBundleVec(remote);
@@ -359,7 +366,8 @@ TEST_CASE("net::transport: UDP refuses zero key under AuthenticatedSession and e
     const auto auth_cfg = MakeAuth(0x5Cu);
     const UdpTransportConfig cfg{
         .bind_endpoint = Endpoint::Loopback(0u), .trust = TransportTrust::AuthenticatedSession, .auth = auth_cfg};
-    auto udp_a = MakeUdpTransport(cfg), udp_b = MakeUdpTransport(cfg);
+    auto udp_a = MakeUdpTransport(cfg);
+    auto udp_b = MakeUdpTransport(cfg);
     REQUIRE((udp_a.has_value() && udp_b.has_value() && (*udp_a)->LocalEndpoint().port != 0u &&
              (*udp_b)->LocalEndpoint().port != 0u));
 

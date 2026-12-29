@@ -259,10 +259,13 @@ bool AckTracker::RecordReceived(u16 seq) noexcept {
     if (seq == m_remote_ack) return false;
     if (SeqGreater(seq, m_remote_ack)) {
         const u32 shift = static_cast<u32>(static_cast<u16>(seq - m_remote_ack));
-        m_remote_ack_bits = shift > kAckWindowBits ? 0u
-                                                   : (shift == kAckWindowBits
-                                                          ? (u32{1u} << (kAckWindowBits - 1u))
-                                                          : ((m_remote_ack_bits << shift) | (u32{1u} << (shift - 1u))));
+        if (shift > kAckWindowBits) {
+            m_remote_ack_bits = 0u;
+        } else if (shift == kAckWindowBits) {
+            m_remote_ack_bits = u32{1u} << (kAckWindowBits - 1u);
+        } else {
+            m_remote_ack_bits = (m_remote_ack_bits << shift) | (u32{1u} << (shift - 1u));
+        }
         m_remote_ack = seq;
         return true;
     }

@@ -272,7 +272,8 @@ TEST_CASE("updater: streaming byte cap, truncation, poisoned URLs, and redirect 
     bool chunk_rejected = false;
     const auto stream_res =
         FetchBounded("https://api.github.com/test", 12u, false, [&](StrView, usize, const UpdateChunkFn& on_chunk) {
-            const Str c1(8u, 'a'), c2(8u, 'b');
+            const Str c1(8u, 'a');
+            const Str c2(8u, 'b');
             if (on_chunk(AsBytes(c1)) && !on_chunk(AsBytes(c2))) chunk_rejected = true;
             return mk_resp({});
         });
@@ -280,7 +281,10 @@ TEST_CASE("updater: streaming byte cap, truncation, poisoned URLs, and redirect 
 }
 
 TEST_CASE("updater: fail-closed signature verification, downgrade, and swapped staged bytes") {
-    constexpr StrView kPayload = "abc", kSig = "goodsig!", kSigHex = "676f6f6473696721", kBadSig = "bad-sig!";
+    constexpr StrView kPayload = "abc";
+    constexpr StrView kSig = "goodsig!";
+    constexpr StrView kSigHex = "676f6f6473696721";
+    constexpr StrView kBadSig = "bad-sig!";
     const SignedUpdateMetadata meta{.version = "2.0.0",
                                     .target_platform = "linux-x64",
                                     .component = "core-engine",

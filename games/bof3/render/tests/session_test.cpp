@@ -121,7 +121,8 @@ void RunZeroAlloc(Session& s, MockHost& m, const char* label) {
 
 TEST_CASE("session: title boot, glyph families, warp/dev_room/menu, oracle determinism, and zero-alloc steady state") {
     MockHost mock{};
-    Session s{}, b{};
+    Session s{};
+    Session b{};
     REQUIRE((s.Load(&mock.services, false) && b.Load(&mock.services, false)));
     for (u8 fam = 0u; fam <= static_cast<u8>(sim::InputGlyphFamily::Nintendo); ++fam) {
         mock.input.input_glyph_family = fam;
@@ -129,7 +130,8 @@ TEST_CASE("session: title boot, glyph families, warp/dev_room/menu, oracle deter
     }
 
     // Oracle determinism & domain queries.
-    const Str oa = QueryJson(s, "oracle"), ob = QueryJson(b, "oracle");
+    const Str oa = QueryJson(s, "oracle");
+    const Str ob = QueryJson(b, "oracle");
     CHECK((oa == ob && oa.find(R"("rng":)") != Str::npos && oa.find(R"("flags_crc":)") != Str::npos &&
            oa.find(R"("inv_crc":)") != Str::npos && QueryJson(s, "world").find(R"("mode":"Title")") != Str::npos &&
            QueryJson(s, "party").find(R"("hero":"Ryu")") != Str::npos &&
@@ -242,6 +244,7 @@ TEST_CASE(
         REQUIRE(roster.AddMember(roster.CreateCharacter(MakeAlly(20u + i, "Ally", 200, 40, 40, 14)), true));
     roster.ResolveAllDirtyStats();
     std::vector<Enemy> horde;
+    horde.reserve(8u);
     for (u32 i = 0u; i < 8u; ++i) horde.push_back(MakeEnemy(300u + i, "Slime", 1, 2, 0, 1));
     host.EnterBattle(99u, horde, false);
     auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
@@ -362,8 +365,10 @@ TEST_CASE("session: SceneFactory custom scenes, F5 mid-battle snapshot/RNG/resum
     for (StrView sid : {kSceneIdTitle, kSceneIdField, kSceneIdBattle, kSceneIdCamp, kSceneIdMenu, kSceneIdShop,
                         kSceneIdInn, kSceneIdWorldMap, kSceneIdDevRoom, kSceneIdGameOver, kSceneIdBattleVictory})
         CHECK(host.Factory().Contains(sid));
-    Counters c1{}, c2{};
-    const PackId mod_a{"mymod.pack"}, mod_b{"othermod.pack"};
+    Counters c1{};
+    Counters c2{};
+    const PackId mod_a{"mymod.pack"};
+    const PackId mod_b{"othermod.pack"};
     REQUIRE(host.Factory().Register("mymod.mini", mod_a, 1u,
                                     [&] { return std::make_unique<ModScene>("mymod.mini", &c1); }));
     CHECK_FALSE(host.Factory().Register("mymod.mini", mod_a, 1u,
@@ -407,7 +412,8 @@ TEST_CASE("session: SceneFactory custom scenes, F5 mid-battle snapshot/RNG/resum
         (void)host.BattleRng().NextU32();
     }
     auto* b = std::get_if<BattleScene>(&host.ActiveScene());
-    auto *ea = b->roster.Find(b->enemies[0]), *aa = b->roster.Find(b->allies[0]);
+    auto* ea = b->roster.Find(b->enemies[0]);
+    auto* aa = b->roster.Find(b->allies[0]);
     ea->vitals.hp = 1;
     ea->ailments.mask = 0x15u;
     ea->ailments.turns[0] = 4u;
@@ -417,7 +423,8 @@ TEST_CASE("session: SceneFactory custom scenes, F5 mid-battle snapshot/RNG/resum
     aa->ailments.mask = 0x2Au;
     aa->ailments.turns[1] = 5u;
 
-    SceneHost ra{}, rb{};
+    SceneHost ra{};
+    SceneHost rb{};
     REQUIRE((ra.Load(&mock.services, false) && rb.Load(&mock.services, false)));
     const auto t0 = std::chrono::steady_clock::now();
     std::vector<byte> blob{};
@@ -470,7 +477,8 @@ TEST_CASE("session: SceneFactory custom scenes, F5 mid-battle snapshot/RNG/resum
            std::get<FieldScene>(live.ActiveScene()).controller.Leader().position.x == doctest::Approx(19.0f)));
 
     // Pending edge latch survives 60Hz mid-accumulator snapshot.
-    SceneHost lo{}, lr{};
+    SceneHost lo{};
+    SceneHost lr{};
     REQUIRE((lo.Load(&mock.services, false) && lr.Load(&mock.services, false)));
     lo.EnterField(kSafeArea, "area005", Vec3{5.0f, 0.0f, 5.0f});
     mock.input.held_mask = mock.input.pressed_mask = sdk::kInputMenu;

@@ -246,7 +246,8 @@ TEST_CASE("bof3_retail_emi") {
     bad = orig;
     bad.pop_back();
     Reject<std::exception>([&] { (void)ParseEmi(bad); }, "sector aligned");
-    const EmiReplacement oor{2, repl}, dup[] = {{0, repl}, {0, repl}};
+    const EmiReplacement oor{2, repl};
+    const EmiReplacement dup[] = {{0, repl}, {0, repl}};
     Reject<std::exception>([&] { (void)RebuildEmi(orig, std::span(&oor, 1)); }, "out of range");
     Reject<std::exception>([&] { (void)RebuildEmi(orig, dup); }, "multiple replacements");
 }
@@ -452,7 +453,8 @@ TEST_CASE("bof3_retail_animation_script_area_cells_reserve") {
 
     std::vector<byte> zbuf(5000);
     Input zin{zbuf, 0, 0x80032000};
-    const auto &reserve = FindFormat("reserve"), &cells_fmt = FindFormat("area-cells");
+    const auto& reserve = FindFormat("reserve");
+    const auto& cells_fmt = FindFormat("area-cells");
     Require(reserve.probe(zin) && !cells_fmt.probe(zin), "reserve");
     zbuf.back() = byte{1};
     Require(!reserve.probe(zin) && cells_fmt.probe(zin), "cells");
@@ -628,6 +630,7 @@ TEST_CASE("bof3_retail_sprites_texture_registry_str_xa") {
                 std::vector<u8>{0x41, 0x41, 0x41, 0x41},
             "overlap");
     std::vector<u8> alt;
+    alt.reserve(20);
     for (u32 i = 0; i < 20; ++i) alt.push_back(static_cast<u8>(i % 2 ? 0x42 : 0x41));
     Require(DecodeSheet(SheetBody(20, {byte{0x03}, byte{0x41}, byte{0x42}, byte{0xee}, byte{0x1f}}), 10, 1, 2) == alt,
             "max copy");
@@ -821,7 +824,8 @@ TEST_CASE("bof3_retail_golden" * doctest::skip(!GoldenDir().has_value())) {
     const auto tim = DecodeTim(tb);
     CHECK((tb.size() == 192U && tim.mode == TimMode::Indexed4 && tim.clut && tim.clut->width == 16U &&
            EncodeTim(tim) == tb));
-    const auto vhb = fixtures::ReadHostFile(root / "synthetic.vh"), vbb = fixtures::ReadHostFile(root / "synthetic.vb");
+    const auto vhb = fixtures::ReadHostFile(root / "synthetic.vh");
+    const auto vbb = fixtures::ReadHostFile(root / "synthetic.vb");
     const auto vh = ParseVabHeader(vhb);
     const auto vb = ParseVabBody(vbb);
     CHECK_NOTHROW(ValidateBank(vh, vb));
@@ -858,9 +862,27 @@ TEST_CASE("bof3_retail_disc_corpus" * doctest::skip(!DiscDir().has_value())) {
         }
 
     // All EMI format entries + VAB pairs + textures + STR/XA + full dispatch.
-    usize actors = 0, tiles = 0, cues = 0, msgs = 0, mod_b = 0, slots = 0, clips = 0, res_b = 0;
-    usize r1 = 0, r2 = 0, ssec = 0, srec = 0, spast = 0, sempty = 0, scores = 0, seq_b = 0;
-    usize sp_s = 0, sp_sh = 0, sp_a = 0, sp_f = 0, sp_r = 0;
+    usize actors = 0;
+    usize tiles = 0;
+    usize cues = 0;
+    usize msgs = 0;
+    usize mod_b = 0;
+    usize slots = 0;
+    usize clips = 0;
+    usize res_b = 0;
+    usize r1 = 0;
+    usize r2 = 0;
+    usize ssec = 0;
+    usize srec = 0;
+    usize spast = 0;
+    usize sempty = 0;
+    usize scores = 0;
+    usize seq_b = 0;
+    usize sp_s = 0;
+    usize sp_sh = 0;
+    usize sp_a = 0;
+    usize sp_f = 0;
+    usize sp_r = 0;
     const auto& af = FindFormat("area-actors");
     Archives(bin, [&](EmiArchive& a) {
         const auto before = actors;
@@ -937,9 +959,16 @@ TEST_CASE("bof3_retail_disc_corpus" * doctest::skip(!DiscDir().has_value())) {
                 sp_sh == 741 && sp_a == 995 && sp_f == 8142 && sp_r == 4382,
             "corpus counts");
 
-    const auto &up = FindFormat("vram-upload"), &cl = FindFormat("clut"), &vh = FindFormat("vab-header"),
-               &vb = FindFormat("vab-body");
-    u32 texs = 0, pals = 0, pairs = 0, bodies = 0, tones = 0, samps = 0;
+    const auto& up = FindFormat("vram-upload");
+    const auto& cl = FindFormat("clut");
+    const auto& vh = FindFormat("vab-header");
+    const auto& vb = FindFormat("vab-body");
+    u32 texs = 0;
+    u32 pals = 0;
+    u32 pairs = 0;
+    u32 bodies = 0;
+    u32 tones = 0;
+    u32 samps = 0;
     usize disp = 0;
     std::set<std::string_view> ids;
     Archives(bin, [&](EmiArchive& a) {
@@ -983,7 +1012,8 @@ TEST_CASE("bof3_retail_disc_corpus" * doctest::skip(!DiscDir().has_value())) {
     const auto& mv = std::any_cast<const Movie&>(sd);
     Require(mv.Frames().size() == 231 && mv.Sectors().size() == 1155 && sf.encode(sd) == str_b, "movie");
     const auto& xf = FindFormat("xa");
-    u32 xsec = 0, xau = 0;
+    u32 xsec = 0;
+    u32 xau = 0;
     for (const auto* p : {"bmag_xa/magic00.str", "sce_xa/s_xa00.str", "sce_xa/voice.str"}) {
         auto f = bin.files.Open(bin.prefix + p).value();
         std::array<byte, kXaRawHeaderBytes> pre{};

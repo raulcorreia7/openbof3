@@ -43,7 +43,8 @@ int HostFnCall(lua_State* state, LuauHost::Impl* host, u32 slot_idx, u32 expecte
         err_out = "host function not registered";
         return -1;
     }
-    core::SmallVector<LuauScalar, 8> args;
+    constexpr usize kInlineHostArgs = 8u;
+    core::SmallVector<LuauScalar, kInlineHostArgs> args;
     args.reserve(static_cast<usize>(argc));
     for (int i = 1; i <= argc; ++i) {
         const int t = lua_type(state, i);
@@ -68,7 +69,8 @@ int HostFnCall(lua_State* state, LuauHost::Impl* host, u32 slot_idx, u32 expecte
         err_out = res.error().empty() ? Str("host function failed") : std::move(res.error());
         return -1;
     }
-    lua_checkstack(state, static_cast<int>(res->size()) + 4);
+    constexpr int kReturnStackHeadroom = 4;
+    lua_checkstack(state, static_cast<int>(res->size()) + kReturnStackHeadroom);
     for (const auto& scalar : *res) internal::PushLuauScalar(state, scalar);
     return static_cast<int>(res->size());
 }
@@ -187,9 +189,10 @@ void LuauHost::Impl::InstallHostFunction(StrView table_name, StrView fn_name) {
                 lua_pop(l, 1);
                 continue;
             }
+            constexpr int kModEnvStackIdx = -3;
             lua_createtable(l, 0, 1);
             lua_pushvalue(l, -1);
-            lua_setfield(l, -3, tkey.c_str());
+            lua_setfield(l, kModEnvStackIdx, tkey.c_str());
         } else {
             lua_setreadonly(l, -1, 0);
         }

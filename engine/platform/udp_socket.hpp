@@ -50,8 +50,8 @@ public:
 
     [[nodiscard]] UdpAddress LocalAddress() const noexcept { return m_local; }
     [[nodiscard]] bool IsOpen() const noexcept { return m_handle != kInvalidHandle; }
-    [[nodiscard]] core::Expected<core::usize, UdpError> SendTo(UdpAddress to, core::ByteSpan datagram);
-    [[nodiscard]] core::Opt<UdpReceived> PollReceive(core::MutByteSpan buffer);
+    [[nodiscard]] core::Expected<core::usize, UdpError> SendTo(UdpAddress to, core::ByteSpan datagram) const;
+    [[nodiscard]] core::Opt<UdpReceived> PollReceive(core::MutByteSpan buffer) const;
     void Close() noexcept;
 
 private:

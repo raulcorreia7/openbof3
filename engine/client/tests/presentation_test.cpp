@@ -243,19 +243,22 @@ TEST_CASE("interpolation_test: profiles_camera_clock_latch_arena_ui_and_rhi_dedu
     for (const auto [sim_hz, pres_hz] : std::array<std::pair<u32, u32>, 3>{{{30u, 120u}, {60u, 240u}, {30u, 360u}}})
         RunInterpolationProfile(sim_hz, pres_hz);
 
-    const CameraState prev{Vec3{0, 0, 0}, 3.0f, 0.5f, 10.0f}, curr{Vec3{10, 2, 4}, -3.0f, 0.7f, 14.0f};
-    const CameraState mid = InterpolateCamera(prev, curr, false, 0.5f),
-                      snap = InterpolateCamera(prev, curr, true, 0.25f);
+    const CameraState prev{Vec3{0, 0, 0}, 3.0f, 0.5f, 10.0f};
+    const CameraState curr{Vec3{10, 2, 4}, -3.0f, 0.7f, 14.0f};
+    const CameraState mid = InterpolateCamera(prev, curr, false, 0.5f);
+    const CameraState snap = InterpolateCamera(prev, curr, true, 0.25f);
     CHECK((std::abs(mid.position.x - 5.0f) < 1e-4f && std::abs(mid.distance - 12.0f) < 1e-4f &&
            std::abs(snap.position.x - 10.0f) < 1e-4f));
 
     FixedTimestepClock clock{1.0 / 60.0, 4u};
-    const auto r1 = clock.Advance(1.0 / 120.0), r2 = clock.Advance(1.0 / 120.0);
+    const auto r1 = clock.Advance(1.0 / 120.0);
+    const auto r2 = clock.Advance(1.0 / 120.0);
     CHECK((r1.sim_ticks == 0u && std::abs(r1.alpha - 0.5) < 1e-3 && r2.sim_ticks == 1u && r2.alpha < 1e-3));
 
     LateLatchInput latch;
     latch.Publish(HostInputRight, HostInputConfirm);
-    const auto det = latch.Latch(false, {HostInputLeft, 0u}), fluid = latch.Latch(true, {HostInputLeft, 0u});
+    const auto det = latch.Latch(false, {HostInputLeft, 0u});
+    const auto fluid = latch.Latch(true, {HostInputLeft, 0u});
     CHECK((det.held_mask == HostInputLeft && det.pressed_mask == 0u && fluid.held_mask == HostInputRight &&
            fluid.pressed_mask == HostInputConfirm));
 
@@ -267,7 +270,8 @@ TEST_CASE("interpolation_test: profiles_camera_clock_latch_arena_ui_and_rhi_dedu
     rhi::Device dev;
     const auto tex = dev.CreateTexture({16u, 16u, 1u, rhi::TextureFormat::RGBA8Unorm, "dedup", false, true});
     const auto vb = dev.CreateBuffer({256u, 16u, "vb", rhi::BufferUsage::Vertex});
-    const std::vector<byte> px(16u * 16u * 4u, byte{0xAB}), verts(256u, byte{0x12});
+    const std::vector<byte> px(16u * 16u * 4u, byte{0xAB});
+    const std::vector<byte> verts(256u, byte{0x12});
     dev.ResetUploadStats();
     dev.BeginUploadBatch();
     CHECK((dev.UploadTextureRgba8(tex, px) && dev.UploadBuffer(vb, verts) && dev.EndUploadBatch()));
@@ -294,7 +298,8 @@ TEST_CASE("interpolation_test: vsync_jitter_hfr_monotonic_nonfinite_yaw_orbit_an
     // 2. HFR monotonic presentation 120-240Hz + exact 180Hz boundary.
     for (u32 hz : {120u, 144u, 165u, 180u, 240u}) {
         FixedTimestepClock clk{1.0 / 60.0, 6u};
-        TransformPose prev{{0, 0, 0}, {1, 0, 0, 0}, {1, 1, 1}}, curr{{6, 0, 0}, {1, 0, 0, 0}, {1, 1, 1}};
+        TransformPose prev{{0, 0, 0}, {1, 0, 0, 0}, {1, 1, 1}};
+        TransformPose curr{{6, 0, 0}, {1, 0, 0, 0}, {1, 1, 1}};
         f64 last_a = -1.0;
         f32 last_x = -1.0f;
         u32 ticks = 0u;
@@ -323,13 +328,16 @@ TEST_CASE("interpolation_test: vsync_jitter_hfr_monotonic_nonfinite_yaw_orbit_an
     CHECK((t3.sim_ticks == 1u && t3.alpha == doctest::Approx(0.0).epsilon(1e-9)));
 
     // 3. Non-finite alpha + antipodal quaternions.
-    const TransformPose tp{{2, 3, 4}, {1, 0, 0, 0}, {1, 1, 1}}, tc{{10, 11, 12}, {0, 1, 0, 0}, {2, 2, 2}};
+    const TransformPose tp{{2, 3, 4}, {1, 0, 0, 0}, {1, 1, 1}};
+    const TransformPose tc{{10, 11, 12}, {0, 1, 0, 0}, {2, 2, 2}};
     const CameraState cp{{1, 2, 3}, 0.5f, 0.2f, 5.0f, {0.5f, -0.5f, 0.25f}};
     const CameraState cc{{9, 6, 7}, 1.5f, 0.4f, 9.0f, {2.5f, 1.5f, -0.75f}};
     for (f32 bad : {std::numeric_limits<f32>::quiet_NaN(), std::numeric_limits<f32>::infinity(),
                     -std::numeric_limits<f32>::infinity()}) {
-        const auto p = InterpolateTransform(tp, tc, false, bad), ps = InterpolateTransform(tp, tc, true, bad);
-        const auto c = InterpolateCamera(cp, cc, false, bad), cs = InterpolateCamera(cp, cc, true, bad);
+        const auto p = InterpolateTransform(tp, tc, false, bad);
+        const auto ps = InterpolateTransform(tp, tc, true, bad);
+        const auto c = InterpolateCamera(cp, cc, false, bad);
+        const auto cs = InterpolateCamera(cp, cc, true, bad);
         CHECK((p.position.x == doctest::Approx(2.0f) && ps.position.x == doctest::Approx(10.0f) &&
                c.position.x == doctest::Approx(1.0f) && c.pan_offset.x == doctest::Approx(0.5f) &&
                cs.position.x == doctest::Approx(9.0f) && cs.pan_offset.x == doctest::Approx(2.5f)));
@@ -339,15 +347,17 @@ TEST_CASE("interpolation_test: vsync_jitter_hfr_monotonic_nonfinite_yaw_orbit_an
     CHECK((std::isfinite(mid_a.rotation.w) && std::abs(math::Dot(q, mid_a.rotation)) > 0.9999f));
 
     // 4. Multi-turn yaw, pan_offset, SE(3) orbit, cut_epoch, and discrete sprite cel.
-    constexpr f32 kPi = std::numbers::pi_v<f32>, kDeg = kPi / 180.0f;
+    constexpr f32 kPi = std::numbers::pi_v<f32>;
+    constexpr f32 kDeg = kPi / 180.0f;
     const auto md = InterpolateCamera({Vec3{0.0f}, 350.0f * kDeg, 0.1f, 8.0f, {0, 1, 2}},
                                       {Vec3{4.0f}, 10.0f * kDeg, 0.5f, 12.0f, {2, 5, -2}}, false, 0.5f);
     CHECK((std::remainder(md.yaw_rad, 2.0f * kPi) == doctest::Approx(0.0f).epsilon(1e-4f) &&
            md.pan_offset.x == doctest::Approx(1.0f) && md.pan_offset.y == doctest::Approx(3.0f) &&
            md.pan_offset.z == doctest::Approx(0.0f)));
-    const CameraState mt_p{Vec3{0.0f}, 3.0f * kPi + 0.1f, 0, 5, {-1, 0, 0}},
-        mt_c{Vec3{0.0f}, -kPi - 0.1f, 0, 5, {3, 0, 0}};
-    const auto mt_m = InterpolateCamera(mt_p, mt_c, false, 0.5f), mt_s = InterpolateCamera(mt_p, mt_c, true, 0.25f);
+    const CameraState mt_p{Vec3{0.0f}, 3.0f * kPi + 0.1f, 0, 5, {-1, 0, 0}};
+    const CameraState mt_c{Vec3{0.0f}, -kPi - 0.1f, 0, 5, {3, 0, 0}};
+    const auto mt_m = InterpolateCamera(mt_p, mt_c, false, 0.5f);
+    const auto mt_s = InterpolateCamera(mt_p, mt_c, true, 0.25f);
     CHECK((mt_m.yaw_rad == doctest::Approx(3.0f * kPi).epsilon(1e-4f) && mt_m.pan_offset.x == doctest::Approx(1.0f) &&
            mt_s.yaw_rad == doctest::Approx(mt_c.yaw_rad) && mt_s.pan_offset.x == doctest::Approx(3.0f)));
 
@@ -373,8 +383,10 @@ TEST_CASE("interpolation_test: vsync_jitter_hfr_monotonic_nonfinite_yaw_orbit_an
     const auto cs = InterpolateCamera(op, cut, false, 0.25f);
     CHECK((cs.position.x == doctest::Approx(60.0f) && cs.target.x == doctest::Approx(50.0f) && cs.cut_epoch == 2u));
 
-    const SpriteCelState sp{{0, 0, 0}, {1, 1}, 3u, false, false, 7u}, sc{{10, 0, 0}, {2, 2}, 4u, true, false, 7u};
-    const auto sm = InterpolateSpriteCel(sp, sc, false, 0.5f), se = InterpolateSpriteCel(sp, sc, false, 1.0f);
+    const SpriteCelState sp{{0, 0, 0}, {1, 1}, 3u, false, false, 7u};
+    const SpriteCelState sc{{10, 0, 0}, {2, 2}, 4u, true, false, 7u};
+    const auto sm = InterpolateSpriteCel(sp, sc, false, 0.5f);
+    const auto se = InterpolateSpriteCel(sp, sc, false, 1.0f);
     SpriteCelState s_cut = sc;
     s_cut.cut_epoch = 8u;
     const auto ss = InterpolateSpriteCel(sp, s_cut, false, 0.1f);
@@ -383,8 +395,10 @@ TEST_CASE("interpolation_test: vsync_jitter_hfr_monotonic_nonfinite_yaw_orbit_an
            ss.position.x == doctest::Approx(10.0f) && ss.cel_index == 4u && ss.flip_x));
 
     // 5. Hor+ viewport projection & visibility guard band.
-    constexpr f32 kBaseVfov = kPi / 3.0f, kDepth = 10.0f;
-    f32 prev_hfov = 0.0f, prev_margin = 0.0f;
+    constexpr f32 kBaseVfov = kPi / 3.0f;
+    constexpr f32 kDepth = 10.0f;
+    f32 prev_hfov = 0.0f;
+    f32 prev_margin = 0.0f;
     for (const auto [w, h] : std::array<std::pair<u32, u32>, 8>{{{1080u, 1920u},
                                                                  {1080u, 1080u},
                                                                  {1280u, 960u},

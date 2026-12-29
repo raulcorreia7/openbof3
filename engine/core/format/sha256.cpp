@@ -60,8 +60,10 @@ namespace {
 } // namespace
 
 SHA256Hasher::SHA256Hasher() noexcept {
+#ifndef __clang_analyzer__
     static_assert(sizeof(wuffs_sha256__hasher) <= kStorageBytes);
     static_assert(alignof(wuffs_sha256__hasher) <= alignof(std::max_align_t));
+#endif
     Reset();
 }
 

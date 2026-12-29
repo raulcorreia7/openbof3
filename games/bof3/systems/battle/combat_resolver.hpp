@@ -325,7 +325,7 @@ public:
                      party::PartyRoster* party_roster = nullptr) noexcept;
     [[nodiscard]] static bool StepRoundEndEggHatch(BattleRoster& roster, BattlerId actor) noexcept;
     [[nodiscard]] static bool StepRoundEndBerserkCharge(BattleRoster& roster, BattlerId actor,
-                                                        sim::EventBus* bus = nullptr) noexcept;
+                                                        sim::EventBus* bus = nullptr);
     [[nodiscard]] static u32 TickRoundEndStatusRecovery(BattleRoster& roster, BattlerId actor,
                                                         sim::DeterministicRng& rng,
                                                         const StatusFade& fade_rules = {}) noexcept;
@@ -353,13 +353,12 @@ public:
                                sim::DeterministicRng& rng, party::Inventory* inventory = nullptr,
                                sim::EventBus* bus = nullptr, party::PartyRoster* party_roster = nullptr) const;
 
-    [[nodiscard]] static i64 ApplyPoisonTick(BattleRoster& roster, BattlerId actor,
-                                             sim::EventBus* bus = nullptr) noexcept;
+    [[nodiscard]] static i64 ApplyPoisonTick(BattleRoster& roster, BattlerId actor, sim::EventBus* bus = nullptr);
     [[nodiscard]] static i64 ApplyPoisonTick(BattleRoster& roster, BattlerId actor, const CombatFormulas& formulas,
-                                             sim::EventBus* bus = nullptr) noexcept;
+                                             sim::EventBus* bus = nullptr);
     [[nodiscard]] static bool TargetIsUndead(const BattleRoster& roster, BattlerId target) noexcept;
     static void ApplyDamageAndEvents(BattleRoster& roster, BattlerId attacker, BattlerId defender, i64 signed_delta,
-                                     bool critical, bool missed, sim::EventBus* bus, bool& out_fainted) noexcept;
+                                     bool critical, bool missed, sim::EventBus* bus, bool& out_fainted);
 
 private:
     [[nodiscard]] const Enemy* FindEnemyDef(const GameContent* content, u32 id) const noexcept;

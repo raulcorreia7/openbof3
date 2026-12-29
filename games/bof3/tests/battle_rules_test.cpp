@@ -218,12 +218,14 @@ TEST_CASE("BattleDamage, modifiers, EncounterPacing, BattleFlow, and BattleRoste
 
     // BattleRoster generational lifecycle.
     battle::BattleRoster roster{};
-    battle::BattleActor ally{}, foe{};
+    battle::BattleActor ally{};
+    battle::BattleActor foe{};
     ally.combatant.is_ally = true;
     ally.vitals.hp = 50;
     foe.combatant.is_ally = false;
     foe.vitals.hp = 0;
-    const BattlerId ida = roster.CreateActor(ally), idf = roster.CreateActor(foe);
+    const BattlerId ida = roster.CreateActor(ally);
+    const BattlerId idf = roster.CreateActor(foe);
     CHECK((roster.Contains(ida) && roster.Size() == 2u && roster.LivingAllies().size() == 1u &&
            roster.LivingEnemies().empty()));
     REQUIRE(roster.DestroyActor(idf));
@@ -361,7 +363,8 @@ TEST_CASE("BattleSelection, TurnVitals, TurnOrder, StatusFade, RoundEnd, TurnQue
            BMagicRules::AllocFreeSlot(&pool[0].flags, sizeof(Slot), 3) == 1u &&
            BMagicRules::AllocFreeSlot(&pool[0].flags, sizeof(Slot), 3) == 2u &&
            BMagicRules::AllocFreeSlot(&pool[0].flags, sizeof(Slot), 3) == BMagicRules::kNoSlot));
-    u8 cnt = 1u, mode = 2u;
+    u8 cnt = 1u;
+    u8 mode = 2u;
     const auto fade = BMagicRules::StepPaletteFade(BMagicPaletteFadeDirection::Brighten, cnt, mode);
     CHECK((fade.delta == 1 && fade.finished && mode == 3u && BMagicRules::ShouldFinishOnZeroTick(0u, 0u)));
 
@@ -406,15 +409,18 @@ TEST_CASE("Injected CombatFormulas and all 9 battle GameplayFixes classic vs fix
           100);
 
     BattleRoster r{};
-    BattleActor a{}, f{};
+    BattleActor a{};
+    BattleActor f{};
     a.combatant = {.slot = 0u, .is_ally = true};
     a.vitals = {.hp = 100, .ap = 20};
     a.stats = atk;
     f.combatant = {.slot = 0u, .is_ally = false};
     f.vitals = {.hp = 100, .ap = 10};
     f.stats = def;
-    const BattlerId aid = r.CreateActor(a), fid = r.CreateActor(f);
-    const std::array<BattlerId, 1> allies{aid}, enemies{fid};
+    const BattlerId aid = r.CreateActor(a);
+    const BattlerId fid = r.CreateActor(f);
+    const std::array<BattlerId, 1> allies{aid};
+    const std::array<BattlerId, 1> enemies{fid};
     CHECK((CombatResolver::ApplyPoisonTick(r, aid, cres.Formulas()) == 42 && r.Find(aid)->vitals.hp == 58));
     CHECK(CombatResolver::AttemptEscape(r, allies, enemies, 1u, false, false, {}, rng, &cres.Formulas()).chance == 60u);
     Enemy foe_e{};
@@ -431,7 +437,8 @@ TEST_CASE("Injected CombatFormulas and all 9 battle GameplayFixes classic vs fix
     CHECK((tsched.Queue().size() == 3u && tsched.Queue()[0].initiative == 515 && tsched.Queue()[1].extra_turn));
 
     // GameplayFixes toggles.
-    const GameplayFixes classic = GameplayFixes::Classic(), fixed = GameplayFixes::AllEnabled();
+    const GameplayFixes classic = GameplayFixes::Classic();
+    const GameplayFixes fixed = GameplayFixes::AllEnabled();
     CombatResolver resolver{};
     const PendingTurnItemRollback pend{
         .reserved_count = 1u, .swapped_equip_mid_turn = true, .pre_swap_equip_id = 10u, .post_swap_equip_id = 25u};
@@ -441,7 +448,8 @@ TEST_CASE("Injected CombatFormulas and all 9 battle GameplayFixes classic vs fix
     ElementalAffinity absorb{};
     absorb.resistance.fill(2u);
     absorb.resistance[0] = 7u;
-    sim::DeterministicRng mr1{77u, sim::RngMode::Original}, mr2{77u, sim::RngMode::Original};
+    sim::DeterministicRng mr1{77u, sim::RngMode::Original};
+    sim::DeterministicRng mr2{77u, sim::RngMode::Original};
     CHECK((CombatResolver::RollMagicDamage(1, 0, 500, kBattleElementFire, &absorb, FormationId::Normal, false, false,
                                            false, {.fixes = &classic}, mr1) == 0 &&
            CombatResolver::RollMagicDamage(1, 0, 500, kBattleElementFire, &absorb, FormationId::Normal, false, false,
@@ -449,10 +457,12 @@ TEST_CASE("Injected CombatFormulas and all 9 battle GameplayFixes classic vs fix
 
     CHECK((BattleEscapeChance(0, 3u, false) == 40u && BattleEscapeChance(0, 2u, false) == 48u));
 
-    party::ResolvedAttributes low_atk{.level = 1, .max_hp = 50, .power = 2, .crit_rate = 100.0},
-        hi_def{.level = 1, .max_hp = 50, .defense = 500};
-    bool cc = false, cf2 = false;
-    sim::DeterministicRng cr1{99u, sim::RngMode::Original}, cr2{99u, sim::RngMode::Original};
+    party::ResolvedAttributes low_atk{.level = 1, .max_hp = 50, .power = 2, .crit_rate = 100.0};
+    party::ResolvedAttributes hi_def{.level = 1, .max_hp = 50, .defense = 500};
+    bool cc = false;
+    bool cf2 = false;
+    sim::DeterministicRng cr1{99u, sim::RngMode::Original};
+    sim::DeterministicRng cr2{99u, sim::RngMode::Original};
     const i64 dc = resolver.RollPhysicalDamage(low_atk, hi_def, 0u, 0u, false, false, FormationId::Normal, false, {},
                                                {}, {.fixes = &classic}, cr1, cc);
     const i64 df = resolver.RollPhysicalDamage(low_atk, hi_def, 0u, 0u, false, false, FormationId::Normal, false, {},
@@ -462,11 +472,13 @@ TEST_CASE("Injected CombatFormulas and all 9 battle GameplayFixes classic vs fix
     CHECK((TurnScheduler::QualifiesForExTurn(20, 10, 11) && !TurnScheduler::QualifiesForExTurnExact(20, 21, 2, 11) &&
            TurnScheduler::QualifiesForExTurnExact(21, 21, 2, 11)));
 
-    party::ResolvedAttributes fatk{.level = 20, .max_hp = 200, .power = 100},
-        pdef{.level = 20, .max_hp = 200, .defense = 20};
+    party::ResolvedAttributes fatk{.level = 20, .max_hp = 200, .power = 100};
+    party::ResolvedAttributes pdef{.level = 20, .max_hp = 200, .defense = 20};
     CombatFlags ff{.power_boost = true, .focus_counter = 1u};
-    bool fc1 = false, fc2 = false;
-    sim::DeterministicRng fr1{55u, sim::RngMode::Original}, fr2{55u, sim::RngMode::Original};
+    bool fc1 = false;
+    bool fc2 = false;
+    sim::DeterministicRng fr1{55u, sim::RngMode::Original};
+    sim::DeterministicRng fr2{55u, sim::RngMode::Original};
     CHECK(resolver.RollPhysicalDamage(fatk, pdef, 20u, 0u, false, false, FormationId::Normal, true, ff, {},
                                       {.fixes = &fixed}, fr2, fc2) >
           resolver.RollPhysicalDamage(fatk, pdef, 20u, 0u, false, false, FormationId::Normal, true, ff, {},
@@ -568,7 +580,8 @@ TEST_CASE("Examine learning, Dragon upkeep/rewind, StatusFade RNG parity, combat
         p->ailments.mask = mask;
         p->ailments.turns.fill(turns);
         p->affinity.resistance.fill(resist);
-        sim::DeterministicRng r_act{kSeed, sim::RngMode::Original}, r_ora{kSeed, sim::RngMode::Original};
+        sim::DeterministicRng r_act{kSeed, sim::RngMode::Original};
+        sim::DeterministicRng r_ora{kSeed, sim::RngMode::Original};
         for (u32 i = 0; i < expected_draws; ++i) (void)r_ora.Range(0u, (i % 2u == 0u) ? 99u : 9999u);
         const u32 rec = CombatResolver::TickRoundEndStatusRecovery(roster, peco, r_act);
         CHECK((rec == expected_rec && p->ailments.mask == expected_rem &&
@@ -599,8 +612,10 @@ TEST_CASE("Examine learning, Dragon upkeep/rewind, StatusFade RNG parity, combat
     CHECK((CombatResolver::StepRoundEndEggHatch(roster, ryu) &&
            roster.Find(ryu)->vitals.hp == roster.Find(ryu)->stats.max_hp));
 
-    roster.Find(ryu)->flags.stat_multipliers.fill(0);
-    roster.Find(ryu)->dirty_stats = true;
+    auto* ryu_actor = roster.Find(ryu);
+    REQUIRE(ryu_actor != nullptr);
+    ryu_actor->flags.stat_multipliers.fill(0);
+    ryu_actor->dirty_stats = true;
     (void)roster.RecomputeStats(ryu);
     const i64 bpwr = roster.Find(ryu)->stats.power;
     (void)CombatResolver::ResolveMagic(roster, nullptr, ryu,
@@ -655,7 +670,8 @@ TEST_CASE("Examine learning, Dragon upkeep/rewind, StatusFade RNG parity, combat
     CHECK((!active && IsDragonFormRevertedThisRound(dts, 2)));
 
     // DevRoom procedural vs disc-backed fallback.
-    FieldMap proc{}, backed{};
+    FieldMap proc{};
+    FieldMap backed{};
     BuildDevRoomFieldMap(proc, nullptr);
     CHECK((proc.width == kDevRoomMapWidth && proc.placements[0].image.width == 16u &&
            proc.placements[0].image.height == 24u));

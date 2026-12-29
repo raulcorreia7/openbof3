@@ -27,55 +27,65 @@ struct OpcodeMeta {
     u8 length = 1u;
 };
 
-[[nodiscard]] consteval u8 ComputeOpcodeLength(u8 op) noexcept {
-    const u8 group = op & kGroupMask;
-    if (group == kGrpFlow) {
-        if (op == 0x01u || op == 0x02u || op == 0x0Eu || op == 0x0Fu) return 3u;
-        if (op == 0x03u || op == 0x0Au || op == 0x0Cu) return 2u;
-        if (op >= 0x04u && op <= 0x09u) return 7u;
-        if (op == 0x0Du) return 5u;
-        return 1u;
-    }
-    if (group == kGrpStage) {
-        if (op == 0x86u || op == 0x8Cu) return 2u;
-        if (op == 0x84u || op == 0x89u || op == 0x8Au) return 3u;
-        return 1u;
-    }
-    if (group == kGrpSpawn) return op == 0x9Fu ? 1u : 3u;
-    if (group == kGrpVar) return (op & kVarIndexMask) <= 1u ? 2u : 1u;
-    if (group == kGrpSound) {
-        if ((op >= 0xB0u && op <= 0xB5u) || op == 0xBEu) return 2u;
-        if (op == 0xB9u) return 3u;
-        if (op == 0xB8u || op == 0xBCu || op == 0xBDu) return 4u;
-        if (op == 0xBAu || op == 0xBBu) return 5u;
-        return 1u;
-    }
-    if (group == kGrpAppearance) {
-        if (op == 0xC0u) return 5u;
-        if (op == 0xC1u || op == 0xC2u || op == 0xC6u) return 4u;
-        if (op == 0xC3u || op == 0xC4u) return 6u;
-        if (op == 0xC8u) return 3u;
-        if (op == 0xCCu || op == 0xCDu || op == 0xCEu) return 1u;
-        return 2u;
-    }
-    if (group == kGrpWait) return op == 0xDEu ? 2u : 1u;
-    if (group == kGrpControl) {
-        if (op == 0xE0u) return 2u;
-        if (op == 0xE1u || op == 0xE2u) return 3u;
-        return 1u;
-    }
-    if (group == kGrpMotion) {
-        if (op == 0xF6u || op == 0xF8u) return 2u;
-        if (op == 0xF7u) return 4u;
-        return 1u;
-    }
-    return 1u;
-}
+struct OpcodeLengthRange {
+    u8 first;
+    u8 last;
+    u8 length;
+};
+
+constexpr auto kOpcodeLengthRanges = std::to_array<OpcodeLengthRange>({
+    // Flow (0x00..0x0F)
+    {0x01u, 0x02u, 3u},
+    {0x03u, 0x03u, 2u},
+    {0x04u, 0x09u, 7u},
+    {0x0Au, 0x0Au, 2u},
+    {0x0Cu, 0x0Cu, 2u},
+    {0x0Du, 0x0Du, 5u},
+    {0x0Eu, 0x0Fu, 3u},
+    // Stage (0x80..0x8F)
+    {0x84u, 0x84u, 3u},
+    {0x86u, 0x86u, 2u},
+    {0x89u, 0x8Au, 3u},
+    {0x8Cu, 0x8Cu, 2u},
+    // Spawn (0x90..0x9E = 3, 0x9F = 1)
+    {0x90u, 0x9Eu, 3u},
+    // Sound (0xB0..0xBF)
+    {0xB0u, 0xB5u, 2u},
+    {0xB8u, 0xB8u, 4u},
+    {0xB9u, 0xB9u, 3u},
+    {0xBAu, 0xBBu, 5u},
+    {0xBCu, 0xBDu, 4u},
+    {0xBEu, 0xBEu, 2u},
+    // Appearance (0xC0..0xCF default = 2, then overrides)
+    {0xC0u, 0xCFu, 2u},
+    {0xC0u, 0xC0u, 5u},
+    {0xC1u, 0xC2u, 4u},
+    {0xC3u, 0xC4u, 6u},
+    {0xC6u, 0xC6u, 4u},
+    {0xC8u, 0xC8u, 3u},
+    {0xCCu, 0xCEu, 1u},
+    // Wait (0xD0..0xDF)
+    {0xDEu, 0xDEu, 2u},
+    // Control (0xE0..0xEF)
+    {0xE0u, 0xE0u, 2u},
+    {0xE1u, 0xE2u, 3u},
+    // Motion (0xF0..0xFF)
+    {0xF6u, 0xF6u, 2u},
+    {0xF7u, 0xF7u, 4u},
+    {0xF8u, 0xF8u, 2u},
+});
 
 [[nodiscard]] consteval std::array<OpcodeMeta, kLabelTableSize> BuildOpcodeTable() noexcept {
     std::array<OpcodeMeta, kLabelTableSize> table{};
     for (usize i = 0u; i < kLabelTableSize; ++i) {
-        table[i] = OpcodeMeta{.length = ComputeOpcodeLength(static_cast<u8>(i))};
+        const auto op = static_cast<u8>(i);
+        const u8 len = (op & kGroupMask) == kGrpVar && (op & kVarIndexMask) <= 1u ? 2u : 1u;
+        table[i] = OpcodeMeta{.length = len};
+    }
+    for (const OpcodeLengthRange& range : kOpcodeLengthRanges) {
+        for (usize op = range.first; op <= range.last; ++op) {
+            table[op] = OpcodeMeta{.length = range.length};
+        }
     }
     return table;
 }

@@ -48,8 +48,10 @@ TEST_CASE("sim::scaling: DT multipliers, 64-bit compose, anti-sponge regen, and 
 
     const std::string dumped = SerializeScalingConfigTOML(cfg);
     REQUIRE(!dumped.empty());
-    ParsedScalingBundle parsed{}, bad{};
-    std::string err{}, bad_err{};
+    ParsedScalingBundle parsed{};
+    ParsedScalingBundle bad{};
+    std::string err{};
+    std::string bad_err{};
     REQUIRE_MESSAGE(ParseScalingConfigTOML(dumped, cfg, parsed, &err), err);
     CHECK(parsed.config == cfg);
     ApplyParsedScalingBundle(parsed, true);
@@ -80,7 +82,8 @@ TEST_CASE("sim::scaling: crit parity, adaptive pack spawns, and reinforcement de
         sr.is_party = true;
         sr.curve = curve;
         sr.config = &cfg;
-        const core::i32 pc = EvalPhysicalCritChancePct(pr), sc = EvalSpellCritChancePct(sr);
+        const core::i32 pc = EvalPhysicalCritChancePct(pr);
+        const core::i32 sc = EvalSpellCritChancePct(sr);
         CHECK((pc <= 40 && sc <= 40 && std::abs(pc - sc) <= 3));
     }
 
@@ -107,7 +110,9 @@ TEST_CASE("sim::scaling: crit parity, adaptive pack spawns, and reinforcement de
            RollDynamicReinforcementCount(10, kEnemyPackOff, 42u) == 0 &&
            RollDynamicReinforcementCount(12, kEnemyPackAdaptive, 0x12345678ULL) ==
                RollDynamicReinforcementCount(12, kEnemyPackAdaptive, 0x12345678ULL)));
-    int max_low = 0, sum_low = 0, sum_high = 0;
+    int max_low = 0;
+    int sum_low = 0;
+    int sum_high = 0;
     for (core::u64 s = 1u; s <= 1000u; ++s) {
         const int lo = RollDynamicReinforcementCount(2, kEnemyPackAdaptive, s);
         const int hi = RollDynamicReinforcementCount(18, kEnemyPackAdaptive, s);
@@ -192,6 +197,7 @@ TEST_CASE("sim::scaling: concurrent active config and enemy override reads/write
     });
 
     std::vector<std::thread> readers;
+    readers.reserve(4u);
     for (int t = 0; t < 4; ++t) {
         readers.emplace_back([&, t] {
             do {

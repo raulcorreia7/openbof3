@@ -14,17 +14,21 @@ namespace sim {
 namespace {
 
 void AppendCanonicalSettingValue(std::vector<core::byte>& out, const ModSettingValue& val) {
+    constexpr core::u8 kTagBool = 1u;
+    constexpr core::u8 kTagInt = 2u;
+    constexpr core::u8 kTagFloat = 3u;
+    constexpr core::u8 kTagString = 4u;
     if (const auto* b = std::get_if<bool>(&val)) {
-        out.push_back(core::byte{1});
+        out.push_back(core::byte{kTagBool});
         out.push_back(core::byte{static_cast<core::u8>(*b ? 1u : 0u)});
     } else if (const auto* i = std::get_if<i64>(&val)) {
-        out.push_back(core::byte{2});
+        out.push_back(core::byte{kTagInt});
         core::AppendLe(out, std::bit_cast<u64>(*i));
     } else if (const auto* d = std::get_if<f64>(&val)) {
-        out.push_back(core::byte{3});
+        out.push_back(core::byte{kTagFloat});
         core::AppendLe(out, std::bit_cast<u64>((*d == 0.0) ? 0.0 : *d));
     } else if (const auto* s = std::get_if<Str>(&val)) {
-        out.push_back(core::byte{4});
+        out.push_back(core::byte{kTagString});
         internal::AppendLengthPrefixed(out, *s);
     }
 }
@@ -217,11 +221,13 @@ Expected<ModSettingsStore, LuauError> BuildModSettingsFromPrototypes(const Proto
                 if (auto ok = ValidateModSettingValue(*parsed, oit->second); !ok) return std::unexpected(ok.error());
                 resolved = oit->second;
             }
-            auto& bucket = parsed->scope == ModSettingScope::Startup
-                               ? store.startup_values
-                               : (parsed->scope == ModSettingScope::RuntimeGlobal ? store.runtime_global_values
-                                                                                  : store.runtime_per_user_values);
-            bucket.insert_or_assign(parsed->id, std::move(resolved));
+            auto* bucket = &store.runtime_per_user_values;
+            if (parsed->scope == ModSettingScope::Startup) {
+                bucket = &store.startup_values;
+            } else if (parsed->scope == ModSettingScope::RuntimeGlobal) {
+                bucket = &store.runtime_global_values;
+            }
+            bucket->insert_or_assign(parsed->id, std::move(resolved));
             store.specs.push_back(std::move(*parsed));
         }
     }

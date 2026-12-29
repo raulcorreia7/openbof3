@@ -37,8 +37,6 @@ using namespace bof3::assets::import;
 using namespace bof3::assets::formats;
 using core::AppendLe;
 using core::LoadLe;
-using core::ReadLe;
-using core::StoreLe;
 using fixtures::PutBe16;
 using fixtures::PutLe16;
 using fixtures::PutLe32;
@@ -233,17 +231,18 @@ struct MapPatchFixture {
 };
 
 MapPatchFixture MakeMapPatchFixture(bool with_heights = true) {
-    constexpr u8 w = 3, h = 1;
-    constexpr usize cnt = 3;
+    constexpr u8 kW = 3;
+    constexpr u8 kH = 1;
+    constexpr usize kCnt = 3;
     MapPatchFixture f;
     f.corners = kMapHeaderBytes;
-    f.codes = f.corners + 4 * cnt;
-    f.code_pad = f.codes + cnt;
-    f.grid = f.codes + Align4(cnt);
-    f.grid_pad = f.grid + 2 * cnt;
-    const usize grid_padded = f.grid + Align4(2 * cnt);
+    f.codes = f.corners + 4 * kCnt;
+    f.code_pad = f.codes + kCnt;
+    f.grid = f.codes + Align4(kCnt);
+    f.grid_pad = f.grid + 2 * kCnt;
+    const usize grid_padded = f.grid + Align4(2 * kCnt);
     f.bytes.assign(grid_padded, byte{});
-    for (usize c = 0; c < cnt; ++c) f.bytes[f.codes + c] = byte{0x20};
+    for (usize c = 0; c < kCnt; ++c) f.bytes[f.codes + c] = byte{0x20};
     std::fill(f.bytes.begin() + static_cast<isize>(f.code_pad), f.bytes.begin() + static_cast<isize>(f.grid),
               byte{0xe5});
     std::fill(f.bytes.begin() + static_cast<isize>(f.grid_pad), f.bytes.begin() + static_cast<isize>(grid_padded),
@@ -252,12 +251,13 @@ MapPatchFixture MakeMapPatchFixture(bool with_heights = true) {
     for (u32 word :
          {0x00000000u, 0x00000010u, 0x00000100u, 0x00000101u, 0x00000800u, 0x10000100u, 0x10000801u, 0x00ab0101u})
         AppendLe(f.bytes, word);
-    constexpr std::array<u8, 4> rc{2, 1, 0, 0}, qc{1, 2, 0, 0};
+    constexpr std::array<u8, 4> kRc{2, 1, 0, 0};
+    constexpr std::array<u8, 4> kQc{1, 2, 0, 0};
     for (usize b = 0; b < 4; ++b) {
         f.rects[b] = f.bytes.size();
-        for (usize i = 0; i < usize{rc[b]} * 4; ++i) f.bytes.push_back(static_cast<byte>(0x20u + i));
+        for (usize i = 0; i < usize{kRc[b]} * 4; ++i) f.bytes.push_back(static_cast<byte>(0x20u + i));
         f.quads[b] = f.bytes.size();
-        for (usize i = 0; i < usize{qc[b]} * 8; ++i) f.bytes.push_back(static_cast<byte>(0x60u + i));
+        for (usize i = 0; i < usize{kQc[b]} * 8; ++i) f.bytes.push_back(static_cast<byte>(0x60u + i));
     }
     f.list_a = f.bytes.size();
     AppendLe<u16>(f.bytes, 0x2211u);
@@ -281,10 +281,10 @@ MapPatchFixture MakeMapPatchFixture(bool with_heights = true) {
     AppendLe<u32>(f.bytes, 0u);
     f.heights = f.bytes.size();
     if (with_heights)
-        for (usize c = 0; c < cnt; ++c) f.bytes.push_back(static_cast<byte>(0x11u + c));
+        for (usize c = 0; c < kCnt; ++c) f.bytes.push_back(static_cast<byte>(0x11u + c));
 
-    f.bytes[0] = byte{w};
-    f.bytes[1] = byte{h};
+    f.bytes[0] = byte{kW};
+    f.bytes[1] = byte{kH};
     PutLe16(f.bytes, 2, static_cast<u16>(f.grid / 4));
     for (usize b = 0; b < 4; ++b) {
         PutLe16(f.bytes, 4 + 4 * b, static_cast<u16>(f.rects[b] / 4));
@@ -355,7 +355,8 @@ Bytes OneAnimRecord(const std::vector<Step>& steps, const std::vector<Bytes>& fr
 } // namespace
 
 TEST_CASE("Field grid accepts addressable edits and rejects tail or size violations") {
-    const auto orig = FilledGrid(byte{0x55}), all_aa = FilledGrid(byte{0xAA});
+    const auto orig = FilledGrid(byte{0x55});
+    const auto all_aa = FilledGrid(byte{0xAA});
     CHECK((ValidFieldGrid(orig, orig, 16, 16) && ValidFieldGrid(orig, all_aa, 100, 100) &&
            ValidFieldGrid(orig, FilledGrid(byte{0}), 200, 50)));
     auto odd = orig;
@@ -471,7 +472,8 @@ TEST_CASE("Field placement validates operands, exits, all 15 actor shapes, exe/s
                                              {2, 0, false, false},
                                              {4, 0, false, false},
                                              {7, 2, false, false}}};
-    auto exe = MakeFieldExecutable(3), scenes = MakeFieldScenes();
+    auto exe = MakeFieldExecutable(3);
+    auto scenes = MakeFieldScenes();
     Bytes mod(kModuleBytes);
     PutLe32(mod, 0, kFirstAreaModule + 3);
     PutLe32(mod, kModuleOffsetLoad, kProgram + 0x10);
@@ -485,8 +487,8 @@ TEST_CASE("Field placement validates operands, exits, all 15 actor shapes, exe/s
             PutBytes(mod, at + kShapes[t].pos, {0, 1, 0, 1});
         }
         for (usize i = 1; i < kShapes[t].size; ++i)
-            if (!(kShapes[t].pos != 0 && i >= kShapes[t].pos && i < usize{kShapes[t].pos} + 4u) &&
-                !(kShapes[t].scene && (i == 1 || i == 2)))
+            if ((kShapes[t].pos == 0 || i < kShapes[t].pos || i >= usize{kShapes[t].pos} + 4u) &&
+                (!kShapes[t].scene || (i != 1 && i != 2)))
                 mod[at + i] = static_cast<byte>(0x40u + static_cast<u32>(t + i));
         at += kShapes[t].size;
     }
@@ -616,7 +618,9 @@ TEST_CASE("Field exits validate destination copies, invalid rows, malformed tabl
                                                           {0, 0, 2, 0, 1, 0, 0, 1, 0, 1, 1, 0}}};
     for (const auto& row : kBadRows) {
         const auto inv = MakeRows({kDirectA, kDirectB, row});
-        auto c1 = inv.module, c2 = inv.module, c3 = inv.module;
+        auto c1 = inv.module;
+        auto c2 = inv.module;
+        auto c3 = inv.module;
         CopyRow(inv.module, c1, 2, 1);
         CopyRow(inv.module, c2, 0, 2);
         CopyRow(inv.module, c3, 0, 1);
@@ -642,7 +646,8 @@ TEST_CASE("Field exits validate destination copies, invalid rows, malformed tabl
             char p[64];
             std::snprintf(p, sizeof(p), "bin/world%02u/area%03u.emi", std::min(area / 38u, 4u), area);
             const auto archive = ParseEmi(*disc.ReadFile(p));
-            const EmiEntry *me = nullptr, *mape = nullptr;
+            const EmiEntry* me = nullptr;
+            const EmiEntry* mape = nullptr;
             for (const auto& e : archive.entries) {
                 if (e.file_type == 0 && e.ram_ptr == kProgram) me = &e;
                 if (e.file_type == 0 && e.ram_ptr == kUsaAddresses.map) mape = &e;
@@ -651,14 +656,16 @@ TEST_CASE("Field exits validate destination copies, invalid rows, malformed tabl
             const auto map = ParseArea(mape->payload);
             const u32 base = LoadLe<u32>(exe->data() + 0x18);
             const u32 load_addr = LoadLe<u32>(exe->data() + kSectorSize + (kAreaLoads - base) + area * 4);
-            const usize load = load_addr - kProgram, setup = LoadLe<u32>(me->payload.data() + load) - kProgram;
+            const usize load = load_addr - kProgram;
+            const usize setup = LoadLe<u32>(me->payload.data() + load) - kProgram;
             REQUIRE(ValidExitChanges(me->payload, me->payload, setup, load, map.Layout().width, map.Layout().height));
         }
     }
 }
 
 TEST_CASE("Field map patch and animation validate round-trips, descriptors, show steps, and retail scripts") {
-    const auto f = MakeMapPatchFixture(true), no_h = MakeMapPatchFixture(false);
+    const auto f = MakeMapPatchFixture(true);
+    const auto no_h = MakeMapPatchFixture(false);
     const auto& orig = f.bytes;
     CHECK((EncodeArea(ParseArea(orig)) == orig && EncodeArea(ParseArea(no_h.bytes)) == no_h.bytes &&
            ValidFieldMap(orig, orig)));
@@ -718,7 +725,8 @@ TEST_CASE("Field map patch and animation validate round-trips, descriptors, show
     REQUIRE(src.size() == 48);
     auto cand = src;
     for (usize off = 0; off < src.size(); ++off) {
-        const bool delay = off == 16 || off == 18 || off == 40, pose = off == 17 || off == 19;
+        const bool delay = off == 16 || off == 18 || off == 40;
+        const bool pose = off == 17 || off == 19;
         for (u32 v = 0; v < 256; ++v) {
             cand[off] = static_cast<byte>(v);
             REQUIRE(ValidFieldAnimation(src, cand) == (src[off] == cand[off] || (delay && v < 128) || (pose && v < 2)));
@@ -735,7 +743,8 @@ TEST_CASE("Field map patch and animation validate round-trips, descriptors, show
     if (const auto disc_path = fixtures::GetEnvOpt("BOF3_DISC")) {
         DiscCueReader disc;
         REQUIRE(disc.Open(*disc_path).has_value());
-        usize recs = 0, steps = 0;
+        usize recs = 0;
+        usize steps = 0;
         for (u32 area = 0; area < kAreas; ++area) {
             char p[64];
             std::snprintf(p, sizeof(p), "bin/world%02u/area%03u.emi", std::min(area / 38u, 4u), area);
@@ -781,7 +790,10 @@ TEST_CASE("Cooked decoders, DecodeRoute OOB safety, ReadFileShared, IndexStreams
 
     Placement npc{};
     npc.position = Vec2{4.0f, 4.0f};
-    Bytes mod(64u, byte{0}), exe(64u, byte{0}), row(20u, byte{0}), hdr(32u, byte{0});
+    Bytes mod(64u, byte{0});
+    Bytes exe(64u, byte{0});
+    Bytes row(20u, byte{0});
+    Bytes hdr(32u, byte{0});
     DecodeRoute(npc, Bytes(8u), mod, Bytes(8u), exe);
     CHECK(npc.waypoints.empty());
     row[0] = byte{0x20};
@@ -807,18 +819,24 @@ TEST_CASE("Cooked decoders, DecodeRoute OOB safety, ReadFileShared, IndexStreams
         s[3] = s[7] = static_cast<byte>(cod);
         return s;
     };
-    Bytes mv_b, au_b;
-    const auto vsec = mk_sec(0, 2, 0), c1 = mk_sec(1, 4, 1), c3 = mk_sec(3, 4, 1), c99 = mk_sec(99, 4, 1);
+    Bytes mv_b;
+    Bytes au_b;
+    const auto vsec = mk_sec(0, 2, 0);
+    const auto c1 = mk_sec(1, 4, 1);
+    const auto c3 = mk_sec(3, 4, 1);
+    const auto c99 = mk_sec(99, 4, 1);
     for (usize s = 0; s < 120u; ++s) {
         mv_b.insert(mv_b.end(), vsec.begin(), vsec.end());
-        const auto& src = (s == 100u) ? c99 : ((s % 2u == 0u) ? c1 : c3);
+        const auto& even_or_odd = (s % 2u == 0u) ? c1 : c3;
+        const auto& src = (s == 100u) ? c99 : even_or_odd;
         au_b.insert(au_b.end(), src.begin(), src.end());
     }
     WriteBinaryFile(temp.Path() / "logo/movie.str", mv_b);
     WriteBinaryFile(temp.Path() / "bin/sce_xa/audio.str", au_b);
     DiscSource disc{};
     REQUIRE(disc.Open(temp.Path().string()).has_value());
-    const auto f1 = disc.ReadFileShared("bin/area001.emi"), f2 = disc.ReadFileShared("BIN/AREA001.EMI");
+    const auto f1 = disc.ReadFileShared("bin/area001.emi");
+    const auto f2 = disc.ReadFileShared("BIN/AREA001.EMI");
     CHECK((f1 && f2 && f1->get() == f2->get() && (*f1)->size() == 24u && disc.CacheStats().hits >= 1u));
     std::vector<Track> tracks;
     IndexStreams(disc, tracks);

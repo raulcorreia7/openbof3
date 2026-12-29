@@ -82,7 +82,8 @@ TEST_CASE("frame_graph_test: culling_aliasing_hd2d_and_5stage_intermediate") {
 
     const FGCompileResult res = fg.Compile();
     REQUIRE((res.culled_passes == 1u && res.derived_barriers > 0u && res.aliased_resources >= 1u));
-    const FrameStats s1 = fg.Execute(dev), s2 = fg.Execute(dev);
+    const FrameStats s1 = fg.Execute(dev);
+    const FrameStats s2 = fg.Execute(dev);
     REQUIRE((s1.pass_count == 5u && s1.draw_calls == 3u && s1.barrier_count == res.derived_barriers));
     REQUIRE((s1.frame_hash == s2.frame_hash && (kind != RHIBackendKind::Null || s1.frame_hash != 0u)));
     CHECK(fg.TransientPoolSize() == res.physical_slots);
@@ -139,7 +140,9 @@ TEST_CASE("frame_graph_test: headless_platform_and_rhi_contract_validation") {
     const TextureHandle r8 = dev.CreateTexture({4u, 4u, 1u, TextureFormat::R8Unorm, "r8", false, true});
     const TextureHandle rgba = dev.CreateTexture({4u, 4u, 1u, TextureFormat::RGBA8Unorm, "rgba", true, true});
     REQUIRE((dev.Valid(r8) && dev.Valid(rgba)));
-    const std::vector<byte> r8_data(16u, byte{0x7Fu}), rgba_data(64u, byte{0x44u}), sentinel{byte{0xDEu}, byte{0xADu}};
+    const std::vector<byte> r8_data(16u, byte{0x7Fu});
+    const std::vector<byte> rgba_data(64u, byte{0x44u});
+    const std::vector<byte> sentinel{byte{0xDEu}, byte{0xADu}};
     std::vector<byte> dst = sentinel;
     CHECK((dev.UploadTextureR8(r8, r8_data) && !dev.UploadTextureR8(rgba, r8_data) &&
            !dev.UploadTextureRgba8(r8, rgba_data) && !dev.DownloadTextureRgba8(r8, dst) && dst == sentinel));

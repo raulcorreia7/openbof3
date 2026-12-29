@@ -468,7 +468,8 @@ TEST_CASE("Unified MountStack, SemanticVfs, TotalConversion, and MessageTable") 
          "\"はい\"\n"},
     }};
     REQUIRE(table.ReloadFromTomlLayers(v1, "ja").value() == 1u);
-    const MessageLease lg = table.Lookup("dialogue.greeting"), ly = table.Lookup("dialogue.choice.yes");
+    const MessageLease lg = table.Lookup("dialogue.greeting");
+    const MessageLease ly = table.Lookup("dialogue.choice.yes");
     CHECK((lg.Valid() && lg.text == "こんにちは, {hero}!" && ly.text == "はい" &&
            table.Lookup("dialogue.choice.no").text == "No" && !table.Lookup("dialogue.old_line").Valid() &&
            !table.Snapshot()->conflicts.empty()));
@@ -552,26 +553,27 @@ TEST_CASE("sdk::pack: topological order, total conversion, conflicts, cycles, an
             .format_version == 1u);
 
     const Str base_t = "[pack]\nid = \"bad\"\nversion = \"1.0.0\"\nsdk_api_version = \"1.0\"\nkind = \"mod\"\n";
-    for (const Str& bad : std::array<Str, 20>{base_t + "format_version = 0\n",
-                                              base_t + "format_version = 2\n",
-                                              base_t + "format_version = -1\n",
-                                              base_t + "format_version = \"1\"\n",
-                                              base_t + "format_version = 1.0\n",
-                                              base_t + "format_version = true\n",
-                                              "format_version = 2\n" + base_t,
-                                              base_t + "capabilities = \"audio\"\n",
-                                              base_t + "capabilities = [\"\"]\n",
-                                              base_t + "capabilities = [\"Audio\"]\n",
-                                              base_t + "capabilities = [\"bad cap\"]\n",
-                                              base_t + "capabilities = [\"bad/cap\"]\n",
-                                              base_t + "capabilities = [\"dup\", \"dup\"]\n",
-                                              base_t + "content_digest = 42\n",
-                                              base_t + "content_digest = \"" + hex64 + "\"\n",
-                                              base_t + "content_digest = \"md5:" + hex64 + "\"\n",
-                                              base_t + "content_digest = \"sha256:abcd\"\n",
-                                              base_t + "content_digest = \"sha256:" + Str(64u, 'A') + "\"\n",
-                                              base_t + "content_digest = \"sha256:" + Str(64u, 'g') + "\"\n",
-                                              base_t + "content_digest = \"sha256:" + hex64 + "0\"\n"}) {
+    for (const Str& bad :
+         std::array<Str, 20>{base_t + "format_version = 0\n",
+                             base_t + "format_version = 2\n",
+                             base_t + "format_version = -1\n",
+                             base_t + "format_version = \"1\"\n",
+                             base_t + "format_version = 1.0\n",
+                             base_t + "format_version = true\n",
+                             "format_version = 2\n" + base_t,
+                             base_t + "capabilities = \"audio\"\n",
+                             base_t + "capabilities = [\"\"]\n",
+                             base_t + "capabilities = [\"Audio\"]\n",
+                             base_t + "capabilities = [\"bad cap\"]\n",
+                             base_t + "capabilities = [\"bad/cap\"]\n",
+                             base_t + "capabilities = [\"dup\", \"dup\"]\n",
+                             base_t + "content_digest = 42\n",
+                             base_t + Str{"content_digest = \""}.append(hex64).append("\"\n"),
+                             base_t + Str{"content_digest = \"md5:"}.append(hex64).append("\"\n"),
+                             base_t + "content_digest = \"sha256:abcd\"\n",
+                             base_t + "content_digest = \"sha256:" + Str(64u, 'A') + "\"\n",
+                             base_t + "content_digest = \"sha256:" + Str(64u, 'g') + "\"\n",
+                             base_t + Str{"content_digest = \"sha256:"}.append(hex64).append("0\"\n")}) {
         CHECK_FALSE(sdk::ParsePackManifest(bad).has_value());
     }
 
@@ -618,7 +620,8 @@ private:
 };
 
 TEST_CASE("sdk::pack: cook_manifest validation and WrapPackMount alias/isolation/bounds") {
-    const Str h1(64u, '0'), h2(64u, 'f');
+    const Str h1(64u, '0');
+    const Str h2(64u, 'f');
     const auto parsed = sdk::ParseCookManifest(
         R"json({"aliases":{"Assets\\Textures\\B\\s0.png":"assets/textures/a/s0.png","assets/textures/c/s0.png":"assets/textures/a/s0.png"},
                 "cooker":"remaster-日本語","entries":[{"path":"assets/textures/a/s0.png","sha256":")json" +
@@ -634,7 +637,12 @@ TEST_CASE("sdk::pack: cook_manifest validation and WrapPackMount alias/isolation
 
     // >16-key hash-set path + duplicate rejection, and excessive nesting depth (>64).
     Str many = R"json({"format_version":1,"aliases":{)json";
-    for (int i = 0; i < 20; ++i) many += (i ? "," : "") + Str{"\"k"} + std::to_string(i) + ".png\":\"a.png\"";
+    for (int i = 0; i < 20; ++i) {
+        if (i != 0) many += ',';
+        many += R"("k)";
+        many += std::to_string(i);
+        many += R"(.png":"a.png")";
+    }
     CHECK(sdk::ParseCookManifest(many + "}}").has_value());
     CHECK_FALSE(sdk::ParseCookManifest(many + R"json(,"k7.png":"a.png"}})json").has_value());
     CHECK_FALSE(sdk::ParseCookManifest(R"json({"format_version":1,"meta":)json" + Str(70u, '[') + Str(70u, ']') + "}")
@@ -691,8 +699,10 @@ TEST_CASE("sdk::pack: cook_manifest validation and WrapPackMount alias/isolation
 
     // WrapPackMount exact-before-alias, isolation, fallback, and missing canonical rejection.
     fixtures::TemporaryDirectory tmp;
-    const auto p_dir = tmp.Path() / "dedup", lb_dir = tmp.Path() / "lb", la_dir = tmp.Path() / "la",
-               bad_dir = tmp.Path() / "bad";
+    const auto p_dir = tmp.Path() / "dedup";
+    const auto lb_dir = tmp.Path() / "lb";
+    const auto la_dir = tmp.Path() / "la";
+    const auto bad_dir = tmp.Path() / "bad";
     fixtures::WriteTextFile(p_dir / "assets/s/a/s0.png", "CANON");
     fixtures::WriteTextFile(
         p_dir / "cook_manifest.json",
@@ -710,8 +720,10 @@ TEST_CASE("sdk::pack: cook_manifest validation and WrapPackMount alias/isolation
         const auto got = (*o)->ReadAt(0u, std::as_writable_bytes(std::span{out}));
         return got && *got == out.size() ? out : "<short>";
     };
-    auto m_pack = platform::MakeDirectoryMount(p_dir), m_lb = platform::MakeDirectoryMount(lb_dir),
-         m_la = platform::MakeDirectoryMount(la_dir), m_bad = platform::MakeDirectoryMount(bad_dir);
+    auto m_pack = platform::MakeDirectoryMount(p_dir);
+    auto m_lb = platform::MakeDirectoryMount(lb_dir);
+    auto m_la = platform::MakeDirectoryMount(la_dir);
+    auto m_bad = platform::MakeDirectoryMount(bad_dir);
     core::JobSystem jobs(1);
     io::AsyncVFS avfs(jobs);
     avfs.AddMount(std::move(*sdk::WrapPackMount(*m_pack)), 20, "pack.dedup");

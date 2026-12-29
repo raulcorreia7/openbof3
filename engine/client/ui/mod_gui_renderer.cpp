@@ -214,48 +214,54 @@ void ModGuiRenderer::SyncOverlays(core::Span<const ModWidgetNode> accepted, Over
     m_synced_overlays = std::move(next);
 }
 
-void ModGuiRenderer::EmitSingleWidget(const ModWidgetNode& n, const UIRect& r, core::u32 layer, bool focused,
-                                      ArenaUIDrawList& dl) {
-    const Vec4 fg = n.enabled ? kTextColor : kTextDisabled;
-    switch (n.kind) {
+void ModGuiRenderer::EmitSingleWidget(const ModWidgetNode& node, const UIRect& rect, core::u32 layer, bool focused,
+                                      ArenaUIDrawList& draw_list) {
+    const Vec4 fg = node.enabled ? kTextColor : kTextDisabled;
+    switch (node.kind) {
     case ModWidgetKind::Frame:
     case ModWidgetKind::Flow:
-        EmitStyledBox(dl, r, kPanelBg, n.caption, kTextColor, layer);
+        EmitStyledBox(draw_list, rect, kPanelBg, node.caption, kTextColor, layer);
         return;
     case ModWidgetKind::Table:
-        EmitStyledBox(dl, r, kTableBg, n.caption, kTextColor, layer);
+        EmitStyledBox(draw_list, rect, kTableBg, node.caption, kTextColor, layer);
         return;
     case ModWidgetKind::ScrollPane:
-        PushQuad(dl, r, kPanelBg, layer);
-        if (const core::f32 bw = std::min(kScrollBarWidth, r.w); bw > 0.0f) {
-            PushQuad(dl, UIRect{r.x + r.w - bw, r.y, bw, r.h}, kScrollTrack, layer + 1u);
+        PushQuad(draw_list, rect, kPanelBg, layer);
+        if (const core::f32 bw = std::min(kScrollBarWidth, rect.w); bw > 0.0f) {
+            PushQuad(draw_list, UIRect{rect.x + rect.w - bw, rect.y, bw, rect.h}, kScrollTrack, layer + 1u);
         }
         return;
     case ModWidgetKind::Label:
-        PushLabel(dl, r, n.caption, fg, layer);
+        PushLabel(draw_list, rect, node.caption, fg, layer);
         return;
-    case ModWidgetKind::Button:
-        EmitStyledBox(dl, r, !n.enabled ? kButtonDisabled : (focused ? kButtonFocus : kButtonBg), n.caption, fg, layer,
-                      focused && n.enabled);
+    case ModWidgetKind::Button: {
+        Vec4 bg = kButtonBg;
+        if (!node.enabled) {
+            bg = kButtonDisabled;
+        } else if (focused) {
+            bg = kButtonFocus;
+        }
+        EmitStyledBox(draw_list, rect, bg, node.caption, fg, layer, focused && node.enabled);
         return;
+    }
     case ModWidgetKind::Slider:
-        DrawBarWidget(n, r, layer, true, focused, dl);
+        DrawBarWidget(node, rect, layer, true, focused, draw_list);
         return;
     case ModWidgetKind::ProgressBar:
-        DrawBarWidget(n, r, layer, false, false, dl);
+        DrawBarWidget(node, rect, layer, false, false, draw_list);
         return;
     }
 }
 
 void ModGuiRenderer::EmitDrawCommands(const UINode& root, core::Span<const ModWidgetNode> accepted,
                                       const std::vector<std::vector<core::usize>>& children_of,
-                                      const std::vector<core::usize>& top_level, ArenaUIDrawList& dl) {
+                                      const std::vector<core::usize>& top_level, ArenaUIDrawList& draw_list) {
     const core::u32 base_layer = OverlayBandBaseLayer(OverlayBand::ModWidgets);
     const auto emit = [&](auto&& self, const UINode& ui, core::usize idx, core::u32 depth) -> void {
         const ModWidgetNode& n = accepted[idx];
         const bool focused = !m_focused_id.empty() && m_focused_id == n.id && m_focused_owner == n.owner_pack &&
                              m_focused_gen == n.generation;
-        EmitSingleWidget(n, ui.computed, base_layer + (depth * kLayerStepPerDepth), focused, dl);
+        EmitSingleWidget(n, ui.computed, base_layer + (depth * kLayerStepPerDepth), focused, draw_list);
         m_widgets.push_back(RenderedWidget{n.id, n.owner_pack, n.generation, n.kind, ui.computed,
                                            ClampFiniteValue(n.value, n.min_value, n.max_value), n.min_value,
                                            std::max(n.min_value, n.max_value), n.visible, n.enabled});
@@ -407,7 +413,11 @@ void ModGuiRenderer::HandleFocusNext(bool reverse) noexcept {
     if (const core::Opt<core::usize> cur = FindFocusableIndex(m_focused_id)) {
         if (const auto it = std::ranges::find(focusable, *cur); it != focusable.end()) {
             const core::usize i = static_cast<core::usize>(it - focusable.begin());
-            pos = reverse ? (i == 0u ? focusable.size() - 1u : i - 1u) : ((i + 1u) % focusable.size());
+            if (reverse) {
+                pos = (i == 0u) ? (focusable.size() - 1u) : (i - 1u);
+            } else {
+                pos = (i + 1u) % focusable.size();
+            }
         }
     }
     AssignTarget(m_focused_id, m_focused_owner, m_focused_gen, m_widgets[focusable[pos]]);

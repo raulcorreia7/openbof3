@@ -132,11 +132,11 @@ void ParseConfigSection(const core::toml::Table& tbl, WeatherConfig& out) noexce
 
 } // namespace
 
-Vec3 LinearRgbToLms(Vec3 c) noexcept {
+Vec3 LinearRgbToLms(Vec3 linear_rgb) noexcept {
     return Vec3{
-        cd::kRgbToLR * c.x + cd::kRgbToLG * c.y + cd::kRgbToLB * c.z,
-        cd::kRgbToMR * c.x + cd::kRgbToMG * c.y + cd::kRgbToMB * c.z,
-        cd::kRgbToSR * c.x + cd::kRgbToSG * c.y + cd::kRgbToSB * c.z,
+        cd::kRgbToLR * linear_rgb.x + cd::kRgbToLG * linear_rgb.y + cd::kRgbToLB * linear_rgb.z,
+        cd::kRgbToMR * linear_rgb.x + cd::kRgbToMG * linear_rgb.y + cd::kRgbToMB * linear_rgb.z,
+        cd::kRgbToSR * linear_rgb.x + cd::kRgbToSG * linear_rgb.y + cd::kRgbToSB * linear_rgb.z,
     };
 }
 

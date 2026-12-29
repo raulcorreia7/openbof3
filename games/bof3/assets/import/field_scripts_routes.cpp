@@ -15,7 +15,6 @@ namespace {
 
 using actors::kOverlayBase;
 using actors::Octet;
-using actors::OffsetOf;
 using bof3::FieldMap;
 using bof3::Placement;
 

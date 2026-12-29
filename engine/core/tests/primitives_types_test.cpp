@@ -176,7 +176,11 @@ TEST_CASE("primitives: checked arithmetic, bytes, reader, hash, scalar types, an
     struct EntityTag {};
     using EH = Handle<EntityTag>;
     static_assert(sizeof(EH) == 8 && std::is_trivially_copyable_v<EH>);
-    constexpr EH kInv{}, kH1{42u, 7u}, kH2{42u, 8u}, kH3{43u, 7u}, kMax{0xFFFF'FFFFu, 0xFFFF'FFFFu};
+    constexpr EH kInv{};
+    constexpr EH kH1{42u, 7u};
+    constexpr EH kH2{42u, 8u};
+    constexpr EH kH3{43u, 7u};
+    constexpr EH kMax{0xFFFF'FFFFu, 0xFFFF'FFFFu};
     static_assert(!kInv.Valid() && !static_cast<bool>(kInv) && kInv.Packed() == 0u && kH1.Valid() &&
                   static_cast<bool>(kH1));
     static_assert(kH1.Packed() == ((u64{7} << 32) | 42u) && EH::Unpack(kH1.Packed()) == kH1 &&
@@ -186,7 +190,9 @@ TEST_CASE("primitives: checked arithmetic, bytes, reader, hash, scalar types, an
 TEST_CASE("core: AchievementRegistry, FnView, geometry primitives, RAII, and HeapBox") {
     // AchievementRegistry.
     AchievementRegistry reg{};
-    const StrID id_a("ach.first"), id_b("ach.ten"), id_max("ach.max");
+    const StrID id_a("ach.first");
+    const StrID id_b("ach.ten");
+    const StrID id_max("ach.max");
     CHECK(reg.Register({.id = id_a, .title = "First", .description = "First unlock", .target_progress = 1}));
     CHECK_FALSE(reg.Register({.id = id_a, .title = "Dup", .description = "Dup", .target_progress = 1}));
     CHECK(reg.Register({.id = id_b, .title = "Ten", .description = "Reach 10", .target_progress = 10}));
@@ -213,7 +219,9 @@ TEST_CASE("core: AchievementRegistry, FnView, geometry primitives, RAII, and Hea
     CHECK((!FnView<i32(i32, i32)>{} && FnView<i32(i32, i32)>{nullptr} == nullptr && !FnView<i32(i32, i32)>{null_fn} &&
            ApplyBinary({}, 2, 3) == -1));
     CHECK((FnView<i32(i32, i32)>{&AddFree}(4, 9) == 13 && ApplyBinary(&AddFree, 10, 5) == 15));
-    i32 bias = 7, running = 0, void_total = 10;
+    i32 bias = 7;
+    i32 running = 0;
+    i32 void_total = 10;
     CHECK(ApplyBinary([bias](i32 a, i32 b) { return a * b + bias; }, 3, 4) == 19);
     auto mut = [&running](i32 step) mutable { running += step; };
     const FnView<void(i32)> mut_v{mut};
@@ -272,7 +280,14 @@ TEST_CASE("core: AchievementRegistry, FnView, geometry primitives, RAII, and Hea
     }
 
     // RAII & HeapBox.
-    int count = 0, fail_runs = 0, ok_runs = 0, closed = -1, inv_closed = 0, rel_closed = 0, mode = 10, destroyed = 0;
+    int count = 0;
+    int fail_runs = 0;
+    int ok_runs = 0;
+    int closed = -1;
+    int inv_closed = 0;
+    int rel_closed = 0;
+    int mode = 10;
+    int destroyed = 0;
     {
         auto g = raii::MakeScopeExit([&] { ++count; });
         CHECK(g.Active());
@@ -285,8 +300,8 @@ TEST_CASE("core: AchievementRegistry, FnView, geometry primitives, RAII, and Hea
     {
         auto g1 = raii::MakeScopeExit([&] { ++count; });
         auto g2 = std::move(g1);
-        CHECK((!g1.Active() && g2.Active()));
-    } // NOLINT
+        CHECK((!g1.Active() && g2.Active())); // NOLINT(bugprone-use-after-move)
+    }
     CHECK(count == 2);
     {
         auto f = raii::MakeScopeFail([&] { ++fail_runs; });
@@ -298,6 +313,7 @@ TEST_CASE("core: AchievementRegistry, FnView, geometry primitives, RAII, and Hea
     try {
         auto f = raii::MakeScopeFail([&] { ++fail_runs; });
         auto s = raii::MakeScopeSuccess([&] { ++ok_runs; });
+        CHECK((f.Active() && s.Active()));
         throw std::runtime_error("x");
     } catch (const std::runtime_error&) {
         caught = true;
@@ -306,8 +322,8 @@ TEST_CASE("core: AchievementRegistry, FnView, geometry primitives, RAII, and Hea
     {
         auto r = raii::MakeUniqueResource(42, [&](int h) { closed = h; });
         auto m = std::move(r);
-        CHECK((!r.Active() && m.Get() == 42));
-    } // NOLINT
+        CHECK((!r.Active() && m.Get() == 42)); // NOLINT(bugprone-use-after-move)
+    }
     {
         auto inv = raii::MakeUniqueResourceChecked(-1, -1, [&](int) { ++inv_closed; });
         CHECK_FALSE(inv.Active());
@@ -362,7 +378,9 @@ TEST_CASE("core: AchievementRegistry, FnView, geometry primitives, RAII, and Hea
 
 TEST_CASE("foundation_base_record: framing, errors, and empty payloads") {
     static_assert(kRecordHeaderSize == 20u);
-    constexpr u32 kTagA = 0x54533342u, kTagB = 0x53503342u, kVer = 1u;
+    constexpr u32 kTagA = 0x54533342u;
+    constexpr u32 kTagB = 0x53503342u;
+    constexpr u32 kVer = 1u;
     // Compact staged regression payloads (verified byte-for-byte with AppendRecord/ReadRecord).
     const auto check_roundtrip = [](u32 tag, std::string_view body) {
         const RecordContract c{tag, kVer};
@@ -420,16 +438,21 @@ TEST_CASE("types_strings: epsilon, StrID/TextID, ZStrView/SmallStr, ASCII, and S
     CHECK((!NearZero(nf) && !NearZero(nd) && !NearlyEqual(nf, nf) && !NearlyEqual(nf, 0.0f) && !NearlyEqual(nd, nd) &&
            !NearlyEqual(0.0, nd)));
 
-    constexpr StrID kEmpty{}, kA = "player_spawn"_id, kB = StrID{"player_spawn"}, kC = "enemy_spawn"_id;
+    constexpr StrID kEmpty{};
+    constexpr StrID kA = "player_spawn"_id;
+    constexpr StrID kB = StrID{"player_spawn"};
+    constexpr StrID kC = "enemy_spawn"_id;
     static_assert(kEmpty.empty() && !static_cast<bool>(kEmpty) && kA == kB && kA != kC && !kA.empty() &&
                   kA.hash == HashStr64("player_spawn") && StrID{StrView{""}}.empty());
-    constexpr TextID kInvT{}, kValT{42u};
+    constexpr TextID kInvT{};
+    constexpr TextID kValT{42u};
     static_assert(!kInvT.Valid() && kValT.Valid() && kInvT < kValT);
 
     constexpr ZStrView kLit{"hello"};
     static_assert(kLit.size() == 5u && !kLit.empty() && kLit.CStr()[5] == '\0');
     const Str owned = "world";
-    const ZStrView from_s{owned}, from_null{static_cast<cstr>(nullptr)};
+    const ZStrView from_s{owned};
+    const ZStrView from_null{static_cast<cstr>(nullptr)};
     CHECK((std::strcmp(kLit.CStr(), "hello") == 0 && from_s == "world" && from_s.CStr()[5] == '\0' &&
            from_null.empty() && from_null.CStr()[0] == '\0'));
 
@@ -454,12 +477,15 @@ TEST_CASE("types_strings: epsilon, StrID/TextID, ZStrView/SmallStr, ASCII, and S
     StringInterner interner{usize{4} * 1024 * 1024};
     CHECK((interner.Intern("").empty() && interner.Resolve(StrID{}).empty() &&
            interner.Resolve("unknown_key"_id).empty()));
-    constexpr usize kThreads = 8u, kPer = 200u;
+    constexpr usize kThreads = 8u;
+    constexpr usize kPer = 200u;
     std::vector<std::string> shared;
+    shared.reserve(kPer);
     for (usize i = 0u; i < kPer; ++i) shared.push_back("shared_asset_key_" + std::to_string(i));
     std::atomic<bool> failed{false};
     {
         std::vector<std::jthread> ths;
+        ths.reserve(kThreads);
         for (usize t = 0u; t < kThreads; ++t) {
             ths.emplace_back([&, t] {
                 for (usize i = 0u; i < kPer; ++i) {
@@ -479,20 +505,23 @@ TEST_CASE("types_strings: epsilon, StrID/TextID, ZStrView/SmallStr, ASCII, and S
     const StrID gid = GlobalInterner().Intern("engine.core.global_test_key");
     CHECK(GlobalInterner().Resolve(gid) == "engine.core.global_test_key");
 
-    const StrView z0("\xd5\x6b\xb9\x53\x42\x87\x08\x36", 8u),
-        s1("\xd5\x6b\xb9\x53\x42\x87\x08\x36"
-           "A",
-           9u),
-        s2("\xd5\x6b\xb9\x53\x42\x87\x08\x36\x00"
-           "A",
-           10u),
-        s3("\xd5\x6b\xb9\x53\x42\x87\x08\x36\x00\x00"
-           "A",
-           11u);
+    const StrView z0("\xd5\x6b\xb9\x53\x42\x87\x08\x36", 8u);
+    const StrView s1("\xd5\x6b\xb9\x53\x42\x87\x08\x36"
+                     "A",
+                     9u);
+    const StrView s2("\xd5\x6b\xb9\x53\x42\x87\x08\x36\x00"
+                     "A",
+                     10u);
+    const StrView s3("\xd5\x6b\xb9\x53\x42\x87\x08\x36\x00\x00"
+                     "A",
+                     11u);
     REQUIRE((HashStr64(z0) == 0u && HashStr64(s1) != 0u && HashStr64(s1) == HashStr64(s2) &&
              HashStr64(s2) == HashStr64(s3)));
     StringInterner col{usize{1} * 1024 * 1024};
-    const StrID id0 = col.Intern(z0), id1 = col.Intern(s1), id2 = col.Intern(s2), id3 = col.Intern(s3);
+    const StrID id0 = col.Intern(z0);
+    const StrID id1 = col.Intern(s1);
+    const StrID id2 = col.Intern(s2);
+    const StrID id3 = col.Intern(s3);
     CHECK((!id0.empty() && !id1.empty() && !id2.empty() && !id3.empty() && id1 != id2 && id2 != id3 && id1 != id3 &&
            id0 != id1 && col.Resolve(id0).View() == z0 && col.Resolve(id1).View() == s1 &&
            col.Resolve(id2).View() == s2 && col.Resolve(id3).View() == s3 && col.Intern(z0) == id0 &&

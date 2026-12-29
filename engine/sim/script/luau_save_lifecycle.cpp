@@ -123,13 +123,15 @@ Expected<void, LuauError> LuauHost::Impl::PersistSingleModSaveChecked(StrView mo
 
 bool LuauHost::Impl::PersistSingleModSave(StrView mod_id, ModRuntime& rt) {
     const u64 before = save_revision;
-    (void)PersistSingleModSaveChecked(mod_id, rt);
+    if (!PersistSingleModSaveChecked(mod_id, rt)) return false;
     return save_revision != before;
 }
 
 void LuauHost::PersistModSaves() {
     if (m_impl->pending) return;
-    for (auto& [mod_id, rt] : m_impl->mods) (void)m_impl->PersistSingleModSaveChecked(mod_id, rt);
+    for (auto& [mod_id, rt] : m_impl->mods) {
+        if (!m_impl->PersistSingleModSaveChecked(mod_id, rt)) continue;
+    }
 }
 
 Expected<void, LuauError> LuauHost::TryPersistModSaves() {

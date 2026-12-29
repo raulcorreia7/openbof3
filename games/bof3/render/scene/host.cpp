@@ -320,8 +320,13 @@ void SceneHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
 void SceneHost::Tick(const sdk::HostServiceTable* services, f64 engine_dt) {
     m_services = services;
     m_runtime.Memory().BeginFrame(false);
-    u32 held = 0u, pressed = 0u, repeated = 0u;
-    f32 move_x = 0.0f, move_y = 0.0f, look_x = 0.0f, look_y = 0.0f;
+    u32 held = 0u;
+    u32 pressed = 0u;
+    u32 repeated = 0u;
+    f32 move_x = 0.0f;
+    f32 move_y = 0.0f;
+    f32 look_x = 0.0f;
+    f32 look_y = 0.0f;
     if (services != nullptr && services->read_input != nullptr) {
         sdk::GameInput in{};
         if (services->read_input(services->host, &in)) {
@@ -369,7 +374,10 @@ u32 SceneHost::ActivePartyPresetId() const noexcept {
     const bool adult_era = m_active_scenario_id >= kAdultScenarioThreshold;
     std::array<CharacterForm, story::kPartyGroupSlots> forms{CharacterForm::None, CharacterForm::None,
                                                              CharacterForm::None};
-    constexpr usize kSlotTeepo = 3u, kSlotMomo = 4u, kSlotPeco = 5u, kSlotGarr = 6u;
+    constexpr usize kSlotTeepo = 3u;
+    constexpr usize kSlotMomo = 4u;
+    constexpr usize kSlotPeco = 5u;
+    constexpr usize kSlotGarr = 6u;
     for (usize i = 0u; i < m_roster.active_members.size() && i < story::kPartyGroupSlots; ++i) {
         const CharacterId m = m_roster.active_members[i];
         if (!m_roster.Contains(m)) continue;

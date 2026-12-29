@@ -36,8 +36,8 @@ using core::Vec4;
 
 TEST_CASE("math: global aliases, scalar helpers, vectors, quats, and matrices") {
     static_assert(std::is_same_v<u32, core::u32> && std::is_same_v<i64, core::i64> && std::is_same_v<f32, core::f32>);
-    static_assert(std::is_same_v<usize, core::usize> && std::is_same_v<isize, core::isize> &&
-                  std::is_same_v<uptr, core::uptr>);
+    static_assert(std::is_same_v<usize, core::usize> && std::is_same_v<isize, core::isize>);
+    static_assert(std::is_same_v<uptr, core::uptr>);
     static_assert(std::is_same_v<byte, core::byte> && std::is_same_v<Span<u8>, core::Span<u8>> &&
                   std::is_same_v<MutSpan<u8>, core::MutSpan<u8>>);
     static_assert(std::is_same_v<ByteSpan, core::ByteSpan> && std::is_same_v<Opt<i32>, core::Opt<i32>>);
@@ -124,7 +124,8 @@ TEST_CASE("math: global aliases, scalar helpers, vectors, quats, and matrices") 
           doctest::Approx(-1.0f).epsilon(1e-5f));
 
     // Matrices & projections.
-    const Vec3 pos{3.0f, -2.0f, 5.0f}, scl{2.0f, 3.0f, 4.0f};
+    const Vec3 pos{3.0f, -2.0f, 5.0f};
+    const Vec3 scl{2.0f, 3.0f, 4.0f};
     const Quat rot = math::QuatFromAxisAngle(Vec3{0.0f, 1.0f, 0.0f}, math::DegToRad(37.0f));
     const Mat4 direct = math::ComposeTrs(pos, rot, scl);
     const Mat4 ref = math::Translate(pos) * math::ToMat4(rot) * math::Scale(scl);
@@ -149,7 +150,8 @@ TEST_CASE("math: global aliases, scalar helpers, vectors, quats, and matrices") 
         math::TransformPoint(math::LookAt(Vec3{0.0f, 0.0f, 5.0f}, Vec3{0.0f}, Vec3{0.0f, 1.0f, 0.0f}), Vec3{0.0f}).z ==
         doctest::Approx(-5.0f));
     const Mat4 persp = math::PerspectiveZo(math::DegToRad(60.0f), 16.0f / 9.0f, 0.1f, 100.0f);
-    const Vec4 near_c = persp * Vec4{0.0f, 0.0f, -0.1f, 1.0f}, far_c = persp * Vec4{0.0f, 0.0f, -100.0f, 1.0f};
+    const Vec4 near_c = persp * Vec4{0.0f, 0.0f, -0.1f, 1.0f};
+    const Vec4 far_c = persp * Vec4{0.0f, 0.0f, -100.0f, 1.0f};
     CHECK(near_c.z / near_c.w == doctest::Approx(0.0f).epsilon(1e-5f));
     CHECK(far_c.z / far_c.w == doctest::Approx(1.0f).epsilon(1e-5f));
     const Mat4 ortho = math::OrthoZo(-10.0f, 10.0f, -5.0f, 5.0f, 1.0f, 11.0f);
@@ -171,7 +173,8 @@ TEST_CASE("color: Color32, sRGB/Linear transfers, and Oklab round-trip/mixing") 
     static_assert(kWhite == LinearColor{1.0f, 1.0f, 1.0f, 1.0f} && kBlack == LinearColor{0.0f, 0.0f, 0.0f, 1.0f} &&
                   kTransparent == LinearColor{0.0f, 0.0f, 0.0f, 0.0f});
 
-    const f32 nan = std::numeric_limits<f32>::quiet_NaN(), inf = std::numeric_limits<f32>::infinity();
+    const f32 nan = std::numeric_limits<f32>::quiet_NaN();
+    const f32 inf = std::numeric_limits<f32>::infinity();
     for (const auto [in, exp] : std::array<std::pair<f32, f32>, 8>{{{0.0f, 0.0f},
                                                                     {1.0f, 1.0f},
                                                                     {0.04045f, 0.04045f / 12.92f},
@@ -214,15 +217,19 @@ TEST_CASE("color: Color32, sRGB/Linear transfers, and Oklab round-trip/mixing") 
     const LinearColor cl = FromOklab(Oklab{0.8f, 0.9f, -0.9f, 1.5f});
     CHECK(
         (cl.r >= 0.0f && cl.r <= 1.0f && cl.g >= 0.0f && cl.g <= 1.0f && cl.b >= 0.0f && cl.b <= 1.0f && cl.a == 1.0f));
-    const LinearColor red{1.0f, 0.0f, 0.0f, 1.0f}, cyan{0.0f, 1.0f, 1.0f, 1.0f};
-    const LinearColor mid_lin = MixLinear(red, cyan, 0.5f), mid_ok = MixOklab(red, cyan, 0.5f);
+    const LinearColor red{1.0f, 0.0f, 0.0f, 1.0f};
+    const LinearColor cyan{0.0f, 1.0f, 1.0f, 1.0f};
+    const LinearColor mid_lin = MixLinear(red, cyan, 0.5f);
+    const LinearColor mid_ok = MixOklab(red, cyan, 0.5f);
     CHECK(ToOklab(mid_ok).l == doctest::Approx(0.5f * (ToOklab(red).l + ToOklab(cyan).l)).epsilon(1e-3f));
     CHECK(std::fabs(mid_ok.r - mid_lin.r) + std::fabs(mid_ok.g - mid_lin.g) + std::fabs(mid_ok.b - mid_lin.b) > 0.05f);
 }
 
 TEST_CASE("bounds: Rect, Bounds, Sphere, Ray, Plane, Frustum, and intersections") {
-    constexpr Rect kEmpty{}, kA{10.0f, 20.0f, 30.0f, 40.0f}, kB{25.0f, 40.0f, 30.0f, 40.0f},
-        kC{100.0f, 100.0f, 10.0f, 10.0f};
+    constexpr Rect kEmpty{};
+    constexpr Rect kA{10.0f, 20.0f, 30.0f, 40.0f};
+    constexpr Rect kB{25.0f, 40.0f, 30.0f, 40.0f};
+    constexpr Rect kC{100.0f, 100.0f, 10.0f, 10.0f};
     static_assert(kEmpty.empty() && !kEmpty.contains(Vec2{0.0f}) && !kA.empty());
     static_assert(kA.Right() == 40.0f && kA.Bottom() == 60.0f && kA.Center() == Vec2{25.0f, 40.0f});
     static_assert(kA.contains(Vec2{10.0f, 20.0f}) && kA.contains(Vec2{40.0f, 60.0f}) &&
@@ -248,7 +255,9 @@ TEST_CASE("bounds: Rect, Bounds, Sphere, Ray, Plane, Frustum, and intersections"
     box.Expand(other);
     CHECK((box.max == Vec3{5.0f, 4.0f, 3.0f} && !box.Intersects(Bounds{Vec3{10.0f}, Vec3{12.0f}})));
 
-    constexpr Sphere kS1{Vec3{0.0f}, 2.0f}, kS2{Vec3{3.5f, 0.0f, 0.0f}, 2.0f}, kS3{Vec3{10.0f, 0.0f, 0.0f}, 1.0f};
+    constexpr Sphere kS1{Vec3{0.0f}, 2.0f};
+    constexpr Sphere kS2{Vec3{3.5f, 0.0f, 0.0f}, 2.0f};
+    constexpr Sphere kS3{Vec3{10.0f, 0.0f, 0.0f}, 1.0f};
     static_assert(kS1.contains(Vec3{1.0f}) && !kS1.contains(Vec3{2.1f, 0.0f, 0.0f}) && kS1.Intersects(kS2) &&
                   !kS1.Intersects(kS3));
     CHECK(kS1.Intersects(Bounds{Vec3{2.0f, -1.0f, -1.0f}, Vec3{4.0f, 1.0f, 1.0f}}));

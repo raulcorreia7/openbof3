@@ -45,7 +45,8 @@ void ExpectProblem(const std::vector<PackManifest>& in, const Version& sdk_v, Pa
 }
 
 u8 KindRank(PackKind k) noexcept {
-    return (k == PackKind::TotalConversion || k == PackKind::Base) ? u8{0} : (k == PackKind::Dlc ? u8{1} : u8{2});
+    if (k == PackKind::TotalConversion || k == PackKind::Base) return u8{0};
+    return k == PackKind::Dlc ? u8{1} : u8{2};
 }
 } // namespace
 

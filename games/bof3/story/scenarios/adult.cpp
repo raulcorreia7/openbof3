@@ -33,6 +33,12 @@ struct AdultUiConfig {
     u32 debug_spawn_sfx = 0x2Fu;
 };
 constexpr AdultUiConfig kAdultUi{};
+constexpr u8 kTimeskipBannerStep = 3u;
+constexpr u8 kMyriaChoiceStep = 3u;
+constexpr u8 kMyriaCollapseStep = 4u;
+constexpr u8 kCreditsEmblemStep = 3u;
+constexpr u8 kCreditsFinishStep = 4u;
+constexpr i32 kNewGamePlusProbeCode = 3;
 
 constexpr ScenarioBeatSpec Beat(u8 step, Area area, Cell trigger, StoryFlag flag = StoryFlag::None,
                                 Encounter battle = Encounter::None, Location warp = {Area::None, {}},
@@ -202,7 +208,7 @@ void DispatchAdultTimeskip(ScenarioHost& host, u8 step) {
     if (host.state.sub_step == 0u) {
         if (step == 1u) {
             EmitScenarioSparkTri(host.prim_emitter, kAdultUi.emblem_x, kAdultUi.emblem_y, kAdultUi.top_bar_h);
-        } else if (step == 3u) {
+        } else if (step == kTimeskipBannerStep) {
             EmitScenarioEffectQuad(host.prim_emitter,
                                    {0.0f, 0.0f, kAdultUi.screen_w, kAdultUi.top_bar_h, kPsxGouraudNeutral,
                                     kPsxGouraudNeutral, kAdultUi.bright, PsxAbrMode::Additive});
@@ -272,15 +278,15 @@ void RunMyriaChoice(ScenarioHost& host) {
             host.StartBattle(Area::MyriaFight, Encounter::MyriaFinal);
             host.state.sub_step = 1u;
         } else if (!host.state.battle_busy) {
-            host.Flag(StoryFlag::MyriaFinalDefeated).EnterStep(4u);
+            host.Flag(StoryFlag::MyriaFinalDefeated).EnterStep(kMyriaCollapseStep);
         }
     }
 }
 
 void DispatchMyriaStation(ScenarioHost& host, u8 step) {
-    if (step == 3u) {
+    if (step == kMyriaChoiceStep) {
         RunMyriaChoice(host);
-    } else if (step == 4u) {
+    } else if (step == kMyriaCollapseStep) {
         host.ShakeCamera().PlaySfx(Sfx::CollapseShake);
         if (++host.state.sub_step >= kAdultUi.collapse_pulses) {
             host.Flag(StoryFlag::MyriaEscapeComplete)
@@ -337,8 +343,8 @@ void DispatchEndingCredits(ScenarioHost& host, u8 step) {
                                         {kAdultUi.glyph_sz, kAdultUi.glyph_sz}, {0.0f, 0.0f}, {1.0f, 1.0f},
                                         kAdultUi.credits_font_tex, kAdultUi.ot_z_front, kAdultUi.layer_ui);
         }
-        if (++st.sub_step >= st.script_vars[0]) host.Flag(StoryFlag::CreditsRollComplete).EnterStep(3u);
-    } else if (step == 3u) {
+        if (++st.sub_step >= st.script_vars[0]) host.Flag(StoryFlag::CreditsRollComplete).EnterStep(kCreditsEmblemStep);
+    } else if (step == kCreditsEmblemStep) {
         if (host.prim_emitter != nullptr) {
             host.prim_emitter->EmitSprt({kAdultUi.emblem_x, kAdultUi.emblem_y, 0.0f},
                                         {kAdultUi.emblem_sz, kAdultUi.emblem_sz}, {0.0f, 0.0f}, {1.0f, 1.0f},
@@ -346,8 +352,8 @@ void DispatchEndingCredits(ScenarioHost& host, u8 step) {
         }
         host.Flag(StoryFlag::ClearSaveComplete);
         for (u32 f = kClearSave.reset_flag_first; f < kClearSave.reset_flag_end; ++f) host.SetFlag(f, false);
-        host.PlayBgm(Bgm::ClearSave).WarpTo(kClearSave.spawn).EnterStep(4u);
-    } else if (step == 4u) {
+        host.PlayBgm(Bgm::ClearSave).WarpTo(kClearSave.spawn).EnterStep(kCreditsFinishStep);
+    } else if (step == kCreditsFinishStep) {
         host.AdvanceTo(Chapter::NewGamePlus).FinishStep();
     }
 }
@@ -359,7 +365,7 @@ void DispatchPostGameRematch(ScenarioHost& host, u8 step) {
 }
 
 i32 ProbeNewGamePlus(ScenarioHost& host, u16 x, u16 y) {
-    return ProbeScenarioTable(host, kNewGamePlusTable, x, y) >= 0 ? 3 : -1;
+    return ProbeScenarioTable(host, kNewGamePlusTable, x, y) >= 0 ? kNewGamePlusProbeCode : -1;
 }
 
 void DispatchNewGamePlus(ScenarioHost& host, u8 step) {

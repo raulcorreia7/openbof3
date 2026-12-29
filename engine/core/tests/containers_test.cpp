@@ -99,7 +99,8 @@ TEST_CASE("containers: SmallVector inline, heap spill, exception leak safety, an
     CHECK(TrackedObj::live == 0);
 
     // Self-aliasing push/emplace/append/resize.
-    const std::string la(64u, 'A'), lb(64u, 'B');
+    const std::string la(64u, 'A');
+    const std::string lb(64u, 'B');
     SmallVector<std::string, 2> self;
     self.push_back(la);
     self.push_back(lb);
@@ -150,7 +151,7 @@ TEST_CASE("containers: BitSet, LRU, StringMap, Arena, SlotMap, TagSet, ModBag") 
     CHECK(sset.contains(StrView{"fire"}));
     alignas(16) std::array<byte, 256> backing{};
     memory::Arena arena{MutByteSpan{backing}};
-    CHECK((arena.empty() && arena.Push<i32>(4) != nullptr && arena.size() > 0u));
+    CHECK((arena.empty() && arena.Push<i32>(4) != nullptr && !arena.empty()));
     arena.clear();
     CHECK(arena.empty());
 
@@ -158,7 +159,9 @@ TEST_CASE("containers: BitSet, LRU, StringMap, Arena, SlotMap, TagSet, ModBag") 
     struct ActorTag {};
     memory::SlotMap<i64, ActorTag> slot_map;
     slot_map.Reserve(4u);
-    const auto a = slot_map.Insert(10), b = slot_map.Insert(20), c = slot_map.Insert(30);
+    const auto a = slot_map.Insert(10);
+    const auto b = slot_map.Insert(20);
+    const auto c = slot_map.Insert(30);
     CHECK((slot_map.Size() == 3u && slot_map.Contains(a) && *slot_map.Find(b) == 20));
     CHECK((slot_map.Erase(b) && !slot_map.Contains(b) && slot_map.Find(b) == nullptr && slot_map.Size() == 2u &&
            *slot_map.Find(a) == 10 && *slot_map.Find(c) == 30));
@@ -202,7 +205,10 @@ TEST_CASE("containers: BitSet, LRU, StringMap, Arena, SlotMap, TagSet, ModBag") 
 
 TEST_CASE("rules: AttributeSet modifier stacking, duration expiry, override, and saturation") {
     using namespace core::rules;
-    const StrID pwr{"stat.pwr"}, sword{"equip.sword"}, buff{"buff.might"}, curse{"curse.fixed"};
+    const StrID pwr{"stat.pwr"};
+    const StrID sword{"equip.sword"};
+    const StrID buff{"buff.might"};
+    const StrID curse{"curse.fixed"};
     AttributeSet attrs;
     attrs.AddModifier({sword, pwr, ModifierOp::FlatAdd, DurationPolicy::Permanent, 20});
     attrs.AddModifier({buff, pwr, ModifierOp::PercentAdd, DurationPolicy::Turns, 5000, 2u});
@@ -215,7 +221,8 @@ TEST_CASE("rules: AttributeSet modifier stacking, duration expiry, override, and
     CHECK((attrs.ClearEncounterModifiers() == 2u && attrs.Resolve(pwr, 100) == 120));
     CHECK((attrs.RemoveBySource(sword) == 1u && attrs.Resolve(pwr, 100) == 100));
 
-    constexpr i64 kMax = std::numeric_limits<i64>::max(), kMin = std::numeric_limits<i64>::min();
+    constexpr i64 kMax = std::numeric_limits<i64>::max();
+    constexpr i64 kMin = std::numeric_limits<i64>::min();
     attrs.Clear();
     attrs.AddModifier({sword, pwr, ModifierOp::FlatAdd, DurationPolicy::Permanent, kMax});
     CHECK(attrs.Resolve(pwr, 10) == kMax);
@@ -240,7 +247,7 @@ TEST_CASE("spsc_ring: boundaries, wrap-around FIFO, and two-thread ordering") {
         !std::is_copy_constructible_v<SPSCRingBuffer<u32, 4>> && !std::is_copy_assignable_v<SPSCRingBuffer<u32, 4>> &&
         !std::is_move_constructible_v<SPSCRingBuffer<u32, 4>> && !std::is_move_assignable_v<SPSCRingBuffer<u32, 4>>);
     SPSCRingBuffer<u32, 4> small;
-    CHECK((small.capacity() == 3u && small.size() == 0u && small.FreeSpace() == 3u && small.empty()));
+    CHECK((small.capacity() == 3u && small.empty() && small.FreeSpace() == 3u));
     CHECK((small.emplace(42u) && !small.empty()));
     small.clear();
     CHECK(small.empty());
@@ -252,10 +259,11 @@ TEST_CASE("spsc_ring: boundaries, wrap-around FIFO, and two-thread ordering") {
         REQUIRE(small.Pop(out));
         CHECK(out == exp);
     }
-    CHECK((!small.Pop(out) && out == 30u && small.size() == 0u && small.FreeSpace() == 3u));
+    CHECK((!small.Pop(out) && out == 30u && small.empty() && small.FreeSpace() == 3u));
 
     SPSCRingBuffer<u32, 8> wrap;
-    u32 npush = 0u, npop = 0u;
+    u32 npush = 0u;
+    u32 npop = 0u;
     for (u32 step = 0u; step < 1000u; ++step) {
         if (wrap.Push(npush))
             ++npush;
@@ -270,7 +278,7 @@ TEST_CASE("spsc_ring: boundaries, wrap-around FIFO, and two-thread ordering") {
         }
     }
     while (wrap.Pop(out)) CHECK(out == npop++);
-    CHECK((npop == npush && npush > 7u && wrap.size() == 0u));
+    CHECK((npop == npush && npush > 7u && wrap.empty()));
 
     struct Payload {
         u32 seq = 0u, chk = 0u;
@@ -303,7 +311,7 @@ TEST_CASE("spsc_ring: boundaries, wrap-around FIFO, and two-thread ordering") {
         ++exp;
     }
     prod.join();
-    CHECK((ok && exp == kTotal && ring.size() == 0u));
+    CHECK((ok && exp == kTotal && ring.empty()));
 }
 
 } // namespace

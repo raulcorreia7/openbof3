@@ -199,16 +199,21 @@ ElementalVisualSignature ResolveElementalSignature(u16 element_mask) noexcept {
 }
 
 ActorAuraSignature ResolveActorAuraSignature(const ActorAuraInput& actor) noexcept {
+    constexpr f32 kTransformAuraIntensity = 3.0f;
+    constexpr f32 kStanceAuraIntensity = 1.5f;
+    constexpr f32 kStanceUnfocusedBeamStrength = 0.72f;
     if ((actor.aura_flags & kAuraFlagActive) == 0u) return {};
     if ((actor.aura_flags & kAuraFlagTransform) != 0u) {
-        return MakeAura(AuraTier::Transform, 3.0f, 1.0f, ResolveTransformPigment(actor.form_or_stat_hint));
+        return MakeAura(AuraTier::Transform, kTransformAuraIntensity, 1.0f,
+                        ResolveTransformPigment(actor.form_or_stat_hint));
     }
     if ((actor.aura_flags & kAuraFlagWard) != 0u) {
         return MakeAura(AuraTier::Ward, 2.0f, 1.0f, kWardPigment);
     }
     if ((actor.aura_flags & kAuraFlagStance) != 0u) {
         const bool focus_palette = actor.stance_focused || actor.form_or_stat_hint >= 10u;
-        return MakeAura(AuraTier::Stance, 1.5f, actor.stance_focused ? 1.0f : 0.72f,
+        return MakeAura(AuraTier::Stance, kStanceAuraIntensity,
+                        actor.stance_focused ? 1.0f : kStanceUnfocusedBeamStrength,
                         focus_palette ? kStanceFocusPigment : kStanceDefaultPigment);
     }
     if ((actor.aura_flags & kAuraFlagStatBuff) != 0u) {

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <ranges>
 #include <span>
 #include <vector>
 
@@ -60,10 +61,10 @@ struct GpuTestFixture {
     }
 
     ~GpuTestFixture() {
-        for (auto it = pipelines.rbegin(); it != pipelines.rend(); ++it) device.DestroyPipeline(*it);
-        for (auto it = samplers.rbegin(); it != samplers.rend(); ++it) device.DestroySampler(*it);
-        for (auto it = buffers.rbegin(); it != buffers.rend(); ++it) device.DestroyBuffer(*it);
-        for (auto it = textures.rbegin(); it != textures.rend(); ++it) device.DestroyTexture(*it);
+        for (const auto& p : std::views::reverse(pipelines)) device.DestroyPipeline(p);
+        for (const auto& s : std::views::reverse(samplers)) device.DestroySampler(s);
+        for (const auto& b : std::views::reverse(buffers)) device.DestroyBuffer(b);
+        for (const auto& t : std::views::reverse(textures)) device.DestroyTexture(t);
     }
 
     TextureHandle Tex(const TextureDesc& d) {
@@ -122,14 +123,17 @@ layout(location = 0) out vec4 frag_color;
 void main() { frag_color = in_color * texture(atlas, vec2(0.75, 0.5)); })",
                                ShaderStage::Fragment);
 
-    constexpr u32 kW = 64u, kH = 64u;
+    constexpr u32 kW = 64u;
+    constexpr u32 kH = 64u;
     const auto rt = fx.Tex({kW, kH, 1u, TextureFormat::RGBA8Unorm, "rt"});
     const auto atlas = fx.Tex({2u, 1u, 1u, TextureFormat::RGBA8Unorm, "atlas", false, true});
     const auto nearest = fx.Sampler({false, false});
     const std::array<u8, 8> texels{255, 0, 0, 255, 255, 96, 255, 255};
     REQUIRE(fx.device.UploadTextureRgba8(atlas, std::as_bytes(std::span{texels})));
 
-    constexpr f32 kR = 240.0f / 255.0f, kG = 1.0f, kB = 32.0f / 255.0f;
+    constexpr f32 kR = 240.0f / 255.0f;
+    constexpr f32 kG = 1.0f;
+    constexpr f32 kB = 32.0f / 255.0f;
     const std::array<ColorVertex, 3> verts{
         {{0.0f, 0.65f, kR, kG, kB, 1.0f}, {-0.65f, -0.65f, kR, kG, kB, 1.0f}, {0.65f, -0.65f, kR, kG, kB, 1.0f}}};
     const auto vb = fx.Buf({sizeof(verts), sizeof(ColorVertex), "tri_vb", BufferUsage::Vertex});
@@ -375,7 +379,9 @@ void main() {
         return fx.Download(rt);
     };
 
-    const usize top_right = (8u * 32u + 24u) * 4u, top_left = (8u * 32u + 8u) * 4u, bot_right = (24u * 32u + 24u) * 4u;
+    const usize top_right = (8u * 32u + 24u) * 4u;
+    const usize top_left = (8u * 32u + 8u) * 4u;
+    const usize bot_right = (24u * 32u + 24u) * 4u;
     const auto out16 = run_indexed(ib16, IndexFormat::Uint16, 1.0f, 0.0f, 1u, {0.5f, 0.5f, 1.0f});
     CheckRgba(out16, top_right, 100u, 80u, 80u, 255u, 3);
     CheckRgb(out16, top_left, 12u, 24u, 36u);
@@ -473,7 +479,8 @@ void main() {
                                           {1, 1, 1, 0, c, c, c, 1},
                                           {-1, 1, 0, 0, c, c, c, 1}}};
     };
-    const auto neutral_quad = make_quad(0.5f), overbright_quad = make_quad(1.0f);
+    const auto neutral_quad = make_quad(0.5f);
+    const auto overbright_quad = make_quad(1.0f);
     const std::array<u16, 6> quad_idx{0u, 1u, 2u, 0u, 2u, 3u};
     const std::array<InstOff, 1> zero_inst{{{0.0f, 0.0f}}};
 
@@ -536,8 +543,9 @@ void main() {
     const auto pso_qa = make_pso(true, BlendState::QuarterAdditive, "qa");
 
     const Vec4 bg{100.0f / 255.0f, 120.0f / 255.0f, 140.0f / 255.0f, 1.0f};
-    const usize cutout_px = (12u * 40u + 2u) * 4u, center_px = (12u * 40u + 24u) * 4u,
-                clipped_px = (20u * 40u + 24u) * 4u;
+    const usize cutout_px = (12u * 40u + 2u) * 4u;
+    const usize center_px = (12u * 40u + 24u) * 4u;
+    const usize clipped_px = (20u * 40u + 24u) * 4u;
 
     struct BlendCase {
         PipelineHandle pso;
@@ -600,7 +608,8 @@ void main() { frag_color = v_color; })",
 
     // Verify SPIR-V 1.3 header for Vulkan 1.1+ compatibility.
     REQUIRE(fs.size() >= sizeof(u32) * 2u);
-    u32 magic = 0u, version = 0u;
+    u32 magic = 0u;
+    u32 version = 0u;
     std::memcpy(&magic, fs.data(), sizeof(u32));
     std::memcpy(&version, fs.data() + sizeof(u32), sizeof(u32));
     CHECK((magic == 0x07230203u && version <= 0x00010300u));

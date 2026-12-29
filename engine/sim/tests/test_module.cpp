@@ -32,7 +32,11 @@ struct UnitCounters {
 struct ModuleInstance {
     const EngineServices* services = nullptr;
     std::vector<UnitCounters> units;
-    i64 score = (TEST_MODULE_REV == 1) ? 100 : 0;
+#if TEST_MODULE_REV == 1
+    i64 score = 100;
+#else
+    i64 score = 0;
+#endif
     u32 ticks = 0;
 #if TEST_MODULE_REV == 1
     bool fail_next_serialize = false;

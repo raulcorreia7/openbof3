@@ -113,7 +113,9 @@ void WriteRngSnapshot(BinaryWriter& w, const sim::RngSnapshot& rng) {
 [[nodiscard]] bool ParseHandoverEnvelope(ByteSpan bytes, const SceneFactory& factory, ParsedHandoverEnvelope& out) {
     if (bytes.size() > kMaxHandoverBytes) return false;
     BinaryReader r{bytes};
-    u32 magic = 0u, version = 0u, body_size = 0u;
+    u32 magic = 0u;
+    u32 version = 0u;
+    u32 body_size = 0u;
     u64 expected_hash = 0u;
     if (!r.Scalar(magic) || magic != kHandoverMagic || !r.Scalar(version) ||
         (version != kHandoverVersion && version != kHandoverLegacyVersion) || !r.Scalar(body_size) ||

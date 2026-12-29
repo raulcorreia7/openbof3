@@ -1,41 +1,41 @@
 # OpenBOF
 
-> Unshackled C++23 game engine (`engine/core`, `engine/platform`, `engine/rhi`, `engine/sim`, `engine/modding`, `engine/client`), hosts (`hosts/client`, `hosts/headless`, `hosts/web`), public C11/C++23 SDK, coarse C11 FFI (`abi_version = 1`), Pack v1 format, Save v1 format, standalone sandbox (`games/sandbox`), and Breath of Fire III native refactor (`games/bof3/{assets,systems,story,extras,render}`) published under `MITNC-1.0` and grounded in CC0 `bof3-decomp` and `bof3-enhanced`. Built on a non-ECS architecture with `core::memory::SlotMap`, `sim::SimRuntime`, `client::settings::SettingsRegistry`, `client::ui::PageRegistry`, `client::VisualFxSystem`/`WeatherParticlePool`, `client::updater`, Luau `0.751`, RmlUi `6.3`, SDL3, `SDL_GPU`, `yyjson`, `minizip-ng`, Wuffs, `md4c`, and Box3D. Zero PS1 hardware limits remain in native C++23; opt into `games/bof3/packs/vanilla_caps/` for 1:1 classic parity. Assets load at runtime from the user's legally obtained retail PlayStation disc image or extracted disc folder; zero copyrighted assets or retail binaries ship here.
+> C++23 game engine (`engine/core`, `engine/platform`, `engine/rhi`, `engine/sim`, `engine/modding`, `engine/net`, `engine/client`), hosts (`hosts/client`, `hosts/headless`, `hosts/launcher`, `hosts/android`, `hosts/web`), public C11/C++23 SDK, C11 FFI (`abi_version = 1`), Pack v1 format, Save v1 format, and native Breath of Fire III implementation (`games/bof3/{assets,systems,story,extras,render}`) published under `MITNC-1.0` and based on CC0 `bof3-decomp` and `bof3-enhanced`. Built on plain value structs, `core::memory::SlotMap`, `sim::SimRuntime`, `client::settings::SettingsRegistry`, `client::ui::PageRegistry`, `client::VisualFxSystem`/`WeatherParticlePool`, `client::updater`, Luau `0.751`, RmlUi `6.3`, SDL3, `SDL_GPU`, `yyjson`, `minizip-ng`, Wuffs, `md4c`, and Box3D. Native C++23 removes PlayStation hardware limits; opt into `games/bof3/packs/vanilla_caps/` for original PlayStation limits. Assets load at runtime from the user's legally obtained retail PlayStation disc image or extracted disc folder; no copyrighted assets or retail binaries ship here.
 
 ## Core navigation
 
-- [README.md](README.md): Build requirements, quick start without a disc, Linux campaign commands, packaging, and PSX rebuild overview.
-- [AGENTS.md](AGENTS.md): Authoritative layer DAG, shared-library isolation rules, C90 ABI rule, build presets, and mandatory verification gate.
-- [docs/coding-style.md](docs/coding-style.md): Interfaces, naming and prefix policy, scalar aliases, `#ifdef` policy, complexity limits, and authoritative C++23 / `openbof_ffi` vs Rust FFI consumer boundary.
-- [docs/README.md](docs/README.md): Full documentation index across architecture, modding, plans, and benchmarks.
+- [README.md](README.md): Build requirements, quick start without a disc, Linux campaign commands, and packaging.
+- [AGENTS.md](AGENTS.md): Layer dependencies, shared-library isolation rules, C11 ABI rules, build presets, and verification gate.
+- [docs/coding-style.md](docs/coding-style.md): Interfaces, naming and prefix policy, scalar aliases, `#ifdef` policy, complexity limits, and the C++23 engine / Rust tool boundary.
+- [docs/README.md](docs/README.md): Full documentation index across architecture, modding, and benchmarks.
 
 ## Architecture and contracts
 
 - [docs/architecture/engine-game-contract.md](docs/architecture/engine-game-contract.md): Engine services, `GameModuleApi`, registry ownership, and hot reload.
-- [docs/architecture/subsystems.md](docs/architecture/subsystems.md): Subsystem dependencies across simulation, platform, RHI, and audio.
+- [docs/architecture/subsystems.md](docs/architecture/subsystems.md): Subsystem dependencies across simulation, platform, rendering, and audio.
 - [docs/architecture/modding-and-assets.md](docs/architecture/modding-and-assets.md): Pack ordering, data/control scripts, overrides, and limits.
 - [docs/architecture/client.md](docs/architecture/client.md): Opening screens, field camera, controls, and campaign examples.
 - [docs/architecture/media.md](docs/architecture/media.md): Audio/video indexing and movie playback.
 
 ## SDK, FFI, and modding
 
-- [sdk/abi/README.md](sdk/abi/README.md): Standalone C11 `GameModuleApi` and C++23 SDK (`sdk::sdk`, `sdk::sdk::modding`).
+- [sdk/abi/README.md](sdk/abi/README.md): Standalone C11 `GameModuleApi` and C++23 SDK (`sdk/cpp/`, `sdk/content/`).
 - [sdk/abi/game_api_abi.h](sdk/abi/game_api_abi.h): Flat pure-C game module contract.
 - [sdk/luau/engine.d.luau](sdk/luau/engine.d.luau): Strict Luau `0.751` type definitions.
-- [docs/MODDING.md](docs/MODDING.md): Two-stage mod walkthrough, `ui.*` menus, `pack.toml`, `vanilla_caps`, and Total Conversions.
-- `sdk/ffi/`: Installs `openbof/ffi.h` (`abi_version = 1`) with EMI, TIM, and VAB codecs (`make ffi-sdk`). Rust is allowed at the application/consumer layer (CLIs, editors, tools); everything below the application layer is C++ exposing a C ABI or C++ ABI.
+- [docs/MODDING.md](docs/MODDING.md): Two-stage mod walkthrough, `ui.*` menus, `pack.toml`, `vanilla_caps`, and total conversions.
+- `sdk/ffi/`: Installs `openbof/ffi.h` (`abi_version = 1`) with EMI, TIM, and VAB codecs (`make ffi-sdk`). Rust is allowed at the application and tool layer (CLIs, editors, tools); everything below that layer is C++ exposing a C ABI or C++ ABI.
 
 ## Verification
 
-- Cooked campaign packs and UI backends: `--cook-pack FILE` with `--disc PATH` cooks a standalone `.zip`; `--pack PATH` boots `openbof` or `host_headless` without `bof3_importer.so` (tested by `games/bof3/tests/cooked_pack_and_gameplay_e2e.py`); `--ui-backend overlay|rml` selects native overlay or zero-network RML/RCSS Flexbox UI.
-- Key commands: `make help`, `make doctor`, `make setup`, `make sync`, `make dev`, `make build`, `make headless`, `make release`, `make run`, `make run-dev`, `make run-headless`, `make test`, `make test-asan`, `make test-rpi3`, `make test-steamdeck`, `make format CHECK=1`, `make lint PRESET=linux-debug`, `make check-fast`, `make check`, `make bench`, `make clean`, `make distclean`.
+- Cooked campaign packs and UI backends: `--cook-pack FILE` with `--disc PATH` cooks a standalone `.zip`; `--pack PATH` boots `openbof` or `host_headless` without `bof3_importer.so`; `--ui-backend overlay|rml` selects the native overlay or offline RML/RCSS Flexbox UI.
+- Key commands: `make help`, `make doctor`, `make setup`, `make sync`, `make dev`, `make build`, `make headless`, `make release`, `make run`, `make run-dev`, `make run-headless`, `make test`, `make asan`, `make tsan`, `make fuzz`, `make format CHECK=1`, `make lint PRESET=linux-dev`, `make check-fast`, `make check`, `make bench`, `make clean`, `make distclean`.
 - Disc env vars: `BOF3_DISC` (USA `.cue`) and `BOF3_DISC_DIR` (extracted disc root containing `BIN/`).
 
 ## Known limitations
 
-- The tree builds native C++23 `game.so` and optional retail importer `bof3_importer.so`.
-- External retail tests and `sdk_content_disc` require user-supplied USA disc files; no game data is committed or redistributed.
-- `engine/` and `sdk/` forbid any game/PSX/FFmpeg references (enforced by `cmake/CheckLayerHygiene.cmake`).
+- The build produces native C++23 `game.so` and optional retail importer `bof3_importer.so`.
+- External retail tests require user-supplied USA disc files; no game data is committed or redistributed.
+- `engine/` and `sdk/abi/`, `sdk/cpp/`, `sdk/content/` forbid any game, PlayStation, or FFmpeg references (enforced by `cmake/CheckLayerHygiene.cmake`).
 
 ## Optional
 

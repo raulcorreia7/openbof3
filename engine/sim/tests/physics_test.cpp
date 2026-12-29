@@ -66,7 +66,8 @@ PhysicsWorld MakeTestWorld(u32& out_char_id) {
 }
 
 TEST_CASE("physics_test: runtime ownership, deterministic replay, and mid-run snapshot") {
-    SimRuntime active, other;
+    SimRuntime active;
+    SimRuntime other;
     CHECK((active.Physics() == nullptr && other.Physics() == nullptr));
     auto& phys = active.EnablePhysics();
     const auto cid = phys.CreateCharacter({});
@@ -77,8 +78,10 @@ TEST_CASE("physics_test: runtime ownership, deterministic replay, and mid-run sn
     CHECK((rep.CreateCharacter({}) == phys.CreateCharacter({}) && rep.StateHash() == phys.StateHash() &&
            rep.Character(cid) != nullptr && rep.TickIndex() == 1u));
 
-    u32 id1 = 0, id2 = 0;
-    PhysicsWorld w1 = MakeTestWorld(id1), w2 = MakeTestWorld(id2);
+    u32 id1 = 0;
+    u32 id2 = 0;
+    PhysicsWorld w1 = MakeTestWorld(id1);
+    PhysicsWorld w2 = MakeTestWorld(id2);
     constexpr f32 kDt = 1.0f / 60.0f;
     PhysicsSnapshot mid{};
     auto step_pair = [&](PhysicsWorld& w, u32 id, u32 tick) {
@@ -104,7 +107,8 @@ TEST_CASE("physics_test: runtime ownership, deterministic replay, and mid-run sn
 
 TEST_CASE("physics_test: box3d rigid bodies, raycast, overlap, broadphase parity, and snapshot") {
     constexpr f32 kDt = 1.0f / 60.0f;
-    PhysicsWorld w1, w2;
+    PhysicsWorld w1;
+    PhysicsWorld w2;
     CHECK(core::StrView(PhysicsWorld::BackendName()) == "box3d");
     const u32 floor = w1.AddStaticBox({{-10.0f, -1.0f, -10.0f}, {10.0f, 0.0f, 10.0f}});
     (void)w2.AddStaticBox({{-10.0f, -1.0f, -10.0f}, {10.0f, 0.0f, 10.0f}});
@@ -115,7 +119,8 @@ TEST_CASE("physics_test: box3d rigid bodies, raycast, overlap, broadphase parity
     ball.shape = ShapeKind::Sphere;
     ball.position = {0.0f, 6.0f, 0.0f};
     ball.radius = 0.5f;
-    const u32 b1 = w1.CreateRigidBody(ball), b2 = w2.CreateRigidBody(ball);
+    const u32 b1 = w1.CreateRigidBody(ball);
+    const u32 b2 = w2.CreateRigidBody(ball);
     REQUIRE((b1 > 0u && b1 == b2));
 
     const auto hit = w1.Raycast({0.0f, 10.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, 20.0f);
@@ -160,7 +165,9 @@ TEST_CASE("physics_test: box3d rigid bodies, raycast, overlap, broadphase parity
         PhysicsWorld w;
         (void)w.AddStaticBox({{-60.0f, -1.0f, -60.0f}, {60.0f, 0.0f, 60.0f}});
         for (usize i = 0u; i + 1u < 1024u; ++i) {
-            const f32 gx = static_cast<f32>(i % 32u) * 2.5f - 40.0f, gz = static_cast<f32>(i / 32u) * 2.5f - 40.0f;
+            const f32 gx = static_cast<f32>(i % 32u) * 2.5f - 40.0f;
+            const usize row = i / 32u;
+            const f32 gz = static_cast<f32>(row) * 2.5f - 40.0f;
             (void)w.AddStaticBox({{gx, 0.0f, gz}, {gx + 1.0f, (i % 5u == 0u) ? 0.35f : 2.5f, gz + 1.0f}});
         }
         std::vector<std::pair<u32, CharacterInput>> inputs;
@@ -206,7 +213,8 @@ TEST_CASE("physics_test: box3d rigid bodies, raycast, overlap, broadphase parity
 }
 
 TEST_CASE("spatial_hash: sanitization, lifecycle, degenerate inputs, raycast order, and huge AABB") {
-    const f32 nan = std::numeric_limits<f32>::quiet_NaN(), inf = std::numeric_limits<f32>::infinity();
+    const f32 nan = std::numeric_limits<f32>::quiet_NaN();
+    const f32 inf = std::numeric_limits<f32>::infinity();
     for (const f32 bad : {0.0f, -2.0f, nan, inf}) CHECK(SpatialHashGrid{bad}.CellSize() == kDefaultSpatialCellSize);
 
     SpatialHashGrid grid{2.5f};
@@ -217,7 +225,8 @@ TEST_CASE("spatial_hash: sanitization, lifecycle, degenerate inputs, raycast ord
     grid.QueryAabb(large, hits);
     CHECK(hits == std::vector<u64>{1u});
 
-    const Bounds sa = MakeBox(Vec3{1.0f}, Vec3{0.25f}), sb = MakeBox({1.5f, 1.25f, 1.5f}, Vec3{0.2f});
+    const Bounds sa = MakeBox(Vec3{1.0f}, Vec3{0.25f});
+    const Bounds sb = MakeBox({1.5f, 1.25f, 1.5f}, Vec3{0.2f});
     grid.insert(2u, sa);
     const usize cells_before = grid.CellCount();
     grid.Update(2u, sb);
@@ -320,8 +329,10 @@ TEST_CASE("spatial_hash: brute-force oracle equivalence and zero steady-state al
         oracle.pop_back();
     }
 
-    std::vector<u64> got, exp;
-    std::vector<SpatialRayHit> rgot, rexp;
+    std::vector<u64> got;
+    std::vector<u64> exp;
+    std::vector<SpatialRayHit> rgot;
+    std::vector<SpatialRayHit> rexp;
     got.reserve(1024u);
     exp.reserve(1024u);
     rgot.reserve(1024u);

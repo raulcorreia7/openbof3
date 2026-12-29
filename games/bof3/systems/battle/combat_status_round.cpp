@@ -64,13 +64,13 @@ void StageMinorStatuses(const BattleActor& actor, u16 status_mask, u16 current, 
 
 } // namespace
 
-i64 CombatResolver::ApplyPoisonTick(BattleRoster& roster, BattlerId actor, sim::EventBus* bus) noexcept {
+i64 CombatResolver::ApplyPoisonTick(BattleRoster& roster, BattlerId actor, sim::EventBus* bus) {
     static constexpr CombatFormulas kDefaultFormulas{};
     return ApplyPoisonTick(roster, actor, kDefaultFormulas, bus);
 }
 
 i64 CombatResolver::ApplyPoisonTick(BattleRoster& roster, BattlerId actor, const CombatFormulas& formulas,
-                                    sim::EventBus* bus) noexcept {
+                                    sim::EventBus* bus) {
     BattleActor* target = roster.Find(actor);
     if (target == nullptr || !target->vitals.Alive()) return 0;
     const i64 raw = formulas.poison_damage != nullptr ? formulas.poison_damage(target->vitals.hp)
@@ -148,7 +148,7 @@ bool CombatResolver::StepRoundEndEggHatch(BattleRoster& roster, BattlerId actor)
     return true;
 }
 
-bool CombatResolver::StepRoundEndBerserkCharge(BattleRoster& roster, BattlerId actor, sim::EventBus* bus) noexcept {
+bool CombatResolver::StepRoundEndBerserkCharge(BattleRoster& roster, BattlerId actor, sim::EventBus* bus) {
     BattleActor* member = roster.Find(actor);
     if (member == nullptr || !member->vitals.Alive() || !member->flags.berserk_charge) return false;
     ++member->flags.charge_counter;

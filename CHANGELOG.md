@@ -10,6 +10,39 @@ releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-29
+
+### Changed
+
+- **Architecture, HAL, and module boundaries**
+  - Tightened CMake target visibility (`PUBLIC` to `PRIVATE`) and verified every public header
+    compiles standalone (`make headers`).
+  - Consolidated OS-specific adapters under `engine/platform/{linux,macos,android,posix,win32,emscripten,stub}/`,
+    unified software RHI backends (`null` and `webgl2`), and merged `pack` and `pack_planner`
+    inside `engine/modding/`.
+  - Split oversized files across `engine/`, `sdk/`, `hosts/`, and `games/bof3/` into smaller
+    single-responsibility translation units, cutting files over 500 lines from 77 down to 27 while
+    removing 44,942 net lines of dead code, duplicated boilerplate, and orphaned fixtures.
+  - Replaced heap-allocated and virtual hot-path wrappers (`SHA256Hasher`, `LRUHashTable`,
+    `RewindBuffer` snapshots, `EventBus` dispatch) with inline and dense-map implementations,
+    cutting LRU cache lookup instructions by 22% with zero regressions across all release
+    benchmarks.
+- **Build, tests, and documentation**
+  - Aligned `Makefile` Docker builds to `make docker-build TARGET=linux-gcc`, simplified regex
+    rules in `cmake/CheckLayerHygiene.cmake` and `rules/ast-grep/no-game-leaks-in-engine.yml`, and
+    expanded `README.md` contributor credits.
+  - Consolidated test fixtures into `tests/fixtures/test_helpers.hpp` and merged redundant test
+    suites, cutting test code by 42.9% (-21,660 lines) while keeping all 42 dev and 34 ASan test
+    targets passing.
+  - Rewrote all 14 documentation files in plain language with up-to-date paths, targets, and
+    regenerated dependency graphs.
+
+### Fixed
+
+- Fixed uninitialized struct tail-padding bytes in `renderer_draw_post.cpp` lighting/shadow
+  hashing, a dangling `string_view` in `battle_menu.cpp`, `noexcept` exception escapes in combat
+  resolvers, and all 716 `clang-tidy` findings across modified production and test files.
+
 ## [1.0.0] - 2026-12-28
 
 ### Added

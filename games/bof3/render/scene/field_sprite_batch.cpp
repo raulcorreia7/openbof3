@@ -67,7 +67,10 @@ constexpr usize kWhelpFieldBaseSlot = 43u;
 
 [[nodiscard]] usize ResolveFieldSpriteIndex(const GameContent& content, usize base_slot, CharacterForm form,
                                             u32 move_mode, bool facing_away, u32 anim_tick) noexcept {
-    constexpr u32 kWalkAnimRate = 6u, kRunAnimRate = 3u, kWalkPhaseMask = 3u, kRunModeMin = 2u;
+    constexpr u32 kWalkAnimRate = 6u;
+    constexpr u32 kRunAnimRate = 3u;
+    constexpr u32 kWalkPhaseMask = 3u;
+    constexpr u32 kRunModeMin = 2u;
     constexpr usize kBackSpriteCount = kPartySpriteSlotCount * 3u;
     constexpr std::array<usize, 4> kWalkPhaseOffsets{0u, kFieldSpriteStride, 0u, 2u * kFieldSpriteStride};
     constexpr std::array<usize, 4> kBackWalkOffsets{0u, kPartySpriteSlotCount, 0u, 2u * kPartySpriteSlotCount};
@@ -132,7 +135,9 @@ constexpr usize kWhelpFieldBaseSlot = 43u;
 void BuildPartySprites(const sdk::HostServiceTable* services, const GameContent* content,
                        const party::PartyRoster& roster, const FieldMap& area, const FieldScene& field_scene,
                        u32 anim_tick, f32 alpha, RenderScratch& scratch) {
-    constexpr usize kRightOctantMin = 1u, kRightOctantMax = 3u, kAwayOctantLeft = 7u;
+    constexpr usize kRightOctantMin = 1u;
+    constexpr usize kRightOctantMax = 3u;
+    constexpr usize kAwayOctantLeft = 7u;
     const auto party = field_scene.controller.Party();
     const f32 clamped_alpha = std::clamp(alpha, 0.0f, 1.0f);
     const i32 cam_oct = ::core::math::RoundI32(field_scene.controller.Camera().YawRadians() / kFacingOctantRad);
@@ -209,7 +214,9 @@ void ResolvePlacementPose(const Placement& p, usize placement_index, const Field
 void BuildPlacementSprites(const sdk::HostServiceTable* services, const FieldMap& area, u32 area_index,
                            const FieldStory& story, const bof3::core::FlagBank& flags, const FieldScene* field_scene,
                            u32 anim_tick, f32 alpha, RenderScratch& scratch) {
-    constexpr u32 kChestFlagBase = 512u, kChestFlagsPerArea = 32u, kChestSlotMask = 31u;
+    constexpr u32 kChestFlagBase = 512u;
+    constexpr u32 kChestFlagsPerArea = 32u;
+    constexpr u32 kChestSlotMask = 31u;
     const u8 area_gen = AreaGenerationTag(area, area_index);
     for (usize idx = 0u; idx < area.placements.size(); ++idx) {
         const auto& p = area.placements[idx];
@@ -298,27 +305,34 @@ usize ResolvePartySpriteSlot(const battle::BattleRoster& roster, BattlerId id) n
 }
 
 usize ResolvePartySpriteSlotFromForm(CharacterForm form) noexcept {
+    constexpr usize kSlotRyu = 0u;
+    constexpr usize kSlotNina = 1u;
+    constexpr usize kSlotRei = 2u;
+    constexpr usize kSlotTeepo = 3u;
+    constexpr usize kSlotMomo = 4u;
+    constexpr usize kSlotPeco = 5u;
+    constexpr usize kSlotGarr = 6u;
     switch (form) {
     case CharacterForm::NinaChild:
     case CharacterForm::NinaAdult:
-        return 1u;
+        return kSlotNina;
     case CharacterForm::Rei:
-        return 2u;
+        return kSlotRei;
     case CharacterForm::Teepo:
-        return 3u;
+        return kSlotTeepo;
     case CharacterForm::Momo:
-        return 4u;
+        return kSlotMomo;
     case CharacterForm::Peco:
-        return 5u;
+        return kSlotPeco;
     case CharacterForm::Garr:
-        return 6u;
+        return kSlotGarr;
     case CharacterForm::RyuChild:
     case CharacterForm::RyuAdult:
     case CharacterForm::Whelp:
     case CharacterForm::None:
-        return 0u;
+        return kSlotRyu;
     }
-    return 0u;
+    return kSlotRyu;
 }
 
 } // namespace bof3::scene

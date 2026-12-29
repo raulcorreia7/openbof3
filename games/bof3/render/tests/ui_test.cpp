@@ -63,15 +63,16 @@ std::vector<sim::RenderImage> MakeSyntheticUIArt() {
     latin.height = kFontAtlasRows * kFontCellHeightPx * 2u;
     latin.rgba.resize(usize{latin.width} * latin.height * 4u, byte{0u});
     auto fill = [&](u32 cell, u32 left, u32 width) {
-        const u32 ox = (cell % kFontAtlasColumns) * kFontCellWidthPx,
-                  oy = (cell / kFontAtlasColumns) * kFontCellHeightPx;
+        const u32 ox = (cell % kFontAtlasColumns) * kFontCellWidthPx;
+        const u32 oy = (cell / kFontAtlasColumns) * kFontCellHeightPx;
         for (u32 y = 1u; y < kFontCellHeightPx - 1u; ++y)
             for (u32 x = left; x < left + width && x < kFontCellWidthPx; ++x)
                 for (u32 c = 0u; c < 4u; ++c) latin.rgba[(usize{oy + y} * latin.width + ox + x) * 4u + c] = byte{255u};
     };
     for (u32 c = 0u; c < kFontAtlasColumns * kFontAtlasRows; ++c) fill(c, 1u, 5u);
     for (u32 y = 1u; y < kFontCellHeightPx - 1u; ++y) {
-        const u32 ox = (57u % kFontAtlasColumns) * kFontCellWidthPx, oy = (57u / kFontAtlasColumns) * kFontCellHeightPx;
+        const u32 ox = (57u % kFontAtlasColumns) * kFontCellWidthPx;
+        const u32 oy = (57u / kFontAtlasColumns) * kFontCellHeightPx;
         for (u32 x = 0u; x < kFontCellWidthPx; ++x)
             latin.rgba[(usize{oy + y} * latin.width + ox + x) * 4u + 3u] =
                 byte{static_cast<u8>(x >= 3u && x <= 4u ? 255u : 0u)};
@@ -179,14 +180,16 @@ TEST_CASE("bof3_ui: proportional bitmap font, 4bpp portraits, RetailUiPresenter,
     CHECK((batch.Submit(&host.services) && host.sprites.size() == batch.sprites.size()));
 
     // Flat vs ornate window batching + stable PushLabel pointers across 256 labels.
-    UiDrawBatch flat_b{}, orn_b{};
+    UiDrawBatch flat_b{};
+    UiDrawBatch orn_b{};
     presenter.DrawWindow(flat_b, SkinFromIndex(0u, 0u), canvas, {20.0f, 58.0f, 153.0f, 154.0f});
     presenter.DrawWindow(orn_b, SkinFromIndex(4u, 0u), canvas, {20.0f, 58.0f, 153.0f, 154.0f});
     CHECK((flat_b.sprites.size() == 1u && !flat_b.quads.empty() && orn_b.quads.empty() && orn_b.sprites.size() == 9u));
 
     UiDrawBatch ul{};
     ChromeDrawBuffer cl{};
-    std::vector<const char*> up, cp;
+    std::vector<const char*> up;
+    std::vector<const char*> cp;
     for (usize i = 0u; i < 256u; ++i) {
         const Str txt = "Label_" + std::to_string(i);
         ul.PushLabel(0.1f, 0.2f, 0.04f, txt, {1, 1, 1, 1}, 20u);
@@ -207,7 +210,9 @@ TEST_CASE("bof3_ui: SortInventory, HUD zero-overlap rects, pointer hit-testing, 
     content.items = {Item{.name = "Alpha Blade", .id = 10u, .category = 1u, .price = 0, .pwr = 0, .def = 0, .agl = 0},
                      Item{.name = "Herb", .id = 2u, .category = 0u, .price = 0, .pwr = 0, .def = 0, .agl = 0},
                      Item{.name = "Antidote", .id = 1u, .category = 0u, .price = 0, .pwr = 0, .def = 0, .agl = 0}};
-    const StrID id_sw("item.1.10"), id_hb("item.0.2"), id_an("item.0.1");
+    const StrID id_sw("item.1.10");
+    const StrID id_hb("item.0.2");
+    const StrID id_an("item.0.1");
     party::Inventory inv{};
     party::AddStack(inv, id_sw, 1);
     party::AddStack(inv, id_hb, 3);
@@ -248,14 +253,16 @@ TEST_CASE("bof3_ui: SortInventory, HUD zero-overlap rects, pointer hit-testing, 
         for (const auto& q : b.quads) CHECK((q.x >= c.X(17.0f) - 1e-4f && q.x + q.w <= c.X(303.0f) + 1e-4f));
     }
 
-    menu::CampMenu ci{}, cs{};
+    menu::CampMenu ci{};
+    menu::CampMenu cs{};
     ci.Open(menu::CampMenuTab::Item);
     cs.Open(menu::CampMenuTab::Status);
     party::PartyRoster pr{};
     menu::CampMenuConfig cfg{};
     menu::CampMenuBindings bind{.roster = &pr, .inventory = &inv, .config = &cfg};
     presenter.SetGlyphFamily(sim::InputGlyphFamily::DualSymbols);
-    UiDrawBatch ib{}, sb{};
+    UiDrawBatch ib{};
+    UiDrawBatch sb{};
     RenderCampMenu(ci, presenter, ib, bind, 0u, 0u, 640u, 480u);
     RenderCampMenu(cs, presenter, sb, bind, 0u, 0u, 640u, 480u);
     CHECK(sb.quads.size() < ib.quads.size());

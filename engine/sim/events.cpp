@@ -25,7 +25,8 @@ void EventQueue::Flush() {
     RequireIdle();
     if (!m_pending) return;
     auto guard = EnterDispatch();
-    core::SmallVector<IChannel*, 8> active = std::move(m_dirty_channels);
+    constexpr usize kInlineDirtyChannels = 8u;
+    core::SmallVector<IChannel*, kInlineDirtyChannels> active = std::move(m_dirty_channels);
     m_dirty_channels.clear();
     for (IChannel* ch : active) {
         ch->queued_dirty = false;

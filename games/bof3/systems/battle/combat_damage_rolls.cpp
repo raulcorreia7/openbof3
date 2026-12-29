@@ -304,7 +304,7 @@ bool CombatResolver::TargetIsUndead(const BattleRoster& roster, BattlerId target
 
 void CombatResolver::ApplyDamageAndEvents(BattleRoster& roster, BattlerId attacker, BattlerId defender,
                                           i64 signed_delta, bool critical, bool missed, sim::EventBus* bus,
-                                          bool& out_fainted) noexcept {
+                                          bool& out_fainted) {
     out_fainted = false;
     const bool healed = signed_delta < 0;
     const i64 mag = signed_delta < 0 ? -signed_delta : signed_delta;
@@ -451,10 +451,11 @@ i32 CombatResolver::PilferAgiScale(i64 agi_diff) noexcept {
         {-30, 6},
         {-50, 5},
     }};
+    constexpr i32 kPilferMinAgiScale = 4;
     for (const auto& [min_diff, scale] : kTiers) {
         if (agi_diff >= min_diff) return scale;
     }
-    return 4;
+    return kPilferMinAgiScale;
 }
 
 bool CombatResolver::RollPilferSuccess(i64 attacker_agi, i64 defender_agi, u8 steal_rate_rank,
