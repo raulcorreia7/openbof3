@@ -107,7 +107,10 @@ engine_library(engine_editor_ffi
 	ALIAS engine::editor_ffi Engine::EditorFFI
 	HEADER_BASE "${_editor_ffi_staged_inc}"
 	SOURCES
-		ffi/editor_session.cpp
+		ffi/editor_session_vfs.cpp
+		ffi/editor_session_prototypes.cpp
+		ffi/editor_session_runtime.cpp
+		ffi/editor_session_api.cpp
 	HEADERS
 		"${_editor_ffi_staged_inc}/sdk/editor_ffi.h"
 	PRIVATE_LIBS

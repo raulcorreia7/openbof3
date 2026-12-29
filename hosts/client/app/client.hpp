@@ -17,6 +17,8 @@
 
 namespace client {
 
+void StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options);
+
 class Client {
 public:
     explicit Client(const Options& opts);
@@ -35,7 +37,6 @@ public:
 private:
     void ConfigureBridgeAndPerf();
     void OpenRuntimeModule();
-    void ApplyRuntimeCliOverrides();
     void OpenTelemetry();
     void RecordFrameTime(std::chrono::steady_clock::time_point start) const;
     void CloseTelemetry();
@@ -86,7 +87,7 @@ private:
 
     struct PresentationState {
         Media media{};
-        SDLWindowPlatform window{};
+        ClientWindow window{};
         Renderer renderer{};
         std::unique_ptr<IOverlayHost> overlay_host{};
         OverlayFrameOutput overlay_frame{};

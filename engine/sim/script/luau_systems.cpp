@@ -1,7 +1,7 @@
 #include <engine/core/log/log.hpp>
 #include <engine/core/raii/scope_exit.hpp>
 
-#include "luau_callbacks_internal.hpp"
+#include "luau_values.hpp"
 
 #include <algorithm>
 #include <cmath>

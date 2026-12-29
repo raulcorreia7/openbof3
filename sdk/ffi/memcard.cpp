@@ -13,6 +13,10 @@ using openbof::detail::ffi::Guard;
 
 extern "C" {
 
+core::u32 openbof_ffi_abi_version(void) {
+    return OPENBOF_FFI_ABI_VERSION;
+}
+
 openbof_status_t openbof_memcard_frame_checksum(const u8* frame, usize frame_len, u8* out_checksum) {
     if (!frame || !out_checksum || frame_len != bof3::assets::formats::kMemcardFrameSize) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;

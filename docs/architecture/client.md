@@ -207,7 +207,7 @@ Currently implemented in code:
 
 - `rhi::TextureFormat::RGB10A2Unorm`, `rhi::SwapchainComposition`, `rhi::PresentMode`, `rhi::Device::SupportsSwapchainComposition`, `rhi::Device::ConfigureSwapchain` (with `SDR` and `VSync` fallback), and `rhi::Device::GetSwapchainComposition` in [`rhi.hpp`](../../engine/rhi/rhi.hpp), wired to SDL3 in [`swapchain.cpp`](../../engine/rhi/sdl_gpu/swapchain.cpp) and [`resources.cpp`](../../engine/rhi/sdl_gpu/resources.cpp), alongside `SwapchainFormat` and `AcquireSwapchainTexture` without leaking SDL headers into public interfaces.
 - `client::TonemapOperator`, `client::TonemapParams`, `client::AgxTonemap`, `client::Aces20Tonemap`, and `client::ApplyTonemap` in [`frame_graph.hpp`](../../engine/client/render/frame_graph.hpp) for non-finite-safe SDR and extended-linear HDR tone mapping.
-- Live GPU `RGBA16Float` HDR scene passes (`scene_hd*.frag`), half-res bloom extract and blur (`hd2d_bloom_extract.frag`, `hd2d_bloom_blur.frag`), AgX/ACES/Neutral composite (`hd2d_composite.frag`), and the `ui_overlay` pass in [`renderer_draw.cpp`](../../engine/client/render/renderer_draw.cpp). Strict `--vanilla` runs and STR movie playback bypass HDR post-processing and stay on the 1-pass path.
+- Live GPU `RGBA16Float` HDR scene passes (`scene_hd*.frag`), half-res bloom extract and blur (`hd2d_bloom_extract.frag`, `hd2d_bloom_blur.frag`), AgX/ACES/Neutral composite (`hd2d_composite.frag`), and the `ui_overlay` pass in [`renderer_draw_post.cpp`](../../engine/client/render/renderer_draw_post.cpp). Strict `--vanilla` runs and STR movie playback bypass HDR post-processing and stay on the 1-pass path.
 
 Planned / target (not yet wired in runtime presentation):
 

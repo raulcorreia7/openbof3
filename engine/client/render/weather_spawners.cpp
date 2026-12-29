@@ -1,0 +1,165 @@
+#include "weather_internal.hpp"
+
+#include <algorithm>
+#include <array>
+
+namespace client {
+
+namespace {
+
+constexpr f32 kFrontLayerChance = 0.35f;
+
+struct Range {
+    f32 lo = 0.0f;
+    f32 hi = 0.0f;
+};
+
+struct AmbientSpawnRule {
+    ParticleKind kind = ParticleKind::Ember;
+    Range px{};
+    Range py{};
+    Range vx{};
+    Range vy{};
+    f32 wind_x_scale = 0.0f;
+    Range size_x{};
+    f32 fixed_sy = 0.0f; // >0: use fixed (size_x.lo, fixed_sy); <=0: square/aspect from NextRange(size_x)
+    f32 aspect_x = 1.0f; // when fixed_sy <= 0, sx = sz * aspect_x, sy = sz
+    Range life{};
+    Vec3 rgb_primary{1.0f, 1.0f, 1.0f};
+    Vec3 rgb_alt{1.0f, 1.0f, 1.0f};
+    f32 alt_chance = 0.0f;
+    f32 alpha = 0.5f;
+    f32 emissive_scale = 0.0f;
+};
+
+constexpr std::array<f32, kWeatherPresetCount> kSpawnRates = {
+    0.0f,   // Clear
+    140.0f, // Rain
+    260.0f, // Storm
+    42.0f,  // Snow
+    125.0f, // Blizzard
+    16.0f,  // Dust
+    10.0f,  // Fireflies
+    36.0f,  // Embers
+    165.0f, // Sandstorm
+    24.0f,  // Crystal
+    14.0f,  // Leaves
+};
+
+// clang-format off
+constexpr std::array<AmbientSpawnRule, kWeatherPresetCount> kAmbientSpawnRules = {{
+    // Clear (unused)
+    {},
+    // Rain
+    {.kind = ParticleKind::Rain, .px = {-0.08f, 1.18f}, .py = {-0.06f, -0.06f},
+     .vx = {-0.10f, -0.10f}, .vy = {1.05f, 1.40f}, .wind_x_scale = 1.0f,
+     .size_x = {2.0f, 2.0f}, .fixed_sy = 18.0f, .life = {0.65f, 0.95f},
+     .rgb_primary = {0.72f, 0.84f, 1.0f}, .alpha = 0.34f},
+    // Storm
+    {.kind = ParticleKind::Rain, .px = {-0.08f, 1.18f}, .py = {-0.06f, -0.06f},
+     .vx = {-0.32f, -0.32f}, .vy = {1.45f, 1.85f}, .wind_x_scale = 1.0f,
+     .size_x = {2.6f, 2.6f}, .fixed_sy = 24.0f, .life = {0.65f, 0.95f},
+     .rgb_primary = {0.72f, 0.84f, 1.0f}, .alpha = 0.44f},
+    // Snow
+    {.kind = ParticleKind::Snow, .px = {-0.10f, 1.15f}, .py = {-0.04f, -0.04f},
+     .vx = {-0.04f, -0.04f}, .vy = {0.11f, 0.22f}, .wind_x_scale = 1.0f,
+     .size_x = {2.4f, 5.2f}, .life = {3.2f, 5.8f},
+     .rgb_primary = {0.96f, 0.98f, 1.0f}, .alpha = 0.46f},
+    // Blizzard
+    {.kind = ParticleKind::Snow, .px = {-0.10f, 1.15f}, .py = {-0.04f, -0.04f},
+     .vx = {-0.45f, -0.45f}, .vy = {0.32f, 0.52f}, .wind_x_scale = 1.0f,
+     .size_x = {3.0f, 6.2f}, .life = {3.2f, 5.8f},
+     .rgb_primary = {0.96f, 0.98f, 1.0f}, .alpha = 0.54f},
+    // Dust
+    {.kind = ParticleKind::DesertSand, .px = {0.0f, 1.0f}, .py = {0.05f, 0.95f},
+     .vx = {0.05f, 0.14f}, .vy = {-0.02f, 0.03f}, .wind_x_scale = 0.0f,
+     .size_x = {7.0f, 7.0f}, .fixed_sy = 3.2f, .life = {2.8f, 5.2f},
+     .rgb_primary = {0.84f, 0.78f, 0.64f}, .alpha = 0.28f},
+    // Fireflies
+    {.kind = ParticleKind::Firefly, .px = {0.05f, 0.95f}, .py = {0.15f, 0.88f},
+     .vx = {-0.03f, 0.03f}, .vy = {-0.03f, 0.02f}, .wind_x_scale = 0.0f,
+     .size_x = {6.0f, 10.5f}, .life = {3.5f, 6.5f},
+     .rgb_primary = {1.0f, 0.92f, 0.42f}, .alpha = 0.64f, .emissive_scale = 0.68f},
+    // Embers
+    {.kind = ParticleKind::Ember, .px = {0.02f, 0.98f}, .py = {0.75f, 1.05f},
+     .vx = {-0.08f, 0.10f}, .vy = {-0.34f, -0.14f}, .wind_x_scale = 1.0f,
+     .size_x = {3.5f, 7.2f}, .life = {1.8f, 3.6f},
+     .rgb_primary = {1.0f, 0.48f, 0.16f}, .alpha = 0.68f, .emissive_scale = 1.0f},
+    // Sandstorm
+    {.kind = ParticleKind::DesertSand, .px = {-0.06f, -0.06f}, .py = {0.05f, 0.95f},
+     .vx = {0.85f, 1.45f}, .vy = {-0.04f, 0.09f}, .wind_x_scale = 1.0f,
+     .size_x = {22.0f, 22.0f}, .fixed_sy = 2.8f, .life = {0.85f, 1.35f},
+     .rgb_primary = {0.86f, 0.69f, 0.42f}, .alpha = 0.42f},
+    // Crystal
+    {.kind = ParticleKind::CrystalSparkle, .px = {0.06f, 0.94f}, .py = {0.10f, 0.90f},
+     .vx = {-0.02f, 0.02f}, .vy = {-0.07f, -0.02f}, .wind_x_scale = 0.0f,
+     .size_x = {5.5f, 10.0f}, .life = {1.8f, 3.8f},
+     .rgb_primary = {1.0f, 0.86f, 0.48f}, .rgb_alt = {0.45f, 0.95f, 1.0f},
+     .alt_chance = 0.65f, .alpha = 0.68f, .emissive_scale = 0.65f},
+    // Leaves
+    {.kind = ParticleKind::LeafPetal, .px = {-0.05f, 1.05f}, .py = {-0.04f, -0.04f},
+     .vx = {-0.06f, 0.08f}, .vy = {0.11f, 0.20f}, .wind_x_scale = 1.0f,
+     .size_x = {5.5f, 9.0f}, .aspect_x = 0.75f, .life = {3.5f, 6.2f},
+     .rgb_primary = {0.62f, 0.80f, 0.36f}, .rgb_alt = {0.96f, 0.68f, 0.74f},
+     .alt_chance = 0.45f, .alpha = 0.58f},
+}};
+// clang-format on
+
+[[nodiscard]] f32 SpawnRateFor(const WeatherConfig& cfg) noexcept {
+    if (!cfg.enabled || cfg.intensity <= 0.0f) return 0.0f;
+    const usize idx = core::ToIndex(cfg.preset);
+    if (idx >= kSpawnRates.size()) return 0.0f;
+    return kSpawnRates[idx] * std::clamp(cfg.intensity, 0.0f, weather::kMaxIntensity);
+}
+
+} // namespace
+
+void WeatherParticlePool::SpawnAmbient(const WeatherConfig& cfg) noexcept {
+    const usize idx = core::ToIndex(cfg.preset);
+    if (idx == 0u || idx >= kAmbientSpawnRules.size()) return;
+    const AmbientSpawnRule& r = kAmbientSpawnRules[idx];
+    const Vec3 tint = UnpackRgb24(cfg.tint_rgb);
+    const ParticleLayer layer = NextFloat01() < kFrontLayerChance ? ParticleLayer::EffectFront : ParticleLayer::Effect;
+
+    const f32 px = (r.px.lo == r.px.hi) ? r.px.lo : NextRange(r.px.lo, r.px.hi);
+    const f32 py = (r.py.lo == r.py.hi) ? r.py.lo : NextRange(r.py.lo, r.py.hi);
+    const f32 vx = ((r.vx.lo == r.vx.hi) ? r.vx.lo : NextRange(r.vx.lo, r.vx.hi)) + (cfg.wind_x * r.wind_x_scale);
+    const f32 vy = (r.vy.lo == r.vy.hi) ? r.vy.lo : NextRange(r.vy.lo, r.vy.hi);
+
+    f32 sx = r.size_x.lo;
+    f32 sy = r.fixed_sy;
+    if (r.fixed_sy <= 0.0f) {
+        const f32 sz = NextRange(r.size_x.lo, r.size_x.hi);
+        sx = sz * r.aspect_x;
+        sy = sz;
+    }
+
+    const Vec3 base_rgb = (r.alt_chance > 0.0f && NextFloat01() < r.alt_chance) ? r.rgb_alt : r.rgb_primary;
+    PushParticle(ParticleInit{
+        .kind = r.kind,
+        .layer = layer,
+        .px = px,
+        .py = py,
+        .vx = vx,
+        .vy = vy,
+        .sx = sx,
+        .sy = sy,
+        .life_sec = NextRange(r.life.lo, r.life.hi),
+        .start_rgb = Vec3{base_rgb.x * tint.x, base_rgb.y * tint.y, base_rgb.z * tint.z},
+        .alpha = r.alpha,
+        .emissive = r.emissive_scale * cfg.light_gain,
+    });
+}
+
+void WeatherParticlePool::StepSpawner(const WeatherConfig& cfg, f32 dt) noexcept {
+    const f32 rate = SpawnRateFor(cfg);
+    if (rate <= 0.0f) return;
+    m_spawn_accum += rate * dt;
+    while (m_spawn_accum >= 1.0f && m_count < kMaxWeatherParticles) {
+        m_spawn_accum -= 1.0f;
+        SpawnAmbient(cfg);
+    }
+    if (m_count >= kMaxWeatherParticles) m_spawn_accum = 0.0f;
+}
+
+} // namespace client

@@ -32,26 +32,42 @@ engine_library(engine_client
 		render/hd2d_post.cpp
 		render/shader_library.cpp
 		render/display_layout.cpp
-		render/visual_fx.cpp
+		render/visual_fx_palettes.cpp
+		render/visual_fx_motifs.cpp
+		render/visual_fx_runtime.cpp
+		render/weather_presets.cpp
+		render/weather_spawners.cpp
 		render/weather_particles.cpp
 		render/world_lighting.cpp
+		settings/schema_catalog.cpp
+		settings/value_codec.cpp
 		settings/registry.cpp
 		settings/toml_io.cpp
 		editor/platform.cpp
 		editor/input_map.cpp
 		audio/audio.cpp
-		audio/mix.cpp
+		audio/mix_voices.cpp
+		audio/mix_bus.cpp
 		audio/reverb.cpp
 		audio/decode.cpp
 		audio/sdl_stream.cpp
 		audio/simd.cpp
+		ui/menu_builder.cpp
 		ui/menu_registry.cpp
+		ui/menu_search.cpp
 		ui/mod_gui_renderer.cpp
 		ui/overlay_stack.cpp
+		ui/overlay_quad_emit.cpp
+		ui/overlay_rml_font.cpp
+		ui/overlay_rml_render.cpp
+		ui/overlay_rml_vfs.cpp
 		ui/overlay_host_rml.cpp
 		ui/ui.cpp
 		ui/text_shaper.cpp
 		ui/text_bidi.cpp
+		updater/release_parsers.cpp
+		updater/update_verify.cpp
+		updater/component_plan.cpp
 		updater/updater.cpp
 		updater/pending_update.cpp
 	HEADERS
@@ -134,9 +150,13 @@ set_source_files_properties(audio/miniaudio.c PROPERTIES
 if(TARGET engine::slang)
 	target_sources(engine_client PRIVATE
 		render/renderer.cpp
-		render/renderer_draw.cpp
+		render/renderer_draw_targets.cpp
+		render/renderer_draw_scene.cpp
+		render/renderer_draw_post.cpp
 		render/renderer_glyph_atlas.cpp
-		render/renderer_scene.cpp
+		render/renderer_scene_2d.cpp
+		render/renderer_scene_hud.cpp
+		render/renderer_shadow_quads.cpp
 		render/renderer_shaders.cpp
 		render/renderer_shader_sources.cpp
 		render/renderer_texture.cpp
@@ -156,19 +176,7 @@ if(TARGET RmlUi::Core)
 	target_compile_definitions(engine_client PRIVATE ENGINE_HAS_RMLUI=1)
 endif()
 
-if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
-	target_precompile_headers(engine_client PRIVATE
-		"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<array$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<optional$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<span$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<string_view$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
-	)
-endif()
+engine_enable_pch(engine_client)
 
 if(BUILD_TESTING)
 	set(_client_test_sources tests/audio_test.cpp)
@@ -187,19 +195,7 @@ if(BUILD_TESTING)
 		SOURCES ${_client_test_sources}
 		LIBS engine::client
 	)
-	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
-		target_precompile_headers(engine_client_tests PRIVATE
-			"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<array$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<optional$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<span$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<string_view$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
-		)
-	endif()
+	engine_enable_pch(engine_client_tests)
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		set_tests_properties(engine_client_tests PROPERTIES
 			ENVIRONMENT "XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/preferences")

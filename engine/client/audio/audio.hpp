@@ -246,6 +246,8 @@ private:
     void RecordTraceEventRt(u64 start_us, u32 duration_us, u32 frames, u32 active_voices,
                             u32 active_synth_buses) noexcept;
     void ApplyReverbRt(f32* out_interleaved, u32 frames, u32 channels) noexcept;
+    void MixVoicesRt(f32* out_interleaved, u32 frames, u32 channels, f32 sfx_bus, u32& active_count,
+                     bool& had_voice_output) noexcept;
 
     SPSCRingBuffer<AudioCommand, kAudioCommandRingCapacity> m_cmd_ring{};
     SPSCRingBuffer<AudioTraceEvent, kAudioTraceRingCapacity> m_trace_ring{};

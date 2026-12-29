@@ -1,0 +1,247 @@
+#pragma once
+
+// Internal declarations shared across the RmlUi overlay host translation units.
+
+#include <engine/client/ui/overlay_host.hpp>
+#include <engine/client/ui/ui.hpp>
+
+#include <ankerl/unordered_dense.h>
+#include <memory>
+#include <mutex>
+#include <vector>
+
+#if defined(ENGINE_HAS_RMLUI)
+  #include <RmlUi/Core.h>
+#endif
+
+namespace client::internal {
+
+inline constexpr core::u8 kWhiteChannel = 255u;
+inline constexpr core::f32 kInvByte = 1.0f / 255.0f;
+inline constexpr core::usize kRgbaStride = 4u;
+inline constexpr core::usize kRgbaAlphaOffset = 3u;
+inline constexpr core::i32 kDefaultFontSizePx = 16;
+inline constexpr core::i32 kMinFontSizePx = 6;
+inline constexpr core::i32 kMaxFontSizePx = 256;
+inline constexpr core::f32 kFontAscentRatio = 0.80f;
+inline constexpr core::f32 kFontDescentRatio = 0.20f;
+inline constexpr core::f32 kFontLineSpacingRatio = 1.25f;
+inline constexpr core::f32 kFontXHeightRatio = 0.50f;
+inline constexpr core::i32 kInitialAtlasSize = 256;
+inline constexpr core::i32 kAtlasGlyphPad = 1;
+
+#if defined(ENGINE_HAS_RMLUI)
+
+struct StoredGeometry {
+    std::vector<OverlayVertex> vertices{};
+    std::vector<core::u32> indices{};
+};
+
+struct StoredTexture {
+    core::i32 width = 0;
+    core::i32 height = 0;
+    core::u64 revision = 1u;
+    std::vector<core::u8> rgba{};
+};
+
+struct GlyphKey {
+    core::i32 size_px = kDefaultFontSizePx;
+    core::u32 font_index = 0u;
+    core::u32 glyph_id = 0u;
+    bool fallback = false;
+
+    [[nodiscard]] constexpr bool operator==(const GlyphKey&) const noexcept = default;
+};
+
+struct GlyphKeyHash {
+    [[nodiscard]] core::usize operator()(const GlyphKey& k) const noexcept {
+        constexpr core::u64 kGlyphHashMul = 0x9e3779b97f4a7c15ULL;
+        constexpr core::u64 kGlyphFallbackMix = 0x517cc1b727220a95ULL;
+        constexpr core::u32 kGlyphFontIndexShift = 32u;
+        const core::u64 h1 = static_cast<core::u64>(static_cast<core::u32>(k.size_px)) * kGlyphHashMul;
+        const core::u64 h2 =
+            (static_cast<core::u64>(k.font_index) << kGlyphFontIndexShift) | static_cast<core::u64>(k.glyph_id);
+        return static_cast<core::usize>(h1 ^ h2 ^ (k.fallback ? kGlyphFallbackMix : 0u));
+    }
+};
+
+struct PackedGlyph {
+    core::i32 x = 0;
+    core::i32 y = 0;
+    core::u32 width = 0u;
+    core::u32 height = 0u;
+    core::i32 bearing_x = 0;
+    core::i32 bearing_y = 0;
+};
+
+class RmlGlyphAtlas {
+public:
+    RmlGlyphAtlas();
+
+    void Reset();
+    void ReleaseAllTextures() noexcept;
+    void PurgeRetiredTextures(Rml::RenderManager& render_manager) noexcept;
+
+    [[nodiscard]] int Version() const noexcept { return m_version; }
+    [[nodiscard]] core::i32 Width() const noexcept { return m_width; }
+    [[nodiscard]] core::i32 Height() const noexcept { return m_height; }
+
+    [[nodiscard]] const PackedGlyph* Find(const GlyphKey& key) const noexcept;
+    [[nodiscard]] const PackedGlyph* Insert(const GlyphKey& key, const GlyphBitmap& bitmap);
+    [[nodiscard]] Rml::Texture ResolveTexture(Rml::RenderManager& render_manager);
+
+private:
+    struct RenderManagerSlot {
+        Rml::CallbackTexture current{};
+        std::vector<Rml::CallbackTexture> retired{};
+        int version = 0;
+        bool materialized = false;
+    };
+
+    bool GrowAtlas();
+    bool ReserveShelfSlot(core::i32 gw, core::i32 gh);
+    void BlitPremultipliedCoverage(core::i32 dst_x, core::i32 dst_y, core::i32 gw, core::i32 gh,
+                                   const std::vector<core::u8>& coverage) noexcept;
+
+    core::i32 m_width = kInitialAtlasSize;
+    core::i32 m_height = kInitialAtlasSize;
+    core::i32 m_cursor_x = kAtlasGlyphPad;
+    core::i32 m_cursor_y = kAtlasGlyphPad;
+    core::i32 m_shelf_height = 0;
+    int m_version = 1;
+    std::vector<core::u8> m_rgba{};
+    ankerl::unordered_dense::map<GlyphKey, PackedGlyph, GlyphKeyHash> m_glyphs{};
+    ankerl::unordered_dense::map<Rml::RenderManager*, RenderManagerSlot> m_render_textures{};
+};
+
+class RmlSystemBackend final : public Rml::SystemInterface {
+public:
+    void SetElapsed(core::f64 elapsed) noexcept { m_elapsed = elapsed; }
+    void Reset() noexcept { m_elapsed = 0.0; }
+
+    double GetElapsedTime() override;
+    bool LogMessage(Rml::Log::Type type, const Rml::String& message) override;
+
+private:
+    core::f64 m_elapsed = 0.0;
+};
+
+class RmlRenderBackend final : public Rml::RenderInterface {
+public:
+    void BeginFrame(OverlayFrameOutput& out_frame) noexcept;
+    void EndFrame(core::i32 viewport_w, core::i32 viewport_h, core::u64 content_generation);
+    void Reset();
+
+    Rml::CompiledGeometryHandle CompileGeometry(Rml::Span<const Rml::Vertex> vertices,
+                                                Rml::Span<const int> indices) override;
+    void RenderGeometry(Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation,
+                        Rml::TextureHandle texture) override;
+    void ReleaseGeometry(Rml::CompiledGeometryHandle geometry) override;
+
+    Rml::TextureHandle LoadTexture(Rml::Vector2i& texture_dimensions, const Rml::String&) override;
+    Rml::TextureHandle GenerateTexture(Rml::Span<const Rml::byte> source, Rml::Vector2i source_dimensions) override;
+    void ReleaseTexture(Rml::TextureHandle texture) override;
+
+    void EnableScissorRegion(bool enable) override;
+    void SetScissorRegion(Rml::Rectanglei region) override;
+
+private:
+    void CollectReferencedTextures(OverlayFrameOutput& out_frame) const;
+
+    OverlayFrameOutput* m_frame = nullptr;
+    OverlayScissorRect m_scissor{};
+    core::u64 m_next_geometry_id = 1u;
+    core::u64 m_next_texture_id = 1u;
+    core::u64 m_next_texture_revision = 1u;
+    ankerl::unordered_dense::map<core::u64, StoredGeometry> m_geometries{};
+    ankerl::unordered_dense::map<core::u64, StoredTexture> m_textures{};
+};
+
+class RmlFontBackend final : public Rml::FontEngineInterface {
+public:
+    struct FontSource {
+        core::Str path{};
+        std::vector<core::byte> bytes{};
+    };
+
+    struct FaceRecord {
+        core::i32 size_px = kDefaultFontSizePx;
+        Rml::FontMetrics metrics{};
+        std::unique_ptr<TextShaper> shaper{};
+        bool loaded_font = false;
+    };
+
+    void SetFileLoader(OverlayFileLoader loader) noexcept { m_file_loader = loader; }
+
+    bool LoadFontFace(const Rml::String& file_name, int, bool fallback_face, Rml::Style::FontWeight) override;
+    Rml::FontFaceHandle GetFontFaceHandle(const Rml::String&, Rml::Style::FontStyle, Rml::Style::FontWeight,
+                                          int size) override;
+    const Rml::FontMetrics& GetFontMetrics(Rml::FontFaceHandle handle) override;
+    int GetStringWidth(Rml::FontFaceHandle handle, Rml::StringView string, const Rml::TextShapingContext&,
+                       Rml::Character) override;
+    int GenerateString(Rml::RenderManager& render_manager, Rml::FontFaceHandle face_handle, Rml::FontEffectsHandle,
+                       Rml::StringView string, Rml::Vector2f position, Rml::ColourbPremultiplied colour, float,
+                       const Rml::TextShapingContext&, Rml::TexturedMeshList& mesh_list) override;
+    int GetVersion(Rml::FontFaceHandle) override;
+    void ReleaseFontResources() override;
+
+    void PurgeRetiredTextures(Rml::RenderManager& render_manager) noexcept;
+    void Reset();
+    [[nodiscard]] core::i32 MeasureUtf8(core::StrView text, core::i32 size_px);
+
+private:
+    void ConfigureFaceShaper(FaceRecord& rec);
+    void AppendGlyphQuad(Rml::Mesh& mesh, const PackedGlyph& glyph, core::f32 x0, core::f32 y0,
+                         Rml::ColourbPremultiplied colour) const;
+    [[nodiscard]] core::i32 EmitShapedGlyphQuads(FaceRecord& face, core::StrView text, Rml::Vector2f position,
+                                                 Rml::ColourbPremultiplied colour, Rml::Mesh& mesh);
+    [[nodiscard]] core::i32 EmitFallbackGlyphQuads(core::i32 size_px, core::StrView text, Rml::Vector2f position,
+                                                   Rml::ColourbPremultiplied colour, Rml::Mesh& mesh);
+
+    OverlayFileLoader m_file_loader{};
+    FontSource m_primary_font{};
+    std::vector<FontSource> m_fallback_fonts{};
+    core::u64 m_next_face_id = 1u;
+    ankerl::unordered_dense::map<Rml::FontFaceHandle, FaceRecord> m_faces{};
+    ankerl::unordered_dense::map<core::i32, Rml::FontFaceHandle> m_size_to_handle{};
+    RmlGlyphAtlas m_atlas{};
+    Rml::FontMetrics m_default_metrics{
+        .size = kDefaultFontSizePx,
+        .ascent = static_cast<core::f32>(kDefaultFontSizePx) * kFontAscentRatio,
+        .descent = static_cast<core::f32>(kDefaultFontSizePx) * kFontDescentRatio,
+        .line_spacing = static_cast<core::f32>(kDefaultFontSizePx) * kFontLineSpacingRatio,
+        .x_height = static_cast<core::f32>(kDefaultFontSizePx) * kFontXHeightRatio,
+        .underline_position = 2.0f,
+        .underline_thickness = 1.0f,
+        .has_ellipsis = false,
+    };
+};
+
+class RmlFileBackend final : public Rml::FileInterface {
+public:
+    void SetLoader(OverlayFileLoader loader) noexcept { m_loader = loader; }
+    void Reset();
+
+    Rml::FileHandle Open(const Rml::String& path) override;
+    void Close(Rml::FileHandle file) override;
+    core::usize Read(void* buffer, core::usize size, Rml::FileHandle file) override;
+    bool Seek(Rml::FileHandle file, long offset, int origin) override;
+    core::usize Tell(Rml::FileHandle file) override;
+    core::usize Length(Rml::FileHandle file) override;
+
+private:
+    struct OpenFile {
+        core::Str bytes{};
+        core::usize cursor = 0u;
+    };
+
+    [[nodiscard]] static core::Str NormalizePath(core::StrView raw);
+
+    OverlayFileLoader m_loader{};
+    core::u64 m_next_handle = 1u;
+    ankerl::unordered_dense::map<Rml::FileHandle, OpenFile> m_open_files{};
+};
+
+#endif
+
+} // namespace client::internal

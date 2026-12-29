@@ -170,7 +170,11 @@ if(CORE_BUILD_RUNTIME)
 		rules/patch_operation.cpp
 		save/mod_bag_codec.cpp
 		achievements.cpp
-		asset_store.cpp
+		asset_system.cpp
+		asset_semantic_vfs.cpp
+		asset_loader_texture.cpp
+		asset_loader_mesh.cpp
+		asset_loader_material.cpp
 		format/registry.cpp
 		format/adapters.cpp
 		format/sha256.cpp
@@ -291,21 +295,7 @@ if(CORE_BUILD_RUNTIME)
 		endif()
 	endif()
 
-	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
-		target_precompile_headers(engine_core PRIVATE
-			"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<array$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<cstring$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<expected$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<optional$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<span$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<string_view$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
-		)
-	endif()
+	engine_enable_pch(engine_core)
 endif()
 
 if(BUILD_TESTING AND TARGET engine::test_main AND CORE_BUILD_RUNTIME)
@@ -342,19 +332,5 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::core)
 			tests/containers_test.cpp
 		LIBS engine::core engine::archive engine::paths Threads::Threads
 	)
-	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
-		target_precompile_headers(engine_core_tests PRIVATE
-			"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<array$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<cstring$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<expected$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<optional$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<span$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<string_view$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
-		)
-	endif()
+	engine_enable_pch(engine_core_tests)
 endif()

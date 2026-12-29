@@ -4,12 +4,14 @@ endif()
 add_executable(${ENGINE_CLIENT_TARGET}
 	main.cpp
 	app/client.cpp
+	app/client_mounts.cpp
 	app/client_frame.cpp
 	app/client_audio_sync.cpp
 	app/client_loop.cpp
 	app/command.cpp
 	app/options.cpp
-	media.cpp
+	media_archive.cpp
+	media_playback.cpp
 	media/movie.cpp
 	media/playlist.cpp
 )
@@ -20,7 +22,8 @@ set_target_properties(${ENGINE_CLIENT_TARGET} PROPERTIES
 if(BUILD_TESTING)
 	engine_test(engine_hosts_client_tests
 		SOURCES
-			media.cpp
+			media_archive.cpp
+			media_playback.cpp
 			media/movie.cpp
 			media/playlist.cpp
 			app/options.cpp

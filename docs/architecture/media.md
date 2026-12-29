@@ -45,7 +45,7 @@ The disc player ends playback 150 physical sectors before the following group bo
 
 ## Lifetime and verification
 
-The [client media player](../../hosts/client/media.cpp) requests assets from the loaded adapter. A selected track decodes on a worker. Playback starts when the client publishes the completed buffer. The audio callback acknowledges each switch before the producer can reuse the previous buffer. The callback stream closes before the client releases the buffers, and pending work finishes before the adapter unloads.
+The [client media player](../../hosts/client/media_playback.cpp) requests assets from the loaded adapter. A selected track decodes on a worker. Playback starts when the client publishes the completed buffer. The audio callback acknowledges each switch before the producer can reuse the previous buffer. The callback stream closes before the client releases the buffers, and pending work finishes before the adapter unloads.
 
 Offscreen frames report the requested score in `score`, the catalog entry playing in the callback in `active_media`, and the number of effects triggered this frame in `cues`. Zero can mean the startup score or silence.
 

@@ -1,6 +1,6 @@
 #pragma once
 
-// Platform window seams (HeadlessPlatform + SDLWindowPlatform) and polling IFileWatcher for shader/asset hot reload.
+// Platform window seams (HeadlessPlatform + ClientWindow) and polling IFileWatcher for shader/asset hot reload.
 
 #include <engine/client/render/display_layout.hpp>
 #include <engine/core/math/vector.hpp>
@@ -132,13 +132,13 @@ private:
 };
 
 // Client window + action-map adapter backed by platform::SdlWindowHost (100% SDL-free).
-class SDLWindowPlatform final {
+class ClientWindow final {
 public:
-    SDLWindowPlatform() = default;
-    ~SDLWindowPlatform();
+    ClientWindow() = default;
+    ~ClientWindow();
 
-    SDLWindowPlatform(const SDLWindowPlatform&) = delete;
-    SDLWindowPlatform& operator=(const SDLWindowPlatform&) = delete;
+    ClientWindow(const ClientWindow&) = delete;
+    ClientWindow& operator=(const ClientWindow&) = delete;
 
     bool Initialize(const WindowDesc& desc);
     void PollEvents();

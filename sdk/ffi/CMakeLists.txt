@@ -8,7 +8,6 @@ engine_library(openbof_ffi
 	ALIAS openbof::ffi
 	HEADER_BASE "${_ffi_staged_inc}"
 	SOURCES
-		abi.cpp
 		memcard.cpp
 		emi.cpp
 		tim.cpp

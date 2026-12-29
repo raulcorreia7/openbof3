@@ -5,6 +5,7 @@
 #include <engine/core/utf8.hpp>
 #include <engine/platform/paths.hpp>
 
+#include <array>
 #include <charconv>
 #include <cstdlib>
 #include <filesystem>
@@ -18,7 +19,31 @@ namespace {
 using core::PathFromUtf8;
 using core::PathToUtf8;
 
-PresentationFilter PresentationFilter(StrView name) {
+struct ToggleFlagSpec {
+    StrView name;
+    void (*apply)(Options&);
+    bool returns_early = false;
+};
+
+struct ValueFlagSpec {
+    StrView name;
+    void (*apply)(StrView flag, const char* value, Options&);
+};
+
+Str RequireNonEmpty(const char* value, StrView flag) {
+    if (!value || !*value) throw std::invalid_argument("missing value for " + Str(flag));
+    return {value};
+}
+
+Str ValidateChoice(StrView flag, const char* value, core::Span<const StrView> allowed, const char* err_msg) {
+    const Str val = RequireNonEmpty(value, flag);
+    for (const StrView item : allowed) {
+        if (val == item) return val;
+    }
+    throw std::invalid_argument(err_msg);
+}
+
+PresentationFilter ParsePresentationFilter(StrView name) {
     if (name == "nearest") return PresentationFilter::Nearest;
     if (name == "linear") return PresentationFilter::Linear;
     if (name == "sharp") return PresentationFilter::Sharp;
@@ -51,97 +76,39 @@ DisplayScaleMode ParseScaleMode(StrView name) {
     throw std::invalid_argument("expected --scale fit, integer or fill");
 }
 
-bool TryParseInfoFlag(StrView arg, Options& opts) noexcept {
-    if (arg == "--help" || arg == "-h") {
-        opts.help = true;
-        return true;
+UVec2 ParseSize(const char* value) {
+    constexpr u32 kRgbaBytesPerPixel = 4u;
+    UVec2 size{};
+    if (!value) throw std::invalid_argument("expected --size WIDTHxHEIGHT");
+    StrView text{value};
+    while (!text.empty() && core::IsAsciiSpace(text.front())) text.remove_prefix(1u);
+    const usize x_pos = text.find('x');
+    if (x_pos == StrView::npos || x_pos == 0u || x_pos + 1u >= text.size()) {
+        throw std::invalid_argument("expected --size WIDTHxHEIGHT");
     }
-    if (arg == "--help-all") {
-        opts.help_all = true;
-        return true;
+    const StrView w_part = text.substr(0u, x_pos);
+    const StrView h_part = text.substr(x_pos + 1u);
+    const auto [w_end, w_ec] = std::from_chars(w_part.data(), w_part.data() + w_part.size(), size.x);
+    const auto [h_end, h_ec] = std::from_chars(h_part.data(), h_part.data() + h_part.size(), size.y);
+    if (w_ec != std::errc{} || w_end != w_part.data() + w_part.size() || h_ec != std::errc{} ||
+        h_end != h_part.data() + h_part.size() || !size.x || !size.y ||
+        static_cast<u64>(size.x) * size.y > std::numeric_limits<u32>::max() / kRgbaBytesPerPixel) {
+        throw std::invalid_argument("expected --size WIDTHxHEIGHT");
     }
-    if (arg == "--version" || arg == "-V") {
-        opts.version = true;
-        return true;
-    }
-    return false;
+    return size;
 }
 
-bool TryParseModeFlag(StrView arg, Options& opts) {
-    if (arg == "--mute-audio" || arg == "--mute") {
-        opts.mute_audio = true;
-    } else if (arg == "--gpu-debug") {
-        opts.gpu_debug = true;
-    } else if (arg == "--capture-only") {
-        opts.capture_only = true;
-    } else if (arg == "--offscreen") {
-        opts.offscreen = true;
-    } else if (arg == "--standalone") {
-        opts.standalone = true;
-    } else if (arg == "--fluid") {
-        constexpr u32 kBasePresentHz = 60u;
-        constexpr u32 kFluidPresentHz = 120u;
-        opts.fluid = true;
-        if (opts.present_hz == kBasePresentHz) opts.present_hz = kFluidPresentHz;
-    } else if (arg == "--vanilla" || arg == "--deterministic") {
-        opts.vanilla = true;
-        opts.fluid = false;
-    } else if (arg == "--auto-battle") {
-        opts.auto_battle = true;
-    } else if (arg == "--no-autosave") {
-        opts.no_autosave = true;
-    } else if (arg == "--diorama") {
-        opts.diorama = true;
-    } else if (arg == "--reduced-motion") {
-        opts.reduced_motion = true;
-    } else if (arg == "--flash-reduction") {
-        opts.flash_reduction = true;
-    } else {
-        return false;
+InternalResolution ParseInternalRes(const char* value) {
+    const StrView text = value ? StrView{value} : StrView{};
+    if (text == "native" || text == "auto") return InternalResolution{};
+    if (text.size() == 1u && text[0] >= '1' && text[0] <= '8') {
+        return InternalResolution{static_cast<u32>(text[0] - '0'), 0u, 0u};
     }
-    return true;
-}
-
-bool TryParseToggleFlag(StrView arg, Options& opts) {
-    if (arg == "--fullscreen") {
-        opts.fullscreen = true;
-    } else if (arg == "--windowed") {
-        opts.fullscreen = false;
-    } else if (arg == "--verbose" || arg == "-v") {
-        opts.verbose = true;
-        opts.quiet = false;
-        opts.log_level = "debug";
-        opts.log_level_explicit = true;
-    } else if (arg == "--quiet" || arg == "-q") {
-        opts.quiet = true;
-        opts.verbose = false;
-        opts.log_level = "error";
-        opts.log_level_explicit = true;
-    } else if (arg == "--dev-mode") {
-        opts.dev_mode = true;
-    } else if (arg == "--editor") {
-        opts.editor = true;
-        opts.dev_mode = true;
-    } else {
-        return TryParseModeFlag(arg, opts);
+    if (text.size() == 2u && text[1] == 'x' && text[0] >= '1' && text[0] <= '8') {
+        return InternalResolution{static_cast<u32>(text[0] - '0'), 0u, 0u};
     }
-    return true;
-}
-
-bool TryParseInlineSource(StrView arg, Options& opts) {
-    if (arg.starts_with("--disc=")) {
-        const StrView value = arg.substr(7u);
-        if (value.empty()) throw std::invalid_argument("missing value for --disc");
-        opts.disc = value;
-        return true;
-    }
-    if (arg.starts_with("--source=")) {
-        const StrView value = arg.substr(9u);
-        if (value.empty()) throw std::invalid_argument("missing value for --source");
-        opts.disc = value;
-        return true;
-    }
-    return false;
+    const UVec2 custom = ParseSize(value);
+    return InternalResolution{0u, custom.x, custom.y};
 }
 
 u32 ParseFastForward(StrView speed) {
@@ -173,279 +140,164 @@ u32 ParseRewindFrames(const char* value) {
     return static_cast<u32>(frames);
 }
 
-i32 ParseIntRange(const char* value, long min_val, long max_val, const char* err_msg) {
-    if (value == nullptr || *value == '\0') throw std::invalid_argument(err_msg);
-    char* end = nullptr;
-    const long parsed = std::strtol(value, &end, 10);
-    if (end == value || (end != nullptr && *end != '\0') || parsed < min_val || parsed > max_val) {
-        throw std::invalid_argument(err_msg);
-    }
-    return static_cast<i32>(parsed);
-}
+constexpr std::array<ToggleFlagSpec, 27> kToggleFlags = {{
+    {"--help", [](Options& o) noexcept { o.help = true; }, true},
+    {"-h", [](Options& o) noexcept { o.help = true; }, true},
+    {"--help-all", [](Options& o) noexcept { o.help_all = true; }, true},
+    {"--version", [](Options& o) noexcept { o.version = true; }, true},
+    {"-V", [](Options& o) noexcept { o.version = true; }, true},
+    {"--fullscreen", [](Options& o) noexcept { o.fullscreen = true; }},
+    {"--windowed", [](Options& o) noexcept { o.fullscreen = false; }},
+    {"--verbose",
+     [](Options& o) {
+         o.verbose = true;
+         o.quiet = false;
+         o.log_level = "debug";
+         o.log_level_explicit = true;
+     }},
+    {"-v",
+     [](Options& o) {
+         o.verbose = true;
+         o.quiet = false;
+         o.log_level = "debug";
+         o.log_level_explicit = true;
+     }},
+    {"--quiet",
+     [](Options& o) {
+         o.quiet = true;
+         o.verbose = false;
+         o.log_level = "error";
+         o.log_level_explicit = true;
+     }},
+    {"-q",
+     [](Options& o) {
+         o.quiet = true;
+         o.verbose = false;
+         o.log_level = "error";
+         o.log_level_explicit = true;
+     }},
+    {"--dev-mode", [](Options& o) noexcept { o.dev_mode = true; }},
+    {"--editor",
+     [](Options& o) noexcept {
+         o.editor = true;
+         o.dev_mode = true;
+     }},
+    {"--mute-audio", [](Options& o) noexcept { o.mute_audio = true; }},
+    {"--mute", [](Options& o) noexcept { o.mute_audio = true; }},
+    {"--gpu-debug", [](Options& o) noexcept { o.gpu_debug = true; }},
+    {"--capture-only", [](Options& o) noexcept { o.capture_only = true; }},
+    {"--offscreen", [](Options& o) noexcept { o.offscreen = true; }},
+    {"--standalone", [](Options& o) noexcept { o.standalone = true; }},
+    {"--fluid",
+     [](Options& o) noexcept {
+         constexpr u32 kBasePresentHz = 60u;
+         constexpr u32 kFluidPresentHz = 120u;
+         o.fluid = true;
+         if (o.present_hz == kBasePresentHz) o.present_hz = kFluidPresentHz;
+     }},
+    {"--vanilla",
+     [](Options& o) noexcept {
+         o.vanilla = true;
+         o.fluid = false;
+     }},
+    {"--deterministic",
+     [](Options& o) noexcept {
+         o.vanilla = true;
+         o.fluid = false;
+     }},
+    {"--auto-battle", [](Options& o) noexcept { o.auto_battle = true; }},
+    {"--no-autosave", [](Options& o) noexcept { o.no_autosave = true; }},
+    {"--diorama", [](Options& o) noexcept { o.diorama = true; }},
+    {"--reduced-motion", [](Options& o) noexcept { o.reduced_motion = true; }},
+    {"--flash-reduction", [](Options& o) noexcept { o.flash_reduction = true; }},
+}};
 
-i32 ParseDragonTier(const char* value) {
-    constexpr long kMaxDragonTier = 20;
-    return ParseIntRange(value, 0, kMaxDragonTier, "expected --dragon-tier in [0, 20]");
-}
+constexpr std::array<StrView, 5> kRenderers = {"auto", "vulkan", "metal", "d3d12", "software"};
+constexpr std::array<StrView, 5> kPresets = {"classic", "balanced", "hd2d", "handheld", "diorama"};
+constexpr std::array<StrView, 3> kVsyncModes = {"adaptive", "on", "off"};
+constexpr std::array<StrView, 2> kUiBackends = {"overlay", "document"};
 
-Str ValidateLogLevel(StrView lvl) {
-    if (!core::ParseLogLevel(lvl) && !lvl.contains('=') && !lvl.contains(',') && !lvl.contains(';'))
-        throw std::invalid_argument("invalid --log-level (expected error|warn|info|debug|trace or channel=level)");
-    return Str(lvl);
-}
+constexpr std::array<ValueFlagSpec, 36> kValueFlags = {{
+    {"--aspect", [](StrView, const char* v, Options& o) { o.display.aspect_mode = ParseAspectMode(v); }},
+    {"--widescreen",
+     [](StrView f, const char* v, Options& o) { o.display.aspect_mode = ParseWidescreenMode(RequireNonEmpty(v, f)); }},
+    {"--scale", [](StrView, const char* v, Options& o) { o.display.scale_mode = ParseScaleMode(v); }},
+    {"--internal-res", [](StrView, const char* v, Options& o) { o.display.internal_res = ParseInternalRes(v); }},
+    {"--fast-forward", [](StrView, const char* v, Options& o) { o.fast_forward = ParseFastForward(v); }},
+    {"--present-hz", [](StrView, const char* v, Options& o) { o.present_hz = ParsePresentHz(v, o.fluid); }},
+    {"--fps", [](StrView, const char* v, Options& o) { o.present_hz = ParsePresentHz(v, o.fluid); }},
+    {"--rewind-frames", [](StrView, const char* v, Options& o) { o.rewind_frames = ParseRewindFrames(v); }},
+    {"--size", [](StrView, const char* v, Options& o) { o.size = ParseSize(v); }},
+    {"--log-level",
+     [](StrView, const char* v, Options& o) {
+         const StrView lvl{v};
+         if (!core::ParseLogLevel(lvl) && !lvl.contains('=') && !lvl.contains(',') && !lvl.contains(';'))
+             throw std::invalid_argument("invalid --log-level (expected error|warn|info|debug|trace or channel=level)");
+         o.log_level = Str(lvl);
+         o.log_level_explicit = true;
+     }},
+    {"--filter", [](StrView, const char* v, Options& o) { o.filter = ParsePresentationFilter(v); }},
+    {"--renderer",
+     [](StrView f, const char* v, Options& o) {
+         o.renderer = ValidateChoice(f, v, kRenderers, "expected --renderer auto, vulkan, metal, d3d12 or software");
+     }},
+    {"--preset",
+     [](StrView f, const char* v, Options& o) {
+         o.preset = ValidateChoice(f, v, kPresets, "expected --preset classic, balanced, hd2d, diorama or handheld");
+     }},
+    {"--vsync",
+     [](StrView f, const char* v, Options& o) {
+         o.vsync = ValidateChoice(f, v, kVsyncModes, "expected --vsync adaptive, on or off");
+     }},
+    {"--ui-backend",
+     [](StrView f, const char* v, Options& o) {
+         o.ui_backend = ValidateChoice(f, v, kUiBackends, "expected --ui-backend overlay or document");
+     }},
+    {"--disc", [](StrView, const char* v, Options& o) { o.disc = v; }},
+    {"--source", [](StrView, const char* v, Options& o) { o.disc = v; }},
+    {"--config",
+     [](StrView, const char* v, Options& o) {
+         o.config = v;
+         if (o.profile.empty()) o.profile = v;
+     }},
+    {"--pcm-out", [](StrView, const char* v, Options& o) { o.pcm_out = v; }},
+    {"--log-file", [](StrView, const char* v, Options& o) { o.log_file = v; }},
+    {"--game",
+     [](StrView f, const char* v, Options& o) {
+         o.game = RequireNonEmpty(v, f);
+         o.game_explicit = true;
+     }},
+    {"--adapter",
+     [](StrView f, const char* v, Options& o) {
+         o.adapter = RequireNonEmpty(v, f);
+         o.adapter_explicit = true;
+     }},
+    {"--profile", [](StrView f, const char* v, Options& o) { o.profile = RequireNonEmpty(v, f); }},
+    {"--save-dir", [](StrView f, const char* v, Options& o) { o.profile = RequireNonEmpty(v, f); }},
+    {"--pack", [](StrView f, const char* v, Options& o) { o.packs.push_back(RequireNonEmpty(v, f)); }},
+    {"--cook-pack", [](StrView f, const char* v, Options& o) { o.cook_pack = RequireNonEmpty(v, f); }},
+    {"--compare-golden", [](StrView f, const char* v, Options& o) { o.compare_golden = RequireNonEmpty(v, f); }},
+    {"--mod", [](StrView f, const char* v, Options& o) { o.mods.push_back(RequireNonEmpty(v, f)); }},
+    {"--shader-dir", [](StrView f, const char* v, Options& o) { o.shader_dir = RequireNonEmpty(v, f); }},
+    {"--asset-dir", [](StrView f, const char* v, Options& o) { o.asset_dirs.push_back(RequireNonEmpty(v, f)); }},
+    {"--trace-file", [](StrView f, const char* v, Options& o) { o.trace_file = RequireNonEmpty(v, f); }},
+    {"--frametime-log", [](StrView f, const char* v, Options& o) { o.frametime_log = RequireNonEmpty(v, f); }},
+    {"--update-dir", [](StrView f, const char* v, Options& o) { o.update_dir = RequireNonEmpty(v, f); }},
+    {"--movie", [](StrView, const char* v, Options& o) { o.movie = v; }},
+    {"--font", [](StrView, const char* v, Options& o) { o.font = v; }},
+    {"--ui-document", [](StrView f, const char* v, Options& o) { o.ui_document = RequireNonEmpty(v, f); }},
+}};
 
-UVec2 ParseSize(const char* value) {
-    constexpr u32 kRgbaBytesPerPixel = 4u;
-    UVec2 size{};
-    if (!value) throw std::invalid_argument("expected --size WIDTHxHEIGHT");
-    StrView text{value};
-    while (!text.empty() && core::IsAsciiSpace(text.front())) text.remove_prefix(1u);
-    const usize x_pos = text.find('x');
-    if (x_pos == StrView::npos || x_pos == 0u || x_pos + 1u >= text.size()) {
-        throw std::invalid_argument("expected --size WIDTHxHEIGHT");
-    }
-    const StrView w_part = text.substr(0u, x_pos);
-    const StrView h_part = text.substr(x_pos + 1u);
-    const auto [w_end, w_ec] = std::from_chars(w_part.data(), w_part.data() + w_part.size(), size.x);
-    const auto [h_end, h_ec] = std::from_chars(h_part.data(), h_part.data() + h_part.size(), size.y);
-    if (w_ec != std::errc{} || w_end != w_part.data() + w_part.size() || h_ec != std::errc{} ||
-        h_end != h_part.data() + h_part.size() || !size.x || !size.y ||
-        static_cast<u64>(size.x) * size.y > std::numeric_limits<u32>::max() / kRgbaBytesPerPixel) {
-        throw std::invalid_argument("expected --size WIDTHxHEIGHT");
-    }
-    return size;
-}
-
-Str RequireNonEmpty(const char* value, StrView flag) {
-    if (!value || !*value) throw std::invalid_argument("missing value for " + Str(flag));
-    return {value};
-}
-
-InternalResolution ParseInternalRes(const char* value) {
-    const StrView text = value ? StrView{value} : StrView{};
-    if (text == "native" || text == "auto") return InternalResolution{};
-    if (text.size() == 1u && text[0] >= '1' && text[0] <= '8') {
-        return InternalResolution{static_cast<u32>(text[0] - '0'), 0u, 0u};
-    }
-    if (text.size() == 2u && text[1] == 'x' && text[0] >= '1' && text[0] <= '8') {
-        return InternalResolution{static_cast<u32>(text[0] - '0'), 0u, 0u};
-    }
-    const UVec2 custom = ParseSize(value);
-    return InternalResolution{0u, custom.x, custom.y};
-}
-
-bool TryApplyDisplayOption(StrView arg, const char* value, Options& opts) {
-    if (arg == "--aspect") {
-        opts.display.aspect_mode = ParseAspectMode(value);
-        return true;
-    }
-    if (arg == "--widescreen") {
-        opts.display.aspect_mode = ParseWidescreenMode(RequireNonEmpty(value, arg));
-        return true;
-    }
-    if (arg == "--scale") {
-        opts.display.scale_mode = ParseScaleMode(value);
-        return true;
-    }
-    if (arg == "--internal-res") {
-        opts.display.internal_res = ParseInternalRes(value);
-        return true;
-    }
-    return false;
-}
-
-void ApplyNumericOrLogOption(StrView arg, const char* value, Options& opts, bool& handled) {
-    handled = true;
-    if (TryApplyDisplayOption(arg, value, opts)) {
-        return;
-    }
-    if (arg == "--fast-forward") {
-        opts.fast_forward = ParseFastForward(value);
-    } else if (arg == "--present-hz" || arg == "--fps") {
-        opts.present_hz = ParsePresentHz(value, opts.fluid);
-    } else if (arg == "--dragon-tier") {
-        opts.dragon_tier = ParseDragonTier(value);
-    } else if (arg == "--party-limit") {
-        constexpr long kMaxPartyLimit = 32;
-        opts.party_limit = ParseIntRange(value, 0, kMaxPartyLimit, "expected --party-limit in [0, 32]");
-    } else if (arg == "--encounter-rate") {
-        constexpr long kMaxEncounterRate = 400;
-        opts.encounter_rate = ParseIntRange(value, 0, kMaxEncounterRate, "expected --encounter-rate in [0, 400]");
-    } else if (arg == "--exp-mult") {
-        constexpr long kMinMult = 25;
-        constexpr long kMaxMult = 1000;
-        opts.exp_mult = ParseIntRange(value, kMinMult, kMaxMult, "expected --exp-mult in [25, 1000]");
-    } else if (arg == "--currency-mult") {
-        constexpr long kMinMult = 25;
-        constexpr long kMaxMult = 1000;
-        opts.currency_mult = ParseIntRange(value, kMinMult, kMaxMult, "expected --currency-mult in [25, 1000]");
-    } else if (arg == "--rewind-frames") {
-        opts.rewind_frames = ParseRewindFrames(value);
-    } else if (arg == "--size") {
-        opts.size = ParseSize(value);
-    } else if (arg == "--log-level") {
-        opts.log_level = ValidateLogLevel(value);
-        opts.log_level_explicit = true;
-    } else if (arg == "--filter") {
-        opts.filter = PresentationFilter(value);
-    } else {
-        handled = false;
-    }
-}
-
-bool TryApplyGameplayEnumOption(StrView arg, const char* value, Options& opts) {
-    if (arg == "--renderer") {
-        const Str val = RequireNonEmpty(value, arg);
-        if (val != "auto" && val != "vulkan" && val != "metal" && val != "d3d12" && val != "software") {
-            throw std::invalid_argument("expected --renderer auto, vulkan, metal, d3d12 or software");
-        }
-        opts.renderer = val;
-        return true;
-    }
-    if (arg == "--preset") {
-        const Str val = RequireNonEmpty(value, arg);
-        if (val != "classic" && val != "balanced" && val != "hd2d" && val != "handheld" && val != "diorama") {
-            throw std::invalid_argument("expected --preset classic, balanced, hd2d, diorama or handheld");
-        }
-        opts.preset = val;
-        return true;
-    }
-    if (arg == "--difficulty") {
-        const Str val = RequireNonEmpty(value, arg);
-        if (val != "off" && val != "classic" && val != "balanced" && val != "dynamic" && val != "challenge" &&
-            val != "overdrive") {
-            throw std::invalid_argument(
-                "expected --difficulty off, classic, balanced, dynamic, challenge or overdrive");
-        }
-        opts.difficulty = val;
-        return true;
-    }
-    if (arg == "--vsync") {
-        const Str val = RequireNonEmpty(value, arg);
-        if (val != "adaptive" && val != "on" && val != "off") {
-            throw std::invalid_argument("expected --vsync adaptive, on or off");
-        }
-        opts.vsync = val;
-        return true;
-    }
-    return false;
-}
-
-bool TryApplyEnumOption(StrView arg, const char* value, Options& opts) {
-    if (TryApplyGameplayEnumOption(arg, value, opts)) return true;
-    if (arg == "--ui-backend") {
-        const Str val = RequireNonEmpty(value, arg);
-        if (val != "overlay" && val != "document") {
-            throw std::invalid_argument("expected --ui-backend overlay or document");
-        }
-        opts.ui_backend = val;
-        return true;
-    }
-    if (arg == "--precision") {
-        const Str val = RequireNonEmpty(value, arg);
-        if (val != "retail" && val != "modern") {
-            throw std::invalid_argument("expected --precision retail or modern");
-        }
-        opts.precision = val;
-        return true;
-    }
-    return false;
-}
-
-bool TryApplyDevPathOption(StrView arg, const char* value, Options& opts) {
-    if (arg == "--shader-dir") {
-        opts.shader_dir = RequireNonEmpty(value, arg);
-    } else if (arg == "--asset-dir") {
-        opts.asset_dirs.push_back(RequireNonEmpty(value, arg));
-    } else if (arg == "--trace-file") {
-        opts.trace_file = RequireNonEmpty(value, arg);
-    } else if (arg == "--frametime-log") {
-        opts.frametime_log = RequireNonEmpty(value, arg);
-    } else if (arg == "--update-dir") {
-        opts.update_dir = RequireNonEmpty(value, arg);
-    } else if (arg == "--movie") {
-        opts.movie = value;
-    } else if (arg == "--font") {
-        opts.font = value;
-    } else if (arg == "--ui-document") {
-        opts.ui_document = RequireNonEmpty(value, arg);
-    } else {
-        return false;
-    }
-    return true;
-}
-
-bool TryApplyExtraPathOption(StrView arg, const char* value, Options& opts) {
-    if (TryApplyEnumOption(arg, value, opts)) return true;
-    if (arg == "--profile" || arg == "--save-dir") {
-        opts.profile = RequireNonEmpty(value, arg);
-    } else if (arg == "--pack") {
-        opts.packs.push_back(RequireNonEmpty(value, arg));
-    } else if (arg == "--cook-pack") {
-        opts.cook_pack = RequireNonEmpty(value, arg);
-    } else if (arg == "--compare-golden") {
-        opts.compare_golden = RequireNonEmpty(value, arg);
-    } else if (arg == "--mod") {
-        opts.mods.push_back(RequireNonEmpty(value, arg));
-    } else if (arg == "--provider") {
-        const Str spec = RequireNonEmpty(value, arg);
-        const usize eq = spec.find('=');
-        if (eq == Str::npos || eq == 0u || eq + 1u >= spec.size()) {
-            throw std::invalid_argument("expected --provider LIB=SOURCE");
-        }
-        opts.providers.push_back(spec);
-    } else {
-        return TryApplyDevPathOption(arg, value, opts);
-    }
-    return true;
-}
-
-void ApplyPathOption(StrView arg, const char* value, Options& opts) {
-    if (arg == "--disc" || arg == "--source") {
+bool TryParseInlineSource(StrView arg, Options& opts) {
+    for (const StrView prefix : {StrView{"--disc="}, StrView{"--source="}}) {
+        if (!arg.starts_with(prefix)) continue;
+        const StrView value = arg.substr(prefix.size());
+        if (value.empty())
+            throw std::invalid_argument("missing value for " + Str(prefix.substr(0u, prefix.size() - 1u)));
         opts.disc = value;
-    } else if (arg == "--config") {
-        opts.config = value;
-        if (opts.profile.empty()) opts.profile = value;
-    } else if (arg == "--pcm-out") {
-        opts.pcm_out = value;
-    } else if (arg == "--log-file") {
-        opts.log_file = value;
-    } else if (arg == "--game") {
-        opts.game = RequireNonEmpty(value, arg);
-        opts.game_explicit = true;
-    } else if (arg == "--adapter") {
-        opts.adapter = RequireNonEmpty(value, arg);
-        opts.adapter_explicit = true;
-    } else if (!TryApplyExtraPathOption(arg, value, opts)) {
-        throw std::invalid_argument("unknown option " + Str(arg));
+        return true;
     }
-}
-
-void ValidateStandaloneOptions(const Options& opts) {
-    if (!opts.game_explicit || opts.game.empty()) throw std::invalid_argument("--standalone requires --game FILE");
-    if (!opts.disc.empty())
-        throw std::invalid_argument("--standalone is incompatible with a disc, --disc, or --source");
-    if (opts.adapter_explicit) throw std::invalid_argument("--standalone is incompatible with --adapter");
-    if (!opts.movie.empty()) throw std::invalid_argument("--standalone is incompatible with --movie");
-}
-
-void ValidateDiscOptions(const Options& opts) {
-    if (opts.disc.empty())
-        throw std::invalid_argument(
-            "game disc is required: pass [DISC] or --disc PATH (.cue/.bin/.iso/.img or folder; see --help)");
-    if (opts.game.empty())
-        throw std::invalid_argument("game module is required: pass --game FILE (no default game was configured)");
-    if (opts.adapter.empty())
-        throw std::invalid_argument(
-            "content adapter is required: pass --adapter FILE (no default content adapter was configured)");
-}
-
-void ResolveDefaultProfile(Options& opts) {
-    if (!opts.profile.empty()) return;
-    const Str profile_name =
-        PathToUtf8(opts.game_explicit ? PathFromUtf8(opts.game).stem() : PathFromUtf8(DEFAULT_PROFILE_NAME));
-    opts.profile = platform::DefaultUserDataDir(profile_name);
-    if (opts.profile.empty()) throw std::invalid_argument("specify --config or --profile DIRECTORY");
+    return false;
 }
 
 bool ParseCliArg(int& i, int argc, char** argv, bool& end_of_flags, Options& opts) {
@@ -459,22 +311,27 @@ bool ParseCliArg(int& i, int argc, char** argv, bool& end_of_flags, Options& opt
         opts.disc = arg;
         return false;
     }
-    if (TryParseInfoFlag(arg, opts)) return true;
-    if (TryParseToggleFlag(arg, opts) || TryParseInlineSource(arg, opts)) return false;
+    for (const auto& spec : kToggleFlags) {
+        if (arg == spec.name) {
+            spec.apply(opts);
+            return spec.returns_early;
+        }
+    }
+    if (TryParseInlineSource(arg, opts)) return false;
     if (++i == argc) throw std::invalid_argument("missing value for " + Str(arg));
-    bool handled = false;
-    ApplyNumericOrLogOption(arg, argv[i], opts, handled);
-    if (!handled) ApplyPathOption(arg, argv[i], opts);
-    return false;
-}
 
-void ValidatePackOptions(const Options& opts) {
-    if (opts.game.empty()) {
-        throw std::invalid_argument("game module is required: pass --game FILE (no default game was configured)");
+    Str gameplay_err{};
+    const auto gameplay_res = sim::TryParseGameplayCliOption(arg, StrView{argv[i]}, opts, gameplay_err, "retail");
+    if (gameplay_res == sim::CliOptionParseResult::Error) throw std::invalid_argument(gameplay_err);
+    if (gameplay_res == sim::CliOptionParseResult::Matched) return false;
+
+    for (const auto& spec : kValueFlags) {
+        if (arg == spec.name) {
+            spec.apply(arg, argv[i], opts);
+            return false;
+        }
     }
-    if (!opts.movie.empty() && opts.movie == "disc") {
-        throw std::invalid_argument("--pack without --disc cannot use --movie disc");
-    }
+    throw std::invalid_argument("unknown option " + Str(arg));
 }
 
 void ValidateLaunchMode(const Options& opts) {
@@ -484,40 +341,52 @@ void ValidateLaunchMode(const Options& opts) {
         return;
     }
     if (opts.standalone) {
-        ValidateStandaloneOptions(opts);
+        if (!opts.game_explicit || opts.game.empty()) throw std::invalid_argument("--standalone requires --game FILE");
+        if (!opts.disc.empty())
+            throw std::invalid_argument("--standalone is incompatible with a disc, --disc, or --source");
+        if (opts.adapter_explicit) throw std::invalid_argument("--standalone is incompatible with --adapter");
+        if (!opts.movie.empty()) throw std::invalid_argument("--standalone is incompatible with --movie");
         return;
     }
     if (!opts.packs.empty() && opts.disc.empty()) {
-        ValidatePackOptions(opts);
+        if (opts.game.empty())
+            throw std::invalid_argument("game module is required: pass --game FILE (no default game was configured)");
+        if (!opts.movie.empty() && opts.movie == "disc")
+            throw std::invalid_argument("--pack without --disc cannot use --movie disc");
         return;
     }
-    ValidateDiscOptions(opts);
-}
-
-void ValidateVanillaConflicts(const Options& opts) {
-    if (!opts.vanilla) return;
-    if (opts.editor) throw std::invalid_argument("--editor is incompatible with --vanilla");
-    if (opts.dev_mode) throw std::invalid_argument("--dev-mode is incompatible with --vanilla");
-    if (opts.precision == "modern") {
-        throw std::invalid_argument("--precision modern is incompatible with --vanilla");
-    }
+    if (opts.disc.empty())
+        throw std::invalid_argument(
+            "game disc is required: pass [DISC] or --disc PATH (.cue/.bin/.iso/.img or folder; see --help)");
+    if (opts.game.empty())
+        throw std::invalid_argument("game module is required: pass --game FILE (no default game was configured)");
+    if (opts.adapter.empty())
+        throw std::invalid_argument(
+            "content adapter is required: pass --adapter FILE (no default content adapter was configured)");
 }
 
 void FinalizeOptions(Options& opts, StrView argv0) {
     if (!opts.game_explicit) opts.game = ResolveDefaultModulePath(DEFAULT_GAME_PATH, argv0);
     if (!opts.adapter_explicit) opts.adapter = ResolveDefaultModulePath(DEFAULT_ADAPTER_PATH, argv0);
-    // Quiet CI/script fallback: CLI --disc or positional [DISC] always takes precedence.
     if (!opts.standalone && opts.disc.empty() && opts.packs.empty()) {
         if (const char* env_disc = std::getenv("ENGINE_DISC"); env_disc != nullptr && *env_disc != '\0') {
             opts.disc = env_disc;
         }
     }
     ValidateLaunchMode(opts);
-    ValidateVanillaConflicts(opts);
-    if (opts.dev_mode && !opts.log_level_explicit) {
-        opts.log_level = "debug";
+    if (opts.vanilla) {
+        if (opts.editor) throw std::invalid_argument("--editor is incompatible with --vanilla");
+        if (opts.dev_mode) throw std::invalid_argument("--dev-mode is incompatible with --vanilla");
+        if (opts.precision == "modern")
+            throw std::invalid_argument("--precision modern is incompatible with --vanilla");
     }
-    ResolveDefaultProfile(opts);
+    if (opts.dev_mode && !opts.log_level_explicit) opts.log_level = "debug";
+    if (opts.profile.empty()) {
+        const Str profile_name =
+            PathToUtf8(opts.game_explicit ? PathFromUtf8(opts.game).stem() : PathFromUtf8(DEFAULT_PROFILE_NAME));
+        opts.profile = platform::DefaultUserDataDir(profile_name);
+        if (opts.profile.empty()) throw std::invalid_argument("specify --config or --profile DIRECTORY");
+    }
 }
 
 } // namespace

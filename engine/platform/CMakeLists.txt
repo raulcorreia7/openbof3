@@ -122,7 +122,8 @@ if(ENGINE_BUILD_PLATFORM)
 			fs/files.cpp
 			fs/source_mount.cpp
 			fs/writable_directory.cpp
-			iso/mount.cpp
+			iso/iso_cue_parser.cpp
+			iso/iso_mount.cpp
 			${_platform_fs_os_sources}
 		HEADERS
 			fs/directory_mount.hpp
@@ -167,7 +168,8 @@ if(ENGINE_BUILD_CLIENT)
 		HEADER_BASE "${_engine_root}"
 		SOURCES
 			image_io.cpp
-			sdl/window.cpp
+			sdl/sdl_window.cpp
+			sdl/sdl_input.cpp
 			sdl/audio_device.cpp
 			watch/file_watcher_common.cpp
 			${_platform_watch_os_source}

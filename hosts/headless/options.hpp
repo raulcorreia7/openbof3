@@ -4,6 +4,7 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/vfs.hpp>
 #include <engine/sim/luau_host.hpp>
+#include <engine/sim/module/host_vfs_bridge.hpp>
 
 #include <memory>
 #include <vector>
@@ -19,25 +20,14 @@ using core::usize;
 
 inline constexpr u32 kDefaultHeadlessTicks = 120;
 
-struct HostOptions {
+struct HostOptions : sim::GameplayCliOptions {
     Str pack_dir;
     Str disc_source;
     Str save_dir;
     Str game_lib;
-    Str precision = "retail";
-    Str difficulty;
     Str oracle_trace;
-    std::vector<Str> providers;
-    core::i32 dragon_tier = -1;
-    core::i32 party_limit = -1;
-    core::i32 encounter_rate = -1;
-    core::i32 exp_mult = -1;
-    core::i32 currency_mult = -1;
     core::u64 seed = 0xC0FFEE42ULL;
     u32 ticks = kDefaultHeadlessTicks;
-    bool vanilla = false;
-    bool auto_battle = false;
-    bool no_autosave = false;
     bool verify_zero_alloc = false;
     bool verify_formats = false;
     bool physics = false;

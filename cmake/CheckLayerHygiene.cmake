@@ -253,13 +253,13 @@ endfunction()
 		"-g;!**/tests/**;-g;!engine/core/json/**"
 		"#[ \t]*include[ \t]*[<\"]yyjson\\.h[>\"]" engine hosts sdk games)
 	_rg_check("forbidden direct RmlUi include outside engine/client/ui/overlay_host_rml.cpp"
-		"-i;-g;!engine/client/ui/overlay_host_rml.cpp"
+		"-i;-g;!engine/client/ui/overlay_host_rml.cpp;-g;!engine/client/ui/overlay_rml_*.cpp;-g;!engine/client/ui/overlay_rml_internal.hpp"
 		"#[ \t]*include[ \t]*[<\"]RmlUi/" engine hosts sdk games)
 	_rg_check("forbidden RmlUi backend symbol outside engine/client/ui/overlay_host_rml.cpp"
-		"-g;!engine/client/ui/overlay_host_rml.cpp"
+		"-g;!engine/client/ui/overlay_host_rml.cpp;-g;!engine/client/ui/overlay_rml_*.cpp;-g;!engine/client/ui/overlay_rml_internal.hpp"
 		"\\b(RmlUi|RmlUiHost|RmlFrameOutput|RmlVertex|RmlScissorRect|RmlTexture|RmlDrawCommand|RmlFileLoader|OpenRmlOverlay|RenderRmlOverlay|EmitRmlFrameQuads|EmitRmlOverlayFrame|rml_backend)\\b" engine hosts sdk games)
 
-	_rg_check("cross-directory private internal header include" "-g;!**/tests/**;-g;!hosts/client/media.cpp"
+	_rg_check("cross-directory private internal header include" "-g;!**/tests/**;-g;!hosts/client/media_*.cpp"
 		"^[ \t]*#[ \t]*include[ \t]*[<\"][^>\"]+/([^/\"]*_(internal|impl)|internal)[.]hpp[>\"]"
 		engine hosts sdk games)
 

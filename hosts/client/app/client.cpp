@@ -1,18 +1,12 @@
 #include "client.hpp"
 
-#include <engine/core/crash_report.hpp>
-#include <engine/core/format_adapters.hpp>
 #include <engine/core/hardware_caps.hpp>
-#include <engine/core/jobs/jobs.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/memory/spsc_ring.hpp>
 #include <engine/core/perf_config.hpp>
 #include <engine/core/utf8.hpp>
-#include <engine/modding/pack_planner.hpp>
-#include <engine/modding/provider_mount.hpp>
-#include <engine/platform/fs/directory_mount.hpp>
-#include <engine/platform/zip/file_mount.hpp>
 #include <engine/rhi/rhi.hpp>
+#include <engine/sim/module/host_vfs_bridge.hpp>
 
 #include <array>
 #include <atomic>
@@ -21,6 +15,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <stdexcept>
 
@@ -37,6 +32,11 @@ namespace fs = std::filesystem;
 
 constexpr f64 kMaxStreamTickRateHz = 1000.0;
 constexpr int kFramePrintPrecision = 9;
+constexpr usize kTraceNameMaxBytes = 64u;
+constexpr usize kTraceRingCapacity = 2048u;
+constexpr usize kMaxTraceProducerLanes = 16u;
+constexpr i64 kNanosecondsPerMicrosecond = 1000;
+constexpr StrView kDefaultTraceZoneName = "zone";
 
 f64 ResolveTickSeconds(const PlaybackStream* stream, f64 fallback) {
     if (!stream) return fallback;
@@ -44,190 +44,6 @@ f64 ResolveTickSeconds(const PlaybackStream* stream, f64 fallback) {
         throw std::runtime_error("invalid stream tick rate");
     return 1.0 / stream->tick_rate;
 }
-
-bool VfsStatFile(void* ctx, cstr path, u64* out_size, bool* out_dir, bool* out_exists) {
-    auto* vfs = static_cast<io::AsyncVFS*>(ctx);
-    if (!vfs || !path) return false;
-    const auto snap = vfs->Snapshot();
-    const auto st = snap.Stat(path);
-    if (!st) {
-        if (out_exists) *out_exists = false;
-        return true;
-    }
-    if (out_size) *out_size = st->size;
-    if (out_dir) *out_dir = st->directory;
-    if (out_exists) *out_exists = true;
-    return true;
-}
-
-bool VfsReadFile(void* ctx, cstr path, u8* out, usize capacity, usize* out_size) {
-    auto* vfs = static_cast<io::AsyncVFS*>(ctx);
-    if (!vfs || !path || !out_size) return false;
-    const auto snap = vfs->Snapshot();
-    const auto st = snap.Stat(path);
-    if (!st || st->directory) return false;
-    *out_size = static_cast<usize>(st->size);
-    if (st->size > capacity || (st->size > 0 && !out)) return false;
-    if (st->size == 0) return true;
-    const auto read = snap.ReadRange(path, 0u, std::span<std::byte>{reinterpret_cast<std::byte*>(out), *out_size});
-    if (!read) return false;
-    *out_size = *read;
-    return true;
-}
-
-bool VfsPrefetchFile(void* ctx, cstr path) {
-    auto* vfs = static_cast<io::AsyncVFS*>(ctx);
-    if (!vfs || !path) return false;
-    vfs->ReadAsync(path, [](io::AsyncVFS::ReadResult) {});
-    return true;
-}
-
-void BindBridgeVfs(HostBridge& bridge, io::AsyncVFS& vfs) noexcept {
-    bridge.vfs_provider.context = &vfs;
-    bridge.vfs_provider.stat_file = VfsStatFile;
-    bridge.vfs_provider.read_file = VfsReadFile;
-    bridge.vfs_provider.prefetch_file = VfsPrefetchFile;
-}
-
-void CollectProviderStageInputs(Span<const Str> specs, StrView disc_path, bool standalone,
-                                std::vector<modding::MountStageInput>& out) {
-    if (!specs.empty()) {
-        for (const StrView spec : specs) {
-            const usize eq = spec.find('=');
-            if (eq == StrView::npos || eq == 0u || eq + 1u >= spec.size()) {
-                throw std::runtime_error("malformed --provider spec: " + Str{spec});
-            }
-            const StrView lib = spec.substr(0u, eq);
-            const StrView src = spec.substr(eq + 1u);
-            auto mount = modding::LoadMountProvider(lib, src);
-            if (!mount) {
-                throw std::runtime_error("failed to mount provider " + Str{lib} + ": " + mount.error());
-            }
-            out.push_back(modding::MountStageInput{modding::MountLayerKind::Provider, Str{"provider:"} + Str{lib},
-                                                   std::move(*mount)});
-        }
-        return;
-    }
-#ifdef DEFAULT_PROVIDER_PATH
-    constexpr StrView kDefaultProvider = DEFAULT_PROVIDER_PATH;
-    if (standalone || kDefaultProvider.empty() || disc_path.empty()) return;
-    const auto probed = modding::ProbeMountProvider(kDefaultProvider, disc_path);
-    if (!probed || !probed->probed) return;
-    if (auto mount = modding::LoadMountProvider(kDefaultProvider, disc_path)) {
-        out.push_back(
-            modding::MountStageInput{modding::MountLayerKind::Provider, Str{"provider:default"}, std::move(*mount)});
-    }
-#else
-    (void)disc_path;
-    (void)standalone;
-#endif
-}
-
-void CollectPathStageInputs(Span<const Str> paths, modding::MountLayerKind kind,
-                            std::vector<modding::MountStageInput>& out) {
-    for (const Str& path : paths) {
-        const fs::path fs_path = PathFromUtf8(path);
-        std::error_code ec;
-        auto raw = fs::is_directory(fs_path, ec) ? platform::MakeDirectoryMount(fs_path)
-                                                 : platform::MakeZipMount(fs_path, platform::ZipLimits::MovieCapable());
-        if (!raw) {
-            throw std::runtime_error("failed to open mount '" + path + "': " + Str{io::VfsErrorName(raw.error())});
-        }
-        out.push_back(modding::MountStageInput{kind, path, std::move(*raw)});
-    }
-}
-
-void StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options) {
-    std::vector<modding::MountStageInput> inputs;
-    CollectProviderStageInputs(options.providers, options.disc, options.standalone, inputs);
-    CollectPathStageInputs(options.packs, modding::MountLayerKind::DeclaredPack, inputs);
-    if (!options.vanilla) {
-        CollectPathStageInputs(options.mods, modding::MountLayerKind::DeclaredPack, inputs);
-    }
-    CollectPathStageInputs(options.asset_dirs, modding::MountLayerKind::LooseDirectory, inputs);
-    if (inputs.empty()) return;
-
-    auto staged = modding::PackPlanner::StageMountStack(inputs, modding::SemVer{1, 0, 0}, true);
-    if (!staged) {
-        throw std::runtime_error("pack/mod staging failed for '" + staged.error().pack_id +
-                                 "': " + staged.error().detail);
-    }
-    (void)modding::PackPlanner::PublishMountStack(vfs, *staged);
-}
-
-constexpr usize kMaxOverlayDocBytes = usize{4u} << 20u;
-
-bool ReadVfsTextForOverlay(void* ctx, StrView path, Str& out) {
-    const auto* vfs = static_cast<const io::AsyncVFS*>(ctx);
-    if (vfs == nullptr || path.empty()) return false;
-    auto text = io::ReadText(vfs->Snapshot(), path, kMaxOverlayDocBytes);
-    if (!text) return false;
-    out = std::move(*text);
-    return true;
-}
-
-[[nodiscard]] constexpr StrView HostBuildCompatToken() noexcept {
-#if defined(__clang__)
-  #define ENGINE_COMPAT_COMPILER "clang"
-#elif defined(__GNUC__)
-  #define ENGINE_COMPAT_COMPILER "gcc"
-#elif defined(_MSC_VER)
-  #define ENGINE_COMPAT_COMPILER "msvc"
-#else
-  #define ENGINE_COMPAT_COMPILER "unknown"
-#endif
-#if defined(_LIBCPP_VERSION)
-  #define ENGINE_COMPAT_STDLIB "libcxx"
-#elif defined(__GLIBCXX__)
-  #define ENGINE_COMPAT_STDLIB "libstdcxx"
-#elif defined(_MSC_VER)
-  #define ENGINE_COMPAT_STDLIB "msvcstl"
-#else
-  #define ENGINE_COMPAT_STDLIB "unknown"
-#endif
-    constexpr usize kPointerBytes64Bit = 8u;
-    return sizeof(void*) == kPointerBytes64Bit
-               ? StrView{"engine-abi1-" ENGINE_COMPAT_COMPILER "-" ENGINE_COMPAT_STDLIB "-64"}
-               : StrView{"engine-abi1-" ENGINE_COMPAT_COMPILER "-" ENGINE_COMPAT_STDLIB "-32"};
-#undef ENGINE_COMPAT_COMPILER
-#undef ENGINE_COMPAT_STDLIB
-}
-
-void ValidateAdapterCompatToken(const platform::os::DynLib& adapter) {
-    using BuildCompatTokenFn = cstr (*)();
-    const auto token_fn = reinterpret_cast<BuildCompatTokenFn>(adapter.Symbol("engine_adapter_build_compat_token"));
-    if (token_fn == nullptr) return;
-    const cstr adapter_token = token_fn();
-    if (adapter_token == nullptr || StrView{adapter_token} != HostBuildCompatToken()) {
-        throw std::runtime_error("content adapter build-compatibility token mismatch");
-    }
-}
-
-void ValidateAdapterContentSchema(const platform::os::DynLib& adapter, u64 schema) {
-    if (schema == 0u) {
-        throw std::runtime_error("content adapter returned invalid zero GameContent schema");
-    }
-    using ContentSchemaFn = u64 (*)();
-    const auto schema_fn = reinterpret_cast<ContentSchemaFn>(adapter.Symbol("engine_adapter_content_schema"));
-    if (schema_fn != nullptr) {
-        const u64 expected = schema_fn();
-        if (expected == 0u || schema != expected) {
-            throw std::runtime_error("content adapter GameContent schema mismatch");
-        }
-    }
-}
-
-} // namespace
-
-struct Client::PcmCapture {
-    std::ofstream stream{};
-};
-
-constexpr usize kTraceNameMaxBytes = 64u;
-constexpr usize kTraceRingCapacity = 2048u;
-constexpr usize kMaxTraceProducerLanes = 16u;
-constexpr i64 kNanosecondsPerMicrosecond = 1000;
-constexpr StrView kDefaultTraceZoneName = "zone";
 
 struct TraceEventRecord {
     std::array<char, kTraceNameMaxBytes> name{};
@@ -307,6 +123,62 @@ void OnTraceEnd() {
     PushTraceEventRt(nullptr, 'E');
 }
 
+[[nodiscard]] platform::VSyncMode ParseVSyncMode(StrView mode) noexcept {
+    if (mode == "off") return platform::VSyncMode::Off;
+    if (mode == "on") return platform::VSyncMode::On;
+    return platform::VSyncMode::Adaptive;
+}
+
+[[nodiscard]] Hd2dPresetId ResolvePostPresetId(const Options& options,
+                                               const rhi::DeviceCapabilities& gpu_caps) noexcept {
+    if (options.vanilla) return Hd2dPresetId::ClassicCrisp;
+    if (options.preset == "classic") return Hd2dPresetId::ClassicCrisp;
+    if (options.preset == "balanced") return Hd2dPresetId::Hd2dBalanced;
+    if (options.preset == "hd2d") return Hd2dPresetId::Hd2dCinematic;
+    if (options.preset == "diorama") return Hd2dPresetId::Diorama;
+    if (options.preset == "handheld") return Hd2dPresetId::HandheldLowPower;
+    if (options.diorama) return Hd2dPresetId::Diorama;
+    return (gpu_caps.is_constrained_backend || gpu_caps.is_software_rasterizer) ? Hd2dPresetId::HandheldLowPower
+                                                                                : Hd2dPresetId::Hd2dBalanced;
+}
+
+void LogRuntimeCapabilities(const Renderer& renderer, const rhi::DeviceCapabilities& gpu_caps) {
+    core::RuntimeCapabilities rt_caps{};
+    rt_caps.cpu = core::ProbeCpuCapabilities();
+    if (rt_caps.cpu.system_ram_mb == 0u) rt_caps.cpu.system_ram_mb = client::QuerySystemRamMb();
+    rt_caps.gpu.driver_name = Str{renderer.DriverName()};
+    rt_caps.gpu.api_major = gpu_caps.api_major;
+    rt_caps.gpu.api_minor = gpu_caps.api_minor;
+    rt_caps.gpu.supports_spirv =
+        (gpu_caps.supported_shader_formats & rhi::DeviceCapabilities::kShaderFormatSpirv) != 0u;
+    rt_caps.gpu.supports_dxil = (gpu_caps.supported_shader_formats & rhi::DeviceCapabilities::kShaderFormatDxil) != 0u;
+    rt_caps.gpu.supports_msl = (gpu_caps.supported_shader_formats & rhi::DeviceCapabilities::kShaderFormatMsl) != 0u;
+    rt_caps.gpu.supports_hdr_float = rhi::HasHdrTargetSupport(gpu_caps);
+    rt_caps.gpu.supports_depth_d32 = gpu_caps.supports_depth_mrt;
+    rt_caps.gpu.supports_r8_textures = gpu_caps.supports_r8_textures;
+    rt_caps.gpu.supports_msaa_4x = gpu_caps.supports_msaa_4x;
+    rt_caps.gpu.supports_anisotropy = gpu_caps.supports_anisotropy;
+    rt_caps.gpu.supports_compute = gpu_caps.supports_compute;
+    rt_caps.gpu.is_constrained = gpu_caps.is_constrained_backend;
+    if (gpu_caps.is_software_rasterizer) {
+        rt_caps.gpu.acceleration = core::GpuAcceleration::Software;
+    } else if (gpu_caps.is_constrained_backend || gpu_caps.is_handheld_apu || gpu_caps.is_low_power_igpu) {
+        rt_caps.gpu.acceleration = core::GpuAcceleration::Integrated;
+    } else {
+        rt_caps.gpu.acceleration = core::GpuAcceleration::Hardware;
+    }
+#if defined(ENGINE_HAS_AV1)
+    rt_caps.has_av1_decoder = true;
+#endif
+    ENGINE_LOG_CH_INFO(core::LogChannel::Engine, rt_caps.FormatSummary());
+}
+
+} // namespace
+
+struct Client::PcmCapture {
+    std::ofstream stream{};
+};
+
 struct Client::Telemetry {
     std::ofstream frametime_csv{};
     Str trace_path{};
@@ -360,8 +232,9 @@ void Client::ConfigureBridgeAndPerf() {
     if (options.mods.size() == 1) bridge.mod_path = options.mods.front();
     if (options.mods.size() > 1) m_sim.mod_sources.emplace(ModSources{options.mods});
     StageAndPublishHostMounts(m_core.vfs, options);
-    BindBridgeVfs(bridge, m_core.vfs);
+    sim::BindBridgeVfs(bridge, m_core.vfs);
     m_present.media.BindVideoProvider(bridge, &m_core.vfs);
+
     core::RuntimePerfConfig perf_cfg =
         options.fluid ? core::RuntimePerfConfig::Fluid(options.present_hz) : core::RuntimePerfConfig{};
     const u64 sdl_ram_mb = client::QuerySystemRamMb();
@@ -370,27 +243,26 @@ void Client::ConfigureBridgeAndPerf() {
     perf_cfg.deterministic_mode = options.offscreen;
     perf_cfg.vanilla_mode = options.vanilla;
     bridge.perf = perf_cfg.Effective();
-    {
-        using core::operator""_id;
-        bridge.reload_options.emplace_back("precision"_id, options.precision == "modern" ? 1 : 0);
-        if (!options.difficulty.empty()) {
-            constexpr i32 kDifficultyChallenge = 3;
-            constexpr i32 kDifficultyOverdrive = 4;
-            i32 diff_code = 1;
-            if (options.difficulty == "off" || options.difficulty == "classic") {
-                diff_code = 0;
-            } else if (options.difficulty == "dynamic") {
-                diff_code = 2;
-            } else if (options.difficulty == "challenge") {
-                diff_code = kDifficultyChallenge;
-            } else if (options.difficulty == "overdrive") {
-                diff_code = kDifficultyOverdrive;
-            }
-            bridge.reload_options.emplace_back("difficulty"_id, diff_code);
+
+    using core::operator""_id;
+    bridge.reload_options.emplace_back("precision"_id, options.precision == "modern" ? 1 : 0);
+    if (!options.difficulty.empty()) {
+        constexpr i32 kDifficultyChallenge = 3;
+        constexpr i32 kDifficultyOverdrive = 4;
+        i32 diff_code = 1;
+        if (options.difficulty == "off" || options.difficulty == "classic") {
+            diff_code = 0;
+        } else if (options.difficulty == "dynamic") {
+            diff_code = 2;
+        } else if (options.difficulty == "challenge") {
+            diff_code = kDifficultyChallenge;
+        } else if (options.difficulty == "overdrive") {
+            diff_code = kDifficultyOverdrive;
         }
-        if (options.dragon_tier >= 0) {
-            bridge.reload_options.emplace_back("dragon_tier"_id, options.dragon_tier);
-        }
+        bridge.reload_options.emplace_back("difficulty"_id, diff_code);
+    }
+    if (options.dragon_tier >= 0) {
+        bridge.reload_options.emplace_back("dragon_tier"_id, options.dragon_tier);
     }
 }
 
@@ -425,50 +297,6 @@ void Client::SyncViewportForFrame() noexcept {
     const ViewportPlan vp = m_present.renderer.ResolveViewport(win.x, win.y);
     m_sim.bridge.width = vp.render_extent.x;
     m_sim.bridge.height = vp.render_extent.y;
-}
-
-void Client::ApplyRuntimeCliOverrides() {
-    const auto& options = m_sim.options;
-    Str ignored_reply{};
-    if (options.precision == "modern") {
-        (void)m_sim.host.ExecDevCommand("precision modern", ignored_reply);
-    }
-    if (!options.difficulty.empty()) {
-        (void)m_sim.host.ExecDevCommand("difficulty " + options.difficulty, ignored_reply);
-    }
-    if (options.dragon_tier >= 0) {
-        (void)m_sim.host.ExecDevCommand("dragon_tier " + std::to_string(options.dragon_tier), ignored_reply);
-    }
-    if (options.party_limit >= 0) {
-        (void)m_sim.host.ExecDevCommand("party_limit " + std::to_string(options.party_limit), ignored_reply);
-    }
-    if (options.encounter_rate >= 0) {
-        (void)m_sim.host.ExecDevCommand("encounter_rate " + std::to_string(options.encounter_rate), ignored_reply);
-    }
-    if (options.exp_mult >= 0) {
-        (void)m_sim.host.ExecDevCommand("exp_mult " + std::to_string(options.exp_mult), ignored_reply);
-    }
-    if (options.currency_mult >= 0) {
-        (void)m_sim.host.ExecDevCommand("currency_mult " + std::to_string(options.currency_mult), ignored_reply);
-    }
-    if (options.auto_battle) {
-        (void)m_sim.host.ExecDevCommand("auto_battle on", ignored_reply);
-    }
-    if (options.no_autosave) {
-        (void)m_sim.host.ExecDevCommand("autosave off", ignored_reply);
-    }
-    if (!options.vanilla && (options.diorama || options.preset == "diorama")) {
-        (void)m_sim.host.ExecDevCommand("diorama on", ignored_reply);
-    }
-    if (options.reduced_motion) {
-        (void)m_sim.host.ExecDevCommand("reduced_motion on", ignored_reply);
-    }
-    if (options.flash_reduction) {
-        (void)m_sim.host.ExecDevCommand("flash_reduction on", ignored_reply);
-    }
-    if (options.vanilla) {
-        (void)m_sim.host.ExecDevCommand("vanilla on", ignored_reply);
-    }
 }
 
 void Client::OpenTelemetry() {
@@ -542,25 +370,6 @@ void Client::CloseTelemetry() {
     m_session.telemetry.reset();
 }
 
-[[nodiscard]] platform::VSyncMode ParseVSyncMode(StrView mode) noexcept {
-    if (mode == "off") return platform::VSyncMode::Off;
-    if (mode == "on") return platform::VSyncMode::On;
-    return platform::VSyncMode::Adaptive;
-}
-
-[[nodiscard]] Hd2dPresetId ResolvePostPresetId(const Options& options,
-                                               const rhi::DeviceCapabilities& gpu_caps) noexcept {
-    if (options.vanilla) return Hd2dPresetId::ClassicCrisp;
-    if (options.preset == "classic") return Hd2dPresetId::ClassicCrisp;
-    if (options.preset == "balanced") return Hd2dPresetId::Hd2dBalanced;
-    if (options.preset == "hd2d") return Hd2dPresetId::Hd2dCinematic;
-    if (options.preset == "diorama") return Hd2dPresetId::Diorama;
-    if (options.preset == "handheld") return Hd2dPresetId::HandheldLowPower;
-    if (options.diorama) return Hd2dPresetId::Diorama;
-    return (gpu_caps.is_constrained_backend || gpu_caps.is_software_rasterizer) ? Hd2dPresetId::HandheldLowPower
-                                                                                : Hd2dPresetId::Hd2dBalanced;
-}
-
 void Client::Open() {
     const auto& options = m_sim.options;
     auto& bridge = m_sim.bridge;
@@ -572,7 +381,7 @@ void Client::Open() {
     if (!options.pcm_out.empty() && !options.offscreen)
         throw std::invalid_argument("stream capture requires an offscreen game module");
     OpenRuntimeModule();
-    ApplyRuntimeCliOverrides();
+    sim::ApplyRuntimeCliOverrides(m_sim.host, options, options.preset);
     if (!m_present.window.Initialize(
             {DEFAULT_WINDOW_TITLE, m_session.window_size.x, m_session.window_size.y, false, options.fullscreen}))
         throw std::runtime_error("window creation failed");
@@ -589,38 +398,7 @@ void Client::Open() {
     bridge.track_retired_meshes = true;
     SyncViewportForFrame();
     const rhi::DeviceCapabilities gpu_caps = m_present.renderer.Caps();
-    {
-        core::RuntimeCapabilities rt_caps{};
-        rt_caps.cpu = core::ProbeCpuCapabilities();
-        if (rt_caps.cpu.system_ram_mb == 0u) rt_caps.cpu.system_ram_mb = client::QuerySystemRamMb();
-        rt_caps.gpu.driver_name = Str{m_present.renderer.DriverName()};
-        rt_caps.gpu.api_major = gpu_caps.api_major;
-        rt_caps.gpu.api_minor = gpu_caps.api_minor;
-        rt_caps.gpu.supports_spirv =
-            (gpu_caps.supported_shader_formats & rhi::DeviceCapabilities::kShaderFormatSpirv) != 0u;
-        rt_caps.gpu.supports_dxil =
-            (gpu_caps.supported_shader_formats & rhi::DeviceCapabilities::kShaderFormatDxil) != 0u;
-        rt_caps.gpu.supports_msl =
-            (gpu_caps.supported_shader_formats & rhi::DeviceCapabilities::kShaderFormatMsl) != 0u;
-        rt_caps.gpu.supports_hdr_float = rhi::HasHdrTargetSupport(gpu_caps);
-        rt_caps.gpu.supports_depth_d32 = gpu_caps.supports_depth_mrt;
-        rt_caps.gpu.supports_r8_textures = gpu_caps.supports_r8_textures;
-        rt_caps.gpu.supports_msaa_4x = gpu_caps.supports_msaa_4x;
-        rt_caps.gpu.supports_anisotropy = gpu_caps.supports_anisotropy;
-        rt_caps.gpu.supports_compute = gpu_caps.supports_compute;
-        rt_caps.gpu.is_constrained = gpu_caps.is_constrained_backend;
-        if (gpu_caps.is_software_rasterizer) {
-            rt_caps.gpu.acceleration = core::GpuAcceleration::Software;
-        } else if (gpu_caps.is_constrained_backend || gpu_caps.is_handheld_apu || gpu_caps.is_low_power_igpu) {
-            rt_caps.gpu.acceleration = core::GpuAcceleration::Integrated;
-        } else {
-            rt_caps.gpu.acceleration = core::GpuAcceleration::Hardware;
-        }
-#if defined(ENGINE_HAS_AV1)
-        rt_caps.has_av1_decoder = true;
-#endif
-        ENGINE_LOG_CH_INFO(core::LogChannel::Engine, rt_caps.FormatSummary());
-    }
+    LogRuntimeCapabilities(m_present.renderer, gpu_caps);
     const Hd2dPresetId post_preset = ResolvePostPresetId(options, gpu_caps);
     Hd2dPostConfig post_cfg = MakeHd2dPostPreset(post_preset);
     post_cfg.diorama_details = !options.vanilla && (post_cfg.diorama_details || options.diorama);
@@ -629,131 +407,6 @@ void Client::Open() {
     m_services.post_config = ResolveEffectivePostConfig(post_cfg, gpu_caps);
     OpenOverlay();
     OpenStreamAndMedia();
-}
-
-void Client::OpenOverlay() {
-    const auto& options = m_sim.options;
-    if ((options.ui_backend != "document" && options.ui_document.empty()) || !OverlayHost::IsAvailable()) return;
-    m_present.overlay_host = CreateOverlayHost();
-    if (!m_present.overlay_host) return;
-    m_present.overlay_host->SetFileLoader(OverlayFileLoader{.ctx = &m_core.vfs, .read = &ReadVfsTextForOverlay});
-    if (!m_present.overlay_host->Initialize(static_cast<i32>(m_session.window_size.x),
-                                            static_cast<i32>(m_session.window_size.y), "client_hud")) {
-        m_present.overlay_host.reset();
-        return;
-    }
-    (void)m_present.overlay_host->LoadDefaultSystemFonts(options.font);
-    m_present.overlay_viewport = m_session.window_size;
-    if (!options.ui_document.empty()) {
-        if (m_present.overlay_host->LoadDocument(options.ui_document)) return;
-        Str markup;
-        std::ifstream doc_file(PathFromUtf8(options.ui_document), std::ios::binary);
-        if (doc_file.good()) {
-            markup.assign((std::istreambuf_iterator<char>(doc_file)), std::istreambuf_iterator<char>());
-        } else if (auto vfs_text = io::ReadText(m_core.vfs.Snapshot(), options.ui_document, kMaxOverlayDocBytes)) {
-            markup = std::move(*vfs_text);
-        }
-        if (!markup.empty()) (void)m_present.overlay_host->LoadDocumentFromMemory(markup);
-        return;
-    }
-    (void)m_present.overlay_host->LoadDefaultDocument();
-}
-
-void Client::OpenGame() {
-    const auto& options = m_sim.options;
-    auto& bridge = m_sim.bridge;
-    if (options.disc.empty()) throw std::runtime_error("game disc is required");
-    Str resolved_adapter = platform::os::ResolveModulePath(options.adapter);
-    if (resolved_adapter.empty()) resolved_adapter = options.adapter;
-    auto adapter_lib = std::make_shared<platform::os::DynLib>();
-    if (!adapter_lib->Open(resolved_adapter)) {
-        throw std::runtime_error("cannot open content adapter " + options.adapter);
-    }
-    ValidateAdapterCompatToken(*adapter_lib);
-    using LoadContentC11 =
-        bool (*)(cstr, const cstr*, usize, u64*, const void**, void**, void (**)(void*), char*, usize);
-    const auto load_c11 = reinterpret_cast<LoadContentC11>(adapter_lib->Symbol("engine_adapter_load_content"));
-    if (!load_c11) throw std::runtime_error("content adapter does not export engine_adapter_load_content");
-    std::vector<cstr> mod_ptrs;
-    if (!options.vanilla) {
-        mod_ptrs.reserve(options.mods.size());
-        for (const auto& m : options.mods) mod_ptrs.push_back(m.c_str());
-    }
-    u64 schema = 0u;
-    const void* raw_data = nullptr;
-    void* raw_handle = nullptr;
-    void (*release_fn)(void*) = nullptr;
-    constexpr usize kErrorBufBytes = 512u;
-    char err_buf[kErrorBufBytes]{};
-    if (!load_c11(options.disc.c_str(), mod_ptrs.empty() ? nullptr : mod_ptrs.data(), mod_ptrs.size(), &schema,
-                  &raw_data, &raw_handle, &release_fn, err_buf, sizeof(err_buf))) {
-        throw std::runtime_error("cannot load disc content: " + Str{err_buf});
-    }
-    if (raw_data == nullptr || raw_handle == nullptr || release_fn == nullptr || schema == 0u) {
-        if (release_fn != nullptr && raw_handle != nullptr) release_fn(raw_handle);
-        throw std::runtime_error("content adapter returned incomplete GameContent payload or schema");
-    }
-    try {
-        ValidateAdapterContentSchema(*adapter_lib, schema);
-    } catch (...) {
-        release_fn(raw_handle);
-        throw;
-    }
-    bridge.content.schema = schema;
-    // Pin the importer DSO alive through the final area callback and library-owned release.
-    bridge.content.data = std::shared_ptr<const void>(
-        raw_data, [adapter_pin = adapter_lib, raw_handle, release_fn](const void*) noexcept {
-            release_fn(raw_handle);
-            (void)adapter_pin;
-        });
-    m_adapter = std::move(adapter_lib);
-    const bool shadow_copy = options.dev_mode || (bridge.perf.mod_live_reload && !bridge.perf.vanilla_mode);
-    if (!m_sim.host.LoadDynamic(options.game, nullptr, shadow_copy))
-        throw std::runtime_error("cannot start game: " + bridge.frame.status_banner);
-}
-
-void Client::Report(StrView reason) const {
-    const auto& options = m_sim.options;
-    const auto& bridge = m_sim.bridge;
-    core::CrashReportInput data;
-    data.app_name = PathToUtf8(PathFromUtf8(options.game).stem());
-    data.reason = reason;
-    data.summary_title = bridge.frame.active_mode;
-    data.raw_log = bridge.frame.status_banner;
-    data.private_roots = {options.profile};
-    const auto result = core::CreateCrashBundle(PathToUtf8(PathFromUtf8(options.profile) / "reports"), data);
-    if (!result) throw std::runtime_error(result.error());
-    std::cerr << "Diagnostic bundle " << result->share_zip_path << '\n';
-}
-
-void Client::Screenshot() const try {
-    const auto& options = m_sim.options;
-    const auto& bridge = m_sim.bridge;
-    const auto folder = PathFromUtf8(options.profile) / "screenshots";
-    fs::create_directories(folder);
-    const auto now = std::chrono::system_clock::now().time_since_epoch();
-    const auto stamp = std::chrono::duration_cast<std::chrono::microseconds>(now).count();
-    const auto path = PathToUtf8(folder / (std::to_string(stamp) + ".png"));
-    // Keep the native image free of borders and host overlays. Vector scenes
-    // use the offscreen pipeline so swapchain format never affects readback.
-    const auto& frame = bridge.frame;
-    if (frame.images.size() == 1 && frame.triangles.empty() && frame.quads.empty()) {
-        const auto& image = frame.images.front();
-        const auto bytes = image.view.empty() ? ByteSpan{image.rgba} : image.view;
-        std::vector<byte> pixels(bytes.begin(), bytes.end());
-        if (!SavePngRgba8(path.c_str(), image.width, image.height, pixels))
-            throw std::runtime_error("native PNG write failed");
-    } else {
-        Renderer capture;
-        if (!capture.Open(nullptr, options.font.empty() ? nullptr : options.font.c_str(), options.filter))
-            throw std::runtime_error("scene PNG write failed");
-        capture.SetDisplayConfig(options.display);
-        if (!capture.Draw(frame, m_session.window_size.x, m_session.window_size.y, path.c_str(), &bridge))
-            throw std::runtime_error("scene PNG write failed");
-    }
-    std::cerr << "Screenshot saved to " << path << '\n';
-} catch (const std::exception& e) {
-    std::cerr << "Screenshot failed: " << e.what() << '\n';
 }
 
 void Client::PrintFrame() const {

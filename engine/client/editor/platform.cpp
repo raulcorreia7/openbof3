@@ -108,11 +108,11 @@ void HeadlessPlatform::Shutdown() {
     m_host.Shutdown();
 }
 
-SDLWindowPlatform::~SDLWindowPlatform() {
+ClientWindow::~ClientWindow() {
     Shutdown();
 }
 
-bool SDLWindowPlatform::Initialize(const WindowDesc& desc) {
+bool ClientWindow::Initialize(const WindowDesc& desc) {
     if (!m_host.Initialize(desc)) return false;
     SyncDisplayMetrics();
     m_input_mask = InputKeyNone;
@@ -128,39 +128,39 @@ bool SDLWindowPlatform::Initialize(const WindowDesc& desc) {
     return true;
 }
 
-void SDLWindowPlatform::WaitEventTimeoutMs(i32 timeout_ms) {
+void ClientWindow::WaitEventTimeoutMs(i32 timeout_ms) {
     m_host.WaitEventTimeoutMs(timeout_ms);
     SyncStateFromHost(0.0);
 }
 
-void SDLWindowPlatform::PollEvents() {
+void ClientWindow::PollEvents() {
     PollEvents(0.0);
 }
 
-void SDLWindowPlatform::PollEvents(f64 dt_sec) {
+void ClientWindow::PollEvents(f64 dt_sec) {
     m_host.PollEvents();
     SyncStateFromHost(dt_sec);
 }
 
-Str SDLWindowPlatform::TakeTextInput() {
+Str ClientWindow::TakeTextInput() {
     return m_host.TakeTextInput();
 }
 
-std::vector<u32> SDLWindowPlatform::DrainPressedScancodes() {
+std::vector<u32> ClientWindow::DrainPressedScancodes() {
     return m_host.DrainPressedScancodes();
 }
 
-void SDLWindowPlatform::Rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept {
+void ClientWindow::Rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept {
     m_host.Rumble(low_frequency, high_frequency, duration_ms);
 }
 
-bool SDLWindowPlatform::ConsumeEditorTogglePressed() noexcept {
+bool ClientWindow::ConsumeEditorTogglePressed() noexcept {
     const bool pressed = m_editor_toggle_pressed;
     m_editor_toggle_pressed = false;
     return pressed;
 }
 
-void SDLWindowPlatform::Shutdown() {
+void ClientWindow::Shutdown() {
     m_host.Shutdown();
     m_input_mask = InputKeyNone;
     m_pressed_mask = InputKeyNone;
@@ -174,12 +174,12 @@ void SDLWindowPlatform::Shutdown() {
     m_editor_toggle_pressed = false;
 }
 
-void SDLWindowPlatform::SyncDisplayMetrics() noexcept {
+void ClientWindow::SyncDisplayMetrics() noexcept {
     m_display_input = DisplayInputFromMetrics(m_host.CurrentDisplayMetrics());
     m_display_layout = DetectWidescreenLayout(m_display_input);
 }
 
-void SDLWindowPlatform::SyncStateFromHost(f64 dt_sec) noexcept {
+void ClientWindow::SyncStateFromHost(f64 dt_sec) noexcept {
     SyncDisplayMetrics();
     if (!m_host.HasFocus()) {
         m_input_mask = InputKeyNone;

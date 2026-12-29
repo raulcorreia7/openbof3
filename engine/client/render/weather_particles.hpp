@@ -253,11 +253,6 @@ private:
     void PushParticle(const ParticleInit& init) noexcept;
     void RemoveAt(usize idx) noexcept;
     void SpawnAmbient(const WeatherConfig& cfg) noexcept;
-    void SpawnRain(const WeatherConfig& cfg, ParticleLayer layer, Vec3 tint) noexcept;
-    void SpawnSnow(const WeatherConfig& cfg, ParticleLayer layer, Vec3 tint) noexcept;
-    void SpawnSand(const WeatherConfig& cfg, ParticleLayer layer, Vec3 tint) noexcept;
-    void SpawnGlow(const WeatherConfig& cfg, ParticleLayer layer, Vec3 tint) noexcept;
-    void SpawnLeaf(const WeatherConfig& cfg, ParticleLayer layer, Vec3 tint) noexcept;
     void StepSpawner(const WeatherConfig& cfg, f32 dt) noexcept;
     [[nodiscard]] bool StepOne(usize idx, f32 dt, f32 cam_dx_norm, f32 cam_dy_norm) noexcept;
     [[nodiscard]] f32 EffectiveAlpha(usize idx) const noexcept;

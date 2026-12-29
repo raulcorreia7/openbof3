@@ -1,0 +1,369 @@
+#include <engine/core/strings.hpp>
+
+#include "editor_session_internal.hpp"
+
+#include <algorithm>
+
+using namespace editor_ffi;
+
+extern "C" {
+
+core::u32 engine_editor_abi_version(void) {
+    return ENGINE_EDITOR_ABI_VERSION;
+}
+
+const char* engine_editor_last_error(const engine_editor_session_t* session) {
+    if (session == nullptr) return "";
+    if (std::this_thread::get_id() != session->owner_thread) return kWrongThreadError;
+    return session->last_error.c_str();
+}
+
+engine_editor_status_t engine_editor_attach(void* game_host_ptr, engine_editor_session_t** out_session) {
+    if (out_session != nullptr) *out_session = nullptr;
+    if (game_host_ptr == nullptr || out_session == nullptr) return ENGINE_EDITOR_INVALID_ARGUMENT;
+    return GuardedCall(nullptr, [&]() -> engine_editor_status_t {
+        auto session = std::make_unique<engine_editor_session>();
+        session->owner_thread = std::this_thread::get_id();
+        session->is_standalone = false;
+        session->host = static_cast<sim::GameHost*>(game_host_ptr);
+        session->luau = std::make_unique<sim::LuauHost>(session->host->Runtime());
+        session->luau->Prototypes().Freeze();
+        session->rewind = sim::RewindBuffer(sim::RewindConfig{.capacity = kDefaultRewindCapacity});
+
+        auto stack = BuildVfsStack({}, {});
+        if (!stack) return ENGINE_EDITOR_INTERNAL_ERROR;
+        StoreVfsState(*session, std::move(*stack));
+        InstallVfsBridge(*session);
+        if (session->host->IsLoaded()) {
+            (void)session->rewind.Push(0u, *session->host);
+        }
+        *out_session = session.release();
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_create_standalone(const engine_editor_config_t* cfg,
+                                                       engine_editor_session_t** out_session) {
+    if (out_session != nullptr) *out_session = nullptr;
+    if (cfg == nullptr || out_session == nullptr) return ENGINE_EDITOR_INVALID_ARGUMENT;
+    if (cfg->abi_version != ENGINE_EDITOR_ABI_VERSION || cfg->struct_size < sizeof(engine_editor_config_t)) {
+        return ENGINE_EDITOR_ABI_MISMATCH;
+    }
+    return GuardedCall(nullptr, [&]() -> engine_editor_status_t {
+        auto session = std::make_unique<engine_editor_session>();
+        session->owner_thread = std::this_thread::get_id();
+        session->is_standalone = true;
+        const auto st = SetupStandaloneRuntime(*session, *cfg);
+        if (st != ENGINE_EDITOR_OK) {
+            UninstallVfsBridge(*session);
+            return st;
+        }
+        *out_session = session.release();
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_detach(engine_editor_session_t* session) {
+    return SessionCall(
+        session,
+        [&]() -> engine_editor_status_t {
+            if (!session->is_standalone && !session->detached) {
+                UninstallVfsBridge(*session);
+                session->luau.reset();
+                session->host = nullptr;
+                session->detached = true;
+            }
+            ClearError(session);
+            return ENGINE_EDITOR_OK;
+        },
+        false);
+}
+
+void engine_editor_destroy(engine_editor_session_t* session) {
+    if (session == nullptr) return;
+    try {
+        UninstallVfsBridge(*session);
+        if (session->is_standalone && session->owned.host) {
+            session->owned.host->Unload();
+        }
+        session->luau.reset();
+        session->host = nullptr;
+        delete session;
+    } catch (...) {
+        delete session;
+    }
+}
+
+void* engine_editor_host_handle(const engine_editor_session_t* session) {
+    if (session == nullptr || std::this_thread::get_id() != session->owner_thread || session->detached) {
+        return nullptr;
+    }
+    return session->host;
+}
+
+engine_editor_status_t engine_editor_set_play_state(engine_editor_session_t* session,
+                                                    engine_editor_play_state_t state) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (state != ENGINE_EDITOR_PLAY_STOPPED && state != ENGINE_EDITOR_PLAY_PAUSED &&
+            state != ENGINE_EDITOR_PLAY_RUNNING) {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid play state");
+        }
+        session->play_state = state;
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_step_ticks(engine_editor_session_t* session, core::u32 tick_count) {
+    return SessionCall(session, [&]() { return StepSessionTicks(*session, tick_count); });
+}
+
+engine_editor_status_t engine_editor_rewind_to_tick(engine_editor_session_t* session, core::u64 target_tick,
+                                                    core::u64* out_restored_tick) {
+    return SessionCall(session, [&]() { return RewindSessionToTick(*session, target_tick, out_restored_tick); });
+}
+
+engine_editor_status_t engine_editor_step_back(engine_editor_session_t* session, core::u64* out_restored_tick) {
+    return SessionCall(session, [&]() { return StepSessionBack(*session, out_restored_tick); });
+}
+
+engine_editor_status_t engine_editor_get_timeline(const engine_editor_session_t* session,
+                                                  engine_editor_timeline_t* out_timeline) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (out_timeline == nullptr) return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "null timeline");
+        if (out_timeline->struct_size < sizeof(engine_editor_timeline_t)) {
+            return SetError(session, ENGINE_EDITOR_ABI_MISMATCH, "timeline struct_size too small");
+        }
+        return FillTimeline(*session, *out_timeline);
+    });
+}
+
+engine_editor_status_t engine_editor_list_prototypes_json(const engine_editor_session_t* session, char* out_json,
+                                                          core::usize json_cap, core::usize* out_written) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        const Str json = SerializePrototypesJson(session->luau->Prototypes());
+        return WriteUtf8Buffer(session, json, out_json, json_cap, out_written);
+    });
+}
+
+engine_editor_status_t engine_editor_stage_patch_prototype_json(engine_editor_session_t* session, const char* category,
+                                                                const char* id, const char* patch_json) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (category == nullptr || category[0] == '\0' || id == nullptr || id[0] == '\0' || patch_json == nullptr) {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid prototype patch arguments");
+        }
+        auto parsed = ParsePatchJson(category, id, patch_json);
+        if (!parsed) {
+            return SetError(session, ENGINE_EDITOR_PARSE_ERROR, parsed.error());
+        }
+        session->staged_patches.push_back(StagedPatch{Str{category}, Str{id}, std::move(*parsed)});
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_commit_prototypes(engine_editor_session_t* session) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        sim::PrototypeDb rebuilt = RebuildPrototypeDb(session->luau->Prototypes(), session->staged_patches);
+        session->luau->Prototypes() = std::move(rebuilt);
+        session->staged_patches.clear();
+        session->rewind.Clear();
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_export_prototypes_toml(const engine_editor_session_t* session, char* out_toml,
+                                                            core::usize toml_cap, core::usize* out_written) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        const Str toml = ExportPrototypesToml(session->luau->Prototypes());
+        return WriteUtf8Buffer(session, toml, out_toml, toml_cap, out_written);
+    });
+}
+
+engine_editor_status_t engine_editor_vfs_list_json(const engine_editor_session_t* session, const char* directory,
+                                                   char* out_json, core::usize json_cap, core::usize* out_written) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        const StrView dir = directory != nullptr ? StrView{directory} : StrView{};
+        return ListVfsJson(*session, dir, out_json, json_cap, out_written);
+    });
+}
+
+engine_editor_status_t engine_editor_vfs_read(const engine_editor_session_t* session, const char* path,
+                                              core::u8* out_bytes, core::usize bytes_cap, core::usize* out_written) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (path == nullptr || path[0] == '\0') {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "empty VFS path");
+        }
+        std::vector<byte> data;
+        const auto rd = ReadVfsAll(*session, path, data);
+        if (rd != ENGINE_EDITOR_OK) {
+            return SetError(session, rd, "failed to read VFS path");
+        }
+        return WriteBytesBuffer(session, data, out_bytes, bytes_cap, out_written);
+    });
+}
+
+engine_editor_status_t engine_editor_vfs_put_override(engine_editor_session_t* session, const char* path,
+                                                      const core::u8* bytes, core::usize byte_count) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (path == nullptr || path[0] == '\0' || (byte_count > 0u && bytes == nullptr)) {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid VFS override arguments");
+        }
+        return MutateVfsOverride(*session, path, bytes, byte_count, false);
+    });
+}
+
+engine_editor_status_t engine_editor_vfs_clear_override(engine_editor_session_t* session, const char* path) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (path != nullptr && path[0] == '\0') {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "empty override path");
+        }
+        const StrView view = path != nullptr ? StrView{path} : StrView{};
+        return MutateVfsOverride(*session, view, nullptr, 0u, true);
+    });
+}
+
+engine_editor_status_t engine_editor_export_override_pack(const engine_editor_session_t* session, const char* pack_id,
+                                                          const char* pack_name, const char* pack_version,
+                                                          const char* out_zip_path) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (pack_id == nullptr || pack_id[0] == '\0' || pack_version == nullptr || pack_version[0] == '\0' ||
+            out_zip_path == nullptr || out_zip_path[0] == '\0') {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid override pack export arguments");
+        }
+        const StrView id_view{pack_id};
+        const bool valid_id = std::ranges::all_of(id_view, [](char ch) noexcept {
+            return core::IsAsciiAlpha(ch) || core::IsAsciiDigit(ch) || ch == '_' || ch == '-' || ch == '.';
+        });
+        if (!valid_id) {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid pack_id characters");
+        }
+        const StrView name_view = pack_name != nullptr ? StrView{pack_name} : StrView{};
+        return ExportOverridesZip(*session, id_view, name_view, pack_version, out_zip_path);
+    });
+}
+
+engine_editor_status_t engine_editor_get_camera(const engine_editor_session_t* session,
+                                                engine_editor_camera_t* out_camera) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (out_camera == nullptr) return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "null camera");
+        if (out_camera->struct_size < sizeof(engine_editor_camera_t)) {
+            return SetError(session, ENGINE_EDITOR_ABI_MISMATCH, "camera struct_size too small");
+        }
+        return FillCamera(*session, *out_camera);
+    });
+}
+
+engine_editor_status_t engine_editor_set_camera_override(engine_editor_session_t* session,
+                                                         const engine_editor_camera_t* camera) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (camera == nullptr) return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "null camera");
+        if (camera->struct_size < sizeof(engine_editor_camera_t)) {
+            return SetError(session, ENGINE_EDITOR_ABI_MISMATCH, "camera struct_size too small");
+        }
+        return ApplyCameraOverrideRequest(*session, *camera);
+    });
+}
+
+engine_editor_status_t engine_editor_query_domain_json(const engine_editor_session_t* session, const char* domain_name,
+                                                       char* out_json, core::usize json_cap, core::usize* out_written) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (domain_name == nullptr || domain_name[0] == '\0') {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "empty domain name");
+        }
+        Str json;
+        if (!session->host->QueryDomainJson(domain_name, json)) {
+            return SetError(session, ENGINE_EDITOR_NOT_FOUND, "domain query failed or unsupported");
+        }
+        return WriteUtf8Buffer(session, json, out_json, json_cap, out_written);
+    });
+}
+
+engine_editor_status_t engine_editor_exec_command(engine_editor_session_t* session, const char* command_line,
+                                                  char* out_reply, core::usize reply_cap, core::usize* out_written) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (command_line == nullptr || command_line[0] == '\0' || out_written == nullptr ||
+            (out_reply == nullptr && reply_cap > 0u)) {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid exec_command arguments");
+        }
+        const StrView cmd{command_line};
+        if (session->has_pending_reply && session->pending_reply_cmd == cmd) {
+            const auto res = WriteUtf8Buffer(session, session->pending_reply, out_reply, reply_cap, out_written);
+            if (res == ENGINE_EDITOR_OK && out_reply != nullptr) {
+                session->has_pending_reply = false;
+                session->pending_reply_cmd.clear();
+                session->pending_reply.clear();
+            }
+            return res;
+        }
+        session->has_pending_reply = false;
+        session->pending_reply_cmd.clear();
+        session->pending_reply.clear();
+
+        Str reply;
+        if (!session->host->ExecDevCommand(cmd, reply)) {
+            return SetError(session, ENGINE_EDITOR_NOT_FOUND, "dev command failed or unsupported");
+        }
+        const auto res = WriteUtf8Buffer(session, reply, out_reply, reply_cap, out_written);
+        if (res == ENGINE_EDITOR_BUFFER_TOO_SMALL || (res == ENGINE_EDITOR_OK && out_reply == nullptr)) {
+            session->pending_reply_cmd.assign(cmd);
+            session->pending_reply = std::move(reply);
+            session->has_pending_reply = true;
+        }
+        return res;
+    });
+}
+
+engine_editor_status_t engine_editor_luau_eval(engine_editor_session_t* session, const char* mod_id,
+                                               const char* chunk_name, const char* source) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (mod_id == nullptr || mod_id[0] == '\0' || chunk_name == nullptr || chunk_name[0] == '\0' ||
+            source == nullptr) {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid luau_eval arguments");
+        }
+        if (auto res = session->luau->EvalModChunk(mod_id, chunk_name, source); !res) {
+            return SetError(session, ENGINE_EDITOR_SCRIPT_ERROR, res.error().message);
+        }
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_luau_reload_mod(engine_editor_session_t* session, const char* mod_id,
+                                                     const char* source) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (mod_id == nullptr || mod_id[0] == '\0' || source == nullptr) {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid luau_reload_mod arguments");
+        }
+        if (auto res = session->luau->ReloadMod(mod_id, source); !res) {
+            return SetError(session, ENGINE_EDITOR_SCRIPT_ERROR, res.error().message);
+        }
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_luau_take_rule_error(engine_editor_session_t* session, char* out_error,
+                                                          core::usize error_cap, core::usize* out_written) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (out_written == nullptr || (out_error == nullptr && error_cap > 0u)) {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid rule error buffer arguments");
+        }
+        if (!session->pending_rule_error.has_value()) {
+            if (auto err = session->luau->TakeRuleError(); err.has_value()) {
+                session->pending_rule_error = std::move(err->message);
+            } else {
+                *out_written = 0u;
+                return SetError(session, ENGINE_EDITOR_NOT_FOUND, "no pending rule error");
+            }
+        }
+        const auto res = WriteUtf8Buffer(session, *session->pending_rule_error, out_error, error_cap, out_written);
+        if (res == ENGINE_EDITOR_OK && out_error != nullptr) {
+            session->pending_rule_error.reset();
+        }
+        return res;
+    });
+}
+
+} // extern "C"

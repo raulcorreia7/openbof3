@@ -118,4 +118,27 @@ struct Media::Playlist {
     std::atomic<f32> music_gain{1.0f};
 };
 
+struct Media::VideoStreams {
+    struct Entry {
+        std::unique_ptr<core::IMovieSource> decoder;
+        std::vector<core::byte> rgba;
+        f64 pts_seconds = 0.0;
+    };
+
+    const io::AsyncVFS* vfs = nullptr;
+    u64 next_handle = 1u;
+    ankerl::unordered_dense::map<u64, Entry> active;
+
+    static u64 CbOpen(void* ctx, contract::StrView path) noexcept;
+    static bool CbReadFrame(void* ctx, u64 handle, contract::VideoFrame* out_frame) noexcept;
+    static void CbClose(void* ctx, u64 handle) noexcept;
+};
+
+struct Media::Impl {
+    Playlist playlist{};
+    VideoStreams video_streams{};
+};
+
+void LoadVfsAudioClips(const io::AsyncVFS& vfs, u32 sample_rate, std::vector<AudioClip>& clips);
+
 } // namespace client

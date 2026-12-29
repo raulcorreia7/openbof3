@@ -3,11 +3,12 @@
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/memory/small_vector.hpp>
 #include <engine/sim/identity.hpp>
+#include <engine/sim/luau_host.hpp>
 #include <engine/sim/luau_sandbox.hpp>
+#include <engine/sim/mod_profile.hpp>
 #include <engine/sim/runtime.hpp>
 
-#include "luau_reload.hpp"
-
+#include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <atomic>
 #include <deque>
@@ -20,6 +21,33 @@
 #include <vector>
 
 namespace sim {
+
+// Control scripts stage events and system edits transactionally; only a successful load commits.
+class LuauReload {
+public:
+    explicit LuauReload(SimRuntime& runtime) : m_runtime(runtime) {}
+
+    void Commit();
+    void ExcludeSystem(StrID id);
+    [[nodiscard]] bool HasSystem(StrID id) const;
+    [[nodiscard]] bool RegisterSystem(StrID id);
+    const ModSaveStore* restored{};
+    ModSaveStore staged_saves{};
+
+    std::vector<LuauNamedEvent> events;
+    struct PendingStructuredEvent {
+        StrID name{};
+        std::vector<std::pair<Str, LuauScalar>> fields;
+        bool from_script = false;
+    };
+    std::vector<PendingStructuredEvent> structured_events;
+    std::vector<PendingStructuredEvent> hook_events;
+
+private:
+    SimRuntime& m_runtime;
+    std::vector<StrID> m_removed;
+    std::vector<StrID> m_added;
+};
 
 struct LuauStructuredEvent {
     StrID name{};
@@ -56,13 +84,9 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     ModGuiTree gui_tree{};
     u64 current_tick = 0u;
     bool nth_tick_system_registered = false;
-    // Luau validation errors can longjmp out of a C callback.
     std::vector<PrototypeRecord> pending_prototypes;
-    // First diagnostics from newly quarantined rules, consumed by LuauHost::take_rule_error().
     std::vector<LuauError> rule_errors;
 
-    // Active mod_id during chunk execution / callbacks. Non-owning: the caller or runtime
-    // owns the string for the duration of the call, and callbacks restore it on return.
     StrView current_mod_id;
 
     struct SavedSystem {
@@ -73,7 +97,6 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
         int fn_ref = LUA_NOREF;
     };
 
-    // One scheduler override layer per owner/system. Empty replacement inherits lower layers.
     struct SavedSystemOverride {
         StrID id{};
         SystemFn replacement;
@@ -110,7 +133,6 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
         int fn_ref = LUA_NOREF;
     };
 
-    // Shared by a live pipeline entry and SavedRule copies so reload rollback preserves quarantine.
     struct RuleState {
         Str mod_id;
         Str pipeline_name;
@@ -129,7 +151,6 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
         int fn_ref = LUA_NOREF;
     };
 
-    // Per-mod isolated environment registry refs and tracked C++ hooks for clean transactional hot-reload
     struct ModRuntime {
         int env_ref = LUA_NOREF;
         int storage_ref = LUA_NOREF;
@@ -153,7 +174,6 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
         std::vector<SavedPriorityOverride> priority_overrides;
         std::vector<SavedRule> registered_rules;
         std::vector<std::pair<StrID, int>> registered_events;
-        // Validation may longjmp through a Luau C function. Keep owned strings off its stack.
         LuauOption pending_option;
         std::vector<LuauOption> options;
         ankerl::unordered_dense::map<Str, int> option_callbacks;
@@ -245,7 +265,6 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     const LuauRuleContext* active_rule{};
     u64 next_system_order = 1;
     u64 save_revision = 0;
-    // Callbacks must not mutate dispatch containers (systems, events, rules) they may be running inside.
     u32 callback_dispatch_depth = 0;
     std::shared_ptr<std::atomic<bool>> alive_token = std::make_shared<std::atomic<bool>>(true);
 
@@ -307,7 +326,6 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     class Batch;
     Expected<void, LuauError> Activate(Span<const Script> scripts, const ControlActivation& activation,
                                        bool reload = false, Opt<AtomicStageState> atomic_state = std::nullopt);
-    // Lifecycle changes must reject before detaching refs or moving a runtime whose callbacks are live.
     [[nodiscard]] bool CallbacksLive() const noexcept;
 };
 
@@ -327,5 +345,58 @@ void RegisterLuauCallbacks(lua_State* state, LuauHost::Impl* host);
                                                                 const ModSettingValue& value);
 [[nodiscard]] Expected<ModSettingsStore, LuauError>
 BuildModSettingsFromPrototypes(const PrototypeDb& settings_db, const ModSettingValues& user_overrides);
+
+namespace internal {
+
+inline constexpr usize kLuauErrorBufBytes = 512u;
+inline constexpr u32 kStorageMagic = 0x4754534Cu; // "LSTG" little-endian
+using SaveKvEntries = ankerl::unordered_dense::map<Str, Str, ModKeyHash, std::equal_to<>>;
+
+// Copies error message into a stack buffer before luaL_error longjmps (no C++ destructors skipped on Str).
+[[noreturn]] inline void RaiseLuauError(lua_State* state, StrView message) {
+    char buf[kLuauErrorBufBytes];
+    const usize n = std::min(message.size(), sizeof(buf) - 1u);
+    if (n > 0u) message.copy(buf, n);
+    buf[n] = '\0';
+    luaL_error(state, "%s", buf);
+}
+
+void AppendLengthPrefixed(std::vector<core::byte>& out, core::StrView text);
+
+[[nodiscard]] bool ClassifyLuaTable(lua_State* l, int abs_idx, bool empty_is_array, bool check_null_keys, cstr context,
+                                    bool& is_array, int& array_len, Str& err_out);
+
+[[nodiscard]] LuauHost::Impl& RegistrationHost(lua_State* state, cstr api);
+[[nodiscard]] i32 CheckedPriority(lua_State* state, int index);
+void CallOne(LuauHost::Impl& host, StrView mod, int fn_ref, f64 value);
+void CallOneStructured(LuauHost::Impl& host, StrView mod, int fn_ref, Span<const std::pair<Str, LuauScalar>> fields);
+void PushLuauScalar(lua_State* state, const LuauScalar& value);
+void PushEventTable(lua_State* state, Span<const std::pair<Str, LuauScalar>> fields);
+void PushEventTableViews(lua_State* state, Span<const std::pair<StrView, LuauScalar>> fields);
+[[nodiscard]] int RegistrationResult(lua_State* state, bool ok, int ref = LUA_NOREF);
+
+[[nodiscard]] SystemFn MakeSystem(LuauHost::Impl& host, int ref);
+[[nodiscard]] bool ApplySystemOverride(LuauHost::Impl& host, LuauHost::Impl::ModRuntime& rt, StrID id, bool enabled,
+                                       int ref = LUA_NOREF);
+
+int LuauSafeRequire(lua_State* l);
+void RegisterLuauDataBridge(lua_State* l, LuauHost::Impl* host);
+void RegisterLuauGuiBridge(lua_State* l, LuauHost::Impl* host);
+void RegisterLuauCommands(lua_State* state, LuauHost::Impl* host);
+void RegisterLuauRules(lua_State* state, LuauHost::Impl* host);
+void RegisterLuauSystems(lua_State* state, LuauHost::Impl* host);
+
+[[nodiscard]] Str EncodeLegacyKv(const SaveKvEntries& entries);
+[[nodiscard]] bool DecodeLegacyKv(ByteSpan blob, SaveKvEntries& output);
+[[nodiscard]] bool EncodeVersionedStorage(lua_State* l, int storage_idx, const SaveKvEntries& kv,
+                                          std::vector<core::byte>& out, Str& err);
+[[nodiscard]] bool DecodeVersionedStorage(lua_State* l, ByteSpan blob, SaveKvEntries& out_kv, int storage_ref);
+[[nodiscard]] bool StorageDiffersFromKv(lua_State* l, int abs_idx, const SaveKvEntries& kv);
+void ClearLuaTable(lua_State* l, int abs_idx);
+void SetTableReadOnlyRecursive(lua_State* l, int abs_idx, bool readonly,
+                               ankerl::unordered_dense::set<const void*>& seen);
+[[nodiscard]] int PushActiveStorageTable(lua_State* l, const LuauHost::Impl::ModRuntime& rt);
+
+} // namespace internal
 
 } // namespace sim

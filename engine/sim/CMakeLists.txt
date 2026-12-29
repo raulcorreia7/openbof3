@@ -15,25 +15,33 @@ set(_engine_sim_sources
 	rewind.cpp
 	save_schema.cpp
 	save_schema_codec.cpp
+	module/host_vfs_bridge.cpp
 	module/mod_options.cpp
-	module/mod_options_validation.cpp
 	module/mod_profile.cpp
 	module/game_host.cpp
 	module/game_host_callbacks.cpp
 	module/game_host_loading.cpp
 	module/game_host_reload.cpp
 	module/game_host_play.cpp
-	module/game_host_services.cpp
+	module/services_render.cpp
+	module/services_audio.cpp
+	module/services_io_ui.cpp
 	script/luau_host.cpp
+	script/luau_host_trampoline.cpp
 	script/luau_sandbox.cpp
-	script/luau_prototypes.cpp
-	script/luau_mod_bridge.cpp
-	script/luau_callbacks.cpp
+	script/luau_prototype_tree.cpp
+	script/luau_mod_settings.cpp
+	script/luau_prototype_registry.cpp
+	script/luau_bridge_data.cpp
+	script/luau_bridge_gui.cpp
+	script/luau_bridge_runtime.cpp
+	script/luau_events.cpp
+	script/luau_commands.cpp
 	script/luau_rules.cpp
 	script/luau_systems.cpp
 	script/luau_activation.cpp
-	script/luau_saves.cpp
-	script/luau_reload.cpp
+	script/luau_save_codec.cpp
+	script/luau_save_lifecycle.cpp
 	script/luau_dts_emitter.cpp
 	physics/physics.cpp
 	physics/bodies.cpp
@@ -65,6 +73,7 @@ engine_library(engine_sim
 		mod_profile.hpp
 		game_host.hpp
 		host_bridge.hpp
+		module/host_vfs_bridge.hpp
 		late_input_latch.hpp
 		luau_host.hpp
 		luau_sandbox.hpp
@@ -87,18 +96,7 @@ if(TARGET box3d::box3d)
 	target_link_libraries(engine_sim PRIVATE box3d::box3d)
 	target_compile_definitions(engine_sim PRIVATE ENGINE_HAS_BOX3D=1)
 endif()
-if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
-	target_precompile_headers(engine_sim PRIVATE
-		"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<optional$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<span$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<string_view$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
-	)
-endif()
+engine_enable_pch(engine_sim)
 
 if(BUILD_TESTING)
 	engine_test(engine_sim_tests
@@ -115,18 +113,7 @@ if(BUILD_TESTING)
 			tests/module_hot_reload_test.cpp
 		LIBS engine::sim engine::platform_os
 	)
-	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
-		target_precompile_headers(engine_sim_tests PRIVATE
-			"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<optional$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<span$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<string_view$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
-		)
-	endif()
+	engine_enable_pch(engine_sim_tests)
 
 	# Strictly flat C ABI game modules: zero link dependency on libengine_sim or libengine_core.
 	engine_library(test_module_v1 TYPE SHARED SOURCES tests/test_module_v1.cpp PRIVATE_LIBS engine::game_abi engine::scalars)

@@ -158,13 +158,17 @@ bool DecodeInputFrame(core::ByteSpan encoded, CanonicalInputFrame& out) noexcept
     return true;
 }
 
-namespace {
+namespace internal {
 
 void AppendLengthPrefixed(std::vector<core::byte>& out, core::StrView text) {
     core::AppendLe(out, static_cast<core::u64>(text.size()));
     const auto raw = std::as_bytes(std::span{text.data(), text.size()});
     out.insert(out.end(), raw.begin(), raw.end());
 }
+
+} // namespace internal
+
+namespace {
 
 void AppendDigest(std::vector<core::byte>& out, const core::SHA256Digest& digest) {
     const auto raw = std::as_bytes(std::span{digest});
@@ -185,11 +189,11 @@ SimulationIdentity ComputeSimulationIdentity(core::Span<const PackIdentityEntry>
     payload.reserve(kDomainTag.size() + sizeof(core::u64) * 2u + (ordered_packs.size() * kPackRecordOverhead) +
                     (kFixedDigestCount * core::kSha256DigestSize));
 
-    AppendLengthPrefixed(payload, kDomainTag);
+    internal::AppendLengthPrefixed(payload, kDomainTag);
     core::AppendLe(payload, static_cast<core::u64>(ordered_packs.size()));
     for (core::usize i = 0u; i < ordered_packs.size(); ++i) {
         core::AppendLe(payload, static_cast<core::u64>(i));
-        AppendLengthPrefixed(payload, ordered_packs[i].id);
+        internal::AppendLengthPrefixed(payload, ordered_packs[i].id);
         AppendDigest(payload, ordered_packs[i].sha256);
     }
     AppendDigest(payload, startup_settings_digest);
