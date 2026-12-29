@@ -748,10 +748,13 @@ TEST_CASE("Field map patch and animation validate round-trips, descriptors, show
         for (u32 area = 0; area < kAreas; ++area) {
             char p[64];
             std::snprintf(p, sizeof(p), "bin/world%02u/area%03u.emi", std::min(area / 38u, 4u), area);
-            for (const auto& e : ParseEmi(*disc.ReadFile(p)).entries) {
+            const auto raw_area = disc.ReadFile(p);
+            const auto emi = ParseEmi(*raw_area);
+            for (const auto& e : emi.entries) {
                 if (e.file_type != 0 || e.ram_ptr != kUsaAddresses.area_script) continue;
                 CHECK(ValidFieldAnimation(e.payload, e.payload));
-                for (const auto& pt : ParseScript(e.payload).Sections())
+                const auto script = ParseScript(e.payload);
+                for (const auto& pt : script.Sections())
                     for (const auto& r : pt.records) {
                         ++recs;
                         if (r) steps += r->steps.size();

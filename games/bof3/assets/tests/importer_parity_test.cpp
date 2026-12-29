@@ -450,7 +450,8 @@ void CheckMediaOverlaysAndFirstWords(const char* source, DiscCueReader& disc) {
                 continue;
             }
             try {
-                for (const auto& entry : bof3::assets::formats::ParseEmi(*raw).entries) {
+                const auto emi = bof3::assets::formats::ParseEmi(*raw);
+                for (const auto& entry : emi.entries) {
                     if (entry.payload.size() < sizeof(u32)) continue;
                     if (core::ReadLe<u32>(std::span{entry.payload}, 0) != entry.first_word) {
                         failed.fetch_add(1u, std::memory_order_relaxed);
