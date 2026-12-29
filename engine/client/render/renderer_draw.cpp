@@ -4,6 +4,7 @@
 #include "renderer_impl.hpp"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -68,16 +69,14 @@ struct Hd2dCompositeUniforms {
 };
 
 template <typename T> [[nodiscard]] u64 HashPod(u64 seed, const T& value) noexcept {
-    constexpr u64 kPrime = 0x100000001b3ULL;
-    const u64 h = core::Fnv1a64(std::as_bytes(std::span{&value, 1u}));
-    return (seed ^ h) * kPrime;
+    const u64 h = ankerl::unordered_dense::detail::hash_bytes(&value, sizeof(T));
+    return seed ^ (h + 0x9E3779B97F4A7C15ULL + (seed << 6u) + (seed >> 2u));
 }
 
 template <typename T> [[nodiscard]] u64 HashSpanPod(u64 seed, Span<const T> values) noexcept {
     if (values.empty()) return seed;
-    constexpr u64 kPrime = 0x100000001b3ULL;
-    const u64 h = core::Fnv1a64(std::as_bytes(values));
-    return (seed ^ h) * kPrime;
+    const u64 h = ankerl::unordered_dense::detail::hash_bytes(values.data(), values.size() * sizeof(T));
+    return seed ^ (h + 0x9E3779B97F4A7C15ULL + (seed << 6u) + (seed >> 2u));
 }
 
 [[nodiscard]] bool HasMovingFx(const VisualFxSystem& fx, const WeatherParticlePool& pool) noexcept {
@@ -830,10 +829,10 @@ bool Renderer::Impl::RenderHdrCached(CommandListHandle cmd, TextureHandle target
         (void)device.Submit(cmd);
         return false;
     }
-    const u64 cache_key = ComputeWorldSceneCacheKey(rt_extent, clear, true, use_bloom);
     const bool moving_fx = HasMovingFx(visual_fx, weather_particles);
-    const bool can_reuse = scene_color_cache_valid && scene_color_cache_hdr && scene_color_cache_bloom == use_bloom &&
-                           scene_color_cache_key == cache_key && !moving_fx;
+    const u64 cache_key = moving_fx ? 0u : ComputeWorldSceneCacheKey(rt_extent, clear, true, use_bloom);
+    const bool can_reuse = !moving_fx && scene_color_cache_valid && scene_color_cache_hdr &&
+                           scene_color_cache_bloom == use_bloom && scene_color_cache_key == cache_key;
     bool ok = true;
     if (can_reuse) {
         ++scene_color_cache_hits;

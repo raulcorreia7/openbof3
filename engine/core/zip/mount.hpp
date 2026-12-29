@@ -1,9 +1,14 @@
 #pragma once
 
 #include <engine/core/types.hpp>
-#include <engine/core/vfs/vfs.hpp>
+#include <engine/core/vfs/error.hpp>
+
+#include <memory>
 
 namespace io {
+
+class ByteSource;
+class Mount;
 
 // Budgets apply before allocating the directory or opening an entry. Callers
 // importing larger packs can set their own policy independently of the format.

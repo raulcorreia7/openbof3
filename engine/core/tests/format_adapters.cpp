@@ -1,7 +1,10 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/format_adapters.hpp>
+#include <engine/core/jobs/jobs.hpp>
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/profile.hpp>
+#include <engine/core/vfs/async_vfs.hpp>
+#include <engine/core/vfs/source.hpp>
 
 #include <array>
 #include <cmath>

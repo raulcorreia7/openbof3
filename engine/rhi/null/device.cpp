@@ -71,35 +71,35 @@ usize Device::BindlessSlotCount() const noexcept {
     return m_impl->bindless_table.size();
 }
 
-bool Device::ClaimWindow(void* /*sdl_window*/) {
+bool Device::ClaimWindow(WindowHandle /*window*/) {
     return m_impl != nullptr;
 }
 
-void Device::ReleaseWindow(void* /*sdl_window*/) {
+void Device::ReleaseWindow(WindowHandle /*window*/) {
     (void)m_impl;
 }
 
-bool Device::SupportsSwapchainComposition(void* /*sdl_window*/, SwapchainComposition composition) const noexcept {
+bool Device::SupportsSwapchainComposition(WindowHandle /*window*/, SwapchainComposition composition) const noexcept {
     return m_impl != nullptr && composition == SwapchainComposition::SDR;
 }
 
-bool Device::ConfigureSwapchain(void* /*sdl_window*/, SwapchainComposition preferred, PresentMode present) {
+bool Device::ConfigureSwapchain(WindowHandle /*window*/, SwapchainComposition preferred, PresentMode present) {
     (void)preferred;
     (void)present;
     return m_impl != nullptr;
 }
 
-SwapchainComposition Device::GetSwapchainComposition(void* /*sdl_window*/) const noexcept {
+SwapchainComposition Device::GetSwapchainComposition(WindowHandle /*window*/) const noexcept {
     (void)m_impl;
     return SwapchainComposition::SDR;
 }
 
-TextureFormat Device::SwapchainFormat(void* /*sdl_window*/) const noexcept {
+TextureFormat Device::SwapchainFormat(WindowHandle /*window*/) const noexcept {
     (void)m_impl;
     return TextureFormat::RGBA8Unorm;
 }
 
-bool Device::AcquireSwapchainTexture(CommandListHandle /*cmd*/, void* /*sdl_window*/, TextureHandle& out_tex,
+bool Device::AcquireSwapchainTexture(CommandListHandle /*cmd*/, WindowHandle /*window*/, TextureHandle& out_tex,
                                      u32& out_w, u32& out_h) {
     (void)m_impl;
     out_tex = TextureHandle{};

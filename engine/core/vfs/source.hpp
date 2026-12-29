@@ -2,9 +2,6 @@
 
 #include <engine/core/types.hpp>
 
-#include <cstddef>
-#include <cstdint>
-#include <functional>
 #include <vector>
 
 namespace io {
@@ -69,13 +66,13 @@ private:
 // The parts back to back, in order. Throws std::overflow_error if the total size overflows.
 class CompositeSource final : public ByteSource {
 public:
-    explicit CompositeSource(std::vector<std::reference_wrapper<const ByteSource>> parts);
+    explicit CompositeSource(std::vector<const ByteSource*> parts);
 
     [[nodiscard]] core::u64 size() const noexcept override;
     [[nodiscard]] core::Expected<core::usize, ReadError> ReadAt(core::u64 offset, core::MutByteSpan out) const override;
 
 private:
-    std::vector<std::reference_wrapper<const ByteSource>> m_parts;
+    std::vector<const ByteSource*> m_parts;
     std::vector<core::u64> m_ends; // ends_[i] is the offset one past part i
 };
 

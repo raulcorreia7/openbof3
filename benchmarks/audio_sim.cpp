@@ -1,6 +1,9 @@
-#include <engine/client/audio.hpp>
+#include <engine/client/audio/audio.hpp>
+#include <engine/core/memory/mod_bag.hpp>
 #include <engine/core/memory/slot_map.hpp>
+#include <engine/core/random/rng.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/sim/game_host.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/runtime.hpp>
 
@@ -282,4 +285,36 @@ void BenchSimRuntimeTick() {
         luau.DispatchEvent("bench_ev"_id, ev_fields);
         nb::doNotOptimizeAway(host_sink);
     });
+}
+
+void BenchRngModBagEventAndHostAbi() {
+    using namespace core::literals;
+    std::cout << "\n=== 4f. RNGHub, ModBag, EventQueue, and GameHost C-ABI Hotpath ===\n";
+
+    core::RNGHub rng{0x123456789ABCDEF0ULL};
+    core::memory::ModBag bag;
+    bag.SetInt("mod.alpha", "hp_bonus", 42);
+    bag.SetInt("mod.alpha", "ap_bonus", 15);
+    bag.SetInt("mod.beta", "speed_pct", 110);
+
+    struct BenchEvent {
+        u64 value = 0u;
+    };
+    sim::SimRuntime host_rt;
+    sim::GameHost host{host_rt, nullptr, nullptr, nullptr, &rng};
+    const auto& svc = host.Services();
+    u64 ev_sum = 0u;
+    (void)host_rt.Events().Subscribe<BenchEvent>([&](const BenchEvent& ev) { ev_sum += ev.value; });
+
+    nb::Bench b;
+    b.title("Core/Sim Zero-Cost Primitives").unit("op").warmup(100).minEpochIterations(5000);
+    b.run("RNGHub::Battle().NextU64()", [&] { nb::doNotOptimizeAway(rng.Battle().NextU64()); });
+    b.run("ModBag::Find (hit)", [&] { nb::doNotOptimizeAway(bag.Find("mod.alpha", "hp_bonus")); });
+    b.run("EventQueue Enqueue+Flush (1 ev)", [&] {
+        host_rt.Events().Enqueue(BenchEvent{1u});
+        host_rt.Events().Flush();
+        nb::doNotOptimizeAway(ev_sum);
+    });
+    b.run("GameHost C-ABI CbRngNextU64", [&] { nb::doNotOptimizeAway(svc.rng_next_u64(svc.host, 0u)); });
+    b.run("GameHost C-ABI CbFrameIndex", [&] { nb::doNotOptimizeAway(svc.frame_index(svc.host)); });
 }

@@ -154,9 +154,18 @@ Start with the [documentation index](docs/README.md) for engine contracts, the S
 
 ## Credits
 
-OpenBOF builds on the Breath of Fire III decompilation and reverse-engineering work by BOF3
-community contributors, including Raúl Correia (`@raulcorreia7`), Kevin Kline (`@kerokline`),
-`masentow`, and Landon Hobbs (`@landonhobbs9-bit`).
+OpenBOF builds on the Breath of Fire III decompilation, porting, and reverse-engineering work by
+the BOF3 community:
+
+- **Kevin Kline (`@kerokline`)**: 123 matching and Coord frame-analysis commits in `bof3-decomp`,
+  Hide Painted Shadows contribution, and `BreathOfFire3PCPort`.
+- **`masentow` (`@masentow`)**: 22 matching and naming commits across SLUS, battle, fishing,
+  menus, shops, Fairy Village, scenarios, and areas, plus native port work.
+- **Landon Hobbs (`@landonhobbs9-bit`)**: 14 commits and research on battle mechanics, stat and
+  resistance tables, dragon transforms, skill learning, Influence and Examine flags, party spawn,
+  and Myria Station.
+- **Foundations and research**: `Xeeynamo/PsyZ`, `GlitchedDragon-dev/BoF3-Data-Doc`,
+  `glitch-in-the-herring/bof3-notes`, and `abyssonym/vast_violence`.
 
 ## License
 

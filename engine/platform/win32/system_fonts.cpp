@@ -1,13 +1,17 @@
+#include <engine/core/utf8.hpp>
 #include <engine/platform/system_fonts.hpp>
 
 #include <cstdlib>
+#include <filesystem>
 
 namespace platform {
 
 SystemFontPaths DefaultSystemFontPaths() {
-    const char* windir_env = std::getenv("WINDIR");
-    const core::Str fonts_dir =
-        core::Str(windir_env != nullptr && *windir_env != '\0' ? windir_env : "C:/Windows") + "/Fonts/";
+    const wchar_t* windir_env = _wgetenv(L"WINDIR");
+    const std::filesystem::path root = (windir_env != nullptr && *windir_env != L'\0')
+                                           ? std::filesystem::path{windir_env}
+                                           : std::filesystem::path{L"C:/Windows"};
+    const core::Str fonts_dir = core::PathToUtf8(root / L"Fonts") + "/";
     return {
         .primary =
             {

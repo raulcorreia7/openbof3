@@ -1,6 +1,6 @@
 #include "renderer_shader_sources.hpp"
 
-#include <engine/client/shader_library.hpp>
+#include <engine/client/render/shader_library.hpp>
 
 namespace client::internal {
 

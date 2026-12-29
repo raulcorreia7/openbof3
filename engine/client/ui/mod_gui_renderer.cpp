@@ -1,4 +1,5 @@
 #include <engine/client/ui/mod_gui_renderer.hpp>
+#include <engine/core/hash.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>

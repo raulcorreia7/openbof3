@@ -7,7 +7,8 @@
 //   - Bit-exact snapshot/restore
 // Backend implementation (Box3D or fallback) is strictly hidden inside physics.cpp.
 
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
+#include <engine/core/types.hpp>
 
 #include <memory>
 #include <utility>

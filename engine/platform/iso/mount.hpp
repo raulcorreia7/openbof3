@@ -2,11 +2,16 @@
 
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
-#include <engine/core/vfs/vfs.hpp>
+#include <engine/core/vfs/error.hpp>
 
 #include <filesystem>
 #include <memory>
 #include <vector>
+
+namespace io {
+class ByteSource;
+class Mount;
+} // namespace io
 
 namespace platform {
 

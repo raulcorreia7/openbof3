@@ -1,4 +1,4 @@
-#include <engine/client/interpolation.hpp>
+#include <engine/client/render/interpolation.hpp>
 
 #include <algorithm>
 #include <array>

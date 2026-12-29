@@ -1,4 +1,5 @@
 #include <engine/core/asset_store.hpp>
+#include <engine/core/jobs/jobs.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
 #include <engine/core/vfs/dev_overlay.hpp>
 #include <engine/core/vfs/packages.hpp>
@@ -320,7 +321,7 @@ void TestComposite() {
     const MemorySource none{std::vector<std::byte>()};
     const MemorySource b{Sequence(4, 3)};
     const MemorySource c{Sequence(2, 7)};
-    const CompositeSource joined{{a, none, b, none, c}};
+    const CompositeSource joined{{&a, &none, &b, &none, &c}};
     CHECK(joined.size() == 9);
 
     std::array<std::byte, 9> out{};
@@ -338,18 +339,18 @@ void TestComposite() {
 
     const CompositeSource empty{{}};
     CHECK((empty.size() == 0 && empty.ReadAt(0, out) == 0u));
-    const CompositeSource only_empty{{none, none}};
+    const CompositeSource only_empty{{&none, &none}};
     CHECK((only_empty.size() == 0 && only_empty.ReadAt(0, out) == 0u));
 
     const ShortSource truncated{4, 1};
-    const CompositeSource with_truncated{{a, truncated, c}};
+    const CompositeSource with_truncated{{&a, &truncated, &c}};
     CHECK(with_truncated.ReadAt(0, std::span(out).first(3)) == 3u);
     CHECK(with_truncated.ReadAt(2, std::span(out).first(3)) == std::unexpected(ReadError::SourceFailed));
 
     const ShortSource huge{std::numeric_limits<u64>::max(), 0};
     bool threw = false;
     try {
-        CompositeSource{{a, huge}};
+        CompositeSource{{&a, &huge}};
     } catch (const std::overflow_error&) {
         threw = true;
     }

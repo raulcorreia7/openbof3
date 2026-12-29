@@ -3,6 +3,7 @@
 #include <engine/core/types.hpp>
 #include <engine/core/vfs/name_table.hpp>
 #include <engine/core/vfs/path.hpp>
+#include <engine/core/vfs/source.hpp>
 #include <engine/core/zip/mount.hpp>
 
 #include <algorithm>

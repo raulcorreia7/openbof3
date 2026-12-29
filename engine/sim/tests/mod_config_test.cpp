@@ -3,6 +3,7 @@
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/mod_options.hpp>
 #include <engine/sim/mod_profile.hpp>
+#include <engine/sim/runtime.hpp>
 
 #include <algorithm>
 #include <bit>

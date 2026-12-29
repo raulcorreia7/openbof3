@@ -5,16 +5,22 @@
 //   - Zstd compression/decompression helpers and IFileWatcher contract.
 // Backend implementation details are isolated strictly in vfs.cpp.
 
-#include <engine/core/jobs/jobs.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/core/vfs/vfs.hpp>
+#include <engine/core/vfs/error.hpp>
+#include <engine/core/vfs/overlay.hpp>
 
 #include <functional>
 #include <memory>
 #include <vector>
 
+namespace core {
+class JobSystem;
+} // namespace core
+
 namespace io {
+
+class Mount;
 
 using core::byte;
 using core::ByteSpan;

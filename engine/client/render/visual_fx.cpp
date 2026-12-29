@@ -1,4 +1,5 @@
 #include <engine/client/render/visual_fx.hpp>
+#include <engine/core/math/color.hpp>
 
 #include <algorithm>
 #include <array>

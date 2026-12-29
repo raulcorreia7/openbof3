@@ -66,6 +66,7 @@ target_sources(bof3_systems PUBLIC
 		core/rpg_formulas.hpp
 		party/dragon.hpp
 		party/equipment.hpp
+		party/growth_table.hpp
 		party/masters.hpp
 		party/progression.hpp
 		party/inventory.hpp
@@ -80,6 +81,7 @@ target_sources(bof3_systems PUBLIC
 		battle/battle_roster.hpp
 		battle/combat_resolver.hpp
 		battle/command_ring.hpp
+		battle/contracts.hpp
 		battle/turn_scheduler.hpp
 		field/camp_menu.hpp
 		field/camp_scene.hpp
@@ -93,15 +95,16 @@ target_sources(bof3_systems PUBLIC
 		field/personal_action_entity.hpp
 		field/shop_controller.hpp
 		world/map_controller.hpp
+		world/region_registry.hpp
 )
 target_link_libraries(bof3_systems
 	PUBLIC
 		bof3::schema
-		bof3::extras
 		bof3::gameplay
 		sdk::api
 		engine::core
 	PRIVATE
+		bof3::extras
 		engine::warnings
 )
 if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")

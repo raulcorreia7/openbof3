@@ -1,4 +1,4 @@
-#include <engine/client/audio.hpp>
+#include <engine/client/audio/audio.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -281,8 +281,8 @@ TEST_CASE("audio_test: sdl_audio_stream_callback_dummy_driver") {
     synth.render_fn = &SineSynthRender;
     REQUIRE(engine.AttachSynthNode(synth));
 
-    REQUIRE_MESSAGE(engine.OpenSdlStream(), "open_sdl_stream failed under SDL_AUDIO_DRIVER=dummy");
-    CHECK(engine.IsSdlStreamOpen());
+    REQUIRE_MESSAGE(engine.OpenOutputStream(), "open_sdl_stream failed under SDL_AUDIO_DRIVER=dummy");
+    CHECK(engine.IsOutputStreamOpen());
 
     const auto check_playback = [](const SoundWorld& playing) {
         const auto previous = playing.RenderedFrames();
@@ -295,9 +295,9 @@ TEST_CASE("audio_test: sdl_audio_stream_callback_dummy_driver") {
     CHECK(engine.AudibleFrames() > 0u);
     CHECK(engine.XrunCount() == 0u);
     SoundWorld other{48000, 2, 64, 512};
-    REQUIRE(other.OpenSdlStream());
-    engine.CloseSdlStream();
-    CHECK(!engine.IsSdlStreamOpen());
+    REQUIRE(other.OpenOutputStream());
+    engine.CloseOutputStream();
+    CHECK(!engine.IsOutputStreamOpen());
     check_playback(other);
 }
 

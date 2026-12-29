@@ -3,12 +3,13 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/entry.hpp>
 #include <engine/core/vfs/error.hpp>
-#include <engine/core/vfs/source.hpp>
 
 #include <memory>
 #include <vector>
 
 namespace io {
+
+class ByteSource;
 
 // One read-only provider in the mount table. Paths given to a mount are already canonical
 // (normalize_path or normalize_directory output, "" for the root). Errors other than not_found

@@ -1,5 +1,7 @@
+#define ENGINE_IMPLEMENT_GAME_MODULE
 #include <engine/core/scalars.hpp>
-#include <engine/sim/game_api_abi.h>
+
+#include <sdk/game_api.h>
 
 namespace {
 
@@ -22,9 +24,7 @@ const GameModuleApi kBadAbiModule{
 } // namespace
 
 extern "C" {
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((visibility("default")))
-#endif
+ENGINE_GAME_MODULE_EXPORT
 const GameModuleApi* engine_game_module_get_api(void) {
     return &kBadAbiModule;
 }

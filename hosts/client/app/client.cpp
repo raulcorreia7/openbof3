@@ -594,8 +594,8 @@ void Client::Open() {
         rt_caps.cpu = core::ProbeCpuCapabilities();
         if (rt_caps.cpu.system_ram_mb == 0u) rt_caps.cpu.system_ram_mb = client::QuerySystemRamMb();
         rt_caps.gpu.driver_name = Str{m_present.renderer.DriverName()};
-        rt_caps.gpu.api_major = gpu_caps.vulkan_api_major;
-        rt_caps.gpu.api_minor = gpu_caps.vulkan_api_minor;
+        rt_caps.gpu.api_major = gpu_caps.api_major;
+        rt_caps.gpu.api_minor = gpu_caps.api_minor;
         rt_caps.gpu.supports_spirv =
             (gpu_caps.supported_shader_formats & rhi::DeviceCapabilities::kShaderFormatSpirv) != 0u;
         rt_caps.gpu.supports_dxil =

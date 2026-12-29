@@ -1,15 +1,12 @@
-#include <engine/client/interpolation.hpp>
-#include <engine/client/platform.hpp>
+#include <engine/client/editor/platform.hpp>
+#include <engine/client/render/interpolation.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/platform/os.hpp>
 
 #include <chrono>
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
-
-#if defined(ENGINE_HAS_SDL3)
-  #include <SDL3/SDL.h>
-#endif
 
 namespace {
 
@@ -46,208 +43,10 @@ TEST_CASE("platform: package module defaults follow the executable and preserve 
     CHECK(ResolveDefaultModulePath(absolute, program.string()) == absolute);
 
     auto base = program.parent_path();
-#if defined(ENGINE_HAS_SDL3)
-    if (const char* dir = SDL_GetBasePath(); dir && *dir) base = dir;
-#endif
+    if (const Str dir = platform::os::ExecutableDir(); !dir.empty()) base = core::PathFromUtf8(dir);
     const fs::path resolved{ResolveDefaultModulePath("sub/game", program.string())};
     CHECK(resolved == (base / ".." / "lib" / "sub" / "game").lexically_normal());
 }
-
-TEST_CASE("platform: sdl_window_platform_lifecycle_and_synthetic_events") {
-#if defined(ENGINE_HAS_SDL3)
-    SDLWindowPlatform platform;
-    WindowDesc desc{};
-    desc.title = "Engine Platform Test";
-    desc.width = 640u;
-    desc.height = 360u;
-    desc.headless = false;
-
-    REQUIRE(platform.Initialize(desc));
-    REQUIRE(platform.NativeWindow() != nullptr);
-    CHECK(!platform.ShouldClose());
-    CHECK(platform.FramebufferSize().x == 640u);
-    CHECK(platform.FramebufferSize().y == 360u);
-
-    platform.PollEvents();
-    CHECK(!platform.ShouldClose());
-    CHECK(platform.ActiveInputGlyphFamily() == sim::InputGlyphFamily::Keyboard);
-
-    // Push synthetic key down (Confirm = Return)
-    SDL_Event key_ev{};
-    key_ev.type = SDL_EVENT_KEY_DOWN;
-    key_ev.key.scancode = SDL_SCANCODE_RETURN;
-    key_ev.key.down = true;
-    REQUIRE(SDL_PushEvent(&key_ev));
-
-    platform.PollEvents();
-    CHECK(platform.IsKeyDown(static_cast<u32>(SDL_SCANCODE_RETURN)));
-    CHECK((platform.InputMask() & InputKeyConfirm) != 0u);
-
-    CHECK((platform.PressedMask() & InputKeyConfirm) != 0u);
-    platform.PollEvents();
-    CHECK((platform.PressedMask() & InputKeyConfirm) == 0u);
-
-    // Releasing one of two aliases does not cancel the other.
-    key_ev.key.scancode = SDL_SCANCODE_Z;
-    REQUIRE(SDL_PushEvent(&key_ev));
-    key_ev.type = SDL_EVENT_KEY_UP;
-    key_ev.key.scancode = SDL_SCANCODE_RETURN;
-    key_ev.key.down = false;
-    REQUIRE(SDL_PushEvent(&key_ev));
-    platform.PollEvents();
-    CHECK((platform.InputMask() & InputKeyConfirm) != 0u);
-
-    // A quick tap can be released before the next simulation tick.
-    key_ev.key.scancode = SDL_SCANCODE_H;
-    key_ev.key.down = true;
-    key_ev.type = SDL_EVENT_KEY_DOWN;
-    REQUIRE(SDL_PushEvent(&key_ev));
-    key_ev.type = SDL_EVENT_KEY_UP;
-    key_ev.key.down = false;
-    REQUIRE(SDL_PushEvent(&key_ev));
-    platform.WaitEventTimeoutMs(1);
-    CHECK((platform.PressedMask() & InputKeyAuxWest) != 0u);
-    CHECK((platform.PressedMask() & InputKeyEscape) == 0u);
-    CHECK((platform.InputMask() & InputKeyAuxWest) == 0u);
-
-    SDL_Event wheel{};
-    wheel.type = SDL_EVENT_MOUSE_WHEEL;
-    wheel.wheel.y = -1;
-    wheel.wheel.direction = SDL_MOUSEWHEEL_FLIPPED;
-    SDL_Event click{};
-    click.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
-    click.button.button = SDL_BUTTON_RIGHT;
-    click.button.down = true;
-    REQUIRE(SDL_PushEvent(&click));
-    REQUIRE(SDL_PushEvent(&wheel));
-    platform.PollEvents();
-    CHECK((platform.PressedMask() & InputKeyUp) != 0u);
-    CHECK((platform.InputMask() & InputKeyCancel) != 0u);
-    CHECK((platform.InputMask() & InputKeyUp) == 0u);
-    REQUIRE(SDL_PushEvent(&wheel));
-    platform.PollEvents();
-    CHECK((platform.PressedMask() & InputKeyUp) != 0u);
-    CHECK(platform.CurrentMouseState().wheel_y == 1);
-
-    SDL_Event motion{};
-    motion.type = SDL_EVENT_MOUSE_MOTION;
-    motion.motion.x = 160.0f;
-    motion.motion.y = 180.0f;
-    SDL_Event mid_down{};
-    mid_down.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
-    mid_down.button.button = SDL_BUTTON_MIDDLE;
-    mid_down.button.down = true;
-    mid_down.button.x = 160.0f;
-    mid_down.button.y = 180.0f;
-    SDL_Event f12{};
-    f12.type = SDL_EVENT_KEY_DOWN;
-    f12.key.scancode = SDL_SCANCODE_F12;
-    f12.key.down = true;
-    REQUIRE(SDL_PushEvent(&motion));
-    REQUIRE(SDL_PushEvent(&mid_down));
-    REQUIRE(SDL_PushEvent(&f12));
-    platform.PollEvents();
-    const MouseState ms = platform.CurrentMouseState();
-    CHECK(ms.normalized_pos.x == doctest::Approx(0.25f));
-    CHECK(ms.normalized_pos.y == doctest::Approx(0.5f));
-    CHECK((ms.held_buttons & kMouseButtonMiddle) != 0u);
-    CHECK((ms.pressed_buttons & kMouseButtonMiddle) != 0u);
-    CHECK(platform.ConsumeEditorTogglePressed());
-    CHECK_FALSE(platform.ConsumeEditorTogglePressed());
-    platform.PollEvents();
-    CHECK(platform.CurrentMouseState().pressed_buttons == 0u);
-    CHECK(platform.CurrentMouseState().wheel_y == 0);
-
-    SDL_Event lost{};
-    lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
-    REQUIRE(SDL_PushEvent(&lost));
-    platform.PollEvents();
-    CHECK((platform.InputMask() & (InputKeyConfirm | InputKeyCancel)) == 0u);
-
-    // Push synthetic quit event
-    SDL_Event quit_ev{};
-    quit_ev.type = SDL_EVENT_QUIT;
-    REQUIRE(SDL_PushEvent(&quit_ev));
-
-    platform.PollEvents();
-    CHECK(platform.ShouldClose());
-
-    platform.Shutdown();
-    CHECK(platform.NativeWindow() == nullptr);
-#else
-    CHECK(true);
-#endif
-}
-
-#if defined(ENGINE_HAS_SDL3)
-TEST_CASE("platform: shutting down one window keeps another window usable") {
-    SDLWindowPlatform first;
-    SDLWindowPlatform second;
-    REQUIRE(first.Initialize({}));
-    REQUIRE(second.Initialize({}));
-    first.Shutdown();
-    REQUIRE(SDL_WasInit(SDL_INIT_VIDEO) == SDL_INIT_VIDEO);
-    CHECK(SDL_GetWindowID(static_cast<SDL_Window*>(second.NativeWindow())) != 0u);
-}
-
-TEST_CASE("platform: gamepad hotplug, stick dead zone, button hold and disconnect") {
-    SDLWindowPlatform platform;
-    REQUIRE(platform.Initialize({}));
-    SDL_VirtualJoystickDesc desc;
-    SDL_INIT_INTERFACE(&desc);
-    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
-    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
-    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
-    const auto id = SDL_AttachVirtualJoystick(&desc);
-    REQUIRE(id != 0);
-    platform.PollEvents();
-    auto* pad = SDL_GetGamepadFromID(id);
-    REQUIRE(pad != nullptr);
-    auto* stick = SDL_GetGamepadJoystick(pad);
-    REQUIRE(SDL_SetJoystickVirtualButton(stick, SDL_GAMEPAD_BUTTON_SOUTH, true));
-    REQUIRE(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFTX, 30000));
-    REQUIRE(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFTY, -500));
-    platform.PollEvents();
-    constexpr u32 kActive = InputKeyConfirm | InputKeyRight;
-    CHECK((platform.PressedMask() & kActive) == kActive);
-    CHECK((platform.InputMask() & InputKeyUp) == 0u);
-    platform.PollEvents();
-    CHECK((platform.PressedMask() & kActive) == 0u);
-    CHECK((platform.InputMask() & kActive) == kActive);
-    REQUIRE(SDL_SetJoystickVirtualButton(stick, SDL_GAMEPAD_BUTTON_LEFT_STICK, true));
-    REQUIRE(SDL_SetJoystickVirtualButton(stick, SDL_GAMEPAD_BUTTON_RIGHT_STICK, true));
-    REQUIRE(SDL_SetJoystickVirtualButton(stick, SDL_GAMEPAD_BUTTON_BACK, true));
-    REQUIRE(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFTX, 8000));
-    REQUIRE(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFTY, -8000));
-    REQUIRE(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_RIGHTX, -20000));
-    platform.PollEvents();
-    constexpr u32 kClicks = InputKeyLeftStick | InputKeyRightStick | InputKeySelect;
-    constexpr u32 kDiagonal = InputKeyRight | InputKeyUp | InputKeyPrevious;
-    CHECK((platform.InputMask() & kClicks) == kClicks);
-    CHECK((platform.InputMask() & kDiagonal) == kDiagonal);
-    CHECK((platform.InputMask() & (InputKeyAction | InputKeyLeader)) == 0u);
-
-    REQUIRE(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767));
-    REQUIRE(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767));
-    platform.PollEvents();
-    constexpr u32 kTriggers = InputKeyLeftTrigger | InputKeyRightTrigger;
-    CHECK((platform.InputMask() & kTriggers) == kTriggers);
-    SDL_Event lost{};
-    lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
-    REQUIRE(SDL_PushEvent(&lost));
-    platform.PollEvents();
-    CHECK(platform.InputMask() == 0u);
-    CHECK(platform.PressedMask() == 0u);
-    lost.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
-    REQUIRE(SDL_PushEvent(&lost));
-    platform.PollEvents();
-    CHECK((platform.InputMask() & kTriggers) == kTriggers);
-
-    REQUIRE(SDL_DetachVirtualJoystick(id));
-    platform.PollEvents();
-    CHECK((platform.InputMask() & kActive) == 0u);
-}
-#endif
 
 TEST_CASE("platform: input action map rebind, collision eviction, and TOML round-trip") {
     InputActionMap map;
@@ -483,9 +282,7 @@ TEST_CASE("platform: package module defaults preserve UTF-8 paths and reject NUL
     CHECK(StrView{resolved}.find(kName) != StrView::npos);
 
     fs::path base = program.parent_path();
-#if defined(ENGINE_HAS_SDL3)
-    if (const char* dir = SDL_GetBasePath(); dir && *dir) base = PathFromUtf8(dir);
-#endif
+    if (const Str dir = platform::os::ExecutableDir(); !dir.empty()) base = PathFromUtf8(dir);
     CHECK(PathFromUtf8(resolved) == (base / ".." / "lib" / PathFromUtf8(relative)).lexically_normal());
 
     const Str absolute = PathToUtf8(fs::temp_directory_path() / PathFromUtf8(relative));

@@ -6,14 +6,15 @@
 
 #include <engine/core/json/json.hpp>
 #include <engine/core/memory/string_map.hpp>
-#include <engine/core/rules/patch_operation.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
-#include <ankerl/unordered_dense.h>
 #include <vector>
 
 namespace core::rules {
+
+struct PatchOperation;
+enum class PatchResult : u8;
 
 enum class DataStage : u8 {
     Register,

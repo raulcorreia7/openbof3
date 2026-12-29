@@ -1,6 +1,7 @@
 #pragma once
 
 #include <engine/sim/luau_host.hpp>
+#include <engine/sim/mod_profile.hpp>
 
 namespace sim {
 

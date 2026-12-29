@@ -23,7 +23,7 @@ namespace core {
 JobSystem::Impl::Impl(u32 requested_workers) {
     constexpr u32 kMaxAutoWorkers = 16u;
     if (requested_workers == 0) {
-        if constexpr (platform::os::kDefaultWorkerThreadsHint == 0u) {
+        if constexpr (core::kDefaultWorkerThreadsHint == 0u) {
             num_workers = 0u;
         } else {
             const u32 hw = std::thread::hardware_concurrency();

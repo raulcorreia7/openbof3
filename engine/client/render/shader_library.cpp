@@ -1,4 +1,4 @@
-#include <engine/client/shader_library.hpp>
+#include <engine/client/render/shader_library.hpp>
 #include <engine/core/asset_store.hpp>
 #include <engine/core/toml/toml.hpp>
 #include <engine/core/utf8.hpp>

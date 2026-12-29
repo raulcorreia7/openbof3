@@ -11,7 +11,7 @@ namespace sim {
 
 namespace internal {
 [[nodiscard]] core::RNGHub* LookupObservedHostRng(const GameHost* host) noexcept;
-void SetLogicalFrameIndex(const GameHost& host, core::u64 frame_index);
+void SetLogicalFrameIndex(GameHost& host, core::u64 frame_index) noexcept;
 } // namespace internal
 
 namespace {
@@ -69,29 +69,32 @@ void AppendBytesSection(std::vector<core::byte>& out, core::ByteSpan bytes) {
     return true;
 }
 
-[[nodiscard]] std::vector<core::byte> EncodeSnapshotEnvelope(const RestoredSnapshot& snap) {
-    std::vector<core::byte> out{};
+void EncodeSnapshotEnvelopeInto(core::u64 tick, core::u32 schema_version, core::u64 frame_index, core::u64 clock_phase,
+                                core::u32 prev_buttons, const RepeatState& repeat_state, core::u32 pending_edges,
+                                const SimulationIdentity& identity, core::ByteSpan module_bytes,
+                                core::ByteSpan host_rng_state, core::ByteSpan mod_storage_bytes,
+                                std::vector<core::byte>& out) {
+    out.clear();
     constexpr core::usize kHeaderReserve = 128u;
-    out.reserve(kHeaderReserve + snap.module_bytes.size() + snap.host_rng_state.size() + snap.mod_storage_bytes.size());
+    out.reserve(kHeaderReserve + module_bytes.size() + host_rng_state.size() + mod_storage_bytes.size());
 
     core::AppendLe(out, kRewindEnvelopeMagic);
     core::AppendLe(out, kRewindEnvelopeVersion);
-    core::AppendLe(out, snap.restored_tick);
-    core::AppendLe(out, snap.schema_version);
-    core::AppendLe(out, snap.frame_index);
-    core::AppendLe(out, snap.clock_phase);
-    core::AppendLe(out, snap.prev_buttons);
-    core::AppendLe(out, snap.repeat_state.last_held);
-    core::AppendLe(out, snap.repeat_state.hold_ticks_q16);
-    core::AppendLe(out, snap.repeat_state.phase);
-    core::AppendLe(out, snap.pending_edges);
-    const auto id_bytes = std::as_bytes(std::span{snap.identity.digest});
+    core::AppendLe(out, tick);
+    core::AppendLe(out, schema_version);
+    core::AppendLe(out, frame_index);
+    core::AppendLe(out, clock_phase);
+    core::AppendLe(out, prev_buttons);
+    core::AppendLe(out, repeat_state.last_held);
+    core::AppendLe(out, repeat_state.hold_ticks_q16);
+    core::AppendLe(out, repeat_state.phase);
+    core::AppendLe(out, pending_edges);
+    const auto id_bytes = std::as_bytes(std::span{identity.digest});
     out.insert(out.end(), id_bytes.begin(), id_bytes.end());
 
-    AppendBytesSection(out, snap.module_bytes);
-    AppendBytesSection(out, snap.host_rng_state);
-    AppendBytesSection(out, snap.mod_storage_bytes);
-    return out;
+    AppendBytesSection(out, module_bytes);
+    AppendBytesSection(out, host_rng_state);
+    AppendBytesSection(out, mod_storage_bytes);
 }
 
 [[nodiscard]] bool DecodeSnapshotEnvelope(core::ByteSpan encoded, RestoredSnapshot& out) {
@@ -187,17 +190,20 @@ void RewindBuffer::InvalidateHistory() noexcept {
     ++m_history_generation;
 }
 
-bool RewindBuffer::PushSnapshot(const RestoredSnapshot& snapshot) {
-    RestoredSnapshot canonical = snapshot;
-    if (canonical.identity.IsZero() && !m_identity.IsZero()) {
-        canonical.identity = m_identity;
-    }
+bool RewindBuffer::PushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw) {
+    return PushBytes(tick, schema_version, raw, HostRewindMetadata{});
+}
 
-    const std::vector<core::byte> envelope = EncodeSnapshotEnvelope(canonical);
-    auto compressed = core::format::zstd::Compress(envelope, m_config.compression_level);
+bool RewindBuffer::PushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw,
+                             const HostRewindMetadata& meta) {
+    const SimulationIdentity effective_identity = meta.identity.IsZero() ? m_identity : meta.identity;
+    EncodeSnapshotEnvelopeInto(tick, schema_version, meta.frame_index, meta.clock_phase, meta.prev_buttons,
+                               meta.repeat_state, meta.pending_edges, effective_identity, raw, meta.host_rng_state,
+                               meta.mod_storage_bytes, m_envelope_scratch);
+    auto compressed = core::format::zstd::Compress(m_envelope_scratch, m_config.compression_level);
     if (!compressed) return false;
 
-    while (!m_entries.empty() && m_entries.back().tick >= canonical.restored_tick) {
+    while (!m_entries.empty() && m_entries.back().tick >= tick) {
         m_total_bytes -= m_entries.back().compressed.size();
         m_entries.pop_back();
     }
@@ -208,33 +214,12 @@ bool RewindBuffer::PushSnapshot(const RestoredSnapshot& snapshot) {
 
     m_total_bytes += compressed->size();
     m_entries.push_back(RewindEntry{
-        .tick = canonical.restored_tick,
-        .schema_version = canonical.schema_version,
-        .identity = canonical.identity,
+        .tick = tick,
+        .schema_version = schema_version,
+        .identity = effective_identity,
         .compressed = std::move(*compressed),
     });
     return true;
-}
-
-bool RewindBuffer::PushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw) {
-    return PushBytes(tick, schema_version, raw, HostRewindMetadata{});
-}
-
-bool RewindBuffer::PushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw,
-                             const HostRewindMetadata& meta) {
-    RestoredSnapshot snap{};
-    snap.restored_tick = tick;
-    snap.schema_version = schema_version;
-    snap.module_bytes.assign(raw.begin(), raw.end());
-    snap.host_rng_state = meta.host_rng_state;
-    snap.frame_index = meta.frame_index;
-    snap.clock_phase = meta.clock_phase;
-    snap.prev_buttons = meta.prev_buttons;
-    snap.repeat_state = meta.repeat_state;
-    snap.pending_edges = meta.pending_edges;
-    snap.mod_storage_bytes = meta.mod_storage_bytes;
-    snap.identity = meta.identity.IsZero() ? m_identity : meta.identity;
-    return PushSnapshot(snap);
 }
 
 bool RewindBuffer::PeekSnapshot(core::u64 target_tick, const SimulationIdentity& expected_identity,

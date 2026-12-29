@@ -1,5 +1,5 @@
-#include <engine/client/frame_graph.hpp>
-#include <engine/client/platform.hpp>
+#include <engine/client/editor/platform.hpp>
+#include <engine/client/render/frame_graph.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/rhi/shader_compiler.hpp>
 
@@ -12,7 +12,6 @@
 namespace {
 
 using namespace client;
-using namespace rhi;
 using namespace rhi;
 using namespace core::literals;
 
@@ -199,9 +198,6 @@ TEST_CASE("frame_graph_test: rhi_capabilities_and_strict_contract_validation") {
     CHECK(caps.max_uniform_slot_bytes >= 64u);
     CHECK(caps.supports_instanced_draw);
     CHECK(caps.supports_r8_textures);
-    CHECK(MakeVulkanApiVersion(1u, 3u) == 0x00403000u);
-    CHECK(MakeVulkanApiVersion(1u, 1u) == 0x00401000u);
-    CHECK(MakeVulkanApiVersion(1u, 0u) == 0x00400000u);
     CHECK_FALSE(caps.supports_depth_clamping);
     CHECK_FALSE(caps.supports_clip_distance);
     CHECK_FALSE(caps.supports_indirect_draw_first_instance);

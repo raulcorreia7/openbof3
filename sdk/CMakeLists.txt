@@ -84,6 +84,9 @@ if(TARGET engine_client)
 			"${_sdk_staged_inc}/sdk/ui.hpp"
 		PUBLIC_LIBS sdk::api engine::client
 	)
+	if(TARGET engine::slang)
+		target_link_libraries(engine_sdk_client INTERFACE engine::slang)
+	endif()
 endif()
 
 if(ENGINE_BUILD_CONTENT)

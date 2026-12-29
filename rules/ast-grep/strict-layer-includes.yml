@@ -18,8 +18,7 @@ language: Cpp
 severity: error
 message: "games/** must not include engine/{client,rhi,hosts} or raw engine/sim/game_api_abi.h (use <openbof/contract.hpp> or <contract/game_module.hpp>)."
 files:
-  - "games/*/*.{h,hpp}"
-  - "games/*/{src,domain,systems,battle,ui,schema,media,retail,importer}/**/*.{h,hpp,cpp,cc,inl}"
+  - "games/**/*.{h,hpp,cpp,cc,inl}"
 ignores:
   - "games/**/tests/**"
 rule:

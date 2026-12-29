@@ -1,6 +1,5 @@
 #pragma once
 
-#include <algorithm>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -86,7 +85,7 @@ template <class Enum>
 template <std::integral To, class From>
     requires(std::integral<From> || std::floating_point<From>)
 [[nodiscard]] constexpr To ClampTo(From value, std::type_identity_t<From> lo, std::type_identity_t<From> hi) noexcept {
-    return static_cast<To>(std::clamp(value, lo, hi));
+    return static_cast<To>(value < lo ? lo : (value > hi ? hi : value));
 }
 
 template <std::integral To, std::integral From> [[nodiscard]] constexpr To SaturateCast(From value) noexcept {

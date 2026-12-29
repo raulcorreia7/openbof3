@@ -1,4 +1,5 @@
 #include <engine/core/asset_store.hpp>
+#include <engine/core/vfs/source.hpp>
 
 #include "media/internal.hpp"
 
@@ -347,7 +348,7 @@ void Media::ApplyFrameAudio(sim::RenderFrameOutput& frame) {
 
 bool Media::Open(const platform::os::DynLib& adapter, cstr source, cstr movie_path, std::vector<Str>* catalog,
                  bool mute_audio, u32 stream_rate, const io::AsyncVFS* vfs, bool capture_pcm) {
-    if (m_audio && m_audio->IsSdlStreamOpen()) return false;
+    if (m_audio && m_audio->IsOutputStreamOpen()) return false;
     const bool skip_audio_synth = mute_audio && !capture_pcm;
     m_impl->playlist.skip_audio_decode = skip_audio_synth;
     m_impl->playlist.continuous = stream_rate != 0;
@@ -366,7 +367,7 @@ bool Media::Open(const platform::os::DynLib& adapter, cstr source, cstr movie_pa
         return false;
     if (!m_movie && !m_impl->playlist.Attach(*m_audio)) return false;
     m_movie_state = PlayingMovie() ? MoviePlaybackState::Opening : MoviePlaybackState::Idle;
-    if (!mute_audio && !m_audio->OpenSdlStream()) {
+    if (!mute_audio && !m_audio->OpenOutputStream()) {
         std::cerr << "Warning: audio output unavailable on this host; continuing in silent mode.\n";
     }
     return true;
@@ -425,7 +426,7 @@ void Present(sim::RenderFrameOutput& frame, const sim::RenderImage& image, u32 w
 } // namespace
 
 void Media::Submit(Span<const i16> stereo, sim::RenderFrameOutput& frame, Playback mode) {
-    if (stereo.empty() || !m_audio->IsSdlStreamOpen() || (m_movie && m_movie->decoder)) return;
+    if (stereo.empty() || !m_audio->IsOutputStreamOpen() || (m_movie && m_movie->decoder)) return;
     m_impl->playlist.continuous = true;
     auto& sink = m_impl->playlist;
     sink.submitted += stereo.size() / 2u;

@@ -4,10 +4,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
-#include <cstdint>
-#include <limits>
-#include <type_traits>
 
 namespace sim::scaling {
 [[nodiscard]] inline double EvalEffectiveGrowthLevel(double lvl) noexcept {

@@ -1,20 +1,24 @@
 add_library(host_android_bridge STATIC
 	bridge.cpp
 )
-target_include_directories(host_android_bridge PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_sources(host_android_bridge PUBLIC
+	FILE_SET HEADERS
+	BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}"
+	FILES bridge.hpp
+)
 target_compile_features(host_android_bridge PUBLIC cxx_std_23)
 target_link_libraries(host_android_bridge
 	PUBLIC
-		engine::core
+		engine::math
+		engine::primitives
 	PRIVATE
 		engine::warnings
 )
 
 if(ANDROID)
-	add_library(host_android SHARED bridge.cpp)
-	target_include_directories(host_android PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+	add_library(host_android SHARED jni_entry.cpp)
 	target_compile_features(host_android PRIVATE cxx_std_23)
-	target_link_libraries(host_android PRIVATE engine::core android log engine::warnings)
+	target_link_libraries(host_android PRIVATE host_android_bridge android log engine::warnings)
 endif()
 
 if(BUILD_TESTING AND TARGET engine::test_main)

@@ -1,7 +1,7 @@
-#include <engine/client/audio.hpp>
-#include <engine/client/frame_graph.hpp>
-#include <engine/client/hd2d_post.hpp>
-#include <engine/client/interpolation.hpp>
+#include <engine/client/audio/audio.hpp>
+#include <engine/client/render/frame_graph.hpp>
+#include <engine/client/render/hd2d_post.hpp>
+#include <engine/client/render/interpolation.hpp>
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/memory/slot_map.hpp>
 #include <engine/rhi/rhi.hpp>

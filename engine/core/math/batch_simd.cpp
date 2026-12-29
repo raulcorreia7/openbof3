@@ -1,5 +1,6 @@
 #include <engine/core/hardware_caps.hpp>
 #include <engine/core/math/batch_simd.hpp>
+#include <engine/core/math/primitives_3d.hpp>
 
 #if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
   #include <immintrin.h>

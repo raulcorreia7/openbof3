@@ -1,63 +1,21 @@
 #pragma once
 
 #include <engine/core/asset_store.hpp>
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/memory/string_map.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 #include <engine/core/vfs/mount.hpp>
+#include <engine/modding/conflicts.hpp>
 
 #include <functional>
 #include <memory>
-#include <shared_mutex>
 #include <vector>
 
 namespace modding {
 
 inline constexpr core::usize kDefaultMaxSemanticAssetBytes = core::usize{64u} << 20u;
-
-// Only Missing falls through to lower layers or host content.
-enum class LookupStatus : core::u8 {
-    Found = 0,
-    Missing,
-    Masked,
-    Invalid,
-    Unsupported,
-};
-
-[[nodiscard]] constexpr core::StrView LookupStatusName(LookupStatus status) noexcept {
-    switch (status) {
-    case LookupStatus::Found:
-        return "found";
-    case LookupStatus::Missing:
-        return "missing";
-    case LookupStatus::Masked:
-        return "masked";
-    case LookupStatus::Invalid:
-        return "invalid";
-    case LookupStatus::Unsupported:
-        return "unsupported";
-    }
-    return "unknown";
-}
-
-struct OverriddenClaim {
-    core::Str pack_id{};
-    core::i32 priority = 0;
-    bool masked = false;
-
-    [[nodiscard]] bool operator==(const OverriddenClaim&) const noexcept = default;
-};
-
-struct ConflictDiagnostic {
-    core::Str key{};
-    core::Str winning_pack_id{};
-    core::i32 winning_priority = 0;
-    LookupStatus winning_status = LookupStatus::Found;
-    std::vector<OverriddenClaim> overridden{};
-
-    [[nodiscard]] bool operator==(const ConflictDiagnostic&) const noexcept = default;
-};
 
 enum class ResetScope : core::u32 {
     None = 0u,
@@ -167,24 +125,8 @@ public:
     [[nodiscard]] core::u64 Generation() const;
 
 private:
-    struct PublishedStack {
-        core::u64 generation = 0u;
-        std::vector<SemanticLayer> layers{};
-        TotalConversionIsolation isolation{};
-    };
-
-    struct NegativeEntry {
-        LookupStatus status = LookupStatus::Missing;
-        core::Str owner_pack_id{};
-        core::i32 owner_priority = 0;
-        core::Str diagnostic{};
-    };
-
-    [[nodiscard]] std::shared_ptr<const PublishedStack> CurrentStack() const;
-
-    mutable std::shared_mutex m_mutex{};
-    std::shared_ptr<const PublishedStack> m_stack{};
-    mutable core::StringMap<NegativeEntry> m_negative_cache{};
+    struct Impl;
+    core::HeapBox<Impl> m_impl;
 };
 
 } // namespace modding

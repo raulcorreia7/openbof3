@@ -1,5 +1,14 @@
+#include <bof3/assets/schema/content.hpp>
+#include <bof3/render/ui/retail_ui_presenter.hpp>
 #include <bof3/render/ui/widgets_render.hpp>
+#include <bof3/systems/battle/command_ring.hpp>
 #include <bof3/systems/core/types.hpp>
+#include <bof3/systems/field/camp_menu.hpp>
+#include <bof3/systems/field/dialogue_box.hpp>
+#include <bof3/systems/field/inn_controller.hpp>
+#include <bof3/systems/field/shop_controller.hpp>
+#include <bof3/systems/party/inventory.hpp>
+#include <bof3/systems/party/party.hpp>
 
 #include "widgets_internal.hpp"
 

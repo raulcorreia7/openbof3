@@ -22,4 +22,3 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
-#include <engine/platform/dynlib.hpp>

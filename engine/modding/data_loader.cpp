@@ -1,4 +1,5 @@
 #include <engine/core/json/json.hpp>
+#include <engine/core/rules/patch_operation.hpp>
 #include <engine/modding/data_loader.hpp>
 
 #include <algorithm>

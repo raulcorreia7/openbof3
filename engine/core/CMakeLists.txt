@@ -204,7 +204,7 @@ if(CORE_BUILD_RUNTIME)
 
 	engine_library(engine_core
 		TYPE ${_engine_core_lib_type}
-		ALIAS engine::core engine::base sdk::base
+		ALIAS engine::core
 		HEADER_BASE "${_engine_root}"
 		SOURCES ${_engine_core_sources}
 		HEADERS
@@ -241,7 +241,6 @@ if(CORE_BUILD_RUNTIME)
 			rules/attribute_set.hpp
 			rules/data_pipeline.hpp
 			rules/patch_operation.hpp
-			rules/pipeline.hpp
 			save/mod_bag_codec.hpp
 			achievements.hpp
 			asset_store.hpp
@@ -256,10 +255,11 @@ if(CORE_BUILD_RUNTIME)
 			engine::text_codecs
 			engine::raii
 			engine::io
-			Threads::Threads
 			ankerl::unordered_dense
 		PRIVATE_LIBS
+			Threads::Threads
 			engine::paths
+			cgltf::cgltf
 			minizip::minizip
 			ZLIB::ZLIB
 			wuffs::wuffs

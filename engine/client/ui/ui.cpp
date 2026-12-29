@@ -1,12 +1,7 @@
-#include <engine/client/ui.hpp>
+#include <engine/client/ui/ui.hpp>
 
 #include <algorithm>
 #include <utility>
-
-#if defined(ENGINE_HAS_SDL3)
-  #include <SDL3/SDL_gamepad.h>
-  #include <SDL3/SDL_init.h>
-#endif
 
 namespace client {
 
@@ -175,29 +170,6 @@ void DebugHUDRegistry::RenderAll(DebugHUDContext& ctx) const {
     for (const Panel& p : m_panels) {
         if (p.fn) p.fn(ctx);
     }
-}
-
-// --- SDL3 Gamepad seam ---
-
-std::vector<GamepadState> PollGamepads() {
-    std::vector<GamepadState> out;
-#if defined(ENGINE_HAS_SDL3)
-    if (!SDL_WasInit(SDL_INIT_GAMEPAD)) {
-        return out;
-    }
-    int count = 0;
-    SDL_JoystickID* ids = SDL_GetGamepads(&count);
-    if (ids != nullptr) {
-        out.reserve(static_cast<usize>(count));
-        for (int i = 0; i < count; ++i) {
-            GamepadState st{};
-            st.connected = true;
-            out.push_back(st);
-        }
-        SDL_free(ids);
-    }
-#endif
-    return out;
 }
 
 } // namespace client

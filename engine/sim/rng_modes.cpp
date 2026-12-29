@@ -1,4 +1,5 @@
 #include <engine/sim/rng_modes.hpp>
+#include <engine/sim/scaling_math.hpp>
 
 #include <algorithm>
 

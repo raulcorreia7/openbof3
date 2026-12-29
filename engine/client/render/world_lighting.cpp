@@ -1,4 +1,5 @@
 #include <engine/client/render/world_lighting.hpp>
+#include <engine/core/math/color.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include <algorithm>

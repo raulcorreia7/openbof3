@@ -1,4 +1,7 @@
+#include <engine/core/vfs/vfs.hpp>
+#include <engine/sim/identity.hpp>
 #include <engine/sim/luau_host.hpp>
+#include <engine/sim/runtime.hpp>
 
 #include <algorithm>
 #include <chrono>

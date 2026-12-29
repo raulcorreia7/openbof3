@@ -6,8 +6,6 @@
 
 #include <engine/core/scalars.hpp>
 
-#include <algorithm>
-
 namespace core {
 
 struct RuntimePerfConfig {
@@ -79,7 +77,7 @@ struct RuntimePerfConfig {
             out.present_hz = kDefaultPresentHz;
         }
         if (out.present_hz < kMinPresentHz) out.present_hz = kDefaultPresentHz;
-        out.present_hz = std::min(out.present_hz, kMaxPresentHz);
+        if (out.present_hz > kMaxPresentHz) out.present_hz = kMaxPresentHz;
         return out;
     }
 

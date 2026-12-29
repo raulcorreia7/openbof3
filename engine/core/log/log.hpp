@@ -5,8 +5,6 @@
 
 #include <engine/core/strings.hpp>
 
-#include <array>
-
 namespace core {
 
 enum class LogLevel : u8 {

@@ -5,13 +5,17 @@
 #include <engine/core/math/vector.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/core/vfs/async_vfs.hpp>
+#include <engine/core/vfs/overlay.hpp>
 
-#include <array>
 #include <functional>
 #include <memory>
-#include <shared_mutex>
 #include <vector>
+
+namespace io {
+class AsyncVFS;
+class ByteSource;
+class Mount;
+} // namespace io
 
 namespace core {
 
@@ -225,26 +229,8 @@ public:
                                 SemanticNamespace expected_ns) const;
 
 private:
-    struct MountEntry {
-        io::Vfs::mount_id id = 0u;
-        i32 priority = 0;
-        u64 seq = 0u;
-        u64 generation = 1u;
-        Str pack_id;
-        std::shared_ptr<const io::Mount> provider;
-    };
-
-    struct PublishedMounts {
-        u64 published_generation = 0u;
-        std::vector<MountEntry> mounts;
-    };
-
-    [[nodiscard]] std::shared_ptr<const PublishedMounts> CurrentSnapshot() const noexcept;
-
-    mutable std::shared_mutex m_mutex;
-    std::shared_ptr<const PublishedMounts> m_published;
-    io::Vfs::mount_id m_next_id = 1u;
-    u64 m_next_seq = 1u;
+    struct Impl;
+    HeapBox<Impl> m_impl;
 };
 
 struct VfsSemanticHit {

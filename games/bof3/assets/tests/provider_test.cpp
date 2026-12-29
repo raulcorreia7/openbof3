@@ -1,4 +1,5 @@
 #include <bof3/assets/formats/texture.hpp>
+#include <engine/core/jobs/jobs.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
 #include <engine/modding/provider_mount.hpp>
 #include <engine/platform/dynlib.hpp>

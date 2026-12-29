@@ -383,11 +383,7 @@ constexpr SdkMountProviderApi kProviderApi{
 } // namespace
 
 extern "C" {
-#if defined(_WIN32)
-__declspec(dllexport)
-#elif defined(__GNUC__) || defined(__clang__)
-__attribute__((visibility("default")))
-#endif
+SDK_MOUNT_PROVIDER_EXPORT
 const SdkMountProviderApi* engine_get_mount_provider(void) { // NOLINT(readability-identifier-naming) -- C11 ABI export
     return &kProviderApi;
 }

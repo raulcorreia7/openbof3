@@ -29,6 +29,27 @@ inline constexpr u8 kMouseButtonLeft = 1u << 0u;
 inline constexpr u8 kMouseButtonRight = 1u << 1u;
 inline constexpr u8 kMouseButtonMiddle = 1u << 2u;
 
+enum class GamepadButton : u8 {
+    South = 0,
+    East = 1,
+    West = 2,
+    North = 3,
+    Back = 4,
+    Guide = 5,
+    Start = 6,
+    LeftStick = 7,
+    RightStick = 8,
+    LeftShoulder = 9,
+    RightShoulder = 10,
+    DpadUp = 11,
+    DpadDown = 12,
+    DpadLeft = 13,
+    DpadRight = 14,
+};
+
+[[nodiscard]] Str ScancodeName(u32 scancode);
+[[nodiscard]] u32 ScancodeFromName(StrView name);
+
 enum class VSyncMode : u8 {
     Adaptive = 0,
     On,
@@ -70,25 +91,14 @@ struct MouseState {
     i32 wheel_y = 0;
 };
 
-class IWindowHost {
+class HeadlessWindowHost final {
 public:
-    virtual ~IWindowHost() = default;
-    [[nodiscard]] virtual bool Initialize(const WindowDesc& desc) = 0;
-    virtual void PollEvents() = 0;
-    [[nodiscard]] virtual bool ShouldClose() const noexcept = 0;
-    [[nodiscard]] virtual UVec2 FramebufferSize() const noexcept = 0;
-    [[nodiscard]] virtual DisplayMetrics CurrentDisplayMetrics() const noexcept = 0;
-    virtual void Shutdown() = 0;
-};
-
-class HeadlessWindowHost final : public IWindowHost {
-public:
-    bool Initialize(const WindowDesc& desc) override;
-    void PollEvents() override;
-    [[nodiscard]] bool ShouldClose() const noexcept override { return m_closed; }
-    [[nodiscard]] UVec2 FramebufferSize() const noexcept override { return m_size; }
-    [[nodiscard]] DisplayMetrics CurrentDisplayMetrics() const noexcept override { return m_metrics; }
-    void Shutdown() override;
+    bool Initialize(const WindowDesc& desc);
+    void PollEvents();
+    [[nodiscard]] bool ShouldClose() const noexcept { return m_closed; }
+    [[nodiscard]] UVec2 FramebufferSize() const noexcept { return m_size; }
+    [[nodiscard]] DisplayMetrics CurrentDisplayMetrics() const noexcept { return m_metrics; }
+    void Shutdown();
 
 private:
     UVec2 m_size{kDefaultWindowWidth, kDefaultWindowHeight};
@@ -97,21 +107,21 @@ private:
 };
 
 // SDL3 window + event + keyboard/gamepad host (header stays 100% SDL-free).
-class SdlWindowHost final : public IWindowHost {
+class SdlWindowHost final {
 public:
     SdlWindowHost() = default;
-    ~SdlWindowHost() override;
+    ~SdlWindowHost();
 
     SdlWindowHost(const SdlWindowHost&) = delete;
     SdlWindowHost& operator=(const SdlWindowHost&) = delete;
 
-    bool Initialize(const WindowDesc& desc) override;
-    void PollEvents() override;
+    bool Initialize(const WindowDesc& desc);
+    void PollEvents();
     void WaitEventTimeoutMs(i32 timeout_ms);
-    [[nodiscard]] bool ShouldClose() const noexcept override { return m_should_close; }
-    [[nodiscard]] UVec2 FramebufferSize() const noexcept override { return m_size; }
-    [[nodiscard]] DisplayMetrics CurrentDisplayMetrics() const noexcept override { return m_metrics; }
-    void Shutdown() override;
+    [[nodiscard]] bool ShouldClose() const noexcept { return m_should_close; }
+    [[nodiscard]] UVec2 FramebufferSize() const noexcept { return m_size; }
+    [[nodiscard]] DisplayMetrics CurrentDisplayMetrics() const noexcept { return m_metrics; }
+    void Shutdown();
 
     [[nodiscard]] void* NativeWindow() const noexcept { return m_window; }
     [[nodiscard]] bool IsKeyDown(u32 scancode) const noexcept;

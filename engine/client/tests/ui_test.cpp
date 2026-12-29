@@ -1,8 +1,8 @@
 #include <engine/client/settings/registry.hpp>
-#include <engine/client/ui.hpp>
 #include <engine/client/ui/mod_gui_renderer.hpp>
 #include <engine/client/ui/overlay_host.hpp>
 #include <engine/client/ui/overlay_stack.hpp>
+#include <engine/client/ui/ui.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/input_glyphs.hpp>
 

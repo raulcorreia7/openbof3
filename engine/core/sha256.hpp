@@ -1,12 +1,12 @@
 #pragma once
 
 // Cryptographic SHA-256 digest and streaming hasher backed by vendored Wuffs.
-// Public header hides all Wuffs declarations behind PIMPL.
+// Public header hides all Wuffs declarations behind inline opaque storage (0 heap allocations).
 
 #include <engine/core/strings.hpp>
 
 #include <array>
-#include <memory>
+#include <cstddef>
 
 namespace core {
 
@@ -15,23 +15,23 @@ using SHA256Digest = std::array<u8, kSha256DigestSize>;
 
 class SHA256Hasher {
 public:
-    SHA256Hasher();
-    ~SHA256Hasher();
+    SHA256Hasher() noexcept;
+    ~SHA256Hasher() noexcept = default;
 
     SHA256Hasher(const SHA256Hasher&) = delete;
     SHA256Hasher& operator=(const SHA256Hasher&) = delete;
-    SHA256Hasher(SHA256Hasher&&) noexcept;
-    SHA256Hasher& operator=(SHA256Hasher&&) noexcept;
+    SHA256Hasher(SHA256Hasher&&) noexcept = default;
+    SHA256Hasher& operator=(SHA256Hasher&&) noexcept = default;
 
-    void Reset();
-    void Update(ByteSpan data);
-    void Update(StrView text);
-    [[nodiscard]] SHA256Digest Finalize() const;
+    void Reset() noexcept;
+    void Update(ByteSpan data) noexcept;
+    void Update(StrView text) noexcept;
+    [[nodiscard]] SHA256Digest Finalize() const noexcept;
     [[nodiscard]] Str FinalizeHex() const;
 
 private:
-    struct Impl;
-    std::unique_ptr<Impl> m_impl;
+    static constexpr usize kStorageBytes = 256u;
+    alignas(std::max_align_t) mutable byte m_storage[kStorageBytes]{};
 };
 
 [[nodiscard]] SHA256Digest Sha256(ByteSpan data);

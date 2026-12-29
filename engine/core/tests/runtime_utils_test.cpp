@@ -3,8 +3,10 @@
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/hardware_caps.hpp>
 #include <engine/core/jobs/jobs.hpp>
+#include <engine/core/log/log.hpp>
 #include <engine/core/math/batch_simd.hpp>
 #include <engine/core/math/pixel_simd.hpp>
+#include <engine/core/math/primitives_3d.hpp>
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/memory/lru_cache.hpp>
 #include <engine/core/perf_config.hpp>

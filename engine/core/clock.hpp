@@ -3,7 +3,6 @@
 #include <engine/core/scalars.hpp>
 
 #include <chrono>
-#include <cstdint>
 
 namespace core {
 

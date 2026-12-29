@@ -1,9 +1,11 @@
-#include <engine/client/ui.hpp>
+#include <engine/client/ui/ui.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/memory/lru_cache.hpp>
+#include <engine/core/sha256.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/core/vfs/vfs.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/rewind.hpp>
 #include <engine/sim/runtime.hpp>
@@ -145,5 +147,28 @@ void BenchRewindCompression() {
     b.run("RewindBuffer::PushBytes (32 KiB state)", [&] {
         const bool ok = rewind.PushBytes(++tick, 1u, raw);
         nb::doNotOptimizeAway(ok);
+    });
+}
+
+void BenchSha256AndVfs() {
+    std::cout << "\n=== 8b. SHA-256 (1 KiB) & Vfs::ReadRange (4 KiB) ===\n";
+    std::vector<byte> payload(1024u, byte{0x3C});
+    for (usize i = 0; i < payload.size(); ++i) payload[i] = static_cast<byte>((i * 17u) & 0xFFu);
+
+    std::vector<byte> file_bytes(16u * 1024u, byte{0x5A});
+    auto mount = io::MakeMemoryMount({io::NamedBytes{"data/table.bin", file_bytes}});
+    io::Vfs vfs;
+    if (mount) (void)vfs.Add(*mount);
+    std::vector<byte> read_buf(4096u);
+
+    nb::Bench b;
+    b.title("SHA-256 & VFS ReadRange").unit("op").warmup(100).minEpochIterations(2000);
+    b.run("core::Sha256 (1 KiB)", [&] {
+        const auto d = core::Sha256(ByteSpan{payload});
+        nb::doNotOptimizeAway(d);
+    });
+    b.run("io::Vfs::ReadRange (4 KiB)", [&] {
+        const auto r = vfs.ReadRange("data/table.bin", 1024u, MutByteSpan{read_buf});
+        nb::doNotOptimizeAway(r);
     });
 }

@@ -3,7 +3,6 @@
 #include <engine/core/scalars.hpp>
 #include <engine/sim/scaling/config.hpp>
 
-#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>

@@ -1,6 +1,6 @@
+#include <engine/client/render/shader_library.hpp>
 #include <engine/client/render/visual_fx.hpp>
 #include <engine/client/render/weather_particles.hpp>
-#include <engine/client/shader_library.hpp>
 #include <engine/core/quad_geometry.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/mount.hpp>

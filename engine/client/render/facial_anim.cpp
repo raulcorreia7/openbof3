@@ -1,4 +1,4 @@
-#include <engine/client/facial_anim.hpp>
+#include <engine/client/render/facial_anim.hpp>
 
 #include <algorithm>
 #include <array>

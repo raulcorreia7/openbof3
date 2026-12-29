@@ -1,6 +1,7 @@
-#include <engine/client/platform.hpp>
+#include <engine/client/editor/platform.hpp>
 #include <engine/client/render/visual_fx.hpp>
 #include <engine/core/hash.hpp>
+#include <engine/core/math/color.hpp>
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/quad_geometry.hpp>
 

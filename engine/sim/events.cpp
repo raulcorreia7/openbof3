@@ -25,14 +25,23 @@ void EventQueue::Flush() {
     RequireIdle();
     if (!m_pending) return;
     auto guard = EnterDispatch();
-    const usize count = m_channels.size();
-    for (auto& [type, channel] : m_channels) channel->BeginDispatch();
-
+    core::SmallVector<IChannel*, 8> active = std::move(m_dirty_channels);
+    m_dirty_channels.clear();
+    for (IChannel* ch : active) {
+        ch->queued_dirty = false;
+        ch->BeginDispatch();
+    }
     m_pending = false;
+    usize idx = 0u;
     try {
-        // Handlers can insert new channels and invalidate iterators.
-        for (usize i = 0; i < count; ++i) m_channels.values()[i].second->Deliver();
+        for (; idx < active.size(); ++idx) active[idx]->Deliver();
     } catch (...) {
+        for (usize rem = idx; rem < active.size(); ++rem) {
+            if (!active[rem]->queued_dirty) {
+                active[rem]->queued_dirty = true;
+                m_dirty_channels.push_back(active[rem]);
+            }
+        }
         m_pending = true;
         throw;
     }
@@ -41,6 +50,7 @@ void EventQueue::Flush() {
 void EventQueue::clear() {
     RequireIdle();
     for (auto& [type, channel] : m_channels) channel->clear();
+    m_dirty_channels.clear();
     m_pending = false;
 }
 

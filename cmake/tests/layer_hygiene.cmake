@@ -70,7 +70,6 @@ write_fixture("${LAYER_ROOT}" "engine/sim/tests/events_test.cpp" "#include <doct
 write_fixture("${LAYER_ROOT}" "tools/tests/test_content.py" "import unittest\n")
 write_fixture("${LAYER_ROOT}" "sdk/abi/types.hpp" "namespace sdk { struct Record; }\n")
 write_fixture("${LAYER_ROOT}" "games/bof3/party.hpp" "namespace bof3 { struct Party; }\n")
-write_fixture("${LAYER_ROOT}" "engine/client/editor/window.cpp" "#include <SDL3/SDL.h>\n")
 write_fixture("${LAYER_ROOT}" "engine/platform/sdl/window.cpp" "#include <SDL3/SDL.h>\n")
 write_fixture("${LAYER_ROOT}" "engine/modding/data/prototype_registry.cpp" "#include <engine/modding/prototype_registry.hpp>\n")
 write_fixture("${LAYER_ROOT}" "engine/modding/package/package.cpp" "#include <engine/modding/package.hpp>\n")
@@ -88,6 +87,7 @@ write_fixture("${LAYER_ROOT}" "engine/client/ui/overlay_host_rml.cpp" "#include 
 openbof_run_layer(allowed)
 
 openbof_forbidden_fixture(misplaced_test "engine/modding/pack/data_test.cpp" "int main() { return 0; }\n")
+openbof_forbidden_fixture(sdl_in_client "engine/client/editor/window.cpp" "#include <SDL3/SDL.h>\n")
 openbof_forbidden_fixture(misplaced_tool_test "tools/cook/test_data.py" "import unittest\n")
 openbof_forbidden_fixture(embedded_test "engine/sim/solver.cpp" "TEST_CASE(\"test\") {}\n")
 openbof_forbidden_fixture(test_header "engine/core/io.cpp" "#include \"../tests/io.hpp\"\n")

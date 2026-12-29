@@ -6,14 +6,13 @@
 
 #include <engine/core/audio_clip.hpp>
 #include <engine/core/audio_synth.h>
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/memory/spsc_ring.hpp>
 #include <engine/core/strings.hpp>
 
 #include <array>
 #include <atomic>
-#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -149,10 +148,10 @@ public:
     // Real-time audio callback: ZERO heap allocations, ZERO mutexes, ZERO syscalls.
     void RenderAudioFrames(f32* out_interleaved, u32 frames, u32 channels) noexcept;
 
-    // Optional SDL3 SDL_AudioStream output seam delegated to platform::AudioOutputDevice.
-    [[nodiscard]] bool OpenSdlStream();
-    void CloseSdlStream() noexcept;
-    [[nodiscard]] bool IsSdlStreamOpen() const noexcept;
+    // Optional audio output stream seam delegated to platform::AudioOutputDevice.
+    [[nodiscard]] bool OpenOutputStream();
+    void CloseOutputStream() noexcept;
+    [[nodiscard]] bool IsOutputStreamOpen() const noexcept;
 
     [[nodiscard]] u32 SampleRate() const noexcept { return m_sample_rate; }
     [[nodiscard]] u32 Channels() const noexcept { return m_channels; }

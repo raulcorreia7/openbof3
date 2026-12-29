@@ -32,7 +32,6 @@ target_link_libraries(bof3_extras
 	PUBLIC
 		bof3::schema
 		engine::core
-		engine::sim
 		engine::scaling
 	PRIVATE
 		engine::scaling_toml

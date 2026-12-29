@@ -256,7 +256,7 @@ Renderer::Impl::~Impl() {
         if (*th) device.DestroyTexture(*th);
         *th = {};
     }
-    if (window != nullptr) device.ReleaseWindow(window);
+    if (window != nullptr) device.ReleaseWindow(rhi::WindowHandle{window});
 }
 
 bool Renderer::Impl::RebuildSwapchainFormatResources(TextureFormat next_format) {
@@ -330,11 +330,11 @@ ViewportPlan Renderer::ResolveViewport(u32 width, u32 height, bool camera_allow_
 
 bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cstr shader_override_dir,
                     core::JobSystem* jobs, cstr shader_cache_dir) {
-    if (m_impl || Device::Backend() != RHIBackendKind::SDLGPU) return false;
+    if (m_impl || Device::Backend() == RHIBackendKind::Null) return false;
     auto state = std::make_unique<Impl>();
     auto& device = state->device;
     if (!device.IsReady() || !state->atlas.Load(font_path)) return false;
-    if (window != nullptr && !device.ClaimWindow(window)) return false;
+    if (window != nullptr && !device.ClaimWindow(rhi::WindowHandle{window})) return false;
     state->window = window;
     state->filter = filter;
     state->shader_dir = shader_override_dir != nullptr ? Str{shader_override_dir} : Str{};
@@ -348,7 +348,7 @@ bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cst
     const auto shaders =
         CompileSceneShaders(filter, state->shader_cache, state->shader_dir, &state->last_shader_error, state->jobs);
     if (!shaders) return false;
-    state->swapchain_format = device.SwapchainFormat(window);
+    state->swapchain_format = device.SwapchainFormat(rhi::WindowHandle{window});
     state->hdr_format = SelectHdrTargetFormat(state->caps, false);
     PipelineSet set{};
     if (!CreateScenePipelines(device, *shaders, state->swapchain_format, state->depth_format, state->caps, set)) {
@@ -362,8 +362,7 @@ bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cst
         return false;
     }
     state->last_shader_error.clear();
-    ENGINE_LOG_INFO("renderer",
-                    Str{"SDL_GPU driver="} + Str{device.DriverName()} + (window ? " swapchain" : " offscreen"));
+    ENGINE_LOG_INFO("renderer", Str{"RHI driver="} + Str{device.DriverName()} + (window ? " swapchain" : " offscreen"));
     m_impl = std::move(state);
     return true;
 }
@@ -505,7 +504,7 @@ bool Renderer::Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, 
     TextureHandle target{};
     u32 swap_w = 0u;
     u32 swap_h = 0u;
-    const bool acquired = device.AcquireSwapchainTexture(cmd, state.window, target, swap_w, swap_h);
+    const bool acquired = device.AcquireSwapchainTexture(cmd, rhi::WindowHandle{state.window}, target, swap_w, swap_h);
     if (!acquired) {
         (void)device.Submit(cmd);
         return false;
@@ -514,7 +513,7 @@ bool Renderer::Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, 
         (void)device.Submit(cmd);
         return true;
     }
-    const TextureFormat current_fmt = device.SwapchainFormat(state.window);
+    const TextureFormat current_fmt = device.SwapchainFormat(rhi::WindowHandle{state.window});
     if (current_fmt != state.swapchain_format) {
         if (!state.RebuildSwapchainFormatResources(current_fmt)) {
             (void)device.Submit(cmd);

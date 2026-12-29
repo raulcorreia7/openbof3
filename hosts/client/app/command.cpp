@@ -1,6 +1,6 @@
 #include "command.hpp"
 
-#include <engine/client/platform.hpp>
+#include <engine/client/editor/platform.hpp>
 #include <engine/core/strings.hpp>
 
 #include <algorithm>

@@ -1,5 +1,6 @@
 // Real SDL3 SDL_GPU backend lifecycle and device capabilities.
 #include <engine/core/hardware_caps.hpp>
+#include <engine/core/log/log.hpp>
 #include <engine/rhi/rhi.hpp>
 
 #include "internal.hpp"
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdlib>
 #include <memory>
 
 namespace rhi {
@@ -89,8 +91,8 @@ struct NegotiatedVulkanState {
     }
 
     void ApplyTo(DeviceCapabilities& caps) const noexcept {
-        caps.vulkan_api_major = api_major.load(std::memory_order_relaxed);
-        caps.vulkan_api_minor = api_minor.load(std::memory_order_relaxed);
+        caps.api_major = api_major.load(std::memory_order_relaxed);
+        caps.api_minor = api_minor.load(std::memory_order_relaxed);
         caps.supported_shader_formats = shader_formats.load(std::memory_order_relaxed);
         caps.supports_anisotropy = anisotropy.load(std::memory_order_relaxed);
         caps.supports_depth_clamping = depth_clamping.load(std::memory_order_relaxed);
@@ -123,6 +125,12 @@ constexpr std::array<VulkanDeviceProfile, 4> kVulkanProfiles{{
 
 NegotiatedVulkanState g_negotiated_vulkan{};
 std::atomic<bool> g_gpu_debug_mode{false};
+
+[[nodiscard]] constexpr u32 MakeVulkanApiVersion(u32 major, u32 minor, u32 patch = 0u) noexcept {
+    constexpr u32 kMajorShift = 22u;
+    constexpr u32 kMinorShift = 12u;
+    return (major << kMajorShift) | (minor << kMinorShift) | patch;
+}
 
 SDL_GPUDevice* TryCreateGpuDevice(const VulkanDeviceProfile& profile) {
     const SDL_PropertiesID props = SDL_CreateProperties();
@@ -208,7 +216,7 @@ void ProbeAdapterClassification(SDL_GPUDevice* gpu, StrView driver_name, ProbedG
                               core::IsSoftwareGpuDriverName(reported_driver);
     out.is_swiftshader =
         ContainsSwiftShader(driver_name) || ContainsSwiftShader(adapter_name) || ContainsSwiftShader(reported_driver);
-    const char* steam_deck_env = SDL_getenv("SteamDeck");
+    const char* steam_deck_env = std::getenv("SteamDeck");
     const bool steam_deck_host = steam_deck_env != nullptr && *steam_deck_env != '\0' && StrView{steam_deck_env} != "0";
     out.is_handheld_apu = steam_deck_host || core::IsHandheldGpuAdapterName(adapter_name, reported_driver);
     out.is_low_power_igpu = !out.is_handheld_apu && core::IsLowPowerIgpuAdapterName(adapter_name, reported_driver);
@@ -298,13 +306,15 @@ void ProbeAdapterClassification(SDL_GPUDevice* gpu, StrView driver_name, ProbedG
 
 void LogGpuDeviceSummary(const Str& driver, const VulkanDeviceProfile& negotiated, const ProbedGpuFeatures& probed,
                          bool constrained) noexcept {
-    SDL_LogInfo(SDL_LOG_CATEGORY_RENDER,
-                "SDL_GPU driver=%s api=%u.%u aniso=%d hdr=%d r11g11b10=%d d32=%d d24=%d msaa4x=%d sw=%d "
-                "handheld=%d igpu=%d constrained=%d",
-                driver.c_str(), negotiated.api_major, negotiated.api_minor, negotiated.anisotropy ? 1 : 0,
-                probed.hdr_float ? 1 : 0, probed.r11g11b10_float ? 1 : 0, probed.supports_d32_float ? 1 : 0,
-                probed.supports_d24_unorm ? 1 : 0, probed.msaa_4x ? 1 : 0, probed.software_rasterizer ? 1 : 0,
-                probed.is_handheld_apu ? 1 : 0, probed.is_low_power_igpu ? 1 : 0, constrained ? 1 : 0);
+    ENGINE_LOG_INFO(
+        "rhi", "RHI driver=" + driver + " api=" + std::to_string(negotiated.api_major) + "." +
+                   std::to_string(negotiated.api_minor) + " aniso=" + (negotiated.anisotropy ? "1" : "0") +
+                   " hdr=" + (probed.hdr_float ? "1" : "0") + " r11g11b10=" + (probed.r11g11b10_float ? "1" : "0") +
+                   " d32=" + (probed.supports_d32_float ? "1" : "0") +
+                   " d24=" + (probed.supports_d24_unorm ? "1" : "0") + " msaa4x=" + (probed.msaa_4x ? "1" : "0") +
+                   " sw=" + (probed.software_rasterizer ? "1" : "0") +
+                   " handheld=" + (probed.is_handheld_apu ? "1" : "0") +
+                   " igpu=" + (probed.is_low_power_igpu ? "1" : "0") + " constrained=" + (constrained ? "1" : "0"));
 }
 
 } // namespace
@@ -326,8 +336,8 @@ Device::Device() : m_impl(std::make_unique<Impl>()) {
 
     VulkanDeviceProfile negotiated{};
     m_impl->gpu = AcquireBestGpuDevice(debug_mode, negotiated);
-    m_impl->vulkan_api_major = negotiated.api_major;
-    m_impl->vulkan_api_minor = negotiated.api_minor;
+    m_impl->api_major = negotiated.api_major;
+    m_impl->api_minor = negotiated.api_minor;
     m_impl->anisotropy_supported = negotiated.anisotropy;
     m_impl->depth_clamping_supported = negotiated.depth_clamping;
     m_impl->clip_distance_supported = negotiated.clip_distance;

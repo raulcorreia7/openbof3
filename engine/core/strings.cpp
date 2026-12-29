@@ -51,9 +51,11 @@ struct StringInterner::Impl {
     }
 };
 
-StringInterner::StringInterner(usize reserve_bytes) : m_impl(std::make_unique<Impl>(reserve_bytes)) {}
+StringInterner::StringInterner(usize reserve_bytes) : m_impl(new Impl(reserve_bytes)) {}
 
-StringInterner::~StringInterner() = default;
+StringInterner::~StringInterner() {
+    delete m_impl;
+}
 
 StrID StringInterner::Intern(StrView text) {
     if (text.empty()) return StrID{};
@@ -94,6 +96,20 @@ usize StringInterner::Count() const noexcept {
 StringInterner& GlobalInterner() noexcept {
     static StringInterner instance{};
     return instance;
+}
+
+Str ToLowerAscii(StrView text) {
+    Str out;
+    out.reserve(text.size());
+    for (const c8 ch : text) out.push_back(ToLowerAscii(ch));
+    return out;
+}
+
+Str ToUpperAscii(StrView text) {
+    Str out;
+    out.reserve(text.size());
+    for (const c8 ch : text) out.push_back(ToUpperAscii(ch));
+    return out;
 }
 
 } // namespace core

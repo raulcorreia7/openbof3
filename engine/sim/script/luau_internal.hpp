@@ -1,12 +1,16 @@
 #pragma once
 
+#include <engine/core/memory/arena.hpp>
 #include <engine/core/memory/small_vector.hpp>
+#include <engine/sim/identity.hpp>
 #include <engine/sim/luau_sandbox.hpp>
+#include <engine/sim/runtime.hpp>
 
 #include "luau_reload.hpp"
 
 #include <ankerl/unordered_dense.h>
 #include <atomic>
+#include <deque>
 #include <initializer_list>
 #include <lua.h>
 #include <luacode.h>
@@ -207,12 +211,19 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
         bool alive = false;
     };
 
+    struct PooledWrapStep {
+        void* userdata = nullptr;
+        int closure_ref = LUA_NOREF;
+    };
+
     ankerl::unordered_dense::segmented_map<Str, ModRuntime, ModKeyHash, std::equal_to<>> mods;
     ankerl::unordered_dense::map<StrID, std::vector<EventHandlerRef>> event_handlers;
     u64 event_handlers_generation = 0u;
     ankerl::unordered_dense::map<StrID, std::vector<SystemWrapperRef>> system_wrappers;
     ankerl::unordered_dense::map<StrID, FlatWrapChain> flat_wrap_chains;
     core::SmallVector<ActiveWrapFrame, 4> active_wrap_frames;
+    std::vector<PooledWrapStep> wrap_step_pool;
+    usize wrap_step_depth = 0u;
     u64 next_wrap_token = 1u;
     ankerl::unordered_dense::map<StrID, bool> wrapped_systems;
     ankerl::unordered_dense::map<StrID, bool> wrap_override_systems;
@@ -222,7 +233,7 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     std::vector<NthTickHandlerRef> nth_tick_handlers;
     u64 nth_tick_generation = 0u;
     ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, LuauHostFn>> host_functions;
-    std::vector<HostFnSlot> host_fn_slots;
+    std::deque<HostFnSlot> host_fn_slots;
     ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, u32>> host_fn_slot_index;
     ankerl::unordered_dense::map<Str, std::shared_ptr<const io::Mount>, ModKeyHash, std::equal_to<>> mod_mounts;
     std::vector<std::pair<Str, LuauScalar>> pending_event_fields;

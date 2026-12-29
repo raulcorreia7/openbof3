@@ -1,10 +1,10 @@
 #pragma once
 
+#include <engine/core/fn_view.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
 #include <filesystem>
-#include <functional>
 #include <memory>
 #include <utility>
 
@@ -55,7 +55,7 @@ struct PathParts {
     return {path.substr(0, slash), path.substr(slash + 1)};
 }
 
-using entry_visitor = std::function<core::Expected<void, io::VfsError>(core::StrView, const EntryStatus&)>;
+using entry_visitor = core::FnView<core::Expected<void, io::VfsError>(core::StrView, const EntryStatus&)>;
 
 [[nodiscard]] core::Expected<directory_handle, io::VfsError> OpenRoot(const std::filesystem::path&, RootAccess);
 

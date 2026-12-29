@@ -2,8 +2,6 @@
 
 #include <engine/sim/scaling/config.hpp>
 
-#include <cstdint>
-
 namespace sim::scaling {
 enum class DragonApTurnPhase : core::u8 {
     Idle = 0,

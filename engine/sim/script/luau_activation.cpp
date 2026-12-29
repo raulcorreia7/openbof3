@@ -16,18 +16,24 @@ bool IsZeroDigest(const core::SHA256Digest& digest) noexcept {
     return std::ranges::all_of(digest, [](u8 b) noexcept { return b == 0u; });
 }
 
+void AppendLengthPrefixed(std::vector<core::byte>& out, core::StrView text) {
+    core::AppendLe(out, static_cast<core::u64>(text.size()));
+    const auto raw = std::as_bytes(std::span{text.data(), text.size()});
+    out.insert(out.end(), raw.begin(), raw.end());
+}
+
 core::SHA256Digest ComputeModDigest(const ModScriptSet& mod) {
     if (!IsZeroDigest(mod.content_sha256)) return mod.content_sha256;
     std::vector<core::byte> payload;
-    internal::AppendLengthPrefixed(payload, mod.mod_id);
-    internal::AppendLengthPrefixed(payload, mod.version);
-    internal::AppendLengthPrefixed(payload, mod.settings_luau);
-    internal::AppendLengthPrefixed(payload, mod.settings_updates_luau);
-    internal::AppendLengthPrefixed(payload, mod.settings_final_fixes_luau);
-    internal::AppendLengthPrefixed(payload, mod.data_luau);
-    internal::AppendLengthPrefixed(payload, mod.data_updates_luau);
-    internal::AppendLengthPrefixed(payload, mod.data_final_fixes_luau);
-    internal::AppendLengthPrefixed(payload, mod.control_luau);
+    AppendLengthPrefixed(payload, mod.mod_id);
+    AppendLengthPrefixed(payload, mod.version);
+    AppendLengthPrefixed(payload, mod.settings_luau);
+    AppendLengthPrefixed(payload, mod.settings_updates_luau);
+    AppendLengthPrefixed(payload, mod.settings_final_fixes_luau);
+    AppendLengthPrefixed(payload, mod.data_luau);
+    AppendLengthPrefixed(payload, mod.data_updates_luau);
+    AppendLengthPrefixed(payload, mod.data_final_fixes_luau);
+    AppendLengthPrefixed(payload, mod.control_luau);
     return core::Sha256(ByteSpan{payload});
 }
 

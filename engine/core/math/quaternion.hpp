@@ -12,7 +12,6 @@
   #define GLM_FORCE_DEPTH_ZERO_TO_ONE
 #endif
 
-#include <algorithm>
 #include <cmath>
 #include <glm/gtc/quaternion.hpp>
 #include <type_traits>

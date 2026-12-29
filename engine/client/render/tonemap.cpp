@@ -1,4 +1,4 @@
-#include <engine/client/frame_graph.hpp>
+#include <engine/client/render/frame_graph.hpp>
 
 #include <algorithm>
 #include <array>
@@ -137,17 +137,18 @@ Vec3 ApplyTonemap(Vec3 hdr_rgb, const TonemapParams& params) noexcept {
     return params.hdr_output ? ApplyTonemapHdr(exposed, params) : ApplyTonemapSdr(exposed, params.op);
 }
 
-SwapchainHdrNegotiation NegotiateSwapchainHdr(rhi::Device& device, void* sdl_window, bool prefer_hdr,
+SwapchainHdrNegotiation NegotiateSwapchainHdr(rhi::Device& device, void* native_window, bool prefer_hdr,
                                               rhi::PresentMode present) {
     SwapchainHdrNegotiation out{};
-    if (sdl_window == nullptr) return out;
+    const rhi::WindowHandle window{native_window};
+    if (!window) return out;
     const bool wants_hdr =
-        prefer_hdr && device.SupportsSwapchainComposition(sdl_window, rhi::SwapchainComposition::HDRExtendedLinear);
+        prefer_hdr && device.SupportsSwapchainComposition(window, rhi::SwapchainComposition::HDRExtendedLinear);
     const rhi::SwapchainComposition desired =
         wants_hdr ? rhi::SwapchainComposition::HDRExtendedLinear : rhi::SwapchainComposition::SDR;
-    if (device.ConfigureSwapchain(sdl_window, desired, present)) {
-        out.composition = device.GetSwapchainComposition(sdl_window);
-        out.format = device.SwapchainFormat(sdl_window);
+    if (device.ConfigureSwapchain(window, desired, present)) {
+        out.composition = device.GetSwapchainComposition(window);
+        out.format = device.SwapchainFormat(window);
         out.hdr_extended_linear = (out.composition == rhi::SwapchainComposition::HDRExtendedLinear);
     }
     return out;

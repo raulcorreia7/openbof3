@@ -53,9 +53,6 @@ target_sources(bof3_schema PUBLIC
 		schema/map_geometry.hpp
 		schema/ui_art.hpp
 		schema/world_map_content.hpp
-		schema/types.hpp
-		schema/terrain.hpp
-		schema/walk_cells.hpp
 )
 target_link_libraries(bof3_schema
 	PUBLIC
@@ -99,7 +96,7 @@ add_library(bof3_formats STATIC
 )
 add_library(bof3::formats ALIAS bof3_formats)
 target_compile_features(bof3_formats PUBLIC cxx_std_23)
-target_link_libraries(bof3_formats PUBLIC engine::scalars engine::primitives content::localization)
+target_link_libraries(bof3_formats PUBLIC engine::scalars engine::primitives PRIVATE content::localization)
 target_compile_options(bof3_formats PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
 target_sources(bof3_formats PUBLIC
 	FILE_SET HEADERS
@@ -264,6 +261,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 		bof3::gameplay
 		bof3::importer
 		bof3::schema
+		content::localization
 		sdk::client
 		bof3::formats
 		engine::test_main

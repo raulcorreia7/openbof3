@@ -8,7 +8,7 @@
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
-#include <engine/modding/semantic_vfs.hpp>
+#include <engine/modding/conflicts.hpp>
 
 #include <memory>
 #include <mutex>

@@ -14,6 +14,12 @@ namespace sim {
 
 namespace {
 
+void AppendLengthPrefixed(std::vector<core::byte>& out, core::StrView text) {
+    core::AppendLe(out, static_cast<core::u64>(text.size()));
+    const auto raw = std::as_bytes(std::span{text.data(), text.size()});
+    out.insert(out.end(), raw.begin(), raw.end());
+}
+
 void CompactPrototypeTree(PrototypeRecord& rec) {
     if (rec.nested.empty()) {
         rec.tree.Clear();
@@ -101,7 +107,7 @@ void AppendCanonicalSettingValue(std::vector<core::byte>& out, const ModSettingV
         core::AppendLe(out, std::bit_cast<u64>(norm));
     } else if (const auto* s = std::get_if<Str>(&val)) {
         out.push_back(static_cast<core::byte>(kTagString));
-        internal::AppendLengthPrefixed(out, *s);
+        AppendLengthPrefixed(out, *s);
     }
 }
 
@@ -111,10 +117,10 @@ std::vector<core::byte> EncodeSettingMapCanonical(StrView tag, const ModSettingV
     for (const auto& [k, _] : values) keys.push_back(k);
     std::ranges::sort(keys);
     std::vector<core::byte> out;
-    internal::AppendLengthPrefixed(out, tag);
+    AppendLengthPrefixed(out, tag);
     core::AppendLe(out, static_cast<u64>(keys.size()));
     for (const StrView key : keys) {
-        internal::AppendLengthPrefixed(out, key);
+        AppendLengthPrefixed(out, key);
         AppendCanonicalSettingValue(out, values.at(Str(key)));
     }
     return out;
@@ -705,11 +711,11 @@ std::vector<PrototypeRegistryEntry> PrototypeRegistryMap::Entries() const {
 std::vector<core::byte> PrototypeRegistryMap::CanonicalBytes() const {
     const auto entries = Entries();
     std::vector<core::byte> out;
-    internal::AppendLengthPrefixed(out, "sim.registry.map");
+    AppendLengthPrefixed(out, "sim.registry.map");
     core::AppendLe(out, static_cast<u64>(entries.size()));
     for (const PrototypeRegistryEntry& entry : entries) {
-        internal::AppendLengthPrefixed(out, entry.category);
-        internal::AppendLengthPrefixed(out, entry.string_id);
+        AppendLengthPrefixed(out, entry.category);
+        AppendLengthPrefixed(out, entry.string_id);
         core::AppendLe(out, entry.numeric_id);
         out.push_back(static_cast<core::byte>(entry.active ? 1u : 0u));
     }

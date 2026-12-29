@@ -1,10 +1,25 @@
+#include <engine/platform/sdl/window.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <platform/window.hpp>
 
 #if defined(ENGINE_HAS_SDL3)
   #include <SDL3/SDL.h>
+static_assert(static_cast<int>(platform::GamepadButton::South) == SDL_GAMEPAD_BUTTON_SOUTH);
+static_assert(static_cast<int>(platform::GamepadButton::East) == SDL_GAMEPAD_BUTTON_EAST);
+static_assert(static_cast<int>(platform::GamepadButton::West) == SDL_GAMEPAD_BUTTON_WEST);
+static_assert(static_cast<int>(platform::GamepadButton::North) == SDL_GAMEPAD_BUTTON_NORTH);
+static_assert(static_cast<int>(platform::GamepadButton::Back) == SDL_GAMEPAD_BUTTON_BACK);
+static_assert(static_cast<int>(platform::GamepadButton::Start) == SDL_GAMEPAD_BUTTON_START);
+static_assert(static_cast<int>(platform::GamepadButton::LeftStick) == SDL_GAMEPAD_BUTTON_LEFT_STICK);
+static_assert(static_cast<int>(platform::GamepadButton::RightStick) == SDL_GAMEPAD_BUTTON_RIGHT_STICK);
+static_assert(static_cast<int>(platform::GamepadButton::LeftShoulder) == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+static_assert(static_cast<int>(platform::GamepadButton::RightShoulder) == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+static_assert(static_cast<int>(platform::GamepadButton::DpadUp) == SDL_GAMEPAD_BUTTON_DPAD_UP);
+static_assert(static_cast<int>(platform::GamepadButton::DpadDown) == SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+static_assert(static_cast<int>(platform::GamepadButton::DpadLeft) == SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+static_assert(static_cast<int>(platform::GamepadButton::DpadRight) == SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
 #endif
 
 namespace platform {
@@ -466,6 +481,36 @@ void SdlWindowHost::SetVSyncMode(VSyncMode mode) noexcept {
     const u8 next = static_cast<u8>(mode);
     if (m_vsync_mode.load(std::memory_order_acquire) == next) return;
     m_vsync_mode.store(next, std::memory_order_release);
+}
+
+Str ScancodeName(u32 scancode) {
+#if defined(ENGINE_HAS_SDL3)
+    if (const char* name = SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode)); name != nullptr && *name != '\0') {
+        return Str{name};
+    }
+#endif
+    Str out = "Key#";
+    core::AppendInt(out, scancode);
+    return out;
+}
+
+u32 ScancodeFromName(StrView name) {
+    if (name.empty()) return 0u;
+    if (name.starts_with("Key#")) {
+        constexpr u32 kDecimalRadix = 10u;
+        u32 value = 0u;
+        for (char c : name.substr(4u)) {
+            if (c < '0' || c > '9') return 0u;
+            value = value * kDecimalRadix + static_cast<u32>(c - '0');
+        }
+        return value;
+    }
+#if defined(ENGINE_HAS_SDL3)
+    const Str owned{name};
+    const SDL_Scancode sc = SDL_GetScancodeFromName(owned.c_str());
+    if (sc != SDL_SCANCODE_UNKNOWN) return static_cast<u32>(sc);
+#endif
+    return 0u;
 }
 
 } // namespace platform

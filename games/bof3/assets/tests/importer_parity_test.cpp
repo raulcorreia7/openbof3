@@ -18,7 +18,7 @@
 #include <bof3/assets/schema/ui_art.hpp>
 #include <bof3/systems/battle/boss_rules.hpp>
 #include <content/localization/text.hpp>
-#include <engine/client/audio.hpp>
+#include <engine/client/audio/audio.hpp>
 #include <engine/core/bytes.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/platform/fs/files.hpp>

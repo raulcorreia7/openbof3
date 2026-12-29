@@ -68,6 +68,7 @@ engine_library(engine_sim
 		mod_profile.hpp
 		game_host.hpp
 		host_bridge.hpp
+		late_input_latch.hpp
 		luau_host.hpp
 		luau_sandbox.hpp
 		physics.hpp
@@ -79,13 +80,11 @@ engine_library(engine_sim
 		ankerl::unordered_dense
 		engine::game_abi
 	PRIVATE_LIBS
-		engine::primitives
-		engine::io
+		engine::platform_os
 		Threads::Threads
 		Luau::Compiler
 		Luau::VM
 		Luau::Ast
-		yyjson::yyjson
 )
 if(TARGET box3d::box3d)
 	target_link_libraries(engine_sim PRIVATE box3d::box3d)
@@ -117,7 +116,7 @@ if(BUILD_TESTING)
 			tests/physics_test.cpp
 			tests/engine_contract_test.cpp
 			tests/module_hot_reload_test.cpp
-		LIBS engine::sim
+		LIBS engine::sim engine::platform_os
 	)
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 		target_precompile_headers(engine_sim_tests PRIVATE

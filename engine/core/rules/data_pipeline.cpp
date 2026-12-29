@@ -1,4 +1,5 @@
 #include <engine/core/rules/data_pipeline.hpp>
+#include <engine/core/rules/patch_operation.hpp>
 
 #include <algorithm>
 #include <utility>

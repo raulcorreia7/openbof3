@@ -1,7 +1,7 @@
-#include <engine/client/display_layout.hpp>
-#include <engine/client/interpolation.hpp>
-#include <engine/client/platform.hpp>
-#include <engine/client/ui.hpp>
+#include <engine/client/editor/platform.hpp>
+#include <engine/client/render/display_layout.hpp>
+#include <engine/client/render/interpolation.hpp>
+#include <engine/client/ui/ui.hpp>
 #include <engine/core/clock.hpp>
 #include <engine/core/memory/arena.hpp>
 #include <engine/rhi/rhi.hpp>
@@ -16,10 +16,6 @@
 #include <numbers>
 #include <stdexcept>
 #include <vector>
-
-#if defined(ENGINE_HAS_SDL3)
-  #include <SDL3/SDL.h>
-#endif
 
 namespace display_layout_test_section {
 
@@ -257,25 +253,6 @@ TEST_CASE("display_layout: non-square pixel aspect ratio and degenerate inputs")
     REQUIRE(headless.Initialize(desc));
     CHECK(headless.CurrentDisplayLayout().aspect_class == AspectClass::Ultrawide21x9);
     CHECK(headless.CurrentDisplayInput().drawable_width == 2560);
-
-#if defined(ENGINE_HAS_SDL3)
-    SDLWindowPlatform sdl;
-    desc.title = "Display Layout SDL Test";
-    desc.width = 640u;
-    desc.height = 360u;
-    desc.headless = false;
-    REQUIRE(sdl.Initialize(desc));
-    CHECK(sdl.CurrentDisplayInput().drawable_width > 0);
-    SDL_Event resize{};
-    resize.type = SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED;
-    resize.window.data1 = 3440;
-    resize.window.data2 = 1440;
-    REQUIRE(SDL_PushEvent(&resize));
-    sdl.PollEvents();
-    CHECK(sdl.CurrentDisplayLayout().aspect_class == AspectClass::Ultrawide21x9);
-    CHECK(sdl.CurrentDisplayLayout().IsUltrawide());
-    sdl.Shutdown();
-#endif
 }
 
 constexpr bool CheckAspectClassQueries(AspectClass cls, bool portrait, bool wide, bool ultra, bool super) noexcept {

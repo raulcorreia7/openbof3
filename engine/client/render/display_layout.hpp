@@ -1,7 +1,7 @@
 #pragma once
 
-#include <engine/client/interpolation.hpp>
-#include <engine/client/presentation.hpp>
+#include <engine/client/render/interpolation.hpp>
+#include <engine/client/render/presentation.hpp>
 #include <engine/core/constants.hpp>
 #include <engine/core/scalars.hpp>
 

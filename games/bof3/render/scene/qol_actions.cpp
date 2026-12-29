@@ -1,6 +1,12 @@
 #include "qol_actions.hpp"
 
+#include <bof3/assets/schema/content.hpp>
+#include <bof3/extras/scaling_runtime.hpp>
+#include <bof3/systems/battle/battle_roster.hpp>
+#include <bof3/systems/party/inventory.hpp>
 #include <bof3/systems/party/post_battle_recovery.hpp>
+#include <bof3/systems/party/stats.hpp>
+#include <engine/core/vfs/vfs.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>

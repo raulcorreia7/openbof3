@@ -1,6 +1,7 @@
 #pragma once
 
 #include <engine/core/scalars.hpp>
+#include <engine/core/strings.hpp>
 
 namespace platform::os {
 
@@ -12,6 +13,7 @@ struct SleepMargins {
 
 [[nodiscard]] core::u32 QueryHostCacheLineBytes() noexcept;
 [[nodiscard]] core::u64 QueryHostRamMb() noexcept;
+[[nodiscard]] core::Str ExecutableDir();
 [[nodiscard]] bool SupportsPreciseSleep() noexcept;
 [[nodiscard]] SleepMargins AdaptiveSleepMargins() noexcept;
 void SleepBlockingNs(core::i64 sleep_ns) noexcept;

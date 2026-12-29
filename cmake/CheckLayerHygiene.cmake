@@ -144,8 +144,14 @@ if(_rg_bin AND count GREATER 64)
 
 	# 3. SDL / GPU / OS-I/O / platform header isolation
 	_rg_check("SDL include outside allowed layers"
-		"-i;-g;!engine/client/{render,audio,ui,editor,tests}/**;-g;!engine/platform/sdl/**;-g;!engine/rhi/sdl_gpu/**"
+		"-i;-g;!engine/platform/sdl/**;-g;!engine/platform/tests/**;-g;!engine/rhi/sdl_gpu/**"
 		"#[ \t]*include[ \t]*[<\"]sdl" engine hosts sdk games)
+	_rg_check("forbidden third_party/ or legacy shim include"
+		"-i"
+		"#[ \t]*include[ \t]*[<\"]?(third_party/|platform/|modding/)" engine hosts sdk games)
+	_rg_check("forbidden BOF3 hex literal in engine or hosts"
+		"-i"
+		"0xb0f3" engine hosts)
 	_rg_check("GPU/windowing include in core/sim/net/headless" "-i"
 		"#[ \t]*include[ \t]*[<\"]?(sdl3?/|vulkan/|d3d12|x11/|wayland-)" engine/core engine/sim engine/net hosts/headless)
 	_rg_check("forbidden POSIX I/O header in engine/core/"
@@ -252,7 +258,7 @@ if(_rg_bin AND count GREATER 64)
 		"\\b(RmlUi|RmlUiHost|RmlFrameOutput|RmlVertex|RmlScissorRect|RmlTexture|RmlDrawCommand|RmlFileLoader|OpenRmlOverlay|RenderRmlOverlay|EmitRmlFrameQuads|EmitRmlOverlayFrame|rml_backend)\\b" engine hosts sdk games)
 
 	_rg_check("cross-directory private internal header include" "-g;!**/tests/**;-g;!hosts/client/media.cpp"
-		"^[ \t]*#[ \t]*include[ \t]*[<\"][^>\"]+/([^/\"]*_internal|internal)[.]hpp[>\"]"
+		"^[ \t]*#[ \t]*include[ \t]*[<\"][^>\"]+/([^/\"]*_(internal|impl)|internal)[.]hpp[>\"]"
 		engine hosts sdk games)
 
 	set(_hdr_dirs)
@@ -342,8 +348,7 @@ else()
 			math(EXPR violations "${violations} + 1")
 		endif()
 
-		if(text MATCHES "${_sdl_inc}" AND NOT path MATCHES "^engine/client/(render|audio|ui|editor|fx|tests)/"
-				AND NOT path MATCHES "^engine/platform/sdl/" AND NOT path MATCHES "^engine/rhi/sdl_gpu/")
+		if(text MATCHES "${_sdl_inc}" AND NOT path MATCHES "^engine/platform/(sdl|tests)/" AND NOT path MATCHES "^engine/rhi/sdl_gpu/")
 			message(STATUS "layer-hygiene: SDL include outside allowed layers in ${path}")
 			math(EXPR violations "${violations} + 1")
 		endif()

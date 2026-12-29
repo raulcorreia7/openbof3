@@ -9,6 +9,7 @@
 #include <engine/sim/events.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
+#include <engine/sim/late_input_latch.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/mod_data.hpp>
 #include <engine/sim/mod_options.hpp>

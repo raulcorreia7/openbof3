@@ -1,8 +1,8 @@
 #pragma once
 
-#include <engine/client/interpolation.hpp>
-#include <engine/client/platform.hpp>
-#include <engine/client/renderer.hpp>
+#include <engine/client/editor/platform.hpp>
+#include <engine/client/render/interpolation.hpp>
+#include <engine/client/render/renderer.hpp>
 #include <engine/client/ui/overlay_host.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/sim/game_host.hpp>

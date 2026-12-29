@@ -1,4 +1,5 @@
 #include <engine/core/hash.hpp>
+#include <engine/core/utf8.hpp>
 #include <engine/rhi/shader_compiler.hpp>
 
 #include <ankerl/unordered_dense.h>
@@ -117,7 +118,9 @@ constexpr void FnvMixU64(u64& h, u64 v) noexcept {
 
 [[nodiscard]] Opt<std::vector<byte>> ReadDiskCache(StrView cache_dir, u64 hash) {
     if (cache_dir.empty()) return std::nullopt;
-    const std::filesystem::path pso_path = std::filesystem::path(cache_dir) / (HashToHex(hash) + ".pso");
+    const std::filesystem::path dir = core::PathFromUtf8(cache_dir);
+    if (dir.empty()) return std::nullopt;
+    const std::filesystem::path pso_path = dir / (HashToHex(hash) + ".pso");
     std::error_code ec;
     if (!std::filesystem::exists(pso_path, ec)) return std::nullopt;
 
@@ -134,10 +137,12 @@ constexpr void FnvMixU64(u64& h, u64 v) noexcept {
 
 void WriteDiskCacheAtomic(StrView cache_dir, u64 hash, const std::vector<byte>& blob) {
     if (cache_dir.empty()) return;
+    const std::filesystem::path dir = core::PathFromUtf8(cache_dir);
+    if (dir.empty()) return;
     const Str hex = HashToHex(hash);
-    const std::filesystem::path pso_path = std::filesystem::path(cache_dir) / (hex + ".pso");
+    const std::filesystem::path pso_path = dir / (hex + ".pso");
     const u64 seq = g_tmp_counter.fetch_add(1u, std::memory_order_relaxed);
-    const std::filesystem::path tmp_path = std::filesystem::path(cache_dir) / (hex + ".pso.tmp." + std::to_string(seq));
+    const std::filesystem::path tmp_path = dir / (hex + ".pso.tmp." + std::to_string(seq));
     bool wrote = false;
     {
         std::ofstream ofs(tmp_path, std::ios::binary | std::ios::trunc);
@@ -173,8 +178,11 @@ struct ShaderCache::Impl {
 ShaderCache::ShaderCache(Str cache_dir) : m_impl(core::MakeHeapBox<Impl>()) {
     m_impl->cache_dir = std::move(cache_dir);
     if (!m_impl->cache_dir.empty()) {
-        std::error_code ec;
-        std::filesystem::create_directories(m_impl->cache_dir, ec);
+        const std::filesystem::path dir = core::PathFromUtf8(m_impl->cache_dir);
+        if (!dir.empty()) {
+            std::error_code ec;
+            std::filesystem::create_directories(dir, ec);
+        }
     }
 }
 

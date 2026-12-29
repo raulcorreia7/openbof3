@@ -1,19 +1,17 @@
 #pragma once
 
-#include <engine/core/jobs/jobs.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/sim/event_queue.hpp>
 
 #include <array>
 #include <functional>
-#include <utility>
 #include <vector>
 
 namespace sim {
 
+class EventQueue;
+
 using core::f64;
 using core::i32;
-using core::JobSystem;
 using core::Opt;
 using core::StrID;
 using core::u32;

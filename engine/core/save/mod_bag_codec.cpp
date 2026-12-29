@@ -1,4 +1,5 @@
 #include <engine/core/json/json.hpp>
+#include <engine/core/save/archive.hpp>
 #include <engine/core/save/mod_bag_codec.hpp>
 
 #include <algorithm>

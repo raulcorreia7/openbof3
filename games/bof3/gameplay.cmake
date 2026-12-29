@@ -81,8 +81,6 @@ target_sources(bof3_gameplay PUBLIC
 		systems/field/script_walk.hpp
 		systems/field/walk_velocity.hpp
 		systems/field/path.hpp
-		systems/field/title_choice.hpp
-		systems/field/continue_menu.hpp
 		systems/field/actor_anim_once.hpp
 		systems/field/actor_effects_policy.hpp
 		systems/field/actor_toss.hpp

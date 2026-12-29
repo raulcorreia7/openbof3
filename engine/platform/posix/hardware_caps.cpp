@@ -1,4 +1,4 @@
-#include <engine/platform/constants.hpp>
+#include <engine/core/constants.hpp>
 #include <engine/platform/os.hpp>
 
 #include <unistd.h>
@@ -10,7 +10,7 @@ namespace {
 constexpr core::u64 kBytesPerMibU64 = 1024u * 1024u;
 constexpr core::u32 kMinCacheLineBytes = 32u;
 constexpr core::u32 kMaxCacheLineBytes = 256u;
-constexpr core::u32 kDefaultCacheLineBytes = static_cast<core::u32>(kDestructiveInterferenceBytes);
+constexpr core::u32 kDefaultCacheLineBytes = static_cast<core::u32>(core::kDestructiveInterferenceBytes);
 } // namespace
 
 core::u32 QueryHostCacheLineBytes() noexcept {

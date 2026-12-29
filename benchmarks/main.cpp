@@ -24,10 +24,12 @@ void BenchAudioSimd();
 void BenchAudioEngineReverb();
 void BenchSpuSynth();
 void BenchSimRuntimeTick();
+void BenchRngModBagEventAndHostAbi();
 void BenchFrameArenaUiAndBatching();
 void BenchBoundedLruVsUncached();
 void BenchRhiCoalescedAndDedup();
 void BenchRewindCompression();
+void BenchSha256AndVfs();
 void BenchMdecAndScaling();
 
 int main() {
@@ -48,10 +50,12 @@ int main() {
         BenchAudioEngineReverb();
         BenchSpuSynth();
         BenchSimRuntimeTick();
+        BenchRngModBagEventAndHostAbi();
         BenchFrameArenaUiAndBatching();
         BenchBoundedLruVsUncached();
         BenchRhiCoalescedAndDedup();
         BenchRewindCompression();
+        BenchSha256AndVfs();
         BenchMdecAndScaling();
     } catch (const std::exception& err) {
         std::cerr << "benchmark failed: " << err.what() << '\n';

@@ -5,7 +5,10 @@
 #include <engine/core/profile.hpp>
 #include <engine/core/raii/scope_exit.hpp>
 #include <engine/core/toml/toml.hpp>
+#include <engine/core/vfs/async_vfs.hpp>
+#include <engine/core/vfs/mount.hpp>
 #include <engine/core/vfs/path.hpp>
+#include <engine/core/vfs/source.hpp>
 
 #include "format/codecs.hpp"
 
@@ -35,7 +38,7 @@
 #ifndef __clang_analyzer__
   #define CGLTF_IMPLEMENTATION
 #endif
-#include <third_party/cgltf/cgltf.h>
+#include <cgltf.h>
 // NOLINTEND
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -887,41 +890,63 @@ Expected<Str, SemanticError> ResolveConfinedSiblingPath(StrView parent_virtual_p
     return std::move(*norm_child);
 }
 
-SemanticVfs::SemanticVfs() : m_published(std::make_shared<const PublishedMounts>()) {}
+struct SemanticVfs::Impl {
+    struct MountEntry {
+        io::Vfs::mount_id id = 0u;
+        i32 priority = 0;
+        u64 seq = 0u;
+        u64 generation = 1u;
+        Str pack_id;
+        std::shared_ptr<const io::Mount> provider;
+    };
+
+    struct PublishedMounts {
+        u64 published_generation = 0u;
+        std::vector<MountEntry> mounts;
+    };
+
+    mutable std::shared_mutex mutex;
+    std::shared_ptr<const PublishedMounts> published = std::make_shared<const PublishedMounts>();
+    io::Vfs::mount_id next_id = 1u;
+    u64 next_seq = 1u;
+
+    [[nodiscard]] std::shared_ptr<const PublishedMounts> CurrentSnapshot() const noexcept {
+        std::shared_lock lock(mutex);
+        return published;
+    }
+};
+
+SemanticVfs::SemanticVfs() : m_impl(MakeHeapBox<Impl>()) {}
 SemanticVfs::~SemanticVfs() = default;
 
-std::shared_ptr<const SemanticVfs::PublishedMounts> SemanticVfs::CurrentSnapshot() const noexcept {
-    std::shared_lock lock(m_mutex);
-    return m_published;
-}
-
 io::Vfs::mount_id SemanticVfs::AddMount(std::shared_ptr<const io::Mount> provider, i32 priority, Str pack_id) {
-    std::unique_lock lock(m_mutex);
-    const io::Vfs::mount_id id = m_next_id++;
-    auto next = std::make_shared<PublishedMounts>(*m_published);
+    std::unique_lock lock(m_impl->mutex);
+    const io::Vfs::mount_id id = m_impl->next_id++;
+    auto next = std::make_shared<Impl::PublishedMounts>(*m_impl->published);
     ++next->published_generation;
-    next->mounts.push_back(MountEntry{id, priority, m_next_seq++, 1u, std::move(pack_id), std::move(provider)});
-    std::ranges::sort(next->mounts, [](const MountEntry& a, const MountEntry& b) noexcept {
+    next->mounts.push_back(
+        Impl::MountEntry{id, priority, m_impl->next_seq++, 1u, std::move(pack_id), std::move(provider)});
+    std::ranges::sort(next->mounts, [](const Impl::MountEntry& a, const Impl::MountEntry& b) noexcept {
         if (a.priority != b.priority) return a.priority > b.priority;
         return a.seq > b.seq;
     });
-    m_published = std::move(next);
+    m_impl->published = std::move(next);
     return id;
 }
 
 bool SemanticVfs::RemoveMount(io::Vfs::mount_id id) {
-    std::unique_lock lock(m_mutex);
-    auto next = std::make_shared<PublishedMounts>(*m_published);
-    const usize removed = std::erase_if(next->mounts, [id](const MountEntry& e) noexcept { return e.id == id; });
+    std::unique_lock lock(m_impl->mutex);
+    auto next = std::make_shared<Impl::PublishedMounts>(*m_impl->published);
+    const usize removed = std::erase_if(next->mounts, [id](const Impl::MountEntry& e) noexcept { return e.id == id; });
     if (removed == 0u) return false;
     ++next->published_generation;
-    m_published = std::move(next);
+    m_impl->published = std::move(next);
     return true;
 }
 
 bool SemanticVfs::BumpGeneration(io::Vfs::mount_id id) {
-    std::unique_lock lock(m_mutex);
-    auto next = std::make_shared<PublishedMounts>(*m_published);
+    std::unique_lock lock(m_impl->mutex);
+    auto next = std::make_shared<Impl::PublishedMounts>(*m_impl->published);
     bool updated = false;
     for (auto& e : next->mounts) {
         if (e.id == id) {
@@ -932,22 +957,22 @@ bool SemanticVfs::BumpGeneration(io::Vfs::mount_id id) {
     }
     if (!updated) return false;
     ++next->published_generation;
-    m_published = std::move(next);
+    m_impl->published = std::move(next);
     return true;
 }
 
 u64 SemanticVfs::Generation(io::Vfs::mount_id id) const noexcept {
-    const auto snap = CurrentSnapshot();
+    const auto snap = m_impl->CurrentSnapshot();
     return snap ? FindMountGeneration(snap->mounts, id) : 0u;
 }
 
 u64 SemanticVfs::PublishedGeneration() const noexcept {
-    const auto snap = CurrentSnapshot();
+    const auto snap = m_impl->CurrentSnapshot();
     return snap ? snap->published_generation : 0u;
 }
 
 io::Vfs SemanticVfs::BuildVfs() const {
-    const auto snap = CurrentSnapshot();
+    const auto snap = m_impl->CurrentSnapshot();
     io::Vfs out;
     if (!snap) return out;
     for (const auto& e : snap->mounts) {
@@ -960,14 +985,14 @@ Expected<SemanticResolution, SemanticError> SemanticVfs::Resolve(SemanticNamespa
                                                                  MovieResolveOptions movie_opts) const {
     auto candidates = BuildSemanticCandidates(ns, logical_id, movie_opts);
     if (!candidates) return std::unexpected(candidates.error());
-    const auto snap = CurrentSnapshot();
+    const auto snap = m_impl->CurrentSnapshot();
     if (!snap) return std::unexpected(SemanticError::NotFound);
 
     return ResolveMountFirst(
         snap->mounts, Span<const SemanticCandidate>{*candidates},
-        [](const MountEntry& e) noexcept { return e.priority; },
-        [](const MountEntry& e) noexcept -> const std::shared_ptr<const io::Mount>& { return e.provider; },
-        [ns](const MountEntry& e, const SemanticCandidate& cand, u64 size) {
+        [](const Impl::MountEntry& e) noexcept { return e.priority; },
+        [](const Impl::MountEntry& e) noexcept -> const std::shared_ptr<const io::Mount>& { return e.provider; },
+        [ns](const Impl::MountEntry& e, const SemanticCandidate& cand, u64 size) {
             return SemanticResolution{ns, cand.path, cand.extension, e.id, e.generation, e.pack_id, size, e.provider};
         });
 }
@@ -1000,7 +1025,7 @@ Expected<std::vector<byte>, SemanticError> SemanticVfs::ReadPrimary(const Semant
 
 Expected<std::vector<byte>, SemanticError>
 SemanticVfs::ReadConfinedSibling(const SemanticResolution& parent, StrView sibling_ref, usize max_bytes) const {
-    const auto snap = CurrentSnapshot();
+    const auto snap = m_impl->CurrentSnapshot();
     if (!parent.owner || !snap || FindMountGeneration(snap->mounts, parent.mount_id) != parent.generation) {
         return std::unexpected(SemanticError::CrossMountEscape);
     }
@@ -1034,7 +1059,7 @@ SemanticVfs::ReadConfinedSibling(const SemanticResolution& parent, StrView sibli
 Expected<SemanticResolution, SemanticError>
 SemanticVfs::ResolveConfinedOverlayAsset(const SemanticResolution& overlay_doc, StrView ref_path,
                                          SemanticNamespace expected_ns) const {
-    const auto snap = CurrentSnapshot();
+    const auto snap = m_impl->CurrentSnapshot();
     if (overlay_doc.ns != SemanticNamespace::Overlays || !overlay_doc.owner || !snap ||
         FindMountGeneration(snap->mounts, overlay_doc.mount_id) != overlay_doc.generation) {
         return std::unexpected(SemanticError::CrossMountEscape);

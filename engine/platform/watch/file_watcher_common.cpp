@@ -1,4 +1,5 @@
 #include <engine/core/utf8.hpp>
+#include <engine/platform/watch/file_watcher.hpp>
 
 #include "watcher_support.hpp"
 
@@ -8,7 +9,6 @@
 #include <cstring>
 #include <filesystem>
 #include <limits>
-#include <platform/file_watcher.hpp>
 #include <string>
 
 namespace platform {

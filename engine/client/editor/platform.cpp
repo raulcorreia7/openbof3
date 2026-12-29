@@ -1,4 +1,4 @@
-#include <engine/client/platform.hpp>
+#include <engine/client/editor/platform.hpp>
 
 #include <cmath>
 
@@ -88,10 +88,6 @@ constexpr u32 kInputMaskBits = 32u;
 }
 
 } // namespace
-
-WidescreenLayout IWindowPlatform::CurrentDisplayLayout() const noexcept {
-    return DetectWidescreenLayout(CurrentDisplayInput());
-}
 
 InputActionMap::InputActionMap() {
     ResetDefaults();

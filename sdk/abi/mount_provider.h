@@ -13,6 +13,14 @@
 extern "C" {
 #endif
 
+#if defined(_WIN32) || defined(__CYGWIN__)
+  #define SDK_MOUNT_PROVIDER_EXPORT __declspec(dllexport)
+#elif defined(__GNUC__) || defined(__clang__)
+  #define SDK_MOUNT_PROVIDER_EXPORT __attribute__((visibility("default")))
+#else
+  #define SDK_MOUNT_PROVIDER_EXPORT
+#endif
+
 #define MOUNT_PROVIDER_ABI_VERSION 1u
 #define MOUNT_PROVIDER_CAP_STAT (UINT64_C(1) << 0)
 #define MOUNT_PROVIDER_CAP_LIST (UINT64_C(1) << 1)

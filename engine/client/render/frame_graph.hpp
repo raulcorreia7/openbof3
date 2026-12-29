@@ -5,7 +5,8 @@
 // and baseline HD-2D render pipeline (3D terrain + depth-sorted billboards + HDR tone-mapping).
 
 #include <engine/core/fn_view.hpp>
-#include <engine/core/math.hpp>
+#include <engine/core/math/matrix.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/rhi/rhi.hpp>

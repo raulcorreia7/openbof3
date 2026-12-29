@@ -82,9 +82,8 @@ int HostFnCall(lua_State* state, LuauHost::Impl* host, u32 slot_idx, u32 expecte
             return -1;
         }
     }
-    // Copy callable in case the host function re-entrantly modifies host_fn_slots.
-    const LuauHostFn fn = slot.fn;
-    auto res = fn(host->current_mod_id, Span<const LuauScalar>{args.data(), args.size()});
+    // host_fn_slots is a std::deque so references remain valid across re-entrant registrations.
+    auto res = slot.fn(host->current_mod_id, Span<const LuauScalar>{args.data(), args.size()});
     if (!res) {
         err_out = res.error().empty() ? Str("host function failed") : std::move(res.error());
         return -1;
@@ -149,6 +148,8 @@ LuauHost::Impl::~Impl() {
             alive_token->store(false, std::memory_order_release);
         }
         ClearControls();
+        wrap_step_pool.clear();
+        wrap_step_depth = 0u;
         if (l != nullptr) {
             lua_close(l);
             l = nullptr;

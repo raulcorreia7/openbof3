@@ -174,17 +174,6 @@ private:
     std::vector<Panel> m_panels;
 };
 
-// --- SDL3 Gamepad Input Seam ---
-
-struct GamepadState {
-    bool connected = false;
-    Vec2 left_stick{0.0f, 0.0f};
-    Vec2 right_stick{0.0f, 0.0f};
-    u32 buttons_mask = 0;
-};
-
-[[nodiscard]] std::vector<GamepadState> PollGamepads();
-
 // --- Zero-Heap Per-Frame Arena UI Draw List ---
 
 struct UIDrawQuad {

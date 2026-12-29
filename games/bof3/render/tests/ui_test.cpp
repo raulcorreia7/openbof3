@@ -5,7 +5,10 @@
 #include <bof3/render/ui/view_model_snapshot.hpp>
 #include <bof3/render/ui/widgets_render.hpp>
 #include <bof3/render/ui/window_chrome.hpp>
+#include <bof3/systems/field/camp_menu.hpp>
+#include <bof3/systems/party/inventory.hpp>
 #include <engine/core/vfs/vfs.hpp>
+#include <engine/platform/dynlib.hpp>
 #include <engine/platform/fs/directory_mount.hpp>
 #include <engine/platform/iso/mount.hpp>
 
@@ -21,9 +24,6 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
-#if defined(__linux__)
-  #include <dlfcn.h>
-#endif
 
 using namespace bof3;
 using namespace bof3::ui;
@@ -336,17 +336,16 @@ TEST_CASE("bof3_ui RetailUiPresenter uploads real retail PS1 disc UIArt when BOF
         std::filesystem::current_path() / "games/bof3/importer/bof3_importer.so",
         std::filesystem::current_path() / "build/linux-dev/lib/bof3_importer.so",
     };
-    void* lib = nullptr;
+    platform::os::DynLib lib{};
     for (const auto& p : candidates) {
-        if (std::filesystem::exists(p)) {
-            lib = dlopen(p.c_str(), RTLD_NOW | RTLD_LOCAL);
-            if (lib != nullptr) break;
+        if (std::filesystem::exists(p) && lib.Open(p.string())) {
+            break;
         }
     }
-    if (lib == nullptr) return;
+    if (!lib.IsOpen()) return;
 
     using LoadArtFn = bool (*)(const char*, std::vector<sim::RenderImage>*, Str*);
-    auto* load_art = reinterpret_cast<LoadArtFn>(dlsym(lib, "engine_load_art"));
+    auto* load_art = lib.SymbolAs<LoadArtFn>("engine_load_art");
     if (load_art != nullptr) {
         std::vector<sim::RenderImage> retail_art{};
         Str err{};
@@ -375,7 +374,6 @@ TEST_CASE("bof3_ui RetailUiPresenter uploads real retail PS1 disc UIArt when BOF
             CHECK(sp.texture_id != 0u);
         }
     }
-    dlclose(lib);
 #endif
 }
 

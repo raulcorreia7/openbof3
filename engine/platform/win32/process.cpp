@@ -1,4 +1,4 @@
-#include "../process.hpp"
+#include <engine/platform/process.hpp>
 
 #include <string>
 #include <vector>
@@ -8,7 +8,7 @@
 #endif
 #include <windows.h>
 
-namespace launcher::internal {
+namespace platform::os::internal {
 namespace {
 
 [[nodiscard]] core::Expected<std::wstring, core::Str> Utf8ToWide(core::StrView utf8) {
@@ -16,20 +16,20 @@ namespace {
     const int needed =
         MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
     if (needed <= 0) {
-        return std::unexpected(core::Str{"launcher: invalid UTF-8 in client command line"});
+        return std::unexpected(core::Str{"process: invalid UTF-8 in command line"});
     }
     std::wstring out(static_cast<core::usize>(needed), L'\0');
     const int written = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), static_cast<int>(utf8.size()),
                                             out.data(), needed);
     if (written <= 0) {
-        return std::unexpected(core::Str{"launcher: failed to encode UTF-16 client command line"});
+        return std::unexpected(core::Str{"process: failed to encode UTF-16 command line"});
     }
     return out;
 }
 
 } // namespace
 
-core::Expected<int, core::Str> SpawnAndWaitPlatform(const std::vector<core::Str>& argv) {
+core::Expected<int, core::Str> SpawnAndWaitOs(const std::vector<core::Str>& argv) {
     auto wcmdline = Utf8ToWide(BuildWindowsCommandLine(argv));
     if (!wcmdline) return std::unexpected(std::move(wcmdline.error()));
     wcmdline->push_back(L'\0');
@@ -37,7 +37,7 @@ core::Expected<int, core::Str> SpawnAndWaitPlatform(const std::vector<core::Str>
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
     if (!CreateProcessW(nullptr, wcmdline->data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
-        return std::unexpected(core::Str{"launcher: failed to launch client executable"});
+        return std::unexpected(core::Str{"process: failed to launch executable"});
     }
     WaitForSingleObject(pi.hProcess, INFINITE);
     DWORD code = 0;
@@ -47,4 +47,4 @@ core::Expected<int, core::Str> SpawnAndWaitPlatform(const std::vector<core::Str>
     return static_cast<int>(code);
 }
 
-} // namespace launcher::internal
+} // namespace platform::os::internal

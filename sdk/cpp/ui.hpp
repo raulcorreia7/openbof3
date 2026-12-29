@@ -2,9 +2,9 @@
 
 // Public Engine SDK UI (Flexbox + HarfBuzz/FreeType shaping + DebugHud) and Audio (AudioSynthNode) surface.
 
-#include <engine/client/audio.hpp>
-#include <engine/client/facial_anim.hpp>
-#include <engine/client/ui.hpp>
+#include <engine/client/audio/audio.hpp>
+#include <engine/client/render/facial_anim.hpp>
+#include <engine/client/ui/ui.hpp>
 #include <engine/sim/input_glyphs.hpp>
 
 #include <sdk/types.hpp>
@@ -25,7 +25,6 @@ using client::FlexAlign;
 using client::FlexDirection;
 using client::FlexJustify;
 using client::FontMetrics;
-using client::GamepadState;
 using client::ShapedGlyph;
 using client::ShapedRun;
 using client::SoundWorld;

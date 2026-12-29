@@ -64,10 +64,9 @@ struct TextureRecord {
 };
 
 struct PendingUpload {
-    bool is_texture = false;
+    SDL_GPUTransferBuffer* transfer_buf = nullptr;
     BufferHandle buffer{};
     TextureHandle texture{};
-    SDL_GPUTransferBuffer* transfer_buf = nullptr;
     u32 staging_offset = 0;
     u32 byte_size = 0;
     u32 dst_offset = 0;
@@ -75,8 +74,9 @@ struct PendingUpload {
     u32 dst_y = 0;
     u32 width = 0;
     u32 height = 0;
-    bool cycle_dst = false;
     u32 pixels_per_row = 0;
+    bool is_texture = false;
+    bool cycle_dst = false;
 };
 
 struct InFlightTransfer {
@@ -175,8 +175,8 @@ struct Device::Impl {
     bool track_frame_hash = internal::kDefaultSdlGpuTrackFrameHash;
     SDL_GPUShaderFormat supported_sdl_shader_formats = SDL_GPU_SHADERFORMAT_INVALID;
     DeviceCapabilities cached_caps{};
-    u32 vulkan_api_major = 0;
-    u32 vulkan_api_minor = 0;
+    u32 api_major = 0;
+    u32 api_minor = 0;
     bool anisotropy_supported = false;
     bool depth_clamping_supported = false;
     bool clip_distance_supported = false;

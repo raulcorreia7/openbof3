@@ -1,10 +1,10 @@
-#include <engine/platform/constants.hpp>
+#include <engine/core/constants.hpp>
 #include <engine/platform/os.hpp>
 
 namespace platform::os {
 
 core::u32 QueryHostCacheLineBytes() noexcept {
-    return static_cast<core::u32>(kDestructiveInterferenceBytes);
+    return static_cast<core::u32>(core::kDestructiveInterferenceBytes);
 }
 
 core::u64 QueryHostRamMb() noexcept {

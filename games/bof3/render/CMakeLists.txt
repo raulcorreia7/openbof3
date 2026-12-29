@@ -64,13 +64,13 @@ target_sources(bof3_render PUBLIC
 target_link_libraries(bof3_render
 	PUBLIC
 		bof3::codecs
-		bof3::extras
 		bof3::systems
-		bof3::story
 		bof3::schema
 		sdk::api
 		engine::core
 	PRIVATE
+		bof3::extras
+		bof3::story
 		engine::warnings
 )
 if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -78,11 +78,18 @@ if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 endif()
 
 add_library(bof3_game SHARED scene/game_module.cpp)
-set_target_properties(bof3_game PROPERTIES PREFIX "" OUTPUT_NAME game)
+set_target_properties(bof3_game PROPERTIES
+	PREFIX ""
+	OUTPUT_NAME game
+	C_VISIBILITY_PRESET hidden
+	CXX_VISIBILITY_PRESET hidden
+	VISIBILITY_INLINES_HIDDEN ON
+)
 target_include_directories(bof3_game PRIVATE "${_games_root}")
 target_link_libraries(bof3_game PRIVATE bof3::render sdk::api engine::warnings)
 if(UNIX AND NOT APPLE)
 	target_compile_options(bof3_game PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
+	target_link_options(bof3_game PRIVATE -Wl,--exclude-libs,ALL)
 endif()
 
 if(BUILD_TESTING AND TARGET engine::test_main)
@@ -91,7 +98,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 		tests/ui_test.cpp
 		tests/scenes_test.cpp
 	)
-	target_link_libraries(bof3_render_tests PRIVATE bof3::render bof3::importer engine::platform engine::test_main engine::warnings)
+	target_link_libraries(bof3_render_tests PRIVATE bof3::render bof3::importer engine::platform engine::platform_os engine::test_main engine::warnings)
 	add_test(NAME bof3_render_tests COMMAND bof3_render_tests)
 	set_tests_properties(bof3_render_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 

@@ -8,7 +8,6 @@
 #include <engine/core/memory/spsc_ring.hpp>
 #include <engine/core/memory/string_map.hpp>
 #include <engine/core/rules/attribute_set.hpp>
-#include <engine/core/rules/pipeline.hpp>
 
 #include <array>
 #include <atomic>
@@ -373,51 +372,6 @@ TEST_CASE("rules: AttributeSet modifier stacking, duration expiry, override, and
     attrs.AddModifier({src_sword, stat_pwr, ModifierOp::Multiply, DurationPolicy::Permanent, kI64Min});
     attrs.AddModifier({src_buff, stat_pwr, ModifierOp::Multiply, DurationPolicy::Permanent, -1});
     CHECK(attrs.Resolve(stat_pwr, kI64Max) >= 0);
-}
-
-TEST_CASE("rules: RulePipeline Before cancel, Override replace, Modify, and After ordering") {
-    struct EvalCtx {
-        i64 damage = 0;
-        std::vector<StrView> log{};
-    };
-    core::rules::RulePipeline<EvalCtx> pipe;
-    pipe.AddHook(core::StrID{"mod.a"}, core::rules::HookPhase::After, 0, [](EvalCtx& c) {
-        c.log.emplace_back("after");
-        return true;
-    });
-    pipe.AddHook(core::StrID{"mod.a"}, core::rules::HookPhase::Modify, 20, [](EvalCtx& c) {
-        c.damage += 15;
-        c.log.emplace_back("modify_late");
-        return true;
-    });
-    pipe.AddHook(core::StrID{"mod.b"}, core::rules::HookPhase::Modify, 10, [](EvalCtx& c) {
-        c.damage *= 2;
-        c.log.emplace_back("modify_early");
-        return true;
-    });
-
-    EvalCtx ctx{};
-    const auto out = pipe.Execute(ctx, [](EvalCtx& c) {
-        c.damage = 50;
-        c.log.emplace_back("default");
-    });
-    CHECK(out == core::rules::PipelineOutcome::Completed);
-    CHECK(ctx.damage == 115);
-    CHECK(ctx.log == std::vector<StrView>{"default", "modify_early", "modify_late", "after"});
-
-    pipe.AddHook(core::StrID{"mod.ovr"}, core::rules::HookPhase::Override, 0, [](EvalCtx& c) {
-        c.damage = 10;
-        c.log.emplace_back("override");
-        return true;
-    });
-    EvalCtx ctx2{};
-    CHECK(pipe.Execute(ctx2, [](EvalCtx& c) { c.damage = 50; }) == core::rules::PipelineOutcome::Overridden);
-    CHECK(ctx2.damage == 35);
-
-    pipe.AddHook(core::StrID{"mod.cancel"}, core::rules::HookPhase::Before, 0, [](EvalCtx&) { return false; });
-    EvalCtx ctx3{};
-    CHECK(pipe.Execute(ctx3, [](EvalCtx& c) { c.damage = 50; }) == core::rules::PipelineOutcome::Cancelled);
-    CHECK(ctx3.damage == 0);
 }
 
 } // namespace

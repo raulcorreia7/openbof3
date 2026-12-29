@@ -1,4 +1,4 @@
-#include <engine/client/frame_graph.hpp>
+#include <engine/client/render/frame_graph.hpp>
 #include <engine/core/profile.hpp>
 
 #include <cstring>

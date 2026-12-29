@@ -1,7 +1,9 @@
-#include <engine/client/interpolation.hpp>
+#include <engine/client/render/interpolation.hpp>
 #include <engine/core/asset_store.hpp>
+#include <engine/core/jobs/jobs.hpp>
+#include <engine/core/vfs/source.hpp>
 #include <engine/sim/game_host.hpp>
-#include <engine/sim/host_bridge.hpp>
+#include <engine/sim/late_input_latch.hpp>
 #include <engine/sim/rewind.hpp>
 
 #include "../app/options.hpp"

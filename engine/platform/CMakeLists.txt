@@ -3,13 +3,16 @@ option(ENGINE_BUILD_PLATFORM "Build the host/platform filesystem adapters" ON)
 set(_engine_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 # 1. Low-level headless OS HAL (layer_base, below engine_core).
-set(_platform_os_sources dynlib.cpp)
+set(_platform_os_sources dynlib.cpp paths.cpp process.cpp)
 if(EMSCRIPTEN)
 	list(APPEND _platform_os_sources
-		emscripten/clock.cpp
+		stub/clock.cpp
 		emscripten/dynlib.cpp
-		emscripten/hardware_caps.cpp
-		emscripten/udp_socket.cpp
+		stub/hardware_caps.cpp
+		stub/paths.cpp
+		stub/process.cpp
+		stub/system_fonts.cpp
+		stub/udp_socket.cpp
 		emscripten/vm.cpp
 	)
 elseif(WIN32)
@@ -17,6 +20,9 @@ elseif(WIN32)
 		win32/clock.cpp
 		win32/dynlib.cpp
 		win32/hardware_caps.cpp
+		win32/paths.cpp
+		win32/process.cpp
+		win32/system_fonts.cpp
 		win32/udp_socket.cpp
 		win32/vm.cpp
 	)
@@ -26,6 +32,9 @@ elseif(APPLE)
 		posix/dynlib.cpp
 		macos/dynlib.cpp
 		macos/hardware_caps.cpp
+		macos/paths.cpp
+		posix/process.cpp
+		macos/system_fonts.cpp
 		posix/udp_socket.cpp
 		posix/vm.cpp
 	)
@@ -35,6 +44,9 @@ elseif(ANDROID)
 		posix/dynlib.cpp
 		posix/dynlib_probe.cpp
 		posix/hardware_caps.cpp
+		android/paths.cpp
+		posix/process.cpp
+		posix/system_fonts.cpp
 		posix/udp_socket.cpp
 		posix/vm.cpp
 	)
@@ -44,6 +56,10 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		posix/dynlib.cpp
 		linux/dynlib.cpp
 		posix/hardware_caps.cpp
+		posix/paths.cpp
+		linux/paths.cpp
+		posix/process.cpp
+		posix/system_fonts.cpp
 		posix/udp_socket.cpp
 		posix/vm.cpp
 	)
@@ -53,6 +69,10 @@ elseif(UNIX)
 		posix/dynlib.cpp
 		posix/dynlib_probe.cpp
 		posix/hardware_caps.cpp
+		posix/paths.cpp
+		posix/exe_dir.cpp
+		posix/process.cpp
+		posix/system_fonts.cpp
 		posix/udp_socket.cpp
 		posix/vm.cpp
 	)
@@ -61,6 +81,9 @@ else()
 		stub/clock.cpp
 		stub/dynlib.cpp
 		stub/hardware_caps.cpp
+		stub/paths.cpp
+		stub/process.cpp
+		stub/system_fonts.cpp
 		stub/udp_socket.cpp
 		stub/vm.cpp
 	)
@@ -71,9 +94,11 @@ engine_library(engine_platform_os
 	HEADER_BASE "${_engine_root}"
 	SOURCES ${_platform_os_sources}
 	HEADERS
-		constants.hpp
 		dynlib.hpp
 		os.hpp
+		paths.hpp
+		process.hpp
+		system_fonts.hpp
 		udp_socket.hpp
 		vm.hpp
 	PUBLIC_LIBS
@@ -88,7 +113,10 @@ if(WIN32)
 	target_link_libraries(engine_platform_os PRIVATE ws2_32)
 endif()
 if(TARGET engine_core)
-	target_link_libraries(engine_core PUBLIC engine::platform_os)
+	target_link_libraries(engine_core PRIVATE engine::platform_os)
+endif()
+if(TARGET engine_core_tests)
+	target_link_libraries(engine_core_tests PRIVATE engine::platform_os)
 endif()
 
 # 2. Host filesystem, ISO, and ZIP file mount adapters (layer_base, restricted to hosts/client/sdk/adapters).
@@ -135,79 +163,39 @@ if(ENGINE_BUILD_PLATFORM)
 	endif()
 endif()
 
-# 3. Presentation/client host adapters: SDL3 window/audio, file watcher, user paths, system fonts (layer_devices).
+# 3. Presentation/client host adapters: SDL3 window/audio, file watcher, PNG output (layer_devices).
 if(ENGINE_BUILD_CLIENT)
-	set(_platform_staged_inc "${CMAKE_CURRENT_BINARY_DIR}/staged_include")
-
 	if(EMSCRIPTEN)
-		set(_platform_host_os_sources emscripten/file_watcher.cpp emscripten/paths.cpp emscripten/system_fonts.cpp)
+		set(_platform_watch_os_source emscripten/file_watcher.cpp)
 	elseif(WIN32)
-		set(_platform_host_os_sources win32/file_watcher.cpp win32/paths.cpp win32/system_fonts.cpp)
-	elseif(APPLE)
-		set(_platform_host_os_sources posix/file_watcher.cpp macos/paths.cpp macos/system_fonts.cpp)
-	elseif(ANDROID)
-		set(_platform_host_os_sources posix/file_watcher.cpp android/paths.cpp android/system_fonts.cpp)
-	elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-		set(_platform_host_os_sources linux/file_watcher.cpp posix/paths.cpp posix/system_fonts.cpp)
+		set(_platform_watch_os_source win32/file_watcher.cpp)
+	elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+		set(_platform_watch_os_source linux/file_watcher.cpp)
 	elseif(UNIX)
-		set(_platform_host_os_sources posix/file_watcher.cpp posix/paths.cpp posix/system_fonts.cpp)
+		set(_platform_watch_os_source posix/file_watcher.cpp)
 	else()
-		set(_platform_host_os_sources stub/file_watcher.cpp stub/paths.cpp stub/system_fonts.cpp)
+		set(_platform_watch_os_source stub/file_watcher.cpp)
 	endif()
-
 	engine_library(engine_platform_host
 		ALIAS engine::platform_host
 		HEADER_BASE "${_engine_root}"
 		SOURCES
+			image_io.cpp
 			sdl/window.cpp
-			sdl/host_io.cpp
 			sdl/audio_device.cpp
 			watch/file_watcher_common.cpp
-			${_platform_host_os_sources}
+			${_platform_watch_os_source}
 		HEADERS
 			image_io.hpp
-			paths.hpp
 			platform.hpp
-			system_fonts.hpp
 			sdl/window.hpp
 			sdl/audio_device.hpp
 			watch/file_watcher.hpp
 		PUBLIC_LIBS
 			engine::core
 			engine::platform_os
+		PRIVATE_LIBS
 			ankerl::unordered_dense
-	)
-
-	set(_platform_staged_files)
-	foreach(_pair IN ITEMS
-		"engine/platform/window.hpp;engine/platform/sdl/window.hpp"
-		"engine/platform/audio_device.hpp;engine/platform/sdl/audio_device.hpp"
-		"engine/platform/file_watcher.hpp;engine/platform/watch/file_watcher.hpp"
-		"platform/platform.hpp;engine/platform/platform.hpp"
-		"platform/window.hpp;engine/platform/sdl/window.hpp"
-		"platform/audio_device.hpp;engine/platform/sdl/audio_device.hpp"
-		"platform/file_watcher.hpp;engine/platform/watch/file_watcher.hpp"
-	)
-		string(REPLACE ";" ";" _parts "${_pair}")
-		list(GET _parts 0 _legacy)
-		list(GET _parts 1 _actual)
-		set(_shim "${_platform_staged_inc}/${_legacy}")
-		set(_content "#pragma once\n#include <${_actual}>\n")
-		if(EXISTS "${_shim}")
-			file(READ "${_shim}" _existing)
-		else()
-			set(_existing "")
-		endif()
-		if(NOT _existing STREQUAL _content)
-			file(WRITE "${_shim}" "${_content}")
-		endif()
-		list(APPEND _platform_staged_files "${_shim}")
-	endforeach()
-	target_sources(engine_platform_host PUBLIC
-		FILE_SET staged_headers
-		TYPE HEADERS
-		BASE_DIRS "${_platform_staged_inc}"
-		FILES ${_platform_staged_files}
 	)
 
 	if(ENGINE_SDL3_FOUND)
@@ -245,4 +233,8 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::platform_host)
 		SOURCES tests/platform_host_test.cpp
 		LIBS engine::platform_host
 	)
+	if(ENGINE_SDL3_FOUND)
+		target_link_libraries(engine_platform_host_tests PRIVATE PkgConfig::ENGINE_SDL3)
+		target_compile_definitions(engine_platform_host_tests PRIVATE ENGINE_HAS_SDL3=1)
+	endif()
 endif()

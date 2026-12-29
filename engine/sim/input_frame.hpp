@@ -1,12 +1,9 @@
 #pragma once
 
-#include <engine/core/bytes.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/types.hpp>
 
-#include <algorithm>
 #include <array>
-#include <cmath>
 #include <type_traits>
 #include <vector>
 
@@ -40,17 +37,13 @@ struct CanonicalInputFrame {
     core::u8 gui_action_count = 0u;
     std::array<ModGuiAction, kMaxGuiActions> gui_actions{};
 
-    [[nodiscard]] static core::i16 QuantizeAxis(core::f32 value) noexcept {
-        if (!std::isfinite(value)) return 0;
-        const core::f32 clamped = std::clamp(value, -1.0f, 1.0f);
-        const core::i64 rounded = static_cast<core::i64>(std::llround(clamped * kAxisScaleF32));
-        return static_cast<core::i16>(
-            std::clamp<core::i64>(rounded, -static_cast<core::i64>(kAxisScale), static_cast<core::i64>(kAxisScale)));
-    }
+    [[nodiscard]] static core::i16 QuantizeAxis(core::f32 value) noexcept;
 
     [[nodiscard]] static constexpr core::f32 DequantizeAxis(core::i16 quantized) noexcept {
-        const core::i32 clamped = std::clamp<core::i32>(
-            static_cast<core::i32>(quantized), -static_cast<core::i32>(kAxisScale), static_cast<core::i32>(kAxisScale));
+        const core::i32 raw = static_cast<core::i32>(quantized);
+        const core::i32 lo = -static_cast<core::i32>(kAxisScale);
+        const core::i32 hi = static_cast<core::i32>(kAxisScale);
+        const core::i32 clamped = raw < lo ? lo : (raw > hi ? hi : raw);
         return static_cast<core::f32>(clamped) / kAxisScaleF32;
     }
 
@@ -71,70 +64,7 @@ struct CanonicalInputFrame {
 
 static_assert(std::is_trivially_copyable_v<CanonicalInputFrame>);
 
-inline void EncodeInputFrame(const CanonicalInputFrame& frame, std::vector<core::byte>& out) {
-    core::AppendLe(out, frame.tick);
-    core::AppendLe(out, frame.peer_mask);
-    core::AppendLe(out, frame.held_mask);
-    core::AppendLe(out, frame.pressed_edges);
-    core::AppendLe(out, static_cast<core::u16>(frame.move_x));
-    core::AppendLe(out, static_cast<core::u16>(frame.move_y));
-    core::AppendLe(out, static_cast<core::u16>(frame.cam_yaw));
-    core::AppendLe(out, static_cast<core::u16>(frame.cam_pitch));
-    core::AppendLe(out, frame.repeat_phase);
-    const auto actions = frame.GuiActions();
-    core::AppendLe(out, static_cast<core::u8>(actions.size()));
-    for (const ModGuiAction& act : actions) {
-        core::AppendLe(out, act.element_id);
-        core::AppendLe(out, act.action_kind);
-        core::AppendLe(out, static_cast<core::u32>(act.value_i32));
-        core::AppendLe(out, act.flags);
-    }
-}
-
-[[nodiscard]] inline bool DecodeInputFrame(core::ByteSpan encoded, CanonicalInputFrame& out) noexcept {
-    core::ByteReader reader(encoded);
-    const auto tick = reader.Le<core::u64>();
-    const auto peer_mask = reader.Le<core::u32>();
-    const auto held_mask = reader.Le<core::u32>();
-    const auto pressed_edges = reader.Le<core::u32>();
-    const auto move_x = reader.Le<core::u16>();
-    const auto move_y = reader.Le<core::u16>();
-    const auto cam_yaw = reader.Le<core::u16>();
-    const auto cam_pitch = reader.Le<core::u16>();
-    const auto repeat_phase = reader.Le<core::u8>();
-    const auto action_count = reader.Le<core::u8>();
-    if (!tick || !peer_mask || !held_mask || !pressed_edges || !move_x || !move_y || !cam_yaw || !cam_pitch ||
-        !repeat_phase || !action_count || *action_count > CanonicalInputFrame::kMaxGuiActions) {
-        return false;
-    }
-
-    CanonicalInputFrame parsed{};
-    parsed.tick = *tick;
-    parsed.peer_mask = *peer_mask;
-    parsed.held_mask = *held_mask;
-    parsed.pressed_edges = *pressed_edges;
-    parsed.move_x = static_cast<core::i16>(*move_x);
-    parsed.move_y = static_cast<core::i16>(*move_y);
-    parsed.cam_yaw = static_cast<core::i16>(*cam_yaw);
-    parsed.cam_pitch = static_cast<core::i16>(*cam_pitch);
-    parsed.repeat_phase = *repeat_phase;
-
-    for (core::u8 i = 0u; i < *action_count; ++i) {
-        const auto elem = reader.Le<core::u64>();
-        const auto kind = reader.Le<core::u32>();
-        const auto val = reader.Le<core::u32>();
-        const auto flags = reader.Le<core::u32>();
-        if (!elem || !kind || !val || !flags) return false;
-        (void)parsed.PushGuiAction(ModGuiAction{
-            .element_id = *elem,
-            .action_kind = *kind,
-            .value_i32 = static_cast<core::i32>(*val),
-            .flags = *flags,
-        });
-    }
-    if (reader.Remaining() != 0u) return false;
-    out = parsed;
-    return true;
-}
+void EncodeInputFrame(const CanonicalInputFrame& frame, std::vector<core::byte>& out);
+[[nodiscard]] bool DecodeInputFrame(core::ByteSpan encoded, CanonicalInputFrame& out) noexcept;
 
 } // namespace sim

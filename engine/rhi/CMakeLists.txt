@@ -33,16 +33,16 @@ engine_library(engine_rhi_null
 	HEADER_BASE "${_engine_root}"
 	SOURCES $<TARGET_OBJECTS:engine_rhi_null_objects>
 	HEADERS ${_rhi_headers}
-	PUBLIC_LIBS engine::core
-	PRIVATE_LIBS engine::primitives ankerl::unordered_dense
+	PUBLIC_LIBS engine::primitives engine::math
+	PRIVATE_LIBS engine::core ankerl::unordered_dense
 )
 
 engine_library(engine_rhi
 	ALIAS engine::rhi
 	HEADER_BASE "${_engine_root}"
 	HEADERS ${_rhi_headers}
-	PUBLIC_LIBS engine::core
-	PRIVATE_LIBS engine::primitives ankerl::unordered_dense
+	PUBLIC_LIBS engine::primitives engine::math
+	PRIVATE_LIBS engine::core ankerl::unordered_dense
 )
 
 if(ENGINE_RHI_BACKEND STREQUAL "null")

@@ -1,10 +1,11 @@
+#include <engine/platform/sdl/audio_device.hpp>
+
 #include "internal.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
-#include <platform/audio_device.hpp>
 
 namespace client {
 
@@ -169,7 +170,7 @@ SoundWorld::SoundWorld(u32 sample_rate, u32 channels, usize initial_voice_capaci
 }
 
 SoundWorld::~SoundWorld() {
-    CloseSdlStream();
+    CloseOutputStream();
 }
 
 VoiceHandle SoundWorld::AllocateVoiceHandle() noexcept {

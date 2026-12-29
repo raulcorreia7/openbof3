@@ -127,34 +127,6 @@ if(SLANGC_EXECUTABLE)
 	add_custom_target(slang_shaders DEPENDS "${ENGINE_SLANG_STAMP}")
 endif()
 
-set(_client_staged_inc "${CMAKE_CURRENT_BINARY_DIR}/staged_include")
-
-function(_stage_client_compat_headers _target)
-	set(_staged_files)
-	foreach(_rel IN LISTS ARGN)
-		get_filename_component(_name "${_rel}" NAME)
-		set(_shim "${_client_staged_inc}/engine/client/${_name}")
-		set(_content "#pragma once\n#include <engine/client/${_rel}>\n")
-		if(EXISTS "${_shim}")
-			file(READ "${_shim}" _existing)
-		else()
-			set(_existing "")
-		endif()
-		if(NOT _existing STREQUAL _content)
-			file(WRITE "${_shim}" "${_content}")
-		endif()
-		list(APPEND _staged_files "${_shim}")
-	endforeach()
-	target_sources(${_target} PUBLIC
-		FILE_SET staged_headers
-		TYPE HEADERS
-		BASE_DIRS "${_client_staged_inc}"
-		FILES ${_staged_files}
-	)
-endfunction()
-
-_stage_client_compat_headers(engine_client ${_client_core_headers})
-
 target_sources(engine_client PRIVATE audio/miniaudio.c)
 target_link_libraries(engine_client PRIVATE miniaudio::miniaudio)
 set_source_files_properties(audio/miniaudio.c PROPERTIES
@@ -177,14 +149,8 @@ if(TARGET engine::slang)
 		BASE_DIRS "${_engine_root}"
 		FILES render/renderer.hpp
 	)
-	_stage_client_compat_headers(engine_client render/renderer.hpp)
-	target_link_libraries(engine_client PUBLIC engine::slang)
+	target_link_libraries(engine_client PRIVATE engine::slang)
 	target_compile_definitions(engine_client PUBLIC ENGINE_HAS_SLANG=1)
-endif()
-
-if(ENGINE_SDL3_FOUND)
-	target_link_libraries(engine_client PRIVATE PkgConfig::ENGINE_SDL3)
-	target_compile_definitions(engine_client PRIVATE ENGINE_HAS_SDL3=1)
 endif()
 
 if(TARGET RmlUi::Core)
@@ -211,7 +177,7 @@ if(BUILD_TESTING)
 	set(client_test_names presentation ui platform settings_menu updater)
 	if(TARGET engine::slang)
 		list(APPEND _client_test_sources
-			${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp
+			tests/frame_graph_test.cpp
 			tests/scene_quads_test.cpp
 		)
 	endif()
@@ -239,10 +205,6 @@ if(BUILD_TESTING)
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		set_tests_properties(engine_client_tests PROPERTIES
 			ENVIRONMENT "XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/preferences")
-	endif()
-	if(ENGINE_SDL3_FOUND)
-		target_link_libraries(engine_client_tests PRIVATE PkgConfig::ENGINE_SDL3)
-		target_compile_definitions(engine_client_tests PRIVATE ENGINE_HAS_SDL3=1)
 	endif()
 
 	set(_alloc_test_sources

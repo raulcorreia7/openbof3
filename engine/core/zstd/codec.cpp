@@ -7,6 +7,21 @@
 
 namespace io {
 
+namespace {
+
+struct CCtxDeleter {
+    void operator()(ZSTD_CCtx* ctx) const noexcept {
+        if (ctx != nullptr) ZSTD_freeCCtx(ctx);
+    }
+};
+
+[[nodiscard]] ZSTD_CCtx* ThreadLocalCCtx() noexcept {
+    thread_local std::unique_ptr<ZSTD_CCtx, CCtxDeleter> ctx{ZSTD_createCCtx()};
+    return ctx.get();
+}
+
+} // namespace
+
 Expected<std::vector<byte>, ZstdError> ZstdCompress(ByteSpan input, i32 level) {
     const usize bound = ZSTD_compressBound(input.size());
     if (ZSTD_isError(bound) != 0) {
@@ -14,7 +29,10 @@ Expected<std::vector<byte>, ZstdError> ZstdCompress(ByteSpan input, i32 level) {
     }
 
     std::vector<byte> out(bound);
-    const usize written = ZSTD_compress(out.data(), out.size(), input.data(), input.size(), level);
+    ZSTD_CCtx* cctx = ThreadLocalCCtx();
+    const usize written = cctx != nullptr
+                              ? ZSTD_compressCCtx(cctx, out.data(), out.size(), input.data(), input.size(), level)
+                              : ZSTD_compress(out.data(), out.size(), input.data(), input.size(), level);
     if (ZSTD_isError(written) != 0) {
         return std::unexpected(ZstdError::InternalError);
     }

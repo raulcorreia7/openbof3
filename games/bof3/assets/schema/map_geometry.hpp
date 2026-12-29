@@ -6,9 +6,7 @@
 #include <engine/core/math/vector.hpp>
 #include <engine/core/types.hpp>
 
-#include <algorithm>
 #include <array>
-#include <cmath>
 #include <utility>
 #include <vector>
 

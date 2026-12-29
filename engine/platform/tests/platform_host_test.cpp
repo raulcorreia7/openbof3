@@ -1,10 +1,15 @@
+#include <engine/platform/platform.hpp>
+
 #include <algorithm>
 #include <cstring>
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fstream>
-#include <platform/platform.hpp>
 #include <vector>
+
+#if defined(ENGINE_HAS_SDL3)
+  #include <SDL3/SDL.h>
+#endif
 
 using namespace core;
 
@@ -201,3 +206,77 @@ TEST_CASE("platform::FileWatcher Win32 notify parser bounds checks and overflow 
     CHECK(has("gone.luau", true));
     CHECK(known == std::vector<Str>{"added.luau", "kept.luau"});
 }
+
+#if defined(ENGINE_HAS_SDL3)
+TEST_CASE("platform::SdlWindowHost lifecycle, synthetic events, resize, and refcount") {
+    platform::SdlWindowHost host;
+    platform::WindowDesc desc{};
+    desc.title = "Platform Host Test";
+    desc.width = 640u;
+    desc.height = 360u;
+    desc.headless = false;
+    REQUIRE(host.Initialize(desc));
+    REQUIRE(host.NativeWindow() != nullptr);
+    CHECK_FALSE(host.ShouldClose());
+    CHECK(host.FramebufferSize().x == 640u);
+    CHECK(host.FramebufferSize().y == 360u);
+
+    SDL_Event key_ev{};
+    key_ev.type = SDL_EVENT_KEY_DOWN;
+    key_ev.key.scancode = SDL_SCANCODE_RETURN;
+    key_ev.key.down = true;
+    REQUIRE(SDL_PushEvent(&key_ev));
+    host.PollEvents();
+    CHECK(host.IsKeyDown(static_cast<u32>(SDL_SCANCODE_RETURN)));
+
+    SDL_Event resize{};
+    resize.type = SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED;
+    resize.window.data1 = 3440;
+    resize.window.data2 = 1440;
+    REQUIRE(SDL_PushEvent(&resize));
+    host.PollEvents();
+    CHECK(host.CurrentDisplayMetrics().drawable_width == 3440);
+    CHECK(host.CurrentDisplayMetrics().drawable_height == 1440);
+
+    SDL_Event quit_ev{};
+    quit_ev.type = SDL_EVENT_QUIT;
+    REQUIRE(SDL_PushEvent(&quit_ev));
+    host.PollEvents();
+    CHECK(host.ShouldClose());
+    host.Shutdown();
+    CHECK(host.NativeWindow() == nullptr);
+
+    platform::SdlWindowHost first;
+    platform::SdlWindowHost second;
+    REQUIRE(first.Initialize({}));
+    REQUIRE(second.Initialize({}));
+    first.Shutdown();
+    REQUIRE(SDL_WasInit(SDL_INIT_VIDEO) == SDL_INIT_VIDEO);
+    CHECK(SDL_GetWindowID(static_cast<SDL_Window*>(second.NativeWindow())) != 0u);
+}
+
+TEST_CASE("platform::SdlWindowHost virtual gamepad hotplug and state polling") {
+    platform::SdlWindowHost host;
+    REQUIRE(host.Initialize({}));
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    const auto id = SDL_AttachVirtualJoystick(&desc);
+    REQUIRE(id != 0);
+    host.PollEvents();
+    auto* pad = SDL_GetGamepadFromID(id);
+    REQUIRE(pad != nullptr);
+    auto* stick = SDL_GetGamepadJoystick(pad);
+    REQUIRE(SDL_SetJoystickVirtualButton(stick, SDL_GAMEPAD_BUTTON_SOUTH, true));
+    REQUIRE(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFTX, 30000));
+    host.PollEvents();
+    const auto gp = host.CurrentGamepadState();
+    CHECK((gp.buttons_down_mask & (u64{1u} << static_cast<u32>(platform::GamepadButton::South))) != 0u);
+    CHECK(gp.left_stick.x > 0.8f);
+    REQUIRE(SDL_DetachVirtualJoystick(id));
+    host.PollEvents();
+    CHECK(host.CurrentGamepadState().buttons_down_mask == 0u);
+}
+#endif

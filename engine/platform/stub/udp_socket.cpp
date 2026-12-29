@@ -2,7 +2,19 @@
 
 namespace platform::os {
 
-core::Expected<std::unique_ptr<IUdpSocket>, UdpError> OpenUdpSocket(UdpAddress /*bind_address*/) {
+core::Expected<core::usize, UdpError> UdpSocket::SendTo(UdpAddress, core::ByteSpan) {
+    return std::unexpected(UdpError::UnsupportedPlatform);
+}
+
+core::Opt<UdpReceived> UdpSocket::PollReceive(core::MutByteSpan) {
+    return std::nullopt;
+}
+
+void UdpSocket::Close() noexcept {
+    m_handle = kInvalidHandle;
+}
+
+core::Expected<UdpSocket, UdpError> OpenUdpSocket(UdpAddress) {
     return std::unexpected(UdpError::UnsupportedPlatform);
 }
 

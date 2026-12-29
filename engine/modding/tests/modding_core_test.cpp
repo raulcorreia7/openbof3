@@ -2,12 +2,12 @@
 #include <engine/core/sha256.hpp>
 #include <engine/core/vfs/vfs.hpp>
 #include <engine/modding/data_loader.hpp>
+#include <engine/modding/modding.hpp>
 #include <engine/modding/provider_mount.hpp>
 
 #include <cstring>
 #include <doctest/doctest.h>
 #include <memory>
-#include <modding/modding.hpp>
 #include <utility>
 #include <vector>
 

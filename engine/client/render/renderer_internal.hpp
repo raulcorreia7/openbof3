@@ -1,8 +1,8 @@
 #pragma once
 
+#include <engine/client/render/renderer.hpp>
 #include <engine/client/render/world_lighting.hpp>
-#include <engine/client/renderer.hpp>
-#include <engine/client/ui.hpp>
+#include <engine/client/ui/ui.hpp>
 #include <engine/core/quad_geometry.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/host_bridge.hpp>

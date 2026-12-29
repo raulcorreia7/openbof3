@@ -4,7 +4,7 @@
 // dynamic light-direction character cast/contact shadow solver shared across
 // 2D sprites, 3D meshes, water surfaces, weather particles, and modernized assets.
 
-#include <engine/client/hd2d_post.hpp>
+#include <engine/client/render/hd2d_post.hpp>
 #include <engine/client/render/visual_fx.hpp>
 #include <engine/core/math/vector.hpp>
 #include <engine/core/scalars.hpp>

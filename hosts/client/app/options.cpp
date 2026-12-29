@@ -1,6 +1,6 @@
 #include "options.hpp"
 
-#include <engine/client/platform.hpp>
+#include <engine/client/editor/platform.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/platform/paths.hpp>

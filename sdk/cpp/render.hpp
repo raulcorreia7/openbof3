@@ -2,8 +2,8 @@
 
 // Public Engine SDK rendering, FrameGraph, shader, HD-2D submission, and interpolation surface.
 
-#include <engine/client/frame_graph.hpp>
-#include <engine/client/interpolation.hpp>
+#include <engine/client/render/frame_graph.hpp>
+#include <engine/client/render/interpolation.hpp>
 #include <engine/rhi/rhi.hpp>
 #if defined(ENGINE_HAS_SLANG)
   #include <engine/rhi/shader_compiler.hpp>
