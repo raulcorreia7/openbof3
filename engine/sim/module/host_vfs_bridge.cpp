@@ -152,9 +152,85 @@ CliOptionParseResult TryParseGameplayCliOption(StrView flag, StrView value, Game
     return CliOptionParseResult::NotMatched;
 }
 
+bool ResolveLaunchPolicy(const GameplayCliOptions& opts, bool dev_mode, bool editor_mode, core::u32 rewind_frames,
+                         EffectiveLaunchPolicy& out_policy, Str& error_out) {
+    constexpr i32 kVanillaPercentDefault = 100;
+    out_policy = EffectiveLaunchPolicy{};
+    error_out.clear();
+
+    if (!opts.vanilla) return true;
+
+    if (editor_mode) {
+        error_out = "--editor is incompatible with --vanilla";
+        return false;
+    }
+    if (dev_mode) {
+        error_out = "--dev-mode is incompatible with --vanilla";
+        return false;
+    }
+    if (opts.precision == "modern") {
+        error_out = "--precision modern is incompatible with --vanilla";
+        return false;
+    }
+    if (opts.diorama) {
+        error_out = "--diorama is incompatible with --vanilla";
+        return false;
+    }
+    if (rewind_frames > 0u) {
+        error_out = "--rewind-frames is incompatible with --vanilla";
+        return false;
+    }
+    if (opts.auto_battle) {
+        error_out = "--auto-battle is incompatible with --vanilla";
+        return false;
+    }
+    if (opts.dragon_tier > 0) {
+        error_out = "--dragon-tier is incompatible with --vanilla";
+        return false;
+    }
+    if (!opts.difficulty.empty() && opts.difficulty != "classic" && opts.difficulty != "off") {
+        error_out = "--difficulty " + opts.difficulty + " is incompatible with --vanilla";
+        return false;
+    }
+    if (opts.party_limit >= 0) {
+        error_out = "--party-limit is incompatible with --vanilla";
+        return false;
+    }
+    if (opts.encounter_rate >= 0 && opts.encounter_rate != kVanillaPercentDefault) {
+        error_out = "--encounter-rate is incompatible with --vanilla";
+        return false;
+    }
+    if (opts.exp_mult >= 0 && opts.exp_mult != kVanillaPercentDefault) {
+        error_out = "--exp-mult is incompatible with --vanilla";
+        return false;
+    }
+    if (opts.currency_mult >= 0 && opts.currency_mult != kVanillaPercentDefault) {
+        error_out = "--currency-mult is incompatible with --vanilla";
+        return false;
+    }
+
+    out_policy.vanilla = true;
+    out_policy.allow_mods = false;
+    out_policy.allow_loose_overrides = false;
+    out_policy.allow_scripts = false;
+    out_policy.allow_live_reload = false;
+    out_policy.allow_editor = false;
+    out_policy.allow_dev_mode = false;
+    out_policy.allow_rewind = false;
+    out_policy.allow_fast_forward = false;
+    out_policy.allow_diorama = false;
+    out_policy.allow_non_vanilla_overrides = false;
+    return true;
+}
+
 void ApplyRuntimeCliOverrides(GameHost& host, const GameplayCliOptions& opts, StrView preset) {
     Str ignored_reply{};
     const auto exec = [&](const Str& cmd) { (void)host.ExecDevCommand(cmd, ignored_reply); };
+
+    if (opts.vanilla) {
+        exec("vanilla on");
+        return;
+    }
 
     if (opts.precision == "modern") exec("precision modern");
     if (!opts.difficulty.empty()) exec("difficulty " + opts.difficulty);
@@ -165,10 +241,9 @@ void ApplyRuntimeCliOverrides(GameHost& host, const GameplayCliOptions& opts, St
     if (opts.currency_mult >= 0) exec("currency_mult " + std::to_string(opts.currency_mult));
     if (opts.auto_battle) exec("auto_battle on");
     if (opts.no_autosave) exec("autosave off");
-    if (!opts.vanilla && (opts.diorama || preset == "diorama")) exec("diorama on");
+    if (opts.diorama || preset == "diorama") exec("diorama on");
     if (opts.reduced_motion) exec("reduced_motion on");
     if (opts.flash_reduction) exec("flash_reduction on");
-    if (opts.vanilla) exec("vanilla on");
 }
 
 } // namespace sim

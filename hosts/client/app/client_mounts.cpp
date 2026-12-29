@@ -28,9 +28,9 @@ namespace fs = std::filesystem;
 
 constexpr usize kMaxOverlayDocBytes = usize{4u} << 20u;
 
-void CollectProviderStageInputs(Span<const Str> specs, StrView disc_path, bool standalone,
+void CollectProviderStageInputs(Span<const Str> specs, StrView disc_path, bool standalone, bool allow_custom_providers,
                                 std::vector<modding::MountStageInput>& out) {
-    if (!specs.empty()) {
+    if (allow_custom_providers && !specs.empty()) {
         for (const StrView spec : specs) {
             const usize eq = spec.find('=');
             if (eq == StrView::npos || eq == 0u || eq + 1u >= spec.size()) {
@@ -68,7 +68,7 @@ void CollectPathStageInputs(Span<const Str> paths, modding::MountLayerKind kind,
         const fs::path fs_path = PathFromUtf8(path);
         std::error_code ec;
         auto raw = fs::is_directory(fs_path, ec) ? platform::MakeDirectoryMount(fs_path)
-                                                 : platform::MakeZipMount(fs_path, platform::ZipLimits::MovieCapable());
+                                                 : platform::MakeZipMount(fs_path, platform::ZipLimits::ModArchive());
         if (!raw) {
             throw std::runtime_error("failed to open mount '" + path + "': " + Str{io::VfsErrorName(raw.error())});
         }
@@ -139,13 +139,17 @@ void ValidateAdapterContentSchema(const platform::os::DynLib& adapter, u64 schem
 } // namespace
 
 void StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options) {
+    const bool allow_mods = !options.vanilla && options.launch_policy.allow_mods;
+    const bool allow_loose = !options.vanilla && options.launch_policy.allow_loose_overrides;
     std::vector<modding::MountStageInput> inputs;
-    CollectProviderStageInputs(options.providers, options.disc, options.standalone, inputs);
+    CollectProviderStageInputs(options.providers, options.disc, options.standalone, allow_mods, inputs);
     CollectPathStageInputs(options.packs, modding::MountLayerKind::DeclaredPack, inputs);
-    if (!options.vanilla) {
+    if (allow_mods) {
         CollectPathStageInputs(options.mods, modding::MountLayerKind::DeclaredPack, inputs);
     }
-    CollectPathStageInputs(options.asset_dirs, modding::MountLayerKind::LooseDirectory, inputs);
+    if (allow_loose) {
+        CollectPathStageInputs(options.asset_dirs, modding::MountLayerKind::LooseDirectory, inputs);
+    }
     if (inputs.empty()) return;
 
     auto staged = modding::PackPlanner::StageMountStack(inputs, modding::SemVer{1, 0, 0}, true);

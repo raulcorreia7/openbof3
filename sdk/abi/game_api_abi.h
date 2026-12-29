@@ -325,6 +325,32 @@ typedef struct EngineEnvironment {
     bool hd_lighting;
 } EngineEnvironment;
 
+/* Draw metadata render classes and flags for EngineRender::submit_draw_meta. */
+#define ENGINE_RENDER_CLASS_UNCLASSIFIED 0u
+#define ENGINE_RENDER_CLASS_TERRAIN 1u
+#define ENGINE_RENDER_CLASS_RAISED_PROP 2u
+#define ENGINE_RENDER_CLASS_ACTOR 3u
+#define ENGINE_RENDER_CLASS_EFFECT 4u
+#define ENGINE_RENDER_CLASS_WATER 5u
+#define ENGINE_RENDER_CLASS_UI 6u
+
+#define ENGINE_DRAW_META_FLAG_NONE 0u
+#define ENGINE_DRAW_META_FLAG_NO_BLOOM 1u
+#define ENGINE_DRAW_META_FLAG_GROUNDED 2u
+#define ENGINE_DRAW_META_FLAG_OCCLUDER 4u
+
+typedef struct EngineDrawMeta {
+    uint32_t struct_size;
+    uint64_t draw_id;
+    uint8_t render_class;
+    uint8_t flags;
+    uint16_t reserved;
+    float support_y;
+    uint64_t normal_tex_id;
+    uint64_t orm_tex_id;
+    uint64_t emissive_tex_id;
+} EngineDrawMeta;
+
 typedef struct EngineRender {
     uint32_t abi_version;
     uint32_t struct_size;
@@ -340,6 +366,8 @@ typedef struct EngineRender {
     bool (*draw_retained_meshes)(void* host, const EngineRetainedMeshDraw* draws, size_t count)
         ENGINE_ABI_DEFAULT(NULL);
     bool (*capture_backdrop)(void* host, uint64_t target_texture_id) ENGINE_ABI_DEFAULT(NULL);
+    /* v1.2 tail */
+    bool (*submit_draw_meta)(void* host, const EngineDrawMeta* items, size_t count) ENGINE_ABI_DEFAULT(NULL);
 } EngineRender;
 
 typedef struct EngineSound {
@@ -583,6 +611,13 @@ static inline bool engine_supports_render(const EngineServices* services) {
            (services->capability_flags & ENGINE_SERVICE_CAP_RENDER) != 0u && services->render &&
            services->render->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
            services->render->struct_size >= (uint32_t)offsetof(EngineRender, create_mesh);
+}
+
+static inline bool engine_supports_draw_meta(const EngineServices* services) {
+    return engine_supports_render(services) &&
+           services->render->struct_size >=
+               (uint32_t)(offsetof(EngineRender, submit_draw_meta) + sizeof(services->render->submit_draw_meta)) &&
+           services->render->submit_draw_meta != NULL;
 }
 
 static inline bool engine_supports_audio(const EngineServices* services) {

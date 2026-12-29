@@ -17,6 +17,13 @@ layout(location = 0) in vec2 uv;
 layout(location = 1) in vec4 tint;
 layout(location = 2) in vec3 v_normal;
 layout(location = 0) out vec4 out_hdr;
+layout(location = 1) out vec4 out_receiver;
+
+vec4 build_receiver_output(float alpha) {
+    float actor_mask = (u_scene.viewport_inv.w > 0.5 && alpha > 0.01) ? 1.0 : 0.0;
+    float view_depth = max(clamp(gl_FragCoord.z, 0.0, 1.0), 1e-4);
+    return vec4(view_depth, 0.0, 0.0, actor_mask);
+}
 
 vec4 sample_albedo(vec2 texel_uv) {
     return texture(u_albedo, texel_uv / vec2(textureSize(u_albedo, 0)));
@@ -48,6 +55,9 @@ float eval_ggx_spec(vec3 n, vec3 l, vec3 v, float roughness) {
 }
 
 vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
+    if (base_srgb.a <= 0.01) discard;
+    out_receiver = build_receiver_output(base_srgb.a);
+    float actor_mask = out_receiver.a;
     vec3 base_lin = srgb_to_linear(base_srgb.rgb);
     vec3 emissive = vec3(0.0);
     if (u_scene.sun_emissive.a > 0.0) {
@@ -67,7 +77,7 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
     float pbr_str = max(u_scene.gi_bounce_pbr.a, 0.0);
     float gi_str = clamp(u_scene.gi_sky_ground.a, 0.0, 1.0);
 
-    float water_mask = water_str > 0.001 ? eval_water_mask(base_srgb.rgb) : 0.0;
+    float water_mask = (water_str > 0.001 && actor_mask < 0.5) ? eval_water_mask(base_srgb.rgb) : 0.0;
     if (water_mask > 0.02) {
         vec2 wp = frag_uv * vec2(42.0 * aspect, 42.0);
         float w0 = sin(wp.x * 1.3 + wp.y * 0.7 + anim_t * 2.1);
@@ -126,8 +136,15 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
     vec3 gi_hemi = mix(u_scene.gi_bounce_pbr.rgb, u_scene.gi_sky_ground.rgb, hemi) * (gi_str * 0.38);
     vec3 env_reflect = u_scene.gi_sky_ground.rgb * fresnel * max(water_mask * 0.42, wetness * 0.24);
 
-    vec3 lit = albedo_lin * (diffuse_acc + gi_hemi + local_gi_bounce) +
-               min(spec_acc + env_reflect, vec3(0.45));
+    vec3 cosmetic_lift = min(spec_acc + env_reflect, vec3(0.45));
+    if (actor_mask > 0.5) {
+        float albedo_peak = max(base_srgb.r, max(base_srgb.g, base_srgb.b));
+        bool is_ink_or_transparent = (base_srgb.a < 0.5) || (albedo_peak < 0.08);
+        float max_actor_lift = is_ink_or_transparent ? 0.0 : min(0.025, 0.06 * albedo_peak);
+        cosmetic_lift = min(cosmetic_lift, vec3(max_actor_lift));
+    }
+
+    vec3 lit = albedo_lin * (diffuse_acc + gi_hemi + local_gi_bounce) + cosmetic_lift;
     lit = mix(base_lin, lit, u_scene.ambient_hd.a);
 
     float fog_depth = clamp(gl_FragCoord.z, 0.0, 1.0);

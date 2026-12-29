@@ -1,5 +1,6 @@
 #include <openbof/ffi.h>
 
+#include "../../abi/game_api_abi.h"
 #include "c_test_check.h"
 
 #include <stdlib.h>
@@ -374,8 +375,64 @@ fail:
     return rc;
 }
 
+static bool StubSubmitDrawMeta(void* host, const EngineDrawMeta* items, size_t count) {
+    (void)host;
+    (void)items;
+    (void)count;
+    return true;
+}
+
+static int TestDrawMetaAbiC11(void) {
+    EngineDrawMeta meta = {0};
+    meta.struct_size = (uint32_t)sizeof(EngineDrawMeta);
+    meta.draw_id = UINT64_C(0x123456789ABCDEF0);
+    meta.render_class = (uint8_t)ENGINE_RENDER_CLASS_ACTOR;
+    meta.flags = (uint8_t)(ENGINE_DRAW_META_FLAG_NO_BLOOM | ENGINE_DRAW_META_FLAG_GROUNDED);
+    meta.reserved = 0u;
+    meta.support_y = 2.5f;
+    meta.normal_tex_id = 10u;
+    meta.orm_tex_id = 11u;
+    meta.emissive_tex_id = 12u;
+
+    CHECK_EQ(meta.render_class, UINT8_C(3));
+    CHECK_EQ(meta.flags, UINT8_C(3));
+    CHECK(offsetof(EngineRender, submit_draw_meta) >=
+          offsetof(EngineRender, capture_backdrop) + sizeof(((EngineRender*)0)->capture_backdrop));
+
+    EngineRender render = {0};
+    render.abi_version = ENGINE_CONTRACT_ABI_VERSION;
+    render.struct_size = (uint32_t)sizeof(EngineRender);
+    render.submit_draw_meta = &StubSubmitDrawMeta;
+
+    int dummy_host = 1;
+    EngineServices svc = {0};
+    svc.abi_version = ENGINE_CONTRACT_ABI_VERSION;
+    svc.struct_size = (uint32_t)sizeof(EngineServices);
+    svc.capability_flags = ENGINE_SERVICE_CAP_RENDER;
+    svc.host = &dummy_host;
+    svc.render = &render;
+
+    CHECK(engine_supports_render(&svc));
+    CHECK(engine_supports_draw_meta(&svc));
+
+    /* Backward compatibility: older EngineRender without submit_draw_meta or with NULL callback. */
+    EngineRender old_render = render;
+    old_render.struct_size = (uint32_t)offsetof(EngineRender, submit_draw_meta);
+    svc.render = &old_render;
+    CHECK(engine_supports_render(&svc));
+    CHECK(!engine_supports_draw_meta(&svc));
+
+    EngineRender null_cb_render = render;
+    null_cb_render.submit_draw_meta = NULL;
+    svc.render = &null_cb_render;
+    CHECK(engine_supports_render(&svc));
+    CHECK(!engine_supports_draw_meta(&svc));
+    return 0;
+}
+
 int main(void) {
-    if (TestAbiAndMemcardRoundtrip() || TestSyntheticEmiExtract() || TestSyntheticTim() || TestSyntheticVabDecode())
+    if (TestAbiAndMemcardRoundtrip() || TestSyntheticEmiExtract() || TestSyntheticTim() || TestSyntheticVabDecode() ||
+        TestDrawMetaAbiC11())
         return 1;
     const char* dir = GoldenDir();
     if (!dir) {

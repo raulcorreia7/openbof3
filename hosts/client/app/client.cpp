@@ -229,8 +229,10 @@ void Client::ConfigureBridgeAndPerf() {
     bridge.height = options.size.y;
     bridge.profile_dir = options.profile;
     bridge.quad_capacity = Renderer::QuadCapacity();
-    if (options.mods.size() == 1) bridge.mod_path = options.mods.front();
-    if (options.mods.size() > 1) m_sim.mod_sources.emplace(ModSources{options.mods});
+    if (!options.vanilla) {
+        if (options.mods.size() == 1) bridge.mod_path = options.mods.front();
+        if (options.mods.size() > 1) m_sim.mod_sources.emplace(ModSources{options.mods});
+    }
     StageAndPublishHostMounts(m_core.vfs, options);
     sim::BindBridgeVfs(bridge, m_core.vfs);
     m_present.media.BindVideoProvider(bridge, &m_core.vfs);
@@ -243,6 +245,10 @@ void Client::ConfigureBridgeAndPerf() {
     perf_cfg.deterministic_mode = options.offscreen;
     perf_cfg.vanilla_mode = options.vanilla;
     bridge.perf = perf_cfg.Effective();
+    if (options.vanilla) {
+        bridge.perf.mod_live_reload = false;
+    }
+    m_sim.rewind = sim::RewindBuffer(sim::RewindConfig{.capacity = options.vanilla ? 0u : options.rewind_frames});
 
     using core::operator""_id;
     bridge.reload_options.emplace_back("precision"_id, options.precision == "modern" ? 1 : 0);

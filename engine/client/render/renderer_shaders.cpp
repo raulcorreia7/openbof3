@@ -6,6 +6,7 @@
 
 #include "renderer_shader_sources.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 
@@ -148,6 +149,15 @@ CompiledSceneShaders PackCompiledStages(std::array<ShaderStageResult, kSceneStag
     return "scene_alpha";
 }
 
+[[nodiscard]] std::array<ColorTargetDesc, 2> MakeHdrColorTargets(TextureFormat hdr_format,
+                                                                 BlendState blend_state) noexcept {
+    const bool preserve_receiver = blend_state != BlendState::Alpha;
+    return {{
+        ColorTargetDesc{hdr_format, true, blend_state},
+        ColorTargetDesc{TextureFormat::RGBA16Float, preserve_receiver, BlendState::Additive},
+    }};
+}
+
 } // namespace
 
 Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::ShaderCache& cache,
@@ -228,11 +238,13 @@ PipelineHandle CreateUiPipeline(Device& device, const CompiledSceneShaders& shad
 
 PipelineHandle CreateMaskPipeline(Device& device, const MaskShaderBlobs& shaders, const PipelineCreateDesc& cfg) {
     GraphicsPipelineDesc desc{};
+    const auto hdr_targets = MakeHdrColorTargets(cfg.color_format, cfg.blend_state);
     desc.vertex_spirv = shaders.vertex;
     if (cfg.hdr) {
         desc.fragment_spirv = cfg.depth_write ? shaders.frag_hd_mask_cutout : shaders.frag_hd_mask;
         desc.num_fragment_samplers = 2u;
         desc.num_fragment_uniform_buffers = 1u;
+        desc.color_targets = hdr_targets;
         desc.debug_name = "scene_hd_mask";
     } else {
         desc.fragment_spirv = cfg.depth_write ? shaders.frag_mask_cutout : shaders.frag_mask;
@@ -269,6 +281,7 @@ PipelineHandle CreatePresentTargetPipeline(Device& device, const CompiledSceneSh
 
 PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shaders, const PipelineCreateDesc& cfg) {
     GraphicsPipelineDesc desc{};
+    const auto hdr_targets = MakeHdrColorTargets(cfg.color_format, cfg.blend_state);
     desc.vertex_spirv = shaders.vertex;
     if (cfg.solid_flash) {
         desc.fragment_spirv = cfg.depth_write ? shaders.frag_hd_flash_cutout : shaders.frag_hd_flash;
@@ -278,6 +291,7 @@ PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shad
     desc.vertex_stride = sizeof(Vertex);
     desc.vertex_attributes = kSceneVertexAttributes;
     desc.color_format = cfg.color_format;
+    desc.color_targets = hdr_targets;
     desc.enable_blend = true;
     desc.blend_state = cfg.blend_state;
     desc.num_fragment_samplers = 2u;
@@ -292,6 +306,7 @@ PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shad
 
 PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shaders, const PipelineCreateDesc& cfg) {
     GraphicsPipelineDesc desc{};
+    const auto hdr_targets = MakeHdrColorTargets(cfg.color_format, cfg.blend_state);
     desc.vertex_spirv = shaders.vertex;
     if (cfg.hdr) {
         if (cfg.solid_flash) {
@@ -301,6 +316,7 @@ PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shade
         }
         desc.num_fragment_samplers = 2u;
         desc.num_fragment_uniform_buffers = 1u;
+        desc.color_targets = hdr_targets;
         desc.debug_name = "scene_world_hd";
     } else {
         if (cfg.solid_flash) {
@@ -325,19 +341,37 @@ PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shade
 }
 
 PipelineHandle CreateFullscreenPostPipeline(Device& device, const FullscreenPostPipelineDesc& cfg) {
+    constexpr u32 kBloomExtractSamplers = 2u;
+    constexpr u32 kCompositeSamplers = 3u;
+    u32 sampler_count = cfg.num_samplers;
+    const StrView name = cfg.debug_name != nullptr ? StrView{cfg.debug_name} : StrView{};
+    if (name == "hd2d_bloom_extract") {
+        sampler_count = std::max(sampler_count, kBloomExtractSamplers);
+    } else if (name == "hd2d_composite") {
+        sampler_count = std::max(sampler_count, kCompositeSamplers);
+    }
     GraphicsPipelineDesc desc{};
     desc.vertex_spirv = cfg.vertex_spirv;
     desc.fragment_spirv = cfg.fragment_spirv;
     desc.vertex_stride = 0u;
     desc.color_format = cfg.format;
     desc.enable_blend = false;
-    desc.num_fragment_samplers = cfg.num_samplers;
+    desc.num_fragment_samplers = sampler_count;
     desc.num_fragment_uniform_buffers = cfg.num_fragment_uniforms;
     desc.enable_depth_test = false;
     desc.enable_depth_write = false;
     desc.has_depth_target = false;
     desc.debug_name = cfg.debug_name;
     return device.CreateGraphicsPipeline(desc);
+}
+
+[[nodiscard]] std::array<ColorTargetDesc, 2> MakeHdrColorTargets(TextureFormat hdr_format,
+                                                                 BlendState blend_state) noexcept {
+    const bool preserve_receiver = blend_state != BlendState::Alpha;
+    return {{
+        ColorTargetDesc{hdr_format, true, blend_state},
+        ColorTargetDesc{TextureFormat::RGBA16Float, preserve_receiver, BlendState::Additive},
+    }};
 }
 
 } // namespace client::internal

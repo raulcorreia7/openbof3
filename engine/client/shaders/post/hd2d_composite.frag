@@ -1,6 +1,7 @@
 #version 450
 layout(set = 2, binding = 0) uniform sampler2D u_hdr_scene;
 layout(set = 2, binding = 1) uniform sampler2D u_bloom_tex;
+layout(set = 2, binding = 2) uniform sampler2D u_scene_receiver;
 layout(std140, set = 3, binding = 0) uniform Hd2dCompositeUniforms {
     vec4 tonemap;
     vec4 bloom_vignette;
@@ -45,7 +46,8 @@ vec3 agx_rolloff(vec3 rgb) {
 void main() {
     vec3 hdr = max(texture(u_hdr_scene, uv).rgb, vec3(0.0));
     vec3 bloom = max(texture(u_bloom_tex, uv).rgb, vec3(0.0));
-    hdr += bloom * u_post.bloom_vignette.x;
+    float actor_mask = texture(u_scene_receiver, uv).a;
+    hdr += bloom * u_post.bloom_vignette.x * (1.0 - step(0.75, actor_mask));
     hdr *= u_post.tonemap.x;
 
     int op = int(u_post.tonemap.w + 0.5);

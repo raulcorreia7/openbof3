@@ -295,3 +295,161 @@ TEST_CASE("hosts/client Media obeys mount-first audio precedence and streams Web
 #endif
     media.Shutdown();
 }
+
+TEST_CASE("hosts/client ResolveLaunchPolicy enforces strict --vanilla policy and flag-order independence") {
+    // 1. Normal non-vanilla launch allows all capabilities.
+    {
+        sim::GameplayCliOptions opts{};
+        opts.precision = "modern";
+        opts.difficulty = "challenge";
+        opts.dragon_tier = 5;
+        opts.diorama = true;
+        opts.auto_battle = true;
+        sim::EffectiveLaunchPolicy policy{};
+        core::Str err{};
+        REQUIRE(sim::ResolveLaunchPolicy(opts, true, true, 60u, policy, err));
+        CHECK(err.empty());
+        CHECK_FALSE(policy.vanilla);
+        CHECK((policy.allow_mods && policy.allow_loose_overrides && policy.allow_scripts && policy.allow_live_reload &&
+               policy.allow_editor && policy.allow_dev_mode && policy.allow_rewind && policy.allow_fast_forward &&
+               policy.allow_diorama && policy.allow_non_vanilla_overrides));
+    }
+
+    // 2. Clean --vanilla launch (including neutral defaults) disables every allow_* capability.
+    {
+        sim::GameplayCliOptions opts{};
+        opts.vanilla = true;
+        opts.precision = "retail";
+        opts.difficulty = "classic";
+        opts.dragon_tier = 0;
+        opts.encounter_rate = 100;
+        opts.exp_mult = 100;
+        opts.currency_mult = 100;
+        sim::EffectiveLaunchPolicy policy{};
+        core::Str err{};
+        REQUIRE(sim::ResolveLaunchPolicy(opts, false, false, 0u, policy, err));
+        CHECK(err.empty());
+        CHECK(policy.vanilla);
+        CHECK_FALSE(policy.allow_mods);
+        CHECK_FALSE(policy.allow_loose_overrides);
+        CHECK_FALSE(policy.allow_scripts);
+        CHECK_FALSE(policy.allow_live_reload);
+        CHECK_FALSE(policy.allow_editor);
+        CHECK_FALSE(policy.allow_dev_mode);
+        CHECK_FALSE(policy.allow_rewind);
+        CHECK_FALSE(policy.allow_fast_forward);
+        CHECK_FALSE(policy.allow_diorama);
+        CHECK_FALSE(policy.allow_non_vanilla_overrides);
+
+        opts.difficulty = "off";
+        CHECK(sim::ResolveLaunchPolicy(opts, false, false, 0u, policy, err));
+    }
+
+    // 3. Direct ResolveLaunchPolicy rejects every conflicting flag under --vanilla.
+    {
+        auto check_conflict = [](const sim::GameplayCliOptions& opts, bool dev_mode, bool editor_mode,
+                                 core::u32 rewind_frames) {
+            sim::EffectiveLaunchPolicy policy{};
+            core::Str err{};
+            CHECK_FALSE(sim::ResolveLaunchPolicy(opts, dev_mode, editor_mode, rewind_frames, policy, err));
+            CHECK_FALSE(err.empty());
+        };
+        sim::GameplayCliOptions base{};
+        base.vanilla = true;
+        check_conflict(base, true, false, 0u);
+        check_conflict(base, false, true, 0u);
+        check_conflict(base, false, false, 30u);
+
+        {
+            auto o = base;
+            o.precision = "modern";
+            check_conflict(o, false, false, 0u);
+        }
+        {
+            auto o = base;
+            o.diorama = true;
+            check_conflict(o, false, false, 0u);
+        }
+        {
+            auto o = base;
+            o.auto_battle = true;
+            check_conflict(o, false, false, 0u);
+        }
+        {
+            auto o = base;
+            o.dragon_tier = 1;
+            check_conflict(o, false, false, 0u);
+        }
+        {
+            auto o = base;
+            o.difficulty = "balanced";
+            check_conflict(o, false, false, 0u);
+        }
+        {
+            auto o = base;
+            o.party_limit = 4;
+            check_conflict(o, false, false, 0u);
+        }
+        {
+            auto o = base;
+            o.encounter_rate = 50;
+            check_conflict(o, false, false, 0u);
+        }
+        {
+            auto o = base;
+            o.exp_mult = 200;
+            check_conflict(o, false, false, 0u);
+        }
+        {
+            auto o = base;
+            o.currency_mult = 150;
+            check_conflict(o, false, false, 0u);
+        }
+    }
+
+    // 4. ParseOptions rejects conflicting flags in BOTH orders under --vanilla.
+    {
+        const auto clean =
+            ParseArgs({"host_desktop", "--standalone", "--game", "dummy.so", "--vanilla", "--difficulty", "classic"});
+        CHECK(clean.launch_policy.vanilla);
+        CHECK_FALSE(clean.launch_policy.allow_mods);
+        CHECK_FALSE(clean.launch_policy.allow_loose_overrides);
+        CHECK_FALSE(clean.launch_policy.allow_scripts);
+        CHECK_FALSE(clean.launch_policy.allow_live_reload);
+        CHECK_FALSE(clean.launch_policy.allow_rewind);
+
+        const std::vector<std::vector<const char*>> conflicts = {
+            {"--dev-mode"},
+            {"--editor"},
+            {"--precision", "modern"},
+            {"--diorama"},
+            {"--rewind-frames", "30"},
+            {"--auto-battle"},
+            {"--dragon-tier", "2"},
+            {"--difficulty", "challenge"},
+            {"--party-limit", "4"},
+            {"--encounter-rate", "50"},
+            {"--exp-mult", "200"},
+            {"--currency-mult", "150"},
+        };
+        for (const auto& flag_args : conflicts) {
+            std::vector<std::string> vanilla_first = {"host_desktop", "--standalone", "--game", "dummy.so",
+                                                      "--vanilla"};
+            for (const char* a : flag_args) vanilla_first.emplace_back(a);
+            std::vector<char*> argv1;
+            argv1.reserve(vanilla_first.size());
+            for (auto& s : vanilla_first) argv1.push_back(s.data());
+            CHECK_THROWS_AS((void)client::ParseOptions(static_cast<int>(argv1.size()), argv1.data()),
+                            std::invalid_argument);
+
+            std::vector<std::string> vanilla_last = {"host_desktop", "--standalone", "--game", "dummy.so"};
+            for (const char* a : flag_args) vanilla_last.emplace_back(a);
+            vanilla_last.emplace_back("--vanilla");
+            std::vector<char*> argv2;
+            argv2.reserve(vanilla_last.size());
+            for (auto& s : vanilla_last) argv2.push_back(s.data());
+            CHECK_THROWS_AS((void)client::ParseOptions(static_cast<int>(argv2.size()), argv2.data()),
+                            std::invalid_argument);
+        }
+    }
+}

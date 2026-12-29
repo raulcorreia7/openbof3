@@ -43,6 +43,10 @@ bool ParseSingleFlag(StrView arg, HostOptions& opts) noexcept {
         opts.no_autosave = true;
         return true;
     }
+    if (arg == "--diorama") {
+        opts.diorama = true;
+        return true;
+    }
     if (arg == "--verify-zero-alloc") {
         opts.verify_zero_alloc = true;
         return true;
@@ -132,6 +136,11 @@ Opt<int> ParseHostOptions(int argc, char** argv, HostOptions& opts) {
 
     if (opts.pack_dir.empty()) {
         std::cerr << "headless: --pack <dir> is required\n";
+        return 2;
+    }
+    Str policy_err{};
+    if (!sim::ResolveLaunchPolicy(opts, false, false, 0u, opts.launch_policy, policy_err)) {
+        std::cerr << "headless: " << policy_err << '\n';
         return 2;
     }
     return std::nullopt;

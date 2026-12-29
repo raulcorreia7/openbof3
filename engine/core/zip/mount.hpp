@@ -20,6 +20,8 @@ struct ZipLimits {
     static constexpr core::usize kDefaultMaxDirectoryBytes = core::usize{64} * core::kBytesPerMiB;
     static constexpr core::u64 kMovieMaxFileSize = core::u64{256} * core::kBytesPerMiB;
     static constexpr core::u64 kMovieMaxTotalSize = core::u64{4} * core::kBytesPerGiB;
+    static constexpr core::usize kModArchiveMaxEntries = 8192u;
+    static constexpr core::u64 kModArchiveMaxTotalSize = core::u64{256} * core::kBytesPerMiB;
 
     core::usize max_entries = kDefaultMaxEntries;
     core::u64 max_file_size = kDefaultMaxFileSize;
@@ -31,6 +33,16 @@ struct ZipLimits {
         ZipLimits limits{};
         limits.max_file_size = kMovieMaxFileSize;
         limits.max_total_size = kMovieMaxTotalSize;
+        return limits;
+    }
+
+    [[nodiscard]] static constexpr ZipLimits ModArchive() noexcept {
+        ZipLimits limits{};
+        limits.max_entries = kModArchiveMaxEntries;
+        limits.max_file_size = kDefaultMaxFileSize;
+        limits.max_total_size = kModArchiveMaxTotalSize;
+        limits.max_ratio = kDefaultMaxRatio;
+        limits.max_directory_bytes = kDefaultMaxDirectoryBytes;
         return limits;
     }
 };

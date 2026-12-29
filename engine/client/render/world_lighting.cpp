@@ -400,7 +400,7 @@ UnifiedSceneHdUniforms BuildUnifiedSceneHdUniforms(const WorldLightingState& lig
     u.weather_fog = Vec4{lighting.weather.fog_color, lighting.weather.fog_density};
     u.water_wet_time = Vec4{lighting.weather.wetness, lighting.weather.water_ripple_strength, lighting.anim_time_sec,
                             lighting.ao_strength};
-    u.viewport_inv = Vec4{inv_w, inv_h, aspect, lighting.weather.overcast};
+    u.viewport_inv = Vec4{inv_w, inv_h, aspect, 0.0f};
     for (usize i = 0u; i < kMaxUnifiedLocalLights; ++i) {
         const UnifiedLocalLight& l = lighting.local_lights[i];
         if (l.active) {

@@ -170,8 +170,14 @@ bool Device::UploadBuffer(BufferHandle h, ByteSpan data) {
 }
 
 TextureHandle Device::CreateTexture(const TextureDesc& desc) {
+    constexpr u32 kSampleCount1 = 1u;
+    constexpr u32 kSampleCount4 = 4u;
     if (desc.width == 0u || desc.height == 0u || desc.width > m_impl->max_texture_dim ||
         desc.height > m_impl->max_texture_dim) {
+        return {};
+    }
+    if (desc.sample_count != kSampleCount1 &&
+        (desc.sample_count != kSampleCount4 || !m_impl->cached_caps.supports_msaa_4x)) {
         return {};
     }
     // SDL_GPUTextureUsageFlags explicitly forbids combining SAMPLER with COMPUTE_STORAGE_READ.
@@ -187,7 +193,7 @@ TextureHandle Device::CreateTexture(const TextureDesc& desc) {
         info.height = desc.height;
         info.layer_count_or_depth = 1u;
         info.num_levels = desc.mip_levels > 0u ? desc.mip_levels : 1u;
-        info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+        info.sample_count = desc.sample_count == kSampleCount4 ? SDL_GPU_SAMPLECOUNT_4 : SDL_GPU_SAMPLECOUNT_1;
         info.usage = BuildSdlTextureUsage(desc);
         gpu_tex = SDL_CreateGPUTexture(m_impl->gpu, &info);
     }

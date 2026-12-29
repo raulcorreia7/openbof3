@@ -31,6 +31,7 @@ struct HostOptions : sim::GameplayCliOptions {
     bool verify_zero_alloc = false;
     bool verify_formats = false;
     bool physics = false;
+    sim::EffectiveLaunchPolicy launch_policy{};
 };
 
 struct MountedPack {

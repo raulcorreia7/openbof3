@@ -26,7 +26,25 @@ namespace {
     return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
 }
 
+constexpr u32 kSampleCount1 = 1u;
+constexpr u32 kSampleCount4 = 4u;
+
+[[nodiscard]] bool ValidSampleCount(u32 sample_count, bool supports_msaa_4x) noexcept {
+    if (sample_count == kSampleCount1) return true;
+    return sample_count == kSampleCount4 && supports_msaa_4x;
+}
+
+[[nodiscard]] SDL_GPUSampleCount ToSdlSampleCount(u32 sample_count) noexcept {
+    return sample_count == kSampleCount4 ? SDL_GPU_SAMPLECOUNT_4 : SDL_GPU_SAMPLECOUNT_1;
+}
+
 [[nodiscard]] bool SupportsGraphicsPipeline(const DeviceCapabilities& caps, const GraphicsPipelineDesc& desc) noexcept {
+    if (desc.color_targets.size() > kMaxColorTargets) return false;
+    if (!ValidSampleCount(desc.sample_count, caps.supports_msaa_4x)) return false;
+    for (const ColorTargetDesc& ct : desc.color_targets) {
+        if (IsDepthTextureFormat(ct.format)) return false;
+    }
+    if (desc.color_targets.empty() && IsDepthTextureFormat(desc.color_format)) return false;
     return desc.num_fragment_samplers <= caps.max_fragment_samplers &&
            desc.num_vertex_uniform_buffers <= caps.max_vertex_uniform_slots &&
            desc.num_fragment_uniform_buffers <= caps.max_fragment_uniform_slots;
@@ -90,12 +108,22 @@ void FillBlendState(SDL_GPUColorTargetBlendState& bs, BlendState blend_state, Te
     constexpr u32 kDepthFormatShift = 3u;
     u64 h = core::Fnv1a64(vs.code);
     FnvMixU64(h, core::Fnv1a64(fs.code));
-    FnvMixU64(h, static_cast<u64>(desc.color_format));
-    FnvMixU64(h, desc.enable_blend ? (static_cast<u64>(desc.blend_state) + 1u) : 0u);
+    if (!desc.color_targets.empty()) {
+        FnvMixU64(h, static_cast<u64>(desc.color_targets.size()));
+        for (const ColorTargetDesc& ct : desc.color_targets) {
+            FnvMixU64(h, static_cast<u64>(ct.format));
+            FnvMixU64(h, ct.enable_blend ? (static_cast<u64>(ct.blend_state) + 1u) : 0u);
+        }
+    } else {
+        FnvMixU64(h, 1u);
+        FnvMixU64(h, static_cast<u64>(desc.color_format));
+        FnvMixU64(h, desc.enable_blend ? (static_cast<u64>(desc.blend_state) + 1u) : 0u);
+    }
     FnvMixU64(h, (desc.has_depth_target ? 1u : 0u) | (desc.enable_depth_test ? 2u : 0u) |
                      (desc.enable_depth_write ? kDepthWriteBit : 0u) |
                      (static_cast<u64>(desc.depth_format) << kDepthFormatShift));
     FnvMixU64(h, desc.instance_stride);
+    FnvMixU64(h, desc.sample_count);
     return h;
 }
 
@@ -179,9 +207,26 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
     }
 
     const VertexLayoutStorage layout = BuildVertexLayout(desc);
-    SDL_GPUColorTargetDescription color_target{};
-    color_target.format = ToSdlTextureFormat(desc.color_format);
-    if (desc.enable_blend) FillBlendState(color_target.blend_state, desc.blend_state, desc.color_format);
+    std::array<SDL_GPUColorTargetDescription, kMaxColorTargets> color_targets{};
+    std::array<TextureFormat, kMaxColorTargets> color_formats{};
+    u32 color_target_count = 0u;
+    if (!desc.color_targets.empty()) {
+        for (const ColorTargetDesc& ct : desc.color_targets) {
+            color_targets[color_target_count].format = ToSdlTextureFormat(ct.format);
+            if (ct.enable_blend) {
+                FillBlendState(color_targets[color_target_count].blend_state, ct.blend_state, ct.format);
+            }
+            color_formats[color_target_count] = ct.format;
+            ++color_target_count;
+        }
+    } else {
+        color_targets[0].format = ToSdlTextureFormat(desc.color_format);
+        if (desc.enable_blend) {
+            FillBlendState(color_targets[0].blend_state, desc.blend_state, desc.color_format);
+        }
+        color_formats[0] = desc.color_format;
+        color_target_count = 1u;
+    }
 
     SDL_GPUGraphicsPipelineCreateInfo pipe_info{};
     pipe_info.vertex_shader = vs;
@@ -197,9 +242,9 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
     pipe_info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
     pipe_info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
     pipe_info.rasterizer_state.enable_depth_clip = true;
-    pipe_info.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
-    pipe_info.target_info.color_target_descriptions = &color_target;
-    pipe_info.target_info.num_color_targets = 1u;
+    pipe_info.multisample_state.sample_count = ToSdlSampleCount(desc.sample_count);
+    pipe_info.target_info.color_target_descriptions = color_targets.data();
+    pipe_info.target_info.num_color_targets = color_target_count;
     pipe_info.target_info.has_depth_stencil_target = desc.has_depth_target;
     if (desc.has_depth_target) pipe_info.target_info.depth_stencil_format = ToSdlTextureFormat(desc.depth_format);
     pipe_info.depth_stencil_state.enable_depth_test = desc.enable_depth_test;
@@ -223,7 +268,10 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
                                                              false,
                                                              false,
                                                              idx,
-                                                             desc.has_depth_target});
+                                                             desc.has_depth_target,
+                                                             color_target_count,
+                                                             color_formats,
+                                                             desc.sample_count});
     const PipelineHandle h{raw.index, raw.generation};
     m_impl->live_pipelines.push_back(h);
     return h;

@@ -45,6 +45,13 @@ namespace {
     return !scene.static_vertices.empty() && scene.static_vb_dirty;
 }
 
+[[nodiscard]] bool IsActorSpriteBatch(const Batch& batch) noexcept {
+    constexpr i32 kActorSpriteMinLayer = 2;
+    return !batch.present_image && !batch.use_static_vb && !batch.indexed_quads &&
+           batch.retained_draw_idx == kInvalidRetainedDraw && batch.layer >= kActorSpriteMinLayer &&
+           batch.layer < kUiOverlayMinLayer && batch.blend == sim::BlendMode::Alpha && !batch.brightmap;
+}
+
 } // namespace
 
 void Renderer::Impl::AppendRetainedMeshes(const sim::RenderFrameOutput& frame) {
@@ -260,10 +267,13 @@ bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, const 
     if (!device.CmdBindFragmentSampler(cmd, texture, sampler, 0u)) return false;
     if (args.hdr) {
         const bool has_brightmap = static_cast<bool>(batch.brightmap);
-        if (has_brightmap != state.bound_brightmap_active) {
-            const UnifiedSceneHdUniforms scene_u = BuildUnifiedSceneHdUniforms(world_lighting, has_brightmap);
+        const bool is_actor = IsActorSpriteBatch(batch);
+        if (has_brightmap != state.bound_brightmap_active || is_actor != state.bound_actor_mask) {
+            UnifiedSceneHdUniforms scene_u = BuildUnifiedSceneHdUniforms(world_lighting, has_brightmap);
+            scene_u.viewport_inv.w = is_actor ? 1.0f : 0.0f;
             if (!device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&scene_u, 1u}))) return false;
             state.bound_brightmap_active = has_brightmap;
+            state.bound_actor_mask = is_actor;
         }
         if (!device.CmdBindFragmentSampler(cmd, has_brightmap ? batch.brightmap : black_tex, nearest, 1u)) return false;
     }
@@ -308,8 +318,9 @@ bool Renderer::Impl::RenderWorldHdToTarget(CommandListHandle cmd, TextureHandle 
                                            bool use_bloom) {
     const UnifiedSceneHdUniforms scene_u = BuildUnifiedSceneHdUniforms(world_lighting, false);
     const DisplayRectPx full_rect{0, 0, static_cast<i32>(extent.x), static_cast<i32>(extent.y)};
-    const std::array<ColorAttachmentDesc, 1> hdr_attach{{
+    const std::array<ColorAttachmentDesc, 2> hdr_attach{{
         ColorAttachmentDesc{hdr_color, LoadOp::Clear, StoreOp::Store, clear, true},
+        ColorAttachmentDesc{scene_receiver, LoadOp::Clear, StoreOp::Store, Vec4{0.0f, 0.0f, 0.0f, 0.0f}, true},
     }};
     RenderPassDesc hdr_pass{};
     hdr_pass.debug_name = "scene_hdr";

@@ -38,7 +38,10 @@ struct FullscreenPassDesc {
     PipelineHandle pipeline{};
     TextureHandle tex0{};
     TextureHandle tex1{};
+    TextureHandle tex2{};
     SamplerHandle sampler{};
+    SamplerHandle tex1_sampler{};
+    SamplerHandle tex2_sampler{};
     ByteSpan uniform_bytes{};
     BufferHandle vertex_buffer{};
     Opt<Viewport> viewport{};
@@ -55,7 +58,12 @@ bool RunFullscreenPass(Device& device, CommandListHandle cmd, const FullscreenPa
     if (d.viewport.has_value()) device.CmdSetViewport(cmd, *d.viewport);
     device.CmdBindPipeline(cmd, d.pipeline);
     bool ok = device.CmdBindFragmentSampler(cmd, d.tex0, d.sampler, 0u);
-    if (ok && d.tex1) ok = device.CmdBindFragmentSampler(cmd, d.tex1, d.sampler, 1u);
+    if (ok && d.tex1) {
+        ok = device.CmdBindFragmentSampler(cmd, d.tex1, d.tex1_sampler ? d.tex1_sampler : d.sampler, 1u);
+    }
+    if (ok && d.tex2) {
+        ok = device.CmdBindFragmentSampler(cmd, d.tex2, d.tex2_sampler ? d.tex2_sampler : d.sampler, 2u);
+    }
     if (ok && !d.uniform_bytes.empty()) ok = device.CmdPushFragmentUniform(cmd, 0u, d.uniform_bytes);
     if (ok) {
         if (d.vertex_buffer) device.CmdBindVertexBuffer(cmd, d.vertex_buffer, 0u, 0u);
@@ -68,6 +76,8 @@ bool RunFullscreenPass(Device& device, CommandListHandle cmd, const FullscreenPa
 constexpr u64 kHashCombineGolden = 0x9E3779B97F4A7C15ULL;
 constexpr u32 kHashCombineShiftL = 6u;
 constexpr u32 kHashCombineShiftR = 2u;
+constexpr f32 kTonemapOpNeutral = 1.0f;
+constexpr f32 kTonemapOpAgx = 2.0f;
 constexpr f32 kTonemapOpAces = 3.0f;
 
 template <typename T> [[nodiscard]] u64 HashPod(u64 seed, const T& value) noexcept {
@@ -87,9 +97,9 @@ template <typename T> [[nodiscard]] u64 HashSpanPod(u64 seed, Span<const T> valu
 
 [[nodiscard]] f32 ResolveTonemapOp(u8 env_tonemap, Hd2dTonemapMode post_mode) noexcept {
     if (env_tonemap != 0u) return static_cast<f32>(env_tonemap);
-    if (post_mode == Hd2dTonemapMode::Agx) return 2.0f;
+    if (post_mode == Hd2dTonemapMode::Agx) return kTonemapOpAgx;
     if (post_mode == Hd2dTonemapMode::Aces) return kTonemapOpAces;
-    return 1.0f;
+    return kTonemapOpNeutral;
 }
 
 } // namespace
@@ -101,12 +111,15 @@ bool Renderer::Impl::RenderBloomPasses(CommandListHandle cmd) {
     const BloomExtractUniforms ext_u{Vec4{std::exp2(post_config.bloom.threshold_ev), kBloomKnee, inv_w, inv_h}};
     const BloomBlurUniforms blur_h{Vec4{inv_w, 0.0f, post_config.bloom.scatter, 0.0f}};
     const BloomBlurUniforms blur_v{Vec4{0.0f, inv_h, post_config.bloom.scatter, 0.0f}};
+    const TextureHandle receiver_tex = scene_receiver ? scene_receiver : black_tex;
     return RunFullscreenPass(device, cmd,
                              FullscreenPassDesc{.debug_name = "hd2d_bloom_extract",
                                                 .target = bloom_a,
                                                 .pipeline = bloom_extract_pso,
                                                 .tex0 = hdr_color,
+                                                .tex1 = receiver_tex,
                                                 .sampler = linear,
+                                                .tex1_sampler = nearest,
                                                 .uniform_bytes = std::as_bytes(std::span{&ext_u, 1u})}) &&
            RunFullscreenPass(device, cmd,
                              FullscreenPassDesc{.debug_name = "hd2d_bloom_blur_h",
@@ -134,6 +147,7 @@ bool Renderer::Impl::RenderCompositePass(CommandListHandle cmd, TextureHandle ta
         Vec4{0.0f, 0.0f, 0.0f, 0.0f},
         Vec4{NeedsShaderSrgbEncode(swapchain_format) ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f},
     };
+    const TextureHandle receiver_tex = scene_receiver ? scene_receiver : black_tex;
     return RunFullscreenPass(device, cmd,
                              FullscreenPassDesc{.debug_name = "hd2d_composite",
                                                 .target = target,
@@ -141,7 +155,9 @@ bool Renderer::Impl::RenderCompositePass(CommandListHandle cmd, TextureHandle ta
                                                 .pipeline = composite_pso,
                                                 .tex0 = hdr_color,
                                                 .tex1 = use_bloom ? bloom_a : black_tex,
+                                                .tex2 = receiver_tex,
                                                 .sampler = linear,
+                                                .tex2_sampler = nearest,
                                                 .uniform_bytes = std::as_bytes(std::span{&comp_u, 1u})});
 }
 

@@ -1,6 +1,7 @@
 #include <engine/client/render/shader_library.hpp>
 #include <engine/client/render/visual_fx.hpp>
 #include <engine/client/render/weather_particles.hpp>
+#include <engine/core/format_adapters.hpp>
 #include <engine/core/quad_geometry.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/mount.hpp>
@@ -892,6 +893,99 @@ TEST_CASE("interpolation & world_lighting: scrolling UV wrap, skip_motion_interp
     Scene sc;
     sc.AppendFxGeometry(fx, pool, {320, 240}, &loc_l);
     CHECK(sc.quad_vertices.size() >= 12u);
+}
+
+TEST_CASE("renderer: actor_bloom_isolation_zero_character_bloom_and_visible_emitter_bloom") {
+    Renderer r;
+    if (!r.Open(nullptr, nullptr, PresentationFilter::Nearest)) return;
+    if (r.Caps().is_software_rasterizer || !rhi::HasHdrTargetSupport(r.Caps()) || !r.Caps().supports_depth_mrt) return;
+
+    constexpr u32 kW = 160u;
+    constexpr u32 kH = 120u;
+    RenderFrameOutput frame{};
+    frame.camera = MakeCam(10.0f, 0.1f, 100.0f);
+    frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+    frame.environment.hd_lighting = true;
+    frame.environment.ambient_color = {1.0f, 1.0f, 1.0f, 1.0f};
+    frame.environment.sun_color = {1.0f, 1.0f, 1.0f, 1.0f};
+
+    SceneTexture white_tex{};
+    white_tex.id = 1u;
+    white_tex.width = 4u;
+    white_tex.height = 4u;
+    white_tex.revision = 1u;
+    white_tex.rgba8.assign(4u * 4u * 4u, byte{255u});
+    frame.textures.push_back(white_tex);
+
+    // Bright white actor sprite on the left half ([16..56] x [36..84]).
+    SceneSprite actor{};
+    actor.world_space = false;
+    actor.position = {0.10f, 0.30f, 0.0f};
+    actor.size = {0.25f, 0.40f};
+    actor.pivot = {0.0f, 0.0f};
+    actor.uv_min = {0.0f, 0.0f};
+    actor.uv_max = {1.0f, 1.0f};
+    actor.color = {1.0f, 1.0f, 1.0f, 1.0f};
+    actor.texture_id = 1u;
+    actor.layer = 2u;
+    actor.blend = BlendMode::Alpha;
+    frame.world_sprites.push_back(actor);
+
+    // Bright over-1.0 terrain emitter quad on the right half ([96..136] x [36..84]).
+    frame.quads.push_back({.x = 0.60f,
+                           .y = 0.30f,
+                           .w = 0.25f,
+                           .h = 0.40f,
+                           .rgba = {2.5f, 2.5f, 2.5f, 1.0f},
+                           .layer = 1u,
+                           .blend = BlendMode::Alpha});
+
+    const fixtures::TemporaryDirectory tmp;
+    const auto render_and_decode = [&](bool enable_bloom, StrView name) -> DecodedImage {
+        auto post = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+        post.bloom.enabled = enable_bloom;
+        post.bloom.threshold_ev = 0.0f;
+        post.bloom.intensity = 0.85f;
+        post.bloom.scatter = 0.75f;
+        post.vignette.enabled = false;
+        post.tonemap.mode = Hd2dTonemapMode::Agx;
+        post.tonemap.exposure_ev = 0.0f;
+        r.SetPostConfig(post);
+        const auto png_path = tmp.Path() / Str{name};
+        const Str path_utf8 = PathToUtf8(png_path);
+        REQUIRE(r.Draw(frame, kW, kH, path_utf8.c_str()));
+        const auto png_bytes = fixtures::ReadHostFile(png_path);
+        REQUIRE_FALSE(png_bytes.empty());
+        const auto decoded = DecodeImage(png_bytes);
+        REQUIRE(decoded.has_value());
+        REQUIRE((decoded->width == kW && decoded->height == kH));
+        return *decoded;
+    };
+
+    const DecodedImage with_bloom = render_and_decode(true, "bloom_on.png");
+    const DecodedImage without_bloom = render_and_decode(false, "bloom_off.png");
+
+    const auto pixel_luma = [](const DecodedImage& img, u32 x, u32 y) -> int {
+        const usize off = (static_cast<usize>(y) * img.width + x) * 4u;
+        return static_cast<int>(img.rgba8[off]) + static_cast<int>(img.rgba8[off + 1u]) +
+               static_cast<int>(img.rgba8[off + 2u]);
+    };
+
+    // 1. Actor center receives strictly zero additive bloom.
+    const int actor_on = pixel_luma(with_bloom, 36u, 60u);
+    const int actor_off = pixel_luma(without_bloom, 36u, 60u);
+    CHECK(actor_on > 300);
+    CHECK(std::abs(actor_on - actor_off) <= 3);
+
+    // 2. Dark sky immediately beside the bright white actor has strictly zero bloom halo.
+    const int actor_halo_on = pixel_luma(with_bloom, 12u, 60u);
+    const int actor_halo_off = pixel_luma(without_bloom, 12u, 60u);
+    CHECK(actor_halo_on == actor_halo_off);
+
+    // 3. Dark sky immediately beside the bright terrain emitter blooms visibly.
+    const int emitter_halo_on = pixel_luma(with_bloom, 140u, 60u);
+    const int emitter_halo_off = pixel_luma(without_bloom, 140u, 60u);
+    CHECK(emitter_halo_on > emitter_halo_off + 24);
 }
 
 } // namespace

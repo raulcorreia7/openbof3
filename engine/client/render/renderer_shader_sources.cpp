@@ -54,6 +54,14 @@ struct PresentVariant {
     return out;
 }
 
+[[nodiscard]] Str PatchHdFlashReceiver(StrView body) {
+    Str out{body};
+    if (const usize pos = out.rfind('}'); pos != Str::npos) {
+        out.insert(pos, "    out_receiver = build_receiver_output(out_hdr.a);\n");
+    }
+    return out;
+}
+
 } // namespace
 
 SceneShaderSources BuildSceneShaderSources(PresentationFilter filter) {
@@ -67,8 +75,8 @@ SceneShaderSources BuildSceneShaderSources(PresentationFilter filter) {
     const Str src_flash_cutout{RequireEmbedded("scene/flash_cutout.frag")};
     const Str src_hd_normal{RequireEmbedded("scene/hd.frag")};
     const Str src_hd_cutout{RequireEmbedded("scene/hd_cutout.frag")};
-    const Str src_hd_flash{RequireEmbedded("scene/hd_flash.frag")};
-    const Str src_hd_flash_cutout{RequireEmbedded("scene/hd_flash_cutout.frag")};
+    const Str src_hd_flash = PatchHdFlashReceiver(RequireEmbedded("scene/hd_flash.frag"));
+    const Str src_hd_flash_cutout = PatchHdFlashReceiver(RequireEmbedded("scene/hd_flash_cutout.frag"));
     SceneShaderSources out{};
     out.vertex = Str{RequireEmbedded("scene/scene.vert")};
     out.world_vertex = Str{RequireEmbedded("scene/world.vert")};
@@ -104,6 +112,14 @@ SceneShaderSources BuildSceneShaderSources(PresentationFilter filter) {
             frag_header + Str{RequireEmbedded("common/present_helpers.glsl")} + Str{RequireEmbedded(variant.key)};
         out.present_id = variant.id;
         out.present_path = variant.path;
+    }
+    return out;
+}
+
+[[nodiscard]] Str PatchHdFlashReceiver(StrView body) {
+    Str out{body};
+    if (const usize pos = out.rfind('}'); pos != Str::npos) {
+        out.insert(pos, "    out_receiver = build_receiver_output(out_hdr.a);\n");
     }
     return out;
 }

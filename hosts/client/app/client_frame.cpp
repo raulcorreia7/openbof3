@@ -2,6 +2,7 @@
 
 #include "client.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <iostream>
 #include <stdexcept>
@@ -56,8 +57,16 @@ void Client::HandleHostCommands(Command& cmd) {
         Report("Player diagnostic");
         ++m_session.shares;
     }
-    if ((cmd.input.pressed_mask & InputKeyRewind) && m_sim.rewind.Capacity() > 0u && !m_sim.rewind.Empty()) {
-        (void)m_sim.rewind.StepBack(m_sim.host);
+    if ((cmd.input.pressed_mask & InputKeyRewind) != 0u && !options.vanilla && m_sim.rewind.Capacity() > 0u &&
+        !m_sim.rewind.Empty()) {
+        if (m_sim.rewind.StepBack(m_sim.host)) {
+            m_sim.rewind_tick = m_sim.rewind.LatestTick().value_or(0u);
+            m_sim.late_input.clear();
+            cmd.input.pressed_mask = 0u;
+            cmd.input.repeated_mask = 0u;
+            cmd.frames = 0u;
+            return;
+        }
     }
     if (cmd.input.pressed_mask & InputKeyEscape) cmd.input.pressed_mask |= InputKeyCancel;
     if (cmd.input.held_mask & InputKeyEscape) cmd.input.held_mask |= InputKeyCancel;
@@ -116,8 +125,20 @@ void Client::RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot) {
     PrepareFrameInput(cmd, m_present.media);
     if (!m_present.media.PresentOpening(bridge.frame, m_session.tick_seconds, bridge.width, bridge.height)) {
         TickGame(cmd.input, m_session.tick_seconds, fast, extract);
-        if (m_sim.rewind.Capacity() > 0u) {
-            (void)m_sim.rewind.Push(++m_sim.rewind_tick, m_sim.host);
+        if (!options.vanilla && m_sim.rewind.Capacity() > 0u) {
+            constexpr f64 kClockPhaseScale = 65536.0;
+            const auto& svc = m_sim.host.Services();
+            HostRewindMetadata meta{};
+            meta.frame_index = svc.frame_index != nullptr ? svc.frame_index(svc.host) : (m_sim.rewind_tick + 1u);
+            const f64 clamped_alpha = std::clamp(bridge.present_alpha, 0.0, 1.0);
+            meta.clock_phase = static_cast<u64>(clamped_alpha * kClockPhaseScale);
+            meta.prev_buttons = cmd.input.held_mask;
+            meta.pending_edges = cmd.input.pressed_mask;
+            meta.host_rng_state = EncodeHostRngState(m_core.rng);
+            meta.identity = m_sim.rewind.Identity();
+            if (m_sim.rewind.Push(m_sim.rewind_tick + 1u, m_sim.host, meta)) {
+                ++m_sim.rewind_tick;
+            }
         }
     }
     cmd.input.pressed_mask = 0;
@@ -148,8 +169,14 @@ void Client::Step(Command cmd) {
                 if (parsed > 0) steps = static_cast<usize>(parsed);
             }
             steps = std::min(steps, m_sim.rewind.Size());
+            bool stepped = false;
             for (usize i = 0u; i < steps; ++i) {
                 if (!m_sim.rewind.StepBack(m_sim.host)) break;
+                stepped = true;
+            }
+            if (stepped) {
+                m_sim.rewind_tick = m_sim.rewind.LatestTick().value_or(0u);
+                m_sim.late_input.clear();
             }
         } else if (m_sim.options.dev_mode && cmd.dev_command.starts_with(kGamePrefix)) {
             Str reply;
@@ -161,7 +188,13 @@ void Client::Step(Command cmd) {
         PresentFrame(cmd, true, false, "dev command presentation failed");
         return;
     }
+    const bool snapshot_requested = (cmd.input.pressed_mask & InputKeyScreenshot) != 0u;
+    const bool had_frames = cmd.frames > 0u;
     HandleHostCommands(cmd);
+    if (had_frames && cmd.frames == 0u) {
+        PresentFrame(cmd, true, snapshot_requested, "rewind frame presentation failed");
+        return;
+    }
     if (cmd.input.pressed_mask & InputKeyPause) m_session.paused = !m_session.paused;
     const bool single = (cmd.input.pressed_mask & InputKeyFrameStep) != 0;
     if (single) m_session.paused = true;
@@ -171,7 +204,8 @@ void Client::Step(Command cmd) {
     const u32 ff_mult = ResolveFastForwardMultiplier(m_sim.options, m_session.paused, m_present.media.PlayingMovie(),
                                                      fast_held, kMultiplayerActive);
     const bool fast = ff_mult > 1u;
-    constexpr u32 kHostKeys = InputKeyPause | InputKeyFrameStep | InputKeyFastForward | InputKeyScreenshot;
+    constexpr u32 kHostKeys =
+        InputKeyPause | InputKeyFrameStep | InputKeyFastForward | InputKeyScreenshot | InputKeyRewind;
     cmd.input.held_mask &= ~kHostKeys;
     cmd.input.pressed_mask &= ~kHostKeys;
     cmd.input.repeated_mask &= ~kHostKeys;

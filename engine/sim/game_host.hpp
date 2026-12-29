@@ -155,6 +155,7 @@ private:
     static void CbDestroyMesh(void* host, u64 mesh_handle) noexcept;
     static bool CbDrawRetainedMeshes(void* host, const contract::RetainedMeshDraw* draws, usize count) noexcept;
     static bool CbCaptureBackdrop(void* host, u64 target_texture_id) noexcept;
+    static bool CbSubmitDrawMeta(void* host, const contract::DrawMeta* items, usize count) noexcept;
 
     static bool CbLoadBank(void* host, u64 bank_id, const u8* data, usize size) noexcept;
     static bool CbPlayMusic(void* host, u64 track_id, f32 gain, bool loop) noexcept;

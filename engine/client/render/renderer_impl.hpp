@@ -35,6 +35,7 @@ struct Renderer::Impl {
     internal::TextureHandle scene_color{};
     internal::TextureHandle depth{};
     internal::TextureHandle hdr_color{};
+    internal::TextureHandle scene_receiver{};
     internal::TextureHandle bloom_a{};
     internal::TextureHandle bloom_b{};
     internal::TextureHandle black_tex{};
@@ -123,6 +124,7 @@ struct Renderer::Impl {
         bool custom_viewport = false;
         bool custom_scissor = false;
         bool bound_brightmap_active = false;
+        bool bound_actor_mask = false;
     };
 
     struct DrawBatchArgs {

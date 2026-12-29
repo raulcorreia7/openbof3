@@ -26,6 +26,20 @@ struct GameplayCliOptions {
     bool flash_reduction = false;
 };
 
+struct EffectiveLaunchPolicy {
+    bool vanilla = false;
+    bool allow_mods = true;
+    bool allow_loose_overrides = true;
+    bool allow_scripts = true;
+    bool allow_live_reload = true;
+    bool allow_editor = true;
+    bool allow_dev_mode = true;
+    bool allow_rewind = true;
+    bool allow_fast_forward = true;
+    bool allow_diorama = true;
+    bool allow_non_vanilla_overrides = true;
+};
+
 enum class CliOptionParseResult : core::u8 {
     NotMatched = 0,
     Matched,
@@ -41,6 +55,9 @@ void BindBridgeVfs(HostBridge& bridge, io::AsyncVFS& vfs) noexcept;
 [[nodiscard]] CliOptionParseResult TryParseGameplayCliOption(core::StrView flag, core::StrView value,
                                                              GameplayCliOptions& opts, core::Str& error_out,
                                                              core::StrView classic_precision = "classic");
+[[nodiscard]] bool ResolveLaunchPolicy(const GameplayCliOptions& opts, bool dev_mode, bool editor_mode,
+                                       core::u32 rewind_frames, EffectiveLaunchPolicy& out_policy,
+                                       core::Str& error_out);
 void ApplyRuntimeCliOverrides(GameHost& host, const GameplayCliOptions& opts, core::StrView preset = {});
 
 } // namespace sim

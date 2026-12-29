@@ -127,6 +127,7 @@ TEST_CASE("session: title boot, glyph families, warp/dev_room/menu, oracle deter
     for (u8 fam = 0u; fam <= static_cast<u8>(sim::InputGlyphFamily::Nintendo); ++fam) {
         mock.input.input_glyph_family = fam;
         s.Tick(&mock.services, kStepDt30Hz);
+        b.Tick(&mock.services, kStepDt30Hz);
     }
 
     // Oracle determinism & domain queries.
@@ -539,6 +540,119 @@ assert(data.patch("spell","magic001",{total_ticks=42}))
     vm.files["mods/pack_a/scripts/control.luau"] = R"(error("forced control failure"))";
     CHECK((!mh.ReloadMods(&vm.services, mv, 1u) && mh.Dragons().Gene(party::GeneId::Flame).ap_cost == 9u &&
            mh.Bosses().Find(1u)->display_name == "Modded Gary & Mogu"));
+}
+
+TEST_CASE("session: deterministic oracle checkpoint hashes, ModernXoshiro handover, and atomic rollback") {
+    // 1. Two clean-base Vanilla sessions with identical Act 1 inputs emit identical oracle checkpoint JSON.
+    auto run_act1_session = [](MockHost& mock, Session& sess) -> Str {
+        REQUIRE(sess.Load(&mock.services, false));
+        (void)ExecCmd(sess, "vanilla on");
+        sess.Tick(&mock.services, kStepDt30Hz);
+        Pulse(sess, mock, sdk::kInputMenu);
+        Pulse(sess, mock, sdk::kInputMenu);
+        for (u32 i = 0u; i < 24u; ++i) sess.Tick(&mock.services, kStepDt30Hz);
+        Pulse(sess, mock, sdk::kInputConfirm);
+        Pulse(sess, mock, sdk::kInputMenu);
+        Pulse(sess, mock, sdk::kInputMenu);
+        mock.input.held_mask = sdk::kInputRight;
+        mock.input.move_x = 1.0f;
+        for (u32 i = 0u; i < 12u; ++i) sess.Tick(&mock.services, kStepDt30Hz);
+        mock.input = {};
+        return QueryJson(sess, "oracle");
+    };
+
+    MockHost mock_a{};
+    MockHost mock_b{};
+    Session sess_a{};
+    Session sess_b{};
+    const Str oracle_a = run_act1_session(mock_a, sess_a);
+    const Str oracle_b = run_act1_session(mock_b, sess_b);
+    CHECK(oracle_a == oracle_b);
+    CHECK(oracle_a.find(R"("state_crc":)") != Str::npos);
+    CHECK(oracle_a.find(R"("rng_xoshiro_crc":)") != Str::npos);
+    CHECK(oracle_a.find(R"("battle_rng_crc":)") != Str::npos);
+    CHECK(oracle_a.find(R"("pcm_crc":)") != Str::npos);
+    CHECK(oracle_a.find(R"("pcm_samples":)") != Str::npos);
+    CHECK(oracle_a.find(R"("card_crc":)") != Str::npos);
+    CHECK(oracle_a.find(R"("open_domains":["ps1_ram","ps1_scratchpad","ps1_vram16","ps1_spu_ram"])") != Str::npos);
+
+    // 2. GameRand in ModernXoshiro mode advances past a nonzero prefix, survives Serialize/Deserialize,
+    //    and produces identical next draws.
+    MockHost mock{};
+    SceneHost src{};
+    REQUIRE(src.Load(&mock.services, false));
+    src.EnterField(kSafeArea, "area005", Vec3{6.0f, 0.0f, 8.0f});
+    src.Rng().SetPolicy(bof3::core::RngPolicy::ModernXoshiro);
+    src.Rng().Reseed(0x12345678u);
+    for (u32 i = 0u; i < 19u; ++i) {
+        (void)src.Rng().NextU32();
+    }
+    const bof3::core::GameRandSnapshot expected_rng_snap = src.Rng().SaveState();
+    std::vector<byte> xoshiro_blob{};
+    REQUIRE(src.Serialize(xoshiro_blob) > 0u);
+
+    SceneHost dst{};
+    REQUIRE(dst.Load(&mock.services, false));
+    REQUIRE(dst.Deserialize(xoshiro_blob));
+    CHECK(dst.Rng().SaveState() == expected_rng_snap);
+    for (u32 i = 0u; i < 16u; ++i) {
+        CHECK(dst.Rng().NextU32() == src.Rng().NextU32());
+    }
+
+    // 3. Corrupt/failing Deserialize leaves live SceneHost state completely untouched.
+    SceneHost live{};
+    REQUIRE(live.Load(&mock.services, false));
+    live.EnterField(kSafeArea, "area005", Vec3{11.5f, 0.0f, 13.25f});
+    live.Flags().Set(31u);
+    live.Inventory().currency = 7777;
+    live.Rng().SetPolicy(bof3::core::RngPolicy::ModernXoshiro);
+    live.Rng().Reseed(0xABCDEF01u);
+    for (u32 i = 0u; i < 5u; ++i) (void)live.Rng().NextU32();
+
+    const bof3::core::GameRandSnapshot live_rng_before = live.Rng().SaveState();
+    std::array<char, kReplyBuf> before_buf{};
+    usize before_sz = 0u;
+    REQUIRE(live.QueryDomainJson("oracle", before_buf.data(), before_buf.size(), &before_sz));
+    const Str live_oracle_before{before_buf.data(), std::min(before_sz, before_buf.size() - 1u)};
+
+    // Corrupt a valid OBSH blob's payload (truncated/garbage and flipped body byte).
+    std::vector<byte> corrupt_blob = xoshiro_blob;
+    corrupt_blob.back() ^= byte{0x5Au};
+    CHECK_FALSE(live.Deserialize(corrupt_blob));
+
+    // Also verify a custom scene that fails mid-DeserializeFrame rolls back atomically.
+    class FailingScene final : public IScene {
+    public:
+        StrView SceneId() const noexcept override { return "test.fail_scene"; }
+        const char* ModeName(const SceneHost&) const noexcept override { return "FailScene"; }
+        void OnEnter(SceneHost&) override {}
+        void OnSuspend(SceneHost&) override {}
+        void OnResume(SceneHost&) override {}
+        void OnExit(SceneHost&) override {}
+        void Tick(SceneHost&, const SceneTickInput&) override {}
+        void Render(const SceneHost&, const sdk::HostServiceTable*, f64) const override {}
+        bool SerializeFrame(const SceneHost&, std::vector<byte>& out) const override {
+            out.push_back(byte{1u});
+            return true;
+        }
+        bool DeserializeFrame(SceneHost&, ByteSpan) override { return false; }
+    };
+    const PackId fail_owner{"test.fail.pack"};
+    REQUIRE(src.Factory().Register("test.fail_scene", fail_owner, 1u, [] { return std::make_unique<FailingScene>(); }));
+    REQUIRE(
+        live.Factory().Register("test.fail_scene", fail_owner, 1u, [] { return std::make_unique<FailingScene>(); }));
+    REQUIRE(src.PushScene("test.fail_scene"));
+    std::vector<byte> fail_frame_blob{};
+    REQUIRE(src.Serialize(fail_frame_blob) > 0u);
+    CHECK_FALSE(live.Deserialize(fail_frame_blob));
+
+    std::array<char, kReplyBuf> after_buf{};
+    usize after_sz = 0u;
+    REQUIRE(live.QueryDomainJson("oracle", after_buf.data(), after_buf.size(), &after_sz));
+    const Str live_oracle_after{after_buf.data(), std::min(after_sz, after_buf.size() - 1u)};
+    CHECK(live_oracle_after == live_oracle_before);
+    CHECK((live.ActiveSceneKind() == SceneKind::Field && live.Flags().Test(31u) && live.Inventory().currency == 7777 &&
+           live.Rng().SaveState() == live_rng_before));
 }
 
 } // namespace

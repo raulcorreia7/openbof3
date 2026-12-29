@@ -100,6 +100,7 @@ void CbOnFailNextSerialize(u64 event_type_id, const void*, usize, void*) {
 bool ModOnLoad(const EngineServices* services, bool is_reload) {
     if (!engine_validate_services_abi(services)) return false;
 #if TEST_MODULE_REV == 1
+    if (!engine_supports_draw_meta(services)) return false;
     // Exercise 5-tier frame/scene/TLSF allocators + telemetry strictly through flat C EngineServices.
     if (services->frame_alloc(services->host, 128u, 16u) == nullptr) return false;
     if (services->scene_alloc(services->host, 256u, 32u) == nullptr) return false;
