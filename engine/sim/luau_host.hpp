@@ -49,15 +49,45 @@ using core::u8;
 using core::usize;
 using core::VirtualArena;
 
-inline constexpr usize kDefaultLuauMaxMemoryBytes = usize{64} * 1024 * 1024;
-inline constexpr u64 kDefaultLuauMaxInterruptTicks = 200'000;
-inline constexpr usize kDefaultLuauMaxScriptBytes = usize{4} * 1024 * 1024;
+inline constexpr usize kDefaultLuauMaxMemoryBytes = usize{64u} * 1024u * 1024u;
+inline constexpr u64 kDefaultLuauMaxInterruptTicks = 200'000u;
+inline constexpr usize kDefaultLuauMaxScriptBytes = usize{4u} * 1024u * 1024u;
+inline constexpr u32 kDefaultLuauMaxFailures = 3u;
+inline constexpr usize kDefaultLuauMaxScripts = 1024u;
+inline constexpr usize kDefaultLuauMaxAggregateSourceBytes = usize{64u} * 1024u * 1024u;
+inline constexpr usize kDefaultLuauMaxStorageBytes = usize{2u} * 1024u * 1024u;
+
+inline constexpr usize kEnhancedLuauMaxMemoryBytes = usize{16u} * 1024u * 1024u;
+inline constexpr u64 kEnhancedLuauMaxInterruptTicks = 10'000u;
+inline constexpr u32 kEnhancedLuauMaxFailures = 3u;
+inline constexpr usize kEnhancedLuauMaxScripts = 128u;
+inline constexpr usize kEnhancedLuauMaxScriptBytes = usize{256u} * 1024u;
+inline constexpr usize kEnhancedLuauMaxAggregateSourceBytes = usize{2u} * 1024u * 1024u;
+inline constexpr usize kEnhancedLuauMaxStorageBytes = usize{2u} * 1024u * 1024u;
 
 struct LuauQuotas {
     usize max_memory_bytes = kDefaultLuauMaxMemoryBytes;
     u64 max_interrupt_ticks = kDefaultLuauMaxInterruptTicks;
     usize max_script_bytes = kDefaultLuauMaxScriptBytes;
+    u32 max_failures = kDefaultLuauMaxFailures;
+    usize max_scripts = kDefaultLuauMaxScripts;
+    usize max_aggregate_source_bytes = kDefaultLuauMaxAggregateSourceBytes;
+    usize max_storage_bytes = kDefaultLuauMaxStorageBytes;
+
+    [[nodiscard]] static constexpr LuauQuotas EnhancedCompat() noexcept {
+        return LuauQuotas{
+            .max_memory_bytes = kEnhancedLuauMaxMemoryBytes,
+            .max_interrupt_ticks = kEnhancedLuauMaxInterruptTicks,
+            .max_script_bytes = kEnhancedLuauMaxScriptBytes,
+            .max_failures = kEnhancedLuauMaxFailures,
+            .max_scripts = kEnhancedLuauMaxScripts,
+            .max_aggregate_source_bytes = kEnhancedLuauMaxAggregateSourceBytes,
+            .max_storage_bytes = kEnhancedLuauMaxStorageBytes,
+        };
+    }
 };
+
+using LuauLimits = LuauQuotas;
 
 struct ModScriptSet {
     Str mod_id;
@@ -459,6 +489,11 @@ public:
     [[nodiscard]] static Str EmitScriptDocsMarkdown(const SimRuntime& runtime, StrView module_title = "Engine SDK");
 
     [[nodiscard]] static Expected<void, LuauError> ValidateLuauSyntax(StrView source);
+
+    // Discovers a pack's control script ("scripts/control.luau" -> "control.luau" ->
+    // "scripts/mod.luau" -> "mod.luau") confined strictly to the given pack mount.
+    [[nodiscard]] static Expected<Opt<Str>, LuauError>
+    DiscoverControlScript(const io::Mount& mount, usize max_script_bytes = kDefaultLuauMaxScriptBytes);
 
     struct Impl;
 

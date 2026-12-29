@@ -1,3 +1,4 @@
+#include <engine/client/editor/platform.hpp>
 #include <engine/client/render/interpolation.hpp>
 #include <engine/core/asset_store.hpp>
 #include <engine/core/jobs/jobs.hpp>
@@ -452,4 +453,106 @@ TEST_CASE("hosts/client ResolveLaunchPolicy enforces strict --vanilla policy and
                             std::invalid_argument);
         }
     }
+}
+
+TEST_CASE("hosts/client InputActionMap profiles, gamepad rebind TOML round-trip, chords, opposing axes, and recovery") {
+    using client::CancelOpposingDirections;
+    using client::ChordCapturePhase;
+    using client::ChordCaptureState;
+    using client::InputActionMap;
+    using client::InputProfile;
+    using client::RecoveryHoldTracker;
+
+    // 1. Default vs Enhanced profiles.
+    InputActionMap def_map;
+    def_map.ResetDefaults(InputProfile::Default);
+    CHECK((def_map.ActionMaskForKey(43u) & client::InputKeyMenu) != 0u);
+    CHECK((def_map.ActionMaskForKey(66u) & client::InputKeyLoad) != 0u);
+    CHECK((def_map.ActionMaskForKey(21u) & client::InputKeyRewind) != 0u);
+
+    InputActionMap enh_map;
+    enh_map.ResetDefaults(InputProfile::Enhanced);
+    CHECK((enh_map.ActionMaskForKey(41u) & client::InputKeyMenu) != 0u);
+    CHECK((enh_map.ActionMaskForKey(58u) & client::InputKeyShare) != 0u);
+    CHECK((enh_map.ActionMaskForKey(10u) & client::InputKeySelect) != 0u);
+    CHECK((enh_map.ActionMaskForKey(43u) & client::InputKeyFastForward) != 0u);
+    CHECK((enh_map.ActionMaskForKey(61u) & client::InputKeyRewind) != 0u);
+    CHECK((enh_map.ActionMaskForKey(62u) & client::InputKeySave) != 0u);
+    CHECK((enh_map.ActionMaskForKey(63u) & client::InputKeyMods) != 0u);
+    CHECK((enh_map.ActionMaskForKey(64u) & client::InputKeyLoad) != 0u);
+    CHECK((enh_map.ActionMaskForKey(65u) & client::InputKeyDevOverlay) != 0u);
+    CHECK((enh_map.ActionMaskForKey(66u) & client::InputKeyDevConsole) != 0u);
+    CHECK((enh_map.ActionMaskForKey(68u) & client::InputKeyReload) != 0u);
+    CHECK((enh_map.ActionMaskForKey(69u) & client::InputKeyScreenshot) != 0u);
+    CHECK((enh_map.ActionMaskForKey(19u) & client::InputKeyPause) != 0u);
+    CHECK(enh_map.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::South)) ==
+          client::InputKeyConfirm);
+    CHECK(enh_map.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::East)) ==
+          client::InputKeyCancel);
+
+    // 2. Gamepad rebinding + TOML round-trip + backward compatibility with keyboard-only TOML.
+    enh_map.RebindGamepadButton(client::InputKeyConfirm, static_cast<core::u32>(platform::GamepadButton::East));
+    enh_map.AddGamepadBinding(static_cast<core::u32>(platform::GamepadButton::South), client::InputKeyCancel);
+    CHECK(enh_map.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::East)) ==
+          client::InputKeyConfirm);
+    CHECK(enh_map.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::South)) ==
+          client::InputKeyCancel);
+
+    const core::Str serialized = enh_map.SerializeToml();
+    CHECK(serialized.find("[gamepad]") != core::Str::npos);
+
+    InputActionMap restored;
+    REQUIRE(restored.LoadToml(serialized));
+    CHECK(restored.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::East)) ==
+          client::InputKeyConfirm);
+    CHECK(restored.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::South)) ==
+          client::InputKeyCancel);
+
+    constexpr core::StrView kKeyboardOnlyToml = "[keyboard]\nconfirm = [\"Key#40\"]\n";
+    REQUIRE(restored.LoadToml(kKeyboardOnlyToml));
+    CHECK(restored.ActionMaskForKey(40u) == client::InputKeyConfirm);
+    CHECK(restored.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::East)) ==
+          client::InputKeyConfirm);
+
+    // 3. ChordCaptureState: neutral wait -> largest simultaneous chord -> commit on first release -> Escape cancel.
+    ChordCaptureState capture;
+    capture.Begin();
+    const std::array<core::u32, 1u> enter_key{40u};
+    const std::array<core::u32, 1u> mod_key{224u};
+    const std::array<core::u32, 2u> chord_keys{224u, 22u};
+    const std::array<core::u32, 2u> esc_keys{224u, ChordCaptureState::kEscapeScancode};
+    const std::array<core::u32, 1u> pad_south{static_cast<core::u32>(platform::GamepadButton::South)};
+
+    CHECK(capture.Update(enter_key, {}) == ChordCapturePhase::WaitingForNeutral);
+    CHECK(capture.Update({}, {}) == ChordCapturePhase::Capturing);
+    CHECK(capture.Update(mod_key, {}) == ChordCapturePhase::Capturing);
+    CHECK(capture.Update(chord_keys, pad_south) == ChordCapturePhase::Capturing);
+    CHECK(capture.Update(mod_key, pad_south) == ChordCapturePhase::Committed);
+    REQUIRE(capture.IsCommitted());
+    CHECK(capture.Captured().keys == std::vector<core::u32>{22u, 224u});
+    CHECK(capture.Captured().gamepad_buttons == std::vector<core::u32>{0u});
+
+    capture.Begin();
+    CHECK(capture.Update({}, {}) == ChordCapturePhase::Capturing);
+    CHECK(capture.Update(mod_key, {}) == ChordCapturePhase::Capturing);
+    CHECK(capture.Update(esc_keys, {}) == ChordCapturePhase::Cancelled);
+    CHECK((capture.IsCancelled() && capture.Captured().Empty()));
+
+    // 4. CancelOpposingDirections.
+    CHECK(CancelOpposingDirections(client::InputKeyLeft | client::InputKeyRight) == client::InputKeyNone);
+    CHECK(CancelOpposingDirections(client::InputKeyUp | client::InputKeyDown) == client::InputKeyNone);
+    CHECK(CancelOpposingDirections(client::InputKeyLeft | client::InputKeyRight | client::InputKeyUp |
+                                   client::InputKeyConfirm) == (client::InputKeyUp | client::InputKeyConfirm));
+    CHECK(CancelOpposingDirections(client::InputKeyLeft | client::InputKeyDown) ==
+          (client::InputKeyLeft | client::InputKeyDown));
+
+    // 5. RecoveryHoldTracker: 0.999s false, 1.000s true strictly once, release resets immediately.
+    RecoveryHoldTracker recovery;
+    CHECK_FALSE(recovery.Step(true, true, 0.999));
+    CHECK(recovery.Step(true, true, 0.001));
+    CHECK_FALSE(recovery.Step(true, true, 0.250));
+    CHECK_FALSE(recovery.Step(true, false, 0.016));
+    CHECK(recovery.AccumulatedSec() == doctest::Approx(0.0));
+    CHECK_FALSE(recovery.Step(true, true, 0.500));
+    CHECK(recovery.Step(true, true, 0.500));
 }

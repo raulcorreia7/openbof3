@@ -762,4 +762,99 @@ TEST_CASE("sdk::pack: cook_manifest validation and WrapPackMount alias/isolation
           "cook_manifest.json exceeds maximum supported size");
 }
 
+TEST_CASE("PackPlanner: AssetsOnly isolation, legacy .pk4 superseding, and generation stability") {
+    auto assets_pack = MakeMount({
+        {"assets/textures/hero.png", "HD_HERO"},
+        {"scripts/control.luau", "error('must_never_execute')"},
+    });
+    auto base_pack = MakeMount({
+        {"pack.toml", "[pack]\nid = \"core.base\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"base\"\n"},
+        {"assets/textures/hero.png", "BASE_HERO"},
+        {"scripts/mod.luau", "saves.set('fallback', 'ok')"},
+    });
+
+    const std::array<MountStageInput, 2> valid_in{{
+        {MountLayerKind::DeclaredPack, "packs/base", base_pack},
+        {MountLayerKind::AssetsOnly, "packs/hd_media.zip", assets_pack},
+    }};
+    auto staged_v1 = PackPlanner::StageMountStack(valid_in, {1, 0, 0}, true);
+    REQUIRE((staged_v1.has_value() && staged_v1->entries.size() == 2u));
+    CHECK(staged_v1->entries[0].AllowsScripts());
+    CHECK_FALSE(staged_v1->entries[1].AllowsScripts());
+    CHECK(PackPlanner::FindPackScript(staged_v1->entries[0], "control").has_value());
+    CHECK_FALSE(PackPlanner::FindPackScript(staged_v1->entries[1], "control").has_value());
+
+    core::JobSystem jobs(1);
+    io::AsyncVFS vfs(jobs);
+    std::vector<io::Vfs::mount_id> active_ids;
+    REQUIRE(PackPlanner::PublishMountStack(vfs, *staged_v1, &active_ids).size() == 2u);
+    const u64 gen1 = staged_v1->generation;
+    CHECK((gen1 >= 1u && vfs.ResolveProvenance("assets/textures/hero.png") == Opt<Str>{"packs/hd_media.zip"}));
+
+    // Malformed DeclaredPack MUST fail and NEVER downgrade to AssetsOnly; active VFS stays untouched.
+    const std::array<MountStageInput, 1> malformed_declared{{
+        {MountLayerKind::DeclaredPack, "mods/broken.zip",
+         MakeMount({{"pack.toml", "[pack]\nid = "}, {"assets/textures/hero.png", "BROKEN"}})},
+    }};
+    const auto failed = PackPlanner::StageMountStack(malformed_declared, {1, 0, 0}, true);
+    CHECK((!failed.has_value() && failed.error().kind == PackProblemKind::InvalidManifest));
+    CHECK((vfs.ResolveProvenance("assets/textures/hero.png") == Opt<Str>{"packs/hd_media.zip"} &&
+           active_ids.size() == 2u));
+
+    auto staged_v2 = PackPlanner::StageMountStack(valid_in, {1, 0, 0}, true);
+    REQUIRE(staged_v2.has_value());
+    REQUIRE(PackPlanner::PublishMountStack(vfs, *staged_v2, &active_ids).size() == 2u);
+    CHECK(staged_v2->generation > gen1);
+
+    // .zip and directory entries supersede legacy .pk4 archives with the same canonical pack stem/ID.
+    const std::vector<Str> raw_archives{
+        "mods/hd_pack.pk4", "mods/HD_PACK.zip", "mods/audio_pack.PK4", "mods/audio_pack", "mods/legacy_only.pk4",
+    };
+    const std::vector<Str> filtered = FilterSupersededLegacyArchives(raw_archives);
+    CHECK(filtered == std::vector<Str>{"mods/HD_PACK.zip", "mods/audio_pack", "mods/legacy_only.pk4"});
+}
+
+TEST_CASE("MessageTable: source precedence, schema-1 flattening, and 16 MiB catalog cap") {
+    MessageTable table;
+    // Deliberately pass layers out of precedence order; stable sort must enforce script > mod > local > language >
+    // fallback.
+    const std::array<MessageLayerInput, 5> layers{{
+        {"script.override", 1, "version = 1\n[strings]\n\"ui.title\" = \"FromScript\"\n", MessageLayerSource::Script},
+        {"fallback.en", 999,
+         "version = 1\n\"ui.flat\" = \"FlatTop\"\n[strings]\n\"ui.title\" = \"FromFallback\"\n\"ui.only_fb\" = "
+         "\"FB\"\n[game.character]\n\"0\" = \"Hero\"\n[master]\n\"0\" = \"Mentor\"\n[area]\n\"0\" = \"Town\"\n",
+         MessageLayerSource::Fallback},
+        {"mod.pack", 10, "version = 1\n[strings]\n\"ui.title\" = \"FromMod\"\n\"ui.mod_key\" = \"ModVal\"\n",
+         MessageLayerSource::Mod},
+        {"local.user", 50, "version = 1\n[strings]\n\"ui.title\" = \"FromLocal\"\n\"ui.local_key\" = \"LocalVal\"\n",
+         MessageLayerSource::Local},
+        {"lang.ja", 100,
+         "version = 1\n[strings]\n\"ui.title\" = \"FromLang\"\n\"ui.lang_key\" = \"LangVal\"\n[master]\n\"0\" = "
+         "\"バニヤン\"\n",
+         MessageLayerSource::Language},
+    }};
+
+    const auto gen1 = table.ReloadFromTomlLayers(layers, "ja");
+    REQUIRE(gen1.has_value());
+    CHECK(table.Lookup("ui.title").text == "FromScript");
+    CHECK(table.Lookup("ui.mod_key").text == "ModVal");
+    CHECK(table.Lookup("ui.local_key").text == "LocalVal");
+    CHECK(table.Lookup("ui.lang_key").text == "LangVal");
+    CHECK(table.Lookup("ui.only_fb").text == "FB");
+    CHECK(table.Lookup("ui.flat").text == "FlatTop");
+    CHECK(table.Lookup("game.character.0").text == "Hero");
+    CHECK(table.Lookup("master.0").text == "バニヤン");
+    CHECK(table.Lookup("area.0").text == "Town");
+
+    // 16 MiB single-catalog cap rejection preserves prior snapshot untouched.
+    const Str oversized_catalog(kMaxSingleCatalogBytes + 1u, 'a');
+    const std::array<MessageLayerInput, 1> too_big{{
+        {"oversized.pack", 1, oversized_catalog, MessageLayerSource::Mod},
+    }};
+    const auto rejected = table.ReloadFromTomlLayers(too_big, "en");
+    CHECK_FALSE(rejected.has_value());
+    CHECK(table.Generation() == *gen1);
+    CHECK(table.Lookup("ui.title").text == "FromScript");
+}
+
 } // namespace

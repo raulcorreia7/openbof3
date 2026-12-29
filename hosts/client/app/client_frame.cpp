@@ -12,6 +12,9 @@ namespace client {
 using namespace core;
 using namespace sim;
 
+[[nodiscard]] Expected<u64, Str> ReloadHostMountsAndMods(io::AsyncVFS& vfs, sim::GameHost& host,
+                                                         const Options& options);
+
 namespace {
 
 using Clock = std::chrono::steady_clock;
@@ -51,6 +54,16 @@ void Client::HandleHostCommands(Command& cmd) {
         if (!ok) {
             if (!host.IsLoaded()) throw std::runtime_error("game module reload failed");
             std::cerr << "Reload rejected. Continuing with the previous game module.\n";
+        }
+    }
+    if ((cmd.input.pressed_mask & InputKeyReload) != 0u && !options.vanilla && options.launch_policy.allow_mods) {
+        m_sim.late_input.clear();
+        cmd.input.pressed_mask &= ~InputKeyReload;
+        cmd.input.repeated_mask &= ~InputKeyReload;
+        if (auto reloaded = ReloadHostMountsAndMods(m_core.vfs, m_sim.host, options); !reloaded) {
+            std::cerr << "Mod reload rejected: " << reloaded.error() << '\n';
+        } else {
+            m_sim.rewind.InvalidateHistory();
         }
     }
     if (cmd.input.pressed_mask & InputKeyShare) {

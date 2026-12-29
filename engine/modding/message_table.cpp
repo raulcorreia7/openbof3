@@ -1,7 +1,9 @@
+#include <engine/core/checked.hpp>
 #include <engine/core/toml/toml.hpp>
 #include <engine/modding/message_table.hpp>
 
 #include <algorithm>
+#include <tuple>
 #include <utility>
 
 namespace modding {
@@ -141,6 +143,13 @@ void EraseKeyOrPrefix(MergeContext& ctx, StrView target_key, const Str& pack_id,
         if (!IsValidUtf8NoNul(k)) {
             return std::unexpected(Str{"locale key contains invalid UTF-8"});
         }
+        if (prefix.empty() && (k == "version" || k == "schema_version" || k == "schema")) {
+            const auto ver = val.AsI64();
+            if (!ver.has_value() || *ver != 1) {
+                return std::unexpected(Str{"unsupported locale schema version; expected 1"});
+            }
+            continue;
+        }
         if (k == "_delete") {
             if (const auto* arr = val.AsArray()) {
                 if (auto ok = ApplyDeleteArray(*arr, prefix, pack_id, priority, ctx); !ok) return ok;
@@ -151,6 +160,12 @@ void EraseKeyOrPrefix(MergeContext& ctx, StrView target_key, const Str& pack_id,
                 continue;
             }
             return std::unexpected(Str{"_delete must be a string array or true"});
+        }
+        if (prefix.empty() && k == "strings") {
+            if (const auto* strings_tbl = val.AsTable()) {
+                if (auto ok = MergeLocaleTable(*strings_tbl, {}, pack_id, priority, ctx); !ok) return ok;
+                continue;
+            }
         }
         const Str full_key = JoinDottedKey(prefix, k);
         if (const auto* sub = val.AsTable()) {
@@ -193,8 +208,33 @@ void EraseKeyOrPrefix(MergeContext& ctx, StrView target_key, const Str& pack_id,
 } // namespace internal
 
 Expected<u64, Str> MessageTable::ReloadFromTomlLayers(Span<const MessageLayerInput> layers, StrView locale) {
+    usize aggregate_bytes = 0u;
+    std::vector<usize> order;
+    order.reserve(layers.size());
+    for (usize i = 0u; i < layers.size(); ++i) {
+        const MessageLayerInput& layer = layers[i];
+        if (layer.toml_text.size() > kMaxSingleCatalogBytes) {
+            return std::unexpected(Str{"locale layer '"} + layer.pack_id +
+                                   "' exceeds maximum single-catalog size (16 MiB)");
+        }
+        const auto next_total = core::CheckedAdd(aggregate_bytes, layer.toml_text.size());
+        if (!next_total || *next_total > kMaxAggregateCatalogBytes) {
+            return std::unexpected(Str{"locale catalogs exceed maximum aggregate size (64 MiB)"});
+        }
+        aggregate_bytes = *next_total;
+        order.push_back(i);
+    }
+
+    std::ranges::stable_sort(order, [&](usize a, usize b) {
+        const MessageLayerInput& la = layers[a];
+        const MessageLayerInput& lb = layers[b];
+        return std::tuple{static_cast<u8>(la.source), la.priority, a} <
+               std::tuple{static_cast<u8>(lb.source), lb.priority, b};
+    });
+
     internal::MergeContext ctx{};
-    for (const MessageLayerInput& layer : layers) {
+    for (const usize idx : order) {
+        const MessageLayerInput& layer = layers[idx];
         if (layer.toml_text.empty()) continue;
         if (!internal::IsValidUtf8NoNul(layer.toml_text)) {
             return std::unexpected(Str{"locale layer '"} + layer.pack_id + "' contains invalid UTF-8");

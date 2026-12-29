@@ -14,10 +14,12 @@ namespace client {
 using core::f32;
 using core::i16;
 using core::i32;
+using core::MutSpan;
 using core::Span;
 using core::StrView;
 using core::u16;
 using core::u32;
+using core::u64;
 using core::u8;
 using core::usize;
 using core::Vec3;
@@ -25,6 +27,8 @@ using core::Vec3;
 inline constexpr usize kImpactPulseSlotCount = 4u;
 inline constexpr usize kMaxLocalLightSlots = 3u;
 inline constexpr usize kMaxShadowCasterSlots = 6u;
+inline constexpr usize kMaxActiveCombatAuras = 6u;
+inline constexpr usize kMaxPerSideCombatAuras = 3u;
 inline constexpr usize kCombatMotifCount = 25u;
 inline constexpr usize kTransformPaletteCount = 26u;
 inline constexpr usize kStatBuffPaletteCount = 4u;
@@ -197,6 +201,44 @@ struct ActorAuraSignature {
     bool active = false;
 };
 
+struct CombatAuraCandidate {
+    u32 actor_index = 0u;
+    u8 team = 0u;
+    bool is_active = false;
+    bool is_target = false;
+    bool alive = true;
+    bool visible = true;
+    bool map_view = false;
+    ActorAuraSignature sig{};
+};
+
+enum class FeedbackCategory : u8 {
+    Combat = 0,
+    Field = 1,
+    Ui = 2,
+};
+
+struct FeedbackGatePolicy {
+    bool vanilla = false;
+    bool focused = true;
+    bool resimulating = false;
+    bool combat_vib = true;
+    bool field_vib = true;
+    bool ui_vib = true;
+    f32 vibration_strength = 1.0f;
+    f32 screen_shake = 1.0f;
+    bool audio_ducking = false;
+    bool flash_reduction = false;
+    bool reduced_motion = false;
+};
+
+struct FilteredRumble {
+    f32 low_frequency = 0.0f;
+    f32 high_frequency = 0.0f;
+    u32 duration_ms = 0u;
+    bool active = false;
+};
+
 struct ImpactPulseDesc {
     f32 screen_x = kDefaultViewportCenterX;
     f32 screen_y = kDefaultViewportCenterY;
@@ -291,6 +333,10 @@ struct VisualDispatchResult {
 [[nodiscard]] ElementalVisualSignature ResolveElementalSignature(ElementKind element) noexcept;
 [[nodiscard]] ElementalVisualSignature ResolveElementalSignature(u16 element_mask) noexcept;
 [[nodiscard]] ActorAuraSignature ResolveActorAuraSignature(const ActorAuraInput& actor) noexcept;
+[[nodiscard]] usize SelectTopCombatAuras(Span<const CombatAuraCandidate> candidates,
+                                         MutSpan<CombatAuraCandidate> out_slots) noexcept;
+[[nodiscard]] FilteredRumble FilterRumbleOutput(const FeedbackGatePolicy& policy, FeedbackCategory category,
+                                                f32 low_freq, f32 high_freq, u32 duration_ms) noexcept;
 
 struct OptionalCoordSpec {
     i16 raw_x = 0;
@@ -394,6 +440,8 @@ public:
     [[nodiscard]] usize ActiveShadowCasterCount() const noexcept { return m_shadow_caster_count; }
     [[nodiscard]] Span<const ShadowCasterDesc> ShadowCasters() const noexcept { return m_shadow_casters; }
 
+    [[nodiscard]] bool TryConsumeEventSequence(u64 event_seq) noexcept;
+    void ClearOnSceneCut() noexcept;
     void Reset() noexcept;
 
 private:
@@ -410,6 +458,7 @@ private:
     std::array<ShadowCasterDesc, kMaxShadowCasterSlots> m_shadow_casters{};
     usize m_shadow_caster_count = 0u;
     u32 m_next_impulse_id = 1u;
+    u64 m_last_event_seq = 0u;
 };
 
 static_assert(std::is_trivially_destructible_v<VisualFxSystem>, "VisualFxSystem must own zero heap allocations");

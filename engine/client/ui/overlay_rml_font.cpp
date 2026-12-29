@@ -28,6 +28,40 @@ constexpr core::u8 kFallbackInnerBitsMask = 0x07u;
 constexpr core::u8 kFallbackSeedShiftA = 2u;
 constexpr core::u8 kFallbackSeedShiftB = 4u;
 
+[[nodiscard]] core::Str NormalizeFontFamily(core::StrView raw) {
+    core::StrView trimmed = core::TrimAscii(raw);
+    while (!trimmed.empty() && (trimmed.front() == '"' || trimmed.front() == '\'')) trimmed.remove_prefix(1u);
+    while (!trimmed.empty() && (trimmed.back() == '"' || trimmed.back() == '\'')) trimmed.remove_suffix(1u);
+    return core::ToLowerAscii(core::TrimAscii(trimmed));
+}
+
+[[nodiscard]] core::Str InferFamilyFromPath(core::StrView path) {
+    const core::usize slash = path.find_last_of("/\\");
+    core::StrView name = slash == core::StrView::npos ? path : path.substr(slash + 1u);
+    if (const core::usize dot = name.rfind('.'); dot != core::StrView::npos) {
+        name = name.substr(0u, dot);
+    }
+    if (const core::usize dash = name.find('-'); dash != core::StrView::npos) {
+        name = name.substr(0u, dash);
+    }
+    return NormalizeFontFamily(name);
+}
+
+[[nodiscard]] core::u16 ResolveFontWeight(Rml::Style::FontWeight weight, core::StrView file_name) {
+    if (weight != Rml::Style::FontWeight::Auto) return static_cast<core::u16>(weight);
+    const core::Str lower = core::ToLowerAscii(file_name);
+    if (lower.find("bold") != core::Str::npos) return kFontWeightBold;
+    return kFontWeightRegular;
+}
+
+[[nodiscard]] core::u8 InferFontStyleFromPath(core::StrView file_name) {
+    const core::Str lower = core::ToLowerAscii(file_name);
+    if (lower.find("italic") != core::Str::npos || lower.find("oblique") != core::Str::npos) {
+        return static_cast<core::u8>(Rml::Style::FontStyle::Italic);
+    }
+    return kFontStyleNormal;
+}
+
 // Deterministic 5x7 fallback glyph stroke mask so headless builds without a TTF still emit
 // real non-uniform glyph textures with per-glyph UVs rather than 1x1 white boxes.
 [[nodiscard]] std::array<core::u8, kFallbackBitmapH> FallbackGlyphRows(core::u8 codepoint) noexcept {
@@ -81,6 +115,15 @@ void RmlGlyphAtlas::Reset() {
     m_rgba.assign(static_cast<core::usize>(m_width) * static_cast<core::usize>(m_height) * kRgbaStride, 0u);
     m_glyphs.clear();
     m_version = 1;
+}
+
+void RmlGlyphAtlas::InvalidateEntries() {
+    m_cursor_x = kAtlasGlyphPad;
+    m_cursor_y = kAtlasGlyphPad;
+    m_shelf_height = 0;
+    std::ranges::fill(m_rgba, core::u8{0u});
+    m_glyphs.clear();
+    ++m_version;
 }
 
 void RmlGlyphAtlas::ReleaseAllTextures() noexcept {
@@ -188,10 +231,17 @@ void RmlGlyphAtlas::BlitPremultipliedCoverage(core::i32 dst_x, core::i32 dst_y, 
     }
 }
 
-bool RmlFontBackend::LoadFontFace(const Rml::String& file_name, int, bool fallback_face, Rml::Style::FontWeight) {
+bool RmlFontBackend::RegisterFontFace(core::StrView file_name, core::StrView family, Rml::Style::FontStyle style,
+                                      Rml::Style::FontWeight weight, bool fallback_face) {
     if (file_name.empty()) return false;
     TextShaper probe{};
-    FontSource source{.path = core::Str{file_name}, .bytes = {}};
+    FontSource source{
+        .path = core::Str{file_name},
+        .normalized_family = family.empty() ? InferFamilyFromPath(file_name) : NormalizeFontFamily(family),
+        .style = static_cast<core::u8>(style),
+        .weight = ResolveFontWeight(weight, file_name),
+        .bytes = {},
+    };
     if (!probe.LoadFontFile(file_name, static_cast<core::u32>(kDefaultFontSizePx))) {
         core::Str raw{};
         if (m_file_loader.read == nullptr || !m_file_loader.read(m_file_loader.ctx, file_name, raw) || raw.empty()) {
@@ -201,26 +251,57 @@ bool RmlFontBackend::LoadFontFace(const Rml::String& file_name, int, bool fallba
         if (!probe.LoadFontMemory(span, static_cast<core::u32>(kDefaultFontSizePx))) return false;
         source.bytes.assign(span.begin(), span.end());
     }
-    if (!fallback_face || m_primary_font.path.empty()) {
-        m_primary_font = std::move(source);
+    if (!fallback_face || m_registered_fonts.empty()) {
+        const auto existing = std::ranges::find_if(m_registered_fonts, [&](const FontSource& entry) {
+            return entry.normalized_family == source.normalized_family && entry.weight == source.weight &&
+                   entry.style == source.style;
+        });
+        if (existing != m_registered_fonts.end()) {
+            *existing = std::move(source);
+        } else {
+            m_registered_fonts.push_back(std::move(source));
+        }
     } else if (std::ranges::find(m_fallback_fonts, source.path, &FontSource::path) == m_fallback_fonts.end()) {
         m_fallback_fonts.push_back(std::move(source));
     }
+    ++m_font_revision;
+    m_atlas.InvalidateEntries();
     for (auto& [handle, rec] : m_faces) {
         (void)handle;
+        rec.face_id = m_next_glyph_face_id++;
         ConfigureFaceShaper(rec);
     }
     return true;
 }
 
-Rml::FontFaceHandle RmlFontBackend::GetFontFaceHandle(const Rml::String&, Rml::Style::FontStyle, Rml::Style::FontWeight,
-                                                      int size) {
+bool RmlFontBackend::LoadFontFace(const Rml::String& file_name, int, bool fallback_face,
+                                  Rml::Style::FontWeight weight) {
+    const auto style = static_cast<Rml::Style::FontStyle>(InferFontStyleFromPath(file_name));
+    return RegisterFontFace(file_name, {}, style, weight, fallback_face);
+}
+
+Rml::FontFaceHandle RmlFontBackend::GetFontFaceHandle(const Rml::String& family, Rml::Style::FontStyle style,
+                                                      Rml::Style::FontWeight weight, int size) {
     const core::i32 clamped = std::clamp(size, kMinFontSizePx, kMaxFontSizePx);
-    if (const auto existing = m_size_to_handle.find(clamped); existing != m_size_to_handle.end()) {
+    const core::Str normalized_family = NormalizeFontFamily(family);
+    const auto style_val = static_cast<core::u8>(style);
+    const core::u16 weight_val =
+        weight == Rml::Style::FontWeight::Auto ? kFontWeightRegular : static_cast<core::u16>(weight);
+    const FaceKey key{
+        .family_hash = normalized_family.empty() ? 0u : core::HashStr64(normalized_family),
+        .style = style_val,
+        .weight = weight_val,
+        .size_px = clamped,
+    };
+    if (const auto existing = m_face_lookup.find(key); existing != m_face_lookup.end()) {
         return existing->second;
     }
 
     FaceRecord rec{};
+    rec.face_id = m_next_glyph_face_id++;
+    rec.normalized_family = normalized_family;
+    rec.style = style_val;
+    rec.weight = weight_val;
     rec.size_px = clamped;
     rec.metrics.size = clamped;
     rec.metrics.ascent = static_cast<core::f32>(clamped) * kFontAscentRatio;
@@ -231,9 +312,9 @@ Rml::FontFaceHandle RmlFontBackend::GetFontFaceHandle(const Rml::String&, Rml::S
     rec.metrics.underline_thickness = std::max(1.0f, static_cast<core::f32>(clamped) * kFontUnderlineThicknessRatio);
     ConfigureFaceShaper(rec);
 
-    const auto handle = static_cast<Rml::FontFaceHandle>(m_next_face_id++);
+    const auto handle = static_cast<Rml::FontFaceHandle>(m_next_face_handle++);
     m_faces.emplace(handle, std::move(rec));
-    m_size_to_handle.emplace(clamped, handle);
+    m_face_lookup.emplace(key, handle);
     return handle;
 }
 
@@ -244,9 +325,17 @@ const Rml::FontMetrics& RmlFontBackend::GetFontMetrics(Rml::FontFaceHandle handl
 
 int RmlFontBackend::GetStringWidth(Rml::FontFaceHandle handle, Rml::StringView string, const Rml::TextShapingContext&,
                                    Rml::Character) {
+    const core::StrView text{string.begin(), string.size()};
+    if (text.empty()) return 0;
     const auto it = m_faces.find(handle);
-    const core::i32 size_px = it != m_faces.end() ? it->second.size_px : kDefaultFontSizePx;
-    return MeasureUtf8(core::StrView{string.begin(), string.size()}, size_px);
+    if (it == m_faces.end()) return MeasureUtf8(text, kDefaultFontSizePx);
+    const FaceRecord& face = it->second;
+    if (face.loaded_font && face.shaper) {
+        const ShapedRun shaped = face.shaper->ShapeUtf8(text);
+        if (shaped.total_advance_x > 0.0f) return static_cast<int>(std::lround(shaped.total_advance_x));
+    }
+    const core::f32 glyph_advance = static_cast<core::f32>(face.size_px) * kFallbackAdvanceRatio;
+    return static_cast<int>(std::lround(static_cast<core::f32>(text.size()) * glyph_advance));
 }
 
 int RmlFontBackend::GenerateString(Rml::RenderManager& render_manager, Rml::FontFaceHandle face_handle,
@@ -258,10 +347,11 @@ int RmlFontBackend::GenerateString(Rml::RenderManager& render_manager, Rml::Font
 
     auto it = m_faces.find(face_handle);
     const core::i32 size_px = it != m_faces.end() ? it->second.size_px : kDefaultFontSizePx;
+    const core::u32 face_id = it != m_faces.end() ? it->second.face_id : 0u;
     Rml::Mesh mesh{};
     const core::i32 advance_px = (it != m_faces.end() && it->second.loaded_font && it->second.shaper)
                                      ? EmitShapedGlyphQuads(it->second, text, position, colour, mesh)
-                                     : EmitFallbackGlyphQuads(size_px, text, position, colour, mesh);
+                                     : EmitFallbackGlyphQuads(face_id, size_px, text, position, colour, mesh);
     if (mesh.vertices.empty()) return advance_px;
 
     mesh_list.push_back(Rml::TexturedMesh{std::move(mesh), m_atlas.ResolveTexture(render_manager)});
@@ -269,13 +359,13 @@ int RmlFontBackend::GenerateString(Rml::RenderManager& render_manager, Rml::Font
 }
 
 int RmlFontBackend::GetVersion(Rml::FontFaceHandle) {
-    return m_atlas.Version();
+    return m_atlas.Version() + static_cast<int>(m_font_revision);
 }
 
 void RmlFontBackend::ReleaseFontResources() {
     m_atlas.ReleaseAllTextures();
     m_faces.clear();
-    m_size_to_handle.clear();
+    m_face_lookup.clear();
 }
 
 void RmlFontBackend::PurgeRetiredTextures(Rml::RenderManager& render_manager) noexcept {
@@ -284,39 +374,84 @@ void RmlFontBackend::PurgeRetiredTextures(Rml::RenderManager& render_manager) no
 
 void RmlFontBackend::Reset() {
     m_file_loader = {};
-    m_primary_font = {};
+    m_registered_fonts.clear();
     m_fallback_fonts.clear();
-    m_next_face_id = 1u;
+    m_next_face_handle = 1u;
+    m_next_glyph_face_id = 1u;
+    m_font_revision = 1u;
     m_faces.clear();
-    m_size_to_handle.clear();
+    m_face_lookup.clear();
     m_atlas.Reset();
 }
 
 core::i32 RmlFontBackend::MeasureUtf8(core::StrView text, core::i32 size_px) {
     if (text.empty()) return 0;
-    if (!m_primary_font.path.empty() && !m_size_to_handle.contains(size_px)) {
-        (void)GetFontFaceHandle({}, Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Normal, size_px);
-    }
-    if (const auto it = m_size_to_handle.find(size_px); it != m_size_to_handle.end()) {
-        if (const auto face_it = m_faces.find(it->second);
+    const core::i32 clamped = std::clamp(size_px, kMinFontSizePx, kMaxFontSizePx);
+    if (!m_registered_fonts.empty()) {
+        const Rml::FontFaceHandle handle =
+            GetFontFaceHandle({}, Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Normal, clamped);
+        if (const auto face_it = m_faces.find(handle);
             face_it != m_faces.end() && face_it->second.loaded_font && face_it->second.shaper) {
             const ShapedRun shaped = face_it->second.shaper->ShapeUtf8(text);
             if (shaped.total_advance_x > 0.0f) return static_cast<core::i32>(std::lround(shaped.total_advance_x));
         }
     }
-    const core::f32 glyph_advance = static_cast<core::f32>(size_px) * kFallbackAdvanceRatio;
+    const core::f32 glyph_advance = static_cast<core::f32>(clamped) * kFallbackAdvanceRatio;
     return static_cast<core::i32>(std::lround(static_cast<core::f32>(text.size()) * glyph_advance));
+}
+
+core::u32 RmlFontBackend::FaceGlyphId(Rml::FontFaceHandle handle) const noexcept {
+    const auto it = m_faces.find(handle);
+    return it != m_faces.end() ? it->second.face_id : 0u;
+}
+
+const RmlFontBackend::FontSource* RmlFontBackend::ResolveFontSource(core::StrView normalized_family, core::u8 style,
+                                                                    core::u16 weight) const noexcept {
+    if (!normalized_family.empty()) {
+        // 1. Exact (family, weight, style) match.
+        for (const FontSource& src : m_registered_fonts) {
+            if (src.normalized_family == normalized_family && src.weight == weight && src.style == style) return &src;
+        }
+        // 2. Same-family regular (400) covering absent bold/weight, preferring matching style then normal style.
+        for (const FontSource& src : m_registered_fonts) {
+            if (src.normalized_family == normalized_family && src.weight == kFontWeightRegular && src.style == style) {
+                return &src;
+            }
+        }
+        for (const FontSource& src : m_registered_fonts) {
+            if (src.normalized_family == normalized_family && src.weight == kFontWeightRegular &&
+                src.style == kFontStyleNormal) {
+                return &src;
+            }
+        }
+        for (const FontSource& src : m_registered_fonts) {
+            if (src.normalized_family == normalized_family) return &src;
+        }
+    }
+    // 3. Default primary: prefer matching (weight, style), then matching weight, then first registered primary.
+    for (const FontSource& src : m_registered_fonts) {
+        if (src.weight == weight && src.style == style) return &src;
+    }
+    for (const FontSource& src : m_registered_fonts) {
+        if (src.weight == weight) return &src;
+    }
+    if (!m_registered_fonts.empty()) return &m_registered_fonts.front();
+    // 4. Fallback faces.
+    if (!m_fallback_fonts.empty()) return &m_fallback_fonts.front();
+    return nullptr;
 }
 
 void RmlFontBackend::ConfigureFaceShaper(FaceRecord& rec) {
     rec.loaded_font = false;
-    if (m_primary_font.path.empty()) return;
+    const FontSource* source = ResolveFontSource(rec.normalized_family, rec.style, rec.weight);
+    if (source == nullptr || source->path.empty()) return;
     if (!rec.shaper) rec.shaper = std::make_unique<TextShaper>();
     const auto sz = static_cast<core::u32>(rec.size_px);
-    const bool ok = m_primary_font.bytes.empty() ? rec.shaper->LoadFontFile(m_primary_font.path, sz)
-                                                 : rec.shaper->LoadFontMemory(m_primary_font.bytes, sz);
+    const bool ok = source->bytes.empty() ? rec.shaper->LoadFontFile(source->path, sz)
+                                          : rec.shaper->LoadFontMemory(source->bytes, sz);
     if (!ok) return;
     for (const FontSource& fb : m_fallback_fonts) {
+        if (fb.path == source->path) continue;
         if (fb.bytes.empty()) {
             (void)rec.shaper->AddFallbackFont(fb.path);
         } else {
@@ -358,7 +493,7 @@ core::i32 RmlFontBackend::EmitShapedGlyphQuads(FaceRecord& face, core::StrView t
     core::f32 pen_x = position.x;
     core::f32 pen_y = position.y;
     for (const ShapedGlyph& g : shaped.glyphs) {
-        const GlyphKey key{face.size_px, g.font_index, g.glyph_id, false};
+        const GlyphKey key{face.face_id, face.size_px, g.font_index, g.glyph_id, false};
         const PackedGlyph* packed = m_atlas.Find(key);
         if (packed == nullptr) {
             const auto raster = face.shaper->RasterizeGlyph(g.glyph_id, g.font_index);
@@ -375,14 +510,15 @@ core::i32 RmlFontBackend::EmitShapedGlyphQuads(FaceRecord& face, core::StrView t
     return static_cast<core::i32>(std::lround(shaped.total_advance_x));
 }
 
-core::i32 RmlFontBackend::EmitFallbackGlyphQuads(core::i32 size_px, core::StrView text, Rml::Vector2f position,
-                                                 Rml::ColourbPremultiplied colour, Rml::Mesh& mesh) {
+core::i32 RmlFontBackend::EmitFallbackGlyphQuads(core::u32 face_id, core::i32 size_px, core::StrView text,
+                                                 Rml::Vector2f position, Rml::ColourbPremultiplied colour,
+                                                 Rml::Mesh& mesh) {
     const core::f32 advance = static_cast<core::f32>(size_px) * kFallbackAdvanceRatio;
     core::f32 pen_x = position.x;
     for (const core::c8 raw_ch : text) {
         const auto ch = static_cast<core::u8>(raw_ch);
         if (ch > kAsciiPrintableMin) {
-            const GlyphKey key{size_px, 0u, static_cast<core::u32>(ch), true};
+            const GlyphKey key{face_id, size_px, 0u, static_cast<core::u32>(ch), true};
             const PackedGlyph* packed = m_atlas.Find(key);
             if (packed == nullptr) packed = m_atlas.Insert(key, RasterizeFallbackGlyph(ch, size_px));
             if (packed != nullptr && packed->width > 0u && packed->height > 0u) {

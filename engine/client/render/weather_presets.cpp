@@ -16,6 +16,27 @@ namespace cd = core::math::detail;
 
 constexpr f64 kMaxLightGain = 4.0;
 constexpr u32 kDecimalBase = 10u;
+constexpr f32 kDrizzleIntensity = 0.45f;
+constexpr u32 kChangingSkiesPeriodTicks = 1800u;
+constexpr i32 kWeatherSettingClear = 0;
+constexpr i32 kWeatherSettingRain = 1;
+constexpr i32 kWeatherSettingStorm = 2;
+constexpr i32 kWeatherSettingSnow = 3;
+constexpr i32 kWeatherSettingBlizzardPreset = 4;
+constexpr i32 kWeatherSettingDust = 5;
+constexpr i32 kWeatherSettingFireflies = 6;
+constexpr i32 kWeatherSettingEmbers = 7;
+constexpr i32 kWeatherSettingSandstorm = 8;
+constexpr i32 kWeatherSettingDrizzle = 9;
+constexpr i32 kWeatherSettingBlizzard = 10;
+constexpr i32 kWeatherSettingChangingSkies = 11;
+
+constexpr std::array<WeatherPreset, 4u> kChangingSkiesCycle = {
+    WeatherPreset::Clear,
+    WeatherPreset::Rain,
+    WeatherPreset::Leaves,
+    WeatherPreset::Snow,
+};
 
 struct PresetAlias {
     StrView name;
@@ -36,8 +57,8 @@ constexpr auto kPresetAliases = std::to_array<PresetAlias>({
     {"embers", WeatherPreset::Embers},       {"ember", WeatherPreset::Embers},
     {"ash", WeatherPreset::Embers},          {"sandstorm", WeatherPreset::Sandstorm},
     {"sand", WeatherPreset::Sandstorm},      {"crystal", WeatherPreset::Crystal},
-    {"sparkles", WeatherPreset::Crystal},    {"leaves", WeatherPreset::Leaves},
-    {"petals", WeatherPreset::Leaves},
+    {"prism", WeatherPreset::Crystal},       {"sparkles", WeatherPreset::Crystal},
+    {"leaves", WeatherPreset::Leaves},       {"petals", WeatherPreset::Leaves},
 });
 
 constexpr auto kKindAliases = std::to_array<KindAlias>({
@@ -59,6 +80,7 @@ constexpr auto kKindAliases = std::to_array<KindAlias>({
     {"leaf_petal", ParticleKind::LeafPetal},
     {"flame_cinder", ParticleKind::FlameCinder},
     {"ice_shard", ParticleKind::IceShard},
+    {"icicle", ParticleKind::IceShard},
     {"arcane_spark", ParticleKind::ArcaneSpark},
     {"holy_mote", ParticleKind::HolyMote},
     {"aura_mote", ParticleKind::AuraMote},
@@ -205,6 +227,10 @@ Opt<WeatherPreset> FindWeatherPreset(StrView name) noexcept {
     return std::nullopt;
 }
 
+Opt<WeatherPreset> ResolveWeatherPresetAlias(StrView name) noexcept {
+    return FindWeatherPreset(name);
+}
+
 StrView WeatherPresetName(WeatherPreset preset) noexcept {
     const usize idx = core::ToIndex(preset);
     return idx < kPresetNames.size() ? kPresetNames[idx] : StrView{"clear"};
@@ -215,6 +241,10 @@ Opt<ParticleKind> FindParticleKind(StrView name) noexcept {
         if (core::EqualsIgnoreCaseAscii(name, entry.name)) return entry.kind;
     }
     return std::nullopt;
+}
+
+Opt<ParticleKind> ResolveParticleKindAlias(StrView name) noexcept {
+    return FindParticleKind(name);
 }
 
 StrView ParticleKindName(ParticleKind kind) noexcept {
@@ -228,6 +258,48 @@ WeatherConfig MakeDefaultWeatherConfig(WeatherPreset preset, f32 intensity) noex
     cfg.intensity = std::clamp(intensity, 0.0f, weather::kMaxIntensity);
     cfg.enabled = preset != WeatherPreset::Clear && cfg.intensity > 0.0f;
     return cfg;
+}
+
+WeatherConfig ResolveWeatherPriority(bool vanilla_disabled, Opt<WeatherConfig> area, Opt<WeatherConfig> global,
+                                     Opt<WeatherConfig> builtin) noexcept {
+    if (vanilla_disabled) return WeatherConfig{};
+    if (area.has_value()) return *area;
+    if (global.has_value()) return *global;
+    if (builtin.has_value()) return *builtin;
+    return WeatherConfig{};
+}
+
+WeatherConfig MapWeatherSettingToConfig(i32 weather_setting, u32 frame_tick) noexcept {
+    switch (weather_setting) {
+    case kWeatherSettingClear:
+        return MakeDefaultWeatherConfig(WeatherPreset::Clear, 0.0f);
+    case kWeatherSettingRain:
+        return MakeDefaultWeatherConfig(WeatherPreset::Rain, 1.0f);
+    case kWeatherSettingStorm:
+        return MakeDefaultWeatherConfig(WeatherPreset::Storm, 1.0f);
+    case kWeatherSettingSnow:
+        return MakeDefaultWeatherConfig(WeatherPreset::Snow, 1.0f);
+    case kWeatherSettingBlizzardPreset:
+    case kWeatherSettingBlizzard:
+        return MakeDefaultWeatherConfig(WeatherPreset::Blizzard, 1.0f);
+    case kWeatherSettingDust:
+        return MakeDefaultWeatherConfig(WeatherPreset::Dust, 1.0f);
+    case kWeatherSettingFireflies:
+        return MakeDefaultWeatherConfig(WeatherPreset::Fireflies, 1.0f);
+    case kWeatherSettingEmbers:
+        return MakeDefaultWeatherConfig(WeatherPreset::Embers, 1.0f);
+    case kWeatherSettingSandstorm:
+        return MakeDefaultWeatherConfig(WeatherPreset::Sandstorm, 1.0f);
+    case kWeatherSettingDrizzle:
+        return MakeDefaultWeatherConfig(WeatherPreset::Rain, kDrizzleIntensity);
+    case kWeatherSettingChangingSkies: {
+        const auto phase = static_cast<usize>((frame_tick / kChangingSkiesPeriodTicks) % kChangingSkiesCycle.size());
+        const WeatherPreset preset = kChangingSkiesCycle[phase];
+        return MakeDefaultWeatherConfig(preset, preset == WeatherPreset::Clear ? 0.0f : 1.0f);
+    }
+    default:
+        return MakeDefaultWeatherConfig(WeatherPreset::Clear, 0.0f);
+    }
 }
 
 bool ParseWeatherPresetsToml(StrView text, WeatherPresetTable& out) {

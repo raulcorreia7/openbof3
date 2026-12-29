@@ -1,8 +1,16 @@
+#include <engine/client/settings/preview_session.hpp>
+#include <engine/client/updater/mod_store.hpp>
 #include <engine/client/updater/updater.hpp>
+#include <engine/core/sha256.hpp>
+#include <engine/core/zip/writer.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
+#include <filesystem>
+#include <format>
+#include <fstream>
 #include <span>
+#include <system_error>
 #include <vector>
 
 namespace {
@@ -360,6 +368,342 @@ TEST_CASE("updater: fail-closed signature verification, downgrade, and swapped s
            !ApplyPendingUpdate(*rt, "2.5.0", verify, read_good, s_commit, 1u) &&
            !ApplyPendingUpdate(*rt, "1.5.0", verify, read_swap, s_commit, 1u) && !staged_ok));
     CHECK((ApplyPendingUpdate(*rt, "1.5.0", verify, read_good, s_commit, 1u).has_value() && staged_ok));
+}
+
+struct ScopedTempDir {
+    std::filesystem::path path;
+
+    explicit ScopedTempDir(StrView suffix) {
+        path = std::filesystem::temp_directory_path() / ("engine-updater-test-" + Str{suffix});
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+        std::filesystem::create_directories(path, ec);
+    }
+
+    ~ScopedTempDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+};
+
+Str BuildTestModZip(StrView manifest_name, StrView manifest_body) {
+    const std::array<io::ZipWriteEntry, 2u> entries{{
+        {.path = manifest_name, .data = AsBytes(manifest_body), .compression = io::ZipCompression::Stored},
+        {.path = "assets/readme.txt", .data = AsBytes("hello-mod"), .compression = io::ZipCompression::Deflate},
+    }};
+    const auto zipped = io::WriteZipBytes(entries);
+    REQUIRE(zipped.has_value());
+    return Str{reinterpret_cast<const core::c8*>(zipped->data()), zipped->size()};
+}
+
+Str ReadBinaryFile(const std::filesystem::path& file_path) {
+    std::ifstream in(file_path, std::ios::binary);
+    REQUIRE(in.is_open());
+    return Str{std::istreambuf_iterator<core::c8>{in}, std::istreambuf_iterator<core::c8>{}};
+}
+
+void WriteBinaryFile(const std::filesystem::path& file_path, StrView bytes) {
+    std::error_code ec;
+    std::filesystem::create_directories(file_path.parent_path(), ec);
+    std::ofstream out(file_path, std::ios::binary | std::ios::trunc);
+    REQUIRE(out.is_open());
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    REQUIRE(out.good());
+}
+
+TEST_CASE("settings: DisplayPreviewSession scope, compare hold, apply, revert, and demo burst") {
+    using client::settings::ClientSettings;
+    using client::settings::DisplayPreviewSession;
+    using client::settings::IsLivePreviewPage;
+    using client::settings::OwnsDisplayDraft;
+
+    for (StrView page : {"display", "display.video", "display.lighting"}) {
+        CHECK(IsLivePreviewPage(page));
+        CHECK(OwnsDisplayDraft(page));
+    }
+    for (StrView page : {"system.mods", "system.mod_store", "mod.hd_pack"}) {
+        CHECK(IsLivePreviewPage(page));
+        CHECK_FALSE(OwnsDisplayDraft(page));
+    }
+    for (StrView page : {"audio", "gameplay", "system", "system.updates", "display.", "mod.", ""}) {
+        CHECK_FALSE(IsLivePreviewPage(page));
+        CHECK_FALSE(OwnsDisplayDraft(page));
+    }
+
+    constexpr core::u32 kOrigW = 1280u;
+    constexpr core::u32 kOrigH = 720u;
+    constexpr core::u32 kNewW = 1920u;
+    constexpr core::u32 kNewH = 1080u;
+    constexpr core::f32 kOrigVolume = 0.65f;
+    constexpr core::f32 kLiveVolume = 0.25f;
+    constexpr core::u32 kFastForwardOrig = 6u;
+    constexpr core::i32 kBloomDraft = 2;
+    constexpr core::i32 kHudOpacityDraft = 80;
+    constexpr core::i32 kOpeningTierDraft = 3;
+
+    ClientSettings persisted{};
+    persisted.video.bloom = 0;
+    persisted.video.window_width = kOrigW;
+    persisted.video.window_height = kOrigH;
+    persisted.ui.hud_opacity = client::settings::kDefaultHudOpacity;
+    persisted.gameplay.opening_movie_tier = 1;
+    persisted.gameplay.input_display = false;
+    persisted.gameplay.info_panel = false;
+    persisted.audio.volume = kOrigVolume;
+    persisted.assist.fast_run = true;
+    persisted.mods.allow_native_mods = false;
+    persisted.debug.developer_mode = true;
+    persisted.gameplay.fast_forward_speed = kFastForwardOrig;
+
+    DisplayPreviewSession session{};
+    CHECK_FALSE(session.Active());
+    CHECK_FALSE(session.Apply(persisted));
+
+    session.Begin(persisted, core::UVec2{kOrigW, kOrigH});
+    CHECK(session.Active());
+    CHECK_FALSE(session.CompareHeld());
+    CHECK_FALSE(session.SuppressesConfirmAndSearch());
+    CHECK_FALSE(session.HasUnappliedChanges());
+    CHECK(session.AllowDemoBurst());
+    CHECK_FALSE(session.Apply(persisted));
+
+    session.Draft().video.bloom = kBloomDraft;
+    session.Draft().ui.hud_opacity = kHudOpacityDraft;
+    session.Draft().gameplay.opening_movie_tier = kOpeningTierDraft;
+    session.Draft().gameplay.input_display = true;
+    session.Draft().gameplay.info_panel = true;
+    session.Draft().audio.volume = kLiveVolume;
+    session.Draft().assist.fast_run = false;
+    CHECK(session.HasUnappliedChanges());
+    CHECK(session.EffectiveSettings().video.bloom == kBloomDraft);
+
+    session.SetCompareHeld(true);
+    CHECK(session.CompareHeld());
+    CHECK(session.SuppressesConfirmAndSearch());
+    CHECK(session.EffectiveSettings().video.bloom == 0);
+    CHECK(session.EffectiveSettings().ui.hud_opacity == client::settings::kDefaultHudOpacity);
+    CHECK(session.EffectiveSettings().gameplay.opening_movie_tier == 1);
+    CHECK_FALSE(session.EffectiveSettings().gameplay.input_display);
+
+    // Apply while compare is held still commits draft once and leaves unrelated slices untouched.
+    core::u32 save_count = 0u;
+    if (session.Apply(persisted)) ++save_count;
+    if (session.Apply(persisted)) ++save_count;
+    CHECK(save_count == 1u);
+    CHECK_FALSE(session.HasUnappliedChanges());
+    CHECK(persisted.video.bloom == kBloomDraft);
+    CHECK(persisted.ui.hud_opacity == kHudOpacityDraft);
+    CHECK(persisted.gameplay.opening_movie_tier == kOpeningTierDraft);
+    CHECK(persisted.gameplay.input_display);
+    CHECK(persisted.gameplay.info_panel);
+    CHECK(persisted.audio.volume == doctest::Approx(kOrigVolume));
+    CHECK(persisted.assist.fast_run);
+    CHECK(persisted.debug.developer_mode);
+    CHECK(persisted.gameplay.fast_forward_speed == kFastForwardOrig);
+
+    session.SetCompareHeld(false);
+    CHECK_FALSE(session.CompareHeld());
+    CHECK_FALSE(session.SuppressesConfirmAndSearch());
+
+    // Demo burst suppression under flash_reduction and reduced_motion.
+    session.Draft().ui.flash_reduction = true;
+    CHECK_FALSE(session.AllowDemoBurst());
+    session.SetCompareHeld(true);
+    CHECK(session.AllowDemoBurst());
+    session.SetCompareHeld(false);
+    session.Draft().ui.flash_reduction = false;
+    session.Draft().video.reduced_motion = true;
+    CHECK_FALSE(session.AllowDemoBurst());
+    session.Draft().video.reduced_motion = false;
+    CHECK(session.AllowDemoBurst());
+
+    // Revert restores original display slice and window size with 0 saves and untouched unrelated fields.
+    constexpr core::i32 kTempHudOpacity = 10;
+    constexpr core::u32 kTempFastForward = 9u;
+    ClientSettings live = persisted;
+    core::UVec2 live_window{kOrigW, kOrigH};
+    session.Begin(persisted, live_window);
+    session.Draft().video.bloom = 0;
+    session.Draft().ui.hud_opacity = kTempHudOpacity;
+    live.video.bloom = 0;
+    live.ui.hud_opacity = kTempHudOpacity;
+    live.gameplay.opening_movie_tier = 0;
+    live.audio.volume = kLiveVolume;
+    live.assist.fast_run = false;
+    live.gameplay.fast_forward_speed = kTempFastForward;
+    live_window = core::UVec2{kNewW, kNewH};
+
+    session.Revert(live, live_window);
+    CHECK_FALSE(session.Active());
+    CHECK_FALSE(session.CompareHeld());
+    CHECK(live.video.bloom == kBloomDraft);
+    CHECK(live.ui.hud_opacity == kHudOpacityDraft);
+    CHECK(live.gameplay.opening_movie_tier == kOpeningTierDraft);
+    CHECK(live_window == core::UVec2{kOrigW, kOrigH});
+    CHECK(live.audio.volume == doctest::Approx(kLiveVolume));
+    CHECK_FALSE(live.assist.fast_run);
+    CHECK(live.gameplay.fast_forward_speed == kTempFastForward);
+}
+
+TEST_CASE("updater: mod store URL policy, catalog caps, and summary") {
+    CHECK(ValidateModStoreUrl("https://github.com/example/mods/releases/download/v1.0/pack.zip", false).has_value());
+    CHECK(ValidateModStoreUrl("https://raw.githubusercontent.com/example/mods/main/catalog.json", false).has_value());
+    CHECK_FALSE(ValidateModStoreUrl("https://custom.example/pack.zip", false).has_value());
+    CHECK(ValidateModStoreUrl("https://custom.example/pack.zip", true).has_value());
+    for (StrView bad : {
+             "http://github.com/example/pack.zip",
+             "file:///etc/passwd",
+             "https://github.com/example/../secret.zip",
+             "https://github.com/example/%2e%2e/secret.zip",
+             "https://github.com/example/my pack.zip",
+             "https://github.com/example/pack.zip\n",
+         }) {
+        CHECK_FALSE(ValidateModStoreUrl(bad, true).has_value());
+    }
+
+    const Str catalog_json = std::format(
+        R"json({{"mods":[
+            {{"id":"hd-ui","name":"HD UI","version":"1.2.0","category":"ui",
+              "download_url":"https://github.com/example/mods/releases/download/v1.2.0/mod-hd-ui.zip",
+              "sha256":"{}","size_bytes":1024,"min_engine_version":"1.0.0",
+              "dependencies":["base-pack"],"default_enabled":true,"has_native_payload":false}},
+            {{"id":"audio-pack","name":"Audio Pack","version":"2.0.0","category":"audio",
+              "download_url":"https://github.com/example/mods/releases/download/v2.0.0/mod-audio-pack.zip",
+              "sha256":"{}","size_bytes":2048}}
+        ]}})json",
+        kShaAbcUpper, kShaEmpty);
+    const auto catalog = ParseModCatalogJson(catalog_json);
+    REQUIRE((catalog && catalog->size() == 2u));
+    CHECK(((*catalog)[0].id == "hd-ui" && (*catalog)[0].sha256 == kShaAbc && (*catalog)[0].default_enabled &&
+           (*catalog)[0].dependencies.size() == 1u && (*catalog)[0].dependencies[0] == "base-pack"));
+
+    const std::array<InstalledModInfo, 2u> installed{{
+        {.id = "hd-ui", .version = "1.1.0", .sha256 = Str{kShaOther}, .enabled = true},
+        {.id = "audio-pack", .version = "2.0.0", .sha256 = Str{kShaEmpty}, .enabled = true},
+    }};
+    const ModStoreSummary all_summary = ComputeModStoreSummary(installed, *catalog);
+    CHECK((all_summary.installed_count == 2u && all_summary.update_available_count == 1u &&
+           all_summary.updatable_ids.size() == 1u && all_summary.updatable_ids[0] == "hd-ui"));
+    const ModStoreSummary audio_summary = ComputeModStoreSummary(installed, *catalog, "audio");
+    CHECK((audio_summary.installed_count == 1u && audio_summary.update_available_count == 0u &&
+           audio_summary.updatable_ids.empty()));
+
+    // Enforce 256 MiB size cap and 512-entry catalog cap.
+    const Str oversized_json = std::format(
+        R"json({{"mods":[{{"id":"huge","version":"1.0.0","download_url":"https://github.com/a/b.zip","sha256":"{}","size_bytes":{}}}]}})json",
+        kShaAbc, kModStoreMaxDownloadBytes + 1u);
+    CHECK_FALSE(ParseModCatalogJson(oversized_json).has_value());
+
+    const Str bad_id_json = std::format(
+        R"json({{"mods":[{{"id":"../escape","version":"1.0.0","download_url":"https://github.com/a/b.zip","sha256":"{}","size_bytes":64}}]}})json",
+        kShaAbc);
+    CHECK_FALSE(ParseModCatalogJson(bad_id_json).has_value());
+
+    Str too_many = R"({"mods":[)";
+    for (usize i = 0u; i <= kModStoreMaxCatalogEntries; ++i) {
+        if (i > 0u) too_many += ',';
+        too_many += std::format(
+            R"({{"id":"pack-{}","version":"1.0.0","download_url":"https://github.com/a/p.zip","sha256":"{}","size_bytes":16}})",
+            i, kShaAbc);
+    }
+    too_many += "]}";
+    CHECK_FALSE(ParseModCatalogJson(too_many).has_value());
+}
+
+TEST_CASE("updater: InstallVerifiedMod verification, rollback, stale generation, and atomic replace") {
+    const ScopedTempDir tmp{"mod-store"};
+    const std::filesystem::path mods_dir = tmp.path / "mods";
+    const std::filesystem::path existing_zip = mods_dir / "mod-hd-ui.zip";
+    const std::filesystem::path legacy_pk4 = mods_dir / "mod-hd-ui.pk4";
+    const std::filesystem::path storage_file = mods_dir / "mod-storage" / "hd-ui" / "save.dat";
+    const std::filesystem::path temp_zip = mods_dir / "mod-hd-ui.zip.tmp";
+
+    WriteBinaryFile(existing_zip, "OLD_ZIP_CONTENT");
+    WriteBinaryFile(legacy_pk4, "LEGACY_PK4_CONTENT");
+    WriteBinaryFile(storage_file, "PLAYER_MOD_DATA");
+
+    const Str valid_zip = BuildTestModZip("pack.toml", "id = \"hd-ui\"\nversion = \"1.2.0\"\n");
+    const Str valid_sha = core::Sha256Hex(AsBytes(valid_zip));
+
+    ModCatalogEntry entry{};
+    entry.id = "hd-ui";
+    entry.name = "HD UI";
+    entry.version = "1.2.0";
+    entry.download_url = "https://github.com/example/mods/releases/download/v1.2.0/mod-hd-ui.zip";
+    entry.sha256 = valid_sha;
+    entry.size_bytes = static_cast<core::u64>(valid_zip.size());
+
+    auto make_ok_fetch = [](Str body) -> UpdateFetchFn {
+        return [payload = std::move(body)](StrView, usize) -> UpdateFetchResponse {
+            UpdateFetchResponse r{};
+            r.ok = true;
+            r.status_code = kHttpStatusOk;
+            r.body = payload;
+            return r;
+        };
+    };
+
+    // Native payload and stale generation are rejected before fetching.
+    bool fetch_called = false;
+    const UpdateFetchFn trap_fetch = [&](StrView, usize) -> UpdateFetchResponse {
+        fetch_called = true;
+        return {};
+    };
+    auto native_entry = entry;
+    native_entry.has_native_payload = true;
+    CHECK_FALSE(InstallVerifiedMod(native_entry, mods_dir.string(), trap_fetch, 1u, 1u).has_value());
+    CHECK_FALSE(InstallVerifiedMod(entry, mods_dir.string(), trap_fetch, 1u, 2u).has_value());
+    CHECK_FALSE(fetch_called);
+
+    // Offline fetch error preserves existing files.
+    const UpdateFetchFn offline_fetch = [](StrView, usize) -> UpdateFetchResponse {
+        UpdateFetchResponse r{};
+        r.ok = false;
+        r.error = "offline";
+        return r;
+    };
+    CHECK_FALSE(InstallVerifiedMod(entry, mods_dir.string(), offline_fetch, 2u, 2u).has_value());
+
+    // Size mismatch and SHA-256 mismatch roll back without touching existing files.
+    constexpr core::u8 kXorFlipMask = 0xFFu;
+    CHECK_FALSE(InstallVerifiedMod(entry, mods_dir.string(), make_ok_fetch("short"), 2u, 2u).has_value());
+    Str corrupted_zip = valid_zip;
+    corrupted_zip.back() = static_cast<core::c8>(static_cast<core::u8>(corrupted_zip.back()) ^ kXorFlipMask);
+    CHECK_FALSE(InstallVerifiedMod(entry, mods_dir.string(), make_ok_fetch(corrupted_zip), 2u, 2u).has_value());
+
+    // Manifest ID mismatch is rejected even if size and SHA-256 match the downloaded archive.
+    const Str wrong_id_zip = BuildTestModZip("pack.toml", "id = \"other-mod\"\nversion = \"1.2.0\"\n");
+    auto wrong_id_entry = entry;
+    wrong_id_entry.sha256 = core::Sha256Hex(AsBytes(wrong_id_zip));
+    wrong_id_entry.size_bytes = static_cast<core::u64>(wrong_id_zip.size());
+    CHECK_FALSE(InstallVerifiedMod(wrong_id_entry, mods_dir.string(), make_ok_fetch(wrong_id_zip), 2u, 2u).has_value());
+
+    CHECK(ReadBinaryFile(existing_zip) == "OLD_ZIP_CONTENT");
+    CHECK(ReadBinaryFile(legacy_pk4) == "LEGACY_PK4_CONTENT");
+    CHECK(ReadBinaryFile(storage_file) == "PLAYER_MOD_DATA");
+    CHECK_FALSE(std::filesystem::exists(temp_zip));
+
+    // Verified install atomically replaces .zip, preserves mod-storage/<id>, and removes legacy .pk4 after commit.
+    const auto outcome = InstallVerifiedMod(entry, mods_dir.string(), make_ok_fetch(valid_zip), 3u, 3u);
+    REQUIRE(outcome.has_value());
+    CHECK((outcome->id == "hd-ui" && outcome->sha256 == valid_sha && outcome->removed_legacy_pk4));
+    CHECK(ReadBinaryFile(existing_zip) == valid_zip);
+    CHECK(ReadBinaryFile(storage_file) == "PLAYER_MOD_DATA");
+    CHECK_FALSE(std::filesystem::exists(legacy_pk4));
+    CHECK_FALSE(std::filesystem::exists(temp_zip));
+
+    // mod.toml manifest fallback also succeeds.
+    const Str mod_toml_zip = BuildTestModZip("mod.toml", "id = \"alt-pack\"\nversion = \"1.0.0\"\n");
+    ModCatalogEntry alt_entry{};
+    alt_entry.id = "alt-pack";
+    alt_entry.version = "1.0.0";
+    alt_entry.download_url = "https://github.com/example/mods/releases/download/v1.0.0/mod-alt-pack.zip";
+    alt_entry.sha256 = core::Sha256Hex(AsBytes(mod_toml_zip));
+    alt_entry.size_bytes = static_cast<core::u64>(mod_toml_zip.size());
+    const auto alt_outcome = InstallVerifiedMod(alt_entry, mods_dir.string(), make_ok_fetch(mod_toml_zip), 4u, 4u);
+    REQUIRE(alt_outcome.has_value());
+    CHECK_FALSE(alt_outcome->removed_legacy_pk4);
+    CHECK(ReadBinaryFile(mods_dir / "mod-alt-pack.zip") == mod_toml_zip);
 }
 
 } // namespace
