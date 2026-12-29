@@ -6,12 +6,6 @@ import shader_noise;
 #define LIGHT_AO_VIS_MRT 1
 #endif
 
-struct FragmentInput
-{
-    [[vk::location(0)]] float2 vUv : LOCATION0;
-    float4 fragCoord : SV_Position;
-};
-
 [[vk::binding(0, 2)]] Sampler2D scene;
 [[vk::binding(1, 2)]] Sampler2D mask;
 [[vk::binding(2, 2)]] Sampler2D radiance;

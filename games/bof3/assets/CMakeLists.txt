@@ -6,6 +6,7 @@ add_library(bof3_codecs STATIC
 	codecs/adpcm.cpp
 	codecs/mdec.cpp
 	codecs/mdec_idct.cpp
+	codecs/mdec_vlc.cpp
 	codecs/mdec_ycbcr.cpp
 	codecs/str.cpp
 	codecs/xa.cpp
@@ -51,11 +52,9 @@ target_sources(bof3_schema PUBLIC
 		schema/cooked_content.hpp
 		schema/field_story.hpp
 		schema/map_geometry.hpp
+		schema/serde.hpp
 		schema/ui_art.hpp
 		schema/world_map_content.hpp
-		schema/types.hpp
-		schema/terrain.hpp
-		schema/walk_cells.hpp
 )
 target_link_libraries(bof3_schema
 	PUBLIC
@@ -77,15 +76,12 @@ add_library(bof3_formats STATIC
 	formats/vab.cpp
 	formats/xa.cpp
 	formats/animation.cpp
-	formats/font.cpp
 	formats/packed_sprite.cpp
 	formats/sprite.cpp
 	formats/texture.cpp
-	formats/localization_registry.cpp
 	formats/area.cpp
 	formats/cells.cpp
 	formats/memcard.cpp
-	formats/memcard_saves.cpp
 	formats/registry.cpp
 	formats/script.cpp
 	formats/abilities.cpp
@@ -99,7 +95,7 @@ add_library(bof3_formats STATIC
 )
 add_library(bof3::formats ALIAS bof3_formats)
 target_compile_features(bof3_formats PUBLIC cxx_std_23)
-target_link_libraries(bof3_formats PUBLIC engine::scalars engine::primitives content::localization)
+target_link_libraries(bof3_formats PUBLIC engine::scalars engine::primitives PRIVATE content::localization)
 target_compile_options(bof3_formats PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
 target_sources(bof3_formats PUBLIC
 	FILE_SET HEADERS
@@ -114,8 +110,6 @@ target_sources(bof3_formats PUBLIC
 		formats/cues.hpp
 		formats/emi.hpp
 		formats/encounters.hpp
-		formats/font.hpp
-		formats/localization_registry.hpp
 		formats/memcard.hpp
 		formats/messages.hpp
 		formats/module.hpp
@@ -133,23 +127,6 @@ target_sources(bof3_formats PUBLIC
 		formats/xa.hpp
 )
 
-if(TARGET engine::io)
-	add_library(bof3_formats_mounted STATIC
-		formats/mounted.cpp
-		formats/memcard_save_bridge.cpp
-	)
-	add_library(bof3::formats_mounted ALIAS bof3_formats_mounted)
-	target_sources(bof3_formats_mounted PUBLIC
-		FILE_SET HEADERS
-		BASE_DIRS "${_games_root}"
-		FILES
-			formats/mounted.hpp
-			formats/memcard_save_bridge.hpp
-	)
-	target_link_libraries(bof3_formats_mounted PUBLIC bof3::formats engine::io)
-	target_compile_options(bof3_formats_mounted PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
-endif()
-
 # --- import (VFS disc/folder -> .zip & native C++ JSON/TOML/PNG/WAV importers) ---
 add_library(bof3_emi STATIC
 	import/virtual_emi.cpp
@@ -164,9 +141,9 @@ target_sources(bof3_emi PUBLIC FILE_SET HEADERS BASE_DIRS "${_games_root}" FILES
 target_link_libraries(bof3_emi PUBLIC engine::io bof3::formats PRIVATE bof3::gameplay engine::warnings)
 
 add_library(bof3_importer SHARED
-	import/importer_abi.cpp
+	import/importer_chunk_abi.cpp
+	import/importer_media_abi.cpp
 	import/mount_provider_abi.cpp
-	import/retail_adapter.cpp
 	import/disc_source.cpp
 	import/disc_source_index.cpp
 	import/disc_location.cpp
@@ -184,6 +161,7 @@ add_library(bof3_importer SHARED
 	import/map_geometry.cpp
 	import/field_music.cpp
 	import/field_actors.cpp
+	import/field_scripts_routes.cpp
 	import/field_portals.cpp
 	import/field_area_models.cpp
 	import/enemy_sprites.cpp
@@ -203,7 +181,6 @@ add_library(bof3_importer SHARED
 	import/retail_tables.cpp
 	import/retail_equipment_modifiers.cpp
 	import/retail_enemies.cpp
-	import/ps1_mc_block.cpp
 )
 add_library(bof3::importer ALIAS bof3_importer)
 set_target_properties(bof3_importer PROPERTIES PREFIX "" OUTPUT_NAME bof3_importer)
@@ -250,7 +227,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	add_executable(bof3_formats_tests tests/formats_test.cpp)
 	target_include_directories(bof3_formats_tests PRIVATE tests)
 	target_compile_definitions(bof3_formats_tests PRIVATE OPENBOF_GOLDEN_DIR_ENV="BOF3_GOLDEN_DIR")
-	target_link_libraries(bof3_formats_tests PRIVATE bof3::formats bof3::formats_mounted content::localization engine::platform engine::test_main)
+	target_link_libraries(bof3_formats_tests PRIVATE bof3::formats content::localization engine::io engine::platform engine::test_main)
 	add_test(NAME bof3_formats_tests COMMAND bof3_formats_tests)
 	set_tests_properties(bof3_formats_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
@@ -264,6 +241,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 		bof3::gameplay
 		bof3::importer
 		bof3::schema
+		content::localization
 		sdk::client
 		bof3::formats
 		engine::test_main

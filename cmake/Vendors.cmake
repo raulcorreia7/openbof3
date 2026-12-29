@@ -287,63 +287,6 @@ if(NOT TARGET cgltf::cgltf)
 endif()
 
 # ---------------------------------------------------------------------------
-# md4c 0.6.0 (MIT, offline-first pinned)
-# ---------------------------------------------------------------------------
-set(ENGINE_MD4C_SOURCE_DIR "" CACHE PATH "Offline local override for md4c source tree")
-option(ENGINE_PREFER_SYSTEM_MD4C "Prefer ABI-compatible installed system md4c for public <md4c.h> consumers" OFF)
-
-if(NOT TARGET md4c::md4c)
-	if(ENGINE_MD4C_SOURCE_DIR)
-		set(_md4c_root "${ENGINE_MD4C_SOURCE_DIR}")
-	else()
-		set(_md4c_root "${_vendors_tp}/md4c")
-	endif()
-	if(NOT EXISTS "${_md4c_root}/md4c.c" OR NOT EXISTS "${_md4c_root}/entity.c")
-		message(FATAL_ERROR "md4c sources not found under '${_md4c_root}' (offline-first build; no network fetch)")
-	endif()
-	add_library(md4c_parser STATIC
-		"${_md4c_root}/md4c.c"
-		"${_md4c_root}/entity.c"
-	)
-	add_library(md4c::md4c ALIAS md4c_parser)
-	set_target_properties(md4c_parser PROPERTIES
-		C_STANDARD 11
-		C_STANDARD_REQUIRED ON
-		POSITION_INDEPENDENT_CODE ON
-	)
-	target_include_directories(md4c_parser SYSTEM PUBLIC $<BUILD_INTERFACE:${_md4c_root}>)
-	target_compile_options(md4c_parser PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/W0,-w>)
-endif()
-
-if(NOT TARGET md4c::client)
-	add_library(md4c_client INTERFACE)
-	add_library(md4c::client ALIAS md4c_client)
-
-	set(_md4c_use_system OFF)
-	if(ENGINE_PREFER_SYSTEM_MD4C)
-		find_package(PkgConfig QUIET)
-		if(PkgConfig_FOUND)
-			pkg_check_modules(ENGINE_MD4C QUIET IMPORTED_TARGET md4c)
-			if(TARGET PkgConfig::ENGINE_MD4C)
-				# Vendored md4c is 0.6.0 (includes MD_SPAN_INS); require >= 0.6.0 if preferring system md4c.
-				if(NOT TARGET md4c_parser OR ENGINE_MD4C_VERSION VERSION_GREATER_EQUAL "0.6.0")
-					target_link_libraries(md4c_client INTERFACE PkgConfig::ENGINE_MD4C)
-					set(_md4c_use_system ON)
-				else()
-					message(VERBOSE "md4c: skipping system md4c ${ENGINE_MD4C_VERSION} to preserve 0.6.x enum ABI with md4c_parser")
-				endif()
-			endif()
-		endif()
-		if(NOT _md4c_use_system AND NOT TARGET md4c_parser)
-			find_package(md4c CONFIG QUIET)
-		endif()
-	endif()
-	if(NOT _md4c_use_system)
-		target_link_libraries(md4c_client INTERFACE md4c::md4c)
-	endif()
-endif()
-
-# ---------------------------------------------------------------------------
 # Box3D (MIT, Erin Catto)
 # ---------------------------------------------------------------------------
 option(ENABLE_BOX3D "Enable Box3D C17 3D physics backend" ON)
@@ -463,11 +406,4 @@ if(BUILD_TESTING)
 		target_include_directories(engine_test_main INTERFACE "${CMAKE_CURRENT_LIST_DIR}/../tests")
 		target_link_libraries(engine_test_main PUBLIC doctest::doctest)
 	endif()
-
-	function(add_doctest_source target name source)
-		target_sources(${target} PRIVATE "${source}")
-		cmake_path(GET source FILENAME filename)
-		add_test(NAME ${name} COMMAND ${target} "--source-file=*/${filename},*\\${filename}")
-		set_tests_properties(${name} PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
-	endfunction()
 endif()

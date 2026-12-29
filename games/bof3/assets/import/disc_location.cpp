@@ -1,13 +1,10 @@
 #include "disc_location.hpp"
 
-#include <engine/core/bytes.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/platform/fs/files.hpp>
+#include <engine/platform/iso/mount.hpp>
 
-#include <algorithm>
-#include <array>
-#include <cstring>
 #include <vector>
 
 namespace bof3::assets::import::disc {
@@ -20,117 +17,29 @@ Str Lowercase(StrView text) {
 }
 
 namespace {
-[[nodiscard]] Opt<Str> ParseCueFileLine(StrView line) {
-    constexpr StrView kFileKeyword = "file";
-    const StrView trimmed = core::TrimAscii(line);
-    if (trimmed.size() < kFileKeyword.size() + 1u ||
-        !core::EqualsIgnoreCaseAscii(trimmed.substr(0u, kFileKeyword.size()), kFileKeyword) ||
-        !core::IsAsciiSpace(trimmed[kFileKeyword.size()])) {
-        return std::nullopt;
-    }
-    const StrView rest = core::TrimAscii(trimmed.substr(kFileKeyword.size()));
-    if (rest.empty()) return std::nullopt;
-    if (rest.front() == '"') {
-        const usize q2 = rest.find('"', 1u);
-        return (q2 != StrView::npos && q2 > 1u) ? Opt<Str>{Str(rest.substr(1u, q2 - 1u))} : std::nullopt;
-    }
-    usize end = 0u;
-    while (end < rest.size() && !core::IsAsciiSpace(rest[end])) ++end;
-    return end > 0u ? Opt<Str>{Str(rest.substr(0u, end))} : std::nullopt;
-}
-
-[[nodiscard]] Opt<Str> ParseCueFirstTrack(const io::ByteSource& source) {
-    constexpr u64 kMaxCueFileBytes = 64u * 1024u;
-    const u64 size = source.size();
-    if (size == 0u || size > kMaxCueFileBytes) return std::nullopt;
-    Str text(static_cast<usize>(size), '\0');
-    if (!io::ReadExact(source, 0u, std::as_writable_bytes(std::span{text})).has_value()) {
-        return std::nullopt;
-    }
-    if (text.find('\0') != Str::npos) return std::nullopt;
-
-    StrView remaining = text;
-    while (!remaining.empty()) {
-        const usize nl = remaining.find('\n');
-        const StrView line = nl == StrView::npos ? remaining : remaining.substr(0u, nl);
-        if (auto track = ParseCueFileLine(line)) return track;
-        if (nl == StrView::npos) break;
-        remaining.remove_prefix(nl + 1u);
-    }
-    return std::nullopt;
-}
-
-Opt<fs::path> FindChild(const fs::path& folder, const fs::path& name) {
-    std::error_code ec;
-    auto direct = folder / name;
-    if (fs::exists(direct, ec)) return direct;
-    const auto wanted = Lowercase(PathToUtf8(name));
-    Opt<fs::path> match;
-    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
-        if (Lowercase(PathToUtf8(it->path().filename())) != wanted) continue;
-        if (match) return {};
-        match = it->path();
-    }
-    return ec ? std::nullopt : match;
-}
-
-Opt<fs::path> ResolveTrack(const fs::path& cue, Str name) {
-    std::ranges::replace(name, '\\', '/');
-    const auto relative = PathFromUtf8(name);
-    if (relative.empty()) return {};
-    const auto root = cue.has_parent_path() ? cue.parent_path() : fs::path(".");
-    std::error_code ec;
-    if (auto exact = root / relative; fs::is_regular_file(exact, ec)) return exact;
-    auto current = root;
-    for (const auto& part : relative) {
-        const auto next = FindChild(current, part);
-        if (!next) return FindChild(root, relative.filename());
-        current = *next;
-    }
-    if (!fs::is_regular_file(current, ec)) return {};
-    return current;
-}
 
 Expected<Image, Str> OpenImage(fs::path path) {
-    using core::ReadLe;
     const auto ext = Lowercase(PathToUtf8(path.extension()));
     if (ext == ".chd")
         return std::unexpected("extract CHD first with make extract DISC=<image.chd> and open build/disc/usa");
+    if (ext == ".cue") {
+        auto track = platform::ResolveCueTrackPath(path);
+        if (!track) {
+            if (track.error() == io::VfsError::Corrupt) {
+                return std::unexpected("no Track 1 FILE entry in " + PathToUtf8(path));
+            }
+            return std::unexpected("cannot find Track 1 for " + PathToUtf8(path));
+        }
+        path = std::move(*track);
+    }
     auto file = platform::OpenFileSource(path);
     if (!file) return std::unexpected("cannot open disc file: " + PathToUtf8(path));
-    if (auto name = ParseCueFirstTrack(**file)) {
-        auto track = ResolveTrack(path, std::move(*name));
-        if (!track) return std::unexpected("cannot find Track 1 for " + PathToUtf8(path));
-        path = std::move(*track);
-        file = platform::OpenFileSource(path);
-        if (!file) return std::unexpected("cannot open disc track: " + PathToUtf8(path));
-    } else if (ext == ".cue")
-        return std::unexpected("no Track 1 FILE entry in " + PathToUtf8(path));
 
-    constexpr u64 kPvdSector = 16;
-    constexpr usize kPvdIdOffset = 1;
-    constexpr usize kPvdIdLen = 5;
-    constexpr usize kPvdVersionOffset = 6;
-    constexpr usize kRoot = 156;
-    constexpr usize kRootExtentOffset = 2;
-    constexpr usize kRootSizeOffset = 10;
-    constexpr SectorLayout kLayouts[] = {{kRawSectorStride, kRawXaDataOffset},
-                                         {kMode2SectorStride, kMode2XaDataOffset},
-                                         {static_cast<u32>(kSectorBytes), 0},
-                                         {kRawSectorStride, kRawIsoDataOffset}};
-    std::array<byte, kSectorBytes> sector{};
-    const auto size = (*file)->size();
-    for (const auto layout : kLayouts) {
-        if (size % layout.stride != 0 || size / layout.stride <= kPvdSector) continue;
-        if (!io::ReadExact(**file, layout.Offset(kPvdSector), sector)) continue;
-        if (sector[0] != byte{1} || std::memcmp(sector.data() + kPvdIdOffset, "CD001", kPvdIdLen) != 0 ||
-            sector[kPvdVersionOffset] != byte{1})
-            continue;
-        return Image{std::move(path), std::move(*file), layout,
-                     *ReadLe<u32>(ByteSpan(sector), kRoot + kRootExtentOffset),
-                     *ReadLe<u32>(ByteSpan(sector), kRoot + kRootSizeOffset)};
+    const auto layout = platform::DetectIsoLayout(**file);
+    if (!layout) {
+        return std::unexpected("invalid or unsupported disc image (expected ISO-9660 PVD): " + PathToUtf8(path));
     }
-    return std::unexpected("invalid or unsupported disc image (expected ISO-9660 PVD): " + PathToUtf8(path));
+    return Image{std::move(path), std::move(*file), SectorLayout{layout->stride, layout->data_offset}};
 }
 
 struct Folder {
@@ -207,6 +116,7 @@ Expected<Location, Str> LocateFolder(fs::path path, StrView boot) {
     const bool loose = info.config || info.executable || info.bin || info.logo;
     return Location{std::move(path), std::move(*image), loose ? Tree::Partial : Tree::None};
 }
+
 } // namespace
 
 Expected<Location, Str> Locate(StrView path, StrView boot_exe) {

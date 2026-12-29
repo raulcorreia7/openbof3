@@ -1,0 +1,549 @@
+#include "luau_internal.hpp"
+#include "luau_values.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace sim {
+
+namespace internal {
+
+bool ClassifyLuaTable(lua_State* l, int abs_idx, bool empty_is_array, bool check_null_keys, cstr context,
+                      bool& is_array, int& array_len, Str& err_out) {
+    array_len = lua_objlen(l, abs_idx);
+    int int_keys = 0;
+    int str_keys = 0;
+    lua_pushnil(l);
+    while (lua_next(l, abs_idx) != 0) {
+        const int kt = lua_type(l, -2);
+        if (kt == LUA_TNUMBER) {
+            const f64 key = lua_tonumber(l, -2);
+            if (!std::isfinite(key) || key < 1.0 || key > static_cast<f64>(array_len) || std::trunc(key) != key) {
+                lua_pop(l, 2);
+                err_out = Str(context) + " array must use dense 1-based integer keys";
+                return false;
+            }
+            ++int_keys;
+        } else if (kt == LUA_TSTRING) {
+            if (check_null_keys) {
+                usize len = 0;
+                const char* raw = lua_tolstring(l, -2, &len);
+                if (std::memchr(raw, 0, len) != nullptr) {
+                    lua_pop(l, 2);
+                    err_out = "Prototype text contains a null character";
+                    return false;
+                }
+            }
+            ++str_keys;
+        } else {
+            lua_pop(l, 2);
+            err_out = Str(context) + " table keys must be strings or dense array indices";
+            return false;
+        }
+        lua_pop(l, 1);
+    }
+    if (int_keys > 0 && str_keys > 0) {
+        err_out = Str(context) + " table cannot mix array indices and string keys";
+        return false;
+    }
+    if (int_keys > 0 && int_keys != array_len) {
+        err_out = Str(context) + " array must be dense";
+        return false;
+    }
+    is_array = empty_is_array ? (str_keys == 0) : (int_keys > 0 && str_keys == 0);
+    return true;
+}
+
+} // namespace internal
+
+namespace {
+
+constexpr u32 kMaxPrototypeNestingDepth = 16u;
+constexpr int kLuaPushNodeStackHeadroom = 4;
+constexpr int kLuaTableRawSetIdx = -3;
+
+StrView PrototypeText(lua_State* state, int index) {
+    luaL_checktype(state, index, LUA_TSTRING);
+    usize size{};
+    const auto* text = lua_tolstring(state, index, &size);
+    if (std::memchr(text, 0, size)) luaL_error(state, "Prototype text contains a null character");
+    return {text, size};
+}
+
+[[nodiscard]] bool TryReadProtoText(lua_State* state, int index, StrView& out, Str& err_out) {
+    if (lua_type(state, index) != LUA_TSTRING) {
+        err_out = "Expected string in prototype table";
+        return false;
+    }
+    usize size{};
+    const auto* text = lua_tolstring(state, index, &size);
+    if (std::memchr(text, 0, size) != nullptr) {
+        err_out = "Prototype text contains a null character";
+        return false;
+    }
+    out = StrView{text, size};
+    return true;
+}
+
+[[nodiscard]] bool ReadNestedValue(lua_State* l, int idx, PrototypeTree& tree, u32 depth, u32& out_node, Str& err_out);
+
+[[nodiscard]] bool ReadNestedArray(lua_State* l, int abs_idx, int array_len, PrototypeTree& tree, u32 depth,
+                                   u32& out_node, Str& err_out) {
+    std::vector<u32> items;
+    items.reserve(static_cast<usize>(array_len));
+    for (int i = 1; i <= array_len; ++i) {
+        lua_rawgeti(l, abs_idx, i);
+        u32 child = 0u;
+        const bool ok = ReadNestedValue(l, lua_gettop(l), tree, depth + 1u, child, err_out);
+        lua_pop(l, 1);
+        if (!ok) return false;
+        items.push_back(child);
+    }
+    PrototypeNode node{.kind = PrototypeNodeKind::Array,
+                       .child_offset = static_cast<u32>(tree.array_items.size()),
+                       .child_count = static_cast<u32>(items.size())};
+    tree.array_items.insert(tree.array_items.end(), items.begin(), items.end());
+    out_node = static_cast<u32>(tree.nodes.size());
+    tree.nodes.push_back(node);
+    return true;
+}
+
+[[nodiscard]] bool ReadNestedMap(lua_State* l, int abs_idx, PrototypeTree& tree, u32 depth, u32& out_node,
+                                 Str& err_out) {
+    std::vector<PrototypeTableEntry> entries;
+    lua_pushnil(l);
+    while (lua_next(l, abs_idx) != 0) {
+        StrView key{};
+        if (!TryReadProtoText(l, -2, key, err_out)) {
+            lua_pop(l, 2);
+            return false;
+        }
+        u32 key_off = 0u;
+        u32 key_len = 0u;
+        tree.AppendString(key, key_off, key_len);
+        u32 child = 0u;
+        const bool ok = ReadNestedValue(l, lua_gettop(l), tree, depth + 1u, child, err_out);
+        lua_pop(l, 1);
+        if (!ok) {
+            lua_pop(l, 1);
+            return false;
+        }
+        entries.push_back(PrototypeTableEntry{.key_offset = key_off, .key_length = key_len, .value_node = child});
+    }
+    std::ranges::sort(entries, [&](const PrototypeTableEntry& a, const PrototypeTableEntry& b) noexcept {
+        return tree.EntryKey(a) < tree.EntryKey(b);
+    });
+    PrototypeNode node{.kind = PrototypeNodeKind::Table,
+                       .child_offset = static_cast<u32>(tree.table_entries.size()),
+                       .child_count = static_cast<u32>(entries.size())};
+    tree.table_entries.insert(tree.table_entries.end(), entries.begin(), entries.end());
+    out_node = static_cast<u32>(tree.nodes.size());
+    tree.nodes.push_back(node);
+    return true;
+}
+
+[[nodiscard]] bool ReadNestedValue(lua_State* l, int idx, PrototypeTree& tree, u32 depth, u32& out_node, Str& err_out) {
+    if (depth > kMaxPrototypeNestingDepth) {
+        err_out = "Prototype nested table exceeds maximum depth";
+        return false;
+    }
+    const int abs_idx = idx < 0 ? (lua_gettop(l) + idx + 1) : idx;
+    const int vtype = lua_type(l, abs_idx);
+    if (vtype == LUA_TNUMBER) {
+        const f64 n = lua_tonumber(l, abs_idx);
+        if (!std::isfinite(n)) {
+            err_out = "Prototype number must be finite";
+            return false;
+        }
+        out_node = static_cast<u32>(tree.nodes.size());
+        tree.nodes.push_back(PrototypeNode{.kind = PrototypeNodeKind::Number, .number_value = n});
+        return true;
+    }
+    if (vtype == LUA_TBOOLEAN) {
+        out_node = static_cast<u32>(tree.nodes.size());
+        tree.nodes.push_back(
+            PrototypeNode{.kind = PrototypeNodeKind::Bool, .bool_value = lua_toboolean(l, abs_idx) != 0});
+        return true;
+    }
+    if (vtype == LUA_TSTRING) {
+        StrView text{};
+        if (!TryReadProtoText(l, abs_idx, text, err_out)) return false;
+        PrototypeNode node{.kind = PrototypeNodeKind::String};
+        tree.AppendString(text, node.str_offset, node.str_length);
+        out_node = static_cast<u32>(tree.nodes.size());
+        tree.nodes.push_back(node);
+        return true;
+    }
+    if (vtype == LUA_TTABLE) {
+        bool is_array = false;
+        int array_len = 0;
+        if (!internal::ClassifyLuaTable(l, abs_idx, true, true, "Nested prototype", is_array, array_len, err_out)) {
+            return false;
+        }
+        return is_array ? ReadNestedArray(l, abs_idx, array_len, tree, depth, out_node, err_out)
+                        : ReadNestedMap(l, abs_idx, tree, depth, out_node, err_out);
+    }
+    err_out = "Nested prototype values must be numbers, strings, booleans, or tables";
+    return false;
+}
+
+[[nodiscard]] bool ReadProtoTable(lua_State* l, int idx, PrototypeRecord& rec, bool patch, bool allow_name_as_id,
+                                  Str& err_out) {
+    rec = {};
+    const int abs_idx = idx < 0 ? (lua_gettop(l) + idx + 1) : idx;
+    lua_pushnil(l);
+    while (lua_next(l, abs_idx) != 0) {
+        StrView key{};
+        if (!TryReadProtoText(l, -2, key, err_out)) {
+            lua_pop(l, 2);
+            return false;
+        }
+        if (patch && (key == "type" || key == "id")) {
+            lua_pop(l, 2);
+            err_out = "A patch cannot change its prototype identity";
+            return false;
+        }
+        const int vtype = lua_type(l, -1);
+        if (key == "type" || key == "id") {
+            StrView id_text{};
+            if (!TryReadProtoText(l, -1, id_text, err_out)) {
+                lua_pop(l, 2);
+                return false;
+            }
+            (key == "type" ? rec.category : rec.id) = Str(id_text);
+        } else if (vtype == LUA_TNUMBER) {
+            const f64 n = lua_tonumber(l, -1);
+            if (!std::isfinite(n)) {
+                lua_pop(l, 2);
+                err_out = "Prototype number must be finite";
+                return false;
+            }
+            rec.numbers[Str(key)] = n;
+        } else if (vtype == LUA_TSTRING) {
+            StrView val_text{};
+            if (!TryReadProtoText(l, -1, val_text, err_out)) {
+                lua_pop(l, 2);
+                return false;
+            }
+            rec.strings[Str(key)] = Str(val_text);
+        } else if (vtype == LUA_TBOOLEAN) {
+            rec.flags[Str(key)] = lua_toboolean(l, -1) != 0;
+        } else if (vtype == LUA_TTABLE) {
+            u32 root_idx = 0u;
+            if (!ReadNestedValue(l, lua_gettop(l), rec.tree, 1u, root_idx, err_out)) {
+                lua_pop(l, 2);
+                return false;
+            }
+            rec.nested.insert_or_assign(Str(key), root_idx);
+        } else {
+            err_out = Str("Expected number, text, boolean, or table for prototype field '") + Str(key) + "'";
+            lua_pop(l, 2);
+            return false;
+        }
+        lua_pop(l, 1);
+    }
+    if (allow_name_as_id && rec.id.empty()) {
+        if (const auto it = rec.strings.find("name"); it != rec.strings.end()) rec.id = it->second;
+    }
+    return true;
+}
+
+void PushNestedNode(lua_State* l, const PrototypeTree& tree, u32 node_idx) {
+    const PrototypeNode* node = tree.NodeAt(node_idx);
+    if (node == nullptr) {
+        lua_pushnil(l);
+        return;
+    }
+    lua_checkstack(l, kLuaPushNodeStackHeadroom);
+    switch (node->kind) {
+    case PrototypeNodeKind::Nil:
+        lua_pushnil(l);
+        return;
+    case PrototypeNodeKind::Bool:
+        lua_pushboolean(l, node->bool_value ? 1 : 0);
+        return;
+    case PrototypeNodeKind::Number:
+        lua_pushnumber(l, node->number_value);
+        return;
+    case PrototypeNodeKind::String:
+        PushStrView(l, tree.NodeString(*node));
+        return;
+    case PrototypeNodeKind::Array: {
+        const Span<const u32> items = tree.ArrayItems(*node);
+        lua_createtable(l, static_cast<int>(items.size()), 0);
+        for (usize i = 0u; i < items.size(); ++i) {
+            PushNestedNode(l, tree, items[i]);
+            lua_rawseti(l, -2, static_cast<int>(i + 1u));
+        }
+        return;
+    }
+    case PrototypeNodeKind::Table: {
+        const Span<const PrototypeTableEntry> entries = tree.TableEntries(*node);
+        lua_createtable(l, 0, static_cast<int>(entries.size()));
+        for (const PrototypeTableEntry& entry : entries) {
+            PushStrView(l, tree.EntryKey(entry));
+            PushNestedNode(l, tree, entry.value_node);
+            lua_rawset(l, kLuaTableRawSetIdx);
+        }
+        return;
+    }
+    }
+}
+
+void PushPrototypeRecord(lua_State* l, const PrototypeRecord& rec) {
+    const usize n = 2u + rec.numbers.size() + rec.strings.size() + rec.flags.size() + rec.nested.size();
+    lua_createtable(l, 0, static_cast<int>(n));
+    PushStrView(l, rec.category);
+    lua_setfield(l, -2, "type");
+    PushStrView(l, rec.id);
+    lua_setfield(l, -2, "id");
+    for (const auto& [k, v] : rec.numbers) {
+        lua_pushnumber(l, v);
+        lua_setfield(l, -2, k.c_str());
+    }
+    for (const auto& [k, v] : rec.strings) {
+        PushStrView(l, v);
+        lua_setfield(l, -2, k.c_str());
+    }
+    for (const auto& [k, v] : rec.flags) {
+        lua_pushboolean(l, v ? 1 : 0);
+        lua_setfield(l, -2, k.c_str());
+    }
+    for (const auto& [k, root_idx] : rec.nested) {
+        PushNestedNode(l, rec.tree, root_idx);
+        lua_setfield(l, -2, k.c_str());
+    }
+}
+
+void PushCategoryRawTable(lua_State* l, const PrototypeDb& db, StrView category) {
+    const auto ids = db.Ids(category);
+    lua_createtable(l, 0, static_cast<int>(ids.size()));
+    for (const Str& id : ids) {
+        if (const PrototypeRecord* rec = db.find(category, id)) {
+            PushStrView(l, id);
+            PushPrototypeRecord(l, *rec);
+            lua_rawset(l, kLuaTableRawSetIdx);
+        }
+    }
+}
+
+int DataExtend(lua_State* l) {
+    auto* host = GetHost(l);
+    if (host->pending || host->prototypes.Frozen()) luaL_error(l, "Prototype database is frozen");
+    const int tbl_idx = lua_gettop(l);
+    if (tbl_idx != 1 && tbl_idx != 2) luaL_error(l, "Expected a prototype array");
+    if (tbl_idx == 2) luaL_checktype(l, 1, LUA_TTABLE);
+    luaL_checktype(l, tbl_idx, LUA_TTABLE);
+    const int n = lua_objlen(l, tbl_idx);
+    int rows = 0;
+    lua_pushnil(l);
+    while (lua_next(l, tbl_idx) != 0) {
+        luaL_checktype(l, -2, LUA_TNUMBER);
+        const double key = lua_tonumber(l, -2);
+        if (key < 1 || key > n || std::trunc(key) != key) luaL_error(l, "Expected a dense prototype array");
+        ++rows;
+        lua_pop(l, 1);
+    }
+    if (rows != n) luaL_error(l, "Expected a dense prototype array");
+
+    char err_buf[internal::kLuauErrorBufBytes];
+    bool failed = false;
+    {
+        auto& pending = host->pending_prototypes;
+        pending.clear();
+        Str err_out;
+        for (int i = 1; i <= n; ++i) {
+            lua_rawgeti(l, tbl_idx, i);
+            if (lua_type(l, -1) != LUA_TTABLE) {
+                lua_pop(l, 1);
+                err_out = "Expected table entry in prototype array";
+                failed = true;
+                break;
+            }
+            auto& record = pending.emplace_back();
+            const bool ok =
+                ReadProtoTable(l, lua_gettop(l), record, false, host->stage == LuauStage::Settings, err_out);
+            lua_pop(l, 1);
+            if (!ok) {
+                failed = true;
+                break;
+            }
+            if (record.category.empty() || record.id.empty()) {
+                err_out = "Prototype requires a type and id";
+                failed = true;
+                break;
+            }
+        }
+        if (failed) {
+            pending.clear();
+            const usize copy_len = std::min(err_out.size(), sizeof(err_buf) - 1u);
+            std::copy_n(err_out.data(), copy_len, err_buf);
+            err_buf[copy_len] = '\0';
+        } else {
+            for (auto& record : pending) host->prototypes.Upsert(std::move(record), host->current_mod_id);
+            pending.clear();
+        }
+    }
+    if (failed) internal::RaiseLuauError(l, err_buf);
+    return 0;
+}
+
+int DataPatch(lua_State* l) {
+    auto* host = GetHost(l);
+    if (host->pending || host->prototypes.Frozen()) luaL_error(l, "Prototype database is frozen");
+    const int base = lua_isstring(l, 1) ? 1 : 2;
+    const auto cat = PrototypeText(l, base);
+    const auto id = PrototypeText(l, base + 1);
+    luaL_checktype(l, base + 2, LUA_TTABLE);
+    char err_buf[internal::kLuauErrorBufBytes];
+    bool failed = false;
+    bool patched = false;
+    {
+        host->pending_prototypes.clear();
+        auto& delta = host->pending_prototypes.emplace_back();
+        Str err_out;
+        if (!ReadProtoTable(l, base + 2, delta, true, false, err_out)) {
+            failed = true;
+            host->pending_prototypes.clear();
+            const usize copy_len = std::min(err_out.size(), sizeof(err_buf) - 1u);
+            std::copy_n(err_out.data(), copy_len, err_buf);
+            err_buf[copy_len] = '\0';
+        } else {
+            patched = host->prototypes.Patch(cat, id, delta, host->current_mod_id);
+            host->pending_prototypes.clear();
+        }
+    }
+    if (failed) internal::RaiseLuauError(l, err_buf);
+    lua_pushboolean(l, patched ? 1 : 0);
+    return 1;
+}
+
+int DataRemove(lua_State* l) {
+    auto* host = GetHost(l);
+    if (host->pending || host->prototypes.Frozen()) luaL_error(l, "Prototype database is frozen");
+    const int base = lua_isstring(l, 1) ? 1 : 2;
+    lua_pushboolean(l, host->prototypes.Remove(PrototypeText(l, base), PrototypeText(l, base + 1)) ? 1 : 0);
+    return 1;
+}
+
+int DataCount(lua_State* l) {
+    auto* host = GetHost(l);
+    const int base = lua_isstring(l, 1) ? 1 : 2;
+    const usize count =
+        lua_isstring(l, base) ? host->prototypes.Count(lua_tostring(l, base)) : host->prototypes.TotalCount();
+    lua_pushnumber(l, static_cast<double>(count));
+    return 1;
+}
+
+int DataRawIndex(lua_State* l) {
+    auto* host = GetHost(l);
+    if (lua_type(l, 2) != LUA_TSTRING) {
+        lua_pushnil(l);
+        return 1;
+    }
+    usize len = 0;
+    const StrView cat{lua_tolstring(l, 2, &len), len};
+    if (host->prototypes.Count(cat) == 0u) {
+        lua_pushnil(l);
+        return 1;
+    }
+    PushCategoryRawTable(l, host->prototypes, cat);
+    return 1;
+}
+
+int DataRawIter(lua_State* l) {
+    auto* host = GetHost(l);
+    const auto cats = host->prototypes.Categories();
+    lua_getglobal(l, "next");
+    lua_createtable(l, 0, static_cast<int>(cats.size()));
+    for (const Str& cat : cats) {
+        PushStrView(l, cat);
+        PushCategoryRawTable(l, host->prototypes, cat);
+        lua_rawset(l, kLuaTableRawSetIdx);
+    }
+    constexpr int kIterReturnCount = 3;
+    lua_pushnil(l);
+    return kIterReturnCount;
+}
+
+int DataRawNewIndex(lua_State* l) {
+    luaL_error(l, "data.raw is read-only; use data.extend or data.patch");
+}
+
+int DataNumericId(lua_State* l) {
+    auto* host = GetHost(l);
+    const int base = lua_isstring(l, 1) ? 1 : 2;
+    const Opt<u32> num = host->registry_map.FindNumericId(PrototypeText(l, base), PrototypeText(l, base + 1));
+    if (!num)
+        lua_pushnil(l);
+    else
+        lua_pushnumber(l, static_cast<f64>(*num));
+    return 1;
+}
+
+int DataGet(lua_State* l) {
+    auto* host = GetHost(l);
+    const int base = lua_isstring(l, 1) ? 1 : 2;
+    const PrototypeRecord* rec = host->prototypes.find(PrototypeText(l, base), PrototypeText(l, base + 1));
+    if (!rec)
+        lua_pushnil(l);
+    else
+        PushPrototypeRecord(l, *rec);
+    return 1;
+}
+
+void PushStringList(lua_State* l, Span<const Str> items) {
+    lua_createtable(l, static_cast<int>(items.size()), 0);
+    for (usize i = 0; i < items.size(); ++i) {
+        PushStrView(l, items[i]);
+        lua_rawseti(l, -2, static_cast<int>(i + 1));
+    }
+}
+
+int DataIds(lua_State* l) {
+    auto* host = GetHost(l);
+    const int base = lua_isstring(l, 1) ? 1 : 2;
+    PushStringList(l, host->prototypes.Ids(PrototypeText(l, base)));
+    return 1;
+}
+
+int DataCategories(lua_State* l) {
+    PushStringList(l, GetHost(l)->prototypes.Categories());
+    return 1;
+}
+
+} // namespace
+
+namespace internal {
+
+void RegisterLuauDataBridge(lua_State* l, LuauHost::Impl* host) {
+    PushLibTable(l, host, "data",
+                 {{"extend", &DataExtend},
+                  {"patch", &DataPatch},
+                  {"remove", &DataRemove},
+                  {"count", &DataCount},
+                  {"get", &DataGet},
+                  {"ids", &DataIds},
+                  {"categories", &DataCategories},
+                  {"numeric_id", &DataNumericId}});
+
+    lua_getglobal(l, "data");
+    lua_newtable(l);
+    lua_newtable(l);
+    lua_pushlightuserdata(l, host);
+    lua_pushcclosure(l, &DataRawIndex, "data.raw.__index", 1);
+    lua_setfield(l, -2, "__index");
+    lua_pushlightuserdata(l, host);
+    lua_pushcclosure(l, &DataRawIter, "data.raw.__iter", 1);
+    lua_setfield(l, -2, "__iter");
+    lua_pushcclosure(l, &DataRawNewIndex, "data.raw.__newindex", 0);
+    lua_setfield(l, -2, "__newindex");
+    lua_setmetatable(l, -2);
+    lua_setfield(l, -2, "raw");
+    lua_pop(l, 1);
+}
+
+} // namespace internal
+
+} // namespace sim

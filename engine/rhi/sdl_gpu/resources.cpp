@@ -152,19 +152,13 @@ bool Device::UploadBuffer(BufferHandle h, ByteSpan data) {
             return false;
         }
         const bool cycle_dst = (offset == 0u && chunk_len == data.size());
-        m_impl->pending_uploads.push_back(PendingUpload{false,
-                                                        h,
-                                                        {},
-                                                        src_buf,
-                                                        staging_off,
-                                                        static_cast<u32>(chunk_len),
-                                                        static_cast<u32>(offset),
-                                                        0u,
-                                                        0u,
-                                                        0u,
-                                                        0u,
-                                                        cycle_dst,
-                                                        0u});
+        m_impl->pending_uploads.push_back(PendingUpload{.transfer_buf = src_buf,
+                                                        .buffer = h,
+                                                        .staging_offset = staging_off,
+                                                        .byte_size = static_cast<u32>(chunk_len),
+                                                        .dst_offset = static_cast<u32>(offset),
+                                                        .is_texture = false,
+                                                        .cycle_dst = cycle_dst});
         offset += chunk_len;
     }
     rec->content_hash = hash;
@@ -256,19 +250,15 @@ bool Device::UploadPixels(TextureHandle h, TextureFormat format, ByteSpan bytes)
     rec->content_size = bytes.size();
     rec->has_content = true;
 
-    m_impl->pending_uploads.push_back(PendingUpload{true,
-                                                    {},
-                                                    h,
-                                                    src_buf,
-                                                    off,
-                                                    static_cast<u32>(bytes.size()),
-                                                    0u,
-                                                    0u,
-                                                    0u,
-                                                    rec->desc.width,
-                                                    rec->desc.height,
-                                                    rec->desc.mip_levels == 1u,
-                                                    pixels_per_row});
+    m_impl->pending_uploads.push_back(PendingUpload{.transfer_buf = src_buf,
+                                                    .texture = h,
+                                                    .staging_offset = off,
+                                                    .byte_size = static_cast<u32>(bytes.size()),
+                                                    .width = rec->desc.width,
+                                                    .height = rec->desc.height,
+                                                    .pixels_per_row = pixels_per_row,
+                                                    .is_texture = true,
+                                                    .cycle_dst = rec->desc.mip_levels == 1u});
     if (m_impl->upload_batch_active) return true;
     return m_impl->FlushUploads();
 }
@@ -293,19 +283,17 @@ bool Device::UploadPixelRegion(TextureHandle h, TextureFormat format, const Text
     }
     // Partial destination-offset upload must retain unchanged pixels (cycle_dst = false) and invalidate full hash.
     InvalidateTextureContent(*rec);
-    m_impl->pending_uploads.push_back(PendingUpload{true,
-                                                    {},
-                                                    h,
-                                                    src_buf,
-                                                    off,
-                                                    static_cast<u32>(bytes.size()),
-                                                    0u,
-                                                    region.dst_x,
-                                                    region.dst_y,
-                                                    region.width,
-                                                    region.height,
-                                                    false,
-                                                    pixels_per_row});
+    m_impl->pending_uploads.push_back(PendingUpload{.transfer_buf = src_buf,
+                                                    .texture = h,
+                                                    .staging_offset = off,
+                                                    .byte_size = static_cast<u32>(bytes.size()),
+                                                    .dst_x = region.dst_x,
+                                                    .dst_y = region.dst_y,
+                                                    .width = region.width,
+                                                    .height = region.height,
+                                                    .pixels_per_row = pixels_per_row,
+                                                    .is_texture = true,
+                                                    .cycle_dst = false});
     if (m_impl->upload_batch_active) return true;
     return m_impl->FlushUploads();
 }

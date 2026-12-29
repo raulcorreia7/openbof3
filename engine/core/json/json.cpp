@@ -1,82 +1,44 @@
 #include <engine/core/json/json.hpp>
+#include <engine/core/raii/unique_resource.hpp>
 
-#include <array>
-#include <charconv>
-#include <cmath>
+#include <cstdlib>
+#include <yyjson.h>
 
 namespace core::json {
 
 namespace {
 
-inline constexpr u8 kControlLimit = 0x20u;
-inline constexpr u8 kNibbleShift = 4u;
-inline constexpr u8 kNibbleMask = 0x0Fu;
-inline constexpr usize kIntBufSize = 32u;
-inline constexpr usize kFloatBufSize = 64u;
-inline constexpr StrView kHexDigits = "0123456789abcdef";
+inline constexpr yyjson_write_flag kWriteFlags =
+    YYJSON_WRITE_LOWERCASE_HEX | YYJSON_WRITE_ALLOW_INVALID_UNICODE | YYJSON_WRITE_INF_AND_NAN_AS_NULL;
 
-void AppendControlEscape(Str& out, u8 byte_val) {
-    out += "\\u00";
-    out.push_back(kHexDigits[(byte_val >> kNibbleShift) & kNibbleMask]);
-    out.push_back(kHexDigits[byte_val & kNibbleMask]);
+template <class MakeVal> void AppendMutValue(Str& out, MakeVal&& make_val, bool strip_quotes = false) {
+    auto doc = core::raii::MakeUniqueResource(yyjson_mut_doc_new(nullptr),
+                                              [](yyjson_mut_doc* d) noexcept { yyjson_mut_doc_free(d); });
+    if (!doc) return;
+    yyjson_mut_doc_set_root(doc.Get(), make_val(doc.Get()));
+    usize len = 0u;
+    auto raw = core::raii::MakeUniqueResource(yyjson_mut_write(doc.Get(), kWriteFlags, &len),
+                                              [](char* p) noexcept { std::free(p); });
+    if (!raw) return;
+    StrView emitted{raw.Get(), len};
+    if (strip_quotes && emitted.size() >= 2u && emitted.front() == '"' && emitted.back() == '"') {
+        emitted.remove_prefix(1u);
+        emitted.remove_suffix(1u);
+    }
+    out.append(emitted);
 }
 
-void AppendEscapedChar(Str& out, char c) {
-    switch (c) {
-    case '"':
-        out += "\\\"";
-        return;
-    case '\\':
-        out += "\\\\";
-        return;
-    case '\b':
-        out += "\\b";
-        return;
-    case '\f':
-        out += "\\f";
-        return;
-    case '\n':
-        out += "\\n";
-        return;
-    case '\r':
-        out += "\\r";
-        return;
-    case '\t':
-        out += "\\t";
-        return;
-    default: {
-        const u8 u = static_cast<u8>(c);
-        if (u < kControlLimit) {
-            AppendControlEscape(out, u);
-        } else {
-            out.push_back(c);
-        }
-        return;
-    }
-    }
-}
-
-template <class FloatT> void AppendFloat(Str& out, FloatT v) {
-    if (!std::isfinite(v)) {
-        out += "null";
-        return;
-    }
-    std::array<char, kFloatBufSize> tmp{};
-    const auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), v);
-    if (ec == std::errc{}) {
-        out.append(tmp.data(), ptr);
-    } else {
-        out += "null";
-    }
+void AppendQuotedString(Str& out, StrView text) {
+    AppendMutValue(
+        out, [text](yyjson_mut_doc* d) { return yyjson_mut_strn(d, text.empty() ? "" : text.data(), text.size()); });
 }
 
 } // namespace
 
 void AppendEscaped(Str& out, StrView text) {
-    out.reserve(out.size() + text.size());
-    for (const char c : text) {
-        AppendEscapedChar(out, c);
-    }
+    AppendMutValue(
+        out, [text](yyjson_mut_doc* d) { return yyjson_mut_strn(d, text.empty() ? "" : text.data(), text.size()); },
+        true);
 }
 
 Str Escape(StrView text) {
@@ -104,19 +66,11 @@ void Writer::BeginValue() {
 }
 
 void Writer::AppendSigned(i64 v) {
-    std::array<char, kIntBufSize> tmp{};
-    const auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), v);
-    if (ec == std::errc{}) {
-        m_buf.append(tmp.data(), ptr);
-    }
+    AppendInt(m_buf, v);
 }
 
 void Writer::AppendUnsigned(u64 v) {
-    std::array<char, kIntBufSize> tmp{};
-    const auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), v);
-    if (ec == std::errc{}) {
-        m_buf.append(tmp.data(), ptr);
-    }
+    AppendInt(m_buf, v);
 }
 
 Writer& Writer::BeginObject() {
@@ -157,9 +111,8 @@ Writer& Writer::Key(StrView name) {
         }
         top.expecting_value = true;
     }
-    m_buf.push_back('"');
-    AppendEscaped(m_buf, name);
-    m_buf += "\":";
+    AppendQuotedString(m_buf, name);
+    m_buf.push_back(':');
     return *this;
 }
 
@@ -197,21 +150,19 @@ Writer& Writer::value(u64 v) {
 
 Writer& Writer::value(f32 v) {
     BeginValue();
-    AppendFloat(m_buf, v);
+    AppendMutValue(m_buf, [v](yyjson_mut_doc* d) { return yyjson_mut_real(d, static_cast<double>(v)); });
     return *this;
 }
 
 Writer& Writer::value(f64 v) {
     BeginValue();
-    AppendFloat(m_buf, v);
+    AppendMutValue(m_buf, [v](yyjson_mut_doc* d) { return yyjson_mut_real(d, v); });
     return *this;
 }
 
 Writer& Writer::value(StrView v) {
     BeginValue();
-    m_buf.push_back('"');
-    AppendEscaped(m_buf, v);
-    m_buf.push_back('"');
+    AppendQuotedString(m_buf, v);
     return *this;
 }
 

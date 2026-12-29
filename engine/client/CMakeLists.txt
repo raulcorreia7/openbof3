@@ -4,7 +4,6 @@ set(_client_core_headers
 	audio/audio.hpp
 	editor/platform.hpp
 	render/display_layout.hpp
-	render/facial_anim.hpp
 	render/frame_graph.hpp
 	render/hd2d_post.hpp
 	render/interpolation.hpp
@@ -33,27 +32,42 @@ engine_library(engine_client
 		render/hd2d_post.cpp
 		render/shader_library.cpp
 		render/display_layout.cpp
-		render/facial_anim.cpp
-		render/visual_fx.cpp
+		render/visual_fx_palettes.cpp
+		render/visual_fx_motifs.cpp
+		render/visual_fx_runtime.cpp
+		render/weather_presets.cpp
+		render/weather_spawners.cpp
 		render/weather_particles.cpp
 		render/world_lighting.cpp
+		settings/schema_catalog.cpp
+		settings/value_codec.cpp
 		settings/registry.cpp
 		settings/toml_io.cpp
 		editor/platform.cpp
 		editor/input_map.cpp
 		audio/audio.cpp
-		audio/mix.cpp
+		audio/mix_voices.cpp
+		audio/mix_bus.cpp
 		audio/reverb.cpp
 		audio/decode.cpp
 		audio/sdl_stream.cpp
 		audio/simd.cpp
+		ui/menu_builder.cpp
 		ui/menu_registry.cpp
+		ui/menu_search.cpp
 		ui/mod_gui_renderer.cpp
 		ui/overlay_stack.cpp
+		ui/overlay_quad_emit.cpp
+		ui/overlay_rml_font.cpp
+		ui/overlay_rml_render.cpp
+		ui/overlay_rml_vfs.cpp
 		ui/overlay_host_rml.cpp
 		ui/ui.cpp
 		ui/text_shaper.cpp
 		ui/text_bidi.cpp
+		updater/release_parsers.cpp
+		updater/update_verify.cpp
+		updater/component_plan.cpp
 		updater/updater.cpp
 		updater/pending_update.cpp
 	HEADERS
@@ -127,34 +141,6 @@ if(SLANGC_EXECUTABLE)
 	add_custom_target(slang_shaders DEPENDS "${ENGINE_SLANG_STAMP}")
 endif()
 
-set(_client_staged_inc "${CMAKE_CURRENT_BINARY_DIR}/staged_include")
-
-function(_stage_client_compat_headers _target)
-	set(_staged_files)
-	foreach(_rel IN LISTS ARGN)
-		get_filename_component(_name "${_rel}" NAME)
-		set(_shim "${_client_staged_inc}/engine/client/${_name}")
-		set(_content "#pragma once\n#include <engine/client/${_rel}>\n")
-		if(EXISTS "${_shim}")
-			file(READ "${_shim}" _existing)
-		else()
-			set(_existing "")
-		endif()
-		if(NOT _existing STREQUAL _content)
-			file(WRITE "${_shim}" "${_content}")
-		endif()
-		list(APPEND _staged_files "${_shim}")
-	endforeach()
-	target_sources(${_target} PUBLIC
-		FILE_SET staged_headers
-		TYPE HEADERS
-		BASE_DIRS "${_client_staged_inc}"
-		FILES ${_staged_files}
-	)
-endfunction()
-
-_stage_client_compat_headers(engine_client ${_client_core_headers})
-
 target_sources(engine_client PRIVATE audio/miniaudio.c)
 target_link_libraries(engine_client PRIVATE miniaudio::miniaudio)
 set_source_files_properties(audio/miniaudio.c PROPERTIES
@@ -164,9 +150,13 @@ set_source_files_properties(audio/miniaudio.c PROPERTIES
 if(TARGET engine::slang)
 	target_sources(engine_client PRIVATE
 		render/renderer.cpp
-		render/renderer_draw.cpp
+		render/renderer_draw_targets.cpp
+		render/renderer_draw_scene.cpp
+		render/renderer_draw_post.cpp
 		render/renderer_glyph_atlas.cpp
-		render/renderer_scene.cpp
+		render/renderer_scene_2d.cpp
+		render/renderer_scene_hud.cpp
+		render/renderer_shadow_quads.cpp
 		render/renderer_shaders.cpp
 		render/renderer_shader_sources.cpp
 		render/renderer_texture.cpp
@@ -177,14 +167,8 @@ if(TARGET engine::slang)
 		BASE_DIRS "${_engine_root}"
 		FILES render/renderer.hpp
 	)
-	_stage_client_compat_headers(engine_client render/renderer.hpp)
-	target_link_libraries(engine_client PUBLIC engine::slang)
+	target_link_libraries(engine_client PRIVATE engine::slang)
 	target_compile_definitions(engine_client PUBLIC ENGINE_HAS_SLANG=1)
-endif()
-
-if(ENGINE_SDL3_FOUND)
-	target_link_libraries(engine_client PRIVATE PkgConfig::ENGINE_SDL3)
-	target_compile_definitions(engine_client PRIVATE ENGINE_HAS_SDL3=1)
 endif()
 
 if(TARGET RmlUi::Core)
@@ -192,26 +176,14 @@ if(TARGET RmlUi::Core)
 	target_compile_definitions(engine_client PRIVATE ENGINE_HAS_RMLUI=1)
 endif()
 
-if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
-	target_precompile_headers(engine_client PRIVATE
-		"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<array$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<optional$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<span$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<string_view$<ANGLE-R>>"
-		"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
-	)
-endif()
+engine_enable_pch(engine_client)
 
 if(BUILD_TESTING)
 	set(_client_test_sources tests/audio_test.cpp)
 	set(client_test_names presentation ui platform settings_menu updater)
 	if(TARGET engine::slang)
 		list(APPEND _client_test_sources
-			${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp
+			tests/frame_graph_test.cpp
 			tests/scene_quads_test.cpp
 		)
 	endif()
@@ -223,26 +195,10 @@ if(BUILD_TESTING)
 		SOURCES ${_client_test_sources}
 		LIBS engine::client
 	)
-	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
-		target_precompile_headers(engine_client_tests PRIVATE
-			"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<array$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<optional$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<span$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<string_view$<ANGLE-R>>"
-			"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
-		)
-	endif()
+	engine_enable_pch(engine_client_tests)
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		set_tests_properties(engine_client_tests PROPERTIES
 			ENVIRONMENT "XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/preferences")
-	endif()
-	if(ENGINE_SDL3_FOUND)
-		target_link_libraries(engine_client_tests PRIVATE PkgConfig::ENGINE_SDL3)
-		target_compile_definitions(engine_client_tests PRIVATE ENGINE_HAS_SDL3=1)
 	endif()
 
 	set(_alloc_test_sources

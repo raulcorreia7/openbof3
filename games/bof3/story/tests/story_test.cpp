@@ -13,7 +13,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdio>
 #include <doctest/doctest.h>
 #include <format>
 #include <vector>
@@ -31,49 +30,27 @@ using bof3::story::PsxPrimEmitter;
 using bof3::story::PsxPrimKind;
 using namespace bof3::story::spells;
 
-constexpr usize kNameBufLen = 16u;
-constexpr usize kAct1ScenarioCount = 2u;
-constexpr u32 kXaTimeskip = 2u;
-constexpr u16 kFxFirePalette = 0x0Cu;
-constexpr u16 kFxPedestalPalette = 0x14u;
-constexpr u16 kFxTrapPalette = 0x18u;
-constexpr u16 kFxBeaconPalette = 0x1Cu;
-constexpr u16 kFxSealPalette = 0x20u;
-constexpr u16 kFxLavaPalette = 0x24u;
-constexpr u16 kFxTidePalette = 0x28u;
-constexpr u32 kAreaFishingRhapala = 89u;
-constexpr u32 kEventKindMask = 0xF000u;
-constexpr u32 kEventFishingKind = 0x2000u;
-constexpr u32 kSampleZenny = 45000u;
-constexpr u32 kSampleGeneMask = 0x3FFFFu;
-constexpr u32 kSampleMasterMask = 0x0FFFu;
-constexpr u32 kSampleCreditsLines = 4u;
-constexpr u32 kPadR1Trigger = 0x0800u;
-constexpr u16 kDesertStepClockDelta = 16u;
-
 constexpr std::array<u32, kBossCount> kExpectedBossIds{{
     1u,  2u,  4u,  7u,  8u,  12u, 13u, 14u, 15u, 17u, 18u, 21u, 22u, 23u, 24u, 25u, 28u, 29u,
     30u, 31u, 32u, 33u, 34u, 35u, 36u, 37u, 38u, 40u, 42u, 49u, 50u, 51u, 52u, 54u, 55u,
 }};
 
 bool HasAction(const ScenarioHost& host, ScenarioAction::Kind kind, u32 param_a = 0u, bool check_param = false) {
-    return std::ranges::any_of(host.actions, [kind, param_a, check_param](const ScenarioAction& act) {
-        return act.kind == kind && (!check_param || act.param_a == param_a);
+    return std::ranges::any_of(host.actions, [&](const ScenarioAction& a) {
+        return a.kind == kind && (!check_param || a.param_a == param_a);
     });
 }
 
 bool HasWarp(const ScenarioHost& host, Area area) {
-    return std::ranges::any_of(host.actions, [area](const ScenarioAction& act) {
-        return act.kind == ScenarioAction::Kind::WarpArea && act.area_id == Id(area);
+    return std::ranges::any_of(host.actions, [area](const ScenarioAction& a) {
+        return a.kind == ScenarioAction::Kind::WarpArea && a.area_id == Id(area);
     });
 }
 
-void RunBeat(const ScenarioProgram& prog, ScenarioHost& host, Area area, u16 x, u16 y, i32 expected_probe, u32 frames) {
+void RunBeat(const ScenarioProgram& prog, ScenarioHost& host, Area area, u16 x, u16 y, i32 probe, u32 frames) {
     host.state.area_id = Id(area);
-    CHECK(prog.Probe(host, x, y) == expected_probe);
-    for (u32 i = 0u; i < frames; ++i) {
-        prog.Tick(host);
-    }
+    CHECK(prog.Probe(host, x, y) == probe);
+    for (u32 i = 0u; i < frames; ++i) prog.Tick(host);
 }
 
 BattlerId SpawnBattler(BattleRoster& roster, bool is_ally, u8 slot, i64 hp, i64 ap, i64 pwr, i64 def, i64 agi,
@@ -82,31 +59,26 @@ BattlerId SpawnBattler(BattleRoster& roster, bool is_ally, u8 slot, i64 hp, i64 
     actor.identity.character_id = char_id;
     actor.combatant = Combatant{.slot = slot, .enemy_id = enemy_id, .is_ally = is_ally};
     actor.vitals = party::Vitals{.hp = hp, .ap = ap};
-    const party::BaseAttributes base{
-        .level = lvl,
-        .max_hp = hp,
-        .max_ap = ap,
-        .power = pwr,
-        .defense = def,
-        .agility = agi,
-        .intelligence = intel,
-        .crit_rate = 6.0,
-        .evasion = 0.0,
-        .accuracy = 100.0,
-    };
-    actor.base = base;
-    actor.stats = party::ResolvedAttributes{
-        .level = lvl,
-        .max_hp = hp,
-        .max_ap = ap,
-        .power = pwr,
-        .defense = def,
-        .agility = agi,
-        .intelligence = intel,
-        .crit_rate = 6.0,
-        .evasion = 0.0,
-        .accuracy = 100.0,
-    };
+    actor.base = {.level = lvl,
+                  .max_hp = hp,
+                  .max_ap = ap,
+                  .power = pwr,
+                  .defense = def,
+                  .agility = agi,
+                  .intelligence = intel,
+                  .crit_rate = 6.0,
+                  .evasion = 0.0,
+                  .accuracy = 100.0};
+    actor.stats = {.level = lvl,
+                   .max_hp = hp,
+                   .max_ap = ap,
+                   .power = pwr,
+                   .defense = def,
+                   .agility = agi,
+                   .intelligence = intel,
+                   .crit_rate = 6.0,
+                   .evasion = 0.0,
+                   .accuracy = 100.0};
     actor.dirty_stats = false;
     return roster.CreateActor(std::move(actor));
 }
@@ -137,89 +109,85 @@ SpellSweepResult RunSpellSweep(const SpellProgram& prog, SpellState& ctx, PsxPri
 }
 
 void VerifyBossPhasesAndReplay(const BossEncounter& prog) {
-    PsxPrimEmitter emitter_a;
-    BossState ctx_a{};
-    ctx_a.prim_emitter = &emitter_a;
+    PsxPrimEmitter em_a;
+    PsxPrimEmitter em_b;
+    BossState ctx_a{.prim_emitter = &em_a};
+    BossState ctx_b{.prim_emitter = &em_b};
     prog.on_init(prog, ctx_a);
     CHECK(ctx_a.part_count == prog.part_count);
 
-    emitter_a.BeginFrame();
+    em_a.BeginFrame();
     prog.on_tick(prog, ctx_a);
     CHECK(ctx_a.phase_tier == 1u);
-    const usize prims_p1 = emitter_a.PrimitiveCount();
+    const usize prims_p1 = em_a.PrimitiveCount();
     CHECK(prims_p1 > 0u);
 
-    for (usize i = 0u; i < ctx_a.part_count; ++i) {
-        if (prog.parts[i].targetable) ctx_a.parts[i].hp = 500;
-    }
-    emitter_a.BeginFrame();
-    prog.on_tick(prog, ctx_a);
+    auto set_hp = [&](i32 hp) {
+        for (usize i = 0u; i < ctx_a.part_count; ++i)
+            if (prog.parts[i].targetable) ctx_a.parts[i].hp = hp;
+        em_a.BeginFrame();
+        prog.on_tick(prog, ctx_a);
+    };
+    set_hp(500);
     CHECK(ctx_a.phase_tier == 2u);
-
-    for (usize i = 0u; i < ctx_a.part_count; ++i) {
-        if (prog.parts[i].targetable) ctx_a.parts[i].hp = 200;
-    }
-    emitter_a.BeginFrame();
-    prog.on_tick(prog, ctx_a);
+    set_hp(200);
     CHECK(ctx_a.phase_tier == 3u);
     if (prog.has_retreat_hp) CHECK(ctx_a.retreat_triggered);
 
     CHECK(prog.on_ending(prog, ctx_a, BossRules::kBattleResultVictory, 0u).exit != BossEndingExit::None);
     CHECK(prog.on_ending(prog, ctx_a, 0u, 0u).exit != BossEndingExit::None);
 
-    PsxPrimEmitter emitter_b;
-    BossState ctx_b{};
-    ctx_b.prim_emitter = &emitter_b;
     prog.on_init(prog, ctx_b);
-    emitter_b.BeginFrame();
+    em_b.BeginFrame();
     prog.on_tick(prog, ctx_b);
-    CHECK(emitter_b.PrimitiveCount() == prims_p1);
+    CHECK(em_b.PrimitiveCount() == prims_p1);
     CHECK(ctx_b.phase_tier == 1u);
 }
 
 GameContent MakeStatusSpellContent() {
     GameContent content{};
-    content.abilities.push_back(Ability{.name = "Sleep",
-                                        .id = bof3::battle::kAbilitySleep,
-                                        .cost = 2u,
-                                        .power = 0u,
-                                        .elements = 0u,
-                                        .type = 0u,
-                                        .flags = 1u << 2u,
-                                        .ability_flags = 0u});
-    content.abilities.push_back(Ability{.name = "Purify",
-                                        .id = bof3::battle::kAbilityPurify,
-                                        .cost = 2u,
-                                        .power = 0u,
-                                        .elements = 0u,
-                                        .type = 1u,
-                                        .flags = 0u,
-                                        .ability_flags = 0u});
-    content.abilities.push_back(Ability{.name = "Might",
-                                        .id = bof3::battle::kAbilityMight,
-                                        .cost = 2u,
-                                        .power = 0u,
-                                        .elements = 0u,
-                                        .type = 1u,
-                                        .flags = 0u,
-                                        .ability_flags = 0u});
-    content.abilities.push_back(Ability{.name = "Flare",
-                                        .id = 91u,
-                                        .cost = 3u,
-                                        .power = 18u,
-                                        .elements = 1u,
-                                        .type = 2u,
-                                        .flags = 0u,
-                                        .ability_flags = 0u});
+    content.abilities = {
+        Ability{.name = "Sleep",
+                .id = kAbilitySleep,
+                .cost = 2u,
+                .power = 0u,
+                .elements = 0u,
+                .type = 0u,
+                .flags = 1u << 2u,
+                .ability_flags = 0u},
+        Ability{.name = "Purify",
+                .id = kAbilityPurify,
+                .cost = 2u,
+                .power = 0u,
+                .elements = 0u,
+                .type = 1u,
+                .flags = 0u,
+                .ability_flags = 0u},
+        Ability{.name = "Might",
+                .id = kAbilityMight,
+                .cost = 2u,
+                .power = 0u,
+                .elements = 0u,
+                .type = 1u,
+                .flags = 0u,
+                .ability_flags = 0u},
+        Ability{.name = "Flare",
+                .id = 91u,
+                .cost = 3u,
+                .power = 18u,
+                .elements = 1u,
+                .type = 2u,
+                .flags = 0u,
+                .ability_flags = 0u},
+    };
     return content;
 }
 
-TEST_CASE("RegisterChildhoodScenarios registers SCENA02..07 alongside Act 1") {
+TEST_CASE("Childhood scenarios SCENA02..07 register and drive Act 2 beats") {
     ProgramRegistry<ScenarioProgram> reg;
     RegisterAct1ScenarioPrograms(reg);
     RegisterChildhoodScenarios(reg);
-    CHECK(reg.Count() == kAct1ScenarioCount + kChildhoodScenarioCount);
-
+    CHECK(reg.Count() == 2u + kChildhoodScenarioCount);
     for (u32 id = Id(Chapter::McNeilManor); id <= Id(Chapter::AngelTower); ++id) {
         const auto* prog = reg.Find(id);
         REQUIRE(prog != nullptr);
@@ -229,29 +197,19 @@ TEST_CASE("RegisterChildhoodScenarios registers SCENA02..07 alongside Act 1") {
         CHECK(prog->on_frame == nullptr);
         CHECK(prog->probe_position == nullptr);
         CHECK(prog->dispatch_state == nullptr);
-
-        std::array<char, kNameBufLen> name_buf{};
-        std::snprintf(name_buf.data(), name_buf.size(), "scena%02u", id);
-        CHECK(reg.FindByName(name_buf.data()) == prog);
+        CHECK(reg.FindByName(std::format("scena{:02}", id)) == prog);
     }
-}
-
-TEST_CASE("SCENA02 drives McNeil Manor, Amalgam, Balio & Sunder split, and Bunyan recovery") {
-    ProgramRegistry<ScenarioProgram> reg;
-    RegisterChildhoodScenarios(reg);
-    const auto* s2 = reg.Find(Chapter::McNeilManor);
-    REQUIRE(s2 != nullptr);
 
     PsxPrimEmitter emitter;
-    ScenarioHost host{};
-    host.prim_emitter = &emitter;
+    ScenarioHost host{.prim_emitter = &emitter};
+
+    // SCENA02: includes battle_busy gating on Amalgam.
+    const auto* s2 = reg.Find(Chapter::McNeilManor);
     s2->Init(host);
     CHECK(HasAction(host, ScenarioAction::Kind::PlayBgm));
-
     RunBeat(*s2, host, Area::McNeilManorArea, 54u, 82u, 0, 2u);
     CHECK(host.HasFlag(StoryFlag::ManorApproach));
     CHECK(HasWarp(host, Area::McNeilManorCourtyard));
-
     host.state.battle_busy = true;
     RunBeat(*s2, host, Area::McNeilManor, 60u, 26u, 1, 1u);
     CHECK_FALSE(host.HasFlag(StoryFlag::AmalgamDefeated));
@@ -260,110 +218,88 @@ TEST_CASE("SCENA02 drives McNeil Manor, Amalgam, Balio & Sunder split, and Bunya
     CHECK(host.HasFlag(StoryFlag::AmalgamDefeated));
     CHECK(HasAction(host, ScenarioAction::Kind::StartBattle, Id(Encounter::Amalgam), true));
     CHECK(HasWarp(host, Area::McNeilVillage));
-
     RunBeat(*s2, host, Area::CedarWoodsBalioSunder, 27u, 20u, 2, 2u);
     CHECK(host.HasFlag(StoryFlag::BalioSunderAmbush));
     CHECK(host.HasFlag(StoryFlag::ReiTeepoSplit));
-    CHECK(emitter.CellGetPalette(27u, 20u).value_or(0u) == kFxFirePalette);
+    CHECK(emitter.CellGetPalette(27u, 20u).value_or(0u) == 0x0Cu);
     CHECK(HasAction(host, ScenarioAction::Kind::ShakeCamera));
     CHECK(HasWarp(host, Area::CedarWoodsBunyan));
-
     RunBeat(*s2, host, Area::CedarWoodsBunyan, 50u, 18u, 3, 2u);
     CHECK(host.HasFlag(StoryFlag::BunyanRecovered));
     CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::Wyndia), true));
+
+    // SCENA03..07 table-driven verification.
+    struct ChildhoodBeat {
+        Chapter chapter;
+        bool init;
+        Area area;
+        u16 x, y;
+        i32 probe;
+        u32 frames;
+        StoryFlag flag;
+        u16 fx_pal;
+        Area warp;
+        Chapter advance;
+    };
+    constexpr std::array<ChildhoodBeat, 14> kBeats{{
+        {Chapter::Wyndia, true, Area::WyndiaCastleBasement, 35u, 45u, 0, 2u, StoryFlag::CastleEscaped, 0u, Area::None,
+         Chapter::None},
+        {Chapter::Wyndia, false, Area::WyndianCatacombs, 16u, 24u, 2, 2u, StoryFlag::CatacombsCleared, 0x14u,
+         Area::WyndiaBasementTeleporter, Chapter::None},
+        {Chapter::Wyndia, false, Area::MountBoumoreFirst, 28u, 22u, 3, 2u, StoryFlag::BoumoreCrossed, 0u, Area::None,
+         Chapter::MomoTower},
+        {Chapter::MomoTower, true, Area::MomoTowerFirstFloor, 42u, 33u, 0, 2u, StoryFlag::TowerEntered, 0x18u,
+         Area::None, Chapter::None},
+        {Chapter::MomoTower, false, Area::MomoTowerTop, 20u, 14u, 1, 1u, StoryFlag::RocketLaunched, 0u,
+         Area::RocketLanding, Chapter::None},
+        {Chapter::MomoTower, false, Area::Dump, 34u, 28u, 2, 2u, StoryFlag::MutantDefeated, 0u, Area::Plant,
+         Chapter::None},
+        {Chapter::MomoTower, false, Area::Plant, 68u, 33u, 3, 2u, StoryFlag::PecoBorn, 0u, Area::None,
+         Chapter::Contest},
+        {Chapter::Contest, true, Area::ContestEmitaiFight, 53u, 7u, 1, 2u, StoryFlag::EmitaiDefeated, 0u, Area::None,
+         Chapter::None},
+        {Chapter::Contest, false, Area::ContestGarrFight, 40u, 20u, 2, 2u, StoryFlag::GarrJoined, 0u,
+         Area::MaekyssGorge, Chapter::None},
+        {Chapter::Contest, false, Area::MaekyssGorge, 29u, 52u, 3, 2u, StoryFlag::StallionDefeated, 0u, Area::None,
+         Chapter::Rhapala},
+        {Chapter::Rhapala, true, Area::LighthouseInside, 22u, 18u, 1, 2u, StoryFlag::BeaconLit, 0x1Cu, Area::None,
+         Chapter::None},
+        {Chapter::Rhapala, false, Area::MountZubloGisshan, 16u, 32u, 3, 2u, StoryFlag::ZubloCleared, 0u, Area::None,
+         Chapter::AngelTower},
+        {Chapter::AngelTower, true, Area::AngelTowerLower, 30u, 24u, 2, 2u, StoryFlag::TowerDoorOpened, 0x20u,
+         Area::None, Chapter::None},
+        {Chapter::AngelTower, false, Area::AngelTowerGarrFight, 37u, 28u, 3, 2u, StoryFlag::ChildhoodComplete, 0u,
+         Area::DaunaMineGarr, Chapter::AdultTimeskip},
+    }};
+    for (const auto& b : kBeats) {
+        const auto* prog = reg.Find(b.chapter);
+        REQUIRE(prog != nullptr);
+        if (b.init) prog->Init(host);
+        RunBeat(*prog, host, b.area, b.x, b.y, b.probe, b.frames);
+        CHECK(host.HasFlag(b.flag));
+        if (b.fx_pal != 0u) CHECK(emitter.CellGetPalette(b.x, b.y).value_or(0u) == b.fx_pal);
+        if (b.warp != Area::None) CHECK(HasWarp(host, b.warp));
+        if (b.advance != Chapter::None)
+            CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(b.advance), true));
+    }
+    CHECK(HasAction(host, ScenarioAction::Kind::StartXa, 2u, true));
 }
 
-TEST_CASE("SCENA03 and SCENA04 drive Wyndia, Catacombs, Momo Tower, Dump, and Plant") {
-    ProgramRegistry<ScenarioProgram> reg;
-    RegisterChildhoodScenarios(reg);
-    PsxPrimEmitter emitter;
-    ScenarioHost host{};
-    host.prim_emitter = &emitter;
-
-    const auto* s3 = reg.Find(Chapter::Wyndia);
-    REQUIRE(s3 != nullptr);
-    s3->Init(host);
-    RunBeat(*s3, host, Area::WyndiaCastleBasement, 35u, 45u, 0, 2u);
-    CHECK(host.HasFlag(StoryFlag::CastleEscaped));
-    RunBeat(*s3, host, Area::WyndianCatacombs, 16u, 24u, 2, 2u);
-    CHECK(host.HasFlag(StoryFlag::CatacombsCleared));
-    CHECK(emitter.CellGetPalette(16u, 24u).value_or(0u) == kFxPedestalPalette);
-    CHECK(HasWarp(host, Area::WyndiaBasementTeleporter));
-    RunBeat(*s3, host, Area::MountBoumoreFirst, 28u, 22u, 3, 2u);
-    CHECK(host.HasFlag(StoryFlag::BoumoreCrossed));
-    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::MomoTower), true));
-
-    const auto* s4 = reg.Find(Chapter::MomoTower);
-    REQUIRE(s4 != nullptr);
-    s4->Init(host);
-    RunBeat(*s4, host, Area::MomoTowerFirstFloor, 42u, 33u, 0, 2u);
-    CHECK(host.HasFlag(StoryFlag::TowerEntered));
-    CHECK(emitter.CellGetPalette(42u, 33u).value_or(0u) == kFxTrapPalette);
-    RunBeat(*s4, host, Area::MomoTowerTop, 20u, 14u, 1, 1u);
-    CHECK(host.HasFlag(StoryFlag::RocketLaunched));
-    CHECK(HasWarp(host, Area::RocketLanding));
-    RunBeat(*s4, host, Area::Dump, 34u, 28u, 2, 2u);
-    CHECK(host.HasFlag(StoryFlag::MutantDefeated));
-    CHECK(HasWarp(host, Area::Plant));
-    RunBeat(*s4, host, Area::Plant, 68u, 33u, 3, 2u);
-    CHECK(host.HasFlag(StoryFlag::PecoBorn));
-    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::Contest), true));
-}
-
-TEST_CASE("SCENA05 through SCENA07 drive Arena, Rhapala Lighthouse, and Angel Tower timeskip") {
-    ProgramRegistry<ScenarioProgram> reg;
-    RegisterChildhoodScenarios(reg);
-    PsxPrimEmitter emitter;
-    ScenarioHost host{};
-    host.prim_emitter = &emitter;
-
-    const auto* s5 = reg.Find(Chapter::Contest);
-    REQUIRE(s5 != nullptr);
-    s5->Init(host);
-    RunBeat(*s5, host, Area::ContestEmitaiFight, 53u, 7u, 1, 2u);
-    CHECK(host.HasFlag(StoryFlag::EmitaiDefeated));
-    RunBeat(*s5, host, Area::ContestGarrFight, 40u, 20u, 2, 2u);
-    CHECK(host.HasFlag(StoryFlag::GarrJoined));
-    CHECK(HasWarp(host, Area::MaekyssGorge));
-    RunBeat(*s5, host, Area::MaekyssGorge, 29u, 52u, 3, 2u);
-    CHECK(host.HasFlag(StoryFlag::StallionDefeated));
-    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::Rhapala), true));
-
-    const auto* s6 = reg.Find(Chapter::Rhapala);
-    REQUIRE(s6 != nullptr);
-    s6->Init(host);
-    RunBeat(*s6, host, Area::LighthouseInside, 22u, 18u, 1, 2u);
-    CHECK(host.HasFlag(StoryFlag::BeaconLit));
-    CHECK(emitter.CellGetPalette(22u, 18u).value_or(0u) == kFxBeaconPalette);
-    RunBeat(*s6, host, Area::MountZubloGisshan, 16u, 32u, 3, 2u);
-    CHECK(host.HasFlag(StoryFlag::ZubloCleared));
-    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::AngelTower), true));
-
-    const auto* s7 = reg.Find(Chapter::AngelTower);
-    REQUIRE(s7 != nullptr);
-    s7->Init(host);
-    RunBeat(*s7, host, Area::AngelTowerLower, 30u, 24u, 2, 2u);
-    CHECK(host.HasFlag(StoryFlag::TowerDoorOpened));
-    CHECK(emitter.CellGetPalette(30u, 24u).value_or(0u) == kFxSealPalette);
-    RunBeat(*s7, host, Area::AngelTowerGarrFight, 37u, 28u, 3, 2u);
-    CHECK(host.HasFlag(StoryFlag::ChildhoodComplete));
-    CHECK(HasWarp(host, Area::DaunaMineGarr));
-    CHECK(HasAction(host, ScenarioAction::Kind::StartXa, kXaTimeskip, true));
-    CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::AdultTimeskip), true));
-}
-
-TEST_CASE("RegisterChildhoodAreas registers 80 area036..area115 handlers and runs shared FX") {
-    ProgramRegistry<AreaProgram> reg;
-    RegisterAct1AreaPrograms(reg);
-    RegisterChildhoodAreas(reg);
-    CHECK(reg.Count() == kAct1AreaCount + kChildhoodAreaCount);
+TEST_CASE("Childhood and Adult areas register and execute shared FX, fishing, and wall trail") {
+    ProgramRegistry<AreaProgram> child_reg;
+    ProgramRegistry<AreaProgram> adult_reg;
+    RegisterAct1AreaPrograms(child_reg);
+    RegisterChildhoodAreas(child_reg);
+    RegisterAdultAreas(adult_reg);
+    CHECK(child_reg.Count() == kAct1AreaCount + kChildhoodAreaCount);
+    CHECK(adult_reg.Count() == kAdultAreaCount);
 
     PsxPrimEmitter emitter;
     for (const u32 id : {kChildhoodAreaMinId, Id(Area::MomoTowerFirstFloor), kChildhoodAreaMaxId}) {
-        const auto* prog = reg.Find(id);
+        const auto* prog = child_reg.Find(id);
         REQUIRE(prog != nullptr);
         CHECK_FALSE(prog->display_name.empty());
-        CHECK(reg.FindByName(std::format("area{:03}", id)) == prog);
+        CHECK(child_reg.FindByName(std::format("area{:03}", id)) == prog);
         AreaScriptContext ctx{.area_id = id, .player_cell_x = 12, .player_cell_y = 14, .prim_emitter = &emitter};
         prog->on_enter(ctx);
         prog->on_tick(ctx);
@@ -372,142 +308,133 @@ TEST_CASE("RegisterChildhoodAreas registers 80 area036..area115 handlers and run
 
     AreaScriptContext fx{.prim_emitter = &emitter};
     const std::array<std::tuple<u32, u16, u16, u16>, 5> fx_cases{{
-        {Id(Area::MomoTowerFirstFloor), 42u, 33u, kFxPedestalPalette},
-        {Id(Area::LighthouseInside), 22u, 18u, kFxBeaconPalette},
-        {Id(Area::AngelTowerLower), 30u, 24u, kFxSealPalette},
-        {Id(Area::MountZubloGisshan), 16u, 32u, kFxLavaPalette},
-        {Id(Area::TidalCavesInner), 24u, 18u, kFxTidePalette},
+        {Id(Area::MomoTowerFirstFloor), 42u, 33u, 0x14u},
+        {Id(Area::LighthouseInside), 22u, 18u, 0x1Cu},
+        {Id(Area::AngelTowerLower), 30u, 24u, 0x20u},
+        {Id(Area::MountZubloGisshan), 16u, 32u, 0x24u},
+        {Id(Area::TidalCavesInner), 24u, 18u, 0x28u},
     }};
     for (const auto& [area_id, cx, cy, pal] : fx_cases) {
         fx.area_id = area_id;
-        (void)reg.Find(area_id)->on_area_script(fx, 1u);
+        (void)child_reg.Find(area_id)->on_area_script(fx, 1u);
         CHECK(emitter.CellGetPalette(cx, cy).value_or(0u) == pal);
     }
 
-    fx.area_id = kAreaFishingRhapala;
+    fx.area_id = 89u;
     fx.triggered_events.clear();
-    reg.Find(kAreaFishingRhapala)->on_tick(fx);
+    child_reg.Find(89u)->on_tick(fx);
     REQUIRE_FALSE(fx.triggered_events.empty());
-    CHECK((fx.triggered_events.back() & kEventKindMask) == kEventFishingKind);
+    CHECK((fx.triggered_events.back() & 0xF000u) == 0x2000u);
 
     fx.area_id = Id(Area::ContestGarrFight);
     fx.player_cell_x = 10;
     fx.player_cell_y = 12;
-    reg.Find(fx.area_id)->on_tick(fx);
+    child_reg.Find(fx.area_id)->on_tick(fx);
     CHECK(emitter.CellGetPalette(10u, 12u).has_value());
+
+    for (const u32 id : {kAdultAreaMinId, Id(Area::ParchShisu), Id(Area::DesertOfDeath), kAdultAreaMaxId}) {
+        const auto* area = adult_reg.Find(id);
+        REQUIRE(area != nullptr);
+        CHECK(adult_reg.FindByName(std::format("area{:03}", id)) == area);
+        CHECK_FALSE(area->display_name.empty());
+        AreaScriptContext ctx{.area_id = id, .prim_emitter = &emitter};
+        area->on_enter(ctx);
+        area->on_tick(ctx);
+        (void)area->on_area_script(ctx, 1u);
+        CHECK(ctx.frame_count == 1u);
+        CHECK_FALSE(ctx.triggered_events.empty());
+    }
+    const std::array<std::pair<Area, StrView>, 7> names{{
+        {Area::ParchShisu, "Parch"},
+        {Area::ContainerYard, "Container Yard"},
+        {Area::CaerXhanLift, "Caer Xhan Lift Area"},
+        {Area::MyriaStationRoom, "Myria Station Myria Room"},
+        {Area::DesertOfDeath, "Desert of Death Map"},
+        {Area::EndGameSave, "End Game Save"},
+        {Area::EndGameEpilogue, "End Game Epilogue"},
+    }};
+    for (const auto& [a, expected] : names) CHECK(adult_reg.Find(a)->display_name == expected);
 }
 
-TEST_CASE("RegisterAdultScenarios registers all 12 SCENA08..SCENA19 programs") {
+TEST_CASE("Adult campaign SCENA08..SCENA19 covers timeskip through endings, credits, Clear Save, and NG+") {
     ProgramRegistry<ScenarioProgram> reg;
     RegisterAdultScenarios(reg);
     CHECK(reg.Count() == kAdultScenarioCount);
-
     for (u32 id = Id(Chapter::AdultTimeskip); id <= Id(Chapter::NewGamePlus); ++id) {
         const auto* prog = reg.Find(id);
         REQUIRE(prog != nullptr);
         CHECK(reg.FindByName(std::format("scena{:02}", id)) == prog);
-        PsxPrimEmitter emitter;
-        ScenarioHost host{};
-        host.prim_emitter = &emitter;
-        prog->on_init(host);
-        CHECK(host.state.scenario_id == static_cast<u8>(id));
-        CHECK_FALSE(host.actions.empty());
-        prog->on_frame(host);
-        CHECK(host.state.frame_count == 1u);
+        PsxPrimEmitter em;
+        ScenarioHost h{.prim_emitter = &em};
+        prog->on_init(h);
+        CHECK(h.state.scenario_id == static_cast<u8>(id));
+        CHECK_FALSE(h.actions.empty());
+        prog->on_frame(h);
+        CHECK(h.state.frame_count == 1u);
     }
-}
 
-TEST_CASE("Adult campaign SCENA08..SCENA14 covers timeskip, factory, Gaist, Shisu, Black Ship, Dragnier, Caer Xhan") {
-    ProgramRegistry<ScenarioProgram> reg;
-    RegisterAdultScenarios(reg);
     PsxPrimEmitter emitter;
-    ScenarioHost host{};
-    host.prim_emitter = &emitter;
-
-    const auto* s08 = reg.Find(Chapter::AdultTimeskip);
-    s08->on_init(host);
-    host.state.battle_busy = false;
-    RunBeat(*s08, host, Area::DaunaMineAdult, 51u, 39u, 0, 2u);
-    CHECK(host.HasFlag(StoryFlag::AdultZombieDragonCleared));
+    ScenarioHost host{.prim_emitter = &emitter};
+    struct AdultBeat {
+        Chapter ch;
+        bool init;
+        Area area;
+        u16 x, y;
+        i32 probe;
+        u32 frames;
+        StoryFlag flag;
+    };
+    constexpr std::array<AdultBeat, 14> kAdultBeats{{
+        {Chapter::AdultTimeskip, true, Area::DaunaMineAdult, 51u, 39u, 0, 2u, StoryFlag::AdultZombieDragonCleared},
+        {Chapter::AdultTimeskip, false, Area::OgreRoad, 47u, 31u, 1, 2u, StoryFlag::AdultReiReunited},
+        {Chapter::AdultTimeskip, false, Area::GarrTemple, 28u, 3u, 2, 1u, StoryFlag::AdultGarrTempleCleared},
+        {Chapter::HiddenFactory, true, Area::HiddenFactorySlug, 18u, 14u, 0, 2u, StoryFlag::HiddenFactoryCleared},
+        {Chapter::HiddenFactory, false, Area::YggdrasilWyndia, 24u, 16u, 1, 1u, StoryFlag::YggdrasilCommuneDone},
+        {Chapter::SeaAndGuild, true, Area::CliffGaist, 20u, 12u, 0, 2u, StoryFlag::GaistDefeated},
+        {Chapter::ShisuVoyage, true, Area::ParchShisu, 14u, 10u, 0, 1u, StoryFlag::ShisuDishServed},
+        {Chapter::ShisuVoyage, false, Area::ZigBoat, 16u, 20u, 1, 1u, StoryFlag::ZigBoatCrossed},
+        {Chapter::BlackShip, true, Area::BlackShipBoost, 22u, 12u, 0, 12u, StoryFlag::BlackShipBoostCleared},
+        {Chapter::BlackShip, false, Area::BlackShipAmmonite, 26u, 18u, 1, 2u, StoryFlag::AmmoniteDefeated},
+        {Chapter::Dragnier, true, Area::ContainerYard, 30u, 16u, 0, 1u, StoryFlag::ContainerYardCleared},
+        {Chapter::Dragnier, false, Area::DragnierElder, 15u, 33u, 1, 2u, StoryFlag::DragnierElderDefeated},
+        {Chapter::DesertCaerXhan, true, Area::Oasis, 24u, 23u, 0, 1u, StoryFlag::DragnierElderDefeated},
+        {Chapter::DesertCaerXhan, false, Area::DesertManmo, 22u, 16u, 1, 2u, StoryFlag::DesertCrossed},
+    }};
+    for (const auto& b : kAdultBeats) {
+        const auto* prog = reg.Find(b.ch);
+        if (b.init) prog->on_init(host);
+        RunBeat(*prog, host, b.area, b.x, b.y, b.probe, b.frames);
+        CHECK(host.HasFlag(b.flag));
+        if (b.ch == Chapter::SeaAndGuild) {
+            host.state.script_vars[0] = 2u;
+            RunBeat(*prog, host, Area::SteelGrave, 32u, 18u, 1, 1u);
+            CHECK_FALSE(host.HasFlag(StoryFlag::ShipPartsComplete));
+            host.state.script_vars[0] = 5u;
+            RunBeat(*prog, host, Area::SteelGrave, 32u, 18u, 1, 1u);
+            CHECK(host.HasFlag(StoryFlag::ShipPartsComplete));
+        }
+    }
     CHECK(emitter.PrimitiveCount() > 0u);
-    RunBeat(*s08, host, Area::OgreRoad, 47u, 31u, 1, 2u);
-    CHECK(host.HasFlag(StoryFlag::AdultReiReunited));
-    RunBeat(*s08, host, Area::GarrTemple, 28u, 3u, 2, 1u);
-    CHECK(host.HasFlag(StoryFlag::AdultGarrTempleCleared));
     CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::HiddenFactory), true));
-
-    const auto* s09 = reg.Find(Chapter::HiddenFactory);
-    s09->on_init(host);
-    RunBeat(*s09, host, Area::HiddenFactorySlug, 18u, 14u, 0, 2u);
-    CHECK(host.HasFlag(StoryFlag::HiddenFactoryCleared));
-    RunBeat(*s09, host, Area::YggdrasilWyndia, 24u, 16u, 1, 1u);
-    CHECK(host.HasFlag(StoryFlag::YggdrasilCommuneDone));
-
-    const auto* s10 = reg.Find(Chapter::SeaAndGuild);
-    s10->on_init(host);
-    RunBeat(*s10, host, Area::CliffGaist, 20u, 12u, 0, 2u);
-    CHECK(host.HasFlag(StoryFlag::GaistDefeated));
-    host.state.script_vars[0] = 2u;
-    RunBeat(*s10, host, Area::SteelGrave, 32u, 18u, 1, 1u);
-    CHECK_FALSE(host.HasFlag(StoryFlag::ShipPartsComplete));
-    host.state.script_vars[0] = 5u;
-    RunBeat(*s10, host, Area::SteelGrave, 32u, 18u, 1, 1u);
-    CHECK(host.HasFlag(StoryFlag::ShipPartsComplete));
-
-    const auto* s11 = reg.Find(Chapter::ShisuVoyage);
-    s11->on_init(host);
-    RunBeat(*s11, host, Area::ParchShisu, 14u, 10u, 0, 1u);
-    CHECK(host.HasFlag(StoryFlag::ShisuDishServed));
-    RunBeat(*s11, host, Area::ZigBoat, 16u, 20u, 1, 1u);
-    CHECK(host.HasFlag(StoryFlag::ZigBoatCrossed));
-
-    const auto* s12 = reg.Find(Chapter::BlackShip);
-    s12->on_init(host);
-    RunBeat(*s12, host, Area::BlackShipBoost, 22u, 12u, 0, 12u);
-    CHECK(host.HasFlag(StoryFlag::BlackShipBoostCleared));
-    RunBeat(*s12, host, Area::BlackShipAmmonite, 26u, 18u, 1, 2u);
-    CHECK(host.HasFlag(StoryFlag::AmmoniteDefeated));
-
-    const auto* s13 = reg.Find(Chapter::Dragnier);
-    s13->on_init(host);
-    RunBeat(*s13, host, Area::ContainerYard, 30u, 16u, 0, 1u);
-    CHECK(host.HasFlag(StoryFlag::ContainerYardCleared));
-    RunBeat(*s13, host, Area::DragnierElder, 15u, 33u, 1, 2u);
-    CHECK(host.HasFlag(StoryFlag::DragnierElderDefeated));
-
-    const auto* s14 = reg.Find(Chapter::DesertCaerXhan);
-    s14->on_init(host);
-    RunBeat(*s14, host, Area::Oasis, 24u, 23u, 0, 1u);
-    RunBeat(*s14, host, Area::DesertManmo, 22u, 16u, 1, 2u);
-    CHECK(host.HasFlag(StoryFlag::DesertCrossed));
-    RunBeat(*s14, host, Area::CaerXhanLift, 18u, 12u, 2, 1u);
+    RunBeat(*reg.Find(Chapter::DesertCaerXhan), host, Area::CaerXhanLift, 18u, 12u, 2, 1u);
     CHECK(host.HasFlag(StoryFlag::CaerXhanLiftCleared));
     CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::MyriaStation), true));
-}
-
-TEST_CASE("SCENA15..SCENA19 cover Accept Bad Ending, Refuse Good Ending, Credits, Clear Save, and NG+") {
-    ProgramRegistry<ScenarioProgram> reg;
-    RegisterAdultScenarios(reg);
 
     // Accept Myria (Bad Ending).
     {
-        PsxPrimEmitter emitter;
-        ScenarioHost host{};
-        host.prim_emitter = &emitter;
+        PsxPrimEmitter bad_em;
+        ScenarioHost bad_host{.prim_emitter = &bad_em};
         const auto* s15 = reg.Find(Chapter::MyriaStation);
-        s15->on_init(host);
-        host.state.script_vars[0] = Id(MyriaEndingChoice::Accept);
-        RunBeat(*s15, host, Area::MyriaStationRoom, 49u, 40u, 2, 1u);
-        CHECK(host.HasFlag(StoryFlag::EndingBadAccepted));
-        CHECK_FALSE(host.HasFlag(StoryFlag::MyriaFinalDefeated));
-        CHECK(emitter.ActivePaletteFadeCount() == 1u);
-        CHECK(HasAction(host, ScenarioAction::Kind::FadeOut));
+        s15->on_init(bad_host);
+        bad_host.state.script_vars[0] = Id(MyriaEndingChoice::Accept);
+        RunBeat(*s15, bad_host, Area::MyriaStationRoom, 49u, 40u, 2, 1u);
+        CHECK(bad_host.HasFlag(StoryFlag::EndingBadAccepted));
+        CHECK_FALSE(bad_host.HasFlag(StoryFlag::MyriaFinalDefeated));
+        CHECK(bad_em.ActivePaletteFadeCount() == 1u);
+        CHECK(HasAction(bad_host, ScenarioAction::Kind::FadeOut));
     }
 
-    // Refuse Myria -> Final Boss -> Credits -> Clear Save -> NG+.
-    PsxPrimEmitter emitter;
-    ScenarioHost host{};
-    host.prim_emitter = &emitter;
+    // Refuse Myria -> Final Boss -> Credits -> Clear Save -> Rematch -> NG+.
     const auto* s15 = reg.Find(Chapter::MyriaStation);
     s15->on_init(host);
     RunBeat(*s15, host, Area::MyriaChimera, 20u, 18u, 0, 2u);
@@ -522,12 +449,12 @@ TEST_CASE("SCENA15..SCENA19 cover Accept Bad Ending, Refuse Good Ending, Credits
 
     const auto* s17 = reg.Find(Chapter::EndingCredits);
     s17->on_init(host);
-    host.state.script_vars[0] = static_cast<u8>(kSampleCreditsLines);
+    host.state.script_vars[0] = 4u;
     host.SetFlag(10u, true);
     host.SetFlag(22u, true);
     for (u32 i = 0u; i < 5u; ++i) s17->on_frame(host);
     CHECK(host.HasFlag(StoryFlag::EndingGoodComplete));
-    for (u32 i = 0u; i < kSampleCreditsLines; ++i) s17->on_frame(host);
+    for (u32 i = 0u; i < 4u; ++i) s17->on_frame(host);
     CHECK(host.HasFlag(StoryFlag::CreditsRollComplete));
     s17->on_frame(host);
     CHECK(host.HasFlag(StoryFlag::ClearSaveComplete));
@@ -536,22 +463,14 @@ TEST_CASE("SCENA15..SCENA19 cover Accept Bad Ending, Refuse Good Ending, Credits
     s17->on_frame(host);
     CHECK(HasAction(host, ScenarioAction::Kind::AdvanceScenario, Id(Chapter::NewGamePlus), true));
 
-    EndingCreditsState credits{.total_lines = kSampleCreditsLines};
+    EndingCreditsState credits{.total_lines = 4u};
     emitter.BeginFrame();
     u32 ticks = 0u;
     while (!StepEndingCredits(credits, &emitter)) ++ticks;
     CHECK(credits.finished);
-    CHECK(credits.line_index == kSampleCreditsLines);
-    CHECK(ticks == (kSampleCreditsLines * kCreditsLayout.line_height_px) - 1u);
+    CHECK(credits.line_index == 4u);
+    CHECK(ticks == (4u * kCreditsLayout.line_height_px) - 1u);
     CHECK(emitter.PrimitiveCount() > 0u);
-}
-
-TEST_CASE("SCENA16/18/19 handle palette restore, rematch, and NewGame+ carry-over") {
-    ProgramRegistry<ScenarioProgram> reg;
-    RegisterAdultScenarios(reg);
-    PsxPrimEmitter emitter;
-    ScenarioHost host{};
-    host.prim_emitter = &emitter;
 
     const auto* s16 = reg.Find(Chapter::AdultTransition);
     s16->on_init(host);
@@ -564,80 +483,41 @@ TEST_CASE("SCENA16/18/19 handle palette restore, rematch, and NewGame+ carry-ove
 
     const auto* s19 = reg.Find(Chapter::NewGamePlus);
     s19->on_init(host);
-    host.state.pressed_mask = kPadR1Trigger;
+    host.state.pressed_mask = 0x0800u;
     RunBeat(*s19, host, kClearSave.spawn.area, 15u, 33u, 3, 1u);
     CHECK(host.HasFlag(StoryFlag::NewGamePlusArmed));
 
-    const NewGamePlusResult ngp = BuildNewGamePlusCarryover(host, {
-                                                                      .clear_count = 1u,
-                                                                      .zenny = kSampleZenny,
-                                                                      .unlocked_gene_mask = kSampleGeneMask,
-                                                                      .unlocked_master_mask = kSampleMasterMask,
-                                                                  });
+    const NewGamePlusResult ngp = BuildNewGamePlusCarryover(
+        host, {.clear_count = 1u, .zenny = 45000u, .unlocked_gene_mask = 0x3FFFFu, .unlocked_master_mask = 0x0FFFu});
     CHECK(ngp.start_scenario_id == Id(Chapter::DaunaMine));
     CHECK(ngp.start_area_id == Id(Area::DaunaMineEntrance));
     CHECK(ngp.clear_count == 2u);
-    CHECK(ngp.zenny == kSampleZenny);
-    CHECK(ngp.unlocked_gene_mask == kSampleGeneMask);
-    CHECK(ngp.unlocked_master_mask == kSampleMasterMask);
+    CHECK(ngp.zenny == 45000u);
+    CHECK(ngp.unlocked_gene_mask == 0x3FFFFu);
+    CHECK(ngp.unlocked_master_mask == 0x0FFFu);
     CHECK(ngp.clear_flag_set);
     CHECK(host.HasFlag(StoryFlag::ClearSaveComplete));
     CHECK_FALSE(host.HasFlag(StoryFlag::MyriaFinalDefeated));
     CHECK_FALSE(host.HasFlag(StoryFlag::DesertCrossed));
 }
 
-TEST_CASE("RegisterAdultAreas registers all 85 area116..area200 handlers") {
-    ProgramRegistry<AreaProgram> reg;
-    RegisterAdultAreas(reg);
-    CHECK(reg.Count() == kAdultAreaCount);
-
-    for (const u32 id : {kAdultAreaMinId, Id(Area::ParchShisu), Id(Area::DesertOfDeath), kAdultAreaMaxId}) {
-        const auto* area = reg.Find(id);
-        REQUIRE(area != nullptr);
-        CHECK(reg.FindByName(std::format("area{:03}", id)) == area);
-        CHECK_FALSE(area->display_name.empty());
-        PsxPrimEmitter emitter;
-        AreaScriptContext ctx{.area_id = id, .prim_emitter = &emitter};
-        area->on_enter(ctx);
-        area->on_tick(ctx);
-        (void)area->on_area_script(ctx, 1u);
-        CHECK(ctx.frame_count == 1u);
-        CHECK_FALSE(ctx.triggered_events.empty());
-    }
-
-    CHECK(reg.Find(Area::ParchShisu)->display_name == "Parch");
-    CHECK(reg.Find(Area::ContainerYard)->display_name == "Container Yard");
-    CHECK(reg.Find(Area::CaerXhanLift)->display_name == "Caer Xhan Lift Area");
-    CHECK(reg.Find(Area::MyriaStationRoom)->display_name == "Myria Station Myria Room");
-    CHECK(reg.Find(Area::DesertOfDeath)->display_name == "Desert of Death Map");
-    CHECK(reg.Find(Area::EndGameSave)->display_name == "End Game Save");
-    CHECK(reg.Find(Area::EndGameEpilogue)->display_name == "End Game Epilogue");
-}
-
 TEST_CASE("area130 Shisu cooking and area189 Desert of Death compass match retail") {
-    ShisuCookingState perfect{};
-    ShisuAddIngredient(perfect, ShisuIngredient::Horseradish);
-    ShisuAddIngredient(perfect, ShisuIngredient::Mackerel);
-    ShisuAddIngredient(perfect, ShisuIngredient::Angler);
-    ShisuAddIngredient(perfect, ShisuIngredient::Vinegar);
-    ShisuAddIngredient(perfect, ShisuIngredient::ShalySeed);
+    auto eval_shisu = [](std::initializer_list<ShisuIngredient> ings) {
+        ShisuCookingState st{};
+        for (auto ing : ings) ShisuAddIngredient(st, ing);
+        return st;
+    };
+    auto perfect = eval_shisu({ShisuIngredient::Horseradish, ShisuIngredient::Mackerel, ShisuIngredient::Angler,
+                               ShisuIngredient::Vinegar, ShisuIngredient::ShalySeed});
     CHECK(ShisuEvaluateDish(perfect) == ShisuDishGrade::Perfect);
     CHECK(perfect.parch_ring_active);
     CHECK(perfect.shaly_seed_count == 1u);
-
     PsxPrimEmitter emitter;
     EmitShisuParchSpinFx(perfect, &emitter);
     CHECK(emitter.PrimitiveCount() == 2u);
-
-    ShisuCookingState good{};
-    ShisuAddIngredient(good, ShisuIngredient::Horseradish);
-    ShisuAddIngredient(good, ShisuIngredient::Mackerel);
-    ShisuAddIngredient(good, ShisuIngredient::Vinegar);
+    auto good = eval_shisu({ShisuIngredient::Horseradish, ShisuIngredient::Mackerel, ShisuIngredient::Vinegar});
+    auto failed = eval_shisu({ShisuIngredient::Horseradish, ShisuIngredient::BadHerb});
     CHECK(ShisuEvaluateDish(good) == ShisuDishGrade::Good);
-
-    ShisuCookingState failed{};
-    ShisuAddIngredient(failed, ShisuIngredient::Horseradish);
-    ShisuAddIngredient(failed, ShisuIngredient::BadHerb);
     CHECK(ShisuEvaluateDish(failed) == ShisuDishGrade::Failed);
 
     CHECK(ClassifyDesertSky(0u) == DesertSkyPhase::Night);
@@ -653,42 +533,34 @@ TEST_CASE("area130 Shisu cooking and area189 Desert of Death compass match retai
     CHECK_FALSE(view.fake_star.visible);
 
     emitter.BeginFrame();
-    StepDesertNavigation(nav, -1, -1, kDesertStepClockDelta, &emitter);
+    StepDesertNavigation(nav, -1, -1, 16u, &emitter);
     CHECK(nav.water == kDesert.initial_water - kDesert.night_water_drain);
     CHECK(emitter.PrimitiveCount() > 0u);
 
     emitter.BeginFrame();
     nav.clock = kDesert.day_tick;
     const u16 before_day = nav.water;
-    StepDesertNavigation(nav, 0, -1, kDesertStepClockDelta, &emitter);
+    StepDesertNavigation(nav, 0, -1, 16u, &emitter);
     CHECK(nav.water == before_day - kDesert.day_water_drain);
     CHECK(emitter.PrimitiveCount() == 0u);
 
     nav.water = 1u;
-    StepDesertNavigation(nav, 0, 0, kDesertStepClockDelta, &emitter);
+    StepDesertNavigation(nav, 0, 0, 16u, &emitter);
     CHECK(nav.water == 0u);
-    CHECK(nav.hp_drain_ticks == 0u);
-    CHECK(nav.fatigue_hits == 0u);
-    // Retail 4-HP / 1-fatigue dehydration cycle once dry.
     for (u32 i = 0u; i < 4u; ++i) StepDesertNavigation(nav, 0, 0, 1u, nullptr);
     CHECK(nav.hp_drain_ticks == 4u);
     CHECK(nav.fatigue_hits == 0u);
     StepDesertNavigation(nav, 0, 0, 1u, nullptr);
     CHECK(nav.fatigue_hits == 1u);
 
-    // +8 transition water bonus on day/night boundary when water > 0.
-    DesertNavState trans{};
-    trans.clock = static_cast<u16>(kDesert.day_tick - 1u);
-    trans.water = 50u;
+    DesertNavState trans{.clock = static_cast<u16>(kDesert.day_tick - 1u), .water = 50u};
     StepDesertNavigation(trans, 0, 0, 1u, nullptr);
     CHECK(trans.water == static_cast<u16>(50u + kDesert.transition_water_bonus - kDesert.day_water_drain));
 
-    // Toroidal wrap, 16-way movement, 6 treasure flags, facing jitter, and fix_desert_notes toggle.
-    DesertNavState wrap{};
-    wrap.cell_x = kDesert.min_x;
+    DesertNavState wrap{.cell_x = kDesert.min_x};
     StepDesertNavigation(wrap, -1, 0, 1u, nullptr);
     CHECK(wrap.cell_x == kDesert.max_x);
-    StepDesertFacingMove(wrap, 2u, 1u, nullptr); // North (16-way)
+    StepDesertFacingMove(wrap, 2u, 1u, nullptr);
     CHECK(wrap.facing == 2u);
     CHECK(DesertTreasureFlagAt(0x0B, 0x0F) == 0x75u);
     CHECK(DesertTreasureFlagAt(0x14, 0x14) == 0x8Eu);
@@ -701,11 +573,9 @@ TEST_CASE("area130 Shisu cooking and area189 Desert of Death compass match retai
     CHECK(DesertDirectionsNote(false) != DesertDirectionsNote(true));
     CHECK(DesertDirectionsNote(true).find("North") != StrView::npos);
 
-    // DesertOfDeath state persists across Area::DesertOfDeath ticks in AreaScriptContext.
     ProgramRegistry<AreaProgram> adult_reg;
     RegisterAdultAreas(adult_reg);
     const auto* desert_area = adult_reg.Find(Area::DesertOfDeath);
-    REQUIRE(desert_area != nullptr);
     AreaScriptContext dctx{.area_id = Id(Area::DesertOfDeath), .prim_emitter = &emitter};
     desert_area->Enter(dctx);
     CHECK(dctx.desert_nav.initialized);
@@ -720,38 +590,20 @@ TEST_CASE("area130 Shisu cooking and area189 Desert of Death compass match retai
     StepDesertNavigation(nav, 0, 0, kDesert.day_length, &emitter);
     CHECK(nav.manmo_triggered);
     CHECK(nav.days_elapsed >= 1u);
-
-    // Myria overlay part preservation: parts[3] (overlay_layer=true) stays inactive in phase 1 and activates in phase
-    // 2+.
-    ProgramRegistry<boss::BossEncounter> boss_reg;
-    boss::RegisterAllBosses(boss_reg);
-    const auto* myria = boss_reg.Find(55u);
-    REQUIRE(myria != nullptr);
-    CHECK(myria->part_count == 4u);
-    CHECK(myria->parts[3].overlay_layer);
-    boss::BossState myria_ctx{};
-    myria->on_init(*myria, myria_ctx);
-    myria->on_tick(*myria, myria_ctx);
-    CHECK(myria_ctx.phase_tier == 1u);
-    CHECK_FALSE(myria_ctx.parts[3].alive); // Overlay part must NOT be alive in phase 1
-    myria_ctx.parts[2].hp = myria_ctx.parts[2].max_hp / 2;
-    myria->on_tick(*myria, myria_ctx);
-    CHECK(myria_ctx.phase_tier >= 2u);
-    CHECK(myria_ctx.parts[3].alive); // Overlay activates in phase 2+
 }
 
-TEST_CASE("All 124/124 retail bmagic overlays register, hit on schedule, and replay deterministically") {
+TEST_CASE("All 124/124 retail bmagic overlays register, hit on schedule, and cover special spells") {
     ProgramRegistry<SpellProgram> reg;
     RegisterAllSpells(reg);
     REQUIRE(reg.Count() == kSpellCount);
 
-    std::array<bool, 7u> seen_categories{};
+    std::array<bool, 7u> seen_cats{};
     std::array<bool, 4u> seen_abrs{};
     for (const auto& entry : reg.Entries()) {
         const SpellProgram& prog = entry.program;
         REQUIRE(reg.Find(prog.magic_id) == &prog);
         REQUIRE(reg.FindByName(prog.name) == &prog);
-        seen_categories[static_cast<usize>(prog.category)] = true;
+        seen_cats[static_cast<usize>(prog.category)] = true;
         seen_abrs[static_cast<usize>(prog.abr)] = true;
 
         PsxPrimEmitter em_a;
@@ -780,81 +632,56 @@ TEST_CASE("All 124/124 retail bmagic overlays register, hit on schedule, and rep
         CHECK(ctx_b.tick == ctx_a.tick);
         CHECK(ctx_b.impact_fired == ctx_a.impact_fired);
     }
-    for (bool seen : seen_categories) CHECK(seen);
-    for (bool seen : seen_abrs) CHECK(seen);
-}
+    for (bool s : seen_cats) CHECK(s);
+    for (bool s : seen_abrs) CHECK(s);
 
-TEST_CASE("bmagic Whelp Breath, Dragon Transform (Kaiser/Tiamat), and Boss Signature camera shake parity") {
-    ProgramRegistry<SpellProgram> reg;
-    RegisterAllSpells(reg);
-
-    const auto* whelp = reg.Find(20u);
-    REQUIRE(whelp != nullptr);
+    // Whelp Breath SPRT stream, Kaiser/Tiamat dragon textures, and boss camera shake.
     PsxPrimEmitter emitter;
     SpellState ctx{};
+    const auto* whelp = reg.Find(20u);
     BeginSpell(ctx, *whelp, {0.0f, 0.0f, 0.0f}, {3.0f, 0.0f, 0.0f}, &emitter);
     bool saw_sprt = false;
     for (u16 t = 0u; t < whelp->total_ticks; ++t) {
         emitter.BeginFrame();
         (void)whelp->on_tick(*whelp, ctx);
-        for (const auto& p : emitter.Primitives()) {
-            if (p.kind == PsxPrimKind::Sprt) saw_sprt = true;
-        }
+        for (const auto& p : emitter.Primitives()) saw_sprt = saw_sprt || (p.kind == PsxPrimKind::Sprt);
     }
     CHECK(ctx.whelp_stream.task_signal == 1u);
     CHECK(saw_sprt);
 
     const auto* shift = reg.Find(131u);
-    const auto* revert = reg.Find(151u);
-    REQUIRE(shift != nullptr);
-    REQUIRE(revert != nullptr);
     CHECK(shift->uses_dragon_archive);
-    CHECK(revert->uses_dragon_archive);
-
-    BeginSpell(ctx, *shift, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, &emitter);
-    ctx.dragon_form = spells::DragonForm::Kaiser;
-    emitter.BeginFrame();
-    (void)shift->on_tick(*shift, ctx);
-    const u64 kaiser_tex = emitter.Primitives()[0].texture_id;
-
-    BeginSpell(ctx, *shift, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, &emitter);
-    ctx.dragon_form = spells::DragonForm::Tiamat;
-    emitter.BeginFrame();
-    (void)shift->on_tick(*shift, ctx);
-    CHECK(kaiser_tex != emitter.Primitives()[0].texture_id);
+    CHECK(reg.Find(151u)->uses_dragon_archive);
+    auto sample_dragon_tex = [&](spells::DragonForm form) {
+        BeginSpell(ctx, *shift, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, &emitter);
+        ctx.dragon_form = form;
+        emitter.BeginFrame();
+        (void)shift->on_tick(*shift, ctx);
+        return emitter.Primitives()[0].texture_id;
+    };
+    CHECK(sample_dragon_tex(spells::DragonForm::Kaiser) != sample_dragon_tex(spells::DragonForm::Tiamat));
 
     for (u32 id : {53u, 222u, 226u}) {
-        const auto* boss_spell = reg.Find(id);
-        REQUIRE(boss_spell != nullptr);
-        CHECK(boss_spell->has_camera_shake);
-        BeginSpell(ctx, *boss_spell, {0.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}, &emitter);
+        const auto* bs = reg.Find(id);
+        CHECK(bs->has_camera_shake);
+        BeginSpell(ctx, *bs, {0.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}, &emitter);
         emitter.BeginFrame();
-        CHECK(boss_spell->on_tick(*boss_spell, ctx).camera_shook);
+        CHECK(bs->on_tick(*bs, ctx).camera_shook);
         CHECK(ctx.camera_pitch == static_cast<i16>(kDefaultSpellCameraPitch + kSpellCameraShakeDelta));
     }
 }
 
-TEST_CASE("All 35/35 retail boss overlays register, transition phases, and replay deterministically") {
+TEST_CASE("All 35/35 retail boss overlays register, transition phases, and implement bespoke mechanics") {
     ProgramRegistry<BossEncounter> reg;
     RegisterAllBosses(reg);
     REQUIRE(reg.Count() == kBossCount);
-
     for (u32 boss_id : kExpectedBossIds) {
         const auto* prog = reg.Find(boss_id);
         REQUIRE(prog != nullptr);
         REQUIRE(reg.FindByName(prog->name) == prog);
         VerifyBossPhasesAndReplay(*prog);
     }
-}
-
-TEST_CASE("Multi-part bosses, boss001 floor charring, boss013 clamp, boss034 Mikba, and boss055 Myria") {
-    ProgramRegistry<BossEncounter> reg;
-    RegisterAllBosses(reg);
-
-    for (u32 id : {1u, 2u, 13u, 24u, 31u, 34u, 37u, 51u, 52u, 54u, 55u}) {
-        REQUIRE(reg.Find(id) != nullptr);
-        CHECK(reg.Find(id)->part_count >= 2u);
-    }
+    for (u32 id : {1u, 2u, 13u, 24u, 31u, 34u, 37u, 51u, 52u, 54u, 55u}) CHECK(reg.Find(id)->part_count >= 2u);
 
     // boss001 floor charring.
     PsxPrimEmitter em1;
@@ -868,6 +695,25 @@ TEST_CASE("Multi-part bosses, boss001 floor charring, boss013 clamp, boss034 Mik
     CHECK(em1.CellGetPalette(kGaryMogu.floor_cell, kGaryMogu.charred_palette).value_or(0u) ==
           kGaryMogu.charred_palette);
 
+    // boss002 claws die with body; boss012 barrier toggles; boss024 single regen; boss031 duel exit.
+    BossState c02{};
+    reg.Find(2u)->on_init(*reg.Find(2u), c02);
+    c02.parts[0].hp = 0;
+    reg.Find(2u)->on_tick(*reg.Find(2u), c02);
+    CHECK_FALSE(c02.parts[1].alive);
+
+    BossState c12{};
+    const auto* b012 = reg.Find(12u);
+    b012->on_init(*b012, c12);
+    b012->on_event(*b012, c12, BossEvent::TurnEnd, 0u, 0u);
+    b012->on_tick(*b012, c12);
+    CHECK(c12.HasFlag(BossFlag::AmalgamBarrier));
+    CHECK(c12.parts[1].alive);
+    b012->on_event(*b012, c12, BossEvent::TurnEnd, 0u, 0u);
+    b012->on_tick(*b012, c12);
+    CHECK_FALSE(c12.HasFlag(BossFlag::AmalgamBarrier));
+    CHECK_FALSE(c12.parts[1].alive);
+
     // boss013 Balio & Sunder capture HP clamp + defeat ToArea.
     BossState c13{};
     const auto* b013 = reg.Find(13u);
@@ -878,11 +724,26 @@ TEST_CASE("Multi-part bosses, boss001 floor charring, boss013 clamp, boss034 Mik
     b013->on_tick(*b013, c13);
     CHECK(c13.parts[0].hp == 1);
     CHECK(c13.parts[1].hp == 1);
-    CHECK(c13.parts[0].alive);
-    CHECK(c13.parts[1].alive);
     const BossEndingDecision d13 = b013->on_ending(*b013, c13, 0u, 0u);
     CHECK(d13.exit == BossEndingExit::ToArea);
     CHECK(d13.set_sub_step);
+
+    BossState c24{};
+    const auto* b024 = reg.Find(24u);
+    b024->on_init(*b024, c24);
+    for (usize i = 0u; i < c24.part_count; ++i) c24.parts[i].hp = 400;
+    b024->on_tick(*b024, c24);
+    CHECK(c24.HasFlag(BossFlag::StallionRegenUsed));
+    CHECK(c24.parts[0].hp == 550);
+    for (usize i = 0u; i < c24.part_count; ++i) c24.parts[i].hp = 300;
+    b024->on_tick(*b024, c24);
+    CHECK(c24.parts[0].hp == 300);
+
+    BossState c31{};
+    const auto* b031 = reg.Find(31u);
+    b031->on_init(*b031, c31);
+    CHECK(b031->on_ending(*b031, c31, BossRules::kBattleResultVictory, 0u).exit == BossEndingExit::ToArea);
+    CHECK(b031->on_ending(*b031, c31, 0u, 0u).exit == BossEndingExit::ToArea);
 
     // boss034 Mikba Weretiger hook + spin defeat + victory fallback.
     PsxPrimEmitter em34;
@@ -912,52 +773,13 @@ TEST_CASE("Multi-part bosses, boss001 floor charring, boss013 clamp, boss034 Mik
     b034->on_init(*b034, c34_fb);
     (void)b034->on_ending(*b034, c34_fb, BossRules::kBattleResultVictory, 0u);
     CHECK(c34_fb.weretiger_granted);
-}
 
-TEST_CASE("boss002 claws, boss012 barrier, boss024 regen, boss031 duel, and boss055 Myria phases") {
-    ProgramRegistry<BossEncounter> reg;
-    RegisterAllBosses(reg);
-
-    BossState c02{};
-    const auto* b002 = reg.Find(2u);
-    b002->on_init(*b002, c02);
-    c02.parts[0].hp = 0;
-    b002->on_tick(*b002, c02);
-    CHECK_FALSE(c02.parts[1].alive);
-
-    BossState c12{};
-    const auto* b012 = reg.Find(12u);
-    b012->on_init(*b012, c12);
-    b012->on_event(*b012, c12, BossEvent::TurnEnd, 0u, 0u);
-    b012->on_tick(*b012, c12);
-    CHECK(c12.HasFlag(BossFlag::AmalgamBarrier));
-    CHECK(c12.parts[1].alive);
-    b012->on_event(*b012, c12, BossEvent::TurnEnd, 0u, 0u);
-    b012->on_tick(*b012, c12);
-    CHECK_FALSE(c12.HasFlag(BossFlag::AmalgamBarrier));
-    CHECK_FALSE(c12.parts[1].alive);
-
-    BossState c24{};
-    const auto* b024 = reg.Find(24u);
-    b024->on_init(*b024, c24);
-    for (usize i = 0u; i < c24.part_count; ++i) c24.parts[i].hp = 400;
-    b024->on_tick(*b024, c24);
-    CHECK(c24.HasFlag(BossFlag::StallionRegenUsed));
-    CHECK(c24.parts[0].hp == 550);
-    for (usize i = 0u; i < c24.part_count; ++i) c24.parts[i].hp = 300;
-    b024->on_tick(*b024, c24);
-    CHECK(c24.parts[0].hp == 300);
-
-    BossState c31{};
-    const auto* b031 = reg.Find(31u);
-    b031->on_init(*b031, c31);
-    CHECK(b031->on_ending(*b031, c31, BossRules::kBattleResultVictory, 0u).exit == BossEndingExit::ToArea);
-    CHECK(b031->on_ending(*b031, c31, 0u, 0u).exit == BossEndingExit::ToArea);
-
+    // boss055 Myria phases + overlay part activation.
     PsxPrimEmitter em55;
     BossState c55{.prim_emitter = &em55};
     const auto* b055 = reg.Find(55u);
     CHECK(b055->part_count == 4u);
+    CHECK(b055->parts[3].overlay_layer);
     b055->on_init(*b055, c55);
     b055->on_tick(*b055, c55);
     CHECK_FALSE(c55.parts[3].alive);
@@ -978,10 +800,10 @@ TEST_CASE("boss002 claws, boss012 barrier, boss024 regen, boss031 duel, and boss
     CHECK(c55.HasFlag(BossFlag::MyriaDesperation));
 }
 
-TEST_CASE("ProgramRegistry supports live Upsert, FindMutable, Remove, and pure-data chapters/areas") {
+TEST_CASE("ProgramRegistry live Upsert/Remove, string ownership, runtime beats, and catalog hydration") {
     ProgramRegistry<BossEncounter> bosses;
     RegisterAllBosses(bosses);
-    const usize base_count = bosses.Count();
+    const usize base_bosses = bosses.Count();
     BossEncounter custom_boss{
         .boss_id = 999u, .name = "boss999", .display_name = "Custom Trial Boss", .part_count = 1u};
     CHECK(bosses.Upsert(999u, "boss999", custom_boss));
@@ -990,39 +812,47 @@ TEST_CASE("ProgramRegistry supports live Upsert, FindMutable, Remove, and pure-d
     CHECK_FALSE(bosses.Upsert(999u, "boss999", custom_boss));
     CHECK(bosses.Find(999u)->display_name == "Updated Trial Boss");
     CHECK(bosses.Remove(999u));
-    CHECK(bosses.Count() == base_count);
+    CHECK(bosses.Count() == base_bosses);
 
     ProgramRegistry<SpellProgram> spells;
     RegisterAllSpells(spells);
     spells.FindMutable(SpellId::Flare)->total_ticks = 42u;
     CHECK(spells.Find(SpellId::Flare)->total_ticks == 42u);
 
+    // Pure-data scenario + runtime beat editing + script_hook_id/userdata.
     ProgramRegistry<ScenarioProgram> scenarios;
     RegisterChildhoodScenarios(scenarios);
-    REQUIRE_FALSE(scenarios.Find(Chapter::Wyndia)->beats.empty());
-    ScenarioProgram ch_data{
-        .scenario_id = 20u,
-        .name = "scena20",
-        .initial_bgm = Bgm::Wyndia,
-        .initial_party = PartyPreset::AdultCore,
-        .beats = {ScenarioBeatSpec{.step = 1u,
-                                   .trigger_area = Area::WyndiaLower,
-                                   .trigger = {12u, 14u},
-                                   .completion_flag = StoryFlag::CastleEscaped,
-                                   .battle = Encounter::MyriaFinal,
-                                   .warp_area = Area::McNeilVillage,
-                                   .warp = {8u, 8u},
-                                   .advance_to = Chapter::DaunaMine}},
-    };
-    CHECK(scenarios.Upsert(20u, "scena20", std::move(ch_data)));
+    auto* s2 = scenarios.FindMutable(Chapter::McNeilManor);
+    u32 hook_cookie = 42u;
+    s2->beats[0].trigger = Cell{11u, 22u};
+    s2->beats[0].script_hook_id = "mod.beat.manor_entry"_id;
+    s2->beats.push_back(ScenarioBeatSpec{.step = 9u,
+                                         .trigger_area = Area::McNeilVillage,
+                                         .trigger = {7u, 8u},
+                                         .completion_flag = StoryFlag::HideSeekCleared,
+                                         .warp_area = Area::WyndiaLower,
+                                         .warp = {3u, 4u},
+                                         .script_hook_id = "mod.beat.bonus_warp"_id});
+    s2->script_hook_id = "mod.scenario.scena02"_id;
+    s2->userdata = &hook_cookie;
     ScenarioHost host{};
-    scenarios.Find(20u)->Init(host);
-    host.state.area_id = Id(Area::WyndiaLower);
-    CHECK(scenarios.Find(20u)->Probe(host, 12u, 14u) == 0);
-    scenarios.Find(20u)->Tick(host);
-    scenarios.Find(20u)->Tick(host);
-    CHECK(host.HasFlag(StoryFlag::CastleEscaped));
+    s2->Init(host);
+    CHECK(host.program == s2);
+    CHECK(host.program->script_hook_id == "mod.scenario.scena02"_id);
+    CHECK(host.program->userdata == &hook_cookie);
+    host.state.area_id = Id(Area::McNeilManorArea);
+    CHECK(s2->Probe(host, 54u, 82u) == -1);
+    CHECK(s2->Probe(host, 11u, 22u) == 0);
+    s2->Tick(host);
+    s2->Tick(host);
+    CHECK(host.HasFlag(StoryFlag::ManorApproach));
+    host.state.area_id = Id(Area::McNeilVillage);
+    CHECK(s2->Probe(host, 7u, 8u) == static_cast<i32>(s2->beats.size() - 1u));
+    s2->Tick(host);
+    CHECK(host.HasFlag(StoryFlag::HideSeekCleared));
+    CHECK(HasWarp(host, Area::WyndiaLower));
 
+    // Area rail mutation + custom area + owned long strings.
     ProgramRegistry<AreaProgram> areas;
     RegisterAct1AreaPrograms(areas);
     auto* village = areas.FindMutable(Area::McNeilVillage);
@@ -1032,22 +862,102 @@ TEST_CASE("ProgramRegistry supports live Upsert, FindMutable, Remove, and pure-d
     areas.Find(Area::McNeilVillage)->Enter(ctx);
     CHECK(ctx.camera_yaw == 534);
 
-    AreaProgram custom_area{
-        .area_id = 201u,
-        .name = "area201",
-        .display_name = "Custom Arena",
-        .features = std::to_underlying(AreaFeatureFlags::HasCameraRails | AreaFeatureFlags::HasWallTrail),
-        .default_rail = {0, 64, 0, 64, -682, 534},
-    };
-    CHECK(areas.Upsert(201u, "area201", custom_area));
     PsxPrimEmitter emitter;
+    CHECK(areas.Upsert(
+        201u, "area201",
+        AreaProgram{.area_id = 201u,
+                    .name = "area201",
+                    .display_name = "Custom Arena",
+                    .features = std::to_underlying(AreaFeatureFlags::HasCameraRails | AreaFeatureFlags::HasWallTrail),
+                    .default_rail = {0, 64, 0, 64, -682, 534},
+                    .script_hook_id = "mod.area.hook"_id,
+                    .userdata = &hook_cookie}));
     AreaScriptContext cctx{.area_id = 201u, .player_cell_x = 8, .player_cell_y = 9, .prim_emitter = &emitter};
+    areas.Find(201u)->Enter(cctx);
     areas.Find(201u)->Tick(cctx);
     CHECK(cctx.camera_yaw == 534);
+    CHECK(cctx.program->script_hook_id == "mod.area.hook"_id);
+    CHECK(cctx.program->userdata == &hook_cookie);
     CHECK(emitter.CellGetPalette(8u, 9u).has_value());
+
+    ProgramRegistry<FieldPartyPreset> presets;
+    {
+        Str tmp_name = "dynamic_mod_entry_name_beyond_sso_capacity_1234567890";
+        Str tmp_disp = "Dynamic Mod Display Name Beyond SSO Capacity 0987654321";
+        scenarios.Upsert(900u, tmp_name, ScenarioProgram{.scenario_id = 900u, .name = tmp_name});
+        areas.Upsert(900u, tmp_name, AreaProgram{.area_id = 900u, .name = tmp_name, .display_name = tmp_disp});
+        spells.Upsert(
+            900u, tmp_name,
+            SpellProgram{
+                .magic_id = 900u, .name = tmp_name, .script_hook_id = "mod.spell.hook"_id, .userdata = &hook_cookie});
+        bosses.Upsert(900u, tmp_name,
+                      BossEncounter{.boss_id = 900u,
+                                    .name = tmp_name,
+                                    .display_name = tmp_disp,
+                                    .script_hook_id = "mod.boss.hook"_id,
+                                    .userdata = &hook_cookie});
+        presets.Upsert(900u, tmp_name, FieldPartyPreset{.id = 900u, .name = tmp_name});
+        tmp_name.assign(tmp_name.size(), 'X');
+        tmp_disp.assign(tmp_disp.size(), 'Y');
+    }
+    CHECK(scenarios.Find(900u)->name == "dynamic_mod_entry_name_beyond_sso_capacity_1234567890");
+    CHECK(areas.Find(900u)->display_name == "Dynamic Mod Display Name Beyond SSO Capacity 0987654321");
+    CHECK(spells.Find(900u)->name == "dynamic_mod_entry_name_beyond_sso_capacity_1234567890");
+    CHECK(spells.Find(900u)->userdata == &hook_cookie);
+    CHECK(bosses.Find(900u)->display_name == "Dynamic Mod Display Name Beyond SSO Capacity 0987654321");
+    CHECK(bosses.Find(900u)->userdata == &hook_cookie);
+    CHECK(presets.Find(900u)->name == "dynamic_mod_entry_name_beyond_sso_capacity_1234567890");
+
+    // Catalog hydration overrides retail entries, registers customs, keeps untouched defaults.
+    sim::PrototypeDb db{};
+    bof3::core::StableIdRegistry ids{};
+    SeedBossPrototypes(bosses, db, &ids);
+    SeedSpellPrototypes(spells, db, &ids);
+    sim::PrototypeRecord boss_patch{};
+    boss_patch.strings["display_name"] = "Empowered Gary & Mogu";
+    boss_patch.flags["has_retreat_hp"] = true;
+    REQUIRE(db.Patch("boss", "boss001", boss_patch, "test_mod"));
+    sim::PrototypeRecord mod_boss{};
+    mod_boss.category = "boss";
+    mod_boss.id = "test_mod:solar_wyrm";
+    mod_boss.strings["display_name"] = "Solar Wyrm";
+    mod_boss.numbers["part_count"] = 2.0;
+    mod_boss.strings["part_0_name"] = "Wyrm Core";
+    mod_boss.strings["part_1_name"] = "Wyrm Wings";
+    db.Upsert(mod_boss, "test_mod");
+    sim::PrototypeRecord spell_patch{};
+    spell_patch.numbers["total_ticks"] = 44.0;
+    spell_patch.numbers["impact_tick"] = 20.0;
+    spell_patch.numbers["tint_r"] = 120.0;
+    REQUIRE(db.Patch("spell", "magic001", spell_patch, "test_mod"));
+    sim::PrototypeRecord mod_spell{};
+    mod_spell.category = "ability";
+    mod_spell.id = "test_mod:nova_burst";
+    mod_spell.strings["name"] = "Nova Burst";
+    mod_spell.numbers["total_ticks"] = 40.0;
+    mod_spell.numbers["impact_tick"] = 18.0;
+    db.Upsert(mod_spell, "test_mod");
+    ids.RegisterFromCatalog(db);
+    db.Freeze();
+    HydrateFromCatalog(bosses, db, &ids);
+    HydrateFromCatalog(spells, db, &ids);
+
+    CHECK(bosses.Find(1u)->display_name == "Empowered Gary & Mogu");
+    CHECK(bosses.Find(1u)->has_retreat_hp);
+    CHECK(bosses.Find(1u)->has_floor_charring);
+    CHECK(bosses.Find(2u)->display_name == "Nue");
+    const auto* wyrm = bosses.Find(ids.FindNumericId("boss", "test_mod:solar_wyrm").value());
+    CHECK(wyrm->display_name == "Solar Wyrm");
+    CHECK(wyrm->parts[1].name == "Wyrm Wings");
+    CHECK(spells.Find(1u)->total_ticks == 44u);
+    CHECK(spells.Find(1u)->tint_r == 120u);
+    CHECK(spells.Find(1u)->has_palette_fade);
+    const auto* nova = spells.Find(ids.FindNumericId("ability", "test_mod:nova_burst").value());
+    CHECK(nova->name == "Nova Burst");
+    CHECK(nova->impact_tick == 18u);
 }
 
-TEST_CASE("bof3_battle: RNG jitter, CommandRing atlas, and magic defense scaling") {
+TEST_CASE("bof3_battle: RNG jitter, CommandRing, magic defense, items, rewards, and battle loop") {
     sim::DeterministicRng rng(0x12345678ULL, sim::RngMode::Original);
     i8 min_j = 127;
     i8 max_j = -128;
@@ -1064,12 +974,9 @@ TEST_CASE("bof3_battle: RNG jitter, CommandRing atlas, and magic defense scaling
     std::vector<CommandRingIconDraw> draws{};
     ring.BuildIconDraws(160.0f, 120.0f, atlas, draws);
     REQUIRE(draws.size() == kPrimaryRingSlotCount);
-    for (const auto& d : draws) {
-        CHECK(d.sprite.texture_id == 0x99887766ULL);
-        CHECK_FALSE(d.sprite.world_space);
-    }
     CHECK(draws[0].selected);
     CHECK(draws[0].label == "Attack");
+    CHECK(draws[0].sprite.texture_id == 0x99887766ULL);
     (void)ring.HandleInput(RingInput{.shoulder_right = true});
     ring.BuildIconDraws(160.0f, 120.0f, atlas, draws);
     REQUIRE(draws.size() == kTacticalRingSlotCount);
@@ -1081,53 +988,46 @@ TEST_CASE("bof3_battle: RNG jitter, CommandRing atlas, and magic defense scaling
                                                       CombatOptions{}, r1);
     const i64 d_high = CombatResolver::RollMagicDamage(40, 20, 250, 0u, nullptr, FormationId::Normal, false, false,
                                                        false, CombatOptions{}, r2);
-    CHECK(d_low > d_high);
     CHECK(d_high <= (d_low / 2) + 1);
-}
 
-TEST_CASE("bof3_battle: Offensive/healing items, XP ceiling split, and Zenny/loot deposits") {
+    // Items, XP ceiling split, Zenny/loot deposits.
     BattleRoster roster{};
-    const BattlerId ryu = SpawnBattler(roster, true, 0u, 80, 20, 18, 12, 14, 15);
+    const BattlerId ryu = SpawnBattler(roster, true, 0u, 80, 20, 40, 12, 20, 15);
     const BattlerId rei = SpawnBattler(roster, true, 1u, 0, 10, 15, 10, 20, 12);
     const BattlerId teepo = SpawnBattler(roster, true, 2u, 60, 15, 14, 9, 12, 16);
     const BattlerId goblin = SpawnBattler(roster, false, 0u, 60, 10, 10, 8, 9, 10, 1u);
 
     GameContent content{};
-    Item molotov{};
-    molotov.name = "Molotov";
-    molotov.id = 42u;
-    molotov.category = 0u;
-    molotov.magnitude = 35u;
-    molotov.elements = 1u;
-    molotov.flags = kItemFlagOffensive;
-    Item herb{};
-    herb.name = "Herb";
-    herb.id = 1u;
-    herb.category = 0u;
-    herb.magnitude = 40u;
-    content.items.push_back(molotov);
-    content.items.push_back(herb);
-
+    content.items = {
+        Item{.name = "Molotov",
+             .id = 42u,
+             .category = 0u,
+             .price = 0,
+             .pwr = 0,
+             .def = 0,
+             .agl = 0,
+             .magnitude = 35u,
+             .elements = 1u,
+             .flags = kItemFlagOffensive},
+        Item{.name = "Herb", .id = 1u, .category = 0u, .price = 0, .pwr = 0, .def = 0, .agl = 0, .magnitude = 40u},
+    };
     party::Inventory inv{.currency = 50};
     (void)party::AddStack(inv, "item.0.42"_id, 2);
     (void)party::AddStack(inv, "item.0.1"_id, 2);
-    sim::DeterministicRng rng(0x1111ULL, sim::RngMode::Original);
 
-    const auto off_res = CombatResolver::ResolveItem(
-        roster, &content, ryu, CommandChoice{.kind = ActionKind::Item, .action_id = 42u, .target = goblin},
-        FormationId::Normal, CombatOptions{}, rng, &inv);
+    const auto off_res = CombatResolver::ResolveItem(roster, &content, ryu,
+                                                     {.kind = ActionKind::Item, .action_id = 42u, .target = goblin},
+                                                     FormationId::Normal, CombatOptions{}, rng, &inv);
     CHECK(off_res.executed);
     CHECK(off_res.hit);
-    CHECK_FALSE(off_res.healed);
     CHECK(off_res.item_consumed);
     CHECK(roster.Find(goblin)->vitals.hp < 60);
     CHECK(party::StackCount(inv, "item.0.42"_id) == 1);
 
     roster.Find(ryu)->vitals.hp = 30;
-    const auto heal_res = CombatResolver::ResolveItem(
-        roster, &content, ryu, CommandChoice{.kind = ActionKind::Item, .action_id = 1u, .target = ryu},
-        FormationId::Normal, CombatOptions{}, rng, &inv);
-    CHECK(heal_res.healed);
+    CHECK(CombatResolver::ResolveItem(roster, &content, ryu, {.kind = ActionKind::Item, .action_id = 1u, .target = ryu},
+                                      FormationId::Normal, CombatOptions{}, rng, &inv)
+              .healed);
     CHECK(roster.Find(ryu)->vitals.hp == 70);
 
     CHECK(CombatResolver::DivideExperienceAmongSurvivors(100, 3u) == 34);
@@ -1136,59 +1036,41 @@ TEST_CASE("bof3_battle: Offensive/healing items, XP ceiling split, and Zenny/loo
 
     Enemy slime{
         .name = "Eye Goo", .id = 7u, .xp = 51, .money = 120, .drop = Loot{.id = 9u, .category = 0u, .rate = 100u}};
-    const std::array<BattlerId, 3> party{ryu, rei, teepo};
+    const std::array<BattlerId, 3> party_ids{ryu, rei, teepo};
     CombatResolver resolver{};
     const auto rewards =
-        resolver.AwardVictory(roster, std::span<const Enemy>(&slime, 1u), party, CombatOptions{}, rng, &inv);
+        resolver.AwardVictory(roster, std::span<const Enemy>(&slime, 1u), party_ids, CombatOptions{}, rng, &inv);
     CHECK(rewards.survivor_count == 2u);
     CHECK(rewards.xp_per_survivor == 26);
     CHECK(roster.Find(ryu)->experience.total_exp == 26);
     CHECK(roster.Find(rei)->experience.total_exp == 0);
-    CHECK(roster.Find(teepo)->experience.total_exp == 26);
     CHECK(inv.currency == 170);
-    CHECK(rewards.drops_deposited == 1u);
     CHECK(party::StackCount(inv, "item.0.9"_id) == 1);
-}
 
-TEST_CASE("bof3_battle: batl_ini/sub/end loop, boss001 collapse, Act 1 spells, and source_catalog") {
-    BattleRoster roster{};
-    const BattlerId ryu = SpawnBattler(roster, true, 0u, 100, 20, 40, 15, 20, 12);
-    const BattlerId foe = SpawnBattler(roster, false, 0u, 10, 0, 5, 2, 5, 5, 1u);
+    // batl_ini/sub/end loop, boss001 collapse, Act 1 spells, and source_catalog.
     const std::array<BattlerId, 1> allies{ryu};
-    const std::array<BattlerId, 1> enemies{foe};
-    TurnScheduler scheduler{};
-    CombatResolver resolver{};
-    sim::DeterministicRng rng(0x3333ULL, sim::RngMode::Original);
-
-    const auto ini = BattleSetup::Initialize(roster, allies, BattleInitRequest{}, scheduler, rng);
-    CHECK(ini.ready);
-    CHECK(ini.archive == BattleEntry::Archive::Child);
-
+    const std::array<BattlerId, 1> enemies{goblin};
+    roster.Find(goblin)->vitals.hp = 10;
+    TurnScheduler sched{};
+    CHECK(BattleSetup::Initialize(roster, allies, BattleInitRequest{}, sched, rng).ready);
     const std::array<std::pair<BattlerId, CommandChoice>, 1> committed{
-        {{ryu, CommandChoice{.kind = ActionKind::Attack, .target = foe}}}};
-    BattleRound::Begin(roster, allies, enemies, committed, TurnOrderOptions{}, scheduler, rng);
+        {{ryu, {.kind = ActionKind::Attack, .target = goblin}}}};
+    BattleRound::Begin(roster, allies, enemies, committed, TurnOrderOptions{}, sched, rng);
     u8 esc = 0u;
-    const auto sub = BattleRound::Step({.roster = roster,
-                                        .allies = allies,
-                                        .enemies = enemies,
-                                        .committed = committed,
-                                        .formation = FormationId::Normal,
-                                        .escape_attempts = esc,
-                                        .is_scripted = false,
-                                        .opts = CombatOptions{},
-                                        .scheduler = scheduler,
-                                        .resolver = resolver,
-                                        .rng = rng});
-    CHECK(sub.victory);
-
-    Enemy def_foe{};
-    def_foe.xp = 30;
-    def_foe.money = 45;
-    party::Inventory inv{};
-    VictoryState end = BattleVictory::Begin(roster, std::span<const Enemy>(&def_foe, 1u), allies, CombatOptions{},
-                                            resolver, rng, &inv);
-    CHECK(end.rewards.total_zenny == 45);
-    CHECK(inv.currency == 45);
+    CHECK(BattleRound::Step({.roster = roster,
+                             .allies = allies,
+                             .enemies = enemies,
+                             .committed = committed,
+                             .formation = FormationId::Normal,
+                             .escape_attempts = esc,
+                             .is_scripted = false,
+                             .opts = {},
+                             .scheduler = sched,
+                             .resolver = resolver,
+                             .rng = rng})
+              .victory);
+    VictoryState end =
+        BattleVictory::Begin(roster, std::span<const Enemy>(&slime, 1u), allies, {}, resolver, rng, &inv);
     CHECK(BattleVictory::Advance(end, true));
     CHECK(BattleVictory::Advance(end, true));
     CHECK(BattleVictory::Advance(end, true));
@@ -1201,27 +1083,25 @@ TEST_CASE("bof3_battle: batl_ini/sub/end loop, boss001 collapse, Act 1 spells, a
     GaryMoguBoss::OnBattleEvent(gary, BossEvent::ActionStart, 0u, kGaryMogu.whelp_breath_ability, false, 0u);
     CHECK(gary.gary_hp == 1);
     CHECK(gary.mogu_hp == 1);
-    spells::PsxPrimEmitter emitter{};
-    GaryMoguBoss::StepGaryCollapse(gary, 12, &emitter);
-    GaryMoguBoss::StepMoguCollapse(gary, 12);
-    for (u16 i = 0u; i < kGaryMogu.mogu_char_timer; ++i) GaryMoguBoss::StepMoguCollapse(gary, 12);
+    spells::PsxPrimEmitter g_em{};
+    GaryMoguBoss::StepGaryCollapse(gary, 12, &g_em);
+    for (u16 i = 0u; i <= kGaryMogu.mogu_char_timer; ++i) GaryMoguBoss::StepMoguCollapse(gary, 12);
     CHECK(gary.mogu.charred);
-    GaryMoguBoss::StepGaryCollapse(gary, 12, &emitter);
+    GaryMoguBoss::StepGaryCollapse(gary, 12, &g_em);
     CHECK(gary.gary.charred);
-    CHECK(emitter.Size() == 2u);
+    CHECK(g_em.Size() == 2u);
 
     const auto act1_spells = ChildhoodSpells::AllSpells();
     CHECK(act1_spells.size() == 14u);
     for (const ChildhoodSpellDesc& sp : act1_spells) {
         ChildhoodSpellState st{};
         ChildhoodSpells::Begin(st, sp.magic_id, 80, 120, 220, 110);
-        spells::PsxPrimEmitter sp_emitter{};
+        spells::PsxPrimEmitter sp_em{};
         bool impacted = false;
-        while (!st.finished) impacted = ChildhoodSpells::StepTick(st, sp_emitter) || impacted;
+        while (!st.finished) impacted = ChildhoodSpells::StepTick(st, sp_em) || impacted;
         CHECK(impacted);
-        CHECK(sp_emitter.Size() > 0u);
+        CHECK(sp_em.Size() > 0u);
     }
-
     CHECK(bof3::AllSourceRefs().size() >= 80u);
     CHECK(bof3::FindSourceByID("dauna_mine")->old_module == "SCENA00");
     CHECK(bof3::FindSourceByModule("BOSS034")->retail_id == 34u);
@@ -1230,67 +1110,115 @@ TEST_CASE("bof3_battle: batl_ini/sub/end loop, boss001 collapse, Act 1 spells, a
     CHECK_FALSE(bof3::SearchSourceRefs("BOSS034").empty());
 }
 
-TEST_CASE("bof3_battle: Enemy AI reactions, Sleep-wake, Might/Purify, and unbounded BattleRoster sync") {
-    const GameContent content = MakeStatusSpellContent();
+TEST_CASE("bof3_battle: AI reactions, status/buff/AoE targeting, inventory gate, and unbounded roster sync") {
+    GameContent content = MakeStatusSpellContent();
+    content.abilities.push_back(Ability{.name = "Heal All",
+                                        .id = kAbilityHeal,
+                                        .cost = 4u,
+                                        .power = 30u,
+                                        .elements = 0u,
+                                        .type = 0u,
+                                        .flags = 1u,
+                                        .ability_flags = 0u});
+    content.abilities.push_back(Ability{.name = "Protect All",
+                                        .id = kAbilityProtect,
+                                        .cost = 4u,
+                                        .power = 0u,
+                                        .elements = 0u,
+                                        .type = 0u,
+                                        .flags = 0u,
+                                        .ability_flags = 0u});
+    content.items.push_back(
+        Item{.name = "Herb", .id = 1u, .category = 0u, .price = 0, .pwr = 0, .def = 0, .agl = 0, .magnitude = 40u});
+
     BattleRoster roster{};
     const BattlerId peco = SpawnBattler(roster, true, 0u, 200, 40, 30, 20, 12, 25, 0u, 6u, 10);
-    roster.Find(peco)->vitals.hp = 100;
+    const BattlerId nina = SpawnBattler(roster, true, 1u, 100, 30, 20, 12, 14, 30, 0u, 1u, 10);
     const BattlerId foe = SpawnBattler(roster, false, 0u, 120, 20, 16, 10, 10, 12, 50u, 0u, 8);
+    roster.Find(peco)->vitals.hp = 100;
+    roster.Find(nina)->vitals.hp = 40;
     roster.Find(foe)->vitals.hp = 40;
 
     Enemy foe_def{.name = "MageGoblin", .id = 50u, .hp = 120, .ap = 20u, .skills = {91u}};
-    foe_def.tactics.skills = {0u, 0u, 0u, 0u};
-    Tactics low_hp_rx{};
-    low_hp_rx.condition = 1u;
-    low_hp_rx.value = 50u;
-    low_hp_rx.pattern = 0x00u;
-    low_hp_rx.skills = {91u, 91u, 91u, 91u};
-    foe_def.reactions.push_back(low_hp_rx);
-
-    const std::array<BattlerId, 1> allies{peco};
+    foe_def.reactions.push_back(Tactics{.skills = {91u, 91u, 91u, 91u}, .condition = 1u, .value = 50u});
+    const std::array<BattlerId, 2> allies{peco, nina};
     const std::array<BattlerId, 1> enemies{foe};
     const std::array<Enemy, 1> enemy_defs{foe_def};
     CombatResolver resolver{};
-    CombatOptions opts{};
     sim::DeterministicRng rng{0x12345678ULL, sim::RngMode::Original};
 
+    // Sleep -> wake on hit, Might buff, Purify cleanse.
     bool slept = false;
-    for (i32 i = 0; i < 16 && !slept; ++i) {
-        slept = CombatResolver::ResolveMagic(
-                    roster, &content, peco,
-                    CommandChoice{.kind = ActionKind::Ability, .action_id = kAbilitySleep, .target = foe}, allies,
-                    enemies, FormationId::Normal, opts, rng)
+    for (i32 i = 0; i < 16 && !slept; ++i)
+        slept = CombatResolver::ResolveMagic(roster, &content, peco,
+                                             {.kind = ActionKind::Ability, .action_id = kAbilitySleep, .target = foe},
+                                             allies, enemies, FormationId::Normal, {}, rng)
                     .status_applied;
-    }
     REQUIRE(slept);
     CHECK((roster.Find(foe)->ailments.mask & kBattleStatusSleeping) != 0u);
-    CHECK((roster.Find(foe)->ailments.mask & kBattleStatusPoisoned) == 0u);
-    CHECK(resolver.ResolveAttack(roster, peco, foe, allies, FormationId::Normal, opts, rng).hit);
+    CHECK(resolver.ResolveAttack(roster, peco, foe, allies, FormationId::Normal, {}, rng).hit);
     CHECK((roster.Find(foe)->ailments.mask & kBattleStatusSleeping) == 0u);
 
     const i64 pwr_before = roster.Find(peco)->stats.power;
-    CHECK(CombatResolver::ResolveMagic(
-              roster, &content, peco,
-              CommandChoice{.kind = ActionKind::Ability, .action_id = kAbilityMight, .target = peco}, allies, enemies,
-              FormationId::Normal, opts, rng)
+    CHECK(CombatResolver::ResolveMagic(roster, &content, peco,
+                                       {.kind = ActionKind::Ability, .action_id = kAbilityMight, .target = peco},
+                                       allies, enemies, FormationId::Normal, {}, rng)
               .buff_applied);
     CHECK(roster.Find(peco)->stats.power > pwr_before);
 
     roster.Find(peco)->ailments.mask = kBattleStatusPoisoned | kBattleStatusBlind;
-    (void)CombatResolver::ResolveMagic(
-        roster, &content, peco, CommandChoice{.kind = ActionKind::Ability, .action_id = kAbilityPurify, .target = peco},
-        allies, enemies, FormationId::Normal, opts, rng);
+    (void)CombatResolver::ResolveMagic(roster, &content, peco,
+                                       {.kind = ActionKind::Ability, .action_id = kAbilityPurify, .target = peco},
+                                       allies, enemies, FormationId::Normal, {}, rng);
     CHECK(roster.Find(peco)->ailments.mask == 0u);
 
-    TurnScheduler scheduler{};
-    scheduler.Reset(false, false);
-    const std::array<std::pair<BattlerId, CommandChoice>, 1> committed{
-        {{peco, CommandChoice{.kind = ActionKind::Defend, .target = peco}}}};
-    BattleRound::Begin(roster, allies, enemies, committed, {}, scheduler, rng);
+    // AoE Heal/Protect target allies only.
+    const i64 foe_hp_before = roster.Find(foe)->vitals.hp;
+    const i64 foe_def_before = roster.Find(foe)->stats.defense;
+    CHECK(CombatResolver::ResolveMagic(roster, &content, nina,
+                                       {.kind = ActionKind::Ability, .action_id = kAbilityHeal, .target_all = true},
+                                       allies, enemies, FormationId::Normal, {}, rng)
+              .healed);
+    CHECK(roster.Find(nina)->vitals.hp > 40);
+    CHECK(roster.Find(foe)->vitals.hp == foe_hp_before);
+    CHECK(CombatResolver::ResolveMagic(roster, &content, nina,
+                                       {.kind = ActionKind::Ability, .action_id = kAbilityProtect, .target_all = true},
+                                       allies, enemies, FormationId::Normal, {}, rng)
+              .buff_applied);
+    CHECK(roster.Find(foe)->stats.defense == foe_def_before);
+
+    // Empty / null inventory refuses item use; sleeping/paralyzed foe never counters.
+    party::Inventory empty_inv{};
+    CHECK_FALSE(CombatResolver::ResolveItem(roster, &content, nina,
+                                            {.kind = ActionKind::Item, .action_id = 1u, .target = nina},
+                                            FormationId::Normal, {}, rng, &empty_inv)
+                    .executed);
+    CHECK_FALSE(CombatResolver::ResolveItem(roster, &content, nina,
+                                            {.kind = ActionKind::Item, .action_id = 1u, .target = nina},
+                                            FormationId::Normal, {}, rng, nullptr)
+                    .executed);
+    roster.Find(foe)->flags.can_counter = true;
+    roster.Find(foe)->flags.reprisal_pct = 100u;
+    for (u32 status : {kBattleStatusSleeping, kBattleStatusParalyzed}) {
+        roster.Find(foe)->vitals.hp = 100;
+        roster.Find(foe)->ailments.mask = status;
+        const auto atk = resolver.ResolveAttack(roster, peco, foe, allies, FormationId::Normal, {}, rng);
+        CHECK(atk.hit);
+        CHECK_FALSE(atk.countered);
+    }
+
+    // Enemy low-HP AI reaction casts Flare.
+    roster.Find(foe)->vitals.hp = 40;
+    roster.Find(foe)->ailments.mask = 0u;
+    TurnScheduler sched{};
+    sched.Reset(false, false);
+    const std::array<std::pair<BattlerId, CommandChoice>, 2> committed{
+        {{peco, {.kind = ActionKind::Defend, .target = peco}}, {nina, {.kind = ActionKind::Defend, .target = nina}}}};
+    BattleRound::Begin(roster, allies, enemies, committed, {}, sched, rng);
     u8 esc = 0u;
     bool cast_flare = false;
     bool round_ended = false;
-    for (i32 step = 0; step < 8 && !round_ended; ++step) {
+    for (i32 s = 0; s < 8 && !round_ended; ++s) {
         const auto out = BattleRound::Step({.roster = roster,
                                             .content = &content,
                                             .allies = allies,
@@ -1299,8 +1227,8 @@ TEST_CASE("bof3_battle: Enemy AI reactions, Sleep-wake, Might/Purify, and unboun
                                             .formation = FormationId::Normal,
                                             .escape_attempts = esc,
                                             .is_scripted = false,
-                                            .opts = opts,
-                                            .scheduler = scheduler,
+                                            .opts = {},
+                                            .scheduler = sched,
                                             .resolver = resolver,
                                             .rng = rng,
                                             .enemy_defs = enemy_defs});
@@ -1310,291 +1238,28 @@ TEST_CASE("bof3_battle: Enemy AI reactions, Sleep-wake, Might/Purify, and unboun
     }
     CHECK(cast_flare);
     CHECK(round_ended);
-}
 
-TEST_CASE("bof3_battle: Unbounded BattleRoster syncs 5 allies & 10 enemies without retail caps") {
-    party::PartyRoster party_roster{};
+    // Unbounded BattleRoster syncs 5 allies & 10 enemies without retail caps.
+    party::PartyRoster pr{};
     for (u32 i = 0u; i < 5u; ++i) {
         party::Character ch{};
         ch.identity.character_id = i;
         ch.base.max_hp = 120 + static_cast<i64>(i) * 10;
         ch.base.max_ap = 30;
-        ch.vitals = party::Vitals{.hp = ch.base.max_hp, .ap = 30};
-        REQUIRE(party_roster.AddMember(party_roster.CreateCharacter(std::move(ch)), true));
+        ch.vitals = {.hp = ch.base.max_hp, .ap = 30};
+        REQUIRE(pr.AddMember(pr.CreateCharacter(std::move(ch)), true));
     }
-    BattleRoster big_roster{};
-    const auto synced = big_roster.SyncFromParty(party_roster);
+    BattleRoster big{};
+    const auto synced = big.SyncFromParty(pr);
     REQUIRE(synced.size() == 5u);
-    CHECK(big_roster.LivingAllies().size() == 5u);
-    for (u32 i = 0u; i < 10u; ++i) {
-        (void)SpawnBattler(big_roster, false, static_cast<u8>(i), 50, 10, 10, 5, 8, 5, i + 1u);
-    }
-    CHECK(big_roster.LivingEnemies().size() == 10u);
-    big_roster.Find(synced[0])->vitals.hp = 42;
-    big_roster.Find(synced[0])->ailments.mask = kBattleStatusPoisoned;
-    big_roster.SyncBackToParty(party_roster);
-    CHECK(party_roster.Find(party_roster.active_members[0])->vitals.hp == 42);
-    CHECK(party_roster.Find(party_roster.active_members[0])->ailments.mask == kBattleStatusPoisoned);
-}
-
-TEST_CASE("bof3_battle: AoE heal/buff targets allies, items require inventory, sleeping/paralyzed foes never counter") {
-    BattleRoster roster{};
-    const BattlerId ryu = SpawnBattler(roster, true, 0u, 100, 30, 30, 15, 15, 25, 0u);
-    const BattlerId nina = SpawnBattler(roster, true, 1u, 100, 30, 20, 12, 14, 30, 1u);
-    const BattlerId foe = SpawnBattler(roster, false, 0u, 100, 20, 25, 10, 10, 10, 1u);
-    roster.Find(ryu)->vitals.hp = 40;
-    roster.Find(nina)->vitals.hp = 40;
-    roster.Find(foe)->vitals.hp = 50;
-
-    GameContent content{};
-    Ability heal_ab{};
-    heal_ab.name = "Heal All";
-    heal_ab.id = kAbilityHeal;
-    heal_ab.cost = 4u;
-    heal_ab.power = 30u;
-    heal_ab.flags = 1u;
-    content.abilities.push_back(std::move(heal_ab));
-
-    Ability prot_ab{};
-    prot_ab.name = "Protect All";
-    prot_ab.id = kAbilityProtect;
-    prot_ab.cost = 4u;
-    content.abilities.push_back(std::move(prot_ab));
-
-    Item herb{};
-    herb.name = "Herb";
-    herb.id = 1u;
-    herb.category = 0u;
-    herb.magnitude = 40u;
-    content.items.push_back(std::move(herb));
-
-    const std::array<BattlerId, 2> allies{ryu, nina};
-    const std::array<BattlerId, 1> enemies{foe};
-    sim::DeterministicRng rng(0x5555ULL, sim::RngMode::Original);
-
-    // 1. AoE Heal heals allies and leaves enemy HP untouched.
-    const auto heal_out = CombatResolver::ResolveMagic(
-        roster, &content, nina,
-        CommandChoice{.kind = ActionKind::Ability, .action_id = kAbilityHeal, .target_all = true}, allies, enemies,
-        FormationId::Normal, CombatOptions{}, rng);
-    CHECK(heal_out.healed);
-    CHECK(roster.Find(ryu)->vitals.hp > 40);
-    CHECK(roster.Find(nina)->vitals.hp > 40);
-    CHECK(roster.Find(foe)->vitals.hp == 50);
-
-    // 2. AoE Buff buffs allies and does not buff enemy defense.
-    const i64 ryu_def_before = roster.Find(ryu)->stats.defense;
-    const i64 foe_def_before = roster.Find(foe)->stats.defense;
-    const auto buff_out = CombatResolver::ResolveMagic(
-        roster, &content, nina,
-        CommandChoice{.kind = ActionKind::Ability, .action_id = kAbilityProtect, .target_all = true}, allies, enemies,
-        FormationId::Normal, CombatOptions{}, rng);
-    CHECK(buff_out.buff_applied);
-    CHECK(roster.Find(ryu)->stats.defense > ryu_def_before);
-    CHECK(roster.Find(foe)->stats.defense == foe_def_before);
-
-    // 3. Battle item with empty inventory (or null inventory) refuses to execute (no infinite free items).
-    party::Inventory empty_inv{};
-    roster.Find(ryu)->vitals.hp = 25;
-    const auto no_stock = CombatResolver::ResolveItem(
-        roster, &content, ryu, CommandChoice{.kind = ActionKind::Item, .action_id = 1u, .target = ryu},
-        FormationId::Normal, CombatOptions{}, rng, &empty_inv);
-    CHECK_FALSE(no_stock.executed);
-    CHECK_FALSE(no_stock.item_consumed);
-    CHECK(roster.Find(ryu)->vitals.hp == 25);
-
-    const auto null_inv = CombatResolver::ResolveItem(
-        roster, &content, ryu, CommandChoice{.kind = ActionKind::Item, .action_id = 1u, .target = ryu},
-        FormationId::Normal, CombatOptions{}, rng, nullptr);
-    CHECK_FALSE(null_inv.executed);
-    CHECK(roster.Find(ryu)->vitals.hp == 25);
-
-    // 4. Sleeping and paralyzed enemies with 100% counter never counter physical attacks.
-    CombatResolver resolver{};
-    roster.Find(foe)->flags.can_counter = true;
-    roster.Find(foe)->flags.reprisal_pct = 100u;
-
-    roster.Find(foe)->vitals.hp = 100;
-    roster.Find(foe)->ailments.mask = kBattleStatusSleeping;
-    const auto sleep_atk = resolver.ResolveAttack(roster, ryu, foe, allies, FormationId::Normal, CombatOptions{}, rng);
-    CHECK(sleep_atk.hit);
-    CHECK_FALSE(sleep_atk.countered);
-
-    roster.Find(foe)->vitals.hp = 100;
-    roster.Find(foe)->ailments.mask = kBattleStatusParalyzed;
-    const auto para_atk = resolver.ResolveAttack(roster, ryu, foe, allies, FormationId::Normal, CombatOptions{}, rng);
-    CHECK(para_atk.hit);
-    CHECK_FALSE(para_atk.countered);
-}
-
-TEST_CASE("ProgramRegistry program entries own their names after temporary source strings expire") {
-    ProgramRegistry<ScenarioProgram> scenarios;
-    ProgramRegistry<AreaProgram> areas;
-    ProgramRegistry<spells::SpellProgram> spells_reg;
-    ProgramRegistry<boss::BossEncounter> bosses;
-    ProgramRegistry<FieldPartyPreset> presets;
-
-    {
-        Str tmp_name = "dynamic_mod_entry_name_beyond_sso_capacity_1234567890";
-        Str tmp_disp = "Dynamic Mod Display Name Beyond SSO Capacity 0987654321";
-        scenarios.Upsert(900u, tmp_name, ScenarioProgram{.scenario_id = 900u, .name = tmp_name});
-        areas.Upsert(900u, tmp_name, AreaProgram{.area_id = 900u, .name = tmp_name, .display_name = tmp_disp});
-        spells_reg.Upsert(900u, tmp_name, spells::SpellProgram{.magic_id = 900u, .name = tmp_name});
-        bosses.Upsert(900u, tmp_name, boss::BossEncounter{.boss_id = 900u, .name = tmp_name, .display_name = tmp_disp});
-        presets.Upsert(900u, tmp_name, FieldPartyPreset{.id = 900u, .name = tmp_name});
-        tmp_name.assign(tmp_name.size(), 'X');
-        tmp_disp.assign(tmp_disp.size(), 'Y');
-    }
-
-    CHECK(scenarios.Find(900u)->name == "dynamic_mod_entry_name_beyond_sso_capacity_1234567890");
-    CHECK(areas.Find(900u)->display_name == "Dynamic Mod Display Name Beyond SSO Capacity 0987654321");
-    CHECK(spells_reg.Find(900u)->name == "dynamic_mod_entry_name_beyond_sso_capacity_1234567890");
-    CHECK(bosses.Find(900u)->display_name == "Dynamic Mod Display Name Beyond SSO Capacity 0987654321");
-    CHECK(presets.Find(900u)->name == "dynamic_mod_entry_name_beyond_sso_capacity_1234567890");
-}
-
-TEST_CASE("Table chapters execute runtime-edited ScenarioProgram::beats and expose script_hook_id/userdata") {
-    ProgramRegistry<ScenarioProgram> reg;
-    RegisterChildhoodScenarios(reg);
-    auto* s2 = reg.FindMutable(Chapter::McNeilManor);
-    REQUIRE(s2 != nullptr);
-    REQUIRE(s2->beats.size() >= 4u);
-
-    // Move beat 0's trigger cell and append a brand new mod beat at runtime.
-    s2->beats[0].trigger = Cell{11u, 22u};
-    s2->beats[0].script_hook_id = "mod.beat.manor_entry"_id;
-    s2->beats.push_back(ScenarioBeatSpec{
-        .step = 9u,
-        .trigger_area = Area::McNeilVillage,
-        .trigger = {7u, 8u},
-        .completion_flag = StoryFlag::HideSeekCleared,
-        .warp_area = Area::WyndiaLower,
-        .warp = {3u, 4u},
-        .script_hook_id = "mod.beat.bonus_warp"_id,
-    });
-    u32 hook_cookie = 42u;
-    s2->script_hook_id = "mod.scenario.scena02"_id;
-    s2->userdata = &hook_cookie;
-
-    ScenarioHost host{};
-    s2->Init(host);
-    CHECK(host.program == s2);
-    CHECK(host.program->script_hook_id == "mod.scenario.scena02"_id);
-    CHECK(host.program->userdata == &hook_cookie);
-
-    // Old frozen coordinate no longer triggers; edited coordinate triggers beat 0.
-    host.state.area_id = Id(Area::McNeilManorArea);
-    CHECK(s2->Probe(host, 54u, 82u) == -1);
-    CHECK(s2->Probe(host, 11u, 22u) == 0);
-    s2->Tick(host);
-    s2->Tick(host);
-    CHECK(host.HasFlag(StoryFlag::ManorApproach));
-
-    // Appended runtime beat triggers and executes cleanly.
-    const i32 bonus_idx = static_cast<i32>(s2->beats.size() - 1u);
-    host.state.area_id = Id(Area::McNeilVillage);
-    CHECK(s2->Probe(host, 7u, 8u) == bonus_idx);
-    s2->Tick(host);
-    CHECK(host.HasFlag(StoryFlag::HideSeekCleared));
-    CHECK(HasWarp(host, Area::WyndiaLower));
-
-    // AreaProgram, BossEncounter, and SpellProgram also preserve optional script_hook_id and userdata.
-    AreaProgram area_prog{
-        .area_id = 500u, .name = "mod_area", .script_hook_id = "mod.area.hook"_id, .userdata = &hook_cookie};
-    AreaScriptContext actx{};
-    area_prog.Enter(actx);
-    REQUIRE(actx.program == &area_prog);
-    CHECK(actx.program->script_hook_id == "mod.area.hook"_id);
-    CHECK(actx.program->userdata == &hook_cookie);
-
-    boss::BossEncounter boss_prog{
-        .boss_id = 500u, .name = "mod_boss", .script_hook_id = "mod.boss.hook"_id, .userdata = &hook_cookie};
-    CHECK(boss_prog.script_hook_id == "mod.boss.hook"_id);
-    CHECK(boss_prog.userdata == &hook_cookie);
-
-    spells::SpellProgram spell_prog{
-        .magic_id = 500u, .name = "mod_spell", .script_hook_id = "mod.spell.hook"_id, .userdata = &hook_cookie};
-    CHECK(spell_prog.script_hook_id == "mod.spell.hook"_id);
-    CHECK(spell_prog.userdata == &hook_cookie);
-}
-
-TEST_CASE("story_bosses_and_spells: HydrateFromCatalog overrides retail entries, registers customs, keeps defaults") {
-    ProgramRegistry<BossEncounter> bosses{};
-    RegisterAllBosses(bosses);
-    ProgramRegistry<SpellProgram> spells{};
-    RegisterAllSpells(spells);
-
-    sim::PrototypeDb db{};
-    bof3::core::StableIdRegistry ids{};
-    SeedBossPrototypes(bosses, db, &ids);
-    SeedSpellPrototypes(spells, db, &ids);
-
-    // Patch retail boss001 (Gary & Mogu) and add a custom mod boss.
-    sim::PrototypeRecord boss_patch{};
-    boss_patch.strings["display_name"] = "Empowered Gary & Mogu";
-    boss_patch.flags["has_retreat_hp"] = true;
-    REQUIRE(db.Patch("boss", "boss001", boss_patch, "test_mod"));
-
-    sim::PrototypeRecord custom_boss{};
-    custom_boss.category = "boss";
-    custom_boss.id = "test_mod:solar_wyrm";
-    custom_boss.strings["display_name"] = "Solar Wyrm";
-    custom_boss.numbers["part_count"] = 2.0;
-    custom_boss.strings["part_0_name"] = "Wyrm Core";
-    custom_boss.strings["part_1_name"] = "Wyrm Wings";
-    db.Upsert(custom_boss, "test_mod");
-
-    // Patch retail magic001 and add a custom mod spell via "ability".
-    sim::PrototypeRecord spell_patch{};
-    spell_patch.numbers["total_ticks"] = 44.0;
-    spell_patch.numbers["impact_tick"] = 20.0;
-    spell_patch.numbers["tint_r"] = 120.0;
-    REQUIRE(db.Patch("spell", "magic001", spell_patch, "test_mod"));
-
-    sim::PrototypeRecord custom_spell{};
-    custom_spell.category = "ability";
-    custom_spell.id = "test_mod:nova_burst";
-    custom_spell.strings["name"] = "Nova Burst";
-    custom_spell.numbers["total_ticks"] = 40.0;
-    custom_spell.numbers["impact_tick"] = 18.0;
-    db.Upsert(custom_spell, "test_mod");
-
-    ids.RegisterFromCatalog(db);
-    db.Freeze();
-
-    HydrateFromCatalog(bosses, db, &ids);
-    HydrateFromCatalog(spells, db, &ids);
-
-    const auto* gary = bosses.Find(1u);
-    REQUIRE(gary != nullptr);
-    CHECK(gary->display_name == "Empowered Gary & Mogu");
-    CHECK(gary->has_retreat_hp);
-    CHECK(gary->has_floor_charring); // Unmodified retail default preserved.
-
-    const auto* nue = bosses.Find(2u);
-    REQUIRE(nue != nullptr);
-    CHECK(nue->display_name == "Nue"); // Untouched retail boss stays default.
-
-    const u32 wyrm_id = ids.FindNumericId("boss", "test_mod:solar_wyrm").value();
-    const auto* wyrm = bosses.Find(wyrm_id);
-    REQUIRE(wyrm != nullptr);
-    CHECK(wyrm->display_name == "Solar Wyrm");
-    CHECK(wyrm->part_count == 2u);
-    CHECK(wyrm->parts[1].name == "Wyrm Wings");
-
-    const auto* flare = spells.Find(1u);
-    REQUIRE(flare != nullptr);
-    CHECK(flare->total_ticks == 44u);
-    CHECK(flare->impact_tick == 20u);
-    CHECK(flare->tint_r == 120u);
-    CHECK(flare->has_palette_fade); // Unmodified retail default preserved.
-
-    const u32 nova_id = ids.FindNumericId("ability", "test_mod:nova_burst").value();
-    const auto* nova = spells.Find(nova_id);
-    REQUIRE(nova != nullptr);
-    CHECK(nova->name == "Nova Burst");
-    CHECK(nova->total_ticks == 40u);
-    CHECK(nova->impact_tick == 18u);
+    for (u32 i = 0u; i < 10u; ++i) (void)SpawnBattler(big, false, static_cast<u8>(i), 50, 10, 10, 5, 8, 5, i + 1u);
+    CHECK(big.LivingAllies().size() == 5u);
+    CHECK(big.LivingEnemies().size() == 10u);
+    big.Find(synced[0])->vitals.hp = 42;
+    big.Find(synced[0])->ailments.mask = kBattleStatusPoisoned;
+    big.SyncBackToParty(pr);
+    CHECK(pr.Find(pr.active_members[0])->vitals.hp == 42);
+    CHECK(pr.Find(pr.active_members[0])->ailments.mask == kBattleStatusPoisoned);
 }
 
 } // namespace

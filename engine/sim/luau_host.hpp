@@ -1,19 +1,27 @@
 #pragma once
 
-#include <engine/core/memory/arena.hpp>
 #include <engine/core/memory/heap_box.hpp>
+#include <engine/core/sha256.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/sim/identity.hpp>
 #include <engine/sim/mod_data.hpp>
 #include <engine/sim/mod_gui.hpp>
-#include <engine/sim/runtime.hpp>
 
 #include <ankerl/unordered_dense.h>
+#include <array>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <utility>
 #include <variant>
 #include <vector>
+
+namespace core::memory {
+class Arena;
+} // namespace core::memory
+
+namespace core {
+using VirtualArena = memory::Arena;
+} // namespace core
 
 namespace io {
 class Mount;
@@ -22,9 +30,12 @@ class Vfs;
 
 namespace sim {
 
+class ModSaveStore;
+class SimRuntime;
+struct SimulationIdentity;
+
 using core::Expected;
 using core::f64;
-using core::FrameArena;
 using core::i32;
 using core::i64;
 using core::Opt;

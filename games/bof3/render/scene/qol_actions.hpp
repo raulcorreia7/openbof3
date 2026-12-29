@@ -2,14 +2,32 @@
 
 // Non-original-game QoL party/inventory utilities and scaling stat adapters.
 
-#include <bof3/extras/scaling_runtime.hpp>
-#include <bof3/systems/battle/battle_roster.hpp>
-#include <bof3/systems/party/inventory.hpp>
+#include <bof3/systems/core/types.hpp>
 #include <bof3/systems/party/party.hpp>
-#include <bof3/systems/party/stats.hpp>
-#include <engine/core/vfs/vfs.hpp>
+#include <engine/core/types.hpp>
+
+namespace io {
+class Vfs;
+} // namespace io
+
+namespace bof3 {
+struct Enemy;
+struct GameContent;
+} // namespace bof3
+
+namespace bof3::battle {
+struct BattleRoster;
+} // namespace bof3::battle
+
+namespace bof3::party {
+struct Inventory;
+struct ResolvedAttributes;
+using ComputedStats = ResolvedAttributes;
+} // namespace bof3::party
 
 namespace bof3::extras {
+
+struct ScalingRuntimeState;
 
 // Deterministically sorts inventory stacks and unique items by (category, display_name, item_id).
 void SortInventory(party::Inventory& inventory, const GameContent* content);

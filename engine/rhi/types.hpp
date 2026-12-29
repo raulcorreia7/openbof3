@@ -175,11 +175,11 @@ inline constexpr u32 kUltraMinFragmentSamplers = 16u;
 inline constexpr u32 kSwiftShaderMaxTextureDim = 8192u;
 inline constexpr u32 kDefaultMaxTextureDim = 16384u;
 
-[[nodiscard]] constexpr u32 MakeVulkanApiVersion(u32 major, u32 minor, u32 patch = 0u) noexcept {
-    constexpr u32 kMajorShift = 22u;
-    constexpr u32 kMinorShift = 12u;
-    return (major << kMajorShift) | (minor << kMinorShift) | patch;
-}
+struct WindowHandle {
+    void* native = nullptr;
+    [[nodiscard]] constexpr explicit operator bool() const noexcept { return native != nullptr; }
+    [[nodiscard]] constexpr bool operator==(const WindowHandle&) const noexcept = default;
+};
 
 struct DeviceCapabilities {
     static constexpr u32 kShaderFormatSpirv = 1u << 0u;
@@ -205,8 +205,8 @@ struct DeviceCapabilities {
     bool is_handheld_apu = false;
     bool is_low_power_igpu = false;
     u32 max_texture_dim = kDefaultMaxTextureDim;
-    u32 vulkan_api_major = 0;
-    u32 vulkan_api_minor = 0;
+    u32 api_major = 0;
+    u32 api_minor = 0;
     bool supports_anisotropy = false;
     bool supports_depth_clamping = false;
     bool supports_clip_distance = false;

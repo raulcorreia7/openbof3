@@ -1,6 +1,7 @@
+#include <engine/platform/sdl/audio_device.hpp>
+
 #include <algorithm>
 #include <cstring>
-#include <platform/audio_device.hpp>
 
 #if defined(ENGINE_HAS_SDL3)
   #include <SDL3/SDL_audio.h>

@@ -35,7 +35,7 @@ namespace {
 
 class PlatformUdpTransport final : public ITransport {
 public:
-    PlatformUdpTransport(std::unique_ptr<platform::os::IUdpSocket> socket, TransportTrust trust) noexcept
+    PlatformUdpTransport(platform::os::UdpSocket socket, TransportTrust trust) noexcept
         : m_socket(std::move(socket)), m_trust(trust) {}
 
     ~PlatformUdpTransport() override { Close(); }
@@ -43,23 +43,23 @@ public:
     [[nodiscard]] TransportTrust Trust() const noexcept override { return m_trust; }
 
     [[nodiscard]] Endpoint LocalEndpoint() const noexcept override {
-        return m_socket ? FromPlatformAddress(m_socket->LocalAddress()) : Endpoint{};
+        return m_socket.IsOpen() ? FromPlatformAddress(m_socket.LocalAddress()) : Endpoint{};
     }
 
-    [[nodiscard]] bool IsOpen() const noexcept override { return m_socket && m_socket->IsOpen(); }
+    [[nodiscard]] bool IsOpen() const noexcept override { return m_socket.IsOpen(); }
 
     [[nodiscard]] Expected<usize, TransportError> SendTo(Endpoint to, ByteSpan datagram) override {
-        if (!m_socket || !m_socket->IsOpen()) return std::unexpected(TransportError::NotOpen);
+        if (!m_socket.IsOpen()) return std::unexpected(TransportError::NotOpen);
         if (datagram.size() > kMaxDatagramBytes) return std::unexpected(TransportError::MessageTooLarge);
-        auto sent = m_socket->SendTo(ToPlatformAddress(to), datagram);
+        auto sent = m_socket.SendTo(ToPlatformAddress(to), datagram);
         if (!sent) return std::unexpected(MapSocketError(sent.error()));
         return *sent;
     }
 
     [[nodiscard]] Opt<ReceivedPacket> PollReceive() override {
-        if (!m_socket || !m_socket->IsOpen()) return std::nullopt;
+        if (!m_socket.IsOpen()) return std::nullopt;
         std::array<byte, kMaxDatagramBytes + 1u> buffer{};
-        auto rec = m_socket->PollReceive(buffer);
+        auto rec = m_socket.PollReceive(buffer);
         if (!rec) return std::nullopt;
         ReceivedPacket pkt{};
         pkt.from = FromPlatformAddress(rec->from);
@@ -67,12 +67,10 @@ public:
         return pkt;
     }
 
-    void Close() noexcept override {
-        if (m_socket) m_socket->Close();
-    }
+    void Close() noexcept override { m_socket.Close(); }
 
 private:
-    std::unique_ptr<platform::os::IUdpSocket> m_socket;
+    platform::os::UdpSocket m_socket;
     TransportTrust m_trust = TransportTrust::AuthenticatedSession;
 };
 

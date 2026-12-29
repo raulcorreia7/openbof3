@@ -4,9 +4,10 @@
 
 #include <engine/core/random/rng.hpp>
 #include <engine/core/scalars.hpp>
-#include <engine/sim/scaling_math.hpp>
 
 namespace sim {
+
+struct PityAccumulator;
 
 using core::f64;
 using core::i32;

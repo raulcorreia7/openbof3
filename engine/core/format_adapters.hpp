@@ -9,6 +9,8 @@
 
 namespace core {
 
+class JobSystem;
+
 inline constexpr StrID kFormatPng = "png"_id;
 inline constexpr StrID kFormatJpeg = "jpeg"_id;
 inline constexpr StrID kFormatJpg = "jpg"_id;

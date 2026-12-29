@@ -49,5 +49,7 @@ void DecodeAreaModels(const bof3::assets::formats::EmiArchive& archive, ByteSpan
 void ApplyReward(bof3::Placement& spot, u32 flag, u32 id, u32 category, bool actor) noexcept;
 void DecodePortals(bof3::FieldMap& area, ByteSpan module, ByteSpan header);
 void DecodeInteractions(bof3::FieldMap& area, ByteSpan module, ByteSpan header);
+void DecodeSetupLists(bof3::FieldMap& area, ByteSpan module, ByteSpan header, usize hdr_off);
+std::vector<u8> ExtractActorScriptBytes(u32 family, ByteSpan row, ByteSpan module, ByteSpan header, usize hdr_off);
 
 } // namespace bof3::assets::import::actors

@@ -1,6 +1,6 @@
+#include <engine/core/constants.hpp>
 #include <engine/core/hardware_caps.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/platform/constants.hpp>
 #include <engine/platform/os.hpp>
 
 #include <algorithm>
@@ -89,7 +89,7 @@ CpuCapabilities ProbeCpuCapabilities() noexcept {
     caps.has_wasm_simd128 = true;
 #endif
 
-    caps.jit_wx_allowed = platform::os::kJitWxAllowedDefault;
+    caps.jit_wx_allowed = core::kJitWxAllowedDefault;
 
     caps.simd_level = ResolveHighestSimd(caps);
     return caps;

@@ -10,17 +10,22 @@ namespace core {
 
 namespace {
 
-constexpr u64 kNonZeroFallbackLane = detail::kSplitMixIncrement;
 constexpr u64 kDomainMixSalt = 0xA0761D6478BD642FULL;
-constexpr f64 kF64UnitScale = 1.0 / 9007199254740992.0; // 2^-53
-constexpr f32 kF32UnitScale = 1.0f / 16777216.0f;       // 2^-24
 constexpr usize kStateLaneCount = Xoshiro256PlusPlus::kStateWords;
 constexpr usize kLaneLastIdx = kStateLaneCount - 1u;
 constexpr u32 kBitsPerU64 = 64u;
-constexpr u32 kUpper32ShiftBits = 32u;
-constexpr u32 kF64MantissaShiftBits = 11u;
-constexpr u32 kF32MantissaShiftBits = 40u;
-constexpr int kXoshiroRotLFinal = 45;
+
+constexpr std::array<StrID, 6u> kBuiltinIds{
+    RNGHub::kStreamBattle, RNGHub::kStreamEncounter, RNGHub::kStreamDrops,
+    RNGHub::kStreamAi,     RNGHub::kStreamMinigame,  RNGHub::kStreamFxCosmetic,
+};
+
+[[nodiscard]] constexpr Opt<usize> BuiltinStreamIndex(StrID id) noexcept {
+    for (usize i = 0u; i < kBuiltinIds.size(); ++i) {
+        if (kBuiltinIds[i] == id) return i;
+    }
+    return std::nullopt;
+}
 
 [[nodiscard]] constexpr bool IsAllZero(const Xoshiro256PlusPlus::State& s) noexcept {
     return (s[0] | s[1] | s[2] | s[kLaneLastIdx]) == 0;
@@ -46,62 +51,6 @@ void AdvanceByJumpPoly(Xoshiro256PlusPlus& rng, const Xoshiro256PlusPlus::State&
 } // namespace
 
 // --- Xoshiro256PlusPlus ---
-
-Xoshiro256PlusPlus::Xoshiro256PlusPlus(u64 seed) noexcept {
-    SplitMix64 sm{seed};
-    for (u64& lane : m_s) {
-        lane = sm.NextU64();
-    }
-    if (IsAllZero(m_s)) {
-        m_s[0] = kNonZeroFallbackLane;
-    }
-}
-
-Xoshiro256PlusPlus::Xoshiro256PlusPlus(State state) noexcept : m_s(state) {
-    if (IsAllZero(m_s)) {
-        m_s[0] = kNonZeroFallbackLane;
-    }
-}
-
-u64 Xoshiro256PlusPlus::NextU64() noexcept {
-    const u64 result = std::rotl(m_s[0] + m_s[3], 23) + m_s[0];
-    const u64 t = m_s[1] << 17u;
-
-    m_s[2] ^= m_s[0];
-    m_s[kLaneLastIdx] ^= m_s[1];
-    m_s[1] ^= m_s[2];
-    m_s[0] ^= m_s[kLaneLastIdx];
-
-    m_s[2] ^= t;
-    m_s[kLaneLastIdx] = std::rotl(m_s[kLaneLastIdx], kXoshiroRotLFinal);
-    return result;
-}
-
-u32 Xoshiro256PlusPlus::NextU32() noexcept {
-    return static_cast<u32>(NextU64() >> kUpper32ShiftBits);
-}
-
-f64 Xoshiro256PlusPlus::NextF64() noexcept {
-    return static_cast<f64>(NextU64() >> kF64MantissaShiftBits) * kF64UnitScale;
-}
-
-f32 Xoshiro256PlusPlus::NextF32() noexcept {
-    return static_cast<f32>(NextU64() >> kF32MantissaShiftBits) * kF32UnitScale;
-}
-
-u64 Xoshiro256PlusPlus::Range(u64 min_inclusive, u64 max_inclusive) noexcept {
-    if (min_inclusive >= max_inclusive) return min_inclusive;
-    const u64 span = max_inclusive - min_inclusive;
-    if (span == ~u64{0}) return NextU64();
-    const u64 bound = span + 1;
-    const u64 threshold = (u64{0} - bound) % bound;
-    for (;;) {
-        const u64 r = NextU64();
-        if (r >= threshold) {
-            return min_inclusive + (r % bound);
-        }
-    }
-}
 
 void Xoshiro256PlusPlus::Jump() noexcept {
     static constexpr std::array<u64, 4> kJump{
@@ -138,13 +87,6 @@ Xoshiro256PlusPlus Xoshiro256PlusPlus::SplitStream(StrID domain_id) const noexce
     return SplitStream(domain_id.hash);
 }
 
-void Xoshiro256PlusPlus::SetState(State state) noexcept {
-    m_s = state;
-    if (IsAllZero(m_s)) {
-        m_s[0] = kNonZeroFallbackLane;
-    }
-}
-
 Xoshiro256PlusPlus::SerializedState Xoshiro256PlusPlus::SerializeState() const noexcept {
     SerializedState out{};
     for (usize i = 0; i < kStateLaneCount; ++i) {
@@ -173,7 +115,7 @@ Opt<Xoshiro256PlusPlus> Xoshiro256PlusPlus::FromBytes(ByteSpan bytes) noexcept {
 // --- RNGHub ---
 
 struct RNGHub::Impl {
-    ankerl::unordered_dense::segmented_map<StrID, Xoshiro256PlusPlus> streams;
+    ankerl::unordered_dense::segmented_map<StrID, Xoshiro256PlusPlus> custom_streams;
 };
 
 RNGHub::RNGHub(u64 master_seed) : m_master_seed(master_seed), m_impl(MakeHeapBox<Impl>()) {
@@ -193,17 +135,17 @@ u64 RNGHub::DeriveStreamSeed(u64 master_seed, StrID id) noexcept {
 
 void RNGHub::Reseed(u64 master_seed) {
     m_master_seed = master_seed;
-    m_impl->streams.clear();
-    for (const StrID id :
-         {kStreamBattle, kStreamEncounter, kStreamDrops, kStreamAi, kStreamMinigame, kStreamFxCosmetic}) {
-        m_impl->streams.emplace(id, Xoshiro256PlusPlus{DeriveStreamSeed(m_master_seed, id)});
+    for (usize i = 0u; i < kBuiltinStreamCount; ++i) {
+        m_builtin[i] = Xoshiro256PlusPlus{DeriveStreamSeed(m_master_seed, kBuiltinIds[i])};
     }
+    if (m_impl) m_impl->custom_streams.clear();
 }
 
 Xoshiro256PlusPlus& RNGHub::Stream(StrID id) {
-    auto it = m_impl->streams.find(id);
-    if (it != m_impl->streams.end()) return it->second;
-    auto [inserted, _] = m_impl->streams.emplace(id, Xoshiro256PlusPlus{DeriveStreamSeed(m_master_seed, id)});
+    if (const auto idx = BuiltinStreamIndex(id)) return m_builtin[*idx];
+    auto it = m_impl->custom_streams.find(id);
+    if (it != m_impl->custom_streams.end()) return it->second;
+    auto [inserted, _] = m_impl->custom_streams.emplace(id, Xoshiro256PlusPlus{DeriveStreamSeed(m_master_seed, id)});
     return inserted->second;
 }
 
@@ -217,23 +159,37 @@ Xoshiro256PlusPlus RNGHub::SplitStream(StrID domain_id) const noexcept {
 
 std::vector<RNGHub::StreamEntry> RNGHub::SerializeStreams() const {
     std::vector<StreamEntry> out;
-    out.reserve(m_impl->streams.size());
-    for (const auto& [id, rng] : m_impl->streams) {
-        out.emplace_back(id, rng.SerializeState());
+    out.reserve(kBuiltinStreamCount + (m_impl ? m_impl->custom_streams.size() : 0u));
+    for (usize i = 0u; i < kBuiltinStreamCount; ++i) {
+        out.emplace_back(kBuiltinIds[i], m_builtin[i].SerializeState());
+    }
+    if (m_impl) {
+        for (const auto& [id, rng] : m_impl->custom_streams) {
+            out.emplace_back(id, rng.SerializeState());
+        }
     }
     std::ranges::sort(out, [](const StreamEntry& a, const StreamEntry& b) { return a.first.hash < b.first.hash; });
     return out;
 }
 
 bool RNGHub::DeserializeStreams(u64 master_seed, Span<const StreamEntry> entries) {
-    ankerl::unordered_dense::segmented_map<StrID, Xoshiro256PlusPlus> next;
+    std::array<Xoshiro256PlusPlus, kBuiltinStreamCount> next_builtin{};
+    for (usize i = 0u; i < kBuiltinStreamCount; ++i) {
+        next_builtin[i] = Xoshiro256PlusPlus{DeriveStreamSeed(master_seed, kBuiltinIds[i])};
+    }
+    ankerl::unordered_dense::segmented_map<StrID, Xoshiro256PlusPlus> next_custom;
     for (const auto& [id, state_bytes] : entries) {
         const auto parsed = Xoshiro256PlusPlus::FromBytes(ByteSpan{state_bytes.data(), state_bytes.size()});
         if (!parsed) return false;
-        next.insert_or_assign(id, *parsed);
+        if (const auto idx = BuiltinStreamIndex(id)) {
+            next_builtin[*idx] = *parsed;
+        } else {
+            next_custom.insert_or_assign(id, *parsed);
+        }
     }
     m_master_seed = master_seed;
-    m_impl->streams = std::move(next);
+    m_builtin = next_builtin;
+    m_impl->custom_streams = std::move(next_custom);
     return true;
 }
 

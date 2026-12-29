@@ -2,8 +2,6 @@
 
 #include <engine/sim/scaling/config.hpp>
 
-#include <cstdint>
-
 namespace sim::scaling {
 enum class DragonApTurnPhase : core::u8 {
     Idle = 0,
@@ -72,11 +70,9 @@ struct DragonTrialDirectorState {
     int dungeon_chain = 0;
 };
 
-[[nodiscard]] int EvalDirectorMomentumBonusPct(int stomp_streak) noexcept;
 void ResetDirectorDisabled(DragonTrialDirectorState& state) noexcept;
 void EnterDirectorShift(DragonTrialDirectorState& state, int mode, int delta, DirectorPhase shift_phase,
                         const ScalingConfig* config = nullptr) noexcept;
-void EnterDirectorShift(DragonTrialDirectorState& state, int delta, DirectorPhase shift_phase) noexcept;
 [[nodiscard]] bool IsCleanStompSample(const DirectorBattleSample& sample) noexcept;
 [[nodiscard]] bool IsGruelingWinSample(const DirectorBattleSample& sample) noexcept;
 [[nodiscard]] int EvalDirectorBattleDelta(const DirectorBattleSample& sample) noexcept;

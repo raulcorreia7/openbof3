@@ -29,7 +29,7 @@ struct LiveAnalogSample {
     f32 trigger_r = 0.0f;
 };
 
-[[nodiscard]] LiveAnalogSample SampleLiveAnalog(const SDLWindowPlatform& window, bool blocked) noexcept {
+[[nodiscard]] LiveAnalogSample SampleLiveAnalog(const ClientWindow& window, bool blocked) noexcept {
     if (blocked) return {};
     return {window.AnalogMove(), window.LookAxes(), window.LeftTrigger(), window.RightTrigger()};
 }
@@ -39,8 +39,7 @@ constexpr long kMaxAutoPresentHz = 360L;
 constexpr i32 kMinimizedWaitMs = 100;
 constexpr i32 kUnfocusedThrottleMs = 33;
 
-[[nodiscard]] u32 ResolveTargetPresentHz(const core::RuntimePerfConfig& perf,
-                                         const SDLWindowPlatform& window) noexcept {
+[[nodiscard]] u32 ResolveTargetPresentHz(const core::RuntimePerfConfig& perf, const ClientWindow& window) noexcept {
     if (!perf.high_hz_interpolation) return perf.present_hz;
     if (perf.present_hz != 0u) return perf.present_hz;
     return static_cast<u32>(std::clamp(std::lround(window.DisplayRefreshHz()), kMinAutoPresentHz, kMaxAutoPresentHz));

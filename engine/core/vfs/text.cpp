@@ -1,5 +1,6 @@
 #include <engine/core/vfs/mount.hpp>
 #include <engine/core/vfs/overlay.hpp>
+#include <engine/core/vfs/source.hpp>
 #include <engine/core/vfs/text.hpp>
 
 #include <expected>

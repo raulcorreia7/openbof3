@@ -6,16 +6,13 @@
 //   3. SmallStr<N> / Str       - inline or heap-owned mutable UTF-8 strings
 //   4. TextID                  - stable localized display text key
 
-#include <engine/core/hash.hpp>
 #include <engine/core/types.hpp>
 
 #include <array>
 #include <charconv>
 #include <compare>
 #include <concepts>
-#include <cstring>
 #include <functional>
-#include <memory>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -61,9 +58,16 @@ using ::Str;
 using ::StrView;
 using ::ZStrView;
 
-// Compile-time 64-bit FNV-1a hash (delegates to canonical core::fnv1a64_str)
+// Compile-time 64-bit FNV-1a hash (matches core::Fnv1a64Str without pulling bytes.hpp/hash.hpp).
 [[nodiscard]] constexpr u64 HashStr64(StrView text) noexcept {
-    return Fnv1a64Str(text);
+    constexpr u64 kOffsetBasis = 14695981039346656037ULL;
+    constexpr u64 kPrime = 1099511628211ULL;
+    u64 hash = kOffsetBasis;
+    for (const c8 ch : text) {
+        hash ^= static_cast<u8>(ch);
+        hash *= kPrime;
+    }
+    return hash;
 }
 
 // 1. Interned / Hashed Identifier (8 bytes, trivially copyable, O(1) compare, POD & ABI-safe)
@@ -164,7 +168,7 @@ public:
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> m_impl;
+    Impl* m_impl = nullptr;
 };
 
 static_assert(!std::is_polymorphic_v<StringInterner>, "StringInterner must remain a zero-vtable concrete type");
@@ -197,19 +201,8 @@ static_assert(!std::is_polymorphic_v<StringInterner>, "StringInterner must remai
     return (ch >= 'a' && ch <= 'z') ? static_cast<c8>(ch - ('a' - 'A')) : ch;
 }
 
-[[nodiscard]] inline Str ToLowerAscii(StrView text) {
-    Str out;
-    out.reserve(text.size());
-    for (const c8 ch : text) out.push_back(ToLowerAscii(ch));
-    return out;
-}
-
-[[nodiscard]] inline Str ToUpperAscii(StrView text) {
-    Str out;
-    out.reserve(text.size());
-    for (const c8 ch : text) out.push_back(ToUpperAscii(ch));
-    return out;
-}
+[[nodiscard]] Str ToLowerAscii(StrView text);
+[[nodiscard]] Str ToUpperAscii(StrView text);
 
 [[nodiscard]] constexpr StrView TrimAscii(StrView text) noexcept {
     while (!text.empty() && IsAsciiSpace(text.front())) text.remove_prefix(1u);
@@ -223,6 +216,58 @@ static_assert(!std::is_polymorphic_v<StringInterner>, "StringInterner must remai
         if (ToLowerAscii(lhs[i]) != ToLowerAscii(rhs[i])) return false;
     }
     return true;
+}
+
+inline constexpr usize kSha256HexLength = 64u;
+
+[[nodiscard]] constexpr bool IsSha256Hex(StrView text) noexcept {
+    if (text.size() != kSha256HexLength) return false;
+    for (const c8 ch : text) {
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) return false;
+    }
+    return true;
+}
+
+struct SemVer {
+    u32 major = 0u;
+    u32 minor = 0u;
+    u32 patch = 0u;
+
+    [[nodiscard]] constexpr auto operator<=>(const SemVer&) const noexcept = default;
+};
+
+[[nodiscard]] inline Expected<SemVer, Str> ParseSemVer(StrView text) {
+    text = TrimAscii(text);
+    const usize d1 = text.find('.');
+    if (d1 == StrView::npos) return std::unexpected(Str{"semver requires major.minor[.patch]"});
+    const usize d2 = text.find('.', d1 + 1u);
+    if (d2 != StrView::npos && text.find('.', d2 + 1u) != StrView::npos) {
+        return std::unexpected(Str{"semver requires major.minor[.patch]"});
+    }
+    auto parse_part = [](StrView part) -> Expected<u32, Str> {
+        if (part.empty()) return std::unexpected(Str{"empty version component"});
+        u32 val = 0u;
+        const auto* end = part.data() + part.size();
+        const auto [ptr, ec] = std::from_chars(part.data(), end, val);
+        if (ec != std::errc{} || ptr != end) return std::unexpected(Str{"invalid integer in semver"});
+        return val;
+    };
+    auto maj = parse_part(text.substr(0u, d1));
+    if (!maj) return std::unexpected(std::move(maj.error()));
+    if (d2 == StrView::npos) {
+        auto min = parse_part(text.substr(d1 + 1u));
+        if (!min) return std::unexpected(std::move(min.error()));
+        return SemVer{*maj, *min, 0u};
+    }
+    auto min = parse_part(text.substr(d1 + 1u, d2 - d1 - 1u));
+    if (!min) return std::unexpected(std::move(min.error()));
+    auto pat = parse_part(text.substr(d2 + 1u));
+    if (!pat) return std::unexpected(std::move(pat.error()));
+    return SemVer{*maj, *min, *pat};
+}
+
+[[nodiscard]] inline Str FormatSemVer(SemVer ver) {
+    return std::to_string(ver.major) + "." + std::to_string(ver.minor) + "." + std::to_string(ver.patch);
 }
 
 template <std::integral T>

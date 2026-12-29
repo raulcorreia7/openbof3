@@ -22,6 +22,57 @@ inline constexpr u64 kVertexUniformTag = 0x7655u;
 inline constexpr u64 kFragmentUniformTag = 0x6655u;
 inline constexpr u64 kScissorTag = 0x5C15u;
 
+struct BufferRecord {
+    BufferDesc desc;
+    u32 gl_id = 0u;
+    std::vector<byte> data;
+    u64 content_hash = 0u;
+    bool has_content = false;
+};
+
+struct TextureRecord {
+    TextureDesc desc;
+    u32 gl_id = 0u;
+    ResourceState state = ResourceState::Undefined;
+    std::vector<byte> pixels;
+    u64 content_hash = 0u;
+    bool has_content = false;
+};
+
+struct PipelineRecord {
+    PipelineDesc desc;
+    u64 cache_key = 0u;
+    std::vector<byte> cache_blob;
+    u32 vertex_stride = 0u;
+    u32 instance_stride = 0u;
+    bool enable_blend = false;
+    BlendState blend_state = BlendState::Alpha;
+    std::vector<VertexAttributeDesc> vertex_attributes;
+    bool is_compute = false;
+};
+
+struct SamplerRecord {
+    SamplerDesc desc;
+};
+
+struct CommandListRecord {
+    bool in_pass = false;
+    bool in_compute_pass = false;
+    QueueKind queue = QueueKind::Graphics;
+    QueueKind compute_queue = QueueKind::Graphics;
+    bool async_work_pending = false;
+    PipelineHandle bound_pipeline{};
+    PipelineHandle bound_compute_pipeline{};
+    BufferHandle bound_vb{};
+    u32 bound_vb_offset = 0u;
+    BufferHandle bound_instance_vb{};
+    u32 bound_instance_vb_offset = 0u;
+    BufferHandle bound_ib{};
+    IndexFormat bound_ib_format = IndexFormat::Uint32;
+    u32 bound_ib_offset = 0u;
+    FrameStats stats{};
+};
+
 struct NoOpCallback {
     template <class... Args> constexpr void operator()(Args&&...) const noexcept {}
 };
@@ -516,4 +567,68 @@ template <class CommandListRecordT, class ImplT, class OnSubmit = NoOpCallback>
     return out;
 }
 
+struct SoftwareDeviceState {
+    DeviceCapabilities cached_caps{};
+    isize gl_ctx = 0;
+    bool has_gl = false;
+    bool ray_queries_supported = false;
+    u64 async_fence_value = 0u;
+
+    ResourcePool<BufferRecord> buffers;
+    ResourcePool<TextureRecord> textures;
+    ResourcePool<PipelineRecord> pipelines;
+    ResourcePool<SamplerRecord> samplers;
+    ResourcePool<CommandListRecord> cmd_lists;
+
+    std::vector<u64> bindless_table;
+    ankerl::unordered_dense::map<u64, std::vector<byte>> pso_cache;
+    bool upload_batch_active = false;
+    u32 batch_pending_ops = 0u;
+    UploadStats upload_stats{};
+
+    void RecordUploadSubmit() noexcept {
+        if (upload_batch_active) {
+            ++batch_pending_ops;
+        } else {
+            ++upload_stats.staging_submits;
+        }
+    }
+};
+
+struct SoftwareBackendHooks {
+    RHIBackendKind backend = RHIBackendKind::Null;
+    DeviceCapabilities (*capabilities)() noexcept = nullptr;
+    StrView (*driver_name)(const SoftwareDeviceState& impl) noexcept = nullptr;
+    void (*init_context)(SoftwareDeviceState& impl) = nullptr;
+    void (*destroy_context)(SoftwareDeviceState& impl) noexcept = nullptr;
+    void (*on_create_buffer)(SoftwareDeviceState& impl, BufferRecord& rec) = nullptr;
+    void (*on_destroy_buffer)(SoftwareDeviceState& impl, const BufferRecord& rec) noexcept = nullptr;
+    void (*on_upload_buffer)(SoftwareDeviceState& impl, const BufferRecord& rec, ByteSpan data) = nullptr;
+    void (*on_create_texture)(SoftwareDeviceState& impl, TextureRecord& rec) = nullptr;
+    void (*on_destroy_texture)(SoftwareDeviceState& impl, const TextureRecord& rec) noexcept = nullptr;
+    void (*on_upload_pixels)(SoftwareDeviceState& impl, const TextureRecord& rec, TextureFormat fmt,
+                             ByteSpan data) = nullptr;
+    void (*on_upload_pixel_region)(SoftwareDeviceState& impl, const TextureRecord& rec, TextureFormat fmt,
+                                   const TextureRegionUpload& region, ByteSpan data) = nullptr;
+    void (*on_begin_pass)(SoftwareDeviceState& impl, const RenderPassDesc& desc) = nullptr;
+    void (*on_set_viewport)(SoftwareDeviceState& impl, const Viewport& vp) noexcept = nullptr;
+    void (*on_set_scissor)(SoftwareDeviceState& impl, const ScissorRect& sc) noexcept = nullptr;
+    void (*on_bind_pipeline)(SoftwareDeviceState& impl, const PipelineRecord& rec) noexcept = nullptr;
+    void (*on_bind_vertex_buffer)(SoftwareDeviceState& impl, const CommandListRecord& cl, const BufferRecord& rec,
+                                  u32 slot, u32 offset) noexcept = nullptr;
+    void (*on_bind_index_buffer)(SoftwareDeviceState& impl, const BufferRecord& rec) noexcept = nullptr;
+    void (*on_draw)(SoftwareDeviceState& impl, u32 vertex_count, u32 instance_count) noexcept = nullptr;
+    void (*on_draw_indexed)(SoftwareDeviceState& impl, const CommandListRecord& cl, const BufferRecord& ib,
+                            u32 index_count, u32 instance_count, u32 first_index) noexcept = nullptr;
+    void (*on_submit)(SoftwareDeviceState& impl) noexcept = nullptr;
+};
+
+[[nodiscard]] const SoftwareBackendHooks& GetSoftwareBackendHooks() noexcept;
+
 } // namespace rhi::internal
+
+namespace rhi {
+
+struct Device::Impl : internal::SoftwareDeviceState {};
+
+} // namespace rhi

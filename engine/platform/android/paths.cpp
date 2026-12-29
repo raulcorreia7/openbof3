@@ -1,4 +1,5 @@
 #include <engine/core/utf8.hpp>
+#include <engine/platform/os.hpp>
 #include <engine/platform/paths.hpp>
 
 #include <cstdlib>
@@ -17,4 +18,11 @@ core::Str DefaultUserDataDir(core::StrView app_name) {
     return core::PathToUtf8(std::filesystem::path(".") / name);
 }
 
+namespace os {
+
+core::Str ExecutableDir() {
+    return {};
+}
+
+} // namespace os
 } // namespace platform

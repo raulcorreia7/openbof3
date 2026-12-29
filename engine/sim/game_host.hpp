@@ -5,6 +5,7 @@
 // (zero C++ STL across DLL boundary, versioned serialized state handover, flat POD
 // event bridge, 5-tier arena/TLSF, and structured logging).
 
+#include <engine/core/log/log.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/platform/dynlib.hpp>
 #include <engine/sim/event_bus.hpp>
@@ -90,6 +91,12 @@ public:
     [[nodiscard]] const contract::GameModuleContract* ModuleApi() const noexcept { return m_game_module_api; }
     [[nodiscard]] SimRuntime& Runtime() noexcept { return m_runtime; }
     [[nodiscard]] const SimRuntime& Runtime() const noexcept { return m_runtime; }
+    [[nodiscard]] core::RNGHub* RngHub() const noexcept { return m_rng; }
+    void SetLogicalFrameIndex(u64 frame_index) noexcept {
+        m_has_frame_override = true;
+        m_logical_frame_base = frame_index;
+        m_arena_frame_base = m_runtime.Memory().FrameBuffers().FrameIndex();
+    }
 
     // Linux dl_iterate_phdr / Win32 GetModuleHandleW verification that a shared library is no longer mapped.
     [[nodiscard]] static bool IsLibraryMapped(StrView path_substring) noexcept;
@@ -191,6 +198,9 @@ private:
 
     SimRuntime& m_runtime;
     core::RNGHub* m_rng = nullptr;
+    bool m_has_frame_override = false;
+    u64 m_logical_frame_base = 0u;
+    u64 m_arena_frame_base = 0u;
     contract::HostServiceTable m_services{};
     contract::RenderServiceTable m_render_services{};
     contract::AudioServiceTable m_audio_services{};

@@ -45,15 +45,9 @@ float horizonGtao(float2 p, float centerDepth)
     return clamp(occ * (0.28 / kSliceCount), 0.0, 0.28);
 }
 
-float3 lightAt(float2 p, float2 radMax, float2 invRadSize)
-{
-    float2 probe = clamp(p / params.x, float2(0.5, 0.5), radMax);
-    return radiance.SampleLevel(probe * invRadSize, 0.0).rgb;
-}
-
 float energy(float2 p, float2 radMax, float2 invRadSize)
 {
-    return max3(lightAt(p, radMax, invRadSize));
+    return max3(lightAtSingle(p, radMax, invRadSize));
 }
 
 // Single-evaluation shadow direction: derives both ground cast direction and sprite silhouette projection.

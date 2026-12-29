@@ -107,7 +107,6 @@ public:
     [[nodiscard]] bool IsResimulating() const noexcept { return m_resimulating; }
     void SetResimulating(bool active) noexcept { m_resimulating = active; }
 
-    [[nodiscard]] bool PushSnapshot(const RestoredSnapshot& snapshot);
     [[nodiscard]] bool PushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw);
     [[nodiscard]] bool PushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw,
                                  const HostRewindMetadata& meta);
@@ -166,6 +165,7 @@ private:
     RewindConfig m_config{};
     SimulationIdentity m_identity{};
     std::deque<RewindEntry> m_entries{};
+    std::vector<core::byte> m_envelope_scratch{};
     core::usize m_total_bytes = 0u;
     core::u64 m_history_generation = 0u;
     bool m_resimulating = false;

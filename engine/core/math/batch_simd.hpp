@@ -3,10 +3,13 @@
 // Runtime-dispatched SIMD batch math micro-kernels (Scalar/SSE2/AVX2/AVX2+FMA/NEON/WasmSimd128).
 
 #include <engine/core/math/matrix.hpp>
-#include <engine/core/math/primitives_3d.hpp>
 #include <engine/core/scalars.hpp>
 
+struct Frustum;
+
 namespace core::math {
+
+using ::Frustum;
 
 // Batch float32 linear interpolation: out[i] = a[i] + (b[i] - a[i]) * t.
 void LerpF32Batch(const f32* a, const f32* b, f32* out, usize count, f32 t) noexcept;

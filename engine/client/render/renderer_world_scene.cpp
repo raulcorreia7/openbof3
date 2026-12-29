@@ -1,4 +1,4 @@
-#include <engine/client/display_layout.hpp>
+#include <engine/client/render/display_layout.hpp>
 #include <engine/core/memory/arena.hpp>
 
 #include "renderer_impl.hpp"
@@ -149,12 +149,6 @@ struct ClipVertex {
     return out_count;
 }
 
-[[nodiscard]] Vec4 TintBlend(Vec4 rgba, sim::BlendMode blend) noexcept {
-    constexpr f32 kQuarterAdditiveAlpha = 0.25f;
-    if (blend == sim::BlendMode::QuarterAdditive) rgba.w *= kQuarterAdditiveAlpha;
-    return rgba;
-}
-
 [[nodiscard]] constexpr ScissorRect ToRhiScissor(const sim::SceneScissorRect& s) noexcept {
     return ScissorRect{std::max(0, s.x), std::max(0, s.y), static_cast<u32>(std::max(0, s.w)),
                        static_cast<u32>(std::max(0, s.h))};
@@ -192,9 +186,9 @@ void EmitTriangle(Scene& scene, const sim::SceneVertex& a, const sim::SceneVerte
                   const CameraBasis& cam, Vec2 tex_size, TextureHandle tex, TextureHandle brightmap,
                   const sim::SceneMesh& mesh) {
     const std::array<ClipVertex, kTriVertCount> tri{{
-        {WorldToCameraSpace(cam, a.position), a.uv, TintBlend(a.color, mesh.blend), a.normal},
-        {WorldToCameraSpace(cam, b.position), b.uv, TintBlend(b.color, mesh.blend), b.normal},
-        {WorldToCameraSpace(cam, c.position), c.uv, TintBlend(c.color, mesh.blend), c.normal},
+        {WorldToCameraSpace(cam, a.position), a.uv, ApplyBlendColor(a.color, mesh.blend), a.normal},
+        {WorldToCameraSpace(cam, b.position), b.uv, ApplyBlendColor(b.color, mesh.blend), b.normal},
+        {WorldToCameraSpace(cam, c.position), c.uv, ApplyBlendColor(c.color, mesh.blend), c.normal},
     }};
     const bool all_beyond_far =
         tri[0].cam_pos.z > cam.far_plane && tri[1].cam_pos.z > cam.far_plane && tri[2].cam_pos.z > cam.far_plane;
@@ -226,7 +220,7 @@ void EmitTriangle(Scene& scene, const sim::SceneVertex& a, const sim::SceneVerte
     const f32 u1 = (sprite.mirror ? sprite.uv_min.x : sprite.uv_max.x) * uv_scale.x;
     out.uv_min = {u0, sprite.uv_min.y * uv_scale.y};
     out.uv_max = {u1, sprite.uv_max.y * uv_scale.y};
-    out.color = TintBlend(sprite.color, sprite.blend);
+    out.color = ApplyBlendColor(sprite.color, sprite.blend);
     out.tex = tex;
     out.brightmap = LookupWorldTexture(textures, sprite.brightmap_id, nullptr);
     out.layer = static_cast<i32>(sprite.layer);
@@ -328,58 +322,22 @@ void EmitProjectedSprite(Scene& scene, const ProjectedSprite& sp) {
     scene.batches.back().count += kQuadIndexCount;
 }
 
-void EmitDirectedShadowQuad(Scene& scene, Vec2 foot_px, f32 radius_px, Vec2 dir_2d, f32 length_px, Vec4 color,
-                            UVec2 viewport) {
-    const f32 inv_w = 1.0f / static_cast<f32>(std::max(1u, viewport.x));
-    const f32 inv_h = 1.0f / static_cast<f32>(std::max(1u, viewport.y));
-    const Vec2 perp{-dir_2d.y, dir_2d.x};
-    const f32 half_w = radius_px * 0.72f;
-    const f32 tip_w = radius_px * 0.45f;
-    const Vec2 base_l = foot_px - perp * half_w;
-    const Vec2 base_r = foot_px + perp * half_w;
-    const Vec2 tip_c = foot_px + dir_2d * length_px;
-    const Vec2 tip_l = tip_c - perp * tip_w;
-    const Vec2 tip_r = tip_c + perp * tip_w;
-    scene.BeginQuads(1, {}, sim::BlendMode::Alpha);
-    scene.quad_vertices.push_back({Vec3{base_l.x * inv_w, base_l.y * inv_h, 0.0f}, Vec2{0.5f, 0.5f}, color});
-    scene.quad_vertices.push_back({Vec3{base_r.x * inv_w, base_r.y * inv_h, 0.0f}, Vec2{0.5f, 0.5f}, color});
-    scene.quad_vertices.push_back({Vec3{tip_r.x * inv_w, tip_r.y * inv_h, 0.0f}, Vec2{0.5f, 0.5f}, color});
-    scene.quad_vertices.push_back({Vec3{tip_l.x * inv_w, tip_l.y * inv_h, 0.0f}, Vec2{0.5f, 0.5f}, color});
-    scene.batches.back().count += core::kQuadVertexCount;
-}
-
 void EmitSpriteWorldShadows(Scene& scene, Span<const ProjectedSprite> projected, const WorldLightingState& lighting) {
     constexpr f32 kContactYAspect = 0.42f;
     constexpr f32 kMinSpritePx = 4.0f;
     constexpr f32 kSpriteRadiusScale = 0.45f;
-    constexpr f32 kMinShadowOpacity = 0.01f;
     const f32 view_w = static_cast<f32>(std::max(1u, lighting.viewport.x));
     const f32 view_h = static_cast<f32>(std::max(1u, lighting.viewport.y));
-    const f32 inv_w = 1.0f / view_w;
-    const f32 inv_h = 1.0f / view_h;
     for (const ProjectedSprite& sp : projected) {
         if (sp.layer < 2 || sp.layer >= kUiOverlayMinLayer || sp.blend != sim::BlendMode::Alpha || sp.flash) continue;
         const f32 width_px = std::abs(sp.br.x - sp.bl.x) * view_w;
         const f32 height_px = std::abs(sp.bl.y - sp.tl.y) * view_h;
         if (width_px < kMinSpritePx || height_px < kMinSpritePx) continue;
         const Vec2 foot_px{0.5f * (sp.bl.x + sp.br.x) * view_w, 0.5f * (sp.bl.y + sp.br.y) * view_h};
-        const f32 radius_px = width_px * kSpriteRadiusScale;
-        const CharacterShadowProjection proj = SolveCharacterShadow(foot_px, radius_px, height_px, lighting);
-        if (proj.contact_opacity > kMinShadowOpacity) {
-            const f32 rx = radius_px * inv_w;
-            const f32 ry = radius_px * kContactYAspect * inv_h;
-            const Vec4 c{proj.shadow_tint, proj.contact_opacity};
-            scene.BeginQuads(1, {}, sim::BlendMode::Alpha);
-            scene.Rect(Vec2{foot_px.x * inv_w - rx, foot_px.y * inv_h - ry}, Vec2{rx * 2.0f, ry * 2.0f}, c);
-        }
-        if (proj.cast_opacity > kMinShadowOpacity && proj.cast_length_px > 1.0f) {
-            EmitDirectedShadowQuad(scene, foot_px, radius_px, proj.cast_dir_2d, proj.cast_length_px,
-                                   Vec4{proj.shadow_tint, proj.cast_opacity}, lighting.viewport);
-        }
-        if (proj.has_secondary && proj.secondary_opacity > kMinShadowOpacity && proj.secondary_length_px > 1.0f) {
-            EmitDirectedShadowQuad(scene, foot_px, radius_px, proj.secondary_dir_2d, proj.secondary_length_px,
-                                   Vec4{proj.shadow_tint, proj.secondary_opacity}, lighting.viewport);
-        }
+        EmitCharacterShadowQuads(scene,
+                                 CharacterShadowQuadParams{foot_px, width_px * kSpriteRadiusScale, height_px, 1.0f,
+                                                           kContactYAspect, lighting.viewport},
+                                 lighting);
     }
 }
 
@@ -457,7 +415,7 @@ void FillRetainedMeshVertices(const sim::SceneMesh& mesh, std::vector<Vertex>& o
     out.resize(mesh.vertices.size());
     for (usize i = 0u; i < mesh.vertices.size(); ++i) {
         const auto& src = mesh.vertices[i];
-        out[i] = Vertex{src.position, src.uv, TintBlend(src.color, mesh.blend), src.normal};
+        out[i] = Vertex{src.position, src.uv, ApplyBlendColor(src.color, mesh.blend), src.normal};
     }
 }
 

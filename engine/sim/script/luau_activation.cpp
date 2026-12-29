@@ -6,9 +6,38 @@
 #include "luau_internal.hpp"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 namespace sim {
+
+// --- LuauReload ---
+
+void LuauReload::Commit() {
+    for (const auto& event : events) m_runtime.EventsBus().Emit<LuauNamedEvent>(event);
+    for (const auto& event : structured_events) {
+        m_runtime.EventsBus().Emit<LuauStructuredEvent>(
+            LuauStructuredEvent{event.name, event.fields, event.from_script});
+    }
+    for (const auto& event : hook_events) {
+        m_runtime.EventsBus().Emit<ScriptHookEvent>(ScriptHookEvent{event.name, event.fields});
+    }
+}
+
+void LuauReload::ExcludeSystem(StrID id) {
+    m_removed.push_back(id);
+}
+
+bool LuauReload::HasSystem(StrID id) const {
+    return std::ranges::contains(m_added, id) ||
+           (!std::ranges::contains(m_removed, id) && m_runtime.Scheduler().HasSystem(id));
+}
+
+bool LuauReload::RegisterSystem(StrID id) {
+    if (id.empty() || HasSystem(id)) return false;
+    m_added.push_back(id);
+    return true;
+}
 
 namespace {
 
@@ -19,15 +48,12 @@ bool IsZeroDigest(const core::SHA256Digest& digest) noexcept {
 core::SHA256Digest ComputeModDigest(const ModScriptSet& mod) {
     if (!IsZeroDigest(mod.content_sha256)) return mod.content_sha256;
     std::vector<core::byte> payload;
-    internal::AppendLengthPrefixed(payload, mod.mod_id);
-    internal::AppendLengthPrefixed(payload, mod.version);
-    internal::AppendLengthPrefixed(payload, mod.settings_luau);
-    internal::AppendLengthPrefixed(payload, mod.settings_updates_luau);
-    internal::AppendLengthPrefixed(payload, mod.settings_final_fixes_luau);
-    internal::AppendLengthPrefixed(payload, mod.data_luau);
-    internal::AppendLengthPrefixed(payload, mod.data_updates_luau);
-    internal::AppendLengthPrefixed(payload, mod.data_final_fixes_luau);
-    internal::AppendLengthPrefixed(payload, mod.control_luau);
+    for (const StrView part :
+         {StrView{mod.mod_id}, StrView{mod.version}, StrView{mod.settings_luau}, StrView{mod.settings_updates_luau},
+          StrView{mod.settings_final_fixes_luau}, StrView{mod.data_luau}, StrView{mod.data_updates_luau},
+          StrView{mod.data_final_fixes_luau}, StrView{mod.control_luau}}) {
+        internal::AppendLengthPrefixed(payload, part);
+    }
     return core::Sha256(ByteSpan{payload});
 }
 
@@ -35,12 +61,29 @@ PrototypeDb CloneUnfrozenPrototypes(const PrototypeDb& src) {
     PrototypeDb out{};
     for (const Str& cat : src.Categories()) {
         for (const Str& id : src.Ids(cat)) {
-            if (const PrototypeRecord* rec = src.find(cat, id)) {
-                out.Upsert(*rec);
-            }
+            if (const PrototypeRecord* rec = src.find(cat, id)) out.Upsert(*rec);
         }
     }
     return out;
+}
+
+struct StagePhaseSpec {
+    Str ModScriptSet::* source;
+    cstr file;
+};
+
+Expected<void, LuauError> RunStagedPhases(LuauHost::Impl& target, Span<const ModScriptSet> ordered_mods,
+                                          Span<const StagePhaseSpec> phases) {
+    for (const auto& phase : phases) {
+        for (const auto& mod : ordered_mods) {
+            const auto& source = mod.*phase.source;
+            if (source.empty()) continue;
+            if (auto res = target.CompileAndRun(mod.mod_id, mod.mod_id + phase.file, source); !res) {
+                return std::unexpected(std::move(res.error()));
+            }
+        }
+    }
+    return {};
 }
 
 Expected<ModSettingsStore, LuauError> RunStage0Scratch(const LuauHost::Impl& owner,
@@ -51,24 +94,12 @@ Expected<ModSettingsStore, LuauError> RunStage0Scratch(const LuauHost::Impl& own
     stage0.stage = LuauStage::Settings;
     stage0.host_functions = owner.host_functions;
     stage0.mod_mounts = owner.mod_mounts;
-    struct Phase {
-        Str ModScriptSet::* source;
-        cstr file;
-    };
-    constexpr Phase kPhases[]{
+    constexpr std::array<StagePhaseSpec, 3> kPhases{{
         {&ModScriptSet::settings_luau, "/settings.luau"},
         {&ModScriptSet::settings_updates_luau, "/settings-updates.luau"},
         {&ModScriptSet::settings_final_fixes_luau, "/settings-final-fixes.luau"},
-    };
-    for (const auto& phase : kPhases) {
-        for (const auto& mod : ordered_mods) {
-            const auto& source = mod.*phase.source;
-            if (source.empty()) continue;
-            if (auto res = stage0.CompileAndRun(mod.mod_id, mod.mod_id + phase.file, source); !res) {
-                return std::unexpected(std::move(res.error()));
-            }
-        }
-    }
+    }};
+    if (auto ok = RunStagedPhases(stage0, ordered_mods, kPhases); !ok) return std::unexpected(std::move(ok.error()));
     return BuildModSettingsFromPrototypes(stage0.prototypes, user_overrides);
 }
 
@@ -82,24 +113,12 @@ Expected<PrototypeDb, LuauError> RunStage1Scratch(const LuauHost::Impl& owner, c
     data.settings = staged_settings;
     data.host_functions = owner.host_functions;
     data.mod_mounts = owner.mod_mounts;
-    struct Phase {
-        Str ModScriptSet::* source;
-        cstr file;
-    };
-    constexpr Phase kPhases[]{
+    constexpr std::array<StagePhaseSpec, 3> kPhases{{
         {&ModScriptSet::data_luau, "/data.luau"},
         {&ModScriptSet::data_updates_luau, "/data-updates.luau"},
         {&ModScriptSet::data_final_fixes_luau, "/data-final-fixes.luau"},
-    };
-    for (const auto& phase : kPhases) {
-        for (const auto& mod : ordered_mods) {
-            const auto& source = mod.*phase.source;
-            if (source.empty()) continue;
-            if (auto result = data.CompileAndRun(mod.mod_id, mod.mod_id + phase.file, source); !result) {
-                return std::unexpected(std::move(result.error()));
-            }
-        }
-    }
+    }};
+    if (auto ok = RunStagedPhases(data, ordered_mods, kPhases); !ok) return std::unexpected(std::move(ok.error()));
     data.prototypes.Freeze();
     return std::move(data.prototypes);
 }
@@ -122,8 +141,7 @@ ConfigurationChangeData ComputeConfigDiff(const ankerl::unordered_dense::map<Str
         const bool had_old = (pit != prev_versions.end());
         const bool has_new = (nit != next_versions.end());
         if (had_old && has_new && pit->second == nit->second) continue;
-        ModChangeEntry entry{};
-        entry.mod_id = id;
+        ModChangeEntry entry{.mod_id = id};
         if (had_old) entry.old_version = pit->second;
         if (has_new) entry.new_version = nit->second;
         diff.mod_changes.push_back(std::move(entry));
@@ -132,19 +150,23 @@ ConfigurationChangeData ComputeConfigDiff(const ankerl::unordered_dense::map<Str
 }
 
 void EraseModOwnedLookups(LuauHost::Impl& host, StrView mod_id) {
-    for (auto it = host.remote_interfaces.begin(); it != host.remote_interfaces.end();) {
-        if (it->second.owner_mod == mod_id)
-            it = host.remote_interfaces.erase(it);
-        else
-            ++it;
-    }
-    for (auto it = host.commands.begin(); it != host.commands.end();) {
-        if (it->second.owner_mod == mod_id)
-            it = host.commands.erase(it);
-        else
-            ++it;
-    }
+    std::erase_if(host.remote_interfaces, [mod_id](const auto& kv) { return kv.second.owner_mod == mod_id; });
+    std::erase_if(host.commands, [mod_id](const auto& kv) { return kv.second.owner_mod == mod_id; });
     host.gui_tree.ClearOwnedBy(mod_id);
+}
+
+Expected<void, LuauError> SetRuntimeSetting(LuauHost::Impl& impl, StrView id, ModSettingValue value,
+                                            ModSettingScope expected_scope, cstr scope_label, ModSettingValues& target,
+                                            bool recompute_identity) {
+    const ModSettingSpec* spec = impl.settings.FindSpec(id);
+    if (spec == nullptr) return std::unexpected(LuauError{"Unknown setting: " + Str(id)});
+    if (spec->scope != expected_scope) {
+        return std::unexpected(LuauError{"Setting '" + Str(id) + "' is not " + scope_label});
+    }
+    if (auto valid = ValidateModSettingValue(*spec, value); !valid) return valid;
+    target.insert_or_assign(Str(id), std::move(value));
+    if (recompute_identity) impl.RecomputeIdentity();
+    return {};
 }
 
 } // namespace
@@ -159,7 +181,6 @@ public:
 
     Batch(const Batch&) = delete;
     Batch& operator=(const Batch&) = delete;
-
     ~Batch() { m_host.pending = nullptr; }
 
     void Rollback() {
@@ -191,28 +212,30 @@ public:
         if (activation.previous) {
             m_previous = activation.previous->m_impl.get();
             if (m_previous == &m_host || &m_previous->world != &m_host.world || m_previous->pending ||
-                m_previous->CallbacksLive())
+                m_previous->CallbacksLive()) {
                 return std::unexpected(LuauError{"Invalid control generation for this world"});
+            }
             for (const auto& pair : m_previous->mods) Exclude(pair.second);
         }
         if (atomic_state) StageAtomicState(std::move(*atomic_state), scripts);
         m_originals.reserve(scripts.size());
         for (const auto& script : scripts) {
             if (script.mod_id.empty() ||
-                std::ranges::find(m_originals, script.mod_id, &Original::id) != m_originals.end())
+                std::ranges::find(m_originals, script.mod_id, &Original::id) != m_originals.end()) {
                 return std::unexpected(LuauError{"Empty or duplicate control ID"});
+            }
             Replace(script.mod_id, reload);
         }
         for (const auto& script : scripts) {
-            auto loaded = m_host.CompileAndRun(script.mod_id, Str(script.mod_id) + "/control.luau", script.source);
-            if (!loaded) return loaded;
+            if (auto loaded = m_host.CompileAndRun(script.mod_id, Str(script.mod_id) + "/control.luau", script.source);
+                !loaded) {
+                return loaded;
+            }
         }
-        if (activation.validate) return activation.validate();
-        return {};
+        return activation.validate ? activation.validate() : Expected<void, LuauError>{};
     }
 
     void Commit() {
-        // Old hooks stay live through script execution and validation, so rollback never reorders listeners.
         if (m_previous) m_previous->ClearControls();
         for (const Str& removed_id : m_removed_mods) {
             if (auto it = m_host.mods.find(removed_id); it != m_host.mods.end()) {
@@ -263,8 +286,7 @@ private:
         m_saved_pack_digests = std::exchange(m_host.active_pack_digests, std::move(atomic_state.pack_digests));
 
         for (const auto& [mod_id, rt] : m_host.mods) {
-            const bool kept = std::ranges::any_of(scripts, [&](const Script& s) { return s.mod_id == mod_id; });
-            if (!kept) {
+            if (!std::ranges::any_of(scripts, [&](const Script& s) { return s.mod_id == mod_id; })) {
                 m_removed_mods.push_back(mod_id);
                 Exclude(rt);
                 EraseModOwnedLookups(m_host, mod_id);
@@ -348,9 +370,8 @@ Expected<void, LuauError> LuauHost::RunStage1Data(Span<const ModScriptSet> order
 
 Expected<void, LuauError> LuauHost::RunStage1Data(const PrototypeDb& base_prototypes,
                                                   Span<const ModScriptSet> ordered_mods) {
-    if (m_impl->pending || m_impl->CallbacksLive()) {
+    if (m_impl->pending || m_impl->CallbacksLive())
         return std::unexpected(LuauError{"Cannot load data during dispatch"});
-    }
     auto built = RunStage1Scratch(*m_impl, base_prototypes, m_impl->settings, ordered_mods);
     if (!built) return std::unexpected(std::move(built.error()));
     m_impl->prototypes = std::move(*built);
@@ -395,13 +416,10 @@ Expected<void, LuauError> LuauHost::RunAllStagesAtomic(const PrototypeDb& base_p
         pack_digests.emplace_back(mod.mod_id, ComputeModDigest(mod));
         mod_versions.insert_or_assign(mod.mod_id, mod.version);
     }
-    for (const auto& [id, digest] : pack_digests) {
-        id_entries.push_back(PackIdentityEntry{id, digest});
-    }
+    for (const auto& [id, digest] : pack_digests) id_entries.push_back(PackIdentityEntry{id, digest});
 
     const auto prev_startup = m_impl->settings.CanonicalStartupBytes();
     const auto next_startup = staged_settings->CanonicalStartupBytes();
-    const bool startup_changed = (prev_startup != next_startup);
     const SimulationIdentity staged_identity = ComputeSimulationIdentity(
         id_entries, next_startup, staged_settings->CanonicalRuntimeGlobalBytes(), staged_registry.CanonicalBytes());
 
@@ -411,39 +429,26 @@ Expected<void, LuauError> LuauHost::RunAllStagesAtomic(const PrototypeDb& base_p
         if (!mod.control_luau.empty()) scripts.push_back({mod.mod_id, mod.control_luau});
     }
 
-    Impl::AtomicStageState state{};
-    state.prototypes = std::move(*staged_prototypes);
-    state.settings = std::move(*staged_settings);
-    state.registry_map = std::move(staged_registry);
-    state.identity = staged_identity;
-    state.mod_versions = std::move(mod_versions);
-    state.pack_digests = std::move(pack_digests);
-    state.startup_settings_changed = startup_changed;
-
+    Impl::AtomicStageState state{
+        .prototypes = std::move(*staged_prototypes),
+        .settings = std::move(*staged_settings),
+        .registry_map = std::move(staged_registry),
+        .identity = staged_identity,
+        .mod_versions = std::move(mod_versions),
+        .pack_digests = std::move(pack_digests),
+        .startup_settings_changed = (prev_startup != next_startup),
+    };
     return m_impl->Activate(scripts, activation, false, std::move(state));
 }
 
 Expected<void, LuauError> LuauHost::SetRuntimeGlobalSetting(StrView id, ModSettingValue value) {
-    const ModSettingSpec* spec = m_impl->settings.FindSpec(id);
-    if (spec == nullptr) return std::unexpected(LuauError{"Unknown setting: " + Str(id)});
-    if (spec->scope != ModSettingScope::RuntimeGlobal) {
-        return std::unexpected(LuauError{"Setting '" + Str(id) + "' is not runtime-global"});
-    }
-    if (auto valid = ValidateModSettingValue(*spec, value); !valid) return valid;
-    m_impl->settings.runtime_global_values.insert_or_assign(Str(id), std::move(value));
-    m_impl->RecomputeIdentity();
-    return {};
+    return SetRuntimeSetting(*m_impl, id, std::move(value), ModSettingScope::RuntimeGlobal, "runtime-global",
+                             m_impl->settings.runtime_global_values, true);
 }
 
 Expected<void, LuauError> LuauHost::SetRuntimePerUserSetting(StrView id, ModSettingValue value) {
-    const ModSettingSpec* spec = m_impl->settings.FindSpec(id);
-    if (spec == nullptr) return std::unexpected(LuauError{"Unknown setting: " + Str(id)});
-    if (spec->scope != ModSettingScope::RuntimePerUser) {
-        return std::unexpected(LuauError{"Setting '" + Str(id) + "' is not runtime-per-user"});
-    }
-    if (auto valid = ValidateModSettingValue(*spec, value); !valid) return valid;
-    m_impl->settings.runtime_per_user_values.insert_or_assign(Str(id), std::move(value));
-    return {};
+    return SetRuntimeSetting(*m_impl, id, std::move(value), ModSettingScope::RuntimePerUser, "runtime-per-user",
+                             m_impl->settings.runtime_per_user_values, false);
 }
 
 void LuauHost::Reset() {
@@ -475,11 +480,10 @@ Expected<void, LuauError> LuauHost::ReloadMod(StrView mod_id, StrView new_contro
     const Impl::Script script{key, new_control_source};
     auto result = m_impl->Activate({&script, 1}, {}, true);
     const Str error = result ? Str{} : result.error().message;
-    if (result) {
+    if (result)
         ENGINE_LOG_CH_INFO(core::LogChannel::HotReload, Str("reloaded Luau script: ") + key);
-    } else {
+    else
         ENGINE_LOG_CH_WARN(core::LogChannel::HotReload, Str("Luau reload failed in ") + key + ": " + error);
-    }
     m_impl->world.EventsBus().Trigger<ScriptReloadedEvent>(
         ScriptReloadedEvent{key, ReloadGeneration(key), result.has_value(), error});
     return result;
@@ -497,8 +501,7 @@ Expected<void, LuauError> LuauHost::ReloadModFromFile(StrView mod_id, const io::
 
 u64 LuauHost::ReloadGeneration(StrView mod_id) const noexcept {
     const auto it = m_impl->mods.find(mod_id);
-    if (it == m_impl->mods.end()) return 0u;
-    return it->second.reload_generation;
+    return it != m_impl->mods.end() ? it->second.reload_generation : 0u;
 }
 
 } // namespace sim

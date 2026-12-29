@@ -1,4 +1,4 @@
-#include <engine/client/shader_library.hpp>
+#include <engine/client/render/shader_library.hpp>
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/profile.hpp>

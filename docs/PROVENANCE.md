@@ -1,11 +1,11 @@
 # OpenBOF source provenance
 
 OpenBOF is published under the `MITNC-1.0` license ([LICENSE](../LICENSE)). The Breath of Fire III
-module is an unshackled C++23 native refactor derived from the CC0 `bof3-decomp` and
-`bof3-enhanced` projects, removing PlayStation hardware limits in native code while offering the
-opt-in `games/bof3/packs/vanilla_caps/` pack for 1:1 classic parity. Assets are loaded at runtime
-from the user's legally obtained retail disc image or extracted disc folder; zero copyrighted
-assets or retail binaries ship in this repository.
+module is a native C++23 implementation derived from the CC0 `bof3-decomp` and `bof3-enhanced`
+projects, removing PlayStation hardware limits in native code while offering the opt-in
+`games/bof3/packs/vanilla_caps/` pack for original PlayStation limits. Assets are loaded at runtime
+from the user's legally obtained retail disc image or extracted disc folder; no copyrighted assets
+or retail binaries ship in this repository.
 
 ## Vendored dependencies
 

@@ -1,4 +1,5 @@
 #include <engine/core/format_adapters.hpp>
+#include <engine/core/jobs/jobs.hpp>
 #include <engine/core/memory/lru_cache.hpp>
 
 #include "codecs.hpp"

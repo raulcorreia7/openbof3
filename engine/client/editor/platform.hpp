@@ -1,20 +1,18 @@
 #pragma once
 
-// Platform window seams (HeadlessPlatform + SDLWindowPlatform) and polling IFileWatcher for shader/asset hot reload.
+// Platform window seams (HeadlessPlatform + ClientWindow) and polling IFileWatcher for shader/asset hot reload.
 
-#include <engine/client/display_layout.hpp>
+#include <engine/client/render/display_layout.hpp>
 #include <engine/core/math/vector.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/core/vfs/async_vfs.hpp>
 #include <engine/platform/image_io.hpp>
 #include <engine/platform/paths.hpp>
+#include <engine/platform/sdl/window.hpp>
+#include <engine/platform/watch/file_watcher.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/input_glyphs.hpp>
 
 #include <array>
-#include <memory>
-#include <platform/file_watcher.hpp>
-#include <platform/window.hpp>
 #include <utility>
 #include <vector>
 
@@ -84,28 +82,16 @@ using platform::QuerySystemRamMb;
 using platform::ResolveDefaultModulePath;
 using platform::SavePngRgba8;
 
-class IWindowPlatform {
-public:
-    virtual ~IWindowPlatform() = default;
-    [[nodiscard]] virtual bool Initialize(const WindowDesc& desc) = 0;
-    virtual void PollEvents() = 0;
-    [[nodiscard]] virtual bool ShouldClose() const noexcept = 0;
-    [[nodiscard]] virtual UVec2 FramebufferSize() const noexcept = 0;
-    [[nodiscard]] virtual DisplayInput CurrentDisplayInput() const noexcept = 0;
-    [[nodiscard]] virtual WidescreenLayout CurrentDisplayLayout() const noexcept;
-    virtual void Shutdown() = 0;
-};
-
 // Deterministic headless platform driver (zero host display or audio usage).
-class HeadlessPlatform final : public IWindowPlatform {
+class HeadlessPlatform final {
 public:
-    bool Initialize(const WindowDesc& desc) override;
-    void PollEvents() override;
-    [[nodiscard]] bool ShouldClose() const noexcept override { return m_host.ShouldClose(); }
-    [[nodiscard]] UVec2 FramebufferSize() const noexcept override { return m_host.FramebufferSize(); }
-    [[nodiscard]] DisplayInput CurrentDisplayInput() const noexcept override { return m_display_input; }
-    [[nodiscard]] WidescreenLayout CurrentDisplayLayout() const noexcept override { return m_display_layout; }
-    void Shutdown() override;
+    bool Initialize(const WindowDesc& desc);
+    void PollEvents();
+    [[nodiscard]] bool ShouldClose() const noexcept { return m_host.ShouldClose(); }
+    [[nodiscard]] UVec2 FramebufferSize() const noexcept { return m_host.FramebufferSize(); }
+    [[nodiscard]] DisplayInput CurrentDisplayInput() const noexcept { return m_display_input; }
+    [[nodiscard]] WidescreenLayout CurrentDisplayLayout() const noexcept { return m_display_layout; }
+    void Shutdown();
 
 private:
     platform::HeadlessWindowHost m_host{};
@@ -146,24 +132,24 @@ private:
 };
 
 // Client window + action-map adapter backed by platform::SdlWindowHost (100% SDL-free).
-class SDLWindowPlatform final : public IWindowPlatform {
+class ClientWindow final {
 public:
-    SDLWindowPlatform() = default;
-    ~SDLWindowPlatform() override;
+    ClientWindow() = default;
+    ~ClientWindow();
 
-    SDLWindowPlatform(const SDLWindowPlatform&) = delete;
-    SDLWindowPlatform& operator=(const SDLWindowPlatform&) = delete;
+    ClientWindow(const ClientWindow&) = delete;
+    ClientWindow& operator=(const ClientWindow&) = delete;
 
-    bool Initialize(const WindowDesc& desc) override;
-    void PollEvents() override;
+    bool Initialize(const WindowDesc& desc);
+    void PollEvents();
     void PollEvents(f64 dt_sec);
     // Blocks in the OS event queue for up to timeout_ms (zero spin-wait when minimized/idle), then processes events.
     void WaitEventTimeoutMs(i32 timeout_ms);
-    [[nodiscard]] bool ShouldClose() const noexcept override { return m_host.ShouldClose(); }
-    [[nodiscard]] UVec2 FramebufferSize() const noexcept override { return m_host.FramebufferSize(); }
-    [[nodiscard]] DisplayInput CurrentDisplayInput() const noexcept override { return m_display_input; }
-    [[nodiscard]] WidescreenLayout CurrentDisplayLayout() const noexcept override { return m_display_layout; }
-    void Shutdown() override;
+    [[nodiscard]] bool ShouldClose() const noexcept { return m_host.ShouldClose(); }
+    [[nodiscard]] UVec2 FramebufferSize() const noexcept { return m_host.FramebufferSize(); }
+    [[nodiscard]] DisplayInput CurrentDisplayInput() const noexcept { return m_display_input; }
+    [[nodiscard]] WidescreenLayout CurrentDisplayLayout() const noexcept { return m_display_layout; }
+    void Shutdown();
 
     [[nodiscard]] void* NativeWindow() const noexcept { return m_host.NativeWindow(); }
     [[nodiscard]] bool IsKeyDown(u32 scancode) const noexcept { return m_host.IsKeyDown(scancode); }

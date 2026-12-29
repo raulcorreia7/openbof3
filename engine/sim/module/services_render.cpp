@@ -1,0 +1,419 @@
+#include "game_host_services_internal.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <utility>
+
+namespace sim {
+
+namespace {
+
+using namespace internal;
+
+constexpr usize kMaxTextureBytes = 256u * 1024u * 1024u;
+
+[[nodiscard]] SceneScissorRect ToScissor(contract::ScissorRect s) noexcept {
+    return {s.x, s.y, s.w, s.h, s.enabled};
+}
+
+[[nodiscard]] BlendMode ClampBlend(u8 raw) noexcept {
+    return raw <= static_cast<u8>(BlendMode::QuarterAdditive) ? static_cast<BlendMode>(raw) : BlendMode::Alpha;
+}
+
+[[nodiscard]] bool ComputeTextureUploadBytes(const contract::TextureUpload& texture, usize& out_expected) noexcept {
+    constexpr u64 kRgba8BytesPerPixel = 4u;
+    u64 bpp = 0u;
+    if (texture.format == contract::kTextureFormatR8Indexed) {
+        bpp = 1u;
+    } else if (texture.format == contract::kTextureFormatRGBA8) {
+        bpp = kRgba8BytesPerPixel;
+    }
+    if (bpp == 0u) return false;
+    const u64 max_bytes = static_cast<u64>(std::min<u64>(kMaxTextureBytes, std::numeric_limits<usize>::max()));
+    u64 row_bytes = static_cast<u64>(texture.width) * bpp;
+    if (texture.row_pitch_align > 1u) {
+        const u64 align = static_cast<u64>(texture.row_pitch_align);
+        if (row_bytes > std::numeric_limits<u64>::max() - (align - 1u)) return false;
+        const u64 blocks = (row_bytes + align - 1u) / align;
+        if (blocks > max_bytes / align) return false;
+        row_bytes = blocks * align;
+    }
+    const u64 height = static_cast<u64>(texture.height);
+    if (row_bytes == 0u || row_bytes > max_bytes || height > max_bytes / row_bytes) return false;
+    out_expected = static_cast<usize>(row_bytes * height);
+    return true;
+}
+
+[[nodiscard]] bool CopyMesh(const contract::MeshDraw& src, SceneMesh& dst) {
+    if ((src.vertex_count > 0 && !src.vertices) || (src.index_count > 0 && !src.indices)) return false;
+    dst.vertices.resize(src.vertex_count);
+    for (usize i = 0; i < src.vertex_count; ++i) {
+        const auto& v = src.vertices[i];
+        if (!FiniteVec3(v.position) || !FiniteVec2(v.uv) || !FiniteVec3(v.normal) || !ValidColor(v.color)) {
+            return false;
+        }
+        dst.vertices[i] = {ToVec3(v.position), ToVec2(v.uv), ToVec4(v.color), ToVec3(v.normal)};
+    }
+    dst.indices.assign(src.indices, src.indices + src.index_count);
+    dst.texture_id = src.texture_id;
+    dst.brightmap_id = src.brightmap_id;
+    dst.layer = src.layer;
+    dst.blend = ClampBlend(src.blend);
+    dst.depth_test = src.depth_test;
+    dst.depth_write = src.depth_write;
+    dst.cutout = src.cutout;
+    dst.flash = src.flash;
+    dst.palette_id = src.palette_id;
+    dst.palette_row = src.palette_row;
+    dst.abr_mode = src.abr_mode;
+    dst.semi_transparent = src.semi_transparent;
+    dst.scissor = ToScissor(src.scissor);
+    return true;
+}
+
+[[nodiscard]] bool CopySprite(const contract::SpriteDraw& src, SceneSprite& dst) noexcept {
+    if (!FiniteVec3(src.position) || !FiniteVec2(src.size) || !FiniteVec2(src.pivot) || !FiniteVec2(src.uv_min) ||
+        !FiniteVec2(src.uv_max) || !ValidColor(src.color) || src.size.x < 0.0f || src.size.y < 0.0f) {
+        return false;
+    }
+    dst.position = ToVec3(src.position);
+    dst.size = ToVec2(src.size);
+    dst.pivot = ToVec2(src.pivot);
+    dst.uv_min = ToVec2(src.uv_min);
+    dst.uv_max = ToVec2(src.uv_max);
+    dst.color = ToVec4(src.color);
+    dst.texture_id = src.texture_id;
+    dst.brightmap_id = src.brightmap_id;
+    dst.layer = src.layer;
+    dst.blend = ClampBlend(src.blend);
+    dst.world_space = src.world_space;
+    dst.mirror = src.mirror;
+    dst.depth_test = src.depth_test;
+    dst.depth_write = src.depth_write;
+    dst.flash = src.flash;
+    dst.palette_id = src.palette_id;
+    dst.palette_row = src.palette_row;
+    dst.abr_mode = src.abr_mode;
+    dst.semi_transparent = src.semi_transparent;
+    dst.scissor = ToScissor(src.scissor);
+    return true;
+}
+
+template <typename T, typename GetIdFn, typename GetBytesFn>
+void RebuildCacheIndex(std::vector<T>& items, CachedResourceIndex& cache, GetIdFn get_id, GetBytesFn get_bytes) {
+    cache.Reset();
+    cache.by_id.reserve(items.size());
+    cache.lru.resize(items.size());
+    for (usize i = 0u; i < items.size(); ++i) {
+        const auto idx = static_cast<u32>(i);
+        cache.by_id[get_id(items[i])] = i;
+        cache.bytes_used += get_bytes(items[i]);
+        cache.PushFront(idx);
+    }
+}
+
+template <typename T, typename GetIdFn, typename GetBytesFn>
+void SwapEraseCacheSlot(std::vector<T>& items, CachedResourceIndex& cache, u32 victim, GetIdFn get_id,
+                        GetBytesFn get_bytes) {
+    const auto last = static_cast<u32>(items.size() - 1u);
+    cache.Unlink(victim);
+    cache.by_id.erase(get_id(items[victim]));
+    cache.bytes_used -= get_bytes(items[victim]);
+    if (victim != last) {
+        items[victim] = std::move(items[last]);
+        cache.lru[victim] = cache.lru[last];
+        if (cache.lru[victim].prev != CachedResourceIndex::kInvalid) {
+            cache.lru[cache.lru[victim].prev].next = victim;
+        } else {
+            cache.head = victim;
+        }
+        if (cache.lru[victim].next != CachedResourceIndex::kInvalid) {
+            cache.lru[cache.lru[victim].next].prev = victim;
+        } else {
+            cache.tail = victim;
+        }
+        cache.by_id[get_id(items[victim])] = victim;
+    }
+    items.pop_back();
+    cache.lru.pop_back();
+}
+
+void TouchCacheId(CachedResourceIndex& cache, usize item_count, u64 id) noexcept {
+    if (id == 0u || cache.lru.size() != item_count) return;
+    if (const auto it = cache.by_id.find(id); it != cache.by_id.end()) cache.Touch(static_cast<u32>(it->second));
+}
+
+void TouchTextureAndPalette(HostBridge& bridge, u64 tex_id, u64 brightmap_id, u64 palette_id) noexcept {
+    const usize tex_count = bridge.frame.textures.size();
+    TouchCacheId(bridge.texture_cache, tex_count, tex_id);
+    TouchCacheId(bridge.texture_cache, tex_count, brightmap_id);
+    TouchCacheId(bridge.palette_cache, bridge.frame.palettes.size(), palette_id);
+}
+
+[[nodiscard]] std::vector<byte> EvictTexturesFor(std::vector<SceneTexture>& textures, CachedResourceIndex& cache,
+                                                 usize needed_bytes, usize reserved_old_bytes, bool allow_insert) {
+    const auto get_id = [](const SceneTexture& t) noexcept { return t.id; };
+    const auto get_bytes = [](const SceneTexture& t) noexcept { return t.rgba8.size(); };
+    std::vector<byte> recycled{};
+    const usize min_count = allow_insert ? 0u : 1u;
+    while (textures.size() > min_count) {
+        const bool over_entries = allow_insert && textures.size() >= cache.max_entries;
+        const bool over_bytes =
+            cache.max_bytes > 0u && (cache.bytes_used - reserved_old_bytes) + needed_bytes > cache.max_bytes;
+        if (!over_entries && !over_bytes) break;
+        const u32 victim = cache.tail;
+        if (victim == CachedResourceIndex::kInvalid) break;
+        if (recycled.empty()) {
+            recycled = std::move(textures[victim].rgba8);
+            cache.bytes_used -= recycled.size();
+        }
+        SwapEraseCacheSlot(textures, cache, victim, get_id, get_bytes);
+    }
+    return recycled;
+}
+
+template <class Src, class Dst, class CopyFn>
+bool CopyAndTouchDrawList(HostBridge* bridge, const Src* items, usize count, std::vector<Dst>& out,
+                          CopyFn&& copy_fn) noexcept {
+    if (!bridge || (count > 0u && !items)) return false;
+    try {
+        out.resize(count);
+        for (usize i = 0u; i < count; ++i) {
+            if (!copy_fn(items[i], out[i])) {
+                out.clear();
+                return false;
+            }
+            TouchTextureAndPalette(*bridge, out[i].texture_id, out[i].brightmap_id, out[i].palette_id);
+        }
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+} // namespace
+
+bool GameHost::CbUploadTexture(void* host, const contract::TextureUpload* texture) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || !texture || texture->id == 0u || texture->width == 0u || texture->height == 0u) return false;
+    usize expected = 0u;
+    if (!ComputeTextureUploadBytes(*texture, expected) || !texture->rgba8 || texture->byte_count != expected) {
+        return false;
+    }
+    try {
+        auto& textures = bridge->frame.textures;
+        auto& cache = bridge->texture_cache;
+        const auto get_id = [](const SceneTexture& t) noexcept { return t.id; };
+        const auto get_bytes = [](const SceneTexture& t) noexcept { return t.rgba8.size(); };
+        if (cache.lru.size() != textures.size()) RebuildCacheIndex(textures, cache, get_id, get_bytes);
+
+        const auto* src_bytes = reinterpret_cast<const byte*>(texture->rgba8);
+        if (const auto it = cache.by_id.find(texture->id); it != cache.by_id.end()) {
+            const auto old_idx = static_cast<u32>(it->second);
+            SceneTexture& existing = textures[old_idx];
+            cache.Touch(old_idx);
+            if (existing.width == texture->width && existing.height == texture->height &&
+                existing.nearest == texture->nearest && existing.format == texture->format &&
+                existing.row_pitch_align == texture->row_pitch_align && existing.rgba8.size() == expected &&
+                std::memcmp(existing.rgba8.data(), texture->rgba8, expected) == 0) {
+                return true;
+            }
+            const usize old_size = existing.rgba8.size();
+            (void)EvictTexturesFor(textures, cache, expected, old_size, false);
+            SceneTexture& dst = textures[cache.by_id.at(texture->id)];
+            dst.rgba8.assign(src_bytes, src_bytes + expected);
+            cache.bytes_used = (cache.bytes_used - old_size) + expected;
+            dst.id = texture->id;
+            dst.width = texture->width;
+            dst.height = texture->height;
+            dst.nearest = texture->nearest;
+            dst.format = texture->format;
+            dst.row_pitch_align = texture->row_pitch_align;
+            ++dst.revision;
+            return true;
+        }
+        std::vector<byte> recycled = EvictTexturesFor(textures, cache, expected, 0u, true);
+        recycled.assign(src_bytes, src_bytes + expected);
+        const auto new_idx = static_cast<u32>(textures.size());
+        SceneTexture& dst = textures.emplace_back();
+        dst.id = texture->id;
+        dst.width = texture->width;
+        dst.height = texture->height;
+        dst.nearest = texture->nearest;
+        dst.format = texture->format;
+        dst.row_pitch_align = texture->row_pitch_align;
+        dst.rgba8 = std::move(recycled);
+        ++dst.revision;
+        cache.by_id.emplace(texture->id, new_idx);
+        cache.lru.emplace_back();
+        cache.PushFront(new_idx);
+        cache.bytes_used += expected;
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool GameHost::CbSetPalette(void* host, u64 palette_id, const u32* rgba8, usize count) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || palette_id == 0u || (count > 0 && !rgba8)) return false;
+    try {
+        auto& palettes = bridge->frame.palettes;
+        auto& cache = bridge->palette_cache;
+        const auto get_id = [](const auto& p) noexcept { return p.first; };
+        const auto get_bytes = [](const auto&) noexcept { return usize{0u}; };
+        if (cache.lru.size() != palettes.size()) RebuildCacheIndex(palettes, cache, get_id, get_bytes);
+        if (const auto it = cache.by_id.find(palette_id); it != cache.by_id.end()) {
+            const auto idx = static_cast<u32>(it->second);
+            palettes[idx].second.assign(rgba8, rgba8 + count);
+            cache.Touch(idx);
+            return true;
+        }
+        while (!palettes.empty() && palettes.size() >= cache.max_entries) {
+            const u32 victim = cache.tail;
+            if (victim == CachedResourceIndex::kInvalid) break;
+            SwapEraseCacheSlot(palettes, cache, victim, get_id, get_bytes);
+        }
+        const auto new_idx = static_cast<u32>(palettes.size());
+        palettes.emplace_back(palette_id, std::vector<u32>(rgba8, rgba8 + count));
+        cache.by_id.emplace(palette_id, new_idx);
+        cache.lru.emplace_back();
+        cache.PushFront(new_idx);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool GameHost::CbSetCamera(void* host, const contract::CameraView* camera) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || !camera || !FiniteVec3(camera->target) || !FiniteVec3(camera->angles) ||
+        !FiniteQuat(camera->rotation) || !std::isfinite(camera->distance) || !std::isfinite(camera->focal_length) ||
+        !std::isfinite(camera->near_plane) || !std::isfinite(camera->far_plane) || camera->near_plane <= 0.0f ||
+        camera->far_plane <= camera->near_plane) {
+        return false;
+    }
+    bridge->frame.camera = {
+        ToVec3(camera->target),
+        ToVec3(camera->angles),
+        Vec4{camera->rotation.x, camera->rotation.y, camera->rotation.z, camera->rotation.w},
+        camera->distance,
+        camera->focal_length,
+        camera->near_plane,
+        camera->far_plane,
+        camera->cut_epoch,
+        camera->allow_widescreen,
+        true,
+    };
+    return true;
+}
+
+bool GameHost::CbSetEnvironment(void* host, const contract::SceneEnvironment* env) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || !env || !ValidColor(env->clear_color) || !ValidColor(env->ambient_color) ||
+        !ValidColor(env->sun_color) || !FiniteVec3(env->sun_direction) || !std::isfinite(env->weather_intensity) ||
+        !std::isfinite(env->time_of_day)) {
+        return false;
+    }
+    bridge->frame.clear_color = ToVec4(env->clear_color);
+    bridge->frame.environment = {
+        ToVec4(env->clear_color),
+        ToVec4(env->ambient_color),
+        ToVec3(env->sun_direction),
+        ToVec4(env->sun_color),
+        env->weather_kind,
+        std::clamp(env->weather_intensity, 0.0f, 1.0f),
+        env->time_of_day,
+        env->tonemap,
+        env->interior,
+        env->widescreen_mode,
+        env->hd_lighting,
+    };
+    return true;
+}
+
+bool GameHost::CbDrawMeshes(void* host, const contract::MeshDraw* meshes, usize count) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    return bridge != nullptr &&
+           CopyAndTouchDrawList(bridge, meshes, count, bridge->frame.world_meshes,
+                                [](const contract::MeshDraw& src, SceneMesh& dst) { return CopyMesh(src, dst); });
+}
+
+bool GameHost::CbDrawSprites(void* host, const contract::SpriteDraw* sprites, usize count) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    return bridge != nullptr &&
+           CopyAndTouchDrawList(bridge, sprites, count, bridge->frame.world_sprites,
+                                [](const contract::SpriteDraw& src, SceneSprite& dst) { return CopySprite(src, dst); });
+}
+
+u64 GameHost::CbCreateMesh(void* host, const contract::MeshDraw* mesh) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || !mesh) return 0u;
+    try {
+        SceneMesh copy{};
+        if (!CopyMesh(*mesh, copy)) return 0u;
+        const u64 handle = bridge->next_retained_mesh_id++;
+        bridge->retained_meshes.emplace(handle, std::move(copy));
+        return handle;
+    } catch (...) {
+        return 0u;
+    }
+}
+
+void GameHost::CbDestroyMesh(void* host, u64 mesh_handle) noexcept {
+    auto* bridge = FindActiveBridge(host, false);
+    if (!bridge || mesh_handle == 0u) return;
+    try {
+        if (bridge->retained_meshes.erase(mesh_handle) > 0u && bridge->track_retired_meshes) {
+            bridge->retired_mesh_ids.push_back(mesh_handle);
+        }
+    } catch (...) {
+        return;
+    }
+}
+
+bool GameHost::CbDrawRetainedMeshes(void* host, const contract::RetainedMeshDraw* draws, usize count) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || (count > 0u && !draws)) return false;
+    try {
+        auto& out = bridge->frame.retained_mesh_draws;
+        out.resize(count);
+        for (usize i = 0; i < count; ++i) {
+            const auto& src = draws[i];
+            if (src.mesh_handle == 0u || std::ranges::any_of(src.transform, [](f32 v) { return !std::isfinite(v); })) {
+                out.clear();
+                return false;
+            }
+            RetainedMeshDrawCmd dst{};
+            dst.mesh_handle = src.mesh_handle;
+            std::memcpy(dst.transform.data(), src.transform, sizeof(src.transform));
+            dst.palette_id = src.palette_id;
+            dst.palette_row = src.palette_row;
+            dst.layer = src.layer;
+            dst.flash = src.flash;
+            if (const auto it = bridge->retained_meshes.find(dst.mesh_handle); it != bridge->retained_meshes.end()) {
+                TouchTextureAndPalette(*bridge, it->second.texture_id, it->second.brightmap_id,
+                                       dst.palette_id != 0u ? dst.palette_id : it->second.palette_id);
+            }
+            out[i] = dst;
+        }
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool GameHost::CbCaptureBackdrop(void* host, u64 target_texture_id) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || target_texture_id == 0u) return false;
+    try {
+        bridge->frame.backdrop_captures.push_back(target_texture_id);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+} // namespace sim

@@ -1,7 +1,7 @@
 #include <engine/core/log/log.hpp>
 #include <engine/core/raii/scope_exit.hpp>
 
-#include "luau_callbacks_internal.hpp"
+#include "luau_values.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -190,9 +190,26 @@ void InvokeWrapChain(Host& host, u64 token, f64 dt) {
     const int base_top = lua_gettop(state);
     lua_getref(state, fn_ref);
     lua_pushnumber(state, dt);
-    void* mem = lua_newuserdata(state, sizeof(WrapStepData));
-    new (mem) WrapStepData{&host, token, step_index, dt};
-    lua_pushcclosure(state, &WrapNextTrampoline, "next_fn", 1);
+
+    const usize depth = host.wrap_step_depth++;
+    if (depth >= host.wrap_step_pool.size()) {
+        void* mem = lua_newuserdata(state, sizeof(WrapStepData));
+        new (mem) WrapStepData{};
+        lua_pushcclosure(state, &WrapNextTrampoline, "next_fn", 1);
+        const int closure_ref = lua_ref(state, -1);
+        lua_pop(state, 1);
+        host.wrap_step_pool.push_back(Host::PooledWrapStep{mem, closure_ref});
+    }
+    auto& pooled = host.wrap_step_pool[depth];
+    auto* step_data = static_cast<WrapStepData*>(pooled.userdata);
+    *step_data = WrapStepData{&host, token, step_index, dt};
+    auto depth_guard = core::raii::MakeScopeExit([&host, step_data] {
+        step_data->host = nullptr;
+        step_data->token = 0u;
+        --host.wrap_step_depth;
+    });
+    lua_getref(state, pooled.closure_ref);
+
     if (host.CallLuaRef(mod_id, fn_ref, 2, 0) != 0) {
         if (lua_type(state, -1) == LUA_TSTRING) {
             usize elen = 0;

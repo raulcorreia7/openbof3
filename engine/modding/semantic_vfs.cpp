@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <mutex>
-#include <set>
+#include <shared_mutex>
 #include <utility>
 
 namespace modding {
@@ -27,24 +27,14 @@ namespace internal {
 
 [[nodiscard]] Expected<std::vector<byte>, Str> ReadMountFileBytes(const io::Mount& mount, StrView canonical_path,
                                                                   u64 expected_size, usize max_bytes) {
-    if (expected_size > static_cast<u64>(max_bytes)) {
-        return std::unexpected(Str{"asset exceeds maximum size limit"});
-    }
-    auto opened = mount.Open(canonical_path);
-    if (!opened) {
-        return std::unexpected(Str{"failed to open asset: "} + Str{io::VfsErrorName(opened.error())});
-    }
-    const u64 actual_size = (*opened)->size();
-    if (actual_size != expected_size || actual_size > static_cast<u64>(max_bytes)) {
-        return std::unexpected(Str{"asset size changed or exceeded limit during read"});
-    }
-    std::vector<byte> bytes(static_cast<usize>(actual_size));
-    if (!bytes.empty()) {
-        if (auto ok = io::ReadExact(**opened, 0u, MutByteSpan{bytes}); !ok) {
-            return std::unexpected(Str{"failed reading asset bytes"});
+    auto bytes = io::ReadBoundedFromMount(mount, canonical_path, max_bytes, expected_size);
+    if (!bytes) {
+        if (bytes.error() == io::VfsError::TooLarge) {
+            return std::unexpected(Str{"asset exceeds maximum size limit"});
         }
+        return std::unexpected(Str{"failed reading asset: "} + Str{io::VfsErrorName(bytes.error())});
     }
-    return bytes;
+    return std::move(*bytes);
 }
 
 struct PriorityClaim {
@@ -209,13 +199,32 @@ void ApplyTotalConversionReset(const TotalConversionIsolation& isolation, const 
     if (HasResetScope(isolation.reset_scopes, ResetScope::Locales) && hooks.reset_locales) hooks.reset_locales();
 }
 
-SemanticVfs::SemanticVfs() : m_stack(std::make_shared<const PublishedStack>()) {}
-SemanticVfs::~SemanticVfs() = default;
+struct SemanticVfs::Impl {
+    struct PublishedStack {
+        core::u64 generation = 0u;
+        std::vector<SemanticLayer> layers{};
+        TotalConversionIsolation isolation{};
+    };
 
-std::shared_ptr<const SemanticVfs::PublishedStack> SemanticVfs::CurrentStack() const {
-    std::shared_lock lock(m_mutex);
-    return m_stack;
-}
+    struct NegativeEntry {
+        LookupStatus status = LookupStatus::Missing;
+        core::Str owner_pack_id{};
+        core::i32 owner_priority = 0;
+        core::Str diagnostic{};
+    };
+
+    mutable std::shared_mutex mutex{};
+    std::shared_ptr<const PublishedStack> stack = std::make_shared<const PublishedStack>();
+    mutable core::StringMap<NegativeEntry> negative_cache{};
+
+    [[nodiscard]] std::shared_ptr<const PublishedStack> CurrentStack() const {
+        std::shared_lock lock(mutex);
+        return stack;
+    }
+};
+
+SemanticVfs::SemanticVfs() : m_impl(core::MakeHeapBox<Impl>()) {}
+SemanticVfs::~SemanticVfs() = default;
 
 u64 SemanticVfs::Publish(std::vector<SemanticLayer> layers, TotalConversionIsolation isolation) {
     if (isolation.active) {
@@ -228,14 +237,14 @@ u64 SemanticVfs::Publish(std::vector<SemanticLayer> layers, TotalConversionIsola
     std::ranges::stable_sort(layers,
                              [](const SemanticLayer& a, const SemanticLayer& b) { return a.priority > b.priority; });
 
-    std::unique_lock lock(m_mutex);
-    const u64 next_gen = (m_stack != nullptr ? m_stack->generation : 0u) + 1u;
-    auto next = std::make_shared<PublishedStack>();
+    std::unique_lock lock(m_impl->mutex);
+    const u64 next_gen = (m_impl->stack != nullptr ? m_impl->stack->generation : 0u) + 1u;
+    auto next = std::make_shared<Impl::PublishedStack>();
     next->generation = next_gen;
     next->layers = std::move(layers);
     next->isolation = std::move(isolation);
-    m_stack = std::move(next);
-    m_negative_cache.clear();
+    m_impl->stack = std::move(next);
+    m_impl->negative_cache.clear();
     return next_gen;
 }
 
@@ -246,12 +255,12 @@ LookupResult SemanticVfs::Resolve(StrView virtual_path, const AssetValidatorFn& 
     }
     const Str canonical = std::move(*normalized);
 
-    std::shared_ptr<const PublishedStack> snap;
+    std::shared_ptr<const Impl::PublishedStack> snap;
     {
-        std::shared_lock lock(m_mutex);
-        snap = m_stack;
+        std::shared_lock lock(m_impl->mutex);
+        snap = m_impl->stack;
         if (!validator) {
-            if (const auto it = m_negative_cache.find(canonical); it != m_negative_cache.end()) {
+            if (const auto it = m_impl->negative_cache.find(canonical); it != m_impl->negative_cache.end()) {
                 return LookupResult{it->second.status,         canonical, it->second.owner_pack_id,
                                     it->second.owner_priority, {},        it->second.diagnostic};
             }
@@ -260,10 +269,10 @@ LookupResult SemanticVfs::Resolve(StrView virtual_path, const AssetValidatorFn& 
 
     LookupResult res = internal::ResolveAcrossLayers(snap->layers, canonical, validator, max_bytes);
     if (!validator && (res.status == LookupStatus::Missing || res.status == LookupStatus::Masked)) {
-        std::unique_lock lock(m_mutex);
-        if (m_stack == snap) {
-            m_negative_cache.insert_or_assign(
-                canonical, NegativeEntry{res.status, res.owner_pack_id, res.owner_priority, res.diagnostic});
+        std::unique_lock lock(m_impl->mutex);
+        if (m_impl->stack == snap) {
+            m_impl->negative_cache.insert_or_assign(
+                canonical, Impl::NegativeEntry{res.status, res.owner_pack_id, res.owner_priority, res.diagnostic});
         }
     }
     return res;
@@ -275,7 +284,7 @@ LookupResult SemanticVfs::ResolveWithFallback(StrView virtual_path, const HostFa
     if (res.status != LookupStatus::Missing) {
         return res;
     }
-    const auto snap = CurrentStack();
+    const auto snap = m_impl->CurrentStack();
     if (snap != nullptr && (snap->isolation.active || snap->isolation.block_host_content_fallback)) {
         return LookupResult{
             LookupStatus::Masked,
@@ -308,15 +317,15 @@ LookupResult SemanticVfs::ResolveSemantic(SemanticNamespace ns, StrView logical_
     }
     const usize limit = max_bytes == 0u ? GetSemanticNamespaceSpec(ns).max_asset_bytes : max_bytes;
 
-    std::shared_ptr<const PublishedStack> snap;
+    std::shared_ptr<const Impl::PublishedStack> snap;
     {
-        std::shared_lock lock(m_mutex);
-        snap = m_stack;
+        std::shared_lock lock(m_impl->mutex);
+        snap = m_impl->stack;
         if (!validator && !candidates->empty()) {
             bool all_missing = true;
             for (const auto& cand : *candidates) {
-                const auto it = m_negative_cache.find(cand.path);
-                if (it == m_negative_cache.end() || it->second.status != LookupStatus::Missing) {
+                const auto it = m_impl->negative_cache.find(cand.path);
+                if (it == m_impl->negative_cache.end() || it->second.status != LookupStatus::Missing) {
                     all_missing = false;
                     break;
                 }
@@ -329,17 +338,17 @@ LookupResult SemanticVfs::ResolveSemantic(SemanticNamespace ns, StrView logical_
 
     LookupResult res = internal::ResolveCandidatesAcrossLayers(snap->layers, *candidates, validator, limit);
     if (!validator && (res.status == LookupStatus::Missing || res.status == LookupStatus::Masked)) {
-        std::unique_lock lock(m_mutex);
-        if (m_stack == snap) {
+        std::unique_lock lock(m_impl->mutex);
+        if (m_impl->stack == snap) {
             if (res.status == LookupStatus::Missing) {
                 for (const auto& cand : *candidates) {
-                    m_negative_cache.insert_or_assign(cand.path,
-                                                      NegativeEntry{LookupStatus::Missing, {}, 0, res.diagnostic});
+                    m_impl->negative_cache.insert_or_assign(
+                        cand.path, Impl::NegativeEntry{LookupStatus::Missing, {}, 0, res.diagnostic});
                 }
             } else {
-                m_negative_cache.insert_or_assign(
+                m_impl->negative_cache.insert_or_assign(
                     res.canonical_path,
-                    NegativeEntry{res.status, res.owner_pack_id, res.owner_priority, res.diagnostic});
+                    Impl::NegativeEntry{res.status, res.owner_pack_id, res.owner_priority, res.diagnostic});
             }
         }
     }
@@ -353,7 +362,7 @@ LookupResult SemanticVfs::ResolveSemanticWithFallback(SemanticNamespace ns, StrV
     if (res.status != LookupStatus::Missing) {
         return res;
     }
-    const auto snap = CurrentStack();
+    const auto snap = m_impl->CurrentStack();
     if (snap != nullptr && (snap->isolation.active || snap->isolation.block_host_content_fallback)) {
         return LookupResult{
             LookupStatus::Masked,
@@ -378,27 +387,27 @@ LookupResult SemanticVfs::ResolveSemanticWithFallback(SemanticNamespace ns, StrV
 Opt<ConflictDiagnostic> SemanticVfs::Blame(StrView virtual_path) const {
     auto normalized = io::NormalizePath(virtual_path);
     if (!normalized) return std::nullopt;
-    const auto snap = CurrentStack();
+    const auto snap = m_impl->CurrentStack();
     if (snap == nullptr) return std::nullopt;
     return internal::BuildBlameForPath(snap->layers, *normalized);
 }
 
 std::vector<ConflictDiagnostic> SemanticVfs::CollectConflicts() const {
-    const auto snap = CurrentStack();
+    const auto snap = m_impl->CurrentStack();
     if (snap == nullptr) return {};
 
-    std::set<Str> all_paths;
+    std::vector<Str> all_paths;
     for (const SemanticLayer& layer : snap->layers) {
         for (const Str& masked : layer.masked_paths) {
-            all_paths.insert(masked);
+            all_paths.push_back(masked);
         }
         if (layer.mount == nullptr) continue;
         if (auto files = layer.mount->ListFiles()) {
-            for (const Str& file : *files) {
-                all_paths.insert(file);
-            }
+            all_paths.insert(all_paths.end(), files->begin(), files->end());
         }
     }
+    std::ranges::sort(all_paths);
+    all_paths.erase(std::ranges::unique(all_paths).begin(), all_paths.end());
 
     std::vector<ConflictDiagnostic> conflicts;
     for (const Str& path : all_paths) {
@@ -411,38 +420,38 @@ std::vector<ConflictDiagnostic> SemanticVfs::CollectConflicts() const {
 }
 
 void SemanticVfs::InvalidatePaths(Span<const StrView> paths) {
-    std::unique_lock lock(m_mutex);
+    std::unique_lock lock(m_impl->mutex);
     for (const StrView raw : paths) {
         if (auto norm = io::NormalizePath(raw)) {
-            m_negative_cache.erase(*norm);
+            m_impl->negative_cache.erase(*norm);
         } else {
-            m_negative_cache.erase(raw);
+            m_impl->negative_cache.erase(raw);
         }
     }
 }
 
 void SemanticVfs::InvalidateAll() {
-    std::unique_lock lock(m_mutex);
-    m_negative_cache.clear();
+    std::unique_lock lock(m_impl->mutex);
+    m_impl->negative_cache.clear();
 }
 
 usize SemanticVfs::NegativeCacheSize() const {
-    std::shared_lock lock(m_mutex);
-    return m_negative_cache.size();
+    std::shared_lock lock(m_impl->mutex);
+    return m_impl->negative_cache.size();
 }
 
 TotalConversionIsolation SemanticVfs::Isolation() const {
-    const auto snap = CurrentStack();
+    const auto snap = m_impl->CurrentStack();
     return snap != nullptr ? snap->isolation : TotalConversionIsolation{};
 }
 
 bool SemanticVfs::IsTotalConversionActive() const {
-    const auto snap = CurrentStack();
+    const auto snap = m_impl->CurrentStack();
     return snap != nullptr && snap->isolation.active;
 }
 
 u64 SemanticVfs::Generation() const {
-    const auto snap = CurrentStack();
+    const auto snap = m_impl->CurrentStack();
     return snap != nullptr ? snap->generation : 0u;
 }
 

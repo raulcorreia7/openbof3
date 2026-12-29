@@ -1,4 +1,5 @@
 #include <engine/core/raii/scope_exit.hpp>
+#include <engine/sim/event_queue.hpp>
 #include <engine/sim/scheduler.hpp>
 
 #include <algorithm>

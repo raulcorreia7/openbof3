@@ -4,7 +4,7 @@
 #include <engine/core/types.hpp>
 
 #include <array>
-#include <memory>
+#include <utility>
 
 namespace platform::os {
 
@@ -27,17 +27,44 @@ struct UdpReceived {
     core::usize bytes = 0u;
 };
 
-class IUdpSocket {
+class UdpSocket {
 public:
-    virtual ~IUdpSocket() = default;
+    UdpSocket() noexcept = default;
+    ~UdpSocket() noexcept { Close(); }
 
-    [[nodiscard]] virtual UdpAddress LocalAddress() const noexcept = 0;
-    [[nodiscard]] virtual bool IsOpen() const noexcept = 0;
-    [[nodiscard]] virtual core::Expected<core::usize, UdpError> SendTo(UdpAddress to, core::ByteSpan datagram) = 0;
-    [[nodiscard]] virtual core::Opt<UdpReceived> PollReceive(core::MutByteSpan buffer) = 0;
-    virtual void Close() noexcept = 0;
+    UdpSocket(const UdpSocket&) = delete;
+    UdpSocket& operator=(const UdpSocket&) = delete;
+
+    UdpSocket(UdpSocket&& other) noexcept
+        : m_handle(std::exchange(other.m_handle, kInvalidHandle)), m_local(std::exchange(other.m_local, UdpAddress{})) {
+    }
+
+    UdpSocket& operator=(UdpSocket&& other) noexcept {
+        if (this != &other) {
+            Close();
+            m_handle = std::exchange(other.m_handle, kInvalidHandle);
+            m_local = std::exchange(other.m_local, UdpAddress{});
+        }
+        return *this;
+    }
+
+    [[nodiscard]] UdpAddress LocalAddress() const noexcept { return m_local; }
+    [[nodiscard]] bool IsOpen() const noexcept { return m_handle != kInvalidHandle; }
+    [[nodiscard]] core::Expected<core::usize, UdpError> SendTo(UdpAddress to, core::ByteSpan datagram) const;
+    [[nodiscard]] core::Opt<UdpReceived> PollReceive(core::MutByteSpan buffer) const;
+    void Close() noexcept;
+
+private:
+    static constexpr core::uptr kInvalidHandle = ~core::uptr{0u};
+
+    friend core::Expected<UdpSocket, UdpError> OpenUdpSocket(UdpAddress bind_address);
+
+    UdpSocket(core::uptr handle, UdpAddress local) noexcept : m_handle(handle), m_local(local) {}
+
+    core::uptr m_handle = kInvalidHandle;
+    UdpAddress m_local{};
 };
 
-[[nodiscard]] core::Expected<std::unique_ptr<IUdpSocket>, UdpError> OpenUdpSocket(UdpAddress bind_address);
+[[nodiscard]] core::Expected<UdpSocket, UdpError> OpenUdpSocket(UdpAddress bind_address);
 
 } // namespace platform::os

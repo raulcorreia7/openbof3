@@ -1,11 +1,11 @@
 #pragma once
 
-#include <engine/core/math.hpp>
+#include <engine/core/math/quaternion.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/memory/arena.hpp>
-#include <engine/sim/host_bridge.hpp>
+#include <engine/sim/late_input_latch.hpp>
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <utility>

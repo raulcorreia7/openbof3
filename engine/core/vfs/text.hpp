@@ -1,10 +1,12 @@
 #pragma once
 
 #include <engine/core/strings.hpp>
-#include <engine/core/vfs/mount.hpp>
-#include <engine/core/vfs/overlay.hpp>
+#include <engine/core/vfs/error.hpp>
 
 namespace io {
+
+class Mount;
+class Vfs;
 
 // Reads unmodified bytes into one string. Reject a directory, a file larger
 // than the caller's budget, or a size change between lookup and open.

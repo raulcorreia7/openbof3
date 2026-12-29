@@ -1,37 +1,12 @@
 #include "text_bidi.hpp"
 
+#include <engine/core/utf8.hpp>
+
 #include <algorithm>
-#if defined(ENGINE_HAS_SDL3)
-  #include <SDL3/SDL_stdinc.h>
-#endif
 
 namespace client::detail {
 
 namespace {
-
-#if !defined(ENGINE_HAS_SDL3)
-[[nodiscard]] DecodedCodepoint decode_utf8_at(StrView text, usize i) noexcept {
-    const auto b0 = static_cast<u8>(text[i]);
-    const auto is_cont = [&](usize idx) noexcept {
-        return idx < text.size() && (static_cast<u8>(text[idx]) & 0xC0u) == 0x80u;
-    };
-    const auto cont_bits = [&](usize idx) noexcept { return static_cast<u32>(static_cast<u8>(text[idx]) & 0x3Fu); };
-    if (b0 < 0x80u) return DecodedCodepoint{b0, i, 1u};
-    if ((b0 & 0xE0u) == 0xC0u && is_cont(i + 1u)) {
-        return DecodedCodepoint{(static_cast<u32>(b0 & 0x1Fu) << 6u) | cont_bits(i + 1u), i, 2u};
-    }
-    if ((b0 & 0xF0u) == 0xE0u && is_cont(i + 1u) && is_cont(i + 2u)) {
-        const u32 cp = (static_cast<u32>(b0 & 0x0Fu) << 12u) | (cont_bits(i + 1u) << 6u) | cont_bits(i + 2u);
-        return DecodedCodepoint{cp, i, 3u};
-    }
-    if ((b0 & 0xF8u) == 0xF0u && is_cont(i + 1u) && is_cont(i + 2u) && is_cont(i + 3u)) {
-        const u32 cp = (static_cast<u32>(b0 & 0x07u) << 18u) | (cont_bits(i + 1u) << 12u) | (cont_bits(i + 2u) << 6u) |
-                       cont_bits(i + 3u);
-        return DecodedCodepoint{cp, i, 4u};
-    }
-    return DecodedCodepoint{0xFFFDu, i, 1u};
-}
-#endif
 
 // Covers Hebrew and Arabic Unicode blocks that mandate RTL shaping.
 constexpr u32 kHebrewStart = 0x0590u;
@@ -78,27 +53,11 @@ constexpr u32 kGeneralPunctEnd = 0x206Fu;
 std::vector<DecodedCodepoint> DecodeUtf8(StrView text) {
     std::vector<DecodedCodepoint> out;
     out.reserve(text.size());
-#if defined(ENGINE_HAS_SDL3)
-    const char* cursor = text.data();
-    const char* const base = cursor;
-    usize remaining = text.size();
-    while (remaining > 0u) {
-        const char* prev = cursor;
-        const u32 cp = static_cast<u32>(SDL_StepUTF8(&cursor, &remaining));
-        // SDL_StepUTF8 does not advance past an embedded NUL byte.
-        if (cp == 0u && cursor == prev) {
-            ++cursor;
-            --remaining;
-        }
-        out.push_back(DecodedCodepoint{cp, static_cast<usize>(prev - base), static_cast<usize>(cursor - prev)});
-    }
-#else
     for (usize i = 0; i < text.size();) {
-        const DecodedCodepoint decoded = decode_utf8_at(text, i);
-        out.push_back(decoded);
-        i += decoded.length;
+        const usize start = i;
+        const u32 cp = core::DecodeUtf8Next(text, i);
+        out.push_back(DecodedCodepoint{cp, start, i - start});
     }
-#endif
     return out;
 }
 

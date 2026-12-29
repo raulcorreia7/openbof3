@@ -1,8 +1,8 @@
 #pragma once
 
-#include <engine/client/display_layout.hpp>
-#include <engine/client/hd2d_post.hpp>
-#include <engine/client/presentation.hpp>
+#include <engine/client/render/display_layout.hpp>
+#include <engine/client/render/hd2d_post.hpp>
+#include <engine/client/render/presentation.hpp>
 #include <engine/core/math/vector.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/rhi/types.hpp>

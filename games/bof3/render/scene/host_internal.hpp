@@ -5,9 +5,11 @@
 // translation units include only what they actually touch.
 
 #include <bof3/extras/achievements.hpp>
+#include <bof3/extras/dev_room.hpp>
 #include <bof3/extras/hud_overlays.hpp>
 #include <bof3/story/scenarios/scenario.hpp>
 #include <bof3/systems/core/area_cache.hpp>
+#include <bof3/systems/core/flag_bank.hpp>
 #include <bof3/systems/core/game_rand.hpp>
 #include <bof3/systems/core/play_clock.hpp>
 #include <bof3/systems/core/precision.hpp>
@@ -73,7 +75,6 @@ using extras::ScenePhase;
 [[nodiscard]] usize ResolvePartySpriteSlot(const party::PartyRoster& roster, CharacterId id) noexcept;
 [[nodiscard]] usize ResolvePartySpriteSlot(const battle::BattleRoster& roster, BattlerId id) noexcept;
 [[nodiscard]] usize ResolvePartySpriteSlotFromForm(CharacterForm form) noexcept;
-[[nodiscard]] const Item* MatchInventoryStackItem(const GameContent* content, ::core::StrID stack_id);
 
 class SceneHost {
 public:

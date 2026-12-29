@@ -17,10 +17,10 @@ extractor_wasm_url = ""
 # sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
 cache = "indexeddb" # "indexeddb" | "opfs" | "cache-api" | "none"
 
-# Optional mod packs (.pk4 / .zip) loaded from user-controlled URLs.
+# Optional mod packs (.zip primary, legacy .pk4 fallback) loaded from user-controlled URLs.
 # [[mods]]
 # id = "example-pack"
-# url = "https://example.invalid/mods/example-pack.pk4"
+# url = "https://example.invalid/mods/example-pack.zip"
 # sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
 # enabled = true
 

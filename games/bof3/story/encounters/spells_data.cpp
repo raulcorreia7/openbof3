@@ -1,4 +1,4 @@
-// [bof3:bmagic.registry] Battle magic spell program catalog (magic001..magic226).
+// [bof3:bmagic.registry] Battle magic spell program catalog (magic001..magic226) and PrototypeDb hydration.
 // Source: bof3-decomp src/overlays/bmagic/magic001/ .. magic226/
 #include <bof3/story/encounters/spells.hpp>
 #include <engine/core/checked.hpp>
@@ -11,12 +11,13 @@
 namespace bof3::story::spells {
 namespace {
 
+using bof3::core::CatalogView;
+using bof3::core::StableIdRegistry;
 using Cat = SpellCategory;
 using Pat = SpellPattern;
 using Abr = PsxAbrMode;
 using Flg = SpellFlag;
 
-// Named spell timing presets.
 constexpr SpellTiming kShort{24u, 12u};
 constexpr SpellTiming kMed{30u, 15u};
 constexpr SpellTiming kMedFastImpact{30u, 12u};
@@ -25,7 +26,6 @@ constexpr SpellTiming kBreath{48u, 24u};
 constexpr SpellTiming kBoss{52u, 26u};
 constexpr SpellTiming kDragon{56u, 28u};
 
-// Named spell tint presets (RGB).
 constexpr u8 kMax = 255u;
 constexpr u8 kHigh = 224u;
 constexpr u8 kMid = 160u;
@@ -61,17 +61,7 @@ constexpr SpellSpec MakeSpell(u16 id, StrView name, Cat category, Pat pattern, A
                               SpellTint tint, Flg flags = Flg::None,
                               SpellStepResult (*on_tick)(const SpellProgram&,
                                                          SpellState&) = StepDefaultSpell) noexcept {
-    return SpellSpec{
-        .magic_id = id,
-        .name = name,
-        .category = category,
-        .pattern = pattern,
-        .abr = abr,
-        .timing = timing,
-        .tint = tint,
-        .flags = flags,
-        .on_tick = on_tick,
-    };
+    return {id, name, category, pattern, abr, timing, tint, flags, on_tick};
 }
 
 // Complete 124-entry battle magic spell catalog.
@@ -190,7 +180,6 @@ constexpr std::array<SpellSpec, kSpellCount> kAllSpellSpecs{{
     MakeSpell(126u, "magic126", Cat::Summon, Pat::TexturedAura, Abr::Additive, kLong, kHoly),
     MakeSpell(129u, "magic129", Cat::Elemental, Pat::RingBurst, Abr::Additive, kMed, {kMax, kHigh, kDim}),
     MakeSpell(130u, "magic130", Cat::Elemental, Pat::RingBurst, Abr::Additive, kMed, kIce),
-    // magic131: Dragon Transform (Whelp / Kaiser / Tiamat via dragon archives)
     MakeSpell(131u, "magic131", Cat::DragonTransform, Pat::DragonShift, Abr::Additive, kDragon, {kMax, kHigh, kMid},
               Flg::PaletteFade | Flg::DragonArchive, StepDragonTransform),
     MakeSpell(132u, "magic132", Cat::Breath, Pat::TexturedAura, Abr::Additive, kBreath, kFlame, Flg::PaletteFade,
@@ -203,7 +192,6 @@ constexpr std::array<SpellSpec, kSpellCount> kAllSpellSpecs{{
     MakeSpell(146u, "magic146", Cat::BuffDebuff, Pat::TexturedAura, Abr::QuarterAdditive, kMed, {kHigh, kMid, kMax}),
     MakeSpell(150u, "magic150", Cat::BossSignature, Pat::BoltBeam, Abr::Additive, kBoss, {kMax, kHigh, kMax}, Flg::None,
               StepBossSignature),
-    // magic151: Dragon Revert / Kaiser-Tiamat Transition via dragon archives
     MakeSpell(151u, "magic151", Cat::DragonTransform, Pat::DragonShift, Abr::Additive, kDragon, {kHigh, kMax, kMax},
               Flg::PaletteFade | Flg::DragonArchive, StepDragonTransform),
     MakeSpell(154u, "magic154", Cat::Elemental, Pat::TexturedAura, Abr::Additive, kShort, {kHigh, kLow, kMid}),
@@ -240,44 +228,42 @@ constexpr std::array<SpellSpec, kSpellCount> kAllSpellSpecs{{
 }};
 
 [[nodiscard]] SpellProgram ToSpellProgram(const SpellSpec& spec) {
-    return SpellProgram{
-        .magic_id = spec.magic_id,
-        .name = Str{spec.name},
-        .category = spec.category,
-        .pattern = spec.pattern,
-        .abr = spec.abr,
-        .total_ticks = spec.timing.total_ticks,
-        .impact_tick = spec.timing.impact_tick,
-        .tint_r = spec.tint.r,
-        .tint_g = spec.tint.g,
-        .tint_b = spec.tint.b,
-        .has_palette_fade = HasSpellFlag(spec.flags, Flg::PaletteFade),
-        .has_camera_shake = HasSpellFlag(spec.flags, Flg::CameraShake),
-        .uses_dragon_archive = HasSpellFlag(spec.flags, Flg::DragonArchive),
-        .on_tick = spec.on_tick,
-    };
+    return {spec.magic_id,
+            Str{spec.name},
+            spec.category,
+            spec.pattern,
+            spec.abr,
+            spec.timing.total_ticks,
+            spec.timing.impact_tick,
+            spec.tint.r,
+            spec.tint.g,
+            spec.tint.b,
+            HasSpellFlag(spec.flags, Flg::PaletteFade),
+            HasSpellFlag(spec.flags, Flg::CameraShake),
+            HasSpellFlag(spec.flags, Flg::DragonArchive),
+            {},
+            nullptr,
+            spec.on_tick};
 }
 
-} // namespace
+constexpr u32 kMaxTintChannel = 255u;
+constexpr u32 kSpellMagicIdMask = 0xFFFFu;
 
-void RegisterAllSpells(ProgramRegistry<SpellProgram>& registry) {
-    for (const SpellSpec& spec : kAllSpellSpecs) {
-        registry.Register(spec.magic_id, spec.name, ToSpellProgram(spec));
-    }
+void ApplyTintChannel(const sim::PrototypeRecord& rec, const Str& key, u8& field) {
+    if (rec.numbers.contains(key))
+        field = static_cast<u8>(std::min<u32>(CatalogView::ReadU32(rec, key, field), kMaxTintChannel));
 }
 
-namespace {
-
-using bof3::core::CatalogView;
-using bof3::core::StableIdRegistry;
+void ApplyFlagIfPresent(const sim::PrototypeRecord& rec, const Str& key, bool& field) {
+    if (rec.flags.contains(key)) field = CatalogView::ReadBool(rec, key, field);
+}
 
 [[nodiscard]] u32 ResolveSpellNumericId(const ProgramRegistry<SpellProgram>& registry, const sim::PrototypeRecord& rec,
                                         const StableIdRegistry* ids) noexcept {
     if (const u32 mid = CatalogView::ReadU32(rec, "magic_id", 0u); mid != 0u) return mid;
     if (const u32 idx = CatalogView::ReadU32(rec, "index", 0u); idx != 0u) return idx;
-    if (const SpellProgram* by_name = registry.FindByName(rec.id); by_name != nullptr && by_name->magic_id != 0u) {
+    if (const SpellProgram* by_name = registry.FindByName(rec.id); by_name != nullptr && by_name->magic_id != 0u)
         return by_name->magic_id;
-    }
     if (ids != nullptr) {
         if (const auto mapped = ids->FindNumericId(rec.category, rec.id); mapped.has_value()) return *mapped;
     }
@@ -285,52 +271,29 @@ using bof3::core::StableIdRegistry;
 }
 
 void ApplySpellPrototypeRecord(const sim::PrototypeRecord& rec, SpellProgram& target) {
-    constexpr u32 kMaxTintChannel = 255u;
-    const StrView name = CatalogView::ReadStr(rec, "name");
-    if (!name.empty()) target.name = Str{name};
-    if (rec.numbers.contains("total_ticks")) {
+    if (const StrView name = CatalogView::ReadStr(rec, "name"); !name.empty()) target.name = Str{name};
+    if (rec.numbers.contains("total_ticks"))
         target.total_ticks =
             static_cast<u16>(std::max<u32>(1u, CatalogView::ReadU32(rec, "total_ticks", target.total_ticks)));
-    }
-    if (rec.numbers.contains("impact_tick")) {
-        const u32 imp = CatalogView::ReadU32(rec, "impact_tick", target.impact_tick);
-        target.impact_tick = static_cast<u16>(std::clamp<u32>(imp, 1u, target.total_ticks));
-    }
-    if (rec.numbers.contains("tint_r")) {
-        target.tint_r =
-            static_cast<u8>(std::min<u32>(CatalogView::ReadU32(rec, "tint_r", target.tint_r), kMaxTintChannel));
-    }
-    if (rec.numbers.contains("tint_g")) {
-        target.tint_g =
-            static_cast<u8>(std::min<u32>(CatalogView::ReadU32(rec, "tint_g", target.tint_g), kMaxTintChannel));
-    }
-    if (rec.numbers.contains("tint_b")) {
-        target.tint_b =
-            static_cast<u8>(std::min<u32>(CatalogView::ReadU32(rec, "tint_b", target.tint_b), kMaxTintChannel));
-    }
-    if (rec.flags.contains("has_palette_fade")) {
-        target.has_palette_fade = CatalogView::ReadBool(rec, "has_palette_fade", target.has_palette_fade);
-    }
-    if (rec.flags.contains("has_camera_shake")) {
-        target.has_camera_shake = CatalogView::ReadBool(rec, "has_camera_shake", target.has_camera_shake);
-    }
-    if (rec.flags.contains("uses_dragon_archive")) {
-        target.uses_dragon_archive = CatalogView::ReadBool(rec, "uses_dragon_archive", target.uses_dragon_archive);
-    }
+    if (rec.numbers.contains("impact_tick"))
+        target.impact_tick = static_cast<u16>(
+            std::clamp<u32>(CatalogView::ReadU32(rec, "impact_tick", target.impact_tick), 1u, target.total_ticks));
+    ApplyTintChannel(rec, "tint_r", target.tint_r);
+    ApplyTintChannel(rec, "tint_g", target.tint_g);
+    ApplyTintChannel(rec, "tint_b", target.tint_b);
+    ApplyFlagIfPresent(rec, "has_palette_fade", target.has_palette_fade);
+    ApplyFlagIfPresent(rec, "has_camera_shake", target.has_camera_shake);
+    ApplyFlagIfPresent(rec, "uses_dragon_archive", target.uses_dragon_archive);
     if (rec.numbers.contains("spell_category")) {
         const u32 cat = CatalogView::ReadU32(rec, "spell_category", std::to_underlying(target.category));
-        if (cat <= std::to_underlying(SpellCategory::BossSignature)) {
-            target.category = static_cast<SpellCategory>(cat);
-        }
+        if (cat <= std::to_underlying(SpellCategory::BossSignature)) target.category = static_cast<SpellCategory>(cat);
     }
     if (rec.numbers.contains("pattern")) {
         const u32 pat = CatalogView::ReadU32(rec, "pattern", std::to_underlying(target.pattern));
-        if (pat <= std::to_underlying(SpellPattern::ScreenWave)) {
-            target.pattern = static_cast<SpellPattern>(pat);
-        }
+        if (pat <= std::to_underlying(SpellPattern::ScreenWave)) target.pattern = static_cast<SpellPattern>(pat);
     }
-    const StrView hook = CatalogView::ReadStr(rec, "script_hook");
-    if (!hook.empty()) target.script_hook_id = ::core::StrID{hook};
+    if (const StrView hook = CatalogView::ReadStr(rec, "script_hook"); !hook.empty())
+        target.script_hook_id = ::core::StrID{hook};
 }
 
 void HydrateSpellCategory(ProgramRegistry<SpellProgram>& registry, const sim::PrototypeDb& db, StrView category,
@@ -343,14 +306,10 @@ void HydrateSpellCategory(ProgramRegistry<SpellProgram>& registry, const sim::Pr
             ApplySpellPrototypeRecord(*rec, *existing);
             continue;
         }
-        // Register custom mod spells (either in "spell" or custom "ability" records).
         const bool is_custom =
             category == "spell" || spell_id >= StableIdRegistry::kCustomIdBase || rec->numbers.contains("total_ticks");
         if (!is_custom) continue;
-        constexpr u32 kSpellIdMask = 0xFFFFu;
-        SpellProgram custom{};
-        custom.magic_id = static_cast<u16>(spell_id & kSpellIdMask);
-        custom.name = rec->id;
+        SpellProgram custom{.magic_id = static_cast<u16>(spell_id & kSpellMagicIdMask), .name = rec->id};
         ApplySpellPrototypeRecord(*rec, custom);
         (void)registry.Upsert(spell_id, rec->id, std::move(custom));
     }
@@ -358,33 +317,35 @@ void HydrateSpellCategory(ProgramRegistry<SpellProgram>& registry, const sim::Pr
 
 } // namespace
 
+void RegisterAllSpells(ProgramRegistry<SpellProgram>& registry) {
+    for (const SpellSpec& spec : kAllSpellSpecs) registry.Register(spec.magic_id, spec.name, ToSpellProgram(spec));
+}
+
 void SeedSpellPrototypes(const ProgramRegistry<SpellProgram>& registry, sim::PrototypeDb& out_db,
                          StableIdRegistry* ids) {
     for (const auto& entry : registry.Entries()) {
         const Str& key = entry.name.empty() ? std::format("magic{:03d}", entry.id) : entry.name;
         if (out_db.find("spell", key) == nullptr) {
-            const SpellProgram& prog = entry.program;
+            const SpellProgram& p = entry.program;
             sim::PrototypeRecord rec{};
             rec.category = "spell";
             rec.id = key;
-            rec.numbers["magic_id"] = prog.magic_id;
-            rec.numbers["index"] = prog.magic_id;
-            rec.strings["name"] = prog.name;
-            rec.numbers["total_ticks"] = prog.total_ticks;
-            rec.numbers["impact_tick"] = prog.impact_tick;
-            rec.numbers["tint_r"] = prog.tint_r;
-            rec.numbers["tint_g"] = prog.tint_g;
-            rec.numbers["tint_b"] = prog.tint_b;
-            rec.numbers["spell_category"] = std::to_underlying(prog.category);
-            rec.numbers["pattern"] = std::to_underlying(prog.pattern);
-            rec.flags["has_palette_fade"] = prog.has_palette_fade;
-            rec.flags["has_camera_shake"] = prog.has_camera_shake;
-            rec.flags["uses_dragon_archive"] = prog.uses_dragon_archive;
+            rec.strings["name"] = p.name;
+            rec.numbers = {{"magic_id", p.magic_id},
+                           {"index", p.magic_id},
+                           {"total_ticks", p.total_ticks},
+                           {"impact_tick", p.impact_tick},
+                           {"tint_r", p.tint_r},
+                           {"tint_g", p.tint_g},
+                           {"tint_b", p.tint_b},
+                           {"spell_category", std::to_underlying(p.category)},
+                           {"pattern", std::to_underlying(p.pattern)}};
+            rec.flags = {{"has_palette_fade", p.has_palette_fade},
+                         {"has_camera_shake", p.has_camera_shake},
+                         {"uses_dragon_archive", p.uses_dragon_archive}};
             out_db.Upsert(std::move(rec), "bof3.retail_baseline");
         }
-        if (ids != nullptr) {
-            (void)ids->Register("spell", key, entry.id);
-        }
+        if (ids != nullptr) (void)ids->Register("spell", key, entry.id);
     }
 }
 

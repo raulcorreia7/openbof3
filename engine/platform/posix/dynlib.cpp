@@ -50,4 +50,14 @@ void* DynLib::Symbol(cstr name) const noexcept {
     return ::dlsym(m_handle, name);
 }
 
+#if !defined(__APPLE__) && !(defined(__linux__) && !defined(__ANDROID__))
+ModulePlatform HostModulePlatform() noexcept {
+    return ModulePlatform::Linux;
+}
+
+bool DynLib::IsModuleMapped(StrView /*path_substring*/) noexcept {
+    return false;
+}
+#endif
+
 } // namespace platform::os

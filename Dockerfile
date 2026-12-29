@@ -37,7 +37,8 @@ RUN --mount=type=cache,id=openbof-pacman-pkg,target=/var/cache/pacman/pkg,sharin
       shaderc \
       vulkan-headers \
       zlib \
-      zstd
+      zstd \
+    && rm -rf /var/lib/pacman/sync/* /usr/share/doc/* /usr/share/man/*
 
 FROM linux-base AS linux-src
 COPY CMakeLists.txt CMakePresets.json Makefile LICENSE README.md /src/
@@ -93,11 +94,12 @@ RUN --mount=type=cache,id=openbof-ccache-linux-sdk,target=/var/cache/ccache \
 FROM scratch AS linux-sdk
 COPY --from=linux-sdk-build /out/ /
 
-FROM emscripten/emsdk:latest AS wasm-build
+FROM emscripten/emsdk:7.0.5 AS wasm-build
 WORKDIR /src
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ninja-build \
-    && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,id=openbof-apt-cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,id=openbof-apt-lists,target=/var/lib/apt/lists,sharing=locked \
+    apt-get update \
+    && apt-get install -y --no-install-recommends ninja-build
 COPY CMakeLists.txt CMakePresets.json Makefile LICENSE README.md /src/
 COPY cmake /src/cmake
 COPY engine /src/engine

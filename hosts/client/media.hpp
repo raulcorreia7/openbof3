@@ -1,6 +1,6 @@
 #pragma once
 
-#include <engine/client/audio.hpp>
+#include <engine/client/audio/audio.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
 #include <engine/platform/dynlib.hpp>

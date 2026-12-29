@@ -47,10 +47,11 @@ public float4 unpackUnorm4x8Bits(uint p)
         float((p >> 24u) & 255u)) / 255.0;
 }
 
-public float3 saturate3(float3 c)
+public struct FragmentInput
 {
-    return clamp(c, float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0));
-}
+    [[vk::location(0)]] public float2 vUv : LOCATION0;
+    public float4 fragCoord : SV_Position;
+};
 
 public float luma709(float3 c)
 {

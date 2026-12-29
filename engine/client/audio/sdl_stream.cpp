@@ -1,8 +1,8 @@
-#include <engine/client/audio.hpp>
+#include <engine/client/audio/audio.hpp>
+#include <engine/platform/sdl/audio_device.hpp>
 
 #include <algorithm>
 #include <memory>
-#include <platform/audio_device.hpp>
 
 namespace client {
 
@@ -15,8 +15,8 @@ void SoundWorldPullCallback(void* userdata, f32* out_interleaved, u32 frames, u3
 
 } // namespace
 
-bool SoundWorld::OpenSdlStream() {
-    CloseSdlStream();
+bool SoundWorld::OpenOutputStream() {
+    CloseOutputStream();
     auto device = std::make_unique<platform::AudioOutputDevice>();
     platform::AudioDeviceConfig config{};
     config.sample_rate = m_sample_rate;
@@ -30,7 +30,7 @@ bool SoundWorld::OpenSdlStream() {
     return true;
 }
 
-void SoundWorld::CloseSdlStream() noexcept {
+void SoundWorld::CloseOutputStream() noexcept {
     if (m_output_device) {
         m_xrun_count.fetch_add(m_output_device->XrunCount(), std::memory_order_relaxed);
         m_output_device->Close();
@@ -38,7 +38,7 @@ void SoundWorld::CloseSdlStream() noexcept {
     }
 }
 
-bool SoundWorld::IsSdlStreamOpen() const noexcept {
+bool SoundWorld::IsOutputStreamOpen() const noexcept {
     return m_output_device != nullptr && m_output_device->IsOpen();
 }
 

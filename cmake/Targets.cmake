@@ -123,3 +123,22 @@ function(engine_test target)
 		set_tests_properties("${ARG_TEST_NAME}" PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 	endif()
 endfunction()
+
+# Enable the standard C++23 STL precompiled header set on a target when PCH is active.
+function(engine_enable_pch target)
+	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
+		target_precompile_headers(${target} PRIVATE
+			"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<array$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<cstring$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<expected$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<optional$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<span$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<string_view$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
+		)
+	endif()
+endfunction()

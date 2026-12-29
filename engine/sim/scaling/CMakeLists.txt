@@ -4,7 +4,8 @@ engine_library(engine_scaling
 	ALIAS engine::scaling
 	HEADER_BASE "${_engine_root}"
 	SOURCES
-		formulas.cpp
+		formulas_progression.cpp
+		formulas_modifiers.cpp
 		formulas_combat.cpp
 		formulas_enemy.cpp
 		difficulty.cpp

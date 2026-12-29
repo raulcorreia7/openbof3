@@ -1,7 +1,7 @@
 #pragma once
 
 #include <engine/client/render/weather_particles.hpp>
-#include <engine/core/math.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>

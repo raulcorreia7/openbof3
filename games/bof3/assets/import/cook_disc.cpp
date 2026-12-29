@@ -1,6 +1,7 @@
 #include <bof3/assets/import/disc_mount.hpp>
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <engine/core/bytes.hpp>
+#include <engine/core/json/json.hpp>
 #include <engine/core/sha256.hpp>
 #include <engine/core/zip/writer.hpp>
 #include <engine/platform/fs/source_mount.hpp>
@@ -47,7 +48,6 @@ constexpr u16 kWavPcmFormatTag = 1u;
 constexpr u16 kWavBitsPerSample = 16u;
 constexpr u32 kWavRiffHeaderPayloadBytes = 36u;
 constexpr f32 kPcm16Scale = 32767.0f;
-constexpr u8 kJsonCtrlLimit = 0x20u;
 constexpr StrView kPackId = "bof3.cooked";
 constexpr StrView kPackVersion = "1.0.0";
 constexpr StrView kPackRequiresSdk = "1.0.0";
@@ -212,38 +212,17 @@ std::vector<byte> StringBytes(StrView text) {
     return {raw, raw + text.size()};
 }
 
-Str JsonEscape(StrView text) {
-    Str out;
-    out.reserve(text.size() + 2u);
-    for (const char ch : text) {
-        const auto u = static_cast<u8>(ch);
-        if (ch == '"' || ch == '\\') {
-            out.push_back('\\');
-            out.push_back(ch);
-        } else if (u < kJsonCtrlLimit) {
-            out += std::format("\\u{:04x}", u);
-        } else {
-            out.push_back(ch);
-        }
-    }
-    return out;
-}
-
 Str BuildPackToml() {
     return std::format("[pack]\nid = \"{}\"\nversion = \"{}\"\nrequires_sdk = \"{}\"\ntype = \"{}\"\ntitle = \"{}\"\n",
                        kPackId, kPackVersion, kPackRequiresSdk, kPackType, kPackTitle);
 }
 
-Str BuildPrototypeCountsJson(const sim::PrototypeDb& db) {
+void WritePrototypeCountsJson(core::json::Writer& w, const sim::PrototypeDb& db) {
     auto cats = db.Categories();
     std::ranges::sort(cats);
-    Str out = "{";
-    for (usize i = 0u; i < cats.size(); ++i) {
-        if (i != 0u) out += ',';
-        out += std::format("\"{}\":{}", JsonEscape(cats[i]), db.Count(cats[i]));
-    }
-    out += '}';
-    return out;
+    w.BeginObject();
+    for (const Str& cat : cats) w.Key(cat).value(db.Count(cat));
+    w.EndObject();
 }
 
 Str ComputePackDigest(Span<const CookedZipItem> sorted_entries) {
@@ -257,19 +236,58 @@ Str ComputePackDigest(Span<const CookedZipItem> sorted_entries) {
 
 Str BuildCookManifestJson(Span<const CookedZipItem> sorted_entries, const sim::PrototypeDb& db) {
     const Str pack_sha256 = ComputePackDigest(sorted_entries);
-    Str out = R"({"cooker":"openbof_cook","entries":[)";
-    for (usize i = 0u; i < sorted_entries.size(); ++i) {
-        const CookedZipItem& e = sorted_entries[i];
-        if (i != 0u) out += ',';
+    core::json::Writer w;
+    w.BeginObject().Key("cooker").value("openbof_cook").Key("entries").BeginArray();
+    for (const CookedZipItem& e : sorted_entries) {
         const StrView comp = e.compression == io::ZipCompression::Deflate ? "deflate" : "store";
-        out += std::format(R"({{"compression":"{}","kind":"{}","meta":{},"path":"{}","sha256":"{}","size":{}}})", comp,
-                           JsonEscape(e.kind), e.meta_json, JsonEscape(e.path), e.sha256, e.raw_size);
+        w.BeginObject()
+            .Key("compression")
+            .value(comp)
+            .Key("kind")
+            .value(e.kind)
+            .Key("meta")
+            .RawJson(e.meta_json)
+            .Key("path")
+            .value(e.path)
+            .Key("sha256")
+            .value(e.sha256)
+            .Key("size")
+            .value(e.raw_size)
+            .EndObject();
     }
-    out += std::format(
-        R"(],"format_version":{},"pack":{{"conflicts":[],"dependencies":{{}},"id":"{}","load_after":[],"replaces":[],"requires_sdk":"{}","type":"{}","version":"{}"}},"pack_sha256":"{}","prototype_counts":{}}})"
-        "\n",
-        kCookFormatVersion, kPackId, kPackRequiresSdk, kPackType, kPackVersion, pack_sha256,
-        BuildPrototypeCountsJson(db));
+    w.EndArray()
+        .Key("format_version")
+        .value(kCookFormatVersion)
+        .Key("pack")
+        .BeginObject()
+        .Key("conflicts")
+        .BeginArray()
+        .EndArray()
+        .Key("dependencies")
+        .BeginObject()
+        .EndObject()
+        .Key("id")
+        .value(kPackId)
+        .Key("load_after")
+        .BeginArray()
+        .EndArray()
+        .Key("replaces")
+        .BeginArray()
+        .EndArray()
+        .Key("requires_sdk")
+        .value(kPackRequiresSdk)
+        .Key("type")
+        .value(kPackType)
+        .Key("version")
+        .value(kPackVersion)
+        .EndObject()
+        .Key("pack_sha256")
+        .value(pack_sha256)
+        .Key("prototype_counts");
+    WritePrototypeCountsJson(w, db);
+    w.EndObject();
+    Str out = w.Take();
+    out.push_back('\n');
     return out;
 }
 
@@ -312,10 +330,20 @@ void AppendAudioEntries(const char* source, std::vector<PendingZipItem>& entries
         if (wav.empty()) continue;
         const u64 data_bytes = clips[i].pcm_interleaved.size() * sizeof(i16);
         Str path = i == 0u ? Str{"assets/audio/startup.wav"} : std::format("assets/audio/sfx/{:04}.wav", i);
-        Str meta = std::format("{{\"audio_format\":\"pcm\",\"bits_per_sample\":{},\"channels\":{},\"data_bytes\":{},"
-                               "\"sample_rate\":{}}}",
-                               kWavBitsPerSample, clips[i].channels, data_bytes, clips[i].sample_rate);
-        entries.push_back({std::move(path), "audio", std::move(wav), std::move(meta)});
+        core::json::Writer mw;
+        mw.BeginObject()
+            .Key("audio_format")
+            .value("pcm")
+            .Key("bits_per_sample")
+            .value(kWavBitsPerSample)
+            .Key("channels")
+            .value(clips[i].channels)
+            .Key("data_bytes")
+            .value(data_bytes)
+            .Key("sample_rate")
+            .value(clips[i].sample_rate)
+            .EndObject();
+        entries.push_back({std::move(path), "audio", std::move(wav), mw.Take()});
     }
 }
 

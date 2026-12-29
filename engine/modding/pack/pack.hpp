@@ -29,6 +29,19 @@ enum class PackKind : u8 {
     TotalConversion,
 };
 
+[[nodiscard]] constexpr u8 PackKindRank(PackKind kind) noexcept {
+    switch (kind) {
+    case PackKind::TotalConversion:
+    case PackKind::Base:
+        return 0u;
+    case PackKind::Dlc:
+        return 1u;
+    case PackKind::Mod:
+        return 2u;
+    }
+    return 2u;
+}
+
 inline constexpr u32 kPackFormatVersion = 1u;
 
 struct PackManifest {
@@ -80,11 +93,30 @@ struct PackPlan {
 
 inline constexpr u32 kCookManifestFormatVersion = 1u;
 
-struct CookManifest {
-    u32 format_version = 0u;
-    std::vector<io::PathAlias> aliases; // normalized and sorted by logical path
+struct CookEntryDigest {
+    Str path;
+    Str sha256;
 };
 
+struct CookManifest {
+    u32 format_version = 0u;
+    std::vector<io::PathAlias> aliases;   // normalized and sorted by logical path
+    std::vector<CookEntryDigest> entries; // entries carrying a validated sha256 digest
+};
+
+struct PackResolveEntry {
+    Str id;
+    PackKind kind = PackKind::Mod;
+    io::Version version{};
+    io::Version sdk_api_version{};
+    std::vector<io::Dependency> depends;
+    std::vector<io::Dependency> optional_depends;
+    std::vector<Str> after;
+    std::vector<Str> conflicts;
+    std::vector<Str> replaces;
+};
+
+[[nodiscard]] Expected<PackKind, PackError> ParsePackKind(StrView text);
 [[nodiscard]] Expected<PackManifest, PackError> ParsePackManifest(StrView toml_text);
 
 // Parses cook_manifest.json (format_version = 1) and validates alias paths, uniqueness, acyclicity,
@@ -97,6 +129,10 @@ struct CookManifest {
 [[nodiscard]] Expected<std::shared_ptr<const io::Mount>, PackError>
 WrapPackMount(std::shared_ptr<const io::Mount> provider, Opt<Str>* manifest_text = nullptr,
               usize limit = std::numeric_limits<usize>::max());
+
+[[nodiscard]] Expected<PackPlan, PackProblem>
+ResolveCanonicalPackOrder(Span<const PackResolveEntry> packs, io::Version current_sdk_version,
+                          io::PackageOrder order = io::PackageOrder::ByLevel);
 
 [[nodiscard]] Expected<PackPlan, PackProblem> ResolvePackLoadOrder(Span<const PackManifest> packs,
                                                                    io::Version current_sdk_version,

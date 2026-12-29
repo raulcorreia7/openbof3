@@ -79,7 +79,7 @@ struct BattleScene {
     bool submenu_open = false;
     bool submenu_is_item = false;
     BattleSubmenuKind submenu_kind = BattleSubmenuKind::None;
-    StrView submenu_title{};
+    Str submenu_title{};
     std::vector<Str> submenu_labels{};
     std::vector<StrView> submenu_entries{};
     std::vector<u32> submenu_ids{};

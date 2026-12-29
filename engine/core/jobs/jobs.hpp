@@ -2,15 +2,16 @@
 
 // Deterministic work-stealing JobSystem, lightweight Log, and TraceZone primitives.
 
-#include <engine/core/log/log.hpp>
-#include <engine/core/strings.hpp>
+#include <engine/core/scalars.hpp>
 
 #include <atomic>
-#include <concepts>
 #include <functional>
 #include <memory>
-#include <type_traits>
-#include <utility>
+#if !defined(__cpp_lib_move_only_function) || __cpp_lib_move_only_function < 202110L
+  #include <concepts>
+  #include <type_traits>
+  #include <utility>
+#endif
 
 namespace core {
 

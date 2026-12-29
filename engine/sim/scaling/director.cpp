@@ -67,15 +67,6 @@ DragonApRegenConsumeResult DragonApTurnState::ConsumeRegenHook(core::i32 current
     return {.handled = false, .clear_regen_acc = false, .value = base_value};
 }
 
-int EvalDirectorMomentumBonusPct(int stomp_streak) noexcept {
-    constexpr int kMomentumPctPerStomp = 8;
-    constexpr int kMomentumMaxPct = 24;
-    if (stomp_streak <= 0) {
-        return 0;
-    }
-    return std::min(stomp_streak * kMomentumPctPerStomp, kMomentumMaxPct);
-}
-
 void ResetDirectorDisabled(DragonTrialDirectorState& state) noexcept {
     state.active_tier = std::clamp(state.baseline_tier, kWorldTierMin, kWorldTierMax);
     state.phase = DirectorPhase::Disabled;
@@ -99,10 +90,6 @@ void EnterDirectorShift(DragonTrialDirectorState& state, int mode, int delta, Di
     state.struggle_streak = 0;
     state.tension = 0;
     state.cooldown_battles = kDirectorCooldownBattles;
-}
-
-void EnterDirectorShift(DragonTrialDirectorState& state, int delta, DirectorPhase shift_phase) noexcept {
-    EnterDirectorShift(state, kDirectorOff, delta, shift_phase, nullptr);
 }
 
 bool IsCleanStompSample(const DirectorBattleSample& sample) noexcept {

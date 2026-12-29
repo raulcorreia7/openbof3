@@ -5,13 +5,17 @@
 #include <engine/core/math/vector.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/core/vfs/async_vfs.hpp>
+#include <engine/core/vfs/overlay.hpp>
 
-#include <array>
 #include <functional>
 #include <memory>
-#include <shared_mutex>
 #include <vector>
+
+namespace io {
+class AsyncVFS;
+class ByteSource;
+class Mount;
+} // namespace io
 
 namespace core {
 
@@ -211,9 +215,6 @@ public:
     [[nodiscard]] Expected<SemanticResolution, SemanticError> Resolve(SemanticNamespace ns, StrView logical_id,
                                                                       MovieResolveOptions movie_opts = {}) const;
 
-    [[nodiscard]] Expected<std::unique_ptr<io::ByteSource>, SemanticError> OpenPrimary(const SemanticResolution& res,
-                                                                                       usize max_bytes = 0u) const;
-
     [[nodiscard]] Expected<std::vector<byte>, SemanticError> ReadPrimary(const SemanticResolution& res,
                                                                          usize max_bytes = 0u) const;
 
@@ -225,26 +226,8 @@ public:
                                 SemanticNamespace expected_ns) const;
 
 private:
-    struct MountEntry {
-        io::Vfs::mount_id id = 0u;
-        i32 priority = 0;
-        u64 seq = 0u;
-        u64 generation = 1u;
-        Str pack_id;
-        std::shared_ptr<const io::Mount> provider;
-    };
-
-    struct PublishedMounts {
-        u64 published_generation = 0u;
-        std::vector<MountEntry> mounts;
-    };
-
-    [[nodiscard]] std::shared_ptr<const PublishedMounts> CurrentSnapshot() const noexcept;
-
-    mutable std::shared_mutex m_mutex;
-    std::shared_ptr<const PublishedMounts> m_published;
-    io::Vfs::mount_id m_next_id = 1u;
-    u64 m_next_seq = 1u;
+    struct Impl;
+    HeapBox<Impl> m_impl;
 };
 
 struct VfsSemanticHit {
@@ -256,11 +239,6 @@ struct VfsSemanticHit {
 
 [[nodiscard]] Expected<VfsSemanticHit, SemanticError>
 ResolveSemanticPath(const io::Vfs& vfs, SemanticNamespace ns, StrView logical_id, MovieResolveOptions movie_opts = {});
-
-[[nodiscard]] Expected<std::vector<byte>, SemanticError> ReadConfinedVfsSibling(const io::Vfs& vfs,
-                                                                                io::Vfs::mount_id owner_mount,
-                                                                                StrView parent_virtual_path,
-                                                                                StrView sibling_ref, usize max_bytes);
 
 // Concrete semantic loaders and bounded parsers across the 11 namespaces.
 struct DecodedTextureAsset {
@@ -355,10 +333,6 @@ struct MaterialAsset {
     MaterialAlphaMode alpha_mode = MaterialAlphaMode::Opaque;
     bool from_manifest = false;
 };
-
-[[nodiscard]] constexpr MaterialAsset MakeFlatFallbackMaterial() noexcept {
-    return MaterialAsset{};
-}
 
 [[nodiscard]] Expected<MaterialAsset, SemanticError> ParseMaterialToml(StrView toml_text);
 [[nodiscard]] Expected<MaterialAsset, SemanticError> LoadSemanticMaterial(const SemanticVfs& vfs, StrView logical_id);

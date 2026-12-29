@@ -1,4 +1,5 @@
 #include <engine/core/asset_store.hpp>
+#include <engine/core/vfs/async_vfs.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <cstring>

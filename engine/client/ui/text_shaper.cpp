@@ -1,4 +1,4 @@
-#include <engine/client/ui.hpp>
+#include <engine/client/ui/ui.hpp>
 
 #include "text_bidi.hpp"
 
@@ -85,6 +85,35 @@ void ResolveCodepointRuns(const ImplT& impl, const std::vector<DecodedCodepoint>
     }
 }
 
+[[nodiscard]] FontMetrics ComputeFontMetrics(FT_Face face, u32 pixel_size) noexcept {
+    constexpr f32 kDefaultAscentRatio = 0.80f;
+    constexpr f32 kDefaultDescentRatio = 0.20f;
+    constexpr f32 kDefaultLineHeightRatio = 1.25f;
+    constexpr f32 kDefaultXHeightRatio = 0.50f;
+    const f32 px = static_cast<f32>(std::max(1u, pixel_size));
+    FontMetrics out{
+        .ascent = px * kDefaultAscentRatio,
+        .descent = px * kDefaultDescentRatio,
+        .line_height = px * kDefaultLineHeightRatio,
+        .x_height = px * kDefaultXHeightRatio,
+    };
+    if (face != nullptr && face->size != nullptr) {
+        const FT_Size_Metrics& sm = face->size->metrics;
+        const f32 asc = static_cast<f32>(sm.ascender) / kFreeTypeFixedUnit;
+        const f32 desc = static_cast<f32>(-sm.descender) / kFreeTypeFixedUnit;
+        const f32 height = static_cast<f32>(sm.height) / kFreeTypeFixedUnit;
+        if (asc > 0.0f) out.ascent = asc;
+        if (desc > 0.0f) out.descent = desc;
+        if (height > 0.0f) out.line_height = height;
+        const FT_UInt x_idx = FT_Get_Char_Index(face, static_cast<FT_ULong>('x'));
+        if (x_idx != 0u && FT_Load_Glyph(face, x_idx, FT_LOAD_NO_BITMAP) == 0) {
+            const f32 xh = static_cast<f32>(face->glyph->metrics.height) / kFreeTypeFixedUnit;
+            if (xh > 0.0f) out.x_height = xh;
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 // --- TextShaper (HarfBuzz + FreeType2) ---
@@ -99,8 +128,19 @@ struct TextShaper::Impl {
     FT_Library ft_lib = nullptr;
     std::vector<FontEntry> fonts;
     u32 pixel_size = kDefaultFontPixelSizePx;
+    FontMetrics cached_metrics{};
+    mutable hb_buffer_t* hb_buf = nullptr;
+    mutable std::vector<u32> scratch_cp_font{};
+    mutable std::vector<u8> scratch_cp_rtl{};
 
-    Impl() { (void)FT_Init_FreeType(&ft_lib); }
+    Impl() {
+        (void)FT_Init_FreeType(&ft_lib);
+        RefreshMetrics();
+    }
+
+    void RefreshMetrics() noexcept {
+        cached_metrics = ComputeFontMetrics(fonts.empty() ? nullptr : fonts.front().ft_face, pixel_size);
+    }
 
     void ClearFonts() noexcept {
         for (FontEntry& entry : fonts) {
@@ -115,6 +155,7 @@ struct TextShaper::Impl {
             entry.owned_bytes.clear();
         }
         fonts.clear();
+        RefreshMetrics();
     }
 
     [[nodiscard]] bool FinishFace(FT_Face face, std::vector<core::byte> owned_bytes) {
@@ -128,6 +169,7 @@ struct TextShaper::Impl {
             return false;
         }
         fonts.push_back(FontEntry{face, hb, std::move(owned_bytes)});
+        if (fonts.size() == 1u) RefreshMetrics();
         return true;
     }
 
@@ -165,6 +207,10 @@ struct TextShaper::Impl {
     }
 
     ~Impl() {
+        if (hb_buf != nullptr) {
+            hb_buffer_destroy(hb_buf);
+            hb_buf = nullptr;
+        }
         ClearFonts();
         if (ft_lib != nullptr) {
             FT_Done_FreeType(ft_lib);
@@ -179,15 +225,15 @@ TextShaper::~TextShaper() = default;
 
 bool TextShaper::LoadFontFile(StrView ttf_path, u32 pixel_size) {
     if (m_impl->ft_lib == nullptr || ttf_path.empty()) return false;
-    m_impl->ClearFonts();
     m_impl->pixel_size = pixel_size;
+    m_impl->ClearFonts();
     return m_impl->AppendFont(ttf_path);
 }
 
 bool TextShaper::LoadFontMemory(core::ByteSpan font_bytes, u32 pixel_size) {
     if (m_impl->ft_lib == nullptr || font_bytes.empty()) return false;
-    m_impl->ClearFonts();
     m_impl->pixel_size = pixel_size;
+    m_impl->ClearFonts();
     return m_impl->AppendFontMemory(font_bytes);
 }
 
@@ -200,35 +246,7 @@ bool TextShaper::AddFallbackFontMemory(core::ByteSpan font_bytes) {
 }
 
 FontMetrics TextShaper::Metrics() const noexcept {
-    constexpr f32 kDefaultAscentRatio = 0.80f;
-    constexpr f32 kDefaultDescentRatio = 0.20f;
-    constexpr f32 kDefaultLineHeightRatio = 1.25f;
-    constexpr f32 kDefaultXHeightRatio = 0.50f;
-    const f32 px = static_cast<f32>(std::max(1u, m_impl->pixel_size));
-    FontMetrics out{
-        .ascent = px * kDefaultAscentRatio,
-        .descent = px * kDefaultDescentRatio,
-        .line_height = px * kDefaultLineHeightRatio,
-        .x_height = px * kDefaultXHeightRatio,
-    };
-    if (m_impl->fonts.empty() || m_impl->fonts.front().ft_face == nullptr ||
-        m_impl->fonts.front().ft_face->size == nullptr) {
-        return out;
-    }
-    FT_Face face = m_impl->fonts.front().ft_face;
-    const FT_Size_Metrics& sm = face->size->metrics;
-    const f32 asc = static_cast<f32>(sm.ascender) / kFreeTypeFixedUnit;
-    const f32 desc = static_cast<f32>(-sm.descender) / kFreeTypeFixedUnit;
-    const f32 height = static_cast<f32>(sm.height) / kFreeTypeFixedUnit;
-    if (asc > 0.0f) out.ascent = asc;
-    if (desc > 0.0f) out.descent = desc;
-    if (height > 0.0f) out.line_height = height;
-    const FT_UInt x_idx = FT_Get_Char_Index(face, static_cast<FT_ULong>('x'));
-    if (x_idx != 0u && FT_Load_Glyph(face, x_idx, FT_LOAD_NO_BITMAP) == 0) {
-        const f32 xh = static_cast<f32>(face->glyph->metrics.height) / kFreeTypeFixedUnit;
-        if (xh > 0.0f) out.x_height = xh;
-    }
-    return out;
+    return m_impl->cached_metrics;
 }
 
 Opt<GlyphBitmap> TextShaper::RasterizeGlyph(u32 glyph_id, u32 font_index) const {
@@ -264,17 +282,16 @@ ShapedRun TextShaper::ShapeUtf8(StrView utf8_text, bool rtl) const {
     const u8 base_dir = static_cast<u8>(base_rtl ? 1u : 0u);
     out.rtl = rtl || bidi.has_rtl;
 
-    std::vector<u32> cp_font(cps.size(), 0u);
-    std::vector<u8> cp_rtl(cps.size(), base_dir);
-    ResolveCodepointRuns(*m_impl, cps, rtl, bidi.has_rtl, base_dir, cp_font, cp_rtl);
+    m_impl->scratch_cp_font.assign(cps.size(), 0u);
+    m_impl->scratch_cp_rtl.assign(cps.size(), base_dir);
+    ResolveCodepointRuns(*m_impl, cps, rtl, bidi.has_rtl, base_dir, m_impl->scratch_cp_font, m_impl->scratch_cp_rtl);
 
-    const auto runs = detail::BuildScriptRuns(cps, cp_font, cp_rtl, base_rtl);
-    hb_buffer_t* buf = hb_buffer_create();
+    const auto runs = detail::BuildScriptRuns(cps, m_impl->scratch_cp_font, m_impl->scratch_cp_rtl, base_rtl);
+    if (m_impl->hb_buf == nullptr) m_impl->hb_buf = hb_buffer_create();
     for (const ScriptRun& run : runs) {
         hb_font_t* hb_font = m_impl->fonts[run.font_index].hb_font;
-        if (hb_font != nullptr) ShapeScriptRun(buf, hb_font, utf8_text, run, out);
+        if (hb_font != nullptr) ShapeScriptRun(m_impl->hb_buf, hb_font, utf8_text, run, out);
     }
-    hb_buffer_destroy(buf);
     return out;
 }
 

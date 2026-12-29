@@ -1,13 +1,9 @@
-#include <engine/client/platform.hpp>
+#include <engine/client/editor/platform.hpp>
 #include <engine/core/toml/toml.hpp>
+#include <engine/platform/sdl/window.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <iterator>
-
-#if defined(ENGINE_HAS_SDL3)
-  #include <SDL3/SDL.h>
-#endif
 
 namespace client {
 
@@ -59,35 +55,31 @@ constexpr std::pair<u32, u32> kDefaultKeyBindings[] = {
     {67u, InputKeyMods},    {68u, InputKeyDevOverlay}, {53u, InputKeyDevConsole},
 };
 
-#if defined(ENGINE_HAS_SDL3)
-constexpr std::pair<SDL_GamepadButton, InputKeyBits> kDefaultGamepadButtons[] = {
-    {SDL_GAMEPAD_BUTTON_DPAD_UP, InputKeyUp},
-    {SDL_GAMEPAD_BUTTON_DPAD_DOWN, InputKeyDown},
-    {SDL_GAMEPAD_BUTTON_DPAD_LEFT, InputKeyLeft},
-    {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, InputKeyRight},
-    {SDL_GAMEPAD_BUTTON_SOUTH, InputKeyConfirm},
-    {SDL_GAMEPAD_BUTTON_EAST, InputKeyCancel},
-    {SDL_GAMEPAD_BUTTON_WEST, InputKeyAuxWest},
-    {SDL_GAMEPAD_BUTTON_NORTH, InputKeyAuxNorth},
-    {SDL_GAMEPAD_BUTTON_LEFT_STICK, InputKeyLeftStick},
-    {SDL_GAMEPAD_BUTTON_RIGHT_STICK, InputKeyRightStick},
-    {SDL_GAMEPAD_BUTTON_START, InputKeyMenu},
-    {SDL_GAMEPAD_BUTTON_BACK, InputKeySelect},
-    {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, InputKeyPrevious},
-    {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, InputKeyNext},
+constexpr std::pair<platform::GamepadButton, InputKeyBits> kDefaultGamepadButtons[] = {
+    {platform::GamepadButton::DpadUp, InputKeyUp},
+    {platform::GamepadButton::DpadDown, InputKeyDown},
+    {platform::GamepadButton::DpadLeft, InputKeyLeft},
+    {platform::GamepadButton::DpadRight, InputKeyRight},
+    {platform::GamepadButton::South, InputKeyConfirm},
+    {platform::GamepadButton::East, InputKeyCancel},
+    {platform::GamepadButton::West, InputKeyAuxWest},
+    {platform::GamepadButton::North, InputKeyAuxNorth},
+    {platform::GamepadButton::LeftStick, InputKeyLeftStick},
+    {platform::GamepadButton::RightStick, InputKeyRightStick},
+    {platform::GamepadButton::Start, InputKeyMenu},
+    {platform::GamepadButton::Back, InputKeySelect},
+    {platform::GamepadButton::LeftShoulder, InputKeyPrevious},
+    {platform::GamepadButton::RightShoulder, InputKeyNext},
 };
-#endif
 
 } // namespace
 
 void InputActionMap::ResetDefaults() {
     m_key_bindings.assign(std::begin(kDefaultKeyBindings), std::end(kDefaultKeyBindings));
     m_gamepad_bindings.clear();
-#if defined(ENGINE_HAS_SDL3)
     for (const auto& [button, bit] : kDefaultGamepadButtons) {
         m_gamepad_bindings.emplace_back(static_cast<u32>(button), static_cast<u32>(bit));
     }
-#endif
 }
 
 void InputActionMap::RebindPrimaryKey(u32 action_bit, u32 scancode) {
@@ -141,31 +133,11 @@ u32 InputActionMap::ActionBitFromName(StrView name) noexcept {
 }
 
 Str InputActionMap::ScancodeName(u32 scancode) {
-#if defined(ENGINE_HAS_SDL3)
-    if (const char* name = SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode)); name && *name) {
-        return Str{name};
-    }
-#endif
-    return "Key#" + std::to_string(scancode);
+    return platform::ScancodeName(scancode);
 }
 
 u32 InputActionMap::ScancodeFromName(StrView name) {
-    if (name.empty()) return 0u;
-    if (name.starts_with("Key#")) {
-        constexpr u32 kDecimalRadix = 10u;
-        u32 value = 0u;
-        for (char c : name.substr(4u)) {
-            if (!std::isdigit(static_cast<unsigned char>(c))) return 0u;
-            value = value * kDecimalRadix + static_cast<u32>(c - '0');
-        }
-        return value;
-    }
-#if defined(ENGINE_HAS_SDL3)
-    const Str owned{name};
-    const SDL_Scancode sc = SDL_GetScancodeFromName(owned.c_str());
-    if (sc != SDL_SCANCODE_UNKNOWN) return static_cast<u32>(sc);
-#endif
-    return 0u;
+    return platform::ScancodeFromName(name);
 }
 
 Str InputActionMap::FormatActionKeys(u32 action_bit) const {

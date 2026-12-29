@@ -13,6 +13,7 @@
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/luau_host.hpp>
+#include <engine/sim/module/host_vfs_bridge.hpp>
 #include <engine/sim/physics.hpp>
 #include <engine/sim/runtime.hpp>
 
@@ -160,50 +161,6 @@ void PrintTelemetry(const MountedPack& packed, const HostOptions& opts, const si
               << '\n';
 }
 
-bool HeadlessVfsStat(void* ctx, cstr path, u64* out_size, bool* out_dir, bool* out_exists) {
-    const auto* vfs = static_cast<const io::AsyncVFS*>(ctx);
-    if (!vfs || !path) return false;
-    const auto snap = vfs->Snapshot();
-    const auto st = snap.Stat(path);
-    if (!st) {
-        if (out_exists) *out_exists = false;
-        return true;
-    }
-    if (out_size) *out_size = st->size;
-    if (out_dir) *out_dir = st->directory;
-    if (out_exists) *out_exists = true;
-    return true;
-}
-
-bool HeadlessVfsRead(void* ctx, cstr path, u8* out, usize capacity, usize* out_size) {
-    const auto* vfs = static_cast<const io::AsyncVFS*>(ctx);
-    if (!vfs || !path || !out_size) return false;
-    const auto snap = vfs->Snapshot();
-    const auto st = snap.Stat(path);
-    if (!st || st->directory) return false;
-    *out_size = static_cast<usize>(st->size);
-    if (st->size > capacity || (st->size > 0u && !out)) return false;
-    if (st->size == 0u) return true;
-    const auto read = snap.ReadRange(path, 0u, std::span<std::byte>{reinterpret_cast<std::byte*>(out), *out_size});
-    if (!read) return false;
-    *out_size = *read;
-    return true;
-}
-
-bool HeadlessVfsPrefetch(void* ctx, cstr path) {
-    auto* vfs = static_cast<io::AsyncVFS*>(ctx);
-    if (!vfs || !path) return false;
-    vfs->ReadAsync(path, [](io::AsyncVFS::ReadResult) {});
-    return true;
-}
-
-void BindHeadlessVfs(sim::HostBridge& bridge, io::AsyncVFS& vfs) noexcept {
-    bridge.vfs_provider.context = &vfs;
-    bridge.vfs_provider.stat_file = HeadlessVfsStat;
-    bridge.vfs_provider.read_file = HeadlessVfsRead;
-    bridge.vfs_provider.prefetch_file = HeadlessVfsPrefetch;
-}
-
 Str PackKindLabel(modding::PackKind kind) {
     switch (kind) {
     case modding::PackKind::Base:
@@ -272,32 +229,12 @@ bool LoadHeadlessGameModule(sim::SimRuntime& world, sim::GameHost& game_host, io
         using core::operator""_id;
         bridge.reload_options.emplace_back("precision"_id, opts.precision == "modern" ? 1 : 0);
     }
-    BindHeadlessVfs(bridge, vfs);
+    sim::BindBridgeVfs(bridge, vfs);
     if (!game_host.LoadDynamic(opts.game_lib, nullptr, false)) {
         std::cerr << "headless: failed to load game module: " << opts.game_lib << '\n';
         return false;
     }
-    Str ignored_reply{};
-    if (opts.precision == "modern") (void)game_host.ExecDevCommand("precision modern", ignored_reply);
-    if (!opts.difficulty.empty()) (void)game_host.ExecDevCommand("difficulty " + opts.difficulty, ignored_reply);
-    if (opts.dragon_tier >= 0) {
-        (void)game_host.ExecDevCommand("dragon_tier " + std::to_string(opts.dragon_tier), ignored_reply);
-    }
-    if (opts.party_limit >= 0) {
-        (void)game_host.ExecDevCommand("party_limit " + std::to_string(opts.party_limit), ignored_reply);
-    }
-    if (opts.encounter_rate >= 0) {
-        (void)game_host.ExecDevCommand("encounter_rate " + std::to_string(opts.encounter_rate), ignored_reply);
-    }
-    if (opts.exp_mult >= 0) {
-        (void)game_host.ExecDevCommand("exp_mult " + std::to_string(opts.exp_mult), ignored_reply);
-    }
-    if (opts.currency_mult >= 0) {
-        (void)game_host.ExecDevCommand("currency_mult " + std::to_string(opts.currency_mult), ignored_reply);
-    }
-    if (opts.auto_battle) (void)game_host.ExecDevCommand("auto_battle on", ignored_reply);
-    if (opts.no_autosave) (void)game_host.ExecDevCommand("autosave off", ignored_reply);
-    if (opts.vanilla) (void)game_host.ExecDevCommand("vanilla on", ignored_reply);
+    sim::ApplyRuntimeCliOverrides(game_host, opts);
     return true;
 }
 

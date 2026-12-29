@@ -1,8 +1,8 @@
-# Modding & Asset Pipeline Architecture
+# Modding and asset pipeline
 
-OpenBOF uses a Factorio-inspired two-stage modding model (`Data` → `Control`) backed by a layered Virtual File System, uncapped prototype tables, typed hook/trigger registries, and an open-format source asset workflow that compiles into runtime `.zip` packs. For user-facing authoring examples, see [`docs/MODDING.md`](../MODDING.md).
+OpenBOF uses a two-stage modding model (`Data` then `Control`) backed by a layered Virtual File System, uncapped prototype tables, typed hook and trigger registries, and an open-format source asset workflow that compiles into runtime `.zip` packs. For user-facing authoring examples, see [`docs/MODDING.md`](../MODDING.md).
 
-## Factorio-Style Data + Control Modding
+## Two-stage data and control modding
 
 Packs declare metadata in `pack.toml` (or loose `mod.toml`), resolved before simulation boot by [`ResolvePackLoadOrder()`](../../engine/modding/pack/pack.hpp). Incompatible `requires_sdk` semver versions, duplicate IDs, missing dependencies, dependency cycles, and declared `conflicts` fail fast with structured `PackProblem` diagnostics before any script executes.
 
@@ -34,13 +34,13 @@ Pack writers write and flush an adjacent temporary file before replacing the pub
 
 ### Publishing data
 
-Pack planning lives in [`pack_planner.hpp`](../../engine/modding/pack_planner.hpp) and [`pack.hpp`](../../engine/modding/pack/pack.hpp). The prior multi-stage SDK modding libraries are archived on branch `archive/pre-minimal-port`.
+Pack planning lives in [`pack_planner.hpp`](../../engine/modding/pack_planner.hpp) and [`pack.hpp`](../../engine/modding/pack/pack.hpp).
 
 - [PrototypeDb](../../engine/sim/luau_host.hpp) indexes script records by category and ID. A batch passed to `data.extend` must be a dense array of valid records. An error caught with `pcall` cannot leave a partial batch. `data.patch` records the writer of each changed field. `data.remove` also removes the corresponding TOML record when the data is published.
 
 ### Progression limits
 
-By default, native C++23 gameplay runs uncapped. To restore classic console caps (party size, stats, level, gear slots, stacks, zenny, and village food), enable the opt-in [`vanilla_caps`](../../games/bof3/packs/vanilla_caps/pack.toml) pack. Mods can also register a single `progression` prototype named `limits` with any of the following fields set to an integer from 0 to 65,535. Validation preserves previous settings if a candidate fails.
+By default, gameplay runs uncapped. To restore classic console limits (party size, stats, level, gear slots, stacks, zenny, and village food), enable the opt-in [`vanilla_caps`](../../games/bof3/packs/vanilla_caps/pack.toml) pack. Mods can also register a single `progression` prototype named `limits` with any of the following fields set to an integer from 0 to 65,535. Validation preserves previous settings if a candidate fails.
 
 | Field  | Unset             | `0`     | Nonzero value |
 | ------ | ----------------- | ------- | ------------- |
@@ -56,26 +56,26 @@ For independent games, [CharacterStats and StatCaps](../../games/bof3/systems/pa
 
 Pass script bytes to `LuauHost::reload_mod` or pass a mod ID, the host VFS and a virtual path to `reload_mod_from_file`. Both check `LuauQuotas::max_script_bytes` (4 MiB by default) before compilation. A mounted script is read from the resolved provider. A disappearing file fails the reload even if another provider has a file of the same size and name. The client owns directory watching and debounce timing.
 
-The data phases run in a temporary world. A successful load publishes frozen prototypes. [RulePipelines](../../games/bof3/systems/core/rule_pipelines.cpp) materializes overlays and activates controls in the live simulation.
+The data phases run in a temporary world. A successful load publishes frozen prototypes. [RulePipelines](../../games/bof3/systems/core/rule_pipelines.cpp) applies data overrides and activates controls in the live simulation.
 
 All control scripts in the selection share a staged set of entity, component, schema, relation, event and save changes. Later scripts see earlier writes. Options and media must validate before the old controls are detached. Rejected scripts leave prior registrations, system order, rule quarantine and saved values in place. Successful replacements run on the next host tick. The SDK rejects reloads inside callbacks.
 
 On unload the game removes active option references before destroying the runtime.
 
-## Typed Hook & Trigger Registries
+## Hook and trigger registries
 
-### Engine Runtime Extension Points (`engine/sim`)
+### Engine runtime extension points (`engine/sim`)
 
-Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engine/sim/events.hpp), [`scheduler.hpp`](../../engine/sim/scheduler.hpp), and [`sdk/luau/engine.d.luau`](../../sdk/luau/engine.d.luau) provides four extension points:
+Runtime extensibility in [`event_bus.hpp`](../../engine/sim/event_bus.hpp), [`scheduler.hpp`](../../engine/sim/scheduler.hpp), and [`sdk/luau/engine.d.luau`](../../sdk/luau/engine.d.luau) provides four extension points:
 
 1. `rules.add(pipeline, id, stage, priority, fn)` registers a rule owned by the active mod. Order is `(stage, priority, owner, id)` with `before`, `resolve`, then `after`. The callback receives the current value and cancellation flag. A nil return field leaves that field unchanged. After rules always run and cancellation is permanent. A thrown error, non-finite value or wrong result type leaves both fields unchanged and quarantines that rule until a successful reload. `rules.tag()` and `rules.param(name)` expose the active context. They return nil outside a rule, as does a missing parameter.
 2. `events.emit` delivers named events at the next phase barrier. `events.subscribe` preserves mod and registration order across reload. Events emitted during a flush wait until the following barrier.
 3. `systems.register` returns false for a native or foreign system ID. A mod can register its own system again in the same phase to change priority or behavior. `systems.disable`, `enable` and `replace` affect only that mod’s layer. Removing the mod reveals the next layer or base system.
 4. **Declarative mod UI (`ui.*`):** `ui.toggle`, `ui.int`, `ui.slider`, `ui.choice`, `ui.action`, `ui.section`, and `ui.submenu` declare overlay rows queried through `LuauHost::options()` / `activate_option()`.
 
-### Live Gameplay Rule Bridge (`games/bof3/systems/core`)
+### Gameplay rule bridge (`games/bof3/systems/core`)
 
-[`rule_pipelines.hpp`](../../games/bof3/systems/core/rule_pipelines.hpp) exposes zero-allocation fast-path evaluators over `sim::RulePipelineRegistry` that return the native C++ base value directly when no mod rules are registered on a pipeline. All 16 BOF3 formula pipelines listed in `RulePipelines` ([`rule_pipelines.cpp`](../../games/bof3/systems/core/rule_pipelines.cpp)) are wired into live gameplay:
+[`rule_pipelines.hpp`](../../games/bof3/systems/core/rule_pipelines.hpp) exposes allocation-free evaluators over `sim::RulePipelineRegistry` that return the native C++ base value directly when no mod rules are registered on a pipeline. All 16 BOF3 formula pipelines listed in `RulePipelines` ([`rule_pipelines.cpp`](../../games/bof3/systems/core/rule_pipelines.cpp)) are wired into live gameplay:
 
 - **Battle (`8` pipelines):** `battle.damage`, `battle.hit`, `battle.crit`, `battle.turn_speed`, `battle.ex_turn`, `battle.escape`, `battle.exp`, `battle.zenny`
 - **Progression and Dragon (`2` pipelines):** `character.stat`, `dragon.ap_drain`
@@ -86,17 +86,12 @@ Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engi
 
 ## Per-world rules
 
-Session ABI 39 binds rules through [FieldControls](../../games/bof3/systems/field/controls.hpp) and [CombatFormulas](../../games/bof3/systems/battle/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
+Session ABI 39 binds rules through [CombatFormulas](../../games/bof3/systems/battle/combat_formulas.hpp) and the standalone `bof3_gameplay` policies. Replace individual C++ callbacks before binding a world. The campaign still uses internal disc importers for its original data and effects.
 
 | Policy                                                                     | Responsibility                                              |
 | -------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| [ActorMotion](../../games/bof3/systems/field/actor_motion.hpp)             | Velocity, grid alignment and motion reset                   |
-| [ActorTurn](../../games/bof3/systems/field/actor_turn.hpp)                 | Ramp state, angle deltas and random facing                  |
-| [MovementStep](../../games/bof3/systems/field/movement_step.hpp)           | Velocity, slope probes and movement completion              |
-| [RouteWait](../../games/bof3/systems/field/route_wait.hpp)                 | Route timers, contact, alternatives and resuming movement   |
-| [RockCollision](../../games/bof3/systems/field/rock_collision.hpp)         | Cell and edge probes, rock and projectile contacts          |
-| [BlockMotion](../../games/bof3/systems/field/block_motion.hpp)             | Cell claims, path probes, pushes, slides and shattering     |
-| [ActorEffects](../../games/bof3/systems/field/actor_effects_policy.hpp)    | Toss arcs, landing and one-shot animations                  |
+| [BlockMotion](../../games/bof3/systems/field/block_motion.hpp)             | Block code classification and field puzzle probes           |
+| [PartyGather](../../games/bof3/systems/field/party_gather.hpp)             | Party member gather and follow-up positioning               |
 | [BattleDamage](../../games/bof3/systems/battle/damage.hpp)                 | Hits, damage rolls, defenses and status effects             |
 | [TurnOrder](../../games/bof3/systems/battle/turn_order.hpp)                | Eligibility, priority, preemptive turns and sorting         |
 | [TurnQueue](../../games/bof3/systems/battle/turn_queue.hpp)                | Cancellation, insertion, attack commands and reprisals      |
@@ -111,7 +106,7 @@ Session ABI 39 binds rules through [FieldControls](../../games/bof3/systems/fiel
 An EMI is a disc archive with numbered entries. Override one data slot by adding `emi/<archive path>/<slot>.bin` to an SDK pack with a root `pack.toml`. Use lowercase paths and a zero-based decimal slot. For example, `emi/bin/etc/demo.emi/7.bin` contains just the title palette. You can try it with the [local example](client.md#recolour-the-title-palette). Supply a folder or a ZIP with the same root layout. The v1 texture manifest (`mod.toml`) has a separate contract.
 
 1. Pack resolution orders dependencies across all selected packs. The later layer in that order wins for each path. The same mounted files supply scripts, art and archives.
-   Dialogue packs additionally supply a root `dialogue.toml` and `locales/<locale>.toml` layers. Validation runs before control activation and rejects a selection with more than one story pack. The [game module](../../games/bof3/render/scene/host.cpp) handles live dialogue playback cleanly per world.
+   Dialogue packs additionally supply a root `dialogue.toml` and `locales/<locale>.toml` layers. Validation runs before control activation and rejects a selection with more than one story pack. The [game module](../../games/bof3/render/scene/host.cpp) runs live dialogue playback per world.
 2. `The session loader` reads the original archives affected by the selection. [Virtual EMI](../../games/bof3/assets/import/virtual_emi.hpp) chooses a decoder from each original slot and validates the replacement with it. Known formats use their data decoders. Field edits also use the original map and module to identify eligible operands. Raw code changes, auxiliary modules, unidentified slots and ambiguous names such as `0.bin` with `00.bin` fail the load. Message and resource tables must keep every previously populated message slot. Mod authors remain responsible for cross-file references and scripted behaviour. Native code comes from the compiled provider.
 3. `The disc adapter` publishes the complete set before the first tick. It preserves the original sector addresses, headers, trailers and unrelated files. Each session owns its bytes. The base source stays untouched.
 
@@ -136,22 +131,22 @@ Pass `--mod /path/to/overrides` for a directory or ZIP with an `emi/` tree. The 
 
 Modders edit open file formats directly instead of proprietary binary containers, while shipping builds load pre-validated cooked packs.
 
-### Modding-Friendly Source Formats (Baseline)
+### Source asset formats
 
-Registered in [`engine/core/format_adapters.hpp`](../../engine/core/format_adapters.hpp) and decoded asynchronously on `JobSystem` workers through `core::AssetStore` + `AsyncVFS`:
+Registered in [`engine/core/format_adapters.hpp`](../../engine/core/format_adapters.hpp) and decoded asynchronously on `JobSystem` workers through `core::AssetSystem` and `AsyncVFS`:
 
-| Asset Class     | Authoring Formats                                                                                        | Engine Decoder (`engine/core` or `engine/client`)                                                                                                          |
-| --------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Textures        | PNG, WebP, KTX2, QOI (plus JPEG/BMP/GIF/TGA)                                                             | `wuffs` (PNG/JPEG/BMP/GIF/TGA/WebP/QOI) + guarded `stb_image` exotic fallback. KTX2 8-bit R/RG/RGB/BGR/RGBA/BGRA UNORM/SRGB (raw or Zstd level 0) to RGBA8 |
-| Sprites & VFX   | PNG/WebP/KTX2 + Aseprite JSON (`frames`/`meta.frameTags`/`meta.slices`) + `.gpl` + `meta.bof3` ABR/STP   | Wuffs/KTX2 + JSON metadata + palette table (clean round-trip with Aseprite & Godot)                                                                        |
-| Audio & Music   | WAV, OGG (`LOOPSTART`/`LOOPLENGTH`), FLAC; SoundFont 2 (`.sf2`) + SMF (`.mid`) + `.vab.json`/`.seq.json` | system `miniaudio` + `vorbisfile`/`opusfile` + retail VAB/SEP synth (clean round-trip with Audacity/DAWs)                                                  |
-| 3D Areas/Models | glTF 2.0 (`.glb`, `.gltf`) with `extras` collision/lighting metadata                                     | `cgltf` (clean round-trip with Blender & Godot)                                                                                                            |
-| Video           | WebM (AV1+Opus), retail STR/MDEC                                                                         | system `dav1d` + `libopus` (`IMovieSource`), built-in MDEC (100% permissive license, zero FFmpeg)                                                          |
-| Fonts           | TTF, OTF, bitmap PNG                                                                                     | FreeType + HarfBuzz (13-language shaping)                                                                                                                  |
-| Data & i18n     | UTF-8 JSON, TOML, CSV, Markdown                                                                          | `toml++`, JSON/CSV adapters, Markdown CommonMark/GFM (`md4c`) + TOML deep merge                                                                            |
-| Scripts         | Luau `.luau` (`--!strict` named types)                                                                   | Luau `0.750` compiler/AST + sandboxed VM                                                                                                                   |
+| Asset class     | Authoring formats                                                                                        | Engine decoder (`engine/core` or `engine/client`)                                                                                                   |
+| --------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Textures        | PNG, WebP, KTX2, QOI (plus JPEG/BMP/GIF/TGA)                                                             | `wuffs` (PNG/JPEG/BMP/GIF/TGA/WebP/QOI) + guarded `stb_image` fallback. KTX2 8-bit R/RG/RGB/BGR/RGBA/BGRA UNORM/SRGB (raw or Zstd level 0) to RGBA8 |
+| Sprites and VFX | PNG/WebP/KTX2 + Aseprite JSON (`frames`/`meta.frameTags`/`meta.slices`) + `.gpl` + `meta.bof3` ABR/STP   | Wuffs/KTX2 + JSON metadata + palette table (compatible with Aseprite and Godot)                                                                     |
+| Audio and music | WAV, OGG (`LOOPSTART`/`LOOPLENGTH`), FLAC; SoundFont 2 (`.sf2`) + SMF (`.mid`) + `.vab.json`/`.seq.json` | system `miniaudio` + `vorbisfile`/`opusfile` + PS1 VAB/SEP synth (compatible with Audacity and DAWs)                                                |
+| 3D areas/models | glTF 2.0 (`.glb`, `.gltf`) with `extras` collision/lighting metadata                                     | `cgltf` (compatible with Blender and Godot)                                                                                                         |
+| Video           | WebM (AV1+Opus), PS1 STR/MDEC                                                                            | system `dav1d` + `libopus` (`IMovieSource`), built-in MDEC (permissively licensed, without FFmpeg)                                                  |
+| Fonts           | TTF, OTF, bitmap PNG                                                                                     | FreeType + HarfBuzz (13-language shaping)                                                                                                           |
+| Data and i18n   | UTF-8 JSON, TOML, CSV, Markdown                                                                          | `toml++`, JSON/CSV decoders, Markdown CommonMark/GFM (`md4c`) + TOML deep merge                                                                     |
+| Scripts         | Luau `.luau` (`--!strict` named types)                                                                   | Luau `0.751` compiler/AST + sandboxed VM                                                                                                            |
 
-### Replacement Texture Packs
+### Replacement texture packs
 
 Use `media/render/<width>x<height>-<hash>.<ext>`. Width and height are native dimensions. Hash the original decoded RGBA bytes with FNV-1a64 and write 16 lowercase hex digits. Supply a 4× image along each axis. The [UI presenter](../../games/bof3/render/ui/retail_ui_presenter.cpp) validates replacement textures before replacing the current generation.
 
@@ -189,5 +184,5 @@ Native pack cooking runs directly via `openbof --disc "$BOF3_DISC" --cook-pack <
 **Core cooking invariants:**
 
 1. **Zero runtime retail parsing in cooked builds:** Once `--cook-pack` lowers retail disc archives (`EMI`, `AREA`, `SCENA00`-`SCENA19`, `CLUT` palettes, `XA`/`VAB`) into standard RGBA/KTX2 textures, PCM/OGG audio, and declarative `ScenarioGraph` / `PrototypeRegistry` blobs, `game.so` runs identically without loading `bof3_importer.{dll,so,dylib}` at runtime.
-2. **Loose source always wins in dev:** Mounting a loose mod directory at higher priority than cooked `.zip` archives lets creators edit a PNG, TOML, or `.luau` file and see changes immediately via `IFileWatcher` -> `AssetStore::invalidate()` or F6 script reload without re-cooking.
+2. **Loose source always wins in dev:** Mounting a loose mod directory at higher priority than cooked `.zip` archives lets creators edit a PNG, TOML, or `.luau` file and see changes immediately via `IFileWatcher` -> `AssetSystem::Invalidate()` or F6 script reload without re-cooking.
 3. **Deterministic, content-addressed packs:** Identical inputs produce bit-identical `.zip` packs with bounded Zstd decompression caps (`256 MiB` default in [`engine/core/vfs/async_vfs.hpp`](../../engine/core/vfs/async_vfs.hpp)) and full pack provenance.

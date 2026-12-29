@@ -6,35 +6,54 @@ add_library(bof3_render STATIC
 	audio/spu_dsp.cpp
 	audio/spu_dsp_simd.cpp
 	audio/spu_reverb.cpp
+	audio/spu_sample_bank.cpp
 	audio/spu_sequencer.cpp
 	audio/spu_synth.cpp
+	audio/spu_voice_mixer.cpp
 	audio/str_stream_player.cpp
+	ui/battle_widgets_render.cpp
 	ui/bitmap_font.cpp
+	ui/camp_widgets_render.cpp
+	ui/dialogue_widgets_render.cpp
 	ui/fmv_stage.cpp
 	ui/portrait_atlas.cpp
+	ui/retail_text_render.cpp
 	ui/retail_ui_presenter.cpp
+	ui/shop_inn_widgets_render.cpp
 	ui/title_overlay.cpp
 	ui/title_overlay_ui_render.cpp
-	ui/camp_widgets_render.cpp
-	ui/widgets_render.cpp
-	ui/view_model_snapshot.cpp
+	ui/ui_draw_batch.cpp
 	ui/window_chrome.cpp
 	scene/area_presenter.cpp
-	scene/builtin_scenes.cpp
-	scene/host.cpp
-	scene/scene_stack.cpp
-	scene/session.cpp
-	scene/battle.cpp
+	scene/battle_controller.cpp
 	scene/battle_menu.cpp
+	scene/battle_presentation.cpp
+	scene/battle_round.cpp
+	scene/battle_submenu_actions.cpp
+	scene/builtin_scenes.cpp
 	scene/content.cpp
-	scene/dev.cpp
+	scene/dev_console.cpp
 	scene/dev_room_actions.cpp
 	scene/field_interact.cpp
+	scene/field_sprite_batch.cpp
+	scene/field_terrain_mesh.cpp
+	scene/field_tick.cpp
+	scene/host.cpp
+	scene/hot_reload_handover.cpp
+	scene/minigame_tick.cpp
+	scene/mod_reload.cpp
 	scene/qol_actions.cpp
-	scene/render.cpp
-	scene/render_overlays.cpp
-	scene/render_world.cpp
+	scene/render_battle.cpp
+	scene/render_battle_overlays.cpp
+	scene/render_frame.cpp
+	scene/render_minigame_scenes.cpp
+	scene/render_scratch.cpp
 	scene/scenario.cpp
+	scene/scene_audio_sync.cpp
+	scene/scene_frame_codec.cpp
+	scene/scene_spawner.cpp
+	scene/scene_stack.cpp
+	scene/session.cpp
 	scene/snapshot.cpp
 	scene/transitions.cpp
 	scene/world_map_render.cpp
@@ -55,7 +74,6 @@ target_sources(bof3_render PUBLIC
 		ui/retail_ui_presenter.hpp
 		ui/title_overlay.hpp
 		ui/widgets_render.hpp
-		ui/view_model_snapshot.hpp
 		ui/window_chrome.hpp
 		scene/area_presenter.hpp
 		scene/session.hpp
@@ -64,13 +82,13 @@ target_sources(bof3_render PUBLIC
 target_link_libraries(bof3_render
 	PUBLIC
 		bof3::codecs
-		bof3::extras
 		bof3::systems
-		bof3::story
 		bof3::schema
 		sdk::api
 		engine::core
 	PRIVATE
+		bof3::extras
+		bof3::story
 		engine::warnings
 )
 if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -78,11 +96,18 @@ if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 endif()
 
 add_library(bof3_game SHARED scene/game_module.cpp)
-set_target_properties(bof3_game PROPERTIES PREFIX "" OUTPUT_NAME game)
+set_target_properties(bof3_game PROPERTIES
+	PREFIX ""
+	OUTPUT_NAME game
+	C_VISIBILITY_PRESET hidden
+	CXX_VISIBILITY_PRESET hidden
+	VISIBILITY_INLINES_HIDDEN ON
+)
 target_include_directories(bof3_game PRIVATE "${_games_root}")
 target_link_libraries(bof3_game PRIVATE bof3::render sdk::api engine::warnings)
 if(UNIX AND NOT APPLE)
 	target_compile_options(bof3_game PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
+	target_link_options(bof3_game PRIVATE -Wl,--exclude-libs,ALL)
 endif()
 
 if(BUILD_TESTING AND TARGET engine::test_main)
@@ -91,7 +116,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 		tests/ui_test.cpp
 		tests/scenes_test.cpp
 	)
-	target_link_libraries(bof3_render_tests PRIVATE bof3::render bof3::importer engine::platform engine::test_main engine::warnings)
+	target_link_libraries(bof3_render_tests PRIVATE bof3::render bof3::importer engine::platform engine::platform_os engine::test_main engine::warnings)
 	add_test(NAME bof3_render_tests COMMAND bof3_render_tests)
 	set_tests_properties(bof3_render_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 

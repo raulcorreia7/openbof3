@@ -2,16 +2,12 @@
 
 #include <engine/core/scalars.hpp>
 
-#include <array>
 #include <bit>
 #include <concepts>
-#include <cstddef>
-#include <cstdint>
 #include <cstring>
 #include <optional>
 #include <span>
 #include <type_traits>
-#include <vector>
 
 namespace core {
 
@@ -103,7 +99,13 @@ template <std::unsigned_integral T, byte_like B, core::usize E>
     return true;
 }
 
-template <std::unsigned_integral T, byte_like B> void AppendLe(std::vector<B>& out, T value) {
+template <std::unsigned_integral T, class Buf>
+    requires byte_like<typename Buf::value_type> && requires(Buf& b, core::usize n) {
+        { b.size() } -> std::convertible_to<core::usize>;
+        b.resize(n);
+        { b.data() } -> std::convertible_to<typename Buf::value_type*>;
+    }
+void AppendLe(Buf& out, T value) {
     const core::usize offset = out.size();
     out.resize(offset + sizeof(T));
     StoreLe(out.data() + offset, value);

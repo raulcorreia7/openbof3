@@ -4,9 +4,11 @@ function(_modding_stage_header src dst_rel)
 	configure_file("${CMAKE_CURRENT_SOURCE_DIR}/${src}" "${_staged_inc}/${dst_rel}" COPYONLY)
 endfunction()
 
+set(_engine_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+
 engine_library(engine_modding
 	ALIAS engine::modding
-	HEADER_BASE "${CMAKE_CURRENT_SOURCE_DIR}/.."
+	HEADER_BASE "${_engine_root}"
 	SOURCES
 		data_loader.cpp
 		message_table.cpp
@@ -14,6 +16,7 @@ engine_library(engine_modding
 		provider_mount.cpp
 		semantic_vfs.cpp
 	HEADERS
+		conflicts.hpp
 		data_loader.hpp
 		message_table.hpp
 		modding.hpp
@@ -21,11 +24,11 @@ engine_library(engine_modding
 		provider_mount.hpp
 		semantic_vfs.hpp
 	PUBLIC_LIBS
-		engine::sim
 		engine::core
-		engine::io
-		engine::primitives
 		engine::game_abi
+		engine::pack
+	PRIVATE_LIBS
+		engine::platform_os
 		ankerl::unordered_dense
 )
 
@@ -50,11 +53,6 @@ endif()
 if(BUILD_TESTING)
 	engine_test(engine_modding_tests
 		SOURCES tests/modding_core_test.cpp
-		LIBS engine::modding
-	)
-
-	engine_test(sdk_pack_tests
-		SOURCES tests/pack_test.cpp
-		LIBS engine::pack engine::core engine::platform
+		LIBS engine::modding engine::platform
 	)
 endif()

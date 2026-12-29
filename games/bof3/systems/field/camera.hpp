@@ -2,7 +2,8 @@
 
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/core/precision.hpp>
-#include <engine/core/math.hpp>
+#include <engine/core/math/scalar.hpp>
+#include <engine/core/math/vector.hpp>
 
 #include <numbers>
 #include <sdk/contract.hpp>

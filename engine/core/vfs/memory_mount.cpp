@@ -1,5 +1,7 @@
 #include <engine/core/checked.hpp>
+#include <engine/core/vfs/mount.hpp>
 #include <engine/core/vfs/name_table.hpp>
+#include <engine/core/vfs/source.hpp>
 
 #include <utility>
 

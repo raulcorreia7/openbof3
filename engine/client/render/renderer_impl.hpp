@@ -1,6 +1,6 @@
 #pragma once
 
-#include <engine/client/hd2d_post.hpp>
+#include <engine/client/render/hd2d_post.hpp>
 #include <engine/client/render/visual_fx.hpp>
 #include <engine/rhi/shader_compiler.hpp>
 
@@ -147,6 +147,8 @@ struct Renderer::Impl {
     void InvalidateSceneColorCache() noexcept { scene_color_cache_valid = false; }
     void RetireHdrTargets() noexcept;
     void RetireOffscreenTargets() noexcept;
+    bool RebuildPipelines(internal::TextureFormat next_format, internal::StrView next_shader_dir,
+                          internal::cstr fail_msg);
     bool RebuildSwapchainFormatResources(internal::TextureFormat next_format);
     bool EnsureSceneColor(internal::UVec2 extent);
     bool EnsureDepth(internal::UVec2 extent);

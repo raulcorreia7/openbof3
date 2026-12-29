@@ -4,8 +4,6 @@
 #include <engine/core/scalars.hpp>
 
 #include <concepts>
-#include <cstddef>
-#include <cstdint>
 #include <span>
 #include <string_view>
 
@@ -83,26 +81,29 @@ inline constexpr core::usize kCrc32Slice5 = 5u;
 inline constexpr core::usize kCrc32Slice6 = 6u;
 inline constexpr core::usize kCrc32Slice7 = 7u;
 
-[[nodiscard]] consteval std::array<std::array<core::u32, kCrc32TableSize>, kCrc32SliceCount>
-BuildCrc32Tables() noexcept {
-    std::array<std::array<core::u32, kCrc32TableSize>, kCrc32SliceCount> tables{};
+struct Crc32Tables {
+    core::u32 data[kCrc32SliceCount][kCrc32TableSize]{};
+};
+
+[[nodiscard]] consteval Crc32Tables BuildCrc32Tables() noexcept {
+    Crc32Tables tables{};
     for (core::usize i = 0u; i < kCrc32TableSize; ++i) {
         auto c = static_cast<core::u32>(i);
         for (unsigned bit = 0u; bit < static_cast<unsigned>(kBitsPerByte); ++bit) {
             c = (c & 1u) != 0u ? ((c >> 1u) ^ kCrc32ReflectedPoly) : (c >> 1u);
         }
-        tables[0][i] = c;
+        tables.data[0][i] = c;
     }
     for (core::usize s = 1u; s < kCrc32SliceCount; ++s) {
         for (core::usize i = 0u; i < kCrc32TableSize; ++i) {
-            const core::u32 prev = tables[s - 1u][i];
-            tables[s][i] = (prev >> kCrc32ShiftByte1) ^ tables[0][prev & kCrc32ByteMask];
+            const core::u32 prev = tables.data[s - 1u][i];
+            tables.data[s][i] = (prev >> kCrc32ShiftByte1) ^ tables.data[0][prev & kCrc32ByteMask];
         }
     }
     return tables;
 }
 
-inline constexpr std::array<std::array<core::u32, kCrc32TableSize>, kCrc32SliceCount> kCrc32Tables = BuildCrc32Tables();
+inline constexpr Crc32Tables kCrc32Tables = BuildCrc32Tables();
 
 } // namespace core::internal
 
@@ -111,7 +112,7 @@ namespace core {
 // IEEE 802.3 CRC-32 (ZIP / PNG standard, slicing-by-8, zero external zlib dependency).
 template <byte_like B, core::usize E>
 [[nodiscard]] constexpr core::u32 Crc32Update(core::u32 previous_crc, std::span<B, E> bytes) noexcept {
-    const auto& t = internal::kCrc32Tables;
+    const auto& t = internal::kCrc32Tables.data;
     core::u32 crc = ~previous_crc;
     const B* data = bytes.data();
     core::usize remaining = bytes.size();

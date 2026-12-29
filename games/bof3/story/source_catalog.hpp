@@ -119,7 +119,7 @@ inline constexpr std::array<SourceRef, 92> kSourceCatalog{{
 
     // --- Boss Encounters (BOSS001..BOSS055, all 35 boss encounter modules) ---
     {"boss.gary_mogu", "BOSS001", "emi/boss/boss001/13", "boss.gary_mogu.battle_event / gary_collapse / mogu_collapse",
-     "games/bof3/story/encounters/bosses_handlers.cpp", 1u},
+     "games/bof3/story/encounters/boss_handlers.cpp", 1u},
     {"boss.nue", "BOSS002", "emi/boss/boss002/00", "Boss002_NueEncounter",
      "games/bof3/story/encounters/bosses_data.cpp", 2u},
     {"boss.mine_crew", "BOSS004", "emi/boss/boss004/00", "Boss004_MineCrew",
@@ -217,7 +217,7 @@ inline constexpr std::array<SourceRef, 92> kSourceCatalog{{
     {"bmagic.registry", "BMAGIC", "emi/bmagic/magic001..155", "BMagic_StepTick / BMagic_WhelpBreath",
      "games/bof3/story/encounters/spells_data.cpp", 0u},
     {"bmagic.childhood", "BMAGIC", "emi/bmagic/magic001..021", "ChildhoodSpells / magic020_WhelpBreath",
-     "games/bof3/story/encounters/spells_effects.cpp", 20u},
+     "games/bof3/story/encounters/spell_runner.cpp", 20u},
     {"plchar.programs", "PLCHAR", "emi/plchar/00", "plchar.programs / party_load",
      "games/bof3/story/encounters/characters.cpp", 0u},
     {"batl.overlays", "BATL", "emi/battle/batl_ini..batl_end", "BatlIni / BatlSub / BatlEnd",

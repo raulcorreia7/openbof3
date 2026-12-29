@@ -12,6 +12,7 @@
 #include <engine/core/strings.hpp>
 
 #include <array>
+#include <bit>
 #include <utility>
 #include <vector>
 
@@ -52,14 +53,47 @@ public:
     static constexpr usize kStateBytes = 32;
     using SerializedState = std::array<byte, kStateBytes>;
 
-    explicit Xoshiro256PlusPlus(u64 seed = 0) noexcept;
-    explicit Xoshiro256PlusPlus(State state) noexcept;
+    constexpr Xoshiro256PlusPlus() noexcept : Xoshiro256PlusPlus(u64{0}) {}
 
-    [[nodiscard]] u64 NextU64() noexcept;
-    [[nodiscard]] u32 NextU32() noexcept;
-    [[nodiscard]] f64 NextF64() noexcept;
-    [[nodiscard]] f32 NextF32() noexcept;
-    [[nodiscard]] u64 Range(u64 min_inclusive, u64 max_inclusive) noexcept;
+    constexpr explicit Xoshiro256PlusPlus(u64 seed) noexcept {
+        SplitMix64 sm{seed};
+        for (u64& lane : m_s) lane = sm.NextU64();
+        if ((m_s[0] | m_s[1] | m_s[2] | m_s[3]) == 0u) m_s[0] = detail::kSplitMixIncrement;
+    }
+
+    constexpr explicit Xoshiro256PlusPlus(State state) noexcept : m_s(state) {
+        if ((m_s[0] | m_s[1] | m_s[2] | m_s[3]) == 0u) m_s[0] = detail::kSplitMixIncrement;
+    }
+
+    [[nodiscard]] constexpr u64 NextU64() noexcept {
+        const u64 result = std::rotl(m_s[0] + m_s[3], 23) + m_s[0];
+        const u64 t = m_s[1] << 17u;
+        m_s[2] ^= m_s[0];
+        m_s[3] ^= m_s[1];
+        m_s[1] ^= m_s[2];
+        m_s[0] ^= m_s[3];
+        m_s[2] ^= t;
+        m_s[3] = std::rotl(m_s[3], 45);
+        return result;
+    }
+
+    [[nodiscard]] constexpr u32 NextU32() noexcept { return static_cast<u32>(NextU64() >> 32u); }
+    [[nodiscard]] constexpr f64 NextF64() noexcept {
+        return static_cast<f64>(NextU64() >> 11u) * (1.0 / 9007199254740992.0);
+    }
+    [[nodiscard]] constexpr f32 NextF32() noexcept { return static_cast<f32>(NextU64() >> 40u) * (1.0f / 16777216.0f); }
+
+    [[nodiscard]] constexpr u64 Range(u64 min_inclusive, u64 max_inclusive) noexcept {
+        if (min_inclusive >= max_inclusive) return min_inclusive;
+        const u64 span = max_inclusive - min_inclusive;
+        if (span == ~u64{0}) return NextU64();
+        const u64 bound = span + 1u;
+        const u64 threshold = (u64{0} - bound) % bound;
+        for (;;) {
+            const u64 r = NextU64();
+            if (r >= threshold) return min_inclusive + (r % bound);
+        }
+    }
 
     // O(1) jump: advances state by 2^128 steps for non-overlapping parallel substreams.
     void Jump() noexcept;
@@ -71,8 +105,11 @@ public:
     [[nodiscard]] Xoshiro256PlusPlus SplitStream(u64 domain_id) const noexcept;
     [[nodiscard]] Xoshiro256PlusPlus SplitStream(StrID domain_id) const noexcept;
 
-    [[nodiscard]] State GetState() const noexcept { return m_s; }
-    void SetState(State state) noexcept;
+    [[nodiscard]] constexpr State GetState() const noexcept { return m_s; }
+    constexpr void SetState(State state) noexcept {
+        m_s = state;
+        if ((m_s[0] | m_s[1] | m_s[2] | m_s[3]) == 0u) m_s[0] = detail::kSplitMixIncrement;
+    }
 
     // Canonical little-endian 256-bit (32-byte) state serialization for snapshots & replays.
     [[nodiscard]] SerializedState SerializeState() const noexcept;
@@ -104,12 +141,12 @@ public:
     void Reseed(u64 master_seed);
     [[nodiscard]] u64 MasterSeed() const noexcept { return m_master_seed; }
 
-    [[nodiscard]] Xoshiro256PlusPlus& Battle() { return Stream(kStreamBattle); }
-    [[nodiscard]] Xoshiro256PlusPlus& Encounter() { return Stream(kStreamEncounter); }
-    [[nodiscard]] Xoshiro256PlusPlus& Drops() { return Stream(kStreamDrops); }
-    [[nodiscard]] Xoshiro256PlusPlus& Ai() { return Stream(kStreamAi); }
-    [[nodiscard]] Xoshiro256PlusPlus& Minigame() { return Stream(kStreamMinigame); }
-    [[nodiscard]] Xoshiro256PlusPlus& FxCosmetic() { return Stream(kStreamFxCosmetic); }
+    [[nodiscard]] Xoshiro256PlusPlus& Battle() noexcept { return m_builtin[0]; }
+    [[nodiscard]] Xoshiro256PlusPlus& Encounter() noexcept { return m_builtin[1]; }
+    [[nodiscard]] Xoshiro256PlusPlus& Drops() noexcept { return m_builtin[2]; }
+    [[nodiscard]] Xoshiro256PlusPlus& Ai() noexcept { return m_builtin[3]; }
+    [[nodiscard]] Xoshiro256PlusPlus& Minigame() noexcept { return m_builtin[4]; }
+    [[nodiscard]] Xoshiro256PlusPlus& FxCosmetic() noexcept { return m_builtin[5]; }
 
     using StreamEntry = std::pair<StrID, Xoshiro256PlusPlus::SerializedState>;
 
@@ -122,8 +159,10 @@ public:
     [[nodiscard]] bool DeserializeStreams(u64 master_seed, Span<const StreamEntry> entries);
 
 private:
+    static constexpr usize kBuiltinStreamCount = 6u;
     struct Impl;
     u64 m_master_seed = 0;
+    std::array<Xoshiro256PlusPlus, kBuiltinStreamCount> m_builtin{};
     HeapBox<Impl> m_impl;
 };
 

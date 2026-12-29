@@ -1,5 +1,7 @@
+#include <engine/core/jobs/jobs.hpp>
 #include <engine/core/raii/scope_exit.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
+#include <engine/core/vfs/source.hpp>
 
 #include <algorithm>
 #include <cctype>

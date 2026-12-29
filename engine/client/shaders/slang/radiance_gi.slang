@@ -2,12 +2,6 @@
 // Requires LightUbo/LightCompositeModUbo, scene/mask/radiance/gather/texDepth,
 // color_space, light_surface.slang, and depth_normals.slang.
 
-float3 lightAtSingle(float2 p, float2 radMax, float2 invRadSize)
-{
-    float2 c0 = clamp(p / params.x, float2(0.5, 0.5), radMax) * invRadSize;
-    return radiance.SampleLevel(c0, 0.0).rgb;
-}
-
 float3 lightAt(float2 p, float2 radMax, float2 invRadSize, float3 centerLight)
 {
     float2 center = p / params.x;

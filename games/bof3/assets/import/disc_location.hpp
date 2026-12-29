@@ -39,8 +39,6 @@ struct Image {
     std::filesystem::path path;
     std::shared_ptr<const io::ByteSource> source;
     SectorLayout layout;
-    u32 root_lba;
-    u32 root_size;
 };
 
 enum class Tree : u8 { None, Complete, Partial, BinOnly };

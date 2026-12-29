@@ -8,7 +8,6 @@
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
-#include <algorithm>
 #include <vector>
 
 namespace core::rules {
@@ -131,7 +130,11 @@ public:
             }
         }
         if (bounds.enabled) {
-            result = std::clamp(result, bounds.min_value, bounds.max_value);
+            if (result < bounds.min_value) {
+                result = bounds.min_value;
+            } else if (result > bounds.max_value) {
+                result = bounds.max_value;
+            }
         }
         return result;
     }

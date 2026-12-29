@@ -1,4 +1,5 @@
 #include <engine/core/raii/scope_exit.hpp>
+#include <engine/core/vfs/source.hpp>
 #include <engine/modding/provider_mount.hpp>
 
 #include <algorithm>

@@ -79,15 +79,16 @@ public:
     [[nodiscard]] u32 BindBufferBindless(BufferHandle h);
     [[nodiscard]] usize BindlessSlotCount() const noexcept;
 
-    // Window swapchain seam (opaque SDL_Window* passed as void* so rhi.hpp stays SDL-free)
-    [[nodiscard]] bool ClaimWindow(void* sdl_window);
-    void ReleaseWindow(void* sdl_window);
-    [[nodiscard]] bool SupportsSwapchainComposition(void* sdl_window, SwapchainComposition composition) const noexcept;
-    [[nodiscard]] bool ConfigureSwapchain(void* sdl_window, SwapchainComposition preferred,
+    // Window swapchain seam (strongly typed opaque native window handle so rhi.hpp stays backend-free)
+    [[nodiscard]] bool ClaimWindow(WindowHandle window);
+    void ReleaseWindow(WindowHandle window);
+    [[nodiscard]] bool SupportsSwapchainComposition(WindowHandle window,
+                                                    SwapchainComposition composition) const noexcept;
+    [[nodiscard]] bool ConfigureSwapchain(WindowHandle window, SwapchainComposition preferred,
                                           PresentMode present = PresentMode::VSync);
-    [[nodiscard]] SwapchainComposition GetSwapchainComposition(void* sdl_window) const noexcept;
-    [[nodiscard]] TextureFormat SwapchainFormat(void* sdl_window) const noexcept;
-    [[nodiscard]] bool AcquireSwapchainTexture(CommandListHandle cmd, void* sdl_window, TextureHandle& out_tex,
+    [[nodiscard]] SwapchainComposition GetSwapchainComposition(WindowHandle window) const noexcept;
+    [[nodiscard]] TextureFormat SwapchainFormat(WindowHandle window) const noexcept;
+    [[nodiscard]] bool AcquireSwapchainTexture(CommandListHandle cmd, WindowHandle window, TextureHandle& out_tex,
                                                u32& out_w, u32& out_h);
 
     // Command list recording & submission

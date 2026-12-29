@@ -52,11 +52,6 @@ inline constexpr std::array<EnemyTierExponents, 5> kEnemyTierExponents = {{
      .ability = 0.50}, // SuperBoss
 }};
 
-[[nodiscard]] constexpr EnemyTierExponents GetEnemyTierExponents(EnemyEncounterTier tier) noexcept {
-    const auto idx = static_cast<core::usize>(tier);
-    return idx < kEnemyTierExponents.size() ? kEnemyTierExponents[idx] : kEnemyTierExponents[0];
-}
-
 [[nodiscard]] constexpr EnemyEncounterTier EffectiveEnemyTierForScaling(EnemyEncounterTier tier, bool is_boss_fallback,
                                                                         int boss_scaling_mode,
                                                                         bool& skip_level) noexcept {
@@ -375,11 +370,6 @@ inline constexpr std::array<DirectorModeTuning, 4> kDirectorModeTuning = {{
      .rest_relax_steps = 1},
 }};
 
-[[nodiscard]] constexpr DirectorModeTuning GetDirectorModeTuning(int mode) noexcept {
-    const auto idx = static_cast<core::usize>(std::clamp(mode, kDirectorOff, kMaxDirectorMode));
-    return kDirectorModeTuning[idx];
-}
-
 // Unified value-type scaling configuration for dynamic, data-driven player/modder tuning.
 struct DragonTierTuning {
     int max_tier = kWorldTierMax;
@@ -591,10 +581,6 @@ struct ScalingConfig {
         }
         const int div = std::max(1, dragon_tier.enemy_crit_divisor);
         return static_cast<core::i32>(std::min(world_tier / div, dragon_tier.enemy_crit_cap));
-    }
-
-    [[nodiscard]] constexpr core::i64 SpellCritDamagePct(bool is_party, ScaleCurve curve) const noexcept {
-        return is_party ? Curve(curve).spell_crit_dmg_pct : combat.enemy_spell_crit_dmg_pct;
     }
 };
 

@@ -1,7 +1,12 @@
+#include <bof3/assets/schema/content.hpp>
+#include <bof3/render/ui/retail_ui_presenter.hpp>
 #include <bof3/render/ui/widgets_render.hpp>
 #include <bof3/systems/battle/combat_resolver.hpp>
 #include <bof3/systems/core/types.hpp>
+#include <bof3/systems/field/camp_menu.hpp>
+#include <bof3/systems/party/inventory.hpp>
 #include <bof3/systems/party/masters.hpp>
+#include <bof3/systems/party/party.hpp>
 #include <bof3/systems/party/progression.hpp>
 #include <bof3/systems/party/stats.hpp>
 

@@ -8,6 +8,8 @@ files:
   - "games/**"
 ignores:
   - "**/tests/**"
+  - "engine/platform/posix/process.cpp"
+  - "engine/platform/win32/process.cpp"
 rule:
   kind: call_expression
   has:

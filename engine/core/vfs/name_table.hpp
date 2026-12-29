@@ -1,7 +1,9 @@
 #pragma once
 
 #include <engine/core/strings.hpp>
-#include <engine/core/vfs/vfs.hpp>
+#include <engine/core/vfs/alias.hpp>
+#include <engine/core/vfs/entry.hpp>
+#include <engine/core/vfs/error.hpp>
 
 #include <vector>
 

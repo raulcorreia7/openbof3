@@ -1,44 +1,12 @@
 // [bof3:spu-reverb] PS1 SPU 22.05 kHz hardware reverb with dedicated growable i16 delay buffer.
 #include <bof3/extras/studio_hd_reverb.hpp>
 #include <bof3/render/audio/spu_synth.hpp>
-#include <engine/core/hardware_caps.hpp>
 #include <engine/core/memory/arena.hpp>
 
 #include <algorithm>
 #include <array>
-#include <bit>
-#include <cmath>
-#include <cstring>
 #include <memory>
 #include <new>
-
-#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
-  #include <immintrin.h>
-  #define BOF3_REV_SIMD_X86_ATTR 1
-#else
-  #define BOF3_REV_SIMD_X86_ATTR 0
-#endif
-
-#if defined(_MSC_VER) && (defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2))
-  #include <immintrin.h>
-  #define BOF3_REV_SIMD_MSVC 1
-#else
-  #define BOF3_REV_SIMD_MSVC 0
-#endif
-
-#if defined(__ARM_NEON) || defined(__aarch64__) || defined(_M_ARM64)
-  #include <arm_neon.h>
-  #define BOF3_REV_SIMD_NEON 1
-#else
-  #define BOF3_REV_SIMD_NEON 0
-#endif
-
-#if defined(__wasm_simd128__)
-  #include <wasm_simd128.h>
-  #define BOF3_REV_SIMD_WASM 1
-#else
-  #define BOF3_REV_SIMD_WASM 0
-#endif
 
 namespace bof3::audio {
 
@@ -59,10 +27,6 @@ constexpr u32 kIirComplementBase = 0x8000u;
 constexpr u32 kIirEvenMask = 0xFFFEu;
 constexpr usize kCombCount = 4u;
 constexpr usize kCombLastIdx = 3u;
-
-alignas(64) constexpr std::array<i16, kReverbFirTapCount> kRevChunkFirTaps = {
-    -2, 4, -20, 70, -206, 532, -1232, 2664, -5920, 20492, 20492, -5920, 2664, -1232, 532, -206, 70, -20, 4, -2,
-};
 
 // Reverb register indices relative to dAPF1 (0x1C0).
 constexpr usize kRevDApf1 = 0u;
@@ -270,6 +234,50 @@ void AdvanceCursor(u32& cursor, u32 base, u32 pairs) noexcept {
     cursor = base + ((next >= span) ? (next - span) : next);
 }
 
+struct ReverbChunkContext {
+    std::array<std::array<i16, kReverbInputRingSize>, 2>* in_half_l = nullptr;
+    std::array<std::array<i16, kReverbInputRingSize>, 2>* in_half_r = nullptr;
+    std::array<std::array<i16, kReverbOutputRingSize * 2u>, 2>* out_ring = nullptr;
+    std::array<u32, 2>* out_ticks = nullptr;
+    ReverbCoeffs coeffs{};
+    const std::array<ReverbTapPtrs, 2>* ptrs = nullptr;
+    const i16* in_l = nullptr;
+    const i16* in_r = nullptr;
+    i32* out_l = nullptr;
+    i32* out_r = nullptr;
+    u32 safe_pairs = 0u;
+    u32 ticks = 0u;
+    bool write_enabled = false;
+};
+
+template <i32 (*FirFn)(const i16*) noexcept> u32 RunReverbChunkLoop(ReverbChunkContext& c) noexcept {
+    u32 n = c.ticks;
+    for (u32 p = 0u; p < c.safe_pairs; ++p) {
+        const usize i0 = static_cast<usize>(p) * 2u;
+        const usize i1 = i0 + 1u;
+        const u32 h0 = (n >> 1u) & kReverbHalfMask;
+
+        WriteInputHalfMirror(*c.in_half_l, 0u, h0, c.in_l[i0]);
+        WriteInputHalfMirror(*c.in_half_r, 0u, h0, c.in_r[i0]);
+        const i32 ds0 = DownsampleFromHalf<FirFn>(*c.in_half_l, n - kReverbDownDelay);
+        const i16 rev0 = StepNetworkPtrs((*c.ptrs)[0], c.coeffs, 0u, ds0, p, c.write_enabled);
+        WriteOutputRingMirror((*c.out_ring)[0].data(), ((*c.out_ticks)[0]++) & kReverbOutMask, rev0);
+        c.out_l[i0] = UpsampleFromRing<FirFn>((*c.out_ring)[0].data(), (*c.out_ticks)[0], false);
+        c.out_r[i0] = UpsampleFromRing<FirFn>((*c.out_ring)[1].data(), (*c.out_ticks)[1], true);
+        ++n;
+
+        WriteInputHalfMirror(*c.in_half_l, 1u, h0, c.in_l[i1]);
+        WriteInputHalfMirror(*c.in_half_r, 1u, h0, c.in_r[i1]);
+        const i32 ds1 = DownsampleFromHalf<FirFn>(*c.in_half_r, n - kReverbDownDelay);
+        const i16 rev1 = StepNetworkPtrs((*c.ptrs)[1], c.coeffs, 1u, ds1, p, c.write_enabled);
+        WriteOutputRingMirror((*c.out_ring)[1].data(), ((*c.out_ticks)[1]++) & kReverbOutMask, rev1);
+        c.out_l[i1] = UpsampleFromRing<FirFn>((*c.out_ring)[0].data(), (*c.out_ticks)[0], true);
+        c.out_r[i1] = UpsampleFromRing<FirFn>((*c.out_ring)[1].data(), (*c.out_ticks)[1], false);
+        ++n;
+    }
+    return n;
+}
+
 } // namespace
 
 void SPUSynth::StudioHdDeleter::operator()(extras::StudioHdReverb* ptr) const noexcept {
@@ -413,238 +421,6 @@ void SPUSynth::ProcessHardwareReverbBlockReference(const i16* in_l, const i16* i
     ProcessHardwareReverbBlockReferenceDrained(in_l, in_r, out_l, out_r, frames);
 }
 
-namespace {
-
-struct ReverbChunkContext {
-    std::array<std::array<i16, kReverbInputRingSize>, 2>* in_half_l = nullptr;
-    std::array<std::array<i16, kReverbInputRingSize>, 2>* in_half_r = nullptr;
-    std::array<std::array<i16, kReverbOutputRingSize * 2u>, 2>* out_ring = nullptr;
-    std::array<u32, 2>* out_ticks = nullptr;
-    ReverbCoeffs coeffs{};
-    const std::array<ReverbTapPtrs, 2>* ptrs = nullptr;
-    const i16* in_l = nullptr;
-    const i16* in_r = nullptr;
-    i32* out_l = nullptr;
-    i32* out_r = nullptr;
-    u32 safe_pairs = 0u;
-    u32 ticks = 0u;
-    bool write_enabled = false;
-};
-
-template <i32 (*FirFn)(const i16*) noexcept>
-__attribute__((always_inline)) inline u32 RunReverbChunkLoop(ReverbChunkContext& c) noexcept {
-    u32 n = c.ticks;
-    for (u32 p = 0u; p < c.safe_pairs; ++p) {
-        const usize i0 = static_cast<usize>(p) * 2u;
-        const usize i1 = i0 + 1u;
-        const u32 h0 = (n >> 1u) & kReverbHalfMask;
-
-        WriteInputHalfMirror(*c.in_half_l, 0u, h0, c.in_l[i0]);
-        WriteInputHalfMirror(*c.in_half_r, 0u, h0, c.in_r[i0]);
-        const u32 c0 = n - kReverbDownDelay;
-        const i32 ds0 = Clamp16(static_cast<i32>(
-            ((static_cast<i64>((*c.in_half_l)[c0 & 1u][(c0 >> 1u) & kReverbHalfMask]) << kFractionBits) +
-             static_cast<i64>(
-                 FirFn(&(*c.in_half_l)[(c0 & 1u) ^ 1u][((c0 - (kReverbFirTapCount - 1u)) >> 1u) & kReverbHalfMask]))) >>
-            (kFractionBits + 1u)));
-        const i16 rev0 = StepNetworkPtrs((*c.ptrs)[0], c.coeffs, 0u, ds0, p, c.write_enabled);
-        WriteOutputRingMirror((*c.out_ring)[0].data(), ((*c.out_ticks)[0]++) & kReverbOutMask, rev0);
-        c.out_l[i0] =
-            Clamp16(FirFn((*c.out_ring)[0].data() + (((*c.out_ticks)[0] - kReverbFirTapCount) & kReverbOutMask)) >>
-                    kFractionBits);
-        c.out_r[i0] = (*c.out_ring)[1][((*c.out_ticks)[1] - kReverbUpDelay) & kReverbOutMask];
-        ++n;
-
-        WriteInputHalfMirror(*c.in_half_l, 1u, h0, c.in_l[i1]);
-        WriteInputHalfMirror(*c.in_half_r, 1u, h0, c.in_r[i1]);
-        const u32 c1 = n - kReverbDownDelay;
-        const i32 ds1 = Clamp16(static_cast<i32>(
-            ((static_cast<i64>((*c.in_half_r)[c1 & 1u][(c1 >> 1u) & kReverbHalfMask]) << kFractionBits) +
-             static_cast<i64>(
-                 FirFn(&(*c.in_half_r)[(c1 & 1u) ^ 1u][((c1 - (kReverbFirTapCount - 1u)) >> 1u) & kReverbHalfMask]))) >>
-            (kFractionBits + 1u)));
-        const i16 rev1 = StepNetworkPtrs((*c.ptrs)[1], c.coeffs, 1u, ds1, p, c.write_enabled);
-        WriteOutputRingMirror((*c.out_ring)[1].data(), ((*c.out_ticks)[1]++) & kReverbOutMask, rev1);
-        c.out_l[i1] = (*c.out_ring)[0][((*c.out_ticks)[0] - kReverbUpDelay) & kReverbOutMask];
-        c.out_r[i1] =
-            Clamp16(FirFn((*c.out_ring)[1].data() + (((*c.out_ticks)[1] - kReverbFirTapCount) & kReverbOutMask)) >>
-                    kFractionBits);
-        ++n;
-    }
-    return n;
-}
-
-u32 ReverbChunkScalar(ReverbChunkContext& c) noexcept {
-    return RunReverbChunkLoop<&ReverbFirDot20Scalar>(c);
-}
-
-#if BOF3_REV_SIMD_X86_ATTR || BOF3_REV_SIMD_MSVC
-  #if BOF3_REV_SIMD_X86_ATTR
-__attribute__((target("sse2"), always_inline)) inline
-  #endif
-    i32 FirDot20InlineSse2(const i16* s) noexcept {
-    const __m128i t0 = _mm_load_si128(reinterpret_cast<const __m128i*>(kRevChunkFirTaps.data()));
-    const __m128i t1 = _mm_load_si128(reinterpret_cast<const __m128i*>(kRevChunkFirTaps.data() + 8u));
-    const __m128i t2 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(kRevChunkFirTaps.data() + 16u));
-    const __m128i s0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(s));
-    const __m128i s1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(s + 8u));
-    const __m128i s2 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(s + 16u));
-    __m128i acc = _mm_add_epi32(_mm_madd_epi16(s0, t0), _mm_madd_epi16(s1, t1));
-    acc = _mm_add_epi32(acc, _mm_madd_epi16(s2, t2));
-    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, _MM_SHUFFLE(1, 0, 3, 2)));
-    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, _MM_SHUFFLE(2, 3, 0, 1)));
-    return _mm_cvtsi128_si32(acc);
-}
-
-  #if BOF3_REV_SIMD_X86_ATTR
-__attribute__((target("sse2")))
-  #endif
-u32 ReverbChunkSse2(ReverbChunkContext& c) noexcept {
-    u32 n = c.ticks;
-    for (u32 p = 0u; p < c.safe_pairs; ++p) {
-        const usize i0 = static_cast<usize>(p) * 2u;
-        const usize i1 = i0 + 1u;
-        const u32 h0 = (n >> 1u) & kReverbHalfMask;
-        WriteInputHalfMirror(*c.in_half_l, 0u, h0, c.in_l[i0]);
-        WriteInputHalfMirror(*c.in_half_r, 0u, h0, c.in_r[i0]);
-        const u32 c0 = n - kReverbDownDelay;
-        const i32 ds0 = Clamp16(static_cast<i32>(
-            ((static_cast<i64>((*c.in_half_l)[c0 & 1u][(c0 >> 1u) & kReverbHalfMask]) << kFractionBits) +
-             static_cast<i64>(FirDot20InlineSse2(
-                 &(*c.in_half_l)[(c0 & 1u) ^ 1u][((c0 - (kReverbFirTapCount - 1u)) >> 1u) & kReverbHalfMask]))) >>
-            (kFractionBits + 1u)));
-        const i16 rev0 = StepNetworkPtrs((*c.ptrs)[0], c.coeffs, 0u, ds0, p, c.write_enabled);
-        WriteOutputRingMirror((*c.out_ring)[0].data(), ((*c.out_ticks)[0]++) & kReverbOutMask, rev0);
-        c.out_l[i0] = Clamp16(
-            FirDot20InlineSse2((*c.out_ring)[0].data() + (((*c.out_ticks)[0] - kReverbFirTapCount) & kReverbOutMask)) >>
-            kFractionBits);
-        c.out_r[i0] = (*c.out_ring)[1][((*c.out_ticks)[1] - kReverbUpDelay) & kReverbOutMask];
-        ++n;
-
-        WriteInputHalfMirror(*c.in_half_l, 1u, h0, c.in_l[i1]);
-        WriteInputHalfMirror(*c.in_half_r, 1u, h0, c.in_r[i1]);
-        const u32 c1 = n - kReverbDownDelay;
-        const i32 ds1 = Clamp16(static_cast<i32>(
-            ((static_cast<i64>((*c.in_half_r)[c1 & 1u][(c1 >> 1u) & kReverbHalfMask]) << kFractionBits) +
-             static_cast<i64>(FirDot20InlineSse2(
-                 &(*c.in_half_r)[(c1 & 1u) ^ 1u][((c1 - (kReverbFirTapCount - 1u)) >> 1u) & kReverbHalfMask]))) >>
-            (kFractionBits + 1u)));
-        const i16 rev1 = StepNetworkPtrs((*c.ptrs)[1], c.coeffs, 1u, ds1, p, c.write_enabled);
-        WriteOutputRingMirror((*c.out_ring)[1].data(), ((*c.out_ticks)[1]++) & kReverbOutMask, rev1);
-        c.out_l[i1] = (*c.out_ring)[0][((*c.out_ticks)[0] - kReverbUpDelay) & kReverbOutMask];
-        c.out_r[i1] = Clamp16(
-            FirDot20InlineSse2((*c.out_ring)[1].data() + (((*c.out_ticks)[1] - kReverbFirTapCount) & kReverbOutMask)) >>
-            kFractionBits);
-        ++n;
-    }
-    return n;
-}
-
-  #if BOF3_REV_SIMD_X86_ATTR
-__attribute__((target("avx2"), always_inline)) inline
-  #endif
-    i32 FirDot20InlineAvx2(const i16* s, __m256i t01, __m128i t2) noexcept {
-    const __m256i prod = _mm256_madd_epi16(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(s)), t01);
-    const __m128i s2 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(s + 16u));
-    __m128i acc = _mm_add_epi32(_mm_add_epi32(_mm256_castsi256_si128(prod), _mm256_extracti128_si256(prod, 1)),
-                                _mm_madd_epi16(s2, t2));
-    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, _MM_SHUFFLE(1, 0, 3, 2)));
-    acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, _MM_SHUFFLE(2, 3, 0, 1)));
-    return _mm_cvtsi128_si32(acc);
-}
-
-  #if BOF3_REV_SIMD_X86_ATTR
-__attribute__((target("avx2")))
-  #endif
-u32 ReverbChunkAvx2(ReverbChunkContext& c) noexcept {
-    const __m256i t01 = _mm256_load_si256(reinterpret_cast<const __m256i*>(kRevChunkFirTaps.data()));
-    const __m128i t2 = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(kRevChunkFirTaps.data() + 16u));
-    u32 n = c.ticks;
-    for (u32 p = 0u; p < c.safe_pairs; ++p) {
-        const usize i0 = static_cast<usize>(p) * 2u;
-        const usize i1 = i0 + 1u;
-        const u32 h0 = (n >> 1u) & kReverbHalfMask;
-        WriteInputHalfMirror(*c.in_half_l, 0u, h0, c.in_l[i0]);
-        WriteInputHalfMirror(*c.in_half_r, 0u, h0, c.in_r[i0]);
-        const u32 c0 = n - kReverbDownDelay;
-        const i32 ds0 = Clamp16(static_cast<i32>(
-            ((static_cast<i64>((*c.in_half_l)[c0 & 1u][(c0 >> 1u) & kReverbHalfMask]) << kFractionBits) +
-             static_cast<i64>(FirDot20InlineAvx2(
-                 &(*c.in_half_l)[(c0 & 1u) ^ 1u][((c0 - (kReverbFirTapCount - 1u)) >> 1u) & kReverbHalfMask], t01,
-                 t2))) >>
-            (kFractionBits + 1u)));
-        const i16 rev0 = StepNetworkPtrs((*c.ptrs)[0], c.coeffs, 0u, ds0, p, c.write_enabled);
-        WriteOutputRingMirror((*c.out_ring)[0].data(), ((*c.out_ticks)[0]++) & kReverbOutMask, rev0);
-        c.out_l[i0] = Clamp16(
-            FirDot20InlineAvx2((*c.out_ring)[0].data() + (((*c.out_ticks)[0] - kReverbFirTapCount) & kReverbOutMask),
-                               t01, t2) >>
-            kFractionBits);
-        c.out_r[i0] = (*c.out_ring)[1][((*c.out_ticks)[1] - kReverbUpDelay) & kReverbOutMask];
-        ++n;
-
-        WriteInputHalfMirror(*c.in_half_l, 1u, h0, c.in_l[i1]);
-        WriteInputHalfMirror(*c.in_half_r, 1u, h0, c.in_r[i1]);
-        const u32 c1 = n - kReverbDownDelay;
-        const i32 ds1 = Clamp16(static_cast<i32>(
-            ((static_cast<i64>((*c.in_half_r)[c1 & 1u][(c1 >> 1u) & kReverbHalfMask]) << kFractionBits) +
-             static_cast<i64>(FirDot20InlineAvx2(
-                 &(*c.in_half_r)[(c1 & 1u) ^ 1u][((c1 - (kReverbFirTapCount - 1u)) >> 1u) & kReverbHalfMask], t01,
-                 t2))) >>
-            (kFractionBits + 1u)));
-        const i16 rev1 = StepNetworkPtrs((*c.ptrs)[1], c.coeffs, 1u, ds1, p, c.write_enabled);
-        WriteOutputRingMirror((*c.out_ring)[1].data(), ((*c.out_ticks)[1]++) & kReverbOutMask, rev1);
-        c.out_l[i1] = (*c.out_ring)[0][((*c.out_ticks)[0] - kReverbUpDelay) & kReverbOutMask];
-        c.out_r[i1] = Clamp16(
-            FirDot20InlineAvx2((*c.out_ring)[1].data() + (((*c.out_ticks)[1] - kReverbFirTapCount) & kReverbOutMask),
-                               t01, t2) >>
-            kFractionBits);
-        ++n;
-    }
-    return n;
-}
-#endif
-
-#if BOF3_REV_SIMD_NEON
-inline i32 FirDot20InlineNeon(const i16* s) noexcept {
-    const int16x8_t t0 = vld1q_s16(kRevChunkFirTaps.data());
-    const int16x8_t t1 = vld1q_s16(kRevChunkFirTaps.data() + 8u);
-    const int16x4_t t2 = vld1_s16(kRevChunkFirTaps.data() + 16u);
-    const int16x8_t s0 = vld1q_s16(s);
-    const int16x8_t s1 = vld1q_s16(s + 8u);
-    const int16x4_t s2 = vld1_s16(s + 16u);
-    int32x4_t acc = vmull_s16(vget_low_s16(s0), vget_low_s16(t0));
-    acc = vmlal_s16(acc, vget_high_s16(s0), vget_high_s16(t0));
-    acc = vmlal_s16(acc, vget_low_s16(s1), vget_low_s16(t1));
-    acc = vmlal_s16(acc, vget_high_s16(s1), vget_high_s16(t1));
-    acc = vmlal_s16(acc, s2, t2);
-  #if defined(__aarch64__) || defined(_M_ARM64)
-    return vaddvq_s32(acc);
-  #else
-    const int32x2_t sum = vadd_s32(vget_low_s32(acc), vget_high_s32(acc));
-    return vget_lane_s32(vpadd_s32(sum, sum), 0);
-  #endif
-}
-
-u32 ReverbChunkNeon(ReverbChunkContext& c) noexcept {
-    return RunReverbChunkLoop<&FirDot20InlineNeon>(c);
-}
-#endif
-
-using ReverbChunkFn = u32 (*)(ReverbChunkContext&) noexcept;
-
-ReverbChunkFn SelectReverbChunkFn() noexcept {
-#if BOF3_REV_SIMD_X86_ATTR || BOF3_REV_SIMD_MSVC
-    const ::core::CpuCapabilities& caps = ::core::CpuFeatures();
-    if (caps.has_avx2) return &ReverbChunkAvx2;
-    if (caps.has_sse2) return &ReverbChunkSse2;
-#elif BOF3_REV_SIMD_NEON
-    return &ReverbChunkNeon;
-#endif
-    return &ReverbChunkScalar;
-}
-
-} // namespace
-
 u32 SPUSynth::ReverbProcessChunk(u32 pairs, const i16* in_l, const i16* in_r, i32* out_l, i32* out_r) noexcept {
     const u32 base = (static_cast<u32>(m_hw.reverb_work_addr) << kAddrShift) & kSpuRamMask;
     const u32 span = static_cast<u32>(kSpuRamBytes) - base;
@@ -672,8 +448,7 @@ u32 SPUSynth::ReverbProcessChunk(u32 pairs, const i16* in_l, const i16* in_r, i3
         .ticks = m_hw.ticks,
         .write_enabled = m_hw.reverb_master_enable,
     };
-    static const ReverbChunkFn k_fn = SelectReverbChunkFn();
-    m_hw.ticks = k_fn(ctx);
+    m_hw.ticks = RunReverbChunkLoop<&ReverbFirDot20Simd>(ctx);
     AdvanceCursor(m_hw.reverb_cursor, base, safe_pairs);
     return safe_pairs;
 }

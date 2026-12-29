@@ -30,51 +30,40 @@ namespace {
     return ep;
 }
 
-class PosixUdpSocket final : public IUdpSocket {
-public:
-    PosixUdpSocket(int fd, UdpAddress local) noexcept : m_fd(fd), m_local(local) {}
-    ~PosixUdpSocket() override { Close(); }
-
-    [[nodiscard]] UdpAddress LocalAddress() const noexcept override { return m_local; }
-    [[nodiscard]] bool IsOpen() const noexcept override { return m_fd >= 0; }
-
-    [[nodiscard]] core::Expected<core::usize, UdpError> SendTo(UdpAddress to, core::ByteSpan datagram) override {
-        if (m_fd < 0) return std::unexpected(UdpError::NotOpen);
-        const sockaddr_in dest = ToSockAddr(to);
-        const auto sent = ::sendto(m_fd, datagram.data(), datagram.size(), 0, reinterpret_cast<const sockaddr*>(&dest),
-                                   static_cast<socklen_t>(sizeof(dest)));
-        if (sent < 0) {
-            if (errno == EAGAIN || errno == EWOULDBLOCK) return std::unexpected(UdpError::WouldBlock);
-            return std::unexpected(UdpError::SendFailed);
-        }
-        return static_cast<core::usize>(sent);
-    }
-
-    [[nodiscard]] core::Opt<UdpReceived> PollReceive(core::MutByteSpan buffer) override {
-        if (m_fd < 0) return std::nullopt;
-        sockaddr_in from{};
-        auto from_len = static_cast<socklen_t>(sizeof(from));
-        const auto received =
-            ::recvfrom(m_fd, buffer.data(), buffer.size(), 0, reinterpret_cast<sockaddr*>(&from), &from_len);
-        if (received < 0) return std::nullopt;
-        return UdpReceived{.from = FromSockAddr(from), .bytes = static_cast<core::usize>(received)};
-    }
-
-    void Close() noexcept override {
-        if (m_fd >= 0) {
-            ::close(m_fd);
-            m_fd = -1;
-        }
-    }
-
-private:
-    int m_fd = -1;
-    UdpAddress m_local{};
-};
-
 } // namespace
 
-core::Expected<std::unique_ptr<IUdpSocket>, UdpError> OpenUdpSocket(UdpAddress bind_address) {
+core::Expected<core::usize, UdpError> UdpSocket::SendTo(UdpAddress to, core::ByteSpan datagram) const {
+    if (m_handle == kInvalidHandle) return std::unexpected(UdpError::NotOpen);
+    const int fd = static_cast<int>(m_handle);
+    const sockaddr_in dest = ToSockAddr(to);
+    const auto sent = ::sendto(fd, datagram.data(), datagram.size(), 0, reinterpret_cast<const sockaddr*>(&dest),
+                               static_cast<socklen_t>(sizeof(dest)));
+    if (sent < 0) {
+        if (errno == EAGAIN || errno == EWOULDBLOCK) return std::unexpected(UdpError::WouldBlock);
+        return std::unexpected(UdpError::SendFailed);
+    }
+    return static_cast<core::usize>(sent);
+}
+
+core::Opt<UdpReceived> UdpSocket::PollReceive(core::MutByteSpan buffer) const {
+    if (m_handle == kInvalidHandle) return std::nullopt;
+    const int fd = static_cast<int>(m_handle);
+    sockaddr_in from{};
+    auto from_len = static_cast<socklen_t>(sizeof(from));
+    const auto received =
+        ::recvfrom(fd, buffer.data(), buffer.size(), 0, reinterpret_cast<sockaddr*>(&from), &from_len);
+    if (received < 0) return std::nullopt;
+    return UdpReceived{.from = FromSockAddr(from), .bytes = static_cast<core::usize>(received)};
+}
+
+void UdpSocket::Close() noexcept {
+    if (m_handle != kInvalidHandle) {
+        ::close(static_cast<int>(m_handle));
+        m_handle = kInvalidHandle;
+    }
+}
+
+core::Expected<UdpSocket, UdpError> OpenUdpSocket(UdpAddress bind_address) {
     const int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
     if (fd < 0) return std::unexpected(UdpError::BindFailed);
 
@@ -97,7 +86,7 @@ core::Expected<std::unique_ptr<IUdpSocket>, UdpError> OpenUdpSocket(UdpAddress b
         return std::unexpected(UdpError::BindFailed);
     }
 
-    return std::make_unique<PosixUdpSocket>(fd, FromSockAddr(bound_addr));
+    return UdpSocket{static_cast<core::uptr>(fd), FromSockAddr(bound_addr)};
 }
 
 } // namespace platform::os

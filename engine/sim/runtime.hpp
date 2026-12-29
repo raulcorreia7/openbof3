@@ -6,20 +6,21 @@
 #include <engine/core/memory/context.hpp>
 #include <engine/core/memory/mod_bag.hpp>
 #include <engine/sim/event_bus.hpp>
-#include <engine/sim/events.hpp>
 #include <engine/sim/host_bridge.hpp>
-#include <engine/sim/mod_data.hpp>
 #include <engine/sim/mod_profile.hpp>
-#include <engine/sim/physics.hpp>
 #include <engine/sim/rule_pipeline.hpp>
 #include <engine/sim/scheduler.hpp>
 
+#include <memory>
+
 namespace sim {
+
+class PhysicsWorld;
 
 class SimRuntime {
 public:
-    SimRuntime() = default;
-    ~SimRuntime() = default;
+    SimRuntime();
+    ~SimRuntime();
 
     SimRuntime(const SimRuntime&) = delete;
     SimRuntime& operator=(const SimRuntime&) = delete;
@@ -53,8 +54,8 @@ public:
     [[nodiscard]] const HostBridge& Bridge() const noexcept { return m_bridge; }
 
     [[nodiscard]] PhysicsWorld& EnablePhysics();
-    [[nodiscard]] PhysicsWorld* Physics() noexcept { return m_physics ? &*m_physics : nullptr; }
-    [[nodiscard]] const PhysicsWorld* Physics() const noexcept { return m_physics ? &*m_physics : nullptr; }
+    [[nodiscard]] PhysicsWorld* Physics() noexcept { return m_physics.get(); }
+    [[nodiscard]] const PhysicsWorld* Physics() const noexcept { return m_physics.get(); }
 
     [[nodiscard]] core::memory::ModBag& HostData() noexcept { return m_host_data; }
     [[nodiscard]] const core::memory::ModBag& HostData() const noexcept { return m_host_data; }
@@ -72,7 +73,7 @@ private:
     PhaseScheduler m_scheduler{};
     ModSaveStore m_mod_saves{};
     HostBridge m_bridge{};
-    Opt<PhysicsWorld> m_physics{};
+    std::unique_ptr<PhysicsWorld> m_physics{};
     core::memory::ModBag m_host_data{};
 };
 

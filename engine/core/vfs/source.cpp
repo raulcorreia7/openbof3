@@ -55,12 +55,11 @@ core::Expected<usize, ReadError> SliceSource::ReadAt(u64 offset, core::MutByteSp
     return wanted;
 }
 
-CompositeSource::CompositeSource(std::vector<std::reference_wrapper<const ByteSource>> parts)
-    : m_parts(std::move(parts)) {
+CompositeSource::CompositeSource(std::vector<const ByteSource*> parts) : m_parts(std::move(parts)) {
     m_ends.reserve(m_parts.size());
     u64 end = 0;
-    for (const ByteSource& part : m_parts) {
-        const auto next = core::CheckedAdd(end, part.size());
+    for (const ByteSource* part : m_parts) {
+        const auto next = core::CheckedAdd(end, part ? part->size() : 0u);
         if (!next) throw std::overflow_error("composite source size overflows");
         end = *next;
         m_ends.push_back(end);
@@ -82,7 +81,7 @@ core::Expected<usize, ReadError> CompositeSource::ReadAt(u64 offset, core::MutBy
         const auto start = index == 0 ? 0 : m_ends[index - 1];
         const auto local = offset + done - start;
         const auto chunk = static_cast<usize>(std::min<u64>(wanted - done, m_ends[index] - start - local));
-        const auto read = m_parts[index].get().ReadAt(local, out.subspan(done, chunk));
+        const auto read = m_parts[index]->ReadAt(local, out.subspan(done, chunk));
         if (!read || *read != chunk) return std::unexpected(ReadError::SourceFailed);
         done += chunk;
         ++index;

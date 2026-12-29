@@ -1,8 +1,8 @@
 #pragma once
 
-#include <engine/client/interpolation.hpp>
-#include <engine/client/platform.hpp>
-#include <engine/client/renderer.hpp>
+#include <engine/client/editor/platform.hpp>
+#include <engine/client/render/interpolation.hpp>
+#include <engine/client/render/renderer.hpp>
 #include <engine/client/ui/overlay_host.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/sim/game_host.hpp>
@@ -16,6 +16,8 @@
 #include <chrono>
 
 namespace client {
+
+void StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options);
 
 class Client {
 public:
@@ -35,7 +37,6 @@ public:
 private:
     void ConfigureBridgeAndPerf();
     void OpenRuntimeModule();
-    void ApplyRuntimeCliOverrides();
     void OpenTelemetry();
     void RecordFrameTime(std::chrono::steady_clock::time_point start) const;
     void CloseTelemetry();
@@ -86,7 +87,7 @@ private:
 
     struct PresentationState {
         Media media{};
-        SDLWindowPlatform window{};
+        ClientWindow window{};
         Renderer renderer{};
         std::unique_ptr<IOverlayHost> overlay_host{};
         OverlayFrameOutput overlay_frame{};

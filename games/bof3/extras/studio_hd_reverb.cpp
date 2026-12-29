@@ -363,6 +363,14 @@ struct Avx2Policy {
 };
 #endif // BOF3_HD_SIMD_X86_ATTR || BOF3_HD_SIMD_MSVC
 
+#if BOF3_HD_SIMD_NEON || BOF3_HD_SIMD_WASM
+template <typename Policy> void Scatter8ViaStore(f32* const ptrs[kFdnCh], usize k, typename Policy::Vec x) noexcept {
+    alignas(16) f32 lanes[kFdnCh];
+    Policy::StoreState(lanes, x);
+    for (usize i = 0u; i < kFdnCh; ++i) ptrs[i][k] = lanes[i];
+}
+#endif
+
 #if BOF3_HD_SIMD_NEON
 struct NeonPolicy {
     struct Vec {
@@ -392,16 +400,7 @@ struct NeonPolicy {
         const f32 b[4] = {ptrs[4][k], ptrs[5][k], ptrs[6][k], ptrs[7][k]};
         return {vld1q_f32(a), vld1q_f32(b)};
     }
-    static void Scatter8(f32* const ptrs[kFdnCh], usize k, Vec x) noexcept {
-        ptrs[0][k] = vgetq_lane_f32(x.lo, 0);
-        ptrs[1][k] = vgetq_lane_f32(x.lo, 1);
-        ptrs[2][k] = vgetq_lane_f32(x.lo, 2);
-        ptrs[3][k] = vgetq_lane_f32(x.lo, 3);
-        ptrs[4][k] = vgetq_lane_f32(x.hi, 0);
-        ptrs[5][k] = vgetq_lane_f32(x.hi, 1);
-        ptrs[6][k] = vgetq_lane_f32(x.hi, 2);
-        ptrs[7][k] = vgetq_lane_f32(x.hi, 3);
-    }
+    static void Scatter8(f32* const ptrs[kFdnCh], usize k, Vec x) noexcept { Scatter8ViaStore<NeonPolicy>(ptrs, k, x); }
     static float32x4_t FlushOne(float32x4_t v, const Constants& c) noexcept {
         const uint32x4_t nz = vmvnq_u32(vceqq_u32(vandq_u32(vreinterpretq_u32_f32(v), c.exp_mask), c.zero_u));
         return vreinterpretq_f32_u32(vandq_u32(vreinterpretq_u32_f32(v), nz));
@@ -477,16 +476,7 @@ struct WasmPolicy {
             wasm_f32x4_make(ptrs[4][k], ptrs[5][k], ptrs[6][k], ptrs[7][k]),
         };
     }
-    static void Scatter8(f32* const ptrs[kFdnCh], usize k, Vec x) noexcept {
-        ptrs[0][k] = wasm_f32x4_extract_lane(x.lo, 0);
-        ptrs[1][k] = wasm_f32x4_extract_lane(x.lo, 1);
-        ptrs[2][k] = wasm_f32x4_extract_lane(x.lo, 2);
-        ptrs[3][k] = wasm_f32x4_extract_lane(x.lo, 3);
-        ptrs[4][k] = wasm_f32x4_extract_lane(x.hi, 0);
-        ptrs[5][k] = wasm_f32x4_extract_lane(x.hi, 1);
-        ptrs[6][k] = wasm_f32x4_extract_lane(x.hi, 2);
-        ptrs[7][k] = wasm_f32x4_extract_lane(x.hi, 3);
-    }
+    static void Scatter8(f32* const ptrs[kFdnCh], usize k, Vec x) noexcept { Scatter8ViaStore<WasmPolicy>(ptrs, k, x); }
     static v128_t FlushOne(v128_t v, const Constants& c) noexcept {
         return wasm_v128_andnot(v, wasm_i32x4_eq(wasm_v128_and(v, c.exp_mask), c.zero_i));
     }

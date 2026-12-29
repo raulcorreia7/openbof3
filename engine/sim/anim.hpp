@@ -3,7 +3,9 @@
 // Caller-agnostic skeletal animation seam (anim).
 // Backend implementation (ozz-animation when installed, or built-in deterministic TRS/SLERP) is hidden in anim.cpp.
 
-#include <engine/core/math.hpp>
+#include <engine/core/math/matrix.hpp>
+#include <engine/core/math/quaternion.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/core/strings.hpp>
 
 #include <vector>

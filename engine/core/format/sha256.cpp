@@ -33,15 +33,6 @@ namespace core {
 
 namespace {
 
-struct WuffsFreeDeleter {
-    void operator()(void* ptr) const noexcept {
-        // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,hicpp-no-malloc)
-        std::free(ptr);
-    }
-};
-
-using WuffsSHA256Ptr = std::unique_ptr<wuffs_sha256__hasher, WuffsFreeDeleter>;
-
 [[nodiscard]] SHA256Digest Bitvec256ToDigest(const wuffs_base__bitvec256& bits) noexcept {
     constexpr usize kWordCount = 4u;
     constexpr usize kBytesPerWord = sizeof(u64);
@@ -62,60 +53,41 @@ using WuffsSHA256Ptr = std::unique_ptr<wuffs_sha256__hasher, WuffsFreeDeleter>;
     return ByteSpan{reinterpret_cast<const byte*>(text.data()), text.size()};
 }
 
+[[nodiscard]] wuffs_sha256__hasher* HasherPtr(byte* storage) noexcept {
+    return reinterpret_cast<wuffs_sha256__hasher*>(storage);
+}
+
 } // namespace
 
-struct SHA256Hasher::Impl {
-    WuffsSHA256Ptr hasher;
+SHA256Hasher::SHA256Hasher() noexcept {
+#ifndef __clang_analyzer__
+    static_assert(sizeof(wuffs_sha256__hasher) <= kStorageBytes);
+    static_assert(alignof(wuffs_sha256__hasher) <= alignof(std::max_align_t));
+#endif
+    Reset();
+}
 
-    Impl() : hasher(wuffs_sha256__hasher__alloc()) {
-        if (hasher == nullptr) {
-            throw std::bad_alloc{};
-        }
-        // Wuffs seeds H0..H7 lazily on the first update call, so empty inputs must call update once.
-        wuffs_sha256__hasher__update(hasher.get(), wuffs_base__empty_slice_u8());
-    }
-};
-
-SHA256Hasher::SHA256Hasher() : m_impl(std::make_unique<Impl>()) {}
-SHA256Hasher::~SHA256Hasher() = default;
-SHA256Hasher::SHA256Hasher(SHA256Hasher&&) noexcept = default;
-SHA256Hasher& SHA256Hasher::operator=(SHA256Hasher&&) noexcept = default;
-
-void SHA256Hasher::Reset() {
-    if (m_impl == nullptr) {
-        m_impl = std::make_unique<Impl>();
-        return;
-    }
+void SHA256Hasher::Reset() noexcept {
+    auto* h = HasherPtr(m_storage);
     const wuffs_base__status status =
-        wuffs_sha256__hasher__initialize(m_impl->hasher.get(), sizeof__wuffs_sha256__hasher(), WUFFS_VERSION, 0u);
-    if (!wuffs_base__status__is_ok(&status)) {
-        m_impl->hasher.reset(wuffs_sha256__hasher__alloc());
-        if (m_impl->hasher == nullptr) {
-            throw std::bad_alloc{};
-        }
-    }
-    wuffs_sha256__hasher__update(m_impl->hasher.get(), wuffs_base__empty_slice_u8());
+        wuffs_sha256__hasher__initialize(h, sizeof__wuffs_sha256__hasher(), WUFFS_VERSION, 0u);
+    (void)status;
+    // Wuffs seeds H0..H7 lazily on the first update call, so empty inputs must call update once.
+    wuffs_sha256__hasher__update(h, wuffs_base__empty_slice_u8());
 }
 
-void SHA256Hasher::Update(ByteSpan data) {
+void SHA256Hasher::Update(ByteSpan data) noexcept {
     if (data.empty()) return;
-    if (m_impl == nullptr) {
-        m_impl = std::make_unique<Impl>();
-    }
     auto* ptr = const_cast<u8*>(reinterpret_cast<const u8*>(data.data()));
-    wuffs_sha256__hasher__update(m_impl->hasher.get(), wuffs_base__make_slice_u8(ptr, data.size()));
+    wuffs_sha256__hasher__update(HasherPtr(m_storage), wuffs_base__make_slice_u8(ptr, data.size()));
 }
 
-void SHA256Hasher::Update(StrView text) {
+void SHA256Hasher::Update(StrView text) noexcept {
     Update(AsByteSpan(text));
 }
 
-SHA256Digest SHA256Hasher::Finalize() const {
-    if (m_impl == nullptr || m_impl->hasher == nullptr) {
-        const SHA256Hasher empty{};
-        return empty.Finalize();
-    }
-    const wuffs_base__bitvec256 bits = wuffs_sha256__hasher__checksum_bitvec256(m_impl->hasher.get());
+SHA256Digest SHA256Hasher::Finalize() const noexcept {
+    const wuffs_base__bitvec256 bits = wuffs_sha256__hasher__checksum_bitvec256(HasherPtr(m_storage));
     return Bitvec256ToDigest(bits);
 }
 

@@ -16,15 +16,15 @@ build/linux-dev/bin/openbof --disc "/path/to/game.cue" --save-dir "$HOME/.local/
 | `--widescreen MODE`           | Widescreen framing: `auto`, `on`, `off`, `4:3`, `16:10`, `16:9`, `21:9`, `32:9`  |
 | `--preset MODE`               | Visual preset: `classic`, `balanced`, `hd2d`, or `handheld`                      |
 | `--difficulty MODE`           | Scaling curve: `off`, `classic`, `balanced`, `dynamic`, `challenge`, `overdrive` |
-| `--dragon-tier N`             | Dragon Tier world scaling level (`0`..`20`)                                      |
+| `--dragon-tier N`             | World difficulty scaling level (`0`..`20`)                                       |
 | `--fps N`                     | Target presentation frame rate (`30`..`1000`, alias: `--present-hz`)             |
 | `--vsync MODE`                | Vertical sync: `adaptive` (default), `on`, or `off`                              |
 | `--scale MODE`                | Output scaling: `fit` (default), `integer`, or `fill`                            |
 | `--fullscreen` / `--windowed` | Start fullscreen or windowed                                                     |
 | `--mute`                      | Mute all audio output (alias: `--mute-audio`)                                    |
-| `--vanilla`                   | Force strict vanilla deterministic mode                                          |
+| `--vanilla`                   | Force strict original-behavior deterministic mode                                |
 
-Developer flags (`--shader-dir`, `--trace-file`, `--frametime-log`, `--gpu-debug`, `--update-dir`, `--dev-mode`, `--editor`, `--rewind-frames`, `--ui-backend document`, `--ui-document`, `--provider`) are listed by `--help-all`. Passing `--ui-backend document` enables the backend-agnostic `IOverlayHost` / `OverlayHost` VFS document loader with stylesheet resolution. For saved TOML profiles and one-line launching, use `openbof-launcher --config profile.toml --save-config` (or `--print-command` for dry-run inspection). For deterministic per-tick oracle dumps, run `host_headless --pack <dir> --game <lib> --seed <n> --oracle-trace <path>`. CLI flags always win over quiet `BOF3_DISC` / `ENGINE_DISC` environment fallbacks.
+Developer flags (`--shader-dir`, `--trace-file`, `--frametime-log`, `--gpu-debug`, `--update-dir`, `--dev-mode`, `--editor`, `--rewind-frames`, `--ui-backend document`, `--ui-document`, `--provider`) are listed by `--help-all`. Passing `--ui-backend document` enables the `IOverlayHost` / `OverlayHost` VFS document loader with stylesheet resolution. For saved TOML profiles and one-line launching, use `openbof-launcher --config profile.toml --save-config` (or `--print-command` for dry-run inspection). For deterministic per-tick trace dumps, run `host_headless --pack <dir> --game <lib> --seed <n> --oracle-trace <path>`. CLI flags always win over quiet `BOF3_DISC` / `ENGINE_DISC` environment fallbacks.
 
 | Control           | Keyboard                         | Controller                          |
 | ----------------- | -------------------------------- | ----------------------------------- |
@@ -65,7 +65,7 @@ With `BOF3_DISC` set, start the campaign from the repository root with any combi
 make run ARGS="--mod games/bof3/packs/enhanced_modern --mod games/bof3/packs/menu_labels"
 ```
 
-Use [vanilla_caps](../../games/bof3/packs/vanilla_caps/pack.toml) to opt into classic console limits (party size, stats, level, gear slots, stacks, zenny, and village food). Omit it to run uncapped native C++23 rules. Use [enhanced_modern](../../games/bof3/packs/enhanced_modern/pack.toml) to enable optional modern balance rules via `data.luau` and `control.luau`.
+Use [vanilla_caps](../../games/bof3/packs/vanilla_caps/pack.toml) to opt into classic console limits (party size, stats, level, gear slots, stacks, zenny, and village food). Omit it to run uncapped default rules. Use [enhanced_modern](../../games/bof3/packs/enhanced_modern/pack.toml) to enable optional modern balance rules via `data.luau` and `control.luau`.
 
 Press **F6** to reload the selected packs. [Disc archive edits](modding-and-assets.md#import-field-pack-edits) require a restart. For other validation errors, correct the pack and press F6 again. Play continues with the last working settings. Duplicate IDs, dependency errors and invalid records reject the selection. The campaign accepts menu labels, timing, encounter rates, escape bonuses, [progression limits](modding-and-assets.md#progression-limits), replacement textures and dialogue `locales/` layers. It also runs [control scripts](../MODDING.md#try-a-live-mod). It does not replace the pack list during a session. Use `--vanilla` to ignore the selection.
 
@@ -99,15 +99,13 @@ Run `make run ARGS="--mod games/bof3/packs/escape_rule"`. The [example](../../ga
 
 ## Recolour the title palette
 
-With `BOF3_DISC` set, generate the [sample pack](../../games/bof3/render/ui/title_overlay.cpp) from your own USA disc. Choose a new output directory. The tool checks the original archive digest and leaves the extracted files alone.
+The title artwork palette lives in `DEMO.EMI` slot 7 (`emi/bin/etc/demo.emi/7.bin`), drawn by [title_overlay.cpp](../../games/bof3/render/ui/title_overlay.cpp). To replace it, place a same-length modified palette binary at `emi/bin/etc/demo.emi/7.bin` inside a pack directory with a root `pack.toml`, then launch with `--mod`:
 
 ```sh
-make extract
-python3 games/bof3/tools/title_palette.py build/disc/usa/BIN/ETC/DEMO.EMI --out build/title-swap
-make run ARGS="--mod build/title-swap"
+make run ARGS="--mod /path/to/your-title-pack"
 ```
 
-The title art swaps red and blue. Green, transparency and the original blending flags stay intact. Restart without the pack to restore the original art. See [EMI slot selection and reload rules](modding-and-assets.md#replace-emi-data-in-a-campaign).
+Restart without the pack to restore the original art. See [EMI slot selection and reload rules](modding-and-assets.md#replace-emi-data-in-a-campaign).
 
 ## Replace textures
 
@@ -163,7 +161,7 @@ Make and the replay tool prefer an existing filename, then expand `~/` and remov
 
 | Source passed to `DISC` or `--disc`         | What it loads                                                                                                                                            |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Extracted disc root or its `BIN/` directory | Use files under `BIN/` and `LOGO/` with `SYSTEM.CNF` and `SLUS_004.22` at the root. A complete tree wins even with broken or ambiguous image files.      |
+| Extracted disc root or its `BIN/` directory | Use files under `BIN/` and `LOGO/` with `SYSTEM.CNF` and `SLUS_004.22` at the root. A complete directory wins even with broken or ambiguous image files. |
 | Folder with both files and one valid image  | Read local files first. Fill missing entries from the image. Without both boot files, campaign playback checks loose files against the original catalog. |
 | Folder containing images                    | Use a single CUE or a single recognized data image. A CUE and its own track count once. Select a file explicitly to resolve ambiguity.                   |
 | CUE, BIN, ISO or IMG                        | Open the data track directly. Track 2 contains audio and cannot boot the game.                                                                           |
@@ -180,7 +178,7 @@ Strict paired playback accepts the CUE or a folder with one CUE. It verifies bot
 
 The [client host](../../hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/assets/import/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/assets/schema/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
 
-[GameHost](../../engine/sim/module/game_host.cpp) loads [game.so](../../games/bof3/render/scene/game_module.cpp), which wraps the single-world BOF3 runtime in [shell/scene_host.cpp](../../games/bof3/render/scene/host.cpp). Use distinct save profiles when running two worlds. The [session test suite](../../games/bof3/render/tests/session_test.cpp) and [runtime rules tests](../../games/bof3/tests/field_rules_test.cpp) verify multi-world isolation, module lifecycle, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the flat C ABI sub-tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
+[GameHost](../../engine/sim/module/game_host.cpp) loads [game.so](../../games/bof3/render/scene/game_module.cpp), which wraps the single-world BOF3 runtime in [host.cpp](../../games/bof3/render/scene/host.cpp). Use distinct save profiles when running two worlds. The [session test suite](../../games/bof3/render/tests/session_test.cpp) and [runtime rules tests](../../games/bof3/tests/field_rules_test.cpp) verify multi-world isolation, module lifecycle, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the C ABI tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
 
 The default renderer uses SDL_GPU. Headless builds use the null backend. Mode, input, and session timing remain independent of GPU selection. Use `--size 960x720` to change the initial viewport.
 
@@ -192,7 +190,7 @@ Cook a standalone `.zip` archive from a user-supplied USA disc with `engine_cook
 build/linux-dev/bin/openbof --disc "$BOF3_DISC" --cook-pack build/bof3_campaign.zip
 ```
 
-Boot the cooked archive directly without `bof3_importer.so` in either host. [`content.cpp`](../../games/bof3/render/scene/content.cpp) hydrates [`cooked_content.hpp`](../../games/bof3/assets/schema/cooked_content.hpp) chunks over `AsyncVFS`:
+Boot the cooked archive directly without `bof3_importer.so` in either host. [`content.cpp`](../../games/bof3/render/scene/content.cpp) loads [`cooked_content.hpp`](../../games/bof3/assets/schema/cooked_content.hpp) chunks over `AsyncVFS`:
 
 ```sh
 build/linux-dev/bin/openbof --pack build/bof3_campaign.zip
@@ -207,7 +205,7 @@ Currently implemented in code:
 
 - `rhi::TextureFormat::RGB10A2Unorm`, `rhi::SwapchainComposition`, `rhi::PresentMode`, `rhi::Device::SupportsSwapchainComposition`, `rhi::Device::ConfigureSwapchain` (with `SDR` and `VSync` fallback), and `rhi::Device::GetSwapchainComposition` in [`rhi.hpp`](../../engine/rhi/rhi.hpp), wired to SDL3 in [`swapchain.cpp`](../../engine/rhi/sdl_gpu/swapchain.cpp) and [`resources.cpp`](../../engine/rhi/sdl_gpu/resources.cpp), alongside `SwapchainFormat` and `AcquireSwapchainTexture` without leaking SDL headers into public interfaces.
 - `client::TonemapOperator`, `client::TonemapParams`, `client::AgxTonemap`, `client::Aces20Tonemap`, and `client::ApplyTonemap` in [`frame_graph.hpp`](../../engine/client/render/frame_graph.hpp) for non-finite-safe SDR and extended-linear HDR tone mapping.
-- Live GPU `RGBA16Float` HDR scene passes (`scene_hd*.frag`), half-res bloom extract and blur (`hd2d_bloom_extract.frag`, `hd2d_bloom_blur.frag`), AgX/ACES/Neutral composite (`hd2d_composite.frag`), and the `ui_overlay` pass in [`renderer_draw.cpp`](../../engine/client/render/renderer_draw.cpp). Strict `--vanilla` runs and STR movie playback bypass HDR post-processing and stay on the 1-pass path.
+- Live GPU `RGBA16Float` HDR scene passes (`scene_hd*.frag`), half-res bloom extract and blur (`hd2d_bloom_extract.frag`, `hd2d_bloom_blur.frag`), AgX/ACES/Neutral composite (`hd2d_composite.frag`), and the `ui_overlay` pass in [`renderer_draw_post.cpp`](../../engine/client/render/renderer_draw_post.cpp). Strict `--vanilla` runs and STR movie playback bypass HDR post-processing and stay on the 1-pass path.
 
 Planned / target (not yet wired in runtime presentation):
 

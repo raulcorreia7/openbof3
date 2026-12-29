@@ -3,7 +3,6 @@
 #include <engine/core/scalars.hpp>
 
 #include <filesystem>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -23,6 +22,42 @@ namespace core {
 [[nodiscard]] inline std::string PathToUtf8(const std::filesystem::path& path) {
     const auto text = path.u8string();
     return {text.begin(), text.end()};
+}
+
+[[nodiscard]] inline u32 DecodeUtf8Next(std::string_view text, usize& offset) noexcept {
+    constexpr u32 kReplacement = 0xFFFDu;
+    if (offset >= text.size()) return 0u;
+    const auto b0 = static_cast<u8>(text[offset]);
+    if (b0 < 0x80u) {
+        ++offset;
+        return b0;
+    }
+    const auto is_cont = [&](usize idx) noexcept {
+        return idx < text.size() && (static_cast<u8>(text[idx]) & 0xC0u) == 0x80u;
+    };
+    const auto cont_bits = [&](usize idx) noexcept { return static_cast<u32>(static_cast<u8>(text[idx]) & 0x3Fu); };
+    if ((b0 & 0xE0u) == 0xC0u && is_cont(offset + 1u)) {
+        const u32 cp = (static_cast<u32>(b0 & 0x1Fu) << 6u) | cont_bits(offset + 1u);
+        if (cp >= 0x80u) {
+            offset += 2u;
+            return cp;
+        }
+    } else if ((b0 & 0xF0u) == 0xE0u && is_cont(offset + 1u) && is_cont(offset + 2u)) {
+        const u32 cp = (static_cast<u32>(b0 & 0x0Fu) << 12u) | (cont_bits(offset + 1u) << 6u) | cont_bits(offset + 2u);
+        if (cp >= 0x800u && !(cp >= 0xD800u && cp <= 0xDFFFu)) {
+            offset += 3u;
+            return cp;
+        }
+    } else if ((b0 & 0xF8u) == 0xF0u && is_cont(offset + 1u) && is_cont(offset + 2u) && is_cont(offset + 3u)) {
+        const u32 cp = (static_cast<u32>(b0 & 0x07u) << 18u) | (cont_bits(offset + 1u) << 12u) |
+                       (cont_bits(offset + 2u) << 6u) | cont_bits(offset + 3u);
+        if (cp >= 0x10000u && cp <= 0x10FFFFu) {
+            offset += 4u;
+            return cp;
+        }
+    }
+    ++offset;
+    return kReplacement;
 }
 
 inline void AppendUtf8Codepoint(std::string& out, u32 cp) {

@@ -1,4 +1,5 @@
 #include <engine/core/vfs/dev_overlay.hpp>
+#include <engine/core/vfs/source.hpp>
 
 #include <utility>
 

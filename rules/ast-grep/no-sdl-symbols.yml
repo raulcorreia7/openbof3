@@ -8,7 +8,6 @@ files:
   - "sdk/**"
   - "games/**"
 ignores:
-  - "engine/client/{render,audio,ui,editor,fx,tests}/**"
   - "engine/platform/sdl/**"
   - "engine/platform/tests/**"
   - "engine/rhi/sdl_gpu/**"

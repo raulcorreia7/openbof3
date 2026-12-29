@@ -2,9 +2,6 @@
 
 #include <engine/core/strings.hpp>
 
-#include <cstddef>
-#include <cstdint>
-
 namespace io {
 
 enum class PathError : core::u8 {

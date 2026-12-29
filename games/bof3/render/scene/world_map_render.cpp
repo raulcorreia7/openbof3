@@ -1,5 +1,7 @@
 #include <bof3/render/scene/world_map_render.hpp>
+#include <bof3/systems/core/psx_prim_emitter.hpp>
 #include <bof3/systems/field/camera.hpp>
+#include <bof3/systems/world/map_controller.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>

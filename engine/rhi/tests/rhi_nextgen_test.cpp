@@ -1,5 +1,6 @@
 #include <engine/rhi/rhi.hpp>
 
+#include <array>
 #include <doctest/doctest.h>
 
 namespace {
@@ -8,117 +9,82 @@ using namespace rhi;
 
 TEST_CASE("rhi_nextgen: sampler anisotropy clamps cleanly against device capabilities") {
     Device device;
-    const DeviceCapabilities caps = Device::Capabilities();
-
-    const SamplerHandle disabled = device.CreateSampler(SamplerDesc{true, false, false, 8.0f});
-    REQUIRE(device.Valid(disabled));
-    const Opt<SamplerDesc> disabled_desc = device.GetSamplerDesc(disabled);
-    REQUIRE(disabled_desc.has_value());
-    CHECK_FALSE(disabled_desc->enable_anisotropy);
-    CHECK(disabled_desc->max_anisotropy == doctest::Approx(1.0f));
-
-    const SamplerHandle high = device.CreateSampler(SamplerDesc{true, true, true, 64.0f});
-    REQUIRE(device.Valid(high));
-    const Opt<SamplerDesc> high_desc = device.GetSamplerDesc(high);
-    REQUIRE(high_desc.has_value());
-
-    const SamplerHandle low = device.CreateSampler(SamplerDesc{true, false, true, 0.25f});
-    REQUIRE(device.Valid(low));
-    const Opt<SamplerDesc> low_desc = device.GetSamplerDesc(low);
-    REQUIRE(low_desc.has_value());
-
-    if (caps.supports_anisotropy) {
-        CHECK(high_desc->enable_anisotropy);
-        CHECK(high_desc->max_anisotropy == doctest::Approx(16.0f));
-        CHECK(low_desc->enable_anisotropy);
-        CHECK(low_desc->max_anisotropy == doctest::Approx(1.0f));
-    } else {
-        CHECK_FALSE(high_desc->enable_anisotropy);
-        CHECK(high_desc->max_anisotropy == doctest::Approx(1.0f));
-        CHECK_FALSE(low_desc->enable_anisotropy);
-        CHECK(low_desc->max_anisotropy == doctest::Approx(1.0f));
+    const bool aniso = Device::Capabilities().supports_anisotropy;
+    struct Case {
+        SamplerDesc desc;
+        bool expect_enable;
+        f32 expect_max;
+    };
+    const std::array cases{
+        Case{{true, false, false, 8.0f}, false, 1.0f},
+        Case{{true, true, true, 64.0f}, aniso, aniso ? 16.0f : 1.0f},
+        Case{{true, false, true, 0.25f}, aniso, 1.0f},
+    };
+    for (const auto& c : cases) {
+        const SamplerHandle h = device.CreateSampler(c.desc);
+        REQUIRE(device.Valid(h));
+        const auto got = device.GetSamplerDesc(h);
+        REQUIRE(got.has_value());
+        CHECK(got->enable_anisotropy == c.expect_enable);
+        CHECK(got->max_anisotropy == doctest::Approx(c.expect_max));
+        device.DestroySampler(h);
+        CHECK_FALSE(device.GetSamplerDesc(h).has_value());
     }
-
-    device.DestroySampler(low);
-    device.DestroySampler(high);
-    device.DestroySampler(disabled);
-    CHECK_FALSE(device.GetSamplerDesc(disabled).has_value());
 }
 
 TEST_CASE("rhi_nextgen: compute pass, indirect dispatch validation, and async queue fence stats") {
     Device device;
-    const DeviceCapabilities caps = Device::Capabilities();
-    CHECK_FALSE(caps.supports_async_compute);
+    CHECK_FALSE(Device::Capabilities().supports_async_compute);
     CHECK(device.CompletedAsyncFence() == 0u);
 
-    const PipelineHandle compute_pso = device.CreatePipeline(PipelineDesc{StrID{"compute_test"}, 0xC001u, "compute"});
-    REQUIRE(device.Valid(compute_pso));
-
-    const BufferHandle indirect_buf =
+    const PipelineHandle pso = device.CreatePipeline(PipelineDesc{StrID{"compute_test"}, 0xC001u, "compute"});
+    const BufferHandle indirect =
         device.CreateBuffer(BufferDesc{sizeof(IndirectDispatchCommand) * 2u, 4u, "indirect", BufferUsage::Indirect});
-    const BufferHandle vertex_buf = device.CreateBuffer(BufferDesc{32u, 16u, "vb", BufferUsage::Vertex});
-    REQUIRE(device.Valid(indirect_buf));
-    REQUIRE(device.Valid(vertex_buf));
+    const BufferHandle vb = device.CreateBuffer(BufferDesc{32u, 16u, "vb", BufferUsage::Vertex});
+    REQUIRE((device.Valid(pso) && device.Valid(indirect) && device.Valid(vb)));
 
     const CommandListHandle cmd = device.BeginCommandList(QueueKind::Graphics);
-    // Indirect dispatch outside a compute pass must fail.
-    CHECK_FALSE(device.CmdDispatchIndirect(cmd, indirect_buf, 0u));
+    CHECK_FALSE(device.CmdDispatchIndirect(cmd, indirect, 0u)); // outside compute pass
 
     ComputePassDesc async_pass{};
     async_pass.debug_name = "async_cull";
     async_pass.queue = QueueKind::AsyncCompute;
     REQUIRE(device.CmdBeginComputePass(cmd, async_pass));
-
-    // Must bind a compute pipeline before indirect dispatch.
-    CHECK_FALSE(device.CmdDispatchIndirect(cmd, indirect_buf, 0u));
-    device.CmdBindComputePipeline(cmd, compute_pso);
-
-    // Reject wrong usage, unaligned offset, and out-of-bounds offset.
-    CHECK_FALSE(device.CmdDispatchIndirect(cmd, vertex_buf, 0u));
-    CHECK_FALSE(device.CmdDispatchIndirect(cmd, indirect_buf, 2u));
-    CHECK_FALSE(device.CmdDispatchIndirect(cmd, indirect_buf, sizeof(IndirectDispatchCommand) + 4u));
+    CHECK_FALSE(device.CmdDispatchIndirect(cmd, indirect, 0u)); // no pipeline bound
+    device.CmdBindComputePipeline(cmd, pso);
+    CHECK_FALSE(device.CmdDispatchIndirect(cmd, vb, 0u));                                         // wrong usage
+    CHECK_FALSE(device.CmdDispatchIndirect(cmd, indirect, 2u));                                   // unaligned
+    CHECK_FALSE(device.CmdDispatchIndirect(cmd, indirect, sizeof(IndirectDispatchCommand) + 4u)); // OOB
 
     device.CmdDispatch(cmd, 4u, 2u, 1u);
-    CHECK(device.CmdDispatchIndirect(cmd, indirect_buf, 0u));
+    CHECK(device.CmdDispatchIndirect(cmd, indirect, 0u));
     device.CmdEndComputePass(cmd);
-
-    // Transitioning into a graphics pass after async compute increments sync counter.
     device.CmdBeginPass(cmd, RenderPassDesc{"gfx_after_async"});
     device.CmdEndPass(cmd);
 
-    const FrameStats stats = device.Submit(cmd);
-    CHECK(stats.compute_pass_count == 1u);
-    CHECK(stats.dispatch_calls == 2u);
-    CHECK(stats.indirect_dispatch_calls == 1u);
-    CHECK(stats.async_compute_dispatches == 2u);
-    CHECK(stats.async_queue_syncs == 1u);
-    CHECK(stats.async_fence_value == 1u);
-    CHECK(stats.pass_count == 1u);
-    CHECK(device.CompletedAsyncFence() == 1u);
+    const FrameStats s = device.Submit(cmd);
+    CHECK((s.compute_pass_count == 1u && s.dispatch_calls == 2u && s.indirect_dispatch_calls == 1u));
+    CHECK((s.async_compute_dispatches == 2u && s.async_queue_syncs == 1u && s.async_fence_value == 1u));
+    CHECK((s.pass_count == 1u && device.CompletedAsyncFence() == 1u));
 
-    // A dedicated async compute command list also advances the monotonic fence on submit.
-    const CommandListHandle async_cmd = device.BeginCommandList(QueueKind::AsyncCompute);
-    ComputePassDesc second_async{};
-    second_async.debug_name = "async_particles";
-    second_async.queue = QueueKind::AsyncCompute;
-    REQUIRE(device.CmdBeginComputePass(async_cmd, second_async));
-    device.CmdBindComputePipeline(async_cmd, compute_pso);
-    device.CmdDispatch(async_cmd, 8u, 1u, 1u);
-    device.CmdEndComputePass(async_cmd);
-    const FrameStats async_stats = device.Submit(async_cmd);
+    const CommandListHandle acmd = device.BeginCommandList(QueueKind::AsyncCompute);
+    ComputePassDesc second{};
+    second.debug_name = "async_particles";
+    second.queue = QueueKind::AsyncCompute;
+    REQUIRE(device.CmdBeginComputePass(acmd, second));
+    device.CmdBindComputePipeline(acmd, pso);
+    device.CmdDispatch(acmd, 8u, 1u, 1u);
+    device.CmdEndComputePass(acmd);
+    const FrameStats as = device.Submit(acmd);
+    CHECK((as.compute_pass_count == 1u && as.async_compute_dispatches == 1u && as.async_queue_syncs == 1u));
+    CHECK((as.async_fence_value == 2u && device.CompletedAsyncFence() == 2u));
 
-    CHECK(async_stats.compute_pass_count == 1u);
-    CHECK(async_stats.async_compute_dispatches == 1u);
-    CHECK(async_stats.async_queue_syncs == 1u);
-    CHECK(async_stats.async_fence_value == 2u);
-    CHECK(device.CompletedAsyncFence() == 2u);
-
-    device.DestroyBuffer(vertex_buf);
-    device.DestroyBuffer(indirect_buf);
-    device.DestroyPipeline(compute_pso);
+    device.DestroyBuffer(vb);
+    device.DestroyBuffer(indirect);
+    device.DestroyPipeline(pso);
 }
 
-TEST_CASE("rhi_nextgen: software_rasterizer_clamps_feature_tier_to_basic") {
+TEST_CASE("rhi_nextgen: feature_tier_hdr_format_and_max_texture_dim") {
     DeviceCapabilities hw{};
     hw.max_fragment_samplers = 16u;
     hw.supports_hdr_float = true;
@@ -127,119 +93,81 @@ TEST_CASE("rhi_nextgen: software_rasterizer_clamps_feature_tier_to_basic") {
     hw.supports_msaa_4x = true;
     CHECK(ClassifyFeatureTier(hw) == FeatureTier::Ultra);
 
-    DeviceCapabilities sw = hw;
-    sw.is_software_rasterizer = true;
-    CHECK(ClassifyFeatureTier(sw) == FeatureTier::Basic);
+    auto with = [&](auto fn) {
+        DeviceCapabilities c = hw;
+        fn(c);
+        return c;
+    };
+    CHECK(ClassifyFeatureTier(with([](auto& c) { c.is_software_rasterizer = true; })) == FeatureTier::Basic);
 
-    DeviceCapabilities handheld = hw;
-    handheld.is_handheld_apu = true;
-    handheld.supports_r11g11b10_float = true;
+    const auto handheld = with([](auto& c) { c.is_handheld_apu = c.supports_r11g11b10_float = true; });
+    const auto igpu = with([](auto& c) { c.is_low_power_igpu = c.supports_r11g11b10_float = true; });
+    const auto discrete = with([](auto& c) { c.supports_r11g11b10_float = true; });
     CHECK(ClassifyFeatureTier(handheld) == FeatureTier::Standard);
-    CHECK(SelectHdrTargetFormat(handheld) == TextureFormat::R11G11B10Float);
-
-    DeviceCapabilities igpu = hw;
-    igpu.is_low_power_igpu = true;
-    igpu.supports_r11g11b10_float = true;
     CHECK(ClassifyFeatureTier(igpu) == FeatureTier::Standard);
+    CHECK(SelectHdrTargetFormat(handheld) == TextureFormat::R11G11B10Float);
+    CHECK(SelectHdrTargetFormat(handheld, true) == TextureFormat::RGBA16Float);
     CHECK(SelectHdrTargetFormat(igpu) == TextureFormat::R11G11B10Float);
-
-    DeviceCapabilities discrete = hw;
-    discrete.supports_r11g11b10_float = true;
     CHECK(SelectHdrTargetFormat(discrete) == TextureFormat::RGBA16Float);
+    CHECK(SelectHdrTargetFormat(DeviceCapabilities{}) == TextureFormat::RGBA8Unorm);
 
     DeviceCapabilities r11_only{};
     r11_only.supports_r11g11b10_float = true;
     CHECK(HasHdrTargetSupport(r11_only));
     CHECK(SelectHdrTargetFormat(r11_only) == TextureFormat::R11G11B10Float);
-}
 
-TEST_CASE("rhi_nextgen: max_texture_dim guard rejects oversized textures") {
     Device device;
     const DeviceCapabilities caps = Device::Capabilities();
     CHECK(caps.max_texture_dim >= kSwiftShaderMaxTextureDim);
-    if (caps.is_swiftshader) {
-        CHECK(caps.max_texture_dim == kSwiftShaderMaxTextureDim);
-    }
-
-    TextureDesc oversized_desc{};
-    oversized_desc.width = caps.max_texture_dim + 1u;
-    oversized_desc.height = 16u;
-    oversized_desc.format = TextureFormat::RGBA8Unorm;
-    oversized_desc.render_target = false;
-    oversized_desc.sampled = true;
-    const TextureHandle oversized = device.CreateTexture(oversized_desc);
-    CHECK_FALSE(device.Valid(oversized));
+    if (caps.is_swiftshader) CHECK(caps.max_texture_dim == kSwiftShaderMaxTextureDim);
+    TextureDesc oversized{};
+    oversized.width = caps.max_texture_dim + 1u;
+    oversized.height = 16u;
+    oversized.format = TextureFormat::RGBA8Unorm;
+    oversized.sampled = true;
+    CHECK_FALSE(device.Valid(device.CreateTexture(oversized)));
 }
 
 TEST_CASE("rhi_nextgen: cycling_defaults_format_probing_shader_intersection_and_compute_samplers") {
-    // ColorAttachmentDesc / DepthAttachmentDesc default cycle = false; safe cycling only when dead & non-swapchain.
-    const ColorAttachmentDesc default_color{};
-    const DepthAttachmentDesc default_depth{};
-    CHECK_FALSE(default_color.cycle);
-    CHECK_FALSE(default_depth.cycle);
-    CHECK_FALSE(ResolveAttachmentCycle(false, LoadOp::Clear, false));
-    CHECK_FALSE(ResolveAttachmentCycle(true, LoadOp::Load, false));
-    CHECK_FALSE(ResolveAttachmentCycle(true, LoadOp::Clear, true));
-    CHECK_FALSE(ResolveAttachmentCycle(true, LoadOp::DontCare, true));
-    CHECK(ResolveAttachmentCycle(true, LoadOp::Clear, false));
-    CHECK(ResolveAttachmentCycle(true, LoadOp::DontCare, false));
+    CHECK_FALSE(ColorAttachmentDesc{}.cycle);
+    CHECK_FALSE(DepthAttachmentDesc{}.cycle);
+    const std::array cycle_cases{
+        std::tuple{false, LoadOp::Clear, false, false}, std::tuple{true, LoadOp::Load, false, false},
+        std::tuple{true, LoadOp::Clear, true, false},   std::tuple{true, LoadOp::DontCare, true, false},
+        std::tuple{true, LoadOp::Clear, false, true},   std::tuple{true, LoadOp::DontCare, false, true},
+    };
+    for (const auto& [req, op, swap, exp] : cycle_cases) CHECK(ResolveAttachmentCycle(req, op, swap) == exp);
 
-    // Depth, sRGB, and HDR target format helpers.
-    CHECK(IsDepthTextureFormat(TextureFormat::D32Float));
-    CHECK(IsDepthTextureFormat(TextureFormat::D24Unorm));
+    CHECK((IsDepthTextureFormat(TextureFormat::D32Float) && IsDepthTextureFormat(TextureFormat::D24Unorm)));
     CHECK_FALSE(IsDepthTextureFormat(TextureFormat::RGBA8Unorm));
-    CHECK(IsSrgbTextureFormat(TextureFormat::RGBA8UnormSrgb));
-    CHECK(IsSrgbTextureFormat(TextureFormat::BGRA8UnormSrgb));
+    CHECK((IsSrgbTextureFormat(TextureFormat::RGBA8UnormSrgb) && IsSrgbTextureFormat(TextureFormat::BGRA8UnormSrgb)));
     CHECK_FALSE(IsSrgbTextureFormat(TextureFormat::RGBA8Unorm));
-    CHECK(NeedsShaderSrgbEncode(TextureFormat::RGBA8Unorm));
-    CHECK(NeedsShaderSrgbEncode(TextureFormat::BGRA8Unorm));
+    CHECK((NeedsShaderSrgbEncode(TextureFormat::RGBA8Unorm) && NeedsShaderSrgbEncode(TextureFormat::BGRA8Unorm)));
     CHECK_FALSE(NeedsShaderSrgbEncode(TextureFormat::RGBA8UnormSrgb));
     CHECK_FALSE(NeedsShaderSrgbEncode(TextureFormat::BGRA8UnormSrgb));
     CHECK_FALSE(NeedsShaderSrgbEncode(TextureFormat::RGBA16Float));
 
-    DeviceCapabilities no_hdr{};
-    CHECK(SelectHdrTargetFormat(no_hdr) == TextureFormat::RGBA8Unorm);
-    DeviceCapabilities r11_with_rgba16{};
-    r11_with_rgba16.supports_r11g11b10_float = true;
-    r11_with_rgba16.supports_hdr_float = true;
-    r11_with_rgba16.is_handheld_apu = true;
-    CHECK(SelectHdrTargetFormat(r11_with_rgba16, false) == TextureFormat::R11G11B10Float);
-    CHECK(SelectHdrTargetFormat(r11_with_rgba16, true) == TextureFormat::RGBA16Float);
-
-    // Backend shader format intersection fails cleanly when disjoint.
-    CHECK(SelectShaderFormatMask(DeviceCapabilities::kShaderFormatMsl, DeviceCapabilities::kShaderFormatSpirv) == 0u);
-    CHECK(SelectShaderFormatMask(DeviceCapabilities::kShaderFormatDxil, DeviceCapabilities::kShaderFormatSpirv) == 0u);
-    CHECK(SelectShaderFormatMask(DeviceCapabilities::kShaderFormatSpirv | DeviceCapabilities::kShaderFormatDxil,
-                                 DeviceCapabilities::kShaderFormatDxil) == DeviceCapabilities::kShaderFormatDxil);
-    CHECK(SelectShaderFormatMask(DeviceCapabilities::kShaderFormatMsl,
-                                 DeviceCapabilities::kShaderFormatSpirv | DeviceCapabilities::kShaderFormatMsl) ==
-          DeviceCapabilities::kShaderFormatMsl);
+    constexpr u32 kSpirv = DeviceCapabilities::kShaderFormatSpirv;
+    constexpr u32 kDxil = DeviceCapabilities::kShaderFormatDxil;
+    constexpr u32 kMsl = DeviceCapabilities::kShaderFormatMsl;
+    CHECK(SelectShaderFormatMask(kMsl, kSpirv) == 0u);
+    CHECK(SelectShaderFormatMask(kDxil, kSpirv) == 0u);
+    CHECK(SelectShaderFormatMask(kSpirv | kDxil, kDxil) == kDxil);
+    CHECK(SelectShaderFormatMask(kMsl, kSpirv | kMsl) == kMsl);
 
     Device device;
     CHECK(device.CachedCapabilities().max_fragment_samplers == Device::Capabilities().max_fragment_samplers);
 
     // SDL_GPU forbids combining SAMPLER with COMPUTE_STORAGE_READ.
-    TextureDesc invalid_storage{};
-    invalid_storage.width = 8u;
-    invalid_storage.height = 8u;
-    invalid_storage.format = TextureFormat::RGBA8Unorm;
-    invalid_storage.render_target = false;
-    invalid_storage.sampled = true;
-    invalid_storage.storage = true;
-    invalid_storage.storage_read = true;
-    CHECK_FALSE(device.Valid(device.CreateTexture(invalid_storage)));
-
-    TextureDesc valid_sampled_write = invalid_storage;
-    valid_sampled_write.storage_read = false;
-    const TextureHandle sw_tex = device.CreateTexture(valid_sampled_write);
-    REQUIRE(device.Valid(sw_tex));
-
+    TextureDesc desc{8u, 8u, 1u, TextureFormat::RGBA8Unorm, {}, false, true, true, true};
+    CHECK_FALSE(device.Valid(device.CreateTexture(desc)));
+    desc.storage_read = false;
+    const TextureHandle sw_tex = device.CreateTexture(desc);
     const SamplerHandle smp = device.CreateSampler(SamplerDesc{false, false});
-    REQUIRE(device.Valid(smp));
+    REQUIRE((device.Valid(sw_tex) && device.Valid(smp)));
 
-    // Compute sampler binding & compute uniform validation.
     const CommandListHandle cmd = device.BeginCommandList();
-    CHECK_FALSE(device.CmdBindComputeSampler(cmd, sw_tex, smp, 0u)); // outside compute pass
+    CHECK_FALSE(device.CmdBindComputeSampler(cmd, sw_tex, smp, 0u));
     REQUIRE(device.CmdBeginComputePass(cmd, ComputePassDesc{"compute_sampler_pass"}));
     if (Device::Backend() == RHIBackendKind::Null) {
         CHECK(device.CmdBindComputeSampler(cmd, sw_tex, smp, 0u));
@@ -253,17 +181,14 @@ TEST_CASE("rhi_nextgen: cycling_defaults_format_probing_shader_intersection_and_
     const TextureHandle patch_tex =
         device.CreateTexture({4u, 4u, 1u, TextureFormat::RGBA8Unorm, "patch_tex", false, true});
     REQUIRE(device.Valid(patch_tex));
-    const std::vector<byte> init_pixels(4u * 4u * 4u, byte{0x11u});
+    const std::vector<byte> init_pixels(64u, byte{0x11u});
     REQUIRE(device.UploadTextureRgba8(patch_tex, init_pixels));
-    const std::vector<byte> dirty_row(4u * 1u * 4u, byte{0xEEu});
-    REQUIRE(device.UploadTextureRegionRgba8(patch_tex, TextureRegionUpload{0u, 2u, 4u, 1u}, dirty_row));
+    REQUIRE(device.UploadTextureRegionRgba8(patch_tex, {0u, 2u, 4u, 1u}, std::vector<byte>(16u, byte{0xEEu})));
     std::vector<byte> readback;
     REQUIRE(device.DownloadTextureRgba8(patch_tex, readback));
-    REQUIRE(readback.size() == init_pixels.size());
-    CHECK(readback[0u] == byte{0x11u});           // row 0 retained
-    CHECK(readback[1u * 4u * 4u] == byte{0x11u}); // row 1 retained
-    CHECK(readback[2u * 4u * 4u] == byte{0xEEu}); // row 2 updated
-    CHECK(readback[3u * 4u * 4u] == byte{0x11u}); // row 3 retained
+    REQUIRE(readback.size() == 64u);
+    CHECK((readback[0u] == byte{0x11u} && readback[16u] == byte{0x11u} && readback[32u] == byte{0xEEu} &&
+           readback[48u] == byte{0x11u}));
 
     device.DestroyTexture(patch_tex);
     device.DestroySampler(smp);

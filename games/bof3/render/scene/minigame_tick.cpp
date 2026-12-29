@@ -1,0 +1,261 @@
+#include "host_internal.hpp"
+
+#include <algorithm>
+#include <array>
+#include <format>
+
+namespace bof3::scene {
+
+[[nodiscard]] f32 ResolveMoveAxis(u32 held, u32 neg_mask, u32 pos_mask, f32 analog) noexcept;
+void TriggerAreaEncounter(SceneHost& host, const FieldMap& area);
+
+namespace {
+
+constexpr u16 kDefaultWorldAreaId = 16u;
+
+void HandleWorldMapOutcome(SceneHost& host, u16 world_area_id, const FieldMap* world_map,
+                           const world::WorldMapStepResult& res) {
+    switch (res.action) {
+    case world::WorldMapAction::EnterLocation:
+        host.BeginFieldWarpFade(res.target_area, std::format("area{:03d}", res.target_area));
+        return;
+    case world::WorldMapAction::EnterCamp:
+    case world::WorldMapAction::EnterDesertCamp:
+        host.EnterCamp(world_area_id);
+        return;
+    case world::WorldMapAction::EnterFishingSpot:
+        (void)host.EnterFishing(res.fishing_spot > 0u ? res.fishing_spot - 1u : 0u);
+        return;
+    case world::WorldMapAction::EnterFairyVillage:
+        host.EnterFairyVillage();
+        return;
+    case world::WorldMapAction::StartQuestionEncounter:
+        if (world_map != nullptr && !world_map->units.empty()) {
+            TriggerAreaEncounter(host, *world_map);
+        } else {
+            constexpr i32 kWildFoeHp = 40;
+            constexpr i32 kWildFoePwr = 10;
+            constexpr i32 kWildFoeDef = 5;
+            constexpr i32 kWildFoeAgl = 8;
+            Enemy wild{};
+            wild.id = std::max<u32>(1u, res.encounter_slot + 1u);
+            wild.name = "Wild Foe";
+            wild.hp = kWildFoeHp;
+            wild.pwr = kWildFoePwr;
+            wild.def = kWildFoeDef;
+            wild.agl = kWildFoeAgl;
+            const std::array<Enemy, 1> foes{wild};
+            host.EnterBattle(static_cast<u16>(res.encounter_slot), foes, false);
+        }
+        return;
+    case world::WorldMapAction::CrossOuterSea:
+        if (!host.EnterWorldMap(res.target_area, nullptr, nullptr, world_area_id)) {
+            host.BeginFieldWarpFade(res.target_area, std::format("area{:03d}", res.target_area));
+        }
+        return;
+    default:
+        return;
+    }
+}
+
+void HandleCampAction(SceneHost& host, menu::CampScene& camp, const menu::CampOutcome& out) {
+    switch (out.action) {
+    case menu::CampAction::ExitCamp:
+        host.ReturnToField();
+        return;
+    case menu::CampAction::OpenDiary:
+        host.PlaySfxCue(sfx::kConfirm);
+        return;
+    case menu::CampAction::SaveDiarySlot: {
+        const auto port = out.diary_port_index == 0u ? save::MemoryCardPort::Port1 : save::MemoryCardPort::Port2;
+        if (host.SaveToSlot(out.diary_slot, port)) {
+            camp.SetDialogue(std::format("Recorded in Slot {} (Port {}).", out.diary_slot, out.diary_port_index + 1u));
+            host.PlaySfxCue(sfx::kConfirm);
+        } else {
+            camp.SetDialogue("Failed to save to Memory Card.");
+            host.PlaySfxCue(sfx::kError);
+        }
+        return;
+    }
+    case menu::CampAction::OpenSkillNotes:
+        host.EnterMenu(menu::CampMenuTab::Skill, false);
+        return;
+    case menu::CampAction::InspectedMasterDoll: {
+        const CharacterId leader =
+            !host.Roster().active_members.empty() ? host.Roster().active_members.front() : host.Roster().leader;
+        if (leader.Valid() && out.master_id < party::kMasterCount) {
+            const auto mid = static_cast<party::MasterId>(out.master_id);
+            party::MasterRoster::Enroll(host.Roster(), leader, mid);
+            const auto& rec = host.Masters().Get(mid);
+            camp.SetDialogue(
+                std::format("Apprenticed under Master {}!", rec.name.empty() ? StrView{rec.slug} : StrView{rec.name}));
+        }
+        host.PlaySfxCue(sfx::kConfirm);
+        return;
+    }
+    case menu::CampAction::Talked: {
+        auto& roster = host.Roster();
+        const bool in_reserve = std::ranges::contains(roster.reserve_members, out.companion);
+        if (in_reserve && roster.active_members.size() >= 2u) {
+            const CharacterId outgoing = roster.active_members.back();
+            if (party::SwapActiveReserve(roster, outgoing, out.companion)) {
+                camp.SetDialogue("Swapped companion into active party!");
+            }
+        }
+        host.PlaySfxCue(sfx::kConfirm);
+        return;
+    }
+    case menu::CampAction::Rested:
+        host.PlaySfxCue(sfx::kConfirm);
+        return;
+    case menu::CampAction::None:
+        return;
+    }
+}
+
+void EmitCampMenuSfx(SceneHost& host, menu::CampMenuSfx sfx_kind) noexcept {
+    switch (sfx_kind) {
+    case menu::CampMenuSfx::Cursor:
+        host.PlaySfxCue(sfx::kCursor);
+        break;
+    case menu::CampMenuSfx::Confirm:
+        host.PlaySfxCue(sfx::kConfirm);
+        break;
+    case menu::CampMenuSfx::Cancel:
+        host.PlaySfxCue(sfx::kCancel);
+        break;
+    case menu::CampMenuSfx::None:
+        break;
+    }
+}
+
+[[nodiscard]] u8 ResolveFishingTechButton(u32 pressed) noexcept {
+    constexpr u8 kTech3 = 3u;
+    constexpr u8 kTech4 = 4u;
+    if ((pressed & sdk::kInputAction) != 0u) return 1u;
+    if ((pressed & sdk::kInputAuxNorth) != 0u) return 2u;
+    if ((pressed & sdk::kInputPrevious) != 0u) return kTech3;
+    if ((pressed & sdk::kInputNext) != 0u) return kTech4;
+    return 0u;
+}
+
+void StepFairyVillageInput(SceneHost& host, FairyVillageScene& village, const SceneTickInput& in) {
+    constexpr usize kFairyJobCount = 5u;
+    if ((in.repeated & sdk::kInputLeft) != 0u) {
+        const u8 prev = static_cast<u8>((static_cast<u8>(village.zone) + field::kCommuOverlayCount - 1u) %
+                                        field::kCommuOverlayCount);
+        village.zone = static_cast<field::CommuZone>(prev);
+        village.controller.SetActiveZone(village.zone);
+        host.PlaySfxCue(sfx::kCursor);
+    } else if ((in.repeated & sdk::kInputRight) != 0u) {
+        const u8 next = static_cast<u8>((static_cast<u8>(village.zone) + 1u) % field::kCommuOverlayCount);
+        village.zone = static_cast<field::CommuZone>(next);
+        village.controller.SetActiveZone(village.zone);
+        host.PlaySfxCue(sfx::kCursor);
+    }
+    const auto roster = village.controller.Fairies();
+    if (!roster.empty()) {
+        if ((in.repeated & sdk::kInputUp) != 0u) {
+            village.fairy_cursor = (village.fairy_cursor + roster.size() - 1u) % roster.size();
+            host.PlaySfxCue(sfx::kCursor);
+        } else if ((in.repeated & sdk::kInputDown) != 0u) {
+            village.fairy_cursor = (village.fairy_cursor + 1u) % roster.size();
+            host.PlaySfxCue(sfx::kCursor);
+        }
+        if ((in.pressed & sdk::kInputConfirm) != 0u) {
+            const auto& f = roster[village.fairy_cursor % roster.size()];
+            const auto next_job = static_cast<field::FairyJob>((static_cast<usize>(f.job) + 1u) % kFairyJobCount);
+            (void)village.controller.AssignJob(f.id, next_job);
+            host.PlaySfxCue(sfx::kConfirm);
+        }
+    }
+    village.controller.StepTicks(1u, &host.Inventory());
+}
+
+} // namespace
+
+void SceneHost::StepCampScene(CampSceneState& camp, const SceneTickInput& in) {
+    if ((in.pressed & sdk::kInputMenu) != 0u) {
+        PlaySfxCue(sfx::kConfirm);
+        EnterMenu(menu::CampMenuTab::Item, false);
+        return;
+    }
+    const f32 ax = ResolveMoveAxis(in.held, sdk::kInputLeft, sdk::kInputRight, in.move_x);
+    const f32 ay = ResolveMoveAxis(in.held, sdk::kInputUp, sdk::kInputDown, in.move_y);
+    const auto out = camp.scene.Tick(in.fixed_dt, ax, ay, in.pressed, m_roster);
+    HandleCampAction(*this, camp.scene, out);
+}
+
+void SceneHost::StepMenuScene(MenuScene& menu_scene, const SceneTickInput& in) {
+    menu::CampMenuBindings bindings{&m_roster,
+                                    &m_inventory,
+                                    m_content,
+                                    &menu_scene.config,
+                                    menu_scene.in_dungeon,
+                                    false,
+                                    CanEnterDevRoom() == DevRoomEntryVerdict::Allowed,
+                                    &m_camp_cursor_memory};
+    const auto res = menu_scene.camp_menu.Tick(in.repeated, in.pressed, bindings);
+    EmitCampMenuSfx(*this, menu_scene.camp_menu.LastSfx());
+    ApplyMenuConfig(menu_scene.config, menu_scene.camp_menu.SelectedFormation());
+    if (m_cursor_memory) m_camp_cursor_memory = menu_scene.camp_menu.CursorMemory();
+    if (res == menu::CampMenuResult::EnterDevRoom) {
+        (void)TryEnterDevRoom();
+    } else if (res == menu::CampMenuResult::WarpRequested || res == menu::CampMenuResult::EscapeRequested) {
+        BeginFieldWarpFade(kDefaultWorldAreaId, "world", {}, true);
+    } else if (res != menu::CampMenuResult::Active) {
+        ReturnToField();
+    }
+}
+
+void SceneHost::StepInnScene(InnScene& inn, const SceneTickInput& in) {
+    EmitMenuNavigationSfx(*this, in.repeated, in.pressed);
+    (void)inn.controller.Tick(in.pressed, m_roster, m_inventory);
+    if (!inn.controller.IsOpen()) ReturnToField();
+}
+
+void SceneHost::StepShopScene(ShopScene& shop, const SceneTickInput& in) {
+    EmitMenuNavigationSfx(*this, in.repeated, in.pressed);
+    shop.controller.SetCatalog(&m_catalog_view);
+    if (m_content != nullptr) shop.controller.Tick(in.repeated, in.pressed, *m_content, m_inventory);
+    if (!shop.controller.IsOpen()) ReturnToField();
+}
+
+void SceneHost::StepWorldMapScene(WorldMapScene& wm, const SceneTickInput& in) {
+    const u16 warea = wm.world_area_id;
+    const f32 ax = ResolveMoveAxis(in.held, sdk::kInputLeft, sdk::kInputRight, in.move_x);
+    const f32 az = ResolveMoveAxis(in.held, sdk::kInputUp, sdk::kInputDown, in.move_y);
+    const auto res =
+        wm.controller.Step({.move_x = ax, .move_z = az, .pressed_mask = in.pressed}, in.fixed_dt, &m_game_rand, &Bus());
+    HandleWorldMapOutcome(*this, warea, wm.controller.ActiveFieldMap(), res);
+}
+
+void SceneHost::StepFishingScene(FishingScene& fishing, const SceneTickInput& in) {
+    if ((in.pressed & sdk::kInputMenu) != 0u) {
+        PlaySfxCue(sfx::kCancel);
+        ReturnToField();
+        return;
+    }
+    const auto prev_phase = fishing.controller.Phase();
+    const u8 tech_btn = ResolveFishingTechButton(in.pressed);
+    if (tech_btn != 0u) PlaySfxCue(sfx::kCursor);
+    const f32 ax = ResolveMoveAxis(in.held, sdk::kInputLeft, sdk::kInputRight, in.move_x);
+    const f32 ay = ResolveMoveAxis(in.held, sdk::kInputUp, sdk::kInputDown, in.move_y);
+    fishing.controller.Step(
+        {.axis_x = ax, .axis_y = ay, .pressed_mask = in.pressed, .held_mask = in.held, .tech_button = tech_btn},
+        static_cast<f32>(in.fixed_dt), &Bus());
+    if (fishing.controller.Phase() != prev_phase) {
+        PlaySfxCue(fishing.controller.Phase() == field::FishingPhase::CatchCard ? sfx::kVictory : sfx::kConfirm);
+    }
+}
+
+void SceneHost::StepFairyVillageScene(FairyVillageScene& village, const SceneTickInput& in) {
+    if ((in.pressed & (sdk::kInputCancel | sdk::kInputMenu)) != 0u) {
+        PlaySfxCue(sfx::kCancel);
+        ReturnToField();
+        return;
+    }
+    StepFairyVillageInput(*this, village, in);
+}
+
+} // namespace bof3::scene

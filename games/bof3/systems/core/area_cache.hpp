@@ -5,10 +5,10 @@
 
 #include <bof3/assets/schema/content.hpp>
 #include <bof3/systems/core/precision.hpp>
+#include <engine/core/constants.hpp>
 #include <engine/core/memory/lru_cache.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
-#include <engine/platform/constants.hpp>
 
 namespace bof3::core {
 
@@ -31,7 +31,7 @@ struct AreaSpawnPoint {
 class AreaCache {
 public:
     static constexpr usize kDefaultPrefetchNeighbors = 2u;
-    static constexpr bool kConstrainedMemory = ::platform::os::kConstrainedMemory;
+    static constexpr bool kConstrainedMemory = ::core::kConstrainedMemory;
     static constexpr usize kDefaultMaxAreas = kConstrainedMemory ? 8u : 32u;
     static constexpr usize kDefaultMaxBytes = (kConstrainedMemory ? usize{16} : usize{128}) * 1024u * 1024u;
 

@@ -1,11 +1,13 @@
 #pragma once
 
+#include <engine/core/memory/small_vector.hpp>
 #include <engine/core/raii/scope_exit.hpp>
 #include <engine/core/scalars.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <array>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -31,7 +33,9 @@ public:
     static constexpr SubscriptionID kInvalidSubscription = 0;
 
     EventQueue() = default;
-    ~EventQueue() noexcept { *m_lifetime = nullptr; }
+    ~EventQueue() noexcept {
+        if (m_lifetime) *m_lifetime = nullptr;
+    }
     EventQueue(const EventQueue&) = delete;
     EventQueue& operator=(const EventQueue&) = delete;
 
@@ -96,6 +100,7 @@ private:
     };
 
     struct IChannel {
+        bool queued_dirty = false;
         virtual ~IChannel() = default;
         virtual void BeginDispatch() = 0;
         virtual void Deliver() = 0;
@@ -113,20 +118,20 @@ private:
 
         std::vector<Event> pending;
         std::vector<Event> ready;
-        std::vector<std::unique_ptr<Slot>> slots;
+        std::deque<Slot> slots;
 
         void Remove(SubscriptionID id) noexcept override {
             const auto it = std::ranges::find(slots, id, &Slot::id);
             if (it == slots.end()) return;
-            (*it)->id = kInvalidSubscription;
+            it->id = kInvalidSubscription;
         }
 
         void Compact() noexcept override {
-            // Destroy the callable outside vector mutation. Its captures can own other subscriptions.
+            // Destroy the callable outside deque mutation. Its captures can own other subscriptions.
             while (true) {
                 const auto it = std::ranges::find(slots, kInvalidSubscription, &Slot::id);
                 if (it == slots.end()) return;
-                auto removed = std::move(*it);
+                auto removed_fn = std::move(it->fn);
                 slots.erase(it);
             }
         }
@@ -134,7 +139,7 @@ private:
         void Invoke(const Event& event) {
             const usize count = slots.size();
             for (usize i = 0; i < count; ++i) {
-                const auto& slot = *slots[i];
+                const auto& slot = slots[i];
                 if (slot.id) slot.fn(event);
             }
         }
@@ -163,6 +168,7 @@ private:
         void clear() override {
             pending.clear();
             ready.clear();
+            queued_dirty = false;
         }
     };
 
@@ -171,7 +177,12 @@ private:
     }
 
     template <class Event, class... Args> void emplace(Args&&... args) {
-        GetChannel<Event>().pending.emplace_back(std::forward<Args>(args)...);
+        auto& ch = GetChannel<Event>();
+        ch.pending.emplace_back(std::forward<Args>(args)...);
+        if (!ch.queued_dirty) {
+            ch.queued_dirty = true;
+            m_dirty_channels.push_back(&ch);
+        }
         m_pending = true;
     }
 
@@ -212,8 +223,7 @@ private:
         auto& ch = GetChannel<Event>();
         if (key.candidate) Disconnect<Event>(key);
         const auto id = m_next_id++;
-        auto slot = std::make_unique<typename Channel<Event>::Slot>(id, key, std::move(fn));
-        ch.slots.push_back(std::move(slot));
+        ch.slots.emplace_back(id, key, std::move(fn));
         try {
             m_owners.push_back({id, &ch});
         } catch (...) {
@@ -226,21 +236,27 @@ private:
     template <class Event> void Disconnect(Key key) {
         if (auto* ch = FindChannel<Event>()) {
             for (const auto& slot : ch->slots) {
-                if (slot->id && slot->key == key) {
-                    Unsubscribe(slot->id);
+                if (slot.id && slot.key == key) {
+                    Unsubscribe(slot.id);
                     return;
                 }
             }
         }
     }
 
+    [[nodiscard]] const std::shared_ptr<EventQueue*>& EnsureLifetime() {
+        if (!m_lifetime) m_lifetime = std::make_shared<EventQueue*>(this);
+        return m_lifetime;
+    }
+
     static constexpr usize kRecentChannelCacheSize = 8;
     // Dense storage preserves insertion order because channels live until the queue is destroyed.
     ankerl::unordered_dense::map<std::type_index, std::unique_ptr<IChannel>> m_channels;
     std::array<Lookup, kRecentChannelCacheSize> m_recent{};
+    core::SmallVector<IChannel*, 8> m_dirty_channels{};
     // Monotonic IDs keep the lookup table sorted without work during publication.
     std::vector<Owner> m_owners;
-    std::shared_ptr<EventQueue*> m_lifetime = std::make_shared<EventQueue*>(this);
+    std::shared_ptr<EventQueue*> m_lifetime{};
     SubscriptionID m_next_id = 1;
     void Compact() noexcept;
     u32 m_depth{};
@@ -280,8 +296,7 @@ public:
 
 private:
     friend class EventBus;
-    EventSubscription(EventQueue& queue, EventQueue::SubscriptionID id) noexcept
-        : m_owner(queue.m_lifetime), m_id(id) {}
+    EventSubscription(EventQueue& queue, EventQueue::SubscriptionID id) : m_owner(queue.EnsureLifetime()), m_id(id) {}
 
     std::weak_ptr<EventQueue*> m_owner;
     EventQueue::SubscriptionID m_id{};

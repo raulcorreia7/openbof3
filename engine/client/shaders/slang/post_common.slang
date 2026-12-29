@@ -44,11 +44,6 @@ public float3 SampleClampedPos(PostBounds b, float2 pos)
     return SampleClamped(pos, b.minTexel, b.maxTexel, b.invTexSize);
 }
 
-public float3 SampleClampedUv(PostBounds b, float2 uv)
-{
-    return SampleClamped(srcRect.xy + uv * srcRect.zw, b.minTexel, b.maxTexel, b.invTexSize);
-}
-
 // Clamped point fetch into a view-depth sub-rectangle addressed by normalized [0, 1] UV.
 public float sampleNormalizedDepth(Sampler2D depthTex, float4 depthRect, float2 normUv,
                                    int2 depthMax)

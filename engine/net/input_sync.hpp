@@ -5,7 +5,6 @@
 #include <engine/net/protocol.hpp>
 
 #include <array>
-#include <span>
 #include <vector>
 
 namespace net {

@@ -1,0 +1,136 @@
+#include <engine/client/editor/platform.hpp>
+#include <engine/client/render/visual_fx.hpp>
+#include <engine/core/math/color.hpp>
+#include <engine/core/memory/arena.hpp>
+
+#include "renderer_scene_state.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <vector>
+
+namespace client::internal {
+
+namespace {
+
+constexpr Vec2 kWhite{0.5f, 0.5f};
+
+} // namespace
+
+bool Scene::Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewport, Caption& cached) {
+    if (label.text.empty()) return true;
+    if (label.text != cached.text) {
+        cached.run = atlas.shaper.ShapeUtf8(label.text);
+        cached.text = label.text;
+    }
+    const auto& run = cached.run;
+    if (run.glyphs.empty()) return false;
+    const f32 available = std::max(0.0f, 0.99f - label.x) * viewport.x;
+    const f32 scale = std::min(label.height * viewport.y / kFontSize, available / std::max(1.0f, run.total_advance_x));
+    const FontMetrics fm = atlas.shaper.Metrics();
+    const f32 ascent_px = fm.ascent > 0.0f ? fm.ascent : (0.85f * static_cast<f32>(kFontSize));
+    const Vec2 origin{label.x * viewport.x, label.y * viewport.y + ascent_px * scale};
+    BeginQuads(static_cast<i32>(label.layer));
+    const bool shadowed = std::max({label.rgba.x, label.rgba.y, label.rgba.z}) > 0.35f;
+    const auto emit_run = [&](Vec2 shadow_shift, Vec4 color) {
+        Vec2 pen = origin;
+        for (const auto& shaped : run.glyphs) {
+            const auto glyph = atlas.Find(shaped.glyph_id, shaped.font_index);
+            if (!glyph) return false;
+            const Vec2 offset{shaped.x_offset, -shaped.y_offset};
+            const Vec2 pos = pen + (offset + glyph->bearing) * scale;
+            if (glyph->size.x > 0 && glyph->size.y > 0) {
+                Rect((math::Round(pos) + shadow_shift) / viewport, glyph->size * scale / viewport, color, glyph->origin,
+                     glyph->size);
+            }
+            pen += Vec2{shaped.x_advance, -shaped.y_advance} * scale;
+        }
+        return true;
+    };
+    const f32 shadow_px = std::max(1.0f, std::round(scale));
+    constexpr f32 kShadowAlphaScale = 0.88f;
+    if (shadowed && !emit_run({shadow_px, shadow_px}, {0.0f, 0.0f, 0.0f, label.rgba.w * kShadowAlphaScale})) {
+        return false;
+    }
+    return emit_run({0.0f, 0.0f}, label.rgba);
+}
+
+void Scene::AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool, UVec2 viewport,
+                             const WorldLightingState* lighting) {
+    local_lights = {};
+    const f32 view_w = static_cast<f32>(std::max(1u, viewport.x));
+    const f32 view_h = static_cast<f32>(std::max(1u, viewport.y));
+    const f32 inv_w = 1.0f / view_w;
+    const f32 inv_h = 1.0f / view_h;
+
+    for (const LocalLightSlot& light : fx.LocalLights()) {
+        if (!light.active || local_lights.count >= kSceneMaxLocalLights) continue;
+        const usize slot = local_lights.count++;
+        local_lights.pos_radius[slot] = Vec4{light.position.x, light.position.y, light.position.z, light.radius};
+        local_lights.color_intensity[slot] =
+            Vec4{light.linear_color.x, light.linear_color.y, light.linear_color.z, light.intensity};
+    }
+    if (local_lights.count < kSceneMaxLocalLights && pool.HasActiveLights()) {
+        std::array<ParticleLight, kMaxWeatherParticleLights> plights{};
+        const usize pcount = pool.FillParticleLights(plights, view_w);
+        for (usize i = 0u; i < pcount && local_lights.count < kSceneMaxLocalLights; ++i) {
+            const Vec3 srgb = UnpackRgb24(plights[i].color_rgb);
+            const usize slot = local_lights.count++;
+            local_lights.pos_radius[slot] = Vec4{plights[i].x, plights[i].y, plights[i].view_z, plights[i].radius};
+            local_lights.color_intensity[slot] = Vec4{core::SrgbToLinear(srgb.x), core::SrgbToLinear(srgb.y),
+                                                      core::SrgbToLinear(srgb.z), plights[i].intensity};
+        }
+    }
+
+    constexpr f32 kShadowYAspect = 0.45f;
+    constexpr f32 kMaxShadowAlpha = 0.52f;
+    for (const ShadowCasterDesc& caster : fx.ShadowCasters()) {
+        if (!caster.active || caster.radius <= 0.0f) continue;
+        const Vec2 foot_px{caster.foot_pos.x, caster.foot_pos.y};
+        const f32 caster_opacity = std::clamp(caster.opacity, 0.0f, 1.0f);
+        if (lighting != nullptr && lighting->shadows_enabled) {
+            const f32 height_px = caster.height > 0.0f ? caster.height : caster.radius * 2.0f;
+            EmitCharacterShadowQuads(
+                *this,
+                CharacterShadowQuadParams{foot_px, caster.radius, height_px, caster_opacity, kShadowYAspect, viewport},
+                *lighting);
+            continue;
+        }
+        const f32 rx = caster.radius * inv_w;
+        const f32 ry = caster.radius * kShadowYAspect * inv_h;
+        BeginQuads(1, {}, sim::BlendMode::Alpha);
+        Rect(Vec2{foot_px.x * inv_w - rx, foot_px.y * inv_h - ry}, Vec2{rx * 2.0f, ry * 2.0f},
+             Vec4{0.0f, 0.0f, 0.0f, caster_opacity * kMaxShadowAlpha});
+    }
+
+    if (pool.ActiveCount() == 0u) return;
+    const usize max_verts = pool.ActiveCount() * kVerticesPerWeatherParticle;
+    core::ScratchGuard scratch = core::AcquireScratch();
+    core::MutSpan<WeatherParticleVertex> pverts = scratch.Arena().AllocSpanNoZero<WeatherParticleVertex>(max_verts);
+    if (pverts.size() < kVerticesPerWeatherParticle) return;
+    const usize written = pool.FillParticleVertices(pverts, view_w, view_h);
+    constexpr i32 kParticleLayer = 6;
+    constexpr Vec3 kParticleNormal{0.0f, 0.0f, 1.0f};
+    for (usize i = 0u; i + core::kQuadVertexCount <= written; i += core::kQuadVertexCount) {
+        const WeatherParticleVertex& v0 = pverts[i];
+        const sim::BlendMode blend = v0.emissive > 0.25f ? sim::BlendMode::Additive : sim::BlendMode::Alpha;
+        BeginQuads(kParticleLayer, {}, blend);
+        for (usize c = 0u; c < core::kQuadVertexCount; ++c) {
+            const WeatherParticleVertex& pv = pverts[i + c];
+            quad_vertices.push_back(
+                Vertex{Vec3{pv.x * inv_w, pv.y * inv_h, 0.0f}, kWhite, Vec4{pv.r, pv.g, pv.b, pv.a}, kParticleNormal});
+        }
+        batches.back().count += core::kQuadVertexCount;
+    }
+}
+
+bool Capture(Device& device, const Texture& target, cstr path) {
+    std::vector<byte> pixels;
+    constexpr usize kRgbaBytesPerPixel = 4u;
+    const auto expected = static_cast<usize>(target.size.x) * target.size.y * kRgbaBytesPerPixel;
+    return device.DownloadTextureRgba8(target.handle, pixels) && pixels.size() == expected &&
+           SavePngRgba8(path, target.size.x, target.size.y, pixels);
+}
+
+} // namespace client::internal

@@ -8,7 +8,7 @@ StrView FileWatcher::BackendName() noexcept {
     return "emscripten";
 }
 
-FileWatcher::FileWatcher(u64 /*debounce_ms*/) : m_impl(std::make_unique<Impl>()) {}
+FileWatcher::FileWatcher(u64 /*debounce_ms*/) noexcept = default;
 FileWatcher::~FileWatcher() = default;
 
 bool FileWatcher::WatchDirectory(StrView /*directory*/) {

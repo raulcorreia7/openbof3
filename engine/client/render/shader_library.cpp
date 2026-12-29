@@ -1,7 +1,8 @@
-#include <engine/client/shader_library.hpp>
+#include <engine/client/render/shader_library.hpp>
 #include <engine/core/asset_store.hpp>
 #include <engine/core/toml/toml.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/core/vfs/text.hpp>
 #include <engine/platform/fs/files.hpp>
 
 #include "embedded_shaders.hpp"
@@ -34,18 +35,9 @@ void SetErr(Str* error_out, Str msg) {
 }
 
 [[nodiscard]] bool TryReadVfsAtPath(const io::Vfs& vfs, const Str& vfs_path, ShaderResolveResult& out) {
-    const auto opened = vfs.Open(vfs_path);
-    if (!opened) return false;
-    const u64 file_size = (*opened)->size();
-    if (file_size > static_cast<u64>(kMaxShaderOverrideBytes)) return false;
-
-    std::vector<byte> buffer(static_cast<usize>(file_size));
-    if (!buffer.empty()) {
-        const auto read_count = (*opened)->ReadAt(0u, buffer);
-        if (!read_count || *read_count != buffer.size()) return false;
-    }
-
-    out.source.assign(reinterpret_cast<const char*>(buffer.data()), buffer.size());
+    auto text = io::ReadText(vfs, vfs_path, kMaxShaderOverrideBytes);
+    if (!text) return false;
+    out.source = std::move(*text);
     out.path = vfs_path;
     out.overridden = true;
     return true;

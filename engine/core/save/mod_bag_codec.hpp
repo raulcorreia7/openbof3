@@ -4,11 +4,12 @@
 // SectionKind::ModData sections of io::SaveSlotRecord.
 
 #include <engine/core/memory/mod_bag.hpp>
-#include <engine/core/save/archive.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
 namespace io {
+
+struct SaveSlotRecord;
 
 // Replaces SectionKind::ModData sections in slot with one deterministic section per mod namespace.
 // Leaves non-ModData sections and core slot payload untouched.

@@ -1,13 +1,13 @@
 #pragma once
 
 // Bounded O(1) LRU cache with dual entry-count and byte-budget eviction and STL container contract.
-// Zero third-party header leakage; uses flat contiguous slot storage with an intrusive
-// index-based doubly-linked list and open-addressed hash table (zero per-node heap allocs).
+// Uses flat contiguous slot storage with an intrusive index-based doubly-linked list and
+// ankerl::unordered_dense::map for O(1) lookup with zero per-node heap allocations.
 
 #include <engine/core/types.hpp>
 
 #include <algorithm>
-#include <bit>
+#include <ankerl/unordered_dense.h>
 #include <functional>
 #include <iterator>
 #include <limits>
@@ -31,112 +31,9 @@ struct LRUCacheStats {
 namespace core::detail {
 
 inline constexpr u32 kLRUInvalid = std::numeric_limits<u32>::max();
-inline constexpr usize kLRUMinTableCapacity = 16u;
 inline constexpr usize kLRUDefaultMaxEntries = 256u;
 inline constexpr usize kLRUDefaultMaxBytes = usize{16} * kBytesPerMiB;
 inline constexpr usize kLRUInitialReserveCap = 1024u;
-inline constexpr usize kLRURehashLoadNumerator = 7u;
-inline constexpr usize kLRURehashLoadDenominator = 10u;
-
-enum class LRUBucketState : u8 { Empty = 0, Occupied = 1, Tombstone = 2 };
-
-struct LRUBucket {
-    u64 hash = 0u;
-    u32 slot = kLRUInvalid;
-    LRUBucketState state = LRUBucketState::Empty;
-};
-
-class LRUHashTable {
-public:
-    explicit LRUHashTable(usize min_cap = kLRUMinTableCapacity) { Reset(min_cap); }
-
-    void Reset(usize new_cap) {
-        const usize cap = std::bit_ceil(std::max<usize>(kLRUMinTableCapacity, new_cap));
-        m_buckets.assign(cap, LRUBucket{});
-        m_tombstones = 0u;
-    }
-
-    void clear() noexcept {
-        std::ranges::fill(m_buckets, LRUBucket{});
-        m_tombstones = 0u;
-    }
-
-    [[nodiscard]] usize capacity() const noexcept { return m_buckets.size(); }
-    [[nodiscard]] usize Tombstones() const noexcept { return m_tombstones; }
-
-    [[nodiscard]] static usize MaxLoadForCapacity(usize cap) noexcept {
-        return (cap / kLRURehashLoadDenominator) * kLRURehashLoadNumerator +
-               ((cap % kLRURehashLoadDenominator) * kLRURehashLoadNumerator) / kLRURehashLoadDenominator;
-    }
-
-    [[nodiscard]] bool NeedsRehash(usize live_count) const noexcept {
-        const usize max_load = MaxLoadForCapacity(m_buckets.size());
-        return live_count >= max_load || m_tombstones >= max_load - live_count;
-    }
-
-    // Grows only when live occupancy itself exceeds the load factor; otherwise cleans up tombstones in place.
-    [[nodiscard]] usize TargetRehashCapacity(usize live_count) const noexcept {
-        const usize cap = m_buckets.size();
-        if (live_count >= MaxLoadForCapacity(cap)) {
-            constexpr usize kMaxPow2 = usize{1} << (std::numeric_limits<usize>::digits - 1);
-            return cap < kMaxPow2 ? cap * 2u : cap;
-        }
-        return cap;
-    }
-
-    template <class KeyMatch> [[nodiscard]] usize FindBucket(u64 h, usize live_count, KeyMatch&& match) const {
-        if (m_buckets.empty() || live_count == 0u) return m_buckets.size();
-        const usize mask = m_buckets.size() - 1u;
-        usize idx = static_cast<usize>(h) & mask;
-        for (usize probe = 0; probe < m_buckets.size(); ++probe) {
-            const LRUBucket& b = m_buckets[idx];
-            if (b.state == LRUBucketState::Empty) return m_buckets.size();
-            if (b.state == LRUBucketState::Occupied && b.hash == h && match(b.slot)) {
-                return idx;
-            }
-            idx = (idx + 1u) & mask;
-        }
-        return m_buckets.size();
-    }
-
-    [[nodiscard]] u32 SlotAt(usize bucket_idx) const noexcept {
-        return bucket_idx == m_buckets.size() ? kLRUInvalid : m_buckets[bucket_idx].slot;
-    }
-
-    void InsertBucket(u32 slot_idx, u64 h) noexcept {
-        const usize mask = m_buckets.size() - 1u;
-        usize idx = static_cast<usize>(h) & mask;
-        usize first_tombstone = m_buckets.size();
-        for (usize probe = 0; probe < m_buckets.size(); ++probe) {
-            LRUBucket& b = m_buckets[idx];
-            if (b.state == LRUBucketState::Empty) {
-                const usize target = first_tombstone != m_buckets.size() ? first_tombstone : idx;
-                if (target == first_tombstone) --m_tombstones;
-                m_buckets[target] = LRUBucket{h, slot_idx, LRUBucketState::Occupied};
-                return;
-            }
-            if (b.state == LRUBucketState::Tombstone && first_tombstone == m_buckets.size()) {
-                first_tombstone = idx;
-            }
-            idx = (idx + 1u) & mask;
-        }
-        if (first_tombstone != m_buckets.size()) {
-            --m_tombstones;
-            m_buckets[first_tombstone] = LRUBucket{h, slot_idx, LRUBucketState::Occupied};
-        }
-    }
-
-    void MarkTombstone(usize bucket_idx) noexcept {
-        if (bucket_idx == m_buckets.size()) return;
-        m_buckets[bucket_idx].state = LRUBucketState::Tombstone;
-        m_buckets[bucket_idx].slot = kLRUInvalid;
-        ++m_tombstones;
-    }
-
-private:
-    std::vector<LRUBucket> m_buckets;
-    usize m_tombstones = 0u;
-};
 
 template <class Slot> void LruPushFront(std::vector<Slot>& slots, u32& head, u32& tail, u32 idx) noexcept {
     slots[idx].prev = kLRUInvalid;
@@ -182,9 +79,10 @@ public:
 
     explicit BoundedLRUCache(usize max_entries = detail::kLRUDefaultMaxEntries,
                              usize max_bytes = detail::kLRUDefaultMaxBytes)
-        : m_max_entries(std::max<usize>(1u, max_entries)), m_max_bytes(max_bytes),
-          m_table(InitialTableCapacity(m_max_entries)) {
-        m_slots.reserve(std::min<usize>(m_max_entries, detail::kLRUInitialReserveCap));
+        : m_max_entries(std::max<usize>(1u, max_entries)), m_max_bytes(max_bytes) {
+        const usize initial_reserve = std::min<usize>(m_max_entries, detail::kLRUInitialReserveCap);
+        m_slots.reserve(initial_reserve);
+        m_index.reserve(initial_reserve);
     }
 
     BoundedLRUCache(const BoundedLRUCache&) = delete;
@@ -234,10 +132,6 @@ public:
             EvictTail();
         }
 
-        if (m_table.NeedsRehash(m_count)) {
-            Rehash(m_table.TargetRehashCapacity(m_count));
-        }
-
         const u32 idx = AllocateSlot();
         Slot& s = m_slots[idx];
         s.key = std::move(key);
@@ -247,7 +141,7 @@ public:
         s.prev = kInvalid;
         s.next = kInvalid;
 
-        m_table.InsertBucket(idx, ComputeHash(s.key));
+        m_index.emplace(s.key, idx);
         detail::LruPushFront(m_slots, m_head, m_tail, idx);
         ++m_count;
         m_bytes_used += byte_cost;
@@ -259,16 +153,18 @@ public:
     }
 
     template <class K> bool erase(const K& key) {
-        const usize bucket_idx = FindBucket(key);
-        if (bucket_idx == m_table.capacity()) return false;
-        ReleaseSlot(m_table.SlotAt(bucket_idx), bucket_idx);
+        const auto it = m_index.find(key);
+        if (it == m_index.end()) return false;
+        const u32 slot_idx = it->second;
+        m_index.erase(it);
+        ReleaseSlot(slot_idx);
         return true;
     }
 
     void clear() noexcept {
         m_slots.clear();
         m_free_list.clear();
-        m_table.clear();
+        m_index.clear();
         m_head = kInvalid;
         m_tail = kInvalid;
         m_count = 0u;
@@ -288,7 +184,7 @@ public:
     [[nodiscard]] usize BytesUsed() const noexcept { return m_bytes_used; }
     [[nodiscard]] usize MaxBytes() const noexcept { return m_max_bytes; }
     [[nodiscard]] usize MaxEntries() const noexcept { return m_max_entries; }
-    [[nodiscard]] usize TableCapacity() const noexcept { return m_table.capacity(); }
+    [[nodiscard]] usize TableCapacity() const noexcept { return m_index.bucket_count(); }
 
     [[nodiscard]] LRUCacheStats Stats() const noexcept {
         return LRUCacheStats{m_count, m_max_entries, m_bytes_used, m_max_bytes, m_hits, m_misses, m_evictions};
@@ -301,12 +197,6 @@ public:
     }
 
 private:
-    [[nodiscard]] static usize InitialTableCapacity(usize max_entries) noexcept {
-        constexpr usize kHalfMax = std::numeric_limits<usize>::max() / 2u;
-        const usize doubled = max_entries > kHalfMax ? detail::kLRUInitialReserveCap * 2u : max_entries * 2u;
-        return std::max<usize>(detail::kLRUMinTableCapacity, doubled);
-    }
-
     [[nodiscard]] static bool WouldExceedBudget(usize current_bytes, usize add_bytes, usize max_bytes) noexcept {
         if (add_bytes > std::numeric_limits<usize>::max() - current_bytes) return true;
         return max_bytes > 0u && current_bytes + add_bytes > max_bytes;
@@ -378,24 +268,9 @@ public:
     [[nodiscard]] const_iterator cend() const noexcept { return end(); }
 
 private:
-    template <class K> [[nodiscard]] u64 ComputeHash(const K& key) const {
-        const u64 h = static_cast<u64>(m_hasher(key));
-        return h == 0u ? 1u : h;
-    }
-
-    template <class K> [[nodiscard]] usize FindBucket(const K& key) const {
-        return m_table.FindBucket(ComputeHash(key), m_count, [&](u32 slot) { return m_eq(m_slots[slot].key, key); });
-    }
-
-    template <class K> [[nodiscard]] u32 LookupSlot(const K& key) const { return m_table.SlotAt(FindBucket(key)); }
-
-    void Rehash(usize new_cap) {
-        m_table.Reset(new_cap);
-        for (u32 i = 0; i < static_cast<u32>(m_slots.size()); ++i) {
-            if (m_slots[i].occupied) {
-                m_table.InsertBucket(i, ComputeHash(m_slots[i].key));
-            }
-        }
+    template <class K> [[nodiscard]] u32 LookupSlot(const K& key) const {
+        const auto it = m_index.find(key);
+        return it == m_index.end() ? kInvalid : it->second;
     }
 
     [[nodiscard]] u32 AllocateSlot() {
@@ -409,8 +284,7 @@ private:
         return idx;
     }
 
-    void ReleaseSlot(u32 slot_idx, usize bucket_idx) {
-        m_table.MarkTombstone(bucket_idx);
+    void ReleaseSlot(u32 slot_idx) {
         detail::LruUnlink(m_slots, m_head, m_tail, slot_idx);
         m_bytes_used -= m_slots[slot_idx].byte_cost;
         m_slots[slot_idx].occupied = false;
@@ -430,7 +304,8 @@ private:
     void EvictTail() {
         if (m_tail == kInvalid) return;
         const u32 victim = m_tail;
-        ReleaseSlot(victim, FindBucket(m_slots[victim].key));
+        m_index.erase(m_slots[victim].key);
+        ReleaseSlot(victim);
         ++m_evictions;
     }
 
@@ -452,9 +327,7 @@ private:
 
     std::vector<Slot> m_slots;
     std::vector<u32> m_free_list;
-    detail::LRUHashTable m_table;
-    Hash m_hasher{};
-    KeyEqual m_eq{};
+    ankerl::unordered_dense::map<Key, u32, Hash, KeyEqual> m_index;
 };
 
 } // namespace core

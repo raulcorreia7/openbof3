@@ -1,5 +1,6 @@
 #include <engine/core/vfs/overlay.hpp>
 #include <engine/core/vfs/path.hpp>
+#include <engine/core/vfs/source.hpp>
 
 #include "walk.hpp"
 
@@ -192,8 +193,11 @@ core::Expected<std::unique_ptr<ByteSource>, VfsError> Vfs::Open(core::StrView pa
 }
 
 core::Expected<usize, VfsError> Vfs::ReadRange(core::StrView path, u64 offset, core::MutByteSpan out) const {
-    const auto source = Open(path);
+    const auto file = SelectFile(path);
+    if (!file) return std::unexpected(file.error());
+    auto source = file->m_owner->Open(file->m_path);
     if (!source) return std::unexpected(source.error());
+    if ((*source)->size() != file->m_size) return std::unexpected(VfsError::Io);
     return (*source)->ReadAt(offset, out).transform_error([](ReadError error) {
         return error == ReadError::OutOfRange ? VfsError::OutOfRange : VfsError::Io;
     });

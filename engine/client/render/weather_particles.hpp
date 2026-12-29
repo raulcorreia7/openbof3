@@ -215,9 +215,6 @@ public:
     void Seed(u32 seed) noexcept;
     void Clear() noexcept;
     void SetVanillaDisabled(bool disabled) noexcept;
-    [[nodiscard]] bool IsVanillaDisabled() const noexcept { return m_vanilla_disabled; }
-    void SetLogicalViewWidth(f32 width) noexcept;
-    [[nodiscard]] f32 LogicalViewWidth() const noexcept { return m_logical_view_w; }
     [[nodiscard]] usize ActiveCount() const noexcept { return m_vanilla_disabled ? 0u : m_count; }
     [[nodiscard]] bool HasActiveLights() const noexcept;
 
@@ -230,8 +227,6 @@ public:
     [[nodiscard]] usize FillParticleVertices(MutSpan<WeatherParticleVertex> out, f32 view_w, f32 view_h) const noexcept;
 
     [[nodiscard]] usize FillParticleLights(MutSpan<ParticleLight> out, f32 logical_view_w = 0.0f) noexcept;
-
-    [[nodiscard]] WeatherConfig ResolveAreaConfig(const WeatherPresetTable& table, u16 area_id) const noexcept;
 
 private:
     struct ParticleInit {
@@ -258,11 +253,6 @@ private:
     void PushParticle(const ParticleInit& init) noexcept;
     void RemoveAt(usize idx) noexcept;
     void SpawnAmbient(const WeatherConfig& cfg) noexcept;
-    void SpawnRain(const WeatherConfig& cfg, ParticleLayer layer, Vec3 tint) noexcept;
-    void SpawnSnow(const WeatherConfig& cfg, ParticleLayer layer, Vec3 tint) noexcept;
-    void SpawnSand(const WeatherConfig& cfg, ParticleLayer layer, Vec3 tint) noexcept;
-    void SpawnGlow(const WeatherConfig& cfg, ParticleLayer layer, Vec3 tint) noexcept;
-    void SpawnLeaf(const WeatherConfig& cfg, ParticleLayer layer, Vec3 tint) noexcept;
     void StepSpawner(const WeatherConfig& cfg, f32 dt) noexcept;
     [[nodiscard]] bool StepOne(usize idx, f32 dt, f32 cam_dx_norm, f32 cam_dy_norm) noexcept;
     [[nodiscard]] f32 EffectiveAlpha(usize idx) const noexcept;
@@ -299,7 +289,6 @@ private:
     usize m_count = 0u;
     u32 m_rng = kDefaultWeatherSeed;
     f32 m_spawn_accum = 0.0f;
-    f32 m_logical_view_w = kDefaultWeatherViewW;
     u32 m_next_light_id = kInitialParticleLightId;
     bool m_vanilla_disabled = false;
 };
