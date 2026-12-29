@@ -706,4 +706,186 @@ TEST_CASE("updater: InstallVerifiedMod verification, rollback, stale generation,
     CHECK(ReadBinaryFile(mods_dir / "mod-alt-pack.zip") == mod_toml_zip);
 }
 
+TEST_CASE("updater: protected user-data paths, atomic swap, rollback, and stale cleanup") {
+    for (StrView prot : {
+             "saves/slot1.sav",
+             "SAVES/slot2.sav",
+             "./states/quick.state",
+             "/mods/custom.zip",
+             "mod-storage/pack/data.bin",
+             "guides/notes.md",
+             "cache/shader.bin",
+             "crashes/dump.txt",
+             "config/profile.toml",
+             "settings.toml",
+             "SETTINGS.TOML",
+             "input.toml",
+             "logs/latest.log",
+             "registry/components.toml",
+             "\\Logs\\session.log",
+         }) {
+        CHECK(IsProtectedUserDataPath(prot));
+    }
+    for (StrView unprot : {"bin/client", "modules/libcore.so", "assets/ui.pak", "README.md", ""}) {
+        CHECK_FALSE(IsProtectedUserDataPath(unprot));
+    }
+
+    const ScopedTempDir tmp{"protected-swap"};
+    const std::filesystem::path install_dir = tmp.path / "install";
+    const std::filesystem::path staging_dir = tmp.path / "staging";
+    const std::filesystem::path backup_dir = tmp.path / "backup";
+
+    const std::array<std::pair<StrView, StrView>, 12u> protected_files{{
+        {"saves/slot01.sav", "SAVE_SLOT_01_BYTES"},
+        {"states/slot01.state", "QUICKSAVE_STATE_BYTES"},
+        {"mods/community-pack.zip", "MOD_ARCHIVE_BYTES"},
+        {"mod-storage/community-pack/prefs.toml", "MOD_STORAGE_BYTES"},
+        {"guides/walkthrough.txt", "USER_GUIDE_BYTES"},
+        {"cache/pipeline.cache", "SHADER_CACHE_BYTES"},
+        {"crashes/crash-001.log", "CRASH_DUMP_BYTES"},
+        {"config/profile.toml", "PROFILE_CONFIG_BYTES"},
+        {"settings.toml", "volume = 0.8\n"},
+        {"input.toml", "confirm = \"A\"\n"},
+        {"logs/client.log", "CLIENT_LOG_BYTES"},
+        {"registry/installed.toml", "REGISTRY_BYTES"},
+    }};
+    for (const auto& [rel, content] : protected_files) {
+        WriteBinaryFile(install_dir / rel, content);
+    }
+
+    auto hash_protected = [&]() -> std::vector<Str> {
+        std::vector<Str> digests;
+        digests.reserve(protected_files.size());
+        for (const auto& [rel, unused] : protected_files) {
+            (void)unused;
+            const Str bytes = ReadBinaryFile(install_dir / rel);
+            digests.push_back(core::Sha256Hex(AsBytes(bytes)));
+        }
+        return digests;
+    };
+
+    const std::vector<Str> baseline_protected_hashes = hash_protected();
+
+    WriteBinaryFile(install_dir / "bin/client", "OLD_CLIENT_V1");
+    WriteBinaryFile(install_dir / "assets/core.pak", "OLD_CORE_PAK_V1");
+    WriteBinaryFile(install_dir / "assets/legacy.pak", "STALE_LEGACY_PAK");
+
+    WriteBinaryFile(staging_dir / "bin/client", "NEW_CLIENT_V2");
+    WriteBinaryFile(staging_dir / "assets/core.pak", "NEW_CORE_PAK_V2");
+    WriteBinaryFile(staging_dir / "assets/extra.pak", "NEW_EXTRA_PAK_V2");
+
+    const std::vector<Str> owned_v2{"bin/client", "assets/core.pak", "assets/extra.pak"};
+    const std::vector<Str> owned_v1{"bin/client", "assets/core.pak", "assets/legacy.pak"};
+
+    // Reject protected paths, empty paths, absolute paths, and traversal in owned or previous lists.
+    const std::vector<Str> bad_protected{"saves/slot01.sav"};
+    const std::vector<Str> bad_settings{"SETTINGS.TOML"};
+    const std::vector<Str> bad_traversal{"../escape.bin"};
+    const std::vector<Str> bad_absolute{"/etc/passwd"};
+    const std::vector<Str> bad_empty{""};
+    CHECK_FALSE(ExecuteProtectedUpdateSwap(install_dir.string(), staging_dir.string(), backup_dir.string(),
+                                           bad_protected, owned_v1)
+                    .has_value());
+    CHECK_FALSE(ExecuteProtectedUpdateSwap(install_dir.string(), staging_dir.string(), backup_dir.string(), owned_v2,
+                                           bad_settings)
+                    .has_value());
+    CHECK_FALSE(ExecuteProtectedUpdateSwap(install_dir.string(), staging_dir.string(), backup_dir.string(),
+                                           bad_traversal, owned_v1)
+                    .has_value());
+    CHECK_FALSE(ExecuteProtectedUpdateSwap(install_dir.string(), staging_dir.string(), backup_dir.string(),
+                                           bad_absolute, owned_v1)
+                    .has_value());
+    CHECK_FALSE(
+        ExecuteProtectedUpdateSwap(install_dir.string(), staging_dir.string(), backup_dir.string(), bad_empty, owned_v1)
+            .has_value());
+    CHECK(hash_protected() == baseline_protected_hashes);
+
+    // Injected mid-swap failure rolls back cleanly and preserves byte-identical install & protected trees.
+    const auto rolled = ExecuteProtectedUpdateSwap(install_dir.string(), staging_dir.string(), backup_dir.string(),
+                                                   owned_v2, owned_v1, true);
+    REQUIRE(rolled.has_value());
+    CHECK_FALSE(rolled->committed);
+    CHECK(rolled->rolled_back);
+    CHECK(rolled->removed_stale_files == 0u);
+    CHECK_FALSE(rolled->error.empty());
+    CHECK(ReadBinaryFile(install_dir / "bin/client") == "OLD_CLIENT_V1");
+    CHECK(ReadBinaryFile(install_dir / "assets/core.pak") == "OLD_CORE_PAK_V1");
+    CHECK(ReadBinaryFile(install_dir / "assets/legacy.pak") == "STALE_LEGACY_PAK");
+    CHECK_FALSE(std::filesystem::exists(install_dir / "assets/extra.pak"));
+    CHECK(hash_protected() == baseline_protected_hashes);
+
+    // Successful swap updates owned files, removes stale component files, and keeps protected trees byte-identical.
+    const auto swapped = ExecuteProtectedUpdateSwap(install_dir.string(), staging_dir.string(), backup_dir.string(),
+                                                    owned_v2, owned_v1, false);
+    REQUIRE(swapped.has_value());
+    CHECK(swapped->committed);
+    CHECK_FALSE(swapped->rolled_back);
+    CHECK(swapped->removed_stale_files == 1u);
+    CHECK(swapped->error.empty());
+    CHECK(ReadBinaryFile(install_dir / "bin/client") == "NEW_CLIENT_V2");
+    CHECK(ReadBinaryFile(install_dir / "assets/core.pak") == "NEW_CORE_PAK_V2");
+    CHECK(ReadBinaryFile(install_dir / "assets/extra.pak") == "NEW_EXTRA_PAK_V2");
+    CHECK_FALSE(std::filesystem::exists(install_dir / "assets/legacy.pak"));
+    CHECK(hash_protected() == baseline_protected_hashes);
+}
+
+TEST_CASE("updater: ApplyPendingUpdate enforces non-increasing version rejection and equal-version repair opt-in") {
+    constexpr StrView kPayload = "abc";
+    constexpr StrView kSig = "goodsig!";
+    constexpr StrView kSigHex = "676f6f6473696721";
+    constexpr StrView kBadSigHex = "6261642d73696721";
+
+    PendingUpdateRecord rec{};
+    rec.version = "2.0.0";
+    rec.tag = "v2.0.0";
+    rec.staging_dir = "/var/opt/client/staging";
+    rec.backup_dir = "/var/opt/client/backup";
+    rec.archive_sha256 = Str{kShaAbc};
+    rec.forced = true;
+    rec.channel = "stable";
+    rec.target_platform = "linux-x64";
+    rec.component = "core-engine";
+    rec.abi_version = 1u;
+    rec.signature_hex = Str{kSigHex};
+
+    const SignedUpdateMetadata meta{
+        .version = rec.version,
+        .target_platform = rec.target_platform,
+        .component = rec.component,
+        .abi_version = rec.abi_version,
+        .sha256_digest = rec.archive_sha256,
+    };
+    const auto canonical = CanonicalizeSignedUpdateMetadata(meta);
+    REQUIRE(canonical.has_value());
+
+    const UpdateSignatureVerifyFn verify = [&](ByteSpan payload, ByteSpan sig) {
+        return StrView{reinterpret_cast<const core::c8*>(payload.data()), payload.size()} == *canonical &&
+               StrView{reinterpret_cast<const core::c8*>(sig.data()), sig.size()} == kSig;
+    };
+    const ReadStagedBytesFn read_good = [&](StrView) -> core::Expected<Str, Str> { return Str{kPayload}; };
+    const ReadStagedBytesFn read_bad = [&](StrView) -> core::Expected<Str, Str> { return Str{"tampered"}; };
+
+    core::u32 commit_count = 0u;
+    const ApplyStagedCommitFn commit = [&](const PendingUpdateRecord&, ByteSpan) -> core::Expected<void, Str> {
+        ++commit_count;
+        return {};
+    };
+
+    // forced=true must NEVER bypass downgrade or equal-version rejection.
+    CHECK_FALSE(ApplyPendingUpdate(rec, "2.1.0", verify, read_good, commit, 1u, false).has_value());
+    CHECK_FALSE(ApplyPendingUpdate(rec, "2.1.0", verify, read_good, commit, 1u, true).has_value());
+    CHECK_FALSE(ApplyPendingUpdate(rec, "2.0.0", verify, read_good, commit, 1u, false).has_value());
+
+    // Equal-version repair opt-in still enforces signature and SHA-256 verification.
+    auto bad_sig_rec = rec;
+    bad_sig_rec.signature_hex = Str{kBadSigHex};
+    CHECK_FALSE(ApplyPendingUpdate(bad_sig_rec, "2.0.0", verify, read_good, commit, 1u, true).has_value());
+    CHECK_FALSE(ApplyPendingUpdate(rec, "2.0.0", verify, read_bad, commit, 1u, true).has_value());
+    CHECK(commit_count == 0u);
+
+    // Explicit equal-version repair opt-in succeeds when signature and SHA-256 are valid.
+    CHECK(ApplyPendingUpdate(rec, "2.0.0", verify, read_good, commit, 1u, true).has_value());
+    CHECK(commit_count == 1u);
+}
+
 } // namespace

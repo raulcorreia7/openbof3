@@ -4,6 +4,7 @@
 // to BOF3 combat/encounter formulas with optional uncapped i64 evaluation vs vanilla caps.
 
 #include <bof3/assets/schema/content.hpp>
+#include <bof3/extras/enhanced_settings.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
@@ -19,6 +20,7 @@ struct ScalingRuntimeState {
     sim::scaling::ScalingConfig config = sim::scaling::DefaultScalingConfig();
     sim::scaling::ScaleCurve active_curve = sim::scaling::ScaleCurve::Off;
     ::core::i32 dragon_tier = 0;
+    bool adaptive_director = false;
     bool loaded_from_vfs = false;
     bool vanilla_caps = false;
 
@@ -26,6 +28,26 @@ struct ScalingRuntimeState {
         return active_curve != sim::scaling::ScaleCurve::Off || dragon_tier > 0;
     }
 };
+
+enum class GameplayPresetId : ::core::u8 {
+    Off = 0,
+    Balanced = 1,
+    Dynamic = 2,
+    Challenge = 3,
+    Overdrive = 4,
+    Custom = 5,
+};
+
+void ApplyGameplayPreset(EnhancedSettings& settings, sim::scaling::ScalingConfig& config,
+                         GameplayPresetId preset) noexcept;
+
+[[nodiscard]] GameplayPresetId DetectGameplayPreset(const EnhancedSettings& settings,
+                                                    const sim::scaling::ScalingConfig& config) noexcept;
+
+void ApplyGameplayPreset(EnhancedSettings& settings, ScalingRuntimeState& state, GameplayPresetId preset) noexcept;
+
+[[nodiscard]] GameplayPresetId DetectGameplayPreset(const EnhancedSettings& settings,
+                                                    const ScalingRuntimeState& state) noexcept;
 
 // Pure POD enemy stat block so bof3_extras has zero dependency on bof3_systems.
 struct ScaledEnemyStats {

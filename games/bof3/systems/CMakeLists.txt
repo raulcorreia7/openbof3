@@ -37,6 +37,7 @@ add_library(bof3_systems STATIC
 	battle/combat_status_round.cpp
 	battle/combat_targeting_learn.cpp
 	battle/command_ring.cpp
+	battle/enemy_action_director.cpp
 	battle/turn_scheduler.cpp
 	field/camp_equip_service.cpp
 	field/camp_field_magic.cpp
@@ -94,6 +95,7 @@ target_sources(bof3_systems PUBLIC
 		battle/combat_resolver.hpp
 		battle/command_ring.hpp
 		battle/contracts.hpp
+		battle/enemy_action_director.hpp
 		battle/turn_scheduler.hpp
 		field/camp_menu.hpp
 		field/camp_scene.hpp
@@ -128,7 +130,7 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 		tests/field_script_test.cpp
 		tests/save_modding_test.cpp
 	)
-	target_link_libraries(bof3_systems_tests PRIVATE bof3::systems bof3::importer engine::archive engine::test_main engine::warnings)
+	target_link_libraries(bof3_systems_tests PRIVATE bof3::systems bof3::extras bof3::importer engine::archive engine::test_main engine::warnings)
 	target_compile_definitions(bof3_systems_tests PRIVATE BOF3_PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../packs")
 	add_test(NAME bof3_systems_tests COMMAND bof3_systems_tests)
 	set_tests_properties(bof3_systems_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")

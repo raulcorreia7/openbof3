@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstring>
 #include <format>
+#include <limits>
 
 namespace bof3::save {
 namespace {
@@ -23,6 +24,10 @@ constexpr u8 kPs1StateDeletedLast = 0xA3u;
 constexpr u8 kPs1StateInUseFirst = 0x51u;
 constexpr u16 kPs1NextEnd = 0xFFFFu;
 constexpr u32 kPs1BrokenSentinel = 0xFFFFFFFFu;
+constexpr i64 kPs1FieldMaxHp = std::numeric_limits<u16>::max();
+constexpr i64 kPs1FieldMaxAp = std::numeric_limits<u16>::max();
+constexpr i64 kPs1FieldMaxCurrency = std::numeric_limits<u32>::max();
+constexpr usize kPs1ActivePartySlots = 3u;
 
 [[nodiscard]] u8 Ps1FrameXor(ByteSpan frame) noexcept {
     u8 x = 0u;
@@ -163,6 +168,71 @@ Expected<void, MemoryCardError> DeleteCardSlot(MutByteSpan card, u32 slot_1_base
     return {};
 }
 
+RetailExportLossReport AnalyzeRetailExportLosses(i64 max_hp, i64 max_ap, i64 currency, usize active_party_count,
+                                                 usize item_stack_overflows) noexcept {
+    RetailExportLossReport report{};
+    if (max_hp > kPs1FieldMaxHp) ++report.truncated_stats;
+    if (max_ap > kPs1FieldMaxAp) ++report.truncated_stats;
+    if (currency > kPs1FieldMaxCurrency) ++report.truncated_stats;
+    if (active_party_count > kPs1ActivePartySlots) {
+        const usize extra_slots = active_party_count - kPs1ActivePartySlots;
+        report.truncated_slots = static_cast<u32>(std::min<usize>(extra_slots, std::numeric_limits<u32>::max()));
+    }
+    if (item_stack_overflows > 0u) {
+        report.truncated_items =
+            static_cast<u32>(std::min<usize>(item_stack_overflows, std::numeric_limits<u32>::max()));
+    }
+    report.has_losses = (report.truncated_stats > 0u) || (report.truncated_items > 0u) || (report.truncated_slots > 0u);
+    return report;
+}
+
+Expected<void, MemoryCardError> CopyCardSlot(MutByteSpan card, u32 src_slot, u32 dst_slot) {
+    if (const auto ok = ValidateCardAndSlot(card, src_slot); !ok) return std::unexpected(ok.error());
+    if (const auto ok = ValidateCardAndSlot(card, dst_slot); !ok) return std::unexpected(ok.error());
+
+    const ByteSpan src_dir = card.subspan(usize{src_slot} * kPs1MemCardFrameSize, kPs1MemCardFrameSize);
+    if (IsFreeState(static_cast<u8>(src_dir[0]))) {
+        return std::unexpected(MemoryCardError::SlotEmpty);
+    }
+    if (src_slot == dst_slot) return {};
+
+    std::memcpy(card.data() + usize{dst_slot} * kPs1MemCardFrameSize, src_dir.data(), kPs1MemCardFrameSize);
+    std::memcpy(card.data() + usize{dst_slot} * kPs1MemCardBlockBytes,
+                card.data() + usize{src_slot} * kPs1MemCardBlockBytes, kPs1MemCardBlockBytes);
+    return {};
+}
+
+Expected<void, MemoryCardError> MoveCardSlot(MutByteSpan card, u32 src_slot, u32 dst_slot) {
+    if (const auto ok = ValidateCardAndSlot(card, src_slot); !ok) return std::unexpected(ok.error());
+    if (const auto ok = ValidateCardAndSlot(card, dst_slot); !ok) return std::unexpected(ok.error());
+
+    const ByteSpan src_dir = card.subspan(usize{src_slot} * kPs1MemCardFrameSize, kPs1MemCardFrameSize);
+    if (IsFreeState(static_cast<u8>(src_dir[0]))) {
+        return std::unexpected(MemoryCardError::SlotEmpty);
+    }
+    if (src_slot == dst_slot) return {};
+
+    std::memcpy(card.data() + usize{dst_slot} * kPs1MemCardFrameSize, src_dir.data(), kPs1MemCardFrameSize);
+    std::memcpy(card.data() + usize{dst_slot} * kPs1MemCardBlockBytes,
+                card.data() + usize{src_slot} * kPs1MemCardBlockBytes, kPs1MemCardBlockBytes);
+    return DeleteCardSlot(card, src_slot);
+}
+
+Expected<void, MemoryCardError> SwapCardSlots(MutByteSpan card, u32 slot_a, u32 slot_b) {
+    if (const auto ok = ValidateCardAndSlot(card, slot_a); !ok) return std::unexpected(ok.error());
+    if (const auto ok = ValidateCardAndSlot(card, slot_b); !ok) return std::unexpected(ok.error());
+    if (slot_a == slot_b) return {};
+
+    byte* dir_a = card.data() + usize{slot_a} * kPs1MemCardFrameSize;
+    byte* dir_b = card.data() + usize{slot_b} * kPs1MemCardFrameSize;
+    std::swap_ranges(dir_a, dir_a + kPs1MemCardFrameSize, dir_b);
+
+    byte* blk_a = card.data() + usize{slot_a} * kPs1MemCardBlockBytes;
+    byte* blk_b = card.data() + usize{slot_b} * kPs1MemCardBlockBytes;
+    std::swap_ranges(blk_a, blk_a + kPs1MemCardBlockBytes, blk_b);
+    return {};
+}
+
 Expected<std::array<MemoryCardSlotInfo, kPs1MemCardSlotCount>, MemoryCardError> InspectMemoryCard(ByteSpan card,
                                                                                                   MemoryCardPort port) {
     if (card.size() != kPs1MemCardSize) return std::unexpected(MemoryCardError::InvalidCardSize);
@@ -284,6 +354,36 @@ Expected<void, MemoryCardError> MemoryCardBrowser::DeleteSelected() {
     auto res = DeleteCardSlot(MutableCardBytes(m_active_port), m_selected_slot);
     if (res) RefreshPort(m_active_port);
     return res;
+}
+
+Expected<void, MemoryCardError> MemoryCardBrowser::CopySlot(u32 src_slot, u32 dst_slot) {
+    const usize idx = PortIdx(m_active_port);
+    std::vector<byte> staged = m_cards[idx];
+    auto res = CopyCardSlot(staged, src_slot, dst_slot);
+    if (!res) return res;
+    m_cards[idx] = std::move(staged);
+    RefreshPort(m_active_port);
+    return {};
+}
+
+Expected<void, MemoryCardError> MemoryCardBrowser::MoveSlot(u32 src_slot, u32 dst_slot) {
+    const usize idx = PortIdx(m_active_port);
+    std::vector<byte> staged = m_cards[idx];
+    auto res = MoveCardSlot(staged, src_slot, dst_slot);
+    if (!res) return res;
+    m_cards[idx] = std::move(staged);
+    RefreshPort(m_active_port);
+    return {};
+}
+
+Expected<void, MemoryCardError> MemoryCardBrowser::SwapSlots(u32 slot_a, u32 slot_b) {
+    const usize idx = PortIdx(m_active_port);
+    std::vector<byte> staged = m_cards[idx];
+    auto res = SwapCardSlots(staged, slot_a, slot_b);
+    if (!res) return res;
+    m_cards[idx] = std::move(staged);
+    RefreshPort(m_active_port);
+    return {};
 }
 
 void MemoryCardBrowser::RefreshPort(MemoryCardPort port) {

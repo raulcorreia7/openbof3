@@ -243,6 +243,87 @@ TEST_CASE("bof3_save: RetailSaveData, .mcr OBS1 round-trip, MemoryCardBrowser, a
     cor[0] = byte{'X'};
     CHECK((br.LoadCard(MemoryCardPort::Port1, cor).error() == MemoryCardError::CorruptHeader &&
            std::memcmp(br.CardBytes(MemoryCardPort::Port1).data(), orig.data(), orig.size()) == 0));
+
+    // Untouched 128 KiB card byte-exact identity (foreign block + unused frame padding), atomic Copy/Move/Swap,
+    // invalid-index rollback, and retail export loss analysis.
+    auto custom_card = MakeBlankMemoryCard();
+    constexpr usize kUnusedPaddingOffset = 40u * kPs1MemCardFrameSize;
+    constexpr usize kForeignSlot = 12u;
+    for (usize i = 0u; i < kPs1MemCardFrameSize; ++i) {
+        custom_card[kUnusedPaddingOffset + i] = static_cast<byte>((i * 13u + 7u) & 0xFFu);
+    }
+    // Place a synthetic foreign game block in slot 12 with valid XOR checksum.
+    {
+        MutByteSpan fdir{custom_card.data() + kForeignSlot * kPs1MemCardFrameSize, kPs1MemCardFrameSize};
+        std::ranges::fill(fdir, byte{0u});
+        ::core::StoreLe<u32>(fdir.data(), 0x51u);
+        ::core::StoreLe<u32>(fdir.data() + 4u, static_cast<u32>(kPs1MemCardBlockBytes));
+        ::core::StoreLe<u16>(fdir.data() + 8u, 0xFFFFu);
+        constexpr StrView kForeignName = "BASLUS-00001OTHER";
+        std::memcpy(fdir.data() + 10u, kForeignName.data(), kForeignName.size());
+        u8 fxor = 0u;
+        for (usize i = 0u; i + 1u < kPs1MemCardFrameSize; ++i) fxor ^= static_cast<u8>(fdir[i]);
+        fdir[kPs1MemCardFrameSize - 1u] = byte{fxor};
+        for (usize i = 0u; i < kPs1MemCardBlockBytes; ++i) {
+            custom_card[kForeignSlot * kPs1MemCardBlockBytes + i] = static_cast<byte>((i * 29u + 3u) & 0xFFu);
+        }
+    }
+    REQUIRE(WriteRetailSaveToCard(custom_card, 1u, MakeRetailSave(24u, 1111u, 9u, 3u)).has_value());
+    REQUIRE(WriteRetailSaveToCard(custom_card, 2u, MakeRetailSave(30u, 2222u, 15u, 6u)).has_value());
+
+    const std::vector<byte> foreign_dir_snap(custom_card.begin() + kForeignSlot * kPs1MemCardFrameSize,
+                                             custom_card.begin() + (kForeignSlot + 1u) * kPs1MemCardFrameSize);
+    const std::vector<byte> foreign_blk_snap(custom_card.begin() + kForeignSlot * kPs1MemCardBlockBytes,
+                                             custom_card.begin() + (kForeignSlot + 1u) * kPs1MemCardBlockBytes);
+    const std::vector<byte> padding_snap(custom_card.begin() + kUnusedPaddingOffset,
+                                         custom_card.begin() + kUnusedPaddingOffset + kPs1MemCardFrameSize);
+
+    MemoryCardBrowser atomic_br{};
+    REQUIRE(atomic_br.LoadCard(MemoryCardPort::Port1, custom_card).has_value());
+    CHECK(std::memcmp(atomic_br.CardBytes(MemoryCardPort::Port1).data(), custom_card.data(), kPs1MemCardSize) == 0);
+
+    // Copy slot 1 -> slot 3, Move slot 3 -> slot 4, Swap slot 1 <-> slot 2.
+    REQUIRE(atomic_br.CopySlot(1u, 3u).has_value());
+    atomic_br.SelectSlot(3u);
+    CHECK(atomic_br.LoadFromSelected()->data.zenny == 1111u);
+    REQUIRE(atomic_br.MoveSlot(3u, 4u).has_value());
+    atomic_br.SelectSlot(3u);
+    CHECK_FALSE(atomic_br.SelectedSlotInfo().occupied);
+    atomic_br.SelectSlot(4u);
+    CHECK(atomic_br.LoadFromSelected()->data.zenny == 1111u);
+    REQUIRE(atomic_br.SwapSlots(1u, 2u).has_value());
+    atomic_br.SelectSlot(1u);
+    CHECK(atomic_br.LoadFromSelected()->data.zenny == 2222u);
+    atomic_br.SelectSlot(2u);
+    CHECK(atomic_br.LoadFromSelected()->data.zenny == 1111u);
+
+    // Foreign block and unused padding remain byte-for-byte untouched.
+    const ByteSpan after_ops = atomic_br.CardBytes(MemoryCardPort::Port1);
+    CHECK((std::memcmp(after_ops.data() + kForeignSlot * kPs1MemCardFrameSize, foreign_dir_snap.data(),
+                       foreign_dir_snap.size()) == 0 &&
+           std::memcmp(after_ops.data() + kForeignSlot * kPs1MemCardBlockBytes, foreign_blk_snap.data(),
+                       foreign_blk_snap.size()) == 0 &&
+           std::memcmp(after_ops.data() + kUnusedPaddingOffset, padding_snap.data(), padding_snap.size()) == 0));
+
+    // Invalid slot indices roll back without mutating a single byte.
+    const std::vector<byte> before_invalid(after_ops.begin(), after_ops.end());
+    CHECK((atomic_br.CopySlot(0u, 5u).error() == MemoryCardError::InvalidSlot &&
+           atomic_br.CopySlot(1u, 16u).error() == MemoryCardError::InvalidSlot &&
+           atomic_br.MoveSlot(3u, 5u).error() == MemoryCardError::SlotEmpty &&
+           atomic_br.SwapSlots(1u, 0u).error() == MemoryCardError::InvalidSlot &&
+           atomic_br.SwapSlots(16u, 2u).error() == MemoryCardError::InvalidSlot));
+    CHECK(std::memcmp(atomic_br.CardBytes(MemoryCardPort::Port1).data(), before_invalid.data(), kPs1MemCardSize) == 0);
+
+    // Export loss analysis against PS1 binary field widths (u16 HP/AP, u32 currency, 3 active party slots).
+    const auto clean_loss = AnalyzeRetailExportLosses(std::numeric_limits<u16>::max(), std::numeric_limits<u16>::max(),
+                                                      std::numeric_limits<u32>::max(), 3u, 0u);
+    CHECK((!clean_loss.has_losses && clean_loss.truncated_stats == 0u && clean_loss.truncated_items == 0u &&
+           clean_loss.truncated_slots == 0u));
+    const auto heavy_loss =
+        AnalyzeRetailExportLosses(i64{std::numeric_limits<u16>::max()} + 1, i64{std::numeric_limits<u16>::max()} + 1,
+                                  i64{std::numeric_limits<u32>::max()} + 1, 5u, 4u);
+    CHECK((heavy_loss.has_losses && heavy_loss.truncated_stats == 3u && heavy_loss.truncated_items == 4u &&
+           heavy_loss.truncated_slots == 2u));
 }
 
 TEST_CASE("bof3_save: SaveGame OBWS/OBSV/JSON/MCR/RawPs1 round-trip, master reward, and negative bounds") {

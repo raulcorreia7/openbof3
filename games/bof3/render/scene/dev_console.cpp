@@ -206,7 +206,7 @@ bool CmdHelp(const CmdContext& c) {
     return c.Reply("commands: help status trace save load quick_save quick_load open_menu enter_battle enter_world_map "
                    "enter_fishing enter_fairy_village warp precision difficulty dragon_tier party_limit party_swap "
                    "sort_inventory encounter_rate exp_mult currency_mult auto_battle autosave boss_hp_bar vanilla "
-                   "achievements dev_room exit_dev_room area_script");
+                   "achievements dev_room exit_dev_room devroom area_script");
 }
 
 bool CmdTrace(const CmdContext& c) {
@@ -256,6 +256,60 @@ bool CmdExitDevRoom(const CmdContext& c) {
     if (field == nullptr || !IsDevRoomArea(field->area_id)) return c.Reply("refused: not in dev_room");
     c.host.ExitDevRoom();
     return c.Reply("ok: exited dev_room");
+}
+
+bool EnsureInsideDevRoom(const CmdContext& c, DevRoomEntryVerdict& out_verdict) {
+    const auto* field = std::get_if<FieldScene>(&c.host.ActiveScene());
+    if (field != nullptr && IsDevRoomArea(field->area_id)) {
+        out_verdict = DevRoomEntryVerdict::Allowed;
+        return true;
+    }
+    out_verdict = c.host.TryEnterDevRoom();
+    return out_verdict == DevRoomEntryVerdict::Allowed;
+}
+
+bool CmdDevRoomAlias(const CmdContext& c) {
+    StrView r = c.rest;
+    const StrView sub = NextToken(r);
+    if (sub.empty()) return CmdDevRoom(c);
+    if (sub == "exit") return CmdExitDevRoom(c);
+    if (sub == "bank") {
+        const extras::LabLampBank bank = extras::CycleActiveDevRoomLampBank();
+        return c.Reply(std::format("ok: devroom bank={}", extras::LabLampBankName(bank)));
+    }
+    if (sub == "hall") {
+        constexpr u32 kMaxHallIndex = 4u;
+        const StrView idx_tok = NextToken(r);
+        u32 hall_idx = 0u;
+        if (!idx_tok.empty()) {
+            const auto parsed = ParseU32(idx_tok);
+            if (!parsed.has_value() || *parsed > kMaxHallIndex) {
+                return c.Reply("refused: invalid hall index (0..4)");
+            }
+            hall_idx = *parsed;
+        }
+        DevRoomEntryVerdict verdict = DevRoomEntryVerdict::Allowed;
+        if (!EnsureInsideDevRoom(c, verdict)) {
+            return c.Reply("refused: " + Str{DevRoomVerdictReason(verdict)});
+        }
+        const auto chamber = static_cast<DevRoomChamber>(hall_idx);
+        c.host.EnterField(kDevRoomAreaId, kDevRoomAreaSlug, extras::DevRoomChamberSpawn(chamber));
+        return c.Reply(std::format("ok: devroom hall {}", hall_idx));
+    }
+    if (sub == "room") {
+        const auto room_id = ParseU32(NextToken(r));
+        const extras::LabSubRoomSpec* room = room_id.has_value() ? extras::FindLabSubRoom(*room_id) : nullptr;
+        if (room == nullptr) {
+            return c.Reply("refused: invalid subroom id (1..12)");
+        }
+        DevRoomEntryVerdict verdict = DevRoomEntryVerdict::Allowed;
+        if (!EnsureInsideDevRoom(c, verdict)) {
+            return c.Reply("refused: " + Str{DevRoomVerdictReason(verdict)});
+        }
+        c.host.EnterField(kDevRoomAreaId, kDevRoomAreaSlug, Vec3{room->entrance_pos.x, 0.0f, room->entrance_pos.y});
+        return c.Reply(std::format("ok: devroom room {} ({})", room->room_id, room->slug));
+    }
+    return c.Reply("refused: usage devroom [hall [0..4]|room <1..12>|bank|exit]");
 }
 
 bool CmdAreaScript(const CmdContext& c) {
@@ -408,7 +462,7 @@ struct DevCommandEntry {
     bool (*fn)(const CmdContext&);
 };
 
-constexpr std::array<DevCommandEntry, 32> kDevCommands{{
+constexpr std::array<DevCommandEntry, 33> kDevCommands{{
     {"help", &CmdHelp},
     {"trace", &CmdTrace},
     {"status", &CmdStatus},
@@ -416,6 +470,7 @@ constexpr std::array<DevCommandEntry, 32> kDevCommands{{
     {"precision", &CmdPrecision},
     {"dev_room", &CmdDevRoom},
     {"exit_dev_room", &CmdExitDevRoom},
+    {"devroom", &CmdDevRoomAlias},
     {"area_script", &CmdAreaScript},
     {"difficulty", &CmdDifficulty},
     {"dragon_tier", &CmdDragonTier},

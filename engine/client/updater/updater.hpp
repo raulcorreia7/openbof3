@@ -124,6 +124,22 @@ using ReadStagedBytesFn = std::function<core::Expected<core::Str, core::Str>(cor
 using ApplyStagedCommitFn =
     std::function<core::Expected<void, core::Str>(const PendingUpdateRecord& record, core::ByteSpan verified_bytes)>;
 
+enum class UpdateAction : core::u8 {
+    Check = 0u,
+    UpdateNow,
+    NextLaunch,
+    SkipVersion,
+    Retry,
+    Later,
+};
+
+struct ProtectedSwapResult {
+    bool committed = false;
+    bool rolled_back = false;
+    core::usize removed_stale_files = 0u;
+    core::Str error{};
+};
+
 enum class ComponentKind : core::u8 {
     Engine = 0u,
     GameModule,
@@ -239,6 +255,13 @@ PlanComponentUpdates(const ComponentManifest& manifest, core::Span<const Install
 [[nodiscard]] core::Expected<void, core::Str>
 ApplyPendingUpdate(const PendingUpdateRecord& record, core::StrView current_version,
                    const UpdateSignatureVerifyFn& verify_signature, const ReadStagedBytesFn& read_staged_bytes,
-                   const ApplyStagedCommitFn& commit, core::Opt<core::u32> expected_abi_version = std::nullopt);
+                   const ApplyStagedCommitFn& commit, core::Opt<core::u32> expected_abi_version = std::nullopt,
+                   bool allow_equal_version_repair = false);
+
+[[nodiscard]] bool IsProtectedUserDataPath(core::StrView rel_path) noexcept;
+[[nodiscard]] core::Expected<ProtectedSwapResult, core::Str>
+ExecuteProtectedUpdateSwap(core::StrView install_dir, core::StrView staging_dir, core::StrView backup_dir,
+                           core::Span<const core::Str> owned_files, core::Span<const core::Str> previous_owned_files,
+                           bool inject_fail_after_backup = false);
 
 } // namespace client::updater

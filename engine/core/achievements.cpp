@@ -2,6 +2,8 @@
 #include <engine/core/checked.hpp>
 
 #include <algorithm>
+#include <format>
+#include <utility>
 
 namespace core {
 
@@ -37,6 +39,10 @@ bool AchievementRegistry::Increment(StrID id, i64 delta, u64 tick) {
         entry->progress.unlocked = true;
         entry->progress.unlocked_tick = tick;
         m_pending_unlocks.push_back(entry->def.id);
+        if (m_notifications_enabled) {
+            m_pending_toasts.push_back(entry->def.title.empty() ? std::format("{:016x}", entry->def.id.hash)
+                                                                : Str{entry->def.title});
+        }
         return true;
     }
     return false;
@@ -49,6 +55,24 @@ bool AchievementRegistry::Unlock(StrID id, u64 tick) {
     entry->progress.unlocked = true;
     entry->progress.unlocked_tick = tick;
     m_pending_unlocks.push_back(entry->def.id);
+    if (m_notifications_enabled) {
+        m_pending_toasts.push_back(entry->def.title.empty() ? std::format("{:016x}", entry->def.id.hash)
+                                                            : Str{entry->def.title});
+    }
+    return true;
+}
+
+bool AchievementRegistry::UnlockGuarded(StrView id, bool resimulating, bool synthetic_warp, u64 tick) {
+    if (resimulating || synthetic_warp) return false;
+    AchievementEntry* entry = FindEntryMutable(StrID{id});
+    if (entry == nullptr || entry->progress.unlocked) return false;
+    entry->progress.current = entry->def.target_progress;
+    entry->progress.unlocked = true;
+    entry->progress.unlocked_tick = tick;
+    m_pending_unlocks.push_back(entry->def.id);
+    if (m_notifications_enabled) {
+        m_pending_toasts.emplace_back(id);
+    }
     return true;
 }
 
@@ -81,6 +105,14 @@ void AchievementRegistry::DrainNewlyUnlocked(std::vector<StrID>& out) {
     m_pending_unlocks.clear();
 }
 
+void AchievementRegistry::DrainAllToasts(std::vector<Str>& out) {
+    out.reserve(out.size() + m_pending_toasts.size());
+    for (auto& toast : m_pending_toasts) {
+        out.push_back(std::move(toast));
+    }
+    m_pending_toasts.clear();
+}
+
 std::vector<AchievementSnapshotRecord> AchievementRegistry::CaptureState() const {
     std::vector<AchievementSnapshotRecord> out{};
     out.reserve(m_entries.size());
@@ -97,6 +129,7 @@ std::vector<AchievementSnapshotRecord> AchievementRegistry::CaptureState() const
 
 void AchievementRegistry::RestoreState(Span<const AchievementSnapshotRecord> records) noexcept {
     m_pending_unlocks.clear();
+    m_pending_toasts.clear();
     for (const auto& rec : records) {
         for (auto& entry : m_entries) {
             if (entry.def.id.hash != rec.id_hash) continue;
@@ -110,6 +143,7 @@ void AchievementRegistry::RestoreState(Span<const AchievementSnapshotRecord> rec
 
 void AchievementRegistry::ResetProgress() noexcept {
     m_pending_unlocks.clear();
+    m_pending_toasts.clear();
     for (auto& entry : m_entries) {
         entry.progress = {};
     }
