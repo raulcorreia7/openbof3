@@ -125,18 +125,9 @@ void ApplyVictoryLevelUps(SceneHost& host, BattleScene& battle) {
 void ApplyBattleRoundRegen(SceneHost& host, BattleScene& battle) {
     const auto& scaling = host.ScalingState();
     const auto* rules = &host.Runtime().Rules();
-    constexpr std::array<std::pair<StrView, f64>, 1u> kPartyHazardParams{{{"favored_party", 1.0}}};
     for (const BattlerId ally_id : battle.allies) {
         auto* actor = battle.roster.Find(ally_id);
         if (actor == nullptr || !actor->vitals.Alive()) continue;
-        if ((actor->ailments.mask & kBattleStatusPoisoned) != 0u) {
-            const f64 base_poison = std::max(1.0, std::floor(static_cast<f64>(actor->stats.max_hp) / 10.0));
-            const auto ruled = bof3::core::EvaluateLuauRule(rules, ::core::StrID{"battle.hazard_damage"}, base_poison,
-                                                            "poison", kPartyHazardParams);
-            const i64 dmg =
-                std::max<i64>(1, static_cast<i64>(std::llround(ruled.cancelled ? base_poison : ruled.value)));
-            actor->vitals.hp = std::max<i64>(1, actor->vitals.hp - dmg);
-        }
         const std::array<std::pair<StrView, f64>, 2u> regen_params{
             {{"max_pool", static_cast<f64>(actor->stats.max_hp)}, {"regen_pct", 2.0}}};
         const auto regen_res = bof3::core::EvaluateLuauRule(rules, ::core::StrID{"battle.turn_regen"},

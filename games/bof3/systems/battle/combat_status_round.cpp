@@ -1,4 +1,5 @@
 #include <bof3/systems/core/events.hpp>
+#include <bof3/systems/core/rule_pipelines.hpp>
 
 #include "combat_resolver_internal.hpp"
 
@@ -69,12 +70,17 @@ i64 CombatResolver::ApplyPoisonTick(BattleRoster& roster, BattlerId actor, sim::
 }
 
 i64 CombatResolver::ApplyPoisonTick(BattleRoster& roster, BattlerId actor, const CombatFormulas& formulas,
-                                    sim::EventBus* bus) {
+                                    sim::EventBus* bus, const sim::RulePipelineRegistry* rules) {
     BattleActor* target = roster.Find(actor);
     if (target == nullptr || !target->vitals.Alive()) return 0;
     const i64 raw = formulas.poison_damage != nullptr ? formulas.poison_damage(target->vitals.hp)
                                                       : BattlePoisonDamage(target->vitals.hp);
-    const i64 dmg = std::max<i64>(1, raw);
+    const std::array<std::pair<StrView, f64>, 1u> hazard_params{
+        {{"favored_party", target->combatant.is_ally ? 1.0 : 0.0}}};
+    const auto ruled = bof3::core::EvaluateLuauRule(rules, ::core::StrID{"battle.hazard_damage"}, static_cast<f64>(raw),
+                                                    "poison", hazard_params);
+    if (ruled.cancelled) return 0;
+    const i64 dmg = std::max<i64>(1, static_cast<i64>(std::llround(ruled.value)));
     bool fainted = false;
     ApplyDamageAndEvents(roster, kInvalidBattlerId, actor, dmg, false, false, bus, fainted);
     return dmg;

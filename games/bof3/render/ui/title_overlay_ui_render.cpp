@@ -103,7 +103,6 @@ void TitleOverlay::RenderLoadBrowserUi(const ui::RetailUiPresenter& presenter, u
 void TitleOverlay::RenderNameEntryUi(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out,
                                      const ViewportCanvas& c, const TitleConfigOptions& options, u32 viewport_w,
                                      u32 viewport_h, u64 ryu_sprite_tex_id) const {
-    if (!ui::ShouldRenderNativeUiScreen(kUiScreenBitTitle)) return;
     const ui::WindowSkin skin = detail::MakeSkin(options);
     presenter.DrawBackdrop(out, skin, c, detail::kLayerMural);
     const sdk::ColorRGBA white{1.0f, 1.0f, 1.0f, 1.0f};

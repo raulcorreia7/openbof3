@@ -49,14 +49,14 @@ constexpr i32 kMinPost99HpGain = 4;
 void ApplyLevelStatGains(BaseAttributes& stats, const GrowthStep& step, const MasterStatDeltas& master_deltas,
                          sim::RulePipelineRegistry* rules, ::core::FrameArena* arena) {
     stats.max_hp = ClampViaRule(rules, arena, "bof3.stat_clamp_hp"_id, stats.max_hp + step.hp + master_deltas.hp, 1);
-    stats.max_ap = ClampViaRule(rules, arena, "bof3.stat_clamp_hp"_id, stats.max_ap + step.ap + master_deltas.ap, 0);
+    stats.max_ap = ClampViaRule(rules, arena, "bof3.stat_clamp_ap"_id, stats.max_ap + step.ap + master_deltas.ap, 0);
     stats.power =
         ClampViaRule(rules, arena, "bof3.stat_clamp_pwr"_id, stats.power + step.power + master_deltas.power, 1);
     stats.defense =
-        ClampViaRule(rules, arena, "bof3.stat_clamp_pwr"_id, stats.defense + step.defense + master_deltas.defense, 1);
+        ClampViaRule(rules, arena, "bof3.stat_clamp_def"_id, stats.defense + step.defense + master_deltas.defense, 1);
     stats.agility =
-        ClampViaRule(rules, arena, "bof3.stat_clamp_pwr"_id, stats.agility + step.agility + master_deltas.agility, 1);
-    stats.intelligence = ClampViaRule(rules, arena, "bof3.stat_clamp_pwr"_id,
+        ClampViaRule(rules, arena, "bof3.stat_clamp_agl"_id, stats.agility + step.agility + master_deltas.agility, 1);
+    stats.intelligence = ClampViaRule(rules, arena, "bof3.stat_clamp_int"_id,
                                       stats.intelligence + step.intelligence + master_deltas.intelligence, 1);
 }
 

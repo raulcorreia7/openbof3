@@ -403,7 +403,10 @@ void SceneHost::SyncReplacementUi(u32 mask) {
                     std::holds_alternative<MenuScene>(m_scene) || std::holds_alternative<CampSceneState>(m_scene));
     sync_visibility(kDialogue, "dialogue_overlay", field != nullptr && field->dialogue_box.Active());
     sync_visibility(kShopMenu, "shop_menu", std::holds_alternative<ShopScene>(m_scene));
-    sync_visibility(kTitleScreen, "title_screen", std::holds_alternative<TitleScene>(m_scene));
+    const auto* title = std::get_if<TitleScene>(&m_scene);
+    const bool title_root_active = title != nullptr && (title->overlay.Stage() == ui::title::TitleStage::TitleScreen ||
+                                                        title->overlay.Stage() == ui::title::TitleStage::StartMenu);
+    sync_visibility(kTitleScreen, "title_screen", title_root_active);
     sync_visibility(kWorldMap, "world_map", std::holds_alternative<WorldMapScene>(m_scene));
     sync_visibility(kFishingHud, "fishing_hud", std::holds_alternative<FishingScene>(m_scene));
     sync_visibility(kFairyVillage, "fairy_village", std::holds_alternative<FairyVillageScene>(m_scene));

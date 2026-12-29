@@ -123,7 +123,8 @@ void SceneHost::RenderCampScene(const sdk::HostServiceTable* services, const Cam
         m_render_subhost->scratch.sprites.assign(m_render_subhost->scratch.camp_batch.sprites.begin(),
                                                  m_render_subhost->scratch.camp_batch.sprites.end());
     }
-    if (!camp.scene.ActiveDialogue().empty()) {
+    if (!camp.scene.ActiveDialogue().empty() && ui::ShouldRenderNativeUiScreen(1u << 2u) &&
+        ui::ShouldRenderNativeUiScreen(1u << 3u)) {
         m_render_subhost->scratch.ui_batch.Clear();
         const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
         m_render_subhost->ui_presenter.DrawWindow(m_render_subhost->scratch.ui_batch, ActiveWindowSkin(), canvas,

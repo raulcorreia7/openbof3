@@ -298,6 +298,7 @@ struct SaveGame {
     // Preserve unmodeled bytes and sparse records from an imported card across native saves.
     std::vector<u8> retail_payload{};
     u8 return_facing = 0u;
+    std::vector<u8> mod_state_bytes{};
     bool operator==(const SaveGame&) const noexcept = default;
 };
 

@@ -309,21 +309,13 @@ jobs:
           for notice in sorted((root / "docs" / "notices").glob("*.txt")):
               shutil.copy2(notice, stage / "notices" / notice.name)
           campaign_packs = ("base", "vanilla_caps", "enhanced_modern", "escape_rule", "menu_labels")
-          pack_files = (
-              "pack.toml",
-              "data/labels.toml",
-              "scripts/data.luau",
-              "scripts/data-updates.luau",
-              "scripts/data-final-fixes.luau",
-          )
           for pack in campaign_packs:
               source = root / "games" / "bof3" / "packs" / pack
               destination = stage / "packs" / pack
               destination.mkdir(parents=True, exist_ok=True)
-              for rel in pack_files:
-                  item = source / rel
+              for item in sorted(source.rglob("*")):
                   if item.is_file():
-                      target = destination / rel
+                      target = destination / item.relative_to(source)
                       target.parent.mkdir(parents=True, exist_ok=True)
                       shutil.copy2(item, target)
           (stage / "README.txt").write_text(

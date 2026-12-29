@@ -184,6 +184,7 @@ void RenderBattleVictoryWindow(const VictoryDrawCtx& ctx) {
 void RenderBattleOverlayWindows(const BattleScene& battle, const GameContent* content,
                                 const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, ui::WindowSkin skin,
                                 u32 viewport_w, u32 viewport_h) {
+    if (!ui::ShouldRenderNativeUiScreen(1u << 1u)) return;
     constexpr ui::ChromeRect kExamineRect{20.0f, 44.0f, 280.0f, 24.0f};
     constexpr f32 kExamineTextX = 28.0f;
     constexpr f32 kExamineTextY = 51.0f;

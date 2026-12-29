@@ -1,4 +1,5 @@
 #include <engine/core/checked.hpp>
+#include <engine/sim/mod_profile.hpp>
 
 #include "builtin_scenes.hpp"
 #include "host_internal.hpp"
@@ -310,6 +311,11 @@ save::SaveGame SceneHost::BuildSaveGame() const {
     save::SaveGame game = CaptureSnapshot();
     game.game_mode = static_cast<u8>(SceneKind::Field);
     game.battle = {};
+    if (!m_runtime.ModSaves().blobs.empty()) {
+        const auto encoded = sim::EncodeModState(m_runtime.ModSaves(), {});
+        game.mod_state_bytes.resize(encoded.size());
+        std::memcpy(game.mod_state_bytes.data(), encoded.data(), encoded.size());
+    }
     return game;
 }
 
@@ -317,7 +323,17 @@ bool SceneHost::ApplySaveGame(const save::SaveGame& game) {
     save::SaveGame restored = game;
     restored.game_mode = static_cast<u8>(SceneKind::Field);
     restored.battle = {};
-    return RestoreSnapshot(restored);
+    if (!RestoreSnapshot(restored)) return false;
+    if (!game.mod_state_bytes.empty()) {
+        sim::ModSaveStore decoded_saves{};
+        std::vector<sim::ModSetting> decoded_settings{};
+        const ByteSpan raw{reinterpret_cast<const byte*>(game.mod_state_bytes.data()), game.mod_state_bytes.size()};
+        if (sim::DecodeModState(raw, decoded_saves, decoded_settings)) {
+            m_runtime.ModSaves() = std::move(decoded_saves);
+            if (m_story_audio->luau_host) m_story_audio->luau_host->RestoreModSaves();
+        }
+    }
+    return true;
 }
 
 namespace {
@@ -382,12 +398,12 @@ void RefreshSavedCards(const SceneHost& host, save::MemoryCardBrowser& browser, 
 
 bool SceneHost::SaveToSlot(u32 slot_1_based, save::MemoryCardPort port) {
     if (!CanSaveToMemoryCard() || slot_1_based == 0u || std::to_underlying(port) >= m_memcards.size()) return false;
-    auto game = BuildSaveGame();
-    game.save_count = m_save_count + 1u;
-    if (!m_save_slots.WriteFile(SlotPath(port, slot_1_based), game)) return false;
     if (m_story_audio->luau_host) {
         (void)m_story_audio->luau_host->TryPersistModSaves();
     }
+    auto game = BuildSaveGame();
+    game.save_count = m_save_count + 1u;
+    if (!m_save_slots.WriteFile(SlotPath(port, slot_1_based), game)) return false;
     m_save_count = game.save_count;
     if (slot_1_based <= save::kPs1MemCardSlotCount) {
         UpdateCardPreview(m_memcards[std::to_underlying(port)], slot_1_based, game);

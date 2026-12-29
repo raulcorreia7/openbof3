@@ -360,7 +360,8 @@ public:
 
     [[nodiscard]] static i64 ApplyPoisonTick(BattleRoster& roster, BattlerId actor, sim::EventBus* bus = nullptr);
     [[nodiscard]] static i64 ApplyPoisonTick(BattleRoster& roster, BattlerId actor, const CombatFormulas& formulas,
-                                             sim::EventBus* bus = nullptr);
+                                             sim::EventBus* bus = nullptr,
+                                             const sim::RulePipelineRegistry* rules = nullptr);
     [[nodiscard]] static bool TargetIsUndead(const BattleRoster& roster, BattlerId target) noexcept;
     static void ApplyDamageAndEvents(BattleRoster& roster, BattlerId attacker, BattlerId defender, i64 signed_delta,
                                      bool critical, bool missed, sim::EventBus* bus, bool& out_fainted);

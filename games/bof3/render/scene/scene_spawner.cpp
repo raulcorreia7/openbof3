@@ -336,11 +336,16 @@ void SceneHost::PopulateBattleSceneState(BattleScene& battle, u16 encounter_id, 
             if (!res.cancelled) value = std::max<i64>(1, static_cast<i64>(std::llround(res.value)));
         };
         scale_stat(actor->stats.max_hp, "hp");
-        actor->vitals.hp = std::min(actor->vitals.hp, actor->stats.max_hp);
+        actor->vitals.hp = actor->stats.max_hp;
         scale_stat(actor->stats.power, "power");
         scale_stat(actor->stats.defense, "defense");
         scale_stat(actor->stats.agility, "agility");
         scale_stat(actor->stats.intelligence, "intelligence");
+        actor->base.max_hp = actor->stats.max_hp;
+        actor->base.power = actor->stats.power;
+        actor->base.defense = actor->stats.defense;
+        actor->base.agility = actor->stats.agility;
+        actor->base.intelligence = actor->stats.intelligence;
     }
 
     story::battle::BattleInitRequest ini_req{};
