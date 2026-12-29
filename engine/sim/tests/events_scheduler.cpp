@@ -431,7 +431,7 @@ TEST_CASE("scaling_math & rng_modes: C1 curve, advantage/comeback, 2RN, mitigati
            ScaleRelativeLevel(100, 15, 30, 1.0, ScaleCurve::Revamped, 1, 10000) < 100 &&
            ScaleCombatPercent(120, 200, 20, 50, true, ScaleCurve::Revamped) > 100));
 
-    for (const auto [in, exp] :
+    for (const auto& [in, exp] :
          std::array<std::pair<i32, i32>, 7>{{{-20, 0}, {0, 0}, {10, 2}, {50, 50}, {90, 98}, {100, 100}, {140, 100}}}) {
         CHECK(EvalTrueHit2rn(in) == exp);
     }

@@ -782,7 +782,7 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
         ResolveActorAuraSignature({.aura_flags = kAuraFlagActive | kAuraFlagPoisoned}).priority == 1));
 
     VisualFxSystem lfx;
-    for (const auto [id, inten] : std::array<std::pair<u32, f32>, 4>{{{1, 0.2f}, {2, 0.5f}, {3, 0.3f}, {4, 0.9f}}})
+    for (const auto& [id, inten] : std::array<std::pair<u32, f32>, 4>{{{1, 0.2f}, {2, 0.5f}, {3, 0.3f}, {4, 0.9f}}})
         CHECK(lfx.SubmitLocalLight({.radius = 30, .intensity = inten, .source_id = id, .active = true}));
     bool has1 = false;
     bool has4 = false;

@@ -116,15 +116,15 @@ TEST_CASE("mod_options: defaults, duplicate ids, visibility, restores, edits, me
                opts.Rows()[sc].value == 2 && opts.Rows()[vol].value == 1 && opts.Visible(note)));
 
         const auto rev0 = opts.Revision();
-        for (const auto [idx, val] : std::array<std::pair<usize, i32>, 9>{{{flag, 2},
-                                                                           {cnt, 5},
-                                                                           {cnt, 13},
-                                                                           {col, 0},
-                                                                           {col, 4},
-                                                                           {sc, 3},
-                                                                           {page, 0},
-                                                                           {opts.Rows().size(), 0},
-                                                                           {grd, 1}}}) {
+        for (const auto& [idx, val] : std::array<std::pair<usize, i32>, 9>{{{flag, 2},
+                                                                            {cnt, 5},
+                                                                            {cnt, 13},
+                                                                            {col, 0},
+                                                                            {col, 4},
+                                                                            {sc, 3},
+                                                                            {page, 0},
+                                                                            {opts.Rows().size(), 0},
+                                                                            {grd, 1}}}) {
             CHECK_FALSE(opts.Change(idx, val).has_value());
         }
         CHECK(opts.Revision() == rev0);

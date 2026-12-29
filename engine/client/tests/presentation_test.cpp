@@ -240,7 +240,7 @@ void RunInterpolationProfile(u32 sim_hz, u32 present_hz) {
 }
 
 TEST_CASE("interpolation_test: profiles_camera_clock_latch_arena_ui_and_rhi_dedup") {
-    for (const auto [sim_hz, pres_hz] : std::array<std::pair<u32, u32>, 3>{{{30u, 120u}, {60u, 240u}, {30u, 360u}}})
+    for (const auto& [sim_hz, pres_hz] : std::array<std::pair<u32, u32>, 3>{{{30u, 120u}, {60u, 240u}, {30u, 360u}}})
         RunInterpolationProfile(sim_hz, pres_hz);
 
     const CameraState prev{Vec3{0, 0, 0}, 3.0f, 0.5f, 10.0f};
@@ -399,14 +399,14 @@ TEST_CASE("interpolation_test: vsync_jitter_hfr_monotonic_nonfinite_yaw_orbit_an
     constexpr f32 kDepth = 10.0f;
     f32 prev_hfov = 0.0f;
     f32 prev_margin = 0.0f;
-    for (const auto [w, h] : std::array<std::pair<u32, u32>, 8>{{{1080u, 1920u},
-                                                                 {1080u, 1080u},
-                                                                 {1280u, 960u},
-                                                                 {1280u, 800u},
-                                                                 {1920u, 1080u},
-                                                                 {2520u, 1080u},
-                                                                 {3840u, 1080u},
-                                                                 {5760u, 1080u}}}) {
+    for (const auto& [w, h] : std::array<std::pair<u32, u32>, 8>{{{1080u, 1920u},
+                                                                  {1080u, 1080u},
+                                                                  {1280u, 960u},
+                                                                  {1280u, 800u},
+                                                                  {1920u, 1080u},
+                                                                  {2520u, 1080u},
+                                                                  {3840u, 1080u},
+                                                                  {5760u, 1080u}}}) {
         const auto pr = ComputeViewportProjection(w, h, kBaseVfov);
         const f32 bw = kDepth * std::tan(0.5f * pr.horizontal_fov_rad);
         const f32 mg = bw * pr.guard_band_margin_x;

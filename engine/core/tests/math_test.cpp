@@ -175,23 +175,23 @@ TEST_CASE("color: Color32, sRGB/Linear transfers, and Oklab round-trip/mixing") 
 
     const f32 nan = std::numeric_limits<f32>::quiet_NaN();
     const f32 inf = std::numeric_limits<f32>::infinity();
-    for (const auto [in, exp] : std::array<std::pair<f32, f32>, 8>{{{0.0f, 0.0f},
-                                                                    {1.0f, 1.0f},
-                                                                    {0.04045f, 0.04045f / 12.92f},
-                                                                    {0.5f, 0.21404114f},
-                                                                    {-0.5f, 0.0f},
-                                                                    {2.0f, 1.0f},
-                                                                    {nan, 0.0f},
-                                                                    {inf, 1.0f}}}) {
+    for (const auto& [in, exp] : std::array<std::pair<f32, f32>, 8>{{{0.0f, 0.0f},
+                                                                     {1.0f, 1.0f},
+                                                                     {0.04045f, 0.04045f / 12.92f},
+                                                                     {0.5f, 0.21404114f},
+                                                                     {-0.5f, 0.0f},
+                                                                     {2.0f, 1.0f},
+                                                                     {nan, 0.0f},
+                                                                     {inf, 1.0f}}}) {
         CHECK(SrgbToLinear(in) == doctest::Approx(exp).epsilon(1e-5f));
     }
-    for (const auto [in, exp] : std::array<std::pair<f32, f32>, 7>{{{0.0f, 0.0f},
-                                                                    {1.0f, 1.0f},
-                                                                    {0.0031308f, 0.0031308f * 12.92f},
-                                                                    {0.21404114f, 0.5f},
-                                                                    {nan, 0.0f},
-                                                                    {-1.0f, 0.0f},
-                                                                    {3.0f, 1.0f}}}) {
+    for (const auto& [in, exp] : std::array<std::pair<f32, f32>, 7>{{{0.0f, 0.0f},
+                                                                     {1.0f, 1.0f},
+                                                                     {0.0031308f, 0.0031308f * 12.92f},
+                                                                     {0.21404114f, 0.5f},
+                                                                     {nan, 0.0f},
+                                                                     {-1.0f, 0.0f},
+                                                                     {3.0f, 1.0f}}}) {
         CHECK(LinearToSrgb(in) == doctest::Approx(exp).epsilon(1e-5f));
     }
     for (u32 i = 0u; i <= 255u; ++i) {

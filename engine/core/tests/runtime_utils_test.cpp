@@ -461,7 +461,7 @@ TEST_CASE("perf_primitives: RuntimePerfConfig, BoundedLRUCache, AsyncTextureDeco
     check_clamped(van.Effective());
 
     constexpr usize kMiB = usize{1024} * 1024u;
-    for (const auto [ram, mib] : std::array<std::pair<u64, usize>, 7>{
+    for (const auto& [ram, mib] : std::array<std::pair<u64, usize>, 7>{
              {{0u, 16u}, {1024u, 4u}, {2048u, 4u}, {4096u, 16u}, {8192u, 32u}, {16384u, 64u}, {32768u, 64u}}})
         CHECK(RuntimePerfConfig::DefaultCacheBudgetForRamMb(ram) == mib * kMiB);
     CHECK(RuntimePerfConfig{}.WithSystemRamMb(1024u).Effective().lru_cache_budget_bytes == 4u * kMiB);
