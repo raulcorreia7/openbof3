@@ -108,6 +108,36 @@ std::expected<Header, std::string_view> ParseHeader(core::ByteSpan sector) noexc
     };
 }
 
+namespace {
+
+using DecodeUnitFn = void (*)(core::ByteSpan, usize, usize, PredictorState&, std::span<i16, kSamplesPerBlock>) noexcept;
+
+usize DecodeSoundGroup(core::ByteSpan group, bool stereo, usize block_count, DecodeUnitFn decode_unit,
+                       PredictorState& state, std::span<i16> out_pcm, usize write_pos) noexcept {
+    std::array<i16, kSamplesPerBlock> left_buf{};
+    std::array<i16, kSamplesPerBlock> right_buf{};
+    if (stereo) {
+        for (usize u = 0u; u < block_count; u += 2u) {
+            decode_unit(group, u, 0u, state, left_buf);
+            decode_unit(group, u + 1u, 1u, state, right_buf);
+            for (usize s = 0u; s < kSamplesPerBlock; ++s) {
+                out_pcm[write_pos++] = left_buf[s];
+                out_pcm[write_pos++] = right_buf[s];
+            }
+        }
+        return write_pos;
+    }
+    for (usize u = 0u; u < block_count; ++u) {
+        decode_unit(group, u, 0u, state, left_buf);
+        for (usize s = 0u; s < kSamplesPerBlock; ++s) {
+            out_pcm[write_pos++] = left_buf[s];
+        }
+    }
+    return write_pos;
+}
+
+} // namespace
+
 std::expected<usize, std::string_view> DecodeSector(core::ByteSpan sector, PredictorState& state,
                                                     std::span<i16> out_pcm) noexcept {
     if (sector.size() < kSectorBytes) return std::unexpected("truncated XA sector");
@@ -119,48 +149,13 @@ std::expected<usize, std::string_view> DecodeSector(core::ByteSpan sector, Predi
     if (out_pcm.size() < required_samples) return std::unexpected("XA output buffer too small");
 
     const bool stereo = header->IsStereo();
+    const usize block_count = is_8bit ? kBlocksPerGroup8Bit : kBlocksPerGroup;
+    const DecodeUnitFn decode_unit = is_8bit ? &DecodeUnit8Bit : &DecodeUnit4Bit;
     const core::ByteSpan payload = sector.subspan(kSubheaderBytes);
     usize write_pos = 0u;
-    std::array<i16, kSamplesPerBlock> left_buf{};
-    std::array<i16, kSamplesPerBlock> right_buf{};
-
     for (usize g = 0u; g < kSoundGroupsPerSector; ++g) {
         const core::ByteSpan group = payload.subspan(g * kSoundGroupBytes, kSoundGroupBytes);
-        if (is_8bit) {
-            if (stereo) {
-                for (usize u = 0u; u < kBlocksPerGroup8Bit; u += 2u) {
-                    DecodeUnit8Bit(group, u, 0u, state, left_buf);
-                    DecodeUnit8Bit(group, u + 1u, 1u, state, right_buf);
-                    for (usize s = 0u; s < kSamplesPerBlock; ++s) {
-                        out_pcm[write_pos++] = left_buf[s];
-                        out_pcm[write_pos++] = right_buf[s];
-                    }
-                }
-            } else {
-                for (usize u = 0u; u < kBlocksPerGroup8Bit; ++u) {
-                    DecodeUnit8Bit(group, u, 0u, state, left_buf);
-                    for (usize s = 0u; s < kSamplesPerBlock; ++s) {
-                        out_pcm[write_pos++] = left_buf[s];
-                    }
-                }
-            }
-        } else if (stereo) {
-            for (usize u = 0u; u < kBlocksPerGroup; u += 2u) {
-                DecodeUnit4Bit(group, u, 0u, state, left_buf);
-                DecodeUnit4Bit(group, u + 1u, 1u, state, right_buf);
-                for (usize s = 0u; s < kSamplesPerBlock; ++s) {
-                    out_pcm[write_pos++] = left_buf[s];
-                    out_pcm[write_pos++] = right_buf[s];
-                }
-            }
-        } else {
-            for (usize u = 0u; u < kBlocksPerGroup; ++u) {
-                DecodeUnit4Bit(group, u, 0u, state, left_buf);
-                for (usize s = 0u; s < kSamplesPerBlock; ++s) {
-                    out_pcm[write_pos++] = left_buf[s];
-                }
-            }
-        }
+        write_pos = DecodeSoundGroup(group, stereo, block_count, decode_unit, state, out_pcm, write_pos);
     }
     return write_pos;
 }

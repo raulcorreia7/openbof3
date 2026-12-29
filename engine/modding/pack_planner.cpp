@@ -28,22 +28,6 @@ std::atomic<u64> g_mount_stack_generation{0u};
     return g_mount_stack_generation.fetch_add(1u, std::memory_order_relaxed) + 1u;
 }
 
-[[nodiscard]] char AsciiLower(char ch) noexcept {
-    if (ch >= 'A' && ch <= 'Z') {
-        return static_cast<char>(ch - 'A' + 'a');
-    }
-    return ch;
-}
-
-[[nodiscard]] Str ToLowerAscii(StrView text) {
-    Str out;
-    out.reserve(text.size());
-    for (const char ch : text) {
-        out.push_back(AsciiLower(ch));
-    }
-    return out;
-}
-
 struct CanonicalArchiveStem {
     Str stem{};
     bool is_legacy_pk4 = false;
@@ -60,7 +44,7 @@ struct CanonicalArchiveStem {
     }
     const usize slash = normalized.find_last_of('/');
     const StrView base = (slash == StrView::npos) ? StrView{normalized} : StrView{normalized}.substr(slash + 1u);
-    Str lower = ToLowerAscii(base);
+    Str lower = core::ToLowerAscii(base);
     if (lower.ends_with(kLegacyPk4Ext)) {
         lower.resize(lower.size() - kLegacyPk4Ext.size());
         return CanonicalArchiveStem{std::move(lower), true};

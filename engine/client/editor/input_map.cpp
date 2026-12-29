@@ -288,43 +288,51 @@ void InputActionMap::ResetDefaults(InputProfile profile) {
     }
 }
 
+namespace {
+
+void RebindPrimaryInList(std::vector<std::pair<u32, u32>>& bindings, u32 code, u32 action_bit) {
+    std::erase_if(bindings, [&](const auto& pair) noexcept { return pair.first == code || pair.second == action_bit; });
+    bindings.emplace_back(code, action_bit);
+}
+
+void ClearBindingsInList(std::vector<std::pair<u32, u32>>& bindings, u32 action_bit) {
+    std::erase_if(bindings, [&](const auto& pair) noexcept { return pair.second == action_bit; });
+}
+
+void AddBindingToList(std::vector<std::pair<u32, u32>>& bindings, u32 code, u32 action_bit) {
+    const bool exists = std::ranges::any_of(
+        bindings, [&](const auto& pair) noexcept { return pair.first == code && pair.second == action_bit; });
+    if (!exists) bindings.emplace_back(code, action_bit);
+}
+
+} // namespace
+
 void InputActionMap::RebindPrimaryKey(u32 action_bit, u32 scancode) {
     if (action_bit == 0u || scancode == 0u) return;
-    // Remove colliding binding for this scancode on other actions so one key maps cleanly.
-    std::erase_if(m_key_bindings,
-                  [&](const auto& pair) { return pair.first == scancode || pair.second == action_bit; });
-    m_key_bindings.emplace_back(scancode, action_bit);
+    RebindPrimaryInList(m_key_bindings, scancode, action_bit);
 }
 
 void InputActionMap::ClearKeyBindings(u32 action_bit) {
-    std::erase_if(m_key_bindings, [&](const auto& pair) { return pair.second == action_bit; });
+    ClearBindingsInList(m_key_bindings, action_bit);
 }
 
 void InputActionMap::AddKeyBinding(u32 scancode, u32 action_bit) {
     if (scancode == 0u || action_bit == 0u) return;
-    for (const auto& pair : m_key_bindings) {
-        if (pair.first == scancode && pair.second == action_bit) return;
-    }
-    m_key_bindings.emplace_back(scancode, action_bit);
+    AddBindingToList(m_key_bindings, scancode, action_bit);
 }
 
 void InputActionMap::RebindGamepadButton(u32 action_bit, u32 button) {
     if (action_bit == 0u || button > kMaxGamepadButtonId) return;
-    std::erase_if(m_gamepad_bindings,
-                  [&](const auto& pair) { return pair.first == button || pair.second == action_bit; });
-    m_gamepad_bindings.emplace_back(button, action_bit);
+    RebindPrimaryInList(m_gamepad_bindings, button, action_bit);
 }
 
 void InputActionMap::ClearGamepadBindings(u32 action_bit) {
-    std::erase_if(m_gamepad_bindings, [&](const auto& pair) { return pair.second == action_bit; });
+    ClearBindingsInList(m_gamepad_bindings, action_bit);
 }
 
 void InputActionMap::AddGamepadBinding(u32 button, u32 action_bit) {
-    if (action_bit == 0u || button > kMaxGamepadButtonId) return;
-    for (const auto& pair : m_gamepad_bindings) {
-        if (pair.first == button && pair.second == action_bit) return;
-    }
-    m_gamepad_bindings.emplace_back(button, action_bit);
+    if (button > kMaxGamepadButtonId || action_bit == 0u) return;
+    AddBindingToList(m_gamepad_bindings, button, action_bit);
 }
 
 u32 InputActionMap::ActionMaskForKey(u32 scancode) const noexcept {

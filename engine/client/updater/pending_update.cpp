@@ -2,6 +2,8 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/toml/toml.hpp>
 
+#include "updater_internal.hpp"
+
 #include <algorithm>
 #include <format>
 #include <span>
@@ -28,26 +30,9 @@ using core::u32;
 using core::u8;
 using core::usize;
 
-constexpr u8 kMinPrintableAscii = 0x20u;
 constexpr u8 kHexAlphaBase = 10u;
 constexpr u8 kNibbleShiftBits = 4u;
 constexpr usize kHexCharsPerByte = 2u;
-
-[[nodiscard]] bool ContainsPathTraversal(StrView path) noexcept {
-    usize pos = 0u;
-    while (pos <= path.size()) {
-        const usize sep = path.find_first_of("/\\", pos);
-        const StrView seg = sep == StrView::npos ? path.substr(pos) : path.substr(pos, sep - pos);
-        if (seg == "..") return true;
-        if (sep == StrView::npos) break;
-        pos = sep + 1u;
-    }
-    return false;
-}
-
-[[nodiscard]] bool HasControlOrNul(StrView path) noexcept {
-    return std::ranges::any_of(path, [](c8 ch) noexcept { return static_cast<u8>(ch) < kMinPrintableAscii; });
-}
 
 [[nodiscard]] Str NormalizeDirPath(StrView raw) {
     Str out{TrimAscii(raw)};
@@ -123,10 +108,10 @@ constexpr usize kHexCharsPerByte = 2u;
 [[nodiscard]] Expected<void, Str> ValidateDirectoryField(StrView raw, StrView field_name) {
     const StrView trimmed = TrimAscii(raw);
     if (trimmed.empty()) return std::unexpected(std::format("pending update {} is empty", field_name));
-    if (HasControlOrNul(trimmed)) {
+    if (internal::HasControlChars(trimmed)) {
         return std::unexpected(std::format("pending update {} contains invalid control characters", field_name));
     }
-    if (ContainsPathTraversal(trimmed)) {
+    if (internal::ContainsPathTraversal(trimmed)) {
         return std::unexpected(std::format("pending update {} contains path traversal ('..')", field_name));
     }
     return {};

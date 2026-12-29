@@ -58,22 +58,6 @@ constexpr std::array<StrView, 12u> kProtectedUserDataRoots{{
     return out;
 }
 
-[[nodiscard]] bool HasControlOrNulChars(StrView text) noexcept {
-    return std::ranges::any_of(text, [](c8 ch) noexcept { return static_cast<core::u8>(ch) < kMinPrintableAscii; });
-}
-
-[[nodiscard]] bool ContainsTraversalSegment(StrView path) noexcept {
-    usize pos = 0u;
-    while (pos <= path.size()) {
-        const usize sep = path.find_first_of("/\\", pos);
-        const StrView seg = sep == StrView::npos ? path.substr(pos) : path.substr(pos, sep - pos);
-        if (seg == "..") return true;
-        if (sep == StrView::npos) break;
-        pos = sep + 1u;
-    }
-    return false;
-}
-
 [[nodiscard]] bool IsAbsoluteComponentPath(StrView path) noexcept {
     if (path.empty()) return false;
     if (path.front() == '/' || path.front() == '\\') return true;
@@ -84,13 +68,13 @@ constexpr std::array<StrView, 12u> kProtectedUserDataRoots{{
     if (raw_path.empty()) {
         return std::unexpected(std::format("swap {} contains an empty path", list_name));
     }
-    if (HasControlOrNulChars(raw_path)) {
+    if (internal::HasControlChars(raw_path)) {
         return std::unexpected(std::format("swap {} contains invalid control characters", list_name));
     }
     if (IsAbsoluteComponentPath(raw_path)) {
         return std::unexpected(std::format("swap {} rejects absolute path '{}'", list_name, raw_path));
     }
-    if (ContainsTraversalSegment(raw_path)) {
+    if (internal::ContainsPathTraversal(raw_path)) {
         return std::unexpected(std::format("swap {} rejects path traversal '{}'", list_name, raw_path));
     }
     Str normalized = NormalizeSlashes(raw_path);
@@ -108,7 +92,7 @@ constexpr std::array<StrView, 12u> kProtectedUserDataRoots{{
     if (trimmed.empty()) {
         return std::unexpected(std::format("swap {} is empty", label));
     }
-    if (HasControlOrNulChars(trimmed) || ContainsTraversalSegment(trimmed)) {
+    if (internal::HasControlChars(trimmed) || internal::ContainsPathTraversal(trimmed)) {
         return std::unexpected(std::format("swap {} '{}' is unsafe", label, trimmed));
     }
     return core::PathFromUtf8(trimmed);

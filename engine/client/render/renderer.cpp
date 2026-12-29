@@ -113,11 +113,16 @@ bool FillScenePipelineTable(Device& device, std::array<PipelineHandle, kScenePip
     return true;
 }
 
+struct HdPipelineFormats {
+    TextureFormat swap_fmt = TextureFormat::BGRA8Unorm;
+    TextureFormat depth_fmt = TextureFormat::D32Float;
+    TextureFormat hdr_fmt = TextureFormat::RGBA16Float;
+};
+
 bool TryCreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, const ExtraSceneShaderBlobs& extra,
-                          const DeviceCapabilities& caps, TextureFormat swap_fmt, TextureFormat depth_fmt,
-                          TextureFormat hdr_fmt, PipelineSet& out) {
+                          const DeviceCapabilities& caps, const HdPipelineFormats& fmts, PipelineSet& out) {
     const bool ok =
-        FillScenePipelineTable(device, out.hd_pipelines, hdr_fmt, depth_fmt, true,
+        FillScenePipelineTable(device, out.hd_pipelines, fmts.hdr_fmt, fmts.depth_fmt, true,
                                [&](const PipelineCreateDesc& d) { return CreateHdPipeline(device, shaders, d); });
     if (!ok) {
         DestroyHdHandles(device, out);
@@ -126,27 +131,27 @@ bool TryCreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, c
     if (!extra.frag_light_ao_shadow.empty()) {
         constexpr u32 kAoShadowSamplerCount = 4u;
         out.ao_shadow_pso = CreateFullscreenPostPipeline(
-            device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, extra.frag_light_ao_shadow, hdr_fmt,
+            device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, extra.frag_light_ao_shadow, fmts.hdr_fmt,
                                                kAoShadowSamplerCount, 1u, "light_ao_shadow"});
     }
     if (caps.supports_compute && !extra.comp_light_rc.empty()) {
         out.rc_compute_pso = CreateRcComputePipeline(device, extra.comp_light_rc);
     }
     out.bloom_extract_pso = CreateFullscreenPostPipeline(
-        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_bloom_extract, hdr_fmt, 1u, 1u,
+        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_bloom_extract, fmts.hdr_fmt, 1u, 1u,
                                            "hd2d_bloom_extract"});
     out.bloom_blur_pso = CreateFullscreenPostPipeline(
-        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_bloom_blur, hdr_fmt, 1u, 1u,
+        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_bloom_blur, fmts.hdr_fmt, 1u, 1u,
                                            "hd2d_bloom_blur"});
     out.composite_pso = CreateFullscreenPostPipeline(
-        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_hd2d_composite, swap_fmt, 2u, 1u,
+        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_hd2d_composite, fmts.swap_fmt, 2u, 1u,
                                            "hd2d_composite"});
     if (!device.Valid(out.bloom_extract_pso) || !device.Valid(out.bloom_blur_pso) || !device.Valid(out.composite_pso)) {
         DestroyHdHandles(device, out);
         return false;
     }
     out.hd_ready = true;
-    out.resolved_hdr_format = hdr_fmt;
+    out.resolved_hdr_format = fmts.hdr_fmt;
     return true;
 }
 
@@ -192,10 +197,12 @@ bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, c
     }
     if (HasHdrTargetSupport(caps) && !caps.is_software_rasterizer && ClassifyFeatureTier(caps) != FeatureTier::Basic) {
         const TextureFormat primary_hdr = SelectHdrTargetFormat(caps, false);
-        if (!TryCreateHdPipelines(device, shaders, extra, caps, format, depth_fmt, primary_hdr, out) &&
+        const HdPipelineFormats primary_fmts{.swap_fmt = format, .depth_fmt = depth_fmt, .hdr_fmt = primary_hdr};
+        if (!TryCreateHdPipelines(device, shaders, extra, caps, primary_fmts, out) &&
             primary_hdr != TextureFormat::RGBA16Float && caps.supports_hdr_float) {
-            (void)TryCreateHdPipelines(device, shaders, extra, caps, format, depth_fmt, TextureFormat::RGBA16Float,
-                                       out);
+            const HdPipelineFormats fallback_fmts{
+                .swap_fmt = format, .depth_fmt = depth_fmt, .hdr_fmt = TextureFormat::RGBA16Float};
+            (void)TryCreateHdPipelines(device, shaders, extra, caps, fallback_fmts, out);
         }
     }
     return true;

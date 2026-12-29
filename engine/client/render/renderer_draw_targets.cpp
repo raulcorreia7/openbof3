@@ -100,6 +100,35 @@ bool Renderer::Impl::EnsureBlackTexture() {
     return device.UploadTextureRgba8(black_tex, ByteSpan{zeros});
 }
 
+namespace {
+
+void DestroyTextureSlots(Device& device, std::initializer_list<TextureHandle*> slots) noexcept {
+    for (TextureHandle* th : slots) {
+        if (*th) {
+            device.DestroyTexture(*th);
+            *th = {};
+        }
+    }
+}
+
+void TryCreateRcTargets(Device& device, const DeviceCapabilities& caps, UVec2 extent, TextureHandle& rc_c0,
+                        TextureHandle& rc_c1, UVec2& rc_grid_size) {
+    rc_grid_size = {};
+    if (!caps.supports_compute) return;
+    const UVec2 rc_ext{std::max(1u, extent.x / 2u), std::max(1u, extent.y / 2u)};
+    rc_c0 = device.CreateTexture(
+        TextureDesc{rc_ext.x, rc_ext.y, 1u, TextureFormat::RGBA16Float, "rc_c0", false, true, true, false});
+    rc_c1 = device.CreateTexture(
+        TextureDesc{rc_ext.x, rc_ext.y, 1u, TextureFormat::RGBA16Float, "rc_c1", false, true, true, false});
+    if (device.Valid(rc_c0) && device.Valid(rc_c1)) {
+        rc_grid_size = rc_ext;
+        return;
+    }
+    DestroyTextureSlots(device, {&rc_c0, &rc_c1});
+}
+
+} // namespace
+
 bool Renderer::Impl::EnsureHdrTargets(UVec2 extent, bool need_bloom) {
     if (hdr_failed_extent == extent && hdr_failed_need_bloom == need_bloom) return false;
     auto fail_and_latch = [&]() noexcept {
@@ -110,12 +139,7 @@ bool Renderer::Impl::EnsureHdrTargets(UVec2 extent, bool need_bloom) {
     };
     if (!black_tex) return fail_and_latch();
     if (!hdr_color || !hdr_lit || !scene_receiver || hdr_size != extent) {
-        for (TextureHandle* th : {&hdr_color, &hdr_lit, &scene_receiver, &rc_c0, &rc_c1}) {
-            if (*th) {
-                device.DestroyTexture(*th);
-                *th = {};
-            }
-        }
+        DestroyTextureSlots(device, {&hdr_color, &hdr_lit, &scene_receiver, &rc_c0, &rc_c1});
         hdr_color = device.CreateTexture({extent.x, extent.y, 1u, hdr_format, "hdr_color", true, true});
         hdr_lit = device.CreateTexture({extent.x, extent.y, 1u, hdr_format, "hdr_lit", true, true});
         scene_receiver =
@@ -124,35 +148,10 @@ bool Renderer::Impl::EnsureHdrTargets(UVec2 extent, bool need_bloom) {
             return fail_and_latch();
         }
         hdr_size = extent;
-        rc_grid_size = {};
-        if (caps.supports_compute) {
-            const UVec2 rc_ext{std::max(1u, extent.x / 2u), std::max(1u, extent.y / 2u)};
-            rc_c0 = device.CreateTexture(
-                TextureDesc{rc_ext.x, rc_ext.y, 1u, TextureFormat::RGBA16Float, "rc_c0", false, true, true, false});
-            rc_c1 = device.CreateTexture(
-                TextureDesc{rc_ext.x, rc_ext.y, 1u, TextureFormat::RGBA16Float, "rc_c1", false, true, true, false});
-            if (device.Valid(rc_c0) && device.Valid(rc_c1)) {
-                rc_grid_size = rc_ext;
-            } else {
-                for (TextureHandle* th : {&rc_c0, &rc_c1}) {
-                    if (*th) {
-                        device.DestroyTexture(*th);
-                        *th = {};
-                    }
-                }
-            }
-        }
+        TryCreateRcTargets(device, caps, extent, rc_c0, rc_c1, rc_grid_size);
     }
-    auto destroy_bloom = [&]() noexcept {
-        for (TextureHandle* th : {&bloom_a, &bloom_b}) {
-            if (*th) {
-                device.DestroyTexture(*th);
-                *th = {};
-            }
-        }
-    };
     if (!need_bloom) {
-        destroy_bloom();
+        DestroyTextureSlots(device, {&bloom_a, &bloom_b});
         bloom_size = {};
         hdr_failed_extent = {};
         return true;
@@ -160,7 +159,7 @@ bool Renderer::Impl::EnsureHdrTargets(UVec2 extent, bool need_bloom) {
     const u32 divisor = ResolveBloomDownsampleDivisor(caps);
     const UVec2 bloom_extent{std::max(1u, extent.x / divisor), std::max(1u, extent.y / divisor)};
     if (!bloom_a || !bloom_b || bloom_size != bloom_extent) {
-        destroy_bloom();
+        DestroyTextureSlots(device, {&bloom_a, &bloom_b});
         bloom_a = device.CreateTexture({bloom_extent.x, bloom_extent.y, 1u, hdr_format, "bloom_a", true, true});
         bloom_b = device.CreateTexture({bloom_extent.x, bloom_extent.y, 1u, hdr_format, "bloom_b", true, true});
         if (!device.Valid(bloom_a) || !device.Valid(bloom_b)) return fail_and_latch();

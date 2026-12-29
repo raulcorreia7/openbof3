@@ -1,6 +1,7 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/core/save/state_slots.hpp>
+#include <engine/core/strings.hpp>
 
 #include <algorithm>
 #include <array>
@@ -57,28 +58,24 @@ Expected<std::vector<byte>, StateSlotError> ReadBlobU64(core::ByteReader& reader
     return std::vector<byte>{bytes->begin(), bytes->end()};
 }
 
-[[nodiscard]] char AsciiLower(char ch) noexcept {
-    if (ch >= 'A' && ch <= 'Z') {
-        return static_cast<char>(ch - 'A' + 'a');
-    }
-    return ch;
-}
-
 [[nodiscard]] bool IsWordChar(char ch) noexcept {
     return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_';
 }
 
-[[nodiscard]] bool IsSpaceChar(char ch) noexcept {
+[[nodiscard]] bool IsHorizontalSpace(char ch) noexcept {
     return ch == ' ' || ch == '\t';
+}
+
+void SkipHorizontalSpaces(core::StrView text, usize& cursor) noexcept {
+    while (cursor < text.size() && IsHorizontalSpace(text[cursor])) {
+        ++cursor;
+    }
 }
 
 [[nodiscard]] bool MatchesKeyAt(core::StrView text, usize pos, core::StrView key) noexcept {
     if (pos + key.size() > text.size()) return false;
     if (pos > 0u && IsWordChar(text[pos - 1u])) return false;
-    for (usize i = 0u; i < key.size(); ++i) {
-        if (AsciiLower(text[pos + i]) != key[i]) return false;
-    }
-    return true;
+    return core::EqualsIgnoreCaseAscii(text.substr(pos, key.size()), key);
 }
 
 [[nodiscard]] usize FindValueEnd(core::StrView text, usize start, bool quoted) noexcept {
@@ -300,66 +297,57 @@ core::Opt<u32> SelectStartupRestoreSlot(core::Opt<u32> explicit_slot, bool has_s
     return std::nullopt;
 }
 
+[[nodiscard]] bool TryMatchKeyValueSpan(core::StrView text, usize pos, core::StrView key, usize& out_start,
+                                        usize& out_end) noexcept {
+    if (!MatchesKeyAt(text, pos, key)) return false;
+
+    usize cursor = pos + key.size();
+    if (cursor < text.size() && (text[cursor] == '"' || text[cursor] == '\'')) ++cursor;
+    SkipHorizontalSpaces(text, cursor);
+
+    if (key != "bearer") {
+        if (cursor >= text.size() || (text[cursor] != '=' && text[cursor] != ':')) return false;
+        ++cursor;
+        SkipHorizontalSpaces(text, cursor);
+        if (key == "authorization") {
+            for (const core::StrView scheme : {core::StrView{"bearer"}, core::StrView{"basic"}}) {
+                if (MatchesKeyAt(text, cursor, scheme) && cursor + scheme.size() < text.size() &&
+                    IsHorizontalSpace(text[cursor + scheme.size()])) {
+                    cursor += scheme.size();
+                    SkipHorizontalSpaces(text, cursor);
+                    break;
+                }
+            }
+        }
+    }
+    if (cursor >= text.size()) return false;
+
+    const bool quoted = (text[cursor] == '"' || text[cursor] == '\'');
+    if (quoted) ++cursor;
+
+    const usize value_end = FindValueEnd(text, cursor, quoted);
+    if (value_end <= cursor) return false;
+    out_start = cursor;
+    out_end = value_end;
+    return true;
+}
+
 core::Str RedactCredentialForDiagnostics(core::StrView text) {
     core::Str out;
     out.reserve(text.size());
 
     usize i = 0u;
     while (i < text.size()) {
-        bool matched = false;
-        for (const core::StrView key : kSensitiveKeyPrefixes) {
-            if (!MatchesKeyAt(text, i, key)) continue;
-
-            usize cursor = i + key.size();
-            if (cursor < text.size() && (text[cursor] == '"' || text[cursor] == '\'')) {
-                ++cursor;
-            }
-            while (cursor < text.size() && IsSpaceChar(text[cursor])) {
-                ++cursor;
-            }
-
-            const bool is_bearer = (key == "bearer");
-            if (!is_bearer) {
-                if (cursor >= text.size() || (text[cursor] != '=' && text[cursor] != ':')) {
-                    continue;
-                }
-                ++cursor;
-                while (cursor < text.size() && IsSpaceChar(text[cursor])) {
-                    ++cursor;
-                }
-                if (key == "authorization") {
-                    for (const core::StrView scheme : {core::StrView{"bearer"}, core::StrView{"basic"}}) {
-                        if (MatchesKeyAt(text, cursor, scheme) && cursor + scheme.size() < text.size() &&
-                            IsSpaceChar(text[cursor + scheme.size()])) {
-                            cursor += scheme.size();
-                            while (cursor < text.size() && IsSpaceChar(text[cursor])) {
-                                ++cursor;
-                            }
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if (cursor >= text.size()) continue;
-
-            bool quoted = false;
-            if (text[cursor] == '"' || text[cursor] == '\'') {
-                quoted = true;
-                ++cursor;
-            }
-
-            const usize value_end = FindValueEnd(text, cursor, quoted);
-            if (value_end > cursor) {
-                out.append(text.substr(i, cursor - i));
-                out.append(kRedactedPlaceholder);
-                i = value_end;
-                matched = true;
-                break;
-            }
-        }
-
-        if (!matched) {
+        usize value_start = 0u;
+        usize value_end = 0u;
+        const bool matched = std::ranges::any_of(kSensitiveKeyPrefixes, [&](core::StrView key) noexcept {
+            return TryMatchKeyValueSpan(text, i, key, value_start, value_end);
+        });
+        if (matched) {
+            out.append(text.substr(i, value_start - i));
+            out.append(kRedactedPlaceholder);
+            i = value_end;
+        } else {
             out.push_back(text[i]);
             ++i;
         }

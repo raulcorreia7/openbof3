@@ -979,62 +979,43 @@ bool SPUSynth::SaveFullState(std::vector<byte>& out) {
     return true;
 }
 
-bool SPUSynth::RestoreFullState(ByteSpan data) {
-    core::ByteReader r{data};
-    const auto magic = r.Take(kSpuSnapshotMagic.size());
-    if (!magic || std::memcmp(magic->data(), kSpuSnapshotMagic.data(), kSpuSnapshotMagic.size()) != 0) return false;
+namespace {
 
-    u32 version = 0u;
-    if (!ReadU32(r, version) || version != kSpuSnapshotVersion) return false;
+template <class RangeT, class ReadFn> [[nodiscard]] bool ReadRange(core::ByteReader& r, RangeT& out, ReadFn read_fn) {
+    return std::ranges::all_of(out, [&](auto& item) { return read_fn(r, item); });
+}
 
-    // Parse into locals; live members are untouched until full validation succeeds.
-    SpuHardwareSnapshot hw{};
+[[nodiscard]] bool ReadSpuHardwareSnapshot(core::ByteReader& r, SpuHardwareSnapshot& hw) {
     if (!ReadU32(r, hw.ticks) || !ReadU32(r, hw.eon_mask) || !ReadU32(r, hw.reverb_cursor) ||
         !ReadU16(r, hw.reverb_work_addr) || !ReadBool(r, hw.reverb_master_enable) || !ReadI16(r, hw.main_vol_l) ||
         !ReadI16(r, hw.main_vol_r) || !ReadI16(r, hw.rev_vol_l) || !ReadI16(r, hw.rev_vol_r)) {
         return false;
     }
-    for (u16& reg : hw.reverb_regs) {
-        if (!ReadU16(r, reg)) return false;
+    return ReadRange(r, hw.reverb_regs, ReadU16);
+}
+
+template <class VoiceT> [[nodiscard]] bool ReadSpuVoiceSnapshot(core::ByteReader& r, VoiceT& v, u8& eon_out) {
+    u8 stage_raw = 0u;
+    if (!ReadBool(r, v.active) || !ReadU32(r, v.cur_addr) || !ReadU32(r, v.loop_addr) || !ReadI16(r, v.hist1) ||
+        !ReadI16(r, v.hist2)) {
+        return false;
     }
-
-    AudioClockState clock{};
-    if (!ReadU64(r, clock.remainder) || !ReadBool(r, clock.pal) || !ReadBool(r, clock.first_field)) return false;
-
-    u32 voice_count = 0u;
-    if (!ReadU32(r, voice_count) || voice_count < kSpuVoiceCount || voice_count > kMaxSnapshotVoices) return false;
-    std::vector<Voice> voices(voice_count);
-    std::vector<u8> voice_eon(voice_count, 0u);
-    for (u32 i = 0u; i < voice_count; ++i) {
-        Voice& v = voices[i];
-        u8 stage_raw = 0u;
-        u8 eon_raw = 0u;
-        if (!ReadBool(r, v.active) || !ReadU32(r, v.cur_addr) || !ReadU32(r, v.loop_addr) || !ReadI16(r, v.hist1) ||
-            !ReadI16(r, v.hist2)) {
-            return false;
-        }
-        for (i16& s : v.samples) {
-            if (!ReadI16(r, s)) return false;
-        }
-        for (i16& g : v.gauss_win) {
-            if (!ReadI16(r, g)) return false;
-        }
-        if (!ReadU8(r, v.gauss_pos) || !ReadU8(r, v.block_flags) || !ReadU8(r, v.sample_idx) ||
-            !ReadBool(r, v.needs_decode) || !ReadU32(r, v.pitch_pos) || !ReadU16(r, v.pitch) ||
-            !ReadI16(r, v.vol_left) || !ReadI16(r, v.vol_right) || !ReadU16(r, v.adsr1) || !ReadU16(r, v.adsr2) ||
-            !ReadI32(r, v.env_vol) || !ReadU32(r, v.env_counter) || !ReadU8(r, stage_raw) || !ReadBool(r, v.key_off) ||
-            !ReadU8(r, eon_raw)) {
-            return false;
-        }
-        if (v.gauss_pos >= kGaussWinSize || v.sample_idx > kAdpcmBlockSamples ||
-            stage_raw > static_cast<u8>(AdsrStage::Off) || eon_raw > 1u) {
-            return false;
-        }
-        v.env_stage = static_cast<AdsrStage>(stage_raw);
-        voice_eon[i] = eon_raw;
+    if (!ReadRange(r, v.samples, ReadI16) || !ReadRange(r, v.gauss_win, ReadI16)) return false;
+    if (!ReadU8(r, v.gauss_pos) || !ReadU8(r, v.block_flags) || !ReadU8(r, v.sample_idx) ||
+        !ReadBool(r, v.needs_decode) || !ReadU32(r, v.pitch_pos) || !ReadU16(r, v.pitch) || !ReadI16(r, v.vol_left) ||
+        !ReadI16(r, v.vol_right) || !ReadU16(r, v.adsr1) || !ReadU16(r, v.adsr2) || !ReadI32(r, v.env_vol) ||
+        !ReadU32(r, v.env_counter) || !ReadU8(r, stage_raw) || !ReadBool(r, v.key_off) || !ReadU8(r, eon_out)) {
+        return false;
     }
+    if (v.gauss_pos >= kGaussWinSize || v.sample_idx > kAdpcmBlockSamples ||
+        stage_raw > static_cast<u8>(AdsrStage::Off) || eon_out > 1u) {
+        return false;
+    }
+    v.env_stage = static_cast<AdsrStage>(stage_raw);
+    return true;
+}
 
-    SequencerState seq{};
+template <class SeqT> [[nodiscard]] bool ReadSequencerSnapshot(core::ByteReader& r, SeqT& seq) {
     u64 seq_cursor = 0u;
     f64 samples_per_tick = 0.0;
     if (!ReadBool(r, seq.playing) || !ReadBool(r, seq.loop) || !ReadU64(r, seq_cursor) || !ReadF64(r, seq.tick_accum) ||
@@ -1044,20 +1025,10 @@ bool SPUSynth::RestoreFullState(ByteSpan data) {
     }
     if (seq.tpq == 0u || seq.us_per_quarter == 0u) return false;
     (void)samples_per_tick;
-    for (u8& p : seq.chan_program) {
-        if (!ReadU8(r, p)) return false;
-    }
-    for (u8& v : seq.chan_vol) {
-        if (!ReadU8(r, v)) return false;
-    }
-    for (u8& p : seq.chan_pan) {
-        if (!ReadU8(r, p)) return false;
-    }
-    for (bool& rev_flag : seq.chan_reverb) {
-        if (!ReadBool(r, rev_flag)) return false;
-    }
-    for (i8& v : seq.voice_for_note) {
-        if (!ReadI8(r, v)) return false;
+    if (!ReadRange(r, seq.chan_program, ReadU8) || !ReadRange(r, seq.chan_vol, ReadU8) ||
+        !ReadRange(r, seq.chan_pan, ReadU8) || !ReadRange(r, seq.chan_reverb, ReadBool) ||
+        !ReadRange(r, seq.voice_for_note, ReadI8)) {
+        return false;
     }
     for (SepProgram& prog : seq.bank.programs) {
         if (!ReadU32(r, prog.sample_addr) || !ReadU32(r, prog.loop_addr) || !ReadU16(r, prog.adsr1) ||
@@ -1075,80 +1046,98 @@ bool SPUSynth::RestoreFullState(ByteSpan data) {
         seq.score.resize(score_len);
         std::memcpy(seq.score.data(), score_span->data(), score_len);
     }
+    return true;
+}
 
-    // XA stream locals
-    assets::codecs::xa::PredictorState xa_pred{};
-    std::array<i16, kXaFirRingSize> xa_fir_l{};
-    std::array<i16, kXaFirRingSize> xa_fir_r{};
-    u8 xa_fir_pos = 0u;
-    u8 xa_sixstep = 0u;
-    u8 xa_gain_ramp = 0u;
-    u8 xa_underrun_decay = 0u;
-    bool xa_half_rate = false;
-    bool xa_half_rate_hold = false;
-    i16 xa_hold_l = 0;
-    i16 xa_hold_r = 0;
-    i16 xa_last_l = 0;
-    i16 xa_last_r = 0;
-    bool xa_seeded = false;
-    i16 xa_vol_l = 0;
-    i16 xa_vol_r = 0;
-    u32 xa_pcm_count = 0u;
-    if (!ReadI32(r, xa_pred.prev1[0]) || !ReadI32(r, xa_pred.prev1[1]) || !ReadI32(r, xa_pred.prev2[0]) ||
-        !ReadI32(r, xa_pred.prev2[1])) {
-        return false;
-    }
-    for (i16& s : xa_fir_l) {
-        if (!ReadI16(r, s)) return false;
-    }
-    for (i16& s : xa_fir_r) {
-        if (!ReadI16(r, s)) return false;
-    }
-    if (!ReadU8(r, xa_fir_pos) || !ReadU8(r, xa_sixstep) || !ReadU8(r, xa_gain_ramp) || !ReadU8(r, xa_underrun_decay) ||
-        !ReadBool(r, xa_half_rate) || !ReadBool(r, xa_half_rate_hold) || !ReadI16(r, xa_hold_l) ||
-        !ReadI16(r, xa_hold_r) || !ReadI16(r, xa_last_l) || !ReadI16(r, xa_last_r) || !ReadBool(r, xa_seeded) ||
-        !ReadI16(r, xa_vol_l) || !ReadI16(r, xa_vol_r) || !ReadU32(r, xa_pcm_count)) {
-        return false;
-    }
-    if (xa_fir_pos >= kXaFirRingSize || xa_sixstep >= kXaFirPhaseCount || xa_gain_ramp > kXaGainRampSamples ||
-        xa_underrun_decay > kXaUnderrunDecaySamples || xa_pcm_count > kXaPcmRingFrames) {
-        return false;
-    }
-    std::vector<i16> xa_pcm;
-    xa_pcm.resize(static_cast<usize>(xa_pcm_count) * 2u);
-    for (i16& s : xa_pcm) {
-        if (!ReadI16(r, s)) return false;
-    }
+struct XaRestoreData {
+    assets::codecs::xa::PredictorState pred{};
+    std::array<i16, kXaFirRingSize> fir_l{};
+    std::array<i16, kXaFirRingSize> fir_r{};
+    u8 fir_pos = 0u;
+    u8 sixstep = 0u;
+    u8 gain_ramp = 0u;
+    u8 underrun_decay = 0u;
+    bool half_rate = false;
+    bool half_rate_hold = false;
+    i16 hold_l = 0;
+    i16 hold_r = 0;
+    i16 last_l = 0;
+    i16 last_r = 0;
+    bool seeded = false;
+    i16 vol_l = 0;
+    i16 vol_r = 0;
+    u32 pcm_count = 0u;
+    std::vector<i16> pcm{};
+};
 
-    // Reverb locals
-    ReverbRuntime rev{};
+[[nodiscard]] bool ReadXaSnapshot(core::ByteReader& r, XaRestoreData& xa) {
+    if (!ReadI32(r, xa.pred.prev1[0]) || !ReadI32(r, xa.pred.prev1[1]) || !ReadI32(r, xa.pred.prev2[0]) ||
+        !ReadI32(r, xa.pred.prev2[1])) {
+        return false;
+    }
+    if (!ReadRange(r, xa.fir_l, ReadI16) || !ReadRange(r, xa.fir_r, ReadI16)) return false;
+    if (!ReadU8(r, xa.fir_pos) || !ReadU8(r, xa.sixstep) || !ReadU8(r, xa.gain_ramp) || !ReadU8(r, xa.underrun_decay) ||
+        !ReadBool(r, xa.half_rate) || !ReadBool(r, xa.half_rate_hold) || !ReadI16(r, xa.hold_l) ||
+        !ReadI16(r, xa.hold_r) || !ReadI16(r, xa.last_l) || !ReadI16(r, xa.last_r) || !ReadBool(r, xa.seeded) ||
+        !ReadI16(r, xa.vol_l) || !ReadI16(r, xa.vol_r) || !ReadU32(r, xa.pcm_count)) {
+        return false;
+    }
+    if (xa.fir_pos >= kXaFirRingSize || xa.sixstep >= kXaFirPhaseCount || xa.gain_ramp > kXaGainRampSamples ||
+        xa.underrun_decay > kXaUnderrunDecaySamples || xa.pcm_count > kXaPcmRingFrames) {
+        return false;
+    }
+    xa.pcm.resize(static_cast<usize>(xa.pcm_count) * 2u);
+    return ReadRange(r, xa.pcm, ReadI16);
+}
+
+template <class ReverbT> [[nodiscard]] bool ReadReverbSnapshot(core::ByteReader& r, ReverbT& rev) {
     for (auto& half : rev.in_half_l) {
-        for (i16& s : half) {
-            if (!ReadI16(r, s)) return false;
-        }
+        if (!ReadRange(r, half, ReadI16)) return false;
     }
     for (auto& half : rev.in_half_r) {
-        for (i16& s : half) {
-            if (!ReadI16(r, s)) return false;
-        }
+        if (!ReadRange(r, half, ReadI16)) return false;
     }
     for (auto& ring : rev.out_ring) {
-        for (i16& s : ring) {
-            if (!ReadI16(r, s)) return false;
-        }
+        if (!ReadRange(r, ring, ReadI16)) return false;
     }
-    for (u32& t : rev.out_ticks) {
-        if (!ReadU32(r, t)) return false;
-    }
+    if (!ReadRange(r, rev.out_ticks, ReadU32)) return false;
     u32 delay_len = 0u;
     if (!ReadU32(r, rev.silent_frames) || !ReadBool(r, rev.dirty) || !ReadU32(r, delay_len) ||
         delay_len < kSpuRamBytes / 2u || delay_len > kMaxSnapshotDelaySamples) {
         return false;
     }
     rev.delay_buf.resize(delay_len);
-    for (i16& s : rev.delay_buf) {
-        if (!ReadI16(r, s)) return false;
+    return ReadRange(r, rev.delay_buf, ReadI16);
+}
+
+} // namespace
+
+bool SPUSynth::RestoreFullState(ByteSpan data) {
+    core::ByteReader r{data};
+    const auto magic = r.Take(kSpuSnapshotMagic.size());
+    if (!magic || std::memcmp(magic->data(), kSpuSnapshotMagic.data(), kSpuSnapshotMagic.size()) != 0) return false;
+
+    u32 version = 0u;
+    if (!ReadU32(r, version) || version != kSpuSnapshotVersion) return false;
+
+    // Parse into locals; live members are untouched until full validation succeeds.
+    SpuHardwareSnapshot hw{};
+    AudioClockState clock{};
+    if (!ReadSpuHardwareSnapshot(r, hw)) return false;
+    if (!ReadU64(r, clock.remainder) || !ReadBool(r, clock.pal) || !ReadBool(r, clock.first_field)) return false;
+
+    u32 voice_count = 0u;
+    if (!ReadU32(r, voice_count) || voice_count < kSpuVoiceCount || voice_count > kMaxSnapshotVoices) return false;
+    std::vector<Voice> voices(voice_count);
+    std::vector<u8> voice_eon(voice_count, 0u);
+    for (u32 i = 0u; i < voice_count; ++i) {
+        if (!ReadSpuVoiceSnapshot(r, voices[i], voice_eon[i])) return false;
     }
+
+    SequencerState seq{};
+    XaRestoreData xa{};
+    ReverbRuntime rev{};
+    if (!ReadSequencerSnapshot(r, seq) || !ReadXaSnapshot(r, xa) || !ReadReverbSnapshot(r, rev)) return false;
 
     // Callback resampler locals
     f64 cb_resample_pos = 0.0;
@@ -1177,26 +1166,26 @@ bool SPUSynth::RestoreFullState(ByteSpan data) {
     m_rev = std::move(rev);
 
     m_xa.pcm_ring.fill(0);
-    if (!xa_pcm.empty()) std::memcpy(m_xa.pcm_ring.data(), xa_pcm.data(), xa_pcm.size() * sizeof(i16));
+    if (!xa.pcm.empty()) std::memcpy(m_xa.pcm_ring.data(), xa.pcm.data(), xa.pcm.size() * sizeof(i16));
     m_xa.pcm_read = 0u;
-    m_xa.pcm_count = xa_pcm_count;
-    m_xa.predictor = xa_pred;
-    m_xa.fir_ring_l = xa_fir_l;
-    m_xa.fir_ring_r = xa_fir_r;
-    m_xa.fir_pos = xa_fir_pos;
-    m_xa.sixstep = xa_sixstep;
-    m_xa.gain_ramp = xa_gain_ramp;
-    m_xa.underrun_decay = xa_underrun_decay;
-    m_xa.half_rate = xa_half_rate;
-    m_xa.half_rate_hold = xa_half_rate_hold;
-    m_xa.hold_l = xa_hold_l;
-    m_xa.hold_r = xa_hold_r;
-    m_xa.last_out_l = xa_last_l;
-    m_xa.last_out_r = xa_last_r;
+    m_xa.pcm_count = xa.pcm_count;
+    m_xa.predictor = xa.pred;
+    m_xa.fir_ring_l = xa.fir_l;
+    m_xa.fir_ring_r = xa.fir_r;
+    m_xa.fir_pos = xa.fir_pos;
+    m_xa.sixstep = xa.sixstep;
+    m_xa.gain_ramp = xa.gain_ramp;
+    m_xa.underrun_decay = xa.underrun_decay;
+    m_xa.half_rate = xa.half_rate;
+    m_xa.half_rate_hold = xa.half_rate_hold;
+    m_xa.hold_l = xa.hold_l;
+    m_xa.hold_r = xa.hold_r;
+    m_xa.last_out_l = xa.last_l;
+    m_xa.last_out_r = xa.last_r;
     m_xa.resample_pos = 0.0;
-    m_xa.seeded = xa_seeded;
-    m_xa.vol_left = xa_vol_l;
-    m_xa.vol_right = xa_vol_r;
+    m_xa.seeded = xa.seeded;
+    m_xa.vol_left = xa.vol_l;
+    m_xa.vol_right = xa.vol_r;
 
     m_cb_resample_pos = cb_resample_pos;
     m_cb_prev_l = cb_prev_l;
