@@ -223,11 +223,13 @@ jobs:
             pkg_config="$(command -v x86_64-w64-mingw32-pkg-config)"
           elif [ -n "$libdir" ] && [ -d "$libdir" ]; then
             pkg_config="$(command -v pkg-config)"
+            export PKG_CONFIG_LIBDIR="$libdir" PKG_CONFIG_PATH=""
             echo "PKG_CONFIG_LIBDIR=$libdir" >> "$GITHUB_ENV"
             echo "PKG_CONFIG_PATH=" >> "$GITHUB_ENV"
           elif [ -d /usr/x86_64-w64-mingw32/lib/pkgconfig ]; then
             pkg_config="$(command -v pkg-config)"
             libdir="/usr/x86_64-w64-mingw32/lib/pkgconfig"
+            export PKG_CONFIG_LIBDIR="$libdir" PKG_CONFIG_PATH=""
             echo "PKG_CONFIG_LIBDIR=$libdir" >> "$GITHUB_ENV"
             echo "PKG_CONFIG_PATH=" >> "$GITHUB_ENV"
           fi

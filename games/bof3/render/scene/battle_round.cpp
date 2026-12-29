@@ -1,6 +1,7 @@
 #include <bof3/extras/scaling_runtime.hpp>
 #include <bof3/systems/battle/enemy_action_director.hpp>
 #include <bof3/systems/core/events.hpp>
+#include <bof3/systems/core/rule_pipelines.hpp>
 #include <bof3/systems/party/growth_table.hpp>
 #include <bof3/systems/party/masters.hpp>
 
@@ -123,6 +124,27 @@ void ApplyVictoryLevelUps(SceneHost& host, BattleScene& battle) {
 
 void ApplyBattleRoundRegen(SceneHost& host, BattleScene& battle) {
     const auto& scaling = host.ScalingState();
+    const auto* rules = &host.Runtime().Rules();
+    constexpr std::array<std::pair<StrView, f64>, 1u> kPartyHazardParams{{{"favored_party", 1.0}}};
+    for (const BattlerId ally_id : battle.allies) {
+        auto* actor = battle.roster.Find(ally_id);
+        if (actor == nullptr || !actor->vitals.Alive()) continue;
+        if ((actor->ailments.mask & kBattleStatusPoisoned) != 0u) {
+            const f64 base_poison = std::max(1.0, std::floor(static_cast<f64>(actor->stats.max_hp) / 10.0));
+            const auto ruled = bof3::core::EvaluateLuauRule(rules, ::core::StrID{"battle.hazard_damage"}, base_poison,
+                                                            "poison", kPartyHazardParams);
+            const i64 dmg =
+                std::max<i64>(1, static_cast<i64>(std::llround(ruled.cancelled ? base_poison : ruled.value)));
+            actor->vitals.hp = std::max<i64>(1, actor->vitals.hp - dmg);
+        }
+        const std::array<std::pair<StrView, f64>, 2u> regen_params{
+            {{"max_pool", static_cast<f64>(actor->stats.max_hp)}, {"regen_pct", 2.0}}};
+        const auto regen_res = bof3::core::EvaluateLuauRule(rules, ::core::StrID{"battle.turn_regen"},
+                                                            static_cast<f64>(actor->vitals.hp), "hp", regen_params);
+        if (!regen_res.cancelled && regen_res.value > static_cast<f64>(actor->vitals.hp)) {
+            actor->vitals.hp = std::min(actor->stats.max_hp, static_cast<i64>(std::llround(regen_res.value)));
+        }
+    }
     if (!scaling.IsActive()) return;
     const bool is_boss_enc = host.Bosses().Find(battle.encounter_id) != nullptr;
     constexpr u32 kEnemyRegenFlag = 1u << 5u;
@@ -429,6 +451,7 @@ void StepExecuteBattlePhase(SceneHost& host, BattleScene& battle, const sdk::Hos
     });
     combat_opts.scaling = &host.ScalingState();
     combat_opts.party_avg_level = extras::ComputePartyAverageLevel(battle.roster, battle.allies);
+    combat_opts.rules = &host.Runtime().Rules();
 
     if (!battle.round_initialized) {
         SnapshotRoundHp(battle);

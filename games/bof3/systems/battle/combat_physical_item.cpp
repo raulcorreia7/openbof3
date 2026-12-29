@@ -1,6 +1,7 @@
 #include <bof3/extras/gameplay_fixes.hpp>
 #include <bof3/extras/scaling_runtime.hpp>
 #include <bof3/systems/core/events.hpp>
+#include <bof3/systems/core/rule_pipelines.hpp>
 
 #include "combat_actions_internal.hpp"
 
@@ -64,18 +65,26 @@ struct AttackContext {
 }
 
 [[nodiscard]] bool RollAsymmetricPhysicalHit(const BattleDamage& damage_rules, const AttackContext& ctx,
-                                             bool attacker_blind, sim::DeterministicRng& rng) noexcept {
+                                             bool attacker_blind, const sim::RulePipelineRegistry* rules,
+                                             sim::DeterministicRng& rng) noexcept {
     if (damage_rules.status_blocks_hit(ctx.target_status)) return true;
     if (attacker_blind && rng.RangeU32(0u, 1u) != 0u) return false;
     if (ctx.target_is_ally) {
         const i32 evasion_pct = ::core::ClampTo<i32>(::core::math::RoundI32(ctx.def.evasion), 0, 100);
+        const f64 base_hit = static_cast<f64>(100 - evasion_pct);
+        const auto ruled = bof3::core::EvaluateLuauRule(rules, ::core::StrID{"battle.hit"}, base_hit, "party");
+        const i32 eff_evasion =
+            ruled.cancelled ? evasion_pct : ::core::ClampTo<i32>(100 - ::core::math::RoundI32(ruled.value), 0, 100);
         return damage_rules.party_hit_lands(
-            BattleHitInput{.threshold = evasion_pct, .percent_roll = rng.RangeI32(0, kPercentRollMax)});
+            BattleHitInput{.threshold = eff_evasion, .percent_roll = rng.RangeI32(0, kPercentRollMax)});
     }
     if (ctx.attacker_is_ally && ctx.atk_flags.always_hits) return true;
     if (ctx.def_flags.enemy_event_evade && damage_rules.evade_roll(rng.RangeU32(0u, 1u))) return false;
     if (!ctx.attacker_is_ally) return true;
-    const i32 acc_pct = ::core::ClampTo<i32>(::core::math::RoundI32(ctx.atk.accuracy), 0, 100);
+    const i32 base_acc = ::core::ClampTo<i32>(::core::math::RoundI32(ctx.atk.accuracy), 0, 100);
+    const auto ruled =
+        bof3::core::EvaluateLuauRule(rules, ::core::StrID{"battle.hit"}, static_cast<f64>(base_acc), "enemy");
+    const i32 acc_pct = ruled.cancelled ? base_acc : ::core::ClampTo<i32>(::core::math::RoundI32(ruled.value), 0, 100);
     return damage_rules.enemy_hit_lands(
         BattleHitInput{.threshold = acc_pct, .percent_roll = rng.RangeI32(0, kPercentRollMax)});
 }
@@ -349,7 +358,8 @@ void RollLoot(const Loot& loot, u32 rate, sim::DeterministicRng& rng, RewardSumm
 }
 
 void CollectEnemyRewards(const BattleRoster& roster, Span<const Enemy> defeated_enemies,
-                         const BattleRewards& reward_rules, sim::DeterministicRng& rng, RewardSummary& out) {
+                         const BattleRewards& reward_rules, const sim::RulePipelineRegistry* rules,
+                         sim::DeterministicRng& rng, RewardSummary& out) {
     ::core::SmallVector<const BattleActor*, kInlineBattleTeamCapacity> by_slot{};
     by_slot.resize(defeated_enemies.size(), nullptr);
     for (const auto& actor : roster.actors.Values()) {
@@ -367,9 +377,16 @@ void CollectEnemyRewards(const BattleRoster& roster, Span<const Enemy> defeated_
         };
         out.total_xp = reward_rules.exp_added({out.total_xp, reward("xp", e.xp)});
         out.total_zenny = SaturatingAdd(out.total_zenny, reward("money", e.money));
+        const auto zenny_cap =
+            bof3::core::EvaluateLuauRule(rules, ::core::StrID{"bof3.zenny_limit"}, static_cast<f64>(out.total_zenny));
+        if (!zenny_cap.cancelled) out.total_zenny = std::max<i64>(0, static_cast<i64>(zenny_cap.value));
         if (!actor || !actor->flags.stolen)
             RollLoot(e.steal, ::core::SaturateCast<u32>(reward("steal", e.steal.rate)), rng, out);
-        RollLoot(e.drop, ::core::SaturateCast<u32>(reward("drop", e.drop.rate)), rng, out);
+        const auto base_drop = static_cast<f64>(reward("drop", e.drop.rate));
+        const auto pity_drop = bof3::core::EvaluateLuauRule(rules, ::core::StrID{"battle.drop_pity"}, base_drop);
+        const u32 eff_drop = ::core::SaturateCast<u32>(
+            std::max<i64>(0, static_cast<i64>(pity_drop.cancelled ? base_drop : pity_drop.value)));
+        RollLoot(e.drop, eff_drop, rng, out);
     }
 }
 
@@ -399,7 +416,7 @@ ActionOutcome CombatResolver::ResolveAttack(BattleRoster& roster, BattlerId acto
     const bool attacker_blind = (!skill || AbilityActionFor(skill->id).effect != AbilityEffectKind::Target) &&
                                 (atk_actor->ailments.mask & kBattleStatusBlind) != 0u;
     for (u8 h = 0u; h < ctx.hits && !out.fainted; ++h) {
-        if (!RollAsymmetricPhysicalHit(m_formulas.damage, ctx, attacker_blind, rng)) {
+        if (!RollAsymmetricPhysicalHit(m_formulas.damage, ctx, attacker_blind, opts.rules, rng)) {
             bool fainted = false;
             ApplyDamageAndEvents(roster, actor, target, 0, false, true, bus, fainted);
             continue;
@@ -482,7 +499,7 @@ RewardSummary CombatResolver::AwardVictory(BattleRoster& roster, Span<const Enem
                                            party::PartyRoster* party_roster) const {
     const BattleRewards& reward_rules = m_formulas.rewards;
     RewardSummary out{};
-    CollectEnemyRewards(roster, defeated_enemies, reward_rules, rng, out);
+    CollectEnemyRewards(roster, defeated_enemies, reward_rules, opts.rules, rng, out);
     if (opts.midas_stone) out.total_zenny = SaturatingAdd(out.total_zenny, out.total_zenny / 2);
 
     ::core::SmallVector<BattlerId, kInlineBattleTeamCapacity> survivors{};

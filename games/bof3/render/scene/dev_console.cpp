@@ -3,6 +3,7 @@
 #include <engine/core/hash.hpp>
 
 #include "host_internal.hpp"
+#include "story_audio_subhost.hpp"
 
 #include <algorithm>
 #include <array>
@@ -652,6 +653,11 @@ bool SceneHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
         const u32 zone = ParseU32(NextToken(rest)).value_or(0u);
         EnterFairyVillage(static_cast<field::CommuZone>(zone % field::kCommuOverlayCount));
         return ctx.Reply("ok: FairyVillage");
+    }
+    if (m_story_audio->luau_host) {
+        while (!rest.empty() && ::core::IsAsciiSpace(rest.front())) rest.remove_prefix(1u);
+        const auto mod_result = m_story_audio->luau_host->ExecuteCommand(verb, rest);
+        if (mod_result) return ctx.Reply(*mod_result);
     }
     return false;
 }

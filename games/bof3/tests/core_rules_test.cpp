@@ -37,6 +37,9 @@ TEST_CASE("Script compatibility rules accept control callbacks and preserve sign
     CHECK(bof3::core::EvaluateLuauRule(&rules, damage, -80.0).value == -42.0);
     CHECK(bof3::core::EvaluateLuauRule(&rules, damage, 80.0).value == 42.0);
     CHECK(bof3::core::EvaluateLuauRule(&rules, damage, 7.0).value == 7.0);
+    // EvaluateArenaRule bridges to LuauRuleContext when no C++ ArenaRuleContext callback is registered.
+    bof3::core::FrameArena arena{4096u};
+    CHECK(bof3::core::EvaluateArenaRule(rules, arena, damage, 80.0).value == 42.0);
 }
 
 TEST_CASE("RPG formulas: EXP, clamping, affinity, elemental/mental/holy tables, heal, and dragon slots") {

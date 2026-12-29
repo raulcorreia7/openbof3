@@ -247,10 +247,14 @@ void SceneHost::AppendScenePhaseHudOverlays(ui::UiDrawBatch& batch) const {
                                                       rect.y + (rect.h - kSmallPx) * 0.5f, kSmallPx, text, kWhiteColor,
                                                       kOverlayTextLayer, m_viewport_w, m_viewport_h);
     };
-    if (layout.show_encounter_badge) draw_badge(layout.encounter_rect, layout.encounter_text.View());
-    if (layout.show_dt_badge) draw_badge(layout.dt_rect, layout.dt_text.View());
+    if (layout.show_encounter_badge && ui::ShouldRenderNativeUiScreen(1u << 0u)) {
+        draw_badge(layout.encounter_rect, layout.encounter_text.View());
+    }
+    if (layout.show_dt_badge && ui::ShouldRenderNativeUiScreen(1u << 0u)) {
+        draw_badge(layout.dt_rect, layout.dt_text.View());
+    }
     if (layout.show_toast) draw_badge(layout.toast_rect, layout.toast_text);
-    if (layout.show_boss_bar) {
+    if (layout.show_boss_bar && ui::ShouldRenderNativeUiScreen(1u << 1u)) {
         const ui::ChromeRect rect{layout.boss_rect.x, layout.boss_rect.y, layout.boss_rect.w, layout.boss_rect.h};
         const ui::ChromeRect gauge{layout.boss_gauge_rect.x, layout.boss_gauge_rect.y, layout.boss_gauge_rect.w,
                                    layout.boss_gauge_rect.h};

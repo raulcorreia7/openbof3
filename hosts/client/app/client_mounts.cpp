@@ -313,13 +313,14 @@ void Client::OpenGame() {
     const auto& options = m_sim.options;
     auto& bridge = m_sim.bridge;
     const bool shadow_copy = options.dev_mode || (bridge.perf.mod_live_reload && !bridge.perf.vanilla_mode);
-    // Remote providers are already mounted. The content adapter only accepts local filesystem paths.
-    if (options.disc.empty() && (!options.disc_url.empty() || !options.vfs_url.empty())) {
+    // Remote VFS packs supply cooked content directly through AsyncVFS without a disc adapter.
+    if (options.disc.empty() && options.disc_url.empty() && !options.vfs_url.empty()) {
         if (!m_sim.host.LoadDynamic(options.game, nullptr, shadow_copy))
             throw std::runtime_error("cannot start game: " + bridge.frame.status_banner);
         return;
     }
-    if (options.disc.empty()) throw std::runtime_error("game disc is required");
+    const Str& content_source = !options.disc.empty() ? options.disc : options.disc_url;
+    if (content_source.empty()) throw std::runtime_error("game disc is required");
     Str resolved_adapter = platform::os::ResolveModulePath(options.adapter);
     if (resolved_adapter.empty()) resolved_adapter = options.adapter;
     auto adapter_lib = std::make_shared<platform::os::DynLib>();
@@ -342,7 +343,7 @@ void Client::OpenGame() {
     void (*release_fn)(void*) = nullptr;
     constexpr usize kErrorBufBytes = 512u;
     char err_buf[kErrorBufBytes]{};
-    if (!load_c11(options.disc.c_str(), mod_ptrs.empty() ? nullptr : mod_ptrs.data(), mod_ptrs.size(), &schema,
+    if (!load_c11(content_source.c_str(), mod_ptrs.empty() ? nullptr : mod_ptrs.data(), mod_ptrs.size(), &schema,
                   &raw_data, &raw_handle, &release_fn, err_buf, sizeof(err_buf))) {
         throw std::runtime_error("cannot load disc content: " + Str{err_buf});
     }
@@ -365,7 +366,6 @@ void Client::OpenGame() {
     m_adapter = std::move(adapter_lib);
     if (!m_sim.host.LoadDynamic(options.game, nullptr, shadow_copy))
         throw std::runtime_error("cannot start game: " + bridge.frame.status_banner);
-    if (!options.vanilla) (void)m_present.renderer.ReloadSpriteExtensions(m_core.vfs.Snapshot());
 }
 
 void Client::Report(StrView reason) const {

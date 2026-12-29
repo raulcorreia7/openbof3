@@ -385,6 +385,9 @@ bool SceneHost::SaveToSlot(u32 slot_1_based, save::MemoryCardPort port) {
     auto game = BuildSaveGame();
     game.save_count = m_save_count + 1u;
     if (!m_save_slots.WriteFile(SlotPath(port, slot_1_based), game)) return false;
+    if (m_story_audio->luau_host) {
+        (void)m_story_audio->luau_host->TryPersistModSaves();
+    }
     m_save_count = game.save_count;
     if (slot_1_based <= save::kPs1MemCardSlotCount) {
         UpdateCardPreview(m_memcards[std::to_underlying(port)], slot_1_based, game);

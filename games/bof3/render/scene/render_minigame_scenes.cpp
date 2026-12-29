@@ -163,7 +163,7 @@ void SceneHost::RenderWorldMapScene(const sdk::HostServiceTable* services, const
     }
 
     // 2D Desert of Death sky stars & water reserve HUD overlay.
-    if (wm.controller.IsDesertRegion()) {
+    if (wm.controller.IsDesertRegion() && ui::ShouldRenderNativeUiScreen(1u << 7u)) {
         m_render_subhost->scratch.ui_batch.Clear();
         const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
         const auto& nav = wm.controller.DesertNav();
@@ -216,6 +216,10 @@ void SceneHost::RenderFishingScene(const sdk::HostServiceTable* services, const 
                                             m_render_subhost->scratch.emitter_draws.size());
     }
     m_render_subhost->scratch.ui_batch.Clear();
+    if (!ui::ShouldRenderNativeUiScreen(1u << 8u)) {
+        Submit2DAndSprites(services, m_render_subhost->scratch, m_fade);
+        return;
+    }
     const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
     m_render_subhost->ui_presenter.DrawWindow(m_render_subhost->scratch.ui_batch, ActiveWindowSkin(), canvas,
                                               kMinigameHudRect, ui::kDefaultWindowLayer);
@@ -303,6 +307,10 @@ void SceneHost::RenderFairyVillageScene(const sdk::HostServiceTable* services, c
                                             m_render_subhost->scratch.emitter_draws.size());
     }
     m_render_subhost->scratch.ui_batch.Clear();
+    if (!ui::ShouldRenderNativeUiScreen(1u << 9u)) {
+        Submit2DAndSprites(services, m_render_subhost->scratch, m_fade);
+        return;
+    }
     const auto canvas = ui::UICanvas::MakeCanvas(m_viewport_w, m_viewport_h);
     m_render_subhost->ui_presenter.DrawWindow(m_render_subhost->scratch.ui_batch, ActiveWindowSkin(), canvas,
                                               kMinigameHudRect, ui::kDefaultWindowLayer);

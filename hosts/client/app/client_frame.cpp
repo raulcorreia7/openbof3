@@ -1,4 +1,6 @@
+#include <engine/client/render/vfx_validator.hpp>
 #include <engine/core/profile.hpp>
+#include <engine/core/qa_attestation.hpp>
 
 #include "client.hpp"
 
@@ -65,6 +67,7 @@ void Client::HandleHostCommands(Command& cmd) {
             std::cerr << "Mod reload rejected: " << reloaded.error() << '\n';
         } else {
             m_sim.rewind.InvalidateHistory();
+            if (!options.vanilla) (void)m_present.renderer.ReloadSpriteExtensions(m_core.vfs.Snapshot());
         }
     }
     if (cmd.input.pressed_mask & InputKeyShare) {
@@ -264,6 +267,17 @@ void Client::Step(Command cmd) {
                 m_sim.rewind_tick = m_sim.rewind.LatestTick().value_or(0u);
                 m_sim.late_input.clear();
             }
+        } else if (m_sim.options.dev_mode && cmd.dev_command == "vfx_validate") {
+            const VfxCatalogEntry probe{.id = 1u, .name = "slash_probe", .category = "combat"};
+            const VfxValidationReport report = ValidateVfxEffectRun(probe, WorldLightingState{});
+            std::cerr << "DEV vfx_validate passed=" << (report.passed ? 1 : 0)
+                      << " anomalies=" << report.anomalies.size() << '\n';
+        } else if (m_sim.options.dev_mode && cmd.dev_command == "qa_attest") {
+            core::qa::AttestationReport report{};
+            report.builder_id = "engine.client";
+            report.gates.push_back({.gate_id = "runtime", .tier = "T1", .passed = true, .metric_summary = "ok"});
+            const Str json = core::qa::BuildAttestationStatementJson(report);
+            std::cerr << "DEV qa_attest verified=" << (core::qa::VerifyAttestationStatementJson(json) ? 1 : 0) << '\n';
         } else if (m_sim.options.dev_mode && cmd.dev_command.starts_with(kGamePrefix)) {
             Str reply;
             if (m_sim.host.ExecDevCommand(StrView{cmd.dev_command}.substr(kGamePrefix.size()), reply) &&

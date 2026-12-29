@@ -25,6 +25,9 @@ constexpr u32 kCampMenu = 1u << 2u;
 constexpr u32 kDialogue = 1u << 3u;
 constexpr u32 kShopMenu = 1u << 4u;
 constexpr u32 kTitleScreen = 1u << 5u;
+constexpr u32 kWorldMap = 1u << 7u;
+constexpr u32 kFishingHud = 1u << 8u;
+constexpr u32 kFairyVillage = 1u << 9u;
 
 constexpr u32 kOpeningDaunaScene = 5u;
 constexpr f64 kDefaultEngineDt = 1.0 / 60.0;
@@ -227,6 +230,9 @@ void SceneHost::Quiesce(const sdk::HostServiceTable* services, bool /*is_reload*
 }
 
 void SceneHost::Unload(const sdk::HostServiceTable* services, bool /*is_reload*/) noexcept {
+    if (m_story_audio->luau_host) {
+        (void)m_story_audio->luau_host->TryPersistModSaves();
+    }
     CloseVideoStream(services);
     m_render_subhost->ui_presenter.Unload(services);
     m_spu_attached = false;
@@ -286,9 +292,11 @@ void SceneHost::StepBattleScene(BattleScene& battle, const SceneTickInput& input
             const auto* registry = static_cast<const sim::RulePipelineRegistry*>(context.owner);
             const auto result =
                 bof3::core::EvaluateLuauRule(registry, ::core::StrID{"battle.damage"}, damage, "normal");
-            if (result.cancelled) return damage;
+            f64 value = result.cancelled ? static_cast<f64>(damage) : result.value;
+            const auto capped = bof3::core::EvaluateLuauRule(registry, ::core::StrID{"bof3.damage_limit"}, value);
+            if (!capped.cancelled) value = capped.value;
             return static_cast<i32>(
-                std::clamp<f64>(result.value, std::numeric_limits<i32>::min(), std::numeric_limits<i32>::max()));
+                std::clamp<f64>(value, std::numeric_limits<i32>::min(), std::numeric_limits<i32>::max()));
         };
         battle.resolver.SetFormulas(formulas);
     }
@@ -371,6 +379,9 @@ void SceneHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
         return;
     }
 
+    if (m_story_audio->luau_host) {
+        m_story_audio->luau_host->SetCurrentTick(m_tick_count);
+    }
     const SceneTickInput in{held, pressed, repeated, move_x, move_y, look_x, look_y, fixed_dt};
     m_scene_stack.Tick(*this, in);
 }
@@ -388,10 +399,14 @@ void SceneHost::SyncReplacementUi(u32 mask) {
     };
     sync_visibility(kFieldHud, "field_hud", field != nullptr);
     sync_visibility(kBattleHud, "battle_hud", battle != nullptr);
-    sync_visibility(kCampMenu, "camp_menu", std::holds_alternative<MenuScene>(m_scene));
+    sync_visibility(kCampMenu, "camp_menu",
+                    std::holds_alternative<MenuScene>(m_scene) || std::holds_alternative<CampSceneState>(m_scene));
     sync_visibility(kDialogue, "dialogue_overlay", field != nullptr && field->dialogue_box.Active());
     sync_visibility(kShopMenu, "shop_menu", std::holds_alternative<ShopScene>(m_scene));
     sync_visibility(kTitleScreen, "title_screen", std::holds_alternative<TitleScene>(m_scene));
+    sync_visibility(kWorldMap, "world_map", std::holds_alternative<WorldMapScene>(m_scene));
+    sync_visibility(kFishingHud, "fishing_hud", std::holds_alternative<FishingScene>(m_scene));
+    sync_visibility(kFairyVillage, "fairy_village", std::holds_alternative<FairyVillageScene>(m_scene));
     const auto text = [&](const char* key, const Str& value) {
         sdk::UIValue binding{};
         binding.kind = sdk::kUIText;

@@ -507,6 +507,7 @@ void Client::Open() {
                                  options.shader_dir.empty() ? nullptr : options.shader_dir.c_str(), &m_core.jobs,
                                  shader_cache_dir.c_str()))
         throw std::runtime_error("graphics initialization failed");
+    if (!options.vanilla) (void)m_present.renderer.ReloadSpriteExtensions(m_core.vfs.Snapshot());
     m_present.renderer.SetDisplayConfig(options.display);
     bridge.track_retired_meshes = true;
     SyncViewportForFrame();

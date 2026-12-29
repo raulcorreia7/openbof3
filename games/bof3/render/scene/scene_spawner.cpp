@@ -1,10 +1,13 @@
 #include <bof3/extras/scaling_runtime.hpp>
+#include <bof3/systems/core/rule_pipelines.hpp>
 
 #include "host_internal.hpp"
 #include "story_audio_subhost.hpp"
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
+#include <array>
+#include <cmath>
 #include <cstring>
 
 namespace bof3::scene {
@@ -294,6 +297,12 @@ void SceneHost::PopulateBattleSceneState(BattleScene& battle, u16 encounter_id, 
     battle.formation = m_battle_formation;
     battle.auto_battle = m_enhanced.auto_battle;
     battle.enemy_defs.assign(enemies.begin(), enemies.end());
+    const auto enemy_cap = bof3::core::EvaluateLuauRule(&m_runtime.Rules(), ::core::StrID{"bof3.battle_enemy_limit"},
+                                                        static_cast<f64>(battle.enemy_defs.size()));
+    if (!enemy_cap.cancelled && enemy_cap.value >= 1.0) {
+        const auto limit = static_cast<usize>(enemy_cap.value);
+        if (limit < battle.enemy_defs.size()) battle.enemy_defs.resize(limit);
+    }
     battle.enemy_death_ticks.assign(battle.enemy_defs.size(), 0u);
     constexpr usize kInitialBattleReserve = 16u;
     battle.popups.reserve(kInitialBattleReserve);
@@ -316,6 +325,23 @@ void SceneHost::PopulateBattleSceneState(BattleScene& battle, u16 encounter_id, 
     const i32 party_avg_level = extras::ComputePartyAverageLevel(m_roster);
     const bool encounter_is_boss = m_story_audio->bosses.Find(encounter_id) != nullptr;
     SpawnBattleEnemyActors(battle, m_catalog_view, m_scaling_state, party_avg_level, encounter_is_boss);
+    const std::array<std::pair<StrView, f64>, 1u> world_tier_param{
+        {{"world_tier", static_cast<f64>(m_scaling_state.dragon_tier)}}};
+    for (const BattlerId eid : battle.enemies) {
+        auto* actor = battle.roster.Find(eid);
+        if (actor == nullptr) continue;
+        const auto scale_stat = [&](i64& value, StrView tag) {
+            const auto res = bof3::core::EvaluateLuauRule(&m_runtime.Rules(), ::core::StrID{"battle.enemy_stat"},
+                                                          static_cast<f64>(value), tag, world_tier_param);
+            if (!res.cancelled) value = std::max<i64>(1, static_cast<i64>(std::llround(res.value)));
+        };
+        scale_stat(actor->stats.max_hp, "hp");
+        actor->vitals.hp = std::min(actor->vitals.hp, actor->stats.max_hp);
+        scale_stat(actor->stats.power, "power");
+        scale_stat(actor->stats.defense, "defense");
+        scale_stat(actor->stats.agility, "agility");
+        scale_stat(actor->stats.intelligence, "intelligence");
+    }
 
     story::battle::BattleInitRequest ini_req{};
     ini_req.scripted = scripted;

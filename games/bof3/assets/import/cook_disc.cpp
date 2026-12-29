@@ -1,3 +1,4 @@
+#include <bof3/assets/import/bof3_asset_extractor.hpp>
 #include <bof3/assets/import/disc_mount.hpp>
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <engine/core/bytes.hpp>
@@ -425,6 +426,10 @@ extern "C" bool engine_cook_pack(const char* source, core::Span<const core::Str>
         files.Add(std::move(*mounted));
         const auto overlays = OverlayFiles(mods);
         const CatalogSource disc(files, index, mods.empty() ? nullptr : &overlays);
+        const DiscAssetExtractor extractor{disc};
+        if (const auto fp = extractor.ComputeSourceFingerprint(); !fp || fp->empty()) {
+            throw std::runtime_error(fp ? Str{"empty disc source fingerprint"} : fp.error());
+        }
 
         std::vector<PendingZipItem> audio_pending;
         std::exception_ptr audio_error;

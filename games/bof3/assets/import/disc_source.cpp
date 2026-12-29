@@ -1,10 +1,12 @@
 #include <engine/core/constants.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/core/vfs/remote_stream.hpp>
 #include <engine/core/vfs/vfs.hpp>
 #include <engine/platform/fs/directory_mount.hpp>
 #include <engine/platform/fs/files.hpp>
 #include <engine/platform/fs/source_mount.hpp>
+#include <engine/platform/http/http_client.hpp>
 #include <engine/platform/iso/mount.hpp>
 
 #include "disc_index.hpp"
@@ -76,6 +78,33 @@ bool DiscSource::HasRawXaSectors() const noexcept {
 }
 
 Expected<void, Str> DiscSource::Open(StrView source_path) {
+    if (source_path.starts_with("http://") || source_path.starts_with("https://")) {
+        auto remote = io::RemoteRangeDiscSource::Connect(Str{source_path}, platform::HttpGet);
+        if (!remote) return std::unexpected(Str{"cannot open remote disc: "} + Str{io::VfsErrorName(remote.error())});
+        const std::shared_ptr<const ByteSource> image = std::move(*remote);
+        std::vector<platform::IsoFileRecord> iso_records;
+        auto mounted = platform::MakeIsoMount(image, &iso_records);
+        if (!mounted)
+            return std::unexpected(Str{"failed to mount remote ISO: "} + Str{io::VfsErrorName(mounted.error())});
+        auto next = std::make_shared<State>();
+        next->index.entries.reserve(iso_records.size());
+        next->index.by_path.reserve(iso_records.size());
+        for (auto& rec : iso_records) {
+            Str key = Lowercase(rec.path);
+            const usize idx = next->index.entries.size();
+            next->index.entries.push_back(DiscFileEntry{key, rec.lba, rec.size});
+            next->index.by_path.insert_or_assign(std::move(key), idx);
+        }
+        next->directory = false;
+        next->path = core::PathFromUtf8(source_path);
+        next->image = image;
+        next->layout = disc::StreamLayout(*image);
+        next->vfs.Add(std::move(*mounted), 0);
+        const auto budget = CacheStats();
+        if (budget.max_entries) next->file_lru.SetBudget(budget.max_entries, budget.max_bytes);
+        m_state = std::move(next);
+        return {};
+    }
     auto location = disc::Locate(source_path, "SLUS_004.22");
     if (!location) return std::unexpected(location.error());
     if (!location->image && location->tree != disc::Tree::Complete) {

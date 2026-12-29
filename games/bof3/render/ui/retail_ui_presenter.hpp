@@ -174,6 +174,5 @@ private:
 using RetailUiPresenter = UICanvas;
 
 void SetNativeUiReplacedScreens(u32 replaced_screens_mask, bool vanilla) noexcept;
-void SetNativeUiActiveScreenBit(u32 screen_bit) noexcept;
 [[nodiscard]] bool ShouldRenderNativeUiScreen(u32 screen_bit) noexcept;
 } // namespace bof3::ui

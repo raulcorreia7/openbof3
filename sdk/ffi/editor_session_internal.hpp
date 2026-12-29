@@ -11,6 +11,8 @@
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/rewind.hpp>
 #include <engine/sim/runtime.hpp>
+#include <engine/sim/studio/document_store.hpp>
+#include <engine/sim/studio/pie_coordinator.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <cstring>
@@ -94,6 +96,8 @@ struct engine_editor_session {
 
     core::cook::StartupAssetCooker cooker{};
     std::unique_ptr<core::cook::IGameAssetExtractor> cook_extractor{};
+    sim::studio::DocumentStore doc_store{};
+    sim::studio::PieCoordinator pie{};
 
     mutable core::Str last_error{};
 };

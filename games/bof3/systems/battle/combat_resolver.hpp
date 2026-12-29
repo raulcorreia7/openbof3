@@ -161,6 +161,7 @@ struct CombatOptions {
     };
     InfluenceState* influence = nullptr;
     ::core::i32 party_avg_level = 1;
+    const sim::RulePipelineRegistry* rules = nullptr;
 };
 
 struct PendingTurnItemRollback {

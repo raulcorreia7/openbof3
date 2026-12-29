@@ -1,6 +1,8 @@
 #include <bof3/systems/core/rule_pipelines.hpp>
 #include <engine/sim/luau_host.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -34,7 +36,7 @@ RuleEvalResult EvaluateArenaRule(sim::RulePipelineRegistry& registry, FrameArena
                                  StrID tag, Span<const ArenaRuleParam> params, u64 source, u64 target) {
     auto* pipe = registry.find<ArenaRuleContext>(pipeline);
     if (pipe == nullptr || pipe->size() == 0u || pipe->Dispatching()) {
-        return {.value = base_value, .cancelled = false};
+        return EvaluateLuauRule(&registry, pipeline, base_value);
     }
 
     auto& cur = arena.Current();

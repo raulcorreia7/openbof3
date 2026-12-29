@@ -155,6 +155,20 @@ engine_editor_status_t engine_editor_set_play_state(engine_editor_session_t* ses
             return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid play state");
         }
         session->play_state = state;
+        if (state == ENGINE_EDITOR_PLAY_RUNNING) {
+            if (session->pie.Mode() == sim::studio::PieMode::Edit) {
+                (void)session->pie.StartPlay(session->doc_store);
+            } else if (session->pie.Mode() == sim::studio::PieMode::Paused) {
+                (void)session->pie.Resume();
+            }
+        } else if (state == ENGINE_EDITOR_PLAY_PAUSED) {
+            if (session->pie.Mode() == sim::studio::PieMode::Play ||
+                session->pie.Mode() == sim::studio::PieMode::Simulate) {
+                (void)session->pie.Pause();
+            }
+        } else if (state == ENGINE_EDITOR_PLAY_STOPPED && session->pie.Mode() != sim::studio::PieMode::Edit) {
+            (void)session->pie.Stop();
+        }
         ClearError(session);
         return ENGINE_EDITOR_OK;
     });
