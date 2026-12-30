@@ -6,6 +6,8 @@
 #include "render_scratch.hpp"
 #include "story_audio_subhost.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace bof3::scene {
@@ -249,6 +251,7 @@ void SceneHost::InitializeModdingAndAudio(const sdk::HostServiceTable* services)
         bof3::core::RegisterLuauRulePipelines(m_runtime.Rules());
         m_rules_registered = true;
     }
+    BootstrapLuauModsFromVfs(services);
     HydrateDefaultSpuBank();
     if (!m_spu_attached && sdk::SupportsAudio(services)) {
         const sdk::HostServices host_svc{services};
@@ -258,18 +261,30 @@ void SceneHost::InitializeModdingAndAudio(const sdk::HostServiceTable* services)
 }
 
 void SceneHost::ApplyZoneEncounterRate(FieldScene& field, const FieldMap& area, Vec2 pos) noexcept {
-    constexpr u32 kEncounterDividend = 256u;
+    constexpr f64 kEncounterDividend = 256.0;
     constexpr u32 kMinEncounterSteps = 8u;
     constexpr u32 kMaxEncounterSteps = 48u;
     const MusicZone* zone = area.Zone(pos);
     const u32 rate = (zone != nullptr && !area.units.empty()) ? zone->encounter_rate : 0u;
-    if (rate == field.active_encounter_rate) return;
-    field.active_encounter_rate = rate;
-    if (rate == 0u) {
+    f64 effective_rate = static_cast<f64>(rate);
+    const auto active_rules = bof3::core::CurrentActiveRules();
+    const bool has_rules = active_rules.rules != nullptr;
+    if (rate > 0u && has_rules) {
+        const auto ruled = bof3::core::EvaluateLuauRule(active_rules.rules, ::core::StrID{"field.encounter_rate"},
+                                                        effective_rate, area.area_id);
+        effective_rate = ruled.cancelled ? 0.0 : std::max(0.0, ruled.value);
+    }
+    const u32 quant_rate = static_cast<u32>(std::llround(effective_rate));
+    if (!has_rules && quant_rate == field.active_encounter_rate) return;
+    if (has_rules && quant_rate == field.active_encounter_rate && quant_rate == rate) return;
+    field.active_encounter_rate = quant_rate;
+    if (effective_rate <= 0.0) {
         field.controller.SetEncounterZone(0u, 0u, false);
         return;
     }
-    const u32 base = std::clamp(kEncounterDividend / rate, kMinEncounterSteps, kMaxEncounterSteps);
+    const u32 computed =
+        static_cast<u32>(std::max<i64>(1, static_cast<i64>(std::llround(kEncounterDividend / effective_rate))));
+    const u32 base = std::clamp(computed, kMinEncounterSteps, kMaxEncounterSteps);
     field.controller.SetEncounterZone(base, base / 2u, false);
 }
 
@@ -369,6 +384,8 @@ void SceneHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
     }
 
     PlayAreaMusic(*m_current_area, {final_spawn.x, final_spawn.z});
+    const bof3::core::ScopedActiveRules active_rules{&m_runtime.Rules(),
+                                                     m_enhanced.vanilla_caps || m_scaling_state.vanilla_caps};
     ApplyZoneEncounterRate(field, *m_current_area, {final_spawn.x, final_spawn.z});
 }
 

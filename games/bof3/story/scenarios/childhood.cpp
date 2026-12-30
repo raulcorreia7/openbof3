@@ -41,6 +41,8 @@ constexpr std::array<ScenarioBeatSpec, 6u> kMcNeilManorBeats{{
         .message_id = 54u,
         .warp_area = Area::McNeilManorCourtyard,
         .warp = {49u, 75u},
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 2u,
@@ -52,6 +54,8 @@ constexpr std::array<ScenarioBeatSpec, 6u> kMcNeilManorBeats{{
         .battle = Encounter::Amalgam,
         .warp_area = Area::McNeilVillage,
         .warp = {32u, 22u},
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 3u,
@@ -67,6 +71,8 @@ constexpr std::array<ScenarioBeatSpec, 6u> kMcNeilManorBeats{{
         .party_preset = PartyPreset::RyuSolo,
         .palette_id = kFxFirePaletteId,
         .shake_camera = true,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 4u,
@@ -78,6 +84,8 @@ constexpr std::array<ScenarioBeatSpec, 6u> kMcNeilManorBeats{{
         .warp = {40u, 53u},
         .advance_to = Chapter::Wyndia,
         .fade_out = true,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 5u,
@@ -118,6 +126,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kWyndiaBeats{{
         .warp_area = Area::WyndiaCastle,
         .warp = {41u, 39u},
         .party_preset = PartyPreset::RyuNina,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 2u,
@@ -125,6 +135,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kWyndiaBeats{{
         .trigger = {24u, 32u},
         .completion_flag = StoryFlag::HideSeekCleared,
         .message_id = 47u,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 3u,
@@ -136,6 +148,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kWyndiaBeats{{
         .warp = {8u, 8u},
         .palette_id = kFxPedestalPaletteId,
         .sfx_raw_id = kSfxCatacombsSeal,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 4u,
@@ -149,6 +163,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kWyndiaBeats{{
         .warp = {30u, 36u},
         .advance_to = Chapter::MomoTower,
         .shake_camera = true,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
 }};
 // #4100 Wyndia Castle Scene_SetupParty recovery polarity: Ryu starts solo before
@@ -172,6 +188,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kMomoTowerBeats{{
         .palette_id = kFxTrapPaletteId,
         .bgm_on_enter = kBgmMomoTowerEntry,
         .sfx_raw_id = kSfxTowerTrap,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 2u,
@@ -183,6 +201,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kMomoTowerBeats{{
         .sfx = Sfx::RocketLaunch,
         .shake_camera = true,
         .fade_out = true,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 3u,
@@ -193,6 +213,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kMomoTowerBeats{{
         .battle = Encounter::Mutant,
         .warp_area = Area::Plant,
         .warp = {68u, 33u},
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 4u,
@@ -204,6 +226,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kMomoTowerBeats{{
         .warp = {40u, 60u},
         .party_preset = PartyPreset::WithPeco,
         .advance_to = Chapter::Contest,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
 }};
 constexpr ScenarioTableSpec kMomoTowerTable{
@@ -223,6 +247,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kContestBeats{{
         .battle = Encounter::ContestPrelim,
         .warp_area = Area::ContestFirstFight,
         .warp = {72u, 7u},
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 2u,
@@ -231,6 +257,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kContestBeats{{
         .completion_flag = StoryFlag::EmitaiDefeated,
         .message_id = 32u,
         .battle = Encounter::ContestEmitai,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 3u,
@@ -242,6 +270,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kContestBeats{{
         .warp_area = Area::MaekyssGorge,
         .warp = {29u, 52u},
         .party_preset = PartyPreset::WithGarr,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 4u,
@@ -253,6 +283,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kContestBeats{{
         .warp = {44u, 82u},
         .advance_to = Chapter::Rhapala,
         .shake_camera = true,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
 }};
 constexpr ScenarioTableSpec kContestTable{
@@ -270,6 +302,8 @@ constexpr std::array<ScenarioBeatSpec, 5u> kRhapalaBeats{{
         .completion_flag = StoryFlag::BeydCleared,
         .message_id = 8u,
         .battle = Encounter::BeydZigDuel,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 2u,
@@ -279,6 +313,8 @@ constexpr std::array<ScenarioBeatSpec, 5u> kRhapalaBeats{{
         .message_id = 26u,
         .palette_id = kFxBeaconPaletteId,
         .sfx_raw_id = kSfxLighthouseBeacon,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 3u,
@@ -287,6 +323,8 @@ constexpr std::array<ScenarioBeatSpec, 5u> kRhapalaBeats{{
         .completion_flag = StoryFlag::GazerDefeated,
         .message_id = 27u,
         .battle = Encounter::Gazer,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 4u,
@@ -298,6 +336,8 @@ constexpr std::array<ScenarioBeatSpec, 5u> kRhapalaBeats{{
         .warp = {52u, 20u},
         .advance_to = Chapter::AngelTower,
         .shake_camera = true,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 5u,
@@ -322,6 +362,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kAngelTowerBeats{{
         .trigger = {52u, 20u},
         .completion_flag = StoryFlag::UrkanCleared,
         .message_id = 16u,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 2u,
@@ -332,6 +374,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kAngelTowerBeats{{
         .battle = Encounter::Dolphin,
         .warp_area = Area::TidalCavesInnerTidal,
         .warp = {24u, 30u},
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 3u,
@@ -343,6 +387,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kAngelTowerBeats{{
         .warp = {37u, 28u},
         .palette_id = kFxSealPaletteId,
         .sfx_raw_id = kSfxAngelDoorOpen,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
     {
         .step = 4u,
@@ -359,6 +405,8 @@ constexpr std::array<ScenarioBeatSpec, 4u> kAngelTowerBeats{{
         .fade_out = true,
         .bgm_on_enter = kBgmAngelGarrFight,
         .bgm_on_complete = kBgmAngelTimeskip,
+        .trigger_w = 3u,
+        .trigger_h = 3u,
     },
 }};
 constexpr ScenarioTableSpec kAngelTowerTable{

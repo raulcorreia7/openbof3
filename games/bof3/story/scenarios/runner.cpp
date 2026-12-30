@@ -14,11 +14,172 @@ constexpr u32 kEffectLayerFront = 3u;
 constexpr u32 kEffectLayerUi = 4u;
 constexpr u8 kBrightColor = 0xE0u;
 constexpr f32 kCreditsOriginX = 16.0f;
+constexpr f32 kCreditsBarWidth = 288.0f;
 constexpr f32 kCreditsGlyphSize = 16.0f;
-constexpr u64 kCreditsFontTextureId = 0x43524544u;
+constexpr u8 kCreditsBarShade = 0xD8u;
 constexpr u8 kPackedTriggerStride = 5u;
 constexpr u8 kPackedVerticalBit = 0x80u;
 constexpr u8 kPackedFacingMask = 0x0Fu;
+
+// Retail 5-byte packed cell trigger tables extracted from SCENA00..SCENA12 overlays:
+// {area_id, cell_x, cell_y, (vertical_bit | required_facing), span_len}.
+constexpr std::array<u8, 15u> kScena00PackedBytes{{
+    0x18u,
+    0x63u,
+    0x13u,
+    0x88u,
+    0x03u, // area024 DaunaMineWhelp crystal/Gary-Mogu x=99, y=19..21 (spawn is 99,17)
+    0x18u,
+    0x14u,
+    0x0Cu,
+    0x88u,
+    0x10u, // area024 DaunaMineWhelp exit walkway x=20, y=12..27
+    0x02u,
+    0x2Bu,
+    0x3Eu,
+    0x88u,
+    0x0Cu, // area002 DaunaMineWorker shaft x=43, y=62..73
+}};
+constexpr std::array<ScenarioPackedTriggerBinding, 3u> kScena00PackedBindings{{
+    {.step = 2u, .unless_flag = StoryFlag::GaryMoguDefeated},
+    {.step = 3u, .required_flag = StoryFlag::GaryMoguDefeated, .unless_flag = StoryFlag::MineEscaped},
+    {.step = 3u, .unless_flag = StoryFlag::MineEscaped},
+}};
+constexpr ScenarioPackedTriggerTable kScena00PackedTable{kScena00PackedBytes, kScena00PackedBindings};
+
+constexpr std::array<u8, 10u> kScena01PackedBytes{{
+    0x08u,
+    0x32u,
+    0x16u,
+    0x07u,
+    0x02u, // area008 CedarWoodsBunyanBeforeNue x=50..51, y=22, facing=7
+    0x03u,
+    0x32u,
+    0x16u,
+    0x07u,
+    0x02u, // area003 CedarWoodsBunyan x=50..51, y=22, facing=7
+}};
+constexpr std::array<ScenarioPackedTriggerBinding, 2u> kScena01PackedBindings{{
+    {.step = 5u, .unless_flag = kStoryFlagExt.cedar_bunyan_plate_delivered},
+    {.step = 5u, .unless_flag = kStoryFlagExt.cedar_bunyan_plate_delivered},
+}};
+constexpr ScenarioPackedTriggerTable kScena01PackedTable{kScena01PackedBytes, kScena01PackedBindings};
+
+constexpr std::array<u8, 5u> kScena03PackedBytes{{
+    0x63u,
+    0x23u,
+    0x4Fu,
+    0x01u,
+    0x01u, // area099 MountBoumoreFirst x=35, y=79, facing=1
+}};
+constexpr std::array<ScenarioPackedTriggerBinding, 1u> kScena03PackedBindings{{
+    {.step = 4u, .unless_flag = StoryFlag::BoumoreCrossed},
+}};
+constexpr ScenarioPackedTriggerTable kScena03PackedTable{kScena03PackedBytes, kScena03PackedBindings};
+
+constexpr std::array<u8, 5u> kScena04PackedBytes{{
+    0x30u,
+    0x83u,
+    0x06u,
+    0x05u,
+    0x02u, // area048 MomoTowerTop x=131..132, y=6, facing=5
+}};
+constexpr std::array<ScenarioPackedTriggerBinding, 1u> kScena04PackedBindings{{
+    {.step = 2u, .unless_flag = StoryFlag::RocketLaunched},
+}};
+constexpr ScenarioPackedTriggerTable kScena04PackedTable{kScena04PackedBytes, kScena04PackedBindings};
+
+constexpr std::array<u8, 10u> kScena05PackedBytes{{
+    0x34u,
+    0x84u,
+    0x10u,
+    0x07u,
+    0x02u, // area052 Dump lever x=132..133, y=16, facing=7
+    0x34u,
+    0x84u,
+    0x13u,
+    0x07u,
+    0x02u, // area052 Dump gate x=132..133, y=19, facing=7
+}};
+constexpr std::array<ScenarioPackedTriggerBinding, 2u> kScena05PackedBindings{{
+    {.step = 1u, .unless_flag = StoryFlag::PrelimsCleared, .require_interact = true},
+    {.step = 1u, .unless_flag = StoryFlag::PrelimsCleared, .require_interact = true},
+}};
+constexpr ScenarioPackedTriggerTable kScena05PackedTable{kScena05PackedBytes, kScena05PackedBindings};
+
+constexpr std::array<u8, 20u> kScena06PackedBytes{{
+    0x4Du, 0x5Du, 0x34u, 0x01u, 0x02u, // area077 LighthouseInside Flame Chrysm check
+    0x4Du, 0x5Eu, 0x34u, 0x01u, 0x02u, // area077 LighthouseInside console right
+    0x4Du, 0x5Du, 0x2Eu, 0x01u, 0x02u, // area077 LighthouseInside generator
+    0x4Du, 0x74u, 0x06u, 0x01u, 0x02u, // area077 LighthouseInside beacon summit
+}};
+constexpr std::array<ScenarioPackedTriggerBinding, 4u> kScena06PackedBindings{{
+    {.step = 2u, .unless_flag = StoryFlag::BeaconLit, .require_interact = true},
+    {.step = 2u, .unless_flag = StoryFlag::BeaconLit, .require_interact = true},
+    {.step = 2u, .unless_flag = StoryFlag::BeaconLit, .require_interact = true},
+    {.step = 3u, .unless_flag = StoryFlag::GazerDefeated},
+}};
+constexpr ScenarioPackedTriggerTable kScena06PackedTable{kScena06PackedBytes, kScena06PackedBindings};
+
+constexpr std::array<u8, 5u> kScena07PackedBytes{{
+    0x55u,
+    0x25u,
+    0x3Du,
+    0x01u,
+    0x02u, // area085 AngelTowerGarrFight x=37..38, y=61, facing=1
+}};
+constexpr std::array<ScenarioPackedTriggerBinding, 1u> kScena07PackedBindings{{
+    {.step = 4u, .unless_flag = StoryFlag::ChildhoodComplete},
+}};
+constexpr ScenarioPackedTriggerTable kScena07PackedTable{kScena07PackedBytes, kScena07PackedBindings};
+
+constexpr std::array<u8, 70u> kScena09PackedBytes{{
+    0x75u, 0x55u, 0x2Eu, 0x07u, 0x01u, // area117 HiddenFactoryEntrance console 1
+    0x75u, 0x55u, 0x2Bu, 0x07u, 0x01u, // area117 HiddenFactoryEntrance console 2
+    0x75u, 0x52u, 0x30u, 0x07u, 0x01u, // area117 HiddenFactoryEntrance console 3
+    0x75u, 0x52u, 0x29u, 0x07u, 0x01u, // area117 HiddenFactoryEntrance console 4
+    0x76u, 0x41u, 0x12u, 0x07u, 0x01u, // area118 HiddenFactoryRooms upper door
+    0x76u, 0x3Cu, 0x0Du, 0x07u, 0x01u, // area118 HiddenFactoryRooms lower door
+    0x77u, 0x4Fu, 0x43u, 0x07u, 0x01u, // area119 HiddenFactoryHugeSlug terminal 1
+    0x77u, 0x4Fu, 0x3Fu, 0x07u, 0x01u, // area119 HiddenFactoryHugeSlug terminal 2
+    0x77u, 0x4Fu, 0x3Bu, 0x07u, 0x01u, // area119 HiddenFactoryHugeSlug terminal 3
+    0x77u, 0x3Cu, 0x46u, 0x07u, 0x01u, // area119 HiddenFactoryHugeSlug terminal 4
+    0x77u, 0x3Cu, 0x44u, 0x07u, 0x01u, // area119 HiddenFactoryHugeSlug terminal 5
+    0x77u, 0x48u, 0x4Cu, 0x07u, 0x01u, // area119 HiddenFactoryHugeSlug power switch
+    0x77u, 0x0Du, 0x0Cu, 0x05u, 0x01u, // area119 HiddenFactoryHugeSlug factory exit / boss
+    0x27u, 0x58u, 0x0Du, 0x01u, 0x02u, // area039 WyndiaCastle Rei lock
+}};
+constexpr std::array<ScenarioPackedTriggerBinding, 14u> kScena09PackedBindings{{
+    {.step = 1u, .unless_flag = StoryFlag::HiddenFactoryCleared, .require_interact = true},
+    {.step = 1u, .unless_flag = StoryFlag::HiddenFactoryCleared, .require_interact = true},
+    {.step = 1u, .unless_flag = StoryFlag::HiddenFactoryCleared, .require_interact = true},
+    {.step = 1u, .unless_flag = StoryFlag::HiddenFactoryCleared, .require_interact = true},
+    {.step = 1u, .unless_flag = StoryFlag::HiddenFactoryCleared, .require_interact = true},
+    {.step = 1u, .unless_flag = StoryFlag::HiddenFactoryCleared, .require_interact = true},
+    {.step = 1u, .unless_flag = StoryFlag::HiddenFactoryCleared, .require_interact = true},
+    {.step = 1u, .unless_flag = StoryFlag::HiddenFactoryCleared, .require_interact = true},
+    {.step = 1u, .unless_flag = StoryFlag::HiddenFactoryCleared, .require_interact = true},
+    {.step = 1u, .unless_flag = StoryFlag::HiddenFactoryCleared, .require_interact = true},
+    {.step = 1u, .unless_flag = StoryFlag::HiddenFactoryCleared, .require_interact = true},
+    {.step = 1u, .unless_flag = StoryFlag::HiddenFactoryCleared, .require_interact = true},
+    {.step = 1u, .unless_flag = StoryFlag::HiddenFactoryCleared},
+    {.step = 2u, .unless_flag = StoryFlag::YggdrasilCommuneDone, .require_interact = true},
+}};
+constexpr ScenarioPackedTriggerTable kScena09PackedTable{kScena09PackedBytes, kScena09PackedBindings};
+
+constexpr std::array<u8, 20u> kScena12PackedBytes{{
+    0x88u, 0x09u, 0x59u, 0x87u, 0x02u, // area136 BlackShipBoost console 1
+    0x88u, 0x09u, 0x5Au, 0x87u, 0x02u, // area136 BlackShipBoost console 2
+    0x88u, 0x09u, 0x5Bu, 0x87u, 0x02u, // area136 BlackShipBoost console 3
+    0xBCu, 0x0Fu, 0x3Bu, 0x01u, 0x02u, // area188 BlackShip hull switch
+}};
+constexpr std::array<ScenarioPackedTriggerBinding, 4u> kScena12PackedBindings{{
+    {.step = 1u, .unless_flag = StoryFlag::BlackShipBoostCleared},
+    {.step = 1u, .unless_flag = StoryFlag::BlackShipBoostCleared},
+    {.step = 1u, .unless_flag = StoryFlag::BlackShipBoostCleared},
+    {.step = 3u, .unless_flag = kStoryFlagExt.black_ship_switch_toggled},
+}};
+constexpr ScenarioPackedTriggerTable kScena12PackedTable{kScena12PackedBytes, kScena12PackedBindings};
 
 [[nodiscard]] bool MatchFacing(u8 leader_facing, u8 required_facing, u8 facing_mask) noexcept {
     if (required_facing != kTriggerFacingAny && leader_facing != required_facing) return false;
@@ -160,6 +321,31 @@ i32 ScenarioHost::ProbeRetailPackedTriggers(std::span<const u8> packed_table, us
     return -1;
 }
 
+const ScenarioPackedTriggerTable* FindRetailPackedTriggers(u32 scenario_id) noexcept {
+    switch (scenario_id) {
+    case Id(Chapter::DaunaMine):
+        return &kScena00PackedTable;
+    case Id(Chapter::CedarWoods):
+        return &kScena01PackedTable;
+    case Id(Chapter::Wyndia):
+        return &kScena03PackedTable;
+    case Id(Chapter::MomoTower):
+        return &kScena04PackedTable;
+    case Id(Chapter::Contest):
+        return &kScena05PackedTable;
+    case Id(Chapter::Rhapala):
+        return &kScena06PackedTable;
+    case Id(Chapter::AngelTower):
+        return &kScena07PackedTable;
+    case Id(Chapter::HiddenFactory):
+        return &kScena09PackedTable;
+    case Id(Chapter::BlackShip):
+        return &kScena12PackedTable;
+    default:
+        return nullptr;
+    }
+}
+
 void InitChapter(ScenarioHost& host, Chapter chapter, Bgm bgm, PartyPreset party) {
     host.state.scenario_id = static_cast<u8>(Id(chapter));
     host.state.step = 0u;
@@ -284,8 +470,25 @@ bool StepEndingCredits(EndingCreditsState& credits, PsxPrimEmitter* emitter) {
             if (credits.line_index + row < credits.total_lines) {
                 const f32 y =
                     static_cast<f32>(row * kCreditsLayout.line_height_px) - static_cast<f32>(credits.scroll_px);
-                emitter->EmitSprt({kCreditsOriginX, y, 0.0f}, {kCreditsGlyphSize, kCreditsGlyphSize}, {0.0f, 0.0f},
-                                  {1.0f, 1.0f}, kCreditsFontTextureId, kEffectOtZFront, kEffectLayerUi);
+                const std::array<PsxVertex, kPsxQuadVertexCount> strip{{
+                    {.position = {kCreditsOriginX, y, 0.0f},
+                     .r = kCreditsBarShade,
+                     .g = kCreditsBarShade,
+                     .b = kCreditsBarShade},
+                    {.position = {kCreditsOriginX + kCreditsBarWidth, y, 0.0f},
+                     .r = kCreditsBarShade,
+                     .g = kCreditsBarShade,
+                     .b = kCreditsBarShade},
+                    {.position = {kCreditsOriginX, y + kCreditsGlyphSize, 0.0f},
+                     .r = kCreditsBarShade,
+                     .g = kCreditsBarShade,
+                     .b = kCreditsBarShade},
+                    {.position = {kCreditsOriginX + kCreditsBarWidth, y + kCreditsGlyphSize, 0.0f},
+                     .r = kCreditsBarShade,
+                     .g = kCreditsBarShade,
+                     .b = kCreditsBarShade},
+                }};
+                emitter->EmitPolyG4(strip, kEffectOtZFront, kEffectLayerUi, true, PsxAbrMode::HalfAlpha, true);
             }
         }
     }

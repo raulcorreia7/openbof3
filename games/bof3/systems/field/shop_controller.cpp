@@ -2,6 +2,7 @@
 
 #include <bof3/systems/core/catalog_view.hpp>
 #include <bof3/systems/core/dispatch_table.hpp>
+#include <bof3/systems/core/rule_pipelines.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
@@ -9,6 +10,8 @@
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <limits>
+#include <utility>
 
 namespace bof3::menu {
 namespace {
@@ -65,6 +68,7 @@ constexpr StrView kInocModKey = "inoculations";
                                    const party::Inventory* inventory = nullptr) noexcept {
     const ShopPrices pricing{};
     const i64 base = std::max<i64>(1, static_cast<i64>(item.price));
+    i64 price = 1;
     if (side == ShopSide::Buy) {
         ShopDiscounts discounts = cfg.discounts;
         if (inventory != nullptr && discounts.accepts_flier &&
@@ -72,9 +76,52 @@ constexpr StrView kInocModKey = "inoculations";
             discounts.flier = true;
         }
         const u32 pct = pricing.percent(discounts);
-        return std::max<i64>(1, pricing.buy(base, pct));
+        price = std::max<i64>(1, pricing.buy(base, pct));
+    } else {
+        price = std::max<i64>(1, pricing.sell(base, item.category, item.id, cfg.antique_buyer));
     }
-    return std::max<i64>(1, pricing.sell(base, item.category, item.id, cfg.antique_buyer));
+    if (const auto active = core::CurrentActiveRules(); active.rules != nullptr) {
+        const ::core::StrID pipe =
+            side == ShopSide::Buy ? ::core::StrID{"shop.buy_price"} : ::core::StrID{"shop.sell_price"};
+        const std::array<std::pair<StrView, ::core::f64>, 3u> params{{
+            {"item_id", static_cast<::core::f64>(item.id)},
+            {"category", static_cast<::core::f64>(item.category)},
+            {"base_price", static_cast<::core::f64>(base)},
+        }};
+        const auto ruled = core::EvaluateLuauRule(active.rules, pipe, static_cast<::core::f64>(price),
+                                                  side == ShopSide::Buy ? "buy" : "sell", params);
+        if (!ruled.cancelled) {
+            price = std::max<i64>(1, static_cast<i64>(std::llround(ruled.value)));
+        }
+    }
+    return price;
+}
+
+[[nodiscard]] i64 ResolveShopQuantityCap(const core::ActiveRuleContext& active, StrView tag) noexcept {
+    i64 cap =
+        active.vanilla_caps ? static_cast<i64>(kMaxBuyQuantity) : static_cast<i64>(std::numeric_limits<u32>::max());
+    if (active.rules != nullptr) {
+        const auto stack_res =
+            core::EvaluateLuauRule(active.rules, ::core::StrID{"bof3.stack_limit"}, static_cast<::core::f64>(cap), tag);
+        if (!stack_res.cancelled && stack_res.value >= 1.0) {
+            cap = std::min<i64>(cap, static_cast<i64>(std::llround(stack_res.value)));
+        }
+    }
+    return std::max<i64>(1, cap);
+}
+
+[[nodiscard]] i64 ResolveShopStackLimit(const core::ActiveRuleContext& active, i64 candidate_total,
+                                        StrView tag) noexcept {
+    i64 stack_cap = active.vanilla_caps ? static_cast<i64>(kMaxBuyQuantity) : party::kUnboundStackCap;
+    if (active.rules != nullptr) {
+        const auto res = core::EvaluateLuauRule(active.rules, ::core::StrID{"bof3.stack_limit"},
+                                                static_cast<::core::f64>(candidate_total), tag);
+        if (!res.cancelled && res.value >= 1.0 && res.value < static_cast<::core::f64>(candidate_total)) {
+            const i64 ruled_cap = static_cast<i64>(std::llround(res.value));
+            stack_cap = stack_cap > 0 ? std::min(stack_cap, ruled_cap) : ruled_cap;
+        }
+    }
+    return stack_cap;
 }
 
 } // namespace
@@ -210,14 +257,16 @@ void ShopController::Close() noexcept {
 u32 ShopController::MaxQuantityForSelection(const party::Inventory& inventory) const noexcept {
     if (m_row >= m_listings.size()) return 1u;
     const ShopListing& entry = m_listings[m_row];
+    const auto active = core::CurrentActiveRules();
+    const i64 qty_cap = ResolveShopQuantityCap(active, m_side == ShopSide::Buy ? "buy" : "sell");
     if (m_side == ShopSide::Buy) {
-        if (entry.unit_price <= 0) return kMaxBuyQuantity;
+        if (entry.unit_price <= 0) return static_cast<u32>(qty_cap);
         if (inventory.currency < entry.unit_price) return 1u;
         const i64 affordable = inventory.currency / entry.unit_price;
-        return static_cast<u32>(std::clamp<i64>(affordable, 1, static_cast<i64>(kMaxBuyQuantity)));
+        return static_cast<u32>(std::clamp<i64>(affordable, 1, qty_cap));
     }
     const i64 owned = party::StackCount(inventory, ItemStackId(entry.category, entry.item_id));
-    return static_cast<u32>(std::clamp<i64>(owned, 1, static_cast<i64>(kMaxBuyQuantity)));
+    return static_cast<u32>(std::clamp<i64>(owned, 1, qty_cap));
 }
 
 void ShopController::SetTab(ShopTab tab, const GameContent& content) {
@@ -354,7 +403,10 @@ bool ShopController::BarterManilloOffer(usize index, const GameContent& content,
         (void)party::RemoveStack(inventory, ItemStackId(kCategoryConsumable, ing.fish_id),
                                  static_cast<i64>(ing.quantity));
     }
-    (void)party::AddStack(inventory, ItemStackId(offer.category, offer.item_id), 1);
+    const auto active = core::CurrentActiveRules();
+    const core::StrID stack_id = ItemStackId(offer.category, offer.item_id);
+    const i64 stack_cap = ResolveShopStackLimit(active, party::StackCount(inventory, stack_id) + 1, "buy");
+    (void)party::AddStack(inventory, stack_id, 1, stack_cap);
     const core::CatalogView view = ResolveShopCatalog(content, m_catalog);
     const auto item = view.ResolveItem(offer.item_id);
     if (offer.offer_equip && roster != nullptr) {
@@ -383,7 +435,10 @@ bool ShopController::BuyItem(u32 item_id, u32 quantity, const GameContent& conte
     }
     inventory.currency -= total_cost;
     const core::StrID stack_id = ItemStackId(item->category, item->id);
-    (void)party::AddStack(inventory, stack_id, static_cast<i64>(quantity));
+    const auto active = core::CurrentActiveRules();
+    const i64 candidate_total = party::StackCount(inventory, stack_id) + static_cast<i64>(quantity);
+    const i64 stack_cap = ResolveShopStackLimit(active, candidate_total, "buy");
+    (void)party::AddStack(inventory, stack_id, static_cast<i64>(quantity), stack_cap);
     m_status = std::format("Bought {} x{} for {} Z.", item->name, quantity, total_cost);
     return true;
 }
@@ -399,7 +454,15 @@ bool ShopController::SellItem(u32 item_id, u32 quantity, const GameContent& cont
         return false;
     }
     const i64 payout = ComputeUnitPrice(*item, ShopSide::Sell, m_config) * static_cast<i64>(quantity);
-    inventory.currency += payout;
+    i64 next_currency = inventory.currency + payout;
+    if (const auto active = core::CurrentActiveRules(); active.rules != nullptr) {
+        const auto cap_res = core::EvaluateLuauRule(active.rules, ::core::StrID{"bof3.zenny_limit"},
+                                                    static_cast<::core::f64>(next_currency), "sell");
+        if (!cap_res.cancelled) {
+            next_currency = std::max<i64>(0, static_cast<i64>(std::llround(cap_res.value)));
+        }
+    }
+    inventory.currency = next_currency;
     m_status = std::format("Sold {} x{} for {} Z.", item->name, quantity, payout);
     return true;
 }

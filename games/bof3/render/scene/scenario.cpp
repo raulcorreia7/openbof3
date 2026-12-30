@@ -12,6 +12,7 @@
 #include <cstring>
 #include <format>
 #include <limits>
+#include <utility>
 
 namespace bof3::scene {
 namespace {
@@ -19,79 +20,433 @@ namespace {
 constexpr u32 kByteMask = 0xFFu;
 constexpr u32 kBitsPerWord = 64u;
 constexpr f32 kCameraShakeOffset = 0.25f;
-constexpr i32 kFallbackBossHp = 90;
-constexpr i32 kFallbackBossPwr = 14;
-constexpr i32 kFallbackBossDef = 6;
-constexpr i32 kFallbackBossAgl = 11;
+constexpr i32 kInvulnerableEventActorHp = 65535;
+constexpr usize kRetailEnemyNameCap = 8u;
+constexpr u16 kNoHomeArea = 0xFFFFu;
+constexpr StrView kShisuSceneId = "bof3.shisu";
 
-[[nodiscard]] const Enemy* MatchCatalogEnemyByBoss(const GameContent* content, u32 encounter_id,
-                                                   StrView part_name) noexcept {
-    if (content == nullptr) return nullptr;
-    for (const auto& e : content->enemy_catalog) {
-        if (!part_name.empty() && e.name == part_name) return &e;
+struct RetailEncounterRoute {
+    u16 home_area_id = kNoHomeArea;
+    u8 enemy_group = 7u;
+    u16 enemy_id_hint = 0u;
+    StrView name_hint_a{};
+    StrView name_hint_b{};
+    i32 fallback_hp = 240;
+    i32 fallback_pwr = 20;
+    i32 fallback_def = 10;
+    i32 fallback_agl = 12;
+};
+
+// Authentic retail scripted encounter routing table (s_BattleEncounters[0..55] home areas & enemy_group slots).
+constexpr std::array<RetailEncounterRoute, 56u> kRetailScriptedEncounters{{
+    {},                                                       // 0: random encounter
+    {24u, 4u, 0u, "Gary", "Mogu", 220, 14, 6, 10},            // 1: Gary & Mogu (Dauna Mine)
+    {23u, 7u, 0u, "Nue", "", 400, 24, 12, 14},                // 2: Nue (Mt. Glaus)
+    {22u, 7u, 0u, "Nue", "", 360, 22, 10, 14},                // 3: Nue (Cave)
+    {24u, 7u, 0u, "Miner", "Engineer", 120, 12, 6, 8},        // 4: Miner & Engineer
+    {24u, 6u, 0u, "Engineer", "Foreman", 150, 14, 7, 9},      // 5: Engineer & Foreman
+    {24u, 5u, 0u, "Miner", "Foreman", 150, 14, 7, 9},         // 6: Miner & Foreman
+    {2u, 7u, 0u, "Worker", "Operator", 260, 20, 10, 11},      // 7: Worker & Operator
+    {26u, 7u, 0u, "Torast", "", 320, 24, 12, 12},             // 8: Torast
+    {26u, 6u, 0u, "Kassen", "", 320, 24, 12, 12},             // 9: Kassen
+    {26u, 5u, 0u, "Galtel", "", 320, 24, 12, 12},             // 10: Galtel
+    {26u, 4u, 0u, "Doksen", "", 320, 24, 12, 12},             // 11: Doksen
+    {27u, 7u, 0u, "Amalgam", "", 600, 32, 16, 15},            // 12: Amalgam
+    {11u, 7u, 0u, "Balio", "Sunder", 900, 42, 22, 20},        // 13: Balio & Sunder (Capture)
+    {26u, 7u, 0u, "Rocky", "", 280, 22, 12, 11},              // 14: Rocky
+    {27u, 6u, 0u, "Pooch", "", 280, 22, 12, 11},              // 15: Pooch
+    {99u, 7u, 0u, "Balio", "Sunder", 900, 42, 22, 20},        // 16: Balio & Sunder (Rescue)
+    {52u, 7u, 0u, "Mutant", "", 950, 38, 18, 16},             // 17: Mutant
+    {79u, 7u, 0u, "Claw", "", 500, 30, 14, 16},               // 18: Contest Claw
+    {79u, 6u, 0u, "Cawer", "", 500, 30, 14, 16},              // 19: Contest Cawer
+    {79u, 5u, 0u, "Patrio", "", 550, 34, 16, 16},             // 20: Contest Patrio
+    {81u, 7u, 0u, "Emitai", "", 720, 36, 18, 18},             // 21: Contest Emitai
+    {80u, 7u, 0u, "Garr", "", 1200, 44, 24, 18},              // 22: Contest Garr
+    {67u, 7u, 0u, "Bully", "", 420, 28, 14, 15},              // 23: Bully
+    {67u, 6u, 0u, "Stallion", "", 2400, 56, 26, 22},          // 24: Stallion
+    {92u, 7u, 0u, "Beyd", "", 450, 28, 14, 16},               // 25: Beyd Training 1
+    {92u, 7u, 0u, "Beyd", "", 550, 32, 16, 18},               // 26: Beyd Training 2
+    {92u, 6u, 0u, "Zig", "", 700, 38, 18, 20},                // 27: Beyd / Zig Duel
+    {77u, 7u, 0u, "Gazer", "", 1400, 48, 24, 20},             // 28: Gazer (Lighthouse)
+    {106u, 7u, 0u, "Dolphin", "", 1800, 52, 26, 22},          // 29: Dolphin (Tidal Caves)
+    {103u, 7u, 0u, "Gisshan", "", 1600, 48, 24, 20},          // 30: Gisshan (Mt. Zublo)
+    {85u, 7u, 0u, "Garr", "", 2000, 58, 28, 22},              // 31: Garr (Angel Tower)
+    {108u, 7u, 0u, "Dragon", "Zombie", 2600, 66, 30, 22},     // 32: Dragon Zombie
+    {35u, 7u, 0u, "Guardian", "Weretigr", 3200, 76, 34, 32},  // 33: Guardian / Weretiger
+    {43u, 7u, 0u, "Mikba", "", 4000, 86, 38, 34},             // 34: Mikba
+    {120u, 7u, 0u, "Gaist", "", 4200, 88, 40, 34},            // 35: Gaist
+    {75u, 7u, 0u, "Angler", "", 4500, 90, 42, 32},            // 36: Angler (Steel Beach)
+    {144u, 7u, 0u, "Elder", "", 6000, 96, 44, 34},            // 37: Elder (Dragnier)
+    {134u, 7u, 0u, "Ammonite", "", 5400, 92, 44, 32},         // 38: Ammonite (Black Ship)
+    {158u, 7u, 0u, "Sample", "", 4000, 84, 38, 32},           // 39: Sample 1
+    {159u, 7u, 0u, "Sample", "Slug", 4200, 86, 38, 32},       // 40: Sample 2 (or Huge Slug alias)
+    {160u, 7u, 0u, "Sample", "", 4400, 88, 40, 32},           // 41: Sample 3
+    {161u, 7u, 0u, "Sample", "", 4600, 90, 42, 32},           // 42: Sample 4
+    {162u, 7u, 0u, "Sample", "", 4800, 92, 42, 34},           // 43: Sample 5
+    {162u, 6u, 0u, "Sample", "", 5000, 94, 44, 34},           // 44: Sample 6
+    {163u, 7u, 0u, "Sample", "", 5200, 96, 44, 34},           // 45: Sample 7
+    {164u, 7u, 0u, "Sample", "", 5400, 98, 46, 36},           // 46: Sample 8
+    {165u, 7u, 0u, "Sample", "", 5600, 100, 46, 36},          // 47: Sample 9
+    {166u, 7u, 0u, "Sample", "", 5800, 102, 48, 36},          // 48: Sample 10
+    {196u, 7u, 0u, "Manmo", "", 6400, 106, 48, 34},           // 49: Manmo (Desert)
+    {197u, 7u, 0u, "Chimera", "Archmage", 7200, 112, 50, 38}, // 50: Chimera / Archmage
+    {172u, 7u, 0u, "Arwan", "Chimera", 7600, 116, 52, 40},    // 51: Arwan
+    {172u, 7u, 425u, "Dragon", "Teepo", 9500, 126, 58, 44},   // 52: Dragon Lord / Teepo
+    {119u, 7u, 0u, "Slug", "", 5200, 92, 42, 30},             // 53: Huge Slug (Hidden Factory)
+    {44u, 6u, 425u, "Shroom", "Dragon", 6800, 108, 48, 38},   // 54: Shroom / Dragon Lord alias
+    {198u, 7u, 181u, "Myria", "", 20000, 148, 68, 46},        // 55: Myria (Myria Station)
+}};
+
+[[nodiscard]] char AsciiLower(char ch) noexcept {
+    return (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch - 'A' + 'a') : ch;
+}
+
+[[nodiscard]] bool NameMatchesHint(StrView candidate, StrView hint) noexcept {
+    if (candidate.empty() || hint.empty()) return false;
+    const usize cmp_len = std::min({candidate.size(), hint.size(), kRetailEnemyNameCap});
+    if (cmp_len >= 3u) {
+        bool prefix_eq = true;
+        for (usize i = 0u; i < cmp_len; ++i) {
+            if (AsciiLower(candidate[i]) != AsciiLower(hint[i])) {
+                prefix_eq = false;
+                break;
+            }
+        }
+        if (prefix_eq && (candidate.size() == hint.size() || candidate.size() >= cmp_len || hint.size() >= cmp_len)) {
+            return true;
+        }
     }
-    for (const auto& e : content->enemy_catalog) {
-        if (e.special_id == encounter_id && encounter_id != 0u) return &e;
+    if (hint.size() >= 3u && candidate.size() >= hint.size()) {
+        for (usize pos = 0u; pos + hint.size() <= candidate.size(); ++pos) {
+            bool sub_eq = true;
+            for (usize j = 0u; j < hint.size(); ++j) {
+                if (AsciiLower(candidate[pos + j]) != AsciiLower(hint[j])) {
+                    sub_eq = false;
+                    break;
+                }
+            }
+            if (sub_eq) return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] StrView LeadingWord(StrView text) noexcept {
+    while (!text.empty() && text.front() == ' ') text.remove_prefix(1u);
+    const usize sp = text.find(' ');
+    return sp == StrView::npos ? text : text.substr(0u, sp);
+}
+
+[[nodiscard]] bool HasValidEnemyArt(const GameContent* content, u32 sprite_id) noexcept {
+    if (content == nullptr) return false;
+    if (sprite_id < content->enemy_animations.size() && !content->enemy_animations[sprite_id].idle.frames.empty()) {
+        const auto& f = content->enemy_animations[sprite_id].idle.frames.front();
+        if (f.width > 0u && f.height > 0u) return true;
+    }
+    if (sprite_id < content->enemies.size()) {
+        const auto& img = content->enemies[sprite_id];
+        if (img.width > 0u && img.height > 0u) return true;
+    }
+    return false;
+}
+
+[[nodiscard]] u32 FindFirstValidEnemySpriteId(const GameContent* content) noexcept {
+    if (content == nullptr) return 0u;
+    for (usize i = 0u; i < content->enemy_animations.size(); ++i) {
+        if (!content->enemy_animations[i].idle.frames.empty()) {
+            const auto& f = content->enemy_animations[i].idle.frames.front();
+            if (f.width > 0u && f.height > 0u) return static_cast<u32>(i);
+        }
+    }
+    for (usize i = 0u; i < content->enemies.size(); ++i) {
+        if (content->enemies[i].width > 0u && content->enemies[i].height > 0u) return static_cast<u32>(i);
+    }
+    return 0u;
+}
+
+void EnsureValidEnemySprite(Enemy& foe, const GameContent* content) noexcept {
+    if (foe.sprite_id == 0u && foe.id != 0u) foe.sprite_id = foe.id;
+    if (content == nullptr) return;
+    if (HasValidEnemyArt(content, foe.sprite_id)) return;
+    if (foe.id != 0u && HasValidEnemyArt(content, foe.id)) {
+        foe.sprite_id = foe.id;
+        return;
+    }
+    const StrView lead = LeadingWord(foe.name);
+    for (const auto& cat : content->enemy_catalog) {
+        if (cat.hp <= 0) continue;
+        if ((NameMatchesHint(cat.name, foe.name) || NameMatchesHint(cat.name, lead)) &&
+            HasValidEnemyArt(content, cat.sprite_id)) {
+            foe.sprite_id = cat.sprite_id;
+            return;
+        }
+    }
+    if (const u32 fallback_sid = FindFirstValidEnemySpriteId(content); fallback_sid != 0u) {
+        foe.sprite_id = fallback_sid;
+    }
+}
+
+[[nodiscard]] const Enemy* MatchCatalogEnemy(const GameContent* content, u32 encounter_id, u16 id_hint, StrView hint_a,
+                                             StrView hint_b) noexcept {
+    if (content == nullptr) return nullptr;
+    if (id_hint != 0u) {
+        const Enemy* event_match = nullptr;
+        for (const auto& e : content->enemy_catalog) {
+            if (e.id != id_hint || e.hp <= 0) continue;
+            if (e.hp < kInvulnerableEventActorHp) return &e;
+            if (event_match == nullptr) event_match = &e;
+        }
+        if (event_match != nullptr) return event_match;
+    }
+    const auto find_by_hint = [&](StrView hint, bool boss_only, bool allow_event_actors) -> const Enemy* {
+        if (hint.empty()) return nullptr;
+        const StrView lead = LeadingWord(hint);
+        const Enemy* art_fallback = nullptr;
+        for (const auto& e : content->enemy_catalog) {
+            if (e.hp <= 0) continue;
+            if (!allow_event_actors && e.hp >= kInvulnerableEventActorHp) continue;
+            if (boss_only && !e.boss) continue;
+            if (NameMatchesHint(e.name, hint) || NameMatchesHint(e.name, lead)) {
+                if (HasValidEnemyArt(content, e.sprite_id)) return &e;
+                if (art_fallback == nullptr) art_fallback = &e;
+            }
+        }
+        return art_fallback;
+    };
+    if (const Enemy* hit = find_by_hint(hint_a, true, false); hit != nullptr) return hit;
+    if (const Enemy* hit = find_by_hint(hint_b, true, false); hit != nullptr) return hit;
+    if (const Enemy* hit = find_by_hint(hint_a, false, false); hit != nullptr) return hit;
+    if (const Enemy* hit = find_by_hint(hint_b, false, false); hit != nullptr) return hit;
+    if (const Enemy* hit = find_by_hint(hint_a, false, true); hit != nullptr) return hit;
+    if (const Enemy* hit = find_by_hint(hint_b, false, true); hit != nullptr) return hit;
+    // Only fall back to special_id when no name hints exist; retail special_id is an AI handler index, not encounter
+    // ID.
+    if (encounter_id != 0u && hint_a.empty() && hint_b.empty()) {
+        for (const auto& e : content->enemy_catalog) {
+            if (e.special_id == encounter_id && e.boss && e.hp > 0 && e.hp < kInvulnerableEventActorHp) return &e;
+        }
     }
     return nullptr;
 }
 
-[[nodiscard]] Enemy MakeFallbackBossEnemy(u32 encounter_id, StrView name, bool with_special_id) {
+void ScaleEventActorHp(std::vector<Enemy>& foes, usize start_idx, i32 fallback_hp) noexcept {
+    if (start_idx >= foes.size()) return;
+    const i32 count = static_cast<i32>(foes.size() - start_idx);
+    const i32 per_foe_hp = std::max(1, fallback_hp / std::max(1, count));
+    for (usize i = start_idx; i < foes.size(); ++i) {
+        if (foes[i].hp >= kInvulnerableEventActorHp) {
+            foes[i].hp = per_foe_hp;
+        }
+    }
+}
+
+[[nodiscard]] bool TryExtractFormationFromArea(const FieldMap* area, u8 expected_group, u16 id_hint, StrView hint_a,
+                                               StrView hint_b, i32 fallback_hp, bool allow_single_fallback,
+                                               std::vector<Enemy>& foes) {
+    if (area == nullptr || area->units.empty()) return false;
+    const auto append_formation = [&](const std::vector<u32>& form) -> bool {
+        const usize start_sz = foes.size();
+        // First collect standard targetable foes (excludes invulnerable hostage actors like Nina alongside
+        // Balio/Sunder).
+        for (const u32 unit_idx : form) {
+            if (unit_idx >= area->units.size()) continue;
+            const Enemy& unit = area->units[unit_idx];
+            if (unit.hp <= 0 || unit.hp >= kInvulnerableEventActorHp) continue;
+            foes.push_back(unit);
+        }
+        if (foes.size() > start_sz) return true;
+        // Pure scripted-event formations (e.g. Dauna Mine Gary & Mogu / Mine Crew, Contest Garr) use retail hp=65535;
+        // keep their authentic disc identities and sprites with playable HP scaled from the encounter route.
+        for (const u32 unit_idx : form) {
+            if (unit_idx >= area->units.size()) continue;
+            const Enemy& unit = area->units[unit_idx];
+            if (unit.hp <= 0) continue;
+            foes.push_back(unit);
+        }
+        if (foes.size() > start_sz) {
+            ScaleEventActorHp(foes, start_sz, fallback_hp);
+            return true;
+        }
+        return false;
+    };
+
+    if (!area->scripted_formations.empty()) {
+        // 1. Exact retail enemy_group slot match (4..7).
+        for (usize i = 0u; i < area->scripted_slots.size() && i < area->scripted_formations.size(); ++i) {
+            if (area->scripted_slots[i] == expected_group && append_formation(area->scripted_formations[i])) {
+                return true;
+            }
+        }
+        // 2. Match formation containing enemy matching id_hint or name hints.
+        for (const auto& form : area->scripted_formations) {
+            bool matched = false;
+            for (const u32 unit_idx : form) {
+                if (unit_idx >= area->units.size()) continue;
+                const Enemy& u = area->units[unit_idx];
+                if (u.hp <= 0) continue;
+                if ((id_hint != 0u && u.id == id_hint) || NameMatchesHint(u.name, hint_a) ||
+                    NameMatchesHint(u.name, hint_b)) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (matched && append_formation(form)) return true;
+        }
+        // 3. When this is the encounter's verified home area and only one scripted formation exists, use it.
+        if (allow_single_fallback && area->scripted_formations.size() == 1u &&
+            append_formation(area->scripted_formations.front())) {
+            return true;
+        }
+    }
+
+    // 4. Direct unit scan on the verified home area (e.g. Dragon Lord id=425 or boss unit not in rate-0 group).
+    if (allow_single_fallback) {
+        const usize start_sz = foes.size();
+        for (const auto& u : area->units) {
+            if (u.hp <= 0 || u.hp >= kInvulnerableEventActorHp) continue;
+            if ((id_hint != 0u && u.id == id_hint) || NameMatchesHint(u.name, hint_a) ||
+                NameMatchesHint(u.name, hint_b)) {
+                foes.push_back(u);
+            }
+        }
+        if (foes.size() > start_sz) return true;
+        for (const auto& u : area->units) {
+            if (u.hp <= 0) continue;
+            if ((id_hint != 0u && u.id == id_hint) || NameMatchesHint(u.name, hint_a) ||
+                NameMatchesHint(u.name, hint_b)) {
+                foes.push_back(u);
+            }
+        }
+        if (foes.size() > start_sz) {
+            ScaleEventActorHp(foes, start_sz, fallback_hp);
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] Enemy MakeScaledHeadlessBoss(u32 encounter_id, StrView name, const RetailEncounterRoute& route,
+                                           const GameContent* content) {
     Enemy boss{};
-    boss.id = std::max<u32>(1u, encounter_id);
-    boss.name = name.empty() ? Str{"Boss"} : Str{name};
-    boss.hp = kFallbackBossHp;
-    boss.pwr = kFallbackBossPwr;
-    boss.def = kFallbackBossDef;
-    boss.agl = kFallbackBossAgl;
+    boss.id = route.enemy_id_hint != 0u ? u32{route.enemy_id_hint} : std::max<u32>(1u, encounter_id);
+    boss.sprite_id = boss.id;
+    boss.name = name.empty() ? Str{"Guardian"} : Str{name};
+    boss.hp = route.fallback_hp;
+    boss.pwr = route.fallback_pwr;
+    boss.def = route.fallback_def;
+    boss.agl = route.fallback_agl;
     boss.boss = true;
-    if (with_special_id) boss.special_id = encounter_id;
+    boss.special_id = encounter_id;
+    EnsureValidEnemySprite(boss, content);
     return boss;
 }
 
-[[nodiscard]] bool TryBuildAreaScriptedFoes(const FieldMap* area, u32 encounter_id, std::vector<Enemy>& foes) {
-    if (area == nullptr || area->scripted_formations.empty()) return false;
-    usize form_idx = 0u;
-    for (usize i = 0u; i < area->scripted_slots.size() && i < area->scripted_formations.size(); ++i) {
-        if (area->scripted_slots[i] == encounter_id) {
-            form_idx = i;
-            break;
-        }
+[[nodiscard]] StrView ChapterStoryFallbackLine(u32 scenario_id, u8 step, u32 area_id) noexcept {
+    using story::Chapter;
+    switch (static_cast<Chapter>(scenario_id)) {
+    case Chapter::DaunaMine:
+        if (step <= 1u) return "The chrysm crystal fractures! A golden whelp awakens inside the mine!";
+        if (step == 2u) return "Mine workers block the tunnels ahead. Press forward to escape Dauna Mine!";
+        if (step == 3u) return "The ore train thunders down the track toward Cedar Woods...";
+        return "The chrysm veins hum deep beneath Dauna Mine.";
+    case Chapter::CedarWoods:
+        if (step <= 1u) return "Rei and Teepo found you in Cedar Woods and brought you back to their cabin.";
+        if (step == 2u) return "Bunyan asks for help dealing with the monster prowling Mt. Glaus.";
+        if (step == 3u) return "The Nue retreats deeper into its cave. Follow its trail!";
+        return "Trouble brews at McNeil Manor as night falls over Cedar Woods.";
+    case Chapter::McNeilManor:
+        if (step <= 1u) return "Slip past the manor guards and confront Lord McNeil inside.";
+        if (step == 2u) return "Balio and Sunder ambush the cabin! Protect the others!";
+        return "Separated from Rei and Teepo, press onward toward Wyndia.";
+    case Chapter::Wyndia:
+        if (step <= 1u) return "Escape the royal guards and find a way out of Wyndia Castle.";
+        if (step == 2u) return "Cross the catacombs beneath Wyndia to reach Mt. Boumore.";
+        return "Nina joins the journey beyond the walls of Wyndia.";
+    case Chapter::MomoTower:
+        if (step <= 1u) return "Momo's chrysm research tower hums with strange machinery.";
+        if (step == 2u) return "Clear the Mutant lurking in the Dump to help the Plant recover.";
+        return "A tiny sprout awakens at the Plant, and Peco joins the party!";
+    case Chapter::Contest:
+        if (step <= 1u) return "Step into the Contest of Champions arena in Genmel!";
+        if (step == 2u) return "Garr awaits in the final round of the tournament.";
+        return "Garr agrees to guide Ryu toward the truth of the Brood.";
+    case Chapter::Rhapala:
+        if (step <= 1u) return "Help Beyd find his courage along the Rhapala docks.";
+        if (step == 2u) return "Relight the Lighthouse chrysm beacon above Rhapala Bay.";
+        return "The trail leads across Mt. Zublo toward Urkan Tapa.";
+    case Chapter::AngelTower:
+        if (step <= 1u) return "The ancient doors of Angel Tower await beyond Urkan Tapa.";
+        if (step == 2u) return "Garr reveals the truth of the Brood inside the summit chamber.";
+        return "Light floods the summit of Angel Tower as the years slip away...";
+    case Chapter::AdultTimeskip:
+        if (step <= 1u) return "Years later, Garr returns to Dauna Mine seeking Ryu.";
+        if (step == 2u) return "Rei stands against Mikba's syndicate along Ogre Road.";
+        return "The reunited party sets out to uncover the fate of the world.";
+    case Chapter::HiddenFactory:
+        if (step <= 1u) return "Ancient machines still churn inside the Hidden Factory.";
+        return "Commune with Yggdrasil to learn the way across the outer sea.";
+    case Chapter::SeaAndGuild:
+        if (step <= 1u) return "Recover the ship parts scattered across the Steel Grave.";
+        if (step == 2u) return "Deis waits in her sealed chamber with answers about Myria.";
+        return "With the Black Ship parts ready, report back to the Machine Guild dock.";
+    case Chapter::ShisuVoyage:
+        if (step <= 1u) return "Gather the ingredients and prepare Shisu for the Mayor of Parch.";
+        return "Set sail aboard Zig's boat toward the outer sea!";
+    case Chapter::BlackShip:
+        if (step <= 1u) return "Synchronize the Black Ship engine boost to cross the outer sea.";
+        return "The colossal Ammonite rises from the depths against the hull!";
+    case Chapter::Dragnier:
+        if (step <= 1u) return "Beyond the Container Yard lies Dragnier, last refuge of the Brood.";
+        return "Face the Elder's trial to learn the path across the Desert of Death.";
+    case Chapter::DesertCaerXhan:
+        if (step <= 1u) return "Follow the North Star across the Desert of Death toward Caer Xhan.";
+        if (step == 2u) return "Ride the Caer Xhan lift to the teleporter bound for Myria Station.";
+        return "Ancient guardians block the threshold of Myria Station.";
+    case Chapter::MyriaStation:
+        if (step == 3u)
+            return "Myria offers eternal peace within Eden if you cast away your power. What is your answer?";
+        if (step == 4u) return "Myria Station is collapsing! Escape back to the surface!";
+        return "The cold halls of Myria Station stretch toward the central sanctum.";
+    case Chapter::EndingCredits:
+        return "The journey across the world reaches its conclusion.";
+    case Chapter::PostGameRematch:
+    case Chapter::NewGamePlus:
+        return "Your cleared record opens the path for a new journey.";
+    case Chapter::TitleAttract:
+    case Chapter::None:
+        break;
     }
-    for (const u32 unit_idx : area->scripted_formations[form_idx]) {
-        if (unit_idx < area->units.size()) foes.push_back(area->units[unit_idx]);
+    if (area_id == story::Id(story::Area::DaunaMineWhelp)) {
+        return "The chrysm crystal fractures! A golden whelp awakens inside Dauna Mine!";
     }
-    return !foes.empty();
+    return "The air grows quiet as the next chapter begins.";
 }
 
-[[nodiscard]] bool TryBuildBossProgramFoes(const story::ProgramRegistry<story::boss::BossEncounter>& bosses,
-                                           const GameContent* content, u32 encounter_id, std::vector<Enemy>& foes) {
-    const auto* bprog = bosses.Find(encounter_id);
-    if (bprog == nullptr || bprog->part_count == 0u) return false;
-    const usize parts = std::min<usize>(bprog->part_count, story::boss::kMaxBossParts);
-    for (usize i = 0u; i < parts; ++i) {
-        const StrView pname = bprog->parts[i].name;
-        if (const Enemy* cat = MatchCatalogEnemyByBoss(content, encounter_id, pname); cat != nullptr) {
-            foes.push_back(*cat);
-            continue;
+[[nodiscard]] StrView ResolveScenarioMessage(const FieldMap* current_area, u32 current_area_index,
+                                             bof3::core::AreaCache& area_cache, const GameContent* content,
+                                             u32 scenario_id, u8 step, u32 action_area_id, u32 msg_idx) {
+    const auto lookup_in_area = [&](const FieldMap* map) -> StrView {
+        if (map == nullptr || map->messages.empty()) return {};
+        if (msg_idx < map->messages.size() && !map->messages[msg_idx].empty()) {
+            return map->messages[msg_idx];
         }
-        foes.push_back(MakeFallbackBossEnemy(encounter_id, pname.empty() ? bprog->display_name : pname, true));
-    }
-    return !foes.empty();
-}
+        if (msg_idx > 0u && (msg_idx - 1u) < map->messages.size() && !map->messages[msg_idx - 1u].empty()) {
+            return map->messages[msg_idx - 1u];
+        }
+        return {};
+    };
 
-[[nodiscard]] std::vector<Enemy>
-BuildScenarioBattleFoes(const FieldMap* area, const story::ProgramRegistry<story::boss::BossEncounter>& bosses,
-                        const GameContent* content, u32 encounter_id) {
-    std::vector<Enemy> foes{};
-    if (TryBuildAreaScriptedFoes(area, encounter_id, foes)) return foes;
-    if (TryBuildBossProgramFoes(bosses, content, encounter_id, foes)) return foes;
-    if (area != nullptr && !area->units.empty()) {
-        foes.push_back(area->units.front());
-        return foes;
+    if (current_area != nullptr && (action_area_id == 0u || action_area_id == current_area_index)) {
+        if (const StrView msg = lookup_in_area(current_area); !msg.empty()) return msg;
     }
-    foes.push_back(MakeFallbackBossEnemy(encounter_id, "Boss", false));
-    return foes;
+    if (content != nullptr && action_area_id != 0u && action_area_id != current_area_index &&
+        action_area_id < content->AreaCount()) {
+        if (const FieldMap* target = area_cache.GetOrLoad(*content, action_area_id); target != nullptr) {
+            if (const StrView msg = lookup_in_area(target); !msg.empty()) return msg;
+        }
+    }
+    if (const StrView msg = lookup_in_area(current_area); !msg.empty()) return msg;
+    return ChapterStoryFallbackLine(scenario_id, step, action_area_id != 0u ? action_area_id : current_area_index);
 }
 
 struct CompanionJoinSpec {
@@ -176,13 +531,6 @@ void AppendPartyMemberCharacter(party::PartyRoster& roster, const bof3::core::Ca
     (void)roster.AddMember(cid, join_active);
 }
 
-[[nodiscard]] StrView ResolveAreaMessage(const FieldMap* area, u32 msg_idx) noexcept {
-    if (area != nullptr && msg_idx < area->messages.size() && !area->messages[msg_idx].empty()) {
-        return area->messages[msg_idx];
-    }
-    return "The story unfolds...";
-}
-
 [[nodiscard]] u64 ResolveScoreTrackId(const GameContent* content, u32 score_idx) noexcept {
     if (content != nullptr && score_idx < content->score_media_ids.size()) {
         return content->score_media_ids[score_idx];
@@ -199,7 +547,163 @@ void PlayAudioScoreTrack(const sdk::HostServiceTable* services, const GameConten
     }
 }
 
+void ConfigureAreaCameraZones(field::FieldCamera& camera, const story::AreaProgram& area_prog, const FieldMap* area,
+                              u32 area_id) {
+    const auto custom_zones = story::AreaCameraZones(area_id);
+    const bool has_default_rail = story::HasAreaFeature(area_prog.features, story::AreaFeatureFlags::HasCameraRails);
+    if (custom_zones.empty() && !has_default_rail) return;
+
+    std::vector<field::CameraZone> zones{};
+    if (!custom_zones.empty()) {
+        zones.reserve(custom_zones.size() + 1u);
+        for (const auto& z : custom_zones) {
+            zones.push_back(field::CameraZone{
+                .min_xz = Vec2{static_cast<f32>(z.min_x), static_cast<f32>(z.min_y)},
+                .max_xz = Vec2{static_cast<f32>(z.max_x), static_cast<f32>(z.max_y)},
+                .target_pitch = z.target_pitch,
+                .target_yaw = z.target_yaw,
+                .target_distance = z.target_distance,
+                .lock_orbit = z.lock_orbit,
+            });
+        }
+    } else if (area != nullptr && area->music_zones.size() > 1u) {
+        zones.reserve(area->music_zones.size() + 1u);
+        const bool interior = story::HasAreaFeature(area_prog.features, story::AreaFeatureFlags::Interior);
+        const auto& rail = area_prog.default_rail;
+        for (usize i = 0u; i < area->music_zones.size(); ++i) {
+            const auto& mz = area->music_zones[i];
+            if (mz.end.x <= mz.start.x || mz.end.y <= mz.start.y) continue;
+            const i16 pitch_delta = static_cast<i16>((i & 1u) == 0u ? 0 : (interior ? 16 : -16));
+            zones.push_back(field::CameraZone{
+                .min_xz = mz.start,
+                .max_xz = mz.end,
+                .target_pitch = static_cast<i16>(rail.target_pitch + pitch_delta),
+                .target_yaw = rail.target_yaw,
+            });
+        }
+    }
+
+    if (has_default_rail) {
+        const auto& rail = area_prog.default_rail;
+        const bool global = rail.max_x == 0 && rail.max_y == 0;
+        const f32 edge = std::numeric_limits<f32>::max();
+        zones.push_back(field::CameraZone{
+            .min_xz = global ? Vec2{-edge} : Vec2{static_cast<f32>(rail.min_x), static_cast<f32>(rail.min_y)},
+            .max_xz = global ? Vec2{edge} : Vec2{static_cast<f32>(rail.max_x), static_cast<f32>(rail.max_y)},
+            .target_pitch = rail.target_pitch,
+            .target_yaw = rail.target_yaw,
+        });
+    }
+    if (!zones.empty()) camera.SetZones(std::move(zones));
+}
+
 } // namespace
+
+[[nodiscard]] std::vector<Enemy>
+ResolveScenarioEncounterFoes(const FieldMap* current_area, u32 current_area_index, bof3::core::AreaCache& area_cache,
+                             const GameContent* content,
+                             const story::ProgramRegistry<story::boss::BossEncounter>& bosses,
+                             const bof3::core::CatalogView& catalog, u32 encounter_id) {
+    std::vector<Enemy> foes{};
+    const bool has_route = encounter_id > 0u && encounter_id < kRetailScriptedEncounters.size();
+    const RetailEncounterRoute route = has_route ? kRetailScriptedEncounters[encounter_id] : RetailEncounterRoute{};
+
+    // 1. Primary authentic path: resolve the exact scripted formation from the encounter's retail home area.
+    if (has_route && route.home_area_id != kNoHomeArea) {
+        const FieldMap* home_area = nullptr;
+        if (current_area != nullptr && current_area_index == route.home_area_id) {
+            home_area = current_area;
+        } else if (content != nullptr && route.home_area_id < content->AreaCount()) {
+            home_area = area_cache.GetOrLoad(*content, route.home_area_id);
+        }
+        if (home_area != nullptr) {
+            (void)TryExtractFormationFromArea(home_area, route.enemy_group, route.enemy_id_hint, route.name_hint_a,
+                                              route.name_hint_b, route.fallback_hp, true, foes);
+        }
+    } else if (encounter_id > 0u && current_area != nullptr) {
+        // Custom/modded encounter IDs outside 1..55 check the active area's scripted slot table directly.
+        (void)TryExtractFormationFromArea(current_area, static_cast<u8>(encounter_id & kByteMask), 0u, {}, {},
+                                          route.fallback_hp, false, foes);
+    }
+
+    // 2. Imported disc enemy catalog resolution (for exact enemy IDs, <=8-char PS1 names, and boss part names).
+    if (foes.empty() && content != nullptr) {
+        if (has_route) {
+            if (!route.name_hint_a.empty() && !route.name_hint_b.empty() && route.enemy_id_hint == 0u) {
+                const Enemy* a = MatchCatalogEnemy(content, 0u, 0u, route.name_hint_a, {});
+                const Enemy* b = MatchCatalogEnemy(content, 0u, 0u, route.name_hint_b, {});
+                if (a != nullptr) foes.push_back(*a);
+                if (b != nullptr && (a == nullptr || b->id != a->id)) foes.push_back(*b);
+            }
+            if (foes.empty()) {
+                if (const Enemy* hit = MatchCatalogEnemy(content, encounter_id, route.enemy_id_hint, route.name_hint_a,
+                                                         route.name_hint_b);
+                    hit != nullptr) {
+                    foes.push_back(*hit);
+                }
+            }
+        }
+        if (foes.empty()) {
+            if (const auto* bprog = bosses.Find(encounter_id); bprog != nullptr && bprog->part_count > 0u) {
+                const usize parts = std::min<usize>(bprog->part_count, story::boss::kMaxBossParts);
+                for (usize i = 0u; i < parts; ++i) {
+                    if (bprog->parts[i].overlay_layer || !bprog->parts[i].targetable) continue;
+                    if (const Enemy* hit = MatchCatalogEnemy(content, encounter_id, route.enemy_id_hint,
+                                                             bprog->parts[i].name, bprog->display_name);
+                        hit != nullptr) {
+                        const bool dup = std::ranges::any_of(foes, [&](const Enemy& f) { return f.id == hit->id; });
+                        if (!dup) foes.push_back(*hit);
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Prototype catalog lookup (for modded/data-driven enemies when full GameContent is not mounted).
+    if (foes.empty() && catalog.HasCatalog() && route.enemy_id_hint != 0u) {
+        if (auto resolved = catalog.ResolveEnemy(route.enemy_id_hint); resolved.has_value()) {
+            foes.push_back(std::move(*resolved));
+        }
+    }
+
+    // 4. Headless / no-disc fallback: build scaled targetable boss parts (never visual overlay layers, never HP-90).
+    if (foes.empty()) {
+        if (const auto* bprog = bosses.Find(encounter_id); bprog != nullptr && bprog->part_count > 0u) {
+            const usize parts = std::min<usize>(bprog->part_count, story::boss::kMaxBossParts);
+            for (usize i = 0u; i < parts; ++i) {
+                if (bprog->parts[i].overlay_layer || !bprog->parts[i].targetable) continue;
+                const StrView pname =
+                    bprog->parts[i].name.empty() ? bprog->display_name : StrView{bprog->parts[i].name};
+                foes.push_back(MakeScaledHeadlessBoss(encounter_id, pname, route, content));
+            }
+            if (foes.empty()) {
+                foes.push_back(MakeScaledHeadlessBoss(encounter_id, bprog->display_name, route, content));
+            }
+        } else if (has_route) {
+            foes.push_back(MakeScaledHeadlessBoss(encounter_id, route.name_hint_a, route, content));
+            if (!route.name_hint_b.empty()) {
+                foes.push_back(MakeScaledHeadlessBoss(encounter_id, route.name_hint_b, route, content));
+            }
+        } else if (current_area != nullptr && !current_area->units.empty()) {
+            foes.push_back(current_area->units.front());
+        } else {
+            foes.push_back(MakeScaledHeadlessBoss(encounter_id, "Guardian", route, content));
+        }
+    }
+
+    // Overlay data mods, scale invulnerable retail event-actor HP (65535) to playable HP, and guarantee valid sprites.
+    const bool is_registered_boss = encounter_id != 0u && bosses.Find(encounter_id) != nullptr;
+    for (Enemy& foe : foes) {
+        if (catalog.HasCatalog()) foe = catalog.OverlayEnemy(foe);
+        if (is_registered_boss) {
+            foe.boss = true;
+            if (foe.special_id == 0u) foe.special_id = encounter_id;
+        }
+        EnsureValidEnemySprite(foe, content);
+    }
+    ScaleEventActorHp(foes, 0u, route.fallback_hp);
+    return foes;
+}
 
 void SceneHost::SyncScenarioFlagsFromBank() {
     auto& dst = m_story_audio->scenario_host.flags;
@@ -226,6 +730,7 @@ void SceneHost::SyncScenarioHostFromShell(const FieldScene* field, u32 pressed_m
     st.fade_busy = m_fade.active;
     st.message_busy = field != nullptr && field->dialogue_box.Active();
     st.battle_busy = ActiveSceneKind() == SceneKind::Battle;
+    st.minigame_busy = (ActiveSceneId() == kShisuSceneId);
 
     auto& host = m_story_audio->scenario_host;
     host.state = st;
@@ -234,6 +739,7 @@ void SceneHost::SyncScenarioHostFromShell(const FieldScene* field, u32 pressed_m
     host.leader_facing = field != nullptr ? static_cast<u8>(field->controller.Leader().facing & 7u) : 0u;
     host.interact_pressed = (pressed_mask & sdk::kInputConfirm) != 0u;
     host.party_setup_failed = false;
+    host.interactive_minigames = true;
     host.party_char_ids.clear();
     host.leader_char_id = 0u;
     for (usize i = 0u; i < m_roster.active_members.size(); ++i) {
@@ -353,12 +859,43 @@ bool SceneHost::ExecuteSingleScenarioAction(const story::ScenarioAction& act, Fi
         return true;
     }
     case story::ScenarioAction::Kind::StartBattle: {
-        const auto foes = BuildScenarioBattleFoes(m_current_area, m_story_audio->bosses, m_content, act.param_a);
+        const auto foes = ResolveScenarioEncounterFoes(m_current_area, m_current_area_index, m_area_cache, m_content,
+                                                       m_story_audio->bosses, m_catalog_view, act.param_a);
         EnterBattle(static_cast<u16>(act.param_a), foes, true);
         return true;
     }
     case story::ScenarioAction::Kind::RequestMessage:
-        if (field != nullptr) OpenSimpleDialogue(*field, m_hero_name, ResolveAreaMessage(m_current_area, act.param_a));
+        if (field != nullptr) {
+            const StrView msg =
+                ResolveScenarioMessage(m_current_area, m_current_area_index, m_area_cache, m_content,
+                                       m_active_scenario_id, m_scenario_state.step, act.area_id, act.param_a);
+            OpenSimpleDialogue(*field, m_hero_name, msg);
+        }
+        return false;
+    case story::ScenarioAction::Kind::RequestChoice:
+        if (field != nullptr) {
+            dialogue::RetailMessageRequest req{};
+            req.area_index = field->area_id;
+            req.message_index = act.param_a;
+            req.speaker = act.param_b == 1u ? "Myria" : "";
+            req.portrait_id = -1;
+            req.raw_text =
+                ResolveScenarioMessage(m_current_area, m_current_area_index, m_area_cache, m_content,
+                                       m_active_scenario_id, m_scenario_state.step, act.area_id, act.param_a);
+            if (act.param_b == 1u) {
+                req.choices = {"Refuse and fight", "Accept Myria's offer"};
+            } else {
+                req.choices = {"Yes", "No"};
+            }
+            field->pending_dialogue_action = FieldDialogueAction::StoryChoice;
+            field->last_dialogue_choice = -1;
+            field->dialogue_box.Open(req, {.hero_name = m_hero_name, .leader_name = m_hero_name});
+        }
+        return false;
+    case story::ScenarioAction::Kind::StartShisu:
+        if (PushScene(kShisuSceneId)) return true;
+        // Fallback when Shisu scene is unavailable in minimal headless harnesses: prevent progression softlock.
+        m_flags.Set(story::Id(story::StoryFlag::ShisuDishServed));
         return false;
     case story::ScenarioAction::Kind::FadeOut:
     case story::ScenarioAction::Kind::FadeIn: {
@@ -501,9 +1038,42 @@ void SceneHost::StepFieldScenarioAndArea(FieldScene& field, u32 pressed) {
     field.last_probe_tile_x = tx;
     field.last_probe_tile_z = tz;
     if (const auto* scen = m_story_audio->scenarios.Find(m_active_scenario_id); scen != nullptr) {
+        constexpr u8 kMyriaChoiceStep = 3u;
+        constexpr u8 kMyriaChoicePendingSubStep = 2u;
+        if (m_active_scenario_id == story::Id(story::Chapter::MyriaStation) &&
+            m_scenario_state.step == kMyriaChoiceStep && m_scenario_state.sub_step == kMyriaChoicePendingSubStep &&
+            !field.dialogue_box.Active() && field.last_dialogue_choice >= 0) {
+            const auto picked =
+                field.last_dialogue_choice == 0 ? story::MyriaEndingChoice::Refuse : story::MyriaEndingChoice::Accept;
+            m_scenario_state.script_vars[0] = static_cast<u8>(std::to_underlying(picked));
+            m_scenario_state.sub_step = 0u;
+            field.last_dialogue_choice = -1;
+        }
         SyncScenarioHostFromShell(&field, pressed);
-        if (moved) (void)scen->Probe(m_story_audio->scenario_host, tx, tz);
-        scen->Tick(m_story_audio->scenario_host);
+        auto& host = m_story_audio->scenario_host;
+        const bool interact_now = (pressed & sdk::kInputConfirm) != 0u;
+        if (moved || interact_now) {
+            const i32 probed = scen->Probe(host, tx, tz);
+            if (probed < 0 && host.state.step == 0u) {
+                if (const auto* packed = story::FindRetailPackedTriggers(m_active_scenario_id);
+                    packed != nullptr && !packed->bindings.empty()) {
+                    const i32 hit = host.ProbeRetailPackedTriggers(packed->bytes, packed->bindings.size(),
+                                                                   story::Cell{tx, tz}, host.leader_facing);
+                    if (hit >= 0 && static_cast<usize>(hit) < packed->bindings.size()) {
+                        const auto& binding = packed->bindings[static_cast<usize>(hit)];
+                        const bool req_ok =
+                            binding.required_flag == story::StoryFlag::None || host.HasFlag(binding.required_flag);
+                        const bool unless_ok =
+                            binding.unless_flag == story::StoryFlag::None || !host.HasFlag(binding.unless_flag);
+                        const bool interact_ok = !binding.require_interact || host.interact_pressed;
+                        if (req_ok && unless_ok && interact_ok) {
+                            host.EnterStep(binding.step, binding.sub_step);
+                        }
+                    }
+                }
+            }
+        }
+        scen->Tick(host);
         ExecuteScenarioActions(&field);
         // Step persistent scene effect state machines and emit 2D orthographic FX layer data
         // (passing nullptr avoids pushing screen-space coordinates into the 3D world mesh emitter).
@@ -518,14 +1088,8 @@ void SceneHost::StepFieldScenarioAndArea(FieldScene& field, u32 pressed) {
     }
     if (const auto* area_prog = m_story_audio->areas.Find(field.area_id); area_prog != nullptr) {
         auto& camera = field.controller.Camera();
-        if (first_probe && story::HasAreaFeature(area_prog->features, story::AreaFeatureFlags::HasCameraRails)) {
-            const auto& rail = area_prog->default_rail;
-            const bool global = rail.max_x == 0 && rail.max_y == 0;
-            const f32 edge = std::numeric_limits<f32>::max();
-            camera.SetZones({{.min_xz = global ? Vec2{-edge} : Vec2{rail.min_x, rail.min_y},
-                              .max_xz = global ? Vec2{edge} : Vec2{rail.max_x, rail.max_y},
-                              .target_pitch = rail.target_pitch,
-                              .target_yaw = rail.target_yaw}});
+        if (first_probe) {
+            ConfigureAreaCameraZones(camera, *area_prog, m_current_area, field.area_id);
         }
         auto& actx = m_story_audio->area_ctx;
         if (actx.area_id != field.area_id || actx.triggered_events.capacity() == 0u) {

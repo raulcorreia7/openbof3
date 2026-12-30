@@ -571,7 +571,7 @@ u8 ShisuScene::RankFromScore(u32 score) noexcept {
     return 5u;
 }
 
-void ShisuScene::Begin(const party::Inventory& inventory, u32 mackerel_best_cm) noexcept {
+void ShisuScene::Begin(const party::Inventory& inventory, u32 mackerel_best_cm, bool vanilla_caps) noexcept {
     m_active = true;
     m_focus = ShisuMenuFocus::Command;
     m_command_cursor = 0u;
@@ -583,14 +583,18 @@ void ShisuScene::Begin(const party::Inventory& inventory, u32 mackerel_best_cm) 
     m_topping_size = ComputeToppingSize(mackerel_best_cm);
     for (usize i = 0u; i < kIngredientCount; ++i) {
         const i64 count = party::StackCount(inventory, menu::ShopController::ItemStackId(0u, kRetailIngredientIds[i]));
-        m_held[i] = static_cast<u8>(std::clamp<i64>(count, 0, 99));
+        if (vanilla_caps) {
+            m_held[i] = static_cast<u32>(std::clamp<i64>(count, 0, 99));
+        } else {
+            m_held[i] = count > 0 ? ::core::SaturateCast<u32>(count) : 0u;
+        }
     }
     m_status = "Shisu: Pick ingredients or Mix!";
 }
 
 namespace {
 
-void StepShisuIngredientMenu(u32 repeated, u32 pressed, u8& cursor, ShisuMenuFocus& focus, std::array<u8, 4>& held,
+void StepShisuIngredientMenu(u32 repeated, u32 pressed, u8& cursor, ShisuMenuFocus& focus, std::array<u32, 4>& held,
                              std::array<u8, 4>& used, Str& status, u8 max_seasoning) {
     constexpr usize kCount = 4u;
     if ((repeated & sdk::kInputUp) != 0u) {

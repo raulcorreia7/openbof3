@@ -6,6 +6,7 @@
 #include <bof3/render/audio/spu_synth.hpp>
 #include <bof3/story/encounters/bosses.hpp>
 #include <bof3/story/registry.hpp>
+#include <bof3/systems/battle/combat_resolver.hpp>
 #include <bof3/systems/core/catalog_view.hpp>
 #include <bof3/systems/core/flag_bank.hpp>
 #include <bof3/systems/party/growth_table.hpp>
@@ -108,6 +109,46 @@ constexpr i32 kDrillMoney = 30;
     return has_in(roster.active_members) || has_in(roster.reserve_members);
 }
 
+void GrantAuthenticHeroAbilities(party::Character& ch) {
+    const auto learn = [&](std::initializer_list<u32> ids) {
+        for (const u32 ab : ids) (void)ch.progression.AddAbility(ab);
+    };
+    switch (ch.identity.character_id) {
+    case 0u: // Ryu: Accession + Heal, Protect, Rejuvenate, Vitalize, Purify
+        learn({battle::kAbilityAccession, 70u, 82u, 71u, 73u, 75u});
+        break;
+    case 1u: // Nina: Frost, Cyclone, Jolt, Simoon, Weaken, Blunt
+        learn({94u, 100u, 97u, 103u, 90u, 89u});
+        break;
+    case 2u: // Rei: Weretiger, Pilfer, Jolt, Speed, Silence
+        learn({64u, 65u, 97u, 84u, 87u});
+        break;
+    case 3u: // Teepo: Flare, Fireblast, Heal, Silence, Blunt
+        learn({91u, 92u, 70u, 87u, 89u});
+        break;
+    case 4u: // Momo: Heal, Might, Protect, Speed, Flare
+        learn({70u, 85u, 82u, 84u, 91u});
+        break;
+    case 5u: // Peco: FireBreath, Rest, Frost, Protect
+        learn({46u, 117u, 94u, 82u});
+        break;
+    case 6u: // Garr: Pyrokinesis, Kyrie, Fireblast, Flare
+        learn({155u, 105u, 92u, 91u});
+        break;
+    default:
+        break;
+    }
+}
+
+void SeedExistingRosterAbilities(party::PartyRoster& roster) {
+    for (const CharacterId id : roster.active_members) {
+        if (auto* ch = roster.Find(id)) GrantAuthenticHeroAbilities(*ch);
+    }
+    for (const CharacterId id : roster.reserve_members) {
+        if (auto* ch = roster.Find(id)) GrantAuthenticHeroAbilities(*ch);
+    }
+}
+
 [[nodiscard]] LabLampBank& LampBankState() noexcept {
     static LabLampBank bank = LabLampBank::Mixed;
     return bank;
@@ -204,10 +245,12 @@ void RecruitAllDevRoomHeroes(DevRoomActionContext& ctx) {
         ch.progression.level = kSeedLevel;
         ch.condition.joined = true;
         ch.dirty_stats = false;
+        GrantAuthenticHeroAbilities(ch);
 
         const CharacterId cid = roster.CreateCharacter(std::move(ch));
         (void)roster.AddMember(cid, true);
     }
+    SeedExistingRosterAbilities(roster);
 }
 
 void HealPartyFull(party::PartyRoster& roster) noexcept {
@@ -256,6 +299,7 @@ void ApplyDevRoomPartyLevel(party::PartyRoster& roster, i64 target_level) {
         ch->vitals.hp = hp;
         ch->vitals.ap = ap;
         ch->dirty_stats = false;
+        GrantAuthenticHeroAbilities(*ch);
     };
     for (const CharacterId id : roster.active_members) scale_member(id);
     for (const CharacterId id : roster.reserve_members) scale_member(id);
@@ -344,6 +388,92 @@ constexpr usize kFullHeroRosterCount = 7u;
 constexpr usize kClassicActivePartyCount = 3u;
 constexpr u32 kClassicActivePartyLimit = 3u;
 constexpr i64 kDevRoomZennyGrant = 50000;
+constexpr u32 kDevRoomArmoryShopNpcId = 9501u;
+constexpr u32 kDevRoomInnkeeperNpcId = 9502u;
+constexpr u32 kDevRoomManilloNpcId = 9503u;
+constexpr u32 kDevRoomClinicNpcId = 9504u;
+
+sim::RenderImage MakeDevRoomShopNpcSprite(u32 primary_rgba, u32 accent_rgba) {
+    constexpr u32 kW = 16u;
+    constexpr u32 kH = 24u;
+    sim::RenderImage img{};
+    img.width = kW;
+    img.height = kH;
+    img.rgba.resize(usize{kW} * kH * 4u, ::core::byte{0});
+    auto put = [&](u32 x, u32 y, u32 rgba) {
+        const usize off = (usize{y} * kW + x) * 4u;
+        img.rgba[off + 0u] = static_cast<::core::byte>((rgba >> 16u) & 0xFFu);
+        img.rgba[off + 1u] = static_cast<::core::byte>((rgba >> 8u) & 0xFFu);
+        img.rgba[off + 2u] = static_cast<::core::byte>(rgba & 0xFFu);
+        img.rgba[off + 3u] = static_cast<::core::byte>((rgba >> 24u) & 0xFFu);
+    };
+    for (u32 y = 2u; y < kH - 2u; ++y) {
+        for (u32 x = 3u; x < kW - 3u; ++x) {
+            const bool accent = (y < 9u && x >= 5u && x < kW - 5u) || y == 9u || y == 10u || x == 3u || x == kW - 4u;
+            put(x, y, accent ? accent_rgba : primary_rgba);
+        }
+    }
+    return img;
+}
+
+void PopulateDevRoomArmoryAndShops(FieldMap& map, const GameContent* content) {
+    struct ShopNpcDef {
+        u32 id;
+        Vec2 pos;
+        StrView msg;
+        u32 primary;
+        u32 accent;
+        usize sprite_hint;
+    };
+    constexpr std::array<ShopNpcDef, 4u> kNpcs{{
+        {kDevRoomArmoryShopNpcId,
+         {17.5f, 28.0f},
+         "Welcome to the Dev Armory & Item Shop!",
+         0xFFD4AC0Du,
+         0xFF2C3E50u,
+         4u},
+        {kDevRoomInnkeeperNpcId,
+         {22.5f, 28.0f},
+         "Rest at the Sanctuary Inn and save your journey?",
+         0xFF2ECC71u,
+         0xFFF9E79Fu,
+         5u},
+        {kDevRoomManilloNpcId,
+         {20.0f, 27.5f},
+         "Manillo Trade Counter: trade fish or coins!",
+         0xFF3498DBu,
+         0xFFF4D03Fu,
+         6u},
+        {kDevRoomClinicNpcId,
+         {24.5f, 28.0f},
+         "Elemental Inoculation Clinic: boost resistances!",
+         0xFFAF7AC5u,
+         0xFFFDEDECu,
+         7u},
+    }};
+    for (const auto& npc : kNpcs) {
+        const bool exists = std::ranges::any_of(map.placements, [&](const Placement& p) { return p.id == npc.id; });
+        if (exists) continue;
+        const usize msg_idx = map.messages.size();
+        map.messages.emplace_back(npc.msg);
+        Placement p{};
+        p.id = npc.id;
+        p.kind = PlacementKind::Actor;
+        p.position = npc.pos;
+        p.blocks_walk = true;
+        p.message_index = msg_idx;
+        if (content != nullptr && !content->sprites.empty()) {
+            const auto& spr = content->sprites[npc.sprite_hint % content->sprites.size()];
+            if (spr.width > 0u && spr.height > 0u && (!spr.rgba.empty() || !spr.view.empty())) {
+                p.image = spr;
+            }
+        }
+        if (p.image.width == 0u || p.image.height == 0u) {
+            p.image = MakeDevRoomShopNpcSprite(npc.primary, npc.accent);
+        }
+        map.placements.push_back(std::move(p));
+    }
+}
 
 void OpenDevRoomDialogue(FieldScene& field, const Str& hero_name, StrView speaker, StrView text,
                          FieldDialogueAction action = FieldDialogueAction::None, Span<const StrView> choices = {}) {
@@ -435,6 +565,7 @@ DevRoomEntryVerdict SceneHost::TryEnterDevRoom() {
         };
     }
     BuildDevRoomFieldMap(m_dev_room_map, m_content);
+    PopulateDevRoomArmoryAndShops(m_dev_room_map, m_content);
     m_dev_room_studio_mix = SpuSynth()->MixQuality() == audio::AudioMixQuality::StudioFloat32;
     m_dev_room_ducking = SpuSynth()->SfxDuckingEnabled();
     PlaySfxCue(sfx::kConfirm);
@@ -458,6 +589,39 @@ void SceneHost::ExitDevRoom() {
 }
 
 bool SceneHost::HandleDevRoomInteract(FieldScene& field, const Placement& target) {
+    if (target.id == kDevRoomArmoryShopNpcId) {
+        if (m_content != nullptr) {
+            PlaySfxCue(sfx::kConfirm);
+            EnterShop(0u, *m_content, menu::ShopConfig{.offers_equip_on_buy = true});
+        } else {
+            OpenDevRoomDialogue(field, m_hero_name, "Armory Merchant", "No retail item catalog mounted.");
+        }
+        return true;
+    }
+    if (target.id == kDevRoomInnkeeperNpcId) {
+        PlaySfxCue(sfx::kConfirm);
+        EnterInn(
+            menu::InnOffer{.base_cost = 100u, .per_member_cost = 0u, .charge_per_member = false, .offer_save = true});
+        return true;
+    }
+    if (target.id == kDevRoomManilloNpcId) {
+        if (m_content != nullptr) {
+            PlaySfxCue(sfx::kConfirm);
+            EnterShop(0u, *m_content, menu::ShopConfig{.manillo_barter = true, .manillo_spot_index = 0u});
+        } else {
+            OpenDevRoomDialogue(field, m_hero_name, "Manillo Trader", "No retail item catalog mounted.");
+        }
+        return true;
+    }
+    if (target.id == kDevRoomClinicNpcId) {
+        if (m_content != nullptr) {
+            PlaySfxCue(sfx::kConfirm);
+            EnterShop(0u, *m_content, menu::ShopConfig{.inoculation_clinic = true});
+        } else {
+            OpenDevRoomDialogue(field, m_hero_name, "Inoculation Clinic", "No retail item catalog mounted.");
+        }
+        return true;
+    }
     const DevRoomEntitySpec* spec = FindDevRoomEntity(target.id);
     if (spec == nullptr) return false;
     extras::DevRoomActionContext ctx{
@@ -496,6 +660,17 @@ bool SceneHost::HandleDevRoomInteract(FieldScene& field, const Placement& target
     }
     case DevRoomEntityRole::GeneArchivist:
         extras::UnlockAllDevRoomDragonGenes(m_flags);
+        for (const CharacterId cid : m_roster.active_members) {
+            if (auto* ch = m_roster.Find(cid); ch != nullptr && ch->identity.character_id == 0u) {
+                (void)ch->progression.AddAbility(battle::kAbilityAccession);
+                for (const auto& gene : Dragons().Genes()) {
+                    const ::core::StrID slug_id{gene.slug};
+                    if (!std::ranges::contains(ch->dragon_genes.unlocked_genes, slug_id)) {
+                        ch->dragon_genes.unlocked_genes.push_back(slug_id);
+                    }
+                }
+            }
+        }
         PlaySfxCue(sfx::kChest);
         OpenDevRoomDialogue(field, m_hero_name, spec->name, spec->dialogue);
         return true;

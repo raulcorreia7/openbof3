@@ -1,6 +1,8 @@
 #include "builtin_scenes.hpp"
 
 #include <bof3/assets/schema/serde.hpp>
+#include <bof3/systems/battle/combat_resolver.hpp>
+#include <bof3/systems/field/fishing_controller.hpp>
 #include <engine/core/bytes.hpp>
 
 #include "host_internal.hpp"
@@ -9,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <limits>
 #include <utility>
@@ -95,10 +98,79 @@ public:
     }
 };
 
+constexpr StrView kSceneIdShisu = "bof3.shisu";
+constexpr u32 kDragonGeneFlagBase = 1024u;
+constexpr u32 kAbilityHeal = 70u;
+constexpr u32 kAbilityProtect = 82u;
+constexpr u32 kAbilitySpeed = 84u;
+constexpr u32 kAbilityMight = 85u;
+constexpr u32 kAbilitySilence = 87u;
+constexpr u32 kAbilityBlunt = 89u;
+constexpr u32 kAbilityWeaken = 90u;
+constexpr u32 kAbilityFlare = 91u;
+constexpr u32 kAbilityFireblast = 92u;
+constexpr u32 kAbilityFrost = 94u;
+constexpr u32 kAbilityJolt = 97u;
+constexpr u32 kAbilityCyclone = 100u;
+constexpr u32 kAbilityKyrie = 105u;
+constexpr u32 kAbilityWeretiger = 64u;
+constexpr u32 kAbilityPilfer = 65u;
+constexpr u32 kAbilityFireBreath = 46u;
+constexpr u32 kAbilityRest = 117u;
+constexpr u32 kAbilityPyrokinesis = 155u;
+
+void GrantStarterAbilitiesForCharacter(party::Character& ch, bof3::core::FlagBank& flags) {
+    const usize name_len = ::strnlen(ch.identity.name.data(), ch.identity.name.size());
+    const StrView name{ch.identity.name.data(), name_len};
+    const auto learn = [&](std::initializer_list<u32> ids) {
+        for (const u32 ab : ids) (void)ch.progression.AddAbility(ab);
+    };
+    const bool is_ryu = ch.identity.character_id == 0u || name == "Ryu";
+    if (is_ryu) {
+        (void)ch.progression.AddAbility(battle::kAbilityAccession);
+        if (ch.progression.learned_abilities.size() <= 1u) {
+            learn({kAbilityHeal, kAbilityProtect});
+        }
+        flags.Set(kDragonGeneFlagBase);
+        const ::core::StrID flame_id{"flame"};
+        if (!std::ranges::contains(ch.dragon_genes.unlocked_genes, flame_id)) {
+            ch.dragon_genes.unlocked_genes.push_back(flame_id);
+        }
+        return;
+    }
+    if (!ch.progression.learned_abilities.empty()) return;
+    if (ch.identity.character_id == 1u || name == "Nina") {
+        learn({kAbilityFrost, kAbilityCyclone, kAbilityJolt, kAbilityWeaken, kAbilityBlunt});
+    } else if (ch.identity.character_id == 2u || name == "Rei") {
+        learn({kAbilityWeretiger, kAbilityPilfer, kAbilityJolt, kAbilitySpeed});
+    } else if (ch.identity.character_id == 3u || name == "Teepo") {
+        learn({kAbilityFlare, kAbilityHeal, kAbilitySilence});
+    } else if (ch.identity.character_id == 4u || name == "Momo") {
+        learn({kAbilityHeal, kAbilityMight, kAbilityProtect, kAbilitySpeed, kAbilityFlare});
+    } else if (ch.identity.character_id == 5u || name == "Peco") {
+        learn({kAbilityFireBreath, kAbilityRest, kAbilityFrost});
+    } else if (ch.identity.character_id == 6u || name == "Garr") {
+        learn({kAbilityPyrokinesis, kAbilityKyrie, kAbilityFireblast, kAbilityFlare});
+    }
+}
+
+void EnsureStarterPartyAbilities(SceneHost& host) {
+    auto seed_list = [&](Span<const CharacterId> ids) {
+        for (const CharacterId cid : ids) {
+            if (auto* ch = host.Roster().Find(cid)) GrantStarterAbilitiesForCharacter(*ch, host.Flags());
+        }
+    };
+    seed_list(host.Roster().active_members);
+    seed_list(host.Roster().reserve_members);
+}
+
 struct BattleTraits {
     static constexpr StrView kId = kSceneIdBattle;
     static constexpr SceneKind kKind = SceneKind::Battle;
-    static void Step(SceneHost& h, BattleScene& s, const SceneTickInput& in) { h.StepBattleScene(s, in); }
+    static void Step(SceneHost& h, BattleScene& s, const SceneTickInput& in) {
+        if (s.anim_tick == 0u) EnsureStarterPartyAbilities(h);
+        h.StepBattleScene(s, in);
+    }
     static void Render(const SceneHost& h, const sdk::HostServiceTable* sv, const BattleScene& s, f64 alpha) {
         h.RenderBattleScene(sv, s, alpha);
     }
@@ -804,6 +876,114 @@ private:
     mutable ui::UiDrawBatch m_batch{};
 };
 
+class ShisuCookingSceneNode final : public IScene {
+public:
+    [[nodiscard]] StrView SceneId() const noexcept override { return kSceneIdShisu; }
+    [[nodiscard]] const char* ModeName(const SceneHost& /*host*/) const noexcept override { return "Shisu"; }
+
+    void OnEnter(SceneHost& host) override {
+        host.ActiveScene().emplace<CustomScenePlaceholder>();
+        u32 best_mackerel_cm = 40u;
+        constexpr u32 kMackerelFishId = 77u;
+        for (const auto& rec : host.MinigameState().fishing.record_cm) {
+            if (rec.id == kMackerelFishId && rec.value > 0u) {
+                best_mackerel_cm = rec.value;
+                break;
+            }
+        }
+        m_shisu.Begin(host.Inventory(), best_mackerel_cm, host.ScalingState().vanilla_caps);
+        host.PlaySfxCue(sfx::kConfirm);
+    }
+
+    void OnExit(SceneHost& /*host*/) override { m_shisu.Close(); }
+    void OnSuspend(SceneHost& /*host*/) override {}
+    void OnResume(SceneHost& host) override { host.ActiveScene().emplace<CustomScenePlaceholder>(); }
+
+    void Tick(SceneHost& host, const SceneTickInput& input) override {
+        if (!m_shisu.IsActive() || m_shisu.Focus() == field::ShisuMenuFocus::Finished) {
+            if ((input.pressed & (sdk::kInputConfirm | sdk::kInputCancel)) != 0u) {
+                (void)host.PopScene();
+            }
+            return;
+        }
+        if (m_shisu.Focus() == field::ShisuMenuFocus::Command && (input.pressed & sdk::kInputCancel) != 0u) {
+            m_shisu.Close();
+            host.PlaySfxCue(sfx::kCancel);
+            (void)host.PopScene();
+            return;
+        }
+        const field::ShisuResult res = m_shisu.Tick(input.repeated, input.pressed, host.Inventory());
+        if (res.completed) {
+            if (res.passed) {
+                host.Flags().Set(story::Id(story::StoryFlag::ShisuDishServed));
+                host.PlaySfxCue(sfx::kVictory);
+                host.ShowToast(std::format("Shisu served! Score {} (Rank {})", res.dish_score, res.dish_rank));
+            } else {
+                host.PlaySfxCue(sfx::kError);
+                host.ShowToast(std::format("Shisu fell short (Score {}).", res.dish_score));
+            }
+            (void)host.PopScene();
+        }
+    }
+
+    void Render(const SceneHost& host, const sdk::HostServiceTable* services, f64 /*alpha*/) const override {
+        if (!sdk::SupportsRender(services)) return;
+        if (!m_presenter.IsUploaded() && host.Content() != nullptr) (void)m_presenter.Upload(services, *host.Content());
+        m_emitter.BeginFrame();
+        m_shisu.Render(m_emitter);
+        m_batch.Clear();
+        m_batch.SetClearColor({0.06f, 0.08f, 0.14f, 1.0f});
+        const auto canvas = ui::UICanvas::MakeCanvas(kDefaultViewportW, kDefaultViewportH);
+        constexpr ui::ChromeRect kBox{20.0f, 18.0f, 280.0f, 204.0f};
+        constexpr sdk::ColorRGBA kGold{0.98f, 0.86f, 0.42f, 1.0f};
+        constexpr sdk::ColorRGBA kText{0.94f, 0.94f, 0.98f, 1.0f};
+        constexpr sdk::ColorRGBA kHilite{0.48f, 0.96f, 0.62f, 1.0f};
+        m_presenter.DrawWindow(m_batch, ui::WindowSkin{}, canvas, kBox, ui::kDefaultWindowLayer);
+        (void)m_presenter.DrawText(m_batch, canvas, 32.0f, 28.0f, 12.0f, "PARCH SHISU COOKING", kGold);
+        const Str stats = std::format("Topping {}  |  Mix {}/{}", m_shisu.ToppingSize(), m_shisu.MixRounds(),
+                                      field::ShisuScene::kMaxMixRounds);
+        (void)m_presenter.DrawText(m_batch, canvas, 32.0f, 48.0f, 9.0f, stats, kText);
+
+        const bool cmd_focus = m_shisu.Focus() == field::ShisuMenuFocus::Command;
+        const Str mix_lbl = (cmd_focus && m_shisu.CommandCursor() == 0u) ? "> [Mix]" : "  [Mix]";
+        const Str fin_lbl = (cmd_focus && m_shisu.CommandCursor() == 1u) ? "> [Finish]" : "  [Finish]";
+        (void)m_presenter.DrawText(m_batch, canvas, 36.0f, 68.0f, 10.0f, mix_lbl,
+                                   (cmd_focus && m_shisu.CommandCursor() == 0u) ? kHilite : kText);
+        (void)m_presenter.DrawText(m_batch, canvas, 148.0f, 68.0f, 10.0f, fin_lbl,
+                                   (cmd_focus && m_shisu.CommandCursor() == 1u) ? kHilite : kText);
+
+        constexpr std::array<StrView, field::ShisuScene::kIngredientCount> kNames{"Mackerel", "Shaly Seed", "Vinegar",
+                                                                                  "Horseradish"};
+        const auto& held = m_shisu.HeldCounts();
+        const auto& used = m_shisu.UsedCounts();
+        for (usize i = 0u; i < field::ShisuScene::kIngredientCount; ++i) {
+            const bool sel = m_shisu.Focus() == field::ShisuMenuFocus::Ingredients && m_shisu.IngredientCursor() == i;
+            const Str line = std::format("{} {:<12} Used:{:2}  Held:{}", sel ? ">" : " ", kNames[i], used[i], held[i]);
+            (void)m_presenter.DrawText(m_batch, canvas, 36.0f, 96.0f + static_cast<f32>(i) * 18.0f, 9.0f, line,
+                                       sel ? kHilite : kText);
+        }
+        (void)m_presenter.DrawText(m_batch, canvas, 32.0f, 180.0f, 8.0f, m_shisu.StatusText(), kGold);
+        (void)m_presenter.DrawText(m_batch, canvas, 32.0f, 198.0f, 8.0f, "D-Pad: Pick  Confirm: Add/Mix  Cancel: Exit",
+                                   kText);
+        (void)m_batch.Submit(services);
+    }
+
+    [[nodiscard]] bool SerializeFrame(const SceneHost& /*host*/, std::vector<byte>& out) const override {
+        BinaryWriter{out}.Scalar(kSimpleFrameVersion);
+        return true;
+    }
+
+    [[nodiscard]] bool DeserializeFrame(SceneHost& /*host*/, ByteSpan payload) override {
+        return ValidateExactVersionPayload(payload, 0u);
+    }
+
+private:
+    field::ShisuScene m_shisu{};
+    mutable story::PsxPrimEmitter m_emitter{};
+    mutable ui::UICanvas m_presenter{};
+    mutable ui::UiDrawBatch m_batch{};
+};
+
 using BattleSceneNode = BuiltinSceneNode<BattleScene, BattleTraits>;
 using CampSceneNode = BuiltinSceneNode<CampSceneState, CampTraits>;
 using MenuSceneNode = BuiltinSceneNode<MenuScene, MenuTraits>;
@@ -824,7 +1004,7 @@ template <typename NodeT> std::unique_ptr<IScene> CreateNode() {
     return std::make_unique<NodeT>();
 }
 
-constexpr std::array<BuiltinFactoryEntry, 14> kBuiltinSceneTable{{
+constexpr std::array<BuiltinFactoryEntry, 15> kBuiltinSceneTable{{
     {kSceneIdTitle, &CreateNode<TitleSceneNode>},
     {kEndingSceneId, &CreateNode<EndingCreditsScene>},
     {kSceneIdField, &CreateNode<FieldSceneNode>},
@@ -839,6 +1019,7 @@ constexpr std::array<BuiltinFactoryEntry, 14> kBuiltinSceneTable{{
     {kSceneIdWorldMap, &CreateNode<WorldMapSceneNode>},
     {kSceneIdFishing, &CreateNode<FishingSceneNode>},
     {kSceneIdFairyVillage, &CreateNode<FairyVillageSceneNode>},
+    {kSceneIdShisu, &CreateNode<ShisuCookingSceneNode>},
 }};
 
 } // namespace
@@ -867,10 +1048,11 @@ void StartNewGame(SceneHost& host, StrView name, const ui::title::TitleConfigOpt
     game.field.area_id = story::Id(story::Area::DaunaMineWhelp);
     game.field.area_slug = "area024";
     game.field.player_x_fixed = (host.Content() != nullptr ? 99 : 8) << 16;
-    game.field.player_z_fixed = (host.Content() != nullptr ? 12 : 8) << 16;
+    game.field.player_z_fixed = (host.Content() != nullptr ? 17 : 8) << 16;
     game.field.player_facing = 3u;
     host.Inventory() = {};
     (void)host.ApplySaveGame(game);
+    EnsureStarterPartyAbilities(host);
 }
 
 std::unique_ptr<IScene> MakeTitleSceneNode(const sdk::HostServiceTable* services) {

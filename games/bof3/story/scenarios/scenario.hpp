@@ -166,6 +166,7 @@ struct ScenarioState {
     bool fade_busy = false;
     bool message_busy = false;
     bool battle_busy = false;
+    bool minigame_busy = false;
     bool xa_idle = true;
     std::array<u8, kScenarioScriptVarCount> script_vars{};
 };
@@ -189,6 +190,8 @@ struct ScenarioAction {
         GiveItem,
         StartEffect,
         StopEffects,
+        StartShisu,
+        RequestChoice,
     };
 
     Kind kind = Kind::None;
@@ -272,6 +275,14 @@ struct ScenarioAction {
     }
 
     [[nodiscard]] static constexpr ScenarioAction StopEffects() noexcept { return {.kind = Kind::StopEffects}; }
+
+    [[nodiscard]] static constexpr ScenarioAction StartShisu(Area area = Area::ParchShisu) noexcept {
+        return {.kind = Kind::StartShisu, .area_id = Id(area)};
+    }
+
+    [[nodiscard]] static constexpr ScenarioAction Choice(Area area, u32 message_id, u32 choice_kind = 0u) noexcept {
+        return {.kind = Kind::RequestChoice, .area_id = Id(area), .param_a = message_id, .param_b = choice_kind};
+    }
 };
 
 // Declarative trigger entry for ProbeTriggers().
@@ -312,6 +323,26 @@ struct ScenarioItemCount {
     u16 category = 0u;
     u16 item_id = 0u;
     u32 count = 0u;
+};
+
+struct ScenarioPackedTriggerBinding {
+    u8 step = 0u;
+    u8 sub_step = 0u;
+    StoryFlag required_flag = StoryFlag::None;
+    StoryFlag unless_flag = StoryFlag::None;
+    bool require_interact = false;
+};
+
+struct ScenarioPackedTriggerTable {
+    std::span<const u8> bytes{};
+    std::span<const ScenarioPackedTriggerBinding> bindings{};
+};
+
+struct AreaCameraZoneSpec {
+    i32 min_x = 0, max_x = 0, min_y = 0, max_y = 0;
+    i16 target_pitch = -682, target_yaw = 512;
+    f32 target_distance = 35.15625f;
+    bool lock_orbit = false;
 };
 
 enum class SceneEffectKind : u8;
@@ -366,13 +397,8 @@ struct ScenarioTableSpec {
 };
 
 struct ScenarioEffectQuad {
-    f32 x0 = 0.0f;
-    f32 y0 = 0.0f;
-    f32 w = 0.0f;
-    f32 h = 0.0f;
-    u8 r = 0u;
-    u8 g = 0u;
-    u8 b = 0u;
+    f32 x0 = 0.0f, y0 = 0.0f, w = 0.0f, h = 0.0f;
+    u8 r = 0u, g = 0u, b = 0u;
     PsxAbrMode abr = PsxAbrMode::HalfAlpha;
 };
 
@@ -508,53 +534,30 @@ struct SceneFanPortalState {
 };
 
 struct SceneOrbSpark {
-    f32 x = 0.0f;
-    f32 y = 0.0f;
-    f32 vx = 0.0f;
-    f32 vy = 0.0f;
+    f32 x = 0.0f, y = 0.0f, vx = 0.0f, vy = 0.0f;
     u8 life = 0u;
     bool active = false;
 };
 
 struct SceneOrbShard {
-    f32 angle = 0.0f;
-    f32 radius = 0.0f;
-    f32 scale = 0.0f;
+    f32 angle = 0.0f, radius = 0.0f, scale = 0.0f;
     u8 fade = 0u;
 };
 
 struct SceneTrailDot {
-    f32 x = 0.0f;
-    f32 y = 0.0f;
-    f32 vx = 0.0f;
-    f32 vy = 0.0f;
+    f32 x = 0.0f, y = 0.0f, vx = 0.0f, vy = 0.0f;
     u8 color = 0u;
     bool active = false;
 };
 
 struct SceneOrbPortalState {
-    u8 mode = 0u; // 0..8: Start, Grow, Hold, Rise, Sparkle, Launch, Fly, FlyWait, Fade
-    u8 timer = 0u;
-    u8 fade_level = 0x80u;
-    u8 spark_phase = 0u;
-    u8 dissolve_mode = 0u; // 0..4
-    u8 ring_mode = 0u;     // 0..3
-    u8 ring_timer = 0u;
-    u8 reform_mode = 0u; // 0..5
+    u8 mode = 0u, timer = 0u, fade_level = 0x80u, spark_phase = 0u;
+    u8 dissolve_mode = 0u, ring_mode = 0u, ring_timer = 0u, reform_mode = 0u;
     i16 radius = 0;
-    f32 pos_x = 160.0f;
-    f32 pos_y = 128.0f;
-    f32 pos_z = 128.0f;
-    f32 target_x = 192.0f;
-    f32 target_y = 88.0f;
-    f32 target_z = 384.0f;
-    f32 vel_x = 0.0f;
-    f32 vel_y = 0.0f;
-    f32 vel_z = 0.0f;
-    f32 ring_outer_r = 0.0f;
-    f32 ring_inner_r = 0.0f;
-    f32 ring_outer_v = 0.0f;
-    f32 ring_inner_v = 0.0f;
+    f32 pos_x = 160.0f, pos_y = 128.0f, pos_z = 128.0f;
+    f32 target_x = 192.0f, target_y = 88.0f, target_z = 384.0f;
+    f32 vel_x = 0.0f, vel_y = 0.0f, vel_z = 0.0f;
+    f32 ring_outer_r = 0.0f, ring_inner_r = 0.0f, ring_outer_v = 0.0f, ring_inner_v = 0.0f;
     u32 rng_state = 0x15EF1001u;
     std::array<SceneOrbSpark, kSceneOrbSparkCount> sparks{};
     std::array<SceneOrbShard, kSceneOrbShardCount> shards{};
@@ -563,48 +566,28 @@ struct SceneOrbPortalState {
 };
 
 struct SceneGlowScanState {
-    u8 glow_mode = 0u; // 0..3: Start, Grow, Hold, Shrink
-    u8 glow_timer = 0u;
-    i16 glow_radius = 0;
-    u8 glow_color_mask = 7u;
-    u8 ellipse_mode = 0u; // 0..3: Start, Grow, Hold, Shrink
-    u8 ellipse_timer = 0u;
-    i16 ellipse_rx = 0;
-    i16 ellipse_ry = 0;
-    u8 red_grad_mode = 0u; // 0..2: Start, FadeIn, FadeOut
-    u8 red_grad_timer = 0u;
-    f32 center_x = 160.0f;
-    f32 center_y = 120.0f;
+    u8 glow_mode = 0u, glow_timer = 0u, glow_color_mask = 7u;
+    i16 glow_radius = 0, ellipse_rx = 0, ellipse_ry = 0;
+    u8 ellipse_mode = 0u, ellipse_timer = 0u, red_grad_mode = 0u, red_grad_timer = 0u;
+    f32 center_x = 160.0f, center_y = 120.0f;
     u32 frame_count = 0u;
     SceneScanBarPool scan{};
     bool active = false;
 };
 
 struct SceneSparkEmitter {
-    f32 x = 0.0f;
-    f32 y = 0.0f;
-    f32 vy = 0.0f;
+    f32 x = 0.0f, y = 0.0f, vy = 0.0f;
     u8 life = 0u;
     bool active = false;
 };
 
 struct SceneBeamPillarState {
-    u8 sparks_mode = 0u; // 0..2: Start, Run, Clear
-    u8 sparks_timer = 0u;
-    u8 pillar_mode = 0u; // 0..4: Start, Rise, Advance, Advance2, Clear
-    u8 pillar_timer = 0u;
-    f32 pillar_z = 0.0f;
-    u8 beam_mode = 0u; // 0..4: Start, Drop, Open, Close, Shrink
-    u8 beam_timer = 0u;
-    f32 beam_z = 128.0f;
-    i16 beam_radius_a = 128;
-    i16 beam_radius_b = 384;
-    u8 red_fade_mode = 0u; // 0..2: Start, FadeIn, FadeOut
-    u8 red_fade_level = 0u;
-    u8 red_grad_mode = 0u; // 0..2: Start, FadeIn, FadeOut
-    u8 red_grad_timer = 0u;
-    f32 center_x = 160.0f;
-    f32 center_y = 120.0f;
+    u8 sparks_mode = 0u, sparks_timer = 0u, pillar_mode = 0u, pillar_timer = 0u;
+    f32 pillar_z = 0.0f, beam_z = 128.0f;
+    u8 beam_mode = 0u, beam_timer = 0u;
+    i16 beam_radius_a = 128, beam_radius_b = 384;
+    u8 red_fade_mode = 0u, red_fade_level = 0u, red_grad_mode = 0u, red_grad_timer = 0u;
+    f32 center_x = 160.0f, center_y = 120.0f;
     u32 rng_state = 0x15EF3001u;
     std::array<SceneSparkEmitter, kSceneSparkEmitterCount> emitters{};
     SceneScanBarPool scan{};
@@ -682,6 +665,7 @@ struct ScenarioHost {
     u32 active_npc_id = 0u;
     bool interact_pressed = false;
     bool party_setup_failed = false;
+    bool interactive_minigames = false;
     std::vector<u32> party_char_ids{};
     std::vector<ScenarioItemCount> items{};
     PersistentSceneEffects effects{};
@@ -723,6 +707,10 @@ struct ScenarioHost {
     bool SetupPartyOrClear(PartyPreset preset);
     ScenarioHost& StartSceneEffect(SceneEffectKind kind, f32 cx = 160.0f, f32 cy = 120.0f);
     ScenarioHost& StopSceneEffects();
+    ScenarioHost& StartShisu(Area area = Area::ParchShisu) { return Emit(ScenarioAction::StartShisu(area)); }
+    ScenarioHost& RequestChoice(Area area, u32 msg_id, u32 choice_kind = 0u) {
+        return Emit(ScenarioAction::Choice(area, msg_id, choice_kind));
+    }
     ScenarioHost& PaintCell(Area area, Cell cell, u16 palette_id);
     ScenarioHost& EnterStep(u8 step, u8 sub_step = 0u) noexcept;
     template <typename StepEnum>
@@ -740,6 +728,8 @@ struct ScenarioHost {
 };
 
 // Shared declarative scenario runner & effect helpers.
+[[nodiscard]] const ScenarioPackedTriggerTable* FindRetailPackedTriggers(u32 scenario_id) noexcept;
+[[nodiscard]] std::span<const AreaCameraZoneSpec> AreaCameraZones(u32 area_id) noexcept;
 void InitChapter(ScenarioHost& host, Chapter chapter, Bgm bgm, PartyPreset party = PartyPreset::None);
 void InitScenarioTable(ScenarioHost& host, const ScenarioTableSpec& table);
 void DispatchScenarioTable(ScenarioHost& host, const ScenarioTableSpec& table, u8 step);

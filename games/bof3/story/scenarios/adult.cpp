@@ -9,19 +9,13 @@ namespace bof3::story {
 namespace {
 
 struct AdultUiConfig {
-    i32 ot_z_front = 12;
-    u32 layer_ui = 4u;
     f32 screen_w = 320.0f;
     f32 top_bar_h = 24.0f;
-    f32 credits_x = 16.0f;
     f32 glyph_sz = 16.0f;
-    f32 emblem_sz = 64.0f;
     f32 emblem_x = 128.0f;
     f32 emblem_y = 88.0f;
     u8 dim = 0x40u;
     u8 bright = 0xE0u;
-    u64 credits_font_tex = 0x43524544u;
-    u64 ending_emblem_tex = 0x454D424Cu;
     u64 grayscale_owner = 0x53433135u;
     u64 palette_restore_owner = 0x53433136u;
     i32 grayscale_shade = 96;
@@ -434,7 +428,23 @@ void DispatchShisuVoyage(ScenarioHost& host, u8 step) {
     if (step == 11u) step = 2u;
     if (step == 14u) step = 3u;
     if (step == 1u) {
-        host.Flag(StoryFlag::ShisuDishServed).ShowMessage(Area::ParchShisu, 1u).FinishStep();
+        if (host.interactive_minigames) {
+            if (host.state.sub_step == 0u) {
+                host.StartShisu(Area::ParchShisu);
+                host.state.sub_step = 1u;
+                return;
+            }
+            if (host.state.minigame_busy) return;
+            if (host.HasFlag(StoryFlag::ShisuDishServed)) {
+                host.ShowMessage(Area::ParchShisu, 1u);
+            }
+            host.FinishStep();
+            return;
+        }
+        host.StartShisu(Area::ParchShisu)
+            .Flag(StoryFlag::ShisuDishServed)
+            .ShowMessage(Area::ParchShisu, 1u)
+            .FinishStep();
         return;
     }
     if (step == 3u && host.state.sub_step == 0u && host.state.area_id == Id(Area::ParchShisu) &&
@@ -508,6 +518,9 @@ void RunMyriaChoice(ScenarioHost& host) {
         } else if (!host.state.battle_busy) {
             host.Flag(StoryFlag::MyriaFinalDefeated).EnterStep(kMyriaCollapseStep);
         }
+    } else if (host.interactive_minigames && host.state.sub_step == 0u) {
+        host.RequestChoice(Area::MyriaStationRoom, 1u, 1u);
+        host.state.sub_step = 2u;
     } else if (!host.state.message_busy) {
         // Release undecided/invalid choice states cleanly instead of hanging in Myria's room.
         host.FinishStep();
@@ -621,20 +634,11 @@ void RunCreditsFlyover(ScenarioHost& host) {
 
 void RunCreditsRoll(ScenarioHost& host) {
     auto& st = host.state;
-    if (host.prim_emitter != nullptr) {
-        host.prim_emitter->EmitSprt({kAdultUi.credits_x, static_cast<f32>(st.sub_step) * kAdultUi.glyph_sz, 0.0f},
-                                    {kAdultUi.glyph_sz, kAdultUi.glyph_sz}, {0.0f, 0.0f}, {1.0f, 1.0f},
-                                    kAdultUi.credits_font_tex, kAdultUi.ot_z_front, kAdultUi.layer_ui);
-    }
+    // Live credits rendering is handled by EndingCreditsScene; advance chapter state cleanly without dummy sprites.
     if (++st.sub_step >= st.script_vars[0]) host.Flag(StoryFlag::CreditsRollComplete).EnterStep(kCreditsEmblemStep);
 }
 
 void RunCreditsEmblem(ScenarioHost& host) {
-    if (host.prim_emitter != nullptr) {
-        host.prim_emitter->EmitSprt({kAdultUi.emblem_x, kAdultUi.emblem_y, 0.0f},
-                                    {kAdultUi.emblem_sz, kAdultUi.emblem_sz}, {0.0f, 0.0f}, {1.0f, 1.0f},
-                                    kAdultUi.ending_emblem_tex, kAdultUi.ot_z_front, kAdultUi.layer_ui);
-    }
     host.Flag(StoryFlag::ClearSaveComplete);
     for (u32 f = kClearSave.reset_flag_first; f < kClearSave.reset_flag_end; ++f) host.SetFlag(f, false);
     host.PlayBgm(Bgm::ClearSave).WarpTo(kClearSave.spawn).EnterStep(kCreditsFinishStep);

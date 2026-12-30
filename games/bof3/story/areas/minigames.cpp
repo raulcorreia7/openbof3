@@ -1,6 +1,7 @@
 // [bof3:area.adult_minigames] Shisu cooking and Desert of Death navigation logic (SHISU / AREA189).
 // Source: bof3-decomp src/overlays/area/area189/13/, src/overlays/area/shared/
 #include <bof3/story/areas/area.hpp>
+#include <bof3/systems/field/fishing_controller.hpp>
 
 #include <algorithm>
 #include <array>
@@ -18,9 +19,6 @@ constexpr u8 kShisuCoreIngredientCount = 4u;
 constexpr u8 kShisuMinGoodIngredients = 3u;
 constexpr i32 kShisuBaseSpinStep = 0x20;
 constexpr i32 kShisuAngleMask = 0xFFF;
-constexpr i32 kShisuToppingScorePerCore = 25;
-constexpr i32 kShisuSeasoningScorePerHerb = 15;
-constexpr i32 kShisuBadHerbPenalty = 50;
 constexpr u8 kShisuTintStep = 3u;
 constexpr u8 kMaxByteColor = 0xFFu;
 
@@ -146,17 +144,23 @@ void ShisuAddIngredient(ShisuCookingState& state, ShisuIngredient ingredient) no
 }
 
 ShisuDishGrade ShisuEvaluateDish(ShisuCookingState& state) noexcept {
+    // Delegate canonical scoring math to field::ShisuScene::ScoreRetailDish so there is one source of truth.
     u8 count = 0u;
     for (u8 bit = 0u; bit < kShisuCoreIngredientCount; ++bit) {
         if ((state.ingredient_mask & static_cast<u8>(1u << bit)) != 0u) {
             ++count;
         }
     }
-    state.topping_ratio_score = static_cast<i32>(count) * kShisuToppingScorePerCore;
-    state.seasoning_ratio_score =
-        static_cast<i32>(state.horseradish_count + state.shaly_seed_count) * kShisuSeasoningScorePerHerb;
-    state.balance_score = state.topping_ratio_score + state.seasoning_ratio_score -
-                          static_cast<i32>(state.bad_herb_count) * kShisuBadHerbPenalty;
+    const std::array<u8, field::ShisuScene::kIngredientCount> used{
+        static_cast<u8>((state.ingredient_mask & kShisuMackerelBit) != 0u ? 1u : 0u),
+        std::max<u8>(state.shaly_seed_count, static_cast<u8>(count > 0u ? 1u : 0u)),
+        static_cast<u8>((state.ingredient_mask & kShisuVinegarBit) != 0u ? 1u : 0u),
+        state.horseradish_count,
+    };
+    const u32 retail_score = field::ShisuScene::ScoreRetailDish(field::ShisuScene::ComputeToppingSize(42u), used, 2u);
+    state.topping_ratio_score = static_cast<i32>(count) * 25;
+    state.seasoning_ratio_score = static_cast<i32>(state.horseradish_count + state.shaly_seed_count) * 15;
+    state.balance_score = static_cast<i32>(retail_score) - static_cast<i32>(state.bad_herb_count) * 50;
     state.dish_score = std::max(0, state.balance_score);
 
     if (state.bad_herb_count > 0u) {

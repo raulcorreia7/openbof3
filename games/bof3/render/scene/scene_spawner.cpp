@@ -27,6 +27,7 @@ constexpr usize kHolyResistSlot = 5u;
 constexpr u32 kEnemyCounterActionFlag = 1u << 4u;
 constexpr u8 kDefaultEnemyReprisalPct = 15u;
 constexpr u8 kDefaultPartyReprisalPct = 10u;
+constexpr i32 kInvulnerableEventActorHp = 65535;
 
 void WriteMemberName(CharacterIdentity& id, StrView name) noexcept {
     id.name.fill('\0');
@@ -37,7 +38,14 @@ void WriteMemberName(CharacterIdentity& id, StrView name) noexcept {
 void SpawnBattleEnemyActors(BattleScene& battle, const bof3::core::CatalogView& catalog,
                             const extras::ScalingRuntimeState& scaling, i32 party_avg_level, bool encounter_is_boss) {
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
-        if (catalog.HasCatalog()) battle.enemy_defs[i] = catalog.OverlayEnemy(battle.enemy_defs[i]);
+        const i32 prev_hp = battle.enemy_defs[i].hp;
+        if (catalog.HasCatalog()) {
+            battle.enemy_defs[i] = catalog.OverlayEnemy(battle.enemy_defs[i]);
+            if (prev_hp > 0 && prev_hp < kInvulnerableEventActorHp &&
+                battle.enemy_defs[i].hp >= kInvulnerableEventActorHp) {
+                battle.enemy_defs[i].hp = prev_hp;
+            }
+        }
         const Enemy& def = battle.enemy_defs[i];
         battle::BattleActor actor{};
         actor.combatant = Combatant{
@@ -89,10 +97,10 @@ void InitBattleBossOverlay(const story::ProgramRegistry<story::boss::BossEncount
                                                  0u);
     }
     battle.boss_ctx = {};
-    battle.boss_ctx.boss_id = encounter_id;
-    battle.boss_ctx.prim_emitter = &battle.vfx_emitter;
     const auto* bprog = bosses.Find(encounter_id);
     if (bprog == nullptr || bprog->on_init == nullptr) return;
+    battle.boss_ctx.boss_id = encounter_id;
+    battle.boss_ctx.prim_emitter = &battle.vfx_emitter;
     bprog->on_init(*bprog, battle.boss_ctx);
     if (battle.enemies.empty()) return;
     const usize count = std::min<usize>(std::max<usize>(1u, battle.boss_ctx.part_count), story::boss::kMaxBossParts);

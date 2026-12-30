@@ -2,17 +2,30 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/hash.hpp>
 
+#include "builtin_scenes.hpp"
 #include "host_internal.hpp"
 #include "story_audio_subhost.hpp"
 
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <cstring>
 #include <format>
+#include <limits>
+#include <utility>
 
 namespace bof3::scene {
+
+[[nodiscard]] std::vector<Enemy>
+ResolveScenarioEncounterFoes(const FieldMap* current_area, u32 current_area_index, bof3::core::AreaCache& area_cache,
+                             const GameContent* content,
+                             const story::ProgramRegistry<story::boss::BossEncounter>& bosses,
+                             const bof3::core::CatalogView& catalog, u32 encounter_id);
+
 namespace {
+
+constexpr StrView kShisuSceneId = "bof3.shisu";
 
 [[nodiscard]] bool WriteBufferReply(StrView text, char* out_buf, usize capacity, usize* out_size) noexcept {
     if (out_size != nullptr) *out_size = text.size();
@@ -39,6 +52,14 @@ namespace {
     return val;
 }
 
+[[nodiscard]] Opt<f32> ParseF32(StrView tok) noexcept {
+    if (tok.empty()) return {};
+    f32 val = 0.0f;
+    const auto [ptr, ec] = std::from_chars(tok.data(), tok.data() + tok.size(), val);
+    if (ec != std::errc{} || ptr != tok.data() + tok.size() || !std::isfinite(val)) return {};
+    return val;
+}
+
 [[nodiscard]] bool ParseBoolToken(StrView s, bool& out) noexcept {
     if (s == "on" || s == "1" || s == "true") {
         out = true;
@@ -49,6 +70,68 @@ namespace {
         return true;
     }
     return false;
+}
+
+[[nodiscard]] bool IsCellWalkableForWarp(const FieldMap& area, i32 cx, i32 cz) noexcept {
+    if (cx < 0 || cz < 0 || !std::cmp_less(cx, area.width) || !std::cmp_less(cz, area.height)) return false;
+    const usize idx = static_cast<usize>(cz) * area.width + static_cast<usize>(cx);
+    if (idx < area.tiles.size() && area.tiles[idx] != 0u) return false;
+    if (idx < area.cell_flags.size()) {
+        if (HasFlag(area.cell_flags[idx], CellFlags::Blocked) || HasFlag(area.cell_flags[idx], CellFlags::Hazard)) {
+            return false;
+        }
+    }
+    if (idx < area.grid.size() && area.grid[idx] == 0u) return false;
+    return true;
+}
+
+[[nodiscard]] bool HasWalkableNeighborForWarp(const FieldMap& area, i32 cx, i32 cz) noexcept {
+    return IsCellWalkableForWarp(area, cx + 1, cz) || IsCellWalkableForWarp(area, cx - 1, cz) ||
+           IsCellWalkableForWarp(area, cx, cz + 1) || IsCellWalkableForWarp(area, cx, cz - 1);
+}
+
+[[nodiscard]] Opt<Vec3> FindNearestWalkableWarpSpawn(const FieldMap& area, Vec3 current_pos) noexcept {
+    if (area.width == 0u || area.height == 0u) return {};
+    const i32 origin_x = static_cast<i32>(std::floor(current_pos.x));
+    const i32 origin_z = static_cast<i32>(std::floor(current_pos.z));
+    if (IsCellWalkableForWarp(area, origin_x, origin_z) && HasWalkableNeighborForWarp(area, origin_x, origin_z)) {
+        return {};
+    }
+
+    i32 best_open_x = -1;
+    i32 best_open_z = -1;
+    i64 best_open_d2 = std::numeric_limits<i64>::max();
+    i32 best_any_x = -1;
+    i32 best_any_z = -1;
+    i64 best_any_d2 = std::numeric_limits<i64>::max();
+
+    for (u32 z = 0u; z < area.height; ++z) {
+        const i32 iz = static_cast<i32>(z);
+        const i64 dz = static_cast<i64>(iz) - static_cast<i64>(origin_z);
+        for (u32 x = 0u; x < area.width; ++x) {
+            const i32 ix = static_cast<i32>(x);
+            if (!IsCellWalkableForWarp(area, ix, iz)) continue;
+            const i64 dx = static_cast<i64>(ix) - static_cast<i64>(origin_x);
+            const i64 d2 = dx * dx + dz * dz;
+            if (d2 < best_any_d2) {
+                best_any_d2 = d2;
+                best_any_x = ix;
+                best_any_z = iz;
+            }
+            if (d2 < best_open_d2 && HasWalkableNeighborForWarp(area, ix, iz)) {
+                best_open_d2 = d2;
+                best_open_x = ix;
+                best_open_z = iz;
+            }
+        }
+    }
+
+    const i32 pick_x = best_open_x >= 0 ? best_open_x : best_any_x;
+    const i32 pick_z = best_open_z >= 0 ? best_open_z : best_any_z;
+    if (pick_x < 0 || pick_z < 0) return {};
+    const Vec2 xz{static_cast<f32>(pick_x) + 0.5f, static_cast<f32>(pick_z) + 0.5f};
+    const f32 height = SampleTerrainHeight(area.width, area.height, area.corner_heights, xz);
+    return Vec3{xz.x, height, xz.y};
 }
 
 [[nodiscard]] StrView ScaleCurveLabel(sim::scaling::ScaleCurve curve) noexcept {
@@ -194,6 +277,8 @@ Str BuildOracleJson(const party::PartyRoster& roster, const party::Inventory& in
 
 struct CmdContext {
     SceneHost& host;
+    bof3::core::AreaCache* area_cache;
+    const sdk::HostServiceTable* services;
     StrView verb;
     StrView rest;
     char* out_reply;
@@ -204,10 +289,11 @@ struct CmdContext {
 };
 
 bool CmdHelp(const CmdContext& c) {
-    return c.Reply("commands: help status trace save load quick_save quick_load open_menu enter_battle spell_sandbox "
-                   "enter_world_map enter_fishing enter_fairy_village warp precision difficulty dragon_tier "
-                   "party_limit party_swap sort_inventory encounter_rate exp_mult currency_mult auto_battle autosave "
-                   "boss_hp_bar vanilla achievements dev_room exit_dev_room devroom area_script");
+    return c.Reply("commands: help status trace save load quick_save quick_load open_menu open_dialogue enter_battle "
+                   "spell_sandbox enter_shop enter_inn enter_ending enter_shisu enter_world_map enter_fishing "
+                   "enter_fairy_village warp precision difficulty dragon_tier party_limit party_swap sort_inventory "
+                   "encounter_rate exp_mult currency_mult auto_battle autosave boss_hp_bar vanilla achievements "
+                   "dev_room exit_dev_room devroom area_script");
 }
 
 bool CmdTrace(const CmdContext& c) {
@@ -234,8 +320,30 @@ bool CmdWarp(const CmdContext& c) {
     StrView r = c.rest;
     const auto area_opt = ParseU32(NextToken(r));
     if (!area_opt.has_value()) return false;
+    Opt<Vec3> explicit_pos{};
+    const StrView x_tok = NextToken(r);
+    const StrView z_tok = NextToken(r);
+    if (!x_tok.empty() && !z_tok.empty()) {
+        const auto x_opt = ParseF32(x_tok);
+        const auto z_opt = ParseF32(z_tok);
+        if (!x_opt.has_value() || !z_opt.has_value()) return false;
+        explicit_pos = Vec3{*x_opt, 0.0f, *z_opt};
+    }
     const Str slug = std::format("area{:03d}", *area_opt);
-    c.host.EnterField(static_cast<u16>(*area_opt), slug);
+    c.host.EnterField(static_cast<u16>(*area_opt), slug, explicit_pos);
+
+    if (!explicit_pos.has_value()) {
+        if (auto* field = std::get_if<FieldScene>(&c.host.ActiveScene()); field != nullptr) {
+            const FieldMap* area = c.host.CurrentArea();
+            if (area != nullptr && !area->geometry.empty() && area->width > 0u && area->height > 0u) {
+                const Vec3 pos = field->controller.Leader().position;
+                if (const auto safe = FindNearestWalkableWarpSpawn(*area, pos); safe.has_value()) {
+                    field->controller.TeleportLeader(*area, *safe);
+                    field->controller.Camera().SnapCut(*safe);
+                }
+            }
+        }
+    }
     return c.Reply("ok: warped to " + slug);
 }
 
@@ -349,23 +457,25 @@ bool CmdEnterBattle(const CmdContext& c) {
     const u16 enc = static_cast<u16>(ParseU32(NextToken(r)).value_or(1u));
     std::vector<Enemy> foes{};
     const FieldMap* area = c.host.CurrentArea();
-    if (area != nullptr && !area->units.empty()) {
-        foes.push_back(area->units.front());
+    if (enc == 0u) {
+        if (area != nullptr && !area->formations.empty()) {
+            for (const u32 idx : area->formations.front()) {
+                if (idx < area->units.size()) foes.push_back(area->units[idx]);
+            }
+        }
+        if (foes.empty() && area != nullptr && !area->units.empty()) foes.push_back(area->units.front());
+        if (foes.empty() && c.area_cache != nullptr) {
+            foes = ResolveScenarioEncounterFoes(area, c.host.CurrentAreaIndex(), *c.area_cache, c.host.Content(),
+                                                c.host.Bosses(), c.host.Catalog(), 1u);
+        }
+        c.host.EnterBattle(0u, foes, false);
     } else {
-        constexpr i32 kFallbackFoeHp = 85;
-        constexpr i32 kFallbackFoePwr = 14;
-        constexpr i32 kFallbackFoeDef = 6;
-        constexpr i32 kFallbackFoeAgl = 11;
-        Enemy e{};
-        e.id = 1u;
-        e.name = "Gary";
-        e.hp = kFallbackFoeHp;
-        e.pwr = kFallbackFoePwr;
-        e.def = kFallbackFoeDef;
-        e.agl = kFallbackFoeAgl;
-        foes.push_back(std::move(e));
+        if (c.area_cache != nullptr) {
+            foes = ResolveScenarioEncounterFoes(area, c.host.CurrentAreaIndex(), *c.area_cache, c.host.Content(),
+                                                c.host.Bosses(), c.host.Catalog(), enc);
+        }
+        c.host.EnterBattle(enc, foes, true);
     }
-    c.host.EnterBattle(enc, foes, enc == 1u);
     return c.Reply("ok: Battle");
 }
 
@@ -377,25 +487,14 @@ bool CmdSpellSandbox(const CmdContext& c) {
     }
     constexpr u16 kDefaultSandboxEncounterId = 36u;
     constexpr i32 kSandboxFoeHp = 9999;
-    constexpr i32 kSandboxFoePwr = 18;
-    constexpr i32 kSandboxFoeDef = 10;
-    constexpr i32 kSandboxFoeAgl = 10;
     const u16 enc = static_cast<u16>(ParseU32(NextToken(r)).value_or(kDefaultSandboxEncounterId));
     std::vector<Enemy> foes{};
-    const FieldMap* area = c.host.CurrentArea();
-    if (area != nullptr && !area->units.empty()) {
-        Enemy foe = area->units.front();
+    if (c.area_cache != nullptr) {
+        foes = ResolveScenarioEncounterFoes(c.host.CurrentArea(), c.host.CurrentAreaIndex(), *c.area_cache,
+                                            c.host.Content(), c.host.Bosses(), c.host.Catalog(), enc);
+    }
+    for (Enemy& foe : foes) {
         foe.hp = std::max(foe.hp, kSandboxFoeHp);
-        foes.push_back(std::move(foe));
-    } else {
-        Enemy foe{};
-        foe.id = enc;
-        foe.name = enc == kDefaultSandboxEncounterId ? "Angler" : "Target";
-        foe.hp = kSandboxFoeHp;
-        foe.pwr = kSandboxFoePwr;
-        foe.def = kSandboxFoeDef;
-        foe.agl = kSandboxFoeAgl;
-        foes.push_back(std::move(foe));
     }
     c.host.EnterBattle(enc, foes, true);
     if (auto* battle = std::get_if<BattleScene>(&c.host.ActiveScene());
@@ -426,6 +525,67 @@ bool CmdSpellSandbox(const CmdContext& c) {
         battle->banner = std::format("Spell Sandbox #{:03d}", *spell_opt);
     }
     return c.Reply(std::format("ok: spell_sandbox spell={} encounter={}", *spell_opt, enc));
+}
+
+bool CmdEnterShop(const CmdContext& c) {
+    StrView r = c.rest;
+    u32 store_idx = 0u;
+    menu::ShopConfig cfg{};
+    const StrView tok1 = NextToken(r);
+    const StrView tok2 = NextToken(r);
+    const auto apply_mode = [&](StrView tok) noexcept {
+        if (tok == "barter" || tok == "manillo") {
+            cfg.manillo_barter = true;
+            cfg.manillo_spot_index = store_idx;
+        } else if (tok == "inoculation" || tok == "clinic") {
+            cfg.inoculation_clinic = true;
+        } else if (tok == "antique") {
+            cfg.antique_buyer = true;
+        }
+    };
+    if (!tok1.empty()) {
+        if (const auto parsed = ParseU32(tok1); parsed.has_value()) {
+            store_idx = *parsed;
+        } else {
+            apply_mode(tok1);
+        }
+    }
+    if (!tok2.empty()) apply_mode(tok2);
+    if (cfg.manillo_barter) cfg.manillo_spot_index = store_idx;
+
+    static const GameContent kEmptyShopContent{};
+    const GameContent& content = c.host.Content() != nullptr ? *c.host.Content() : kEmptyShopContent;
+    c.host.EnterShop(store_idx, content, cfg);
+    return c.Reply(std::format("ok: Shop store={}", store_idx));
+}
+
+bool CmdEnterInn(const CmdContext& c) {
+    StrView r = c.rest;
+    const u32 cost = ParseU32(NextToken(r)).value_or(menu::kDefaultInnBaseCost);
+    c.host.EnterInn(menu::InnOffer{.base_cost = cost, .offer_save = true});
+    return c.Reply(std::format("ok: Inn cost={}", cost));
+}
+
+bool CmdEnterEnding(const CmdContext& c) {
+    EnterEndingCredits(c.host, c.services);
+    return c.Reply("ok: EndingCredits");
+}
+
+bool CmdEnterShisu(const CmdContext& c) {
+    // Seed Shisu cooking ingredients when absent so live soak and replay routes can cook immediately.
+    constexpr std::array<u16, 4u> kShisuItems{
+        story::kStoryItem.mackerel,
+        story::kStoryItem.shaly_seed,
+        story::kStoryItem.vinegar,
+        story::kStoryItem.horseradish,
+    };
+    for (const u16 item_id : kShisuItems) {
+        const ::core::StrID key(std::format("item.{}.{}", story::kStoryItem.cat_item, item_id));
+        if (party::StackCount(c.host.Inventory(), key) <= 0) {
+            (void)party::AddStack(c.host.Inventory(), key, 1);
+        }
+    }
+    return c.Reply(c.host.PushScene(kShisuSceneId) ? "ok: Shisu" : "err: shisu scene unavailable");
 }
 
 bool CmdDifficulty(const CmdContext& c) {
@@ -522,7 +682,7 @@ struct DevCommandEntry {
     bool (*fn)(const CmdContext&);
 };
 
-constexpr std::array<DevCommandEntry, 34> kDevCommands{{
+constexpr std::array<DevCommandEntry, 38> kDevCommands{{
     {"help", &CmdHelp},
     {"trace", &CmdTrace},
     {"status", &CmdStatus},
@@ -571,6 +731,10 @@ constexpr std::array<DevCommandEntry, 34> kDevCommands{{
     {"open_dialogue", &CmdOpenDialogue},
     {"enter_battle", &CmdEnterBattle},
     {"spell_sandbox", &CmdSpellSandbox},
+    {"enter_shop", &CmdEnterShop},
+    {"enter_inn", &CmdEnterInn},
+    {"enter_ending", &CmdEnterEnding},
+    {"enter_shisu", &CmdEnterShisu},
 }};
 
 } // namespace
@@ -637,7 +801,7 @@ bool SceneHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
     const StrView verb = NextToken(rest);
     if (verb.empty()) return false;
 
-    const CmdContext ctx{*this, verb, rest, out_reply, capacity, out_size};
+    const CmdContext ctx{*this, &m_area_cache, m_services, verb, rest, out_reply, capacity, out_size};
     for (const auto& cmd : kDevCommands) {
         if (cmd.verb == verb) return cmd.fn(ctx);
     }

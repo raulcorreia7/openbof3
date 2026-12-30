@@ -284,7 +284,7 @@ public:
     static constexpr u32 kPassScoreThreshold = 51u;
     static constexpr std::array<u32, kIngredientCount> kRetailIngredientIds{{77u, 35u, 36u, 86u}};
 
-    void Begin(const party::Inventory& inventory, u32 mackerel_best_cm = 40u) noexcept;
+    void Begin(const party::Inventory& inventory, u32 mackerel_best_cm = 40u, bool vanilla_caps = false) noexcept;
     void Close() noexcept { m_active = false; }
 
     [[nodiscard]] bool IsActive() const noexcept { return m_active; }
@@ -293,7 +293,7 @@ public:
     [[nodiscard]] u8 IngredientCursor() const noexcept { return m_ingredient_cursor; }
     [[nodiscard]] u8 MixRounds() const noexcept { return m_rounds; }
     [[nodiscard]] u32 ToppingSize() const noexcept { return m_topping_size; }
-    [[nodiscard]] const std::array<u8, kIngredientCount>& HeldCounts() const noexcept { return m_held; }
+    [[nodiscard]] const std::array<u32, kIngredientCount>& HeldCounts() const noexcept { return m_held; }
     [[nodiscard]] const std::array<u8, kIngredientCount>& UsedCounts() const noexcept { return m_used; }
     [[nodiscard]] const ShisuResult& Result() const noexcept { return m_result; }
     [[nodiscard]] const ::core::Str& StatusText() const noexcept { return m_status; }
@@ -314,7 +314,7 @@ private:
     u8 m_rounds = 0u;
     u32 m_topping_size = 11u;
     u8 m_spin_frame = 0u;
-    std::array<u8, kIngredientCount> m_held{};
+    std::array<u32, kIngredientCount> m_held{};
     std::array<u8, kIngredientCount> m_used{};
     ShisuResult m_result{};
     ::core::Str m_status{};

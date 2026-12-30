@@ -145,6 +145,8 @@ void AdultOnEnter(AreaScriptContext& ctx) {
             ctx.desert_nav.cell_y = ctx.player_cell_y;
             ctx.desert_nav.pos_y_fixed = ctx.player_cell_y << kDesertFixedCellShift;
         }
+        ctx.player_cell_x = ctx.desert_nav.cell_x;
+        ctx.player_cell_y = ctx.desert_nav.cell_y;
         ctx.desert_nav.camera_yaw = ctx.camera_yaw;
         ctx.desert_nav.initialized = true;
     }
@@ -196,10 +198,14 @@ void AdultOnTick(AreaScriptContext& ctx) {
             ctx.desert_nav.cell_y = ctx.player_cell_y != 0 ? ctx.player_cell_y : static_cast<i32>(kDesert.start.y);
             ctx.desert_nav.pos_x_fixed = ctx.desert_nav.cell_x << kDesertFixedCellShift;
             ctx.desert_nav.pos_y_fixed = ctx.desert_nav.cell_y << kDesertFixedCellShift;
+            ctx.player_cell_x = ctx.desert_nav.cell_x;
+            ctx.player_cell_y = ctx.desert_nav.cell_y;
             ctx.desert_nav.initialized = true;
         }
+        const i32 dx = ctx.player_cell_x - ctx.desert_nav.cell_x;
+        const i32 dy = ctx.player_cell_y - ctx.desert_nav.cell_y;
         ctx.desert_nav.camera_yaw = ctx.camera_yaw;
-        StepDesertNavigation(ctx.desert_nav, 0, 0, 1u, nullptr);
+        StepDesertNavigation(ctx.desert_nav, dx, dy, 1u, ctx.prim_emitter);
         ctx.player_cell_x = ctx.desert_nav.cell_x;
         ctx.player_cell_y = ctx.desert_nav.cell_y;
         const u8 sky_phase = static_cast<u8>(ClassifyDesertSky(ctx.desert_nav.clock));

@@ -96,7 +96,7 @@ void RunDaunaMineIntro(ScenarioHost& host) {
 void RunDaunaWhelpAwaken(ScenarioHost& host) {
     auto& st = host.state;
     if (st.sub_step == 0u) {
-        host.Flag(StoryFlag::WhelpAwakened).PlayBgm(kDaunaWhelpBgm);
+        host.Flag(StoryFlag::WhelpAwakened).PlaySfx(kDaunaWorkerSfx).ShakeCamera(2u).PlayBgm(kDaunaWhelpBgm);
         if (host.prim_emitter != nullptr) {
             host.prim_emitter->CellSetPalette(static_cast<u16>(kWhelpCrystalCell.x + 1u), kWhelpCrystalCell.y,
                                               kFloorCharPaletteId);
@@ -220,7 +220,7 @@ constexpr std::array<ScenarioTrigger, 4> kDaunaMineTriggers{{
      .result = 3},
 }};
 
-constexpr std::array<ScenarioTriggerRect, 1u> kDaunaMineRects{{
+constexpr std::array<ScenarioTriggerRect, 4u> kDaunaMineRects{{
     {.area = kStoryArea.dauna_mine_adult,
      .x_min = 46u,
      .y_min = 28u,
@@ -229,6 +229,31 @@ constexpr std::array<ScenarioTriggerRect, 1u> kDaunaMineRects{{
      .unless_flag = kStoryFlagExt.dauna_operator_defeated,
      .step = Id(DaunaStep::WhelpCaptureOperator),
      .result = 4},
+    {.area = Area::DaunaMineWhelp,
+     .x_min = 97u,
+     .y_min = 19u,
+     .x_max = 101u,
+     .y_max = 22u,
+     .unless_flag = StoryFlag::GaryMoguDefeated,
+     .step = Id(DaunaStep::WhelpAwaken),
+     .result = 1},
+    {.area = Area::DaunaMineWhelp,
+     .x_min = 18u,
+     .y_min = 10u,
+     .x_max = 22u,
+     .y_max = 30u,
+     .required_flag = StoryFlag::GaryMoguDefeated,
+     .unless_flag = StoryFlag::MineEscaped,
+     .step = Id(DaunaStep::WorkerEscape),
+     .result = 2},
+    {.area = Area::DaunaMineWorker,
+     .x_min = 42u,
+     .y_min = 55u,
+     .x_max = 54u,
+     .y_max = 72u,
+     .unless_flag = StoryFlag::MineEscaped,
+     .step = Id(DaunaStep::WorkerEscape),
+     .result = 2},
 }};
 
 i32 ProbeDaunaMine(ScenarioHost& host, u16 x, u16 y) {
@@ -244,6 +269,7 @@ enum class CedarStep : u8 {
     McNeilRooftop = 4u,
     BunyanPlate = 5u,
     MountGlausNue = 6u,
+    AdvanceToManor = 7u,
 };
 
 enum class CabinRestPhase : u8 {
@@ -351,6 +377,7 @@ void RunMcNeilRooftop(ScenarioHost& host) {
     } else if (!st.battle_busy) {
         host.Flag(StoryFlag::McNeilRoofEscaped)
             .WarpTo(Area::McNeilVillage, kCedarWoods.mcneil_escape_spawn)
+            .AdvanceTo(Chapter::McNeilManor)
             .FinishStep();
     }
 }
@@ -384,7 +411,11 @@ void RunMountGlausNue(ScenarioHost& host) {
                              kStoryFlagExt.cedar_nue_mount_glaus_defeated);
 }
 
-constexpr std::array<ScenarioStepFn, 7u> kCedarStepHandlers{{
+void RunAdvanceToManor(ScenarioHost& host) {
+    host.AdvanceTo(Chapter::McNeilManor).FinishStep();
+}
+
+constexpr std::array<ScenarioStepFn, 8u> kCedarStepHandlers{{
     nullptr,
     RunCabinRest,
     RunCedarAmbush,
@@ -392,6 +423,7 @@ constexpr std::array<ScenarioStepFn, 7u> kCedarStepHandlers{{
     RunMcNeilRooftop,
     RunBunyanPlate,
     RunMountGlausNue,
+    RunAdvanceToManor,
 }};
 
 void DispatchCedarWoods(ScenarioHost& host, u8 step) {
@@ -427,7 +459,7 @@ constexpr std::array<ScenarioTrigger, 4> kCedarWoodsTriggers{{
 
 // Retail rects: Bunyan plate g_SceneWoodsCellTriggers (area 8, 50..51, 22, facing 7),
 // rooftop confrontation (x 27..28, y < 36), and Mount Glaus Nue encounter.
-constexpr std::array<ScenarioTriggerRect, 3u> kCedarWoodsRects{{
+constexpr std::array<ScenarioTriggerRect, 4u> kCedarWoodsRects{{
     {.area = Area::CedarWoodsBunyan,
      .x_min = 50u,
      .y_min = 22u,
@@ -454,6 +486,15 @@ constexpr std::array<ScenarioTriggerRect, 3u> kCedarWoodsRects{{
      .unless_flag = kStoryFlagExt.cedar_nue_mount_glaus_defeated,
      .step = Id(CedarStep::MountGlausNue),
      .result = 5},
+    {.area = Area::McNeilManorArea,
+     .x_min = 0u,
+     .y_min = 0u,
+     .x_max = 64u,
+     .y_max = 96u,
+     .required_flag = StoryFlag::NueDefeated,
+     .unless_flag = StoryFlag::ManorApproach,
+     .step = Id(CedarStep::AdvanceToManor),
+     .result = 6},
 }};
 
 i32 ProbeCedarWoods(ScenarioHost& host, u16 x, u16 y) {
