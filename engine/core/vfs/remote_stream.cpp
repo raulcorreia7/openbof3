@@ -1,9 +1,11 @@
 #include <engine/core/json/json.hpp>
+#include <engine/core/memory/string_map.hpp>
 #include <engine/core/vfs/path.hpp>
 #include <engine/core/vfs/remote_stream.hpp>
 
 #include <algorithm>
 #include <limits>
+#include <mutex>
 #include <utility>
 
 namespace io {
@@ -65,38 +67,115 @@ Str EncodePath(StrView path) {
     return encoded;
 }
 
+constexpr usize kRemoteDiscMaxCachedChunks = 512u;
+constexpr usize kRemoteDiscMaxReadaheadChunks = 1u;
+
+struct SharedRemoteDiscRegistry {
+    std::mutex mutex{};
+    core::StringMap<std::weak_ptr<RemoteRangeDiscSource>> by_url{};
+};
+
+SharedRemoteDiscRegistry& GlobalRemoteDiscRegistry() {
+    static SharedRemoteDiscRegistry reg{};
+    return reg;
+}
+
+Str NormalizeBaseUrl(Str base) {
+    while (base.ends_with('/')) base.pop_back();
+    return base;
+}
+
+void PruneExpiredEntriesLocked(core::StringMap<std::weak_ptr<RemoteRangeDiscSource>>& by_url) {
+    for (auto it = by_url.begin(); it != by_url.end();) {
+        if (it->second.expired()) {
+            it = by_url.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 Opt<u64> ReadSize(const json::Value& entry, StrView field) {
     const auto* value = entry.find(field);
     return value ? value->AsU64() : std::nullopt;
 }
 
+Opt<StrView> ReadNonEmptyString(const json::Value& entry, StrView field) {
+    const auto* value = entry.find(field);
+    if (!value) return std::nullopt;
+    const auto str = value->AsString();
+    return (str && !str->empty()) ? str : std::nullopt;
+}
+
+Opt<StrView> ResolveDiscDigest(const json::Value& info) {
+    if (const auto* digest = info.find("sha256")) {
+        const auto sha256 = digest->AsString();
+        if (!sha256 || sha256->size() != core::kSha256HexLength || !std::ranges::all_of(*sha256, core::IsAsciiHex)) {
+            return std::nullopt;
+        }
+        return sha256;
+    }
+    if (const auto etag = ReadNonEmptyString(info, "etag")) return etag;
+    return ReadNonEmptyString(info, "serial");
+}
+
 } // namespace
 
 RemoteRangeDiscSource::RemoteRangeDiscSource(u64 size, u32 sector_size, core::StrView sha256, RangeFetchFn fetch)
-    : m_source(size, std::move(fetch)), m_sector_size(sector_size), m_sha256(sha256) {}
+    : m_source(size, std::move(fetch), ChunkedRangeSource::kDefaultChunkSize, kRemoteDiscMaxCachedChunks,
+               kRemoteDiscMaxReadaheadChunks),
+      m_sector_size(sector_size), m_sha256(sha256) {}
 
 core::Expected<std::shared_ptr<RemoteRangeDiscSource>, VfsError>
 RemoteRangeDiscSource::Connect(core::Str base_url, HttpRangeTransport transport) {
-    auto info = FetchMetadata(base_url, "/api/v1/disc/info", transport);
+    Str normalized = NormalizeBaseUrl(std::move(base_url));
+    if (normalized.empty() || !transport || normalized.find_first_of("?#") != Str::npos) {
+        return std::unexpected(VfsError::InvalidPath);
+    }
+
+    auto& registry = GlobalRemoteDiscRegistry();
+    {
+        std::scoped_lock lock{registry.mutex};
+        PruneExpiredEntriesLocked(registry.by_url);
+        if (const auto it = registry.by_url.find(normalized); it != registry.by_url.end()) {
+            if (auto existing = it->second.lock()) return existing;
+        }
+    }
+
+    Str query_base = normalized;
+    auto info = FetchMetadata(query_base, "/api/v1/disc/info", transport);
     if (!info) return std::unexpected(info.error());
-    const auto size = ReadSize(*info, "size");
+    auto size = ReadSize(*info, "size");
+    if (!size) size = ReadSize(*info, "total_bytes");
     const auto sector_size = ReadSize(*info, "sector_size");
-    const auto* digest = info->find("sha256");
-    const auto sha256 = digest ? digest->AsString() : std::nullopt;
-    if (!size || !*size || !sector_size || !*sector_size || *sector_size > std::numeric_limits<u32>::max() || !sha256 ||
-        sha256->size() != core::kSha256HexLength || !std::ranges::all_of(*sha256, core::IsAsciiHex)) {
+    const auto digest = ResolveDiscDigest(*info);
+    if (!size || !*size || !sector_size || !*sector_size || *sector_size > std::numeric_limits<u32>::max() || !digest) {
         return std::unexpected(VfsError::Corrupt);
     }
-    auto fetch = FetchRanges(base_url + "/api/v1/disc/range", *size, std::move(transport));
-    return std::shared_ptr<RemoteRangeDiscSource>(
-        new RemoteRangeDiscSource(*size, static_cast<u32>(*sector_size), *sha256, std::move(fetch)));
+    auto fetch = FetchRanges(normalized + "/api/v1/disc/range", *size, std::move(transport));
+    auto created = std::shared_ptr<RemoteRangeDiscSource>(
+        new RemoteRangeDiscSource(*size, static_cast<u32>(*sector_size), *digest, std::move(fetch)));
+
+    std::scoped_lock lock{registry.mutex};
+    if (const auto it = registry.by_url.find(normalized); it != registry.by_url.end()) {
+        if (auto existing = it->second.lock()) return existing;
+    }
+    registry.by_url.insert_or_assign(std::move(normalized), created);
+    return created;
 }
 
 core::Expected<std::shared_ptr<RemoteVfsMount>, VfsError> RemoteVfsMount::Connect(core::Str base_url,
                                                                                   HttpRangeTransport transport) {
     auto index = FetchMetadata(base_url, "/api/v1/vfs/index", transport);
     if (!index) return std::unexpected(index.error());
-    const auto* entries = index->IsArray() ? &*index : index->find("entries");
+    const json::Value* entries = nullptr;
+    if (index->IsArray()) {
+        entries = &*index;
+    } else if (const auto* by_entries = index->find("entries")) {
+        entries = by_entries;
+    } else if (const auto* by_files = index->find("files")) {
+        entries = by_files;
+    }
     if (!entries || !entries->IsArray()) return std::unexpected(VfsError::Corrupt);
 
     auto mount = std::shared_ptr<RemoteVfsMount>(new RemoteVfsMount);
@@ -108,8 +187,8 @@ core::Expected<std::shared_ptr<RemoteVfsMount>, VfsError> RemoteVfsMount::Connec
         const auto* path = entry.find("path");
         const auto* dir = entry.find("directory");
         const auto size = ReadSize(entry, "size");
-        if (!path || !path->IsString() || !dir || !dir->IsBool() || !size) return std::unexpected(VfsError::Corrupt);
-        const bool directory = *dir->AsBool();
+        if (!path || !path->IsString() || (dir && !dir->IsBool()) || !size) return std::unexpected(VfsError::Corrupt);
+        const bool directory = dir ? *dir->AsBool() : false;
         auto key = RemotePath(*path->AsString(), directory);
         if (!key || key->empty()) return std::unexpected(VfsError::InvalidPath);
         names.emplace_back(std::move(*key), EntryInfo{directory ? 0u : *size, directory});

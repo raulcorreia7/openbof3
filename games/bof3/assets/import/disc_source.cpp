@@ -51,28 +51,9 @@ struct DiscSource::State {
 
 namespace {
 
-struct SharedRemoteDiscCache {
-    std::mutex mutex;
-    ankerl::unordered_dense::map<Str, std::weak_ptr<io::RemoteRangeDiscSource>> by_url;
-};
-
-SharedRemoteDiscCache& GlobalRemoteDiscCache() {
-    static SharedRemoteDiscCache cache{};
-    return cache;
-}
-
 Expected<std::shared_ptr<io::RemoteRangeDiscSource>, Str> AcquireSharedRemoteDisc(StrView url) {
-    auto& cache = GlobalRemoteDiscCache();
-    {
-        std::scoped_lock lock{cache.mutex};
-        if (const auto it = cache.by_url.find(Str{url}); it != cache.by_url.end()) {
-            if (auto existing = it->second.lock()) return existing;
-        }
-    }
     auto remote = io::RemoteRangeDiscSource::Connect(Str{url}, platform::HttpGet);
     if (!remote) return std::unexpected(Str{"cannot open remote disc: "} + Str{io::VfsErrorName(remote.error())});
-    std::scoped_lock lock{cache.mutex};
-    cache.by_url.insert_or_assign(Str{url}, *remote);
     return *remote;
 }
 

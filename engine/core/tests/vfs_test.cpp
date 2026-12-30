@@ -1185,6 +1185,119 @@ TEST_CASE("RemoteVfsMount rejects malformed and ambiguous indexes before publish
           std::unexpected(VfsError::Ambiguous));
 }
 
+TEST_CASE("RemoteRangeDiscSource and RemoteVfsMount accept total_bytes/etag disc info and files VFS index") {
+    constexpr usize kChunk = 256u * kBytesPerKiB;
+    constexpr u64 kDiscBytes = u64{kChunk} * 128u; // 128 chunks (> old 64-chunk cap, fits inside 512-chunk cache)
+    usize range_requests = 0u;
+
+    auto disc = RemoteRangeDiscSource::Connect(
+        "http://origin", [&](StrView url, Opt<HttpByteRange> range) -> Expected<HttpRangeResponse, ReadError> {
+            if (!range) {
+                CHECK(url == "http://origin/api/v1/disc/info");
+                return HttpRangeResponse{
+                    200u,
+                    ToBytes(
+                        R"({"total_bytes":33554432,"sector_size":2352,"etag":"disc-etag-01","serial":"DISC-00001"})"),
+                };
+            }
+            ++range_requests;
+            const usize len = static_cast<usize>(range->last - range->first + 1u);
+            return HttpRangeResponse{206u, std::vector<byte>(len, byte{0x5Au})};
+        });
+    REQUIRE(disc);
+    CHECK((*disc)->size() == kDiscBytes);
+    CHECK((*disc)->SectorSize() == 2352u);
+    CHECK((*disc)->SHA256() == "disc-etag-01");
+
+    // Touch 96 distinct non-sequential chunks twice: all 96 stay resident in the 512-chunk LRU with zero re-fetches.
+    std::array<byte, 16u> scratch{};
+    for (u64 i = 0u; i < 96u; ++i) {
+        const u64 offset = ((i * 7u) % 96u) * kChunk;
+        REQUIRE((*disc)->ReadAt(offset, scratch) == scratch.size());
+    }
+    const usize fetches_after_first_pass = range_requests;
+    CHECK(fetches_after_first_pass == 96u);
+    for (u64 i = 0u; i < 96u; ++i) {
+        const u64 offset = ((i * 7u) % 96u) * kChunk;
+        REQUIRE((*disc)->ReadAt(offset, scratch) == scratch.size());
+    }
+    CHECK(range_requests == fetches_after_first_pass);
+    CHECK((*disc)->Stats().chunk_hits == 96u);
+
+    // Explicit malformed sha256 must still be rejected even when etag/serial are present.
+    auto bad_sha = RemoteRangeDiscSource::Connect("http://origin-bad-sha", [](StrView, Opt<HttpByteRange>) {
+        return HttpRangeResponse{
+            200u, ToBytes(R"({"total_bytes":4096,"sector_size":2048,"sha256":"not-hex","etag":"valid-etag"})")};
+    });
+    CHECK(bad_sha == std::unexpected(VfsError::Corrupt));
+
+    // Serial fallback works when neither sha256 nor etag is supplied.
+    auto serial_only = RemoteRangeDiscSource::Connect("http://origin-serial", [](StrView, Opt<HttpByteRange>) {
+        return HttpRangeResponse{200u, ToBytes(R"({"total_bytes":4096,"sector_size":2352,"serial":"DISC-00001"})")};
+    });
+    REQUIRE(serial_only);
+    CHECK((*serial_only)->SHA256() == "DISC-00001");
+
+    // Two Connect calls to the same normalized URL share one LRU cache (0 duplicate range fetches)
+    // and cleanly expire when the last shared_ptr handle releases.
+    usize shared_info_calls = 0u;
+    usize shared_range_calls = 0u;
+    auto shared_transport = [&](StrView, Opt<HttpByteRange> range) -> Expected<HttpRangeResponse, ReadError> {
+        if (!range) {
+            ++shared_info_calls;
+            return HttpRangeResponse{200u,
+                                     ToBytes(R"({"total_bytes":524288,"sector_size":2352,"etag":"shared-etag"})")};
+        }
+        ++shared_range_calls;
+        const usize len = static_cast<usize>(range->last - range->first + 1u);
+        return HttpRangeResponse{206u, std::vector<byte>(len, byte{0x3Cu})};
+    };
+    {
+        auto first = RemoteRangeDiscSource::Connect("http://origin-shared/", shared_transport);
+        REQUIRE(first);
+        auto second = RemoteRangeDiscSource::Connect("http://origin-shared", shared_transport);
+        REQUIRE(second);
+        CHECK(first->get() == second->get());
+        CHECK(shared_info_calls == 1u);
+
+        std::array<byte, 32u> buf_a{};
+        std::array<byte, 32u> buf_b{};
+        REQUIRE((*first)->ReadAt(0u, buf_a) == buf_a.size());
+        CHECK(shared_range_calls == 1u);
+        REQUIRE((*second)->ReadAt(64u, buf_b) == buf_b.size());
+        CHECK(shared_range_calls == 1u);
+        CHECK((*second)->Stats().chunk_hits == 1u);
+    }
+    // After both handles release, weak_ptr expires and a subsequent Connect fetches fresh metadata.
+    auto reopened = RemoteRangeDiscSource::Connect("http://origin-shared", shared_transport);
+    REQUIRE(reopened);
+    CHECK(shared_info_calls == 2u);
+
+    // RemoteVfsMount accepts {"files":[]} and {"files":[{path,size}]} indexes.
+    auto empty_mount = RemoteVfsMount::Connect("http://origin", [](StrView, Opt<HttpByteRange> range) {
+        CHECK_FALSE(range);
+        return HttpRangeResponse{200u, ToBytes(R"({"files":[]})")};
+    });
+    REQUIRE(empty_mount);
+    CHECK(Lists((*empty_mount)->List(""), {}));
+
+    auto files_mount = RemoteVfsMount::Connect(
+        "http://origin", [](StrView url, Opt<HttpByteRange> range) -> Expected<HttpRangeResponse, ReadError> {
+            if (!range) {
+                CHECK(url == "http://origin/api/v1/vfs/index");
+                return HttpRangeResponse{200u, ToBytes(R"({"files":[{"path":"packs/base.toml","size":4}]})")};
+            }
+            return HttpRangeResponse{200u, ToBytes("ok!\n")};
+        });
+    REQUIRE(files_mount);
+    CHECK(Lists((*files_mount)->List("packs"), {{"base.toml", false}}));
+    auto opened = (*files_mount)->Open("packs/base.toml");
+    REQUIRE(opened);
+    std::array<byte, 4u> file_buf{};
+    REQUIRE((*opened)->ReadAt(0u, file_buf) == 4u);
+    CHECK(std::ranges::equal(file_buf, ToBytes("ok!\n")));
+}
+
 TEST_CASE("ChunkedRangeSource enforces O(1) LRU eviction, strict random on-demand reads, and bounded sequential "
           "read-ahead") {
     constexpr u64 kDiscSize = u64{650u} * 1024u * 1024u;

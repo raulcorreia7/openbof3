@@ -801,6 +801,42 @@ TEST_CASE("platform::MakeIsoMount and MakeSourceMount support 2048/2336/2352, CU
     REQUIRE(cue_m);
     CHECK(ReadAll(**cue_m, "data/config.txt") == "alpha-beta");
 
+    // Verify MakeIsoMount on Mode 2/2352 never eagerly reads untouched file data sectors at mount time.
+    {
+        struct CountingByteSource final : io::ByteSource {
+            std::vector<byte> data;
+            mutable std::vector<std::pair<u64, u64>> read_spans;
+
+            explicit CountingByteSource(std::vector<byte> bytes) : data(std::move(bytes)) {}
+            u64 size() const noexcept override { return data.size(); }
+            Expected<usize, io::ReadError> ReadAt(u64 offset, MutByteSpan out) const override {
+                if (offset > data.size()) return std::unexpected(io::ReadError::OutOfRange);
+                const usize take = std::min<usize>(out.size(), data.size() - static_cast<usize>(offset));
+                if (take > 0u) {
+                    read_spans.emplace_back(offset, offset + take);
+                    std::memcpy(out.data(), data.data() + offset, take);
+                }
+                return take;
+            }
+        };
+
+        auto raw_img = BuildSyntheticImage(entries, SectorFormat::Mode22352);
+        auto backing = std::make_shared<CountingByteSource>(std::move(raw_img));
+        std::vector<platform::IsoFileRecord> recs;
+        auto lazy_m = platform::MakeIsoMount(backing, &recs);
+        REQUIRE(lazy_m);
+        REQUIRE(!recs.empty());
+        for (const auto& rec : recs) {
+            const u64 file_sectors = std::max<u64>(1u, (u64{rec.size} + kIsoSectorBytes - 1u) / kIsoSectorBytes);
+            const u64 file_begin = u64{rec.lba} * kRawSectorBytes;
+            const u64 file_end = (u64{rec.lba} + file_sectors) * kRawSectorBytes;
+            for (const auto& [read_begin, read_end] : backing->read_spans) {
+                CHECK_FALSE((read_begin < file_end && read_end > file_begin));
+            }
+        }
+        CHECK(ReadAll(**lazy_m, "data/config.txt") == "alpha-beta");
+    }
+
     // Archive (.zip), extracted folder with raw 2352->2336 normalization, and hybrid folder.
     fixtures::WriteStoredZipText(root / "archive.zip", {{"ASSETS/HELLO.TXT", "from-zip"}});
     auto zm = platform::MakeSourceMount(root / "archive.zip");

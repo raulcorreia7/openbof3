@@ -135,14 +135,6 @@ constexpr u64 kMaxCueFileBytes = 64u * 1024u;
     return (attrs & (kXaAttrForm2Mask | kXaAttrInterleavedMask)) != 0u;
 }
 
-[[nodiscard]] bool HasMode2StreamSubheader(const ByteSource& backing, const IsoSectorLayout& layout, u32 lba) noexcept {
-    if (!layout.HasMode2Subheader()) return false;
-    std::array<byte, kSubheaderBytes> sub{};
-    if (!ReadExact(backing, layout.SubheaderOffset(lba), sub).has_value()) return false;
-    if (std::memcmp(sub.data(), sub.data() + kSubheaderCopyOffset, kSubheaderCopyOffset) != 0) return false;
-    return (std::to_integer<u8>(sub[2]) & (kSubmodeForm2Bit | kSubmodeAudioBit | kSubmodeVideoBit)) != 0u;
-}
-
 struct IsoIndexer {
     const ByteSource& backing;
     IsoSectorLayout layout;
@@ -166,10 +158,15 @@ struct IsoIndexer {
         return true;
     }
 
-    [[nodiscard]] bool IsMode2Stream(ByteSpan data, usize name_len, core::StrView full_path, u32 lba, u32 size) const {
-        if (!layout.HasMode2Subheader() || size == 0u) return false;
-        return HasXaSystemUseMode2(data, name_len) || full_path.ends_with(".str") || full_path.ends_with(".xa") ||
-               HasMode2StreamSubheader(backing, layout, lba);
+    [[nodiscard]] detail::Mode2StreamState ClassifyMode2Stream(ByteSpan data, usize name_len, core::StrView full_path,
+                                                               u32 size) const noexcept {
+        if (!layout.HasMode2Subheader() || size == 0u) return detail::Mode2StreamState::Form1;
+        if (HasXaSystemUseMode2(data, name_len) || full_path.ends_with(".str") || full_path.ends_with(".xa")) {
+            return detail::Mode2StreamState::Stream;
+        }
+        // Defer physical sector subheader probing until Stat/Open touches this file so MakeIsoMount never
+        // seeks across untouched file bodies on remote or large discs.
+        return detail::Mode2StreamState::Unknown;
     }
 
     [[nodiscard]] bool ParseRecord(core::StrView parent, ByteSpan data) {
@@ -194,8 +191,9 @@ struct IsoIndexer {
         if (!lba || !size) return false;
 
         const bool is_dir = (std::to_integer<u8>(data[kDirFlagsOffset]) & kDirFlagDirectory) != 0u;
-        const bool mode2_stream = !is_dir && IsMode2Stream(data, name_len, full_path, *lba, *size);
-        return AddEntry(detail::IsoEntry{std::move(full_path), *lba, *size, mode2_stream}, is_dir);
+        const detail::Mode2StreamState mode2_state =
+            is_dir ? detail::Mode2StreamState::Form1 : ClassifyMode2Stream(data, name_len, full_path, *size);
+        return AddEntry(detail::IsoEntry{std::move(full_path), *lba, *size, mode2_state}, is_dir);
     }
 
     [[nodiscard]] bool WalkDirectory(const detail::IsoEntry& folder) {
@@ -221,6 +219,14 @@ struct IsoIndexer {
 } // namespace platform
 
 namespace platform::detail {
+
+bool HasMode2StreamSubheader(const io::ByteSource& backing, const IsoSectorLayout& layout, core::u32 lba) noexcept {
+    if (!layout.HasMode2Subheader()) return false;
+    std::array<byte, kSubheaderBytes> sub{};
+    if (!ReadExact(backing, layout.SubheaderOffset(lba), sub).has_value()) return false;
+    if (std::memcmp(sub.data(), sub.data() + kSubheaderCopyOffset, kSubheaderCopyOffset) != 0) return false;
+    return (std::to_integer<u8>(sub[2]) & (kSubmodeForm2Bit | kSubmodeAudioBit | kSubmodeVideoBit)) != 0u;
+}
 
 core::Opt<core::Str> ParseCueFirstTrack(const ByteSource& source) {
     const u64 size = source.size();
@@ -290,7 +296,7 @@ core::Expected<PvdInfo, VfsError> ProbePvd(const ByteSource& backing) {
 
 core::Expected<std::vector<IsoEntry>, VfsError> IndexIsoFiles(const ByteSource& backing, const PvdInfo& pvd) {
     IsoIndexer indexer{backing, pvd.layout, backing.size() / pvd.layout.stride, {}, {}, {}};
-    if (!indexer.AddEntry(IsoEntry{{}, pvd.root_lba, pvd.root_size, false}, true)) {
+    if (!indexer.AddEntry(IsoEntry{{}, pvd.root_lba, pvd.root_size, Mode2StreamState::Form1}, true)) {
         return std::unexpected(VfsError::Corrupt);
     }
     while (!indexer.pending_dirs.empty()) {

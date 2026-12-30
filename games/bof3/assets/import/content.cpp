@@ -132,6 +132,35 @@ struct RemoteLazyEnemyLoader {
     mutable std::mutex mutex{};
     mutable ankerl::unordered_dense::set<u32> hydrated_areas{};
     mutable ankerl::unordered_dense::set<u32> catalog_enemy_ids{};
+    mutable bool world_map_loaded = false;
+
+    static constexpr bool IsWorldMapRegionArea(u32 area_index) noexcept {
+        constexpr std::array<u32, 11u> kWorldMapAreas{16u, 33u, 45u, 65u, 87u, 88u, 104u, 115u, 121u, 151u, 152u};
+        for (const u32 id : kWorldMapAreas) {
+            if (area_index == id) return true;
+        }
+        return false;
+    }
+
+    void EnsureWorldMapLoaded() const {
+        if (owner == nullptr || !reader) return;
+        {
+            std::scoped_lock lock{mutex};
+            if (world_map_loaded) return;
+        }
+        try {
+            const CatalogSource disc(*reader, has_overlays ? &overlays : nullptr);
+            bof3::WorldMapContent loaded{};
+            bof3::assets::import::LoadWorldMap(disc, loaded);
+            std::scoped_lock lock{mutex};
+            if (!world_map_loaded) {
+                owner->world_map = std::move(loaded);
+                world_map_loaded = true;
+            }
+        } catch (...) {
+            // Keep world_map empty if a remote region fetch fails transiently.
+        }
+    }
 
     void HydrateAreaEnemies(u32 area_index, const bof3::FieldMap& area) const {
         if (owner == nullptr || !reader) return;
@@ -209,6 +238,7 @@ struct RemoteLazyEnemyLoader {
     }
 
     bool Decode(u32 index, bof3::FieldMap& out, Str* error) const {
+        if (IsWorldMapRegionArea(index)) EnsureWorldMapLoaded();
         if (inner_fn == nullptr || !inner_fn(inner_ctx, index, &out, error)) return false;
         HydrateAreaEnemies(index, out);
         return true;
@@ -267,7 +297,7 @@ extern "C" bool engine_load_content_with_mods(const char* source, Span<const Str
         io::Vfs files;
         files.Add(std::move(*mounted));
         const auto overlays = OverlayFiles(paths);
-        const CatalogSource disc(files, index, paths.empty() ? nullptr : &overlays);
+        const CatalogSource disc(raw_disc, paths.empty() ? nullptr : &overlays);
         auto data = std::make_shared<bof3::GameContent>();
         bof3::assets::import::BindLazyAreaLoader(files, index, overlays, !paths.empty(), *data, reader);
         data->items = bof3::assets::import::LoadItems(disc);
@@ -287,7 +317,9 @@ extern "C" bool engine_load_content_with_mods(const char* source, Span<const Str
         data->battle_media_ids = std::move(media.battle_media_ids);
         data->xa_media_ids = std::move(media.xa_media_ids);
         bof3::assets::import::LoadSystemMessages(disc, *data);
-        bof3::assets::import::LoadWorldMap(disc, data->world_map);
+        if (!raw_disc.IsRemote()) {
+            bof3::assets::import::LoadWorldMap(disc, data->world_map);
+        }
         *package = {bof3::GameContent::kSchema, std::move(data)};
         return true;
     } catch (const std::exception& e) {
