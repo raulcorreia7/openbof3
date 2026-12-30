@@ -1,6 +1,7 @@
 #include "options.hpp"
 
 #include <engine/client/editor/platform.hpp>
+#include <engine/core/i18n/locale_id.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/toml/toml.hpp>
 #include <engine/core/utf8.hpp>
@@ -155,6 +156,16 @@ u32 ParsePositiveFrames(const char* value, StrView flag) {
     return parsed;
 }
 
+Str ParseLangOption(StrView flag, const char* value) {
+    const Str raw = RequireNonEmpty(value, flag);
+    if (core::EqualsIgnoreCaseAscii(raw, "auto")) return {};
+    const auto parsed = core::i18n::LocaleId::Parse(raw);
+    if (!parsed.has_value()) {
+        throw std::invalid_argument("invalid --lang BCP-47 locale tag: " + raw);
+    }
+    return parsed->Canonical();
+}
+
 void ApplyReplayCrashDirectory(Options& opts) {
     namespace fs = std::filesystem;
     if (opts.replay_crash_dir.empty()) return;
@@ -203,6 +214,13 @@ void ApplyReplayCrashDirectory(Options& opts) {
                 if (const auto van = tbl.GetBool("vanilla"); van.has_value() && *van) {
                     opts.vanilla = true;
                     opts.fluid = false;
+                }
+                if (opts.lang.empty() && !opts.vanilla) {
+                    if (const auto l = tbl.GetString("lang"); l.has_value() && !l->empty()) {
+                        if (const auto parsed_loc = core::i18n::LocaleId::Parse(*l); parsed_loc.has_value()) {
+                            opts.lang = parsed_loc->Canonical();
+                        }
+                    }
                 }
                 if (opts.packs.empty()) {
                     if (const auto* arr = tbl.GetArray("packs")) {
@@ -294,7 +312,7 @@ constexpr std::array<StrView, 5> kPresets = {"classic", "balanced", "hd2d", "han
 constexpr std::array<StrView, 3> kVsyncModes = {"adaptive", "on", "off"};
 constexpr std::array<StrView, 2> kUiBackends = {"overlay", "document"};
 
-constexpr std::array<ValueFlagSpec, 48> kValueFlags = {{
+constexpr std::array<ValueFlagSpec, 49> kValueFlags = {{
     {"--aspect", [](StrView, const char* v, Options& o) { o.display.aspect_mode = ParseAspectMode(v); }},
     {"--widescreen",
      [](StrView f, const char* v, Options& o) { o.display.aspect_mode = ParseWidescreenMode(RequireNonEmpty(v, f)); }},
@@ -374,6 +392,7 @@ constexpr std::array<ValueFlagSpec, 48> kValueFlags = {{
     {"--update-dir", [](StrView f, const char* v, Options& o) { o.update_dir = RequireNonEmpty(v, f); }},
     {"--movie", [](StrView, const char* v, Options& o) { o.movie = v; }},
     {"--font", [](StrView, const char* v, Options& o) { o.font = v; }},
+    {"--lang", [](StrView f, const char* v, Options& o) { o.lang = ParseLangOption(f, v); }},
     {"--ui-document", [](StrView f, const char* v, Options& o) { o.ui_document = RequireNonEmpty(v, f); }},
 }};
 
@@ -465,6 +484,7 @@ void ValidateLaunchMode(const Options& opts) {
 
 void FinalizeOptions(Options& opts, StrView argv0) {
     ApplyReplayCrashDirectory(opts);
+    if (opts.vanilla) opts.lang.clear();
     if (!opts.game_explicit) opts.game = ResolveDefaultModulePath(DEFAULT_GAME_PATH, argv0);
     if (!opts.adapter_explicit) opts.adapter = ResolveDefaultModulePath(DEFAULT_ADAPTER_PATH, argv0);
     if (!opts.standalone && opts.disc.empty() && opts.disc_url.empty() && opts.vfs_url.empty() && opts.packs.empty()) {

@@ -160,6 +160,11 @@ if(CORE_BUILD_RUNTIME)
 	set(_engine_core_sources
 		clock.cpp
 		strings.cpp
+		i18n/locale_id.cpp
+		i18n/plural.cpp
+		i18n/format.cpp
+		i18n/catalog.cpp
+		i18n/text_metrics.cpp
 		crash_report.cpp
 		crash_sanitize.cpp
 		math/batch_simd.cpp
@@ -224,6 +229,11 @@ if(CORE_BUILD_RUNTIME)
 			core.hpp
 			base.hpp
 			fn_view.hpp
+			i18n/locale_id.hpp
+			i18n/plural.hpp
+			i18n/format.hpp
+			i18n/catalog.hpp
+			i18n/text_metrics.hpp
 			hardware_caps.hpp
 			color.hpp
 			bounds.hpp
@@ -343,6 +353,7 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::core)
 			tests/logging_memory.cpp
 			tests/math_test.cpp
 			tests/containers_test.cpp
+			tests/i18n_test.cpp
 		LIBS engine::core engine::archive engine::paths Threads::Threads
 	)
 	engine_enable_pch(engine_core_tests)

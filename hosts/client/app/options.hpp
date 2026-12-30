@@ -28,8 +28,8 @@ struct Options : sim::GameplayCliOptions {
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
     Str disc, disc_url, vfs_url, profile, config, pcm_out, log_file,
-        log_level = "info", movie, font, shader_dir, cook_pack, compare_golden, ui_backend = "overlay", ui_document,
-        renderer = "auto", preset, vsync = "adaptive", trace_file, frametime_log, update_dir;
+        log_level = "info", movie, font, lang, shader_dir, cook_pack, compare_golden, ui_backend = "overlay",
+        ui_document, renderer = "auto", preset, vsync = "adaptive", trace_file, frametime_log, update_dir;
     Str input_script, record_input, mcr_file, load_save, load_snapshot, save_snapshot, digest_log, crash_dir,
         replay_crash_dir;
     std::vector<Str> packs;

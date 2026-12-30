@@ -1,6 +1,8 @@
 #include "client_replay.hpp"
 
 #include <engine/core/crash_report.hpp>
+#include <engine/core/i18n/catalog.hpp>
+#include <engine/core/i18n/locale_id.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/random/rng.hpp>
 #include <engine/core/save/archive.hpp>
@@ -93,6 +95,7 @@ struct ClientReplaySession {
     Str vfs_url;
     Str game;
     Str adapter;
+    Str lang;
     std::vector<Str> packs;
     bool standalone = false;
     bool vanilla = false;
@@ -106,6 +109,7 @@ struct ClientReplaySession {
     bool stop_requested = false;
     bool golden_failed = false;
 
+    core::i18n::LocalizationCatalog i18n{};
     sim::ReplayPlayer player{};
     sim::ReplayRecorder recorder{};
     core::FlightRecorder flight{};
@@ -431,6 +435,7 @@ void WriteLaunchContextToml(const fs::path& bundle_dir, const ClientReplaySessio
     if (!session.vfs_url.empty()) tbl.Set("vfs_url", core::toml::Value{session.vfs_url});
     if (!session.game.empty()) tbl.Set("game", core::toml::Value{session.game});
     if (!session.adapter.empty()) tbl.Set("adapter", core::toml::Value{session.adapter});
+    if (!session.lang.empty() && !session.vanilla) tbl.Set("lang", core::toml::Value{session.lang});
     tbl.Set("standalone", core::toml::Value{session.standalone});
     tbl.Set("vanilla", core::toml::Value{session.vanilla});
     if (!session.packs.empty()) {
@@ -814,12 +819,20 @@ void OpenClientReplay(Client& client, const Options& options, sim::GameHost& hos
     session->vfs_url = options.vfs_url;
     session->game = options.game;
     session->adapter = options.adapter;
+    session->lang = options.vanilla ? Str{} : options.lang;
     session->packs = options.packs;
     session->standalone = options.standalone;
     session->vanilla = options.vanilla;
     session->record_input_path = options.record_input;
     session->save_snapshot_path = options.save_snapshot;
     session->max_frames = options.max_frames;
+
+    if (!session->vanilla && !session->lang.empty()) {
+        if (const auto parsed_locale = core::i18n::LocaleId::Parse(session->lang); parsed_locale.has_value()) {
+            (void)session->i18n.SetActiveLocale(*parsed_locale);
+            ENGINE_LOG_CH_INFO(core::LogChannel::Engine, "active client locale: " + parsed_locale->Canonical());
+        }
+    }
 
     // Apply crash_meta.toml RNG seed if replaying a crash bundle.
     if (!options.replay_crash_dir.empty()) {
