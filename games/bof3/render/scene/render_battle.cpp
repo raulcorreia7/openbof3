@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
+#include <limits>
 
 namespace bof3::scene {
 namespace {
@@ -68,6 +70,168 @@ constexpr f32 kPopupBounceDuration = 14.0f;
     const ByteSpan span = img.view.empty() ? ByteSpan{img.rgba.data(), img.rgba.size()} : img.view;
     return img.width > 0u && img.height > 0u &&
            span.size() == usize{img.width} * usize{img.height} * kRgbaBytesPerPixel;
+}
+
+[[nodiscard]] bool HasVisibleAlpha(const sim::RenderImage& img) noexcept {
+    if (!ValidImage(img)) return false;
+    const ByteSpan span = img.view.empty() ? ByteSpan{img.rgba.data(), img.rgba.size()} : img.view;
+    for (usize i = 3u; i < span.size(); i += kRgbaBytesPerPixel) {
+        if (static_cast<u8>(span[i]) > 0u) return true;
+    }
+    return false;
+}
+
+[[nodiscard]] bool IsWalkableArenaCell(const FieldMap& area, i32 cx, i32 cz) noexcept {
+    if (cx < 0 || cz < 0 || static_cast<u32>(cx) >= area.width || static_cast<u32>(cz) >= area.height) return false;
+    const usize idx = static_cast<usize>(cz) * area.width + static_cast<usize>(cx);
+    if (idx >= area.cell_flags.size()) return false;
+    if (area.cell_flags[idx] != CellFlags::None) return false;
+    if (!area.tiles.empty() && idx < area.tiles.size() && area.tiles[idx] == 0u) return false;
+    return true;
+}
+
+[[nodiscard]] i32 CountOpenArenaNeighborhood(const FieldMap& area, i32 cx, i32 cz, i32 radius) noexcept {
+    i32 open = 0;
+    for (i32 dz = -radius; dz <= radius; ++dz) {
+        for (i32 dx = -radius; dx <= radius; ++dx) {
+            if (IsWalkableArenaCell(area, cx + dx, cz + dz)) ++open;
+        }
+    }
+    return open;
+}
+
+[[nodiscard]] Vec3 ComputeSafeBattleArenaCenter(const FieldMap* area, const ReturnLocation& ret,
+                                                bool is_boss) noexcept {
+    Vec3 center = ret.valid ? ret.position : Vec3{kBattleCamCenter, 0.0f, kBattleCamCenter};
+    if (area == nullptr || area->width == 0u || area->height == 0u ||
+        area->cell_flags.size() < usize{area->width} * area->height) {
+        return center;
+    }
+    const i32 cx = static_cast<i32>(std::floor(center.x));
+    const i32 cz = static_cast<i32>(std::floor(center.z));
+    const bool center_open =
+        IsWalkableArenaCell(*area, cx, cz) && CountOpenArenaNeighborhood(*area, cx, cz, 1) >= 6 &&
+        (!is_boss || (IsWalkableArenaCell(*area, cx, cz - 2) && IsWalkableArenaCell(*area, cx, cz + 2)));
+    if (center_open) {
+        if (!area->corner_heights.empty()) {
+            center.y = SampleTerrainHeight(area->width, area->height, area->corner_heights, {center.x, center.z});
+        }
+        return center;
+    }
+
+    f64 sum_x = 0.0;
+    f64 sum_z = 0.0;
+    usize walkable_count = 0u;
+    for (u32 z = 0u; z < area->height; ++z) {
+        for (u32 x = 0u; x < area->width; ++x) {
+            if (!IsWalkableArenaCell(*area, static_cast<i32>(x), static_cast<i32>(z))) continue;
+            sum_x += static_cast<f64>(x) + 0.5;
+            sum_z += static_cast<f64>(z) + 0.5;
+            ++walkable_count;
+        }
+    }
+    if (walkable_count == 0u) return center;
+    const f32 centroid_x = static_cast<f32>(sum_x / static_cast<f64>(walkable_count));
+    const f32 centroid_z = static_cast<f32>(sum_z / static_cast<f64>(walkable_count));
+    const bool prefer_centroid =
+        is_boss || cx <= 0 || cz <= 0 || static_cast<u32>(cx) >= area->width || static_cast<u32>(cz) >= area->height;
+    const f32 ref_x = prefer_centroid ? centroid_x : center.x;
+    const f32 ref_z = prefer_centroid ? centroid_z : center.z;
+
+    i32 best_score = -1;
+    f32 best_dist2 = std::numeric_limits<f32>::max();
+    i32 best_x = static_cast<i32>(centroid_x);
+    i32 best_z = static_cast<i32>(centroid_z);
+    for (u32 z = 0u; z < area->height; ++z) {
+        for (u32 x = 0u; x < area->width; ++x) {
+            const i32 ix = static_cast<i32>(x);
+            const i32 iz = static_cast<i32>(z);
+            if (!IsWalkableArenaCell(*area, ix, iz)) continue;
+            i32 score = CountOpenArenaNeighborhood(*area, ix, iz, 2);
+            if (IsWalkableArenaCell(*area, ix, iz - 2) && IsWalkableArenaCell(*area, ix, iz + 2)) score += 6;
+            const f32 dx = (static_cast<f32>(x) + 0.5f) - ref_x;
+            const f32 dz = (static_cast<f32>(z) + 0.5f) - ref_z;
+            const f32 d2 = dx * dx + dz * dz;
+            if (score > best_score || (score == best_score && d2 < best_dist2)) {
+                best_score = score;
+                best_dist2 = d2;
+                best_x = ix;
+                best_z = iz;
+            }
+        }
+    }
+    const f32 out_x = static_cast<f32>(best_x) + 0.5f;
+    const f32 out_z = static_cast<f32>(best_z) + 0.5f;
+    const f32 out_y = !area->corner_heights.empty()
+                          ? SampleTerrainHeight(area->width, area->height, area->corner_heights, {out_x, out_z})
+                          : center.y;
+    return {out_x, out_y, out_z};
+}
+
+void EnsureSpellVfxTexturesUploaded(const sdk::HostServiceTable* services, const story::PsxPrimEmitter& emitter,
+                                    RenderScratch& scratch) {
+    if (!sdk::SupportsRender(services) || services->render->upload_texture == nullptr) return;
+    constexpr u32 kTexDim = 32u;
+    constexpr u64 kSparkleRangeLo = 0x5000u;
+    constexpr u64 kSparkleRangeHi = 0x6000u;
+    constexpr u64 kSpellAuraRangeLo = 0xB000u;
+    constexpr u64 kSpellAuraRangeHi = 0xB500u;
+    constexpr u64 kDragonRangeLo = 0xD000u;
+    constexpr u64 kDragonRangeHi = 0xE000u;
+    constexpr u64 kProceduralStampBase = 0x5F17'0000'0000'0000ULL;
+
+    for (const auto& prim : emitter.Primitives()) {
+        const u64 tid = prim.texture_id;
+        if (tid == 0u) continue;
+        const bool is_sparkle = (tid >= kSparkleRangeLo && tid < kSparkleRangeHi);
+        const bool is_aura = (tid >= kSpellAuraRangeLo && tid < kSpellAuraRangeHi);
+        const bool is_dragon = (tid >= kDragonRangeLo && tid < kDragonRangeHi);
+        if (!is_sparkle && !is_aura && !is_dragon) continue;
+        const u64 stamp = kProceduralStampBase ^ tid;
+        if (const auto it = scratch.uploaded_stamps.find(tid); it != scratch.uploaded_stamps.end()) continue;
+
+        std::array<u8, usize{kTexDim} * kTexDim * kRgbaBytesPerPixel> pixels{};
+        const f32 half = static_cast<f32>(kTexDim) * 0.5f;
+        for (u32 y = 0u; y < kTexDim; ++y) {
+            for (u32 x = 0u; x < kTexDim; ++x) {
+                const f32 nx = (static_cast<f32>(x) + 0.5f - half) / half;
+                const f32 ny = (static_cast<f32>(y) + 0.5f - half) / half;
+                const f32 r = std::sqrt(nx * nx + ny * ny);
+                f32 intensity = 0.0f;
+                if (is_sparkle) {
+                    const f32 cross = std::exp(-std::abs(nx) * 8.5f) * std::max(0.0f, 1.0f - std::abs(ny)) +
+                                      std::exp(-std::abs(ny) * 8.5f) * std::max(0.0f, 1.0f - std::abs(nx));
+                    const f32 diag = std::exp(-std::abs(nx + ny) * 9.0f) * std::max(0.0f, 1.0f - r) * 0.35f +
+                                     std::exp(-std::abs(nx - ny) * 9.0f) * std::max(0.0f, 1.0f - r) * 0.35f;
+                    const f32 core = std::exp(-r * r * 7.5f);
+                    intensity = std::clamp(core + cross * 0.85f + diag, 0.0f, 1.0f);
+                } else if (is_dragon) {
+                    const f32 outer_ring = std::exp(-std::pow((r - 0.72f) * 6.5f, 2.0f));
+                    const f32 inner_ring = std::exp(-std::pow((r - 0.36f) * 7.0f, 2.0f));
+                    const f32 angle = std::atan2(ny, nx);
+                    const f32 spikes = (0.5f + 0.5f * std::cos(angle * 6.0f)) * std::max(0.0f, 1.0f - r);
+                    intensity = std::clamp(outer_ring + inner_ring * 0.85f + spikes * 0.65f, 0.0f, 1.0f);
+                } else {
+                    const f32 core = std::exp(-r * r * 4.5f);
+                    const f32 ring = std::exp(-std::pow((r - 0.68f) * 5.5f, 2.0f));
+                    intensity = std::clamp(core * 0.95f + ring * 0.75f, 0.0f, 1.0f);
+                }
+                const f32 edge_fade = std::clamp(1.0f - std::max(0.0f, (r - 0.85f) / 0.15f), 0.0f, 1.0f);
+                const f32 a = std::clamp(intensity * edge_fade, 0.0f, 1.0f);
+                const u8 rgb = static_cast<u8>(std::clamp(static_cast<i32>(200.0f + 55.0f * intensity), 0, 255));
+                const u8 alpha_u8 = static_cast<u8>(std::clamp(static_cast<i32>(a * 255.0f), 0, 255));
+                const usize off = (usize{y} * kTexDim + x) * kRgbaBytesPerPixel;
+                pixels[off + 0u] = rgb;
+                pixels[off + 1u] = rgb;
+                pixels[off + 2u] = rgb;
+                pixels[off + 3u] = alpha_u8;
+            }
+        }
+        const sdk::TextureUpload tex{tid, kTexDim, kTexDim, pixels.data(), pixels.size(), true};
+        if (services->render->upload_texture(services->host, &tex)) {
+            scratch.uploaded_stamps[tid] = stamp;
+        }
+    }
 }
 
 [[nodiscard]] Vec3 ComputeBattleEnemyWorldPos(const FieldMap* area, Vec3 arena_center, usize index, usize total_enemies,
@@ -188,17 +352,69 @@ struct SampledAnimFrame {
     return static_cast<u8>(h & kAnimTexGenMask);
 }
 
-[[nodiscard]] SampledAnimFrame SampleBattleEnemyFrame(const GameContent& content, u32 sprite_id, bool is_acting,
+[[nodiscard]] SampledAnimFrame TrySampleEnemySpriteId(const GameContent& content, u32 sprite_id, bool is_acting,
                                                       u32 anim_tick) noexcept {
     if (sprite_id < content.enemy_animations.size()) {
-        const auto& clip =
-            is_acting ? content.enemy_animations[sprite_id].attack : content.enemy_animations[sprite_id].idle;
-        if (const sim::RenderImage* img = clip.Sample(anim_tick); img != nullptr) {
+        const auto& anim = content.enemy_animations[sprite_id];
+        const auto& primary = is_acting ? anim.attack : anim.idle;
+        if (const sim::RenderImage* img = primary.Sample(anim_tick); img != nullptr && HasVisibleAlpha(*img)) {
             return {img, sprite_id, is_acting ? kAnimClipAttack : kAnimClipIdle,
-                    static_cast<u16>(img - clip.frames.data())};
+                    static_cast<u16>(img - primary.frames.data())};
+        }
+        if (is_acting) {
+            if (const sim::RenderImage* img = anim.idle.Sample(anim_tick); img != nullptr && HasVisibleAlpha(*img)) {
+                return {img, sprite_id, kAnimClipIdle, static_cast<u16>(img - anim.idle.frames.data())};
+            }
         }
     }
-    if (sprite_id < content.enemies.size()) return {&content.enemies[sprite_id], sprite_id, kAnimClipStatic, 0u};
+    if (sprite_id < content.enemies.size() && HasVisibleAlpha(content.enemies[sprite_id])) {
+        return {&content.enemies[sprite_id], sprite_id, kAnimClipStatic, 0u};
+    }
+    return {};
+}
+
+[[nodiscard]] SampledAnimFrame SampleBattleEnemyFrame(const GameContent& content, u32 sprite_id, u32 special_id,
+                                                      u32 enemy_id, StrView name, usize slot_idx, bool is_acting,
+                                                      u32 anim_tick) noexcept {
+    if (sprite_id != 0u) {
+        if (const auto hit = TrySampleEnemySpriteId(content, sprite_id, is_acting, anim_tick); hit.image != nullptr) {
+            return hit;
+        }
+    }
+    for (const auto& cat : content.enemy_catalog) {
+        const bool match_special = (special_id != 0u && cat.special_id == special_id);
+        const bool match_name = (!name.empty() && cat.name == name);
+        const bool match_id = (enemy_id != 0u && cat.id == enemy_id);
+        if (!match_special && !match_name && !match_id) continue;
+        if (const auto hit = TrySampleEnemySpriteId(content, cat.sprite_id, is_acting, anim_tick);
+            hit.image != nullptr) {
+            return hit;
+        }
+    }
+    for (const u32 cand : std::array<u32, 3u>{sprite_id, special_id, enemy_id}) {
+        if (const auto hit = TrySampleEnemySpriteId(content, cand, is_acting, anim_tick); hit.image != nullptr) {
+            return hit;
+        }
+    }
+    const usize seed = static_cast<usize>(special_id != 0u ? special_id : enemy_id) + slot_idx;
+    if (!content.enemy_animations.empty()) {
+        const usize n = content.enemy_animations.size();
+        for (usize step = 0u; step < n; ++step) {
+            const u32 sid = static_cast<u32>((seed + step) % n);
+            if (const auto hit = TrySampleEnemySpriteId(content, sid, is_acting, anim_tick); hit.image != nullptr) {
+                return hit;
+            }
+        }
+    }
+    if (!content.enemies.empty()) {
+        const usize n = content.enemies.size();
+        for (usize step = 0u; step < n; ++step) {
+            const u32 sid = static_cast<u32>((seed + step) % n);
+            if (HasVisibleAlpha(content.enemies[sid])) {
+                return {&content.enemies[sid], sid, kAnimClipStatic, 0u};
+            }
+        }
+    }
     return {};
 }
 
@@ -223,11 +439,31 @@ struct SampledAnimFrame {
     return is_targeted ? ResolveBattleTargetShimmer(anim_tick) : kWhiteColor;
 }
 
-void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameContent& content, const FieldMap* area,
-                         Vec3 arena_center, const BattleScene& battle, RenderScratch& scratch) {
+f32 AppendBattleEnemies(const sdk::HostServiceTable* services, const GameContent& content, const FieldMap* area,
+                        Vec3 arena_center, const BattleScene& battle, const story::boss::BossEncounter* boss_prog,
+                        RenderScratch& scratch) {
     const u8 gen = ContentGenerationTag(content);
-    scratch.sprites.reserve(scratch.sprites.size() + battle.enemy_defs.size());
-    scratch.draw_meta.reserve(scratch.draw_meta.size() + battle.enemy_defs.size());
+    scratch.sprites.reserve(scratch.sprites.size() + battle.enemy_defs.size() + 4u);
+    scratch.draw_meta.reserve(scratch.draw_meta.size() + battle.enemy_defs.size() + 4u);
+
+    // Map targetable boss parts onto enemy indices so mirror/script choreography stays synchronized.
+    std::array<usize, story::boss::kMaxBossParts> enemy_to_boss_part{};
+    enemy_to_boss_part.fill(story::boss::kMaxBossParts);
+    if (boss_prog != nullptr) {
+        usize eidx = 0u;
+        for (usize pi = 0u; pi < boss_prog->part_count && pi < boss_prog->parts.size() &&
+                            eidx < battle.enemy_defs.size() && eidx < enemy_to_boss_part.size();
+             ++pi) {
+            if (!boss_prog->parts[pi].targetable || boss_prog->parts[pi].overlay_layer) continue;
+            enemy_to_boss_part[eidx++] = pi;
+        }
+    }
+
+    f32 max_enemy_world_h = kBattleEnemySpriteSize;
+    SampledAnimFrame primary_boss_sample{};
+    Vec3 primary_boss_pos =
+        ComputeBattleEnemyWorldPos(area, arena_center, 0u, std::max<usize>(1u, battle.enemy_defs.size()), false);
+
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
         const BattlerId eid = i < battle.enemies.size() ? battle.enemies[i] : kInvalidBattlerId;
         const auto* actor = battle.roster.Find(eid);
@@ -239,17 +475,34 @@ void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameConten
         const bool is_hurt = (battle.hurt_flash_entity == eid && battle.hurt_flash_ticks > 0u);
         const bool is_targeted = (!battle.targeting_allies && battle.ring.Layer() == battle::RingLayer::TargetSelect &&
                                   (battle.ring.TargetAll() || battle.ring.SelectedTarget() == eid));
-        const u32 sprite_id = battle.enemy_defs[i].sprite_id;
-        const SampledAnimFrame sampled = SampleBattleEnemyFrame(content, sprite_id, is_acting, battle.anim_tick);
+        const auto& def = battle.enemy_defs[i];
+        const SampledAnimFrame sampled = SampleBattleEnemyFrame(content, def.sprite_id, def.special_id, def.id,
+                                                                def.name, i, is_acting, battle.anim_tick);
         if (sampled.image == nullptr) continue;
         const u64 tid = sampled.clip_id == kAnimClipStatic
-                            ? (kEnemyTexBaseId + sprite_id)
+                            ? (kEnemyTexBaseId + sampled.sprite_id)
                             : MakeBattleAnimTextureId(kAnimKindBattleEnemy, sampled.sprite_id, sampled.clip_id,
                                                       sampled.frame_idx, gen);
         UploadEnemyImageCached(services, scratch.uploaded_stamps, tid, *sampled.image);
-        const Vec3 epos = ComputeBattleEnemyWorldPos(area, arena_center, i, battle.enemy_defs.size(), is_acting);
+        Vec3 epos = ComputeBattleEnemyWorldPos(area, arena_center, i, battle.enemy_defs.size(), is_acting);
+        const f32 floor_y = std::isfinite(epos.y) ? epos.y : 0.0f;
+        bool mirror_x = false;
+        if (boss_prog != nullptr && i < enemy_to_boss_part.size() &&
+            enemy_to_boss_part[i] < story::boss::kMaxBossParts) {
+            const auto& pstate = battle.boss_ctx.parts[enemy_to_boss_part[i]];
+            mirror_x = pstate.mirror;
+            if (pstate.script_id != 0u) {
+                epos.y +=
+                    0.08f * std::sin(static_cast<f32>(battle.anim_tick) * 0.14f + static_cast<f32>(pstate.script_id));
+            }
+        }
         const sdk::Float2 world_sz =
             ComputeSpriteWorldSize(sampled.image, kBattleEnemySpriteSize, kBattleEnemySpriteSize);
+        max_enemy_world_h = std::max(max_enemy_world_h, world_sz.y);
+        if (i == 0u) {
+            primary_boss_sample = sampled;
+            primary_boss_pos = Vec3{epos.x, floor_y, epos.z};
+        }
         scratch.sprites.push_back(
             sdk::SpriteDraw{{epos.x, epos.y, epos.z},
                             world_sz,
@@ -264,17 +517,91 @@ void AppendBattleEnemies(const sdk::HostServiceTable* services, const GameConten
                             true,
                             false,
                             true,
-                            false,
+                            mirror_x,
                             false});
         sdk::DrawMeta meta{};
         meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
-        constexpr u32 kEnemyDrawIdShift = 40u;
-        meta.draw_id = tid ^ (u64{i + 1u} << kEnemyDrawIdShift);
+        constexpr u64 kBattleEnemyDrawIdTag = 1ULL << 60u;
+        meta.draw_id = kBattleEnemyDrawIdTag | (u64{i} << 8u) | 1ULL;
         meta.render_class = static_cast<u8>(ENGINE_RENDER_CLASS_ACTOR);
         meta.flags = static_cast<u8>(ENGINE_DRAW_META_FLAG_NO_BLOOM | ENGINE_DRAW_META_FLAG_GROUNDED);
-        meta.support_y = std::isfinite(epos.y) ? epos.y : 0.0f;
+        meta.support_y = floor_y;
         scratch.draw_meta.push_back(meta);
     }
+
+    // Myria (encounter 55 / enemy 181) already bakes Lower/Upper/Core into TryBuildMyriaIdle;
+    // never double-compose her as duplicate extra sprites.
+    const bool precomposited_myria = (boss_prog != nullptr && boss_prog->boss_id == 55u) ||
+                                     std::ranges::any_of(battle.enemy_defs, [](const Enemy& e) noexcept {
+                                         return e.id == 181u || e.special_id == 55u;
+                                     });
+
+    // Render non-targetable & overlay BossState::parts[i] (Gaist flame overlay, Angler lure, captive rigs).
+    if (boss_prog != nullptr && !precomposited_myria && primary_boss_sample.image != nullptr) {
+        usize extra_idx = 0u;
+        for (usize pi = 0u; pi < boss_prog->part_count && pi < boss_prog->parts.size(); ++pi) {
+            const auto& pdesc = boss_prog->parts[pi];
+            if (pdesc.targetable && !pdesc.overlay_layer) continue;
+            const auto& pstate = battle.boss_ctx.parts[pi];
+            if (!pstate.alive) continue;
+            const u32 part_id = static_cast<u32>(pstate.scene_record != 0u ? pstate.scene_record : battle.encounter_id);
+            const SampledAnimFrame part_sample = SampleBattleEnemyFrame(content, 0u, battle.encounter_id, part_id,
+                                                                        pdesc.name, pi, false, battle.anim_tick);
+            // Never clone the primary boss body as a duplicate non-overlay part when no distinct part art exists.
+            if (!pdesc.overlay_layer &&
+                (part_sample.image == nullptr || part_sample.sprite_id == primary_boss_sample.sprite_id)) {
+                continue;
+            }
+            const SampledAnimFrame& used = part_sample.image != nullptr ? part_sample : primary_boss_sample;
+            const u64 tid =
+                used.clip_id == kAnimClipStatic
+                    ? (kEnemyTexBaseId + used.sprite_id)
+                    : MakeBattleAnimTextureId(kAnimKindBattleEnemy, used.sprite_id, used.clip_id, used.frame_idx, gen);
+            UploadEnemyImageCached(services, scratch.uploaded_stamps, tid, *used.image);
+            const f32 side = (extra_idx % 2u == 0u) ? -1.0f : 1.0f;
+            const f32 tier = static_cast<f32>(extra_idx / 2u + 1u);
+            const f32 bob = 0.09f * std::sin(static_cast<f32>(battle.anim_tick) * 0.12f + static_cast<f32>(pi));
+            const f32 part_x = primary_boss_pos.x + (pdesc.overlay_layer ? 0.0f : side * 1.15f * tier);
+            const f32 part_z = primary_boss_pos.z + (pdesc.overlay_layer ? 0.12f : -0.15f);
+            const f32 part_floor_y =
+                (area != nullptr && !area->corner_heights.empty())
+                    ? SampleTerrainHeight(area->width, area->height, area->corner_heights, {part_x, part_z})
+                    : primary_boss_pos.y;
+            const Vec3 ppos{part_x, part_floor_y + (pdesc.overlay_layer ? 0.18f : 0.12f) + bob, part_z};
+            const f32 part_scale = pdesc.overlay_layer ? 1.15f : 0.95f;
+            const sdk::Float2 sz = ComputeSpriteWorldSize(used.image, part_scale, part_scale);
+            const sdk::ColorRGBA tint = pdesc.overlay_layer ? sdk::ColorRGBA{1.0f, 0.90f, 0.74f, 0.72f} : kWhiteColor;
+            scratch.sprites.push_back(sdk::SpriteDraw{{ppos.x, ppos.y, ppos.z},
+                                                      sz,
+                                                      {0.5f, 1.0f},
+                                                      {0.0f, 0.0f},
+                                                      {1.0f, 1.0f},
+                                                      tint,
+                                                      tid,
+                                                      0u,
+                                                      kSpriteLayer,
+                                                      pdesc.overlay_layer ? sdk::kBlendAdditive : sdk::kBlendAlpha,
+                                                      true,
+                                                      false,
+                                                      true,
+                                                      pstate.mirror,
+                                                      false});
+            sdk::DrawMeta meta{};
+            meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
+            constexpr u64 kBattleBossPartDrawIdTag = (1ULL << 60u) | (1ULL << 58u);
+            meta.draw_id = kBattleBossPartDrawIdTag | (u64{pi} << 8u) | 2ULL;
+            // Emissive/effect overlays (e.g. Gaist flame overlay, Angler cast overlay) must never cast ground shadows.
+            meta.render_class =
+                static_cast<u8>(pdesc.overlay_layer ? ENGINE_RENDER_CLASS_EFFECT : ENGINE_RENDER_CLASS_ACTOR);
+            meta.flags = static_cast<u8>(pdesc.overlay_layer
+                                             ? ENGINE_DRAW_META_FLAG_NONE
+                                             : (ENGINE_DRAW_META_FLAG_NO_BLOOM | ENGINE_DRAW_META_FLAG_GROUNDED));
+            meta.support_y = std::isfinite(part_floor_y) ? part_floor_y : 0.0f;
+            scratch.draw_meta.push_back(meta);
+            ++extra_idx;
+        }
+    }
+    return max_enemy_world_h;
 }
 
 [[nodiscard]] usize ResolveBattlePartySpriteSlot(const battle::BattleActor& actor, usize base_slot, bool adult_era,
@@ -363,7 +690,13 @@ void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameC
             tint = kGuardTintColor;
         }
         Vec3 ppos = ComputeBattlePartyWorldPos(area, arena_center, battle.formation, i, count, is_acting);
-        if (is_hurt) ppos.z += kBattleHurtRecoilZ;
+        if (is_hurt) {
+            ppos.z += kBattleHurtRecoilZ;
+            if (area != nullptr && !area->corner_heights.empty()) {
+                ppos.y = SampleTerrainHeight(area->width, area->height, area->corner_heights, {ppos.x, ppos.z});
+            }
+        }
+        const f32 floor_y = std::isfinite(ppos.y) ? ppos.y : 0.0f;
         if (battle.phase == BattlePhase::Victory && alive &&
             (battle.anim_tick % kVictoryHopPeriod) < kVictoryHopHalfPeriod) {
             ppos.y += kVictoryHopHeight;
@@ -386,11 +719,11 @@ void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameC
                             false});
         sdk::DrawMeta meta{};
         meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
-        constexpr u32 kPartyDrawIdShift = 44u;
-        meta.draw_id = ptid ^ (u64{i + 1u} << kPartyDrawIdShift);
+        constexpr u64 kBattlePartyDrawIdTag = (1ULL << 60u) | (1ULL << 59u);
+        meta.draw_id = kBattlePartyDrawIdTag | (u64{i} << 8u) | 3ULL;
         meta.render_class = static_cast<u8>(ENGINE_RENDER_CLASS_ACTOR);
         meta.flags = static_cast<u8>(ENGINE_DRAW_META_FLAG_NO_BLOOM | ENGINE_DRAW_META_FLAG_GROUNDED);
-        meta.support_y = std::isfinite(ppos.y) ? ppos.y : 0.0f;
+        meta.support_y = floor_y;
         scratch.draw_meta.push_back(meta);
     }
 }
@@ -472,6 +805,178 @@ void BuildBattlePartyCards(const BattleScene& battle, usize active_actor_index,
     return {};
 }
 
+// Compact 2-row x 4-column party strip for expanded 4..7-hero parties.
+// Occupies logical y = 188..236 so Command Ring ("Attack" <= y=142) and Victory Modal (y=60..162) never collide.
+void RenderCompactMultiHeroPartyHud(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out,
+                                    Span<const battle::BattlePartyCardView> cards, ui::WindowSkin skin, u32 viewport_w,
+                                    u32 viewport_h) {
+    if (cards.empty() || !ui::ShouldRenderNativeUiScreen(1u << 1u)) return;
+    constexpr usize kCols = 4u;
+    constexpr f32 kCardW = 74.0f;
+    constexpr f32 kCardH = 21.0f;
+    constexpr f32 kGapX = 4.0f;
+    constexpr f32 kGapY = 3.0f;
+    constexpr f32 kStartX = 6.0f;
+    constexpr f32 kStartY = 188.0f;
+    constexpr f32 kFontPx = 6.5f;
+    constexpr sdk::ColorRGBA kActiveNameColor{1.0f, 0.90f, 0.42f, 1.0f};
+    constexpr sdk::ColorRGBA kHpFillColor{0.26f, 0.86f, 0.44f, 1.0f};
+    constexpr sdk::ColorRGBA kLowHpFillColor{0.96f, 0.36f, 0.32f, 1.0f};
+
+    const auto canvas = ui::UICanvas::MakeCanvas(viewport_w, viewport_h);
+    const auto pal = ui::LookupSkinPalette(skin);
+    for (usize i = 0u; i < cards.size(); ++i) {
+        const usize row = i / kCols;
+        const usize col = i % kCols;
+        const f32 x = kStartX + static_cast<f32>(col) * (kCardW + kGapX);
+        const f32 y = kStartY + static_cast<f32>(row) * (kCardH + kGapY);
+        const ui::ChromeRect rect{x, y, kCardW, kCardH};
+        presenter.DrawWindow(out, skin, canvas, rect, ui::kDefaultWindowLayer);
+
+        const auto& c = cards[i];
+        const sdk::ColorRGBA name_col = c.hp <= 0 ? kKoTintColor : (c.active_turn ? kActiveNameColor : pal.text);
+        std::array<char, 64u> header_buf{};
+        StrView header_view = c.name;
+        if (!c.status_tag.empty()) {
+            const auto hdr = std::format_to_n(header_buf.data(), header_buf.size(), "{} {}", c.name, c.status_tag);
+            header_view = StrView{header_buf.data(), static_cast<usize>(hdr.out - header_buf.data())};
+        }
+        (void)presenter.DrawText(out, canvas, x + 4.0f, y + 2.0f, kFontPx, header_view, name_col, ui::kDefaultTextLayer,
+                                 viewport_w, viewport_h);
+        std::array<char, 48u> vitals_buf{};
+        const auto vit = std::format_to_n(vitals_buf.data(), vitals_buf.size(), "H{} A{}", std::max<i64>(0, c.hp),
+                                          std::max<i64>(0, c.ap));
+        const StrView vitals_view{vitals_buf.data(), static_cast<usize>(vit.out - vitals_buf.data())};
+        (void)presenter.DrawText(out, canvas, x + 4.0f, y + 10.0f, kFontPx, vitals_view, pal.text,
+                                 ui::kDefaultTextLayer, viewport_w, viewport_h);
+        const f32 hp_ratio = std::clamp(
+            static_cast<f32>(std::max<i64>(0, c.hp)) / static_cast<f32>(std::max<i64>(1, c.max_hp)), 0.0f, 1.0f);
+        const ui::ChromeRect bar{x + 4.0f, y + kCardH - 3.0f, kCardW - 8.0f, 2.0f};
+        ui::RetailUiPresenter::DrawGauge(out, canvas, bar, hp_ratio, hp_ratio < 0.25f ? kLowHpFillColor : kHpFillColor,
+                                         ui::kDefaultWindowLayer + 1u);
+    }
+}
+
+// Classic 1..3-hero party strip used when any active party member displays a status/form tag (e.g. DRG)
+// so the status badge never collides horizontally with the AP/HP column.
+void RenderClassicStatusPartyHud(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out,
+                                 Span<const battle::BattlePartyCardView> cards, ui::WindowSkin skin, u32 viewport_w,
+                                 u32 viewport_h) {
+    if (cards.empty() || !ui::ShouldRenderNativeUiScreen(1u << 1u)) return;
+    constexpr f32 kCardW = 92.0f;
+    constexpr f32 kCardH = 24.0f;
+    constexpr f32 kCardGap = 4.0f;
+    constexpr f32 kCardY = 202.0f;
+    constexpr f32 kCardStartX = 18.0f;
+    constexpr f32 kNameFontPx = 7.0f;
+    constexpr f32 kStatusFontPx = 6.0f;
+    constexpr f32 kStatFontPx = 7.0f;
+    constexpr f32 kStatOffsetX = 55.0f;
+    constexpr f32 kGaugeW = 44.0f;
+    constexpr sdk::ColorRGBA kActiveNameColor{1.0f, 0.90f, 0.42f, 1.0f};
+    constexpr sdk::ColorRGBA kStatusBadgeColor{1.0f, 0.78f, 0.30f, 1.0f};
+    constexpr sdk::ColorRGBA kHpFillColor{0.26f, 0.86f, 0.44f, 1.0f};
+    constexpr sdk::ColorRGBA kLowHpFillColor{0.96f, 0.36f, 0.32f, 1.0f};
+    constexpr sdk::ColorRGBA kApFillColor{0.30f, 0.74f, 0.98f, 1.0f};
+
+    const auto canvas = ui::UICanvas::MakeCanvas(viewport_w, viewport_h);
+    const auto pal = ui::LookupSkinPalette(skin);
+    const usize count = std::min(cards.size(), battle::kClassicPartySlots);
+    for (usize i = 0u; i < count; ++i) {
+        const f32 cx = kCardStartX + static_cast<f32>(i) * (kCardW + kCardGap);
+        const ui::ChromeRect rect{cx, kCardY, kCardW, kCardH};
+        presenter.DrawWindow(out, skin, canvas, rect, ui::kDefaultWindowLayer);
+
+        const auto& c = cards[i];
+        const sdk::ColorRGBA name_col = c.hp <= 0 ? kKoTintColor : (c.active_turn ? kActiveNameColor : pal.text);
+        (void)presenter.DrawText(out, canvas, cx + 4.0f, kCardY + 3.0f, kNameFontPx, c.name, name_col,
+                                 ui::kDefaultTextLayer, viewport_w, viewport_h);
+        if (!c.status_tag.empty()) {
+            const f32 name_w = ui::MeasureProportionalTextPx(presenter.FontMetrics(), c.name, kNameFontPx);
+            const f32 tag_x = std::clamp(cx + 4.0f + name_w + 4.0f, cx + 22.0f, cx + 33.0f);
+            (void)presenter.DrawText(out, canvas, tag_x, kCardY + 4.0f, kStatusFontPx, c.status_tag, kStatusBadgeColor,
+                                     ui::kDefaultTextLayer, viewport_w, viewport_h);
+        }
+
+        std::array<char, 24u> ap_buf{};
+        const auto ap_fmt = std::format_to_n(ap_buf.data(), ap_buf.size(), "AP {}", std::max<i64>(0, c.ap));
+        const StrView ap_view{ap_buf.data(), static_cast<usize>(ap_fmt.out - ap_buf.data())};
+        (void)presenter.DrawText(out, canvas, cx + kStatOffsetX, kCardY + 3.0f, kStatFontPx, ap_view, pal.text,
+                                 ui::kDefaultTextLayer, viewport_w, viewport_h);
+
+        std::array<char, 24u> hp_buf{};
+        const auto hp_fmt = std::format_to_n(hp_buf.data(), hp_buf.size(), "HP {}", std::max<i64>(0, c.hp));
+        const StrView hp_view{hp_buf.data(), static_cast<usize>(hp_fmt.out - hp_buf.data())};
+        (void)presenter.DrawText(out, canvas, cx + kStatOffsetX, kCardY + 12.0f, kStatFontPx, hp_view, pal.text,
+                                 ui::kDefaultTextLayer, viewport_w, viewport_h);
+
+        const f32 hp_ratio = std::clamp(
+            static_cast<f32>(std::max<i64>(0, c.hp)) / static_cast<f32>(std::max<i64>(1, c.max_hp)), 0.0f, 1.0f);
+        const f32 ap_ratio = std::clamp(
+            static_cast<f32>(std::max<i64>(0, c.ap)) / static_cast<f32>(std::max<i64>(1, c.max_ap)), 0.0f, 1.0f);
+        const ui::ChromeRect hp_bar{cx + 4.0f, kCardY + 15.0f, kGaugeW, 3.0f};
+        const ui::ChromeRect ap_bar{cx + 4.0f, kCardY + 19.0f, kGaugeW, 2.0f};
+        ui::RetailUiPresenter::DrawGauge(out, canvas, hp_bar, hp_ratio,
+                                         hp_ratio < 0.25f ? kLowHpFillColor : kHpFillColor,
+                                         ui::kDefaultWindowLayer + 1u);
+        ui::RetailUiPresenter::DrawGauge(out, canvas, ap_bar, ap_ratio, kApFillColor, ui::kDefaultWindowLayer + 1u);
+    }
+}
+
+[[nodiscard]] f32 EstimateMaxBattleEnemyWorldHeight(const GameContent* content, const BattleScene& battle) noexcept {
+    f32 max_h = kBattleEnemySpriteSize;
+    if (content == nullptr) return max_h;
+    for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
+        const BattlerId eid = i < battle.enemies.size() ? battle.enemies[i] : kInvalidBattlerId;
+        const auto* actor = battle.roster.Find(eid);
+        const bool alive = (actor != nullptr && actor->vitals.Alive());
+        const u8 death_ticks = i < battle.enemy_death_ticks.size() ? battle.enemy_death_ticks[i] : 0u;
+        if (!alive && death_ticks >= kEnemyDeathDissolveTicks) continue;
+        const auto& def = battle.enemy_defs[i];
+        const SampledAnimFrame sampled = SampleBattleEnemyFrame(*content, def.sprite_id, def.special_id, def.id,
+                                                                def.name, i, false, battle.anim_tick);
+        if (sampled.image == nullptr) continue;
+        const sdk::Float2 sz = ComputeSpriteWorldSize(sampled.image, kBattleEnemySpriteSize, kBattleEnemySpriteSize);
+        max_h = std::max(max_h, sz.y);
+    }
+    return max_h;
+}
+
+void RenderDefaultBossHpBar(const BattleScene& battle, const story::boss::BossEncounter* boss_prog,
+                            const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, ui::WindowSkin skin,
+                            u32 viewport_w, u32 viewport_h, bool has_banner, bool has_toast) {
+    if (!ui::ShouldRenderNativeUiScreen(1u << 1u)) return;
+    i64 cur_hp = 0;
+    i64 max_hp = 0;
+    for (const BattlerId eid : battle.enemies) {
+        const auto* actor = battle.roster.Find(eid);
+        if (actor == nullptr) continue;
+        cur_hp += std::max<i64>(0, actor->vitals.hp);
+        max_hp += std::max<i64>(1, actor->stats.max_hp);
+    }
+    if (max_hp <= 0 || cur_hp <= 0) return;
+
+    StrView name = (boss_prog != nullptr && !boss_prog->display_name.empty())
+                       ? StrView{boss_prog->display_name}
+                       : (!battle.enemy_defs.empty() ? StrView{battle.enemy_defs.front().name} : StrView{"Boss"});
+    const auto canvas = ui::UICanvas::MakeCanvas(viewport_w, viewport_h);
+    constexpr f32 kBossBoxYBanner = 39.0f;
+    constexpr f32 kBossBoxYToast = 24.0f;
+    constexpr f32 kBossBoxYTop = 6.0f;
+    const f32 box_y = has_banner ? kBossBoxYBanner : (has_toast ? kBossBoxYToast : kBossBoxYTop);
+    const ui::ChromeRect box{60.0f, box_y, 200.0f, 19.0f};
+    const ui::ChromeRect gauge{66.0f, box_y + 12.0f, 188.0f, 4.0f};
+    constexpr u32 kLayer = ui::kDefaultWindowLayer + 5u;
+    const f32 ratio = std::clamp(static_cast<f32>(cur_hp) / static_cast<f32>(max_hp), 0.0f, 1.0f);
+    presenter.DrawWindow(out, skin, canvas, box, kLayer);
+    ui::RetailUiPresenter::DrawGauge(out, canvas, gauge, ratio, kHurtFlashColor, kLayer + 1u);
+    std::array<char, 96u> label_buf{};
+    const auto fmt = std::format_to_n(label_buf.data(), label_buf.size(), "{}   {} / {}", name, cur_hp, max_hp);
+    const StrView label_view{label_buf.data(), static_cast<usize>(fmt.out - label_buf.data())};
+    (void)presenter.DrawText(out, canvas, 66.0f, box_y + 3.0f, 7.5f, label_view, kWhiteColor, kLayer + 2u, viewport_w,
+                             viewport_h);
+}
+
 } // namespace
 
 f32 ComputeWideBossFramingShiftPx(u32 extra_cols, bool eligible) noexcept {
@@ -488,8 +993,11 @@ void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
 
     auto& render = m_render_subhost->scratch;
     auto& ui_presenter = m_render_subhost->ui_presenter;
-    Vec3 arena_center =
-        m_return_location.valid ? m_return_location.position : Vec3{kBattleCamCenter, 0.0f, kBattleCamCenter};
+    const auto* boss_prog = Bosses().Find(battle.encounter_id);
+    const bool is_boss_fight =
+        boss_prog != nullptr ||
+        std::ranges::any_of(battle.enemy_defs, [](const Enemy& e) noexcept { return e.boss || e.special_id != 0u; });
+    Vec3 arena_center = ComputeSafeBattleArenaCenter(m_current_area, m_return_location, is_boss_fight);
     const f32 aspect = static_cast<f32>(std::max(1u, m_viewport_w)) / static_cast<f32>(std::max(1u, m_viewport_h));
     u32 extra_cols = 0u;
     if (aspect > kBaseAspect4x3 * kWideDeadzone) {
@@ -497,44 +1005,67 @@ void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
         extra_cols =
             static_cast<u32>(std::clamp<i64>(std::isfinite(raw) ? static_cast<i64>(raw) : 0, 0, kMaxWideExtraCols));
     }
-    const bool boss_framing_eligible = battle.scripted && battle.enemy_defs.size() == 1u;
+    const bool boss_framing_eligible = (battle.scripted || is_boss_fight) && battle.enemy_defs.size() == 1u;
     const f32 boss_shift_px = ComputeWideBossFramingShiftPx(extra_cols, boss_framing_eligible);
+    const f32 max_enemy_world_h = EstimateMaxBattleEnemyWorldHeight(m_content, battle);
+
+    Vec3 cam_target =
+        ComputeDynamicBattleCameraTarget(m_current_area, arena_center, battle, static_cast<u32>(m_tick_count));
     if (boss_shift_px != 0.0f) {
-        arena_center.x += boss_shift_px * kPxToWorldX;
+        // Shift camera target rather than world arena_center so rendered actors and spell targets stay 1:1 aligned.
+        cam_target.x -= boss_shift_px * kPxToWorldX;
+    }
+    constexpr f32 kTallEnemyThreshold = 2.2f;
+    if (is_boss_fight || max_enemy_world_h > kTallEnemyThreshold) {
+        // Shift target strictly along the isometric camera-up basis (-0.354, +0.865, -0.354) so tall bosses
+        // (e.g. Gaist, Dragon Zombie, Myria) frame cleanly below the Boss HP bar with zero horizontal drift
+        // while keeping party actors and shadows above the Party HUD.
+        constexpr f32 kCamUpXZ = 0.354f;
+        constexpr f32 kCamUpY = 0.865f;
+        const f32 tall_extra = std::clamp(max_enemy_world_h - 2.0f, 0.0f, 2.5f);
+        const f32 lift_up = (is_boss_fight ? 0.90f : 0.35f) + tall_extra * 0.38f;
+        cam_target.x -= lift_up * kCamUpXZ;
+        cam_target.y += lift_up * kCamUpY;
+        cam_target.z -= lift_up * kCamUpXZ;
     }
 
     field::FieldCamera battle_cam{};
-    battle_cam.Reset(
-        ComputeDynamicBattleCameraTarget(m_current_area, arena_center, battle, static_cast<u32>(m_tick_count)));
+    battle_cam.Reset(cam_target);
     if (m_current_area != nullptr) {
         RenderFieldAreaGeometry(services, *m_current_area, m_current_area_index, battle_cam, nullptr, true, alpha);
     } else {
         render.meshes.clear();
         render.draw_meta.clear();
     }
+    EnsureSpellVfxTexturesUploaded(services, battle.vfx_emitter, render);
     FlushEmitterAndSubmitMeshes(services, battle.vfx_emitter, render);
     if (sdk::SupportsRender(services) && m_content != nullptr) {
         const bool adult_era = m_active_scenario_id >= story::Id(story::Chapter::AdultTimeskip);
         const bool whelp = m_active_scenario_id == story::Id(story::Chapter::DaunaMine) && m_roster.ActiveCount() <= 1u;
-        AppendBattleEnemies(services, *m_content, m_current_area, arena_center, battle, render);
+        (void)AppendBattleEnemies(services, *m_content, m_current_area, arena_center, battle, boss_prog, render);
         AppendBattlePartySprites(services, *m_content, m_current_area, arena_center, battle, adult_era, whelp, render);
     }
 
     render.ui_batch.Clear();
     const ui::WindowSkin skin = ActiveWindowSkin();
     const u32 tick = static_cast<u32>(m_tick_count);
+    ::core::SmallVector<battle::BattlePartyCardView, kBattlePartyCardInlineCap> cards{};
+    BuildBattlePartyCards(battle, battle.active_actor_index, cards);
+    const bool use_compact_party_hud = cards.size() > battle::kClassicPartySlots;
+    const bool has_any_status_tag =
+        std::ranges::any_of(cards, [](const battle::BattlePartyCardView& c) noexcept { return !c.status_tag.empty(); });
+    const bool use_custom_party_hud = use_compact_party_hud || has_any_status_tag;
+    const f32 ring_cy = use_compact_party_hud ? 86.0f : kBattleRingCenterY;
     if (IsBattleCommandPhase(battle.phase) && !battle.submenu_open) {
         if (battle.ring.Layer() == battle::RingLayer::TargetSelect) {
             RenderProjectedBattleTargetCursors(battle, m_current_area, arena_center, battle_cam, ui_presenter,
                                                render.ui_batch, tick, m_viewport_w, m_viewport_h);
         } else {
-            ui::RenderCommandRing(battle.ring, ui_presenter, render.ui_batch, kBattleRingCenterX, kBattleRingCenterY,
-                                  skin, tick, m_viewport_w, m_viewport_h);
+            ui::RenderCommandRing(battle.ring, ui_presenter, render.ui_batch, kBattleRingCenterX, ring_cy, skin, tick,
+                                  m_viewport_w, m_viewport_h);
         }
     }
 
-    ::core::SmallVector<battle::BattlePartyCardView, kBattlePartyCardInlineCap> cards{};
-    BuildBattlePartyCards(battle, battle.active_actor_index, cards);
     constexpr usize kMaxBattlePopups = 16u;
     std::array<battle::BattleDamagePopup, kMaxBattlePopups> popup_views{};
     const usize popup_count = std::min(battle.popups.size(), popup_views.size());
@@ -558,16 +1089,28 @@ void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
     const usize win_len =
         win_start < total_entries ? std::min<usize>(kBattleSubmenuPageSize, total_entries - win_start) : 0u;
 
+    const Span<const battle::BattlePartyCardView> all_cards{cards.data(), cards.size()};
     battle::BattleHudView hud_view{};
-    hud_view.party = Span<const battle::BattlePartyCardView>{cards.data(), cards.size()};
+    hud_view.party = use_custom_party_hud ? Span<const battle::BattlePartyCardView>{} : all_cards;
     hud_view.popups = Span<const battle::BattleDamagePopup>{popup_views.data(), popup_count};
-    hud_view.banner = ResolveBattleTargetBanner(battle, hud_view.party);
+    hud_view.banner = ResolveBattleTargetBanner(battle, all_cards);
     hud_view.submenu.open = battle.submenu_open;
     hud_view.submenu.title = battle.submenu_title;
     hud_view.submenu.entries =
         win_len > 0u ? Span<const StrView>{battle.submenu_entries.data() + win_start, win_len} : Span<const StrView>{};
     hud_view.submenu.selected_index = battle.submenu_cursor >= win_start ? (battle.submenu_cursor - win_start) : 0u;
     ui::RenderBattleHud(ui_presenter, render.ui_batch, hud_view, skin, tick, m_viewport_w, m_viewport_h);
+    if (use_compact_party_hud) {
+        RenderCompactMultiHeroPartyHud(ui_presenter, render.ui_batch, all_cards, skin, m_viewport_w, m_viewport_h);
+    } else if (has_any_status_tag) {
+        RenderClassicStatusPartyHud(ui_presenter, render.ui_batch, all_cards, skin, m_viewport_w, m_viewport_h);
+    }
+    if (is_boss_fight && !m_enhanced.vanilla_caps && !m_enhanced.show_boss_hp_bar &&
+        battle.phase != BattlePhase::Victory && battle.phase != BattlePhase::Defeat) {
+        const bool has_toast = m_toast.Active() && BuildCurrentOverlayPlan(false).allow_gameplay_notices;
+        RenderDefaultBossHpBar(battle, boss_prog, ui_presenter, render.ui_batch, skin, m_viewport_w, m_viewport_h,
+                               !hud_view.banner.empty(), has_toast);
+    }
     RenderBattleOverlayWindows(battle, m_content, ui_presenter, render.ui_batch, skin, m_viewport_w, m_viewport_h);
     AppendScenePhaseHudOverlays(render.ui_batch);
 

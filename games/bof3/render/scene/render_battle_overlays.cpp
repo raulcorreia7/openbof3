@@ -248,16 +248,37 @@ void SceneHost::AppendScenePhaseHudOverlays(ui::UiDrawBatch& batch) const {
                                                       rect.y + (rect.h - kSmallPx) * 0.5f, kSmallPx, text, kWhiteColor,
                                                       kOverlayTextLayer, m_viewport_w, m_viewport_h);
     };
+    const auto* active_battle = std::get_if<BattleScene>(&m_scene);
+    const bool battle_has_banner =
+        active_battle != nullptr &&
+        (!active_battle->banner.empty() || (IsBattleCommandPhase(active_battle->phase) &&
+                                            active_battle->ring.Layer() == battle::RingLayer::TargetSelect));
+
     if (layout.show_encounter_badge && ui::ShouldRenderNativeUiScreen(1u << 0u)) {
         draw_badge(layout.encounter_rect, layout.encounter_text.View());
     }
     if (layout.show_dt_badge && ui::ShouldRenderNativeUiScreen(1u << 0u)) {
         draw_badge(layout.dt_rect, layout.dt_text.View());
     }
-    if (layout.show_toast) draw_badge(layout.toast_rect, layout.toast_text);
+    if (layout.show_toast) {
+        auto toast_rect = layout.toast_rect;
+        if (battle_has_banner) {
+            constexpr f32 kBannerSafeToastY = 2.0f;
+            constexpr f32 kBannerSafeToastH = 14.0f;
+            toast_rect.y = kBannerSafeToastY;
+            toast_rect.h = kBannerSafeToastH;
+        }
+        draw_badge(toast_rect, layout.toast_text);
+    }
     if (layout.show_boss_bar && ui::ShouldRenderNativeUiScreen(1u << 1u)) {
-        const ui::ChromeRect rect{layout.boss_rect.x, layout.boss_rect.y, layout.boss_rect.w, layout.boss_rect.h};
-        const ui::ChromeRect gauge{layout.boss_gauge_rect.x, layout.boss_gauge_rect.y, layout.boss_gauge_rect.w,
+        constexpr f32 kBossBarYBanner = 39.0f;
+        constexpr f32 kBossBarYToast = 24.0f;
+        constexpr f32 kBossBarYTop = 6.0f;
+        constexpr f32 kBossBarH = 19.0f;
+        constexpr f32 kBossGaugeOffsetY = 12.0f;
+        const f32 boss_y = battle_has_banner ? kBossBarYBanner : (layout.show_toast ? kBossBarYToast : kBossBarYTop);
+        const ui::ChromeRect rect{layout.boss_rect.x, boss_y, layout.boss_rect.w, kBossBarH};
+        const ui::ChromeRect gauge{layout.boss_gauge_rect.x, boss_y + kBossGaugeOffsetY, layout.boss_gauge_rect.w,
                                    layout.boss_gauge_rect.h};
         m_render_subhost->ui_presenter.DrawWindow(batch, skin, canvas, rect, kOverlayWinLayer);
         ui::RetailUiPresenter::DrawGauge(batch, canvas, gauge, layout.boss_hp_ratio, kHurtFlashColor,

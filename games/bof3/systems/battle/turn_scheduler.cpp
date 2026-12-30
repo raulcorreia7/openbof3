@@ -1,10 +1,13 @@
 #include "turn_scheduler.hpp"
 
 #include <bof3/systems/core/events.hpp>
+#include <bof3/systems/core/rule_pipelines.hpp>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
+#include <utility>
 
 namespace bof3::battle {
 namespace {
@@ -119,6 +122,7 @@ bool TurnScheduler::ShouldIncludeCombatant(const RoundCombatantInput& c, bool pr
 
 i64 TurnScheduler::ComputeBaseInitiative(const RoundCombatantInput& c, const TurnOrderOptions& opts,
                                          sim::DeterministicRng& rng) const noexcept {
+    i64 initiative = 0;
     if (c.is_ally) {
         const TurnOrder::PartyInput pi{
             .agility = ::core::ClampTo<u16>(c.agility, i64{0}, kMaxCallbackAgility),
@@ -126,9 +130,23 @@ i64 TurnScheduler::ComputeBaseInitiative(const RoundCombatantInput& c, const Tur
             .command_type = CommandToRetailType(c.command_kind),
             .ability_type = c.ability_type,
         };
-        return SaturatingAdd(m_formulas.turns.party_speed(pi), std::max<i64>(0, c.agility) - pi.agility);
+        initiative = SaturatingAdd(m_formulas.turns.party_speed(pi), std::max<i64>(0, c.agility) - pi.agility);
+    } else {
+        initiative = SaturatingAdd(std::max<i64>(0, c.agility), RollAgilityJitter(rng, opts.rng_mode));
     }
-    return SaturatingAdd(std::max<i64>(0, c.agility), RollAgilityJitter(rng, opts.rng_mode));
+    if (const auto active = bof3::core::CurrentActiveRules(); active.rules != nullptr) {
+        const std::array<std::pair<::core::StrView, ::core::f64>, 2u> params{{
+            {"agility", static_cast<::core::f64>(c.agility)},
+            {"level", static_cast<::core::f64>(c.level)},
+        }};
+        const auto ruled =
+            bof3::core::EvaluateLuauRule(active.rules, ::core::StrID{"battle.turn_speed"},
+                                         static_cast<::core::f64>(initiative), c.is_ally ? "party" : "enemy", params);
+        if (!ruled.cancelled) {
+            initiative = static_cast<i64>(std::llround(ruled.value));
+        }
+    }
+    return initiative;
 }
 
 bool TurnScheduler::CheckExTurnQualified(const RoundCombatantInput& c, i64 opp_agi_sum, i64 opp_count, i64 opp_max_agi,
@@ -136,20 +154,32 @@ bool TurnScheduler::CheckExTurnQualified(const RoundCombatantInput& c, i64 opp_a
     if (!opts.ex_turn_enabled) return false;
     // Retail Battle_FlagPreemptiveTurns never increments local_hits for enemies, silently dropping enemy EX-turns.
     if (!c.is_ally && !opts.fix_enemy_ex_turns) return false;
+    bool qualified = false;
+    const i64 opp_avg = opp_count > 0 ? (opp_agi_sum / opp_count) : 0;
     if (opts.fix_agility_ex_turn_tie) {
-        return QualifiesForExTurnExact(c.agility, opp_agi_sum, opp_count, opp_max_agi, opts.rng_mode);
-    }
-    if (opts.rng_mode == sim::RngMode::Lucky) {
-        return QualifiesForExTurn(c.agility, opp_count > 0 ? (opp_agi_sum / opp_count) : 0, opp_max_agi, opts.rng_mode);
-    }
-    if (opp_count > 0 && opp_agi_sum > 0 && m_formulas.extra_turn != nullptr &&
-        m_formulas.extra_turn != IsAgilityHighForExTurn) {
+        qualified = QualifiesForExTurnExact(c.agility, opp_agi_sum, opp_count, opp_max_agi, opts.rng_mode);
+    } else if (opts.rng_mode == sim::RngMode::Lucky) {
+        qualified = QualifiesForExTurn(c.agility, opp_avg, opp_max_agi, opts.rng_mode);
+    } else if (opp_count > 0 && opp_agi_sum > 0 && m_formulas.extra_turn != nullptr &&
+               m_formulas.extra_turn != IsAgilityHighForExTurn) {
         const i32 clamped_actor = ::core::SaturateCast<i32>(c.agility);
-        const i32 clamped_avg = ::core::SaturateCast<i32>(opp_agi_sum / opp_count);
+        const i32 clamped_avg = ::core::SaturateCast<i32>(opp_avg);
         const i32 clamped_max = ::core::SaturateCast<i32>(opp_max_agi);
-        return m_formulas.extra_turn(clamped_actor, clamped_avg, clamped_max);
+        qualified = m_formulas.extra_turn(clamped_actor, clamped_avg, clamped_max);
+    } else {
+        qualified = QualifiesForExTurn(c.agility, opp_avg, opp_max_agi, opts.rng_mode);
     }
-    return QualifiesForExTurn(c.agility, opp_count > 0 ? (opp_agi_sum / opp_count) : 0, opp_max_agi, opts.rng_mode);
+    if (const auto active = bof3::core::CurrentActiveRules(); active.rules != nullptr) {
+        const std::array<std::pair<::core::StrView, ::core::f64>, 3u> params{{
+            {"agility", static_cast<::core::f64>(c.agility)},
+            {"opp_avg", static_cast<::core::f64>(opp_avg)},
+            {"opp_max", static_cast<::core::f64>(opp_max_agi)},
+        }};
+        const auto ruled = bof3::core::EvaluateLuauRule(active.rules, ::core::StrID{"battle.ex_turn"},
+                                                        qualified ? 1.0 : 0.0, c.is_ally ? "party" : "enemy", params);
+        qualified = !ruled.cancelled && ruled.value >= 0.5;
+    }
+    return qualified;
 }
 
 void TurnScheduler::TryAppendExTurn(const RoundCombatantInput& c, i64 initiative, i64 opp_agi_sum, i64 opp_count,

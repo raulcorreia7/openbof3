@@ -1,11 +1,14 @@
 #include <bof3/extras/gameplay_fixes.hpp>
 #include <bof3/extras/scaling_runtime.hpp>
 #include <bof3/systems/core/events.hpp>
+#include <bof3/systems/core/rule_pipelines.hpp>
 
 #include "combat_resolver_internal.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <limits>
 #include <utility>
 
 namespace bof3::battle {
@@ -138,11 +141,35 @@ void ApplyMagicFormation(BattleRoster& roster, Span<const BattlerId> party_slots
                                             bool target_is_ally, const CombatOptions& opts) noexcept {
     const i32 base_crit = std::clamp(::core::math::RoundI32(atk.crit_rate), 0, kPercentFullI32);
     const i32 rng_bonus = opts.rng_mode == sim::RngMode::Lucky ? kLuckyCritBonusPct : 0;
+    i32 crit_pct = base_crit + rng_bonus;
     if (opts.scaling != nullptr && opts.scaling->IsActive()) {
-        return extras::EvaluateUnifiedPhysicalCritPct(*opts.scaling, base_crit, atk.agility, def.agility,
-                                                      !target_is_ally, opts.party_avg_level, rng_bonus);
+        crit_pct = extras::EvaluateUnifiedPhysicalCritPct(*opts.scaling, base_crit, atk.agility, def.agility,
+                                                          !target_is_ally, opts.party_avg_level, rng_bonus);
     }
-    return base_crit + rng_bonus;
+    if (opts.rules != nullptr) {
+        const std::array<std::pair<StrView, f64>, 2u> params{{
+            {"agility", static_cast<f64>(atk.agility)},
+            {"target_agility", static_cast<f64>(def.agility)},
+        }};
+        const auto ruled = bof3::core::EvaluateLuauRule(opts.rules, "battle.crit"_id, static_cast<f64>(crit_pct),
+                                                        target_is_ally ? "enemy" : "party", params);
+        if (ruled.cancelled) return 0;
+        crit_pct = ::core::ClampTo<i32>(::core::math::RoundI32(ruled.value), 0, kPercentFullI32);
+    }
+    return crit_pct;
+}
+
+[[nodiscard]] i64 ApplyDamageRulePipelines(const sim::RulePipelineRegistry* rules, i64 damage, StrView tag,
+                                           Span<const std::pair<StrView, f64>> params = {}) noexcept {
+    if (rules == nullptr) return damage;
+    f64 val = static_cast<f64>(damage);
+    const auto dmg_res = bof3::core::EvaluateLuauRule(rules, "battle.damage"_id, val, tag, params);
+    if (!dmg_res.cancelled) val = dmg_res.value;
+    const auto cap_res = bof3::core::EvaluateLuauRule(rules, "bof3.damage_limit"_id, val, tag);
+    if (!cap_res.cancelled) val = cap_res.value;
+    const f64 clamped = std::clamp<f64>(val, static_cast<f64>(std::numeric_limits<i64>::min() / 2),
+                                        static_cast<f64>(std::numeric_limits<i64>::max() / 2));
+    return static_cast<i64>(std::llround(clamped));
 }
 
 [[nodiscard]] i64 ApplyPhysicalScalingPlan(i64 dmg, const party::ResolvedAttributes& atk,
@@ -201,7 +228,8 @@ void ApplyMagicFormation(BattleRoster& roster, Span<const BattlerId> party_slots
     if ((target_status & kBattleStatusPoisoned) != 0u) dmg -= dmg / kCritBonusDiv;
     if (guarding) dmg = std::max<i64>(1, dmg / 2);
     if (def_flags.damage_immune) return 0;
-    return ApplyPhysicalScalingPlan(std::max<i64>(1, dmg), atk, def, target_is_ally, opts);
+    const i64 base_out = ApplyPhysicalScalingPlan(std::max<i64>(1, dmg), atk, def, target_is_ally, opts);
+    return ApplyDamageRulePipelines(opts.rules, base_out, "physical");
 }
 
 [[nodiscard]] i32 ApplyPhysicalMitigation(const BattleDamage& rules, i32 dmg, FormationId formation,
@@ -406,7 +434,10 @@ i64 CombatResolver::RollPhysicalDamage(const party::ResolvedAttributes& atk, con
     if (m_formulas.normal_damage_modifier.Active()) {
         dmg = m_formulas.normal_damage_modifier.Modulate(dmg);
     }
-    const i64 scaled = ApplyPhysicalScalingPlan(std::max<i64>(1, dmg), atk, def, target_is_ally, opts);
+    i64 scaled = ApplyPhysicalScalingPlan(std::max<i64>(1, dmg), atk, def, target_is_ally, opts);
+    if (!m_formulas.normal_damage_modifier.Active()) {
+        scaled = ApplyDamageRulePipelines(opts.rules, scaled, "physical");
+    }
     return extras::VanillaCaps{.enabled = opts.vanilla_caps}.ClampDamage(scaled);
 }
 
@@ -440,6 +471,13 @@ i64 CombatResolver::RollMagicDamage(i64 base_power, i64 caster_int, i64 target_i
     if (guarding && damage > 0) damage /= 2;
     if (elem_mod > 0 && damage == 0) damage = 1;
     if (fix_mdef && elem_mod < 0 && damage >= 0) damage = -1;
+    if (opts.rules != nullptr) {
+        const std::array<std::pair<StrView, f64>, 2u> params{{
+            {"elements", static_cast<f64>(elements)},
+            {"target_is_ally", target_is_ally ? 1.0 : 0.0},
+        }};
+        damage = ApplyDamageRulePipelines(opts.rules, damage, "magic", params);
+    }
     return extras::VanillaCaps{.enabled = opts.vanilla_caps}.ClampDamage(damage);
 }
 
@@ -512,6 +550,22 @@ EscapeOutcome CombatResolver::AttemptEscape(const BattleRoster& roster, Span<con
         chance64 = static_cast<u8>(std::min(points, detail::combat::kEscapeChanceLimit));
     } else {
         chance64 = BattleEscapeChance(diff, eff_attempt, low_hp);
+    }
+    if (opts.rules != nullptr) {
+        const std::array<std::pair<StrView, f64>, 3u> params{{
+            {"attempt", static_cast<f64>(eff_attempt)},
+            {"agi_diff", static_cast<f64>(diff)},
+            {"low_hp", low_hp ? 1.0 : 0.0},
+        }};
+        const auto ruled =
+            bof3::core::EvaluateLuauRule(opts.rules, "battle.escape"_id, static_cast<f64>(chance64), "normal", params);
+        if (ruled.cancelled) {
+            out.chance = 0u;
+            out.escaped = false;
+            return out;
+        }
+        chance64 = static_cast<u8>(
+            std::clamp<i64>(static_cast<i64>(std::llround(ruled.value)), 0, static_cast<i64>(kMaxEscapeRoll + 1u)));
     }
     out.chance = chance64;
     out.escaped = rng.Range(0u, kMaxEscapeRoll) <= chance64;

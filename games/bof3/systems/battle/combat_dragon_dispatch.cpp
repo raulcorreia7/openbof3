@@ -1,9 +1,12 @@
 #include <bof3/extras/gameplay_fixes.hpp>
 #include <bof3/systems/core/events.hpp>
+#include <bof3/systems/core/rule_pipelines.hpp>
 
 #include "combat_actions_internal.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <utility>
 
 namespace bof3::battle {
@@ -17,8 +20,45 @@ constexpr StrView kDragonState = "battle.dragon";
            !ally.flags.fused_into_dragon;
 }
 
+// Resolves a battler's identity into canonical runtime fusion IDs:
+// Ryu=0, NinaChild=1, Rei=2, Teepo=3, Momo=4, Peco=5, Garr=6, RyuAdult=7, NinaAdult=8.
+// Unnamed actors constructed with retail CharacterForm/kCharacterIdPeco indices are normalized cleanly.
+[[nodiscard]] Opt<u8> ResolveFusionMemberId(const CharacterIdentity& id) noexcept {
+    const usize name_len = ::strnlen(id.name.data(), id.name.size());
+    if (name_len > 0u) {
+        const StrView name{id.name.data(), name_len};
+        if (name == "Ryu" || name == "ryu") return id.age_stage != 0u ? u8{7u} : u8{0u};
+        if (name == "Nina" || name == "nina") return id.age_stage != 0u ? u8{8u} : u8{1u};
+        if (name == "Rei" || name == "rei") return u8{2u};
+        if (name == "Teepo" || name == "teepo") return u8{3u};
+        if (name == "Momo" || name == "momo") return u8{4u};
+        if (name == "Peco" || name == "peco") return u8{5u};
+        if (name == "Garr" || name == "garr") return u8{6u};
+    }
+    if (!std::in_range<u8>(id.character_id)) return std::nullopt;
+    switch (static_cast<u8>(id.character_id)) {
+    case 0u:
+        return id.age_stage != 0u ? u8{7u} : u8{0u};
+    case 1u:
+        return id.age_stage != 0u ? u8{8u} : u8{1u};
+    case 2u:
+        return u8{6u}; // Retail CharacterForm::Garr -> canonical Garr (6)
+    case 3u:
+        return u8{3u}; // Teepo
+    case 4u:
+        return u8{2u}; // Retail CharacterForm::Rei -> canonical Rei (2)
+    case 5u:
+        return u8{4u}; // Retail CharacterForm::Momo -> canonical Momo (4)
+    case 6u:
+        return u8{5u}; // Retail CharacterForm::Peco / kCharacterIdPeco -> canonical Peco (5)
+    default:
+        return static_cast<u8>(id.character_id);
+    }
+}
+
 void ApplyDragonSpliceToActor(BattleRoster& roster, BattlerId actor_id, BattleActor& caster,
-                              const party::DragonSpliceResult& splice, Span<const BattlerId> allies) {
+                              const party::DragonSpliceResult& splice, Span<const BattlerId> allies,
+                              const CombatOptions& opts) {
     constexpr usize kStatIdxMaxHp = 0u;
     constexpr usize kStatIdxPower = 1u;
     constexpr usize kStatIdxDefense = 2u;
@@ -29,10 +69,15 @@ void ApplyDragonSpliceToActor(BattleRoster& roster, BattlerId actor_id, BattleAc
     static_assert(kResistCopyCount <= ElementalAffinity::kElementCount);
     static_assert(kResistCopyCount <= party::kDragonResistCount);
 
-    const auto scale_stat = [](i64 base_val, i32 mult_tenths) noexcept -> i64 {
-        const i64 clamped_mult = std::max<i64>(1, static_cast<i64>(mult_tenths));
-        return std::max<i64>(1, SaturatingAdd(SaturatingMul(base_val / kDragonStatTenthsDiv, clamped_mult),
-                                              base_val % kDragonStatTenthsDiv * clamped_mult / kDragonStatTenthsDiv));
+    const auto scale_stat = [&](i64 base_val, i32 mult_tenths, StrView stat_tag) -> i64 {
+        i64 effective_mult = std::max<i64>(1, static_cast<i64>(mult_tenths));
+        if (opts.rules != nullptr) {
+            const auto res = bof3::core::EvaluateLuauRule(opts.rules, ::core::StrID{"dragon.stat_mult"},
+                                                          static_cast<::core::f64>(effective_mult), stat_tag);
+            if (!res.cancelled) effective_mult = std::max<i64>(1, static_cast<i64>(std::llround(res.value)));
+        }
+        return std::max<i64>(1, SaturatingAdd(SaturatingMul(base_val / kDragonStatTenthsDiv, effective_mult),
+                                              base_val % kDragonStatTenthsDiv * effective_mult / kDragonStatTenthsDiv));
     };
     // A splice overrides equipment resistances for this battle only.
     const auto& ranks = caster.affinity.resistance;
@@ -41,20 +86,26 @@ void ApplyDragonSpliceToActor(BattleRoster& roster, BattlerId actor_id, BattleAc
     caster.dragon_form.genes.clear();
     for (usize i = 0; i < splice.gene_count; ++i) caster.dragon_form.genes.push_back(splice.genes[i]);
     caster.active_dragon.saved_base = party::PartyBaseStats::FromBase(caster.base);
-    caster.base.max_hp = scale_stat(caster.base.max_hp, splice.multipliers_tenths[kStatIdxMaxHp]);
-    caster.base.power = scale_stat(caster.base.power, splice.multipliers_tenths[kStatIdxPower]);
-    caster.base.defense = scale_stat(caster.base.defense, splice.multipliers_tenths[kStatIdxDefense]);
-    caster.base.agility = scale_stat(caster.base.agility, splice.multipliers_tenths[kStatIdxAgility]);
-    caster.base.intelligence = scale_stat(caster.base.intelligence, splice.multipliers_tenths[kStatIdxIntelligence]);
+    for (usize i = 0u; i < kResistCopyCount; ++i) caster.active_dragon.saved_resistances[i] = ranks[i];
+    caster.base.max_hp = scale_stat(caster.base.max_hp, splice.multipliers_tenths[kStatIdxMaxHp], "hp");
+    caster.base.power = scale_stat(caster.base.power, splice.multipliers_tenths[kStatIdxPower], "power");
+    caster.base.defense = scale_stat(caster.base.defense, splice.multipliers_tenths[kStatIdxDefense], "defense");
+    caster.base.agility = scale_stat(caster.base.agility, splice.multipliers_tenths[kStatIdxAgility], "agility");
+    caster.base.intelligence =
+        scale_stat(caster.base.intelligence, splice.multipliers_tenths[kStatIdxIntelligence], "intelligence");
     for (usize i = 0u; i < kResistCopyCount; ++i) {
         caster.affinity.resistance[i] = splice.resistances[i];
     }
     const u16 upkeep = static_cast<u16>((static_cast<u32>(splice.total_ap_cost) + 1u) / 2u);
+    caster.active_dragon.abilities = splice.abilities;
+    caster.active_dragon.ability_count = splice.ability_count;
+    caster.active_dragon.palette_id = splice.palette_id;
     caster.active_dragon.form = splice.form;
     caster.active_dragon.ap_per_turn = upkeep;
     caster.active_dragon.active = true;
     caster.active_dragon.controlled = splice.controlled;
     caster.active_dragon.berserk = splice.berserk;
+    if (splice.berserk || !splice.controlled) caster.flags.weretiger_turns = 1u;
     caster.dragon_form.form_id = static_cast<u32>(splice.form);
     caster.dragon_form.ap_per_turn = upkeep;
     caster.dragon_form.active = true;
@@ -87,6 +138,7 @@ void RevertDragonOnActor(BattleRoster& roster, BattlerId actor_id, BattleActor& 
     caster.mod_data.Erase(kDragonState, "resistances");
     caster.active_dragon = {};
     caster.dragon_form = {};
+    caster.flags.weretiger_turns = 0u;
     caster.dirty_stats = true;
     (void)roster.RecomputeStats(actor_id);
     for (BattleActor& ally : roster.actors.Values()) {
@@ -110,16 +162,17 @@ ActionOutcome TryTransformDragon(BattleRoster& roster, BattlerId actor, BattleAc
     ::core::SmallVector<u8, kInlineBattleTeamCapacity> living_others{};
     for (const BattlerId aid : allies) {
         if (aid == actor) continue;
-        if (const BattleActor* a = roster.Find(aid);
-            a != nullptr && CanFuse(*a) && std::in_range<u8>(a->identity.character_id)) {
-            living_others.push_back(static_cast<u8>(a->identity.character_id));
+        if (const BattleActor* a = roster.Find(aid); a != nullptr && CanFuse(*a)) {
+            if (const auto resolved = ResolveFusionMemberId(a->identity); resolved.has_value()) {
+                living_others.push_back(*resolved);
+            }
         }
     }
     const auto splice = opts.dragon_catalog->ResolveSplice(genes, living_others);
     if (splice.used_party_fusion && living_others.empty()) return {};
     if (std::cmp_less(caster.vitals.ap, splice.total_ap_cost)) return {};
     caster.vitals.ap = std::max<i64>(0, caster.vitals.ap - static_cast<i64>(splice.total_ap_cost));
-    ApplyDragonSpliceToActor(roster, actor, caster, splice, allies);
+    ApplyDragonSpliceToActor(roster, actor, caster, splice, allies, opts);
     return ActionOutcome{.executed = true, .hit = true, .dragon_transformed = true};
 }
 
@@ -131,10 +184,19 @@ RoundEnd::DragonUpkeepOrderOutcome CombatResolver::StepDragonUpkeep(BattleRoster
     BattleActor* member = roster.Find(actor);
     if (member == nullptr || !member->active_dragon.active) return {};
     const bool fix_order = opts.fixes != nullptr && opts.fixes->fix_dragon_upkeep_order;
+    i64 drain_cost = static_cast<i64>(member->active_dragon.ap_per_turn);
+    if (opts.rules != nullptr) {
+        try {
+            const auto rule_res = bof3::core::EvaluateLuauRule(opts.rules, ::core::StrID{"dragon.ap_drain"},
+                                                               static_cast<::core::f64>(drain_cost), {});
+            if (!rule_res.cancelled) drain_cost = std::max<i64>(0, static_cast<i64>(std::llround(rule_res.value)));
+        } catch (...) {
+            drain_cost = static_cast<i64>(member->active_dragon.ap_per_turn);
+        }
+    }
     const auto res = !member->vitals.Alive()
                          ? RoundEnd::DragonUpkeepOrderOutcome{.dragon_reverted = true, .ap_after = member->vitals.ap}
-                         : RoundEnd::StepDragonUpkeepAndRegen(member->vitals.ap, member->stats.max_ap,
-                                                              static_cast<i64>(member->active_dragon.ap_per_turn),
+                         : RoundEnd::StepDragonUpkeepAndRegen(member->vitals.ap, member->stats.max_ap, drain_cost,
                                                               ap_regen, fix_order);
     member->vitals.ap = res.ap_after;
     if (res.dragon_reverted) {

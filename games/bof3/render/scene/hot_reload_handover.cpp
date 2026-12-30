@@ -1,11 +1,14 @@
 #include <bof3/assets/schema/serde.hpp>
 #include <engine/core/hash.hpp>
+#include <engine/sim/mod_profile.hpp>
 
 #include "host_internal.hpp"
 #include "scene_frame_codec.hpp"
+#include "story_audio_subhost.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <utility>
 
 namespace bof3::scene {
@@ -189,7 +192,12 @@ usize SceneHost::Serialize(std::vector<byte>& out_bytes) const {
     const usize stack_depth = m_scene_stack.Depth();
     if (stack_depth == 0u || stack_depth > kMaxSerializedStackDepth) return 0u;
 
-    const save::WorldSnapshot snap = CaptureSnapshot();
+    save::WorldSnapshot snap = CaptureSnapshot();
+    if (!m_runtime.ModSaves().blobs.empty()) {
+        const auto encoded = sim::EncodeModState(m_runtime.ModSaves(), {});
+        snap.mod_state_bytes.resize(encoded.size());
+        if (!encoded.empty()) std::memcpy(snap.mod_state_bytes.data(), encoded.data(), encoded.size());
+    }
     const std::vector<byte> snap_bytes = save::SerializeWorldSnapshot(snap);
     std::vector<byte> body{};
     constexpr usize kSnapshotHeaderReserveBytes = 256u;
@@ -232,7 +240,18 @@ bool SceneHost::Deserialize(ByteSpan bytes) {
     if (*maybe_magic == save::kWorldSnapshotMagic) {
         const auto parsed = save::DeserializeWorldSnapshot(bytes);
         if (!parsed.has_value()) return false;
-        return RestoreSnapshot(*parsed);
+        if (!RestoreSnapshot(*parsed)) return false;
+        if (!parsed->mod_state_bytes.empty()) {
+            sim::ModSaveStore decoded_saves{};
+            std::vector<sim::ModSetting> decoded_settings{};
+            const ByteSpan raw{reinterpret_cast<const byte*>(parsed->mod_state_bytes.data()),
+                               parsed->mod_state_bytes.size()};
+            if (sim::DecodeModState(raw, decoded_saves, decoded_settings)) {
+                m_runtime.ModSaves() = std::move(decoded_saves);
+                if (m_story_audio->luau_host) m_story_audio->luau_host->RestoreModSaves();
+            }
+        }
+        return true;
     }
 
     ParsedHandoverEnvelope env{};
@@ -247,6 +266,16 @@ bool SceneHost::Deserialize(ByteSpan bytes) {
     auto apply_envelope = [&](const ParsedHandoverEnvelope& target,
                               std::vector<std::unique_ptr<IScene>>& scenes) -> bool {
         RestoreBaseWorldState(target.base_snapshot);
+        if (!target.base_snapshot.mod_state_bytes.empty()) {
+            sim::ModSaveStore decoded_saves{};
+            std::vector<sim::ModSetting> decoded_settings{};
+            const ByteSpan raw{reinterpret_cast<const byte*>(target.base_snapshot.mod_state_bytes.data()),
+                               target.base_snapshot.mod_state_bytes.size()};
+            if (sim::DecodeModState(raw, decoded_saves, decoded_settings)) {
+                m_runtime.ModSaves() = std::move(decoded_saves);
+                if (m_story_audio->luau_host) m_story_audio->luau_host->RestoreModSaves();
+            }
+        }
         m_scene_stack.Clear(*this);
         for (usize i = 0u; i < scenes.size(); ++i) {
             if (!m_scene_stack.Push(*this, std::move(scenes[i]))) return false;

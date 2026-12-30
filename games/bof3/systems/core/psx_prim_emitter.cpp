@@ -110,13 +110,16 @@ void PsxPrimEmitter::EmitSprt(Vec3 origin, Vec2 size, Vec2 uv0, Vec2 uv1, u64 te
     prim.abr = abr;
     prim.semi_transparent = semi_transparent;
     prim.stp = stp;
-    prim.verts[0] = PsxVertex{.position = origin, .uv = uv0, .r = r, .g = g, .b = b};
-    prim.verts[1] =
-        PsxVertex{.position = {origin.x + size.x, origin.y, origin.z}, .uv = {uv1.x, uv0.y}, .r = r, .g = g, .b = b};
-    prim.verts[2] =
-        PsxVertex{.position = {origin.x, origin.y + size.y, origin.z}, .uv = {uv0.x, uv1.y}, .r = r, .g = g, .b = b};
+    const f32 half_w = size.x * 0.5f;
+    const f32 half_h = size.y * 0.5f;
+    prim.verts[0] =
+        PsxVertex{.position = {origin.x - half_w, origin.y - half_h, origin.z}, .uv = uv0, .r = r, .g = g, .b = b};
+    prim.verts[1] = PsxVertex{
+        .position = {origin.x + half_w, origin.y - half_h, origin.z}, .uv = {uv1.x, uv0.y}, .r = r, .g = g, .b = b};
+    prim.verts[2] = PsxVertex{
+        .position = {origin.x - half_w, origin.y + half_h, origin.z}, .uv = {uv0.x, uv1.y}, .r = r, .g = g, .b = b};
     prim.verts[kQuadBrIdx] =
-        PsxVertex{.position = {origin.x + size.x, origin.y + size.y, origin.z}, .uv = uv1, .r = r, .g = g, .b = b};
+        PsxVertex{.position = {origin.x + half_w, origin.y + half_h, origin.z}, .uv = uv1, .r = r, .g = g, .b = b};
     m_prims.push_back(prim);
 }
 

@@ -1,11 +1,14 @@
 #include <bof3/extras/scaling_runtime.hpp>
 #include <bof3/systems/core/events.hpp>
+#include <bof3/systems/core/rule_pipelines.hpp>
 
 #include "combat_actions_internal.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
+#include <limits>
 
 namespace bof3::battle {
 namespace {
@@ -125,10 +128,28 @@ void ApplyMagicDamageScaled(BattleRoster& roster, BattlerId actor, BattlerId tar
         const i32 phys_crit =
             extras::EvaluateUnifiedPhysicalCritPct(*opts.scaling, static_cast<i64>(atk.crit_rate), atk.agility,
                                                    def.agility, !target_is_ally, opts.party_avg_level);
-        const i32 spell_crit_pct = extras::EvaluateUnifiedSpellCritPct(*opts.scaling, atk.intelligence,
-                                                                       def.intelligence, phys_crit, !target_is_ally);
+        i32 spell_crit_pct = extras::EvaluateUnifiedSpellCritPct(*opts.scaling, atk.intelligence, def.intelligence,
+                                                                 phys_crit, !target_is_ally);
+        if (opts.rules != nullptr) {
+            const std::array<std::pair<StrView, f64>, 2u> crit_params{{
+                {"intelligence", static_cast<f64>(atk.intelligence)},
+                {"target_intelligence", static_cast<f64>(def.intelligence)},
+            }};
+            const auto ruled = bof3::core::EvaluateLuauRule(opts.rules, ::core::StrID{"battle.crit"},
+                                                            static_cast<f64>(spell_crit_pct), "spell", crit_params);
+            spell_crit_pct = ruled.cancelled ? 0 : ::core::ClampTo<i32>(::core::math::RoundI32(ruled.value), 0, 100);
+        }
         if (spell_crit_pct > 0 && rng.RollPercent(spell_crit_pct, !target_is_ally)) {
             dmg = extras::ApplySpellCritDamageScaled(*opts.scaling, dmg);
+            presented_crit = crit_latch.Consume(true);
+            out.critical = out.critical || presented_crit;
+        }
+    } else if (dmg > 0 && opts.rules != nullptr) {
+        const auto ruled = bof3::core::EvaluateLuauRule(opts.rules, ::core::StrID{"battle.crit"}, 0.0, "spell");
+        const i32 spell_crit_pct =
+            ruled.cancelled ? 0 : ::core::ClampTo<i32>(::core::math::RoundI32(ruled.value), 0, 100);
+        if (spell_crit_pct > 0 && rng.RollPercent(spell_crit_pct, !target_is_ally)) {
+            dmg = SaturatingAdd(dmg, dmg / 2);
             presented_crit = crit_latch.Consume(true);
             out.critical = out.critical || presented_crit;
         }
@@ -292,8 +313,19 @@ void ApplyMagicOnTarget(BattleRoster& roster, BattlerId actor, BattlerId target,
         const i64 factor = std::max<i64>(0, pct) * kVariance[rng.Index(kVariance.size())];
         const i64 base = caster.vitals.hp / divisor;
         constexpr i64 kScale = internal::kPercentFull * internal::kPercentFull;
-        const i64 damage = SaturatingAdd(SaturatingMul(base / kScale, factor), base % kScale * factor / kScale);
-        hp(std::max<i64>(0, damage - defense));
+        i64 damage = std::max<i64>(
+            0, SaturatingAdd(SaturatingMul(base / kScale, factor), base % kScale * factor / kScale) - defense);
+        if (opts.rules != nullptr) {
+            const auto dmg_res = bof3::core::EvaluateLuauRule(opts.rules, ::core::StrID{"battle.damage"},
+                                                              static_cast<f64>(damage), "breath");
+            f64 ruled_val = dmg_res.cancelled ? static_cast<f64>(damage) : dmg_res.value;
+            const auto cap_res =
+                bof3::core::EvaluateLuauRule(opts.rules, ::core::StrID{"bof3.damage_limit"}, ruled_val, "breath");
+            if (!cap_res.cancelled) ruled_val = cap_res.value;
+            damage = std::max<i64>(0, static_cast<i64>(std::llround(std::clamp<f64>(
+                                          ruled_val, 0.0, static_cast<f64>(std::numeric_limits<i64>::max() / 2)))));
+        }
+        hp(damage);
         return;
     }
     case Sleep:

@@ -23,6 +23,10 @@ struct ScenarioState;
 namespace core {
 class Flags;
 } // namespace core
+namespace field {
+struct FairyVillagePersistentState;
+struct FishingPersistentState;
+} // namespace field
 namespace party {
 struct Character;
 struct Inventory;
@@ -37,6 +41,7 @@ using ::core::ByteSpan;
 using ::core::DynamicBitset;
 using ::core::Expected;
 using ::core::f32;
+using ::core::f64;
 using ::core::i32;
 using ::core::i64;
 using ::core::i8;
@@ -118,6 +123,17 @@ struct FlagBank {
     bool operator==(const FlagBank&) const noexcept = default;
 };
 
+struct ModBagEntry {
+    Str mod_id{};
+    Str key{};
+    u8 value_kind = 0u; // 0 = bool, 1 = i64, 2 = f64, 3 = Str
+    bool bool_val = false;
+    i64 int_val = 0;
+    f64 float_val = 0.0;
+    Str str_val{};
+    bool operator==(const ModBagEntry&) const noexcept = default;
+};
+
 struct PartyMember {
     u32 character_id = 0u;
     Str name{};
@@ -147,6 +163,8 @@ struct PartyMember {
     std::vector<u32> spliced_genes{};
     bool dragon_transformed = false;
     u32 dragon_form_id = 0u;
+    std::array<u8, 9u> elemental_resistances{2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u};
+    std::vector<ModBagEntry> mod_entries{};
     bool operator==(const PartyMember&) const noexcept = default;
 };
 
@@ -275,6 +293,113 @@ struct Config {
     bool operator==(const Config&) const noexcept = default;
 };
 
+struct SavedIdCount {
+    u32 id = 0u;
+    u32 value = 0u;
+    bool operator==(const SavedIdCount&) const noexcept = default;
+};
+
+struct SavedFishingState {
+    bool initialized = false;
+    std::vector<SavedIdCount> record_cm{};
+    std::vector<SavedIdCount> fish_bag{};
+    u32 total_points = 0u;
+    u32 coins = 0u;
+    u32 snaps = 0u;
+    u32 escapes = 0u;
+    u32 trades_completed = 0u;
+    u32 selected_rod_id = 46u;
+    u32 selected_lure_id = 28u;
+    bool operator==(const SavedFishingState&) const noexcept = default;
+};
+
+struct SavedFairyRecord {
+    u32 id = 0u;
+    Str name{};
+    u8 hunting = 1u;
+    u8 strength = 1u;
+    u8 business = 1u;
+    u8 intelligence = 1u;
+    f32 energy = 1.0f;
+    u8 job = 0u;
+    u32 assigned_room = 0u;
+    bool operator==(const SavedFairyRecord&) const noexcept = default;
+};
+
+struct SavedVillageRoom {
+    u32 index = 0u;
+    u8 zone = 0u;
+    u8 kind = 0u;
+    u32 level = 1u;
+    bool built = false;
+    bool operator==(const SavedVillageRoom&) const noexcept = default;
+};
+
+struct SavedVillageExpedition {
+    u32 fairy_id = 0u;
+    u8 tier = 0u;
+    u32 ticks_remaining = 0u;
+    bool completed = false;
+    bool succeeded = false;
+    bool reward_claimed = false;
+    u32 reward_item_id = 0u;
+    u32 reward_category = 0u;
+    bool operator==(const SavedVillageExpedition&) const noexcept = default;
+};
+
+struct SavedVillageCopyOrder {
+    u32 room_index = 0u;
+    u32 item_id = 0u;
+    u32 item_price = 0u;
+    u32 ticks_remaining = 0u;
+    u32 copies = 1u;
+    bool ready = false;
+    bool operator==(const SavedVillageCopyOrder&) const noexcept = default;
+};
+
+struct SavedVillageGift {
+    u32 id = 0u;
+    u32 threshold_battles = 0u;
+    u32 reward_item_id = 0u;
+    u32 reward_category = 0u;
+    bool claimed = false;
+    bool operator==(const SavedVillageGift&) const noexcept = default;
+};
+
+struct SavedFairyVillageState {
+    bool initialized = false;
+    std::vector<SavedFairyRecord> roster{};
+    std::vector<SavedVillageRoom> rooms{};
+    std::vector<SavedVillageExpedition> active_expeditions{};
+    std::vector<SavedVillageCopyOrder> copy_orders{};
+    std::vector<SavedVillageGift> gifts{};
+    std::vector<u32> unlocked_artworks{};
+    u32 food_stock = 10u;
+    u32 uncleared_lots = 20u;
+    u32 build_progress = 0u;
+    u32 culture = 1u;
+    u32 total_battles = 0u;
+    u32 casino_coins = 100u;
+    u32 jukebox_track = 0u;
+    bool vanilla_cap = false;
+    bool operator==(const SavedFairyVillageState&) const noexcept = default;
+};
+
+inline constexpr u8 kInitialUnlockedFormationsMask = 0x15u; // Normal(0) | Defense(2) | Magic(4)
+
+struct PersistentMinigameState {
+    SavedFishingState fishing{};
+    SavedFairyVillageState fairy_village{};
+    std::vector<u32> skill_notes{};
+    u8 unlocked_formations_mask = kInitialUnlockedFormationsMask;
+    u32 battles_without_rest = 0u;
+    u8 hachio_food_mask = 0u;
+    u8 selected_build_room_kind = 1u;
+    u32 selected_copy_item_index = 0u;
+    u32 casino_numbers_guess = 0u;
+    bool operator==(const PersistentMinigameState&) const noexcept = default;
+};
+
 // Complete engine-agnostic SaveGame domain model (zero PS1 wire-struct dependencies).
 struct SaveGame {
     u8 game_mode = 0u;
@@ -299,6 +424,7 @@ struct SaveGame {
     std::vector<u8> retail_payload{};
     u8 return_facing = 0u;
     std::vector<u8> mod_state_bytes{};
+    PersistentMinigameState minigames{};
     bool operator==(const SaveGame&) const noexcept = default;
 };
 
@@ -374,6 +500,11 @@ void CaptureFlagsAndClock(const bof3::core::Flags& flags, const bof3::core::Play
                           const ScenarioState* scenario, SaveGame& out_game);
 void RestoreFlagsAndClock(const SaveGame& game, bof3::core::Flags& out_flags, bof3::core::PlayClock::State& out_clock,
                           ScenarioState* out_scenario = nullptr);
+
+[[nodiscard]] SavedFishingState CaptureFishingState(const field::FishingPersistentState& state);
+[[nodiscard]] field::FishingPersistentState RestoreFishingState(const SavedFishingState& saved);
+[[nodiscard]] SavedFairyVillageState CaptureFairyVillageState(const field::FairyVillagePersistentState& state);
+[[nodiscard]] field::FairyVillagePersistentState RestoreFairyVillageState(const SavedFairyVillageState& saved);
 
 // Deprecated aliases retained during Wave 9.5 scene transition.
 using SnapshotError = SaveError;

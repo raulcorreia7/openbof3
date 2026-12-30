@@ -1,6 +1,9 @@
+#include <bof3/systems/party/masters.hpp>
+
 #include "battle_internal.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <format>
 #include <utility>
 
@@ -48,16 +51,33 @@ struct SubmenuBuilder {
 };
 
 void AppendDragonFormAbilities(const SceneHost& host, SubmenuBuilder& sb, const battle::BattleActor& actor) {
+    const bool has_dynamic = actor.active_dragon.ability_count > 0u;
     const auto& sdef = host.Dragons().Splice(actor.active_dragon.form);
-    const usize count = std::min<usize>(sdef.ability_count, party::kDragonMaxAbilities);
+    const auto& ab_list = has_dynamic ? actor.active_dragon.abilities : sdef.abilities;
+    const usize count = std::min<usize>(has_dynamic ? actor.active_dragon.ability_count : sdef.ability_count,
+                                        party::kDragonMaxAbilities);
     for (usize i = 0u; i < count; ++i) {
-        const u32 ab_id = sdef.abilities[i];
+        const u32 ab_id = ab_list[i];
         if (!ab_id || ab_id == battle::kAbilityRestoreForm || ab_id == battle::kAbilityAccession) continue;
         const auto ab = host.Catalog().ResolveAbility(ab_id);
         if (!ab || ab->name.empty()) continue;
         if ((actor.ailments.mask & kBattleStatusSilenced) && battle::CombatResolver::Silenced(*ab)) continue;
         sb.Add(ab->cost ? std::format("{} ({} AP)", ab->name, ab->cost) : Str{ab->name}, ab_id, ab->cost);
     }
+}
+
+[[nodiscard]] u8 PreviewFusionMemberId(const CharacterIdentity& id) noexcept {
+    const usize len = ::strnlen(id.name.data(), id.name.size());
+    if (len > 0u) {
+        const StrView name{id.name.data(), len};
+        if (name == "Nina" || name == "nina") return id.age_stage != 0u ? u8{8u} : u8{1u};
+        if (name == "Rei" || name == "rei") return u8{2u};
+        if (name == "Teepo" || name == "teepo") return u8{3u};
+        if (name == "Momo" || name == "momo") return u8{4u};
+        if (name == "Peco" || name == "peco") return u8{5u};
+        if (name == "Garr" || name == "garr") return u8{6u};
+    }
+    return static_cast<u8>(id.character_id & 0xFFu);
 }
 
 } // namespace
@@ -79,9 +99,20 @@ void ClearBattleSubmenu(BattleScene& battle) {
 
 void PopulateDragonGeneSubmenu(const SceneHost& host, BattleScene& battle) {
     SubmenuBuilder sb{battle, BattleSubmenuKind::DragonGene, "Dragon Gene"};
+    const BattlerId active_id =
+        battle.active_actor_index < battle.allies.size() ? battle.allies[battle.active_actor_index] : kInvalidBattlerId;
     if (battle.selected_gene_count > 0u) {
         const Span<const party::GeneId> picked{battle.selected_genes.data(), battle.selected_gene_count};
-        const auto preview = host.Dragons().ResolveSplice(picked);
+        ::core::SmallVector<u8, battle::kInlineBattleTeamCapacity> living_others{};
+        for (const BattlerId aid : battle.allies) {
+            if (aid == active_id) continue;
+            const auto* a = battle.roster.Find(aid);
+            if (a != nullptr && a->vitals.Alive() && !a->combatant.escaped && !a->active_dragon.active &&
+                !a->flags.fused_into_dragon) {
+                living_others.push_back(PreviewFusionMemberId(a->identity));
+            }
+        }
+        const auto preview = host.Dragons().ResolveSplice(picked, living_others);
         const u16 ap_cost = host.Dragons().ComputeGeneApCost(picked);
         const auto& sdef = host.Dragons().Splice(preview.form);
         battle.banner = std::format("Genes {}/3 -> {} ({} AP)", battle.selected_gene_count, sdef.name, ap_cost);
@@ -105,8 +136,13 @@ void PopulateDragonGeneSubmenu(const SceneHost& host, BattleScene& battle) {
 
 void PopulateFormationSubmenu(const SceneHost& host, BattleScene& battle) {
     SubmenuBuilder sb{battle, BattleSubmenuKind::Formation, "Formation"};
+    const u8 unlocked_mask = host.MinigameState().unlocked_formations_mask;
+    usize initial_cursor = 0u;
     for (usize i = 0u; i < battle::kFormationCount; ++i) {
-        sb.Add(Str{menu::CampMenu::FormationName(static_cast<battle::FormationId>(i))}, static_cast<u32>(i));
+        const auto form = static_cast<battle::FormationId>(i);
+        if (!party::MasterRoster::IsFormationUnlocked(unlocked_mask, form) && form != battle.formation) continue;
+        if (form == battle.formation) initial_cursor = battle.submenu_labels.size();
+        sb.Add(Str{menu::CampMenu::FormationName(form)}, static_cast<u32>(i));
     }
     const auto& reserves = host.Roster().reserve_members;
     for (usize i = 0u; i < reserves.size(); ++i) {
@@ -114,7 +150,7 @@ void PopulateFormationSubmenu(const SceneHost& host, BattleScene& battle) {
         sb.Add(std::format("Swap: {}", MemberDisplayName(host.Roster(), reserves[i])),
                kBattleReserveSwapBaseId + static_cast<u32>(i));
     }
-    sb.Finish(static_cast<usize>(battle.formation));
+    sb.Finish(initial_cursor);
 }
 
 void PopulateEquipSubmenu(const SceneHost& host, BattleScene& battle) {

@@ -133,6 +133,10 @@ struct DragonSpliceResult {
 
 struct ActiveDragonState {
     PartyBaseStats saved_base{};
+    std::array<u8, kDragonResistCount> saved_resistances{2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u};
+    std::array<u8, kDragonMaxAbilities> abilities{};
+    u8 ability_count = 0u;
+    u8 palette_id = 0u;
     DragonSpliceId form = DragonSpliceId::Whelp;
     u16 ap_per_turn = 0u;
     bool active = false;

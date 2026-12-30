@@ -6,8 +6,13 @@
 #include "combat_actions_internal.hpp"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
+#include <array>
 #include <bit>
+#include <cmath>
+#include <cstdint>
 #include <cstdlib>
+#include <mutex>
 #include <vector>
 
 namespace bof3::battle {
@@ -357,6 +362,27 @@ void RollLoot(const Loot& loot, u32 rate, sim::DeterministicRng& rng, RewardSumm
     rewards.drops.emplace_back(loot.id, loot.category);
 }
 
+constexpr f64 kDefaultDropPityCeiling = 20.0;
+
+struct DropPityStore {
+    std::mutex mutex{};
+    ankerl::unordered_dense::map<u64, u32> misses_by_key{};
+};
+
+[[nodiscard]] DropPityStore& GlobalDropPityStore() noexcept {
+    static DropPityStore store{};
+    return store;
+}
+
+[[nodiscard]] u64 DropPityKey(const sim::RulePipelineRegistry* rules, u32 enemy_id, u32 drop_item_id) noexcept {
+    constexpr u64 kPrime = 0x100000001B3ULL;
+    u64 h = 0xCBF29CE484222325ULL;
+    h = (h ^ static_cast<u64>(reinterpret_cast<::core::uptr>(rules))) * kPrime;
+    h = (h ^ static_cast<u64>(enemy_id)) * kPrime;
+    h = (h ^ static_cast<u64>(drop_item_id)) * kPrime;
+    return h;
+}
+
 void CollectEnemyRewards(const BattleRoster& roster, Span<const Enemy> defeated_enemies,
                          const BattleRewards& reward_rules, const sim::RulePipelineRegistry* rules,
                          sim::DeterministicRng& rng, RewardSummary& out) {
@@ -375,18 +401,62 @@ void CollectEnemyRewards(const BattleRoster& roster, Span<const Enemy> defeated_
             const auto* amount = actor ? std::get_if<i64>(actor->mod_data.Find("battle.enemy", key)) : nullptr;
             return std::max<i64>(0, amount ? *amount : fallback);
         };
-        out.total_xp = reward_rules.exp_added({out.total_xp, reward("xp", e.xp)});
-        out.total_zenny = SaturatingAdd(out.total_zenny, reward("money", e.money));
+        const StrView enemy_tag = e.boss ? "boss" : "normal";
+        const std::array<std::pair<StrView, f64>, 2u> enemy_params{{
+            {"enemy_id", static_cast<f64>(e.id)},
+            {"level", static_cast<f64>(e.level)},
+        }};
+        i64 enemy_xp = reward("xp", e.xp);
+        if (rules != nullptr) {
+            const auto exp_rule = bof3::core::EvaluateLuauRule(rules, ::core::StrID{"battle.exp"},
+                                                               static_cast<f64>(enemy_xp), enemy_tag, enemy_params);
+            enemy_xp = exp_rule.cancelled ? 0 : std::max<i64>(0, static_cast<i64>(std::llround(exp_rule.value)));
+        }
+        out.total_xp = reward_rules.exp_added({out.total_xp, enemy_xp});
+
+        i64 enemy_zenny = reward("money", e.money);
+        if (rules != nullptr) {
+            const auto zenny_rule = bof3::core::EvaluateLuauRule(
+                rules, ::core::StrID{"battle.zenny"}, static_cast<f64>(enemy_zenny), enemy_tag, enemy_params);
+            enemy_zenny = zenny_rule.cancelled ? 0 : std::max<i64>(0, static_cast<i64>(std::llround(zenny_rule.value)));
+        }
+        out.total_zenny = SaturatingAdd(out.total_zenny, enemy_zenny);
         const auto zenny_cap =
             bof3::core::EvaluateLuauRule(rules, ::core::StrID{"bof3.zenny_limit"}, static_cast<f64>(out.total_zenny));
         if (!zenny_cap.cancelled) out.total_zenny = std::max<i64>(0, static_cast<i64>(zenny_cap.value));
         if (!actor || !actor->flags.stolen)
             RollLoot(e.steal, ::core::SaturateCast<u32>(reward("steal", e.steal.rate)), rng, out);
+
         const auto base_drop = static_cast<f64>(reward("drop", e.drop.rate));
-        const auto pity_drop = bof3::core::EvaluateLuauRule(rules, ::core::StrID{"battle.drop_pity"}, base_drop);
+        u32 current_misses = 0u;
+        const u64 pity_key = DropPityKey(rules, e.id, e.drop.id);
+        if (rules != nullptr && e.drop.id != 0u) {
+            auto& pity_store = GlobalDropPityStore();
+            std::scoped_lock lock{pity_store.mutex};
+            if (const auto it = pity_store.misses_by_key.find(pity_key); it != pity_store.misses_by_key.end()) {
+                current_misses = it->second;
+            }
+        }
+        const std::array<std::pair<StrView, f64>, 3u> pity_params{{
+            {"misses", static_cast<f64>(current_misses)},
+            {"ceiling", kDefaultDropPityCeiling},
+            {"item_id", static_cast<f64>(e.drop.id)},
+        }};
+        const auto pity_drop =
+            bof3::core::EvaluateLuauRule(rules, ::core::StrID{"battle.drop_pity"}, base_drop, enemy_tag, pity_params);
         const u32 eff_drop = ::core::SaturateCast<u32>(
-            std::max<i64>(0, static_cast<i64>(pity_drop.cancelled ? base_drop : pity_drop.value)));
+            std::max<i64>(0, static_cast<i64>(std::llround(pity_drop.cancelled ? base_drop : pity_drop.value))));
+        const usize drops_before = out.drops.size();
         RollLoot(e.drop, eff_drop, rng, out);
+        if (rules != nullptr && e.drop.id != 0u) {
+            auto& pity_store = GlobalDropPityStore();
+            std::scoped_lock lock{pity_store.mutex};
+            if (out.drops.size() > drops_before) {
+                pity_store.misses_by_key.erase(pity_key);
+            } else if (base_drop > 0.0) {
+                pity_store.misses_by_key[pity_key] = current_misses + 1u;
+            }
+        }
     }
 }
 
@@ -528,12 +598,25 @@ RewardSummary CombatResolver::AwardVictory(BattleRoster& roster, Span<const Enem
     (void)bus;
 
     if (inventory != nullptr) {
-        inventory->currency = extras::VanillaCaps{.enabled = opts.vanilla_caps}.ClampZenny(
+        i64 next_zenny = extras::VanillaCaps{.enabled = opts.vanilla_caps}.ClampZenny(
             SaturatingAdd(inventory->currency, out.total_zenny));
+        const auto zenny_limit =
+            bof3::core::EvaluateLuauRule(opts.rules, ::core::StrID{"bof3.zenny_limit"}, static_cast<f64>(next_zenny));
+        if (!zenny_limit.cancelled) next_zenny = std::max<i64>(0, static_cast<i64>(std::llround(zenny_limit.value)));
+        inventory->currency = next_zenny;
         out.zenny_deposited = true;
         for (const auto& [item_id, category] : out.drops) {
             const ::core::StrID stack_id = internal::MakeDropStackId(category, item_id);
-            if (party::AddStack(*inventory, stack_id, 1) > 0) ++out.drops_deposited;
+            i64 stack_cap = party::kUnboundStackCap;
+            if (opts.rules != nullptr) {
+                const i64 candidate = party::StackCount(*inventory, stack_id) + 1;
+                const auto stack_res = bof3::core::EvaluateLuauRule(opts.rules, ::core::StrID{"bof3.stack_limit"},
+                                                                    static_cast<f64>(candidate), "drop");
+                if (!stack_res.cancelled && stack_res.value >= 1.0 && stack_res.value < static_cast<f64>(candidate)) {
+                    stack_cap = static_cast<i64>(std::llround(stack_res.value));
+                }
+            }
+            if (party::AddStack(*inventory, stack_id, 1, stack_cap) > 0) ++out.drops_deposited;
         }
     }
     return out;

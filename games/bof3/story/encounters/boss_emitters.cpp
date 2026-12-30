@@ -120,8 +120,7 @@ void EmitPartQuad(const BossEncounter& program, const BossState& ctx, usize part
         MakeBossVert({cx + kPartHalfExtent, cy + kPartHalfExtent, 0.0f}, {1.0f, 1.0f}, r, kNeutralRgb, b),
     }};
     emitter.EmitPolyFt4(quad, kBossTexBase + (static_cast<u64>(program.boss_id) << kBossTexIdShift) + part_idx,
-                        is_overlay ? kBossOtOverlay : kBossOtPart, is_overlay ? kBossLayerUi : kBossLayerScene,
-                        is_overlay, abr, is_overlay);
+                        is_overlay ? kBossOtOverlay : kBossOtPart, kBossLayerUi, true, abr, true);
 }
 
 void EmitOverlayAccent(PsxPrimEmitter& emitter) {
@@ -215,8 +214,8 @@ void EmitDropEffect(const BossState& ctx, u64 texture_key, PsxPrimEmitter& emitt
         MakeBossVert({kDropSpriteHalf, z_lift + kDropSpriteHalf, 0.0f}, {1.0f, 1.0f}, kNeutralRgb, kNeutralRgb,
                      kNeutralRgb),
     }};
-    emitter.EmitPolyFt4(body, kBossTexBase + texture_key, kBossOtOverlay, kBossLayerUi, false, PsxAbrMode::HalfAlpha,
-                        false);
+    emitter.EmitPolyFt4(body, kBossTexBase + texture_key, kBossOtOverlay, kBossLayerUi, true, PsxAbrMode::HalfAlpha,
+                        true);
 }
 
 void EmitDiveAfterimage(const BossState& ctx, PsxPrimEmitter& emitter) {
@@ -253,8 +252,7 @@ void EmitMyriaLayers(const BossEncounter& program, const BossState& ctx, PsxPrim
             MakeBossVert({cx + kPartHalfExtent, cy + kPartHalfExtent, 0.0f}, {1.0f, 1.0f}, r, kNeutralRgb, b),
         }};
         emitter.EmitPolyFt4(quad, kBossTexBase + (static_cast<u64>(program.boss_id) << kBossTexIdShift) + i,
-                            is_overlay ? kBossOtOverlay : kBossOtPart, is_overlay ? kBossLayerUi : kBossLayerScene,
-                            is_overlay, abr, is_overlay);
+                            is_overlay ? kBossOtOverlay : kBossOtPart, kBossLayerUi, true, abr, true);
     }
 }
 

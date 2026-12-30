@@ -177,6 +177,16 @@ save::WorldSnapshot SceneHost::CaptureSnapshot() const {
     }
     save::CaptureInventory(m_inventory, m_content, snap);
     save::CapturePartyRoster(m_roster, snap);
+    snap.minigames = m_minigame_state;
+    if (const auto* fish = std::get_if<FishingScene>(&m_scene)) {
+        snap.minigames.fishing = save::CaptureFishingState(fish->controller.ExportState());
+    } else if (const auto* fv = std::get_if<FairyVillageScene>(&m_scene)) {
+        snap.minigames.fairy_village = save::CaptureFairyVillageState(fv->controller.ExportState());
+    }
+    snap.progression.master_battle_streak = static_cast<u8>(std::min<u32>(snap.minigames.battles_without_rest, 255u));
+    snap.progression.fairy_count =
+        static_cast<::core::i8>(std::min<usize>(snap.minigames.fairy_village.roster.size(), 127u));
+    snap.progression.fairy_culture = static_cast<u8>(std::min<u32>(snap.minigames.fairy_village.culture, 255u));
     CaptureSceneIntoSnapshot(m_scene, m_scene_stack, m_return_location, snap);
     return snap;
 }
@@ -232,6 +242,20 @@ void SceneHost::RestoreBaseWorldState(const save::WorldSnapshot& snap) {
     SyncAudioMix();
     save::RestoreInventory(snap, m_inventory);
     save::RestorePartyRoster(snap, m_roster, m_inventory, m_content);
+    m_minigame_state = snap.minigames;
+    if (m_minigame_state.unlocked_formations_mask == 0u) {
+        m_minigame_state.unlocked_formations_mask = save::kInitialUnlockedFormationsMask;
+    }
+    auto reapply_master_mods = [&](Span<const CharacterId> ids) {
+        for (const CharacterId cid : ids) {
+            if (auto* ch = m_roster.Find(cid)) {
+                Masters().ApplySecondaryMods(*ch);
+                (void)m_roster.RecomputeStats(cid);
+            }
+        }
+    };
+    reapply_master_mods(m_roster.active_members);
+    reapply_master_mods(m_roster.reserve_members);
 
     if (snap.field.return_pending != 0u) {
         m_return_location.area_id = static_cast<u16>(snap.field.return_area_id);

@@ -2,6 +2,7 @@
 #include <bof3/systems/battle/enemy_action_director.hpp>
 #include <bof3/systems/core/events.hpp>
 #include <bof3/systems/core/rule_pipelines.hpp>
+#include <bof3/systems/field/fairy_village_controller.hpp>
 #include <bof3/systems/party/growth_table.hpp>
 #include <bof3/systems/party/masters.hpp>
 
@@ -95,8 +96,14 @@ void ApplyVictoryLevelUps(SceneHost& host, BattleScene& battle) {
         auto* ch = host.Roster().Find(cid);
         if (ch == nullptr) continue;
         const party::BaseAttributes prev_base = ch->base;
-        const auto sum =
-            growth.GrantExp(host.Roster(), host.Catalog(), cid, MemberGrowthSlug(battle.roster, aid), share);
+        const auto sum = growth.GrantExp(host.Roster(), host.Catalog(), cid, MemberGrowthSlug(battle.roster, aid),
+                                         share, &host.Runtime().Rules(), &host.Runtime().FrameArena());
+        if (sum.unlocked_master_reward != party::MasterSpecialRewardKind::None) {
+            if (party::MasterRoster::ClaimSpecialReward(sum.unlocked_master_reward, &host.Inventory(),
+                                                        &host.MinigameState().unlocked_formations_mask)) {
+                host.ShowToast("Master special reward unlocked!");
+            }
+        }
         if (sum.levels_gained > 0) {
             (void)host.Roster().RecomputeStats(cid);
             ch->vitals.hp = ch->stats.max_hp;
@@ -134,6 +141,13 @@ void ApplyBattleRoundRegen(SceneHost& host, BattleScene& battle) {
                                                             static_cast<f64>(actor->vitals.hp), "hp", regen_params);
         if (!regen_res.cancelled && regen_res.value > static_cast<f64>(actor->vitals.hp)) {
             actor->vitals.hp = std::min(actor->stats.max_hp, static_cast<i64>(std::llround(regen_res.value)));
+        }
+        const std::array<std::pair<StrView, f64>, 2u> ap_params{
+            {{"max_pool", static_cast<f64>(actor->stats.max_ap)}, {"regen_pct", 2.0}}};
+        const auto ap_res = bof3::core::EvaluateLuauRule(rules, ::core::StrID{"battle.turn_regen"},
+                                                         static_cast<f64>(actor->vitals.ap), "ap", ap_params);
+        if (!ap_res.cancelled && ap_res.value > static_cast<f64>(actor->vitals.ap)) {
+            actor->vitals.ap = std::min(actor->stats.max_ap, static_cast<i64>(std::llround(ap_res.value)));
         }
     }
     if (!scaling.IsActive()) return;
@@ -188,6 +202,17 @@ void FinalizeBattleRound(SceneHost& host, BattleScene& battle, const battle::Com
             story::battle::BattleVictory::Begin(battle.roster, reward_defs, battle.allies, combat_opts, battle.resolver,
                                                 host.BattleRng(), &host.Inventory(), &host.Bus(), &host.Roster());
         ApplyVictoryLevelUps(host, battle);
+        ++host.MinigameState().battles_without_rest;
+        {
+            field::FairyVillageController village{};
+            if (host.Catalog().HasCatalog()) village.HydrateFromCatalog(host.Catalog());
+            village.SetVanillaCap(host.ScalingState().vanilla_caps);
+            if (host.MinigameState().fairy_village.initialized) {
+                village.ImportState(save::RestoreFairyVillageState(host.MinigameState().fairy_village));
+            }
+            village.AdvanceBattles(1u, &host.Inventory());
+            host.MinigameState().fairy_village = save::CaptureFairyVillageState(village.ExportState());
+        }
         extras::OnBattleVictoryAchievements(host.Achievements(), battle.encounter_id, enc_boss,
                                             host.ScalingState().dragon_tier, host.TickCount());
         i64 max_lvl = 1;

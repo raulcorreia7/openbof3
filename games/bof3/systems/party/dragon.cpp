@@ -20,20 +20,29 @@ using ::core::f64;
 using ::core::literals::operator""_id;
 
 constexpr usize kDragonRecipeCount = 11u;
-constexpr usize kAffinityDragonCol = 10u;
-constexpr usize kAffinityWarriorCol = 11u;
-constexpr usize kAffinityBehemothCol = 13u;
+constexpr usize kAffinityElementCount = 5u;
+constexpr usize kAffinityFlameCol = 0u;
+constexpr usize kAffinityFrostCol = 1u;
+constexpr usize kAffinityThunderCol = 2u;
+constexpr usize kAffinityShadowCol = 3u;
+constexpr usize kAffinityRadianceCol = 4u;
 constexpr usize kAffinityHpCol = 5u;
 constexpr usize kAffinityPowerCol = 6u;
 constexpr usize kAffinityDefenseCol = 7u;
 constexpr usize kAffinitySpeedCol = 8u;
 constexpr usize kAffinityIntelCol = 9u;
-constexpr u8 kCharNinaYoung = 1u;
-constexpr u8 kCharGarr = 2u;
-constexpr u8 kCharRei = 4u;
-constexpr u8 kCharMomo = 5u;
-constexpr u8 kCharPeco = 6u;
+constexpr usize kAffinityDragonCol = 10u;
+constexpr usize kAffinityWarriorCol = 11u;
+constexpr usize kAffinityCounterCol = 12u;
+constexpr usize kAffinityBehemothCol = 13u;
+constexpr usize kAffinityReverseColLimit = 10u;
+constexpr u8 kCharNinaChild = 1u;
+constexpr u8 kCharRei = 2u;
+constexpr u8 kCharMomo = 4u;
+constexpr u8 kCharPeco = 5u;
+constexpr u8 kCharGarr = 6u;
 constexpr u8 kCharNinaAdult = 8u;
+constexpr u8 kMultiElementPaletteId = 6u;
 constexpr u32 kMutantZeroRollMax = 9u;
 constexpr i32 kAffinityBonusBias = 2;
 constexpr i32 kAffinityBonusMaxIndex = 4;
@@ -46,6 +55,50 @@ constexpr usize kStatMultDefIdx = 2u;
 constexpr usize kStatMultAglIdx = 3u;
 constexpr usize kStatMultIntIdx = 4u;
 constexpr std::array<i8, 5u> kAffinityStatBonuses{-5, -2, 0, 3, 6};
+constexpr std::array<std::array<u8, 5u>, 3u> kAffinityResistTable{{
+    {0u, 1u, 2u, 6u, 7u}, // Group 0: Fire, Frost, Electric
+    {2u, 2u, 2u, 5u, 6u}, // Group 1: Status, Death (from Shadow col 3)
+    {4u, 4u, 5u, 6u, 7u}, // Group 2: Holy (from Radiance col 4)
+}};
+constexpr usize kDragonComboCount = 15u;
+constexpr std::array<std::array<u8, kDragonMaxGenes>, kDragonComboCount> kDragonComboAbilities{{
+    {0x7Au, 0x85u, 0x00u}, // 0: Flame > 0
+    {0x7Bu, 0x86u, 0x00u}, // 1: Frost > 0
+    {0x7Cu, 0x87u, 0x00u}, // 2: Thunder > 0
+    {0x7Eu, 0x09u, 0x00u}, // 3: Shadow > 0
+    {0x7Du, 0x88u, 0x00u}, // 4: Radiance > 0
+    {0x5Du, 0x00u, 0x00u}, // 5: Flame + Intel
+    {0x60u, 0x00u, 0x00u}, // 6: Frost + Intel
+    {0x63u, 0x00u, 0x00u}, // 7: Thunder + Intel
+    {0x6Au, 0x00u, 0x00u}, // 8: Shadow + Intel
+    {0x4Du, 0x00u, 0x00u}, // 9: Radiance + Intel
+    {0x00u, 0x00u, 0x00u}, // 10: unused
+    {0x27u, 0x00u, 0x00u}, // 11: Warrior > 0
+    {0x1Au, 0x00u, 0x00u}, // 12: Counter > 0
+    {0x73u, 0x48u, 0x49u}, // 13: Intel > 0
+    {0x37u, 0x00u, 0x00u}, // 14: Flame + Shadow
+}};
+
+[[nodiscard]] bool IsModifierGene(GeneId gene) noexcept {
+    return gene == GeneId::Thorn || gene == GeneId::Reverse || gene == GeneId::Mutant || gene == GeneId::Trance;
+}
+
+void AppendDragonComboAbilities(DragonSpliceResult& out, usize combo_index) noexcept {
+    if (combo_index >= kDragonComboCount) return;
+    for (const u8 ab : kDragonComboAbilities[combo_index]) {
+        if (ab == 0u) break;
+        bool exists = false;
+        for (usize j = 0u; j < out.ability_count; ++j) {
+            if (out.abilities[j] == ab) {
+                exists = true;
+                break;
+            }
+        }
+        if (exists) continue;
+        if (out.ability_count >= kDragonMaxAbilities) return;
+        out.abilities[out.ability_count++] = ab;
+    }
+}
 
 struct RecipeRow {
     std::array<u8, kDragonMaxGenes> genes{};
@@ -174,7 +227,7 @@ Opt<DragonSpliceId> DragonCatalog::MatchPartyFusion(Span<const GeneId> genes, Sp
     if (living_other_char_ids.size() < 2u) return {};
     const bool plus = genes.size() >= 2u && !HasGene(genes, GeneId::Failure);
     const bool has_nina =
-        HasChar(living_other_char_ids, kCharNinaYoung) || HasChar(living_other_char_ids, kCharNinaAdult);
+        HasChar(living_other_char_ids, kCharNinaChild) || HasChar(living_other_char_ids, kCharNinaAdult);
     out_palette = plus ? 1u : 0u;
     return SelectFusionSplice(has_nina, HasChar(living_other_char_ids, kCharGarr),
                               HasChar(living_other_char_ids, kCharRei), HasChar(living_other_char_ids, kCharMomo),
@@ -227,12 +280,28 @@ void DragonCatalog::PopulateFromAffinity(DragonSpliceResult& out, Span<const Gen
     std::array<i32, kDragonAffinityCount> totals{};
     const usize limit = std::min(genes.size(), kDragonMaxGenes);
     for (usize i = 0u; i < limit; ++i) {
-        if (genes[i] == GeneId::Empty) continue;
+        if (genes[i] == GeneId::Empty || IsModifierGene(genes[i])) continue;
         const auto& row = Gene(genes[i]).affinities;
         for (usize col = 0u; col < kDragonAffinityCount; ++col) totals[col] += row[col];
     }
-    if (HasGene(genes, GeneId::Mutant) && rng != nullptr && rng->Range(0u, kMutantZeroRollMax) == 0u) {
-        totals.fill(0);
+    // Retail Battle_ComputeDragonAffinity order: Reverse negates cols 0..9, Thorn/Trance double cols 0..13,
+    // and Mutant applies per-column random jitter.
+    if (HasGene(genes, GeneId::Reverse)) {
+        for (usize col = 0u; col < kAffinityReverseColLimit; ++col) totals[col] = -totals[col];
+    }
+    if (HasGene(genes, GeneId::Thorn) || HasGene(genes, GeneId::Trance)) {
+        for (usize col = 0u; col < kDragonAffinityCount; ++col) totals[col] *= 2;
+    }
+    if (HasGene(genes, GeneId::Mutant) && rng != nullptr) {
+        for (usize col = 0u; col < kDragonAffinityCount; ++col) {
+            if (totals[col] == 0) {
+                if (rng->Range(0u, kMutantZeroRollMax) == 0u) {
+                    totals[col] = rng->Range(0u, 1u) != 0u ? 1 : -1;
+                }
+            } else if (rng->Range(0u, 1u) != 0u) {
+                totals[col] += rng->Range(0u, 1u) != 0u ? 1 : -1;
+            }
+        }
     }
 
     DragonSpliceId base_form = DragonSpliceId::Whelp;
@@ -245,6 +314,18 @@ void DragonCatalog::PopulateFromAffinity(DragonSpliceResult& out, Span<const Gen
     }
 
     PopulateFromSpecial(out, base_form);
+
+    // Elemental palette selection across Flame/Frost/Thunder/Shadow/Radiance (cols 0..4).
+    u8 positive_elem_count = 0u;
+    u8 last_positive_elem = 0u;
+    for (usize col = 0u; col < kAffinityElementCount; ++col) {
+        if (totals[col] > 0) {
+            ++positive_elem_count;
+            last_positive_elem = static_cast<u8>(col + 1u);
+        }
+    }
+    out.palette_id = positive_elem_count >= 2u ? kMultiElementPaletteId : last_positive_elem;
+
     const std::array<usize, kDragonStatCount> cols{
         kAffinityHpCol, kAffinityPowerCol, kAffinityDefenseCol, kAffinitySpeedCol, kAffinityIntelCol,
     };
@@ -253,6 +334,47 @@ void DragonCatalog::PopulateFromAffinity(DragonSpliceResult& out, Span<const Gen
             static_cast<usize>(std::clamp(totals[cols[i]] + kAffinityBonusBias, 0, kAffinityBonusMaxIndex));
         out.multipliers_tenths[i] = std::max(1, out.multipliers_tenths[i] + kAffinityStatBonuses[idx]);
     }
+
+    // Dynamic elemental resistances from retail s_BattleAffinityLevelBonus.
+    const auto resist_for = [&](usize group, usize col) noexcept -> u8 {
+        const auto idx = static_cast<usize>(std::clamp(totals[col] + kAffinityBonusBias, 0, kAffinityBonusMaxIndex));
+        return kAffinityResistTable[group][idx];
+    };
+    out.resistances[0] = resist_for(0u, kAffinityFlameCol);    // Fire
+    out.resistances[1] = resist_for(0u, kAffinityFrostCol);    // Frost
+    out.resistances[2] = resist_for(0u, kAffinityThunderCol);  // Electric
+    out.resistances[3] = 2u;                                   // Earth
+    out.resistances[4] = 2u;                                   // Wind
+    out.resistances[5] = resist_for(2u, kAffinityRadianceCol); // Holy
+    out.resistances[6] = 2u;                                   // Psionic
+    out.resistances[7] = resist_for(1u, kAffinityShadowCol);   // Status
+    out.resistances[8] = resist_for(1u, kAffinityShadowCol);   // Death
+
+    // Gene-derived breath/spell action list (retail Battle_BuildGeneActionList).
+    if (totals[kAffinityFlameCol] > 0) {
+        AppendDragonComboAbilities(out, 0u);
+        if (totals[kAffinityIntelCol] > 0) AppendDragonComboAbilities(out, 5u);
+        if (totals[kAffinityShadowCol] > 0) AppendDragonComboAbilities(out, 14u);
+    }
+    if (totals[kAffinityFrostCol] > 0) {
+        AppendDragonComboAbilities(out, 1u);
+        if (totals[kAffinityIntelCol] > 0) AppendDragonComboAbilities(out, 6u);
+    }
+    if (totals[kAffinityThunderCol] > 0) {
+        AppendDragonComboAbilities(out, 2u);
+        if (totals[kAffinityIntelCol] > 0) AppendDragonComboAbilities(out, 7u);
+    }
+    if (totals[kAffinityShadowCol] > 0) {
+        AppendDragonComboAbilities(out, 3u);
+        if (totals[kAffinityIntelCol] > 0) AppendDragonComboAbilities(out, 8u);
+    }
+    if (totals[kAffinityRadianceCol] > 0) {
+        AppendDragonComboAbilities(out, 4u);
+        if (totals[kAffinityIntelCol] > 0) AppendDragonComboAbilities(out, 9u);
+    }
+    if (totals[kAffinityCounterCol] > 0) AppendDragonComboAbilities(out, 12u);
+    if (totals[kAffinityWarriorCol] > 0) AppendDragonComboAbilities(out, 11u);
+    if (totals[kAffinityIntelCol] > 0) AppendDragonComboAbilities(out, 13u);
 }
 
 DragonSpliceResult DragonCatalog::ResolveSplice(Span<const GeneId> genes, Span<const u8> living_other_char_ids,
@@ -287,6 +409,8 @@ DragonSpliceResult DragonCatalog::Transform(Character& actor, Span<const GeneId>
     auto& state = actor.active_dragon;
     if (!state.active) {
         state.saved_base = PartyBaseStats::FromBase(base);
+        constexpr usize kCopy = std::min(ElementalAffinity::kElementCount, kDragonResistCount);
+        for (usize i = 0u; i < kCopy; ++i) state.saved_resistances[i] = actor.affinity.resistance[i];
     }
 
     base.max_hp = ScaleStatByTenths(state.saved_base.max_hp, res.multipliers_tenths[kStatMultHpIdx], rules, arena,
@@ -300,6 +424,11 @@ DragonSpliceResult DragonCatalog::Transform(Character& actor, Span<const GeneId>
     base.intelligence = ScaleStatByTenths(state.saved_base.intelligence, res.multipliers_tenths[kStatMultIntIdx], rules,
                                           arena, "intelligence"_id, actor_id);
 
+    constexpr usize kCopy = std::min(ElementalAffinity::kElementCount, kDragonResistCount);
+    for (usize i = 0u; i < kCopy; ++i) actor.affinity.resistance[i] = res.resistances[i];
+    state.abilities = res.abilities;
+    state.ability_count = res.ability_count;
+    state.palette_id = res.palette_id;
     state.form = res.form;
     state.ap_per_turn = res.total_ap_cost;
     state.active = true;
@@ -355,6 +484,11 @@ bool DragonCatalog::Revert(Character& actor) noexcept {
     auto& state = actor.active_dragon;
     if (!state.active) return false;
     state.saved_base.ApplyTo(actor.base);
+    constexpr usize kCopy = std::min(ElementalAffinity::kElementCount, kDragonResistCount);
+    for (usize i = 0u; i < kCopy; ++i) actor.affinity.resistance[i] = state.saved_resistances[i];
+    state.abilities.fill(0u);
+    state.ability_count = 0u;
+    state.palette_id = 0u;
     state.active = false;
     state.berserk = false;
     state.controlled = true;

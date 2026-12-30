@@ -706,7 +706,7 @@ void TickBoss(const BossEncounter& program, BossState& ctx) {
 
     if (ctx.prim_emitter != nullptr) {
         for (usize i = 0u; i < count; ++i) {
-            if (!ctx.parts[i].alive && program.parts[i].targetable) continue;
+            if (!ctx.parts[i].alive) continue;
             detail::EmitPartQuad(program, ctx, i, *ctx.prim_emitter);
         }
         if (program.emits_overlay_prims) detail::EmitOverlayAccent(*ctx.prim_emitter);

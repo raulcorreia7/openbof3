@@ -3,6 +3,8 @@
 #include <bof3/systems/core/flag_bank.hpp>
 #include <bof3/systems/core/scenario_state.hpp>
 #include <bof3/systems/field/camp_menu.hpp>
+#include <bof3/systems/field/fairy_village_controller.hpp>
+#include <bof3/systems/field/fishing_controller.hpp>
 #include <bof3/systems/party/party.hpp>
 #include <bof3/systems/save/world_snapshot.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
@@ -231,6 +233,30 @@ PartyMember CapturePartyMember(const party::Character& ch, bool is_leader, bool 
     for (const u32 gid : ch.dragon_form.genes) pm.spliced_genes.push_back(gid);
     pm.dragon_transformed = ch.active_dragon.active || ch.dragon_form.active;
     pm.dragon_form_id = ch.active_dragon.active ? static_cast<u32>(ch.active_dragon.form) : ch.dragon_form.form_id;
+    constexpr usize kResCopy = std::min(ElementalAffinity::kElementCount, pm.elemental_resistances.size());
+    for (usize i = 0u; i < kResCopy; ++i) pm.elemental_resistances[i] = ch.affinity.resistance[i];
+    const auto mod_entries = ch.mod_data.SortedEntries();
+    pm.mod_entries.reserve(mod_entries.size());
+    for (const auto& entry : mod_entries) {
+        if (entry.value == nullptr) continue;
+        ModBagEntry saved{};
+        saved.mod_id = Str{entry.mod_id};
+        saved.key = Str{entry.key};
+        if (const auto* bv = std::get_if<bool>(entry.value)) {
+            saved.value_kind = 0u;
+            saved.bool_val = *bv;
+        } else if (const auto* iv = std::get_if<i64>(entry.value)) {
+            saved.value_kind = 1u;
+            saved.int_val = *iv;
+        } else if (const auto* fv = std::get_if<f64>(entry.value)) {
+            saved.value_kind = 2u;
+            saved.float_val = *fv;
+        } else if (const auto* sv = std::get_if<Str>(entry.value)) {
+            saved.value_kind = 3u;
+            saved.str_val = *sv;
+        }
+        pm.mod_entries.push_back(std::move(saved));
+    }
     return pm;
 }
 
@@ -293,6 +319,28 @@ CharacterId RestorePartyMember(const PartyMember& pm, party::PartyRoster& roster
             if (const Item* item = FindEquipCatalogItem(content, eq_id); item != nullptr) {
                 (void)menu::CampMenu::EquipItem(roster, id, inventory, *item, static_cast<menu::EquipSlot>(s), 0u,
                                                 content);
+            }
+        }
+        constexpr usize kResCopy = std::min(ElementalAffinity::kElementCount, pm.elemental_resistances.size());
+        for (usize i = 0u; i < kResCopy; ++i) stored->affinity.resistance[i] = pm.elemental_resistances[i];
+        stored->mod_data.Clear();
+        for (const auto& entry : pm.mod_entries) {
+            if (entry.mod_id.empty() || entry.key.empty()) continue;
+            switch (entry.value_kind) {
+            case 0u:
+                stored->mod_data.Set(entry.mod_id, entry.key, entry.bool_val);
+                break;
+            case 1u:
+                stored->mod_data.Set(entry.mod_id, entry.key, entry.int_val);
+                break;
+            case 2u:
+                stored->mod_data.Set(entry.mod_id, entry.key, entry.float_val);
+                break;
+            case 3u:
+                stored->mod_data.Set(entry.mod_id, entry.key, entry.str_val);
+                break;
+            default:
+                break;
             }
         }
     }
@@ -434,6 +482,182 @@ void RestoreFlagsAndClock(const SaveGame& game, bof3::core::Flags& out_flags, bo
     }
     out_flags = std::move(tmp_flags);
     out_clock = tmp_clock;
+}
+
+SavedFishingState CaptureFishingState(const field::FishingPersistentState& state) {
+    SavedFishingState out{};
+    out.initialized = true;
+    out.record_cm.reserve(state.record_cm.size());
+    for (const auto& [id, cm] : state.record_cm) out.record_cm.push_back(SavedIdCount{.id = id, .value = cm});
+    out.fish_bag.reserve(state.fish_bag.size());
+    for (const auto& [id, qty] : state.fish_bag) out.fish_bag.push_back(SavedIdCount{.id = id, .value = qty});
+    out.total_points = state.total_points;
+    out.coins = state.coins;
+    out.snaps = state.snaps;
+    out.escapes = state.escapes;
+    out.trades_completed = state.trades_completed;
+    out.selected_rod_id = state.selected_rod_id;
+    out.selected_lure_id = state.selected_lure_id;
+    return out;
+}
+
+field::FishingPersistentState RestoreFishingState(const SavedFishingState& saved) {
+    field::FishingPersistentState out{};
+    out.record_cm.reserve(saved.record_cm.size());
+    for (const auto& entry : saved.record_cm) out.record_cm.emplace_back(entry.id, entry.value);
+    out.fish_bag.reserve(saved.fish_bag.size());
+    for (const auto& entry : saved.fish_bag) out.fish_bag.emplace_back(entry.id, entry.value);
+    out.total_points = saved.total_points;
+    out.coins = saved.coins;
+    out.snaps = saved.snaps;
+    out.escapes = saved.escapes;
+    out.trades_completed = saved.trades_completed;
+    out.selected_rod_id = saved.selected_rod_id;
+    out.selected_lure_id = saved.selected_lure_id;
+    return out;
+}
+
+SavedFairyVillageState CaptureFairyVillageState(const field::FairyVillagePersistentState& state) {
+    SavedFairyVillageState out{};
+    out.initialized = true;
+    out.roster.reserve(state.roster.size());
+    for (const auto& f : state.roster) {
+        out.roster.push_back(SavedFairyRecord{
+            .id = f.id,
+            .name = f.name,
+            .hunting = f.hunting,
+            .strength = f.strength,
+            .business = f.business,
+            .intelligence = f.intelligence,
+            .energy = f.energy,
+            .job = static_cast<u8>(f.job),
+            .assigned_room = f.assigned_room,
+        });
+    }
+    out.rooms.reserve(state.rooms.size());
+    for (const auto& r : state.rooms) {
+        out.rooms.push_back(SavedVillageRoom{
+            .index = r.index,
+            .zone = static_cast<u8>(r.zone),
+            .kind = static_cast<u8>(r.kind),
+            .level = r.level,
+            .built = r.built,
+        });
+    }
+    out.active_expeditions.reserve(state.active_expeditions.size());
+    for (const auto& e : state.active_expeditions) {
+        out.active_expeditions.push_back(SavedVillageExpedition{
+            .fairy_id = e.fairy_id,
+            .tier = static_cast<u8>(e.tier),
+            .ticks_remaining = e.ticks_remaining,
+            .completed = e.completed,
+            .succeeded = e.succeeded,
+            .reward_claimed = e.reward_claimed,
+            .reward_item_id = e.reward.item_id,
+            .reward_category = e.reward.category,
+        });
+    }
+    out.copy_orders.reserve(state.copy_orders.size());
+    for (const auto& o : state.copy_orders) {
+        out.copy_orders.push_back(SavedVillageCopyOrder{
+            .room_index = o.room_index,
+            .item_id = o.item_id,
+            .item_price = o.item_price,
+            .ticks_remaining = o.ticks_remaining,
+            .copies = o.copies,
+            .ready = o.ready,
+        });
+    }
+    out.gifts.reserve(state.gifts.size());
+    for (const auto& g : state.gifts) {
+        out.gifts.push_back(SavedVillageGift{
+            .id = g.id,
+            .threshold_battles = g.threshold_battles,
+            .reward_item_id = g.reward.item_id,
+            .reward_category = g.reward.category,
+            .claimed = g.claimed,
+        });
+    }
+    out.unlocked_artworks = state.unlocked_artworks;
+    out.food_stock = state.food_stock;
+    out.uncleared_lots = state.uncleared_lots;
+    out.build_progress = state.build_progress;
+    out.culture = state.culture;
+    out.total_battles = state.total_battles;
+    out.casino_coins = state.casino_coins;
+    out.jukebox_track = state.jukebox_track;
+    out.vanilla_cap = state.vanilla_cap;
+    return out;
+}
+
+field::FairyVillagePersistentState RestoreFairyVillageState(const SavedFairyVillageState& saved) {
+    field::FairyVillagePersistentState out{};
+    out.roster.reserve(saved.roster.size());
+    for (const auto& f : saved.roster) {
+        out.roster.push_back(field::FairyRecord{
+            .id = f.id,
+            .name = f.name,
+            .hunting = f.hunting,
+            .strength = f.strength,
+            .business = f.business,
+            .intelligence = f.intelligence,
+            .energy = f.energy,
+            .job = static_cast<field::FairyJob>(f.job),
+            .assigned_room = f.assigned_room,
+        });
+    }
+    out.rooms.reserve(saved.rooms.size());
+    for (const auto& r : saved.rooms) {
+        out.rooms.push_back(field::VillageRoomSlot{
+            .index = r.index,
+            .zone = static_cast<field::CommuZone>(r.zone),
+            .kind = static_cast<field::VillageRoomKind>(r.kind),
+            .level = r.level,
+            .built = r.built,
+        });
+    }
+    out.active_expeditions.reserve(saved.active_expeditions.size());
+    for (const auto& e : saved.active_expeditions) {
+        out.active_expeditions.push_back(field::VillageExpedition{
+            .fairy_id = e.fairy_id,
+            .tier = static_cast<field::ExpeditionTier>(e.tier),
+            .ticks_remaining = e.ticks_remaining,
+            .completed = e.completed,
+            .succeeded = e.succeeded,
+            .reward_claimed = e.reward_claimed,
+            .reward = field::VillageReward{.item_id = e.reward_item_id, .category = e.reward_category},
+        });
+    }
+    out.copy_orders.reserve(saved.copy_orders.size());
+    for (const auto& o : saved.copy_orders) {
+        out.copy_orders.push_back(field::VillageCopyOrder{
+            .room_index = o.room_index,
+            .item_id = o.item_id,
+            .item_price = o.item_price,
+            .ticks_remaining = o.ticks_remaining,
+            .copies = o.copies,
+            .ready = o.ready,
+        });
+    }
+    out.gifts.reserve(saved.gifts.size());
+    for (const auto& g : saved.gifts) {
+        out.gifts.push_back(field::VillageMilestoneGift{
+            .id = g.id,
+            .threshold_battles = g.threshold_battles,
+            .reward = field::VillageReward{.item_id = g.reward_item_id, .category = g.reward_category},
+            .claimed = g.claimed,
+        });
+    }
+    out.unlocked_artworks = saved.unlocked_artworks;
+    out.food_stock = saved.food_stock;
+    out.uncleared_lots = saved.uncleared_lots;
+    out.build_progress = saved.build_progress;
+    out.culture = saved.culture;
+    out.total_battles = saved.total_battles;
+    out.casino_coins = saved.casino_coins;
+    out.jukebox_track = saved.jukebox_track;
+    out.vanilla_cap = saved.vanilla_cap;
+    return out;
 }
 
 } // namespace bof3::save

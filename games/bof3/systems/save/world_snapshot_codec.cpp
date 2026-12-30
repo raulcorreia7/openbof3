@@ -27,6 +27,13 @@ constexpr usize kFieldActorWireBytes = 18u;
 constexpr usize kBattleEnemyWireBytes = 44u;
 constexpr usize kPartyMemberMinWireBytes = 124u;
 constexpr usize kItemStackWireBytes = 7u;
+constexpr usize kModBagEntryMinWireBytes = 30u;
+constexpr usize kSavedIdCountWireBytes = 8u;
+constexpr usize kSavedFairyRecordMinWireBytes = 21u;
+constexpr usize kSavedVillageRoomWireBytes = 11u;
+constexpr usize kSavedVillageExpeditionWireBytes = 20u;
+constexpr usize kSavedVillageCopyOrderWireBytes = 21u;
+constexpr usize kSavedVillageGiftWireBytes = 17u;
 
 struct DecodeBudget {
     usize used = 0u;
@@ -167,6 +174,16 @@ template <typename Ar> void VisitFields(Ar& ar, Progression& p) {
     ar.Field("desert_reserve", p.desert.reserve);
 }
 
+template <typename Ar> void VisitFields(Ar& ar, ModBagEntry& e) {
+    ar.Field("mod_id", e.mod_id);
+    ar.Field("key", e.key);
+    ar.Field("value_kind", e.value_kind);
+    ar.Field("bool_val", e.bool_val);
+    ar.Field("int_val", e.int_val);
+    ar.Field("float_val", e.float_val);
+    ar.Field("str_val", e.str_val);
+}
+
 template <typename Ar> void VisitFields(Ar& ar, PartyMember& m) {
     ar.Field("character_id", m.character_id);
     ar.Field("name", m.name);
@@ -196,6 +213,10 @@ template <typename Ar> void VisitFields(Ar& ar, PartyMember& m) {
     VisitIDs(ar, "spliced_genes", m.spliced_genes);
     ar.Field("dragon_transformed", m.dragon_transformed);
     VisitWide<u16>(ar, "dragon_form_id", m.dragon_form_id);
+    if (!IsLegacy(ar)) {
+        ar.FixedArray("elemental_resistances", m.elemental_resistances);
+        ar.Vec("mod_entries", m.mod_entries, kModBagEntryMinWireBytes);
+    }
 }
 
 template <typename Ar> void VisitFields(Ar& ar, ItemStack& st) {
@@ -281,6 +302,102 @@ template <typename Ar> void VisitFields(Ar& ar, ScriptVmState& vm) {
     ar.Field("active_dialogue_cursor", vm.active_dialogue_cursor);
 }
 
+template <typename Ar> void VisitFields(Ar& ar, SavedIdCount& p) {
+    ar.Field("id", p.id);
+    ar.Field("value", p.value);
+}
+
+template <typename Ar> void VisitFields(Ar& ar, SavedFishingState& f) {
+    ar.Field("initialized", f.initialized);
+    ar.Vec("record_cm", f.record_cm, kSavedIdCountWireBytes);
+    ar.Vec("fish_bag", f.fish_bag, kSavedIdCountWireBytes);
+    ar.Field("total_points", f.total_points);
+    ar.Field("coins", f.coins);
+    ar.Field("snaps", f.snaps);
+    ar.Field("escapes", f.escapes);
+    ar.Field("trades_completed", f.trades_completed);
+    ar.Field("selected_rod_id", f.selected_rod_id);
+    ar.Field("selected_lure_id", f.selected_lure_id);
+}
+
+template <typename Ar> void VisitFields(Ar& ar, SavedFairyRecord& f) {
+    ar.Field("id", f.id);
+    ar.Field("name", f.name);
+    ar.Field("hunting", f.hunting);
+    ar.Field("strength", f.strength);
+    ar.Field("business", f.business);
+    ar.Field("intelligence", f.intelligence);
+    ar.Field("energy", f.energy);
+    ar.Field("job", f.job);
+    ar.Field("assigned_room", f.assigned_room);
+}
+
+template <typename Ar> void VisitFields(Ar& ar, SavedVillageRoom& r) {
+    ar.Field("index", r.index);
+    ar.Field("zone", r.zone);
+    ar.Field("kind", r.kind);
+    ar.Field("level", r.level);
+    ar.Field("built", r.built);
+}
+
+template <typename Ar> void VisitFields(Ar& ar, SavedVillageExpedition& e) {
+    ar.Field("fairy_id", e.fairy_id);
+    ar.Field("tier", e.tier);
+    ar.Field("ticks_remaining", e.ticks_remaining);
+    ar.Field("completed", e.completed);
+    ar.Field("succeeded", e.succeeded);
+    ar.Field("reward_claimed", e.reward_claimed);
+    ar.Field("reward_item_id", e.reward_item_id);
+    ar.Field("reward_category", e.reward_category);
+}
+
+template <typename Ar> void VisitFields(Ar& ar, SavedVillageCopyOrder& o) {
+    ar.Field("room_index", o.room_index);
+    ar.Field("item_id", o.item_id);
+    ar.Field("item_price", o.item_price);
+    ar.Field("ticks_remaining", o.ticks_remaining);
+    ar.Field("copies", o.copies);
+    ar.Field("ready", o.ready);
+}
+
+template <typename Ar> void VisitFields(Ar& ar, SavedVillageGift& g) {
+    ar.Field("id", g.id);
+    ar.Field("threshold_battles", g.threshold_battles);
+    ar.Field("reward_item_id", g.reward_item_id);
+    ar.Field("reward_category", g.reward_category);
+    ar.Field("claimed", g.claimed);
+}
+
+template <typename Ar> void VisitFields(Ar& ar, SavedFairyVillageState& v) {
+    ar.Field("initialized", v.initialized);
+    ar.Vec("roster", v.roster, kSavedFairyRecordMinWireBytes);
+    ar.Vec("rooms", v.rooms, kSavedVillageRoomWireBytes);
+    ar.Vec("active_expeditions", v.active_expeditions, kSavedVillageExpeditionWireBytes);
+    ar.Vec("copy_orders", v.copy_orders, kSavedVillageCopyOrderWireBytes);
+    ar.Vec("gifts", v.gifts, kSavedVillageGiftWireBytes);
+    ar.Vec("unlocked_artworks", v.unlocked_artworks, sizeof(u32));
+    ar.Field("food_stock", v.food_stock);
+    ar.Field("uncleared_lots", v.uncleared_lots);
+    ar.Field("build_progress", v.build_progress);
+    ar.Field("culture", v.culture);
+    ar.Field("total_battles", v.total_battles);
+    ar.Field("casino_coins", v.casino_coins);
+    ar.Field("jukebox_track", v.jukebox_track);
+    ar.Field("vanilla_cap", v.vanilla_cap);
+}
+
+template <typename Ar> void VisitFields(Ar& ar, PersistentMinigameState& mg) {
+    ar.Obj("fishing", mg.fishing);
+    ar.Obj("fairy_village", mg.fairy_village);
+    ar.Vec("skill_notes", mg.skill_notes, sizeof(u32));
+    ar.Field("unlocked_formations_mask", mg.unlocked_formations_mask);
+    ar.Field("battles_without_rest", mg.battles_without_rest);
+    ar.Field("hachio_food_mask", mg.hachio_food_mask);
+    ar.Field("selected_build_room_kind", mg.selected_build_room_kind);
+    ar.Field("selected_copy_item_index", mg.selected_copy_item_index);
+    ar.Field("casino_numbers_guess", mg.casino_numbers_guess);
+}
+
 template <typename Ar> void VisitFields(Ar& ar, SaveGame& g) {
     ar.Field("game_mode", g.game_mode);
     ar.Field("return_mode", g.return_mode);
@@ -305,8 +422,10 @@ template <typename Ar> void VisitFields(Ar& ar, SaveGame& g) {
         ar.Field("return_facing", g.return_facing);
         if constexpr (requires { ar.Remaining(); }) {
             if (ar.Remaining() > 0u) ar.Vec("mod_state_bytes", g.mod_state_bytes, sizeof(u8));
+            if (ar.Remaining() > 0u) ar.Obj("minigames", g.minigames);
         } else {
             ar.Vec("mod_state_bytes", g.mod_state_bytes, sizeof(u8));
+            ar.Obj("minigames", g.minigames);
         }
     }
 }

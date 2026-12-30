@@ -702,7 +702,10 @@ void PrepareRound(const BattleStepContext& ctx) {
         return {.kind = ActionKind::Attack, .target = target};
     }
     if (actor.active_dragon.active && (actor.active_dragon.berserk || !actor.active_dragon.controlled)) {
-        return {.kind = ActionKind::Attack, .target = PickRandomLivingAll(ctx.roster, {}, ctx.enemies, ctx.rng)};
+        if (actor.flags.weretiger_turns == 0u) actor.flags.weretiger_turns = 1u;
+        const auto target = Resolver::PickWeretigerTarget(ctx.roster, id, ctx.allies, ctx.enemies, ctx.rng);
+        if (actor.flags.weretiger_turns < bof3::battle::kMaxWeretigerPartyAttackWeight) ++actor.flags.weretiger_turns;
+        return {.kind = ActionKind::Attack, .target = target};
     }
     if (!actor.combatant.is_ally) {
         auto choice = SelectEnemyAction(ctx, id);
@@ -849,6 +852,7 @@ VictoryState BattleVictory::Begin(bof3::battle::BattleRoster& roster, Span<const
         actor->ailments.mask &= ~u32{BattleFlow::kStatusCureMask};
         actor->dragon_form.weretiger = false;
         actor->flags.weretiger_active = false;
+        actor->flags.weretiger_turns = 0u;
         if (!actor->active_dragon.active) continue;
         (void)Resolver::ResolveDragon(roster, nullptr, id,
                                       {.kind = ActionKind::Dragon, .action_id = bof3::battle::kAbilityRestoreForm},
