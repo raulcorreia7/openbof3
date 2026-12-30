@@ -2446,6 +2446,33 @@ TEST_CASE(
         }
         CHECK(anim_scene.shadow_smoother.ActiveCount() == 1u);
     }
+
+    // 6. DisplayCadence 144Hz/VRR present tolerance scaling & single-frame transient wake jitter resilience.
+    {
+        const f64 tol_60 = DisplayCadence::PresentToleranceSec(1.0 / 60.0);
+        const f64 tol_120 = DisplayCadence::PresentToleranceSec(1.0 / 120.0);
+        const f64 tol_144 = DisplayCadence::PresentToleranceSec(1.0 / 144.0);
+        const f64 tol_240 = DisplayCadence::PresentToleranceSec(1.0 / 240.0);
+        CHECK(tol_60 == doctest::Approx(0.0015));
+        CHECK(tol_120 == doctest::Approx((1.0 / 120.0) / 6.0));
+        CHECK(tol_144 == doctest::Approx((1.0 / 144.0) / 6.0));
+        CHECK(tol_240 == doctest::Approx((1.0 / 240.0) / 6.0));
+        CHECK((tol_144 < tol_60 && tol_240 < tol_144));
+
+        DisplayCadence cad{};
+        cad.Reset(144.0);
+        const f64 nominal_144 = 1.0 / 144.0;
+        for (u32 i = 0u; i < 6u; ++i) cad.ObservePresentInterval(nominal_144, 144.0, false);
+        CHECK(cad.EffectivePeriodSec() == doctest::Approx(nominal_144));
+        CHECK(cad.ShouldSkipIdlePresent(0.0010));
+        CHECK_FALSE(cad.ShouldSkipIdlePresent(0.0014)); // 1.4ms would skip at fixed 1.5ms, must NOT skip at 144Hz!
+
+        // Single bounded transient OS wake jitter spike does not drop 144Hz fixed cadence lock.
+        cad.ObservePresentInterval(nominal_144 + 0.0022, 144.0, false);
+        CHECK(cad.EffectivePeriodSec() == doctest::Approx(nominal_144));
+        cad.ObservePresentInterval(nominal_144, 144.0, false);
+        CHECK(cad.EffectivePeriodSec() == doctest::Approx(nominal_144));
+    }
 }
 
 } // namespace

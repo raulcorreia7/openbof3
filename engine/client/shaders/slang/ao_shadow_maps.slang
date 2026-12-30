@@ -12,16 +12,16 @@ float horizonOccluder(float d, float center, float radius, float span)
     return dz * rsqrt(dz * dz + span * span) * atten;
 }
 
-// Opposing-slice horizon visibility in linear view depth.
+// Opposing-slice 2-axis IGN-rotated horizon GTAO in linear view depth (8 taps, 50% fewer depth fetches).
 float horizonGtao(float2 p, float centerDepth)
 {
-    static const float kSliceCount = 4.0;
+    static const float kSliceCount = 2.0;
     static const float kPiOverSlices = 3.14159265 / kSliceCount;
     float ign = interleavedGradientNoise(p);
     float occ = 0.0;
     float aoRadiusMul = shadowParams.z > 0.0 ? clamp(shadowParams.z, 0.5, 2.0) : 1.0;
     float radiusScale = max(centerDepth * 0.08 * aoRadiusMul, 1e-3);
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 2; ++i)
     {
         float sliceAngle = (float(i) + ign) * kPiOverSlices;
         float2 dir = float2(cos(sliceAngle), sin(sliceAngle));
@@ -161,28 +161,28 @@ float casterCoverage(float2 q, float foot)
     return 1.0 - smoothstep(1.0, 3.0, abs(casterFoot(q, tag) - foot));
 }
 
-// Offset-free alpha gather is core Vulkan. The Slang GatherAlpha overload
-// also requests the optional extended gather capability.
+// Core Vulkan OpImageGather on SPIR-V with portable 2x2 texel-footprint fallback on WGSL/Metal/DXIL.
 float4 gatherHeights(float2 uv)
 {
-    const int channel = 3;
-    return spirv_asm { result:$$float4 = OpImageGather $mask $uv $channel; };
-}
-
-// Reciprocal depth is affine on a projected floor. A midpoint separates a
-// steep ramp from a disconnected ledge without assuming a fixed camera pitch.
-float floorContinuity(float2 p, float receiverZ, float2 support)
-{
-    if (receiverZ <= 0.0 || !inLightView(support))
-        return 1.0;
-    float footZ = sampleViewDepth(support);
-    if (footZ <= 0.0 || abs(footZ - receiverZ) < 0.02 * receiverZ)
-        return 1.0;
-    float midZ = sampleViewDepth(0.5 * (p + support));
-    if (midZ <= 0.0)
-        return 0.0;
-    float error = abs(midZ * (footZ + receiverZ) - 2.0 * footZ * receiverZ);
-    return 1.0 - smoothstep(0.020, 0.045, error / (footZ * receiverZ));
+    __target_switch
+    {
+    case spirv:
+        {
+            const int channel = 3;
+            return spirv_asm { result:$$float4 = OpImageGather $mask $uv $channel; };
+        }
+    default:
+        {
+            int2 sz = texSize2D(mask);
+            int2 maxCoord = max(sz - int2(1, 1), int2(0, 0));
+            int2 base = int2(floor(uv * float2(sz) - 0.5));
+            float a01 = mask.Load(int3(clamp(base + int2(0, 1), int2(0, 0), maxCoord), 0)).a;
+            float a11 = mask.Load(int3(clamp(base + int2(1, 1), int2(0, 0), maxCoord), 0)).a;
+            float a10 = mask.Load(int3(clamp(base + int2(1, 0), int2(0, 0), maxCoord), 0)).a;
+            float a00 = mask.Load(int3(clamp(base + int2(0, 0), int2(0, 0), maxCoord), 0)).a;
+            return float4(a01, a11, a10, a00);
+        }
+    }
 }
 
 // A sprite texel at q, h rows above its feet, projects to
@@ -237,8 +237,8 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget)
     if (height < 0.0 || height > 60.0)
         return 0.0;
     float2 q = p - axis * height;
-    float visibility = floorContinuity(p, receiverZ, float2(floor(q.x) + 0.5, foot + 1.5));
-    if (visibility <= 0.0)
+    float visibility = floorVisibility(p, receiverZ, float2(floor(q.x) + 0.5, foot + 1.5), budget);
+    if (visibility <= 0.004)
         return 0.0;
     // The penumbra grows away from the boot. Sample in receiver space so
     // thin shoulders, weapons and tails survive the vertical compression.
@@ -251,159 +251,6 @@ float projectedSprite(float2 p, float2 cast, float receiverZ, int budget)
                      casterCoverage(q + across, foot) + casterCoverage(q - across, foot));
     float falloff = 1.0 - 0.24 * smoothstep(3.0, 55.0, height);
     return cover * visibility * falloff * smoothstep(0.012, 0.10, abs(cast.y));
-}
-
-float contact(float2 p, int flags, float2 baseDir, float strength, float shadowLen, int budget,
-              bool projectedActors)
-{
-    bool longShadow = (flags & 1) != 0;
-    float shadowSoftness = clamp(shadowParams.y > 0.0 ? shadowParams.y : 1.0, 0.25, 3.0);
-    // The projection carries the soft outline. A fixed toe kernel follows
-    // integer sprite motion without a screen-locked noise pattern.
-    float ign = projectedActors ? 0.5 : interleavedGradientNoise(p);
-    int rays = (longShadow ? 3 : 2) - int(projectedActors);
-    int taps = longShadow ? 22 : 12;
-    int steps = budget > 0 ? min(taps, budget) : taps;
-    float stride = float(taps) / float(steps);
-    taps = steps;
-    float invTaps = 1.0 / float(taps);
-    float stepStride = (longShadow ? 1.35 : 1.05) * stride;
-    float coverage = 0.0;
-    float relief = 0.0;
-
-    for (int r = 0; r < rays; ++r)
-    {
-        float rayFrac = (float(r) + 0.5) / float(rays) - 0.5;
-        float rayAngle = rayFrac + (ign - 0.5) * (0.65 / float(rays));
-        float rayCov = 0.0;
-        float rayRel = 0.0;
-
-        float spread0 = rayAngle * 0.14 * shadowSoftness;
-        float dSpread = rayAngle * 0.36 * shadowSoftness * invTaps;
-        float c0 = cos(spread0);
-        float s0 = sin(spread0);
-        float cStep = cos(dSpread);
-        float sStep = sin(dSpread);
-        float2 rdir = float2(baseDir.x * c0 - baseDir.y * s0, baseDir.x * s0 + baseDir.y * c0);
-
-        for (int i = 1; i <= taps; ++i)
-        {
-            float fracH = float(i) * invTaps;
-            float h = max(0.35, (float(i) - 0.75 + 0.5 * ign) * stepStride);
-            rdir = float2(rdir.x * cStep - rdir.y * sStep, rdir.x * sStep + rdir.y * cStep);
-            float2 slope = float2(rdir.x * shadowLen, max(0.32, 1.0 + rdir.y * shadowLen));
-            float tag = surface(p - slope * h).a;
-            if (tag < 0.1)
-                break;
-            float falloff = 1.0 - fracH;
-            if (tag > 0.9 && tag < 0.98)
-            {
-                rayRel += max(0.0, 1.0 - fracH * 1.15);
-            }
-            else if (tag <= 0.9)
-            {
-                float height = actorHeight(tag);
-                if (projectedActors)
-                    height = floor(height) + 0.5;
-                float bandLo = 0.55 + 1.0 * fracH;
-                float bandHi = 2.4 + 2.4 * fracH;
-                float core = projectedActors ? 1.0 - smoothstep(3.0, 9.0, h) : 1.0;
-                rayCov += (1.0 - smoothstep(bandLo, bandHi, abs(height - h))) * falloff * core;
-            }
-        }
-        coverage += rayCov;
-        relief += rayRel;
-    }
-
-    float invRays = 1.0 / float(rays);
-    coverage *= invRays;
-    relief *= invRays;
-    float density = longShadow ? 0.36 : 0.38;
-    float silhouette = smoothstep(0.0, 2.8, coverage);
-    return (density + 0.08 * strength) * max(silhouette, 0.55 * smoothstep(0.0, 3.2, relief));
-}
-
-float occlusion(float2 p, float3 base, float2 maskToSrc)
-{
-    static const float2 dirs[8] = {
-        float2( 1.0,  0.0), float2(-1.0,  0.0), float2( 0.0, -1.0), float2( 0.0,  1.0),
-        float2( 0.7071, -0.7071), float2(-0.7071, -0.7071),
-        float2( 0.7071,  0.7071), float2(-0.7071,  0.7071)
-    };
-    float baseLuma = luma709(base);
-    float darkGate = smoothstep(0.05, 0.22, baseLuma);
-    if (darkGate <= 0.001)
-        return 0.0;
-
-    float shade = 0.0;
-    for (int i = 0; i < 8; ++i)
-    {
-        float2 d = dirs[i];
-        float radialW = (i < 4) ? 1.0 : 0.65;
-        for (int r = 1; r <= 2; ++r)
-        {
-            float dist = float(r) * 1.25;
-            float2 q = p + d * dist;
-            float tag = surface(q).a;
-            if (tag < 0.1 || tag > 0.98)
-                continue;
-
-            float w = radialW * (r == 1 ? 1.0 : 0.50);
-            if (tag > 0.9)
-            {
-                float qLuma = luma709(colorAt(q, maskToSrc));
-                float edgeAtten = smoothstep(0.08, 0.30, qLuma);
-                shade += 0.026 * w * edgeAtten;
-            }
-            else if (d.y <= 0.1)
-            {
-                float height = actorHeight(tag);
-                float footWeight = 1.0 - smoothstep(0.0, 5.0, height);
-                shade += 0.052 * w * footWeight;
-            }
-        }
-    }
-    return min(shade, 0.18) * darkGate * max(modParams.x, 0.0);
-}
-
-float traceRaymarchUmbra(float2 p, float centerDepth, float2 baseDir, float shadowLen, int budget,
-                         bool projectedActors)
-{
-    float2 dirStep = -baseDir * rsqrt(max(dot(baseDir, baseDir), 1e-8));
-    bool hasDepth = shadowMapParams.y > 0.5 && centerDepth > 0.0;
-    float ign = interleavedGradientNoise(p);
-    int steps = budget > 0 ? min(budget, 12) : 12;
-    float invSteps = 1.0 / float(steps);
-    float occ = 0.0;
-    for (int c = 0; c < 2; ++c)
-    {
-        float ang = (c == 0 ? -0.22 : 0.22) + (ign - 0.5) * 0.14;
-        float cs = cos(ang);
-        float sn = sin(ang);
-        float2 cdir = float2(dirStep.x * cs - dirStep.y * sn, dirStep.x * sn + dirStep.y * cs);
-        float coneOcc = 0.0;
-        for (int i = 1; i <= steps; ++i)
-        {
-            float dist = float(i) * invSteps * 18.6 * max(shadowLen, 0.55);
-            float2 q = p + cdir * dist;
-            float tag = surface(q).a;
-            if (tag < 0.1)
-                break;
-            bool hit = (tag > 0.9 && tag < 0.98) ||
-                       (tag <= 0.9 && !projectedActors &&
-                        actorHeight(tag) <= dist * 1.7 + 3.0);
-            if (!hit && hasDepth)
-            {
-                float dS = sampleViewDepth(q);
-                if (dS > 0.0 && dS < centerDepth * (1.0 - 0.010))
-                    hit = true;
-            }
-            if (hit)
-                coneOcc += (1.0 - float(i - 1) / float(steps + 1));
-        }
-        occ += coneOcc * invSteps;
-    }
-    return clamp(occ * 0.28 * 0.55, 0.0, 0.30);
 }
 
 #if LIGHT_AO_VIS_MRT

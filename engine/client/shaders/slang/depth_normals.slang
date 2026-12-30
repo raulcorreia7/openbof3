@@ -115,13 +115,33 @@ float3 synthesizeScharrNormal(Sampler2D sceneTex, int2 fragPx, int2 srcMin, int2
     return safeNormalize(float3(float2(gx, gy) * (0.28 * edgeAtten), 1.0), float3(0.0, 0.0, 1.0));
 }
 
-float3 synthesizeWideMacroNormal(Sampler2D sceneTex, int2 fragPx, int2 srcMin, int2 srcMax)
+// Reciprocal-depth floor continuity walk between receiver and caster foot with early-out.
+float floorVisibility(float2 p, float receiverZ, float2 support, int budget)
 {
-    float wl = luma709(sceneTex.Load(int3(clamp(fragPx + int2(-3, 0), srcMin, srcMax), 0)).rgb);
-    float wr = luma709(sceneTex.Load(int3(clamp(fragPx + int2(3, 0), srcMin, srcMax), 0)).rgb);
-    float wu = luma709(sceneTex.Load(int3(clamp(fragPx + int2(0, -3), srcMin, srcMax), 0)).rgb);
-    float wd = luma709(sceneTex.Load(int3(clamp(fragPx + int2(0, 3), srcMin, srcMax), 0)).rgb);
-    return safeNormalize(float3(float2(wl - wr, wu - wd) * 1.4, 1.0), float3(0.0, 0.0, 1.0));
+    if (receiverZ <= 0.0 || !inLightView(support))
+        return 1.0;
+    float footZ = sampleViewDepth(support);
+    if (footZ <= 0.0 || abs(footZ - receiverZ) < 0.02 * receiverZ)
+        return 1.0;
+    float2 span = support - p;
+    float dist = length(span);
+    int steps = clamp(int(ceil(dist * 0.5)), 1, min(max(budget, 1), 16));
+    float invReceiver = 1.0 / receiverZ;
+    float invFoot = 1.0 / footZ;
+    float visible = 1.0;
+    for (int i = 1; i <= steps; ++i)
+    {
+        float t = float(i) / float(steps + 1);
+        float z = sampleViewDepth(p + span * t);
+        if (z <= 0.0)
+            return 0.0;
+        float expectedZ = 1.0 / lerp(invReceiver, invFoot, t);
+        float relErr = abs(z - expectedZ) / max(expectedZ, 1e-4);
+        visible *= (1.0 - smoothstep(0.020, 0.048, relErr));
+        if (visible <= 0.004)
+            break;
+    }
+    return visible;
 }
 
 float3 sampleSpriteSilhouetteNormal(float2 p, float sx, float sy)

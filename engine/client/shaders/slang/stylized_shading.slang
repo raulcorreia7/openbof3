@@ -63,44 +63,6 @@ public float3 gouachePigmentBoost(float3 linCol, float baseMax, float inkGate,
                float3(0.0, 0.0, 0.0));
 }
 
-public static const int kFxElemFire = 1;
-public static const int kFxElemIce = 2;
-public static const int kFxElemThunder = 3;
-public static const int kFxElemWind = 4;
-public static const int kFxElemEarth = 5;
-public static const int kFxElemHoly = 6;
-
-public float2 stylizedPrismOffset(int elemKind, float2 p, float t)
-{
-    static const float kFireFreqY = 0.55;
-    static const float kFireSpeed = 3.8;
-    static const float kFireAmpX = 0.40;
-    static const float kFireRiseY = -0.20;
-    static const float kThunderFreqY = 1.15;
-    static const float kThunderSpeed = 6.5;
-    static const float kThunderAmpX = 0.35;
-    static const float kWindFreqY = 0.35;
-    static const float kWindFreqX = 0.25;
-    static const float kWindSpeedY = 4.2;
-    static const float kWindSpeedX = 3.4;
-    static const float kWindAmp = 0.32;
-    static const float kEarthFreqX = 0.40;
-    static const float kEarthSpeed = 3.2;
-    static const float kEarthAmpY = 0.30;
-
-    if (elemKind == kFxElemFire)
-        return float2(sin(p.y * kFireFreqY - t * kFireSpeed) * kFireAmpX, kFireRiseY);
-    if (elemKind == kFxElemThunder)
-        return float2(sin(p.y * kThunderFreqY + t * kThunderSpeed) * kThunderAmpX, 0.0);
-    if (elemKind == kFxElemWind)
-        return float2(cos(p.y * kWindFreqY - t * kWindSpeedY),
-                      sin(p.x * kWindFreqX - t * kWindSpeedX)) *
-               kWindAmp;
-    if (elemKind == kFxElemEarth)
-        return float2(0.0, sin(p.x * kEarthFreqX + t * kEarthSpeed) * kEarthAmpY);
-    return float2(0.0, 0.0);
-}
-
 public float3 mineralInterferenceTint(float ndv, float baseMax)
 {
     // Curated 3-stop mineral phase curve: amethyst -> cerulean -> warm amber-gold.
@@ -110,17 +72,23 @@ public float3 mineralInterferenceTint(float ndv, float baseMax)
                : lerp(float3(0.44, 0.86, 1.00), float3(1.00, 0.84, 0.48), (phase - 0.5) * 2.0);
 }
 
-public float3 anisoCelAndVelvet(float3 pbrN, float3 Lkey, float3 V, float3 F0,
-                                float3 lightCol, float pbrMetal, bool actor, float inkG)
+// Toksvig roughness-widened anisotropic cel metal & actor velvet rim with energy-conserving diffuse handoff.
+public float3 anisoCelAndVelvet(float3 pbrN, float3 Lkey, float3 V, float3 F0, float3 lightCol,
+                                float pbrMetal, float normVar, bool actor, float inkG,
+                                out float diffuseScale)
 {
+    diffuseScale = 1.0;
     if (pbrMetal > 0.35)
     {
         float3 Hk = safeNormalize(Lkey + V, float3(0.0, 0.0, 1.0));
         float3 T = safeNormalize(float3(-pbrN.y, pbrN.x, 0.0), float3(1.0, 0.0, 0.0));
         float sinTH = sqrt(max(1.0 - pow(dot(T, Hk), 2.0), 0.0));
-        float aniso = pow(sinTH, 18.0);
+        float exponent = lerp(18.0, 6.0, saturate(normVar * 4.0));
+        float aniso = pow(sinTH, exponent);
         float celBand = floor(aniso * 3.0 + 0.35) / 3.0;
-        return lightCol * F0 * (celBand * 0.42);
+        float specW = celBand * 0.42;
+        diffuseScale = 1.0 - saturate(specW * max3(F0));
+        return lightCol * F0 * specW;
     }
     if (actor)
     {
@@ -172,10 +140,8 @@ public float sacredCrestHalo(float dx, float dy, float animTime)
     return max(outerRing, innerRing) * runeMod;
 }
 
-public float3 stylizedShadowGlaze(int expShadow)
+public float3 stylizedShadowGlaze()
 {
-    if (expShadow == 1 || expShadow == 3)
-        return float3(1.06, 0.95, 0.77);
     return float3(1.0, 0.98, 0.94);
 }
 
