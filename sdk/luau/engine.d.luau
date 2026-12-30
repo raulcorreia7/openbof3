@@ -12,7 +12,7 @@ export type PrototypeValue = ScalarValue | PrototypeTable | PrototypeArray
 export type PrototypeArray = { PrototypeValue }
 export type PrototypeTable = { [string]: PrototypeValue }
 export type PrototypePatch = { [string]: PrototypeValue }
-export type PrototypeCategoryMap = { [string]: PrototypeTable }
+export type PrototypeCategoryMap = { [string]: PrototypeTable? }
 export type PrototypeRawMap = { read [string]: PrototypeCategoryMap }
 export type EventFieldValue = number | string | boolean
 export type EventPayloadTable = { [string]: EventFieldValue }
@@ -154,11 +154,19 @@ export type NumberChangeHandler = (value: number) -> ()
 export type ActionPressHandler = () -> string?
 export type VisibilityValue = number | boolean
 
+export type DataMutateCallback = () -> ()
+
 export type DataApi = {
     read raw: PrototypeRawMap,
     extend: (prototypes: PrototypeList) -> (),
     patch: (category: string, id: string, delta: PrototypePatch) -> boolean,
     remove: (category: string, id: string) -> boolean,
+    restore: (category: string?, id: string?) -> boolean,
+    unfreeze: () -> boolean,
+    refreeze: () -> boolean,
+    mutate: (fn: DataMutateCallback) -> boolean,
+    is_frozen: () -> boolean,
+    generation: () -> number,
     count: (category: string?) -> number,
     get: (category: string, id: string) -> PrototypeTable?,
     ids: (category: string) -> StringList,

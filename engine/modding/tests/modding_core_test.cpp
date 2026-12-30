@@ -1114,4 +1114,75 @@ TEST_CASE("SpriteExtensionRegistry: general composition ops, multi-frame anim, f
     CHECK_FALSE(ParseSpriteExtensionsJson("bad_pbr", kBadPbrJson).has_value());
 }
 
+TEST_CASE("LiveDataSession: mid-session add/patch/remove/restore, atomic Mutate rollback, and automatic re-sync") {
+    auto mount = MakeMount({
+        {"data/prototypes/items.json", R"json({"herb":{"power":25,"price":10},"tonic":{"power":100,"price":60}})json"},
+    });
+    io::Vfs vfs;
+    vfs.Add(mount, 100);
+
+    LiveDataSession session;
+    u32 resync_count = 0u;
+    u64 last_synced_gen = 0u;
+    i64 synced_herb_power = 0;
+    session.SetResyncHook([&](const core::rules::DataPipeline& pipe, u64 gen) {
+        ++resync_count;
+        last_synced_gen = gen;
+        if (const auto* herb = pipe.Find("items", "herb")) {
+            synced_herb_power = herb->data.find("power")->AsI64().value_or(0);
+        }
+    });
+
+    REQUIRE(session.LoadFromVfs(vfs, {}).has_value());
+    CHECK((session.Frozen() && resync_count == 1u && synced_herb_power == 25 && session.Ids("items").size() == 2u));
+
+    // Mutations rejected while frozen.
+    auto parsed_elixir = core::json::ParseText(R"json({"power":250,"price":300})json");
+    REQUIRE(parsed_elixir.has_value());
+    CHECK_FALSE(session.Extend("items", "elixir", *parsed_elixir).has_value());
+    CHECK_FALSE(session.Remove("items", "tonic"));
+
+    // Unfreeze -> Extend / Patch / Remove -> Refreeze triggers automatic re-sync.
+    session.Unfreeze();
+    CHECK_FALSE(session.Frozen());
+    REQUIRE(session.Extend("items", "elixir", *parsed_elixir).has_value());
+    const core::rules::PatchOperation boost_herb{
+        .op = core::rules::PatchOpKind::Replace, .field_path = "power", .value = core::json::Value{80}};
+    REQUIRE(session.Patch("items", "herb", boost_herb).has_value());
+    CHECK(session.Remove("items", "tonic"));
+    CHECK(session.Refreeze());
+    CHECK((session.Frozen() && resync_count == 2u && last_synced_gen == session.Generation() &&
+           synced_herb_power == 80 && session.Find("items", "elixir") != nullptr &&
+           session.Find("items", "tonic") == nullptr && session.Categories() == std::vector<Str>{"items"}));
+
+    // Atomic Mutate rolls back completely on failure without triggering re-sync.
+    const auto fail_mut = session.Mutate([&]() -> Expected<void, Str> {
+        const core::rules::PatchOperation bad_patch{
+            .op = core::rules::PatchOpKind::Replace, .field_path = "power", .value = core::json::Value{9999}};
+        REQUIRE(session.Patch("items", "herb", bad_patch).has_value());
+        return std::unexpected(Str{"rollback triggered"});
+    });
+    CHECK_FALSE(fail_mut.has_value());
+    CHECK((session.Frozen() && resync_count == 2u && synced_herb_power == 80 &&
+           session.Find("items", "herb")->data.find("power")->AsI64() == 80));
+
+    // Atomic Mutate with Restore(cat, id) and RestoreAll() restores exact baseline and removes live-added items.
+    const auto restore_one = session.Mutate([&]() -> Expected<void, Str> {
+        CHECK(session.Restore("items", "herb"));
+        CHECK(session.Restore("items", "elixir"));
+        return {};
+    });
+    REQUIRE((restore_one.has_value() && *restore_one));
+    CHECK((resync_count == 3u && synced_herb_power == 25 && session.Find("items", "elixir") == nullptr &&
+           session.Find("items", "tonic") == nullptr));
+
+    const auto restore_all = session.Mutate([&]() -> Expected<void, Str> {
+        CHECK(session.RestoreAll());
+        return {};
+    });
+    REQUIRE((restore_all.has_value() && *restore_all));
+    CHECK((resync_count == 4u && session.Find("items", "tonic") != nullptr && session.Ids("items").size() == 2u &&
+           session.Pipeline().Stage() == core::rules::DataStage::Frozen));
+}
+
 } // namespace

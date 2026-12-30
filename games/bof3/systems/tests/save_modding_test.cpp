@@ -887,4 +887,158 @@ data.extend({
     }
 }
 
+TEST_CASE("Factorio-grade live mid-session modding: add/patch/remove/restore with automatic BOF3 catalog re-sync") {
+    using namespace bof3::menu;
+    using namespace bof3::party;
+
+    bof3::GameContent retail{};
+    retail.abilities.push_back(bof3::Ability{.name = "Flare",
+                                             .id = 1u,
+                                             .cost = 4u,
+                                             .power = 24u,
+                                             .elements = 1u,
+                                             .type = 0u,
+                                             .flags = 0u,
+                                             .ability_flags = 0u});
+    retail.items = {
+        bof3::Item{.name = "Herb",
+                   .id = 1u,
+                   .category = 0u,
+                   .price = 10,
+                   .pwr = 0,
+                   .def = 0,
+                   .agl = 0,
+                   .effect = 1u,
+                   .magnitude = 50u},
+        bof3::Item{.name = "Iron Sword",
+                   .id = 2u,
+                   .category = 1u,
+                   .price = 120,
+                   .pwr = 14,
+                   .def = 0,
+                   .agl = 0,
+                   .slot = static_cast<u32>(bof3::party::EquipSlot::Weapon),
+                   .eligible = 1u},
+    };
+    retail.stores.push_back({.slots = {{0u, 1u}, {1u, 2u}}});
+    retail.enemy_catalog.push_back(bof3::Enemy{.name = "Goblin",
+                                               .id = 10u,
+                                               .hp = 45,
+                                               .pwr = 10,
+                                               .def = 4,
+                                               .agl = 7,
+                                               .xp = 12,
+                                               .money = 20,
+                                               .level = 3u,
+                                               .drop = {.id = 1u, .category = 0u, .rate = 16u}});
+    sim::PrototypeRecord enc{};
+    enc.category = "encounter";
+    enc.id = "enc_1";
+    enc.numbers = {{"formation", 0.0}, {"enemy_0", 10.0}};
+    retail.Catalog().Upsert(std::move(enc));
+
+    sim::PrototypeDb baseline{};
+    StableIdRegistry ids{};
+    SeedRetailPrototypes(&retail, baseline, &ids);
+
+    sim::SimRuntime rt{};
+    RegisterLuauRulePipelines(rt.Rules());
+    sim::LuauHost luau{rt};
+
+    // Mirrors SceneHost::SyncLivePrototypesFromLuau re-hydrating all live BOF3 subsystems automatically.
+    sim::PrototypeDb live_db{};
+    CatalogView view{};
+    DragonCatalog dragons{};
+    MasterRoster masters{};
+    ShopController shop{};
+    u32 resync_count = 0u;
+    auto resync_subsystems = [&](const sim::PrototypeDb& db) {
+        live_db = db;
+        ids.RegisterFromCatalog(live_db);
+        view = CatalogView{retail, live_db, &ids};
+        dragons = DragonCatalog{};
+        dragons.HydrateFromCatalog(view);
+        masters = MasterRoster{};
+        masters.HydrateFromCatalog(view);
+        if (shop.IsOpen()) {
+            shop.SetCatalog(&view);
+            shop.SetTab(shop.ActiveTab(), retail);
+        }
+        ++resync_count;
+    };
+    luau.SetPrototypesChangedHook([&](const sim::PrototypeDb& db, u64) { resync_subsystems(db); });
+
+    sim::ModScriptSet live_pack{};
+    live_pack.mod_id = "live_balance";
+    live_pack.control_luau = R"luau(
+        commands.add_command("live_buff", "Live mid-session rebalance", function()
+            data.mutate(function()
+                assert(data.patch("item", "item_1", { price = 33, magnitude = 180 }))
+                assert(data.patch("ability", "ability_1", { power = 88, ap_cost = 2 }))
+                assert(data.patch("enemy", "enemy_10", { hp = 240, pwr = 29, drop_item = 2, drop_rate = 64 }))
+                assert(data.patch("master", "bunyan", { pwr_mod = 5 }))
+                assert(data.patch("dragon_gene", "flame", { ap_cost = 5 }))
+                assert(data.patch("encounter", "enc_1", { formation = 2 }))
+                data.extend({
+                    { type = "item", id = "live_balance:dragon_tear", name = "Dragon Tear", category = 0, price = 450, magnitude = 500 },
+                    { type = "ability", id = "live_balance:nova", name = "Nova", ap_cost = 7, power = 140, elements = 1 },
+                    { type = "enemy", id = "live_balance:gold_slime", name = "Gold Slime", hp = 320, pwr = 35, def = 15, agl = 18, level = 9 },
+                })
+                assert(data.patch("shop", "shop_0", { stock_count = 3, category_0 = 0, item_0 = 1, category_1 = 1, item_1 = 2, category_2 = 0, item_2 = "live_balance:dragon_tear" }))
+            end)
+            return "buffed"
+        end)
+        commands.add_command("live_remove", "Remove live item via data.raw nil", function()
+            data.unfreeze()
+            data.raw.item["live_balance:dragon_tear"] = nil
+            data.refreeze()
+            return "removed"
+        end)
+        commands.add_command("live_restore", "Restore all prototypes to retail baseline", function()
+            data.mutate(function()
+                assert(data.restore() == true)
+            end)
+            return "restored"
+        end)
+    )luau";
+
+    const std::array<sim::ModScriptSet, 1u> mods{live_pack};
+    REQUIRE(
+        (RunStage1WithRetailSeed(luau, baseline, mods, &ids).has_value() && luau.RunStage2Control(mods).has_value()));
+    resync_subsystems(luau.Prototypes());
+    shop.Open(0u, retail, {}, nullptr, &view);
+    CHECK((resync_count == 1u && view.ResolveItem(1u)->price == 10 && view.ResolveAbility(1u)->power == 24u &&
+           view.ResolveEnemy(10u)->hp == 45 && view.ResolveEnemy(10u)->drop.rate == 16u &&
+           shop.Listings().size() == 2u));
+
+    // 1. Live mid-session command patches items, abilities, enemies+drops, masters, dragon genes, formations & shops.
+    REQUIRE(luau.ExecuteCommand("live_buff").value_or("") == "buffed");
+    const u32 tear_id = ids.FindNumericId("item", "live_balance:dragon_tear").value();
+    const u32 nova_id = ids.FindNumericId("ability", "live_balance:nova").value();
+    const u32 slime_id = ids.FindNumericId("enemy", "live_balance:gold_slime").value();
+    CHECK((resync_count == 2u && view.ResolveItem(1u)->price == 33 && view.ResolveItem(1u)->magnitude == 180u &&
+           view.ResolveAbility(1u)->power == 88u && view.ResolveAbility(1u)->cost == 2u &&
+           view.ResolveEnemy(10u)->hp == 240 && view.ResolveEnemy(10u)->drop.id == 2u &&
+           view.ResolveEnemy(10u)->drop.rate == 64u && masters.Get(MasterId::Bunyan).deltas.power == 5 &&
+           dragons.Gene(GeneId::Flame).ap_cost == 5u &&
+           CatalogView::ReadI64(*view.FindRecord("encounter", "enc_1"), "formation") == 2 &&
+           view.ResolveItem(tear_id)->price == 450 && view.ResolveAbility(nova_id)->power == 140u &&
+           view.ResolveEnemy(slime_id)->hp == 320 && shop.Listings().size() == 3u &&
+           shop.Listings()[0].unit_price == 33));
+
+    // 2. Live data.raw[cat][id] = nil removes the custom item and re-syncs cleanly.
+    REQUIRE(luau.ExecuteCommand("live_remove").value_or("") == "removed");
+    CHECK((resync_count == 3u && !view.ResolveItem(tear_id).has_value() &&
+           luau.Prototypes().find("item", "live_balance:dragon_tear") == nullptr));
+
+    // 3. Live data.restore() restores every modified retail row & shop stock back to exact baseline without restart.
+    REQUIRE(luau.ExecuteCommand("live_restore").value_or("") == "restored");
+    CHECK((resync_count == 4u && view.ResolveItem(1u)->price == 10 && view.ResolveItem(1u)->magnitude == 50u &&
+           view.ResolveAbility(1u)->power == 24u && view.ResolveEnemy(10u)->hp == 45 &&
+           view.ResolveEnemy(10u)->drop.rate == 16u &&
+           CatalogView::ReadI64(*view.FindRecord("encounter", "enc_1"), "formation") == 0 &&
+           !view.ResolveAbility(nova_id).has_value() && !view.ResolveEnemy(slime_id).has_value() &&
+           shop.Listings().size() == 2u && shop.Listings()[0].unit_price == 10));
+}
+
 } // namespace

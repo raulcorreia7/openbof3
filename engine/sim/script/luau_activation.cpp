@@ -221,6 +221,7 @@ Expected<PrototypeDb, LuauError> RunStage1Scratch(const LuauHost::Impl& owner, c
     LuauHost::Impl data{scratch, owner.quotas};
     data.stage = LuauStage::Data;
     data.prototypes = CloneUnfrozenPrototypes(base_prototypes);
+    data.prototypes.CaptureBaseline();
     data.settings = staged_settings;
     data.host_functions = owner.host_functions;
     data.mod_mounts = owner.mod_mounts;
@@ -230,6 +231,7 @@ Expected<PrototypeDb, LuauError> RunStage1Scratch(const LuauHost::Impl& owner, c
         {&ModScriptSet::data_final_fixes_luau, "/data-final-fixes.luau"},
     }};
     if (auto ok = RunStagedPhases(data, ordered_mods, kPhases); !ok) return std::unexpected(std::move(ok.error()));
+    data.prototypes.CaptureBaseline();
     data.prototypes.Freeze();
     return std::move(data.prototypes);
 }
@@ -286,7 +288,8 @@ class LuauHost::Impl::Batch {
 public:
     explicit Batch(Impl& host)
         : m_host(host), m_changes(host.world), m_order(host.next_system_order), m_saved_remotes(host.remote_interfaces),
-          m_saved_commands(host.commands), m_saved_gui(host.gui_tree) {
+          m_saved_commands(host.commands), m_saved_gui(host.gui_tree), m_pre_batch_prototypes(host.prototypes),
+          m_pre_batch_registry(host.registry_map), m_pre_batch_sync_gen(host.last_synced_prototype_generation) {
         m_host.pending = &m_changes;
     }
 
@@ -314,6 +317,12 @@ public:
             m_host.identity = m_saved_identity;
             m_host.active_mod_versions = std::move(m_saved_mod_versions);
             m_host.active_pack_digests = std::move(m_saved_pack_digests);
+            m_host.last_synced_prototype_generation = m_pre_batch_sync_gen;
+        } else if (m_host.prototypes.Generation() != m_pre_batch_prototypes.Generation() ||
+                   m_host.prototypes.Frozen() != m_pre_batch_prototypes.Frozen()) {
+            m_host.prototypes = std::move(m_pre_batch_prototypes);
+            m_host.registry_map = std::move(m_pre_batch_registry);
+            m_host.last_synced_prototype_generation = m_pre_batch_sync_gen;
         }
     }
 
@@ -376,6 +385,9 @@ public:
         if (!m_changes.structured_events.empty()) m_host.ConnectStructuredEvents();
         if (!m_changes.hook_events.empty()) m_host.ConnectScriptHook();
         m_host.pending = nullptr;
+        if (m_host.prototypes.Generation() != m_host.last_synced_prototype_generation) {
+            (void)m_host.CommitLivePrototypeChanges();
+        }
         m_changes.Commit();
     }
 
@@ -390,6 +402,7 @@ private:
         m_has_atomic = true;
         m_startup_settings_changed = atomic_state.startup_settings_changed;
         m_saved_prototypes = std::exchange(m_host.prototypes, std::move(atomic_state.prototypes));
+        m_host.last_synced_prototype_generation = m_host.prototypes.Generation();
         m_saved_settings = std::exchange(m_host.settings, std::move(atomic_state.settings));
         m_saved_registry = std::exchange(m_host.registry_map, std::move(atomic_state.registry_map));
         m_saved_identity = std::exchange(m_host.identity, atomic_state.identity);
@@ -433,6 +446,9 @@ private:
     ankerl::unordered_dense::map<Str, RemoteInterface> m_saved_remotes;
     ankerl::unordered_dense::map<Str, RegisteredCommand> m_saved_commands;
     ModGuiTree m_saved_gui;
+    PrototypeDb m_pre_batch_prototypes{};
+    PrototypeRegistryMap m_pre_batch_registry{};
+    u64 m_pre_batch_sync_gen = 0u;
     bool m_has_atomic = false;
     bool m_startup_settings_changed = false;
     PrototypeDb m_saved_prototypes{};
@@ -496,6 +512,7 @@ Expected<void, LuauError> LuauHost::RunStage1Data(const PrototypeDb& base_protot
     auto built = RunStage1Scratch(*m_impl, base_prototypes, m_impl->settings, ordered_mods);
     if (!built) return std::unexpected(std::move(built.error()));
     m_impl->prototypes = std::move(*built);
+    m_impl->last_synced_prototype_generation = m_impl->prototypes.Generation();
     m_impl->registry_map.SyncFromPrototypes(m_impl->prototypes);
     m_impl->RecomputeIdentity();
     return {};
@@ -592,11 +609,13 @@ void LuauHost::Reset() {
     const LuauQuotas quotas = m_impl->quotas;
     auto saved_host_fns = std::move(m_impl->host_functions);
     auto saved_event_hook = std::move(m_impl->script_event_hook);
+    auto saved_proto_hook = std::move(m_impl->prototype_change_hook);
     auto saved_mod_mounts = std::move(m_impl->mod_mounts);
     m_impl.reset();
     m_impl = core::MakeHeapBox<Impl>(*world, quotas);
     m_impl->host_functions = std::move(saved_host_fns);
     m_impl->script_event_hook = std::move(saved_event_hook);
+    m_impl->prototype_change_hook = std::move(saved_proto_hook);
     m_impl->mod_mounts = std::move(saved_mod_mounts);
 }
 

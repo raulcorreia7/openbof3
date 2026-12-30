@@ -270,13 +270,18 @@ public:
     void Upsert(PrototypeRecord record, StrView writer = {});
     bool Patch(StrView category, StrView id, const PrototypeRecord& delta, StrView writer = {});
     bool Remove(StrView category, StrView id);
+    bool Restore(StrView category, StrView id);
+    bool RestoreAll();
+    void CaptureBaseline();
     [[nodiscard]] const PrototypeRecord* find(StrView category, StrView id) const noexcept;
     [[nodiscard]] usize Count(StrView category) const noexcept;
     [[nodiscard]] std::vector<Str> Categories() const;
     [[nodiscard]] std::vector<Str> Ids(StrView category) const;
     [[nodiscard]] usize TotalCount() const noexcept;
+    [[nodiscard]] u64 Generation() const noexcept;
     [[nodiscard]] Span<const PrototypeCollision> Collisions() const noexcept;
     void Freeze() noexcept;
+    void Unfreeze();
     [[nodiscard]] bool Frozen() const noexcept;
     void clear();
 
@@ -372,6 +377,7 @@ struct LuauNamedEvent {
 using LuauScalar = std::variant<std::monostate, bool, f64, Str>;
 using LuauHostFn = std::function<Expected<std::vector<LuauScalar>, Str>(StrView mod_id, Span<const LuauScalar> args)>;
 using ScriptEventHook = std::function<void(StrID name, Span<const std::pair<Str, LuauScalar>> fields, bool immediate)>;
+using PrototypeChangeHook = std::function<void(const PrototypeDb& prototypes, u64 generation)>;
 
 class LuauHost;
 
@@ -397,6 +403,7 @@ public:
     void SetModMount(StrView mod_id, std::shared_ptr<const io::Mount> mount);
 
     void SetScriptEventHook(ScriptEventHook hook);
+    void SetPrototypesChangedHook(PrototypeChangeHook hook);
 
     // Does not invoke ScriptEventHook.
     void DispatchEvent(StrID name, Span<const std::pair<StrView, LuauScalar>> fields);

@@ -346,7 +346,8 @@ void PushCategoryRawTable(lua_State* l, const PrototypeDb& db, StrView category)
 
 int DataExtend(lua_State* l) {
     auto* host = GetHost(l);
-    if (host->pending || host->prototypes.Frozen()) luaL_error(l, "Prototype database is frozen");
+    if (host->in_on_load) luaL_error(l, "Cannot mutate prototypes during script.on_load");
+    if (host->prototypes.Frozen()) luaL_error(l, "Prototype database is frozen");
     const int tbl_idx = lua_gettop(l);
     if (tbl_idx != 1 && tbl_idx != 2) luaL_error(l, "Expected a prototype array");
     if (tbl_idx == 2) luaL_checktype(l, 1, LUA_TTABLE);
@@ -407,7 +408,8 @@ int DataExtend(lua_State* l) {
 
 int DataPatch(lua_State* l) {
     auto* host = GetHost(l);
-    if (host->pending || host->prototypes.Frozen()) luaL_error(l, "Prototype database is frozen");
+    if (host->in_on_load) luaL_error(l, "Cannot mutate prototypes during script.on_load");
+    if (host->prototypes.Frozen()) luaL_error(l, "Prototype database is frozen");
     const int base = lua_isstring(l, 1) ? 1 : 2;
     const auto cat = PrototypeText(l, base);
     const auto id = PrototypeText(l, base + 1);
@@ -437,9 +439,85 @@ int DataPatch(lua_State* l) {
 
 int DataRemove(lua_State* l) {
     auto* host = GetHost(l);
-    if (host->pending || host->prototypes.Frozen()) luaL_error(l, "Prototype database is frozen");
+    if (host->in_on_load) luaL_error(l, "Cannot mutate prototypes during script.on_load");
+    if (host->prototypes.Frozen()) luaL_error(l, "Prototype database is frozen");
     const int base = lua_isstring(l, 1) ? 1 : 2;
     lua_pushboolean(l, host->prototypes.Remove(PrototypeText(l, base), PrototypeText(l, base + 1)) ? 1 : 0);
+    return 1;
+}
+
+int DataRestore(lua_State* l) {
+    auto* host = GetHost(l);
+    if (host->in_on_load) luaL_error(l, "Cannot mutate prototypes during script.on_load");
+    if (host->prototypes.Frozen()) luaL_error(l, "Prototype database is frozen");
+    const int top = lua_gettop(l);
+    const int base = (top >= 1 && lua_istable(l, 1)) ? 2 : 1;
+    if (top < base || lua_isnil(l, base)) {
+        lua_pushboolean(l, host->prototypes.RestoreAll() ? 1 : 0);
+        return 1;
+    }
+    const auto cat = PrototypeText(l, base);
+    const auto id = PrototypeText(l, base + 1);
+    lua_pushboolean(l, host->prototypes.Restore(cat, id) ? 1 : 0);
+    return 1;
+}
+
+int DataUnfreeze(lua_State* l) {
+    auto* host = GetHost(l);
+    if (host->in_on_load) luaL_error(l, "data.unfreeze is not allowed during script.on_load");
+    host->prototypes.Unfreeze();
+    lua_pushboolean(l, 1);
+    return 1;
+}
+
+int DataRefreeze(lua_State* l) {
+    auto* host = GetHost(l);
+    if (host->in_on_load) luaL_error(l, "data.refreeze is not allowed during script.on_load");
+    const bool synced = host->CommitLivePrototypeChanges();
+    lua_pushboolean(l, synced ? 1 : 0);
+    return 1;
+}
+
+int DataIsFrozen(lua_State* l) {
+    lua_pushboolean(l, GetHost(l)->prototypes.Frozen() ? 1 : 0);
+    return 1;
+}
+
+int DataGeneration(lua_State* l) {
+    lua_pushnumber(l, static_cast<f64>(GetHost(l)->prototypes.Generation()));
+    return 1;
+}
+
+int DataMutate(lua_State* l) {
+    auto* host = GetHost(l);
+    if (host->in_on_load) luaL_error(l, "data.mutate is not allowed during script.on_load");
+    const int top = lua_gettop(l);
+    const int fn_idx = (top >= 2 && lua_istable(l, 1)) ? 2 : 1;
+    luaL_checktype(l, fn_idx, LUA_TFUNCTION);
+
+    char err_buf[internal::kLuauErrorBufBytes];
+    bool failed = false;
+    bool synced = false;
+    {
+        PrototypeDb rollback_snapshot = host->prototypes;
+        const bool was_frozen = host->prototypes.Frozen();
+        host->prototypes.Unfreeze();
+        lua_pushvalue(l, fn_idx);
+        if (lua_pcall(l, 0, 0, 0) != 0) {
+            failed = true;
+            const char* raw_err = lua_tostring(l, -1);
+            const StrView msg = raw_err != nullptr ? StrView{raw_err} : StrView{"data.mutate callback failed"};
+            const usize copy_len = std::min(msg.size(), sizeof(err_buf) - 1u);
+            if (copy_len > 0u) std::copy_n(msg.data(), copy_len, err_buf);
+            err_buf[copy_len] = '\0';
+            lua_pop(l, 1);
+            host->prototypes = std::move(rollback_snapshot);
+        } else if (was_frozen) {
+            synced = host->CommitLivePrototypeChanges();
+        }
+    }
+    if (failed) internal::RaiseLuauError(l, err_buf);
+    lua_pushboolean(l, synced ? 1 : 0);
     return 1;
 }
 
@@ -450,6 +528,106 @@ int DataCount(lua_State* l) {
         lua_isstring(l, base) ? host->prototypes.Count(lua_tostring(l, base)) : host->prototypes.TotalCount();
     lua_pushnumber(l, static_cast<double>(count));
     return 1;
+}
+
+StrView CategoryUpvalue(lua_State* l) noexcept {
+    usize len = 0u;
+    const char* raw = lua_tolstring(l, lua_upvalueindex(2), &len);
+    return raw != nullptr ? StrView{raw, len} : StrView{};
+}
+
+int DataCategoryIndex(lua_State* l) {
+    auto* host = GetHost(l);
+    if (lua_type(l, 2) != LUA_TSTRING) {
+        lua_pushnil(l);
+        return 1;
+    }
+    usize len = 0u;
+    const StrView id{lua_tolstring(l, 2, &len), len};
+    const PrototypeRecord* rec = host->prototypes.find(CategoryUpvalue(l), id);
+    if (rec == nullptr) {
+        lua_pushnil(l);
+    } else {
+        PushPrototypeRecord(l, *rec);
+    }
+    return 1;
+}
+
+int DataCategoryIter(lua_State* l) {
+    auto* host = GetHost(l);
+    lua_getglobal(l, "next");
+    PushCategoryRawTable(l, host->prototypes, CategoryUpvalue(l));
+    constexpr int kIterReturnCount = 3;
+    lua_pushnil(l);
+    return kIterReturnCount;
+}
+
+int DataCategoryLen(lua_State* l) {
+    auto* host = GetHost(l);
+    lua_pushnumber(l, static_cast<f64>(host->prototypes.Count(CategoryUpvalue(l))));
+    return 1;
+}
+
+int DataCategoryNewIndex(lua_State* l) {
+    auto* host = GetHost(l);
+    if (host->in_on_load) luaL_error(l, "Cannot mutate prototypes during script.on_load");
+    if (host->prototypes.Frozen()) luaL_error(l, "Prototype database is frozen");
+    const StrView cat = CategoryUpvalue(l);
+    const StrView id = PrototypeText(l, 2);
+    if (lua_isnil(l, 3)) {
+        (void)host->prototypes.Remove(cat, id);
+        return 0;
+    }
+    if (!lua_istable(l, 3)) {
+        luaL_error(l, "data.raw[category][id] expects a prototype table or nil");
+    }
+    char err_buf[internal::kLuauErrorBufBytes];
+    bool failed = false;
+    {
+        PrototypeRecord rec{};
+        Str err_out{};
+        if (!ReadProtoTable(l, 3, rec, false, false, err_out)) {
+            failed = true;
+        } else {
+            if (rec.category.empty()) rec.category = Str{cat};
+            if (rec.id.empty()) rec.id = Str{id};
+            if (rec.category != cat || rec.id != id) {
+                err_out = "data.raw[category][id] prototype identity mismatch";
+                failed = true;
+            } else {
+                host->prototypes.Upsert(std::move(rec), host->current_mod_id);
+            }
+        }
+        if (failed) {
+            const usize copy_len = std::min(err_out.size(), sizeof(err_buf) - 1u);
+            if (copy_len > 0u) std::copy_n(err_out.data(), copy_len, err_buf);
+            err_buf[copy_len] = '\0';
+        }
+    }
+    if (failed) internal::RaiseLuauError(l, err_buf);
+    return 0;
+}
+
+void PushCategoryRawProxy(lua_State* l, LuauHost::Impl* host, StrView cat) {
+    lua_newtable(l);
+    lua_newtable(l);
+    lua_pushlightuserdata(l, host);
+    PushStrView(l, cat);
+    lua_pushcclosure(l, &DataCategoryIndex, "data.raw.cat.__index", 2);
+    lua_setfield(l, -2, "__index");
+    lua_pushlightuserdata(l, host);
+    PushStrView(l, cat);
+    lua_pushcclosure(l, &DataCategoryIter, "data.raw.cat.__iter", 2);
+    lua_setfield(l, -2, "__iter");
+    lua_pushlightuserdata(l, host);
+    PushStrView(l, cat);
+    lua_pushcclosure(l, &DataCategoryLen, "data.raw.cat.__len", 2);
+    lua_setfield(l, -2, "__len");
+    lua_pushlightuserdata(l, host);
+    PushStrView(l, cat);
+    lua_pushcclosure(l, &DataCategoryNewIndex, "data.raw.cat.__newindex", 2);
+    lua_setfield(l, -2, "__newindex");
+    lua_setmetatable(l, -2);
 }
 
 int DataRawIndex(lua_State* l) {
@@ -464,7 +642,7 @@ int DataRawIndex(lua_State* l) {
         lua_pushnil(l);
         return 1;
     }
-    PushCategoryRawTable(l, host->prototypes, cat);
+    PushCategoryRawProxy(l, host, cat);
     return 1;
 }
 
@@ -538,6 +716,12 @@ void RegisterLuauDataBridge(lua_State* l, LuauHost::Impl* host) {
                  {{"extend", &DataExtend},
                   {"patch", &DataPatch},
                   {"remove", &DataRemove},
+                  {"restore", &DataRestore},
+                  {"unfreeze", &DataUnfreeze},
+                  {"refreeze", &DataRefreeze},
+                  {"mutate", &DataMutate},
+                  {"is_frozen", &DataIsFrozen},
+                  {"generation", &DataGeneration},
                   {"count", &DataCount},
                   {"get", &DataGet},
                   {"ids", &DataIds},

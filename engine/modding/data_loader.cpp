@@ -198,4 +198,168 @@ core::Expected<DataLoadSummary, core::Str> LoadDataPipelineFromVfs(const io::Vfs
     return summary;
 }
 
+core::Expected<DataLoadSummary, core::Str> LiveDataSession::LoadFromVfs(const io::Vfs& vfs,
+                                                                        const core::StringSet& active_mod_ids) {
+    core::rules::DataPipeline loaded{};
+    auto summary = LoadDataPipelineFromVfs(vfs, active_mod_ids, loaded);
+    if (!summary) return std::unexpected(std::move(summary.error()));
+
+    CategoryMap snapshot{};
+    auto proto_files = ListSortedJsonFiles(vfs, "data/prototypes");
+    if (!proto_files) return std::unexpected(std::move(proto_files.error()));
+    for (const core::Str& filename : *proto_files) {
+        const core::StrView category = core::StrView{filename}.substr(0u, filename.size() - 5u);
+        auto& bucket = snapshot[core::Str{category}];
+        for (const core::rules::PrototypeRecord& rec : loaded.Category(category)) {
+            bucket.insert_or_assign(rec.id, rec.data);
+        }
+    }
+
+    m_active_mods = active_mod_ids;
+    m_baseline = snapshot;
+    m_current = std::move(snapshot);
+    m_pipeline = std::move(loaded);
+    m_frozen = true;
+    ++m_generation;
+    m_synced_generation = m_generation;
+    if (m_resync_hook) m_resync_hook(m_pipeline, m_generation);
+    return summary;
+}
+
+void LiveDataSession::RebuildPipeline() {
+    core::rules::DataPipeline rebuilt{};
+    std::vector<core::Str> cats = Categories();
+    for (const core::Str& cat : cats) {
+        const auto cit = m_current.find(cat);
+        if (cit == m_current.end()) continue;
+        std::vector<core::Str> ids;
+        ids.reserve(cit->second.size());
+        for (const auto& [id, _] : cit->second) ids.push_back(id);
+        std::ranges::sort(ids);
+        for (const core::Str& id : ids) {
+            (void)rebuilt.Extend(cat, id, cit->second.at(id));
+        }
+    }
+    rebuilt.Freeze();
+    m_pipeline = std::move(rebuilt);
+}
+
+bool LiveDataSession::Refreeze() {
+    m_frozen = true;
+    if (m_generation == m_synced_generation) return false;
+    RebuildPipeline();
+    m_synced_generation = m_generation;
+    if (m_resync_hook) m_resync_hook(m_pipeline, m_generation);
+    return true;
+}
+
+core::Expected<void, core::Str> LiveDataSession::Extend(core::StrView category, core::StrView id,
+                                                        core::json::Value value) {
+    if (m_frozen) return std::unexpected(core::Str{"LiveDataSession is frozen"});
+    if (category.empty() || id.empty()) {
+        return std::unexpected(core::Str{"category and id must be non-empty"});
+    }
+    m_current[core::Str{category}].insert_or_assign(core::Str{id}, std::move(value));
+    ++m_generation;
+    return {};
+}
+
+core::Expected<void, core::Str> LiveDataSession::Patch(core::StrView category, core::StrView id,
+                                                       const core::rules::PatchOperation& op) {
+    if (m_frozen) return std::unexpected(core::Str{"LiveDataSession is frozen"});
+    const auto cit = m_current.find(category);
+    if (cit == m_current.end()) return std::unexpected(core::Str{"unknown category"});
+    const auto it = cit->second.find(id);
+    if (it == cit->second.end()) return std::unexpected(core::Str{"unknown prototype id"});
+
+    core::rules::DataPipeline single{};
+    if (auto ext = single.Extend(category, id, it->second); !ext) return ext;
+    (void)single.AdvanceStage(core::rules::DataStage::Patch);
+    core::Str err{};
+    const auto res = single.Patch(category, id, op, m_active_mods, &err);
+    if (res == core::rules::PatchResult::Failed) return std::unexpected(std::move(err));
+    if (res == core::rules::PatchResult::Applied) {
+        if (const auto* updated = single.Find(category, id)) {
+            it->second = updated->data;
+            ++m_generation;
+        }
+    }
+    return {};
+}
+
+bool LiveDataSession::Remove(core::StrView category, core::StrView id) {
+    if (m_frozen) return false;
+    const auto cit = m_current.find(category);
+    if (cit == m_current.end()) return false;
+    const bool erased = cit->second.erase(core::Str{id}) > 0u;
+    if (erased) {
+        if (cit->second.empty()) m_current.erase(cit);
+        ++m_generation;
+    }
+    return erased;
+}
+
+bool LiveDataSession::Restore(core::StrView category, core::StrView id) {
+    if (m_frozen || category.empty() || id.empty()) return false;
+    if (const auto bcat = m_baseline.find(category); bcat != m_baseline.end()) {
+        if (const auto bit = bcat->second.find(id); bit != bcat->second.end()) {
+            m_current[core::Str{category}].insert_or_assign(core::Str{id}, bit->second);
+            ++m_generation;
+            return true;
+        }
+    }
+    return Remove(category, id);
+}
+
+bool LiveDataSession::RestoreAll() {
+    if (m_frozen) return false;
+    m_current = m_baseline;
+    ++m_generation;
+    return true;
+}
+
+core::Expected<bool, core::Str> LiveDataSession::Mutate(const std::function<core::Expected<void, core::Str>()>& fn) {
+    if (!fn) return std::unexpected(core::Str{"mutation callback is null"});
+    CategoryMap rollback_current = m_current;
+    const core::u64 rollback_gen = m_generation;
+    const bool was_frozen = m_frozen;
+    m_frozen = false;
+
+    auto res = fn();
+    if (!res) {
+        m_current = std::move(rollback_current);
+        m_generation = rollback_gen;
+        m_frozen = was_frozen;
+        return std::unexpected(std::move(res.error()));
+    }
+    if (was_frozen) {
+        return Refreeze();
+    }
+    return false;
+}
+
+std::vector<core::Str> LiveDataSession::Categories() const {
+    std::vector<core::Str> cats;
+    cats.reserve(m_current.size());
+    for (const auto& [cat, records] : m_current) {
+        if (!records.empty()) cats.push_back(cat);
+    }
+    std::ranges::sort(cats);
+    return cats;
+}
+
+std::vector<core::Str> LiveDataSession::Ids(core::StrView category) const {
+    std::vector<core::Str> ids;
+    const auto cit = m_current.find(category);
+    if (cit == m_current.end()) return ids;
+    ids.reserve(cit->second.size());
+    for (const auto& [id, _] : cit->second) ids.push_back(id);
+    std::ranges::sort(ids);
+    return ids;
+}
+
+const core::rules::PrototypeRecord* LiveDataSession::Find(core::StrView category, core::StrView id) const noexcept {
+    return m_pipeline.Find(category, id);
+}
+
 } // namespace modding

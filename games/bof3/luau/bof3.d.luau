@@ -13,6 +13,8 @@ export type Bof3PipelineId =
     | "bof3.stack_limit"
     | "bof3.zenny_limit"
     | "bof3.village_food_limit"
+    | "bof3.village_fairy_limit"
+    | "bof3.damage_limit"
     | "battle.damage"
     | "battle.hit"
     | "battle.crit"
@@ -31,6 +33,8 @@ export type Bof3PipelineId =
     | "dragon.ap_drain"
     | "dragon.stat_mult"
     | "field.encounter_rate"
+    | "shop.buy_price"
+    | "shop.sell_price"
 
 export type Bof3BaseRulesPrototype = {
     type: "bof3_rules",

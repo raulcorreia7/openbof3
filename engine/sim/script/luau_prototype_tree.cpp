@@ -188,7 +188,10 @@ const PrototypeNode* PrototypeRecord::FindNested(StrView field) const noexcept {
 
 struct PrototypeDb::Impl {
     bool frozen = false;
+    bool has_baseline = false;
+    u64 generation = 0u;
     ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, PrototypeRecord>> categories;
+    ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, PrototypeRecord>> baseline_categories;
     std::vector<PrototypeCollision> collisions;
 };
 
@@ -227,6 +230,7 @@ void PrototypeDb::Upsert(PrototypeRecord record, StrView writer) {
         record.replacement = record.writers.size() - 1;
     }
     dst = std::move(record);
+    ++m_impl->generation;
 }
 
 bool PrototypeDb::Patch(StrView category, StrView id, const PrototypeRecord& delta, StrView writer) {
@@ -264,13 +268,49 @@ bool PrototypeDb::Patch(StrView category, StrView id, const PrototypeRecord& del
         }
     }
     if (needs_compact) CompactPrototypeTree(dst);
+    ++m_impl->generation;
     return true;
 }
 
 bool PrototypeDb::Remove(StrView category, StrView id) {
     if (m_impl->frozen) return false;
     const auto cat_it = m_impl->categories.find(Str(category));
-    return cat_it != m_impl->categories.end() && cat_it->second.erase(Str(id)) > 0;
+    if (cat_it == m_impl->categories.end()) return false;
+    const bool erased = cat_it->second.erase(Str(id)) > 0;
+    if (erased) {
+        if (cat_it->second.empty()) m_impl->categories.erase(cat_it);
+        ++m_impl->generation;
+    }
+    return erased;
+}
+
+bool PrototypeDb::Restore(StrView category, StrView id) {
+    if (m_impl->frozen || category.empty() || id.empty()) return false;
+    const Str cat_key{category};
+    const Str id_key{id};
+    if (m_impl->has_baseline) {
+        if (const auto bcat = m_impl->baseline_categories.find(cat_key); bcat != m_impl->baseline_categories.end()) {
+            if (const auto bit = bcat->second.find(id_key); bit != bcat->second.end()) {
+                m_impl->categories[cat_key][id_key] = bit->second;
+                ++m_impl->generation;
+                return true;
+            }
+        }
+    }
+    return Remove(category, id);
+}
+
+bool PrototypeDb::RestoreAll() {
+    if (m_impl->frozen || !m_impl->has_baseline) return false;
+    m_impl->categories = m_impl->baseline_categories;
+    m_impl->collisions.clear();
+    ++m_impl->generation;
+    return true;
+}
+
+void PrototypeDb::CaptureBaseline() {
+    m_impl->baseline_categories = m_impl->categories;
+    m_impl->has_baseline = true;
 }
 
 const PrototypeRecord* PrototypeDb::find(StrView category, StrView id) const noexcept {
@@ -309,6 +349,10 @@ usize PrototypeDb::TotalCount() const noexcept {
     return total;
 }
 
+u64 PrototypeDb::Generation() const noexcept {
+    return m_impl->generation;
+}
+
 Span<const PrototypeCollision> PrototypeDb::Collisions() const noexcept {
     return m_impl->collisions;
 }
@@ -317,13 +361,21 @@ void PrototypeDb::Freeze() noexcept {
     m_impl->frozen = true;
 }
 
+void PrototypeDb::Unfreeze() {
+    if (!m_impl->has_baseline) CaptureBaseline();
+    m_impl->frozen = false;
+}
+
 bool PrototypeDb::Frozen() const noexcept {
     return m_impl->frozen;
 }
 
 void PrototypeDb::clear() {
     m_impl->frozen = false;
+    m_impl->has_baseline = false;
+    m_impl->generation = 0u;
     m_impl->categories.clear();
+    m_impl->baseline_categories.clear();
     m_impl->collisions.clear();
 }
 

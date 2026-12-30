@@ -1077,9 +1077,113 @@ TEST_CASE("luau_mod: capability namespaces, host callback override/fallback, tim
     for (StrView tok : {"export type RenderApi = {", "export type VfxApi = {", "export type WeatherApi = {",
                         "export type AudioApi = {", "export type InputApi = {", "export type HapticsApi = {",
                         "export type VfsApi = {", "export type SpriteExtApi = {", "export type RmlUiApi = {",
-                        "export type TimersApi = {", "export type GameHooksApi = {"}) {
+                        "export type TimersApi = {", "export type GameHooksApi = {",
+                        "restore: (category: string?, id: string?) -> boolean", "unfreeze: () -> boolean",
+                        "refreeze: () -> boolean", "mutate: (fn: DataMutateCallback) -> boolean"}) {
         CHECK(dts.contains(tok));
     }
+}
+
+TEST_CASE("luau_mod: live Stage-2 data.unfreeze/refreeze/mutate, data.raw[cat][id]=nil, restore, rollback, and hook") {
+    SimRuntime w;
+    LuauHost luau{w, LuauQuotas{usize{16} * 1024 * 1024, 50'000}};
+
+    u32 hook_calls = 0u;
+    u64 hook_last_gen = 0u;
+    f64 synced_herb_power = 0.0;
+    luau.SetPrototypesChangedHook([&](const PrototypeDb& db, u64 gen) {
+        ++hook_calls;
+        hook_last_gen = gen;
+        if (const auto* rec = db.find("item", "herb")) {
+            if (const auto it = rec->numbers.find("power"); it != rec->numbers.end()) synced_herb_power = it->second;
+        }
+    });
+
+    PrototypeDb base{};
+    PrototypeRecord herb{};
+    herb.category = "item";
+    herb.id = "herb";
+    herb.numbers["power"] = 50.0;
+    herb.strings["name"] = "Herb";
+    PrototypeRecord tonic{};
+    tonic.category = "item";
+    tonic.id = "tonic";
+    tonic.numbers["power"] = 150.0;
+    base.Upsert(std::move(herb), "base");
+    base.Upsert(std::move(tonic), "base");
+
+    ModScriptSet m{};
+    m.mod_id = "live_mod";
+    m.control_luau = R"luau(
+        assert(data.is_frozen() == true)
+        assert(not pcall(function() data.patch("item", "herb", { power = 99 }) end))
+        assert(not pcall(function() data.raw.item["tonic"] = nil end))
+        script.on_load(function()
+            assert(not pcall(function() data.unfreeze() end))
+            assert(not pcall(function() data.refreeze() end))
+            assert(not pcall(function() data.mutate(function() end) end))
+        end)
+    )luau";
+    REQUIRE((luau.RunStage1Data(base, std::array{m}).has_value() && luau.RunStage2Control(std::array{m}).has_value()));
+    REQUIRE(luau.DispatchOnLoad().has_value());
+    CHECK(hook_calls == 0u);
+
+    // 1. Live unfreeze -> extend/patch/data.raw[cat][id]=nil -> refreeze triggers re-sync hook & updates RegistryMap.
+    REQUIRE(luau.EvalModChunk("live_mod", "live_edit", R"luau(
+        local g0 = data.generation()
+        assert(data.unfreeze() == true and data.is_frozen() == false)
+        assert(data.patch("item", "herb", { power = 125 }))
+        data.extend({ { type = "item", id = "live_mod:elixir", power = 500, name = "Elixir" } })
+        data.raw.item["tonic"] = nil
+        assert(data.raw.item["tonic"] == nil)
+        data.raw.item["salve"] = { power = 75, name = "Salve" }
+        assert(data.raw.item["salve"].power == 75)
+        assert(data.generation() > g0)
+        assert(data.refreeze() == true and data.is_frozen() == true)
+        assert(data.refreeze() == false)
+        assert(data.numeric_id("item", "live_mod:elixir") ~= nil)
+    )luau")
+                .has_value());
+    CHECK((hook_calls == 1u && hook_last_gen == luau.Prototypes().Generation() &&
+           synced_herb_power == doctest::Approx(125.0) && luau.Prototypes().find("item", "tonic") == nullptr &&
+           luau.Prototypes().find("item", "live_mod:elixir") != nullptr &&
+           luau.Prototypes().find("item", "salve") != nullptr));
+
+    // 2. Transactional data.mutate(fn) rolls back atomically on error without firing hook or leaving DB unfrozen.
+    CHECK_FALSE(luau.EvalModChunk("live_mod", "mutate_fail", R"luau(
+        data.mutate(function()
+            assert(data.patch("item", "herb", { power = 9999 }))
+            data.raw.item["salve"] = nil
+            error("intentional rollback")
+        end)
+    )luau")
+                    .has_value());
+    CHECK((hook_calls == 1u && luau.Prototypes().Frozen() && synced_herb_power == doctest::Approx(125.0) &&
+           luau.Prototypes().find("item", "herb")->numbers.at("power") == doctest::Approx(125.0) &&
+           luau.Prototypes().find("item", "salve") != nullptr));
+
+    // 3. Transactional data.mutate(fn) with data.restore(cat, id) & data.restore() restores exact baseline.
+    REQUIRE(luau.EvalModChunk("live_mod", "restore_one", R"luau(
+        assert(data.mutate(function()
+            assert(data.restore("item", "herb") == true)
+            assert(data.restore("item", "live_mod:elixir") == true)
+        end) == true)
+        assert(data.is_frozen() == true)
+        assert(data.get("item", "herb").power == 50)
+        assert(data.get("item", "live_mod:elixir") == nil)
+    )luau")
+                .has_value());
+    CHECK((hook_calls == 2u && synced_herb_power == doctest::Approx(50.0)));
+
+    REQUIRE(luau.EvalModChunk("live_mod", "restore_all", R"luau(
+        assert(data.mutate(function()
+            assert(data.restore() == true)
+        end) == true)
+        assert(data.get("item", "tonic").power == 150)
+        assert(data.get("item", "salve") == nil)
+    )luau")
+                .has_value());
+    CHECK((hook_calls == 3u && luau.Prototypes().Count("item") == 2u));
 }
 
 } // namespace

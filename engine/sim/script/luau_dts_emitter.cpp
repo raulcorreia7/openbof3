@@ -12,7 +12,7 @@ export type PrototypeValue = ScalarValue | PrototypeTable | PrototypeArray
 export type PrototypeArray = { PrototypeValue }
 export type PrototypeTable = { [string]: PrototypeValue }
 export type PrototypePatch = { [string]: PrototypeValue }
-export type PrototypeCategoryMap = { [string]: PrototypeTable }
+export type PrototypeCategoryMap = { [string]: PrototypeTable? }
 export type PrototypeRawMap = { read [string]: PrototypeCategoryMap }
 export type EventFieldValue = number | string | boolean
 export type EventPayloadTable = { [string]: EventFieldValue }
@@ -154,11 +154,19 @@ export type NumberChangeHandler = (value: number) -> ()
 export type ActionPressHandler = () -> string?
 export type VisibilityValue = number | boolean
 
+export type DataMutateCallback = () -> ()
+
 export type DataApi = {
     read raw: PrototypeRawMap,
     extend: (prototypes: PrototypeList) -> (),
     patch: (category: string, id: string, delta: PrototypePatch) -> boolean,
     remove: (category: string, id: string) -> boolean,
+    restore: (category: string?, id: string?) -> boolean,
+    unfreeze: () -> boolean,
+    refreeze: () -> boolean,
+    mutate: (fn: DataMutateCallback) -> boolean,
+    is_frozen: () -> boolean,
+    generation: () -> number,
     count: (category: string?) -> number,
     get: (category: string, id: string) -> PrototypeTable?,
     ids: (category: string) -> StringList,
@@ -370,8 +378,8 @@ Str LuauHost::EmitScriptDocsMarkdown(const SimRuntime& runtime, StrView module_t
     out += "## Simulation phases\n\n`PreSim`, `Input`, `Sim`, `Rules`, `Physics`, `PostSim`, `RenderPrep`.\n\n";
     out += "## Rule stages\n\n`before`, `resolve`, `after`.\n\n";
     out += "## Sandbox globals\n\n| Global | Purpose |\n| --- | --- |\n";
-    out += "| `data` | Stage-0/1 prototype registration, recursive deep-merge patch, `data.raw`, and numeric registry "
-           "lookup |\n";
+    out += "| `data` | Stage-0/1 and live runtime prototype CRUD (`extend`, `patch`, `remove`, `restore`, `unfreeze`, "
+           "`refreeze`, `mutate`, `data.raw[cat][id] = nil`), and numeric registry lookup |\n";
     out += "| `settings` | Read-only frozen `settings.startup` and `settings.global` values (isolated from per-user "
            "settings) |\n";
     out += "| `util` | Deterministic utility helpers (`deepcopy`) |\n";

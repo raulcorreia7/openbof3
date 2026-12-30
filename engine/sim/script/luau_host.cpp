@@ -130,6 +130,18 @@ void LuauHost::Impl::RecomputeIdentity() {
                                          settings.CanonicalRuntimeGlobalBytes(), registry_map.CanonicalBytes());
 }
 
+bool LuauHost::Impl::CommitLivePrototypeChanges() {
+    prototypes.Freeze();
+    const u64 gen = prototypes.Generation();
+    if (gen == last_synced_prototype_generation) return false;
+    registry_map.SyncFromPrototypes(prototypes);
+    RecomputeIdentity();
+    if (pending != nullptr) return true;
+    last_synced_prototype_generation = gen;
+    if (prototype_change_hook) prototype_change_hook(prototypes, gen);
+    return true;
+}
+
 u64 LuauHost::Impl::SystemOrderFor(ModRuntime& rt) noexcept {
     if (rt.system_order == 0) {
         rt.system_order = next_system_order++;
@@ -387,6 +399,10 @@ void LuauHost::SeedRng(u64 seed) noexcept {
 
 const ModSettingsStore& LuauHost::Settings() const noexcept {
     return m_impl->settings;
+}
+
+void LuauHost::SetPrototypesChangedHook(PrototypeChangeHook hook) {
+    m_impl->prototype_change_hook = std::move(hook);
 }
 
 const PrototypeRegistryMap& LuauHost::RegistryMap() const noexcept {

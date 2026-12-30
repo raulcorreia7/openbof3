@@ -303,6 +303,8 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     std::vector<std::pair<Str, LuauScalar>> pending_event_fields;
     std::vector<std::pair<Str, f64>> pending_rule_params;
     ScriptEventHook script_event_hook;
+    PrototypeChangeHook prototype_change_hook;
+    u64 last_synced_prototype_generation = 0u;
     EventSubscription event_bridge;
     EventSubscription structured_event_bridge;
     EventSubscription script_hook_bridge;
@@ -333,6 +335,7 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     void AddGameHookEntry(StrID hook_id, GameHookEntry entry);
     [[nodiscard]] std::pair<f64, bool> InvokeGameHookImpl(StrID hook_id, f64 value, StrView tag);
     void RecomputeIdentity();
+    bool CommitLivePrototypeChanges();
     u64 SystemOrderFor(ModRuntime& rt) noexcept;
     void AddEventHandler(StrID event_id, EventHandlerRef handler);
     void AddSystemWrapper(StrID system_id, SystemWrapperRef wrapper);
