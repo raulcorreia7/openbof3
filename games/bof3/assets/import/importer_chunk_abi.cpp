@@ -149,10 +149,11 @@ bool ImporterStatChunk(Bof3ImporterHandle* handle, StrView chunk_path, u64& out_
     if (ParseAreaChunkIndex(chunk_path, area_idx) && content.area_source_ctx != nullptr) {
         std::shared_ptr<const std::vector<byte>> encoded;
         Str err;
-        if (!LoadLazyAreaEncoded(content, area_idx, encoded, &err)) return false;
-        out_size = static_cast<u64>(encoded->size());
-        handle->stat_cache.emplace(key, out_size);
-        return true;
+        if (LoadLazyAreaEncoded(content, area_idx, encoded, &err)) {
+            out_size = static_cast<u64>(encoded->size());
+            handle->stat_cache.emplace(key, out_size);
+            return true;
+        }
     }
     std::vector<byte> encoded;
     Str err;
@@ -231,16 +232,14 @@ bool bof3_importer_read_chunk(Bof3ImporterHandle* handle, const char* chunk_path
         if (ParseAreaChunkIndex(path_view, area_idx) && content.area_source_ctx != nullptr) {
             std::shared_ptr<const std::vector<byte>> encoded;
             Str err;
-            if (!bof3::assets::import::LoadLazyAreaEncoded(content, area_idx, encoded, &err)) {
-                WriteAbiError(error_buf, error_capacity, err.empty() ? StrView{"failed to decode area"} : StrView{err});
-                return false;
+            if (bof3::assets::import::LoadLazyAreaEncoded(content, area_idx, encoded, &err)) {
+                handle->active_chunk = std::move(encoded);
+                handle->stat_cache[Str{path_view}] = static_cast<u64>(handle->active_chunk->size());
+                out_view->data =
+                    handle->active_chunk->empty() ? nullptr : reinterpret_cast<const u8*>(handle->active_chunk->data());
+                out_view->size = handle->active_chunk->size();
+                return true;
             }
-            handle->active_chunk = std::move(encoded);
-            handle->stat_cache[Str{path_view}] = static_cast<u64>(handle->active_chunk->size());
-            out_view->data =
-                handle->active_chunk->empty() ? nullptr : reinterpret_cast<const u8*>(handle->active_chunk->data());
-            out_view->size = handle->active_chunk->size();
-            return true;
         }
         handle->active_chunk.reset();
         Str err;
@@ -292,7 +291,7 @@ bool bof3_importer_verify_zip(const char* zip_path, char* error_buf, usize error
         return false;
     }
     try {
-        auto mount = platform::MakeZipMount(core::PathFromUtf8(zip_path), platform::ZipLimits::MovieCapable());
+        auto mount = platform::MakeZipMount(core::PathFromUtf8(zip_path), platform::ZipLimits::Unlimited());
         if (!mount) {
             WriteAbiError(error_buf, error_capacity, "cannot open zip archive");
             return false;

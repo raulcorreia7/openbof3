@@ -1,5 +1,6 @@
 #include "options.hpp"
 
+#include <engine/core/toml/toml.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/modding/pack_planner.hpp>
 #include <engine/platform/fs/directory_mount.hpp>
@@ -7,6 +8,7 @@
 
 #include <charconv>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <utility>
 
@@ -15,6 +17,7 @@ namespace headless {
 namespace {
 
 using namespace core;
+namespace fs = std::filesystem;
 
 bool MatchValueArg(int argc, char** argv, int& index, StrView flag, StrView& out_value) noexcept {
     if (StrView(argv[index]) != flag || index + 1 >= argc) return false;
@@ -26,12 +29,15 @@ void PrintUsage(cstr program) {
     std::cout << "Usage: " << program
               << " --pack <dir> [--disc|--source <path>] [--save-dir <dir>] [--game <lib.so>] "
                  "[--provider <lib=src>] [--difficulty off|classic|balanced|dynamic|challenge|overdrive] "
-                 "[--dragon-tier 0..20] [--vanilla] [--precision retail|modern] [--ticks N] "
-                 "[--seed N] [--oracle-trace <path>] [--physics] [--verify-zero-alloc] [--verify-formats]\n";
+                 "[--dragon-tier 0..20] [--vanilla] [--precision retail|modern] [--ticks|--frames N] "
+                 "[--seed N] [--input <file>] [--record-input <file>] [--mcr <file>] "
+                 "[--load-save <file>] [--load-snapshot <file>] [--save-snapshot <file>] "
+                 "[--digest-log|--oracle-trace <path>] [--compare-golden <path>] "
+                 "[--crash-dir <dir>] [--replay-crash <dir>] [--physics] [--verify-zero-alloc] [--verify-formats]\n";
 }
 
 bool ParseSingleFlag(StrView arg, HostOptions& opts) noexcept {
-    if (arg == "--vanilla") {
+    if (arg == "--vanilla" || arg == "--deterministic") {
         opts.vanilla = true;
         return true;
     }
@@ -93,10 +99,16 @@ bool ApplyValueArg(int argc, char** argv, int& index, HostOptions& opts, Opt<int
         opts.game_lib = Str(value);
         return true;
     }
-    if (MatchValueArg(argc, argv, index, "--ticks", value)) {
+    if (MatchValueArg(argc, argv, index, "--ticks", value) || MatchValueArg(argc, argv, index, "--frames", value)) {
         u32 parsed_ticks = 0u;
         const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed_ticks);
-        if (ec == std::errc{} && ptr == value.data() + value.size()) opts.ticks = parsed_ticks;
+        if (ec != std::errc{} || ptr != value.data() + value.size()) {
+            std::cerr << "headless: expected unsigned integer for --ticks/--frames\n";
+            exit_code = 2;
+            return true;
+        }
+        opts.ticks = parsed_ticks;
+        opts.ticks_explicit = true;
         return true;
     }
     if (MatchValueArg(argc, argv, index, "--seed", value)) {
@@ -114,12 +126,104 @@ bool ApplyValueArg(int argc, char** argv, int& index, HostOptions& opts, Opt<int
         opts.oracle_trace = Str(value);
         return true;
     }
+    if (MatchValueArg(argc, argv, index, "--digest-log", value)) {
+        opts.digest_log = Str(value);
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--compare-golden", value)) {
+        opts.compare_golden = Str(value);
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--input", value)) {
+        opts.input_script = Str(value);
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--record-input", value)) {
+        opts.record_input = Str(value);
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--mcr", value)) {
+        opts.mcr_file = Str(value);
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--load-save", value)) {
+        opts.load_save = Str(value);
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--load-snapshot", value)) {
+        opts.load_snapshot = Str(value);
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--save-snapshot", value)) {
+        opts.save_snapshot = Str(value);
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--crash-dir", value)) {
+        opts.crash_dir = Str(value);
+        return true;
+    }
+    if (MatchValueArg(argc, argv, index, "--replay-crash", value)) {
+        opts.replay_crash_dir = Str(value);
+        return true;
+    }
     return false;
+}
+
+bool ApplyCrashReplayBundle(HostOptions& opts) {
+    if (opts.replay_crash_dir.empty()) return true;
+    const fs::path crash_dir = core::PathFromUtf8(opts.replay_crash_dir);
+    std::error_code ec;
+    if (!fs::exists(crash_dir, ec) || !fs::is_directory(crash_dir, ec)) {
+        std::cerr << "headless: crash bundle directory not found: " << opts.replay_crash_dir << '\n';
+        return false;
+    }
+    if (opts.input_script.empty() && fs::is_regular_file(crash_dir / "input.txt", ec)) {
+        opts.input_script = core::PathToUtf8(crash_dir / "input.txt");
+    }
+    if (opts.load_snapshot.empty() && fs::is_regular_file(crash_dir / "snapshot.obsv", ec)) {
+        opts.load_snapshot = core::PathToUtf8(crash_dir / "snapshot.obsv");
+    }
+    const fs::path meta_path = crash_dir / "crash_meta.toml";
+    if (fs::is_regular_file(meta_path, ec)) {
+        std::ifstream ifs(meta_path, std::ios::binary);
+        if (ifs) {
+            Str text((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+            if (auto parsed = core::toml::ParseText(text); parsed.has_value()) {
+                if (const auto seed = parsed->GetI64("rng_seed"); seed.has_value() && *seed != 0) {
+                    opts.seed = static_cast<u64>(*seed);
+                }
+            }
+        }
+    }
+    const fs::path ctx_path = crash_dir / "launch_context.toml";
+    if (fs::is_regular_file(ctx_path, ec)) {
+        std::ifstream ifs(ctx_path, std::ios::binary);
+        if (ifs) {
+            Str text((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+            if (auto parsed = core::toml::ParseText(text); parsed.has_value()) {
+                if (opts.pack_dir.empty()) {
+                    if (const auto p = parsed->GetString("pack"); p.has_value() && !p->empty()) opts.pack_dir = Str{*p};
+                }
+                if (opts.game_lib.empty()) {
+                    if (const auto g = parsed->GetString("game"); g.has_value() && !g->empty()) opts.game_lib = Str{*g};
+                }
+                if (opts.disc_source.empty()) {
+                    if (const auto d = parsed->GetString("disc"); d.has_value() && !d->empty())
+                        opts.disc_source = Str{*d};
+                }
+                if (const auto van = parsed->GetBool("vanilla"); van.has_value() && *van) opts.vanilla = true;
+            }
+        }
+    }
+    return true;
 }
 
 } // namespace
 
 Opt<int> ParseHostOptions(int argc, char** argv, HostOptions& opts) {
+    if (argc > 0 && argv[0] != nullptr) {
+        opts.executable_name = core::PathToUtf8(core::PathFromUtf8(argv[0]).filename());
+    }
     for (int i = 1; i < argc; ++i) {
         Opt<int> exit_code;
         if (ApplyValueArg(argc, argv, i, opts, exit_code)) {
@@ -133,6 +237,8 @@ Opt<int> ParseHostOptions(int argc, char** argv, HostOptions& opts) {
             return 0;
         }
     }
+
+    if (!ApplyCrashReplayBundle(opts)) return 2;
 
     if (opts.pack_dir.empty()) {
         std::cerr << "headless: --pack <dir> is required\n";

@@ -5,6 +5,7 @@
 #include <engine/platform/fs/files.hpp>
 
 #include "client.hpp"
+#include "client_replay.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -281,10 +282,23 @@ void Client::PresentDecoupledFrame(FixedTimestepClock& fixed_clock, f64 elapsed)
 
 bool Client::StepOffscreenCommand(Str& line) {
     if (!std::getline(std::cin, line)) return false;
-    Step(ParseCommand(line));
+    Command cmd = ParseCommand(line);
+    const bool single_frame_press =
+        (cmd.frames == 1u) && (cmd.input.pressed_mask != 0u) && cmd.dev_command.empty() && cmd.editor_command.empty();
+    const Str deferred_capture = single_frame_press ? cmd.capture : Str{};
+    Step(std::move(cmd));
+    // If a 1-frame button press landed on a non-stepping 60Hz sub-step of a 30Hz sim tick,
+    // advance one latch follow-up sub-step so the press takes effect immediately and is never dropped.
+    if (single_frame_press && !m_sim.bridge.request_quit && HasPendingClientSubstepInput(*this)) {
+        Command settle{};
+        settle.frames = 1u;
+        settle.capture = deferred_capture;
+        Step(std::move(settle));
+    }
     ApplyResetBindings();
     FlushPcmCapture();
     PrintFrame();
+    NotifyClientWatchdogBeat(*this);
     return true;
 }
 
@@ -320,6 +334,27 @@ void UpdateRunLoopCadence(ActiveRunLoopState& run_state, Clock::time_point frame
 void Client::Run() {
     auto& bridge = m_sim.bridge;
     const auto& options = m_sim.options;
+    if (HasActiveClientReplay(*this)) {
+        if (m_sim.host.ModuleApi()) bridge.present_alpha = 1.0;
+        Command replay_cmd{};
+        while (!bridge.request_quit && !m_present.window.ShouldClose() && !ClientReplayReachedFrameLimit(*this)) {
+            m_present.window.PollEvents();
+            if (!StepClientReplayCommand(*this, bridge, replay_cmd)) break;
+            const bool emit_frame = !replay_cmd.dev_command.empty() || !replay_cmd.capture.empty();
+            Step(std::move(replay_cmd));
+            ApplyResetBindings();
+            FlushPcmCapture();
+            NotifyClientWatchdogBeat(*this);
+            if (options.offscreen && emit_frame) PrintFrame();
+            replay_cmd = {};
+        }
+        if (options.offscreen) {
+            FlushPcmCapture();
+            PrintFrame();
+        }
+        return;
+    }
+
     const auto run_origin = Clock::now();
     const auto period = std::chrono::nanoseconds{std::llround(1e9 * m_session.tick_seconds)};
     FrameSchedule schedule(run_origin, period);
@@ -342,10 +377,21 @@ void Client::Run() {
     Str line;
     u32 suppressed = 0u;
     const bool allow_bg_throttle = !options.offscreen && !options.capture_only;
-    while (!bridge.request_quit && !m_present.window.ShouldClose()) {
+    while (!bridge.request_quit && !m_present.window.ShouldClose() && !ClientReplayReachedFrameLimit(*this)) {
         if (options.offscreen) {
             m_present.window.PollEvents();
-            if (!StepOffscreenCommand(line)) break;
+            if (!StepOffscreenCommand(line)) {
+                if (options.max_frames > 0u && !ClientReplayReachedFrameLimit(*this)) {
+                    Command idle{};
+                    idle.frames = 1u;
+                    Step(std::move(idle));
+                    ApplyResetBindings();
+                    FlushPcmCapture();
+                    NotifyClientWatchdogBeat(*this);
+                    continue;
+                }
+                break;
+            }
             continue;
         }
         const auto frame_now = Clock::now();
@@ -372,6 +418,7 @@ void Client::Run() {
             SyncViewportForFrame();
         }
         StepPacedFrame(schedule, present_schedule, fixed_clock, decoupled_present, frame_dt);
+        NotifyClientWatchdogBeat(*this);
         if (allow_bg_throttle && !m_present.window.HasFocus()) {
             m_present.window.WaitEventTimeoutMs(kUnfocusedThrottleMs);
         }

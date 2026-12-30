@@ -2,6 +2,7 @@
 
 #include <engine/client/editor/platform.hpp>
 #include <engine/core/log/log.hpp>
+#include <engine/core/toml/toml.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/platform/paths.hpp>
 
@@ -9,6 +10,7 @@
 #include <charconv>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <stdexcept>
 
@@ -92,7 +94,7 @@ UVec2 ParseSize(const char* value) {
     const auto [h_end, h_ec] = std::from_chars(h_part.data(), h_part.data() + h_part.size(), size.y);
     if (w_ec != std::errc{} || w_end != w_part.data() + w_part.size() || h_ec != std::errc{} ||
         h_end != h_part.data() + h_part.size() || !size.x || !size.y ||
-        static_cast<u64>(size.x) * size.y > std::numeric_limits<u32>::max() / kRgbaBytesPerPixel) {
+        static_cast<core::u64>(size.x) * size.y > std::numeric_limits<u32>::max() / kRgbaBytesPerPixel) {
         throw std::invalid_argument("expected --size WIDTHxHEIGHT");
     }
     return size;
@@ -138,6 +140,81 @@ u32 ParseRewindFrames(const char* value) {
         throw std::invalid_argument("expected --rewind-frames in [0, 3600]");
     }
     return static_cast<u32>(frames);
+}
+
+u32 ParsePositiveFrames(const char* value, StrView flag) {
+    if (value == nullptr || *value == '\0') {
+        throw std::invalid_argument("expected positive integer for " + Str{flag});
+    }
+    const StrView sv{value};
+    u32 parsed = 0u;
+    const auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), parsed);
+    if (ec != std::errc{} || ptr != sv.data() + sv.size() || parsed == 0u) {
+        throw std::invalid_argument("expected positive integer for " + Str{flag});
+    }
+    return parsed;
+}
+
+void ApplyReplayCrashDirectory(Options& opts) {
+    namespace fs = std::filesystem;
+    if (opts.replay_crash_dir.empty()) return;
+    const fs::path crash_dir = PathFromUtf8(opts.replay_crash_dir);
+    std::error_code ec;
+    if (!fs::exists(crash_dir, ec) || !fs::is_directory(crash_dir, ec)) {
+        throw std::invalid_argument("crash bundle directory not found: " + opts.replay_crash_dir);
+    }
+    if (opts.input_script.empty()) {
+        const fs::path input_path = crash_dir / "input.txt";
+        if (fs::is_regular_file(input_path, ec)) opts.input_script = PathToUtf8(input_path);
+    }
+    if (opts.load_snapshot.empty()) {
+        const fs::path snap_path = crash_dir / "snapshot.obsv";
+        if (fs::is_regular_file(snap_path, ec)) opts.load_snapshot = PathToUtf8(snap_path);
+    }
+    const fs::path ctx_path = crash_dir / "launch_context.toml";
+    if (fs::is_regular_file(ctx_path, ec)) {
+        std::ifstream ifs(ctx_path, std::ios::binary);
+        if (ifs) {
+            Str text((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+            if (auto parsed = core::toml::ParseText(text); parsed.has_value()) {
+                const auto& tbl = *parsed;
+                const bool no_source = opts.disc.empty() && opts.disc_url.empty() && opts.vfs_url.empty() &&
+                                       opts.packs.empty() && !opts.standalone;
+                if (no_source) {
+                    if (const auto d = tbl.GetString("disc"); d.has_value() && !d->empty()) opts.disc = Str{*d};
+                    if (const auto du = tbl.GetString("disc_url"); du.has_value() && !du->empty())
+                        opts.disc_url = Str{*du};
+                    if (const auto vu = tbl.GetString("vfs_url"); vu.has_value() && !vu->empty())
+                        opts.vfs_url = Str{*vu};
+                    if (const auto st = tbl.GetBool("standalone"); st.has_value() && *st) opts.standalone = true;
+                }
+                if (!opts.game_explicit) {
+                    if (const auto g = tbl.GetString("game"); g.has_value() && !g->empty()) {
+                        opts.game = Str{*g};
+                        opts.game_explicit = true;
+                    }
+                }
+                if (!opts.adapter_explicit) {
+                    if (const auto a = tbl.GetString("adapter"); a.has_value() && !a->empty()) {
+                        opts.adapter = Str{*a};
+                        opts.adapter_explicit = true;
+                    }
+                }
+                if (const auto van = tbl.GetBool("vanilla"); van.has_value() && *van) {
+                    opts.vanilla = true;
+                    opts.fluid = false;
+                }
+                if (opts.packs.empty()) {
+                    if (const auto* arr = tbl.GetArray("packs")) {
+                        for (const auto& elem : *arr) {
+                            if (const auto s = elem.AsString(); s.has_value() && !s->empty())
+                                opts.packs.emplace_back(*s);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 constexpr std::array<ToggleFlagSpec, 27> kToggleFlags = {{
@@ -217,7 +294,7 @@ constexpr std::array<StrView, 5> kPresets = {"classic", "balanced", "hd2d", "han
 constexpr std::array<StrView, 3> kVsyncModes = {"adaptive", "on", "off"};
 constexpr std::array<StrView, 2> kUiBackends = {"overlay", "document"};
 
-constexpr std::array<ValueFlagSpec, 38> kValueFlags = {{
+constexpr std::array<ValueFlagSpec, 48> kValueFlags = {{
     {"--aspect", [](StrView, const char* v, Options& o) { o.display.aspect_mode = ParseAspectMode(v); }},
     {"--widescreen",
      [](StrView f, const char* v, Options& o) { o.display.aspect_mode = ParseWidescreenMode(RequireNonEmpty(v, f)); }},
@@ -279,6 +356,16 @@ constexpr std::array<ValueFlagSpec, 38> kValueFlags = {{
     {"--pack", [](StrView f, const char* v, Options& o) { o.packs.push_back(RequireNonEmpty(v, f)); }},
     {"--cook-pack", [](StrView f, const char* v, Options& o) { o.cook_pack = RequireNonEmpty(v, f); }},
     {"--compare-golden", [](StrView f, const char* v, Options& o) { o.compare_golden = RequireNonEmpty(v, f); }},
+    {"--input", [](StrView f, const char* v, Options& o) { o.input_script = RequireNonEmpty(v, f); }},
+    {"--record-input", [](StrView f, const char* v, Options& o) { o.record_input = RequireNonEmpty(v, f); }},
+    {"--frames", [](StrView f, const char* v, Options& o) { o.max_frames = ParsePositiveFrames(v, f); }},
+    {"--mcr", [](StrView f, const char* v, Options& o) { o.mcr_file = RequireNonEmpty(v, f); }},
+    {"--load-save", [](StrView f, const char* v, Options& o) { o.load_save = RequireNonEmpty(v, f); }},
+    {"--load-snapshot", [](StrView f, const char* v, Options& o) { o.load_snapshot = RequireNonEmpty(v, f); }},
+    {"--save-snapshot", [](StrView f, const char* v, Options& o) { o.save_snapshot = RequireNonEmpty(v, f); }},
+    {"--digest-log", [](StrView f, const char* v, Options& o) { o.digest_log = RequireNonEmpty(v, f); }},
+    {"--crash-dir", [](StrView f, const char* v, Options& o) { o.crash_dir = RequireNonEmpty(v, f); }},
+    {"--replay-crash", [](StrView f, const char* v, Options& o) { o.replay_crash_dir = RequireNonEmpty(v, f); }},
     {"--mod", [](StrView f, const char* v, Options& o) { o.mods.push_back(RequireNonEmpty(v, f)); }},
     {"--shader-dir", [](StrView f, const char* v, Options& o) { o.shader_dir = RequireNonEmpty(v, f); }},
     {"--asset-dir", [](StrView f, const char* v, Options& o) { o.asset_dirs.push_back(RequireNonEmpty(v, f)); }},
@@ -377,6 +464,7 @@ void ValidateLaunchMode(const Options& opts) {
 }
 
 void FinalizeOptions(Options& opts, StrView argv0) {
+    ApplyReplayCrashDirectory(opts);
     if (!opts.game_explicit) opts.game = ResolveDefaultModulePath(DEFAULT_GAME_PATH, argv0);
     if (!opts.adapter_explicit) opts.adapter = ResolveDefaultModulePath(DEFAULT_ADAPTER_PATH, argv0);
     if (!opts.standalone && opts.disc.empty() && opts.disc_url.empty() && opts.vfs_url.empty() && opts.packs.empty()) {

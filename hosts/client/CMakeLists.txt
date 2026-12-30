@@ -8,6 +8,7 @@ add_executable(${ENGINE_CLIENT_TARGET}
 	app/client_frame.cpp
 	app/client_audio_sync.cpp
 	app/client_loop.cpp
+	app/client_replay.cpp
 	app/command.cpp
 	app/options.cpp
 	media_archive.cpp

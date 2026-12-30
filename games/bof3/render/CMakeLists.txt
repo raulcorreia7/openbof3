@@ -108,7 +108,10 @@ target_include_directories(bof3_game PRIVATE "${_games_root}")
 target_link_libraries(bof3_game PRIVATE bof3::render sdk::api engine::warnings)
 if(UNIX AND NOT APPLE)
 	target_compile_options(bof3_game PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
-	target_link_options(bof3_game PRIVATE -Wl,--exclude-libs,ALL)
+	target_link_options(bof3_game PRIVATE
+		-Wl,--exclude-libs,ALL
+		"-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/game_module.ver"
+	)
 endif()
 
 if(BUILD_TESTING AND TARGET engine::test_main)

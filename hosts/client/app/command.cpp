@@ -19,11 +19,19 @@ constexpr std::pair<StrView, u32> kKeyBindings[] = {{"none", 0},
                                                     {"left", InputKeyLeft},
                                                     {"right", InputKeyRight},
                                                     {"confirm", InputKeyConfirm},
+                                                    {"cross", InputKeyConfirm},
                                                     {"cancel", InputKeyCancel},
+                                                    {"circle", InputKeyCancel},
                                                     {"menu", InputKeyMenu},
+                                                    {"triangle", InputKeyMenu},
+                                                    {"start", InputKeyMenu},
                                                     {"select", InputKeySelect},
                                                     {"l3", InputKeyLeftStick},
                                                     {"r3", InputKeyRightStick},
+                                                    {"l1", InputKeyPrevious},
+                                                    {"r1", InputKeyNext},
+                                                    {"l2", InputKeyLeftTrigger},
+                                                    {"r2", InputKeyRightTrigger},
                                                     {"save", InputKeySave},
                                                     {"load", InputKeyLoad},
                                                     {"reload", InputKeyReload},
@@ -34,6 +42,7 @@ constexpr std::pair<StrView, u32> kKeyBindings[] = {{"none", 0},
                                                     {"rewind", InputKeyRewind},
                                                     {"aux_north", InputKeyAuxNorth},
                                                     {"action", InputKeyAction},
+                                                    {"square", InputKeyAction},
                                                     {"leader", InputKeyLeader},
                                                     {"aux_west", InputKeyAuxWest},
                                                     {"share", InputKeyShare},
@@ -88,6 +97,12 @@ Command ParseCommand(const Str& line) {
     if (key == "editor") {
         cmd.editor_command = rest.empty() ? Str{"toggle"} : Str{rest};
         cmd.frames = 0u;
+        return cmd;
+    }
+    if (key == "shot") {
+        if (rest.empty()) throw std::invalid_argument("expected shot PNG");
+        cmd.capture.assign(rest);
+        cmd.frames = 1u;
         return cmd;
     }
     constexpr u32 kMaxScriptCommandFrames = 36000u;
