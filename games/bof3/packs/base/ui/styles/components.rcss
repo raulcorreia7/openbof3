@@ -1,12 +1,18 @@
 /* Shared token-driven RmlUi component styles. No raw colors or magic pixel literals. */
 body {
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
     font-family: var(--font-family-base);
     font-size: var(--font-size-md);
     color: var(--color-text);
-    margin: var(--space-xs);
+    margin: 0;
+    padding: 0;
 }
 
 .ui-panel {
+    display: block;
+    box-sizing: border-box;
     background-color: var(--color-surface);
     border-width: var(--border-bevel);
     border-color: var(--color-border-outer);
@@ -16,6 +22,7 @@ body {
 }
 
 .ui-panel-header {
+    display: block;
     font-size: var(--font-size-lg);
     color: var(--color-accent);
     border-bottom-width: var(--border-thin);
@@ -25,10 +32,10 @@ body {
 }
 
 .ui-touch-target {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    display: inline-block;
+    box-sizing: border-box;
     text-align: center;
+    vertical-align: middle;
     tab-index: auto;
     min-width: var(--touch-min-size);
     min-height: var(--touch-min-size);
@@ -48,10 +55,15 @@ body {
 .ui-stat-bar {
     display: flex;
     flex-direction: column;
+    flex: 1;
     gap: var(--space-xs);
 }
 
 .ui-stat-bar-track {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
     height: var(--bar-height);
     background-color: var(--color-bg-backdrop);
     border-width: var(--border-thin);
@@ -60,20 +72,24 @@ body {
 }
 
 .ui-stat-bar-fill-hp {
-    height: var(--bar-height);
+    display: block;
+    height: 100%;
     background-color: var(--color-hp);
     border-radius: var(--radius-pill);
 }
 
 .ui-stat-bar-fill-ap {
-    height: var(--bar-height);
+    display: block;
+    height: 100%;
     background-color: var(--color-ap);
     border-radius: var(--radius-pill);
 }
 
 .ui-boss-bar {
+    display: block;
     width: 100%;
-    padding: var(--space-sm);
+    box-sizing: border-box;
+    padding: var(--space-sm) var(--space-md);
     background-color: var(--color-surface);
     border-width: var(--border-bevel);
     border-color: var(--color-boss);
@@ -81,14 +97,20 @@ body {
 }
 
 .ui-boss-bar-track {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
     height: var(--boss-bar-height);
+    margin-bottom: var(--space-xs);
     background-color: var(--color-bg-backdrop);
     border-color: var(--color-boss-phase);
     border-width: var(--border-thin);
 }
 
 .ui-boss-bar-fill {
-    height: var(--boss-bar-height);
+    display: block;
+    height: 100%;
     background-color: var(--color-boss);
 }
 
@@ -117,8 +139,11 @@ body {
 }
 
 .ui-portrait-frame {
+    display: block;
     width: var(--portrait-size);
     height: var(--portrait-size);
+    line-height: var(--portrait-size);
+    text-align: center;
     border-width: var(--border-thin);
     border-color: var(--color-border-outer);
     border-radius: var(--radius-sm);
@@ -141,9 +166,12 @@ body {
     flex-direction: row;
     justify-content: space-between;
     align-items: center;
+    width: 100%;
+    box-sizing: border-box;
     gap: var(--space-md);
     min-height: var(--touch-min-size);
     padding: var(--space-sm) var(--space-md);
+    margin-bottom: var(--space-xs);
     background-color: var(--color-surface-alt);
     border-width: var(--border-thin);
     border-color: var(--color-border-inner);
@@ -235,9 +263,8 @@ body {
 }
 
 .ui-cta-focal {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    display: inline-block;
+    box-sizing: border-box;
     text-align: center;
     background-color: var(--color-cta-bg);
     color: var(--color-cta-text);
@@ -301,9 +328,7 @@ body {
 }
 
 .ui-glyph-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    display: inline-block;
     text-align: center;
     font-size: var(--font-size-xs);
     font-weight: var(--tier-cta-weight);
@@ -316,9 +341,7 @@ body {
 }
 
 .ui-keycap {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    display: inline-block;
     text-align: center;
     font-size: var(--font-size-xs);
     font-weight: var(--tier-cta-weight);
@@ -328,4 +351,158 @@ body {
     border-radius: var(--radius-sm);
     background-color: var(--color-surface);
     color: var(--color-text);
+}
+
+/* Full-viewport safe-zone layout anchors for each replacement screen. */
+#title-screen {
+    position: absolute;
+    left: 14%;
+    right: 14%;
+    bottom: var(--safe-inset-bottom);
+    z-index: var(--layer-menu);
+}
+
+#title-saves {
+    margin-top: var(--space-md);
+    flex-direction: column;
+}
+
+#field-header {
+    position: absolute;
+    top: var(--safe-inset-top);
+    left: var(--safe-inset-left);
+    right: var(--safe-inset-right);
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    z-index: var(--layer-hud);
+}
+
+#field-header .ui-panel-header {
+    border-bottom-width: 0dp;
+    margin-bottom: 0dp;
+    padding-bottom: 0dp;
+}
+
+#field-party-strip {
+    position: absolute;
+    left: var(--safe-inset-left);
+    right: var(--safe-inset-right);
+    bottom: var(--safe-inset-bottom);
+    justify-content: flex-start;
+    z-index: var(--layer-hud);
+}
+
+#battle-boss-panel {
+    position: absolute;
+    top: var(--safe-inset-top);
+    left: 18%;
+    right: 18%;
+    width: auto;
+    box-sizing: border-box;
+    z-index: var(--layer-hud);
+}
+
+#battle-enemy-roster {
+    position: absolute;
+    top: 136dp;
+    left: var(--safe-inset-left);
+    max-width: 48%;
+    z-index: var(--layer-hud);
+}
+
+#battle-enemy-roster .ui-panel {
+    display: inline-block;
+    text-align: left;
+    min-width: 196dp;
+}
+
+#battle-enemy-roster .ui-panel div,
+#battle-enemy-roster .ui-muted,
+#battle-boss-panel .ui-muted {
+    display: block;
+}
+
+#battle-enemy-roster .ui-stat-bar-track {
+    margin-top: var(--space-xs);
+    margin-bottom: var(--space-xs);
+}
+
+#battle-dragon-genes {
+    position: absolute;
+    top: 136dp;
+    right: var(--safe-inset-right);
+    max-width: 42%;
+    z-index: var(--layer-hud);
+}
+
+#battle-party-roster {
+    position: absolute;
+    left: var(--safe-inset-left);
+    right: 296dp;
+    bottom: var(--safe-inset-bottom);
+    z-index: var(--layer-hud);
+}
+
+#battle-command-wheel {
+    position: absolute;
+    right: var(--safe-inset-right);
+    bottom: var(--safe-inset-bottom);
+    width: var(--wheel-min-width);
+    z-index: var(--layer-menu);
+}
+
+#battle-command-wheel .ui-touch-target {
+    display: block;
+    width: 100%;
+}
+
+#camp-menu,
+#shop-menu,
+#settings-menu,
+#save-browser-panel {
+    position: absolute;
+    top: var(--safe-inset-top);
+    right: var(--safe-inset-right);
+    bottom: var(--safe-inset-bottom);
+    left: var(--safe-inset-left);
+    overflow-y: auto;
+    z-index: var(--layer-menu);
+}
+
+#fishing-header,
+#fairy-header,
+#world-map-header {
+    position: absolute;
+    top: var(--safe-inset-top);
+    left: var(--safe-inset-left);
+    right: var(--safe-inset-right);
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    z-index: var(--layer-hud);
+}
+
+#fishing-gear,
+#fairy-roster,
+#world-map-nodes {
+    position: absolute;
+    left: var(--safe-inset-left);
+    right: var(--safe-inset-right);
+    bottom: var(--safe-inset-bottom);
+    z-index: var(--layer-menu);
+}
+
+.ui-meta-row {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-md);
 }

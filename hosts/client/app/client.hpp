@@ -8,10 +8,12 @@
 #include <engine/client/ui/layout_craft.hpp>
 #include <engine/client/ui/mod_gui_renderer.hpp>
 #include <engine/client/ui/overlay_host.hpp>
+#include <engine/core/cook/asset_pipeline.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/mod_gui.hpp>
 #include <engine/sim/rewind.hpp>
+#include <engine/sim/studio/pie_coordinator.hpp>
 
 #include "../media.hpp"
 #include "client_services.hpp"
@@ -23,6 +25,8 @@
 namespace client {
 
 void StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options);
+void RunClientStartupAssetCook(io::AsyncVFS& vfs, core::cook::StartupAssetCooker& cooker, const Options& options,
+                               core::cook::CookRunSummary& out_summary);
 
 class Client {
 public:
@@ -49,7 +53,11 @@ private:
     void RecordFrameTime(std::chrono::steady_clock::time_point start) const;
     void CloseTelemetry();
     void OpenOverlay();
+    void LoadPackOverlayScreens();
     void OpenStreamAndMedia();
+    void SyncRendererActiveArea() noexcept;
+    void HandleEditorCommand(core::StrView editor_cmd);
+    void HandleDevCommand(const Command& cmd);
     void OpenPcmCapture(const core::Str& pcm_out, bool has_stream);
     [[nodiscard]] bool IsPcmCaptureOpen() const noexcept;
     void WritePcmCapture(core::Span<const core::i16> samples);
@@ -92,6 +100,8 @@ private:
         LateLatchInput late_input{};
         sim::RewindBuffer rewind;
         core::u64 rewind_tick = 0u;
+        sim::studio::DocumentStore studio_doc{};
+        sim::studio::PieCoordinator pie{};
         core::Opt<sim::InputDefaults> input_defaults{};
         core::Opt<sim::ModSources> mod_sources{};
         core::Opt<sim::PlaybackStream> playback_stream{};
@@ -135,6 +145,9 @@ private:
 
         core::HeapBox<PcmCapture> pcm{};
         core::HeapBox<Telemetry> telemetry{};
+        core::cook::StartupAssetCooker cooker{};
+        core::cook::CookRunSummary last_cook_summary{};
+        bool cooker_initialized = false;
         core::UVec2 window_size{1280u, 720u};
         core::f64 tick_seconds = FrameSchedule::kSeconds;
         core::u64 shares = 0;

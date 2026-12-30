@@ -1,4 +1,8 @@
+#include <engine/core/cook/default_processors.hpp>
 #include <engine/core/crash_report.hpp>
+#include <engine/core/format_adapters.hpp>
+#include <engine/core/log/log.hpp>
+#include <engine/core/sha256.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/remote_stream.hpp>
 #include <engine/core/vfs/text.hpp>
@@ -11,7 +15,9 @@
 
 #include "client.hpp"
 
+#include <algorithm>
 #include <ankerl/unordered_dense.h>
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -33,6 +39,264 @@ using core::PathToUtf8;
 namespace fs = std::filesystem;
 
 constexpr usize kMaxOverlayDocBytes = std::numeric_limits<usize>::max();
+constexpr i32 kPrefixedModMountPriority = 200;
+constexpr i32 kCookedOverlayMountPriority = -100;
+
+// Exposes an existing read-only mount under a virtual root prefix (e.g. "mods/<pack_id>")
+// so multi-pack stacks keep each pack's scripts and manifests addressable without root shadowing.
+class PrefixedMount final : public io::Mount {
+public:
+    PrefixedMount(Str prefix, std::shared_ptr<const io::Mount> inner)
+        : m_prefix(std::move(prefix)), m_inner(std::move(inner)) {}
+
+    Expected<io::EntryInfo, io::VfsError> Stat(StrView path) const override {
+        if (!m_inner) return std::unexpected(io::VfsError::NotFound);
+        if (path == m_prefix || (m_prefix.starts_with(path) && !path.empty() && m_prefix[path.size()] == '/')) {
+            return io::EntryInfo{.size = 0u, .directory = true};
+        }
+        const auto rel = StripPrefix(path);
+        if (!rel) return std::unexpected(io::VfsError::NotFound);
+        return m_inner->Stat(*rel);
+    }
+
+    Expected<std::unique_ptr<io::ByteSource>, io::VfsError> Open(StrView path) const override {
+        if (!m_inner) return std::unexpected(io::VfsError::NotFound);
+        const auto rel = StripPrefix(path);
+        if (!rel || rel->empty()) return std::unexpected(io::VfsError::NotFound);
+        return m_inner->Open(*rel);
+    }
+
+    Expected<std::vector<io::DirEntry>, io::VfsError> List(StrView directory) const override {
+        if (!m_inner) return std::unexpected(io::VfsError::NotFound);
+        if (directory.empty()) {
+            const usize slash = m_prefix.find('/');
+            const StrView top = slash == StrView::npos ? StrView{m_prefix} : StrView{m_prefix}.substr(0u, slash);
+            return std::vector<io::DirEntry>{io::DirEntry{.name = Str{top}, .directory = true}};
+        }
+        if (directory == m_prefix) {
+            return m_inner->List("");
+        }
+        if (m_prefix.starts_with(directory) && m_prefix[directory.size()] == '/') {
+            const StrView rest = StrView{m_prefix}.substr(directory.size() + 1u);
+            const usize slash = rest.find('/');
+            const StrView child = slash == StrView::npos ? rest : rest.substr(0u, slash);
+            return std::vector<io::DirEntry>{io::DirEntry{.name = Str{child}, .directory = true}};
+        }
+        const auto rel = StripPrefix(directory);
+        if (!rel) return std::unexpected(io::VfsError::NotFound);
+        return m_inner->List(*rel);
+    }
+
+private:
+    [[nodiscard]] Opt<StrView> StripPrefix(StrView path) const noexcept {
+        if (path == m_prefix) return StrView{};
+        if (path.size() > m_prefix.size() && path.starts_with(m_prefix) && path[m_prefix.size()] == '/') {
+            return path.substr(m_prefix.size() + 1u);
+        }
+        return std::nullopt;
+    }
+
+    Str m_prefix{};
+    std::shared_ptr<const io::Mount> m_inner{};
+};
+
+void PublishPackOrderMounts(io::AsyncVFS& vfs, const modding::StagedMountStack& staged,
+                            std::vector<io::Vfs::mount_id>& out_ids, std::vector<Str>* out_mod_prefixes = nullptr) {
+    Str order_manifest;
+    if (out_mod_prefixes != nullptr) out_mod_prefixes->clear();
+    for (const modding::StagedMountEntry& entry : staged.entries) {
+        if (entry.layer_kind != modding::MountLayerKind::DeclaredPack || entry.mount == nullptr || entry.id.empty()) {
+            continue;
+        }
+        const Str prefix = Str{"mods/"} + entry.id;
+        auto wrapped = std::make_shared<PrefixedMount>(prefix, entry.mount);
+        out_ids.push_back(vfs.AddMount(std::move(wrapped), kPrefixedModMountPriority, prefix));
+        order_manifest += prefix;
+        order_manifest.push_back('\n');
+        if (out_mod_prefixes != nullptr) out_mod_prefixes->push_back(prefix);
+    }
+    if (!order_manifest.empty()) {
+        std::vector<byte> bytes(order_manifest.size());
+        for (usize i = 0u; i < order_manifest.size(); ++i) {
+            bytes[i] = static_cast<byte>(order_manifest[i]);
+        }
+        if (auto mem = io::MakeMemoryMount({io::NamedBytes{"mods/.pack_order", std::move(bytes)}}); mem) {
+            out_ids.push_back(vfs.AddMount(std::move(*mem), kPrefixedModMountPriority + 1, "mods/.pack_order"));
+        }
+    }
+}
+
+class PngEncodeTexturePostProcessor final : public core::cook::IAssetPostProcessor {
+public:
+    [[nodiscard]] StrView StageId() const noexcept override { return "png_encode_texture"; }
+    [[nodiscard]] StrView StageVersion() const noexcept override { return "1.0.0"; }
+    [[nodiscard]] Str ConfigHash() const override { return core::Sha256Hex(StrView{"png_encode_v1"}); }
+    [[nodiscard]] bool AppliesTo(core::cook::AssetKind kind) const noexcept override {
+        return kind == core::cook::AssetKind::Texture2D;
+    }
+    [[nodiscard]] bool Process(const core::cook::RawExtractedAsset& input, core::cook::CookedAssetArtifact& artifact,
+                               Str& err) const override {
+        if (!artifact.virtual_path.ends_with(".png")) return true;
+        auto png = core::EncodePNG(input.width, input.height, ByteSpan{artifact.cooked_bytes});
+        if (!png) {
+            err = png.error();
+            return false;
+        }
+        artifact.cooked_bytes = std::move(*png);
+        artifact.output_format = "png";
+        return true;
+    }
+};
+
+[[nodiscard]] std::vector<byte> BuildBeveledFrameRgba(u32 w, u32 h) {
+    std::vector<byte> rgba(static_cast<usize>(w) * h * 4u, byte{0});
+    const auto set_px = [&](u32 x, u32 y, u8 r, u8 g, u8 b, u8 a) {
+        const usize idx = (static_cast<usize>(y) * w + x) * 4u;
+        rgba[idx] = static_cast<byte>(r);
+        rgba[idx + 1u] = static_cast<byte>(g);
+        rgba[idx + 2u] = static_cast<byte>(b);
+        rgba[idx + 3u] = static_cast<byte>(a);
+    };
+    for (u32 y = 0u; y < h; ++y) {
+        for (u32 x = 0u; x < w; ++x) {
+            const u32 edge = std::min({x, y, w - 1u - x, h - 1u - y});
+            if (edge == 0u) {
+                set_px(x, y, 230u, 238u, 252u, 255u);
+            } else if (edge == 1u) {
+                set_px(x, y, 110u, 146u, 230u, 255u);
+            } else if (edge == 2u) {
+                set_px(x, y, 36u, 82u, 184u, 250u);
+            } else {
+                const u8 grad = static_cast<u8>(20u + (y * 14u) / std::max(1u, h));
+                set_px(x, y, grad, static_cast<u8>(54u + (y * 18u) / std::max(1u, h)), 140u, 240u);
+            }
+        }
+    }
+    return rgba;
+}
+
+[[nodiscard]] std::vector<byte> BuildSolidChromeRgba(u32 w, u32 h, u8 r, u8 g, u8 b, u8 a, bool border) {
+    std::vector<byte> rgba(static_cast<usize>(w) * h * 4u, byte{0});
+    for (u32 y = 0u; y < h; ++y) {
+        for (u32 x = 0u; x < w; ++x) {
+            const bool on_edge = border && (x == 0u || y == 0u || x + 1u == w || y + 1u == h);
+            const usize idx = (static_cast<usize>(y) * w + x) * 4u;
+            rgba[idx] = static_cast<byte>(on_edge ? 236u : r);
+            rgba[idx + 1u] = static_cast<byte>(on_edge ? 242u : g);
+            rgba[idx + 2u] = static_cast<byte>(on_edge ? 255u : b);
+            rgba[idx + 3u] = static_cast<byte>(a);
+        }
+    }
+    return rgba;
+}
+
+class HostStartupAssetExtractor final : public core::cook::IGameAssetExtractor {
+public:
+    HostStartupAssetExtractor(const io::Vfs& vfs, const Options& options) : m_vfs(vfs), m_options(options) {}
+
+    [[nodiscard]] StrView ExtractorId() const noexcept override { return "host.startup_ui_chrome_v1"; }
+    [[nodiscard]] StrView PipelineVersion() const noexcept override { return "1.0.0"; }
+
+    [[nodiscard]] Expected<Str, Str> ComputeSourceFingerprint() const override {
+        core::SHA256Hasher hasher;
+        hasher.Update(StrView{"host_cook_v1|"});
+        hasher.Update(m_options.disc);
+        std::error_code ec;
+        if (!m_options.disc.empty()) {
+            const fs::path dp = PathFromUtf8(m_options.disc);
+            if (fs::is_regular_file(dp, ec) && !ec) {
+                const auto sz = fs::file_size(dp, ec);
+                if (!ec) hasher.Update(IntToStr(sz));
+            }
+        }
+        for (const Str& p : m_options.packs) {
+            hasher.Update(StrView{"|pack:"});
+            hasher.Update(p);
+        }
+        for (const Str& m : m_options.mods) {
+            hasher.Update(StrView{"|mod:"});
+            hasher.Update(m);
+        }
+        if (auto list = m_vfs.List("ui/chrome"); list) {
+            for (const auto& entry : *list) {
+                if (!entry.directory) {
+                    hasher.Update(StrView{"|chrome:"});
+                    hasher.Update(entry.name);
+                }
+            }
+        }
+        return hasher.FinalizeHex();
+    }
+
+    [[nodiscard]] Expected<void, Str> ExtractAssets(const AssetCallback& on_asset,
+                                                    const ProgressCallback& /*on_progress*/) const override {
+        constexpr usize kMaxChromeBytes = 16u * 1024u * 1024u;
+        ankerl::unordered_dense::set<Str> emitted;
+
+        // First cook any raw UI chrome PNG/WebP assets present in mounted packs.
+        if (auto list = m_vfs.List("ui/chrome"); list) {
+            for (const auto& entry : *list) {
+                if (entry.directory) continue;
+                const Str vpath = Str{"ui/chrome/"} + entry.name;
+                auto raw = io::ReadText(m_vfs, vpath, kMaxChromeBytes);
+                if (!raw || raw->empty()) continue;
+                auto decoded = core::DecodeImage(ByteSpan{reinterpret_cast<const byte*>(raw->data()), raw->size()});
+                if (!decoded) continue;
+                core::cook::RawExtractedAsset asset{};
+                asset.virtual_path = vpath;
+                asset.kind = core::cook::AssetKind::Texture2D;
+                asset.mime_or_format = "rgba8";
+                asset.width = decoded->width;
+                asset.height = decoded->height;
+                asset.raw_bytes = std::move(decoded->rgba8);
+                asset.source_hash = core::Sha256Hex(asset.raw_bytes);
+                emitted.insert(vpath);
+                if (auto res = on_asset(std::move(asset)); !res) return res;
+            }
+        }
+
+        // Supply clean pixel-faithful beveled UI chrome defaults for any missing spritesheet targets.
+        struct DefaultChromeSpec {
+            StrView path;
+            u32 w;
+            u32 h;
+            bool beveled;
+            u8 r;
+            u8 g;
+            u8 b;
+            u8 a;
+            bool border;
+        };
+        constexpr std::array<DefaultChromeSpec, 6u> kDefaults{{
+            {"ui/chrome/window_frame_9slice.png", 40u, 40u, true, 20u, 54u, 140u, 242u, true},
+            {"ui/chrome/corner_ornaments.png", 32u, 32u, false, 110u, 146u, 230u, 220u, true},
+            {"ui/chrome/icons_8x8.png", 16u, 16u, false, 255u, 230u, 128u, 255u, true},
+            {"ui/chrome/cursor_hand.png", 16u, 16u, false, 255u, 242u, 168u, 255u, true},
+            {"ui/chrome/hp_ap_gauge.png", 16u, 12u, false, 8u, 18u, 48u, 220u, true},
+            {"ui/chrome/dividers.png", 16u, 4u, false, 110u, 146u, 230u, 255u, false},
+        }};
+        for (const auto& spec : kDefaults) {
+            const Str path_str{spec.path};
+            if (emitted.contains(path_str)) continue;
+            core::cook::RawExtractedAsset asset{};
+            asset.virtual_path = path_str;
+            asset.kind = core::cook::AssetKind::Texture2D;
+            asset.mime_or_format = "rgba8";
+            asset.width = spec.w;
+            asset.height = spec.h;
+            asset.raw_bytes = spec.beveled
+                                  ? BuildBeveledFrameRgba(spec.w, spec.h)
+                                  : BuildSolidChromeRgba(spec.w, spec.h, spec.r, spec.g, spec.b, spec.a, spec.border);
+            asset.source_hash = core::Sha256Hex(asset.raw_bytes);
+            if (auto res = on_asset(std::move(asset)); !res) return res;
+        }
+        return {};
+    }
+
+private:
+    const io::Vfs& m_vfs;
+    const Options& m_options;
+};
 
 struct ActiveHostMountState {
     modding::StagedMountStack staged{};
@@ -121,7 +385,27 @@ CollectHostMountInputs(const Options& options, std::vector<Str>* out_effective_m
         if (!mount) return std::unexpected(Str{"cannot mount remote VFS: "} + Str{io::VfsErrorName(mount.error())});
         inputs.push_back({modding::MountLayerKind::Provider, "provider:remote-vfs", std::move(*mount)});
     }
-    const std::vector<Str> effective_packs = modding::FilterSupersededLegacyArchives(options.packs);
+    std::vector<Str> effective_packs = modding::FilterSupersededLegacyArchives(options.packs);
+    if (allow_mods && !options.mods.empty() && effective_packs.empty()) {
+        // When a mod pack is launched standalone via --mod, auto-include a sibling base pack if present
+        // so declared pack dependencies resolve cleanly without requiring an explicit --pack flag.
+        std::error_code ec;
+        for (const Str& mod_path : options.mods) {
+            const fs::path mp = PathFromUtf8(mod_path);
+            const fs::path sibling_base = mp.parent_path() / "base";
+            if (fs::is_regular_file(sibling_base / "pack.toml", ec) && !ec) {
+                const Str base_utf8 = PathToUtf8(sibling_base);
+                const bool already_mod = std::ranges::any_of(options.mods, [&](const Str& existing) {
+                    std::error_code eq_ec;
+                    return fs::equivalent(PathFromUtf8(existing), sibling_base, eq_ec) && !eq_ec;
+                });
+                if (!already_mod) {
+                    effective_packs.push_back(base_utf8);
+                    break;
+                }
+            }
+        }
+    }
     if (auto ok = CollectPathStageInputs(effective_packs, modding::MountLayerKind::DeclaredPack, inputs); !ok) {
         return std::unexpected(std::move(ok.error()));
     }
@@ -220,7 +504,52 @@ void StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options) {
     std::scoped_lock lock{GlobalHostMountTracker().mutex};
     ActiveHostMountState& state = GlobalHostMountTracker().by_vfs[&vfs];
     (void)modding::PackPlanner::PublishMountStack(vfs, *staged, &state.mount_ids);
+    PublishPackOrderMounts(vfs, *staged, state.mount_ids);
     state.staged = std::move(*staged);
+}
+
+void RunClientStartupAssetCook(io::AsyncVFS& vfs, core::cook::StartupAssetCooker& cooker, const Options& options,
+                               core::cook::CookRunSummary& out_summary) {
+    cooker.ClearPostProcessors();
+    cooker.AddPostProcessor(std::make_unique<core::cook::PixelFaithfulTexturePostProcessor>());
+    cooker.AddPostProcessor(std::make_unique<PngEncodeTexturePostProcessor>());
+    cooker.AddPostProcessor(std::make_unique<core::cook::SurfaceMaterialDescriptorPostProcessor>());
+    cooker.AddPostProcessor(std::make_unique<core::cook::AudioNormalizationPostProcessor>());
+    cooker.AddPostProcessor(std::make_unique<core::cook::SchemaDataTablePostProcessor>());
+
+    const fs::path cache_dir = PathFromUtf8(options.profile) / "cook_cache";
+    const fs::path index_path = cache_dir / "index.json";
+    std::error_code ec;
+    if (fs::is_regular_file(index_path, ec) && !ec) {
+        std::ifstream in(index_path, std::ios::binary);
+        if (in) {
+            Str cached_json((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (auto loaded = cooker.LoadCacheIndexJson(cached_json); !loaded) {
+                ENGINE_LOG_CH_WARN(core::LogChannel::Engine, Str{"startup cook cache load skipped: "} + loaded.error());
+            }
+        }
+    }
+
+    const io::Vfs snap = vfs.Snapshot();
+    HostStartupAssetExtractor extractor{snap, options};
+    auto cooked = cooker.RunStartupCook(extractor);
+    if (!cooked) {
+        ENGINE_LOG_CH_WARN(core::LogChannel::Engine, Str{"startup asset cook failed: "} + cooked.error());
+        out_summary = {};
+        return;
+    }
+    out_summary = *cooked;
+    if (!out_summary.warm_boot_fast_path) {
+        fs::create_directories(cache_dir, ec);
+        std::ofstream out(index_path, std::ios::binary | std::ios::trunc);
+        if (out) {
+            const Str serialized = cooker.SerializeCacheIndexJson();
+            out.write(serialized.data(), static_cast<std::streamsize>(serialized.size()));
+        }
+    }
+    if (auto cooked_mount = cooker.BuildReadOnlyMount(); cooked_mount != nullptr) {
+        (void)vfs.AddMount(std::move(cooked_mount), kCookedOverlayMountPriority, "legacy_cooked");
+    }
 }
 
 Expected<u64, Str> ReloadHostMountsAndMods(io::AsyncVFS& vfs, sim::GameHost& host, const Options& options) {
@@ -238,12 +567,6 @@ Expected<u64, Str> ReloadHostMountsAndMods(io::AsyncVFS& vfs, sim::GameHost& hos
                                "': " + staged.error().detail);
     }
 
-    std::vector<StrView> mod_views;
-    mod_views.reserve(effective_mods.size());
-    for (const Str& path : effective_mods) {
-        mod_views.emplace_back(path);
-    }
-
     ActiveHostMountState previous{};
     std::vector<io::Vfs::mount_id> active_ids;
     {
@@ -255,6 +578,16 @@ Expected<u64, Str> ReloadHostMountsAndMods(io::AsyncVFS& vfs, sim::GameHost& hos
     }
 
     (void)modding::PackPlanner::PublishMountStack(vfs, *staged, &active_ids);
+    std::vector<Str> mod_prefixes;
+    PublishPackOrderMounts(vfs, *staged, active_ids, &mod_prefixes);
+
+    std::vector<StrView> mod_views;
+    const auto& selected_mods = !mod_prefixes.empty() ? mod_prefixes : effective_mods;
+    mod_views.reserve(selected_mods.size());
+    for (const Str& path : selected_mods) {
+        mod_views.emplace_back(path);
+    }
+
     if (!host.ReloadMods(mod_views)) {
         // Restore the previous mount stack so both AsyncVFS and module state remain untouched on failure.
         for (const io::Vfs::mount_id new_id : active_ids) {
@@ -267,6 +600,7 @@ Expected<u64, Str> ReloadHostMountsAndMods(io::AsyncVFS& vfs, sim::GameHost& hos
                 restored_ids.push_back(vfs.AddMount(entry.mount, entry.priority, entry.id));
             }
         }
+        PublishPackOrderMounts(vfs, previous.staged, restored_ids);
         std::scoped_lock lock{GlobalHostMountTracker().mutex};
         GlobalHostMountTracker().by_vfs[&vfs] =
             ActiveHostMountState{std::move(previous.staged), std::move(restored_ids)};
@@ -279,6 +613,24 @@ Expected<u64, Str> ReloadHostMountsAndMods(io::AsyncVFS& vfs, sim::GameHost& hos
         GlobalHostMountTracker().by_vfs[&vfs] = ActiveHostMountState{std::move(*staged), std::move(active_ids)};
     }
     return generation;
+}
+
+void Client::LoadPackOverlayScreens() {
+    if (!m_present.overlay_host) return;
+    m_present.overlay_host->UnloadAllDocuments();
+    const io::Vfs snap = m_core.vfs.Snapshot();
+    const auto entries = snap.List("ui/screens");
+    if (!entries) return;
+    std::vector<Str> rml_files;
+    for (const io::DirEntry& entry : *entries) {
+        if (!entry.directory && entry.name.ends_with(".rml")) {
+            rml_files.push_back(entry.name);
+        }
+    }
+    std::ranges::sort(rml_files);
+    for (const Str& file : rml_files) {
+        (void)m_present.overlay_host->LoadDocument(Str{"ui/screens/"} + file);
+    }
 }
 
 void Client::OpenOverlay() {
@@ -332,10 +684,17 @@ void Client::OpenGame() {
         bool (*)(cstr, const cstr*, usize, u64*, const void**, void**, void (**)(void*), char*, usize);
     const auto load_c11 = reinterpret_cast<LoadContentC11>(adapter_lib->Symbol("engine_adapter_load_content"));
     if (!load_c11) throw std::runtime_error("content adapter does not export engine_adapter_load_content");
+    // Mod packs mount strictly into AsyncVFS; only legacy raw disc-override directories containing
+    // an emi/ subdirectory are passed to the disc content adapter.
     std::vector<cstr> mod_ptrs;
     if (!options.vanilla) {
+        std::error_code ec;
         mod_ptrs.reserve(options.mods.size());
-        for (const auto& m : options.mods) mod_ptrs.push_back(m.c_str());
+        for (const auto& m : options.mods) {
+            if (fs::is_directory(PathFromUtf8(m) / "emi", ec) && !ec) {
+                mod_ptrs.push_back(m.c_str());
+            }
+        }
     }
     u64 schema = 0u;
     const void* raw_data = nullptr;

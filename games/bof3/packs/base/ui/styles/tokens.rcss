@@ -17,7 +17,7 @@ body {
     --border-bevel: 3dp;
     --border-focus: 3dp;
 
-    --font-family-base: "OpenBOF Sans";
+    --font-family-base: sans-serif;
     --font-size-xs: 12dp;
     --font-size-sm: 14dp;
     --font-size-md: 16dp;

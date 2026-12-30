@@ -13,12 +13,13 @@
     <div id="shop-menu" class="ui-panel">
         <div class="ui-panel-header">{{shop.title}}</div>
         <div class="ui-actions-row">
-            <button id="shop-tab-buy" class="ui-touch-target" nav-up="auto" nav-down="shop-items" nav-left="shop-tab-sell" nav-right="shop-tab-sell">Buy</button>
-            <button id="shop-tab-sell" class="ui-touch-target" nav-up="auto" nav-down="shop-items" nav-left="shop-tab-buy" nav-right="shop-tab-buy">Sell</button>
+            <button id="shop-tab-buy" class="ui-touch-target" nav-up="auto" nav-down="shop-items" nav-left="shop-close" nav-right="shop-tab-sell">Buy</button>
+            <button id="shop-tab-sell" class="ui-touch-target" nav-up="auto" nav-down="shop-items" nav-left="shop-tab-buy" nav-right="shop-close">Sell</button>
+            <button id="shop-close" class="ui-touch-target" nav-up="auto" nav-down="shop-items" nav-left="shop-tab-sell" nav-right="shop-tab-buy">Exit</button>
             <span class="ui-badge">Currency: {{field.currency}}</span>
         </div>
         <div id="shop-items">
-            <button data-for="item : shop.items" class="ui-item-row ui-touch-target" nav-up="shop-tab-buy" nav-down="shop-confirm" nav-left="auto" nav-right="auto">
+            <button data-for="item : shop.items" data-action="shop-select-item" data-attr-value="item.index" class="ui-item-row ui-touch-target" nav-up="shop-tab-buy" nav-down="shop-confirm" nav-left="auto" nav-right="auto">
                 <span>{{item.name}}</span>
                 <span class="ui-muted">Owned: {{item.count}}</span>
                 <span class="ui-badge">{{item.price}}</span>

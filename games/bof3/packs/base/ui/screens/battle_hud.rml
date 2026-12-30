@@ -20,7 +20,7 @@
     </div>
 
     <div id="battle-enemy-roster" class="ui-roster-grid">
-        <button data-for="enemy : battle.enemies" class="ui-panel ui-touch-target" nav-up="battle-boss-panel" nav-down="battle-command-wheel" nav-left="auto" nav-right="auto">
+        <button data-for="enemy : battle.enemies" data-action="battle-select-enemy" data-attr-value="enemy.index" class="ui-panel ui-touch-target" nav-up="battle-boss-panel" nav-down="battle-command-wheel" nav-left="auto" nav-right="auto">
             <div>{{enemy.name}}</div>
             <div class="ui-stat-bar-track">
                 <div class="ui-stat-bar-fill-hp" data-style-width="enemy.hp_percent + '%'"></div>
@@ -47,7 +47,7 @@
     <div id="battle-dragon-genes" class="ui-panel" data-if="battle.dragon_genes.size > 0">
         <div class="ui-panel-header">Dragon Gene Splicing</div>
         <div class="ui-roster-grid">
-            <button data-for="gene : battle.dragon_genes" class="ui-badge ui-touch-target" nav-up="battle-party-roster" nav-down="battle-command-wheel" nav-left="auto" nav-right="auto">{{gene.name}} ({{gene.ap_cost}} AP)</button>
+            <button data-for="gene : battle.dragon_genes" data-action="battle-select-gene" data-attr-value="gene.index" class="ui-badge ui-touch-target" nav-up="battle-party-roster" nav-down="battle-command-wheel" nav-left="auto" nav-right="auto">{{gene.name}} ({{gene.ap_cost}} AP)</button>
         </div>
     </div>
 

@@ -22,7 +22,7 @@
         </div>
         <div id="section-play" class="ui-actions-row">
             <div id="settings-save-diff">
-                <button data-for="slot : save_slots" class="ui-item-row ui-touch-target" nav-up="tab-play" nav-down="settings-mods-list" nav-left="auto" nav-right="auto">
+                <button data-for="slot : save_slots" data-action="settings-load-slot" data-attr-value="slot.index" class="ui-item-row ui-touch-target" nav-up="tab-play" nav-down="settings-mods-list" nav-left="auto" nav-right="auto">
                     <span>Slot {{slot.index}}: {{slot.label}}</span>
                     <span class="ui-badge ui-save-diff-badge" data-if="slot.mod_diff_count > 0">Mod diff: {{slot.mod_diff_count}}</span>
                 </button>
@@ -49,7 +49,8 @@
         </div>
         <div id="section-system" class="ui-actions-row">
             <button id="system-accessibility" class="ui-badge ui-touch-target" nav-up="tab-system" nav-down="settings-backend-switch" nav-left="auto" nav-right="settings-backend-switch">Accessibility</button>
-            <button id="settings-backend-switch" class="ui-touch-target" nav-up="settings-theme-classic" nav-down="auto" nav-left="system-accessibility" nav-right="auto">Backend: {{settings.backend_name}}</button>
+            <button id="settings-backend-switch" class="ui-touch-target" nav-up="settings-theme-classic" nav-down="auto" nav-left="system-accessibility" nav-right="settings-close">Backend: {{settings.backend_name}}</button>
+            <button id="settings-close" class="ui-touch-target" nav-up="settings-theme-classic" nav-down="auto" nav-left="settings-backend-switch" nav-right="auto">Back</button>
         </div>
     </div>
 </body>

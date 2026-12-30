@@ -13,7 +13,7 @@
         <div class="ui-panel-header">{{dialogue.speaker}}</div>
         <p>{{dialogue.body}}</p>
         <div id="dialogue-choices" class="ui-actions-row">
-            <button data-for="choice : dialogue.choices" class="ui-touch-target" nav-up="auto" nav-down="auto" nav-left="auto" nav-right="auto">{{choice}}</button>
+            <button data-for="choice : dialogue.choices" data-action="dialogue-choice" data-attr-value="it_index" class="ui-touch-target" nav-up="auto" nav-down="auto" nav-left="auto" nav-right="auto">{{choice}}</button>
         </div>
         <div class="ui-actions-row">
             <button id="dialogue-next" class="ui-touch-target ui-cta-focal" nav-up="dialogue-choices" nav-down="auto" nav-left="auto" nav-right="auto">Continue</button>

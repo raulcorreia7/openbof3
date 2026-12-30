@@ -9,6 +9,8 @@
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/module/host_vfs_bridge.hpp>
 
+#include "client_replay.hpp"
+
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -497,6 +499,10 @@ void Client::Open() {
         throw std::invalid_argument("stream capture requires an offscreen game module");
     OpenRuntimeModule();
     sim::ApplyRuntimeCliOverrides(m_sim.host, options, options.preset);
+    if (!options.vanilla) {
+        RunClientStartupAssetCook(m_core.vfs, m_session.cooker, options, m_session.last_cook_summary);
+        m_session.cooker_initialized = true;
+    }
     if (!m_present.window.Initialize(
             {DEFAULT_WINDOW_TITLE, m_session.window_size.x, m_session.window_size.y, false, options.fullscreen}))
         throw std::runtime_error("window creation failed");
@@ -519,10 +525,17 @@ void Client::Open() {
     m_services.post_config = ResolveEffectivePostConfig(post_cfg, gpu_caps);
     m_present.renderer.SetPostConfig(m_services.post_config);
     OpenOverlay();
-    // The module requests its first screen. An explicit document remains available for inspection.
-    if (m_present.overlay_host && options.ui_document.empty()) m_present.overlay_host->UnloadAllDocuments();
+    if (m_present.overlay_host) {
+        // Flush initial module data-model bindings before mounting pack screens so dynamic styles bind cleanly.
+        SyncOverlayCommands(0.0f);
+        if (options.ui_document.empty()) {
+            LoadPackOverlayScreens();
+        }
+    }
+    bridge.frame.ui_replaced_screens_mask = ActiveReplacedUiScreensMask();
     SyncViewportForFrame();
     OpenStreamAndMedia();
+    OpenClientReplay(*this, m_sim.options, m_sim.host, m_sim.bridge, m_core.rng);
 }
 
 void Client::PrintFrame() const {
@@ -547,6 +560,7 @@ void Client::PrintFrame() const {
 }
 
 void Client::Close() {
+    CloseClientReplay(*this, m_sim.options, m_sim.host, m_sim.bridge);
     CloseTelemetry();
     if (m_present.overlay_host) m_present.overlay_host->Shutdown();
     m_present.media.Shutdown();

@@ -1,0 +1,40 @@
+<rml>
+<head>
+    <title>Save Browser</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/components.rcss" />
+    <link type="text/rcss" href="../styles/theme_classic.rcss" />
+    <link type="text/rcss" href="../styles/theme_modern.rcss" />
+    <link type="text/template" href="../components/panel.rml" />
+    <link type="text/template" href="../components/toast_stack.rml" />
+</head>
+<body data-model="bof3_ui" data-class-theme-classic="theme.id == 'bof3.classic'" data-class-theme-modern="theme.id == 'bof3.modern'">
+    <div id="save-browser-panel" class="ui-panel">
+        <div class="ui-panel-header">{{save.heading}} - {{save.port_label}}</div>
+        <div class="ui-meta-row">
+            <span class="ui-muted">{{save.status}}</span>
+            <span class="ui-badge">Slot: {{save.selected_slot}}</span>
+        </div>
+        <div class="ui-actions-row">
+            <button id="save-port-1" class="ui-touch-target" nav-up="auto" nav-down="save-browser-slots" nav-left="save-back" nav-right="save-port-2">Port 1</button>
+            <button id="save-port-2" class="ui-touch-target" nav-up="auto" nav-down="save-browser-slots" nav-left="save-port-1" nav-right="save-load-selected">Port 2</button>
+            <button id="save-load-selected" class="ui-touch-target ui-cta-focal" nav-up="auto" nav-down="save-browser-slots" nav-left="save-port-2" nav-right="save-delete-selected">Load Slot</button>
+            <button id="save-delete-selected" class="ui-touch-target" nav-up="auto" nav-down="save-browser-slots" nav-left="save-load-selected" nav-right="save-back">Delete</button>
+            <button id="save-back" class="ui-touch-target" nav-up="auto" nav-down="save-browser-slots" nav-left="save-delete-selected" nav-right="save-port-1">Back</button>
+        </div>
+        <div id="save-browser-slots">
+            <button data-for="slot : save_slots" data-action="save-slot-select" data-attr-value="slot.index" class="ui-item-row ui-touch-target" nav-up="save-load-selected" nav-down="auto" nav-left="auto" nav-right="auto">
+                <span>Slot {{slot.index}}: {{slot.label}}</span>
+                <span class="ui-muted">{{slot.area_name}}</span>
+                <span class="ui-muted">{{slot.play_time}}</span>
+            </button>
+        </div>
+    </div>
+    <div id="save-browser-toasts" class="ui-toast-stack" data-if="notifications.size > 0">
+        <div data-for="toast : notifications" class="ui-toast">
+            <div class="ui-badge">{{toast.severity}}</div>
+            <div>{{toast.title}}</div>
+        </div>
+    </div>
+</body>
+</rml>

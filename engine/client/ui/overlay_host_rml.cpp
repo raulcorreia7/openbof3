@@ -135,9 +135,12 @@ struct Binding {
     core::StringMap<std::unique_ptr<Binding>> fields{};
     std::vector<Binding> rows{};
 
-    Binding& Field(core::StrView name) {
+    Binding& Field(core::StrView name, bool* created = nullptr) {
         auto it = fields.find(name);
-        if (it == fields.end()) it = fields.emplace(core::Str{name}, std::make_unique<Binding>()).first;
+        if (it == fields.end()) {
+            it = fields.emplace(core::Str{name}, std::make_unique<Binding>()).first;
+            if (created != nullptr) *created = true;
+        }
         return *it->second;
     }
 
@@ -149,7 +152,8 @@ struct Binding {
                 core::usize count = 0;
                 const auto end = text.data() + text.size();
                 const auto parsed = std::from_chars(text.data(), end, count);
-                if (parsed.ec != std::errc{} || parsed.ptr != end || count >= node->rows.size()) return false;
+                if (parsed.ec != std::errc{} || parsed.ptr != end) return false;
+                if (count >= node->rows.size()) return grew;
                 node->rows.resize(count);
                 return true;
             }
@@ -157,7 +161,7 @@ struct Binding {
                 path.remove_prefix(1);
                 const auto field = path.substr(0, path.find_first_of(".["));
                 if (field.empty()) return false;
-                node = &node->Field(field);
+                node = &node->Field(field, &grew);
                 path.remove_prefix(field.size());
                 continue;
             }

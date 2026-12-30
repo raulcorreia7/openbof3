@@ -199,6 +199,9 @@ public:
     [[nodiscard]] const FieldMap* CurrentArea() const noexcept { return m_current_area; }
     [[nodiscard]] u32 CurrentAreaIndex() const noexcept { return m_current_area_index; }
     [[nodiscard]] audio::SPUSynth* SpuSynth() noexcept;
+    [[nodiscard]] StrView ActiveLocale() const noexcept { return m_active_locale; }
+    void SetActiveLocale(StrView locale) { m_active_locale = locale.empty() ? Str{"en"} : Str{locale}; }
+    [[nodiscard]] Span<const Str> LoadedModNames() const noexcept { return m_loaded_mod_names; }
     [[nodiscard]] const Str& HeroName() const noexcept { return m_hero_name; }
     [[nodiscard]] const Str& StatusBanner() const noexcept { return m_status_banner; }
     [[nodiscard]] u64 TickCount() const noexcept { return m_tick_count; }
@@ -221,6 +224,8 @@ public:
     void FlushModSaves() noexcept;
     [[nodiscard]] save::SlotStorage& SaveSlots() noexcept { return m_save_slots; }
     [[nodiscard]] const save::SlotStorage& SaveSlots() const noexcept { return m_save_slots; }
+    [[nodiscard]] save::PersistentMinigameState& MinigameState() noexcept { return m_minigame_state; }
+    [[nodiscard]] const save::PersistentMinigameState& MinigameState() const noexcept { return m_minigame_state; }
     bool SaveToSlot(u32 slot_1_based, save::MemoryCardPort port = save::MemoryCardPort::Port1);
     bool LoadFromSlot(u32 slot_1_based, save::MemoryCardPort port = save::MemoryCardPort::Port1);
     void RunScenarioInit(u32 scenario_id);
@@ -287,6 +292,11 @@ private:
     void RegisterAllOverlays();
     void EnsureDefaultParty();
     void SyncReplacementUi(u32 mask);
+    void SeedInitialUiBindings(const sdk::HostServiceTable* services);
+    void HandleUiAction(const sdk::UiActionEvent& action, u32& pressed);
+    void RegisterLuauHostExtensions(sim::LuauHost& luau);
+    void BootstrapLuauModsFromVfs(const sdk::HostServiceTable* services);
+    void EnforceRuntimeRuleLimits();
     void StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y, f32 look_x, f32 look_y,
                         f64 fixed_dt);
     void StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y, f32 look_x,
@@ -361,6 +371,10 @@ private:
     Str m_hero_name{"Ryu"};
     Str m_status_banner{};
     Str m_ui_theme_id{"bof3.classic"};
+    Str m_active_locale{"en"};
+    Str m_last_pushed_toast{};
+    std::vector<Str> m_loaded_mod_names{};
+    bool m_ui_settings_overlay_open = false;
     u64 m_tick_count = 0u;
     u64 m_save_count = 0u;
     u64 m_reload_count = 0u;
@@ -378,12 +392,14 @@ private:
     u64 m_video_stream = 0u;
     u64 m_active_music_track = 0u;
     bool m_rules_registered = false;
+    bool m_startup_luau_bootstrapped = false;
     bool m_spu_attached = false;
     bool m_spu_bank_loaded = false;
     bool m_ending_credits_active = false;
     u32 m_ending_credits_ticks = 0u;
 
     save::SlotStorage m_save_slots{};
+    save::PersistentMinigameState m_minigame_state{};
     std::array<std::vector<byte>, save::kPs1MemCardPortCount> m_memcards{};
     story::ScenarioState m_scenario_state{};
     battle::FormationId m_battle_formation = battle::FormationId::Normal;

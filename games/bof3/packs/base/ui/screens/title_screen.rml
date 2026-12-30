@@ -18,7 +18,7 @@
             <button id="title-theme-toggle" class="ui-touch-target" nav-up="title-saves" nav-down="title-new-game" nav-left="title-settings" nav-right="title-new-game">Theme: {{theme.label}}</button>
         </div>
         <div id="title-saves" class="ui-roster-grid">
-            <button data-for="slot : save_slots" class="ui-item-row ui-touch-target" nav-up="title-continue" nav-down="title-theme-toggle" nav-left="auto" nav-right="auto">
+            <button data-for="slot : save_slots" data-action="title-load-slot" data-attr-value="slot.index" class="ui-item-row ui-touch-target" nav-up="title-continue" nav-down="title-theme-toggle" nav-left="auto" nav-right="auto">
                 <span>Slot {{slot.index}}: {{slot.label}}</span>
                 <span class="ui-muted">{{slot.area_name}}</span>
                 <span class="ui-badge ui-save-diff-badge" data-if="slot.mod_diff_count > 0">Mod diff: {{slot.mod_diff_count}}</span>
