@@ -19,6 +19,8 @@ constexpr f32 kTwoPi = 6.28318530718f;
 constexpr f32 kColonTopShiftRatio = 0.25f;
 constexpr f32 kMaxBrightInk = 1.25f;
 constexpr u32 kBlankGlyphCell = kFontAtlasRows * kFontAtlasColumns;
+constexpr u32 kLowerGCell = 55u;
+constexpr f32 kLowerGDescenderShiftTexels = 1.5f;
 constexpr f32 kDarkInkLumaThreshold = 0.35f;
 constexpr f32 kDarkInkChannel = 0.75f;
 constexpr f32 kBrightInkGain = 1.18f;
@@ -114,11 +116,12 @@ u32 RetailUiPresenter::DrawText(UiDrawBatch& out, const ViewportCanvas& canvas, 
             const u32 col_x = (*cell % kFontAtlasColumns) * kFontCellWidthPx + gm.left_bearing;
             const u32 row_y = (*cell / kFontAtlasColumns) * kFontCellHeightPx + (dark ? kFontDarkRowOffsetPx : 0u);
             const f32 gw = static_cast<f32>(gm.width) * scale;
+            const f32 gy = ly + (*cell == kLowerGCell ? kLowerGDescenderShiftTexels * scale : 0.0f);
             const Vec2 uv0{static_cast<f32>(col_x) * inv_w, static_cast<f32>(row_y) * inv_h};
             const Vec2 uv1{static_cast<f32>(col_x + gm.width) * inv_w,
                            static_cast<f32>(row_y + kFontCellHeightPx) * inv_h};
             out.PushSprite(MakeScreenSprite(
-                latin_tex, ToPixelSnappedNorm(canvas, {pen_x, ly, gw, height_px}, viewport_w, viewport_h), ink, layer,
+                latin_tex, ToPixelSnappedNorm(canvas, {pen_x, gy, gw, height_px}, viewport_w, viewport_h), ink, layer,
                 uv0, uv1, false));
             ++emitted;
             pen_x += static_cast<f32>(gm.advance) * scale;

@@ -26,6 +26,11 @@ void SyncFieldStoryState(SceneHost& host, FieldStory& story, const FieldScene& f
 [[nodiscard]] bool DrainAreaActions(SceneHost& host, FieldScene& field, const FieldMap& area,
                                     story::AreaScriptContext& actx, story::PsxPrimEmitter* emitter);
 
+[[nodiscard]] bool& ActorInteractDialogueAllowed() noexcept {
+    static thread_local bool allowed = false;
+    return allowed;
+}
+
 [[nodiscard]] f32 ResolveMoveAxis(u32 held, u32 neg_mask, u32 pos_mask, f32 analog) noexcept {
     constexpr f32 kAxisThreshold = 0.25f;
     f32 digital = 0.0f;
@@ -185,17 +190,23 @@ void SyncRosterOnLeaderSwitch(SceneHost& host) noexcept {
 }
 
 void SyncDynamicBlockersFromField(FieldScene& field, const FieldMap& area, const FieldStory& story) {
+    constexpr f32 kLeaderOverlapMargin = 0.45f;
     static thread_local std::vector<field::DynamicBlocker> blockers{};
     blockers.clear();
     if (blockers.capacity() < field.npc_states.size()) blockers.reserve(field.npc_states.size());
+    const Vec3 leader_pos = field.controller.Leader().position;
     for (const auto& st : field.npc_states) {
         const Placement* p = ResolvePlacement(area, st);
         const bool is_static_blocker = p != nullptr && p->blocks_walk;
         const bool is_solid_actor =
             p != nullptr && p->kind == PlacementKind::Actor && (p->image.width > 0u || p->model_index.has_value());
         if (!is_static_blocker && !is_solid_actor) continue;
-        const bool active = !st.script_state.hidden && p->Active(story, area);
         const f32 radius = std::max(kDefaultDynamicBlockerRadius, std::max(p->half_extent.x, p->half_extent.y));
+        const f32 dx = st.position.x - leader_pos.x;
+        const f32 dz = st.position.y - leader_pos.z;
+        const f32 clear_r = radius + kLeaderOverlapMargin;
+        const bool overlaps_leader = (dx * dx + dz * dz) <= (clear_r * clear_r);
+        const bool active = !st.script_state.hidden && !overlaps_leader && p->Active(story, area);
         blockers.push_back(field::DynamicBlocker{
             .position = st.position,
             .radius = radius,
@@ -280,13 +291,10 @@ void SyncDynamicBlockersFromField(FieldScene& field, const FieldMap& area, const
         if (rec.route_id > 0u) area_ctx.puzzle.mode = rec.route_id;
         return false;
     case script::SetupRecordKind::EntityCallback:
-        if (rec.sets_message_id && rec.message_id < area.messages.size() && !field.dialogue_box.Active()) {
-            OpenAreaMessageByIndex(host, field, area, rec.message_id, 1u);
-        } else if (rec.sets_callback) {
-            area_ctx.actions.clear();
-            (void)host.DispatchAreaScript(rec.callback_index);
-            return DrainAreaActions(host, field, area, area_ctx, emitter);
-        }
+        // EntityCallback (0xD0) setup records are NPC talk-dispatch entries executed only on explicit
+        // player interaction (TryFieldInteract), never auto-fired on area entry.
+        (void)area_ctx;
+        (void)emitter;
         return false;
     case script::SetupRecordKind::Unknown:
         return false;
@@ -595,12 +603,13 @@ void SceneHost::StepFieldActorScripts(FieldScene& field, const FieldMap& area) {
     actor_host.party_slot_moving = std::ranges::any_of(field.party_move_mode, [](u8 mode) { return mode != 0u; });
     actor_host.prim_emitter = &m_render_subhost->scratch.emitter;
 
+    const bool allow_interactive_events = ActorInteractDialogueAllowed() || m_scenario_state.script_active;
     for (const u32 npc_idx : field.script_npc_indices) {
         if (npc_idx >= field.npc_states.size()) continue;
         auto& st = field.npc_states[npc_idx];
         if (st.script_state.ended) continue;
         const Placement* p = ResolvePlacement(area, st);
-        if (p == nullptr || p->script_program.empty()) continue;
+        if (p == nullptr || p->script_program.empty() || !p->Active(m_story, area)) continue;
         actor_host.events.clear();
         auto& actor = st.script_state;
         actor.position.x = st.position.x;
@@ -630,7 +639,7 @@ void SceneHost::StepFieldActorScripts(FieldScene& field, const FieldMap& area) {
                 break;
             }
             case Event::RunTalkScript: {
-                if (field.dialogue_box.Active()) break;
+                if (!allow_interactive_events || field.dialogue_box.Active()) break;
                 if ((ev.param_a & kTalkCategory2Bit) != 0u) {
                     const usize slot = static_cast<usize>(ev.param_a & kTalkRefMask);
                     if (slot < area.setup_lists.size() && !area.setup_lists[slot].empty()) {
@@ -706,6 +715,7 @@ void SceneHost::StepFieldActorScripts(FieldScene& field, const FieldMap& area) {
                                                                    static_cast<u16>(ev.param_b & 0xFFFFu));
                 break;
             case Event::WarpArea: {
+                if (!allow_interactive_events) break;
                 const auto dst = static_cast<u16>(ev.param_a);
                 const bool to_world = world::IsWorldMapArea(dst);
                 const Str slug = to_world ? Str{"world"} : std::format("area{:03d}", dst);
@@ -724,9 +734,11 @@ void SceneHost::StepFieldActorScripts(FieldScene& field, const FieldMap& area) {
                 }
                 break;
             case Event::OpenSaveBrowser:
+                if (!allow_interactive_events) break;
                 TriggerSaveBrowserOrFallback(*this, field, ev.param_a, ev.param_b);
                 return;
             case Event::StartBattle:
+                if (!allow_interactive_events) break;
                 (void)ExecuteSingleScenarioAction({.kind = Action::StartBattle, .param_a = ev.param_a}, &field);
                 return;
             case Event::GrantGene:

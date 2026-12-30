@@ -128,7 +128,16 @@ void FlushEmitterAndSubmitMeshes(const sdk::HostServiceTable* services, story::P
     if (emitter.PrimitiveCount() == 0u) return;
     emitter.FlushToMeshDraws(scratch.emitter_verts, scratch.emitter_indices, scratch.emitter_draws);
     if (scratch.emitter_draws.empty()) return;
-    scratch.meshes.insert(scratch.meshes.end(), scratch.emitter_draws.begin(), scratch.emitter_draws.end());
+    // Live battles draw real disc boss sprites via AppendBattleEnemies; skip unanchored Z=0
+    // placeholder boss-part quads (0xB500..0xB9FF) so they never occlude actors or cast shadows.
+    constexpr u64 kBossPlaceholderTexLo = 0xB500u;
+    constexpr u64 kBossPlaceholderTexHi = 0xBA00u;
+    const usize prev_mesh_count = scratch.meshes.size();
+    for (const auto& draw : scratch.emitter_draws) {
+        if (draw.texture_id >= kBossPlaceholderTexLo && draw.texture_id < kBossPlaceholderTexHi) continue;
+        scratch.meshes.push_back(draw);
+    }
+    if (scratch.meshes.size() == prev_mesh_count) return;
     if (sdk::SupportsRender(services) && services->render->draw_meshes != nullptr) {
         (void)services->render->draw_meshes(services->host, scratch.meshes.data(), scratch.meshes.size());
     }

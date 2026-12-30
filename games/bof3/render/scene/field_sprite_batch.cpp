@@ -11,6 +11,7 @@
 namespace bof3::scene {
 
 [[nodiscard]] bool IsChestOpened(const bof3::core::FlagBank& flags, u16 area_id, u32 placement_id) noexcept;
+[[nodiscard]] f32 SampleVisualTerrainHeight(const FieldMap& area, const RenderScratch& scratch, Vec2 pos) noexcept;
 
 namespace {
 
@@ -182,9 +183,8 @@ void BuildPartySprites(const sdk::HostServiceTable* services, const GameContent*
             pos = Vec3{prev.x + (curr.x - prev.x) * clamped_alpha, prev.y + (curr.y - prev.y) * clamped_alpha,
                        prev.z + (curr.z - prev.z) * clamped_alpha};
         }
-        const f32 ground_y = area.corner_heights.empty()
-                                 ? pos.y
-                                 : SampleTerrainHeight(area.width, area.height, area.corner_heights, {pos.x, pos.z});
+        const f32 ground_y =
+            area.corner_heights.empty() ? pos.y : SampleVisualTerrainHeight(area, scratch, {pos.x, pos.z});
         const f32 finite_ground_y = std::isfinite(ground_y) ? ground_y : 0.0f;
         const f32 y = std::isfinite(pos.y) ? std::max(pos.y, finite_ground_y) : finite_ground_y;
         const bool flip_x = (rel_oct >= kRightOctantMin && rel_oct <= kRightOctantMax);
@@ -204,7 +204,9 @@ void BuildPartySprites(const sdk::HostServiceTable* services, const GameContent*
                                                   false,
                                                   false});
         const u64 base_tex_id = tex_id != 0u ? tex_id : (kSpriteTexBaseId + slot);
-        const u64 draw_id = (u64{i + 1u} << kFieldPartyDrawIdShift) | (base_tex_id & kDrawIdLow48Mask);
+        const u64 draw_id = (base_tex_id >> kFieldPartyDrawIdShift) != 0u
+                                ? base_tex_id
+                                : ((u64{i + 1u} << kFieldPartyDrawIdShift) | (base_tex_id & kDrawIdLow48Mask));
         scratch.draw_meta.push_back(MakeActorDrawMeta(draw_id, finite_ground_y));
     }
 }
@@ -224,12 +226,10 @@ void BuildPartySprites(const sdk::HostServiceTable* services, const GameContent*
     return nullptr;
 }
 
-void ResolvePlacementPose(const Placement& p, usize placement_index, const FieldScene* field_scene, f32 alpha,
-                          Vec2& out_pos, bool& out_flip) noexcept {
+void ResolvePlacementPose(const Placement& p, const NpcRuntimeState* st, f32 alpha, Vec2& out_pos,
+                          bool& out_flip) noexcept {
     out_pos = p.position;
     out_flip = p.facing_left;
-    if (field_scene == nullptr) return;
-    const NpcRuntimeState* st = FindNpcStateForPlacement(*field_scene, p, placement_index);
     if (st == nullptr) return;
     const f32 clamped_alpha = std::clamp(alpha, 0.0f, 1.0f);
     out_pos = Vec2{st->prev_position.x + (st->position.x - st->prev_position.x) * clamped_alpha,
@@ -260,13 +260,12 @@ void BuildPlacementSprites(const sdk::HostServiceTable* services, const FieldMap
     for (usize idx = 0u; idx < area.placements.size(); ++idx) {
         const auto& p = area.placements[idx];
         if (p.model_index.has_value() || !p.Active(story, area)) continue;
-        if (field_scene != nullptr && idx < field_scene->npc_states.size() &&
-            field_scene->npc_states[idx].script_state.hidden) {
-            continue;
-        }
+        const NpcRuntimeState* npc_state =
+            field_scene != nullptr ? FindNpcStateForPlacement(*field_scene, p, idx) : nullptr;
+        if (npc_state != nullptr && npc_state->script_state.hidden) continue;
         Vec2 ppos{};
         bool pflip = true;
-        ResolvePlacementPose(p, idx, field_scene, alpha, ppos, pflip);
+        ResolvePlacementPose(p, npc_state, alpha, ppos, pflip);
 
         const sim::RenderImage* active_img = &p.image;
         const u32 packed_sprite = (area_index << kAreaModelTexShift) | (p.id & kPlacementIdLowMask);
@@ -285,7 +284,7 @@ void BuildPlacementSprites(const sdk::HostServiceTable* services, const FieldMap
             }
         }
         if (!ValidImage(*active_img)) continue;
-        const f32 ground_y = SampleTerrainHeight(area.width, area.height, area.corner_heights, ppos);
+        const f32 ground_y = SampleVisualTerrainHeight(area, scratch, ppos);
         const f32 finite_ground_y = std::isfinite(ground_y) ? ground_y : 0.0f;
         scratch.sprites.push_back(sdk::SpriteDraw{{ppos.x, finite_ground_y, ppos.y},
                                                   ComputeSpriteWorldSize(active_img, 1.0f, kPlacementSpriteHeight),

@@ -14,6 +14,8 @@ constexpr usize kArrowCount = 4u;
 constexpr u32 kArrowGlyphStart = 75u;
 constexpr u32 kUpperGlyphStart = 17u;
 constexpr u32 kLowerGlyphStart = 49u;
+constexpr u32 kLowerGCell = kLowerGlyphStart + 6u;
+constexpr f32 kLowerGDescenderShiftTexels = 1.5f;
 constexpr u32 kQuestionGlyph = 44u;
 constexpr u32 kExclamationGlyph = 45u;
 constexpr u32 kPlusGlyph = 91u;
@@ -137,7 +139,8 @@ BitmapFontMetrics BuildFontMetrics(const sim::RenderImage& latin_atlas) noexcept
 
         if (any_opaque) {
             const u8 w = static_cast<u8>(std::max<u32>(kMinGlyphWidthPx, max_col - min_col + 1u));
-            const u8 adv = static_cast<u8>(std::min<u32>(kFontCellWidthPx, u32{w} + metrics.tracking_px));
+            const u8 adv =
+                static_cast<u8>(std::min<u32>(kFontCellWidthPx + metrics.tracking_px, u32{w} + metrics.tracking_px));
             metrics.glyphs[cell] = GlyphMetric{
                 .left_bearing = static_cast<u8>(min_col),
                 .width = w,
@@ -277,8 +280,9 @@ u32 DrawProportionalText(sim::RenderFrameOutput& frame, Span<const sim::RenderIm
             const u32 col_x = (g.cell % kFontAtlasColumns) * kFontCellWidthPx + gm.left_bearing;
             const u32 row_y = (g.cell / kFontAtlasColumns) * kFontCellHeightPx + (dark ? kFontDarkRowOffsetPx : 0u);
             const f32 gw_px = std::max(1.0f, std::round(static_cast<f32>(gm.width) * scale));
-            const Vec2 p0{pen_x / vp.x, pen_y / vp.y};
-            const Vec2 p1{(pen_x + gw_px) / vp.x, (pen_y + height_px) / vp.y};
+            const f32 gy_px = pen_y + (g.cell == kLowerGCell ? std::round(kLowerGDescenderShiftTexels * scale) : 0.0f);
+            const Vec2 p0{pen_x / vp.x, gy_px / vp.y};
+            const Vec2 p1{(pen_x + gw_px) / vp.x, (gy_px + height_px) / vp.y};
             const Vec2 uv0{static_cast<f32>(col_x), static_cast<f32>(row_y)};
             const Vec2 uv1{static_cast<f32>(col_x + gm.width), static_cast<f32>(row_y + kFontCellHeightPx)};
             EmitGlyphQuad(frame, font_tex, p0, p1, uv0, uv1, ink, layer);

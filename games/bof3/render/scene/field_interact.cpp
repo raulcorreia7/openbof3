@@ -21,6 +21,7 @@ namespace bof3::scene {
 [[nodiscard]] bool GrantUnifiedDragonGene(SceneHost& host, FieldScene& field, u32 gene_index, Opt<u32> placement_id,
                                           bool show_dialogue);
 void TriggerSaveBrowserOrFallback(SceneHost& host, FieldScene& field, u32 preferred_slot, u32 port_index);
+[[nodiscard]] bool& ActorInteractDialogueAllowed() noexcept;
 
 namespace {
 
@@ -815,7 +816,11 @@ bool SceneHost::TryFieldInteract(FieldScene& field, const FieldMap& area) {
                 break;
             }
         }
+        bool& allow_talk = ActorInteractDialogueAllowed();
+        const bool prev_allow = allow_talk;
+        allow_talk = true;
         StepFieldActorScripts(field, area);
+        allow_talk = prev_allow;
         if (m_fade.active || field.dialogue_box.Active() || !best->message_index.has_value()) return true;
     }
     if (!best->message_index.has_value() || *best->message_index >= area.messages.size() ||

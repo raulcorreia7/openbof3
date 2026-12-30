@@ -9,6 +9,9 @@
 #include <numeric>
 
 namespace bof3::scene {
+
+[[nodiscard]] f32 SampleVisualTerrainHeight(const FieldMap& area, const RenderScratch& scratch, Vec2 pos) noexcept;
+
 namespace {
 
 constexpr u64 kFnvOffsetBasis = 14695981039346656037ULL;
@@ -19,10 +22,16 @@ constexpr u8 kTileBlendSemiMask = 1u;
 constexpr u8 kTileBlendAbrShift = 1u;
 constexpr u8 kTileBlendAbrMask = 3u;
 constexpr u8 kFacingMask = 7u;
+constexpr u8 kWaterCellCodeMask = 0xF0u;
+constexpr u8 kWaterCellCodeValue = 0x40u;
+constexpr u32 kWaterTerrainLayer = 0u;
 constexpr u32 kOpaqueTerrainLayer = 1u;
 constexpr u32 kOpaqueModelLayer = 2u;
 constexpr u32 kSemiLayer = 3u;
 constexpr u64 kModelTexBaseId = 0x200000ULL;
+constexpr u64 kRetainedTerrainDrawIdTag = 1ULL << 62u;
+constexpr u64 kDynamicTerrainDrawIdTag = 1ULL << 61u;
+constexpr u64 kDrawIdPayloadMask = (1ULL << 60u) - 1ULL;
 constexpr usize kCornerBL = 2u;
 constexpr usize kCornerBR = 3u;
 constexpr f32 kFacingOctantRad = math::kPi * 0.25f;
@@ -135,9 +144,19 @@ void AppendQuad(std::vector<sdk::MeshVertex>& verts, std::vector<u32>& indices,
     indices.push_back(base + kQuadIndexLast);
 }
 
+[[nodiscard]] bool IsWaterCell(const FieldMap& area, usize idx) noexcept {
+    return idx < area.cell_codes.size() && (area.cell_codes[idx] & kWaterCellCodeMask) == kWaterCellCodeValue;
+}
+
+[[nodiscard]] u8 RenderClassForLayer(u32 layer) noexcept {
+    if (layer == kWaterTerrainLayer) return static_cast<u8>(ENGINE_RENDER_CLASS_WATER);
+    if (layer == kOpaqueModelLayer) return static_cast<u8>(ENGINE_RENDER_CLASS_RAISED_PROP);
+    return static_cast<u8>(ENGINE_RENDER_CLASS_TERRAIN);
+}
+
 void EmitTerrainQuad(const FieldMap& area, RenderScratch& scratch, u64 atlas_tex_id, u32 cols, u32 rows,
                      u32 total_slots, const std::array<Vec3, kQuadCornerCount>& verts, u32 raw_slot, bool default_semi,
-                     u8 default_abr) {
+                     u8 default_abr, bool is_water = false) {
     if (raw_slot >= total_slots) return;
     const u32 slot = scratch.slot_remap[raw_slot];
     if (slot >= total_slots) return;
@@ -160,8 +179,8 @@ void EmitTerrainQuad(const FieldMap& area, RenderScratch& scratch, u64 atlas_tex
         semi = (tb & kTileBlendSemiMask) != 0u;
         abr = static_cast<u8>((tb >> kTileBlendAbrShift) & kTileBlendAbrMask);
     }
-    auto& batch =
-        scratch.AcquireBatch(atlas_tex_id, semi ? kSemiLayer : kOpaqueTerrainLayer, BlendFromAbr(semi, abr), !semi);
+    const u32 target_layer = is_water ? kWaterTerrainLayer : (semi ? kSemiLayer : kOpaqueTerrainLayer);
+    auto& batch = scratch.AcquireBatch(atlas_tex_id, target_layer, BlendFromAbr(semi, abr), !semi);
     AppendQuad(batch.vertices, batch.indices, verts, uvs, {0.0f, 1.0f, 0.0f}, kWhiteColor);
     ++scratch.last_geometry_count;
 }
@@ -178,7 +197,8 @@ void EmitTerrainCell(const FieldMap& area, RenderScratch& scratch, u64 atlas_id,
     const auto& h = heights[idx];
     const std::array<Vec3, kQuadCornerCount> verts{Vec3{fx, h[0], fz}, Vec3{fx + 1.0f, h[1], fz},
                                                    Vec3{fx, h[2], fz + 1.0f}, Vec3{fx + 1.0f, h[3], fz + 1.0f}};
-    EmitTerrainQuad(area, scratch, atlas_id, cols, rows, total_slots, verts, raw_slot, false, 0u);
+    EmitTerrainQuad(area, scratch, atlas_id, cols, rows, total_slots, verts, raw_slot, false, 0u,
+                    IsWaterCell(area, idx));
 }
 
 void ApplyTileAnimations(const FieldMap& area, const FieldStory& story, u32 anim_tick,
@@ -248,7 +268,7 @@ void BuildFieldTerrain(const FieldMap& area, const FieldStory& story, u32 anim_t
 
 void EmitPlacementModel(const FieldMap& area, const Placement& p, RenderScratch& scratch) {
     const auto& model = area.models[*p.model_index];
-    const f32 y = SampleTerrainHeight(area.width, area.height, area.corner_heights, p.position);
+    const f32 y = SampleVisualTerrainHeight(area, scratch, p.position);
     const Vec3 origin{p.position.x, y, p.position.y};
     for (const auto& q : model.quads) {
         if (q.texture >= area.model_textures.size()) continue;
@@ -512,6 +532,32 @@ bool TryDrawRetainedField(const sdk::HostServiceTable* services, const FieldMap&
 
 } // namespace
 
+// Resolves visual ground support height matching the exact TL-BR diagonal triangles rendered by EmitTerrainCell
+// (using active story-patched corner heights when present; gameplay collision continues using SampleTerrainHeight).
+f32 SampleVisualTerrainHeight(const FieldMap& area, const RenderScratch& scratch, Vec2 pos) noexcept {
+    if (area.width == 0u || area.height == 0u || !std::isfinite(pos.x) || !std::isfinite(pos.y)) return 0.0f;
+    const auto& heights = (scratch.retained.area_ptr == &area && !scratch.retained.patched_heights.empty())
+                              ? scratch.retained.patched_heights
+                              : (!scratch.patched_heights.empty() ? scratch.patched_heights : area.corner_heights);
+    const usize expected = usize{area.width} * usize{area.height};
+    if (heights.size() < expected) return 0.0f;
+
+    const f32 max_x = static_cast<f32>(area.width) - 1e-4f;
+    const f32 max_z = static_cast<f32>(area.height) - 1e-4f;
+    const f32 cx = std::clamp(pos.x, 0.0f, std::max(0.0f, max_x));
+    const f32 cz = std::clamp(pos.y, 0.0f, std::max(0.0f, max_z));
+    const u32 col = std::min<u32>(area.width - 1u, static_cast<u32>(std::floor(cx)));
+    const u32 row = std::min<u32>(area.height - 1u, static_cast<u32>(std::floor(cz)));
+    const f32 u = std::clamp(cx - static_cast<f32>(col), 0.0f, 1.0f);
+    const f32 v = std::clamp(cz - static_cast<f32>(row), 0.0f, 1.0f);
+    const auto& h = heights[usize{row} * area.width + col];
+    // AppendQuad splits each quad along TL(0) - BR(3): upper-right (0,1,3) for u >= v, lower-left (0,3,2) for u < v.
+    if (u >= v) {
+        return h[0] + (h[1] - h[0]) * u + (h[3] - h[1]) * v;
+    }
+    return h[0] + (h[3] - h[2]) * u + (h[2] - h[0]) * v;
+}
+
 void SceneHost::RenderFieldAreaGeometry(const sdk::HostServiceTable* services, const FieldMap& area, u32 area_index,
                                         const field::FieldCamera& camera, const FieldScene* field_scene,
                                         bool hide_field_actors, f64 alpha) const {
@@ -540,8 +586,9 @@ void SceneHost::RenderFieldAreaGeometry(const sdk::HostServiceTable* services, c
                       anim_tick, interp_alpha, scratch);
 
     const bool has_retained_meshes = used_retained && !scratch.retained.mesh_handles.empty();
-    if (!has_retained_meshes && scratch.active_batch_count == 0u && scratch.meshes.empty() && area.width > 0u &&
-        area.height > 0u) {
+    const bool used_fallback_presenter = !has_retained_meshes && scratch.active_batch_count == 0u &&
+                                         scratch.meshes.empty() && area.width > 0u && area.height > 0u;
+    if (used_fallback_presenter) {
         const f32 aspect = static_cast<f32>(m_viewport_w) / static_cast<f32>(std::max(1u, m_viewport_h));
         const auto stats = m_render_subhost->area_presenter.Present(
             area, camera, scratch.emitter,
@@ -565,8 +612,8 @@ void SceneHost::RenderFieldAreaGeometry(const sdk::HostServiceTable* services, c
         for (const auto& rdraw : scratch.retained.draws) {
             sdk::DrawMeta meta{};
             meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
-            meta.draw_id = rdraw.mesh_handle;
-            meta.render_class = static_cast<u8>(ENGINE_RENDER_CLASS_TERRAIN);
+            meta.draw_id = kRetainedTerrainDrawIdTag | (rdraw.mesh_handle & kDrawIdPayloadMask);
+            meta.render_class = RenderClassForLayer(rdraw.layer);
             meta.flags = static_cast<u8>(ENGINE_DRAW_META_FLAG_NONE);
             meta.support_y = 0.0f;
             scratch.draw_meta.push_back(meta);
@@ -575,8 +622,10 @@ void SceneHost::RenderFieldAreaGeometry(const sdk::HostServiceTable* services, c
     for (usize i = 0u; i < scratch.meshes.size(); ++i) {
         sdk::DrawMeta meta{};
         meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
-        meta.draw_id = scratch.meshes[i].texture_id ^ (u64{area_index} << kModelActiveBitShift) ^ u64 { i + 1u };
-        meta.render_class = static_cast<u8>(ENGINE_RENDER_CLASS_TERRAIN);
+        const u64 raw_id = scratch.meshes[i].texture_id ^ (u64{area_index} << kModelActiveBitShift) ^ u64 { i + 1u };
+        meta.draw_id = kDynamicTerrainDrawIdTag | (raw_id & kDrawIdPayloadMask);
+        meta.render_class = used_fallback_presenter ? static_cast<u8>(ENGINE_RENDER_CLASS_TERRAIN)
+                                                    : RenderClassForLayer(scratch.meshes[i].layer);
         meta.flags = static_cast<u8>(ENGINE_DRAW_META_FLAG_NONE);
         meta.support_y = 0.0f;
         scratch.draw_meta.push_back(meta);

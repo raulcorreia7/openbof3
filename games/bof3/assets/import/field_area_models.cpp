@@ -1,3 +1,5 @@
+#include <bof3/assets/formats/area.hpp>
+
 #include "catalog.hpp"
 #include "field_actors_internal.hpp"
 #include "pixel_decode.hpp"
@@ -39,6 +41,132 @@ constexpr u32 kBitsPerPixel4Bpp = 4u;
 constexpr usize kRgbaBytesPerPixel = 4u;
 constexpr f32 kUvTexelCenterOffset = 0.5f;
 constexpr usize kQuadCornerCount = 4u;
+constexpr u32 kSpriteCellEntryCount = 9u;
+constexpr usize kSpriteCellCornerStride = 6u;
+constexpr u32 kSpriteCellClutShift = 4u;
+constexpr u32 kSpriteCellPlacementIdBase = 0x10000u;
+constexpr u8 kSpriteCellIdentityFacing = 5u;
+
+// Lookup tables matching retail Area_DrawCellSpritePairs (g_SpriteCell*).
+constexpr std::array<u8, kSpriteCellEntryCount> kSpriteCellPartCounts{{
+    3u,
+    2u,
+    3u,
+    3u,
+    3u,
+    3u,
+    3u,
+    3u,
+    3u,
+}};
+
+constexpr std::array<i16, kSpriteCellEntryCount * kSpriteCellCornerStride> kSpriteCellCornerX{{
+    -247, -66, 181, -181, 66, 247, -256, 0,   0,   256,  0,  0,   -123, -33, 90, -90, 33, 123,
+    -123, -33, 90,  -90,  33, 123, -247, -66, 181, -181, 66, 247, -123, -33, 90, -90, 33, 123,
+    -247, -66, 181, -181, 66, 247, -247, -66, 181, -181, 66, 247, -123, -33, 90, -90, 33, 123,
+}};
+
+constexpr std::array<i16, kSpriteCellEntryCount * kSpriteCellCornerStride> kSpriteCellCornerY{{
+    -66, -247, -181, 181, 247, 66, 0,   -256, 256,  0,   0,   0,  -33, -123, -90, 90, 123, 33,
+    -33, -123, -90,  90,  123, 33, -66, -247, -181, 181, 247, 66, -33, -123, -90, 90, 123, 33,
+    -66, -247, -181, 181, 247, 66, -66, -247, -181, 181, 247, 66, -33, -123, -90, 90, 123, 33,
+}};
+
+constexpr std::array<u16, kSpriteCellEntryCount> kSpriteCellHeights{{
+    0x0200u,
+    0x0200u,
+    0x0100u,
+    0x0080u,
+    0x0280u,
+    0x0100u,
+    0x0200u,
+    0x0200u,
+    0x0100u,
+}};
+
+constexpr std::array<u8, kSpriteCellEntryCount * 2u> kSpriteCellTopV{{
+    0x00u,
+    0x3Fu,
+    0x00u,
+    0x3Fu,
+    0x00u,
+    0x1Fu,
+    0x20u,
+    0x3Fu,
+    0x50u,
+    0x8Fu,
+    0x20u,
+    0x3Fu,
+    0x50u,
+    0x8Fu,
+    0x00u,
+    0x3Fu,
+    0x00u,
+    0x1Fu,
+}};
+
+constexpr std::array<u8, kSpriteCellEntryCount * 2u> kSpriteCellBottomV{{
+    0x1Fu,
+    0x20u,
+    0x1Fu,
+    0x20u,
+    0x0Fu,
+    0x10u,
+    0x2Fu,
+    0x30u,
+    0x6Fu,
+    0x70u,
+    0x2Fu,
+    0x30u,
+    0x6Fu,
+    0x70u,
+    0x1Fu,
+    0x20u,
+    0x0Fu,
+    0x10u,
+}};
+
+constexpr std::array<u8, kSpriteCellEntryCount> kSpriteCellLeftU{{
+    0x00u,
+    0x00u,
+    0x40u,
+    0x50u,
+    0x00u,
+    0x40u,
+    0x50u,
+    0x00u,
+    0x40u,
+}};
+
+constexpr std::array<u8, kSpriteCellEntryCount> kSpriteCellRightU{{
+    0x3Fu,
+    0x3Fu,
+    0x5Fu,
+    0x5Fu,
+    0x4Fu,
+    0x5Fu,
+    0x8Fu,
+    0x3Fu,
+    0x5Fu,
+}};
+
+constexpr std::array<u8, kSpriteCellEntryCount> kSpriteCellCluts{{
+    0x00u,
+    0x00u,
+    0x00u,
+    0x00u,
+    0xE0u,
+    0x00u,
+    0xB0u,
+    0x00u,
+    0x00u,
+}};
+
+[[nodiscard]] bool IsSpritePairOpcode(u8 opcode) noexcept {
+    const bool low_bank = (opcode >= 0x01u && opcode <= 0x0Eu && opcode != 0x04u);
+    const bool high_bank = (opcode >= 0x31u && opcode <= 0x3Eu && opcode != 0x34u);
+    return low_bank || high_bank;
+}
 
 struct RawQuad {
     u32 model_idx = 0u;
@@ -164,43 +292,139 @@ sim::RenderImage BakePanelTexture(const TexBounds& b, const bof3::assets::format
     return img;
 }
 
+void AppendSpriteCellModel(u32 sprite_idx, u32 model_idx, Span<const u16> stage_palette, bof3::AreaModel& model,
+                           std::vector<RawQuad>& raw_quads, TexMap& tex_map) {
+    const u32 clut = static_cast<u32>(kSpriteCellCluts[sprite_idx] >> kSpriteCellClutShift);
+    if ((usize{clut} + 1u) * kPanelClutColors > stage_palette.size()) return;
+
+    const u8 part_count = kSpriteCellPartCounts[sprite_idx];
+    const f32 height = static_cast<f32>(kSpriteCellHeights[sprite_idx]) / kPanelVertexScale;
+    const u8 left_u = kSpriteCellLeftU[sprite_idx];
+    const u8 right_u = kSpriteCellRightU[sprite_idx];
+    const u32 tex_key = clut << kPanelTexKeyClutShift;
+
+    auto& bounds = tex_map[tex_key];
+    if (bounds.max_u < bounds.min_u) {
+        bounds.clut = clut;
+        bounds.semi = false;
+        bounds.abr = 0u;
+    }
+
+    model.semi_transparent = false;
+    model.abr = 0u;
+    model.lit = false;
+    model.sort_bias = 0u;
+    model.quads.reserve(usize{part_count} * 2u);
+
+    const usize corner_row = usize{sprite_idx} * kSpriteCellCornerStride;
+    for (u32 part = 0u; part < part_count; ++part) {
+        for (u32 half = 0u; half < 2u; ++half) {
+            const usize corner_idx = corner_row + usize{part} * 2u + half;
+            const f32 ox = static_cast<f32>(kSpriteCellCornerX[corner_idx]) / kPanelVertexScale;
+            const f32 oz = static_cast<f32>(kSpriteCellCornerY[corner_idx]) / kPanelVertexScale;
+            const u8 top_v = kSpriteCellTopV[usize{sprite_idx} * 2u + half];
+            const u8 bot_v = kSpriteCellBottomV[usize{sprite_idx} * 2u + half];
+
+            bof3::AreaModelQuad quad{};
+            quad.vertices[0] = Vec3{ox, height, oz};
+            quad.vertices[1] = Vec3{ox, 0.0f, oz};
+            quad.vertices[2] = Vec3{0.0f, height, 0.0f};
+            quad.vertices[3] = Vec3{0.0f, 0.0f, 0.0f};
+            quad.normal = Vec3{0.0f, 1.0f, 0.0f};
+
+            RawQuad rq{model_idx, static_cast<u32>(model.quads.size()), tex_key, {}, {}};
+            rq.u = {left_u, right_u, left_u, right_u};
+            rq.v = {top_v, top_v, bot_v, bot_v};
+            for (usize k = 0u; k < kQuadCornerCount; ++k) {
+                bounds.min_u = std::min<u32>(bounds.min_u, rq.u[k]);
+                bounds.min_v = std::min<u32>(bounds.min_v, rq.v[k]);
+                bounds.max_u = std::max<u32>(bounds.max_u, rq.u[k]);
+                bounds.max_v = std::max<u32>(bounds.max_v, rq.v[k]);
+            }
+            model.quads.push_back(quad);
+            raw_quads.push_back(rq);
+        }
+    }
+}
+
+void DecodeSpriteCellModels(const bof3::assets::formats::EmiArchive& archive, Span<const u16> stage_palette,
+                            bof3::FieldMap& area, std::vector<RawQuad>& raw_quads, TexMap& tex_map) {
+    const ByteSpan map_bytes = FindEntry(archive, bof3::assets::formats::kUsaAddresses.map, 0u);
+    if (map_bytes.empty()) return;
+
+    const auto parsed = bof3::assets::formats::ParseArea(map_bytes);
+    const auto& map = parsed.Layout();
+    std::array<Opt<u32>, kSpriteCellEntryCount> sprite_model_indices{};
+    u32 placement_seq = 0u;
+
+    for (const auto& cell : map.cells) {
+        for (const auto& cmd : cell.commands) {
+            if (!IsSpritePairOpcode(cmd.opcode)) continue;
+            const u32 sprite_idx = (u32{cmd.opcode} & 0x0Fu) - 1u;
+            if (sprite_idx >= kSpriteCellEntryCount || kSpriteCellPartCounts[sprite_idx] == 0u) continue;
+
+            if (!sprite_model_indices[sprite_idx].has_value()) {
+                const u32 model_idx = static_cast<u32>(area.models.size());
+                bof3::AreaModel model{};
+                AppendSpriteCellModel(sprite_idx, model_idx, stage_palette, model, raw_quads, tex_map);
+                if (model.quads.empty()) continue;
+                area.models.push_back(std::move(model));
+                sprite_model_indices[sprite_idx] = model_idx;
+            }
+
+            bof3::Placement tree{};
+            tree.kind = bof3::PlacementKind::Decoration;
+            tree.id = kSpriteCellPlacementIdBase + placement_seq++;
+            tree.position = Vec2{std::max(0.0f, static_cast<f32>(cell.x) - 0.5f), static_cast<f32>(cell.y) + 0.5f};
+            tree.direction = kSpriteCellIdentityFacing;
+            tree.model_index = *sprite_model_indices[sprite_idx];
+            area.placements.push_back(std::move(tree));
+        }
+    }
+}
+
 } // namespace
 
-// Decodes all 3D AreaDefRow / PanelPiece models in the area overlay (or optional 0x80117000 panel block).
+// Decodes all 3D AreaDefRow / PanelPiece models in the area overlay (or optional 0x80117000 panel block)
+// plus map-cell Area_DrawCellSpritePairs outdoor tree and foliage star-fin models from VRAM bank 3.
 void DecodeAreaModels(const bof3::assets::formats::EmiArchive& archive, ByteSpan module, ByteSpan header, usize hdr_off,
                       const bof3::assets::formats::WordGrid& stage_texture, Span<const u16> stage_palette,
                       bof3::FieldMap& area) {
-    const usize def_rows_off = OffsetOf(header, kDefRowsHeaderOffset);
-    if (def_rows_off == 0u || def_rows_off + kDefRowBytes > module.size()) return;
-    const usize min_end = FindDefRowsEnd(module, header, def_rows_off, hdr_off);
-    const ByteSpan panel_block = FindEntry(archive, kPanelBlockBase, 0u);
-
     std::vector<RawQuad> raw_quads;
     TexMap tex_map;
-    for (usize off = def_rows_off; off + kDefRowBytes <= min_end; off += kDefRowBytes) {
-        const u8 count = static_cast<u8>(Octet(module, off + 0u));
-        const u8 sort_bias = static_cast<u8>(Octet(module, off + 1u));
-        const u8 flags = static_cast<u8>(Octet(module, off + 3u));
-        const u32 quads_addr = core::LoadLe<u32>(module.data() + off + 4u);
-        if (count == 0u || quads_addr == 0u) break;
-        const ByteSpan quad_bytes = ResolvePanelQuads(module, panel_block, quads_addr, usize{count} * kPanelQuadBytes);
-        if (quad_bytes.empty()) break;
 
-        const bool semi = (flags & kPanelSemiFlag) != 0u;
-        const u8 abr = semi ? static_cast<u8>(flags & kPanelAbrMask) : 0u;
-        const u32 model_idx = static_cast<u32>(area.models.size());
-        bof3::AreaModel model{};
-        model.semi_transparent = semi;
-        model.abr = abr;
-        model.lit = (flags & kPanelLitFlag) != 0u;
-        model.sort_bias = sort_bias;
-        model.quads.reserve(count);
-        for (u32 qi = 0u; qi < count; ++qi) {
-            AppendPanelQuad(quad_bytes.data() + usize{qi} * kPanelQuadBytes, model_idx, semi, abr, stage_palette, model,
-                            raw_quads, tex_map);
+    const usize def_rows_off = OffsetOf(header, kDefRowsHeaderOffset);
+    if (def_rows_off != 0u && def_rows_off + kDefRowBytes <= module.size()) {
+        const usize min_end = FindDefRowsEnd(module, header, def_rows_off, hdr_off);
+        const ByteSpan panel_block = FindEntry(archive, kPanelBlockBase, 0u);
+        for (usize off = def_rows_off; off + kDefRowBytes <= min_end; off += kDefRowBytes) {
+            const u8 count = static_cast<u8>(Octet(module, off + 0u));
+            const u8 sort_bias = static_cast<u8>(Octet(module, off + 1u));
+            const u8 flags = static_cast<u8>(Octet(module, off + 3u));
+            const u32 quads_addr = core::LoadLe<u32>(module.data() + off + 4u);
+            if (count == 0u || quads_addr == 0u) break;
+            const ByteSpan quad_bytes =
+                ResolvePanelQuads(module, panel_block, quads_addr, usize{count} * kPanelQuadBytes);
+            if (quad_bytes.empty()) break;
+
+            const bool semi = (flags & kPanelSemiFlag) != 0u;
+            const u8 abr = semi ? static_cast<u8>(flags & kPanelAbrMask) : 0u;
+            const u32 model_idx = static_cast<u32>(area.models.size());
+            bof3::AreaModel model{};
+            model.semi_transparent = semi;
+            model.abr = abr;
+            model.lit = (flags & kPanelLitFlag) != 0u;
+            model.sort_bias = sort_bias;
+            model.quads.reserve(count);
+            for (u32 qi = 0u; qi < count; ++qi) {
+                AppendPanelQuad(quad_bytes.data() + usize{qi} * kPanelQuadBytes, model_idx, semi, abr, stage_palette,
+                                model, raw_quads, tex_map);
+            }
+            area.models.push_back(std::move(model));
         }
-        area.models.push_back(std::move(model));
     }
+
+    DecodeSpriteCellModels(archive, stage_palette, area, raw_quads, tex_map);
 
     if (tex_map.empty() || stage_texture.width < kPanelBankWordOffset || stage_texture.height == 0u) return;
     area.model_textures.reserve(tex_map.size());

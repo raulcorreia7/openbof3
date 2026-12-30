@@ -168,9 +168,8 @@ WorldMapRenderStats RenderWorldMap(const WorldMapController& controller, field::
             const f32 t = static_cast<f32>(step) / static_cast<f32>(kRouteDotsPerEdge + 1u);
             const Vec2 p{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
             const f32 y = controller.SampleFieldHeight(p) + kRouteDotLift;
-            emitter.EmitSprt({p.x, y, p.y}, {kRouteDotSize, kRouteDotSize}, {0.0f, 0.0f}, {1.0f, 1.0f},
-                             options.atlas_texture_id, kRouteDotOtZ, kSpriteLayerPins, kRouteDotR, kRouteDotG,
-                             kRouteDotB);
+            emitter.EmitSprt({p.x, y, p.y}, {kRouteDotSize, kRouteDotSize}, {0.0f, 0.0f}, {1.0f, 1.0f}, 0u,
+                             kRouteDotOtZ, kSpriteLayerPins, kRouteDotR, kRouteDotG, kRouteDotB);
             ++stats.route_dot_sprites;
         }
     }
@@ -201,14 +200,34 @@ WorldMapRenderStats RenderWorldMap(const WorldMapController& controller, field::
             g = kSeaPinG;
             b = kSeaPinB;
         }
-        emitter.EmitSprt({node.position.x, y, node.position.y}, {kPinWidth, kPinHeight}, {0.0f, 0.0f}, {1.0f, 1.0f},
-                         options.atlas_texture_id, kPinOtZ, kSpriteLayerPins, r, g, b);
+        emitter.EmitSprt({node.position.x, y, node.position.y}, {kPinWidth, kPinHeight}, {0.0f, 0.0f}, {1.0f, 1.0f}, 0u,
+                         kPinOtZ, kSpriteLayerPins, r, g, b);
         ++stats.pin_sprites;
     }
 
-    const f32 lift = (controller.Vehicle() == WorldVehicle::Air) ? kAirLift : 0.0f;
-    emitter.EmitSprt({pos.x, pos.y + lift, pos.z}, {kLeaderWidth, kLeaderHeight}, {0.0f, 0.0f}, {1.0f, 1.0f},
-                     options.atlas_texture_id, kLeaderOtZ, kSpriteLayerLeader);
+    const bool sailing =
+        (controller.Vehicle() == WorldVehicle::Ship || controller.Vehicle() == WorldVehicle::BlackShip);
+    if (sailing) {
+        constexpr usize kWakeRings = 3u;
+        constexpr f32 kWakeLift = 0.08f;
+        constexpr i32 kWakeOtZ = 44;
+        const f32 phase = std::fmod(static_cast<f32>(options.frame_count) * 0.08f, 1.0f);
+        for (usize w = 0u; w < kWakeRings; ++w) {
+            const f32 t = std::fmod(phase + static_cast<f32>(w) / static_cast<f32>(kWakeRings), 1.0f);
+            const f32 wx = std::floor(pos.x * 2.0f) * 0.5f - t * 0.65f;
+            const f32 wz = std::floor(pos.z * 2.0f) * 0.5f + t * 0.45f;
+            const f32 wy = controller.SampleFieldHeight({wx, wz}) + kWakeLift;
+            const f32 sz = 0.35f + t * 0.65f;
+            const auto shade = static_cast<u8>(std::clamp((1.0f - t) * 235.0f, 40.0f, 235.0f));
+            emitter.EmitSprt({wx, wy, wz}, {sz, sz * 0.65f}, {0.0f, 0.0f}, {1.0f, 1.0f}, 0u, kWakeOtZ, kSpriteLayerPins,
+                             shade, std::min<u8>(255u, static_cast<u8>(shade + 15u)), 255u, true,
+                             story::PsxAbrMode::Additive);
+        }
+    }
+
+    const f32 lift = (controller.Vehicle() == WorldVehicle::Air) ? kAirLift : (sailing ? 0.25f : 0.0f);
+    emitter.EmitSprt({pos.x, pos.y + lift, pos.z}, {kLeaderWidth, kLeaderHeight}, {0.0f, 0.0f}, {1.0f, 1.0f}, 0u,
+                     kLeaderOtZ, kSpriteLayerLeader);
 
     if (controller.ActiveQuestionMark().active) {
         const f32 pulse = kPulseBase + kPulseAmp * std::sin(controller.PulsePhase());
@@ -229,8 +248,7 @@ WorldMapRenderStats RenderWorldMap(const WorldMapController& controller, field::
             qb = 220u;
         }
         emitter.EmitSprt({pos.x, pos.y + kQuestionLift, pos.z}, {kQuestionSize * pulse, kQuestionSize * pulse},
-                         {0.0f, 0.0f}, {1.0f, 1.0f}, options.atlas_texture_id, kQuestionOtZ, kSpriteLayerQuestion, qr,
-                         qg, qb);
+                         {0.0f, 0.0f}, {1.0f, 1.0f}, 0u, kQuestionOtZ, kSpriteLayerQuestion, qr, qg, qb);
         stats.question_mark_drawn = true;
     }
 
