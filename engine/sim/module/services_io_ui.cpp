@@ -28,6 +28,13 @@ bool GameHost::CbReadFile(void* host, cstr path, u8* out, usize capacity, usize*
     return bridge->vfs_provider.read_file(bridge->vfs_provider.context, path, out, capacity, out_size);
 }
 
+bool GameHost::CbReadFileRange(void* host, cstr path, u64 offset, u8* out, usize capacity, usize* out_size) noexcept {
+    auto* bridge = FindProviderBridge(host);
+    if (!bridge || !path || !out_size || (capacity > 0 && !out) || !bridge->vfs_provider.read_range) return false;
+    *out_size = 0u;
+    return bridge->vfs_provider.read_range(bridge->vfs_provider.context, path, offset, out, capacity, out_size);
+}
+
 bool GameHost::CbPrefetchFile(void* host, cstr path) noexcept {
     auto* bridge = FindProviderBridge(host);
     if (!bridge || !path || !bridge->vfs_provider.prefetch_file) return false;

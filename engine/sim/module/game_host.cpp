@@ -38,6 +38,7 @@ void GameHost::InitServiceTables() noexcept {
         contract::kContractABIVersion, static_cast<u32>(sizeof(contract::VFSServiceTable)),
         &GameHost::CbStatFile,         &GameHost::CbReadFile,
         &GameHost::CbPrefetchFile,     &GameHost::CbGetContent,
+        &GameHost::CbReadFileRange,
     };
     m_ui_services = {
         contract::kContractABIVersion, static_cast<u32>(sizeof(contract::UIServiceTable)),

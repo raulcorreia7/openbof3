@@ -171,6 +171,7 @@ private:
 
     static bool CbStatFile(void* host, cstr path, contract::FileStat* out) noexcept;
     static bool CbReadFile(void* host, cstr path, u8* out, usize capacity, usize* out_size) noexcept;
+    static bool CbReadFileRange(void* host, cstr path, u64 offset, u8* out, usize capacity, usize* out_size) noexcept;
     static bool CbPrefetchFile(void* host, cstr path) noexcept;
     static bool CbGetContent(void* host, u64* out_schema, const void** out_data) noexcept;
 

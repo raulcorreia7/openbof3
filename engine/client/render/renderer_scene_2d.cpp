@@ -327,6 +327,7 @@ void Scene::Begin(const SceneBeginDesc& desc) {
     candidate.use_nearest_sampler = static_cast<bool>(desc.image);
     candidate.has_scissor = desc.has_scissor;
     candidate.scissor = desc.scissor;
+    candidate.source_world_mesh = desc.source_world_mesh;
     candidate.reorderable_opaque =
         IsReorderableOpaqueBatch(desc.blend, desc.depth_test, desc.depth_write, desc.solid_flash, false);
     if (!batches.empty() && CanMergeAdjacentBatches(batches.back(), candidate)) return;

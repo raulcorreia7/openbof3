@@ -157,7 +157,7 @@ struct ClipVertex {
 
 void EmitProjectedTri(Scene& scene, const ClipVertex& va, const ClipVertex& vb, const ClipVertex& vc,
                       const CameraBasis& cam, Vec2 uv_scale, TextureHandle tex, TextureHandle brightmap,
-                      const sim::SceneMesh& mesh) {
+                      const sim::SceneMesh& mesh, usize source_world_mesh) {
     Vec3 pa{};
     Vec3 pb{};
     Vec3 pc{};
@@ -176,6 +176,7 @@ void EmitProjectedTri(Scene& scene, const ClipVertex& va, const ClipVertex& vb, 
         .brightmap = brightmap,
         .has_scissor = mesh.scissor.enabled,
         .scissor = ToRhiScissor(mesh.scissor),
+        .source_world_mesh = source_world_mesh,
     });
     scene.vertices.push_back({pa, va.uv * uv_scale, va.color, va.normal});
     scene.vertices.push_back({pb, vb.uv * uv_scale, vb.color, vb.normal});
@@ -185,7 +186,7 @@ void EmitProjectedTri(Scene& scene, const ClipVertex& va, const ClipVertex& vb, 
 
 void EmitTriangle(Scene& scene, const sim::SceneVertex& a, const sim::SceneVertex& b, const sim::SceneVertex& c,
                   const CameraBasis& cam, Vec2 tex_size, TextureHandle tex, TextureHandle brightmap,
-                  const sim::SceneMesh& mesh) {
+                  const sim::SceneMesh& mesh, usize source_world_mesh) {
     const std::array<ClipVertex, kTriVertCount> tri{{
         {WorldToCameraSpace(cam, a.position), a.uv, ApplyBlendColor(a.color, mesh.blend), a.normal},
         {WorldToCameraSpace(cam, b.position), b.uv, ApplyBlendColor(b.color, mesh.blend), b.normal},
@@ -201,13 +202,14 @@ void EmitTriangle(Scene& scene, const sim::SceneVertex& a, const sim::SceneVerte
     const bool all_in_front =
         tri[0].cam_pos.z >= cam.near_plane && tri[1].cam_pos.z >= cam.near_plane && tri[2].cam_pos.z >= cam.near_plane;
     if (all_in_front) {
-        EmitProjectedTri(scene, tri[0], tri[1], tri[2], cam, uv_scale, tex, brightmap, mesh);
+        EmitProjectedTri(scene, tri[0], tri[1], tri[2], cam, uv_scale, tex, brightmap, mesh, source_world_mesh);
         return;
     }
     std::array<ClipVertex, kMaxNearClipVerts> clipped{};
     const usize count = ClipTriangleNearPlane(tri, cam.near_plane, clipped);
     for (usize i = 1u; i + 1u < count; ++i) {
-        EmitProjectedTri(scene, clipped[0], clipped[i], clipped[i + 1u], cam, uv_scale, tex, brightmap, mesh);
+        EmitProjectedTri(scene, clipped[0], clipped[i], clipped[i + 1u], cam, uv_scale, tex, brightmap, mesh,
+                         source_world_mesh);
     }
 }
 
@@ -270,7 +272,8 @@ void EmitTriangle(Scene& scene, const sim::SceneVertex& a, const sim::SceneVerte
 
 void AppendWorldMeshes(Scene& scene, Span<const sim::SceneMesh> meshes, const CameraBasis& cam,
                        const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) {
-    for (const auto& mesh : meshes) {
+    for (usize mesh_idx = 0u; mesh_idx < meshes.size(); ++mesh_idx) {
+        const auto& mesh = meshes[mesh_idx];
         UVec2 tex_size{1u, 1u};
         const TextureHandle tex = LookupWorldTexture(world_textures, mesh.texture_id, &tex_size);
         const TextureHandle brightmap = LookupWorldTexture(world_textures, mesh.brightmap_id, nullptr);
@@ -282,13 +285,13 @@ void AppendWorldMeshes(Scene& scene, Span<const sim::SceneMesh> meshes, const Ca
                 const u32 i2 = mesh.indices[i + 2];
                 if (i0 < mesh.vertices.size() && i1 < mesh.vertices.size() && i2 < mesh.vertices.size()) {
                     EmitTriangle(scene, mesh.vertices[i0], mesh.vertices[i1], mesh.vertices[i2], cam, ts, tex,
-                                 brightmap, mesh);
+                                 brightmap, mesh, mesh_idx);
                 }
             }
         } else {
             for (usize i = 0; i + 2 < mesh.vertices.size(); i += kTriVertCount) {
                 EmitTriangle(scene, mesh.vertices[i], mesh.vertices[i + 1], mesh.vertices[i + 2], cam, ts, tex,
-                             brightmap, mesh);
+                             brightmap, mesh, mesh_idx);
             }
         }
     }

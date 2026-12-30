@@ -371,6 +371,10 @@ void Client::OpenRuntimeModule() {
     } else {
         OpenGame();
     }
+    if (!m_sim.options.vanilla && !m_sim.options.lang.empty()) {
+        Str reply;
+        (void)m_sim.host.ExecDevCommand(Str{"lang "} + m_sim.options.lang, reply);
+    }
 }
 
 void Client::OpenStreamAndMedia() {
@@ -383,7 +387,9 @@ void Client::OpenStreamAndMedia() {
     m_session.tick_seconds = ResolveTickSeconds(stream, m_session.tick_seconds);
     OpenPcmCapture(options.pcm_out, stream != nullptr || m_sim.host.IsModuleContract());
     const u32 stream_rate = stream ? stream->sample_rate : 0u;
-    if (!m_present.media.Open(*m_adapter, content_source.c_str(), *movie ? movie : nullptr, &m_sim.bridge.media_names,
+    const platform::os::DynLib empty_adapter{};
+    const platform::os::DynLib& adapter_ref = m_adapter ? *m_adapter : empty_adapter;
+    if (!m_present.media.Open(adapter_ref, content_source.c_str(), *movie ? movie : nullptr, &m_sim.bridge.media_names,
                               options.mute_audio, stream_rate, &m_core.vfs, !options.pcm_out.empty()))
         throw std::runtime_error("media initialization failed");
     m_present.media.SetAudioMastering(!options.vanilla, !options.vanilla);

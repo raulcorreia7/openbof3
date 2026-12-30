@@ -11,7 +11,7 @@
     <div id="field-header" class="ui-panel">
         <div class="ui-panel-header">{{field.area_name}}</div>
         <span class="ui-muted">Play Time: {{field.play_clock}}</span>
-        <span class="ui-badge">Currency: {{field.currency}}</span>
+        <span class="ui-badge">Zenny: {{field.currency}}</span>
         <button id="field-open-camp" class="ui-touch-target" nav-up="auto" nav-down="field-party-strip" nav-left="auto" nav-right="field-open-settings">Camp Menu</button>
         <button id="field-open-settings" class="ui-touch-target" nav-up="auto" nav-down="field-party-strip" nav-left="field-open-camp" nav-right="auto">Settings</button>
     </div>

@@ -494,7 +494,7 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
         wrote_direct_pcm = true;
         SubmitFramePcm(bridge.frame, m_present.media, options.offscreen, fast);
     }
-    if (IsPcmCaptureOpen() && update_media) {
+    if (IsPcmCaptureOpen() && update_media && bridge.frame.pcm_sample_rate == 0u) {
         const u32 capture_rate = m_sim.playback_stream && m_sim.playback_stream->sample_rate > 0u
                                      ? m_sim.playback_stream->sample_rate
                                      : kCaptureDefaultSampleRate;

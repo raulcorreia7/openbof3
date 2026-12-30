@@ -213,6 +213,9 @@ inline constexpr float kDefaultNotifyTtlSec = 3.0f;
 [[nodiscard]] inline bool SupportsVFS(const HostServiceTable* services) noexcept {
     return engine_supports_vfs(services);
 }
+[[nodiscard]] inline bool SupportsVfsReadRange(const HostServiceTable* services) noexcept {
+    return engine_supports_vfs_read_range(services);
+}
 
 [[nodiscard]] inline bool SupportsUI(const HostServiceTable* services) noexcept {
     return engine_supports_ui(services);
@@ -448,6 +451,10 @@ struct HostServices {
         [[nodiscard]] bool ReadFile(const char* path, std::uint8_t* out, std::size_t capacity,
                                     std::size_t* out_size) const noexcept {
             return Available() && raw->vfs->read_file && raw->vfs->read_file(raw->host, path, out, capacity, out_size);
+        }
+        [[nodiscard]] bool ReadRange(const char* path, std::uint64_t offset, std::uint8_t* out, std::size_t capacity,
+                                     std::size_t* out_size) const noexcept {
+            return SupportsVfsReadRange(raw) && raw->vfs->read_range(raw->host, path, offset, out, capacity, out_size);
         }
         [[nodiscard]] bool PrefetchFile(const char* path) const noexcept {
             return Available() && raw->vfs->prefetch_file && raw->vfs->prefetch_file(raw->host, path);

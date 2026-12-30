@@ -65,6 +65,7 @@ inline constexpr i32 kUiOverlayMinLayer = 10;
 inline constexpr usize kUiPipelineCount = 8u;
 inline constexpr usize kMat4ElementCount = 16u;
 inline constexpr usize kInvalidRetainedDraw = std::numeric_limits<usize>::max();
+inline constexpr usize kInvalidWorldMesh = std::numeric_limits<usize>::max();
 
 using ModelMatrix4 = std::array<f32, kMat4ElementCount>;
 
@@ -234,6 +235,7 @@ struct ProjectedSprite {
     bool flash = false;
     bool has_scissor = false;
     ScissorRect scissor{};
+    usize source_world_mesh = kInvalidWorldMesh;
 };
 
 struct RetainedDrawItem {
@@ -279,6 +281,7 @@ struct SceneBeginDesc {
     TextureHandle brightmap{};
     bool has_scissor = false;
     ScissorRect scissor{};
+    usize source_world_mesh = kInvalidWorldMesh;
 };
 
 struct SceneLocalLightBlock {

@@ -153,6 +153,8 @@ struct Renderer::Impl {
     bool scene_color_cache_valid = false;
     bool scene_color_cache_hdr = false;
     bool scene_color_cache_bloom = false;
+    bool frame_owned_local_lights = false;
+    bool frame_owned_shadow_casters = false;
 
     struct PipelineQuery {
         sim::BlendMode blend = sim::BlendMode::Alpha;

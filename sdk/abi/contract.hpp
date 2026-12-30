@@ -144,6 +144,7 @@ using ::contract::SupportsRender;
 using ::contract::SupportsSystemRegistration;
 using ::contract::SupportsUI;
 using ::contract::SupportsVFS;
+using ::contract::SupportsVfsReadRange;
 using ::contract::SupportsVideo;
 using ::contract::TextureFormat;
 using ::contract::TextureUpload;

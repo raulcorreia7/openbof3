@@ -128,9 +128,9 @@ float eval_indoor_boot_contact(vec2 sample_uv, float floor_depth, vec2 steer_dir
     // Uniform vertical logical scale prevents horizontal shadow stretching on 16:9 / 21:9 widescreen.
     float logical_scale = max(u_light.scene_info.y / 240.0, 1.0);
     vec2 inv_sz = u_light.scene_info.zw;
-    vec2 shift = steer_dir * (steer_weight * 2.5);
+    vec2 shift = steer_dir * (steer_weight * 3.0);
     const vec2 kRadii = vec2(9.0, 5.5);
-    const float kBiasY = -2.5;
+    const float kBiasY = -3.0;
     float foot_probe_dy = 5.0 * logical_scale * inv_sz.y;
 
     float weighted_hit = 0.0;
@@ -431,13 +431,19 @@ void main() {
     }
 
     if (actor_mask < 0.5 && mid_depth > 0.0005) {
-        float outdoor_sky_lift = mix(1.0, 0.58, day_factor);
+        float outdoor_sky_lift = mix(1.0, 0.72, day_factor);
         float shadow_darken = 0.0;
         if (modern_shadows || contact_str > 0.001) {
-            float indoor_contact = eval_indoor_boot_contact(uv, mid_depth, steer.xy, steer.z);
+            vec2 sun_dir = u_light.shadow_params.xy;
+            float sun_len = length(sun_dir);
+            vec2 sun_cast = sun_len > 1e-4 ? (sun_dir / sun_len) : vec2(0.0);
+            vec2 blend_steer = mix(steer.xy * steer.z, sun_cast * 0.85, day_factor);
+            float steer_mag = length(blend_steer);
+            vec2 cast_dir = steer_mag > 1e-4 ? (blend_steer / steer_mag) : vec2(0.0);
+            float indoor_contact = eval_indoor_boot_contact(uv, mid_depth, cast_dir, clamp(steer_mag, 0.0, 1.0));
             // shadow_params.z already incorporates continuity_shadow_opacity on the CPU side.
             float contact_scale = max(shadow_str, contact_str) * max(u_light.shadow_params.z, 0.0);
-            shadow_darken = max(shadow_darken, 0.24 * indoor_contact * contact_scale * outdoor_sky_lift);
+            shadow_darken = max(shadow_darken, 0.48 * indoor_contact * contact_scale * outdoor_sky_lift);
         }
         // World-anchored ocean-water cloud-shadow dampening (tracks world XZ across boat/camera travel).
         if (is_water && !is_battle) {

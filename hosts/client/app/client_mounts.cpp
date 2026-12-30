@@ -9,6 +9,7 @@
 #include <engine/modding/pack_planner.hpp>
 #include <engine/modding/provider_mount.hpp>
 #include <engine/platform/fs/directory_mount.hpp>
+#include <engine/platform/fs/source_mount.hpp>
 #include <engine/platform/http/http_client.hpp>
 #include <engine/platform/iso/mount.hpp>
 #include <engine/platform/zip/file_mount.hpp>
@@ -373,6 +374,13 @@ CollectHostMountInputs(const Options& options, std::vector<Str>* out_effective_m
         !ok) {
         return std::unexpected(std::move(ok.error()));
     }
+    if (!options.disc.empty() && !options.standalone) {
+        if (auto source_mount = platform::MakeSourceMount(PathFromUtf8(options.disc)); source_mount) {
+            auto prefixed = std::make_shared<PrefixedMount>("disc", std::move(*source_mount));
+            inputs.push_back(modding::MountStageInput{modding::MountLayerKind::Provider, "provider:source-disc",
+                                                      std::move(prefixed)});
+        }
+    }
     if (!options.disc_url.empty()) {
         auto source = io::RemoteRangeDiscSource::Connect(options.disc_url, platform::HttpGet);
         if (!source) return std::unexpected(Str{"cannot open remote disc: "} + Str{io::VfsErrorName(source.error())});
@@ -665,8 +673,8 @@ void Client::OpenGame() {
     const auto& options = m_sim.options;
     auto& bridge = m_sim.bridge;
     const bool shadow_copy = options.dev_mode || (bridge.perf.mod_live_reload && !bridge.perf.vanilla_mode);
-    // Remote VFS packs supply cooked content directly through AsyncVFS without a disc adapter.
-    if (options.disc.empty() && options.disc_url.empty() && !options.vfs_url.empty()) {
+    // Remote VFS packs and remote HTTP optical discs stream directly through AsyncVFS without a local disc adapter.
+    if (options.disc.empty() && (!options.disc_url.empty() || !options.vfs_url.empty())) {
         if (!m_sim.host.LoadDynamic(options.game, nullptr, shadow_copy))
             throw std::runtime_error("cannot start game: " + bridge.frame.status_banner);
         return;

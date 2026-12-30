@@ -418,6 +418,7 @@ struct HostVFSProvider {
     bool (*stat_file)(void* ctx, cstr path, u64* out_size, bool* out_dir, bool* out_exists) = nullptr;
     bool (*read_file)(void* ctx, cstr path, u8* out, usize capacity, usize* out_size) = nullptr;
     bool (*prefetch_file)(void* ctx, cstr path) = nullptr;
+    bool (*read_range)(void* ctx, cstr path, u64 offset, u8* out, usize capacity, usize* out_size) = nullptr;
 };
 
 // Optional host video streaming provider over C11 EngineVideo.

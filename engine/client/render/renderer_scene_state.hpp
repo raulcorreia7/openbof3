@@ -22,6 +22,7 @@ struct Batch {
     u32 order = 0u;
     Vec4 viewport_rect{};
     usize retained_draw_idx = kInvalidRetainedDraw;
+    usize source_world_mesh = kInvalidWorldMesh;
     i32 suborder = 0;
     bool use_nearest_sampler = false;
     bool has_scissor = false;
@@ -37,6 +38,7 @@ struct Batch {
 [[nodiscard]] constexpr bool CanMergeAdjacentBatches(const Batch& a, const Batch& b) noexcept {
     if (a.use_static_vb || b.use_static_vb || a.present_image || b.present_image) return false;
     if (a.retained_draw_idx != kInvalidRetainedDraw || b.retained_draw_idx != kInvalidRetainedDraw) return false;
+    if (a.source_world_mesh != b.source_world_mesh) return false;
     if (a.indexed_quads != b.indexed_quads || a.start + a.count != b.start) return false;
     if (a.layer != b.layer || a.suborder != b.suborder) return false;
     if (a.image != b.image || a.brightmap != b.brightmap) return false;

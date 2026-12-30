@@ -47,7 +47,7 @@
         <div class="ui-divider"></div>
         <div id="section-system" class="ui-actions-row">
             <button id="system-accessibility" class="ui-badge ui-touch-target" nav-up="tab-system" nav-down="settings-backend-switch" nav-left="auto" nav-right="settings-backend-switch">Accessibility</button>
-            <button id="settings-backend-switch" class="ui-touch-target" nav-up="tab-display" nav-down="auto" nav-left="system-accessibility" nav-right="settings-close">Backend: {{settings.backend_name}}</button>
+            <button id="settings-backend-switch" class="ui-touch-target" nav-up="tab-display" nav-down="auto" nav-left="system-accessibility" nav-right="settings-close">Style: {{settings.backend_name}}</button>
             <button id="settings-close" class="ui-touch-target" nav-up="tab-system" nav-down="auto" nav-left="settings-backend-switch" nav-right="auto">Back</button>
         </div>
     </div>

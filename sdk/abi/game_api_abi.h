@@ -480,6 +480,8 @@ typedef struct EngineVFS {
     bool (*prefetch_file)(void* host, const char* path);
     /* Optional opaque host-loaded content package handle (no STL across DSO). */
     bool (*get_content)(void* host, uint64_t* out_schema, const void** out_data);
+    /* Optional range-read extension (checked via struct_size) for O(1) streaming without whole-file copies. */
+    bool (*read_range)(void* host, const char* path, uint64_t offset, uint8_t* out, size_t capacity, size_t* out_size);
 } EngineVFS;
 
 typedef enum EngineUIValueKind {
@@ -723,6 +725,13 @@ static inline bool engine_supports_vfs(const EngineServices* services) {
            services->vfs->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
            services->vfs->struct_size >=
                (uint32_t)(offsetof(EngineVFS, get_content) + sizeof(services->vfs->get_content));
+}
+
+static inline bool engine_supports_vfs_read_range(const EngineServices* services) {
+    return engine_supports_vfs(services) &&
+           services->vfs->struct_size >=
+               (uint32_t)(offsetof(EngineVFS, read_range) + sizeof(services->vfs->read_range)) &&
+           services->vfs->read_range != NULL;
 }
 
 static inline bool engine_supports_ui(const EngineServices* services) {

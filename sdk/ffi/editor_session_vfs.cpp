@@ -51,6 +51,22 @@ bool EditorVfsRead(void* ctx, core::cstr path, u8* out, usize capacity, usize* o
     return false;
 }
 
+bool EditorVfsReadRange(void* ctx, core::cstr path, u64 offset, u8* out, usize capacity, usize* out_size) {
+    const auto* session = static_cast<const engine_editor_session_t*>(ctx);
+    if (session == nullptr || path == nullptr || out_size == nullptr) return false;
+    const auto state = LoadVfsState(*session);
+    if (state) {
+        if (const auto st = state->vfs.Stat(path); st.has_value() && !st->directory) {
+            return sim::VfsReadRangeSnapshot(state->vfs, path, offset, out, capacity, out_size);
+        }
+    }
+    if (session->prev_vfs_provider.read_range != nullptr) {
+        return session->prev_vfs_provider.read_range(session->prev_vfs_provider.context, path, offset, out, capacity,
+                                                     out_size);
+    }
+    return false;
+}
+
 bool EditorVfsPrefetch(void* ctx, core::cstr path) {
     const auto* session = static_cast<const engine_editor_session_t*>(ctx);
     if (session == nullptr || path == nullptr) return false;
@@ -130,6 +146,7 @@ void InstallVfsBridge(engine_editor_session_t& session) noexcept {
     provider.stat_file = &EditorVfsStat;
     provider.read_file = &EditorVfsRead;
     provider.prefetch_file = &EditorVfsPrefetch;
+    provider.read_range = &EditorVfsReadRange;
     session.vfs_installed = true;
 }
 

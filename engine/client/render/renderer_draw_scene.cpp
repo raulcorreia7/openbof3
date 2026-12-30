@@ -300,6 +300,8 @@ bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 s
         (void)visual_fx.Dispatch(desc, weather_particles);
     }
     if (!frame.local_lights.empty()) {
+        visual_fx.ClearLocalLights();
+        frame_owned_local_lights = true;
         for (usize i = 0u; i < frame.local_lights.size(); ++i) {
             const auto& l = frame.local_lights[i];
             (void)visual_fx.SubmitLocalLight(LocalLightSlot{
@@ -312,8 +314,13 @@ bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 s
                 .active = true,
             });
         }
+    } else if (frame_owned_local_lights) {
+        visual_fx.ClearLocalLights();
+        frame_owned_local_lights = false;
     }
     if (!frame.shadow_casters.empty()) {
+        visual_fx.ClearShadowCasters();
+        frame_owned_shadow_casters = true;
         for (const auto& c : frame.shadow_casters) {
             (void)visual_fx.SubmitShadowCaster(ShadowCasterDesc{
                 .anchor_pos = Vec3{c.x, c.y, c.z},
@@ -326,6 +333,9 @@ bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 s
                 .active = true,
             });
         }
+    } else if (frame_owned_shadow_casters) {
+        visual_fx.ClearShadowCasters();
+        frame_owned_shadow_casters = false;
     }
 
     world_lighting =
@@ -548,14 +558,19 @@ bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 s
     usize dynamic_mesh_idx = 0u;
     const auto resolve_dynamic_mesh_meta = [&](usize batch_idx, Batch& target_batch) noexcept {
         const contract::DrawMeta* matched = nullptr;
-        if (dynamic_mesh_idx < dynamic_mesh_metas.size()) {
+        const usize src_mesh = target_batch.source_world_mesh;
+        if (src_mesh != kInvalidWorldMesh && src_mesh < dynamic_mesh_metas.size()) {
+            matched = dynamic_mesh_metas[src_mesh];
+        } else if (dynamic_mesh_idx < dynamic_mesh_metas.size()) {
             matched = dynamic_mesh_metas[dynamic_mesh_idx];
         } else if (const auto it = meta_by_id.find(static_cast<u64>(batch_idx));
                    it != meta_by_id.end() && it->second->render_class != kDrawMetaRenderClassActor) {
             matched = it->second;
         }
         ++dynamic_mesh_idx;
-        if (matched != nullptr && matched->render_class != kDrawMetaRenderClassActor) {
+        target_batch.source_world_mesh = kInvalidWorldMesh;
+        const bool explicit_dynamic = (matched != nullptr && (matched->draw_id & kDynamicMeshDrawIdTag) != 0u);
+        if (matched != nullptr && (explicit_dynamic || matched->render_class != kDrawMetaRenderClassActor)) {
             const BatchDrawMeta dm = build_batch_meta(*matched, -1.0f);
             batch_draw_meta[target_batch.order] = dm;
             target_batch.suborder = PackBatchReceiverSuborder(dm, false, false);
@@ -574,10 +589,15 @@ bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 s
             if (b.start < sprite_verts_start) {
                 Batch mesh_part = b;
                 mesh_part.count = sprite_verts_start - b.start;
-                if (has_draw_meta) resolve_dynamic_mesh_meta(i, mesh_part);
+                if (has_draw_meta) {
+                    resolve_dynamic_mesh_meta(i, mesh_part);
+                } else {
+                    mesh_part.source_world_mesh = kInvalidWorldMesh;
+                }
                 split_world_batches.push_back(mesh_part);
                 b.start = sprite_verts_start;
                 b.count -= mesh_part.count;
+                b.source_world_mesh = kInvalidWorldMesh;
                 b.order = scene.next_batch_order++;
             }
             const usize k_begin = (b.start - sprite_verts_start) / kSpriteBatchVertexStride;
@@ -609,8 +629,12 @@ bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 s
             }
             continue;
         }
-        // Dynamic world mesh batch (never promoted to grounded actor).
-        if (has_draw_meta) resolve_dynamic_mesh_meta(i, b);
+        // Dynamic world mesh batch (clear source_world_mesh so compatible batches merge post-DrawMeta).
+        if (has_draw_meta) {
+            resolve_dynamic_mesh_meta(i, b);
+        } else {
+            b.source_world_mesh = kInvalidWorldMesh;
+        }
         split_world_batches.push_back(b);
     }
     if (split_world_batches.size() != (fx_batch_start - world_batch_start)) {
