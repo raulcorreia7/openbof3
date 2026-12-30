@@ -2,13 +2,11 @@
 <head>
     <title>Save Browser</title>
     <link type="text/rcss" href="../styles/tokens.rcss" />
-    <link type="text/rcss" href="../styles/components.rcss" />
-    <link type="text/rcss" href="../styles/theme_classic.rcss" />
-    <link type="text/rcss" href="../styles/theme_modern.rcss" />
+    <link type="text/rcss" href="../styles/overlay_skin.rcss" />
     <link type="text/template" href="../components/panel.rml" />
     <link type="text/template" href="../components/toast_stack.rml" />
 </head>
-<body data-model="bof3_ui" data-class-theme-classic="theme.id == 'bof3.classic'" data-class-theme-modern="theme.id == 'bof3.modern'">
+<body data-model="bof3_ui">
     <div id="save-browser-panel" class="ui-panel">
         <div class="ui-panel-header">{{save.heading}} - {{save.port_label}}</div>
         <div class="ui-meta-row">

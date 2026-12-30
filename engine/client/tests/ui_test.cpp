@@ -913,31 +913,44 @@ TEST_CASE("ui_test: RegisterEnhancedRootTabs and TabNavStack navigation, focus r
     REQUIRE((nav.Current() != nullptr && nav.Current()->page_id == "play"));
 }
 
-TEST_CASE("ui_test: layout_craft themes WCAG contrast, non-stretchy solver, studio viewport, motion, and compare") {
+TEST_CASE("ui_test: layout_craft canonical skin WCAG contrast, non-stretchy solver, studio viewport, motion, and "
+          "handheld legibility") {
     using namespace client::ui;
 
-    // 1. WCAG contrast validation across all 5 curated theme presets (default = ClassicRoyalBlue).
+    // 1. Single canonical royal-blue skin palette (WCAG AA+ contrast, zero multi-theme sprawl).
     CHECK(UiThemePreset{} == UiThemePreset::ClassicRoyalBlue);
-    for (const UiThemePreset preset :
-         {UiThemePreset::ClassicRoyalBlue, UiThemePreset::MidnightSlate, UiThemePreset::AzureCrystal,
-          UiThemePreset::WarmPaper, UiThemePreset::HighContrast}) {
-        const ThemePalette p = ResolveThemePalette(preset);
-        const f32 min_text = (preset == UiThemePreset::HighContrast) ? 7.0f : 4.5f;
-        const f32 min_accent = (preset == UiThemePreset::HighContrast) ? 7.0f : 3.0f;
+    const ThemePalette p = ResolveThemePalette();
+    CHECK(ComputeWcagContrastRatio(p.text_primary, p.bg_surface) >= 4.5f);
+    CHECK(ComputeWcagContrastRatio(p.text_primary, p.bg_elevated) >= 4.5f);
+    CHECK(ComputeWcagContrastRatio(p.text_secondary, p.bg_surface) >= 4.5f);
+    CHECK(ComputeWcagContrastRatio(p.text_secondary, p.bg_elevated) >= 4.5f);
+    CHECK(ComputeWcagContrastRatio(p.accent, p.bg_surface) >= 3.0f);
+    CHECK(ComputeWcagContrastRatio(p.accent, p.bg_elevated) >= 3.0f);
+    CHECK(ComputeWcagContrastRatio(p.focus_pill_rgb, p.bg_surface) >= 3.0f);
+    CHECK(ComputeWcagContrastRatio(p.focus_pill_rgb, p.bg_elevated) >= 3.0f);
 
-        CHECK(ComputeWcagContrastRatio(p.text_primary, p.bg_surface) >= min_text);
-        CHECK(ComputeWcagContrastRatio(p.text_primary, p.bg_elevated) >= min_text);
-        CHECK(ComputeWcagContrastRatio(p.text_secondary, p.bg_surface) >= min_text);
-        CHECK(ComputeWcagContrastRatio(p.text_secondary, p.bg_elevated) >= min_text);
-        CHECK(ComputeWcagContrastRatio(p.accent, p.bg_surface) >= min_accent);
-        CHECK(ComputeWcagContrastRatio(p.accent, p.bg_elevated) >= min_accent);
-        CHECK(ComputeWcagContrastRatio(p.focus_pill_rgb, p.bg_surface) >= min_accent);
-        CHECK(ComputeWcagContrastRatio(p.focus_pill_rgb, p.bg_elevated) >= min_accent);
+    const SurfaceStyleTokens modern = ResolveSurfaceStyle(LayoutDensityStyle::Modern);
+    const SurfaceStyleTokens compact = ResolveSurfaceStyle(LayoutDensityStyle::Compact);
+    CHECK((modern.hairline_px == 1.0f && modern.padding_x_px > compact.padding_x_px &&
+           modern.surface_alpha == doctest::Approx(p.surface_alpha)));
 
-        const SurfaceStyleTokens modern = ResolveSurfaceStyle(LayoutDensityStyle::Modern, preset);
-        const SurfaceStyleTokens compact = ResolveSurfaceStyle(LayoutDensityStyle::Compact, preset);
-        CHECK((modern.hairline_px == 1.0f && modern.padding_x_px > compact.padding_x_px &&
-               modern.surface_alpha == doctest::Approx(p.surface_alpha)));
+    CHECK(IsHandheldViewport({1280u, 800u}, 1.0f));
+    CHECK(IsHandheldViewport({1280u, 720u}, 1.0f));
+    CHECK(IsHandheldViewport({2532u, 1170u}, 3.0f));
+    CHECK_FALSE(IsHandheldViewport({1920u, 1080u}, 1.0f));
+    CHECK_FALSE(IsHandheldViewport({3840u, 2160u}, 2.0f));
+
+    // Legacy theme / layout config keys are silently ignored/preserved on settings TOML parse.
+    {
+        using namespace client::settings;
+        const SettingsRegistry reg = SettingsRegistry::WithBuiltins();
+        ClientSettings parsed{};
+        Str err{};
+        constexpr StrView kLegacyThemeToml =
+            "schema_version = 1\n[ui]\ntheme = \"midnight_slate\"\nlayout_style = \"compact\"\nui_scale_percent = "
+            "125\n";
+        REQUIRE_MESSAGE(ParseSettingsToml(kLegacyThemeToml, reg, parsed, &err), err);
+        CHECK(parsed.ui.ui_scale_percent == 125);
     }
 
     // 2. Non-stretchy 1:1 pixel aspect & bounded widths across 4:3, 16:10, 16:9, 21:9, and 32:9.
@@ -1052,6 +1065,47 @@ TEST_CASE("ui_test: layout_craft themes WCAG contrast, non-stretchy solver, stud
     CHECK_FALSE(client::ShouldRenderNativeUiScreen(kBattleHudBit, kBattleHudBit, false));
     CHECK(client::ShouldRenderNativeUiScreen(kBattleHudBit, kBattleHudBit, true));
     CHECK(client::ShouldRenderNativeUiScreen(0u, kBattleHudBit, false));
+
+    // 8. Procedural chrome fallback + repeat UV tile subdivision + automatic layout-handheld body class.
+    if (OverlayHost::IsAvailable()) {
+        constexpr const char* kChromeDoc = R"rml(<rml><head><style>
+@spritesheet skin-frame {
+    src: legacy-cooked/ui/chrome/window_frame_9slice.png;
+    frame-outer: 0px 0px 40px 40px;
+    frame-inner: 16px 16px 8px 8px;
+}
+body { display: block; width: 100%; height: 100%; margin: 0; font-family: sans-serif; font-size: 16dp; }
+body.layout-handheld { font-size: 18dp; }
+.ui-window {
+    display: block;
+    width: 128dp;
+    height: 64dp;
+    decorator: image(legacy-cooked/ui/chrome/panel_tile.png repeat) padding-box,
+               ninepatch(frame-outer, frame-inner) border-box;
+}
+</style></head><body><div class="ui-window"><span>Skin</span></div></body></rml>)rml";
+
+        OverlayHost chrome_host;
+        REQUIRE((chrome_host.Initialize(1280, 800, "chrome_fallback_ctx") &&
+                 chrome_host.LoadDocumentFromMemory(kChromeDoc)));
+        OverlayFrameOutput cframe{};
+        chrome_host.UpdateAndRender(cframe);
+        REQUIRE((!cframe.commands.empty() && !cframe.textures.empty()));
+        bool saw_frame_tex = false;
+        bool saw_tile_tex = false;
+        for (const auto& tex : cframe.textures) {
+            if (tex.width == 40 && tex.height == 40) saw_frame_tex = true;
+            if (tex.width == 16 && tex.height == 16) saw_tile_tex = true;
+        }
+        CHECK((saw_frame_tex && saw_tile_tex));
+        for (const auto& v : cframe.vertices) {
+            CHECK((v.u >= -1e-3f && v.u <= 1.0f + 1e-3f && v.v >= -1e-3f && v.v <= 1.0f + 1e-3f));
+        }
+        chrome_host.Resize(1920, 1080);
+        chrome_host.UpdateAndRender(cframe);
+        CHECK(!cframe.commands.empty());
+        chrome_host.Shutdown();
+    }
 }
 
 } // namespace

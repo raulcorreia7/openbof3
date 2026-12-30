@@ -1,5 +1,29 @@
-/* Shared token-driven RmlUi component styles. No raw colors or magic pixel literals. */
+/* Canonical single game-textured Breath of Fire III RmlUi skin.
+ * Backed by disc-extracted/cooked 9-slice window borders and repeating royal-blue tiled interior
+ * chrome (legacy-cooked/ui/chrome/*.png) with automatic procedural fallback and handheld >=18dp legibility.
+ */
+
+@spritesheet classic-frame {
+    src: ../../legacy-cooked/ui/chrome/window_frame_9slice.png;
+    frame-outer: 0px 0px 40px 40px;
+    frame-inner: 16px 16px 8px 8px;
+}
+
+@spritesheet classic-corners {
+    src: ../../legacy-cooked/ui/chrome/corner_ornaments.png;
+    corner-top-left: 0px 0px 16px 16px;
+    corner-top-right: 16px 0px 16px 16px;
+    corner-bottom-left: 0px 16px 16px 16px;
+    corner-bottom-right: 16px 16px 16px 16px;
+}
+
+@spritesheet classic-icons {
+    src: ../../legacy-cooked/ui/chrome/icons_8x8.png;
+    icon-first: 0px 0px 8px 8px;
+}
+
 body {
+    display: block;
     width: 100%;
     height: 100%;
     box-sizing: border-box;
@@ -10,15 +34,55 @@ body {
     padding: 0;
 }
 
-.ui-panel {
+/* Automatic handheld / 720p-800p legibility floor (>= 18dp body text and generous hit targets). */
+body.layout-handheld {
+    --font-size-sm: 15dp;
+    --font-size-md: 18dp;
+    --font-size-lg: 22dp;
+    --touch-min-size: 52dp;
+    font-size: 18dp;
+}
+
+/* Canonical game-textured window & container primitives. */
+.ui-window,
+.ui-panel,
+.ui-modal,
+.ui-confirm-modal,
+.ui-dialogue-box,
+.ui-command-wheel {
     display: block;
     box-sizing: border-box;
     background-color: var(--color-surface);
     border-width: var(--border-bevel);
     border-color: var(--color-border-outer);
     border-radius: var(--radius-md);
+    color: var(--color-text);
+    decorator: image(../../legacy-cooked/ui/chrome/panel_tile.png repeat) padding-box,
+               ninepatch(frame-outer, frame-inner) border-box;
+}
+
+.ui-window,
+.ui-panel {
     padding: var(--space-md);
     min-width: var(--panel-min-width);
+}
+
+.ui-help-bar {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: var(--touch-min-size);
+    padding: var(--space-sm) var(--space-md);
+    margin-bottom: var(--space-sm);
+    background-color: var(--color-surface);
+    border-width: var(--border-bevel);
+    border-color: var(--color-border-outer);
+    border-radius: var(--radius-sm);
+    decorator: image(../../legacy-cooked/ui/chrome/panel_tile.png repeat) padding-box,
+               ninepatch(frame-outer, frame-inner) border-box;
 }
 
 .ui-panel-header {
@@ -29,14 +93,62 @@ body {
     border-color: var(--color-border-inner);
     padding-bottom: var(--space-xs);
     margin-bottom: var(--space-sm);
+    decorator: image(../../legacy-cooked/ui/chrome/dividers.png repeat-x left bottom);
 }
 
+.ui-divider {
+    display: block;
+    width: 100%;
+    height: 4dp;
+    margin-top: var(--space-sm);
+    margin-bottom: var(--space-sm);
+    decorator: image(../../legacy-cooked/ui/chrome/dividers.png repeat-x left center);
+}
+
+.ui-cursor {
+    display: inline-block;
+    width: 16dp;
+    height: 16dp;
+    margin-right: var(--space-xs);
+    vertical-align: middle;
+    decorator: image(../../legacy-cooked/ui/chrome/cursor_hand.png contain);
+}
+
+.ui-icon {
+    display: inline-block;
+    width: 16dp;
+    height: 16dp;
+    margin-right: var(--space-xs);
+    vertical-align: middle;
+    decorator: image(icon-first contain);
+}
+
+.ui-icon-inset {
+    padding-left: var(--optical-icon-inset);
+    margin-top: var(--optical-cap-height-offset);
+    decorator: image(icon-first contain);
+}
+
+.ui-tab-list {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-sm);
+    margin-bottom: var(--space-sm);
+}
+
+.ui-tab,
 .ui-touch-target {
     display: inline-block;
     box-sizing: border-box;
     text-align: center;
     vertical-align: middle;
     tab-index: auto;
+    nav-left: auto;
+    nav-right: auto;
+    nav-up: auto;
+    nav-down: auto;
     min-width: var(--touch-min-size);
     min-height: var(--touch-min-size);
     padding: var(--space-sm) var(--space-md);
@@ -47,11 +159,87 @@ body {
     color: var(--color-text);
 }
 
+.ui-tab:focus,
+.ui-tab.is-active,
 .ui-touch-target:focus {
     border-width: var(--border-focus);
     border-color: var(--color-focus);
+    color: var(--color-accent);
+    decorator: image(../../legacy-cooked/ui/chrome/cursor_hand.png scale-none left center);
 }
 
+.ui-row,
+.ui-item-row {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    box-sizing: border-box;
+    gap: var(--space-md);
+    min-height: var(--touch-min-size);
+    padding: var(--space-sm) var(--space-md);
+    margin-bottom: var(--space-xs);
+    background-color: var(--color-surface-alt);
+    border-width: var(--border-thin);
+    border-color: var(--color-border-inner);
+    border-radius: var(--radius-sm);
+    color: var(--color-text);
+}
+
+.ui-row:focus,
+.ui-row-selected,
+.ui-item-row:focus {
+    border-width: var(--border-focus);
+    border-color: var(--color-focus);
+    color: var(--color-accent);
+    decorator: image(../../legacy-cooked/ui/chrome/cursor_hand.png scale-none left center);
+}
+
+/* Status cards & portraits with disc corner ornaments. */
+.ui-roster-grid {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+}
+
+.ui-status-card,
+.ui-portrait-card {
+    display: flex;
+    flex-direction: row;
+    gap: var(--space-sm);
+    padding: var(--space-sm);
+    background-color: var(--color-surface);
+    border-width: var(--border-bevel);
+    border-color: var(--color-border-inner);
+    border-radius: var(--radius-sm);
+    min-width: var(--panel-min-width);
+    decorator: image(../../legacy-cooked/ui/chrome/panel_tile.png repeat) padding-box,
+               ninepatch(frame-outer, frame-inner) border-box;
+}
+
+.ui-status-card:focus,
+.ui-portrait-card:focus {
+    border-width: var(--border-focus);
+    border-color: var(--color-focus);
+    decorator: image(../../legacy-cooked/ui/chrome/cursor_hand.png scale-none left center);
+}
+
+.ui-portrait-frame {
+    display: block;
+    width: var(--portrait-size);
+    height: var(--portrait-size);
+    line-height: var(--portrait-size);
+    text-align: center;
+    border-width: var(--border-thin);
+    border-color: var(--color-border-outer);
+    border-radius: var(--radius-sm);
+    decorator: image(corner-top-left scale-none left top), image(corner-top-right scale-none right top),
+               image(corner-bottom-left scale-none left bottom), image(corner-bottom-right scale-none right bottom);
+}
+
+/* HP / AP / Boss gauge bars (explicit display: block so percentage widths render full-span). */
 .ui-stat-bar {
     display: flex;
     flex-direction: column;
@@ -69,8 +257,10 @@ body {
     border-width: var(--border-thin);
     border-color: var(--color-border-inner);
     border-radius: var(--radius-pill);
+    decorator: image(../../legacy-cooked/ui/chrome/hp_ap_gauge.png repeat);
 }
 
+.ui-bar-hp,
 .ui-stat-bar-fill-hp {
     display: block;
     height: 100%;
@@ -78,6 +268,7 @@ body {
     border-radius: var(--radius-pill);
 }
 
+.ui-bar-ap,
 .ui-stat-bar-fill-ap {
     display: block;
     height: 100%;
@@ -94,6 +285,8 @@ body {
     border-width: var(--border-bevel);
     border-color: var(--color-boss);
     border-radius: var(--radius-sm);
+    decorator: image(../../legacy-cooked/ui/chrome/panel_tile.png repeat) padding-box,
+               ninepatch(frame-outer, frame-inner) border-box;
 }
 
 .ui-boss-bar-track {
@@ -114,73 +307,12 @@ body {
     background-color: var(--color-boss);
 }
 
-.ui-roster-grid {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: var(--space-sm);
-}
-
-.ui-portrait-card {
-    display: flex;
-    flex-direction: row;
-    gap: var(--space-sm);
-    padding: var(--space-sm);
-    background-color: var(--color-surface);
-    border-width: var(--border-bevel);
-    border-color: var(--color-border-inner);
-    border-radius: var(--radius-sm);
-    min-width: var(--panel-min-width);
-}
-
-.ui-portrait-card:focus {
-    border-width: var(--border-focus);
-    border-color: var(--color-focus);
-}
-
-.ui-portrait-frame {
-    display: block;
-    width: var(--portrait-size);
-    height: var(--portrait-size);
-    line-height: var(--portrait-size);
-    text-align: center;
-    border-width: var(--border-thin);
-    border-color: var(--color-border-outer);
-    border-radius: var(--radius-sm);
-}
-
 .ui-command-wheel {
     display: flex;
     flex-direction: column;
     gap: var(--space-xs);
     min-width: var(--wheel-min-width);
     padding: var(--space-sm);
-    background-color: var(--color-surface);
-    border-width: var(--border-bevel);
-    border-color: var(--color-border-outer);
-    border-radius: var(--radius-md);
-}
-
-.ui-item-row {
-    display: flex;
-    flex-direction: row;
-    justify-content: space-between;
-    align-items: center;
-    width: 100%;
-    box-sizing: border-box;
-    gap: var(--space-md);
-    min-height: var(--touch-min-size);
-    padding: var(--space-sm) var(--space-md);
-    margin-bottom: var(--space-xs);
-    background-color: var(--color-surface-alt);
-    border-width: var(--border-thin);
-    border-color: var(--color-border-inner);
-    border-radius: var(--radius-sm);
-}
-
-.ui-item-row:focus {
-    border-width: var(--border-focus);
-    border-color: var(--color-focus);
 }
 
 .ui-dialogue-box {
@@ -190,10 +322,14 @@ body {
     bottom: var(--safe-inset-bottom);
     z-index: var(--layer-dialogue);
     padding: var(--space-lg);
-    background-color: var(--color-surface);
-    border-width: var(--border-bevel);
-    border-color: var(--color-border-outer);
-    border-radius: var(--radius-md);
+}
+
+.ui-modal,
+.ui-confirm-modal {
+    width: var(--modal-width);
+    margin: auto;
+    padding: var(--space-xl);
+    z-index: var(--layer-modal);
 }
 
 .ui-toast-stack {
@@ -225,17 +361,6 @@ body {
 
 .ui-toast-success {
     border-color: var(--color-success);
-}
-
-.ui-confirm-modal {
-    width: var(--modal-width);
-    margin: auto;
-    padding: var(--space-xl);
-    background-color: var(--color-surface);
-    border-width: var(--border-bevel);
-    border-color: var(--color-border-outer);
-    border-radius: var(--radius-md);
-    z-index: var(--layer-modal);
 }
 
 .ui-badge {
@@ -299,11 +424,6 @@ body {
     letter-spacing: var(--font-numeric-spacing);
     font-size: var(--font-numeric-size);
     vertical-align: var(--optical-cap-height-align);
-}
-
-.ui-icon-inset {
-    padding-left: var(--optical-icon-inset);
-    margin-top: var(--optical-cap-height-offset);
 }
 
 .ui-badge-overshoot {
@@ -414,13 +534,15 @@ body {
     z-index: var(--layer-hud);
 }
 
-#battle-enemy-roster .ui-panel {
+#battle-enemy-roster .ui-panel,
+#battle-enemy-roster .ui-window {
     display: inline-block;
     text-align: left;
     min-width: 196dp;
 }
 
 #battle-enemy-roster .ui-panel div,
+#battle-enemy-roster .ui-window div,
 #battle-enemy-roster .ui-muted,
 #battle-boss-panel .ui-muted {
     display: block;

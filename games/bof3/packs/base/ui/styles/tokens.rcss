@@ -1,4 +1,4 @@
-/* Named design tokens for Breath of Fire III RmlUi themes. */
+/* Canonical design tokens for the single royal-blue Breath of Fire III RmlUi skin. */
 body {
     --space-xs: 4dp;
     --space-sm: 8dp;
@@ -101,18 +101,6 @@ body {
 
     --opacity-dim: 0.65;
     --opacity-full: 1.0;
-}
-
-.high-contrast-aaa {
-    --color-bg-backdrop: #000000f2;
-    --color-surface: #05070dff;
-    --color-surface-alt: #0d1220ff;
-    --color-border-outer: #ffffffff;
-    --color-border-inner: #a8c7ffff;
-    --color-text: #ffffffff;
-    --color-text-muted: #e6ecf8ff;
-    --color-focus: #ffff00ff;
-    --color-disabled: #b0bdd6ff;
 }
 
 .reduced-motion,

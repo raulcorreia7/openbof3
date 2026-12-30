@@ -18,7 +18,7 @@ constexpr f32 kWcagLuminanceGreen = 0.7152f;
 constexpr f32 kWcagLuminanceBlue = 0.0722f;
 constexpr f32 kWcagContrastOffset = 0.05f;
 
-// ClassicRoyalBlue palette tokens (classic royal-blue beveled chrome default).
+// Canonical royal-blue beveled chrome palette tokens.
 constexpr Vec3 kClassicRoyalBgSurface{0.06f, 0.16f, 0.44f};
 constexpr Vec3 kClassicRoyalBgElevated{0.10f, 0.24f, 0.58f};
 constexpr Vec3 kClassicRoyalTextPrimary{1.0f, 1.0f, 1.0f};
@@ -28,50 +28,6 @@ constexpr Vec3 kClassicRoyalHairline{0.90f, 0.93f, 0.99f};
 constexpr f32 kClassicRoyalHairlineAlpha = 0.78f;
 constexpr Vec3 kClassicRoyalFocusPill{1.0f, 0.95f, 0.66f};
 constexpr f32 kClassicRoyalSurfaceAlpha = 0.95f;
-
-// MidnightSlate palette tokens.
-constexpr Vec3 kMidnightBgSurface{0.07f, 0.09f, 0.13f};
-constexpr Vec3 kMidnightBgElevated{0.11f, 0.14f, 0.19f};
-constexpr Vec3 kMidnightTextPrimary{0.94f, 0.96f, 0.98f};
-constexpr Vec3 kMidnightTextSecondary{0.72f, 0.78f, 0.86f};
-constexpr Vec3 kMidnightAccent{0.42f, 0.72f, 1.0f};
-constexpr Vec3 kMidnightHairline{0.68f, 0.76f, 0.88f};
-constexpr f32 kMidnightHairlineAlpha = 0.18f;
-constexpr Vec3 kMidnightFocusPill{0.50f, 0.80f, 1.0f};
-constexpr f32 kMidnightSurfaceAlpha = 0.92f;
-
-// AzureCrystal palette tokens.
-constexpr Vec3 kAzureBgSurface{0.06f, 0.10f, 0.18f};
-constexpr Vec3 kAzureBgElevated{0.10f, 0.16f, 0.26f};
-constexpr Vec3 kAzureTextPrimary{0.95f, 0.97f, 1.0f};
-constexpr Vec3 kAzureTextSecondary{0.75f, 0.84f, 0.94f};
-constexpr Vec3 kAzureAccent{0.35f, 0.84f, 0.98f};
-constexpr Vec3 kAzureHairline{0.58f, 0.82f, 0.98f};
-constexpr f32 kAzureHairlineAlpha = 0.22f;
-constexpr Vec3 kAzureFocusPill{0.48f, 0.88f, 1.0f};
-constexpr f32 kAzureSurfaceAlpha = 0.90f;
-
-// WarmPaper palette tokens.
-constexpr Vec3 kPaperBgSurface{0.96f, 0.94f, 0.90f};
-constexpr Vec3 kPaperBgElevated{0.92f, 0.89f, 0.84f};
-constexpr Vec3 kPaperTextPrimary{0.10f, 0.10f, 0.12f};
-constexpr Vec3 kPaperTextSecondary{0.26f, 0.24f, 0.22f};
-constexpr Vec3 kPaperAccent{0.10f, 0.34f, 0.62f};
-constexpr Vec3 kPaperHairline{0.28f, 0.25f, 0.22f};
-constexpr f32 kPaperHairlineAlpha = 0.20f;
-constexpr Vec3 kPaperFocusPill{0.08f, 0.30f, 0.58f};
-constexpr f32 kPaperSurfaceAlpha = 0.96f;
-
-// HighContrast palette tokens (WCAG AAA >= 7.0:1).
-constexpr Vec3 kHighContrastBgSurface{0.02f, 0.02f, 0.03f};
-constexpr Vec3 kHighContrastBgElevated{0.08f, 0.08f, 0.10f};
-constexpr Vec3 kHighContrastTextPrimary{1.0f, 1.0f, 1.0f};
-constexpr Vec3 kHighContrastTextSecondary{0.90f, 0.92f, 0.96f};
-constexpr Vec3 kHighContrastAccent{1.0f, 0.86f, 0.20f};
-constexpr Vec3 kHighContrastHairline{0.92f, 0.92f, 0.96f};
-constexpr f32 kHighContrastHairlineAlpha = 0.65f;
-constexpr Vec3 kHighContrastFocusPill{1.0f, 0.92f, 0.30f};
-constexpr f32 kHighContrastSurfaceAlpha = 1.0f;
 
 // Surface geometry tokens per density.
 constexpr f32 kModernCornerRadiusPx = 10.0f;
@@ -98,8 +54,6 @@ constexpr f32 kClassicPaddingXPx = 12.0f;
 constexpr f32 kClassicPaddingYPx = 10.0f;
 constexpr f32 kClassicFocusRadiusPx = 2.0f;
 constexpr f32 kClassicSpacingPx = 8.0f;
-
-constexpr f32 kHighContrastFocusBorderPx = 3.0f;
 
 // Motion timing tokens (always <= 100 ms).
 constexpr f32 kCrispTransitionMs = 65.0f;
@@ -255,60 +209,16 @@ f32 ComputeWcagContrastRatio(Vec3 fg_srgb, Vec3 bg_srgb) noexcept {
     return (lighter + kWcagContrastOffset) / (darker + kWcagContrastOffset);
 }
 
-ThemePalette ResolveThemePalette(UiThemePreset preset) noexcept {
-    switch (preset) {
-    case UiThemePreset::ClassicRoyalBlue:
-        return {.bg_surface = kClassicRoyalBgSurface,
-                .bg_elevated = kClassicRoyalBgElevated,
-                .text_primary = kClassicRoyalTextPrimary,
-                .text_secondary = kClassicRoyalTextSecondary,
-                .accent = kClassicRoyalAccent,
-                .hairline_rgb = kClassicRoyalHairline,
-                .hairline_alpha = kClassicRoyalHairlineAlpha,
-                .focus_pill_rgb = kClassicRoyalFocusPill,
-                .surface_alpha = kClassicRoyalSurfaceAlpha};
-    case UiThemePreset::MidnightSlate:
-        return {.bg_surface = kMidnightBgSurface,
-                .bg_elevated = kMidnightBgElevated,
-                .text_primary = kMidnightTextPrimary,
-                .text_secondary = kMidnightTextSecondary,
-                .accent = kMidnightAccent,
-                .hairline_rgb = kMidnightHairline,
-                .hairline_alpha = kMidnightHairlineAlpha,
-                .focus_pill_rgb = kMidnightFocusPill,
-                .surface_alpha = kMidnightSurfaceAlpha};
-    case UiThemePreset::AzureCrystal:
-        return {.bg_surface = kAzureBgSurface,
-                .bg_elevated = kAzureBgElevated,
-                .text_primary = kAzureTextPrimary,
-                .text_secondary = kAzureTextSecondary,
-                .accent = kAzureAccent,
-                .hairline_rgb = kAzureHairline,
-                .hairline_alpha = kAzureHairlineAlpha,
-                .focus_pill_rgb = kAzureFocusPill,
-                .surface_alpha = kAzureSurfaceAlpha};
-    case UiThemePreset::WarmPaper:
-        return {.bg_surface = kPaperBgSurface,
-                .bg_elevated = kPaperBgElevated,
-                .text_primary = kPaperTextPrimary,
-                .text_secondary = kPaperTextSecondary,
-                .accent = kPaperAccent,
-                .hairline_rgb = kPaperHairline,
-                .hairline_alpha = kPaperHairlineAlpha,
-                .focus_pill_rgb = kPaperFocusPill,
-                .surface_alpha = kPaperSurfaceAlpha};
-    case UiThemePreset::HighContrast:
-        return {.bg_surface = kHighContrastBgSurface,
-                .bg_elevated = kHighContrastBgElevated,
-                .text_primary = kHighContrastTextPrimary,
-                .text_secondary = kHighContrastTextSecondary,
-                .accent = kHighContrastAccent,
-                .hairline_rgb = kHighContrastHairline,
-                .hairline_alpha = kHighContrastHairlineAlpha,
-                .focus_pill_rgb = kHighContrastFocusPill,
-                .surface_alpha = kHighContrastSurfaceAlpha};
-    }
-    return ResolveThemePalette(UiThemePreset::ClassicRoyalBlue);
+ThemePalette ResolveThemePalette(UiThemePreset) noexcept {
+    return {.bg_surface = kClassicRoyalBgSurface,
+            .bg_elevated = kClassicRoyalBgElevated,
+            .text_primary = kClassicRoyalTextPrimary,
+            .text_secondary = kClassicRoyalTextSecondary,
+            .accent = kClassicRoyalAccent,
+            .hairline_rgb = kClassicRoyalHairline,
+            .hairline_alpha = kClassicRoyalHairlineAlpha,
+            .focus_pill_rgb = kClassicRoyalFocusPill,
+            .surface_alpha = kClassicRoyalSurfaceAlpha};
 }
 
 SurfaceStyleTokens ResolveSurfaceStyle(LayoutDensityStyle density, UiThemePreset theme) noexcept {
@@ -353,9 +263,6 @@ SurfaceStyleTokens ResolveSurfaceStyle(LayoutDensityStyle density, UiThemePreset
         break;
     }
 
-    if (theme == UiThemePreset::HighContrast) {
-        tokens.focus_pill_border_px = std::max(tokens.focus_pill_border_px, kHighContrastFocusBorderPx);
-    }
     return tokens;
 }
 
@@ -504,14 +411,25 @@ void StudioPreviewCompare::SetLiveGpuMs(f32 gpu_ms) noexcept {
     m_live_gpu_ms = std::max(0.0f, gpu_ms);
 }
 
+bool IsHandheldViewport(UVec2 platform_res, f32 dp_ratio) noexcept {
+    constexpr f32 kMinDpRatio = 0.5f;
+    constexpr f32 kMaxDpRatio = 4.0f;
+    constexpr f32 kHandheldMaxLogicalWidth = 1280.0f;
+    constexpr f32 kHandheldMaxLogicalHeight = 800.0f;
+    const u32 safe_w = std::max(1u, platform_res.x);
+    const u32 safe_h = std::max(1u, platform_res.y);
+    const f32 safe_dp = std::clamp(dp_ratio > 0.0f ? dp_ratio : 1.0f, kMinDpRatio, kMaxDpRatio);
+    const f32 logical_w = static_cast<f32>(safe_w) / safe_dp;
+    const f32 logical_h = static_cast<f32>(safe_h) / safe_dp;
+    return logical_w <= kHandheldMaxLogicalWidth && logical_h <= kHandheldMaxLogicalHeight;
+}
+
 ResolutionSpaces ResolveResolutionSpaces(UVec2 game_res, UVec2 platform_res, f32 platform_dpi_scale,
                                          LayoutDensityStyle density, f32 user_ui_scale) noexcept {
     constexpr f32 kMinDpRatio = 0.5f;
     constexpr f32 kMaxDpRatio = 4.0f;
     constexpr f32 kMinUserScale = 0.75f;
     constexpr f32 kMaxUserScale = 2.0f;
-    constexpr u32 kHandheldMaxWidth = 1280u;
-    constexpr u32 kHandheldMaxHeight = 800u;
     constexpr f32 kModernBodyDp = 16.0f;
     constexpr f32 kCompactBodyDp = 15.0f;
     constexpr f32 kHandheldMinBodyPx = 18.0f;
@@ -525,8 +443,8 @@ ResolutionSpaces ResolveResolutionSpaces(UVec2 game_res, UVec2 platform_res, f32
     const f32 safe_user = std::clamp(user_ui_scale > 0.0f ? user_ui_scale : 1.0f, kMinUserScale, kMaxUserScale);
     const f32 dp_ratio = std::clamp(safe_dpi * safe_user, kMinDpRatio, kMaxDpRatio);
 
-    const bool handheld_display = density == LayoutDensityStyle::Handheld ||
-                                  (safe_platform.x <= kHandheldMaxWidth && safe_platform.y <= kHandheldMaxHeight);
+    const bool handheld_display =
+        density == LayoutDensityStyle::Handheld || IsHandheldViewport(safe_platform, dp_ratio);
     f32 base_body_dp = kModernBodyDp;
     if (density == LayoutDensityStyle::Compact) {
         base_body_dp = kCompactBodyDp;

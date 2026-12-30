@@ -1,3 +1,4 @@
+#include <engine/client/ui/layout_craft.hpp>
 #include <engine/core/memory/string_map.hpp>
 #include <engine/platform/system_fonts.hpp>
 
@@ -279,6 +280,20 @@ struct OverlayHost::Impl final : Rml::EventListener {
         }
     }
 
+    void ApplyLayoutClasses(Rml::ElementDocument* doc) const {
+        if (doc == nullptr || context == nullptr) return;
+        const bool handheld = ui::IsHandheldViewport(
+            {static_cast<core::u32>(std::max(1, viewport_width)), static_cast<core::u32>(std::max(1, viewport_height))},
+            context->GetDensityIndependentPixelRatio());
+        doc->SetClass("layout-handheld", handheld);
+    }
+
+    void SyncAllDocumentLayoutClasses() const {
+        if (context == nullptr) return;
+        const core::i32 count = context->GetNumDocuments();
+        for (core::i32 i = 0; i < count; ++i) ApplyLayoutClasses(context->GetDocument(i));
+    }
+
     bool Load(const Rml::String& markup, const Rml::String& path) {
         if (markup.empty()) return false;
         if (markup.contains("data-model")) {
@@ -298,6 +313,7 @@ struct OverlayHost::Impl final : Rml::EventListener {
         }
         auto* doc = context->LoadDocumentFromMemory(markup, path);
         if (!doc) return false;
+        ApplyLayoutClasses(doc);
         doc->AddEventListener(Rml::EventId::Click, this);
         doc->AddEventListener(Rml::EventId::Change, this);
         doc->Show();
@@ -405,6 +421,7 @@ void OverlayHost::Resize(core::i32 viewport_width, core::i32 viewport_height) {
     m_impl->context->SetDimensions(Rml::Vector2i{w, h});
     m_impl->viewport_width = w;
     m_impl->viewport_height = h;
+    m_impl->SyncAllDocumentLayoutClasses();
     ++m_impl->content_generation;
 }
 
@@ -417,6 +434,7 @@ void OverlayHost::SetDpRatio(core::f32 dp_ratio) {
     std::scoped_lock lock{runtime.mutex};
     if (m_impl->context->GetDensityIndependentPixelRatio() == clamped) return;
     m_impl->context->SetDensityIndependentPixelRatio(clamped);
+    m_impl->SyncAllDocumentLayoutClasses();
     ++m_impl->content_generation;
 }
 

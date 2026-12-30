@@ -20,10 +20,6 @@ enum class LayoutDensityStyle : u8 {
 
 enum class UiThemePreset : u8 {
     ClassicRoyalBlue = 0u,
-    MidnightSlate,
-    AzureCrystal,
-    WarmPaper,
-    HighContrast,
 };
 
 enum class MotionFeelProfile : u8 {
@@ -110,13 +106,15 @@ struct ResolutionSpaces {
     f32 caption_font_px = 14.0f;
 };
 
+[[nodiscard]] bool IsHandheldViewport(UVec2 platform_res, f32 dp_ratio = 1.0f) noexcept;
 [[nodiscard]] ResolutionSpaces ResolveResolutionSpaces(UVec2 game_res, UVec2 platform_res, f32 platform_dpi_scale,
                                                        LayoutDensityStyle density, f32 user_ui_scale = 1.0f) noexcept;
 
 [[nodiscard]] f32 ComputeWcagRelativeLuminance(Vec3 srgb) noexcept;
 [[nodiscard]] f32 ComputeWcagContrastRatio(Vec3 fg_srgb, Vec3 bg_srgb) noexcept;
-[[nodiscard]] ThemePalette ResolveThemePalette(UiThemePreset preset) noexcept;
-[[nodiscard]] SurfaceStyleTokens ResolveSurfaceStyle(LayoutDensityStyle density, UiThemePreset theme) noexcept;
+[[nodiscard]] ThemePalette ResolveThemePalette(UiThemePreset preset = UiThemePreset::ClassicRoyalBlue) noexcept;
+[[nodiscard]] SurfaceStyleTokens ResolveSurfaceStyle(LayoutDensityStyle density,
+                                                     UiThemePreset theme = UiThemePreset::ClassicRoyalBlue) noexcept;
 [[nodiscard]] MotionTimingSpec ResolveMotionTiming(MotionFeelProfile profile, bool reduced_motion) noexcept;
 
 [[nodiscard]] NonStretchyPanelRect ComputeNonStretchyPanelRect(u32 viewport_w, u32 viewport_h,
