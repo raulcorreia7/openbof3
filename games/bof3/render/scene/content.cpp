@@ -228,6 +228,49 @@ void SceneHost::CommitLiveCatalog(sim::PrototypeDb catalog, bof3::core::StableId
     story::spells::HydrateFromCatalog(m_story_audio->bmagic, m_story_audio->live_catalog, &m_story_audio->stable_ids);
 }
 
+void SceneHost::SyncLivePrototypesFromLuau(const sim::PrototypeDb& db) {
+    bof3::core::StableIdRegistry updated_ids = m_story_audio->stable_ids;
+    updated_ids.RegisterFromCatalog(db);
+    CommitLiveCatalog(db, std::move(updated_ids));
+
+    for (const CharacterId cid : m_roster.active_members) {
+        if (auto* ch = m_roster.Find(cid); ch != nullptr) {
+            party::MasterRoster::RemoveSecondaryMods(*ch);
+            m_story_audio->masters.ApplySecondaryMods(*ch);
+            (void)m_roster.RecomputeStats(cid);
+        }
+    }
+
+    if (auto* battle = std::get_if<BattleScene>(&m_scene)) {
+        for (usize i = 0u; i < battle->enemies.size() && i < battle->enemy_defs.size(); ++i) {
+            const Enemy updated = m_catalog_view.OverlayEnemy(battle->enemy_defs[i]);
+            battle->enemy_defs[i] = updated;
+            if (auto* eb = battle->roster.Find(battle->enemies[i]); eb != nullptr) {
+                eb->base.max_hp = std::max<i64>(1, updated.hp);
+                eb->base.max_ap = std::max<i64>(0, updated.ap);
+                eb->base.power = updated.pwr;
+                eb->base.defense = updated.def;
+                eb->base.agility = updated.agl;
+                eb->base.intelligence = updated.intellect;
+                eb->stats.max_hp = eb->base.max_hp;
+                eb->stats.max_ap = eb->base.max_ap;
+                eb->stats.power = eb->base.power;
+                eb->stats.defense = eb->base.defense;
+                eb->stats.agility = eb->base.agility;
+                eb->stats.intelligence = eb->base.intelligence;
+                if (eb->vitals.hp > eb->stats.max_hp) eb->vitals.hp = eb->stats.max_hp;
+            }
+        }
+    }
+
+    if (auto* shop = std::get_if<ShopScene>(&m_scene); shop != nullptr && m_content != nullptr) {
+        shop->controller.SetCatalog(&m_catalog_view);
+        shop->controller.SetTab(shop->controller.ActiveTab(), *m_content);
+    }
+
+    EnforceRuntimeRuleLimits();
+}
+
 void SceneHost::HydrateCatalogSubsystems() {
     sim::PrototypeDb baseline{};
     bof3::core::StableIdRegistry ids{};

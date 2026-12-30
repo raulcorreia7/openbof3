@@ -73,7 +73,10 @@ constexpr usize kWorldRouteDotsPerEdge = 4u;
 constexpr f32 kWorldMaxRouteSpanSq = 1600.0f;
 constexpr f32 kWorldRouteDotLift = 0.22f;
 constexpr f32 kWorldPinLift = 0.15f;
-constexpr f32 kWorldCaptionLift = 1.05f;
+constexpr f32 kWorldCaptionLift = 1.55f;
+constexpr f32 kWorldCaptionLeaderClearance = 0.42f;
+constexpr f32 kWorldCaptionNearLeaderSq = 5.0625f;
+constexpr f32 kWorldLeaderSpriteTopHeight = 1.50f;
 constexpr f32 kWorldAirLift = 1.6f;
 constexpr f32 kWorldQuestionLift = 1.85f;
 constexpr u32 kWorldLayerDot = 2u;
@@ -824,6 +827,14 @@ void SceneHost::RenderWorldMapScene(const sdk::HostServiceTable* services, const
         }
         if (emitted_route_dots) scratch.draw_meta.push_back(MakeSceneEffectMeta(kWorldDotTexId));
 
+        const bool airborne = (wm.controller.Vehicle() == world::WorldVehicle::Air);
+        const bool on_ship = (wm.controller.Vehicle() == world::WorldVehicle::Ship ||
+                              wm.controller.Vehicle() == world::WorldVehicle::BlackShip);
+        const f32 leader_lift =
+            airborne ? kWorldAirLift
+                     : (on_ship ? (0.32f + 0.06f * std::sin(static_cast<f32>(m_tick_count) * 0.14f)) : 0.0f);
+        const f32 leader_top_y = leader_pos.y + leader_lift + kWorldLeaderSpriteTopHeight;
+
         bool emitted_marker_meta = false;
         const world::WorldLocationNode* nearest = wm.controller.NearestNode();
         for (const auto& node : nodes) {
@@ -859,12 +870,19 @@ void SceneHost::RenderWorldMapScene(const sdk::HostServiceTable* services, const
                     const u64 cap_tex = kWorldCaptionTexBaseId + (u64{wm.world_area_id} << 8u) + li;
                     UploadEnemyImageCached(services, scratch.uploaded_stamps, cap_tex, lm.caption);
                     const bool highlighted = (nearest != nullptr && nearest == &node);
+                    const f32 ldx = node.position.x - leader_pos.x;
+                    const f32 ldz = node.position.y - leader_pos.z;
+                    const bool near_leader = highlighted || ((ldx * ldx + ldz * ldz) <= kWorldCaptionNearLeaderSq);
+                    const f32 caption_y =
+                        near_leader ? std::max(base_y + kWorldCaptionLift, leader_top_y + kWorldCaptionLeaderClearance)
+                                    : (base_y + kWorldCaptionLift);
+                    const u32 caption_layer = near_leader ? kWorldLayerQuestion : kWorldLayerCaption;
                     const sdk::ColorRGBA cap_tint =
                         highlighted ? kWhiteColor : sdk::ColorRGBA{0.92f, 0.92f, 0.96f, 0.92f};
                     const sdk::Float2 cap_sz = ComputeSpriteWorldSize(&lm.caption, 2.0f, 0.62f);
-                    scratch.sprites.push_back(
-                        MakeWorldBillboard({node.position.x, base_y + kWorldCaptionLift, node.position.y}, cap_sz,
-                                           cap_tint, cap_tex, kWorldLayerCaption, sdk::kBlendAlpha, false));
+                    scratch.sprites.push_back(MakeWorldBillboard({node.position.x, caption_y, node.position.y}, cap_sz,
+                                                                 cap_tint, cap_tex, caption_layer, sdk::kBlendAlpha,
+                                                                 false));
                     scratch.draw_meta.push_back(MakeSceneEffectMeta(cap_tex, base_y));
                     break;
                 }
@@ -884,14 +902,8 @@ void SceneHost::RenderWorldMapScene(const sdk::HostServiceTable* services, const
         const sim::RenderImage* leader_img = (m_content != nullptr && leader_idx < m_content->sprites.size())
                                                  ? &m_content->sprites[leader_idx]
                                                  : nullptr;
-        const bool airborne = (wm.controller.Vehicle() == world::WorldVehicle::Air);
-        const bool on_ship = (wm.controller.Vehicle() == world::WorldVehicle::Ship ||
-                              wm.controller.Vehicle() == world::WorldVehicle::BlackShip);
-        const f32 lift = airborne
-                             ? kWorldAirLift
-                             : (on_ship ? (0.32f + 0.06f * std::sin(static_cast<f32>(m_tick_count) * 0.14f)) : 0.0f);
         const f32 leader_ground_y = wm.controller.SampleFieldHeight({leader_pos.x, leader_pos.z});
-        scratch.sprites.push_back(MakeWorldBillboard({leader_pos.x, leader_pos.y + lift, leader_pos.z},
+        scratch.sprites.push_back(MakeWorldBillboard({leader_pos.x, leader_pos.y + leader_lift, leader_pos.z},
                                                      ComputeSpriteWorldSize(leader_img, 0.95f, 1.45f), kWhiteColor,
                                                      leader_tex, kWorldLayerLeader));
         scratch.draw_meta.push_back(MakeSceneActorMeta(leader_tex, leader_ground_y, !airborne));

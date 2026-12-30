@@ -440,6 +440,8 @@ void OrderScriptsByPlan(const std::vector<io::PlannedPackage>& planned, std::vec
 } // namespace
 
 void SceneHost::RegisterLuauHostExtensions(sim::LuauHost& luau) {
+    luau.SetPrototypesChangedHook([this](const sim::PrototypeDb& db, u64) { SyncLivePrototypesFromLuau(db); });
+
     luau.RegisterHostFunction("game", "tick", [this](StrView, Span<const sim::LuauScalar>) {
         return std::vector<sim::LuauScalar>{static_cast<f64>(TickCount())};
     });

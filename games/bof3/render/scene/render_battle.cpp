@@ -57,9 +57,12 @@ constexpr u32 kVictoryHopHalfPeriod = 8u;
 constexpr u8 kEnemyDeathDissolveTicks = 18u;
 constexpr f32 kBattleEnemySpacingX = 1.8f;
 constexpr f32 kBattleEnemyOffsetZ = 1.6f;
-constexpr f32 kBattlePartySpacingX = 1.4f;
+constexpr f32 kMyriaEnemyOffsetZ = 0.85f;
 constexpr f32 kBattlePartyOffsetZ = 1.4f;
-constexpr f32 kBattleFormationZScale = 0.4f;
+constexpr f32 kMyriaPartyOffsetZ = 1.15f;
+constexpr u32 kMyriaFightAreaId = 198u;
+constexpr u32 kMyriaBossId = 55u;
+constexpr u32 kMyriaEnemyId = 181u;
 constexpr f32 kLogicalScreenW = 320.0f;
 constexpr f32 kLogicalScreenH = 240.0f;
 constexpr f32 kPopupHeadHeight = 1.15f;
@@ -100,8 +103,95 @@ constexpr f32 kPopupBounceDuration = 14.0f;
     return open;
 }
 
-[[nodiscard]] Vec3 ComputeSafeBattleArenaCenter(const FieldMap* area, const ReturnLocation& ret,
-                                                bool is_boss) noexcept {
+[[nodiscard]] Opt<Vec3> ComputeMyriaStarPlatformCenter(const FieldMap& area, f32 walk_cx, f32 walk_cz, f32 fallback_y,
+                                                       bool has_walkable) noexcept {
+    constexpr f32 kMaxFlatDeltaY = 0.35f;
+    constexpr f32 kMinQuadArea = 0.05f;
+    constexpr f32 kMaxDeckDistSq = 100.0f;
+    constexpr f64 kMinTotalDeckArea = 0.5;
+
+    if (!area.geometry.empty()) {
+        const auto accumulate = [&](bool filter_near_walk) noexcept -> Opt<Vec3> {
+            f64 sum_x = 0.0;
+            f64 sum_y = 0.0;
+            f64 sum_z = 0.0;
+            f64 sum_area = 0.0;
+            for (const auto& q : area.geometry) {
+                if (q.semi_transparent) continue;
+                f32 min_x = q.vertices[0].x;
+                f32 max_x = q.vertices[0].x;
+                f32 min_y = q.vertices[0].y;
+                f32 max_y = q.vertices[0].y;
+                f32 min_z = q.vertices[0].z;
+                f32 max_z = q.vertices[0].z;
+                f32 cx = 0.0f;
+                f32 cy = 0.0f;
+                f32 cz = 0.0f;
+                for (const Vec3& v : q.vertices) {
+                    min_x = std::min(min_x, v.x);
+                    max_x = std::max(max_x, v.x);
+                    min_y = std::min(min_y, v.y);
+                    max_y = std::max(max_y, v.y);
+                    min_z = std::min(min_z, v.z);
+                    max_z = std::max(max_z, v.z);
+                    cx += v.x;
+                    cy += v.y;
+                    cz += v.z;
+                }
+                cx *= 0.25f;
+                cy *= 0.25f;
+                cz *= 0.25f;
+                if ((max_y - min_y) > kMaxFlatDeltaY) continue;
+                const f32 area_xz = (max_x - min_x) * (max_z - min_z);
+                if (area_xz < kMinQuadArea) continue;
+                if (filter_near_walk) {
+                    const f32 dx = cx - walk_cx;
+                    const f32 dz = cz - walk_cz;
+                    if (dx * dx + dz * dz > kMaxDeckDistSq) continue;
+                }
+                const f64 w = static_cast<f64>(area_xz);
+                sum_x += static_cast<f64>(cx) * w;
+                sum_y += static_cast<f64>(cy) * w;
+                sum_z += static_cast<f64>(cz) * w;
+                sum_area += w;
+            }
+            if (sum_area >= kMinTotalDeckArea) {
+                return Vec3{static_cast<f32>(sum_x / sum_area), static_cast<f32>(sum_y / sum_area),
+                            static_cast<f32>(sum_z / sum_area)};
+            }
+            return std::nullopt;
+        };
+        if (has_walkable) {
+            if (const auto hit = accumulate(true)) return hit;
+        }
+        if (const auto hit = accumulate(false)) return hit;
+    }
+
+    if (!area.grid.empty() && area.width > 0u && area.height > 0u) {
+        const usize n = std::min(area.grid.size(), usize{area.width} * area.height);
+        f64 sum_x = 0.0;
+        f64 sum_z = 0.0;
+        usize count = 0u;
+        for (usize idx = 0u; idx < n; ++idx) {
+            if (area.grid[idx] == 0u) continue;
+            sum_x += static_cast<f64>(idx % area.width) + 0.5;
+            sum_z += static_cast<f64>(idx / area.width) + 0.5;
+            ++count;
+        }
+        if (count > 0u) {
+            const f32 gx = static_cast<f32>(sum_x / static_cast<f64>(count));
+            const f32 gz = static_cast<f32>(sum_z / static_cast<f64>(count));
+            const f32 gy = !area.corner_heights.empty()
+                               ? SampleTerrainHeight(area.width, area.height, area.corner_heights, {gx, gz})
+                               : fallback_y;
+            return Vec3{gx, gy, gz};
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] Vec3 ComputeSafeBattleArenaCenter(const FieldMap* area, const ReturnLocation& ret, bool is_boss,
+                                                bool is_myria_arena) noexcept {
     Vec3 center = ret.valid ? ret.position : Vec3{kBattleCamCenter, 0.0f, kBattleCamCenter};
     if (area == nullptr || area->width == 0u || area->height == 0u ||
         area->cell_flags.size() < usize{area->width} * area->height) {
@@ -110,7 +200,7 @@ constexpr f32 kPopupBounceDuration = 14.0f;
     const i32 cx = static_cast<i32>(std::floor(center.x));
     const i32 cz = static_cast<i32>(std::floor(center.z));
     const bool center_open =
-        IsWalkableArenaCell(*area, cx, cz) && CountOpenArenaNeighborhood(*area, cx, cz, 1) >= 6 &&
+        !is_myria_arena && IsWalkableArenaCell(*area, cx, cz) && CountOpenArenaNeighborhood(*area, cx, cz, 1) >= 6 &&
         (!is_boss || (IsWalkableArenaCell(*area, cx, cz - 2) && IsWalkableArenaCell(*area, cx, cz + 2)));
     if (center_open) {
         if (!area->corner_heights.empty()) {
@@ -130,9 +220,18 @@ constexpr f32 kPopupBounceDuration = 14.0f;
             ++walkable_count;
         }
     }
-    if (walkable_count == 0u) return center;
-    const f32 centroid_x = static_cast<f32>(sum_x / static_cast<f64>(walkable_count));
-    const f32 centroid_z = static_cast<f32>(sum_z / static_cast<f64>(walkable_count));
+    const bool has_walkable = walkable_count > 0u;
+    const f32 centroid_x = has_walkable ? static_cast<f32>(sum_x / static_cast<f64>(walkable_count)) : center.x;
+    const f32 centroid_z = has_walkable ? static_cast<f32>(sum_z / static_cast<f64>(walkable_count)) : center.z;
+    if (is_myria_arena) {
+        // Anchor Myria's area198 star-platform battle squarely on the visual octagonal deck center
+        // so Myria's back coils sit inside the star platform rather than overhanging the upper rim.
+        if (const auto star_center =
+                ComputeMyriaStarPlatformCenter(*area, centroid_x, centroid_z, center.y, has_walkable)) {
+            return *star_center;
+        }
+    }
+    if (!has_walkable) return center;
     const bool prefer_centroid =
         is_boss || cx <= 0 || cz <= 0 || static_cast<u32>(cx) >= area->width || static_cast<u32>(cz) >= area->height;
     const f32 ref_x = prefer_centroid ? centroid_x : center.x;
@@ -235,40 +334,63 @@ void EnsureSpellVfxTexturesUploaded(const sdk::HostServiceTable* services, const
 }
 
 [[nodiscard]] Vec3 ComputeBattleEnemyWorldPos(const FieldMap* area, Vec3 arena_center, usize index, usize total_enemies,
-                                              bool is_acting) noexcept {
+                                              bool is_acting, bool is_myria_arena = false) noexcept {
     const f32 half_span = 0.5f * static_cast<f32>(total_enemies > 0u ? total_enemies - 1u : 0u);
     const f32 ex = arena_center.x + (static_cast<f32>(index) - half_span) * kBattleEnemySpacingX;
-    const f32 ez = arena_center.z - kBattleEnemyOffsetZ + (is_acting ? kBattleLungeOffset : 0.0f);
-    const f32 ey = (area != nullptr && !area->corner_heights.empty())
-                       ? SampleTerrainHeight(area->width, area->height, area->corner_heights, {ex, ez})
-                       : arena_center.y;
+    const f32 base_z = is_myria_arena ? kMyriaEnemyOffsetZ : kBattleEnemyOffsetZ;
+    const f32 ez = arena_center.z - base_z + (is_acting ? kBattleLungeOffset : 0.0f);
+    f32 ey = (area != nullptr && !area->corner_heights.empty())
+                 ? SampleTerrainHeight(area->width, area->height, area->corner_heights, {ex, ez})
+                 : arena_center.y;
+    if (is_myria_arena && std::isfinite(arena_center.y)) ey = std::max(ey, arena_center.y);
     return {ex, ey, ez};
 }
 
 [[nodiscard]] Vec3 ComputeBattlePartyWorldPos(const FieldMap* area, Vec3 arena_center, battle::FormationId formation,
-                                              usize index, usize total_party, bool is_acting) noexcept {
+                                              usize index, usize total_party, bool is_acting,
+                                              bool is_myria_arena = false) noexcept {
+    constexpr f32 kPartyArcStepX = 1.35f;
+    constexpr f32 kPartyArcStepZ = -0.95f;
+    constexpr f32 kPartyArcCurveZ = 0.14f;
+    constexpr f32 kPartyFormOffsetXScale = 0.35f;
+    constexpr f32 kPartyFormOffsetZScale = 0.25f;
+    constexpr f32 kMyriaPartySpacingScale = 0.85f;
+    constexpr f32 kExpandedPartyBaseSpan = 3.45f;
+
     const auto& layout = battle::CombatResolver::FormationSpec(formation);
     const f32 half_span = 0.5f * static_cast<f32>(total_party > 0u ? total_party - 1u : 0u);
-    const f32 px = arena_center.x + (static_cast<f32>(index) - half_span) * kBattlePartySpacingX +
-                   layout.MemberOffsetX(index) * 0.5f;
-    const f32 pz = arena_center.z + kBattlePartyOffsetZ + layout.MemberOffsetZ(index) * kBattleFormationZScale -
+    const f32 slot_offset = static_cast<f32>(index) - half_span;
+    f32 spacing_scale =
+        total_party > battle::kClassicPartySlots ? (kExpandedPartyBaseSpan / static_cast<f32>(total_party)) : 1.0f;
+    if (is_myria_arena) spacing_scale *= kMyriaPartySpacingScale;
+
+    // Spread party slots along the isometric screen-horizontal diagonal (+X, -Z) with a subtle
+    // concave battle arc so 3-hero parties (Ryu/Nina/Rei) stand clearly separated with zero overlap.
+    const f32 base_z = is_myria_arena ? kMyriaPartyOffsetZ : kBattlePartyOffsetZ;
+    const f32 px = arena_center.x + slot_offset * kPartyArcStepX * spacing_scale +
+                   layout.MemberOffsetX(index) * kPartyFormOffsetXScale * spacing_scale;
+    const f32 pz = arena_center.z + base_z + slot_offset * kPartyArcStepZ * spacing_scale +
+                   slot_offset * slot_offset * kPartyArcCurveZ * spacing_scale +
+                   layout.MemberOffsetZ(index) * kPartyFormOffsetZScale * spacing_scale -
                    (is_acting ? kBattleLungeOffset : 0.0f);
-    const f32 py = (area != nullptr && !area->corner_heights.empty())
-                       ? SampleTerrainHeight(area->width, area->height, area->corner_heights, {px, pz})
-                       : arena_center.y;
+    f32 py = (area != nullptr && !area->corner_heights.empty())
+                 ? SampleTerrainHeight(area->width, area->height, area->corner_heights, {px, pz})
+                 : arena_center.y;
+    if (is_myria_arena && std::isfinite(arena_center.y)) py = std::max(py, arena_center.y);
     return {px, py, pz};
 }
 
 [[nodiscard]] Opt<Vec3> ResolveBattleActorWorldPos(const FieldMap* area, Vec3 arena_center, const BattleScene& battle,
-                                                   BattlerId id) noexcept {
+                                                   BattlerId id, bool is_myria_arena = false) noexcept {
     for (usize i = 0u; i < battle.allies.size(); ++i) {
         if (battle.allies[i] == id) {
-            return ComputeBattlePartyWorldPos(area, arena_center, battle.formation, i, battle.allies.size(), false);
+            return ComputeBattlePartyWorldPos(area, arena_center, battle.formation, i, battle.allies.size(), false,
+                                              is_myria_arena);
         }
     }
     for (usize i = 0u; i < battle.enemies.size(); ++i) {
         if (battle.enemies[i] == id) {
-            return ComputeBattleEnemyWorldPos(area, arena_center, i, battle.enemy_defs.size(), false);
+            return ComputeBattleEnemyWorldPos(area, arena_center, i, battle.enemy_defs.size(), false, is_myria_arena);
         }
     }
     return std::nullopt;
@@ -305,15 +427,15 @@ void EnsureSpellVfxTexturesUploaded(const sdk::HostServiceTable* services, const
 }
 
 [[nodiscard]] Vec3 ComputeDynamicBattleCameraTarget(const FieldMap* area, Vec3 arena_center, const BattleScene& battle,
-                                                    u32 tick) noexcept {
+                                                    u32 tick, bool is_myria_arena) noexcept {
     constexpr f32 kTargetBias = 0.30f;
     constexpr f32 kExecuteMidBias = 0.45f;
     constexpr f32 kShakeAmp = 0.14f;
     constexpr f32 kVictoryCamOffsetZ = 0.8f;
     Vec3 cam_target = arena_center;
     if (battle.phase == BattlePhase::Execute) {
-        const auto a_pos = ResolveBattleActorWorldPos(area, arena_center, battle, battle.exec_actor);
-        const auto t_pos = ResolveBattleActorWorldPos(area, arena_center, battle, battle.exec_target);
+        const auto a_pos = ResolveBattleActorWorldPos(area, arena_center, battle, battle.exec_actor, is_myria_arena);
+        const auto t_pos = ResolveBattleActorWorldPos(area, arena_center, battle, battle.exec_target, is_myria_arena);
         if (a_pos.has_value() && t_pos.has_value()) {
             const Vec3 mid = (*a_pos + *t_pos) * 0.5f;
             cam_target = arena_center + (mid - arena_center) * kExecuteMidBias;
@@ -321,7 +443,8 @@ void EnsureSpellVfxTexturesUploaded(const sdk::HostServiceTable* services, const
         if (battle.hurt_flash_ticks > 0u) cam_target.x += ((tick & 1u) == 0u ? 1.0f : -1.0f) * kShakeAmp;
     } else if (IsBattleCommandPhase(battle.phase) && battle.ring.Layer() == battle::RingLayer::TargetSelect &&
                !battle.ring.TargetAll()) {
-        if (const auto t_pos = ResolveBattleActorWorldPos(area, arena_center, battle, battle.ring.SelectedTarget())) {
+        if (const auto t_pos =
+                ResolveBattleActorWorldPos(area, arena_center, battle, battle.ring.SelectedTarget(), is_myria_arena)) {
             cam_target = arena_center + (*t_pos - arena_center) * kTargetBias;
         }
     } else if (battle.phase == BattlePhase::Victory) {
@@ -441,7 +564,7 @@ struct SampledAnimFrame {
 
 f32 AppendBattleEnemies(const sdk::HostServiceTable* services, const GameContent& content, const FieldMap* area,
                         Vec3 arena_center, const BattleScene& battle, const story::boss::BossEncounter* boss_prog,
-                        RenderScratch& scratch) {
+                        bool is_myria_arena, RenderScratch& scratch) {
     const u8 gen = ContentGenerationTag(content);
     scratch.sprites.reserve(scratch.sprites.size() + battle.enemy_defs.size() + 4u);
     scratch.draw_meta.reserve(scratch.draw_meta.size() + battle.enemy_defs.size() + 4u);
@@ -461,8 +584,8 @@ f32 AppendBattleEnemies(const sdk::HostServiceTable* services, const GameContent
 
     f32 max_enemy_world_h = kBattleEnemySpriteSize;
     SampledAnimFrame primary_boss_sample{};
-    Vec3 primary_boss_pos =
-        ComputeBattleEnemyWorldPos(area, arena_center, 0u, std::max<usize>(1u, battle.enemy_defs.size()), false);
+    Vec3 primary_boss_pos = ComputeBattleEnemyWorldPos(
+        area, arena_center, 0u, std::max<usize>(1u, battle.enemy_defs.size()), false, is_myria_arena);
 
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
         const BattlerId eid = i < battle.enemies.size() ? battle.enemies[i] : kInvalidBattlerId;
@@ -484,7 +607,8 @@ f32 AppendBattleEnemies(const sdk::HostServiceTable* services, const GameContent
                             : MakeBattleAnimTextureId(kAnimKindBattleEnemy, sampled.sprite_id, sampled.clip_id,
                                                       sampled.frame_idx, gen);
         UploadEnemyImageCached(services, scratch.uploaded_stamps, tid, *sampled.image);
-        Vec3 epos = ComputeBattleEnemyWorldPos(area, arena_center, i, battle.enemy_defs.size(), is_acting);
+        Vec3 epos =
+            ComputeBattleEnemyWorldPos(area, arena_center, i, battle.enemy_defs.size(), is_acting, is_myria_arena);
         const f32 floor_y = std::isfinite(epos.y) ? epos.y : 0.0f;
         bool mirror_x = false;
         if (boss_prog != nullptr && i < enemy_to_boss_part.size() &&
@@ -652,7 +776,7 @@ f32 AppendBattleEnemies(const sdk::HostServiceTable* services, const GameContent
 
 void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameContent& content, const FieldMap* area,
                               Vec3 arena_center, const BattleScene& battle, bool adult_era, bool whelp_solo,
-                              RenderScratch& scratch) {
+                              bool is_myria_arena, RenderScratch& scratch) {
     constexpr f32 kBattlePartySpriteW = 1.2f;
     constexpr f32 kBattlePartySpriteH = 1.5f;
     const u8 gen = ContentGenerationTag(content);
@@ -689,11 +813,13 @@ void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameC
         } else if (actor->combatant.guarding) {
             tint = kGuardTintColor;
         }
-        Vec3 ppos = ComputeBattlePartyWorldPos(area, arena_center, battle.formation, i, count, is_acting);
+        Vec3 ppos =
+            ComputeBattlePartyWorldPos(area, arena_center, battle.formation, i, count, is_acting, is_myria_arena);
         if (is_hurt) {
             ppos.z += kBattleHurtRecoilZ;
             if (area != nullptr && !area->corner_heights.empty()) {
                 ppos.y = SampleTerrainHeight(area->width, area->height, area->corner_heights, {ppos.x, ppos.z});
+                if (is_myria_arena && std::isfinite(arena_center.y)) ppos.y = std::max(ppos.y, arena_center.y);
             }
         }
         const f32 floor_y = std::isfinite(ppos.y) ? ppos.y : 0.0f;
@@ -730,14 +856,15 @@ void AppendBattlePartySprites(const sdk::HostServiceTable* services, const GameC
 
 void RenderProjectedBattleTargetCursors(const BattleScene& battle, const FieldMap* area, Vec3 arena_center,
                                         const field::FieldCamera& battle_cam, const ui::RetailUiPresenter& presenter,
-                                        ui::UiDrawBatch& out, u32 tick, u32 viewport_w, u32 viewport_h) {
+                                        ui::UiDrawBatch& out, u32 tick, u32 viewport_w, u32 viewport_h,
+                                        bool is_myria_arena) {
     constexpr f32 kCursorSizePx = 12.0f;
     constexpr f32 kCursorOffsetX = 18.0f;
     constexpr f32 kCursorHeightY = 0.85f;
     const auto canvas = ui::UICanvas::MakeCanvas(viewport_w, viewport_h);
     const auto draw_at = [&](BattlerId id) {
         Vec2 lpos{kBattleRingCenterX, kBattleRingCenterY};
-        if (const auto wpos = ResolveBattleActorWorldPos(area, arena_center, battle, id)) {
+        if (const auto wpos = ResolveBattleActorWorldPos(area, arena_center, battle, id, is_myria_arena)) {
             (void)ProjectWorldToLogical320x240(battle_cam, {wpos->x, wpos->y + kCursorHeightY, wpos->z}, viewport_w,
                                                viewport_h, lpos);
         }
@@ -997,7 +1124,12 @@ void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
     const bool is_boss_fight =
         boss_prog != nullptr ||
         std::ranges::any_of(battle.enemy_defs, [](const Enemy& e) noexcept { return e.boss || e.special_id != 0u; });
-    Vec3 arena_center = ComputeSafeBattleArenaCenter(m_current_area, m_return_location, is_boss_fight);
+    const bool is_myria_arena = (m_current_area_index == kMyriaFightAreaId) ||
+                                (boss_prog != nullptr && boss_prog->boss_id == kMyriaBossId) ||
+                                std::ranges::any_of(battle.enemy_defs, [](const Enemy& e) noexcept {
+                                    return e.id == kMyriaEnemyId || e.special_id == kMyriaBossId;
+                                });
+    Vec3 arena_center = ComputeSafeBattleArenaCenter(m_current_area, m_return_location, is_boss_fight, is_myria_arena);
     const f32 aspect = static_cast<f32>(std::max(1u, m_viewport_w)) / static_cast<f32>(std::max(1u, m_viewport_h));
     u32 extra_cols = 0u;
     if (aspect > kBaseAspect4x3 * kWideDeadzone) {
@@ -1009,8 +1141,8 @@ void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
     const f32 boss_shift_px = ComputeWideBossFramingShiftPx(extra_cols, boss_framing_eligible);
     const f32 max_enemy_world_h = EstimateMaxBattleEnemyWorldHeight(m_content, battle);
 
-    Vec3 cam_target =
-        ComputeDynamicBattleCameraTarget(m_current_area, arena_center, battle, static_cast<u32>(m_tick_count));
+    Vec3 cam_target = ComputeDynamicBattleCameraTarget(m_current_area, arena_center, battle,
+                                                       static_cast<u32>(m_tick_count), is_myria_arena);
     if (boss_shift_px != 0.0f) {
         // Shift camera target rather than world arena_center so rendered actors and spell targets stay 1:1 aligned.
         cam_target.x -= boss_shift_px * kPxToWorldX;
@@ -1042,8 +1174,10 @@ void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
     if (sdk::SupportsRender(services) && m_content != nullptr) {
         const bool adult_era = m_active_scenario_id >= story::Id(story::Chapter::AdultTimeskip);
         const bool whelp = m_active_scenario_id == story::Id(story::Chapter::DaunaMine) && m_roster.ActiveCount() <= 1u;
-        (void)AppendBattleEnemies(services, *m_content, m_current_area, arena_center, battle, boss_prog, render);
-        AppendBattlePartySprites(services, *m_content, m_current_area, arena_center, battle, adult_era, whelp, render);
+        (void)AppendBattleEnemies(services, *m_content, m_current_area, arena_center, battle, boss_prog, is_myria_arena,
+                                  render);
+        AppendBattlePartySprites(services, *m_content, m_current_area, arena_center, battle, adult_era, whelp,
+                                 is_myria_arena, render);
     }
 
     render.ui_batch.Clear();
@@ -1059,7 +1193,7 @@ void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
     if (IsBattleCommandPhase(battle.phase) && !battle.submenu_open) {
         if (battle.ring.Layer() == battle::RingLayer::TargetSelect) {
             RenderProjectedBattleTargetCursors(battle, m_current_area, arena_center, battle_cam, ui_presenter,
-                                               render.ui_batch, tick, m_viewport_w, m_viewport_h);
+                                               render.ui_batch, tick, m_viewport_w, m_viewport_h, is_myria_arena);
         } else {
             ui::RenderCommandRing(battle.ring, ui_presenter, render.ui_batch, kBattleRingCenterX, ring_cy, skin, tick,
                                   m_viewport_w, m_viewport_h);
@@ -1071,8 +1205,8 @@ void SceneHost::RenderBattleScene(const sdk::HostServiceTable* services, const B
     const usize popup_count = std::min(battle.popups.size(), popup_views.size());
     for (usize i = 0u; i < popup_count; ++i) {
         popup_views[i] = battle.popups[i].popup;
-        if (const auto wpos =
-                ResolveBattleActorWorldPos(m_current_area, arena_center, battle, battle.popups[i].target)) {
+        if (const auto wpos = ResolveBattleActorWorldPos(m_current_area, arena_center, battle, battle.popups[i].target,
+                                                         is_myria_arena)) {
             Vec2 lpos{};
             if (ProjectWorldToLogical320x240(battle_cam, {wpos->x, wpos->y + kPopupHeadHeight, wpos->z}, m_viewport_w,
                                              m_viewport_h, lpos)) {

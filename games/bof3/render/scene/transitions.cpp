@@ -142,6 +142,23 @@ constexpr u16 kFairyVillageAreaMax = 180u;
     return false;
 }
 
+[[nodiscard]] bool OverlapsActiveWarp(const FieldMap& area, const FieldStory& story, Vec2 pos) noexcept {
+    for (const auto& p : area.placements) {
+        if (p.kind != PlacementKind::Warp || p.blocks_walk || !p.Active(story, area)) continue;
+        if (field::FieldController::IsPointInWarpTrigger(pos, p)) return true;
+    }
+    return false;
+}
+
+[[nodiscard]] u32 CountWalkableNeighbors(const FieldMap& area, u32 x, u32 z, u16 filler_grid) noexcept {
+    u32 count = 0u;
+    if (x > 0u && IsRawWalkableCell(area, x - 1u, z, filler_grid)) ++count;
+    if (x + 1u < area.width && IsRawWalkableCell(area, x + 1u, z, filler_grid)) ++count;
+    if (z > 0u && IsRawWalkableCell(area, x, z - 1u, filler_grid)) ++count;
+    if (z + 1u < area.height && IsRawWalkableCell(area, x, z + 1u, filler_grid)) ++count;
+    return count;
+}
+
 [[nodiscard]] bool IsDaunaCrystalPit(u16 area_id, Vec3 pos) noexcept {
     return area_id == kDaunaMineAreaId && pos.x >= kDaunaPitMinX && pos.x <= kDaunaPitMaxX && pos.z >= kDaunaPitMinZ &&
            pos.z <= kDaunaPitMaxZ;
@@ -172,7 +189,8 @@ struct SafeSpawnResult {
         cur_ix >= 0 && cur_iz >= 0 && std::cmp_less(cur_ix, area.width) && std::cmp_less(cur_iz, area.height);
     if (!in_dauna_pit && cur_in_bounds &&
         IsCellInOpenComponent(area, static_cast<u32>(cur_ix), static_cast<u32>(cur_iz), active_filler) &&
-        !OverlapsActiveBlocker(area, story, {current_pos.x, current_pos.z})) {
+        !OverlapsActiveBlocker(area, story, {current_pos.x, current_pos.z}) &&
+        (has_explicit_spawn || !OverlapsActiveWarp(area, story, {current_pos.x, current_pos.z}))) {
         return {current_pos, current_facing, false};
     }
 
@@ -189,12 +207,12 @@ struct SafeSpawnResult {
         if (p.kind == PlacementKind::Entrance && p.Active(story, area)) seeds.push_back(p.position);
     }
     for (const auto& p : area.placements) {
-        if (p.kind == PlacementKind::Warp && p.Active(story, area)) seeds.push_back(p.position);
-    }
-    for (const auto& p : area.placements) {
         if ((p.kind == PlacementKind::Actor || p.kind == PlacementKind::Chest) && p.Active(story, area)) {
             seeds.push_back(p.position);
         }
+    }
+    for (const auto& p : area.placements) {
+        if (p.kind == PlacementKind::Warp && p.Active(story, area)) seeds.push_back(p.position);
     }
 
     f64 sum_x = 0.0;
@@ -243,12 +261,16 @@ struct SafeSpawnResult {
         }
     }
 
-    const auto pick_nearest = [&](Vec2 target, bool require_no_blocker) -> Opt<Vec2> {
+    const u16 search_filler = (!open_cells.empty() && active_filler != 0u) ? active_filler : 0u;
+    const auto pick_nearest = [&](Vec2 target, bool require_no_blocker, bool require_no_warp,
+                                  u32 min_neighbors) -> Opt<Vec2> {
         f32 best_d2 = std::numeric_limits<f32>::max();
         Opt<Vec2> best{};
         for (const UVec2 c : candidates) {
+            if (min_neighbors > 0u && CountWalkableNeighbors(area, c.x, c.y, search_filler) < min_neighbors) continue;
             const Vec2 center{static_cast<f32>(c.x) + 0.5f, static_cast<f32>(c.y) + 0.5f};
             if (require_no_blocker && OverlapsActiveBlocker(area, story, center)) continue;
+            if (require_no_warp && OverlapsActiveWarp(area, story, center)) continue;
             const f32 dx = center.x - target.x;
             const f32 dz = center.y - target.y;
             const f32 d2 = dx * dx + dz * dz;
@@ -261,11 +283,19 @@ struct SafeSpawnResult {
     };
 
     Opt<Vec2> chosen{};
+    const u32 preferred_neighbors = has_explicit_spawn ? 0u : 2u;
     for (const Vec2 seed : seeds) {
-        chosen = pick_nearest(seed, true);
+        chosen = pick_nearest(seed, true, true, preferred_neighbors);
         if (chosen.has_value()) break;
     }
-    if (!chosen.has_value()) chosen = pick_nearest(seeds.front(), false);
+    if (!chosen.has_value()) {
+        for (const Vec2 seed : seeds) {
+            chosen = pick_nearest(seed, true, true, 0u);
+            if (chosen.has_value()) break;
+        }
+    }
+    if (!chosen.has_value()) chosen = pick_nearest(seeds.front(), true, false, 0u);
+    if (!chosen.has_value()) chosen = pick_nearest(seeds.front(), false, false, 0u);
     if (!chosen.has_value()) return {current_pos, current_facing, false};
 
     const f32 y = SampleTerrainHeight(area.width, area.height, area.corner_heights, *chosen);

@@ -631,8 +631,7 @@ void SceneHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
 void SceneHost::SeedInitialUiBindings(const sdk::HostServiceTable* services) {
     if (services == nullptr) return;
     const auto ui = sdk::HostServices{services}.UI();
-    BindUiText(ui, "theme.id", m_ui_theme_id);
-    BindUiText(ui, "theme.label", m_ui_theme_id == "bof3.modern" ? "Modern" : "Classic");
+    BindUiText(ui, "theme.id", "bof3.classic");
     BindUiText(ui, "title.heading", "Breath of Fire III");
     BindUiText(ui, "title.stage", "Title");
 
@@ -769,8 +768,7 @@ void SceneHost::SyncReplacementUi(u32 mask) {
     sync_visibility(kFairyVillage, "fairy_village", village != nullptr);
     sync_visibility(kSaveBrowser, "save_browser", save_browser_active);
 
-    BindUiText(ui, "theme.id", m_ui_theme_id);
-    BindUiText(ui, "theme.label", m_ui_theme_id == "bof3.modern" ? "Modern" : "Classic");
+    BindUiText(ui, "theme.id", "bof3.classic");
     BindUiInt(ui, "field.currency", m_inventory.currency);
     BindUiText(ui, "field.play_clock", FormatPlayClock(m_play_seconds));
 
@@ -1119,20 +1117,9 @@ void SceneHost::SyncReplacementUi(u32 mask) {
 
 void SceneHost::HandleUiAction(const sdk::UiActionEvent& action, u32& pressed) {
     const u64 h = action.element_hash;
-    // Theme toggle works from both Title and Settings screens.
-    if (h == ::core::Fnv1a64Str("settings-theme-classic")) {
-        m_ui_theme_id = "bof3.classic";
-        PlaySfxCue(sfx::kConfirm);
-        return;
-    }
-    if (h == ::core::Fnv1a64Str("settings-theme-modern")) {
-        m_ui_theme_id = "bof3.modern";
-        PlaySfxCue(sfx::kConfirm);
-        return;
-    }
-    if (h == ::core::Fnv1a64Str("title-theme-toggle")) {
-        m_ui_theme_id = (m_ui_theme_id == "bof3.classic") ? Str{"bof3.modern"} : Str{"bof3.classic"};
-        PlaySfxCue(sfx::kConfirm);
+    // Silently ignore legacy multi-theme actions from older schema=1 packs.
+    if (h == ::core::Fnv1a64Str("settings-theme-classic") || h == ::core::Fnv1a64Str("settings-theme-modern") ||
+        h == ::core::Fnv1a64Str("title-theme-toggle")) {
         return;
     }
 

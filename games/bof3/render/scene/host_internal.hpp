@@ -325,6 +325,7 @@ private:
     void RefreshCookedVfsServices(const sdk::HostServiceTable* services) noexcept;
     void BuildRetailBaselineCatalog(sim::PrototypeDb& out_db, bof3::core::StableIdRegistry& out_ids) const;
     void CommitLiveCatalog(sim::PrototypeDb catalog, bof3::core::StableIdRegistry ids);
+    void SyncLivePrototypesFromLuau(const sim::PrototypeDb& db);
     void HydrateCatalogSubsystems();
     void InitializeModdingAndAudio(const sdk::HostServiceTable* services);
     void PlayAreaMusic(const FieldMap& area, Vec2 pos) noexcept;
@@ -370,7 +371,6 @@ private:
     FieldMap m_fallback_area{};
     Str m_hero_name{"Ryu"};
     Str m_status_banner{};
-    Str m_ui_theme_id{"bof3.classic"};
     Str m_active_locale{"en"};
     Str m_last_pushed_toast{};
     std::vector<Str> m_loaded_mod_names{};
