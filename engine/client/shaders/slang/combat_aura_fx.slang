@@ -258,7 +258,8 @@ float3 evalElementalFxPrism(float2 p, float3 baseSrgb, float3 litLin, float4 mat
     static const float kHolyCoronaGain = 0.048;
     static const float kHighlightCap = 0.95;
 
-    float2 disp = stylizedPrismOffset(elemHint, p, t);
+    float2 worldPhaseP = p + localCtrl.zw;
+    float2 disp = stylizedPrismOffset(elemHint, worldPhaseP, t);
     float2 uv;
     if (dot(disp, disp) > kMinDispSq && fxPrismTap(p + disp, maskToSrc, invSceneSize, uv))
         return shadeFxPrism(baseSrgb, litLin, scene.SampleLevel(uv, 0.0).rgb, hdrActive);
@@ -278,7 +279,7 @@ float3 evalElementalFxPrism(float2 p, float3 baseSrgb, float3 litLin, float4 mat
     if (modernParams.y > 0.5 && elemHint != 0 && elemHint != kFxElemHoly)
         return litLin;
     float corona =
-        kCoronaBase + kCoronaAmp * sin(t * kCoronaSpeed + (p.x - p.y) * kCoronaSpatialFreq);
+        kCoronaBase + kCoronaAmp * sin(t * kCoronaSpeed + (worldPhaseP.x - worldPhaseP.y) * kCoronaSpatialFreq);
     float gain = (elemHint == kFxElemHoly) ? kHolyCoronaGain : kCoronaGain;
     return litLin + (1.0 - min(litLin, float3(kHighlightCap, kHighlightCap, kHighlightCap))) *
                         material.rgb * (gain * corona);

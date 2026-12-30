@@ -58,9 +58,11 @@ struct ProjectedSpriteMeta {
     u64 texture_id = 0u;
     u64 parent_entity_id = 0u;
     usize source_index = 0u;
+    f32 tint_alpha = 1.0f;
     bool world_space = false;
     bool is_composed_child = false;
     bool parent_suppressed = false;
+    bool inherit_shadow = true;
 };
 
 struct Scene {
@@ -78,6 +80,9 @@ struct Scene {
     WidescreenWingRevealTracker wing_reveal{};
     u64 last_camera_cut_epoch = 0u;
     f32 last_anim_time_sec = 0.0f;
+    Vec3 last_camera_target{0.0f};
+    Vec2 last_camera_delta_norm{0.0f};
+    bool has_last_world_cam = false;
     u64 cached_static_hash = 0u;
     u64 cached_static_handle_hash = 0u;
     u64 static_geometry_generation = 0u;
@@ -130,6 +135,8 @@ struct CharacterShadowQuadParams {
     f32 depth = 0.0f;
     u64 entity_id = 0u;
     f32 dt_sec = 0.0f;
+    f32 cast_radius_px = 0.0f;
+    f32 altitude = 0.0f;
 };
 
 inline constexpr u32 kParticleAtlasCols = 3u;

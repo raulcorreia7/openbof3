@@ -80,6 +80,9 @@ struct Renderer::Impl {
         bool has_indices = false;
     };
     ankerl::unordered_dense::map<internal::u64, internal::WorldTextureSlot> world_textures;
+    ankerl::unordered_dense::map<internal::u64, internal::WorldTextureSlot> sprite_ext_stash;
+    std::vector<internal::u64> sprite_ext_texture_ids;
+    internal::u64 sprite_ext_tex_revision = 0u;
     ankerl::unordered_dense::map<internal::u64, GpuRetainedMesh> retained_gpu_meshes;
     std::vector<internal::Vertex> retained_upload_verts;
     internal::WorldCameraBasis active_world_cam{};

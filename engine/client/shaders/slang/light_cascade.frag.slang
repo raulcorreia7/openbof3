@@ -119,7 +119,7 @@ float3 sampleFarCorner(float2 size, float2 q, int dir, bool smoothC0)
     int nextDir = (dir + 1) & (kBaseRays - 1);
     float3 prevC = farther.Load(int3(int(size.x * float(prevDir) + q.x), int(q.y), 0)).rgb;
     float3 nextC = farther.Load(int3(int(size.x * float(nextDir) + q.x), int(q.y), 0)).rgb;
-    return center * 0.64 + (prevC + nextC) * 0.18;
+    return center * 0.72 + (prevC + nextC) * 0.14;
 }
 
 float3 mergeRay(float2 probe, int direction, float invCount,
@@ -251,7 +251,7 @@ float4 main(FragmentInput input) : SV_Target0
     float2 farSize = ceil(grid.xy * 0.5);
     float farStride = grid.z * 2.0;
     // Quality changes probe spacing, never absorption per logical pixel.
-    static const float decayRate = 0.020;
+    static const float decayRate = 0.023;
 
     float3 sum = float3(0.0, 0.0, 0.0);
     if (isC0)

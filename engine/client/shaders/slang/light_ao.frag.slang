@@ -136,7 +136,7 @@ LightAoOut main(FragmentInput input)
             }
             if (umbra && !(wantVisibility && centerDepth > 0.0))
                 shadow = max(shadow, traceRaymarchUmbra(p, centerDepth, dir, shadowLen, budget,
-                                                        projectedActors));
+                                                        projectedActors && silhouette > 0.001));
             float maxShadow = (flags & 1) != 0 ? 0.44 : 0.52;
             shadow = min(shadow * cast * darkGate, maxShadow);
         }

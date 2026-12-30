@@ -149,9 +149,11 @@ CompiledSceneShaders PackCompiledStages(std::array<ShaderStageResult, kSceneStag
     return "scene_alpha";
 }
 
-[[nodiscard]] std::array<ColorTargetDesc, 2> MakeHdrColorTargets(TextureFormat hdr_format,
-                                                                 BlendState blend_state) noexcept {
-    const bool preserve_receiver = blend_state != BlendState::Alpha;
+[[nodiscard]] std::array<ColorTargetDesc, 2> MakeHdrColorTargets(TextureFormat hdr_format, BlendState blend_state,
+                                                                 bool force_preserve_receiver = false) noexcept {
+    // Target 1 (scene_receiver, RGBA16Float) uses Additive blend (src.a * src.rgb + dst.rgb, dst.a) when
+    // preserving the underlying receiver; non-actor draws output actor_mask = src.a = 0, leaving depth/flags untouched.
+    const bool preserve_receiver = force_preserve_receiver || blend_state != BlendState::Alpha;
     return {{
         ColorTargetDesc{hdr_format, true, blend_state},
         ColorTargetDesc{TextureFormat::RGBA16Float, preserve_receiver, BlendState::Additive},
@@ -346,6 +348,31 @@ PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shade
     desc.enable_depth_write = cfg.depth_write;
     desc.has_depth_target = true;
     desc.depth_format = cfg.depth_format;
+    return device.CreateGraphicsPipeline(desc);
+}
+
+PipelineHandle CreateReceiverPreservingHdrPipeline(Device& device, Span<const byte> vertex_spirv,
+                                                   Span<const byte> fragment_spirv, TextureFormat hdr_format,
+                                                   TextureFormat depth_format, BlendState blend_state, bool depth_test,
+                                                   bool depth_write, cstr debug_name) {
+    if (vertex_spirv.empty() || fragment_spirv.empty()) return {};
+    GraphicsPipelineDesc desc{};
+    const auto hdr_targets = MakeHdrColorTargets(hdr_format, blend_state, true);
+    desc.vertex_spirv = vertex_spirv;
+    desc.fragment_spirv = fragment_spirv;
+    desc.vertex_stride = sizeof(Vertex);
+    desc.vertex_attributes = kSceneVertexAttributes;
+    desc.color_format = hdr_format;
+    desc.color_targets = hdr_targets;
+    desc.enable_blend = true;
+    desc.blend_state = blend_state;
+    desc.num_fragment_samplers = 5u;
+    desc.num_fragment_uniform_buffers = 1u;
+    desc.enable_depth_test = depth_test;
+    desc.enable_depth_write = depth_write;
+    desc.has_depth_target = true;
+    desc.depth_format = depth_format;
+    desc.debug_name = debug_name != nullptr ? debug_name : "scene_hd_preserve_receiver";
     return device.CreateGraphicsPipeline(desc);
 }
 

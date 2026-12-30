@@ -15,14 +15,14 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
     float2 uvMin = 0.5 * invBloom;
     float2 uvMax = 1.0 - uvMin;
     float2 uv = vUv;
-    float2 halfStep = (0.5 * (params.y > 0.0 ? params.y : 1.0)) * invBloom;
+    float2 halfStep = (0.42 * (params.y > 0.0 ? params.y : 1.0)) * invBloom;
 
     float3 sum = texBloom.SampleLevel(clamp(uv + float2(-halfStep.x, -halfStep.y), uvMin, uvMax), 0.0).rgb;
     sum += texBloom.SampleLevel(clamp(uv + float2( halfStep.x, -halfStep.y), uvMin, uvMax), 0.0).rgb;
     sum += texBloom.SampleLevel(clamp(uv + float2(-halfStep.x,  halfStep.y), uvMin, uvMax), 0.0).rgb;
     sum += texBloom.SampleLevel(clamp(uv + float2( halfStep.x,  halfStep.y), uvMin, uvMax), 0.0).rgb;
 
-    float strength = params.x > 0.0 ? params.x : 0.09;
+    float strength = params.x > 0.0 ? params.x : 0.08;
     // w=0 keeps a shared domain, 1 bridges SDR/HDR display gamma, 2 decodes scene RGB into FP16 light.
     float3 glow = (sum * 0.25) * strength;
     float3 zero = float3(0.0, 0.0, 0.0);

@@ -32,7 +32,7 @@ constexpr f32 kEmitSandWidth = 18.0f;
 constexpr f32 kEmitSandHeight = 2.5f;
 constexpr f32 kEmitSplashWidth = 12.0f;
 constexpr f32 kEmitSplashHeight = 6.0f;
-constexpr f32 kEmitBeamWidth = 5.5f;
+constexpr f32 kEmitBeamWidth = 4.2f;
 constexpr f32 kEmitBeamHeight = 28.0f;
 constexpr f32 kEmitStarScale = 1.15f;
 constexpr f32 kEmitRingScale = 1.45f;
@@ -80,6 +80,63 @@ constexpr f32 kLightIntensityMax = 0.42f;
 constexpr f32 kLightIntensityMin = 0.02f;
 constexpr f32 kLightRadiusBase = 28.0f;
 constexpr f32 kLightRadiusSizeScale = 2.5f;
+constexpr f32 kBeamLightIntensityScale = 0.82f;
+constexpr f32 kBeamLightRadiusScale = 0.74f;
+constexpr f32 kParallaxFrontLayerScale = 1.15f;
+constexpr f32 kParallaxMidLayerScale = 0.72f;
+constexpr f32 kParallaxMaxStepNorm = 0.25f;
+constexpr f32 kParallaxWrapMinX = -0.12f;
+constexpr f32 kParallaxWrapMaxX = 1.12f;
+constexpr f32 kParallaxWrapSpanX = kParallaxWrapMaxX - kParallaxWrapMinX;
+constexpr f32 kParallaxWrapMinY = -0.08f;
+constexpr f32 kParallaxWrapMaxY = 1.08f;
+constexpr f32 kParallaxWrapSpanY = kParallaxWrapMaxY - kParallaxWrapMinY;
+
+[[nodiscard]] bool IsFocusedBeamKind(ParticleKind kind) noexcept {
+    return kind == ParticleKind::LightBeam || kind == ParticleKind::LightningBolt;
+}
+
+[[nodiscard]] bool IsAmbientParallaxKind(ParticleKind kind) noexcept {
+    switch (kind) {
+    case ParticleKind::Rain:
+    case ParticleKind::RainSplash:
+    case ParticleKind::Snow:
+    case ParticleKind::Firefly:
+    case ParticleKind::Ember:
+    case ParticleKind::DesertSand:
+    case ParticleKind::CrystalSparkle:
+    case ParticleKind::LeafPetal:
+    case ParticleKind::HolyMote:
+    case ParticleKind::AuraMote:
+    case ParticleKind::WaterDroplet:
+    case ParticleKind::WindWisp:
+        return true;
+    default:
+        return false;
+    }
+}
+
+[[nodiscard]] bool ShouldWrapParallaxKind(ParticleKind kind) noexcept {
+    switch (kind) {
+    case ParticleKind::Rain:
+    case ParticleKind::Snow:
+    case ParticleKind::Firefly:
+    case ParticleKind::Ember:
+    case ParticleKind::DesertSand:
+    case ParticleKind::CrystalSparkle:
+    case ParticleKind::LeafPetal:
+    case ParticleKind::WindWisp:
+        return true;
+    default:
+        return false;
+    }
+}
+
+[[nodiscard]] f32 WrapRange(f32 value, f32 lo, f32 hi, f32 span) noexcept {
+    if (value < lo) value += span;
+    if (value > hi) value -= span;
+    return value;
+}
 
 struct EmitMotion {
     f32 vx = 0.0f;
@@ -292,9 +349,21 @@ bool WeatherParticlePool::StepOne(usize idx, f32 dt, f32 cam_dx_norm, f32 cam_dy
     if (m_life[idx] >= m_max_life[idx]) return false;
 
     const auto kind = static_cast<ParticleKind>(m_kind[idx]);
-    if ((m_flags[idx] & weather::kParticleFlagWorldAnchored) != 0u) {
-        m_pos_x[idx] -= cam_dx_norm;
-        m_pos_y[idx] -= cam_dy_norm;
+    if (cam_dx_norm != 0.0f || cam_dy_norm != 0.0f) {
+        if ((m_flags[idx] & weather::kParticleFlagWorldAnchored) != 0u) {
+            m_pos_x[idx] -= cam_dx_norm;
+            m_pos_y[idx] -= cam_dy_norm;
+        } else if (IsAmbientParallaxKind(kind)) {
+            const f32 parallax = (m_layer[idx] == static_cast<u8>(ParticleLayer::EffectFront))
+                                     ? kParallaxFrontLayerScale
+                                     : kParallaxMidLayerScale;
+            m_pos_x[idx] -= cam_dx_norm * parallax;
+            m_pos_y[idx] -= cam_dy_norm * parallax;
+            if (ShouldWrapParallaxKind(kind)) {
+                m_pos_x[idx] = WrapRange(m_pos_x[idx], kParallaxWrapMinX, kParallaxWrapMaxX, kParallaxWrapSpanX);
+                m_pos_y[idx] = WrapRange(m_pos_y[idx], kParallaxWrapMinY, kParallaxWrapMaxY, kParallaxWrapSpanY);
+            }
+        }
     }
     f32 vx = m_vel_x[idx];
     f32 vy = m_vel_y[idx] + (m_gravity[idx] * dt);
@@ -441,6 +510,30 @@ void WeatherParticlePool::ApplyCameraDelta(f32 dx_logical_px, f32 dy_logical_px,
     }
 }
 
+void WeatherParticlePool::ApplyCameraParallax(f32 cam_dx_norm, f32 cam_dy_norm) noexcept {
+    if (m_vanilla_disabled || m_count == 0u) return;
+    if (!std::isfinite(cam_dx_norm) || !std::isfinite(cam_dy_norm)) return;
+    if (std::abs(cam_dx_norm) >= kParallaxMaxStepNorm || std::abs(cam_dy_norm) >= kParallaxMaxStepNorm) return;
+    if (cam_dx_norm == 0.0f && cam_dy_norm == 0.0f) return;
+
+    for (usize i = 0u; i < m_count; ++i) {
+        const auto kind = static_cast<ParticleKind>(m_kind[i]);
+        if ((m_flags[i] & weather::kParticleFlagWorldAnchored) != 0u) {
+            m_pos_x[i] -= cam_dx_norm;
+            m_pos_y[i] -= cam_dy_norm;
+        } else if (IsAmbientParallaxKind(kind)) {
+            const f32 parallax = (m_layer[i] == static_cast<u8>(ParticleLayer::EffectFront)) ? kParallaxFrontLayerScale
+                                                                                             : kParallaxMidLayerScale;
+            m_pos_x[i] -= cam_dx_norm * parallax;
+            m_pos_y[i] -= cam_dy_norm * parallax;
+            if (ShouldWrapParallaxKind(kind)) {
+                m_pos_x[i] = WrapRange(m_pos_x[i], kParallaxWrapMinX, kParallaxWrapMaxX, kParallaxWrapSpanX);
+                m_pos_y[i] = WrapRange(m_pos_y[i], kParallaxWrapMinY, kParallaxWrapMaxY, kParallaxWrapSpanY);
+            }
+        }
+    }
+}
+
 void WeatherParticlePool::EvictWorldAnchored() noexcept {
     usize i = 0u;
     while (i < m_count) {
@@ -532,8 +625,9 @@ usize WeatherParticlePool::CollectLightCandidates() noexcept {
     usize cand_count = 0u;
     for (usize i = 0u; i < m_count; ++i) {
         if (m_emissive[i] < kMinEmissiveForLight) continue;
+        const f32 kind_gain = IsFocusedBeamKind(static_cast<ParticleKind>(m_kind[i])) ? kBeamLightIntensityScale : 1.0f;
         const f32 intensity =
-            std::clamp(EffectiveAlpha(i) * m_emissive[i] * kLightIntensityScale, 0.0f, kLightIntensityMax);
+            std::clamp(EffectiveAlpha(i) * m_emissive[i] * kLightIntensityScale * kind_gain, 0.0f, kLightIntensityMax);
         if (intensity <= kLightIntensityMin) continue;
         m_light_candidates[cand_count++] = i;
         m_light_intensities[i] = intensity;
@@ -556,12 +650,14 @@ usize WeatherParticlePool::FillParticleLights(MutSpan<ParticleLight> out, f32 lo
     const f32 margin = 0.5f * (logical_w - kDefaultWeatherViewW);
     for (usize c = 0u; c < limit; ++c) {
         const usize idx = m_light_candidates[c];
+        const f32 radius_scale =
+            IsFocusedBeamKind(static_cast<ParticleKind>(m_kind[idx])) ? kBeamLightRadiusScale : 1.0f;
         out[c] = ParticleLight{
             .id = m_next_light_id + static_cast<u32>(c + 1u),
             .space = LightSpace::Screen,
             .x = (m_pos_x[idx] * logical_w) - margin,
             .y = m_pos_y[idx] * kDefaultWeatherViewH,
-            .radius = kLightRadiusBase + (m_size_x[idx] * kLightRadiusSizeScale),
+            .radius = (kLightRadiusBase + (m_size_x[idx] * kLightRadiusSizeScale)) * radius_scale,
             .intensity = m_light_intensities[idx],
             .color_rgb = PackRgb24(SampleColor(idx)),
             .flicker_amp = 0.0f,

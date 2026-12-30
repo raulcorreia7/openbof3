@@ -37,6 +37,14 @@ inline constexpr u32 kLightFlagModernShadows = 2u;
 inline constexpr u32 kLightFlagModernLighting = 4u;
 inline constexpr u32 kLightFlagHidePaintedShadows = 8u;
 
+struct WorldCameraAnchor {
+    Vec2 world_xz{0.0f, 0.0f};
+    Vec2 world_span{0.0f, 0.0f};
+    Vec2 right_xz{1.0f, 0.0f};
+    Vec2 forward_xz{0.0f, -1.0f};
+    bool valid = false;
+};
+
 struct WeatherAtmosphere {
     WeatherPreset preset = WeatherPreset::Clear;
     f32 intensity = 0.0f;
@@ -97,6 +105,7 @@ struct WorldLightingState {
     f32 continuity_shadow_opacity = 1.0f;
     f32 continuity_water_intensity = 1.0f;
     f32 continuity_grade_strength = 1.0f;
+    WorldCameraAnchor camera_anchor{};
     bool shadows_enabled = false;
     bool has_explicit_shadow_casters = false;
     bool is_interior = false;
@@ -190,6 +199,11 @@ private:
     std::array<Entry, kMaxWingRevealEntities> m_entries{};
     u64 m_tick = 0u;
 };
+
+[[nodiscard]] WorldCameraAnchor BuildWorldCameraAnchor(Vec3 target, Vec3 right, Vec3 forward, f32 distance,
+                                                       f32 half_focal_x, f32 half_focal_y) noexcept;
+
+[[nodiscard]] Vec2 ReconstructWorldSurfaceXZ(Vec2 screen_uv, f32 depth, const WorldCameraAnchor& anchor) noexcept;
 
 [[nodiscard]] WeatherAtmosphere ResolveWeatherAtmosphere(const sim::SceneEnvironment& env,
                                                          const Hd2dPostConfig& post) noexcept;

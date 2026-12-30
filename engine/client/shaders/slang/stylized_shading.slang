@@ -154,9 +154,9 @@ public float archetypeBeamWave(float2 pos, float dx, float dy, float kind, float
         outBeamCol = lerp(col, float3(0.94, 0.98, 1.0), 0.22);
         return 0.77 + 0.23 * cos(dx * 0.52 + dy * 0.34 - animTime * 2.3);
     }
-    // Focus / Buff: soft watercolor breath wash.
+    // Focus / Buff: soft watercolor breath wash anchored to actor-local offset (never slides with camera pan).
     outBeamCol = lerp(col, float3(1.0, 0.97, 0.90), 0.20);
-    return 0.78 + 0.22 * sin(pos.x * 0.42 + animTime * 2.1 - pos.y * 0.11);
+    return 0.78 + 0.22 * sin(dx * 0.42 + animTime * 2.1 - dy * 0.11);
 }
 
 public float sacredCrestHalo(float dx, float dy, float animTime)

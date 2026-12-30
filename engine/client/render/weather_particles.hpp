@@ -233,6 +233,7 @@ public:
               f32 cam_dy_norm = 0.0f) noexcept;
     void Step(f32 dt_sec, const WeatherConfig& config, f32 cam_dx_norm = 0.0f, f32 cam_dy_norm = 0.0f) noexcept;
     void ApplyCameraDelta(f32 dx_logical_px, f32 dy_logical_px, f32 view_w, f32 view_h) noexcept;
+    void ApplyCameraParallax(f32 cam_dx_norm, f32 cam_dy_norm) noexcept;
     void EvictWorldAnchored() noexcept;
 
     [[nodiscard]] usize FillParticleVertices(MutSpan<WeatherParticleVertex> out, f32 view_w, f32 view_h) const noexcept;

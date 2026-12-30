@@ -11,10 +11,10 @@ float3 lightAt(float2 p, float2 radMax, float2 invRadSize, float3 centerLight)
     float2 c2 = clamp(center + float2(-0.5, 0.0), float2(0.5, 0.5), radMax) * invRadSize;
     float2 c3 = clamp(center + float2(0.0, 0.5), float2(0.5, 0.5), radMax) * invRadSize;
     float2 c4 = clamp(center + float2(0.0, -0.5), float2(0.5, 0.5), radMax) * invRadSize;
-    return centerLight * 0.44 +
+    return centerLight * 0.52 +
            (radiance.SampleLevel(c1, 0.0).rgb + radiance.SampleLevel(c2, 0.0).rgb +
             radiance.SampleLevel(c3, 0.0).rgb + radiance.SampleLevel(c4, 0.0).rgb) *
-               0.14;
+               0.12;
 }
 
 float3 bounce(float2 p, bool actor, float2 maskToSrc, float2 radMax, float2 invRadSize)
@@ -34,7 +34,7 @@ float3 bounce(float2 p, bool actor, float2 maskToSrc, float2 radMax, float2 invR
         if (actor && neighbor > 0.9)
             reflected += incidentLin * lerp(float3(1.0, 1.0, 1.0), albedoLin, 0.35) * 0.12;
     }
-    return reflected * 0.04;
+    return reflected * 0.036;
 }
 
 // Sample the lit receiver below the sprite's anchor. A bright floor can return
@@ -165,6 +165,12 @@ float filteredShadow(float2 p, float3 baseSrgb, float2 maskToSrc, int2 gatherMax
                 float qLuma = luma709(colorAt(q, maskToSrc));
                 float dl = qLuma - baseLuma;
                 exponent += (dl * dl) * kLumaLog2;
+                if (useDepthWeight && dCenter > 0.0)
+                {
+                    float dQ = sampleViewDepth(q);
+                    if (dQ > 0.0)
+                        exponent -= abs(dQ - dCenter) / dCenter * 36.0 * kLog2E;
+                }
             }
             float w = exp2(exponent);
             sum += fetchShadowSample(int2(q), gatherMax) * w;
@@ -188,14 +194,10 @@ float evalFootContactShadow(float2 p, float luma, float strength)
         float m = surface(p + cTaps[i]).a;
         if (m >= 0.1 && m < 0.9)
         {
-            float contact = 1.0;
-            if (modernParams.y > 0.5)
-            {
-                // Only a receiver at the foot plane should darken. Uniform sprite
-                // coverage would print a second contour around heads and weapons.
-                float distance = -cTaps[i].y - actorHeight(m);
-                contact = smoothstep(-1.0, 0.25, distance) * (1.0 - smoothstep(0.5, 4.5, distance));
-            }
+            // Only a receiver at the foot plane should darken. Uniform sprite
+            // coverage would print a second contour around heads and weapons.
+            float distance = -cTaps[i].y - actorHeight(m);
+            float contact = smoothstep(-1.0, 0.25, distance) * (1.0 - smoothstep(0.5, 4.5, distance));
             footOcc += cWeights[i] * contact;
         }
     }

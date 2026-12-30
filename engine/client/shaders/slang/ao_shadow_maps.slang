@@ -544,7 +544,9 @@ float4 traceLightVisibility(float2 p, float z, float tag, int budget, float cast
         ray.invZSlope = -keyDirRadius.z / (speed * z);
         ray.spread = max(keyDirRadius.w, 0.0) * viewParams.z / speed;
         ray.emitterDistance = 0.0;
-        blocked.x = traceLightRay(p, z, receiverFoot, slope, ray, budget, projectedActors);
+        // Only skip ray-traced actor blockers when projectedSprite already covered this pixel.
+        bool skipActors = projectedActors && silhouette > 0.001;
+        blocked.x = traceLightRay(p, z, receiverFoot, slope, ray, budget, skipActors);
     }
     blocked.x = max(blocked.x, silhouette);
     int count = clamp(int(traceParams.x + 0.5), 0, 3);

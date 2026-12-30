@@ -71,7 +71,7 @@ constexpr f32 kShadowSecondaryMinOpacity = 0.02f;
 constexpr f32 kShadowOverheadRadiusUv = 0.045f;
 constexpr f32 kShadowOverheadLenSuppress = 0.85f;
 constexpr f32 kShadowOverheadContactBoost = 0.30f;
-constexpr f32 kDiffuseGiBounceScale = 0.70f;
+constexpr f32 kDiffuseGiBounceScale = 0.66f;
 constexpr f32 kShadowMaxCastOpacity = 0.44f;
 constexpr f32 kShadowMaxContactOpacity = 0.38f;
 constexpr f32 kShadowOutdoorSkyFillBase = 0.14f;
@@ -104,6 +104,9 @@ constexpr f32 kLightFlickerWarmR = 1.0f;
 constexpr f32 kLightFlickerWarmG = 0.55f;
 constexpr f32 kLightFlickerWarmB = -0.30f;
 constexpr f32 kLightCapFadeMult = 1.5f;
+constexpr f32 kAccentChromaFocusLo = 0.65f;
+constexpr f32 kAccentChromaFocusHi = 0.95f;
+constexpr f32 kAccentChromaRadiusTighten = 0.18f;
 
 constexpr f32 kShadowEdgeEntryMarginPx = 36.0f;
 constexpr f32 kShadowEdgeEntryTauSec = 0.12f;
@@ -292,14 +295,22 @@ struct LightCandidate {
     const f32 center_weight = 1.0f / (1.0f + center_dist * kLightCenterWeightScale);
     const f32 eff_intensity = intensity * edge_atten;
 
+    f32 eff_radius = screen_radius;
+    if (priority == LightPriorityTier::SecondaryAccent) {
+        const f32 peak = std::max({linear_color.x, linear_color.y, linear_color.z});
+        const f32 min_c = std::min({linear_color.x, linear_color.y, linear_color.z});
+        const f32 chroma_ratio = (peak - min_c) / std::max(peak, kEpsilon);
+        const f32 chroma_focus = Smoothstep(kAccentChromaFocusLo, kAccentChromaFocusHi, chroma_ratio);
+        eff_radius *= (1.0f - kAccentChromaRadiusTighten * chroma_focus);
+    }
+
     out.light.screen_pos = screen_pos;
-    out.light.screen_radius = screen_radius;
+    out.light.screen_radius = eff_radius;
     out.light.linear_color = ApplyWarmMicroFlicker(linear_color, seed_id, anim_time_sec, allow_flicker);
     out.light.intensity = eff_intensity;
     out.light.priority = priority;
     out.light.active = true;
-    out.score =
-        eff_intensity * std::max(kLightMinScoreLuma, Luma(out.light.linear_color)) * screen_radius * center_weight;
+    out.score = eff_intensity * std::max(kLightMinScoreLuma, Luma(out.light.linear_color)) * eff_radius * center_weight;
     return out.score > kEpsilon;
 }
 
@@ -318,7 +329,8 @@ void SelectUnifiedLocalLights(const VisualFxSystem& fx, WeatherParticlePool& poo
         if (!light.active || cand_count >= kMaxCandidates) continue;
         LightCandidate cand{};
         const Vec3 spos{light.position.x * inv_w, light.position.y * inv_h, light.position.z};
-        const f32 srad = light.radius * out.light_reach_scale * inv_w;
+        // Local light distance is evaluated in height-normalized aspect-corrected UV units.
+        const f32 srad = light.radius * out.light_reach_scale * inv_h;
         if (BuildLightCandidate(spos, srad, light.linear_color, light.intensity * out.light_intensity_scale,
                                 light.source_id, out.anim_time_sec, allow_flicker, light.priority, cand)) {
             candidates[cand_count++] = cand;
@@ -333,7 +345,7 @@ void SelectUnifiedLocalLights(const VisualFxSystem& fx, WeatherParticlePool& poo
             const Vec3 srgb = UnpackRgb24(plights[i].color_rgb);
             const Vec3 lin{core::SrgbToLinear(srgb.x), core::SrgbToLinear(srgb.y), core::SrgbToLinear(srgb.z)};
             const Vec3 spos{plights[i].x * inv_w, plights[i].y * inv_h, plights[i].view_z};
-            const f32 srad = plights[i].radius * out.light_reach_scale * inv_w;
+            const f32 srad = plights[i].radius * out.light_reach_scale * inv_h;
             LightCandidate cand{};
             if (BuildLightCandidate(spos, srad, lin, plights[i].intensity * out.light_intensity_scale, plights[i].id,
                                     out.anim_time_sec, allow_flicker, LightPriorityTier::SecondaryAccent, cand)) {
@@ -380,6 +392,39 @@ void SelectUnifiedLocalLights(const VisualFxSystem& fx, WeatherParticlePool& poo
 }
 
 } // namespace
+
+WorldCameraAnchor BuildWorldCameraAnchor(Vec3 target, Vec3 right, Vec3 forward, f32 distance, f32 half_focal_x,
+                                         f32 half_focal_y) noexcept {
+    constexpr f32 kMinAnchorDist = 0.5f;
+    constexpr f32 kMinHalfFocal = 0.1f;
+    const f32 dist = std::isfinite(distance) ? std::max(kMinAnchorDist, distance) : kMinAnchorDist;
+    const f32 hfx = std::isfinite(half_focal_x) ? std::max(kMinHalfFocal, half_focal_x) : 1.0f;
+    const f32 hfy = std::isfinite(half_focal_y) ? std::max(kMinHalfFocal, half_focal_y) : 1.0f;
+    const Vec2 r_dir = SafeNormalize2(Vec2{right.x, right.z}, Vec2{1.0f, 0.0f});
+    const Vec2 f_dir = SafeNormalize2(Vec2{forward.x, forward.z}, Vec2{0.0f, -1.0f});
+    return WorldCameraAnchor{
+        .world_xz = Vec2{std::isfinite(target.x) ? target.x : 0.0f, std::isfinite(target.z) ? target.z : 0.0f},
+        .world_span = Vec2{dist / hfx, dist / hfy},
+        .right_xz = r_dir,
+        .forward_xz = f_dir,
+        .valid = true,
+    };
+}
+
+Vec2 ReconstructWorldSurfaceXZ(Vec2 screen_uv, f32 depth, const WorldCameraAnchor& anchor) noexcept {
+    constexpr f32 kFallbackSpan = 12.0f;
+    constexpr f32 kDepthScaleNear = 0.78f;
+    constexpr f32 kDepthScaleFar = 1.32f;
+    constexpr f32 kDepthFocusPivot = 0.50f;
+    if (!anchor.valid || anchor.world_span.x <= kEpsilon || anchor.world_span.y <= kEpsilon) {
+        return Vec2{screen_uv.x * kFallbackSpan, screen_uv.y * kFallbackSpan};
+    }
+    const f32 depth_t = std::clamp((depth - kDepthFocusPivot) * 2.0f, 0.0f, 1.0f);
+    const f32 depth_scale = kDepthScaleNear + (kDepthScaleFar - kDepthScaleNear) * depth_t;
+    const Vec2 centered{screen_uv.x - 0.5f, screen_uv.y - 0.5f};
+    return anchor.world_xz + anchor.right_xz * (centered.x * anchor.world_span.x * depth_scale) -
+           anchor.forward_xz * (centered.y * anchor.world_span.y * depth_scale);
+}
 
 WeatherAtmosphere ResolveWeatherAtmosphere(const sim::SceneEnvironment& env, const Hd2dPostConfig& post) noexcept {
     WeatherAtmosphere out{};
@@ -496,8 +541,15 @@ CharacterShadowProjection SolveCharacterShadow(Vec2 foot_screen_px, f32 radius_p
     const f32 aspect = view_w / view_h;
 
     const f32 sun_elev = std::clamp(lighting.sun_direction.y, kShadowMinSunElev, 1.0f);
-    const Vec2 sun_cast_dir = SafeNormalize2(
-        Vec2{-lighting.sun_direction.x, lighting.sun_direction.z * kShadowIsoYScale}, kDefaultSunCastDir);
+    Vec2 sun_cast_raw{-lighting.sun_direction.x, lighting.sun_direction.z * kShadowIsoYScale};
+    if (lighting.camera_anchor.valid) {
+        const Vec2 away_world_xz{-lighting.sun_direction.x, -lighting.sun_direction.z};
+        const Vec2& r = lighting.camera_anchor.right_xz;
+        const Vec2& f = lighting.camera_anchor.forward_xz;
+        sun_cast_raw = Vec2{away_world_xz.x * r.x + away_world_xz.y * r.y,
+                            -(away_world_xz.x * f.x + away_world_xz.y * f.y) * kShadowIsoYScale};
+    }
+    const Vec2 sun_cast_dir = SafeNormalize2(sun_cast_raw, kDefaultSunCastDir);
     const f32 sun_weight = lighting.sun_intensity * std::max(kShadowMinSunLuma, Luma(lighting.sun_color));
 
     Vec2 weighted_dir = sun_cast_dir * sun_weight;

@@ -23,13 +23,14 @@ layout(std140, set = 3, binding = 0) uniform SceneHdUniforms {
 layout(location = 0) in vec2 uv;
 layout(location = 1) in vec4 tint;
 layout(location = 2) in vec3 v_normal;
+layout(location = 3) in vec4 v_world_pos;
 layout(location = 0) out vec4 out_hdr;
 layout(location = 1) out vec4 out_receiver;
 
 vec4 build_receiver_output_flagged(float alpha, float extra_flags) {
     float actor_mode = u_scene.viewport_inv.w;
     float actor_mask = (actor_mode > 0.5 && alpha > 0.01) ? 1.0 : 0.0;
-    float grounded_mask = (actor_mode > 0.5 && actor_mode < 1.5 && alpha > 0.01) ? 1.0 : 0.0;
+    float grounded_mask = (actor_mode > 0.5 && actor_mode < 1.5) ? smoothstep(0.15, 0.65, alpha) : 0.0;
     float view_depth = max(clamp(gl_FragCoord.z, 0.0, 1.0), 1e-4);
     uint base_flags = uint(max(u_scene.material_meta.w, 0.0) + 0.5);
     uint add_flags = uint(max(extra_flags, 0.0) + 0.5);
@@ -72,10 +73,15 @@ float eval_water_mask(vec3 c) {
            smoothstep(0.14, 0.24, chroma) * smoothstep(0.08, 0.16, luma);
 }
 
-// Branchless dual-layer analytic interference caustic (fluid continuous motion, zero Voronoi loops).
+// Organic dual-layer domain-warped analytic interference caustic (world/texel anchored, zero static grid).
 float eval_fluid_caustic(vec2 wp, float anim_t) {
-    vec2 p0 = wp * 1.15 + vec2(anim_t * 0.55, -anim_t * 0.32);
-    vec2 p1 = vec2(wp.x * 0.82 - wp.y * 0.57, wp.x * 0.57 + wp.y * 0.82) * 1.65 +
+    vec2 warp = vec2(
+        sin(wp.y * 0.85 + anim_t * 0.62) + 0.5 * cos(wp.x * 0.63 - wp.y * 0.48 - anim_t * 0.41),
+        cos(wp.x * 0.82 - anim_t * 0.54) + 0.5 * sin(wp.x * 0.51 + wp.y * 0.69 + anim_t * 0.37)
+    ) * 0.38;
+    vec2 q = wp + warp;
+    vec2 p0 = vec2(q.x * 0.94 - q.y * 0.34, q.x * 0.34 + q.y * 0.94) * 1.15 + vec2(anim_t * 0.55, -anim_t * 0.32);
+    vec2 p1 = vec2(q.x * 0.72 + q.y * 0.69, -q.x * 0.69 + q.y * 0.72) * 1.62 +
               vec2(-anim_t * 0.44, anim_t * 0.52);
     float w0 = sin(p0.x + cos(p0.y * 1.15 + anim_t * 0.7)) + cos(p0.y - sin(p0.x * 0.95 - anim_t * 0.6));
     float w1 = sin(p1.x - cos(p1.y * 1.10 - anim_t * 0.8)) + cos(p1.y + sin(p1.x * 1.05 + anim_t * 0.65));
@@ -84,6 +90,30 @@ float eval_fluid_caustic(vec2 wp, float anim_t) {
     float c0 = r0 * r0;
     float c1 = r1 * r1;
     return clamp(c0 * 0.58 + c1 * 0.42, 0.0, 1.0);
+}
+
+// Dual-anchored water ripple currents: continuous in world XZ for moving camera/boats AND 2*pi-periodic
+// in texel space (16-texel tile stride) so scrolling-UV water quads travel locked to the scrolling texels
+// with zero tile-boundary seams on static tile atlases.
+vec2 eval_water_currents(vec2 world_p, vec2 texel_uv, float anim_t, out vec2 caustic_coord) {
+    const float kTwoPi = 6.28318530718;
+    vec2 uv_phase = (texel_uv * 0.0625) * kTwoPi;
+    vec2 flow = vec2(0.80, 0.35) * anim_t;
+    vec2 curl_warp = vec2(
+        sin(world_p.y * 0.92 + anim_t * 0.74) + 0.45 * cos(world_p.x * 0.71 - anim_t * 0.52),
+        cos(world_p.x * 0.88 - anim_t * 0.66) + 0.45 * sin(world_p.y * 0.77 + anim_t * 0.48)
+    ) * 0.42;
+    vec2 wp = world_p + curl_warp;
+    // World-anchored dual-octave swells + 2*pi-periodic texel-locked surface micro-ripples.
+    float w0 = sin(wp.x * 2.15 + wp.y * 1.18 + flow.x * 2.1) +
+               0.50 * sin(wp.x * 4.35 - wp.y * 2.95 + flow.y * 3.2) +
+               0.32 * sin(uv_phase.x + uv_phase.y * 0.5 + flow.x * 1.4);
+    float w1 = cos(wp.x * 1.52 - wp.y * 2.65 + flow.x * 2.5) +
+               0.50 * cos(wp.x * 3.55 + wp.y * 4.60 - flow.y * 2.7) +
+               0.32 * cos(uv_phase.x * 0.5 - uv_phase.y - flow.y * 1.6);
+    vec2 texel_drift = vec2(sin(uv_phase.x), sin(uv_phase.y)) * 0.30;
+    caustic_coord = world_p * 0.95 + texel_drift + flow * 0.42;
+    return vec2(w0, w1);
 }
 
 // 4-tap cardinal shoreline bank openness probe in texel space (0 = tight shoreline bank, 1 = deep open water).
@@ -167,12 +197,13 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
 
     float water_caustic = 0.0;
     float water_foam = 0.0;
+    vec2 surface_world_xz = (v_world_pos.w > 0.5) ? (v_world_pos.xz * 1.25) : (texel_uv * 0.085);
     if (water_mask > 0.02) {
-        vec2 flow = vec2(0.80, 0.35) * anim_t;
-        vec2 wp = frag_uv * vec2(18.0 * aspect, 18.0);
-        // Multi-octave water currents + crisp fluid shoreline refraction offset.
-        float w0 = sin(wp.x * 2.6 + wp.y * 1.4 + flow.x * 2.1) + 0.5 * sin(wp.x * 5.4 - wp.y * 3.6 + flow.y * 3.4);
-        float w1 = cos(wp.x * 1.8 - wp.y * 3.2 + flow.x * 2.7) + 0.5 * cos(wp.x * 4.2 + wp.y * 5.8 - flow.y * 2.8);
+        // World-anchored + texel-locked domain-warped water currents (never pinned to viewport glass).
+        vec2 caustic_coord = surface_world_xz;
+        vec2 wave_pair = eval_water_currents(surface_world_xz, texel_uv, anim_t, caustic_coord);
+        float w0 = wave_pair.x;
+        float w1 = wave_pair.y;
         float ripple_amp = 0.065 * water_str * water_mask;
         n = normalize(n + vec3(w0 * ripple_amp, 0.0, w1 * ripple_amp));
         vec2 refr_off = clamp(vec2(w0, w1) * (0.28 * water_str * water_mask), vec2(-0.85), vec2(0.85));
@@ -181,7 +212,7 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
             base_lin = mix(base_lin, srgb_to_linear(refr_srgb.rgb), 0.24 * water_mask);
         }
 
-        // 4-tap shoreline bank openness + PS1-faithful subtle Beer-Lambert depth absorption.
+        // 4-tap shoreline bank openness + subtle Beer-Lambert depth absorption.
         float bank_openness = (water_mask > 0.08) ? eval_shoreline_bank_openness(texel_uv) : 0.5;
         float base_luma = dot(base_srgb.rgb, vec3(0.2126, 0.7152, 0.0722));
         float water_depth = clamp(bank_openness * (0.42 + 0.58 * (1.0 - base_luma)), 0.0, 1.0);
@@ -189,13 +220,13 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
         vec3 deep_scatter = vec3(0.010, 0.044, 0.076) * water_depth;
         base_lin = mix(base_lin, base_lin * beer_trans + deep_scatter, 0.22 * water_mask * clamp(water_str, 0.0, 1.0));
 
-        // Branchless fluid interference caustics strongest in sunlit shallows.
+        // World/texel-locked organic interference caustics strongest in sunlit shallows.
         float shallow_weight = mix(1.0, 0.38, water_depth);
-        water_caustic = eval_fluid_caustic(wp * 0.72 + flow * 0.42, anim_t) * shallow_weight * water_str * water_mask;
+        water_caustic = eval_fluid_caustic(caustic_coord, anim_t) * shallow_weight * water_str * water_mask;
 
-        // Delicate shoreline bank foam driven by 4-tap openness gradient.
+        // Delicate world-anchored shoreline bank foam driven by 4-tap openness gradient.
         float bank_edge = smoothstep(0.04, 0.35, water_mask) * (1.0 - smoothstep(0.32, 0.82, bank_openness));
-        float foam_wave = 0.55 + 0.45 * sin(wp.x * 3.8 + wp.y * 4.2 - anim_t * 3.1);
+        float foam_wave = 0.55 + 0.45 * sin(caustic_coord.x * 2.9 + caustic_coord.y * 3.1 - anim_t * 2.8);
         water_foam = bank_edge * foam_wave * 0.14 * water_str;
     }
 
@@ -235,12 +266,16 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
         float q = dist / rad;
         float q2 = q * q;
         float win = max(1.0 - q2, 0.0);
-        float atten = ((win * win) / (1.0 + 2.5 * q2)) * lint;
+        vec3 lrgb = u_scene.local_col_int[i].rgb;
+        float lpeak = max(lrgb.r, max(lrgb.g, lrgb.b));
+        float lmin = min(lrgb.r, min(lrgb.g, lrgb.b));
+        float lfocus = smoothstep(0.65, 0.95, (lpeak - lmin) / max(lpeak, 1e-4));
+        float atten = ((win * win) / (1.0 + mix(2.5, 3.6, lfocus) * q2)) * lint;
         vec3 ldir = normalize(vec3(delta.x, 0.35, -delta.y));
         float l_ndl = clamp(dot(n, ldir) * 0.65 + 0.35, 0.0, 1.0);
-        vec3 lcol = u_scene.local_col_int[i].rgb * atten;
+        vec3 lcol = lrgb * atten;
         diffuse_acc += lcol * l_ndl;
-        local_gi_bounce += lcol * 0.11;
+        local_gi_bounce += lcol * mix(0.11, 0.075, lfocus);
         if (pbr_str > 0.001 || water_mask > 0.02 || wetness > 0.02 || authored_rough > 0.0) {
             float lspec_gain = max(pbr_str * 0.18, max(water_mask * 0.26, wetness * 0.24));
             spec_acc += lcol * fresnel_rgb * eval_ggx_spec(n, ldir, view_dir, roughness) * lspec_gain;
@@ -270,7 +305,8 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
     lit = mix(base_lin, lit, u_scene.ambient_hd.a);
 
     float fog_depth = clamp(gl_FragCoord.z, 0.0, 1.0);
-    float mist_wave = 0.85 + 0.15 * sin(frag_uv.x * 6.5 * aspect + anim_t * 0.55 + sin(frag_uv.y * 4.0 - anim_t * 0.35));
+    vec2 mist_p = surface_world_xz * 0.42;
+    float mist_wave = 0.85 + 0.15 * sin(mist_p.x * 1.35 + anim_t * 0.55 + sin(mist_p.y * 1.15 - anim_t * 0.35));
     float fog_factor = clamp(u_scene.weather_fog.a * mist_wave * mix(0.35, 1.0, fog_depth), 0.0, 0.60);
     vec3 fogged = mix(lit, u_scene.weather_fog.rgb, fog_factor);
     return vec4(fogged + emissive, base_srgb.a);

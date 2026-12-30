@@ -11,7 +11,12 @@ float3 sampleThresholded(PostBounds b, float2 offset, float threshold)
         c = pow(c, float3(2.2, 2.2, 2.2));
     if (threshold <= 0.0)
         return c;
-    return c * softKneeFactor(max3(c), threshold, threshold * 0.25);
+    float peak = max3(c);
+    float minC = min(c.r, min(c.g, c.b));
+    float chromaFocus = smoothstep(0.65, 0.95, (peak - minC) / max(peak, 1e-4));
+    float knee = threshold * lerp(0.20, 0.16, chromaFocus);
+    float restraint = lerp(1.0, 0.86, chromaFocus * smoothstep(threshold, threshold + 0.85, peak));
+    return c * (softKneeFactor(peak, threshold, knee) * restraint);
 }
 
 void accumKarisGroup(float3 a, float3 b, float3 c, float3 d, float groupWeight, inout float3 colorSum,
@@ -56,10 +61,10 @@ float4 main([[vk::location(0)]] float2 vUv : TEXCOORD0) : SV_Target0
         return float4(colorSum / max(weightSum, 1e-5), 1.0);
     }
 
-    float3 sum = SampleClamped(b, float2(0.0, 0.0)) * 4.0;
-    sum += SampleClamped(b, float2(-1.0, -1.0));
-    sum += SampleClamped(b, float2(1.0, -1.0));
-    sum += SampleClamped(b, float2(-1.0, 1.0));
-    sum += SampleClamped(b, float2(1.0, 1.0));
+    float3 sum = SampleClamped(b, float2(0.0, 0.0)) * 5.0;
+    sum += SampleClamped(b, float2(-1.0, -1.0)) * 0.75;
+    sum += SampleClamped(b, float2(1.0, -1.0)) * 0.75;
+    sum += SampleClamped(b, float2(-1.0, 1.0)) * 0.75;
+    sum += SampleClamped(b, float2(1.0, 1.0)) * 0.75;
     return float4(sum * 0.125, 1.0);
 }

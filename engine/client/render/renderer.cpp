@@ -1,10 +1,15 @@
+#include <engine/core/format_adapters.hpp>
+#include <engine/core/hash.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/profile.hpp>
+#include <engine/core/vfs/text.hpp>
 
 #include "renderer_impl.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <utility>
 
@@ -372,6 +377,12 @@ Renderer::Impl::~Impl() {
         if (slot.texture.handle) device.DestroyTexture(slot.texture.handle);
     }
     world_textures.clear();
+    for (auto& [id, slot] : sprite_ext_stash) {
+        (void)id;
+        if (slot.texture.handle) device.DestroyTexture(slot.texture.handle);
+    }
+    sprite_ext_stash.clear();
+    sprite_ext_texture_ids.clear();
     if (present_vb) {
         device.DestroyBuffer(present_vb);
         present_vb = {};
@@ -643,6 +654,83 @@ core::Expected<usize, core::Str> Renderer::ReloadSpriteExtensions(const io::Vfs&
     modding::SpriteExtensionRegistry fresh{};
     auto loaded = fresh.LoadFromVfs(vfs);
     if (!loaded) return loaded;
+
+    // Decode and upload all tile image assets referenced by loaded sprite extension manifests.
+    constexpr usize kMaxExtFileBytes = 64u * 1024u * 1024u;
+    const u64 next_rev = ++m_impl->sprite_ext_tex_revision;
+    std::vector<u64> next_ids;
+    ankerl::unordered_dense::set<u64> seen_ids;
+
+    const auto upload_ext_file = [&](const Str& pack_name, StrView rel_file) {
+        if (rel_file.empty()) return;
+        const u64 tex_id = core::Fnv1a64(std::as_bytes(std::span{rel_file.data(), rel_file.size()}));
+        if (tex_id == 0u || !seen_ids.insert(tex_id).second) return;
+
+        const Str pack_prefixed =
+            Str{modding::sprite_ext_internal::kSpriteExtRootDir} + "/" + pack_name + "/" + Str{rel_file};
+        auto raw = io::ReadText(vfs, pack_prefixed, kMaxExtFileBytes);
+        if (!raw) raw = io::ReadText(vfs, rel_file, kMaxExtFileBytes);
+        if (!raw || raw->empty()) {
+            ENGINE_LOG_WARN("renderer", Str{"sprite extension texture not found in VFS: "} + Str{rel_file});
+            return;
+        }
+        const ByteSpan raw_bytes{reinterpret_cast<const byte*>(raw->data()), raw->size()};
+        auto decoded = core::DecodeImage(raw_bytes);
+        if (!decoded) {
+            ENGINE_LOG_WARN("renderer", Str{"sprite extension texture decode failed: "} + Str{rel_file});
+            return;
+        }
+        auto& slot = m_impl->world_textures[tex_id];
+        if (!slot.texture.UploadAsset(m_impl->device, TextureAssetKey{tex_id, next_rev},
+                                      {decoded->width, decoded->height}, ByteSpan{decoded->rgba8},
+                                      TextureFormat::RGBA8Unorm)) {
+            ENGINE_LOG_WARN("renderer", Str{"sprite extension GPU upload failed: "} + Str{rel_file});
+            return;
+        }
+        slot.revision = next_rev;
+        slot.nearest = true;
+        slot.seen = false;
+        next_ids.push_back(tex_id);
+    };
+
+    if (const auto listed = vfs.List(modding::sprite_ext_internal::kSpriteExtRootDir); listed) {
+        std::vector<Str> pack_names;
+        for (const io::DirEntry& entry : *listed) {
+            if (entry.directory) pack_names.push_back(entry.name);
+        }
+        std::ranges::sort(pack_names);
+        for (const Str& pack_name : pack_names) {
+            const Str manifest_path = Str{modding::sprite_ext_internal::kSpriteExtRootDir} + "/" + pack_name + "/" +
+                                      Str{modding::sprite_ext_internal::kSpriteExtManifestName};
+            const auto text = io::ReadText(vfs, manifest_path, kMaxExtFileBytes);
+            if (!text) continue;
+            const auto parsed = modding::ParseSpriteExtensionsJson(pack_name, *text);
+            if (!parsed) continue;
+            for (const auto& tile : parsed->tiles) {
+                upload_ext_file(pack_name, tile.file_1x);
+                upload_ext_file(pack_name, tile.file_4x);
+                for (const Str& f : tile.anim.frames_1x) upload_ext_file(pack_name, f);
+                for (const Str& f : tile.anim.frames_4x) upload_ext_file(pack_name, f);
+                upload_ext_file(pack_name, tile.material.normal_map);
+                upload_ext_file(pack_name, tile.material.orm_map);
+                upload_ext_file(pack_name, tile.material.emissive_map);
+            }
+        }
+    }
+
+    // Retire previously uploaded extension textures that are no longer referenced.
+    for (const u64 old_id : m_impl->sprite_ext_texture_ids) {
+        if (seen_ids.contains(old_id)) continue;
+        if (const auto it = m_impl->world_textures.find(old_id); it != m_impl->world_textures.end()) {
+            if (it->second.texture.handle) m_impl->device.DestroyTexture(it->second.texture.handle);
+            m_impl->world_textures.erase(it);
+        }
+        if (const auto sit = m_impl->sprite_ext_stash.find(old_id); sit != m_impl->sprite_ext_stash.end()) {
+            if (sit->second.texture.handle) m_impl->device.DestroyTexture(sit->second.texture.handle);
+            m_impl->sprite_ext_stash.erase(sit);
+        }
+    }
+    m_impl->sprite_ext_texture_ids = std::move(next_ids);
     m_impl->sprite_extensions = std::move(fresh);
     ++m_impl->fx_epoch;
     m_impl->InvalidateSceneColorCache();
@@ -659,10 +747,22 @@ const modding::SpriteExtensionRegistry& Renderer::SpriteExtensions() const noexc
     return m_impl ? m_impl->sprite_extensions : empty_reg;
 }
 
+void Renderer::SetSpriteExtensionHook(modding::SpriteExtensionScriptHook hook) noexcept {
+    if (!m_impl) return;
+    m_impl->sprite_extension_hook = std::move(hook);
+    ++m_impl->fx_epoch;
+    m_impl->InvalidateSceneColorCache();
+}
+
 void Renderer::SetActiveAreaId(u32 area_id) noexcept {
     if (!m_impl || m_impl->active_area_id == area_id) return;
     m_impl->active_area_id = area_id;
     m_impl->InvalidateSceneColorCache();
+}
+
+const WorldLightingState& Renderer::ActiveWorldLighting() const noexcept {
+    static const WorldLightingState empty_lighting{};
+    return m_impl ? m_impl->world_lighting : empty_lighting;
 }
 
 usize Renderer::LastPostPassCount() const noexcept {

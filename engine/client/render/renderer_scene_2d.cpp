@@ -396,8 +396,13 @@ bool Scene::Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images) 
 }
 
 void SortSceneBatches(Scene& scene) {
-    ScratchMergeSort(core::MutSpan<Batch>{scene.batches},
-                     [](const Batch& a, const Batch& b) noexcept { return a.layer < b.layer; });
+    constexpr i32 kSuborderShadowBit = 1 << 28;
+    ScratchMergeSort(core::MutSpan<Batch>{scene.batches}, [](const Batch& a, const Batch& b) noexcept {
+        if (a.layer != b.layer) return a.layer < b.layer;
+        const bool a_shadow = (a.suborder & kSuborderShadowBit) != 0;
+        const bool b_shadow = (b.suborder & kSuborderShadowBit) != 0;
+        return !a_shadow && b_shadow;
+    });
     usize i = 0u;
     while (i < scene.batches.size()) {
         if (!scene.batches[i].reorderable_opaque) {
@@ -428,7 +433,7 @@ void MergeAdjacentCompatibleBatches(Scene& scene) {
     for (usize read_idx = 1u; read_idx < scene.batches.size(); ++read_idx) {
         Batch& dst = scene.batches[write_idx];
         const Batch& src = scene.batches[read_idx];
-        if (CanMergeAdjacentBatches(dst, src)) {
+        if (dst.suborder == src.suborder && CanMergeAdjacentBatches(dst, src)) {
             dst.count += src.count;
         } else {
             ++write_idx;

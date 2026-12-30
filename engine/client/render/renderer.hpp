@@ -5,9 +5,11 @@
 #include <engine/client/render/hd2d_post.hpp>
 #include <engine/client/render/presentation.hpp>
 #include <engine/client/render/visual_fx.hpp>
+#include <engine/client/render/world_lighting.hpp>
 #include <engine/core/math/vector.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
+#include <engine/modding/sprite_extensions.hpp>
 #include <engine/rhi/types.hpp>
 
 #include <memory>
@@ -18,10 +20,6 @@ class JobSystem;
 
 namespace io {
 class Vfs;
-}
-
-namespace modding {
-class SpriteExtensionRegistry;
 }
 
 namespace sim {
@@ -84,7 +82,9 @@ public:
     [[nodiscard]] core::Expected<usize, core::Str> ReloadSpriteExtensions(const io::Vfs& vfs);
     [[nodiscard]] modding::SpriteExtensionRegistry& SpriteExtensions() noexcept;
     [[nodiscard]] const modding::SpriteExtensionRegistry& SpriteExtensions() const noexcept;
+    void SetSpriteExtensionHook(modding::SpriteExtensionScriptHook hook) noexcept;
     void SetActiveAreaId(u32 area_id) noexcept;
+    [[nodiscard]] const WorldLightingState& ActiveWorldLighting() const noexcept;
 
     [[nodiscard]] usize LastPostPassCount() const noexcept;
     [[nodiscard]] u64 SceneColorCacheHits() const noexcept;

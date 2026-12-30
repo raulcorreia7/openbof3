@@ -26,7 +26,7 @@ struct StreamAccentTuning {
     f32 alpha_scale;
 };
 
-constexpr StreamAccentTuning kBeamAccentTuning{0.06f, 0.03f, 0.92f, 0.30f, 0.34f};
+constexpr StreamAccentTuning kBeamAccentTuning{0.044f, 0.024f, 0.84f, 0.28f, 0.36f};
 constexpr StreamAccentTuning kElementalAccentTuning{0.08f, 0.055f, 0.60f, 0.26f, 0.60f};
 constexpr f32 kStreamSpreadX = 0.085f;
 constexpr f32 kStreamSpreadY = 0.065f;
@@ -356,6 +356,7 @@ VisualMotifDesc MakeMicroPresenceMotif(const VisualViewportCoord& anchor, const 
                                                        .alpha_scale = kPresenceAlpha,
                                                        .gravity = kPresenceGravity,
                                                        .drag = kPresenceDrag,
+                                                       .world_anchored = true,
                                                    });
     motif.kind = VisualMotifKind::MicroPresence;
     return motif;
@@ -696,6 +697,7 @@ TransformShiftResult EmitTransformShiftChoreography(const TransformShiftSpec& sp
                 .remaining_sec = kTransformExpandDurationSec,
                 .duration_sec = kTransformExpandDurationSec,
                 .source_id = kTransformBounceSourceId,
+                .priority = LightPriorityTier::SecondaryAccent,
                 .active = true,
             };
             if (fx->SubmitLocalLight(bounce)) {
@@ -758,6 +760,12 @@ VisualMotifDesc MakeAliveWorldCue(AliveWorldCue cue, Vec2 screen_pos, f32 /*view
     desc.wave.intensity = desc.trigger_wave ? std::min(desc.wave.intensity, kAliveWaveCap) : 0.0f;
     desc.wave.radius = std::min(desc.wave.radius, kMaxAliveImpulseRadius);
     desc.wave.shockwave = desc.trigger_wave;
+    const bool is_field_cue = static_cast<u8>(cue) >= static_cast<u8>(AliveWorldCue::FieldChestOpen);
+    if (is_field_cue) {
+        desc.primary.world_anchored = true;
+        desc.secondary.world_anchored = true;
+        desc.cascade_world_anchored = true;
+    }
     return desc;
 }
 

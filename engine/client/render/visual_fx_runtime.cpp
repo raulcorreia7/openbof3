@@ -32,7 +32,7 @@ struct CascadeLayerTuning {
     f32 drag;
 };
 
-constexpr CascadeLayerTuning kBeamTuning{ParticleKind::LightBeam, 0.032f, 0.016f, 0.12f, 0.34f, 0.18f, -0.16f, 1.8f};
+constexpr CascadeLayerTuning kBeamTuning{ParticleKind::LightBeam, 0.022f, 0.012f, 0.12f, 0.34f, 0.13f, -0.16f, 1.8f};
 constexpr CascadeLayerTuning kGlimmerTuning{
     ParticleKind::StarGlimmer, 0.044f, 0.034f, 0.22f, 0.28f, 0.95f, -0.18f, 2.8f};
 constexpr f32 kGlimmerEmissiveScale = 0.90f;
@@ -137,6 +137,7 @@ u32 VisualFxSystem::DispatchMotifImpulse(const VisualMotifDesc& motif) noexcept 
         .remaining_sec = duration,
         .duration_sec = duration,
         .source_id = impulse_id,
+        .priority = LightPriorityTier::SecondaryAccent,
         .active = true,
     };
     return SubmitLocalLight(slot) ? impulse_id : 0u;
@@ -272,27 +273,58 @@ void VisualFxSystem::ClearLocalLights() noexcept {
 
 bool VisualFxSystem::SubmitLocalLight(const LocalLightSlot& light) noexcept {
     if (m_policy.vanilla_disabled || !light.active || light.intensity <= 0.0f || light.radius <= 0.0f) return false;
-    usize target = m_local_lights.size();
-    usize weakest_idx = 0u;
-    f32 weakest_intensity = m_local_lights[0].intensity;
-    for (usize i = 0u; i < m_local_lights.size(); ++i) {
-        if (!m_local_lights[i].active) {
-            target = i;
-            break;
-        }
-        if (m_local_lights[i].intensity < weakest_intensity) {
-            weakest_intensity = m_local_lights[i].intensity;
-            weakest_idx = i;
+    if (light.source_id != 0u) {
+        for (LocalLightSlot& slot : m_local_lights) {
+            if (slot.active && slot.source_id == light.source_id && slot.priority == light.priority) {
+                slot = light;
+                return true;
+            }
         }
     }
-    if (target < m_local_lights.size()) {
-        m_local_lights[target] = light;
+    usize empty_idx = m_local_lights.size();
+    usize weakest_accent_idx = m_local_lights.size();
+    f32 weakest_accent_intensity = 0.0f;
+    usize weakest_world_idx = m_local_lights.size();
+    f32 weakest_world_intensity = 0.0f;
+    for (usize i = 0u; i < m_local_lights.size(); ++i) {
+        const LocalLightSlot& slot = m_local_lights[i];
+        if (!slot.active) {
+            if (empty_idx == m_local_lights.size()) empty_idx = i;
+            continue;
+        }
+        if (slot.priority == LightPriorityTier::SecondaryAccent) {
+            if (weakest_accent_idx == m_local_lights.size() || slot.intensity < weakest_accent_intensity) {
+                weakest_accent_idx = i;
+                weakest_accent_intensity = slot.intensity;
+            }
+        } else {
+            if (weakest_world_idx == m_local_lights.size() || slot.intensity < weakest_world_intensity) {
+                weakest_world_idx = i;
+                weakest_world_intensity = slot.intensity;
+            }
+        }
+    }
+    if (empty_idx < m_local_lights.size()) {
+        m_local_lights[empty_idx] = light;
         ++m_local_light_count;
         return true;
     }
-    if (light.intensity <= weakest_intensity) return false;
-    m_local_lights[weakest_idx] = light;
-    return true;
+    if (light.priority == LightPriorityTier::PersistentWorld) {
+        if (weakest_accent_idx < m_local_lights.size()) {
+            m_local_lights[weakest_accent_idx] = light;
+            return true;
+        }
+        if (weakest_world_idx < m_local_lights.size() && light.intensity > weakest_world_intensity) {
+            m_local_lights[weakest_world_idx] = light;
+            return true;
+        }
+        return false;
+    }
+    if (weakest_accent_idx < m_local_lights.size() && light.intensity > weakest_accent_intensity) {
+        m_local_lights[weakest_accent_idx] = light;
+        return true;
+    }
+    return false;
 }
 
 void VisualFxSystem::ClearShadowCasters() noexcept {

@@ -324,15 +324,26 @@ void EmitProjectedSprite(Scene& scene, const ProjectedSprite& sp) {
 }
 
 constexpr u64 kDrawIdLow48Mask = 0x0000'FFFF'FFFF'FFFFULL;
+constexpr u64 kDrawIdPayloadMask = (1ULL << 60u) - 1ULL;
+constexpr u64 kSpriteDrawIdTag = 1ULL << 60u;
+constexpr u64 kDynamicMeshDrawIdTag = 1ULL << 61u;
+constexpr u64 kRetainedMeshDrawIdTag = 1ULL << 62u;
+constexpr u64 kMeshDrawIdTagMask = kDynamicMeshDrawIdTag | kRetainedMeshDrawIdTag;
+constexpr u8 kUnclassifiedClass = 0u;
+constexpr u8 kTerrainClass = 1u;
+constexpr u8 kRaisedPropClass = 2u;
 constexpr u8 kActorClass = 3u;
+constexpr u8 kEffectClass = 4u;
+constexpr u8 kWaterClass = 5u;
 constexpr u8 kFlagNoBloom = 1u;
 constexpr u8 kFlagGrounded = 2u;
+constexpr u8 kFlagOccluder = 4u;
 constexpr u8 kFlagWidescreenStaged = 8u;
 constexpr f32 kShadowDepthBias = 1e-4f;
-constexpr f32 kAltitudeOpacityFalloff = 0.45f;
-constexpr f32 kAltitudeRadiusExpand = 0.12f;
 constexpr f32 kShadowEdgeFadeMarginPx = 24.0f;
 constexpr f32 kShadowMinOpacityScale = 1e-3f;
+constexpr f32 kMinCasterAlpha = 0.01f;
+constexpr f32 kMaxContactWidthToBodyRatio = 1.35f;
 constexpr f32 kMaxFrameDtSec = 0.1f;
 constexpr f32 kSmoothstepCoeffA = 3.0f;
 
@@ -343,17 +354,54 @@ constexpr f32 kSmoothstepCoeffA = 3.0f;
     return t * t * (kSmoothstepCoeffA - 2.0f * t);
 }
 
+[[nodiscard]] constexpr bool IsNonSpriteDrawMeta(const contract::DrawMeta& meta) noexcept {
+    if ((meta.draw_id & kMeshDrawIdTagMask) != 0u) return true;
+    if (meta.render_class == kUnclassifiedClass || meta.render_class == kTerrainClass ||
+        meta.render_class == kWaterClass) {
+        return true;
+    }
+    return meta.render_class == kRaisedPropClass && (meta.flags & kFlagOccluder) != 0u;
+}
+
 [[nodiscard]] const contract::DrawMeta* FindSpriteDrawMeta(const ProjectedSpriteMeta& sp_meta, usize total_sprites,
                                                            Span<const contract::DrawMeta> draw_meta) noexcept {
-    for (const auto& meta : draw_meta) {
-        const bool match_tex = sp_meta.texture_id != 0u && (meta.draw_id == sp_meta.texture_id ||
-                                                            (meta.draw_id & kDrawIdLow48Mask) == sp_meta.texture_id);
-        if (match_tex || meta.draw_id == static_cast<u64>(sp_meta.source_index)) {
-            return &meta;
+    const contract::DrawMeta* exact_non_actor = nullptr;
+    if (sp_meta.texture_id != 0u) {
+        const u64 tagged_tex_id = kSpriteDrawIdTag | (sp_meta.texture_id & kDrawIdPayloadMask);
+        const u64 low48_tex = sp_meta.texture_id & kDrawIdLow48Mask;
+        for (const auto& meta : draw_meta) {
+            if (IsNonSpriteDrawMeta(meta)) continue;
+            const bool exact = (meta.draw_id == sp_meta.texture_id || meta.draw_id == tagged_tex_id);
+            const bool low48 = (low48_tex != 0u && (meta.draw_id & kDrawIdLow48Mask) == low48_tex);
+            if (!exact && !low48) continue;
+            if (meta.render_class == kActorClass) return &meta;
+            if (exact && exact_non_actor == nullptr) {
+                exact_non_actor = &meta;
+            }
         }
     }
-    if (draw_meta.size() == total_sprites && sp_meta.source_index < draw_meta.size()) {
-        return &draw_meta[sp_meta.source_index];
+    if (exact_non_actor != nullptr) return exact_non_actor;
+
+    // 1:1 sprite-only positional table (matches typed sprite draw_id batches alongside tagged mesh metadata).
+    usize sprite_only_count = 0u;
+    const contract::DrawMeta* positional_match = nullptr;
+    for (const auto& meta : draw_meta) {
+        if (IsNonSpriteDrawMeta(meta)) continue;
+        if (sprite_only_count == sp_meta.source_index) {
+            positional_match = &meta;
+        }
+        ++sprite_only_count;
+    }
+    if (sprite_only_count == total_sprites && positional_match != nullptr) {
+        return positional_match;
+    }
+
+    for (const auto& meta : draw_meta) {
+        if (IsNonSpriteDrawMeta(meta)) continue;
+        if ((meta.render_class == kActorClass || meta.render_class == kEffectClass) &&
+            meta.draw_id == static_cast<u64>(sp_meta.source_index)) {
+            return &meta;
+        }
     }
     return nullptr;
 }
@@ -384,6 +432,12 @@ void EmitSpriteWorldShadows(Scene& scene, const SpriteWorldShadowInput& in) {
     const f32 view_w = static_cast<f32>(std::max(1u, in.lighting.viewport.x));
     const f32 view_h = static_cast<f32>(std::max(1u, in.lighting.viewport.y));
 
+    WorldLightingState shadow_lighting = in.lighting;
+    if (!shadow_lighting.camera_anchor.valid) {
+        shadow_lighting.camera_anchor = BuildWorldCameraAnchor(
+            in.cam.target, in.cam.right, in.cam.forward, in.cam.distance, in.cam.half_focal_x, in.cam.half_focal_y);
+    }
+
     core::ScratchGuard scratch = core::AcquireScratch();
     const usize sprite_slots = std::max<usize>(1u, in.total_sprites);
     MutSpan<u8> emitted_source = scratch.Arena().AllocSpanNoZero<u8>(sprite_slots);
@@ -401,28 +455,55 @@ void EmitSpriteWorldShadows(Scene& scene, const SpriteWorldShadowInput& in) {
             emitted_source[src_idx] = 1u;
         }
 
-        // Unify parent and all composed attachment/override layers into ONE cohesive entity shadow.
+        // Unify parent and shadow-inheriting composed attachments into ONE cohesive entity shadow,
+        // keeping contact footprint tied to the grounded body while wings widen the soft directional cast.
+        bool has_caster = false;
+        bool has_body = false;
         usize anchor_idx = i;
-        f32 min_x = std::min(first_sp.bl.x, first_sp.br.x);
-        f32 max_x = std::max(first_sp.bl.x, first_sp.br.x);
-        f32 min_y = std::min(first_sp.tl.y, first_sp.bl.y);
-        f32 max_y = std::max(first_sp.tl.y, first_sp.bl.y);
-        for (usize j = i + 1u; j < in.projected.size(); ++j) {
-            if (in.sprite_meta[j].source_index != src_idx) continue;
+        f32 min_x = 0.0f;
+        f32 max_x = 0.0f;
+        f32 min_y = 0.0f;
+        f32 max_y = 0.0f;
+        f32 body_min_x = 0.0f;
+        f32 body_max_x = 0.0f;
+        f32 max_caster_alpha = 0.0f;
+        for (usize j = i; j < in.projected.size(); ++j) {
+            const ProjectedSpriteMeta& pmeta = in.sprite_meta[j];
+            if (pmeta.source_index != src_idx) continue;
             const ProjectedSprite& part = in.projected[j];
             if (part.layer < 2 || part.layer >= kUiOverlayMinLayer || part.blend != sim::BlendMode::Alpha) continue;
-            min_x = std::min({min_x, part.bl.x, part.br.x});
-            max_x = std::max({max_x, part.bl.x, part.br.x});
-            min_y = std::min({min_y, part.tl.y, part.bl.y});
-            max_y = std::max({max_y, part.tl.y, part.bl.y});
-            if (!in.sprite_meta[j].is_composed_child) {
+            if (!pmeta.inherit_shadow || pmeta.tint_alpha <= kMinCasterAlpha) continue;
+            const f32 p_min_x = std::min(part.bl.x, part.br.x);
+            const f32 p_max_x = std::max(part.bl.x, part.br.x);
+            const f32 p_min_y = std::min(part.tl.y, part.bl.y);
+            const f32 p_max_y = std::max(part.tl.y, part.bl.y);
+            if (!has_caster) {
+                has_caster = true;
                 anchor_idx = j;
-            } else if (in.sprite_meta[anchor_idx].is_composed_child &&
-                       std::max(part.bl.y, part.br.y) >
-                           std::max(in.projected[anchor_idx].bl.y, in.projected[anchor_idx].br.y)) {
-                anchor_idx = j;
+                min_x = p_min_x;
+                max_x = p_max_x;
+                min_y = p_min_y;
+                max_y = p_max_y;
+            } else {
+                min_x = std::min(min_x, p_min_x);
+                max_x = std::max(max_x, p_max_x);
+                min_y = std::min(min_y, p_min_y);
+                max_y = std::max(max_y, p_max_y);
+                if (!pmeta.is_composed_child) {
+                    anchor_idx = j;
+                } else if (in.sprite_meta[anchor_idx].is_composed_child &&
+                           p_max_y > std::max(in.projected[anchor_idx].bl.y, in.projected[anchor_idx].br.y)) {
+                    anchor_idx = j;
+                }
             }
+            if (!pmeta.is_composed_child) {
+                has_body = true;
+                body_min_x = p_min_x;
+                body_max_x = p_max_x;
+            }
+            max_caster_alpha = std::max(max_caster_alpha, std::clamp(pmeta.tint_alpha, 0.0f, 1.0f));
         }
+        if (!has_caster || max_caster_alpha <= kMinCasterAlpha) continue;
 
         const ProjectedSprite& sp = in.projected[anchor_idx];
         const ProjectedSpriteMeta& sp_meta = in.sprite_meta[anchor_idx];
@@ -431,14 +512,15 @@ void EmitSpriteWorldShadows(Scene& scene, const SpriteWorldShadowInput& in) {
 
         const f32 width_px = std::abs(max_x - min_x) * view_w;
         const f32 height_px = std::abs(max_y - min_y) * view_h;
+        const f32 body_width_px = has_body ? (std::abs(body_max_x - body_min_x) * view_w) : width_px;
+        const f32 contact_width_px = std::min(width_px, body_width_px * kMaxContactWidthToBodyRatio);
         const f32 size_fade =
             SmoothstepF(kMinSpritePx, kMinSpritePx * kMinSpriteRampMult, std::min(width_px, height_px));
         if (size_fade <= kShadowMinOpacityScale) continue;
 
         Vec2 foot_px{0.5f * (min_x + max_x) * view_w, max_y * view_h};
         f32 shadow_depth = std::clamp(sp.sort_depth - kShadowDepthBias, 0.0f, 1.0f);
-        f32 alt_opacity = 1.0f;
-        f32 alt_radius = 1.0f;
+        f32 altitude = 0.0f;
 
         if (sp_meta.world_space && meta != nullptr && std::isfinite(meta->support_y)) {
             const Vec3 ground_cam =
@@ -448,34 +530,34 @@ void EmitSpriteWorldShadows(Scene& scene, const SpriteWorldShadowInput& in) {
                 foot_px = Vec2{ground_ndc.x * view_w, ground_ndc.y * view_h};
                 shadow_depth = std::clamp(ground_ndc.z - kShadowDepthBias, 0.0f, 1.0f);
             }
-            const f32 altitude = std::max(0.0f, sp_meta.world_pos.y - meta->support_y);
-            alt_opacity = 1.0f / (1.0f + altitude * kAltitudeOpacityFalloff);
-            alt_radius = 1.0f + altitude * kAltitudeRadiusExpand;
+            altitude = std::max(0.0f, sp_meta.world_pos.y - meta->support_y);
         }
 
         const f32 dist_inside = std::min({foot_px.x, view_w - foot_px.x, foot_px.y, view_h - foot_px.y});
         const f32 edge_fade = SmoothstepF(-kShadowEdgeFadeMarginPx, kShadowEdgeFadeMarginPx, dist_inside);
         const f32 wing_alpha = anchor_idx < in.wing_alphas.size() ? in.wing_alphas[anchor_idx] : 1.0f;
-        const f32 opacity_scale = alt_opacity * size_fade * edge_fade * wing_alpha * wing_alpha;
+        const f32 opacity_scale = max_caster_alpha * size_fade * edge_fade * wing_alpha * wing_alpha;
         if (opacity_scale <= kShadowMinOpacityScale) continue;
 
-        const u64 entity_id =
-            sp_meta.parent_entity_id != 0u
-                ? sp_meta.parent_entity_id
-                : (sp_meta.texture_id != 0u ? sp_meta.texture_id : (static_cast<u64>(sp_meta.source_index) + 1u));
+        // Key temporal smoothing by stable entity metadata or slot index rather than per-frame animated texture_id.
+        const bool has_explicit_entity_id =
+            meta != nullptr && meta->draw_id != 0u && meta->draw_id != sp_meta.texture_id;
+        const u64 entity_id = has_explicit_entity_id ? meta->draw_id : (static_cast<u64>(sp_meta.source_index) + 1u);
         EmitCharacterShadowQuads(scene,
                                  CharacterShadowQuadParams{
                                      .foot_px = foot_px,
-                                     .radius_px = width_px * kSpriteRadiusScale * alt_radius,
+                                     .radius_px = contact_width_px * kSpriteRadiusScale,
                                      .height_px = height_px,
                                      .opacity_scale = opacity_scale,
                                      .contact_y_aspect = kContactYAspect,
-                                     .viewport = in.lighting.viewport,
+                                     .viewport = shadow_lighting.viewport,
                                      .depth = shadow_depth,
                                      .entity_id = entity_id,
                                      .dt_sec = in.dt_sec,
+                                     .cast_radius_px = width_px * kSpriteRadiusScale,
+                                     .altitude = altitude,
                                  },
-                                 in.lighting);
+                                 shadow_lighting);
     }
 }
 
@@ -583,27 +665,49 @@ void EmitSortedProjectedSprites(Scene& scene, Span<const ProjectedSprite> projec
     return modding::SpriteJointBox{u, v, clamp_u16(span)};
 }
 
+[[nodiscard]] Vec2 ResolveParentPixelSize(const sim::SceneSprite& parent, bool has_tex,
+                                          UVec2 parent_tex_size) noexcept {
+    if (has_tex) {
+        return Vec2{
+            std::max(1.0f,
+                     std::abs(parent.uv_max.x - parent.uv_min.x) * static_cast<f32>(std::max(1u, parent_tex_size.x))),
+            std::max(1.0f,
+                     std::abs(parent.uv_max.y - parent.uv_min.y) * static_cast<f32>(std::max(1u, parent_tex_size.y))),
+        };
+    }
+    if (parent.joint_size > 0u) {
+        const f32 dim = static_cast<f32>(parent.joint_size);
+        return Vec2{dim, dim};
+    }
+    return Vec2{1.0f, 1.0f};
+}
+
 [[nodiscard]] sim::SceneSprite
-BuildComposedLayerSprite(const sim::SceneSprite& parent, UVec2 parent_tex_size,
+BuildComposedLayerSprite(const sim::SceneSprite& parent, Vec2 parent_px, const CameraBasis& cam, bool has_cam,
                          const modding::SpriteCompositionLayer& layer,
                          const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) noexcept {
     sim::SceneSprite out = parent;
-    const f32 parent_px_w =
-        std::max(1.0f, std::abs(parent.uv_max.x - parent.uv_min.x) * static_cast<f32>(std::max(1u, parent_tex_size.x)));
-    const f32 parent_px_h =
-        std::max(1.0f, std::abs(parent.uv_max.y - parent.uv_min.y) * static_cast<f32>(std::max(1u, parent_tex_size.y)));
+    const f32 parent_px_w = std::max(1.0f, parent_px.x);
+    const f32 parent_px_h = std::max(1.0f, parent_px.y);
     const f32 scale_unit_x = parent.size.x / parent_px_w;
     const f32 scale_unit_y = parent.size.y / parent_px_h;
     const f32 tile_w = layer.tile != nullptr ? static_cast<f32>(layer.tile->w) : parent_px_w;
     const f32 tile_h = layer.tile != nullptr ? static_cast<f32>(layer.tile->h) : parent_px_h;
 
     out.size = Vec2{tile_w * scale_unit_x * layer.scale_x, tile_h * scale_unit_y * layer.scale_y};
-    out.position.x = parent.position.x + layer.stitched_x * scale_unit_x;
-    out.position.y = parent.position.y + layer.stitched_y * scale_unit_y;
-    out.position.z = parent.position.z + layer.z_bias;
+    // Place child in parent-local camera-aligned canvas space (top-left origin) so yaw/pitch never opens seams.
+    const f32 delta_right = -parent.pivot.x * parent.size.x + layer.stitched_x * scale_unit_x;
+    if (parent.world_space && has_cam) {
+        const f32 delta_up = parent.pivot.y * parent.size.y - layer.stitched_y * scale_unit_y;
+        out.position = parent.position + cam.right * delta_right + cam.up * delta_up;
+    } else {
+        const f32 delta_down = -parent.pivot.y * parent.size.y + layer.stitched_y * scale_unit_y;
+        out.position = Vec3{parent.position.x + delta_right, parent.position.y + delta_down, parent.position.z};
+    }
+    out.pivot = Vec2{0.0f, 0.0f};
     out.mirror = layer.flip_x;
-    out.uv_min = Vec2{layer.uv_min_x, layer.uv_min_y};
-    out.uv_max = Vec2{layer.uv_max_x, layer.uv_max_y};
+    out.uv_min = Vec2{layer.uv_min_x, layer.flip_y ? layer.uv_max_y : layer.uv_min_y};
+    out.uv_max = Vec2{layer.uv_max_x, layer.flip_y ? layer.uv_min_y : layer.uv_max_y};
     out.color.w *= std::clamp(layer.alpha, 0.0f, 1.0f);
     if (!layer.material.inherit_palette) {
         out.palette_id = 0u;
@@ -649,41 +753,48 @@ void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, Span
         }
     }
 
-    const auto push_projected = [&](const sim::SceneSprite& sp, usize src_idx, f32 depth_bias, u64 parent_entity_id,
-                                    bool is_composed_child, bool parent_suppressed) {
+    const auto push_projected = [&](const sim::SceneSprite& sp, Vec3 anchor_world_pos, u64 anchor_texture_id,
+                                    usize src_idx, f32 depth_bias, u64 parent_entity_id, bool is_composed_child,
+                                    bool parent_suppressed, bool inherit_shadow) {
         ProjectedSprite item{};
         if (ProjectSprite(sp, cam, has_cam, world_textures, item)) {
             item.sort_depth = std::clamp(item.sort_depth + depth_bias, 0.0f, 1.0f);
             projected.push_back(item);
             sprite_meta.push_back(ProjectedSpriteMeta{
-                .world_pos = sp.position,
-                .texture_id = sp.texture_id,
+                .world_pos = anchor_world_pos,
+                .texture_id = anchor_texture_id,
                 .parent_entity_id = parent_entity_id,
                 .source_index = src_idx,
+                .tint_alpha = sp.color.w,
                 .world_space = sp.world_space,
                 .is_composed_child = is_composed_child,
                 .parent_suppressed = parent_suppressed,
+                .inherit_shadow = inherit_shadow,
             });
         }
     };
 
     for (usize idx = 0u; idx < sprites.size(); ++idx) {
         const auto& sprite = sprites[idx];
-        const u64 parent_entity_id = sprite.texture_id != 0u ? sprite.texture_id : (static_cast<u64>(idx) + 1u);
+        const u64 parent_entity_id = sprite.texture_id;
         if (!resolve_extensions) {
-            push_projected(sprite, idx, 0.0f, parent_entity_id, false, false);
+            push_projected(sprite, sprite.position, sprite.texture_id, idx, 0.0f, parent_entity_id, false, false, true);
             continue;
         }
         UVec2 parent_ts{1u, 1u};
-        (void)LookupWorldTexture(world_textures, sprite.texture_id, &parent_ts);
+        const bool has_parent_tex =
+            static_cast<bool>(LookupWorldTexture(world_textures, sprite.texture_id, &parent_ts));
+        const Vec2 parent_px = ResolveParentPixelSize(sprite, has_parent_tex, parent_ts);
+        const bool eff_flip_x = sprite.mirror != (sprite.uv_min.x > sprite.uv_max.x);
+        const bool eff_flip_y = (sprite.uv_min.y > sprite.uv_max.y);
         const modding::SpriteCompositionInput comp_in{
             .area_id = sprite.area_id != 0u ? sprite.area_id : sprite_comp->area_id,
             .parent_joint = present_joints[idx],
             .present_joints = Span<const modding::SpriteJointBox>{present_joints},
-            .parent_width = std::abs(sprite.uv_max.x - sprite.uv_min.x) * static_cast<f32>(std::max(1u, parent_ts.x)),
-            .parent_height = std::abs(sprite.uv_max.y - sprite.uv_min.y) * static_cast<f32>(std::max(1u, parent_ts.y)),
-            .parent_flip_x = sprite.mirror,
-            .parent_flip_y = false,
+            .parent_width = parent_px.x,
+            .parent_height = parent_px.y,
+            .parent_flip_x = eff_flip_x,
+            .parent_flip_y = eff_flip_y,
             .anim_time_sec = sprite_comp->anim_time_sec,
             .high_res = true,
         };
@@ -694,18 +805,27 @@ void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, Span
 
         constexpr f32 kBehindDepthBias = 1e-4f;
         constexpr f32 kFrontDepthBias = -1e-4f;
+        constexpr f32 kMinSideDepthBias = 1e-5f;
+        constexpr f32 kZBiasDepthScale = 5e-6f;
+        constexpr f32 kMaxZBiasClamp = 10.0f;
         for (const auto& layer : comp.layers) {
             if (layer.layer_order != modding::SpriteLayerOrder::Behind) continue;
-            push_projected(BuildComposedLayerSprite(sprite, parent_ts, layer, world_textures), idx, kBehindDepthBias,
-                           parent_entity_id, true, comp.suppress_parent);
+            const f32 z_delta = std::clamp(layer.z_bias, -kMaxZBiasClamp, kMaxZBiasClamp) * kZBiasDepthScale;
+            const f32 depth_bias = std::max(kMinSideDepthBias, kBehindDepthBias - z_delta);
+            push_projected(BuildComposedLayerSprite(sprite, parent_px, cam, has_cam, layer, world_textures),
+                           sprite.position, sprite.texture_id, idx, depth_bias, parent_entity_id, true,
+                           comp.suppress_parent, layer.material.inherit_shadow);
         }
         if (!comp.suppress_parent) {
-            push_projected(sprite, idx, 0.0f, parent_entity_id, false, false);
+            push_projected(sprite, sprite.position, sprite.texture_id, idx, 0.0f, parent_entity_id, false, false, true);
         }
         for (const auto& layer : comp.layers) {
             if (layer.layer_order == modding::SpriteLayerOrder::Behind) continue;
-            push_projected(BuildComposedLayerSprite(sprite, parent_ts, layer, world_textures), idx, kFrontDepthBias,
-                           parent_entity_id, true, comp.suppress_parent);
+            const f32 z_delta = std::clamp(layer.z_bias, -kMaxZBiasClamp, kMaxZBiasClamp) * kZBiasDepthScale;
+            const f32 depth_bias = std::min(-kMinSideDepthBias, kFrontDepthBias - z_delta);
+            push_projected(BuildComposedLayerSprite(sprite, parent_px, cam, has_cam, layer, world_textures),
+                           sprite.position, sprite.texture_id, idx, depth_bias, parent_entity_id, true,
+                           comp.suppress_parent, layer.material.inherit_shadow);
         }
     }
     if (projected.empty()) return;
@@ -817,6 +937,28 @@ void AppendWorldGeometryWithBasis(Scene& scene, const sim::RenderFrameOutput& fr
         scene.last_camera_cut_epoch = frame.camera.cut_epoch;
         scene.shadow_smoother.Reset();
         scene.wing_reveal.ResetForSceneCut();
+        scene.has_last_world_cam = false;
+        scene.last_camera_delta_norm = Vec2{0.0f};
+    }
+    if (has_cam) {
+        if (scene.has_last_world_cam) {
+            constexpr f32 kMinParallaxCamDist = 0.5f;
+            const Vec3 delta_world = cam.target - scene.last_camera_target;
+            const f32 dist = std::max(kMinParallaxCamDist, cam.distance);
+            const f32 dx_cam = delta_world.x * cam.right.x + delta_world.y * cam.right.y + delta_world.z * cam.right.z;
+            const f32 dy_cam = delta_world.x * cam.up.x + delta_world.y * cam.up.y + delta_world.z * cam.up.z;
+            scene.last_camera_delta_norm = Vec2{
+                (dx_cam / dist) * cam.half_focal_x,
+                -(dy_cam / dist) * cam.half_focal_y,
+            };
+        } else {
+            scene.last_camera_delta_norm = Vec2{0.0f};
+        }
+        scene.last_camera_target = cam.target;
+        scene.has_last_world_cam = true;
+    } else {
+        scene.has_last_world_cam = false;
+        scene.last_camera_delta_norm = Vec2{0.0f};
     }
     f32 dt_sec = 0.0f;
     if (lighting != nullptr) {
