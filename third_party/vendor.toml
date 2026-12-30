@@ -170,3 +170,23 @@ license = "MIT"
 notice = "docs/notices/rmlui.txt"
 path = "third_party/rmlui"
 override_var = "ENGINE_RMLUI_SOURCE_DIR"
+
+[minicoro]
+version = "02dad0f8b7cbb12fe6e216ae7a76db15ca55cd7b"
+commit = "02dad0f8b7cbb12fe6e216ae7a76db15ca55cd7b"
+tree_sha256 = "85df2a45146bd57910f233731bee4c4939246a78dd4e68e52d7618749f61f086"
+license = "MIT-0 OR Unlicense"
+notice = "third_party/minicoro/LICENSE"
+path = "third_party/minicoro"
+override_var = "ENGINE_MINICORO_SOURCE_DIR"
+
+[sha1]
+version = "3f8a4aa032d144309d00dbfe972906a49b3631b9"
+commit = "3f8a4aa032d144309d00dbfe972906a49b3631b9"
+file = "sha1.hpp"
+sha256 = "46eaf0db09f93ca960080906210974c9b8667fd570fdbd89571e723731e43540"
+tree_sha256 = "c96c6f8acafa6523d8008a338bf3e9b89c334e581e495c5beab8aec14a47bf1a"
+license = "Public Domain"
+notice = "third_party/sha1/sha1.hpp"
+path = "third_party/sha1"
+override_var = "ENGINE_SHA1_SOURCE_DIR"

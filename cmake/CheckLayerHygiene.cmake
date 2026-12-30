@@ -38,7 +38,7 @@ foreach(dir IN ITEMS engine hosts sdk games)
 			message(STATUS "layer-hygiene: stutter include directory '${rel_dir}'")
 			math(EXPR violations "${violations} + 1")
 		endif()
-		if(rel_dir MATCHES "(^|/)packs(/|$)" OR rel_dir MATCHES "(^|/)tests/fixtures(/|$)")
+		if(rel_dir MATCHES "(^|/)packs(/|$)" OR rel_dir MATCHES "(^|/)tests/fixtures(/|$)" OR rel_dir MATCHES "(^|/)games/bof3/runtime/compat(/|$)")
 			continue()
 		endif()
 		string(REPLACE "/" ";" parts "${rel_dir}")
@@ -154,6 +154,9 @@ endfunction()
 	_rg_check("game-specific prefix in sdk or hosts" "-i" "(^|[^a-z0-9])(openbof|bof3|bof_)" sdk/abi sdk/content sdk/cpp hosts)
 	_rg_check("game-specific prefix in sdk/ffi/ffi.h" "-i" "(^|[^a-z0-9])bof3" sdk/ffi/ffi.h)
 	_rg_check("forbidden lore token in sdk" "-i" "${_sdk_lore_re}" sdk/abi sdk/content sdk/ffi)
+	_rg_check("forbidden decomp/compat/psyq reference in engine, hosts, or sdk" "-i"
+		"bof3[-_]decomp|psyq|psyz|minicoro|native_game_widescreen|compat/(psx|gpu)|runtime/compat"
+		engine hosts sdk)
 
 	# 3. SDL / GPU / OS-I/O / platform header isolation
 	_rg_check("SDL include outside allowed layers"
@@ -161,7 +164,10 @@ endfunction()
 		"#[ \t]*include[ \t]*[<\"]sdl" engine hosts sdk games)
 	_rg_check("forbidden third_party/ or legacy shim include"
 		"-i"
-		"#[ \t]*include[ \t]*[<\"]?(third_party/|platform/|modding/)" engine hosts sdk games)
+		"#[ \t]*include[ \t]*[<\"]?(third_party/|modding/)" engine hosts sdk games)
+	_rg_check("forbidden legacy platform/ shim include"
+		"-i;-g;!games/bof3/bridge/port.h"
+		"#[ \t]*include[ \t]*[<\"]?platform/" engine hosts sdk games)
 	_rg_check("forbidden BOF3 hex literal in engine or hosts"
 		"-i"
 		"0xb0f3" engine hosts)

@@ -4,17 +4,18 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	include(CTest)
 endif()
 option(ENGINE_GAMEPLAY_BENCHMARK "Build the standalone rules benchmark" OFF)
+option(ENGINE_BUILD_BOF3_DECOMP "Build the native bof3-decomp runtime and bridge" ON)
 include(gameplay.cmake)
 if(NOT ENGINE_BUILD_BOF3)
 	return()
 endif()
 
-# Strict acyclic BOF3 architecture: assets <- extras <- systems <- story <- render.
 add_subdirectory(assets)
-add_subdirectory(extras)
 add_subdirectory(systems)
-add_subdirectory(story)
-add_subdirectory(render)
+if(ENGINE_BUILD_BOF3_DECOMP)
+	add_subdirectory(runtime)
+	add_subdirectory(bridge)
+endif()
 
 if(BUILD_TESTING)
 	engine_test(bof3_runtime_tests
