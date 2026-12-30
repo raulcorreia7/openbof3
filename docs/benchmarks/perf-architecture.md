@@ -31,9 +31,10 @@ Optional frame-smoothing and background optimizations are controlled by `core::R
   ([interpolation.hpp](../../engine/client/render/interpolation.hpp),
   [host_bridge.hpp](../../engine/sim/host_bridge.hpp)) drive `--fluid` and `--present-hz N` in
   [main.cpp](../../hosts/client/main.cpp). `RewindBuffer`
-  ([rewind.hpp](../../engine/sim/rewind.hpp)), `world_snapshot`
-  ([world_snapshot.hpp](../../games/bof3/systems/save/world_snapshot.hpp)), and `io::SaveArchive`
-  ([archive.hpp](../../engine/core/save/archive.hpp)) use Zstd compression.
+  ([rewind.hpp](../../engine/sim/rewind.hpp)) and `io::SaveArchive`
+  ([archive.hpp](../../engine/core/save/archive.hpp)) use Zstd compression, while `DecompGameHost`
+  packs CRC-checked binary snapshots through `psx::SnapshotArchive`
+  ([snapshot.h](../../games/bof3/runtime/compat/state/snapshot.h)).
   `MakePollingFileWatcher()` ([platform.hpp](../../engine/client/editor/platform.hpp)) watches
   `/mods/` for live reload.
 

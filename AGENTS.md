@@ -4,9 +4,9 @@ Project guide for OpenBOF: a generic, zero-limitation C++23 engine for any game,
 Breath of Fire III refactor (`MITNC-1.0`, based on CC0 `bof3-decomp` and `bof3-enhanced`), and an
 integrated Creator Studio (live Play-in-Editor, visual inspectors, undo/redo, validation guardrails,
 one-click hot-reload). Native C++23 removes PlayStation hardware limits while offering an opt-in
-`vanilla_caps` pack for original limits. Assets load at runtime from the user's legally obtained
-retail disc or extracted folder; no copyrighted assets or retail binaries ship here. For coding
-style, see [`docs/coding-style.md`](docs/coding-style.md); for a short project index, see
+`vanilla_caps` pack for original limits. Assets load at runtime from a user-supplied retail disc
+or extracted folder; no retail assets or disc binaries ship here. For coding style, see
+[`docs/coding-style.md`](docs/coding-style.md); for a short project index, see
 [`llms.txt`](llms.txt).
 
 ## Architecture and layer graph
@@ -18,7 +18,9 @@ engine/core -> engine/sim -> engine/rhi, engine/client -> sdk/ -> games/bof3
 - Hosts live in `hosts/client/` (`host_desktop`, output `openbof`), `hosts/headless/`
   (`host_headless`), `hosts/launcher/` (`openbof-launcher`), `hosts/android/`, and `hosts/web/`.
 - `games/bof3/assets/` builds the optional retail disc importer shared library (`bof3_importer`,
-  output `bof3_importer.{dll,so,dylib}`).
+  output `bof3_importer.{dll,so,dylib}`). `games/bof3/runtime/` isolates the PSX compatibility
+  runtime and GPU primitive layer, and `games/bof3/bridge/` hosts native `bof3-decomp` gameplay and
+  the Vulkan `VideoBridge` inside `game.so`.
 - `engine/` and `sdk/{abi,cpp,content}/` stay independent of any specific game or PlayStation format
   (enforced by `cmake/CheckLayerHygiene.cmake`).
 - Public C11 ABI headers live in `sdk/abi/game_api.h` and `sdk/abi/game_api_abi.h`, C++23 SDK
@@ -35,7 +37,7 @@ engine/core -> engine/sim -> engine/rhi, engine/client -> sdk/ -> games/bof3
 - `game.so` and `host_headless` must have zero linkage to and zero headers from `libSDL3`,
   `bof3_importer.{dll,so,dylib}`, FFmpeg (`libav*`), or `STB_GNU_UNIQUE` symbols (compile shared and
   game targets with `-fno-gnu-unique` on non-Apple Unix, and export only
-  `engine_game_module_get_api` from `game.so` via `games/bof3/render/game_module.ver`).
+  `engine_game_module_get_api` from `game.so` via `games/bof3/bridge/game_module.ver`).
 - All retail disc decoding stays in `games/bof3/assets/{formats,import}/` and `sdk/ffi/`, gated by
   `cmake/CheckLayerHygiene.cmake`.
 - Never place `ffmpeg`/`libav*` tokens in `engine/`, `sdk/`, `games/`, `CMakeLists.txt`,
@@ -49,7 +51,7 @@ reference graphics backend, `yyjson`, `spdlog`, Google Highway (runtime dispatch
 `client::ui::PageRegistry`, `client::VisualFxSystem`/`WeatherParticlePool`, and `client::updater`.
 
 - **Scalars and ABI:** Use `<engine/core/scalars.hpp>` (`i32`, `u32`, `f32`, `f64`, `usize`) in C++
-  and `games/bof3/systems/core/types.hpp` in gameplay; preserve standard C types in C ABI headers.
+  and `games/bof3/assets/schema/types.hpp` in gameplay; preserve standard C types in C ABI headers.
   Never add `V1`/`V2` suffixes to ABI structs; version with `abi_version` and `struct_size`.
 - **Containers, memory, RNG, pacing:** Use `ankerl::unordered_dense` on hot paths and `yyjson` for
   JSON (never `std::any` or `std::unordered_map`). Keep C++ gameplay uncapped (original limits live
@@ -88,7 +90,7 @@ reference graphics backend, `yyjson`, `spdlog`, Google Highway (runtime dispatch
   `>= 18px` handheld readability (`1280x800`), WCAG `>= 4.5:1` contrast (with AAA option), non-color
   focus cues, SMPTE safe zones, `<= 100ms` interruptible feel, and 1:1 uniform square-pixel aspect
   across `4:3` to `32:9`. Reuse runtime disc UI textures via VFS `LoadTexture` with optional 4x
-  override packs (zero copyrighted textures in Git). Enforce single-authority rendering (authentic
+  override packs (zero retail textures in Git). Enforce single-authority rendering (authentic
   PS1 or game-wired RmlUi, never both, zero-pixel bypass when inactive or in Vanilla/Classic) with
   live-previewable density, theme, and motion presets.
 
@@ -102,7 +104,7 @@ reference graphics backend, `yyjson`, `spdlog`, Google Highway (runtime dispatch
 - **Pluggable startup asset post-processing:** Extract user-supplied assets via
   `IGameAssetExtractor` and modular `IAssetPostProcessor` stages into a content-addressed cache
   keyed by `(source_hash, pipeline_version, stage_config_hash)` with `<100ms` warm launches and zero
-  bundled copyrighted media.
+  bundled retail media.
 - **Packs and strict Luau:** OpenBOF packs use `pack.toml` (v1 texture packs use `mod.toml`) with
   two-stage loading (`data.luau` -> `data-updates.luau` -> `data-final-fixes.luau` -> prototype
   freeze -> `control.luau`). Put `--!strict` on line 1 of every `.luau` file (`tools/check_luau.py`)

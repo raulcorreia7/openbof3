@@ -22,7 +22,6 @@ void BenchHashMaps();
 void BenchSimd();
 void BenchAudioSimd();
 void BenchAudioEngineReverb();
-void BenchSpuSynth();
 void BenchSimRuntimeTick();
 void BenchRngModBagEventAndHostAbi();
 void BenchFrameArenaUiAndBatching();
@@ -48,7 +47,6 @@ int main() {
         BenchSimd();
         BenchAudioSimd();
         BenchAudioEngineReverb();
-        BenchSpuSynth();
         BenchSimRuntimeTick();
         BenchRngModBagEventAndHostAbi();
         BenchFrameArenaUiAndBatching();

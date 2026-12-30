@@ -14,87 +14,86 @@ releases use SemVer prerelease tags and sections here.
 
 ### Added
 
-- **Breath of Fire III gameplay parity**
-  - Completed native gameplay coverage across all 35 boss encounters, 20 story scenarios, 5 scene
-    effects, 124 battle spells, 202 area triggers, Fairy Village, Fishing, Shisu, all 17 Masters,
-    shops, inns, camp menus, and the world map.
-  - Added live Dragon Accession and party fusion handling, the `spell_sandbox` developer command
-    for testing spells against real encounters, and a full Title-to-Ending campaign soak route.
+- **1:1 Breath of Fire III gameplay inside `game.so`**
+  - Integrated `bof3-decomp` (`enhanced`) and `psyz` as isolated third-party submodules with a
+    dedicated PSX compatibility runtime (`games/bof3/runtime/`) and Vulkan/engine bridge
+    (`games/bof3/bridge/`), running authentic original game code, physics, scripts, battles,
+    overlays, memory cards, and 44.1 kHz stereo SPU + XA audio inside the dynamically loaded
+    `game.so` module.
+  - Added build-fingerprinted binary snapshots (`SaveModuleState`/`LoadModuleState` with `META`
+    layout checks and cold-boot coroutine warmup) so saved states resume cleanly in a fresh process
+    and reject snapshots from mismatched module builds safely.
+- **Vulkan HD-2D lighting, grounded shadows, water, and strict `--vanilla` parity**
+  - Added Chrysm crystal violet glow and bounce lighting, restrained bloom headroom, horizon
+    ambient occlusion, grounded character contact shadows (suppressing painted oval shadows in
+    Enhanced mode while keeping them intact in `--vanilla`), pixel-art silhouette anti-aliasing,
+    texel-locked ocean and cave water shading, and warm camp hearth lighting across `16:9` and
+    `21:9` while preserving crisp `4:3` PS1 parity under `--vanilla`.
 - **Deterministic replay, crash bundles, and audio capture**
   - Added scriptable input replay (`--input`, `--record-input`), golden digest verification
-    (`--compare-golden`), zero-allocation flight-recorder crash bundles with one-command replay
-    (`--replay-crash`), live HUD sync during headless capture (`--capture-only`), and raw stereo
-    audio export (`--pcm-out`).
+    (`--compare-golden`, verified across 4,264/4,264 byte-identical ticks), zero-allocation
+    flight-recorder crash bundles with one-command replay (`--replay-crash`), live HUD sync during
+    headless capture (`--capture-only`), and raw stereo SPU + XA audio export (`--pcm-out`).
 - **Engine-generic localization (`engine/core/i18n/`)**
   - Added BCP-47 locale parsing with fallback chains, CLDR cardinal plural rules, positional and
-    named string formatting, multi-pack translation catalogs, UTF-8 text metrics, and CLI locale
-    routing with automatic Vanilla bypass and crash-bundle persistence.
-- **Live runtime Luau modding and sprite composition**
-  - Added mid-session data unfreeze, mutation, restore, and refreeze with generation tracking and
-    prototype-change hooks synced to live game catalogs.
-  - Wired startup Luau pipeline stages, full rule-pipeline hooks, Luau mod save persistence, and
-    updated engine and game type declarations.
+    named string formatting, multi-pack translation catalogs, UTF-8 text metrics, and CLI `--lang`
+    routing into the game module with automatic `--vanilla` bypass.
+- **Factorio-style live Luau modding and sprite composition**
+  - Bridged 123 generated game hooks and 9 caps to `LuauHost`, `RulePipelines`, and `bof3_game.*`
+    with startup `--mod`, live mid-session reload (`reload_mods`), data unfreeze/mutate/refreeze
+    lifecycle hooks, mod save persistence, and strict `--vanilla` bypass.
   - Expanded sprite extension packs (schemas 1 and 2) to attach, replace, or hide animated sprite
     parts with flip-aware anchoring, layering, material inheritance, and optional Luau hooks.
-- **On-demand HTTP thin-client streaming**
+- **10 MiB HTTP thin-client streaming**
   - Added 256 KiB chunked HTTP range streaming (`--disc-url`, `--vfs-url`) backed by a shared
-    128 MiB LRU cache, bounded sequential read-ahead, lazy ISO Mode 2 probing, and deferred area,
-    world-map, and audio loading, cutting startup transfer 17.0x (527.25 MiB to 31.00 MiB) with
-    zero duplicate fetches.
+    128 MiB LRU cache, bounded sequential read-ahead, lazy Mode 2 probing, and on-demand file
+    resolution, booting the real Title Screen over HTTP in 10.0 MiB across 41 requests with zero
+    duplicate fetches (down 92.6% from 135.5 MiB).
   - Aligned the web host with the Studio live preview embed protocol.
-- **Studio editing, asset cooking, and QA tooling**
+- **Studio editing, asset cooking, and Linux-hosted Windows builds**
   - Added a pluggable startup asset post-processing pipeline with content-addressed SHA-256 caching
     and warm boots under 100 ms, a non-ECS Studio document store with delta undo/redo, a dual-world
-    Play-in-Editor coordinator (`Edit`, `Play`, and `Simulate`), automated spell/VFX anomaly
-    validation, and signed QA attestation records.
-- **Linux-hosted Windows cross-compilation**
-  - Added MinGW-w64 cross-compilation presets and Linux-hosted release workflows for both the
-    engine package and the standalone game module.
+    Play-in-Editor coordinator (`Edit`, `Play`, and `Simulate`), and MinGW-w64 cross-compilation
+    presets and Linux-hosted release workflows for Windows packages.
 
 ### Changed
 
-- **Single canonical RmlUi overlay skin**
-  - Consolidated overlay styling into one game-textured skin (`overlay_skin.rcss`), removed
-    redundant multi-theme stylesheets, added tiled repeat-quad rendering and handheld viewport
-    detection, and covered every game screen.
-  - Enforced strict single-authority UI gating so overlay menus never stack over native menus,
-    remain bypassed in Vanilla and Classic modes, and show boss bars only for registered bosses.
-- **Shader optimization and high-refresh pacing**
-  - Compiled Slang shaders at `-O3` with `spirv-opt` and `spirv-val` (shrinking SPIR-V output by
-    19.5%), streamlined lighting, AO, GI, PBR, and stylized shader passes, added live shader hot
-    reload, and tuned VRR frame pacing tolerance for 144 Hz displays.
-- **Unlimited mod packs and strict module isolation**
-  - Removed artificial size, entry-count, and storage limits on mod archives, manifests, asset
-    overrides, localization tables, and Luau mod saves while keeping path-traversal and
-    corrupt-archive checks intact.
-  - Isolated `game.so` with a linker version script so it exports only
-    `engine_game_module_get_api`.
-- **Visual atmosphere and layout craft**
-  - Added 8 occlusion reveal styles (defaulting to a solid backlit rim), restrained GI,
-    outdoor/window lighting, and post bloom, refined sprite edges in modern modes, added subtle
-    wind wisps and sunlit dust motes, and enforced 1:1 non-stretchy panel layouts across `4:3` to
-    `32:9`.
+- **Replaced synthetic gameplay stubs with the native decomp bridge**
+  - Removed 245 superseded synthetic gameplay, story, extras, and software-render files under
+    `games/bof3/{extras,story,render,systems}/` (-87,000+ lines) now that `game.so` runs the
+    native `bof3-decomp` gameplay bridge directly, while keeping `game.so` strictly isolated so it
+    exports only `engine_game_module_get_api`.
+  - Updated architecture, coding-style, performance, and agent guides plus generated dependency
+    diagrams to match the `games/bof3/{assets,systems,runtime,bridge}` layout.
+- **Single-skin classic RmlUi with zero double-UI**
+  - Consolidated overlay styling into one game-textured skin (`overlay_skin.rcss`) synchronized
+    with live game state through `UiRmlBridge` and `HOOK_UI_SUPPRESS` so only one UI is ever
+    active, with zero stacked screens, zero double-UI overlap, clean player-facing labels
+    (`Classic`, `Style`, `Zenny`), and automatic bypass in Vanilla mode.
+- **Shader optimization, high-refresh pacing, and unlimited mod packs**
+  - Compiled Slang shaders at `-O3` with `spirv-opt` and `spirv-val` (23/23 validated, shrinking
+    SPIR-V output by 19.5%), added live shader hot reload, tuned VRR pacing for 144 Hz displays,
+    and removed artificial size and entry-count limits on mod packs while preserving path-traversal
+    and corrupt-archive checks.
 
 ### Fixed
 
-- **Field, Camp, and World Map scenes**
-  - Fixed the Dauna Mine opening spawn outside the crystal with authentic retail miner sprites and
-    playable scaled HP for Gary and Mogu, rendered 3D outdoor trees over grounded shadows, stopped
-    spurious entry dialogues and unsafe warp spawns, centered the Camp fire pit and grounded all
-    17 Master Dolls, cleaned up World Map terrain with lifted location captions, and fixed
-    lowercase bitmap font descenders.
-- **Battle framing, shadows, and spell effects**
-  - Separated top Battle HUD layers to eliminate overlap, aligned diagonal 3-hero formations,
-    centered Myria on the star platform, improved tall-boss framing for Gaist, and spaced `DRG`
-    and `AP` labels cleanly.
-  - Grounded directional actor shadows in field and battle scenes while keeping shadow depth under
-    combat illumination, attenuated additive UI spell flashes under modern and flash-reduction
-    modes, and fixed textured Flame Strike, Kyrie, and boss spell effects.
-- **Water, lasers, persistence, and builds**
-  - Anchored ocean ripples and boat wakes in world space, focused Myria Station security laser
-    glow, persisted minigame and Luau mod state across save/load and hot reload with v2 save
-    compatibility, added bounds-checked offset dispatch tables, fixed Windows DLL exports and
-    recursive pack staging, and trimmed `AGENTS.md` to match workspace rules.
+- **Rendering, sprite edges, lighting, and water**
+  - Fixed horizontally mirrored `POLY_FT4` sprite UV +1 edge offsets so mirrored characters no
+    longer bleed a 1-texel sliver from adjacent VRAM frames in Enhanced or `--vanilla` modes.
+  - Fixed world-space light coordinates, PS1 near-Z depth mapping, ordering-table bucket
+    classification, and water-mask detection so Chrysm glow, ambient occlusion, grounded boot
+    shadows, and ocean/cave water shading render cleanly with zero Vulkan validation errors.
+  - Fixed dynamic scene mesh batching in `engine/client/render/` so per-draw `DrawMeta` and
+    `RenderClass::Actor` tags never merge across distinct world slices or leak stale per-frame
+    lights and shadow casters.
+- **Snapshots, input mapping, builds, and tooling**
+  - Fixed cross-process snapshot restore ordering-table cleanup (`ResetRestoredOrderingTables`) and
+    cold-boot coroutine warmup so `--load-snapshot` resumes live gameplay without crashing or
+    rebooting.
+  - Remapped the `"triangle"` command alias to `InputKeyAuxNorth` (keeping `"start"` on
+    `InputKeyMenu`), guarded developer warp and battle commands on frontend screens, and fixed
+    Python formatting and lint rules on `disc_catalog.py` and `gen_hook_table.py`.
 
 ## [1.3.0] - 2026-12-29
 

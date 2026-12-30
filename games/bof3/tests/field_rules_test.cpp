@@ -1,12 +1,8 @@
 #include <bof3/assets/schema/field_story.hpp>
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/core/scenario_state.hpp>
-#include <bof3/systems/field/controller.hpp>
 #include <bof3/systems/field/dialogue.hpp>
 #include <bof3/systems/field/rock_collision.hpp>
-#include <bof3/systems/script/actor_script_vm.hpp>
-#include <bof3/systems/script/setup_stream_vm.hpp>
-#include <bof3/systems/world/map_controller.hpp>
 
 #include <algorithm>
 #include <doctest/doctest.h>
@@ -312,98 +308,6 @@ TEST_CASE("Dialogue validation, atomic commits, loop guards, cursors, localizati
     REQUIRE(ja.Choose("c.299"));
     CHECK((ja.Status() == DialogueStatus::Ended && ja.Frame().node_id == "end.299"));
     CHECK_FALSE(ja.Resume({.story = "other", .node = "root", .status = DialogueStatus::Active}));
-}
-
-TEST_CASE("Actor routes skip embedded labels and use relative jumps and signed loop offsets") {
-    using namespace bof3::script;
-    ActorScriptHost host{};
-    ActorScriptState actor{};
-    const std::vector<u8> route{
-        0xA0u, 0u,                           // Clear the counter.
-        0x01u, 0u,  5u,                      // Jump over the next assignment.
-        0xA0u, 20u, 0xA2u, 0x02u, 0xFFu, 2u, // First visit and two repeats.
-        0x0Eu, 9u,  0u,    2u,    0x0Au, 0xF8u, 7u, 0x0Au, 42u, 0u, 0x0Au, 42u, 0xE5u,
-    };
-    CHECK(ActorScriptVM::FindLabel(route, 42u) == route.size() - 1u);
-    CHECK(ActorScriptVM::Step(route, actor, host).ended);
-    CHECK(host.vars[0] == 3u);
-    CHECK(actor.active_script == 9u);
-    CHECK(actor.actor_mode == 7u);
-}
-
-TEST_CASE("Actor motion uses fractional coordinates and truncated instructions do not move the actor") {
-    using namespace bof3::script;
-    ActorScriptHost host{};
-    ActorScriptState actor{};
-    const std::vector<u8> route{0xF7u, 2u, 128u, 1u, 0u, 2u, 3u, 0xE5u};
-    CHECK(ActorScriptVM::Step(route, actor, host).yielded);
-    CHECK(ActorScriptVM::Step(route, actor, host).yielded);
-    CHECK(actor.position.x == doctest::Approx(1.25f));
-    CHECK(ActorScriptVM::Step(route, actor, host).yielded);
-    CHECK(actor.position.z == doctest::Approx(1.0f));
-    CHECK_FALSE(actor.moving);
-    CHECK(ActorScriptVM::Step(route, actor, host).ended);
-    actor = {};
-    CHECK(ActorScriptVM::Step(std::span{route}.first(5u), actor, host).ended);
-    CHECK(actor.position == Vec3{0.0f});
-}
-
-TEST_CASE("Setup branches restore the entry scenario and skip inactive variable writes") {
-    using namespace bof3::script;
-    SetupStreamState state{.scenario_id = 4u};
-    const std::vector<u8> stream{0xF9u, 7u,    0xF0u, 0u,    7u, 0xF0u, 0xA8u, 0xFEu, 0xFAu,
-                                 0xFEu, 0xFDu, 0xF0u, 0xA8u, 1u, 0xFEu, 0xFEu, 0xFFu};
-    const auto result = SetupStreamVM{}.Execute(stream, state);
-    CHECK(result.final_scenario_id == 4u);
-    CHECK(result.branches_evaluated == 2u);
-    CHECK(state.script_vars[2] == 0xFEu);
-    CHECK(SetupStreamVM::EvaluateRawTest(0xA9u, 0xFEu, state));
-    CHECK(SetupStreamVM::EvaluateRawTest(0xAAu, 0u, state));
-    CHECK(state.script_vars[2] == 0xFFu);
-    CHECK_FALSE(SetupStreamVM::EvaluateRawTest(0xABu, 0u, state));
-    std::vector<u8> records(17u, 0xFFu);
-    records.front() = 0u;
-    records.push_back(0xFFu);
-    const auto decoded = SetupStreamVM{}.Execute(records, state);
-    REQUIRE(decoded.records.size() == 1u);
-    CHECK(decoded.records.front().payload.size() == 16u);
-}
-
-TEST_CASE("Ladder occupancy admits its approach axis and keeps the party off the encounter counter") {
-    FieldMap map{};
-    map.width = map.height = 4u;
-    map.cell_flags.resize(16u);
-    map.cell_flags[5u] = DecodeCellCodeFlags(0xB3u);
-    field::FieldController controller{};
-    controller.LoadArea(map, {1.0f, 0.0f, 0.0f});
-    CHECK(controller.Tick(map, {.move_y = 1}).walk_action == WalkStep::Action::Blocked);
-    controller.LoadArea(map, {0.0f, 0.0f, 1.0f});
-    const auto entry = controller.Tick(map, {.move_x = 1});
-    REQUIRE(entry.walk_entry == WalkStep::Entry::Ladder);
-    for (u32 tick = 1; tick < WalkStep::Rules::kDefaultTicks; ++tick)
-        CHECK(controller.Tick(map, {}).walk_action == WalkStep::Action::Ladder);
-    CHECK(controller.Leader().position.x == doctest::Approx(1.0f));
-    CHECK(controller.StepCount() == 0u);
-}
-
-TEST_CASE("World movement respects intervening walls and field landmarks retain their village action") {
-    FieldMap map{};
-    map.width = map.height = 8u;
-    map.cell_flags.resize(64u);
-    map.cell_flags[10u] = CellFlags::Blocked;
-    Placement gate{};
-    gate.kind = PlacementKind::Warp;
-    gate.value = 175u;
-    gate.position = Vec2{1.0f, 1.0f};
-    map.placements.push_back(gate);
-    world::WorldMapController controller{};
-    REQUIRE(controller.EnterRegion(16u, &map, nullptr));
-    (void)controller.Step({.move_x = 1.0f}, 0.5);
-    CHECK(controller.LeaderPosition().x == doctest::Approx(1.0f));
-    CHECK(controller.Step({.pressed_mask = sdk::kInputConfirm}, 0.0).action ==
-          world::WorldMapAction::EnterFairyVillage);
-    CHECK(controller.Step({.pressed_mask = sdk::kInputMenu, .camp_locked = true}, 0.0).action ==
-          world::WorldMapAction::None);
 }
 
 } // namespace

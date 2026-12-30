@@ -1,6 +1,0 @@
-{
-  global:
-    engine_game_module_get_api;
-  local:
-    *;
-};
