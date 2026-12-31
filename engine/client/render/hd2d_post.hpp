@@ -69,6 +69,27 @@ enum class Hd2dTonemapMode : u8 {
     return 4u;
 }
 
+// Explicit ABI-to-GLSL map for EngineEnvironment::tonemap (ENGINE_TONEMAP_*):
+//   0 = Original (fallback to post_mode)
+//   1 = PBR Neutral -> GLSL op 4
+//   2 = AgX         -> GLSL op 3
+//   3 = ACES        -> GLSL op 2
+[[nodiscard]] constexpr u32 ResolveEnvTonemapShaderOp(u8 env_tonemap, Hd2dTonemapMode post_mode) noexcept {
+    constexpr u8 kAbiTonemapPbrNeutral = 1u;
+    constexpr u8 kAbiTonemapAgx = 2u;
+    constexpr u8 kAbiTonemapAces = 3u;
+    switch (env_tonemap) {
+    case kAbiTonemapPbrNeutral:
+        return ResolveTonemapShaderOp(Hd2dTonemapMode::Neutral);
+    case kAbiTonemapAgx:
+        return ResolveTonemapShaderOp(Hd2dTonemapMode::Agx);
+    case kAbiTonemapAces:
+        return ResolveTonemapShaderOp(Hd2dTonemapMode::Aces);
+    default:
+        return ResolveTonemapShaderOp(post_mode);
+    }
+}
+
 enum class LightingQuality : u8 {
     Off = 0,
     Low = 1,
@@ -182,6 +203,7 @@ struct Hd2dPostConfig {
     EffectIntensity contact_shadows = EffectIntensity::Off;
     EffectIntensity pbr_shading = EffectIntensity::Off;
     EffectIntensity pbr_micro_relief = EffectIntensity::Off;
+    EffectIntensity status_aura_fx = EffectIntensity::Off;
     u8 occlusion_reveal = 0u;
     f32 occlusion_reveal_strength = 0.70f;
     f32 occlusion_reveal_softness = 0.50f;

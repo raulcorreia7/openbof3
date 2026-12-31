@@ -3,6 +3,7 @@
 #include <engine/core/hash.hpp>
 
 #include "games/bof3/bridge/ext/hook_bridge.hpp"
+#include "games/bof3/bridge/scene/scene_hooks.hpp"
 
 #include <algorithm>
 #include <array>
@@ -39,6 +40,100 @@ constexpr f32 kPsxFarZ = 16384.0f;
 constexpr u32 kLayerInactive = 10u;
 constexpr u32 kLayerGameUi = 11u;
 constexpr u32 kLayerBackdrop = 1u;
+constexpr u32 kVfxCueKindStatusAura = 2u;
+constexpr u32 kAuraOwnerKeyMask28 = 0x0FFF'FFFFu;
+
+struct AuraPoseHeightCache {
+    u64 epoch = 0u;
+    ankerl::unordered_dense::map<u32, f32> heights{};
+};
+
+AuraPoseHeightCache s_aura_pose_heights{};
+
+[[nodiscard]] f32 DeriveStableAuraPhase(u32 identity) noexcept {
+    const u64 h =
+        ::core::Fnv1a64MixU64(::core::kFnv1a64OffsetBasis, static_cast<u64>(identity) ^ 0x9E3779B97F4A7C15ULL);
+    constexpr double kInv24 = 1.0 / 16777216.0;
+    return static_cast<f32>((static_cast<double>(h & 0x00FF'FFFFULL) * kInv24) * (2.0 * std::numbers::pi));
+}
+
+[[nodiscard]] u32 PackStatusAuraFlags(u32 rgb24, u8 kind, bool is_enemy) noexcept {
+    return (rgb24 & 0x00FF'FFFFu) | ((static_cast<u32>(kind) & 0x0Fu) << 24u) | (is_enemy ? (1u << 28u) : 0u);
+}
+
+[[nodiscard]] constexpr u64 ShadowOwner(const RecordedPrim& prim) noexcept;
+
+struct MeasuredAuraSupport {
+    f32 min_y = 0.0f;
+    f32 support_row = 0.0f;
+    f32 clearance = 0.0f;
+    bool matched = false;
+};
+
+template <class SupportMap>
+[[nodiscard]] MeasuredAuraSupport MeasureActorAuraSupport(const DisplayPageBuffer& page, const SupportMap& support_rows,
+                                                          const BattleAuraAnchor& a) noexcept {
+    MeasuredAuraSupport out{.min_y = static_cast<f32>(a.screen_y), .support_row = static_cast<f32>(a.screen_y)};
+    for (const RecordedPrim& p : page.prims) {
+        const bool actor_prim = p.owner_anchored || p.owner_sprite || p.battle_role != 0u;
+        if (!actor_prim || p.bucket == psx::DrawBucket::GameUI || p.bucket == psx::DrawBucket::Effect ||
+            p.bucket == psx::DrawBucket::EffectFront || p.vertex_count == 0u ||
+            static_cast<usize>(p.first_vertex) + p.vertex_count > page.vertices.size()) {
+            continue;
+        }
+        const u64 root = ShadowOwner(p);
+        if (static_cast<u32>((root >> 32u) & kAuraOwnerKeyMask28) != a.owner_key) continue;
+        out.matched = true;
+        out.clearance = std::max(out.clearance, std::max(0.0f, p.clearance));
+        if (const auto it = support_rows.find(root); it != support_rows.end()) {
+            out.support_row = std::max(out.support_row, it->second.row);
+        } else if (p.anchor_row > 0.0f) {
+            out.support_row = std::max(out.support_row, p.anchor_row);
+        }
+        for (u8 vi = 0u; vi < p.vertex_count; ++vi) {
+            out.min_y = std::min(out.min_y, page.vertices[static_cast<usize>(p.first_vertex) + vi].y);
+        }
+    }
+    return out;
+}
+
+template <class SupportMap>
+void SubmitStatusAuraCues(const sdk::HostServiceTable& services, const DisplayPageBuffer& page,
+                          const SupportMap& support_rows, bool emit_auras, f32 wide_margin, f32 vis_w, f32 base_h,
+                          u64 warp_epoch) {
+    if (s_aura_pose_heights.epoch != warp_epoch) {
+        s_aura_pose_heights.epoch = warp_epoch;
+        s_aura_pose_heights.heights.clear();
+    }
+    std::array<sdk::VfxCue, kSceneMaxBattleCombatants> aura_cues{};
+    usize aura_cue_count = 0u;
+    if (emit_auras) {
+        for (const BattleAuraAnchor& a : CurrentBattleAuraAnchors()) {
+            if (a.owner_key == 0u || a.kind == 0u || a.intensity <= 0.0f || aura_cue_count >= aura_cues.size()) {
+                continue;
+            }
+            const MeasuredAuraSupport m = MeasureActorAuraSupport(page, support_rows, a);
+            if (!m.matched) continue;
+            const f32 measured_h = std::clamp(m.support_row - m.min_y, 18.0f, 120.0f);
+            auto [it, inserted] = s_aura_pose_heights.heights.try_emplace(a.owner_key, measured_h);
+            if (!inserted) it->second = std::max(it->second, measured_h);
+            aura_cues[aura_cue_count++] = sdk::VfxCue{
+                .kind = kVfxCueKindStatusAura,
+                .motif_id = a.owner_key,
+                .x = std::clamp((static_cast<f32>(a.screen_x) + wide_margin) / vis_w, 0.0f, 1.0f),
+                .y = std::clamp((m.support_row + m.clearance) / base_h, 0.0f, 1.0f),
+                .z = std::max(0.0f, a.view_z),
+                .target_x = DeriveStableAuraPhase(a.stable_identity),
+                .target_y = it->second,
+                .target_z = m.clearance,
+                .intensity = a.intensity,
+                .scale = a.secondary_strength,
+                .flags = PackStatusAuraFlags(a.rgb24, a.kind, a.is_enemy != 0u),
+            };
+        }
+    }
+    (void)sdk::SubmitVfxCues(&services, {aura_cues.data(), aura_cue_count});
+}
 
 [[nodiscard]] constexpr u8 MapAbrToBlend(u32 abr) noexcept {
     constexpr std::array<u8, 4u> kMap{sdk::kBlendAlpha, sdk::kBlendAdditive, sdk::kBlendSubtractive,
@@ -410,6 +505,10 @@ void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services
     if (services.render->set_environment != nullptr) (void)services.render->set_environment(services.host, &env);
     (void)sdk::SubmitLocalLights(&services, m_flush_lights);
     (void)sdk::SubmitShadowCasters(&services, m_flush_casters);
+    const bool emit_auras = policy.hd_lighting && !policy.IsVanilla() && m_diag.lighting_enabled &&
+                            page.has_field_env && fe.region != SceneDefault && fe.region != SceneWater &&
+                            (fe.flags & SceneEnvFlagPaused) == 0u;
+    SubmitStatusAuraCues(services, page, m_support_rows, emit_auras, wide_margin, vis_w, base_h, warp_epoch);
 }
 
 void SceneEmitter::Support::AddPanel(const DisplayPageBuffer& page, const RecordedPrim& p) {
@@ -561,6 +660,7 @@ void SceneEmitter::SubmitMovie(const sdk::HostServiceTable& services, VramTextur
     }
     (void)sdk::SubmitLocalLights(&services, {});
     (void)sdk::SubmitShadowCasters(&services, {});
+    (void)sdk::SubmitVfxCues(&services, {});
     SubmitLists(services, movie_env.clear_color);
     ctx.last_primitive_count = m_flush_sprites.size();
 }
@@ -587,6 +687,7 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
     if (!ctx.gpu.disp_on && !ctx.movie_frame.active) {
         const sdk::SceneEnvironment blank_env = MakeNeutralEnv();
         if (services.render->set_environment) (void)services.render->set_environment(services.host, &blank_env);
+        (void)sdk::SubmitVfxCues(&services, {});
         SubmitLists(services, blank_env.clear_color);
         ctx.last_primitive_count = 0u;
         return;

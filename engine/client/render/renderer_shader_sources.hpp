@@ -40,6 +40,11 @@ struct SceneShaderSources {
     Str frag_bloom_extract;
     Str frag_bloom_blur;
     Str frag_hd2d_composite;
+    Str frag_hd2d_composite_aura;
+    Str frag_aura_seed_bg;
+    Str frag_aura_seed_actor;
+    Str frag_aura_field;
+    Str frag_aura_resolve;
     StrID present_id{};
     cstr present_path = nullptr;
 };
@@ -53,6 +58,11 @@ struct ExtraSceneShaderBlobs {
     std::vector<byte> vert_shadow_atlas{};
     std::vector<byte> frag_shadow_atlas{};
     std::vector<byte> frag_shadow_atlas_r32{};
+    std::vector<byte> frag_hd2d_composite_aura{};
+    std::vector<byte> frag_aura_seed_bg{};
+    std::vector<byte> frag_aura_seed_actor{};
+    std::vector<byte> frag_aura_field{};
+    std::vector<byte> frag_aura_resolve{};
     std::vector<byte> slang_light_composite{};
     std::vector<byte> slang_shadow_map_pbr{};
 };
@@ -62,6 +72,8 @@ struct ExtraSceneShaderBlobs {
 CompileExtraSceneShaders(const CompiledSceneShaders& base, rhi::ShaderCache& cache, StrView shader_override_dir = {},
                          Str* error_out = nullptr, core::JobSystem* jobs = nullptr);
 [[nodiscard]] PipelineHandle CreateShadowCastPipeline(Device& device, const ExtraSceneShaderBlobs& extra);
+[[nodiscard]] PipelineHandle CreateAuraSeedActorPipeline(Device& device, Span<const byte> vertex_spirv,
+                                                         Span<const byte> fragment_spirv);
 [[nodiscard]] PipelineHandle CreateShadowAtlasDepthPipeline(Device& device, const ExtraSceneShaderBlobs& extra,
                                                             TextureFormat depth_format);
 [[nodiscard]] PipelineHandle CreateShadowAtlasR32Pipeline(Device& device, const ExtraSceneShaderBlobs& extra,
