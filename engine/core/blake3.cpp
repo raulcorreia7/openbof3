@@ -1,9 +1,13 @@
 #include <engine/core/blake3.hpp>
+#include <engine/core/bytes.hpp>
+#include <engine/core/sha256.hpp>
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstring>
+#include <span>
+#include <type_traits>
 
 namespace core {
 
@@ -11,12 +15,6 @@ namespace {
 
 constexpr usize kWordCount = 8u;
 constexpr usize kBlockWords = 16u;
-constexpr usize kHexBase = 16u;
-constexpr u32 kByteShift1 = 8u;
-constexpr u32 kByteShift2 = 16u;
-constexpr u32 kByteShift3 = 24u;
-constexpr u32 kByteMask = 0xFFu;
-constexpr usize kByteIndex3 = 3u;
 constexpr u64 kLow32Mask = 0xFFFF'FFFFULL;
 constexpr u32 kHigh32Shift = 32u;
 
@@ -63,21 +61,9 @@ constexpr u32 kRot12 = 12u;
 constexpr u32 kRot8 = 8u;
 constexpr u32 kRot7 = 7u;
 
-[[nodiscard]] constexpr u32 LoadLe32(const u8* p) noexcept {
-    return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << kByteShift1) | (static_cast<u32>(p[2]) << kByteShift2) |
-           (static_cast<u32>(p[kByteIndex3]) << kByteShift3);
-}
-
-constexpr void StoreLe32(u8* p, u32 v) noexcept {
-    p[0] = static_cast<u8>(v & kByteMask);
-    p[1] = static_cast<u8>((v >> kByteShift1) & kByteMask);
-    p[2] = static_cast<u8>((v >> kByteShift2) & kByteMask);
-    p[kByteIndex3] = static_cast<u8>((v >> kByteShift3) & kByteMask);
-}
-
 template <usize N> void WordsFromLeBytes(const u8* bytes, std::array<u32, N>& words) noexcept {
     for (usize i = 0u; i < N; ++i) {
-        words[i] = LoadLe32(bytes + (i * sizeof(u32)));
+        words[i] = LoadLe<u32>(bytes + (i * sizeof(u32)));
     }
 }
 
@@ -168,7 +154,7 @@ struct OutputNode {
             const auto words = Compress(input_cv, block_words, output_block_counter, block_len, flags | kFlagRoot);
             std::array<u8, kBlake3BlockSize> block_bytes{};
             for (usize i = 0u; i < kBlockWords; ++i) {
-                StoreLe32(block_bytes.data() + (i * sizeof(u32)), words[i]);
+                StoreLe(block_bytes.data() + (i * sizeof(u32)), words[i]);
             }
             const usize take = std::min<usize>(kBlake3BlockSize, out.size() - offset);
             std::memcpy(out.data() + offset, block_bytes.data(), take);
@@ -195,8 +181,10 @@ struct OutputNode {
     return MakeParentOutput(left_cv, right_cv, key_words, flags).ChainingValue();
 }
 
-[[nodiscard]] ByteSpan AsByteSpan(StrView text) noexcept {
-    return ByteSpan{reinterpret_cast<const byte*>(text.data()), text.size()};
+// Feeds one input to a configured hasher and returns its 32-byte digest.
+template <typename Input> [[nodiscard]] Blake3Digest DigestOf(Blake3 hasher, Input input) noexcept {
+    hasher.Update(input);
+    return hasher.Finalize();
 }
 
 } // namespace
@@ -211,7 +199,7 @@ void Blake3::ChunkState::Init(const std::array<u32, kWordCount>& key_words, u64 
 }
 
 usize Blake3::ChunkState::Len() const noexcept {
-    return (static_cast<usize>(blocks_compressed) * kBlake3BlockSize) + static_cast<usize>(block_len);
+    return (usize{blocks_compressed} * kBlake3BlockSize) + usize{block_len};
 }
 
 u32 Blake3::ChunkState::StartFlag() const noexcept {
@@ -303,7 +291,7 @@ void Blake3::Update(ByteSpan data) noexcept {
 }
 
 void Blake3::Update(StrView text) noexcept {
-    Update(AsByteSpan(text));
+    Update(std::as_bytes(std::span{text}));
 }
 
 void Blake3::FinalizeXof(MutSpan<u8> out) const noexcept {
@@ -331,41 +319,26 @@ Str Blake3::FinalizeHex() const {
 }
 
 Blake3Digest Blake3::Hash(ByteSpan data) noexcept {
-    Blake3 hasher{};
-    hasher.Update(data);
-    return hasher.Finalize();
+    return DigestOf(Blake3{}, data);
 }
 
 Blake3Digest Blake3::Hash(StrView text) noexcept {
-    return Hash(AsByteSpan(text));
+    return DigestOf(Blake3{}, text);
 }
 
 Blake3Digest Blake3::KeyedHash(const Blake3Digest& key, ByteSpan data) noexcept {
-    Blake3 hasher = Keyed(key);
-    hasher.Update(data);
-    return hasher.Finalize();
+    return DigestOf(Keyed(key), data);
 }
 
 Blake3Digest Blake3::DeriveKeyHash(StrView context, ByteSpan key_material) noexcept {
-    Blake3 hasher = DeriveKey(context);
-    hasher.Update(key_material);
-    return hasher.Finalize();
+    return DigestOf(DeriveKey(context), key_material);
 }
 
+// Both digests are 32-byte arrays, so the shared lowercase hex formatter applies unchanged.
+static_assert(std::is_same_v<Blake3Digest, SHA256Digest>);
+
 Str Blake3::FormatHex(const Blake3Digest& digest) {
-    static constexpr std::array<char, kHexBase> kHexDigits = {
-        '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
-    };
-    constexpr u32 kNibbleShift = 4u;
-    constexpr u32 kNibbleMask = 0x0Fu;
-    Str out;
-    out.resize(kBlake3DigestSize * 2u);
-    for (usize i = 0u; i < kBlake3DigestSize; ++i) {
-        const u8 b = digest[i];
-        out[i * 2u] = kHexDigits[(b >> kNibbleShift) & kNibbleMask];
-        out[(i * 2u) + 1u] = kHexDigits[b & kNibbleMask];
-    }
-    return out;
+    return FormatSha256Hex(digest);
 }
 
 Str Blake3::Hex(ByteSpan data) {

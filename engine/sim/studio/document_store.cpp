@@ -1,6 +1,8 @@
 #include <engine/sim/studio/document_store.hpp>
 
 #include <algorithm>
+#include <limits>
+#include <tuple>
 #include <utility>
 
 namespace sim::studio {
@@ -8,6 +10,13 @@ namespace sim::studio {
 namespace {
 
 using SlotHandle = core::memory::SlotHandle<DocObjectTag>;
+
+// InsertAtClamped index that appends after the last child.
+constexpr usize kAppendIndex = std::numeric_limits<usize>::max();
+
+template <class... Fns> struct Overloaded : Fns... {
+    using Fns::operator()...;
+};
 
 [[nodiscard]] constexpr SlotHandle ToSlotHandle(DocObjectId id) noexcept {
     if (!id.Valid()) return {};
@@ -43,33 +52,20 @@ void InsertAtClamped(std::vector<DocObjectId>& list, usize index, DocObjectId id
 } // namespace
 
 bool DocObject::HasOverrideBit(u32 prop_index) const noexcept {
-    const auto word_idx = static_cast<usize>(prop_index / kWordBits);
-    if (word_idx >= override_bits.size()) return false;
-    const u32 bit_idx = prop_index % kWordBits;
-    return (override_bits[word_idx] & (u64{1} << bit_idx)) != 0u;
+    return override_bits.Test(prop_index);
 }
 
 void DocObject::SetOverrideBit(u32 prop_index) {
-    const auto word_idx = static_cast<usize>(prop_index / kWordBits);
-    if (word_idx >= override_bits.size()) {
-        override_bits.resize(word_idx + 1u, 0u);
-    }
-    const u32 bit_idx = prop_index % kWordBits;
-    override_bits[word_idx] |= (u64{1} << bit_idx);
+    if (prop_index >= override_bits.size()) override_bits.resize(usize{prop_index} + 1u);
+    override_bits.Set(prop_index);
 }
 
 void DocObject::ClearOverrideBit(u32 prop_index) noexcept {
-    const auto word_idx = static_cast<usize>(prop_index / kWordBits);
-    if (word_idx >= override_bits.size()) return;
-    const u32 bit_idx = prop_index % kWordBits;
-    override_bits[word_idx] &= ~(u64{1} << bit_idx);
-    while (!override_bits.empty() && override_bits.back() == 0u) {
-        override_bits.pop_back();
-    }
+    if (prop_index < override_bits.size()) override_bits.Reset(prop_index);
 }
 
 bool DocObject::HasAnyOverrideBits() const noexcept {
-    return std::ranges::any_of(override_bits, [](u64 word) noexcept { return word != 0u; });
+    return override_bits.Any();
 }
 
 DocObject* DocumentStore::FindLiveObject(DocObjectId id) noexcept {
@@ -166,22 +162,9 @@ bool DocumentStore::ReparentObject(DocObjectId child, DocObjectId new_parent) {
     const DocObjectId old_parent = child_obj->parent_id;
     if (old_parent == new_parent) return true;
 
-    usize old_index = 0u;
-    if (old_parent.Valid()) {
-        if (DocObject* old_parent_obj = FindLiveObject(old_parent)) {
-            old_index = IndexOfId(old_parent_obj->children, child);
-            EraseFirstId(old_parent_obj->children, child);
-        }
-    }
-
-    child_obj->parent_id = new_parent;
-    if (new_parent.Valid()) {
-        if (DocObject* new_parent_obj = FindLiveObject(new_parent)) {
-            if (!ContainsId(new_parent_obj->children, child)) {
-                new_parent_obj->children.push_back(child);
-            }
-        }
-    }
+    const DocObject* old_parent_obj = FindLiveObject(old_parent);
+    const usize old_index = old_parent_obj != nullptr ? IndexOfId(old_parent_obj->children, child) : 0u;
+    MoveChildLink(*child_obj, child, old_parent, new_parent, kAppendIndex);
 
     RecordDelta(ReparentDelta{child, old_parent, old_index, new_parent}, 0u);
     return true;
@@ -195,12 +178,7 @@ bool DocumentStore::RemoveChild(DocObjectId parent_id, DocObjectId child_id) {
     const bool inherited = IsInheritedChild(*parent, child_id);
     if (!was_direct && !inherited) return false;
 
-    if (was_direct) {
-        EraseFirstId(parent->children, child_id);
-        if (DocObject* child = FindLiveObject(child_id); child != nullptr && child->parent_id == parent_id) {
-            child->parent_id = {};
-        }
-    }
+    if (was_direct) DetachDirectChild(*parent, parent_id, child_id);
 
     bool tombstone_added = false;
     if (inherited && !ContainsId(parent->removed_children, child_id)) {
@@ -262,8 +240,8 @@ bool DocumentStore::RevertProperty(DocObjectId id, u32 prop_index) {
 }
 
 bool DocumentStore::HasOverrideBit(DocObjectId id, u32 prop_index) const noexcept {
-    const DocObject* obj = FindLiveObject(id);
-    return obj != nullptr && obj->HasOverrideBit(prop_index);
+    const SlotEntry* entry = m_objects.Find(ToSlotHandle(id));
+    return entry != nullptr && entry->alive && entry->object.override_bits.Test(prop_index);
 }
 
 Opt<DocPropertyValue> DocumentStore::ResolveProperty(DocObjectId id, u32 prop_index) const {
@@ -402,10 +380,9 @@ bool DocumentStore::ApplyFix(const DocIssue& issue) {
 }
 
 DocumentStore DocumentStore::CloneSnapshot() const {
+    // Copies the object graph and validators only; the clone starts with empty undo, redo, and transaction stacks.
     DocumentStore clone{};
-    clone.m_objects = m_objects;
-    clone.m_live_count = m_live_count;
-    clone.m_validators = m_validators;
+    std::tie(clone.m_objects, clone.m_live_count, clone.m_validators) = std::tie(m_objects, m_live_count, m_validators);
     return clone;
 }
 
@@ -469,141 +446,108 @@ void DocumentStore::ApplyPropertyState(DocObjectId id, u32 prop_index, bool pres
 }
 
 void DocumentStore::ApplyDelta(const DocDelta& delta, bool forward) {
-    if (const auto* prop = std::get_if<PropertyDelta>(&delta)) {
-        if (forward) {
-            ApplyPropertyState(prop->object_id, prop->prop_index, prop->had_after, prop->after_override_bit,
-                               prop->after_value);
-        } else {
-            ApplyPropertyState(prop->object_id, prop->prop_index, prop->had_before, prop->before_override_bit,
-                               prop->before_value);
-        }
-        return;
-    }
+    std::visit(Overloaded{
+                   [&](const PropertyDelta& d) { ApplyPropertyDelta(d, forward); },
+                   [&](const ChildRemovalDelta& d) { ApplyChildRemovalDelta(d, forward); },
+                   [&](const CreateObjectDelta& d) { ApplyCreateObjectDelta(d, forward); },
+                   [&](const DestroyObjectDelta& d) { ApplyDestroyObjectDelta(d, forward); },
+                   [&](const ReparentDelta& d) { ApplyReparentDelta(d, forward); },
+               },
+               delta);
+}
 
-    if (const auto* rem = std::get_if<ChildRemovalDelta>(&delta)) {
-        DocObject* parent = FindLiveObject(rem->parent_id);
-        if (parent == nullptr) return;
+void DocumentStore::ApplyPropertyDelta(const PropertyDelta& delta, bool forward) {
+    const bool present = forward ? delta.had_after : delta.had_before;
+    const bool override_bit = forward ? delta.after_override_bit : delta.before_override_bit;
+    const DocPropertyValue& value = forward ? delta.after_value : delta.before_value;
+    ApplyPropertyState(delta.object_id, delta.prop_index, present, override_bit, value);
+}
 
-        if (forward) {
-            if (rem->was_direct_child) {
-                EraseFirstId(parent->children, rem->child_id);
-                if (DocObject* child = FindLiveObject(rem->child_id);
-                    child != nullptr && child->parent_id == rem->parent_id) {
-                    child->parent_id = {};
-                }
-            }
-            if (rem->tombstone_added && !ContainsId(parent->removed_children, rem->child_id)) {
-                parent->removed_children.push_back(rem->child_id);
-            }
-        } else {
-            if (rem->tombstone_added) EraseFirstId(parent->removed_children, rem->child_id);
-            if (rem->was_direct_child && !ContainsId(parent->children, rem->child_id)) {
-                parent->children.push_back(rem->child_id);
-                if (DocObject* child = FindLiveObject(rem->child_id)) {
-                    child->parent_id = rem->parent_id;
-                }
-            }
-        }
-        return;
-    }
+void DocumentStore::ApplyChildRemovalDelta(const ChildRemovalDelta& delta, bool forward) {
+    DocObject* parent = FindLiveObject(delta.parent_id);
+    if (parent == nullptr) return;
 
-    if (const auto* created = std::get_if<CreateObjectDelta>(&delta)) {
-        SlotEntry* entry = m_objects.Find(ToSlotHandle(created->object_id));
-        if (entry == nullptr) return;
-        if (forward) {
-            if (!entry->alive) {
-                entry->object = created->snapshot;
-                entry->alive = true;
-                ++m_live_count;
-                if (entry->object.parent_id.Valid()) {
-                    if (DocObject* parent = FindLiveObject(entry->object.parent_id)) {
-                        InsertAtClamped(parent->children, created->parent_child_index, created->object_id);
-                    }
-                }
-            }
-        } else {
-            if (entry->alive) {
-                if (entry->object.parent_id.Valid()) {
-                    if (DocObject* parent = FindLiveObject(entry->object.parent_id)) {
-                        EraseFirstId(parent->children, created->object_id);
-                    }
-                }
-                entry->alive = false;
-                --m_live_count;
-            }
-        }
-        return;
-    }
-
-    if (const auto* destroyed = std::get_if<DestroyObjectDelta>(&delta)) {
-        SlotEntry* entry = m_objects.Find(ToSlotHandle(destroyed->object_id));
-        if (entry == nullptr) return;
-        if (forward) {
-            if (entry->alive) {
-                if (entry->object.parent_id.Valid()) {
-                    if (DocObject* parent = FindLiveObject(entry->object.parent_id)) {
-                        EraseFirstId(parent->children, destroyed->object_id);
-                    }
-                }
-                for (const DocObjectId child_id : destroyed->detached_children) {
-                    if (DocObject* child = FindLiveObject(child_id);
-                        child != nullptr && child->parent_id == destroyed->object_id) {
-                        child->parent_id = {};
-                    }
-                }
-                entry->alive = false;
-                --m_live_count;
-            }
-        } else {
-            if (!entry->alive) {
-                entry->object = destroyed->snapshot;
-                entry->alive = true;
-                ++m_live_count;
-                if (entry->object.parent_id.Valid()) {
-                    if (DocObject* parent = FindLiveObject(entry->object.parent_id)) {
-                        InsertAtClamped(parent->children, destroyed->parent_child_index, destroyed->object_id);
-                    }
-                }
-                for (const DocObjectId child_id : destroyed->detached_children) {
-                    if (DocObject* child = FindLiveObject(child_id)) {
-                        child->parent_id = destroyed->object_id;
-                    }
-                }
-            }
-        }
-        return;
-    }
-
-    const auto& reparent = std::get<ReparentDelta>(delta);
-    DocObject* child = FindLiveObject(reparent.child_id);
-    if (child == nullptr) return;
     if (forward) {
-        if (reparent.old_parent_id.Valid()) {
-            if (DocObject* old_parent = FindLiveObject(reparent.old_parent_id)) {
-                EraseFirstId(old_parent->children, reparent.child_id);
-            }
+        if (delta.was_direct_child) DetachDirectChild(*parent, delta.parent_id, delta.child_id);
+        if (delta.tombstone_added && !ContainsId(parent->removed_children, delta.child_id)) {
+            parent->removed_children.push_back(delta.child_id);
         }
-        child->parent_id = reparent.new_parent_id;
-        if (reparent.new_parent_id.Valid()) {
-            if (DocObject* new_parent = FindLiveObject(reparent.new_parent_id)) {
-                if (!ContainsId(new_parent->children, reparent.child_id)) {
-                    new_parent->children.push_back(reparent.child_id);
-                }
-            }
-        }
+        return;
+    }
+    if (delta.tombstone_added) EraseFirstId(parent->removed_children, delta.child_id);
+    if (delta.was_direct_child && !ContainsId(parent->children, delta.child_id)) {
+        parent->children.push_back(delta.child_id);
+        if (DocObject* child = FindLiveObject(delta.child_id)) child->parent_id = delta.parent_id;
+    }
+}
+
+void DocumentStore::ApplyCreateObjectDelta(const CreateObjectDelta& delta, bool forward) {
+    SlotEntry* entry = m_objects.Find(ToSlotHandle(delta.object_id));
+    // Redo revives a dead slot; undo retires a live one. Any other state is already applied.
+    if (entry == nullptr || entry->alive == forward) return;
+    if (forward) {
+        ReviveEntry(*entry, delta.snapshot, delta.object_id, delta.parent_child_index);
     } else {
-        if (reparent.new_parent_id.Valid()) {
-            if (DocObject* new_parent = FindLiveObject(reparent.new_parent_id)) {
-                EraseFirstId(new_parent->children, reparent.child_id);
-            }
-        }
-        child->parent_id = reparent.old_parent_id;
-        if (reparent.old_parent_id.Valid()) {
-            if (DocObject* old_parent = FindLiveObject(reparent.old_parent_id)) {
-                InsertAtClamped(old_parent->children, reparent.old_child_index, reparent.child_id);
-            }
+        RetireEntry(*entry, delta.object_id);
+    }
+}
+
+void DocumentStore::ApplyDestroyObjectDelta(const DestroyObjectDelta& delta, bool forward) {
+    SlotEntry* entry = m_objects.Find(ToSlotHandle(delta.object_id));
+    // Redo retires a live slot; undo revives a dead one. Any other state is already applied.
+    if (entry == nullptr || entry->alive != forward) return;
+    if (forward) {
+        RetireEntry(*entry, delta.object_id);
+    } else {
+        ReviveEntry(*entry, delta.snapshot, delta.object_id, delta.parent_child_index);
+    }
+    for (const DocObjectId child_id : delta.detached_children) {
+        DocObject* child = FindLiveObject(child_id);
+        if (child == nullptr) continue;
+        if (!forward) {
+            child->parent_id = delta.object_id;
+        } else if (child->parent_id == delta.object_id) {
+            child->parent_id = {};
         }
     }
+}
+
+void DocumentStore::ApplyReparentDelta(const ReparentDelta& delta, bool forward) {
+    DocObject* child = FindLiveObject(delta.child_id);
+    if (child == nullptr) return;
+    // Redo appends under the new parent; undo restores the original sibling slot.
+    const DocObjectId from = forward ? delta.old_parent_id : delta.new_parent_id;
+    const DocObjectId to = forward ? delta.new_parent_id : delta.old_parent_id;
+    MoveChildLink(*child, delta.child_id, from, to, forward ? kAppendIndex : delta.old_child_index);
+}
+
+void DocumentStore::ReviveEntry(SlotEntry& entry, const DocObject& snapshot, DocObjectId id, usize parent_child_index) {
+    entry.object = snapshot;
+    entry.alive = true;
+    ++m_live_count;
+    if (DocObject* parent = FindLiveObject(entry.object.parent_id)) {
+        InsertAtClamped(parent->children, parent_child_index, id);
+    }
+}
+
+void DocumentStore::RetireEntry(SlotEntry& entry, DocObjectId id) noexcept {
+    if (DocObject* parent = FindLiveObject(entry.object.parent_id)) EraseFirstId(parent->children, id);
+    entry.alive = false;
+    --m_live_count;
+}
+
+void DocumentStore::DetachDirectChild(DocObject& parent, DocObjectId parent_id, DocObjectId child_id) noexcept {
+    EraseFirstId(parent.children, child_id);
+    if (DocObject* child = FindLiveObject(child_id); child != nullptr && child->parent_id == parent_id) {
+        child->parent_id = {};
+    }
+}
+
+void DocumentStore::MoveChildLink(DocObject& child, DocObjectId child_id, DocObjectId from_parent,
+                                  DocObjectId to_parent, usize to_index) {
+    if (DocObject* from = FindLiveObject(from_parent)) EraseFirstId(from->children, child_id);
+    child.parent_id = to_parent;
+    if (DocObject* to = FindLiveObject(to_parent)) InsertAtClamped(to->children, to_index, child_id);
 }
 
 bool DocumentStore::IsInheritedChild(const DocObject& parent, DocObjectId child_id) const noexcept {

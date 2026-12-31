@@ -6,6 +6,7 @@
 // drag-coalescing delta undo/redo, and plain-language validation with 1-click fixes.
 
 #include <engine/core/math/vector.hpp>
+#include <engine/core/memory/dynamic_bitset.hpp>
 #include <engine/core/memory/slot_map.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
@@ -24,15 +25,13 @@ using DocObjectId = core::Handle<DocObjectTag>;
 using DocPropertyValue = std::variant<bool, i64, f64, Str, core::Vec2, core::Vec3, core::Vec4, DocObjectId>;
 
 struct DocObject {
-    static constexpr u32 kWordBits = 64u;
-
     Str type_name{};
     Str display_name{};
     DocObjectId prototype_id{};
     DocObjectId parent_id{};
     std::vector<DocObjectId> children{};
     std::vector<DocObjectId> removed_children{};
-    std::vector<u64> override_bits{};
+    core::BitSet override_bits{};
     ankerl::unordered_dense::map<u32, DocPropertyValue> properties{};
 
     [[nodiscard]] bool HasOverrideBit(u32 prop_index) const noexcept;
@@ -154,6 +153,16 @@ private:
     void ApplyPropertyState(DocObjectId id, u32 prop_index, bool present, bool override_bit,
                             const DocPropertyValue& value);
     void ApplyDelta(const DocDelta& delta, bool forward);
+    void ApplyPropertyDelta(const PropertyDelta& delta, bool forward);
+    void ApplyChildRemovalDelta(const ChildRemovalDelta& delta, bool forward);
+    void ApplyCreateObjectDelta(const CreateObjectDelta& delta, bool forward);
+    void ApplyDestroyObjectDelta(const DestroyObjectDelta& delta, bool forward);
+    void ApplyReparentDelta(const ReparentDelta& delta, bool forward);
+    void ReviveEntry(SlotEntry& entry, const DocObject& snapshot, DocObjectId id, usize parent_child_index);
+    void RetireEntry(SlotEntry& entry, DocObjectId id) noexcept;
+    void DetachDirectChild(DocObject& parent, DocObjectId parent_id, DocObjectId child_id) noexcept;
+    void MoveChildLink(DocObject& child, DocObjectId child_id, DocObjectId from_parent, DocObjectId to_parent,
+                       usize to_index);
     [[nodiscard]] bool IsInheritedChild(const DocObject& parent, DocObjectId child_id) const noexcept;
 
     core::memory::SlotMap<SlotEntry, DocObjectTag> m_objects{};

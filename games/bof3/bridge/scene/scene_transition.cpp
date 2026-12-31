@@ -997,12 +997,13 @@ constexpr std::array<SandboxFramingTarget, 2> kSandboxFramingTargets{{
     {30u, 0x470000, 0x1B0000}, // frames both lava serpents, slot 2, and the party in one view
     {38u, 0x30E000, 0x26C000}, // frames all four Ammonites with headroom above the top cap
 }};
+static_assert(std::ranges::is_sorted(kSandboxFramingTargets, {}, &SandboxFramingTarget::encounter_id));
 
 [[nodiscard]] const SandboxFramingTarget* FindSandboxFramingTarget(u32 encounter_id) noexcept {
-    for (const auto& entry : kSandboxFramingTargets) {
-        if (entry.encounter_id == encounter_id) return &entry;
-    }
-    return nullptr;
+    const auto it =
+        std::ranges::lower_bound(kSandboxFramingTargets, encounter_id, {}, &SandboxFramingTarget::encounter_id);
+    if (it == kSandboxFramingTargets.end() || it->encounter_id != encounter_id) return nullptr;
+    return &*it;
 }
 
 // Positions the sandbox pre-entry battle camera for BATTLE_OPT_KEEP_CAMERA bosses without

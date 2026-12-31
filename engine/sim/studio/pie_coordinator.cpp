@@ -2,6 +2,7 @@
 #include <engine/sim/studio/pie_coordinator.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 
@@ -20,6 +21,14 @@ struct PromotedReparentChange {
     DocObjectId new_parent_id{};
 };
 
+struct PromotedChanges {
+    std::vector<PromotedPropertyChange> properties{};
+    std::vector<PromotedReparentChange> reparents{};
+    std::vector<DocObjectId> destroyed{};
+
+    [[nodiscard]] bool Empty() const noexcept { return properties.empty() && reparents.empty() && destroyed.empty(); }
+};
+
 void CollectObjectDiffs(DocObjectId id, const DocObject& initial_obj, const DocObject& play_obj,
                         std::vector<PromotedPropertyChange>& out) {
     for (const auto& [prop_index, play_val] : play_obj.properties) {
@@ -36,7 +45,57 @@ void CollectObjectDiffs(DocObjectId id, const DocObject& initial_obj, const DocO
     }
 }
 
+// A reparent is promotable when the new parent is the root or still exists in the edit document.
+[[nodiscard]] bool IsPromotableReparent(const DocumentStore& edit_store, const DocObject& initial_obj,
+                                        const DocObject& play_obj) noexcept {
+    if (play_obj.parent_id == initial_obj.parent_id) return false;
+    return !play_obj.parent_id.Valid() || edit_store.FindObject(play_obj.parent_id) != nullptr;
+}
+
+// Diffs every object that existed when play started and still exists in the edit document.
+[[nodiscard]] PromotedChanges CollectPromotedChanges(const DocumentStore& edit_store,
+                                                     const DocumentStore& initial_snapshot,
+                                                     const DocumentStore& play_store) {
+    PromotedChanges changes{};
+    for (const DocObjectId id : initial_snapshot.AllObjectIds()) {
+        const DocObject* init_obj = initial_snapshot.FindObject(id);
+        if (init_obj == nullptr || edit_store.FindObject(id) == nullptr) continue;
+        const DocObject* play_obj = play_store.FindObject(id);
+        if (play_obj == nullptr) {
+            changes.destroyed.push_back(id);
+            continue;
+        }
+        CollectObjectDiffs(id, *init_obj, *play_obj, changes.properties);
+        if (IsPromotableReparent(edit_store, *init_obj, *play_obj)) {
+            changes.reparents.push_back(PromotedReparentChange{id, play_obj->parent_id});
+        }
+    }
+    return changes;
+}
+
+void ApplyPromotedChanges(DocumentStore& edit_store, PromotedChanges& changes) {
+    for (PromotedPropertyChange& change : changes.properties) {
+        if (change.value.has_value()) {
+            (void)edit_store.SetProperty(change.object_id, change.prop_index, std::move(*change.value));
+        } else {
+            (void)edit_store.RevertProperty(change.object_id, change.prop_index);
+        }
+    }
+    for (const PromotedReparentChange& rep : changes.reparents) {
+        (void)edit_store.ReparentObject(rep.child_id, rep.new_parent_id);
+    }
+    for (const DocObjectId dead_id : changes.destroyed) {
+        (void)edit_store.DestroyObject(dead_id);
+    }
+}
+
 } // namespace
+
+const char* PieModeName(PieMode mode) noexcept {
+    static constexpr std::array<const char*, 4u> kNames{"edit", "play", "simulate", "paused"};
+    const auto index = static_cast<usize>(std::to_underlying(mode));
+    return index < kNames.size() ? kNames[index] : kNames[0];
+}
 
 ScopedResimulation::ScopedResimulation(PieCoordinator& coordinator) noexcept
     : m_coordinator(&coordinator), m_sim_guard(coordinator.PlayRewind()) {
@@ -48,14 +107,6 @@ ScopedResimulation::~ScopedResimulation() noexcept {
 }
 
 bool PieCoordinator::StartPlay(const DocumentStore& edit_store, sim::RewindConfig rewind_cfg) {
-    return StartSession(edit_store, PieMode::Play, rewind_cfg);
-}
-
-bool PieCoordinator::StartSimulate(const DocumentStore& edit_store, sim::RewindConfig rewind_cfg) {
-    return StartSession(edit_store, PieMode::Simulate, rewind_cfg);
-}
-
-bool PieCoordinator::StartSession(const DocumentStore& edit_store, PieMode target_mode, sim::RewindConfig rewind_cfg) {
     if (m_mode != PieMode::Edit) return false;
     auto session = std::make_unique<PlaySession>();
     session->runtime = std::make_unique<sim::SimRuntime>();
@@ -68,9 +119,14 @@ bool PieCoordinator::StartSession(const DocumentStore& edit_store, PieMode targe
     m_accumulator_sec = 0.0;
     m_total_sim_ticks = 0u;
     m_resimulation_depth = 0u;
-    m_mode = target_mode;
-    m_resume_mode = target_mode;
+    m_mode = PieMode::Play;
+    m_resume_mode = PieMode::Play;
     return true;
+}
+
+// Simulate is Play with the camera already ejected: same isolated session, Simulate resume mode.
+bool PieCoordinator::StartSimulate(const DocumentStore& edit_store, sim::RewindConfig rewind_cfg) {
+    return StartPlay(edit_store, rewind_cfg) && Eject();
 }
 
 bool PieCoordinator::Eject() noexcept {
@@ -172,44 +228,11 @@ bool PieCoordinator::KeepSimulationChanges(DocumentStore& edit_store) {
     if (!m_session) return false;
     (void)ApplyPreSimPatches();
 
-    const DocumentStore& play_store = m_session->play_store;
-    const DocumentStore& initial_snapshot = m_session->initial_snapshot;
-
-    std::vector<PromotedPropertyChange> prop_changes{};
-    std::vector<PromotedReparentChange> reparent_changes{};
-    std::vector<DocObjectId> destroyed_ids{};
-
-    for (const DocObjectId id : initial_snapshot.AllObjectIds()) {
-        if (edit_store.FindObject(id) == nullptr) continue;
-        const DocObject* init_obj = initial_snapshot.FindObject(id);
-        const DocObject* play_obj = play_store.FindObject(id);
-        if (init_obj == nullptr) continue;
-        if (play_obj == nullptr) {
-            destroyed_ids.push_back(id);
-            continue;
-        }
-        CollectObjectDiffs(id, *init_obj, *play_obj, prop_changes);
-        if (play_obj->parent_id != init_obj->parent_id &&
-            (!play_obj->parent_id.Valid() || edit_store.FindObject(play_obj->parent_id) != nullptr)) {
-            reparent_changes.push_back(PromotedReparentChange{id, play_obj->parent_id});
-        }
-    }
-    if (prop_changes.empty() && reparent_changes.empty() && destroyed_ids.empty()) return false;
+    PromotedChanges changes = CollectPromotedChanges(edit_store, m_session->initial_snapshot, m_session->play_store);
+    if (changes.Empty()) return false;
 
     if (!edit_store.BeginTransaction("Keep Simulation Changes")) return false;
-    for (PromotedPropertyChange& change : prop_changes) {
-        if (change.value.has_value()) {
-            (void)edit_store.SetProperty(change.object_id, change.prop_index, std::move(*change.value));
-        } else {
-            (void)edit_store.RevertProperty(change.object_id, change.prop_index);
-        }
-    }
-    for (const PromotedReparentChange& rep : reparent_changes) {
-        (void)edit_store.ReparentObject(rep.child_id, rep.new_parent_id);
-    }
-    for (const DocObjectId dead_id : destroyed_ids) {
-        (void)edit_store.DestroyObject(dead_id);
-    }
+    ApplyPromotedChanges(edit_store, changes);
     return edit_store.CommitTransaction();
 }
 

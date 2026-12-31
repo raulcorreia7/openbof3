@@ -48,6 +48,38 @@ private:
     std::vector<byte> m_bytes;
 };
 
+// Runs `op(*session, args...)` behind the owner-thread, attached, and exception guards.
+template <typename Session, typename Op, typename... Args>
+[[nodiscard]] engine_editor_status_t RunCheckedSessionOp(Session* session, Op op, Args... args) noexcept {
+    return SessionCall(session, [&]() -> engine_editor_status_t { return op(*session, args...); });
+}
+
+// Serializes `produce(*session)` into the caller's two-pass UTF-8 buffer behind the session guards.
+template <typename Producer>
+[[nodiscard]] engine_editor_status_t RunCheckedTextQuery(const engine_editor_session_t* session, Producer produce,
+                                                         char* out_text, core::usize text_cap,
+                                                         core::usize* out_written) noexcept {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        return WriteUtf8Buffer(session, produce(*session), out_text, text_cap, out_written);
+    });
+}
+
+[[nodiscard]] Str CookCatalogJson(const engine_editor_session_t& session) {
+    return session.cooker.InspectCatalogJson();
+}
+
+[[nodiscard]] Str PrototypeCatalogJson(const engine_editor_session_t& session) {
+    return SerializePrototypesJson(session.luau->Prototypes());
+}
+
+[[nodiscard]] Str PrototypeCatalogToml(const engine_editor_session_t& session) {
+    return ExportPrototypesToml(session.luau->Prototypes());
+}
+
+[[nodiscard]] Str ActiveDocListJson(const engine_editor_session_t& session) {
+    return SerializeDocListJson(ActiveDocStore(session));
+}
+
 } // namespace
 
 extern "C" {
@@ -175,16 +207,16 @@ engine_editor_status_t engine_editor_set_play_state(engine_editor_session_t* ses
 }
 
 engine_editor_status_t engine_editor_step_ticks(engine_editor_session_t* session, core::u32 tick_count) {
-    return SessionCall(session, [&]() { return StepSessionTicks(*session, tick_count); });
+    return RunCheckedSessionOp(session, StepSessionTicks, tick_count);
 }
 
 engine_editor_status_t engine_editor_rewind_to_tick(engine_editor_session_t* session, core::u64 target_tick,
                                                     core::u64* out_restored_tick) {
-    return SessionCall(session, [&]() { return RewindSessionToTick(*session, target_tick, out_restored_tick); });
+    return RunCheckedSessionOp(session, RewindSessionToTick, target_tick, out_restored_tick);
 }
 
 engine_editor_status_t engine_editor_step_back(engine_editor_session_t* session, core::u64* out_restored_tick) {
-    return SessionCall(session, [&]() { return StepSessionBack(*session, out_restored_tick); });
+    return RunCheckedSessionOp(session, StepSessionBack, out_restored_tick);
 }
 
 engine_editor_status_t engine_editor_get_timeline(const engine_editor_session_t* session,
@@ -200,10 +232,7 @@ engine_editor_status_t engine_editor_get_timeline(const engine_editor_session_t*
 
 engine_editor_status_t engine_editor_list_prototypes_json(const engine_editor_session_t* session, char* out_json,
                                                           core::usize json_cap, core::usize* out_written) {
-    return SessionCall(session, [&]() -> engine_editor_status_t {
-        const Str json = SerializePrototypesJson(session->luau->Prototypes());
-        return WriteUtf8Buffer(session, json, out_json, json_cap, out_written);
-    });
+    return RunCheckedTextQuery(session, PrototypeCatalogJson, out_json, json_cap, out_written);
 }
 
 engine_editor_status_t engine_editor_stage_patch_prototype_json(engine_editor_session_t* session, const char* category,
@@ -235,18 +264,13 @@ engine_editor_status_t engine_editor_commit_prototypes(engine_editor_session_t* 
 
 engine_editor_status_t engine_editor_export_prototypes_toml(const engine_editor_session_t* session, char* out_toml,
                                                             core::usize toml_cap, core::usize* out_written) {
-    return SessionCall(session, [&]() -> engine_editor_status_t {
-        const Str toml = ExportPrototypesToml(session->luau->Prototypes());
-        return WriteUtf8Buffer(session, toml, out_toml, toml_cap, out_written);
-    });
+    return RunCheckedTextQuery(session, PrototypeCatalogToml, out_toml, toml_cap, out_written);
 }
 
 engine_editor_status_t engine_editor_vfs_list_json(const engine_editor_session_t* session, const char* directory,
                                                    char* out_json, core::usize json_cap, core::usize* out_written) {
-    return SessionCall(session, [&]() -> engine_editor_status_t {
-        const StrView dir = directory != nullptr ? StrView{directory} : StrView{};
-        return ListVfsJson(*session, dir, out_json, json_cap, out_written);
-    });
+    const StrView dir = directory != nullptr ? StrView{directory} : StrView{};
+    return RunCheckedSessionOp(session, ListVfsJson, dir, out_json, json_cap, out_written);
 }
 
 engine_editor_status_t engine_editor_vfs_read(const engine_editor_session_t* session, const char* path,
@@ -444,10 +468,7 @@ engine_editor_status_t engine_editor_luau_take_rule_error(engine_editor_session_
 
 engine_editor_status_t engine_editor_cook_inspect_json(const engine_editor_session_t* session, char* out_json,
                                                        core::usize cap, core::usize* out_written) {
-    return SessionCall(session, [&]() -> engine_editor_status_t {
-        const Str json = session->cooker.InspectCatalogJson();
-        return WriteUtf8Buffer(session, json, out_json, cap, out_written);
-    });
+    return RunCheckedTextQuery(session, CookCatalogJson, out_json, cap, out_written);
 }
 
 engine_editor_status_t engine_editor_cook_recook(engine_editor_session_t* session, const char* virtual_path) {
@@ -477,8 +498,7 @@ engine_editor_status_t engine_editor_cook_recook(engine_editor_session_t* sessio
 engine_editor_status_t engine_editor_render_rgba(engine_editor_session_t* session, core::u8* out_rgba,
                                                  core::usize rgba_cap, core::u32* inout_width,
                                                  core::u32* inout_height) {
-    return SessionCall(session,
-                       [&]() { return RenderSessionRgba(*session, out_rgba, rgba_cap, inout_width, inout_height); });
+    return RunCheckedSessionOp(session, RenderSessionRgba, out_rgba, rgba_cap, inout_width, inout_height);
 }
 
 engine_editor_status_t engine_editor_pie_start_play(engine_editor_session_t* session) {
@@ -647,18 +667,12 @@ engine_editor_status_t engine_editor_doc_redo(engine_editor_session_t* session) 
 
 engine_editor_status_t engine_editor_doc_list_json(const engine_editor_session_t* session, char* out_json,
                                                    core::usize json_cap, core::usize* out_written) {
-    return SessionCall(session, [&]() -> engine_editor_status_t {
-        const Str json = SerializeDocListJson(ActiveDocStore(*session));
-        return WriteUtf8Buffer(session, json, out_json, json_cap, out_written);
-    });
+    return RunCheckedTextQuery(session, ActiveDocListJson, out_json, json_cap, out_written);
 }
 
 engine_editor_status_t engine_editor_reflect_schema_json(const engine_editor_session_t* session, char* out_json,
                                                          core::usize json_cap, core::usize* out_written) {
-    return SessionCall(session, [&]() -> engine_editor_status_t {
-        const Str json = SerializeReflectSchemaJson(*session);
-        return WriteUtf8Buffer(session, json, out_json, json_cap, out_written);
-    });
+    return RunCheckedTextQuery(session, SerializeReflectSchemaJson, out_json, json_cap, out_written);
 }
 
 } // extern "C"

@@ -9,6 +9,7 @@
 #include <array>
 #include <cstring>
 #include <limits>
+#include <span>
 #include <utility>
 
 namespace core::cook {
@@ -28,17 +29,10 @@ void HashField(Blake3& hasher, StrView field) noexcept {
     hasher.Update(kKeySeparator);
 }
 
+// u32 little-endian length prefix followed by the raw UTF-8 bytes.
 void AppendBinaryStr(std::vector<byte>& out, StrView text) {
     AppendLe(out, static_cast<u32>(text.size()));
-    if (!text.empty()) {
-        const auto* ptr = reinterpret_cast<const byte*>(text.data());
-        out.insert(out.end(), ptr, ptr + text.size());
-    }
-}
-
-void AppendBinaryDigest(std::vector<byte>& out, const Blake3Digest& digest) {
-    const auto* ptr = reinterpret_cast<const byte*>(digest.data());
-    out.insert(out.end(), ptr, ptr + digest.size());
+    out.append_range(std::as_bytes(std::span{text}));
 }
 
 class BinaryReader {
@@ -500,15 +494,14 @@ std::vector<byte> StartupAssetCooker::SerializeCacheIndexBinary() const {
 
         const auto it = m_artifact_cache.find(rec.composite_key);
         const ByteSpan payload = it != m_artifact_cache.end() ? ByteSpan{it->second.cooked_bytes} : ByteSpan{};
-        AppendBinaryDigest(out, Blake3::Hash(payload));
+        const Blake3Digest payload_digest = Blake3::Hash(payload);
+        out.append_range(std::as_bytes(std::span{payload_digest}));
         AppendLe(out, static_cast<u64>(payload.size()));
-        if (!payload.empty()) {
-            out.insert(out.end(), payload.begin(), payload.end());
-        }
+        out.append_range(payload);
     }
 
     const Blake3Digest catalog_digest = Blake3::Hash(ByteSpan{out});
-    AppendBinaryDigest(out, catalog_digest);
+    out.append_range(std::as_bytes(std::span{catalog_digest}));
     return out;
 }
 

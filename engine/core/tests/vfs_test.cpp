@@ -870,27 +870,34 @@ TEST_CASE("vfs_assets: off-main-thread 128 MiB streaming, zstd roundtrip/bomb ca
     }
 }
 
+// Replays a fixed asset list and counts full extraction passes so tests can prove cache hits.
+class ListExtractor final : public core::cook::IGameAssetExtractor {
+public:
+    ListExtractor(Str id, Str version, Str source_fingerprint)
+        : extractor_id(std::move(id)), pipeline_version(std::move(version)),
+          fingerprint(std::move(source_fingerprint)) {}
+
+    mutable usize extract_calls = 0u;
+    Str extractor_id;
+    Str pipeline_version;
+    Str fingerprint;
+    std::vector<core::cook::RawExtractedAsset> items;
+
+    [[nodiscard]] StrView ExtractorId() const noexcept override { return extractor_id; }
+    [[nodiscard]] StrView PipelineVersion() const noexcept override { return pipeline_version; }
+    [[nodiscard]] Expected<Str, Str> ComputeSourceFingerprint() const override { return fingerprint; }
+    [[nodiscard]] Expected<void, Str> ExtractAssets(const AssetCallback& on_asset,
+                                                    const ProgressCallback&) const override {
+        ++extract_calls;
+        for (const auto& item : items) {
+            if (auto res = on_asset(item); !res) return res;
+        }
+        return {};
+    }
+};
+
 TEST_CASE("StartupAssetCooker pipeline, warm cache, invalidation, mount, and audio modes") {
     using namespace core::cook;
-
-    class MockExtractor final : public IGameAssetExtractor {
-    public:
-        mutable usize extract_calls = 0u;
-        Str fingerprint = "fp_v1";
-        std::vector<RawExtractedAsset> items;
-
-        [[nodiscard]] StrView ExtractorId() const noexcept override { return "test.extractor"; }
-        [[nodiscard]] StrView PipelineVersion() const noexcept override { return "1.0.0"; }
-        [[nodiscard]] Expected<Str, Str> ComputeSourceFingerprint() const override { return fingerprint; }
-        [[nodiscard]] Expected<void, Str> ExtractAssets(const AssetCallback& on_asset,
-                                                        const ProgressCallback&) const override {
-            ++extract_calls;
-            for (const auto& item : items) {
-                if (auto res = on_asset(item); !res) return res;
-            }
-            return {};
-        }
-    };
 
     auto make_pcm16 = [](std::initializer_list<i16> samples) {
         std::vector<byte> out;
@@ -903,7 +910,7 @@ TEST_CASE("StartupAssetCooker pipeline, warm cache, invalidation, mount, and aud
         return out;
     };
 
-    MockExtractor ext;
+    ListExtractor ext{"test.extractor", "1.0.0", "fp_v1"};
     // 2x2 RGBA8 pixel-art texture: 2 opaque bright pixels, 2 transparent pixels.
     RawExtractedAsset tex{};
     tex.virtual_path = "textures/tile.rgba8";
@@ -1144,25 +1151,7 @@ TEST_CASE("core::Blake3 matches official test vectors across standard, keyed, de
 TEST_CASE("StartupAssetCooker OBCK v2 binary cache round-trip, compactness, and corrupt-blob rejection") {
     using namespace core::cook;
 
-    class BlobExtractor final : public IGameAssetExtractor {
-    public:
-        mutable usize extract_calls = 0u;
-        std::vector<RawExtractedAsset> items;
-
-        [[nodiscard]] StrView ExtractorId() const noexcept override { return "bin.extractor"; }
-        [[nodiscard]] StrView PipelineVersion() const noexcept override { return "2.0.0"; }
-        [[nodiscard]] Expected<Str, Str> ComputeSourceFingerprint() const override { return Str{"fp_bin_v2"}; }
-        [[nodiscard]] Expected<void, Str> ExtractAssets(const AssetCallback& on_asset,
-                                                        const ProgressCallback&) const override {
-            ++extract_calls;
-            for (const auto& item : items) {
-                if (auto res = on_asset(item); !res) return res;
-            }
-            return {};
-        }
-    };
-
-    BlobExtractor ext;
+    ListExtractor ext{"bin.extractor", "2.0.0", "fp_bin_v2"};
     RawExtractedAsset tex{};
     tex.virtual_path = "textures/hero.rgba8";
     tex.kind = AssetKind::Texture2D;
