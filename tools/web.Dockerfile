@@ -47,7 +47,7 @@ RUN --mount=type=cache,id=openbof3-emscripten-cache,target=/src/build/.em_cache 
     && OUTDIR=/stage/public npm --prefix /src/web run build \
     && cp /src/build/wasm/web/host_web.js /src/build/wasm/web/host_web.wasm /stage/public/ \
     && if [ -d /src/build/wasm/web/shaders ]; then cp -R /src/build/wasm/web/shaders /stage/public/; fi \
-    && for asset in index.html styles.css app.js archive_extractor.js dev_console.js disc_cache.js embed.js handle_store.js input.js modal.js sources_loader.js touch_pad.js wasm_host.js webgpu_presenter.js host_web.js host_web.wasm; do \
+    && for asset in index.html styles.css app.js archive_extractor.js audio_worklet.js audio_worklet_processor.js dev_console.js disc_cache.js embed.js handle_store.js input.js modal.js sources_loader.js touch_pad.js wasm_host.js webgpu_presenter.js host_web.js host_web.wasm; do \
          test -s "/stage/public/${asset}" || { echo "missing staged asset: ${asset}" >&2; exit 1; }; \
        done \
     && grep -q 'src="./host_web.js"' /stage/public/index.html \

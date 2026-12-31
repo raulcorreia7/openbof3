@@ -87,6 +87,11 @@ interface RawWebWasmModule {
   _host_web_quick_save?: (slot: number) => number;
   _host_web_quick_load?: (slot: number) => number;
   _host_web_set_muted?: (muted: number) => void;
+  _host_web_set_paused?: (paused: number) => void;
+  _host_web_pcm_sample_rate?: () => number;
+  _host_web_pcm_available_frames?: () => number;
+  _host_web_pcm_buffer_ptr?: () => number;
+  _host_web_pcm_drain?: (outPtr: number, maxFrames: number) => number;
 }
 
 type EngineFactory = (options: { canvas: HTMLCanvasElement | null }) => Promise<RawWebWasmModule>;
@@ -107,6 +112,10 @@ export interface WebHostBindings {
   quickSave(slot: number): boolean;
   quickLoad(slot: number): boolean;
   setMuted(muted: boolean): boolean;
+  setPaused(paused: boolean): boolean;
+  pcmSampleRate(): number;
+  pcmAvailableFrames(): number;
+  drainPcm(maxFrames?: number): Float32Array | null;
   shutdown(): void;
 }
 
@@ -192,6 +201,21 @@ export function bindWasmModule(raw: RawWebWasmModule): WebHostBindings {
     setMuted(muted): boolean {
       raw._host_web_set_muted?.(muted ? 1 : 0);
       return typeof raw._host_web_set_muted === "function";
+    },
+    setPaused(paused): boolean {
+      raw._host_web_set_paused?.(paused ? 1 : 0);
+      return typeof raw._host_web_set_paused === "function";
+    },
+    pcmSampleRate(): number {
+      return raw._host_web_pcm_sample_rate ? raw._host_web_pcm_sample_rate() : 48000;
+    },
+    pcmAvailableFrames(): number {
+      return raw._host_web_pcm_available_frames ? raw._host_web_pcm_available_frames() : 0;
+    },
+    drainPcm(maxFrames = 4096): Float32Array | null {
+      const drained = maxFrames > 0 ? (raw._host_web_pcm_drain?.(0, maxFrames) ?? 0) : 0;
+      const ptr = drained > 0 ? (raw._host_web_pcm_buffer_ptr?.() ?? 0) : 0;
+      return ptr > 0 && raw.HEAPF32 ? raw.HEAPF32.slice(ptr >> 2, (ptr >> 2) + drained * 2) : null;
     },
     shutdown: () => raw._host_web_shutdown(),
   };

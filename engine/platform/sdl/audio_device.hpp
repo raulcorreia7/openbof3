@@ -1,5 +1,6 @@
 #pragma once
 
+#include <engine/core/audio_ramp.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
@@ -39,6 +40,11 @@ public:
     void Close() noexcept;
     [[nodiscard]] bool IsOpen() const noexcept { return m_stream != nullptr; }
 
+    void SetPaused(bool paused) noexcept { m_paused.store(paused, std::memory_order_release); }
+    [[nodiscard]] bool IsPaused() const noexcept { return m_paused.load(std::memory_order_acquire); }
+    void SetMuted(bool muted) noexcept { m_muted.store(muted, std::memory_order_release); }
+    [[nodiscard]] bool IsMuted() const noexcept { return m_muted.load(std::memory_order_acquire); }
+
     // Pulls one block through the registered callback (useful for headless testing).
     void PullFrames(f32* out_interleaved, u32 frames) noexcept;
 
@@ -49,6 +55,7 @@ public:
     [[nodiscard]] u64 FramesDelivered() const noexcept { return m_frames_delivered.load(std::memory_order_acquire); }
 
 private:
+    void RenderSdlChunk(u32 chunk) noexcept;
     void* m_stream = nullptr;
     bool m_sdl_audio_inited = false;
     StrView m_driver_name = "none";
@@ -57,6 +64,10 @@ private:
     u32 m_sample_rate = kDefaultAudioSampleRateHz;
     u32 m_channels = kDefaultAudioChannels;
     std::vector<f32> m_scratch;
+    core::audio::CosineRampEnvelope m_output_ramp{};
+    std::atomic<bool> m_paused{false};
+    std::atomic<bool> m_muted{false};
+    std::atomic<bool> m_closing{false};
     std::atomic<u64> m_xrun_count{0};
     std::atomic<u64> m_frames_delivered{0};
 };

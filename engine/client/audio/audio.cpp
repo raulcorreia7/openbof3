@@ -168,6 +168,8 @@ SoundWorld::SoundWorld(u32 sample_rate, u32 channels, usize initial_voice_capaci
     m_voices.resize(std::max<usize>(initial_voice_capacity, kMinVoiceCapacity));
     const usize scratch_samples = static_cast<usize>(max_block_frames) * std::max<u32>(channels, 1u);
     m_synth_scratch.resize(scratch_samples, 0.0f);
+    m_master_ramp.Configure(sample_rate);
+    m_master_ramp.Reset(1.0f);
     ResetMasteringStateRt();
 }
 
@@ -327,6 +329,14 @@ void SoundWorld::SetBusMix(f32 master_gain, f32 sfx_gain, bool mono) noexcept {
     m_master_gain.store(std::clamp(master_gain, 0.0f, kMaxBusGain), std::memory_order_relaxed);
     m_sfx_gain.store(std::clamp(sfx_gain, 0.0f, kMaxBusGain), std::memory_order_relaxed);
     m_mono.store(mono, std::memory_order_relaxed);
+}
+
+void SoundWorld::SetPaused(bool paused) noexcept {
+    m_paused.store(paused, std::memory_order_release);
+}
+
+void SoundWorld::SetMuted(bool muted) noexcept {
+    m_muted.store(muted, std::memory_order_release);
 }
 
 void SoundWorld::SetStudioMastering(bool enabled) noexcept {

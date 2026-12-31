@@ -11,6 +11,7 @@ import {
   type DiscMountResult,
   type MountedDiscResult,
 } from "./archive_extractor.ts";
+import { createWebAudioWorkletController, type WebAudioWorkletController } from "./audio_worklet.ts";
 import { createDevConsole, type DevConsoleController } from "./dev_console.ts";
 import {
   forgetOpfsDiscCache,
@@ -111,6 +112,7 @@ interface WebRuntimeStatus {
 
 interface AppState {
   host: WebHostBindings | null;
+  audio: WebAudioWorkletController | null;
   runtimeGate: RuntimeReadyGate | null;
   backend: WebGraphicsBackendSelection;
   config: SourcesConfig | null;
@@ -133,6 +135,7 @@ interface AppState {
 
 const state: AppState = {
   host: null,
+  audio: null,
   runtimeGate: null,
   backend: { backend: "webgl2", wgslReady: false, presenter: null, reason: "uninitialized" },
   config: null,
@@ -301,6 +304,7 @@ function loopFrame(): void {
   if (!state.running || !state.host) return;
   state.host.pushInput(combinedInputMask());
   state.host.stepTicks(state.turbo);
+  state.audio?.pumpPcm((maxFrames) => state.host?.drainPcm(maxFrames) ?? null);
   refreshFrame();
   state.rafId = window.requestAnimationFrame(loopFrame);
 }
@@ -320,6 +324,9 @@ function enterTheaterMode(): void {
 function startLoop(): void {
   if (state.running || !state.host) return;
   state.running = true;
+  state.host.setPaused(false);
+  void state.audio?.start();
+  state.audio?.setPaused(false);
   syncRunButtons();
   enterTheaterMode();
   el<HTMLCanvasElement>("canvas").focus();
@@ -329,6 +336,8 @@ function startLoop(): void {
 function stopLoop(): void {
   if (!state.running) return;
   state.running = false;
+  state.host?.setPaused(true);
+  state.audio?.setPaused(true);
   window.cancelAnimationFrame(state.rafId);
   syncRunButtons();
 }
@@ -368,6 +377,7 @@ function cycleTurbo(): void {
 function toggleMute(): void {
   state.muted = !state.muted;
   state.host?.setMuted(state.muted);
+  state.audio?.setMuted(state.muted);
   const label = state.muted ? "Unmute" : "Mute";
   for (const id of ["btn-mute", "m-btn-mute"]) {
     const btn = el(id);
@@ -908,6 +918,7 @@ function wireModals(): void {
   el("btn-reset-cancel").addEventListener("click", () => state.resetModal?.close());
   el("btn-reset-confirm").addEventListener("click", () => {
     state.resetModal?.close();
+    state.audio?.reset();
     const ok = state.host?.reset() ?? false;
     refreshFrame();
     logLine(ok ? "Session reset complete." : "Reset export unavailable.");
@@ -1104,6 +1115,8 @@ async function initEngine(): Promise<void> {
   state.host = bindWasmModule(rawMod);
   state.host.init(1280, 720);
   state.host.setBackend(state.backend.backend, state.backend.wgslReady);
+  state.audio?.destroy();
+  state.audio = createWebAudioWorkletController({ sampleRate: state.host.pcmSampleRate() });
   const initialStatus = readStatus();
   state.runtimeGate = createRuntimeReadyGate({
     runtimeInit: Promise.resolve(),
@@ -1148,6 +1161,7 @@ async function boot(): Promise<void> {
   }
 
   window.addEventListener("beforeunload", () => {
+    state.audio?.destroy();
     state.backend.presenter?.destroy();
     if (state.host) {
       state.host.syncSaves();
