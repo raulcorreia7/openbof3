@@ -37,14 +37,15 @@ public:
                    f32 ramp_ms = kDefaultClickFreeRampMs) noexcept {
         const u32 src = source_rate_hz > 0u ? source_rate_hz : kDefaultSampleRateHz;
         const u32 dst = output_rate_hz > 0u ? output_rate_hz : kDefaultSampleRateHz;
+        const f32 lat_ms = std::max(0.0f, target_latency_ms);
         m_source_rate_hz.store(src, std::memory_order_relaxed);
         m_output_rate_hz.store(dst, std::memory_order_relaxed);
-        m_target_latency_ms.store(std::max(0.0f, target_latency_ms), std::memory_order_relaxed);
+        m_target_latency_ms.store(lat_ms, std::memory_order_relaxed);
         m_ramp_ms = std::max(ramp_ms, kMinClickFreeRampMs);
         m_active_source_rate = src;
         m_active_output_rate = dst;
-        m_drc_enabled = target_latency_ms > 0.0f;
-        m_target_fill = ComputeTargetFill(src, target_latency_ms);
+        m_drc_enabled = lat_ms > 0.0f;
+        m_target_fill = ResolveTargetFrames(src, lat_ms);
         m_ramp.Configure(dst, m_ramp_ms);
         Reset();
     }
@@ -78,49 +79,12 @@ public:
     }
 
     u32 PushS16(const i16* interleaved_stereo, u32 frames) noexcept {
-        if (interleaved_stereo == nullptr || frames == 0u) return 0u;
         constexpr f32 kInvS16 = 1.0f / 32768.0f;
-        const u32 w = m_write_pos.load(std::memory_order_relaxed);
-        const u32 r = m_read_pos.load(std::memory_order_acquire);
-        const u32 free_frames = kRingFrames - (w - r);
-        const u32 count = std::min(frames, free_frames);
-        if (count < frames) {
-            m_overflows.fetch_add(1u, std::memory_order_relaxed);
-            m_dropped_frames.fetch_add(frames - count, std::memory_order_relaxed);
-        }
-        for (u32 i = 0u; i < count; ++i) {
-            const u32 slot = (w + i) & kRingMask;
-            m_ring[static_cast<usize>(slot) * kChannels] =
-                static_cast<f32>(interleaved_stereo[static_cast<usize>(i) * 2u]) * kInvS16;
-            m_ring[static_cast<usize>(slot) * kChannels + 1u] =
-                static_cast<f32>(interleaved_stereo[static_cast<usize>(i) * 2u + 1u]) * kInvS16;
-        }
-        if (count > 0u) m_write_pos.store(w + count, std::memory_order_release);
-        return count;
+        return PushStereoImpl(interleaved_stereo, frames, [](i16 s) noexcept { return static_cast<f32>(s) * kInvS16; });
     }
 
     u32 PushFloat(const f32* interleaved_stereo, u32 frames) noexcept {
-        if (interleaved_stereo == nullptr || frames == 0u) return 0u;
-        const u32 w = m_write_pos.load(std::memory_order_relaxed);
-        const u32 r = m_read_pos.load(std::memory_order_acquire);
-        const u32 free_frames = kRingFrames - (w - r);
-        const u32 count = std::min(frames, free_frames);
-        if (count < frames) {
-            m_overflows.fetch_add(1u, std::memory_order_relaxed);
-            m_dropped_frames.fetch_add(frames - count, std::memory_order_relaxed);
-        }
-        if (count == 0u) return 0u;
-        const u32 first_idx = w & kRingMask;
-        const u32 first_chunk = std::min(count, kRingFrames - first_idx);
-        std::memcpy(&m_ring[static_cast<usize>(first_idx) * kChannels], interleaved_stereo,
-                    static_cast<usize>(first_chunk) * kChannels * sizeof(f32));
-        const u32 second_chunk = count - first_chunk;
-        if (second_chunk > 0u) {
-            std::memcpy(m_ring.data(), interleaved_stereo + static_cast<usize>(first_chunk) * kChannels,
-                        static_cast<usize>(second_chunk) * kChannels * sizeof(f32));
-        }
-        m_write_pos.store(w + count, std::memory_order_release);
-        return count;
+        return PushStereoImpl(interleaved_stereo, frames, [](f32 s) noexcept { return s; });
     }
 
     void Pull(f32* out_interleaved, u32 out_frames, bool paused = false, bool muted = false,
@@ -131,85 +95,27 @@ public:
         const u32 w = m_write_pos.load(std::memory_order_acquire);
         u32 r = m_read_pos.load(std::memory_order_relaxed);
         u32 avail = w - r;
-
         const bool silenced = paused || muted;
         const f32 effective_gain = silenced ? 0.0f : std::max(0.0f, target_gain);
 
-        // Smooth bounded overflow recovery: fade out, jump to target fill, fade back in (zero step click).
-        if (m_drc_enabled && !m_recovering_overflow && avail > kRingFrames - kOverflowRecoveryHeadroom) {
-            m_recovering_overflow = true;
-            m_ramp.SetTarget(0.0f);
+        UpdateOverflowRecoveryRt(w, r, avail, effective_gain);
+        if (!EnsurePrimedRt(w, r, avail, silenced, effective_gain)) {
+            m_ramp.RenderUnderrunInterleaved(out_interleaved, out_frames, kChannels);
+            return;
         }
-        if (m_recovering_overflow) {
-            if (!m_ramp.IsRamping() && m_ramp.CurrentGain() <= 1e-6f) {
-                const u32 desired_avail = std::min(avail, m_target_fill);
-                r = w - desired_avail;
-                m_read_pos.store(r, std::memory_order_release);
-                avail = desired_avail;
-                m_hist_loaded = 0u;
-                m_frac = 0.0;
-                m_ema_avail = static_cast<f64>(avail);
-                m_integral = 0.0;
-                m_smoothed_skew = 0.0;
-                m_recovering_overflow = false;
-                m_ramp.TriggerFadeIn(effective_gain);
-            }
-        }
-
-        if (!m_primed) {
-            const u32 prime_need = m_drc_enabled ? m_target_fill : kMinPrimeFrames;
-            if (silenced || avail < prime_need) {
-                m_ramp.RenderUnderrunInterleaved(out_interleaved, out_frames, kChannels);
-                return;
-            }
-            PrimeHistory(w, r);
-            avail = w - r;
-            m_primed = true;
-            m_ema_avail = static_cast<f64>(avail);
-            m_ramp.TriggerFadeIn(effective_gain);
-        } else if (!m_recovering_overflow) {
-            m_ramp.SetTarget(effective_gain);
-        }
-
         if (silenced && !m_ramp.IsRamping() && m_ramp.CurrentGain() <= 1e-6f) {
             std::memset(out_interleaved, 0, static_cast<usize>(out_frames) * kChannels * sizeof(f32));
             return;
         }
 
         const f64 step = ComputeStepRt(avail, out_frames);
-        for (u32 i = 0u; i < out_frames; ++i) {
-            while (m_frac >= 1.0) {
-                if (r == w) {
-                    m_read_pos.store(r, std::memory_order_release);
-                    m_underruns.fetch_add(1u, std::memory_order_relaxed);
-                    m_primed = false;
-                    m_hist_loaded = 0u;
-                    m_frac = 0.0;
-                    m_ramp.BeginUnderrunDecay();
-                    m_ramp.RenderUnderrunInterleaved(out_interleaved + static_cast<usize>(i) * kChannels,
-                                                     out_frames - i, kChannels);
-                    return;
-                }
-                ShiftHistory(ReadRingFrame(r));
-                ++r;
-                m_frac -= 1.0;
-            }
-
-            const f32 t = static_cast<f32>(m_frac);
-            f32 l = CubicHermite(m_hist[0][0], m_hist[1][0], m_hist[2][0], m_hist[3][0], t);
-            f32 rv = CubicHermite(m_hist[0][1], m_hist[1][1], m_hist[2][1], m_hist[3][1], t);
-            m_ramp.ProcessStereoFrame(l, rv);
-            out_interleaved[static_cast<usize>(i) * kChannels] = l;
-            out_interleaved[static_cast<usize>(i) * kChannels + 1u] = rv;
-            m_frac += step;
-        }
+        RenderResampledRt(out_interleaved, out_frames, w, r, step);
         m_read_pos.store(r, std::memory_order_release);
     }
 
     [[nodiscard]] u32 FillFrames() const noexcept {
-        const u32 w = m_write_pos.load(std::memory_order_acquire);
-        const u32 r = m_read_pos.load(std::memory_order_acquire);
-        return std::min(w - r, kRingFrames);
+        const u32 used = m_write_pos.load(std::memory_order_acquire) - m_read_pos.load(std::memory_order_acquire);
+        return used > kRingFrames ? kRingFrames : used;
     }
 
     [[nodiscard]] u32 FreeFrames() const noexcept { return kRingFrames - FillFrames(); }
@@ -235,10 +141,93 @@ public:
 private:
     using Frame = std::array<f32, kChannels>;
 
-    [[nodiscard]] static u32 ComputeTargetFill(u32 source_rate_hz, f32 target_latency_ms) noexcept {
+    template <typename SampleT, typename ConvertFn>
+    u32 PushStereoImpl(const SampleT* interleaved_stereo, u32 frames, ConvertFn&& convert) noexcept {
+        if (interleaved_stereo == nullptr || frames == 0u) return 0u;
+        const u32 w = m_write_pos.load(std::memory_order_relaxed);
+        const u32 r = m_read_pos.load(std::memory_order_acquire);
+        const u32 free_frames = kRingFrames - (w - r);
+        const u32 count = std::min(frames, free_frames);
+        if (count < frames) {
+            m_overflows.fetch_add(1u, std::memory_order_relaxed);
+            m_dropped_frames.fetch_add(frames - count, std::memory_order_relaxed);
+        }
+        for (u32 i = 0u; i < count; ++i) {
+            const u32 slot = (w + i) & kRingMask;
+            m_ring[static_cast<usize>(slot) * kChannels] = convert(interleaved_stereo[static_cast<usize>(i) * 2u]);
+            m_ring[static_cast<usize>(slot) * kChannels + 1u] =
+                convert(interleaved_stereo[static_cast<usize>(i) * 2u + 1u]);
+        }
+        if (count > 0u) m_write_pos.store(w + count, std::memory_order_release);
+        return count;
+    }
+
+    void UpdateOverflowRecoveryRt(u32 w, u32& r, u32& avail, f32 effective_gain) noexcept {
+        if (m_drc_enabled && !m_recovering_overflow && avail > kRingFrames - kOverflowRecoveryHeadroom) {
+            m_recovering_overflow = true;
+            m_ramp.SetTarget(0.0f);
+        }
+        if (!m_recovering_overflow || m_ramp.IsRamping() || m_ramp.CurrentGain() > 1e-6f) return;
+        const u32 desired_avail = std::min(avail, m_target_fill);
+        r = w - desired_avail;
+        m_read_pos.store(r, std::memory_order_release);
+        avail = desired_avail;
+        m_hist_loaded = 0u;
+        m_frac = 0.0;
+        m_ema_avail = static_cast<f64>(avail);
+        m_integral = 0.0;
+        m_smoothed_skew = 0.0;
+        m_recovering_overflow = false;
+        m_ramp.TriggerFadeIn(effective_gain);
+    }
+
+    [[nodiscard]] bool EnsurePrimedRt(u32 w, u32& r, u32& avail, bool silenced, f32 effective_gain) noexcept {
+        if (!m_primed) {
+            const u32 prime_need = m_drc_enabled ? m_target_fill : kMinPrimeFrames;
+            if (silenced || avail < prime_need) return false;
+            PrimeHistory(w, r);
+            avail = w - r;
+            m_primed = true;
+            m_ema_avail = static_cast<f64>(avail);
+            m_ramp.TriggerFadeIn(effective_gain);
+            return true;
+        }
+        if (!m_recovering_overflow) m_ramp.SetTarget(effective_gain);
+        return true;
+    }
+
+    void RenderResampledRt(f32* out_interleaved, u32 out_frames, u32 w, u32& r, f64 step) noexcept {
+        for (u32 i = 0u; i < out_frames; ++i) {
+            while (m_frac >= 1.0) {
+                if (r == w) {
+                    m_underruns.fetch_add(1u, std::memory_order_relaxed);
+                    m_primed = false;
+                    m_hist_loaded = 0u;
+                    m_frac = 0.0;
+                    m_ramp.BeginUnderrunDecay();
+                    m_ramp.RenderUnderrunInterleaved(out_interleaved + static_cast<usize>(i) * kChannels,
+                                                     out_frames - i, kChannels);
+                    return;
+                }
+                std::shift_left(m_hist.begin(), m_hist.end(), 1);
+                m_hist.back() = ReadRingFrame(r++);
+                m_frac -= 1.0;
+            }
+            const f32 t = static_cast<f32>(m_frac);
+            f32 l = CubicHermite(m_hist[0][0], m_hist[1][0], m_hist[2][0], m_hist[3][0], t);
+            f32 rv = CubicHermite(m_hist[0][1], m_hist[1][1], m_hist[2][1], m_hist[3][1], t);
+            m_ramp.ProcessStereoFrame(l, rv);
+            out_interleaved[static_cast<usize>(i) * kChannels] = l;
+            out_interleaved[static_cast<usize>(i) * kChannels + 1u] = rv;
+            m_frac += step;
+        }
+    }
+
+    [[nodiscard]] static u32 ResolveTargetFrames(u32 source_rate_hz, f32 target_latency_ms) noexcept {
         if (target_latency_ms <= 0.0f) return kMinPrimeFrames;
-        const f64 desired = std::round(static_cast<f64>(source_rate_hz) * static_cast<f64>(target_latency_ms) * 0.001);
-        return static_cast<u32>(std::clamp(desired, 512.0, static_cast<f64>(kRingFrames / 2u)));
+        const u64 frames =
+            static_cast<u64>(static_cast<f64>(source_rate_hz) * static_cast<f64>(target_latency_ms) / 1000.0);
+        return static_cast<u32>(std::clamp<u64>(frames, 512u, kRingFrames / 2u));
     }
 
     [[nodiscard]] static f32 CubicHermite(f32 y0, f32 y1, f32 y2, f32 y3, f32 t) noexcept {
@@ -254,22 +243,12 @@ private:
         return {m_ring[base], m_ring[base + 1u]};
     }
 
-    void ShiftHistory(Frame next) noexcept {
-        m_hist[0] = m_hist[1];
-        m_hist[1] = m_hist[2];
-        m_hist[2] = m_hist[3];
-        m_hist[3] = next;
-    }
-
     void PrimeHistory(u32 w, u32& r) noexcept {
         const Frame first = (r != w) ? ReadRingFrame(r) : Frame{0.0f, 0.0f};
-        m_hist[0] = first;
-        m_hist[1] = first;
-        m_hist[2] = first;
-        m_hist[3] = first;
+        m_hist.fill(first);
         for (u32 k = 0u; k < 3u && r != w; ++k) {
-            ShiftHistory(ReadRingFrame(r));
-            ++r;
+            std::shift_left(m_hist.begin(), m_hist.end(), 1);
+            m_hist.back() = ReadRingFrame(r++);
         }
         m_hist_loaded = 4u;
         m_frac = 0.0;
@@ -280,7 +259,7 @@ private:
         const u32 dst = m_output_rate_hz.load(std::memory_order_acquire);
         if (src != m_active_source_rate) {
             m_active_source_rate = src;
-            m_target_fill = ComputeTargetFill(src, m_target_latency_ms.load(std::memory_order_relaxed));
+            m_target_fill = ResolveTargetFrames(src, m_target_latency_ms.load(std::memory_order_relaxed));
         }
         if (dst != m_active_output_rate) {
             m_active_output_rate = dst;

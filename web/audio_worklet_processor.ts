@@ -39,6 +39,52 @@ export function computeRampFrames(sampleRateHz: number, rampMs = DEFAULT_COSINE_
   return Math.max(1, Math.ceil((sr * clampedMs) / 1000));
 }
 
+class DrcRateTracker {
+  private readonly sampleRate: number;
+  private readonly targetFillFrames: number;
+  private emaAvail: number;
+  private integral = 0;
+  private skew = 0;
+  private ratio = 1;
+  private active = false;
+
+  constructor(sampleRate: number, targetFillFrames: number) {
+    this.sampleRate = sampleRate;
+    this.targetFillFrames = Math.max(1, targetFillFrames);
+    this.emaAvail = this.targetFillFrames;
+  }
+
+  getRatio(): number {
+    return this.ratio;
+  }
+
+  notePush(): void {
+    this.active = true;
+  }
+
+  reset(initialFill = this.targetFillFrames): void {
+    this.emaAvail = initialFill;
+    this.integral = 0;
+    this.skew = 0;
+    this.ratio = 1;
+    this.active = false;
+  }
+
+  update(bufferedFrames: number, blockFrames: number): number {
+    if (!this.active || blockFrames <= 0) return this.ratio;
+    const dt = blockFrames / this.sampleRate;
+    const alpha = 1 - Math.exp(-dt / 0.35);
+    this.emaAvail += alpha * (bufferedFrames - this.emaAvail);
+    const err = (this.emaAvail - this.targetFillFrames) / this.targetFillFrames;
+    this.integral = Math.max(-MAX_DRC_SKEW, Math.min(MAX_DRC_SKEW, this.integral + err * 0.004 * dt));
+    const desired = Math.max(-MAX_DRC_SKEW, Math.min(MAX_DRC_SKEW, 0.006 * err + this.integral));
+    const maxDelta = 0.02 * dt;
+    this.skew = Math.max(this.skew - maxDelta, Math.min(this.skew + maxDelta, desired));
+    this.ratio = 1 + this.skew;
+    return this.ratio;
+  }
+}
+
 export class ClickFreeWorkletCore {
   readonly sampleRate: number;
   readonly capacityFrames: number;
@@ -47,6 +93,7 @@ export class ClickFreeWorkletCore {
   readonly rampFrames: number;
 
   private readonly ring: Float32Array;
+  private readonly drc: DrcRateTracker;
   private readIndex = 0;
   private writeIndex = 0;
   private bufferedFrames = 0;
@@ -54,7 +101,6 @@ export class ClickFreeWorkletCore {
   private primed = false;
   private paused = false;
   private muted = false;
-  private pushesSincePrime = 0;
 
   private readFrac = 0;
   private prevL = 0;
@@ -62,11 +108,6 @@ export class ClickFreeWorkletCore {
   private currL = 0;
   private currR = 0;
   private haveSample = false;
-
-  private emaAvail = 0;
-  private drcIntegral = 0;
-  private drcSkew = 0;
-  private drcRatio = 1;
 
   private currentGain = 0;
   private startGain = 0;
@@ -93,7 +134,7 @@ export class ClickFreeWorkletCore {
     this.capacityFrames = Math.max(this.prebufferFrames + 128, Math.ceil((this.sampleRate * capacityMs) / 1000));
     this.rampFrames = computeRampFrames(this.sampleRate, config.rampMs ?? DEFAULT_COSINE_RAMP_MS);
     this.ring = new Float32Array(this.capacityFrames * 2);
-    this.emaAvail = this.targetFillFrames;
+    this.drc = new DrcRateTracker(this.sampleRate, this.targetFillFrames);
   }
 
   getBufferedFrames(): number {
@@ -105,7 +146,7 @@ export class ClickFreeWorkletCore {
   }
 
   getDrcRatio(): number {
-    return this.drcRatio;
+    return this.drc.getRatio();
   }
 
   getUnderrunCount(): number {
@@ -147,9 +188,7 @@ export class ClickFreeWorkletCore {
       this.writeIndex = (this.writeIndex + 1) % this.capacityFrames;
       this.bufferedFrames += 1;
     }
-    if (this.primed) {
-      this.pushesSincePrime += 1;
-    }
+    if (this.primed) this.drc.notePush();
     return frames - startFrame;
   }
 
@@ -170,17 +209,13 @@ export class ClickFreeWorkletCore {
     this.writeIndex = 0;
     this.bufferedFrames = 0;
     this.primed = false;
-    this.pushesSincePrime = 0;
     this.readFrac = 0;
     this.prevL = 0;
     this.prevR = 0;
     this.currL = 0;
     this.currR = 0;
     this.haveSample = false;
-    this.emaAvail = this.targetFillFrames;
-    this.drcIntegral = 0;
-    this.drcSkew = 0;
-    this.drcRatio = 1;
+    this.drc.reset();
     if (Math.abs(this.lastLeft) > 1e-7 || Math.abs(this.lastRight) > 1e-7) {
       this.beginUnderrunDecay();
     } else {
@@ -210,80 +245,62 @@ export class ClickFreeWorkletCore {
 
   processBlock(outLeft: Float32Array, outRight: Float32Array): void {
     const frames = Math.min(outLeft.length, outRight.length);
-    if (this.primed && !this.paused && !this.muted && this.pushesSincePrime > 0 && frames > 0) {
-      this.updateDrc(frames);
-    }
+    const silenced = this.paused || this.muted;
+    const step = this.primed && !silenced ? this.drc.update(this.bufferedFrames, frames) : this.drc.getRatio();
 
-    const step = this.drcRatio;
     for (let i = 0; i < frames; i += 1) {
-      if (!this.primed) {
-        if (!this.paused && !this.muted && this.bufferedFrames >= this.prebufferFrames) {
-          this.primed = true;
-          this.pushesSincePrime = 0;
-          this.haveSample = false;
-          this.readFrac = 0;
-          this.emaAvail = this.bufferedFrames;
-          this.drcIntegral = 0;
-          this.drcSkew = 0;
-          this.drcRatio = 1;
-          this.decayActive = false;
-          this.triggerRampTo(1);
-        } else {
-          this.writeUnderrunOrSilence(outLeft, outRight, i);
-          continue;
-        }
+      if (!this.ensurePrimed(silenced)) {
+        this.writeUnderrunOrSilence(outLeft, outRight, i);
+        continue;
       }
-
-      if (this.paused || this.muted) {
-        if (!this.ramping && this.currentGain <= 1e-6) {
-          outLeft[i] = 0;
-          outRight[i] = 0;
-          this.lastLeft = 0;
-          this.lastRight = 0;
-          continue;
-        }
-        if (this.bufferedFrames === 0 && !this.haveSample) {
-          this.beginUnderrunDecay();
-          this.writeUnderrunOrSilence(outLeft, outRight, i);
-          continue;
-        }
+      if (silenced && !this.ramping && this.currentGain <= 1e-6) {
+        outLeft[i] = 0;
+        outRight[i] = 0;
+        this.lastLeft = 0;
+        this.lastRight = 0;
+        continue;
       }
-
-      if (!this.haveSample) {
-        if (!this.popNextFrame()) {
-          this.enterUnderrun(outLeft, outRight, i);
-          continue;
-        }
-        this.prevL = this.currL;
-        this.prevR = this.currR;
-        this.haveSample = true;
-        this.readFrac = 0;
-      } else {
-        this.readFrac += step;
-        let underran = false;
-        while (this.readFrac >= 1) {
-          if (!this.popNextFrame()) {
-            this.enterUnderrun(outLeft, outRight, i);
-            underran = true;
-            break;
-          }
-          this.readFrac -= 1;
-        }
-        if (underran) continue;
+      if (!this.advanceSample(step)) {
+        this.enterUnderrun(outLeft, outRight, i);
+        continue;
       }
-
-      const frac = this.readFrac;
-      const rawL = this.prevL + (this.currL - this.prevL) * frac;
-      const rawR = this.prevR + (this.currR - this.prevR) * frac;
-
+      const rawL = this.prevL + (this.currL - this.prevL) * this.readFrac;
+      const rawR = this.prevR + (this.currR - this.prevR) * this.readFrac;
       const gain = this.nextGain();
-      const l = rawL * gain;
-      const r = rawR * gain;
-      outLeft[i] = l;
-      outRight[i] = r;
-      this.lastLeft = l;
-      this.lastRight = r;
+      outLeft[i] = rawL * gain;
+      outRight[i] = rawR * gain;
+      this.lastLeft = outLeft[i] ?? 0;
+      this.lastRight = outRight[i] ?? 0;
     }
+  }
+
+  private ensurePrimed(silenced: boolean): boolean {
+    if (this.primed) return true;
+    if (silenced || this.bufferedFrames < this.prebufferFrames) return false;
+    this.primed = true;
+    this.haveSample = false;
+    this.readFrac = 0;
+    this.drc.reset(this.bufferedFrames);
+    this.decayActive = false;
+    this.triggerRampTo(1);
+    return true;
+  }
+
+  private advanceSample(step: number): boolean {
+    if (!this.haveSample) {
+      if (!this.popNextFrame()) return false;
+      this.prevL = this.currL;
+      this.prevR = this.currR;
+      this.haveSample = true;
+      this.readFrac = 0;
+      return true;
+    }
+    this.readFrac += step;
+    while (this.readFrac >= 1) {
+      if (!this.popNextFrame()) return false;
+      this.readFrac -= 1;
+    }
+    return true;
   }
 
   private popNextFrame(): boolean {
@@ -301,26 +318,11 @@ export class ClickFreeWorkletCore {
   private enterUnderrun(outLeft: Float32Array, outRight: Float32Array, index: number): void {
     this.underrunCount += 1;
     this.primed = false;
-    this.pushesSincePrime = 0;
     this.haveSample = false;
     this.readFrac = 0;
-    this.drcIntegral = 0;
-    this.drcSkew = 0;
-    this.drcRatio = 1;
+    this.drc.reset();
     this.beginUnderrunDecay();
     this.writeUnderrunOrSilence(outLeft, outRight, index);
-  }
-
-  private updateDrc(blockFrames: number): void {
-    const dt = blockFrames / this.sampleRate;
-    const alpha = 1 - Math.exp(-dt / 0.35);
-    this.emaAvail += alpha * (this.bufferedFrames - this.emaAvail);
-    const err = (this.emaAvail - this.targetFillFrames) / Math.max(1, this.targetFillFrames);
-    this.drcIntegral = Math.max(-MAX_DRC_SKEW, Math.min(MAX_DRC_SKEW, this.drcIntegral + err * 0.004 * dt));
-    const desiredSkew = Math.max(-MAX_DRC_SKEW, Math.min(MAX_DRC_SKEW, 0.006 * err + this.drcIntegral));
-    const maxDelta = 0.02 * dt;
-    this.drcSkew = Math.max(this.drcSkew - maxDelta, Math.min(this.drcSkew + maxDelta, desiredSkew));
-    this.drcRatio = 1 + this.drcSkew;
   }
 
   private updateGainTarget(): void {

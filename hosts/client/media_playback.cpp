@@ -26,6 +26,27 @@ void Present(sim::RenderFrameOutput& frame, const sim::RenderImage& image, u32 w
     out.y = (1.0f - out.h) * 0.5f;
 }
 
+void PushOffscreenBlocking(core::audio::AdaptiveRingResampler& resampler, const i16* data, u32 total_frames) {
+    using namespace std::chrono_literals;
+    u32 pushed = 0u;
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (pushed < total_frames) {
+        const u32 accepted = resampler.PushS16(data + static_cast<usize>(pushed) * 2u, total_frames - pushed);
+        pushed += accepted;
+        if (pushed < total_frames) {
+            if (std::chrono::steady_clock::now() >= deadline) {
+                throw std::runtime_error("audio device stopped draining offscreen playback");
+            }
+            std::this_thread::sleep_for(4ms);
+        }
+    }
+}
+
+[[nodiscard]] u32 ResolveSubmitSampleRate(u32 explicit_rate, u32 frame_rate, u32 device_rate) noexcept {
+    if (explicit_rate > 0u) return explicit_rate;
+    return frame_rate > 0u ? frame_rate : device_rate;
+}
+
 } // namespace
 
 Media::Media() : m_impl(core::MakeHeapBox<Impl>()) {}
@@ -124,7 +145,7 @@ bool Media::Open(const platform::os::DynLib& adapter, cstr source, cstr movie_pa
     m_impl->playlist.continuous.store(expect_continuous, std::memory_order_release);
     const u32 target_rate = stream_rate ? stream_rate : 48000u;
     m_audio = core::MakeHeapBox<SoundWorld>(target_rate);
-    m_impl->playlist.pcm_resampler.Configure(stream_rate ? stream_rate : target_rate, target_rate);
+    m_impl->playlist.pcm_resampler.Configure(target_rate, target_rate);
     if (!m_impl->playlist.LoadAudioAssets(adapter, source, m_clips, catalog, !skip_audio_synth)) return false;
     if (!skip_audio_synth && m_clips.empty() && vfs != nullptr && !adapter.IsLoaded()) {
         LoadVfsAudioClips(*vfs, target_rate, m_clips);
@@ -179,35 +200,20 @@ void Media::SkipMovie() {
 void Media::Submit(Span<const i16> stereo, sim::RenderFrameOutput& frame, Playback mode, u32 source_sample_rate) {
     if (stereo.empty() || !m_audio || !m_audio->IsOutputStreamOpen() || (m_movie && m_movie->decoder)) return;
     auto& sink = m_impl->playlist;
-    const u32 src_rate = source_sample_rate > 0u
-                             ? source_sample_rate
-                             : (frame.pcm_sample_rate > 0u ? frame.pcm_sample_rate : m_audio->SampleRate());
+    const u32 src_rate = ResolveSubmitSampleRate(source_sample_rate, frame.pcm_sample_rate, m_audio->SampleRate());
     sink.pcm_resampler.SetSourceSampleRate(src_rate);
     sink.pcm_resampler.SetOutputSampleRate(m_audio->SampleRate());
     sink.continuous.store(true, std::memory_order_release);
     // Avoid double DC-blocking, limiting, or reverb in SoundWorld on top of continuous game-mixed PCM.
-    if (m_audio->StudioMastering()) m_audio->SetStudioMastering(false);
-    if (m_audio->ReverbEnabled()) m_audio->SetReverbEnabled(false);
+    m_audio->SetStudioMastering(false);
+    m_audio->SetReverbEnabled(false);
 
     const u32 total_frames = static_cast<u32>(stereo.size() / 2u);
     sink.submitted += total_frames;
     if (mode == Playback::Live) {
         (void)sink.pcm_resampler.PushS16(stereo.data(), total_frames);
     } else {
-        using namespace std::chrono_literals;
-        u32 pushed = 0u;
-        const auto deadline = std::chrono::steady_clock::now() + 2s;
-        while (pushed < total_frames) {
-            const u32 accepted =
-                sink.pcm_resampler.PushS16(stereo.data() + static_cast<usize>(pushed) * 2u, total_frames - pushed);
-            pushed += accepted;
-            if (pushed < total_frames) {
-                if (std::chrono::steady_clock::now() >= deadline) {
-                    throw std::runtime_error("audio device stopped draining offscreen playback");
-                }
-                std::this_thread::sleep_for(4ms);
-            }
-        }
+        PushOffscreenBlocking(sink.pcm_resampler, stereo.data(), total_frames);
     }
     frame.counters.emplace_back("pcm", sink.submitted);
     frame.counters.emplace_back("dropped_pcm", sink.pcm_resampler.DroppedFrames());
@@ -288,6 +294,27 @@ void Media::Shutdown() noexcept {
         m_audio.reset();
     }
     m_attached_synth_name.clear();
+}
+
+void PushOffscreenBlocking(core::audio::AdaptiveRingResampler& resampler, const i16* data, u32 total_frames) {
+    using namespace std::chrono_literals;
+    u32 pushed = 0u;
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (pushed < total_frames) {
+        const u32 accepted = resampler.PushS16(data + static_cast<usize>(pushed) * 2u, total_frames - pushed);
+        pushed += accepted;
+        if (pushed < total_frames) {
+            if (std::chrono::steady_clock::now() >= deadline) {
+                throw std::runtime_error("audio device stopped draining offscreen playback");
+            }
+            std::this_thread::sleep_for(4ms);
+        }
+    }
+}
+
+[[nodiscard]] u32 ResolveSubmitSampleRate(u32 explicit_rate, u32 frame_rate, u32 device_rate) noexcept {
+    if (explicit_rate > 0u) return explicit_rate;
+    return frame_rate > 0u ? frame_rate : device_rate;
 }
 
 } // namespace client
