@@ -79,23 +79,29 @@ const GAMEPAD_BUTTONS: readonly (InputName | null)[] = [
 ];
 
 export interface GamepadLike {
-  readonly buttons: ReadonlyArray<{ readonly pressed: boolean }>;
+  readonly buttons: ReadonlyArray<{ readonly pressed: boolean; readonly value?: number }>;
   readonly axes: readonly number[];
 }
 
-const STICK_THRESHOLD = 0.5;
+const LEFT_STICK_DEADZONE = 0.25;
+const LEFT_STICK_AXIS_RATIO = 0.35;
+const RIGHT_STICK_DEADZONE = 0.35;
+const TRIGGER_DEADZONE = 0.25;
 
 function stickMask(axes: readonly number[]): number {
-  const x = axes[0] ?? 0;
-  const y = axes[1] ?? 0;
+  const lx = axes[0] ?? 0;
+  const ly = axes[1] ?? 0;
   const rx = axes[2] ?? 0;
   const ry = axes[3] ?? 0;
   let mask = 0;
-  if (y < -STICK_THRESHOLD) mask |= INPUT_BITS.up;
-  if (y > STICK_THRESHOLD) mask |= INPUT_BITS.down;
-  if (x < -STICK_THRESHOLD) mask |= INPUT_BITS.left;
-  if (x > STICK_THRESHOLD) mask |= INPUT_BITS.right;
-  if (Math.abs(rx) > STICK_THRESHOLD && Math.abs(rx) >= Math.abs(ry)) {
+  const len = Math.hypot(lx, ly);
+  if (len >= LEFT_STICK_DEADZONE) {
+    const axisThreshold = LEFT_STICK_AXIS_RATIO * len;
+    if (Math.abs(ly) >= axisThreshold) mask |= ly < 0 ? INPUT_BITS.up : INPUT_BITS.down;
+    if (Math.abs(lx) >= axisThreshold) mask |= lx < 0 ? INPUT_BITS.left : INPUT_BITS.right;
+  }
+  const rlen = Math.hypot(rx, ry);
+  if (rlen >= RIGHT_STICK_DEADZONE && Math.abs(rx) >= Math.abs(ry)) {
     mask |= rx < 0 ? INPUT_BITS.previous : INPUT_BITS.next;
   }
   return mask;
@@ -104,7 +110,13 @@ function stickMask(axes: readonly number[]): number {
 export function gamepadMask(pad: GamepadLike): number {
   let mask = stickMask(pad.axes);
   GAMEPAD_BUTTONS.forEach((input, index) => {
-    if (input && pad.buttons[index]?.pressed) mask |= INPUT_BITS[input];
+    if (!input) return;
+    const btn = pad.buttons[index];
+    const isTrigger = index === 6 || index === 7;
+    const active =
+      Boolean(btn?.pressed) ||
+      (isTrigger && typeof btn?.value === "number" && btn.value >= TRIGGER_DEADZONE);
+    if (active) mask |= INPUT_BITS[input];
   });
   return mask;
 }

@@ -712,6 +712,13 @@ bool HasActiveBattleMagicEffect() noexcept {
     });
 }
 
+bool HasActiveBattleSpellVisualEffect() noexcept {
+    return std::ranges::any_of(g_BattleEffects__emi_battle_battle_03, [](const BattleEffect& effect) noexcept {
+        return effect.header.flags != 0u &&
+               (effect.slot_mode == BATTLE_EFFECT_MODE_MAGIC || effect.slot_mode == BATTLE_EFFECT_MODE_ACTION);
+    });
+}
+
 const void* PopulateBattleEnvironment(FieldEnvironment* env) noexcept {
     constexpr u16 kActiveSpell = BATTLE_STATE_EFFECT_LOADING | BATTLE_STATE_AP_PAID;
     constexpr u8 kTurnEffectStep = 2u;
@@ -725,7 +732,8 @@ const void* PopulateBattleEnvironment(FieldEnvironment* env) noexcept {
     const bool spell_fx =
         g_Battle.phase.mode == kBattleModeTurns && g_Battle.phase.step == kTurnEffectStep &&
         (g_Battle.action_type == BATTLE_ACTION_ABILITY || g_Battle.action_type == BATTLE_ACTION_ITEM) &&
-        (g_Battle.flags & (kActiveSpell | BATTLE_STATE_EFFECT_PLAYING)) == kActiveSpell && HasActiveBattleMagicEffect();
+        (g_Battle.flags & (kActiveSpell | BATTLE_STATE_EFFECT_PLAYING)) == kActiveSpell &&
+        HasActiveBattleSpellVisualEffect();
     if (!ResolveBattleSlotScreenPos(g_Battle.active_battler, env->active_actor_x, env->active_actor_y)) {
         env->active_actor_x = g_Battle.active_screen_x;
         env->active_actor_y = g_Battle.active_screen_y;

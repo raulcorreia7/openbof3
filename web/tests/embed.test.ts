@@ -308,3 +308,19 @@ test("WebGPU presenter creates 4 ABR blend pipelines and draws per-batch", async
   ]);
   selected.presenter.destroy();
 });
+
+test("gamepadMask aligns analog stick deadzones and L2/R2 trigger thresholds with native platform", () => {
+  assert.equal(gamepadMask({ buttons: [], axes: [0.3, 0, 0, 0] }), INPUT_BITS.right);
+  assert.equal(gamepadMask({ buttons: [], axes: [0.45, 0.45, 0, 0] }), INPUT_BITS.down | INPUT_BITS.right);
+  assert.equal(gamepadMask({ buttons: [], axes: [0, 0, 0.4, 0] }), INPUT_BITS.next);
+  assert.equal(gamepadMask({ buttons: [], axes: [0, 0, -0.4, 0] }), INPUT_BITS.previous);
+
+  const mkBtns = (v6: number, v7: number) =>
+    Array.from({ length: 8 }, (_, i) => ({
+      pressed: false,
+      value: i === 6 ? v6 : i === 7 ? v7 : 0,
+    }));
+  assert.equal(gamepadMask({ buttons: mkBtns(0.24, 0.24), axes: [] }), 0);
+  assert.equal(gamepadMask({ buttons: mkBtns(0.25, 0), axes: [] }), INPUT_BITS.l2);
+  assert.equal(gamepadMask({ buttons: mkBtns(0, 0.25), axes: [] }), INPUT_BITS.r2);
+});
