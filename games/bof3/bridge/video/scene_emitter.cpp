@@ -275,12 +275,14 @@ struct LiveEffectCentroid {
     f32 sum_z = 0.0f;
     f32 sum_w = 0.0f;
     for (const RecordedPrim& p : page.prims) {
-        if (p.vertex_count < 3u || p.vertex_count > 4u ||
+        if (p.vertex_count < 2u || p.vertex_count > 4u ||
             static_cast<usize>(p.first_vertex) + p.vertex_count > page.vertices.size()) {
             continue;
         }
         const u32 abr = (static_cast<u32>(p.tpage) >> 5u) & 3u;
+        const bool is_ui_additive_fx = p.bucket == psx::DrawBucket::GameUI && !p.textured && p.semi && abr == 1u;
         const bool is_fx = p.bucket == psx::DrawBucket::Effect || p.bucket == psx::DrawBucket::EffectFront ||
+                           is_ui_additive_fx ||
                            (p.semi && abr == 1u && p.bucket != psx::DrawBucket::GameUI &&
                             p.bucket != psx::DrawBucket::TopFade && p.bucket != psx::DrawBucket::Backdrop);
         if (!is_fx) continue;
