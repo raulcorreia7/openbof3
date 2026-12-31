@@ -8,6 +8,7 @@ add_library(bof3_view STATIC
 	shadow_projector.cpp
 	audio_ui_projector.cpp
 	modern_game_session.cpp
+	modern_state_codec.cpp
 )
 add_library(bof3::view ALIAS bof3_view)
 target_compile_features(bof3_view PUBLIC cxx_std_23)
@@ -38,6 +39,7 @@ target_link_libraries(bof3_view
 		bof3::sim_minigames
 		bof3::sim_field
 	PRIVATE
+		bof3::formats
 		engine::warnings
 )
 

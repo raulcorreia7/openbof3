@@ -1,6 +1,7 @@
 #include <bof3/assets/formats/addresses.hpp>
 #include <bof3/assets/formats/emi.hpp>
 #include <bof3/assets/formats/memcard.hpp>
+#include <bof3/assets/formats/texture.hpp>
 #include <bof3/data/disc_content_compiler.hpp>
 #include <bof3/data/prototype_schema.hpp>
 #include <bof3/sim/battle/battle_machine.hpp>
@@ -14,11 +15,14 @@
 #include <bof3/sim/world/phase_stack.hpp>
 #include <bof3/sim/world/world_navigation.hpp>
 #include <bof3/view/modern_game_session.hpp>
+#include <engine/core/bytes.hpp>
 #include <engine/core/i18n/catalog.hpp>
 #include <engine/core/math.hpp>
 
 #include "compat/cdrom/disc.h"
+#include "games/bof3/bridge/host/decomp_module_host.hpp"
 #include "games/bof3/bridge/host/port.h"
+#include "games/bof3/bridge/state/extended_state.hpp"
 #include "games/bof3/disc_catalog.h"
 #include "games/bof3/tests/oracle/oracle_harness.hpp"
 
@@ -29,6 +33,7 @@
 #include <cstring>
 #include <doctest/doctest.h>
 #include <format>
+#include <memory>
 #include <sdk/game_api.hpp>
 #include <vector>
 
@@ -1112,6 +1117,626 @@ TEST_CASE("view/modern_session: real retail disc (BOF3_DISC) 4-Plane projection 
             ", TBN samples: ", total_tbn_vertices);
     INFO(diff.FormatSummary());
     REQUIRE_FALSE(diff.HasDivergence());
+}
+
+std::vector<byte> BuildSyntheticPsxTmd() {
+    std::vector<byte> out;
+    // Header: id=0x41, flags=0 (relative to object table start at byte 12), nobj=1
+    ::core::AppendLe<u32>(out, 0x00000041u);
+    ::core::AppendLe<u32>(out, 0u);
+    ::core::AppendLe<u32>(out, 1u);
+    // Object table (28 bytes): vert_top=28, n_vert=4, norm_top=60, n_norm=1, prim_top=68, n_prim=1, scale=0
+    ::core::AppendLe<u32>(out, 28u);
+    ::core::AppendLe<u32>(out, 4u);
+    ::core::AppendLe<u32>(out, 60u);
+    ::core::AppendLe<u32>(out, 1u);
+    ::core::AppendLe<u32>(out, 68u);
+    ::core::AppendLe<u32>(out, 1u);
+    ::core::AppendLe<u32>(out, 0u);
+    // 4 vertices (32 bytes): quad in XZ plane
+    const std::array<std::array<i16, 4u>, 4u> verts{{
+        {0, 0, 0, 0},
+        {256, 0, 0, 0},
+        {256, 0, 256, 0},
+        {0, 0, 256, 0},
+    }};
+    for (const auto& v : verts) {
+        for (i16 c : v) ::core::AppendLe<u16>(out, static_cast<u16>(c));
+    }
+    // 1 normal (8 bytes): +Y (in PS1 coords, -Y in TMD becomes +Y)
+    ::core::AppendLe<u16>(out, 0u);
+    ::core::AppendLe<u16>(out, static_cast<u16>(static_cast<i16>(-4096)));
+    ::core::AppendLe<u16>(out, 0u);
+    ::core::AppendLe<u16>(out, 0u);
+    // 1 flat quad primitive: olen=5, ilen=3 (12 bytes body), flag=1, mode=0x28 (polygon + quad)
+    out.push_back(byte{5u});
+    out.push_back(byte{3u});
+    out.push_back(byte{1u});
+    out.push_back(byte{0x28u});
+    ::core::AppendLe<u32>(out, 0x008090A0u); // color word
+    ::core::AppendLe<u16>(out, 0u);
+    ::core::AppendLe<u16>(out, 1u);
+    ::core::AppendLe<u16>(out, 2u);
+    ::core::AppendLe<u16>(out, 3u);
+    return out;
+}
+
+TEST_CASE("view/modern_session: all 11 GamePhases Step input, advancement, transitions, and Plane 4 Render") {
+    ModernGameSession session(kEnhancedPolicy, 0xB0F3'1111u);
+    session.LoadCatalog(BuildSyntheticCatalog());
+    (void)session.ExecutePartyAction(JoinPartyPayload{.character_id = 0u});
+    (void)session.ExecutePartyAction(JoinPartyPayload{.character_id = 1u});
+    (void)session.ExecutePartyAction(AddZennyPayload{.amount = 2000});
+
+    // 1. Title: cursor wrap, elapsed tick advance, confirm transitions Title -> Field.
+    REQUIRE(session.Phases().Current() == GamePhase::Title);
+    session.Step(SessionInput{.menu_delta = 1});
+    CHECK(session.TitleState().menu_cursor == 1u);
+    CHECK(session.TitleState().elapsed_ticks == 1u);
+    const auto title_f = session.Render(1.0, 1280u, 720u);
+    CHECK(title_f.ui.title.active);
+    CHECK(title_f.ui.title.menu_cursor == 1u);
+    CHECK(!title_f.ui.text_commands.empty());
+    session.Step(SessionInput{.menu_delta = -1});
+    CHECK(session.TitleState().menu_cursor == 0u);
+    session.Step(SessionInput{.confirm = true});
+    CHECK(session.TitleState().new_game_started);
+    CHECK(session.Phases().Current() == GamePhase::Field);
+
+    // 2. Field: walk + play clock + interact + open_menu -> Camp.
+    (void)session.Field().LoadArea(4u, BuildTestFieldMap(), 2 << 16, 3 << 16, static_cast<u8>(FieldFacing::Right));
+    const i32 start_x = session.Field().Leader()->x_fixed;
+    session.Step(SessionInput{.move_active = true, .move_facing = static_cast<u8>(FieldFacing::Right)});
+    CHECK(session.Field().Leader()->x_fixed > start_x);
+    CHECK(session.Party().play_frames >= 1u);
+    session.Step(SessionInput{.open_menu = true});
+    CHECK(session.Phases().Current() == GamePhase::Camp);
+
+    // 3. Camp: cursor navigation, formation cycle, rest restores HP/AP, cancel pops to Field.
+    session.Party().roster[0u].hp = 15;
+    session.Party().roster[0u].ap = 3;
+    const u8 orig_form = session.Party().formation;
+    session.Step(SessionInput{.menu_delta = 1});
+    CHECK(session.CampState().menu_cursor == 1u);
+    session.Step(SessionInput{.confirm = true});
+    CHECK(session.Party().formation != orig_form);
+    session.Step(SessionInput{.menu_delta = -1});
+    CHECK(session.CampState().menu_cursor == 0u);
+    session.Step(SessionInput{.confirm = true});
+    CHECK(session.CampState().rest_count == 1u);
+    CHECK(session.Party().roster[0u].hp == session.Party().roster[0u].derived_stats.max_hp);
+    const auto camp_f = session.Render(1.0, 1280u, 720u);
+    CHECK(camp_f.ui.camp.active);
+    CHECK(camp_f.ui.camp.rest_count == 1u);
+    session.Step(SessionInput{.cancel = true});
+    CHECK(session.Phases().Current() == GamePhase::Field);
+
+    // 4. Dialogue: reveal, choice cursor navigation, confirm finishes and pops back to Field.
+    REQUIRE(session.TransitionPhase({PhaseTransitionOp::Push, GamePhase::Dialogue, 0u, 0u}));
+    const auto* dlg = session.Catalog().Dialogues().Find("dlg_dauna_0");
+    REQUIRE(dlg != nullptr);
+    REQUIRE(session.Dialogue().Start(*dlg));
+    for (u32 i = 0u; i < 30u; ++i) session.Step();
+    CHECK(session.Dialogue().State().mode == DialogueStepMode::WaitingChoice);
+    session.Step(SessionInput{.menu_delta = 1});
+    CHECK(session.Dialogue().State().selected_choice == 1);
+    session.Step(SessionInput{.confirm = true});
+    CHECK(session.Dialogue().State().mode == DialogueStepMode::Finished);
+    session.Step(SessionInput{.confirm = true});
+    CHECK(session.Phases().Current() == GamePhase::Field);
+
+    // 5. Shop: cursor nav, buy via Step(confirm), sell via Step(shop_sell_mode+confirm), cancel pops.
+    REQUIRE(session.TransitionPhase({PhaseTransitionOp::Push, GamePhase::Shop, 1u, 0u}));
+    session.SetActiveShopId(1u);
+    const i64 zenny_before = session.Party().zenny;
+    session.Step(SessionInput{.menu_delta = 1});
+    CHECK(session.ShopState().selected_stock_index == 1u);
+    session.Step(SessionInput{.confirm = true, .shop_quantity = 2});
+    CHECK(session.ShopState().transactions_completed == 1u);
+    CHECK(session.Party().zenny < zenny_before);
+    const i64 zenny_after_buy = session.Party().zenny;
+    session.Step(SessionInput{.confirm = true, .shop_quantity = 1, .shop_sell_mode = true});
+    CHECK(session.ShopState().transactions_completed == 2u);
+    CHECK(session.Party().zenny > zenny_after_buy);
+    const auto shop_f = session.Render(1.0, 1280u, 720u);
+    CHECK(shop_f.ui.shop.active);
+    CHECK(shop_f.ui.shop.transactions_completed == 2u);
+    session.Step(SessionInput{.cancel = true});
+    CHECK(session.Phases().Current() == GamePhase::Field);
+
+    // 6. Battle: Step() command cursor, RunFullRound to victory, zenny reward + battle_count, pop to Field.
+    REQUIRE(session.TransitionPhase({PhaseTransitionOp::Push, GamePhase::Battle, 2u, 0u}));
+    Combatant ryu{};
+    ryu.slot = 0u;
+    ryu.side = CombatantSide::Party;
+    ryu.name = "Ryu";
+    ryu.level = 20;
+    ryu.hp = 300;
+    ryu.max_hp = 300;
+    ryu.ap = 80;
+    ryu.max_ap = 80;
+    ryu.base = {.power = 120, .defense = 40, .agility = 40, .intelligence = 30, .accuracy = 100};
+    ryu.stats = ryu.base;
+    Combatant foe{};
+    foe.slot = 3u;
+    foe.side = CombatantSide::Enemy;
+    foe.name = "Goblin";
+    foe.level = 2;
+    foe.hp = 40;
+    foe.max_hp = 40;
+    foe.base = {.power = 10, .defense = 4, .agility = 8, .intelligence = 5, .accuracy = 80};
+    foe.stats = foe.base;
+    foe.reward_exp = 50;
+    foe.reward_zenny = 75;
+    session.Battle().StartBattle(BattleStartConfig{
+        .encounter_id = 1u,
+        .area_id = 20u,
+        .rng_seed = 99u,
+        .party = {ryu},
+        .enemies = {foe},
+    });
+    const i64 pre_battle_zenny = session.Party().zenny;
+    session.Step(SessionInput{.menu_delta = 2});
+    CHECK(session.BattlePhaseStatus().command_cursor == 2u);
+    session.Step(SessionInput{.menu_delta = -2});
+    CHECK(session.BattlePhaseStatus().command_cursor == 0u);
+    for (u32 r = 0u; r < 8u && session.Battle().State().outcome == BattleOutcome::InProgress; ++r) {
+        session.Step(SessionInput{.confirm = true});
+    }
+    CHECK(session.Battle().State().outcome == BattleOutcome::Victory);
+    CHECK(session.BattlePhaseStatus().rounds_stepped >= 1u);
+    CHECK(session.Party().battle_count == 1u);
+    CHECK(session.Party().zenny == pre_battle_zenny + 75);
+    const auto battle_f = session.Render(1.0, 1280u, 720u);
+    CHECK(battle_f.ui.battle.active);
+    CHECK(battle_f.ui.battle.rounds_stepped >= 1u);
+    session.Step(SessionInput{.confirm = true});
+    CHECK(session.Phases().Current() == GamePhase::Field);
+
+    // 7. WorldMap: Field open_world_map -> compass turn -> walk step -> boat voyage arrival.
+    session.Step(SessionInput{.open_world_map = true});
+    CHECK(session.Phases().Current() == GamePhase::WorldMap);
+    session.World().State().current_area_id = 16u;
+    session.World().State().boat_unlocked = true;
+    session.World().State().has_sea_charts = true;
+    const i32 compass_before = session.World().State().compass_heading;
+    session.Step(SessionInput{.menu_delta = 2});
+    CHECK(session.World().State().compass_heading != compass_before);
+    session.Step(SessionInput{.move_active = true, .move_facing = static_cast<u8>(FieldFacing::Right)});
+    CHECK(session.WorldMapState().steps_taken >= 1u);
+    session.World().SetBoatRoutes({BoatRouteSpec{
+        .route_id = 7u,
+        .destination_area_id = 151u,
+        .dock_x = 10,
+        .dock_y = 12,
+        .voyage_steps = 2u,
+        .requires_sea_charts = true,
+    }});
+    REQUIRE(session.World().BoardBoat(7u, false));
+    session.Step(SessionInput{.move_active = true});
+    session.Step(SessionInput{.move_active = true});
+    CHECK(session.WorldMapState().last_boat_arrived);
+    CHECK(session.World().State().current_area_id == 151u);
+
+    // 8. Fishing: Step(confirm) starts & locks cast, ticks lure, cancel exits cleanly when idle.
+    REQUIRE(session.TransitionPhase({PhaseTransitionOp::Push, GamePhase::Fishing, 30u, 0u}));
+    session.Fishing().ResetSession(0u, 0u, 2u);
+    session.Step(SessionInput{.confirm = true});
+    CHECK(session.Fishing().State().phase == FishingPhase::CastSweep);
+    session.Step(SessionInput{.confirm = true});
+    CHECK(session.Fishing().State().phase == FishingPhase::LureFlight);
+    const auto fish_f = session.Render(1.0, 1280u, 720u);
+    CHECK(fish_f.ui.fishing.active);
+    session.Fishing().ResetSession(0u, 0u, 2u);
+    session.Step(SessionInput{.cancel = true});
+    CHECK(session.Phases().Current() == GamePhase::WorldMap);
+
+    // 9. FairyVillage: Step() auto-inits village, assigns job, ticks village, cancel pops.
+    REQUIRE(session.TransitionPhase({PhaseTransitionOp::Push, GamePhase::FairyVillage, 160u, 0u}));
+    session.Step(SessionInput{.menu_delta = 1});
+    CHECK(session.FairyVillage().State().initialized);
+    session.Step(SessionInput{.confirm = true, .fairy_job_type = 9u});
+    session.Step(SessionInput{.confirm = true});
+    CHECK(session.FairyVillagePhaseStatus().village_ticks_run == 1u);
+    const auto fv_f = session.Render(1.0, 1280u, 720u);
+    CHECK(fv_f.ui.fairy_village.active);
+    session.Step(SessionInput{.cancel = true});
+    CHECK(session.Phases().Current() == GamePhase::WorldMap);
+
+    // 10. Cutscene: multi-step sequence executes via Step() and pops on confirm after completion.
+    CutsceneSequence seq{};
+    seq.id = "cut_intro";
+    seq.chapter = ChapterId::CedarWoods;
+    seq.steps.push_back(CutsceneStep{.kind = CutsceneOpKind::SetEventFlag, .id_a = 42u, .flag_bool = true});
+    seq.steps.push_back(CutsceneStep{.kind = CutsceneOpKind::EmitAudio, .id_a = 55u});
+    session.Field().Sequencer().StartCutscene(seq, &session.Phases());
+    REQUIRE(session.Phases().Current() == GamePhase::Cutscene);
+    session.Step();
+    CHECK(session.CutsceneState().steps_executed == 1u);
+    CHECK(session.Field().Flags().TestEventFlag(42u));
+    const auto cut_f = session.Render(1.0, 1280u, 720u);
+    CHECK(cut_f.ui.cutscene.active);
+    session.Step();
+    CHECK(session.CutsceneState().completed);
+    if (session.Phases().Current() == GamePhase::Cutscene) {
+        session.Step(SessionInput{.confirm = true});
+    }
+    CHECK(session.Phases().Current() == GamePhase::WorldMap);
+
+    // 11. Ending: Step() rolls credits + fast-forward to complete + confirm returns to Title.
+    REQUIRE(session.TransitionPhase({PhaseTransitionOp::Replace, GamePhase::Field, 167u, 0u}));
+    REQUIRE(session.TransitionPhase({PhaseTransitionOp::Replace, GamePhase::Ending, 0u, 0u}));
+    session.Step();
+    CHECK(session.EndingState().credits_tick == 1u);
+    CHECK(session.EndingState().scroll_progress > 0.0f);
+    const auto end_f = session.Render(1.0, 1280u, 720u);
+    CHECK(end_f.ui.ending.active);
+    CHECK(!end_f.audio.music_commands.empty());
+    for (u32 i = 0u; i < 35u && !session.EndingState().credits_complete; ++i) {
+        session.Step(SessionInput{.skip_or_fast_forward = true});
+    }
+    CHECK(session.EndingState().credits_complete);
+    session.Step(SessionInput{.confirm = true});
+    CHECK(session.Phases().Current() == GamePhase::Title);
+}
+
+TEST_CASE(
+    "view/scene_projector: real EMI/TMD/TIM RenderFrameOutput projection across Field/Battle/WorldMap/Fishing/Camp") {
+    // 1. Verify raw PS1 TIM + PS1 TMD binary ingestion and malformed rejection.
+    bof3::assets::formats::WordGrid clut_grid{0u, 480u, 16u, 1u, std::vector<u16>(16u, 0x7FFF)};
+    clut_grid.words[0u] = 0u;
+    clut_grid.words[1u] = 0x001Fu; // bright red BGR555
+    bof3::assets::formats::WordGrid img_grid{0u, 0u, 4u, 4u, std::vector<u16>(16u, 0x1111u)};
+    const auto tim_bytes = bof3::assets::formats::EncodeTim(bof3::assets::formats::TimImage{
+        .mode = bof3::assets::formats::TimMode::Indexed4,
+        .clut = clut_grid,
+        .image = img_grid,
+    });
+    const auto tmd_bytes = BuildSyntheticPsxTmd();
+
+    SceneProjector proj;
+    REQUIRE(proj.AttachTimBytes(0x7100u, 0x7200u, 4u, "synthetic/test.tim", tim_bytes));
+    REQUIRE(proj.AttachTmdBytes(4u, "synthetic/test.tmd", tmd_bytes));
+    const std::array<byte, 8u> bad_bytes{byte{0xDE}, byte{0xAD}, byte{0xBE}, byte{0xEF},
+                                         byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}};
+    CHECK_FALSE(proj.AttachTimBytes(0x9999u, 0x999Au, 4u, "bad.tim", bad_bytes));
+    CHECK_FALSE(proj.AttachTmdBytes(4u, "bad.tmd", bad_bytes));
+
+    const PrototypeCatalog synth_cat = BuildSyntheticCatalog();
+    SceneProjectionInput tmd_in{};
+    tmd_in.phase = GamePhase::Field;
+    tmd_in.catalog = &synth_cat;
+    const auto tmd_rfo = proj.ProjectToRenderFrameOutput(tmd_in, kEnhancedPolicy);
+    CHECK(!tmd_rfo.world_meshes.empty());
+    CHECK(!tmd_rfo.textures.empty());
+    CHECK(!tmd_rfo.palettes.empty());
+
+    // Verify legacy 6-arg CaptureActors overload stays consistent with ActorCaptureContext.
+    {
+        ModernGameSession cap_sess(kEnhancedPolicy, 0x10203040u);
+        cap_sess.LoadCatalog(synth_cat);
+        (void)cap_sess.Field().LoadArea(4u, BuildTestFieldMap(), 3 << 16, 3 << 16, static_cast<u8>(FieldFacing::Right));
+        const auto legacy_snap = SceneProjector::CaptureActors(cap_sess.Field(), &cap_sess.Battle().State(),
+                                                               &cap_sess.Fishing().State(), GamePhase::Field, 7u, 2u);
+        const auto ctx_snap = SceneProjector::CaptureActors(ActorCaptureContext{
+            .field = &cap_sess.Field(),
+            .battle = &cap_sess.Battle().State(),
+            .fishing = &cap_sess.Fishing().State(),
+            .phase = GamePhase::Field,
+            .tick = 7u,
+            .cut_epoch = 2u,
+        });
+        CHECK(legacy_snap.tick == ctx_snap.tick);
+        CHECK(legacy_snap.area_id == ctx_snap.area_id);
+        CHECK(legacy_snap.actors.size() == ctx_snap.actors.size());
+    }
+
+    // 2. Real retail disc catalog + raw retail EMI archive projection across Field, Battle, WorldMap, Fishing, Camp
+    //    under BOTH --vanilla and Enhanced policy paths.
+    const char* disc_env = std::getenv("BOF3_DISC");
+    if (disc_env == nullptr || disc_env[0] == '\0') {
+        MESSAGE("BOF3_DISC not set; skipping real-disc 5-phase RenderFrameOutput projection check.");
+        return;
+    }
+
+    auto disc = psx::OpenExtractedTree(disc_env, "SLUS_004.22", psx::DiscCatalog{"SLUS-00422", bof3::kDiscCatalog});
+    if (!disc) disc = psx::OpenDiscImage(disc_env, psx::DiscCatalog{"SLUS-00422", bof3::kDiscCatalog});
+    REQUIRE(disc != nullptr);
+
+    auto compiled = DiscContentCompiler::CompileFromDisc(*disc);
+    REQUIRE(compiled.has_value());
+
+    const std::array<GamePhase, 5u> target_phases{{
+        GamePhase::Field,
+        GamePhase::Battle,
+        GamePhase::WorldMap,
+        GamePhase::Fishing,
+        GamePhase::Camp,
+    }};
+
+    for (bool vanilla : {false, true}) {
+        ModernGameSession session(EnhancementPolicyForMode(vanilla), 0xB0F3'E100u);
+        session.LoadCatalog(*compiled);
+        (void)session.ExecutePartyAction(JoinPartyPayload{.character_id = 0u});
+        (void)session.ExecutePartyAction(JoinPartyPayload{.character_id = 1u});
+
+        // Attach real retail EMI archive for Dauna Mine (area 4) to exercise raw EMI -> RenderFrameOutput path.
+        if (auto raw_emi = disc->ReadFile("BIN/WORLD00/AREA004.EMI"); raw_emi.has_value() && !raw_emi->empty()) {
+            const bool attached = session.SceneView().AttachAreaEmiBytes(4u, "bin/world00/area004.emi",
+                                                                         std::as_bytes(std::span{*raw_emi}));
+            CHECK(attached);
+            CHECK(session.SceneView().HasAttachedAreaEmi(4u));
+        }
+
+        for (GamePhase phase : target_phases) {
+            session.Phases().Reset(phase, phase == GamePhase::Field ? 4u : 0u);
+            if (phase == GamePhase::Field) {
+                session.World().State().current_area_id = 4u;
+            } else if (phase == GamePhase::WorldMap) {
+                session.World().State().current_area_id = 16u;
+            } else if (phase == GamePhase::Fishing) {
+                session.Fishing().ResetSession(0u, 0u, 2u);
+                session.Fishing().SpawnPondFish(0u, 1u, 10 << 16, 40 << 16, 12, 42u);
+            } else if (phase == GamePhase::Camp) {
+                session.Party().area_id = 90u;
+                session.World().State().current_area_id = 16u;
+            }
+            session.NotifyCameraCut();
+
+            const auto rfo = session.BuildRenderFrameOutput(0.5, 1280u, 720u);
+            INFO("phase=", GamePhaseName(phase), " vanilla=", vanilla, " location=", rfo.location);
+
+            // Non-empty geometry, sprite, TIM texture, and CLUT/palette projection across ALL 5 phases.
+            CHECK(!rfo.world_meshes.empty());
+            CHECK(!rfo.world_sprites.empty());
+            CHECK(!rfo.textures.empty());
+            CHECK(!rfo.palettes.empty());
+            CHECK(!rfo.draw_meta.empty());
+
+            usize total_verts = 0u;
+            usize total_indices = 0u;
+            for (const auto& m : rfo.world_meshes) {
+                total_verts += m.vertices.size();
+                total_indices += m.indices.size();
+                CHECK(m.texture_id != 0u);
+                CHECK(m.palette_id != 0u);
+            }
+            CHECK(total_verts > 0u);
+            CHECK(total_indices > 0u);
+
+            for (const auto& s : rfo.world_sprites) {
+                CHECK(s.texture_id != 0u);
+                CHECK(s.palette_id != 0u);
+                const bool has_pal =
+                    std::any_of(rfo.palettes.begin(), rfo.palettes.end(), [pid = s.palette_id](const auto& p) noexcept {
+                        return p.first == pid && p.second.size() >= 16u;
+                    });
+                CHECK(has_pal);
+            }
+            for (const auto& t : rfo.textures) {
+                CHECK(t.width > 0u);
+                CHECK(t.height > 0u);
+                CHECK(!t.rgba8.empty());
+                CHECK(t.nearest);
+            }
+
+            if (vanilla) {
+                CHECK_FALSE(rfo.environment.hd_lighting);
+                CHECK(rfo.environment.tonemap == static_cast<u8>(sdk::kTonemapOriginal));
+                CHECK_FALSE(rfo.camera.allow_widescreen);
+                CHECK(rfo.local_lights.empty());
+                CHECK(rfo.shadow_casters.empty());
+            } else {
+                CHECK(rfo.environment.hd_lighting);
+                CHECK(rfo.environment.tonemap == static_cast<u8>(sdk::kTonemapPbrNeutral));
+                CHECK(rfo.camera.allow_widescreen);
+                CHECK(!rfo.shadow_casters.empty());
+            }
+        }
+    }
+}
+
+TEST_CASE(
+    "view/modern_session: cross-instance DSO-reload resilience ('OBM3' across all 11 phases + corruption rejection)") {
+    const PrototypeCatalog catalog = BuildSyntheticCatalog();
+    const std::array<GamePhase, 11u> all_phases{{
+        GamePhase::Title,
+        GamePhase::Field,
+        GamePhase::Dialogue,
+        GamePhase::Camp,
+        GamePhase::Shop,
+        GamePhase::Battle,
+        GamePhase::WorldMap,
+        GamePhase::Fishing,
+        GamePhase::FairyVillage,
+        GamePhase::Cutscene,
+        GamePhase::Ending,
+    }};
+
+    std::vector<byte> last_valid_obm3;
+
+    for (GamePhase target_phase : all_phases) {
+        auto src = std::make_unique<ModernGameSession>(kEnhancedPolicy, 0xB0F3'9000u + static_cast<u32>(target_phase));
+        src->LoadCatalog(catalog);
+        (void)src->ExecutePartyAction(JoinPartyPayload{.character_id = 0u});
+        (void)src->ExecutePartyAction(JoinPartyPayload{.character_id = 1u});
+        (void)src->ExecutePartyAction(AddZennyPayload{.amount = 3456});
+        (void)src->ExecutePartyAction(UnlockDragonGenePayload{.gene_id = kGeneFlame});
+        (void)src->Field().LoadArea(4u, BuildTestFieldMap(), 3 << 16, 3 << 16, static_cast<u8>(FieldFacing::Right));
+        src->SetChrysmProps({ChrysmCrystalProp{.entity_id = 0xC055u, .position = {2.0f, 0.0f, 4.0f}}});
+        src->SetDragonGeneProps(
+            {DragonGeneProp{.entity_id = 0xD055u, .gene_id = kGeneFrost, .position = {5.0f, 0.0f, 2.0f}}});
+        src->SetActiveShopId(1u);
+
+        // Drive the session into each of the 11 phases with active subsystem state.
+        if (target_phase == GamePhase::Title) {
+            src->Phases().Reset(GamePhase::Title, 0u);
+            src->Step(SessionInput{.menu_delta = 1});
+        } else if (target_phase == GamePhase::Field) {
+            src->Phases().Reset(GamePhase::Field, 4u);
+            src->Step(SessionInput{.move_active = true, .move_facing = static_cast<u8>(FieldFacing::Right)});
+        } else if (target_phase == GamePhase::Dialogue) {
+            src->Phases().Reset(GamePhase::Field, 4u);
+            REQUIRE(src->TransitionPhase({PhaseTransitionOp::Push, GamePhase::Dialogue, 0u, 0u}));
+            REQUIRE(src->Dialogue().Start(*src->Catalog().Dialogues().Find("dlg_dauna_0")));
+            for (u32 t = 0u; t < 12u; ++t) src->Step();
+        } else if (target_phase == GamePhase::Camp) {
+            src->Phases().Reset(GamePhase::Field, 4u);
+            REQUIRE(src->TransitionPhase({PhaseTransitionOp::Push, GamePhase::Camp, 4u, 0u}));
+            src->Step(SessionInput{.menu_delta = 1});
+        } else if (target_phase == GamePhase::Shop) {
+            src->Phases().Reset(GamePhase::Field, 4u);
+            REQUIRE(src->TransitionPhase({PhaseTransitionOp::Push, GamePhase::Shop, 1u, 0u}));
+            src->Step(SessionInput{.confirm = true});
+        } else if (target_phase == GamePhase::Battle) {
+            src->Phases().Reset(GamePhase::Field, 4u);
+            REQUIRE(src->TransitionPhase({PhaseTransitionOp::Push, GamePhase::Battle, 2u, 0u}));
+            Combatant p{};
+            p.slot = 0u;
+            p.side = CombatantSide::Party;
+            p.name = "Ryu";
+            p.hp = 180;
+            p.max_hp = 180;
+            p.ap = 60;
+            p.max_ap = 60;
+            p.base = {.power = 40, .defense = 20, .agility = 25, .intelligence = 20, .accuracy = 95};
+            p.stats = p.base;
+            Combatant e{};
+            e.slot = 3u;
+            e.side = CombatantSide::Enemy;
+            e.name = "Slime";
+            e.hp = 150;
+            e.max_hp = 150;
+            e.base = {.power = 15, .defense = 10, .agility = 12, .intelligence = 10, .accuracy = 85};
+            e.stats = e.base;
+            src->Battle().StartBattle(
+                BattleStartConfig{.encounter_id = 2u, .area_id = 20u, .rng_seed = 77u, .party = {p}, .enemies = {e}});
+            src->Step(SessionInput{.confirm = true});
+        } else if (target_phase == GamePhase::WorldMap) {
+            src->Phases().Reset(GamePhase::WorldMap, 16u);
+            src->World().State().current_area_id = 16u;
+            src->Step(SessionInput{.move_active = true, .move_facing = static_cast<u8>(FieldFacing::Right)});
+        } else if (target_phase == GamePhase::Fishing) {
+            src->Phases().Reset(GamePhase::Field, 30u);
+            REQUIRE(src->TransitionPhase({PhaseTransitionOp::Push, GamePhase::Fishing, 30u, 0u}));
+            src->Fishing().ResetSession(0u, 0u, 3u);
+            src->Fishing().SpawnPondFish(0u, 1u, 10 << 16, 40 << 16, 12, 45u);
+            src->Step(SessionInput{.confirm = true});
+        } else if (target_phase == GamePhase::FairyVillage) {
+            src->Phases().Reset(GamePhase::Field, 160u);
+            REQUIRE(src->TransitionPhase({PhaseTransitionOp::Push, GamePhase::FairyVillage, 160u, 0u}));
+            src->Step(SessionInput{.confirm = true});
+        } else if (target_phase == GamePhase::Cutscene) {
+            src->Phases().Reset(GamePhase::Field, 4u);
+            REQUIRE(src->TransitionPhase({PhaseTransitionOp::Push, GamePhase::Cutscene, 1u, 0u}));
+            src->Step();
+        } else if (target_phase == GamePhase::Ending) {
+            src->Phases().Reset(GamePhase::Ending, 0u);
+            src->Step();
+            src->Step(SessionInput{.skip_or_fast_forward = true});
+        }
+
+        const auto digest_before = src->ComputeStateDigest();
+        const u64 ticks_before = src->TickCount();
+        const u32 rng_before = src->Rng().state;
+
+        std::vector<byte> serialized;
+        REQUIRE(src->SerializeModernState(serialized));
+        REQUIRE(serialized.size() >= 48u);
+        CHECK(::core::LoadLe<u32>(serialized.data()) == kModernStateMagic);
+        CHECK(::core::LoadLe<u32>(serialized.data() + 4u) == kModernStateVersion);
+
+        // Simulate complete DSO unmap + recompile + fresh heap instance reload.
+        src.reset();
+        auto dst = std::make_unique<ModernGameSession>(kVanillaPolicy, 0xDEADBEEFu);
+        dst->LoadCatalog(catalog);
+        REQUIRE(dst->DeserializeModernState(serialized));
+
+        INFO("DSO reload phase=", GamePhaseName(target_phase));
+        CHECK(dst->ComputeStateDigest() == digest_before);
+        CHECK(dst->TickCount() == ticks_before);
+        CHECK(dst->Phases().Current() == target_phase);
+        CHECK(dst->Rng().state == rng_before);
+        CHECK_FALSE(dst->IsVanilla());
+
+        last_valid_obm3 = std::move(serialized);
+    }
+
+    // Corrupted checksum / magic / version / truncation / trailing-byte rejection preserves live state untouched.
+    ModernGameSession live(kEnhancedPolicy, 0x1234u);
+    live.LoadCatalog(catalog);
+    REQUIRE(live.DeserializeModernState(last_valid_obm3));
+    const auto sentinel = live.ComputeStateDigest();
+
+    {
+        auto bad_payload = last_valid_obm3;
+        bad_payload.back() ^= byte{0x01u};
+        CHECK_FALSE(live.DeserializeModernState(bad_payload));
+        CHECK(live.ComputeStateDigest() == sentinel);
+    }
+    {
+        auto bad_sha = last_valid_obm3;
+        bad_sha[20u] ^= byte{0x80u};
+        CHECK_FALSE(live.DeserializeModernState(bad_sha));
+        CHECK(live.ComputeStateDigest() == sentinel);
+    }
+    {
+        auto bad_magic = last_valid_obm3;
+        bad_magic[0u] ^= byte{0x01u};
+        CHECK_FALSE(live.DeserializeModernState(bad_magic));
+        CHECK(live.ComputeStateDigest() == sentinel);
+    }
+    {
+        auto bad_ver = last_valid_obm3;
+        ::core::StoreLe<u32>(bad_ver.data() + 4u, 99u);
+        CHECK_FALSE(live.DeserializeModernState(bad_ver));
+        CHECK(live.ComputeStateDigest() == sentinel);
+    }
+    {
+        auto truncated = last_valid_obm3;
+        truncated.pop_back();
+        CHECK_FALSE(live.DeserializeModernState(truncated));
+        CHECK(live.ComputeStateDigest() == sentinel);
+    }
+    {
+        auto trailing = last_valid_obm3;
+        trailing.push_back(byte{0x00u});
+        CHECK_FALSE(live.DeserializeModernState(trailing));
+        CHECK(live.ComputeStateDigest() == sentinel);
+    }
+
+    // DecompGameHost opt-in POD snapshot fallback ('OBP3' and 'OBM3') with strict default rejection.
+    bof3::bridge::ResetExtendedState();
+    bof3::bridge::ActiveExtendedState().UpsertEntity("dso.hero", "party").stats.hp = 5432;
+    bof3::bridge::DecompGameHost host_src;
+    CHECK_FALSE(host_src.PodSnapshotFallbackEnabled());
+    CHECK_FALSE(host_src.LoadModuleState(last_valid_obm3)); // Opt-in required!
+
+    host_src.SetPodSnapshotFallback(true, true);
+    host_src.SetModernPodStateBlob(last_valid_obm3);
+    std::vector<byte> pod_snap;
+    REQUIRE(host_src.SaveModuleState(pod_snap));
+    REQUIRE(pod_snap.size() >= 48u);
+    CHECK(::core::LoadLe<u32>(pod_snap.data()) == bof3::bridge::kPodSnapshotMagic);
+
+    bof3::bridge::ResetExtendedState();
+    bof3::bridge::DecompGameHost host_dst;
+    CHECK_FALSE(host_dst.LoadModuleState(pod_snap)); // Still rejected until opted-in
+    host_dst.SetPodSnapshotFallback(true, false);
+    REQUIRE(host_dst.LoadModuleState(pod_snap));
+    CHECK(host_dst.HasRestoredPodWorldState());
+    CHECK(host_dst.ModernPodStateBlob().size() == last_valid_obm3.size());
+    const auto* restored_ent = bof3::bridge::ActiveExtendedState().FindEntity("dso.hero");
+    REQUIRE(restored_ent != nullptr);
+    CHECK(restored_ent->stats.hp == 5432);
+
+    // Direct 'OBM3' loading through opted-in DecompGameHost + corrupt checksum rejection.
+    REQUIRE(host_dst.LoadModuleState(last_valid_obm3));
+    CHECK(host_dst.TickCount() == live.TickCount());
+    auto corrupt_pod = pod_snap;
+    corrupt_pod.back() ^= byte{0xFFu};
+    CHECK_FALSE(host_dst.LoadModuleState(corrupt_pod));
+    bof3::bridge::ResetExtendedState();
 }
 
 } // namespace

@@ -3,8 +3,8 @@
 // Pure read-only Plane 4 Audio & UI Projector.
 // Maps declarative sim AudioCues / FishingAudioCues to generic sdk::AudioServiceTable
 // PODs and projects const PartyState, BattleState, DialogueStepper (with live
-// engine/core/i18n/ UTF-8/CJK resolution), Shop, Camp, WorldMap, Fishing,
-// FairyVillage, and PhaseStack into immutable UiViewSnapshot PODs.
+// engine/core/i18n/ UTF-8/CJK resolution), Title, Field, Camp, Shop, WorldMap,
+// Fishing, FairyVillage, Cutscene, Ending, and PhaseStack into immutable UiViewSnapshot PODs.
 
 #include <bof3/data/prototype_schema.hpp>
 #include <bof3/sim/battle/battle_types.hpp>
@@ -47,6 +47,14 @@ struct AudioProjectionResult {
     bool vanilla_bypass = false;
 };
 
+struct TitleUiView {
+    bool active = false;
+    u32 menu_cursor = 0u;
+    u32 elapsed_ticks = 0u;
+    bool new_game_started = false;
+    std::vector<Str> menu_options{};
+};
+
 struct PartyMemberCardView {
     u32 slot = 0u;
     u32 character_id = 0u;
@@ -80,6 +88,9 @@ struct BattleUiView {
     bool active = false;
     u32 encounter_id = 0u;
     u32 round = 0u;
+    u32 command_cursor = 0u;
+    u32 rounds_stepped = 0u;
+    u32 elapsed_ticks = 0u;
     sim_battle::BattlePhase phase = sim_battle::BattlePhase::Uninitialized;
     sim_battle::BattleOutcome outcome = sim_battle::BattleOutcome::InProgress;
     sim_battle::ExTurnMode ex_turn_mode = sim_battle::ExTurnMode::None;
@@ -118,6 +129,11 @@ struct ShopUiView {
     bool active = false;
     u32 shop_id = 0u;
     u32 discount_percent = 0u;
+    u32 selected_index = 0u;
+    bool sell_mode = false;
+    u32 transactions_completed = 0u;
+    i64 last_zenny_delta = 0;
+    u32 elapsed_ticks = 0u;
     std::vector<ShopStockItemView> stock{};
 };
 
@@ -125,6 +141,9 @@ struct CampUiView {
     bool active = false;
     bool rest_allowed = true;
     u32 area_id = 0u;
+    u32 menu_cursor = 0u;
+    u32 rest_count = 0u;
+    u32 elapsed_ticks = 0u;
     usize unlocked_genes_count = 0u;
     usize known_masters_count = 0u;
 };
@@ -140,6 +159,9 @@ struct WorldMapUiView {
     u32 voyage_steps_remaining = 0u;
     u16 encounter_steps = 0u;
     u16 encounter_threshold = 0u;
+    u32 steps_taken = 0u;
+    u32 elapsed_ticks = 0u;
+    bool last_encounter_triggered = false;
 };
 
 struct FishingUiView {
@@ -161,6 +183,31 @@ struct FairyVillageUiView {
     u32 job_progress = 0u;
     u32 area_stage = 0u;
     usize room_count = 0u;
+    u32 selected_fairy_slot = 0u;
+    u32 selected_room_index = 0u;
+    u32 elapsed_ticks = 0u;
+};
+
+struct CutsceneUiView {
+    bool active = false;
+    u8 scenario_id = 0u;
+    bool sequence_active = false;
+    usize sequence_cursor = 0u;
+    u32 elapsed_ticks = 0u;
+    u32 steps_executed = 0u;
+    bool completed = false;
+};
+
+struct EndingUiView {
+    bool active = false;
+    u32 credits_tick = 0u;
+    u32 total_credits_ticks = 300u;
+    f32 scroll_progress = 0.0f;
+    bool credits_complete = false;
+    u16 play_hours = 0u;
+    u8 play_minutes = 0u;
+    u8 play_seconds = 0u;
+    u32 battles_won = 0u;
 };
 
 struct UiBindingEntry {
@@ -200,6 +247,7 @@ struct UiViewSnapshot {
     usize unlocked_genes_count = 0u;
     std::vector<PartyMemberCardView> party_cards{};
 
+    TitleUiView title{};
     BattleUiView battle{};
     DialogueUiView dialogue{};
     ShopUiView shop{};
@@ -207,6 +255,8 @@ struct UiViewSnapshot {
     WorldMapUiView world_map{};
     FishingUiView fishing{};
     FairyVillageUiView fairy_village{};
+    CutsceneUiView cutscene{};
+    EndingUiView ending{};
 
     std::vector<UiBindingEntry> bindings{};
     std::vector<UiTextCommand> text_commands{};
@@ -227,6 +277,38 @@ struct UiProjectionInput {
     const sim_minigames::FairyVillageState* fairy_village = nullptr;
     u32 active_shop_id = 0u;
     bool camp_rest_blocked = false;
+
+    // Optional per-phase interactive UI telemetry (default-initialized for backward compatibility).
+    u32 title_cursor = 0u;
+    u32 title_elapsed_ticks = 0u;
+    bool title_new_game_started = false;
+    u32 camp_cursor = 0u;
+    u32 camp_rest_count = 0u;
+    u32 camp_elapsed_ticks = 0u;
+    u32 shop_selected_index = 0u;
+    bool shop_sell_mode = false;
+    u32 shop_transactions = 0u;
+    i64 shop_last_zenny_delta = 0;
+    u32 shop_elapsed_ticks = 0u;
+    u32 battle_command_cursor = 0u;
+    u32 battle_rounds_stepped = 0u;
+    u32 battle_elapsed_ticks = 0u;
+    u32 world_map_steps_taken = 0u;
+    u32 world_map_elapsed_ticks = 0u;
+    bool world_map_last_encounter = false;
+    u32 fairy_selected_slot = 0u;
+    u32 fairy_selected_room = 0u;
+    u32 fairy_elapsed_ticks = 0u;
+    u8 cutscene_scenario_id = 0u;
+    bool cutscene_sequence_active = false;
+    usize cutscene_sequence_cursor = 0u;
+    u32 cutscene_elapsed_ticks = 0u;
+    u32 cutscene_steps_executed = 0u;
+    bool cutscene_completed = false;
+    u32 ending_credits_tick = 0u;
+    u32 ending_total_credits_ticks = 300u;
+    f32 ending_scroll_progress = 0.0f;
+    bool ending_credits_complete = false;
 };
 
 class AudioUiProjector {

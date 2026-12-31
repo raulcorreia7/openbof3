@@ -1,11 +1,28 @@
 #include <bof3/view/modern_game_session.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
+#include <format>
 
 namespace bof3::view {
 
 namespace {
+
+inline constexpr u32 kTitleMenuOptionCount = 3u;
+inline constexpr u32 kCampMenuOptionCount = 5u;
+inline constexpr u32 kBattleCommandCount = 4u;
+inline constexpr u16 kSeCursor = 1u;
+inline constexpr u16 kSeConfirm = 2u;
+inline constexpr u16 kSeCancel = 3u;
+inline constexpr u16 kSeCampRest = 14u;
+inline constexpr u16 kSeShopCoin = 15u;
+inline constexpr u16 kSeBattleAction = 21u;
+inline constexpr u16 kSeWorldStep = 25u;
+inline constexpr u16 kSeVillageChime = 28u;
+inline constexpr u16 kBgmFieldStart = 10u;
+inline constexpr u16 kBgmVictoryFanfare = 42u;
+inline constexpr u16 kBgmEndingTheme = 60u;
 
 void HashU64(::core::SHA256Hasher& h, u64 value) noexcept {
     ::core::byte buf[8u]{};
@@ -13,14 +30,137 @@ void HashU64(::core::SHA256Hasher& h, u64 value) noexcept {
     h.Update(::core::Span<const ::core::byte>{buf, sizeof(buf)});
 }
 
-void HashI64(::core::SHA256Hasher& h, i64 value) noexcept {
-    HashU64(h, static_cast<u64>(value));
+template <typename T> void HashScalar(::core::SHA256Hasher& h, T value) noexcept {
+    if constexpr (std::is_same_v<T, bool>) {
+        HashU64(h, value ? 1u : 0u);
+    } else if constexpr (std::is_signed_v<T>) {
+        HashU64(h, static_cast<u64>(static_cast<i64>(value)));
+    } else {
+        HashU64(h, static_cast<u64>(value));
+    }
+}
+
+template <typename... Args> void HashScalars(::core::SHA256Hasher& h, Args... vals) noexcept {
+    (HashScalar(h, vals), ...);
 }
 
 void HashStr(::core::SHA256Hasher& h, StrView sv) noexcept {
     HashU64(h, static_cast<u64>(sv.size()));
     if (!sv.empty()) {
         h.Update(::core::Span<const ::core::byte>{reinterpret_cast<const ::core::byte*>(sv.data()), sv.size()});
+    }
+}
+
+void HashPartyAndWorld(::core::SHA256Hasher& h, const sim_party::PartySimulationState& party,
+                       const sim_world::WorldNavState& ws, const sim_field::FieldEngine& field) noexcept {
+    HashScalars(h, party.zenny, party.formation, party.battle_count, party.unlocked_genes_mask, party.roster.size());
+    for (const auto& c : party.roster) {
+        HashScalars(h, c.character_id, c.level, c.exp, c.hp, c.ap, c.status, c.master_id);
+    }
+    HashScalars(h, ws.current_area_id, ws.x_fixed, ws.y_fixed, ws.compass_heading, static_cast<u64>(ws.travel_mode),
+                field.CurrentAreaId(), field.Sequencer().State().scenario_id);
+    if (const auto* leader = field.Leader(); leader != nullptr) {
+        HashScalars(h, leader->x_fixed, leader->y_fixed, leader->z_fixed, leader->facing);
+    }
+}
+
+void HashBattleAndSubsystems(::core::SHA256Hasher& h, const sim_battle::BattleState& bs,
+                             const sim_minigames::FishingState& fs, const sim_minigames::FairyVillageState& fv,
+                             const sim_world::DialogueStepper& dlg) noexcept {
+    HashScalars(h, static_cast<u64>(bs.phase), static_cast<u64>(bs.outcome), bs.round, bs.rng.state,
+                bs.combatants.size());
+    for (const auto& c : bs.combatants) {
+        HashScalars(h, c.slot, c.hp, c.ap, c.status);
+    }
+    HashScalars(h, static_cast<u64>(fs.phase), fs.total_catches, fs.frame_count, fv.culture, fv.food_stock,
+                fv.job_progress, static_cast<u64>(dlg.State().mode), static_cast<u64>(dlg.State().current_page),
+                static_cast<u64>(dlg.State().revealed_clusters), dlg.State().selected_choice);
+    HashStr(h, dlg.State().resolved_text);
+}
+
+struct PhaseUiStateRefs {
+    const TitlePhaseState& title;
+    const CampPhaseState& camp;
+    const ShopPhaseState& shop;
+    const BattlePhaseState& battle;
+    const WorldMapPhaseState& world_map;
+    const FairyVillagePhaseState& fairy;
+    const CutscenePhaseState& cutscene;
+    const EndingPhaseState& ending;
+    const sim_field::FieldEngine& field;
+};
+
+void FillPhaseUiTelemetry(UiProjectionInput& uin, const PhaseUiStateRefs& s) noexcept {
+    uin.title_cursor = s.title.menu_cursor;
+    uin.title_elapsed_ticks = s.title.elapsed_ticks;
+    uin.title_new_game_started = s.title.new_game_started;
+    uin.camp_cursor = s.camp.menu_cursor;
+    uin.camp_rest_count = s.camp.rest_count;
+    uin.camp_elapsed_ticks = s.camp.elapsed_ticks;
+    uin.shop_selected_index = s.shop.selected_stock_index;
+    uin.shop_sell_mode = s.shop.sell_mode;
+    uin.shop_transactions = s.shop.transactions_completed;
+    uin.shop_last_zenny_delta = s.shop.last_zenny_delta;
+    uin.shop_elapsed_ticks = s.shop.elapsed_ticks;
+    uin.battle_command_cursor = s.battle.command_cursor;
+    uin.battle_rounds_stepped = s.battle.rounds_stepped;
+    uin.battle_elapsed_ticks = s.battle.elapsed_ticks;
+    uin.world_map_steps_taken = s.world_map.steps_taken;
+    uin.world_map_elapsed_ticks = s.world_map.elapsed_ticks;
+    uin.world_map_last_encounter = s.world_map.last_encounter_triggered;
+    uin.fairy_selected_slot = s.fairy.selected_fairy_slot;
+    uin.fairy_selected_room = s.fairy.selected_room_index;
+    uin.fairy_elapsed_ticks = s.fairy.elapsed_ticks;
+    uin.cutscene_scenario_id = s.field.Sequencer().State().scenario_id;
+    uin.cutscene_sequence_active = s.field.Sequencer().CutsceneActive();
+    uin.cutscene_sequence_cursor = s.field.Sequencer().CutsceneCursor();
+    uin.cutscene_elapsed_ticks = s.cutscene.elapsed_ticks;
+    uin.cutscene_steps_executed = s.cutscene.steps_executed;
+    uin.cutscene_completed = s.cutscene.completed;
+    uin.ending_credits_tick = s.ending.credits_tick;
+    uin.ending_total_credits_ticks = s.ending.total_credits_ticks;
+    uin.ending_scroll_progress = s.ending.scroll_progress;
+    uin.ending_credits_complete = s.ending.credits_complete;
+}
+
+[[nodiscard]] i8 ResolveMenuDelta(const SessionInput& input) noexcept {
+    if (input.menu_delta != 0) return input.menu_delta;
+    if (!input.move_active) return 0;
+    const auto facing = static_cast<sim_field::Facing>(input.move_facing & 7u);
+    if (facing == sim_field::Facing::Up || facing == sim_field::Facing::Left) return -1;
+    if (facing == sim_field::Facing::Down || facing == sim_field::Facing::Right) return 1;
+    return 0;
+}
+
+[[nodiscard]] u32 WrapCursor(u32 current, i8 delta, u32 count) noexcept {
+    if (count == 0u) return 0u;
+    const i64 next = (static_cast<i64>(current) + static_cast<i64>(delta)) % static_cast<i64>(count);
+    return static_cast<u32>(next < 0 ? (next + static_cast<i64>(count)) : next);
+}
+
+[[nodiscard]] const data::ShopPrototype* ResolveShopProto(const data::PrototypeCatalog& catalog, u32 shop_id) noexcept {
+    const data::ShopPrototype* fallback = nullptr;
+    for (const auto& s : catalog.Shops().All()) {
+        if (!s.active) continue;
+        if (s.retail_index == shop_id) return &s;
+        if (fallback == nullptr && shop_id == 0u) fallback = &s;
+    }
+    return fallback;
+}
+
+void AdvancePlayClock(sim_party::PartySimulationState& party) noexcept {
+    ++party.play_frames;
+    if (party.play_frames >= 60u) {
+        party.play_frames = 0u;
+        ++party.play_seconds;
+        if (party.play_seconds >= 60u) {
+            party.play_seconds = 0u;
+            ++party.play_minutes;
+            if (party.play_minutes >= 60u) {
+                party.play_minutes = 0u;
+                if (party.play_hours < 9999u) ++party.play_hours;
+            }
+        }
     }
 }
 
@@ -88,10 +228,24 @@ void ModernGameSession::LoadCatalog(data::PrototypeCatalog catalog) {
     BindInternalServices();
 }
 
+void ModernGameSession::RefreshActorSnapshot() noexcept {
+    ActorCaptureContext ctx{};
+    ctx.field = &m_field;
+    ctx.battle = &m_battle.State();
+    ctx.fishing = &m_fishing.State();
+    ctx.party = &m_party;
+    ctx.world_nav = &m_world.State();
+    ctx.fairy_village = &m_fairy_village.State();
+    ctx.catalog = &m_catalog;
+    ctx.phase = m_phases.Current();
+    ctx.tick = m_tick_count;
+    ctx.cut_epoch = m_cut_epoch;
+    m_curr_actors = SceneProjector::CaptureActors(ctx);
+}
+
 void ModernGameSession::NotifyCameraCut() noexcept {
     ++m_cut_epoch;
-    m_curr_actors = SceneProjector::CaptureActors(m_field, &m_battle.State(), &m_fishing.State(), m_phases.Current(),
-                                                  m_tick_count, m_cut_epoch);
+    RefreshActorSnapshot();
     m_prev_actors = m_curr_actors;
 }
 
@@ -121,59 +275,542 @@ sim_field::FieldDelta ModernGameSession::ExecuteFieldAction(sim_field::FieldActi
     return delta;
 }
 
+void ModernGameSession::StepTitle(const SessionInput& input) {
+    ++m_title_state.elapsed_ticks;
+    const i8 delta = ResolveMenuDelta(input);
+    if (delta != 0) {
+        m_title_state.menu_cursor = WrapCursor(m_title_state.menu_cursor, delta, kTitleMenuOptionCount);
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCursor});
+    }
+    if (input.confirm) {
+        m_title_state.new_game_started = true;
+        if (m_party.roster.empty() && !m_catalog.Empty()) {
+            sim_party::SeedRosterFromCatalog(m_party, m_catalog);
+        }
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeConfirm});
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlayBgm, .cue_id = kBgmFieldStart});
+        const bool to_world =
+            (m_title_state.menu_cursor == 1u) &&
+            (sim_world::FindWorldMapRegion(m_world.State().current_area_id) < sim_world::kWorldMapRegionCount);
+        const auto target_phase = to_world ? sim_world::GamePhase::WorldMap : sim_world::GamePhase::Field;
+        const u32 target_area = m_field.CurrentAreaId() != 0u ? m_field.CurrentAreaId() : 1u;
+        (void)TransitionPhase({sim_world::PhaseTransitionOp::Replace, target_phase, target_area, 0u});
+    }
+}
+
+void ModernGameSession::StepField(const SessionInput& input) {
+    AdvancePlayClock(m_party);
+    if (input.open_menu) {
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeConfirm});
+        (void)TransitionPhase(
+            {sim_world::PhaseTransitionOp::Push, sim_world::GamePhase::Camp, m_field.CurrentAreaId(), 0u});
+        return;
+    }
+    if (input.open_world_map) {
+        const u32 wm_area = m_world.State().current_area_id != 0u ? m_world.State().current_area_id : 16u;
+        (void)TransitionPhase({sim_world::PhaseTransitionOp::Replace, sim_world::GamePhase::WorldMap, wm_area, 0u});
+        return;
+    }
+    if (input.jump) {
+        (void)ExecuteFieldAction(sim_field::JumpFieldPayload{.facing = input.move_facing});
+    } else if (input.move_active) {
+        const auto walk = ExecuteFieldAction(sim_field::WalkFieldPayload{
+            .facing = input.move_facing,
+            .dash = input.dash,
+            .advance_full_step = true,
+        });
+        if (walk.executed) {
+            for (usize i = 1u; i < m_field.PartyMembers().size(); ++i) {
+                (void)m_field.StepFollowerFollow(i);
+            }
+            if (const auto* leader = m_field.Leader(); leader != nullptr) {
+                m_world.State().current_area_id = m_field.CurrentAreaId();
+                m_world.State().x_fixed = leader->x_fixed;
+                m_world.State().y_fixed = leader->y_fixed;
+                m_world.State().facing = leader->facing;
+            }
+        }
+    }
+    if (input.interact) {
+        (void)ExecuteFieldAction(sim_field::InteractFieldPayload{.search_cell = true});
+        if (const auto* leader = m_field.Leader(); leader != nullptr) {
+            if (const auto portal = m_field.TryResolvePortal(leader->CellX(), leader->CellY()); portal.has_value()) {
+                if (portal->is_world_map) {
+                    m_world.State().current_area_id = portal->target_area_id;
+                    (void)TransitionPhase({sim_world::PhaseTransitionOp::Replace, sim_world::GamePhase::WorldMap,
+                                           portal->target_area_id, 0u});
+                    return;
+                }
+            }
+        }
+    }
+    (void)m_field.Camera().Step();
+}
+
+void ModernGameSession::StepDialogue(const SessionInput& input) {
+    m_dialogue.Tick(1u);
+    const auto& st = m_dialogue.State();
+    if (st.mode == sim_world::DialogueStepMode::WaitingChoice && !st.choices.empty()) {
+        const i8 delta = ResolveMenuDelta(input);
+        if (delta != 0) {
+            const u32 cur = st.selected_choice >= 0 ? static_cast<u32>(st.selected_choice) : 0u;
+            const u32 next = WrapCursor(cur, delta, static_cast<u32>(st.choices.size()));
+            if (m_dialogue.SelectChoice(next)) {
+                EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCursor});
+            }
+        }
+    }
+    if (input.confirm) {
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeConfirm});
+        if (m_dialogue.State().mode == sim_world::DialogueStepMode::Finished && m_phases.Depth() > 1u) {
+            (void)TransitionPhase({sim_world::PhaseTransitionOp::Pop});
+        } else {
+            m_dialogue.Confirm();
+        }
+    } else if (input.cancel && m_phases.Depth() > 1u) {
+        m_dialogue.Reset();
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCancel});
+        (void)TransitionPhase({sim_world::PhaseTransitionOp::Pop});
+    }
+}
+
+void ModernGameSession::StepCamp(const SessionInput& input) {
+    ++m_camp_state.elapsed_ticks;
+    const i8 delta = ResolveMenuDelta(input);
+    if (delta != 0) {
+        m_camp_state.menu_cursor = WrapCursor(m_camp_state.menu_cursor, delta, kCampMenuOptionCount);
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCursor});
+    }
+    auto leave_camp = [this]() {
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCancel});
+        if (m_phases.Depth() > 1u) {
+            (void)TransitionPhase({sim_world::PhaseTransitionOp::Pop});
+        } else if (m_world.State().return_point.pending) {
+            (void)m_world.LeaveCamp(&m_phases);
+            NotifyCameraCut();
+        } else {
+            (void)TransitionPhase(
+                {sim_world::PhaseTransitionOp::Replace, sim_world::GamePhase::Field, m_field.CurrentAreaId(), 0u});
+        }
+    };
+    if (input.cancel) {
+        leave_camp();
+        return;
+    }
+    if (!input.confirm) return;
+
+    switch (m_camp_state.menu_cursor) {
+    case 0u: {
+        const auto rest = ExecutePartyAction(sim_party::CampRestPayload{.is_inn = false});
+        if (rest.executed) {
+            ++m_camp_state.rest_count;
+            EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCampRest});
+        }
+        break;
+    }
+    case 1u: {
+        const u8 next_form = static_cast<u8>((m_party.formation + 1u) % 6u);
+        (void)ExecutePartyAction(sim_party::SetFormationPayload{.formation = next_form});
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeConfirm});
+        break;
+    }
+    case 2u:
+    case 3u:
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeConfirm});
+        break;
+    case 4u:
+        leave_camp();
+        break;
+    default:
+        break;
+    }
+}
+
+void ModernGameSession::StepShop(const SessionInput& input) {
+    ++m_shop_state.elapsed_ticks;
+    m_shop_state.sell_mode = input.shop_sell_mode;
+
+    const data::ShopPrototype* shop = ResolveShopProto(m_catalog, m_active_shop_id);
+    const u32 stock_count = shop != nullptr ? static_cast<u32>(shop->stock.size()) : 0u;
+    const i8 delta = ResolveMenuDelta(input);
+    if (delta != 0 && stock_count > 0u) {
+        m_shop_state.selected_stock_index = WrapCursor(m_shop_state.selected_stock_index, delta, stock_count);
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCursor});
+    }
+    if (input.cancel) {
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCancel});
+        if (m_phases.Depth() > 1u) (void)TransitionPhase({sim_world::PhaseTransitionOp::Pop});
+        return;
+    }
+    if (input.confirm && shop != nullptr && stock_count > 0u) {
+        const u32 idx = std::min(m_shop_state.selected_stock_index, stock_count - 1u);
+        const auto& entry = shop->stock[idx];
+        const auto cat = static_cast<sim_party::ItemCategory>(entry.category);
+        const i64 qty = std::max<i64>(1, input.shop_quantity);
+        sim_party::ActionDelta tx{};
+        if (!m_shop_state.sell_mode) {
+            tx = ExecutePartyAction(sim_party::ShopBuyPayload{
+                .shop_id = shop->retail_index,
+                .category = cat,
+                .item_id = entry.item_index,
+                .count = qty,
+            });
+        } else {
+            tx = ExecutePartyAction(sim_party::ShopSellPayload{
+                .category = cat,
+                .item_id = entry.item_index,
+                .count = qty,
+            });
+        }
+        if (tx.executed) {
+            ++m_shop_state.transactions_completed;
+            m_shop_state.last_zenny_delta = tx.zenny_delta;
+            EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeShopCoin});
+        }
+    }
+}
+
+void ModernGameSession::StepBattle(const SessionInput& input) {
+    ++m_battle_state.elapsed_ticks;
+    const i8 delta = ResolveMenuDelta(input);
+    if (delta != 0) {
+        m_battle_state.command_cursor = WrapCursor(m_battle_state.command_cursor, delta, kBattleCommandCount);
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCursor});
+    }
+
+    const auto& bs = m_battle.State();
+    if (bs.phase == sim_battle::BattlePhase::Uninitialized) {
+        if (input.cancel && m_phases.Depth() > 1u) {
+            (void)TransitionPhase({sim_world::PhaseTransitionOp::Pop});
+        }
+        return;
+    }
+
+    if (bs.outcome != sim_battle::BattleOutcome::InProgress) {
+        ++m_battle_state.pending_finish_ticks;
+        if (input.confirm || input.cancel) {
+            if (bs.outcome == sim_battle::BattleOutcome::Defeat) {
+                m_phases.Reset(sim_world::GamePhase::Title, 0u);
+                NotifyCameraCut();
+            } else if (m_phases.Depth() > 1u) {
+                (void)TransitionPhase({sim_world::PhaseTransitionOp::Pop});
+            } else {
+                (void)TransitionPhase(
+                    {sim_world::PhaseTransitionOp::Replace, sim_world::GamePhase::Field, m_field.CurrentAreaId(), 0u});
+            }
+        }
+        return;
+    }
+
+    const bool trigger_round =
+        input.confirm || input.battle_defend || input.battle_escape || input.battle_ability_id != 0u;
+    if (!trigger_round) return;
+
+    u32 default_enemy_slot = 0u;
+    bool has_enemy = false;
+    for (const auto& c : bs.combatants) {
+        if (!c.IsPlayer() && c.IsAlive()) {
+            default_enemy_slot = c.slot;
+            has_enemy = true;
+            break;
+        }
+    }
+    const u32 target_slot =
+        (input.battle_target_slot >= 0 && bs.FindCombatant(static_cast<u32>(input.battle_target_slot)) != nullptr)
+            ? static_cast<u32>(input.battle_target_slot)
+            : default_enemy_slot;
+
+    std::vector<sim_battle::BattleAction> party_actions;
+    for (const auto& c : bs.combatants) {
+        if (!c.IsPlayer() || !c.CanAct()) continue;
+        sim_battle::BattleAction act{};
+        act.actor_slot = c.slot;
+        if (input.battle_escape || m_battle_state.command_cursor == 3u) {
+            act.command = sim_battle::BattleCommandType::Escape;
+            act.target = sim_battle::TargetSpec::SelfTarget(c.slot);
+        } else if (input.battle_defend || m_battle_state.command_cursor == 2u) {
+            act.command = sim_battle::BattleCommandType::Defend;
+            act.target = sim_battle::TargetSpec::SelfTarget(c.slot);
+        } else if (input.battle_ability_id != 0u || m_battle_state.command_cursor == 1u) {
+            const u32 ab_id = input.battle_ability_id != 0u
+                                  ? input.battle_ability_id
+                                  : (!c.known_abilities.empty() ? c.known_abilities.front() : 0u);
+            if (ab_id != 0u && has_enemy) {
+                act.command = sim_battle::BattleCommandType::Ability;
+                act.ability_id = ab_id;
+                act.target = sim_battle::TargetSpec::SingleSlot(target_slot);
+            } else {
+                act.command = sim_battle::BattleCommandType::Attack;
+                act.target = has_enemy ? sim_battle::TargetSpec::SingleSlot(target_slot)
+                                       : sim_battle::TargetSpec::SelfTarget(c.slot);
+            }
+        } else {
+            act.command = sim_battle::BattleCommandType::Attack;
+            act.target = has_enemy ? sim_battle::TargetSpec::SingleSlot(target_slot)
+                                   : sim_battle::TargetSpec::SelfTarget(c.slot);
+        }
+        party_actions.push_back(std::move(act));
+    }
+
+    if (!party_actions.empty()) {
+        (void)m_battle.RunFullRound(party_actions);
+        ++m_battle_state.rounds_stepped;
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeBattleAction});
+        if (m_battle.State().outcome == sim_battle::BattleOutcome::Victory) {
+            ++m_party.battle_count;
+            if (m_battle.State().reward_zenny > 0) {
+                (void)ExecutePartyAction(sim_party::AddZennyPayload{.amount = m_battle.State().reward_zenny});
+            }
+            EmitFieldAudioCue(
+                sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlayBgm, .cue_id = kBgmVictoryFanfare});
+        }
+    }
+}
+
+void ModernGameSession::StepWorldMap(const SessionInput& input) {
+    ++m_world_map_state.elapsed_ticks;
+    m_world_map_state.last_encounter_triggered = false;
+    m_world_map_state.last_boat_arrived = false;
+    AdvancePlayClock(m_party);
+
+    const bool holy_mantle = m_party.HasActivePartyAccessory(16u);
+    const bool bell_collar = m_party.HasActivePartyAccessory(17u);
+    const auto mode = m_world.State().travel_mode;
+
+    if (mode == sim_world::TravelMode::Boat || mode == sim_world::TravelMode::BlackShip) {
+        if (input.cancel) {
+            if (m_world.DisembarkBoat(&m_phases)) {
+                EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCancel});
+                NotifyCameraCut();
+            }
+            return;
+        }
+        if (input.move_active || input.confirm) {
+            const auto res = m_world.StepBoatVoyage(holy_mantle, bell_collar, m_rng, &m_phases);
+            if (res.moved) {
+                ++m_world_map_state.steps_taken;
+                EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeWorldStep});
+            }
+            m_world_map_state.last_encounter_triggered = res.encounter_triggered;
+            m_world_map_state.last_boat_arrived = res.boat_arrived;
+            if (res.boat_arrived || res.encounter_triggered) NotifyCameraCut();
+        }
+        return;
+    }
+
+    if (mode == sim_world::TravelMode::DesertCrossing) {
+        if (input.menu_delta != 0) m_world.TurnCompass(input.menu_delta);
+        if (input.move_active || input.confirm) {
+            const auto res = m_world.StepDesert(1u, m_rng, &m_phases);
+            ++m_world_map_state.steps_taken;
+            m_world_map_state.last_encounter_triggered = res.encounter_triggered;
+            EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeWorldStep});
+        }
+        return;
+    }
+
+    if (input.menu_delta != 0) {
+        m_world.TurnCompass(input.menu_delta);
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCursor});
+    }
+    if (input.open_menu) {
+        const auto camp_res = m_world.EnterCamp(m_party.TestEventFlag(sim_party::kCampRestEventFlag), m_rng, &m_phases);
+        if (camp_res.allowed) {
+            EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeConfirm});
+            NotifyCameraCut();
+        }
+        return;
+    }
+    if (input.move_active || input.confirm) {
+        i32 dx = 0;
+        i32 dy = 0;
+        if (input.move_active) {
+            const auto step = sim_field::kFacingCellSteps[input.move_facing & 7u];
+            dx = step.x;
+            dy = step.y;
+        }
+        ++m_world_map_state.field_counter;
+        const auto res = m_world.StepWorld(dx, dy, m_world_map_state.field_counter, input.confirm, holy_mantle,
+                                           bell_collar, m_rng, &m_phases);
+        if (res.moved) {
+            ++m_world_map_state.steps_taken;
+            EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeWorldStep});
+        }
+        m_world_map_state.last_encounter_triggered = res.encounter_triggered;
+        if (res.standing_landmark.has_value() && input.confirm) {
+            if (res.standing_landmark->is_fishing_spot) {
+                (void)TransitionPhase({sim_world::PhaseTransitionOp::Push, sim_world::GamePhase::Fishing,
+                                       res.standing_landmark->target_area_id, 0u});
+            } else if (res.standing_landmark->target_area_id != 0u) {
+                (void)m_world.EnterArea(res.standing_landmark->target_area_id, 4, 4, 0u, &m_catalog, &m_phases);
+                NotifyCameraCut();
+            }
+        }
+    }
+}
+
+void ModernGameSession::StepFishing(const SessionInput& input) {
+    const auto fphase = m_fishing.State().phase;
+    if (input.cancel &&
+        (fphase == sim_minigames::FishingPhase::Idle || fphase == sim_minigames::FishingPhase::Landed ||
+         fphase == sim_minigames::FishingPhase::LineBroke || fphase == sim_minigames::FishingPhase::Escaped)) {
+        ++m_party.fishing_sessions;
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCancel});
+        if (m_phases.Depth() > 1u) {
+            (void)TransitionPhase({sim_world::PhaseTransitionOp::Pop});
+        } else {
+            (void)TransitionPhase(
+                {sim_world::PhaseTransitionOp::Replace, sim_world::GamePhase::Field, m_field.CurrentAreaId(), 0u});
+        }
+        return;
+    }
+
+    if (fphase == sim_minigames::FishingPhase::Idle && (input.confirm || input.fishing.lock_cast)) {
+        auto start_res =
+            m_fishing.Execute(sim_minigames::FishingAction{.kind = sim_minigames::FishingActionKind::StartCast}, m_rng);
+        for (const auto& cue : start_res.audio_cues) m_pending_fishing_audio.push_back(cue);
+    } else if (fphase == sim_minigames::FishingPhase::CastSweep && (input.confirm || input.fishing.lock_cast)) {
+        auto lock_res = m_fishing.Execute(
+            sim_minigames::FishingAction{.kind = sim_minigames::FishingActionKind::LockCastPower}, m_rng);
+        for (const auto& cue : lock_res.audio_cues) m_pending_fishing_audio.push_back(cue);
+    }
+
+    sim_minigames::FishingAction fact{};
+    fact.kind = sim_minigames::FishingActionKind::TickFrame;
+    fact.input = input.fishing;
+    auto fres = m_fishing.Execute(fact, m_rng);
+    for (const auto& cue : fres.audio_cues) {
+        m_pending_fishing_audio.push_back(cue);
+    }
+}
+
+void ModernGameSession::StepFairyVillage(const SessionInput& input) {
+    ++m_fairy_village_state.elapsed_ticks;
+    if (!m_fairy_village.State().initialized) {
+        m_fairy_village.InitVillage(m_party.battle_count, m_rng);
+    }
+    m_fairy_village_state.selected_room_index = input.fairy_room_index;
+
+    const u32 fairy_count = static_cast<u32>(m_fairy_village.State().fairies.size());
+    const i8 delta = ResolveMenuDelta(input);
+    if (delta != 0 && fairy_count > 0u) {
+        m_fairy_village_state.selected_fairy_slot =
+            WrapCursor(m_fairy_village_state.selected_fairy_slot, delta, fairy_count);
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCursor});
+    }
+    if (input.cancel) {
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCancel});
+        if (m_phases.Depth() > 1u) {
+            (void)TransitionPhase({sim_world::PhaseTransitionOp::Pop});
+        } else {
+            (void)TransitionPhase(
+                {sim_world::PhaseTransitionOp::Replace, sim_world::GamePhase::Field, m_field.CurrentAreaId(), 0u});
+        }
+        return;
+    }
+    if (input.confirm) {
+        if (input.fairy_job_type != 0u) {
+            sim_minigames::VillageAction act{};
+            act.kind = sim_minigames::VillageActionKind::AssignJob;
+            act.fairy_slot = m_fairy_village_state.selected_fairy_slot;
+            act.job_type = input.fairy_job_type;
+            (void)m_fairy_village.Execute(act, m_rng);
+        } else {
+            ++m_fairy_village_state.village_ticks_run;
+            m_fairy_village.TickVillage(m_party.battle_count + m_fairy_village_state.village_ticks_run, m_rng);
+        }
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeVillageChime});
+    }
+}
+
+void ModernGameSession::StepCutscene(const SessionInput& input) {
+    ++m_cutscene_state.elapsed_ticks;
+    (void)m_field.Camera().Step();
+    if (m_field.Sequencer().CutsceneActive()) {
+        sim_field::FieldEventBatch ev{};
+        if (m_field.Sequencer().StepCutscene(m_field.Flags(), ev, &m_phases)) {
+            ++m_cutscene_state.steps_executed;
+        }
+        for (const auto& cue : ev.audio_cues) m_pending_field_audio.push_back(cue);
+        for (const auto& ccue : ev.camera_cues) {
+            (void)ExecuteFieldAction(sim_field::CameraFieldPayload{.cue = ccue});
+        }
+        if (!m_field.Sequencer().CutsceneActive()) {
+            m_cutscene_state.completed = true;
+        }
+    } else {
+        m_cutscene_state.completed = true;
+        if ((input.confirm || input.skip_or_fast_forward) && m_phases.Depth() > 1u) {
+            (void)TransitionPhase({sim_world::PhaseTransitionOp::Pop});
+        }
+    }
+}
+
+void ModernGameSession::StepEnding(const SessionInput& input) {
+    const u32 step = input.skip_or_fast_forward ? 10u : 1u;
+    const u32 total = std::max(m_ending_state.total_credits_ticks, 1u);
+    if (m_ending_state.credits_tick == 0u) {
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlayBgm, .cue_id = kBgmEndingTheme});
+    }
+    m_ending_state.credits_tick = std::min(total, m_ending_state.credits_tick + step);
+    m_ending_state.scroll_progress = static_cast<f32>(m_ending_state.credits_tick) / static_cast<f32>(total);
+    m_ending_state.credits_complete = (m_ending_state.credits_tick >= total);
+
+    if (m_ending_state.credits_complete && (input.confirm || input.cancel)) {
+        m_ending_state = EndingPhaseState{};
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeConfirm});
+        (void)TransitionPhase({sim_world::PhaseTransitionOp::Replace, sim_world::GamePhase::Title, 0u, 0u});
+    }
+}
+
 void ModernGameSession::Step(const SessionInput& input) {
     const auto active_phase = m_phases.Current();
     if (m_tick_count == 0u && m_curr_actors.actors.empty()) {
-        m_curr_actors = SceneProjector::CaptureActors(m_field, &m_battle.State(), &m_fishing.State(), active_phase,
-                                                      m_tick_count, m_cut_epoch);
+        RefreshActorSnapshot();
     }
     m_prev_actors = m_curr_actors;
     m_pending_field_audio.clear();
     m_pending_fishing_audio.clear();
 
     switch (active_phase) {
+    case sim_world::GamePhase::Title:
+        StepTitle(input);
+        break;
     case sim_world::GamePhase::Field:
-        if (input.move_active) {
-            (void)ExecuteFieldAction(sim_field::WalkFieldPayload{
-                .facing = input.move_facing,
-                .dash = input.dash,
-                .advance_full_step = true,
-            });
-        }
-        (void)m_field.Camera().Step();
+        StepField(input);
         break;
     case sim_world::GamePhase::Dialogue:
-        m_dialogue.Tick(1u);
-        if (input.confirm) m_dialogue.Confirm();
+        StepDialogue(input);
         break;
-    case sim_world::GamePhase::Fishing: {
-        sim_minigames::FishingAction fact{};
-        fact.kind = sim_minigames::FishingActionKind::TickFrame;
-        fact.input = input.fishing;
-        auto fres = m_fishing.Execute(fact, m_rng);
-        for (const auto& cue : fres.audio_cues) {
-            m_pending_fishing_audio.push_back(cue);
-        }
+    case sim_world::GamePhase::Camp:
+        StepCamp(input);
         break;
-    }
+    case sim_world::GamePhase::Shop:
+        StepShop(input);
+        break;
+    case sim_world::GamePhase::Battle:
+        StepBattle(input);
+        break;
+    case sim_world::GamePhase::WorldMap:
+        StepWorldMap(input);
+        break;
+    case sim_world::GamePhase::Fishing:
+        StepFishing(input);
+        break;
+    case sim_world::GamePhase::FairyVillage:
+        StepFairyVillage(input);
+        break;
     case sim_world::GamePhase::Cutscene:
-        if (m_field.Sequencer().CutsceneActive()) {
-            sim_field::FieldEventBatch ev{};
-            (void)m_field.Sequencer().StepCutscene(m_field.Flags(), ev, &m_phases);
-            for (const auto& cue : ev.audio_cues) {
-                m_pending_field_audio.push_back(cue);
-            }
-        }
+        StepCutscene(input);
         break;
-    default:
+    case sim_world::GamePhase::Ending:
+        StepEnding(input);
         break;
     }
 
     ++m_tick_count;
     m_runtime.Events().Flush();
-
-    m_curr_actors = SceneProjector::CaptureActors(m_field, &m_battle.State(), &m_fishing.State(), m_phases.Current(),
-                                                  m_tick_count, m_cut_epoch);
+    RefreshActorSnapshot();
 
     if (m_attestation_hook) {
         SessionTickAttestation att{};
@@ -217,6 +854,9 @@ ModernRenderFrame ModernGameSession::Render(f64 alpha, u32 viewport_width, u32 v
     sin.viewport_height = viewport_height;
     sin.time_of_day = m_time_of_day;
     sin.interior = m_interior;
+    sin.party = &m_party;
+    sin.world_nav = &m_world.State();
+    sin.fairy_village = &m_fairy_village.State();
 
     frame.scene = m_scene_projector.Project(sin, m_policy);
     frame.shadows = m_shadow_projector.Project(frame.scene, active_phase, m_policy);
@@ -238,9 +878,76 @@ ModernRenderFrame ModernGameSession::Render(f64 alpha, u32 viewport_width, u32 v
     uin.fairy_village = &m_fairy_village.State();
     uin.active_shop_id = m_active_shop_id;
     uin.camp_rest_blocked = m_party.TestEventFlag(sim_party::kCampRestEventFlag);
+    FillPhaseUiTelemetry(uin,
+                         PhaseUiStateRefs{m_title_state, m_camp_state, m_shop_state, m_battle_state, m_world_map_state,
+                                          m_fairy_village_state, m_cutscene_state, m_ending_state, m_field});
 
     frame.ui = m_audio_ui_projector.ProjectUi(uin, m_policy);
     return frame;
+}
+
+sim::RenderFrameOutput ModernGameSession::BuildRenderFrameOutput(f64 alpha, u32 viewport_width,
+                                                                 u32 viewport_height) const {
+    const ModernRenderFrame frame = Render(alpha, viewport_width, viewport_height);
+    sim::RenderFrameOutput out{};
+    m_scene_projector.PopulateRenderFrameOutput(frame.scene, out);
+
+    out.shadow_casters.insert(out.shadow_casters.end(), frame.shadows.capsule_casters.begin(),
+                              frame.shadows.capsule_casters.end());
+    out.audio_mix_quality = frame.audio.mix_quality;
+    out.audio_sfx_ducking = frame.audio.sfx_ducking_enabled ? 1u : 0u;
+    for (const auto& mc : frame.audio.music_commands) {
+        sim::AudioCommand cmd{};
+        cmd.kind = (mc.kind == MusicCommandKind::Play) ? sim::AudioCommand::Kind::PlayMusic
+                                                       : sim::AudioCommand::Kind::StopMusic;
+        cmd.id = mc.track_id;
+        cmd.gain = mc.gain;
+        cmd.param = mc.fade_ms;
+        cmd.loop = mc.loop;
+        out.audio_commands.push_back(cmd);
+    }
+    for (const auto& sc : frame.audio.sounds) {
+        sim::AudioCommand cmd{};
+        cmd.kind = sim::AudioCommand::Kind::PlaySound;
+        cmd.id = sc.sound_id;
+        cmd.gain = sc.gain;
+        cmd.pitch = sc.pitch;
+        cmd.spatial = sc.spatial;
+        out.audio_commands.push_back(cmd);
+    }
+
+    if (frame.ui.rmlui_overlay_enabled && !frame.ui.active_screen_id.empty()) {
+        out.ui_commands.show_screens.push_back(frame.ui.active_screen_id);
+    }
+    for (const auto& b : frame.ui.bindings) {
+        sim::UIBindingUpdate upd{};
+        upd.key = b.key;
+        if (b.kind == sdk::kUIBool) {
+            upd.kind = sim::UIBindingUpdate::Kind::Bool;
+            upd.flag = b.flag_val;
+        } else if (b.kind == sdk::kUIInt) {
+            upd.kind = sim::UIBindingUpdate::Kind::Int;
+            upd.integer = b.int_val;
+        } else if (b.kind == sdk::kUIFloat) {
+            upd.kind = sim::UIBindingUpdate::Kind::Float;
+            upd.number = b.float_val;
+        } else {
+            upd.kind = sim::UIBindingUpdate::Kind::Text;
+            upd.text = b.text_val;
+        }
+        out.ui_commands.bindings.push_back(std::move(upd));
+    }
+
+    out.active_mode = frame.ui.phase_name;
+    out.position = Vec3{frame.scene.camera.target.x, frame.scene.camera.target.y, frame.scene.camera.target.z};
+    out.counters.emplace_back("ticks", static_cast<usize>(m_tick_count));
+    out.counters.emplace_back("area_id", static_cast<usize>(frame.scene.area_id));
+    out.counters.emplace_back("meshes", out.world_meshes.size());
+    out.counters.emplace_back("sprites", out.world_sprites.size());
+    out.counters.emplace_back("palettes", out.palettes.size());
+    out.counters.emplace_back("textures", out.textures.size());
+    out.reload_safe = true;
+    return out;
 }
 
 bool ModernGameSession::SubmitFrame(const sdk::HostServiceTable& services,
@@ -283,58 +990,25 @@ void ModernGameSession::ExportSaveImage(sim_party::SaveBlockImage& out) const {
 
 SessionTickDigest ModernGameSession::ComputeStateDigest() const {
     ::core::SHA256Hasher h{};
-    HashU64(h, m_tick_count);
+    HashScalars(h, m_tick_count, m_rng.state, m_active_shop_id, m_interior, std::bit_cast<u32>(m_time_of_day));
     HashStr(h, m_catalog.DigestHex());
 
-    // Phase stack.
     HashU64(h, static_cast<u64>(m_phases.Depth()));
     for (const auto& entry : m_phases.Entries()) {
-        HashU64(h, static_cast<u64>(entry.phase));
-        HashU64(h, entry.context_id);
-        HashU64(h, entry.flags);
+        HashScalars(h, static_cast<u64>(entry.phase), entry.context_id, entry.flags);
     }
 
-    // Party state.
-    HashI64(h, m_party.zenny);
-    HashU64(h, m_party.unlocked_genes_mask);
-    HashU64(h, static_cast<u64>(m_party.roster.size()));
-    for (const auto& c : m_party.roster) {
-        HashU64(h, c.character_id);
-        HashI64(h, c.level);
-        HashI64(h, c.exp);
-        HashI64(h, c.hp);
-        HashI64(h, c.ap);
-        HashU64(h, c.status);
-        HashU64(h, c.master_id);
-    }
+    HashScalars(h, m_title_state.menu_cursor, m_title_state.elapsed_ticks, m_title_state.new_game_started,
+                m_camp_state.menu_cursor, m_camp_state.rest_count, m_camp_state.elapsed_ticks,
+                m_shop_state.selected_stock_index, m_shop_state.sell_mode, m_shop_state.transactions_completed,
+                m_shop_state.last_zenny_delta, m_battle_state.command_cursor, m_battle_state.rounds_stepped,
+                m_battle_state.elapsed_ticks, m_world_map_state.steps_taken, m_world_map_state.elapsed_ticks,
+                m_world_map_state.field_counter, m_fairy_village_state.selected_fairy_slot,
+                m_fairy_village_state.village_ticks_run, m_cutscene_state.elapsed_ticks,
+                m_cutscene_state.steps_executed, m_ending_state.credits_tick, m_ending_state.credits_complete);
 
-    // World & Field state.
-    const auto& ws = m_world.State();
-    HashU64(h, ws.current_area_id);
-    HashI64(h, ws.x_fixed);
-    HashI64(h, ws.y_fixed);
-    HashI64(h, ws.compass_heading);
-    HashU64(h, static_cast<u64>(ws.travel_mode));
-    HashU64(h, m_field.CurrentAreaId());
-    HashU64(h, m_field.Sequencer().State().scenario_id);
-    if (const auto* leader = m_field.Leader(); leader != nullptr) {
-        HashI64(h, leader->x_fixed);
-        HashI64(h, leader->y_fixed);
-        HashI64(h, leader->z_fixed);
-        HashU64(h, leader->facing);
-    }
-
-    // Battle, Fishing, Fairy Village, Dialogue state.
-    const auto& bs = m_battle.State();
-    HashU64(h, static_cast<u64>(bs.phase));
-    HashU64(h, static_cast<u64>(bs.outcome));
-    HashU64(h, bs.round);
-    HashU64(h, static_cast<u64>(m_fishing.State().phase));
-    HashU64(h, m_fishing.State().total_catches);
-    HashU64(h, m_fairy_village.State().culture);
-    HashI64(h, m_fairy_village.State().food_stock);
-    HashU64(h, static_cast<u64>(m_dialogue.State().mode));
-    HashStr(h, m_dialogue.State().resolved_text);
+    HashPartyAndWorld(h, m_party, m_world.State(), m_field);
+    HashBattleAndSubsystems(h, m_battle.State(), m_fishing.State(), m_fairy_village.State(), m_dialogue);
 
     SessionTickDigest out{};
     out.tick = m_tick_count;

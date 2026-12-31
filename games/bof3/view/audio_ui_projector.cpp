@@ -26,6 +26,12 @@ inline constexpr std::array<StrView, 11u> kPhaseScreenIds{{
     "ending",
 }};
 
+inline constexpr std::array<StrView, 3u> kTitleMenuOptions{{
+    "New Game",
+    "Continue",
+    "Options",
+}};
+
 [[nodiscard]] Str ResolveScreenId(sim_world::GamePhase phase) {
     const auto idx = static_cast<usize>(phase);
     return Str{idx < kPhaseScreenIds.size() ? kPhaseScreenIds[idx] : StrView{"field_hud"}};
@@ -34,6 +40,23 @@ inline constexpr std::array<StrView, 11u> kPhaseScreenIds{{
 [[nodiscard]] u32 CountUnlockedGenes(const sim_party::PartySimulationState& party) noexcept {
     return static_cast<u32>(std::popcount(party.unlocked_genes_mask)) +
            static_cast<u32>(party.extra_unlocked_genes.size());
+}
+
+void PushBannerText(UiViewSnapshot& ui, u32 viewport_w, u32 viewport_h, Str text, f32 y_frac, u32 layer) {
+    if (text.empty()) return;
+    const f32 vw = static_cast<f32>(std::max(viewport_w, 320u));
+    const f32 vh = static_cast<f32>(std::max(viewport_h, 240u));
+    const f32 safe_x = vw * (kSmpteTitleSafeMarginPct * 0.01f);
+    ui.text_commands.push_back(UiTextCommand{
+        .utf8 = std::move(text),
+        .x = safe_x,
+        .y = vh * y_frac,
+        .box_width = vw - safe_x * 2.0f,
+        .box_height = vh * 0.14f,
+        .font_scale = 1.0f,
+        .color = {0.96f, 0.96f, 0.98f, 1.0f},
+        .layer = layer,
+    });
 }
 
 [[nodiscard]] Str ResolveShopItemName(u32 category, u32 item_id, const data::PrototypeCatalog* catalog) {
@@ -67,6 +90,33 @@ inline constexpr std::array<StrView, 11u> kPhaseScreenIds{{
     return std::format("item_{}_{}", category, item_id);
 }
 
+[[nodiscard]] const data::ShopPrototype* LookupActiveShop(const data::PrototypeCatalog* catalog, u32 shop_id) noexcept {
+    if (catalog == nullptr) return nullptr;
+    const data::ShopPrototype* fallback = nullptr;
+    for (const auto& s : catalog->Shops().All()) {
+        if (!s.active) continue;
+        if (s.retail_index == shop_id) return &s;
+        if (fallback == nullptr && shop_id == 0u) fallback = &s;
+    }
+    return fallback;
+}
+
+void ProjectTitleUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
+    ui.title.active = (ui.active_phase == sim_world::GamePhase::Title);
+    ui.title.menu_cursor = input.title_cursor % static_cast<u32>(kTitleMenuOptions.size());
+    ui.title.elapsed_ticks = input.title_elapsed_ticks;
+    ui.title.new_game_started = input.title_new_game_started;
+    ui.title.menu_options.reserve(kTitleMenuOptions.size());
+    for (StrView opt : kTitleMenuOptions) ui.title.menu_options.emplace_back(opt);
+
+    if (!ui.title.active) return;
+    const Str selected{kTitleMenuOptions[ui.title.menu_cursor]};
+    ui.bindings.push_back({.key = "title.cursor", .kind = sdk::kUIInt, .int_val = ui.title.menu_cursor});
+    ui.bindings.push_back({.key = "title.elapsed_ticks", .kind = sdk::kUIInt, .int_val = ui.title.elapsed_ticks});
+    ui.bindings.push_back({.key = "title.selected_option", .kind = sdk::kUIText, .text_val = selected});
+    PushBannerText(ui, input.viewport_width, input.viewport_height, std::format("Title: {}", selected), 0.65f, 110u);
+}
+
 void ProjectPartySummary(const sim_party::PartySimulationState& party, UiViewSnapshot& ui) {
     ui.zenny = party.zenny;
     ui.active_party_count = party.field_order.size();
@@ -97,10 +147,14 @@ void ProjectPartySummary(const sim_party::PartySimulationState& party, UiViewSna
         {.key = "party.genes_unlocked", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.unlocked_genes_count)});
 }
 
-void ProjectBattleUi(const sim_battle::BattleState& battle, UiViewSnapshot& ui) {
-    ui.battle.active = (battle.phase != sim_battle::BattlePhase::Uninitialized);
+void ProjectBattleUi(const sim_battle::BattleState& battle, const UiProjectionInput& input, UiViewSnapshot& ui) {
+    ui.battle.active =
+        (battle.phase != sim_battle::BattlePhase::Uninitialized) || (ui.active_phase == sim_world::GamePhase::Battle);
     ui.battle.encounter_id = battle.encounter_id;
     ui.battle.round = battle.round;
+    ui.battle.command_cursor = input.battle_command_cursor;
+    ui.battle.rounds_stepped = input.battle_rounds_stepped;
+    ui.battle.elapsed_ticks = input.battle_elapsed_ticks;
     ui.battle.phase = battle.phase;
     ui.battle.outcome = battle.outcome;
     ui.battle.ex_turn_mode = battle.ex_turn_mode;
@@ -133,39 +187,52 @@ void ProjectBattleUi(const sim_battle::BattleState& battle, UiViewSnapshot& ui) 
     ui.bindings.push_back({.key = "battle.round", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.battle.round)});
     ui.bindings.push_back(
         {.key = "battle.encounter_id", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.battle.encounter_id)});
+    ui.bindings.push_back(
+        {.key = "battle.command_cursor", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.battle.command_cursor)});
+    if (ui.active_phase == sim_world::GamePhase::Battle) {
+        PushBannerText(ui, input.viewport_width, input.viewport_height,
+                       std::format("Battle Round {} (Encounter {})", ui.battle.round, ui.battle.encounter_id), 0.06f,
+                       115u);
+    }
 }
 
 void ProjectShopUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
     ui.shop.active = (ui.active_phase == sim_world::GamePhase::Shop);
     ui.shop.shop_id = input.active_shop_id;
+    ui.shop.selected_index = input.shop_selected_index;
+    ui.shop.sell_mode = input.shop_sell_mode;
+    ui.shop.transactions_completed = input.shop_transactions;
+    ui.shop.last_zenny_delta = input.shop_last_zenny_delta;
+    ui.shop.elapsed_ticks = input.shop_elapsed_ticks;
     if (input.party != nullptr) {
         ui.shop.discount_percent = input.party->ComputeActiveShopDiscountPercent(input.active_shop_id);
     }
-    if (input.catalog == nullptr) return;
-
-    const data::ShopPrototype* found = nullptr;
-    for (const auto& s : input.catalog->Shops().All()) {
-        if (s.active && s.retail_index == input.active_shop_id) {
-            found = &s;
-            break;
+    if (const auto* found = LookupActiveShop(input.catalog, input.active_shop_id); found != nullptr) {
+        ui.shop.shop_id = found->retail_index;
+        for (const auto& entry : found->stock) {
+            const auto cat = static_cast<sim_party::ItemCategory>(entry.category);
+            const i64 base_price = sim_party::LookupItemBasePrice(cat, entry.item_index, input.catalog);
+            const i64 discounted = base_price - (base_price * static_cast<i64>(ui.shop.discount_percent)) / 100;
+            const i64 owned = input.party != nullptr
+                                  ? sim_party::CountInventoryItem(input.party->inventory, cat, entry.item_index)
+                                  : 0;
+            ui.shop.stock.push_back(ShopStockItemView{
+                .category = entry.category,
+                .item_id = entry.item_index,
+                .name = ResolveShopItemName(entry.category, entry.item_index, input.catalog),
+                .buy_price = discounted,
+                .owned_count = owned,
+            });
         }
     }
-    if (found == nullptr) return;
-
-    for (const auto& entry : found->stock) {
-        const auto cat = static_cast<sim_party::ItemCategory>(entry.category);
-        const i64 base_price = sim_party::LookupItemBasePrice(cat, entry.item_index, input.catalog);
-        const i64 discounted = base_price - (base_price * static_cast<i64>(ui.shop.discount_percent)) / 100;
-        const i64 owned =
-            input.party != nullptr ? sim_party::CountInventoryItem(input.party->inventory, cat, entry.item_index) : 0;
-        ui.shop.stock.push_back(ShopStockItemView{
-            .category = entry.category,
-            .item_id = entry.item_index,
-            .name = ResolveShopItemName(entry.category, entry.item_index, input.catalog),
-            .buy_price = discounted,
-            .owned_count = owned,
-        });
-    }
+    if (!ui.shop.active) return;
+    ui.bindings.push_back({.key = "shop.id", .kind = sdk::kUIInt, .int_val = ui.shop.shop_id});
+    ui.bindings.push_back({.key = "shop.cursor", .kind = sdk::kUIInt, .int_val = ui.shop.selected_index});
+    ui.bindings.push_back({.key = "shop.sell_mode", .kind = sdk::kUIBool, .flag_val = ui.shop.sell_mode});
+    ui.bindings.push_back(
+        {.key = "shop.stock_count", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.shop.stock.size())});
+    PushBannerText(ui, input.viewport_width, input.viewport_height,
+                   std::format("Shop {} ({})", ui.shop.shop_id, ui.shop.sell_mode ? "Sell" : "Buy"), 0.08f, 115u);
 }
 
 void ProjectDialogueUi(const sim_world::DialogueStepper& dlg, u32 viewport_w, u32 viewport_h, UiViewSnapshot& ui) {
@@ -203,56 +270,136 @@ void ProjectDialogueUi(const sim_world::DialogueStepper& dlg, u32 viewport_w, u3
     }
 }
 
-void ProjectWorldAndCampUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
+void ProjectCampUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
     ui.camp.active = (ui.active_phase == sim_world::GamePhase::Camp);
     ui.camp.rest_allowed = !input.camp_rest_blocked;
+    ui.camp.menu_cursor = input.camp_cursor;
+    ui.camp.rest_count = input.camp_rest_count;
+    ui.camp.elapsed_ticks = input.camp_elapsed_ticks;
     ui.camp.unlocked_genes_count = ui.unlocked_genes_count;
     if (input.party != nullptr) {
         ui.camp.area_id = input.party->area_id;
         usize masters = 0u;
-        for (u8 b : input.party->masters_met) {
-            masters += static_cast<usize>(std::popcount(b));
-        }
+        for (u8 b : input.party->masters_met) masters += static_cast<usize>(std::popcount(b));
         ui.camp.known_masters_count = masters;
     }
-
-    if (input.world_nav != nullptr) {
-        ui.world_map.active = (ui.active_phase == sim_world::GamePhase::WorldMap);
-        ui.world_map.area_id = input.world_nav->current_area_id;
-        ui.world_map.region_index = sim_world::FindWorldMapRegion(input.world_nav->current_area_id);
-        ui.world_map.cell_x = input.world_nav->CellX();
-        ui.world_map.cell_y = input.world_nav->CellY();
-        ui.world_map.compass_heading = input.world_nav->compass_heading;
-        ui.world_map.travel_mode = input.world_nav->travel_mode;
-        ui.world_map.voyage_steps_remaining = input.world_nav->voyage_steps_remaining;
-        ui.world_map.encounter_steps = input.world_nav->encounter_steps;
-        ui.world_map.encounter_threshold = input.world_nav->encounter_threshold;
-    }
+    if (!ui.camp.active) return;
+    ui.bindings.push_back({.key = "camp.cursor", .kind = sdk::kUIInt, .int_val = ui.camp.menu_cursor});
+    ui.bindings.push_back({.key = "camp.rest_allowed", .kind = sdk::kUIBool, .flag_val = ui.camp.rest_allowed});
+    ui.bindings.push_back({.key = "camp.rest_count", .kind = sdk::kUIInt, .int_val = ui.camp.rest_count});
+    PushBannerText(
+        ui, input.viewport_width, input.viewport_height,
+        std::format("Camp (Genes: {}, Masters: {})", ui.camp.unlocked_genes_count, ui.camp.known_masters_count), 0.08f,
+        115u);
 }
 
-void ProjectMinigameUi(const UiProjectionInput& input, bool unlocked_modern, UiViewSnapshot& ui) {
-    if (input.fishing != nullptr) {
-        ui.fishing.active = (ui.active_phase == sim_world::GamePhase::Fishing);
-        ui.fishing.phase = input.fishing->phase;
-        ui.fishing.rod_index = input.fishing->rod_index;
-        ui.fishing.lure_index = input.fishing->lure_index;
-        ui.fishing.total_catches = input.fishing->total_catches;
-        ui.fishing.total_score = sim_minigames::ComputeTotalFishingScore(input.fishing->best_catches, unlocked_modern);
-        ui.fishing.angler_rank = sim_minigames::ComputeFishingRank(ui.fishing.total_score);
-        ui.fishing.hooked_fish_index = input.fishing->hooked_fish_index;
-    }
+void ProjectWorldMapUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
+    if (input.world_nav == nullptr) return;
+    ui.world_map.active = (ui.active_phase == sim_world::GamePhase::WorldMap);
+    ui.world_map.area_id = input.world_nav->current_area_id;
+    ui.world_map.region_index = sim_world::FindWorldMapRegion(input.world_nav->current_area_id);
+    ui.world_map.cell_x = input.world_nav->CellX();
+    ui.world_map.cell_y = input.world_nav->CellY();
+    ui.world_map.compass_heading = input.world_nav->compass_heading;
+    ui.world_map.travel_mode = input.world_nav->travel_mode;
+    ui.world_map.voyage_steps_remaining = input.world_nav->voyage_steps_remaining;
+    ui.world_map.encounter_steps = input.world_nav->encounter_steps;
+    ui.world_map.encounter_threshold = input.world_nav->encounter_threshold;
+    ui.world_map.steps_taken = input.world_map_steps_taken;
+    ui.world_map.elapsed_ticks = input.world_map_elapsed_ticks;
+    ui.world_map.last_encounter_triggered = input.world_map_last_encounter;
+    if (!ui.world_map.active) return;
+    ui.bindings.push_back({.key = "world_map.area_id", .kind = sdk::kUIInt, .int_val = ui.world_map.area_id});
+    ui.bindings.push_back({.key = "world_map.compass", .kind = sdk::kUIInt, .int_val = ui.world_map.compass_heading});
+    ui.bindings.push_back({.key = "world_map.steps", .kind = sdk::kUIInt, .int_val = ui.world_map.steps_taken});
+    PushBannerText(ui, input.viewport_width, input.viewport_height,
+                   std::format("World Map Region {} ({}, {})", ui.world_map.region_index, ui.world_map.cell_x,
+                               ui.world_map.cell_y),
+                   0.06f, 110u);
+}
 
-    if (input.fairy_village != nullptr) {
-        ui.fairy_village.active = (ui.active_phase == sim_world::GamePhase::FairyVillage);
-        ui.fairy_village.active_fairies =
-            static_cast<u32>(std::count_if(input.fairy_village->fairies.begin(), input.fairy_village->fairies.end(),
-                                           [](const sim_minigames::FairyJobRecord& f) noexcept { return f.active; }));
-        ui.fairy_village.food_stock = input.fairy_village->food_stock;
-        ui.fairy_village.culture = input.fairy_village->culture;
-        ui.fairy_village.job_progress = input.fairy_village->job_progress;
-        ui.fairy_village.area_stage = input.fairy_village->area_stage;
-        ui.fairy_village.room_count = input.fairy_village->rooms.size();
+void ProjectFishingUi(const UiProjectionInput& input, bool unlocked_modern, UiViewSnapshot& ui) {
+    if (input.fishing == nullptr) return;
+    ui.fishing.active = (ui.active_phase == sim_world::GamePhase::Fishing);
+    ui.fishing.phase = input.fishing->phase;
+    ui.fishing.rod_index = input.fishing->rod_index;
+    ui.fishing.lure_index = input.fishing->lure_index;
+    ui.fishing.total_catches = input.fishing->total_catches;
+    ui.fishing.total_score = sim_minigames::ComputeTotalFishingScore(input.fishing->best_catches, unlocked_modern);
+    ui.fishing.angler_rank = sim_minigames::ComputeFishingRank(ui.fishing.total_score);
+    ui.fishing.hooked_fish_index = input.fishing->hooked_fish_index;
+    if (!ui.fishing.active) return;
+    ui.bindings.push_back({.key = "fishing.phase", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.fishing.phase)});
+    ui.bindings.push_back({.key = "fishing.total_catches", .kind = sdk::kUIInt, .int_val = ui.fishing.total_catches});
+    ui.bindings.push_back(
+        {.key = "fishing.score", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.fishing.total_score)});
+    PushBannerText(ui, input.viewport_width, input.viewport_height,
+                   std::format("Fishing Rank {} (Score: {})", ui.fishing.angler_rank, ui.fishing.total_score), 0.06f,
+                   110u);
+}
+
+void ProjectFairyVillageUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
+    if (input.fairy_village == nullptr) return;
+    ui.fairy_village.active = (ui.active_phase == sim_world::GamePhase::FairyVillage);
+    ui.fairy_village.active_fairies =
+        static_cast<u32>(std::count_if(input.fairy_village->fairies.begin(), input.fairy_village->fairies.end(),
+                                       [](const sim_minigames::FairyJobRecord& f) noexcept { return f.active; }));
+    ui.fairy_village.food_stock = input.fairy_village->food_stock;
+    ui.fairy_village.culture = input.fairy_village->culture;
+    ui.fairy_village.job_progress = input.fairy_village->job_progress;
+    ui.fairy_village.area_stage = input.fairy_village->area_stage;
+    ui.fairy_village.room_count = input.fairy_village->rooms.size();
+    ui.fairy_village.selected_fairy_slot = input.fairy_selected_slot;
+    ui.fairy_village.selected_room_index = input.fairy_selected_room;
+    ui.fairy_village.elapsed_ticks = input.fairy_elapsed_ticks;
+    if (!ui.fairy_village.active) return;
+    ui.bindings.push_back(
+        {.key = "fairy_village.active_fairies", .kind = sdk::kUIInt, .int_val = ui.fairy_village.active_fairies});
+    ui.bindings.push_back({.key = "fairy_village.culture", .kind = sdk::kUIInt, .int_val = ui.fairy_village.culture});
+    ui.bindings.push_back(
+        {.key = "fairy_village.food_stock", .kind = sdk::kUIInt, .int_val = ui.fairy_village.food_stock});
+    PushBannerText(ui, input.viewport_width, input.viewport_height,
+                   std::format("Fairy Village (Fairies: {}, Culture: {})", ui.fairy_village.active_fairies,
+                               ui.fairy_village.culture),
+                   0.06f, 110u);
+}
+
+void ProjectCutsceneUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
+    ui.cutscene.active = (ui.active_phase == sim_world::GamePhase::Cutscene);
+    ui.cutscene.scenario_id = input.cutscene_scenario_id;
+    ui.cutscene.sequence_active = input.cutscene_sequence_active;
+    ui.cutscene.sequence_cursor = input.cutscene_sequence_cursor;
+    ui.cutscene.elapsed_ticks = input.cutscene_elapsed_ticks;
+    ui.cutscene.steps_executed = input.cutscene_steps_executed;
+    ui.cutscene.completed = input.cutscene_completed;
+    if (!ui.cutscene.active) return;
+    ui.bindings.push_back({.key = "cutscene.scenario_id", .kind = sdk::kUIInt, .int_val = ui.cutscene.scenario_id});
+    ui.bindings.push_back(
+        {.key = "cutscene.cursor", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.cutscene.sequence_cursor)});
+    ui.bindings.push_back({.key = "cutscene.completed", .kind = sdk::kUIBool, .flag_val = ui.cutscene.completed});
+    PushBannerText(ui, input.viewport_width, input.viewport_height,
+                   std::format("Cutscene SCENA{:02}", ui.cutscene.scenario_id), 0.80f, 115u);
+}
+
+void ProjectEndingUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
+    ui.ending.active = (ui.active_phase == sim_world::GamePhase::Ending);
+    ui.ending.credits_tick = input.ending_credits_tick;
+    ui.ending.total_credits_ticks = std::max(input.ending_total_credits_ticks, 1u);
+    ui.ending.scroll_progress = std::clamp(input.ending_scroll_progress, 0.0f, 1.0f);
+    ui.ending.credits_complete = input.ending_credits_complete;
+    if (input.party != nullptr) {
+        ui.ending.play_hours = input.party->play_hours;
+        ui.ending.play_minutes = input.party->play_minutes;
+        ui.ending.play_seconds = input.party->play_seconds;
+        ui.ending.battles_won = input.party->battle_count;
     }
+    if (!ui.ending.active) return;
+    ui.bindings.push_back({.key = "ending.credits_tick", .kind = sdk::kUIInt, .int_val = ui.ending.credits_tick});
+    ui.bindings.push_back(
+        {.key = "ending.scroll_progress", .kind = sdk::kUIFloat, .float_val = ui.ending.scroll_progress});
+    ui.bindings.push_back({.key = "ending.complete", .kind = sdk::kUIBool, .flag_val = ui.ending.credits_complete});
+    PushBannerText(ui, input.viewport_width, input.viewport_height,
+                   std::format("Ending Credits ({:.0f}%)", ui.ending.scroll_progress * 100.0f), 0.45f, 115u);
 }
 
 void AppendFieldAudioCue(const sim_field::AudioCue& cue, AudioProjectionResult& out) {
@@ -346,12 +493,17 @@ UiViewSnapshot AudioUiProjector::ProjectUi(const UiProjectionInput& input, const
     ui.bindings.push_back({.key = "ui.locale", .kind = sdk::kUIText, .text_val = ui.locale_tag});
     ui.bindings.push_back({.key = "ui.vanilla_bypass", .kind = sdk::kUIBool, .flag_val = ui.vanilla_bypass});
 
+    ProjectTitleUi(input, ui);
     if (input.party != nullptr) ProjectPartySummary(*input.party, ui);
-    if (input.battle != nullptr) ProjectBattleUi(*input.battle, ui);
+    if (input.battle != nullptr) ProjectBattleUi(*input.battle, input, ui);
     if (input.dialogue != nullptr) ProjectDialogueUi(*input.dialogue, input.viewport_width, input.viewport_height, ui);
     ProjectShopUi(input, ui);
-    ProjectWorldAndCampUi(input, ui);
-    ProjectMinigameUi(input, !vanilla && policy.extended_limits, ui);
+    ProjectCampUi(input, ui);
+    ProjectWorldMapUi(input, ui);
+    ProjectFishingUi(input, !vanilla && policy.extended_limits, ui);
+    ProjectFairyVillageUi(input, ui);
+    ProjectCutsceneUi(input, ui);
+    ProjectEndingUi(input, ui);
     return ui;
 }
 

@@ -45,6 +45,10 @@ using ::core::u8;
 using ::core::usize;
 
 inline constexpr u32 kDecompStateSchemaVersion = 2u;
+inline constexpr u32 kPodSnapshotMagic = 0x4F425033u; // "OBP3"
+inline constexpr u32 kPodSnapshotVersion = 1u;
+inline constexpr u32 kModernSessionSnapshotMagic = 0x4F424D33u; // "OBM3"
+inline constexpr u32 kModernSessionSnapshotVersion = 1u;
 inline constexpr usize kDecompPcmCapacityFrames = 2048u;
 inline constexpr u32 kDefaultDecompViewportW = 1280u;
 inline constexpr u32 kDefaultDecompViewportH = 720u;
@@ -68,6 +72,15 @@ public:
     [[nodiscard]] bool QueryDomainJson(StrView domain_name, char* out_json, usize capacity, usize* out_size) const;
     [[nodiscard]] bool SaveModuleState(std::vector<byte>& out_bytes) const;
     [[nodiscard]] bool LoadModuleState(ByteSpan bytes);
+    void SetPodSnapshotFallback(bool enabled, bool prefer_pod_on_save = false) noexcept;
+    [[nodiscard]] bool PodSnapshotFallbackEnabled() const noexcept { return m_pod_snapshot_fallback; }
+    [[nodiscard]] bool PreferPodSnapshotOnSave() const noexcept { return m_prefer_pod_snapshot; }
+    [[nodiscard]] bool SavePodFallbackSnapshot(std::vector<byte>& out_bytes) const;
+    [[nodiscard]] bool LoadPodFallbackSnapshot(ByteSpan bytes);
+    void SetModernPodStateBlob(std::vector<byte> blob) { m_modern_pod_blob = std::move(blob); }
+    [[nodiscard]] ByteSpan ModernPodStateBlob() const noexcept { return m_modern_pod_blob; }
+    [[nodiscard]] bool HasRestoredPodWorldState() const noexcept { return m_has_restored_pod_world; }
+    [[nodiscard]] const WorldState& RestoredPodWorldState() const noexcept { return m_restored_pod_world; }
     bool ReloadMods(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths, usize mod_count);
     void Shutdown(const sdk::HostServiceTable* services, bool is_reload) noexcept;
 
@@ -126,6 +139,11 @@ private:
     bool m_booted = false;
     bool m_skip_logo_movie = false;
     bool m_rules_registered = false;
+    bool m_pod_snapshot_fallback = false;
+    bool m_prefer_pod_snapshot = false;
+    bool m_has_restored_pod_world = false;
+    WorldState m_restored_pod_world{};
+    std::vector<byte> m_modern_pod_blob{};
     EnhancementPolicy m_policy = kEnhancedPolicy;
 };
 
