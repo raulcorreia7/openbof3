@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <span>
 #include <type_traits>
 
 extern "C" {
@@ -56,6 +57,7 @@ namespace bof3::bridge {
 namespace {
 
 using ::core::i16;
+using ::core::i64;
 using ::core::u16;
 
 constexpr i32 kPositionFixedShift = 16;
@@ -76,47 +78,52 @@ struct BossHomeArea {
     i16 z = -1;
     i32 encounter_x_fixed = 0;
     i32 encounter_y_fixed = 0;
+    i32 camera_x_fixed = 0;
+    i32 camera_y_fixed = 0;
+    i16 camera_offset_y = 0;
+    bool preserve_camera = false;
 };
 
 // Maps each of the 35 boss encounters to its authentic disc area carrying PSX_ARENA_ENCOUNTER
-// formations, enemy stats, and type-7 battle sprite records, with party stand coordinates
-// aligned to each boss's authentic setup_stream coordinates and scroll direction.
+// formations, enemy stats, and type-7 battle sprite records, with party stand coordinates,
+// canonical Q16.16 trigger origins, optional retail pre-entry camera scroll targets, and
+// signed g_AreaCameraOffsetY values from encounter_table.json (never written to angle.vz).
 constexpr std::array<BossHomeArea, kAuthenticBossCount> kBossHomeAreas{{
-    {1u, 24u, 100, 13, 0x640000, 0x0D0000},   // Gary & Mogu (Dauna Mine Whelp)
-    {2u, 23u, 30, 26, 0x1E0000, 0x1A0000},    // Nue (Mt. Glaus)
-    {4u, 24u, 22, 20, 0x160000, 0x140000},    // Miner & Engineer
-    {7u, 2u, 44, 35, 0x2C0000, 0x230000},     // Worker & Operator
-    {8u, 27u, 32, 38, 0x200000, 0x260000},    // Torast (McNeil Manor)
-    {12u, 28u, 28, 91, 0x1C0000, 0x5B0000},   // Amalgam (McNeil Manor Roof)
-    {13u, 11u, 30, 17, 0x1E0000, 0x110000},   // Balio & Sunder (Capture)
-    {14u, 26u, 7, 14, 0x070000, 0x0E0000},    // Rocky (McNeil Courtyard)
-    {15u, 26u, 64, 39, 0x400000, 0x278000},   // Pooch (McNeil Courtyard)
-    {17u, 52u, 62, 32, 0x3E0000, 0x200000},   // Mutant (Dump)
-    {18u, 79u, 195, 14, 0xC30000, 0x0E0000},  // Contest Claw
-    {21u, 81u, 197, 14, 0xC50000, 0x0E0000},  // Contest Emitai
-    {22u, 80u, 198, 15, 0xC60000, 0x0F8000},  // Contest Garr
-    {23u, 67u, 29, 29, 0x1D0000, 0x1D0000},   // Bully (Maekyss Gorge)
-    {24u, 67u, 29, 29, 0x1D0000, 0x1D0000},   // Stallion (Maekyss Gorge)
-    {25u, 92u, 25, 65, 0x190000, 0x410000},   // Beyd Training 1
-    {28u, 77u, 46, 6, 0x2E0000, 0x060000},    // Gazer (Lighthouse)
-    {29u, 175u, 36, 28, 0x240000, 0x1C8000},  // Dolphin (Fairy Village)
-    {30u, 103u, 74, 34, 0x4A0000, 0x220000},  // Gisshan (Mt. Zublo)
-    {31u, 85u, 37, 65, 0x258000, 0x410000},   // Garr (Angel Tower)
-    {32u, 108u, 28, 65, 0x1C8000, 0x418000},  // Dragon Zombie (Dauna Mine)
-    {33u, 35u, 67, 56, 0x430000, 0x380000},   // Weretiger (Ogre Road)
-    {34u, 43u, 21, 25, 0x150000, 0x190000},   // Mikba (Checkpoint)
-    {35u, 120u, 37, 116, 0x250000, 0x748000}, // Gaist (Cliff)
-    {36u, 75u, 34, 26, 0x220000, 0x1A8000},   // Angler (Steel Beach, scena10_00.c:1311)
-    {37u, 144u, 40, 29, 0x288000, 0x1D8000},  // Elder (Dragnier)
-    {38u, 134u, 52, 37, 0x348000, 0x258000},  // Ammonite (Black Ship)
-    {40u, 159u, 7, 24, 0x070000, 0x180000},   // Sample 2
-    {42u, 161u, 35, 12, 0x238000, 0x0C0000},  // Sample 4
-    {49u, 196u, 24, 22, 0x188000, 0x168000},  // Manmo (Desert)
-    {50u, 197u, 11, 114, 0x0B8000, 0x728000}, // Chimera (Myria Station)
-    {51u, 142u, 44, 39, 0x2C8000, 0x278000},  // Arwan (Ryu Dream)
-    {52u, 172u, 37, 39, 0x258000, 0x278000},  // Dragon Lord (Eden)
-    {54u, 119u, 14, 14, 0x0E8000, 0x0E8000},  // Shroom (Hidden Factory)
-    {55u, 198u, 23, 18, 0x170000, 0x120000},  // Myria (Myria Station)
+    {1u, 24u, 100, 13, 0x640000, 0x0D0000, 0, 0, 0, false},                  // Gary & Mogu (Dauna Mine Whelp)
+    {2u, 23u, 30, 26, 0x1E0000, 0x1A0000, 0, 0, 0, false},                   // Nue (Mt. Glaus)
+    {4u, 24u, 22, 20, 0x160000, 0x140000, 0, 0, 0, false},                   // Miner & Engineer
+    {7u, 2u, 44, 35, 0x2C0000, 0x230000, 0x2F0000, 0x230000, 0, false},      // Worker & Operator (area002 route 1)
+    {8u, 27u, 32, 38, 0x200000, 0x260000, 0, 0, 0, true},                    // Torast (McNeil Manor, preserved)
+    {12u, 28u, 28, 91, 0x1C0000, 0x5B0000, 0, 0, 0, false},                  // Amalgam (McNeil Manor Roof)
+    {13u, 11u, 30, 17, 0x1E0000, 0x110000, 0, 0, 0, false},                  // Balio & Sunder (Capture)
+    {14u, 26u, 7, 14, 0x070000, 0x0E0000, 0, 0, 0, false},                   // Rocky (McNeil Courtyard)
+    {15u, 26u, 64, 39, 0x400000, 0x278000, 0, 0, 0, false},                  // Pooch (McNeil Courtyard)
+    {17u, 52u, 62, 32, 0x3E0000, 0x200000, 0, 0, 0, false},                  // Mutant (Dump)
+    {18u, 79u, 195, 14, 0xC30000, 0x0E0000, 0, 0, 100, false},               // Contest Claw
+    {21u, 81u, 197, 14, 0xC50000, 0x0E0000, 0, 0, 100, false},               // Contest Emitai
+    {22u, 80u, 198, 15, 0xC60000, 0x0F8000, 0, 0, 0, false},                 // Contest Garr
+    {23u, 67u, 29, 29, 0x1D0000, 0x1D0000, 0, 0, 0, false},                  // Bully (Maekyss Gorge)
+    {24u, 67u, 29, 29, 0x1D0000, 0x1D0000, 0, 0, 0, false},                  // Stallion (Maekyss Gorge)
+    {25u, 92u, 25, 65, 0x190000, 0x410000, 0x190000, 0x3D0000, 0, false},    // Beyd Training 1 (area092 route 1)
+    {28u, 77u, 46, 6, 0x2E0000, 0x060000, 0x298000, 0x048000, 229, false},   // Gazer (area077 cam script 1)
+    {29u, 175u, 36, 28, 0x240000, 0x1C8000, 0, 0, 0, false},                 // Dolphin (Fairy Village)
+    {30u, 103u, 74, 34, 0x4A0000, 0x220000, 0x4B0000, 0x1C0000, 142, false}, // Gisshan (area103 route 0)
+    {31u, 85u, 37, 65, 0x258000, 0x410000, 0, 0, 0, true},                   // Garr (Angel Tower, preserved)
+    {32u, 108u, 28, 65, 0x1C8000, 0x418000, 0, 0, 0, false},                 // Dragon Zombie (Dauna Mine)
+    {33u, 35u, 67, 56, 0x430000, 0x380000, 0x3F0000, 0x370000, 0, false},    // Weretiger (area035 cam script 0)
+    {34u, 43u, 21, 25, 0x150000, 0x190000, 0, 0, 0, false},                  // Mikba (Checkpoint)
+    {35u, 120u, 37, 116, 0x250000, 0x748000, 0x220000, 0x748000, 96, false}, // Gaist (area120 cam script 1)
+    {36u, 75u, 34, 26, 0x220000, 0x1A8000, 0, 0, 45, true},                  // Angler (Steel Beach, preserved)
+    {37u, 144u, 40, 29, 0x288000, 0x1D8000, 0x240000, 0x1C8000, 48, false},  // Elder (scena13:178-179)
+    {38u, 134u, 52, 37, 0x348000, 0x258000, 0, 0, 180, false},               // Ammonite (Black Ship)
+    {40u, 159u, 7, 24, 0x070000, 0x180000, 0x050000, 0x140000, 0, false},    // Sample 2 (g_SampleEncounters[1])
+    {42u, 161u, 35, 12, 0x238000, 0x0C0000, 0x218000, 0x070000, 0, false},   // Sample 4 (g_SampleEncounters[3])
+    {49u, 196u, 24, 22, 0x188000, 0x168000, 0, 0, 45, false},                // Manmo (Desert)
+    {50u, 197u, 11, 114, 0x0B8000, 0x728000, 0, 0, 0, false},                // Chimera (Myria Station)
+    {51u, 142u, 44, 39, 0x2C8000, 0x278000, 0, 0, 62, false},                // Arwan (Ryu Dream)
+    {52u, 172u, 37, 39, 0x258000, 0x278000, 0, 0, 0, false},                 // Dragon Lord (Eden)
+    {54u, 119u, 14, 14, 0x0E8000, 0x0E8000, 0, 0, 33, false},                // Shroom (Hidden Factory)
+    {55u, 198u, 23, 18, 0x170000, 0x120000, 0, 0, 230, false},               // Myria (Myria Station)
 }};
 static_assert(std::ranges::is_sorted(kBossHomeAreas, {}, &BossHomeArea::encounter_id));
 
@@ -152,6 +159,7 @@ void ClearWorldMapOverlay() noexcept {
 void TeardownActiveSceneForWarp() noexcept {
     ClearWorldMapOverlay();
     StopCameraScrollScript();
+    g_AreaCameraOffsetY = 0;
     if (g_GameMode == GAME_MODE_BATTLE || g_GameMode == GAME_MODE_MESSAGE) {
         SND_SeqStopAll();
         SND_SetBankLayout(0u);
@@ -479,10 +487,26 @@ void FreezeFieldCutsceneActors() noexcept {
     return false;
 }
 
+[[nodiscard]] usize SetupControlOpcodeLength(u8 op) noexcept {
+    if (op == 0xF0u || op == 0xF1u) return 3u;
+    if (op == 0xF4u || op == 0xF6u || op == 0xF9u) return 2u;
+    if (op == 0xF5u || op == 0xF7u || op == 0xF8u || op == 0xFAu || op == 0xFDu || op == 0xFEu) return 1u;
+    return 0u;
+}
+
+struct FieldSetupSearchContext {
+    i32 origin_x = 0;
+    i32 origin_y = 0;
+    i32 dir_dx = 0;
+    i32 dir_dy = 0;
+    u32 encounter_id = 0u;
+    std::span<const u8* const> claimed_records{};
+};
+
 // Fallback for boss areas (such as AREA085 Angel Tower Garr) whose field actor lives in a
 // type-0 setup record behind a later scenario branch before area scripts promote vars[3] = 7.
-[[nodiscard]] u8* FindNearestAuthenticFieldSetupRecord(i32 origin_x, i32 origin_y, i32 dir_dx, i32 dir_dy,
-                                                       u32 encounter_id) noexcept {
+// Skips any record pointers already claimed by earlier enemy slots in the same encounter.
+[[nodiscard]] u8* FindNearestAuthenticFieldSetupRecord(const FieldSetupSearchContext& ctx) noexcept {
     const u32 aid = g_GameArea.area_id;
     if (aid >= AREA_COUNT || g_AreaLoads[aid] == nullptr) return nullptr;
     auto* const primary = static_cast<u8*>(g_AreaLoads[aid]->setup_stream);
@@ -497,48 +521,41 @@ void FreezeFieldCutsceneActors() noexcept {
     }
 
     constexpr i32 kMaxRadiusCells = 8;
-    const i32 ox = origin_x >> kPositionFixedShift;
-    const i32 oy = origin_y >> kPositionFixedShift;
-    const bool angel_tower_garr = IsAngelTowerGarrEncounter(encounter_id);
+    const i32 ox = ctx.origin_x >> kPositionFixedShift;
+    const i32 oy = ctx.origin_y >> kPositionFixedShift;
+    const bool angel_tower_garr = IsAngelTowerGarrEncounter(ctx.encounter_id);
     u8* best_rec = nullptr;
     i32 best_score = 0x7FFFFFFF;
-    usize offset = 0u;
-    for (u32 steps = 0u; steps < 2048u && offset < size; ++steps) {
+    for (usize offset = 0u, steps = 0u; steps < 2048u && offset < size; ++steps) {
         const u8 op = primary[offset];
         if (op == 0xFFu) break;
-        if (op < 0xF0u) {
-            const u8 type = op >> 4;
-            const u8 len = s_ScriptOpcodeLengths[type];
-            if (len == 0u || offset + len > size) break;
-            if (type == 0u && len >= 17u) {
-                const u16 sid = static_cast<u16>((static_cast<u16>(primary[offset + 1u]) << 8u) | primary[offset + 2u]);
-                if (angel_tower_garr) {
-                    if (sid == kSceneIdAngelTowerGarr && HasSceneActorDef(sid)) {
-                        return primary + offset;
-                    }
-                } else if (HasSceneActorDef(sid)) {
-                    const i32 dx = static_cast<i32>(primary[offset + 7u]) - ox;
-                    const i32 dy = static_cast<i32>(primary[offset + 9u]) - oy;
-                    const i32 dist = std::abs(dx) + std::abs(dy);
-                    if (dist <= kMaxRadiusCells) {
-                        const i32 align_bonus = (dx * dir_dx + dy * dir_dy) > 0 ? -4 : 0;
-                        const i32 score = dist * 2 + align_bonus;
-                        if (score < best_score) {
-                            best_score = score;
-                            best_rec = primary + offset;
-                        }
-                    }
-                }
-            }
-            offset += len;
-        } else if (op == 0xF0u || op == 0xF1u) {
-            offset += 3u;
-        } else if (op == 0xF4u || op == 0xF6u || op == 0xF9u) {
-            offset += 2u;
-        } else if (op == 0xF5u || op == 0xF7u || op == 0xF8u || op == 0xFAu || op == 0xFDu || op == 0xFEu) {
-            offset += 1u;
-        } else {
-            break;
+        if (op >= 0xF0u) {
+            const usize step = SetupControlOpcodeLength(op);
+            if (step == 0u) break;
+            offset += step;
+            continue;
+        }
+        const u8 type = op >> 4;
+        const u8 len = s_ScriptOpcodeLengths[type];
+        if (len == 0u || offset + len > size) break;
+        u8* const candidate = primary + offset;
+        offset += len;
+        if (type != 0u || len < 17u) continue;
+        if (std::ranges::find(ctx.claimed_records, candidate) != ctx.claimed_records.end()) continue;
+        const u16 sid = static_cast<u16>((static_cast<u16>(candidate[1u]) << 8u) | candidate[2u]);
+        if (!HasSceneActorDef(sid)) continue;
+        if (angel_tower_garr) {
+            if (sid == kSceneIdAngelTowerGarr) return candidate;
+            continue;
+        }
+        const i32 dx = static_cast<i32>(candidate[7u]) - ox;
+        const i32 dy = static_cast<i32>(candidate[9u]) - oy;
+        const i32 dist = std::abs(dx) + std::abs(dy);
+        if (dist > kMaxRadiusCells) continue;
+        const i32 score = dist * 2 + ((dx * ctx.dir_dx + dy * ctx.dir_dy) > 0 ? -4 : 0);
+        if (score < best_score) {
+            best_score = score;
+            best_rec = candidate;
         }
     }
     return best_rec;
@@ -570,7 +587,7 @@ struct BossStageAnchor {
 
 // Reanchors off-screen static disc boss actors (>8 tiles from battle origin) onto the enemy-side
 // stage (~5 tiles away from the party) using one shared group shift from the lead off-screen slot
-// so multi-enemy formations preserve exact relative spacing and resample ground height.
+// so multi-enemy formations preserve exact relative spacing and authored lava-plane / relative Z.
 void EnsureBossActorOnStage(Actor& actor, BossStageAnchor& anchor) noexcept {
     constexpr i32 kMaxBossStageDistTiles = 8;
     const i32 dx = std::abs((actor.pos.x.fixed >> kPositionFixedShift) - (anchor.check_x >> kPositionFixedShift));
@@ -581,12 +598,125 @@ void EnsureBossActorOnStage(Actor& actor, BossStageAnchor& anchor) noexcept {
         anchor.group_shift_y = anchor.reanchor_y - actor.pos.y.fixed;
         anchor.has_group_shift = true;
     }
+    const i32 orig_z = actor.pos.z.fixed;
+    const i32 orig_ground_z = static_cast<i32>(Area_HeightSample(actor.pos.x.fixed, actor.pos.y.fixed))
+                              << kPositionFixedShift;
     const i32 stage_x = actor.pos.x.fixed + anchor.group_shift_x;
     const i32 stage_y = actor.pos.y.fixed + anchor.group_shift_y;
     actor.pos.x.fixed = stage_x;
     actor.pos.y.fixed = stage_y;
+    if (orig_z < 0) {
+        // Preserve authored negative/submerged/lava-plane Z (e.g. Mt. Zublo serpents at z = -256).
+        actor.pos.z.fixed = orig_z;
+        return;
+    }
+    const i32 z_delta = orig_z - orig_ground_z;
     const s16 ground_z = Area_HeightSample(stage_x, stage_y);
-    actor.pos.z.fixed = (ground_z != 0) ? (static_cast<i32>(ground_z) << kPositionFixedShift) : anchor.base_z;
+    const i32 new_base_z = (ground_z != 0) ? (static_cast<i32>(ground_z) << kPositionFixedShift) : anchor.base_z;
+    actor.pos.z.fixed = new_base_z + z_delta;
+}
+
+void FinalizeStagedBossFlags(Actor& actor, u8 slot, bool clear_semi_transparent) noexcept {
+    actor.vars[3] = kBattleEntryType;
+    actor.fish_row = slot;
+    actor.timer = 0xFFu;
+    actor.vel = {};
+    actor.gravity = 0;
+    actor.tint.rgb.r = 0;
+    actor.tint.rgb.g = 0;
+    actor.tint.rgb.b = 0;
+    actor.tint.rgb.flags = 0u;
+    const u8 clear_mask =
+        static_cast<u8>(ACTOR_FLAG_HIDDEN | (clear_semi_transparent ? ACTOR_FLAG_SEMI_TRANSPARENT : 0u));
+    if (actor.range_54.table != nullptr) {
+        actor.header.flags = static_cast<u8>((actor.header.flags | ACTOR_FLAG_IN_USE) & ~clear_mask);
+    } else {
+        actor.header.flags = ACTOR_FLAG_IN_USE | ACTOR_FLAG_HIDDEN;
+    }
+    if (actor.clut_select == 0u) actor.clut_select = static_cast<u8>(kFallbackEnemyClutBase + slot);
+}
+
+struct SharedBossCloneContext {
+    u8 slot = 0u;
+    u8 scroll_dir = 0u;
+    i32 unit_dx = 0;
+    i32 unit_dy = 0;
+    i32 leader_x = 0;
+    i32 leader_y = 0;
+    i32 fallback_base_z = 0;
+};
+
+[[nodiscard]] bool IsStagePositionClear(i32 cand_x, i32 cand_y, const SharedBossCloneContext& ctx,
+                                        i32 min_actor_dist_tiles) noexcept {
+    const i32 cx = cand_x >> kPositionFixedShift;
+    const i32 cy = cand_y >> kPositionFixedShift;
+    const i32 lx = ctx.leader_x >> kPositionFixedShift;
+    const i32 ly = ctx.leader_y >> kPositionFixedShift;
+    if ((std::abs(cx - lx) + std::abs(cy - ly)) < 3) return false;
+    for (i32 i = 0; i < kBattleActorPoolLimit; ++i) {
+        const Actor& other = g_Actors[i];
+        if ((other.header.flags & ACTOR_FLAG_IN_USE) == 0u || other.vars[3] != kBattleEntryType) continue;
+        const i32 ox = other.pos.x.fixed >> kPositionFixedShift;
+        const i32 oy = other.pos.y.fixed >> kPositionFixedShift;
+        if ((std::abs(cx - ox) + std::abs(cy - oy)) < min_actor_dist_tiles) return false;
+    }
+    return true;
+}
+
+[[nodiscard]] std::pair<i32, i32> PickNonOverlappingFormationPos(const Actor& donor,
+                                                                 const SharedBossCloneContext& ctx) noexcept {
+    const i32 perp_x = -ctx.unit_dy;
+    const i32 perp_y = ctx.unit_dx;
+    static constexpr std::array<std::pair<i32, i32>, 10> kFormationOffsets{{
+        {0, -3},
+        {0, 3},
+        {2, -2},
+        {2, 2},
+        {-2, -2},
+        {-2, 2},
+        {3, 0},
+        {-3, 0},
+        {0, -2},
+        {0, 2},
+    }};
+    for (const i32 min_dist : {3, 2}) {
+        for (const bool require_floor : {true, false}) {
+            for (const auto [fwd, side] : kFormationOffsets) {
+                const i32 cand_x = donor.pos.x.fixed + ((fwd * ctx.unit_dx + side * perp_x) << kPositionFixedShift);
+                const i32 cand_y = donor.pos.y.fixed + ((fwd * ctx.unit_dy + side * perp_y) << kPositionFixedShift);
+                if (!IsStagePositionClear(cand_x, cand_y, ctx, min_dist)) continue;
+                if (require_floor && Area_HeightSample(cand_x, cand_y) == 0) continue;
+                return {cand_x, cand_y};
+            }
+        }
+    }
+    return {donor.pos.x.fixed + ((perp_x * 3) << kPositionFixedShift),
+            donor.pos.y.fixed + ((perp_y * 3) << kPositionFixedShift)};
+}
+
+// Clones scene art from an already-claimed field setup actor for a subsequent enemy slot without
+// calling Actor_SpawnFromRecord twice on the same record pointer, placing the clone at a distinct
+// non-overlapping formation offset on authored floor geometry.
+void CloneSharedFieldBossActor(const Actor& donor, Actor& target, const SharedBossCloneContext& ctx) noexcept {
+    target = donor;
+    const auto [chosen_x, chosen_y] = PickNonOverlappingFormationPos(donor, ctx);
+    const i32 donor_z = donor.pos.z.fixed;
+    const i32 donor_ground_z = static_cast<i32>(Area_HeightSample(donor.pos.x.fixed, donor.pos.y.fixed))
+                               << kPositionFixedShift;
+    target.pos.x.fixed = chosen_x;
+    target.pos.y.fixed = chosen_y;
+    target.walk_dest_x = chosen_x;
+    target.walk_dest_y = chosen_y;
+    if (donor_z < 0) {
+        target.pos.z.fixed = donor_z;
+    } else {
+        const s16 ground_z = Area_HeightSample(chosen_x, chosen_y);
+        const i32 new_base_z =
+            (ground_z != 0) ? (static_cast<i32>(ground_z) << kPositionFixedShift) : ctx.fallback_base_z;
+        target.pos.z.fixed = new_base_z + (donor_z - donor_ground_z);
+    }
+    target.direction = static_cast<u8>(ctx.scroll_dir ^ 2u);
+    FinalizeStagedBossFlags(target, ctx.slot, true);
 }
 
 // Freezes sandbox cutscene route scripts and residual motion (e.g., Myria's sink or Torast's
@@ -602,6 +732,108 @@ void FreezeAndAnchorBossActor(Actor& actor, BossStageAnchor& anchor) noexcept {
     EnsureBossActorOnStage(actor, anchor);
 }
 
+[[nodiscard]] bool TryReuseExistingBossSlot(u8 slot, BossStageAnchor& anchor, i32& out_target_idx) noexcept {
+    for (i32 i = 0; i < kBattleActorPoolLimit; ++i) {
+        if (g_Actors[i].vars[3] != kBattleEntryType || g_Actors[i].fish_row != slot) continue;
+        if ((g_Actors[i].header.flags & ACTOR_FLAG_IN_USE) != 0u && g_Actors[i].range_54.table != nullptr) {
+            g_Actors[i].header.flags &= ~ACTOR_FLAG_HIDDEN;
+            if (g_Actors[i].clut_select == 0u) g_Actors[i].clut_select = static_cast<u8>(kFallbackEnemyClutBase + slot);
+            FreezeAndAnchorBossActor(g_Actors[i], anchor);
+            return true;
+        }
+        out_target_idx = i;
+        return false;
+    }
+    return false;
+}
+
+void HideAngelTowerCutsceneDragon() noexcept {
+    for (i32 i = 0; i < kBattleActorPoolLimit; ++i) {
+        Actor& bystander = g_Actors[i];
+        if ((bystander.header.flags & ACTOR_FLAG_IN_USE) != 0u &&
+            ResolveActorSceneDefId(bystander) == kSceneIdAngelTowerCutsceneDragon) {
+            bystander.header.flags |= ACTOR_FLAG_HIDDEN;
+        }
+    }
+}
+
+void AlignAngelTowerGarrOnStage(Actor& actor, i32 base_x, i32 base_y, i32 base_z) noexcept {
+    const i32 dx = std::abs((actor.pos.x.fixed >> kPositionFixedShift) - (base_x >> kPositionFixedShift));
+    const i32 dy = std::abs((actor.pos.y.fixed >> kPositionFixedShift) - (base_y >> kPositionFixedShift));
+    if ((dx + dy) > 6) {
+        const i32 stage_x = base_x;
+        const i32 stage_y = base_y + (1 << kPositionFixedShift);
+        actor.pos.x.fixed = stage_x;
+        actor.pos.y.fixed = stage_y;
+        const s16 ground_z = Area_HeightSample(stage_x, stage_y);
+        actor.pos.z.fixed = (ground_z != 0) ? (static_cast<i32>(ground_z) << kPositionFixedShift) : base_z;
+    }
+    actor.mirror = 1u;
+}
+
+struct FieldBossClaimTracker {
+    std::array<const u8*, kBattleEnemySlotCount> records{};
+    std::array<i32, kBattleEnemySlotCount> actor_indices{};
+    usize count = 0u;
+};
+
+[[nodiscard]] bool TryStageDynamicFieldBoss(u32 encounter_id, u8 slot, u8 scroll_dir, i32 target_idx, i32 dir_dx,
+                                            i32 dir_dy, const BossStageAnchor& anchor,
+                                            FieldBossClaimTracker& claims) noexcept {
+    const bool angel_tower_garr = IsAngelTowerGarrEncounter(encounter_id);
+    if (const i32 field_idx = FindNearestAuthenticFieldBossActor(
+            g_Game.members[0].pos.x.fixed, g_Game.members[0].pos.y.fixed, dir_dx, dir_dy, encounter_id);
+        field_idx >= 0) {
+        Actor& promoted = g_Actors[field_idx];
+        promoted.direction = static_cast<u8>(scroll_dir ^ 2u);
+        if (angel_tower_garr) AlignAngelTowerGarrOnStage(promoted, anchor.check_x, anchor.check_y, anchor.base_z);
+        FinalizeStagedBossFlags(promoted, slot, true);
+        return true;
+    }
+    const FieldSetupSearchContext search{
+        .origin_x = g_Game.members[0].pos.x.fixed,
+        .origin_y = g_Game.members[0].pos.y.fixed,
+        .dir_dx = dir_dx,
+        .dir_dy = dir_dy,
+        .encounter_id = encounter_id,
+        .claimed_records = std::span<const u8* const>{claims.records.data(), claims.count},
+    };
+    if (u8* field_rec = FindNearestAuthenticFieldSetupRecord(search); field_rec != nullptr) {
+        const s16 saved_slot = g_ScratchPad.cells.halves[0];
+        auto* const saved_self = g_Self;
+        auto* const saved_current = g_CurrentActor;
+        g_ScratchPad.cells.halves[0] = static_cast<s16>(target_idx);
+        Actor_SpawnFromRecord(field_rec);
+        g_ScratchPad.cells.halves[0] = saved_slot;
+        g_Self = saved_self;
+        g_CurrentActor = saved_current;
+        Actor& spawned = g_Actors[target_idx];
+        spawned.direction = static_cast<u8>(scroll_dir ^ 2u);
+        if (angel_tower_garr) AlignAngelTowerGarrOnStage(spawned, anchor.check_x, anchor.check_y, anchor.base_z);
+        FinalizeStagedBossFlags(spawned, slot, true);
+        if (claims.count < claims.records.size()) {
+            claims.records[claims.count] = field_rec;
+            claims.actor_indices[claims.count] = target_idx;
+            ++claims.count;
+        }
+        return true;
+    }
+    if (claims.count > 0u) {
+        CloneSharedFieldBossActor(g_Actors[claims.actor_indices[0]], g_Actors[target_idx],
+                                  SharedBossCloneContext{
+                                      .slot = slot,
+                                      .scroll_dir = scroll_dir,
+                                      .unit_dx = dir_dx / 2,
+                                      .unit_dy = dir_dy / 2,
+                                      .leader_x = g_Game.members[0].pos.x.fixed,
+                                      .leader_y = g_Game.members[0].pos.y.fixed,
+                                      .fallback_base_z = anchor.base_z,
+                                  });
+        return true;
+    }
+    return false;
+}
+
 // Stages only active ENCOUNTER_FORMATIONS slots using authentic type-7 setup records when present,
 // falling back to Area_SceneSelectRecord(ENCOUNTER_ENEMIES[id].scene_id). Every staged actor is
 // guaranteed a valid non-zero CLUT slot so boss palette animations never overwrite UI font CLUT 0.
@@ -609,42 +841,29 @@ void StageBossActors(u32 encounter_id, u8 scroll_dir) noexcept {
     static constexpr std::array<i32, 4> kDirDx{{2, 0, -2, 0}};
     static constexpr std::array<i32, 4> kDirDy{{0, 2, 0, -2}};
     constexpr i32 kOffStageReanchorTiles = 5;
-    const i32 dir = scroll_dir & 0x3u;
-    const i32 base_x = g_AreaCamera.scroll_x.fixed + (kDirDx[static_cast<usize>(dir)] << kPositionFixedShift);
-    const i32 base_y = g_AreaCamera.scroll_y.fixed + (kDirDy[static_cast<usize>(dir)] << kPositionFixedShift);
+    const usize dir = static_cast<usize>(scroll_dir & 0x3u);
+    const i32 dir_dx = kDirDx[dir];
+    const i32 dir_dy = kDirDy[dir];
+    const i32 base_x = g_AreaCamera.scroll_x.fixed + (dir_dx << kPositionFixedShift);
+    const i32 base_y = g_AreaCamera.scroll_y.fixed + (dir_dy << kPositionFixedShift);
     const i32 base_z = g_Game.members[0].pos.z.fixed;
-    const i32 unit_dx = kDirDx[static_cast<usize>(dir)] / 2;
-    const i32 unit_dy = kDirDy[static_cast<usize>(dir)] / 2;
     BossStageAnchor stage_anchor{
         .check_x = base_x,
         .check_y = base_y,
-        .reanchor_x = g_Game.members[0].pos.x.fixed + ((unit_dx * kOffStageReanchorTiles) << kPositionFixedShift),
-        .reanchor_y = g_Game.members[0].pos.y.fixed + ((unit_dy * kOffStageReanchorTiles) << kPositionFixedShift),
+        .reanchor_x = g_Game.members[0].pos.x.fixed + (((dir_dx / 2) * kOffStageReanchorTiles) << kPositionFixedShift),
+        .reanchor_y = g_Game.members[0].pos.y.fixed + (((dir_dy / 2) * kOffStageReanchorTiles) << kPositionFixedShift),
         .base_z = base_z,
     };
     const u8 group = encounter_id < BATTLE_ENC_COUNT ? s_BattleEncounters[encounter_id].enemy_group : 0u;
     const EncounterFormation* form = group < 8u ? &ENCOUNTER_FORMATIONS[group] : nullptr;
+    const bool angel_tower_garr = IsAngelTowerGarrEncounter(encounter_id);
+    if (angel_tower_garr) HideAngelTowerCutsceneDragon();
+    FieldBossClaimTracker field_claims{};
 
     for (u8 slot = 0u; slot < kBattleEnemySlotCount; ++slot) {
         if (form != nullptr && form->enemies[slot] == 0xFFu) continue;
-        bool exists = false;
         i32 target_idx = -1;
-        for (i32 i = 0; i < kBattleActorPoolLimit; ++i) {
-            if (g_Actors[i].vars[3] == kBattleEntryType && g_Actors[i].fish_row == slot) {
-                if ((g_Actors[i].header.flags & ACTOR_FLAG_IN_USE) != 0u && g_Actors[i].range_54.table != nullptr) {
-                    g_Actors[i].header.flags &= ~ACTOR_FLAG_HIDDEN;
-                    if (g_Actors[i].clut_select == 0u) {
-                        g_Actors[i].clut_select = static_cast<u8>(kFallbackEnemyClutBase + slot);
-                    }
-                    FreezeAndAnchorBossActor(g_Actors[i], stage_anchor);
-                    exists = true;
-                } else {
-                    target_idx = i;
-                }
-                break;
-            }
-        }
-        if (exists) continue;
+        if (TryReuseExistingBossSlot(slot, stage_anchor, target_idx)) continue;
         if (target_idx < 0) target_idx = FindFreeBossActorSlot();
         if (target_idx < 0) continue;
 
@@ -658,109 +877,23 @@ void StageBossActors(u32 encounter_id, u8 scroll_dir) noexcept {
             g_Self = saved_self;
             g_CurrentActor = saved_current;
             Actor& spawned = g_Actors[target_idx];
-            spawned.vars[3] = kBattleEntryType;
-            spawned.fish_row = slot;
-            if (spawned.range_54.table != nullptr) {
-                spawned.header.flags = static_cast<u8>((spawned.header.flags | ACTOR_FLAG_IN_USE) & ~ACTOR_FLAG_HIDDEN);
-            } else {
-                spawned.header.flags = ACTOR_FLAG_IN_USE | ACTOR_FLAG_HIDDEN;
-            }
-            if (spawned.clut_select == 0u) spawned.clut_select = static_cast<u8>(kFallbackEnemyClutBase + slot);
+            FinalizeStagedBossFlags(spawned, slot, false);
             FreezeAndAnchorBossActor(spawned, stage_anchor);
             continue;
         }
 
-        // For boss areas whose boss actor is promoted dynamically from a field actor by an area
-        // script (e.g. AREA085 Angel Tower Garr, whose Enemy::scene_id is 0xFFFF and whose setup
-        // record is type 0), promote the authentic field boss actor directly before falling back.
-        const bool angel_tower_garr = IsAngelTowerGarrEncounter(encounter_id);
-        if (angel_tower_garr) {
-            // Hide bystander cutscene teal dragon (0x01AA) so it never overlaps Garr on the arena stage.
-            for (i32 i = 0; i < kBattleActorPoolLimit; ++i) {
-                Actor& bystander = g_Actors[i];
-                if ((bystander.header.flags & ACTOR_FLAG_IN_USE) != 0u &&
-                    ResolveActorSceneDefId(bystander) == kSceneIdAngelTowerCutsceneDragon) {
-                    bystander.header.flags |= ACTOR_FLAG_HIDDEN;
-                }
-            }
-        }
-        const auto align_boss_to_stage = [&](Actor& actor) noexcept {
-            if (!angel_tower_garr) return;
-            const i32 dx = std::abs((actor.pos.x.fixed >> kPositionFixedShift) - (base_x >> kPositionFixedShift));
-            const i32 dy = std::abs((actor.pos.y.fixed >> kPositionFixedShift) - (base_y >> kPositionFixedShift));
-            if ((dx + dy) > 6) {
-                const i32 stage_x = base_x;
-                const i32 stage_y = base_y + (1 << kPositionFixedShift);
-                actor.pos.x.fixed = stage_x;
-                actor.pos.y.fixed = stage_y;
-                const s16 ground_z = Area_HeightSample(stage_x, stage_y);
-                actor.pos.z.fixed = (ground_z != 0) ? (static_cast<i32>(ground_z) << kPositionFixedShift) : base_z;
-            }
-            actor.mirror = 1u;
-        };
-
         const u16 enemy_scene_id = (form != nullptr && form->enemies[slot] != 0xFFu)
                                        ? ENCOUNTER_ENEMIES[form->enemies[slot]].scene_id
                                        : 0xFFFFu;
-        if (enemy_scene_id == 0xFFFFu) {
-            if (const i32 field_idx = FindNearestAuthenticFieldBossActor(
-                    g_Game.members[0].pos.x.fixed, g_Game.members[0].pos.y.fixed, kDirDx[static_cast<usize>(dir)],
-                    kDirDy[static_cast<usize>(dir)], encounter_id);
-                field_idx >= 0) {
-                Actor& promoted = g_Actors[field_idx];
-                promoted.vars[3] = kBattleEntryType;
-                promoted.fish_row = slot;
-                promoted.direction = static_cast<u8>(scroll_dir ^ 2u);
-                align_boss_to_stage(promoted);
-                promoted.header.flags = static_cast<u8>((promoted.header.flags | ACTOR_FLAG_IN_USE) &
-                                                        ~(ACTOR_FLAG_HIDDEN | ACTOR_FLAG_SEMI_TRANSPARENT));
-                promoted.timer = 0xFFu;
-                promoted.tint.rgb.r = 0;
-                promoted.tint.rgb.g = 0;
-                promoted.tint.rgb.b = 0;
-                promoted.tint.rgb.flags = 0u;
-                if (promoted.clut_select == 0u) {
-                    promoted.clut_select = static_cast<u8>(kFallbackEnemyClutBase + slot);
-                }
-                continue;
-            }
-            if (u8* field_rec = FindNearestAuthenticFieldSetupRecord(
-                    g_Game.members[0].pos.x.fixed, g_Game.members[0].pos.y.fixed, kDirDx[static_cast<usize>(dir)],
-                    kDirDy[static_cast<usize>(dir)], encounter_id);
-                field_rec != nullptr) {
-                const s16 saved_slot = g_ScratchPad.cells.halves[0];
-                auto* const saved_self = g_Self;
-                auto* const saved_current = g_CurrentActor;
-                g_ScratchPad.cells.halves[0] = static_cast<s16>(target_idx);
-                Actor_SpawnFromRecord(field_rec);
-                g_ScratchPad.cells.halves[0] = saved_slot;
-                g_Self = saved_self;
-                g_CurrentActor = saved_current;
-                Actor& spawned = g_Actors[target_idx];
-                spawned.vars[3] = kBattleEntryType;
-                spawned.fish_row = slot;
-                spawned.direction = static_cast<u8>(scroll_dir ^ 2u);
-                align_boss_to_stage(spawned);
-                spawned.timer = 0xFFu;
-                spawned.tint.rgb.r = 0;
-                spawned.tint.rgb.g = 0;
-                spawned.tint.rgb.b = 0;
-                spawned.tint.rgb.flags = 0u;
-                if (spawned.range_54.table != nullptr) {
-                    spawned.header.flags = static_cast<u8>((spawned.header.flags | ACTOR_FLAG_IN_USE) &
-                                                           ~(ACTOR_FLAG_HIDDEN | ACTOR_FLAG_SEMI_TRANSPARENT));
-                } else {
-                    spawned.header.flags = ACTOR_FLAG_IN_USE | ACTOR_FLAG_HIDDEN;
-                }
-                if (spawned.clut_select == 0u) spawned.clut_select = static_cast<u8>(kFallbackEnemyClutBase + slot);
-                continue;
-            }
+        if (enemy_scene_id == 0xFFFFu && TryStageDynamicFieldBoss(encounter_id, slot, scroll_dir, target_idx, dir_dx,
+                                                                  dir_dy, stage_anchor, field_claims)) {
+            continue;
         }
 
         Actor* const target = &g_Actors[target_idx];
         const i32 spread = static_cast<i32>(slot) - 1;
-        const i32 pos_x = base_x + ((kDirDy[static_cast<usize>(dir)] != 0 ? spread : 0) << kPositionFixedShift);
-        const i32 pos_y = base_y + ((kDirDx[static_cast<usize>(dir)] != 0 ? spread : 0) << kPositionFixedShift);
+        const i32 pos_x = base_x + ((dir_dy != 0 ? spread : 0) << kPositionFixedShift);
+        const i32 pos_y = base_y + ((dir_dx != 0 ? spread : 0) << kPositionFixedShift);
         auto* const saved_self = g_Self;
         auto* const saved_current = g_CurrentActor;
         g_Self = reinterpret_cast<std::remove_reference_t<decltype(g_Self)>>(target);
@@ -817,6 +950,101 @@ struct EncounterOrigin {
     return origin;
 }
 
+// Positions the sandbox pre-entry battle camera for BATTLE_OPT_KEEP_CAMERA bosses without
+// altering native enc_def.options, g_AreaCamera.angle = (-682, 0, 512), or canonical Q16.16
+// trigger origins. Uses explicit retail scenario camera targets when authored, preserves
+// verified-clean bosses (#4 Torast, #19 Garr, #24 Angler), otherwise shifts partway from origin
+// toward the visible staged boss group centroid, and applies signed g_AreaCameraOffsetY after
+// Area_InitMapRenderer() (never writing angle.vz).
+void FrameSandboxBattleCamera(u32 encounter_id, u8 scroll_dir, const EncounterOrigin& origin) noexcept {
+    if (encounter_id >= BATTLE_ENC_COUNT) return;
+    const BossHomeArea* const home = FindBossHomeArea(encounter_id);
+    if (home != nullptr && home->preserve_camera) return;
+    if ((s_BattleEncounters[encounter_id].options & BATTLE_OPT_KEEP_CAMERA) == 0u) return;
+
+    i32 target_x = origin.x_fixed;
+    i32 target_y = origin.y_fixed;
+    if (home != nullptr && home->camera_x_fixed != 0 && home->camera_y_fixed != 0) {
+        target_x = home->camera_x_fixed;
+        target_y = home->camera_y_fixed;
+    } else {
+        constexpr i32 kMaxVisibleRadiusFixed = 12 << kPositionFixedShift;
+        constexpr i32 kMaxCameraShiftFixed = 9 << (kPositionFixedShift - 1); // 4.5 tiles
+        i64 sum_x = 0;
+        i64 sum_y = 0;
+        i32 count = 0;
+        for (i32 i = 0; i < kBattleActorPoolLimit; ++i) {
+            const Actor& actor = g_Actors[i];
+            if ((actor.header.flags & ACTOR_FLAG_IN_USE) == 0u || (actor.header.flags & ACTOR_FLAG_HIDDEN) != 0u) {
+                continue;
+            }
+            if (actor.vars[3] != kBattleEntryType || actor.range_54.table == nullptr) continue;
+            const i32 dist =
+                std::abs(actor.pos.x.fixed - origin.x_fixed) + std::abs(actor.pos.y.fixed - origin.y_fixed);
+            if (dist > kMaxVisibleRadiusFixed) continue;
+            sum_x += actor.pos.x.fixed;
+            sum_y += actor.pos.y.fixed;
+            ++count;
+        }
+        if (count > 0) {
+            const i32 centroid_x = static_cast<i32>(sum_x / count);
+            const i32 centroid_y = static_cast<i32>(sum_y / count);
+            const i32 shift_x =
+                std::clamp<i32>(static_cast<i32>((static_cast<i64>(centroid_x - origin.x_fixed) * 55) / 100),
+                                -kMaxCameraShiftFixed, kMaxCameraShiftFixed);
+            const i32 shift_y =
+                std::clamp<i32>(static_cast<i32>((static_cast<i64>(centroid_y - origin.y_fixed) * 55) / 100),
+                                -kMaxCameraShiftFixed, kMaxCameraShiftFixed);
+            target_x = origin.x_fixed + shift_x;
+            target_y = origin.y_fixed + shift_y;
+        } else {
+            static constexpr std::array<i32, 4> kHalfStepX{{2, 0, -2, 0}};
+            static constexpr std::array<i32, 4> kHalfStepY{{0, 2, 0, -2}};
+            const usize dir = static_cast<usize>(scroll_dir & 0x3u);
+            target_x = origin.x_fixed + (kHalfStepX[dir] << kPositionFixedShift);
+            target_y = origin.y_fixed + (kHalfStepY[dir] << kPositionFixedShift);
+        }
+    }
+
+    g_AreaScrollTargetX = target_x;
+    g_AreaScrollTargetY = target_y;
+    Area_InitMapRenderer();
+    if (home != nullptr && home->camera_offset_y != 0) {
+        constexpr i16 kMinSandboxCameraOffsetY = -88;
+        constexpr i16 kMaxSandboxCameraOffsetY = 88;
+        g_AreaCameraOffsetY =
+            std::clamp<i16>(home->camera_offset_y, kMinSandboxCameraOffsetY, kMaxSandboxCameraOffsetY);
+    }
+}
+
+void SyncSandboxLeaderAndCamera(const EncounterOrigin& origin) noexcept {
+    const i32 leader_diff_x = std::abs(g_Game.members[0].pos.x.fixed - origin.x_fixed);
+    const i32 leader_diff_y = std::abs(g_Game.members[0].pos.y.fixed - origin.y_fixed);
+    if (leader_diff_x > (3 << kPositionFixedShift) || leader_diff_y > (3 << kPositionFixedShift)) {
+        g_Game.members[0].pos.x.fixed = origin.x_fixed;
+        g_Game.members[0].pos.y.fixed = origin.y_fixed;
+        const s16 ground_z = Area_HeightSample(origin.x_fixed, origin.y_fixed);
+        if (ground_z != 0) g_Game.members[0].pos.z.fixed = static_cast<i32>(ground_z) << kPositionFixedShift;
+        g_AreaScrollTargetX = origin.x_fixed;
+        g_AreaScrollTargetY = origin.y_fixed;
+        Area_InitMapRenderer();
+        return;
+    }
+    const i32 leader_x = g_Game.members[0].pos.x.fixed;
+    const i32 leader_y = g_Game.members[0].pos.y.fixed;
+    const i32 drift_x = std::abs(g_AreaScrollTargetX - leader_x);
+    const i32 drift_y = std::abs(g_AreaScrollTargetY - leader_y);
+    const i32 cur_target_x = ((0x800000 - (g_AreaScrollTargetX & ~0x7FFF)) >> 8) - 1;
+    const i32 cur_target_y = (0x800000 - (g_AreaScrollTargetY & ~0x7FFF)) >> 8;
+    if (drift_x > (4 << kPositionFixedShift) || drift_y > (4 << kPositionFixedShift) ||
+        std::abs(cur_target_x - g_AreaCameraX) > 0x400 ||
+        std::abs(cur_target_y - static_cast<i32>(g_AreaCameraY)) > 0x400) {
+        g_AreaScrollTargetX = leader_x;
+        g_AreaScrollTargetY = leader_y;
+        Area_InitMapRenderer();
+    }
+}
+
 void BeginAuthenticEncounter(u32 encounter_id, i32 caster_id, bool ensure_sandbox_state) noexcept {
     ClearWorldMapOverlay();
     UI_PanelResetTasks();
@@ -828,21 +1056,11 @@ void BeginAuthenticEncounter(u32 encounter_id, i32 caster_id, bool ensure_sandbo
         GFX_PaletteResetFades();
         FreezeFieldCutsceneActors();
         EnsureSandboxPartyReady(caster_id);
-        const i32 leader_x = g_Game.members[0].pos.x.fixed;
-        const i32 leader_y = g_Game.members[0].pos.y.fixed;
-        const i32 drift_x = std::abs(g_AreaScrollTargetX - leader_x);
-        const i32 drift_y = std::abs(g_AreaScrollTargetY - leader_y);
-        const i32 cur_target_x = ((0x800000 - (g_AreaScrollTargetX & ~0x7FFF)) >> 8) - 1;
-        const i32 cur_target_y = (0x800000 - (g_AreaScrollTargetY & ~0x7FFF)) >> 8;
-        if (drift_x > (4 << kPositionFixedShift) || drift_y > (4 << kPositionFixedShift) ||
-            std::abs(cur_target_x - g_AreaCameraX) > 0x400 ||
-            std::abs(cur_target_y - static_cast<i32>(g_AreaCameraY)) > 0x400) {
-            g_AreaScrollTargetX = leader_x;
-            g_AreaScrollTargetY = leader_y;
-            Area_InitMapRenderer();
-        }
+        const EncounterOrigin origin = ResolveEncounterOrigin(encounter_id, true);
+        SyncSandboxLeaderAndCamera(origin);
         StageBossActors(encounter_id, scroll_dir);
         FreezeFieldCutsceneActors();
+        FrameSandboxBattleCamera(encounter_id, scroll_dir, origin);
     }
     if (encounter_id < BATTLE_ENC_COUNT) {
         const EncounterOrigin origin = ResolveEncounterOrigin(encounter_id, ensure_sandbox_state);
@@ -1054,6 +1272,17 @@ u32 BossEncounterForIndex(u32 boss_index) noexcept {
 u32 BossHomeAreaForEncounter(u32 encounter_id) noexcept {
     const BossHomeArea* entry = FindBossHomeArea(encounter_id);
     return entry != nullptr ? entry->area_id : 0u;
+}
+
+BossCameraDefaults BossCameraDefaultsForEncounter(u32 encounter_id) noexcept {
+    const BossHomeArea* entry = FindBossHomeArea(encounter_id);
+    if (entry == nullptr) return {};
+    return BossCameraDefaults{
+        .camera_x_fixed = entry->camera_x_fixed,
+        .camera_y_fixed = entry->camera_y_fixed,
+        .camera_offset_y = entry->camera_offset_y,
+        .preserve_camera = entry->preserve_camera,
+    };
 }
 
 bool SceneTransitionController::CanAcceptFieldWarp() const noexcept {

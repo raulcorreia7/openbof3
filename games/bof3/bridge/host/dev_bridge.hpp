@@ -26,6 +26,14 @@ struct DevCommandHostCallbacks {
     void (*set_visual_diag)(void* user_data, const VisualDiagnosticsConfig& cfg) = nullptr;
 };
 
+struct DevReplySink {
+    char* buf = nullptr;
+    usize capacity = 0u;
+    usize* out_size = nullptr;
+
+    [[nodiscard]] bool Write(StrView text) const noexcept;
+};
+
 class DevBridge {
 public:
     void SetCallbacks(const DevCommandHostCallbacks& callbacks) noexcept { m_callbacks = callbacks; }
@@ -42,6 +50,12 @@ public:
 
 private:
     void NotifyVisualDiag() noexcept;
+    [[nodiscard]] ::core::Opt<bool> HandleSceneCommands(StrView verb, StrView rest, const DevReplySink& reply);
+    [[nodiscard]] ::core::Opt<bool> HandleBattleAndBossCommands(StrView verb, StrView rest, const DevReplySink& reply);
+    [[nodiscard]] ::core::Opt<bool> HandlePartyAndSaveCommands(StrView verb, StrView rest, const DevReplySink& reply);
+    [[nodiscard]] ::core::Opt<bool> HandleModAndInspectCommands(StrView verb, StrView rest, const DevReplySink& reply);
+    [[nodiscard]] ::core::Opt<bool> HandleReplayAndSnapshotCommands(StrView verb, StrView rest,
+                                                                    const DevReplySink& reply);
 
     DevCommandHostCallbacks m_callbacks{};
     SceneTransitionController m_transitions{};

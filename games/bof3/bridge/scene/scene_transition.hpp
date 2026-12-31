@@ -14,6 +14,7 @@
 
 namespace bof3::bridge {
 
+using ::core::i16;
 using ::core::i32;
 using ::core::StrView;
 using ::core::u32;
@@ -22,8 +23,16 @@ using ::core::usize;
 
 inline constexpr u32 kMaxAreaCount = 200u;
 
+struct BossCameraDefaults {
+    i32 camera_x_fixed = 0;
+    i32 camera_y_fixed = 0;
+    i16 camera_offset_y = 0;
+    bool preserve_camera = false;
+};
+
 [[nodiscard]] u32 BossEncounterForIndex(u32 boss_index) noexcept;
 [[nodiscard]] u32 BossHomeAreaForEncounter(u32 encounter_id) noexcept;
+[[nodiscard]] BossCameraDefaults BossCameraDefaultsForEncounter(u32 encounter_id) noexcept;
 [[nodiscard]] i32 FindNearestAuthenticFieldBossActor(i32 origin_x, i32 origin_y, i32 dir_dx, i32 dir_dy,
                                                      u32 encounter_id = 0u) noexcept;
 
