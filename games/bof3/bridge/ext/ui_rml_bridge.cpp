@@ -407,12 +407,13 @@ Str UiRmlBridge::ResolveCharacterName(u32 character_id) const {
     return "Hero";
 }
 
+Str UiRmlBridge::ResolveLocalizedEnemyName(u32 enemy_type) const {
+    if (m_i18n == nullptr || m_vanilla) return {};
+    return m_i18n->Resolve(std::format("game.enemy.{}", enemy_type));
+}
+
 Str UiRmlBridge::ResolveEnemyName(u32 enemy_type) const {
-    if (m_i18n != nullptr && !m_vanilla) {
-        const Str key = std::format("game.enemy.{}", enemy_type);
-        const Str hit = m_i18n->Resolve(key);
-        if (!hit.empty()) return hit;
-    }
+    if (Str hit = ResolveLocalizedEnemyName(enemy_type); !hit.empty()) return hit;
     if (Str live = ReadLiveBattleEnemyName(0xFFFFFFFFu, enemy_type); !live.empty()) return live;
     return std::format("Foe {}", enemy_type);
 }
@@ -754,13 +755,27 @@ void BindAuxiliaryScreens(const auto& ui, u32 effective_mask, const WorldState& 
     }
 }
 
+struct RouterBindingSelection {
+    StrView camp_tab = "Item";
+    u32 camp_item_cat = 0u;
+    StrView battle_phase = "root";
+};
+
+RouterBindingSelection ResolveRouterSelection(const UiActionRouterState* router_state) noexcept {
+    RouterBindingSelection sel{};
+    if (router_state == nullptr) return sel;
+    if (!router_state->camp_active_tab.empty()) sel.camp_tab = router_state->camp_active_tab;
+    sel.camp_item_cat = std::min<u32>(router_state->camp_item_category, 4u);
+    if (!router_state->battle_command_phase.empty()) sel.battle_phase = router_state->battle_command_phase;
+    return sel;
+}
+
 } // namespace
 
-void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const WorldState& world, f64 play_seconds,
-                                    const Str& status_banner, const UiActionRouterState* router_state) {
+u32 UiRmlBridge::SyncFrameVisibility(const sdk::HostServiceTable* services, const WorldState& world) {
     const u32 prev_mask = m_last_mask;
     const u32 mask = SyncReplacedScreensMask(services);
-    if (m_vanilla || !sdk::SupportsUI(services)) return;
+    if (m_vanilla || !sdk::SupportsUI(services)) return 0u;
 
     const sdk::HostServices host_svc{services};
     const auto ui = host_svc.UI();
@@ -773,22 +788,24 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
         m_visibility_synced = true;
     }
 
-    const u32 effective_mask = mask | (screen_changed ? ScreenBitForId(active_screen) : 0u);
+    return mask | (screen_changed ? ScreenBitForId(active_screen) : 0u);
+}
+
+void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const WorldState& world, f64 play_seconds,
+                                    const Str& status_banner, const UiActionRouterState* router_state) {
+    const u32 effective_mask = SyncFrameVisibility(services, world);
     if (effective_mask == 0u) return;
 
+    const sdk::HostServices host_svc{services};
+    const auto ui = host_svc.UI();
     const bool booted_in_game = (g_SysThreads[0].entry == Game_UpdateMain);
-    const StrView camp_tab =
-        (router_state != nullptr && !router_state->camp_active_tab.empty()) ? router_state->camp_active_tab : "Item";
-    const u32 camp_item_cat = router_state != nullptr ? std::min<u32>(router_state->camp_item_category, 4u) : 0u;
-    const StrView battle_phase = (router_state != nullptr && !router_state->battle_command_phase.empty())
-                                     ? router_state->battle_command_phase
-                                     : "root";
+    const RouterBindingSelection sel = ResolveRouterSelection(router_state);
     const auto resolve_ui = [&](StrView key, StrView en, StrView ja) -> Str { return ResolveUiText(key, en, ja); };
     const auto resolve_area = [&](u16 area_id) -> Str { return ResolveAreaDisplayName(area_id); };
     const auto resolve_character = [&](u8 char_id) -> Str { return ResolveCharacterName(char_id); };
 
     if (!m_seeded) {
-        SeedInitialUiBindings(ui, camp_tab, camp_item_cat, resolve_ui);
+        SeedInitialUiBindings(ui, sel.camp_tab, sel.camp_item_cat, resolve_ui);
         m_seeded = true;
     }
 
@@ -799,8 +816,8 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
         const Str clock = FormatPlayClock(play_seconds);
         BindFieldHudShared(ui, world, area_name, clock, resolve_ui);
         if ((effective_mask & kBitCampMenu) != 0u) {
-            BindCampMenuBindings(ui, world, area_name, clock, status_banner, camp_tab, camp_item_cat, booted_in_game,
-                                 resolve_ui);
+            BindCampMenuBindings(ui, world, area_name, clock, status_banner, sel.camp_tab, sel.camp_item_cat,
+                                 booted_in_game, resolve_ui);
         }
     }
     if ((effective_mask & kBitDialogue) != 0u) {
@@ -811,14 +828,11 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
     }
     if ((effective_mask & kBitBattleHud) != 0u) {
         const auto resolve_enemy = [&](const WorldEnemy& e) -> Str {
-            if (m_i18n != nullptr && !m_vanilla) {
-                const Str hit = m_i18n->Resolve(std::format("game.enemy.{}", e.type));
-                if (!hit.empty()) return hit;
-            }
+            if (Str hit = ResolveLocalizedEnemyName(e.type); !hit.empty()) return hit;
             if (Str live = ReadLiveBattleEnemyName(e.slot, e.type); !live.empty()) return live;
             return ResolveEnemyName(e.type);
         };
-        BindBattleHudBindings(ui, world, battle_phase, router_state, booted_in_game, resolve_ui, resolve_enemy);
+        BindBattleHudBindings(ui, world, sel.battle_phase, router_state, booted_in_game, resolve_ui, resolve_enemy);
     }
 }
 

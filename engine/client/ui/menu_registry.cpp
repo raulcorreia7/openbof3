@@ -62,16 +62,20 @@ template <class T> [[nodiscard]] const T* FindById(const std::vector<T>& items, 
     return "[Available]";
 }
 
+[[nodiscard]] core::Str FormatModVersionDetail(core::StrView version, core::StrView update, core::u64 size_bytes) {
+    const core::Str size = FormatModByteSize(size_bytes);
+    if (version.empty()) return size;
+    if (update.empty()) return std::format("v{} ({})", version, size);
+    return std::format("v{} -> v{} ({})", version, update, size);
+}
+
 [[nodiscard]] core::Str FormatStoreItemDetail(const updater::ModStoreItem& item) {
-    const core::Str size_str = FormatModByteSize(item.entry.size_bytes);
+    const auto& entry = item.entry;
     if (item.status == updater::ModStoreItemStatus::UpdateAvailable && !item.installed_version.empty() &&
-        !item.entry.version.empty()) {
-        return std::format("v{} -> v{} ({})", item.installed_version, item.entry.version, size_str);
+        !entry.version.empty()) {
+        return FormatModVersionDetail(item.installed_version, entry.version, entry.size_bytes);
     }
-    if (!item.entry.version.empty()) {
-        return std::format("v{} ({})", item.entry.version, size_str);
-    }
-    return size_str;
+    return FormatModVersionDetail(entry.version, {}, entry.size_bytes);
 }
 
 void EmitToast(IMenuHost* host, core::StrView message, bool error = false) {
@@ -128,14 +132,8 @@ void AddModManagementGroup(PageBuilder& builder, MenuContext& context, updater::
 
 [[nodiscard]] core::Str FormatInstalledModDetail(const updater::InstalledModRecord& mod,
                                                  const updater::ModCatalogEntry* remote, bool has_update) {
-    const core::Str size_str = FormatModByteSize(mod.size_bytes);
-    if (has_update && remote != nullptr && !mod.version.empty() && !remote->version.empty()) {
-        return std::format("v{} -> v{} ({})", mod.version, remote->version, size_str);
-    }
-    if (!mod.version.empty()) {
-        return std::format("v{} ({})", mod.version, size_str);
-    }
-    return size_str;
+    const core::StrView update = has_update && remote != nullptr ? core::StrView{remote->version} : core::StrView{};
+    return FormatModVersionDetail(mod.version, update, mod.size_bytes);
 }
 
 [[nodiscard]] MenuRow BuildInstalledModRow(MenuContext& context, updater::ModStoreService* store,

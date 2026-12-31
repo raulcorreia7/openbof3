@@ -50,6 +50,9 @@ public:
     [[nodiscard]] Str ResolveUiText(StrView key, StrView en_fallback, StrView ja_fallback) const;
 
 private:
+    [[nodiscard]] u32 SyncFrameVisibility(const sdk::HostServiceTable* services, const WorldState& world);
+    [[nodiscard]] Str ResolveLocalizedEnemyName(u32 enemy_type) const;
+
     ::core::i18n::LocalizationCatalog* m_i18n = nullptr;
     bool m_vanilla = false;
     u32 m_viewport_w = 1280u;

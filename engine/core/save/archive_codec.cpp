@@ -59,23 +59,6 @@ Expected<void, SaveArchiveError> EncodeSlot(std::vector<byte>& out, const SaveSl
     return EncodeSections(out, slot.sections);
 }
 
-Expected<core::Str, SaveArchiveError> ReadString(core::ByteReader& reader) {
-    const auto len = reader.Le<u32>();
-    if (!len) return std::unexpected(SaveArchiveError::Truncated);
-    const auto bytes = reader.Take(static_cast<usize>(*len));
-    if (!bytes) return std::unexpected(SaveArchiveError::Truncated);
-    return core::Str{reinterpret_cast<const char*>(bytes->data()), bytes->size()};
-}
-
-Expected<std::vector<byte>, SaveArchiveError> ReadBlob(core::ByteReader& reader) {
-    const auto len = reader.Le<u64>();
-    if (!len || *len > static_cast<u64>(reader.Remaining())) {
-        return std::unexpected(SaveArchiveError::Truncated);
-    }
-    const auto bytes = reader.Take(static_cast<usize>(*len));
-    return std::vector<byte>{bytes->begin(), bytes->end()};
-}
-
 Expected<std::vector<SaveSection>, SaveArchiveError> ReadSections(core::ByteReader& reader) {
     const auto count = reader.Le<u32>();
     if (!count) return std::unexpected(SaveArchiveError::Truncated);
@@ -86,33 +69,33 @@ Expected<std::vector<SaveSection>, SaveArchiveError> ReadSections(core::ByteRead
         const auto reserved = reader.Le<u16>();
         const auto schema = reader.Le<u32>();
         if (!kind || !reserved || !schema) return std::unexpected(SaveArchiveError::Truncated);
-        auto ns = ReadString(reader);
-        if (!ns) return std::unexpected(ns.error());
+        auto ns = detail::ReadString(reader);
+        if (!ns) return std::unexpected(SaveArchiveError::Truncated);
         if (ns->empty()) return std::unexpected(SaveArchiveError::InvalidSection);
-        auto data = ReadBlob(reader);
-        if (!data) return std::unexpected(data.error());
+        const auto data = detail::ReadLengthPrefixedSpan<u64>(reader);
+        if (!data) return std::unexpected(SaveArchiveError::Truncated);
         sections.push_back(SaveSection{
             .kind = static_cast<SectionKind>(*kind),
             .schema_version = *schema,
             .namespace_id = std::move(*ns),
-            .data = std::move(*data),
+            .data = {data->begin(), data->end()},
         });
     }
     return sections;
 }
 
 Expected<SaveSlotRecord, SaveArchiveError> ReadSlot(core::ByteReader& reader) {
-    auto id = ReadString(reader);
-    if (!id) return std::unexpected(id.error());
+    auto id = detail::ReadString(reader);
+    if (!id) return std::unexpected(SaveArchiveError::Truncated);
     if (id->empty()) return std::unexpected(SaveArchiveError::InvalidSection);
-    auto title = ReadString(reader);
-    if (!title) return std::unexpected(title.error());
+    auto title = detail::ReadString(reader);
+    if (!title) return std::unexpected(SaveArchiveError::Truncated);
     const auto format_version = reader.Le<u32>();
     const auto updated_epoch_s = reader.Le<u64>();
     const auto playtime_ms = reader.Le<u64>();
     if (!format_version || !updated_epoch_s || !playtime_ms) return std::unexpected(SaveArchiveError::Truncated);
-    auto payload = ReadBlob(reader);
-    if (!payload) return std::unexpected(payload.error());
+    const auto payload = detail::ReadLengthPrefixedSpan<u64>(reader);
+    if (!payload) return std::unexpected(SaveArchiveError::Truncated);
     auto sections = ReadSections(reader);
     if (!sections) return std::unexpected(sections.error());
     return SaveSlotRecord{
@@ -121,7 +104,7 @@ Expected<SaveSlotRecord, SaveArchiveError> ReadSlot(core::ByteReader& reader) {
         .format_version = *format_version,
         .updated_epoch_s = *updated_epoch_s,
         .playtime_ms = *playtime_ms,
-        .payload = std::move(*payload),
+        .payload = {payload->begin(), payload->end()},
         .sections = std::move(*sections),
     };
 }
@@ -191,8 +174,8 @@ Expected<SaveArchive, SaveArchiveError> DecodeSaveArchive(ByteSpan encoded, Save
     if (!body) return std::unexpected(body.error());
 
     core::ByteReader reader{*body};
-    auto profile_id = ReadString(reader);
-    if (!profile_id) return std::unexpected(profile_id.error());
+    auto profile_id = detail::ReadString(reader);
+    if (!profile_id) return std::unexpected(SaveArchiveError::Truncated);
     auto archive_sections = ReadSections(reader);
     if (!archive_sections) return std::unexpected(archive_sections.error());
     const auto slot_count = reader.Le<u32>();

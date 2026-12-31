@@ -3,6 +3,8 @@
 #include <engine/core/save/state_slots.hpp>
 #include <engine/core/strings.hpp>
 
+#include "archive_internal.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -30,22 +32,6 @@ void AppendString(std::vector<byte>& out, core::StrView text) {
     core::AppendLe(out, static_cast<u32>(text.size()));
     const auto raw = std::as_bytes(std::span{text.data(), text.size()});
     AppendBytes(out, raw);
-}
-
-template <std::unsigned_integral LenT>
-Expected<ByteSpan, StateSlotError> ReadLengthPrefixedSpan(core::ByteReader& reader) {
-    const auto len = reader.Le<LenT>();
-    if (!len || static_cast<u64>(*len) > static_cast<u64>(reader.Remaining())) {
-        return std::unexpected(StateSlotError::Truncated);
-    }
-    const auto bytes = reader.Take(static_cast<usize>(*len));
-    return bytes ? Expected<ByteSpan, StateSlotError>{*bytes} : std::unexpected(StateSlotError::Truncated);
-}
-
-Expected<core::Str, StateSlotError> ReadString(core::ByteReader& reader) {
-    const auto bytes = ReadLengthPrefixedSpan<u32>(reader);
-    if (!bytes) return std::unexpected(bytes.error());
-    return core::Str{reinterpret_cast<const char*>(bytes->data()), bytes->size()};
 }
 
 [[nodiscard]] bool IsWordChar(char ch) noexcept {
@@ -173,8 +159,8 @@ DecodeStateSlotEnvelope(ByteSpan data, core::StrView expected_disc_sha256, u64 e
     const auto slot_index = reader.Le<u32>();
     if (!slot_index) return std::unexpected(StateSlotError::Truncated);
 
-    auto disc_sha256 = ReadString(reader);
-    if (!disc_sha256) return std::unexpected(disc_sha256.error());
+    auto disc_sha256 = detail::ReadString(reader);
+    if (!disc_sha256) return std::unexpected(StateSlotError::Truncated);
 
     const auto toggle_digest = reader.Le<u64>();
     const auto mod_count = reader.Le<u32>();
@@ -183,8 +169,8 @@ DecodeStateSlotEnvelope(ByteSpan data, core::StrView expected_disc_sha256, u64 e
     std::vector<core::Str> enabled_mod_ids;
     enabled_mod_ids.reserve(std::min<usize>(static_cast<usize>(*mod_count), kInitialModReserveCap));
     for (u32 i = 0u; i < *mod_count; ++i) {
-        auto mod_id = ReadString(reader);
-        if (!mod_id) return std::unexpected(mod_id.error());
+        auto mod_id = detail::ReadString(reader);
+        if (!mod_id) return std::unexpected(StateSlotError::Truncated);
         enabled_mod_ids.push_back(std::move(*mod_id));
     }
 
@@ -193,8 +179,8 @@ DecodeStateSlotEnvelope(ByteSpan data, core::StrView expected_disc_sha256, u64 e
     const auto thumb_h = reader.Le<u32>();
     if (!timestamp_utc || !thumb_w || !thumb_h) return std::unexpected(StateSlotError::Truncated);
 
-    const auto thumb_span = ReadLengthPrefixedSpan<u32>(reader);
-    if (!thumb_span) return std::unexpected(thumb_span.error());
+    const auto thumb_span = detail::ReadLengthPrefixedSpan<u32>(reader);
+    if (!thumb_span) return std::unexpected(StateSlotError::Truncated);
 
     if (*thumb_w != 0u || *thumb_h != 0u) {
         const u64 expected_rgb = u64{*thumb_w} * u64{*thumb_h} * u64{kRgbChannels};
@@ -203,8 +189,8 @@ DecodeStateSlotEnvelope(ByteSpan data, core::StrView expected_disc_sha256, u64 e
         }
     }
 
-    const auto payload_span = ReadLengthPrefixedSpan<u64>(reader);
-    if (!payload_span) return std::unexpected(payload_span.error());
+    const auto payload_span = detail::ReadLengthPrefixedSpan<u64>(reader);
+    if (!payload_span) return std::unexpected(StateSlotError::Truncated);
     if (reader.Remaining() != 0u) {
         return std::unexpected(StateSlotError::Truncated);
     }
