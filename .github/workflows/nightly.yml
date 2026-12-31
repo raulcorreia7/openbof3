@@ -1,0 +1,55 @@
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  qa-soak:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 240
+    env:
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux build tools and libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git cmake ninja-build ccache mold pkg-config python3 python3-yaml \
+            zlib1g-dev libzstd-dev libopus-dev libdav1d-dev \
+            libsdl3-dev libshaderc-dev libharfbuzz-dev libfreetype-dev fonts-dejavu-core \
+            mesa-vulkan-drivers libvulkan1
+      - name: Build and test with ASan and UBSan
+        run: |
+          cmake --preset linux-asan \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          make asan JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
+      - name: Tier 3 property fuzz soak
+        run: |
+          TRIALS=100000 SEED=1 make fuzz JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
+      - name: Emit Tier 3 QA attestation
+        if: always()
+        run: |
+          python3 tools/qa_attestation.py --tier tier3 \
+            --cmake-preset linux-asan --compiler clang \
+            --fuzz-executions 100000 --out build/qa/openbof.attestation.v1.json || true
+      - name: Upload QA attestation
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-attestation-nightly
+          path: build/qa/openbof.attestation.v1.json
+          if-no-files-found: ignore

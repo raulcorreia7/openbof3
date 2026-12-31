@@ -3,6 +3,9 @@ name: check
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
   workflow_dispatch:
 
 permissions:
@@ -52,10 +55,18 @@ jobs:
               sudo apt-get update
               sudo apt-get install -y --no-install-recommends \
                 build-essential git cmake ninja-build ccache mold pkg-config python3 python3-yaml \
+                clang-tidy vulkan-validationlayers \
                 zlib1g-dev libzstd-dev libopus-dev libdav1d-dev \
                 libsdl3-dev libshaderc-dev libharfbuzz-dev libfreetype-dev fonts-dejavu-core \
                 mesa-vulkan-drivers libvulkan1
             fi
+          fi
+      - name: Ensure clang-tidy (GitHub-hosted fallback)
+        if: runner.environment != 'self-hosted'
+        run: |
+          if ! command -v clang-tidy >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends clang-tidy
           fi
       - name: Configure ccache
         run: |
@@ -103,6 +114,120 @@ jobs:
         run: cmake --build build/linux-dev --target all_verify_interface_header_sets -j "$(nproc)" -- -l "$(nproc)"
       - name: Build and test standalone gameplay packages
         run: make gameplay BENCH=0 JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
+      - name: clang-tidy changed files and quality delta
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! command -v clang-tidy >/dev/null 2>&1; then
+            echo "clang-tidy is not installed on this runner" >&2
+            exit 1
+          fi
+          files=$(git diff --name-only --diff-filter=ACMR HEAD^1 HEAD -- 'engine/**/*.cpp' 'hosts/**/*.cpp' 'sdk/**/*.cpp' 'games/**/*.cpp' 'tests/**/*.cpp' 'engine/**/*.cc' 'hosts/**/*.cc' 'sdk/**/*.cc' 'games/**/*.cc' 'tests/**/*.cc')
+          if [ -z "$files" ]; then
+            echo "no changed C++ translation units"
+          else
+            while IFS= read -r file; do
+              [ -n "$file" ] || continue
+              clang-tidy -p build/linux-dev --quiet "$file"
+            done <<< "$files"
+          fi
+          if command -v ripwire >/dev/null 2>&1; then
+            ripwire . --quality-delta
+          fi
       - name: Show ccache statistics
         if: always()
         run: ccache -s
+
+  linux-asan:
+    if: >-
+      ${{
+        github.event_name != 'pull_request'
+        || contains(github.event.pull_request.labels.*.name, 'ci')
+        || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux build tools and libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git cmake ninja-build ccache mold pkg-config python3 python3-yaml \
+            zlib1g-dev libzstd-dev libopus-dev libdav1d-dev \
+            libsdl3-dev libshaderc-dev libharfbuzz-dev libfreetype-dev fonts-dejavu-core \
+            mesa-vulkan-drivers libvulkan1
+      - name: Configure, build and test with ASan and UBSan
+        run: |
+          cmake --preset linux-asan \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          make asan JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
+      - name: Emit QA attestation
+        if: always()
+        run: |
+          python3 tools/qa_attestation.py --tier tier2 \
+            --cmake-preset linux-asan --compiler clang \
+            --out build/qa/openbof.attestation.v1.json || true
+      - name: Upload QA attestation
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-attestation-linux-asan
+          path: build/qa/openbof.attestation.v1.json
+          if-no-files-found: ignore
+
+  linux-gpu-validation:
+    if: >-
+      ${{
+        github.event_name != 'pull_request'
+        || contains(github.event.pull_request.labels.*.name, 'ci')
+        || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux build tools and Vulkan validation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git cmake ninja-build ccache mold pkg-config python3 python3-yaml \
+            zlib1g-dev libzstd-dev libopus-dev libdav1d-dev \
+            libsdl3-dev libshaderc-dev libharfbuzz-dev libfreetype-dev fonts-dejavu-core \
+            mesa-vulkan-drivers libvulkan1 vulkan-validationlayers
+      - name: Build and run Vulkan render test on Lavapipe
+        run: |
+          cmake --preset linux-dev -DENGINE_RHI_BACKEND=sdl_gpu \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build --preset linux-dev --target engine_rhi_gpu_tests -j "$(nproc)"
+          icd="$(ls /usr/share/vulkan/icd.d/*lvp*.json /usr/share/vulkan/icd.d/*lavapipe*.json 2>/dev/null | head -n 1)"
+          export VK_ICD_FILENAMES="$icd"
+          export VK_INSTANCE_LAYERS="VK_LAYER_KHRONOS_validation"
+          export VK_LAYER_ENABLES="VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT"
+          set -o pipefail
+          ctest --preset linux-dev -R engine_rhi_sdl_gpu_render --output-on-failure 2>&1 | tee build/vulkan-validation.log
+          if grep -qE 'VUID-|Validation Error' build/vulkan-validation.log; then
+            echo "Vulkan validation reported errors" >&2
+            exit 1
+          fi
+      - name: Emit QA attestation
+        if: always()
+        run: |
+          python3 tools/qa_attestation.py --tier tier2 \
+            --cmake-preset linux-dev --icd lavapipe \
+            --out build/qa/openbof.attestation.v1.json || true
+      - name: Upload QA attestation
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qa-attestation-linux-gpu-validation
+          path: build/qa/openbof.attestation.v1.json
+          if-no-files-found: ignore
