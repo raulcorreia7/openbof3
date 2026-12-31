@@ -711,9 +711,7 @@ float4 main(FragmentInput input) : SV_Target0
         return float4(outLin, result.a);
     if (shadow <= 0.0 && all(outLin == baseLin))
         return result;
-    float3 outSrgb = hdrActive ? pow(max(outLin, float3(0.0, 0.0, 0.0)),
-                                     float3(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2))
-                               : linearToSrgb(outLin);
+    float3 outSrgb = hdrActive ? sceneRgb(outLin) : linearToSrgb(outLin);
     result.rgb = float3(outLin.r != baseLin.r ? outSrgb.r : baseSrgb.r,
                         outLin.g != baseLin.g ? outSrgb.g : baseSrgb.g,
                         outLin.b != baseLin.b ? outSrgb.b : baseSrgb.b);

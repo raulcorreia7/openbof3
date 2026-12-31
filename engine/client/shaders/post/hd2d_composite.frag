@@ -62,14 +62,13 @@ vec3 TonemapAgx(vec3 rgb, float headroom) {
     return clamp(pow(max(outset, vec3(0.0)), vec3(2.2)), vec3(0.0), vec3(1.0)) * h;
 }
 
+// Palette-preserving Khronos-shoulder derivative: omits the 0.04 glTF dielectric dark-toe subtraction
+// so darks and midtones below 0.80 linear remain strictly 1:1 (CIEDE2000 = 0.000) with smooth HDR roll-off.
 vec3 tonemapKhronosPbrNeutral(vec3 rgb, float headroom) {
     float h = max(headroom, 1.0);
     vec3 color = max(rgb, vec3(0.0)) / h;
-    const float startCompression = 0.8 - 0.04;
+    const float startCompression = 0.80;
     const float desaturation = 0.15;
-    float x = min(color.r, min(color.g, color.b));
-    float offset = x < 0.08 ? (x - 6.25 * x * x) : 0.04;
-    color = max(color - vec3(offset), vec3(0.0));
     float peak = max(color.r, max(color.g, color.b));
     if (peak < startCompression) {
         return clamp(color, vec3(0.0), vec3(1.0)) * h;
@@ -143,6 +142,11 @@ vec3 apply_color_grade(vec3 c, int grade) {
         dot(c, vec3(0.349, 0.686, 0.168)),
         dot(c, vec3(0.272, 0.534, 0.131)));
     return max(mix(c, sepia, 0.85), vec3(0.0));
+}
+
+vec3 linear_to_srgb(vec3 lin) {
+    vec3 c = clamp(lin, vec3(0.0), vec3(1.0));
+    return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - vec3(0.055), step(vec3(0.0031308), c));
 }
 
 vec3 linear_to_pq_st2084(vec3 linear_nits) {
@@ -263,7 +267,7 @@ void main() {
         out_rgb = linear_to_pq_st2084(nits);
     } else {
         out_rgb = u_post.output_params.x > 0.5
-            ? pow(clamp(mapped, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2))
+            ? linear_to_srgb(mapped)
             : clamp(mapped, vec3(0.0), vec3(1.0));
     }
     if (split_active) {

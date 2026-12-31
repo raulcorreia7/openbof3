@@ -512,7 +512,8 @@ void main() {
         }
         if (shadow_darken > 0.001) {
             float clamped_shadow = clamp(shadow_darken, 0.0, mix(0.52, 0.42, day_factor));
-            vec3 sky_lift = vec3(0.012, 0.018, 0.032) * (day_factor * clamped_shadow);
+            float black_gate = smoothstep(0.001, 0.025, max(hdr.r, max(hdr.g, hdr.b)));
+            vec3 sky_lift = vec3(0.012, 0.018, 0.032) * (day_factor * clamped_shadow * black_gate);
             hdr = hdr * (1.0 - clamped_shadow) + sky_lift;
             ambient_vis *= (1.0 - clamped_shadow);
         }
@@ -536,9 +537,10 @@ void main() {
                 float shoulder = mix(2.4, 3.0, chroma_focus);
                 vec3 rc_bounce = rc_raw / (vec3(1.0) + rc_raw * shoulder);
                 float emitter_gate = smoothstep(0.10, 0.40, rc_peak);
+                float bounce_gate = smoothstep(0.001, 0.020, max(hdr.r, max(hdr.g, hdr.b)));
                 vec3 unlit_cap = hdr * 0.05;
                 vec3 local_cap = vec3(0.12);
-                hdr += min(rc_bounce, mix(unlit_cap, local_cap, emitter_gate));
+                hdr += min(rc_bounce, mix(unlit_cap, local_cap, emitter_gate)) * bounce_gate;
             }
             hdr = eval_planar_reflection(uv, hdr, rcv, false);
             hdr = eval_occlusion_reveal(uv, hdr, rcv);
@@ -549,7 +551,8 @@ void main() {
                 vec3 rc_bounce = rc_raw / (vec3(1.0) + rc_raw * 2.6);
                 float rc_peak = max(c0.r, max(c0.g, c0.b));
                 float emitter_gate = smoothstep(0.10, 0.40, rc_peak);
-                hdr += min(rc_bounce, mix(hdr * 0.05, vec3(0.08), emitter_gate));
+                float bounce_gate = smoothstep(0.001, 0.020, max(hdr.r, max(hdr.g, hdr.b)));
+                hdr += min(rc_bounce, mix(hdr * 0.05, vec3(0.08), emitter_gate)) * bounce_gate;
             }
             hdr = eval_planar_reflection(uv, hdr, rcv, true);
         }

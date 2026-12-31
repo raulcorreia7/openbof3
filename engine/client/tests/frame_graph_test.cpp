@@ -55,6 +55,14 @@ TEST_CASE("frame_graph_test: culling_aliasing_hd2d_and_5stage_intermediate") {
 
     const Vec3 ldr = AgxTonemap(Vec3{12.0f, 4.0f, 1.0f});
     REQUIRE((ldr.x > 0.0f && ldr.x <= 1.0f && ldr.y > 0.0f && ldr.y <= 1.0f && ldr.z > 0.0f && ldr.z <= 1.0f));
+    const Vec3 pbr_black = KhronosPbrNeutralTonemap(Vec3{0.0f, 0.0f, 0.0f});
+    const Vec3 pbr_dark = KhronosPbrNeutralTonemap(Vec3{0.015f, 0.015f, 0.015f});
+    const Vec3 pbr_mid = KhronosPbrNeutralTonemap(Vec3{0.50f, 0.25f, 0.75f});
+    const Vec3 pbr_hi = KhronosPbrNeutralTonemap(Vec3{4.0f, 1.2f, 0.4f});
+    CHECK((pbr_black.x == 0.0f && pbr_black.y == 0.0f && pbr_black.z == 0.0f));
+    CHECK((pbr_dark.x == doctest::Approx(0.015f) && pbr_mid.x == doctest::Approx(0.50f) &&
+           pbr_mid.y == doctest::Approx(0.25f) && pbr_mid.z == doctest::Approx(0.75f)));
+    CHECK((pbr_hi.x > 0.80f && pbr_hi.x <= 1.0f && pbr_hi.y > pbr_hi.z));
 
     FrameGraph fg;
     const FGResourceHandle dead = fg.CreateTexture({1920, 1080, 1, TextureFormat::RGBA16Float, "dead_tex"});

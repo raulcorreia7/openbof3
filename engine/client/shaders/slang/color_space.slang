@@ -98,25 +98,29 @@ public float groundDepth(float left, float center, float right)
     return clamp(center, min(left, right), max(left, right));
 }
 
-// The display pipeline uses a 2.2 curve. Floating scene values can exceed paper white.
+// Exact IEC 61966-2-1 piecewise sRGB EOTF/OETF. Floating scene values can exceed paper white.
 public float3 sceneLinear(float3 rgb)
 {
-    return pow(max(rgb, 0.0), 2.2);
+    float3 s = max(rgb, float3(0.0, 0.0, 0.0));
+    return lerp(s / 12.92, pow((s + 0.055) / 1.055, float3(2.4, 2.4, 2.4)),
+                step(float3(0.04045, 0.04045, 0.04045), s));
 }
 
 public float3 sceneRgb(float3 linear)
 {
-    return pow(max(linear, 0.0), 1.0 / 2.2);
+    float3 l = max(linear, float3(0.0, 0.0, 0.0));
+    return lerp(12.92 * l, 1.055 * pow(l, float3(1.0 / 2.4, 1.0 / 2.4, 1.0 / 2.4)) - 0.055,
+                step(float3(0.0031308, 0.0031308, 0.0031308), l));
 }
 
 public float3 srgbToLinear(float3 c)
 {
-    return pow(clamp(c, 0.0, 1.0), float3(2.2, 2.2, 2.2));
+    return sceneLinear(clamp(c, 0.0, 1.0));
 }
 
 public float3 linearToSrgb(float3 c)
 {
-    return pow(clamp(c, 0.0, 1.0), float3(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2));
+    return sceneRgb(clamp(c, 0.0, 1.0));
 }
 
 // Brian Karis firefly suppression weight (SIGGRAPH 2014).
@@ -205,16 +209,14 @@ public float3 applySoftKneeAdditiveLimit(float3 baseLin, float3 litLin, float ba
     return shadedBase + added * (limited / peak);
 }
 
-// Khronos PBR Neutral tonemapper (preserves base albedo hues and rolls highlights cleanly).
+// Palette-preserving Khronos-shoulder derivative: omits the 0.04 glTF dielectric dark-toe subtraction
+// so darks and midtones below 0.80 linear remain strictly 1:1 (CIEDE2000 = 0.000) with smooth HDR roll-off.
 public float3 tonemapKhronosPbrNeutral(float3 rgb, float headroom)
 {
     float h = max(headroom, 1.0);
     float3 color = max(rgb, float3(0.0, 0.0, 0.0)) / h;
-    static const float startCompression = 0.8 - 0.04;
+    static const float startCompression = 0.80;
     static const float desaturation = 0.15;
-    float x = min(color.r, min(color.g, color.b));
-    float offset = x < 0.08 ? (x - 6.25 * x * x) : 0.04;
-    color -= offset;
     float peak = max3(color);
     if (peak < startCompression)
         return clamp(color, 0.0, 1.0) * h;

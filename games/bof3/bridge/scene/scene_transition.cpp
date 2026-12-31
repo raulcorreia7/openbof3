@@ -74,47 +74,49 @@ struct BossHomeArea {
     u16 area_id = 0u;
     i16 x = -1;
     i16 z = -1;
+    i32 encounter_x_fixed = 0;
+    i32 encounter_y_fixed = 0;
 };
 
 // Maps each of the 35 boss encounters to its authentic disc area carrying PSX_ARENA_ENCOUNTER
 // formations, enemy stats, and type-7 battle sprite records, with party stand coordinates
 // aligned to each boss's authentic setup_stream coordinates and scroll direction.
 constexpr std::array<BossHomeArea, kAuthenticBossCount> kBossHomeAreas{{
-    {1u, 24u, 99, 17},    // Gary & Mogu (Dauna Mine Whelp)
-    {2u, 23u, 18, 21},    // Nue (Mt. Glaus)
-    {4u, 24u, 28, 17},    // Miner & Engineer
-    {7u, 2u, 48, 35},     // Worker & Operator
-    {8u, 27u, 28, 38},    // Torast (McNeil Manor)
-    {12u, 28u, 24, 91},   // Amalgam (McNeil Manor Roof)
-    {13u, 11u, 34, 17},   // Balio & Sunder (Capture)
-    {14u, 26u, 8, 9},     // Rocky (McNeil Courtyard)
-    {15u, 26u, 68, 39},   // Pooch (McNeil Courtyard)
-    {17u, 52u, 59, 26},   // Mutant (Dump)
-    {18u, 79u, 195, 15},  // Contest Claw
-    {21u, 81u, 196, 14},  // Contest Emitai
-    {22u, 80u, 194, 15},  // Contest Garr
-    {23u, 67u, 27, 21},   // Bully (Maekyss Gorge)
-    {24u, 67u, 28, 21},   // Stallion (Maekyss Gorge)
-    {25u, 92u, 25, 61},   // Beyd Training 1
-    {28u, 77u, 17, 13},   // Gazer (Lighthouse)
-    {29u, 175u, 45, 42},  // Dolphin (Fairy Village)
-    {30u, 103u, 74, 24},  // Gisshan (Mt. Zublo)
-    {31u, 85u, 37, 62},   // Garr (Angel Tower)
-    {32u, 108u, 23, 66},  // Dragon Zombie (Dauna Mine)
-    {33u, 35u, 62, 54},   // Weretiger (Ogre Road)
-    {34u, 43u, 16, 25},   // Mikba (Checkpoint)
-    {35u, 120u, 33, 115}, // Gaist (Cliff)
-    {36u, 75u, 10, 25},   // Angler (Steel Beach)
-    {37u, 144u, 35, 29},  // Elder (Dragnier)
-    {38u, 134u, 15, 34},  // Ammonite (Black Ship)
-    {40u, 159u, 8, 21},   // Sample 2
-    {42u, 161u, 35, 8},   // Sample 4
-    {49u, 196u, 19, 22},  // Manmo (Desert)
-    {50u, 197u, 7, 114},  // Chimera (Myria Station)
-    {51u, 142u, 38, 39},  // Arwan (Ryu Dream)
-    {52u, 172u, 30, 38},  // Dragon Lord (Eden)
-    {54u, 119u, 10, 14},  // Shroom (Hidden Factory)
-    {55u, 198u, 22, 18},  // Myria (Myria Station)
+    {1u, 24u, 99, 17},                      // Gary & Mogu (Dauna Mine Whelp)
+    {2u, 23u, 18, 21},                      // Nue (Mt. Glaus)
+    {4u, 24u, 28, 17},                      // Miner & Engineer
+    {7u, 2u, 48, 35},                       // Worker & Operator
+    {8u, 27u, 28, 38},                      // Torast (McNeil Manor)
+    {12u, 28u, 24, 91},                     // Amalgam (McNeil Manor Roof)
+    {13u, 11u, 34, 17},                     // Balio & Sunder (Capture)
+    {14u, 26u, 8, 9},                       // Rocky (McNeil Courtyard)
+    {15u, 26u, 68, 39},                     // Pooch (McNeil Courtyard)
+    {17u, 52u, 59, 26},                     // Mutant (Dump)
+    {18u, 79u, 195, 15},                    // Contest Claw
+    {21u, 81u, 196, 14},                    // Contest Emitai
+    {22u, 80u, 194, 15},                    // Contest Garr
+    {23u, 67u, 27, 21},                     // Bully (Maekyss Gorge)
+    {24u, 67u, 28, 21},                     // Stallion (Maekyss Gorge)
+    {25u, 92u, 25, 61},                     // Beyd Training 1
+    {28u, 77u, 17, 13},                     // Gazer (Lighthouse)
+    {29u, 175u, 45, 42},                    // Dolphin (Fairy Village)
+    {30u, 103u, 74, 24},                    // Gisshan (Mt. Zublo)
+    {31u, 85u, 37, 62},                     // Garr (Angel Tower)
+    {32u, 108u, 23, 66},                    // Dragon Zombie (Dauna Mine)
+    {33u, 35u, 62, 54},                     // Weretiger (Ogre Road)
+    {34u, 43u, 16, 25},                     // Mikba (Checkpoint)
+    {35u, 120u, 33, 115},                   // Gaist (Cliff)
+    {36u, 75u, 34, 26, 0x220000, 0x1A8000}, // Angler (Steel Beach, scena10_00.c:1311)
+    {37u, 144u, 35, 29},                    // Elder (Dragnier)
+    {38u, 134u, 15, 34},                    // Ammonite (Black Ship)
+    {40u, 159u, 8, 21},                     // Sample 2
+    {42u, 161u, 35, 8},                     // Sample 4
+    {49u, 196u, 19, 22},                    // Manmo (Desert)
+    {50u, 197u, 7, 114},                    // Chimera (Myria Station)
+    {51u, 142u, 38, 39},                    // Arwan (Ryu Dream)
+    {52u, 172u, 30, 38},                    // Dragon Lord (Eden)
+    {54u, 119u, 10, 14},                    // Shroom (Hidden Factory)
+    {55u, 198u, 22, 18},                    // Myria (Myria Station)
 }};
 static_assert(std::ranges::is_sorted(kBossHomeAreas, {}, &BossHomeArea::encounter_id));
 
@@ -749,6 +751,22 @@ void StageBossActors(u32 encounter_id, u8 scroll_dir) noexcept {
     }
 }
 
+struct EncounterOrigin {
+    i32 x_fixed = 0;
+    i32 y_fixed = 0;
+};
+
+[[nodiscard]] EncounterOrigin ResolveEncounterOrigin(u32 encounter_id, bool use_boss_home_override) noexcept {
+    EncounterOrigin origin{g_Game.members[0].pos.x.fixed, g_Game.members[0].pos.y.fixed};
+    if (!use_boss_home_override) return origin;
+    const BossHomeArea* const home = FindBossHomeArea(encounter_id);
+    if (home != nullptr && home->encounter_x_fixed != 0 && home->encounter_y_fixed != 0) {
+        origin.x_fixed = home->encounter_x_fixed;
+        origin.y_fixed = home->encounter_y_fixed;
+    }
+    return origin;
+}
+
 void BeginAuthenticEncounter(u32 encounter_id, i32 caster_id, bool ensure_sandbox_state) noexcept {
     ClearWorldMapOverlay();
     UI_PanelResetTasks();
@@ -777,8 +795,8 @@ void BeginAuthenticEncounter(u32 encounter_id, i32 caster_id, bool ensure_sandbo
         FreezeFieldCutsceneActors();
     }
     if (encounter_id < BATTLE_ENC_COUNT) {
-        Game_BattleStartEncounter(g_Game.members[0].pos.x.fixed, g_Game.members[0].pos.y.fixed,
-                                  static_cast<s32>(encounter_id));
+        const EncounterOrigin origin = ResolveEncounterOrigin(encounter_id, ensure_sandbox_state);
+        Game_BattleStartEncounter(origin.x_fixed, origin.y_fixed, static_cast<s32>(encounter_id));
     }
     g_Battle.encounter = static_cast<u16>(encounter_id);
     g_Battle.scroll_dir = scroll_dir;

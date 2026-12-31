@@ -1,4 +1,5 @@
 #include <engine/client/render/frame_graph.hpp>
+#include <engine/core/math/color.hpp>
 
 #include <algorithm>
 #include <array>
@@ -10,17 +11,13 @@ namespace client {
 namespace {
 
 constexpr f32 kMaxFiniteHdrChannel = 65504.0f; // Max finite IEEE 754 binary16 value (RGBA16Float).
-constexpr f32 kInvSrgbGamma = 1.0f / 2.2f;
 constexpr f32 kAcesA = 2.51f;
 constexpr f32 kAcesB = 0.03f;
 constexpr f32 kAcesC = 2.43f;
 constexpr f32 kAcesD = 0.59f;
 constexpr f32 kAcesE = 0.14f;
-constexpr f32 kPbrNeutralStartCompression = 0.8f - 0.04f;
+constexpr f32 kPbrNeutralStartCompression = 0.80f;
 constexpr f32 kPbrNeutralDesaturation = 0.15f;
-constexpr f32 kPbrNeutralToeThreshold = 0.08f;
-constexpr f32 kPbrNeutralToeQuad = 6.25f;
-constexpr f32 kPbrNeutralToeOffset = 0.04f;
 constexpr Vec4 kTerrainClearColor{0.02f, 0.03f, 0.05f, 1.0f};
 constexpr u32 kBillboardQuadVertices = 6u;
 constexpr u32 kFullscreenTriangleVertices = 3u;
@@ -54,13 +51,10 @@ constexpr u32 kFullscreenTriangleVertices = 3u;
 
 } // namespace
 
+// Palette-preserving Khronos-shoulder derivative: omits the 0.04 glTF dielectric dark-toe subtraction
+// so darks and midtones below 0.80 linear remain strictly 1:1 with smooth HDR highlight roll-off.
 Vec3 KhronosPbrNeutralTonemap(Vec3 hdr_rgb) noexcept {
     Vec3 color = SanitizeHdr(hdr_rgb);
-    const f32 min_c = std::min({color.x, color.y, color.z});
-    const f32 offset =
-        min_c < kPbrNeutralToeThreshold ? (min_c - kPbrNeutralToeQuad * min_c * min_c) : kPbrNeutralToeOffset;
-    color = Vec3{std::max(0.0f, color.x - offset), std::max(0.0f, color.y - offset), std::max(0.0f, color.z - offset)};
-
     const f32 peak = std::max({color.x, color.y, color.z});
     if (peak < kPbrNeutralStartCompression) {
         return Vec3{std::clamp(color.x, 0.0f, 1.0f), std::clamp(color.y, 0.0f, 1.0f), std::clamp(color.z, 0.0f, 1.0f)};
@@ -79,9 +73,9 @@ Vec3 AgxTonemap(Vec3 hdr_rgb) noexcept {
     // AgX-inspired smooth highlight roll-off with gentle highlight desaturation in [0, 1].
     const Vec3 mapped = AgxInsetRolloff(SanitizeHdr(hdr_rgb), 1.0f);
     return Vec3{
-        std::pow(mapped.x, kInvSrgbGamma),
-        std::pow(mapped.y, kInvSrgbGamma),
-        std::pow(mapped.z, kInvSrgbGamma),
+        core::LinearToSrgb(mapped.x),
+        core::LinearToSrgb(mapped.y),
+        core::LinearToSrgb(mapped.z),
     };
 }
 

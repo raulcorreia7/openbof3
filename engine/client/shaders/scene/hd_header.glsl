@@ -62,7 +62,8 @@ vec4 sample_emissive_map(vec2 texel_uv) {
 }
 
 vec3 srgb_to_linear(vec3 c) {
-    return pow(max(c, vec3(0.0)), vec3(2.2));
+    vec3 s = max(c, vec3(0.0));
+    return mix(s / 12.92, pow((s + vec3(0.055)) / 1.055, vec3(2.4)), step(vec3(0.04045), s));
 }
 
 float eval_water_mask(vec3 c) {

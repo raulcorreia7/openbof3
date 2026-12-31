@@ -152,10 +152,58 @@ public float sampleShadowBilinearTap(Sampler2D shadowMap, float2 uv, float compa
     return lerp(topRow, bottomRow, f.y);
 }
 
-// Tent-weighted 3x3 soft PCF shadow filter.
+// Exact per-texel Gather RPDB: projects the receiver plane onto each of the 4 gathered texel
+// centers so fractional/variable PCF radii eliminate 45-degree slope acne without scalar bias bloat.
+float sampleShadowBilinearTapRpdb(Sampler2D shadowMap, float2 tapUv, float2 atlasUv, float refZ,
+                                  float2 mapSize, float2 receiverPlaneGrad)
+{
+    float4 depths = gatherShadowDepth2x2(shadowMap, tapUv);
+    float2 texelCoord = tapUv * mapSize - float2(0.5, 0.5);
+    float2 baseIdx = floor(texelCoord);
+    float2 f = texelCoord - baseIdx;
+    float2 uv00 = (baseIdx + float2(0.5, 0.5)) / mapSize;
+    float baseZ = refZ + dot(uv00 - atlasUv, receiverPlaneGrad);
+    float2 deltaZ = receiverPlaneGrad / mapSize;
+    // Gather layout: .x=(0,1), .y=(1,1), .z=(1,0), .w=(0,0).
+    float4 planeZ = baseZ + float4(deltaZ.y, deltaZ.x + deltaZ.y, deltaZ.x, 0.0);
+    float4 lit = float4(planeZ.x <= depths.x ? 1.0 : 0.0,
+                        planeZ.y <= depths.y ? 1.0 : 0.0,
+                        planeZ.z <= depths.z ? 1.0 : 0.0,
+                        planeZ.w <= depths.w ? 1.0 : 0.0);
+    float topRow = lerp(lit.w, lit.z, f.x);
+    float bottomRow = lerp(lit.x, lit.y, f.x);
+    return lerp(topRow, bottomRow, f.y);
+}
+
+// Compute receiver-plane depth gradient d(ndc.z)/d(atlasUv) by projecting the receiver surface
+// normal onto the orthographic cascade basis. Per-tap projection corrects 45-degree slope acne
+// across variable PCF radii without inflating scalar bias or peter-panning 0.004 contact blockers.
+public float2 computeReceiverPlaneDepthGradient(float3 worldNormal, ShadowCascadeParams cascade)
+{
+    float3 N = safeNormalize(worldNormal, float3(0.0, 1.0, 0.0));
+    float3 rx = cascade.lightViewProj[0].xyz;
+    float3 ry = cascade.lightViewProj[1].xyz;
+    float3 rz = cascade.lightViewProj[2].xyz;
+    float lenRx2 = dot(rx, rx);
+    float lenRy2 = dot(ry, ry);
+    float lenRz2 = dot(rz, rz);
+    if (lenRx2 <= 1e-8 || lenRy2 <= 1e-8 || lenRz2 <= 1e-8)
+        return float2(0.0, 0.0);
+
+    float nDotZ = dot(N, rz);
+    float minDen = 0.15 * sqrt(lenRz2);
+    float safeNDotZ = (nDotZ >= 0.0 ? 1.0 : -1.0) * max(abs(nDotZ), minDen);
+    float invZTerm = lenRz2 / safeNDotZ;
+    float dzDx = -(dot(N, rx) / lenRx2) * invZTerm;
+    float dzDy = -(dot(N, ry) / lenRy2) * invZTerm;
+    float2 atlasScale = max(cascade.atlasRect.zw, float2(1e-5, 1e-5));
+    return float2(dzDx * (2.0 / atlasScale.x), dzDy * (-2.0 / atlasScale.y));
+}
+
+// Tent-weighted 3x3 soft PCF shadow filter with per-tap receiver-plane depth correction.
 public float sampleShadowPcf3x3(Sampler2D shadowMap, float2 atlasUv, float2 atlasMin,
                                 float2 atlasMax, float compareDepth, float2 invMapSize,
-                                float pcfRadiusTexels)
+                                float pcfRadiusTexels, float2 receiverPlaneGrad = float2(0.0, 0.0))
 {
     static const float kWeights[9] = {
         0.0625, 0.1250, 0.0625,
@@ -174,15 +222,17 @@ public float sampleShadowPcf3x3(Sampler2D shadowMap, float2 atlasUv, float2 atla
     for (int i = 0; i < 9; ++i)
     {
         float2 tapUv = clamp(atlasUv + kOffsets[i] * invMapSize * radius, atlasMin, atlasMax);
-        sum += sampleShadowBilinearTap(shadowMap, tapUv, compareDepth, mapSize) * kWeights[i];
+        sum += sampleShadowBilinearTapRpdb(shadowMap, tapUv, atlasUv, compareDepth, mapSize,
+                                           receiverPlaneGrad) * kWeights[i];
     }
     return saturate(sum);
 }
 
-// 12-tap rotated Poisson-disk soft PCF filter for smooth architectural and billboard penumbras.
+// 12-tap rotated Poisson-disk soft PCF filter with per-tap receiver-plane depth correction.
 public float sampleShadowPcfPoisson12(Sampler2D shadowMap, float2 atlasUv, float2 atlasMin,
                                       float2 atlasMax, float compareDepth, float2 invMapSize,
-                                      float pcfRadiusTexels, float rotationRad)
+                                      float pcfRadiusTexels, float rotationRad,
+                                      float2 receiverPlaneGrad = float2(0.0, 0.0))
 {
     static const float2 kPoisson12[12] = {
         float2(-0.326212, -0.405810), float2(-0.840144, -0.073580),
@@ -203,7 +253,8 @@ public float sampleShadowPcfPoisson12(Sampler2D shadowMap, float2 atlasUv, float
         float2 d = kPoisson12[i];
         float2 rot = float2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
         float2 tapUv = clamp(atlasUv + rot * invMapSize * radius, atlasMin, atlasMax);
-        sum += sampleShadowBilinearTap(shadowMap, tapUv, compareDepth, mapSize);
+        sum += sampleShadowBilinearTapRpdb(shadowMap, tapUv, atlasUv, compareDepth, mapSize,
+                                           receiverPlaneGrad);
     }
     return saturate(sum * (1.0 / 12.0));
 }
@@ -255,6 +306,7 @@ float sampleSingleCascade(Sampler2D shadowMap, ShadowCascadeParams cascade, floa
 
     float depthBias = computeSlopeScaledDepthBias(ndl, cascade.biasAndPcf.y, cascade.biasAndPcf.z);
     float compareDepth = saturate(ndc.z - depthBias);
+    float2 receiverPlaneGrad = computeReceiverPlaneDepthGradient(N, cascade);
     float2 atlasMin = cascade.atlasRect.xy + invMapSize * 0.5;
     float2 atlasMax = cascade.atlasRect.xy + cascade.atlasRect.zw - invMapSize * 0.5;
     float2 atlasUv = cascade.atlasRect.xy + localUv * cascade.atlasRect.zw;
@@ -262,13 +314,15 @@ float sampleSingleCascade(Sampler2D shadowMap, ShadowCascadeParams cascade, floa
     if (usePoisson)
     {
         return sampleShadowPcfPoisson12(shadowMap, atlasUv, atlasMin, atlasMax, compareDepth,
-                                        invMapSize, cascade.biasAndPcf.w, rotationRad);
+                                        invMapSize, cascade.biasAndPcf.w, rotationRad,
+                                        receiverPlaneGrad);
     }
     return sampleShadowPcf3x3(shadowMap, atlasUv, atlasMin, atlasMax, compareDepth, invMapSize,
-                              cascade.biasAndPcf.w);
+                              cascade.biasAndPcf.w, receiverPlaneGrad);
 }
 
-// Evaluate cascaded/orthographic soft PCF shadow visibility in [0, 1] with smooth cascade blending.
+// Evaluate cascaded/orthographic soft PCF shadow visibility in [0, 1] with smooth cascade blending
+// and smooth far-cascade fadeout to 1.0 (unshadowed) beyond the last cascade's far split.
 public float sampleCascadedShadowPcf(Sampler2D shadowMap, float3 worldPos, float3 worldNormal,
                                      float viewDepth, CascadedShadowUniforms ubo, float2 screenSeed)
 {
@@ -276,6 +330,12 @@ public float sampleCascadedShadowPcf(Sampler2D shadowMap, float3 worldPos, float
     uint count = uint(clamp(round(ubo.lightDirAndCount.w), 0.0, float(kMaxShadowCascades)));
     if ((flags & kShadowFlagEnabled) == 0u || count == 0u || ubo.shadowParams.x <= 1e-4)
         return 1.0;
+
+    float lastFar = ubo.cascades[count - 1u].splitDepthsAndTexel.y;
+    if (viewDepth >= lastFar)
+        return 1.0;
+    float lastMargin = max(ubo.cascades[count - 1u].splitDepthsAndTexel.w, max(lastFar * 0.10, 1e-4));
+    float farFade = 1.0 - smoothstep(lastFar - lastMargin, lastFar, viewDepth);
 
     float blendFactor = 0.0;
     uint idx = selectShadowCascade(viewDepth, ubo, blendFactor);
@@ -295,7 +355,7 @@ public float sampleCascadedShadowPcf(Sampler2D shadowMap, float3 worldPos, float
                                             rotationRad);
         vis = lerp(vis, nextVis, blendFactor);
     }
-    return lerp(1.0, vis, saturate(ubo.shadowParams.x));
+    return lerp(1.0, vis, saturate(ubo.shadowParams.x) * farFade);
 }
 
 // Analytic 3D capsule / contact AO primitive for grounded actor feet and low-GPU fallback.
