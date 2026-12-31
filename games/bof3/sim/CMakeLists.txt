@@ -98,3 +98,70 @@ target_link_libraries(bof3_sim_world
 if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 	target_compile_options(bof3_sim_world PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 endif()
+
+# Phase 2.5: Pure headless Battle Turn Machine + data-driven/Luau Boss AI & Spell Pipeline.
+add_library(bof3_sim_battle STATIC
+	battle/battle_machine.cpp
+	battle/boss_ai_runner.cpp
+	battle/spell_pipeline.cpp
+)
+add_library(bof3::sim_battle ALIAS bof3_sim_battle)
+target_compile_features(bof3_sim_battle PUBLIC cxx_std_23)
+set_target_properties(bof3_sim_battle PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+target_sources(bof3_sim_battle PUBLIC
+	FILE_SET HEADERS
+	BASE_DIRS "${_games_root}"
+	FILES
+		battle/battle_machine.hpp
+		battle/battle_types.hpp
+		battle/boss_ai_runner.hpp
+		battle/spell_pipeline.hpp
+)
+
+target_link_libraries(bof3_sim_battle
+	PUBLIC
+		engine::core
+		engine::sim
+		bof3::systems
+		bof3::data
+		bof3::sim_rules
+	PRIVATE
+		engine::warnings
+)
+
+if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+	target_compile_options(bof3_sim_battle PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
+endif()
+
+# Phase 2.5: Pure headless Fishing and Fairy Village simulations.
+add_library(bof3_sim_minigames STATIC
+	minigames/fairy_village_sim.cpp
+	minigames/fishing_sim.cpp
+)
+add_library(bof3::sim_minigames ALIAS bof3_sim_minigames)
+target_compile_features(bof3_sim_minigames PUBLIC cxx_std_23)
+set_target_properties(bof3_sim_minigames PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+target_sources(bof3_sim_minigames PUBLIC
+	FILE_SET HEADERS
+	BASE_DIRS "${_games_root}"
+	FILES
+		minigames/fairy_village_sim.hpp
+		minigames/fishing_sim.hpp
+)
+
+target_link_libraries(bof3_sim_minigames
+	PUBLIC
+		engine::core
+		engine::sim
+		bof3::systems
+		bof3::data
+		bof3::sim_rules
+	PRIVATE
+		engine::warnings
+)
+
+if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+	target_compile_options(bof3_sim_minigames PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
+endif()
