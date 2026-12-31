@@ -1,6 +1,6 @@
+#include <engine/core/blake3.hpp>
 #include <engine/core/cook/default_processors.hpp>
 #include <engine/core/json/json.hpp>
-#include <engine/core/sha256.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -124,7 +124,7 @@ Str PixelFaithfulTexturePostProcessor::ConfigHash() const {
         .Key("emissive_luma_threshold")
         .value(m_config.emissive_luma_threshold)
         .EndObject();
-    return Sha256Hex(w.View());
+    return Blake3::Hex(w.View());
 }
 
 bool PixelFaithfulTexturePostProcessor::Process(const RawExtractedAsset& input, CookedAssetArtifact& artifact,
@@ -186,7 +186,7 @@ Str SurfaceMaterialDescriptorPostProcessor::ConfigHash() const {
         .Key("allow_water_foam")
         .value(m_config.allow_water_foam)
         .EndObject();
-    return Sha256Hex(w.View());
+    return Blake3::Hex(w.View());
 }
 
 bool SurfaceMaterialDescriptorPostProcessor::Process(const RawExtractedAsset& input, CookedAssetArtifact& artifact,
@@ -250,7 +250,7 @@ Str AudioNormalizationPostProcessor::ConfigHash() const {
         .Key("target_peak_dbfs")
         .value(m_config.target_peak_dbfs)
         .EndObject();
-    return Sha256Hex(w.View());
+    return Blake3::Hex(w.View());
 }
 
 bool AudioNormalizationPostProcessor::Process(const RawExtractedAsset& input, CookedAssetArtifact& artifact,
@@ -300,7 +300,7 @@ Str SchemaDataTablePostProcessor::ConfigHash() const {
         .Key("sort_object_keys")
         .value(m_config.sort_object_keys)
         .EndObject();
-    return Sha256Hex(w.View());
+    return Blake3::Hex(w.View());
 }
 
 bool SchemaDataTablePostProcessor::Process(const RawExtractedAsset& input, CookedAssetArtifact& artifact,

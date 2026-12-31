@@ -1,14 +1,17 @@
 #pragma once
 
-// Dual-world Play-In-Editor (PIE) coordinator managing isolated Play/Simulate sessions,
-// Eject/Possess transitions, PRE_SIM live patch injection, Fiedler fixed-dt stepping,
-// single-transaction KeepSimulationChanges promotion, and rewind resimulation suppression.
+// Dual-world Play-In-Editor (PIE) coordinator managing isolated PlaySession
+// (SimRuntime + RewindBuffer + isolated DocumentStore), Eject/Possess transitions,
+// PRE_SIM live patch injection, Fiedler fixed-dt stepping, single-transaction
+// KeepSimulationChanges promotion, and rewind resimulation suppression.
 
 #include <engine/core/scalars.hpp>
 #include <engine/core/types.hpp>
 #include <engine/sim/rewind.hpp>
+#include <engine/sim/runtime.hpp>
 #include <engine/sim/studio/document_store.hpp>
 
+#include <memory>
 #include <vector>
 
 namespace sim::studio {
@@ -32,6 +35,13 @@ struct PieStepResult {
     bool resimulating = false;
 };
 
+struct PlaySession {
+    std::unique_ptr<sim::SimRuntime> runtime{};
+    sim::RewindBuffer rewind{};
+    DocumentStore play_store{};
+    DocumentStore initial_snapshot{};
+};
+
 class PieCoordinator;
 
 class ScopedResimulation {
@@ -46,7 +56,7 @@ public:
 
 private:
     PieCoordinator* m_coordinator = nullptr;
-    sim::ScopedResimulation m_sim_guard{nullptr};
+    sim::ScopedResimulation m_sim_guard;
 };
 
 class PieCoordinator {
@@ -57,8 +67,8 @@ public:
 
     PieCoordinator() = default;
 
-    bool StartPlay(const DocumentStore& edit_store);
-    bool StartSimulate(const DocumentStore& edit_store);
+    bool StartPlay(const DocumentStore& edit_store, sim::RewindConfig rewind_cfg = {});
+    bool StartSimulate(const DocumentStore& edit_store, sim::RewindConfig rewind_cfg = {});
 
     bool Eject() noexcept;
     bool Possess() noexcept;
@@ -81,18 +91,29 @@ public:
     [[nodiscard]] bool IsStudioCameraActive() const noexcept {
         return m_mode == PieMode::Edit || m_mode == PieMode::Simulate;
     }
-    [[nodiscard]] DocumentStore* PlayStore() noexcept { return m_play_store ? &(*m_play_store) : nullptr; }
-    [[nodiscard]] const DocumentStore* PlayStore() const noexcept { return m_play_store ? &(*m_play_store) : nullptr; }
+    [[nodiscard]] PlaySession* Session() noexcept { return m_session.get(); }
+    [[nodiscard]] const PlaySession* Session() const noexcept { return m_session.get(); }
+    [[nodiscard]] sim::SimRuntime* PlayRuntime() noexcept { return m_session ? m_session->runtime.get() : nullptr; }
+    [[nodiscard]] const sim::SimRuntime* PlayRuntime() const noexcept {
+        return m_session ? m_session->runtime.get() : nullptr;
+    }
+    [[nodiscard]] sim::RewindBuffer* PlayRewind() noexcept { return m_session ? &m_session->rewind : nullptr; }
+    [[nodiscard]] const sim::RewindBuffer* PlayRewind() const noexcept {
+        return m_session ? &m_session->rewind : nullptr;
+    }
+    [[nodiscard]] DocumentStore* PlayStore() noexcept { return m_session ? &m_session->play_store : nullptr; }
+    [[nodiscard]] const DocumentStore* PlayStore() const noexcept {
+        return m_session ? &m_session->play_store : nullptr;
+    }
     [[nodiscard]] u64 TotalSimTicks() const noexcept { return m_total_sim_ticks; }
     [[nodiscard]] usize PendingPatchCount() const noexcept { return m_pending_patches.size(); }
 
 private:
-    bool StartSession(const DocumentStore& edit_store, PieMode target_mode);
+    bool StartSession(const DocumentStore& edit_store, PieMode target_mode, sim::RewindConfig rewind_cfg);
 
     PieMode m_mode = PieMode::Edit;
     PieMode m_resume_mode = PieMode::Play;
-    Opt<DocumentStore> m_initial_snapshot{};
-    Opt<DocumentStore> m_play_store{};
+    std::unique_ptr<PlaySession> m_session{};
     std::vector<LivePatch> m_pending_patches{};
     f64 m_accumulator_sec = 0.0;
     u64 m_total_sim_ticks = 0u;

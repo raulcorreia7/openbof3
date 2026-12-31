@@ -333,10 +333,26 @@ engine_editor_status_t engine_editor_query_domain_json(const engine_editor_sessi
             return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "empty domain name");
         }
         Str json;
-        if (!session->host->QueryDomainJson(domain_name, json)) {
-            return SetError(session, ENGINE_EDITOR_NOT_FOUND, "domain query failed or unsupported");
+        if (session->host->QueryDomainJson(domain_name, json)) {
+            return WriteUtf8Buffer(session, json, out_json, json_cap, out_written);
         }
-        return WriteUtf8Buffer(session, json, out_json, json_cap, out_written);
+        const StrView domain{domain_name};
+        constexpr StrView kEntityPrefix = "entity:";
+        if (domain.starts_with(kEntityPrefix)) {
+            const StrView key = domain.substr(kEntityPrefix.size());
+            if (auto ent = SerializeDocEntityJson(ActiveDocStore(*session), key); ent.has_value()) {
+                return WriteUtf8Buffer(session, *ent, out_json, json_cap, out_written);
+            }
+            return SetError(session, ENGINE_EDITOR_NOT_FOUND, "entity not found");
+        }
+        if (domain == "document") {
+            return WriteUtf8Buffer(session, SerializeDocListJson(ActiveDocStore(*session)), out_json, json_cap,
+                                   out_written);
+        }
+        if (domain == "pie") {
+            return WriteUtf8Buffer(session, SerializePieStatusJson(*session), out_json, json_cap, out_written);
+        }
+        return SetError(session, ENGINE_EDITOR_NOT_FOUND, "domain query failed or unsupported");
     });
 }
 
@@ -455,6 +471,193 @@ engine_editor_status_t engine_editor_cook_recook(engine_editor_session_t* sessio
         if (!rec) return SetError(session, ENGINE_EDITOR_PARSE_ERROR, rec.error());
         ClearError(session);
         return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_render_rgba(engine_editor_session_t* session, core::u8* out_rgba,
+                                                 core::usize rgba_cap, core::u32* inout_width,
+                                                 core::u32* inout_height) {
+    return SessionCall(session,
+                       [&]() { return RenderSessionRgba(*session, out_rgba, rgba_cap, inout_width, inout_height); });
+}
+
+engine_editor_status_t engine_editor_pie_start_play(engine_editor_session_t* session) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (!session->pie.StartPlay(session->doc_store)) {
+            return SetError(session, ENGINE_EDITOR_INVALID_STATE, "PIE session is already active");
+        }
+        session->play_state = ENGINE_EDITOR_PLAY_RUNNING;
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_pie_start_simulate(engine_editor_session_t* session) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (!session->pie.StartSimulate(session->doc_store)) {
+            return SetError(session, ENGINE_EDITOR_INVALID_STATE, "PIE session is already active");
+        }
+        session->play_state = ENGINE_EDITOR_PLAY_RUNNING;
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_pie_eject(engine_editor_session_t* session) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (!session->pie.Eject()) {
+            return SetError(session, ENGINE_EDITOR_INVALID_STATE, "cannot eject outside PIE Play mode");
+        }
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_pie_possess(engine_editor_session_t* session) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (!session->pie.Possess()) {
+            return SetError(session, ENGINE_EDITOR_INVALID_STATE, "cannot possess outside PIE Simulate mode");
+        }
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_pie_stop(engine_editor_session_t* session) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        (void)session->pie.Stop();
+        session->play_state = ENGINE_EDITOR_PLAY_STOPPED;
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_pie_keep_changes(engine_editor_session_t* session) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (!session->pie.IsActive()) {
+            return SetError(session, ENGINE_EDITOR_INVALID_STATE, "no active PIE session to promote");
+        }
+        (void)session->pie.KeepSimulationChanges(session->doc_store);
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_doc_create_object(engine_editor_session_t* session, const char* type_name,
+                                                       const char* display_name, engine_editor_doc_id_t prototype_id,
+                                                       engine_editor_doc_id_t parent_id,
+                                                       engine_editor_doc_id_t* out_id) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (out_id != nullptr) *out_id = ENGINE_EDITOR_DOC_ID_INVALID;
+        if (type_name == nullptr || type_name[0] == '\0' || display_name == nullptr || out_id == nullptr) {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid doc_create_object arguments");
+        }
+        auto& store = ActiveDocStore(*session);
+        const auto proto = sim::studio::DocObjectId::Unpack(prototype_id);
+        const auto parent = sim::studio::DocObjectId::Unpack(parent_id);
+        const auto created = store.CreateObject(type_name, display_name, proto, parent);
+        if (!created.Valid()) {
+            return SetError(session, ENGINE_EDITOR_NOT_FOUND, "invalid prototype_id or parent_id");
+        }
+        *out_id = created.Packed();
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_doc_destroy_object(engine_editor_session_t* session,
+                                                        engine_editor_doc_id_t object_id) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        const auto id = sim::studio::DocObjectId::Unpack(object_id);
+        if (!id.Valid()) {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid object_id");
+        }
+        if (!ActiveDocStore(*session).DestroyObject(id)) {
+            return SetError(session, ENGINE_EDITOR_NOT_FOUND, "document object not found");
+        }
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_doc_reparent_object(engine_editor_session_t* session,
+                                                         engine_editor_doc_id_t child_id,
+                                                         engine_editor_doc_id_t new_parent_id) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        const auto child = sim::studio::DocObjectId::Unpack(child_id);
+        if (!child.Valid()) {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid child_id");
+        }
+        const auto parent = sim::studio::DocObjectId::Unpack(new_parent_id);
+        if (!ActiveDocStore(*session).ReparentObject(child, parent)) {
+            return SetError(session, ENGINE_EDITOR_INVALID_STATE, "reparent rejected (missing object or cycle)");
+        }
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_doc_set_property_json(engine_editor_session_t* session,
+                                                           engine_editor_doc_id_t object_id, core::u32 prop_index,
+                                                           const char* value_json, core::u64 merge_key) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        const auto id = sim::studio::DocObjectId::Unpack(object_id);
+        if (!id.Valid() || value_json == nullptr) {
+            return SetError(session, ENGINE_EDITOR_INVALID_ARGUMENT, "invalid doc_set_property_json arguments");
+        }
+        auto parsed = ParseDocPropertyJson(value_json);
+        if (!parsed) {
+            return SetError(session, ENGINE_EDITOR_PARSE_ERROR, parsed.error());
+        }
+        auto& store = ActiveDocStore(*session);
+        if (store.FindObject(id) == nullptr) {
+            return SetError(session, ENGINE_EDITOR_NOT_FOUND, "document object not found");
+        }
+        if (parsed->has_value()) {
+            if (!store.SetProperty(id, prop_index, std::move(**parsed), merge_key)) {
+                return SetError(session, ENGINE_EDITOR_NOT_FOUND, "failed to set document property");
+            }
+        } else {
+            (void)store.RevertProperty(id, prop_index);
+        }
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_doc_undo(engine_editor_session_t* session) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (!ActiveDocStore(*session).Undo()) {
+            return SetError(session, ENGINE_EDITOR_INVALID_STATE, "nothing to undo");
+        }
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_doc_redo(engine_editor_session_t* session) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        if (!ActiveDocStore(*session).Redo()) {
+            return SetError(session, ENGINE_EDITOR_INVALID_STATE, "nothing to redo");
+        }
+        ClearError(session);
+        return ENGINE_EDITOR_OK;
+    });
+}
+
+engine_editor_status_t engine_editor_doc_list_json(const engine_editor_session_t* session, char* out_json,
+                                                   core::usize json_cap, core::usize* out_written) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        const Str json = SerializeDocListJson(ActiveDocStore(*session));
+        return WriteUtf8Buffer(session, json, out_json, json_cap, out_written);
+    });
+}
+
+engine_editor_status_t engine_editor_reflect_schema_json(const engine_editor_session_t* session, char* out_json,
+                                                         core::usize json_cap, core::usize* out_written) {
+    return SessionCall(session, [&]() -> engine_editor_status_t {
+        const Str json = SerializeReflectSchemaJson(*session);
+        return WriteUtf8Buffer(session, json, out_json, json_cap, out_written);
     });
 }
 

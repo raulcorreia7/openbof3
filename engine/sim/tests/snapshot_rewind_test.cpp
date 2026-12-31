@@ -407,7 +407,7 @@ TEST_CASE("sim::studio::DocumentStore: prototypes, overrides, tombstones, merge_
     const DocObjectId inst = store.CreateObject("Light", "Hallway Torch", proto);
     REQUIRE(inst.Valid());
     CHECK(std::get<f64>(*store.ResolveProperty(inst, kPropRadius)) == doctest::Approx(4.0));
-    CHECK(store.FindObject(inst)->override_bits == 0u);
+    CHECK_FALSE(store.FindObject(inst)->HasAnyOverrideBits());
 
     // Override + drag coalescing via merge_key collapses consecutive slider edits into 1 undo step.
     const usize depth_before_drag = store.UndoDepth();
@@ -416,19 +416,19 @@ TEST_CASE("sim::studio::DocumentStore: prototypes, overrides, tombstones, merge_
     REQUIRE(store.SetProperty(inst, kPropRadius, 8.0, kSliderMergeKey));
     CHECK((store.UndoDepth() == depth_before_drag + 1u && store.RedoDepth() == 0u));
     CHECK(std::get<f64>(*store.ResolveProperty(inst, kPropRadius)) == doctest::Approx(8.0));
-    CHECK((store.FindObject(inst)->override_bits & (u64{1} << kPropRadius)) != 0u);
+    CHECK(store.FindObject(inst)->HasOverrideBit(kPropRadius));
 
     // Undo restores prototype inheritance; Redo reapplies coalesced final value.
     REQUIRE(store.Undo());
     CHECK((store.UndoDepth() == depth_before_drag && store.RedoDepth() == 1u));
     CHECK(std::get<f64>(*store.ResolveProperty(inst, kPropRadius)) == doctest::Approx(4.0));
-    CHECK(store.FindObject(inst)->override_bits == 0u);
+    CHECK_FALSE(store.FindObject(inst)->HasAnyOverrideBits());
     REQUIRE(store.Redo());
     CHECK(std::get<f64>(*store.ResolveProperty(inst, kPropRadius)) == doctest::Approx(8.0));
 
     // Revert clears override bit so prototype value shines through; Rollback discards uncommitted edits.
     REQUIRE(store.RevertProperty(inst, kPropRadius));
-    CHECK((store.FindObject(inst)->override_bits == 0u &&
+    CHECK((!store.FindObject(inst)->HasAnyOverrideBits() &&
            std::get<f64>(*store.ResolveProperty(inst, kPropRadius)) == doctest::Approx(4.0)));
     REQUIRE(store.BeginTransaction("Cancel Edit"));
     REQUIRE(store.SetProperty(inst, kPropIntensity, 9.0));
@@ -536,9 +536,169 @@ TEST_CASE(
     // StartSimulate begins directly in Simulate mode with isolated snapshot and zero leak on Stop.
     REQUIRE(pie.StartSimulate(edit_store));
     CHECK((pie.Mode() == PieMode::Simulate && pie.IsStudioCameraActive()));
+    REQUIRE((pie.Session() != nullptr && pie.PlayRuntime() != nullptr && pie.PlayRewind() != nullptr));
     REQUIRE(pie.PlayStore()->SetProperty(actor, kPropSpeed, 42.0));
     CHECK(pie.Stop() < 10.0);
+    CHECK((pie.Session() == nullptr && pie.PlayRuntime() == nullptr && pie.PlayRewind() == nullptr));
     CHECK(std::get<f64>(*edit_store.ResolveProperty(actor, kPropSpeed)) == doctest::Approx(5.0));
+}
+
+TEST_CASE("sim::studio::DocumentStore: unlimited override bitset, Create/Destroy/Reparent undo/redo, and nested tx") {
+    using namespace sim::studio;
+    constexpr u32 kPropHigh200 = 200u;
+    constexpr u32 kPropHigh1024 = 1024u;
+
+    DocumentStore store{};
+    const DocObjectId proto = store.CreateObject("Archetype", "Hero Template");
+    REQUIRE(proto.Valid());
+    REQUIRE(store.SetProperty(proto, kPropHigh200, core::Str{"default_200"}));
+    REQUIRE(store.SetProperty(proto, kPropHigh1024, i64{777}));
+    CHECK((store.HasOverrideBit(proto, kPropHigh200) && store.HasOverrideBit(proto, kPropHigh1024)));
+
+    const DocObjectId root_a = store.CreateObject("Group", "RootA");
+    const DocObjectId root_b = store.CreateObject("Group", "RootB");
+    const DocObjectId inst = store.CreateObject("Hero", "Hero Instance", proto, root_a);
+    REQUIRE((root_a.Valid() && root_b.Valid() && inst.Valid()));
+    CHECK(store.ObjectCount() == 4u);
+
+    // Unlimited property index inheritance + override + undo/redo + revert.
+    CHECK(std::get<core::Str>(*store.ResolveProperty(inst, kPropHigh200)) == "default_200");
+    CHECK(std::get<i64>(*store.ResolveProperty(inst, kPropHigh1024)) == 777);
+    CHECK_FALSE(store.HasOverrideBit(inst, kPropHigh200));
+
+    REQUIRE(store.SetProperty(inst, kPropHigh200, core::Str{"override_200"}));
+    REQUIRE(store.SetProperty(inst, kPropHigh1024, i64{999}));
+    CHECK((store.HasOverrideBit(inst, kPropHigh200) && store.HasOverrideBit(inst, kPropHigh1024)));
+    CHECK(std::get<core::Str>(*store.ResolveProperty(inst, kPropHigh200)) == "override_200");
+    CHECK(std::get<i64>(*store.ResolveProperty(inst, kPropHigh1024)) == 999);
+
+    REQUIRE(store.Undo());
+    CHECK((!store.HasOverrideBit(inst, kPropHigh1024) &&
+           std::get<i64>(*store.ResolveProperty(inst, kPropHigh1024)) == 777));
+    REQUIRE(store.Redo());
+    CHECK((store.HasOverrideBit(inst, kPropHigh1024) &&
+           std::get<i64>(*store.ResolveProperty(inst, kPropHigh1024)) == 999));
+    REQUIRE(store.RevertProperty(inst, kPropHigh200));
+    CHECK((!store.HasOverrideBit(inst, kPropHigh200) &&
+           std::get<core::Str>(*store.ResolveProperty(inst, kPropHigh200)) == "default_200"));
+
+    // ReparentObject: cycle rejection + full undo/redo chain.
+    CHECK_FALSE(store.ReparentObject(root_a, root_a));
+    CHECK_FALSE(store.ReparentObject(root_a, inst));
+    REQUIRE(store.ReparentObject(inst, root_b));
+    CHECK((store.FindObject(inst)->parent_id == root_b && store.FindObject(root_a)->children.empty() &&
+           store.FindObject(root_b)->children.size() == 1u && store.FindObject(root_b)->children[0] == inst));
+    REQUIRE(store.Undo());
+    CHECK((store.FindObject(inst)->parent_id == root_a && store.FindObject(root_b)->children.empty() &&
+           store.FindObject(root_a)->children.size() == 1u && store.FindObject(root_a)->children[0] == inst));
+    REQUIRE(store.Redo());
+    CHECK(store.FindObject(inst)->parent_id == root_b);
+
+    // DestroyObject prototype + Undo restores exact generational handle & prototype inheritance.
+    REQUIRE(store.DestroyObject(proto));
+    CHECK((store.FindObject(proto) == nullptr && store.ObjectCount() == 3u));
+    CHECK_FALSE(store.ResolveProperty(inst, kPropHigh200).has_value());
+    REQUIRE(store.Undo());
+    CHECK((store.FindObject(proto) != nullptr && store.ObjectCount() == 4u));
+    CHECK(std::get<core::Str>(*store.ResolveProperty(inst, kPropHigh200)) == "default_200");
+    REQUIRE(store.Redo());
+    CHECK((store.FindObject(proto) == nullptr && store.ObjectCount() == 3u));
+    REQUIRE(store.Undo());
+    CHECK(store.ObjectCount() == 4u);
+
+    // DestroyObject parent detaches child and Undo restores exact parent/child links.
+    REQUIRE(store.DestroyObject(root_b));
+    CHECK((store.FindObject(root_b) == nullptr && store.FindObject(inst)->parent_id == DocObjectId{}));
+    REQUIRE(store.Undo());
+    CHECK((store.FindObject(root_b) != nullptr && store.FindObject(inst)->parent_id == root_b &&
+           store.FindObject(root_b)->children.size() == 1u && store.FindObject(root_b)->children[0] == inst));
+
+    // CreateObject undo & redo restores exact generational DocObjectId.
+    const DocObjectId leaf = store.CreateObject("Prop", "Crate", {}, root_b);
+    REQUIRE(leaf.Valid());
+    CHECK((store.ObjectCount() == 5u && store.FindObject(root_b)->children.size() == 2u));
+    REQUIRE(store.Undo());
+    CHECK((store.FindObject(leaf) == nullptr && store.ObjectCount() == 4u &&
+           store.FindObject(root_b)->children.size() == 1u));
+    REQUIRE(store.Redo());
+    CHECK((store.FindObject(leaf) != nullptr && store.ObjectCount() == 5u &&
+           store.FindObject(leaf)->parent_id == root_b && store.FindObject(root_b)->children.size() == 2u));
+
+    // Nested transactions: inner rollback preserves outer; inner commit merges into single outer undo step.
+    const usize undo_before_nested = store.UndoDepth();
+    REQUIRE(store.BeginTransaction("Outer"));
+    CHECK(store.TransactionDepth() == 1u);
+    const DocObjectId extra = store.CreateObject("Prop", "Lamp", {}, root_a);
+    REQUIRE(extra.Valid());
+
+    REQUIRE(store.BeginTransaction("InnerCancel"));
+    CHECK(store.TransactionDepth() == 2u);
+    REQUIRE(store.SetProperty(extra, kPropHigh200, core::Str{"canceled"}));
+    REQUIRE(store.ReparentObject(extra, root_b));
+    REQUIRE(store.RollbackTransaction());
+    CHECK((store.TransactionDepth() == 1u && store.FindObject(extra)->parent_id == root_a &&
+           !store.ResolveProperty(extra, kPropHigh200).has_value()));
+
+    REQUIRE(store.BeginTransaction("InnerCommit"));
+    REQUIRE(store.SetProperty(extra, kPropHigh200, core::Str{"committed_200"}));
+    REQUIRE(store.CommitTransaction());
+    CHECK(store.TransactionDepth() == 1u);
+    REQUIRE(store.CommitTransaction());
+    CHECK((store.TransactionDepth() == 0u && store.UndoDepth() == undo_before_nested + 1u));
+    CHECK(std::get<core::Str>(*store.ResolveProperty(extra, kPropHigh200)) == "committed_200");
+
+    // Single Undo reverses the entire nested transaction atomically.
+    REQUIRE(store.Undo());
+    CHECK((store.FindObject(extra) == nullptr && store.ObjectCount() == 5u));
+    REQUIRE(store.Redo());
+    CHECK((store.FindObject(extra) != nullptr &&
+           std::get<core::Str>(*store.ResolveProperty(extra, kPropHigh200)) == "committed_200"));
+}
+
+TEST_CASE("sim::studio::PieCoordinator: isolated PlaySession runtime/rewind and KeepChanges structural diffs") {
+    using namespace sim::studio;
+    constexpr u32 kProp200 = 200u;
+
+    DocumentStore edit_store{};
+    const DocObjectId group_a = edit_store.CreateObject("Group", "A");
+    const DocObjectId group_b = edit_store.CreateObject("Group", "B");
+    const DocObjectId actor = edit_store.CreateObject("Actor", "Knight", {}, group_a);
+    const DocObjectId prop = edit_store.CreateObject("Prop", "Barrel", {}, group_a);
+    REQUIRE(edit_store.SetProperty(actor, kProp200, i64{10}));
+
+    PieCoordinator pie{};
+    REQUIRE(pie.StartPlay(edit_store, sim::RewindConfig{.capacity = 16u}));
+    REQUIRE((pie.PlayRuntime() != nullptr && pie.PlayRewind() != nullptr && pie.PlayRewind()->Capacity() == 16u));
+
+    // Mutate PlayStore (high prop index, reparent, destroy) and step isolated SimRuntime.
+    REQUIRE(pie.PlayStore()->SetProperty(actor, kProp200, i64{42}));
+    REQUIRE(pie.PlayStore()->ReparentObject(actor, group_b));
+    REQUIRE(pie.PlayStore()->DestroyObject(prop));
+    const PieStepResult res = pie.StepFrame(1.0 / 30.0, 1.0 / 60.0);
+    CHECK((res.sim_ticks == 2u && pie.TotalSimTicks() == 2u));
+
+    // ScopedResimulation activates PlayRewind()->IsResimulating() as well as global sim::IsResimulating().
+    {
+        sim::studio::ScopedResimulation guard{pie};
+        CHECK((pie.IsResimulating() && pie.PlayRewind()->IsResimulating() && sim::IsResimulating()));
+    }
+    CHECK_FALSE((pie.IsResimulating() || pie.PlayRewind()->IsResimulating() || sim::IsResimulating()));
+
+    // Edit store remains completely untouched before KeepSimulationChanges.
+    CHECK((std::get<i64>(*edit_store.ResolveProperty(actor, kProp200)) == 10 &&
+           edit_store.FindObject(actor)->parent_id == group_a && edit_store.FindObject(prop) != nullptr));
+
+    const usize undo_before = edit_store.UndoDepth();
+    REQUIRE(pie.KeepSimulationChanges(edit_store));
+    CHECK(edit_store.UndoDepth() == undo_before + 1u);
+    CHECK((std::get<i64>(*edit_store.ResolveProperty(actor, kProp200)) == 42 &&
+           edit_store.FindObject(actor)->parent_id == group_b && edit_store.FindObject(prop) == nullptr));
+    CHECK(pie.Stop() < 10.0);
+
+    // One Undo reverts all promoted property + reparent + destroy changes together.
+    REQUIRE(edit_store.Undo());
+    CHECK((std::get<i64>(*edit_store.ResolveProperty(actor, kProp200)) == 10 &&
+           edit_store.FindObject(actor)->parent_id == group_a && edit_store.FindObject(prop) != nullptr));
 }
 
 TEST_CASE("sim::RewindBuffer: async zstd compression via core::JobSystem and double-buffered staging") {

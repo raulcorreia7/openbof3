@@ -1,9 +1,29 @@
 #include "c_test_check.h"
 
 #include <sdk/editor_ffi.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <threads.h>
+
+/* Exact ABI v1 POD size & layout locks matching the C11 editor host contract. */
+_Static_assert(sizeof(engine_editor_timeline_t) == 64U, "engine_editor_timeline_t must stay 64 bytes");
+_Static_assert(offsetof(engine_editor_timeline_t, play_state) == 4U, "timeline.play_state offset mismatch");
+_Static_assert(offsetof(engine_editor_timeline_t, current_tick) == 8U, "timeline.current_tick offset mismatch");
+_Static_assert(offsetof(engine_editor_timeline_t, has_snapshots) == 56U, "timeline.has_snapshots offset mismatch");
+
+_Static_assert(sizeof(engine_editor_camera_t) == 80U, "engine_editor_camera_t must stay 80 bytes");
+_Static_assert(offsetof(engine_editor_camera_t, target) == 8U, "camera.target offset mismatch");
+_Static_assert(offsetof(engine_editor_camera_t, rotation) == 32U, "camera.rotation offset mismatch");
+_Static_assert(offsetof(engine_editor_camera_t, cut_epoch) == 64U, "camera.cut_epoch offset mismatch");
+_Static_assert(offsetof(engine_editor_camera_t, override_enabled) == 74U, "camera.override_enabled offset mismatch");
+
+#if defined(__LP64__) || defined(_WIN64)
+_Static_assert(sizeof(engine_editor_config_t) == 56U, "engine_editor_config_t must stay 56 bytes on 64-bit");
+_Static_assert(offsetof(engine_editor_config_t, pack_path) == 8U, "config.pack_path offset mismatch");
+_Static_assert(offsetof(engine_editor_config_t, fixed_dt) == 24U, "config.fixed_dt offset mismatch");
+_Static_assert(offsetof(engine_editor_config_t, rng_seed) == 48U, "config.rng_seed offset mismatch");
+#endif
 
 static float AbsF(float v) {
     return v < 0.0f ? -v : v;
@@ -59,6 +79,18 @@ static int TestAbiAndStructSizeValidation(void) {
 
     cfg.struct_size = (uint32_t)sizeof(cfg);
     CHECK(engine_editor_create_standalone(&cfg, &s) == ENGINE_EDITOR_OK && s != NULL);
+
+    engine_editor_timeline_t init_tl = {0};
+    init_tl.struct_size = (uint32_t)sizeof(init_tl);
+    CHECK(engine_editor_get_timeline(s, &init_tl) == ENGINE_EDITOR_OK &&
+          init_tl.play_state == (uint32_t)ENGINE_EDITOR_PLAY_STOPPED);
+
+    /* Verify deterministic headless studio backdrop RGBA on a blank standalone session. */
+    uint32_t bw = 64U;
+    uint32_t bh = 48U;
+    uint8_t blank_rgba[64U * 48U * 4U];
+    CHECK_EQ(engine_editor_render_rgba(s, blank_rgba, sizeof(blank_rgba), &bw, &bh), ENGINE_EDITOR_OK);
+    CHECK(bw == 64U && bh == 48U && blank_rgba[3] == 255U);
 
     engine_editor_timeline_t short_tl = {0};
     short_tl.struct_size = (uint32_t)sizeof(uint32_t);
@@ -117,6 +149,121 @@ static int TestPrototypesAndLuau(engine_editor_session_t* s) {
     CHECK(strlen(engine_editor_last_error(s)) > 0U);
     size_t err_len = 0U;
     CHECK_EQ(engine_editor_luau_take_rule_error(s, NULL, 0U, &err_len), ENGINE_EDITOR_NOT_FOUND);
+    return 0;
+}
+
+static int TestRenderPieDocAndReflect(engine_editor_session_t* s) {
+    /* 1. engine_editor_render_rgba two-call size query + live pixel rasterization + custom size. */
+    uint32_t rw = 0U;
+    uint32_t rh = 0U;
+    CHECK_EQ(engine_editor_render_rgba(s, NULL, 0U, &rw, &rh), ENGINE_EDITOR_BUFFER_TOO_SMALL);
+    CHECK(rw > 0U && rh > 0U);
+
+    rw = 160U;
+    rh = 90U;
+    uint8_t small_rgba[16U] = {0};
+    CHECK_EQ(engine_editor_render_rgba(s, small_rgba, sizeof(small_rgba), &rw, &rh), ENGINE_EDITOR_BUFFER_TOO_SMALL);
+
+    uint8_t rgba_a[160U * 90U * 4U] = {0};
+    uint8_t rgba_b[160U * 90U * 4U] = {0};
+    CHECK_EQ(engine_editor_render_rgba(s, rgba_a, sizeof(rgba_a), &rw, &rh), ENGINE_EDITOR_OK);
+    CHECK(rw == 160U && rh == 90U && rgba_a[3] == 255U);
+
+    size_t non_black = 0U;
+    for (size_t i = 0U; i < sizeof(rgba_a); i += 4U) {
+        if (rgba_a[i] > 0U || rgba_a[i + 1U] > 0U || rgba_a[i + 2U] > 0U) ++non_black;
+    }
+    CHECK(non_black > 100U);
+
+    CHECK_EQ(engine_editor_step_ticks(s, 3U), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_render_rgba(s, rgba_b, sizeof(rgba_b), &rw, &rh), ENGINE_EDITOR_OK);
+    CHECK(memcmp(rgba_a, rgba_b, sizeof(rgba_a)) != 0);
+
+    /* 2. DocumentStore C11 API (in Edit mode): unlimited prop_index (200), Create/Destroy/Reparent, undo/redo,
+     * entity:<id>. */
+    CHECK_EQ(engine_editor_pie_stop(s), ENGINE_EDITOR_OK);
+    engine_editor_doc_id_t grp_a = ENGINE_EDITOR_DOC_ID_INVALID;
+    engine_editor_doc_id_t grp_b = ENGINE_EDITOR_DOC_ID_INVALID;
+    engine_editor_doc_id_t light = ENGINE_EDITOR_DOC_ID_INVALID;
+    CHECK_EQ(engine_editor_doc_create_object(s, "Group", "GroupA", ENGINE_EDITOR_DOC_ID_INVALID,
+                                             ENGINE_EDITOR_DOC_ID_INVALID, &grp_a),
+             ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_doc_create_object(s, "Group", "GroupB", ENGINE_EDITOR_DOC_ID_INVALID,
+                                             ENGINE_EDITOR_DOC_ID_INVALID, &grp_b),
+             ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_doc_create_object(s, "Light", "Lantern", ENGINE_EDITOR_DOC_ID_INVALID, grp_a, &light),
+             ENGINE_EDITOR_OK);
+    CHECK(grp_a != ENGINE_EDITOR_DOC_ID_INVALID && grp_b != ENGINE_EDITOR_DOC_ID_INVALID &&
+          light != ENGINE_EDITOR_DOC_ID_INVALID);
+
+    CHECK_EQ(engine_editor_doc_set_property_json(s, light, 200U, "12.5", 0U), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_doc_set_property_json(s, light, 1U, "[1.0,2.0,3.0]", 0U), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_doc_set_property_json(s, light, 2U, "{broken", 0U), ENGINE_EDITOR_PARSE_ERROR);
+
+    CHECK_EQ(engine_editor_doc_reparent_object(s, light, grp_b), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_doc_reparent_object(s, grp_b, light), ENGINE_EDITOR_INVALID_STATE);
+
+    char* doc_json = AllocQuery(s, engine_editor_doc_list_json, 20U);
+    CHECK(doc_json && strstr(doc_json, "\"count\":3") && strstr(doc_json, "\"Lantern\"") &&
+          strstr(doc_json, "\"200\":12.5"));
+    free(doc_json);
+
+    /* query_domain_json("entity:<id>") resolves document entity by packed ID or display name. */
+    char ent_buf[1024];
+    size_t ent_written = 0U;
+    CHECK(engine_editor_query_domain_json(s, "entity:Lantern", ent_buf, sizeof(ent_buf), &ent_written) ==
+              ENGINE_EDITOR_OK &&
+          strstr(ent_buf, "\"Lantern\"") && strstr(ent_buf, "\"200\":12.5"));
+    CHECK_EQ(engine_editor_query_domain_json(s, "entity:nonexistent_999", ent_buf, sizeof(ent_buf), &ent_written),
+             ENGINE_EDITOR_NOT_FOUND);
+
+    /* Destroy + undo + redo chain. */
+    CHECK_EQ(engine_editor_doc_destroy_object(s, light), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_query_domain_json(s, "entity:Lantern", ent_buf, sizeof(ent_buf), &ent_written),
+             ENGINE_EDITOR_NOT_FOUND);
+    CHECK_EQ(engine_editor_doc_undo(s), ENGINE_EDITOR_OK);
+    CHECK(engine_editor_query_domain_json(s, "entity:Lantern", ent_buf, sizeof(ent_buf), &ent_written) ==
+              ENGINE_EDITOR_OK &&
+          strstr(ent_buf, "\"200\":12.5"));
+    CHECK_EQ(engine_editor_doc_redo(s), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_query_domain_json(s, "entity:Lantern", ent_buf, sizeof(ent_buf), &ent_written),
+             ENGINE_EDITOR_NOT_FOUND);
+    CHECK_EQ(engine_editor_doc_undo(s), ENGINE_EDITOR_OK);
+
+    /* 3. PIE C11 lifecycle: Play -> Eject -> Possess -> KeepChanges -> Stop + isolation check. */
+    CHECK_EQ(engine_editor_pie_stop(s), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_pie_eject(s), ENGINE_EDITOR_INVALID_STATE);
+    CHECK_EQ(engine_editor_pie_start_play(s), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_pie_start_play(s), ENGINE_EDITOR_INVALID_STATE);
+    CHECK_EQ(engine_editor_pie_eject(s), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_pie_possess(s), ENGINE_EDITOR_OK);
+
+    /* Mutate in Play, Stop WITHOUT keep_changes -> edit store remains 12.5. */
+    CHECK_EQ(engine_editor_doc_set_property_json(s, light, 200U, "99.0", 0U), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_pie_stop(s), ENGINE_EDITOR_OK);
+    CHECK(engine_editor_query_domain_json(s, "entity:Lantern", ent_buf, sizeof(ent_buf), &ent_written) ==
+              ENGINE_EDITOR_OK &&
+          strstr(ent_buf, "\"200\":12.5"));
+
+    /* StartSimulate -> mutate -> keep_changes -> Stop -> edit store has 77.5 and undoes cleanly back to 12.5. */
+    CHECK_EQ(engine_editor_pie_start_simulate(s), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_doc_set_property_json(s, light, 200U, "77.5", 0U), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_pie_keep_changes(s), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_pie_stop(s), ENGINE_EDITOR_OK);
+    CHECK(engine_editor_query_domain_json(s, "entity:Lantern", ent_buf, sizeof(ent_buf), &ent_written) ==
+              ENGINE_EDITOR_OK &&
+          strstr(ent_buf, "\"200\":77.5"));
+    CHECK_EQ(engine_editor_doc_undo(s), ENGINE_EDITOR_OK);
+    CHECK(engine_editor_query_domain_json(s, "entity:Lantern", ent_buf, sizeof(ent_buf), &ent_written) ==
+              ENGINE_EDITOR_OK &&
+          strstr(ent_buf, "\"200\":12.5"));
+
+    /* 4. Reflection schema C11 API (EngineModuleReflectApi surface). */
+    char* schema_json = AllocQuery(s, engine_editor_reflect_schema_json, 20U);
+    CHECK(schema_json && strstr(schema_json, "\"abi_version\":1") && strstr(schema_json, "\"types\"") &&
+          strstr(schema_json, "\"Light\"") && strstr(schema_json, "\"prop_200\"") &&
+          strstr(schema_json, "\"live_objects\""));
+    free(schema_json);
     return 0;
 }
 
@@ -263,6 +410,7 @@ static int TestStandaloneAndAttachedWithGame(const char* module_path, const char
           AbsF(host_cam.target[0] - 12.5f) < 0.01f && AbsF(host_cam.distance - 18.0f) < 0.01f);
 
     CHECK_EQ(TestPrototypesAndLuau(attached), 0);
+    CHECK_EQ(TestRenderPieDocAndReflect(standalone), 0);
     CHECK_EQ(engine_editor_detach(attached), ENGINE_EDITOR_OK);
     CHECK_EQ(engine_editor_step_ticks(attached, 1U), ENGINE_EDITOR_INVALID_STATE);
     engine_editor_destroy(attached);

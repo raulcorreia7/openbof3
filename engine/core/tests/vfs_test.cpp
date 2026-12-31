@@ -1,4 +1,5 @@
 #include <engine/core/asset_store.hpp>
+#include <engine/core/blake3.hpp>
 #include <engine/core/cook/asset_pipeline.hpp>
 #include <engine/core/cook/default_processors.hpp>
 #include <engine/core/jobs/jobs.hpp>
@@ -1034,6 +1035,212 @@ TEST_CASE("StartupAssetCooker pipeline, warm cache, invalidation, mount, and aud
     CHECK(norm_bytes != quiet_pcm);
 }
 
+TEST_CASE("core::Blake3 matches official test vectors across standard, keyed, derive_key, XOF, and streaming") {
+    constexpr StrView kOfficialKey = "whats the Elvish word for friend";
+    constexpr StrView kOfficialCtx = "BLAKE3 2019-12-27 16:29:52 test vectors context";
+    Blake3Digest key{};
+    REQUIRE(kOfficialKey.size() == key.size());
+    std::memcpy(key.data(), kOfficialKey.data(), key.size());
+
+    struct VectorCase {
+        usize len;
+        StrView hash_hex;
+        StrView keyed_hex;
+        StrView derive_hex;
+        StrView xof_block2_hex;
+    };
+    const std::array<VectorCase, 15u> k_vectors{{
+        {0u, "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
+         "92b2b75604ed3c761f9d6f62392c8a9227ad0ea3f09573e783f1498a4ed60d26",
+         "2cc39783c223154fea8dfb7c1b1660f2ac2dcbd1c1de8277b0b0dd39b7e50d7d",
+         "26f5487789e8f660afe6c99ef9e0c52b92e7393024a80459cf91f476f9ffdbda"},
+        {1u, "2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213",
+         "6d7878dfff2f485635d39013278ae14f1454b8c0a3a2d34bc1ab38228a80c95b",
+         "b3e2e340a117a499c6cf2398a19ee0d29cca2bb7404c73063382693bf66cb06c",
+         "358ad4d79f97b47c3d5e79f179df87a3b9776ef8325f8329886ba42f07fb138b"},
+        {2u, "7b7015bb92cf0b318037702a6cdd81dee41224f734684c2c122cd6359cb1ee63",
+         "5392ddae0e0a69d5f40160462cbd9bd889375082ff224ac9c758802b7a6fd20a",
+         "1f166565a7df0098ee65922d7fea425fb18b9943f19d6161e2d17939356168e6",
+         "faac61659ef86523aa16517f87cb5f1340e723756ab65efb2f91964e14391de2"},
+        {3u, "e1be4d7a8ab5560aa4199eea339849ba8e293d55ca0a81006726d184519e647f",
+         "39e67b76b5a007d4921969779fe666da67b5213b096084ab674742f0d5ec62b9",
+         "440aba35cb006b61fc17c0529255de438efc06a8c9ebf3f2ddac3b5a86705797",
+         "9454b7e9996de4900c8e723512883f93f4345f8a58bfe64ee38d3ad71ab02776"},
+        {63u, "e9bc37a594daad83be9470df7f7b3798297c3d834ce80ba85d6e207627b7db7b",
+         "bb1eb5d4afa793c1ebdd9fb08def6c36d10096986ae0cfe148cd101170ce37ae",
+         "b6451e30b953c206e34644c6803724e9d2725e0893039cfc49584f991f451af3",
+         "bf4687093b5352f04e4a4570fba233164e6acc36900e35d185886a827f7ea9bd"},
+        {64u, "4eed7141ea4a5cd4b788606bd23f46e212af9cacebacdc7d1f4c6dc7f2511b98",
+         "ba8ced36f327700d213f120b1a207a3b8c04330528586f414d09f2f7d9ccb7e6",
+         "a5c4a7053fa86b64746d4bb688d06ad1f02a18fce9afd3e818fefaa7126bf73e",
+         "2b7fbb5b97592d46ffe3e05a6a9b592e2949c74160e4674301bc3f97e04903f8"},
+        {65u, "de1e5fa0be70df6d2be8fffd0e99ceaa8eb6e8c93a63f2d8d1c30ecb6b263dee",
+         "c0a4edefa2d2accb9277c371ac12fcdbb52988a86edc54f0716e1591b4326e72",
+         "51fd05c3c1cfbc8ed67d139ad76f5cf8236cd2acd26627a30c104dfd9d3ff8a8",
+         "13b3a227faaaaf7757cc95b4e87a49be3b8a270a12020233509b1c3632b3485e"},
+        {1023u, "10108970eeda3eb932baac1428c7a2163b0e924c9a9e25b35bba72b28f70bd11",
+         "c951ecdf03288d0fcc96ee3413563d8a6d3589547f2c2fb36d9786470f1b9d6e",
+         "74a16c1c3d44368a86e1ca6df64be6a2f64cce8f09220787450722d85725dea5",
+         "9c56778957d870eb9717b57ea3d9fb68d1b55127bba6a906a4a24bbd5acb2d12"},
+        {1024u, "42214739f095a406f3fc83deb889744ac00df831c10daa55189b5d121c855af7",
+         "75c46f6f3d9eb4f55ecaaee480db732e6c2105546f1e675003687c31719c7ba4",
+         "7356cd7720d5b66b6d0697eb3177d9f8d73a4a5c5e968896eb6a689684302706",
+         "756f6eeae7883b446b70ebb144527c2075ab8ab204c0086bb22b7c93d465efc5"},
+        {1025u, "d00278ae47eb27b34faecf67b4fe263f82d5412916c1ffd97c8cb7fb814b8444",
+         "357dc55de0c7e382c900fd6e320acc04146be01db6a8ce7210b7189bd664ea69",
+         "effaa245f065fbf82ac186839a249707c3bddf6d3fdda22d1b95a3c970379bcb",
+         "e332b0ef84b409108cda080e6269ed4b3e2c3f7d722aa4cdc98d16deb554e562"},
+        {2048u, "e776b6028c7cd22a4d0ba182a8bf62205d2ef576467e838ed6f2529b85fba24a",
+         "879cf1fa2ea0e79126cb1063617a05b6ad9d0b696d0d757cf053439f60a99dd1",
+         "7b2945cb4fef70885cc5d78a87bf6f6207dd901ff239201351ffac04e1088a23",
+         "64d063f23f6f1e32e12958ba5cfeb1bf618ad094266d4fc3c968c2088f677454"},
+        {2049u, "5f4d72f40d7a5f82b15ca2b2e44b1de3c2ef86c426c95c1af0b6879522563030",
+         "9f29700902f7c86e514ddc4df1e3049f258b2472b6dd5267f61bf13983b78dd5",
+         "2ea477c5515cc3dd606512ee72bb3e0e758cfae7232826f35fb98ca1bcbdf273",
+         "aae98764ca468962b5c2ec92f0c74eb5448d519713e09413719431c802f948dd"},
+        {3072u, "b98cb0ff3623be03326b373de6b9095218513e64f1ee2edd2525c7ad1e5cffd2",
+         "044a0e7b172a312dc02a4c9a818c036ffa2776368d7f528268d2e6b5df191770",
+         "050df97f8c2ead654d9bb3ab8c9178edcd902a32f8495949feadcc1e0480c46b",
+         "4d120258506341a6d802857322fbd20d3e5dae05b95c88793fa83db1cb08e7d8"},
+        {4096u, "015094013f57a5277b59d8475c0501042c0b642e531b0a1c8f58d2163229e969",
+         "befc660aea2f1718884cd8deb9902811d332f4fc4a38cf7c7300d597a081bfc0",
+         "1e0d7f3db8c414c97c6307cbda6cd27ac3b030949da8e23be1a1a924ad2f25b9",
+         "7d85c298f4f0ff4d9438aef948335612ae921e76d411c3a9111df62d27eaf871"},
+        {102400u, "bc3e3d41a1146b069abffad3c0d44860cf664390afce4d9661f7902e7943e085",
+         "1c35d1a5811083fd7119f5d5d1ba027b4d01c0c6c49fb6ff2cf75393ea5db4a7",
+         "4652cff7a3f385a6103b5c260fc1593e13c778dbe608efb092fe7ee69df6e9c6",
+         "745f0601156c3596cb75065a9c57f35585a52e1ac70f69131c23d611ce11ee4a"},
+    }};
+
+    for (const auto& tc : k_vectors) {
+        std::vector<byte> input(tc.len);
+        for (usize i = 0u; i < tc.len; ++i) {
+            input[i] = static_cast<byte>(i % 251u);
+        }
+        CHECK(Blake3::Hex(input) == tc.hash_hex);
+        CHECK(Blake3::FormatHex(Blake3::KeyedHash(key, input)) == tc.keyed_hex);
+        CHECK(Blake3::FormatHex(Blake3::DeriveKeyHash(kOfficialCtx, input)) == tc.derive_hex);
+
+        // Verify incremental arbitrary-chunk streaming and XOF output past block 0.
+        Blake3 stream{};
+        usize pos = 0u;
+        constexpr std::array<usize, 4u> kSteps{1u, 17u, 64u, 333u};
+        usize step_idx = 0u;
+        while (pos < input.size()) {
+            const usize n = std::min(kSteps[step_idx++ % kSteps.size()], input.size() - pos);
+            stream.Update(ByteSpan{input.data() + pos, n});
+            pos += n;
+        }
+        CHECK(stream.FinalizeHex() == tc.hash_hex);
+
+        std::array<u8, 96u> xof{};
+        stream.FinalizeXof(xof);
+        Blake3Digest block2{};
+        std::memcpy(block2.data(), xof.data() + 64u, 32u);
+        CHECK(Blake3::FormatHex(block2) == tc.xof_block2_hex);
+    }
+}
+
+TEST_CASE("StartupAssetCooker OBCK v2 binary cache round-trip, compactness, and corrupt-blob rejection") {
+    using namespace core::cook;
+
+    class BlobExtractor final : public IGameAssetExtractor {
+    public:
+        mutable usize extract_calls = 0u;
+        std::vector<RawExtractedAsset> items;
+
+        [[nodiscard]] StrView ExtractorId() const noexcept override { return "bin.extractor"; }
+        [[nodiscard]] StrView PipelineVersion() const noexcept override { return "2.0.0"; }
+        [[nodiscard]] Expected<Str, Str> ComputeSourceFingerprint() const override { return Str{"fp_bin_v2"}; }
+        [[nodiscard]] Expected<void, Str> ExtractAssets(const AssetCallback& on_asset,
+                                                        const ProgressCallback&) const override {
+            ++extract_calls;
+            for (const auto& item : items) {
+                if (auto res = on_asset(item); !res) return res;
+            }
+            return {};
+        }
+    };
+
+    BlobExtractor ext;
+    RawExtractedAsset tex{};
+    tex.virtual_path = "textures/hero.rgba8";
+    tex.kind = AssetKind::Texture2D;
+    tex.mime_or_format = "rgba8";
+    tex.width = 16u;
+    tex.height = 16u;
+    tex.raw_bytes.resize(16u * 16u * 4u);
+    for (usize i = 0u; i < tex.raw_bytes.size(); ++i) {
+        tex.raw_bytes[i] = static_cast<byte>((i * 37u + 13u) & 0xFFu);
+    }
+    ext.items.push_back(std::move(tex));
+
+    RawExtractedAsset tbl{};
+    tbl.virtual_path = "tables/skills.json";
+    tbl.kind = AssetKind::DataTable;
+    tbl.mime_or_format = "json";
+    tbl.raw_bytes = ToBytes(R"({"fire":10,"ice":20})");
+    ext.items.push_back(std::move(tbl));
+
+    StartupAssetCooker cooker;
+    cooker.AddPostProcessor(std::make_unique<PixelFaithfulTexturePostProcessor>());
+    cooker.AddPostProcessor(std::make_unique<SchemaDataTablePostProcessor>());
+    auto cold = cooker.RunStartupCook(ext);
+    REQUIRE((cold.has_value() && cold->cooked_count == 2u && ext.extract_calls == 1u));
+
+    const Str json_blob = cooker.SerializeCacheIndexJson();
+    const std::vector<byte> bin_blob = cooker.SerializeCacheIndexBinary();
+    REQUIRE(bin_blob.size() >= 48u);
+    CHECK(
+        (bin_blob[0] == byte{'O'} && bin_blob[1] == byte{'B'} && bin_blob[2] == byte{'C'} && bin_blob[3] == byte{'K'}));
+    // Binary format eliminates 2x hex expansion on binary texture blobs.
+    CHECK(bin_blob.size() < json_blob.size());
+
+    // Clean round-trip restores warm boot fast path with zero re-extracts and bit-exact mount data.
+    StartupAssetCooker restored;
+    restored.AddPostProcessor(std::make_unique<PixelFaithfulTexturePostProcessor>());
+    restored.AddPostProcessor(std::make_unique<SchemaDataTablePostProcessor>());
+    REQUIRE(restored.LoadCacheIndexBinary(bin_blob).has_value());
+    auto warm = restored.RunStartupCook(ext);
+    REQUIRE(warm.has_value());
+    CHECK((warm->warm_boot_fast_path && warm->cooked_count == 0u && warm->cache_hit_count == 2u &&
+           ext.extract_calls == 1u));
+    auto mount = restored.BuildReadOnlyMount();
+    REQUIRE(mount != nullptr);
+    auto opened = mount->Open("legacy-cooked/tables/skills.json");
+    REQUIRE(opened.has_value());
+    Str content(static_cast<usize>((*opened)->size()), '\0');
+    REQUIRE((*opened)->ReadAt(0u, std::as_writable_bytes(std::span{content})).has_value());
+    CHECK(content == R"({"fire":10,"ice":20})");
+
+    // Corrupt-blob rejection matrix (truncated, bad magic, wrong version, bit-flip, tampered payload).
+    StartupAssetCooker probe;
+    CHECK_FALSE(probe.LoadCacheIndexBinary(ByteSpan{bin_blob.data(), 10u}).has_value());
+
+    auto bad_magic = bin_blob;
+    bad_magic[0] = byte{'X'};
+    CHECK_FALSE(probe.LoadCacheIndexBinary(bad_magic).has_value());
+
+    auto bad_checksum = bin_blob;
+    bad_checksum[bad_checksum.size() - 1u] ^= byte{0x01u};
+    CHECK_FALSE(probe.LoadCacheIndexBinary(bad_checksum).has_value());
+
+    auto flipped_body = bin_blob;
+    flipped_body[20u] ^= byte{0x80u};
+    CHECK_FALSE(probe.LoadCacheIndexBinary(flipped_body).has_value());
+
+    // Re-signed blob with unsupported version must still fail validation cleanly.
+    auto bad_ver = bin_blob;
+    bad_ver[4u] = byte{99u};
+    const Blake3Digest bad_ver_hash = Blake3::Hash(ByteSpan{bad_ver.data(), bad_ver.size() - kBlake3DigestSize});
+    std::memcpy(bad_ver.data() + bad_ver.size() - kBlake3DigestSize, bad_ver_hash.data(), kBlake3DigestSize);
+    CHECK_FALSE(probe.LoadCacheIndexBinary(bad_ver).has_value());
+
+    // Failed load does not clobber an already loaded cooker.
+    CHECK_FALSE(restored.LoadCacheIndexBinary(flipped_body).has_value());
+    CHECK(restored.InspectCatalog().size() == 2u);
+}
+
 TEST_CASE("ChunkedRangeSource streams on-demand chunks with LRU caching and boundary reads") {
     constexpr usize kTotalBytes = 1000u;
     constexpr usize kChunkBytes = 256u;
@@ -1201,7 +1408,7 @@ TEST_CASE("RemoteRangeDiscSource and RemoteVfsMount accept total_bytes/etag disc
                 };
             }
             ++range_requests;
-            const usize len = static_cast<usize>(range->last - range->first + 1u);
+            const auto len = static_cast<usize>(range->last - range->first + 1u);
             return HttpRangeResponse{206u, std::vector<byte>(len, byte{0x5Au})};
         });
     REQUIRE(disc);
@@ -1249,7 +1456,7 @@ TEST_CASE("RemoteRangeDiscSource and RemoteVfsMount accept total_bytes/etag disc
                                      ToBytes(R"({"total_bytes":524288,"sector_size":2352,"etag":"shared-etag"})")};
         }
         ++shared_range_calls;
-        const usize len = static_cast<usize>(range->last - range->first + 1u);
+        const auto len = static_cast<usize>(range->last - range->first + 1u);
         return HttpRangeResponse{206u, std::vector<byte>(len, byte{0x3Cu})};
     };
     {
@@ -1396,7 +1603,7 @@ TEST_CASE("ChunkedRangeSource SIEVE keeps hot chunks resident across sequential 
             }
             saw_if_match = (req.if_match == "\"etag-v1\"");
             saw_if_range = (req.if_range == "\"etag-v1\"");
-            const usize len = static_cast<usize>(req.range->last - req.range->first + 1u);
+            const auto len = static_cast<usize>(req.range->last - req.range->first + 1u);
             if (reply_status == HttpRangeResponse::kPreconditionFailed) {
                 return HttpRangeResponse{HttpRangeResponse::kPreconditionFailed, {}, reply_etag};
             }

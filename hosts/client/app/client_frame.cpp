@@ -123,7 +123,11 @@ void Client::HandleHostCommands(Command& cmd) {
             std::cerr << "Mod reload rejected: " << reloaded.error() << '\n';
         } else {
             m_sim.rewind.InvalidateHistory();
-            if (!options.vanilla) (void)m_present.renderer.ReloadSpriteExtensions(m_core.vfs.Snapshot());
+            if (!options.vanilla) {
+                if (const auto ext_res = m_present.renderer.ReloadSpriteExtensions(m_core.vfs.Snapshot()); !ext_res) {
+                    std::cerr << "Sprite extensions reload warning: " << ext_res.error() << '\n';
+                }
+            }
             if (!options.vanilla && m_present.overlay_host && options.ui_document.empty()) {
                 LoadPackOverlayScreens();
                 m_present.ui_router.SyncToHost(*m_present.overlay_host);
@@ -139,8 +143,14 @@ void Client::HandleHostCommands(Command& cmd) {
     }
     if ((cmd.input.pressed_mask & InputKeyRewind) != 0u && !options.vanilla && m_sim.rewind.Capacity() > 0u &&
         !m_sim.rewind.Empty()) {
+        sim::studio::ScopedResimulation resim_guard{m_sim.pie};
         if (m_sim.rewind.StepBack(m_sim.host)) {
             m_sim.rewind_tick = m_sim.rewind.LatestTick().value_or(0u);
+            m_sim.bridge.frame.audio_triggers.clear();
+            m_sim.bridge.frame.audio_commands.clear();
+            m_sim.bridge.frame.vfx_cues.clear();
+            m_sim.bridge.frame.ui_commands.notifications.clear();
+            m_sim.bridge.frame.rumble = {};
             m_sim.late_input.clear();
             cmd.input.pressed_mask = 0u;
             cmd.input.repeated_mask = 0u;
@@ -284,21 +294,35 @@ void Client::RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot) {
     const bool present = ShouldPresentFrame(options.capture_only, options.offscreen, last, cmd.capture);
     const bool extract = present || take_snapshot;
     PrepareFrameInput(cmd, m_present.media);
+    const sim::studio::PieMode pie_mode = m_sim.pie.Mode();
+    if (pie_mode == sim::studio::PieMode::Paused) {
+        if (extract) {
+            if (!present) {
+                if (take_snapshot) Screenshot();
+            } else {
+                PresentFrame(cmd, true, take_snapshot, "paused PIE frame presentation failed");
+            }
+        }
+        cmd.input.pressed_mask = 0;
+        cmd.input.repeated_mask = 0;
+        return;
+    }
     if (m_sim.pie.IsActive()) {
         (void)m_sim.pie.ApplyPreSimPatches();
         (void)m_sim.pie.StepFrame(m_session.tick_seconds);
     }
+    const InputSnapshot effective_input = (pie_mode == sim::studio::PieMode::Simulate) ? InputSnapshot{} : cmd.input;
     if (!m_present.media.PresentOpening(bridge.frame, m_session.tick_seconds, bridge.width, bridge.height)) {
-        TickGame(cmd.input, m_session.tick_seconds, fast, extract);
-        if (!options.vanilla && m_sim.rewind.Capacity() > 0u) {
+        TickGame(effective_input, m_session.tick_seconds, fast, extract);
+        if (!options.vanilla && !sim::IsResimulating() && m_sim.rewind.Capacity() > 0u) {
             constexpr f64 kClockPhaseScale = 65536.0;
             const auto& svc = m_sim.host.Services();
             HostRewindMetadata meta{};
             meta.frame_index = svc.frame_index != nullptr ? svc.frame_index(svc.host) : (m_sim.rewind_tick + 1u);
             const f64 clamped_alpha = std::clamp(bridge.present_alpha, 0.0, 1.0);
             meta.clock_phase = static_cast<u64>(clamped_alpha * kClockPhaseScale);
-            meta.prev_buttons = cmd.input.held_mask;
-            meta.pending_edges = cmd.input.pressed_mask;
+            meta.prev_buttons = effective_input.held_mask;
+            meta.pending_edges = effective_input.pressed_mask;
             meta.host_rng_state = EncodeHostRngState(m_core.rng);
             meta.identity = m_sim.rewind.Identity();
             if (m_sim.rewind.Push(m_sim.rewind_tick + 1u, m_sim.host, meta)) {
@@ -367,6 +391,7 @@ void Client::HandleDevCommand(const Command& cmd) {
     constexpr StrView kGamePrefix = "game ";
     constexpr StrView kReloadShadersPrefix = "reload_shaders ";
     if (cmd.dev_command == "rewind" || cmd.dev_command.starts_with(kRewindPrefix)) {
+        sim::studio::ScopedResimulation resim_guard{m_sim.pie};
         usize steps = 1u;
         if (cmd.dev_command.size() > kRewindPrefix.size()) {
             const long parsed = std::strtol(cmd.dev_command.c_str() + kRewindPrefix.size(), nullptr, 10);
@@ -380,6 +405,11 @@ void Client::HandleDevCommand(const Command& cmd) {
         }
         if (stepped) {
             m_sim.rewind_tick = m_sim.rewind.LatestTick().value_or(0u);
+            m_sim.bridge.frame.audio_triggers.clear();
+            m_sim.bridge.frame.audio_commands.clear();
+            m_sim.bridge.frame.vfx_cues.clear();
+            m_sim.bridge.frame.ui_commands.notifications.clear();
+            m_sim.bridge.frame.rumble = {};
             m_sim.late_input.clear();
         }
     } else if (m_sim.options.dev_mode &&

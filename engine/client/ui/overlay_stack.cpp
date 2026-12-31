@@ -1,4 +1,5 @@
 #include <engine/client/ui/overlay_stack.hpp>
+#include <engine/sim/rewind.hpp>
 
 #include <algorithm>
 #include <ranges>
@@ -135,6 +136,7 @@ core::usize NotificationQueue::SelectEvictionIndex() const noexcept {
 }
 
 core::u64 NotificationQueue::PushNotification(Notification notification) {
+    if (sim::IsResimulating()) return 0u;
     if (!notification.dedup_key && !notification.dedup_key_text.empty()) {
         notification.dedup_key = core::StrID{notification.dedup_key_text};
     }

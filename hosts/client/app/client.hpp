@@ -21,9 +21,144 @@
 #include "command.hpp"
 #include "options.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <functional>
+#include <memory>
+#include <vector>
 
 namespace client {
+
+struct HotReloadDispatch {
+    bool reload_shaders = false;
+    bool reload_mods_and_assets = false;
+    bool reload_game_module = false;
+    std::vector<core::Str> changed_paths{};
+
+    [[nodiscard]] bool Any() const noexcept { return reload_shaders || reload_mods_and_assets || reload_game_module; }
+};
+
+class LiveHotReloadWatcher {
+public:
+    using WatcherFactory = std::function<std::unique_ptr<io::IFileWatcher>(core::u64)>;
+
+    explicit LiveHotReloadWatcher(core::u64 debounce_ms = platform::kDefaultFileWatcherDebounceMs,
+                                  WatcherFactory factory = nullptr)
+        : m_debounce_ms(debounce_ms),
+          m_factory(factory ? std::move(factory)
+                            : WatcherFactory{[](core::u64 ms) { return platform::MakeNativeFileWatcher(ms); }}) {}
+
+    bool WatchShaderDir(core::StrView dir) {
+        if (dir.empty()) return false;
+        if (!m_shader_watcher) m_shader_watcher = m_factory(m_debounce_ms);
+        return m_shader_watcher && m_shader_watcher->WatchDirectory(dir);
+    }
+
+    bool WatchModOrAssetPath(core::StrView path, bool is_file = false) {
+        if (path.empty()) return false;
+        if (!is_file) {
+            if (!m_mod_dir_watcher) m_mod_dir_watcher = m_factory(m_debounce_ms);
+            return m_mod_dir_watcher && m_mod_dir_watcher->WatchDirectory(path);
+        }
+        const auto [dir, name] = SplitParentAndFilename(path);
+        if (dir.empty() || name.empty()) return false;
+        if (!m_mod_file_watcher) m_mod_file_watcher = m_factory(m_debounce_ms);
+        if (!m_mod_file_watcher || !m_mod_file_watcher->WatchDirectory(dir)) return false;
+        if (std::ranges::find(m_watched_mod_files, name) == m_watched_mod_files.end()) {
+            m_watched_mod_files.emplace_back(name);
+        }
+        return true;
+    }
+
+    bool WatchGameModule(core::StrView module_path) {
+        if (module_path.empty()) return false;
+        const auto [dir, name] = SplitParentAndFilename(module_path);
+        if (dir.empty() || name.empty()) return false;
+        if (!m_game_watcher) m_game_watcher = m_factory(m_debounce_ms);
+        if (!m_game_watcher || !m_game_watcher->WatchDirectory(dir)) return false;
+        m_game_filename = core::Str{name};
+        return true;
+    }
+
+    [[nodiscard]] HotReloadDispatch PollEvents() {
+        HotReloadDispatch dispatch{};
+        if (m_shader_watcher) {
+            for (const auto& ev : m_shader_watcher->PollChanges()) {
+                dispatch.reload_shaders = true;
+                dispatch.changed_paths.push_back(ev.path);
+            }
+        }
+        if (m_mod_dir_watcher) {
+            for (const auto& ev : m_mod_dir_watcher->PollChanges()) {
+                dispatch.reload_mods_and_assets = true;
+                if (IsShaderFilename(ev.path)) dispatch.reload_shaders = true;
+                dispatch.changed_paths.push_back(ev.path);
+            }
+        }
+        if (m_mod_file_watcher) {
+            for (const auto& ev : m_mod_file_watcher->PollChanges()) {
+                const core::StrView base = Basename(ev.path);
+                if (std::ranges::find(m_watched_mod_files, base) != m_watched_mod_files.end()) {
+                    dispatch.reload_mods_and_assets = true;
+                    dispatch.changed_paths.push_back(ev.path);
+                }
+            }
+        }
+        if (m_game_watcher && !m_game_filename.empty()) {
+            for (const auto& ev : m_game_watcher->PollChanges()) {
+                if (Basename(ev.path) == m_game_filename) {
+                    dispatch.reload_game_module = true;
+                    dispatch.changed_paths.push_back(ev.path);
+                }
+            }
+        }
+        return dispatch;
+    }
+
+    void Stop() {
+        if (m_shader_watcher) m_shader_watcher->Stop();
+        if (m_mod_dir_watcher) m_mod_dir_watcher->Stop();
+        if (m_mod_file_watcher) m_mod_file_watcher->Stop();
+        if (m_game_watcher) m_game_watcher->Stop();
+        m_shader_watcher.reset();
+        m_mod_dir_watcher.reset();
+        m_mod_file_watcher.reset();
+        m_game_watcher.reset();
+        m_watched_mod_files.clear();
+        m_game_filename.clear();
+    }
+
+    [[nodiscard]] bool Active() const noexcept {
+        return m_shader_watcher != nullptr || m_mod_dir_watcher != nullptr || m_mod_file_watcher != nullptr ||
+               m_game_watcher != nullptr;
+    }
+
+private:
+    [[nodiscard]] static core::StrView Basename(core::StrView path) noexcept {
+        const core::usize pos = path.find_last_of("/\\");
+        return pos == core::StrView::npos ? path : path.substr(pos + 1u);
+    }
+
+    [[nodiscard]] static std::pair<core::StrView, core::StrView> SplitParentAndFilename(core::StrView path) noexcept {
+        const core::usize pos = path.find_last_of("/\\");
+        if (pos == core::StrView::npos) return {core::StrView{"."}, path};
+        return {pos == 0u ? core::StrView{"/"} : path.substr(0u, pos), path.substr(pos + 1u)};
+    }
+
+    [[nodiscard]] static bool IsShaderFilename(core::StrView path) noexcept {
+        return path.ends_with(".slang") || path.ends_with(".glsl") || path.ends_with(".vert") ||
+               path.ends_with(".frag") || path.ends_with(".comp") || path.ends_with(".spv");
+    }
+
+    core::u64 m_debounce_ms = platform::kDefaultFileWatcherDebounceMs;
+    WatcherFactory m_factory{};
+    std::unique_ptr<io::IFileWatcher> m_shader_watcher{};
+    std::unique_ptr<io::IFileWatcher> m_mod_dir_watcher{};
+    std::unique_ptr<io::IFileWatcher> m_mod_file_watcher{};
+    std::unique_ptr<io::IFileWatcher> m_game_watcher{};
+    std::vector<core::Str> m_watched_mod_files{};
+    core::Str m_game_filename{};
+};
 
 void StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options);
 void RunClientStartupAssetCook(io::AsyncVFS& vfs, core::cook::StartupAssetCooker& cooker, const Options& options,
@@ -50,6 +185,8 @@ public:
 private:
     void ConfigureBridgeAndPerf();
     void OpenRuntimeModule();
+    void OpenHotReloadWatcher();
+    void PollLiveHotReload();
     void OpenTelemetry();
     void RecordFrameTime(std::chrono::steady_clock::time_point start) const;
     void CloseTelemetry();
@@ -71,7 +208,7 @@ private:
     void SyncOverlayCommands(core::f32 dt);
     void ApplyPreviewAction(const OverlayAction& action);
     bool HandleHostUiAction(const OverlayAction& action);
-    void ApplySettingsBodyClasses();
+    void ApplySettingsBodyClasses() const;
     void UpdateHaptics(core::f32 dt);
     void RenderModWidgets();
     [[nodiscard]] bool OverlayEnabled() const noexcept;
@@ -158,6 +295,7 @@ private:
         core::cook::StartupAssetCooker cooker{};
         core::cook::CookRunSummary last_cook_summary{};
         bool cooker_initialized = false;
+        LiveHotReloadWatcher hot_reload_watcher{};
         core::UVec2 window_size{1280u, 720u};
         core::f64 tick_seconds = FrameSchedule::kSeconds;
         core::u64 shares = 0;

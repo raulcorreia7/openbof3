@@ -75,9 +75,11 @@ struct engine_editor_session {
     std::unique_ptr<sim::LuauHost> luau{};
     sim::RewindBuffer rewind{};
 
-    engine_editor_play_state_t play_state = ENGINE_EDITOR_PLAY_PAUSED;
+    engine_editor_play_state_t play_state = ENGINE_EDITOR_PLAY_STOPPED;
     core::f64 fixed_dt = editor_ffi::kDefaultFixedDt;
     core::u64 current_tick = 0u;
+    const EngineModuleReflectApi* reflect_api = nullptr;
+    void* reflect_user_data = nullptr;
 
     std::vector<std::shared_ptr<const io::Mount>> base_mounts{};
     mutable std::shared_mutex vfs_mutex{};
@@ -233,5 +235,16 @@ void ApplyCameraOverride(engine_editor_session_t& session) noexcept;
                                                 engine_editor_camera_t& out_camera);
 [[nodiscard]] engine_editor_status_t ApplyCameraOverrideRequest(engine_editor_session_t& session,
                                                                 const engine_editor_camera_t& camera);
+[[nodiscard]] engine_editor_status_t RenderSessionRgba(engine_editor_session_t& session, u8* out_rgba, usize rgba_cap,
+                                                       u32* inout_width, u32* inout_height);
+
+// DocumentStore & Reflection serialization helpers (editor_session_prototypes.cpp)
+[[nodiscard]] sim::studio::DocumentStore& ActiveDocStore(engine_editor_session_t& session) noexcept;
+[[nodiscard]] const sim::studio::DocumentStore& ActiveDocStore(const engine_editor_session_t& session) noexcept;
+[[nodiscard]] Str SerializeDocListJson(const sim::studio::DocumentStore& store);
+[[nodiscard]] Opt<Str> SerializeDocEntityJson(const sim::studio::DocumentStore& store, StrView entity_key);
+[[nodiscard]] Str SerializePieStatusJson(const engine_editor_session_t& session);
+[[nodiscard]] Str SerializeReflectSchemaJson(const engine_editor_session_t& session);
+[[nodiscard]] core::Expected<Opt<sim::studio::DocPropertyValue>, Str> ParseDocPropertyJson(StrView value_json);
 
 } // namespace editor_ffi
