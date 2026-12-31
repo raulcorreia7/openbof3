@@ -1,32 +1,36 @@
-/* Canonical design tokens for the single royal-blue Breath of Fire III classic UI skin. */
+/* Canonical design tokens for the modernized classic Breath of Fire III UI skin.
+ * Unified across bof3-enhanced and openbof3: dark woven charcoal/olive-slate panels,
+ * antique-brass beveled 9-slice frames, crisp double-rule dialogue/help bars,
+ * deep royal-navy + warm-gold focus highlights, and Okabe-Ito status/gauge accents.
+ */
 body {
     --space-xs: 4dp;
     --space-sm: 8dp;
     --space-md: 12dp;
-    --space-lg: 16dp;
+    --space-lg: 18dp;
     --space-xl: 24dp;
 
-    --touch-min-size: 48dp;
+    --touch-min-size: 46dp;
 
     --radius-none: 0dp;
     --radius-sm: 2dp;
-    --radius-md: 4dp;
-    --radius-pill: 24dp;
+    --radius-md: 3dp;
+    --radius-pill: 12dp;
 
     --border-thin: 1dp;
-    --border-bevel: 3dp;
-    --border-focus: 3dp;
+    --border-bevel: 2dp;
+    --border-focus: 2dp;
 
     --font-family-base: sans-serif;
     --font-size-xs: 12dp;
     --font-size-sm: 14dp;
     --font-size-md: 16dp;
-    --font-size-lg: 20dp;
-    --font-size-xl: 28dp;
+    --font-size-lg: 18dp;
+    --font-size-xl: 24dp;
 
     --font-numeric-variant: tabular-nums;
     --font-numeric-spacing: 0.02em;
-    --font-numeric-size: 14dp;
+    --font-numeric-size: 15dp;
 
     --tier-cta-weight: 700;
     --tier-card-weight: 500;
@@ -51,49 +55,55 @@ body {
     --layer-toast: 100;
 
     --bar-height: 12dp;
-    --boss-bar-height: 18dp;
+    --boss-bar-height: 16dp;
     --portrait-size: 64dp;
     --wheel-min-width: 240dp;
     --toast-width: 320dp;
-    --modal-width: 420dp;
-    --panel-min-width: 180dp;
+    --modal-width: 460dp;
+    --panel-min-width: 196dp;
 
-    --color-bg-backdrop: #081230dd;
-    --color-surface: #14368cf2;
-    --color-surface-alt: #1f4bb3f5;
-    --color-border-outer: #e6eefcff;
-    --color-border-inner: #6e92e6ff;
-    --color-text: #ffffffff;
-    --color-text-muted: #c9dbffff;
-    --color-accent: #ffe680ff;
-    --color-focus: #fff2a8ff;
+    /* Unified BOF3 classic dark woven + antique-brass + royal-navy/warm-gold palette. */
+    --color-bg-backdrop: #080a08e8;
+    --color-surface: #0d0f0ce6;
+    --color-surface-alt: #141712ec;
+    --color-border-outer: #bab48cff;
+    --color-border-inner: #6c6852ff;
+    --color-border-subtle: #4c4a3cff;
+    --color-rule-outer: #8f9288ff;
+    --color-rule-inner: #d8d8ceff;
+    --color-text: #f6f3e8ff;
+    --color-text-muted: #b6cde6ff;
+    --color-accent: #f3dd5eff;
+    --color-focus: #e8ca7aff;
+    --color-focus-bg: #1f315ae8;
+    --color-hover-bg: #26251db8;
 
-    --color-cta-bg: #ffe680ff;
-    --color-cta-text: #081230ff;
-    --color-cta-border: #fff2a8ff;
-    --color-card-bg: #1f4bb3f5;
-    --color-card-border: #6e92e6ff;
-    --color-card-text: #ffffffff;
-    --color-meta-bg: #14368cf2;
-    --color-meta-text: #c9dbffff;
+    --color-cta-bg: #1f315af0;
+    --color-cta-text: #f3dd5eff;
+    --color-cta-border: #e8ca7aff;
+    --color-card-bg: #121510ec;
+    --color-card-border: #6c6852ff;
+    --color-card-text: #f6f3e8ff;
+    --color-meta-bg: #0d0f0ce6;
+    --color-meta-text: #b6cde6ff;
 
-    --color-hp: #3ec46dff;
-    --color-hp-low: #e04f4fff;
-    --color-ap: #4f9cf9ff;
-    --color-boss: #c93b5bff;
-    --color-boss-phase: #ff9c3eff;
+    /* Okabe-Ito colorblind-safe HP / AP / Boss / Status gauges. */
+    --color-hp: #009e73ff;
+    --color-hp-low: #e69f00ff;
+    --color-ap: #56b4e9ff;
+    --color-boss: #d55e00ff;
+    --color-boss-phase: #e69f00ff;
 
-    --color-info: #4da3ffff;
-    --color-success: #45c47cff;
-    --color-warning: #f0b429ff;
-    --color-error: #e85050ff;
-    --color-achievement: #d9a441ff;
-    --color-fallback: #8f9bb3ff;
-    --color-affix: #9b59b6ff;
-    --color-diff: #2ec4b6ff;
-    --color-disabled: #7b88a1ff;
+    --color-info: #56b4e9ff;
+    --color-success: #009e73ff;
+    --color-warning: #e69f00ff;
+    --color-error: #d55e00ff;
+    --color-achievement: #f3dd5eff;
+    --color-fallback: #8f9288ff;
+    --color-affix: #cc79a7ff;
+    --color-diff: #56b4e9ff;
+    --color-disabled: #848880ff;
 
-    /* Okabe-Ito colorblind-safe status pairing tokens. */
     --color-status-buff: #56b4e9ff;
     --color-status-heal: #009e73ff;
     --color-status-warn: #e69f00ff;
@@ -107,16 +117,17 @@ body {
 /* WCAG AAA (>= 7:1) high-contrast token override toggled via body.high-contrast. */
 body.high-contrast {
     --color-bg-backdrop: #000000f5;
-    --color-surface: #050a1aff;
-    --color-surface-alt: #0b1636ff;
+    --color-surface: #050708fa;
+    --color-surface-alt: #0b1018ff;
     --color-border-outer: #ffffffff;
-    --color-border-inner: #ffe680ff;
+    --color-border-inner: #fff266ff;
     --color-text: #ffffffff;
     --color-text-muted: #eef4ffff;
-    --color-accent: #fff066ff;
+    --color-accent: #fff266ff;
     --color-focus: #ffffffff;
-    --border-bevel: 4dp;
-    --border-focus: 4dp;
+    --color-focus-bg: #0e2860ff;
+    --border-bevel: 3dp;
+    --border-focus: 3dp;
 }
 
 /* Ultrawide 16:9 HUD safe-zone clamp toggled via body.safe-clamp-16x9. */

@@ -11,9 +11,7 @@
             <span data-if="widget.is_label">{{widget.caption}}</span>
             <div data-if="widget.is_progress" class="ui-stat-bar">
                 <span class="ui-muted">{{widget.caption}}</span>
-                <div class="ui-stat-bar-track">
-                    <div class="ui-bar-hp" data-style-width="(widget.percent != '' ? widget.percent : '0') + '%'"></div>
-                </div>
+                <ui-progress class="ui-progress-hp" data-attr-value="widget.percent" max="100"></ui-progress>
             </div>
         </div>
     </div>

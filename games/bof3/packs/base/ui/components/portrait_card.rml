@@ -7,18 +7,15 @@
 <body data-model="bof3_ui">
     <button id="component-portrait-card" class="ui-portrait-card ui-touch-target" nav-up="auto" nav-down="auto" nav-left="auto" nav-right="auto">
         <div class="ui-portrait-frame">
-            <span>{{member.portrait_tag}}</span>
+            <img class="ui-portrait-img" data-attr-src="member.portrait_src" data-if="member.portrait_src != ''" />
+            <span data-if="member.portrait_src == ''">{{member.portrait_tag}}</span>
         </div>
         <div class="ui-stat-bar">
             <span>{{member.name}} (Lv.{{member.level}})</span>
-            <span class="ui-muted">HP {{member.hp}} / {{member.max_hp}}</span>
-            <div class="ui-stat-bar-track">
-                <div class="ui-stat-bar-fill-hp" data-style-width="(member.hp_percent != '' ? member.hp_percent : '0') + '%'"></div>
-            </div>
-            <span class="ui-muted">AP {{member.ap}} / {{member.max_ap}}</span>
-            <div class="ui-stat-bar-track">
-                <div class="ui-stat-bar-fill-ap" data-style-width="(member.ap_percent != '' ? member.ap_percent : '0') + '%'"></div>
-            </div>
+            <span class="ui-muted ui-numeric">HP {{member.hp}} / {{member.max_hp}}</span>
+            <ui-progress class="ui-progress-hp" data-attr-value="member.hp" data-attr-max="member.max_hp"></ui-progress>
+            <span class="ui-muted ui-numeric">AP {{member.ap}} / {{member.max_ap}}</span>
+            <ui-progress class="ui-progress-ap" data-attr-value="member.ap" data-attr-max="member.max_ap"></ui-progress>
         </div>
     </button>
 </body>

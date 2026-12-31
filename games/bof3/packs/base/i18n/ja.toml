@@ -1,0 +1,42 @@
+version = 1
+language = "ja"
+
+[ui.battle]
+phase = "フェーズ"
+dragon_genes = "ドラゴン変身"
+
+[ui.battle.cmd]
+attack = "こうげき"
+ability = "とくぎ"
+item = "アイテム"
+gene = "ジーン"
+defend = "ぼうぎょ"
+
+[ui.status]
+ko = "戦闘不能"
+low_hp = "ピンチ"
+
+[ui.field]
+play_time = "プレイ時間"
+zenny = "ゼニー"
+camp = "キャンプ"
+settings = "設定"
+
+[ui.camp]
+title = "キャンプ"
+party = "パーティ"
+items = "アイテム"
+genes = "ドラゴンジーン"
+saves = "セーブ"
+close = "閉じる"
+
+[ui.camp.cat]
+0 = "道具"
+1 = "武器"
+2 = "防具"
+3 = "アクセサリ"
+4 = "大事なもの"
+
+[ui.dialogue]
+continue = "つづける"
+skip = "スキップ / 戻る"

@@ -71,6 +71,20 @@ constexpr std::array<StrView, 11> kPartyTags{{
     "WH",
 }};
 
+constexpr std::array<StrView, 11> kPartyPortraitSrc{{
+    "game://ui/portrait_ryu.png",
+    "game://ui/portrait_nina.png",
+    "game://ui/portrait_garr.png",
+    "game://ui/portrait_teepo.png",
+    "game://ui/portrait_rei.png",
+    "game://ui/portrait_momo.png",
+    "game://ui/portrait_peco.png",
+    "game://ui/portrait_ryu.png",
+    "game://ui/portrait_nina.png",
+    "game://ui/portrait_ryu.png",
+    "game://ui/portrait_ryu.png",
+}};
+
 struct GeneCatalogRow {
     StrView name{};
     i64 ap_cost = 0;
@@ -103,6 +117,14 @@ constexpr std::array<StrView, 5> kCampCategoryLabels{{
     "Armor",
     "Accessories",
     "Vital",
+}};
+
+constexpr std::array<StrView, 5> kCampCategoryLabelsJa{{
+    "道具",
+    "武器",
+    "防具",
+    "アクセサリ",
+    "大事なもの",
 }};
 
 [[nodiscard]] Str DecodeBof3Name(const u8* bytes, usize max_len) {
@@ -395,6 +417,18 @@ Str UiRmlBridge::ResolveEnemyName(u32 enemy_type) const {
     return std::format("Foe {}", enemy_type);
 }
 
+Str UiRmlBridge::ResolveUiText(StrView key, StrView en_fallback, StrView ja_fallback) const {
+    if (m_i18n != nullptr && !m_vanilla) {
+        const Str hit = m_i18n->Resolve(key);
+        if (!hit.empty()) return hit;
+        const Str tag = m_i18n->ActiveLocaleTag();
+        if (tag == "ja" || tag.starts_with("ja-") || tag.starts_with("ja_")) {
+            return Str{ja_fallback};
+        }
+    }
+    return Str{en_fallback};
+}
+
 void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const WorldState& world, f64 play_seconds,
                                     const Str& status_banner, const UiActionRouterState* router_state) {
     const u32 prev_mask = m_last_mask;
@@ -452,7 +486,28 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
         BindInt(ui, "dialogue.choice_index", 0);
         BindInt(ui, "dialogue.choices.size", 0);
         BindBool(ui, "battle.boss.active", false);
+        BindInt(ui, "battle.boss.index", 0);
         BindInt(ui, "battle.boss.hp_percent", 0);
+        BindText(ui, "battle.label.phase", ResolveUiText("ui.battle.phase", "Phase", "フェーズ"));
+        BindText(ui, "battle.label.attack", ResolveUiText("ui.battle.cmd.attack", "Attack", "こうげき"));
+        BindText(ui, "battle.label.ability", ResolveUiText("ui.battle.cmd.ability", "Ability", "とくぎ"));
+        BindText(ui, "battle.label.item", ResolveUiText("ui.battle.cmd.item", "Item", "アイテム"));
+        BindText(ui, "battle.label.gene", ResolveUiText("ui.battle.cmd.gene", "Splice Gene", "ジーン"));
+        BindText(ui, "battle.label.defend", ResolveUiText("ui.battle.cmd.defend", "Defend", "ぼうぎょ"));
+        BindText(ui, "battle.label.dragon_genes",
+                 ResolveUiText("ui.battle.dragon_genes", "Dragon Gene Splicing", "ドラゴン変身"));
+        BindText(ui, "field.label.play_time", ResolveUiText("ui.field.play_time", "Play Time", "プレイ時間"));
+        BindText(ui, "field.label.zenny", ResolveUiText("ui.field.zenny", "Zenny", "ゼニー"));
+        BindText(ui, "field.label.camp", ResolveUiText("ui.field.camp", "Camp Menu", "キャンプ"));
+        BindText(ui, "field.label.settings", ResolveUiText("ui.field.settings", "Settings", "設定"));
+        BindText(ui, "camp.label.title", ResolveUiText("ui.camp.title", "Camp Menu", "キャンプ"));
+        BindText(ui, "camp.label.party", ResolveUiText("ui.camp.party", "Party", "パーティ"));
+        BindText(ui, "camp.label.items", ResolveUiText("ui.camp.items", "Items", "アイテム"));
+        BindText(ui, "camp.label.genes", ResolveUiText("ui.camp.genes", "Dragon Genes", "ドラゴンジーン"));
+        BindText(ui, "camp.label.saves", ResolveUiText("ui.camp.saves", "Save Slots", "セーブ"));
+        BindText(ui, "camp.label.close", ResolveUiText("ui.camp.close", "Close", "閉じる"));
+        BindText(ui, "dialogue.label.continue", ResolveUiText("ui.dialogue.continue", "Continue", "つづける"));
+        BindText(ui, "dialogue.label.skip", ResolveUiText("ui.dialogue.skip", "Skip / Back", "スキップ / 戻る"));
         BindText(ui, "battle.command_phase", "root");
         BindInt(ui, "battle.round", 1);
         BindInt(ui, "battle.selected_enemy", 0);
@@ -477,10 +532,27 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
         BindText(ui, "field.play_clock", clock);
         BindInt(ui, "field.currency", static_cast<i64>(world.zenny));
         BindInt(ui, "field.party_count", static_cast<i64>(world.party_count));
+        BindText(ui, "field.label.play_time", ResolveUiText("ui.field.play_time", "Play Time", "プレイ時間"));
+        BindText(ui, "field.label.zenny", ResolveUiText("ui.field.zenny", "Zenny", "ゼニー"));
+        BindText(ui, "field.label.camp", ResolveUiText("ui.field.camp", "Camp Menu", "キャンプ"));
+        BindText(ui, "field.label.settings", ResolveUiText("ui.field.settings", "Settings", "設定"));
         if ((effective_mask & kBitCampMenu) != 0u) {
             BindText(ui, "camp.active_tab", Str{camp_tab});
             BindInt(ui, "camp.item_category", static_cast<i64>(camp_item_cat));
-            BindText(ui, "camp.item_category_label", Str{kCampCategoryLabels[camp_item_cat]});
+            BindText(ui, "camp.item_category_label",
+                     ResolveUiText(std::format("ui.camp.cat.{}", camp_item_cat), kCampCategoryLabels[camp_item_cat],
+                                   kCampCategoryLabelsJa[camp_item_cat]));
+            BindText(ui, "camp.label.title", ResolveUiText("ui.camp.title", "Camp Menu", "キャンプ"));
+            BindText(ui, "camp.label.party", ResolveUiText("ui.camp.party", "Party", "パーティ"));
+            BindText(ui, "camp.label.items", ResolveUiText("ui.camp.items", "Items", "アイテム"));
+            BindText(ui, "camp.label.genes", ResolveUiText("ui.camp.genes", "Dragon Genes", "ドラゴンジーン"));
+            BindText(ui, "camp.label.saves", ResolveUiText("ui.camp.saves", "Save Slots", "セーブ"));
+            BindText(ui, "camp.label.close", ResolveUiText("ui.camp.close", "Close", "閉じる"));
+            for (u32 c = 0u; c < kCampCategoryLabels.size(); ++c) {
+                BindText(
+                    ui, std::format("camp.label.cat_{}", c),
+                    ResolveUiText(std::format("ui.camp.cat.{}", c), kCampCategoryLabels[c], kCampCategoryLabelsJa[c]));
+            }
             BindText(ui, "camp.area_name", area_name);
             BindText(ui, "camp.play_clock", clock);
             BindInt(ui, "camp.currency", static_cast<i64>(world.zenny));
@@ -569,6 +641,8 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
         BindBool(ui, "dialogue.choice_active", choice_active);
         BindInt(ui, "dialogue.choice_index", choice_index);
         BindBool(ui, "dialogue.ready", !body.empty());
+        BindText(ui, "dialogue.label.continue", ResolveUiText("ui.dialogue.continue", "Continue", "つづける"));
+        BindText(ui, "dialogue.label.skip", ResolveUiText("ui.dialogue.skip", "Skip / Back", "スキップ / 戻る"));
         HookSystem::SetScreenReplacementReady(UiScreenId::Dialogue, !body.empty());
     }
 
@@ -583,10 +657,12 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
             const Str prefix = std::format("party[{}].", i);
             const Str name = ResolveCharacterName(m.id);
             const Str tag = m.id < kPartyTags.size() ? Str{kPartyTags[m.id]} : Str{"PC"};
+            const Str portrait_src = m.id < kPartyPortraitSrc.size() ? Str{kPartyPortraitSrc[m.id]} : Str{};
             const i64 hp_pct = SafePercent(m.hp, m.max_hp);
             const i64 ap_pct = SafePercent(m.ap, m.max_ap);
             BindText(ui, prefix + "name", name);
             BindText(ui, prefix + "portrait_tag", tag);
+            BindText(ui, prefix + "portrait_src", portrait_src);
             BindInt(ui, prefix + "level", std::max<i64>(1, static_cast<i64>(m.level)));
             BindInt(ui, prefix + "hp", static_cast<i64>(m.hp));
             BindInt(ui, prefix + "max_hp", std::max<i64>(1, static_cast<i64>(m.max_hp)));
@@ -596,14 +672,37 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
             BindInt(ui, prefix + "ap_percent", ap_pct);
             BindBool(ui, prefix + "is_low_hp", hp_pct <= 25 && m.hp > 0u);
             BindBool(ui, prefix + "is_critical_hp", hp_pct <= 10 || m.hp == 0u);
-            BindText(ui, prefix + "status_label", m.hp == 0u ? "KO" : (hp_pct <= 25 ? "Low HP" : ""));
+            const Str status_label =
+                m.hp == 0u ? ResolveUiText("ui.status.ko", "KO", "戦闘不能")
+                           : (hp_pct <= 25 ? ResolveUiText("ui.status.low_hp", "Low HP", "ピンチ") : Str{});
+            BindText(ui, prefix + "status_label", status_label);
         }
         BindInt(ui, "party.size", static_cast<i64>(world.party_count));
     }
 
     if ((effective_mask & kBitBattleHud) != 0u) {
+        BindText(ui, "battle.label.phase", ResolveUiText("ui.battle.phase", "Phase", "フェーズ"));
+        BindText(ui, "battle.label.attack", ResolveUiText("ui.battle.cmd.attack", "Attack", "こうげき"));
+        BindText(ui, "battle.label.ability", ResolveUiText("ui.battle.cmd.ability", "Ability", "とくぎ"));
+        BindText(ui, "battle.label.item", ResolveUiText("ui.battle.cmd.item", "Item", "アイテム"));
+        BindText(ui, "battle.label.gene", ResolveUiText("ui.battle.cmd.gene", "Splice Gene", "ジーン"));
+        BindText(ui, "battle.label.defend", ResolveUiText("ui.battle.cmd.defend", "Defend", "ぼうぎょ"));
+        BindText(ui, "battle.label.dragon_genes",
+                 ResolveUiText("ui.battle.dragon_genes", "Dragon Gene Splicing", "ドラゴン変身"));
+
         const bool is_boss = world.has_battle && IsBossEncounterId(world.encounter);
         const WorldEnemy* boss = nullptr;
+        u32 boss_idx = 0u;
+        if (is_boss && world.enemy_count > 0u) {
+            u32 best_max_hp = 0u;
+            for (u32 i = 0u; i < world.enemy_count; ++i) {
+                if (boss == nullptr || world.enemies[i].max_hp > best_max_hp) {
+                    boss = &world.enemies[i];
+                    boss_idx = i;
+                    best_max_hp = world.enemies[i].max_hp;
+                }
+            }
+        }
         const auto resolve_enemy_for = [&](const WorldEnemy& e) -> Str {
             if (m_i18n != nullptr && !m_vanilla) {
                 const Str hit = m_i18n->Resolve(std::format("game.enemy.{}", e.type));
@@ -612,17 +711,20 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
             if (Str live = ReadLiveBattleEnemyName(e.slot, e.type); !live.empty()) return live;
             return ResolveEnemyName(e.type);
         };
+        // Consolidate boss HP into battle.boss.* only; emit solely non-boss enemies/adds into
+        // battle.enemies[*] so solo boss fights never render a duplicate HP card over the boss sprite.
+        u32 roster_out = 0u;
         for (u32 i = 0u; i < world.enemy_count; ++i) {
+            if (boss != nullptr && i == boss_idx) continue;
             const auto& e = world.enemies[i];
-            if (boss == nullptr && is_boss) boss = &e;
-            const Str prefix = std::format("battle.enemies[{}].", i);
+            const Str prefix = std::format("battle.enemies[{}].", roster_out++);
             BindInt(ui, prefix + "index", static_cast<i64>(i));
             BindText(ui, prefix + "name", resolve_enemy_for(e));
             BindInt(ui, prefix + "hp", static_cast<i64>(e.hp));
             BindInt(ui, prefix + "max_hp", std::max<i64>(1, static_cast<i64>(e.max_hp)));
             BindInt(ui, prefix + "hp_percent", SafePercent(e.hp, e.max_hp));
         }
-        BindInt(ui, "battle.enemies.size", static_cast<i64>(world.enemy_count));
+        BindInt(ui, "battle.enemies.size", static_cast<i64>(roster_out));
         BindInt(ui, "battle.round", std::max<i64>(1, static_cast<i64>(world.round)));
         BindText(ui, "battle.command_phase", Str{battle_phase});
         BindInt(ui, "battle.selected_enemy",
@@ -655,6 +757,7 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
 
         BindBool(ui, "battle.boss.active", boss != nullptr);
         if (boss != nullptr) {
+            BindInt(ui, "battle.boss.index", static_cast<i64>(boss_idx));
             BindText(ui, "battle.boss.name", resolve_enemy_for(*boss));
             BindInt(ui, "battle.boss.phase", 1);
             BindInt(ui, "battle.boss.phase_total", 1);
@@ -662,6 +765,7 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
             BindInt(ui, "battle.boss.max_hp", std::max<i64>(1, static_cast<i64>(boss->max_hp)));
             BindInt(ui, "battle.boss.hp_percent", SafePercent(boss->hp, boss->max_hp));
         } else {
+            BindInt(ui, "battle.boss.index", 0);
             BindText(ui, "battle.boss.name", "");
             BindInt(ui, "battle.boss.hp", 0);
             BindInt(ui, "battle.boss.max_hp", 1);

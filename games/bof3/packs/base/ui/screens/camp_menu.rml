@@ -13,25 +13,26 @@
     <ui-focus-scope id="camp-scope">
         <div id="camp-menu" class="ui-panel">
             <div class="ui-help-bar">
-                <div class="ui-panel-header">Camp Menu - {{camp.active_tab}}</div>
+                <div class="ui-panel-header">{{camp.label.title}} - {{camp.active_tab}}</div>
                 <span class="ui-muted">{{camp.area_name}}</span>
-                <span class="ui-badge ui-numeric">Zenny: {{camp.currency | comma}}</span>
+                <span class="ui-badge ui-numeric">{{field.label.zenny}}: {{camp.currency | comma}}</span>
                 <span class="ui-muted ui-numeric">{{camp.play_clock}}</span>
             </div>
             <div class="ui-actions-row">
-                <button id="camp-tab-party" data-action="camp.tab_status" class="ui-touch-target" nav-up="auto" nav-down="camp-party-grid" nav-left="camp-close" nav-right="camp-tab-items">Party</button>
-                <button id="camp-tab-items" data-action="camp.tab_item" class="ui-touch-target" nav-up="auto" nav-down="camp-item-list" nav-left="camp-tab-party" nav-right="camp-tab-genes">Items</button>
-                <button id="camp-tab-genes" data-action="camp.tab_skill" class="ui-touch-target" nav-up="auto" nav-down="camp-gene-list" nav-left="camp-tab-items" nav-right="camp-tab-saves">Dragon Genes</button>
-                <button id="camp-tab-saves" data-action="camp.tab_config" class="ui-touch-target" nav-up="auto" nav-down="camp-save-slots" nav-left="camp-tab-genes" nav-right="camp-close">Save Slots</button>
+                <button id="camp-tab-party" data-action="camp.tab_status" class="ui-touch-target" nav-up="auto" nav-down="camp-party-grid" nav-left="camp-close" nav-right="camp-tab-items">{{camp.label.party}}</button>
+                <button id="camp-tab-items" data-action="camp.tab_item" class="ui-touch-target" nav-up="auto" nav-down="camp-item-list" nav-left="camp-tab-party" nav-right="camp-tab-genes">{{camp.label.items}}</button>
+                <button id="camp-tab-genes" data-action="camp.tab_skill" class="ui-touch-target" nav-up="auto" nav-down="camp-gene-list" nav-left="camp-tab-items" nav-right="camp-tab-saves">{{camp.label.genes}}</button>
+                <button id="camp-tab-saves" data-action="camp.tab_config" class="ui-touch-target" nav-up="auto" nav-down="camp-save-slots" nav-left="camp-tab-genes" nav-right="camp-close">{{camp.label.saves}}</button>
                 <button id="camp-close" data-action="camp.close" class="ui-touch-target" nav-up="auto" nav-down="camp-party-grid" nav-left="camp-tab-saves" nav-right="camp-tab-party">
-                    <ui-glyph action="cancel"></ui-glyph>Close
+                    <ui-glyph action="cancel"></ui-glyph>{{camp.label.close}}
                 </button>
             </div>
 
             <div id="camp-party-grid" class="ui-roster-grid">
                 <div data-for="member : party" class="ui-portrait-card">
                     <div class="ui-portrait-frame">
-                        <span>{{member.portrait_tag}}</span>
+                        <img class="ui-portrait-img" data-attr-src="member.portrait_src" data-if="member.portrait_src != ''" />
+                        <span data-if="member.portrait_src == ''">{{member.portrait_tag}}</span>
                     </div>
                     <div class="ui-stat-bar">
                         <span>{{member.name}} (Lv.{{member.level}})</span>
@@ -44,11 +45,11 @@
 
             <div id="camp-item-list">
                 <div class="ui-actions-row">
-                    <button data-action="camp.item_cat_0" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">Consumables</button>
-                    <button data-action="camp.item_cat_1" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">Weapons</button>
-                    <button data-action="camp.item_cat_2" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">Armor</button>
-                    <button data-action="camp.item_cat_3" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">Accessories</button>
-                    <button data-action="camp.item_cat_4" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">Vital</button>
+                    <button data-action="camp.item_cat_0" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">{{camp.label.cat_0}}</button>
+                    <button data-action="camp.item_cat_1" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">{{camp.label.cat_1}}</button>
+                    <button data-action="camp.item_cat_2" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">{{camp.label.cat_2}}</button>
+                    <button data-action="camp.item_cat_3" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">{{camp.label.cat_3}}</button>
+                    <button data-action="camp.item_cat_4" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">{{camp.label.cat_4}}</button>
                 </div>
                 <button data-for="item : camp.items" data-action="camp.confirm" data-attr-value="item.id" class="ui-item-row ui-touch-target" nav-up="camp-tab-items" nav-down="camp-gene-list" nav-left="auto" nav-right="auto">
                     <span>{{item.name}}</span>

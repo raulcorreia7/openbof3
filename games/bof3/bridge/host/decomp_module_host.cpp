@@ -489,6 +489,19 @@ bool DecompGameHost::BootDecompRuntime() {
 void DecompGameHost::LoadLocaleTomlsFromVfs(const sdk::HostServiceTable* services) {
     if (!m_policy.i18n || !sdk::SupportsVFS(services)) return;
     std::vector<u8> buf;
+    // Register canonical base pack locale tables into the language chain first so partial mod
+    // i18n/<locale>.toml overrides (applied as local strings below) never shadow base UI labels.
+    constexpr std::array<StrView, 2> kBaseLocales{{"en", "ja"}};
+    for (const StrView tag : kBaseLocales) {
+        const auto parsed = ::core::i18n::LocaleId::Parse(tag);
+        if (!parsed.has_value()) continue;
+        const Str base_prefixed = std::format("mods/bof3.base/i18n/{}.toml", tag);
+        const Str base_root = std::format("i18n/{}.toml", tag);
+        if (ReadVfsFile(services, base_prefixed, buf) || ReadVfsFile(services, base_root, buf)) {
+            const StrView text{reinterpret_cast<const char*>(buf.data()), buf.size()};
+            (void)m_i18n.RegisterLocaleToml(*parsed, text);
+        }
+    }
     const Str locale_path = std::format("i18n/{}.toml", m_active_locale);
     if (ReadVfsFile(services, locale_path, buf)) {
         const StrView text{reinterpret_cast<const char*>(buf.data()), buf.size()};

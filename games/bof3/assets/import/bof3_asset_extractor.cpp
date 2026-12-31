@@ -16,9 +16,10 @@ constexpr usize kManifestReserveBytes = 512u;
 constexpr usize kManifestCount = 5u;
 constexpr StrView kFirstArchive = "bin/etc/first.emi";
 constexpr StrView kStartArchive = "bin/etc/start.emi";
-constexpr std::array<StrView, 8> kChromeSlots = {
-    "window_frame_9slice", "corner_ornaments", "cursor_hand",   "hp_ap_gauge", "dividers",
-    "icons_8x8",           "panel_tile",       "menu_backdrop",
+constexpr std::array<StrView, 15> kChromeSlots = {
+    "window_frame_9slice", "corner_ornaments", "cursor_hand",   "hp_ap_gauge",   "dividers",
+    "icons_8x8",           "panel_tile",       "menu_backdrop", "portrait_ryu",  "portrait_nina",
+    "portrait_rei",        "portrait_teepo",   "portrait_momo", "portrait_peco", "portrait_garr",
 };
 constexpr f32 kDefaultFieldRoughness = 0.85f;
 constexpr StrView kFieldSeparator = "\x1F";
@@ -100,16 +101,19 @@ void Blit(RenderImage& dst, const RenderImage& src, u32 x, u32 y) {
 [[nodiscard]] auto DecodeChrome(const CatalogSource& source) {
     using namespace ui_assets;
     constexpr u32 kFontUpload = 0x1e000200u;
+    constexpr u32 kFaceUpload = 0x1c080200u;
     constexpr u32 kTextPalette = 0x80033800u;
     constexpr u32 kFramePalette = 0x80033a00u;
     constexpr u32 kFacePalette = 0x80033c00u;
     constexpr u32 kCursorClut = 2u, kCursorX = 204u, kCursorY = 156u, kCursorWidth = 24u, kCursorHeight = 12u;
     constexpr u32 kCorner = 16u, kEdge = 8u, kFar = kCorner + kEdge, kFrame = kFar + kCorner;
     constexpr u32 kIconCount = std::to_underlying(UIArt::StyleColors) - std::to_underlying(UIArt::Icons8);
-    constexpr u32 kBlueClut = 2u, kWindowRow = 240u, kSwatch = 16u;
+    constexpr u32 kDarkWeaveClut = 0u, kWindowRow = 240u, kSwatch = 16u;
+    constexpr u32 kFaceCols = 6u, kFaceW = 40u, kFaceH = 48u;
 
     const auto first = source.Archive(kFirstArchive);
     const auto font = Texture(first, kFontUpload);
+    const auto face_tex = Texture(first, kFaceUpload);
     const auto text = Palette(first, kTextPalette);
     const auto frame_palette = Palette(first, kFramePalette);
     const auto faces = Palette(first, kFacePalette);
@@ -130,17 +134,30 @@ void Blit(RenderImage& dst, const RenderImage& src, u32 x, u32 y) {
     auto icons = Canvas(kIconCount * kEdge, kEdge);
     for (u32 i = 0u; i < kIconCount; ++i) Blit(icons, art[std::to_underlying(UIArt::Icons8) + i], i * kEdge, 0u);
 
-    // Gauge fills are dynamic. The track and panel interior use the blue window tile and the divider uses the top
-    // border; menu_backdrop carries the authentic full-height tapestry backdrop from start.emi.
+    auto decode_portrait = [&](u32 slot, u32 clut) {
+        return Region({face_tex, faces, kBpp4}, clut, (slot % kFaceCols) * kFaceW, (slot / kFaceCols) * kFaceH, kFaceW,
+                      kFaceH);
+    };
+
+    // Gauge track and panel interior use BOF3 style-0 dark woven swatch (CLUT 0); portraits decode
+    // the 7 retail 40x48 character faces directly from first.emi (0x1c080200 / 0x80033c00).
     return std::array<RenderImage, kChromeSlots.size()>{
         std::move(frame),
         std::move(corners),
         Region({font, text, kBpp4}, kCursorClut, kCursorX, kCursorY, kCursorWidth, kCursorHeight),
-        Region({font, frame_palette, kBpp4}, kBlueClut, 0u, kWindowRow, kSwatch, kSwatch),
+        Region({font, frame_palette, kBpp4}, kDarkWeaveClut, 0u, kWindowRow, kSwatch, kSwatch),
         std::move(art[std::to_underlying(UIArt::FrameEdges)]),
         std::move(icons),
-        Region({font, frame_palette, kBpp4}, kBlueClut, 0u, kWindowRow, kSwatch, kSwatch),
-        std::move(art[std::to_underlying(UIArt::MenuBackdrop)])};
+        Region({font, frame_palette, kBpp4}, kDarkWeaveClut, 0u, kWindowRow, kSwatch, kSwatch),
+        std::move(art[std::to_underlying(UIArt::MenuBackdrop)]),
+        decode_portrait(3u, 11u), // Ryu
+        decode_portrait(9u, 15u), // Nina
+        decode_portrait(5u, 13u), // Rei
+        decode_portrait(4u, 12u), // Teepo
+        decode_portrait(1u, 1u),  // Momo
+        decode_portrait(8u, 14u), // Peco
+        decode_portrait(2u, 10u), // Garr
+    };
 }
 
 Expected<void, Str> AppendChrome(const CatalogSource& source, std::vector<core::cook::RawExtractedAsset>& batch) {

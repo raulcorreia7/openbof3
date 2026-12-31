@@ -1,0 +1,42 @@
+version = 1
+language = "en"
+
+[ui.battle]
+phase = "Phase"
+dragon_genes = "Dragon Gene Splicing"
+
+[ui.battle.cmd]
+attack = "Attack"
+ability = "Ability"
+item = "Item"
+gene = "Splice Gene"
+defend = "Defend"
+
+[ui.status]
+ko = "KO"
+low_hp = "Low HP"
+
+[ui.field]
+play_time = "Play Time"
+zenny = "Zenny"
+camp = "Camp Menu"
+settings = "Settings"
+
+[ui.camp]
+title = "Camp Menu"
+party = "Party"
+items = "Items"
+genes = "Dragon Genes"
+saves = "Save Slots"
+close = "Close"
+
+[ui.camp.cat]
+0 = "Consumables"
+1 = "Weapons"
+2 = "Armor"
+3 = "Accessories"
+4 = "Vital"
+
+[ui.dialogue]
+continue = "Continue"
+skip = "Skip / Back"

@@ -321,11 +321,14 @@ void ApplyChromeTextureFlags(core::StrView source, StoredTexture& tex) {
             for (core::i32 x = 0; x < kDim; ++x) {
                 const core::i32 edge = std::min({x, y, kDim - 1 - x, kDim - 1 - y});
                 if (edge == 0) {
-                    WritePremulPixel(t.rgba, kDim, x, y, 14u, 28u, 72u, 255u);
+                    WritePremulPixel(t.rgba, kDim, x, y, 24u, 26u, 20u, 255u);
                 } else if (edge == 1 || edge == 2) {
-                    WritePremulPixel(t.rgba, kDim, x, y, 232u, 238u, 252u, 255u);
+                    const bool lit = (y < kDim / 2 || x < kDim / 2);
+                    WritePremulPixel(t.rgba, kDim, x, y, lit ? 186u : 74u, lit ? 180u : 72u, lit ? 140u : 54u, 255u);
                 } else if (edge == 3 || edge == 4) {
-                    WritePremulPixel(t.rgba, kDim, x, y, 110u, 148u, 232u, 255u);
+                    WritePremulPixel(t.rgba, kDim, x, y, 136u, 132u, 100u, 255u);
+                } else if (edge == 5) {
+                    WritePremulPixel(t.rgba, kDim, x, y, 74u, 72u, 54u, 255u);
                 }
                 // Center interior remains transparent so tiled panel_tile renders underneath.
             }
@@ -338,11 +341,11 @@ void ApplyChromeTextureFlags(core::StrView source, StoredTexture& tex) {
         StoredTexture t = make_tex(kDim, kDim);
         for (core::i32 y = 0; y < kDim; ++y) {
             for (core::i32 x = 0; x < kDim; ++x) {
-                const bool weave = (((x + y) & 3) == 0) || ((y & 3) == 0 && (x & 1) == 0);
-                const core::u8 r = weave ? 28u : 20u;
-                const core::u8 g = weave ? 66u : 54u;
-                const core::u8 b = weave ? 160u : 140u;
-                WritePremulPixel(t.rgba, kDim, x, y, r, g, b, 238u);
+                const core::i32 h = ((x * 5) + (y * 3)) & 3;
+                const core::u8 r = h == 0 ? 23u : (h == 1 ? 35u : 28u);
+                const core::u8 g = h == 0 ? 25u : (h == 1 ? 37u : 30u);
+                const core::u8 b = h == 0 ? 20u : (h == 1 ? 30u : 24u);
+                WritePremulPixel(t.rgba, kDim, x, y, r, g, b, 242u);
             }
         }
         return t;
@@ -357,9 +360,9 @@ void ApplyChromeTextureFlags(core::StrView source, StoredTexture& tex) {
             for (core::i32 x = 2; x <= max_x; ++x) {
                 const bool border = (x == 2 || x == max_x || y == 2 || y == kDim - 3);
                 if (border) {
-                    WritePremulPixel(t.rgba, kDim, x, y, 28u, 22u, 10u, 255u);
+                    WritePremulPixel(t.rgba, kDim, x, y, 26u, 28u, 34u, 255u);
                 } else {
-                    WritePremulPixel(t.rgba, kDim, x, y, 255u, 240u, 160u, 255u);
+                    WritePremulPixel(t.rgba, kDim, x, y, 246u, 232u, 184u, 255u);
                 }
             }
         }
@@ -373,9 +376,9 @@ void ApplyChromeTextureFlags(core::StrView source, StoredTexture& tex) {
         for (core::i32 y = 0; y < kH; ++y) {
             for (core::i32 x = 0; x < kW; ++x) {
                 if (y == 0 || y == kH - 1) {
-                    WritePremulPixel(t.rgba, kW, x, y, 110u, 146u, 230u, 235u);
+                    WritePremulPixel(t.rgba, kW, x, y, 136u, 132u, 100u, 235u);
                 } else {
-                    WritePremulPixel(t.rgba, kW, x, y, 8u, 18u, 48u, 224u);
+                    WritePremulPixel(t.rgba, kW, x, y, 14u, 16u, 12u, 235u);
                 }
             }
         }
