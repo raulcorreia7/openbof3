@@ -775,7 +775,11 @@ void main() {
             float csm_vis = sample_cascaded_shadow_pcf(world_pos, world_normal, view_z, gl_FragCoord.xy);
             if (csm_vis < 0.999) {
                 float csm_scale = max(shadow_str, 0.45) * max(u_light.shadow_params.z, 0.0);
-                float csm_darken = (1.0 - csm_vis) * mix(0.44, 0.38, day_factor) * csm_scale * outdoor_sky_lift;
+                // Fade the sun terminator on grazing receivers so cliffs and rock faces never crush to black.
+                vec3 csm_light_dir = safe_normalize3(u_shadow.light_dir_and_count.xyz, vec3(0.0, 1.0, 0.0));
+                float terminator = smoothstep(0.05, 0.22, clamp(dot(world_normal, csm_light_dir), 0.0, 1.0));
+                float csm_darken =
+                    (1.0 - csm_vis) * mix(0.24, 0.20, day_factor) * terminator * csm_scale * outdoor_sky_lift;
                 shadow_darken = max(shadow_darken, csm_darken);
             }
         }

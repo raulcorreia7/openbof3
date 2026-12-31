@@ -606,6 +606,48 @@ void StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options) {
     state.staged = std::move(*staged);
 }
 
+namespace {
+
+constexpr StrView kCookCacheBinaryIndex = "index.obck";
+constexpr StrView kCookCacheLegacyIndex = "index.json";
+
+[[nodiscard]] Opt<Str> ReadCookCacheFile(const fs::path& path) {
+    std::error_code ec;
+    if (!fs::is_regular_file(path, ec) || ec) return std::nullopt;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return std::nullopt;
+    return Str((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+// Prefers the BLAKE3-sealed 'OBCK' binary index and falls back to a legacy JSON index once.
+[[nodiscard]] bool LoadStartupCookCache(core::cook::StartupAssetCooker& cooker, const fs::path& cache_dir) {
+    if (const auto blob = ReadCookCacheFile(cache_dir / kCookCacheBinaryIndex)) {
+        auto loaded = cooker.LoadCacheIndexBinary(std::as_bytes(std::span{*blob}));
+        if (loaded) return true;
+        ENGINE_LOG_CH_WARN(core::LogChannel::Engine, Str{"startup cook cache load skipped: "} + loaded.error());
+    }
+    const auto legacy = ReadCookCacheFile(cache_dir / kCookCacheLegacyIndex);
+    if (!legacy) return false;
+    if (auto loaded = cooker.LoadCacheIndexJson(*legacy); !loaded) {
+        ENGINE_LOG_CH_WARN(core::LogChannel::Engine, Str{"startup cook legacy cache load skipped: "} + loaded.error());
+    }
+    return false;
+}
+
+void PersistStartupCookCache(const core::cook::StartupAssetCooker& cooker, const fs::path& cache_dir) {
+    std::error_code ec;
+    fs::create_directories(cache_dir, ec);
+    const std::vector<byte> serialized = cooker.SerializeCacheIndexBinary();
+    std::ofstream out(cache_dir / kCookCacheBinaryIndex, std::ios::binary | std::ios::trunc);
+    if (!out.write(reinterpret_cast<const char*>(serialized.data()), static_cast<std::streamsize>(serialized.size()))) {
+        return;
+    }
+    out.close();
+    fs::remove(cache_dir / kCookCacheLegacyIndex, ec);
+}
+
+} // namespace
+
 void RunClientStartupAssetCook(io::AsyncVFS& vfs, core::cook::StartupAssetCooker& cooker, const Options& options,
                                core::cook::CookRunSummary& out_summary) {
     cooker.ClearPostProcessors();
@@ -616,17 +658,7 @@ void RunClientStartupAssetCook(io::AsyncVFS& vfs, core::cook::StartupAssetCooker
     cooker.AddPostProcessor(std::make_unique<core::cook::SchemaDataTablePostProcessor>());
 
     const fs::path cache_dir = PathFromUtf8(options.profile) / "cook_cache";
-    const fs::path index_path = cache_dir / "index.json";
-    std::error_code ec;
-    if (fs::is_regular_file(index_path, ec) && !ec) {
-        std::ifstream in(index_path, std::ios::binary);
-        if (in) {
-            Str cached_json((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            if (auto loaded = cooker.LoadCacheIndexJson(cached_json); !loaded) {
-                ENGINE_LOG_CH_WARN(core::LogChannel::Engine, Str{"startup cook cache load skipped: "} + loaded.error());
-            }
-        }
-    }
+    const bool cache_loaded = LoadStartupCookCache(cooker, cache_dir);
 
     const io::Vfs snap = vfs.Snapshot();
     HostStartupAssetExtractor extractor{snap, options};
@@ -637,14 +669,7 @@ void RunClientStartupAssetCook(io::AsyncVFS& vfs, core::cook::StartupAssetCooker
         return;
     }
     out_summary = *cooked;
-    if (!out_summary.warm_boot_fast_path) {
-        fs::create_directories(cache_dir, ec);
-        std::ofstream out(index_path, std::ios::binary | std::ios::trunc);
-        if (out) {
-            const Str serialized = cooker.SerializeCacheIndexJson();
-            out.write(serialized.data(), static_cast<std::streamsize>(serialized.size()));
-        }
-    }
+    if (!out_summary.warm_boot_fast_path || !cache_loaded) PersistStartupCookCache(cooker, cache_dir);
     if (auto cooked_mount = cooker.BuildReadOnlyMount(); cooked_mount != nullptr) {
         (void)vfs.AddMount(std::move(cooked_mount), kCookedOverlayMountPriority, "legacy_cooked");
     }

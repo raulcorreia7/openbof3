@@ -1210,7 +1210,7 @@ void PopulateCameraAndEnvironment(const SceneProjectionInput& input, const Enhan
             out_tex.pixels.reserve(tim.image.words.size() * 4u);
             for (u16 word : tim.image.words) {
                 for (u32 shift = 0u; shift < 16u; shift += 4u) {
-                    out_tex.pixels.push_back(static_cast<::core::byte>((word >> shift) & 0x0Fu));
+                    out_tex.pixels.push_back(static_cast<::core::byte>((static_cast<u32>(word) >> shift) & 0x0Fu));
                 }
             }
         } else if (tim.mode == bof3::assets::formats::TimMode::Indexed8) {
@@ -1423,7 +1423,7 @@ void IngestEmiRawTextureEntry(const bof3::assets::formats::EmiEntry& entry, usiz
         tex.pixels.reserve(tex_data.image.words.size() * 4u);
         for (u16 word : tex_data.image.words) {
             for (u32 shift = 0u; shift < 16u; shift += 4u) {
-                tex.pixels.push_back(static_cast<::core::byte>((word >> shift) & 0x0Fu));
+                tex.pixels.push_back(static_cast<::core::byte>((static_cast<u32>(word) >> shift) & 0x0Fu));
             }
         }
         if (tex.width > 0u && tex.height > 0u && !tex.pixels.empty()) asset.textures.push_back(std::move(tex));

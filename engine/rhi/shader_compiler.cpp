@@ -1,5 +1,6 @@
 #include <engine/core/hash.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/platform/process.hpp>
 #include <engine/rhi/shader_compiler.hpp>
 
 #include <algorithm>
@@ -14,13 +15,7 @@
 #include <shaderc/shaderc.hpp>
 #include <vector>
 
-#if defined(_WIN32)
-  #ifndef WIN32_LEAN_AND_MEAN
-    #define WIN32_LEAN_AND_MEAN
-  #endif
-  #include <windows.h>
-#else
-  #include <sys/wait.h>
+#if !defined(_WIN32)
   #include <unistd.h>
 #endif
 
@@ -38,7 +33,6 @@ constexpr u32 kBitsPerHexDigit = 4u;
 constexpr usize kSpirvHeaderWordCount = 5u;
 constexpr usize kIrBlobHeaderU32Count = 4;
 constexpr u32 kSpvVersionShiftBits = 32u;
-constexpr usize kMaxProcessErrorBytes = 16384u;
 std::atomic<u64> g_tmp_counter{1u};
 
 constexpr void FnvMixU64(u64& h, u64 v) noexcept {
@@ -159,122 +153,19 @@ struct ProcessResult {
     Str output;
 };
 
-#if defined(_WIN32)
-[[nodiscard]] Str QuoteWinArg(StrView arg) {
-    Str out = "\"";
-    for (const char ch : arg) {
-        if (ch == '"')
-            out += "\\\"";
-        else
-            out += ch;
-    }
-    out += '"';
-    return out;
-}
-
+// Tool processes run through the platform layer; their diagnostics stream to the host's stderr.
 [[nodiscard]] ProcessResult RunProcess(const std::vector<Str>& argv) {
     ProcessResult res{};
     if (argv.empty()) return res;
-    Str cmdline;
-    for (usize i = 0u; i < argv.size(); ++i) {
-        if (i > 0u) cmdline += ' ';
-        cmdline += QuoteWinArg(argv[i]);
-    }
-    SECURITY_ATTRIBUTES sa{};
-    sa.nLength = sizeof(sa);
-    sa.bInheritHandle = TRUE;
-    HANDLE rd = nullptr;
-    HANDLE wr = nullptr;
-    if (!CreatePipe(&rd, &wr, &sa, 0)) {
-        res.output = "CreatePipe failed";
+    auto status = platform::os::SpawnAndWait(argv);
+    if (!status) {
+        res.output = std::move(status.error());
         return res;
     }
-    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
-    STARTUPINFOA si{};
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdOutput = wr;
-    si.hStdError = wr;
-    PROCESS_INFORMATION pi{};
-    std::vector<char> mutable_cmd(cmdline.begin(), cmdline.end());
-    mutable_cmd.push_back('\0');
-    const BOOL ok = CreateProcessA(nullptr, mutable_cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
-                                   nullptr, &si, &pi);
-    CloseHandle(wr);
-    if (!ok) {
-        CloseHandle(rd);
-        res.output = "CreateProcessA failed";
-        return res;
-    }
-    std::array<char, 512> buf{};
-    DWORD nread = 0;
-    while (ReadFile(rd, buf.data(), static_cast<DWORD>(buf.size()), &nread, nullptr) && nread > 0) {
-        if (res.output.size() < kMaxProcessErrorBytes) {
-            const usize take = std::min<usize>(nread, kMaxProcessErrorBytes - res.output.size());
-            res.output.append(buf.data(), take);
-        }
-    }
-    CloseHandle(rd);
-    WaitForSingleObject(pi.hProcess, INFINITE);
-    DWORD code = 1;
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    res.exit_code = static_cast<int>(code);
+    res.exit_code = *status;
+    if (res.exit_code != 0) res.output = argv.front() + " exited with code " + std::to_string(res.exit_code);
     return res;
 }
-#else
-[[nodiscard]] ProcessResult RunProcess(const std::vector<Str>& argv) {
-    ProcessResult res{};
-    if (argv.empty()) return res;
-
-    int pipefd[2]{-1, -1};
-    if (::pipe(pipefd) != 0) {
-        res.output = "pipe() failed";
-        return res;
-    }
-
-    const pid_t pid = ::fork();
-    if (pid < 0) {
-        ::close(pipefd[0]);
-        ::close(pipefd[1]);
-        res.output = "fork() failed";
-        return res;
-    }
-    if (pid == 0) {
-        ::close(pipefd[0]);
-        ::dup2(pipefd[1], STDOUT_FILENO);
-        ::dup2(pipefd[1], STDERR_FILENO);
-        ::close(pipefd[1]);
-        std::vector<char*> c_args;
-        c_args.reserve(argv.size() + 1u);
-        for (const Str& s : argv) c_args.push_back(const_cast<char*>(s.c_str()));
-        c_args.push_back(nullptr);
-        ::execvp(c_args[0], c_args.data());
-        ::_exit(127);
-    }
-
-    ::close(pipefd[1]);
-    std::array<char, 512> buf{};
-    for (;;) {
-        const ssize_t n = ::read(pipefd[0], buf.data(), buf.size());
-        if (n <= 0) break;
-        if (res.output.size() < kMaxProcessErrorBytes) {
-            const usize take = std::min<usize>(static_cast<usize>(n), kMaxProcessErrorBytes - res.output.size());
-            res.output.append(buf.data(), take);
-        }
-    }
-    ::close(pipefd[0]);
-
-    int status = 0;
-    if (::waitpid(pid, &status, 0) < 0) {
-        res.exit_code = -1;
-        return res;
-    }
-    res.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-    return res;
-}
-#endif
 
 [[nodiscard]] Expected<std::vector<byte>, Str> ReadAndValidateSpirvFile(const fs::path& path) {
     std::ifstream ifs(path, std::ios::binary | std::ios::ate);

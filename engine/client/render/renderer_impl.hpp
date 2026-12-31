@@ -94,7 +94,6 @@ struct Renderer::Impl {
         internal::TextureHandle tex{};
         internal::u32 start = 0u;
         internal::u32 count = 0u;
-        internal::Vec2 uv_scale{1.0f, 1.0f};
         internal::ModelMatrix4 model{};
         f32 alpha_cutout = 0.0f;
         bool has_indices = false;

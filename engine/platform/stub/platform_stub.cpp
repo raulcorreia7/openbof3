@@ -57,11 +57,11 @@ core::Expected<int, core::Str> SpawnAndWaitOs(const std::vector<core::Str>&) {
 
 } // namespace internal
 
-core::Expected<core::usize, UdpError> UdpSocket::SendTo(UdpAddress, core::ByteSpan) {
+core::Expected<core::usize, UdpError> UdpSocket::SendTo(UdpAddress, core::ByteSpan) const {
     return std::unexpected(UdpError::UnsupportedPlatform);
 }
 
-core::Opt<UdpReceived> UdpSocket::PollReceive(core::MutByteSpan) {
+core::Opt<UdpReceived> UdpSocket::PollReceive(core::MutByteSpan) const {
     return std::nullopt;
 }
 

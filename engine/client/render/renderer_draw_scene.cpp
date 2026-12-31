@@ -144,10 +144,17 @@ constexpr ModelMatrix4 kIdentityModel4{
 
 struct alignas(16) ShadowAtlasCasterUbo {
     std::array<gfx::ShaderVec4, 4u> light_vp_rows{};
-    Vec4 uv_scale_cutout{};
+    Vec4 cutout_params{};
     ModelMatrix4 model{};
 };
 static_assert(sizeof(ShadowAtlasCasterUbo) == 144u);
+
+// The outdoor sun cascade never lights underground, cave, mine, or interior scenes; those keep their
+// authored lantern palette and contact shadows so dark rock is never crushed by a phantom sun.
+[[nodiscard]] bool ReceivesSunCascade(const WorldLightingState& lighting) noexcept {
+    constexpr f32 kMinCascadeSunIntensity = 0.25f;
+    return !lighting.is_interior && lighting.sun_intensity > kMinCascadeSunIntensity;
+}
 
 [[nodiscard]] u32 ResolveShadowAtlasResolution(const DeviceCapabilities& caps) noexcept {
     constexpr u32 kDesktopAtlasRes = 2048u;
@@ -372,7 +379,6 @@ void Renderer::Impl::CollectShadowAtlasMeshCasters(const sim::RenderFrameOutput&
             .tex = b.image,
             .start = 0u,
             .count = count,
-            .uv_scale = item.uv_scale,
             .model = item.model,
             .alpha_cutout = b.image ? 0.5f : 0.0f,
             .has_indices = item.has_indices,
@@ -389,9 +395,7 @@ void Renderer::Impl::CollectShadowAtlasMeshCasters(const sim::RenderFrameOutput&
             const u8 rc = meta_idx.dynamic_mesh_metas[mi]->render_class;
             if (rc == kDrawMetaRenderClassWater || rc == kDrawMetaRenderClassEffect) continue;
         }
-        UVec2 tex_size{1u, 1u};
-        const TextureHandle tex = LookupWorldTexture(world_textures, mesh.texture_id, &tex_size);
-        const Vec2 uv_scale = tex ? Vec2{static_cast<f32>(tex_size.x), static_cast<f32>(tex_size.y)} : Vec2{1.0f, 1.0f};
+        const TextureHandle tex = LookupWorldTexture(world_textures, mesh.texture_id, nullptr);
         const u32 start_vert = static_cast<u32>(shadow_caster_verts.size());
         if (!mesh.indices.empty()) {
             for (usize k = 0u; k + 2u < mesh.indices.size(); k += 3u) {
@@ -420,7 +424,6 @@ void Renderer::Impl::CollectShadowAtlasMeshCasters(const sim::RenderFrameOutput&
             .tex = tex,
             .start = start_vert,
             .count = added,
-            .uv_scale = uv_scale,
             .model = kIdentityModel4,
             .alpha_cutout = tex ? 0.5f : 0.0f,
             .has_indices = false,
@@ -746,7 +749,7 @@ void Renderer::Impl::UploadMaterialAndLightUniforms(const sim::RenderFrameOutput
         static_cast<PresentationPhase>(std::min<u8>(
             active_env.presentation_phase, static_cast<u8>(PresentationPhase::Substate))) == PresentationPhase::Fishing;
     const bool has_shadow_atlas_pso = device.Valid(shadow_atlas_pso) || device.Valid(shadow_atlas_r32_pso);
-    const bool enable_csm = hd_post_active && has_world_cam && !is_fishing && !world_lighting.is_interior &&
+    const bool enable_csm = hd_post_active && has_world_cam && !is_fishing && ReceivesSunCascade(world_lighting) &&
                             has_shadow_atlas_pso && world_lighting.shadows_enabled &&
                             (post_config.modern_shadows || post_config.soft_shadows != LightingQuality::Off);
     const ShadowCameraView shadow_cam{
@@ -1266,7 +1269,7 @@ bool Renderer::Impl::RenderShadowAtlasPass(CommandListHandle cmd) {
             if (!ok || !draw.vb || draw.count == 0u) break;
             const ShadowAtlasCasterUbo ubo{
                 .light_vp_rows = casc.light_view_proj,
-                .uv_scale_cutout = Vec4{draw.uv_scale.x, draw.uv_scale.y, draw.alpha_cutout, 0.0f},
+                .cutout_params = Vec4{draw.alpha_cutout, 0.0f, 0.0f, 0.0f},
                 .model = draw.model,
             };
             ok = device.CmdPushVertexUniform(cmd, 0u, std::as_bytes(std::span{&ubo, 1u})) &&
