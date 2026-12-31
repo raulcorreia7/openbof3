@@ -715,6 +715,69 @@ TEST_CASE_FIXTURE(CellCapture, "VideoBridge writes receiver depth only for opaqu
     CHECK(uv.depth_test_draws == 0u);
 }
 
+TEST_CASE("VideoBridge maps all four PS1 ABR semi-transparent modes without writing depth") {
+    struct AbrCapture {
+        std::vector<u8> blends;
+        std::vector<u8> abr_modes;
+        std::vector<f32> alphas;
+        u32 depth_writes = 0u;
+    };
+    AbrCapture cap{};
+    sdk::RenderServiceTable render{};
+    render.abi_version = sdk::kContractABIVersion;
+    render.struct_size = sizeof(sdk::RenderServiceTable);
+    render.upload_texture = [](void*, const sdk::TextureUpload*) -> bool { return true; };
+    render.set_camera = [](void*, const sdk::CameraView*) -> bool { return true; };
+    render.set_environment = [](void*, const sdk::SceneEnvironment*) -> bool { return true; };
+    render.draw_sprites = [](void*, const sdk::SpriteDraw*, usize) -> bool { return true; };
+    render.submit_draw_meta = [](void*, const sdk::DrawMeta*, usize) -> bool { return true; };
+    render.draw_meshes = [](void* h, const sdk::MeshDraw* meshes, usize count) -> bool {
+        auto* c = static_cast<AbrCapture*>(h);
+        for (usize i = 0u; i < count; ++i) {
+            c->blends.push_back(meshes[i].blend);
+            c->abr_modes.push_back(meshes[i].abr_mode);
+            c->alphas.push_back(meshes[i].vertex_count > 0u ? meshes[i].vertices[0].color.a : -1.0f);
+            if (meshes[i].depth_write) ++c->depth_writes;
+        }
+        return true;
+    };
+    sdk::HostServiceTable services{};
+    services.abi_version = sdk::kContractABIVersion;
+    services.struct_size = sizeof(sdk::HostServiceTable);
+    services.capability_flags = sdk::kServiceCapRender;
+    services.host = &cap;
+    services.render = &render;
+
+    VideoBridge video;
+    video.Reset();
+    video.DisplayEnable(true);
+    video.DisplayArea(0u, 0u);
+    video.SetDisplayMode({.horizontal_resolution = 1u, .vertical_resolution = 0u, .rgb24 = 0u});
+    video.SetAreaStart(0, 0);
+    video.SetAreaEnd(319, 239);
+
+    const std::array<u32, 4> semi_tri{0x228040C0u, 0x00100010u, 0x00100050u, 0x00500010u};
+    video.BeginFrame();
+    video.SetDrawBucket(psx::DrawBucket::FieldScene);
+    for (u32 abr = 0u; abr < 4u; ++abr) {
+        video.SetTexpageMode({.semi_transparency = abr});
+        REQUIRE(video.PushPrim(semi_tri.data(), static_cast<i32>(semi_tri.size())) == 4);
+    }
+    video.EndFrame();
+    video.FlushToEngine(&services, 1280u, 720u, false);
+
+    REQUIRE(cap.blends.size() == 4u);
+    CHECK(cap.blends[0] == sdk::kBlendAlpha);
+    CHECK(cap.blends[1] == sdk::kBlendAdditive);
+    CHECK(cap.blends[2] == sdk::kBlendSubtractive);
+    CHECK(cap.blends[3] == sdk::kBlendQuarterAdditive);
+    CHECK(cap.alphas[0] == doctest::Approx(0.5f));
+    CHECK(cap.alphas[1] == doctest::Approx(1.0f));
+    CHECK(cap.alphas[2] == doctest::Approx(1.0f));
+    CHECK(cap.alphas[3] == doctest::Approx(1.0f));
+    CHECK(cap.depth_writes == 0u);
+}
+
 TEST_CASE("CARD2 PsyQ compatibility ABI uses void signatures matching libcard") {
     static_assert(std::is_same_v<decltype(&InitCARD2), void (*)(psx_long_t)>);
     static_assert(std::is_same_v<decltype(&StartCARD2), void (*)()>);

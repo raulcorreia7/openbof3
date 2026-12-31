@@ -2694,6 +2694,45 @@ TEST_CASE("lighting_and_shadows_s3: 32/64 local lights, live 3D shadow atlas, an
             r.SetPostConfig(vanilla_cfg);
             const DecodedImage vanilla_img = CaptureFrame(r, tmp, "shadow3d_vanilla.png", f);
             CHECK(vanilla_img.width == 160u);
+
+            // ABR emissive crystal on dark indoor cave floor: preserves vivid luminous amethyst-violet
+            // hue (b > r > g, bright > dark cave floor) while bypassing cave darkening.
+            RenderFrameOutput f_crystal{};
+            f_crystal.camera = MakeCam(14.0f, 0.1f, 100.0f, {0.0f, 0.0f, 0.0f});
+            f_crystal.camera.angles = {-0.55f, 0.0f, 0.0f};
+            f_crystal.clear_color = {0.02f, 0.03f, 0.06f, 1.0f};
+            f_crystal.environment.hd_lighting = true;
+            f_crystal.environment.interior = true;
+            f_crystal.environment.ambient_color = {0.18f, 0.22f, 0.30f, 1.0f};
+            SceneMesh cave_floor = ground;
+            for (auto& v : cave_floor.vertices) v.color = {0.18f, 0.22f, 0.32f, 1.0f};
+            f_crystal.world_meshes.push_back(cave_floor);
+
+            SceneMesh crystal_facet{};
+            crystal_facet.layer = 2u;
+            crystal_facet.blend = BlendMode::Additive;
+            crystal_facet.depth_write = false;
+            crystal_facet.vertices = {
+                {.position = {-4.0f, 0.05f, -4.0f}, .uv = {0.0f, 0.0f}, .color = {0.58f, 0.22f, 0.88f, 1.0f}},
+                {.position = {4.0f, 0.05f, -4.0f}, .uv = {1.0f, 0.0f}, .color = {0.58f, 0.22f, 0.88f, 1.0f}},
+                {.position = {4.0f, 0.05f, 4.0f}, .uv = {1.0f, 1.0f}, .color = {0.58f, 0.22f, 0.88f, 1.0f}},
+                {.position = {-4.0f, 0.05f, 4.0f}, .uv = {0.0f, 1.0f}, .color = {0.58f, 0.22f, 0.88f, 1.0f}},
+            };
+            crystal_facet.indices = {0u, 1u, 2u, 0u, 2u, 3u};
+            f_crystal.world_meshes.push_back(crystal_facet);
+
+            r.SetPostConfig(lit_cfg);
+            const DecodedImage crystal_img = CaptureFrame(r, tmp, "abr_crystal_hd.png", f_crystal);
+            const usize mid = (static_cast<usize>(crystal_img.height / 2u) * crystal_img.width +
+                               static_cast<usize>(crystal_img.width / 2u)) *
+                              4u;
+            REQUIRE(mid + 3u < crystal_img.rgba8.size());
+            const u8 cr = static_cast<u8>(crystal_img.rgba8[mid]);
+            const u8 cg = static_cast<u8>(crystal_img.rgba8[mid + 1u]);
+            const u8 cb = static_cast<u8>(crystal_img.rgba8[mid + 2u]);
+            CHECK(cb > cr);
+            CHECK(cr > cg);
+            CHECK(static_cast<u32>(cb) >= 180u);
         }
     }
 

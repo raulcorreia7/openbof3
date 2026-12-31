@@ -70,6 +70,14 @@ constexpr u32 kReceiverFlagBattleSideA = 8u;
 constexpr u32 kReceiverFlagBattleSideB = 16u;
 constexpr u32 kReceiverFlagShadowFloor = 32u;
 constexpr u32 kReceiverFlagShadowProp = 64u;
+constexpr u32 kReceiverFlagAbrEmissive = 128u;
+constexpr u32 kReceiverFlagAbrSubtractive = 256u;
+
+[[nodiscard]] constexpr u32 PackAbrBlendFlags(sim::BlendMode blend) noexcept {
+    if (blend == sim::BlendMode::Additive || blend == sim::BlendMode::QuarterAdditive) return kReceiverFlagAbrEmissive;
+    if (blend == sim::BlendMode::Subtractive) return kReceiverFlagAbrSubtractive;
+    return 0u;
+}
 
 [[nodiscard]] bool IsShadowQuadBatch(const Batch& b) noexcept {
     return b.indexed_quads && !b.image && b.blend == sim::BlendMode::Alpha && !b.depth_test && !b.depth_write &&
@@ -1172,7 +1180,7 @@ bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, const 
         const bool has_emissive = static_cast<bool>(emissive_tex);
         const u32 rcv_flags =
             PackBatchReceiverFlags(dmeta.is_occluder, dmeta.is_water, dmeta.no_bloom, dmeta.battle_side) |
-            dmeta.shadow_surface;
+            dmeta.shadow_surface | PackAbrBlendFlags(batch.blend);
         if (!state.uniforms_bound || has_brightmap != state.bound_brightmap_active ||
             dmeta.actor_mode != state.bound_actor_mode || has_normal != state.bound_has_normal ||
             has_orm != state.bound_has_orm || has_emissive != state.bound_has_emissive ||
