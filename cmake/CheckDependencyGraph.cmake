@@ -88,7 +88,7 @@ function(engine_check_dependency_graph)
 	set(layer_sdk engine_sdk_api engine_sdk_client engine_sdk engine_editor_ffi)
 	set(layer_gameplay bof3_gameplay)
 	set(layer_schema bof3_schema bof3_codecs)
-	set(layer_game bof3_systems bof3_data bof3_sim_rules bof3_sim_party bof3_sim_world bof3_sim_battle bof3_sim_minigames bof3_sim_field bof3_game psyq_compat bof3_psx_runtime bof3_psx_gpu bof3_code bof3_decomp_bridge)
+	set(layer_game bof3_systems bof3_data bof3_sim_rules bof3_sim_party bof3_sim_world bof3_sim_battle bof3_sim_minigames bof3_sim_field bof3_view bof3_game psyq_compat bof3_psx_runtime bof3_psx_gpu bof3_code bof3_decomp_bridge)
 	set(layer_adapters bof3_emi bof3_importer)
 	set(layer_hosts host_headless host_desktop host_web host_launcher host_android_bridge host_android)
 

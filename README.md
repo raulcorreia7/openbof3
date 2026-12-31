@@ -8,6 +8,17 @@ hardware limits in native C++23 (with an opt-in `vanilla_caps` pack for original
 limits) and loads game assets at runtime from the user's legally obtained retail PlayStation disc
 image or extracted disc folder; no copyrighted assets or retail binaries ship here.
 
+## Visual previews
+
+All captures below are rendered directly from the native engine with user-supplied retail disc
+assets (`bof3-previews`, commit `f261c72`):
+
+| Cedar Woods (widescreen and HD-2D shadows)                                                                                                                                                   | Battle arena (actor pigment protection and lighting)                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ![Cedar Woods widescreen preview](https://raw.githubusercontent.com/raulcorreia7/bof3-previews/f261c72/public/previews/openbof3-v141-production-hardening/after/cedar-woods-widescreen.webp) | ![Garr vs Angler battle preview](https://raw.githubusercontent.com/raulcorreia7/bof3-previews/f261c72/public/previews/openbof3-v141-production-hardening/after/garr-angler-kyrie.webp)                  |
+| **Myria Station (emitter lighting and HDR bloom budget)**                                                                                                                                    | **Native RmlUi overlay (live UTF-8/CJK Japanese localization)**                                                                                                                                         |
+| ![Myria Station lasers preview](https://raw.githubusercontent.com/raulcorreia7/bof3-previews/f261c72/public/previews/openbof3-v141-production-hardening/after/myria-station-lasers.webp)     | ![RmlUi classic Japanese localization preview](https://raw.githubusercontent.com/raulcorreia7/bof3-previews/f261c72/public/previews/openbof3-v141-production-hardening/after/rmlui-classic-ja-mod.webp) |
+
 ## Start without a disc
 
 Run `make sdk` for a relocatable Linux headless host and Game SDK in `build/sdk`. The
@@ -204,6 +215,32 @@ Set `BOF3_DISC` for the full suite to include the offscreen GPU input and screen
 make test JOBS=4
 ```
 
+### Fresh-clone reproducible gate
+
+Verify the full engine, 4-plane simulation and view adapter (`bof3::view` and `ModernGameSession`),
+Slang 2026 shaders, and static hygiene checks from a clean checkout with zero disc files required:
+
+```sh
+cmake --preset linux-dev
+cmake --build --preset linux-dev -j 8
+ctest --preset linux-dev -j 4 --output-on-failure
+cmake --build --preset linux-dev --target slang_shaders -j 4
+cmake -DROOT=. -P cmake/CheckLayerHygiene.cmake
+python3 tools/check_docs.py
+ast-grep scan
+ripwire . --dead-code
+```
+
+With your own USA disc supplied via `BOF3_DISC`, run the 4-plane differential oracle suite
+end-to-end:
+
+```sh
+BOF3_DISC="/path/to/your/disc" build/linux-dev/tests/bof3_view_modern_tests
+```
+
+See the [4-plane, hybrid 3D shadow, and PBR architecture guide](docs/architecture/modern-4plane-and-pbr.md)
+for the shader contract, gap tracker, and privacy-safe capture commands.
+
 ## Architecture
 
 | Layer                  | Directory                                                                             | Responsibility                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -214,7 +251,7 @@ make test JOBS=4
 | Engine Client          | `engine/client/`                                                                      | `FrameGraph`, decoupled `60..240 Hz` interpolation, widescreen-aware `ViewportProjection`, lock-free 3D audio queue (`SoundWorld`, runtime SIMD + `SDL_AudioStream`), Flexbox UI + TOML UI + `client::settings::SettingsRegistry`, `client::ui::PageRegistry`, `client::VisualFxSystem`/`WeatherParticlePool`, `client::updater`, and 13-language HarfBuzz/FreeType text shaping                                     |
 | Hosts                  | `hosts/client/`, `hosts/headless/`, `hosts/launcher/`, `hosts/android/`, `hosts/web/` | Interactive `host_desktop` (`--dev-mode` inspector, console, hot-reload, audio), SDL-free `host_headless` runner for CI, servers, and total conversions, `openbof-launcher` CLI runner, Android JNI/SAF bridge, and WebAssembly host                                                                                                                                                                                 |
 | Public SDK             | [`sdk/abi/README.md`](sdk/abi/README.md)                                              | C11 ABI (`EngineServices` / `GameModuleApi`), C++23 `HostServices` view, `engine_editor_ffi` C11 ABI (`abi_version = 1`), `openbof_ffi` C11 ABI (`abi_version = 1`), `pack.toml` resolver, and optional game-independent `sdk/content/` contracts                                                                                                                                                                    |
-| Games                  | `games/bof3/{assets,systems,story,extras,render}/`                                    | Native C++23 BOF3 game module (`game.so`) and optional retail disc importer (`bof3_importer.so`)                                                                                                                                                                                                                                                                                                                     |
+| Games                  | `games/bof3/{assets,systems,data,sim,view,runtime,bridge}/`                           | Native C++23 4-plane BOF3 data, headless simulation, read-only view adapter (`bof3::view`, `ModernGameSession`), legacy bridge (`game.so`), and optional retail disc importer (`bof3_importer.so`). See [4-plane and PBR architecture](docs/architecture/modern-4plane-and-pbr.md).                                                                                                                                  |
 
 ## Documentation
 

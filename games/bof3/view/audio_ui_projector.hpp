@@ -1,0 +1,248 @@
+#pragma once
+
+// Pure read-only Plane 4 Audio & UI Projector.
+// Maps declarative sim AudioCues / FishingAudioCues to generic sdk::AudioServiceTable
+// PODs and projects const PartyState, BattleState, DialogueStepper (with live
+// engine/core/i18n/ UTF-8/CJK resolution), Shop, Camp, WorldMap, Fishing,
+// FairyVillage, and PhaseStack into immutable UiViewSnapshot PODs.
+
+#include <bof3/data/prototype_schema.hpp>
+#include <bof3/sim/battle/battle_types.hpp>
+#include <bof3/sim/field/actor_vm.hpp>
+#include <bof3/sim/minigames/fairy_village_sim.hpp>
+#include <bof3/sim/minigames/fishing_sim.hpp>
+#include <bof3/sim/party/party_state.hpp>
+#include <bof3/sim/world/dialogue_stepper.hpp>
+#include <bof3/sim/world/phase_stack.hpp>
+#include <bof3/sim/world/world_navigation.hpp>
+#include <bof3/view/view_policy.hpp>
+#include <engine/core/i18n/catalog.hpp>
+
+#include <sdk/game_api.hpp>
+#include <vector>
+
+namespace bof3::view {
+
+enum class MusicCommandKind : u8 {
+    Play = 0u,
+    Stop = 1u,
+    FadeOut = 2u,
+};
+
+struct ProjectedMusicCommand {
+    MusicCommandKind kind = MusicCommandKind::Play;
+    u64 track_id = 0u;
+    f32 gain = 1.0f;
+    u32 fade_ms = 0u;
+    bool loop = true;
+};
+
+struct AudioProjectionResult {
+    std::vector<sdk::SoundCue> sounds{};
+    std::vector<ProjectedMusicCommand> music_commands{};
+    u8 reverb_mode = sdk::kReverbHardware;
+    u32 reverb_preset = 0u;
+    u8 mix_quality = sdk::kAudioMixQualityHardware16;
+    bool sfx_ducking_enabled = false;
+    bool vanilla_bypass = false;
+};
+
+struct PartyMemberCardView {
+    u32 slot = 0u;
+    u32 character_id = 0u;
+    Str name{};
+    i64 level = 1;
+    i64 hp = 0;
+    i64 max_hp = 1;
+    i64 ap = 0;
+    i64 max_ap = 0;
+    u16 status_mask = 0u;
+    u32 master_id = sim_party::kNoMaster;
+    bool active_in_party = false;
+};
+
+struct BattleCombatantBarView {
+    u32 slot = 0u;
+    Str name{};
+    bool is_party = false;
+    bool is_boss = false;
+    bool alive = true;
+    bool is_dragon_form = false;
+    u8 dragon_form_id = 0u;
+    i64 hp = 0;
+    i64 max_hp = 1;
+    i64 ap = 0;
+    i64 max_ap = 0;
+    u16 status_mask = 0u;
+};
+
+struct BattleUiView {
+    bool active = false;
+    u32 encounter_id = 0u;
+    u32 round = 0u;
+    sim_battle::BattlePhase phase = sim_battle::BattlePhase::Uninitialized;
+    sim_battle::BattleOutcome outcome = sim_battle::BattleOutcome::InProgress;
+    sim_battle::ExTurnMode ex_turn_mode = sim_battle::ExTurnMode::None;
+    i64 reward_exp = 0;
+    i64 reward_zenny = 0;
+    std::vector<BattleCombatantBarView> party_bars{};
+    std::vector<BattleCombatantBarView> enemy_bars{};
+    std::vector<u32> turn_order{};
+};
+
+struct DialogueUiView {
+    bool active = false;
+    Str dialogue_id{};
+    Str i18n_key{};
+    Str visible_text{};
+    Str full_page_text{};
+    std::vector<Str> choices{};
+    i32 selected_choice = -1;
+    usize current_page = 0u;
+    usize page_count = 0u;
+    sim_world::DialogueStepMode mode = sim_world::DialogueStepMode::Idle;
+    bool translated = false;
+    bool fits_text_box = true;
+    u64 catalog_revision = 0u;
+};
+
+struct ShopStockItemView {
+    u32 category = 0u;
+    u32 item_id = 0u;
+    Str name{};
+    i64 buy_price = 0;
+    i64 owned_count = 0;
+};
+
+struct ShopUiView {
+    bool active = false;
+    u32 shop_id = 0u;
+    u32 discount_percent = 0u;
+    std::vector<ShopStockItemView> stock{};
+};
+
+struct CampUiView {
+    bool active = false;
+    bool rest_allowed = true;
+    u32 area_id = 0u;
+    usize unlocked_genes_count = 0u;
+    usize known_masters_count = 0u;
+};
+
+struct WorldMapUiView {
+    bool active = false;
+    u32 area_id = 0u;
+    u8 region_index = 0u;
+    i32 cell_x = 0;
+    i32 cell_y = 0;
+    i32 compass_heading = 0;
+    sim_world::TravelMode travel_mode = sim_world::TravelMode::OnFoot;
+    u32 voyage_steps_remaining = 0u;
+    u16 encounter_steps = 0u;
+    u16 encounter_threshold = 0u;
+};
+
+struct FishingUiView {
+    bool active = false;
+    sim_minigames::FishingPhase phase = sim_minigames::FishingPhase::Idle;
+    u8 rod_index = 0u;
+    u8 lure_index = 0u;
+    u32 total_catches = 0u;
+    u8 angler_rank = 0u;
+    u64 total_score = 0u;
+    i32 hooked_fish_index = -1;
+};
+
+struct FairyVillageUiView {
+    bool active = false;
+    u32 active_fairies = 0u;
+    i64 food_stock = 0;
+    u32 culture = 0u;
+    u32 job_progress = 0u;
+    u32 area_stage = 0u;
+    usize room_count = 0u;
+};
+
+struct UiBindingEntry {
+    Str key{};
+    u8 kind = sdk::kUIText;
+    bool flag_val = false;
+    i64 int_val = 0;
+    f64 float_val = 0.0;
+    Str text_val{};
+};
+
+struct UiTextCommand {
+    Str utf8{};
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    f32 box_width = 0.0f;
+    f32 box_height = 0.0f;
+    f32 font_scale = 1.0f;
+    sdk::ColorRGBA color{0.96f, 0.96f, 0.98f, 1.0f};
+    u32 layer = 100u;
+};
+
+struct UiViewSnapshot {
+    u64 tick = 0u;
+    sim_world::GamePhase active_phase = sim_world::GamePhase::Title;
+    Str phase_name{};
+    usize phase_stack_depth = 0u;
+    Str active_screen_id{};
+    Str locale_tag{"en-US"};
+    f32 title_safe_margin_pct = 5.0f; // SMPTE ST 2046-1 90% title safe (5% per edge)
+    bool i18n_active = false;
+    bool rmlui_overlay_enabled = false;
+    bool vanilla_bypass = false;
+
+    i64 zenny = 0;
+    usize active_party_count = 0u;
+    usize unlocked_genes_count = 0u;
+    std::vector<PartyMemberCardView> party_cards{};
+
+    BattleUiView battle{};
+    DialogueUiView dialogue{};
+    ShopUiView shop{};
+    CampUiView camp{};
+    WorldMapUiView world_map{};
+    FishingUiView fishing{};
+    FairyVillageUiView fairy_village{};
+
+    std::vector<UiBindingEntry> bindings{};
+    std::vector<UiTextCommand> text_commands{};
+};
+
+struct UiProjectionInput {
+    u64 tick = 0u;
+    u32 viewport_width = 1280u;
+    u32 viewport_height = 720u;
+    const data::PrototypeCatalog* catalog = nullptr;
+    const ::core::i18n::LocalizationCatalog* i18n_catalog = nullptr;
+    const sim_world::PhaseStack* phases = nullptr;
+    const sim_party::PartySimulationState* party = nullptr;
+    const sim_battle::BattleState* battle = nullptr;
+    const sim_world::DialogueStepper* dialogue = nullptr;
+    const sim_world::WorldNavState* world_nav = nullptr;
+    const sim_minigames::FishingState* fishing = nullptr;
+    const sim_minigames::FairyVillageState* fairy_village = nullptr;
+    u32 active_shop_id = 0u;
+    bool camp_rest_blocked = false;
+};
+
+class AudioUiProjector {
+public:
+    AudioUiProjector() = default;
+
+    [[nodiscard]] AudioProjectionResult ProjectAudio(Span<const sim_field::AudioCue> field_cues,
+                                                     Span<const sim_minigames::FishingAudioCue> fishing_cues,
+                                                     sim_world::GamePhase phase, const EnhancementPolicy& policy) const;
+
+    [[nodiscard]] UiViewSnapshot ProjectUi(const UiProjectionInput& input, const EnhancementPolicy& policy) const;
+
+    [[nodiscard]] bool SubmitToAudio(const sdk::HostServiceTable& services,
+                                     const AudioProjectionResult& audio) const noexcept;
+
+    [[nodiscard]] bool SubmitToUi(const sdk::HostServiceTable& services, const UiViewSnapshot& ui) const noexcept;
+};
+
+} // namespace bof3::view

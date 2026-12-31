@@ -281,3 +281,83 @@ endif()
 
 add_test(NAME bof3_field_scenario_oracle_tests COMMAND bof3_field_scenario_oracle_tests)
 set_tests_properties(bof3_field_scenario_oracle_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
+
+# Plane 4 View Adapter, Option D Hybrid 3D Shadows, Tangent-Space PBR, and 4-Plane ModernGameSession Suite.
+add_executable(bof3_view_modern_tests
+	oracle_harness.cpp
+	view_modern_session_test.cpp
+)
+
+set_target_properties(bof3_view_modern_tests PROPERTIES
+	CXX_STANDARD 23
+	CXX_STANDARD_REQUIRED ON
+	CXX_EXTENSIONS OFF
+)
+
+target_include_directories(bof3_view_modern_tests PRIVATE
+	"${PROJECT_SOURCE_DIR}"
+	"${PROJECT_SOURCE_DIR}/games/bof3/runtime"
+	"${PROJECT_SOURCE_DIR}/games/bof3/bridge"
+	"${_bridge_gen_root}"
+)
+
+target_include_directories(bof3_view_modern_tests SYSTEM PRIVATE
+	"${_decomp_root}/src"
+	"${_decomp_root}/include"
+	"${_decomp_native_root}"
+)
+
+if(MSVC)
+	target_compile_options(bof3_view_modern_tests PRIVATE /J -DTARGET_PSX=0 -DBOF3_PORT=1)
+else()
+	target_compile_options(bof3_view_modern_tests PRIVATE -funsigned-char -fwrapv -DTARGET_PSX=0 -DBOF3_PORT=1)
+endif()
+
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT APPLE)
+	target_link_libraries(bof3_view_modern_tests PRIVATE
+		psyq_compat
+		"$<LINK_GROUP:RESCAN,${_oracle_rescan_libs}>"
+		bof3::view
+		bof3::data
+		bof3::gameplay
+		bof3::sim_rules
+		bof3::sim_party
+		bof3::sim_world
+		bof3::sim_battle
+		bof3::sim_minigames
+		bof3::sim_field
+		bof3::systems
+		bof3::formats
+		engine::core
+		engine::sim
+		engine::modding
+		sdk::api
+		engine::test_main
+		engine::warnings
+	)
+else()
+	target_link_libraries(bof3_view_modern_tests PRIVATE
+		psyq_compat
+		${_oracle_rescan_libs}
+		bof3::view
+		bof3::data
+		bof3::gameplay
+		bof3::sim_rules
+		bof3::sim_party
+		bof3::sim_world
+		bof3::sim_battle
+		bof3::sim_minigames
+		bof3::sim_field
+		bof3::systems
+		bof3::formats
+		engine::core
+		engine::sim
+		engine::modding
+		sdk::api
+		engine::test_main
+		engine::warnings
+	)
+endif()
+
+add_test(NAME bof3_view_modern_tests COMMAND bof3_view_modern_tests)
+set_tests_properties(bof3_view_modern_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
