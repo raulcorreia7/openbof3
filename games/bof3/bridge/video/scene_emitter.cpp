@@ -633,8 +633,13 @@ struct BridgeCameraBasis {
         if (wide_viewport) {
             const i32 sx0 = static_cast<i32>(std::floor(sx_4x3_min * static_cast<f32>(vw)));
             const i32 sx1 = static_cast<i32>(std::ceil(sx_4x3_max * static_cast<f32>(vw)));
-            return {std::clamp<i32>(sx0, 0, static_cast<i32>(vw)), 0,
-                    std::max<i32>(0, std::min<i32>(sx1, static_cast<i32>(vw)) - sx0), static_cast<i32>(vh), true};
+            return {
+                std::clamp<i32>(sx0, 0, static_cast<i32>(vw)),
+                0,
+                std::max<i32>(0, std::min<i32>(sx1, static_cast<i32>(vw)) - sx0),
+                static_cast<i32>(vh),
+                true,
+            };
         }
         return {0, 0, static_cast<i32>(vw), static_cast<i32>(vh), true};
     }

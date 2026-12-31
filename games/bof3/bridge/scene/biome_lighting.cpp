@@ -54,8 +54,14 @@ constexpr auto kAtlasFamilies = [] {
     for (auto id : {SceneAtlasStation, SceneAtlasLock, SceneAtlasRelay, SceneAtlasSanctuary})
         families[id] = BiomeFamily::MyriaStation;
     for (auto id : {SceneAtlasVolcano, SceneAtlasMagma, SceneAtlasForge}) families[id] = BiomeFamily::AridVolcanic;
-    for (auto id : {SceneAtlasCamp, SceneAtlasHearth, SceneAtlasOilLamp, SceneAtlasWyndia, SceneAtlasTableLights,
-                    SceneAtlasMarket})
+    for (auto id : {
+             SceneAtlasCamp,
+             SceneAtlasHearth,
+             SceneAtlasOilLamp,
+             SceneAtlasWyndia,
+             SceneAtlasTableLights,
+             SceneAtlasMarket,
+         })
         families[id] = BiomeFamily::TownAndRoad;
     return families;
 }();

@@ -84,8 +84,12 @@ constexpr u32 kReceiverFlagRelief = 512u;
     const auto y0 = std::clamp<core::i64>(rect.y, 0, bounds.height);
     const auto x1 = std::clamp<core::i64>(static_cast<core::i64>(rect.x) + rect.width, 0, bounds.width);
     const auto y1 = std::clamp<core::i64>(static_cast<core::i64>(rect.y) + rect.height, 0, bounds.height);
-    return {bounds.x + static_cast<i32>(x0), bounds.y + static_cast<i32>(y0), static_cast<u32>(x1 - x0),
-            static_cast<u32>(y1 - y0)};
+    return {
+        bounds.x + static_cast<i32>(x0),
+        bounds.y + static_cast<i32>(y0),
+        static_cast<u32>(x1 - x0),
+        static_cast<u32>(y1 - y0),
+    };
 }
 
 [[nodiscard]] ScissorRect ContentScissor(UVec2 extent, DisplayRectPx dst) noexcept {
@@ -1373,8 +1377,15 @@ bool Renderer::Impl::RenderBatchRange(CommandListHandle cmd, const BatchRangeDes
     if (EmptyScissor(bounds)) return true;
     const DrawBatchArgs args{
         .present_dst = desc.present_dst,
-        .full_viewport = Viewport{static_cast<f32>(bounds.x), static_cast<f32>(bounds.y),
-                                  static_cast<f32>(bounds.width), static_cast<f32>(bounds.height), 0.0f, 1.0f},
+        .full_viewport =
+            Viewport{
+                static_cast<f32>(bounds.x),
+                static_cast<f32>(bounds.y),
+                static_cast<f32>(bounds.width),
+                static_cast<f32>(bounds.height),
+                0.0f,
+                1.0f,
+            },
         .full_scissor = bounds,
         .hdr = desc.hdr,
         .depthless_ui = desc.depthless_ui,

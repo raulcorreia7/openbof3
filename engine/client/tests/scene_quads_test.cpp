@@ -1024,13 +1024,15 @@ TEST_CASE("renderer: bloom redistributes linear light without lifting black or c
     frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
     frame.environment.hd_lighting = true;
     frame.environment.ambient_color = {1.0f, 1.0f, 1.0f, 1.0f};
-    frame.quads.push_back({.x = 0.0f,
-                           .y = 0.0f,
-                           .w = 1.0f,
-                           .h = 1.0f,
-                           .rgba = {0.65f, 0.65f, 0.65f, 1.0f},
-                           .layer = 1u,
-                           .blend = BlendMode::Alpha});
+    frame.quads.push_back({
+        .x = 0.0f,
+        .y = 0.0f,
+        .w = 1.0f,
+        .h = 1.0f,
+        .rgba = {0.65f, 0.65f, 0.65f, 1.0f},
+        .layer = 1u,
+        .blend = BlendMode::Alpha,
+    });
     const fixtures::TemporaryDirectory tmp;
     auto post = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
     post.cas.enabled = false;

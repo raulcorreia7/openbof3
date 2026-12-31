@@ -26,8 +26,16 @@ void DestroyTextureSlots(Device& device, std::initializer_list<TextureHandle*> s
 } // namespace
 
 void Renderer::Impl::RetireHdrTargets() noexcept {
-    DestroyTextureSlots(device, {&hdr_color, &hdr_lit, &scene_receiver, &shadow_mask, &shadow_atlas,
-                                 &shadow_atlas_depth, &rc_c0, &rc_c1});
+    DestroyTextureSlots(device, {
+                                    &hdr_color,
+                                    &hdr_lit,
+                                    &scene_receiver,
+                                    &shadow_mask,
+                                    &shadow_atlas,
+                                    &shadow_atlas_depth,
+                                    &rc_c0,
+                                    &rc_c1,
+                                });
     hdr_size = {};
     rc_grid_size = {};
     shadow_atlas_size = 0u;
