@@ -28,7 +28,9 @@ engine/core -> engine/sim -> engine/rhi, engine/client -> sdk/ -> games/bof3
   `sdk/ffi/ffi.h` and `sdk/editor_ffi.h`, and Luau declarations in `sdk/luau/engine.d.luau`.
 - **Clean C/POD decoupling:** Game modules (`game.so`) communicate strictly across the versioned
   flat C11/POD ABI in `sdk/abi/` with zero shared globals or engine-private state so game hotfixes
-  and engine updates ship independently.
+  and engine updates ship independently. Check both includes and link dependencies. Keep adapters
+  and game rules in the owning layer. Fix violations at their source without widening allowlists.
+  Follow the [ABI and ownership rules](docs/coding-style.md#interfaces-and-layer-boundaries).
 - Rust is allowed at the application and tool layer (CLIs, editors, tools); everything below is C++
   exposing a C or C++ ABI. Do not add Rust dependencies to `engine/` or `sdk/`.
 
@@ -78,8 +80,10 @@ reference graphics backend, `yyjson`, `spdlog`, Google Highway (runtime dispatch
 ## Visuals, audio, transitions, and native UI craft
 
 - **Nostalgic Invisibility:** Enhancements must complement original art, mood, and readability
-  without anachronistic flash. Build Dev Room and Studio sandboxes strictly from real disc assets
-  with live A/B compare and zero generic placeholders.
+  without anachronistic flash. Prefer real game textures from the user's disc or extracted assets
+  wherever available. Check the existing importer, VFS and override packs before creating a
+  substitute. Build Dev Room and Studio sandboxes strictly from real disc assets with live A/B
+  compare and zero generic placeholders. Keep retail assets out of source control.
 - **Lighting, shadows, and world continuity:** Persistent world lights stay sovereign in shadow
   casting and steering (smooth penumbra, zero jitter, squariness, or walking pop-in). Transient
   spell/weapon particles remain localized secondary accents that never evict world lights or clear
@@ -155,22 +159,35 @@ Run with `PATH="$HOME/.local/share/mise/shims:$PATH"`:
   directly. Never place git worktrees or build directories under `/tmp` (Linux tmpfs exhausts RAM
   and triggers OOM under parallel builds). Disable fsmonitor in every worktree
   (`git -C ../openbof-<topic> config --local core.fsmonitor false`) and remove worktrees after merge.
-- **Boy Scout zero sprawl:** Prefer battle-tested libraries over custom wrappers, keep interfaces
-  shallow and deterministic, and actively delete dead code, redundant wrapper scripts, stale tests,
-  and bloat whenever touching an area. After fixing a bug, check for sibling occurrences in the
-  touched path and add focused regression tests. Keep disc images and memory card fixtures read-only.
+- **Zero sprawl.** Extend the owning module, test suite and build targets first. Remove dead
+  code, redundant wrappers and duplicate tests in the touched path. Preserve unique coverage. Check
+  sibling call sites for the same bug and add a focused regression case. Keep disc images and
+  memory card fixtures read-only.
+- **Native tooling.** Prefer `rg`, `fd`, `ast-grep`, Git and existing Make or Ninja targets. Use
+  compiler caches and fast linkers where supported. Avoid new scripts for work an existing command
+  handles. Bound parallel jobs to available memory and account for other running builds.
 - **Prose and commit hygiene:** Keep player-facing text, docs, commits, and PRs in crisp plain
   language with sentence-case headings. Never add AI co-author trailers to commits. Never use em
   dashes, en dashes, or spaced double-hyphen separators in prose.
 - **Shift-left self-attesting quality:** Run `ripwire --quality-delta`, `ripwire . --dead-code`,
   individual spell/VFX validation, and hardware Vulkan validation (`VK_LAYER_KHRONOS_validation`, 0
   VUIDs) locally before pushing.
-- **Mandatory `bof3-previews` visual proof:** Every PR touching visuals, shaders, lighting, shadows,
-  water, particles, assets, or native UI uses `## Summary`, `## Visual Proof`, and `## Verification`
-  sections with HTTP-200 verified `bof3-previews` URLs (never `bof3-status`). Include lossless WebP
-  stills and 2x crops across `4:3`..`21:9` (plus preset and Vanilla controls) and compact
-  `>=1280x720` `-movflags +faststart` H.264/AAC MP4 clips (`<=3.5 MB`) carrying only original
-  `--audio-out`/`--pcm-out` engine audio (keep `-an` cleanly silent when captured headless without
-  audio; zero synthetic audio, zero redundant GIFs). Emit clean unobstructed full-frame Before and
-  After clips with zero baked wipe bars covering `>= 1` full animation cycle with clean lead-in and
-  settle hold. Maintain chronological and logical PR ordering across related repositories.
+
+## Proof for every pull request
+
+- Use `## Summary`, `## Visual Proof` and `## Verification`. Embed labeled Before and After images
+  directly in the PR body so reviewers can compare them without following links. Link the matching
+  clips and the corresponding published Before and After entry in `bof3-previews`. Verify that the
+  entry and each media URL return HTTP 200 and that the images render in the PR. Keep related PRs
+  in chronological order across repositories. Never host previews in `bof3-status`.
+- Record both revisions, the replay or input sequence, scene, settings and capture timing. Match
+  the camera, frame, preset and resolution across each pair. When output should stay unchanged,
+  label the comparison as a control and report the measured result. Include the checks that prove
+  the actual change.
+- Include lossless WebP stills and 2x crops from `4:3` through `21:9`, plus preset and Vanilla
+  controls. Pair full-frame H.264 MP4 clips at `>=1280x720` and `<=3.5 MB` each with
+  `-movflags +faststart`. Match their durations and include a lead-in, at least one complete
+  animation cycle and a settle hold. Keep the frames unobstructed. Omit baked wipe bars and GIFs.
+- Encode only the original engine audio from each take as AAC. Use `--audio-out` where supported.
+  The desktop client exposes `--pcm-out` for the same capture purpose. For genuinely silent
+  headless captures, use `-an` and label them silent. Never add replacement audio.
