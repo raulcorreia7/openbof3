@@ -87,8 +87,8 @@ set(_web_ts_sources
 	"${PROJECT_SOURCE_DIR}/web/webgpu_presenter.ts"
 )
 set(_web_bundle_out "${PROJECT_BINARY_DIR}/web/app.js")
-find_program(ESBUILD_EXECUTABLE NAMES esbuild)
-find_program(TSC_EXECUTABLE NAMES tsc)
+find_program(ESBUILD_EXECUTABLE NAMES esbuild HINTS "${PROJECT_SOURCE_DIR}/web/node_modules/.bin")
+find_program(TSC_EXECUTABLE NAMES tsc HINTS "${PROJECT_SOURCE_DIR}/web/node_modules/.bin")
 find_program(DENO_EXECUTABLE NAMES deno)
 if(ESBUILD_EXECUTABLE)
 	add_custom_command(
@@ -105,10 +105,10 @@ elseif(TSC_EXECUTABLE)
 	add_custom_command(
 		OUTPUT "${_web_bundle_out}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${PROJECT_BINARY_DIR}/web"
-		COMMAND "${TSC_EXECUTABLE}" --target ES2022 --module ESNext --moduleResolution Bundler
-			--lib ES2022,DOM,DOM.Iterable --strict --rewriteRelativeImportExtensions
-			--outDir "${PROJECT_BINARY_DIR}/web" ${_web_ts_sources}
-		DEPENDS ${_web_ts_sources}
+		COMMAND "${TSC_EXECUTABLE}" -p "${PROJECT_SOURCE_DIR}/web/tsconfig.json"
+			--noEmit false --rewriteRelativeImportExtensions
+			--outDir "${PROJECT_BINARY_DIR}/web"
+		DEPENDS ${_web_ts_sources} "${PROJECT_SOURCE_DIR}/web/tsconfig.json"
 		COMMENT "Compiling web TypeScript modules with tsc"
 		VERBATIM
 	)
