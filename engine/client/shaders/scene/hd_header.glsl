@@ -132,13 +132,21 @@ float eval_shoreline_bank_openness(vec2 texel_uv) {
     return clamp(water_hits * 0.25, 0.0, 1.0);
 }
 
-float eval_ggx_spec(vec3 n, vec3 l, vec3 v, float roughness) {
-    vec3 h = normalize(l + v);
+// Specular-AA (screen-space normal variance) + Smith-GGX microfacet specular.
+float eval_ggx_spec(vec3 n, vec3 l, vec3 v, float roughness, float variance) {
+    vec3 half_vec = l + v;
+    vec3 h = half_vec * inversesqrt(max(dot(half_vec, half_vec), 1e-6));
     float ndh = max(dot(n, h), 0.0);
-    float a = max(roughness * roughness, 0.02);
-    float a2 = a * a;
+    float ndl = max(dot(n, l), 0.001);
+    float ndv = max(dot(n, v), 0.001);
+    float a2 = clamp(roughness * roughness * roughness * roughness + variance, 0.0004, 1.0);
     float denom = ndh * ndh * (a2 - 1.0) + 1.0;
-    return a2 / max(3.14159265 * denom * denom, 0.001);
+    float d_term = a2 / max(3.14159265 * denom * denom, 0.001);
+    float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;
+    float g_v = ndv / max(ndv * (1.0 - k) + k, 0.001);
+    float g_l = ndl / max(ndl * (1.0 - k) + k, 0.001);
+    // The incident cosine cancels N.L in the Cook-Torrance denominator.
+    return d_term * g_v * g_l / (4.0 * ndv);
 }
 
 // Hue-locked crystal emission matching bof3-enhanced: preserves authored pigment hue (<= 2 deg delta)
@@ -216,9 +224,25 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
         return vec4(base_lin * base_scale + emissive, base_srgb.a);
     }
 
+    vec2 shaded_uv = texel_uv;
     vec3 n = length(v_normal) > 0.001 ? normalize(v_normal) : vec3(0.0, 1.0, 0.0);
     if (u_scene.material_meta.x > 0.5) {
-        vec3 nm = sample_normal_map(texel_uv).xyz * 2.0 - vec3(1.0);
+        vec4 nm_sample = sample_normal_map(shaded_uv);
+        // Subtle parallax micro-relief on close opaque world surfaces (never displaces sprite outlines).
+        if ((meta_flags & 512u) != 0u && actor_mask < 0.5 && water_mask <= 0.02 && nm_sample.a < 0.995) {
+            float height = clamp(nm_sample.a, 0.0, 1.0) - 0.5;
+            vec3 pom_v = normalize(vec3(0.0, 0.42, 0.91));
+            float graze_fade = smoothstep(0.25, 0.65, max(dot(n, pom_v), 0.0));
+            vec2 pom_off = clamp(vec2(pom_v.x, pom_v.y) * (height * 0.35 * graze_fade), vec2(-0.5), vec2(0.5));
+            vec2 candidate = texel_uv + pom_off;
+            vec4 pom_albedo = tint * sample_albedo(candidate);
+            if (pom_albedo.a > 0.5) {
+                shaded_uv = candidate;
+                base_lin = srgb_to_linear(pom_albedo.rgb);
+                nm_sample = sample_normal_map(shaded_uv);
+            }
+        }
+        vec3 nm = nm_sample.xyz * 2.0 - vec3(1.0);
         if (length(nm) > 0.05) {
             vec3 detail_n = normalize(vec3(nm.x, max(nm.z, 0.15), nm.y));
             // 4-ALU Reoriented Normal Mapping (Y-up frame) preserves geometric slope.
@@ -236,7 +260,7 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
     float authored_rough = -1.0;
     float authored_metal = 0.0;
     if (u_scene.material_meta.y > 0.5) {
-        vec4 orm = sample_orm_map(texel_uv);
+        vec4 orm = sample_orm_map(shaded_uv);
         pbr_ao = clamp(orm.r, 0.25, 1.0);
         authored_rough = clamp(orm.g, 0.05, 1.0);
         authored_metal = clamp(orm.b, 0.0, 1.0);
@@ -261,7 +285,7 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
         float ripple_amp = 0.065 * water_str * water_mask;
         n = normalize(n + vec3(w0 * ripple_amp, 0.0, w1 * ripple_amp));
         vec2 refr_off = clamp(vec2(w0, w1) * (0.28 * water_str * water_mask), vec2(-0.85), vec2(0.85));
-        vec4 refr_srgb = sample_albedo(texel_uv + refr_off);
+        vec4 refr_srgb = tint * sample_albedo(texel_uv + refr_off);
         if (refr_srgb.a > 0.5 && eval_water_mask(refr_srgb.rgb) > 0.02) {
             base_lin = mix(base_lin, srgb_to_linear(refr_srgb.rgb), 0.24 * water_mask);
         }
@@ -284,6 +308,9 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
         water_foam = bank_edge * foam_wave * 0.14 * water_str;
     }
 
+    vec3 dndx = dFdx(n);
+    vec3 dndy = dFdy(n);
+    float variance = min(dot(dndx, dndx) + dot(dndy, dndy), 0.18);
     vec3 view_dir = normalize(vec3(0.0, 0.42, 0.91));
     float base_rough = authored_rough > 0.0 ? authored_rough : mix(0.68, 0.12, water_mask);
     float roughness = mix(base_rough, 0.24, wetness * (1.0 - water_mask));
@@ -304,7 +331,7 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
     vec3 spec_acc = vec3(0.0);
     if (pbr_str > 0.001 || water_mask > 0.02 || wetness > 0.02 || authored_rough > 0.0) {
         float spec_gain = max(max(pbr_str * 0.14, authored_metal * 0.30), max(water_mask * 0.20, wetness * 0.18));
-        spec_acc += sun_rad * fresnel_rgb * eval_ggx_spec(n, sun_dir, view_dir, roughness) * spec_gain;
+        spec_acc += sun_rad * fresnel_rgb * eval_ggx_spec(n, sun_dir, view_dir, roughness, variance) * spec_gain;
     }
 
     // Non-emissive crystal dielectric Fresnel sheen on high-chroma translucent/faceted scenery
@@ -316,7 +343,7 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
         float facet_gate = smoothstep(0.34, 0.62, chroma) * smoothstep(0.42, 0.78, srgb_peak);
         if (facet_gate > 0.01) {
             float crystal_fresnel = pow(1.0 - ndv, 3.0);
-            float crystal_spec = eval_ggx_spec(n, sun_dir, view_dir, 0.22);
+            float crystal_spec = eval_ggx_spec(n, sun_dir, view_dir, 0.22, variance);
             vec3 hue_locked = mix(base_lin, sun_rad, 0.28);
             spec_acc += hue_locked * (crystal_spec * 0.055 + crystal_fresnel * 0.045) * facet_gate * pbr_str;
         }
@@ -348,7 +375,7 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
         local_gi_bounce += lcol * mix(0.075, 0.045, lfocus);
         if (pbr_str > 0.001 || water_mask > 0.02 || wetness > 0.02 || authored_rough > 0.0) {
             float lspec_gain = max(pbr_str * 0.14, max(water_mask * 0.22, wetness * 0.20));
-            spec_acc += lcol * fresnel_rgb * eval_ggx_spec(n, ldir, view_dir, roughness) * lspec_gain;
+            spec_acc += lcol * fresnel_rgb * eval_ggx_spec(n, ldir, view_dir, roughness, variance) * lspec_gain;
         }
     }
 

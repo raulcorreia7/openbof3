@@ -3,6 +3,7 @@
 #include <engine/core/hash.hpp>
 
 #include "games/bof3/bridge/ext/hook_bridge.hpp"
+#include "games/bof3/bridge/scene/biome_lighting.hpp"
 #include "games/bof3/bridge/scene/scene_hooks.hpp"
 
 #include <algorithm>
@@ -245,8 +246,11 @@ struct ClipVert {
     f32 z = 0.0f;
 };
 
-[[nodiscard]] usize ClipPolyToRect(std::array<ClipVert, 16u>& pts, usize count, f32 x0, f32 x1, f32 y0,
-                                   f32 y1) noexcept {
+constexpr usize kClippedVertexCapacity = 16u;
+constexpr u8 kQuadVertices = 4u;
+
+[[nodiscard]] usize ClipPolyToRect(std::array<ClipVert, kClippedVertexCapacity>& pts, usize count, f32 x0, f32 x1,
+                                   f32 y0, f32 y1) noexcept {
     if (count == 2u) {
         // Liang-Barsky segment clip against [x0, x1] x [y0, y1].
         f32 t0 = 0.0f;
@@ -277,7 +281,7 @@ struct ClipVert {
     }
 
     // Sutherland-Hodgman polygon clip against [x0, x1] x [y0, y1].
-    std::array<ClipVert, 16u> tmp{};
+    std::array<ClipVert, kClippedVertexCapacity> tmp{};
     const auto clip_edge = [&](auto&& inside, auto&& intersect) noexcept {
         usize out_n = 0u;
         if (count == 0u) return;
@@ -312,62 +316,79 @@ struct ClipVert {
     return count;
 }
 
+[[nodiscard]] bool IsLiveBattleEffectPrim(const RecordedPrim& p, usize vertex_count) noexcept {
+    if (p.vertex_count < 2u || p.vertex_count > kQuadVertices ||
+        static_cast<usize>(p.first_vertex) + p.vertex_count > vertex_count) {
+        return false;
+    }
+    const u32 abr = (static_cast<u32>(p.tpage) >> 5u) & 3u;
+    const bool is_ui_additive_fx = p.bucket == psx::DrawBucket::GameUI && !p.textured && p.semi && abr == 1u;
+    return p.bucket == psx::DrawBucket::Effect || p.bucket == psx::DrawBucket::EffectFront || is_ui_additive_fx ||
+           (p.semi && abr == 1u && p.bucket != psx::DrawBucket::GameUI && p.bucket != psx::DrawBucket::TopFade &&
+            p.bucket != psx::DrawBucket::Backdrop);
+}
+
+struct EffectClipBounds {
+    f32 x0, x1, y0, y1;
+};
+
+struct EffectWeight {
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    f32 z = 0.0f;
+    f32 w = 0.0f;
+};
+
+void AccumulateClippedEffectPrim(const DisplayPageBuffer& page, const RecordedPrim& p, EffectClipBounds bounds,
+                                 EffectWeight& sum) noexcept {
+    std::array<ClipVert, kClippedVertexCapacity> poly{};
+    for (u8 i = 0u; i < p.vertex_count; ++i) {
+        const auto& v = page.vertices[static_cast<usize>(p.first_vertex) + i];
+        poly[i] = {v.x, v.y, v.view_z};
+    }
+    // PS1 quad vertex order is TL, TR, BL, BR (Z-order); reorder to perimeter TL, TR, BR, BL before clipping.
+    if (p.vertex_count == kQuadVertices) std::swap(poly[2], poly[kQuadVertices - 1u]);
+    const usize clipped_n = ClipPolyToRect(poly, p.vertex_count, bounds.x0, bounds.x1, bounds.y0, bounds.y1);
+    if (clipped_n < 2u) return;
+
+    f32 cx = 0.0f;
+    f32 cy = 0.0f;
+    f32 cz = 0.0f;
+    f32 min_x = poly[0].x;
+    f32 max_x = min_x;
+    f32 min_y = poly[0].y;
+    f32 max_y = min_y;
+    for (usize i = 0u; i < clipped_n; ++i) {
+        cx += poly[i].x;
+        cy += poly[i].y;
+        cz += poly[i].z;
+        min_x = std::min(min_x, poly[i].x);
+        max_x = std::max(max_x, poly[i].x);
+        min_y = std::min(min_y, poly[i].y);
+        max_y = std::max(max_y, poly[i].y);
+    }
+    // Skip full-screen flash quads so the centroid tracks the localized spell core/arc/beam.
+    constexpr f32 kFlashWidth = 260.0f;
+    constexpr f32 kFlashHeight = 180.0f;
+    if ((max_x - min_x) > kFlashWidth && (max_y - min_y) > kFlashHeight) return;
+    const f32 inv_n = 1.0f / static_cast<f32>(clipped_n);
+    const f32 area_w = std::clamp((max_x - min_x) * (max_y - min_y), 4.0f, 4096.0f);
+    sum.x += (cx * inv_n) * area_w;
+    sum.y += (cy * inv_n) * area_w;
+    sum.z += (cz * inv_n) * area_w;
+    sum.w += area_w;
+}
+
 [[nodiscard]] LiveEffectCentroid MeasureLiveBattleEffectCentroid(const DisplayPageBuffer& page, f32 clip_x0,
                                                                  f32 clip_x1, f32 clip_y0, f32 clip_y1) noexcept {
-    f32 sum_x = 0.0f;
-    f32 sum_y = 0.0f;
-    f32 sum_z = 0.0f;
-    f32 sum_w = 0.0f;
+    const EffectClipBounds bounds{clip_x0, clip_x1, clip_y0, clip_y1};
+    EffectWeight sum{};
     for (const RecordedPrim& p : page.prims) {
-        if (p.vertex_count < 2u || p.vertex_count > 4u ||
-            static_cast<usize>(p.first_vertex) + p.vertex_count > page.vertices.size()) {
-            continue;
-        }
-        const u32 abr = (static_cast<u32>(p.tpage) >> 5u) & 3u;
-        const bool is_ui_additive_fx = p.bucket == psx::DrawBucket::GameUI && !p.textured && p.semi && abr == 1u;
-        const bool is_fx = p.bucket == psx::DrawBucket::Effect || p.bucket == psx::DrawBucket::EffectFront ||
-                           is_ui_additive_fx ||
-                           (p.semi && abr == 1u && p.bucket != psx::DrawBucket::GameUI &&
-                            p.bucket != psx::DrawBucket::TopFade && p.bucket != psx::DrawBucket::Backdrop);
-        if (!is_fx) continue;
-
-        std::array<ClipVert, 16u> poly{};
-        for (u8 i = 0u; i < p.vertex_count; ++i) {
-            const auto& v = page.vertices[static_cast<usize>(p.first_vertex) + i];
-            poly[i] = {v.x, v.y, v.view_z};
-        }
-        // PS1 quad vertex order is TL, TR, BL, BR (Z-order); reorder to perimeter TL, TR, BR, BL before clipping.
-        if (p.vertex_count == 4u) std::swap(poly[2], poly[3]);
-        const usize clipped_n = ClipPolyToRect(poly, p.vertex_count, clip_x0, clip_x1, clip_y0, clip_y1);
-        if (clipped_n < 2u) continue;
-
-        f32 cx = 0.0f;
-        f32 cy = 0.0f;
-        f32 cz = 0.0f;
-        f32 min_x = poly[0].x;
-        f32 max_x = min_x;
-        f32 min_y = poly[0].y;
-        f32 max_y = min_y;
-        for (usize i = 0u; i < clipped_n; ++i) {
-            cx += poly[i].x;
-            cy += poly[i].y;
-            cz += poly[i].z;
-            min_x = std::min(min_x, poly[i].x);
-            max_x = std::max(max_x, poly[i].x);
-            min_y = std::min(min_y, poly[i].y);
-            max_y = std::max(max_y, poly[i].y);
-        }
-        // Skip full-screen flash quads so the centroid tracks the localized spell core/arc/beam.
-        if ((max_x - min_x) > 260.0f && (max_y - min_y) > 180.0f) continue;
-        const f32 inv_n = 1.0f / static_cast<f32>(clipped_n);
-        const f32 area_w = std::clamp((max_x - min_x) * (max_y - min_y), 4.0f, 4096.0f);
-        sum_x += (cx * inv_n) * area_w;
-        sum_y += (cy * inv_n) * area_w;
-        sum_z += (cz * inv_n) * area_w;
-        sum_w += area_w;
+        if (!IsLiveBattleEffectPrim(p, page.vertices.size())) continue;
+        AccumulateClippedEffectPrim(page, p, bounds, sum);
     }
-    if (sum_w <= 0.0f) return {};
-    return LiveEffectCentroid{.x = sum_x / sum_w, .y = sum_y / sum_w, .view_z = sum_z / sum_w, .valid = true};
+    if (sum.w <= 0.0f) return {};
+    return LiveEffectCentroid{.x = sum.x / sum.w, .y = sum.y / sum.w, .view_z = sum.z / sum.w, .valid = true};
 }
 
 [[nodiscard]] constexpr u8 MapAbrToBlend(u32 abr) noexcept {
@@ -578,11 +599,19 @@ struct BridgeCameraBasis {
                                                   f32 sx_4x3_max) noexcept {
     const bool full_page_clip =
         prim.clip_x0 <= 0 && prim.clip_x1 >= base_w - 1 && prim.clip_y0 <= 0 && prim.clip_y1 >= base_h - 1;
-    if ((prim.viewport_clip || force_4x3) && wide_viewport && full_page_clip) {
-        const i32 sx0 = static_cast<i32>(std::floor(sx_4x3_min * static_cast<f32>(vw)));
-        const i32 sx1 = static_cast<i32>(std::ceil(sx_4x3_max * static_cast<f32>(vw)));
-        return {std::clamp<i32>(sx0, 0, static_cast<i32>(vw)), 0,
-                std::max<i32>(0, std::min<i32>(sx1, static_cast<i32>(vw)) - sx0), static_cast<i32>(vh), true};
+    if ((prim.viewport_clip || force_4x3) && full_page_clip) {
+        if (wide_viewport) {
+            const i32 sx0 = static_cast<i32>(std::floor(sx_4x3_min * static_cast<f32>(vw)));
+            const i32 sx1 = static_cast<i32>(std::ceil(sx_4x3_max * static_cast<f32>(vw)));
+            return {
+                std::clamp<i32>(sx0, 0, static_cast<i32>(vw)),
+                0,
+                std::max<i32>(0, std::min<i32>(sx1, static_cast<i32>(vw)) - sx0),
+                static_cast<i32>(vh),
+                true,
+            };
+        }
+        return {0, 0, static_cast<i32>(vw), static_cast<i32>(vh), true};
     }
     if (full_page_clip) return {};
     const bool full_width = widescreen_active && !prim.viewport_clip && prim.clip_x0 <= 0 && prim.clip_x1 >= base_w - 1;
@@ -859,62 +888,41 @@ void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services
     m_flush_cues.clear();
     PushVisualDiagBindings(services, policy);
 
-    if (policy.hd_lighting && !policy.IsVanilla() && page.has_field_env && fe.region != SceneDefault) {
+    if (policy.hd_lighting && !policy.IsVanilla() && page.has_field_env &&
+        (fe.region != SceneDefault || fe.light_atlas != SceneAtlasCommon)) {
         env.hd_lighting = m_diag.lighting_enabled;
         env.tonemap = sdk::kTonemapPbrNeutral;
-        env.interior = !psx::ReceivesSunlight(fe.region);
+        const bool spell_active = (fe.battle_visual_flags & SceneBattleVisSpellActive) != 0u;
+        const BiomeLightingProfile biome = ResolveBiomeLightingProfile(fe);
+        env.interior = biome.interior;
         if ((fe.flags & SceneEnvFlagHasClock) != 0u) {
             env.time_of_day = std::fmod(static_cast<f32>(fe.clock_tick) * 24.0f / 86400.0f, 24.0f);
         }
         const f32 sun_yaw = std::isfinite(fe.cam_yaw) ? fe.cam_yaw : 0.6f;
-        const bool is_battle_region = (fe.region == SceneBattle || fe.region == SceneOutdoorBattle);
-        // In battle arenas keep sun_z >= 0.22 so directional CSM shadows project onto the arena floor
-        // beneath/behind bosses and actors instead of casting forward onto foreground scrap.
-        const f32 sun_z =
-            is_battle_region ? std::max(0.22f, std::abs(std::sin(sun_yaw)) * 0.42f) : (std::sin(sun_yaw) * 0.48f);
-        env.sun_direction = {std::cos(sun_yaw) * 0.48f, 0.82f, sun_z};
+        constexpr f32 kSunHorizontal = 0.48f;
+        constexpr f32 kBattleSunDepth = 0.42f;
+        const f32 raw_sun_z = std::sin(sun_yaw) * kSunHorizontal;
+        const f32 sun_z = biome.sun_min_z > 0.0f
+                              ? std::max(biome.sun_min_z, std::abs(std::sin(sun_yaw)) * kBattleSunDepth)
+                              : raw_sun_z;
+        env.sun_direction = {std::cos(sun_yaw) * kSunHorizontal, biome.sun_elevation, sun_z};
 
         const bool auto_fishing = (fe.region == SceneWater && fe.area_id == 0u && fe.light_atlas == SceneAtlasCommon &&
                                    fe.combatant_count == 0u);
         const bool paused_menu = (fe.flags & SceneEnvFlagPaused) != 0u;
-        const bool spell_active = (fe.battle_visual_flags & SceneBattleVisSpellActive) != 0u;
 
-        // PresentationPhase: Overworld=0, Field=1, Battle=2, Casting=3, Camp=4, Menu=5, Fishing=8.
-        struct RegionProfile {
-            sdk::ColorRGBA ambient;
-            sdk::ColorRGBA sun;
-            u8 phase;
-        };
-        // Strictly white-balanced neutral ambient/sun tints (<= 0.04 channel deviation from 1.0)
-        // calibrated for the 0.72/0.28 convex partition and uninflated Khronos PBR Neutral.
-        static constexpr std::array<RegionProfile, 11u> kRegionProfiles{{
-            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.00f, 1.00f, 1.00f, 1.00f}, 1u},
-            {{0.99f, 1.00f, 1.02f, 1.0f}, {0.99f, 1.00f, 1.02f, 1.00f}, 1u},
-            {{1.00f, 1.01f, 0.99f, 1.0f}, {1.02f, 1.01f, 0.98f, 1.00f}, 1u},
-            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.01f, 1.00f, 0.99f, 1.00f}, 1u},
-            {{1.02f, 0.99f, 0.97f, 1.0f}, {1.03f, 0.99f, 0.96f, 1.00f}, 4u},
-            {{0.99f, 1.01f, 1.02f, 1.0f}, {1.00f, 1.00f, 1.01f, 1.00f}, 1u},
-            {{1.02f, 1.00f, 0.98f, 1.0f}, {1.02f, 1.00f, 0.97f, 1.00f}, 1u},
-            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.00f, 1.00f, 1.00f, 1.00f}, 2u},
-            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.01f, 1.00f, 0.99f, 1.00f}, 0u},
-            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.01f, 1.00f, 0.99f, 1.00f}, 1u},
-            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.01f, 1.00f, 0.99f, 1.00f}, 2u},
-        }};
-        const RegionProfile& rp =
-            kRegionProfiles[static_cast<usize>(fe.region) < kRegionProfiles.size() ? static_cast<usize>(fe.region)
-                                                                                   : 0u];
-        env.ambient_color = rp.ambient;
-        env.sun_color = rp.sun;
-        env.presentation_phase =
-            (fe.region == SceneWater && auto_fishing) ? 8u : ((rp.phase == 2u && spell_active) ? 3u : rp.phase);
-        if (fe.region == SceneDesert) {
-            env.weather_kind = 5u;
-            env.weather_intensity = (m_diag.wind_mode == WindMode::Off) ? 0.0f : 0.30f;
+        env.ambient_color = biome.ambient;
+        env.sun_color = biome.sun;
+        constexpr u8 kFishingPhase = 8u;
+        env.presentation_phase = auto_fishing ? kFishingPhase : biome.phase;
+        if (biome.weather_kind != 0u) {
+            env.weather_kind = biome.weather_kind;
+            env.weather_intensity = (m_diag.wind_mode == WindMode::Off) ? 0.0f : biome.weather_intensity;
         }
         if (paused_menu) env.presentation_phase = 5u;
         if (m_phase_override != kAutoPresentationPhase) env.presentation_phase = m_phase_override;
 
-        const bool is_fishing = (env.presentation_phase == 8u);
+        const bool is_fishing = (env.presentation_phase == kFishingPhase);
         if (!env.interior && !paused_menu && !is_fishing && env.weather_kind == 0u) {
             env.weather_intensity =
                 (m_diag.wind_mode == WindMode::On) ? 0.24f : (m_diag.wind_mode == WindMode::Reduced ? 0.12f : 0.0f);
@@ -1159,6 +1167,11 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
     const f32 effective_aspect = wide_viewport ? host_aspect : kStandard4x3Aspect;
     const f32 vis_w = wide_viewport ? (base_hf * effective_aspect) : base_wf;
     const f32 wide_margin = wide_viewport ? (0.5f * (vis_w - base_wf)) : 0.0f;
+    const u32 scissor_w =
+        wide_viewport
+            ? vw
+            : std::min<u32>(
+                  vw, std::max<u32>(1u, static_cast<u32>(std::lround(static_cast<f32>(vh) * kStandard4x3Aspect))));
 
     if (page.has_field_env &&
         (page.field_env.area_id != ctx.last_area_id || page.field_env.region != ctx.last_region)) {
@@ -1314,8 +1327,8 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
              prim.bucket == psx::DrawBucket::EffectFront || prim.bucket == psx::DrawBucket::Effect) &&
             min_lx <= 1.0f && max_lx >= base_wf - 1.0f && min_ly <= 1.0f && max_ly >= base_hf - 1.0f;
         const sdk::ScissorRect scissor =
-            ResolvePrimScissor(prim, base_w, base_h, vw, vh, wide_viewport, widescreen_active, force_4x3, wide_margin,
-                               vis_w, base_hf, sx_4x3_min, sx_4x3_max);
+            ResolvePrimScissor(prim, base_w, base_h, scissor_w, vh, wide_viewport, widescreen_active, force_4x3,
+                               wide_margin, vis_w, base_hf, sx_4x3_min, sx_4x3_max);
         const f32 fallback_depth =
             0.90f - ((prim_total > 1u ? static_cast<f32>(pi) / static_cast<f32>(prim_total - 1u) : 0.0f) * 0.80f);
 

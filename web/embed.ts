@@ -139,11 +139,38 @@ function parseReply(text: string, type: string): JsonRecord {
   return { type: `${type.split(":")[0] ?? "embed"}:error`, ok: false, error: "invalid dispatcher reply" };
 }
 
+function studioCompletion(request: JsonRecord, reply: JsonRecord): JsonRecord | null {
+  if (reply.ok === false) {
+    const detail = reply.message ?? reply.error;
+    return { type: "bof3:error", message: typeof detail === "string" ? detail : "Embed action failed" };
+  }
+  if (reply.ok !== true) return null;
+  switch (request.type) {
+    case "bof3:mount-inputs":
+      return { type: "bof3:mounted" };
+    case "bof3:play-slice":
+    case "bof3:load-state": {
+      const sliceId = request.slice ?? reply.slice;
+      return { type: "bof3:state-loaded", sliceId: typeof sliceId === "string" ? sliceId : undefined };
+    }
+    case "bof3:unload-state":
+      return { type: "bof3:state-unloaded", reason: typeof request.reason === "string" ? request.reason : undefined };
+    default:
+      return null;
+  }
+}
+
 export function createEmbedBridge(options: EmbedBridgeOptions): EmbedBridge {
   const send = (message: JsonRecord): JsonRecord => {
     const type = String(message.type);
     const reply = parseReply(options.dispatch(serializeEmbedMessage(message)), type);
-    options.parent.postMessage(reply, options.origin);
+    const completion = type.startsWith("bof3:") ? studioCompletion(message, reply) : null;
+    if (reply.type === "bof3:error" && completion) {
+      options.parent.postMessage({ ...reply, ...completion }, options.origin);
+    } else {
+      options.parent.postMessage(reply, options.origin);
+      if (completion) options.parent.postMessage(completion, options.origin);
+    }
     if (reply.ok !== false) options.onAction?.(embedAction(type), reply);
     return reply;
   };

@@ -34,14 +34,6 @@ struct LightAoUniforms {
 
 namespace {
 
-struct BloomExtractUniforms {
-    Vec4 threshold_texel;
-};
-
-struct BloomBlurUniforms {
-    Vec4 step_scatter;
-};
-
 struct RcUniforms {
     Vec4 grid_info;
     Vec4 scene_info;
@@ -56,6 +48,7 @@ struct Hd2dCompositeUniforms {
     Vec4 output_params;
     Vec4 hdr_params;
     Vec4 post_fx_params;
+    Vec4 bloom_threshold;
 };
 
 struct FullscreenPassDesc {
@@ -502,37 +495,76 @@ bool Renderer::Impl::RenderAuraResolvePass(CommandListHandle cmd, TextureHandle 
                                                 .scissor = tile});
 }
 
-bool Renderer::Impl::RenderBloomPasses(CommandListHandle cmd, TextureHandle source_hdr) {
-    constexpr f32 kBloomKnee = 0.5f;
-    const f32 inv_w = 1.0f / static_cast<f32>(bloom_size.x);
-    const f32 inv_h = 1.0f / static_cast<f32>(bloom_size.y);
-    const BloomExtractUniforms ext_u{Vec4{std::exp2(post_config.bloom.threshold_ev), kBloomKnee, inv_w, inv_h}};
-    const BloomBlurUniforms blur_h{Vec4{inv_w, 0.0f, post_config.bloom.scatter, 0.0f}};
-    const BloomBlurUniforms blur_v{Vec4{0.0f, inv_h, post_config.bloom.scatter, 0.0f}};
-    const TextureHandle receiver_tex = scene_receiver ? scene_receiver : black_tex;
-    return RunFullscreenPass(device, cmd,
-                             FullscreenPassDesc{.debug_name = "hd2d_bloom_extract",
-                                                .target = bloom_a,
-                                                .pipeline = bloom_extract_pso,
-                                                .tex0 = source_hdr,
-                                                .tex1 = receiver_tex,
-                                                .sampler = linear,
-                                                .tex1_sampler = nearest,
-                                                .uniform_bytes = std::as_bytes(std::span{&ext_u, 1u})}) &&
-           RunFullscreenPass(device, cmd,
-                             FullscreenPassDesc{.debug_name = "hd2d_bloom_blur_h",
-                                                .target = bloom_b,
-                                                .pipeline = bloom_blur_pso,
-                                                .tex0 = bloom_a,
-                                                .sampler = linear,
-                                                .uniform_bytes = std::as_bytes(std::span{&blur_h, 1u})}) &&
-           RunFullscreenPass(device, cmd,
-                             FullscreenPassDesc{.debug_name = "hd2d_bloom_blur_v",
-                                                .target = bloom_a,
-                                                .pipeline = bloom_blur_pso,
-                                                .tex0 = bloom_b,
-                                                .sampler = linear,
-                                                .uniform_bytes = std::as_bytes(std::span{&blur_v, 1u})});
+namespace {
+
+[[nodiscard]] FGResourceHandle BuildBloomPyramid(UVec2 size, FGResourceHandle current, const BloomConfig& config,
+                                                 const auto& schedule) {
+    const f32 scatter = config.scatter;
+    std::array<FGResourceHandle, kMaxBloomMipCount> levels{};
+    std::array<UVec2, kMaxBloomMipCount> sizes{};
+    const auto horizontal = schedule("hd2d_bloom_blur_h", size, current, FGResourceHandle{},
+                                     {1.0f / static_cast<f32>(size.x), 0.0f, scatter, 0.0f});
+    current = schedule("hd2d_bloom_blur_v", size, horizontal, FGResourceHandle{},
+                       {0.0f, 1.0f / static_cast<f32>(size.y), scatter, 0.0f});
+    levels[0] = current;
+    sizes[0] = size;
+    u32 count = 1u;
+    while (count < config.mip_count && size != UVec2{1u}) {
+        const Vec2 step = Vec2{1.0f} / Vec2{size};
+        size = (size + UVec2{1u}) / 2u;
+        current = schedule("hd2d_bloom_down", size, current, FGResourceHandle{}, {step, scatter, -1.0f});
+        levels[count] = current;
+        sizes[count++] = size;
+    }
+    constexpr f32 kBaseBlend = 0.32f;
+    constexpr f32 kScatterBlend = 0.16f;
+    const f32 blend = kBaseBlend + kScatterBlend * scatter;
+    while (count > 1u) {
+        const Vec2 step = Vec2{1.0f} / Vec2{sizes[--count]};
+        current = schedule("hd2d_bloom_up", sizes[count - 1u], current, levels[count - 1u], {step, scatter, blend});
+    }
+    return current;
+}
+
+} // namespace
+
+FGResourceHandle Renderer::Impl::ScheduleBloomPasses(UVec2 extent, FGResourceHandle source, FGResourceHandle receiver,
+                                                     bool* ok) {
+    auto& graph = post_frame_graph;
+    const auto schedule = [&](cstr name, UVec2 size, FGResourceHandle src, FGResourceHandle base, Vec4 params,
+                              bool extract = false) {
+        const auto dst = graph.CreateTexture({size.x, size.y, 1u, SelectHdrTargetFormat(caps), name, true, true});
+        const auto pass = graph.AllocCallback(
+            [this, name, src, base, dst, params, extract, ok](Device& dev, CommandListHandle cmd) noexcept {
+                if (!*ok) return;
+                const auto target = post_frame_graph.PhysicalTexture(dst);
+                const auto input = post_frame_graph.PhysicalTexture(src);
+                const auto aux = base.Valid() ? post_frame_graph.PhysicalTexture(base) : black_tex;
+                *ok = dev.Valid(target) && dev.Valid(input) && dev.Valid(aux) &&
+                      RunFullscreenPass(dev, cmd,
+                                        {
+                                            .debug_name = name,
+                                            .target = target,
+                                            .pipeline = extract ? bloom_extract_pso : bloom_blur_pso,
+                                            .tex0 = input,
+                                            .tex1 = aux,
+                                            .sampler = linear,
+                                            .tex1_sampler = nearest,
+                                            .uniform_bytes = std::as_bytes(std::span{&params, 1u}),
+                                        });
+            });
+        if (base.Valid()) {
+            graph.AddPass(name, {{src, FGAccess::Read}, {base, FGAccess::Read}, {dst, FGAccess::Write}}, false, pass);
+        } else {
+            graph.AddPass(name, {{src, FGAccess::Read}, {dst, FGAccess::Write}}, false, pass);
+        }
+        return dst;
+    };
+    const u32 divisor = ResolveBloomDownsampleDivisor(caps);
+    UVec2 size = (extent + UVec2{divisor - 1u}) / divisor;
+    const auto current = schedule("hd2d_bloom_extract", size, source, receiver,
+                                  Vec4{std::exp2(post_config.bloom.threshold_ev), 0.0f, Vec2{size}}, true);
+    return BuildBloomPyramid(size, current, post_config.bloom, schedule);
 }
 
 struct CompositePlanParams {
@@ -569,7 +601,8 @@ struct CompositePlanParams {
 }
 
 bool Renderer::Impl::RenderCompositePass(CommandListHandle cmd, TextureHandle target, TextureHandle source_hdr,
-                                         bool use_bloom, const Hd2dPassPlan& post_plan, TextureHandle aura_resolved) {
+                                         TextureHandle bloom, const Hd2dPassPlan& post_plan,
+                                         TextureHandle aura_resolved) {
     const CompositePlanParams plan = ExtractCompositePlanParams(post_plan, post_config);
     const f32 total_exposure_ev =
         post_config.tonemap.exposure_ev + (continuity_active ? continuity_snapshot.exposure_ev : 0.0f);
@@ -583,13 +616,14 @@ bool Renderer::Impl::RenderCompositePass(CommandListHandle cmd, TextureHandle ta
     const Hd2dCompositeUniforms comp_u{
         Vec4{std::exp2(total_exposure_ev), post_config.tonemap.contrast, post_config.tonemap.saturation,
              ResolveTonemapOp(active_env.tonemap, post_config.tonemap.mode)},
-        Vec4{use_bloom ? post_config.bloom.intensity : 0.0f, plan.vig_intensity, plan.vig_roundness,
-             plan.vig_smoothness},
+        Vec4{bloom ? post_config.bloom.intensity : 0.0f, plan.vig_intensity, plan.vig_roundness, plan.vig_smoothness},
         fade_flash,
         Vec4{NeedsShaderSrgbEncode(swapchain_format) ? 1.0f : 0.0f, static_cast<f32>(post_config.color_grade),
              static_cast<f32>(post_config.hdr_mode), std::clamp(compare_split_x, 0.0f, 1.0f)},
-        Vec4{post_config.hdr_peak_nits, post_config.hdr_paper_white_nits, plan.cas_sharpness, plan.dof_max_blur_px},
+        Vec4{post_config.hdr_peak_nits, post_config.hdr_paper_white_nits, plan.cas_sharpness,
+             active_is_battle ? 0.0f : plan.dof_max_blur_px},
         Vec4{plan.dof_focus_y, plan.dof_band_half, plan.dof_falloff, grade_strength},
+        Vec4{std::exp2(post_config.bloom.threshold_ev), 0.0f, 0.0f, 0.0f},
     };
     const TextureHandle receiver_tex = scene_receiver ? scene_receiver : black_tex;
     const bool bind_aura = aura_resolved && device.Valid(composite_aura_pso);
@@ -599,7 +633,7 @@ bool Renderer::Impl::RenderCompositePass(CommandListHandle cmd, TextureHandle ta
         .cycle_target = false,
         .pipeline = composite_pso,
         .tex0 = source_hdr,
-        .tex1 = use_bloom ? bloom_a : black_tex,
+        .tex1 = bloom ? bloom : black_tex,
         .tex2 = receiver_tex,
         .sampler = linear,
         .tex2_sampler = nearest,
@@ -772,10 +806,8 @@ bool Renderer::Impl::Render(CommandListHandle cmd, TextureHandle target, UVec2 e
         scene.last_camera_delta_norm = Vec2{0.0f};
     }
     const bool single_present_image = (scene.batches.size() == 1u && scene.batches.front().present_image);
-    const bool use_bloom = post_config.bloom.enabled && device.Valid(bloom_extract_pso) && device.Valid(bloom_blur_pso);
     const UVec2 rt_extent = plan.uses_offscreen_target ? plan.render_extent : extent;
-    const bool run_hdr =
-        hd_post_active && !scene.Empty() && !single_present_image && EnsureHdrTargets(rt_extent, use_bloom);
+    const bool run_hdr = hd_post_active && !scene.Empty() && !single_present_image && EnsureHdrTargets(rt_extent);
     if (run_hdr) return RenderHdrCached(cmd, target, extent, plan, clear);
 
     const bool direct_fast_path =

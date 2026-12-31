@@ -87,7 +87,7 @@ struct WorldLightingState {
     Vec3 sun_direction{0.35f, 0.85f, 0.40f};
     Vec3 sun_color{1.0f, 0.96f, 0.88f};
     f32 sun_intensity = 1.0f;
-    Vec3 ambient_color{0.58f, 0.62f, 0.68f};
+    Vec3 ambient_color{0.66f, 0.61f, 0.54f};
     f32 hd_mix = 0.0f;
     f32 gi_strength = 0.0f;
     f32 pbr_strength = 0.0f;

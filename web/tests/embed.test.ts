@@ -164,6 +164,40 @@ test("createEmbedBridge checks source and origin, posts ready handshake, and not
   assert.deepEqual(actions, ["ready", "ready", "play-slice"]);
 });
 
+test("Studio receives the dispatcher reply followed by the matching completion at the trusted origin", () => {
+  const origin = "https://studio.example";
+  const posted: unknown[] = [];
+  const parent = {
+    postMessage: (message: unknown, target: string) => {
+      assert.equal(target, origin);
+      posted.push(message);
+    },
+  };
+  const cases = [
+    [{ type: "bof3:mount-inputs" }, { type: "bof3:mounted" }],
+    [{ type: "bof3:play-slice", payload: { sliceId: "battle" } }, { type: "bof3:state-loaded", sliceId: "battle" }],
+    [{ type: "bof3:load-state", payload: { sliceId: "camp" } }, { type: "bof3:state-loaded", sliceId: "camp" }],
+    [{ type: "bof3:unload-state", reason: "switch" }, { type: "bof3:state-unloaded", reason: "switch" }],
+  ] as const;
+  for (const [data, completion] of cases) {
+    const reply = { type: data.type, ok: true };
+    const studio = createEmbedBridge({ parent, origin, dispatch: () => JSON.stringify(reply) });
+    studio.receive({ source: parent, origin, data });
+    assert.deepEqual(posted.splice(0), [reply, completion]);
+  }
+
+  const failure = { type: "bof3:mount-inputs", ok: false, error: "Mount failed" };
+  const failed = createEmbedBridge({ parent, origin, dispatch: () => JSON.stringify(failure) });
+  failed.receive({ source: parent, origin, data: { type: failure.type } });
+  assert.deepEqual(posted.splice(0), [failure, { type: "bof3:error", message: failure.error }]);
+
+  const invalid = createEmbedBridge({ parent, origin, dispatch: () => "invalid" });
+  invalid.receive({ source: parent, origin, data: { type: "bof3:load-state" } });
+  assert.deepEqual(posted, [
+    { type: "bof3:error", ok: false, error: "invalid dispatcher reply", message: "invalid dispatcher reply" },
+  ]);
+});
+
 test("dpadMaskFromVector maps deadzone, cardinals, and all four diagonals", () => {
   assert.equal(dpadMaskFromVector(2, 2, 10), 0);
   assert.equal(dpadMaskFromVector(25, 0, 5), INPUT_BITS.right);

@@ -219,11 +219,13 @@ bool TryCreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, c
     if (caps.supports_compute && !extra.comp_light_rc.empty()) {
         out.rc_compute_pso = CreateRcComputePipeline(device, extra.comp_light_rc);
     }
+    // Repeated downsampling benefits from half precision on unconstrained devices.
+    const auto bloom_format = SelectHdrTargetFormat(caps);
     out.bloom_extract_pso = CreateFullscreenPostPipeline(
-        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_bloom_extract, fmts.hdr_fmt, 1u, 1u,
+        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_bloom_extract, bloom_format, 2u, 1u,
                                            "hd2d_bloom_extract"});
     out.bloom_blur_pso = CreateFullscreenPostPipeline(
-        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_bloom_blur, fmts.hdr_fmt, 1u, 1u,
+        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_bloom_blur, bloom_format, 2u, 1u,
                                            "hd2d_bloom_blur"});
     constexpr u32 kCompositeSamplerCount = 3u;
     out.composite_pso = CreateFullscreenPostPipeline(
@@ -470,12 +472,10 @@ Renderer::Impl::~Impl() {
         if (*sh) device.DestroySampler(*sh);
         *sh = {};
     }
-    for (TextureHandle* th :
-         {&scene_color, &depth, &hdr_color, &hdr_lit, &scene_receiver, &shadow_mask, &shadow_atlas, &shadow_atlas_depth,
-          &rc_c0, &rc_c1, &bloom_a, &bloom_b, &black_tex, &particle_atlas_tex}) {
-        if (*th) device.DestroyTexture(*th);
-        *th = {};
-    }
+    RetireHdrTargets();
+    RetireOffscreenTargets();
+    if (black_tex) device.DestroyTexture(black_tex);
+    if (particle_atlas_tex) device.DestroyTexture(particle_atlas_tex);
     if (window != nullptr) device.ReleaseWindow(rhi::WindowHandle{window});
 }
 
@@ -501,7 +501,6 @@ bool Renderer::Impl::RebuildPipelines(TextureFormat next_format, StrView next_sh
     AssignPipelineSet(*this, next, *shaders, *extra);
     InvalidateSceneColorCache();
     hdr_failed_extent = {};
-    hdr_failed_need_bloom = false;
     return true;
 }
 
@@ -530,7 +529,6 @@ void Renderer::SetPostConfig(const Hd2dPostConfig& config) noexcept {
     m_impl->post_config = ResolveEffectivePostConfig(config, m_impl->caps);
     m_impl->InvalidateSceneColorCache();
     m_impl->hdr_failed_extent = {};
-    m_impl->hdr_failed_need_bloom = false;
     if (m_impl->post_config.status_aura_fx == EffectIntensity::Off) {
         m_impl->aura_tracker.Reset();
     }
@@ -545,7 +543,6 @@ void Renderer::SetDisplayConfig(const DisplayConfig& config) noexcept {
     m_impl->viewport_cache.Invalidate();
     m_impl->InvalidateSceneColorCache();
     m_impl->hdr_failed_extent = {};
-    m_impl->hdr_failed_need_bloom = false;
 }
 
 void Renderer::SetCompareSplit(f32 split_x) noexcept {

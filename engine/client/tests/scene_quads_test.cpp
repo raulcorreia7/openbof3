@@ -4,6 +4,7 @@
 #include <engine/client/render/visual_fx.hpp>
 #include <engine/client/render/weather_particles.hpp>
 #include <engine/core/format_adapters.hpp>
+#include <engine/core/math/color.hpp>
 #include <engine/core/quad_geometry.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/mount.hpp>
@@ -878,6 +879,14 @@ TEST_CASE("interpolation & world_lighting: scrolling UV wrap, skip_motion_interp
     WeatherParticlePool pool{};
     const auto clr_l = BuildWorldLightingState(env, bal, fx, pool, {320, 240}, 1.5f);
     const auto stm_l = BuildWorldLightingState(s_env, bal, fx, pool, {320, 240}, 1.5f);
+    const auto diorama = MakeHd2dPostPreset(Hd2dPresetId::Diorama);
+    const auto day = BuildWorldLightingState(env, diorama, fx, pool, {320, 240}, 1.5f);
+    CHECK((day.sun_color.r > clr_l.sun_color.r && day.sun_color.b < clr_l.sun_color.b &&
+           day.ambient_color.r > clr_l.ambient_color.r && day.ambient_color.b < clr_l.ambient_color.b));
+    auto room = env;
+    room.interior = true;
+    const auto sheltered = BuildWorldLightingState(room, diorama, fx, pool, {320, 240}, 1.5f);
+    CHECK((sheltered.sun_color == clr_l.sun_color && sheltered.ambient_color == clr_l.ambient_color));
     const auto sun_sh = SolveCharacterShadow({160, 120}, 12, 28, clr_l);
     const auto stm_sh = SolveCharacterShadow({160, 120}, 12, 28, stm_l);
     CHECK((sun_sh.cast_dir_2d.x < -0.5f && sun_sh.cast_opacity > stm_sh.cast_opacity && stm_sh.contact_opacity > 0.1f));
@@ -1004,6 +1013,61 @@ TEST_CASE("renderer: actor_bloom_isolation_zero_character_bloom_and_visible_emit
     const int emitter_halo_on = PixelRgbSum(with_bloom, 140u, 60u);
     const int emitter_halo_off = PixelRgbSum(without_bloom, 140u, 60u);
     CHECK(emitter_halo_on > emitter_halo_off + 24);
+}
+
+TEST_CASE("renderer: bloom redistributes linear light without lifting black or changing a uniform field") {
+    Renderer r;
+    if (!r.Open(nullptr, nullptr, PresentationFilter::Nearest)) return;
+    if (r.Caps().is_software_rasterizer || !r.Caps().supports_hdr_float || !r.Caps().supports_depth_mrt) return;
+    RenderFrameOutput frame{};
+    frame.camera = MakeCam();
+    frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+    frame.environment.hd_lighting = true;
+    frame.environment.ambient_color = {1.0f, 1.0f, 1.0f, 1.0f};
+    frame.quads.push_back({
+        .x = 0.0f,
+        .y = 0.0f,
+        .w = 1.0f,
+        .h = 1.0f,
+        .rgba = {0.65f, 0.65f, 0.65f, 1.0f},
+        .layer = 1u,
+        .blend = BlendMode::Alpha,
+    });
+    const fixtures::TemporaryDirectory tmp;
+    auto post = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
+    post.cas.enabled = false;
+    post.tonemap.mode = Hd2dTonemapMode::None;
+    post.bloom.threshold_ev = -3.0f;
+    const auto render = [&](bool enabled, f32 gain, StrView name) {
+        post.bloom.enabled = enabled;
+        post.bloom.intensity = gain;
+        r.SetPostConfig(post);
+        return CaptureFrame(r, tmp, name, frame);
+    };
+    constexpr f32 kGain = 0.5f;
+    const auto uniform = render(false, 0.0f, "flat.png");
+    const auto blurred = render(true, kGain, "flat_bloom.png");
+    CHECK(PixelRgbSum(uniform, 80u, 60u) > 300);
+    CHECK((blurred.rgba8 == uniform.rgba8));
+    auto& emitter = frame.quads.front();
+    emitter.x = 0.45f;
+    emitter.y = 0.45f;
+    emitter.w = 0.10f;
+    emitter.h = 0.10f;
+    const auto reference = render(false, 0.0f, "spot.png");
+    CHECK((render(true, 0.0f, "zero_gain.png").rgba8 == reference.rgba8));
+    const auto spread = render(true, kGain, "spot_bloom.png");
+    CHECK(PixelRgbSum(spread, 80u, 60u) < PixelRgbSum(reference, 80u, 60u));
+    CHECK(PixelRgbSum(spread, 70u, 60u) > 0);
+    CHECK(PixelRgbSum(spread, 0u, 0u) == 0);
+    const auto energy = [](const DecodedImage& image) {
+        double sum = 0.0;
+        for (usize i = 0u; i < image.rgba8.size(); ++i) {
+            if (i % 4u != 3u) sum += core::SrgbToLinear(static_cast<f32>(image.rgba8[i]) / 255.0f);
+        }
+        return sum;
+    };
+    CHECK(energy(spread) == doctest::Approx(energy(reference)).epsilon(0.01));
 }
 
 struct ShadowScene {
