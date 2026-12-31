@@ -5,20 +5,19 @@ import lighting_budget;
 import scene_surface;
 import stylized_shading;
 
-// Pure engine-core combatant aura, presence, foot shadow, and impact wave module.
+// Pure engine-core combatant organic aura, presence, foot shadow, and impact wave module.
 // Declares zero global textures or uniform buffers; all inputs are passed explicitly.
 // Matches CombatantAnchorUbo and AuraStyleUbo in shader_contracts.hpp (48 bytes std140 each).
 
 public static const int kMaxCombatantAnchors = 6;
 
 public static const uint kAuraFlagMuted = 1u << 0u;
-public static const uint kAuraFlagSacredHalo = 1u << 1u;
 public static const uint kAuraFlagDepthValid = 1u << 2u;
 
 public struct CombatantAnchor
 {
     public float4 anchorPos;             // xy = mask position, z = archetype kind, w = status strength
-    public float4 anchorCol;             // rgb = linear pigment, w = beam strength
+    public float4 anchorCol;             // rgb = linear pigment, w = secondary accent strength
     public float4 footXY_viewZ_teamSign; // xy = projected feet, z = positive view Z, w = team sign
 };
 
@@ -59,14 +58,6 @@ public AuraStyle defaultAuraStyle()
     s.auraFlags = 0u;
     s.focalPixels = 256.0;
     return s;
-}
-
-// Two slow currents rise from the anchor foot with bounded combined amplitude.
-public float2 evalAuraFlow(float2 offset, float animTime)
-{
-    float2 phase = animTime * float2(1.43, 2.17) + offset.y * float2(0.14, 0.23) +
-                   offset.x * float2(0.08, -0.17);
-    return 0.65 * sin(phase) + 0.35 * sin(phase.yx + float2(1.2, 0.6));
 }
 
 // Match a pixel to the nearest combatant footprint independent of active status effects.
@@ -128,21 +119,6 @@ public float3 evalCombatantPresence(float3 silhouetteNormal, float3 keyDir, floa
     return (keyFill + pigment * rim) * (saturate(visibility) * inkGate * saturate(style.sceneFade));
 }
 
-public float3 evalGroundAuraBeam(float2 pos, float4 anchorPos, float4 anchorCol, float inkGate,
-                                 float animTime, float2 flow, AuraStyle style)
-{
-    float dx = pos.x - anchorPos.x;
-    float dy = pos.y - anchorPos.y;
-    float plume = dx + flow.x * smoothstep(0.0, 30.0, -dy) * 2.4;
-    float colX = exp(-(plume * plume) / (128.0 + 14.0 * flow.y));
-    float envY = (1.0 - smoothstep(-2.0, 10.0, dy)) * smoothstep(-46.0, -22.0, dy);
-    float3 beamCol = anchorCol.rgb;
-    float wave = archetypeBeamWave(float2(plume, dy), plume, dy, anchorPos.z,
-                                   animTime + 0.12 * flow.y, anchorCol.rgb, beamCol);
-    float beam = colX * envY * wave * anchorCol.w * clamp(anchorPos.w, 0.0, 1.45);
-    return beamCol * style.beamGroundGain * saturate(beam) * inkGate;
-}
-
 // Pure geometric shockwave/ripple crest strength for combat impacts (clamped to <= 48px reach).
 public float evalCombatImpactWave(float2 p, float4 impactPos, float4 impactColor, AuraStyle style)
 {
@@ -160,110 +136,109 @@ public float evalCombatImpactWave(float2 p, float4 impactPos, float4 impactColor
     return min(max(wave, 0.0) * impactColor.w * min(max(style.effectLevel, 0.0), 1.25), 0.35);
 }
 
-// Evaluate ground-plane combatant auras, focus pools, and status beams cleanly bounded
-// by LightingBudget so overlapping auras cooperate with shadows and actor pigment protection.
-public float3 evalCombatantAuras(CombatantAnchor combatants[kMaxCombatantAnchors], int count,
-                                 float2 p, float4 focusPos, float floorZ, float floorSupportWeight,
-                                 float lumaGate, SurfaceSample surface, LightingBudget budget,
-                                 AuraStyle style)
+// Evaluate character-hugging organic exterior aura from the logical-resolution distance field.
+// field.xy = pixel minus closest visible actor texel, field.z = signed seed height,
+// field.w = owner row + 1. meta = body height, lift, stable phase in radians, envelope.
+public float3 evalOrganicAura(float2 pixel, float4 field, float4 meta,
+                               CombatantAnchor a, SurfaceSample dst, LightingBudget budget,
+                               AuraStyle style, float3 priorSpell, float receiverGate,
+                               float pathVisibility, float bounceVisibility)
 {
-    // Strictly keep floor aura beams off UI, actor sprites, raised props, and emitters.
-    if (surface.isUi || surface.isActorCaster || !surface.isGroundReceiver ||
-        surface.isPersistentEmitter || surface.isTransientSpell)
-        return float3(0.0, 0.0, 0.0);
+    float3 zero = float3(0.0);
+    if (field.w < 0.5 || dst.isUi || dst.isActorCaster || dst.isWater ||
+        dst.isGlassFacet || dst.isTransientSpell || dst.isPersistentEmitter ||
+        (!dst.isGroundReceiver && !dst.isRaisedReceiver) ||
+        a.anchorPos.w <= 0.0 || style.effectLevel <= 0.0 || style.sceneFade <= 0.0 ||
+        meta.w <= 0.0 || pathVisibility <= 0.0 || receiverGate <= 0.0)
+        return zero;
 
-    bool muted = (style.auraFlags & kAuraFlagMuted) != 0u;
-    bool sacred = (style.auraFlags & kAuraFlagSacredHalo) != 0u;
-    bool depthValid = (style.auraFlags & kAuraFlagDepthValid) != 0u;
-    int clampedCount = clamp(count, 0, kMaxCombatantAnchors);
+    float d2 = dot(field.xy, field.xy);
+    if (d2 < 0.25 || d2 >= 144.0) return zero;
+    float d = sqrt(d2);
+    float h = max(meta.x, 6.0);
+    float u = (field.z - field.y - meta.y) / h; // positive above the soles
+    float x = (pixel.x - a.footXY_viewZ_teamSign.x) / h;
+    float phase = meta.z;
+    float body = smoothstep(-0.02, 0.16, u) * (1.0 - smoothstep(0.92, 1.22, u));
+    float shoulders = smoothstep(0.24, 0.68, u) * (1.0 - smoothstep(0.78, 1.13, u));
+    float scale = clamp(h / 30.0, 0.72, 1.45);
+    float reach = 1.0 - smoothstep(7.5, 12.0, d);
+    float side = field.xy.x / d;
+    bool quiet = (style.auraFlags & kAuraFlagMuted) != 0u;
+    float clockPhase = quiet ? 0.0 : style.animTime * 0.3926990817; // one turn per 16 s
+    float motion = quiet ? 0.0 : 1.0;
+    int kind = int(floor(a.anchorPos.z + 0.5));
+    if (abs(a.anchorPos.z - 1.5) < 0.01) kind = 1;
+    if (kind < 1 || kind > 7) return zero;
 
-    float3 add = float3(0.0, 0.0, 0.0);
-    float time = muted ? 0.0 : style.animTime;
-    float support = saturate(floorSupportWeight);
-    if (support <= 0.001 || lumaGate <= 0.001)
-        return float3(0.0, 0.0, 0.0);
-
-    for (int a = 0; a < clampedCount; ++a)
+    // Stationary, actor-local domain warp. Time enters only via bounded traveling waves.
+    float p0 = 5.2 * u + 3.1 * x + phase;
+    float w0 = sin(p0);
+    float w1 = sin(2.0 * p0 - 8.3 * x + 0.74 * w0);
+    float w2 = sin(4.0 * p0 + 5.6 * x + 0.62 * w1);
+    float warp = 0.58 * w0 + 0.29 * w1 + 0.13 * w2;
+    float bend = 0.65 * warp + 0.22 * side * shoulders;
+    float lane = d / scale + bend;
+    float curl = x * 7.0 + u * 2.8 + bend * 1.7 + phase;
+    float grain = 0.5 + 0.5 * sin(curl * 1.6 + w1);
+    float flow = 0.5 + motion * (0.32 * sin(8.5 * u - 5.0 * clockPhase + curl) +
+                                 0.18 * sin(14.0 * u - 9.0 * clockPhase - bend + phase));
+    float glint = 0.5 + motion * 0.5 * sin(11.0 * u + 3.4 * x + warp - 7.0 * clockPhase + phase);
+    float rim = (1.0 - smoothstep(1.0, 2.15, d)) * body *
+                (0.45 + 0.55 * glint) * (0.45 + 0.55 * grain);
+    float veil = exp2(-0.50 * max(lane, 0.0)) * body;
+    float strand = 0.5 + 0.5 * sin(curl + 1.28 * lane);
+    float3 tint = saturate(a.anchorCol.rgb);
+    float energy = 0.0;
+    if (kind == 1 || kind == 3)
     {
-        float4 ap = combatants[a].anchorPos;
-        float3 foot = combatants[a].footXY_viewZ_teamSign.xyz;
-        if (foot.x < -500.0)
-            continue;
-        bool active = all(abs(foot.xy - focusPos.xy) < 0.5);
-        bool target = !muted && all(abs(foot.xy - focusPos.zw) < 0.5);
-        if (ap.w <= 0.001 && !active && !target)
-            continue;
-
-        float2 offset = p - foot.xy;
-        if (abs(offset.x) >= 34.0 || offset.y <= -50.0 || offset.y >= 20.0)
-            continue;
-
-        float depthGate = 1.0;
-        float radius = 14.0;
-        if (depthValid && floorZ > 0.0 && foot.z > 0.0)
-        {
-            float err = abs(floorZ - foot.z) / foot.z;
-            if (err >= 0.04)
-                continue;
-            depthGate = 1.0 - smoothstep(0.015, 0.04, err);
-            radius = clamp(72.0 * max(style.focalPixels, 1.0) / foot.z, 7.0, 22.0);
-        }
-
-        float ink = lumaGate * support * depthGate;
-        if (ink <= 0.001)
-            continue;
-
-        float phase = muted ? 0.0 : time + float(a) * 1.73;
-        float2 flow = muted ? float2(0.0, 0.0) : evalAuraFlow(offset, phase);
-        float2 uv = offset / (radius * float2(1.0, 0.42));
-        float pool = 1.0 - smoothstep(0.0, 1.5, length(uv));
-
-        if (active || target)
-        {
-            float gain = target ? style.arenaRimGain : style.focusGain;
-            add += float3(1.0, 0.86, 0.62) * gain * pool * (0.92 + 0.08 * flow.y) *
-                   saturate(style.effectLevel) * ink;
-        }
-
-        if (ap.w <= 0.001)
-            continue;
-
-        float4 anchoredPos = float4(foot.xy, ap.z, ap.w);
-        float4 ac = combatants[a].anchorCol;
-        if (!muted)
-            add += evalGroundAuraBeam(p, anchoredPos, ac, ink, phase, flow, style);
-
-        float halo = sacred ? (pool * (1.0 + 0.08 * flow.x) + sacredCrestHalo(uv, phase) * 0.35)
-                            : (muted ? 0.0 : pool * (0.84 + 0.16 * flow.y));
-        add += ac.rgb * (style.auraHaloGain * halo * ap.w * ink);
+        // Rising ki or transformation. Narrow, uneven tongues climb each shoulder.
+        energy = veil * (0.16 + 0.84 * flow) * (0.38 + 0.62 * strand) *
+                 (0.80 + 0.40 * shoulders);
+        if (kind == 3) energy += 0.23 * veil * glint * (1.0 - strand);
     }
-
-    // Cooperate with LightingBudget: combined auras share a single bounded spell accent ceiling.
-    float auraCap = min(max(style.combinedAuraCap, 0.0), max(budget.spellAccentCap, 0.0));
-    return capSpellAccent(add * saturate(style.sceneFade), auraCap);
-}
-
-// Actor-local aura rim + body breath glow (bounded by LightingBudget actor pigment rules).
-public float3 evalActorAuraRim(float2 pos, CombatantAnchor combatant, float inkGate, float maxBase,
-                               bool edge, AuraStyle style)
-{
-    if (combatant.anchorPos.x < -500.0 || combatant.anchorPos.w <= 0.001 || inkGate <= 0.001)
-        return float3(0.0, 0.0, 0.0);
-    bool muted = (style.auraFlags & kAuraFlagMuted) != 0u;
-    float2 offset = pos - combatant.anchorPos.xy;
-    if (length(float2(offset.x, (offset.y + 14.0) * 0.72)) >= 24.0)
-        return float3(0.0, 0.0, 0.0);
-    float3 col = combatant.anchorCol.rgb;
-    float str = clamp(combatant.anchorPos.w, 0.0, 1.45);
-    float breathe = muted ? 0.90 : (0.82 + 0.18 * sin(style.animTime * 1.35 + offset.y * 0.04));
-    float3 add = float3(0.0, 0.0, 0.0);
-    if (edge)
-        add += col * min(0.036 * breathe * str, 0.038) * inkGate;
-    if (!muted && maxBase > 0.40)
+    else if (kind == 2)
     {
-        float2 scaled = float2(offset.x * 0.06, (offset.y + 14.0) * 0.045);
-        float bodyFalloff = exp(-dot(scaled, scaled));
-        add += lerp(col, float3(1.0, 1.0, 1.0), 0.25) * (0.020 * breathe * bodyFalloff * str) * inkGate;
+        // Ward. Chromatic variation stays in the veil, never distorts scene samples.
+        float prism = 0.5 + motion * 0.5 * sin(curl + 5.0 * u - 4.0 * clockPhase);
+        tint = lerp(tint, float3(0.73, 0.93, 1.0), 0.22 * prism);
+        energy = veil * (0.30 + 0.38 * shoulders + 0.32 * glint) * (0.72 + 0.28 * grain);
     }
-    return add * saturate(style.sceneFade);
+    else if (kind == 4)
+    {
+        // Static kinked paths with smooth traveling current, no random retrigger.
+        float kink = abs(w1 + 0.42 * w2);
+        float arc = 1.0 - smoothstep(0.12, 0.48, abs(sin(1.14 * lane + 2.4 * kink + curl)));
+        energy = veil * (0.10 + 0.90 * arc * (0.46 + 0.54 * glint)) * (0.45 + 0.55 * grain);
+    }
+    else if (kind == 5)
+    {
+        float drift = 0.5 + motion * 0.5 * sin(5.5 * u - 3.0 * clockPhase + curl + w0);
+        energy = body * exp2(-0.38 * max(lane, 0.0)) * (0.14 + 0.72 * drift) *
+                 (0.24 + 0.76 * grain);
+    }
+    else if (kind == 6)
+    {
+        float thread = 1.0 - smoothstep(0.12, 0.56, abs(sin(curl + 0.84 * lane)));
+        float bead = 0.5 + motion * 0.5 * sin(16.0 * u + warp - 8.0 * clockPhase + phase);
+        energy = veil * (0.13 + thread * (0.27 + 0.60 * bead)) * (0.45 + 0.55 * shoulders);
+    }
+    else energy = veil * (0.15 + 0.22 * glint);
+
+    // Sparse rising flecks. No per-frame hash, particle emitter, or screen-space refraction.
+    float motes = motion * veil * smoothstep(0.84, 0.99, strand * grain) *
+                  (0.5 + 0.5 * sin(22.0 * u + bend - 10.0 * clockPhase + phase));
+    float strength = saturate(a.anchorPos.w) * saturate(meta.w) * saturate(style.sceneFade);
+    float amp = strength * saturate(pathVisibility) * saturate(receiverGate) * reach;
+    float lift = max(meta.y, 0.0) / h;
+    float transfer = dst.isGroundReceiver
+        ? (1.0 - smoothstep(0.0, 0.52, max(u, 0.0))) * exp2(-4.0 * lift)
+        : 0.48 * body;
+    float bounce = saturate(bounceVisibility) * transfer * exp2(-0.31 * d);
+    float stream = energy * lerp(0.76, 1.0, saturate(a.anchorCol.w)) + 0.15 * motes;
+    float3 value = tint * (0.037 * rim + 0.093 * stream + 0.012 * bounce) * amp;
+    float priorPeak = max(priorSpell.x, max(priorSpell.y, priorSpell.z));
+    float room = max(0.0, min(style.combinedAuraCap, budget.spellAccentCap - max(0.0, priorPeak)));
+    float peak = max(value.x, max(value.y, value.z));
+    return value * min(1.0, room / max(peak, 0.000001));
 }

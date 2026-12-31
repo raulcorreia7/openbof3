@@ -51,6 +51,11 @@ struct PipelineSet {
     PipelineHandle bloom_extract_pso{};
     PipelineHandle bloom_blur_pso{};
     PipelineHandle composite_pso{};
+    PipelineHandle composite_aura_pso{};
+    PipelineHandle aura_seed_bg_pso{};
+    PipelineHandle aura_seed_actor_pso{};
+    PipelineHandle aura_field_pso{};
+    PipelineHandle aura_resolve_pso{};
     bool hd_ready = false;
     TextureFormat resolved_hdr_format = TextureFormat::RGBA8Unorm;
 };
@@ -67,9 +72,10 @@ void DestroyHdHandles(Device& device, PipelineSet& set) noexcept {
     for (PipelineHandle& pso : set.hd_mask_pipelines) DestroyHandle(device, pso);
     for (PipelineHandle& pso : set.world_hd_pipelines) DestroyHandle(device, pso);
     for (PipelineHandle& pso : set.world_hd_precise_pipelines) DestroyHandle(device, pso);
-    for (PipelineHandle* pso :
-         {&set.rc_compute_pso, &set.ao_shadow_pso, &set.shadow_cast_pso, &set.shadow_atlas_pso,
-          &set.shadow_atlas_r32_pso, &set.bloom_extract_pso, &set.bloom_blur_pso, &set.composite_pso}) {
+    for (PipelineHandle* pso : {&set.rc_compute_pso, &set.ao_shadow_pso, &set.shadow_cast_pso, &set.shadow_atlas_pso,
+                                &set.shadow_atlas_r32_pso, &set.bloom_extract_pso, &set.bloom_blur_pso,
+                                &set.composite_pso, &set.composite_aura_pso, &set.aura_seed_bg_pso,
+                                &set.aura_seed_actor_pso, &set.aura_field_pso, &set.aura_resolve_pso}) {
         DestroyHandle(device, *pso);
     }
     set.hd_ready = false;
@@ -165,6 +171,28 @@ void PrewarmHdPipelines(Device& device, const CompiledSceneShaders& shaders, con
     }
 }
 
+void CreateOrganicAuraPipelines(Device& device, const CompiledSceneShaders& shaders, const ExtraSceneShaderBlobs& extra,
+                                TextureFormat swap_fmt, PipelineSet& out) {
+    if (extra.frag_hd2d_composite_aura.empty() || extra.frag_aura_seed_bg.empty() ||
+        extra.frag_aura_seed_actor.empty() || extra.frag_aura_field.empty() || extra.frag_aura_resolve.empty()) {
+        return;
+    }
+    constexpr u32 kCompositeAuraSamplerCount = 4u;
+    out.composite_aura_pso = CreateFullscreenPostPipeline(
+        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, extra.frag_hd2d_composite_aura, swap_fmt,
+                                           kCompositeAuraSamplerCount, 1u, "hd2d_composite_aura"});
+    out.aura_seed_bg_pso = CreateFullscreenPostPipeline(
+        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, extra.frag_aura_seed_bg, TextureFormat::RGBA16Float,
+                                           1u, 1u, "aura_seed_bg"});
+    out.aura_seed_actor_pso = CreateAuraSeedActorPipeline(device, shaders.vertex, extra.frag_aura_seed_actor);
+    out.aura_field_pso = CreateFullscreenPostPipeline(
+        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, extra.frag_aura_field, TextureFormat::RGBA16Float,
+                                           2u, 1u, "aura_field"});
+    out.aura_resolve_pso = CreateFullscreenPostPipeline(
+        device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, extra.frag_aura_resolve, TextureFormat::RGBA16Float,
+                                           4u, 1u, "aura_resolve"});
+}
+
 bool TryCreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, const ExtraSceneShaderBlobs& extra,
                           const DeviceCapabilities& caps, const HdPipelineFormats& fmts, PipelineSet& out) {
     const bool ok =
@@ -201,6 +229,7 @@ bool TryCreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, c
     out.composite_pso = CreateFullscreenPostPipeline(
         device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, shaders.frag_hd2d_composite, fmts.swap_fmt,
                                            kCompositeSamplerCount, 1u, "hd2d_composite"});
+    CreateOrganicAuraPipelines(device, shaders, extra, fmts.swap_fmt, out);
     if (!device.Valid(out.bloom_extract_pso) || !device.Valid(out.bloom_blur_pso) || !device.Valid(out.composite_pso)) {
         DestroyHdHandles(device, out);
         return false;
@@ -299,6 +328,11 @@ void AssignPipelineSet(StateT& state, PipelineSet& next, const CompiledSceneShad
     state.bloom_extract_pso = next.bloom_extract_pso;
     state.bloom_blur_pso = next.bloom_blur_pso;
     state.composite_pso = next.composite_pso;
+    state.composite_aura_pso = next.composite_aura_pso;
+    state.aura_seed_bg_pso = next.aura_seed_bg_pso;
+    state.aura_seed_actor_pso = next.aura_seed_actor_pso;
+    state.aura_field_pso = next.aura_field_pso;
+    state.aura_resolve_pso = next.aura_resolve_pso;
     state.hd_pipelines_ready = next.hd_ready;
     if (next.hd_ready) state.hdr_format = next.resolved_hdr_format;
 }
@@ -325,6 +359,11 @@ template <class StateT> [[nodiscard]] PipelineSet CollectPipelineSet(const State
         state.bloom_extract_pso,
         state.bloom_blur_pso,
         state.composite_pso,
+        state.composite_aura_pso,
+        state.aura_seed_bg_pso,
+        state.aura_seed_actor_pso,
+        state.aura_field_pso,
+        state.aura_resolve_pso,
         state.hd_pipelines_ready,
         state.hdr_format,
     };
@@ -339,7 +378,7 @@ template <class StateT> [[nodiscard]] PipelineSet CollectPipelineSet(const State
            effective_post.vignette.enabled || effective_post.diorama_details || effective_post.color_grade != 0u ||
            effective_post.hdr_mode != 0u || effective_post.water_effects != EffectIntensity::Off ||
            effective_post.depth_fog != EffectIntensity::Off || effective_post.occlusion_reveal != 0u ||
-           effective_post.pbr_shading != EffectIntensity::Off;
+           effective_post.pbr_shading != EffectIntensity::Off || effective_post.status_aura_fx != EffectIntensity::Off;
 }
 
 [[nodiscard]] bool ShouldRunHdPost(const sim::RenderFrameOutput& frame, const Hd2dPostConfig& effective_post,
@@ -492,6 +531,9 @@ void Renderer::SetPostConfig(const Hd2dPostConfig& config) noexcept {
     m_impl->InvalidateSceneColorCache();
     m_impl->hdr_failed_extent = {};
     m_impl->hdr_failed_need_bloom = false;
+    if (m_impl->post_config.status_aura_fx == EffectIntensity::Off) {
+        m_impl->aura_tracker.Reset();
+    }
     if (!HasAnyHdPostFeature(m_impl->post_config)) {
         m_impl->RetireHdrTargets();
     }
@@ -643,9 +685,11 @@ void Renderer::StepVisualFx(f32 dt_sec, Vec2 cam_delta_norm) noexcept {
     if (m_impl->continuity_active) {
         m_impl->continuity_snapshot = m_impl->continuity.Step(dt_sec);
     }
+    const bool aura_muted = m_impl->post_config.reduced_motion || m_impl->post_config.flash_reduction;
+    m_impl->aura_tracker.StepClock(dt_sec, aura_muted);
     const bool had_fx = m_impl->visual_fx.ActiveLocalLightCount() > 0u ||
                         m_impl->visual_fx.ActiveImpactPulseCount() > 0u ||
-                        m_impl->weather_particles.ActiveCount() > 0u ||
+                        m_impl->weather_particles.ActiveCount() > 0u || m_impl->aura_tracker.HasActive() ||
                         (m_impl->active_weather.enabled && m_impl->active_weather.intensity > 0.0f) ||
                         m_impl->active_weather.gust_strength > 0.0f || was_blending;
     m_impl->visual_fx.Step(dt_sec);

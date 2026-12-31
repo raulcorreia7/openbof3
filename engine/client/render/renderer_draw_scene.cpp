@@ -388,6 +388,9 @@ void Renderer::Impl::EmitSplitSpriteBatchRuns(const Batch& src_batch, usize spri
         sub.order = (run_start == 0u) ? src_batch.order : scene.next_batch_order++;
         sub.suborder = PackBatchReceiverSuborder(first_rm.meta, false, first_rm.preserve_receiver);
         if (first_rm.shadow.owner != 0u) CollectShadow(sub, first_rm.shadow);
+        if (first_rm.meta.actor_mode != 0u && first_rm.shadow.owner != 0u) {
+            CollectAuraSeedDraw(sub, first_rm.shadow.owner, first_rm.shadow.row);
+        }
         batch_draw_meta[sub.order] = first_rm.meta;
         out_batches.push_back(sub);
         run_start = run_end;
@@ -604,6 +607,61 @@ void Renderer::Impl::CollectShadow(const Batch& batch, const SpriteShadow& shado
                             Vec4{0.0f, shadow.grounded ? 1.0f : 0.0f, 0.0f, 0.0f}});
 }
 
+void Renderer::Impl::CollectAuraSeedDraw(const Batch& batch, u64 draw_id, f32 support_y_norm) {
+    if (!aura_tracker.HasActive() || !batch.image || batch.blend != sim::BlendMode::Alpha ||
+        batch.layer >= kUiOverlayMinLayer || batch.count == 0u || batch.retained_draw_idx != kInvalidRetainedDraw) {
+        return;
+    }
+    const u32 owner_key = aura::AuraOwnerKeyFromDrawId(draw_id);
+    const i32 row = aura_tracker.FindRow(owner_key);
+    if (row < 0) return;
+
+    const auto& src_verts =
+        batch.use_static_vb ? scene.static_vertices : (batch.indexed_quads ? scene.quad_vertices : scene.vertices);
+    if (batch.start + batch.count > src_verts.size()) return;
+
+    auto& slot = aura_tracker.Slot(static_cast<usize>(row));
+    const f32 lw = static_cast<f32>(std::max(1u, aura_logical_extent.x));
+    const f32 lh = static_cast<f32>(std::max(1u, aura_logical_extent.y));
+    f32 min_z = 1.0f;
+    bool has_z = false;
+    for (usize vi = 0u; vi < batch.count; ++vi) {
+        const Vertex& v = src_verts[batch.start + vi];
+        const f32 lx = v.position.x * lw;
+        const f32 ly = v.position.y * lh;
+        slot.bounds_px.x = std::min(slot.bounds_px.x, lx);
+        slot.bounds_px.y = std::min(slot.bounds_px.y, ly);
+        slot.bounds_px.z = std::max(slot.bounds_px.z, lx);
+        slot.bounds_px.w = std::max(slot.bounds_px.w, ly);
+        if (v.position.z > 0.0005f && v.position.z <= 1.0f) {
+            min_z = std::min(min_z, v.position.z);
+            has_z = true;
+        }
+    }
+    if (has_z) {
+        slot.hw_depth = (slot.hw_depth <= 0.0005f) ? min_z : std::min(slot.hw_depth, min_z);
+    }
+    slot.visible_this_frame = true;
+    aura_seed_draws.push_back(AuraSeedDraw{batch, owner_key, static_cast<u32>(row), support_y_norm});
+}
+
+void Renderer::Impl::FinalizeAuraSeedDraws() {
+    aura_tracker.PruneInvisibleOwners();
+    if (!aura_tracker.HasActive()) {
+        aura_seed_draws.clear();
+        return;
+    }
+    usize write = 0u;
+    for (usize i = 0u; i < aura_seed_draws.size(); ++i) {
+        const i32 row = aura_tracker.FindRow(aura_seed_draws[i].owner_key);
+        if (row < 0) continue;
+        aura_seed_draws[i].row = static_cast<u32>(row);
+        if (write != i) aura_seed_draws[write] = aura_seed_draws[i];
+        ++write;
+    }
+    aura_seed_draws.resize(write);
+}
+
 void Renderer::Impl::SolveShadows(UVec2 size, f32 shadow_dt) {
     // A screen-support mesh already supplies camera-relative light directions. Only world-space
     // billboards need the camera basis applied here.
@@ -642,27 +700,39 @@ void Renderer::Impl::SolveShadows(UVec2 size, f32 shadow_dt) {
         std::ranges::any_of(batch_draw_meta, [](const auto& item) { return item.second.actor_mode == 1u; });
 }
 
-void Renderer::Impl::DispatchFrameEffects(const sim::RenderFrameOutput& frame) {
-    for (const auto& cue : frame.vfx_cues) {
-        VisualMotifDesc desc{};
-        const VisualViewportCoord anchor = visual_fx.MapScreen(cue.x, cue.y);
-        if (cue.kind == 1u) {
-            const auto combat_id = static_cast<CombatMotifId>(cue.motif_id % static_cast<u32>(kCombatMotifCount));
-            const VisualViewportCoord origin = visual_fx.MapScreen(cue.target_x, cue.target_y);
-            desc = MakeCombatMotif(combat_id, CombatMotifParams{
-                                                  .anchor = anchor,
-                                                  .origin = origin,
-                                                  .level = 2,
-                                                  .intensity = cue.intensity > 0.0f ? cue.intensity : 1.0f,
-                                                  .has_trajectory = (cue.target_x != 0.0f || cue.target_y != 0.0f),
-                                              });
-        } else {
-            constexpr u32 kMaxAliveCue = static_cast<u32>(AliveWorldCue::FieldDoorOpen);
-            const auto alive_cue = static_cast<AliveWorldCue>(std::min(cue.motif_id, kMaxAliveCue));
-            desc = MakeAliveWorldCue(alive_cue, Vec2{cue.x, cue.y}, cue.z);
-            desc.anchor = anchor;
+void DispatchSingleFrameVfxCue(const sim::VfxCue& cue, VisualFxSystem& visual_fx,
+                               WeatherParticlePool& weather_particles, std::vector<aura::DecodedAuraCue>& aura_cues) {
+    if (cue.kind == aura::kVfxCueKindStatusAura) {
+        if (const auto decoded = aura::DecodeAuraCue(cue); decoded.valid) {
+            aura_cues.push_back(decoded);
         }
-        (void)visual_fx.Dispatch(desc, weather_particles);
+        return;
+    }
+    VisualMotifDesc desc{};
+    const VisualViewportCoord anchor = visual_fx.MapScreen(cue.x, cue.y);
+    if (cue.kind == 1u) {
+        const auto combat_id = static_cast<CombatMotifId>(cue.motif_id % static_cast<u32>(kCombatMotifCount));
+        const VisualViewportCoord origin = visual_fx.MapScreen(cue.target_x, cue.target_y);
+        desc = MakeCombatMotif(combat_id, CombatMotifParams{
+                                              .anchor = anchor,
+                                              .origin = origin,
+                                              .level = 2,
+                                              .intensity = cue.intensity > 0.0f ? cue.intensity : 1.0f,
+                                              .has_trajectory = (cue.target_x != 0.0f || cue.target_y != 0.0f),
+                                          });
+    } else {
+        constexpr u32 kMaxAliveCue = static_cast<u32>(AliveWorldCue::FieldDoorOpen);
+        const auto alive_cue = static_cast<AliveWorldCue>(std::min(cue.motif_id, kMaxAliveCue));
+        desc = MakeAliveWorldCue(alive_cue, Vec2{cue.x, cue.y}, cue.z);
+        desc.anchor = anchor;
+    }
+    (void)visual_fx.Dispatch(desc, weather_particles);
+}
+
+void Renderer::Impl::DispatchFrameEffects(const sim::RenderFrameOutput& frame) {
+    aura_frame_cues.clear();
+    for (const auto& cue : frame.vfx_cues) {
+        DispatchSingleFrameVfxCue(cue, visual_fx, weather_particles, aura_frame_cues);
     }
     if (!frame.local_lights.empty()) {
         visual_fx.ClearLocalLights();
@@ -739,6 +809,7 @@ void Renderer::Impl::UploadMaterialAndLightUniforms(const sim::RenderFrameOutput
         last_fx_cut_epoch = frame.camera.cut_epoch;
         visual_fx.ClearOnSceneCut();
         weather_particles.EvictWorldAnchored();
+        aura_tracker.Reset();
     }
     VisualFxPolicy fx_policy = visual_fx.Policy();
     fx_policy.flash_reduction = post_config.flash_reduction;
@@ -766,6 +837,7 @@ void Renderer::Impl::UploadMaterialAndLightUniforms(const sim::RenderFrameOutput
             last_warp_epoch = frame.environment.warp_epoch;
             last_presentation_phase = frame.environment.presentation_phase;
             continuity.NotifySceneWarp(next_phase, env_target);
+            aura_tracker.Reset();
         } else {
             last_presentation_phase = frame.environment.presentation_phase;
             const bool preserve = next_phase == PresentationPhase::Menu || next_phase == PresentationPhase::Camp ||
@@ -802,6 +874,13 @@ void Renderer::Impl::UploadMaterialAndLightUniforms(const sim::RenderFrameOutput
     const bool is_fishing =
         static_cast<PresentationPhase>(std::min<u8>(
             active_env.presentation_phase, static_cast<u8>(PresentationPhase::Substate))) == PresentationPhase::Fishing;
+    aura_logical_extent = aura::ComputeAuraLogicalExtent(size);
+    const bool aura_pipelines_ready = device.Valid(composite_aura_pso) && device.Valid(aura_seed_bg_pso) &&
+                                      device.Valid(aura_seed_actor_pso) && device.Valid(aura_field_pso) &&
+                                      device.Valid(aura_resolve_pso);
+    const bool aura_enabled =
+        hd_post_active && !is_fishing && post_config.status_aura_fx != EffectIntensity::Off && aura_pipelines_ready;
+    aura_tracker.UpdateFrame(aura_frame_cues, aura_enabled, anim_time_sec <= 0.0f);
     const bool has_shadow_atlas_pso = device.Valid(shadow_atlas_pso) || device.Valid(shadow_atlas_r32_pso);
     const bool enable_csm = hd_post_active && has_world_cam && !is_fishing && ReceivesSunCascade(world_lighting) &&
                             has_shadow_atlas_pso && world_lighting.shadows_enabled &&
@@ -849,6 +928,7 @@ void Renderer::Impl::UploadShadowAtlasPass(const sim::RenderFrameOutput& frame, 
     const std::vector<ResolvedSpriteMeta> sorted_sprite_meta =
         has_emitted_sprites ? BuildSortedSpriteMetaList(frame, meta_idx) : std::vector<ResolvedSpriteMeta>{};
 
+    aura_seed_draws.clear();
     std::vector<Batch> split_world_batches{};
     split_world_batches.reserve(fx_batch_start - world_batch_start + 8u);
     usize dynamic_mesh_idx = 0u;
@@ -869,6 +949,11 @@ void Renderer::Impl::UploadShadowAtlasPass(const sim::RenderFrameOutput& frame, 
         if (matched != nullptr && (explicit_dynamic || matched->render_class != kDrawMetaRenderClassActor)) {
             BatchDrawMeta dm = BuildBatchDrawMeta(*matched, active_is_battle, -1.0f);
             CollectMeshShadow(target_batch, *matched, dm);
+            if (matched->render_class == kDrawMetaRenderClassActor) {
+                const f32 sy =
+                    (matched->flags & contract::kDrawMetaFlagScreenSupport) != 0u ? matched->support_y : 0.0f;
+                CollectAuraSeedDraw(target_batch, matched->draw_id, sy);
+            }
             batch_draw_meta[target_batch.order] = dm;
             const bool preserve_receiver = matched->render_class == kDrawMetaRenderClassEffect &&
                                            target_batch.blend == sim::BlendMode::Alpha && !target_batch.depth_write;
@@ -921,6 +1006,7 @@ void Renderer::Impl::UploadShadowAtlasPass(const sim::RenderFrameOutput& frame, 
     CollectShadowAtlasMeshCasters(frame, meta_idx, retained_batch_start, world_batch_start);
     LogShadowCascadeState();
     SolveShadows(size, shadow_dt);
+    FinalizeAuraSeedDraws();
 }
 
 // Debug-level trace of the per-area sun cascade state (casters, cascades, flags), logged on change only.
@@ -1383,6 +1469,63 @@ FGResourceHandle Renderer::Impl::ScheduleShadowAtlas(bool* ok_ptr) {
     return fg_atlas;
 }
 
+FGResourceHandle Renderer::Impl::ScheduleOrganicAuraPasses(UVec2 extent, FGResourceHandle fg_receiver,
+                                                           FGResourceHandle fg_lit_source, TextureHandle lit_source_tex,
+                                                           bool* ok_ptr) {
+    const UVec2 aura_ext = aura::ComputeAuraLogicalExtent(extent);
+    const TextureDesc aura_desc{aura_ext.x, aura_ext.y, 1u, TextureFormat::RGBA16Float, "aura_plane", true, true};
+    const FGResourceHandle fg_aura_seed = post_frame_graph.CreateTexture(aura_desc);
+    const FGResourceHandle fg_aura_h = post_frame_graph.CreateTexture(aura_desc);
+    const FGResourceHandle fg_aura_v = post_frame_graph.CreateTexture(aura_desc);
+    const FGResourceHandle fg_aura_resolved = post_frame_graph.CreateTexture(aura_desc);
+    Renderer::Impl* const self = this;
+
+    post_frame_graph.AddPass("aura_seed", {{fg_receiver, FGAccess::Read}, {fg_aura_seed, FGAccess::Write}}, false,
+                             post_frame_graph.AllocCallback([self, ok_ptr, extent, aura_ext,
+                                                             fg_aura_seed](Device&, CommandListHandle c) noexcept {
+                                 if (!*ok_ptr) return;
+                                 const TextureHandle seed_tex = self->post_frame_graph.PhysicalTexture(fg_aura_seed);
+                                 *ok_ptr = *ok_ptr && self->RenderAuraSeedPass(c, seed_tex, extent, aura_ext);
+                             }));
+    post_frame_graph.AddPass("aura_field_h", {{fg_aura_seed, FGAccess::Read}, {fg_aura_h, FGAccess::Write}}, false,
+                             post_frame_graph.AllocCallback([self, ok_ptr, aura_ext, fg_aura_seed,
+                                                             fg_aura_h](Device&, CommandListHandle c) noexcept {
+                                 if (!*ok_ptr) return;
+                                 const TextureHandle seed_tex = self->post_frame_graph.PhysicalTexture(fg_aura_seed);
+                                 const TextureHandle h_tex = self->post_frame_graph.PhysicalTexture(fg_aura_h);
+                                 *ok_ptr = *ok_ptr &&
+                                           self->RenderAuraFieldPass(c, h_tex, seed_tex, seed_tex, aura_ext, false);
+                             }));
+    post_frame_graph.AddPass(
+        "aura_field_v", {{fg_aura_seed, FGAccess::Read}, {fg_aura_h, FGAccess::Read}, {fg_aura_v, FGAccess::Write}},
+        false,
+        post_frame_graph.AllocCallback(
+            [self, ok_ptr, aura_ext, fg_aura_seed, fg_aura_h, fg_aura_v](Device&, CommandListHandle c) noexcept {
+                if (!*ok_ptr) return;
+                const TextureHandle seed_tex = self->post_frame_graph.PhysicalTexture(fg_aura_seed);
+                const TextureHandle h_tex = self->post_frame_graph.PhysicalTexture(fg_aura_h);
+                const TextureHandle v_tex = self->post_frame_graph.PhysicalTexture(fg_aura_v);
+                *ok_ptr = *ok_ptr && self->RenderAuraFieldPass(c, v_tex, seed_tex, h_tex, aura_ext, true);
+            }));
+    post_frame_graph.AddPass(
+        "aura_resolve",
+        {{fg_aura_v, FGAccess::Read},
+         {fg_aura_seed, FGAccess::Read},
+         {fg_receiver, FGAccess::Read},
+         {fg_lit_source, FGAccess::Read},
+         {fg_aura_resolved, FGAccess::Write}},
+        false,
+        post_frame_graph.AllocCallback([self, ok_ptr, aura_ext, lit_source_tex, fg_aura_v, fg_aura_seed,
+                                        fg_aura_resolved](Device&, CommandListHandle c) noexcept {
+            if (!*ok_ptr) return;
+            const TextureHandle v_tex = self->post_frame_graph.PhysicalTexture(fg_aura_v);
+            const TextureHandle seed_tex = self->post_frame_graph.PhysicalTexture(fg_aura_seed);
+            const TextureHandle out_tex = self->post_frame_graph.PhysicalTexture(fg_aura_resolved);
+            *ok_ptr = *ok_ptr && self->RenderAuraResolvePass(c, out_tex, v_tex, seed_tex, lit_source_tex, aura_ext);
+        }));
+    return fg_aura_resolved;
+}
+
 bool Renderer::Impl::RenderWorldHdToTarget(CommandListHandle cmd, TextureHandle target, UVec2 extent, Vec4 clear,
                                            bool use_bloom) {
     const Hd2dPassPlan post_plan = PlanHd2dPasses(post_config, extent.x, extent.y, caps);
@@ -1527,30 +1670,31 @@ bool Renderer::Impl::RenderWorldHdToTarget(CommandListHandle cmd, TextureHandle 
             }));
     }
 
+    const bool run_organic_aura =
+        !is_fishing_phase && post_config.status_aura_fx != EffectIntensity::Off && aura_tracker.HasActive() &&
+        !aura_seed_draws.empty() && device.Valid(composite_aura_pso) && device.Valid(aura_seed_bg_pso) &&
+        device.Valid(aura_seed_actor_pso) && device.Valid(aura_field_pso) && device.Valid(aura_resolve_pso);
+    const FGResourceHandle fg_aura_resolved =
+        run_organic_aura ? ScheduleOrganicAuraPasses(extent, fg_receiver, fg_lit_source, lit_source_tex, ok_ptr)
+                         : FGResourceHandle{};
+
     const Hd2dPassPlan* const plan_ptr = &post_plan;
-    if (run_bloom) {
-        post_frame_graph.AddPass("hd2d_composite",
-                                 {{fg_lit_source, FGAccess::Read},
-                                  {fg_bloom_out, FGAccess::Read},
-                                  {fg_receiver, FGAccess::Read},
-                                  {fg_target, FGAccess::Write}},
-                                 true,
-                                 post_frame_graph.AllocCallback([self, ok_ptr, target, lit_source_tex,
-                                                                 plan_ptr](Device&, CommandListHandle c) noexcept {
-                                     if (!*ok_ptr) return;
-                                     *ok_ptr = *ok_ptr &&
-                                               self->RenderCompositePass(c, target, lit_source_tex, true, *plan_ptr);
-                                 }));
-    } else {
-        post_frame_graph.AddPass(
-            "hd2d_composite",
-            {{fg_lit_source, FGAccess::Read}, {fg_receiver, FGAccess::Read}, {fg_target, FGAccess::Write}}, true,
-            post_frame_graph.AllocCallback(
-                [self, ok_ptr, target, lit_source_tex, plan_ptr](Device&, CommandListHandle c) noexcept {
-                    if (!*ok_ptr) return;
-                    *ok_ptr = *ok_ptr && self->RenderCompositePass(c, target, lit_source_tex, false, *plan_ptr);
-                }));
-    }
+    core::SmallVector<FGResourceAccess, 5u> comp_accesses;
+    comp_accesses.push_back({fg_lit_source, FGAccess::Read});
+    if (run_bloom) comp_accesses.push_back({fg_bloom_out, FGAccess::Read});
+    comp_accesses.push_back({fg_receiver, FGAccess::Read});
+    if (run_organic_aura) comp_accesses.push_back({fg_aura_resolved, FGAccess::Read});
+    comp_accesses.push_back({fg_target, FGAccess::Write});
+    post_frame_graph.AddPass(FGPassDesc{
+        run_organic_aura ? "hd2d_composite_aura" : "hd2d_composite",
+        Span<const FGResourceAccess>{comp_accesses.data(), comp_accesses.size()}, true,
+        post_frame_graph.AllocCallback([self, ok_ptr, target, lit_source_tex, run_bloom, run_organic_aura,
+                                        fg_aura_resolved, plan_ptr](Device&, CommandListHandle c) noexcept {
+            if (!*ok_ptr) return;
+            const TextureHandle aura_tex =
+                run_organic_aura ? self->post_frame_graph.PhysicalTexture(fg_aura_resolved) : TextureHandle{};
+            *ok_ptr = *ok_ptr && self->RenderCompositePass(c, target, lit_source_tex, run_bloom, *plan_ptr, aura_tex);
+        })});
 
     const FGCompileResult compiled = post_frame_graph.Compile();
     last_post_pass_count = compiled.alive_passes;

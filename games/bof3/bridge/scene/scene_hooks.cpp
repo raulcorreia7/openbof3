@@ -137,6 +137,141 @@ u32 s_battle_party_end = 0u;
 u32 s_battle_enemy_begin = 0u;
 u32 s_battle_enemy_end = 0u;
 
+std::array<BattleAuraAnchor, kSceneMaxBattleCombatants> s_battle_aura_anchors{};
+usize s_battle_aura_count = 0u;
+u16 s_aura_last_encounter = 0xFFFFu;
+u16 s_aura_encounter_gen = 0u;
+std::array<u16, BATTLE_ENEMY_SLOT_COUNT> s_enemy_spawn_gen{};
+std::array<u16, BATTLE_ENEMY_SLOT_COUNT> s_enemy_last_type{};
+std::array<u8, BATTLE_ENEMY_SLOT_COUNT> s_enemy_was_active{};
+
+constexpr u32 kOwnerAddrMask28 = 0x0FFF'FFFFu;
+
+[[nodiscard]] u32 ResolveTransformRgb24(u8 form_hint) noexcept {
+    constexpr std::array<u32, 26u> kPalette = {{
+        0xDCEEFFu, 0xFFD488u, 0xE0F2FFu, 0xE8C884u, 0xFFF4C8u, 0xFFD474u, 0xFFE07Au, 0xFFAE70u, 0xFF8450u,
+        0xFFDCA0u, 0x9EF2E0u, 0xA68CE8u, 0xBEE8FFu, 0xEAD294u, 0xB8F6B4u, 0xB8F0FFu, 0xC4E8FFu, 0xFFD088u,
+        0xFFE098u, 0xB8ECFFu, 0xE2C4FFu, 0xC8FFE0u, 0xD8FFBAu, 0xD8F4FFu, 0xE0EEFFu, 0xFF9A40u,
+    }};
+    return form_hint < kPalette.size() ? kPalette[form_hint] : kPalette[0];
+}
+
+constexpr std::array<u32, 4u> kStatBuffAuraRgb24{{0xFFB068u, 0xEAD288u, 0x9EF6C8u, 0x96DCFFu}};
+
+[[nodiscard]] u32 ResolveControlStatusRgb24(u16 status_flags) noexcept {
+    constexpr std::array<std::pair<u16, u32>, 6u> kControlTable{{
+        {static_cast<u16>(STATUS_SLEEPING), 0x8FA8E8u},
+        {static_cast<u16>(STATUS_PETRIFIED), 0xA8A498u},
+        {static_cast<u16>(STATUS_CONFUSED), 0xE078C0u},
+        {static_cast<u16>(STATUS_EGG), 0xE8D8A8u},
+        {static_cast<u16>(STATUS_SILENCED), 0x8070B8u},
+        {static_cast<u16>(STATUS_BLIND), 0x788296u},
+    }};
+    for (const auto& [bit, rgb] : kControlTable) {
+        if ((status_flags & bit) != 0u) return rgb;
+    }
+    return 0u;
+}
+
+[[nodiscard]] u8 ResolveDebuffAura(u16 status_flags, u16 aura_flags, u32& out_rgb24, f32& out_intensity,
+                                   f32& out_secondary) noexcept {
+    if ((status_flags & STATUS_POISONED) != 0u) {
+        out_rgb24 = 0x68D858u;
+        out_intensity = 0.84f;
+        out_secondary = 0.75f;
+        return 5u;
+    }
+    if ((aura_flags & SceneAuraVulnCurse) != 0u) {
+        out_rgb24 = 0xB46CFFu;
+        out_intensity = 0.82f;
+        out_secondary = 0.70f;
+        return 5u;
+    }
+    if ((aura_flags & SceneAuraVulnFire) != 0u) {
+        out_rgb24 = 0xFF783Cu;
+        out_intensity = 0.80f;
+        out_secondary = 0.65f;
+        return 5u;
+    }
+    if ((aura_flags & SceneAuraStatDebuff) != 0u) {
+        out_rgb24 = 0xA070D8u;
+        out_intensity = 0.74f;
+        out_secondary = 0.55f;
+        return 5u;
+    }
+    if (const u32 ctrl_rgb = ResolveControlStatusRgb24(status_flags); ctrl_rgb != 0u) {
+        out_rgb24 = ctrl_rgb;
+        out_intensity = 0.72f;
+        out_secondary = 0.45f;
+        return 7u;
+    }
+    return 0u;
+}
+
+// Maps BOF3 status/battler flags to semantic organic aura kinds 1..7 (0 = no status aura).
+[[nodiscard]] u8 ResolveBof3StatusAura(u16 status_flags, u16 aura_flags, u8 hint, u32& out_rgb24, f32& out_intensity,
+                                       f32& out_secondary) noexcept {
+    if ((aura_flags & (SceneAuraDragonForm | SceneAuraWeretiger)) != 0u) {
+        out_rgb24 = ResolveTransformRgb24(hint);
+        out_intensity = 1.0f;
+        out_secondary = 1.0f;
+        return 3u;
+    }
+    if ((aura_flags & SceneAuraWardBarrier) != 0u) {
+        out_rgb24 = 0x8CE4FFu;
+        out_intensity = 0.92f;
+        out_secondary = 1.0f;
+        return 2u;
+    }
+    if ((aura_flags & SceneAuraStanceFocus) != 0u) {
+        out_rgb24 = (hint >= 10u) ? 0x7CEBFFu : 0xFFE694u;
+        out_intensity = 0.90f;
+        out_secondary = 0.92f;
+        return 1u;
+    }
+    if ((aura_flags & SceneAuraStatBuff) != 0u) {
+        out_rgb24 = kStatBuffAuraRgb24[hint < kStatBuffAuraRgb24.size() ? hint : 0u];
+        out_intensity = 0.85f;
+        out_secondary = 0.72f;
+        return 1u;
+    }
+    if ((status_flags & STATUS_REGEN_HALF) != 0u) {
+        out_rgb24 = 0xB8FFE0u;
+        out_intensity = 0.82f;
+        out_secondary = 0.85f;
+        return 6u;
+    }
+    if ((status_flags & STATUS_PARALYZED) != 0u) {
+        out_rgb24 = 0xFFD04Au;
+        out_intensity = 0.88f;
+        out_secondary = 0.90f;
+        return 4u;
+    }
+    return ResolveDebuffAura(status_flags, aura_flags, out_rgb24, out_intensity, out_secondary);
+}
+
+void PushBattleAuraAnchor(u32 owner_key, u32 stable_id, i16 sx, i16 sy, f32 vz, u16 status_flags, u16 aura_flags,
+                          u8 hint, bool is_enemy) noexcept {
+    if (owner_key == 0u || s_battle_aura_count >= s_battle_aura_anchors.size()) return;
+    u32 rgb24 = 0u;
+    f32 intensity = 0.0f;
+    f32 secondary = 0.0f;
+    const u8 kind = ResolveBof3StatusAura(status_flags, aura_flags, hint, rgb24, intensity, secondary);
+    if (kind == 0u) return;
+    s_battle_aura_anchors[s_battle_aura_count++] = BattleAuraAnchor{
+        .owner_key = owner_key,
+        .stable_identity = stable_id,
+        .screen_x = sx,
+        .screen_y = sy,
+        .view_z = vz,
+        .rgb24 = rgb24,
+        .intensity = intensity,
+        .secondary_strength = secondary,
+        .kind = kind,
+        .is_enemy = is_enemy ? u8{1u} : u8{0u},
+    };
+}
+
 f64 WrapYaw(f64 yaw) noexcept {
     constexpr f64 kStep = kFullTurn * 256.0;
     while (yaw > kYawWrapLimit) yaw -= kStep;
@@ -357,6 +492,7 @@ f32 ResolveNearestCombatantViewZ(const FieldEnvironment& env, i16 sx, i16 sy) no
 
 void PopulateFieldLeaderAura(FieldEnvironment* env) noexcept {
     constexpr u8 kPoisonHint = 3u;
+    s_battle_aura_count = 0u;
     if (!IsAnyPartyMemberPoisoned()) return;
     env->combatants[0] = {
         .screen_x = env->foot_x,
@@ -368,11 +504,15 @@ void PopulateFieldLeaderAura(FieldEnvironment* env) noexcept {
         .view_z = env->foot_view_z,
     };
     env->combatant_count = 1u;
+    const u32 owner_key = PSX_GUEST_ADDR(&g_Game.members[0]) & kOwnerAddrMask28;
+    PushBattleAuraAnchor(owner_key, 0x01000001u, env->foot_x, env->foot_y, env->foot_view_z,
+                         static_cast<u16>(STATUS_POISONED), static_cast<u16>(SceneAuraActive), kPoisonHint, false);
 }
 
 const void* PopulateFieldEnvironment(FieldEnvironment* env, bool world_menu_fade) noexcept {
     const PartyMember* leader = &g_Game.members[0];
     const bool paused = IsFieldEnvironmentPaused();
+    s_battle_aura_count = 0u;
     env->region = FieldRegion();
     env->frame = g_FrameCount;
     env->active_bmagic_id = 0u;
@@ -399,9 +539,8 @@ const void* PopulateFieldEnvironment(FieldEnvironment* env, bool world_menu_fade
     return &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
 }
 
-void PopulateBattleCombatants(FieldEnvironment* env) noexcept {
+void PopulateBattlePartyCombatants(FieldEnvironment* env, u8& out_count) noexcept {
     constexpr usize kPartyStatSlots = 8u;
-    u8 out_count = 0u;
     for (u8 i = 0u; i < BATTLE_PARTY_CHARACTERS_COUNT; ++i) {
         const PartyMember& pm = g_Game.members[i];
         if (!IsActivePartyCombatant(pm)) continue;
@@ -413,34 +552,69 @@ void PopulateBattleCombatants(FieldEnvironment* env) noexcept {
         const u16 aura = ComputeBattlerAuraFlags(i, pm.u.turn.action_flags.value, pm.u.turn.damage_flags.value,
                                                  pm.focus_counter, pm.meditation_counter, mults.data(), hint);
         const f32 vz = ComputeWorldPosViewZ(pm.pos.x.fixed, pm.pos.y.fixed, pm.pos.z.fixed);
+        const f32 eff_vz = vz > 0.0f ? vz : FallbackDepthViewZ(static_cast<i16>(pm.depth));
+        const u8 masked_hint = static_cast<u8>(hint & SceneCombatantHintMask);
         env->combatants[out_count++] = {
             .screen_x = pm.screen_x.signed_value,
             .screen_y = pm.screen_y.signed_value,
             .status_flags = pm.chr.status,
             .aura_flags = aura,
-            .form_or_stat_hint = static_cast<u8>(hint & SceneCombatantHintMask),
+            .form_or_stat_hint = masked_hint,
             .surface = {},
-            .view_z = vz > 0.0f ? vz : FallbackDepthViewZ(static_cast<i16>(pm.depth)),
+            .view_z = eff_vz,
         };
+        const u32 owner_key = PSX_GUEST_ADDR(&pm) & kOwnerAddrMask28;
+        const u32 stable_id = (1u << 24u) | (static_cast<u32>(i) << 16u) | static_cast<u32>(s_aura_encounter_gen);
+        PushBattleAuraAnchor(owner_key, stable_id, pm.screen_x.signed_value, pm.screen_y.signed_value, eff_vz,
+                             pm.chr.status, aura, masked_hint, false);
     }
+}
+
+void PopulateBattleEnemyCombatants(FieldEnvironment* env, u8& out_count) noexcept {
     for (u8 i = 0u; i < BATTLE_ENEMY_SLOT_COUNT && out_count < kSceneMaxBattleCombatants; ++i) {
         const EnemyBattler& eb = g_BattleEnemyBattlers[i];
-        if (!IsActiveEnemyCombatant(eb)) continue;
+        if (!IsActiveEnemyCombatant(eb)) {
+            s_enemy_was_active[i] = 0u;
+            continue;
+        }
+        if (s_enemy_was_active[i] == 0u || s_enemy_last_type[i] != eb.type) {
+            s_enemy_was_active[i] = 1u;
+            s_enemy_last_type[i] = eb.type;
+            ++s_enemy_spawn_gen[i];
+        }
         u8 hint = 0u;
         const u16 aura = ComputeBattlerAuraFlags(static_cast<u8>(i + BATTLE_PARTY_CHARACTERS_COUNT),
                                                  eb.turn.action_flags.value, eb.turn.damage_flags.value,
                                                  eb.focus_counter, eb.meditation_counter, eb.stat_multipliers, hint);
         const f32 vz = ComputeWorldPosViewZ(eb.pos.x.fixed, eb.pos.y.fixed, eb.pos.z.fixed);
+        const f32 eff_vz = vz > 0.0f ? vz : FallbackDepthViewZ(static_cast<i16>(eb.depth));
+        const u8 masked_hint = static_cast<u8>(hint & SceneCombatantHintMask);
         env->combatants[out_count++] = {
             .screen_x = eb.screen_x,
             .screen_y = eb.screen_y,
             .status_flags = eb.status,
             .aura_flags = aura,
-            .form_or_stat_hint = static_cast<u8>((hint & SceneCombatantHintMask) | SceneCombatantEnemyFlag),
+            .form_or_stat_hint = static_cast<u8>(masked_hint | SceneCombatantEnemyFlag),
             .surface = {},
-            .view_z = vz > 0.0f ? vz : FallbackDepthViewZ(static_cast<i16>(eb.depth)),
+            .view_z = eff_vz,
         };
+        const u32 owner_key = PSX_GUEST_ADDR(&eb) & kOwnerAddrMask28;
+        const u32 stable_id = (2u << 24u) | (static_cast<u32>(i) << 16u) | static_cast<u32>(s_enemy_spawn_gen[i]);
+        PushBattleAuraAnchor(owner_key, stable_id, eb.screen_x, eb.screen_y, eff_vz, eb.status, aura, masked_hint,
+                             true);
     }
+}
+
+void PopulateBattleCombatants(FieldEnvironment* env) noexcept {
+    s_battle_aura_count = 0u;
+    if (s_aura_last_encounter != g_Battle.encounter) {
+        s_aura_last_encounter = g_Battle.encounter;
+        ++s_aura_encounter_gen;
+        s_enemy_was_active.fill(0u);
+    }
+    u8 out_count = 0u;
+    PopulateBattlePartyCombatants(env, out_count);
+    PopulateBattleEnemyCombatants(env, out_count);
     env->combatant_count = out_count;
 }
 
@@ -575,6 +749,7 @@ const void* PopulateBattleEnvironment(FieldEnvironment* env) noexcept {
 }
 
 const void* PopulateFishingEnvironment(FieldEnvironment* env) noexcept {
+    s_battle_aura_count = 0u;
     env->region = SceneWater;
     env->frame = g_FrameCount;
     env->active_bmagic_id = 0u;
@@ -620,6 +795,7 @@ const void* QueryOrderingTableWorldEnd(const void* root, FieldEnvironment* env) 
     const auto entry = g_SysThreads[0].entry;
     if (entry == SYS_StartFrontend || entry == Game_UpdateCampMenu) {
         if (s_field_view.valid != 0u) s_field_view = {};
+        s_battle_aura_count = 0u;
         env->flags = SceneEnvFlagStandard4x3Scene;
         return nullptr;
     }
@@ -959,6 +1135,10 @@ i32 FieldSceneWrapPartyPanel(i16* x, i16* y, i16* last_x, i16* last_y) noexcept 
     return 1;
 }
 
+::core::Span<const BattleAuraAnchor> CurrentBattleAuraAnchors() noexcept {
+    return {s_battle_aura_anchors.data(), s_battle_aura_count};
+}
+
 bool HasRecentFieldOwners() noexcept {
     return s_field_owner_count != 0u &&
            (s_field_owners_frame == g_FrameCount || (s_field_owners_frame + 1u) == g_FrameCount);
@@ -991,6 +1171,10 @@ void ResetFieldSceneCaches() noexcept {
     s_battle_role_frame = 0xFFFFFFFFu;
     s_battle_role_buffer = -1;
     s_battle_role_blocked = false;
+    s_battle_aura_count = 0u;
+    s_aura_last_encounter = 0xFFFFu;
+    s_enemy_was_active.fill(0u);
+    s_enemy_last_type.fill(0u);
     Port_ClearFieldCameraFrame();
 }
 

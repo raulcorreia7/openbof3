@@ -9,6 +9,7 @@
 #include <engine/core/vfs/mount.hpp>
 #include <engine/rhi/shader_compiler.hpp>
 
+#include "../render/organic_aura.hpp"
 #include "../render/renderer_internal.hpp"
 
 #include <algorithm>
@@ -2829,6 +2830,274 @@ float4 main() : SV_Target0 {
             }
         }
     }
+}
+
+TEST_CASE("renderer: tonemap_abi_to_glsl_mapping_and_organic_character_auras") {
+    // 1. Explicit ABI-to-GLSL tonemapper mapping: Neutral(1)->4, AgX(2)->3, ACES(3)->2, Original(0)->post_mode.
+    static_assert(ResolveEnvTonemapShaderOp(contract::kTonemapOriginal, Hd2dTonemapMode::None) == 0u);
+    static_assert(ResolveEnvTonemapShaderOp(contract::kTonemapOriginal, Hd2dTonemapMode::Reinhard) == 1u);
+    static_assert(ResolveEnvTonemapShaderOp(contract::kTonemapOriginal, Hd2dTonemapMode::Aces) == 2u);
+    static_assert(ResolveEnvTonemapShaderOp(contract::kTonemapOriginal, Hd2dTonemapMode::Agx) == 3u);
+    static_assert(ResolveEnvTonemapShaderOp(contract::kTonemapOriginal, Hd2dTonemapMode::Neutral) == 4u);
+    static_assert(ResolveEnvTonemapShaderOp(contract::kTonemapPbrNeutral, Hd2dTonemapMode::None) == 4u);
+    static_assert(ResolveEnvTonemapShaderOp(contract::kTonemapAgx, Hd2dTonemapMode::None) == 3u);
+    static_assert(ResolveEnvTonemapShaderOp(contract::kTonemapAces, Hd2dTonemapMode::None) == 2u);
+    static_assert(ResolveEnvTonemapShaderOp(99u, Hd2dTonemapMode::Agx) == 3u);
+
+    // 2. Organic aura presentation tracker: fade-in, fade-out, palette swap, despawn, clock wrap, muted freeze.
+    {
+        aura::AuraPresentationTracker tracker;
+        const sim::VfxCue raw_cue{
+            .kind = aura::kVfxCueKindStatusAura,
+            .motif_id = 0x12345u,
+            .x = 0.5f,
+            .y = 0.7f,
+            .z = 1200.0f,
+            .target_x = 1.25f,
+            .target_y = 32.0f,
+            .target_z = 0.0f,
+            .intensity = 0.9f,
+            .scale = 0.8f,
+            .flags = aura::PackAuraCueFlags(0xFFE694u, 1u, false),
+        };
+        const auto decoded = aura::DecodeAuraCue(raw_cue);
+        REQUIRE(decoded.valid);
+        CHECK((decoded.owner_key == 0x12345u && decoded.kind == 1u && decoded.rgb24 == 0xFFE694u));
+
+        std::array<aura::DecodedAuraCue, 1u> one{decoded};
+        tracker.StepClock(0.20f, false);
+        tracker.UpdateFrame(one, true, false);
+        REQUIRE(tracker.ActiveCount() == 1u);
+        CHECK(tracker.Slot(0u).envelope > 0.0f);
+        CHECK(tracker.Slot(0u).envelope < 1.0f);
+        for (int i = 0; i < 12; ++i) {
+            tracker.StepClock(0.05f, false);
+            tracker.UpdateFrame(one, true, false);
+        }
+        CHECK(tracker.Slot(0u).envelope == doctest::Approx(1.0f));
+
+        // Sharp palette swap eases outgoing record down before swapping.
+        auto swap_cue = decoded;
+        swap_cue.kind = 5u;
+        swap_cue.rgb24 = 0x68D858u;
+        std::array<aura::DecodedAuraCue, 1u> swap_arr{swap_cue};
+        tracker.StepClock(0.05f, false);
+        tracker.UpdateFrame(swap_arr, true, false);
+        CHECK(tracker.Slot(0u).kind == 1u);
+        CHECK(tracker.Slot(0u).envelope < 1.0f);
+
+        // Muted freezes clock.
+        const f32 frozen_t = tracker.ClockSec();
+        tracker.StepClock(0.05f, true);
+        CHECK(tracker.ClockSec() == doctest::Approx(frozen_t));
+
+        // Despawn (invisible owner) releases immediately.
+        tracker.PruneInvisibleOwners();
+        CHECK_FALSE(tracker.HasActive());
+    }
+
+    // 3. GPU verification: ABI tonemap parity + live organic character aura graph + strict exclusion gates.
+    Renderer r;
+    if (!r.Open(nullptr, nullptr, PresentationFilter::Nearest)) return;
+    if (!rhi::HasHdrTargetSupport(r.Caps()) || r.Caps().is_software_rasterizer ||
+        rhi::ClassifyFeatureTier(r.Caps()) == rhi::FeatureTier::Basic) {
+        return;
+    }
+
+    const fixtures::TemporaryDirectory tmp;
+    constexpr u64 kActorTexId = 9001u;
+    constexpr u64 kWhiteTexId = 9002u;
+    constexpr u32 kOwnerKey = 0x000A'1234u;
+    constexpr u64 kActorDrawId = (1ULL << 61u) | (static_cast<u64>(kOwnerKey) << 32u);
+
+    auto make_scene_frame = [&](u8 env_tonemap, bool with_aura_cue) {
+        RenderFrameOutput f{};
+        f.camera.active = true;
+        f.camera.distance = 1.0f;
+        f.camera.focal_length = 2.0f;
+        f.camera.near_plane = 0.05f;
+        f.camera.far_plane = 100.0f;
+        f.camera.rotation = {0.0f, 0.0f, 0.0f, 1.0f};
+        f.clear_color = {0.10f, 0.12f, 0.16f, 1.0f};
+        f.environment.hd_lighting = true;
+        f.environment.interior = true;
+        f.environment.tonemap = env_tonemap;
+        f.environment.ambient_color = {1.0f, 1.0f, 1.0f, 1.0f};
+        f.environment.sun_color = {1.0f, 1.0f, 1.0f, 1.0f};
+        f.environment.presentation_phase = 2u; // Battle
+
+        // 16x16 actor sprite texture: solid opaque center 8x10 surrounded by transparent margin.
+        SceneTexture actor_tex{};
+        actor_tex.id = kActorTexId;
+        actor_tex.width = 16u;
+        actor_tex.height = 16u;
+        actor_tex.revision = 1u;
+        actor_tex.nearest = true;
+        actor_tex.rgba8.assign(16u * 16u * 4u, byte{0});
+        for (u32 y = 3u; y < 13u; ++y) {
+            for (u32 x = 4u; x < 12u; ++x) {
+                const usize p = (y * 16u + x) * 4u;
+                actor_tex.rgba8[p + 0u] = byte{180};
+                actor_tex.rgba8[p + 1u] = byte{140};
+                actor_tex.rgba8[p + 2u] = byte{100};
+                actor_tex.rgba8[p + 3u] = byte{255};
+            }
+        }
+        f.textures.push_back(std::move(actor_tex));
+
+        SceneTexture white_tex{};
+        white_tex.id = kWhiteTexId;
+        white_tex.width = 2u;
+        white_tex.height = 2u;
+        white_tex.revision = 1u;
+        white_tex.nearest = true;
+        white_tex.rgba8.assign(2u * 2u * 4u, byte{255});
+        f.textures.push_back(std::move(white_tex));
+
+        auto make_quad_mesh = [](f32 x0, f32 y0, f32 x1, f32 y1, f32 z_cam, Vec4 col, u64 tex_id, u32 layer) {
+            SceneMesh m{};
+            m.texture_id = tex_id;
+            m.layer = layer;
+            m.blend = BlendMode::Alpha;
+            m.depth_write = true;
+            const f32 hx = 0.75f;
+            const f32 hy = 1.0f;
+            auto pt = [&](f32 sx, f32 sy) {
+                return Vec3{(sx - 0.5f) * z_cam / hx, (0.5f - sy) * z_cam / hy, 1.0f - z_cam};
+            };
+            m.vertices = {
+                {.position = pt(x0, y0), .uv = {0.0f, 0.0f}, .color = col, .normal = {0.0f, 1.0f, 0.0f}},
+                {.position = pt(x1, y0), .uv = {1.0f, 0.0f}, .color = col, .normal = {0.0f, 1.0f, 0.0f}},
+                {.position = pt(x0, y1), .uv = {0.0f, 1.0f}, .color = col, .normal = {0.0f, 1.0f, 0.0f}},
+                {.position = pt(x1, y1), .uv = {1.0f, 1.0f}, .color = col, .normal = {0.0f, 1.0f, 0.0f}},
+            };
+            m.indices = {0u, 1u, 2u, 2u, 1u, 3u};
+            return m;
+        };
+
+        // 0: Matte terrain backdrop at z = 2.0
+        f.world_meshes.push_back(
+            make_quad_mesh(0.0f, 0.0f, 1.0f, 1.0f, 2.0f, {0.55f, 0.55f, 0.60f, 1.0f}, kWhiteTexId, 2u));
+        contract::DrawMeta bg_meta{};
+        bg_meta.struct_size = sizeof(contract::DrawMeta);
+        bg_meta.draw_id = (1ULL << 61u) | 1u;
+        bg_meta.render_class = static_cast<u8>(contract::RenderClass::Terrain);
+        bg_meta.flags = contract::kDrawMetaFlagNoBloom | contract::kDrawMetaFlagShadowReceiver;
+        f.draw_meta.push_back(bg_meta);
+
+        // 1: Textured actor sprite centered at x=[0.40, 0.60], y=[0.30, 0.70] at z = 1.5
+        f.world_meshes.push_back(
+            make_quad_mesh(0.40f, 0.30f, 0.60f, 0.70f, 1.5f, {1.0f, 1.0f, 1.0f, 1.0f}, kActorTexId, 3u));
+        contract::DrawMeta actor_meta{};
+        actor_meta.struct_size = sizeof(contract::DrawMeta);
+        actor_meta.draw_id = kActorDrawId;
+        actor_meta.render_class = static_cast<u8>(contract::RenderClass::Actor);
+        actor_meta.flags =
+            contract::kDrawMetaFlagGrounded | contract::kDrawMetaFlagNoBloom | contract::kDrawMetaFlagScreenSupport;
+        actor_meta.support_y = 0.65f;
+        f.draw_meta.push_back(actor_meta);
+
+        // 2: Foreground occluder pillar on the left edge of the actor at z = 0.8 (closer than actor z = 1.5).
+        f.world_meshes.push_back(
+            make_quad_mesh(0.30f, 0.30f, 0.42f, 0.70f, 0.8f, {0.35f, 0.35f, 0.40f, 1.0f}, kWhiteTexId, 4u));
+        contract::DrawMeta occ_meta{};
+        occ_meta.struct_size = sizeof(contract::DrawMeta);
+        occ_meta.draw_id = (1ULL << 61u) | 2u;
+        occ_meta.render_class = static_cast<u8>(contract::RenderClass::RaisedProp);
+        occ_meta.flags = contract::kDrawMetaFlagOccluder | contract::kDrawMetaFlagNoBloom;
+        f.draw_meta.push_back(occ_meta);
+
+        if (with_aura_cue) {
+            f.vfx_cues.push_back(sim::VfxCue{
+                .kind = aura::kVfxCueKindStatusAura,
+                .motif_id = kOwnerKey,
+                .x = 0.50f,
+                .y = 0.65f,
+                .z = 1200.0f,
+                .target_x = 0.8f,
+                .target_y = 32.0f,
+                .target_z = 0.0f,
+                .intensity = 1.0f,
+                .scale = 1.0f,
+                .flags = aura::PackAuraCueFlags(0xFFE664u, 1u, false),
+            });
+        }
+        return f;
+    };
+
+    // 3a. GPU tonemapper ABI parity: env.tonemap=1 (PBR Neutral) matches post Neutral (4), NOT Reinhard (1).
+    Hd2dPostConfig tm_cfg = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
+    tm_cfg.bloom.enabled = false;
+    tm_cfg.dof.enabled = false;
+    tm_cfg.cas.enabled = false;
+    tm_cfg.vignette.enabled = false;
+    tm_cfg.status_aura_fx = EffectIntensity::Off;
+    tm_cfg.tonemap.mode = Hd2dTonemapMode::Neutral;
+    r.SetPostConfig(tm_cfg);
+    const DecodedImage neutral_post =
+        CaptureFrame(r, tmp, "tm_post_neutral.png", make_scene_frame(contract::kTonemapOriginal, false));
+
+    tm_cfg.tonemap.mode = Hd2dTonemapMode::Reinhard;
+    r.SetPostConfig(tm_cfg);
+    const DecodedImage reinhard_post =
+        CaptureFrame(r, tmp, "tm_post_reinhard.png", make_scene_frame(contract::kTonemapOriginal, false));
+    const DecodedImage abi_neutral =
+        CaptureFrame(r, tmp, "tm_abi_neutral.png", make_scene_frame(contract::kTonemapPbrNeutral, false));
+    CHECK(abi_neutral.rgba8 == neutral_post.rgba8);
+    CHECK(abi_neutral.rgba8 != reinhard_post.rgba8);
+
+    // 3b. Organic character aura pass: disabled/off is byte-identical to no-cue baseline; active draws exterior glow
+    // only, with 0 RGB added on actor interior, foreground occluder, or far (>12 logical px) background.
+    Hd2dPostConfig aura_cfg = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
+    aura_cfg.bloom.enabled = false;
+    aura_cfg.dof.enabled = false;
+    aura_cfg.cas.enabled = false;
+    aura_cfg.vignette.enabled = false;
+    aura_cfg.modern_lighting = true;
+    aura_cfg.status_aura_fx = EffectIntensity::Balanced;
+    r.SetPostConfig(aura_cfg);
+    const DecodedImage base_no_cue =
+        CaptureFrame(r, tmp, "aura_base_no_cue.png", make_scene_frame(contract::kTonemapPbrNeutral, false));
+
+    aura_cfg.status_aura_fx = EffectIntensity::Off;
+    r.SetPostConfig(aura_cfg);
+    const DecodedImage disabled_with_cue =
+        CaptureFrame(r, tmp, "aura_disabled_with_cue.png", make_scene_frame(contract::kTonemapPbrNeutral, true));
+    CHECK(disabled_with_cue.rgba8 == base_no_cue.rgba8);
+
+    aura_cfg.status_aura_fx = EffectIntensity::Balanced;
+    r.SetPostConfig(aura_cfg);
+    const DecodedImage aura_on =
+        CaptureFrame(r, tmp, "aura_active.png", make_scene_frame(contract::kTonemapPbrNeutral, true));
+
+    auto max_diff_rect = [&](u32 x0, u32 y0, u32 x1, u32 y1) noexcept -> i32 {
+        i32 best = 0;
+        for (u32 y = y0; y < y1; ++y) {
+            for (u32 x = x0; x < x1; ++x) {
+                const usize p = (static_cast<usize>(y) * kCaptureWidth + x) * 4u;
+                for (usize c = 0u; c < 3u; ++c) {
+                    const i32 d = std::abs(static_cast<i32>(static_cast<u8>(aura_on.rgba8[p + c])) -
+                                           static_cast<i32>(static_cast<u8>(base_no_cue.rgba8[p + c])));
+                    best = std::max(best, d);
+                }
+            }
+        }
+        return best;
+    };
+
+    // Exterior right flank of opaque actor core (actor x in [0.45..0.55] -> px [72..88], y in [0.375..0.625] ->
+    // [45..75]).
+    const i32 right_flank_delta = max_diff_rect(89u, 46u, 96u, 72u);
+    CHECK(right_flank_delta > 0);
+    // Actor interior center (px [75..85], [48..70]): strict ZERO added RGB.
+    const i32 actor_interior_delta = max_diff_rect(75u, 48u, 85u, 70u);
+    CHECK(actor_interior_delta == 0);
+    // Foreground occluder pillar on the left (px [50..65], [42..76]): strict ZERO added RGB.
+    const i32 occluder_delta = max_diff_rect(50u, 42u, 65u, 76u);
+    CHECK(occluder_delta == 0);
+    // Far background (> 16 logical px away from actor right edge, px [115..155], [10..110]): strict ZERO added RGB.
+    const i32 far_bg_delta = max_diff_rect(115u, 10u, 155u, 110u);
+    CHECK(far_bg_delta == 0);
 }
 
 } // namespace

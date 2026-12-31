@@ -2,6 +2,9 @@
 layout(set = 2, binding = 0) uniform sampler2D u_hdr_scene;
 layout(set = 2, binding = 1) uniform sampler2D u_bloom_tex;
 layout(set = 2, binding = 2) uniform sampler2D u_scene_receiver;
+#ifdef ENABLE_ORGANIC_AURA
+layout(set = 2, binding = 3) uniform sampler2D u_aura_tex;
+#endif
 layout(std140, set = 3, binding = 0) uniform Hd2dCompositeUniforms {
     vec4 tonemap;        // x=exposure, y=contrast, z=saturation, w=op (0=None,1=Reinhard,2=Aces,3=Agx,4=PbrNeutral)
     vec4 bloom_vignette; // x=bloom_intensity, y=vignette_intensity, z=roundness, w=smoothness
@@ -215,6 +218,20 @@ void main() {
     if (!is_actor && !no_bloom) {
         hdr += bloom * u_post.bloom_vignette.x;
     }
+#ifdef ENABLE_ORGANIC_AURA
+    bool is_occluder = ((rcv_flags & 1u) != 0u);
+    bool is_water = ((rcv_flags & 2u) != 0u);
+    bool is_abr = ((rcv_flags & (128u | 256u)) != 0u);
+    if (!is_actor && !is_water && !is_abr && rcv.r > 0.0005) {
+        ivec2 aura_sz = max(textureSize(u_aura_tex, 0), ivec2(1));
+        ivec2 aura_px = clamp(ivec2(floor(uv * vec2(aura_sz))), ivec2(0), aura_sz - ivec2(1));
+        vec4 aura_sample = texelFetch(u_aura_tex, aura_px, 0);
+        bool blocked_occluder = is_occluder && (aura_sample.a <= 0.0005 || rcv.r < aura_sample.a - 0.002);
+        if (!blocked_occluder) {
+            hdr += max(aura_sample.rgb, vec3(0.0));
+        }
+    }
+#endif
     hdr *= u_post.tonemap.x;
     if (is_actor) {
         hdr = min(hdr, vec3(1.18));
