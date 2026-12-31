@@ -84,6 +84,14 @@ public:
     [[nodiscard]] bool Draw(const u8* source, i32 x, i32 y, i32 glyph, i32 style, i32 palette, i32 layer);
     void Clear() noexcept;
 
+    // Live dialogue text captured from HOOK_TEXT_GET / HOOK_TEXT_DRAW or decoded from PS1 message bytes.
+    [[nodiscard]] static Str DecodeBof3MessageBytes(const u8* bytes, ::core::usize max_len);
+    void SetLiveDialogue(StrView speaker, StrView body);
+    void ClearLiveDialogue() noexcept;
+    [[nodiscard]] StrView LiveDialogueSpeaker() const noexcept { return m_live_dialogue_speaker; }
+    [[nodiscard]] StrView LiveDialogueBody() const noexcept { return m_live_dialogue_body; }
+    [[nodiscard]] bool HasLiveDialogue() const noexcept { return !m_live_dialogue_body.empty(); }
+
     [[nodiscard]] bool TryDispatchValue(i32 id, i64 fallback, std::va_list args, i64& out);
     [[nodiscard]] bool TryDispatchEvent(i32 id, std::va_list args, i32& out);
 
@@ -109,6 +117,8 @@ private:
     bool m_vanilla = false;
     ::core::StringMap<CachedSlot> m_observed{};
     u64 m_last_source_key = 0u;
+    Str m_live_dialogue_speaker{};
+    Str m_live_dialogue_body{};
 };
 
 [[nodiscard]] TextI18nBridge& ActiveTextI18nBridge() noexcept;

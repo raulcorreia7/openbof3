@@ -4,10 +4,11 @@
 #include <engine/client/render/interpolation.hpp>
 #include <engine/client/render/renderer.hpp>
 #include <engine/client/render/visual_fx.hpp>
-#include <engine/client/settings/preview_session.hpp>
-#include <engine/client/ui/layout_craft.hpp>
 #include <engine/client/ui/mod_gui_renderer.hpp>
-#include <engine/client/ui/overlay_host.hpp>
+#include <engine/client/ui/ui_component_registry.hpp>
+#include <engine/client/ui/ui_router.hpp>
+#include <engine/client/ui/ui_screen_registry.hpp>
+#include <engine/client/ui/ui_settings_controller.hpp>
 #include <engine/core/cook/asset_pipeline.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/sim/game_host.hpp>
@@ -69,6 +70,8 @@ private:
     void QueueWidgetEvent(const ui::ModWidgetEvent& event);
     void SyncOverlayCommands(core::f32 dt);
     void ApplyPreviewAction(const OverlayAction& action);
+    bool HandleHostUiAction(const OverlayAction& action);
+    void ApplySettingsBodyClasses();
     void UpdateHaptics(core::f32 dt);
     void RenderModWidgets();
     [[nodiscard]] bool OverlayEnabled() const noexcept;
@@ -119,6 +122,10 @@ private:
         OverlayFrameOutput overlay_frame{};
         core::UVec2 overlay_viewport{0u, 0u};
         ui::ResolutionSpaces spaces{};
+        ui::ScreenRegistry screen_registry{};
+        ui::ComponentRegistry component_registry{};
+        ui::UiRouter ui_router{};
+        ui::UiSettingsController settings_ui{};
         settings::ClientSettings settings{};
         settings::DisplayPreviewSession preview{};
         ui::StudioPreviewCompare compare{};
@@ -130,6 +137,9 @@ private:
         std::vector<ui::ModWidgetNode> widgets{};
         std::vector<OverlayAction> widget_actions{};
         std::vector<OverlayAction> pending_actions{};
+        bool document_ui_enabled = false;
+        bool settings_open = false;
+        core::u8 last_glyph_family = 0xFFu;
         bool pointer_down = false;
         bool mod_pointer = false;
         core::u32 pointer_edges = 0u;

@@ -601,6 +601,9 @@ void DecompGameHost::Tick(const sdk::HostServiceTable* services, f64 dt) {
     m_services = services;
     if (!m_initialized) return;
 
+    (void)m_ui_actions.DrainActions(services);
+    const u32 synthetic_mask = m_ui_actions.ConsumeSyntheticInputMask();
+
     sdk::GameInput input{};
     if (sdk::SupportsPlay(services) && services->read_input(services->host, &input)) {
         if (input.width > 0u && input.height > 0u) {
@@ -608,6 +611,10 @@ void DecompGameHost::Tick(const sdk::HostServiceTable* services, f64 dt) {
             m_viewport_h = input.height;
             m_ui_bridge.SetViewportSize(m_viewport_w, m_viewport_h);
         }
+        input.held_mask |= synthetic_mask;
+        ApplyPadInput(input);
+    } else if (synthetic_mask != 0u) {
+        input.held_mask = synthetic_mask;
         ApplyPadInput(input);
     }
 
@@ -634,7 +641,7 @@ void DecompGameHost::Tick(const sdk::HostServiceTable* services, f64 dt) {
     if (m_luau) m_luau->SetCurrentTick(m_tick_count);
 
     const WorldState world = m_booted ? ReadWorldState() : WorldState{};
-    m_ui_bridge.PushFrameBindings(services, world, m_play_seconds, m_status_banner);
+    m_ui_bridge.PushFrameBindings(services, world, m_play_seconds, m_status_banner, &m_ui_actions.State());
     if (m_luau) m_ui_bridge.PushModWidgets(services, m_luau->GuiTree());
 }
 
@@ -804,6 +811,7 @@ void DecompGameHost::SetEnhancementPolicy(const EnhancementPolicy& policy) noexc
     HookSystem::SetEnhancementPolicy(m_policy);
     HookSystem::SetToggle(HookToggleDomain::Fix, HookToggleLayer::User, kHookFixItemRollback, !vanilla);
     psx::SetWorldMapDepthCulling(!vanilla);
+    m_ui_actions.SetVanillaMode(vanilla);
     m_ui_bridge.SetEnhancementPolicy(m_policy);
     ActiveSpriteCompositionRegistry().SetEnabled(m_policy.sprite_composition &&
                                                  m_dev_bridge.Diagnostics().sprite_extensions_enabled);

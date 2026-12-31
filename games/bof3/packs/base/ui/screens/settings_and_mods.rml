@@ -4,51 +4,79 @@
     <link type="text/rcss" href="../styles/tokens.rcss" />
     <link type="text/rcss" href="../styles/overlay_skin.rcss" />
     <link type="text/template" href="../components/panel.rml" />
+    <link type="text/template" href="../components/key_hint.rml" />
     <link type="text/template" href="../components/toast_stack.rml" />
     <link type="text/template" href="../components/confirm_modal.rml" />
 </head>
 <body data-model="bof3_ui">
-    <div id="settings-menu" class="ui-window">
-        <div class="ui-panel-header">Settings and Mods</div>
-        <div id="overlay-tabs" class="ui-tab-list">
-            <button id="tab-play" class="ui-tab" nav-up="auto" nav-down="settings-save-diff" nav-left="tab-system" nav-right="tab-gameplay">Play</button>
-            <button id="tab-gameplay" class="ui-tab" nav-up="auto" nav-down="settings-mods-list" nav-left="tab-play" nav-right="tab-display">Gameplay</button>
-            <button id="tab-display" class="ui-tab" nav-up="auto" nav-down="system-accessibility" nav-left="tab-gameplay" nav-right="tab-audio">Display</button>
-            <button id="tab-audio" class="ui-tab" nav-up="auto" nav-down="system-accessibility" nav-left="tab-display" nav-right="tab-controls">Audio</button>
-            <button id="tab-controls" class="ui-tab" nav-up="auto" nav-down="system-accessibility" nav-left="tab-audio" nav-right="tab-system">Controls</button>
-            <button id="tab-system" class="ui-tab" nav-up="auto" nav-down="system-accessibility" nav-left="tab-controls" nav-right="tab-play">System</button>
-        </div>
-        <div class="ui-divider"></div>
-        <div id="section-play" class="ui-actions-row">
-            <div id="settings-save-diff">
-                <button data-for="slot : save_slots" data-action="settings-load-slot" data-attr-value="slot.index" class="ui-row ui-touch-target" nav-up="tab-play" nav-down="settings-mods-list" nav-left="auto" nav-right="auto">
-                    <span>Slot {{slot.index}}: {{slot.label}}</span>
-                    <span class="ui-badge ui-save-diff-badge" data-if="slot.mod_diff_count > 0">Mod diff: {{slot.mod_diff_count}}</span>
-                </button>
+    <ui-focus-scope id="settings-scope">
+        <div id="settings-menu" class="ui-window">
+            <div class="ui-help-bar">
+                <div class="ui-panel-header">Settings and Mods</div>
+                <span class="ui-badge">{{settings.active_tab}}</span>
+                <ui-key-hint action="previous" label="Prev Tab" />
+                <ui-key-hint action="next" label="Next Tab" />
+                <ui-key-hint action="cancel" label="Back" />
+            </div>
+            <div id="overlay-tabs" class="ui-tab-list">
+                <button id="tab-play" data-action="tab-play" class="ui-tab" nav-up="auto" nav-down="settings-save-diff" nav-left="tab-system" nav-right="tab-gameplay">Play</button>
+                <button id="tab-gameplay" data-action="tab-gameplay" class="ui-tab" nav-up="auto" nav-down="settings-mods-list" nav-left="tab-play" nav-right="tab-display">Gameplay</button>
+                <button id="tab-display" data-action="tab-display" class="ui-tab" nav-up="auto" nav-down="settings-ui-backend" nav-left="tab-gameplay" nav-right="tab-audio">Display</button>
+                <button id="tab-audio" data-action="tab-audio" class="ui-tab" nav-up="auto" nav-down="settings-volume-down" nav-left="tab-display" nav-right="tab-controls">Audio</button>
+                <button id="tab-controls" data-action="tab-controls" class="ui-tab" nav-up="auto" nav-down="settings-haptics" nav-left="tab-audio" nav-right="tab-system">Controls</button>
+                <button id="tab-system" data-action="tab-system" class="ui-tab" nav-up="auto" nav-down="system-accessibility" nav-left="tab-controls" nav-right="tab-play">System</button>
+            </div>
+            <div class="ui-divider"></div>
+
+            <div id="section-play" class="ui-actions-row">
+                <div id="settings-save-diff">
+                    <button data-for="slot : save_slots" data-action="settings-load-slot" data-attr-value="slot.index" class="ui-row ui-touch-target" nav-up="tab-play" nav-down="settings-mods-list" nav-left="auto" nav-right="auto">
+                        <span>Slot {{slot.index}}: {{slot.label}}</span>
+                        <span class="ui-badge ui-save-diff-badge" data-if="slot.mod_diff_count > 0">Mod diff: {{slot.mod_diff_count}}</span>
+                    </button>
+                </div>
+            </div>
+
+            <div id="section-gameplay">
+                <div id="settings-mods-list">
+                    <button data-for="mod : mods" class="ui-row ui-touch-target" nav-up="tab-gameplay" nav-down="settings-ui-backend" nav-left="auto" nav-right="auto">
+                        <span>{{mod.name}} ({{mod.version}})</span>
+                        <span class="ui-badge">{{mod.enabled}}</span>
+                    </button>
+                </div>
+            </div>
+
+            <div id="section-display" class="ui-settings-grid">
+                <div class="ui-actions-row">
+                    <span class="ui-badge">Resolution: {{settings.resolution}}</span>
+                    <button id="settings-ui-backend" data-action="settings-backend-switch" class="ui-touch-target" nav-up="tab-display" nav-down="settings-scale-down" nav-left="auto" nav-right="settings-safe-clamp">UI Backend: {{settings.backend_name}}</button>
+                    <button id="settings-safe-clamp" data-action="settings-safe-clamp" class="ui-touch-target" nav-up="tab-display" nav-down="settings-scale-up" nav-left="settings-ui-backend" nav-right="auto">16:9 Safe Clamp: {{settings.safe_clamp_16x9}}</button>
+                </div>
+                <div class="ui-actions-row">
+                    <button id="settings-scale-down" data-action="settings-scale-down" class="ui-touch-target" nav-up="settings-ui-backend" nav-down="settings-volume-down" nav-left="auto" nav-right="settings-scale-up">UI Scale -</button>
+                    <span class="ui-badge ui-numeric">{{settings.ui_scale}}</span>
+                    <button id="settings-scale-up" data-action="settings-scale-up" class="ui-touch-target" nav-up="settings-safe-clamp" nav-down="settings-volume-up" nav-left="settings-scale-down" nav-right="auto">UI Scale +</button>
+                </div>
+            </div>
+
+            <div id="section-audio" class="ui-actions-row">
+                <button id="settings-volume-down" data-action="settings-volume-down" class="ui-touch-target" nav-up="settings-scale-down" nav-down="settings-haptics" nav-left="auto" nav-right="settings-volume-up">Volume -</button>
+                <span class="ui-badge ui-numeric">Volume: {{settings.master_volume}}</span>
+                <button id="settings-volume-up" data-action="settings-volume-up" class="ui-touch-target" nav-up="settings-scale-up" nav-down="settings-haptics" nav-left="settings-volume-down" nav-right="auto">Volume +</button>
+            </div>
+
+            <div id="section-controls" class="ui-actions-row">
+                <button id="settings-haptics" data-action="settings-haptics" class="ui-touch-target" nav-up="settings-volume-down" nav-down="system-accessibility" nav-left="auto" nav-right="auto">Haptics: {{settings.haptics_enabled}}</button>
+            </div>
+
+            <div class="ui-divider"></div>
+            <div id="section-system" class="ui-actions-row">
+                <button id="system-accessibility" data-action="settings-high-contrast" class="ui-touch-target" nav-up="settings-haptics" nav-down="auto" nav-left="auto" nav-right="settings-reduced-motion">High Contrast: {{settings.high_contrast}}</button>
+                <button id="settings-reduced-motion" data-action="settings-reduced-motion" class="ui-touch-target" nav-up="settings-haptics" nav-down="auto" nav-left="system-accessibility" nav-right="settings-close">Reduced Motion: {{settings.reduced_motion}}</button>
+                <button id="settings-close" data-action="settings-close" class="ui-touch-target" nav-up="tab-system" nav-down="auto" nav-left="settings-reduced-motion" nav-right="auto">Back</button>
             </div>
         </div>
-        <div id="section-gameplay">
-            <div id="settings-mods-list">
-                <button data-for="mod : mods" class="ui-row ui-touch-target" nav-up="tab-gameplay" nav-down="system-accessibility" nav-left="auto" nav-right="auto">
-                    <span>{{mod.name}} ({{mod.version}})</span>
-                    <span class="ui-badge">{{mod.enabled}}</span>
-                </button>
-            </div>
-        </div>
-        <div id="section-display" class="ui-actions-row">
-            <span class="ui-badge">Resolution: {{settings.resolution}}</span>
-        </div>
-        <div id="section-audio" class="ui-actions-row">
-            <span class="ui-badge">Volume: {{settings.master_volume}}</span>
-        </div>
-        <div id="section-controls" class="ui-actions-row">
-            <span class="ui-badge">Haptics: {{settings.haptics_enabled}}</span>
-        </div>
-        <div class="ui-divider"></div>
-        <div id="section-system" class="ui-actions-row">
-            <button id="system-accessibility" class="ui-touch-target" nav-up="tab-system" nav-down="auto" nav-left="auto" nav-right="settings-close">Accessibility</button>
-            <button id="settings-close" class="ui-touch-target" nav-up="tab-system" nav-down="auto" nav-left="system-accessibility" nav-right="auto">Back</button>
-        </div>
-    </div>
+    </ui-focus-scope>
+    <ui-toast-stack id="settings-toasts" />
 </body>
 </rml>

@@ -105,6 +105,8 @@ struct HookSystem {
     // UI single-authority suppression synced from EngineUI::get_replaced_ui_screens_mask.
     static void SetReplacedUiScreensMask(u32 mask) noexcept;
     [[nodiscard]] static u32 ReplacedUiScreensMask() noexcept;
+    static void SetScreenReplacementReady(UiScreenId screen, bool ready) noexcept;
+    [[nodiscard]] static u32 ReadyReplacementScreensMask() noexcept;
     [[nodiscard]] static bool ShouldSuppressUiScreen(i32 screen_id) noexcept;
     [[nodiscard]] static bool ShouldSuppressUiScreen(UiScreenId screen) noexcept;
     // True when a visible replaced document UI screen with complete live bindings owns native PS1 GFX_LAYER_UI.

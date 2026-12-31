@@ -5,15 +5,20 @@
     <link type="text/rcss" href="../styles/overlay_skin.rcss" />
     <link type="text/template" href="../components/portrait_card.rml" />
     <link type="text/template" href="../components/stat_bar.rml" />
+    <link type="text/template" href="../components/key_hint.rml" />
     <link type="text/template" href="../components/toast_stack.rml" />
 </head>
 <body data-model="bof3_ui">
     <div id="field-header" class="ui-panel">
         <div class="ui-panel-header">{{field.area_name}}</div>
-        <span class="ui-muted">Play Time: {{field.play_clock}}</span>
-        <span class="ui-badge">Zenny: {{field.currency}}</span>
-        <button id="field-open-camp" class="ui-touch-target" nav-up="auto" nav-down="field-party-strip" nav-left="auto" nav-right="field-open-settings">Camp Menu</button>
-        <button id="field-open-settings" class="ui-touch-target" nav-up="auto" nav-down="field-party-strip" nav-left="field-open-camp" nav-right="auto">Settings</button>
+        <span class="ui-muted ui-numeric">Play Time: {{field.play_clock}}</span>
+        <span class="ui-badge ui-numeric">Zenny: {{field.currency | comma}}</span>
+        <button id="field-open-camp" data-action="field.open_camp" class="ui-touch-target" nav-up="auto" nav-down="field-party-strip" nav-left="auto" nav-right="field-open-settings">
+            <ui-glyph action="aux_north"></ui-glyph>Camp Menu
+        </button>
+        <button id="field-open-settings" data-action="settings.open" class="ui-touch-target" nav-up="auto" nav-down="field-party-strip" nav-left="field-open-camp" nav-right="auto">
+            <ui-glyph action="menu"></ui-glyph>Settings
+        </button>
     </div>
     <div id="field-party-strip" class="ui-roster-grid">
         <div data-for="member : party" class="ui-portrait-card">
@@ -21,23 +26,18 @@
                 <span>{{member.portrait_tag}}</span>
             </div>
             <div class="ui-stat-bar">
-                <span>{{member.name}} (Lv.{{member.level}})</span>
-                <span class="ui-muted">HP {{member.hp}} / {{member.max_hp}}</span>
-                <div class="ui-stat-bar-track">
-                    <div class="ui-stat-bar-fill-hp" data-style-width="(member.hp_percent != '' ? member.hp_percent : '0') + '%'"></div>
+                <div class="ui-meta-row">
+                    <span>{{member.name}} (Lv.{{member.level}})</span>
+                    <span class="ui-badge ui-status-danger" data-if="member.is_critical_hp">{{member.status_label}}</span>
+                    <span class="ui-badge ui-status-warn" data-if="member.is_low_hp">{{member.status_label}}</span>
                 </div>
-                <span class="ui-muted">AP {{member.ap}} / {{member.max_ap}}</span>
-                <div class="ui-stat-bar-track">
-                    <div class="ui-stat-bar-fill-ap" data-style-width="(member.ap_percent != '' ? member.ap_percent : '0') + '%'"></div>
-                </div>
+                <span class="ui-muted ui-numeric">HP {{member.hp}} / {{member.max_hp}}</span>
+                <ui-progress class="ui-progress-hp" data-attr-value="member.hp" data-attr-max="member.max_hp"></ui-progress>
+                <span class="ui-muted ui-numeric">AP {{member.ap}} / {{member.max_ap}}</span>
+                <ui-progress class="ui-progress-ap" data-attr-value="member.ap" data-attr-max="member.max_ap"></ui-progress>
             </div>
         </div>
     </div>
-    <div id="field-toasts" class="ui-toast-stack" data-if="notifications.size > 0">
-        <div data-for="toast : notifications" class="ui-toast">
-            <div class="ui-badge">{{toast.severity}}</div>
-            <div>{{toast.title}}</div>
-        </div>
-    </div>
+    <ui-toast-stack id="field-toasts" />
 </body>
 </rml>

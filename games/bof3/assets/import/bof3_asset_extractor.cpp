@@ -16,8 +16,9 @@ constexpr usize kManifestReserveBytes = 512u;
 constexpr usize kManifestCount = 5u;
 constexpr StrView kFirstArchive = "bin/etc/first.emi";
 constexpr StrView kStartArchive = "bin/etc/start.emi";
-constexpr std::array<StrView, 6> kChromeSlots = {
-    "window_frame_9slice", "corner_ornaments", "cursor_hand", "hp_ap_gauge", "dividers", "icons_8x8",
+constexpr std::array<StrView, 8> kChromeSlots = {
+    "window_frame_9slice", "corner_ornaments", "cursor_hand",   "hp_ap_gauge", "dividers",
+    "icons_8x8",           "panel_tile",       "menu_backdrop",
 };
 constexpr f32 kDefaultFieldRoughness = 0.85f;
 constexpr StrView kFieldSeparator = "\x1F";
@@ -129,14 +130,17 @@ void Blit(RenderImage& dst, const RenderImage& src, u32 x, u32 y) {
     auto icons = Canvas(kIconCount * kEdge, kEdge);
     for (u32 i = 0u; i < kIconCount; ++i) Blit(icons, art[std::to_underlying(UIArt::Icons8) + i], i * kEdge, 0u);
 
-    // Gauge fills are dynamic. The track uses the blue window tile and the divider uses the top border.
+    // Gauge fills are dynamic. The track and panel interior use the blue window tile and the divider uses the top
+    // border; menu_backdrop carries the authentic full-height tapestry backdrop from start.emi.
     return std::array<RenderImage, kChromeSlots.size()>{
         std::move(frame),
         std::move(corners),
         Region({font, text, kBpp4}, kCursorClut, kCursorX, kCursorY, kCursorWidth, kCursorHeight),
         Region({font, frame_palette, kBpp4}, kBlueClut, 0u, kWindowRow, kSwatch, kSwatch),
         std::move(art[std::to_underlying(UIArt::FrameEdges)]),
-        std::move(icons)};
+        std::move(icons),
+        Region({font, frame_palette, kBpp4}, kBlueClut, 0u, kWindowRow, kSwatch, kSwatch),
+        std::move(art[std::to_underlying(UIArt::MenuBackdrop)])};
 }
 
 Expected<void, Str> AppendChrome(const CatalogSource& source, std::vector<core::cook::RawExtractedAsset>& batch) {

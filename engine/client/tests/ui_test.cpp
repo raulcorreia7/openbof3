@@ -5,6 +5,11 @@
 #include <engine/client/ui/overlay_host.hpp>
 #include <engine/client/ui/overlay_stack.hpp>
 #include <engine/client/ui/ui.hpp>
+#include <engine/client/ui/ui_component_registry.hpp>
+#include <engine/client/ui/ui_router.hpp>
+#include <engine/client/ui/ui_screen_registry.hpp>
+#include <engine/client/ui/ui_settings_controller.hpp>
+#include <engine/client/ui/ui_viewmodel.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/input_glyphs.hpp>
 
@@ -1157,6 +1162,174 @@ body { display: block; width: 200px; height: 40px; margin: 0; }
         for (const auto& v : bf100.vertices) max_fill_x = std::max(max_fill_x, v.x);
         CHECK(max_fill_x >= 190.0f);
         bar_host.Shutdown();
+    }
+}
+
+TEST_CASE("ViewModelStore, ScreenRegistry, ComponentRegistry, UiRouter, and UiSettingsController") {
+    using namespace client::ui;
+
+    // 1. ViewModelStore typed scalars, nested paths, arrays, and dirty-root coalescing.
+    ViewModelStore store;
+    CHECK(store.Set("hud.area_name", ViewModelValue::Text("Sanctuary")));
+    CHECK(store.Set("hud.gold", ViewModelValue::Int(1250)));
+    CHECK(store.Set("hud.alert", ViewModelValue::Bool(true)));
+    CHECK(store.Set("party[0].hp", ViewModelValue::Int(84)));
+    CHECK(store.Set("party[1].hp", ViewModelValue::Int(42)));
+    CHECK_FALSE(store.Set("hud.gold", ViewModelValue::Int(1250))); // idempotent write
+
+    const auto dirty = store.ConsumeDirtyRoots();
+    CHECK(dirty.size() == 2u);
+    CHECK(store.ConsumeDirtyRoots().empty());
+
+    const auto* hud_root = store.RootField("hud");
+    REQUIRE(hud_root != nullptr);
+    const auto* area_node = hud_root->FindField("area_name");
+    REQUIRE(area_node != nullptr);
+    CHECK(area_node->value.ToString() == "Sanctuary");
+    const auto* party_root = store.RootField("party");
+    REQUIRE(party_root != nullptr);
+    CHECK(party_root->rows.size() == 2u);
+    const auto* hp1 = party_root->rows[1].FindField("hp");
+    REQUIRE(hp1 != nullptr);
+    CHECK(hp1->value.integer == 42);
+
+    // 2. ScreenRegistry manifest parsing and bitmask mapping.
+    ScreenRegistry screens;
+    constexpr const char* kManifest = R"toml(
+[[screens]]
+id = "hud_main"
+document = "ui/screens/hud.rml"
+band = "base_hud"
+role = "hud"
+input_mode = "game_only"
+native_policy = "coexist"
+focus_policy = "remember"
+default_focus_id = "hud-btn"
+screen_bit = 0
+pause_world_input = false
+cancel_closes = false
+
+[[screens]]
+id = "pause_modal"
+document = "ui/screens/pause.rml"
+band = "menus"
+role = "modal"
+input_mode = "ui_only"
+native_policy = "replace"
+focus_policy = "remember"
+default_focus_id = "pause-resume"
+screen_bit = 6
+pause_world_input = true
+cancel_closes = true
+)toml";
+    Str manifest_err{};
+    REQUIRE(screens.LoadManifestToml(kManifest, kBuiltinOverlayOwnerPackId, kBuiltinOverlayGeneration, &manifest_err));
+    CHECK(screens.Count() == 2u);
+    const auto* pause_desc = screens.Find("pause_modal");
+    REQUIRE(pause_desc != nullptr);
+    CHECK(pause_desc->band == OverlayBand::Menus);
+    CHECK(pause_desc->role == ScreenRole::Modal);
+    CHECK(pause_desc->input_mode == InputRoutingMode::UiOnly);
+    CHECK(pause_desc->native_policy == NativeUiPolicy::ReplaceNativeUi);
+    CHECK(pause_desc->pause_world_input);
+    CHECK(pause_desc->cancel_closes);
+    CHECK(screens.MaskForScreen("pause_modal") == (1u << 6u));
+
+    // 3. ComponentRegistry expansion with props, defaults, <slot />, XML escaping, and cycle guard.
+    ComponentRegistry comps;
+    REQUIRE(comps.RegisterFromMarkup(
+        "card",
+        R"rml(<component name="card"><div class="card" title="{{prop.title|Untitled}}"><slot /></div></component>)rml"));
+    REQUIRE(comps.RegisterFromMarkup("loop_a", R"rml(<component name="loop_a"><ui-loop-b /></component>)rml"));
+    REQUIRE(comps.RegisterFromMarkup("loop_b", R"rml(<component name="loop_b"><ui-loop-a /></component>)rml"));
+    const Str expanded = comps.ExpandMarkup(R"rml(<ui-card title="A & B"><span>Body</span></ui-card>)rml");
+    CHECK(expanded.find("title=\"A &amp; B\"") != Str::npos);
+    CHECK(expanded.find("<span>Body</span>") != Str::npos);
+    const Str cycled = comps.ExpandMarkup("<ui-loop-a />", 4u);
+    CHECK(!cycled.empty());
+
+    // 4. UiRouter activatable stack, focus memory, cancel-pop, and UiOnly input consumption.
+    UiRouter router;
+    router.BindRegistry(&screens);
+    CHECK(router.PushScreen("hud_main"));
+    auto route = router.EvaluateInputRouting();
+    CHECK_FALSE(route.consume_gameplay_input);
+    CHECK_FALSE(route.cancel_pops_top);
+
+    CHECK(router.PushScreen("pause_modal"));
+    route = router.EvaluateInputRouting();
+    CHECK(route.consume_gameplay_input);
+    CHECK(route.cancel_pops_top);
+    CHECK(route.focused_screen_id == "pause_modal");
+
+    // Cancel pops pause_modal and restores hud_main without locking out input.
+    const auto popped = router.PopTopCancelable();
+    REQUIRE(popped.has_value());
+    CHECK(*popped == "pause_modal");
+    CHECK_FALSE(router.IsScreenActive("pause_modal"));
+    CHECK(router.IsScreenActive("hud_main"));
+
+    // 5. UiSettingsController 6-tab flow and live UI backend / accessibility toggles.
+    settings::ClientSettings client_cfg{};
+    settings::DisplayPreviewSession preview{};
+    StudioPreviewCompare compare{};
+    const core::UVec2 vp{1280u, 720u};
+    UiSettingsController settings_ctrl;
+    settings_ctrl.Initialize(&client_cfg, vp, true, false);
+    CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "tab-display"}, preview, compare, vp).handled);
+    CHECK(settings_ctrl.DocumentUiEnabled());
+    CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "settings-backend-switch"}, preview, compare, vp)
+              .backend_toggled);
+    CHECK_FALSE(settings_ctrl.DocumentUiEnabled());
+    CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "settings-high-contrast"}, preview, compare, vp)
+              .settings_changed);
+    CHECK(settings_ctrl.HighContrastEnabled());
+    CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "settings-reduced-motion"}, preview, compare, vp)
+              .settings_changed);
+    CHECK(settings_ctrl.ReducedMotionEnabled());
+    CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "settings-safe-clamp"}, preview, compare, vp)
+              .settings_changed);
+    CHECK(settings_ctrl.SafeClamp16x9Enabled());
+
+    // 6. Custom widget primitives (<ui-progress>, <ui-glyph>, <ui-focus-scope>) & pipe transforms.
+    if (OverlayHost::IsAvailable()) {
+        constexpr const char* kWidgetDoc = R"rml(<rml><head><style>
+body { display: block; width: 100%; height: 100%; margin: 0; font-family: sans-serif; font-size: 16dp; }
+ui-focus-scope { display: block; width: 320dp; padding: 8dp; }
+ui-progress { display: block; position: relative; width: 200dp; height: 14dp; background-color: #112244ff; }
+ui-progress .ui-progress-trail { position: absolute; left: 0dp; top: 0dp; bottom: 0dp; background-color: #e69f00ff; }
+ui-progress .ui-progress-fill { position: absolute; left: 0dp; top: 0dp; bottom: 0dp; background-color: #3ec46dff; }
+ui-glyph { display: inline-block; min-width: 24dp; padding: 2dp 4dp; background-color: #ffe680ff; color: #081230ff; }
+</style></head><body data-model="widget_m">
+<ui-focus-scope id="scope-root">
+    <ui-progress id="hp-meter" data-attr-value="hero.hp" data-attr-max="hero.max_hp"></ui-progress>
+    <ui-glyph id="confirm-glyph" action="confirm"></ui-glyph>
+    <span id="gold-txt">{{hero.gold | comma}}</span>
+    <span id="clock-txt">{{hero.clock | clock}}</span>
+</ui-focus-scope>
+</body></rml>)rml";
+
+        OverlayHost host;
+        host.SetComponentRegistry(&comps);
+        REQUIRE((host.Initialize(1920, 1080, "widgets_ctx") && host.LoadDocumentFromMemory(kWidgetDoc)));
+        host.SetInputGlyphFamily(static_cast<u8>(sim::InputGlyphFamily::DualSymbols));
+        host.SyncTypedBinding("hero.hp", ViewModelValue::Int(20));
+        host.SyncTypedBinding("hero.max_hp", ViewModelValue::Int(100));
+        host.SyncTypedBinding("hero.gold", ViewModelValue::Int(123456));
+        host.SyncTypedBinding("hero.clock", ViewModelValue::Int(3665));
+
+        OverlayFrameOutput f1080{};
+        host.UpdateAndRender(f1080);
+        CHECK(!f1080.commands.empty());
+
+        host.Resize(1280, 800);
+        host.SetBodyClass("high-contrast", true);
+        host.SetBodyClass("reduced-motion", true);
+        host.SetInputGlyphFamily(static_cast<u8>(sim::InputGlyphFamily::Xbox));
+        OverlayFrameOutput f800{};
+        host.UpdateAndRender(f800);
+        CHECK(!f800.commands.empty());
+        host.Shutdown();
     }
 }
 

@@ -9,6 +9,7 @@
 #include <engine/sim/runtime.hpp>
 
 #include "games/bof3/bridge/ext/enhancement_policy.hpp"
+#include "games/bof3/bridge/ext/ui_action_router.hpp"
 #include "games/bof3/bridge/ext/ui_rml_bridge.hpp"
 #include "games/bof3/bridge/host/dev_bridge.hpp"
 #include "games/bof3/bridge/state/native_runtime.hpp"
@@ -100,6 +101,7 @@ private:
     std::unique_ptr<sim::LuauHost> m_luau{};
     ::core::i18n::LocalizationCatalog m_i18n{};
     OverlayRegistry m_overlays{};
+    UiActionRouter m_ui_actions{};
     UiRmlBridge m_ui_bridge{};
     DevBridge m_dev_bridge{};
     std::unique_ptr<psx::IDiscSource> m_disc{};

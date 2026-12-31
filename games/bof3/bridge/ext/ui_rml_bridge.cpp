@@ -18,8 +18,10 @@ extern "C" {
 #include "engine/state/mode/mode.h"
 #include "game/character.h"
 #include "game/game.h"
+#include "game/gene.h"
 #include "game/state.h"
 #include "match/bss_aliases.h"
+#include "menu/gameui.h"
 #include "menu/save_data.h"
 #include "slus/data.h"
 #include "sys/sched.h"
@@ -67,6 +69,40 @@ constexpr std::array<StrView, 11> kPartyTags{{
     "NI",
     "RY",
     "WH",
+}};
+
+struct GeneCatalogRow {
+    StrView name{};
+    i64 ap_cost = 0;
+};
+
+constexpr std::array<GeneCatalogRow, GENE_ID_COUNT> kDragonGeneCatalog{{
+    {"Flame", 3},
+    {"Frost", 3},
+    {"Thunder", 3},
+    {"Shadow", 3},
+    {"Radiance", 3},
+    {"Force", 5},
+    {"Defender", 5},
+    {"Eldritch", 5},
+    {"Miracle", 6},
+    {"Gross", 4},
+    {"Thorn", 4},
+    {"Reverse", 4},
+    {"Mutant", 4},
+    {"???", 6},
+    {"Trance", 6},
+    {"Failure", 2},
+    {"Fusion", 6},
+    {"Infinity", 8},
+}};
+
+constexpr std::array<StrView, 5> kCampCategoryLabels{{
+    "Consumables",
+    "Weapons",
+    "Armor",
+    "Accessories",
+    "Vital",
 }};
 
 [[nodiscard]] Str DecodeBof3Name(const u8* bytes, usize max_len) {
@@ -360,7 +396,7 @@ Str UiRmlBridge::ResolveEnemyName(u32 enemy_type) const {
 }
 
 void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const WorldState& world, f64 play_seconds,
-                                    const Str& status_banner) {
+                                    const Str& status_banner, const UiActionRouterState* router_state) {
     const u32 prev_mask = m_last_mask;
     const u32 mask = SyncReplacedScreensMask(services);
     if (m_vanilla || !sdk::SupportsUI(services)) return;
@@ -390,38 +426,111 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
     const u32 effective_mask = mask | (screen_changed ? ScreenBitForId(active_screen) : 0u);
     if (effective_mask == 0u) return;
 
+    const bool booted_in_game = (g_SysThreads[0].entry == Game_UpdateMain);
+    const StrView camp_tab =
+        (router_state != nullptr && !router_state->camp_active_tab.empty()) ? router_state->camp_active_tab : "Item";
+    const u32 camp_item_cat = router_state != nullptr ? std::min<u32>(router_state->camp_item_category, 4u) : 0u;
+    const StrView battle_phase = (router_state != nullptr && !router_state->battle_command_phase.empty())
+                                     ? router_state->battle_command_phase
+                                     : "root";
+
     if (!m_seeded) {
         BindText(ui, "title.heading", "Breath of Fire III");
-        BindText(ui, "camp.active_tab", "Item");
+        BindText(ui, "title.version", "OpenBOF3 Enhanced");
+        BindBool(ui, "title.has_save", false);
+        BindText(ui, "camp.active_tab", Str{camp_tab});
+        BindText(ui, "camp.item_category_label", Str{kCampCategoryLabels[camp_item_cat]});
         BindText(ui, "shop.title", "Shop");
         BindBool(ui, "shop.confirm_open", false);
         BindInt(ui, "shop.items.size", 0);
         BindInt(ui, "camp.items.size", 0);
+        BindInt(ui, "camp.genes.size", 0);
+        BindInt(ui, "camp.abilities.size", 0);
         BindText(ui, "dialogue.speaker", "");
         BindText(ui, "dialogue.body", "");
+        BindBool(ui, "dialogue.choice_active", false);
+        BindInt(ui, "dialogue.choice_index", 0);
         BindInt(ui, "dialogue.choices.size", 0);
         BindBool(ui, "battle.boss.active", false);
         BindInt(ui, "battle.boss.hp_percent", 0);
+        BindText(ui, "battle.command_phase", "root");
+        BindInt(ui, "battle.round", 1);
+        BindInt(ui, "battle.selected_enemy", 0);
         BindInt(ui, "battle.dragon_genes.size", 0);
+        BindInt(ui, "battle.quick_items.size", 0);
         BindInt(ui, "save_slots.size", 0);
         BindInt(ui, "world.nodes.size", 0);
         BindInt(ui, "mod_widgets.size", 0);
-        BindText(ui, "settings.resolution", std::format("{}x{}", m_viewport_w, m_viewport_h));
-        BindText(ui, "settings.master_volume", "100%");
-        BindText(ui, "settings.haptics_enabled", "On");
         m_seeded = true;
     }
 
     if ((effective_mask & kBitTitle) != 0u) {
         BindText(ui, "title.heading", "Breath of Fire III");
         BindText(ui, "title.stage", world.scenario_id == 16 ? "Title" : "Continue");
+        BindBool(ui, "title.has_save", world.party_count > 0u || world.zenny > 0u);
     }
 
     if ((effective_mask & (kBitFieldHud | kBitCampMenu | kBitShop)) != 0u) {
-        BindText(ui, "field.area_name", ResolveAreaDisplayName(world.area_id));
-        BindText(ui, "field.play_clock", FormatPlayClock(play_seconds));
+        const Str area_name = ResolveAreaDisplayName(world.area_id);
+        const Str clock = FormatPlayClock(play_seconds);
+        BindText(ui, "field.area_name", area_name);
+        BindText(ui, "field.play_clock", clock);
         BindInt(ui, "field.currency", static_cast<i64>(world.zenny));
-        if (!status_banner.empty()) BindText(ui, "camp.status", status_banner);
+        BindInt(ui, "field.party_count", static_cast<i64>(world.party_count));
+        if ((effective_mask & kBitCampMenu) != 0u) {
+            BindText(ui, "camp.active_tab", Str{camp_tab});
+            BindInt(ui, "camp.item_category", static_cast<i64>(camp_item_cat));
+            BindText(ui, "camp.item_category_label", Str{kCampCategoryLabels[camp_item_cat]});
+            BindText(ui, "camp.area_name", area_name);
+            BindText(ui, "camp.play_clock", clock);
+            BindInt(ui, "camp.currency", static_cast<i64>(world.zenny));
+            if (!status_banner.empty()) BindText(ui, "camp.status", status_banner);
+
+            u32 item_count = 0u;
+            u32 gene_count = 0u;
+            u32 ability_count = 0u;
+            if (booted_in_game) {
+                if (camp_item_cat < ITEM_STANDARD_CATEGORY_COUNT) {
+                    constexpr u32 kMaxBoundItems = 24u;
+                    for (u32 slot = 0u; slot < INV_SLOTS_PER_CATEGORY && item_count < kMaxBoundItems; ++slot) {
+                        const u8 id = g_SaveData.inventory_ids[camp_item_cat][slot];
+                        const u8 qty = g_SaveData.inventory_counts[camp_item_cat][slot];
+                        if (id == 0u || qty == 0u) continue;
+                        const Str prefix = std::format("camp.items[{}].", item_count++);
+                        BindInt(ui, prefix + "id", static_cast<i64>(id));
+                        BindText(ui, prefix + "name", std::format("Item #{}", id));
+                        BindInt(ui, prefix + "qty", static_cast<i64>(qty));
+                    }
+                } else {
+                    constexpr u32 kMaxVitalItems = 16u;
+                    for (u32 slot = 0u; slot < INV_VITAL_ITEM_SLOTS && item_count < kMaxVitalItems; ++slot) {
+                        const u8 id = g_SaveData.vital_item_ids[slot];
+                        if (id == 0u) continue;
+                        const Str prefix = std::format("camp.items[{}].", item_count++);
+                        BindInt(ui, prefix + "id", static_cast<i64>(id));
+                        BindText(ui, prefix + "name", std::format("Key Item #{}", id));
+                        BindInt(ui, prefix + "qty", 1);
+                    }
+                }
+
+                const u32 found_genes = g_SaveData.found_genes;
+                for (u32 g = 0u; g < GENE_ID_COUNT; ++g) {
+                    if ((found_genes & (u32{1u} << g)) == 0u) continue;
+                    const Str prefix = std::format("camp.genes[{}].", gene_count++);
+                    BindInt(ui, prefix + "id", static_cast<i64>(g));
+                    BindText(ui, prefix + "name", Str{kDragonGeneCatalog[g].name});
+                    BindInt(ui, prefix + "ap_cost", kDragonGeneCatalog[g].ap_cost);
+                }
+
+                for (u32 s = 0u; s < ABILITY_STOCK_SLOT_COUNT; ++s) {
+                    if (g_SaveData.ability_stock[s] != 0u) ++ability_count;
+                }
+            }
+            BindInt(ui, "camp.items.size", static_cast<i64>(item_count));
+            BindInt(ui, "camp.genes.size", static_cast<i64>(gene_count));
+            BindInt(ui, "camp.abilities.size", static_cast<i64>(ability_count));
+            HookSystem::SetScreenReplacementReady(UiScreenId::CampMenu, world.party_count > 0u);
+        }
     }
 
     if ((effective_mask & kBitWorldMap) != 0u) {
@@ -442,8 +551,25 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
         BindText(ui, "fairy.culture", "Balanced");
     }
 
-    if ((effective_mask & kBitDialogue) != 0u && !status_banner.empty()) {
-        BindText(ui, "dialogue.body", status_banner);
+    if ((effective_mask & kBitDialogue) != 0u) {
+        Str speaker{ActiveTextI18nBridge().LiveDialogueSpeaker()};
+        Str body{ActiveTextI18nBridge().LiveDialogueBody()};
+        bool choice_active = false;
+        i64 choice_index = router_state != nullptr ? static_cast<i64>(router_state->dialogue_choice_index) : 0;
+        if (booted_in_game) {
+            if (body.empty() && g_UIMessageState.entry != nullptr) {
+                body = TextI18nBridge::DecodeBof3MessageBytes(g_UIMessageState.entry, TEXT_LENGTH_MAX);
+            }
+            choice_active = (g_UIMessageState.choice_mode != 0u);
+            if (choice_active) choice_index = static_cast<i64>(g_UIMessageChoice);
+        }
+        if (body.empty() && !status_banner.empty()) body = status_banner;
+        BindText(ui, "dialogue.speaker", speaker);
+        BindText(ui, "dialogue.body", body);
+        BindBool(ui, "dialogue.choice_active", choice_active);
+        BindInt(ui, "dialogue.choice_index", choice_index);
+        BindBool(ui, "dialogue.ready", !body.empty());
+        HookSystem::SetScreenReplacementReady(UiScreenId::Dialogue, !body.empty());
     }
 
     if ((effective_mask & kBitSaveBrowser) != 0u) {
@@ -457,15 +583,20 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
             const Str prefix = std::format("party[{}].", i);
             const Str name = ResolveCharacterName(m.id);
             const Str tag = m.id < kPartyTags.size() ? Str{kPartyTags[m.id]} : Str{"PC"};
+            const i64 hp_pct = SafePercent(m.hp, m.max_hp);
+            const i64 ap_pct = SafePercent(m.ap, m.max_ap);
             BindText(ui, prefix + "name", name);
             BindText(ui, prefix + "portrait_tag", tag);
             BindInt(ui, prefix + "level", std::max<i64>(1, static_cast<i64>(m.level)));
             BindInt(ui, prefix + "hp", static_cast<i64>(m.hp));
             BindInt(ui, prefix + "max_hp", std::max<i64>(1, static_cast<i64>(m.max_hp)));
-            BindInt(ui, prefix + "hp_percent", SafePercent(m.hp, m.max_hp));
+            BindInt(ui, prefix + "hp_percent", hp_pct);
             BindInt(ui, prefix + "ap", static_cast<i64>(m.ap));
             BindInt(ui, prefix + "max_ap", std::max<i64>(1, static_cast<i64>(m.max_ap)));
-            BindInt(ui, prefix + "ap_percent", SafePercent(m.ap, m.max_ap));
+            BindInt(ui, prefix + "ap_percent", ap_pct);
+            BindBool(ui, prefix + "is_low_hp", hp_pct <= 25 && m.hp > 0u);
+            BindBool(ui, prefix + "is_critical_hp", hp_pct <= 10 || m.hp == 0u);
+            BindText(ui, prefix + "status_label", m.hp == 0u ? "KO" : (hp_pct <= 25 ? "Low HP" : ""));
         }
         BindInt(ui, "party.size", static_cast<i64>(world.party_count));
     }
@@ -492,6 +623,35 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
             BindInt(ui, prefix + "hp_percent", SafePercent(e.hp, e.max_hp));
         }
         BindInt(ui, "battle.enemies.size", static_cast<i64>(world.enemy_count));
+        BindInt(ui, "battle.round", std::max<i64>(1, static_cast<i64>(world.round)));
+        BindText(ui, "battle.command_phase", Str{battle_phase});
+        BindInt(ui, "battle.selected_enemy",
+                router_state != nullptr ? static_cast<i64>(router_state->selected_enemy_index) : 0);
+
+        u32 gene_count = 0u;
+        u32 quick_item_count = 0u;
+        if (booted_in_game) {
+            const u32 found_genes = g_SaveData.found_genes;
+            for (u32 g = 0u; g < GENE_ID_COUNT; ++g) {
+                if ((found_genes & (u32{1u} << g)) == 0u) continue;
+                const Str prefix = std::format("battle.dragon_genes[{}].", gene_count++);
+                BindInt(ui, prefix + "id", static_cast<i64>(g));
+                BindText(ui, prefix + "name", Str{kDragonGeneCatalog[g].name});
+                BindInt(ui, prefix + "ap_cost", kDragonGeneCatalog[g].ap_cost);
+            }
+            constexpr u32 kMaxQuickItems = 8u;
+            for (u32 slot = 0u; slot < INV_SLOTS_PER_CATEGORY && quick_item_count < kMaxQuickItems; ++slot) {
+                const u8 id = g_SaveData.inventory_ids[0][slot];
+                const u8 qty = g_SaveData.inventory_counts[0][slot];
+                if (id == 0u || qty == 0u) continue;
+                const Str prefix = std::format("battle.quick_items[{}].", quick_item_count++);
+                BindInt(ui, prefix + "id", static_cast<i64>(id));
+                BindText(ui, prefix + "name", std::format("Item #{}", id));
+                BindInt(ui, prefix + "qty", static_cast<i64>(qty));
+            }
+        }
+        BindInt(ui, "battle.dragon_genes.size", static_cast<i64>(gene_count));
+        BindInt(ui, "battle.quick_items.size", static_cast<i64>(quick_item_count));
 
         BindBool(ui, "battle.boss.active", boss != nullptr);
         if (boss != nullptr) {
@@ -507,12 +667,12 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
             BindInt(ui, "battle.boss.max_hp", 1);
             BindInt(ui, "battle.boss.hp_percent", 0);
         }
+        HookSystem::SetScreenReplacementReady(UiScreenId::BattleHud, true);
     }
 
+    // settings_and_mods is owned by the host's UiSettingsController; only keep viewport resolution synced.
     if ((effective_mask & kBitSettings) != 0u) {
         BindText(ui, "settings.resolution", std::format("{}x{}", m_viewport_w, m_viewport_h));
-        BindText(ui, "settings.master_volume", "100%");
-        BindText(ui, "settings.haptics_enabled", "On");
     }
 }
 

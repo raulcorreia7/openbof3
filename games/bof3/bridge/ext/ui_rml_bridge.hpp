@@ -9,6 +9,7 @@
 #include <engine/core/strings.hpp>
 
 #include "games/bof3/bridge/ext/enhancement_policy.hpp"
+#include "games/bof3/bridge/ext/ui_action_router.hpp"
 #include "games/bof3/bridge/state/native_runtime.hpp"
 
 #include <sdk/contract.hpp>
@@ -37,7 +38,7 @@ public:
 
     // Single-source-of-truth screen selection and live data bindings for active document UI screens.
     void PushFrameBindings(const sdk::HostServiceTable* services, const WorldState& world, f64 play_seconds,
-                           const Str& status_banner = {});
+                           const Str& status_banner = {}, const UiActionRouterState* router_state = nullptr);
 
     // Projects live ModGuiTree (gui.*) into OverlayBand::ModWidgets with zero-pixel bypass when empty or vanilla.
     void PushModWidgets(const sdk::HostServiceTable* services, const ::sim::ModGuiTree& tree);

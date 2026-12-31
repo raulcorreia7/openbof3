@@ -168,8 +168,7 @@ public:
             } else if (edge == 2u) {
                 set_px(x, y, 36u, 82u, 184u, 250u);
             } else {
-                const u8 grad = static_cast<u8>(20u + (y * 14u) / std::max(1u, h));
-                set_px(x, y, grad, static_cast<u8>(54u + (y * 18u) / std::max(1u, h)), 140u, 240u);
+                set_px(x, y, 0u, 0u, 0u, 0u);
             }
         }
     }
@@ -253,6 +252,13 @@ public:
                 asset.source_hash = core::Sha256Hex(asset.raw_bytes);
                 emitted.insert(vpath);
                 if (auto res = on_asset(std::move(asset)); !res) return res;
+            }
+        }
+
+        // Skip synthetic fallbacks for any real disc-extracted textures already mounted in legacy-cooked/ui/chrome/.
+        if (auto cooked_list = m_vfs.List("legacy-cooked/ui/chrome"); cooked_list) {
+            for (const auto& entry : *cooked_list) {
+                if (!entry.directory) emitted.insert(Str{"ui/chrome/"} + entry.name);
             }
         }
 
@@ -626,7 +632,42 @@ Expected<u64, Str> ReloadHostMountsAndMods(io::AsyncVFS& vfs, sim::GameHost& hos
 void Client::LoadPackOverlayScreens() {
     if (!m_present.overlay_host) return;
     m_present.overlay_host->UnloadAllDocuments();
+    m_present.component_registry.Clear();
+    m_present.screen_registry.Clear();
+    m_present.ui_router.Clear();
+
     const io::Vfs snap = m_core.vfs.Snapshot();
+
+    // 1. Register reusable pack components from ui/components/*.rml before loading screens.
+    if (const auto comp_entries = snap.List("ui/components"); comp_entries) {
+        std::vector<Str> comp_files;
+        for (const io::DirEntry& entry : *comp_entries) {
+            if (!entry.directory && entry.name.ends_with(".rml")) comp_files.push_back(entry.name);
+        }
+        std::ranges::sort(comp_files);
+        for (const Str& file : comp_files) {
+            if (auto markup = io::ReadText(snap, Str{"ui/components/"} + file, kMaxOverlayDocBytes);
+                markup && !markup->empty()) {
+                const StrView stem = StrView{file}.substr(0u, file.size() - 4u);
+                (void)m_present.component_registry.RegisterFromMarkup(stem, *markup);
+            }
+        }
+    }
+
+    // 2. Load data-driven screen manifest ui/screens.toml when present.
+    if (auto manifest = io::ReadText(snap, "ui/screens.toml", kMaxOverlayDocBytes); manifest && !manifest->empty()) {
+        Str manifest_err{};
+        if (!m_present.screen_registry.LoadManifestToml(*manifest, ui::kBuiltinOverlayOwnerPackId,
+                                                        ui::kBuiltinOverlayGeneration, &manifest_err)) {
+            ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "ui/screens.toml parse warning: " + manifest_err);
+        }
+    }
+
+    m_present.overlay_host->SetComponentRegistry(&m_present.component_registry);
+    m_present.overlay_host->SetScreenRegistry(&m_present.screen_registry);
+    m_present.ui_router.BindRegistry(&m_present.screen_registry);
+
+    // 3. Preload all pack screens hidden so they stay zero-cost until activated via UiRouter.
     const auto entries = snap.List("ui/screens");
     if (!entries) return;
     std::vector<Str> rml_files;
@@ -637,13 +678,21 @@ void Client::LoadPackOverlayScreens() {
     }
     std::ranges::sort(rml_files);
     for (const Str& file : rml_files) {
-        (void)m_present.overlay_host->LoadDocument(Str{"ui/screens/"} + file);
+        (void)m_present.overlay_host->LoadDocumentHidden(Str{"ui/screens/"} + file);
     }
+    ApplySettingsBodyClasses();
 }
 
 void Client::OpenOverlay() {
     const auto& options = m_sim.options;
-    if ((options.ui_backend != "document" && options.ui_document.empty()) || !OverlayHost::IsAvailable()) return;
+    const bool vanilla_locked = options.vanilla || m_sim.bridge.perf.vanilla_mode || options.preset == "classic";
+    m_present.document_ui_enabled =
+        !vanilla_locked && (options.ui_backend == "document" || !options.ui_document.empty());
+    m_present.settings_ui.Initialize(&m_present.settings, m_session.window_size, m_present.document_ui_enabled,
+                                     vanilla_locked);
+    if (vanilla_locked || !OverlayHost::IsAvailable()) return;
+    if (!m_present.document_ui_enabled && options.ui_document.empty() && options.offscreen) return;
+
     m_present.overlay_host = CreateOverlayHost();
     if (!m_present.overlay_host) return;
     m_present.overlay_host->SetFileLoader(OverlayFileLoader{.ctx = &m_core.vfs, .read = &ReadVfsTextForOverlay});
@@ -666,7 +715,9 @@ void Client::OpenOverlay() {
         if (!markup.empty()) (void)m_present.overlay_host->LoadDocumentFromMemory(markup);
         return;
     }
-    (void)m_present.overlay_host->LoadDefaultDocument();
+    if (m_present.document_ui_enabled) {
+        (void)m_present.overlay_host->LoadDefaultDocument();
+    }
 }
 
 void Client::OpenGame() {

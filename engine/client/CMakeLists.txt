@@ -23,6 +23,11 @@ set(_client_core_headers
 	ui/mod_gui_renderer.hpp
 	ui/overlay_stack.hpp
 	ui/overlay_host.hpp
+	ui/ui_component_registry.hpp
+	ui/ui_router.hpp
+	ui/ui_screen_registry.hpp
+	ui/ui_settings_controller.hpp
+	ui/ui_viewmodel.hpp
 	ui/ui.hpp
 	updater/mod_store.hpp
 	updater/updater.hpp
@@ -71,7 +76,13 @@ engine_library(engine_client
 		ui/overlay_rml_font.cpp
 		ui/overlay_rml_render.cpp
 		ui/overlay_rml_vfs.cpp
+		ui/overlay_rml_widgets.cpp
 		ui/overlay_host_rml.cpp
+		ui/ui_component_registry.cpp
+		ui/ui_router.cpp
+		ui/ui_screen_registry.cpp
+		ui/ui_settings_controller.cpp
+		ui/ui_viewmodel.cpp
 		ui/ui.cpp
 		ui/text_shaper.cpp
 		ui/text_bidi.cpp

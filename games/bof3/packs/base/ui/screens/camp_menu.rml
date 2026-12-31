@@ -6,48 +6,68 @@
     <link type="text/template" href="../components/panel.rml" />
     <link type="text/template" href="../components/portrait_card.rml" />
     <link type="text/template" href="../components/item_row.rml" />
+    <link type="text/template" href="../components/key_hint.rml" />
     <link type="text/template" href="../components/toast_stack.rml" />
 </head>
 <body data-model="bof3_ui">
-    <div id="camp-menu" class="ui-panel">
-        <div class="ui-panel-header">Camp Menu</div>
-        <div class="ui-actions-row">
-            <button id="camp-tab-party" class="ui-touch-target" nav-up="auto" nav-down="camp-party-grid" nav-left="camp-close" nav-right="camp-tab-items">Party</button>
-            <button id="camp-tab-items" class="ui-touch-target" nav-up="auto" nav-down="camp-item-list" nav-left="camp-tab-party" nav-right="camp-tab-genes">Items</button>
-            <button id="camp-tab-genes" class="ui-touch-target" nav-up="auto" nav-down="camp-gene-list" nav-left="camp-tab-items" nav-right="camp-tab-saves">Dragon Genes</button>
-            <button id="camp-tab-saves" class="ui-touch-target" nav-up="auto" nav-down="camp-save-slots" nav-left="camp-tab-genes" nav-right="camp-close">Save Slots</button>
-            <button id="camp-close" class="ui-touch-target" nav-up="auto" nav-down="camp-party-grid" nav-left="camp-tab-saves" nav-right="camp-tab-party">Close</button>
-        </div>
+    <ui-focus-scope id="camp-scope">
+        <div id="camp-menu" class="ui-panel">
+            <div class="ui-help-bar">
+                <div class="ui-panel-header">Camp Menu - {{camp.active_tab}}</div>
+                <span class="ui-muted">{{camp.area_name}}</span>
+                <span class="ui-badge ui-numeric">Zenny: {{camp.currency | comma}}</span>
+                <span class="ui-muted ui-numeric">{{camp.play_clock}}</span>
+            </div>
+            <div class="ui-actions-row">
+                <button id="camp-tab-party" data-action="camp.tab_status" class="ui-touch-target" nav-up="auto" nav-down="camp-party-grid" nav-left="camp-close" nav-right="camp-tab-items">Party</button>
+                <button id="camp-tab-items" data-action="camp.tab_item" class="ui-touch-target" nav-up="auto" nav-down="camp-item-list" nav-left="camp-tab-party" nav-right="camp-tab-genes">Items</button>
+                <button id="camp-tab-genes" data-action="camp.tab_skill" class="ui-touch-target" nav-up="auto" nav-down="camp-gene-list" nav-left="camp-tab-items" nav-right="camp-tab-saves">Dragon Genes</button>
+                <button id="camp-tab-saves" data-action="camp.tab_config" class="ui-touch-target" nav-up="auto" nav-down="camp-save-slots" nav-left="camp-tab-genes" nav-right="camp-close">Save Slots</button>
+                <button id="camp-close" data-action="camp.close" class="ui-touch-target" nav-up="auto" nav-down="camp-party-grid" nav-left="camp-tab-saves" nav-right="camp-tab-party">
+                    <ui-glyph action="cancel"></ui-glyph>Close
+                </button>
+            </div>
 
-        <div id="camp-party-grid" class="ui-roster-grid">
-            <div data-for="member : party" class="ui-portrait-card">
-                <div class="ui-portrait-frame">
-                    <span>{{member.portrait_tag}}</span>
-                </div>
-                <div class="ui-stat-bar">
-                    <span>{{member.name}} (Lv.{{member.level}})</span>
-                    <span class="ui-muted">HP {{member.hp}} / {{member.max_hp}} | AP {{member.ap}} / {{member.max_ap}}</span>
+            <div id="camp-party-grid" class="ui-roster-grid">
+                <div data-for="member : party" class="ui-portrait-card">
+                    <div class="ui-portrait-frame">
+                        <span>{{member.portrait_tag}}</span>
+                    </div>
+                    <div class="ui-stat-bar">
+                        <span>{{member.name}} (Lv.{{member.level}})</span>
+                        <span class="ui-muted ui-numeric">HP {{member.hp}} / {{member.max_hp}} | AP {{member.ap}} / {{member.max_ap}}</span>
+                        <ui-progress class="ui-progress-hp" data-attr-value="member.hp" data-attr-max="member.max_hp"></ui-progress>
+                        <ui-progress class="ui-progress-ap" data-attr-value="member.ap" data-attr-max="member.max_ap"></ui-progress>
+                    </div>
                 </div>
             </div>
-        </div>
 
-        <div id="camp-item-list">
-            <button data-for="item : camp.items" data-action="camp-use-item" data-attr-value="item.index" class="ui-item-row ui-touch-target" nav-up="camp-tab-items" nav-down="camp-gene-list" nav-left="auto" nav-right="auto">
-                <span>{{item.name}}</span>
-                <span class="ui-muted">x{{item.count}}</span>
-            </button>
-        </div>
+            <div id="camp-item-list">
+                <div class="ui-actions-row">
+                    <button data-action="camp.item_cat_0" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">Consumables</button>
+                    <button data-action="camp.item_cat_1" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">Weapons</button>
+                    <button data-action="camp.item_cat_2" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">Armor</button>
+                    <button data-action="camp.item_cat_3" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">Accessories</button>
+                    <button data-action="camp.item_cat_4" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">Vital</button>
+                </div>
+                <button data-for="item : camp.items" data-action="camp.confirm" data-attr-value="item.id" class="ui-item-row ui-touch-target" nav-up="camp-tab-items" nav-down="camp-gene-list" nav-left="auto" nav-right="auto">
+                    <span>{{item.name}}</span>
+                    <span class="ui-muted ui-numeric">x{{item.qty}}</span>
+                </button>
+            </div>
 
-        <div id="camp-gene-list" class="ui-roster-grid" data-if="battle.dragon_genes.size > 0">
-            <button data-for="gene : battle.dragon_genes" data-action="battle-select-gene" data-attr-value="gene.index" class="ui-touch-target" nav-up="camp-tab-genes" nav-down="camp-save-slots" nav-left="auto" nav-right="auto">{{gene.name}} ({{gene.ap_cost}} AP)</button>
-        </div>
+            <div id="camp-gene-list" class="ui-roster-grid" data-if="camp.genes.size > 0">
+                <button data-for="gene : camp.genes" data-action="camp.confirm" data-attr-value="gene.id" class="ui-touch-target" nav-up="camp-tab-genes" nav-down="camp-save-slots" nav-left="auto" nav-right="auto">{{gene.name}} ({{gene.ap_cost}} AP)</button>
+            </div>
 
-        <div id="camp-save-slots">
-            <button data-for="slot : save_slots" data-action="camp-save-slot" data-attr-value="slot.index" class="ui-item-row ui-touch-target" nav-up="camp-tab-saves" nav-down="auto" nav-left="auto" nav-right="auto">
-                <span>Slot {{slot.index}}: {{slot.label}}</span>
-                <span class="ui-badge ui-save-diff-badge" data-if="slot.mod_diff_count > 0">Mod diff: {{slot.mod_diff_count}}</span>
-            </button>
+            <div id="camp-save-slots">
+                <button data-for="slot : save_slots" data-action="camp-save-slot" data-attr-value="slot.index" class="ui-item-row ui-touch-target" nav-up="camp-tab-saves" nav-down="auto" nav-left="auto" nav-right="auto">
+                    <span>Slot {{slot.index}}: {{slot.label}}</span>
+                    <span class="ui-badge ui-save-diff-badge" data-if="slot.mod_diff_count > 0">Mod diff: {{slot.mod_diff_count}}</span>
+                </button>
+            </div>
         </div>
-    </div>
+    </ui-focus-scope>
+    <ui-toast-stack id="camp-toasts" />
 </body>
 </rml>

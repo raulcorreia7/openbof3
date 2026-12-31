@@ -1,11 +1,13 @@
 #include <engine/client/ui/layout_craft.hpp>
+#include <engine/client/ui/ui_component_registry.hpp>
+#include <engine/client/ui/ui_screen_registry.hpp>
+#include <engine/client/ui/ui_viewmodel.hpp>
 #include <engine/core/memory/string_map.hpp>
 #include <engine/platform/system_fonts.hpp>
 
 #include "overlay_rml_internal.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <filesystem>
 #include <mutex>
 #include <utility>
@@ -43,6 +45,10 @@ core::u32 OverlayScreenMask(core::StrView screen_id) noexcept {
     return 0u;
 }
 
+void IOverlayHost::SyncTypedBinding(core::StrView key, const ui::ViewModelValue& value) {
+    SyncBinding(key, value.ToString());
+}
+
 #if defined(ENGINE_HAS_RMLUI)
 
 namespace {
@@ -55,6 +61,7 @@ struct RmlGlobalRuntime {
     internal::RmlRenderBackend render{};
     internal::RmlFontBackend font{};
     internal::RmlFileBackend files{};
+    internal::RmlCustomWidgets widgets{};
     core::u64 active_hosts = 0u;
     core::u64 next_context_id = 1u;
 
@@ -71,6 +78,7 @@ struct RmlGlobalRuntime {
                 Rml::SetSystemInterface(nullptr);
                 return false;
             }
+            widgets.RegisterAll();
         }
         ++active_hosts;
         return true;
@@ -101,16 +109,19 @@ struct RmlGlobalRuntime {
 
 class ScopedHostBindings {
 public:
-    ScopedHostBindings(RmlGlobalRuntime& runtime, OverlayFileLoader loader, core::f64 elapsed) noexcept
+    ScopedHostBindings(RmlGlobalRuntime& runtime, OverlayFileLoader loader, OverlayTextureFallback tex_fallback,
+                       core::f64 elapsed) noexcept
         : m_runtime(runtime) {
         m_runtime.files.SetLoader(loader);
         m_runtime.font.SetFileLoader(loader);
+        m_runtime.render.SetFallbackResolver(tex_fallback);
         m_runtime.system.SetElapsed(elapsed);
     }
 
     ~ScopedHostBindings() noexcept {
         m_runtime.files.SetLoader(OverlayFileLoader{});
         m_runtime.font.SetFileLoader(OverlayFileLoader{});
+        m_runtime.render.SetFallbackResolver(OverlayTextureFallback{});
     }
 
     ScopedHostBindings(const ScopedHostBindings&) = delete;
@@ -120,81 +131,50 @@ private:
     RmlGlobalRuntime& m_runtime;
 };
 
-core::StrView ScreenId(const Rml::ElementDocument& doc) {
+core::StrView ScreenId(const Rml::ElementDocument& doc, const ui::ScreenRegistry* registry = nullptr) {
+    const core::StrView path = doc.GetSourceURL();
+    if (registry != nullptr) {
+        if (const ui::ScreenDescriptor* desc = registry->FindByDocumentPath(path); desc != nullptr) {
+            return desc->id;
+        }
+    }
     constexpr core::StrView kPrefix = "ui/screens/";
     constexpr core::StrView kSuffix = ".rml";
-    core::StrView path = doc.GetSourceURL();
     if (path.starts_with(kPrefix) && path.ends_with(kSuffix))
         return path.substr(kPrefix.size(), path.size() - kPrefix.size() - kSuffix.size());
     return doc.GetId();
 }
 
-// Each root keeps a stable address for the lifetime of the context. Child addresses
-// are resolved on demand so rows can be added and removed between updates.
-struct Binding {
-    core::Str value{};
-    core::StringMap<std::unique_ptr<Binding>> fields{};
-    std::vector<Binding> rows{};
-
-    Binding& Field(core::StrView name, bool* created = nullptr) {
-        auto it = fields.find(name);
-        if (it == fields.end()) {
-            it = fields.emplace(core::Str{name}, std::make_unique<Binding>()).first;
-            if (created != nullptr) *created = true;
-        }
-        return *it->second;
-    }
-
-    bool Assign(core::StrView path, core::StrView text) {
-        Binding* node = this;
-        bool grew = false;
-        while (!path.empty()) {
-            if (path == ".size") {
-                core::usize count = 0;
-                const auto end = text.data() + text.size();
-                const auto parsed = std::from_chars(text.data(), end, count);
-                if (parsed.ec != std::errc{} || parsed.ptr != end) return false;
-                if (count >= node->rows.size()) return grew;
-                node->rows.resize(count);
-                return true;
-            }
-            if (path.front() == '.') {
-                path.remove_prefix(1);
-                const auto field = path.substr(0, path.find_first_of(".["));
-                if (field.empty()) return false;
-                node = &node->Field(field, &grew);
-                path.remove_prefix(field.size());
-                continue;
-            }
-            if (path.front() != '[') return false;
-            core::usize index = 0;
-            const auto end = path.data() + path.size();
-            const auto parsed = std::from_chars(path.data() + 1, end, index);
-            if (parsed.ec != std::errc{} || parsed.ptr == end || *parsed.ptr != ']' || index > node->rows.size())
-                return false;
-            if (index == node->rows.size()) {
-                node->rows.emplace_back();
-                grew = true;
-            }
-            node = &node->rows[index];
-            path = core::StrView(parsed.ptr + 1, end);
-        }
-        if (node->value == text) return grew;
-        node->value = text;
-        return true;
-    }
-};
-
-class BindingDefinition final : public Rml::VariableDefinition {
+class ViewModelVariableDefinition final : public Rml::VariableDefinition {
 public:
-    BindingDefinition() : VariableDefinition(Rml::DataVariableType::Struct) {}
+    ViewModelVariableDefinition() : VariableDefinition(Rml::DataVariableType::Struct) {}
+
     bool Get(void* ptr, Rml::Variant& value) override {
-        value = static_cast<Binding*>(ptr)->value;
+        const auto& v = static_cast<ui::ViewModelNode*>(ptr)->value;
+        switch (v.kind) {
+        case ui::ViewModelValueKind::Bool:
+            value = v.flag;
+            return true;
+        case ui::ViewModelValueKind::Int:
+            value = v.integer;
+            return true;
+        case ui::ViewModelValueKind::Float:
+            value = v.number;
+            return true;
+        case ui::ViewModelValueKind::Text:
+            value = v.text;
+            return true;
+        }
+        value = Rml::String{};
         return true;
     }
-    core::i32 Size(void* ptr) override { return static_cast<core::i32>(static_cast<Binding*>(ptr)->rows.size()); }
+
+    core::i32 Size(void* ptr) override {
+        return static_cast<core::i32>(static_cast<ui::ViewModelNode*>(ptr)->rows.size());
+    }
+
     Rml::DataVariable Child(void* ptr, const Rml::DataAddressEntry& address) override {
-        auto& node = *static_cast<Binding*>(ptr);
+        auto& node = *static_cast<ui::ViewModelNode*>(ptr);
         if (address.index >= 0) {
             if (address.index >= Size(ptr)) return {};
             return {this, &node.rows[static_cast<core::usize>(address.index)]};
@@ -253,24 +233,36 @@ void ForwardNavigation(Rml::Context& context, OverlayInputEvent::Kind kind) {
 } // namespace
 
 struct OverlayHost::Impl final : Rml::EventListener {
-    Binding bindings{};
-    BindingDefinition definition{};
+    ui::ViewModelStore viewmodel{};
+    ViewModelVariableDefinition definition{};
     core::StringMap<Rml::DataModelConstructor> models{};
     core::StringSet invalid_roots{};
+    core::StringMap<core::Str> focused_by_screen{};
+    core::StringMap<bool> body_classes{};
     std::vector<OverlayAction> actions{};
+    const ui::ScreenRegistry* screen_registry = nullptr;
+    const ui::ComponentRegistry* component_registry = nullptr;
+    OverlayTextureFallback tex_fallback{};
 
     void ProcessEvent(Rml::Event& event) override {
         auto* target = event.GetTargetElement();
         if (!target) return;
         const auto* doc = target->GetOwnerDocument();
         if (!doc || !doc->IsVisible()) return;
+        const core::StrView screen = ScreenId(*doc, screen_registry);
+        if (event.GetId() == Rml::EventId::Focus) {
+            if (!target->GetId().empty() && !screen.empty()) {
+                focused_by_screen.insert_or_assign(core::Str{screen}, target->GetId());
+            }
+            return;
+        }
         while (target && target != doc) {
             const auto action = target->GetAttribute<Rml::String>("data-action", {});
             if (!action.empty() || target->GetTagName() == "button" || event.GetId() == Rml::EventId::Change) {
                 const auto& id = action.empty() ? target->GetId() : action;
                 if (!id.empty())
                     actions.push_back(
-                        {core::Str{ScreenId(*doc)}, id,
+                        {core::Str{screen}, id,
                          event.GetParameter<Rml::String>("value", target->GetAttribute<Rml::String>("value", {})),
                          event.GetId() == Rml::EventId::Change ? OverlayAction::Kind::ValueChanged
                                                                : OverlayAction::Kind::Click});
@@ -286,6 +278,9 @@ struct OverlayHost::Impl final : Rml::EventListener {
             {static_cast<core::u32>(std::max(1, viewport_width)), static_cast<core::u32>(std::max(1, viewport_height))},
             context->GetDensityIndependentPixelRatio());
         doc->SetClass("layout-handheld", handheld);
+        for (const auto& [cls, enabled] : body_classes) {
+            doc->SetClass(cls, enabled);
+        }
     }
 
     void SyncAllDocumentLayoutClasses() const {
@@ -294,8 +289,20 @@ struct OverlayHost::Impl final : Rml::EventListener {
         for (core::i32 i = 0; i < count; ++i) ApplyLayoutClasses(context->GetDocument(i));
     }
 
-    bool Load(const Rml::String& markup, const Rml::String& path) {
-        if (markup.empty()) return false;
+    [[nodiscard]] Rml::ElementDocument* FindDocument(core::StrView screen_id) const noexcept {
+        if (context == nullptr) return nullptr;
+        for (core::i32 i = 0; i < context->GetNumDocuments(); ++i) {
+            if (auto* doc = context->GetDocument(i); doc != nullptr && ScreenId(*doc, screen_registry) == screen_id) {
+                return doc;
+            }
+        }
+        return nullptr;
+    }
+
+    bool Load(const Rml::String& raw_markup, const Rml::String& path, bool show_on_load = true) {
+        if (raw_markup.empty()) return false;
+        const Rml::String markup =
+            component_registry != nullptr ? component_registry->ExpandMarkup(raw_markup) : raw_markup;
         if (markup.contains("data-model")) {
             ModelDiscovery discovery;
             discovery.RegisterCDATATag("style");
@@ -306,8 +313,10 @@ struct OverlayHost::Impl final : Rml::EventListener {
                 if (models.contains(name)) continue;
                 auto model = context->CreateDataModel(name, nullptr, true);
                 if (!model) return false;
-                for (auto& [root, node] : bindings.fields)
+                internal::RegisterRmlDataTransforms(model);
+                for (const auto& [root, node] : viewmodel.Roots()) {
                     if (!model.BindCustomDataVariable(root, {&definition, node.get()})) invalid_roots.insert(root);
+                }
                 models.emplace(name, model);
             }
         }
@@ -316,10 +325,34 @@ struct OverlayHost::Impl final : Rml::EventListener {
         ApplyLayoutClasses(doc);
         doc->AddEventListener(Rml::EventId::Click, this);
         doc->AddEventListener(Rml::EventId::Change, this);
-        doc->Show();
+        doc->AddEventListener(Rml::EventId::Focus, this, true);
+        if (show_on_load) {
+            doc->Show();
+        } else {
+            doc->Hide();
+        }
         ++content_generation;
         return true;
     }
+
+    void ApplyTypedBinding(core::StrView key, const ui::ViewModelValue& value) {
+        const core::StrView root = key.substr(0u, key.find_first_of(".["));
+        if (root.empty() || invalid_roots.contains(root)) return;
+        const bool added = viewmodel.RootField(root) == nullptr;
+        if (!viewmodel.Set(key, value) && !added) return;
+        ui::ViewModelNode* node = viewmodel.RootFieldMutable(root);
+        if (node == nullptr) return;
+        const core::Str name{root};
+        for (auto& [_, model] : models) {
+            if (added && !model.BindCustomDataVariable(name, {&definition, node})) {
+                invalid_roots.insert(name);
+                return;
+            }
+            model.GetModelHandle().DirtyVariable(name);
+        }
+        ++content_generation;
+    }
+
     OverlayFileLoader file_loader{};
     Rml::String context_name{};
     Rml::Context* context = nullptr;
@@ -350,6 +383,70 @@ void OverlayHost::SetFileLoader(OverlayFileLoader loader) noexcept {
     if (m_impl) m_impl->file_loader = loader;
 }
 
+void OverlayHost::SetScreenRegistry(const ui::ScreenRegistry* registry) noexcept {
+    if (m_impl) m_impl->screen_registry = registry;
+}
+
+void OverlayHost::SetComponentRegistry(const ui::ComponentRegistry* components) noexcept {
+    if (m_impl) m_impl->component_registry = components;
+}
+
+void OverlayHost::SetTextureFallback(OverlayTextureFallback fallback) noexcept {
+    if (m_impl) m_impl->tex_fallback = fallback;
+}
+
+void OverlayHost::SetBodyClass(core::StrView class_name, bool enabled) {
+    if (!m_impl || class_name.empty()) return;
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    const auto it = m_impl->body_classes.find(class_name);
+    if (it != m_impl->body_classes.end() && it->second == enabled) return;
+    m_impl->body_classes.insert_or_assign(core::Str{class_name}, enabled);
+    if (m_impl->initialized && m_impl->context != nullptr) {
+        m_impl->SyncAllDocumentLayoutClasses();
+        ++m_impl->content_generation;
+    }
+}
+
+void OverlayHost::SetInputGlyphFamily(core::u8 glyph_family) noexcept {
+    if (internal::ActiveInputGlyphFamily() == glyph_family) return;
+    internal::SetActiveInputGlyphFamily(glyph_family);
+    if (!IsInitialized() || m_impl->context == nullptr) return;
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    internal::RefreshGlyphElements(*m_impl->context);
+    ++m_impl->content_generation;
+}
+
+bool OverlayHost::SetFocus(core::StrView screen_id, core::StrView element_id) {
+    if (!IsInitialized() || m_impl->context == nullptr || screen_id.empty() || element_id.empty()) return false;
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    Rml::ElementDocument* doc = m_impl->FindDocument(screen_id);
+    if (doc == nullptr || !doc->IsVisible()) return false;
+    Rml::Element* target = doc->GetElementById(Rml::String{element_id});
+    if (target == nullptr) return false;
+    if (!target->Focus()) return false;
+    m_impl->focused_by_screen.insert_or_assign(core::Str{screen_id}, core::Str{element_id});
+    ++m_impl->content_generation;
+    return true;
+}
+
+core::Str OverlayHost::FocusedElementId(core::StrView screen_id) const {
+    if (!IsInitialized() || screen_id.empty()) return {};
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    const auto it = m_impl->focused_by_screen.find(screen_id);
+    return it != m_impl->focused_by_screen.end() ? it->second : core::Str{};
+}
+
+bool OverlayHost::HasDocumentLoaded(core::StrView screen_id) const noexcept {
+    if (!IsInitialized() || m_impl->context == nullptr || screen_id.empty()) return false;
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    return m_impl->FindDocument(screen_id) != nullptr;
+}
+
 bool OverlayHost::Initialize(core::i32 viewport_width, core::i32 viewport_height, core::StrView context_name) {
     if (m_impl->initialized) Shutdown();
     auto& runtime = GlobalRmlRuntime();
@@ -362,7 +459,7 @@ bool OverlayHost::Initialize(core::i32 viewport_width, core::i32 viewport_height
     if (Rml::GetContext(name) != nullptr) {
         name += "#" + std::to_string(runtime.next_context_id++);
     }
-    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
+    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->tex_fallback, m_impl->elapsed};
     m_impl->context = Rml::CreateContext(name, Rml::Vector2i{w, h});
     if (m_impl->context == nullptr) {
         runtime.ReleaseLocked();
@@ -381,14 +478,15 @@ void OverlayHost::Shutdown() noexcept {
     auto& runtime = GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
     if (m_impl->context != nullptr) {
-        ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
+        ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->tex_fallback, m_impl->elapsed};
         m_impl->context->UnloadAllDocuments();
         Rml::RemoveContext(m_impl->context_name);
         m_impl->context = nullptr;
     }
     m_impl->models.clear();
     m_impl->invalid_roots.clear();
-    m_impl->bindings = {};
+    m_impl->viewmodel.Clear();
+    m_impl->focused_by_screen.clear();
     m_impl->actions.clear();
     m_impl->context_name.clear();
     m_impl->initialized = false;
@@ -442,20 +540,14 @@ void OverlayHost::SyncBinding(core::StrView key, core::StrView value) {
     if (!IsInitialized() || key.empty()) return;
     auto& runtime = GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
-    const auto root = key.substr(0, key.find_first_of(".["));
-    if (root.empty() || m_impl->invalid_roots.contains(root)) return;
-    const bool added = !m_impl->bindings.fields.contains(root);
-    auto& node = m_impl->bindings.Field(root);
-    if (!node.Assign(key.substr(root.size()), value) && !added) return;
-    const core::Str name{root};
-    for (auto& [_, model] : m_impl->models) {
-        if (added && !model.BindCustomDataVariable(name, {&m_impl->definition, &node})) {
-            m_impl->invalid_roots.insert(name);
-            return;
-        }
-        model.GetModelHandle().DirtyVariable(name);
-    }
-    ++m_impl->content_generation;
+    m_impl->ApplyTypedBinding(key, ui::ViewModelValue::Text(value));
+}
+
+void OverlayHost::SyncTypedBinding(core::StrView key, const ui::ViewModelValue& value) {
+    if (!IsInitialized() || key.empty()) return;
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    m_impl->ApplyTypedBinding(key, value);
 }
 
 void OverlayHost::SetScreenVisible(core::StrView screen_id, bool visible) {
@@ -464,11 +556,8 @@ void OverlayHost::SetScreenVisible(core::StrView screen_id, bool visible) {
         return;
     auto& runtime = GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
-    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
-    auto& context = *m_impl->context;
-    for (core::i32 i = 0; i < context.GetNumDocuments(); ++i) {
-        auto* doc = context.GetDocument(i);
-        if (!doc || ScreenId(*doc) != screen_id) continue;
+    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->tex_fallback, m_impl->elapsed};
+    if (auto* doc = m_impl->FindDocument(screen_id); doc != nullptr) {
         if (visible == doc->IsVisible()) return;
         if (visible)
             doc->Show();
@@ -478,9 +567,15 @@ void OverlayHost::SetScreenVisible(core::StrView screen_id, bool visible) {
         return;
     }
     if (!visible || !m_impl->file_loader.read) return;
-    const auto path = "ui/screens/" + core::Str{screen_id} + ".rml";
+    core::Str path = "ui/screens/" + core::Str{screen_id} + ".rml";
+    if (m_impl->screen_registry != nullptr) {
+        if (const auto* desc = m_impl->screen_registry->Find(screen_id);
+            desc != nullptr && !desc->document_path.empty()) {
+            path = desc->document_path;
+        }
+    }
     core::Str markup;
-    if (m_impl->file_loader.read(m_impl->file_loader.ctx, path, markup)) m_impl->Load(markup, path);
+    if (m_impl->file_loader.read(m_impl->file_loader.ctx, path, markup)) m_impl->Load(markup, path, true);
 }
 
 core::u32 OverlayHost::ReplacedScreensMask() const noexcept {
@@ -491,7 +586,8 @@ core::u32 OverlayHost::ReplacedScreensMask() const noexcept {
     for (core::i32 i = 0; i < m_impl->context->GetNumDocuments(); ++i) {
         const auto* doc = m_impl->context->GetDocument(i);
         if (!doc || !doc->IsVisible()) continue;
-        mask |= OverlayScreenMask(ScreenId(*doc));
+        const core::StrView id = ScreenId(*doc, m_impl->screen_registry);
+        mask |= m_impl->screen_registry != nullptr ? m_impl->screen_registry->MaskForScreen(id) : OverlayScreenMask(id);
     }
     return mask;
 }
@@ -500,7 +596,7 @@ void OverlayHost::ForwardInput(const OverlayInputEvent& ev) {
     if (!HasActiveDocument()) return;
     auto& runtime = GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
-    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
+    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->tex_fallback, m_impl->elapsed};
     auto& context = *m_impl->context;
     using Kind = OverlayInputEvent::Kind;
     switch (ev.kind) {
@@ -548,7 +644,7 @@ bool OverlayHost::LoadFontFace(core::StrView font_path, bool fallback_face) {
     if (!IsInitialized()) return false;
     auto& runtime = GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
-    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
+    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->tex_fallback, m_impl->elapsed};
     const bool ok = Rml::LoadFontFace(Rml::String{font_path}, fallback_face);
     if (ok) ++m_impl->content_generation;
     return ok;
@@ -582,19 +678,30 @@ bool OverlayHost::LoadDocument(core::StrView document_path) {
     if (!IsInitialized() || m_impl->context == nullptr || document_path.empty()) return false;
     auto& runtime = GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
-    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
+    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->tex_fallback, m_impl->elapsed};
     core::Str markup;
     const auto loader = m_impl->file_loader;
     return loader.read && loader.read(loader.ctx, document_path, markup) &&
-           m_impl->Load(markup, Rml::String{document_path});
+           m_impl->Load(markup, Rml::String{document_path}, true);
+}
+
+bool OverlayHost::LoadDocumentHidden(core::StrView document_path) {
+    if (!IsInitialized() || m_impl->context == nullptr || document_path.empty()) return false;
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->tex_fallback, m_impl->elapsed};
+    core::Str markup;
+    const auto loader = m_impl->file_loader;
+    return loader.read && loader.read(loader.ctx, document_path, markup) &&
+           m_impl->Load(markup, Rml::String{document_path}, false);
 }
 
 bool OverlayHost::LoadDocumentFromMemory(core::StrView document_markup) {
     if (!IsInitialized() || m_impl->context == nullptr) return false;
     auto& runtime = GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
-    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
-    return m_impl->Load(Rml::String{document_markup}, "[document from memory]");
+    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->tex_fallback, m_impl->elapsed};
+    return m_impl->Load(Rml::String{document_markup}, "[document from memory]", true);
 }
 
 bool OverlayHost::LoadDefaultDocument() {
@@ -614,7 +721,7 @@ void OverlayHost::HideAllDocuments() {
     if (!IsInitialized() || m_impl->context == nullptr) return;
     auto& runtime = GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
-    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
+    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->tex_fallback, m_impl->elapsed};
     bool changed = false;
     for (core::i32 i = 0; i < m_impl->context->GetNumDocuments(); ++i) {
         if (auto* doc = m_impl->context->GetDocument(i); doc != nullptr && doc->IsVisible()) {
@@ -631,8 +738,9 @@ void OverlayHost::UnloadAllDocuments() {
     if (!IsInitialized() || m_impl->context == nullptr) return;
     auto& runtime = GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
-    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
+    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->tex_fallback, m_impl->elapsed};
     m_impl->context->UnloadAllDocuments();
+    m_impl->focused_by_screen.clear();
     m_impl->actions.clear();
     ++m_impl->content_generation;
 }
@@ -649,7 +757,7 @@ void OverlayHost::UpdateAndRender(OverlayFrameOutput& out_frame) {
     if (!IsInitialized() || m_impl->context == nullptr) return;
     auto& runtime = GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
-    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
+    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->tex_fallback, m_impl->elapsed};
     m_impl->context->Update();
     runtime.render.BeginFrame(out_frame);
     m_impl->context->Render();
@@ -670,6 +778,20 @@ core::u64 OverlayHost::ActiveHostCount() noexcept {
     return 0u;
 }
 void OverlayHost::SetFileLoader(OverlayFileLoader) noexcept {}
+void OverlayHost::SetScreenRegistry(const ui::ScreenRegistry*) noexcept {}
+void OverlayHost::SetComponentRegistry(const ui::ComponentRegistry*) noexcept {}
+void OverlayHost::SetTextureFallback(OverlayTextureFallback) noexcept {}
+void OverlayHost::SetBodyClass(core::StrView, bool) {}
+void OverlayHost::SetInputGlyphFamily(core::u8) noexcept {}
+bool OverlayHost::SetFocus(core::StrView, core::StrView) {
+    return false;
+}
+core::Str OverlayHost::FocusedElementId(core::StrView) const {
+    return {};
+}
+bool OverlayHost::HasDocumentLoaded(core::StrView) const noexcept {
+    return false;
+}
 bool OverlayHost::Initialize(core::i32, core::i32, core::StrView) {
     return false;
 }
@@ -683,6 +805,7 @@ bool OverlayHost::HasActiveDocument() const noexcept {
 void OverlayHost::Resize(core::i32, core::i32) {}
 void OverlayHost::SetDpRatio(core::f32) {}
 void OverlayHost::SyncBinding(core::StrView, core::StrView) {}
+void OverlayHost::SyncTypedBinding(core::StrView, const ui::ViewModelValue&) {}
 void OverlayHost::SetScreenVisible(core::StrView, bool) {}
 void OverlayHost::ForwardInput(const OverlayInputEvent&) {}
 std::vector<OverlayAction> OverlayHost::DrainActions() {
@@ -703,6 +826,9 @@ bool OverlayHost::LoadDefaultSystemFonts(core::StrView) {
     return false;
 }
 bool OverlayHost::LoadDocument(core::StrView) {
+    return false;
+}
+bool OverlayHost::LoadDocumentHidden(core::StrView) {
     return false;
 }
 bool OverlayHost::LoadDocumentFromMemory(core::StrView) {

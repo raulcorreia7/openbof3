@@ -92,6 +92,80 @@ void TextI18nBridge::SetGlyphDrawCallback(TextGlyphDrawFn fn, void* user_data) n
 void TextI18nBridge::Clear() noexcept {
     m_observed.clear();
     m_last_source_key = 0u;
+    ClearLiveDialogue();
+}
+
+Str TextI18nBridge::DecodeBof3MessageBytes(const u8* bytes, ::core::usize max_len) {
+    if (bytes == nullptr || max_len == 0u) return {};
+    Str out;
+    out.reserve(std::min<::core::usize>(max_len, 256u));
+    for (::core::usize i = 0u; i < max_len; ++i) {
+        const u8 c = bytes[i];
+        if (c == 0x00u || c == 0xFEu) break;
+        if (c == 0x01u || c == 0x02u || c == '\n') {
+            if (!out.empty() && out.back() != '\n') out.push_back('\n');
+            continue;
+        }
+        if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+            out.push_back(static_cast<char>(c));
+            continue;
+        }
+        switch (c) {
+        case 0x20u:
+        case 0xFFu:
+            out.push_back(' ');
+            break;
+        case 0x3Au:
+            out.push_back('(');
+            break;
+        case 0x3Bu:
+            out.push_back(')');
+            break;
+        case 0x3Cu:
+        case 0x8Du:
+            out.push_back(',');
+            break;
+        case 0x3Du:
+            out.push_back('-');
+            break;
+        case 0x3Eu:
+            out.push_back('.');
+            break;
+        case 0x5Cu:
+            out.push_back('?');
+            break;
+        case 0x5Du:
+            out.push_back('!');
+            break;
+        case 0x8Bu:
+            out.push_back('+');
+            break;
+        case 0x8Eu:
+            out.push_back('\'');
+            break;
+        case 0x8Fu:
+            out.push_back(':');
+            break;
+        default:
+            if (c >= 0x21u && c <= 0x7Eu) out.push_back(static_cast<char>(c));
+            break;
+        }
+    }
+    while (!out.empty() && (out.back() == ' ' || out.back() == '\n')) out.pop_back();
+    const ::core::usize first = out.find_first_not_of(" \n");
+    if (first == Str::npos) return {};
+    if (first > 0u) out.erase(0u, first);
+    return out;
+}
+
+void TextI18nBridge::SetLiveDialogue(StrView speaker, StrView body) {
+    m_live_dialogue_speaker.assign(speaker);
+    m_live_dialogue_body.assign(body);
+}
+
+void TextI18nBridge::ClearLiveDialogue() noexcept {
+    m_live_dialogue_speaker.clear();
+    m_live_dialogue_body.clear();
 }
 
 Str TextI18nBridge::ResolveTranslation(const TextObservation& obs) const {
@@ -142,6 +216,13 @@ void TextI18nBridge::Observe(const u8* source, i32 family, i32 group, i32 slot, 
     }
 
     Str resolved = ResolveTranslation(obs);
+    if (family == 0) {
+        if (!resolved.empty()) {
+            m_live_dialogue_body = resolved;
+        } else if (Str decoded = DecodeBof3MessageBytes(source, 255u); !decoded.empty()) {
+            m_live_dialogue_body = std::move(decoded);
+        }
+    }
     CachedSlot entry{};
     entry.obs = obs;
     entry.content_revision = rev;
