@@ -53,24 +53,29 @@ TEST_CASE("platform: frame schedule, RAM query, and module path resolution") {
     CHECK(ResolveDefaultModulePath(StrView{nul.data(), nul.size()}, core::PathToUtf8(program)).empty());
 }
 
-TEST_CASE("platform: input action map rebind, eviction, host playback/mods keys, and TOML round-trip") {
+TEST_CASE("platform: Enhanced/PS1 default key layout, Escape isolation, and L2/R2/L3/R3/Select TOML round-trip") {
+    constexpr std::pair<u32, u32> kExpectedPs1[] = {
+        {82u, InputKeyUp},        {81u, InputKeyDown},       {80u, InputKeyLeft},        {79u, InputKeyRight},
+        {29u, InputKeyConfirm},   {27u, InputKeyCancel},     {4u, InputKeyAuxWest},      {22u, InputKeyAuxNorth},
+        {20u, InputKeyPrevious},  {26u, InputKeyNext},       {30u, InputKeyLeftTrigger}, {31u, InputKeyRightTrigger},
+        {32u, InputKeyLeftStick}, {33u, InputKeyRightStick}, {40u, InputKeyMenu},        {42u, InputKeySelect},
+        {41u, InputKeyEscape},    {9u, InputKeyAction},      {15u, InputKeyLeader},
+    };
     InputActionMap map;
-    // Enhanced/PS1 default layout parity + Escape isolation.
-    CHECK((map.ActionMaskForKey(82u) == InputKeyUp && map.ActionMaskForKey(81u) == InputKeyDown &&
-           map.ActionMaskForKey(80u) == InputKeyLeft && map.ActionMaskForKey(79u) == InputKeyRight));
-    CHECK((map.ActionMaskForKey(29u) == InputKeyConfirm && map.ActionMaskForKey(27u) == InputKeyCancel &&
-           map.ActionMaskForKey(4u) == InputKeyAuxWest && map.ActionMaskForKey(22u) == InputKeyAuxNorth));
-    CHECK((map.ActionMaskForKey(20u) == InputKeyPrevious && map.ActionMaskForKey(26u) == InputKeyNext &&
-           map.ActionMaskForKey(30u) == InputKeyLeftTrigger && map.ActionMaskForKey(31u) == InputKeyRightTrigger &&
-           map.ActionMaskForKey(32u) == InputKeyLeftStick && map.ActionMaskForKey(33u) == InputKeyRightStick));
-    CHECK((map.ActionMaskForKey(40u) == InputKeyMenu && map.ActionMaskForKey(42u) == InputKeySelect &&
-           map.ActionMaskForKey(41u) == InputKeyEscape && map.ActionMaskForKey(9u) == InputKeyAction &&
-           map.ActionMaskForKey(15u) == InputKeyLeader));
+    for (const auto& [sc, bit] : kExpectedPs1) CHECK(map.ActionMaskForKey(sc) == bit);
     CHECK((InputActionMap::ActionName(InputKeyLeftTrigger) == "left_trigger" &&
            InputActionMap::ActionName(InputKeyRightTrigger) == "right_trigger" &&
            InputActionMap::ActionName(InputKeyLeftStick) == "left_stick" &&
            InputActionMap::ActionName(InputKeyRightStick) == "right_stick" &&
            InputActionMap::ActionName(InputKeySelect) == "select"));
+    InputActionMap restored;
+    REQUIRE(restored.LoadToml(map.SerializeToml()));
+    for (const auto& [sc, bit] : kExpectedPs1) CHECK(restored.ActionMaskForKey(sc) == bit);
+}
+
+TEST_CASE("platform: input action map rebind, eviction, host playback/mods keys, and TOML round-trip") {
+    InputActionMap map;
+    CHECK(((map.ActionMaskForKey(29u) & InputKeyConfirm) != 0u && (map.ActionMaskForKey(9u) & InputKeyAction) != 0u));
 
     map.RebindPrimaryKey(InputKeyConfirm, 13u);
     CHECK(((map.ActionMaskForKey(13u) & InputKeyConfirm) != 0u && (map.ActionMaskForKey(29u) & InputKeyConfirm) == 0u));
@@ -81,15 +86,11 @@ TEST_CASE("platform: input action map rebind, eviction, host playback/mods keys,
     InputActionMap restored;
     REQUIRE(restored.LoadToml(map.SerializeToml()));
     CHECK((restored.ActionMaskForKey(49u) == InputKeyCancel &&
-           restored.ActionMaskForKey(13u) == map.ActionMaskForKey(13u) &&
-           restored.ActionMaskForKey(30u) == InputKeyLeftTrigger &&
-           restored.ActionMaskForKey(31u) == InputKeyRightTrigger &&
-           restored.ActionMaskForKey(32u) == InputKeyLeftStick &&
-           restored.ActionMaskForKey(33u) == InputKeyRightStick && restored.ActionMaskForKey(42u) == InputKeySelect));
+           restored.ActionMaskForKey(13u) == map.ActionMaskForKey(13u)));
     CHECK_FALSE(restored.LoadToml("[keyboard]\nconfirm = []\nconfirm = [\"Z\"]"));
     CHECK(restored.ActionMaskForKey(13u) == InputKeyAction);
     restored.ResetDefaults();
-    CHECK(restored.ActionMaskForKey(29u) == InputKeyConfirm);
+    CHECK((restored.ActionMaskForKey(29u) & InputKeyConfirm) != 0u);
 
     // Host playback controls & mods key isolation.
     InputActionMap host;

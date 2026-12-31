@@ -396,27 +396,32 @@ void OnDecompSetResumeSite(u8 site) {
 
 u16 MapInputMaskToPsxWireMask(u32 held_mask, ::core::f32 look_x, ::core::f32 look_y) noexcept {
     constexpr ::core::f32 kRightStickRotateThreshold = 0.35f;
+    constexpr std::pair<u32, u16> kMaskToWire[] = {
+        {sdk::kInputUp, psx::detail::kUp},
+        {sdk::kInputDown, psx::detail::kDown},
+        {sdk::kInputLeft, psx::detail::kLeft},
+        {sdk::kInputRight, psx::detail::kRight},
+        {sdk::kInputConfirm, psx::detail::kCross},
+        {sdk::kInputCancel, psx::detail::kCircle},
+        {sdk::kInputMenu, psx::detail::kStart},
+        {sdk::kInputAuxWest | sdk::kInputAction, psx::detail::kSquare},
+        {sdk::kInputAuxNorth, psx::detail::kTriangle},
+        {sdk::kInputPrevious, psx::detail::kL1},
+        {sdk::kInputNext, psx::detail::kR1},
+        {sdk::kInputLeftTrigger, psx::detail::kL2},
+        {sdk::kInputRightTrigger, psx::detail::kR2},
+        {sdk::kInputSelect, psx::detail::kSelect},
+        {sdk::kInputLeftStick, psx::detail::kL3},
+        {sdk::kInputRightStick, psx::detail::kR3},
+    };
     u16 wire = 0u;
-    if ((held_mask & sdk::kInputUp) != 0u) wire |= psx::detail::kUp;
-    if ((held_mask & sdk::kInputDown) != 0u) wire |= psx::detail::kDown;
-    if ((held_mask & sdk::kInputLeft) != 0u) wire |= psx::detail::kLeft;
-    if ((held_mask & sdk::kInputRight) != 0u) wire |= psx::detail::kRight;
-    if ((held_mask & sdk::kInputConfirm) != 0u) wire |= psx::detail::kCross;
-    if ((held_mask & sdk::kInputCancel) != 0u) wire |= psx::detail::kCircle;
-    if ((held_mask & sdk::kInputMenu) != 0u) wire |= psx::detail::kStart;
-    if ((held_mask & (sdk::kInputAuxWest | sdk::kInputAction)) != 0u) wire |= psx::detail::kSquare;
-    if ((held_mask & sdk::kInputAuxNorth) != 0u) wire |= psx::detail::kTriangle;
-    if ((held_mask & sdk::kInputPrevious) != 0u) wire |= psx::detail::kL1;
-    if ((held_mask & sdk::kInputNext) != 0u) wire |= psx::detail::kR1;
-    if ((held_mask & sdk::kInputLeftTrigger) != 0u) wire |= psx::detail::kL2;
-    if ((held_mask & sdk::kInputRightTrigger) != 0u) wire |= psx::detail::kR2;
+    for (const auto& [sdk_bits, psx_bit] : kMaskToWire) {
+        if ((held_mask & sdk_bits) != 0u) wire |= psx_bit;
+    }
     if ((held_mask & sdk::kInputLeader) != 0u &&
         (held_mask & (sdk::kInputLeftTrigger | sdk::kInputRightTrigger)) == 0u) {
         wire |= psx::detail::kR2;
     }
-    if ((held_mask & sdk::kInputSelect) != 0u) wire |= psx::detail::kSelect;
-    if ((held_mask & sdk::kInputLeftStick) != 0u) wire |= psx::detail::kL3;
-    if ((held_mask & sdk::kInputRightStick) != 0u) wire |= psx::detail::kR3;
     const ::core::f32 abs_x = look_x < 0.0f ? -look_x : look_x;
     const ::core::f32 abs_y = look_y < 0.0f ? -look_y : look_y;
     if (abs_x >= kRightStickRotateThreshold && abs_x >= abs_y) {
