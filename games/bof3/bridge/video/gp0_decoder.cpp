@@ -97,6 +97,10 @@ void Gp0Decoder::PopulatePrimOwnerMeta(const Gp0DecodeContext& ctx, DisplayPageB
     prim.bucket = ctx.draw_bucket;
     prim.scene_layer = ctx.scene_layer;
     prim.owner_name = owner.name;
+    prim.clearance = owner.clearance;
+    prim.shadow_root = owner.shadow_root;
+    prim.anchor_row = static_cast<f32>(owner.anchor_y + ctx.gpu.draw_offset_y + owner.offset.y - page.origin_y) +
+                      (psx::PrecisionEnabled() ? owner.sub_y : 0.0f);
     prim.support_y = owner.has_world_pos ? owner.world_y : 0.0f;
     prim.battle_role = owner.battle_role;
     prim.owner_anchored = owner.anchored;

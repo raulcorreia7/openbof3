@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <span>
 
 namespace bof3::bridge {
 namespace {
@@ -65,10 +66,52 @@ constexpr u32 kLayerGameUi = 11u;
 
 [[nodiscard]] constexpr bool SameMetaClass(const sdk::DrawMeta& a, const sdk::DrawMeta& b) noexcept {
     if (a.render_class != b.render_class || a.flags != b.flags || a.reserved != b.reserved) return false;
+    if ((a.flags & contract::kDrawMetaFlagScreenSupport) != 0u) {
+        return a.draw_id == b.draw_id && a.support_y == b.support_y;
+    }
     if (a.render_class == static_cast<u8>(sdk::RenderClass::Actor)) {
         return a.draw_id == b.draw_id && std::fabs(a.support_y - b.support_y) < 0.5f;
     }
     return true;
+}
+
+// Model owners identify the object in the upper word and the individual face in the lower word.
+// Tile walls have no object identity. They block shadows and never become freestanding casters.
+[[nodiscard]] constexpr u64 ShadowOwner(const RecordedPrim& prim) noexcept {
+    if (prim.shadow_root != 0u) return prim.shadow_root;
+    constexpr u64 kModelOwnerMask = 0xFFFF'FFFF'0000'0000ULL;
+    return prim.owner_raised ? prim.owner_name & kModelOwnerMask : prim.owner_name;
+}
+
+void ExtendSupport(const VramTextureCache& vram, const DisplayPageBuffer& page, const RecordedPrim& p, f32& row) {
+    const auto* v = page.vertices.data() + p.first_vertex;
+    // A native origin can lie inside the torso. Scan only rows below the current support,
+    // respecting palette holes and the same mirrored UV endpoints as the color pass.
+    row = std::max(row, p.anchor_row);
+    constexpr u8 kCellCorners = 4u;
+    if (!p.textured || p.vertex_count != kCellCorners || v[2].y <= row || v[2].y <= v[0].y || v[0].y != v[1].y ||
+        v[2].y != v[kCellCorners - 1u].y)
+        return;
+    const f32 width = std::abs(v[1].u - v[0].u);
+    const f32 height = std::abs(v[2].v - v[0].v);
+    const bool valid_extent = width >= 1.0f && width <= kVramW && height >= 1.0f && height <= kVramH;
+    if (!valid_extent) return;
+    const auto w = static_cast<i32>(width);
+    const auto h = static_cast<i32>(height);
+    const f32 step = (v[2].y - v[0].y) / static_cast<f32>(h);
+    for (i32 iy = h - 1; iy >= 0; --iy) {
+        const f32 bottom = v[0].y + static_cast<f32>(iy + 1) * step;
+        if (bottom <= row) break;
+        const f32 t = (static_cast<f32>(iy) + 0.5f) / static_cast<f32>(h);
+        const f32 tex_y = std::lerp(v[0].v, v[2].v, t);
+        for (i32 ix = 0; ix < w; ++ix) {
+            const f32 tex_x = std::lerp(v[0].u, v[1].u, (static_cast<f32>(ix) + 0.5f) / static_cast<f32>(w));
+            if (vram.SampleTexelRgb555(p.tpage, p.clut, p.twin, tex_x, tex_y, p.painted_shadow) != 0u) {
+                row = bottom;
+                return;
+            }
+        }
+    }
 }
 
 struct CameraFocals {
@@ -394,6 +437,104 @@ void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services
     (void)sdk::SubmitShadowCasters(&services, m_flush_casters);
 }
 
+void SceneEmitter::Support::AddPanel(const DisplayPageBuffer& page, const RecordedPrim& p) {
+    const auto vertices = std::span{page.vertices}.subspan(p.first_vertex, p.vertex_count);
+    for (const auto& v : vertices) row = std::max(row, v.y);
+    if (faces++ == 0u) {
+        for (const auto& v : vertices) common[common_count++] = {v.x, v.y};
+    } else {
+        for (u8 i = common_count; i > 0u; --i) {
+            auto& point = common[i - 1u];
+            if (std::ranges::none_of(vertices, [&](const auto& v) { return point.x == v.x && point.y == v.y; })) {
+                point = common[--common_count];
+            }
+        }
+    }
+}
+
+void SceneEmitter::GatherSupport(const VramTextureCache& vram, const DisplayPageBuffer& page, const RecordedPrim& p) {
+    const u32 blend = (static_cast<u32>(p.tpage) >> 5u) & 3u;
+    // A mixed palette still contains opaque body texels during a fade.
+    if ((p.owner_anchored || p.owner_raised) && ShadowOwner(p) != 0u && (!p.semi || (p.textured && blend == 0u)) &&
+        p.bucket != psx::DrawBucket::Effect && p.bucket != psx::DrawBucket::EffectFront) {
+        auto& support = m_support_rows[ShadowOwner(p)];
+        support.origin = std::max(support.origin, p.anchor_row);
+        if (p.owner_raised) {
+            support.AddPanel(page, p);
+        } else {
+            ExtendSupport(vram, page, p, support.row);
+        }
+    }
+}
+
+void SceneEmitter::SmoothSupports(u64 tick) {
+    // Filter pose-dependent trim only. Camera movement and the ground anchor stay responsive.
+    constexpr f32 kPoseCutRows = 12.0f;
+    constexpr f32 kTrimTauFrames = 3.0f;
+    for (auto& [id, support] : m_support_rows) {
+        if (support.faces > 2u && support.common_count == 2u) {
+            const auto& a = support.common[0];
+            const auto& b = support.common[1];
+            if (std::abs(a.y - b.y) > std::abs(a.x - b.x)) support.row = std::max(a.y, b.y);
+        }
+        support.tick = tick;
+        support.offset = support.row - support.origin;
+        if (const auto prev = m_last_support.find(id); prev != m_last_support.end() &&
+                                                       support.tick >= prev->second.tick && support.origin != 0.0f &&
+                                                       std::abs(support.offset - prev->second.offset) < kPoseCutRows) {
+            const auto dt = static_cast<f32>(support.tick - prev->second.tick);
+            support.offset = std::lerp(prev->second.offset, support.offset, 1.0f - std::exp(-dt / kTrimTauFrames));
+            support.row = support.origin + support.offset;
+        }
+    }
+}
+
+void SceneEmitter::BuildOwnerSupports(const VramTextureCache& vram, const EmitFrameContext& ctx, bool hd_lighting) {
+    const auto& page = ctx.page;
+    m_owner_view_z.clear();
+    constexpr u8 kMaxFaceCorners = 4u;
+    m_last_support.swap(m_support_rows);
+    m_support_rows.clear();
+    if (m_support_epoch != ctx.warp_epoch) {
+        m_last_support.clear();
+        m_support_epoch = ctx.warp_epoch;
+    }
+    for (const auto& p : page.prims) {
+        if (p.owner_name == 0u || p.vertex_count == 0u || p.vertex_count > kMaxFaceCorners ||
+            static_cast<usize>(p.first_vertex) + p.vertex_count > page.vertices.size()) {
+            continue;
+        }
+        if (hd_lighting) GatherSupport(vram, page, p);
+        for (u8 i = 0u; i < p.vertex_count; ++i) {
+            const f32 vz = page.vertices[static_cast<usize>(p.first_vertex) + i].view_z;
+            if (vz > 0.0f && std::isfinite(vz)) {
+                auto [it, inserted] = m_owner_view_z.try_emplace(p.owner_name, vz);
+                if (!inserted) it->second = std::min(it->second, vz);
+                break;
+            }
+        }
+    }
+    SmoothSupports(ctx.frame_counter);
+}
+
+void SceneEmitter::SetShadowMeta(sdk::DrawMeta& meta, const RecordedPrim& prim, f32 base_hf) const {
+    // Every cell of an actor shares one projected origin, including mirrored and scaled cells.
+    if (const auto it = m_support_rows.find(ShadowOwner(prim));
+        it != m_support_rows.end() && (meta.render_class == static_cast<u8>(sdk::RenderClass::Actor) ||
+                                       meta.render_class == static_cast<u8>(sdk::RenderClass::RaisedProp))) {
+        meta.flags |= contract::kDrawMetaFlagScreenSupport;
+        meta.draw_id = kDynamicMeshDrawIdTag | (ShadowOwner(prim) & kDrawIdPayloadMask);
+        meta.support_y = (it->second.row + prim.clearance) / base_hf;
+        if (prim.clearance > 1.0f)
+            meta.flags &= static_cast<u8>(~sdk::kDrawMetaFlagGrounded);
+        else
+            meta.flags |= sdk::kDrawMetaFlagGrounded;
+    } else if (meta.render_class == static_cast<u8>(sdk::RenderClass::Terrain) &&
+               prim.bucket != psx::DrawBucket::Backdrop && !prim.semi && prim.owner_name != 0u) {
+        meta.flags |= contract::kDrawMetaFlagShadowReceiver;
+    }
+}
+
 void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramTextureCache& vram,
                                  const EmitFrameContext& ctx) {
     if (!sdk::SupportsRender(&services)) return;
@@ -518,22 +659,7 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
         eff_policy.hd_lighting && page.has_field_env && (page.field_env.flags & SceneEnvFlagChrysm) != 0u;
     ChrysmLightAccum chrysm_accum{};
 
-    m_owner_view_z.clear();
-    for (usize pi = 0u; pi < prim_total; ++pi) {
-        const RecordedPrim& p = page.prims[pi];
-        if (p.owner_name == 0u || p.vertex_count == 0u ||
-            static_cast<usize>(p.first_vertex) + p.vertex_count > page.vertices.size()) {
-            continue;
-        }
-        for (u8 i = 0u; i < p.vertex_count; ++i) {
-            const f32 vz = page.vertices[static_cast<usize>(p.first_vertex) + i].view_z;
-            if (vz > 0.0f && std::isfinite(vz)) {
-                auto [it, inserted] = m_owner_view_z.try_emplace(p.owner_name, vz);
-                if (!inserted) it->second = std::min(it->second, vz);
-                break;
-            }
-        }
-    }
+    BuildOwnerSupports(vram, ctx, eff_policy.hd_lighting);
 
     const SpriteCompositionRegistry* active_comp_reg =
         (eff_policy.sprite_composition && m_diag.sprite_extensions_enabled)
@@ -688,8 +814,9 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
             }
         }
 
-        const sdk::DrawMeta meta = BuildPrimDrawMeta(prim, layer, abr, ui_bucket, is_actor, is_additive_effect,
-                                                     is_chrysm_facet, widescreen_active, min_lx, max_lx, base_wf);
+        sdk::DrawMeta meta = BuildPrimDrawMeta(prim, layer, abr, ui_bucket, is_actor, is_additive_effect,
+                                               is_chrysm_facet, widescreen_active, min_lx, max_lx, base_wf);
+        if (eff_policy.hd_lighting) SetShadowMeta(meta, prim, base_hf);
         const psx::HiddenSlots hidden = eff_policy.hd_lighting ? prim.painted_shadow : psx::HiddenSlots{};
 
         bool has_composed = false;
@@ -742,7 +869,12 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
                 const auto slot = vram.ResolveTexture(services, part.tpage, part.clut, prim.twin,
                                                       StpMaskMode::AllOpaque, part.painted_shadow, ctx.frame_counter);
                 if (!slot.has_value()) continue;
-                auto& s = ensure_slice(layer, slot->tex_id, sdk::kBlendAlpha, false, 0u, scissor, meta);
+                auto part_meta = meta;
+                if ((part.inherit_flags & kSpriteInheritShadow) == 0u) {
+                    part_meta.flags &=
+                        static_cast<u8>(~(contract::kDrawMetaFlagScreenSupport | sdk::kDrawMetaFlagGrounded));
+                }
+                auto& s = ensure_slice(layer, slot->tex_id, sdk::kBlendAlpha, false, 0u, scissor, part_meta);
                 const u32 lb = static_cast<u32>(m_flush_vertices.size() - s.vertex_offset);
                 const f32 x0 = min_lx + part.draw_x, y0 = min_ly + part.draw_y;
                 const f32 x1 = x0 + static_cast<f32>(part.w), y1 = y0 + static_cast<f32>(part.h);

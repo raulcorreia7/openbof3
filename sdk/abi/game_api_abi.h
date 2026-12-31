@@ -325,6 +325,8 @@ typedef struct EngineEnvironment {
 #define ENGINE_DRAW_META_FLAG_GROUNDED 2u
 #define ENGINE_DRAW_META_FLAG_OCCLUDER 4u
 #define ENGINE_DRAW_META_FLAG_WIDESCREEN_STAGED 8u
+#define ENGINE_DRAW_META_FLAG_SCREEN_SUPPORT 16u  /* support_y is the normalized screen row of the ground anchor. */
+#define ENGINE_DRAW_META_FLAG_SHADOW_RECEIVER 32u /* Surface accepts projected silhouettes. */
 
 typedef struct EngineDrawMeta {
     uint32_t struct_size;

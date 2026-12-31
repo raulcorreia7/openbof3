@@ -13,7 +13,8 @@ using namespace rhi;
 using namespace internal;
 
 void Renderer::Impl::RetireHdrTargets() noexcept {
-    for (TextureHandle* th : {&hdr_color, &hdr_lit, &scene_receiver, &rc_c0, &rc_c1, &bloom_a, &bloom_b}) {
+    for (TextureHandle* th :
+         {&hdr_color, &hdr_lit, &scene_receiver, &shadow_mask, &rc_c0, &rc_c1, &bloom_a, &bloom_b}) {
         if (*th) {
             device.DestroyTexture(*th);
             *th = {};
@@ -139,7 +140,7 @@ bool Renderer::Impl::EnsureHdrTargets(UVec2 extent, bool need_bloom) {
     };
     if (!black_tex) return fail_and_latch();
     if (!hdr_color || !hdr_lit || !scene_receiver || hdr_size != extent) {
-        DestroyTextureSlots(device, {&hdr_color, &hdr_lit, &scene_receiver, &rc_c0, &rc_c1});
+        DestroyTextureSlots(device, {&hdr_color, &hdr_lit, &scene_receiver, &shadow_mask, &rc_c0, &rc_c1});
         hdr_color = device.CreateTexture({extent.x, extent.y, 1u, hdr_format, "hdr_color", true, true});
         hdr_lit = device.CreateTexture({extent.x, extent.y, 1u, hdr_format, "hdr_lit", true, true});
         scene_receiver =

@@ -148,7 +148,9 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
     float actor_mask = (actor_mode > 0.5) ? 1.0 : 0.0;
     float water_str = max(u_scene.water_wet_time.y, 0.0);
     float water_mask = 0.0;
-    if (water_str > 0.001 && actor_mask < 0.5) {
+    // An explicit floor takes priority over color heuristics on blue stone and ice.
+    bool dry_floor = (meta_flags & 32u) != 0u && !meta_is_water;
+    if (water_str > 0.001 && actor_mask < 0.5 && !dry_floor) {
         water_mask = meta_is_water ? max(eval_water_mask(base_srgb.rgb), 0.85) : eval_water_mask(base_srgb.rgb);
     }
     float extra_flags = (water_mask > 0.20) ? 2.0 : 0.0;

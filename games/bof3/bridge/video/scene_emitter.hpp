@@ -13,6 +13,8 @@
 #include "games/bof3/bridge/video/vram_texture_cache.hpp"
 
 #include <ankerl/unordered_dense.h>
+#include <array>
+#include <limits>
 #include <sdk/game_api.hpp>
 #include <vector>
 
@@ -46,6 +48,10 @@ public:
     static constexpr ::core::u8 kAutoPresentationPhase = 0xFFu;
 
     SceneEmitter();
+    void ResetSupport() noexcept {
+        m_support_rows.clear();
+        m_last_support.clear();
+    }
 
     void SetEnhancementPolicy(const EnhancementPolicy& policy) noexcept { m_policy = policy; }
     [[nodiscard]] const EnhancementPolicy& Policy() const noexcept { return m_policy; }
@@ -101,6 +107,24 @@ private:
     ::core::u8 m_phase_override = kAutoPresentationPhase;
 
     ankerl::unordered_dense::map<::core::u64, ::core::f32> m_owner_view_z;
+    void BuildOwnerSupports(const VramTextureCache& vram, const EmitFrameContext& ctx, bool hd_lighting);
+    void GatherSupport(const VramTextureCache& vram, const DisplayPageBuffer& page, const RecordedPrim& p);
+    void SmoothSupports(::core::u64 tick);
+    void SetShadowMeta(sdk::DrawMeta& meta, const RecordedPrim& prim, ::core::f32 base_hf) const;
+    struct Support {
+        void AddPanel(const DisplayPageBuffer& page, const RecordedPrim& p);
+        // Crossed billboard panels share a vertical edge at the trunk. Outer corners extend past its base.
+        std::array<sdk::Float2, 4> common{};
+        ::core::u8 common_count = 0u;
+        ::core::u32 faces = 0u;
+        ::core::f32 row = std::numeric_limits<::core::f32>::lowest();
+        ::core::f32 origin = 0.0f;
+        ::core::f32 offset = 0.0f;
+        ::core::u64 tick = 0u;
+    };
+    ankerl::unordered_dense::map<::core::u64, Support> m_support_rows;
+    ankerl::unordered_dense::map<::core::u64, Support> m_last_support;
+    ::core::u64 m_support_epoch = 0u;
     ResolvedSpriteComposition m_resolved_comp{};
 
     std::vector<sdk::MeshVertex> m_flush_vertices;

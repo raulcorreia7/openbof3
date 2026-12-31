@@ -55,6 +55,9 @@ struct RecordedPrim {
     psx::SceneLayer scene_layer = psx::SceneLayer::Inactive;
     ::core::u64 owner_name = 0u;
     ::core::f32 support_y = 0.0f;
+    ::core::f32 anchor_row = 0.0f;
+    ::core::f32 clearance = 0.0f;
+    ::core::u64 shadow_root = 0u;
     ::core::u8 battle_role = 0u;
     bool owner_anchored = false;
     bool owner_raised = false;

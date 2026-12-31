@@ -341,7 +341,7 @@ struct ShadowCasterDesc {
     f32 radius = 0.0f;
     f32 height = 0.0f;
     f32 opacity = 1.0f;
-    u32 entity_id = 0u;
+    u64 entity_id = 0u;
     bool grounded = true;
     bool active = false;
 };

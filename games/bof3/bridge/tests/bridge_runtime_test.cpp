@@ -533,6 +533,7 @@ TEST_CASE("DecompGameHost rejects snapshots with mismatched build fingerprint") 
 
 TEST_CASE("VideoBridge shifts mirrored POLY_FT4 UVs +1 without double-shifting 255-wrapped cells") {
     struct UvCapture {
+        sdk::DrawMeta owner{};
         f32 min_u = 10.0f;
         f32 max_u = -10.0f;
         u32 verts = 0u;
@@ -545,7 +546,10 @@ TEST_CASE("VideoBridge shifts mirrored POLY_FT4 UVs +1 without double-shifting 2
     render.set_camera = [](void*, const sdk::CameraView*) -> bool { return true; };
     render.set_environment = [](void*, const sdk::SceneEnvironment*) -> bool { return true; };
     render.draw_sprites = [](void*, const sdk::SpriteDraw*, usize) -> bool { return true; };
-    render.submit_draw_meta = [](void*, const sdk::DrawMeta*, usize) -> bool { return true; };
+    render.submit_draw_meta = [](void* h, const sdk::DrawMeta* meta, usize count) -> bool {
+        if (count != 0u) static_cast<UvCapture*>(h)->owner = meta[0];
+        return true;
+    };
     render.draw_meshes = [](void* h, const sdk::MeshDraw* meshes, usize count) -> bool {
         auto* c = static_cast<UvCapture*>(h);
         for (usize m = 0u; m < count; ++m) {
@@ -599,6 +603,56 @@ TEST_CASE("VideoBridge shifts mirrored POLY_FT4 UVs +1 without double-shifting 2
     REQUIRE(uv.verts >= 4u);
     CHECK(uv.min_u == doctest::Approx(0.0f / 256.0f).epsilon(1e-4));
     CHECK(uv.max_u == doctest::Approx(4.0f / 256.0f).epsilon(1e-4));
+
+    // The final opaque row is 25. Two transparent rows follow it, and the actor floats three pixels up.
+    const std::array<u32, 2> palette{0x7fff0000u, 0u};
+    const std::array<u32, 1> sole{0x1111u};
+    video.LoadImage({.x = 0, .y = 0, .w = 4, .h = 1}, palette.data());
+    video.LoadImage({.x = 0, .y = 5, .w = 2, .h = 1}, sole.data());
+    video.BeginFrame();
+    video.SetDrawBucket(psx::DrawBucket::BattleScene);
+    psx::SetPrimitiveOwner(
+        [](const void*, const ::core::i16** anchor) -> u64 {
+            static constexpr ::core::i16 kOrigin[]{40, 22};
+            *anchor = kOrigin;
+            return 17u;
+        },
+        {.sprite_placement = [](const void*, psx::PrimitiveOwner* owner) {
+            owner->clearance = 3.0f;
+            owner->shadow_root = 41u;
+        }});
+    const auto pushed = video.PushPrim(mirrored_wrap.data(), static_cast<i32>(mirrored_wrap.size()));
+    psx::SetPrimitiveOwner(nullptr);
+    REQUIRE(pushed == 9);
+    video.EndFrame();
+    std::vector<u8> page;
+    video.CaptureScene(page);
+    REQUIRE(page.size() > sizeof(FieldEnvironment));
+    video.RestoreScene(std::span{page}.first(sizeof(FieldEnvironment)));
+    uv = {};
+    video.RestoreScene(page);
+    video.FlushToEngine(&services, 1280u, 720u, false);
+    CHECK(uv.owner.draw_id == ((1ULL << 61u) | 41u));
+    CHECK((uv.owner.flags & ENGINE_DRAW_META_FLAG_SCREEN_SUPPORT) != 0u);
+    CHECK((uv.owner.flags & ENGINE_DRAW_META_FLAG_GROUNDED) == 0u);
+    CHECK(uv.owner.support_y == doctest::Approx(29.0f / 240.0f));
+
+    // Crossed foliage panels share one vertical trunk. A forward leaf corner is below the trunk.
+    video.BeginFrame();
+    video.SetDrawBucket(psx::DrawBucket::FieldScene);
+    psx::SetPrimitiveOwner([](const void*, const ::core::i16**) -> u64 { return 7ULL << 32u; },
+                           {.raised = [](u64) { return true; }});
+    for (const u32 offset : {0u, 3u, 8u}) {
+        auto panel = mirrored_wrap;
+        panel[1] += offset << 16u;
+        panel[5] += offset << 16u;
+        CHECK(video.PushPrim(panel.data(), static_cast<i32>(panel.size())) == 9);
+    }
+    psx::SetPrimitiveOwner(nullptr);
+    video.EndFrame();
+    video.FlushToEngine(&services, 1280u, 720u, false);
+    CHECK(uv.owner.render_class == ENGINE_RENDER_CLASS_RAISED_PROP);
+    CHECK(uv.owner.support_y == doctest::Approx(28.0f / 240.0f));
 }
 
 TEST_CASE("CARD2 PsyQ compatibility ABI uses void signatures matching libcard") {

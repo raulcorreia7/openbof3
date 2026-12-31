@@ -517,7 +517,6 @@ WorldLightingState BuildWorldLightingState(const sim::SceneEnvironment& env, con
     out.ao_strength = ResolveAoStrength(post.ambient_occlusion);
     out.shadows_enabled =
         out.shadow_strength > 0.0f || out.ao_strength > 0.0f || out.contact_strength > 0.0f || post.modern_shadows;
-    out.has_explicit_shadow_casters = fx.ActiveShadowCasterCount() > 0u;
     out.is_interior = env.interior;
     const auto occ_mode = static_cast<OcclusionRevealMode>(
         std::min<u8>(post.occlusion_reveal, static_cast<u8>(OcclusionRevealMode::Contour)));
@@ -531,6 +530,13 @@ WorldLightingState BuildWorldLightingState(const sim::SceneEnvironment& env, con
     return out;
 }
 
+Vec2 ProjectSunShadow(Vec3 sun_direction, const WorldCameraAnchor& camera) noexcept {
+    if (!camera.valid) return {-sun_direction.x, sun_direction.z * kShadowIsoYScale};
+    const Vec2 away{-sun_direction.x, -sun_direction.z};
+    return {away.x * camera.right_xz.x + away.y * camera.right_xz.y,
+            -(away.x * camera.forward_xz.x + away.y * camera.forward_xz.y) * kShadowIsoYScale};
+}
+
 CharacterShadowProjection SolveCharacterShadow(Vec2 foot_screen_px, f32 radius_px, f32 height_px,
                                                const WorldLightingState& lighting) noexcept {
     CharacterShadowProjection out{};
@@ -542,15 +548,8 @@ CharacterShadowProjection SolveCharacterShadow(Vec2 foot_screen_px, f32 radius_p
     const f32 aspect = view_w / view_h;
 
     const f32 sun_elev = std::clamp(lighting.sun_direction.y, kShadowMinSunElev, 1.0f);
-    Vec2 sun_cast_raw{-lighting.sun_direction.x, lighting.sun_direction.z * kShadowIsoYScale};
-    if (lighting.camera_anchor.valid) {
-        const Vec2 away_world_xz{-lighting.sun_direction.x, -lighting.sun_direction.z};
-        const Vec2& r = lighting.camera_anchor.right_xz;
-        const Vec2& f = lighting.camera_anchor.forward_xz;
-        sun_cast_raw = Vec2{away_world_xz.x * r.x + away_world_xz.y * r.y,
-                            -(away_world_xz.x * f.x + away_world_xz.y * f.y) * kShadowIsoYScale};
-    }
-    const Vec2 sun_cast_dir = SafeNormalize2(sun_cast_raw, kDefaultSunCastDir);
+    const Vec2 sun_cast_dir =
+        SafeNormalize2(ProjectSunShadow(lighting.sun_direction, lighting.camera_anchor), kDefaultSunCastDir);
     const f32 sun_weight = lighting.sun_intensity * std::max(kShadowMinSunLuma, Luma(lighting.sun_color));
 
     Vec2 weighted_dir = sun_cast_dir * sun_weight;

@@ -79,6 +79,16 @@ struct Scene {
     std::vector<ProjectedSpriteMeta> projected_sprite_meta;
     SceneLocalLightBlock local_lights{};
     TextureHandle particle_atlas_tex{};
+    struct SpriteShadow {
+        u64 owner = 0u;
+        f32 row = 0.0f;
+        bool grounded = false;
+        bool world_space = false;
+        bool operator==(const SpriteShadow&) const = default;
+    };
+    bool project_sprite_shadows = false;
+    std::vector<SpriteShadow> sprite_shadows;
+    ankerl::unordered_dense::set<u64> explicit_shadow_ids;
     ShadowTemporalSmoother shadow_smoother{};
     WidescreenWingRevealTracker wing_reveal{};
     u64 last_camera_cut_epoch = 0u;
@@ -119,7 +129,7 @@ struct Scene {
     bool Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewport, Caption& cached);
     bool Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images);
     void AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool, UVec2 viewport,
-                          const WorldLightingState* lighting = nullptr);
+                          const WorldLightingState* lighting = nullptr, f32 dt_sec = 0.0f);
 };
 
 struct WorldTextureSlot {
@@ -141,6 +151,7 @@ struct CharacterShadowQuadParams {
     f32 dt_sec = 0.0f;
     f32 cast_radius_px = 0.0f;
     f32 altitude = 0.0f;
+    bool grounded = true;
 };
 
 inline constexpr u32 kParticleAtlasCols = 3u;
