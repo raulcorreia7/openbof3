@@ -25,10 +25,11 @@ with flat namespaces:
 - `bof3::{retail,data,l10n}` strictly inside `games/bof3/`
 - `sdk`, `openbof` in `sdk/`
 
-Guidelines:
-
 - Keep public interfaces shallow and implementations deep. Pass explicit inputs and outputs instead
   of reaching into ambient state or hidden globals.
+- Check include direction and link dependencies together. Keep retail formats, texture selection
+  and game rules in the game layer. Pass generic handles and descriptors to the engine. Resolve
+  real textures through the existing importer and VFS before considering a placeholder.
 - Favor flat composition over deep inheritance hierarchies and use narrow, swappable interfaces at
   backend seams (`engine/rhi`, platform, audio).
 - Group related private state or service pointers into segregated nested domain structs (for
@@ -43,9 +44,14 @@ Guidelines:
   ratio with one widescreen-aware formula).
 - Keep hot-path data contiguous and data-oriented, and avoid heap allocation in steady-state
   simulation, render, and real-time audio callbacks.
-- Keep game modules dynamically loaded (`game.{so,dylib,dll}`) behind pure C11 or declared SDK
-  contracts. Do not link `engine_client`, `libSDL3`, or `bof3_importer` into `engine_sim`,
-  `game.so`, or `host_headless`.
+- Use the versioned C11 ABI in `sdk/abi/` across the dynamically loaded game module boundary.
+  Keep C++ adapters on their own side. Exchange plain data, opaque handles and C callbacks.
+  Keep C++ containers, exceptions, object layouts and engine-private state within their owner.
+- Document the owner and lifetime of every borrowed buffer, handle and callback. Pair transferred
+  resources with a release operation from the allocating module. Check version and available
+  structure size before reading optional fields. Test compatibility with the existing C consumer.
+- Do not link `engine_client`, `libSDL3`, or `bof3_importer` into `engine_sim`, `game.so`, or
+  `host_headless`.
 - Keep every public header self-contained; verify with `make headers`.
 
 ## C++ engine and Rust tool boundary
@@ -160,7 +166,11 @@ core simulation logic, public domain headers, or hot loops.
 
 ## File decomposition and complexity limits
 
-- Keep each file focused on one cohesive responsibility.
+- Keep each file focused on one cohesive responsibility. Extend the existing implementation and
+  its regression suite before adding files. Remove superseded paths and redundant wrappers while
+  preserving distinct test cases. Follow the
+  [native tooling rules](../AGENTS.md#workspace-branches-and-engineering-rules)
+  before introducing a helper script or build step.
 - Target a soft cyclomatic complexity of `CCN <= 15` for ordinary functions and helpers, with a
   strict hard ceiling of `CCN < 25` (`lizard -C 24 -w engine hosts sdk games --exclude '*/tests/*'`)
   reserved for genuinely complex state machines, binary codecs, parsers, and dispatchers. Split
@@ -197,6 +207,9 @@ OpenBOF uses explicit value types and generational handles instead of an entity-
   double-hyphen separators.
 
 ## Verification commands
+
+Follow the [mandatory verification gate](../AGENTS.md#mandatory-verification-gate) and
+[proof requirements for every pull request](../AGENTS.md#proof-for-every-pull-request).
 
 Run from the repository root with your pinned toolchain on `PATH`:
 
