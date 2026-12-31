@@ -304,8 +304,6 @@ void Client::HandleHostCommands(Command& cmd) {
             return;
         }
     }
-    if (cmd.input.pressed_mask & InputKeyEscape) cmd.input.pressed_mask |= InputKeyCancel;
-    if (cmd.input.held_mask & InputKeyEscape) cmd.input.held_mask |= InputKeyCancel;
 }
 
 // Caller guarantees mods are allowed and the session is not vanilla.

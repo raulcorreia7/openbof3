@@ -184,13 +184,22 @@ test("normalizeTurbo, keyCodeMask, and gamepadMask match engine ABI bits", () =>
   assert.equal(normalizeTurbo("bad"), 1);
 
   assert.equal(keyCodeMask("ArrowUp"), INPUT_BITS.up);
+  assert.equal(keyCodeMask("ArrowDown"), INPUT_BITS.down);
+  assert.equal(keyCodeMask("ArrowLeft"), INPUT_BITS.left);
+  assert.equal(keyCodeMask("ArrowRight"), INPUT_BITS.right);
   assert.equal(keyCodeMask("KeyZ"), INPUT_BITS.confirm);
   assert.equal(keyCodeMask("KeyX"), INPUT_BITS.cancel);
-  assert.equal(keyCodeMask("KeyC"), INPUT_BITS.auxWest);
-  assert.equal(keyCodeMask("KeyV"), INPUT_BITS.auxNorth);
+  assert.equal(keyCodeMask("KeyA"), INPUT_BITS.auxWest);
+  assert.equal(keyCodeMask("KeyS"), INPUT_BITS.auxNorth);
   assert.equal(keyCodeMask("KeyQ"), INPUT_BITS.previous);
-  assert.equal(keyCodeMask("KeyE"), INPUT_BITS.next);
-  assert.equal(keyCodeMask("KeyM"), INPUT_BITS.menu);
+  assert.equal(keyCodeMask("KeyW"), INPUT_BITS.next);
+  assert.equal(keyCodeMask("Digit1"), INPUT_BITS.l2);
+  assert.equal(keyCodeMask("Digit2"), INPUT_BITS.r2);
+  assert.equal(keyCodeMask("Digit3"), INPUT_BITS.l3);
+  assert.equal(keyCodeMask("Digit4"), INPUT_BITS.r3);
+  assert.equal(keyCodeMask("Enter"), INPUT_BITS.menu);
+  assert.equal(keyCodeMask("Backspace"), INPUT_BITS.select);
+  assert.equal(keyCodeMask("Escape"), 0);
 
   const buttons = Array.from({ length: 16 }, () => ({ pressed: false }));
   buttons[0] = { pressed: true }; // A / Confirm
@@ -198,18 +207,31 @@ test("normalizeTurbo, keyCodeMask, and gamepadMask match engine ABI bits", () =>
   buttons[5] = { pressed: true }; // R1 / Next
   buttons[8] = { pressed: true }; // Select
   buttons[9] = { pressed: true }; // Start / Menu
-  const mask = gamepadMask({ buttons, axes: [-0.8, 0.7] });
+  buttons[10] = { pressed: true }; // L3
+  buttons[11] = { pressed: true }; // R3
+  const mask = gamepadMask({ buttons, axes: [-0.8, 0.7, -0.9, 0.1] });
   assert.equal(
     mask,
     INPUT_BITS.left |
       INPUT_BITS.down |
       INPUT_BITS.confirm |
       INPUT_BITS.auxNorth |
+      INPUT_BITS.previous |
       INPUT_BITS.next |
       INPUT_BITS.select |
-      INPUT_BITS.menu,
+      INPUT_BITS.menu |
+      INPUT_BITS.l3 |
+      INPUT_BITS.r3,
   );
-  assert.equal(pollGamepadMask([null, { buttons, axes: [0, 0] }]), mask & ~(INPUT_BITS.left | INPUT_BITS.down));
+  const rightStickR1 = gamepadMask({ buttons: [], axes: [0, 0, 0.85, 0.1] });
+  assert.equal(rightStickR1, INPUT_BITS.next);
+  const rightStickL1 = gamepadMask({ buttons: [], axes: [0, 0, -0.85, -0.1] });
+  assert.equal(rightStickL1, INPUT_BITS.previous);
+  assert.equal(gamepadMask({ buttons: [], axes: [0, 0, 0.2, 0.9] }), 0);
+  assert.equal(
+    pollGamepadMask([null, { buttons, axes: [0, 0] }]),
+    mask & ~(INPUT_BITS.left | INPUT_BITS.down | INPUT_BITS.previous),
+  );
 });
 
 test("WebGPU presenter creates 4 ABR blend pipelines and draws per-batch", async () => {

@@ -392,7 +392,10 @@ void OnDecompSetResumeSite(u8 site) {
     psx::SetResumeSite(site);
 }
 
-u16 MapInputMaskToPsxWireMask(u32 held_mask) noexcept {
+} // namespace
+
+u16 MapInputMaskToPsxWireMask(u32 held_mask, ::core::f32 look_x, ::core::f32 look_y) noexcept {
+    constexpr ::core::f32 kRightStickRotateThreshold = 0.35f;
     u16 wire = 0u;
     if ((held_mask & sdk::kInputUp) != 0u) wire |= psx::detail::kUp;
     if ((held_mask & sdk::kInputDown) != 0u) wire |= psx::detail::kDown;
@@ -401,17 +404,28 @@ u16 MapInputMaskToPsxWireMask(u32 held_mask) noexcept {
     if ((held_mask & sdk::kInputConfirm) != 0u) wire |= psx::detail::kCross;
     if ((held_mask & sdk::kInputCancel) != 0u) wire |= psx::detail::kCircle;
     if ((held_mask & sdk::kInputMenu) != 0u) wire |= psx::detail::kStart;
-    if ((held_mask & sdk::kInputAuxWest) != 0u) wire |= psx::detail::kSquare;
+    if ((held_mask & (sdk::kInputAuxWest | sdk::kInputAction)) != 0u) wire |= psx::detail::kSquare;
     if ((held_mask & sdk::kInputAuxNorth) != 0u) wire |= psx::detail::kTriangle;
     if ((held_mask & sdk::kInputPrevious) != 0u) wire |= psx::detail::kL1;
     if ((held_mask & sdk::kInputNext) != 0u) wire |= psx::detail::kR1;
     if ((held_mask & sdk::kInputLeftTrigger) != 0u) wire |= psx::detail::kL2;
     if ((held_mask & sdk::kInputRightTrigger) != 0u) wire |= psx::detail::kR2;
+    if ((held_mask & sdk::kInputLeader) != 0u &&
+        (held_mask & (sdk::kInputLeftTrigger | sdk::kInputRightTrigger)) == 0u) {
+        wire |= psx::detail::kR2;
+    }
     if ((held_mask & sdk::kInputSelect) != 0u) wire |= psx::detail::kSelect;
     if ((held_mask & sdk::kInputLeftStick) != 0u) wire |= psx::detail::kL3;
     if ((held_mask & sdk::kInputRightStick) != 0u) wire |= psx::detail::kR3;
+    const ::core::f32 abs_x = look_x < 0.0f ? -look_x : look_x;
+    const ::core::f32 abs_y = look_y < 0.0f ? -look_y : look_y;
+    if (abs_x >= kRightStickRotateThreshold && abs_x >= abs_y) {
+        wire |= look_x < 0.0f ? psx::detail::kL1 : psx::detail::kR1;
+    }
     return wire;
 }
+
+namespace {
 
 bool DevReloadModsThunk(void* user_data) {
     auto* host = static_cast<DecompGameHost*>(user_data);
@@ -895,7 +909,7 @@ void DecompGameHost::ApplyPadInput(const sdk::GameInput& input) {
         buf.fill(static_cast<char>(0xFFu));
         return buf;
     }();
-    const u16 wire = MapInputMaskToPsxWireMask(input.held_mask);
+    const u16 wire = MapInputMaskToPsxWireMask(input.held_mask, input.look_x, input.look_y);
     const u16 active_low = static_cast<u16>(~wire);
     m_pad_buf[0] = 0x00;
     m_pad_buf[1] = 0x41;
