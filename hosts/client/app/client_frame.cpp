@@ -124,6 +124,10 @@ void Client::HandleHostCommands(Command& cmd) {
         } else {
             m_sim.rewind.InvalidateHistory();
             if (!options.vanilla) (void)m_present.renderer.ReloadSpriteExtensions(m_core.vfs.Snapshot());
+            if (!options.vanilla && m_present.overlay_host && options.ui_document.empty()) {
+                LoadPackOverlayScreens();
+                m_present.ui_router.SyncToHost(*m_present.overlay_host);
+            }
         }
         if (!options.vanilla && !m_present.renderer.ReloadShaders()) {
             std::cerr << "Shader reload rejected: " << m_present.renderer.LastShaderError() << '\n';
@@ -152,9 +156,10 @@ bool Client::OverlayEnabled() const noexcept {
     const auto* host = m_present.overlay_host.get();
     const bool widgets = !m_present.widgets.empty();
     const bool native = m_sim.options.vanilla || m_sim.bridge.perf.vanilla_mode || m_sim.options.preset == "classic";
-    return ShouldRenderOverlayHost(widgets || (host && host->IsInitialized()),
-                                   widgets || (host && host->HasActiveDocument()), m_present.media.PlayingMovie(),
-                                   native);
+    const bool doc_allowed = m_present.document_ui_enabled || m_present.settings_open;
+    return ShouldRenderOverlayHost(widgets || (doc_allowed && host && host->IsInitialized()),
+                                   widgets || (doc_allowed && host && host->HasActiveDocument()),
+                                   m_present.media.PlayingMovie(), native);
 }
 
 u32 Client::ActiveReplacedUiScreensMask() const noexcept {

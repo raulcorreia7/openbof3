@@ -1,4 +1,5 @@
 #include <engine/client/render/visual_fx.hpp>
+#include <engine/client/ui/ui_viewmodel.hpp>
 #include <engine/core/hash.hpp>
 
 #include "client.hpp"
@@ -311,19 +312,16 @@ void SyncValue(IOverlayHost& host, const UIBindingUpdate& update) {
     using Kind = UIBindingUpdate::Kind;
     switch (update.kind) {
     case Kind::Bool:
-        host.SyncBinding(update.key, update.flag ? "1" : "0");
+        host.SyncTypedBinding(update.key, ui::ViewModelValue::Bool(update.flag));
         break;
     case Kind::Int:
-        host.SyncBinding(update.key, IntToStr(update.integer));
+        host.SyncTypedBinding(update.key, ui::ViewModelValue::Int(update.integer));
         break;
-    case Kind::Float: {
-        Str value;
-        AppendFloat(value, update.number);
-        host.SyncBinding(update.key, value);
+    case Kind::Float:
+        host.SyncTypedBinding(update.key, ui::ViewModelValue::Float(update.number));
         break;
-    }
     case Kind::Text:
-        host.SyncBinding(update.key, update.text);
+        host.SyncTypedBinding(update.key, ui::ViewModelValue::Text(update.text));
         break;
     }
 }
@@ -354,13 +352,81 @@ void ShutdownClientPcmCapture(const Client& client) noexcept {
     CaptureRegistry().by_client.erase(&client);
 }
 
+void Client::ApplySettingsBodyClasses() {
+    auto* host = m_present.overlay_host.get();
+    if (host == nullptr || !host->IsInitialized()) return;
+    host->SetBodyClass("high-contrast", m_present.settings_ui.HighContrastEnabled());
+    host->SetBodyClass("reduced-motion", m_present.settings_ui.ReducedMotionEnabled());
+    host->SetBodyClass("safe-clamp-16x9", m_present.settings_ui.SafeClamp16x9Enabled());
+}
+
+bool Client::HandleHostUiAction(const OverlayAction& action) {
+    auto* host = m_present.overlay_host.get();
+    if (host == nullptr) return false;
+    if (action.action_id == "field-open-settings" || action.action_id == "title-settings" ||
+        action.action_id == "settings.open") {
+        m_present.settings_open = true;
+        m_present.settings_ui.SetViewport(m_present.spaces.platform_res);
+        m_present.settings_ui.SyncViewModel(*host);
+        (void)m_present.ui_router.PushScreen("settings_and_mods");
+        m_present.ui_router.SyncToHost(*host);
+        m_present.haptics.Trigger(HapticCueKind::UiTick);
+        return true;
+    }
+    const auto res =
+        m_present.settings_ui.HandleAction(action, m_present.preview, m_present.compare, m_present.spaces.platform_res);
+    if (!res.handled) return false;
+    if (res.backend_toggled) {
+        m_present.document_ui_enabled = res.document_ui_enabled;
+        if (!m_present.document_ui_enabled) {
+            std::vector<Str> to_pop;
+            for (const auto& entry : m_present.ui_router.Stack().Entries()) {
+                if (entry.id != "settings_and_mods") to_pop.push_back(entry.id);
+            }
+            for (const Str& id : to_pop) (void)m_present.ui_router.PopScreen(id);
+        }
+    }
+    if (res.close_requested) {
+        m_present.settings_open = false;
+        (void)m_present.ui_router.PopScreen("settings_and_mods");
+        if (m_present.preview.Active()) ApplyPreviewAction({.action_id = "preview-discard"});
+    }
+    if (res.settings_changed) {
+        ApplySettingsBodyClasses();
+        SyncViewportForFrame();
+    }
+    m_present.settings_ui.SyncViewModel(*host);
+    m_present.ui_router.SyncToHost(*host);
+    m_present.haptics.Trigger(HapticCueKind::UiTick);
+    return true;
+}
+
 void Client::SyncOverlayCommands(f32 dt) {
     auto& commands = m_sim.bridge.frame.ui_commands;
     if (auto* host = m_present.overlay_host.get(); host && host->IsInitialized()) {
+        if (!m_sim.options.offscreen) {
+            const u8 glyph_fam = static_cast<u8>(m_present.window.ActiveInputGlyphFamily());
+            if (glyph_fam != m_present.last_glyph_family) {
+                m_present.last_glyph_family = glyph_fam;
+                host->SetInputGlyphFamily(glyph_fam);
+            }
+        }
         for (const auto& binding : commands.bindings) SyncValue(*host, binding);
         SyncNotifications(*host, m_present.notifications, commands.notifications, dt);
-        for (const auto& screen : commands.hide_screens) host->SetScreenVisible(screen, false);
-        for (const auto& screen : commands.show_screens) host->SetScreenVisible(screen, true);
+        if (m_present.document_ui_enabled) {
+            for (const auto& screen : commands.hide_screens) {
+                if (screen == "settings_and_mods" && m_present.settings_open) continue;
+                (void)m_present.ui_router.SetScreenActive(screen, false);
+            }
+            for (const auto& screen : commands.show_screens) {
+                (void)m_present.ui_router.SetScreenActive(screen, true);
+            }
+        }
+        if (m_present.settings_open) {
+            m_present.settings_ui.SetViewport(m_present.spaces.platform_res);
+            m_present.settings_ui.SyncViewModel(*host);
+        }
+        m_present.ui_router.SyncToHost(*host);
         if (m_present.preview.Active() && !host->HasActiveDocument()) {
             ApplyPreviewAction({.action_id = "preview-discard"});
         }
@@ -464,7 +530,7 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
         }
         bridge.frame.ui_action_queue.push_back(UiActionEvent{
             .action_type = static_cast<u32>(action.kind),
-            .screen_id = OverlayScreenMask(action.screen_id),
+            .screen_id = m_present.screen_registry.MaskForScreen(action.screen_id),
             .element_hash = core::Fnv1a64Str(action.action_id),
             .value_i64 = parsed_value,
         });

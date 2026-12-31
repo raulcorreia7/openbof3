@@ -235,7 +235,8 @@ body.layout-handheld {
     border-width: var(--border-thin);
     border-color: var(--color-border-outer);
     border-radius: var(--radius-sm);
-    decorator: image(corner-top-left scale-none left top), image(corner-top-right scale-none right top),
+    decorator: image(game://ui/panel_tile.png repeat) padding-box,
+               image(corner-top-left scale-none left top), image(corner-top-right scale-none right top),
                image(corner-bottom-left scale-none left bottom), image(corner-bottom-right scale-none right bottom);
 }
 
@@ -347,10 +348,12 @@ body.layout-handheld {
 
 .ui-toast {
     padding: var(--space-sm) var(--space-md);
-    border-width: var(--border-thin);
+    border-width: var(--border-bevel);
     border-radius: var(--radius-sm);
     background-color: var(--color-surface);
     border-color: var(--color-info);
+    decorator: image(game://ui/panel_tile.png repeat) padding-box,
+               ninepatch(frame-outer, frame-inner) border-box;
 }
 
 .ui-toast-error {
@@ -642,4 +645,122 @@ body.layout-handheld {
 
 .is-hidden {
     display: none;
+}
+
+/* Custom RmlUi 6.3 widget primitives: <ui-progress>, <ui-glyph>, <ui-focus-scope>. */
+ui-focus-scope {
+    display: block;
+}
+
+ui-progress {
+    display: block;
+    position: relative;
+    width: 100%;
+    height: var(--bar-height);
+    box-sizing: border-box;
+    overflow: hidden;
+    background-color: var(--color-bg-backdrop);
+    border-width: var(--border-thin);
+    border-color: var(--color-border-inner);
+    border-radius: var(--radius-pill);
+    decorator: image(game://ui/hp_ap_gauge.png repeat);
+}
+
+ui-progress .ui-progress-trail {
+    position: absolute;
+    left: 0dp;
+    top: 0dp;
+    bottom: 0dp;
+    background-color: var(--color-status-warn);
+    border-radius: var(--radius-pill);
+}
+
+ui-progress .ui-progress-fill {
+    position: absolute;
+    left: 0dp;
+    top: 0dp;
+    bottom: 0dp;
+    background-color: var(--color-hp);
+    border-radius: var(--radius-pill);
+}
+
+ui-progress.ui-progress-ap .ui-progress-fill {
+    background-color: var(--color-ap);
+}
+
+ui-progress.ui-progress-boss {
+    height: var(--boss-bar-height);
+    border-color: var(--color-boss-phase);
+}
+
+ui-progress.ui-progress-boss .ui-progress-fill {
+    background-color: var(--color-boss);
+}
+
+ui-progress.is-low .ui-progress-fill {
+    background-color: var(--color-status-warn);
+}
+
+ui-progress.is-critical .ui-progress-fill {
+    background-color: var(--color-status-danger);
+}
+
+ui-glyph {
+    display: inline-block;
+    min-width: 24dp;
+    padding: 2dp var(--space-xs);
+    margin-right: var(--space-xs);
+    text-align: center;
+    vertical-align: middle;
+    font-size: var(--font-size-xs);
+    font-weight: var(--tier-cta-weight);
+    color: var(--color-accent);
+    background-color: var(--color-surface-alt);
+    border-width: var(--border-bevel);
+    border-color: var(--color-border-outer);
+    border-radius: var(--radius-sm);
+    decorator: image(game://ui/panel_tile.png repeat) padding-box,
+               ninepatch(frame-outer, frame-inner) border-box;
+}
+
+/* Strip decorative chrome under WCAG AAA high-contrast mode so >= 7:1 legibility stays unobstructed. */
+body.high-contrast .ui-window,
+body.high-contrast .ui-panel,
+body.high-contrast .ui-modal,
+body.high-contrast .ui-confirm-modal,
+body.high-contrast .ui-dialogue-box,
+body.high-contrast .ui-command-wheel,
+body.high-contrast .ui-help-bar,
+body.high-contrast .ui-status-card,
+body.high-contrast .ui-portrait-card,
+body.high-contrast .ui-boss-bar,
+body.high-contrast .ui-toast,
+body.high-contrast ui-glyph,
+body.high-contrast ui-progress {
+    decorator: none;
+}
+
+.ui-key-hint {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-xs);
+    margin-right: var(--space-md);
+}
+
+.ui-status-warn {
+    background-color: var(--color-status-warn);
+    color: var(--color-cta-text);
+}
+
+.ui-status-danger {
+    background-color: var(--color-status-danger);
+    color: var(--color-text);
+}
+
+.ui-settings-grid {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    margin-top: var(--space-sm);
 }

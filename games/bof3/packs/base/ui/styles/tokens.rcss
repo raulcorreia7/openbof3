@@ -104,6 +104,27 @@ body {
     --opacity-full: 1.0;
 }
 
+/* WCAG AAA (>= 7:1) high-contrast token override toggled via body.high-contrast. */
+body.high-contrast {
+    --color-bg-backdrop: #000000f5;
+    --color-surface: #050a1aff;
+    --color-surface-alt: #0b1636ff;
+    --color-border-outer: #ffffffff;
+    --color-border-inner: #ffe680ff;
+    --color-text: #ffffffff;
+    --color-text-muted: #eef4ffff;
+    --color-accent: #fff066ff;
+    --color-focus: #ffffffff;
+    --border-bevel: 4dp;
+    --border-focus: 4dp;
+}
+
+/* Ultrawide 16:9 HUD safe-zone clamp toggled via body.safe-clamp-16x9. */
+body.safe-clamp-16x9 {
+    --safe-inset-left: 14%;
+    --safe-inset-right: 14%;
+}
+
 .reduced-motion,
 .reduced-motion * {
     transition: none;

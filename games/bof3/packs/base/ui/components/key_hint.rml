@@ -1,0 +1,13 @@
+<template name="key_hint" content="component-key-hint">
+<head>
+    <title>Key Hint Component</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/overlay_skin.rcss" />
+</head>
+<body data-model="bof3_ui">
+    <span class="ui-key-hint">
+        <ui-glyph action="{{prop.action|confirm}}"></ui-glyph>
+        <span class="ui-muted">{{prop.label|Confirm}}</span>
+    </span>
+</body>
+</template>

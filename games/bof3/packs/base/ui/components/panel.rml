@@ -5,9 +5,9 @@
     <link type="text/rcss" href="../styles/overlay_skin.rcss" />
 </head>
 <body data-model="bof3_ui">
-    <div id="component-panel" class="ui-panel" nav-up="auto" nav-down="auto" nav-left="auto" nav-right="auto">
-        <div class="ui-panel-header">{{panel_title}}</div>
-        <div class="ui-panel-body">{{panel_body}}</div>
+    <div id="{{prop.id|component-panel}}" class="ui-panel {{prop.class|}}">
+        <div class="ui-panel-header">{{prop.title|Panel}}</div>
+        <div class="ui-panel-body"><slot /></div>
     </div>
 </body>
 </template>

@@ -5,11 +5,9 @@
     <link type="text/rcss" href="../styles/overlay_skin.rcss" />
 </head>
 <body data-model="bof3_ui">
-    <div id="component-stat-bar" class="ui-stat-bar" nav-up="auto" nav-down="auto" nav-left="auto" nav-right="auto">
-        <span class="ui-muted">{{stat_label}}: {{stat_current}} / {{stat_max}}</span>
-        <div class="ui-stat-bar-track">
-            <div class="ui-stat-bar-fill-hp" data-style-width="(stat_percent != '' ? stat_percent : '0') + '%'"></div>
-        </div>
+    <div class="ui-stat-bar">
+        <span class="ui-muted">{{prop.label|HP}}</span>
+        <ui-progress class="ui-progress-{{prop.kind|hp}}" value="{{prop.value|100}}" max="{{prop.max|100}}"></ui-progress>
     </div>
 </body>
 </template>

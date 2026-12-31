@@ -162,6 +162,7 @@ private:
 
 class RmlRenderBackend final : public Rml::RenderInterface {
 public:
+    void SetFallbackResolver(OverlayTextureFallback fallback) noexcept { m_fallback = fallback; }
     void BeginFrame(OverlayFrameOutput& out_frame) noexcept;
     void EndFrame(core::i32 viewport_w, core::i32 viewport_h, core::u64 content_generation);
     void Reset();
@@ -183,6 +184,7 @@ private:
     void CollectReferencedTextures(OverlayFrameOutput& out_frame) const;
 
     OverlayFrameOutput* m_frame = nullptr;
+    OverlayTextureFallback m_fallback{};
     OverlayScissorRect m_scissor{};
     core::u64 m_next_geometry_id = 1u;
     core::u64 m_next_texture_id = 1u;
@@ -294,6 +296,27 @@ private:
     core::u64 m_next_handle = 1u;
     ankerl::unordered_dense::map<Rml::FileHandle, OpenFile> m_open_files{};
 };
+
+// Custom RmlUi 6.3 widget instancers (<ui-progress>, <ui-glyph>, <ui-focus-scope>)
+// and built-in DataModel pipe transforms (percent, comma, clock, upper, lower, glyph).
+class RmlCustomWidgets {
+public:
+    RmlCustomWidgets();
+    ~RmlCustomWidgets();
+    RmlCustomWidgets(const RmlCustomWidgets&) = delete;
+    RmlCustomWidgets& operator=(const RmlCustomWidgets&) = delete;
+
+    void RegisterAll();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+};
+
+void SetActiveInputGlyphFamily(core::u8 family) noexcept;
+[[nodiscard]] core::u8 ActiveInputGlyphFamily() noexcept;
+void RefreshGlyphElements(Rml::Context& context);
+void RegisterRmlDataTransforms(Rml::DataModelConstructor& model);
 
 #endif
 

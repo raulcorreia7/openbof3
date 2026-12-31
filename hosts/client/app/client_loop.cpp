@@ -184,7 +184,7 @@ void Client::ForwardOverlayInput(sim::InputSnapshot& input) {
     const auto pointer_edges = std::exchange(m_present.pointer_edges, 0u);
     // Pointer edges may arrive between simulation ticks. Publish each event for one tick.
     m_present.pending_actions.clear();
-    if (!OverlayEnabled() || (!m_sim.options.offscreen && !m_present.window.HasFocus())) {
+    if ((!OverlayEnabled() && !m_present.settings_open) || (!m_sim.options.offscreen && !m_present.window.HasFocus())) {
         m_present.widget_actions.clear();
         m_present.pointer_down = false;
         m_present.mod_pointer = false;
@@ -195,7 +195,19 @@ void Client::ForwardOverlayInput(sim::InputSnapshot& input) {
     auto* host = m_present.overlay_host.get();
     input.pressed_mask &= ~pointer_edges;
     const auto edges = input.pressed_mask | input.repeated_mask;
+    const ui::UiInputDecision routing = m_present.ui_router.EvaluateInputRouting();
     if (host && host->HasActiveDocument()) {
+        if (routing.cancel_pops_top && (edges & InputKeyCancel) != 0u) {
+            if (const auto popped = m_present.ui_router.PopTopCancelable(); popped.has_value()) {
+                if (*popped == "settings_and_mods") m_present.settings_open = false;
+                if (m_present.preview.Active()) ApplyPreviewAction({.action_id = "preview-discard"});
+                m_present.ui_router.SyncToHost(*host);
+                input.pressed_mask &= ~InputKeyCancel;
+                input.repeated_mask &= ~InputKeyCancel;
+                m_present.haptics.Trigger(HapticCueKind::UiTick);
+                return;
+            }
+        }
         constexpr std::pair<u32, Kind> kNavigation[] = {
             {InputKeyUp, Kind::Up},           {InputKeyDown, Kind::Down},    {InputKeyLeft, Kind::Left},
             {InputKeyRight, Kind::Right},     {InputKeyNext, Kind::Next},    {InputKeyPrevious, Kind::Previous},
@@ -205,8 +217,16 @@ void Client::ForwardOverlayInput(sim::InputSnapshot& input) {
         if (m_present.preview.Active() && (edges & InputKeyCancel) != 0u)
             ApplyPreviewAction({.action_id = "preview-discard"});
         for (auto& action : host->DrainActions()) {
+            if (HandleHostUiAction(action)) continue;
             ApplyPreviewAction(action);
             m_present.pending_actions.push_back(std::move(action));
+        }
+        if (routing.consume_gameplay_input) {
+            constexpr u32 kUiConsumedKeys = InputKeyUp | InputKeyDown | InputKeyLeft | InputKeyRight | InputKeyConfirm |
+                                            InputKeyCancel | InputKeyNext | InputKeyPrevious | InputKeyMenu;
+            input.held_mask &= ~kUiConsumedKeys;
+            input.pressed_mask &= ~kUiConsumedKeys;
+            input.repeated_mask &= ~kUiConsumedKeys;
         }
     } else if (!m_present.widgets.empty()) {
         auto& gui = m_present.mod_gui;

@@ -1,0 +1,158 @@
+# Canonical screen manifest for Breath of Fire III document UI screens.
+# Loaded by client::ui::ScreenRegistry and enforced by client::ui::UiRouter.
+
+[[screens]]
+id = "field_hud"
+document = "ui/screens/field_hud.rml"
+band = "base_hud"
+role = "hud"
+input_mode = "game_only"
+native_policy = "coexist"
+focus_policy = "remember"
+default_focus_id = "field-open-camp"
+screen_bit = 0
+pause_world_input = false
+cancel_closes = false
+
+[[screens]]
+id = "battle_hud"
+document = "ui/screens/battle_hud.rml"
+band = "base_hud"
+role = "hud"
+input_mode = "game_and_ui"
+native_policy = "replace"
+focus_policy = "remember"
+default_focus_id = "battle-cmd-attack"
+screen_bit = 1
+pause_world_input = false
+cancel_closes = false
+
+[[screens]]
+id = "camp_menu"
+document = "ui/screens/camp_menu.rml"
+band = "menus"
+role = "fullscreen_menu"
+input_mode = "ui_only"
+native_policy = "replace"
+focus_policy = "remember"
+default_focus_id = "camp-tab-party"
+screen_bit = 2
+pause_world_input = false
+cancel_closes = true
+
+[[screens]]
+id = "dialogue_overlay"
+document = "ui/screens/dialogue_overlay.rml"
+band = "dialogue"
+role = "overlay"
+input_mode = "game_and_ui"
+native_policy = "replace"
+focus_policy = "reset"
+default_focus_id = "dialogue-next"
+screen_bit = 3
+pause_world_input = false
+cancel_closes = false
+
+[[screens]]
+id = "shop_menu"
+document = "ui/screens/shop_menu.rml"
+band = "menus"
+role = "fullscreen_menu"
+input_mode = "game_and_ui"
+native_policy = "coexist"
+focus_policy = "remember"
+default_focus_id = ""
+screen_bit = 4
+pause_world_input = false
+cancel_closes = true
+
+[[screens]]
+id = "title_screen"
+document = "ui/screens/title_screen.rml"
+band = "menus"
+role = "fullscreen_menu"
+input_mode = "ui_only"
+native_policy = "coexist"
+focus_policy = "reset"
+default_focus_id = "title-new-game"
+screen_bit = 5
+pause_world_input = false
+cancel_closes = false
+
+[[screens]]
+id = "settings_and_mods"
+document = "ui/screens/settings_and_mods.rml"
+band = "menus"
+role = "modal"
+input_mode = "ui_only"
+native_policy = "coexist"
+focus_policy = "remember"
+default_focus_id = "tab-play"
+screen_bit = 6
+pause_world_input = true
+cancel_closes = true
+
+[[screens]]
+id = "world_map"
+document = "ui/screens/world_map.rml"
+band = "base_hud"
+role = "hud"
+input_mode = "game_only"
+native_policy = "coexist"
+focus_policy = "remember"
+default_focus_id = ""
+screen_bit = 7
+pause_world_input = false
+cancel_closes = false
+
+[[screens]]
+id = "fishing_hud"
+document = "ui/screens/fishing_hud.rml"
+band = "base_hud"
+role = "hud"
+input_mode = "game_only"
+native_policy = "coexist"
+focus_policy = "remember"
+default_focus_id = ""
+screen_bit = 8
+pause_world_input = false
+cancel_closes = false
+
+[[screens]]
+id = "fairy_village"
+document = "ui/screens/fairy_village.rml"
+band = "menus"
+role = "fullscreen_menu"
+input_mode = "game_and_ui"
+native_policy = "coexist"
+focus_policy = "remember"
+default_focus_id = ""
+screen_bit = 9
+pause_world_input = false
+cancel_closes = true
+
+[[screens]]
+id = "save_browser"
+document = "ui/screens/save_browser.rml"
+band = "menus"
+role = "fullscreen_menu"
+input_mode = "ui_only"
+native_policy = "coexist"
+focus_policy = "remember"
+default_focus_id = ""
+screen_bit = 10
+pause_world_input = false
+cancel_closes = true
+
+[[screens]]
+id = "mod_widgets"
+document = "ui/screens/mod_widgets.rml"
+band = "mod_widgets"
+role = "overlay"
+input_mode = "game_and_ui"
+native_policy = "coexist"
+focus_policy = "remember"
+default_focus_id = ""
+screen_bit = 11
+pause_world_input = false
+cancel_closes = false

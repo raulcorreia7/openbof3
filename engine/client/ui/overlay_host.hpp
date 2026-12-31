@@ -15,6 +15,12 @@ namespace sim {
 struct RenderFrameOutput;
 } // namespace sim
 
+namespace client::ui {
+struct ViewModelValue;
+class ScreenRegistry;
+class ComponentRegistry;
+} // namespace client::ui
+
 namespace client {
 
 inline constexpr core::u32 kDefaultOverlayLayer = 900u;
@@ -154,6 +160,11 @@ struct OverlayFileLoader {
     bool (*read)(void* ctx, core::StrView path, core::Str& out_bytes) = nullptr;
 };
 
+struct OverlayTextureFallback {
+    void* ctx = nullptr;
+    bool (*synthesize)(void* ctx, core::StrView source, OverlayTexture& out_tex) = nullptr;
+};
+
 class IOverlayHost {
 public:
     virtual ~IOverlayHost() = default;
@@ -169,6 +180,15 @@ public:
     virtual void Resize(core::i32 viewport_width, core::i32 viewport_height) = 0;
     virtual void SetDpRatio(core::f32 /*dp_ratio*/) {}
     virtual void SyncBinding(core::StrView key, core::StrView value) = 0;
+    virtual void SyncTypedBinding(core::StrView key, const ui::ViewModelValue& value);
+    virtual void SetScreenRegistry(const ui::ScreenRegistry* /*registry*/) noexcept {}
+    virtual void SetComponentRegistry(const ui::ComponentRegistry* /*components*/) noexcept {}
+    virtual void SetTextureFallback(OverlayTextureFallback /*fallback*/) noexcept {}
+    virtual void SetBodyClass(core::StrView /*class_name*/, bool /*enabled*/) {}
+    virtual void SetInputGlyphFamily(core::u8 /*glyph_family*/) noexcept {}
+    virtual bool SetFocus(core::StrView /*screen_id*/, core::StrView /*element_id*/) { return false; }
+    [[nodiscard]] virtual core::Str FocusedElementId(core::StrView /*screen_id*/) const { return {}; }
+    [[nodiscard]] virtual bool HasDocumentLoaded(core::StrView /*screen_id*/) const noexcept { return false; }
     virtual void SetScreenVisible(core::StrView screen_id, bool visible) = 0;
     virtual void ForwardInput(const OverlayInputEvent& ev) = 0;
     [[nodiscard]] virtual std::vector<OverlayAction> DrainActions() = 0;
@@ -180,6 +200,7 @@ public:
     [[nodiscard]] virtual bool LoadFontFace(core::StrView font_path, bool fallback_face = false) = 0;
     [[nodiscard]] virtual bool LoadDefaultSystemFonts(core::StrView primary_override = {}) = 0;
     [[nodiscard]] virtual bool LoadDocument(core::StrView document_path) = 0;
+    [[nodiscard]] virtual bool LoadDocumentHidden(core::StrView document_path) { return LoadDocument(document_path); }
     [[nodiscard]] virtual bool LoadDocumentFromMemory(core::StrView document_markup) = 0;
     [[nodiscard]] virtual bool LoadDefaultDocument() = 0;
     virtual void HideAllDocuments() {}
@@ -212,6 +233,15 @@ public:
     void Resize(core::i32 viewport_width, core::i32 viewport_height) override;
     void SetDpRatio(core::f32 dp_ratio) override;
     void SyncBinding(core::StrView key, core::StrView value) override;
+    void SyncTypedBinding(core::StrView key, const ui::ViewModelValue& value) override;
+    void SetScreenRegistry(const ui::ScreenRegistry* registry) noexcept override;
+    void SetComponentRegistry(const ui::ComponentRegistry* components) noexcept override;
+    void SetTextureFallback(OverlayTextureFallback fallback) noexcept override;
+    void SetBodyClass(core::StrView class_name, bool enabled) override;
+    void SetInputGlyphFamily(core::u8 glyph_family) noexcept override;
+    bool SetFocus(core::StrView screen_id, core::StrView element_id) override;
+    [[nodiscard]] core::Str FocusedElementId(core::StrView screen_id) const override;
+    [[nodiscard]] bool HasDocumentLoaded(core::StrView screen_id) const noexcept override;
     void SetScreenVisible(core::StrView screen_id, bool visible) override;
     void ForwardInput(const OverlayInputEvent& ev) override;
     [[nodiscard]] std::vector<OverlayAction> DrainActions() override;
@@ -223,6 +253,7 @@ public:
     [[nodiscard]] bool LoadFontFace(core::StrView font_path, bool fallback_face = false) override;
     [[nodiscard]] bool LoadDefaultSystemFonts(core::StrView primary_override = {}) override;
     [[nodiscard]] bool LoadDocument(core::StrView document_path) override;
+    [[nodiscard]] bool LoadDocumentHidden(core::StrView document_path) override;
     [[nodiscard]] bool LoadDocumentFromMemory(core::StrView document_markup) override;
     [[nodiscard]] bool LoadDefaultDocument() override;
     void HideAllDocuments() override;

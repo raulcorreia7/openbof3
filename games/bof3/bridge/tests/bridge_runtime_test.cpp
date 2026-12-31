@@ -1,4 +1,5 @@
 #include <bof3/systems/core/rule_pipelines.hpp>
+#include <engine/core/hash.hpp>
 #include <engine/core/i18n/catalog.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/sim/luau_host.hpp>
@@ -1342,6 +1343,73 @@ TEST_CASE("VramTextureCache bounds resident slots with LRU eviction and reuses t
         CHECK(res->tex_id < kPsxTexIdBase + kSmallCap);
     }
     CHECK(cache.Evictions() == 21u);
+}
+
+TEST_CASE("UiActionRouter routes all pilot screen actions, respects vanilla bypass, and gates native UI readiness") {
+    HookSystem::ResetAll();
+    HookSystem::SetEnhancementPolicy(kEnhancedPolicy);
+
+    UiActionRouter router;
+    auto make_event = [](StrView action_id, i64 val = 0) {
+        return sdk::UiActionEvent{
+            .action_type = 0u,
+            .screen_id = 0u,
+            .element_hash = ::core::Fnv1a64Str(action_id),
+            .value_i64 = val,
+        };
+    };
+
+    // Title -> New Game pulses confirm.
+    router.HandleAction(make_event("title.new_game"));
+    CHECK((router.ConsumeSyntheticInputMask() & sdk::kInputConfirm) != 0u);
+    CHECK((router.ConsumeSyntheticInputMask() & sdk::kInputConfirm) != 0u);
+    CHECK(router.ConsumeSyntheticInputMask() == 0u);
+
+    // Field -> Open Camp pulses AuxNorth.
+    router.HandleAction(make_event("field.open_camp"));
+    CHECK((router.ConsumeSyntheticInputMask() & sdk::kInputAuxNorth) != 0u);
+    (void)router.ConsumeSyntheticInputMask();
+
+    // Dialogue -> Choice select updates index and pulses confirm.
+    router.HandleAction(make_event("dialogue.choice_select", 2));
+    CHECK(router.State().dialogue_choice_index == 2);
+    CHECK((router.ConsumeSyntheticInputMask() & sdk::kInputConfirm) != 0u);
+    (void)router.ConsumeSyntheticInputMask();
+
+    // Camp -> Tab switch and item category state.
+    router.HandleAction(make_event("camp.tab_skill"));
+    CHECK(router.State().camp_active_tab == "Skill");
+    router.HandleAction(make_event("camp.item_cat_2"));
+    CHECK(router.State().camp_item_category == 2u);
+
+    // Battle -> Gene command updates phase and queues Left then Confirm.
+    router.HandleAction(make_event("battle.cmd_gene"));
+    CHECK(router.State().battle_command_phase == "gene");
+    CHECK((router.ConsumeSyntheticInputMask() & sdk::kInputLeft) != 0u);
+    CHECK((router.ConsumeSyntheticInputMask() & sdk::kInputConfirm) != 0u);
+    (void)router.ConsumeSyntheticInputMask();
+
+    // Vanilla mode suppresses all synthetic pulses.
+    router.SetVanillaMode(true);
+    router.HandleAction(make_event("title.new_game"));
+    CHECK(router.ConsumeSyntheticInputMask() == 0u);
+
+    // Readiness-gated native UI suppression: CampMenu and Dialogue only suppress once live bindings are ready.
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(1u << static_cast<u32>(UiScreenId::CampMenu)));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(1u << static_cast<u32>(UiScreenId::Dialogue)));
+    HookSystem::SetScreenReplacementReady(UiScreenId::CampMenu, true);
+    HookSystem::SetScreenReplacementReady(UiScreenId::Dialogue, true);
+    CHECK(HookSystem::ShouldSuppressNativeUiLayer(1u << static_cast<u32>(UiScreenId::CampMenu)));
+    CHECK(HookSystem::ShouldSuppressNativeUiLayer(1u << static_cast<u32>(UiScreenId::Dialogue)));
+    // Unported screens (Shop) remain unsuppressed even if marked ready.
+    HookSystem::SetScreenReplacementReady(UiScreenId::Shop, true);
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(1u << static_cast<u32>(UiScreenId::Shop)));
+
+    // TextI18nBridge message byte decoder handles ASCII + BOF3 punctuation.
+    const std::array<u8, 12> msg{'H', 'e', 'l', 'l', 'o', 0x3Cu, 0x20u, 'R', 'y', 'u', 0x5Du, 0x00u};
+    CHECK(TextI18nBridge::DecodeBof3MessageBytes(msg.data(), msg.size()) == "Hello, Ryu!");
+
+    HookSystem::ResetAll();
 }
 
 } // namespace

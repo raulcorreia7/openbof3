@@ -36,9 +36,9 @@ Rml::FileHandle RmlFileBackend::Open(const Rml::String& path) {
     if (m_loader.read == nullptr) return 0;
     core::Str data{};
     if (const auto chrome_file = ResolveGameUiChromeFilename(path); chrome_file.has_value()) {
-        const core::Str cooked = "legacy-cooked/ui/chrome/" + *chrome_file;
         const core::Str direct = "ui/chrome/" + *chrome_file;
-        if (!m_loader.read(m_loader.ctx, cooked, data) && !m_loader.read(m_loader.ctx, direct, data)) return 0;
+        const core::Str cooked = "legacy-cooked/ui/chrome/" + *chrome_file;
+        if (!m_loader.read(m_loader.ctx, direct, data) && !m_loader.read(m_loader.ctx, cooked, data)) return 0;
     } else {
         const core::Str normalized = NormalizePath(path);
         if (!m_loader.read(m_loader.ctx, normalized, data)) return 0;

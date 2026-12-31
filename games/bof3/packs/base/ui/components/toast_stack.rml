@@ -5,12 +5,10 @@
     <link type="text/rcss" href="../styles/overlay_skin.rcss" />
 </head>
 <body data-model="bof3_ui">
-    <div id="component-toast-stack" class="ui-toast-stack">
+    <div id="{{prop.id|component-toast-stack}}" class="ui-toast-stack" data-if="notifications.size > 0">
         <div data-for="toast : notifications" class="ui-toast">
             <div class="ui-badge">{{toast.severity}}</div>
             <div>{{toast.title}}</div>
-            <div class="ui-muted">{{toast.body}}</div>
-            <button class="ui-touch-target" nav-up="auto" nav-down="auto" nav-left="auto" nav-right="auto">Dismiss</button>
         </div>
     </div>
 </body>

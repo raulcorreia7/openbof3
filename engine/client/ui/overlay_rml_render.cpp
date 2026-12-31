@@ -439,6 +439,24 @@ Rml::TextureHandle RmlRenderBackend::LoadTexture(Rml::Vector2i& texture_dimensio
         m_textures.emplace(id, std::move(*decoded));
         return static_cast<Rml::TextureHandle>(id);
     }
+    if (m_fallback.synthesize != nullptr) {
+        OverlayTexture custom{};
+        if (m_fallback.synthesize(m_fallback.ctx, source, custom) && custom.width > 0 && custom.height > 0 &&
+            !custom.rgba.empty()) {
+            StoredTexture tex{
+                .width = custom.width,
+                .height = custom.height,
+                .revision = rev,
+                .repeat = custom.repeat,
+                .pixel_art = custom.pixel_art,
+                .rgba = std::move(custom.rgba),
+            };
+            texture_dimensions = Rml::Vector2i{tex.width, tex.height};
+            const core::u64 id = m_next_texture_id++;
+            m_textures.emplace(id, std::move(tex));
+            return static_cast<Rml::TextureHandle>(id);
+        }
+    }
     if (auto fallback = TrySynthesizeChromeFallback(source, rev); fallback.has_value()) {
         texture_dimensions = Rml::Vector2i{fallback->width, fallback->height};
         const core::u64 id = m_next_texture_id++;

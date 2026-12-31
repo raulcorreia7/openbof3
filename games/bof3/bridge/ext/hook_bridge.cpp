@@ -78,6 +78,7 @@ struct BattleSpawnBinding {
 struct HookRegistry {
     EnhancementPolicy policy = kEnhancedPolicy;
     u32 replaced_ui_screens_mask = 0u;
+    u32 ready_replacement_screens_mask = (u32{1u} << static_cast<u32>(UiScreenId::BattleHud));
     ToggleMaskState fixes{};
     ToggleMaskState features{};
     std::array<HookValueFn, kHookSlotCount> values{};
@@ -198,6 +199,7 @@ void HookSystem::ResetAll() noexcept {
     ClearBattleSpawn();
     s_registry.has_camera_frame = false;
     s_registry.replaced_ui_screens_mask = 0u;
+    s_registry.ready_replacement_screens_mask = (u32{1u} << static_cast<u32>(UiScreenId::BattleHud));
 }
 
 void HookSystem::SetReplacedUiScreensMask(u32 mask) noexcept {
@@ -206,6 +208,19 @@ void HookSystem::SetReplacedUiScreensMask(u32 mask) noexcept {
 
 u32 HookSystem::ReplacedUiScreensMask() noexcept {
     return s_registry.replaced_ui_screens_mask;
+}
+
+void HookSystem::SetScreenReplacementReady(UiScreenId screen, bool ready) noexcept {
+    const u32 bit = u32{1u} << static_cast<u32>(screen);
+    if (ready) {
+        s_registry.ready_replacement_screens_mask |= bit;
+    } else {
+        s_registry.ready_replacement_screens_mask &= ~bit;
+    }
+}
+
+u32 HookSystem::ReadyReplacementScreensMask() noexcept {
+    return s_registry.ready_replacement_screens_mask;
 }
 
 bool HookSystem::ShouldSuppressUiScreen(i32 screen_id) noexcept {
@@ -219,11 +234,13 @@ bool HookSystem::ShouldSuppressUiScreen(UiScreenId screen) noexcept {
 
 bool HookSystem::ShouldSuppressNativeUiLayer(u32 mask) noexcept {
     if (!s_registry.policy.rmlui_overlay || mask == 0u) return false;
-    // Gate native PS1 GFX_LAYER_UI suppression strictly to screens with complete live bindings.
-    // Never blank native Dialogue, CampMenu, Shop, Fishing, FairyVillage, or SaveBrowser until
-    // full interactive list/choice bindings and poll_ui_action handlers are wired.
-    constexpr u32 kNativeUiReplacingScreens = (u32{1u} << static_cast<u32>(UiScreenId::BattleHud));
-    return (mask & kNativeUiReplacingScreens) != 0u;
+    // Gate native PS1 GFX_LAYER_UI suppression strictly to pilot screens with complete live bindings
+    // and interactive UiActionRouter handlers. Unported screens (Shop, Fishing, FairyVillage,
+    // SaveBrowser, WorldMap) are never blanked.
+    constexpr u32 kNativeUiReplacingScreens = (u32{1u} << static_cast<u32>(UiScreenId::BattleHud)) |
+                                              (u32{1u} << static_cast<u32>(UiScreenId::CampMenu)) |
+                                              (u32{1u} << static_cast<u32>(UiScreenId::Dialogue));
+    return (mask & kNativeUiReplacingScreens & s_registry.ready_replacement_screens_mask) != 0u;
 }
 
 void HookSystem::SetToggle(HookToggleDomain domain, HookToggleLayer layer, i32 id, bool enabled) noexcept {
