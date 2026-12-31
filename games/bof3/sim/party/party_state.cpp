@@ -508,7 +508,7 @@ bool PartySimulationState::HasLearnedAbility(u32 ability_id) const noexcept {
 bool PartySimulationState::TestEventFlag(u32 bit_index) const noexcept {
     const u32 byte_idx = (bit_index & 0xFFu) >> 3u;
     if (byte_idx >= scene_event_flags.size()) return false;
-    return ((scene_event_flags[byte_idx] >> (bit_index & 7u)) & 1u) != 0u;
+    return ((static_cast<u32>(scene_event_flags[byte_idx]) >> (bit_index & 7u)) & 1u) != 0u;
 }
 
 void PartySimulationState::SetEventFlag(u32 bit_index) noexcept {

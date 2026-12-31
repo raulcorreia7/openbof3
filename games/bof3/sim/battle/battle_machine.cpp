@@ -616,7 +616,7 @@ Opt<u32> BattleMachine::TryLearnSkillFromAction(u32 actor_slot, u32 ability_id, 
     const auto spec_opt = m_spells.ResolveSpec(ability_id);
     if (!spec_opt.has_value()) return std::nullopt;
     const SpellSpec& spec = *spec_opt;
-    const u8 difficulty = static_cast<u8>((spec.ability_type >> 4u) & 0x07u);
+    const u8 difficulty = static_cast<u8>((static_cast<u32>(spec.ability_type) >> 4u) & 0x07u);
     const bool classic = m_rules.Limits().IsClassic();
 
     const auto roll_member = [&](const Combatant& m) -> bool {

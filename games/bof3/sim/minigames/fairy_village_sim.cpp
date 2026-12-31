@@ -804,7 +804,7 @@ CasinoHighLowResult FairyVillageSim::RunCasinoHighLow(i64 stake, Span<const u8> 
         u32 tries = 0u;
         while (n != 0u && tries < 256u) {
             const u8 bit = static_cast<u8>(static_cast<u32>(rng.NextRand()) & 7u);
-            if (((res.bonus_mask >> bit) & 1u) == 0u) {
+            if (((static_cast<u32>(res.bonus_mask) >> bit) & 1u) == 0u) {
                 res.bonus_mask |= static_cast<u8>(1u << bit);
                 --n;
             }

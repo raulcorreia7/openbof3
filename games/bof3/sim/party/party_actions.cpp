@@ -109,7 +109,7 @@ void SetMasterBit(std::array<u8, kRetailMasterFlagBytes>& bits, u32 master_id) n
 [[nodiscard]] bool TestMasterBit(const std::array<u8, kRetailMasterFlagBytes>& bits, u32 master_id) noexcept {
     const u32 byte_idx = (master_id & 0xFFu) >> 3u;
     if (byte_idx >= bits.size()) return false;
-    return ((bits[byte_idx] >> (master_id & 7u)) & 1u) != 0u;
+    return ((static_cast<u32>(bits[byte_idx]) >> (master_id & 7u)) & 1u) != 0u;
 }
 
 [[nodiscard]] ActionValidation Reject(ActionRejectReason reason, Str detail = {}) {

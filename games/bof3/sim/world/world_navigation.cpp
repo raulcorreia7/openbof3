@@ -38,7 +38,7 @@ void ClearBit(std::span<u8> bytes, u32 bit_index) noexcept {
     const u32 masked = bit_index & 0xFFu;
     const usize idx = static_cast<usize>(masked >> 3u);
     if (idx >= bytes.size()) return false;
-    return ((bytes[idx] >> (masked & 7u)) & 1u) != 0u;
+    return ((static_cast<u32>(bytes[idx]) >> (masked & 7u)) & 1u) != 0u;
 }
 
 void ToggleBit(std::span<u8> bytes, u8 bit_index) noexcept {

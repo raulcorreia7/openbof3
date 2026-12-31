@@ -745,8 +745,10 @@ sim_rules::DragonSpliceResult DecompOracle::RunBattleEnterDragonForm(const sim_r
     out.agility = m0.chr.stats.agility;
     out.intelligence = m0.chr.stats.intelligence;
     for (usize i = 0u; i < 9u; ++i) out.resistances[i] = m0.chr.stats.resistances[i];
-    for (usize i = 0u; i < 30u; ++i) {
-        const u8 ab = m0.chr.abilities.attack[i];
+    std::array<u8, CHARACTER_ABILITY_COUNT * 2u> dragon_abilities{};
+    std::memcpy(dragon_abilities.data(), m0.chr.abilities.attack, CHARACTER_ABILITY_COUNT);
+    std::memcpy(dragon_abilities.data() + CHARACTER_ABILITY_COUNT, m0.chr.abilities.skill, CHARACTER_ABILITY_COUNT);
+    for (const u8 ab : dragon_abilities) {
         if (ab == 0u) break;
         out.abilities.push_back(ab);
     }

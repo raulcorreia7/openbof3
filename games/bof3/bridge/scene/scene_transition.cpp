@@ -82,41 +82,41 @@ struct BossHomeArea {
 // formations, enemy stats, and type-7 battle sprite records, with party stand coordinates
 // aligned to each boss's authentic setup_stream coordinates and scroll direction.
 constexpr std::array<BossHomeArea, kAuthenticBossCount> kBossHomeAreas{{
-    {1u, 24u, 99, 17},                      // Gary & Mogu (Dauna Mine Whelp)
-    {2u, 23u, 18, 21},                      // Nue (Mt. Glaus)
-    {4u, 24u, 28, 17},                      // Miner & Engineer
-    {7u, 2u, 48, 35},                       // Worker & Operator
-    {8u, 27u, 28, 38},                      // Torast (McNeil Manor)
-    {12u, 28u, 24, 91},                     // Amalgam (McNeil Manor Roof)
-    {13u, 11u, 34, 17},                     // Balio & Sunder (Capture)
-    {14u, 26u, 8, 9},                       // Rocky (McNeil Courtyard)
-    {15u, 26u, 68, 39},                     // Pooch (McNeil Courtyard)
-    {17u, 52u, 59, 26},                     // Mutant (Dump)
-    {18u, 79u, 195, 15},                    // Contest Claw
-    {21u, 81u, 196, 14},                    // Contest Emitai
-    {22u, 80u, 194, 15},                    // Contest Garr
-    {23u, 67u, 27, 21},                     // Bully (Maekyss Gorge)
-    {24u, 67u, 28, 21},                     // Stallion (Maekyss Gorge)
-    {25u, 92u, 25, 61},                     // Beyd Training 1
-    {28u, 77u, 17, 13},                     // Gazer (Lighthouse)
-    {29u, 175u, 45, 42},                    // Dolphin (Fairy Village)
-    {30u, 103u, 74, 24},                    // Gisshan (Mt. Zublo)
-    {31u, 85u, 37, 62},                     // Garr (Angel Tower)
-    {32u, 108u, 23, 66},                    // Dragon Zombie (Dauna Mine)
-    {33u, 35u, 62, 54},                     // Weretiger (Ogre Road)
-    {34u, 43u, 16, 25},                     // Mikba (Checkpoint)
-    {35u, 120u, 33, 115},                   // Gaist (Cliff)
-    {36u, 75u, 34, 26, 0x220000, 0x1A8000}, // Angler (Steel Beach, scena10_00.c:1311)
-    {37u, 144u, 35, 29},                    // Elder (Dragnier)
-    {38u, 134u, 15, 34},                    // Ammonite (Black Ship)
-    {40u, 159u, 8, 21},                     // Sample 2
-    {42u, 161u, 35, 8},                     // Sample 4
-    {49u, 196u, 19, 22},                    // Manmo (Desert)
-    {50u, 197u, 7, 114},                    // Chimera (Myria Station)
-    {51u, 142u, 38, 39},                    // Arwan (Ryu Dream)
-    {52u, 172u, 30, 38},                    // Dragon Lord (Eden)
-    {54u, 119u, 10, 14},                    // Shroom (Hidden Factory)
-    {55u, 198u, 22, 18},                    // Myria (Myria Station)
+    {1u, 24u, 100, 13, 0x640000, 0x0D0000},   // Gary & Mogu (Dauna Mine Whelp)
+    {2u, 23u, 30, 26, 0x1E0000, 0x1A0000},    // Nue (Mt. Glaus)
+    {4u, 24u, 22, 20, 0x160000, 0x140000},    // Miner & Engineer
+    {7u, 2u, 44, 35, 0x2C0000, 0x230000},     // Worker & Operator
+    {8u, 27u, 32, 38, 0x200000, 0x260000},    // Torast (McNeil Manor)
+    {12u, 28u, 28, 91, 0x1C0000, 0x5B0000},   // Amalgam (McNeil Manor Roof)
+    {13u, 11u, 30, 17, 0x1E0000, 0x110000},   // Balio & Sunder (Capture)
+    {14u, 26u, 7, 14, 0x070000, 0x0E0000},    // Rocky (McNeil Courtyard)
+    {15u, 26u, 64, 39, 0x400000, 0x278000},   // Pooch (McNeil Courtyard)
+    {17u, 52u, 62, 32, 0x3E0000, 0x200000},   // Mutant (Dump)
+    {18u, 79u, 195, 14, 0xC30000, 0x0E0000},  // Contest Claw
+    {21u, 81u, 197, 14, 0xC50000, 0x0E0000},  // Contest Emitai
+    {22u, 80u, 198, 15, 0xC60000, 0x0F8000},  // Contest Garr
+    {23u, 67u, 29, 29, 0x1D0000, 0x1D0000},   // Bully (Maekyss Gorge)
+    {24u, 67u, 29, 29, 0x1D0000, 0x1D0000},   // Stallion (Maekyss Gorge)
+    {25u, 92u, 25, 65, 0x190000, 0x410000},   // Beyd Training 1
+    {28u, 77u, 46, 6, 0x2E0000, 0x060000},    // Gazer (Lighthouse)
+    {29u, 175u, 36, 28, 0x240000, 0x1C8000},  // Dolphin (Fairy Village)
+    {30u, 103u, 74, 34, 0x4A0000, 0x220000},  // Gisshan (Mt. Zublo)
+    {31u, 85u, 37, 65, 0x258000, 0x410000},   // Garr (Angel Tower)
+    {32u, 108u, 28, 65, 0x1C8000, 0x418000},  // Dragon Zombie (Dauna Mine)
+    {33u, 35u, 67, 56, 0x430000, 0x380000},   // Weretiger (Ogre Road)
+    {34u, 43u, 21, 25, 0x150000, 0x190000},   // Mikba (Checkpoint)
+    {35u, 120u, 37, 116, 0x250000, 0x748000}, // Gaist (Cliff)
+    {36u, 75u, 34, 26, 0x220000, 0x1A8000},   // Angler (Steel Beach, scena10_00.c:1311)
+    {37u, 144u, 40, 29, 0x288000, 0x1D8000},  // Elder (Dragnier)
+    {38u, 134u, 52, 37, 0x348000, 0x258000},  // Ammonite (Black Ship)
+    {40u, 159u, 7, 24, 0x070000, 0x180000},   // Sample 2
+    {42u, 161u, 35, 12, 0x238000, 0x0C0000},  // Sample 4
+    {49u, 196u, 24, 22, 0x188000, 0x168000},  // Manmo (Desert)
+    {50u, 197u, 11, 114, 0x0B8000, 0x728000}, // Chimera (Myria Station)
+    {51u, 142u, 44, 39, 0x2C8000, 0x278000},  // Arwan (Ryu Dream)
+    {52u, 172u, 37, 39, 0x258000, 0x278000},  // Dragon Lord (Eden)
+    {54u, 119u, 14, 14, 0x0E8000, 0x0E8000},  // Shroom (Hidden Factory)
+    {55u, 198u, 23, 18, 0x170000, 0x120000},  // Myria (Myria Station)
 }};
 static_assert(std::ranges::is_sorted(kBossHomeAreas, {}, &BossHomeArea::encounter_id));
 
@@ -557,16 +557,71 @@ void FreezeFieldCutsceneActors() noexcept {
     return -1;
 }
 
+struct BossStageAnchor {
+    i32 check_x = 0;
+    i32 check_y = 0;
+    i32 reanchor_x = 0;
+    i32 reanchor_y = 0;
+    i32 base_z = 0;
+    bool has_group_shift = false;
+    i32 group_shift_x = 0;
+    i32 group_shift_y = 0;
+};
+
+// Reanchors off-screen static disc boss actors (>8 tiles from battle origin) onto the enemy-side
+// stage (~5 tiles away from the party) using one shared group shift from the lead off-screen slot
+// so multi-enemy formations preserve exact relative spacing and resample ground height.
+void EnsureBossActorOnStage(Actor& actor, BossStageAnchor& anchor) noexcept {
+    constexpr i32 kMaxBossStageDistTiles = 8;
+    const i32 dx = std::abs((actor.pos.x.fixed >> kPositionFixedShift) - (anchor.check_x >> kPositionFixedShift));
+    const i32 dy = std::abs((actor.pos.y.fixed >> kPositionFixedShift) - (anchor.check_y >> kPositionFixedShift));
+    if ((dx + dy) <= kMaxBossStageDistTiles) return;
+    if (!anchor.has_group_shift) {
+        anchor.group_shift_x = anchor.reanchor_x - actor.pos.x.fixed;
+        anchor.group_shift_y = anchor.reanchor_y - actor.pos.y.fixed;
+        anchor.has_group_shift = true;
+    }
+    const i32 stage_x = actor.pos.x.fixed + anchor.group_shift_x;
+    const i32 stage_y = actor.pos.y.fixed + anchor.group_shift_y;
+    actor.pos.x.fixed = stage_x;
+    actor.pos.y.fixed = stage_y;
+    const s16 ground_z = Area_HeightSample(stage_x, stage_y);
+    actor.pos.z.fixed = (ground_z != 0) ? (static_cast<i32>(ground_z) << kPositionFixedShift) : anchor.base_z;
+}
+
+// Freezes sandbox cutscene route scripts and residual motion (e.g., Myria's sink or Torast's
+// walk velocity) before checking off-stage reanchoring.
+void FreezeAndAnchorBossActor(Actor& actor, BossStageAnchor& anchor) noexcept {
+    actor.timer = 0xFFu;
+    actor.vel = {};
+    actor.gravity = 0;
+    actor.tint.rgb.r = 0;
+    actor.tint.rgb.g = 0;
+    actor.tint.rgb.b = 0;
+    actor.tint.rgb.flags = 0u;
+    EnsureBossActorOnStage(actor, anchor);
+}
+
 // Stages only active ENCOUNTER_FORMATIONS slots using authentic type-7 setup records when present,
 // falling back to Area_SceneSelectRecord(ENCOUNTER_ENEMIES[id].scene_id). Every staged actor is
 // guaranteed a valid non-zero CLUT slot so boss palette animations never overwrite UI font CLUT 0.
 void StageBossActors(u32 encounter_id, u8 scroll_dir) noexcept {
     static constexpr std::array<i32, 4> kDirDx{{2, 0, -2, 0}};
     static constexpr std::array<i32, 4> kDirDy{{0, 2, 0, -2}};
+    constexpr i32 kOffStageReanchorTiles = 5;
     const i32 dir = scroll_dir & 0x3u;
     const i32 base_x = g_AreaCamera.scroll_x.fixed + (kDirDx[static_cast<usize>(dir)] << kPositionFixedShift);
     const i32 base_y = g_AreaCamera.scroll_y.fixed + (kDirDy[static_cast<usize>(dir)] << kPositionFixedShift);
     const i32 base_z = g_Game.members[0].pos.z.fixed;
+    const i32 unit_dx = kDirDx[static_cast<usize>(dir)] / 2;
+    const i32 unit_dy = kDirDy[static_cast<usize>(dir)] / 2;
+    BossStageAnchor stage_anchor{
+        .check_x = base_x,
+        .check_y = base_y,
+        .reanchor_x = g_Game.members[0].pos.x.fixed + ((unit_dx * kOffStageReanchorTiles) << kPositionFixedShift),
+        .reanchor_y = g_Game.members[0].pos.y.fixed + ((unit_dy * kOffStageReanchorTiles) << kPositionFixedShift),
+        .base_z = base_z,
+    };
     const u8 group = encounter_id < BATTLE_ENC_COUNT ? s_BattleEncounters[encounter_id].enemy_group : 0u;
     const EncounterFormation* form = group < 8u ? &ENCOUNTER_FORMATIONS[group] : nullptr;
 
@@ -581,6 +636,7 @@ void StageBossActors(u32 encounter_id, u8 scroll_dir) noexcept {
                     if (g_Actors[i].clut_select == 0u) {
                         g_Actors[i].clut_select = static_cast<u8>(kFallbackEnemyClutBase + slot);
                     }
+                    FreezeAndAnchorBossActor(g_Actors[i], stage_anchor);
                     exists = true;
                 } else {
                     target_idx = i;
@@ -604,19 +660,13 @@ void StageBossActors(u32 encounter_id, u8 scroll_dir) noexcept {
             Actor& spawned = g_Actors[target_idx];
             spawned.vars[3] = kBattleEntryType;
             spawned.fish_row = slot;
-            // Freeze cutscene route scripts (e.g., Myria's g_AreaScript6 fade/sink) during
-            // battle entry so the boss stays visible at its authentic setup_stream pose.
-            spawned.timer = 0xFFu;
-            spawned.tint.rgb.r = 0;
-            spawned.tint.rgb.g = 0;
-            spawned.tint.rgb.b = 0;
-            spawned.tint.rgb.flags = 0u;
             if (spawned.range_54.table != nullptr) {
                 spawned.header.flags = static_cast<u8>((spawned.header.flags | ACTOR_FLAG_IN_USE) & ~ACTOR_FLAG_HIDDEN);
             } else {
                 spawned.header.flags = ACTOR_FLAG_IN_USE | ACTOR_FLAG_HIDDEN;
             }
             if (spawned.clut_select == 0u) spawned.clut_select = static_cast<u8>(kFallbackEnemyClutBase + slot);
+            FreezeAndAnchorBossActor(spawned, stage_anchor);
             continue;
         }
 

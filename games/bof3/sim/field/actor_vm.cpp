@@ -315,7 +315,7 @@ usize ExecuteSetupRecord(Span<const u8> stream, usize pos, ScriptRuntimeContext&
         rec.step = rec_bytes[0x0Au];
         ApplyOptionFlags(rec, rec_bytes[0x0Bu]);
         rec.message_id = 0xFFFFu;
-        rec.mirror = (rec.option_flags >> 2u) & 1u;
+        rec.mirror = static_cast<u8>((static_cast<u32>(rec.option_flags) >> 2u) & 1u);
         spawn_actor(std::move(rec), true);
         break;
     }
@@ -979,11 +979,11 @@ u8 ActorScriptVm::Step(FieldActorRecord& actor, Span<const u8> bytecode, ScriptR
             anim_id = static_cast<u8>((actor.direction & 7u) + 0x2Cu);
             break;
         case 0x65u:
-            anim_id = static_cast<u8>(((actor.direction >> 1u) & 3u) | 0x34u);
+            anim_id = static_cast<u8>(((static_cast<u32>(actor.direction) >> 1u) & 3u) | 0x34u);
             actor.direction = static_cast<u8>((actor.direction & 6u) + 1u);
             break;
         case 0x66u:
-            anim_id = static_cast<u8>(((actor.direction >> 1u) & 3u) | 0x10u);
+            anim_id = static_cast<u8>(((static_cast<u32>(actor.direction) >> 1u) & 3u) | 0x10u);
             actor.direction = static_cast<u8>((actor.direction & 6u) + 1u);
             break;
         default:

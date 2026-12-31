@@ -506,13 +506,13 @@ Opt<PortalResolution> FieldMapGrid::ResolvePortalAtCell(i32 cell_x, i32 cell_y,
             out.target_area_id = picked->area_id;
             out.dest_x_fixed = static_cast<i32>((static_cast<u32>(picked->x_raw) << 8u) & 0xFF8000u);
             out.dest_y_fixed = static_cast<i32>((static_cast<u32>(picked->y_raw) << 8u) & 0xFF8000u);
-            out.entry_style = static_cast<u8>((picked->facing >> 4u) & 7u);
+            out.entry_style = static_cast<u8>((static_cast<u32>(picked->facing) >> 4u) & 7u);
             out.dest_facing = static_cast<u8>(picked->facing & 0x8Fu);
         } else {
             out.target_area_id = link.target_area_id;
             out.dest_x_fixed = static_cast<i32>((static_cast<u32>(link.dest_x_raw) << 8u) & 0xFF8000u);
             out.dest_y_fixed = static_cast<i32>((static_cast<u32>(link.dest_y_raw) << 8u) & 0xFF8000u);
-            out.entry_style = static_cast<u8>((link.dest_facing >> 4u) & 7u);
+            out.entry_style = static_cast<u8>((static_cast<u32>(link.dest_facing) >> 4u) & 7u);
             out.dest_facing = static_cast<u8>(link.dest_facing & 0x8Fu);
         }
         out.is_world_map = sim_world::FindWorldMapRegion(out.target_area_id) < sim_world::kWorldMapRegionCount;
