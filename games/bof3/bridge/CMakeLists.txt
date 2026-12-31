@@ -169,6 +169,7 @@ set(_bridge_sources
 	"${CMAKE_CURRENT_SOURCE_DIR}/state/native_runtime.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/state/extended_state.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/state/snapshot_codec.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/scene/biome_lighting.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_classifier.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_hooks.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_transition.cpp"

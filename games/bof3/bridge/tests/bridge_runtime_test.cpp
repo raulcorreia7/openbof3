@@ -23,6 +23,7 @@
 #include "games/bof3/bridge/ext/ui_rml_bridge.hpp"
 #include "games/bof3/bridge/host/decomp_module_host.hpp"
 #include "games/bof3/bridge/host/dev_bridge.hpp"
+#include "games/bof3/bridge/scene/biome_lighting.hpp"
 #include "games/bof3/bridge/scene/scene_classifier.hpp"
 #include "games/bof3/bridge/scene/scene_transition.hpp"
 #include "games/bof3/bridge/state/extended_state.hpp"
@@ -1800,6 +1801,31 @@ TEST_CASE("UiRmlBridge consolidates boss HP without duplicate roster bars and lo
 
     ActiveTextI18nBridge().BindServices(nullptr);
     HookSystem::ResetAll();
+}
+
+TEST_CASE("Lighting follows the active zone and retains the arena palette through a cast") {
+    FieldEnvironment field{};
+    CHECK(ResolveBiomeLightingProfile(field).family == BiomeFamily::Conservative);
+    field.light_atlas = SceneAtlasAngelTower;
+    CHECK(ResolveBiomeLightingProfile(field).family == BiomeFamily::AngelTower);
+    field.light_atlas = SceneAtlasTidal;
+    field.region = SceneMine;
+    const auto cave = ResolveBiomeLightingProfile(field);
+    CHECK((cave.family == BiomeFamily::TidalCave && cave.interior));
+    field.region = SceneWater;
+    const auto shore = ResolveBiomeLightingProfile(field);
+    CHECK((shore.family == BiomeFamily::CoastalWater && !shore.interior));
+    field.region = SceneOutdoorBattle;
+    field.light_atlas = SceneAtlasCommon;
+    const auto arena = ResolveBiomeLightingProfile(field);
+    CHECK((!arena.interior && arena.phase == 2u && arena.sun_min_z >= 0.24f));
+    field.battle_visual_flags = SceneBattleVisSpellActive | SceneBattleVisBoss;
+    const auto cast = ResolveBiomeLightingProfile(field);
+    CHECK((cast.phase == 3u && cast.family == arena.family && cast.sun_elevation == arena.sun_elevation));
+    field.region = SceneBattle;
+    field.light_atlas = SceneAtlasWhelp;
+    const auto mine = ResolveBiomeLightingProfile(field);
+    CHECK((mine.interior && mine.family == BiomeFamily::DaunaMine && mine.weather_intensity == 0.0f));
 }
 
 TEST_CASE("Boss 19 Angel Tower Garr field actor selection prefers authentic Garr over cutscene dragon") {

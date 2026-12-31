@@ -686,7 +686,7 @@ gfx::ShadowCascadeHostUniforms BuildShadowCascadeHostUniforms(const ShadowCamera
 
     constexpr f32 kMaxShadowRange = 96.0f;
     constexpr f32 kSplitLambda = 0.65f;
-    constexpr f32 kNormalOffsetBias = 2.25f;
+    constexpr f32 kNormalOffsetBias = 0.35f;
     constexpr f32 kSlopeDepthBias = 0.0020f;
     constexpr f32 kConstantDepthBias = 0.0012f;
     constexpr f32 kPcfRadiusTexels = 1.50f;
@@ -744,6 +744,9 @@ gfx::ShadowCascadeHostUniforms BuildShadowCascadeHostUniforms(const ShadowCamera
             const Vec3 d = pt - center;
             radius = std::max(radius, core::math::Length(d));
         }
+        // Reserve the largest filter footprint plus a texel for gathering and snapping.
+        constexpr f32 kFilterGutter = 9.0f;
+        radius *= tile_res / (tile_res - 2.0f * kFilterGutter);
         const f32 quant_step = std::max(1e-4f, std::exp2(std::floor(std::log2(radius)) - 4.0f));
         radius = std::ceil(radius / quant_step) * quant_step;
 

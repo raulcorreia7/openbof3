@@ -12,7 +12,9 @@ layout(std140, set = 3, binding = 0) uniform Hd2dCompositeUniforms {
     vec4 output_params;  // x=srgb_encode, y=color_grade (0..8), z=hdr_mode (0=SDR,1=scRGB,2=PQ), w=split_x (0=off)
     vec4 hdr_params;     // x=peak_nits, y=paper_white_nits, z=cas_sharpness, w=dof_max_blur_px
     vec4 post_fx_params; // x=dof_focus_y, y=dof_band_half, z=dof_falloff, w=grade_strength
+    vec4 bloom_threshold;
 } u_post;
+#include "common/bloom.glsl"
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 out_color;
 
@@ -180,7 +182,7 @@ vec3 sample_tilt_shift_dof(vec2 sample_uv, vec3 center_hdr, bool is_actor) {
         return center_hdr;
     }
     vec2 inv_sz = 1.0 / max(vec2(textureSize(u_hdr_scene, 0)), vec2(1.0));
-    vec2 r = inv_sz * (coc * min(max_blur_px, 6.0) * 0.55);
+    vec2 r = inv_sz * (coc * min(max_blur_px, 2.0 * float(textureSize(u_hdr_scene, 0).y) / 720.0) * 0.55);
     vec3 acc = center_hdr * 0.36;
     acc += max(texture(u_hdr_scene, clamp(sample_uv + vec2(r.x, 0.0), vec2(0.0), vec2(1.0))).rgb, vec3(0.0)) * 0.16;
     acc += max(texture(u_hdr_scene, clamp(sample_uv + vec2(-r.x, 0.0), vec2(0.0), vec2(1.0))).rgb, vec3(0.0)) * 0.16;
@@ -215,8 +217,9 @@ void main() {
     bool is_actor = actor_mask > 0.5;
 
     vec3 hdr = sample_tilt_shift_dof(uv, raw_hdr, is_actor);
-    if (!is_actor && !no_bloom) {
-        hdr += bloom * u_post.bloom_vignette.x;
+    if (!is_actor && !no_bloom && u_post.bloom_vignette.x > 0.0) {
+        vec3 highlight = bloom_highlight(raw_hdr, u_post.bloom_threshold.x);
+        hdr = max(hdr + clamp(u_post.bloom_vignette.x, 0.0, 1.0) * (bloom - highlight), vec3(0.0));
     }
 #ifdef ENABLE_ORGANIC_AURA
     bool is_occluder = ((rcv_flags & 1u) != 0u);

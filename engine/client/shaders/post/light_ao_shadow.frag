@@ -78,13 +78,11 @@ vec4 sample_rc_c0_receiver_aware(vec2 sample_uv, float mid_depth, out bool any_s
     for (int k = 0; k < 4; ++k) {
         vec2 cuv = clamp((i0 + offsets[k] + vec2(0.5)) * inv_grid, vec2(0.0), vec2(1.0));
         vec4 c0_tap = texture(u_rc_c0, cuv);
-        max_luma = max(max_luma, max(c0_tap.r, max(c0_tap.g, c0_tap.b)));
-        if (max(c0_tap.r, max(c0_tap.g, c0_tap.b)) <= 1e-5) {
-            continue;
-        }
         float c_depth = texture(u_scene_receiver, cuv).r;
-        bool compatible = (mid_depth <= 0.0005) || (c_depth <= 0.0005) || (abs(c_depth - mid_depth) < 0.016);
+        bool compatible = mid_depth > 0.0005 && c_depth > 0.0005 && abs(c_depth - mid_depth) < 0.016;
         if (compatible) {
+            // Include compatible dark taps in the denominator to avoid bright seams.
+            max_luma = max(max_luma, max(c0_tap.r, max(c0_tap.g, c0_tap.b)));
             float w = bweights[k];
             accum += c0_tap * w;
             w_sum += w;
@@ -228,39 +226,46 @@ float eval_receiver_directional_cast(vec2 sample_uv, float floor_depth, vec2 cas
     return clamp(max(max_hit * 0.82, min(accum, 1.0)), 0.0, 1.0);
 }
 
-// 4-axis horizon ambient occlusion with view-space depth linearization and cross-floor rejection.
+// 6-direction (3 azimuths x 2 opposing directions x 3 steps) GTAO-style horizon ambient occlusion
+// with view-space depth linearization and thin-occluder attenuation.
 float eval_horizon_ao(vec2 sample_uv, float mid_depth) {
     vec2 inv_sz = u_light.scene_info.zw;
-    vec2 dirs[4] = vec2[4](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));
+    const vec2 kDirs[6] = vec2[6](
+        vec2(1.0, 0.0), vec2(-1.0, 0.0),
+        vec2(0.5, 0.8660254), vec2(-0.5, -0.8660254),
+        vec2(-0.5, 0.8660254), vec2(0.5, -0.8660254)
+    );
     bool use_linear = (u_light.depth_params.z > 0.5);
     float z_mid = use_linear ? linearize_view_depth(mid_depth) : mid_depth;
     float occ = 0.0;
-    for (int a = 0; a < 4; ++a) {
+    for (int a = 0; a < 6; ++a) {
         float max_h = 0.0;
-        for (int r = 1; r <= 2; ++r) {
-            float radius_px = float(r) * 2.5;
-            vec2 tap_uv = clamp(sample_uv + dirs[a] * radius_px * inv_sz, vec2(0.0), vec2(1.0));
+        for (int r = 1; r <= 3; ++r) {
+            float radius_px = float(r) * 2.25;
+            vec2 tap_uv = clamp(sample_uv + kDirs[a] * radius_px * inv_sz, vec2(0.0), vec2(1.0));
             vec4 n_rcv = texture(u_scene_receiver, tap_uv);
             if (n_rcv.r > 0.0005 && n_rcv.a < 0.5) {
                 if (use_linear) {
                     float dz_view = z_mid - linearize_view_depth(n_rcv.r);
                     float max_step = max(1.8, z_mid * 0.14);
-                    if (dz_view > 0.06 && dz_view < max_step) {
+                    if (dz_view > 0.05 && dz_view < max_step) {
+                        float thin_falloff = 1.0 - smoothstep(max_step * 0.55, max_step, dz_view);
                         float slope = clamp((dz_view / max(z_mid * 0.06, 0.25)) / float(r), 0.0, 1.0);
-                        max_h = max(max_h, slope);
+                        max_h = max(max_h, slope * thin_falloff);
                     }
                 } else {
                     float dz = mid_depth - n_rcv.r;
                     if (dz > 0.0015 && dz < 0.08) {
+                        float thin_falloff = 1.0 - smoothstep(0.045, 0.08, dz);
                         float slope = clamp(dz * 28.0 / float(r), 0.0, 1.0);
-                        max_h = max(max_h, slope);
+                        max_h = max(max_h, slope * thin_falloff);
                     }
                 }
             }
         }
         occ += max_h;
     }
-    return occ * 0.25;
+    return occ / 6.0;
 }
 
 // Smart Occlusion Reveal across all 8 modes (0=Off, 1=BacklitRim, 2=DitheredStipple, 3=SoftCutaway,
@@ -529,7 +534,7 @@ vec3 compute_receiver_normal_offset(vec3 world_pos, vec3 world_normal, vec3 ligh
     vec3 l = safe_normalize3(light_dir, vec3(0.0, 1.0, 0.0));
     float ndl = clamp(dot(n, l), 0.0, 1.0);
     float sin_angle = sqrt(max(1.0 - ndl * ndl, 0.0));
-    float scale = max(normal_offset_bias, 0.0) * max(texel_world_size, 1e-4) * (0.25 + 0.75 * sin_angle);
+    float scale = max(normal_offset_bias, 0.0) * max(texel_world_size, 1e-6) * sin_angle;
     return world_pos + n * scale;
 }
 
@@ -605,30 +610,50 @@ float sample_shadow_pcf_3x3(vec2 atlas_uv, vec2 atlas_min, vec2 atlas_max, float
     return clamp(sum, 0.0, 1.0);
 }
 
-float sample_shadow_pcf_poisson12(vec2 atlas_uv, vec2 atlas_min, vec2 atlas_max, float compare_depth,
-                                  vec2 inv_map_size, float pcf_radius_texels, float rotation_rad,
+float sample_shadow_pcss(vec2 atlas_uv, vec2 atlas_min, vec2 atlas_max, float compare_depth,
+                                  vec2 inv_map_size, float depth_to_texels, float rotation_rad,
                                   vec2 receiver_plane_grad) {
-    const vec2 kPoisson12[12] = vec2[12](
+    const vec2 kPoisson[16] = vec2[16](
         vec2(-0.326212, -0.405810), vec2(-0.840144, -0.073580),
         vec2(-0.695914,  0.457137), vec2(-0.203345,  0.620716),
         vec2( 0.962340, -0.194983), vec2( 0.473434, -0.480026),
         vec2( 0.519456,  0.767022), vec2( 0.185461, -0.893124),
         vec2( 0.507431,  0.064425), vec2( 0.896420,  0.412458),
-        vec2(-0.321940, -0.932615), vec2(-0.791559, -0.597710)
+        vec2(-0.321940, -0.932615), vec2(-0.791559, -0.597710),
+        vec2( 0.084000,  0.250000), vec2(-0.413600,  0.844200),
+        vec2(-0.961200,  0.206400), vec2( 0.015700, -0.112500)
     );
     vec2 map_size = vec2(1.0) / max(inv_map_size, vec2(1e-5));
-    float radius = clamp(pcf_radius_texels, 0.5, 4.5);
+
     float cs = cos(rotation_rad);
     float sn = sin(rotation_rad);
+    mat2 rotation = mat2(cs, sn, -sn, cs);
+    // Compare against the local receiver plane so a slope cannot become its own blocker.
+    float separation = 0.0;
+    float blockers = 0.0;
+    for (int i = 0; i < 8; ++i) {
+        vec2 probe = clamp(atlas_uv + rotation * kPoisson[2*i+1] * inv_map_size * 4.0, atlas_min, atlas_max);
+        ivec2 pixel = ivec2(probe * map_size);
+        vec2 center = (vec2(pixel) + 0.5) * inv_map_size;
+        float offset = clamp(dot(center - atlas_uv, receiver_plane_grad), -0.006, 0.006);
+        float gap = compare_depth + offset - texelFetch(u_shadow_atlas, pixel, 0).r;
+        if (gap > 0.0) {
+            separation += gap;
+            blockers += 1.0;
+        }
+    }
+    if (blockers == 0.0) return 1.0;
+    // Orthographic light depth is linear. Project the angular sun radius onto this cascade.
+    const float kSunSlope = 0.035;
+    float radius = clamp(kSunSlope * depth_to_texels * separation / blockers, 1.0, 8.0);
     float sum = 0.0;
-    for (int i = 0; i < 12; ++i) {
-        vec2 d = kPoisson12[i];
-        vec2 rot = vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
+    for (int i = 0; i < 16; ++i) {
+        vec2 rot = rotation * kPoisson[i];
         vec2 tap_uv = clamp(atlas_uv + rot * inv_map_size * radius, atlas_min, atlas_max);
         sum += sample_shadow_bilinear_tap_rpdb(tap_uv, atlas_uv, compare_depth, map_size,
                                                receiver_plane_grad);
     }
-    return clamp(sum * (1.0 / 12.0), 0.0, 1.0);
+    return clamp(sum * (1.0 / 16.0), 0.0, 1.0);
 }
 
 uint select_shadow_cascade(float view_depth, uint count, out float out_blend) {
@@ -673,15 +698,16 @@ float sample_single_cascade(ShadowCascadeParam cascade, vec3 world_pos, vec3 wor
     vec2 atlas_max = cascade.atlas_rect.xy + cascade.atlas_rect.zw - inv_map_size * 0.5;
     vec2 atlas_uv = cascade.atlas_rect.xy + local_uv * cascade.atlas_rect.zw;
     if (use_poisson) {
-        return sample_shadow_pcf_poisson12(atlas_uv, atlas_min, atlas_max, compare_depth,
-                                           inv_map_size, cascade.bias_and_pcf.w, rotation_rad,
+        float depth_step = length(cascade.light_vp_row2.xyz) * cascade.split_depths_and_texel.z;
+        return sample_shadow_pcss(atlas_uv, atlas_min, atlas_max, compare_depth,
+                                           inv_map_size, 1.0 / max(depth_step, 1e-8), rotation_rad,
                                            receiver_plane_grad);
     }
     return sample_shadow_pcf_3x3(atlas_uv, atlas_min, atlas_max, compare_depth,
                                  inv_map_size, cascade.bias_and_pcf.w, receiver_plane_grad);
 }
 
-float sample_cascaded_shadow_pcf(vec3 world_pos, vec3 world_normal, float view_depth, vec2 screen_seed) {
+float sample_cascaded_shadow_pcf(vec3 world_pos, vec3 world_normal, float view_depth) {
     uint flags = floatBitsToUint(u_shadow.shadow_params.w);
     uint count = uint(clamp(floor(u_shadow.light_dir_and_count.w + 0.5), 0.0, 4.0));
     if ((flags & kShadowFlagEnabled) == 0u || count == 0u || u_shadow.shadow_params.x <= 1e-4) {
@@ -700,8 +726,8 @@ float sample_cascaded_shadow_pcf(vec3 world_pos, vec3 world_normal, float view_d
     float inv_res = max(u_shadow.shadow_params.y, 1e-5);
     vec2 inv_map_size = vec2(inv_res, inv_res);
     bool use_poisson = (flags & kShadowFlagPoissonPcf) != 0u;
-    float ign = fract(52.9829189 * fract(dot(screen_seed, vec2(0.06711056, 0.00583715))));
-    float rotation_rad = ign * kTwoPiShadow;
+    // A fixed disk orientation keeps penumbrae still under camera movement and split blending.
+    float rotation_rad = kTwoPiShadow * 0.125;
 
     float vis = sample_single_cascade(u_shadow.cascades[idx], world_pos, world_normal, light_dir,
                                       inv_map_size, use_poisson, rotation_rad);
@@ -711,6 +737,17 @@ float sample_cascaded_shadow_pcf(vec3 world_pos, vec3 world_normal, float view_d
         vis = mix(vis, next_vis, blend_factor);
     }
     return mix(1.0, vis, clamp(u_shadow.shadow_params.x, 0.0, 1.0) * far_fade);
+}
+
+// World-locked canopy/gobo light cookie modulation for outdoor daylight scenes (zero screen-space drift).
+float eval_world_light_cookie(vec2 sample_uv, float mid_depth, float anim_t, float day_factor) {
+    if (day_factor <= 0.25) return 1.0;
+    vec2 wp = reconstruct_world_xz(sample_uv, mid_depth) * 0.52;
+    vec2 wind = vec2(sin(anim_t * 0.65), cos(anim_t * 0.48)) * 0.12;
+    vec2 p = wp + wind;
+    float dapple = 0.5 + 0.30 * sin(p.x * 1.45 + sin(p.y * 1.15)) + 0.20 * cos(p.y * 1.65 - cos(p.x * 1.25));
+    float strength = smoothstep(0.25, 0.85, day_factor) * 0.05;
+    return mix(1.0 - strength, 1.0 + strength * 0.4, clamp(dapple, 0.0, 1.0));
 }
 
 void main() {
@@ -744,9 +781,10 @@ void main() {
         }
     }
 
+    bool diorama = (light_flags & 1u) != 0u;
     float ambient_vis = 1.0;
     if (actor_mask < 0.5 && mid_depth > 0.0005) {
-        float outdoor_sky_lift = mix(1.0, 0.72, day_factor);
+        float outdoor_sky_lift = mix(1.0, diorama ? 0.92 : 0.72, day_factor);
         float shadow_darken = 0.0;
         uint shadow_sources = uint(u_light.depth_params.w + 0.5);
         if ((shadow_sources & 1u) != 0u && (rcv_flags & 32u) != 0u && (rcv_flags & 3u) == 0u) {
@@ -774,7 +812,7 @@ void main() {
             float view_z = 0.0;
             vec3 world_pos = reconstruct_world_pos_from_uv(uv, csm_hw_depth, view_z);
             vec3 world_normal = reconstruct_world_normal(uv, world_pos, view_z);
-            float csm_vis = sample_cascaded_shadow_pcf(world_pos, world_normal, view_z, gl_FragCoord.xy);
+            float csm_vis = sample_cascaded_shadow_pcf(world_pos, world_normal, view_z);
             if (csm_vis < 0.999) {
                 // sample_cascaded_shadow_pcf already scales (1 - csm_vis) by shadow_strength;
                 // apply user/continuity scale once without squaring shadow_strength.
@@ -802,12 +840,22 @@ void main() {
         if (shadow_darken > 0.001) {
             float clamped_shadow = clamp(shadow_darken, 0.0, mix(0.52, 0.42, day_factor));
             float black_gate = smoothstep(0.001, 0.025, max(hdr.r, max(hdr.g, hdr.b)));
-            vec3 sky_lift = vec3(0.012, 0.018, 0.032) * (day_factor * clamped_shadow * black_gate);
+            // Limit reflected skylight to the pigment already present in the shadow.
+            vec3 sky_lift = min(hdr * 0.14, vec3(0.012, 0.018, 0.032)) * (day_factor * clamped_shadow * black_gate);
             hdr = hdr * (1.0 - clamped_shadow) + sky_lift;
             ambient_vis *= (1.0 - clamped_shadow);
         }
         // Skip crevice horizon AO and wall occlusion reveal on open water pixels (saves 24 fetches/px).
         if (!(is_water && !is_battle)) {
+            if (diorama && modern_lighting && day_factor > 0.25 && u_light.depth_params.z > 0.5) {
+                // Warm the sunlit midtones, leaving ink, saturated pigments and luminous peaks alone.
+                float value = luma709(hdr);
+                float mid = smoothstep(0.01, 0.12, value) * (1.0 - smoothstep(0.55, 0.85, value));
+                float chroma = max(hdr.r, max(hdr.g, hdr.b)) - min(hdr.r, min(hdr.g, hdr.b));
+                float key = day_factor * ambient_vis * mid * (1.0 - smoothstep(0.24, 0.48, chroma));
+                float cookie = is_battle ? 1.0 : eval_world_light_cookie(uv, mid_depth, u_light.water_cloud_params.x, day_factor);
+                hdr *= mix(vec3(1.0), vec3(1.095, 1.024, 0.92) * cookie, key);
+            }
             if (ao_str > 0.001) {
                 float ao = eval_horizon_ao(uv, mid_depth);
                 float ao_darken = clamp(ao * ao_str * 0.45, 0.0, 0.55);

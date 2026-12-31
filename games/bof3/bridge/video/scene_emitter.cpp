@@ -3,6 +3,7 @@
 #include <engine/core/hash.hpp>
 
 #include "games/bof3/bridge/ext/hook_bridge.hpp"
+#include "games/bof3/bridge/scene/biome_lighting.hpp"
 #include "games/bof3/bridge/scene/scene_hooks.hpp"
 
 #include <algorithm>
@@ -623,11 +624,14 @@ struct BridgeCameraBasis {
                                                   f32 sx_4x3_max) noexcept {
     const bool full_page_clip =
         prim.clip_x0 <= 0 && prim.clip_x1 >= base_w - 1 && prim.clip_y0 <= 0 && prim.clip_y1 >= base_h - 1;
-    if ((prim.viewport_clip || force_4x3) && wide_viewport && full_page_clip) {
-        const i32 sx0 = static_cast<i32>(std::floor(sx_4x3_min * static_cast<f32>(vw)));
-        const i32 sx1 = static_cast<i32>(std::ceil(sx_4x3_max * static_cast<f32>(vw)));
-        return {std::clamp<i32>(sx0, 0, static_cast<i32>(vw)), 0,
-                std::max<i32>(0, std::min<i32>(sx1, static_cast<i32>(vw)) - sx0), static_cast<i32>(vh), true};
+    if ((prim.viewport_clip || force_4x3) && full_page_clip) {
+        if (wide_viewport) {
+            const i32 sx0 = static_cast<i32>(std::floor(sx_4x3_min * static_cast<f32>(vw)));
+            const i32 sx1 = static_cast<i32>(std::ceil(sx_4x3_max * static_cast<f32>(vw)));
+            return {std::clamp<i32>(sx0, 0, static_cast<i32>(vw)), 0,
+                    std::max<i32>(0, std::min<i32>(sx1, static_cast<i32>(vw)) - sx0), static_cast<i32>(vh), true};
+        }
+        return {0, 0, static_cast<i32>(vw), static_cast<i32>(vh), true};
     }
     if (full_page_clip) return {};
     const bool full_width = widescreen_active && !prim.viewport_clip && prim.clip_x0 <= 0 && prim.clip_x1 >= base_w - 1;
@@ -857,57 +861,32 @@ void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services
     m_flush_cues.clear();
     PushVisualDiagBindings(services, policy);
 
-    if (policy.hd_lighting && !policy.IsVanilla() && page.has_field_env && fe.region != SceneDefault) {
+    if (policy.hd_lighting && !policy.IsVanilla() && page.has_field_env &&
+        (fe.region != SceneDefault || fe.light_atlas != SceneAtlasCommon)) {
         env.hd_lighting = m_diag.lighting_enabled;
         env.tonemap = sdk::kTonemapPbrNeutral;
-        env.interior = !psx::ReceivesSunlight(fe.region);
+        const bool spell_active = (fe.battle_visual_flags & SceneBattleVisSpellActive) != 0u;
+        const BiomeLightingProfile biome = ResolveBiomeLightingProfile(fe);
+        env.interior = biome.interior;
         if ((fe.flags & SceneEnvFlagHasClock) != 0u) {
             env.time_of_day = std::fmod(static_cast<f32>(fe.clock_tick) * 24.0f / 86400.0f, 24.0f);
         }
         const f32 sun_yaw = std::isfinite(fe.cam_yaw) ? fe.cam_yaw : 0.6f;
-        const bool is_battle_region = (fe.region == SceneBattle || fe.region == SceneOutdoorBattle);
-        // In battle arenas keep sun_z >= 0.22 so directional CSM shadows project onto the arena floor
-        // beneath/behind bosses and actors instead of casting forward onto foreground scrap.
+        const f32 raw_sun_z = std::sin(sun_yaw) * 0.48f;
         const f32 sun_z =
-            is_battle_region ? std::max(0.22f, std::abs(std::sin(sun_yaw)) * 0.42f) : (std::sin(sun_yaw) * 0.48f);
-        env.sun_direction = {std::cos(sun_yaw) * 0.48f, 0.82f, sun_z};
+            biome.sun_min_z > 0.0f ? std::max(biome.sun_min_z, std::abs(std::sin(sun_yaw)) * 0.42f) : raw_sun_z;
+        env.sun_direction = {std::cos(sun_yaw) * 0.48f, biome.sun_elevation, sun_z};
 
         const bool auto_fishing = (fe.region == SceneWater && fe.area_id == 0u && fe.light_atlas == SceneAtlasCommon &&
                                    fe.combatant_count == 0u);
         const bool paused_menu = (fe.flags & SceneEnvFlagPaused) != 0u;
-        const bool spell_active = (fe.battle_visual_flags & SceneBattleVisSpellActive) != 0u;
 
-        // PresentationPhase: Overworld=0, Field=1, Battle=2, Casting=3, Camp=4, Menu=5, Fishing=8.
-        struct RegionProfile {
-            sdk::ColorRGBA ambient;
-            sdk::ColorRGBA sun;
-            u8 phase;
-        };
-        // Strictly white-balanced neutral ambient/sun tints (<= 0.04 channel deviation from 1.0)
-        // calibrated for the 0.72/0.28 convex partition and uninflated Khronos PBR Neutral.
-        static constexpr std::array<RegionProfile, 11u> kRegionProfiles{{
-            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.00f, 1.00f, 1.00f, 1.00f}, 1u},
-            {{0.99f, 1.00f, 1.02f, 1.0f}, {0.99f, 1.00f, 1.02f, 1.00f}, 1u},
-            {{1.00f, 1.01f, 0.99f, 1.0f}, {1.02f, 1.01f, 0.98f, 1.00f}, 1u},
-            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.01f, 1.00f, 0.99f, 1.00f}, 1u},
-            {{1.02f, 0.99f, 0.97f, 1.0f}, {1.03f, 0.99f, 0.96f, 1.00f}, 4u},
-            {{0.99f, 1.01f, 1.02f, 1.0f}, {1.00f, 1.00f, 1.01f, 1.00f}, 1u},
-            {{1.02f, 1.00f, 0.98f, 1.0f}, {1.02f, 1.00f, 0.97f, 1.00f}, 1u},
-            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.00f, 1.00f, 1.00f, 1.00f}, 2u},
-            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.01f, 1.00f, 0.99f, 1.00f}, 0u},
-            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.01f, 1.00f, 0.99f, 1.00f}, 1u},
-            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.01f, 1.00f, 0.99f, 1.00f}, 2u},
-        }};
-        const RegionProfile& rp =
-            kRegionProfiles[static_cast<usize>(fe.region) < kRegionProfiles.size() ? static_cast<usize>(fe.region)
-                                                                                   : 0u];
-        env.ambient_color = rp.ambient;
-        env.sun_color = rp.sun;
-        env.presentation_phase =
-            (fe.region == SceneWater && auto_fishing) ? 8u : ((rp.phase == 2u && spell_active) ? 3u : rp.phase);
-        if (fe.region == SceneDesert) {
-            env.weather_kind = 5u;
-            env.weather_intensity = (m_diag.wind_mode == WindMode::Off) ? 0.0f : 0.30f;
+        env.ambient_color = biome.ambient;
+        env.sun_color = biome.sun;
+        env.presentation_phase = (fe.region == SceneWater && auto_fishing) ? 8u : biome.phase;
+        if (biome.weather_kind != 0u) {
+            env.weather_kind = biome.weather_kind;
+            env.weather_intensity = (m_diag.wind_mode == WindMode::Off) ? 0.0f : biome.weather_intensity;
         }
         if (paused_menu) env.presentation_phase = 5u;
         if (m_phase_override != kAutoPresentationPhase) env.presentation_phase = m_phase_override;
@@ -1149,6 +1128,11 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
     const f32 effective_aspect = wide_viewport ? host_aspect : kStandard4x3Aspect;
     const f32 vis_w = wide_viewport ? (base_hf * effective_aspect) : base_wf;
     const f32 wide_margin = wide_viewport ? (0.5f * (vis_w - base_wf)) : 0.0f;
+    const u32 scissor_w =
+        wide_viewport
+            ? vw
+            : std::min<u32>(
+                  vw, std::max<u32>(1u, static_cast<u32>(std::lround(static_cast<f32>(vh) * kStandard4x3Aspect))));
 
     if (page.has_field_env &&
         (page.field_env.area_id != ctx.last_area_id || page.field_env.region != ctx.last_region)) {
@@ -1304,8 +1288,8 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
              prim.bucket == psx::DrawBucket::EffectFront || prim.bucket == psx::DrawBucket::Effect) &&
             min_lx <= 1.0f && max_lx >= base_wf - 1.0f && min_ly <= 1.0f && max_ly >= base_hf - 1.0f;
         const sdk::ScissorRect scissor =
-            ResolvePrimScissor(prim, base_w, base_h, vw, vh, wide_viewport, widescreen_active, force_4x3, wide_margin,
-                               vis_w, base_hf, sx_4x3_min, sx_4x3_max);
+            ResolvePrimScissor(prim, base_w, base_h, scissor_w, vh, wide_viewport, widescreen_active, force_4x3,
+                               wide_margin, vis_w, base_hf, sx_4x3_min, sx_4x3_max);
         const f32 fallback_depth =
             0.90f - ((prim_total > 1u ? static_cast<f32>(pi) / static_cast<f32>(prim_total - 1u) : 0.0f) * 0.80f);
 
