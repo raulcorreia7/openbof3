@@ -169,6 +169,41 @@ bool ApplyValueArg(int argc, char** argv, int& index, HostOptions& opts, Opt<int
     return false;
 }
 
+[[nodiscard]] Opt<core::toml::Table> ParseOptionalTomlFile(const fs::path& path) {
+    std::error_code ec;
+    if (!fs::is_regular_file(path, ec)) return std::nullopt;
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs) return std::nullopt;
+    Str text((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    auto parsed = core::toml::ParseText(text);
+    if (!parsed.has_value()) return std::nullopt;
+    return std::move(*parsed);
+}
+
+void ApplyStringIfEmpty(const core::toml::Table& table, StrView key, Str& dst) {
+    if (!dst.empty()) return;
+    if (const auto val = table.GetString(key); val.has_value() && !val->empty()) {
+        dst = Str{*val};
+    }
+}
+
+void ApplyCrashMetaToml(const fs::path& crash_dir, HostOptions& opts) {
+    const auto parsed = ParseOptionalTomlFile(crash_dir / "crash_meta.toml");
+    if (!parsed.has_value()) return;
+    if (const auto seed = parsed->GetI64("rng_seed"); seed.has_value() && *seed != 0) {
+        opts.seed = static_cast<u64>(*seed);
+    }
+}
+
+void ApplyLaunchContextToml(const fs::path& crash_dir, HostOptions& opts) {
+    const auto parsed = ParseOptionalTomlFile(crash_dir / "launch_context.toml");
+    if (!parsed.has_value()) return;
+    ApplyStringIfEmpty(*parsed, "pack", opts.pack_dir);
+    ApplyStringIfEmpty(*parsed, "game", opts.game_lib);
+    ApplyStringIfEmpty(*parsed, "disc", opts.disc_source);
+    if (const auto van = parsed->GetBool("vanilla"); van.has_value() && *van) opts.vanilla = true;
+}
+
 bool ApplyCrashReplayBundle(HostOptions& opts) {
     if (opts.replay_crash_dir.empty()) return true;
     const fs::path crash_dir = core::PathFromUtf8(opts.replay_crash_dir);
@@ -183,38 +218,8 @@ bool ApplyCrashReplayBundle(HostOptions& opts) {
     if (opts.load_snapshot.empty() && fs::is_regular_file(crash_dir / "snapshot.obsv", ec)) {
         opts.load_snapshot = core::PathToUtf8(crash_dir / "snapshot.obsv");
     }
-    const fs::path meta_path = crash_dir / "crash_meta.toml";
-    if (fs::is_regular_file(meta_path, ec)) {
-        std::ifstream ifs(meta_path, std::ios::binary);
-        if (ifs) {
-            Str text((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-            if (auto parsed = core::toml::ParseText(text); parsed.has_value()) {
-                if (const auto seed = parsed->GetI64("rng_seed"); seed.has_value() && *seed != 0) {
-                    opts.seed = static_cast<u64>(*seed);
-                }
-            }
-        }
-    }
-    const fs::path ctx_path = crash_dir / "launch_context.toml";
-    if (fs::is_regular_file(ctx_path, ec)) {
-        std::ifstream ifs(ctx_path, std::ios::binary);
-        if (ifs) {
-            Str text((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-            if (auto parsed = core::toml::ParseText(text); parsed.has_value()) {
-                if (opts.pack_dir.empty()) {
-                    if (const auto p = parsed->GetString("pack"); p.has_value() && !p->empty()) opts.pack_dir = Str{*p};
-                }
-                if (opts.game_lib.empty()) {
-                    if (const auto g = parsed->GetString("game"); g.has_value() && !g->empty()) opts.game_lib = Str{*g};
-                }
-                if (opts.disc_source.empty()) {
-                    if (const auto d = parsed->GetString("disc"); d.has_value() && !d->empty())
-                        opts.disc_source = Str{*d};
-                }
-                if (const auto van = parsed->GetBool("vanilla"); van.has_value() && *van) opts.vanilla = true;
-            }
-        }
-    }
+    ApplyCrashMetaToml(crash_dir, opts);
+    ApplyLaunchContextToml(crash_dir, opts);
     return true;
 }
 

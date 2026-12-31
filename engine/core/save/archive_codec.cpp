@@ -69,11 +69,10 @@ Expected<core::Str, SaveArchiveError> ReadString(core::ByteReader& reader) {
 
 Expected<std::vector<byte>, SaveArchiveError> ReadBlob(core::ByteReader& reader) {
     const auto len = reader.Le<u64>();
-    if (!len || *len > static_cast<u64>(std::numeric_limits<usize>::max())) {
+    if (!len || *len > static_cast<u64>(reader.Remaining())) {
         return std::unexpected(SaveArchiveError::Truncated);
     }
     const auto bytes = reader.Take(static_cast<usize>(*len));
-    if (!bytes) return std::unexpected(SaveArchiveError::Truncated);
     return std::vector<byte>{bytes->begin(), bytes->end()};
 }
 

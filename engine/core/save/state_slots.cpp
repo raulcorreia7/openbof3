@@ -32,30 +32,20 @@ void AppendString(std::vector<byte>& out, core::StrView text) {
     AppendBytes(out, raw);
 }
 
-Expected<core::Str, StateSlotError> ReadString(core::ByteReader& reader) {
-    const auto len = reader.Le<u32>();
-    if (!len) return std::unexpected(StateSlotError::Truncated);
-    const auto bytes = reader.Take(static_cast<usize>(*len));
-    if (!bytes) return std::unexpected(StateSlotError::Truncated);
-    return core::Str{reinterpret_cast<const char*>(bytes->data()), bytes->size()};
-}
-
-Expected<std::vector<byte>, StateSlotError> ReadBlobU32(core::ByteReader& reader) {
-    const auto len = reader.Le<u32>();
-    if (!len) return std::unexpected(StateSlotError::Truncated);
-    const auto bytes = reader.Take(static_cast<usize>(*len));
-    if (!bytes) return std::unexpected(StateSlotError::Truncated);
-    return std::vector<byte>{bytes->begin(), bytes->end()};
-}
-
-Expected<std::vector<byte>, StateSlotError> ReadBlobU64(core::ByteReader& reader) {
-    const auto len = reader.Le<u64>();
-    if (!len || *len > static_cast<u64>(std::numeric_limits<usize>::max())) {
+template <std::unsigned_integral LenT>
+Expected<ByteSpan, StateSlotError> ReadLengthPrefixedSpan(core::ByteReader& reader) {
+    const auto len = reader.Le<LenT>();
+    if (!len || static_cast<u64>(*len) > static_cast<u64>(reader.Remaining())) {
         return std::unexpected(StateSlotError::Truncated);
     }
     const auto bytes = reader.Take(static_cast<usize>(*len));
-    if (!bytes) return std::unexpected(StateSlotError::Truncated);
-    return std::vector<byte>{bytes->begin(), bytes->end()};
+    return bytes ? Expected<ByteSpan, StateSlotError>{*bytes} : std::unexpected(StateSlotError::Truncated);
+}
+
+Expected<core::Str, StateSlotError> ReadString(core::ByteReader& reader) {
+    const auto bytes = ReadLengthPrefixedSpan<u32>(reader);
+    if (!bytes) return std::unexpected(bytes.error());
+    return core::Str{reinterpret_cast<const char*>(bytes->data()), bytes->size()};
 }
 
 [[nodiscard]] bool IsWordChar(char ch) noexcept {
@@ -203,18 +193,18 @@ DecodeStateSlotEnvelope(ByteSpan data, core::StrView expected_disc_sha256, u64 e
     const auto thumb_h = reader.Le<u32>();
     if (!timestamp_utc || !thumb_w || !thumb_h) return std::unexpected(StateSlotError::Truncated);
 
-    auto thumb_rgb = ReadBlobU32(reader);
-    if (!thumb_rgb) return std::unexpected(thumb_rgb.error());
+    const auto thumb_span = ReadLengthPrefixedSpan<u32>(reader);
+    if (!thumb_span) return std::unexpected(thumb_span.error());
 
     if (*thumb_w != 0u || *thumb_h != 0u) {
         const u64 expected_rgb = u64{*thumb_w} * u64{*thumb_h} * u64{kRgbChannels};
-        if (static_cast<u64>(thumb_rgb->size()) != expected_rgb) {
+        if (static_cast<u64>(thumb_span->size()) != expected_rgb) {
             return std::unexpected(StateSlotError::Truncated);
         }
     }
 
-    auto payload = ReadBlobU64(reader);
-    if (!payload) return std::unexpected(payload.error());
+    const auto payload_span = ReadLengthPrefixedSpan<u64>(reader);
+    if (!payload_span) return std::unexpected(payload_span.error());
     if (reader.Remaining() != 0u) {
         return std::unexpected(StateSlotError::Truncated);
     }
@@ -226,6 +216,9 @@ DecodeStateSlotEnvelope(ByteSpan data, core::StrView expected_disc_sha256, u64 e
         return std::unexpected(StateSlotError::ToggleMismatch);
     }
 
+    std::vector<byte> thumb_rgb{thumb_span->begin(), thumb_span->end()};
+    std::vector<byte> payload{payload_span->begin(), payload_span->end()};
+
     return StateSlotEnvelope{
         .schema_version = *schema_version,
         .slot_index = *slot_index,
@@ -235,8 +228,8 @@ DecodeStateSlotEnvelope(ByteSpan data, core::StrView expected_disc_sha256, u64 e
         .timestamp_utc = *timestamp_utc,
         .thumb_w = *thumb_w,
         .thumb_h = *thumb_h,
-        .thumb_rgb = std::move(*thumb_rgb),
-        .payload = std::move(*payload),
+        .thumb_rgb = std::move(thumb_rgb),
+        .payload = std::move(payload),
     };
 }
 
