@@ -394,23 +394,43 @@ Opt<ConflictDiagnostic> SemanticVfs::Blame(StrView virtual_path) const {
 
 std::vector<ConflictDiagnostic> SemanticVfs::CollectConflicts() const {
     const auto snap = m_impl->CurrentStack();
-    if (snap == nullptr) return {};
+    if (snap == nullptr || snap->layers.empty()) return {};
 
-    std::vector<Str> all_paths;
+    // Fast path: a single unmasked layer can never produce an override conflict.
+    if (snap->layers.size() == 1u && snap->layers.front().masked_paths.empty()) return {};
+
+    // Count layer presence per normalized path using directory listing only (zero Stat() calls),
+    // and only invoke BuildBlameForPath for paths that are masked or present in >= 2 layers.
+    struct PathPresence {
+        u32 layer_count = 0u;
+        bool masked = false;
+    };
+    core::StringMap<PathPresence> presence{};
     for (const SemanticLayer& layer : snap->layers) {
+        core::StringSet seen_in_layer{};
         for (const Str& masked : layer.masked_paths) {
-            all_paths.push_back(masked);
+            auto& entry = presence[masked];
+            entry.masked = true;
+            if (seen_in_layer.insert(masked).second) ++entry.layer_count;
         }
         if (layer.mount == nullptr) continue;
         if (auto files = layer.mount->ListFiles()) {
-            all_paths.insert(all_paths.end(), files->begin(), files->end());
+            for (const Str& path : *files) {
+                if (seen_in_layer.insert(path).second) ++presence[path].layer_count;
+            }
         }
     }
-    std::ranges::sort(all_paths);
-    all_paths.erase(std::ranges::unique(all_paths).begin(), all_paths.end());
+
+    std::vector<Str> candidate_paths;
+    for (const auto& [path, info] : presence) {
+        if (info.masked || info.layer_count >= 2u) {
+            candidate_paths.push_back(path);
+        }
+    }
+    std::ranges::sort(candidate_paths);
 
     std::vector<ConflictDiagnostic> conflicts;
-    for (const Str& path : all_paths) {
+    for (const Str& path : candidate_paths) {
         auto blame = internal::BuildBlameForPath(snap->layers, path);
         if (blame.has_value() && !blame->overridden.empty()) {
             conflicts.push_back(std::move(*blame));

@@ -10,12 +10,14 @@ set(_client_core_headers
 	render/interpolation.hpp
 	render/presentation.hpp
 	render/shader_library.hpp
+	render/vfx_validator.hpp
 	render/visual_fx.hpp
 	render/weather_particles.hpp
 	render/world_lighting.hpp
 	settings/preview_session.hpp
 	settings/registry.hpp
 	settings/settings.hpp
+	ui/layout_craft.hpp
 	ui/menu_registry.hpp
 	ui/mod_gui_renderer.hpp
 	ui/overlay_stack.hpp
@@ -36,6 +38,7 @@ engine_library(engine_client
 		render/hd2d_post.cpp
 		render/shader_library.cpp
 		render/display_layout.cpp
+		render/vfx_validator.cpp
 		render/visual_fx_palettes.cpp
 		render/visual_fx_motifs.cpp
 		render/visual_fx_runtime.cpp
@@ -57,6 +60,7 @@ engine_library(engine_client
 		audio/decode.cpp
 		audio/sdl_stream.cpp
 		audio/simd.cpp
+		ui/layout_craft.cpp
 		ui/menu_builder.cpp
 		ui/menu_registry.cpp
 		ui/menu_search.cpp
@@ -129,23 +133,61 @@ if(DEFINED ENV{USERPROFILE} AND NOT "$ENV{USERPROFILE}" STREQUAL "")
 endif()
 find_program(SLANGC_EXECUTABLE NAMES slangc HINTS ${_slangc_hints})
 if(SLANGC_EXECUTABLE)
+	find_program(SPIRV_OPT_EXECUTABLE NAMES spirv-opt)
+	find_program(SPIRV_VAL_EXECUTABLE NAMES spirv-val)
+	set(_slang_shader_dir "${CMAKE_CURRENT_SOURCE_DIR}/shaders/slang")
 	file(GLOB ENGINE_CLIENT_SLANG_FILES CONFIGURE_DEPENDS
-		"${CMAKE_CURRENT_SOURCE_DIR}/shaders/slang/*.slang"
+		"${_slang_shader_dir}/*.slang"
 	)
 	set(ENGINE_SLANG_SPV_DIR "${CMAKE_CURRENT_BINARY_DIR}/slang-spv")
-	set(ENGINE_SLANG_STAMP "${ENGINE_SLANG_SPV_DIR}/slang_shaders.stamp")
-	add_custom_command(
-		OUTPUT "${ENGINE_SLANG_STAMP}"
-		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/compile_slang.py"
-			--shader-dir "${CMAKE_CURRENT_SOURCE_DIR}/shaders/slang"
-			--out "${ENGINE_SLANG_SPV_DIR}"
-			--slangc "${SLANGC_EXECUTABLE}"
-			--stamp "${ENGINE_SLANG_STAMP}"
-		DEPENDS ${ENGINE_CLIENT_SLANG_FILES} "${PROJECT_SOURCE_DIR}/tools/compile_slang.py"
-		COMMENT "Compiling and validating Slang 2026 shaders"
-		VERBATIM
-	)
-	add_custom_target(slang_shaders DEPENDS "${ENGINE_SLANG_STAMP}")
+	set(_slang_spv_outputs)
+	foreach(_slang_src IN LISTS ENGINE_CLIENT_SLANG_FILES)
+		get_filename_component(_slang_name "${_slang_src}" NAME)
+		set(_slang_stage "")
+		if(_slang_name MATCHES "\\.vert\\.slang$")
+			set(_slang_stage vertex)
+		elseif(_slang_name MATCHES "\\.frag\\.slang$")
+			set(_slang_stage fragment)
+		elseif(_slang_name MATCHES "\\.comp\\.slang$")
+			set(_slang_stage compute)
+		else()
+			continue()
+		endif()
+		string(REGEX REPLACE "\\.slang$" ".spv" _spv_name "${_slang_name}")
+		set(_spv_out "${ENGINE_SLANG_SPV_DIR}/${_spv_name}")
+		set(_slang_cmds
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${ENGINE_SLANG_SPV_DIR}"
+			COMMAND "${SLANGC_EXECUTABLE}"
+				-std 2026 -O3 -profile spirv_1_3 -target spirv
+				-emit-spirv-directly -fvk-use-entrypoint-name
+				-entry main -stage "${_slang_stage}"
+				-I "${_slang_shader_dir}" "${_slang_src}" -o "${_spv_out}"
+		)
+		if(SPIRV_OPT_EXECUTABLE)
+			# Slang -O3 already applies full SPIR-V performance passes internally; strip debug metadata,
+			# dead constants/code, redundant ops, and compact IDs without re-running merge-blocks twice.
+			list(APPEND _slang_cmds
+				COMMAND "${SPIRV_OPT_EXECUTABLE}"
+					--strip-debug --eliminate-dead-const --eliminate-dead-code-aggressive
+					--redundancy-elimination --simplify-instructions --compact-ids
+					"${_spv_out}" -o "${_spv_out}"
+			)
+		endif()
+		if(SPIRV_VAL_EXECUTABLE)
+			list(APPEND _slang_cmds
+				COMMAND "${SPIRV_VAL_EXECUTABLE}" --target-env vulkan1.1 "${_spv_out}"
+			)
+		endif()
+		add_custom_command(
+			OUTPUT "${_spv_out}"
+			${_slang_cmds}
+			DEPENDS ${ENGINE_CLIENT_SLANG_FILES}
+			COMMENT "Compiling Slang 2026 shader ${_slang_name} (-O3)"
+			VERBATIM
+		)
+		list(APPEND _slang_spv_outputs "${_spv_out}")
+	endforeach()
+	add_custom_target(slang_shaders DEPENDS ${_slang_spv_outputs})
 endif()
 
 target_sources(engine_client PRIVATE audio/miniaudio.c)

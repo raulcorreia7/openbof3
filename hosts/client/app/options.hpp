@@ -27,9 +27,11 @@ struct Options : sim::GameplayCliOptions {
     DisplayConfig display{};
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
-    Str disc, profile, config, pcm_out, log_file,
-        log_level = "info", movie, font, shader_dir, cook_pack, compare_golden, ui_backend = "overlay", ui_document,
-        renderer = "auto", preset, vsync = "adaptive", trace_file, frametime_log, update_dir;
+    Str disc, disc_url, vfs_url, profile, config, pcm_out, log_file,
+        log_level = "info", movie, font, lang, shader_dir, cook_pack, compare_golden, ui_backend = "overlay",
+        ui_document, renderer = "auto", preset, vsync = "adaptive", trace_file, frametime_log, update_dir;
+    Str input_script, record_input, mcr_file, load_save, load_snapshot, save_snapshot, digest_log, crash_dir,
+        replay_crash_dir;
     std::vector<Str> packs;
     std::vector<Str> mods;
     std::vector<Str> asset_dirs;
@@ -51,6 +53,7 @@ struct Options : sim::GameplayCliOptions {
     u32 present_hz = 60u;
     u32 fast_forward = 3u;
     u32 rewind_frames = 0u;
+    u32 max_frames = 0u;
     bool help = false;
     bool help_all = false;
     bool version = false;

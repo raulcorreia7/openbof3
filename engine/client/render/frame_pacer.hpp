@@ -22,12 +22,25 @@ public:
     static constexpr f64 kDefaultNominalHz = 60.0;
     static constexpr f64 kMinPresentPeriodSec = 1.0 / kMaxPresentHz;
     static constexpr f64 kMaxPresentPeriodSec = 1.0 / kMinPresentHz;
+    static constexpr f64 kMaxPresentToleranceSec = 0.0015;
+    static constexpr f64 kPresentToleranceDivisor = 6.0;
     static constexpr usize kHistoryCapacity = 32u;
 
     DisplayCadence() noexcept = default;
 
     void Reset(f64 nominal_hz = kDefaultNominalHz) noexcept;
     void ObservePresentInterval(f64 dt_sec, f64 nominal_hz, bool vrr_hint) noexcept;
+
+    [[nodiscard]] static constexpr f64 PresentToleranceSec(f64 period_sec) noexcept {
+        if (period_sec <= 0.0) return 0.0;
+        const f64 scaled = period_sec / kPresentToleranceDivisor;
+        return scaled < kMaxPresentToleranceSec ? scaled : kMaxPresentToleranceSec;
+    }
+
+    [[nodiscard]] bool ShouldSkipIdlePresent(f64 remaining_until_vblank_sec) const noexcept {
+        return remaining_until_vblank_sec >= 0.0 &&
+               remaining_until_vblank_sec <= PresentToleranceSec(m_effective_period_sec);
+    }
 
     [[nodiscard]] f64 EffectivePeriodSec() const noexcept { return m_effective_period_sec; }
     [[nodiscard]] f64 NominalPeriodSec() const noexcept { return m_nominal_period_sec; }
@@ -40,6 +53,7 @@ private:
     f64 m_nominal_period_sec = 1.0 / kDefaultNominalHz;
     f64 m_effective_period_sec = 1.0 / kDefaultNominalHz;
     u32 m_vrr_hold_frames = 0u;
+    u32 m_transient_miss_count = 0u;
     bool m_vrr_active = false;
 };
 
@@ -120,6 +134,10 @@ enum class PresentationPhase : core::u8 {
     Camp = 4,
     Menu = 5,
     Cutscene = 6,
+    Shop = 7,
+    Fishing = 8,
+    DualPageMenu = 9,
+    Substate = 10,
 };
 
 struct ContinuitySnapshot {
@@ -128,16 +146,20 @@ struct ContinuitySnapshot {
     core::f32 shadow_opacity = 1.0f;
     core::f32 weather_intensity = 0.0f;
     core::f32 aspect_ratio = 4.0f / 3.0f;
+    core::f32 water_intensity = 0.0f;
+    core::f32 grade_strength = 1.0f;
 };
 
-// Preserves lighting, exposure, aspect, shadow, and weather continuity across presentation phase
-// transitions without mid-phase resets; snaps cleanly only on explicit room/scene warps.
+// Preserves lighting, exposure, aspect, shadow, water, weather, and grading continuity across
+// every game-mode, substate, menu, battle, camp, shop, fishing, world-map, and dual-page
+// transition without mid-phase resets; snaps cleanly only on explicit room/scene warps.
 class SceneContinuityController final {
 public:
     static constexpr core::f32 kDefaultBlendSec = 0.25f;
 
     void BeginPhase(PresentationPhase phase, const ContinuitySnapshot& target,
                     core::f32 blend_sec = kDefaultBlendSec) noexcept;
+    void BeginSubstatePreserve(PresentationPhase phase) noexcept;
     void NotifySceneWarp(PresentationPhase phase, const ContinuitySnapshot& target) noexcept;
     [[nodiscard]] ContinuitySnapshot Step(core::f32 dt_sec) noexcept;
 

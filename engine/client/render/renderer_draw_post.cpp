@@ -35,6 +35,13 @@ struct LightAoUniforms {
     Vec4 strengths;
     Vec4 flags_env;
     Vec4 shadow_params;
+    Vec4 occlusion_reveal;
+    Vec4 battle_occlusion;
+    Vec4 water_cloud_params;
+    Vec4 continuity_params;
+    Vec4 world_cam_anchor;
+    Vec4 world_cam_basis;
+    Vec4 depth_params;
 };
 
 struct Hd2dCompositeUniforms {
@@ -43,6 +50,7 @@ struct Hd2dCompositeUniforms {
     Vec4 fade_flash;
     Vec4 output_params;
     Vec4 hdr_params;
+    Vec4 post_fx_params;
 };
 
 struct FullscreenPassDesc {
@@ -125,7 +133,7 @@ bool Renderer::Impl::RenderRadianceCascadesPass(CommandListHandle cmd, UVec2 ext
     constexpr f32 kRcDecay = 0.013f;
     constexpr f32 kRcOpaqueThresh = 0.995f;
     constexpr f32 kRcWallDepthThresh = 0.025f;
-    constexpr f32 kRcEmitterThresh = 0.65f;
+    constexpr f32 kRcEmitterThresh = 0.92f;
     constexpr u32 kRcWorkgroupSize = 8u;
     const f32 gw = static_cast<f32>(std::max(1u, rc_grid_size.x));
     const f32 gh = static_cast<f32>(std::max(1u, rc_grid_size.y));
@@ -135,7 +143,7 @@ bool Renderer::Impl::RenderRadianceCascadesPass(CommandListHandle cmd, UVec2 ext
     const f32 spacing = std::max(2.0f, sw / gw);
     const f32 reach = std::clamp(spacing * (14.0f + q_tier * 8.0f) * world_lighting.light_reach_scale, 24.0f,
                                  std::max(sw, sh) * 0.75f);
-    const f32 energy = (0.75f + 0.15f * q_tier) * world_lighting.light_intensity_scale;
+    const f32 energy = (0.55f + 0.10f * q_tier) * world_lighting.light_intensity_scale;
     const RcUniforms rc_u{
         Vec4{gw, gh, 1.0f / gw, 1.0f / gh},
         Vec4{sw, sh, 1.0f / sw, 1.0f / sh},
@@ -170,14 +178,39 @@ bool Renderer::Impl::RenderLightingAoShadowPass(CommandListHandle cmd, UVec2 ext
     const f32 gh = static_cast<f32>(std::max(1u, rc_grid_size.y));
     const f32 day_factor = active_env.interior ? 0.0f : std::clamp(world_lighting.sun_intensity, 0.0f, 1.0f);
     const f32 local_blend = world_lighting.local_light_count > 0u ? 0.35f : 0.0f;
+    const WorldCameraAnchor cam_anchor =
+        has_world_cam ? BuildWorldCameraAnchor(active_world_cam.target, active_world_cam.right,
+                                               active_world_cam.forward, active_world_cam.distance,
+                                               active_world_cam.half_focal_x, active_world_cam.half_focal_y)
+                      : WorldCameraAnchor{};
+    Vec2 sun_cast_2d{-world_lighting.sun_direction.x, world_lighting.sun_direction.z * 0.52f};
+    if (cam_anchor.valid) {
+        const Vec2 away_xz{-world_lighting.sun_direction.x, -world_lighting.sun_direction.z};
+        sun_cast_2d = Vec2{away_xz.x * cam_anchor.right_xz.x + away_xz.y * cam_anchor.right_xz.y,
+                           -(away_xz.x * cam_anchor.forward_xz.x + away_xz.y * cam_anchor.forward_xz.y) * 0.52f};
+    }
+    const f32 cam_near = has_world_cam ? std::max(0.05f, active_world_cam.near_plane) : 0.5f;
+    const f32 cam_far = has_world_cam ? std::max(cam_near + 1.0f, active_world_cam.far_plane) : 256.0f;
     const LightAoUniforms light_u{
         Vec4{sw, sh, 1.0f / sw, 1.0f / sh},
         Vec4{gw, gh, 1.0f / gw, 1.0f / gh},
         Vec4{world_lighting.gi_strength, world_lighting.ao_strength, world_lighting.shadow_strength,
              world_lighting.contact_strength},
         Vec4{static_cast<f32>(world_lighting.light_flags), day_factor, local_blend, use_rc ? 1.0f : 0.0f},
-        Vec4{-world_lighting.sun_direction.x, world_lighting.sun_direction.z * 0.52f,
-             world_lighting.shadow_strength_scale, world_lighting.base_light_scale},
+        Vec4{sun_cast_2d.x, sun_cast_2d.y, world_lighting.shadow_strength_scale, world_lighting.base_light_scale},
+        Vec4{static_cast<f32>(static_cast<u8>(active_occlusion_reveal.mode)), active_occlusion_reveal.wall_opacity,
+             active_occlusion_reveal.rim_intensity, active_occlusion_reveal.edge_softness},
+        Vec4{active_is_battle ? 1.0f : 0.0f, static_cast<f32>(active_actor_focus_side), active_actor_focus_uv.x,
+             active_actor_focus_uv.y},
+        Vec4{world_lighting.anim_time_sec, world_lighting.weather.water_ripple_strength,
+             world_lighting.weather.overcast, world_lighting.weather.wetness},
+        Vec4{world_lighting.continuity_ambient_scale, world_lighting.continuity_shadow_opacity,
+             world_lighting.continuity_water_intensity, world_lighting.continuity_grade_strength},
+        cam_anchor.valid
+            ? Vec4{cam_anchor.world_xz.x, cam_anchor.world_xz.y, cam_anchor.world_span.x, cam_anchor.world_span.y}
+            : Vec4{0.0f, 0.0f, 0.0f, 0.0f},
+        Vec4{cam_anchor.right_xz.x, cam_anchor.right_xz.y, cam_anchor.forward_xz.x, cam_anchor.forward_xz.y},
+        Vec4{cam_near, cam_far, has_world_cam ? 1.0f : 0.0f, 0.0f},
     };
     const TextureHandle receiver_tex = scene_receiver ? scene_receiver : black_tex;
     return RunFullscreenPass(device, cmd,
@@ -229,17 +262,47 @@ bool Renderer::Impl::RenderBloomPasses(CommandListHandle cmd, TextureHandle sour
 }
 
 bool Renderer::Impl::RenderCompositePass(CommandListHandle cmd, TextureHandle target, TextureHandle source_hdr,
-                                         bool use_bloom) {
+                                         bool use_bloom, const Hd2dPassPlan& post_plan) {
+    f32 cas_sharpness = 0.0f;
+    f32 dof_max_blur_px = 0.0f;
+    f32 dof_focus_y = kDefaultDofFocusCenterY;
+    f32 dof_band_half = kDefaultDofBandHalfHeight;
+    f32 dof_falloff = kDefaultDofFalloffWidth;
+    f32 vig_intensity = 0.0f;
+    f32 vig_roundness = post_config.vignette.roundness;
+    f32 vig_smoothness = post_config.vignette.smoothness;
+    for (const Hd2dPassDesc& p : post_plan.passes) {
+        if (p.kind == Hd2dPassKind::CasSharpen) {
+            cas_sharpness = p.param0;
+        } else if (p.kind == Hd2dPassKind::TiltShiftDof) {
+            dof_focus_y = p.param0;
+            dof_band_half = p.param1;
+            dof_falloff = p.param2;
+            dof_max_blur_px = p.param3;
+        } else if (p.kind == Hd2dPassKind::Vignette) {
+            vig_intensity = p.param0;
+            vig_roundness = p.param1;
+            vig_smoothness = p.param2;
+        }
+    }
+    const f32 total_exposure_ev =
+        post_config.tonemap.exposure_ev + (continuity_active ? continuity_snapshot.exposure_ev : 0.0f);
+    const f32 grade_strength = continuity_active ? std::clamp(continuity_snapshot.grade_strength, 0.0f, 1.0f) : 1.0f;
+    Vec4 fade_flash{0.0f, 0.0f, 0.0f, 0.0f};
+    ImpactPulse peak_pulse{};
+    if (visual_fx.QueryPeakImpactPulse(peak_pulse) && peak_pulse.current_intensity > 0.001f) {
+        const Vec3 pulse_srgb = UnpackRgb24(peak_pulse.color_rgb);
+        fade_flash = Vec4{pulse_srgb, std::clamp(peak_pulse.current_intensity * 0.20f, 0.0f, 0.15f)};
+    }
     const Hd2dCompositeUniforms comp_u{
-        Vec4{std::exp2(post_config.tonemap.exposure_ev), post_config.tonemap.contrast, post_config.tonemap.saturation,
+        Vec4{std::exp2(total_exposure_ev), post_config.tonemap.contrast, post_config.tonemap.saturation,
              ResolveTonemapOp(active_env.tonemap, post_config.tonemap.mode)},
-        Vec4{use_bloom ? post_config.bloom.intensity : 0.0f,
-             post_config.vignette.enabled ? post_config.vignette.intensity : 0.0f, post_config.vignette.roundness,
-             post_config.vignette.smoothness},
-        Vec4{0.0f, 0.0f, 0.0f, 0.0f},
+        Vec4{use_bloom ? post_config.bloom.intensity : 0.0f, vig_intensity, vig_roundness, vig_smoothness},
+        fade_flash,
         Vec4{NeedsShaderSrgbEncode(swapchain_format) ? 1.0f : 0.0f, static_cast<f32>(post_config.color_grade),
              static_cast<f32>(post_config.hdr_mode), std::clamp(compare_split_x, 0.0f, 1.0f)},
-        Vec4{post_config.hdr_peak_nits, post_config.hdr_paper_white_nits, 0.0f, 0.0f},
+        Vec4{post_config.hdr_peak_nits, post_config.hdr_paper_white_nits, cas_sharpness, dof_max_blur_px},
+        Vec4{dof_focus_y, dof_band_half, dof_falloff, grade_strength},
     };
     const TextureHandle receiver_tex = scene_receiver ? scene_receiver : black_tex;
     return RunFullscreenPass(device, cmd,
@@ -299,11 +362,20 @@ u64 Renderer::Impl::ComputeWorldSceneCacheKey(UVec2 rt_extent, Vec4 clear, bool 
     key = HashPod(key, post_config.light_reach_scale);
     key = HashPod(key, post_config.shadow_strength_scale);
     key = HashPod(key, compare_split_x);
+    key = HashPod(key, active_occlusion_reveal);
+    key = HashPod(key, active_is_battle);
+    key = HashPod(key, active_actor_focus_uv);
+    key = HashPod(key, continuity_active);
+    if (continuity_active) key = HashPod(key, continuity_snapshot);
+    key = HashPod(key, active_area_id);
+    key = HashPod(key, sprite_extensions.PackCount());
     key = HashPod(key, has_draw_meta);
     key = HashPod(key, draw_meta_hash);
     key = HashPod(key, has_world_cam);
     if (has_world_cam) key = HashPod(key, active_world_cam);
-    key = HashPod(key, scene.local_lights);
+    key = HashPod(key, scene.local_lights.count);
+    key = HashSpanPod(key, Span<const Vec4>{scene.local_lights.pos_radius});
+    key = HashSpanPod(key, Span<const Vec4>{scene.local_lights.color_intensity});
     key = HashPod(key, world_lighting.local_light_count);
     const usize light_count = std::min<usize>(world_lighting.local_light_count, world_lighting.local_lights.size());
     for (usize i = 0u; i < light_count; ++i) {
@@ -382,6 +454,10 @@ bool Renderer::Impl::RenderHdrCached(CommandListHandle cmd, TextureHandle target
 
 bool Renderer::Impl::Render(CommandListHandle cmd, TextureHandle target, UVec2 extent, const ViewportPlan& plan,
                             Vec4 clear) {
+    if (scene.last_camera_delta_norm.x != 0.0f || scene.last_camera_delta_norm.y != 0.0f) {
+        weather_particles.ApplyCameraParallax(scene.last_camera_delta_norm.x, scene.last_camera_delta_norm.y);
+        scene.last_camera_delta_norm = Vec2{0.0f};
+    }
     const bool single_present_image = (scene.batches.size() == 1u && scene.batches.front().present_image);
     const bool use_bloom = post_config.bloom.enabled && device.Valid(bloom_extract_pso) && device.Valid(bloom_blur_pso);
     const UVec2 rt_extent = plan.uses_offscreen_target ? plan.render_extent : extent;

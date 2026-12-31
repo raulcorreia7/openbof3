@@ -95,6 +95,7 @@ endif()
 set(engine_io_sources
 	vfs/path.cpp
 	vfs/source.cpp
+	vfs/chunked_source.cpp
 	vfs/name_table.cpp
 	vfs/memory_mount.cpp
 	vfs/aliases.cpp
@@ -117,6 +118,7 @@ engine_library(engine_io
 		vfs/packages.hpp
 		vfs/path.hpp
 		vfs/source.hpp
+		vfs/chunked_source.hpp
 		vfs/vfs.hpp
 		vfs/alias.hpp
 		vfs/entry.hpp
@@ -158,6 +160,11 @@ if(CORE_BUILD_RUNTIME)
 	set(_engine_core_sources
 		clock.cpp
 		strings.cpp
+		i18n/locale_id.cpp
+		i18n/plural.cpp
+		i18n/format.cpp
+		i18n/catalog.cpp
+		i18n/text_metrics.cpp
 		crash_report.cpp
 		crash_sanitize.cpp
 		math/batch_simd.cpp
@@ -169,6 +176,7 @@ if(CORE_BUILD_RUNTIME)
 		memory/context.cpp
 		random/rng.cpp
 		vfs/async_vfs.cpp
+		vfs/remote_stream.cpp
 		rules/data_pipeline.cpp
 		rules/patch_operation.cpp
 		save/mod_bag_codec.cpp
@@ -178,6 +186,9 @@ if(CORE_BUILD_RUNTIME)
 		asset_loader_texture.cpp
 		asset_loader_mesh.cpp
 		asset_loader_material.cpp
+		cook/asset_pipeline.cpp
+		cook/default_processors.cpp
+		qa_attestation.cpp
 		format/registry.cpp
 		format/adapters.cpp
 		format/sha256.cpp
@@ -218,11 +229,19 @@ if(CORE_BUILD_RUNTIME)
 			core.hpp
 			base.hpp
 			fn_view.hpp
+			i18n/locale_id.hpp
+			i18n/plural.hpp
+			i18n/format.hpp
+			i18n/catalog.hpp
+			i18n/text_metrics.hpp
 			hardware_caps.hpp
 			color.hpp
 			bounds.hpp
 			audio_clip.hpp
 			audio_synth.h
+			cook/asset_pipeline.hpp
+			cook/default_processors.hpp
+			qa_attestation.hpp
 			log/log.hpp
 			math/batch_simd.hpp
 			math/pixel_simd.hpp
@@ -245,6 +264,7 @@ if(CORE_BUILD_RUNTIME)
 			random/rng.hpp
 			jobs/jobs.hpp
 			vfs/async_vfs.hpp
+			vfs/remote_stream.hpp
 			rules/attribute_set.hpp
 			rules/data_pipeline.hpp
 			rules/patch_operation.hpp
@@ -333,6 +353,7 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::core)
 			tests/logging_memory.cpp
 			tests/math_test.cpp
 			tests/containers_test.cpp
+			tests/i18n_test.cpp
 		LIBS engine::core engine::archive engine::paths Threads::Threads
 	)
 	engine_enable_pch(engine_core_tests)

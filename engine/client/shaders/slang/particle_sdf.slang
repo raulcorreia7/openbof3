@@ -210,6 +210,17 @@ public float evalParticleKindMask(int kind, float2 p, float aa)
     }
     if (kind >= 16 && kind <= 27)
         return combatParticle(kind, p, aa);
+    if (kind == 28)
+    {
+        // WindWisp: tapered curved air ribbon + subtle trailing filament.
+        float envU = 1.0 - smoothstep(0.14, 0.94, abs(p.x));
+        float curveV = 0.20 * sin(p.x * 2.6);
+        float thick = 0.04 + 0.16 * envU * envU;
+        float mainRibbon = (1.0 - smoothstep(thick * 0.20, thick, abs(p.y - curveV))) * envU;
+        float curve2 = -0.15 * sin(p.x * 2.2 + 0.7);
+        float filament = (1.0 - smoothstep(0.015, 0.075, abs(p.y - curve2))) * envU * 0.45;
+        return saturate(max(mainRibbon, filament));
+    }
     // ShimmerGlint (13): crisp delicate diamond glint with fine cross rays.
     float diamond = abs(p.x) + abs(p.y);
     float core = 1.0 - smoothstep(0.0, 0.36, diamond);

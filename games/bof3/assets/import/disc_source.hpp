@@ -41,6 +41,7 @@ public:
     [[nodiscard]] const std::filesystem::path& BinPath() const noexcept;
     [[nodiscard]] bool IsOpen() const noexcept;
     [[nodiscard]] bool IsDirectory() const noexcept;
+    [[nodiscard]] bool IsRemote() const noexcept;
     [[nodiscard]] bool HasImage() const noexcept;
     [[nodiscard]] bool HasHostFiles() const noexcept;
     [[nodiscard]] u32 SectorSize() const noexcept;

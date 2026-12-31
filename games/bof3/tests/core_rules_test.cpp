@@ -1,10 +1,12 @@
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <bof3/assets/schema/types.hpp>
-#include <bof3/systems/core/rpg_formulas.hpp>
+#include <bof3/systems/core/rule_pipelines.hpp>
 #include <bof3/systems/core/scenario_state.hpp>
 #include <bof3/systems/party/character_stats.hpp>
 #include <bof3/systems/party/personal_actions.hpp>
 #include <bof3/systems/party/progression_rules.hpp>
+#include <engine/sim/luau_host.hpp>
+#include <engine/sim/runtime.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
@@ -15,61 +17,28 @@ namespace {
 
 using namespace bof3;
 
-TEST_CASE("RPG formulas: EXP, clamping, affinity, elemental/mental/holy tables, heal, and dragon slots") {
-    constexpr std::array<u16, 4u> kInt{10u, 25u, 40u, 60u};
-    CHECK((ExpForLevel(kInt, 0u) == 0 && ExpForLevel(kInt, 3u) == 75 && ExpForLevel(kInt, 99u) == 135 &&
-           ExpForLevel(kInt, 100u) == -1));
-    CHECK((ExpForLevelUnlocked(kInt, 4) == 135 && ExpForLevelUnlocked(kInt, 100) > ExpForLevelUnlocked(kInt, 99) &&
-           ExpForLevelUnlocked(kInt, 999) > ExpForLevelUnlocked(kInt, 250)));
-
-    u8 rank = 2u;
-    CHECK((ApplyResistanceDelta(rank, 10) == 1 && rank == 6u && ApplyResistanceDelta(rank, 1) == 0 &&
-           ApplyResistanceDelta(rank, -1) == 0));
-    rank = 1u;
-    CHECK((ApplyResistanceDelta(rank, -5) == 1 && rank == 0u && ApplyResistanceDelta(rank, 0) == 1 && rank == 7u &&
-           ApplyResistanceDelta(rank, 0) == 0));
-
-    u8 pct = 50u;
-    CHECK((ApplyPercentDelta(pct, 20u) == 1u && pct == 70u && ApplyPercentDelta(pct, 60u) == 1u && pct == 0u));
-    pct = 95u;
-    CHECK((ApplyPercentDelta(pct, 10u) == 1u && pct == 100u && ApplyPercentDelta(pct, 5u) == 0u));
-
-    CHECK((LevelUpStatDelta(5, 2) == 7 && LevelUpStatDelta(2, -5) == 0));
-    CHECK((DragonAffinityBonus(-10) == -5 && DragonAffinityBonus(-1) == -2 && DragonAffinityBonus(0) == 0 &&
-           DragonAffinityBonus(1) == 3 && DragonAffinityBonus(9) == 6));
-
-    const std::array<u8, kElementRankCount> pri{0u, 2u, 6u, 7u, 99u, 2u, 2u, 2u, 2u};
-    CHECK((ElementDamagePercent(pri, kElementFire) == 300 &&
-           ElementDamagePercent(pri, kElementFrost | kElementEarth) == 0 &&
-           ElementDamagePercent(pri, kElementEarth) == -100 && ElementDamagePercent(pri, kElementWind) == 100 &&
-           ElementDamagePercent(pri, kElementHoly | kElementPsionic) == 0));
-
-    const std::array<u8, kElementRankCount> men{2u, 2u, 2u, 2u, 2u, 2u, 1u, 3u, 7u};
-    CHECK((ElementStatusHitPercent(men, kElementFire) == -1 &&
-           ElementStatusHitPercent(men, kElementPsionic | kElementStatus) == 75 &&
-           ElementStatusHitPercent(men, kElementPsionic | kElementDeath) == 0 &&
-           ElementMentalDamagePercent(men, kElementPsionic) == 200 &&
-           ElementMentalDamagePercent(men, kElementPsionic | kElementDeath) == -100));
-
-    std::array<u8, kElementRankCount> ranks{};
-    ranks.fill(2u);
-    ranks[kRankIndexHoly] = 1u;
-    CHECK(HolyHitPercent(ranks, kElementHoly) == 200);
-    ranks[kRankIndexHoly] = 0u;
-    CHECK(HolyHitPercent(ranks, kElementHoly) == -1);
-    ranks[kRankIndexHoly] = 99u;
-    CHECK(HolyHitPercent(ranks, kElementHoly) == 0);
-
-    CHECK((CalculateHealAmount(50u, 100u, 5u) == -100 && CalculateHealAmount(50u, 100u, 6u) == -200 &&
-           CalculateHealAmount(50u, 100u, 3u) == 0 && CalculateHealAmount(50u, 100u, 2u) == 100 &&
-           CalculateHealAmount(50u, 100u, 42u) == -100));
-
-    CHECK((DragonSpriteSlot("whelp", "") == kSlotWhelp && DragonSpriteSlot("kaiser_controlled", "") == kSlotKaiser &&
-           DragonSpriteSlot("whelp", "frost_tiamat") == kSlotTiamatAlt &&
-           DragonSpriteSlot("frost_pygmy", "") == kSlotPygmyAlt &&
-           DragonSpriteSlot("frost_custom", "") == kSlotDragonAlt &&
-           DragonSpriteSlot("thunder_custom", "") == kSlotPygmyAlt &&
-           DragonSpriteSlot("unknown_form", "") == kNoDragonSpriteSlot));
+TEST_CASE("Script compatibility rules accept control callbacks and preserve signed damage") {
+    sim::SimRuntime runtime;
+    auto& rules = runtime.Rules();
+    bof3::core::RegisterLuauRulePipelines(rules);
+    constexpr ::core::StrID damage{"bof3.damage_limit"};
+    REQUIRE(rules.find<sim::LuauRuleContext>(damage) != nullptr);
+    sim::LuauHost vm{runtime};
+    std::array<sim::ModScriptSet, 1u> mods{};
+    mods.front().mod_id = "damage_policy";
+    mods.front().control_luau = R"(
+        rules.add("bof3.damage_limit", "signed", "after", 10, function(value, cancelled)
+            return math.clamp(value, -42, 42), cancelled
+        end)
+    )";
+    REQUIRE(vm.RunStage1Data(mods).has_value());
+    REQUIRE(vm.RunStage2Control(mods).has_value());
+    CHECK(bof3::core::EvaluateLuauRule(&rules, damage, -80.0).value == -42.0);
+    CHECK(bof3::core::EvaluateLuauRule(&rules, damage, 80.0).value == 42.0);
+    CHECK(bof3::core::EvaluateLuauRule(&rules, damage, 7.0).value == 7.0);
+    // EvaluateArenaRule bridges to LuauRuleContext when no C++ ArenaRuleContext callback is registered.
+    bof3::core::FrameArena arena{4096u};
+    CHECK(bof3::core::EvaluateArenaRule(rules, arena, damage, 80.0).value == 42.0);
 }
 
 TEST_CASE("Cooked content round-trips header, catalog, images, animation shards, and FieldMap") {

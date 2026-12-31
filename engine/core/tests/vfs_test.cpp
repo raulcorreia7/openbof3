@@ -1,9 +1,13 @@
 #include <engine/core/asset_store.hpp>
+#include <engine/core/cook/asset_pipeline.hpp>
+#include <engine/core/cook/default_processors.hpp>
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
+#include <engine/core/vfs/chunked_source.hpp>
 #include <engine/core/vfs/dev_overlay.hpp>
 #include <engine/core/vfs/packages.hpp>
 #include <engine/core/vfs/path.hpp>
+#include <engine/core/vfs/remote_stream.hpp>
 #include <engine/core/vfs/source.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
@@ -863,6 +867,492 @@ TEST_CASE("vfs_assets: off-main-thread 128 MiB streaming, zstd roundtrip/bomb ca
                av2.ResolveProvenance("assets/sprites/a.png") == Opt<Str>{"pack.remaster"} &&
                read_sync("assets/sprites/a.png") == "CANON"));
     }
+}
+
+TEST_CASE("StartupAssetCooker pipeline, warm cache, invalidation, mount, and audio modes") {
+    using namespace core::cook;
+
+    class MockExtractor final : public IGameAssetExtractor {
+    public:
+        mutable usize extract_calls = 0u;
+        Str fingerprint = "fp_v1";
+        std::vector<RawExtractedAsset> items;
+
+        [[nodiscard]] StrView ExtractorId() const noexcept override { return "test.extractor"; }
+        [[nodiscard]] StrView PipelineVersion() const noexcept override { return "1.0.0"; }
+        [[nodiscard]] Expected<Str, Str> ComputeSourceFingerprint() const override { return fingerprint; }
+        [[nodiscard]] Expected<void, Str> ExtractAssets(const AssetCallback& on_asset,
+                                                        const ProgressCallback&) const override {
+            ++extract_calls;
+            for (const auto& item : items) {
+                if (auto res = on_asset(item); !res) return res;
+            }
+            return {};
+        }
+    };
+
+    auto make_pcm16 = [](std::initializer_list<i16> samples) {
+        std::vector<byte> out;
+        out.reserve(samples.size() * 2u);
+        for (const i16 s : samples) {
+            const auto u = static_cast<u16>(s);
+            out.push_back(static_cast<byte>(u & 0xFFu));
+            out.push_back(static_cast<byte>((u >> 8u) & 0xFFu));
+        }
+        return out;
+    };
+
+    MockExtractor ext;
+    // 2x2 RGBA8 pixel-art texture: 2 opaque bright pixels, 2 transparent pixels.
+    RawExtractedAsset tex{};
+    tex.virtual_path = "textures/tile.rgba8";
+    tex.kind = AssetKind::Texture2D;
+    tex.mime_or_format = "rgba8";
+    tex.width = 2u;
+    tex.height = 2u;
+    tex.raw_bytes = {byte{240}, byte{240}, byte{240}, byte{255}, byte{40}, byte{80}, byte{120}, byte{255},
+                     byte{0},   byte{0},   byte{0},   byte{0},   byte{10}, byte{20}, byte{30},  byte{64}};
+    ext.items.push_back(std::move(tex));
+
+    RawExtractedAsset mat{};
+    mat.virtual_path = "materials/water.json";
+    mat.kind = AssetKind::MaterialDesc;
+    mat.mime_or_format = "json";
+    mat.raw_bytes = ToBytes(R"({"surface":"water","roughness":0.2,"water_foam":true})");
+    ext.items.push_back(std::move(mat));
+
+    const auto quiet_pcm = make_pcm16({1000, -1000, 2000, -2000});
+    RawExtractedAsset clip{};
+    clip.virtual_path = "audio/chime.pcm16";
+    clip.kind = AssetKind::AudioClip;
+    clip.mime_or_format = "pcm16";
+    clip.sample_rate = 44100u;
+    clip.channels = 1u;
+    clip.raw_bytes = quiet_pcm;
+    ext.items.push_back(std::move(clip));
+
+    RawExtractedAsset tbl{};
+    tbl.virtual_path = "tables/items.json";
+    tbl.kind = AssetKind::DataTable;
+    tbl.mime_or_format = "json";
+    tbl.raw_bytes = ToBytes(R"({"z":2,"a":1})");
+    ext.items.push_back(std::move(tbl));
+
+    AudioPostProcessConfig vanilla_audio_cfg{};
+    vanilla_audio_cfg.passthrough_vanilla_0lsb = true;
+
+    StartupAssetCooker cooker;
+    cooker.AddPostProcessor(std::make_unique<PixelFaithfulTexturePostProcessor>());
+    cooker.AddPostProcessor(std::make_unique<SurfaceMaterialDescriptorPostProcessor>());
+    cooker.AddPostProcessor(std::make_unique<AudioNormalizationPostProcessor>(vanilla_audio_cfg));
+    cooker.AddPostProcessor(std::make_unique<SchemaDataTablePostProcessor>());
+
+    // 1. Cold cook + progress callback.
+    usize progress_events = 0u;
+    f32 last_frac = 0.0f;
+    auto cold = cooker.RunStartupCook(ext, [&](const CookProgress& p) {
+        ++progress_events;
+        last_frac = p.fraction;
+    });
+    REQUIRE(cold.has_value());
+    CHECK((cold->total_assets == 4u && cold->cooked_count == 4u && cold->cache_hit_count == 0u &&
+           !cold->warm_boot_fast_path && ext.extract_calls == 1u && progress_events == 4u && last_frac == 1.0f));
+
+    // 2. Warm boot fast path (< 100 ms, 0 re-extracts) + JSON cache index round-trip.
+    auto warm = cooker.RunStartupCook(ext);
+    REQUIRE(warm.has_value());
+    CHECK((warm->warm_boot_fast_path && warm->cooked_count == 0u && warm->cache_hit_count == 4u &&
+           warm->elapsed_ms < 100.0 && ext.extract_calls == 1u));
+
+    const Str index_json = cooker.SerializeCacheIndexJson();
+    StartupAssetCooker restored;
+    restored.AddPostProcessor(std::make_unique<PixelFaithfulTexturePostProcessor>());
+    restored.AddPostProcessor(std::make_unique<SurfaceMaterialDescriptorPostProcessor>());
+    restored.AddPostProcessor(std::make_unique<AudioNormalizationPostProcessor>(vanilla_audio_cfg));
+    restored.AddPostProcessor(std::make_unique<SchemaDataTablePostProcessor>());
+    REQUIRE(restored.LoadCacheIndexJson(index_json).has_value());
+    auto warm2 = restored.RunStartupCook(ext);
+    REQUIRE(warm2.has_value());
+    CHECK((warm2->warm_boot_fast_path && warm2->cache_hit_count == 4u && warm2->elapsed_ms < 100.0 &&
+           ext.extract_calls == 1u));
+
+    // 3. Read-only legacy-cooked/ mount + overlay override precedence without mutating cooked data.
+    auto cooked_mount = restored.BuildReadOnlyMount();
+    REQUIRE(cooked_mount != nullptr);
+    Vfs vfs;
+    (void)vfs.Add(cooked_mount, 0);
+    CHECK(ReadAll(vfs, "legacy-cooked/tables/items.json") == R"({"a":1,"z":2})");
+
+    // Verify 0-LSB vanilla audio passthrough is bit-exact.
+    auto audio_src = vfs.Open("legacy-cooked/audio/chime.pcm16");
+    REQUIRE(audio_src.has_value());
+    std::vector<byte> cooked_audio(static_cast<usize>((*audio_src)->size()));
+    REQUIRE((*audio_src)->ReadAt(0u, cooked_audio).has_value());
+    CHECK(cooked_audio == quiet_pcm);
+
+    // Higher-priority project:// / mod:// overlay overrides without mutating legacy-cooked mount.
+    (void)vfs.Add(Mem({{"legacy-cooked/tables/items.json", ToBytes(R"({"mod":true})")}}), 100);
+    CHECK(ReadAll(vfs, "legacy-cooked/tables/items.json") == R"({"mod":true})");
+    auto base_open = cooked_mount->Open("legacy-cooked/tables/items.json");
+    REQUIRE(base_open.has_value());
+    Str base_str(static_cast<usize>((*base_open)->size()), '\0');
+    REQUIRE((*base_open)->ReadAt(0u, std::as_writable_bytes(std::span{base_str})).has_value());
+    CHECK(base_str == R"({"a":1,"z":2})");
+
+    // 4. Single-stage config-hash invalidation: changing only Texture2D stage re-cooks only Texture2D.
+    PixelTextureConfig premul_cfg{};
+    premul_cfg.premultiply_alpha = true;
+    cooker.ClearPostProcessors();
+    cooker.AddPostProcessor(std::make_unique<PixelFaithfulTexturePostProcessor>(premul_cfg));
+    cooker.AddPostProcessor(std::make_unique<SurfaceMaterialDescriptorPostProcessor>());
+    cooker.AddPostProcessor(std::make_unique<AudioNormalizationPostProcessor>(vanilla_audio_cfg));
+    cooker.AddPostProcessor(std::make_unique<SchemaDataTablePostProcessor>());
+    auto partial = cooker.RunStartupCook(ext);
+    REQUIRE(partial.has_value());
+    CHECK((!partial->warm_boot_fast_path && partial->cooked_count == 1u && partial->cache_hit_count == 3u));
+
+    // 5. Studio InspectCatalogJson + RecookAsset + normalized audio mode.
+    const Str catalog_json = cooker.InspectCatalogJson();
+    CHECK((catalog_json.find("\"asset_count\":4") != Str::npos &&
+           catalog_json.find("textures/tile.rgba8") != Str::npos &&
+           catalog_json.find("pixel_faithful_texture") != Str::npos));
+
+    AudioPostProcessConfig norm_audio_cfg{};
+    norm_audio_cfg.passthrough_vanilla_0lsb = false;
+    norm_audio_cfg.target_peak_dbfs = -1.0f;
+    cooker.ClearPostProcessors();
+    cooker.AddPostProcessor(std::make_unique<AudioNormalizationPostProcessor>(norm_audio_cfg));
+    auto recooked = cooker.RecookAsset(ext, "audio/chime.pcm16", true);
+    REQUIRE(recooked.has_value());
+    CHECK(recooked->metadata.at("audio_mode") == "normalized");
+    auto norm_mount = cooker.BuildReadOnlyMount();
+    REQUIRE(norm_mount != nullptr);
+    auto norm_src = norm_mount->Open("legacy-cooked/audio/chime.pcm16");
+    REQUIRE(norm_src.has_value());
+    std::vector<byte> norm_bytes(static_cast<usize>((*norm_src)->size()));
+    REQUIRE((*norm_src)->ReadAt(0u, norm_bytes).has_value());
+    CHECK(norm_bytes != quiet_pcm);
+}
+
+TEST_CASE("ChunkedRangeSource streams on-demand chunks with LRU caching and boundary reads") {
+    constexpr usize kTotalBytes = 1000u;
+    constexpr usize kChunkBytes = 256u;
+    std::vector<byte> backing(kTotalBytes);
+    for (usize i = 0u; i < kTotalBytes; ++i) {
+        backing[i] = static_cast<byte>((i * 31u + 7u) & 0xFFu);
+    }
+
+    usize fetch_calls = 0u;
+    bool fail_next = false;
+    io::ChunkedRangeSource source(
+        kTotalBytes,
+        [&](u64 offset, MutByteSpan out) -> Expected<usize, io::ReadError> {
+            if (fail_next) return std::unexpected(io::ReadError::SourceFailed);
+            if (offset >= backing.size()) return std::unexpected(io::ReadError::OutOfRange);
+            const usize avail = std::min<usize>(out.size(), backing.size() - static_cast<usize>(offset));
+            std::memcpy(out.data(), backing.data() + offset, avail);
+            ++fetch_calls;
+            return avail;
+        },
+        kChunkBytes, 2u);
+
+    CHECK(source.size() == kTotalBytes);
+    CHECK(source.ChunkSize() == kChunkBytes);
+
+    // Cross-chunk read spanning chunks 0 and 1 (only 2 chunks fetched, not all 4).
+    std::vector<byte> span_buf(64u);
+    const auto n1 = source.ReadAt(240u, MutByteSpan{span_buf});
+    REQUIRE(n1.has_value());
+    CHECK(*n1 == 64u);
+    CHECK(std::memcmp(span_buf.data(), backing.data() + 240u, 64u) == 0);
+    CHECK(fetch_calls == 2u);
+
+    // Repeated read inside cached chunk 1 hits LRU cache (0 additional fetches).
+    std::vector<byte> hit_buf(32u);
+    const auto n2 = source.ReadAt(260u, MutByteSpan{hit_buf});
+    REQUIRE(n2.has_value());
+    CHECK(*n2 == 32u);
+    CHECK(std::memcmp(hit_buf.data(), backing.data() + 260u, 32u) == 0);
+    CHECK(fetch_calls == 2u);
+    CHECK(source.Stats().chunk_hits == 1u);
+    CHECK(source.Stats().chunk_misses == 2u);
+    CHECK(source.Stats().bytes_fetched == 512u);
+
+    // Tail read past chunk 3 clamps at EOF and evicts LRU chunk 0 (cache capacity = 2).
+    std::vector<byte> tail_buf(64u);
+    const auto n3 = source.ReadAt(980u, MutByteSpan{tail_buf});
+    REQUIRE(n3.has_value());
+    CHECK(*n3 == 20u);
+    CHECK(std::memcmp(tail_buf.data(), backing.data() + 980u, 20u) == 0);
+    CHECK(source.Stats().cached_chunks == 2u);
+
+    // Out-of-range offset and fetch error propagation.
+    CHECK(source.ReadAt(kTotalBytes + 1u, MutByteSpan{hit_buf}) == std::unexpected(io::ReadError::OutOfRange));
+    fail_next = true;
+    CHECK(source.ReadAt(512u, MutByteSpan{hit_buf}) == std::unexpected(io::ReadError::SourceFailed));
+}
+
+TEST_CASE("RemoteRangeDiscSource fetches inclusive 256 KiB ranges and caches only complete chunks") {
+    constexpr usize kChunk = 256u * kBytesPerKiB;
+    constexpr usize kSize = kChunk + 2u;
+    const Str sha(kSha256HexLength, 'a');
+    usize requests = 0u;
+    auto disc = RemoteRangeDiscSource::Connect(
+        "http://origin/base/", [&](StrView url, Opt<HttpByteRange> range) -> Expected<HttpRangeResponse, ReadError> {
+            if (!range) {
+                CHECK(url == "http://origin/base/api/v1/disc/info");
+                return HttpRangeResponse{200u,
+                                         ToBytes(R"({"size":262146,"sector_size":2048,"sha256":")" + sha + R"("})")};
+            }
+            ++requests;
+            CHECK(url == "http://origin/base/api/v1/disc/range");
+            if (range->first == 0u) {
+                CHECK(range->last == kChunk - 1u);
+                return HttpRangeResponse{206u, std::vector<byte>(kChunk, byte{'x'})};
+            }
+            CHECK(range->first == kChunk);
+            CHECK(range->last == kSize - 1u);
+            return HttpRangeResponse{206u, ToBytes(requests == 2u ? "y" : "yz")};
+        });
+    REQUIRE(disc);
+    CHECK((*disc)->size() == kSize);
+    CHECK((*disc)->SectorSize() == 2048u);
+    CHECK((*disc)->SHA256() == sha);
+    CHECK(requests == 0u);
+    std::array<byte, 3> buffer{};
+    CHECK((*disc)->ReadAt(kChunk - 1u, buffer) == std::unexpected(ReadError::SourceFailed));
+    REQUIRE((*disc)->ReadAt(kChunk - 1u, buffer) == buffer.size());
+    CHECK(std::ranges::equal(buffer, ToBytes("xyz")));
+    CHECK((*disc)->ReadAt(kChunk, buffer) == 2u);
+    CHECK(requests == 3u);
+    const auto stats = (*disc)->Stats();
+    CHECK(stats.chunk_hits == 2u);
+    CHECK(stats.chunk_misses == 2u);
+    CHECK(stats.bytes_fetched == kSize);
+}
+
+TEST_CASE("RemoteVfsMount lists a canonical index and fetches files only when read") {
+    usize requests = 0u;
+    auto mount = RemoteVfsMount::Connect(
+        "http://origin", [&](StrView url, Opt<HttpByteRange> range) -> Expected<HttpRangeResponse, ReadError> {
+            if (!range) {
+                CHECK(url == "http://origin/api/v1/vfs/index");
+                return HttpRangeResponse{200u, ToBytes(R"({"entries":[
+                {"path":"empty","size":0,"directory":true},
+                {"path":"data/ui/title text","size":3,"directory":false}]})")};
+            }
+            ++requests;
+            CHECK(url == "http://origin/api/v1/vfs/data/ui/title%20text");
+            CHECK(range->first == 0u);
+            CHECK(range->last == 2u);
+            return HttpRangeResponse{200u, ToBytes("abc")};
+        });
+    REQUIRE(mount);
+    CHECK(Lists((*mount)->List(""), {{"data", true}, {"empty", true}}));
+    CHECK(Lists((*mount)->List("EMPTY/"), {}));
+    CHECK(Lists((*mount)->List("Data/UI"), {{"title text", false}}));
+    const auto stat = (*mount)->Stat("data/ui/title text");
+    REQUIRE(stat);
+    CHECK(stat->size == 3u);
+    CHECK((*mount)->Open("missing") == std::unexpected(VfsError::NotFound));
+    for (const StrView path : {"../secret", "a\\..\\secret", "/root", "C:/file", "%2e%2e/file", "a/%252f"}) {
+        CHECK((*mount)->Open(path) == std::unexpected(VfsError::InvalidPath));
+        CHECK((*mount)->Stat(path) == std::unexpected(VfsError::InvalidPath));
+        CHECK((*mount)->List(path) == std::unexpected(VfsError::InvalidPath));
+    }
+    auto file = (*mount)->Open("DATA\\ui/./Title Text");
+    REQUIRE(file);
+    CHECK(requests == 0u);
+    std::array<byte, 2> buffer{};
+    REQUIRE((*file)->ReadAt(1u, buffer) == buffer.size());
+    CHECK(std::ranges::equal(buffer, ToBytes("bc")));
+    REQUIRE((*file)->ReadAt(0u, buffer) == buffer.size());
+    CHECK(std::ranges::equal(buffer, ToBytes("ab")));
+    CHECK(requests == 1u);
+}
+
+TEST_CASE("RemoteVfsMount rejects malformed and ambiguous indexes before publishing") {
+    const auto connect = [](StrView index) {
+        return RemoteVfsMount::Connect("http://origin", [index](StrView, Opt<HttpByteRange> range) {
+            CHECK_FALSE(range);
+            return HttpRangeResponse{200u, ToBytes(index)};
+        });
+    };
+    CHECK(connect(R"([{"path":"a/../b","size":1,"directory":false}])") == std::unexpected(VfsError::InvalidPath));
+    CHECK(connect(R"([{"path":"%2E%2E/b","size":0,"directory":true}])") == std::unexpected(VfsError::InvalidPath));
+    CHECK(connect(R"([{"path":"a","size":-1,"directory":false}])") == std::unexpected(VfsError::Corrupt));
+    CHECK(connect(R"([{"path":"A","size":1,"directory":false},{"path":"a/b","size":2,"directory":false}])") ==
+          std::unexpected(VfsError::Ambiguous));
+}
+
+TEST_CASE("RemoteRangeDiscSource and RemoteVfsMount accept total_bytes/etag disc info and files VFS index") {
+    constexpr usize kChunk = 256u * kBytesPerKiB;
+    constexpr u64 kDiscBytes = u64{kChunk} * 128u; // 128 chunks (> old 64-chunk cap, fits inside 512-chunk cache)
+    usize range_requests = 0u;
+
+    auto disc = RemoteRangeDiscSource::Connect(
+        "http://origin", [&](StrView url, Opt<HttpByteRange> range) -> Expected<HttpRangeResponse, ReadError> {
+            if (!range) {
+                CHECK(url == "http://origin/api/v1/disc/info");
+                return HttpRangeResponse{
+                    200u,
+                    ToBytes(
+                        R"({"total_bytes":33554432,"sector_size":2352,"etag":"disc-etag-01","serial":"DISC-00001"})"),
+                };
+            }
+            ++range_requests;
+            const usize len = static_cast<usize>(range->last - range->first + 1u);
+            return HttpRangeResponse{206u, std::vector<byte>(len, byte{0x5Au})};
+        });
+    REQUIRE(disc);
+    CHECK((*disc)->size() == kDiscBytes);
+    CHECK((*disc)->SectorSize() == 2352u);
+    CHECK((*disc)->SHA256() == "disc-etag-01");
+
+    // Touch 96 distinct non-sequential chunks twice: all 96 stay resident in the 512-chunk LRU with zero re-fetches.
+    std::array<byte, 16u> scratch{};
+    for (u64 i = 0u; i < 96u; ++i) {
+        const u64 offset = ((i * 7u) % 96u) * kChunk;
+        REQUIRE((*disc)->ReadAt(offset, scratch) == scratch.size());
+    }
+    const usize fetches_after_first_pass = range_requests;
+    CHECK(fetches_after_first_pass == 96u);
+    for (u64 i = 0u; i < 96u; ++i) {
+        const u64 offset = ((i * 7u) % 96u) * kChunk;
+        REQUIRE((*disc)->ReadAt(offset, scratch) == scratch.size());
+    }
+    CHECK(range_requests == fetches_after_first_pass);
+    CHECK((*disc)->Stats().chunk_hits == 96u);
+
+    // Explicit malformed sha256 must still be rejected even when etag/serial are present.
+    auto bad_sha = RemoteRangeDiscSource::Connect("http://origin-bad-sha", [](StrView, Opt<HttpByteRange>) {
+        return HttpRangeResponse{
+            200u, ToBytes(R"({"total_bytes":4096,"sector_size":2048,"sha256":"not-hex","etag":"valid-etag"})")};
+    });
+    CHECK(bad_sha == std::unexpected(VfsError::Corrupt));
+
+    // Serial fallback works when neither sha256 nor etag is supplied.
+    auto serial_only = RemoteRangeDiscSource::Connect("http://origin-serial", [](StrView, Opt<HttpByteRange>) {
+        return HttpRangeResponse{200u, ToBytes(R"({"total_bytes":4096,"sector_size":2352,"serial":"DISC-00001"})")};
+    });
+    REQUIRE(serial_only);
+    CHECK((*serial_only)->SHA256() == "DISC-00001");
+
+    // Two Connect calls to the same normalized URL share one LRU cache (0 duplicate range fetches)
+    // and cleanly expire when the last shared_ptr handle releases.
+    usize shared_info_calls = 0u;
+    usize shared_range_calls = 0u;
+    auto shared_transport = [&](StrView, Opt<HttpByteRange> range) -> Expected<HttpRangeResponse, ReadError> {
+        if (!range) {
+            ++shared_info_calls;
+            return HttpRangeResponse{200u,
+                                     ToBytes(R"({"total_bytes":524288,"sector_size":2352,"etag":"shared-etag"})")};
+        }
+        ++shared_range_calls;
+        const usize len = static_cast<usize>(range->last - range->first + 1u);
+        return HttpRangeResponse{206u, std::vector<byte>(len, byte{0x3Cu})};
+    };
+    {
+        auto first = RemoteRangeDiscSource::Connect("http://origin-shared/", shared_transport);
+        REQUIRE(first);
+        auto second = RemoteRangeDiscSource::Connect("http://origin-shared", shared_transport);
+        REQUIRE(second);
+        CHECK(first->get() == second->get());
+        CHECK(shared_info_calls == 1u);
+
+        std::array<byte, 32u> buf_a{};
+        std::array<byte, 32u> buf_b{};
+        REQUIRE((*first)->ReadAt(0u, buf_a) == buf_a.size());
+        CHECK(shared_range_calls == 1u);
+        REQUIRE((*second)->ReadAt(64u, buf_b) == buf_b.size());
+        CHECK(shared_range_calls == 1u);
+        CHECK((*second)->Stats().chunk_hits == 1u);
+    }
+    // After both handles release, weak_ptr expires and a subsequent Connect fetches fresh metadata.
+    auto reopened = RemoteRangeDiscSource::Connect("http://origin-shared", shared_transport);
+    REQUIRE(reopened);
+    CHECK(shared_info_calls == 2u);
+
+    // RemoteVfsMount accepts {"files":[]} and {"files":[{path,size}]} indexes.
+    auto empty_mount = RemoteVfsMount::Connect("http://origin", [](StrView, Opt<HttpByteRange> range) {
+        CHECK_FALSE(range);
+        return HttpRangeResponse{200u, ToBytes(R"({"files":[]})")};
+    });
+    REQUIRE(empty_mount);
+    CHECK(Lists((*empty_mount)->List(""), {}));
+
+    auto files_mount = RemoteVfsMount::Connect(
+        "http://origin", [](StrView url, Opt<HttpByteRange> range) -> Expected<HttpRangeResponse, ReadError> {
+            if (!range) {
+                CHECK(url == "http://origin/api/v1/vfs/index");
+                return HttpRangeResponse{200u, ToBytes(R"({"files":[{"path":"packs/base.toml","size":4}]})")};
+            }
+            return HttpRangeResponse{200u, ToBytes("ok!\n")};
+        });
+    REQUIRE(files_mount);
+    CHECK(Lists((*files_mount)->List("packs"), {{"base.toml", false}}));
+    auto opened = (*files_mount)->Open("packs/base.toml");
+    REQUIRE(opened);
+    std::array<byte, 4u> file_buf{};
+    REQUIRE((*opened)->ReadAt(0u, file_buf) == 4u);
+    CHECK(std::ranges::equal(file_buf, ToBytes("ok!\n")));
+}
+
+TEST_CASE("ChunkedRangeSource enforces O(1) LRU eviction, strict random on-demand reads, and bounded sequential "
+          "read-ahead") {
+    constexpr u64 kDiscSize = u64{650u} * 1024u * 1024u;
+    constexpr usize kChunkBytes = 64u * kBytesPerKiB;
+    usize fetch_calls = 0u;
+    usize max_single_fetch_bytes = 0u;
+    io::ChunkedRangeSource disc(
+        kDiscSize,
+        [&](u64 offset, MutByteSpan out) -> Expected<usize, io::ReadError> {
+            ++fetch_calls;
+            max_single_fetch_bytes = std::max(max_single_fetch_bytes, out.size());
+            for (usize i = 0u; i < out.size(); ++i) {
+                out[i] = static_cast<byte>(((offset + i) * 1315423911ULL) >> 24u);
+            }
+            return out.size();
+        },
+        kChunkBytes, 4u, 2u);
+
+    // 1. Strict on-demand random reads across a 650 MiB disc: zero speculative read-ahead.
+    std::array<byte, 2048u> sector{};
+    const std::array<u64, 5u> random_offsets{0u, 50u * 1024u * 1024u, 200u * 1024u * 1024u, 400u * 1024u * 1024u,
+                                             600u * 1024u * 1024u};
+    for (const u64 off : random_offsets) {
+        REQUIRE(disc.ReadAt(off, sector) == sector.size());
+    }
+    const auto after_random = disc.Stats();
+    CHECK(fetch_calls == 5u);
+    CHECK(after_random.readahead_chunks == 0u);
+    CHECK(after_random.bytes_fetched == 5u * kChunkBytes);
+    CHECK(after_random.cached_chunks == 4u);
+    CHECK(max_single_fetch_bytes == kChunkBytes);
+
+    // 2. Sustained sequential streaming triggers tight bounded read-ahead (max 2 chunks per fetch).
+    const usize calls_before_seq = fetch_calls;
+    const u64 seq_base = 100u * 1024u * 1024u;
+    for (u64 c = 0u; c < 6u; ++c) {
+        REQUIRE(disc.ReadAt(seq_base + c * kChunkBytes, sector) == sector.size());
+    }
+    const auto after_seq = disc.Stats();
+    CHECK(after_seq.readahead_chunks > 0u);
+    CHECK(max_single_fetch_bytes == 2u * kChunkBytes);
+    CHECK(fetch_calls - calls_before_seq < 6u);
+
+    // 3. Random seek immediately resets sequential streak (zero speculative read-ahead on jump).
+    const u64 ra_before_jump = after_seq.readahead_chunks;
+    const u64 bytes_before_jump = after_seq.bytes_fetched;
+    REQUIRE(disc.ReadAt(500u * 1024u * 1024u, sector) == sector.size());
+    CHECK(disc.Stats().readahead_chunks == ra_before_jump);
+    CHECK(disc.Stats().bytes_fetched == bytes_before_jump + kChunkBytes);
+
+    // 4. Heavy churn (>300 evictions) exercises O(1) open-addressing tombstone rebuild cleanly.
+    for (u64 c = 0u; c < 320u; ++c) {
+        REQUIRE(disc.ReadAt((10u + c * 3u) * kChunkBytes, sector) == sector.size());
+    }
+    CHECK(disc.Stats().cached_chunks == 4u);
 }
 
 } // namespace

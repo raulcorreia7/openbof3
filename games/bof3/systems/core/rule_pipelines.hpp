@@ -24,8 +24,15 @@ using ::core::u64;
 using ::core::usize;
 
 inline constexpr usize kRulePipelineCount = 26u;
+inline constexpr usize kShopRulePipelineCount = 2u;
 
-// All 26 canonical BOF3 RulePipeline IDs (8 vanilla_caps + 18 gameplay/modern hooks).
+// Shop pricing pipelines (registered alongside the 26 core pipelines and script cap rules).
+inline constexpr std::array<StrView, kShopRulePipelineCount> kShopRulePipelines{{
+    "shop.buy_price",
+    "shop.sell_price",
+}};
+
+// Shared native and script RulePipeline IDs (8 vanilla_caps + 18 gameplay/modern hooks).
 inline constexpr std::array<StrView, kRulePipelineCount> kAllRulePipelines{{
     // 8 vanilla_caps compatibility pipelines (packs/vanilla_caps/scripts/control.luau)
     "bof3.stat_clamp_hp",
@@ -88,7 +95,7 @@ struct RuleEvalResult {
 // Registers all 26 zero-alloc ArenaRuleContext pipelines on `registry`.
 void RegisterArenaRulePipelines(sim::RulePipelineRegistry& registry);
 
-// Registers all 26 LuauRuleContext pipelines on `registry` for Luau control.luau scripts.
+// Register shared rules and the additional script-only compatibility rules before control activation.
 void RegisterLuauRulePipelines(sim::RulePipelineRegistry& registry);
 
 // Evaluates an ArenaRuleContext pipeline using `arena` for parameter storage (zero heap allocations).
@@ -99,5 +106,25 @@ void RegisterLuauRulePipelines(sim::RulePipelineRegistry& registry);
 // Evaluates a LuauRuleContext pipeline if registered and non-empty; returns base_value otherwise.
 [[nodiscard]] RuleEvalResult EvaluateLuauRule(const sim::RulePipelineRegistry* registry, StrID pipeline, f64 base_value,
                                               StrView tag = {}, Span<const std::pair<StrView, f64>> params = {});
+
+// Thread-local active rule registry & vanilla-caps scope for controllers whose public ABI does not
+// thread RulePipelineRegistry* directly (e.g. TurnScheduler, ShopController, ApplyZoneEncounterRate).
+struct ActiveRuleContext {
+    const sim::RulePipelineRegistry* rules = nullptr;
+    bool vanilla_caps = false;
+};
+
+[[nodiscard]] ActiveRuleContext CurrentActiveRules() noexcept;
+
+class ScopedActiveRules {
+public:
+    ScopedActiveRules(const sim::RulePipelineRegistry* rules, bool vanilla_caps = false) noexcept;
+    ~ScopedActiveRules() noexcept;
+    ScopedActiveRules(const ScopedActiveRules&) = delete;
+    ScopedActiveRules& operator=(const ScopedActiveRules&) = delete;
+
+private:
+    ActiveRuleContext m_previous{};
+};
 
 } // namespace bof3::core

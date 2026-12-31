@@ -144,8 +144,219 @@ jobs:
         if: always()
         run: ccache -s
 
+  windows-x64-mingw:
+    runs-on: >-
+      ${{
+        (github.actor == github.repository_owner
+          && vars.USE_GITHUB_HOSTED_RUNNERS != 'true'
+          && vars.SELF_HOSTED_LINUX_RUNNER != '')
+        && vars.SELF_HOSTED_LINUX_RUNNER
+        || 'ubuntu-26.04'
+      }}
+    timeout-minutes: 45
+    env:
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Expose mise shims on self-hosted runners
+        if: runner.environment == 'self-hosted'
+        run: |
+          if [ -d "$HOME/.local/share/mise/shims" ]; then
+            echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
+          fi
+
+      - name: Install MinGW-w64 cross toolchain
+        run: |
+          if ! command -v x86_64-w64-mingw32-g++ >/dev/null 2>&1 || ! command -v pkg-config >/dev/null 2>&1; then
+            if command -v apt-get >/dev/null 2>&1; then
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends \
+                build-essential cmake ninja-build ccache pkg-config python3 python3-yaml \
+                mingw-w64 libz-mingw-w64-dev
+            fi
+          fi
+
+      - name: Locate MinGW cross library sysroot
+        id: cross
+        env:
+          MINGW_SYSROOT: ${{ vars.MINGW_SYSROOT }}
+          MINGW_PKG_CONFIG_LIBDIR: ${{ vars.MINGW_PKG_CONFIG_LIBDIR }}
+        run: |
+          if ! command -v pkg-config >/dev/null 2>&1; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Windows MinGW build skipped::pkg-config is not available."
+            exit 0
+          fi
+          pkg_config=""
+          libdir="${MINGW_PKG_CONFIG_LIBDIR:-}"
+          if command -v x86_64-w64-mingw32-pkg-config >/dev/null 2>&1; then
+            pkg_config="$(command -v x86_64-w64-mingw32-pkg-config)"
+          elif [ -n "$libdir" ] && [ -d "$libdir" ]; then
+            pkg_config="$(command -v pkg-config)"
+            export PKG_CONFIG_LIBDIR="$libdir" PKG_CONFIG_PATH=""
+            echo "PKG_CONFIG_LIBDIR=$libdir" >> "$GITHUB_ENV"
+            echo "PKG_CONFIG_PATH=" >> "$GITHUB_ENV"
+          elif [ -d /usr/x86_64-w64-mingw32/lib/pkgconfig ]; then
+            pkg_config="$(command -v pkg-config)"
+            libdir="/usr/x86_64-w64-mingw32/lib/pkgconfig"
+            export PKG_CONFIG_LIBDIR="$libdir" PKG_CONFIG_PATH=""
+            echo "PKG_CONFIG_LIBDIR=$libdir" >> "$GITHUB_ENV"
+            echo "PKG_CONFIG_PATH=" >> "$GITHUB_ENV"
+          fi
+          if [ -z "$pkg_config" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Windows MinGW build skipped::No MinGW cross pkg-config sysroot found. Set vars.MINGW_SYSROOT or vars.MINGW_PKG_CONFIG_LIBDIR to enable."
+            exit 0
+          fi
+          missing=""
+          for module in zlib libzstd harfbuzz freetype2 sdl3 shaderc dav1d opus; do
+            if ! "$pkg_config" --exists "$module"; then
+              missing="$missing $module"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Windows MinGW build skipped::Missing MinGW cross libraries:$missing"
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          echo "pkg_config=$pkg_config" >> "$GITHUB_OUTPUT"
+          if [ -n "$MINGW_SYSROOT" ]; then
+            echo "MINGW_SYSROOT=$MINGW_SYSROOT" >> "$GITHUB_ENV"
+          fi
+
+      - name: Configure ccache
+        if: steps.cross.outputs.ready == 'true'
+        run: |
+          echo "CCACHE_COMPRESS=1" >> "$GITHUB_ENV"
+          echo "CCACHE_COMPRESSLEVEL=1" >> "$GITHUB_ENV"
+          echo "CCACHE_DEPEND=1" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
+          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache/ccache ]; then
+            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
+          else
+            echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
+            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+          fi
+
+      - name: Cache ccache
+        if: steps.cross.outputs.ready == 'true' && runner.environment != 'self-hosted'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-windows-mingw-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ runner.os }}-windows-mingw-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-
+            ccache-${{ runner.os }}-windows-mingw-
+
+      - name: Configure and build Windows x64 with MinGW cross-compilation
+        if: steps.cross.outputs.ready == 'true'
+        run: |
+          cmake --preset windows-mingw-release \
+            -DENABLE_STRICT_WARNINGS=OFF \
+            -DPKG_CONFIG_EXECUTABLE="${{ steps.cross.outputs.pkg_config }}" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build --preset windows-mingw-release \
+            --target host_desktop host_launcher bof3_game bof3_importer \
+            -j "$(nproc)" -- -l "$(nproc)"
+
+      - name: Package Windows x64 release
+        if: steps.cross.outputs.ready == 'true'
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import pathlib
+          import re
+          import shutil
+          import zipfile
+
+          root = pathlib.Path.cwd()
+          cmake = (root / "CMakeLists.txt").read_text(encoding="utf-8")
+          match = re.search(r"project\s*\(\s*OpenBOF\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)", cmake)
+          if not match:
+              raise SystemExit("Could not parse project(OpenBOF VERSION ...)")
+          base = match.group(1)
+          pre_match = re.search(r'set\s*\(\s*OPENBOF_VERSION_PRERELEASE\s+"([^"]*)"\s*\)', cmake)
+          pre = pre_match.group(1).strip() if pre_match else ""
+          version = f"{base}-{pre}" if pre else base
+
+          build = root / "build" / "windows-mingw-release"
+          name = f"openbof-{version}-windows-x64"
+          stage = root / "dist" / name
+          if stage.exists():
+              shutil.rmtree(stage)
+          for folder in ("bin", "lib", "notices", "packs"):
+              (stage / folder).mkdir(parents=True, exist_ok=True)
+
+          for binary in ("openbof.exe", "openbof-launcher.exe"):
+              source = build / "bin" / binary
+              if not source.is_file():
+                  raise SystemExit(f"Missing Windows binary {source}")
+              shutil.copy2(source, stage / "bin" / binary)
+          dlls = sorted((build / "lib").glob("*.dll"))
+          if not dlls:
+              raise SystemExit("No Windows DLLs were produced under build/windows-mingw-release/lib")
+          for dll in dlls:
+              shutil.copy2(dll, stage / "bin" / dll.name)
+              shutil.copy2(dll, stage / "lib" / dll.name)
+          for notice in sorted((root / "docs" / "notices").glob("*.txt")):
+              shutil.copy2(notice, stage / "notices" / notice.name)
+          campaign_packs = ("base", "vanilla_caps", "enhanced_modern", "escape_rule", "menu_labels")
+          for pack in campaign_packs:
+              source = root / "games" / "bof3" / "packs" / pack
+              destination = stage / "packs" / pack
+              destination.mkdir(parents=True, exist_ok=True)
+              for item in sorted(source.rglob("*")):
+                  if item.is_file():
+                      target = destination / item.relative_to(source)
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      shutil.copy2(item, target)
+          (stage / "README.txt").write_text(
+              "OpenBOF Windows x64 build\n\n"
+              "Run bin\\openbof.exe with --disc pointing at a legally obtained retail disc image.\n"
+              "Modules load from lib\\ relative to bin\\.\n",
+              encoding="utf-8",
+          )
+          archive = root / "dist" / f"{name}.zip"
+          with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+              for path in sorted(stage.rglob("*")):
+                  if path.is_file():
+                      bundle.write(path, path.relative_to(root / "dist").as_posix())
+          with archive.open("rb") as handle:
+              digest = hashlib.file_digest(handle, "sha256").hexdigest()
+          (root / "dist" / f"{archive.name}.sha256").write_text(
+              f"{digest}  {archive.name}\n", encoding="utf-8"
+          )
+          (root / "dist" / "SHA256SUMS-windows-x64.txt").write_text(
+              f"{digest}  {archive.name}\n", encoding="utf-8"
+          )
+          print(f"Packaged {archive.name}")
+          PY
+
+      - name: Upload Windows x64 release artifact
+        if: steps.cross.outputs.ready == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: openbof-windows-x64
+          path: |
+            dist/*.zip
+            dist/*.sha256
+            dist/SHA256SUMS-windows-x64.txt
+          if-no-files-found: error
+
+      - name: Show ccache statistics
+        if: always() && steps.cross.outputs.ready == 'true'
+        run: ccache -s
+
   release:
-    needs: [linux-x64]
+    needs: [linux-x64, windows-x64-mingw]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: >-
       ${{
@@ -164,10 +375,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Download release artifacts
+      - name: Download Linux release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: openbof-linux-x64
+          path: dist
+
+      - name: Download Windows release artifacts
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: openbof-windows-x64
           path: dist
 
       - name: Verify checksums and draft release notes
@@ -176,6 +394,9 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           (cd dist && sha256sum --check SHA256SUMS.txt)
+          if [ -f dist/SHA256SUMS-windows-x64.txt ]; then
+            (cd dist && sha256sum --check SHA256SUMS-windows-x64.txt)
+          fi
           python3 - <<'PY'
           import os, pathlib, re, subprocess, sys
 
@@ -212,10 +433,12 @@ jobs:
           if [[ "$VERSION" == *-* ]]; then
             EXTRA_ARGS+=(--prerelease)
           fi
+          shopt -s nullglob
+          FILES=(dist/*.tar.gz dist/*.zip dist/*.sha256 dist/SHA256SUMS*.txt)
           gh release create "$TAG" \
             --draft \
             --verify-tag \
             "${EXTRA_ARGS[@]}" \
             --title "OpenBOF $VERSION" \
             --notes-file notes.md \
-            dist/*.tar.gz dist/*.sha256 dist/SHA256SUMS.txt
+            "${FILES[@]}"

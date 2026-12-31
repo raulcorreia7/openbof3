@@ -11,6 +11,7 @@
 #include <engine/core/memory/arena.hpp>
 #include <engine/core/memory/lru_cache.hpp>
 #include <engine/core/perf_config.hpp>
+#include <engine/core/qa_attestation.hpp>
 #include <engine/core/random/rng.hpp>
 #include <engine/core/save/state_slots.hpp>
 #include <engine/core/strings.hpp>
@@ -738,6 +739,159 @@ TEST_CASE("state_slots: envelope round-trip, legacy rejection, safe-boundary que
     CHECK_FALSE(ach.IsUnlocked("ach.guarded"_id));
     ach.DrainAllToasts(toasts);
     CHECK(toasts.empty());
+}
+
+TEST_CASE("qa_attestation: statement_v1_round_trip_and_tamper_detection") {
+    const qa::AttestationReport report{
+        .commit_sha = "0123456789abcdef0123456789abcdef01234567",
+        .builder_id = "ci-linux-x86_64",
+        .timestamp_utc = "2026-12-29T16:00:00Z",
+        .vulkan_vuid_count = 0u,
+        .audio_vanilla_zero_lsb = true,
+        .subjects =
+            {
+                {.name = "engine_client_tests",
+                 .sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+                {.name = "engine_core_tests",
+                 .sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+            },
+        .gates =
+            {
+                {.gate_id = "layer_hygiene",
+                 .tier = "tier0",
+                 .passed = true,
+                 .duration_ms = 142.5,
+                 .metric_summary = "0 violations"},
+                {.gate_id = "vfx_validator",
+                 .tier = "tier1",
+                 .passed = true,
+                 .duration_ms = 38.25,
+                 .metric_summary = "25/25 motifs clean"},
+            },
+    };
+
+    const Str statement = qa::BuildAttestationStatementJson(report);
+    CHECK((statement.contains(qa::kInTotoStatementType) && statement.contains(qa::kDefaultPredicateType) &&
+           statement.contains("predicateDigest")));
+    CHECK(qa::VerifyAttestationStatementJson(statement));
+
+    // Tamper with gate verdict.
+    Str tampered_gate = statement;
+    const usize passed_pos = tampered_gate.find("\"passed\":true");
+    REQUIRE(passed_pos != Str::npos);
+    tampered_gate.replace(passed_pos, 13u, "\"passed\":false");
+    CHECK_FALSE(qa::VerifyAttestationStatementJson(tampered_gate));
+
+    // Tamper with Vulkan VUID count.
+    Str tampered_vuid = statement;
+    const usize vuid_pos = tampered_vuid.find("\"vulkanVuidCount\":0");
+    REQUIRE(vuid_pos != Str::npos);
+    tampered_vuid.replace(vuid_pos, 19u, "\"vulkanVuidCount\":1");
+    CHECK_FALSE(qa::VerifyAttestationStatementJson(tampered_vuid));
+
+    // Tamper with predicate digest or statement type or malformed JSON.
+    Str tampered_digest = statement;
+    const usize dig_pos = tampered_digest.find(R"("predicateDigest":{"sha256":")");
+    REQUIRE(dig_pos != Str::npos);
+    const usize hex_idx = dig_pos + 29u;
+    tampered_digest[hex_idx] = (tampered_digest[hex_idx] == '0') ? '1' : '0';
+    CHECK_FALSE(qa::VerifyAttestationStatementJson(tampered_digest));
+
+    Str tampered_type = statement;
+    const usize type_pos = tampered_type.find("Statement/v1");
+    REQUIRE(type_pos != Str::npos);
+    tampered_type.replace(type_pos, 12u, "Statement/v0");
+    CHECK_FALSE(qa::VerifyAttestationStatementJson(tampered_type));
+    CHECK_FALSE(qa::VerifyAttestationStatementJson("{not valid json"));
+}
+
+TEST_CASE("flight_recorder: zero-alloc ring wraparound, snapshot double-buffer, and self-reproducing crash bundle") {
+    const fixtures::TemporaryDirectory tmp_dir;
+    const auto crash_root = tmp_dir.Path() / "crashes";
+
+    FlightRecorder rec;
+    rec.SetRngSeed(0x123456789ABCDEF0ULL);
+    rec.AppendLogLine("[info] boot ok");
+    rec.AppendLogLine("[warn] entering test zone");
+
+    // Verify contiguous coalescing and ring wraparound past kSpanRingCapacity.
+    constexpr u32 kConfirmBit = 1u << 4u;
+    constexpr u32 kRightBit = 1u << 3u;
+    for (u64 t = 0u; t < 20u; ++t) {
+        const u32 held = (t >= 4u && t < 8u) ? kConfirmBit : ((t >= 10u && t < 15u) ? kRightBit : 0u);
+        const u32 edge = (t == 4u) ? kConfirmBit : ((t == 10u) ? kRightBit : 0u);
+        rec.RecordFrame(t, held, edge);
+    }
+    CHECK((rec.TotalRecordedFrames() == 20u && rec.LastTick() == 19u && !rec.Truncated()));
+
+    // Double-buffered snapshot publish + snapshot-relative input formatting.
+    const std::vector<byte> snap_v1{byte{0x4Fu}, byte{0x42u}, byte{0x53u}, byte{0x56u}, byte{0x01u}};
+    const std::vector<byte> snap_v2{byte{0x4Fu}, byte{0x42u}, byte{0x53u}, byte{0x56u}, byte{0x02u}};
+    rec.PublishSnapshot(2u, snap_v1);
+    rec.PublishSnapshot(6u, snap_v2);
+    u64 active_snap_tick = 0u;
+    const ByteSpan active_snap = rec.ActiveSnapshot(active_snap_tick);
+    REQUIRE((active_snap_tick == 6u && active_snap.size() == snap_v2.size() && active_snap[4] == byte{0x02u}));
+
+    const Str script = rec.FormatInputScript("engine-replay-v1", true);
+    CHECK((script.starts_with("# engine-replay-v1\n") && script.contains("at 0 hold confirm for 2\n") &&
+           script.contains("at 4 hold right for 5\n")));
+
+    const Str log_tail = rec.TailLog();
+    CHECK((log_tail.contains("boot ok") && log_tail.contains("entering test zone")));
+
+    // Emit self-reproducing crash bundle directory and verify all required artifacts.
+    CrashReportInput in{};
+    in.bundle_id = "crash-20261230-repro";
+    in.app_name = "test_host";
+    in.executable_name = "test_host";
+    in.platform = "linux";
+    in.summary_title = "Simulated fault";
+    in.reason = "synthetic fault under /home/alice/game";
+    in.raw_log = log_tail;
+    in.backtrace_text = "#0 fault_site in /home/alice/bin/test_host\n";
+    in.replay_input_script = script;
+    in.snapshot_bytes.assign(active_snap.begin(), active_snap.end());
+    in.rng_seed = rec.RngSeed();
+    in.last_tick = rec.LastTick();
+    in.snapshot_tick = active_snap_tick;
+    in.emit_repro_directory = true;
+    in.sensitive_tokens = {"alice"};
+
+    const auto built = CreateCrashBundle(crash_root.string(), in, 5u);
+    REQUIRE(built.has_value());
+    CHECK_FALSE(built->bundle_dir.empty());
+    CHECK(built->replay_command.contains("--replay-crash"));
+
+    const fs::path bdir(built->bundle_dir);
+    CHECK((fs::exists(bdir / "input.txt") && fs::exists(bdir / "snapshot.obsv") && fs::exists(bdir / "backtrace.txt") &&
+           fs::exists(bdir / "log.txt") && fs::exists(bdir / "replay.txt") && fs::exists(bdir / "crash_meta.toml")));
+
+    auto read_txt = [](const fs::path& p) {
+        const auto bytes = fixtures::ReadHostFile(p);
+        return Str(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    };
+    const Str replay_txt = read_txt(bdir / "replay.txt");
+    CHECK(replay_txt.contains("test_host --replay-crash"));
+    const Str bt_txt = read_txt(bdir / "backtrace.txt");
+    CHECK((!bt_txt.contains("alice") && !bt_txt.contains("/home/") && bt_txt.contains("has_snapshot: true")));
+
+    // Share zip must never leak binary snapshot.obsv.
+    auto zip = io::MakeZipMount(std::make_shared<io::MemorySource>(fixtures::ReadHostFile(built->share_zip_path)));
+    REQUIRE(zip.has_value());
+    io::Vfs zvfs;
+    zvfs.Add(*zip);
+    CHECK_FALSE(zvfs.Stat("snapshot.obsv").has_value());
+    CHECK((zvfs.Stat("input.txt").has_value() && zvfs.Stat("backtrace.txt").has_value() &&
+           zvfs.Stat("replay.txt").has_value()));
+
+    // Stress ring wraparound beyond kSpanRingCapacity without heap allocations.
+    FlightRecorder wrap_rec;
+    for (u64 i = 0u; i < FlightRecorder::kSpanRingCapacity + 64u; ++i) {
+        const u32 bit = (i % 2u == 0u) ? kConfirmBit : kRightBit;
+        wrap_rec.RecordFrame(i, bit, bit);
+    }
+    CHECK((wrap_rec.Truncated() && wrap_rec.SpanCount() == FlightRecorder::kSpanRingCapacity));
 }
 
 } // namespace

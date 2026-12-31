@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <utility>
 
 namespace platform {
@@ -96,12 +97,15 @@ class IsoMount final : public Mount {
 public:
     IsoMount(std::shared_ptr<const ByteSource> backing, IsoSectorLayout layout, NameTable names,
              std::vector<detail::IsoEntry> entries)
-        : m_backing(std::move(backing)), m_layout(layout), m_names(std::move(names)), m_entries(std::move(entries)) {}
+        : m_backing(std::move(backing)), m_layout(layout), m_names(std::move(names)), m_entries(std::move(entries)),
+          m_mode2_states(m_entries.size(), detail::Mode2StreamState::Form1) {
+        for (usize i = 0u; i < m_entries.size(); ++i) m_mode2_states[i] = m_entries[i].mode2_state;
+    }
 
     [[nodiscard]] core::Expected<EntryInfo, VfsError> Stat(core::StrView path) const override {
         if (const auto index = m_names.find(path)) {
             const detail::IsoEntry& entry = m_entries[*index];
-            if (entry.mode2_stream) {
+            if (IsMode2StreamEntry(*index)) {
                 const u64 sectors = (u64{entry.logical_size} + kIsoSectorBytes - 1u) / kIsoSectorBytes;
                 return EntryInfo{sectors * kMode2SectorBytes, false};
             }
@@ -115,7 +119,7 @@ public:
         const auto index = m_names.find(path);
         if (!index) return std::unexpected(VfsError::NotFound);
         const detail::IsoEntry& entry = m_entries[*index];
-        if (entry.mode2_stream) {
+        if (IsMode2StreamEntry(*index)) {
             const u64 sectors = (u64{entry.logical_size} + kIsoSectorBytes - 1u) / kIsoSectorBytes;
             return std::make_unique<IsoMode2StreamSource>(m_backing, entry.lba, sectors, m_layout);
         }
@@ -127,10 +131,25 @@ public:
     }
 
 private:
+    [[nodiscard]] bool IsMode2StreamEntry(usize index) const noexcept {
+        {
+            std::scoped_lock lock{m_mode2_mutex};
+            const detail::Mode2StreamState state = m_mode2_states[index];
+            if (state == detail::Mode2StreamState::Stream) return true;
+            if (state == detail::Mode2StreamState::Form1) return false;
+        }
+        const bool is_stream = detail::HasMode2StreamSubheader(*m_backing, m_layout, m_entries[index].lba);
+        std::scoped_lock lock{m_mode2_mutex};
+        m_mode2_states[index] = is_stream ? detail::Mode2StreamState::Stream : detail::Mode2StreamState::Form1;
+        return is_stream;
+    }
+
     std::shared_ptr<const ByteSource> m_backing;
     IsoSectorLayout m_layout{};
     NameTable m_names;
     std::vector<detail::IsoEntry> m_entries;
+    mutable std::mutex m_mode2_mutex{};
+    mutable std::vector<detail::Mode2StreamState> m_mode2_states{};
 };
 
 } // namespace

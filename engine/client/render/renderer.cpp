@@ -1,9 +1,15 @@
+#include <engine/core/format_adapters.hpp>
+#include <engine/core/hash.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/profile.hpp>
+#include <engine/core/vfs/text.hpp>
 
 #include "renderer_impl.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <utility>
 
@@ -303,7 +309,8 @@ template <class StateT> [[nodiscard]] PipelineSet CollectPipelineSet(const State
            effective_post.contact_shadows != EffectIntensity::Off || effective_post.bloom.enabled ||
            effective_post.vignette.enabled || effective_post.diorama_details || effective_post.color_grade != 0u ||
            effective_post.hdr_mode != 0u || effective_post.water_effects != EffectIntensity::Off ||
-           effective_post.depth_fog != EffectIntensity::Off;
+           effective_post.depth_fog != EffectIntensity::Off || effective_post.occlusion_reveal != 0u ||
+           effective_post.pbr_shading != EffectIntensity::Off;
 }
 
 [[nodiscard]] bool ShouldRunHdPost(const sim::RenderFrameOutput& frame, const Hd2dPostConfig& effective_post,
@@ -361,6 +368,7 @@ template <class StateT> bool InitScenePipelinesAndSamplers(StateT& state) {
 } // namespace
 
 Renderer::Impl::~Impl() {
+    post_frame_graph.ReleaseTransientTextures(device);
     PipelineSet set = CollectPipelineSet(*this);
     DestroyPipelineSet(device, set);
     DestroyRetainedMeshBuffers();
@@ -369,6 +377,12 @@ Renderer::Impl::~Impl() {
         if (slot.texture.handle) device.DestroyTexture(slot.texture.handle);
     }
     world_textures.clear();
+    for (auto& [id, slot] : sprite_ext_stash) {
+        (void)id;
+        if (slot.texture.handle) device.DestroyTexture(slot.texture.handle);
+    }
+    sprite_ext_stash.clear();
+    sprite_ext_texture_ids.clear();
     if (present_vb) {
         device.DestroyBuffer(present_vb);
         present_vb = {};
@@ -447,12 +461,25 @@ void Renderer::SetDisplayConfig(const DisplayConfig& config) noexcept {
     m_impl->hdr_failed_need_bloom = false;
 }
 
+void Renderer::SetCompareSplit(f32 split_x) noexcept {
+    if (!m_impl) return;
+    const f32 sanitized = std::isfinite(split_x) ? std::clamp(split_x, 0.0f, 1.0f) : 0.0f;
+    if (m_impl->compare_split_x == sanitized) return;
+    m_impl->compare_split_x = sanitized;
+    m_impl->InvalidateSceneColorCache();
+}
+
+f32 Renderer::CompareSplit() const noexcept {
+    return m_impl ? m_impl->compare_split_x : 0.0f;
+}
+
 ViewportPlan Renderer::ResolveViewport(u32 width, u32 height, bool camera_allow_widescreen) const noexcept {
     DisplayInput in{};
     in.drawable_width = in.logical_width = static_cast<i32>(width);
     in.drawable_height = in.logical_height = static_cast<i32>(height);
     if (!m_impl) return ResolveViewportPlan(in, DisplayConfig{}, camera_allow_widescreen);
-    return m_impl->viewport_cache.Resolve(in, m_impl->display_config, camera_allow_widescreen);
+    return m_impl->viewport_cache.Resolve(in, m_impl->display_config, camera_allow_widescreen,
+                                          m_impl->caps.max_texture_dim);
 }
 
 bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cstr shader_override_dir,
@@ -532,19 +559,214 @@ const WeatherParticlePool& Renderer::WeatherParticles() const noexcept {
     return m_impl ? m_impl->weather_particles : empty_pool;
 }
 
+VisualDispatchResult Renderer::DispatchAliveWorldCue(AliveWorldCue cue, Vec2 screen_pos, f32 view_z) noexcept {
+    if (!m_impl) return {};
+    VisualMotifDesc desc = MakeAliveWorldCue(cue, screen_pos, view_z);
+    desc.anchor = m_impl->visual_fx.MapScreen(screen_pos.x, screen_pos.y);
+    const VisualDispatchResult res = m_impl->visual_fx.Dispatch(desc, m_impl->weather_particles);
+    if (res.emitted_particles > 0u || res.impulse_id != 0u || res.wave_triggered) {
+        ++m_impl->fx_epoch;
+        m_impl->InvalidateSceneColorCache();
+    }
+    return res;
+}
+
+bool Renderer::SubmitLocalLight(const LocalLightSlot& light) noexcept {
+    if (!m_impl) return false;
+    const bool ok = m_impl->visual_fx.SubmitLocalLight(light);
+    if (ok) {
+        ++m_impl->fx_epoch;
+        m_impl->InvalidateSceneColorCache();
+    }
+    return ok;
+}
+
+bool Renderer::SubmitShadowCaster(const ShadowCasterDesc& caster) noexcept {
+    if (!m_impl) return false;
+    const bool ok = m_impl->visual_fx.SubmitShadowCaster(caster);
+    if (ok) {
+        ++m_impl->fx_epoch;
+        m_impl->InvalidateSceneColorCache();
+    }
+    return ok;
+}
+
 void Renderer::StepVisualFx(f32 dt_sec, Vec2 cam_delta_norm) noexcept {
     if (!m_impl || dt_sec <= 0.0f) return;
     m_impl->anim_time_sec += dt_sec;
+    const bool was_blending = m_impl->continuity_active && m_impl->continuity.IsBlending();
+    if (m_impl->continuity_active) {
+        m_impl->continuity_snapshot = m_impl->continuity.Step(dt_sec);
+    }
     const bool had_fx = m_impl->visual_fx.ActiveLocalLightCount() > 0u ||
                         m_impl->visual_fx.ActiveImpactPulseCount() > 0u ||
                         m_impl->weather_particles.ActiveCount() > 0u ||
-                        (m_impl->active_weather.enabled && m_impl->active_weather.intensity > 0.0f);
+                        (m_impl->active_weather.enabled && m_impl->active_weather.intensity > 0.0f) ||
+                        m_impl->active_weather.gust_strength > 0.0f || was_blending;
     m_impl->visual_fx.Step(dt_sec);
     m_impl->weather_particles.Step(dt_sec, m_impl->active_weather, cam_delta_norm.x, cam_delta_norm.y);
     if (had_fx || m_impl->weather_particles.ActiveCount() > 0u) {
         ++m_impl->fx_epoch;
         m_impl->InvalidateSceneColorCache();
     }
+}
+
+SceneContinuityController& Renderer::Continuity() noexcept {
+    static SceneContinuityController fallback_cont{};
+    return m_impl ? m_impl->continuity : fallback_cont;
+}
+
+const SceneContinuityController& Renderer::Continuity() const noexcept {
+    static const SceneContinuityController empty_cont{};
+    return m_impl ? m_impl->continuity : empty_cont;
+}
+
+void Renderer::BeginPresentationPhase(PresentationPhase phase, const ContinuitySnapshot& target,
+                                      f32 blend_sec) noexcept {
+    if (!m_impl) return;
+    m_impl->continuity.BeginPhase(phase, target, blend_sec);
+    m_impl->continuity_snapshot = m_impl->continuity.Current();
+    m_impl->continuity_active = true;
+    ++m_impl->fx_epoch;
+    m_impl->InvalidateSceneColorCache();
+}
+
+void Renderer::BeginSubstatePreserve(PresentationPhase phase) noexcept {
+    if (!m_impl) return;
+    m_impl->continuity.BeginSubstatePreserve(phase);
+    m_impl->continuity_snapshot = m_impl->continuity.Current();
+    m_impl->continuity_active = true;
+    ++m_impl->fx_epoch;
+    m_impl->InvalidateSceneColorCache();
+}
+
+void Renderer::NotifySceneWarp(PresentationPhase phase, const ContinuitySnapshot& target) noexcept {
+    if (!m_impl) return;
+    m_impl->continuity.NotifySceneWarp(phase, target);
+    m_impl->continuity_snapshot = m_impl->continuity.Current();
+    m_impl->continuity_active = true;
+    ++m_impl->fx_epoch;
+    m_impl->InvalidateSceneColorCache();
+}
+
+core::Expected<usize, core::Str> Renderer::ReloadSpriteExtensions(const io::Vfs& vfs) {
+    if (!m_impl) return std::unexpected(core::Str{"renderer not initialized"});
+    modding::SpriteExtensionRegistry fresh{};
+    auto loaded = fresh.LoadFromVfs(vfs);
+    if (!loaded) return loaded;
+
+    // Decode and upload all tile image assets referenced by loaded sprite extension manifests.
+    constexpr usize kMaxExtFileBytes = 64u * 1024u * 1024u;
+    const u64 next_rev = ++m_impl->sprite_ext_tex_revision;
+    std::vector<u64> next_ids;
+    ankerl::unordered_dense::set<u64> seen_ids;
+
+    const auto upload_ext_file = [&](const Str& pack_name, StrView rel_file) {
+        if (rel_file.empty()) return;
+        const u64 tex_id = core::Fnv1a64(std::as_bytes(std::span{rel_file.data(), rel_file.size()}));
+        if (tex_id == 0u || !seen_ids.insert(tex_id).second) return;
+
+        const Str pack_prefixed =
+            Str{modding::sprite_ext_internal::kSpriteExtRootDir} + "/" + pack_name + "/" + Str{rel_file};
+        auto raw = io::ReadText(vfs, pack_prefixed, kMaxExtFileBytes);
+        if (!raw) raw = io::ReadText(vfs, rel_file, kMaxExtFileBytes);
+        if (!raw || raw->empty()) {
+            ENGINE_LOG_WARN("renderer", Str{"sprite extension texture not found in VFS: "} + Str{rel_file});
+            return;
+        }
+        const ByteSpan raw_bytes{reinterpret_cast<const byte*>(raw->data()), raw->size()};
+        auto decoded = core::DecodeImage(raw_bytes);
+        if (!decoded) {
+            ENGINE_LOG_WARN("renderer", Str{"sprite extension texture decode failed: "} + Str{rel_file});
+            return;
+        }
+        auto& slot = m_impl->world_textures[tex_id];
+        if (!slot.texture.UploadAsset(m_impl->device, TextureAssetKey{tex_id, next_rev},
+                                      {decoded->width, decoded->height}, ByteSpan{decoded->rgba8},
+                                      TextureFormat::RGBA8Unorm)) {
+            ENGINE_LOG_WARN("renderer", Str{"sprite extension GPU upload failed: "} + Str{rel_file});
+            return;
+        }
+        slot.revision = next_rev;
+        slot.nearest = true;
+        slot.seen = false;
+        next_ids.push_back(tex_id);
+    };
+
+    if (const auto listed = vfs.List(modding::sprite_ext_internal::kSpriteExtRootDir); listed) {
+        std::vector<Str> pack_names;
+        for (const io::DirEntry& entry : *listed) {
+            if (entry.directory) pack_names.push_back(entry.name);
+        }
+        std::ranges::sort(pack_names);
+        for (const Str& pack_name : pack_names) {
+            const Str manifest_path = Str{modding::sprite_ext_internal::kSpriteExtRootDir} + "/" + pack_name + "/" +
+                                      Str{modding::sprite_ext_internal::kSpriteExtManifestName};
+            const auto text = io::ReadText(vfs, manifest_path, kMaxExtFileBytes);
+            if (!text) continue;
+            const auto parsed = modding::ParseSpriteExtensionsJson(pack_name, *text);
+            if (!parsed) continue;
+            for (const auto& tile : parsed->tiles) {
+                upload_ext_file(pack_name, tile.file_1x);
+                upload_ext_file(pack_name, tile.file_4x);
+                for (const Str& f : tile.anim.frames_1x) upload_ext_file(pack_name, f);
+                for (const Str& f : tile.anim.frames_4x) upload_ext_file(pack_name, f);
+                upload_ext_file(pack_name, tile.material.normal_map);
+                upload_ext_file(pack_name, tile.material.orm_map);
+                upload_ext_file(pack_name, tile.material.emissive_map);
+            }
+        }
+    }
+
+    // Retire previously uploaded extension textures that are no longer referenced.
+    for (const u64 old_id : m_impl->sprite_ext_texture_ids) {
+        if (seen_ids.contains(old_id)) continue;
+        if (const auto it = m_impl->world_textures.find(old_id); it != m_impl->world_textures.end()) {
+            if (it->second.texture.handle) m_impl->device.DestroyTexture(it->second.texture.handle);
+            m_impl->world_textures.erase(it);
+        }
+        if (const auto sit = m_impl->sprite_ext_stash.find(old_id); sit != m_impl->sprite_ext_stash.end()) {
+            if (sit->second.texture.handle) m_impl->device.DestroyTexture(sit->second.texture.handle);
+            m_impl->sprite_ext_stash.erase(sit);
+        }
+    }
+    m_impl->sprite_ext_texture_ids = std::move(next_ids);
+    m_impl->sprite_extensions = std::move(fresh);
+    ++m_impl->fx_epoch;
+    m_impl->InvalidateSceneColorCache();
+    return loaded;
+}
+
+modding::SpriteExtensionRegistry& Renderer::SpriteExtensions() noexcept {
+    static modding::SpriteExtensionRegistry fallback_reg{};
+    return m_impl ? m_impl->sprite_extensions : fallback_reg;
+}
+
+const modding::SpriteExtensionRegistry& Renderer::SpriteExtensions() const noexcept {
+    static const modding::SpriteExtensionRegistry empty_reg{};
+    return m_impl ? m_impl->sprite_extensions : empty_reg;
+}
+
+void Renderer::SetSpriteExtensionHook(modding::SpriteExtensionScriptHook hook) noexcept {
+    if (!m_impl) return;
+    m_impl->sprite_extension_hook = std::move(hook);
+    ++m_impl->fx_epoch;
+    m_impl->InvalidateSceneColorCache();
+}
+
+void Renderer::SetActiveAreaId(u32 area_id) noexcept {
+    if (!m_impl || m_impl->active_area_id == area_id) return;
+    m_impl->active_area_id = area_id;
+    m_impl->InvalidateSceneColorCache();
+}
+
+const WorldLightingState& Renderer::ActiveWorldLighting() const noexcept {
+    static const WorldLightingState empty_lighting{};
+    return m_impl ? m_impl->world_lighting : empty_lighting;
+}
+
+usize Renderer::LastPostPassCount() const noexcept {
+    return m_impl ? m_impl->last_post_pass_count : 0u;
 }
 
 u64 Renderer::SceneColorCacheHits() const noexcept {
@@ -563,11 +785,28 @@ bool Renderer::Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, 
     auto& device = state.device;
     state.active_env = frame.environment;
     const WeatherAtmosphere atmo = ResolveWeatherAtmosphere(frame.environment, state.post_config);
+    const bool vanilla_disabled =
+        !state.post_config.modern_lighting && state.post_config.radiance_cascades == LightingQuality::Off &&
+        state.post_config.soft_shadows == LightingQuality::Off && !frame.environment.hd_lighting;
     const bool weather_active = atmo.intensity > 0.0f && atmo.preset != WeatherPreset::Clear;
     state.active_weather = weather_active ? MakeDefaultWeatherConfig(atmo.preset, atmo.intensity) : WeatherConfig{};
-    state.weather_particles.SetVanillaDisabled(
-        !state.post_config.modern_lighting && state.post_config.radiance_cascades == LightingQuality::Off &&
-        state.post_config.soft_shadows == LightingQuality::Off && !frame.environment.hd_lighting);
+    state.active_weather.indoor_or_menu = frame.environment.interior || frame.menu_editing;
+    state.active_weather.reduced_motion = state.post_config.reduced_motion;
+    state.active_weather.gust_strength =
+        (!vanilla_disabled && atmo.intensity > 0.0f) ? std::clamp(atmo.intensity, 0.0f, 1.0f) : 0.0f;
+    if (state.continuity_active && state.continuity_snapshot.weather_intensity > 0.0f) {
+        state.active_weather.intensity =
+            std::max(state.active_weather.intensity, state.continuity_snapshot.weather_intensity);
+        state.active_weather.gust_strength = std::max(
+            state.active_weather.gust_strength, std::clamp(state.continuity_snapshot.weather_intensity, 0.0f, 1.0f));
+    }
+    state.active_is_battle = (state.continuity_active && state.continuity.ActivePhase() == PresentationPhase::Battle) ||
+                             core::EqualsIgnoreCaseAscii(frame.active_mode, "battle");
+    if (state.continuity_active && frame.menu_editing && state.continuity.ActivePhase() != PresentationPhase::Menu) {
+        state.continuity.BeginSubstatePreserve(PresentationPhase::Menu);
+        state.continuity_snapshot = state.continuity.Current();
+    }
+    state.weather_particles.SetVanillaDisabled(vanilla_disabled);
     const auto update_hd_post = [&]() noexcept {
         state.hd_post_active = ShouldRunHdPost(frame, state.post_config, state.caps, state.hd_pipelines_ready) &&
                                device.Valid(state.composite_pso);

@@ -15,6 +15,7 @@ engine_library(engine_modding
 		pack_planner.cpp
 		provider_mount.cpp
 		semantic_vfs.cpp
+		sprite_extensions.cpp
 	HEADERS
 		conflicts.hpp
 		data_loader.hpp
@@ -23,6 +24,7 @@ engine_library(engine_modding
 		pack_planner.hpp
 		provider_mount.hpp
 		semantic_vfs.hpp
+		sprite_extensions.hpp
 	PUBLIC_LIBS
 		engine::core
 		engine::game_abi

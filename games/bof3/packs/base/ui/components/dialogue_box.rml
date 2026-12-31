@@ -1,8 +1,8 @@
-<rml>
+<template name="dialogue_box" content="component-dialogue-box">
 <head>
     <title>Dialogue Box Component</title>
     <link type="text/rcss" href="../styles/tokens.rcss" />
-    <link type="text/rcss" href="../styles/components.rcss" />
+    <link type="text/rcss" href="../styles/overlay_skin.rcss" />
 </head>
 <body data-model="bof3_ui">
     <div id="component-dialogue-box" class="ui-dialogue-box">
@@ -13,4 +13,4 @@
         </div>
     </div>
 </body>
-</rml>
+</template>

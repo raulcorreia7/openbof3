@@ -6,6 +6,7 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/overlay.hpp>
 
+#include <limits>
 #include <vector>
 
 namespace client {
@@ -20,8 +21,8 @@ using core::u32;
 using core::u8;
 using core::usize;
 
-inline constexpr usize kMaxShaderOverrideBytes = usize{1024} * usize{1024};
-inline constexpr usize kMaxPostPassCount = 8u;
+inline constexpr usize kMaxShaderOverrideBytes = std::numeric_limits<usize>::max();
+inline constexpr usize kMaxPostPassCount = std::numeric_limits<usize>::max();
 inline constexpr f32 kMaxSinglePostPassBudgetMs = 2.0f;
 inline constexpr f32 kMaxPostPassTotalBudgetMs = 4.0f;
 inline constexpr u32 kMaxPostPassRenderTargets = 8u;

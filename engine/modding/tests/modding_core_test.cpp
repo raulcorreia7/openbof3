@@ -5,6 +5,7 @@
 #include <engine/modding/data_loader.hpp>
 #include <engine/modding/modding.hpp>
 #include <engine/modding/provider_mount.hpp>
+#include <engine/modding/sprite_extensions.hpp>
 #include <engine/platform/fs/directory_mount.hpp>
 
 #include <algorithm>
@@ -753,8 +754,10 @@ TEST_CASE("sdk::pack: cook_manifest validation and WrapPackMount alias/isolation
           "failed to read cook_manifest.json");
     CHECK(sdk::WrapPackMount(std::make_shared<const SyntheticManifestMount>(Mode::SizeChanged)).error().message ==
           "failed to read cook_manifest.json");
-    CHECK(sdk::WrapPackMount(std::make_shared<const SyntheticManifestMount>(Mode::Oversized)).error().message ==
-          "cook_manifest.json exceeds maximum supported size");
+    CHECK(sdk::WrapPackMount(std::make_shared<const SyntheticManifestMount>(Mode::Oversized), nullptr,
+                             usize{64} * core::kBytesPerMiB)
+              .error()
+              .message == "cook_manifest.json exceeds maximum supported size");
 
     auto m_valid = std::make_shared<const SyntheticManifestMount>(Mode::Valid);
     CHECK(sdk::WrapPackMount(m_valid, nullptr, SyntheticManifestMount::kManifest.size()).has_value());
@@ -846,15 +849,340 @@ TEST_CASE("MessageTable: source precedence, schema-1 flattening, and 16 MiB cata
     CHECK(table.Lookup("master.0").text == "バニヤン");
     CHECK(table.Lookup("area.0").text == "Town");
 
-    // 16 MiB single-catalog cap rejection preserves prior snapshot untouched.
-    const Str oversized_catalog(kMaxSingleCatalogBytes + 1u, 'a');
-    const std::array<MessageLayerInput, 1> too_big{{
-        {"oversized.pack", 1, oversized_catalog, MessageLayerSource::Mod},
+    // Invalid TOML catalog rejection preserves prior snapshot untouched (no arbitrary byte cap).
+    const std::array<MessageLayerInput, 1> malformed{{
+        {"malformed.pack", 1, "[en\nbroken = ", MessageLayerSource::Mod},
     }};
-    const auto rejected = table.ReloadFromTomlLayers(too_big, "en");
+    const auto rejected = table.ReloadFromTomlLayers(malformed, "en");
     CHECK_FALSE(rejected.has_value());
     CHECK(table.Generation() == *gen1);
     CHECK(table.Lookup("ui.title").text == "FromScript");
+}
+
+TEST_CASE("SpriteExtensionRegistry: schema-1 parsing, VFS discovery, suppression, precedence, and CWE-22") {
+    constexpr StrView kAlphaJson = R"json({
+        "schema": 1,
+        "areas": [10, 20],
+        "tiles": [
+            {
+                "id": "ext_hat",
+                "parent_joint": {"u": 16, "v": 32, "size": 8},
+                "unless_present": {"u": 24, "v": 32, "size": 8},
+                "rel_x": -4,
+                "rel_y": -12,
+                "w": 16,
+                "h": 12,
+                "file_1x": "alpha/hat_1x.png",
+                "file_4x": "alpha/hat_4x.png"
+            },
+            {
+                "id": "ext_cape",
+                "parent_joint": {"u": 16, "v": 32, "size": 8},
+                "unless_present": null,
+                "rel_x": 0,
+                "rel_y": 8,
+                "w": 20,
+                "h": 24,
+                "file_1x": "alpha/cape_1x.png",
+                "file_4x": "alpha/cape_4x.png"
+            }
+        ]
+    })json";
+
+    constexpr StrView kBetaJson = R"json({
+        "schema": 1,
+        "areas": [10],
+        "tiles": [
+            {
+                "id": "ext_hat",
+                "parent_joint": {"u": 16, "v": 32, "size": 8},
+                "unless_present": {"u": 24, "v": 32, "size": 8},
+                "rel_x": -2,
+                "rel_y": -10,
+                "w": 18,
+                "h": 14,
+                "file_1x": "beta/hat_1x.png",
+                "file_4x": "beta/hat_4x.png"
+            }
+        ]
+    })json";
+
+    // Direct schema-1 parsing and SelectFile(high_res).
+    const auto parsed = ParseSpriteExtensionsJson("01_alpha", kAlphaJson);
+    REQUIRE((parsed.has_value() && parsed->pack_name == "01_alpha" && parsed->areas == std::vector<u32>{10u, 20u} &&
+             parsed->tiles.size() == 2u));
+    CHECK((parsed->tiles[0].SelectFile(false) == "alpha/hat_1x.png" &&
+           parsed->tiles[0].SelectFile(true) == "alpha/hat_4x.png" && parsed->tiles[0].unless_present.has_value() &&
+           !parsed->tiles[1].unless_present.has_value()));
+
+    // VFS discovery in deterministic sorted pack order + area filtering + pack override + unless_present suppression.
+    auto mount = MakeMount({
+        {"media/sprite_extensions/02_beta/extensions.json", kBetaJson},
+        {"media/sprite_extensions/01_alpha/extensions.json", kAlphaJson},
+        {"media/sprite_extensions/03_empty/readme.txt", "ignored"},
+    });
+    io::Vfs vfs;
+    vfs.Add(mount, 100);
+
+    SpriteExtensionRegistry reg;
+    const auto loaded = reg.LoadFromVfs(vfs);
+    REQUIRE((loaded.has_value() && *loaded == 2u && reg.PackCount() == 2u));
+
+    const SpriteJointBox parent{16u, 32u, 8u};
+    const SpriteJointBox blocker{24u, 32u, 8u};
+    const SpriteJointBox other{64u, 64u, 8u};
+
+    // Area 10: 02_beta overrides 01_alpha for ext_hat; ext_cape remains from 01_alpha.
+    const auto area10 = reg.QueryActiveTiles(10u, parent, Span<const SpriteJointBox>{});
+    REQUIRE(area10.size() == 2u);
+    CHECK((area10[0]->id == "ext_hat" && area10[0]->SelectFile(false) == "beta/hat_1x.png" &&
+           area10[0]->SelectFile(true) == "beta/hat_4x.png" && area10[0]->w == 18u));
+    CHECK((area10[1]->id == "ext_cape" && area10[1]->SelectFile(false) == "alpha/cape_1x.png"));
+
+    // Area 20: 02_beta did not target area 20, so 01_alpha's ext_hat remains active.
+    const auto area20 = reg.QueryActiveTiles(20u, parent, Span<const SpriteJointBox>{});
+    REQUIRE(area20.size() == 2u);
+    CHECK(area20[0]->SelectFile(false) == "alpha/hat_1x.png");
+
+    // Area 99 or non-matching parent_joint returns empty.
+    CHECK(reg.QueryActiveTiles(99u, parent, Span<const SpriteJointBox>{}).empty());
+    CHECK(reg.QueryActiveTiles(10u, other, Span<const SpriteJointBox>{}).empty());
+
+    // unless_present suppresses ext_hat when blocker is present, leaving ext_cape active.
+    const std::array<SpriteJointBox, 1> present{blocker};
+    const auto suppressed = reg.QueryActiveTiles(10u, parent, present);
+    REQUIRE(suppressed.size() == 1u);
+    CHECK(suppressed[0]->id == "ext_cape");
+
+    // CWE-22 path traversal rejection on pack_name, file_1x, and file_4x.
+    CHECK_FALSE(ParseSpriteExtensionsJson("../escape", kAlphaJson).has_value());
+    CHECK_FALSE(ParseSpriteExtensionsJson("/abs", kAlphaJson).has_value());
+    CHECK_FALSE(ParseSpriteExtensionsJson("bad\\pack", kAlphaJson).has_value());
+    CHECK_FALSE(ParseSpriteExtensionsJson(StrView{"bad\0pack", 8u}, kAlphaJson).has_value());
+
+    const auto make_tile_json = [](StrView schema, StrView f1, StrView f4, StrView w = "16") -> Str {
+        return Str{R"({"schema":)"} + Str{schema} +
+               R"(,"areas":[1],"tiles":[{"id":"t","parent_joint":{"u":0,"v":0,"size":8},"rel_x":0,"rel_y":0,"w":)" +
+               Str{w} + R"(,"h":8,"file_1x":")" + Str{f1} + R"(","file_4x":")" + Str{f4} + R"("}]})";
+    };
+    for (const StrView bad_path :
+         std::array<StrView, 4>{"../secret.png", "/etc/passwd", "dir\\\\bad.png", "bad\\u0000.png"}) {
+        CHECK_FALSE(ParseSpriteExtensionsJson("ok", make_tile_json("1", bad_path, "ok4x.png")).has_value());
+        CHECK_FALSE(ParseSpriteExtensionsJson("ok", make_tile_json("1", "ok1x.png", bad_path)).has_value());
+    }
+
+    // Invalid schema and dimension rejections (schema 1 and 2 are supported).
+    for (const StrView bad_schema : std::array<StrView, 6>{"0", "3", "-1", "1.0", "\"1\"", "true"}) {
+        CHECK_FALSE(ParseSpriteExtensionsJson("ok", make_tile_json(bad_schema, "a.png", "b.png")).has_value());
+    }
+    CHECK_FALSE(ParseSpriteExtensionsJson("ok", make_tile_json("1", "a.png", "b.png", "0")).has_value());
+    CHECK_FALSE(ParseSpriteExtensionsJson("ok", R"({"areas":[1],"tiles":[]})").has_value());
+
+    // Optional declarative Luau attachment/animation hook metadata + CWE-22 validation + ResolveActiveTransforms.
+    constexpr StrView kScriptedJson =
+        R"({"schema":1,"areas":[42],"tiles":[{"id":"wing_l","parent_joint":{"u":16,"v":32,"size":16},"rel_x":-8,"rel_y":-4,"w":24,"h":24,"file_1x":"w1.png","file_4x":"w4.png","script":"scripts/wing.luau","hook":"on_wing_pose","z_bias":0.25,"blend_mode":"alpha"}]})";
+    auto scripted = ParseSpriteExtensionsJson("wings", kScriptedJson);
+    REQUIRE(scripted.has_value());
+    REQUIRE(scripted->tiles.size() == 1u);
+    CHECK((scripted->tiles[0].script_path == "scripts/wing.luau" && scripted->tiles[0].hook_fn == "on_wing_pose" &&
+           scripted->tiles[0].z_bias == doctest::Approx(0.25f)));
+    reg.RegisterPack(std::move(*scripted));
+    const auto resolved =
+        reg.ResolveActiveTransforms(42u, SpriteJointBox{16u, 32u, 16u}, {}, 1.5,
+                                    [](const SpriteExtensionTile& t, f64 time_sec, SpriteExtensionTransform& xf) {
+                                        CHECK((t.id == "wing_l" && time_sec == doctest::Approx(1.5)));
+                                        xf.offset_y -= 2;
+                                        xf.alpha = 0.9f;
+                                    });
+    REQUIRE(resolved.size() == 1u);
+    CHECK((resolved[0].offset_y == -6 && resolved[0].alpha == doctest::Approx(0.9f)));
+
+    constexpr StrView kBadScriptJson =
+        R"({"schema":1,"areas":[42],"tiles":[{"id":"bad","parent_joint":{"u":0,"v":0,"size":8},"rel_x":0,"rel_y":0,"w":8,"h":8,"file_1x":"a.png","file_4x":"b.png","script":"../escape.luau"}]})";
+    CHECK_FALSE(ParseSpriteExtensionsJson("wings", kBadScriptJson).has_value());
+}
+
+TEST_CASE("SpriteExtensionRegistry: general composition ops, multi-frame anim, flip-aware sub-pixel stitch, Z-order, "
+          "and PBR inheritance") {
+    constexpr StrView kCompJson = R"({
+        "schema": 2,
+        "areas": [77],
+        "tiles": [
+            {
+                "id": "cape_overlay",
+                "op": "attach",
+                "layer": "overlay",
+                "z_bias": 0.1,
+                "parent_joint": {"u": 32, "v": 16, "size": 16},
+                "rel_x": 4, "rel_y": -2, "w": 16, "h": 16,
+                "subpixel_x": 0.5, "subpixel_y": -0.25,
+                "file_1x": "cape_1x.png", "file_4x": "cape_4x.png",
+                "anim": {"frame_count": 4, "columns": 2, "fps": 4.0, "loop": true},
+                "material": {"inherit_lighting": true, "inherit_shadow": true, "inherit_palette": false, "inherit_pbr": true, "normal_map": "cape_n.png", "orm_map": "cape_orm.png", "emissive_map": "cape_e.png"}
+            },
+            {
+                "id": "back_halo",
+                "op": "attach",
+                "layer": "behind",
+                "z_bias": -0.5,
+                "parent_joint": {"u": 32, "v": 16, "size": 16},
+                "rel_x": -6, "rel_y": -8, "w": 24, "h": 24,
+                "file_1x": "halo_1x.png", "file_4x": "halo_4x.png",
+                "anim": {"fps": 2.0, "loop": false, "frames_1x": ["h0_1x.png", "h1_1x.png"], "frames_4x": ["h0_4x.png", "h1_4x.png"]}
+            },
+            {
+                "id": "body_override",
+                "op": "replace",
+                "layer": "front",
+                "z_bias": 0.0,
+                "parent_joint": {"u": 32, "v": 16, "size": 16},
+                "rel_x": 0, "rel_y": 0, "w": 32, "h": 32,
+                "file_1x": "body_1x.png", "file_4x": "body_4x.png"
+            }
+        ]
+    })";
+
+    auto pack = ParseSpriteExtensionsJson("hero_comp", kCompJson);
+    REQUIRE(pack.has_value());
+    SpriteExtensionRegistry reg;
+    reg.RegisterPack(std::move(*pack));
+
+    // Unflipped at t=0.75s: cape_overlay frame=3 (col=1,row=1), back_halo clamped to frame=1.
+    const SpriteCompositionResult r_normal = reg.ResolveComposition(SpriteCompositionInput{
+        .area_id = 77u,
+        .parent_joint = SpriteJointBox{32u, 16u, 16u},
+        .parent_width = 32.0f,
+        .parent_height = 32.0f,
+        .parent_flip_x = false,
+        .anim_time_sec = 0.75,
+        .high_res = true,
+    });
+    CHECK(r_normal.suppress_parent);
+    REQUIRE(r_normal.layers.size() == 3u);
+    // Strict Z-order: Behind -> Front -> Overlay.
+    CHECK(r_normal.layers[0].tile->id == "back_halo");
+    CHECK(r_normal.layers[0].layer_order == SpriteLayerOrder::Behind);
+    CHECK(r_normal.layers[0].frame_index == 1u);
+    CHECK(r_normal.layers[0].active_file == "h1_4x.png");
+
+    CHECK(r_normal.layers[1].tile->id == "body_override");
+    CHECK(r_normal.layers[1].op == SpriteCompositionOp::Replace);
+    CHECK(r_normal.layers[1].layer_order == SpriteLayerOrder::Front);
+
+    CHECK(r_normal.layers[2].tile->id == "cape_overlay");
+    CHECK(r_normal.layers[2].layer_order == SpriteLayerOrder::Overlay);
+    CHECK(r_normal.layers[2].frame_index == 3u);
+    CHECK(r_normal.layers[2].uv_min_x == doctest::Approx(0.5f));
+    CHECK(r_normal.layers[2].uv_min_y == doctest::Approx(0.5f));
+    CHECK(r_normal.layers[2].stitched_x == doctest::Approx(4.5f));
+    CHECK(r_normal.layers[2].stitched_y == doctest::Approx(-2.25f));
+    CHECK((r_normal.layers[2].material.inherit_lighting && r_normal.layers[2].material.inherit_shadow &&
+           !r_normal.layers[2].material.inherit_palette && r_normal.layers[2].material.inherit_pbr));
+    CHECK(r_normal.layers[2].material.normal_map == "cape_n.png");
+
+    // Flip-aware sub-pixel stitch: parent_width=32, cape base_x=4.5, w=16 -> 32 - 4.5 - 16 = 11.5.
+    const SpriteCompositionResult r_flipped = reg.ResolveComposition(SpriteCompositionInput{
+        .area_id = 77u,
+        .parent_joint = SpriteJointBox{32u, 16u, 16u},
+        .parent_width = 32.0f,
+        .parent_height = 32.0f,
+        .parent_flip_x = true,
+        .anim_time_sec = 0.0,
+        .high_res = false,
+    });
+    REQUIRE(r_flipped.layers.size() == 3u);
+    CHECK(r_flipped.layers[2].flip_x);
+    CHECK(r_flipped.layers[2].stitched_x == doctest::Approx(11.5f));
+    CHECK(r_flipped.layers[2].active_file == "cape_1x.png");
+
+    // Suppress-only rule omits file_1x/file_4x/w/h cleanly and sets suppress_parent=true with 0 layers.
+    constexpr StrView kSuppressJson =
+        R"({"schema":2,"areas":[88],"tiles":[{"id":"hide_shadow_blob","op":"suppress","parent_joint":{"u":0,"v":0,"size":16}}]})";
+    auto sup = ParseSpriteExtensionsJson("suppress_pack", kSuppressJson);
+    REQUIRE(sup.has_value());
+    reg.RegisterPack(std::move(*sup));
+    const SpriteCompositionResult r_sup = reg.ResolveComposition(SpriteCompositionInput{
+        .area_id = 88u,
+        .parent_joint = SpriteJointBox{0u, 0u, 16u},
+    });
+    CHECK(r_sup.suppress_parent);
+    CHECK(r_sup.layers.empty());
+
+    // CWE-22 path traversal rejection on PBR normal_map and anim frames_4x.
+    constexpr StrView kBadPbrJson =
+        R"({"schema":2,"areas":[88],"tiles":[{"id":"bad","parent_joint":{"u":0,"v":0,"size":8},"rel_x":0,"rel_y":0,"w":8,"h":8,"file_1x":"a.png","file_4x":"b.png","normal_map":"../evil.png"}]})";
+    CHECK_FALSE(ParseSpriteExtensionsJson("bad_pbr", kBadPbrJson).has_value());
+}
+
+TEST_CASE("LiveDataSession: mid-session add/patch/remove/restore, atomic Mutate rollback, and automatic re-sync") {
+    auto mount = MakeMount({
+        {"data/prototypes/items.json", R"json({"herb":{"power":25,"price":10},"tonic":{"power":100,"price":60}})json"},
+    });
+    io::Vfs vfs;
+    vfs.Add(mount, 100);
+
+    LiveDataSession session;
+    u32 resync_count = 0u;
+    u64 last_synced_gen = 0u;
+    i64 synced_herb_power = 0;
+    session.SetResyncHook([&](const core::rules::DataPipeline& pipe, u64 gen) {
+        ++resync_count;
+        last_synced_gen = gen;
+        if (const auto* herb = pipe.Find("items", "herb")) {
+            synced_herb_power = herb->data.find("power")->AsI64().value_or(0);
+        }
+    });
+
+    REQUIRE(session.LoadFromVfs(vfs, {}).has_value());
+    CHECK((session.Frozen() && resync_count == 1u && synced_herb_power == 25 && session.Ids("items").size() == 2u));
+
+    // Mutations rejected while frozen.
+    auto parsed_elixir = core::json::ParseText(R"json({"power":250,"price":300})json");
+    REQUIRE(parsed_elixir.has_value());
+    CHECK_FALSE(session.Extend("items", "elixir", *parsed_elixir).has_value());
+    CHECK_FALSE(session.Remove("items", "tonic"));
+
+    // Unfreeze -> Extend / Patch / Remove -> Refreeze triggers automatic re-sync.
+    session.Unfreeze();
+    CHECK_FALSE(session.Frozen());
+    REQUIRE(session.Extend("items", "elixir", *parsed_elixir).has_value());
+    const core::rules::PatchOperation boost_herb{
+        .op = core::rules::PatchOpKind::Replace, .field_path = "power", .value = core::json::Value{80}};
+    REQUIRE(session.Patch("items", "herb", boost_herb).has_value());
+    CHECK(session.Remove("items", "tonic"));
+    CHECK(session.Refreeze());
+    CHECK((session.Frozen() && resync_count == 2u && last_synced_gen == session.Generation() &&
+           synced_herb_power == 80 && session.Find("items", "elixir") != nullptr &&
+           session.Find("items", "tonic") == nullptr && session.Categories() == std::vector<Str>{"items"}));
+
+    // Atomic Mutate rolls back completely on failure without triggering re-sync.
+    const auto fail_mut = session.Mutate([&]() -> Expected<void, Str> {
+        const core::rules::PatchOperation bad_patch{
+            .op = core::rules::PatchOpKind::Replace, .field_path = "power", .value = core::json::Value{9999}};
+        REQUIRE(session.Patch("items", "herb", bad_patch).has_value());
+        return std::unexpected(Str{"rollback triggered"});
+    });
+    CHECK_FALSE(fail_mut.has_value());
+    CHECK((session.Frozen() && resync_count == 2u && synced_herb_power == 80 &&
+           session.Find("items", "herb")->data.find("power")->AsI64() == 80));
+
+    // Atomic Mutate with Restore(cat, id) and RestoreAll() restores exact baseline and removes live-added items.
+    const auto restore_one = session.Mutate([&]() -> Expected<void, Str> {
+        CHECK(session.Restore("items", "herb"));
+        CHECK(session.Restore("items", "elixir"));
+        return {};
+    });
+    REQUIRE((restore_one.has_value() && *restore_one));
+    CHECK((resync_count == 3u && synced_herb_power == 25 && session.Find("items", "elixir") == nullptr &&
+           session.Find("items", "tonic") == nullptr));
+
+    const auto restore_all = session.Mutate([&]() -> Expected<void, Str> {
+        CHECK(session.RestoreAll());
+        return {};
+    });
+    REQUIRE((restore_all.has_value() && *restore_all));
+    CHECK((resync_count == 4u && session.Find("items", "tonic") != nullptr && session.Ids("items").size() == 2u &&
+           session.Pipeline().Stage() == core::rules::DataStage::Frozen));
 }
 
 } // namespace

@@ -10,15 +10,15 @@ float evalCombatImpactRefraction(float2 p, float2 maskToSrc, float2 invSceneSize
     float2 dv = p - combatImpactPos.xy;
     float dist = length(dv);
     float prog = abs(combatImpactPos.w);
-    float rad = max(combatImpactPos.z, 12.0);
-    float crest = (dist - prog * rad) / 5.5;
-    float wave = combatImpactPos.w < 0.0
-                     ? exp(-crest * crest) * (1.0 - prog)
-                     : exp(-(dist * dist) / max(rad * rad * 0.45, 16.0)) * (1.0 - prog) *
-                           sin(dist * 0.45 - prog * 9.0);
-    // Diorama uses the crest for the impact. Keep the underlying pose and its
+    float rad = min(max(combatImpactPos.z, 12.0), 48.0);
+    float radialFalloff = exp(-(dist * dist) / max(rad * rad * 0.38, 16.0)) * (1.0 - prog);
+    float angle = atan2(dv.y, dv.x);
+    float spoke = pow(0.5 + 0.5 * cos(angle * 8.0 + prog * 1.6), 3.0);
+    float burstLen = smoothstep(0.0, 2.5, dist) * (1.0 - smoothstep(rad * 0.25, rad * 0.72, dist));
+    float wave = radialFalloff * (0.35 + 0.65 * spoke * burstLen);
+    // Diorama uses the spoke burst for the impact. Keep the underlying pose and its
     // shadow registered to the same pixel, including thin weapon silhouettes.
-    float strength = max(wave, 0.0) * combatImpactColor.w * min(modernParams.z, 1.25);
+    float strength = min(max(wave, 0.0) * combatImpactColor.w * min(modernParams.z, 1.25), 0.35);
     if (modernParams.y > 0.5)
         return strength;
     float2 dir = dist > 0.5 ? (dv / dist) : float2(0.0, 0.0);
@@ -148,11 +148,17 @@ float3 evalModernCombatArenaFx(float2 p, float3 litLin, float4 material, bool gr
     if (ground && !muted && combatFocusPos.z > -500.0)
     {
         float2 tf = p - combatFocusPos.zw;
-        float ed = length(float2(tf.x / 20.0, tf.y / 9.5));
-        float breath = 0.80 + 0.20 * sin(eyeCandyTime.x * 2.6);
-        float ring = (1.0 - smoothstep(0.04, 0.18, abs(ed - 1.0))) * breath;
+        float ed = length(float2(tf.x / 18.0, tf.y / 8.0));
+        float focusZ = sampleViewDepth(combatFocusPos.zw + float2(0.0, 2.0));
+        float depthGate = 1.0;
+        if (surfaceZ > 0.0 && focusZ > 0.0)
+        {
+            depthGate = 1.0 - smoothstep(0.015 * focusZ, 0.040 * focusZ, abs(surfaceZ - focusZ));
+        }
+        float breath = 0.82 + 0.18 * sin(eyeCandyTime.x * 2.4);
+        float wash = exp(-ed * ed * 2.2) * breath * depthGate;
         litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                  float3(1.0, 0.84, 0.56) * min(ring * 0.024 * bmLvl, 0.026) * lumaGate;
+                  float3(1.0, 0.86, 0.60) * min(wash * 0.022 * bmLvl, 0.024) * lumaGate;
     }
     // A lantern, crystal or authored brightmap can emit without being an active spell effect.
     bool emitter = max3(material.rgb) > 0.04;
@@ -201,85 +207,8 @@ float3 evalModernCombatArenaFx(float2 p, float3 litLin, float4 material, bool gr
     return litLin;
 }
 
-// The prism samples only the luminous ribbon. Restrict its filtering footprint
-// to the selected mask texel so a nearby eye or dark outline cannot bleed in.
-bool fxPrismTap(float2 pos, float2 maskToSrc, float2 invSceneSize, out float2 uv)
-{
-    float4 tap = surface(pos);
-    bool details = modernParams.y > 0.5;
-    uv = 0.0;
-    if (details)
-    {
-        if (int(tap.a * 255.0 + 0.5) != 253 || max3(tap.rgb) <= 0.04)
-            return false;
-        float2 inset = 0.5 / max(maskToSrc, 1.0);
-        pos = floor(pos) + clamp(frac(pos), inset, 1.0 - inset);
-    }
-    else if (tap.a < 0.10)
-        return false;
-    uv = clamp(srcRect.xy + pos * maskToSrc, srcRect.xy + 0.5,
-               srcRect.xy + srcRect.zw - 0.5) * invSceneSize;
-    return true;
-}
-
-float3 shadeFxPrism(float3 baseSrgb, float3 litLin, float3 refracted, bool hdrActive)
-{
-    static const float kRefractionMix = 0.12;
-    if (modernParams.y > 0.5)
-    {
-        // Only the painted color bends. Keep accumulated light, including HDR
-        // energy above reference white, and leave the darkest inks intact.
-        float3 base = sceneLinear(baseSrgb);
-        float3 change = (sceneLinear(refracted) - base) * kRefractionMix;
-        float3 limit = min(0.045, base * 0.25);
-        return max(0.0, litLin + clamp(change, -limit, limit));
-    }
-    float3 sampleLin = hdrActive ? pow(max(refracted, 0.0), 2.2) : srgbToLinear(refracted);
-    return lerp(litLin, sampleLin, kRefractionMix);
-}
-
-float3 evalElementalFxPrism(float2 p, float3 baseSrgb, float3 litLin, float4 material,
-                            int elemHint, float t, float2 maskToSrc, float2 invSceneSize,
-                            bool hdrActive)
-{
-    static const float kMinDispSq = 0.01;
-    static const float kIcePrismOffsetX = 0.40;
-    static const float kCoronaBase = 0.75;
-    static const float kCoronaAmp = 0.25;
-    static const float kCoronaSpeed = 2.9;
-    static const float kCoronaSpatialFreq = 0.35;
-    static const float kCoronaGain = 0.038;
-    static const float kHolyCoronaGain = 0.048;
-    static const float kHighlightCap = 0.95;
-
-    float2 disp = stylizedPrismOffset(elemHint, p, t);
-    float2 uv;
-    if (dot(disp, disp) > kMinDispSq && fxPrismTap(p + disp, maskToSrc, invSceneSize, uv))
-        return shadeFxPrism(baseSrgb, litLin, scene.SampleLevel(uv, 0.0).rgb, hdrActive);
-    if (elemHint == kFxElemIce)
-    {
-        float2 off = float2(kIcePrismOffsetX, 0.0);
-        float2 uvB;
-        if (!fxPrismTap(p + off, maskToSrc, invSceneSize, uv) ||
-            !fxPrismTap(p - off, maskToSrc, invSceneSize, uvB))
-            return litLin;
-        float3 prism = float3(scene.SampleLevel(uv, 0.0).r, baseSrgb.g,
-                              scene.SampleLevel(uvB, 0.0).b);
-        return shadeFxPrism(baseSrgb, litLin, prism, hdrActive);
-    }
-    // A travelling prism passes through zero at each reversal. Switching to
-    // a corona there would add an unrelated pulse twice per wave.
-    if (modernParams.y > 0.5 && elemHint != 0 && elemHint != kFxElemHoly)
-        return litLin;
-    float corona =
-        kCoronaBase + kCoronaAmp * sin(t * kCoronaSpeed + (p.x - p.y) * kCoronaSpatialFreq);
-    float gain = (elemHint == kFxElemHoly) ? kHolyCoronaGain : kCoronaGain;
-    return litLin + (1.0 - min(litLin, float3(kHighlightCap, kHighlightCap, kHighlightCap))) *
-                        material.rgb * (gain * corona);
-}
-
 float3 evalCombatantAuras(float2 p, float3 litLin, StylizedSurfaceInfo surf, bool muted,
-                          float lumaGate, int count, int match, bool edge, bool sacred, float surfaceZ)
+                          float lumaGate, int count, int match, bool edge, float surfaceZ)
 {
     float3 add = 0.0;
     float ink = surf.isSprite ? surf.inkGate : 1.0;
@@ -297,8 +226,6 @@ float3 evalCombatantAuras(float2 p, float3 litLin, StylizedSurfaceInfo surf, boo
             continue;
         float4 ac = combatants[a].anchorCol;
         add += evalCharacterAuraAndBeam(p, ap, ac, surf.isSprite, ink, surf.maxBase, time, muted, edge);
-        if (!sacred)
-            continue;
         if (surf.isGround)
         {
             float4 foot = combatants[a].footXY_viewZ_teamSign;
@@ -306,7 +233,7 @@ float3 evalCombatantAuras(float2 p, float3 litLin, StylizedSurfaceInfo surf, boo
             float depthGate = 1.0;
             if (surfaceZ > 0.0 && foot.z > 0.0)
             {
-                depthGate = 1.0 - smoothstep(0.03 * foot.z, 0.09 * foot.z, abs(surfaceZ - foot.z));
+                depthGate = 1.0 - smoothstep(0.015 * foot.z, 0.040 * foot.z, abs(surfaceZ - foot.z));
             }
             if (depthGate > 0.001)
             {
@@ -315,8 +242,10 @@ float3 evalCombatantAuras(float2 p, float3 litLin, StylizedSurfaceInfo surf, boo
                 float rdy = (p.y - ringAnchor.y) / depthScale;
                 if (abs(rdx) < 28.0 && rdy > -12.0 && rdy < 16.0)
                 {
-                    float halo = sacredCrestHalo(rdx, rdy, time) * depthGate;
-                    add += ac.rgb * min(halo * 0.040 * ap.w, 0.042) * lumaGate;
+                    float stance = length(float2(rdx / 16.0, rdy / 6.5));
+                    float wash = exp(-stance * stance * 2.0) * (0.82 + 0.18 * sin(time * 2.0));
+                    float halo = (wash * 0.65 + sacredCrestHalo(rdx, rdy, time) * 0.35) * depthGate;
+                    add += ac.rgb * min(halo * 0.036 * ap.w, 0.038) * lumaGate;
                 }
             }
         }

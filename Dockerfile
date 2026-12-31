@@ -7,6 +7,10 @@
 #   docker buildx build --target linux-clang --output type=local,dest=dist/linux-clang .
 #   docker buildx build --target linux-sdk --output type=local,dest=dist/linux-sdk .
 #   docker buildx build --target wasm --output type=local,dest=dist/wasm .
+#
+# Windows x64 cross builds run on Linux with cmake/toolchains/mingw-w64-x86_64.cmake
+# and the windows-mingw-release preset; they need a MinGW-w64 cross library sysroot
+# (zlib, zstd, harfbuzz, freetype, SDL3, shaderc, dav1d, opus) on the build host.
 
 FROM archlinux:base-devel AS linux-base
 WORKDIR /src

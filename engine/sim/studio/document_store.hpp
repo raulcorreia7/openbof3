@@ -1,0 +1,128 @@
+#pragma once
+
+// Truth-inspired transactional document store with generational SlotMap handles,
+// prototype inheritance, per-property override bitmasks, child tombstones,
+// drag-coalescing delta undo/redo, and plain-language validation with 1-click fixes.
+
+#include <engine/core/math/vector.hpp>
+#include <engine/core/memory/slot_map.hpp>
+#include <engine/core/scalars.hpp>
+#include <engine/core/strings.hpp>
+#include <engine/core/types.hpp>
+
+#include <ankerl/unordered_dense.h>
+#include <functional>
+#include <variant>
+#include <vector>
+
+namespace sim::studio {
+
+struct DocObjectTag {};
+using DocObjectId = core::Handle<DocObjectTag>;
+
+using DocPropertyValue = std::variant<bool, i64, f64, Str, core::Vec2, core::Vec3, core::Vec4, DocObjectId>;
+
+struct DocObject {
+    Str type_name{};
+    Str display_name{};
+    DocObjectId prototype_id{};
+    DocObjectId parent_id{};
+    std::vector<DocObjectId> children{};
+    std::vector<DocObjectId> removed_children{};
+    u64 override_bits = 0u;
+    ankerl::unordered_dense::map<u32, DocPropertyValue> properties{};
+};
+
+class DocumentStore;
+
+struct DocIssue {
+    enum class Severity : u8 {
+        Info = 0u,
+        Warning,
+        Error,
+    };
+
+    Severity severity = Severity::Warning;
+    DocObjectId object_id{};
+    Str plain_summary{};
+    Str plain_cause{};
+    Str fix_label{};
+    std::function<void(DocumentStore&)> apply_fix{};
+};
+
+class DocumentStore {
+public:
+    static constexpr u32 kOverrideBitCount = 64u;
+    static constexpr usize kMaxPrototypeDepth = 64u;
+
+    DocumentStore() = default;
+
+    DocObjectId CreateObject(StrView type_name, StrView display_name, DocObjectId prototype_id = {},
+                             DocObjectId parent_id = {});
+    bool RemoveChild(DocObjectId parent_id, DocObjectId child_id);
+    bool SetProperty(DocObjectId id, u32 prop_index, DocPropertyValue value, u64 merge_key = 0u);
+    bool RevertProperty(DocObjectId id, u32 prop_index);
+
+    [[nodiscard]] Opt<DocPropertyValue> ResolveProperty(DocObjectId id, u32 prop_index) const;
+    [[nodiscard]] const DocObject* FindObject(DocObjectId id) const noexcept;
+    [[nodiscard]] std::vector<DocObjectId> EffectiveChildren(DocObjectId parent_id) const;
+    [[nodiscard]] std::vector<DocObjectId> AllObjectIds() const;
+    [[nodiscard]] usize ObjectCount() const noexcept { return m_objects.Size(); }
+
+    bool BeginTransaction(StrView label, u64 merge_key = 0u);
+    bool CommitTransaction();
+    bool RollbackTransaction();
+
+    bool Undo();
+    bool Redo();
+    [[nodiscard]] usize UndoDepth() const noexcept { return m_undo_stack.size(); }
+    [[nodiscard]] usize RedoDepth() const noexcept { return m_redo_stack.size(); }
+
+    void RegisterValidator(std::function<void(const DocumentStore&, std::vector<DocIssue>&)> fn);
+    [[nodiscard]] std::vector<DocIssue> Validate() const;
+    bool ApplyFix(const DocIssue& issue);
+
+    [[nodiscard]] DocumentStore CloneSnapshot() const;
+
+private:
+    struct PropertyDelta {
+        DocObjectId object_id{};
+        u32 prop_index = 0u;
+        bool had_before = false;
+        bool before_override_bit = false;
+        DocPropertyValue before_value{};
+        bool had_after = false;
+        bool after_override_bit = false;
+        DocPropertyValue after_value{};
+    };
+
+    struct ChildRemovalDelta {
+        DocObjectId parent_id{};
+        DocObjectId child_id{};
+        bool was_direct_child = false;
+        bool tombstone_added = false;
+    };
+
+    using DocDelta = std::variant<PropertyDelta, ChildRemovalDelta>;
+
+    struct DocTransaction {
+        Str label{};
+        u64 merge_key = 0u;
+        std::vector<DocDelta> deltas{};
+    };
+
+    void RecordDelta(DocDelta delta, u64 merge_key);
+    void PushOrCoalesceTransaction(DocTransaction tx);
+    void ApplyPropertyState(DocObjectId id, u32 prop_index, bool present, bool override_bit,
+                            const DocPropertyValue& value);
+    void ApplyDelta(const DocDelta& delta, bool forward);
+    [[nodiscard]] bool IsInheritedChild(const DocObject& parent, DocObjectId child_id) const noexcept;
+
+    core::memory::SlotMap<DocObject, DocObjectTag> m_objects{};
+    std::vector<DocTransaction> m_undo_stack{};
+    std::vector<DocTransaction> m_redo_stack{};
+    Opt<DocTransaction> m_active_tx{};
+    std::vector<std::function<void(const DocumentStore&, std::vector<DocIssue>&)>> m_validators{};
+};
+
+} // namespace sim::studio

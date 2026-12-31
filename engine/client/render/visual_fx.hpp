@@ -8,6 +8,7 @@
 
 #include <array>
 #include <type_traits>
+#include <vector>
 
 namespace client {
 
@@ -28,9 +29,8 @@ using core::Vec3;
 
 inline constexpr usize kImpactPulseSlotCount = 4u;
 inline constexpr usize kMaxLocalLightSlots = 16u;
-inline constexpr usize kMaxShadowCasterSlots = 32u;
-inline constexpr usize kMaxActiveCombatAuras = 6u;
-inline constexpr usize kMaxPerSideCombatAuras = 3u;
+inline constexpr usize kInitialShadowCasterReserve = 32u;
+inline constexpr usize kDefaultCombatAuraSlots = 6u;
 inline constexpr usize kCombatMotifCount = 25u;
 inline constexpr usize kTransformPaletteCount = 26u;
 inline constexpr usize kStatBuffPaletteCount = 4u;
@@ -43,10 +43,10 @@ inline constexpr f32 kDefaultViewportCenterX = 160.0f;
 inline constexpr f32 kDefaultViewportCenterY = 120.0f;
 inline constexpr f32 kDefaultImpactRadius = 48.0f;
 inline constexpr f32 kDefaultImpactDurationSec = 0.28f;
-inline constexpr f32 kDefaultBeamAlpha = 0.36f;
-inline constexpr f32 kDefaultBeamSize = 0.95f;
+inline constexpr f32 kDefaultBeamAlpha = 0.38f;
+inline constexpr f32 kDefaultBeamSize = 0.86f;
 inline constexpr f32 kDefaultGlimmerSize = 0.80f;
-inline constexpr f32 kDefaultCascadeEmissive = 0.58f;
+inline constexpr f32 kDefaultCascadeEmissive = 0.52f;
 inline constexpr f32 kDefaultCustomImpulseRadius = 40.0f;
 inline constexpr f32 kDefaultCustomImpulseDurationSec = 0.20f;
 inline constexpr u32 kDefaultImpulseWarmRgb = 0xFFE4A8u;
@@ -393,6 +393,7 @@ struct VisualDispatchResult {
 [[nodiscard]] ActorAuraSignature ResolveActorAuraSignature(const ActorAuraInput& actor) noexcept;
 [[nodiscard]] usize SelectTopCombatAuras(Span<const CombatAuraCandidate> candidates,
                                          MutSpan<CombatAuraCandidate> out_slots) noexcept;
+[[nodiscard]] std::vector<CombatAuraCandidate> SelectRankedCombatAuras(Span<const CombatAuraCandidate> candidates);
 [[nodiscard]] FilteredRumble FilterRumbleOutput(const FeedbackGatePolicy& policy, FeedbackCategory category,
                                                 f32 low_freq, f32 high_freq, u32 duration_ms) noexcept;
 
@@ -468,6 +469,28 @@ struct CombatMotifParams {
                                                      const MicroPresenceSpec& spec) noexcept;
 [[nodiscard]] StrView CombatMotifName(CombatMotifId id) noexcept;
 [[nodiscard]] VisualMotifDesc MakeCombatMotif(CombatMotifId id, const CombatMotifParams& params) noexcept;
+
+// Subtle, calm, sovereign 'Alive World' secondary-accent feedback cues for battle actions/states
+// and field interactions (<= 48px reach, <= 0.35 intensity, zero floating hoops, zero world-shadow
+// reduction).
+enum class AliveWorldCue : u8 {
+    BattleAttack = 0u,
+    BattleCrit = 1u,
+    BattleDefend = 2u,
+    BattleCounter = 3u,
+    BattleBuff = 4u,
+    BattleDebuff = 5u,
+    BattleExTurn = 6u,
+    BattleLowHp = 7u,
+    BattleLevelUp = 8u,
+    FieldChestOpen = 9u,
+    FieldSaveDiary = 10u,
+    FieldPersonalAction = 11u,
+    FieldCampfire = 12u,
+    FieldDoorOpen = 13u,
+};
+
+[[nodiscard]] VisualMotifDesc MakeAliveWorldCue(AliveWorldCue cue, Vec2 screen_pos, f32 view_z = 0.0f) noexcept;
 
 enum class VitalsFeedbackKind : u8 {
     HpRegen = 0,
@@ -738,13 +761,12 @@ private:
     usize m_active_pulse_count = 0u;
     std::array<LocalLightSlot, kMaxLocalLightSlots> m_local_lights{};
     usize m_local_light_count = 0u;
-    std::array<ShadowCasterDesc, kMaxShadowCasterSlots> m_shadow_casters{};
+    std::vector<ShadowCasterDesc> m_shadow_casters{};
     usize m_shadow_caster_count = 0u;
     u32 m_next_impulse_id = 1u;
     u64 m_last_event_seq = 0u;
 };
 
-static_assert(std::is_trivially_destructible_v<VisualFxSystem>, "VisualFxSystem must own zero heap allocations");
 static_assert(std::is_trivially_destructible_v<FlashSafetyGovernor>,
               "FlashSafetyGovernor must own zero heap allocations");
 static_assert(std::is_trivially_destructible_v<KinestheticsState>, "KinestheticsState must own zero heap allocations");

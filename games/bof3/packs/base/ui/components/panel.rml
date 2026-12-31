@@ -1,8 +1,8 @@
-<rml>
+<template name="panel" content="component-panel">
 <head>
     <title>Panel Component</title>
     <link type="text/rcss" href="../styles/tokens.rcss" />
-    <link type="text/rcss" href="../styles/components.rcss" />
+    <link type="text/rcss" href="../styles/overlay_skin.rcss" />
 </head>
 <body data-model="bof3_ui">
     <div id="component-panel" class="ui-panel" nav-up="auto" nav-down="auto" nav-left="auto" nav-right="auto">
@@ -10,4 +10,4 @@
         <div class="ui-panel-body">{{panel_body}}</div>
     </div>
 </body>
-</rml>
+</template>

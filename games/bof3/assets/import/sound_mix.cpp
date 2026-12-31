@@ -27,6 +27,9 @@ constexpr u32 kSpuSustainDecBit = 14u;
 constexpr u32 kSpuRateStepMask = 3u;
 constexpr u32 kSpuRateShiftBits = 2u;
 constexpr f32 kSpuMinReleaseSeconds = 6.0f;
+constexpr u8 kVabToneReverbMode = 4u;
+// Retail SPU Room reverb depth (SsUtSetReverbDepth(0x28, 0x28) normalized against 0x7F).
+constexpr f32 kRetailRoomReverbFloor = 40.0f / kMidiNorm;
 
 f32 SpuRateStep7(u32 rate7, bool decreasing) noexcept {
     if (rate7 >= kSpuRate7MaxHalted) return 0.0f;
@@ -58,7 +61,9 @@ void UpdateVoiceTargets(const Voice& voice, const Channel& controls, f32& target
     const f32 gain = voice.base_gain * (static_cast<f32>(controls.volume) / kMidiNorm);
     target_l = gain * (1.0f - pan);
     target_r = gain * pan;
-    target_rev = static_cast<f32>(controls.reverb) / kMidiNorm;
+    const f32 cc_rev = static_cast<f32>(controls.reverb) / kMidiNorm;
+    target_rev =
+        (cc_rev > 0.0f) ? cc_rev : (voice.reverb_send >= kRetailRoomReverbFloor ? kRetailRoomReverbFloor : 0.0f);
 }
 
 } // namespace
@@ -89,6 +94,8 @@ void SeqReverb::Process(MutSpan<f32> output, Span<const f32> send_bus) noexcept 
     constexpr f32 kFeedback = 0.42f;
     constexpr f32 kCrossFeedback = 0.14f;
     constexpr f32 kDamp = 0.32f;
+    // Wet-return sub-bass mud trim (attenuates low-end build-up while keeping dry bass focused).
+    constexpr f32 kWetLowCut = 0.24f;
     for (usize i = 0; i < output.size(); i += 2u) {
         const usize idx = cursor;
         const f32 early_l = delay_l[(idx + kBufFrames - kEarlyL) & kMask];
@@ -103,8 +110,10 @@ void SeqReverb::Process(MutSpan<f32> output, Span<const f32> send_bus) noexcept 
         if (std::abs(lp_r) < kDenormalCutoff) lp_r = 0.0f;
         delay_l[idx] = send_bus[i] + lp_l * kFeedback + lp_r * kCrossFeedback;
         delay_r[idx] = send_bus[i + 1u] + lp_r * kFeedback + lp_l * kCrossFeedback;
-        output[i] += delayed_l * kWet + early_l * kEarlyGain + mid_r * kMidGain;
-        output[i + 1u] += delayed_r * kWet + early_r * kEarlyGain + mid_l * kMidGain;
+        const f32 clean_l = delayed_l - lp_l * kWetLowCut;
+        const f32 clean_r = delayed_r - lp_r * kWetLowCut;
+        output[i] += clean_l * kWet + early_l * kEarlyGain + mid_r * kMidGain;
+        output[i + 1u] += clean_r * kWet + early_r * kEarlyGain + mid_l * kMidGain;
         cursor = (idx + 1u) & kMask;
     }
 }
@@ -128,7 +137,8 @@ Voice BuildNoteVoice(const Sample& sample, const VabTone& tone, const bof3::asse
     v.tone_pan = static_cast<f32>(tone.pan);
     v.left = gain * (1.0f - pan);
     v.right = gain * pan;
-    v.reverb_send = static_cast<f32>(controls.reverb) / kMidiNorm;
+    const f32 cc_rev = static_cast<f32>(controls.reverb) / kMidiNorm;
+    v.reverb_send = (cc_rev > 0.0f) ? cc_rev : (tone.mode == kVabToneReverbMode ? kRetailRoomReverbFloor : 0.0f);
     v.release_step = SpuReleaseStep(tone.adsr2);
     v.release_exp = ((tone.adsr2 >> kSpuReleaseExpBit) & 1u) != 0u;
     v.dynamic_cc = true;

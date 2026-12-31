@@ -1,4 +1,5 @@
 #include <engine/client/settings/registry.hpp>
+#include <engine/client/ui/layout_craft.hpp>
 #include <engine/client/ui/menu_registry.hpp>
 #include <engine/client/ui/mod_gui_renderer.hpp>
 #include <engine/client/ui/overlay_host.hpp>
@@ -573,6 +574,60 @@ TEST_CASE("overlay_host: lifecycle, VFS loader, staggered teardown, and system f
     CHECK(OverlayHost::ActiveHostCount() == 0u);
 }
 
+TEST_CASE("overlay_host: only visible documents claim screens and dispatch bound actions") {
+    OverlayHost host;
+    host.SetFileLoader({.read = [](void*, StrView path, Str& out) {
+        if (path != "ui/screens/battle_hud.rml") return false;
+        out = R"(<rml><head><style>body{margin:0;width:100%;height:100%;}
+            button{display:block;width:90px;height:40px;background-color:#204080;tab-index:auto;}</style></head>
+            <body data-model="hud"><button autofocus id="accept" data-attr-value="selection.name"></button>
+            <div data-for="row : entries" style="display:block;width:8px;height:8px;background-color:#ff0000;"></div>
+            </body></rml>)";
+        return true;
+    }});
+    REQUIRE(host.Initialize(320, 200));
+    host.SetScreenVisible("field_hud", true);
+    CHECK(host.ReplacedScreensMask() == 0u);
+    host.SyncBinding("selection.name", "first");
+    host.SetScreenVisible("battle_hud", true);
+    REQUIRE(host.ReplacedScreensMask() == std::to_underlying(UiScreenBit::BattleHud));
+    OverlayFrameOutput frame;
+    host.UpdateAndRender(frame);
+    const auto count = frame.vertices.size();
+    REQUIRE(count > 0u);
+    host.SyncBinding("selection.name", "second");
+    host.SyncBinding("entries[0].name", "choice");
+    host.UpdateAndRender(frame);
+    CHECK(frame.vertices.size() > count);
+    host.SyncBinding("entries.size", "0");
+    host.UpdateAndRender(frame);
+    CHECK(frame.vertices.size() == count);
+    const auto generation = host.ContentGeneration();
+    host.SyncBinding("selection.name", "second");
+    host.SetScreenVisible("battle_hud", true);
+    host.SetDpRatio(1.0f);
+    CHECK(host.ContentGeneration() == generation);
+    host.SetDpRatio(2.0f);
+    CHECK(host.ContentGeneration() > generation);
+    using Kind = OverlayInputEvent::Kind;
+    host.ForwardInput({Kind::Move, 12, 12});
+    host.ForwardInput({Kind::Press});
+    host.ForwardInput({Kind::Release});
+    const auto actions = host.DrainActions();
+    REQUIRE(actions.size() == 1u);
+    CHECK((actions.front().screen_id == "battle_hud" && actions.front().action_id == "accept" &&
+           actions.front().value == "second"));
+    CHECK(host.DrainActions().empty());
+    host.SetScreenVisible("battle_hud", false);
+    host.ForwardInput({Kind::Confirm});
+    CHECK((host.ReplacedScreensMask() == 0u && host.DrainActions().empty() && !host.HasActiveDocument()));
+    host.SetScreenVisible("battle_hud", true);
+    host.ForwardInput({Kind::Confirm});
+    CHECK(host.DrainActions().size() == 1u);
+    host.UnloadAllDocuments();
+    CHECK(host.ReplacedScreensMask() == 0u);
+}
+
 TEST_CASE("overlay_host: glyph atlas, scissor clipping, >60Hz caching, and IOverlayHost factory/mock") {
     REQUIRE(OverlayHost::IsAvailable());
     constexpr const char* kClipped = R"rml(<rml><head><style>
@@ -679,6 +734,11 @@ body{display:block;width:400px;height:200px;margin:0;}
             m_h = h;
             ++m_gen;
         }
+        void SyncBinding(StrView, StrView) override {}
+        void SetScreenVisible(StrView, bool) override {}
+        void ForwardInput(const OverlayInputEvent&) override {}
+        std::vector<OverlayAction> DrainActions() override { return {}; }
+        u32 ReplacedScreensMask() const noexcept override { return 0u; }
         void AdvanceClock(f64) noexcept override {}
         void MarkContentDirty() noexcept override { ++m_gen; }
         u64 ContentGeneration() const noexcept override { return m_gen; }
@@ -851,6 +911,201 @@ TEST_CASE("ui_test: RegisterEnhancedRootTabs and TabNavStack navigation, focus r
     nav.Push("mod.vanished", "item_x", 5.0f);
     REQUIRE(nav.OnPageUnregistered("mod.vanished", &registry));
     REQUIRE((nav.Current() != nullptr && nav.Current()->page_id == "play"));
+}
+
+TEST_CASE("ui_test: layout_craft canonical skin WCAG contrast, non-stretchy solver, studio viewport, motion, and "
+          "handheld legibility") {
+    using namespace client::ui;
+
+    // 1. Single canonical royal-blue skin palette (WCAG AA+ contrast, zero multi-theme sprawl).
+    CHECK(UiThemePreset{} == UiThemePreset::ClassicRoyalBlue);
+    const ThemePalette p = ResolveThemePalette();
+    CHECK(ComputeWcagContrastRatio(p.text_primary, p.bg_surface) >= 4.5f);
+    CHECK(ComputeWcagContrastRatio(p.text_primary, p.bg_elevated) >= 4.5f);
+    CHECK(ComputeWcagContrastRatio(p.text_secondary, p.bg_surface) >= 4.5f);
+    CHECK(ComputeWcagContrastRatio(p.text_secondary, p.bg_elevated) >= 4.5f);
+    CHECK(ComputeWcagContrastRatio(p.accent, p.bg_surface) >= 3.0f);
+    CHECK(ComputeWcagContrastRatio(p.accent, p.bg_elevated) >= 3.0f);
+    CHECK(ComputeWcagContrastRatio(p.focus_pill_rgb, p.bg_surface) >= 3.0f);
+    CHECK(ComputeWcagContrastRatio(p.focus_pill_rgb, p.bg_elevated) >= 3.0f);
+
+    const SurfaceStyleTokens modern = ResolveSurfaceStyle(LayoutDensityStyle::Modern);
+    const SurfaceStyleTokens compact = ResolveSurfaceStyle(LayoutDensityStyle::Compact);
+    CHECK((modern.hairline_px == 1.0f && modern.padding_x_px > compact.padding_x_px &&
+           modern.surface_alpha == doctest::Approx(p.surface_alpha)));
+
+    CHECK(IsHandheldViewport({1280u, 800u}, 1.0f));
+    CHECK(IsHandheldViewport({1280u, 720u}, 1.0f));
+    CHECK(IsHandheldViewport({2532u, 1170u}, 3.0f));
+    CHECK_FALSE(IsHandheldViewport({1920u, 1080u}, 1.0f));
+    CHECK_FALSE(IsHandheldViewport({3840u, 2160u}, 2.0f));
+
+    // Legacy theme / layout config keys are silently ignored/preserved on settings TOML parse.
+    {
+        using namespace client::settings;
+        const SettingsRegistry reg = SettingsRegistry::WithBuiltins();
+        ClientSettings parsed{};
+        Str err{};
+        constexpr StrView kLegacyThemeToml =
+            "schema_version = 1\n[ui]\ntheme = \"midnight_slate\"\nlayout_style = \"compact\"\nui_scale_percent = "
+            "125\n";
+        REQUIRE_MESSAGE(ParseSettingsToml(kLegacyThemeToml, reg, parsed, &err), err);
+        CHECK(parsed.ui.ui_scale_percent == 125);
+    }
+
+    // 2. Non-stretchy 1:1 pixel aspect & bounded widths across 4:3, 16:10, 16:9, 21:9, and 32:9.
+    const std::array<std::pair<u32, u32>, 5u> viewports{
+        {{960u, 720u}, {1280u, 800u}, {1920u, 1080u}, {2560u, 1080u}, {3840u, 1080u}}};
+    const NonStretchyPanelRect panel_16_9 =
+        ComputeNonStretchyPanelRect(1920u, 1080u, LayoutDensityStyle::Modern, false, true);
+    for (const auto& [vw, vh] : viewports) {
+        const f32 fw = static_cast<f32>(vw);
+        const f32 fh = static_cast<f32>(vh);
+        for (const LayoutDensityStyle density : {LayoutDensityStyle::Modern, LayoutDensityStyle::Compact,
+                                                 LayoutDensityStyle::Handheld, LayoutDensityStyle::Classic}) {
+            const NonStretchyPanelRect panel = ComputeNonStretchyPanelRect(vw, vh, density, false, true);
+            const NonStretchyPanelRect drawer = ComputeNonStretchyPanelRect(vw, vh, density, true, true);
+            CHECK((panel.pixel_aspect == 1.0f && drawer.pixel_aspect == 1.0f));
+            CHECK((panel.x >= fw * 0.05f - 0.01f && panel.x + panel.w <= fw * 0.95f + 0.01f &&
+                   panel.y >= fh * 0.05f - 0.01f && panel.y + panel.h <= fh * 0.95f + 0.01f));
+            CHECK((drawer.x >= fw * 0.05f - 0.01f && drawer.x + drawer.w <= fw * 0.95f + 0.01f &&
+                   drawer.w <= fw * 0.27f + 0.01f));
+        }
+    }
+    const NonStretchyPanelRect panel_21_9 =
+        ComputeNonStretchyPanelRect(2560u, 1080u, LayoutDensityStyle::Modern, false, true);
+    const NonStretchyPanelRect panel_32_9 =
+        ComputeNonStretchyPanelRect(3840u, 1080u, LayoutDensityStyle::Modern, false, true);
+    CHECK((panel_21_9.w == doctest::Approx(panel_16_9.w) && panel_32_9.w == doctest::Approx(panel_16_9.w)));
+
+    // 3. Studio viewport area >= 55% at 1920x1080 across all non-focus tiers, and 100% in focus mode.
+    for (const StudioDisclosureTier tier :
+         {StudioDisclosureTier::Beginner, StudioDisclosureTier::Creator, StudioDisclosureTier::Engineer}) {
+        const StudioViewportMetrics norm = ComputeStudioViewportLayout(1920u, 1080u, tier, false);
+        const StudioViewportMetrics focus = ComputeStudioViewportLayout(1920u, 1080u, tier, true);
+        CHECK((norm.area_ratio >= 0.55f && norm.pixel_aspect == 1.0f));
+        CHECK((focus.area_ratio == doctest::Approx(1.0f) && focus.viewport_w == doctest::Approx(1920.0f) &&
+               focus.viewport_h == doctest::Approx(1080.0f) && focus.pixel_aspect == 1.0f));
+    }
+
+    // 4. Motion timing profiles <= 100 ms, interruptible, and reduced_motion forces 0 ms.
+    for (const MotionFeelProfile profile :
+         {MotionFeelProfile::Instant, MotionFeelProfile::Crisp, MotionFeelProfile::Fluid}) {
+        const MotionTimingSpec active = ResolveMotionTiming(profile, false);
+        const MotionTimingSpec reduced = ResolveMotionTiming(profile, true);
+        CHECK((active.transition_ms <= 100.0f && active.hover_ms <= 100.0f && active.focus_ring_ms <= 100.0f &&
+               active.interruptible));
+        CHECK((reduced.transition_ms == 0.0f && reduced.hover_ms == 0.0f && reduced.focus_ring_ms == 0.0f &&
+               reduced.interruptible));
+    }
+    CHECK((ResolveMotionTiming(MotionFeelProfile::Instant, false).transition_ms == 0.0f &&
+           ResolveMotionTiming(MotionFeelProfile::Crisp, false).transition_ms == doctest::Approx(65.0f) &&
+           ResolveMotionTiming(MotionFeelProfile::Fluid, false).transition_ms == doctest::Approx(95.0f)));
+
+    // 5. 8-slot StudioPreviewCompare wipe/blink/split/GPU-ms telemetry.
+    StudioPreviewCompare cmp{};
+    CHECK((cmp.Mode() == StudioCompareMode::Off && cmp.WipeRatio() == doctest::Approx(0.5f) && !cmp.BlinkShowingB()));
+    cmp.SetMode(StudioCompareMode::Wipe);
+    cmp.SetWipeRatio(0.01f);
+    CHECK(cmp.WipeRatio() == doctest::Approx(0.05f));
+    cmp.SetWipeRatio(0.99f);
+    CHECK(cmp.WipeRatio() == doctest::Approx(0.95f));
+    cmp.SetMode(StudioCompareMode::Blink);
+    cmp.ToggleBlink();
+    CHECK(cmp.BlinkShowingB());
+    cmp.ToggleBlink();
+    CHECK_FALSE(cmp.BlinkShowingB());
+    cmp.SetMode(StudioCompareMode::SplitLocked);
+    CHECK(cmp.Mode() == StudioCompareMode::SplitLocked);
+
+    for (usize i = 0u; i < StudioPreviewCompare::kSnapshotSlotCount; ++i) {
+        REQUIRE(cmp.CaptureSnapshot(i, "Preset", 100u + i, 1.5f + static_cast<f32>(i) * 0.25f));
+        const auto* slot = cmp.Slot(i);
+        REQUIRE((slot != nullptr && slot->occupied && slot->settings_hash == 100u + i));
+    }
+    CHECK_FALSE(cmp.CaptureSnapshot(StudioPreviewCompare::kSnapshotSlotCount, "Overflow", 0u, 1.0f));
+    CHECK(cmp.Slot(StudioPreviewCompare::kSnapshotSlotCount) == nullptr);
+    REQUIRE(cmp.SelectCompareSlots(2u, 7u));
+    CHECK((cmp.SelectedSlotA() == 2u && cmp.SelectedSlotB() == 7u));
+    CHECK_FALSE(cmp.SelectCompareSlots(0u, StudioPreviewCompare::kSnapshotSlotCount));
+    cmp.SetLiveGpuMs(4.25f);
+    CHECK(cmp.LiveGpuMs() == doctest::Approx(4.25f));
+    cmp.SetLiveGpuMs(-1.0f);
+    CHECK(cmp.LiveGpuMs() == 0.0f);
+
+    // 6. Strict 3-tier resolution independence (game_res != platform_res != client_res).
+    const ResolutionSpaces deck_low =
+        ResolveResolutionSpaces({320u, 240u}, {1280u, 800u}, 1.0f, LayoutDensityStyle::Handheld);
+    const ResolutionSpaces deck_hi =
+        ResolveResolutionSpaces({3840u, 2160u}, {1280u, 800u}, 1.0f, LayoutDensityStyle::Handheld);
+    CHECK((deck_low.platform_res == deck_hi.platform_res &&
+           deck_low.client_res.x == doctest::Approx(deck_hi.client_res.x) &&
+           deck_low.client_res.y == doctest::Approx(deck_hi.client_res.y) &&
+           deck_low.dp_ratio == doctest::Approx(deck_hi.dp_ratio) &&
+           deck_low.body_font_px == doctest::Approx(deck_hi.body_font_px)));
+    CHECK((deck_low.body_font_px >= 18.0f && deck_low.pixel_aspect == doctest::Approx(1.0f)));
+
+    const ResolutionSpaces uhd =
+        ResolveResolutionSpaces({640u, 480u}, {3840u, 2160u}, 2.0f, LayoutDensityStyle::Modern);
+    CHECK((uhd.client_res.x == doctest::Approx(1920.0f) && uhd.client_res.y == doctest::Approx(1080.0f) &&
+           uhd.dp_ratio == doctest::Approx(2.0f) && uhd.body_font_px >= 18.0f &&
+           uhd.pixel_aspect == doctest::Approx(1.0f)));
+
+    const ResolutionSpaces retina =
+        ResolveResolutionSpaces({320u, 240u}, {2532u, 1170u}, 3.0f, LayoutDensityStyle::Modern);
+    CHECK((retina.client_res.x == doctest::Approx(844.0f) && retina.client_res.y == doctest::Approx(390.0f) &&
+           retina.dp_ratio == doctest::Approx(3.0f) && retina.pixel_aspect == doctest::Approx(1.0f)));
+
+    // 7. Single-authority UI exclusivity + zero-pixel bypass in Vanilla/Classic or when inactive.
+    constexpr u32 kBattleHudBit = std::to_underlying(UiScreenBit::BattleHud);
+    CHECK(client::ShouldRenderOverlayHost(true, true, false, false));
+    CHECK_FALSE(client::ShouldRenderOverlayHost(true, false, false, false));
+    CHECK_FALSE(client::ShouldRenderOverlayHost(true, true, true, false));
+    CHECK_FALSE(client::ShouldRenderOverlayHost(true, true, false, true));
+    CHECK_FALSE(client::ShouldRenderNativeUiScreen(kBattleHudBit, kBattleHudBit, false));
+    CHECK(client::ShouldRenderNativeUiScreen(kBattleHudBit, kBattleHudBit, true));
+    CHECK(client::ShouldRenderNativeUiScreen(0u, kBattleHudBit, false));
+
+    // 8. Procedural chrome fallback + repeat UV tile subdivision + automatic layout-handheld body class.
+    if (OverlayHost::IsAvailable()) {
+        constexpr const char* kChromeDoc = R"rml(<rml><head><style>
+@spritesheet skin-frame {
+    src: legacy-cooked/ui/chrome/window_frame_9slice.png;
+    frame-outer: 0px 0px 40px 40px;
+    frame-inner: 16px 16px 8px 8px;
+}
+body { display: block; width: 100%; height: 100%; margin: 0; font-family: sans-serif; font-size: 16dp; }
+body.layout-handheld { font-size: 18dp; }
+.ui-window {
+    display: block;
+    width: 128dp;
+    height: 64dp;
+    decorator: image(legacy-cooked/ui/chrome/panel_tile.png repeat) padding-box,
+               ninepatch(frame-outer, frame-inner) border-box;
+}
+</style></head><body><div class="ui-window"><span>Skin</span></div></body></rml>)rml";
+
+        OverlayHost chrome_host;
+        REQUIRE((chrome_host.Initialize(1280, 800, "chrome_fallback_ctx") &&
+                 chrome_host.LoadDocumentFromMemory(kChromeDoc)));
+        OverlayFrameOutput cframe{};
+        chrome_host.UpdateAndRender(cframe);
+        REQUIRE((!cframe.commands.empty() && !cframe.textures.empty()));
+        bool saw_frame_tex = false;
+        bool saw_tile_tex = false;
+        for (const auto& tex : cframe.textures) {
+            if (tex.width == 40 && tex.height == 40) saw_frame_tex = true;
+            if (tex.width == 16 && tex.height == 16) saw_tile_tex = true;
+        }
+        CHECK((saw_frame_tex && saw_tile_tex));
+        for (const auto& v : cframe.vertices) {
+            CHECK((v.u >= -1e-3f && v.u <= 1.0f + 1e-3f && v.v >= -1e-3f && v.v <= 1.0f + 1e-3f));
+        }
+        chrome_host.Resize(1920, 1080);
+        chrome_host.UpdateAndRender(cframe);
+        CHECK(!cframe.commands.empty());
+        chrome_host.Shutdown();
+    }
 }
 
 } // namespace

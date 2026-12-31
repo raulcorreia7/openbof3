@@ -1,8 +1,8 @@
-<rml>
+<template name="portrait_card" content="component-portrait-card">
 <head>
     <title>Portrait Card Component</title>
     <link type="text/rcss" href="../styles/tokens.rcss" />
-    <link type="text/rcss" href="../styles/components.rcss" />
+    <link type="text/rcss" href="../styles/overlay_skin.rcss" />
 </head>
 <body data-model="bof3_ui">
     <button id="component-portrait-card" class="ui-portrait-card ui-touch-target" nav-up="auto" nav-down="auto" nav-left="auto" nav-right="auto">
@@ -22,4 +22,4 @@
         </div>
     </button>
 </body>
-</rml>
+</template>

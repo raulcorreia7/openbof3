@@ -1,11 +1,16 @@
 #include <engine/core/format/format.hpp>
+#include <engine/core/jobs/jobs.hpp>
 #include <engine/core/random/rng.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/mod_profile.hpp>
 #include <engine/sim/rewind.hpp>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <condition_variable>
 #include <cstring>
+#include <mutex>
 
 namespace sim {
 
@@ -181,11 +186,240 @@ ScopedResimulation::~ScopedResimulation() noexcept {
     }
 }
 
+struct RewindBuffer::AsyncState {
+    static constexpr core::usize kStagingSlots = 2u;
+
+    struct StagingSlot {
+        std::vector<core::byte> envelope{};
+        core::u64 tick = 0u;
+        core::u32 schema_version = 0u;
+        SimulationIdentity identity{};
+        core::u64 epoch = 0u;
+        core::u64 seq = 0u;
+        bool in_flight = false;
+    };
+
+    struct CompletedEntry {
+        core::u64 tick = 0u;
+        core::u32 schema_version = 0u;
+        SimulationIdentity identity{};
+        core::u64 epoch = 0u;
+        core::u64 seq = 0u;
+        std::vector<core::byte> compressed{};
+        bool failed = false;
+    };
+
+    std::mutex mutex{};
+    std::condition_variable cv{};
+    std::array<StagingSlot, kStagingSlots> staging{};
+    std::vector<CompletedEntry> completed{};
+    core::usize next_slot = 0u;
+    core::u32 in_flight_count = 0u;
+    std::atomic<bool> has_completed{false};
+};
+
 RewindBuffer::RewindBuffer(RewindConfig config) noexcept : m_config(config) {}
+
+RewindBuffer::RewindBuffer(RewindConfig config, core::JobSystem* job_system) noexcept : m_config(config) {
+    m_config.job_system = job_system;
+}
+
+RewindBuffer::~RewindBuffer() {
+    FlushPending();
+}
+
+RewindBuffer::RewindBuffer(RewindBuffer&&) noexcept = default;
+
+RewindBuffer& RewindBuffer::operator=(RewindBuffer&& other) noexcept {
+    if (this != &other) {
+        FlushPending();
+        m_config = other.m_config;
+        m_identity = other.m_identity;
+        m_entries = std::move(other.m_entries);
+        m_envelope_scratch = std::move(other.m_envelope_scratch);
+        m_async = std::move(other.m_async);
+        m_total_bytes = other.m_total_bytes;
+        m_history_generation = other.m_history_generation;
+        m_async_epoch = other.m_async_epoch;
+        m_next_submit_seq = other.m_next_submit_seq;
+        m_next_commit_seq = other.m_next_commit_seq;
+        m_resimulating = other.m_resimulating;
+        other.m_total_bytes = 0u;
+    }
+    return *this;
+}
 
 void RewindBuffer::InvalidateHistory() noexcept {
     Clear();
     ++m_history_generation;
+}
+
+void RewindBuffer::CommitEntry(core::u64 tick, core::u32 schema_version, const SimulationIdentity& identity,
+                               std::vector<core::byte> compressed) {
+    if (m_config.capacity == 0u) return;
+    if (m_config.max_total_bytes > 0u && compressed.size() > m_config.max_total_bytes) return;
+
+    while (!m_entries.empty() && m_entries.back().tick >= tick) {
+        m_total_bytes -= m_entries.back().compressed.size();
+        m_entries.pop_back();
+    }
+    while (m_entries.size() >= m_config.capacity) {
+        m_total_bytes -= m_entries.front().compressed.size();
+        m_entries.pop_front();
+    }
+    if (m_config.max_total_bytes > 0u) {
+        while (!m_entries.empty() && m_total_bytes + compressed.size() > m_config.max_total_bytes) {
+            m_total_bytes -= m_entries.front().compressed.size();
+            m_entries.pop_front();
+        }
+    }
+
+    m_total_bytes += compressed.size();
+    m_entries.push_back(RewindEntry{
+        .tick = tick,
+        .schema_version = schema_version,
+        .identity = identity,
+        .compressed = std::move(compressed),
+    });
+}
+
+void RewindBuffer::DrainCompleted() {
+    if (!m_async || !m_async->has_completed.load(std::memory_order_acquire)) return;
+
+    std::vector<AsyncState::CompletedEntry> ready{};
+    {
+        std::scoped_lock lock{m_async->mutex};
+        if (m_async->completed.empty()) {
+            m_async->has_completed.store(false, std::memory_order_release);
+            return;
+        }
+        std::ranges::sort(m_async->completed, {}, &AsyncState::CompletedEntry::seq);
+        auto it = m_async->completed.begin();
+        while (it != m_async->completed.end() && it->seq == m_next_commit_seq) {
+            ready.push_back(std::move(*it));
+            ++m_next_commit_seq;
+            ++it;
+        }
+        if (it != m_async->completed.begin()) {
+            m_async->completed.erase(m_async->completed.begin(), it);
+        }
+        m_async->has_completed.store(!m_async->completed.empty(), std::memory_order_release);
+    }
+
+    for (auto& entry : ready) {
+        if (entry.failed || entry.epoch != m_async_epoch) continue;
+        CommitEntry(entry.tick, entry.schema_version, entry.identity, std::move(entry.compressed));
+    }
+}
+
+void RewindBuffer::PollCompleted() {
+    DrainCompleted();
+}
+
+void RewindBuffer::FlushPending() {
+    if (!m_async) return;
+    {
+        std::unique_lock lock{m_async->mutex};
+        m_async->cv.wait(lock, [&] { return m_async->in_flight_count == 0u; });
+    }
+    DrainCompleted();
+}
+
+core::usize RewindBuffer::PendingCount() const noexcept {
+    if (!m_async) return 0u;
+    std::scoped_lock lock{m_async->mutex};
+    return static_cast<core::usize>(m_async->in_flight_count) + m_async->completed.size();
+}
+
+bool RewindBuffer::HasFreeStagingSlot() const noexcept {
+    if (!m_async) return true;
+    std::scoped_lock lock{m_async->mutex};
+    return m_async->in_flight_count < AsyncState::kStagingSlots;
+}
+
+bool RewindBuffer::PushBytesAsync(core::u64 tick, core::u32 schema_version, core::ByteSpan raw,
+                                  const HostRewindMetadata& meta, bool wait_for_slot) {
+    if (!m_async) {
+        m_async = std::make_shared<AsyncState>();
+    }
+    DrainCompleted();
+
+    core::usize slot_idx = AsyncState::kStagingSlots;
+    {
+        std::unique_lock lock{m_async->mutex};
+        if (wait_for_slot) {
+            m_async->cv.wait(lock, [&] { return m_async->in_flight_count < AsyncState::kStagingSlots; });
+        } else if (m_async->in_flight_count >= AsyncState::kStagingSlots) {
+            return false;
+        }
+        for (core::usize probe = 0u; probe < AsyncState::kStagingSlots; ++probe) {
+            const core::usize idx = (m_async->next_slot + probe) % AsyncState::kStagingSlots;
+            if (!m_async->staging[idx].in_flight) {
+                slot_idx = idx;
+                m_async->next_slot = (idx + 1u) % AsyncState::kStagingSlots;
+                break;
+            }
+        }
+        if (slot_idx >= AsyncState::kStagingSlots) return false;
+    }
+
+    const SimulationIdentity effective_identity = meta.identity.IsZero() ? m_identity : meta.identity;
+    auto& slot = m_async->staging[slot_idx];
+    EncodeSnapshotEnvelopeInto(tick, schema_version, meta.frame_index, meta.clock_phase, meta.prev_buttons,
+                               meta.repeat_state, meta.pending_edges, effective_identity, raw, meta.host_rng_state,
+                               meta.mod_storage_bytes, slot.envelope);
+    slot.tick = tick;
+    slot.schema_version = schema_version;
+    slot.identity = effective_identity;
+    slot.epoch = m_async_epoch;
+    slot.seq = m_next_submit_seq++;
+
+    {
+        std::scoped_lock lock{m_async->mutex};
+        slot.in_flight = true;
+        ++m_async->in_flight_count;
+    }
+
+    const int level = m_config.compression_level;
+    const core::usize max_bytes = m_config.max_total_bytes;
+    std::shared_ptr<AsyncState> state = m_async;
+    m_config.job_system->SubmitAsync([state, slot_idx, level, max_bytes](core::u32) {
+        auto& s = state->staging[slot_idx];
+        auto compressed = core::format::zstd::Compress(s.envelope, level);
+        const bool ok = compressed.has_value() && (max_bytes == 0u || compressed->size() <= max_bytes);
+
+        AsyncState::CompletedEntry entry{
+            .tick = s.tick,
+            .schema_version = s.schema_version,
+            .identity = s.identity,
+            .epoch = s.epoch,
+            .seq = s.seq,
+            .compressed = ok ? std::move(*compressed) : std::vector<core::byte>{},
+            .failed = !ok,
+        };
+        {
+            std::scoped_lock lock{state->mutex};
+            state->completed.push_back(std::move(entry));
+            state->has_completed.store(true, std::memory_order_release);
+            s.in_flight = false;
+            --state->in_flight_count;
+        }
+        state->cv.notify_all();
+    });
+    return true;
+}
+
+bool RewindBuffer::TryPushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw) {
+    return TryPushBytes(tick, schema_version, raw, HostRewindMetadata{});
+}
+
+bool RewindBuffer::TryPushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw,
+                                const HostRewindMetadata& meta) {
+    if (m_config.capacity == 0u) return false;
+    if (m_config.job_system != nullptr && m_config.job_system->WorkerCount() > 0u) {
+        return PushBytesAsync(tick, schema_version, raw, meta, false);
+    }
+    return PushBytes(tick, schema_version, raw, meta);
 }
 
 bool RewindBuffer::PushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw) {
@@ -195,6 +429,9 @@ bool RewindBuffer::PushBytes(core::u64 tick, core::u32 schema_version, core::Byt
 bool RewindBuffer::PushBytes(core::u64 tick, core::u32 schema_version, core::ByteSpan raw,
                              const HostRewindMetadata& meta) {
     if (m_config.capacity == 0u) return false;
+    if (m_config.job_system != nullptr && m_config.job_system->WorkerCount() > 0u) {
+        return PushBytesAsync(tick, schema_version, raw, meta, true);
+    }
 
     const SimulationIdentity effective_identity = meta.identity.IsZero() ? m_identity : meta.identity;
     EncodeSnapshotEnvelopeInto(tick, schema_version, meta.frame_index, meta.clock_phase, meta.prev_buttons,
@@ -206,28 +443,7 @@ bool RewindBuffer::PushBytes(core::u64 tick, core::u32 schema_version, core::Byt
         return false;
     }
 
-    while (!m_entries.empty() && m_entries.back().tick >= tick) {
-        m_total_bytes -= m_entries.back().compressed.size();
-        m_entries.pop_back();
-    }
-    while (m_entries.size() >= m_config.capacity) {
-        m_total_bytes -= m_entries.front().compressed.size();
-        m_entries.pop_front();
-    }
-    if (m_config.max_total_bytes > 0u) {
-        while (!m_entries.empty() && m_total_bytes + compressed->size() > m_config.max_total_bytes) {
-            m_total_bytes -= m_entries.front().compressed.size();
-            m_entries.pop_front();
-        }
-    }
-
-    m_total_bytes += compressed->size();
-    m_entries.push_back(RewindEntry{
-        .tick = tick,
-        .schema_version = schema_version,
-        .identity = effective_identity,
-        .compressed = std::move(*compressed),
-    });
+    CommitEntry(tick, schema_version, effective_identity, std::move(*compressed));
     return true;
 }
 
@@ -266,6 +482,7 @@ std::optional<RestoredSnapshot> RewindBuffer::RestoreTo(core::u64 target_tick) {
 
 std::optional<RestoredSnapshot> RewindBuffer::RestoreTo(core::u64 target_tick,
                                                         const SimulationIdentity& expected_identity) {
+    FlushPending();
     core::usize target_index = 0u;
     RestoredSnapshot snap{};
     if (!PeekSnapshot(target_tick, expected_identity, target_index, snap)) return std::nullopt;
@@ -291,9 +508,18 @@ bool RewindBuffer::RestoreBytes(core::u64 tick, core::u32& out_schema_version, s
 }
 
 bool RewindBuffer::StepBackBytes(core::u32& out_schema_version, std::vector<core::byte>& out_raw) {
+    FlushPending();
     if (m_entries.size() < 2u) return false;
     const core::u64 prev_tick = m_entries[m_entries.size() - 2u].tick;
     return RestoreBytes(prev_tick, out_schema_version, out_raw);
+}
+
+bool RewindBuffer::TryPush(core::u64 tick, const GameHost& host) {
+    return TryPush(tick, host, HostRewindMetadata{});
+}
+
+bool RewindBuffer::TryPush(core::u64 tick, const GameHost& host, const HostRewindMetadata& meta) {
+    return PushHostImpl(tick, host, meta, true);
 }
 
 bool RewindBuffer::Push(core::u64 tick, const GameHost& host) {
@@ -301,7 +527,17 @@ bool RewindBuffer::Push(core::u64 tick, const GameHost& host) {
 }
 
 bool RewindBuffer::Push(core::u64 tick, const GameHost& host, const HostRewindMetadata& meta) {
+    return PushHostImpl(tick, host, meta, false);
+}
+
+bool RewindBuffer::PushHostImpl(core::u64 tick, const GameHost& host, const HostRewindMetadata& meta,
+                                bool non_blocking) {
     if (m_config.capacity == 0u) return false;
+    const bool use_async = m_config.job_system != nullptr && m_config.job_system->WorkerCount() > 0u;
+    if (use_async && non_blocking) {
+        DrainCompleted();
+        if (!HasFreeStagingSlot()) return false;
+    }
 
     core::u32 schema_version = 0u;
     std::vector<core::byte> raw{};
@@ -326,7 +562,8 @@ bool RewindBuffer::Push(core::u64 tick, const GameHost& host, const HostRewindMe
     if (enriched.identity.IsZero()) {
         enriched.identity = m_identity;
     }
-    return PushBytes(tick, schema_version, raw, enriched);
+    return non_blocking ? TryPushBytes(tick, schema_version, raw, enriched)
+                        : PushBytes(tick, schema_version, raw, enriched);
 }
 
 std::optional<RestoredSnapshot> RewindBuffer::RestoreTo(core::u64 target_tick, GameHost& host) {
@@ -335,6 +572,7 @@ std::optional<RestoredSnapshot> RewindBuffer::RestoreTo(core::u64 target_tick, G
 
 std::optional<RestoredSnapshot> RewindBuffer::RestoreTo(core::u64 target_tick, GameHost& host,
                                                         const SimulationIdentity& expected_identity) {
+    FlushPending();
     core::usize target_index = 0u;
     RestoredSnapshot snap{};
     if (!PeekSnapshot(target_tick, expected_identity, target_index, snap)) return std::nullopt;
@@ -393,14 +631,23 @@ bool RewindBuffer::RewindTo(core::u64 tick, GameHost& host) {
 }
 
 bool RewindBuffer::StepBack(GameHost& host) {
+    FlushPending();
     if (m_entries.size() < 2u) return false;
     const core::u64 prev_tick = m_entries[m_entries.size() - 2u].tick;
     return RewindTo(prev_tick, host);
 }
 
 void RewindBuffer::Clear() noexcept {
+    ++m_async_epoch;
     m_entries.clear();
     m_total_bytes = 0u;
+    if (m_async) {
+        std::scoped_lock lock{m_async->mutex};
+        for (auto& entry : m_async->completed) {
+            entry.failed = true;
+            entry.compressed.clear();
+        }
+    }
 }
 
 std::optional<core::u64> RewindBuffer::OldestTick() const noexcept {

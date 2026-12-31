@@ -1,16 +1,25 @@
 #pragma once
 
 #include <engine/client/render/display_layout.hpp>
+#include <engine/client/render/frame_pacer.hpp>
 #include <engine/client/render/hd2d_post.hpp>
 #include <engine/client/render/presentation.hpp>
+#include <engine/client/render/visual_fx.hpp>
+#include <engine/client/render/world_lighting.hpp>
 #include <engine/core/math/vector.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/core/types.hpp>
+#include <engine/modding/sprite_extensions.hpp>
 #include <engine/rhi/types.hpp>
 
 #include <memory>
 
 namespace core {
 class JobSystem;
+}
+
+namespace io {
+class Vfs;
 }
 
 namespace sim {
@@ -41,6 +50,8 @@ public:
     void DrainRetiredMeshes(sim::HostBridge& bridge) noexcept;
     void SetPostConfig(const Hd2dPostConfig& config) noexcept;
     void SetDisplayConfig(const DisplayConfig& config) noexcept;
+    void SetCompareSplit(f32 split_x) noexcept;
+    [[nodiscard]] f32 CompareSplit() const noexcept;
     [[nodiscard]] ViewportPlan ResolveViewport(u32 width, u32 height,
                                                bool camera_allow_widescreen = true) const noexcept;
     // Atomically recompiles all scene and present shaders and rebuilds GPU pipelines.
@@ -56,7 +67,26 @@ public:
     [[nodiscard]] const VisualFxSystem& VisualFx() const noexcept;
     [[nodiscard]] WeatherParticlePool& WeatherParticles() noexcept;
     [[nodiscard]] const WeatherParticlePool& WeatherParticles() const noexcept;
+    VisualDispatchResult DispatchAliveWorldCue(AliveWorldCue cue, core::Vec2 screen_pos, f32 view_z = 0.0f) noexcept;
+    bool SubmitLocalLight(const LocalLightSlot& light) noexcept;
+    bool SubmitShadowCaster(const ShadowCasterDesc& caster) noexcept;
     void StepVisualFx(f32 dt_sec, core::Vec2 cam_delta_norm = {}) noexcept;
+
+    [[nodiscard]] SceneContinuityController& Continuity() noexcept;
+    [[nodiscard]] const SceneContinuityController& Continuity() const noexcept;
+    void BeginPresentationPhase(PresentationPhase phase, const ContinuitySnapshot& target,
+                                f32 blend_sec = SceneContinuityController::kDefaultBlendSec) noexcept;
+    void BeginSubstatePreserve(PresentationPhase phase) noexcept;
+    void NotifySceneWarp(PresentationPhase phase, const ContinuitySnapshot& target) noexcept;
+
+    [[nodiscard]] core::Expected<usize, core::Str> ReloadSpriteExtensions(const io::Vfs& vfs);
+    [[nodiscard]] modding::SpriteExtensionRegistry& SpriteExtensions() noexcept;
+    [[nodiscard]] const modding::SpriteExtensionRegistry& SpriteExtensions() const noexcept;
+    void SetSpriteExtensionHook(modding::SpriteExtensionScriptHook hook) noexcept;
+    void SetActiveAreaId(u32 area_id) noexcept;
+    [[nodiscard]] const WorldLightingState& ActiveWorldLighting() const noexcept;
+
+    [[nodiscard]] usize LastPostPassCount() const noexcept;
     [[nodiscard]] u64 SceneColorCacheHits() const noexcept;
     [[nodiscard]] u64 SceneColorCacheMisses() const noexcept;
 

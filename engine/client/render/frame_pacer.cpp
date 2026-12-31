@@ -14,7 +14,7 @@ constexpr u32 kVrrHysteresisFrames = 120u;
 constexpr f64 kFixedEwmaAlpha = 0.15;
 constexpr f64 kVrrEwmaAlpha = 0.35;
 constexpr f64 kFixedSnapToleranceRatio = 0.02;
-constexpr f64 kEarlyWakeSlopRatio = 0.15;
+constexpr u32 kTransientMissThreshold = 2u;
 constexpr f64 kPhaseWrapEpsilonSec = 1.0e-9;
 
 [[nodiscard]] f64 SanitizeNominalHz(f64 nominal_hz) noexcept {
@@ -72,6 +72,7 @@ void DisplayCadence::Reset(f64 nominal_hz) noexcept {
     m_cursor = 0u;
     m_count = 0u;
     m_vrr_hold_frames = 0u;
+    m_transient_miss_count = 0u;
     m_vrr_active = false;
 }
 
@@ -110,13 +111,25 @@ void DisplayCadence::ObservePresentInterval(f64 dt_sec, f64 nominal_hz, bool vrr
     }
 
     if (m_vrr_active) {
+        m_transient_miss_count = 0u;
         m_effective_period_sec = (kVrrEwmaAlpha * clamped_dt) + ((1.0 - kVrrEwmaAlpha) * m_effective_period_sec);
         return;
     }
 
     const f64 blended = (kFixedEwmaAlpha * clamped_dt) + ((1.0 - kFixedEwmaAlpha) * m_effective_period_sec);
     const f64 rel_err = std::abs(blended - m_nominal_period_sec) / m_nominal_period_sec;
-    m_effective_period_sec = (rel_err <= kFixedSnapToleranceRatio) ? m_nominal_period_sec : blended;
+    if (rel_err <= kFixedSnapToleranceRatio) {
+        m_transient_miss_count = 0u;
+        m_effective_period_sec = m_nominal_period_sec;
+        return;
+    }
+    // Absorb a single bounded transient OS wake jitter spike without dropping out of nominal fixed cadence.
+    ++m_transient_miss_count;
+    if (m_transient_miss_count < kTransientMissThreshold) {
+        m_effective_period_sec = m_nominal_period_sec;
+        return;
+    }
+    m_effective_period_sec = blended;
 }
 
 void FramePacer::Configure(f64 sim_tick_sec, u32 max_catchup_ticks) noexcept {
@@ -164,8 +177,8 @@ PacedPlan FramePacer::PlanNextFrame(f64 now_sec, f64 display_hz, bool vrr_hint) 
             step_dt = kMaxFrameDeltaSec;
             m_planned_deadline_sec = safe_now;
         } else if (delta_from_planned >= 0.0) {
-            const f64 intervals_f =
-                std::floor((delta_from_planned + (kEarlyWakeSlopRatio * nominal_period)) / nominal_period);
+            const f64 early_wake_slop = DisplayCadence::PresentToleranceSec(nominal_period);
+            const f64 intervals_f = std::floor((delta_from_planned + early_wake_slop) / nominal_period);
             const u32 intervals = intervals_f > 0.0 ? static_cast<u32>(intervals_f) : 0u;
             step_dt = static_cast<f64>(intervals) * nominal_period;
             m_planned_deadline_sec += step_dt;
@@ -281,6 +294,17 @@ void SceneContinuityController::BeginPhase(PresentationPhase phase, const Contin
     m_duration_sec = blend_sec;
 }
 
+void SceneContinuityController::BeginSubstatePreserve(PresentationPhase phase) noexcept {
+    m_phase = phase;
+    if (!m_initialized) {
+        m_initialized = true;
+    }
+    m_from = m_current;
+    m_target = m_current;
+    m_elapsed_sec = 0.0f;
+    m_duration_sec = 0.0f;
+}
+
 void SceneContinuityController::NotifySceneWarp(PresentationPhase phase, const ContinuitySnapshot& target) noexcept {
     m_phase = phase;
     m_from = target;
@@ -306,6 +330,8 @@ ContinuitySnapshot SceneContinuityController::Step(core::f32 dt_sec) noexcept {
     m_current.shadow_opacity = LerpContinuity(m_from.shadow_opacity, m_target.shadow_opacity, s);
     m_current.weather_intensity = LerpContinuity(m_from.weather_intensity, m_target.weather_intensity, s);
     m_current.aspect_ratio = LerpContinuity(m_from.aspect_ratio, m_target.aspect_ratio, s);
+    m_current.water_intensity = LerpContinuity(m_from.water_intensity, m_target.water_intensity, s);
+    m_current.grade_strength = LerpContinuity(m_from.grade_strength, m_target.grade_strength, s);
     return m_current;
 }
 

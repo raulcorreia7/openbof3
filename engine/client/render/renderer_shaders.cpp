@@ -149,23 +149,20 @@ CompiledSceneShaders PackCompiledStages(std::array<ShaderStageResult, kSceneStag
     return "scene_alpha";
 }
 
-[[nodiscard]] std::array<ColorTargetDesc, 2> MakeHdrColorTargets(TextureFormat hdr_format,
-                                                                 BlendState blend_state) noexcept {
-    const bool preserve_receiver = blend_state != BlendState::Alpha;
+[[nodiscard]] std::array<ColorTargetDesc, 2> MakeHdrColorTargets(TextureFormat hdr_format, BlendState blend_state,
+                                                                 bool force_preserve_receiver = false) noexcept {
+    // Target 1 (scene_receiver, RGBA16Float) uses Additive blend (src.a * src.rgb + dst.rgb, dst.a) when
+    // preserving the underlying receiver; non-actor draws output actor_mask = src.a = 0, leaving depth/flags untouched.
+    const bool preserve_receiver = force_preserve_receiver || blend_state != BlendState::Alpha;
     return {{
         ColorTargetDesc{hdr_format, true, blend_state},
         ColorTargetDesc{TextureFormat::RGBA16Float, preserve_receiver, BlendState::Additive},
     }};
 }
 
-} // namespace
-
-Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::ShaderCache& cache,
-                                              StrView shader_override_dir, Str* error_out, core::JobSystem* jobs) {
-    ENGINE_PROFILE_ZONE_NAMED("compile_scene_shaders");
-    const SceneShaderSources src = BuildSceneShaderSources(filter);
-    const auto stages = BuildStageSpecs(src);
-    std::array<ShaderStageResult, kSceneStageCount> results{};
+bool CompileStageTable(Span<const ShaderStageSpec> stages, std::span<ShaderStageResult> results,
+                       rhi::ShaderCache& cache, StrView shader_override_dir, StrView fallback_error, Str* error_out,
+                       core::JobSystem* jobs) {
     if (jobs != nullptr) {
         const Str cache_dir{cache.CacheDir()};
         jobs->ParallelFor(static_cast<u32>(stages.size()), 1u, [&](u32 start, u32 end, u32) {
@@ -179,14 +176,28 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
             if (!CompileStage(cache, stages[i], shader_override_dir, results[i])) break;
         }
     }
-    for (const ShaderStageResult& res : results) {
-        if (!res.ok) {
-            if (error_out) {
-                *error_out = res.error.empty() ? Str{"Scene shader compilation failed"} : res.error;
-            }
-            ENGINE_LOG_WARN("renderer", error_out ? StrView{*error_out} : StrView{"Scene shader compilation failed"});
-            return std::nullopt;
+    const auto failed = std::ranges::find_if(results, [](const ShaderStageResult& res) { return !res.ok; });
+    if (failed != results.end()) {
+        if (error_out) {
+            *error_out = failed->error.empty() ? Str{fallback_error} : failed->error;
         }
+        ENGINE_LOG_WARN("renderer", error_out ? StrView{*error_out} : fallback_error);
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::ShaderCache& cache,
+                                              StrView shader_override_dir, Str* error_out, core::JobSystem* jobs) {
+    ENGINE_PROFILE_ZONE_NAMED("compile_scene_shaders");
+    const SceneShaderSources src = BuildSceneShaderSources(filter);
+    const auto stages = BuildStageSpecs(src);
+    std::array<ShaderStageResult, kSceneStageCount> results{};
+    if (!CompileStageTable(stages, results, cache, shader_override_dir, "Scene shader compilation failed", error_out,
+                           jobs)) {
+        return std::nullopt;
     }
     return PackCompiledStages(results);
 }
@@ -242,7 +253,7 @@ PipelineHandle CreateMaskPipeline(Device& device, const MaskShaderBlobs& shaders
     desc.vertex_spirv = shaders.vertex;
     if (cfg.hdr) {
         desc.fragment_spirv = cfg.depth_write ? shaders.frag_hd_mask_cutout : shaders.frag_hd_mask;
-        desc.num_fragment_samplers = 2u;
+        desc.num_fragment_samplers = 5u;
         desc.num_fragment_uniform_buffers = 1u;
         desc.color_targets = hdr_targets;
         desc.debug_name = "scene_hd_mask";
@@ -294,7 +305,7 @@ PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shad
     desc.color_targets = hdr_targets;
     desc.enable_blend = true;
     desc.blend_state = cfg.blend_state;
-    desc.num_fragment_samplers = 2u;
+    desc.num_fragment_samplers = 5u;
     desc.num_fragment_uniform_buffers = 1u;
     desc.enable_depth_test = cfg.depth_test;
     desc.enable_depth_write = cfg.depth_write;
@@ -314,7 +325,7 @@ PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shade
         } else {
             desc.fragment_spirv = cfg.depth_write ? shaders.frag_hd_cutout : shaders.frag_hd_normal;
         }
-        desc.num_fragment_samplers = 2u;
+        desc.num_fragment_samplers = 5u;
         desc.num_fragment_uniform_buffers = 1u;
         desc.color_targets = hdr_targets;
         desc.debug_name = "scene_world_hd";
@@ -337,6 +348,31 @@ PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shade
     desc.enable_depth_write = cfg.depth_write;
     desc.has_depth_target = true;
     desc.depth_format = cfg.depth_format;
+    return device.CreateGraphicsPipeline(desc);
+}
+
+PipelineHandle CreateReceiverPreservingHdrPipeline(Device& device, Span<const byte> vertex_spirv,
+                                                   Span<const byte> fragment_spirv, TextureFormat hdr_format,
+                                                   TextureFormat depth_format, BlendState blend_state, bool depth_test,
+                                                   bool depth_write, cstr debug_name) {
+    if (vertex_spirv.empty() || fragment_spirv.empty()) return {};
+    GraphicsPipelineDesc desc{};
+    const auto hdr_targets = MakeHdrColorTargets(hdr_format, blend_state, true);
+    desc.vertex_spirv = vertex_spirv;
+    desc.fragment_spirv = fragment_spirv;
+    desc.vertex_stride = sizeof(Vertex);
+    desc.vertex_attributes = kSceneVertexAttributes;
+    desc.color_format = hdr_format;
+    desc.color_targets = hdr_targets;
+    desc.enable_blend = true;
+    desc.blend_state = blend_state;
+    desc.num_fragment_samplers = 5u;
+    desc.num_fragment_uniform_buffers = 1u;
+    desc.enable_depth_test = depth_test;
+    desc.enable_depth_write = depth_write;
+    desc.has_depth_target = true;
+    desc.depth_format = depth_format;
+    desc.debug_name = debug_name != nullptr ? debug_name : "scene_hd_preserve_receiver";
     return device.CreateGraphicsPipeline(desc);
 }
 
@@ -377,28 +413,9 @@ Opt<ExtraSceneShaderBlobs> CompileExtraSceneShaders(const CompiledSceneShaders& 
         {"light_ao_shadow.fs"_id, "light_ao_shadow.frag", src.frag_light_ao_shadow, rhi::ShaderStage::Fragment},
     }};
     std::array<ShaderStageResult, kExtraStageCount> results{};
-    if (jobs != nullptr) {
-        const Str cache_dir{cache.CacheDir()};
-        jobs->ParallelFor(static_cast<u32>(stages.size()), 1u, [&](u32 start, u32 end, u32) {
-            rhi::ShaderCache worker_cache(cache_dir);
-            for (u32 i = start; i < end; ++i) {
-                (void)CompileStage(worker_cache, stages[i], shader_override_dir, results[i]);
-            }
-        });
-    } else {
-        for (usize i = 0u; i < stages.size(); ++i) {
-            if (!CompileStage(cache, stages[i], shader_override_dir, results[i])) break;
-        }
-    }
-    for (const ShaderStageResult& res : results) {
-        if (!res.ok) {
-            if (error_out) {
-                *error_out = res.error.empty() ? Str{"Extra scene shader compilation failed"} : res.error;
-            }
-            ENGINE_LOG_WARN("renderer",
-                            error_out ? StrView{*error_out} : StrView{"Extra scene shader compilation failed"});
-            return std::nullopt;
-        }
+    if (!CompileStageTable(stages, results, cache, shader_override_dir, "Extra scene shader compilation failed",
+                           error_out, jobs)) {
+        return std::nullopt;
     }
     ExtraSceneShaderBlobs out{};
     out.world_precise = WorldShaderBlobs{

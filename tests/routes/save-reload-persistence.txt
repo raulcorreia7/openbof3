@@ -1,0 +1,35 @@
+# openbof-replay-v1
+# Save and reload persistence regression route (requires --dev-mode).
+# Exercises 1-frame menu open/close latch, slot 1 save, area change, and slot 1 restore.
+
+step "Enter Yraal Road field"
+wait ticks 6
+dev warp 20
+wait mode Field timeout 90
+wait area area020 timeout 90
+expect mode=Field area=area020
+
+step "Verify 1-frame Camp Menu open and close"
+tap menu for 1
+wait mode Menu timeout 45
+expect mode=Menu
+wait ticks 4
+tap next for 1
+wait ticks 4
+tap cancel for 1
+wait mode Field timeout 45
+expect mode=Field area=area020
+
+step "Save slot 1, warp away, then reload slot 1"
+dev save 1
+wait ticks 6
+dev warp 9
+wait area area009 timeout 90
+expect area=area009
+wait ticks 6
+dev load 1
+wait area area020 timeout 90
+expect mode=Field area=area020
+wait ticks 4
+shot save_reload_persistence.png
+expect no crash

@@ -49,21 +49,13 @@ using core::u8;
 using core::usize;
 using core::VirtualArena;
 
-inline constexpr usize kDefaultLuauMaxMemoryBytes = usize{64u} * 1024u * 1024u;
-inline constexpr u64 kDefaultLuauMaxInterruptTicks = 200'000u;
-inline constexpr usize kDefaultLuauMaxScriptBytes = usize{4u} * 1024u * 1024u;
-inline constexpr u32 kDefaultLuauMaxFailures = 3u;
-inline constexpr usize kDefaultLuauMaxScripts = 1024u;
-inline constexpr usize kDefaultLuauMaxAggregateSourceBytes = usize{64u} * 1024u * 1024u;
-inline constexpr usize kDefaultLuauMaxStorageBytes = usize{2u} * 1024u * 1024u;
-
-inline constexpr usize kEnhancedLuauMaxMemoryBytes = usize{16u} * 1024u * 1024u;
-inline constexpr u64 kEnhancedLuauMaxInterruptTicks = 10'000u;
-inline constexpr u32 kEnhancedLuauMaxFailures = 3u;
-inline constexpr usize kEnhancedLuauMaxScripts = 128u;
-inline constexpr usize kEnhancedLuauMaxScriptBytes = usize{256u} * 1024u;
-inline constexpr usize kEnhancedLuauMaxAggregateSourceBytes = usize{2u} * 1024u * 1024u;
-inline constexpr usize kEnhancedLuauMaxStorageBytes = usize{2u} * 1024u * 1024u;
+inline constexpr usize kDefaultLuauMaxMemoryBytes = 0u;          // 0 = unbounded
+inline constexpr u64 kDefaultLuauMaxInterruptTicks = 0u;         // 0 = unbounded (set > 0 for watchdog)
+inline constexpr usize kDefaultLuauMaxScriptBytes = 0u;          // 0 = unbounded
+inline constexpr u32 kDefaultLuauMaxFailures = 0u;               // 0 = unbounded
+inline constexpr usize kDefaultLuauMaxScripts = 0u;              // 0 = unbounded
+inline constexpr usize kDefaultLuauMaxAggregateSourceBytes = 0u; // 0 = unbounded
+inline constexpr usize kDefaultLuauMaxStorageBytes = 0u;         // 0 = unbounded
 
 struct LuauQuotas {
     usize max_memory_bytes = kDefaultLuauMaxMemoryBytes;
@@ -74,17 +66,7 @@ struct LuauQuotas {
     usize max_aggregate_source_bytes = kDefaultLuauMaxAggregateSourceBytes;
     usize max_storage_bytes = kDefaultLuauMaxStorageBytes;
 
-    [[nodiscard]] static constexpr LuauQuotas EnhancedCompat() noexcept {
-        return LuauQuotas{
-            .max_memory_bytes = kEnhancedLuauMaxMemoryBytes,
-            .max_interrupt_ticks = kEnhancedLuauMaxInterruptTicks,
-            .max_script_bytes = kEnhancedLuauMaxScriptBytes,
-            .max_failures = kEnhancedLuauMaxFailures,
-            .max_scripts = kEnhancedLuauMaxScripts,
-            .max_aggregate_source_bytes = kEnhancedLuauMaxAggregateSourceBytes,
-            .max_storage_bytes = kEnhancedLuauMaxStorageBytes,
-        };
-    }
+    [[nodiscard]] static constexpr LuauQuotas EnhancedCompat() noexcept { return LuauQuotas{}; }
 };
 
 using LuauLimits = LuauQuotas;
@@ -288,13 +270,18 @@ public:
     void Upsert(PrototypeRecord record, StrView writer = {});
     bool Patch(StrView category, StrView id, const PrototypeRecord& delta, StrView writer = {});
     bool Remove(StrView category, StrView id);
+    bool Restore(StrView category, StrView id);
+    bool RestoreAll();
+    void CaptureBaseline();
     [[nodiscard]] const PrototypeRecord* find(StrView category, StrView id) const noexcept;
     [[nodiscard]] usize Count(StrView category) const noexcept;
     [[nodiscard]] std::vector<Str> Categories() const;
     [[nodiscard]] std::vector<Str> Ids(StrView category) const;
     [[nodiscard]] usize TotalCount() const noexcept;
+    [[nodiscard]] u64 Generation() const noexcept;
     [[nodiscard]] Span<const PrototypeCollision> Collisions() const noexcept;
     void Freeze() noexcept;
+    void Unfreeze();
     [[nodiscard]] bool Frozen() const noexcept;
     void clear();
 
@@ -390,6 +377,7 @@ struct LuauNamedEvent {
 using LuauScalar = std::variant<std::monostate, bool, f64, Str>;
 using LuauHostFn = std::function<Expected<std::vector<LuauScalar>, Str>(StrView mod_id, Span<const LuauScalar> args)>;
 using ScriptEventHook = std::function<void(StrID name, Span<const std::pair<Str, LuauScalar>> fields, bool immediate)>;
+using PrototypeChangeHook = std::function<void(const PrototypeDb& prototypes, u64 generation)>;
 
 class LuauHost;
 
@@ -415,9 +403,13 @@ public:
     void SetModMount(StrView mod_id, std::shared_ptr<const io::Mount> mount);
 
     void SetScriptEventHook(ScriptEventHook hook);
+    void SetPrototypesChangedHook(PrototypeChangeHook hook);
 
     // Does not invoke ScriptEventHook.
     void DispatchEvent(StrID name, Span<const std::pair<StrView, LuauScalar>> fields);
+
+    // Invokes registered game_hooks handlers in deterministic priority/mod order.
+    [[nodiscard]] std::pair<f64, bool> InvokeGameHook(StrView hook_name, f64 value = 0.0, StrView tag = {});
 
     [[nodiscard]] Expected<void, LuauError> EvalModChunk(StrView mod_id, StrView chunk_name, StrView source);
 

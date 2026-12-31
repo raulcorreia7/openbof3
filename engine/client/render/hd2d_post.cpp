@@ -293,6 +293,12 @@ Hd2dPostConfig BuildHd2dPostConfigFromSettings(const settings::VideoSettings& vi
     cfg.light_reach_scale = static_cast<f32>(video.light_reach) * kPercentToScale;
     cfg.shadow_strength_scale = static_cast<f32>(video.shadow_strength) * kPercentToScale;
     cfg.occlusion_reveal = static_cast<u8>(std::clamp(video.occlusion_reveal, 0, settings::kMaxOcclusionReveal));
+    cfg.occlusion_reveal_strength =
+        static_cast<f32>(std::clamp(video.occlusion_reveal_strength, 0, settings::kMaxOcclusionRevealPct)) *
+        kPercentToScale;
+    cfg.occlusion_reveal_softness =
+        static_cast<f32>(std::clamp(video.occlusion_reveal_softness, 0, settings::kMaxOcclusionRevealPct)) *
+        kPercentToScale;
 
     return SanitizeHd2dPostConfig(cfg);
 }
@@ -340,7 +346,57 @@ Hd2dPostConfig SanitizeHd2dPostConfig(const Hd2dPostConfig& config) noexcept {
     out.pbr_shading = ClampEffectIntensity(config.pbr_shading, EffectIntensity::Strong);
     out.pbr_micro_relief = ClampEffectIntensity(config.pbr_micro_relief, EffectIntensity::Strong);
     out.occlusion_reveal = std::min(config.occlusion_reveal, kMaxOcclusionRevealU8);
+    constexpr f32 kDefaultOccStrength = 0.70f;
+    constexpr f32 kDefaultOccSoftness = 0.50f;
+    out.occlusion_reveal_strength = ClampFinite(config.occlusion_reveal_strength, 0.0f, kUnitMax, kDefaultOccStrength);
+    out.occlusion_reveal_softness = ClampFinite(config.occlusion_reveal_softness, 0.0f, kUnitMax, kDefaultOccSoftness);
     return out;
+}
+
+OcclusionRevealParams ResolveOcclusionRevealParams(OcclusionRevealMode mode, i32 strength_pct,
+                                                   i32 softness_pct) noexcept {
+    constexpr f32 kWallSolid = 1.0f;
+    constexpr f32 kBacklitBaseOpacity = 0.92f;
+    constexpr f32 kBacklitOpacitySpan = 0.04f;
+    constexpr f32 kDitherOpacity = 0.78f;
+    constexpr f32 kCutawayOpacity = 0.62f;
+    constexpr f32 kGlassOpacity = 0.84f;
+    constexpr f32 kEchoOpacity = 0.88f;
+    constexpr f32 kInkOpacity = 0.92f;
+    constexpr f32 kContourOpacity = 0.94f;
+    const f32 str = static_cast<f32>(std::clamp(strength_pct, 0, settings::kMaxOcclusionRevealPct)) * kPercentToScale;
+    const f32 soft = static_cast<f32>(std::clamp(softness_pct, 0, settings::kMaxOcclusionRevealPct)) * kPercentToScale;
+    if (mode == OcclusionRevealMode::Off) {
+        return OcclusionRevealParams{mode, kWallSolid, 0.0f, soft};
+    }
+    f32 wall = kWallSolid;
+    switch (mode) {
+    case OcclusionRevealMode::Off:
+        wall = kWallSolid;
+        break;
+    case OcclusionRevealMode::BacklitRim:
+        wall = kBacklitBaseOpacity - str * kBacklitOpacitySpan;
+        break;
+    case OcclusionRevealMode::DitheredStipple:
+        wall = kDitherOpacity;
+        break;
+    case OcclusionRevealMode::SoftCutaway:
+        wall = kCutawayOpacity;
+        break;
+    case OcclusionRevealMode::FresnelGlass:
+        wall = kGlassOpacity;
+        break;
+    case OcclusionRevealMode::CrystalEcho:
+        wall = kEchoOpacity;
+        break;
+    case OcclusionRevealMode::InkSilhouette:
+        wall = kInkOpacity;
+        break;
+    case OcclusionRevealMode::Contour:
+        wall = kContourOpacity;
+        break;
+    }
+    return OcclusionRevealParams{mode, wall, str, soft};
 }
 
 Hd2dPostConfig ResolveEffectivePostConfig(const Hd2dPostConfig& config, const rhi::DeviceCapabilities& caps) noexcept {

@@ -94,7 +94,6 @@ public:
     static constexpr u64 kAnchorRightId = 4u;
     static constexpr u64 kAnchorScreenId = 5u;
     static constexpr u64 kFirstDynamicNodeId = 100u;
-    static constexpr usize kMaxDynamicNodes = 4096u;
 
     ModGuiTree();
 

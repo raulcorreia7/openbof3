@@ -19,6 +19,57 @@ namespace client {
 
 inline constexpr core::u32 kDefaultOverlayLayer = 900u;
 
+enum class UiScreenBit : core::u32 {
+    FieldHud = 1u << 0u,
+    BattleHud = 1u << 1u,
+    CampMenu = 1u << 2u,
+    Dialogue = 1u << 3u,
+    Shop = 1u << 4u,
+    Title = 1u << 5u,
+    Settings = 1u << 6u,
+    WorldMap = 1u << 7u,
+    Fishing = 1u << 8u,
+    FairyVillage = 1u << 9u,
+    SaveBrowser = 1u << 10u,
+    ModWidgets = 1u << 11u,
+};
+
+struct OverlayInputEvent {
+    enum class Kind : core::u8 {
+        Move,
+        Press,
+        Release,
+        Scroll,
+        Text,
+        Up,
+        Down,
+        Left,
+        Right,
+        Next,
+        Previous,
+        Confirm,
+        Cancel
+    };
+    Kind kind = Kind::Move;
+    // Pointer coordinates are physical drawable pixels.
+    core::i32 x = 0;
+    core::i32 y = 0;
+    core::f32 wheel = 0.0f;
+    core::StrView text{};
+};
+
+[[nodiscard]] core::u32 OverlayScreenMask(core::StrView screen_id) noexcept;
+
+struct OverlayAction {
+    enum class Kind : core::u8 { Click, ValueChanged };
+    core::Str screen_id{};
+    core::Str action_id{};
+    core::Str value{};
+    Kind kind = Kind::Click;
+    core::Str owner_pack{};
+    core::u64 generation = 0u;
+};
+
 struct OverlayVertex {
     core::f32 x = 0.0f;
     core::f32 y = 0.0f;
@@ -111,8 +162,15 @@ public:
                                           core::StrView context_name = "main") = 0;
     virtual void Shutdown() noexcept = 0;
     [[nodiscard]] virtual bool IsInitialized() const noexcept = 0;
+    [[nodiscard]] virtual bool HasActiveDocument() const noexcept { return false; }
 
     virtual void Resize(core::i32 viewport_width, core::i32 viewport_height) = 0;
+    virtual void SetDpRatio(core::f32 /*dp_ratio*/) {}
+    virtual void SyncBinding(core::StrView key, core::StrView value) = 0;
+    virtual void SetScreenVisible(core::StrView screen_id, bool visible) = 0;
+    virtual void ForwardInput(const OverlayInputEvent& ev) = 0;
+    [[nodiscard]] virtual std::vector<OverlayAction> DrainActions() = 0;
+    [[nodiscard]] virtual core::u32 ReplacedScreensMask() const noexcept = 0;
     virtual void AdvanceClock(core::f64 dt_seconds) noexcept = 0;
     virtual void MarkContentDirty() noexcept = 0;
     [[nodiscard]] virtual core::u64 ContentGeneration() const noexcept = 0;
@@ -146,8 +204,15 @@ public:
                                   core::StrView context_name = "main") override;
     void Shutdown() noexcept override;
     [[nodiscard]] bool IsInitialized() const noexcept override;
+    [[nodiscard]] bool HasActiveDocument() const noexcept override;
 
     void Resize(core::i32 viewport_width, core::i32 viewport_height) override;
+    void SetDpRatio(core::f32 dp_ratio) override;
+    void SyncBinding(core::StrView key, core::StrView value) override;
+    void SetScreenVisible(core::StrView screen_id, bool visible) override;
+    void ForwardInput(const OverlayInputEvent& ev) override;
+    [[nodiscard]] std::vector<OverlayAction> DrainActions() override;
+    [[nodiscard]] core::u32 ReplacedScreensMask() const noexcept override;
     void AdvanceClock(core::f64 dt_seconds) noexcept override;
     void MarkContentDirty() noexcept override;
     [[nodiscard]] core::u64 ContentGeneration() const noexcept override;
@@ -169,6 +234,19 @@ private:
 };
 
 [[nodiscard]] std::unique_ptr<IOverlayHost> CreateOverlayHost();
+
+// Single-authority UI invariants: never render duplicate HUDs or decorative overlays on top of an
+// already-rendering game UI. Either native game UI OR game-wired overlay UI renders for a screen,
+// never both, with strict zero-pixel bypass when inactive or in Classic/Vanilla mode.
+[[nodiscard]] constexpr bool ShouldRenderOverlayHost(bool initialized, bool has_active_doc, bool playing_movie,
+                                                     bool vanilla) noexcept {
+    return initialized && has_active_doc && !playing_movie && !vanilla;
+}
+
+[[nodiscard]] constexpr bool ShouldRenderNativeUiScreen(core::u32 replaced_screens_mask, core::u32 screen_bit,
+                                                        bool vanilla) noexcept {
+    return vanilla || ((replaced_screens_mask & screen_bit) == 0u);
+}
 
 // Converts OverlayFrameOutput indexed triangles into normalized [0, 1] sim::RenderTriangle entries
 // with glyph/image textures, texel UVs, vertex colors, and scissor clipping.

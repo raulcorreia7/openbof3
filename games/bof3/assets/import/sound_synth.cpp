@@ -9,10 +9,12 @@ namespace {
 
 using namespace bof3::assets::formats;
 
+constexpr u16 kEmiTypeSeq = 9u;
 constexpr u16 kEmiTypeSep = 10u;
 constexpr usize kMidiChannelCount = 16u;
 constexpr u8 kMidiMetaStatus = 0xFFu;
 constexpr u8 kMidiEndOfTrack = 0x2Fu;
+constexpr u8 kMidiMetaTempo = 0x51u;
 constexpr u8 kMidiStatusNoteOff = 8u;
 constexpr u8 kMidiStatusNoteOn = 9u;
 constexpr u8 kMidiStatusControl = 11u;
@@ -20,7 +22,12 @@ constexpr u8 kMidiStatusProgram = 12u;
 constexpr u8 kMidiStatusPitchBend = 14u;
 constexpr u8 kMidiCcVolume = 7u;
 constexpr u8 kMidiCcPan = 10u;
+constexpr u8 kMidiCcExpression = 11u;
 constexpr u8 kMidiCcReverb = 91u;
+constexpr u8 kMidiCcAllSoundOff = 120u;
+constexpr u8 kMidiCcAllNotesOff = 123u;
+// True-peak headroom target (-1.313 dBTP, matching StereoLookaheadLimiter::kDefaultCeilingLinear).
+constexpr f32 kStudioNormalizeCeiling = 0.859705f;
 constexpr f32 kPitchBendCenter = 8192.0f;
 constexpr f32 kPitchBendScale = 4096.0f;
 constexpr u8 kMidiDataByteLimit = 128u;
@@ -71,18 +78,39 @@ private:
 
 struct Sequencer {
     std::array<Channel, kMidiChannelCount> channels{};
+    std::array<u8, kMidiChannelCount> base_volume{};
+    std::array<u8, kMidiChannelCount> expression{};
     std::vector<Voice> voices;
     std::vector<AdsrState> envelopes;
+    u32 tempo_us_per_quarter = 500000u;
     u8 status = 0;
     bool has_notes = false;
     bool reverb_used = false;
+    bool tempo_changed = false;
 
-    void ApplyControl(Channel& controls, u8 cc, u8 value) {
-        if (cc == kMidiCcVolume) controls.volume = value;
-        if (cc == kMidiCcPan) controls.pan = value;
-        if (cc == kMidiCcReverb) {
+    Sequencer() noexcept {
+        base_volume.fill(kDefaultChannelVolume);
+        expression.fill(kDefaultChannelVolume);
+    }
+
+    void ApplyControl(Channel& controls, u8 channel, u8 cc, u8 value) {
+        if (cc == kMidiCcVolume) {
+            base_volume[channel] = value;
+            controls.volume =
+                static_cast<u8>((u32{base_volume[channel]} * u32{expression[channel]}) / kDefaultChannelVolume);
+        } else if (cc == kMidiCcExpression) {
+            expression[channel] = value;
+            controls.volume =
+                static_cast<u8>((u32{base_volume[channel]} * u32{expression[channel]}) / kDefaultChannelVolume);
+        } else if (cc == kMidiCcPan) {
+            controls.pan = value;
+        } else if (cc == kMidiCcReverb) {
             controls.reverb = value;
             if (value != 0u) reverb_used = true;
+        } else if (cc == kMidiCcAllSoundOff || cc == kMidiCcAllNotesOff) {
+            for (auto& voice : voices) {
+                if (voice.channel == channel) voice.releasing = true;
+            }
         }
     }
 
@@ -92,14 +120,32 @@ struct Sequencer {
         }
         if (velocity != 0u && kind == kMidiStatusNoteOn) {
             has_notes = true;
-            if (bank) PlayNoteAdsr(voices, envelopes, *bank, controls, channel, key, velocity);
+            if (bank) {
+                const usize prev_count = voices.size();
+                PlayNoteAdsr(voices, envelopes, *bank, controls, channel, key, velocity);
+                for (usize i = prev_count; i < voices.size(); ++i) {
+                    if (voices[i].reverb_send > 0.0f) reverb_used = true;
+                }
+            }
         }
     }
 
     bool Event(const Bank* bank, ScoreReader& reader) {
         u8 arg = reader.Next();
         if (arg == kMidiMetaStatus) {
-            if (reader.Next() == kMidiEndOfTrack && reader.Next() == 0u) return false;
+            const u8 meta_type = reader.Next();
+            if (meta_type == kMidiEndOfTrack && reader.Next() == 0u) return false;
+            if (meta_type == kMidiMetaTempo) {
+                const u8 b0 = reader.Next();
+                const u8 b1 = reader.Next();
+                const u8 b2 = reader.Next();
+                const u32 next_tempo = (u32{b0} << 16u) | (u32{b1} << 8u) | u32{b2};
+                if (next_tempo > 0u) {
+                    tempo_us_per_quarter = next_tempo;
+                    tempo_changed = true;
+                }
+                return true;
+            }
             throw std::runtime_error("unsupported sequence meta event");
         }
         if (arg >= kMidiStatusHighBit) {
@@ -117,7 +163,7 @@ struct Sequencer {
         if (kind == kMidiStatusNoteOff || kind == kMidiStatusNoteOn) {
             ApplyNote(bank, controls, channel, arg, value, kind);
         } else if (kind == kMidiStatusControl) {
-            ApplyControl(controls, arg, value);
+            ApplyControl(controls, channel, arg, value);
         } else if (kind == kMidiStatusPitchBend) {
             controls.bend = (static_cast<f32>(value * kMidiDataByteLimit + arg) - kPitchBendCenter) / kPitchBendScale;
         } else {
@@ -132,16 +178,18 @@ void NormalizePcm(std::vector<f32>& out) {
     f32 peak = 0.0f;
     for (const f32 value : out) peak = std::max(peak, std::abs(value));
     if (peak == 0.0f) throw std::runtime_error("silent music sequence");
-    const f32 inv_peak = 1.0f / peak;
-    for (auto& value : out) value *= inv_peak;
+    const f32 scale = kStudioNormalizeCeiling / peak;
+    for (auto& value : out) value *= scale;
 }
 
-usize EstimateMusicFrames(ByteSpan score, f64 samples_per_tick) noexcept {
+usize EstimateMusicFrames(ByteSpan score, u16 ticks_per_quarter, u32 initial_us_per_quarter) noexcept {
     try {
         ScoreReader reader(score);
         u8 status = 0u;
         bool started = false;
         bool reverb_used = false;
+        f64 samples_per_tick = static_cast<f64>(initial_us_per_quarter) * kRate /
+                               (kMicrosecondsPerSecond * std::max<u16>(ticks_per_quarter, 1u));
         f64 frame = 0.0;
         for (;;) {
             const u32 delta = reader.Delta();
@@ -149,7 +197,19 @@ usize EstimateMusicFrames(ByteSpan score, f64 samples_per_tick) noexcept {
             if (frame > kMaxMusicFrames) return 0u;
             u8 arg = reader.Next();
             if (arg == kMidiMetaStatus) {
-                if (reader.Next() == kMidiEndOfTrack && reader.Next() == 0u) break;
+                const u8 meta_type = reader.Next();
+                if (meta_type == kMidiEndOfTrack && reader.Next() == 0u) break;
+                if (meta_type == kMidiMetaTempo) {
+                    const u8 b0 = reader.Next();
+                    const u8 b1 = reader.Next();
+                    const u8 b2 = reader.Next();
+                    const u32 next_tempo = (u32{b0} << 16u) | (u32{b1} << 8u) | u32{b2};
+                    if (next_tempo > 0u) {
+                        samples_per_tick = static_cast<f64>(next_tempo) * kRate /
+                                           (kMicrosecondsPerSecond * std::max<u16>(ticks_per_quarter, 1u));
+                    }
+                    continue;
+                }
                 return 0u;
             }
             if (arg >= kMidiStatusHighBit) {
@@ -207,24 +267,32 @@ bool HasNotes(const Sequence& song) {
 
 AudioClip RenderMusic(const DiscSource& disc, StrView path, u32 index) {
     const auto archive = ReadArchive(disc, path);
-    const auto package = ParseSep(Entry(archive, 0u, kEmiTypeSep));
+    ByteSpan seq_payload = FindEntry(archive, 0u, kEmiTypeSep);
+    if (seq_payload.empty()) seq_payload = Entry(archive, 0u, kEmiTypeSeq);
+    const auto package = ParseSep(seq_payload);
     const auto& song = package.sequences.at(index);
     // The first score in BGM019 uses programs 12/13 absent in its local bank.
     // The same score is also slot 2 in BGM108, paired with those instruments.
     const bool shared = path == kSharedBankPath && index == 0u;
     const Bank bank = shared ? Bank(ReadArchive(disc, kSharedBankFallbackPath), 0u) : Bank(archive, 0u);
-    const f64 samples_per_tick =
-        static_cast<f64>(song.microseconds_per_quarter) * kRate / (kMicrosecondsPerSecond * song.ticks_per_quarter);
+    const u16 tpq = std::max<u16>(song.ticks_per_quarter, 1u);
+    f64 samples_per_tick = static_cast<f64>(song.microseconds_per_quarter) * kRate / (kMicrosecondsPerSecond * tpq);
     ScoreReader reader(song.score);
     Sequencer sequencer;
+    sequencer.tempo_us_per_quarter = song.microseconds_per_quarter;
     SeqReverb reverb;
     std::vector<f32> reverb_bus;
     AudioClip music;
     auto& out = music.pcm_interleaved;
-    const usize estimated_frames = EstimateMusicFrames(song.score, samples_per_tick);
+    const usize estimated_frames = EstimateMusicFrames(song.score, tpq, song.microseconds_per_quarter);
     if (estimated_frames > 0u) out.reserve(kStereoChannels * estimated_frames);
     f64 frame = 0.0;
     do {
+        if (sequencer.tempo_changed) {
+            samples_per_tick =
+                static_cast<f64>(sequencer.tempo_us_per_quarter) * kRate / (kMicrosecondsPerSecond * tpq);
+            sequencer.tempo_changed = false;
+        }
         const u32 delta = reader.Delta();
         if (!out.empty() || !sequencer.voices.empty()) frame += delta * samples_per_tick;
         if (frame > kMaxMusicFrames) throw std::runtime_error("music exceeds PCM budget");

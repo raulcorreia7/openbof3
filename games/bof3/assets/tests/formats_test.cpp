@@ -843,6 +843,7 @@ TEST_CASE("bof3_retail_disc_corpus" * doctest::skip(!DiscDir().has_value())) {
     const auto& abf = FindFormat("abilities");
     auto abd = abf.decode(gin);
     ge.payload = abf.encode(abd);
+    gin.bytes = ge.payload;
     Require(EncodeEmi(garch) == gbytes, "ability rt");
     const auto& shf = FindFormat("shops");
     Require(shf.probe(gin) && ClassifyEntry(gin) == &FindFormat("code") && shf.encode(shf.decode(gin)) == ge.payload,

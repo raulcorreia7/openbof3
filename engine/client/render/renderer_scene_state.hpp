@@ -1,5 +1,7 @@
 #pragma once
 
+#include <engine/modding/sprite_extensions.hpp>
+
 #include "renderer_types.hpp"
 
 namespace client::internal {
@@ -20,6 +22,7 @@ struct Batch {
     u32 order = 0u;
     Vec4 viewport_rect{};
     usize retained_draw_idx = kInvalidRetainedDraw;
+    usize source_world_mesh = kInvalidWorldMesh;
     i32 suborder = 0;
     bool use_nearest_sampler = false;
     bool has_scissor = false;
@@ -35,6 +38,7 @@ struct Batch {
 [[nodiscard]] constexpr bool CanMergeAdjacentBatches(const Batch& a, const Batch& b) noexcept {
     if (a.use_static_vb || b.use_static_vb || a.present_image || b.present_image) return false;
     if (a.retained_draw_idx != kInvalidRetainedDraw || b.retained_draw_idx != kInvalidRetainedDraw) return false;
+    if (a.source_world_mesh != b.source_world_mesh) return false;
     if (a.indexed_quads != b.indexed_quads || a.start + a.count != b.start) return false;
     if (a.layer != b.layer || a.suborder != b.suborder) return false;
     if (a.image != b.image || a.brightmap != b.brightmap) return false;
@@ -54,8 +58,13 @@ struct Batch {
 struct ProjectedSpriteMeta {
     Vec3 world_pos{};
     u64 texture_id = 0u;
+    u64 parent_entity_id = 0u;
     usize source_index = 0u;
+    f32 tint_alpha = 1.0f;
     bool world_space = false;
+    bool is_composed_child = false;
+    bool parent_suppressed = false;
+    bool inherit_shadow = true;
 };
 
 struct Scene {
@@ -73,6 +82,9 @@ struct Scene {
     WidescreenWingRevealTracker wing_reveal{};
     u64 last_camera_cut_epoch = 0u;
     f32 last_anim_time_sec = 0.0f;
+    Vec3 last_camera_target{0.0f};
+    Vec2 last_camera_delta_norm{0.0f};
+    bool has_last_world_cam = false;
     u64 cached_static_hash = 0u;
     u64 cached_static_handle_hash = 0u;
     u64 static_geometry_generation = 0u;
@@ -82,6 +94,8 @@ struct Scene {
     u32 next_batch_order = 0u;
     bool static_vb_dirty = true;
     bool static_geometry_dirty = true;
+    bool flash_reduction = false;
+    bool attenuate_ui_flashes = false;
 
     struct Caption {
         Str text;
@@ -123,13 +137,15 @@ struct CharacterShadowQuadParams {
     f32 depth = 0.0f;
     u64 entity_id = 0u;
     f32 dt_sec = 0.0f;
+    f32 cast_radius_px = 0.0f;
+    f32 altitude = 0.0f;
 };
 
-inline constexpr u32 kParticleAtlasWidth = 256u;
-inline constexpr u32 kParticleAtlasHeight = 128u;
+inline constexpr u32 kParticleAtlasCols = 3u;
+inline constexpr u32 kParticleAtlasRows = 3u;
 inline constexpr u32 kParticleAtlasCellSize = 64u;
-inline constexpr u32 kParticleAtlasCols = 4u;
-inline constexpr u32 kParticleAtlasRows = 2u;
+inline constexpr u32 kParticleAtlasWidth = kParticleAtlasCols * kParticleAtlasCellSize;
+inline constexpr u32 kParticleAtlasHeight = kParticleAtlasRows * kParticleAtlasCellSize;
 
 void BuildProceduralParticleAtlasRgba8(std::vector<byte>& out_rgba, u32& out_w, u32& out_h);
 
@@ -161,6 +177,8 @@ void BuildProceduralParticleAtlasRgba8(std::vector<byte>& out_rgba, u32& out_w, 
     case ParticleKind::LeafPetal:
     case ParticleKind::StatusSpiral:
         return 7u;
+    case ParticleKind::WindWisp:
+        return 8u;
     default:
         return 0u;
     }
@@ -184,10 +202,18 @@ bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTe
                        Span<const sim::SceneTexture> uploads);
 void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec2 viewport,
                          const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures);
+struct SpriteCompositionContext {
+    const modding::SpriteExtensionRegistry* registry = nullptr;
+    const modding::SpriteExtensionScriptHook* script_hook = nullptr;
+    u32 area_id = 0u;
+    f64 anim_time_sec = 0.0;
+};
+
 void AppendWorldGeometryWithBasis(Scene& scene, const sim::RenderFrameOutput& frame, const WorldCameraBasis& cam,
                                   bool has_cam,
                                   const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures,
-                                  const WorldLightingState* lighting = nullptr);
+                                  const WorldLightingState* lighting = nullptr,
+                                  const SpriteCompositionContext* sprite_comp = nullptr);
 
 bool Capture(Device& device, const Texture& target, cstr path);
 

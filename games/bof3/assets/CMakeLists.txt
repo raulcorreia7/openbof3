@@ -150,6 +150,7 @@ add_library(bof3_importer SHARED
 	import/disc_index.cpp
 	import/disc_mount.cpp
 	import/catalog_source.cpp
+	import/bof3_asset_extractor.cpp
 	import/boot.cpp
 	import/content.cpp
 	import/cook_disc.cpp
@@ -183,7 +184,15 @@ add_library(bof3_importer SHARED
 	import/retail_enemies.cpp
 )
 add_library(bof3::importer ALIAS bof3_importer)
-set_target_properties(bof3_importer PROPERTIES PREFIX "" OUTPUT_NAME bof3_importer)
+set_target_properties(bof3_importer PROPERTIES
+	PREFIX ""
+	OUTPUT_NAME bof3_importer
+	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
+	WINDOWS_EXPORT_ALL_SYMBOLS ON
+)
+if(MINGW)
+	target_link_options(bof3_importer PRIVATE -Wl,--export-all-symbols)
+endif()
 if(UNIX AND NOT APPLE)
 	target_compile_options(bof3_importer PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 	target_link_options(bof3_importer PRIVATE -Wl,--exclude-libs,ALL)
@@ -198,6 +207,7 @@ target_sources(bof3_importer PUBLIC
 		import/retail_tables.hpp
 		import/disc_mount.hpp
 		import/disc_source.hpp
+		import/bof3_asset_extractor.hpp
 )
 if(NOT TARGET ZLIB::ZLIB)
 	find_package(ZLIB 1.2.9 REQUIRED)

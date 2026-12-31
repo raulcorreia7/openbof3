@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <atomic>
+#include <limits>
 #include <utility>
 
 namespace modding {
@@ -19,8 +20,8 @@ namespace internal {
 constexpr StrView kSha256Prefix = "sha256:";
 constexpr StrView kLegacyPk4Ext = ".pk4";
 constexpr StrView kZipExt = ".zip";
-constexpr usize kMaxManifestBytes = usize{16u} * kBytesPerMiB;
-constexpr usize kMaxCookManifestBytes = usize{64u} * kBytesPerMiB;
+constexpr usize kMaxManifestBytes = std::numeric_limits<usize>::max();
+constexpr usize kMaxCookManifestBytes = std::numeric_limits<usize>::max();
 
 std::atomic<u64> g_mount_stack_generation{0u};
 
@@ -777,13 +778,14 @@ PackPlanner::MountResolved(io::AsyncVFS& vfs, Span<const PackMountInput> inputs,
 
 Opt<Str> PackPlanner::FindPackScript(const io::Mount& mount, StrView stage_stem, usize max_bytes) {
     if (!internal::IsSafeScriptStem(stage_stem)) return std::nullopt;
+    const usize effective_max = max_bytes == 0u ? std::numeric_limits<usize>::max() : max_bytes;
     const Str nested = "scripts/" + Str(stage_stem) + ".luau";
-    if (auto s = io::ReadText(mount, nested, max_bytes)) return std::move(*s);
+    if (auto s = io::ReadText(mount, nested, effective_max)) return std::move(*s);
     const Str root = Str(stage_stem) + ".luau";
-    if (auto s = io::ReadText(mount, root, max_bytes)) return std::move(*s);
+    if (auto s = io::ReadText(mount, root, effective_max)) return std::move(*s);
     if (stage_stem == "control") {
-        if (auto s = io::ReadText(mount, "scripts/mod.luau", max_bytes)) return std::move(*s);
-        if (auto s = io::ReadText(mount, "mod.luau", max_bytes)) return std::move(*s);
+        if (auto s = io::ReadText(mount, "scripts/mod.luau", effective_max)) return std::move(*s);
+        if (auto s = io::ReadText(mount, "mod.luau", effective_max)) return std::move(*s);
     }
     return std::nullopt;
 }

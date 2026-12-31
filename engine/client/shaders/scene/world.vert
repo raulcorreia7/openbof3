@@ -14,6 +14,7 @@ layout(std140, set = 1, binding = 0) uniform WorldCameraUniform {
 layout(location = 0) noperspective out vec2 uv;
 layout(location = 1) noperspective out vec4 tint;
 layout(location = 2) out vec3 v_normal;
+layout(location = 3) out vec4 v_world_pos;
 void main() {
     vec3 world_pos = (u_cam.model * vec4(position, 1.0)).xyz;
     vec3 d = world_pos - u_cam.eye_and_focal_x.xyz;
@@ -28,4 +29,5 @@ void main() {
     tint = color;
     vec3 wn = mat3(u_cam.model) * normal;
     v_normal = length(wn) > 0.001 ? normalize(wn) : vec3(0.0, 1.0, 0.0);
+    v_world_pos = vec4(world_pos, 1.0);
 }

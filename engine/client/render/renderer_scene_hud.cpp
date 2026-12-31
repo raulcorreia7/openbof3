@@ -25,6 +25,11 @@ void EmitWeatherParticleQuads(Scene& scene, WeatherParticlePool& pool, f32 view_
     const usize max_verts = pool.ActiveCount() * kVerticesPerWeatherParticle;
     core::ScratchGuard scratch = core::AcquireScratch();
     core::MutSpan<WeatherParticleVertex> pverts = scratch.Arena().AllocSpanNoZero<WeatherParticleVertex>(max_verts);
+    std::vector<WeatherParticleVertex> fallback_verts{};
+    if (pverts.size() < max_verts) {
+        fallback_verts.resize(max_verts);
+        pverts = core::MutSpan<WeatherParticleVertex>{fallback_verts};
+    }
     if (pverts.size() < kVerticesPerWeatherParticle) return;
 
     const usize written = pool.FillParticleVertices(pverts, view_w, view_h);
@@ -113,28 +118,25 @@ bool Scene::Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewpor
 
 void Scene::AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool, UVec2 viewport,
                              const WorldLightingState* lighting) {
-    local_lights = {};
+    local_lights.Clear();
     const f32 view_w = static_cast<f32>(std::max(1u, viewport.x));
     const f32 view_h = static_cast<f32>(std::max(1u, viewport.y));
     const f32 inv_w = 1.0f / view_w;
     const f32 inv_h = 1.0f / view_h;
 
     for (const LocalLightSlot& light : fx.LocalLights()) {
-        if (!light.active || local_lights.count >= kSceneMaxLocalLights) continue;
-        const usize slot = local_lights.count++;
-        local_lights.pos_radius[slot] = Vec4{light.position.x, light.position.y, light.position.z, light.radius};
-        local_lights.color_intensity[slot] =
-            Vec4{light.linear_color.x, light.linear_color.y, light.linear_color.z, light.intensity};
+        if (!light.active) continue;
+        local_lights.Push(Vec4{light.position.x, light.position.y, light.position.z, light.radius},
+                          Vec4{light.linear_color.x, light.linear_color.y, light.linear_color.z, light.intensity});
     }
-    if (local_lights.count < kSceneMaxLocalLights && pool.HasActiveLights()) {
+    if (pool.HasActiveLights()) {
         std::array<ParticleLight, kMaxWeatherParticleLights> plights{};
         const usize pcount = pool.FillParticleLights(plights, view_w);
-        for (usize i = 0u; i < pcount && local_lights.count < kSceneMaxLocalLights; ++i) {
+        for (usize i = 0u; i < pcount; ++i) {
             const Vec3 srgb = UnpackRgb24(plights[i].color_rgb);
-            const usize slot = local_lights.count++;
-            local_lights.pos_radius[slot] = Vec4{plights[i].x, plights[i].y, plights[i].view_z, plights[i].radius};
-            local_lights.color_intensity[slot] = Vec4{core::SrgbToLinear(srgb.x), core::SrgbToLinear(srgb.y),
-                                                      core::SrgbToLinear(srgb.z), plights[i].intensity};
+            local_lights.Push(Vec4{plights[i].x, plights[i].y, plights[i].view_z, plights[i].radius},
+                              Vec4{core::SrgbToLinear(srgb.x), core::SrgbToLinear(srgb.y), core::SrgbToLinear(srgb.z),
+                                   plights[i].intensity});
         }
     }
 

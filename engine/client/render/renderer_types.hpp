@@ -64,8 +64,8 @@ inline constexpr usize kTriangleVertexCount = 3u;
 inline constexpr i32 kUiOverlayMinLayer = 10;
 inline constexpr usize kUiPipelineCount = 8u;
 inline constexpr usize kMat4ElementCount = 16u;
-inline constexpr usize kSceneMaxLocalLights = 3u;
 inline constexpr usize kInvalidRetainedDraw = std::numeric_limits<usize>::max();
+inline constexpr usize kInvalidWorldMesh = std::numeric_limits<usize>::max();
 
 using ModelMatrix4 = std::array<f32, kMat4ElementCount>;
 
@@ -235,6 +235,7 @@ struct ProjectedSprite {
     bool flash = false;
     bool has_scissor = false;
     ScissorRect scissor{};
+    usize source_world_mesh = kInvalidWorldMesh;
 };
 
 struct RetainedDrawItem {
@@ -280,12 +281,25 @@ struct SceneBeginDesc {
     TextureHandle brightmap{};
     bool has_scissor = false;
     ScissorRect scissor{};
+    usize source_world_mesh = kInvalidWorldMesh;
 };
 
 struct SceneLocalLightBlock {
-    std::array<Vec4, kSceneMaxLocalLights> pos_radius{};
-    std::array<Vec4, kSceneMaxLocalLights> color_intensity{};
+    std::vector<Vec4> pos_radius{};
+    std::vector<Vec4> color_intensity{};
     u32 count = 0u;
+
+    void Clear() noexcept {
+        pos_radius.clear();
+        color_intensity.clear();
+        count = 0u;
+    }
+
+    void Push(Vec4 pr, Vec4 ci) {
+        pos_radius.push_back(pr);
+        color_intensity.push_back(ci);
+        count = static_cast<u32>(pos_radius.size());
+    }
 };
 
 struct TextureAssetKey {

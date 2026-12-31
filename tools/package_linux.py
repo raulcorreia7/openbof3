@@ -83,15 +83,9 @@ def stage_files(build: Path, stage: Path, include_game: bool) -> None:
     for pack in CAMPAIGN_PACKS:
         source = ROOT / "games/bof3/packs" / pack
         dest = stage / "packs" / pack
-        copy_file(source / "pack.toml", dest / "pack.toml")
-        for name in (
-            "data/labels.toml",
-            "scripts/data.luau",
-            "scripts/data-updates.luau",
-            "scripts/data-final-fixes.luau",
-        ):
-            if (source / name).is_file():
-                copy_file(source / name, dest / name)
+        for item in sorted(source.rglob("*")):
+            if item.is_file():
+                copy_file(item, dest / item.relative_to(source))
 
 
 def relocate(stage: Path) -> list[str]:

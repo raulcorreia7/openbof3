@@ -144,4 +144,15 @@ bool GameHost::CbAttachSynth(void* host, cstr name, contract::AudioSynthFn fn, v
     }
 }
 
+namespace internal {
+
+void CbSetMixQuality(void* host, u8 quality, u8 sfx_ducking) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge) return;
+    bridge->frame.audio_mix_quality = quality;
+    bridge->frame.audio_sfx_ducking = sfx_ducking;
+}
+
+} // namespace internal
+
 } // namespace sim

@@ -76,18 +76,15 @@ LightAoOut main(FragmentInput input)
     }
 
     int flags = int(params.w);
-    int expShadow = int(domLightParams.w + 0.5);
     int budget = clamp(int(traceParams.y + 0.5), 0, 64);
     float fade = clamp(extra.w, 0.0, 1.0);
     bool isLuminousEmitter = any(material.rgb > float3(0.04, 0.04, 0.04));
     bool effectRibbon = int(material.a * 255.0 + 0.5) == 253;
     bool ground = material.a > 0.98 && !isLuminousEmitter && !effectRibbon;
     bool wantAo = (flags & 2) != 0 && modParams.x > 0.001;
-    bool umbra = expShadow == 1 || expShadow == 3;
-    float level = params.y > 0.0 ? params.y : (umbra ? 1.0 : 0.0);
-    float cast = max(shadowParams.x, 0.0) * level;
+    float cast = max(shadowParams.x, 0.0) * max(params.y, 0.0);
     bool wantGroundShadow = ground && fade > 0.0 && (cast > 0.0 || wantAo);
-    bool wantVolumetrics = (expShadow == 2 || expShadow == 3) && fade * modParams.y > 0.001;
+    bool wantVolumetrics = fade * modParams.y > 0.001;
     if (shadowParams.w > 0.5)
         wantVolumetrics = wantVolumetrics && params.x > 0.0 && ground;
     result.gather = 0.0;
@@ -119,33 +116,29 @@ LightAoOut main(FragmentInput input)
         {
             float strength, shadowLen;
             float2 spriteCast;
-            float2 dir = shadowDirection(p, flags, radMax, invRadSize, strength, shadowLen, spriteCast);
+            (void)shadowDirection(p, flags, radMax, invRadSize, strength, shadowLen, spriteCast);
             if (params.y > 0.0)
             {
                 // A horizontal key still needs the ordinary depth ray. A
                 // downward key casts the pose once on the receiving floor.
-                projectedActors = shadowParams.w > 0.5 && all(maskRect.zw >= 2.0) &&
+                projectedActors = all(maskRect.zw >= 2.0) &&
                                   (viewParams.w <= 0.5 || keyDirRadius.y < -0.10);
-                shadow = max(contact(p, flags, dir, strength, shadowLen, budget, projectedActors),
-                             gtao * 1.15);
+                shadow = gtao * 1.15;
                 if (projectedActors)
                 {
                     silhouette = projectedSprite(p, spriteCast, centerDepth, budget);
-                    shadow = max(shadow, silhouette * ((flags & 1) != 0 ? 0.56 : 0.42));
+                    shadow = max(shadow, silhouette * ((flags & 1) != 0 ? 0.36 : 0.38));
                 }
             }
-            if (umbra && !(wantVisibility && centerDepth > 0.0))
-                shadow = max(shadow, traceRaymarchUmbra(p, centerDepth, dir, shadowLen, budget,
-                                                        projectedActors));
-            shadow = min(shadow * cast * darkGate, 0.65);
+            float maxShadow = (flags & 1) != 0 ? 0.44 : 0.52;
+            shadow = min(shadow * cast * darkGate, maxShadow);
         }
-        if (wantAo)
+        if (wantAo && centerDepth > 0.0)
         {
-            shadow = max(shadow, occlusion(p, base, maskToSrc));
-            if (centerDepth > 0.0)
-                shadow = max(shadow, gtao * smoothstep(0.05, 0.22, baseLuma) * max(modParams.x, 0.0));
+            shadow = max(shadow, gtao * smoothstep(0.05, 0.22, baseLuma) * max(modParams.x, 0.0));
         }
-        shadow = min(shadow, 0.65) * fade;
+        float maxShadow = (flags & 1) != 0 ? 0.44 : 0.52;
+        shadow = min(shadow, maxShadow) * fade;
     }
 
 #if LIGHT_AO_VIS_MRT
@@ -157,7 +150,7 @@ LightAoOut main(FragmentInput input)
     if (wantVolumetrics)
         shaftLight =
             min(traceEmitterVolumetrics(p, centerDepth) * modParams.y,
-                float3(0.065, 0.065, 0.065)) * fade;
+                float3(0.036, 0.036, 0.036)) * fade;
     result.gather = float4(shaftLight, shadow);
     return result;
 }

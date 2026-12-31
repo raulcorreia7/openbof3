@@ -109,7 +109,7 @@ Drop unnecessary project, game, and Hungarian prefixes (`bof3`, `C*`, `id*`) on 
 - **Macros:** use `UPPER_CASE`.
 - **Files:** use `snake_case` matching the single domain concept the file owns.
 - **Scalars and vocabulary:** include `<engine/core/scalars.hpp>` (or
-  `games/bof3/systems/core/types.hpp` in `games/bof3/`) and use `u8`..`u64`, `i8`..`i64`, `usize`,
+  `games/bof3/assets/schema/types.hpp` in `games/bof3/`) and use `u8`..`u64`, `i8`..`i64`, `usize`,
   `isize`, `uptr`, `f32`, `f64`, `Str`, `StrView`, `Span`, and `MutSpan` instead of raw `uint32_t`
   or `size_t` in C++ code (`rules/ast-grep/no-raw-scalars.yml`). Keep standard C types in C11
   headers. Keep `engine/core/math.hpp` as the clean GLM vocabulary seam.
@@ -183,9 +183,9 @@ OpenBOF uses explicit value types and generational handles instead of an entity-
 - **Explicit mutation and events:** Mutate domain state through owning methods and emit typed
   events on `EventQueue` / `EventBus` at phase boundaries instead of relying on implicit reflection
   hooks.
-- **Plain value types in game systems:** Define game-side handles and value structs in
-  [`games/bof3/systems/core/types.hpp`](../games/bof3/systems/core/types.hpp) and keep per-instance
-  `ModBag` extensions explicit.
+- **Plain value types in game systems:** Define game-side scalar aliases in
+  [`games/bof3/assets/schema/types.hpp`](../games/bof3/assets/schema/types.hpp) and keep
+  per-instance `ModBag` extensions explicit.
 
 ## Comments and documentation
 

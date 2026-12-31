@@ -1,3 +1,4 @@
+#include <engine/core/jobs/jobs.hpp>
 #include <engine/core/random/rng.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/identity.hpp>
@@ -5,6 +6,8 @@
 #include <engine/sim/rewind.hpp>
 #include <engine/sim/runtime.hpp>
 #include <engine/sim/save_schema.hpp>
+#include <engine/sim/studio/document_store.hpp>
+#include <engine/sim/studio/pie_coordinator.hpp>
 
 #include <array>
 #include <cstring>
@@ -259,10 +262,10 @@ TEST_CASE("sim::CanonicalInputFrame & RewindBuffer: quantization, round-trip, an
     f.cam_yaw = 1024;
     f.cam_pitch = -512;
     f.repeat_phase = 2u;
-    for (u32 i = 0u; i < CanonicalInputFrame::kMaxGuiActions; ++i) {
+    for (u32 i = 0u; i < 32u; ++i) {
         CHECK(f.PushGuiAction({1000u + i, 1u + (i % 3u), static_cast<i32>(i * 10u), i}));
     }
-    CHECK_FALSE(f.PushGuiAction({.element_id = 9999u}));
+    CHECK(f.GuiActions().size() == 32u);
     std::vector<byte> enc{};
     EncodeInputFrame(f, enc);
     CanonicalInputFrame dec{};
@@ -385,6 +388,198 @@ TEST_CASE("sim::CanonicalInputFrame & RewindBuffer: quantization, round-trip, an
            g_sim.gui_sum == ref.gui_sum &&
            h.Services().rng_next_u64(h.Services().host, core::RNGHub::kStreamBattle.hash) == ref_rng));
     h.Unload();
+}
+
+TEST_CASE("sim::studio::DocumentStore: prototypes, overrides, tombstones, merge_key undo/redo, and ApplyFix") {
+    using namespace sim::studio;
+    constexpr u32 kPropRadius = 0u;
+    constexpr u32 kPropIntensity = 1u;
+    constexpr u64 kSliderMergeKey = 0x1001u;
+
+    DocumentStore store{};
+    const DocObjectId proto = store.CreateObject("Light", "Torch Template");
+    const DocObjectId proto_child_a = store.CreateObject("Emitter", "Flame", {}, proto);
+    const DocObjectId proto_child_b = store.CreateObject("Emitter", "Smoke", {}, proto);
+    REQUIRE((proto.Valid() && proto_child_a.Valid() && proto_child_b.Valid()));
+    REQUIRE(store.SetProperty(proto, kPropRadius, 4.0));
+    REQUIRE(store.SetProperty(proto, kPropIntensity, 1.5));
+
+    const DocObjectId inst = store.CreateObject("Light", "Hallway Torch", proto);
+    REQUIRE(inst.Valid());
+    CHECK(std::get<f64>(*store.ResolveProperty(inst, kPropRadius)) == doctest::Approx(4.0));
+    CHECK(store.FindObject(inst)->override_bits == 0u);
+
+    // Override + drag coalescing via merge_key collapses consecutive slider edits into 1 undo step.
+    const usize depth_before_drag = store.UndoDepth();
+    REQUIRE(store.SetProperty(inst, kPropRadius, 5.0, kSliderMergeKey));
+    REQUIRE(store.SetProperty(inst, kPropRadius, 6.5, kSliderMergeKey));
+    REQUIRE(store.SetProperty(inst, kPropRadius, 8.0, kSliderMergeKey));
+    CHECK((store.UndoDepth() == depth_before_drag + 1u && store.RedoDepth() == 0u));
+    CHECK(std::get<f64>(*store.ResolveProperty(inst, kPropRadius)) == doctest::Approx(8.0));
+    CHECK((store.FindObject(inst)->override_bits & (u64{1} << kPropRadius)) != 0u);
+
+    // Undo restores prototype inheritance; Redo reapplies coalesced final value.
+    REQUIRE(store.Undo());
+    CHECK((store.UndoDepth() == depth_before_drag && store.RedoDepth() == 1u));
+    CHECK(std::get<f64>(*store.ResolveProperty(inst, kPropRadius)) == doctest::Approx(4.0));
+    CHECK(store.FindObject(inst)->override_bits == 0u);
+    REQUIRE(store.Redo());
+    CHECK(std::get<f64>(*store.ResolveProperty(inst, kPropRadius)) == doctest::Approx(8.0));
+
+    // Revert clears override bit so prototype value shines through; Rollback discards uncommitted edits.
+    REQUIRE(store.RevertProperty(inst, kPropRadius));
+    CHECK((store.FindObject(inst)->override_bits == 0u &&
+           std::get<f64>(*store.ResolveProperty(inst, kPropRadius)) == doctest::Approx(4.0)));
+    REQUIRE(store.BeginTransaction("Cancel Edit"));
+    REQUIRE(store.SetProperty(inst, kPropIntensity, 9.0));
+    REQUIRE(store.RollbackTransaction());
+    CHECK(std::get<f64>(*store.ResolveProperty(inst, kPropIntensity)) == doctest::Approx(1.5));
+
+    // Tombstone hides inherited prototype child on instance without mutating prototype.
+    REQUIRE(store.RemoveChild(inst, proto_child_b));
+    CHECK((store.FindObject(inst)->removed_children.size() == 1u && store.EffectiveChildren(inst).size() == 1u &&
+           store.EffectiveChildren(inst)[0] == proto_child_a && store.FindObject(proto)->children.size() == 2u));
+
+    // Plain-language validation + 1-click undoable ApplyFix.
+    REQUIRE(store.SetProperty(inst, kPropIntensity, -2.0));
+    store.RegisterValidator([](const DocumentStore& doc, std::vector<DocIssue>& out) {
+        for (const DocObjectId id : doc.AllObjectIds()) {
+            const auto val = doc.ResolveProperty(id, kPropIntensity);
+            if (val.has_value() && std::holds_alternative<f64>(*val) && std::get<f64>(*val) <= 0.0) {
+                out.push_back(DocIssue{
+                    .severity = DocIssue::Severity::Warning,
+                    .object_id = id,
+                    .plain_summary = "Light brightness is turned off or negative.",
+                    .plain_cause = "Lights with zero or negative brightness will not illuminate the scene.",
+                    .fix_label = "Reset brightness to default",
+                    .apply_fix = [id](DocumentStore& target) { (void)target.RevertProperty(id, kPropIntensity); },
+                });
+            }
+        }
+    });
+    const auto issues = store.Validate();
+    REQUIRE((issues.size() == 1u && issues[0].object_id == inst));
+    const usize depth_before_fix = store.UndoDepth();
+    REQUIRE(store.ApplyFix(issues[0]));
+    CHECK((store.UndoDepth() == depth_before_fix + 1u && store.Validate().empty() &&
+           std::get<f64>(*store.ResolveProperty(inst, kPropIntensity)) == doctest::Approx(1.5)));
+    REQUIRE(store.Undo());
+    CHECK(store.Validate().size() == 1u);
+}
+
+TEST_CASE(
+    "sim::studio::PieCoordinator: isolation, Eject/Possess, PreSim patches, KeepChanges, clamp, and rewind guard") {
+    using namespace sim::studio;
+    constexpr u32 kPropPos = 0u;
+    constexpr u32 kPropSpeed = 1u;
+
+    DocumentStore edit_store{};
+    const DocObjectId actor = edit_store.CreateObject("Actor", "Scout");
+    REQUIRE(actor.Valid());
+    REQUIRE(edit_store.SetProperty(actor, kPropPos, core::Vec3{1.0f, 2.0f, 3.0f}));
+    REQUIRE(edit_store.SetProperty(actor, kPropSpeed, 5.0));
+
+    // Edit -> Play -> mutate play store -> Stop guarantees zero leak into edit_store and < 10 ms teardown.
+    PieCoordinator pie{};
+    CHECK(pie.Mode() == PieMode::Edit);
+    REQUIRE(pie.StartPlay(edit_store));
+    CHECK((pie.Mode() == PieMode::Play && !pie.IsStudioCameraActive()));
+    REQUIRE(pie.PlayStore()->SetProperty(actor, kPropSpeed, 99.0));
+    CHECK(std::get<f64>(*edit_store.ResolveProperty(actor, kPropSpeed)) == doctest::Approx(5.0));
+
+    // Simulate Eject/Possess + Pause/Resume transitions.
+    REQUIRE(pie.Eject());
+    CHECK((pie.Mode() == PieMode::Simulate && pie.IsStudioCameraActive()));
+    REQUIRE(pie.Pause());
+    CHECK((pie.Mode() == PieMode::Paused && pie.StepFrame(0.05).sim_ticks == 0u));
+    REQUIRE(pie.Resume());
+    CHECK(pie.Mode() == PieMode::Simulate);
+    REQUIRE(pie.Possess());
+    CHECK(pie.Mode() == PieMode::Play);
+
+    // PreSim live patches apply atomically on StepFrame into m_play_store only.
+    pie.QueueLivePatch(LivePatch{actor, kPropPos, core::Vec3{10.0f, 0.0f, -4.0f}});
+    CHECK(pie.PendingPatchCount() == 1u);
+    const PieStepResult step1 = pie.StepFrame(1.0 / 30.0, 1.0 / 60.0);
+    CHECK((step1.sim_ticks == 2u && pie.PendingPatchCount() == 0u));
+    CHECK(std::get<core::Vec3>(*pie.PlayStore()->ResolveProperty(actor, kPropPos)) == core::Vec3{10.0f, 0.0f, -4.0f});
+    CHECK(std::get<core::Vec3>(*edit_store.ResolveProperty(actor, kPropPos)) == core::Vec3{1.0f, 2.0f, 3.0f});
+
+    // Fiedler <= 0.25 s clamp: 2.0 s hitch is clamped to 0.25 s -> 15 ticks at 60 Hz.
+    const PieStepResult clamped = pie.StepFrame(2.0, 1.0 / 60.0);
+    CHECK((clamped.sim_ticks == 15u && clamped.render_alpha >= 0.0 && clamped.render_alpha < 1.0));
+
+    // ScopedResimulation suppresses side effects across both PieCoordinator and sim::ShouldSuppressSideEffects().
+    CHECK_FALSE((pie.IsResimulating() || sim::ShouldSuppressSideEffects()));
+    {
+        sim::studio::ScopedResimulation guard{pie};
+        CHECK((pie.IsResimulating() && sim::ShouldSuppressSideEffects()));
+        const PieStepResult resim_step = pie.StepFrame(1.0 / 60.0, 1.0 / 60.0);
+        CHECK(resim_step.resimulating);
+    }
+    CHECK_FALSE((pie.IsResimulating() || sim::ShouldSuppressSideEffects()));
+
+    // KeepSimulationChanges promotes all play edits into edit_store as ONE single undoable transaction.
+    const usize edit_undo_before = edit_store.UndoDepth();
+    REQUIRE(pie.KeepSimulationChanges(edit_store));
+    CHECK(edit_store.UndoDepth() == edit_undo_before + 1u);
+    CHECK(std::get<f64>(*edit_store.ResolveProperty(actor, kPropSpeed)) == doctest::Approx(99.0));
+    CHECK(std::get<core::Vec3>(*edit_store.ResolveProperty(actor, kPropPos)) == core::Vec3{10.0f, 0.0f, -4.0f});
+
+    // Stop tears down play store in < 10 ms and leaves edit_store cleanly undoable.
+    const f64 teardown_ms = pie.Stop();
+    CHECK((pie.Mode() == PieMode::Edit && pie.PlayStore() == nullptr && teardown_ms < 10.0));
+    REQUIRE(edit_store.Undo());
+    CHECK(std::get<f64>(*edit_store.ResolveProperty(actor, kPropSpeed)) == doctest::Approx(5.0));
+    CHECK(std::get<core::Vec3>(*edit_store.ResolveProperty(actor, kPropPos)) == core::Vec3{1.0f, 2.0f, 3.0f});
+
+    // StartSimulate begins directly in Simulate mode with isolated snapshot and zero leak on Stop.
+    REQUIRE(pie.StartSimulate(edit_store));
+    CHECK((pie.Mode() == PieMode::Simulate && pie.IsStudioCameraActive()));
+    REQUIRE(pie.PlayStore()->SetProperty(actor, kPropSpeed, 42.0));
+    CHECK(pie.Stop() < 10.0);
+    CHECK(std::get<f64>(*edit_store.ResolveProperty(actor, kPropSpeed)) == doctest::Approx(5.0));
+}
+
+TEST_CASE("sim::RewindBuffer: async zstd compression via core::JobSystem and double-buffered staging") {
+    core::JobSystem jobs{2u};
+    RewindBuffer rb({.capacity = 32u, .compression_level = -2, .job_system = &jobs});
+    CHECK(rb.JobSystem() == &jobs);
+
+    // Non-blocking TryPushBytes enqueues into double-buffered staging; FlushPending commits in exact order.
+    usize accepted = 0u;
+    for (u64 t = 1u; t <= 16u; ++t) {
+        const RewindStatePod s{static_cast<f32>(t) * 5.0f, t};
+        if (rb.TryPushBytes(t, 1u, {reinterpret_cast<const byte*>(&s), sizeof(s)})) {
+            ++accepted;
+        }
+    }
+    CHECK(accepted >= 2u);
+    rb.FlushPending();
+    CHECK((rb.PendingCount() == 0u && rb.Size() == accepted && rb.TotalCompressedBytes() > 0u));
+
+    // Blocking PushBytes with JobSystem* waits only when both staging slots are busy and preserves every tick.
+    rb.Clear();
+    for (u64 t = 1u; t <= 12u; ++t) {
+        const RewindStatePod s{static_cast<f32>(t) * 2.0f, t};
+        REQUIRE(rb.PushBytes(t, 3u, {reinterpret_cast<const byte*>(&s), sizeof(s)}));
+    }
+    u32 schema = 0u;
+    std::vector<byte> raw{};
+    REQUIRE(rb.RestoreBytes(7u, schema, raw));
+    REQUIRE((schema == 3u && raw.size() == sizeof(RewindStatePod)));
+    RewindStatePod out{};
+    std::memcpy(&out, raw.data(), sizeof(out));
+    CHECK((out.tick == 7u && out.x == doctest::Approx(14.0f) && rb.Size() == 7u));
+
+    // Clear() invalidates in-flight async compressions without resurrecting stale ticks.
+    for (u64 t = 100u; t <= 104u; ++t) {
+        const RewindStatePod s{static_cast<f32>(t), t};
+        (void)rb.TryPushBytes(t, 1u, {reinterpret_cast<const byte*>(&s), sizeof(s)});
+    }
+    rb.Clear();
+    rb.FlushPending();
+    CHECK((rb.Empty() && rb.TotalCompressedBytes() == 0u));
 }
 
 } // namespace

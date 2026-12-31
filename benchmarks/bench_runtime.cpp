@@ -15,9 +15,6 @@
 #include <engine/sim/rewind.hpp>
 #include <engine/sim/runtime.hpp>
 
-#if defined(ENGINE_BENCH_HAS_SPU)
-  #include <bof3/render/audio/spu_synth.hpp>
-#endif
 #if defined(ENGINE_BENCH_HAS_CODECS)
   #include <bof3/assets/codecs/mdec.hpp>
 #endif
@@ -180,79 +177,6 @@ void BenchAudioEngineReverb() {
 
     std::cout << "SoundWorld xruns: dry=" << dry_eng->XrunCount() << ", reverb=" << wet_eng->XrunCount()
               << ", rendered_frames_reverb=" << wet_eng->RenderedFrames() << "\n";
-}
-
-void BenchSpuSynth() {
-#if defined(ENGINE_BENCH_HAS_SPU)
-    std::cout << "\n=== 4d. Accurate PS1 SPUSynth (24 voices, ADPCM+Gauss+ADSR, HW Reverb, StudioHd, Resample) ===\n";
-    using namespace bof3::audio;
-
-    std::vector<byte> adpcm(64u * kAdpcmBlockBytes, byte{0});
-    for (usize blk = 0u; blk < 64u; ++blk) {
-        const usize off = blk * kAdpcmBlockBytes;
-        const u8 filter = static_cast<u8>((blk % 4u) + 1u);
-        const u8 shift = static_cast<u8>(2u + (blk % 5u));
-        adpcm[off] = static_cast<byte>((filter << 4u) | shift);
-        adpcm[off + 1u] = static_cast<byte>(blk == 0u ? 0x04u : (blk == 63u ? 0x03u : 0x00u));
-        for (usize j = 2u; j < kAdpcmBlockBytes; ++j) {
-            adpcm[off + j] = static_cast<byte>((blk * 29u + j * 17u) & 0xFFu);
-        }
-    }
-
-    auto make_spu = [&](ReverbQuality quality) {
-        auto spu = std::make_unique<SPUSynth>();
-        spu->UploadRam(0x1000u, adpcm);
-        spu->SetReverbPreset(ReverbPreset::Hall);
-        spu->SetReverbQuality(quality);
-        spu->SetReverbMasterEnable(true);
-        spu->SetMainVolume(0x3FFF, 0x3FFF);
-        spu->SetReverbVolume(0x2000, 0x2000);
-        spu->SetEonMask(0x00FFFFFFu);
-        for (u32 v = 0u; v < kSpuVoiceCount; ++v) {
-            VoiceParams vp{};
-            vp.start_addr = 0x1000u;
-            vp.loop_addr = 0x1000u;
-            vp.pitch = static_cast<u16>(0x0A00u + v * 0x00A0u);
-            vp.vol_left = static_cast<i16>(0x2400 + (v & 3u) * 0x0300);
-            vp.vol_right = static_cast<i16>(0x2400 + ((v + 2u) & 3u) * 0x0300);
-            vp.adsr1 = 0x80FFu;
-            vp.adsr2 = 0x000Fu;
-            spu->KeyOn(v, vp);
-        }
-        return spu;
-    };
-
-    auto spu_hw = make_spu(ReverbQuality::Hardware);
-    auto spu_hd = make_spu(ReverbQuality::StudioHd);
-    std::vector<i16> pcm_i16(512u * 2u, 0);
-    std::vector<f32> pcm_f32(512u * 2u, 0.0f);
-
-    for (u32 i = 0u; i < 8u; ++i) {
-        spu_hw->RenderStereoI16(pcm_i16.data(), 512u);
-        spu_hd->RenderStereoI16(pcm_i16.data(), 512u);
-    }
-
-    nb::Bench b;
-    b.title("SPUSynth 24 Voices (512 frames)").unit("block").warmup(30).minEpochIterations(200);
-
-    b.run("SPUSynth 24v HW Reverb RenderStereoI16 (512f)", [&] {
-        spu_hw->RenderStereoI16(pcm_i16.data(), 512u);
-        nb::doNotOptimizeAway(pcm_i16.data());
-    });
-    b.run("SPUSynth 24v StudioHd RenderStereoI16 (512f)", [&] {
-        spu_hd->RenderStereoI16(pcm_i16.data(), 512u);
-        nb::doNotOptimizeAway(pcm_i16.data());
-    });
-    b.run("SPUSynth 24v HW Reverb RenderStereoF32 (512f)", [&] {
-        spu_hw->RenderStereoF32(pcm_f32.data(), 512u);
-        nb::doNotOptimizeAway(pcm_f32.data());
-    });
-    const AudioSynthNode node = spu_hw->AsSynthNode();
-    b.run("SPUSynth 24v 44.1->48kHz Resample Callback (512f)", [&] {
-        node.render_fn(node.userdata, pcm_f32.data(), 512u, 2u, 48000u);
-        nb::doNotOptimizeAway(pcm_f32.data());
-    });
-#endif
 }
 
 void BenchSimRuntimeTick() {

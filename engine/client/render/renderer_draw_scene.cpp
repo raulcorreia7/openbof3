@@ -7,6 +7,13 @@
 #include <bit>
 #include <cmath>
 
+namespace client::internal {
+PipelineHandle CreateReceiverPreservingHdrPipeline(Device& device, Span<const byte> vertex_spirv,
+                                                   Span<const byte> fragment_spirv, TextureFormat hdr_format,
+                                                   TextureFormat depth_format, BlendState blend_state, bool depth_test,
+                                                   bool depth_write, cstr debug_name);
+} // namespace client::internal
+
 namespace client {
 
 using namespace rhi;
@@ -48,16 +55,66 @@ namespace {
     return !scene.static_vertices.empty() && scene.static_vb_dirty;
 }
 
-[[nodiscard]] bool IsActorSpriteBatch(const Batch& batch) noexcept {
-    constexpr i32 kActorSpriteMinLayer = 2;
-    return !batch.present_image && !batch.use_static_vb && !batch.indexed_quads &&
-           batch.retained_draw_idx == kInvalidRetainedDraw && batch.layer >= kActorSpriteMinLayer &&
-           batch.layer < kUiOverlayMinLayer && batch.blend == sim::BlendMode::Alpha && !batch.brightmap;
+constexpr u8 kDrawMetaRenderClassRaisedProp = 2u;
+constexpr u8 kDrawMetaRenderClassActor = 3u;
+constexpr u8 kDrawMetaRenderClassEffect = 4u;
+constexpr u8 kDrawMetaRenderClassWater = 5u;
+constexpr u8 kDrawMetaFlagNoBloomBit = contract::kDrawMetaFlagNoBloom;
+constexpr u8 kDrawMetaFlagGroundedBit = contract::kDrawMetaFlagGrounded;
+constexpr u8 kDrawMetaFlagOccluderBit = contract::kDrawMetaFlagOccluder;
+
+constexpr u64 kDrawIdPayloadMask = (1ULL << 60u) - 1ULL;
+constexpr u64 kDrawIdLow48Mask = 0x0000'FFFF'FFFF'FFFFULL;
+constexpr u64 kSpriteDrawIdTag = 1ULL << 60u;
+constexpr u64 kDynamicMeshDrawIdTag = 1ULL << 61u;
+constexpr u64 kRetainedMeshDrawIdTag = 1ULL << 62u;
+constexpr u64 kMeshDrawIdTagMask = kDynamicMeshDrawIdTag | kRetainedMeshDrawIdTag;
+
+// Receiver/ordering bits carried in Batch::suborder (non-negative i32) so SortSceneBatches
+// places shadow quads after layer-1 floor/water terrain and CanMergeAdjacentBatches never
+// merges batches with mismatched actor/grounded/occluder/water/shadow/receiver state.
+constexpr i32 kSuborderShadowBit = 1 << 28;
+constexpr i32 kSuborderPreserveReceiverBit = 1 << 29;
+constexpr usize kSpriteBatchVertexStride = 6u;
+
+constexpr u32 kReceiverFlagOccluder = 1u;
+constexpr u32 kReceiverFlagWater = 2u;
+constexpr u32 kReceiverFlagNoBloom = 4u;
+constexpr u32 kReceiverFlagBattleSideA = 8u;
+constexpr u32 kReceiverFlagBattleSideB = 16u;
+
+[[nodiscard]] bool IsShadowQuadBatch(const Batch& b) noexcept {
+    return b.indexed_quads && !b.image && b.blend == sim::BlendMode::Alpha && !b.depth_test && !b.depth_write &&
+           b.layer < kUiOverlayMinLayer;
 }
 
-constexpr u8 kDrawMetaRenderClassActor = 3u;
-constexpr u8 kDrawMetaFlagNoBloomBit = 1u;
-constexpr u8 kDrawMetaFlagGroundedBit = 2u;
+template <class MetaT>
+[[nodiscard]] i32 PackBatchReceiverSuborder(const MetaT& meta, bool is_shadow, bool preserve_receiver) noexcept {
+    u32 bits = 0u;
+    bits |= static_cast<u32>(meta.actor_mode & 3u);
+    if (meta.is_occluder) bits |= 1u << 2u;
+    if (meta.is_water) bits |= 1u << 3u;
+    if (meta.no_bloom) bits |= 1u << 4u;
+    bits |= static_cast<u32>(meta.battle_side & 3u) << 5u;
+    if (meta.normal_tex_id != 0u || meta.orm_tex_id != 0u || meta.emissive_tex_id != 0u) {
+        u64 mh = core::kFnv1a64OffsetBasis;
+        constexpr u64 kPrime = 0x100000001B3ULL;
+        mh = (mh ^ meta.normal_tex_id) * kPrime;
+        mh = (mh ^ meta.orm_tex_id) * kPrime;
+        mh = (mh ^ meta.emissive_tex_id) * kPrime;
+        const u32 mat_tag = static_cast<u32>((mh ^ (mh >> 32u)) & 0xFFFFFu);
+        bits |= (mat_tag == 0u ? 1u : mat_tag) << 7u;
+    }
+    if (is_shadow) bits |= static_cast<u32>(kSuborderShadowBit);
+    if (preserve_receiver) bits |= static_cast<u32>(kSuborderPreserveReceiverBit);
+    return static_cast<i32>(bits);
+}
+
+template <class MetaT> [[nodiscard]] bool SameBatchDrawMeta(const MetaT& a, const MetaT& b) noexcept {
+    return a.actor_mode == b.actor_mode && a.is_occluder == b.is_occluder && a.is_water == b.is_water &&
+           a.no_bloom == b.no_bloom && a.battle_side == b.battle_side && a.normal_tex_id == b.normal_tex_id &&
+           a.orm_tex_id == b.orm_tex_id && a.emissive_tex_id == b.emissive_tex_id;
+}
 
 [[nodiscard]] u64 HashDrawMeta(Span<const contract::DrawMeta> items) noexcept {
     u64 h = core::kFnv1a64OffsetBasis;
@@ -66,8 +123,12 @@ constexpr u8 kDrawMetaFlagGroundedBit = 2u;
         h = (h ^ m.draw_id) * kPrime;
         h = (h ^ static_cast<u64>(m.render_class)) * kPrime;
         h = (h ^ static_cast<u64>(m.flags)) * kPrime;
+        h = (h ^ static_cast<u64>(m.reserved)) * kPrime;
         const u32 sy = std::bit_cast<u32>(m.support_y);
         h = (h ^ static_cast<u64>(sy)) * kPrime;
+        h = (h ^ m.normal_tex_id) * kPrime;
+        h = (h ^ m.orm_tex_id) * kPrime;
+        h = (h ^ m.emissive_tex_id) * kPrime;
     }
     return h;
 }
@@ -76,6 +137,16 @@ constexpr u8 kDrawMetaFlagGroundedBit = 2u;
     if (meta.render_class != kDrawMetaRenderClassActor) return 0u;
     const bool grounded = (meta.flags & kDrawMetaFlagGroundedBit) != 0u || (meta.flags & kDrawMetaFlagNoBloomBit) == 0u;
     return grounded ? 1u : 2u;
+}
+
+[[nodiscard]] u32 PackBatchReceiverFlags(bool is_occluder, bool is_water, bool no_bloom, u8 battle_side) noexcept {
+    u32 bits = 0u;
+    if (is_occluder) bits |= kReceiverFlagOccluder;
+    if (is_water) bits |= kReceiverFlagWater;
+    if (no_bloom) bits |= kReceiverFlagNoBloom;
+    if (battle_side == 1u) bits |= kReceiverFlagBattleSideA;
+    if (battle_side == 2u) bits |= kReceiverFlagBattleSideB;
+    return bits;
 }
 
 } // namespace
@@ -131,58 +202,460 @@ void Renderer::Impl::AppendRetainedMeshes(const sim::RenderFrameOutput& frame) {
 bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 size,
                                     const sim::HostBridge* retained_bridge) {
     if (!EnsurePresentVertexBuffer() || !EnsureBlackTexture()) return false;
-    if (!SyncImages(frame.images) || !SyncWorldTextures(device, world_textures, frame.textures) ||
-        !SyncRetainedMeshes(frame, retained_bridge) || !scene.Geometry(frame, images)) {
+    scene.flash_reduction = post_config.flash_reduction;
+    scene.attenuate_ui_flashes = post_config.modern_lighting;
+    // Preserve uploaded sprite-extension GPU textures across SyncWorldTextures' scene-only eviction pass.
+    for (const u64 ext_id : sprite_ext_texture_ids) {
+        if (const auto it = world_textures.find(ext_id); it != world_textures.end()) {
+            if (it->second.texture.cached_key.asset_id == ext_id &&
+                it->second.texture.cached_key.generation == sprite_ext_tex_revision) {
+                sprite_ext_stash[ext_id] = std::move(it->second);
+                world_textures.erase(it);
+            }
+        }
+    }
+    const bool synced_world_tex = SyncWorldTextures(device, world_textures, frame.textures);
+    for (auto it = sprite_ext_stash.begin(); it != sprite_ext_stash.end();) {
+        if (!world_textures.contains(it->first)) {
+            world_textures.emplace(it->first, std::move(it->second));
+            it = sprite_ext_stash.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (!SyncImages(frame.images) || !synced_world_tex || !SyncRetainedMeshes(frame, retained_bridge) ||
+        !scene.Geometry(frame, images)) {
         return false;
     }
     has_world_cam = frame.camera.active;
     active_world_cam = has_world_cam ? BuildWorldCameraBasis(frame.camera, size) : WorldCameraBasis{};
+    if (frame.camera.cut_epoch != last_fx_cut_epoch) {
+        last_fx_cut_epoch = frame.camera.cut_epoch;
+        visual_fx.ClearOnSceneCut();
+        weather_particles.EvictWorldAnchored();
+    }
+    VisualFxPolicy fx_policy = visual_fx.Policy();
+    fx_policy.flash_reduction = post_config.flash_reduction;
+    fx_policy.diorama_details = post_config.diorama_details;
+    fx_policy.reduced_motion = post_config.reduced_motion;
+    visual_fx.SetPolicy(fx_policy);
     visual_fx.SetViewportSize(static_cast<f32>(size.x), static_cast<f32>(size.y));
+
+    // Synchronize SceneContinuityController with frame environment phase and warp_epoch.
+    if (frame.environment.warp_epoch != last_warp_epoch ||
+        frame.environment.presentation_phase != last_presentation_phase) {
+        constexpr u8 kMaxPhaseU8 = static_cast<u8>(PresentationPhase::Substate);
+        const auto next_phase =
+            static_cast<PresentationPhase>(std::min<u8>(frame.environment.presentation_phase, kMaxPhaseU8));
+        const f32 aspect = static_cast<f32>(std::max(1u, size.x)) / static_cast<f32>(std::max(1u, size.y));
+        const ContinuitySnapshot env_target{
+            .exposure_ev = 0.0f,
+            .ambient_scale = 1.0f,
+            .shadow_opacity = 1.0f,
+            .weather_intensity = frame.environment.weather_intensity,
+            .aspect_ratio = aspect,
+            .water_intensity = std::max(1.0f, EffectIntensityScale(post_config.water_effects)),
+            .grade_strength = 1.0f,
+        };
+        if (frame.environment.warp_epoch != last_warp_epoch) {
+            last_warp_epoch = frame.environment.warp_epoch;
+            last_presentation_phase = frame.environment.presentation_phase;
+            continuity.NotifySceneWarp(next_phase, env_target);
+        } else {
+            last_presentation_phase = frame.environment.presentation_phase;
+            const bool preserve = next_phase == PresentationPhase::Menu || next_phase == PresentationPhase::Camp ||
+                                  next_phase == PresentationPhase::Shop || next_phase == PresentationPhase::Fishing ||
+                                  next_phase == PresentationPhase::DualPageMenu ||
+                                  next_phase == PresentationPhase::Substate;
+            if (preserve) {
+                continuity.BeginSubstatePreserve(next_phase);
+            } else {
+                continuity.BeginPhase(next_phase, env_target);
+            }
+        }
+        continuity_snapshot = continuity.Current();
+        continuity_active = true;
+    }
+
+    // Dispatch per-frame VFX cues, local lights, and shadow casters from RenderFrameOutput into VisualFxSystem.
+    for (const auto& cue : frame.vfx_cues) {
+        VisualMotifDesc desc{};
+        const VisualViewportCoord anchor = visual_fx.MapScreen(cue.x, cue.y);
+        if (cue.kind == 1u) {
+            const auto combat_id = static_cast<CombatMotifId>(cue.motif_id % static_cast<u32>(kCombatMotifCount));
+            const VisualViewportCoord origin = visual_fx.MapScreen(cue.target_x, cue.target_y);
+            desc = MakeCombatMotif(combat_id, CombatMotifParams{
+                                                  .anchor = anchor,
+                                                  .origin = origin,
+                                                  .level = 2,
+                                                  .intensity = cue.intensity > 0.0f ? cue.intensity : 1.0f,
+                                                  .has_trajectory = (cue.target_x != 0.0f || cue.target_y != 0.0f),
+                                              });
+        } else {
+            constexpr u32 kMaxAliveCue = static_cast<u32>(AliveWorldCue::FieldDoorOpen);
+            const auto alive_cue = static_cast<AliveWorldCue>(std::min(cue.motif_id, kMaxAliveCue));
+            desc = MakeAliveWorldCue(alive_cue, Vec2{cue.x, cue.y}, cue.z);
+            desc.anchor = anchor;
+        }
+        (void)visual_fx.Dispatch(desc, weather_particles);
+    }
+    if (!frame.local_lights.empty()) {
+        visual_fx.ClearLocalLights();
+        frame_owned_local_lights = true;
+        for (usize i = 0u; i < frame.local_lights.size(); ++i) {
+            const auto& l = frame.local_lights[i];
+            (void)visual_fx.SubmitLocalLight(LocalLightSlot{
+                .position = Vec3{l.x, l.y, l.z},
+                .radius = l.radius,
+                .linear_color = Vec3{l.r, l.g, l.b},
+                .intensity = l.intensity,
+                .source_id = static_cast<u32>(i + 1u),
+                .priority = l.priority == 0u ? LightPriorityTier::PersistentWorld : LightPriorityTier::SecondaryAccent,
+                .active = true,
+            });
+        }
+    } else if (frame_owned_local_lights) {
+        visual_fx.ClearLocalLights();
+        frame_owned_local_lights = false;
+    }
+    if (!frame.shadow_casters.empty()) {
+        visual_fx.ClearShadowCasters();
+        frame_owned_shadow_casters = true;
+        for (const auto& c : frame.shadow_casters) {
+            (void)visual_fx.SubmitShadowCaster(ShadowCasterDesc{
+                .anchor_pos = Vec3{c.x, c.y, c.z},
+                .foot_pos = Vec3{c.x, c.y, c.z},
+                .radius = c.radius,
+                .height = c.height,
+                .opacity = c.alpha,
+                .entity_id = static_cast<u32>(c.entity_id),
+                .grounded = true,
+                .active = true,
+            });
+        }
+    } else if (frame_owned_shadow_casters) {
+        visual_fx.ClearShadowCasters();
+        frame_owned_shadow_casters = false;
+    }
+
     world_lighting =
         BuildWorldLightingState(active_env, post_config, visual_fx, weather_particles, size, anim_time_sec);
-    batch_actor_meta.clear();
+    if (continuity_active) {
+        world_lighting.ambient_color *= std::max(0.0f, continuity_snapshot.ambient_scale);
+        world_lighting.shadow_strength_scale *= std::max(0.0f, continuity_snapshot.shadow_opacity);
+        world_lighting.continuity_ambient_scale = continuity_snapshot.ambient_scale;
+        world_lighting.continuity_shadow_opacity = continuity_snapshot.shadow_opacity;
+        world_lighting.continuity_water_intensity =
+            continuity_snapshot.water_intensity > 0.0f ? continuity_snapshot.water_intensity : 1.0f;
+        world_lighting.continuity_grade_strength = continuity_snapshot.grade_strength;
+        if (continuity_snapshot.water_intensity > 0.0f) {
+            world_lighting.weather.water_ripple_strength *= continuity_snapshot.water_intensity;
+        }
+    }
+    active_occlusion_reveal = world_lighting.occlusion_reveal;
+
+    batch_draw_meta.clear();
     has_draw_meta = !frame.draw_meta.empty();
     draw_meta_hash = has_draw_meta ? HashDrawMeta(frame.draw_meta) : 0u;
+    const usize quad_batch_start = 0u;
     const usize retained_batch_start = scene.batches.size();
     AppendRetainedMeshes(frame);
     const usize world_batch_start = scene.batches.size();
-    AppendWorldGeometryWithBasis(scene, frame, active_world_cam, has_world_cam, world_textures, &world_lighting);
-    if (has_draw_meta) {
-        ankerl::unordered_dense::map<u64, u8> meta_by_id{};
-        meta_by_id.reserve(frame.draw_meta.size());
-        u8 fallback_actor_mode = 0u;
-        for (const auto& m : frame.draw_meta) {
-            const u8 mode = ClassifyDrawMetaActorMode(m);
-            meta_by_id[m.draw_id] = mode;
-            if (mode != 0u && fallback_actor_mode == 0u) fallback_actor_mode = mode;
-        }
-        for (usize i = retained_batch_start; i < world_batch_start; ++i) {
-            const Batch& b = scene.batches[i];
-            if (b.retained_draw_idx < scene.retained_draws.size()) {
-                const u64 mesh_id = scene.retained_draws[b.retained_draw_idx].mesh_handle;
-                if (const auto it = meta_by_id.find(mesh_id); it != meta_by_id.end()) {
-                    batch_actor_meta[b.order] = it->second;
-                }
+    scene.projected_sprites.clear();
+    scene.projected_sprite_meta.clear();
+    const SpriteCompositionContext comp_ctx{
+        .registry = &sprite_extensions,
+        .script_hook = sprite_extension_hook ? &sprite_extension_hook : nullptr,
+        .area_id = active_area_id,
+        .anim_time_sec = static_cast<f64>(anim_time_sec),
+    };
+    AppendWorldGeometryWithBasis(scene, frame, active_world_cam, has_world_cam, world_textures, &world_lighting,
+                                 &comp_ctx);
+    const usize fx_batch_start = scene.batches.size();
+
+    active_actor_focus_uv = Vec2{-1.0f, -1.0f};
+    active_actor_focus_side = 0u;
+    if (!scene.projected_sprites.empty()) {
+        for (const ProjectedSprite& sp : scene.projected_sprites) {
+            if (sp.layer < 2 || sp.layer >= kUiOverlayMinLayer) continue;
+            const f32 cx = 0.5f * (sp.bl.x + sp.br.x);
+            const f32 cy = 0.5f * (sp.tl.y + sp.bl.y);
+            if (cx >= 0.0f && cx <= 1.0f && cy >= 0.0f && cy <= 1.0f) {
+                active_actor_focus_uv = Vec2{cx, cy};
+                active_actor_focus_side = active_is_battle ? (cx < 0.5f ? u8{1u} : u8{2u}) : u8{0u};
+                break;
             }
-        }
-        usize sprite_idx = 0u;
-        for (usize i = world_batch_start; i < scene.batches.size(); ++i) {
-            const Batch& b = scene.batches[i];
-            if (!IsActorSpriteBatch(b)) continue;
-            if (const auto it = meta_by_id.find(static_cast<u64>(sprite_idx)); it != meta_by_id.end()) {
-                batch_actor_meta[b.order] = it->second;
-            } else if (sprite_idx < frame.world_sprites.size()) {
-                const u64 tex_id = frame.world_sprites[sprite_idx].texture_id;
-                if (const auto tit = meta_by_id.find(tex_id); tit != meta_by_id.end()) {
-                    batch_actor_meta[b.order] = tit->second;
-                } else if (fallback_actor_mode != 0u) {
-                    batch_actor_meta[b.order] = fallback_actor_mode;
-                }
-            }
-            ++sprite_idx;
         }
     }
+
+    const auto build_batch_meta = [&](const contract::DrawMeta& m, f32 hint_x) noexcept -> BatchDrawMeta {
+        u8 side = static_cast<u8>(m.reserved & 3u);
+        if (side == 0u && active_is_battle && hint_x >= 0.0f) {
+            side = hint_x < 0.5f ? u8{1u} : u8{2u};
+        }
+        return BatchDrawMeta{
+            .actor_mode = ClassifyDrawMetaActorMode(m),
+            .is_occluder =
+                (m.flags & kDrawMetaFlagOccluderBit) != 0u || m.render_class == kDrawMetaRenderClassRaisedProp,
+            .is_water = m.render_class == kDrawMetaRenderClassWater,
+            .no_bloom = (m.flags & kDrawMetaFlagNoBloomBit) != 0u,
+            .battle_side = side,
+            .normal_tex_id = m.normal_tex_id,
+            .orm_tex_id = m.orm_tex_id,
+            .emissive_tex_id = m.emissive_tex_id,
+        };
+    };
+
+    ankerl::unordered_dense::map<u64, const contract::DrawMeta*> meta_by_id{};
+    ankerl::unordered_dense::set<u64> claimed_non_sprite_ids{};
+    std::vector<const contract::DrawMeta*> dynamic_mesh_metas{};
+    std::vector<const contract::DrawMeta*> sprite_only_metas{};
+    if (has_draw_meta) {
+        meta_by_id.reserve(frame.draw_meta.size());
+        for (const auto& m : frame.draw_meta) {
+            meta_by_id[m.draw_id] = &m;
+        }
+        // 1. Match 2D quads/triangles (e.g., 2D occluder walls or water quads tagged by batch index).
+        for (usize i = quad_batch_start; i < retained_batch_start; ++i) {
+            Batch& b = scene.batches[i];
+            if (const auto it = meta_by_id.find(static_cast<u64>(i));
+                it != meta_by_id.end() && (it->first & (kMeshDrawIdTagMask | kSpriteDrawIdTag)) == 0u) {
+                const BatchDrawMeta dm = build_batch_meta(*it->second, -1.0f);
+                batch_draw_meta[b.order] = dm;
+                b.suborder = PackBatchReceiverSuborder(dm, false, false);
+                claimed_non_sprite_ids.insert(it->first);
+            }
+        }
+        // 2. Match retained terrain/water/raised-prop meshes by namespaced tag or raw mesh handle.
+        for (usize i = retained_batch_start; i < world_batch_start; ++i) {
+            Batch& b = scene.batches[i];
+            if (b.retained_draw_idx >= scene.retained_draws.size()) continue;
+            const u64 mesh_id = scene.retained_draws[b.retained_draw_idx].mesh_handle;
+            const u64 tagged_id = kRetainedMeshDrawIdTag | (mesh_id & kDrawIdPayloadMask);
+            auto it = meta_by_id.find(tagged_id);
+            if (it == meta_by_id.end()) {
+                it = meta_by_id.find(mesh_id);
+                if (it != meta_by_id.end() && (it->first & kSpriteDrawIdTag) != 0u) it = meta_by_id.end();
+            }
+            if (it != meta_by_id.end()) {
+                const BatchDrawMeta dm = build_batch_meta(*it->second, -1.0f);
+                batch_draw_meta[b.order] = dm;
+                b.suborder = PackBatchReceiverSuborder(dm, false, false);
+                claimed_non_sprite_ids.insert(it->first);
+            }
+        }
+        dynamic_mesh_metas.reserve(frame.world_meshes.size());
+        sprite_only_metas.reserve(frame.draw_meta.size());
+        for (const auto& m : frame.draw_meta) {
+            if ((m.draw_id & kDynamicMeshDrawIdTag) != 0u) {
+                dynamic_mesh_metas.push_back(&m);
+                continue;
+            }
+            if ((m.draw_id & kRetainedMeshDrawIdTag) != 0u) continue;
+            if (claimed_non_sprite_ids.contains(m.draw_id)) continue;
+            sprite_only_metas.push_back(&m);
+        }
+    }
+
+    // 3. Classify dynamic meshes, CPU shadow quads, and sorted projected sprites inside
+    // [world_batch_start..fx_batch_start).
+    const usize total_sprite_verts = scene.projected_sprites.size() * kSpriteBatchVertexStride;
+    const bool has_emitted_sprites =
+        !frame.world_sprites.empty() && !scene.projected_sprites.empty() && total_sprite_verts <= scene.vertices.size();
+    const usize sprite_verts_start =
+        has_emitted_sprites ? (scene.vertices.size() - total_sprite_verts) : scene.vertices.size();
+
+    // Reconstruct the exact sorted sprite order emitted by EmitSortedProjectedSprites and resolve each sprite's
+    // metadata.
+    struct ResolvedSpriteMeta {
+        BatchDrawMeta meta{};
+        bool preserve_receiver = false;
+    };
+    std::vector<ResolvedSpriteMeta> sorted_sprite_meta{};
+    if (has_emitted_sprites) {
+        const usize n_sprites = scene.projected_sprites.size();
+        std::vector<u32> sorted_indices(n_sprites);
+        for (u32 k = 0u; k < static_cast<u32>(n_sprites); ++k) sorted_indices[k] = k;
+        if (n_sprites > 1u) {
+            std::ranges::sort(sorted_indices, [&](u32 a, u32 b) noexcept {
+                const ProjectedSprite& sa = scene.projected_sprites[a];
+                const ProjectedSprite& sb = scene.projected_sprites[b];
+                if (sa.layer != sb.layer) return sa.layer < sb.layer;
+                if (sa.sort_depth != sb.sort_depth) return sa.sort_depth > sb.sort_depth;
+                return a < b;
+            });
+        }
+        const bool exact_sprite_positional = has_draw_meta && sprite_only_metas.size() == frame.world_sprites.size();
+        const auto find_sprite_meta = [&](const ProjectedSpriteMeta& pmeta) noexcept -> const contract::DrawMeta* {
+            if (!has_draw_meta) return nullptr;
+            const auto eligible = [&](const contract::DrawMeta* m) noexcept {
+                return m != nullptr && (m->draw_id & kMeshDrawIdTagMask) == 0u &&
+                       !claimed_non_sprite_ids.contains(m->draw_id);
+            };
+            if (pmeta.parent_entity_id != 0u) {
+                if (const auto it = meta_by_id.find(pmeta.parent_entity_id);
+                    it != meta_by_id.end() && eligible(it->second)) {
+                    return it->second;
+                }
+            }
+            if (const auto it =
+                    meta_by_id.find(kSpriteDrawIdTag | (static_cast<u64>(pmeta.source_index) & kDrawIdPayloadMask));
+                it != meta_by_id.end() && eligible(it->second)) {
+                return it->second;
+            }
+            if (pmeta.texture_id != 0u) {
+                if (const auto it = meta_by_id.find(pmeta.texture_id); it != meta_by_id.end() && eligible(it->second)) {
+                    return it->second;
+                }
+                if (const auto it = meta_by_id.find(kSpriteDrawIdTag | (pmeta.texture_id & kDrawIdPayloadMask));
+                    it != meta_by_id.end() && eligible(it->second)) {
+                    return it->second;
+                }
+                const u64 low48 = pmeta.texture_id & kDrawIdLow48Mask;
+                if (low48 != 0u) {
+                    for (const contract::DrawMeta* m : sprite_only_metas) {
+                        if ((m->draw_id & kDrawIdLow48Mask) == low48) return m;
+                    }
+                }
+            }
+            if (exact_sprite_positional && pmeta.source_index < sprite_only_metas.size()) {
+                return sprite_only_metas[pmeta.source_index];
+            }
+            if (const auto it = meta_by_id.find(static_cast<u64>(pmeta.source_index));
+                it != meta_by_id.end() && eligible(it->second) &&
+                (it->second->render_class == kDrawMetaRenderClassActor ||
+                 it->second->render_class == kDrawMetaRenderClassEffect)) {
+                return it->second;
+            }
+            return nullptr;
+        };
+
+        sorted_sprite_meta.resize(n_sprites);
+        for (usize k = 0u; k < n_sprites; ++k) {
+            const u32 idx = sorted_indices[k];
+            const ProjectedSprite& sp = scene.projected_sprites[idx];
+            const f32 hint_x = 0.5f * (sp.bl.x + sp.br.x);
+            const contract::DrawMeta* matched =
+                idx < scene.projected_sprite_meta.size() ? find_sprite_meta(scene.projected_sprite_meta[idx]) : nullptr;
+            ResolvedSpriteMeta resolved{};
+            if (matched != nullptr) {
+                resolved.meta = build_batch_meta(*matched, hint_x);
+                resolved.preserve_receiver = matched->render_class == kDrawMetaRenderClassEffect &&
+                                             sp.blend == sim::BlendMode::Alpha && !sp.depth_write;
+            } else if (sp.layer >= 2 && sp.layer < kUiOverlayMinLayer && sp.blend == sim::BlendMode::Alpha) {
+                // Legacy/untagged sprites without DrawMeta retain default grounded actor classification.
+                resolved.meta.actor_mode = 1u;
+                if (active_is_battle && hint_x >= 0.0f) {
+                    resolved.meta.battle_side = hint_x < 0.5f ? u8{1u} : u8{2u};
+                }
+            }
+            sorted_sprite_meta[k] = resolved;
+        }
+    }
+
+    std::vector<Batch> split_world_batches{};
+    split_world_batches.reserve(fx_batch_start - world_batch_start + 8u);
+    usize dynamic_mesh_idx = 0u;
+    const auto resolve_dynamic_mesh_meta = [&](usize batch_idx, Batch& target_batch) noexcept {
+        const contract::DrawMeta* matched = nullptr;
+        const usize src_mesh = target_batch.source_world_mesh;
+        if (src_mesh != kInvalidWorldMesh && src_mesh < dynamic_mesh_metas.size()) {
+            matched = dynamic_mesh_metas[src_mesh];
+        } else if (dynamic_mesh_idx < dynamic_mesh_metas.size()) {
+            matched = dynamic_mesh_metas[dynamic_mesh_idx];
+        } else if (const auto it = meta_by_id.find(static_cast<u64>(batch_idx));
+                   it != meta_by_id.end() && it->second->render_class != kDrawMetaRenderClassActor) {
+            matched = it->second;
+        }
+        ++dynamic_mesh_idx;
+        target_batch.source_world_mesh = kInvalidWorldMesh;
+        const bool explicit_dynamic = (matched != nullptr && (matched->draw_id & kDynamicMeshDrawIdTag) != 0u);
+        if (matched != nullptr && (explicit_dynamic || matched->render_class != kDrawMetaRenderClassActor)) {
+            const BatchDrawMeta dm = build_batch_meta(*matched, -1.0f);
+            batch_draw_meta[target_batch.order] = dm;
+            target_batch.suborder = PackBatchReceiverSuborder(dm, false, false);
+        }
+    };
+    for (usize i = world_batch_start; i < fx_batch_start; ++i) {
+        Batch b = scene.batches[i];
+        if (IsShadowQuadBatch(b)) {
+            b.suborder = PackBatchReceiverSuborder(BatchDrawMeta{}, true, true);
+            split_world_batches.push_back(b);
+            continue;
+        }
+        if (has_emitted_sprites && !b.indexed_quads && b.retained_draw_idx == kInvalidRetainedDraw &&
+            b.start + b.count > sprite_verts_start) {
+            // If a dynamic world mesh merged with the first emitted sprite in Scene::Begin, split the mesh prefix off.
+            if (b.start < sprite_verts_start) {
+                Batch mesh_part = b;
+                mesh_part.count = sprite_verts_start - b.start;
+                if (has_draw_meta) {
+                    resolve_dynamic_mesh_meta(i, mesh_part);
+                } else {
+                    mesh_part.source_world_mesh = kInvalidWorldMesh;
+                }
+                split_world_batches.push_back(mesh_part);
+                b.start = sprite_verts_start;
+                b.count -= mesh_part.count;
+                b.source_world_mesh = kInvalidWorldMesh;
+                b.order = scene.next_batch_order++;
+            }
+            const usize k_begin = (b.start - sprite_verts_start) / kSpriteBatchVertexStride;
+            const usize k_count = b.count / kSpriteBatchVertexStride;
+            if (k_count == 0u || k_begin + k_count > sorted_sprite_meta.size()) {
+                split_world_batches.push_back(b);
+                continue;
+            }
+            usize run_start = 0u;
+            while (run_start < k_count) {
+                const ResolvedSpriteMeta& first_rm = sorted_sprite_meta[k_begin + run_start];
+                usize run_end = run_start + 1u;
+                while (run_end < k_count) {
+                    const ResolvedSpriteMeta& next_rm = sorted_sprite_meta[k_begin + run_end];
+                    if (!SameBatchDrawMeta(first_rm.meta, next_rm.meta) ||
+                        first_rm.preserve_receiver != next_rm.preserve_receiver) {
+                        break;
+                    }
+                    ++run_end;
+                }
+                Batch sub = b;
+                sub.start = b.start + run_start * kSpriteBatchVertexStride;
+                sub.count = (run_end - run_start) * kSpriteBatchVertexStride;
+                sub.order = (run_start == 0u) ? b.order : scene.next_batch_order++;
+                sub.suborder = PackBatchReceiverSuborder(first_rm.meta, false, first_rm.preserve_receiver);
+                batch_draw_meta[sub.order] = first_rm.meta;
+                split_world_batches.push_back(sub);
+                run_start = run_end;
+            }
+            continue;
+        }
+        // Dynamic world mesh batch (clear source_world_mesh so compatible batches merge post-DrawMeta).
+        if (has_draw_meta) {
+            resolve_dynamic_mesh_meta(i, b);
+        } else {
+            b.source_world_mesh = kInvalidWorldMesh;
+        }
+        split_world_batches.push_back(b);
+    }
+    if (split_world_batches.size() != (fx_batch_start - world_batch_start)) {
+        scene.batches.erase(scene.batches.begin() + static_cast<core::isize>(world_batch_start),
+                            scene.batches.begin() + static_cast<core::isize>(fx_batch_start));
+        scene.batches.insert(scene.batches.begin() + static_cast<core::isize>(world_batch_start),
+                             split_world_batches.begin(), split_world_batches.end());
+    } else {
+        std::copy(split_world_batches.begin(), split_world_batches.end(),
+                  scene.batches.begin() + static_cast<core::isize>(world_batch_start));
+    }
+
+    const usize post_world_fx_start = scene.batches.size();
     scene.AppendFxGeometry(visual_fx, weather_particles, size, &world_lighting);
+    for (usize i = post_world_fx_start; i < scene.batches.size(); ++i) {
+        Batch& b = scene.batches[i];
+        if (b.layer < kUiOverlayMinLayer && !b.depth_test && !b.depth_write && b.blend == sim::BlendMode::Alpha) {
+            const bool is_shadow = b.layer == 1 && !b.image && b.indexed_quads;
+            b.suborder = PackBatchReceiverSuborder(BatchDrawMeta{}, is_shadow, true);
+        }
+    }
     if (!BuildSceneCaptions(scene, atlas, frame.labels, size)) return false;
     if (scene.Empty()) return true;
     if (!atlas.Upload(device)) return false;
@@ -216,7 +689,8 @@ PipelineHandle Renderer::Impl::PipelineFor(const PipelineQuery& query) {
         const usize ui_idx = UiPipelineIndex(rhi_blend, query.solid_flash);
         return query.alpha_mask ? ui_mask_pipelines[ui_idx] : ui_pipelines[ui_idx];
     }
-    const usize idx = PipelineIndex(rhi_blend, query.depth_test, query.depth_write, query.solid_flash);
+    const usize idx =
+        PipelineIndex(rhi_blend, query.depth_test, query.depth_write, query.alpha_mask ? false : query.solid_flash);
     if (!query.alpha_mask) return query.hdr ? hd_pipelines[idx] : pipelines[idx];
     auto& table = query.hdr ? hd_mask_pipelines : mask_pipelines;
     if (table[idx]) return table[idx];
@@ -296,13 +770,17 @@ bool Renderer::Impl::IssueBatchDraw(CommandListHandle cmd, const Batch& batch, B
 bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, const DrawBatchArgs& args,
                                DrawBatchState& state) {
     const bool is_retained = batch.retained_draw_idx != kInvalidRetainedDraw;
+    const bool alpha_mask = !batch.image && atlas.IsR8Mask();
+    const bool preserve_receiver = args.hdr && !is_retained && !batch.present_image && !args.depthless_ui &&
+                                   batch.blend == sim::BlendMode::Alpha && !batch.depth_write &&
+                                   (batch.suborder & kSuborderPreserveReceiverBit) != 0;
     const PipelineQuery pquery{
         .blend = batch.blend,
         .depth_test = batch.depth_test,
         .depth_write = batch.depth_write,
         .solid_flash = batch.solid_flash,
         .hdr = args.hdr,
-        .alpha_mask = !batch.image && atlas.IsR8Mask(),
+        .alpha_mask = alpha_mask,
         .depthless_ui = args.depthless_ui,
     };
     PipelineHandle desired{};
@@ -310,6 +788,19 @@ bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, const 
         desired = args.depthless_ui ? present_target_pipeline : present_pipeline;
     } else if (is_retained) {
         desired = EnsureWorldPipeline(pquery);
+    } else if (preserve_receiver) {
+        // Odd flash slots in hd_mask_pipelines are unused by CreateMaskPipeline (which ignores solid_flash)
+        // and automatically destroyed with DestroyHdHandles on shutdown / shader reload.
+        const usize slot = PipelineIndex(BlendState::Alpha, batch.depth_test, !alpha_mask, true);
+        if (!hd_mask_pipelines[slot]) {
+            const auto& frag_blob = alpha_mask || world_precise_shaders.frag_hd_normal.empty()
+                                        ? mask_shaders.frag_hd_mask
+                                        : world_precise_shaders.frag_hd_normal;
+            hd_mask_pipelines[slot] = CreateReceiverPreservingHdrPipeline(
+                device, mask_shaders.vertex, frag_blob, hdr_format, depth_format, BlendState::Alpha, batch.depth_test,
+                false, alpha_mask ? "scene_hd_shadow_mask" : "scene_hd_preserve_receiver");
+        }
+        desired = hd_mask_pipelines[slot];
     } else {
         desired = PipelineFor(pquery);
     }
@@ -337,24 +828,51 @@ bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, const 
     if (!device.CmdBindFragmentSampler(cmd, texture, sampler, 0u)) return false;
     if (args.hdr) {
         const bool has_brightmap = static_cast<bool>(batch.brightmap);
-        u8 actor_mode = 0u;
-        if (has_draw_meta) {
-            if (const auto it = batch_actor_meta.find(batch.order); it != batch_actor_meta.end()) {
-                actor_mode = it->second;
-            } else if (IsActorSpriteBatch(batch)) {
-                actor_mode = 1u;
-            }
-        } else if (IsActorSpriteBatch(batch)) {
-            actor_mode = 1u;
+        BatchDrawMeta dmeta{};
+        if (const auto it = batch_draw_meta.find(batch.order); it != batch_draw_meta.end()) {
+            dmeta = it->second;
         }
-        if (has_brightmap != state.bound_brightmap_active || actor_mode != state.bound_actor_mode) {
+        if (preserve_receiver) {
+            // Force actor_mode = 0 so out_receiver.a = 0 and Additive target-1 blending leaves scene_receiver
+            // untouched.
+            dmeta.actor_mode = 0u;
+        }
+        const TextureHandle normal_tex = LookupWorldTexture(world_textures, dmeta.normal_tex_id, nullptr);
+        const TextureHandle orm_tex = LookupWorldTexture(world_textures, dmeta.orm_tex_id, nullptr);
+        const TextureHandle emissive_tex = LookupWorldTexture(world_textures, dmeta.emissive_tex_id, nullptr);
+        const bool has_normal = static_cast<bool>(normal_tex);
+        const bool has_orm = static_cast<bool>(orm_tex);
+        const bool has_emissive = static_cast<bool>(emissive_tex);
+        const u32 rcv_flags =
+            PackBatchReceiverFlags(dmeta.is_occluder, dmeta.is_water, dmeta.no_bloom, dmeta.battle_side);
+        if (!state.uniforms_bound || has_brightmap != state.bound_brightmap_active ||
+            dmeta.actor_mode != state.bound_actor_mode || has_normal != state.bound_has_normal ||
+            has_orm != state.bound_has_orm || has_emissive != state.bound_has_emissive ||
+            rcv_flags != state.bound_receiver_flags) {
             UnifiedSceneHdUniforms scene_u = BuildUnifiedSceneHdUniforms(world_lighting, has_brightmap);
-            scene_u.viewport_inv.w = static_cast<f32>(actor_mode);
+            scene_u.viewport_inv.w = static_cast<f32>(dmeta.actor_mode);
+            scene_u.material_meta = Vec4{has_normal ? 1.0f : 0.0f, has_orm ? 1.0f : 0.0f, has_emissive ? 1.0f : 0.0f,
+                                         static_cast<f32>(rcv_flags)};
+            scene_u.battle_occlusion = Vec4{active_is_battle ? 1.0f : 0.0f, static_cast<f32>(dmeta.battle_side),
+                                            active_actor_focus_uv.x, active_actor_focus_uv.y};
             if (!device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&scene_u, 1u}))) return false;
             state.bound_brightmap_active = has_brightmap;
-            state.bound_actor_mode = actor_mode;
+            state.bound_actor_mode = dmeta.actor_mode;
+            state.bound_has_normal = has_normal;
+            state.bound_has_orm = has_orm;
+            state.bound_has_emissive = has_emissive;
+            state.bound_receiver_flags = rcv_flags;
+            state.uniforms_bound = true;
         }
-        if (!device.CmdBindFragmentSampler(cmd, has_brightmap ? batch.brightmap : black_tex, nearest, 1u)) return false;
+        constexpr u32 kNormalSlot = 2u;
+        constexpr u32 kOrmSlot = 3u;
+        constexpr u32 kEmissiveSlot = 4u;
+        if (!device.CmdBindFragmentSampler(cmd, has_brightmap ? batch.brightmap : black_tex, nearest, 1u) ||
+            !device.CmdBindFragmentSampler(cmd, has_normal ? normal_tex : black_tex, nearest, kNormalSlot) ||
+            !device.CmdBindFragmentSampler(cmd, has_orm ? orm_tex : black_tex, nearest, kOrmSlot) ||
+            !device.CmdBindFragmentSampler(cmd, has_emissive ? emissive_tex : black_tex, nearest, kEmissiveSlot)) {
+            return false;
+        }
     }
     return IssueBatchDraw(cmd, batch, state.bound_index_buffer);
 }
@@ -395,37 +913,156 @@ bool Renderer::Impl::RenderLdrScenePass(CommandListHandle cmd, TextureHandle tar
 
 bool Renderer::Impl::RenderWorldHdToTarget(CommandListHandle cmd, TextureHandle target, UVec2 extent, Vec4 clear,
                                            bool use_bloom) {
-    const UnifiedSceneHdUniforms scene_u = BuildUnifiedSceneHdUniforms(world_lighting, false);
-    const DisplayRectPx full_rect{0, 0, static_cast<i32>(extent.x), static_cast<i32>(extent.y)};
-    const std::array<ColorAttachmentDesc, 2> hdr_attach{{
-        ColorAttachmentDesc{hdr_color, LoadOp::Clear, StoreOp::Store, clear, true},
-        ColorAttachmentDesc{scene_receiver, LoadOp::Clear, StoreOp::Store, Vec4{0.0f, 0.0f, 0.0f, 0.0f}, true},
-    }};
-    RenderPassDesc hdr_pass{};
-    hdr_pass.debug_name = "scene_hdr";
-    hdr_pass.color_attachments = hdr_attach;
-    hdr_pass.depth_attachment = DepthAttachmentDesc{depth, LoadOp::Clear, StoreOp::DontCare, 1.0f, true};
-    device.CmdBeginPass(cmd, hdr_pass);
-    const bool ok =
-        device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&scene_u, 1u})) &&
-        RenderBatchRange(cmd,
-                         BatchRangeDesc{.extent = extent, .present_dst = full_rect, .hdr = true, .only_world = true});
-    device.CmdEndPass(cmd);
-    if (!ok) return false;
-    const bool use_rc = post_config.radiance_cascades != LightingQuality::Off && caps.supports_compute &&
-                        device.Valid(rc_compute_pso) && device.Valid(rc_c0) && device.Valid(rc_c1) &&
-                        rc_grid_size.x > 0u && rc_grid_size.y > 0u;
-    const bool use_lighting_pass =
-        (use_rc || post_config.ambient_occlusion != LightingQuality::Off || post_config.modern_shadows ||
-         post_config.soft_shadows != LightingQuality::Off || post_config.contact_shadows != EffectIntensity::Off) &&
-        device.Valid(ao_shadow_pso) && device.Valid(hdr_lit);
-    if (use_lighting_pass) {
-        if (use_rc && !RenderRadianceCascadesPass(cmd, extent)) return false;
-        if (!RenderLightingAoShadowPass(cmd, extent, use_rc)) return false;
+    const Hd2dPassPlan post_plan = PlanHd2dPasses(post_config, extent.x, extent.y, caps);
+    last_post_pass_count = post_plan.passes.size();
+
+    bool plan_has_bloom_extract = false;
+    bool plan_has_bloom_blur = false;
+    for (const Hd2dPassDesc& p : post_plan.passes) {
+        if (p.kind == Hd2dPassKind::BloomExtract) plan_has_bloom_extract = true;
+        if (p.kind == Hd2dPassKind::BloomBlur) plan_has_bloom_blur = true;
     }
-    const TextureHandle lit_source = use_lighting_pass ? hdr_lit : hdr_color;
-    if (use_bloom && !RenderBloomPasses(cmd, lit_source)) return false;
-    return RenderCompositePass(cmd, target, lit_source, use_bloom);
+    const bool run_bloom = use_bloom && plan_has_bloom_extract && plan_has_bloom_blur;
+
+    const bool is_fishing_phase =
+        static_cast<PresentationPhase>(std::min<u8>(
+            active_env.presentation_phase, static_cast<u8>(PresentationPhase::Substate))) == PresentationPhase::Fishing;
+    const bool use_rc = !is_fishing_phase && post_config.radiance_cascades != LightingQuality::Off &&
+                        caps.supports_compute && device.Valid(rc_compute_pso) && device.Valid(rc_c0) &&
+                        device.Valid(rc_c1) && rc_grid_size.x > 0u && rc_grid_size.y > 0u;
+    const bool use_lighting_pass =
+        !is_fishing_phase &&
+        (use_rc || post_config.ambient_occlusion != LightingQuality::Off || post_config.modern_shadows ||
+         post_config.soft_shadows != LightingQuality::Off || post_config.contact_shadows != EffectIntensity::Off ||
+         post_config.occlusion_reveal != 0u || post_config.water_effects != EffectIntensity::Off ||
+         post_config.pbr_shading != EffectIntensity::Off) &&
+        device.Valid(ao_shadow_pso) && device.Valid(hdr_lit);
+
+    // Wire PlanHd2dPasses multi-pass post-FX through FrameGraph.
+    post_frame_graph.Reset();
+    const FGResourceHandle fg_hdr_color = post_frame_graph.ImportTexture(
+        hdr_color, TextureDesc{extent.x, extent.y, 1u, hdr_format, "hdr_color", true, true});
+    const FGResourceHandle fg_receiver = post_frame_graph.ImportTexture(
+        scene_receiver, TextureDesc{extent.x, extent.y, 1u, TextureFormat::RGBA16Float, "scene_receiver", true, true});
+    const FGResourceHandle fg_target = post_frame_graph.ImportTexture(
+        target, TextureDesc{extent.x, extent.y, 1u, swapchain_format, "hd_target", true, true});
+
+    bool pass_ok = true;
+    Renderer::Impl* const self = this;
+    bool* const ok_ptr = &pass_ok;
+
+    post_frame_graph.AddPass(
+        "scene_hdr", {{fg_hdr_color, FGAccess::Write}, {fg_receiver, FGAccess::Write}}, false,
+        post_frame_graph.AllocCallback([self, ok_ptr, extent, clear](Device& dev, CommandListHandle c) noexcept {
+            if (!*ok_ptr) return;
+            const UnifiedSceneHdUniforms scene_u = BuildUnifiedSceneHdUniforms(self->world_lighting, false);
+            const DisplayRectPx full_rect{0, 0, static_cast<i32>(extent.x), static_cast<i32>(extent.y)};
+            const std::array<ColorAttachmentDesc, 2> hdr_attach{{
+                ColorAttachmentDesc{self->hdr_color, LoadOp::Clear, StoreOp::Store, clear, true},
+                ColorAttachmentDesc{self->scene_receiver, LoadOp::Clear, StoreOp::Store, Vec4{0.0f, 0.0f, 0.0f, 0.0f},
+                                    true},
+            }};
+            RenderPassDesc hdr_pass{};
+            hdr_pass.debug_name = "scene_hdr";
+            hdr_pass.color_attachments = hdr_attach;
+            hdr_pass.depth_attachment = DepthAttachmentDesc{self->depth, LoadOp::Clear, StoreOp::DontCare, 1.0f, true};
+            dev.CmdBeginPass(c, hdr_pass);
+            const bool ok =
+                dev.CmdPushFragmentUniform(c, 0u, std::as_bytes(std::span{&scene_u, 1u})) &&
+                self->RenderBatchRange(
+                    c, BatchRangeDesc{.extent = extent, .present_dst = full_rect, .hdr = true, .only_world = true});
+            dev.CmdEndPass(c);
+            *ok_ptr = *ok_ptr && ok;
+        }));
+
+    FGResourceHandle fg_lit_source = fg_hdr_color;
+    TextureHandle lit_source_tex = hdr_color;
+    if (use_lighting_pass) {
+        const FGResourceHandle fg_hdr_lit = post_frame_graph.ImportTexture(
+            hdr_lit, TextureDesc{extent.x, extent.y, 1u, hdr_format, "hdr_lit", true, true});
+        if (use_rc) {
+            const FGResourceHandle fg_rc0 = post_frame_graph.ImportTexture(
+                rc_c0, TextureDesc{rc_grid_size.x, rc_grid_size.y, 1u, TextureFormat::RGBA16Float, "rc_c0", false, true,
+                                   true, false});
+            const FGResourceHandle fg_rc1 = post_frame_graph.ImportTexture(
+                rc_c1, TextureDesc{rc_grid_size.x, rc_grid_size.y, 1u, TextureFormat::RGBA16Float, "rc_c1", false, true,
+                                   true, false});
+            post_frame_graph.AddPass(
+                "light_rc",
+                {{fg_hdr_color, FGAccess::Read},
+                 {fg_receiver, FGAccess::Read},
+                 {fg_rc0, FGAccess::Write},
+                 {fg_rc1, FGAccess::Write}},
+                false, post_frame_graph.AllocCallback([self, ok_ptr, extent](Device&, CommandListHandle c) noexcept {
+                    if (!*ok_ptr) return;
+                    *ok_ptr = *ok_ptr && self->RenderRadianceCascadesPass(c, extent);
+                }));
+            post_frame_graph.AddPass(
+                "light_ao_shadow",
+                {{fg_hdr_color, FGAccess::Read},
+                 {fg_receiver, FGAccess::Read},
+                 {fg_rc0, FGAccess::Read},
+                 {fg_rc1, FGAccess::Read},
+                 {fg_hdr_lit, FGAccess::Write}},
+                false, post_frame_graph.AllocCallback([self, ok_ptr, extent](Device&, CommandListHandle c) noexcept {
+                    if (!*ok_ptr) return;
+                    *ok_ptr = *ok_ptr && self->RenderLightingAoShadowPass(c, extent, true);
+                }));
+        } else {
+            post_frame_graph.AddPass(
+                "light_ao_shadow",
+                {{fg_hdr_color, FGAccess::Read}, {fg_receiver, FGAccess::Read}, {fg_hdr_lit, FGAccess::Write}}, false,
+                post_frame_graph.AllocCallback([self, ok_ptr, extent](Device&, CommandListHandle c) noexcept {
+                    if (!*ok_ptr) return;
+                    *ok_ptr = *ok_ptr && self->RenderLightingAoShadowPass(c, extent, false);
+                }));
+        }
+        fg_lit_source = fg_hdr_lit;
+        lit_source_tex = hdr_lit;
+    }
+
+    FGResourceHandle fg_bloom_out{};
+    if (run_bloom) {
+        fg_bloom_out = post_frame_graph.ImportTexture(
+            bloom_a, TextureDesc{bloom_size.x, bloom_size.y, 1u, hdr_format, "bloom_a", true, true});
+        post_frame_graph.AddPass(
+            "hd2d_bloom",
+            {{fg_lit_source, FGAccess::Read}, {fg_receiver, FGAccess::Read}, {fg_bloom_out, FGAccess::Write}}, false,
+            post_frame_graph.AllocCallback([self, ok_ptr, lit_source_tex](Device&, CommandListHandle c) noexcept {
+                if (!*ok_ptr) return;
+                *ok_ptr = *ok_ptr && self->RenderBloomPasses(c, lit_source_tex);
+            }));
+    }
+
+    const Hd2dPassPlan* const plan_ptr = &post_plan;
+    if (run_bloom) {
+        post_frame_graph.AddPass("hd2d_composite",
+                                 {{fg_lit_source, FGAccess::Read},
+                                  {fg_bloom_out, FGAccess::Read},
+                                  {fg_receiver, FGAccess::Read},
+                                  {fg_target, FGAccess::Write}},
+                                 true,
+                                 post_frame_graph.AllocCallback([self, ok_ptr, target, lit_source_tex,
+                                                                 plan_ptr](Device&, CommandListHandle c) noexcept {
+                                     if (!*ok_ptr) return;
+                                     *ok_ptr = *ok_ptr &&
+                                               self->RenderCompositePass(c, target, lit_source_tex, true, *plan_ptr);
+                                 }));
+    } else {
+        post_frame_graph.AddPass(
+            "hd2d_composite",
+            {{fg_lit_source, FGAccess::Read}, {fg_receiver, FGAccess::Read}, {fg_target, FGAccess::Write}}, true,
+            post_frame_graph.AllocCallback(
+                [self, ok_ptr, target, lit_source_tex, plan_ptr](Device&, CommandListHandle c) noexcept {
+                    if (!*ok_ptr) return;
+                    *ok_ptr = *ok_ptr && self->RenderCompositePass(c, target, lit_source_tex, false, *plan_ptr);
+                }));
+    }
+
+    const FGCompileResult compiled = post_frame_graph.Compile();
+    last_post_pass_count = compiled.alive_passes;
+    post_frame_graph.ExecuteInto(device, cmd);
+    return pass_ok;
 }
 
 bool Renderer::Impl::RenderUiOverlayPass(CommandListHandle cmd, TextureHandle target, UVec2 extent,

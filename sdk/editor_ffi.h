@@ -183,6 +183,13 @@ ENGINE_EDITOR_API engine_editor_status_t engine_editor_luau_take_rule_error(engi
                                                                             char* out_error, size_t error_cap,
                                                                             size_t* out_written);
 
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_cook_inspect_json(const engine_editor_session_t* session,
+                                                                         char* out_json, size_t cap,
+                                                                         size_t* out_written);
+
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_cook_recook(engine_editor_session_t* session,
+                                                                   const char* virtual_path);
+
 #ifdef __cplusplus
 }
 #endif

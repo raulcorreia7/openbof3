@@ -1,8 +1,8 @@
-<rml>
+<template name="toast_stack" content="component-toast-stack">
 <head>
     <title>Toast Stack Component</title>
     <link type="text/rcss" href="../styles/tokens.rcss" />
-    <link type="text/rcss" href="../styles/components.rcss" />
+    <link type="text/rcss" href="../styles/overlay_skin.rcss" />
 </head>
 <body data-model="bof3_ui">
     <div id="component-toast-stack" class="ui-toast-stack">
@@ -14,4 +14,4 @@
         </div>
     </div>
 </body>
-</rml>
+</template>

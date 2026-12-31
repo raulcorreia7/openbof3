@@ -11,10 +11,10 @@ float3 lightAt(float2 p, float2 radMax, float2 invRadSize, float3 centerLight)
     float2 c2 = clamp(center + float2(-0.5, 0.0), float2(0.5, 0.5), radMax) * invRadSize;
     float2 c3 = clamp(center + float2(0.0, 0.5), float2(0.5, 0.5), radMax) * invRadSize;
     float2 c4 = clamp(center + float2(0.0, -0.5), float2(0.5, 0.5), radMax) * invRadSize;
-    return centerLight * 0.44 +
+    return centerLight * 0.52 +
            (radiance.SampleLevel(c1, 0.0).rgb + radiance.SampleLevel(c2, 0.0).rgb +
             radiance.SampleLevel(c3, 0.0).rgb + radiance.SampleLevel(c4, 0.0).rgb) *
-               0.14;
+               0.12;
 }
 
 float3 bounce(float2 p, bool actor, float2 maskToSrc, float2 radMax, float2 invRadSize)
@@ -23,18 +23,21 @@ float3 bounce(float2 p, bool actor, float2 maskToSrc, float2 radMax, float2 invR
     for (int i = 0; i < 4; ++i)
     {
         float2 q = p + float2(i < 2 ? -2.0 : 2.0, (i & 1) == 0 ? -2.0 : 2.0);
+        float3 incidentLin = lightAtSingle(q, radMax, invRadSize);
+        // Hoist zero-flux early-out before mask and scene.Load albedo fetches.
+        if (max3(incidentLin) < 1e-4)
+            continue;
         float neighbor = surface(q).a;
         if (neighbor < 0.1 || surface((p + q) * 0.5).a < 0.1)
             continue;
         float3 albedo = colorAt(q, maskToSrc);
         float3 albedoLin = albedo * albedo;
-        float3 incidentLin = lightAtSingle(q, radMax, invRadSize);
         float3 tint = lerp(float3(1.0, 1.0, 1.0), albedoLin * 1.35, 0.55);
         reflected += incidentLin * albedoLin * tint;
         if (actor && neighbor > 0.9)
             reflected += incidentLin * lerp(float3(1.0, 1.0, 1.0), albedoLin, 0.35) * 0.12;
     }
-    return reflected * 0.04;
+    return reflected * 0.036;
 }
 
 // Sample the lit receiver below the sprite's anchor. A bright floor can return
@@ -42,13 +45,15 @@ float3 bounce(float2 p, bool actor, float2 maskToSrc, float2 radMax, float2 invR
 float3 floorBounce(float2 p, float height, float2 maskToSrc, float2 radMax, float2 invRadSize)
 {
     float2 q = float2(p.x, floor(p.y + height) + 1.5);
-    if (q.y >= maskRect.w || surface(q).a < 253.5 / 255.0)
-        return 0.0;
-    float3 pigment = srgbToLinear(colorAt(q, maskToSrc));
+    if (q.y >= maskRect.w)
+        return float3(0.0, 0.0, 0.0);
     float3 incident = lightAtSingle(q, radMax, invRadSize);
+    if (max3(incident) < 1e-4 || surface(q).a < 253.5 / 255.0)
+        return float3(0.0, 0.0, 0.0);
+    float3 pigment = srgbToLinear(colorAt(q, maskToSrc));
     float3 reflected = incident * (0.32 + 0.68 * pigment);
     float fade = 1.0 - smoothstep(0.0, 12.0, height);
-    return reflected * (0.18 * fade / (1.0 + 2.0 * max3(incident)));
+    return reflected * (0.126 * fade / (1.0 + 2.0 * max3(incident)));
 }
 
 float3 rim(float2 p, int2 fragPx, int2 srcMin, int2 srcMax, float3 baseSrgb, float2 radMax,
@@ -56,6 +61,7 @@ float3 rim(float2 p, int2 fragPx, int2 srcMin, int2 srcMax, float3 baseSrgb, flo
 {
     static const float2 taps[3] = { float2(-1.0, 0.0), float2(0.0, -1.0), float2(1.0, 0.0) };
     static const int2 itaps[3] = { int2(-1, 0), int2(0, -1), int2(1, 0) };
+    static const float skyWeights[3] = { 0.55, 1.0, 0.55 };
     bool nearBoundary = surface(p + float2(0.0, 1.0)).a > 0.9;
     for (int i = 0; i < 3; ++i)
         nearBoundary = nearBoundary || surface(p + taps[i]).a > 0.9;
@@ -73,7 +79,7 @@ float3 rim(float2 p, int2 fragPx, int2 srcMin, int2 srcMax, float3 baseSrgb, flo
         float sil = smoothstep(0.10, 0.28, contrast);
         if (sil <= 0.0)
             continue;
-        float3 sky = float3(0.020, 0.026, 0.035) * (i == 1 ? 1.0 : 0.55);
+        float3 sky = float3(0.020, 0.026, 0.035) * skyWeights[i];
         float3 local = 0.0;
         if (params.x > 0.0)
         {
@@ -165,6 +171,12 @@ float filteredShadow(float2 p, float3 baseSrgb, float2 maskToSrc, int2 gatherMax
                 float qLuma = luma709(colorAt(q, maskToSrc));
                 float dl = qLuma - baseLuma;
                 exponent += (dl * dl) * kLumaLog2;
+                if (useDepthWeight && dCenter > 0.0)
+                {
+                    float dQ = sampleViewDepth(q);
+                    if (dQ > 0.0)
+                        exponent -= abs(dQ - dCenter) / dCenter * 36.0 * kLog2E;
+                }
             }
             float w = exp2(exponent);
             sum += fetchShadowSample(int2(q), gatherMax) * w;
@@ -188,14 +200,10 @@ float evalFootContactShadow(float2 p, float luma, float strength)
         float m = surface(p + cTaps[i]).a;
         if (m >= 0.1 && m < 0.9)
         {
-            float contact = 1.0;
-            if (modernParams.y > 0.5)
-            {
-                // Only a receiver at the foot plane should darken. Uniform sprite
-                // coverage would print a second contour around heads and weapons.
-                float distance = -cTaps[i].y - actorHeight(m);
-                contact = smoothstep(-1.0, 0.25, distance) * (1.0 - smoothstep(0.5, 4.5, distance));
-            }
+            // Only a receiver at the foot plane should darken. Uniform sprite
+            // coverage would print a second contour around heads and weapons.
+            float distance = -cTaps[i].y - actorHeight(m);
+            float contact = smoothstep(-1.0, 0.25, distance) * (1.0 - smoothstep(0.5, 4.5, distance));
             footOcc += cWeights[i] * contact;
         }
     }
@@ -207,5 +215,5 @@ float evalFootContactShadow(float2 p, float luma, float strength)
         if (dG > 0.0 && dA > 0.0)
             depthWeight = 1.0 - smoothstep(0.02, 0.14, abs(dG - dA) / dG);
     }
-    return clamp(footOcc * 0.38 * strength * depthWeight * smoothstep(0.03, 0.14, luma), 0.0, 0.38);
+    return clamp(footOcc * 0.32 * strength * depthWeight * smoothstep(0.03, 0.14, luma), 0.0, 0.32);
 }

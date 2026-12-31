@@ -1,0 +1,43 @@
+# openbof-replay-v1
+# RmlUi classic chrome verification route across Title, Start Menu, Field, Camp Menu, and Battle.
+# Run with: --ui-backend document --pack games/bof3/packs/base --dev-mode
+
+step "Title and Start Menu chrome"
+wait mode Title timeout 120
+step 12
+shot rmlui_title.png
+press confirm every 8 until mode StartMenu timeout 300
+expect mode=StartMenu
+step 6
+shot rmlui_start_menu.png
+
+step "New Game into Field HUD"
+tap confirm for 2
+wait mode NameEntry timeout 60
+wait ticks 4
+tap menu for 2
+wait mode Config timeout 60
+wait ticks 4
+tap menu for 2
+wait mode Field timeout 120
+expect mode=Field
+step 8
+shot rmlui_field.png
+
+step "Camp Menu overlay open and 1-frame cancel close"
+tap menu for 1
+wait mode Menu timeout 45
+expect mode=Menu
+step 6
+shot rmlui_camp.png
+tap cancel for 1
+wait mode Field timeout 45
+expect mode=Field
+
+step "Battle HUD overlay"
+dev enter_battle 1
+wait mode Battle timeout 90
+expect mode=Battle
+step 10
+shot rmlui_battle.png
+expect no crash

@@ -3,6 +3,7 @@
 #include <engine/platform/dynlib.hpp>
 
 #include "app/client.hpp"
+#include "app/client_replay.hpp"
 #include "app/options.hpp"
 
 #include <iostream>
@@ -82,6 +83,18 @@ void PrintClientUsage(StrView prog, bool show_all) {
               << "  --adapter FILE        Override content adapter shared library\n"
               << "  --provider LIB=SRC    Mount an optional C11 mount provider shared library (repeatable)\n"
               << "  --fluid               Enable high-Hz interpolation, late-latch input, and live mod reload\n"
+              << "\nReplay, verification and crash reproduction\n"
+              << "  --input FILE          Play deterministic route/replay script from FILE\n"
+              << "  --record-input FILE   Record canonical inputs to replay script FILE\n"
+              << "  --frames N            Stop after executing N ticks\n"
+              << "  --mcr FILE            Mount/import a 128 KiB memory card image at startup\n"
+              << "  --load-save FILE      Load a save file (.obsv/.obws/.mcr) at startup\n"
+              << "  --load-snapshot FILE  Restore a runtime snapshot (.obsv) at startup\n"
+              << "  --save-snapshot FILE  Write a runtime snapshot (.obsv) on clean exit\n"
+              << "  --digest-log FILE     Write per-tick oracle NDJSON digests to FILE\n"
+              << "  --compare-golden FILE Diff per-tick oracle digests against golden NDJSON FILE\n"
+              << "  --crash-dir DIR       Write self-reproducing crash bundles into DIR\n"
+              << "  --replay-crash DIR    Deterministically replay a dumped crash bundle from DIR\n"
               << "\nDeveloper and diagnostics\n"
               << "  --dev-mode            Enable developer inspector (F11), console (`), and live hot-reload\n"
               << "  --editor              Start with 4-dock in-engine Editor Workspace (F12, implies --dev-mode)\n"
@@ -107,6 +120,7 @@ void PrintClientUsage(StrView prog, bool show_all) {
 int main(int argc, char** argv) try {
     const auto options = ParseOptions(argc, argv);
     const Str prog = argc > 0 && argv[0] ? PathToUtf8(PathFromUtf8(argv[0]).filename()) : Str{"host_desktop"};
+    SetClientExecutablePath(prog);
     if (options.version) {
         std::cout << DEFAULT_WINDOW_TITLE << " " << DEFAULT_APP_VERSION << '\n';
         return 0;
@@ -128,19 +142,24 @@ int main(int argc, char** argv) try {
                                (options.standalone ? " standalone game=" + options.game : " disc=" + options.disc) +
                                " level=" + options.log_level);
     }
+    InstallClientCrashHandlers(options);
     Client client(options);
     client.Open();
     try {
         client.Run();
         client.Close();
     } catch (const std::runtime_error& error) {
-        client.Report(error.what());
+        (void)DumpClientCrashBundle(client, error.what());
+        UninstallClientCrashHandlers();
         core::CloseLogFile();
         throw;
     }
+    UninstallClientCrashHandlers();
     core::CloseLogFile();
-    return 0;
+    const int replay_rc = TakeClientReplayExitCode();
+    return replay_rc != 0 ? replay_rc : 0;
 } catch (const std::exception& error) {
+    UninstallClientCrashHandlers();
     std::cerr << "engine: " << error.what() << '\n';
     return 1;
 }

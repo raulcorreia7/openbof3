@@ -12,7 +12,7 @@ namespace {
 
 using namespace internal;
 
-constexpr usize kMaxTextureBytes = 256u * 1024u * 1024u;
+constexpr usize kMaxTextureBytes = std::numeric_limits<usize>::max();
 
 [[nodiscard]] SceneScissorRect ToScissor(contract::ScissorRect s) noexcept {
     return {s.x, s.y, s.w, s.h, s.enabled};
@@ -98,7 +98,51 @@ constexpr usize kMaxTextureBytes = 256u * 1024u * 1024u;
     dst.abr_mode = src.abr_mode;
     dst.semi_transparent = src.semi_transparent;
     dst.scissor = ToScissor(src.scissor);
+    dst.sprite_key_hash = src.sprite_key_hash;
+    dst.joint_u = src.joint_u;
+    dst.joint_v = src.joint_v;
+    dst.joint_size = src.joint_size;
+    dst.area_id = src.area_id;
     return true;
+}
+
+[[nodiscard]] bool ValidVfxCue(const VfxCue& c) noexcept {
+    return std::isfinite(c.x) && std::isfinite(c.y) && std::isfinite(c.z) && std::isfinite(c.target_x) &&
+           std::isfinite(c.target_y) && std::isfinite(c.target_z) && std::isfinite(c.intensity) &&
+           std::isfinite(c.scale) && c.intensity >= 0.0f && c.scale >= 0.0f;
+}
+
+[[nodiscard]] bool ValidLocalLight(const LocalLight& l) noexcept {
+    return std::isfinite(l.x) && std::isfinite(l.y) && std::isfinite(l.z) && std::isfinite(l.radius) &&
+           std::isfinite(l.r) && std::isfinite(l.g) && std::isfinite(l.b) && std::isfinite(l.intensity) &&
+           l.radius >= 0.0f && l.r >= 0.0f && l.g >= 0.0f && l.b >= 0.0f && l.intensity >= 0.0f;
+}
+
+[[nodiscard]] bool ValidShadowCaster(const ShadowCaster& c) noexcept {
+    return std::isfinite(c.x) && std::isfinite(c.y) && std::isfinite(c.z) && std::isfinite(c.radius) &&
+           std::isfinite(c.height) && std::isfinite(c.alpha) && c.radius >= 0.0f && c.height >= 0.0f &&
+           c.alpha >= 0.0f && c.alpha <= 1.0f;
+}
+
+template <class T, class ValidFn>
+[[nodiscard]] bool CopyValidatedPodBatch(void* host, const T* items, u32 count, std::vector<T>& (*select)(HostBridge&),
+                                         ValidFn&& valid_fn) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || (count > 0u && !items)) return false;
+    for (u32 i = 0u; i < count; ++i) {
+        if (!valid_fn(items[i])) return false;
+    }
+    try {
+        auto& out = select(*bridge);
+        if (count == 0u) {
+            out.clear();
+        } else {
+            out.assign(items, items + count);
+        }
+        return true;
+    } catch (...) {
+        return false;
+    }
 }
 
 template <typename T, typename GetIdFn, typename GetBytesFn>
@@ -159,9 +203,10 @@ void TouchTextureAndPalette(HostBridge& bridge, u64 tex_id, u64 brightmap_id, u6
     std::vector<byte> recycled{};
     const usize min_count = allow_insert ? 0u : 1u;
     while (textures.size() > min_count) {
-        const bool over_entries = allow_insert && textures.size() >= cache.max_entries;
+        const bool over_entries = allow_insert && cache.max_entries > 0u && textures.size() >= cache.max_entries;
         const bool over_bytes =
-            cache.max_bytes > 0u && (cache.bytes_used - reserved_old_bytes) + needed_bytes > cache.max_bytes;
+            cache.max_bytes > 0u && (needed_bytes > cache.max_bytes ||
+                                     (cache.bytes_used - reserved_old_bytes) > cache.max_bytes - needed_bytes);
         if (!over_entries && !over_bytes) break;
         const u32 victim = cache.tail;
         if (victim == CachedResourceIndex::kInvalid) break;
@@ -271,7 +316,7 @@ bool GameHost::CbSetPalette(void* host, u64 palette_id, const u32* rgba8, usize 
             cache.Touch(idx);
             return true;
         }
-        while (!palettes.empty() && palettes.size() >= cache.max_entries) {
+        while (!palettes.empty() && cache.max_entries > 0u && palettes.size() >= cache.max_entries) {
             const u32 victim = cache.tail;
             if (victim == CachedResourceIndex::kInvalid) break;
             SwapEraseCacheSlot(palettes, cache, victim, get_id, get_bytes);
@@ -330,6 +375,8 @@ bool GameHost::CbSetEnvironment(void* host, const contract::SceneEnvironment* en
         env->interior,
         env->widescreen_mode,
         env->hd_lighting,
+        env->presentation_phase,
+        env->warp_epoch,
     };
     return true;
 }
@@ -439,5 +486,26 @@ bool GameHost::CbSubmitDrawMeta(void* host, const contract::DrawMeta* items, usi
         return false;
     }
 }
+
+namespace internal {
+
+bool CbSubmitVfxCues(void* host, const VfxCue* cues, u32 count) noexcept {
+    return CopyValidatedPodBatch(
+        host, cues, count, +[](HostBridge& b) -> std::vector<VfxCue>& { return b.frame.vfx_cues; }, ValidVfxCue);
+}
+
+bool CbSubmitLocalLights(void* host, const LocalLight* lights, u32 count) noexcept {
+    return CopyValidatedPodBatch(
+        host, lights, count, +[](HostBridge& b) -> std::vector<LocalLight>& { return b.frame.local_lights; },
+        ValidLocalLight);
+}
+
+bool CbSubmitShadowCasters(void* host, const ShadowCaster* casters, u32 count) noexcept {
+    return CopyValidatedPodBatch(
+        host, casters, count, +[](HostBridge& b) -> std::vector<ShadowCaster>& { return b.frame.shadow_casters; },
+        ValidShadowCaster);
+}
+
+} // namespace internal
 
 } // namespace sim

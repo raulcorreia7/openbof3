@@ -300,6 +300,12 @@ typedef struct EngineSprite {
     uint8_t abr_mode ENGINE_ABI_DEFAULT(0u);
     bool semi_transparent ENGINE_ABI_DEFAULT(false);
     EngineScissorRect scissor ENGINE_ABI_DEFAULT({});
+    /* v1.3 tail */
+    uint64_t sprite_key_hash ENGINE_ABI_DEFAULT(0u);
+    uint16_t joint_u ENGINE_ABI_DEFAULT(0u);
+    uint16_t joint_v ENGINE_ABI_DEFAULT(0u);
+    uint16_t joint_size ENGINE_ABI_DEFAULT(0u);
+    uint32_t area_id ENGINE_ABI_DEFAULT(0u);
 } EngineSprite;
 
 typedef struct EngineRetainedMeshDraw {
@@ -323,6 +329,9 @@ typedef struct EngineEnvironment {
     bool interior; /* Gates outdoor weather and atmosphere effects indoors. */
     uint8_t widescreen_mode;
     bool hd_lighting;
+    /* v1.3 tail */
+    uint8_t presentation_phase ENGINE_ABI_DEFAULT(0u);
+    uint64_t warp_epoch ENGINE_ABI_DEFAULT(0u);
 } EngineEnvironment;
 
 /* Draw metadata render classes and flags for EngineRender::submit_draw_meta. */
@@ -352,6 +361,36 @@ typedef struct EngineDrawMeta {
     uint64_t emissive_tex_id;
 } EngineDrawMeta;
 
+/* v1.3 VFX cue, local light, and shadow caster PODs for EngineRender. */
+#define ENGINE_LIGHT_PRIORITY_PERSISTENT_WORLD 0u
+#define ENGINE_LIGHT_PRIORITY_SECONDARY_ACCENT 1u
+
+#define ENGINE_SHADOW_CASTER_FLAG_NONE 0u
+#define ENGINE_SHADOW_CASTER_FLAG_GROUNDED 1u
+
+typedef struct EngineVfxCue {
+    uint32_t kind;
+    uint32_t motif_id;
+    float x, y, z;
+    float target_x, target_y, target_z;
+    float intensity, scale;
+    uint32_t flags;
+} EngineVfxCue;
+
+typedef struct EngineLocalLight {
+    float x, y, z, radius;
+    float r, g, b, intensity;
+    uint32_t priority;
+    uint32_t flags;
+} EngineLocalLight;
+
+typedef struct EngineShadowCaster {
+    uint64_t entity_id;
+    float x, y, z;
+    float radius, height, alpha;
+    uint32_t flags;
+} EngineShadowCaster;
+
 typedef struct EngineRender {
     uint32_t abi_version;
     uint32_t struct_size;
@@ -369,6 +408,11 @@ typedef struct EngineRender {
     bool (*capture_backdrop)(void* host, uint64_t target_texture_id) ENGINE_ABI_DEFAULT(NULL);
     /* v1.2 tail */
     bool (*submit_draw_meta)(void* host, const EngineDrawMeta* items, size_t count) ENGINE_ABI_DEFAULT(NULL);
+    /* v1.3 tail */
+    bool (*submit_vfx_cues)(void* host, const EngineVfxCue* cues, uint32_t count) ENGINE_ABI_DEFAULT(NULL);
+    bool (*submit_local_lights)(void* host, const EngineLocalLight* lights, uint32_t count) ENGINE_ABI_DEFAULT(NULL);
+    bool (*submit_shadow_casters)(void* host, const EngineShadowCaster* casters, uint32_t count)
+        ENGINE_ABI_DEFAULT(NULL);
 } EngineRender;
 
 typedef struct EngineSound {
@@ -382,6 +426,9 @@ typedef struct EngineSound {
 
 typedef void (*EngineAudioSynthFn)(void* user_data, float* interleaved_out, uint32_t frame_count, uint32_t channels,
                                    uint32_t sample_rate);
+
+#define ENGINE_AUDIO_MIX_QUALITY_HARDWARE16 0u
+#define ENGINE_AUDIO_MIX_QUALITY_STUDIO_FLOAT32 1u
 
 typedef struct EngineAudio {
     uint32_t abi_version;
@@ -398,6 +445,8 @@ typedef struct EngineAudio {
     bool (*set_voice_params)(void* host, uint64_t voice_id, float gain, float pitch, float pan,
                              const EngineVec3* position, bool spatial) ENGINE_ABI_DEFAULT(NULL);
     bool (*attach_synth)(void* host, const char* name, EngineAudioSynthFn fn, void* user_data) ENGINE_ABI_DEFAULT(NULL);
+    /* v1.3 tail */
+    void (*set_mix_quality)(void* host, uint8_t quality, uint8_t sfx_ducking) ENGINE_ABI_DEFAULT(NULL);
 } EngineAudio;
 
 typedef struct EngineVideoFrame {
@@ -431,6 +480,8 @@ typedef struct EngineVFS {
     bool (*prefetch_file)(void* host, const char* path);
     /* Optional opaque host-loaded content package handle (no STL across DSO). */
     bool (*get_content)(void* host, uint64_t* out_schema, const void** out_data);
+    /* Optional range-read extension (checked via struct_size) for O(1) streaming without whole-file copies. */
+    bool (*read_range)(void* host, const char* path, uint64_t offset, uint8_t* out, size_t capacity, size_t* out_size);
 } EngineVFS;
 
 typedef enum EngineUIValueKind {
@@ -454,6 +505,13 @@ typedef struct EngineRumble {
     uint32_t duration_ms;
 } EngineRumble;
 
+typedef struct EngineUiActionEvent {
+    uint32_t action_type;
+    uint32_t screen_id;
+    uint64_t element_hash;
+    int64_t value_i64;
+} EngineUiActionEvent;
+
 typedef struct EngineUI {
     uint32_t abi_version;
     uint32_t struct_size;
@@ -462,6 +520,9 @@ typedef struct EngineUI {
     bool (*set_value)(void* host, const char* key, const EngineUIValue* value);
     bool (*notify)(void* host, uint8_t severity, const char* title, const char* body, float ttl_sec);
     bool (*rumble)(void* host, const EngineRumble* pulse);
+    /* v1.3 tail */
+    uint32_t (*get_replaced_ui_screens_mask)(void* host) ENGINE_ABI_DEFAULT(NULL);
+    uint8_t (*poll_ui_action)(void* host, EngineUiActionEvent* out_event) ENGINE_ABI_DEFAULT(NULL);
 } EngineUI;
 
 /* GameModuleApi capability flags. */
@@ -621,12 +682,40 @@ static inline bool engine_supports_draw_meta(const EngineServices* services) {
            services->render->submit_draw_meta != NULL;
 }
 
+static inline bool engine_supports_vfx_cues(const EngineServices* services) {
+    return engine_supports_render(services) &&
+           services->render->struct_size >=
+               (uint32_t)(offsetof(EngineRender, submit_vfx_cues) + sizeof(services->render->submit_vfx_cues)) &&
+           services->render->submit_vfx_cues != NULL;
+}
+
+static inline bool engine_supports_local_lights(const EngineServices* services) {
+    return engine_supports_render(services) &&
+           services->render->struct_size >= (uint32_t)(offsetof(EngineRender, submit_local_lights) +
+                                                       sizeof(services->render->submit_local_lights)) &&
+           services->render->submit_local_lights != NULL;
+}
+
+static inline bool engine_supports_shadow_casters(const EngineServices* services) {
+    return engine_supports_render(services) &&
+           services->render->struct_size >= (uint32_t)(offsetof(EngineRender, submit_shadow_casters) +
+                                                       sizeof(services->render->submit_shadow_casters)) &&
+           services->render->submit_shadow_casters != NULL;
+}
+
 static inline bool engine_supports_audio(const EngineServices* services) {
     return engine_validate_services_abi(services) &&
            services->struct_size >= offsetof(EngineServices, audio) + sizeof(services->audio) &&
            (services->capability_flags & ENGINE_SERVICE_CAP_AUDIO) != 0u && services->audio &&
            services->audio->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
            services->audio->struct_size >= (uint32_t)offsetof(EngineAudio, set_voice_params);
+}
+
+static inline bool engine_supports_audio_mix_quality(const EngineServices* services) {
+    return engine_supports_audio(services) &&
+           services->audio->struct_size >=
+               (uint32_t)(offsetof(EngineAudio, set_mix_quality) + sizeof(services->audio->set_mix_quality)) &&
+           services->audio->set_mix_quality != NULL;
 }
 
 static inline bool engine_supports_vfs(const EngineServices* services) {
@@ -638,12 +727,33 @@ static inline bool engine_supports_vfs(const EngineServices* services) {
                (uint32_t)(offsetof(EngineVFS, get_content) + sizeof(services->vfs->get_content));
 }
 
+static inline bool engine_supports_vfs_read_range(const EngineServices* services) {
+    return engine_supports_vfs(services) &&
+           services->vfs->struct_size >=
+               (uint32_t)(offsetof(EngineVFS, read_range) + sizeof(services->vfs->read_range)) &&
+           services->vfs->read_range != NULL;
+}
+
 static inline bool engine_supports_ui(const EngineServices* services) {
     return engine_validate_services_abi(services) &&
            services->struct_size >= offsetof(EngineServices, ui) + sizeof(services->ui) &&
            (services->capability_flags & ENGINE_SERVICE_CAP_UI) != 0u && services->ui &&
            services->ui->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
            services->ui->struct_size >= (uint32_t)(offsetof(EngineUI, rumble) + sizeof(services->ui->rumble));
+}
+
+static inline bool engine_supports_replaced_ui_screens(const EngineServices* services) {
+    return engine_supports_ui(services) &&
+           services->ui->struct_size >= (uint32_t)(offsetof(EngineUI, get_replaced_ui_screens_mask) +
+                                                   sizeof(services->ui->get_replaced_ui_screens_mask)) &&
+           services->ui->get_replaced_ui_screens_mask != NULL;
+}
+
+static inline bool engine_supports_ui_actions(const EngineServices* services) {
+    return engine_supports_ui(services) &&
+           services->ui->struct_size >=
+               (uint32_t)(offsetof(EngineUI, poll_ui_action) + sizeof(services->ui->poll_ui_action)) &&
+           services->ui->poll_ui_action != NULL;
 }
 
 static inline bool engine_supports_video(const EngineServices* services) {

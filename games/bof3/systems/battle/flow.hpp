@@ -20,7 +20,6 @@ struct BattleFlow {
     static constexpr u8 kResultMusicFlag = 1u << 4;
 
     static constexpr u8 kModeEntrance = 0;
-    static constexpr u64 kPartySlots = 3;
     static constexpr u64 kCharacterRei = 4;
     static constexpr u8 kNoBgmTrack = 0xFF;
     static constexpr u8 kResultStepEnd = 1;
@@ -137,7 +136,7 @@ struct BattleFlow {
     }
 
     template <class Boundary> void ResultVictoryStart(Boundary& b) const noexcept {
-        for (u64 i = 0u; i < kPartySlots; ++i) {
+        for (u64 i = 0u; i < b.PartyCount(); ++i) {
             if (b.MemberInUse(i)) b.SetMemberMode(i, 2u);
         }
         if ((b.Options() & kOptionKeepBgm) == 0u) {

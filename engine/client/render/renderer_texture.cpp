@@ -74,6 +74,7 @@ constexpr u32 kCellDiamond = 4u;
 constexpr u32 kCellSlashArc = 5u;
 constexpr u32 kCellFlameWisp = 6u;
 constexpr u32 kCellLeafPetal = 7u;
+constexpr u32 kCellWindWisp = 8u;
 constexpr f32 kCellBorderInnerEdge = 0.88f;
 
 [[nodiscard]] f32 AtlasSmoothstep(f32 edge0, f32 edge1, f32 x) noexcept {
@@ -142,6 +143,29 @@ constexpr f32 kCellBorderInnerEdge = 0.88f;
     return AtlasSmoothstep(kLeafSoftness, -kLeafSoftness, d);
 }
 
+[[nodiscard]] f32 EvalCellWindWisp(f32 u, f32 v) noexcept {
+    constexpr f32 kWispCurveAmp = 0.20f;
+    constexpr f32 kWispCurveFreq = 2.6f;
+    constexpr f32 kWispEnvOuter = 0.94f;
+    constexpr f32 kWispEnvInner = 0.14f;
+    constexpr f32 kWispBaseThick = 0.04f;
+    constexpr f32 kWispPeakThick = 0.16f;
+    constexpr f32 kWispCoreRatio = 0.20f;
+    constexpr f32 kFilamentAmp = 0.15f;
+    constexpr f32 kFilamentFreq = 2.2f;
+    constexpr f32 kFilamentPhase = 0.7f;
+    constexpr f32 kFilamentOuter = 0.075f;
+    constexpr f32 kFilamentInner = 0.015f;
+    constexpr f32 kFilamentGain = 0.45f;
+    const f32 env_u = AtlasSmoothstep(kWispEnvOuter, kWispEnvInner, std::abs(u));
+    const f32 curve_v = kWispCurveAmp * std::sin(u * kWispCurveFreq);
+    const f32 thickness = kWispBaseThick + kWispPeakThick * env_u * env_u;
+    const f32 main_ribbon = AtlasSmoothstep(thickness, thickness * kWispCoreRatio, std::abs(v - curve_v)) * env_u;
+    const f32 curve2 = -kFilamentAmp * std::sin(u * kFilamentFreq + kFilamentPhase);
+    const f32 filament = AtlasSmoothstep(kFilamentOuter, kFilamentInner, std::abs(v - curve2)) * env_u * kFilamentGain;
+    return std::clamp(std::max(main_ribbon, filament), 0.0f, 1.0f);
+}
+
 [[nodiscard]] f32 EvalParticleAtlasCellAlpha(u32 cell, f32 u, f32 v) noexcept {
     f32 a = 0.0f;
     switch (cell) {
@@ -168,6 +192,9 @@ constexpr f32 kCellBorderInnerEdge = 0.88f;
         break;
     case kCellLeafPetal:
         a = EvalCellLeafPetal(u, v);
+        break;
+    case kCellWindWisp:
+        a = EvalCellWindWisp(u, v);
         break;
     default:
         a = EvalCellOrb(u, v);

@@ -10,6 +10,7 @@
 #include <limits>
 #include <numbers>
 #include <type_traits>
+#include <vector>
 
 namespace client {
 
@@ -30,13 +31,13 @@ using core::Vec2;
 using core::Vec3;
 using core::Vec4;
 
-inline constexpr usize kMaxWeatherParticles = 1024u;
+inline constexpr usize kInitialWeatherParticleCapacity = 1024u;
 inline constexpr usize kMaxWeatherParticleLights = 12u;
 inline constexpr usize kVerticesPerWeatherParticle = core::kQuadVertexCount;
 inline constexpr usize kIndicesPerWeatherParticle = core::kQuadTriangleIndexCount;
 inline constexpr usize kWeatherAreaSlotCount = 512u;
 inline constexpr usize kWeatherPresetCount = 11u;
-inline constexpr usize kParticleKindCount = 28u;
+inline constexpr usize kParticleKindCount = 29u;
 inline constexpr u32 kDefaultWeatherSeed = 0x9E3779B9u;
 inline constexpr u32 kInitialParticleLightId = 0x70000000u;
 inline constexpr u32 kDefaultWhiteRgb = 0xFFFFFFu;
@@ -51,9 +52,6 @@ inline constexpr f32 kDefaultParticleLightRadius = 32.0f;
 inline constexpr f32 kPiRad = std::numbers::pi_v<f32>;
 inline constexpr f32 kMaxCameraScrollStepLogicalPx = 48.0f;
 inline constexpr u32 kMaxFxCatchUpSteps = 6u;
-
-static_assert(kMaxWeatherParticles * kVerticesPerWeatherParticle <= std::numeric_limits<u16>::max(),
-              "Weather particle vertex indices must fit in u16");
 
 enum class WeatherPreset : u8 {
     Clear = 0,
@@ -98,6 +96,7 @@ enum class ParticleKind : u8 {
     StatusSpiral = 25,
     SoundWave = 26,
     ShieldHex = 27,
+    WindWisp = 28,
 };
 
 enum class ParticleLayer : u8 {
@@ -119,6 +118,9 @@ struct WeatherConfig {
     u32 tint_rgb = kDefaultWhiteRgb;
     f32 light_gain = 1.0f; // emissive spark light multiplier
     bool enabled = false;
+    bool indoor_or_menu = false;
+    bool reduced_motion = false;
+    f32 gust_strength = 0.0f; // [0.0, 1.0] ambient breeze/gust driver for WindWisp
 };
 
 struct WeatherPresetTable {
@@ -231,6 +233,7 @@ public:
               f32 cam_dy_norm = 0.0f) noexcept;
     void Step(f32 dt_sec, const WeatherConfig& config, f32 cam_dx_norm = 0.0f, f32 cam_dy_norm = 0.0f) noexcept;
     void ApplyCameraDelta(f32 dx_logical_px, f32 dy_logical_px, f32 view_w, f32 view_h) noexcept;
+    void ApplyCameraParallax(f32 cam_dx_norm, f32 cam_dy_norm) noexcept;
     void EvictWorldAnchored() noexcept;
 
     [[nodiscard]] usize FillParticleVertices(MutSpan<WeatherParticleVertex> out, f32 view_w, f32 view_h) const noexcept;
@@ -257,6 +260,7 @@ private:
         u8 flags = 0u;
     };
 
+    [[nodiscard]] bool EnsureCapacity(usize needed) noexcept;
     [[nodiscard]] f32 NextFloat01() noexcept;
     [[nodiscard]] f32 NextRange(f32 lo, f32 hi) noexcept;
     void PushParticle(const ParticleInit& init) noexcept;
@@ -269,40 +273,50 @@ private:
     void EmitLayer(u8 layer, MutSpan<WeatherParticleVertex> out, usize& written, f32 view_w, f32 view_h) const noexcept;
     [[nodiscard]] usize CollectLightCandidates() noexcept;
 
-    std::array<f32, kMaxWeatherParticles> m_pos_x{};
-    std::array<f32, kMaxWeatherParticles> m_pos_y{};
-    std::array<f32, kMaxWeatherParticles> m_vel_x{};
-    std::array<f32, kMaxWeatherParticles> m_vel_y{};
-    std::array<f32, kMaxWeatherParticles> m_size_x{};
-    std::array<f32, kMaxWeatherParticles> m_size_y{};
-    std::array<f32, kMaxWeatherParticles> m_life{};
-    std::array<f32, kMaxWeatherParticles> m_max_life{};
-    std::array<f32, kMaxWeatherParticles> m_phase{};
-    std::array<f32, kMaxWeatherParticles> m_r{};
-    std::array<f32, kMaxWeatherParticles> m_g{};
-    std::array<f32, kMaxWeatherParticles> m_b{};
-    std::array<f32, kMaxWeatherParticles> m_end_r{};
-    std::array<f32, kMaxWeatherParticles> m_end_g{};
-    std::array<f32, kMaxWeatherParticles> m_end_b{};
-    std::array<f32, kMaxWeatherParticles> m_a{};
-    std::array<f32, kMaxWeatherParticles> m_emissive{};
-    std::array<f32, kMaxWeatherParticles> m_gravity{};
-    std::array<f32, kMaxWeatherParticles> m_drag{};
-    std::array<u8, kMaxWeatherParticles> m_kind{};
-    std::array<u8, kMaxWeatherParticles> m_layer{};
-    std::array<u8, kMaxWeatherParticles> m_flags{};
+    std::vector<f32> m_pos_x{};
+    std::vector<f32> m_pos_y{};
+    std::vector<f32> m_vel_x{};
+    std::vector<f32> m_vel_y{};
+    std::vector<f32> m_size_x{};
+    std::vector<f32> m_size_y{};
+    std::vector<f32> m_life{};
+    std::vector<f32> m_max_life{};
+    std::vector<f32> m_phase{};
+    std::vector<f32> m_r{};
+    std::vector<f32> m_g{};
+    std::vector<f32> m_b{};
+    std::vector<f32> m_end_r{};
+    std::vector<f32> m_end_g{};
+    std::vector<f32> m_end_b{};
+    std::vector<f32> m_a{};
+    std::vector<f32> m_emissive{};
+    std::vector<f32> m_gravity{};
+    std::vector<f32> m_drag{};
+    std::vector<u8> m_kind{};
+    std::vector<u8> m_layer{};
+    std::vector<u8> m_flags{};
 
-    std::array<usize, kMaxWeatherParticles> m_light_candidates{};
-    std::array<f32, kMaxWeatherParticles> m_light_intensities{};
+    std::vector<usize> m_light_candidates{};
+    std::vector<f32> m_light_intensities{};
 
     usize m_count = 0u;
     u32 m_rng = kDefaultWeatherSeed;
     f32 m_spawn_accum = 0.0f;
+    f32 m_wind_spawn_accum = 0.0f;
     u32 m_next_light_id = kInitialParticleLightId;
     bool m_vanilla_disabled = false;
 };
 
-static_assert(std::is_trivially_destructible_v<WeatherParticlePool>,
-              "WeatherParticlePool must own zero heap allocations");
+struct WindWispParams {
+    f32 wisp_alpha = 0.0f;
+    f32 mote_alpha = 0.0f;
+    f32 mote_min_px = 0.8f;
+    f32 mote_max_px = 2.2f;
+    f32 flow_speed = 0.0f;
+    bool active = false;
+};
+
+[[nodiscard]] WindWispParams ResolveWindWispParams(f32 gust_strength, bool indoor_or_menu, bool vanilla,
+                                                   bool reduced_motion) noexcept;
 
 } // namespace client

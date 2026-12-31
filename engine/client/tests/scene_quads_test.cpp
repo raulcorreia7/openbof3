@@ -557,10 +557,7 @@ TEST_CASE("shader_library: embedded modules, dev > vfs > embedded precedence, an
 }
 
 TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, culling, pulses, Oklab, and weather TOML") {
-    static_assert(std::is_trivially_destructible_v<WeatherParticlePool>);
-    static_assert(std::is_trivially_destructible_v<VisualFxSystem>);
-
-    // 1. All 25 combat motifs + 3 local lights + 6 shadow casters into Scene::AppendFxGeometry.
+    // 1. All 25 combat motifs + unbounded local lights + >32 shadow casters into Scene::AppendFxGeometry.
     WeatherParticlePool pool;
     pool.Seed(99u);
     VisualFxSystem fx;
@@ -589,7 +586,8 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
                                    .intensity = 0.25f + 0.1f * static_cast<f32>(i),
                                    .source_id = i + 1u,
                                    .active = true}));
-    for (u32 i = 0; i < kMaxShadowCasterSlots; ++i)
+    constexpr u32 kShadowTestCount = 40u;
+    for (u32 i = 0; i < kShadowTestCount; ++i)
         CHECK(fx.SubmitShadowCaster({.anchor_pos = {30.0f * static_cast<f32>(i + 1u), 120, 0},
                                      .foot_pos = {30.0f * static_cast<f32>(i + 1u), 128, 0},
                                      .radius = 12,
@@ -600,12 +598,12 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
     pool.Step(0.05f, WeatherPreset::Clear);
     Scene fx_scene;
     fx_scene.AppendFxGeometry(fx, pool, {320u, 240u});
-    CHECK((fx.ActiveLocalLightCount() == kMaxLocalLightSlots && fx.ActiveShadowCasterCount() == kMaxShadowCasterSlots &&
-           fx_scene.local_lights.count == kSceneMaxLocalLights &&
-           fx_scene.quad_vertices.size() >= kMaxShadowCasterSlots * kQuadVertexCount && !fx_scene.batches.empty()));
+    CHECK((fx.ActiveLocalLightCount() == kMaxLocalLightSlots && fx.ActiveShadowCasterCount() == kShadowTestCount &&
+           fx_scene.local_lights.count >= kMaxLocalLightSlots &&
+           fx_scene.quad_vertices.size() >= kShadowTestCount * kQuadVertexCount && !fx_scene.batches.empty()));
 
-    // 2. Zero-alloc noexcept steady-state step + depth-ordered layers + top-8 brightest lights.
-    std::array<WeatherParticleVertex, kMaxWeatherParticles * kVerticesPerWeatherParticle> verts{};
+    // 2. Growable noexcept steady-state step + depth-ordered layers + top-12 brightest lights.
+    std::vector<WeatherParticleVertex> verts(kInitialWeatherParticleCapacity * 2u * kVerticesPerWeatherParticle);
     std::array<ParticleLight, kMaxWeatherParticleLights> lights{};
     static_assert(noexcept(pool.Step(0.016f, WeatherPreset::Embers)) && noexcept(pool.Emit(ParticleEmitParams{})) &&
                   noexcept(pool.FillParticleVertices(verts, 426.0f, 240.0f)) &&
@@ -637,7 +635,9 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
         }
         pool.Step(1.0f / 60.0f, WeatherPreset::Embers, 1.0f);
         fx.Step(1.0f / 60.0f);
-        CHECK(pool.ActiveCount() <= kMaxWeatherParticles);
+        if (verts.size() < pool.ActiveCount() * kVerticesPerWeatherParticle) {
+            verts.resize(pool.ActiveCount() * kVerticesPerWeatherParticle);
+        }
         const usize vc = pool.FillParticleVertices(verts, 426.0f, 240.0f);
         const usize lc = pool.FillParticleLights(lights, 426.0f);
         CHECK(((vc % kVerticesPerWeatherParticle) == 0u && lc <= kMaxWeatherParticleLights));
@@ -1278,7 +1278,7 @@ TEST_CASE("renderer: radiance_cascades_wall_occlusion_tonemap_semantics_and_prec
 TEST_CASE("shadows_v130: overhead smoothness, secondary ramp, temporal smoother, 16 lights, atlas, and wing reveal") {
     static_assert(kMaxUnifiedLocalLights == 16u);
     static_assert(kMaxWeatherParticleLights == 12u);
-    static_assert(sizeof(UnifiedSceneHdUniforms) == 640u);
+    static_assert(sizeof(UnifiedSceneHdUniforms) == 704u);
     static_assert(std::is_trivially_destructible_v<ShadowTemporalSmoother>);
     static_assert(std::is_trivially_destructible_v<WidescreenWingRevealTracker>);
 
@@ -1478,6 +1478,35 @@ TEST_CASE("shadows_v130: overhead smoothness, secondary ramp, temporal smoother,
         CHECK(calm_a.local_lights[0].linear_color.x == doctest::Approx(calm_b.local_lights[0].linear_color.x));
     }
 
+    // 5b. Outdoor sky-hemisphere lift softens projected shadows while keeping indoor grounding clear.
+    {
+        WorldLightingState outdoor{};
+        outdoor.viewport = {320u, 240u};
+        outdoor.sun_direction = {0.7f, 0.6f, 0.25f};
+        outdoor.sun_color = {1.0f, 0.96f, 0.88f};
+        outdoor.sun_intensity = 1.0f;
+        outdoor.ambient_color = {0.42f, 0.45f, 0.50f};
+        outdoor.weather.sky_zenith = {0.26f, 0.36f, 0.56f};
+        outdoor.weather.ground_bounce = {0.20f, 0.18f, 0.15f};
+        outdoor.gi_strength = 0.85f;
+        outdoor.shadow_strength = 0.85f;
+        outdoor.ao_strength = 0.60f;
+        outdoor.contact_strength = 0.75f;
+        outdoor.shadow_strength_scale = 1.0f;
+        outdoor.shadows_enabled = true;
+        outdoor.is_interior = false;
+
+        WorldLightingState indoor = outdoor;
+        indoor.is_interior = true;
+
+        const auto outdoor_sh = SolveCharacterShadow({160.0f, 120.0f}, 12.0f, 28.0f, outdoor);
+        const auto indoor_sh = SolveCharacterShadow({160.0f, 120.0f}, 12.0f, 28.0f, indoor);
+        CHECK(outdoor_sh.cast_opacity < indoor_sh.cast_opacity);
+        CHECK(outdoor_sh.cast_opacity > 0.08f);
+        CHECK(outdoor_sh.shadow_tint.z > indoor_sh.shadow_tint.z);
+        CHECK((indoor_sh.cast_opacity > 0.18f && indoor_sh.contact_opacity > 0.25f));
+    }
+
     // 6. Procedural 8-shape anti-aliased particle atlas + per-cell UV emission.
     {
         std::vector<byte> rgba;
@@ -1523,6 +1552,7 @@ TEST_CASE("shadows_v130: overhead smoothness, secondary ramp, temporal smoother,
         REQUIRE(pscene.quad_vertices.size() >= kQuadVertexCount);
         const u32 star_cell = ResolveParticleAtlasCell(ParticleKind::StarGlimmer);
         CHECK(star_cell == 2u);
+        CHECK(ResolveParticleAtlasCell(ParticleKind::WindWisp) == 8u);
         CHECK(pscene.quad_vertices[0].texel.x >= static_cast<f32>(star_cell * kParticleAtlasCellSize));
         CHECK(pscene.quad_vertices[1].texel.x <= static_cast<f32>((star_cell + 1u) * kParticleAtlasCellSize));
     }
@@ -1602,7 +1632,846 @@ TEST_CASE("shadows_v130: overhead smoothness, secondary ramp, temporal smoother,
         cont.NotifySceneWarp(PresentationPhase::Overworld, ContinuitySnapshot{.exposure_ev = -0.2f});
         CHECK((!cont.IsBlending() && cont.Current().exposure_ev == doctest::Approx(-0.2f)));
 
+        // Zero-loss continuity across Menu/Camp/Shop/Fishing/DualPageMenu/Substate transitions.
+        const ContinuitySnapshot rich_field{
+            .exposure_ev = 0.15f,
+            .ambient_scale = 0.92f,
+            .shadow_opacity = 0.85f,
+            .weather_intensity = 0.60f,
+            .aspect_ratio = 16.0f / 9.0f,
+            .water_intensity = 0.75f,
+            .grade_strength = 0.90f,
+        };
+        cont.NotifySceneWarp(PresentationPhase::Field, rich_field);
+        for (const PresentationPhase sub :
+             std::array{PresentationPhase::Menu, PresentationPhase::Camp, PresentationPhase::Shop,
+                        PresentationPhase::Fishing, PresentationPhase::DualPageMenu, PresentationPhase::Substate}) {
+            cont.BeginSubstatePreserve(sub);
+            const auto cur = cont.Step(0.05f);
+            CHECK((cont.ActivePhase() == sub && cur.shadow_opacity == doctest::Approx(rich_field.shadow_opacity) &&
+                   cur.ambient_scale == doctest::Approx(rich_field.ambient_scale) &&
+                   cur.water_intensity == doctest::Approx(rich_field.water_intensity) &&
+                   cur.weather_intensity == doctest::Approx(rich_field.weather_intensity) &&
+                   cur.grade_strength == doctest::Approx(rich_field.grade_strength)));
+        }
+
         CHECK((IsAudioHapticAligned(1000.0, 1015.0) && !IsAudioHapticAligned(1000.0, 1030.0)));
+    }
+
+    SUBCASE("split GameUI additive spell flashes honor modern and flash_reduction attenuation") {
+        sim::RenderFrameOutput frame{};
+        // Two-band untextured additive UI flash (e.g. y 0..1/3 and 1/3..1) plus small spark quad.
+        frame.quads.push_back(sim::RenderQuad2D{.x = 0.0f,
+                                                .y = 0.0f,
+                                                .w = 1.0f,
+                                                .h = 0.34f,
+                                                .rgba = {1.0f, 1.0f, 1.0f, 1.0f},
+                                                .layer = 10u,
+                                                .blend = sim::BlendMode::Additive});
+        frame.quads.push_back(sim::RenderQuad2D{.x = 0.0f,
+                                                .y = 0.34f,
+                                                .w = 1.0f,
+                                                .h = 0.66f,
+                                                .rgba = {1.0f, 1.0f, 1.0f, 1.0f},
+                                                .layer = 10u,
+                                                .blend = sim::BlendMode::Additive});
+        frame.quads.push_back(sim::RenderQuad2D{.x = 0.45f,
+                                                .y = 0.45f,
+                                                .w = 0.05f,
+                                                .h = 0.05f,
+                                                .rgba = {1.0f, 1.0f, 1.0f, 1.0f},
+                                                .layer = 10u,
+                                                .blend = sim::BlendMode::Additive});
+
+        Scene vanilla_scene{};
+        REQUIRE(vanilla_scene.Geometry(frame, {}));
+        REQUIRE(vanilla_scene.quad_vertices.size() == 12u);
+        CHECK(vanilla_scene.quad_vertices[0].color.x == doctest::Approx(1.0f));
+        CHECK(vanilla_scene.quad_vertices[4].color.x == doctest::Approx(1.0f));
+
+        Scene modern_scene{};
+        modern_scene.attenuate_ui_flashes = true;
+        REQUIRE(modern_scene.Geometry(frame, {}));
+        CHECK(modern_scene.quad_vertices[0].color.x == doctest::Approx(0.65f));
+        CHECK(modern_scene.quad_vertices[4].color.x == doctest::Approx(0.65f));
+        // Small additive spark quad is untouched.
+        CHECK(modern_scene.quad_vertices[8].color.x == doctest::Approx(1.0f));
+
+        Scene reduced_scene{};
+        reduced_scene.attenuate_ui_flashes = true;
+        reduced_scene.flash_reduction = true;
+        REQUIRE(reduced_scene.Geometry(frame, {}));
+        CHECK(reduced_scene.quad_vertices[0].color.x == doctest::Approx(0.18f));
+        CHECK(reduced_scene.quad_vertices[4].color.x == doctest::Approx(0.18f));
+        CHECK(reduced_scene.quad_vertices[8].color.x == doctest::Approx(1.0f));
+    }
+}
+
+TEST_CASE("renderer: live compare_split, occlusion_reveal 0..7, continuity, alive_world_cue, and sprite_extensions") {
+    // 1. Unbounded display extent when max_texture_dim=0 vs proportional clamp to driver max_texture_dim.
+    DisplayInput huge_in{};
+    huge_in.drawable_width = huge_in.logical_width = 1280;
+    huge_in.drawable_height = huge_in.logical_height = 720;
+    DisplayConfig huge_cfg{};
+    huge_cfg.internal_res = InternalResolution{0u, 12000u, 6000u};
+    const ViewportPlan unclamped_plan = ResolveViewportPlan(huge_in, huge_cfg, true, 0u);
+    const ViewportPlan clamped_plan = ResolveViewportPlan(huge_in, huge_cfg, true, 8192u);
+    CHECK((unclamped_plan.render_extent == UVec2{12000u, 6000u} && clamped_plan.render_extent == UVec2{8192u, 4096u}));
+
+    // 2. Live Renderer paths: SetCompareSplit, OcclusionReveal 0..7 + DrawMeta, ContinuityController, AliveWorldCue,
+    // and SpriteExtensionRegistry::ResolveComposition.
+    Renderer r;
+    if (!r.Open(nullptr, nullptr, PresentationFilter::Nearest)) return;
+    if (r.Caps().is_software_rasterizer || !rhi::HasHdrTargetSupport(r.Caps()) || !r.Caps().supports_depth_mrt) return;
+
+    CHECK(r.CompareSplit() == doctest::Approx(0.0f));
+    r.SetCompareSplit(0.50f);
+    CHECK(r.CompareSplit() == doctest::Approx(0.50f));
+    r.SetCompareSplit(std::numeric_limits<f32>::quiet_NaN());
+    CHECK(r.CompareSplit() == doctest::Approx(0.0f));
+
+    constexpr u32 kW = 160u;
+    constexpr u32 kH = 120u;
+    const fixtures::TemporaryDirectory tmp;
+    const auto render_img = [&](const RenderFrameOutput& f, StrView name) -> DecodedImage {
+        const auto png_path = tmp.Path() / Str{name};
+        const Str path_utf8 = PathToUtf8(png_path);
+        REQUIRE(r.Draw(f, kW, kH, path_utf8.c_str()));
+        const auto png_bytes = fixtures::ReadHostFile(png_path);
+        REQUIRE_FALSE(png_bytes.empty());
+        const auto decoded = DecodeImage(png_bytes);
+        REQUIRE(decoded.has_value());
+        return *decoded;
+    };
+    const auto pixel_rgb_sum = [](const DecodedImage& img, u32 x, u32 y) -> i32 {
+        const usize off = (static_cast<usize>(y) * img.width + x) * 4u;
+        return static_cast<i32>(img.rgba8[off]) + static_cast<i32>(img.rgba8[off + 1u]) +
+               static_cast<i32>(img.rgba8[off + 2u]);
+    };
+
+    RenderFrameOutput frame{};
+    frame.camera = MakeCam(10.0f, 0.1f, 100.0f);
+    frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+    frame.environment.hd_lighting = true;
+    frame.environment.ambient_color = {0.70f, 0.72f, 0.76f, 1.0f};
+    frame.environment.sun_color = {1.0f, 0.96f, 0.90f, 1.0f};
+
+    SceneTexture white_tex{};
+    white_tex.id = 1u;
+    white_tex.width = 16u;
+    white_tex.height = 16u;
+    white_tex.revision = 1u;
+    white_tex.rgba8.assign(16u * 16u * 4u, byte{255u});
+    frame.textures.push_back(white_tex);
+
+    // Foreground occluder wall tagged with ENGINE_DRAW_META_FLAG_OCCLUDER covering [48..84] x [24..96],
+    // drawn in front of the actor so pixel (80, 60) is occluded wall adjacent to exposed actor pixels.
+    frame.quads.push_back({.x = 0.30f,
+                           .y = 0.20f,
+                           .w = 0.225f,
+                           .h = 0.60f,
+                           .rgba = {0.35f, 0.38f, 0.42f, 1.0f},
+                           .depth = 0.25f,
+                           .layer = 3u,
+                           .blend = BlendMode::Alpha});
+    contract::DrawMeta wall_meta{};
+    wall_meta.struct_size = static_cast<u32>(sizeof(contract::DrawMeta));
+    wall_meta.draw_id = 0u;
+    wall_meta.render_class = 2u;
+    wall_meta.flags = contract::kDrawMetaFlagOccluder;
+    frame.draw_meta.push_back(wall_meta);
+
+    // Actor positioned behind the occluder wall (partially peeking out to the right).
+    SceneSprite actor{};
+    actor.world_space = false;
+    actor.position = {0.44f, 0.35f, 0.55f};
+    actor.size = {0.16f, 0.30f};
+    actor.pivot = {0.0f, 0.0f};
+    actor.color = {0.95f, 0.85f, 0.65f, 1.0f};
+    actor.texture_id = 1u;
+    actor.layer = 2u;
+    frame.world_sprites.push_back(actor);
+
+    // Verify all 8 OcclusionReveal modes (0..7) execute cleanly through FrameGraph and mode 1 differs from mode 0.
+    Hd2dPostConfig occ_cfg = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+    occ_cfg.vignette.enabled = false;
+    occ_cfg.bloom.enabled = false;
+    occ_cfg.occlusion_reveal = 0u;
+    occ_cfg.occlusion_reveal_strength = 0.85f;
+    occ_cfg.occlusion_reveal_softness = 0.60f;
+    r.SetPostConfig(occ_cfg);
+    const DecodedImage img_occ_off = render_img(frame, "occ_mode_0.png");
+    const usize field_passes = r.LastPostPassCount();
+    CHECK(field_passes > 0u);
+
+    // Fishing presentation phase bypasses redundant full-res RC + AO/shadow/reflection passes on water.
+    {
+        RenderFrameOutput fishing_frame{};
+        fishing_frame.camera = MakeCam(10.0f, 0.1f, 100.0f);
+        fishing_frame.clear_color = {0.06f, 0.14f, 0.24f, 1.0f};
+        fishing_frame.environment.hd_lighting = true;
+        fishing_frame.environment.presentation_phase = static_cast<u8>(PresentationPhase::Fishing);
+        fishing_frame.quads.push_back({.x = 0.0f,
+                                       .y = 0.0f,
+                                       .w = 1.0f,
+                                       .h = 1.0f,
+                                       .rgba = {0.10f, 0.42f, 0.64f, 1.0f},
+                                       .depth = 0.5f,
+                                       .layer = 1u});
+        const DecodedImage fishing_img = render_img(fishing_frame, "fishing_fast_path.png");
+        const usize fishing_passes = r.LastPostPassCount();
+        CHECK(pixel_rgb_sum(fishing_img, 80u, 60u) > 0);
+        CHECK(fishing_passes > 0u);
+        if (r.Caps().supports_compute) {
+            CHECK(fishing_passes + 2u <= field_passes);
+        } else {
+            CHECK(fishing_passes < field_passes);
+        }
+    }
+
+    for (u8 mode = 1u; mode <= 7u; ++mode) {
+        occ_cfg.occlusion_reveal = mode;
+        r.SetPostConfig(occ_cfg);
+        const DecodedImage img_mode = render_img(frame, Str{"occ_mode_"} + std::to_string(mode) + ".png");
+        if (mode == 1u) {
+            CHECK(pixel_rgb_sum(img_mode, 80u, 60u) != pixel_rgb_sum(img_occ_off, 80u, 60u));
+        }
+    }
+
+    // Verify SetCompareSplit(0.5f) splits left (raw) vs right (graded) visually.
+    occ_cfg.occlusion_reveal = 0u;
+    occ_cfg.color_grade = 8u; // Sepia on right half
+    occ_cfg.tonemap.exposure_ev = 0.75f;
+    r.SetPostConfig(occ_cfg);
+    r.SetCompareSplit(0.0f);
+    const DecodedImage img_no_split = render_img(frame, "split_off.png");
+    r.SetCompareSplit(0.5f);
+    const DecodedImage img_split = render_img(frame, "split_half.png");
+    const usize left_px = (static_cast<usize>(60u) * kW + 52u) * 4u;
+    const bool left_differs = img_split.rgba8[left_px] != img_no_split.rgba8[left_px] ||
+                              img_split.rgba8[left_px + 1u] != img_no_split.rgba8[left_px + 1u] ||
+                              img_split.rgba8[left_px + 2u] != img_no_split.rgba8[left_px + 2u];
+    CHECK(left_differs);
+    r.SetCompareSplit(0.0f);
+
+    // Verify live SceneContinuityController ticking inside StepVisualFx modulates rendered exposure smoothly.
+    occ_cfg.color_grade = 0u;
+    occ_cfg.tonemap.exposure_ev = 0.0f;
+    r.SetPostConfig(occ_cfg);
+    r.NotifySceneWarp(PresentationPhase::Field, ContinuitySnapshot{.exposure_ev = -1.2f, .ambient_scale = 0.5f});
+    const DecodedImage img_dark = render_img(frame, "cont_dark.png");
+    r.BeginPresentationPhase(PresentationPhase::Battle, ContinuitySnapshot{.exposure_ev = 0.8f, .ambient_scale = 1.2f},
+                             0.20f);
+    r.StepVisualFx(0.10f);
+    CHECK(r.Continuity().IsBlending());
+    const DecodedImage img_mid = render_img(frame, "cont_mid.png");
+    r.StepVisualFx(0.20f);
+    CHECK_FALSE(r.Continuity().IsBlending());
+    const DecodedImage img_bright = render_img(frame, "cont_bright.png");
+    CHECK(pixel_rgb_sum(img_bright, 80u, 60u) > pixel_rgb_sum(img_dark, 80u, 60u));
+    CHECK(pixel_rgb_sum(img_mid, 80u, 60u) >= pixel_rgb_sum(img_dark, 80u, 60u));
+
+    // Verify live AliveWorldCue, SubmitLocalLight, and SubmitShadowCaster dispatch through Renderer.
+    const VisualDispatchResult cue_res = r.DispatchAliveWorldCue(AliveWorldCue::BattleCrit, {80.0f, 60.0f}, 0.5f);
+    CHECK((cue_res.emitted_particles > 0u || cue_res.impulse_id > 0u || cue_res.wave_triggered));
+    CHECK(r.SubmitLocalLight(LocalLightSlot{.position = {80.0f, 60.0f, 0.0f},
+                                            .radius = 48.0f,
+                                            .linear_color = {1.0f, 0.8f, 0.4f},
+                                            .intensity = 1.0f,
+                                            .source_id = 42u,
+                                            .active = true}));
+    CHECK(r.SubmitShadowCaster(ShadowCasterDesc{.foot_pos = {80.0f, 70.0f, 0.0f},
+                                                .radius = 12.0f,
+                                                .height = 24.0f,
+                                                .opacity = 0.9f,
+                                                .entity_id = 99u,
+                                                .active = true}));
+    CHECK(r.Draw(frame, kW, kH));
+
+    // Verify live SpriteExtensionRegistry::LoadFromVfs + ResolveComposition during sprite submission.
+    constexpr StrView kExtJson = R"json({
+        "schema": 2,
+        "areas": [7],
+        "tiles": [{
+            "id": "cape_overlay",
+            "op": "attach",
+            "layer": "front",
+            "parent_joint": {"u": 0, "v": 0, "size": 16},
+            "rel_x": 2,
+            "rel_y": 0,
+            "w": 16,
+            "h": 16,
+            "file_1x": "cape_1x.png",
+            "file_4x": "cape_4x.png"
+        }]
+    })json";
+    auto ext_mount = io::MakeMemoryMount({
+        {"media/sprite_extensions/test_pack/extensions.json", fixtures::ToBytes(kExtJson)},
+    });
+    REQUIRE(ext_mount.has_value());
+    io::Vfs ext_vfs;
+    ext_vfs.Add(*ext_mount);
+    const auto loaded_packs = r.ReloadSpriteExtensions(ext_vfs);
+    REQUIRE((loaded_packs.has_value() && *loaded_packs == 1u && r.SpriteExtensions().PackCount() == 1u));
+    r.SetActiveAreaId(7u);
+    CHECK(r.Draw(frame, kW, kH));
+
+    // Unified-entity sprite overrides: parent + 2 wings inherit white shimmer RGB + flash + fade
+    // and emit EXACTLY ONE unified shadow spanning the whole entity (zero duplicate wing shadows).
+    {
+        constexpr StrView kUnifiedWingsJson = R"json({
+            "schema": 1,
+            "areas": [7],
+            "tiles": [
+                {
+                    "id": "wing_left",
+                    "op": "attach",
+                    "layer": "behind",
+                    "parent_joint": {"u": 0, "v": 0, "size": 16},
+                    "rel_x": -16,
+                    "rel_y": 0,
+                    "w": 16,
+                    "h": 16,
+                    "file_1x": "wing_l.png",
+                    "file_4x": "wing_l_4x.png"
+                },
+                {
+                    "id": "wing_right",
+                    "op": "attach",
+                    "layer": "front",
+                    "parent_joint": {"u": 0, "v": 0, "size": 16},
+                    "rel_x": 16,
+                    "rel_y": 0,
+                    "w": 16,
+                    "h": 16,
+                    "file_1x": "wing_r.png",
+                    "file_4x": "wing_r_4x.png"
+                }
+            ]
+        })json";
+        auto wing_mount = io::MakeMemoryMount({
+            {"media/sprite_extensions/wings_pack/extensions.json", fixtures::ToBytes(kUnifiedWingsJson)},
+        });
+        REQUIRE(wing_mount.has_value());
+        io::Vfs wing_vfs;
+        wing_vfs.Add(*wing_mount);
+        modding::SpriteExtensionRegistry wing_reg{};
+        REQUIRE(wing_reg.LoadFromVfs(wing_vfs).has_value());
+
+        const ankerl::unordered_dense::map<u64, WorldTextureSlot> empty_tex;
+        SceneEnvironment env{};
+        env.hd_lighting = true;
+        env.sun_direction = {0.5f, 0.8f, 0.3f};
+        env.sun_color = {1.0f, 0.96f, 0.90f, 1.0f};
+        const auto post = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+        VisualFxSystem fx{};
+        WeatherParticlePool pool{};
+        const auto lighting = BuildWorldLightingState(env, post, fx, pool, {320u, 240u}, 1.0f);
+
+        RenderFrameOutput uf{};
+        uf.camera = MakeCam(10.0f, 0.1f, 100.0f, {0.0f, 0.0f, 0.0f});
+        SceneSprite boss{};
+        boss.world_space = true;
+        boss.position = {0.0f, 0.0f, 0.0f};
+        boss.size = {2.0f, 2.5f};
+        boss.pivot = {0.5f, 1.0f};
+        boss.color = {1.72f, 1.72f, 1.72f, 0.85f};
+        boss.texture_id = 888u;
+        boss.layer = 2u;
+        boss.flash = true;
+        boss.joint_u = 0u;
+        boss.joint_v = 0u;
+        boss.joint_size = 16u;
+        boss.area_id = 7u;
+        uf.world_sprites.push_back(boss);
+        contract::DrawMeta meta{};
+        meta.struct_size = static_cast<u32>(sizeof(contract::DrawMeta));
+        meta.draw_id = 888u;
+        meta.render_class = 3u;
+        meta.flags = contract::kDrawMetaFlagGrounded;
+        meta.support_y = 0.0f;
+        uf.draw_meta.push_back(meta);
+
+        const auto basis = BuildWorldCameraBasis(uf.camera, {320u, 240u});
+        const SpriteCompositionContext comp_ctx{.registry = &wing_reg, .area_id = 7u, .anim_time_sec = 1.0};
+
+        Scene unified_scene;
+        AppendWorldGeometryWithBasis(unified_scene, uf, basis, true, empty_tex, &lighting, &comp_ctx);
+        REQUIRE(unified_scene.projected_sprites.size() == 3u);
+        for (const auto& psp : unified_scene.projected_sprites) {
+            CHECK(psp.flash);
+            CHECK(psp.color.x == doctest::Approx(1.72f));
+            CHECK(psp.color.y == doctest::Approx(1.72f));
+            CHECK(psp.color.z == doctest::Approx(1.72f));
+            CHECK(psp.color.w == doctest::Approx(0.85f));
+        }
+
+        // Compare unified shadow quad vertex count against single-sprite baseline: must be identical (1 shadow, not 3).
+        Scene single_scene;
+        AppendWorldGeometryWithBasis(single_scene, uf, basis, true, empty_tex, &lighting, nullptr);
+        REQUIRE(!single_scene.quad_vertices.empty());
+        CHECK(unified_scene.quad_vertices.size() == single_scene.quad_vertices.size());
+    }
+}
+
+TEST_CASE("lighting: focused beam particles and high-chroma accent lights tighten diffuse spread") {
+    // 1. ParticleKind::LightBeam casts a tighter, less diffuse local light than an isotropic emitter at equal emissive.
+    WeatherParticlePool beam_pool{};
+    WeatherParticlePool orb_pool{};
+    beam_pool.Seed(42u);
+    orb_pool.Seed(42u);
+    REQUIRE(beam_pool.Emit({.kind = ParticleKind::LightBeam,
+                            .layer = ParticleLayer::EffectFront,
+                            .count = 1u,
+                            .origin_x = 0.5f,
+                            .origin_y = 0.5f,
+                            .speed = 0.0f,
+                            .size = 1.0f,
+                            .life_sec = 2.0f,
+                            .emissive = 1.0f,
+                            .color_rgb = 0xFF2030u,
+                            .alpha_scale = 1.0f}) == 1u);
+    REQUIRE(orb_pool.Emit({.kind = ParticleKind::FlameCinder,
+                           .layer = ParticleLayer::EffectFront,
+                           .count = 1u,
+                           .origin_x = 0.5f,
+                           .origin_y = 0.5f,
+                           .speed = 0.0f,
+                           .size = 1.0f,
+                           .life_sec = 2.0f,
+                           .emissive = 1.0f,
+                           .color_rgb = 0xFF2030u,
+                           .alpha_scale = 1.0f}) == 1u);
+    beam_pool.Step(0.5f, WeatherPreset::Clear);
+    orb_pool.Step(0.5f, WeatherPreset::Clear);
+    std::array<ParticleLight, kMaxWeatherParticleLights> beam_lights{};
+    std::array<ParticleLight, kMaxWeatherParticleLights> orb_lights{};
+    REQUIRE(beam_pool.FillParticleLights(beam_lights, 320.0f) == 1u);
+    REQUIRE(orb_pool.FillParticleLights(orb_lights, 320.0f) == 1u);
+    CHECK(beam_lights[0].radius < orb_lights[0].radius);
+    CHECK(beam_lights[0].intensity < orb_lights[0].intensity);
+
+    // 2. High-chroma SecondaryAccent lights tighten screen_radius while PersistentWorld lights preserve full reach.
+    SceneEnvironment env{};
+    env.hd_lighting = true;
+    env.interior = true;
+    auto post = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+    post.reduced_motion = true;
+    WeatherParticlePool empty_pool{};
+
+    VisualFxSystem fx_neutral{};
+    VisualFxSystem fx_laser{};
+    VisualFxSystem fx_world{};
+    REQUIRE(fx_neutral.SubmitLocalLight({.position = {160.0f, 120.0f, 0.0f},
+                                         .radius = 60.0f,
+                                         .linear_color = {1.0f, 0.92f, 0.84f},
+                                         .intensity = 1.0f,
+                                         .source_id = 1u,
+                                         .priority = LightPriorityTier::SecondaryAccent,
+                                         .active = true}));
+    REQUIRE(fx_laser.SubmitLocalLight({.position = {160.0f, 120.0f, 0.0f},
+                                       .radius = 60.0f,
+                                       .linear_color = {1.0f, 0.04f, 0.08f},
+                                       .intensity = 1.0f,
+                                       .source_id = 2u,
+                                       .priority = LightPriorityTier::SecondaryAccent,
+                                       .active = true}));
+    REQUIRE(fx_world.SubmitLocalLight({.position = {160.0f, 120.0f, 0.0f},
+                                       .radius = 60.0f,
+                                       .linear_color = {1.0f, 0.04f, 0.08f},
+                                       .intensity = 1.0f,
+                                       .source_id = 3u,
+                                       .priority = LightPriorityTier::PersistentWorld,
+                                       .active = true}));
+
+    const auto lit_neutral = BuildWorldLightingState(env, post, fx_neutral, empty_pool, {320u, 240u}, 0.0f);
+    const auto lit_laser = BuildWorldLightingState(env, post, fx_laser, empty_pool, {320u, 240u}, 0.0f);
+    const auto lit_world = BuildWorldLightingState(env, post, fx_world, empty_pool, {320u, 240u}, 0.0f);
+    REQUIRE((lit_neutral.local_light_count == 1u && lit_laser.local_light_count == 1u &&
+             lit_world.local_light_count == 1u));
+    CHECK(lit_laser.local_lights[0].screen_radius < lit_neutral.local_lights[0].screen_radius);
+    CHECK(lit_world.local_lights[0].screen_radius == doctest::Approx(lit_neutral.local_lights[0].screen_radius));
+}
+
+TEST_CASE("lighting: world camera anchor reconstruction and particle camera parallax stay world-locked") {
+    // 1. Moving camera / sailing boat across a fixed world water tile keeps reconstructed world XZ invariant.
+    constexpr f32 kFocusDepth = 0.7037037f; // depth_scale == 1.0 at mix(0.78, 1.32, (d - 0.5) * 2)
+    const auto cam_t0 = MakeCam(12.0f, 0.1f, 200.0f, {20.0f, 0.0f, 40.0f});
+    const auto cam_t1 = MakeCam(12.0f, 0.1f, 200.0f, {22.0f, 0.0f, 38.0f});
+    const auto basis0 = BuildWorldCameraBasis(cam_t0, {1280u, 720u});
+    const auto basis1 = BuildWorldCameraBasis(cam_t1, {1280u, 720u});
+    const auto anchor0 = BuildWorldCameraAnchor(basis0.target, basis0.right, basis0.forward, basis0.distance,
+                                                basis0.half_focal_x, basis0.half_focal_y);
+    const auto anchor1 = BuildWorldCameraAnchor(basis1.target, basis1.right, basis1.forward, basis1.distance,
+                                                basis1.half_focal_x, basis1.half_focal_y);
+    REQUIRE((anchor0.valid && anchor1.valid));
+
+    const Vec2 world_at_center_t0 = ReconstructWorldSurfaceXZ({0.5f, 0.5f}, kFocusDepth, anchor0);
+    // Boat moves +2 along right_xz and +2 along forward_xz -> fixed tile shifts opposite in screen UV.
+    const Vec2 shifted_uv{0.5f - (2.0f / anchor1.world_span.x), 0.5f + (2.0f / anchor1.world_span.y)};
+    const Vec2 world_same_tile_t1 = ReconstructWorldSurfaceXZ(shifted_uv, kFocusDepth, anchor1);
+    CHECK(world_same_tile_t1.x == doctest::Approx(world_at_center_t0.x).epsilon(1e-3f));
+    CHECK(world_same_tile_t1.y == doctest::Approx(world_at_center_t0.y).epsilon(1e-3f));
+
+    // Fixed screen UV at t1 samples a DIFFERENT world coordinate once the boat moves (not stuck to viewport glass).
+    const Vec2 world_at_center_t1 = ReconstructWorldSurfaceXZ({0.5f, 0.5f}, kFocusDepth, anchor1);
+    CHECK(world_at_center_t1.x != doctest::Approx(world_at_center_t0.x));
+    CHECK(world_at_center_t1.y != doctest::Approx(world_at_center_t0.y));
+
+    // 2. AppendWorldGeometryWithBasis tracks continuous camera pan delta and resets on camera cut_epoch.
+    Scene pan_scene{};
+    ankerl::unordered_dense::map<u64, WorldTextureSlot> empty_tex{};
+    RenderFrameOutput f0{};
+    f0.camera = cam_t0;
+    f0.camera.cut_epoch = 1u;
+    AppendWorldGeometryWithBasis(pan_scene, f0, basis0, true, empty_tex, nullptr, nullptr);
+    CHECK(pan_scene.last_camera_delta_norm.x == doctest::Approx(0.0f));
+
+    RenderFrameOutput f1{};
+    f1.camera = cam_t1;
+    f1.camera.cut_epoch = 1u;
+    AppendWorldGeometryWithBasis(pan_scene, f1, basis1, true, empty_tex, nullptr, nullptr);
+    CHECK(pan_scene.last_camera_delta_norm.x > 0.05f);
+
+    RenderFrameOutput f_cut{};
+    f_cut.camera = cam_t0;
+    f_cut.camera.cut_epoch = 2u;
+    AppendWorldGeometryWithBasis(pan_scene, f_cut, basis0, true, empty_tex, nullptr, nullptr);
+    CHECK(pan_scene.last_camera_delta_norm.x == doctest::Approx(0.0f));
+
+    // 3. WeatherParticlePool::ApplyCameraParallax moves foreground > midground and ignores camera-cut jumps.
+    WeatherParticlePool pool{};
+    pool.Seed(7u);
+    REQUIRE(pool.Emit({.kind = ParticleKind::Snow,
+                       .layer = ParticleLayer::Effect,
+                       .count = 1u,
+                       .origin_x = 0.5f,
+                       .origin_y = 0.5f,
+                       .spread_x = 0.0f,
+                       .spread_y = 0.0f,
+                       .speed = 0.0f,
+                       .life_sec = 4.0f}) == 1u);
+    REQUIRE(pool.Emit({.kind = ParticleKind::Snow,
+                       .layer = ParticleLayer::EffectFront,
+                       .count = 1u,
+                       .origin_x = 0.5f,
+                       .origin_y = 0.5f,
+                       .spread_x = 0.0f,
+                       .spread_y = 0.0f,
+                       .speed = 0.0f,
+                       .life_sec = 4.0f}) == 1u);
+    pool.Step(0.1f, WeatherPreset::Clear, 0.0f);
+    std::array<WeatherParticleVertex, 2u * kVerticesPerWeatherParticle> before{};
+    std::array<WeatherParticleVertex, 2u * kVerticesPerWeatherParticle> after{};
+    REQUIRE(pool.FillParticleVertices(before, 320.0f, 240.0f) == 2u * kVerticesPerWeatherParticle);
+    const f32 mid_x0 = 0.5f * (before[0].x + before[2].x);
+    const f32 front_x0 = 0.5f * (before[4].x + before[6].x);
+
+    pool.ApplyCameraParallax(0.05f, 0.0f);
+    REQUIRE(pool.FillParticleVertices(after, 320.0f, 240.0f) == 2u * kVerticesPerWeatherParticle);
+    const f32 mid_dx = mid_x0 - (0.5f * (after[0].x + after[2].x));
+    const f32 front_dx = front_x0 - (0.5f * (after[4].x + after[6].x));
+    CHECK(mid_dx > 5.0f);
+    CHECK(front_dx > mid_dx);
+
+    // Camera-cut jump (>= 0.25) is ignored cleanly.
+    pool.ApplyCameraParallax(0.50f, 0.0f);
+    std::array<WeatherParticleVertex, 2u * kVerticesPerWeatherParticle> after_cut{};
+    REQUIRE(pool.FillParticleVertices(after_cut, 320.0f, 240.0f) == 2u * kVerticesPerWeatherParticle);
+    CHECK(after_cut[0].x == doctest::Approx(after[0].x));
+}
+
+TEST_CASE(
+    "shadows_and_extensions: terrain DrawMeta isolation, camera-aligned stitching, altitude detach, and FX priority") {
+    const ankerl::unordered_dense::map<u64, WorldTextureSlot> empty_tex{};
+    SceneEnvironment env{};
+    env.hd_lighting = true;
+    env.sun_direction = {0.8f, 0.5f, 0.2f};
+    env.sun_color = {1.0f, 0.96f, 0.90f, 1.0f};
+    const auto post = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+    VisualFxSystem fx{};
+    WeatherParticlePool pool{};
+    const auto lighting = BuildWorldLightingState(env, post, fx, pool, {320u, 240u}, 1.0f);
+
+    // 1. Retained terrain DrawMeta handles 0, 1 (render_class Terrain/Water) must never hijack actor sprite shadows,
+    //    while alpha==0 dying sprites emit zero shadow quads.
+    {
+        RenderFrameOutput frame{};
+        frame.camera = MakeCam(10.0f, 0.1f, 100.0f, {0.0f, 0.0f, 0.0f});
+        contract::DrawMeta terrain_meta{};
+        terrain_meta.struct_size = static_cast<u32>(sizeof(contract::DrawMeta));
+        terrain_meta.draw_id = 0u;
+        terrain_meta.render_class = 1u; // Terrain
+        frame.draw_meta.push_back(terrain_meta);
+        contract::DrawMeta water_meta{};
+        water_meta.struct_size = static_cast<u32>(sizeof(contract::DrawMeta));
+        water_meta.draw_id = 1u;
+        water_meta.render_class = 5u; // Water
+        frame.draw_meta.push_back(water_meta);
+
+        SceneSprite actor{};
+        actor.world_space = true;
+        actor.position = {0.0f, 0.0f, 0.0f};
+        actor.size = {2.0f, 2.5f};
+        actor.pivot = {0.5f, 1.0f};
+        actor.color = {1.0f, 1.0f, 1.0f, 1.0f};
+        actor.texture_id = 500u;
+        actor.layer = 2u;
+        frame.world_sprites.push_back(actor);
+
+        SceneSprite actor_second = actor;
+        actor_second.position = {2.0f, 0.0f, 0.0f};
+        actor_second.texture_id = 501u;
+        frame.world_sprites.push_back(actor_second);
+
+        const auto basis = BuildWorldCameraBasis(frame.camera, {320u, 240u});
+        Scene live_scene{};
+        AppendWorldGeometryWithBasis(live_scene, frame, basis, true, empty_tex, &lighting, nullptr);
+        CHECK(!live_scene.quad_vertices.empty());
+
+        RenderFrameOutput faded_frame = frame;
+        faded_frame.world_sprites[0].color.w = 0.0f;
+        faded_frame.world_sprites[1].color.w = 0.0f;
+        Scene faded_scene{};
+        AppendWorldGeometryWithBasis(faded_scene, faded_frame, basis, true, empty_tex, &lighting, nullptr);
+        CHECK(faded_scene.quad_vertices.empty());
+
+        // Typed mesh tags (1<<62 retained, 1<<61 dynamic) + 1:1 typed sprite tags (1<<60 actor + effect overlay):
+        // actor receives grounded shadow while EFFECT overlay produces zero shadow quads.
+        RenderFrameOutput typed_frame{};
+        typed_frame.camera = frame.camera;
+        contract::DrawMeta retained_m{};
+        retained_m.struct_size = static_cast<u32>(sizeof(contract::DrawMeta));
+        retained_m.draw_id = (1ULL << 62u) | 1u;
+        retained_m.render_class = 1u; // Terrain
+        typed_frame.draw_meta.push_back(retained_m);
+        contract::DrawMeta actor_m{};
+        actor_m.struct_size = static_cast<u32>(sizeof(contract::DrawMeta));
+        actor_m.draw_id = (1ULL << 60u) | 1u;
+        actor_m.render_class = 3u; // Actor
+        actor_m.flags = contract::kDrawMetaFlagGrounded;
+        actor_m.support_y = 0.0f;
+        typed_frame.draw_meta.push_back(actor_m);
+        contract::DrawMeta overlay_m{};
+        overlay_m.struct_size = static_cast<u32>(sizeof(contract::DrawMeta));
+        overlay_m.draw_id = (1ULL << 60u) | (1ULL << 58u) | 1u;
+        overlay_m.render_class = 4u; // Effect (non-casting overlay)
+        typed_frame.draw_meta.push_back(overlay_m);
+
+        typed_frame.world_sprites.push_back(actor);
+        typed_frame.world_sprites.push_back(actor_second);
+        Scene typed_scene{};
+        AppendWorldGeometryWithBasis(typed_scene, typed_frame, basis, true, empty_tex, &lighting, nullptr);
+        // Exactly 1 actor casts shadows (identical vertex count to 1-actor baseline; EFFECT overlay casts 0).
+        RenderFrameOutput one_actor_frame{};
+        one_actor_frame.camera = frame.camera;
+        one_actor_frame.world_sprites.push_back(actor);
+        one_actor_frame.draw_meta.push_back(actor_m);
+        Scene one_actor_scene{};
+        AppendWorldGeometryWithBasis(one_actor_scene, one_actor_frame, basis, true, empty_tex, &lighting, nullptr);
+        REQUIRE(!one_actor_scene.quad_vertices.empty());
+        CHECK(typed_scene.quad_vertices.size() == one_actor_scene.quad_vertices.size());
+    }
+
+    // 2. Mirrored (mirror flag + reversed UV) sprite extensions stitch coplanar in camera-aligned space under yaw,
+    //    and inherit_shadow=false attachments do not widen shadow bounds.
+    {
+        constexpr StrView kExtJson = R"json({
+            "schema": 2,
+            "areas": [9],
+            "tiles": [
+                {
+                    "id": "wing_right",
+                    "op": "attach",
+                    "layer": "front",
+                    "parent_joint": {"u": 0, "v": 0, "size": 16},
+                    "rel_x": 16,
+                    "rel_y": 0,
+                    "w": 16,
+                    "h": 16,
+                    "file_1x": "wing_r.png",
+                    "file_4x": "wing_r_4x.png"
+                },
+                {
+                    "id": "aura_glow",
+                    "op": "attach",
+                    "layer": "front",
+                    "parent_joint": {"u": 0, "v": 0, "size": 16},
+                    "rel_x": 48,
+                    "rel_y": 0,
+                    "w": 16,
+                    "h": 16,
+                    "material": {"inherit_shadow": false},
+                    "file_1x": "aura.png",
+                    "file_4x": "aura_4x.png"
+                }
+            ]
+        })json";
+        auto mount = io::MakeMemoryMount({{"media/sprite_extensions/p/extensions.json", fixtures::ToBytes(kExtJson)}});
+        REQUIRE(mount.has_value());
+        io::Vfs vfs;
+        vfs.Add(*mount);
+        modding::SpriteExtensionRegistry reg{};
+        REQUIRE(reg.LoadFromVfs(vfs).has_value());
+
+        RenderFrameOutput yaw_frame{};
+        yaw_frame.camera = MakeCam(10.0f, 0.1f, 100.0f, {0.0f, 0.0f, 0.0f});
+        yaw_frame.camera.angles = {-0.35f, 0.0f, 0.785398f}; // 45 deg yaw + pitch
+        SceneSprite sp{};
+        sp.world_space = true;
+        sp.position = {0.0f, 0.0f, 0.0f};
+        sp.size = {2.0f, 2.5f};
+        sp.pivot = {0.5f, 1.0f};
+        sp.uv_min = {1.0f, 0.0f}; // Reversed UVs flip X without setting mirror=true
+        sp.uv_max = {0.0f, 1.0f};
+        sp.texture_id = 900u;
+        sp.layer = 2u;
+        sp.joint_size = 16u;
+        sp.area_id = 9u;
+        yaw_frame.world_sprites.push_back(sp);
+
+        const auto yaw_basis = BuildWorldCameraBasis(yaw_frame.camera, {320u, 240u});
+        const SpriteCompositionContext ctx{.registry = &reg, .area_id = 9u, .anim_time_sec = 0.0};
+        Scene yaw_scene{};
+        AppendWorldGeometryWithBasis(yaw_scene, yaw_frame, yaw_basis, true, empty_tex, &lighting, &ctx);
+        REQUIRE(yaw_scene.projected_sprites.size() == 3u);
+
+        const ProjectedSprite& parent_sp = yaw_scene.projected_sprites[0];
+        const ProjectedSprite& wing_sp = yaw_scene.projected_sprites[1];
+        // Reversed-UV flip moves rel_x=+16 wing cleanly to flush LEFT edge of parent, coplanar in Z.
+        CHECK(wing_sp.tr.x == doctest::Approx(parent_sp.tl.x).epsilon(1e-3f));
+        CHECK(wing_sp.tl.z == doctest::Approx(parent_sp.tl.z).epsilon(1e-4f));
+        CHECK(wing_sp.bl.y == doctest::Approx(parent_sp.bl.y).epsilon(1e-3f));
+        // aura_glow has inherit_shadow=false, so shadow_meta records inherit_shadow==false.
+        CHECK_FALSE(yaw_scene.projected_sprite_meta[2].inherit_shadow);
+    }
+
+    // 3. Airborne altitude detaches directional cast down-light + fades contact, camera yaw rotates sun cast,
+    //    and local light radius scales uniformly by viewport height across 16:9 widescreen.
+    {
+        Scene grounded_s{};
+        Scene airborne_s{};
+        EmitCharacterShadowQuads(grounded_s,
+                                 CharacterShadowQuadParams{.foot_px = {160.0f, 120.0f},
+                                                           .radius_px = 12.0f,
+                                                           .height_px = 32.0f,
+                                                           .viewport = {320u, 240u},
+                                                           .cast_radius_px = 12.0f,
+                                                           .altitude = 0.0f},
+                                 lighting);
+        EmitCharacterShadowQuads(airborne_s,
+                                 CharacterShadowQuadParams{.foot_px = {160.0f, 120.0f},
+                                                           .radius_px = 12.0f,
+                                                           .height_px = 32.0f,
+                                                           .viewport = {320u, 240u},
+                                                           .cast_radius_px = 12.0f,
+                                                           .altitude = 2.5f},
+                                 lighting);
+        // At altitude=2.5, grounded contact ellipse fades below threshold -> fewer shadow vertices than grounded.
+        REQUIRE(!airborne_s.quad_vertices.empty());
+        CHECK(airborne_s.quad_vertices.size() < grounded_s.quad_vertices.size());
+
+        WorldLightingState yawed_l = lighting;
+        yawed_l.camera_anchor =
+            BuildWorldCameraAnchor({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, {-1.0f, 0.0f, 0.0f}, 10.0f, 1.0f, 1.0f);
+        const auto sh_yaw0 = SolveCharacterShadow({160.0f, 120.0f}, 12.0f, 32.0f, lighting);
+        const auto sh_yaw90 = SolveCharacterShadow({160.0f, 120.0f}, 12.0f, 32.0f, yawed_l);
+        CHECK(std::abs(sh_yaw0.cast_dir_2d.x - sh_yaw90.cast_dir_2d.x) > 0.3f);
+
+        VisualFxSystem aspect_fx{};
+        REQUIRE(aspect_fx.SubmitLocalLight({.position = {160.0f, 120.0f, 0.0f},
+                                            .radius = 60.0f,
+                                            .linear_color = {1.0f, 0.85f, 0.65f},
+                                            .intensity = 1.0f,
+                                            .source_id = 1u,
+                                            .active = true}));
+        const auto lit_43 = BuildWorldLightingState(env, post, aspect_fx, pool, {320u, 240u}, 0.0f);
+        const auto lit_169 = BuildWorldLightingState(env, post, aspect_fx, pool, {426u, 240u}, 0.0f);
+        REQUIRE((lit_43.local_light_count == 1u && lit_169.local_light_count == 1u));
+        CHECK(lit_169.local_lights[0].screen_radius == doctest::Approx(lit_43.local_lights[0].screen_radius));
+    }
+
+    // 4. SecondaryAccent FX lights never evict PersistentWorld lights, and upsert prevents slot duplication.
+    {
+        VisualFxSystem prio_fx{};
+        for (u32 i = 1u; i <= static_cast<u32>(kMaxLocalLightSlots); ++i) {
+            REQUIRE(prio_fx.SubmitLocalLight({.position = {10.0f * static_cast<f32>(i), 100.0f, 0.0f},
+                                              .radius = 40.0f,
+                                              .linear_color = {1.0f, 0.8f, 0.4f},
+                                              .intensity = 0.25f,
+                                              .source_id = i,
+                                              .priority = LightPriorityTier::PersistentWorld,
+                                              .active = true}));
+        }
+        // Re-submitting an existing persistent world light upserts in place.
+        CHECK(prio_fx.SubmitLocalLight({.position = {20.0f, 100.0f, 0.0f},
+                                        .radius = 48.0f,
+                                        .linear_color = {1.0f, 0.8f, 0.4f},
+                                        .intensity = 0.50f,
+                                        .source_id = 1u,
+                                        .priority = LightPriorityTier::PersistentWorld,
+                                        .active = true}));
+        CHECK(prio_fx.ActiveLocalLightCount() == kMaxLocalLightSlots);
+        // Bright transient SecondaryAccent impulse must NOT evict any PersistentWorld light.
+        CHECK_FALSE(prio_fx.SubmitLocalLight({.position = {160.0f, 120.0f, 0.0f},
+                                              .radius = 60.0f,
+                                              .linear_color = {1.0f, 0.1f, 0.1f},
+                                              .intensity = 5.0f,
+                                              .source_id = 999u,
+                                              .priority = LightPriorityTier::SecondaryAccent,
+                                              .active = true}));
+        for (const auto& slot : prio_fx.LocalLights()) {
+            CHECK(slot.priority == LightPriorityTier::PersistentWorld);
+        }
+    }
+
+    // 5. Temporal shadow smoother maintains 1 stable entry across per-frame animated texture_id swaps.
+    {
+        Scene anim_scene{};
+        RenderFrameOutput f{};
+        f.camera = MakeCam(10.0f, 0.1f, 100.0f, {0.0f, 0.0f, 0.0f});
+        SceneSprite sp{};
+        sp.world_space = true;
+        sp.position = {0.0f, 0.0f, 0.0f};
+        sp.size = {2.0f, 2.5f};
+        sp.pivot = {0.5f, 1.0f};
+        sp.layer = 2u;
+        f.world_sprites.push_back(sp);
+        const auto basis = BuildWorldCameraBasis(f.camera, {320u, 240u});
+        for (u32 step = 0u; step < 5u; ++step) {
+            f.world_sprites[0].texture_id = 1000u + step;
+            WorldLightingState step_l = lighting;
+            step_l.anim_time_sec = 0.05f * static_cast<f32>(step + 1u);
+            AppendWorldGeometryWithBasis(anim_scene, f, basis, true, empty_tex, &step_l, nullptr);
+        }
+        CHECK(anim_scene.shadow_smoother.ActiveCount() == 1u);
+    }
+
+    // 6. DisplayCadence 144Hz/VRR present tolerance scaling & single-frame transient wake jitter resilience.
+    {
+        const f64 tol_60 = DisplayCadence::PresentToleranceSec(1.0 / 60.0);
+        const f64 tol_120 = DisplayCadence::PresentToleranceSec(1.0 / 120.0);
+        const f64 tol_144 = DisplayCadence::PresentToleranceSec(1.0 / 144.0);
+        const f64 tol_240 = DisplayCadence::PresentToleranceSec(1.0 / 240.0);
+        CHECK(tol_60 == doctest::Approx(0.0015));
+        CHECK(tol_120 == doctest::Approx((1.0 / 120.0) / 6.0));
+        CHECK(tol_144 == doctest::Approx((1.0 / 144.0) / 6.0));
+        CHECK(tol_240 == doctest::Approx((1.0 / 240.0) / 6.0));
+        CHECK((tol_144 < tol_60 && tol_240 < tol_144));
+
+        DisplayCadence cad{};
+        cad.Reset(144.0);
+        const f64 nominal_144 = 1.0 / 144.0;
+        for (u32 i = 0u; i < 6u; ++i) cad.ObservePresentInterval(nominal_144, 144.0, false);
+        CHECK(cad.EffectivePeriodSec() == doctest::Approx(nominal_144));
+        CHECK(cad.ShouldSkipIdlePresent(0.0010));
+        CHECK_FALSE(cad.ShouldSkipIdlePresent(0.0014)); // 1.4ms would skip at fixed 1.5ms, must NOT skip at 144Hz!
+
+        // Single bounded transient OS wake jitter spike does not drop 144Hz fixed cadence lock.
+        cad.ObservePresentInterval(nominal_144 + 0.0022, 144.0, false);
+        CHECK(cad.EffectivePeriodSec() == doctest::Approx(nominal_144));
+        cad.ObservePresentInterval(nominal_144, 144.0, false);
+        CHECK(cad.EffectivePeriodSec() == doctest::Approx(nominal_144));
     }
 }
 

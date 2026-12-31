@@ -9,6 +9,8 @@
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/module/host_vfs_bridge.hpp>
 
+#include "client_replay.hpp"
+
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -171,7 +173,8 @@ void OnTraceEnd() {
     return std::nullopt;
 }
 
-[[nodiscard]] Hd2dPostConfig ResolveHostPostConfig(const Options& options, const rhi::DeviceCapabilities& gpu_caps) {
+[[nodiscard]] Hd2dPostConfig ResolveHostPostConfig(const Options& options, const rhi::DeviceCapabilities& gpu_caps,
+                                                   settings::ClientSettings& loaded_settings) {
     if (options.vanilla) {
         Hd2dPostConfig classic = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
         classic.diorama_details = false;
@@ -181,7 +184,6 @@ void OnTraceEnd() {
     }
 
     settings::SettingsRegistry registry = settings::SettingsRegistry::WithBuiltins();
-    settings::ClientSettings loaded_settings{};
     bool loaded_from_file = false;
     const fs::path settings_path = PathFromUtf8(options.profile) / "settings.toml";
     if (fs::exists(settings_path)) {
@@ -361,12 +363,17 @@ void Client::ConfigureBridgeAndPerf() {
 void Client::OpenRuntimeModule() {
     const bool shadow_copy =
         m_sim.options.dev_mode || (m_sim.bridge.perf.mod_live_reload && !m_sim.bridge.perf.vanilla_mode);
-    if (m_sim.options.standalone || (!m_sim.options.packs.empty() && m_sim.options.disc.empty())) {
+    const Str& content_source = !m_sim.options.disc.empty() ? m_sim.options.disc : m_sim.options.disc_url;
+    if (m_sim.options.standalone || (!m_sim.options.packs.empty() && content_source.empty())) {
         if (!m_sim.host.LoadDynamic(m_sim.options.game, nullptr, shadow_copy))
             throw std::runtime_error("cannot start game module " + m_sim.options.game + ": " +
                                      m_sim.bridge.frame.status_banner);
     } else {
         OpenGame();
+    }
+    if (!m_sim.options.vanilla && !m_sim.options.lang.empty()) {
+        Str reply;
+        (void)m_sim.host.ExecDevCommand(Str{"lang "} + m_sim.options.lang, reply);
     }
 }
 
@@ -374,22 +381,45 @@ void Client::OpenStreamAndMedia() {
     const auto& options = m_sim.options;
     const auto* movie = options.offscreen && options.movie.empty() ? "none" : options.movie.c_str();
     const auto* stream = m_sim.playback_stream ? &*m_sim.playback_stream : nullptr;
-    const bool pack_mode = !options.packs.empty() && options.disc.empty();
+    const Str& content_source = !options.disc.empty() ? options.disc : options.disc_url;
+    const bool pack_mode = !options.packs.empty() && content_source.empty();
     if (options.standalone && !pack_mode && !stream && options.pcm_out.empty()) return;
     m_session.tick_seconds = ResolveTickSeconds(stream, m_session.tick_seconds);
     OpenPcmCapture(options.pcm_out, stream != nullptr || m_sim.host.IsModuleContract());
     const u32 stream_rate = stream ? stream->sample_rate : 0u;
-    if (!m_present.media.Open(*m_adapter, options.disc.c_str(), *movie ? movie : nullptr, &m_sim.bridge.media_names,
+    const platform::os::DynLib empty_adapter{};
+    const platform::os::DynLib& adapter_ref = m_adapter ? *m_adapter : empty_adapter;
+    if (!m_present.media.Open(adapter_ref, content_source.c_str(), *movie ? movie : nullptr, &m_sim.bridge.media_names,
                               options.mute_audio, stream_rate, &m_core.vfs, !options.pcm_out.empty()))
         throw std::runtime_error("media initialization failed");
     m_present.media.SetAudioMastering(!options.vanilla, !options.vanilla);
 }
 
 void Client::SyncViewportForFrame() noexcept {
-    const UVec2 win = m_session.window_size;
-    const ViewportPlan vp = m_present.renderer.ResolveViewport(win.x, win.y);
-    m_sim.bridge.width = vp.render_extent.x;
-    m_sim.bridge.height = vp.render_extent.y;
+    const auto display = m_present.window.CurrentDisplayInput();
+    const auto drawable =
+        !m_sim.options.offscreen && display.drawable_width > 0 && display.drawable_height > 0
+            ? UVec2{static_cast<u32>(display.drawable_width), static_cast<u32>(display.drawable_height)}
+            : m_session.window_size;
+    m_session.window_size = drawable;
+    const auto vp = m_present.renderer.ResolveViewport(drawable.x, drawable.y);
+    const auto& preview = m_present.preview;
+    const auto& current = preview.Active() ? preview.EffectiveSettings() : m_present.settings;
+    const auto scale = static_cast<f32>(current.ui.ui_scale_percent) / settings::kDefaultUiScalePercent;
+    auto& spaces = m_present.spaces;
+    spaces =
+        ui::ResolveResolutionSpaces(vp.render_extent, drawable, m_sim.options.offscreen ? 1.0f : display.display_scale,
+                                    ui::LayoutDensityStyle::Modern, scale);
+    m_sim.bridge.width = spaces.game_res.x;
+    m_sim.bridge.height = spaces.game_res.y;
+    if (!m_present.overlay_host) return;
+    if (m_present.overlay_viewport != spaces.platform_res) {
+        m_present.overlay_viewport = spaces.platform_res;
+        m_present.overlay_host->Resize(static_cast<i32>(spaces.platform_res.x),
+                                       static_cast<i32>(spaces.platform_res.y));
+        m_present.overlay_frame.InvalidateCache();
+    }
+    m_present.overlay_host->SetDpRatio(spaces.dp_ratio);
 }
 
 void Client::OpenTelemetry() {
@@ -475,6 +505,10 @@ void Client::Open() {
         throw std::invalid_argument("stream capture requires an offscreen game module");
     OpenRuntimeModule();
     sim::ApplyRuntimeCliOverrides(m_sim.host, options, options.preset);
+    if (!options.vanilla) {
+        RunClientStartupAssetCook(m_core.vfs, m_session.cooker, options, m_session.last_cook_summary);
+        m_session.cooker_initialized = true;
+    }
     if (!m_present.window.Initialize(
             {DEFAULT_WINDOW_TITLE, m_session.window_size.x, m_session.window_size.y, false, options.fullscreen}))
         throw std::runtime_error("window creation failed");
@@ -487,16 +521,27 @@ void Client::Open() {
                                  options.shader_dir.empty() ? nullptr : options.shader_dir.c_str(), &m_core.jobs,
                                  shader_cache_dir.c_str()))
         throw std::runtime_error("graphics initialization failed");
+    if (!options.vanilla) (void)m_present.renderer.ReloadSpriteExtensions(m_core.vfs.Snapshot());
     m_present.renderer.SetDisplayConfig(options.display);
     bridge.track_retired_meshes = true;
     SyncViewportForFrame();
     const rhi::DeviceCapabilities gpu_caps = m_present.renderer.Caps();
     LogRuntimeCapabilities(m_present.renderer, gpu_caps);
-    const Hd2dPostConfig post_cfg = ResolveHostPostConfig(options, gpu_caps);
+    const Hd2dPostConfig post_cfg = ResolveHostPostConfig(options, gpu_caps, m_present.settings);
     m_services.post_config = ResolveEffectivePostConfig(post_cfg, gpu_caps);
     m_present.renderer.SetPostConfig(m_services.post_config);
     OpenOverlay();
+    if (m_present.overlay_host) {
+        // Flush initial module data-model bindings before mounting pack screens so dynamic styles bind cleanly.
+        SyncOverlayCommands(0.0f);
+        if (options.ui_document.empty()) {
+            LoadPackOverlayScreens();
+        }
+    }
+    bridge.frame.ui_replaced_screens_mask = ActiveReplacedUiScreensMask();
+    SyncViewportForFrame();
     OpenStreamAndMedia();
+    OpenClientReplay(*this, m_sim.options, m_sim.host, m_sim.bridge, m_core.rng);
 }
 
 void Client::PrintFrame() const {
@@ -521,6 +566,7 @@ void Client::PrintFrame() const {
 }
 
 void Client::Close() {
+    CloseClientReplay(*this, m_sim.options, m_sim.host, m_sim.bridge);
     CloseTelemetry();
     if (m_present.overlay_host) m_present.overlay_host->Shutdown();
     m_present.media.Shutdown();

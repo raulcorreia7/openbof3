@@ -1,12 +1,15 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/checked.hpp>
+#include <engine/core/raii/scope_exit.hpp>
 
 #include "luau_internal.hpp"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <bit>
 #include <charconv>
 #include <cmath>
+#include <limits>
 #include <span>
 
 namespace sim::internal {
@@ -14,9 +17,10 @@ namespace sim::internal {
 namespace {
 
 constexpr u8 kStorageVersion = 1u;
-constexpr u32 kMaxStorageDepth = 16u;
-constexpr u32 kMaxStorageNodes = 4096u;
-constexpr usize kMaxStorageBytes = usize{256} * 1024u;
+constexpr u32 kMaxStorageDepth = 256u;
+constexpr int kMaxPreallocTableHint = 4096;
+constexpr usize kMinTableEntryBytes = 5u;
+constexpr usize kMinKvEntryBytes = 8u;
 constexpr int kLuaStackHeadroom = 6;
 
 enum class StorageTag : u8 {
@@ -45,8 +49,8 @@ bool ReadLegacyPart(StrView& text, StrView& value) {
 
 bool AppendBytesChecked(std::vector<core::byte>& out, ByteSpan data, Str& err) {
     const auto next = core::CheckedAdd(out.size(), data.size());
-    if (!next || *next > kMaxStorageBytes) {
-        err = "storage exceeds maximum serialized size (256 KiB)";
+    if (!next) {
+        err = "storage exceeds addressable size";
         return false;
     }
     out.insert(out.end(), data.begin(), data.end());
@@ -54,8 +58,8 @@ bool AppendBytesChecked(std::vector<core::byte>& out, ByteSpan data, Str& err) {
 }
 
 bool AppendU8Checked(std::vector<core::byte>& out, u8 val, Str& err) {
-    if (out.size() >= kMaxStorageBytes) {
-        err = "storage exceeds maximum serialized size (256 KiB)";
+    if (out.size() == out.max_size()) {
+        err = "storage exceeds addressable size";
         return false;
     }
     out.push_back(static_cast<core::byte>(val));
@@ -64,8 +68,8 @@ bool AppendU8Checked(std::vector<core::byte>& out, u8 val, Str& err) {
 
 template <class T> bool AppendLeChecked(std::vector<core::byte>& out, T val, Str& err) {
     const auto next = core::CheckedAdd(out.size(), sizeof(T));
-    if (!next || *next > kMaxStorageBytes) {
-        err = "storage exceeds maximum serialized size (256 KiB)";
+    if (!next) {
+        err = "storage exceeds addressable size";
         return false;
     }
     core::AppendLe(out, val);
@@ -84,7 +88,7 @@ bool AppendStrChecked(std::vector<core::byte>& out, StrView text, Str& err) {
 
 struct EncodeContext {
     std::vector<core::byte>& out;
-    std::vector<const void*> ancestors{};
+    ankerl::unordered_dense::set<const void*> ancestors{};
     u32 node_count = 0u;
     Str err{};
 };
@@ -93,16 +97,17 @@ bool EncodeStorageValue(lua_State* l, int idx, u32 depth, EncodeContext& ctx);
 
 bool EncodeStorageTable(lua_State* l, int abs_idx, u32 depth, bool force_table, EncodeContext& ctx) {
     const void* ptr = lua_topointer(l, abs_idx);
-    if (std::ranges::contains(ctx.ancestors, ptr)) {
+    if (!ctx.ancestors.insert(ptr).second) {
         ctx.err = "storage cannot contain cyclic table references";
         return false;
     }
+    auto guard = core::raii::MakeScopeExit([&] { ctx.ancestors.erase(ptr); });
     bool is_array = false;
     int array_len = 0;
     if (!ClassifyLuaTable(l, abs_idx, false, false, "storage", is_array, array_len, ctx.err)) return false;
     if (force_table) is_array = false;
 
-    ctx.ancestors.push_back(ptr);
+    lua_checkstack(l, kLuaStackHeadroom);
     bool ok = true;
     if (is_array) {
         ok = AppendU8Checked(ctx.out, static_cast<u8>(StorageTag::Array), ctx.err) &&
@@ -134,19 +139,15 @@ bool EncodeStorageTable(lua_State* l, int abs_idx, u32 depth, bool force_table, 
             lua_pop(l, 1);
         }
     }
-    ctx.ancestors.pop_back();
     return ok;
 }
 
 bool EncodeStorageValue(lua_State* l, int idx, u32 depth, EncodeContext& ctx) {
     if (depth > kMaxStorageDepth) {
-        ctx.err = "storage nesting exceeds maximum depth (16)";
+        ctx.err = "storage nesting exceeds safety depth (256)";
         return false;
     }
-    if (++ctx.node_count > kMaxStorageNodes) {
-        ctx.err = "storage exceeds maximum node count (4096)";
-        return false;
-    }
+    ++ctx.node_count;
     const int abs_idx = idx < 0 ? (lua_gettop(l) + idx + 1) : idx;
     const int vt = lua_type(l, abs_idx);
     if (vt == LUA_TNIL) return AppendU8Checked(ctx.out, static_cast<u8>(StorageTag::Nil), ctx.err);
@@ -188,9 +189,9 @@ bool DecodeStorageValue(lua_State* l, core::ByteReader& reader, u32 depth, u32& 
 
 bool DecodeStorageArray(lua_State* l, core::ByteReader& reader, u32 depth, u32& node_count) {
     const auto count = reader.Le<u32>();
-    if (!count || *count > kMaxStorageNodes) return false;
+    if (!count || static_cast<usize>(*count) > reader.Remaining()) return false;
     lua_checkstack(l, kLuaStackHeadroom);
-    lua_createtable(l, static_cast<int>(*count), 0);
+    lua_createtable(l, static_cast<int>(std::min<u32>(*count, static_cast<u32>(kMaxPreallocTableHint))), 0);
     for (u32 i = 0u; i < *count; ++i) {
         if (!DecodeStorageValue(l, reader, depth + 1u, node_count)) {
             lua_pop(l, 1);
@@ -203,9 +204,11 @@ bool DecodeStorageArray(lua_State* l, core::ByteReader& reader, u32 depth, u32& 
 
 bool DecodeStorageTable(lua_State* l, core::ByteReader& reader, u32 depth, u32& node_count, bool push_new) {
     const auto count = reader.Le<u32>();
-    if (!count || *count > kMaxStorageNodes) return false;
+    if (!count || static_cast<usize>(*count) > reader.Remaining() / kMinTableEntryBytes) return false;
     lua_checkstack(l, kLuaStackHeadroom);
-    if (push_new) lua_createtable(l, 0, static_cast<int>(*count));
+    if (push_new) {
+        lua_createtable(l, 0, static_cast<int>(std::min<u32>(*count, static_cast<u32>(kMaxPreallocTableHint))));
+    }
     Str prev_key;
     bool has_prev = false;
     for (u32 i = 0u; i < *count; ++i) {
@@ -228,7 +231,8 @@ bool DecodeStorageTable(lua_State* l, core::ByteReader& reader, u32 depth, u32& 
 }
 
 bool DecodeStorageValue(lua_State* l, core::ByteReader& reader, u32 depth, u32& node_count) {
-    if (depth > kMaxStorageDepth || ++node_count > kMaxStorageNodes) return false;
+    if (depth > kMaxStorageDepth) return false;
+    ++node_count;
     const auto tag_raw = reader.Le<u8>();
     if (!tag_raw) return false;
     switch (static_cast<StorageTag>(*tag_raw)) {
@@ -285,7 +289,6 @@ Str EncodeLegacyKv(const SaveKvEntries& entries) {
 }
 
 bool DecodeLegacyKv(ByteSpan blob, SaveKvEntries& output) {
-    if (blob.size() > kMaxStorageBytes) return false;
     StrView text{reinterpret_cast<const char*>(blob.data()), blob.size()};
     SaveKvEntries entries;
     while (!text.empty()) {
@@ -336,14 +339,13 @@ void ClearLuaTable(lua_State* l, int abs_idx) {
 }
 
 bool DecodeVersionedStorage(lua_State* l, ByteSpan blob, SaveKvEntries& out_kv, int storage_ref) {
-    if (blob.size() > kMaxStorageBytes) return false;
     core::ByteReader reader{blob};
     const auto magic = reader.Le<u32>();
     const auto version = reader.Le<u8>();
     if (!magic || *magic != kStorageMagic || !version || *version != kStorageVersion) return false;
 
     const auto kv_count = reader.Le<u32>();
-    if (!kv_count || *kv_count > kMaxStorageNodes) return false;
+    if (!kv_count || static_cast<usize>(*kv_count) > reader.Remaining() / kMinKvEntryBytes) return false;
     SaveKvEntries kv;
     for (u32 i = 0u; i < *kv_count; ++i) {
         StrView k{};

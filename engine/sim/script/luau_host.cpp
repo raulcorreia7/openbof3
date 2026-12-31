@@ -4,6 +4,7 @@
 #include "luau_internal.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 
 namespace sim {
@@ -11,6 +12,7 @@ namespace sim {
 namespace {
 
 constexpr StrID kNthTickSystemId{"__luau_nth_tick__"};
+constexpr StrID kTimerSystemId{"__luau_timers__"};
 constexpr cstr kRngRegistryKey = "__luau_rng_state__";
 
 } // namespace
@@ -52,6 +54,14 @@ void LuauHost::Impl::ClearControls() {
     }
     nth_tick_handlers.clear();
     ++nth_tick_generation;
+    if (timer_system_registered) {
+        world.Scheduler().RetireSystem(kTimerSystemId);
+        timer_system_registered = false;
+    }
+    active_timers.clear();
+    ++timer_generation;
+    game_hooks.clear();
+    ++game_hooks_generation;
     remote_interfaces.clear();
     commands.clear();
     gui_tree.ClearAll();
@@ -120,6 +130,18 @@ void LuauHost::Impl::RecomputeIdentity() {
                                          settings.CanonicalRuntimeGlobalBytes(), registry_map.CanonicalBytes());
 }
 
+bool LuauHost::Impl::CommitLivePrototypeChanges() {
+    prototypes.Freeze();
+    const u64 gen = prototypes.Generation();
+    if (gen == last_synced_prototype_generation) return false;
+    registry_map.SyncFromPrototypes(prototypes);
+    RecomputeIdentity();
+    if (pending != nullptr) return true;
+    last_synced_prototype_generation = gen;
+    if (prototype_change_hook) prototype_change_hook(prototypes, gen);
+    return true;
+}
+
 u64 LuauHost::Impl::SystemOrderFor(ModRuntime& rt) noexcept {
     if (rt.system_order == 0) {
         rt.system_order = next_system_order++;
@@ -178,6 +200,16 @@ void LuauHost::Impl::DetachModHooks(StrView mod_id, const ModRuntime& rt) {
         ++nth_tick_generation;
     }
     SyncNthTickSystem();
+    if (std::erase_if(active_timers, [mod_id](const TimerEntry& t) { return t.mod_id == mod_id; }) > 0u) {
+        ++timer_generation;
+    }
+    SyncTimerSystem();
+    for (auto it = game_hooks.begin(); it != game_hooks.end();) {
+        if (std::erase_if(it->second, [mod_id](const GameHookEntry& h) { return h.mod_id == mod_id; }) > 0u) {
+            ++game_hooks_generation;
+        }
+        it = it->second.empty() ? game_hooks.erase(it) : std::next(it);
+    }
 }
 
 void LuauHost::Impl::AttachModHooks(StrView mod_id, ModRuntime& rt) {
@@ -250,6 +282,22 @@ void LuauHost::Impl::AttachModHooks(StrView mod_id, ModRuntime& rt) {
         ++nth_tick_generation;
         SyncNthTickSystem();
     }
+
+    if (!rt.timers.empty()) {
+        const Str mod_key(mod_id);
+        for (const SavedTimer& t : rt.timers) {
+            active_timers.push_back(TimerEntry{mod_key, t.id, t.interval_sec, t.remaining_sec, t.repeating, t.fn_ref});
+        }
+        ++timer_generation;
+        SyncTimerSystem();
+    }
+
+    if (!rt.game_hooks.empty()) {
+        const Str mod_key(mod_id);
+        for (const SavedGameHook& h : rt.game_hooks) {
+            AddGameHookEntry(h.name, GameHookEntry{mod_key, h.handle, h.priority, h.mod_order, h.seq, h.fn_ref});
+        }
+    }
 }
 
 void LuauHost::Impl::UnrefModRuntime(ModRuntime& rt) const {
@@ -266,6 +314,8 @@ void LuauHost::Impl::UnrefModRuntime(ModRuntime& rt) const {
         for (const auto& [_, fn_ref] : iface.methods) lua_unref(l, fn_ref);
     }
     for (const auto& cmd : rt.registered_commands) lua_unref(l, cmd.fn_ref);
+    for (const auto& t : rt.timers) lua_unref(l, t.fn_ref);
+    for (const auto& h : rt.game_hooks) lua_unref(l, h.fn_ref);
     auto unref_slot = [&](int& ref) {
         if (ref != LUA_NOREF) ref = lua_unref(l, ref);
     };
@@ -278,6 +328,8 @@ void LuauHost::Impl::UnrefModRuntime(ModRuntime& rt) const {
     rt.require_cache.clear();
     rt.require_stack.clear();
     rt.nth_tick_refs.clear();
+    rt.timers.clear();
+    rt.game_hooks.clear();
     rt.registered_remotes.clear();
     rt.registered_commands.clear();
     rt.env_ref = lua_unref(l, rt.env_ref);
@@ -349,8 +401,141 @@ const ModSettingsStore& LuauHost::Settings() const noexcept {
     return m_impl->settings;
 }
 
+void LuauHost::SetPrototypesChangedHook(PrototypeChangeHook hook) {
+    m_impl->prototype_change_hook = std::move(hook);
+}
+
 const PrototypeRegistryMap& LuauHost::RegistryMap() const noexcept {
     return m_impl->registry_map;
+}
+
+void LuauHost::Impl::SyncTimerSystem() {
+    const bool needed = !active_timers.empty();
+    if (needed && !timer_system_registered) {
+        timer_system_registered = world.Scheduler().TryRegisterSystem(
+            SimPhase::Sim, kTimerSystemId,
+            [this, alive = alive_token](f64 dt) {
+                if (!alive->load(std::memory_order_acquire)) return;
+                AdvanceTimers(dt);
+            },
+            0);
+    } else if (!needed && timer_system_registered) {
+        world.Scheduler().RetireSystem(kTimerSystemId);
+        timer_system_registered = false;
+    }
+}
+
+void LuauHost::Impl::AdvanceTimers(f64 dt) {
+    if (!l || active_timers.empty() || !std::isfinite(dt) || dt <= 0.0) return;
+    constexpr f64 kTimerEpsilon = 1e-9;
+
+    struct DueTimer {
+        Str mod_id;
+        u64 id = 0u;
+        f64 elapsed = 0.0;
+        bool repeating = false;
+    };
+    std::vector<DueTimer> due;
+    for (TimerEntry& entry : active_timers) {
+        entry.remaining_sec -= dt;
+        if (entry.remaining_sec <= kTimerEpsilon) {
+            due.push_back(DueTimer{entry.mod_id, entry.id, entry.interval_sec - entry.remaining_sec, entry.repeating});
+            if (entry.repeating) entry.remaining_sec = entry.interval_sec;
+        }
+    }
+
+    for (const DueTimer& item : due) {
+        if (!l || !alive_token->load(std::memory_order_acquire)) break;
+        const auto active_it =
+            std::ranges::find_if(active_timers, [&](const TimerEntry& t) { return t.id == item.id; });
+        if (active_it == active_timers.end()) continue;
+        const int fn_ref = active_it->fn_ref;
+        lua_getref(l, fn_ref);
+        if (!item.repeating) {
+            active_timers.erase(active_it);
+            if (const auto mit = mods.find(item.mod_id); mit != mods.end()) {
+                std::erase_if(mit->second.timers, [&](const SavedTimer& t) { return t.id == item.id; });
+            }
+            lua_unref(l, fn_ref);
+            ++timer_generation;
+        }
+        lua_pushnumber(l, static_cast<f64>(item.id));
+        lua_pushnumber(l, item.elapsed);
+        if (Invoke(item.mod_id, 2, 0, true) != 0) {
+            if (lua_type(l, -1) == LUA_TSTRING) {
+                ENGINE_LOG_CH_WARN(core::LogChannel::Mods,
+                                   Str("timers callback error in '") + item.mod_id + "': " + lua_tostring(l, -1));
+            }
+            lua_pop(l, 1);
+        }
+    }
+    SyncTimerSystem();
+}
+
+void LuauHost::Impl::AddGameHookEntry(StrID hook_id, GameHookEntry entry) {
+    auto& list = game_hooks[hook_id];
+    const auto pos = std::ranges::find_if(list, [&](const GameHookEntry& existing) {
+        return std::tie(existing.priority, existing.mod_order, existing.seq) >
+               std::tie(entry.priority, entry.mod_order, entry.seq);
+    });
+    list.insert(pos, std::move(entry));
+    ++game_hooks_generation;
+}
+
+std::pair<f64, bool> LuauHost::Impl::InvokeGameHookImpl(StrID hook_id, f64 value, StrView tag) {
+    bool cancelled = false;
+    if (!l || hook_id.empty()) return {value, cancelled};
+    const auto it = game_hooks.find(hook_id);
+    if (it == game_hooks.end() || it->second.empty()) return {value, cancelled};
+
+    struct HookSnapshot {
+        Str mod_id;
+        u64 handle = 0u;
+        int fn_ref = LUA_NOREF;
+    };
+    std::vector<HookSnapshot> snapshot;
+    snapshot.reserve(it->second.size());
+    for (const GameHookEntry& h : it->second) {
+        snapshot.push_back(HookSnapshot{h.mod_id, h.handle, h.fn_ref});
+    }
+    const u64 gen = game_hooks_generation;
+    for (const HookSnapshot& h : snapshot) {
+        if (!l || !alive_token->load(std::memory_order_acquire)) break;
+        if (game_hooks_generation != gen) {
+            const auto cur_it = game_hooks.find(hook_id);
+            if (cur_it == game_hooks.end() ||
+                std::ranges::find(cur_it->second, h.handle, &GameHookEntry::handle) == cur_it->second.end()) {
+                continue;
+            }
+        }
+        const int base = lua_gettop(l);
+        lua_getref(l, h.fn_ref);
+        lua_pushnumber(l, value);
+        PushStrView(l, tag);
+        lua_pushboolean(l, cancelled ? 1 : 0);
+        if (Invoke(h.mod_id, 3, 2, true) != 0) {
+            if (lua_type(l, -1) == LUA_TSTRING) {
+                ENGINE_LOG_CH_WARN(core::LogChannel::Mods,
+                                   Str("game_hooks callback error in '") + h.mod_id + "': " + lua_tostring(l, -1));
+            }
+            lua_settop(l, base);
+            continue;
+        }
+        if (lua_type(l, -2) == LUA_TNUMBER) {
+            const f64 next_val = lua_tonumber(l, -2);
+            if (std::isfinite(next_val)) value = next_val;
+        }
+        if (lua_type(l, -1) == LUA_TBOOLEAN) {
+            cancelled = (lua_toboolean(l, -1) != 0);
+        }
+        lua_settop(l, base);
+    }
+    return {value, cancelled};
+}
+
+std::pair<f64, bool> LuauHost::InvokeGameHook(StrView hook_name, f64 value, StrView tag) {
+    if (hook_name.empty()) return {value, false};
+    return m_impl->InvokeGameHookImpl(StrID{hook_name}, value, tag);
 }
 
 const SimulationIdentity& LuauHost::Identity() const noexcept {

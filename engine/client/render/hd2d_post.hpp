@@ -20,7 +20,7 @@ using core::u32;
 using core::u8;
 using core::usize;
 
-inline constexpr usize kMaxHd2dPasses = 8u;
+inline constexpr usize kInlineHd2dPassCapacity = 16u;
 inline constexpr u32 kDefaultBloomMipCount = 4u;
 inline constexpr u32 kMaxBloomMipCount = 6u;
 inline constexpr f32 kDefaultBloomThresholdEv = 1.0f;
@@ -183,7 +183,30 @@ struct Hd2dPostConfig {
     EffectIntensity pbr_shading = EffectIntensity::Off;
     EffectIntensity pbr_micro_relief = EffectIntensity::Off;
     u8 occlusion_reveal = 0u;
+    f32 occlusion_reveal_strength = 0.70f;
+    f32 occlusion_reveal_softness = 0.50f;
 };
+
+enum class OcclusionRevealMode : u8 {
+    Off = 0u,
+    BacklitRim = 1u,
+    DitheredStipple = 2u,
+    SoftCutaway = 3u,
+    FresnelGlass = 4u,
+    CrystalEcho = 5u,
+    InkSilhouette = 6u,
+    Contour = 7u,
+};
+
+struct OcclusionRevealParams {
+    OcclusionRevealMode mode = OcclusionRevealMode::BacklitRim;
+    f32 wall_opacity = 0.90f;
+    f32 rim_intensity = 0.70f;
+    f32 edge_softness = 0.50f;
+};
+
+[[nodiscard]] OcclusionRevealParams ResolveOcclusionRevealParams(OcclusionRevealMode mode, i32 strength_pct,
+                                                                 i32 softness_pct) noexcept;
 
 struct Hd2dPassDesc {
     Hd2dPassKind kind = Hd2dPassKind::Tonemap;
@@ -199,7 +222,7 @@ struct Hd2dPassDesc {
 };
 
 struct Hd2dPassPlan {
-    core::SmallVector<Hd2dPassDesc, kMaxHd2dPasses> passes;
+    core::SmallVector<Hd2dPassDesc, kInlineHd2dPassCapacity> passes;
     u32 source_width_px = 0u;
     u32 source_height_px = 0u;
 };

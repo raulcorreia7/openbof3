@@ -50,6 +50,8 @@ enum class CliOptionParseResult : core::u8 {
                                    bool* out_exists);
 [[nodiscard]] bool VfsReadSnapshot(const io::Vfs& vfs, core::cstr path, core::u8* out, core::usize capacity,
                                    core::usize* out_size);
+[[nodiscard]] bool VfsReadRangeSnapshot(const io::Vfs& vfs, core::cstr path, core::u64 offset, core::u8* out,
+                                        core::usize capacity, core::usize* out_size);
 void BindBridgeVfs(HostBridge& bridge, io::AsyncVFS& vfs) noexcept;
 
 [[nodiscard]] CliOptionParseResult TryParseGameplayCliOption(core::StrView flag, core::StrView value,

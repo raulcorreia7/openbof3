@@ -7,6 +7,8 @@
 #include <ankerl/unordered_dense.h>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
+#include <list>
 #include <lua.h>
 #include <luacode.h>
 #include <lualib.h>
@@ -92,35 +94,60 @@ struct BytecodeCacheKeyHash {
 struct BytecodeCacheEntry {
     Str source;
     Str bytecode;
+    usize entry_bytes = 0u;
 };
 
 struct BytecodeCache {
-    static constexpr usize kMaxEntries = 512u;
-    static constexpr usize kMaxBytes = usize{8} * 1024u * 1024u;
+    // Generous LRU byte budget (no entry-count cap; old 512 / 8 MiB cliff removed).
+    static constexpr usize kDefaultMaxBytes = usize{256u} * 1024u * 1024u;
+
+    struct Node {
+        BytecodeCacheEntry entry;
+        std::list<BytecodeCacheKey>::iterator lru_it;
+    };
 
     std::mutex mutex;
-    ankerl::unordered_dense::map<BytecodeCacheKey, BytecodeCacheEntry, BytecodeCacheKeyHash> entries;
+    std::list<BytecodeCacheKey> lru_order;
+    ankerl::unordered_dense::map<BytecodeCacheKey, Node, BytecodeCacheKeyHash> entries;
+    usize max_bytes = kDefaultMaxBytes;
     usize total_bytes = 0u;
 
     [[nodiscard]] bool Lookup(const BytecodeCacheKey& key, StrView source, Str& out_bytecode) {
         std::scoped_lock lock{mutex};
         const auto it = entries.find(key);
-        if (it == entries.end() || it->second.source != source) return false;
-        out_bytecode = it->second.bytecode;
+        if (it == entries.end() || it->second.entry.source != source) return false;
+        lru_order.splice(lru_order.begin(), lru_order, it->second.lru_it);
+        out_bytecode = it->second.entry.bytecode;
         return true;
     }
 
     void Store(const BytecodeCacheKey& key, StrView source, const char* bytecode, usize bytecode_size) {
         const usize entry_bytes = source.size() + bytecode_size;
-        if (entry_bytes > kMaxBytes / 2u) return;
         std::scoped_lock lock{mutex};
-        if (entries.size() >= kMaxEntries || total_bytes + entry_bytes > kMaxBytes) {
-            entries.clear();
-            total_bytes = 0u;
+        if (max_bytes > 0u && entry_bytes > max_bytes) return;
+        if (const auto existing = entries.find(key); existing != entries.end()) {
+            total_bytes = total_bytes >= existing->second.entry.entry_bytes
+                              ? (total_bytes - existing->second.entry.entry_bytes)
+                              : 0u;
+            existing->second.entry = BytecodeCacheEntry{Str(source), Str(bytecode, bytecode_size), entry_bytes};
+            total_bytes += entry_bytes;
+            lru_order.splice(lru_order.begin(), lru_order, existing->second.lru_it);
+        } else {
+            lru_order.push_front(key);
+            entries.emplace(key, Node{BytecodeCacheEntry{Str(source), Str(bytecode, bytecode_size), entry_bytes},
+                                      lru_order.begin()});
+            total_bytes += entry_bytes;
         }
-        auto [it, inserted] =
-            entries.insert_or_assign(key, BytecodeCacheEntry{Str(source), Str(bytecode, bytecode_size)});
-        if (inserted) total_bytes += entry_bytes;
+        while (max_bytes > 0u && total_bytes > max_bytes && !lru_order.empty()) {
+            const BytecodeCacheKey oldest_key = lru_order.back();
+            lru_order.pop_back();
+            if (const auto old_it = entries.find(oldest_key); old_it != entries.end()) {
+                total_bytes = total_bytes >= old_it->second.entry.entry_bytes
+                                  ? (total_bytes - old_it->second.entry.entry_bytes)
+                                  : 0u;
+                entries.erase(old_it);
+            }
+        }
     }
 };
 
@@ -142,9 +169,10 @@ void* QuotaAlloc(void* ud, void* ptr, usize osize, usize nsize) noexcept {
     }
 
     const usize old_bytes = ptr != nullptr ? osize : 0u;
-    if (nsize > old_bytes) {
+    const usize max_mem = quota->quotas.max_memory_bytes;
+    if (max_mem > 0u && nsize > old_bytes) {
         const usize delta = nsize - old_bytes;
-        if (delta > quota->quotas.max_memory_bytes || quota->bytes_allocated > quota->quotas.max_memory_bytes - delta) {
+        if (delta > max_mem || quota->bytes_allocated > max_mem - delta) {
             return nullptr;
         }
     }
@@ -164,7 +192,7 @@ void* QuotaAlloc(void* ud, void* ptr, usize osize, usize nsize) noexcept {
 void InterruptCallback(lua_State* l, int gc) {
     if (gc >= 0) return;
     auto* quota = static_cast<QuotaState*>(lua_getthreaddata(l));
-    if (quota == nullptr || !quota->interrupt_armed) return;
+    if (quota == nullptr || !quota->interrupt_armed || quota->quotas.max_interrupt_ticks == 0u) return;
     if (++quota->interrupt_ticks > quota->quotas.max_interrupt_ticks) {
         luaL_error(l, "luau instruction quota exceeded");
     }
@@ -211,10 +239,11 @@ Str NormalizeRequirePath(StrView raw) {
 }
 
 Opt<Str> LoadRequireSource(const io::Mount& mount, StrView normalized, usize max_bytes) {
+    const usize read_limit = max_bytes == 0u ? std::numeric_limits<usize>::max() : max_bytes;
     const Str direct = Str(normalized) + ".luau";
-    if (auto src = io::ReadText(mount, direct, max_bytes)) return std::move(*src);
+    if (auto src = io::ReadText(mount, direct, read_limit)) return std::move(*src);
     const Str scripts_path = "scripts/" + direct;
-    if (auto src = io::ReadText(mount, scripts_path, max_bytes)) return std::move(*src);
+    if (auto src = io::ReadText(mount, scripts_path, read_limit)) return std::move(*src);
     return std::nullopt;
 }
 
@@ -227,7 +256,7 @@ bool PushLuaErrorMessage(lua_State* l, StrView message) {
 
 Expected<void, Str> CompileAndLoadChunk(lua_State* l, StrView chunk_name, StrView source, usize max_script_bytes) {
     if (l == nullptr) return std::unexpected(Str{"Luau VM not initialized"});
-    if (source.size() > max_script_bytes) {
+    if (max_script_bytes > 0u && source.size() > max_script_bytes) {
         return std::unexpected(Str(chunk_name) + ": script too large");
     }
     lua_CompileOptions opts{};

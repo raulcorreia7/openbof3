@@ -21,6 +21,15 @@ constexpr f32 kCastBulgeFactor = 0.12f;
 constexpr f32 kCastCoreWidthRatio = 0.52f;
 constexpr f32 kCastAlphaQuadFalloff = 0.35f;
 constexpr f32 kMinShadowOpacity = 0.01f;
+constexpr f32 kAltitudeContactDecay = 2.2f;
+constexpr f32 kAltitudeCastOpacityFalloff = 0.40f;
+constexpr f32 kAltitudeCastWidthExpand = 0.14f;
+constexpr f32 kMaxAltitudeExpand = 4.0f;
+constexpr f32 kAltitudeDetachPxPerUnit = 6.0f;
+constexpr f32 kMaxAltitudeDetachRatio = 0.85f;
+constexpr f32 kAltitudeHeightNormRefPx = 48.0f;
+constexpr f32 kAltitudeHeightNormMin = 0.35f;
+constexpr f32 kAltitudeHeightNormMax = 2.0f;
 
 void PushShadowQuad(Scene& scene, Vec2 p0, Vec4 c0, Vec2 p1, Vec4 c1, Vec2 p2, Vec4 c2, Vec2 p3, Vec4 c3, f32 inv_w,
                     f32 inv_h, f32 depth) {
@@ -114,19 +123,36 @@ void EmitCharacterShadowQuads(Scene& scene, const CharacterShadowQuadParams& par
         proj = scene.shadow_smoother.Smooth(params.entity_id, params.foot_px, proj, params.dt_sec,
                                             kDefaultShadowSmoothTauSec, kDefaultShadowCutDistancePx, params.viewport);
     }
-    const f32 contact_alpha = proj.contact_opacity * params.opacity_scale;
+    const f32 altitude = std::max(0.0f, params.altitude);
+    const f32 contact_alt_atten = altitude > 0.0f ? std::exp(-altitude * kAltitudeContactDecay) : 1.0f;
+    const f32 contact_alpha = proj.contact_opacity * params.opacity_scale * contact_alt_atten;
     if (contact_alpha > kMinShadowOpacity) {
         EmitFeatheredContactEllipse(scene, params.foot_px, params.radius_px, params.radius_px * params.contact_y_aspect,
                                     Vec4{proj.shadow_tint, contact_alpha}, params.viewport, params.depth);
     }
-    const f32 cast_alpha = proj.cast_opacity * params.opacity_scale;
+
+    const f32 base_cast_radius = params.cast_radius_px > 0.0f ? params.cast_radius_px : params.radius_px;
+    const f32 cast_alt_atten = altitude > 0.0f ? (1.0f / (1.0f + altitude * kAltitudeCastOpacityFalloff)) : 1.0f;
+    const f32 cast_radius =
+        base_cast_radius * (1.0f + std::min(altitude, kMaxAltitudeExpand) * kAltitudeCastWidthExpand);
+    const f32 height_scale =
+        std::clamp(params.height_px / kAltitudeHeightNormRefPx, kAltitudeHeightNormMin, kAltitudeHeightNormMax);
+    const f32 detach_px = altitude > 0.0f ? std::min(altitude * kAltitudeDetachPxPerUnit * height_scale,
+                                                     proj.cast_length_px * kMaxAltitudeDetachRatio)
+                                          : 0.0f;
+
+    const f32 cast_alpha = proj.cast_opacity * params.opacity_scale * cast_alt_atten;
     if (cast_alpha > kMinShadowOpacity && proj.cast_length_px > 1.0f) {
-        EmitDirectedShadowQuad(scene, params.foot_px, params.radius_px, proj.cast_dir_2d, proj.cast_length_px,
+        const Vec2 cast_origin = params.foot_px + proj.cast_dir_2d * detach_px;
+        EmitDirectedShadowQuad(scene, cast_origin, cast_radius, proj.cast_dir_2d, proj.cast_length_px,
                                Vec4{proj.shadow_tint, cast_alpha}, params.viewport, params.depth);
     }
-    const f32 sec_alpha = proj.secondary_opacity * params.opacity_scale;
+    const f32 sec_alpha = proj.secondary_opacity * params.opacity_scale * cast_alt_atten;
     if (proj.has_secondary && sec_alpha > kMinShadowOpacity && proj.secondary_length_px > 1.0f) {
-        EmitDirectedShadowQuad(scene, params.foot_px, params.radius_px, proj.secondary_dir_2d, proj.secondary_length_px,
+        const f32 sec_detach =
+            altitude > 0.0f ? std::min(detach_px, proj.secondary_length_px * kMaxAltitudeDetachRatio) : 0.0f;
+        const Vec2 sec_origin = params.foot_px + proj.secondary_dir_2d * sec_detach;
+        EmitDirectedShadowQuad(scene, sec_origin, cast_radius, proj.secondary_dir_2d, proj.secondary_length_px,
                                Vec4{proj.shadow_tint, sec_alpha}, params.viewport, params.depth);
     }
 }

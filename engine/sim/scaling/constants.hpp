@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 namespace sim::scaling {
 // Core units and fixed-point scales.
@@ -25,7 +26,7 @@ inline constexpr int kEnemyPackOff = 0;
 inline constexpr int kEnemyPackAdaptive = 4;
 inline constexpr int kMaxEnemyPackScaling = 4;
 inline constexpr int kMaxLevelClassic = 99;
-inline constexpr int kMaxLevelUnlocked = 255;
+inline constexpr core::i64 kMaxLevelUnlocked = std::numeric_limits<core::i64>::max();
 inline constexpr int kWorldTierNeutral = 0;
 inline constexpr int kEnemyLevelCap = 255;
 inline constexpr int kMaxScaleCurve = 4;

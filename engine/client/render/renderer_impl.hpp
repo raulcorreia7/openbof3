@@ -1,7 +1,10 @@
 #pragma once
 
+#include <engine/client/render/frame_graph.hpp>
+#include <engine/client/render/frame_pacer.hpp>
 #include <engine/client/render/hd2d_post.hpp>
 #include <engine/client/render/visual_fx.hpp>
+#include <engine/modding/sprite_extensions.hpp>
 #include <engine/rhi/shader_compiler.hpp>
 
 #include "renderer_internal.hpp"
@@ -77,6 +80,9 @@ struct Renderer::Impl {
         bool has_indices = false;
     };
     ankerl::unordered_dense::map<internal::u64, internal::WorldTextureSlot> world_textures;
+    ankerl::unordered_dense::map<internal::u64, internal::WorldTextureSlot> sprite_ext_stash;
+    std::vector<internal::u64> sprite_ext_texture_ids;
+    internal::u64 sprite_ext_tex_revision = 0u;
     ankerl::unordered_dense::map<internal::u64, GpuRetainedMesh> retained_gpu_meshes;
     std::vector<internal::Vertex> retained_upload_verts;
     internal::WorldCameraBasis active_world_cam{};
@@ -110,18 +116,45 @@ struct Renderer::Impl {
     WeatherParticlePool weather_particles{};
     WorldLightingState world_lighting{};
     WeatherConfig active_weather{};
+    SceneContinuityController continuity{};
+    ContinuitySnapshot continuity_snapshot{};
+    bool continuity_active = false;
+    modding::SpriteExtensionRegistry sprite_extensions{};
+    modding::SpriteExtensionScriptHook sprite_extension_hook{};
+    internal::u32 active_area_id = 0u;
+    OcclusionRevealParams active_occlusion_reveal{};
+    bool active_is_battle = false;
+    internal::Vec2 active_actor_focus_uv{-1.0f, -1.0f};
+    internal::u8 active_actor_focus_side = 0u;
+    internal::u64 last_fx_cut_epoch = 0u;
+    internal::u64 last_warp_epoch = 0u;
+    internal::u8 last_presentation_phase = 0u;
+    FrameGraph post_frame_graph{};
+    internal::usize last_post_pass_count = 0u;
     f32 anim_time_sec = 0.0f;
     f32 compare_split_x = 0.0f;
     internal::u64 fx_epoch = 0u;
     internal::u64 scene_color_cache_key = 0u;
     internal::u64 scene_color_cache_hits = 0u;
     internal::u64 scene_color_cache_misses = 0u;
-    ankerl::unordered_dense::map<internal::u32, internal::u8> batch_actor_meta{};
+    struct BatchDrawMeta {
+        internal::u8 actor_mode = 0u;
+        bool is_occluder = false;
+        bool is_water = false;
+        bool no_bloom = false;
+        internal::u8 battle_side = 0u;
+        internal::u64 normal_tex_id = 0u;
+        internal::u64 orm_tex_id = 0u;
+        internal::u64 emissive_tex_id = 0u;
+    };
+    ankerl::unordered_dense::map<internal::u32, BatchDrawMeta> batch_draw_meta{};
     internal::u64 draw_meta_hash = 0u;
     bool has_draw_meta = false;
     bool scene_color_cache_valid = false;
     bool scene_color_cache_hdr = false;
     bool scene_color_cache_bloom = false;
+    bool frame_owned_local_lights = false;
+    bool frame_owned_shadow_casters = false;
 
     struct PipelineQuery {
         sim::BlendMode blend = sim::BlendMode::Alpha;
@@ -139,7 +172,12 @@ struct Renderer::Impl {
         bool custom_viewport = false;
         bool custom_scissor = false;
         bool bound_brightmap_active = false;
+        bool bound_has_normal = false;
+        bool bound_has_orm = false;
+        bool bound_has_emissive = false;
         internal::u8 bound_actor_mode = 0u;
+        internal::u32 bound_receiver_flags = 0u;
+        bool uniforms_bound = false;
     };
 
     struct DrawBatchArgs {
@@ -198,7 +236,7 @@ struct Renderer::Impl {
     bool RenderLightingAoShadowPass(internal::CommandListHandle cmd, internal::UVec2 extent, bool use_rc);
     bool RenderBloomPasses(internal::CommandListHandle cmd, internal::TextureHandle source_hdr);
     bool RenderCompositePass(internal::CommandListHandle cmd, internal::TextureHandle target,
-                             internal::TextureHandle source_hdr, bool use_bloom);
+                             internal::TextureHandle source_hdr, bool use_bloom, const Hd2dPassPlan& post_plan);
     bool RenderLdrScenePass(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,
                             DisplayRectPx rect, internal::Vec4 clear);
     bool RenderWorldHdToTarget(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,

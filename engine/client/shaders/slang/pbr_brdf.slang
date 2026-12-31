@@ -2,15 +2,24 @@ module pbr_brdf;
 
 import color_space;
 
-// Pure PBR BRDF, surface material classification, and micro-relief helpers.
-// Zero uniform dependencies.
+// Pure PBR BRDF, continuous surface material classification, and micro-relief helpers.
+// Zero uniform dependencies; portable across SPIR-V, WGSL, Metal, and DXIL.
 
 // Tokuyoshi & Kaplanyan (JCGT 2021) projected-space NDF filtering for specular AA.
 public float filterGgxAlpha2(float roughness, float3 N, float extraVar)
 {
-    // Emit SPIR-V 1.0 OpDPdx/OpDPdy directly (Slang's built-in ddx/ddy bumps output to SPIR-V 1.4).
-    float3 dNdx = spirv_asm { result:$$float3 = OpDPdx $N; };
-    float3 dNdy = spirv_asm { result:$$float3 = OpDPdy $N; };
+    float3 dNdx;
+    float3 dNdy;
+    __target_switch
+    {
+    case spirv:
+        // Emit SPIR-V 1.0 core OpDPdx/OpDPdy directly (built-in ddx/ddy bumps to SPIR-V 1.4).
+        dNdx = spirv_asm { result:$$float3 = OpDPdx $N; };
+        dNdy = spirv_asm { result:$$float3 = OpDPdy $N; };
+    default:
+        dNdx = ddx(N);
+        dNdy = ddy(N);
+    }
     float variance = dot(dNdx, dNdx) + dot(dNdy, dNdy) + extraVar;
     float a2 = clamp(roughness * roughness * roughness * roughness, 0.002, 0.999);
     float proj = a2 / max(1.0 - a2, 1e-4);
@@ -18,62 +27,81 @@ public float filterGgxAlpha2(float roughness, float3 N, float extraVar)
     return clamp(filtered / (filtered + 1.0), 0.036, 1.0);
 }
 
-// Cook-Torrance GGX BRDF with Tokuyoshi-Kaplanyan variance filtering (prevents pixel fireflies).
-public float3 evalGGXSpecular(float3 N, float3 L, float3 V, float alpha2, float3 F0)
+// Height-Correlated Smith GGX specular BRDF (Heitz 2014) with Fresnel output for energy conservation.
+public float3 evalGGXSpecularCorrelated(float3 N, float3 L, float3 V, float alpha2, float3 F0,
+                                        out float3 outF)
 {
     float ndl = max(dot(N, L), 0.0);
     float ndv = max(dot(N, V), 1e-3);
     if (ndl <= 0.0)
+    {
+        outF = F0;
         return float3(0.0, 0.0, 0.0);
+    }
     float3 H = safeNormalize(L + V, float3(0.0, 0.0, 1.0));
     float ndh = max(dot(N, H), 0.0);
     float vdh = max(dot(V, H), 0.0);
     float denom = ndh * ndh * (alpha2 - 1.0) + 1.0;
     float D = alpha2 / max(3.14159265 * denom * denom, 1e-4);
-    float gl = ndl + sqrt(alpha2 + (1.0 - alpha2) * ndl * ndl);
-    float gv = ndv + sqrt(alpha2 + (1.0 - alpha2) * ndv * ndv);
-    float Vis = 1.0 / max(gl * gv, 1e-4);
-    float3 F = F0 + (1.0 - F0) * pow(clamp(1.0 - vdh, 0.0, 1.0), 5.0);
-    return F * (D * Vis * ndl);
+    float lambdaV = ndl * sqrt(alpha2 + (1.0 - alpha2) * ndv * ndv);
+    float lambdaL = ndv * sqrt(alpha2 + (1.0 - alpha2) * ndl * ndl);
+    float Vis = 0.5 / max(lambdaV + lambdaL, 1e-4);
+    outF = F0 + (1.0 - F0) * pow(clamp(1.0 - vdh, 0.0, 1.0), 5.0);
+    return outF * (D * Vis * ndl);
 }
 
-public void autoClassifySurfacePbr(float3 baseSrgb, float maxBase, bool ground, bool actor,
-                                   bool isWaterField, bool details, bool luminous,
-                                   out float outRough, out float outMetal)
+public float3 evalGGXSpecularCorrelated(float3 N, float3 L, float3 V, float alpha2, float3 F0)
 {
-    float chroma = maxBase - min(baseSrgb.r, min(baseSrgb.g, baseSrgb.b));
-    // Diorama shares the reflection mask. Blue clothes, stone and canvas
-    // retain a broad dielectric highlight, even on a map with water.
-    bool waterLike = isWaterField ||
-                     (!details && ground && baseSrgb.b > baseSrgb.r + 0.08 && chroma > 0.12);
-    if (waterLike)
+    float3 f;
+    return evalGGXSpecularCorrelated(N, L, V, alpha2, F0, f);
+}
+
+// Smooth Reinhard specular highlight shoulder (preserves highlight rolloff without flat clipping).
+public float3 applySpecularKnee(float3 spec, float cap)
+{
+    float safeCap = max(cap, 1e-4);
+    return spec / (float3(1.0, 1.0, 1.0) + spec / safeCap);
+}
+
+// Continuous smoothstep-weighted material classification with micro-cavity AO from normal variance.
+// Water response is strictly gated on isWaterField to avoid indoor blue stone/carpet false positives.
+public void autoClassifySurfacePbr(float3 baseSrgb, float maxBase, bool ground, bool actor,
+                                   bool isWaterField, bool details, bool luminous, float normVar,
+                                   out float outRough, out float outMetal, out float outMicroAo)
+{
+    float minBase = min(baseSrgb.r, min(baseSrgb.g, baseSrgb.b));
+    float chroma = maxBase - minBase;
+
+    float waterW = 0.0;
+    if (isWaterField)
     {
-        outRough = 0.20;
-        outMetal = 0.0;
+        float cyanExcess = min(baseSrgb.g, baseSrgb.b) - baseSrgb.r;
+        waterW = smoothstep(0.05, 0.16, cyanExcess) * smoothstep(0.24, 0.42, baseSrgb.b) *
+                 smoothstep(0.10, 0.22, chroma);
     }
-    else if (maxBase > 0.62 && chroma > 0.22 && (!details || luminous))
-    {
-        // Crystals, gems, and luminous accents.
-        outRough = 0.22;
-        outMetal = 0.18;
-    }
-    else if (!ground && chroma < 0.12 && maxBase > 0.42 && (!details || !actor || maxBase > 0.72))
-    {
-        // Metallic armor, blades, and mechanisms.
-        outRough = 0.34;
-        outMetal = 0.62;
-    }
-    else if (actor || (baseSrgb.g > baseSrgb.r + 0.08 && baseSrgb.g > baseSrgb.b))
-    {
-        // Foliage, cloth, and skin.
-        outRough = 0.78;
-        outMetal = 0.0;
-    }
-    else
-    {
-        outRough = 0.66;
-        outMetal = 0.0;
-    }
+
+    float gemGate = (!details || luminous) ? 1.0 : 0.35;
+    float gemW = smoothstep(0.55, 0.72, maxBase) * smoothstep(0.18, 0.30, chroma) * gemGate;
+
+    float metalGate = ground ? 0.0 : ((!details || !actor) ? 1.0 : smoothstep(0.62, 0.78, maxBase));
+    float metalW = smoothstep(0.16, 0.06, chroma) * smoothstep(0.36, 0.56, maxBase) * metalGate;
+
+    float foliageW = smoothstep(0.03, 0.12, baseSrgb.g - max(baseSrgb.r, baseSrgb.b));
+    float woodW = smoothstep(0.03, 0.12, baseSrgb.r - baseSrgb.g) *
+                  smoothstep(0.03, 0.12, baseSrgb.g - baseSrgb.b) * smoothstep(0.10, 0.26, chroma);
+
+    float rough = actor ? 0.76 : 0.70;
+    rough = lerp(rough, 0.62, woodW * 0.75);
+    rough = lerp(rough, 0.74, foliageW * 0.80);
+    rough = lerp(rough, 0.32, metalW);
+    rough = lerp(rough, 0.18, gemW);
+    rough = lerp(rough, 0.16, waterW);
+
+    float metal = saturate(metalW * 0.62 + gemW * 0.12) * (1.0 - waterW);
+
+    outRough = clamp(rough, 0.12, 0.92);
+    outMetal = clamp(metal, 0.0, 0.85);
+    outMicroAo = 1.0 - 0.12 * saturate(normVar * 2.5);
 }
 
 public float2 microReliefGradient(Sampler2D sceneTex, int2 fragPx, int2 srcMin, int2 srcMax)

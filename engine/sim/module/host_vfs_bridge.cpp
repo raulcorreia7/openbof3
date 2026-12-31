@@ -30,6 +30,12 @@ bool AsyncVfsReadFile(void* ctx, cstr path, u8* out, usize capacity, usize* out_
     return VfsReadSnapshot(vfs->Snapshot(), path, out, capacity, out_size);
 }
 
+bool AsyncVfsReadRange(void* ctx, cstr path, u64 offset, u8* out, usize capacity, usize* out_size) {
+    const auto* vfs = static_cast<const io::AsyncVFS*>(ctx);
+    if (!vfs || !path || !out_size) return false;
+    return VfsReadRangeSnapshot(vfs->Snapshot(), path, offset, out, capacity, out_size);
+}
+
 bool AsyncVfsPrefetchFile(void* ctx, cstr path) {
     auto* vfs = static_cast<io::AsyncVFS*>(ctx);
     if (!vfs || !path) return false;
@@ -92,11 +98,23 @@ bool VfsReadSnapshot(const io::Vfs& vfs, cstr path, u8* out, usize capacity, usi
     return true;
 }
 
+bool VfsReadRangeSnapshot(const io::Vfs& vfs, cstr path, u64 offset, u8* out, usize capacity, usize* out_size) {
+    if (!path || !out_size) return false;
+    *out_size = 0u;
+    if (capacity == 0u) return true;
+    if (!out) return false;
+    const auto read = vfs.ReadRange(path, offset, std::span<byte>{reinterpret_cast<byte*>(out), capacity});
+    if (!read) return false;
+    *out_size = *read;
+    return true;
+}
+
 void BindBridgeVfs(HostBridge& bridge, io::AsyncVFS& vfs) noexcept {
     bridge.vfs_provider.context = &vfs;
     bridge.vfs_provider.stat_file = AsyncVfsStatFile;
     bridge.vfs_provider.read_file = AsyncVfsReadFile;
     bridge.vfs_provider.prefetch_file = AsyncVfsPrefetchFile;
+    bridge.vfs_provider.read_range = AsyncVfsReadRange;
 }
 
 CliOptionParseResult TryParseGameplayCliOption(StrView flag, StrView value, GameplayCliOptions& opts, Str& error_out,

@@ -3,6 +3,7 @@
 #include "luau_values.hpp"
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <cmath>
 
 namespace sim {
@@ -10,14 +11,15 @@ namespace {
 
 using Host = LuauHost::Impl;
 
-constexpr u32 kMaxRemoteCallDepth = 8u;
-constexpr u32 kMaxMarshalDepth = 16u;
+constexpr u32 kMaxRemoteCallDepth = 64u;
+constexpr u32 kMaxMarshalDepth = 256u;
 constexpr int kLuaTableRawSetIdx = -3;
 constexpr int kLuaStackHeadroom = 6;
 
-bool MarshalRemoteValue(lua_State* l, int idx, u32 depth, std::vector<const void*>& ancestors, Str& err) {
+bool MarshalRemoteValue(lua_State* l, int idx, u32 depth, ankerl::unordered_dense::set<const void*>& ancestors,
+                        Str& err) {
     if (depth > kMaxMarshalDepth) {
-        err = "remote.call marshaling exceeded maximum table depth (16)";
+        err = "remote.call marshaling exceeded safety table depth (256)";
         return false;
     }
     const int abs_idx = idx < 0 ? (lua_gettop(l) + idx + 1) : idx;
@@ -41,11 +43,11 @@ bool MarshalRemoteValue(lua_State* l, int idx, u32 depth, std::vector<const void
         return false;
     }
     const void* ptr = lua_topointer(l, abs_idx);
-    if (std::ranges::contains(ancestors, ptr)) {
+    if (!ancestors.insert(ptr).second) {
         err = "remote.call cannot marshal cyclic tables";
         return false;
     }
-    ancestors.push_back(ptr);
+    auto guard = core::raii::MakeScopeExit([&] { ancestors.erase(ptr); });
     lua_newtable(l);
     const int dst_idx = lua_gettop(l);
     lua_pushnil(l);
@@ -53,26 +55,22 @@ bool MarshalRemoteValue(lua_State* l, int idx, u32 depth, std::vector<const void
         const int kt = lua_type(l, -2);
         if (kt != LUA_TSTRING && kt != LUA_TNUMBER) {
             lua_pop(l, 3);
-            ancestors.pop_back();
             err = "remote.call table keys must be strings or finite numbers";
             return false;
         }
         if (kt == LUA_TNUMBER && !std::isfinite(lua_tonumber(l, -2))) {
             lua_pop(l, 3);
-            ancestors.pop_back();
             err = "remote.call numeric keys must be finite";
             return false;
         }
         lua_pushvalue(l, -2);
         if (!MarshalRemoteValue(l, -2, depth + 1u, ancestors, err)) {
             lua_pop(l, 4);
-            ancestors.pop_back();
             return false;
         }
         lua_rawset(l, dst_idx);
         lua_pop(l, 1);
     }
-    ancestors.pop_back();
     return true;
 }
 
@@ -160,7 +158,7 @@ int RemoteCall(lua_State* state) {
     const StrView iface_name = CheckedName(state, 1);
     const StrView method_name = CheckedName(state, 2);
     if (host.remote_call_depth >= kMaxRemoteCallDepth)
-        luaL_error(state, "remote.call recursion depth exceeded (max 8)");
+        luaL_error(state, "remote.call recursion depth exceeded (max 64)");
     const auto iit = host.remote_interfaces.find(Str(iface_name));
     if (iit == host.remote_interfaces.end()) luaL_error(state, "Unknown remote interface");
     const auto mit = iit->second.methods.find(Str(method_name));
@@ -175,7 +173,7 @@ int RemoteCall(lua_State* state) {
     int nret = 0;
     {
         Str err;
-        std::vector<const void*> ancestors;
+        ankerl::unordered_dense::set<const void*> ancestors;
         lua_checkstack(state, argc + kLuaStackHeadroom);
         lua_getref(state, fn_ref);
         constexpr int kRemoteFirstArgIdx = 3;

@@ -1,0 +1,29 @@
+# openbof-replay-v1
+# Battle, Dragon Accession / Ability menu, and live Spell VFX regression route (requires --dev-mode).
+
+step "Warp to Yraal Road and enter live battle"
+wait ticks 6
+dev warp 20
+wait mode Field timeout 90
+wait area area020 timeout 90
+expect mode=Field area=area020
+
+step "Trigger battle encounter and navigate battle ring"
+dev enter_battle 1
+wait mode Battle timeout 90
+expect mode=Battle
+wait ticks 10
+tap right for 1
+wait ticks 6
+tap confirm for 1
+wait ticks 10
+tap cancel for 1
+wait ticks 6
+
+step "Exercise live Spell VFX sandbox"
+dev spell_sandbox 5
+wait mode Battle timeout 90
+step 16
+shot battle_dragon_spells.png
+expect mode=Battle
+expect no crash

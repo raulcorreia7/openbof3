@@ -211,6 +211,18 @@ static int TestStandaloneAndAttachedWithGame(const char* module_path, const char
     CHECK_EQ(
         engine_editor_vfs_put_override(attached, "assets/custom/widget.json", (const uint8_t*)asset, strlen(asset)),
         ENGINE_EDITOR_OK);
+
+    /* Studio cook inspect & single-asset recook hooks. */
+    char* cook_json = AllocQuery(attached, engine_editor_cook_inspect_json, 10U);
+    CHECK(cook_json && strstr(cook_json, "\"asset_count\":0"));
+    free(cook_json);
+    CHECK_EQ(engine_editor_cook_recook(attached, NULL), ENGINE_EDITOR_INVALID_ARGUMENT);
+    CHECK_EQ(engine_editor_cook_recook(attached, "assets/does_not_exist.json"), ENGINE_EDITOR_NOT_FOUND);
+    CHECK_EQ(engine_editor_cook_recook(attached, "assets/custom/widget.json"), ENGINE_EDITOR_OK);
+    cook_json = AllocQuery(attached, engine_editor_cook_inspect_json, 20U);
+    CHECK(cook_json && strstr(cook_json, "\"asset_count\":1") && strstr(cook_json, "assets/custom/widget.json") &&
+          strstr(cook_json, "schema_data_table"));
+    free(cook_json);
     (void)remove(zip);
     CHECK_EQ(engine_editor_export_override_pack(attached, "studio.override", "Studio Override", "1.0.0", zip),
              ENGINE_EDITOR_OK);

@@ -26,7 +26,7 @@ struct StreamAccentTuning {
     f32 alpha_scale;
 };
 
-constexpr StreamAccentTuning kBeamAccentTuning{0.06f, 0.03f, 0.92f, 0.30f, 0.34f};
+constexpr StreamAccentTuning kBeamAccentTuning{0.044f, 0.024f, 0.84f, 0.28f, 0.36f};
 constexpr StreamAccentTuning kElementalAccentTuning{0.08f, 0.055f, 0.60f, 0.26f, 0.60f};
 constexpr f32 kStreamSpreadX = 0.085f;
 constexpr f32 kStreamSpreadY = 0.065f;
@@ -143,10 +143,10 @@ constexpr std::array<CombatMotifPreset, kCombatMotifCount> kCombatMotifTable = {
      .pigment = {0xB8F0FFu, 0x287CE0u}, .impulse = LightImpulsePreset::Ice,
      .speed = 0.36f, .size = 0.90f, .life_sec = 0.40f, .gravity = 0.42f, .cone_rad = kConeWide,
      .emissive = 0.76f, .beam_count = 1u, .wave_intensity = 0.24f, .wave_radius = 52.0f, .velocity_aligned = true},
-    {.name = "holy_radiance", .primary = ParticleKind::HolyMote, .secondary = ParticleKind::SacredSigil,
+    {.name = "holy_radiance", .primary = ParticleKind::HolyMote, .secondary = ParticleKind::LightBeam,
      .pigment = {0xFFF8D0u, 0x7CF4B8u}, .impulse = LightImpulsePreset::Holy, .luminance = VisualLuminanceTier::RadiantUltimate,
      .speed = 0.24f, .size = 1.05f, .life_sec = 0.50f, .gravity = -0.22f, .drag = 2.0f,
-     .emissive = 0.94f, .accent_count = 2u, .beam_count = 3u, .glimmer_count = 4u, .wave_intensity = 0.30f, .wave_radius = 62.0f},
+     .emissive = 0.94f, .accent_count = 2u, .beam_count = 3u, .glimmer_count = 1u, .wave_intensity = 0.28f, .wave_radius = 48.0f},
     {.name = "dark_void", .primary = ParticleKind::VoidWisp, .secondary = ParticleKind::ArcaneSpark,
      .pigment = {0xC898FFu, 0x382068u}, .impulse = LightImpulsePreset::Arcane,
      .speed = 0.26f, .size = 0.94f, .life_sec = 0.46f, .gravity = -0.10f,
@@ -159,18 +159,18 @@ constexpr std::array<CombatMotifPreset, kCombatMotifCount> kCombatMotifTable = {
      .pigment = {kOkabeHealRgb, kOkabeRegenEndRgb}, .impulse = LightImpulsePreset::Heal,
      .speed = 0.16f, .size = 0.84f, .life_sec = 0.56f, .gravity = -0.24f, .drag = 1.8f, .cone_rad = kConeWide,
      .emissive = 0.78f, .base_count = 5u, .beam_count = 2u, .glimmer_count = 3u, .wave_radius = 42.0f},
-    {.name = "revive_pillar", .primary = ParticleKind::SacredSigil, .secondary = ParticleKind::HolyMote,
+    {.name = "revive_pillar", .primary = ParticleKind::HolyMote, .secondary = ParticleKind::LightBeam,
      .pigment = {0xFFF8D8u, 0x8CE8FFu}, .impulse = LightImpulsePreset::Holy, .luminance = VisualLuminanceTier::RadiantUltimate,
      .speed = 0.20f, .size = 1.15f, .life_sec = 0.62f, .gravity = -0.26f, .drag = 1.6f, .cone_rad = kConeTight,
-     .emissive = 0.95f, .base_count = 3u, .accent_count = 6u, .beam_count = 4u, .glimmer_count = 5u, .wave_intensity = 0.32f, .wave_radius = 64.0f},
+     .emissive = 0.95f, .base_count = 4u, .accent_count = 4u, .beam_count = 4u, .glimmer_count = 1u, .wave_intensity = 0.28f, .wave_radius = 48.0f},
     {.name = "stat_buff_aura", .primary = ParticleKind::AuraMote, .secondary = ParticleKind::LightBeam,
      .pigment = {0xFFB068u, 0xDC4C28u}, .luminance = VisualLuminanceTier::SubtleGlint,
      .speed = 0.18f, .size = 0.80f, .life_sec = 0.48f, .gravity = -0.20f, .drag = 1.8f, .cone_rad = kConeWide,
      .emissive = 0.68f, .base_count = 4u, .accent_count = 2u, .beam_count = 2u, .wave_radius = 38.0f},
-    {.name = "ward_barrier", .primary = ParticleKind::ShieldHex, .secondary = ParticleKind::StarGlimmer,
+    {.name = "ward_barrier", .primary = ParticleKind::AuraMote, .secondary = ParticleKind::LightBeam,
      .pigment = {0x8CE4FFu, 0x5C98E8u}, .impulse = LightImpulsePreset::Ice,
-     .speed = 0.14f, .size = 1.08f, .life_sec = 0.52f, .gravity = -0.06f,
-     .emissive = 0.82f, .base_count = 3u, .beam_count = 1u, .glimmer_count = 3u, .wave_intensity = 0.16f, .wave_radius = 44.0f},
+     .speed = 0.14f, .size = 1.00f, .life_sec = 0.52f, .gravity = -0.06f,
+     .emissive = 0.82f, .base_count = 4u, .beam_count = 2u, .glimmer_count = 1u, .wave_intensity = 0.16f, .wave_radius = 44.0f},
     {.name = "stance_focus", .primary = ParticleKind::AuraMote, .secondary = ParticleKind::ShimmerGlint,
      .pigment = {0x7CEBFFu, 0x6280E8u}, .impulse = LightImpulsePreset::Arcane, .luminance = VisualLuminanceTier::SubtleGlint,
      .speed = 0.20f, .size = 0.78f, .life_sec = 0.44f, .gravity = -0.18f, .drag = 2.0f, .cone_rad = kConeTight,
@@ -182,7 +182,7 @@ constexpr std::array<CombatMotifPreset, kCombatMotifCount> kCombatMotifTable = {
     {.name = "status_spiral", .primary = ParticleKind::StatusSpiral, .secondary = ParticleKind::VoidWisp,
      .pigment = {0xC498FFu, 0x624898u}, .impulse = LightImpulsePreset::Arcane, .luminance = VisualLuminanceTier::SubtleGlint,
      .speed = 0.18f, .size = 0.90f, .life_sec = 0.52f, .gravity = -0.10f, .drag = 2.0f,
-     .emissive = 0.58f, .base_count = 4u, .accent_count = 3u, .glimmer_count = 1u, .wave_radius = 38.0f},
+     .emissive = 0.58f, .base_count = 4u, .accent_count = 3u, .glimmer_count = 0u, .wave_radius = 38.0f},
     {.name = "sonic_pulse", .primary = ParticleKind::SoundWave, .secondary = ParticleKind::ImpactRing,
      .pigment = {0xB8F2FFu, 0x7098F0u}, .impulse = LightImpulsePreset::Wind, .luminance = VisualLuminanceTier::SubtleGlint,
      .speed = 0.38f, .size = 1.10f, .life_sec = 0.34f, .drag = 2.4f,
@@ -191,10 +191,10 @@ constexpr std::array<CombatMotifPreset, kCombatMotifCount> kCombatMotifTable = {
      .pigment = {0xE2A4FFu, 0x8CF4C8u}, .impulse = LightImpulsePreset::Arcane,
      .speed = 0.46f, .size = 0.78f, .life_sec = 0.40f, .gravity = -0.06f, .cone_rad = kConeTight,
      .base_count = 5u, .wave_intensity = 0.16f, .wave_radius = 44.0f, .velocity_aligned = true},
-    {.name = "transform_shift", .primary = ParticleKind::AuraMote, .secondary = ParticleKind::SacredSigil,
+    {.name = "transform_shift", .primary = ParticleKind::AuraMote, .secondary = ParticleKind::LightBeam,
      .pigment = {0xFFD888u, 0xE86428u}, .impulse = LightImpulsePreset::Transform, .luminance = VisualLuminanceTier::RadiantUltimate,
      .speed = 0.36f, .size = 1.08f, .life_sec = 0.56f, .gravity = -0.22f,
-     .emissive = 0.94f, .base_count = 7u, .accent_count = 3u, .beam_count = 4u, .glimmer_count = 5u, .wave_intensity = 0.38f, .wave_radius = 68.0f},
+     .emissive = 0.94f, .base_count = 7u, .accent_count = 3u, .beam_count = 4u, .glimmer_count = 1u, .wave_intensity = 0.34f, .wave_radius = 48.0f},
 }};
 // clang-format on
 
@@ -356,6 +356,7 @@ VisualMotifDesc MakeMicroPresenceMotif(const VisualViewportCoord& anchor, const 
                                                        .alpha_scale = kPresenceAlpha,
                                                        .gravity = kPresenceGravity,
                                                        .drag = kPresenceDrag,
+                                                       .world_anchored = true,
                                                    });
     motif.kind = VisualMotifKind::MicroPresence;
     return motif;
@@ -696,6 +697,7 @@ TransformShiftResult EmitTransformShiftChoreography(const TransformShiftSpec& sp
                 .remaining_sec = kTransformExpandDurationSec,
                 .duration_sec = kTransformExpandDurationSec,
                 .source_id = kTransformBounceSourceId,
+                .priority = LightPriorityTier::SecondaryAccent,
                 .active = true,
             };
             if (fx->SubmitLocalLight(bounce)) {
@@ -715,6 +717,56 @@ TransformShiftResult EmitTransformShiftChoreography(const TransformShiftSpec& sp
         });
     }
     return result;
+}
+
+VisualMotifDesc MakeAliveWorldCue(AliveWorldCue cue, Vec2 screen_pos, f32 /*view_z*/) noexcept {
+    constexpr f32 kMaxAliveImpulsePeak = 0.35f;
+    constexpr f32 kMaxAliveImpulseRadius = 48.0f;
+    constexpr f32 kAliveWaveCap = 0.14f;
+    struct AliveCueSpec {
+        CombatMotifId motif;
+        f32 intensity;
+        bool shockwave;
+    };
+    constexpr std::array<AliveCueSpec, 14u> kAliveCueTable{{
+        {CombatMotifId::SlashArc, 0.55f, false},     // BattleAttack
+        {CombatMotifId::CriticalBurst, 0.78f, true}, // BattleCrit
+        {CombatMotifId::WardBarrier, 0.55f, false},  // BattleDefend
+        {CombatMotifId::ParryFlash, 0.70f, false},   // BattleCounter
+        {CombatMotifId::StatBuffAura, 0.55f, false}, // BattleBuff
+        {CombatMotifId::StatusSpiral, 0.55f, false}, // BattleDebuff
+        {CombatMotifId::StanceFocus, 0.72f, false},  // BattleExTurn
+        {CombatMotifId::DrainSiphon, 0.42f, false},  // BattleLowHp
+        {CombatMotifId::HolyRadiance, 0.80f, false}, // BattleLevelUp
+        {CombatMotifId::HolyRadiance, 0.52f, false}, // FieldChestOpen
+        {CombatMotifId::HealBloom, 0.55f, false},    // FieldSaveDiary
+        {CombatMotifId::SonicPulse, 0.58f, false},   // FieldPersonalAction
+        {CombatMotifId::FireBurst, 0.45f, false},    // FieldCampfire
+        {CombatMotifId::WindCyclone, 0.45f, false},  // FieldDoorOpen
+    }};
+    const usize idx = std::min<usize>(static_cast<usize>(cue), kAliveCueTable.size() - 1u);
+    const AliveCueSpec& spec = kAliveCueTable[idx];
+
+    VisualMotifDesc desc =
+        MakeCombatMotif(spec.motif, CombatMotifParams{
+                                        .anchor = {.screen_x = screen_pos.x, .screen_y = screen_pos.y, .in_view = true},
+                                        .intensity = spec.intensity,
+                                    });
+    desc.use_preset_impulse = false;
+    desc.preset_impulse_scale = 0.0f;
+    desc.custom_impulse_peak = std::min(desc.custom_impulse_peak, kMaxAliveImpulsePeak);
+    desc.custom_impulse_radius = std::min(desc.custom_impulse_radius, kMaxAliveImpulseRadius);
+    desc.trigger_wave = spec.shockwave && desc.wave.intensity > 0.0f;
+    desc.wave.intensity = desc.trigger_wave ? std::min(desc.wave.intensity, kAliveWaveCap) : 0.0f;
+    desc.wave.radius = std::min(desc.wave.radius, kMaxAliveImpulseRadius);
+    desc.wave.shockwave = desc.trigger_wave;
+    const bool is_field_cue = static_cast<u8>(cue) >= static_cast<u8>(AliveWorldCue::FieldChestOpen);
+    if (is_field_cue) {
+        desc.primary.world_anchored = true;
+        desc.secondary.world_anchored = true;
+        desc.cascade_world_anchored = true;
+    }
+    return desc;
 }
 
 } // namespace client

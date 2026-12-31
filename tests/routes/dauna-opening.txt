@@ -1,0 +1,33 @@
+# openbof-replay-v1
+# Dauna Mine opening regression route: boots Title -> Start Menu -> Name Entry -> Config ->
+# Dauna Mine (area024), verifies movement, 1-frame input latching, and crystal opening.
+
+step "Boot to Start Menu"
+press confirm every 8 until mode StartMenu timeout 300
+expect mode=StartMenu
+
+step "New Game through Name Entry and Config"
+wait ticks 4
+tap confirm for 1
+wait mode NameEntry timeout 60
+wait ticks 4
+tap menu for 1
+wait mode Config timeout 60
+wait ticks 4
+tap confirm for 1
+wait ticks 4
+tap confirm for 1
+
+step "Dauna Mine opening exploration"
+wait mode Field timeout 120
+wait area area024 timeout 120
+expect mode=Field area=area024
+wait ticks 8
+tap confirm for 1
+wait ticks 8
+walk down 24
+walk right 24
+tap action for 1
+wait ticks 8
+shot dauna_opening.png
+expect no crash

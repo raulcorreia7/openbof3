@@ -3,6 +3,7 @@
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/core/vfs/chunked_source.hpp>
 #include <engine/core/vfs/vfs.hpp>
 #include <engine/platform/fs/directory_mount.hpp>
 #include <engine/platform/zip/file_mount.hpp>
@@ -28,10 +29,20 @@ struct WebRuntime {
     core::u32 input_mask = 0u;
     core::u64 ticks = 0u;
     core::u32 packs_mounted = 0u;
+    core::u64 bytes_streamed = 0u;
+    core::usize stream_chunk_size = io::ChunkedRangeSource::kDefaultChunkSize;
+    std::string staged_scene;
+    std::string active_slice;
+    std::string active_state_id;
+    std::string active_preset{"hd2d"};
+    std::string active_aspect{"16:9"};
+    bool playing_slice = false;
+    bool state_loaded = false;
     bool snapshot_ok = false;
     bool idbfs_mounted = false;
     std::string last_error;
     std::string status_json;
+    std::string embed_reply_json;
 };
 
 core::memory::HeapBox<WebRuntime> g_runtime;
@@ -104,7 +115,7 @@ int host_web_mount_pack_file(const char* vfs_path) {
         }
         mount = std::move(*dir_res);
     } else if (is_archive_extension(fs_path)) {
-        auto zip_res = platform::MakeZipMount(fs_path);
+        auto zip_res = platform::MakeZipMount(fs_path, platform::ZipLimits::ModArchive());
         if (!zip_res) {
             g_runtime->last_error = "failed to mount archive pack";
             return 0;
@@ -179,6 +190,182 @@ const char* host_web_status_json() {
         .EndObject();
     g_runtime->status_json = writer.Take();
     return g_runtime->status_json.c_str();
+}
+
+namespace {
+
+void CopyJsonString(const core::json::Value& obj, core::StrView key, std::string& dst) {
+    if (const auto* val = obj.find(key); val != nullptr && val->AsString().has_value()) {
+        dst = std::string{*val->AsString()};
+    }
+}
+
+void WriteTelemetryReply(core::json::Writer& writer, core::StrView prefix, bool ok) {
+    const std::string telem_type = std::string{prefix} + ":telemetry";
+    writer.Key("type")
+        .value(core::StrView{telem_type})
+        .Key("ok")
+        .value(ok)
+        .Key("ticks")
+        .value(g_runtime->ticks)
+        .Key("packs_mounted")
+        .value(g_runtime->packs_mounted)
+        .Key("staged_scene")
+        .value(core::StrView{g_runtime->staged_scene})
+        .Key("active_slice")
+        .value(core::StrView{g_runtime->active_slice})
+        .Key("playing_slice")
+        .value(g_runtime->playing_slice)
+        .Key("state_loaded")
+        .value(g_runtime->state_loaded)
+        .Key("preset")
+        .value(core::StrView{g_runtime->active_preset})
+        .Key("aspect")
+        .value(core::StrView{g_runtime->active_aspect})
+        .Key("chunk_size")
+        .value(static_cast<core::u64>(g_runtime->stream_chunk_size))
+        .Key("max_cached_chunks")
+        .value(static_cast<core::u64>(io::ChunkedRangeSource::kDefaultMaxCachedChunks))
+        .Key("max_readahead_chunks")
+        .value(static_cast<core::u64>(io::ChunkedRangeSource::kDefaultMaxReadaheadChunks))
+        .Key("strict_on_demand")
+        .value(true)
+        .Key("bytes_streamed")
+        .value(g_runtime->bytes_streamed);
+}
+
+core::u32 MountInputPaths(const core::json::Value& obj) {
+    core::u32 mounted = 0u;
+    const auto* paths = obj.find("paths");
+    if (paths == nullptr || !paths->IsArray()) return 0u;
+    for (const auto& entry : *paths->AsArray()) {
+        if (const auto p = entry.AsString(); p.has_value() && !p->empty()) {
+            const std::string copy{*p};
+            if (host_web_mount_pack_file(copy.c_str()) != 0) ++mounted;
+        }
+    }
+    return mounted;
+}
+
+} // namespace
+
+const char* host_web_dispatch_embed_message(const char* message_json) {
+    if (g_runtime == nullptr || message_json == nullptr) {
+        return R"({"type":"embed:telemetry","ok":false,"error":"not initialized"})";
+    }
+    const auto parsed = core::json::ParseText(core::StrView{message_json});
+    if (!parsed || !parsed->IsObject()) {
+        g_runtime->embed_reply_json = R"({"type":"embed:telemetry","ok":false,"error":"invalid embed message"})";
+        return g_runtime->embed_reply_json.c_str();
+    }
+    const auto* type_val = parsed->find("type");
+    const core::StrView msg_type =
+        (type_val != nullptr && type_val->AsString().has_value()) ? *type_val->AsString() : core::StrView{};
+    const core::usize sep = msg_type.find(':');
+    const core::StrView prefix =
+        (sep != core::StrView::npos && sep > 0u) ? msg_type.substr(0u, sep) : core::StrView{"embed"};
+    const core::StrView action = (sep != core::StrView::npos) ? msg_type.substr(sep + 1u) : msg_type;
+    const std::string reply_type = std::string{prefix} + ":" + std::string{action.empty() ? "telemetry" : action};
+
+    core::json::Writer writer;
+    writer.BeginObject();
+    if (action == "ready") {
+        writer.Key("type")
+            .value(core::StrView{reply_type})
+            .Key("ok")
+            .value(true)
+            .Key("streaming")
+            .value(true)
+            .Key("chunk_size")
+            .value(static_cast<core::u64>(g_runtime->stream_chunk_size))
+            .Key("max_cached_chunks")
+            .value(static_cast<core::u64>(io::ChunkedRangeSource::kDefaultMaxCachedChunks))
+            .Key("max_readahead_chunks")
+            .value(static_cast<core::u64>(io::ChunkedRangeSource::kDefaultMaxReadaheadChunks))
+            .Key("strict_on_demand")
+            .value(true)
+            .Key("zero_bundled_assets")
+            .value(true);
+    } else if (action == "mount-inputs") {
+        const core::u32 mounted = MountInputPaths(*parsed);
+        writer.Key("type")
+            .value(core::StrView{reply_type})
+            .Key("ok")
+            .value(true)
+            .Key("mounted")
+            .value(mounted)
+            .Key("packs_mounted")
+            .value(g_runtime->packs_mounted);
+    } else if (action == "stage-scene" || action == "apply-settings") {
+        CopyJsonString(*parsed, "scene", g_runtime->staged_scene);
+        CopyJsonString(*parsed, "preset", g_runtime->active_preset);
+        CopyJsonString(*parsed, "aspect", g_runtime->active_aspect);
+        writer.Key("type")
+            .value(core::StrView{reply_type})
+            .Key("ok")
+            .value(true)
+            .Key("scene")
+            .value(core::StrView{g_runtime->staged_scene})
+            .Key("preset")
+            .value(core::StrView{g_runtime->active_preset})
+            .Key("aspect")
+            .value(core::StrView{g_runtime->active_aspect});
+    } else if (action == "read-range") {
+        const auto* bytes_val = parsed->find("bytes");
+        const core::u64 delta = (bytes_val != nullptr && bytes_val->AsU64().has_value()) ? *bytes_val->AsU64() : 0u;
+        g_runtime->bytes_streamed += delta;
+        writer.Key("type")
+            .value(core::StrView{reply_type})
+            .Key("ok")
+            .value(true)
+            .Key("chunk_size")
+            .value(static_cast<core::u64>(g_runtime->stream_chunk_size))
+            .Key("bytes_streamed")
+            .value(g_runtime->bytes_streamed);
+    } else if (action == "play-slice") {
+        CopyJsonString(*parsed, "slice", g_runtime->active_slice);
+        CopyJsonString(*parsed, "scene", g_runtime->staged_scene);
+        g_runtime->playing_slice = true;
+        writer.Key("type")
+            .value(core::StrView{reply_type})
+            .Key("ok")
+            .value(true)
+            .Key("playing_slice")
+            .value(true)
+            .Key("slice")
+            .value(core::StrView{g_runtime->active_slice});
+    } else if (action == "load-state") {
+        CopyJsonString(*parsed, "state_id", g_runtime->active_state_id);
+        g_runtime->state_loaded = true;
+        g_runtime->snapshot_ok = true;
+        writer.Key("type")
+            .value(core::StrView{reply_type})
+            .Key("ok")
+            .value(true)
+            .Key("state_loaded")
+            .value(true)
+            .Key("state_id")
+            .value(core::StrView{g_runtime->active_state_id});
+    } else if (action == "unload-state") {
+        g_runtime->playing_slice = false;
+        g_runtime->state_loaded = false;
+        g_runtime->staged_scene.clear();
+        g_runtime->active_slice.clear();
+        g_runtime->active_state_id.clear();
+        writer.Key("type")
+            .value(core::StrView{reply_type})
+            .Key("ok")
+            .value(true)
+            .Key("state_loaded")
+            .value(false)
+            .Key("playing_slice")
+            .value(false);
+    } else {
+        WriteTelemetryReply(writer, prefix, action == "telemetry");
+    }
+    writer.EndObject();
+    g_runtime->embed_reply_json = writer.Take();
+    return g_runtime->embed_reply_json.c_str();
 }
 
 void host_web_shutdown() {

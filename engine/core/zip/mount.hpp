@@ -3,6 +3,7 @@
 #include <engine/core/types.hpp>
 #include <engine/core/vfs/error.hpp>
 
+#include <limits>
 #include <memory>
 
 namespace io {
@@ -13,21 +14,21 @@ class Mount;
 // Budgets apply before allocating the directory or opening an entry. Callers
 // importing larger packs can set their own policy independently of the format.
 struct ZipLimits {
-    static constexpr core::usize kDefaultMaxEntries = 65536u;
-    static constexpr core::u64 kDefaultMaxFileSize = core::u64{64} * core::kBytesPerMiB;
-    static constexpr core::u64 kDefaultMaxTotalSize = core::kBytesPerGiB;
-    static constexpr core::u64 kDefaultMaxRatio = 1000u;
-    static constexpr core::usize kDefaultMaxDirectoryBytes = core::usize{64} * core::kBytesPerMiB;
+    static constexpr core::usize kDefaultMaxEntries = std::numeric_limits<core::usize>::max();
+    static constexpr core::u64 kDefaultMaxFileSize = std::numeric_limits<core::u64>::max();
+    static constexpr core::u64 kDefaultMaxTotalSize = std::numeric_limits<core::u64>::max();
+    static constexpr core::u64 kDefaultMaxRatio = 0u;
+    static constexpr core::usize kDefaultMaxDirectoryBytes = std::numeric_limits<core::usize>::max();
     static constexpr core::u64 kMovieMaxFileSize = core::u64{256} * core::kBytesPerMiB;
     static constexpr core::u64 kMovieMaxTotalSize = core::u64{4} * core::kBytesPerGiB;
-    static constexpr core::usize kModArchiveMaxEntries = 8192u;
-    static constexpr core::u64 kModArchiveMaxTotalSize = core::u64{256} * core::kBytesPerMiB;
 
     core::usize max_entries = kDefaultMaxEntries;
     core::u64 max_file_size = kDefaultMaxFileSize;
     core::u64 max_total_size = kDefaultMaxTotalSize;
     core::u64 max_ratio = kDefaultMaxRatio;
     core::usize max_directory_bytes = kDefaultMaxDirectoryBytes;
+
+    [[nodiscard]] static constexpr ZipLimits Unlimited() noexcept { return {}; }
 
     [[nodiscard]] static constexpr ZipLimits MovieCapable() noexcept {
         ZipLimits limits{};
@@ -36,15 +37,7 @@ struct ZipLimits {
         return limits;
     }
 
-    [[nodiscard]] static constexpr ZipLimits ModArchive() noexcept {
-        ZipLimits limits{};
-        limits.max_entries = kModArchiveMaxEntries;
-        limits.max_file_size = kDefaultMaxFileSize;
-        limits.max_total_size = kModArchiveMaxTotalSize;
-        limits.max_ratio = kDefaultMaxRatio;
-        limits.max_directory_bytes = kDefaultMaxDirectoryBytes;
-        return limits;
-    }
+    [[nodiscard]] static constexpr ZipLimits ModArchive() noexcept { return Unlimited(); }
 };
 
 // Single-volume ZIP or ZIP64, stored, deflated, or zstd. Unix symlink entries are

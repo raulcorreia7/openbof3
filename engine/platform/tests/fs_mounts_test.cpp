@@ -801,6 +801,42 @@ TEST_CASE("platform::MakeIsoMount and MakeSourceMount support 2048/2336/2352, CU
     REQUIRE(cue_m);
     CHECK(ReadAll(**cue_m, "data/config.txt") == "alpha-beta");
 
+    // Verify MakeIsoMount on Mode 2/2352 never eagerly reads untouched file data sectors at mount time.
+    {
+        struct CountingByteSource final : io::ByteSource {
+            std::vector<byte> data;
+            mutable std::vector<std::pair<u64, u64>> read_spans;
+
+            explicit CountingByteSource(std::vector<byte> bytes) : data(std::move(bytes)) {}
+            u64 size() const noexcept override { return data.size(); }
+            Expected<usize, io::ReadError> ReadAt(u64 offset, MutByteSpan out) const override {
+                if (offset > data.size()) return std::unexpected(io::ReadError::OutOfRange);
+                const usize take = std::min<usize>(out.size(), data.size() - static_cast<usize>(offset));
+                if (take > 0u) {
+                    read_spans.emplace_back(offset, offset + take);
+                    std::memcpy(out.data(), data.data() + offset, take);
+                }
+                return take;
+            }
+        };
+
+        auto raw_img = BuildSyntheticImage(entries, SectorFormat::Mode22352);
+        auto backing = std::make_shared<CountingByteSource>(std::move(raw_img));
+        std::vector<platform::IsoFileRecord> recs;
+        auto lazy_m = platform::MakeIsoMount(backing, &recs);
+        REQUIRE(lazy_m);
+        REQUIRE(!recs.empty());
+        for (const auto& rec : recs) {
+            const u64 file_sectors = std::max<u64>(1u, (u64{rec.size} + kIsoSectorBytes - 1u) / kIsoSectorBytes);
+            const u64 file_begin = u64{rec.lba} * kRawSectorBytes;
+            const u64 file_end = (u64{rec.lba} + file_sectors) * kRawSectorBytes;
+            for (const auto& [read_begin, read_end] : backing->read_spans) {
+                CHECK_FALSE((read_begin < file_end && read_end > file_begin));
+            }
+        }
+        CHECK(ReadAll(**lazy_m, "data/config.txt") == "alpha-beta");
+    }
+
     // Archive (.zip), extracted folder with raw 2352->2336 normalization, and hybrid folder.
     fixtures::WriteStoredZipText(root / "archive.zip", {{"ASSETS/HELLO.TXT", "from-zip"}});
     auto zm = platform::MakeSourceMount(root / "archive.zip");
@@ -1132,7 +1168,7 @@ TEST_CASE("foundation_host_zip_mount") {
 
         constexpr u64 kMovie = u64{70} * core::kBytesPerMiB;
         auto movie_src = std::make_shared<SyntheticStoreZipSource>("assets/movies/intro.webm", kMovie, 0xA5u);
-        CHECK(io::MakeZipMount(movie_src) == std::unexpected(VfsError::TooLarge));
+        CHECK(io::MakeZipMount(movie_src).has_value());
         auto mm = io::MakeZipMount(movie_src, io::ZipLimits::MovieCapable());
         REQUIRE(mm);
         CHECK((*mm)->Stat("assets/movies/intro.webm")->size == kMovie);
@@ -1153,14 +1189,18 @@ TEST_CASE("foundation_host_zip_mount") {
         CHECK((*cm)->Open("assets/movies/corrupt.webm") == std::unexpected(VfsError::Corrupt));
     }
 
-    // 9. ZipLimits::ModArchive() boundary checks: 8,192 vs 8,193 entries (including directories) and 256 MiB total cap.
+    // 9. ZipLimits::ModArchive() has zero artificial entry/size caps while explicit bounded ZipLimits still enforce.
     {
         constexpr auto kModLimits = io::ZipLimits::ModArchive();
-        CHECK(kModLimits.max_entries == 8192u);
-        CHECK(kModLimits.max_file_size == u64{64} * core::kBytesPerMiB);
-        CHECK(kModLimits.max_total_size == u64{256} * core::kBytesPerMiB);
-        CHECK(kModLimits.max_ratio == 1000u);
-        CHECK(kModLimits.max_directory_bytes == usize{64} * core::kBytesPerMiB);
+        CHECK(kModLimits.max_entries == std::numeric_limits<usize>::max());
+        CHECK(kModLimits.max_file_size == std::numeric_limits<u64>::max());
+        CHECK(kModLimits.max_total_size == std::numeric_limits<u64>::max());
+        CHECK(kModLimits.max_ratio == 0u);
+        CHECK(kModLimits.max_directory_bytes == std::numeric_limits<usize>::max());
+
+        io::ZipLimits explicit_cap{};
+        explicit_cap.max_entries = 8192u;
+        explicit_cap.max_total_size = u64{256} * core::kBytesPerMiB;
 
         auto build_entry_count_zip = [](usize file_count, usize dir_count) {
             std::vector<byte> out;
@@ -1185,10 +1225,11 @@ TEST_CASE("foundation_host_zip_mount") {
             return std::make_shared<io::MemorySource>(std::move(out));
         };
 
-        // 4,096 files + 4,096 directories = 8,192 entries -> accepted.
+        // ModArchive() accepts > 8,192 entries; explicit bounded ZipLimits still rejects 8,193 entries.
         CHECK(io::MakeZipMount(build_entry_count_zip(4096u, 4096u), kModLimits).has_value());
-        // 4,096 files + 4,097 directories = 8,193 entries -> rejected (directories count toward max_entries).
-        CHECK(io::MakeZipMount(build_entry_count_zip(4096u, 4097u), kModLimits) == std::unexpected(VfsError::TooLarge));
+        CHECK(io::MakeZipMount(build_entry_count_zip(4096u, 4097u), kModLimits).has_value());
+        CHECK(io::MakeZipMount(build_entry_count_zip(4096u, 4097u), explicit_cap) ==
+              std::unexpected(VfsError::TooLarge));
 
         // 256 MiB total size cap: 4 x 64 MiB = 256 MiB accepted; 4 x 64 MiB + 1 byte rejected.
         class SyntheticMultiStoreZipSource final : public io::ByteSource {
@@ -1235,7 +1276,8 @@ TEST_CASE("foundation_host_zip_mount") {
 
         auto over_256 = std::make_shared<SyntheticMultiStoreZipSource>(std::vector<std::pair<std::string, u32>>{
             {"a.bin", k64MiB}, {"b.bin", k64MiB}, {"c.bin", k64MiB}, {"d.bin", k64MiB}, {"e.bin", 1u}});
-        CHECK(io::MakeZipMount(over_256, kModLimits) == std::unexpected(VfsError::TooLarge));
+        CHECK(io::MakeZipMount(over_256, kModLimits).has_value());
+        CHECK(io::MakeZipMount(over_256, explicit_cap) == std::unexpected(VfsError::TooLarge));
     }
 }
 #endif

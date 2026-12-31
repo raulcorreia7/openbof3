@@ -23,7 +23,9 @@ constexpr u32 kVabToneBytes = 0x20u;
 constexpr usize kVabMaxTonesPerProgram = 16u;
 constexpr u16 kEmiTypeVabHeader = 6u;
 constexpr u16 kEmiTypeVabBody = 7u;
+constexpr u16 kEmiTypeSeq = 9u;
 constexpr u16 kEmiTypeSep = 10u;
+constexpr u8 kVabToneReverbMode = 4u;
 
 // SPU ADPCM blocks hold 28 little-nibble-first samples and one predictor pair.
 // https://psx-spx.consoledev.net/soundprocessingunitspu/
@@ -151,16 +153,105 @@ void IndexArchive(const DiscSource& disc, StrView path, std::vector<Track>& trac
     std::vector<byte> body_buf;
     std::vector<byte> sep_buf;
     for (const auto& entry : toc.entries) {
-        if (entry.file_type == kEmiTypeSep) {
+        if (entry.file_type == kEmiTypeSep || entry.file_type == kEmiTypeSeq) {
             ReadEntryRange(**file, entry, sep_buf);
-            const auto package = ParseSep(sep_buf);
-            for (u32 i = 0; i < package.sequences.size(); ++i) {
-                if (HasNotes(package.sequences[i])) tracks.push_back({Str(path), entry.ram_ptr, i, TrackKind::Music});
+            if (entry.file_type == kEmiTypeSep) {
+                const auto package = ParseSep(sep_buf);
+                for (u32 i = 0; i < package.sequences.size(); ++i) {
+                    if (HasNotes(package.sequences[i])) {
+                        tracks.push_back({Str(path), entry.ram_ptr, i, TrackKind::Music});
+                    }
+                }
+            } else if (!sep_buf.empty()) {
+                try {
+                    const auto package = ParseSep(sep_buf);
+                    for (u32 i = 0; i < package.sequences.size(); ++i) {
+                        if (HasNotes(package.sequences[i])) {
+                            tracks.push_back({Str(path), entry.ram_ptr, i, TrackKind::Music});
+                        }
+                    }
+                } catch (...) {
+                    // Type-9 entry may be a raw SEQ container rather than SEP; skip cleanly during catalog indexing.
+                }
             }
         } else if (entry.file_type == kEmiTypeVabHeader) {
             IndexSamples(**file, toc, entry, path, header_buf, body_buf, tracks);
         }
     }
+}
+
+struct HydratedSpuProgram {
+    u32 sample_addr = 0u;
+    u32 loop_addr = 0u;
+    u16 adsr1 = 0x00FFu;
+    u16 adsr2 = 0x000Fu;
+    u8 base_note = 60u;
+    u8 volume = 127u;
+    u8 pan = 64u;
+    bool reverb = false;
+    bool valid = false;
+};
+
+struct HydratedSpuBank {
+    std::vector<byte> adpcm_body{};
+    std::array<HydratedSpuProgram, kVabProgramCount> programs{};
+};
+
+// Hydrates raw ADPCM sample RAM and SPU program descriptors directly from a mounted disc EMI VAB entry.
+HydratedSpuBank HydrateDiscSpuBank(const EmiArchive& archive, u32 address) {
+    const VabHeader header = ParseVabHeader(Entry(archive, address, kEmiTypeVabHeader));
+    const ByteSpan body = Entry(archive, address, kEmiTypeVabBody);
+    ValidateBank(header, body);
+
+    HydratedSpuBank out{};
+    out.adpcm_body.assign(body.begin(), body.end());
+
+    std::vector<u32> sample_offsets(static_cast<usize>(header.sample_count) + 1u, 0u);
+    std::vector<u32> sample_loops(static_cast<usize>(header.sample_count) + 1u, 0u);
+    u32 cursor = 0u;
+    for (usize i = 1u; i < sample_offsets.size(); ++i) {
+        const u32 byte_count = static_cast<u32>(header.sample_sizes[i] / 2u) * static_cast<u32>(kVabAdpcmFrameBytes);
+        if (static_cast<usize>(cursor) + static_cast<usize>(byte_count) > body.size()) {
+            throw std::runtime_error("VAB sample block exceeds body bounds");
+        }
+        sample_offsets[i] = cursor;
+        sample_loops[i] = cursor;
+        for (u32 off = 0u; off + kVabAdpcmFrameBytes <= byte_count; off += static_cast<u32>(kVabAdpcmFrameBytes)) {
+            const u8 flags = std::to_integer<u8>(body[static_cast<usize>(cursor + off) + 1u]);
+            if ((flags & kAdpcmFlagLoopStart) != 0u) {
+                sample_loops[i] = cursor + off;
+                break;
+            }
+            if ((flags & kAdpcmFlagLoopEnd) != 0u) break;
+        }
+        cursor += byte_count;
+    }
+
+    usize block = 0u;
+    for (usize p = 0u; p < header.programs.size(); ++p) {
+        const u8 tone_count = header.programs[p].tones;
+        if (tone_count == 0u) continue;
+        if (block >= header.blocks.size()) break;
+        for (usize t = 0u; t < tone_count && t < header.blocks[block].size(); ++t) {
+            const VabTone& tone = header.blocks[block][t];
+            if (tone.sample == 0u || tone.sample >= sample_offsets.size()) continue;
+            const u32 prog_vol = (u32{tone.volume} * u32{header.programs[p].volume}) / 127u;
+            out.programs[p] = HydratedSpuProgram{
+                .sample_addr = sample_offsets[tone.sample],
+                .loop_addr = sample_loops[tone.sample],
+                .adsr1 = tone.adsr1,
+                .adsr2 = tone.adsr2,
+                .base_note = tone.center,
+                .volume = static_cast<u8>(std::min<u32>(prog_vol, 127u)),
+                .pan = tone.pan,
+                .reverb = (tone.mode == kVabToneReverbMode),
+                .valid = true,
+            };
+            break;
+        }
+        ++block;
+    }
+    return out;
 }
 
 } // namespace bof3::assets::import::sound

@@ -34,7 +34,6 @@ constexpr u32 kCubemapFaceCount = 6u;
 constexpr u32 kMaxSupercompressionScheme = 3u;
 constexpr u32 kKtx2SupercompNone = 0u;
 constexpr u32 kKtx2SupercompZstd = 2u;
-constexpr u32 kMaxKtx2Layers = 2048u;
 constexpr u64 kMaxKtx2TotalUncompressedBytes = kDefaultMaxImagePixels * u64{kRgbaChannels};
 constexpr usize kKtx2MagicBytes = 12u;
 constexpr usize kKtx2HeaderBytes = 80u;
@@ -113,7 +112,7 @@ void ExpandKtx2Rgba8(ByteSpan source, u64 pixel_count, KTX2UncompressedLayout la
 [[nodiscard]] bool ValidateKtx2Header(const DecodedKTX2Header& hdr) noexcept {
     const u32 max_dimension = std::max({hdr.pixel_width, hdr.pixel_height, hdr.pixel_depth});
     return ImageDimensionsAllowed(hdr.pixel_width, hdr.pixel_height) && hdr.pixel_depth <= kDefaultMaxImageDimension &&
-           hdr.layer_count <= kMaxKtx2Layers && (hdr.face_count <= 1u || hdr.face_count == kCubemapFaceCount) &&
+           (hdr.face_count <= 1u || hdr.face_count == kCubemapFaceCount) &&
            hdr.supercompression_scheme <= kMaxSupercompressionScheme &&
            !std::cmp_greater(hdr.level_count, std::bit_width(max_dimension));
 }

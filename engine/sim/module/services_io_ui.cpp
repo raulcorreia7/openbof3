@@ -28,6 +28,13 @@ bool GameHost::CbReadFile(void* host, cstr path, u8* out, usize capacity, usize*
     return bridge->vfs_provider.read_file(bridge->vfs_provider.context, path, out, capacity, out_size);
 }
 
+bool GameHost::CbReadFileRange(void* host, cstr path, u64 offset, u8* out, usize capacity, usize* out_size) noexcept {
+    auto* bridge = FindProviderBridge(host);
+    if (!bridge || !path || !out_size || (capacity > 0 && !out) || !bridge->vfs_provider.read_range) return false;
+    *out_size = 0u;
+    return bridge->vfs_provider.read_range(bridge->vfs_provider.context, path, offset, out, capacity, out_size);
+}
+
 bool GameHost::CbPrefetchFile(void* host, cstr path) noexcept {
     auto* bridge = FindProviderBridge(host);
     if (!bridge || !path || !bridge->vfs_provider.prefetch_file) return false;
@@ -141,5 +148,22 @@ void GameHost::CbVideoClose(void* host, u64 stream_handle) noexcept {
     if (!bridge || stream_handle == 0u || !bridge->video_provider.close) return;
     bridge->video_provider.close(bridge->video_provider.context, stream_handle);
 }
+
+namespace internal {
+
+u32 CbGetReplacedUiScreensMask(void* host) noexcept {
+    const auto* bridge = FindProviderBridge(host);
+    return bridge != nullptr ? bridge->frame.ui_replaced_screens_mask : 0u;
+}
+
+u8 CbPollUiAction(void* host, UiActionEvent* out_event) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || !out_event || bridge->frame.ui_action_queue.empty()) return 0u;
+    *out_event = bridge->frame.ui_action_queue.front();
+    bridge->frame.ui_action_queue.erase(bridge->frame.ui_action_queue.begin());
+    return 1u;
+}
+
+} // namespace internal
 
 } // namespace sim

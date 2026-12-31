@@ -1,8 +1,12 @@
+#include <engine/core/format_adapters.hpp>
 #include <engine/core/log/log.hpp>
 
 #include "overlay_rml_internal.hpp"
 
+#include <RmlUi/Core/Core.h>
+#include <RmlUi/Core/FileInterface.h>
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #if defined(ENGINE_HAS_RMLUI)
@@ -50,25 +54,124 @@ void RmlRenderBackend::Reset() {
     m_textures.clear();
 }
 
+namespace {
+
+constexpr core::f32 kRepeatTileEpsilon = 1e-3f;
+constexpr core::usize kMaxRepeatTilesPerAxis = 64u;
+constexpr core::usize kQuadVertCount = 4u;
+constexpr core::usize kQuadIdxCount = 6u;
+
+[[nodiscard]] bool TryBuildTiledRepeatQuad(Rml::Span<const Rml::Vertex> vertices, Rml::Span<const int> indices,
+                                           StoredGeometry& out) {
+    if (vertices.size() != kQuadVertCount || indices.size() != kQuadIdxCount) return false;
+    core::f32 min_x = vertices[0].position.x;
+    core::f32 max_x = min_x;
+    core::f32 min_y = vertices[0].position.y;
+    core::f32 max_y = min_y;
+    core::f32 min_u = vertices[0].tex_coord.x;
+    core::f32 max_u = min_u;
+    core::f32 min_v = vertices[0].tex_coord.y;
+    core::f32 max_v = min_v;
+    const Rml::ColourbPremultiplied c0 = vertices[0].colour;
+    for (core::usize i = 1u; i < kQuadVertCount; ++i) {
+        if (vertices[i].colour != c0) return false;
+        min_x = std::min(min_x, vertices[i].position.x);
+        max_x = std::max(max_x, vertices[i].position.x);
+        min_y = std::min(min_y, vertices[i].position.y);
+        max_y = std::max(max_y, vertices[i].position.y);
+        min_u = std::min(min_u, vertices[i].tex_coord.x);
+        max_u = std::max(max_u, vertices[i].tex_coord.x);
+        min_v = std::min(min_v, vertices[i].tex_coord.y);
+        max_v = std::max(max_v, vertices[i].tex_coord.y);
+    }
+    const core::f32 span_u = max_u - min_u;
+    const core::f32 span_v = max_v - min_v;
+    const core::f32 span_x = max_x - min_x;
+    const core::f32 span_y = max_y - min_y;
+    if (span_x <= kRepeatTileEpsilon || span_y <= kRepeatTileEpsilon || span_u <= kRepeatTileEpsilon ||
+        span_v <= kRepeatTileEpsilon) {
+        return false;
+    }
+    if (min_u >= -kRepeatTileEpsilon && max_u <= 1.0f + kRepeatTileEpsilon && min_v >= -kRepeatTileEpsilon &&
+        max_v <= 1.0f + kRepeatTileEpsilon) {
+        return false;
+    }
+    // Verify quad is axis-aligned with monotonic UV mapping so tiling is exact.
+    for (core::usize i = 0u; i < kQuadVertCount; ++i) {
+        const core::f32 nx = (vertices[i].position.x - min_x) / span_x;
+        const core::f32 ny = (vertices[i].position.y - min_y) / span_y;
+        const core::f32 nu = (vertices[i].tex_coord.x - min_u) / span_u;
+        const core::f32 nv = (vertices[i].tex_coord.y - min_v) / span_v;
+        const bool x_edge = (nx <= kRepeatTileEpsilon || nx >= 1.0f - kRepeatTileEpsilon);
+        const bool y_edge = (ny <= kRepeatTileEpsilon || ny >= 1.0f - kRepeatTileEpsilon);
+        if (!x_edge || !y_edge || std::abs(nx - nu) > 0.02f || std::abs(ny - nv) > 0.02f) return false;
+    }
+
+    const auto u_start = static_cast<core::i32>(std::floor(min_u));
+    const auto u_end = static_cast<core::i32>(std::ceil(max_u));
+    const auto v_start = static_cast<core::i32>(std::floor(min_v));
+    const auto v_end = static_cast<core::i32>(std::ceil(max_v));
+    const core::usize tiles_x = static_cast<core::usize>(std::max(1, u_end - u_start));
+    const core::usize tiles_y = static_cast<core::usize>(std::max(1, v_end - v_start));
+    if (tiles_x > kMaxRepeatTilesPerAxis || tiles_y > kMaxRepeatTilesPerAxis) return false;
+
+    out.vertices.reserve(tiles_x * tiles_y * kQuadVertCount);
+    out.indices.reserve(tiles_x * tiles_y * kQuadIdxCount);
+    for (core::i32 ty = v_start; ty < v_end; ++ty) {
+        const core::f32 v0_world = std::max(min_v, static_cast<core::f32>(ty));
+        const core::f32 v1_world = std::min(max_v, static_cast<core::f32>(ty + 1));
+        if (v1_world - v0_world <= kRepeatTileEpsilon) continue;
+        const core::f32 y0 = min_y + ((v0_world - min_v) / span_v) * span_y;
+        const core::f32 y1 = min_y + ((v1_world - min_v) / span_v) * span_y;
+        const core::f32 lv0 = std::clamp(v0_world - static_cast<core::f32>(ty), 0.0f, 1.0f);
+        const core::f32 lv1 = std::clamp(v1_world - static_cast<core::f32>(ty), 0.0f, 1.0f);
+        for (core::i32 tx = u_start; tx < u_end; ++tx) {
+            const core::f32 u0_world = std::max(min_u, static_cast<core::f32>(tx));
+            const core::f32 u1_world = std::min(max_u, static_cast<core::f32>(tx + 1));
+            if (u1_world - u0_world <= kRepeatTileEpsilon) continue;
+            const core::f32 x0 = min_x + ((u0_world - min_u) / span_u) * span_x;
+            const core::f32 x1 = min_x + ((u1_world - min_u) / span_u) * span_x;
+            const core::f32 lu0 = std::clamp(u0_world - static_cast<core::f32>(tx), 0.0f, 1.0f);
+            const core::f32 lu1 = std::clamp(u1_world - static_cast<core::f32>(tx), 0.0f, 1.0f);
+            const auto base = static_cast<core::u32>(out.vertices.size());
+            out.vertices.push_back({x0, y0, lu0, lv0, c0.red, c0.green, c0.blue, c0.alpha});
+            out.vertices.push_back({x1, y0, lu1, lv0, c0.red, c0.green, c0.blue, c0.alpha});
+            out.vertices.push_back({x1, y1, lu1, lv1, c0.red, c0.green, c0.blue, c0.alpha});
+            out.vertices.push_back({x0, y1, lu0, lv1, c0.red, c0.green, c0.blue, c0.alpha});
+            out.indices.push_back(base + 0u);
+            out.indices.push_back(base + 1u);
+            out.indices.push_back(base + 2u);
+            out.indices.push_back(base + 0u);
+            out.indices.push_back(base + 2u);
+            out.indices.push_back(base + 3u);
+        }
+    }
+    return !out.indices.empty();
+}
+
+} // namespace
+
 Rml::CompiledGeometryHandle RmlRenderBackend::CompileGeometry(Rml::Span<const Rml::Vertex> vertices,
                                                               Rml::Span<const int> indices) {
     StoredGeometry geom{};
-    geom.vertices.reserve(vertices.size());
-    for (const Rml::Vertex& v : vertices) {
-        geom.vertices.push_back(OverlayVertex{
-            .x = v.position.x,
-            .y = v.position.y,
-            .u = v.tex_coord.x,
-            .v = v.tex_coord.y,
-            .r = v.colour.red,
-            .g = v.colour.green,
-            .b = v.colour.blue,
-            .a = v.colour.alpha,
-        });
-    }
-    geom.indices.reserve(indices.size());
-    for (const int idx : indices) {
-        geom.indices.push_back(idx >= 0 ? static_cast<core::u32>(idx) : 0u);
+    if (!TryBuildTiledRepeatQuad(vertices, indices, geom)) {
+        geom.vertices.reserve(vertices.size());
+        for (const Rml::Vertex& v : vertices) {
+            geom.vertices.push_back(OverlayVertex{
+                .x = v.position.x,
+                .y = v.position.y,
+                .u = v.tex_coord.x,
+                .v = v.tex_coord.y,
+                .r = v.colour.red,
+                .g = v.colour.green,
+                .b = v.colour.blue,
+                .a = v.colour.alpha,
+            });
+        }
+        geom.indices.reserve(indices.size());
+        for (const int idx : indices) {
+            geom.indices.push_back(idx >= 0 ? static_cast<core::u32>(idx) : 0u);
+        }
     }
     const core::u64 id = m_next_geometry_id++;
     m_geometries.emplace(id, std::move(geom));
@@ -103,13 +206,218 @@ void RmlRenderBackend::ReleaseGeometry(Rml::CompiledGeometryHandle geometry) {
     m_geometries.erase(static_cast<core::u64>(geometry));
 }
 
-Rml::TextureHandle RmlRenderBackend::LoadTexture(Rml::Vector2i& texture_dimensions, const Rml::String&) {
+namespace {
+
+[[nodiscard]] core::Opt<StoredTexture> TryDecodePremulTexture(const Rml::String& source, core::u64 revision) {
+    auto* file_iface = Rml::GetFileInterface();
+    if (file_iface == nullptr || source.empty()) return std::nullopt;
+    const Rml::FileHandle fh = file_iface->Open(source);
+    if (fh == 0u) return std::nullopt;
+
+    const core::usize len = file_iface->Length(fh);
+    if (len == 0u) {
+        file_iface->Close(fh);
+        return std::nullopt;
+    }
+    std::vector<core::byte> raw(len);
+    const core::usize read_n = file_iface->Read(raw.data(), len, fh);
+    file_iface->Close(fh);
+    if (read_n != len) return std::nullopt;
+
+    constexpr core::usize kChannels = 4u;
+    constexpr core::usize kAlphaChannel = 3u;
+    constexpr core::u32 kRoundHalf = 127u;
+    constexpr core::u32 kMaxByte = 255u;
+    auto decoded = core::DecodeImage(core::ByteSpan{raw.data(), raw.size()});
+    if (!decoded || decoded->width == 0u || decoded->height == 0u) return std::nullopt;
+    const core::usize pixel_count =
+        static_cast<core::usize>(decoded->width) * static_cast<core::usize>(decoded->height);
+    if (decoded->rgba8.size() < pixel_count * kChannels) return std::nullopt;
+
+    StoredTexture tex{};
+    tex.width = static_cast<core::i32>(decoded->width);
+    tex.height = static_cast<core::i32>(decoded->height);
+    tex.revision = revision;
+    tex.rgba.resize(pixel_count * kChannels);
+    for (core::usize i = 0u; i < pixel_count; ++i) {
+        const core::usize base = i * kChannels;
+        const auto r = static_cast<core::u32>(decoded->rgba8[base + 0u]);
+        const auto g = static_cast<core::u32>(decoded->rgba8[base + 1u]);
+        const auto b = static_cast<core::u32>(decoded->rgba8[base + 2u]);
+        const auto a = static_cast<core::u32>(decoded->rgba8[base + kAlphaChannel]);
+        tex.rgba[base + 0u] = static_cast<core::u8>((r * a + kRoundHalf) / kMaxByte);
+        tex.rgba[base + 1u] = static_cast<core::u8>((g * a + kRoundHalf) / kMaxByte);
+        tex.rgba[base + 2u] = static_cast<core::u8>((b * a + kRoundHalf) / kMaxByte);
+        tex.rgba[base + kAlphaChannel] = static_cast<core::u8>(a);
+    }
+    return tex;
+}
+
+void WritePremulPixel(std::vector<core::u8>& rgba, core::i32 width, core::i32 x, core::i32 y, core::u8 r, core::u8 g,
+                      core::u8 b, core::u8 a) noexcept {
+    constexpr core::u32 kRoundHalf = 127u;
+    constexpr core::u32 kMaxByte = 255u;
+    const core::usize base =
+        (static_cast<core::usize>(y) * static_cast<core::usize>(width) + static_cast<core::usize>(x)) *
+        internal::kRgbaStride;
+    rgba[base + 0u] = static_cast<core::u8>((static_cast<core::u32>(r) * a + kRoundHalf) / kMaxByte);
+    rgba[base + 1u] = static_cast<core::u8>((static_cast<core::u32>(g) * a + kRoundHalf) / kMaxByte);
+    rgba[base + 2u] = static_cast<core::u8>((static_cast<core::u32>(b) * a + kRoundHalf) / kMaxByte);
+    rgba[base + 3u] = a;
+}
+
+[[nodiscard]] core::Opt<StoredTexture> TrySynthesizeChromeFallback(core::StrView source, core::u64 revision) {
+    if (!source.contains("ui/chrome/")) return std::nullopt;
+    auto make_tex = [&](core::i32 w, core::i32 h) {
+        StoredTexture t{};
+        t.width = w;
+        t.height = h;
+        t.revision = revision;
+        t.rgba.assign(static_cast<core::usize>(w) * static_cast<core::usize>(h) * internal::kRgbaStride, 0u);
+        return t;
+    };
+
+    if (source.ends_with("window_frame_9slice.png")) {
+        constexpr core::i32 kDim = 40;
+        StoredTexture t = make_tex(kDim, kDim);
+        for (core::i32 y = 0; y < kDim; ++y) {
+            for (core::i32 x = 0; x < kDim; ++x) {
+                const core::i32 edge = std::min({x, y, kDim - 1 - x, kDim - 1 - y});
+                if (edge == 0) {
+                    WritePremulPixel(t.rgba, kDim, x, y, 14u, 28u, 72u, 255u);
+                } else if (edge == 1 || edge == 2) {
+                    WritePremulPixel(t.rgba, kDim, x, y, 232u, 238u, 252u, 255u);
+                } else if (edge == 3 || edge == 4) {
+                    WritePremulPixel(t.rgba, kDim, x, y, 110u, 148u, 232u, 255u);
+                } else {
+                    const auto grad = static_cast<core::u8>(std::clamp((y * 16) / kDim, 0, 16));
+                    WritePremulPixel(t.rgba, kDim, x, y, static_cast<core::u8>(18u + grad / 2u),
+                                     static_cast<core::u8>(48u + grad), static_cast<core::u8>(132u + grad), 244u);
+                }
+            }
+        }
+        return t;
+    }
+
+    if (source.ends_with("panel_tile.png")) {
+        constexpr core::i32 kDim = 16;
+        StoredTexture t = make_tex(kDim, kDim);
+        for (core::i32 y = 0; y < kDim; ++y) {
+            for (core::i32 x = 0; x < kDim; ++x) {
+                const bool weave = (((x + y) & 3) == 0) || ((y & 3) == 0 && (x & 1) == 0);
+                const core::u8 r = weave ? 28u : 20u;
+                const core::u8 g = weave ? 66u : 54u;
+                const core::u8 b = weave ? 160u : 140u;
+                WritePremulPixel(t.rgba, kDim, x, y, r, g, b, 238u);
+            }
+        }
+        return t;
+    }
+
+    if (source.ends_with("cursor_hand.png")) {
+        constexpr core::i32 kDim = 16;
+        StoredTexture t = make_tex(kDim, kDim);
+        for (core::i32 y = 2; y < kDim - 2; ++y) {
+            const core::i32 dist = std::abs(y - 7);
+            const core::i32 max_x = std::max(2, 14 - dist * 2);
+            for (core::i32 x = 2; x <= max_x; ++x) {
+                const bool border = (x == 2 || x == max_x || y == 2 || y == kDim - 3);
+                if (border) {
+                    WritePremulPixel(t.rgba, kDim, x, y, 28u, 22u, 10u, 255u);
+                } else {
+                    WritePremulPixel(t.rgba, kDim, x, y, 255u, 240u, 160u, 255u);
+                }
+            }
+        }
+        return t;
+    }
+
+    if (source.ends_with("hp_ap_gauge.png")) {
+        constexpr core::i32 kW = 16;
+        constexpr core::i32 kH = 12;
+        StoredTexture t = make_tex(kW, kH);
+        for (core::i32 y = 0; y < kH; ++y) {
+            for (core::i32 x = 0; x < kW; ++x) {
+                if (y == 0 || y == kH - 1) {
+                    WritePremulPixel(t.rgba, kW, x, y, 110u, 146u, 230u, 235u);
+                } else {
+                    WritePremulPixel(t.rgba, kW, x, y, 8u, 18u, 48u, 224u);
+                }
+            }
+        }
+        return t;
+    }
+
+    if (source.ends_with("dividers.png")) {
+        constexpr core::i32 kW = 16;
+        constexpr core::i32 kH = 4;
+        StoredTexture t = make_tex(kW, kH);
+        for (core::i32 x = 0; x < kW; ++x) {
+            WritePremulPixel(t.rgba, kW, x, 0, 230u, 238u, 252u, 240u);
+            WritePremulPixel(t.rgba, kW, x, 1, 110u, 146u, 230u, 240u);
+            WritePremulPixel(t.rgba, kW, x, 2, 18u, 36u, 92u, 210u);
+        }
+        return t;
+    }
+
+    if (source.ends_with("corner_ornaments.png")) {
+        constexpr core::i32 kDim = 32;
+        StoredTexture t = make_tex(kDim, kDim);
+        for (core::i32 qy = 0; qy < 2; ++qy) {
+            for (core::i32 qx = 0; qx < 2; ++qx) {
+                const core::i32 ox = qx * 16;
+                const core::i32 oy = qy * 16;
+                for (core::i32 i = 0; i < 6; ++i) {
+                    const core::i32 lx = qx == 0 ? i : (15 - i);
+                    const core::i32 ly = qy == 0 ? i : (15 - i);
+                    WritePremulPixel(t.rgba, kDim, ox + lx, oy + (qy == 0 ? 0 : 15), 255u, 236u, 160u, 240u);
+                    WritePremulPixel(t.rgba, kDim, ox + (qx == 0 ? 0 : 15), oy + ly, 255u, 236u, 160u, 240u);
+                }
+            }
+        }
+        return t;
+    }
+
+    if (source.ends_with("icons_8x8.png")) {
+        constexpr core::i32 kDim = 16;
+        StoredTexture t = make_tex(kDim, kDim);
+        for (core::i32 y = 1; y < 7; ++y) {
+            for (core::i32 x = 1; x < 7; ++x) {
+                if (std::abs(x - 3) + std::abs(y - 3) <= 2) {
+                    WritePremulPixel(t.rgba, kDim, x, y, 255u, 230u, 128u, 255u);
+                }
+            }
+        }
+        return t;
+    }
+
+    return std::nullopt;
+}
+
+} // namespace
+
+Rml::TextureHandle RmlRenderBackend::LoadTexture(Rml::Vector2i& texture_dimensions, const Rml::String& source) {
+    const core::u64 rev = m_next_texture_revision++;
+    if (auto decoded = TryDecodePremulTexture(source, rev); decoded.has_value()) {
+        texture_dimensions = Rml::Vector2i{decoded->width, decoded->height};
+        const core::u64 id = m_next_texture_id++;
+        m_textures.emplace(id, std::move(*decoded));
+        return static_cast<Rml::TextureHandle>(id);
+    }
+    if (auto fallback = TrySynthesizeChromeFallback(source, rev); fallback.has_value()) {
+        texture_dimensions = Rml::Vector2i{fallback->width, fallback->height};
+        const core::u64 id = m_next_texture_id++;
+        m_textures.emplace(id, std::move(*fallback));
+        return static_cast<Rml::TextureHandle>(id);
+    }
+
     texture_dimensions = Rml::Vector2i{1, 1};
     StoredTexture tex{
         .width = 1,
         .height = 1,
-        .revision = 1u,
-        .rgba = {kWhiteChannel, kWhiteChannel, kWhiteChannel, kWhiteChannel},
+        .revision = rev,
+        // Missing optional decorators leave the underlying palette visible.
+        .rgba = {0u, 0u, 0u, 0u},
     };
     const core::u64 id = m_next_texture_id++;
     m_textures.emplace(id, std::move(tex));

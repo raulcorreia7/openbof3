@@ -13,6 +13,7 @@ set(_engine_sim_sources
 	scaling_math.cpp
 	rng_modes.cpp
 	rewind.cpp
+	replay.cpp
 	save_schema.cpp
 	save_schema_codec.cpp
 	module/host_vfs_bridge.cpp
@@ -47,6 +48,8 @@ set(_engine_sim_sources
 	physics/bodies.cpp
 	physics/character.cpp
 	physics/spatial_hash.cpp
+	studio/document_store.cpp
+	studio/pie_coordinator.cpp
 	anim.cpp
 )
 
@@ -67,6 +70,7 @@ engine_library(engine_sim
 		input_frame.hpp
 		input_glyphs.hpp
 		rewind.hpp
+		replay.hpp
 		mod_data.hpp
 		mod_gui.hpp
 		mod_options.hpp
@@ -81,6 +85,8 @@ engine_library(engine_sim
 		spatial_hash.hpp
 		anim.hpp
 		save_schema.hpp
+		studio/document_store.hpp
+		studio/pie_coordinator.hpp
 	PUBLIC_LIBS
 		engine::core
 		ankerl::unordered_dense
@@ -104,6 +110,7 @@ if(BUILD_TESTING)
 			tests/events_scheduler.cpp
 			tests/luau_mod_test.cpp
 			tests/mod_config_test.cpp
+			tests/replay_test.cpp
 			tests/snapshot_rewind_test.cpp
 			tests/system_layers_test.cpp
 			tests/physics_test.cpp

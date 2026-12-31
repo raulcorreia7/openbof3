@@ -1,0 +1,38 @@
+<rml>
+<head>
+    <title>World Map</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/overlay_skin.rcss" />
+    <link type="text/template" href="../components/panel.rml" />
+    <link type="text/template" href="../components/toast_stack.rml" />
+</head>
+<body data-model="bof3_ui">
+    <div id="world-map-header" class="ui-panel">
+        <div class="ui-panel-header">{{world.region_name}}</div>
+        <div class="ui-meta-row">
+            <span class="ui-badge">Travel: {{world.vehicle}}</span>
+            <span class="ui-muted">Nearest: {{world.nearest_name}}</span>
+            <span class="ui-muted">Pos: {{world.coords}}</span>
+            <span class="ui-badge" data-if="world.desert_active">Water: {{world.desert_water}}</span>
+        </div>
+        <div class="ui-actions-row">
+            <button id="world-enter-nearest" class="ui-touch-target ui-cta-focal" nav-up="auto" nav-down="world-map-nodes" nav-left="world-toggle-guide" nav-right="world-open-camp">Enter</button>
+            <button id="world-open-camp" class="ui-touch-target" nav-up="auto" nav-down="world-map-nodes" nav-left="world-enter-nearest" nav-right="world-toggle-ship">Camp</button>
+            <button id="world-toggle-ship" class="ui-touch-target" nav-up="auto" nav-down="world-map-nodes" nav-left="world-open-camp" nav-right="world-toggle-guide">Ship</button>
+            <button id="world-toggle-guide" class="ui-touch-target" nav-up="auto" nav-down="world-map-nodes" nav-left="world-toggle-ship" nav-right="world-enter-nearest">Guide</button>
+        </div>
+    </div>
+    <div id="world-map-nodes" class="ui-panel" data-if="world.nodes.size > 0">
+        <div class="ui-panel-header">Discovered Locations</div>
+        <div class="ui-roster-grid">
+            <button data-for="node : world.nodes" data-action="world-enter-node" data-attr-value="node.index" class="ui-touch-target" nav-up="world-enter-nearest" nav-down="auto" nav-left="auto" nav-right="auto">{{node.name}}</button>
+        </div>
+    </div>
+    <div id="world-map-toasts" class="ui-toast-stack" data-if="notifications.size > 0">
+        <div data-for="toast : notifications" class="ui-toast">
+            <div class="ui-badge">{{toast.severity}}</div>
+            <div>{{toast.title}}</div>
+        </div>
+    </div>
+</body>
+</rml>
