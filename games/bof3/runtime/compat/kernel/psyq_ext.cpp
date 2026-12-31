@@ -180,13 +180,13 @@ SVECTOR* ApplyMatrixSV(MATRIX* m, SVECTOR* v0, SVECTOR* v1) {
     return v1;
 }
 
-int32_t VectorNormal(VECTOR* v0, VECTOR* v1) {
+i32 VectorNormal(VECTOR* v0, VECTOR* v1) {
     SVECTOR out{};
     const psx_long_t sq = VectorNormalS(v0, &out);
     v1->vx = out.vx;
     v1->vy = out.vy;
     v1->vz = out.vz;
-    return static_cast<int32_t>(sq);
+    return static_cast<i32>(sq);
 }
 
 void SsSepPause(short access, short seq) {
