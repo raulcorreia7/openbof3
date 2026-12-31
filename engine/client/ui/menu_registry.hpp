@@ -11,6 +11,10 @@
 #include <initializer_list>
 #include <vector>
 
+namespace client::updater {
+class ModStoreService;
+} // namespace client::updater
+
 namespace client::ui {
 
 class PageBuilder;
@@ -134,8 +138,11 @@ struct SearchableItem {
 
 struct MenuContext {
     IMenuHost* host = nullptr;
+    client::updater::ModStoreService* mod_store = nullptr;
     core::Str page_id{};
     core::Str search_query{};
+    core::Str mod_store_category{};
+    core::Str mod_store_search{};
     core::u64 state_revision = 0u;
     core::u64 locale_revision = 0u;
     bool modified_only = false;

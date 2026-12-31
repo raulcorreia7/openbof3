@@ -1,11 +1,17 @@
+#include <engine/client/updater/mod_store_service.hpp>
+#include <engine/core/sha256.hpp>
+#include <engine/core/zip/writer.hpp>
 #include <engine/platform/process.hpp>
 
 #include "config.hpp"
 
 #include <algorithm>
+#include <array>
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <format>
 #include <fstream>
+#include <span>
 #include <vector>
 
 namespace {
@@ -195,6 +201,134 @@ TEST_CASE("launcher: [updates] TOML round-trip and ResolveLauncherUpdateDecision
     decision_cfg.vanilla = true;
     CHECK(launcher::ResolveLauncherUpdateDecision(decision_cfg, true, "2.5.0") ==
           launcher::LauncherUpdateDecision::LaunchDirectly);
+}
+
+TEST_CASE("launcher: [mod_store] TOML round-trip, CLI mod flags, and end-to-end store workflow") {
+    const auto tmp_root = std::filesystem::temp_directory_path() / "engine_launcher_mod_store_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_root, ec);
+    const auto store_dir = tmp_root / "store";
+    const auto mods_dir = tmp_root / "mods";
+    std::filesystem::create_directories(store_dir, ec);
+
+    // 1. [mod_store] TOML config round-trip.
+    {
+        const auto cfg_path = tmp_root / "launcher.toml";
+        launcher::LauncherConfig cfg{};
+        cfg.mods_dir = mods_dir.string();
+        cfg.mod_catalogs = {"https://mods.example.org/catalog.toml", (store_dir / "catalog.toml").string()};
+        REQUIRE(launcher::SaveLauncherConfig(cfg_path.string(), cfg).has_value());
+        const auto loaded = launcher::LoadLauncherConfig(cfg_path.string());
+        REQUIRE(loaded.has_value());
+        CHECK((loaded->mods_dir == cfg.mods_dir && loaded->mod_catalogs == cfg.mod_catalogs));
+    }
+
+    // 2. Build real on-disk .zip and .pk4 packs plus a schema-1 local catalog.toml.
+    auto write_pack = [](const std::filesystem::path& out_path, core::StrView manifest_name,
+                         core::StrView manifest_body) -> std::pair<core::Str, core::usize> {
+        const std::array<io::ZipWriteEntry, 1u> entries{{
+            {.path = manifest_name,
+             .data = std::as_bytes(std::span{manifest_body.data(), manifest_body.size()}),
+             .compression = io::ZipCompression::Stored},
+        }};
+        const auto zipped = io::WriteZipBytes(entries);
+        REQUIRE(zipped.has_value());
+        std::ofstream out(out_path, std::ios::binary | std::ios::trunc);
+        REQUIRE(out.is_open());
+        out.write(reinterpret_cast<const core::c8*>(zipped->data()), static_cast<std::streamsize>(zipped->size()));
+        REQUIRE(out.good());
+        return {core::Sha256Hex(std::span{zipped->data(), zipped->size()}), zipped->size()};
+    };
+
+    const auto [sha_a1, sz_a1] = write_pack(store_dir / "pack-a.pk4", "mod.toml",
+                                            "schema = 1\nid = \"pack-a\"\nname = \"Pack A\"\nversion = \"1.0.0\"\n");
+    const auto [sha_a2, sz_a2] = write_pack(store_dir / "pack-a-v2.pk4", "mod.toml",
+                                            "schema = 1\nid = \"pack-a\"\nname = \"Pack A\"\nversion = \"2.0.0\"\n");
+    const auto [sha_b1, sz_b1] = write_pack(store_dir / "pack-b.zip", "pack.toml",
+                                            "[pack]\nid = \"pack-b\"\ntitle = \"Pack B\"\nversion = \"1.0.0\"\n");
+
+    const auto write_catalog = [&](core::StrView a_url, core::StrView a_ver, core::StrView a_sha, core::usize a_sz) {
+        std::ofstream cat(store_dir / "catalog.toml", std::ios::binary | std::ios::trunc);
+        REQUIRE(cat.is_open());
+        cat << std::format("schema = 1\nversion = 1\n\n"
+                           "[[packs]]\nid = \"pack-a\"\nname = \"Pack A\"\nversion = \"{}\"\ncategory = \"core\"\n"
+                           "url = \"{}\"\nsha256 = \"{}\"\nbytes = {}\n\n"
+                           "[[packs]]\nid = \"pack-b\"\nname = \"Pack B\"\nversion = \"1.0.0\"\ncategory = \"ui\"\n"
+                           "url = \"pack-b.zip\"\nsha256 = \"{}\"\nbytes = {}\ndependencies = [\"pack-a\"]\n",
+                           a_ver, a_url, a_sha, a_sz, sha_b1, sz_b1);
+        REQUIRE(cat.good());
+    };
+    write_catalog("pack-a.pk4", "1.0.0", sha_a1, sz_a1);
+
+    auto run_cli = [&](std::vector<std::string> raw_args) -> launcher::LauncherModCommandResult {
+        launcher::LauncherConfig cfg{};
+        launcher::LauncherCliMeta meta{};
+        std::vector<char*> argv{};
+        argv.reserve(raw_args.size());
+        for (auto& s : raw_args) argv.push_back(s.data());
+        const auto parsed = launcher::ParseLauncherCli(static_cast<int>(argv.size()), argv.data(), cfg, meta);
+        const core::Str parse_err = parsed ? core::Str{} : parsed.error();
+        REQUIRE_MESSAGE(parsed.has_value(), parse_err);
+        REQUIRE(meta.HasModStoreCommand());
+        return launcher::RunLauncherModStoreCommand(cfg, meta);
+    };
+
+    const std::string cat_arg = (store_dir / "catalog.toml").string();
+    const std::string mods_arg = mods_dir.string();
+
+    // 3. --mod-store-list + --category filter.
+    const auto list_all = run_cli({"launcher", "--mods-dir", mods_arg, "--mod-store-list", "--catalog", cat_arg});
+    REQUIRE_MESSAGE(list_all.ok, list_all.stderr_text);
+    CHECK((list_all.stdout_text.find("[Available] pack-a") != core::Str::npos &&
+           list_all.stdout_text.find("[Available] pack-b") != core::Str::npos));
+
+    const auto list_ui =
+        run_cli({"launcher", "--mods-dir", mods_arg, "--mod-store-list", "--mod-catalog", cat_arg, "--category", "ui"});
+    REQUIRE_MESSAGE(list_ui.ok, list_ui.stderr_text);
+    CHECK((list_ui.stdout_text.find("pack-b") != core::Str::npos &&
+           list_ui.stdout_text.find("pack-a") == core::Str::npos));
+
+    // 4. --mod-install pack-b auto-installs dependency pack-a and persists mod_state.toml.
+    const auto inst = run_cli({"launcher", "--mods-dir", mods_arg, "--catalog", cat_arg, "--mod-install", "pack-b"});
+    REQUIRE_MESSAGE(inst.ok, inst.stderr_text);
+    CHECK((inst.stdout_text.find("Installed pack-a") != core::Str::npos &&
+           inst.stdout_text.find("Installed pack-b") != core::Str::npos));
+    CHECK(std::filesystem::exists(mods_dir / "mod_state.toml"));
+
+    // 5. --mod-disable pack-a excludes it from BuildClientArgs while keeping pack-b mounted.
+    const auto dis = run_cli({"launcher", "--mods-dir", mods_arg, "--mod-disable", "pack-a"});
+    REQUIRE_MESSAGE(dis.ok, dis.stderr_text);
+    {
+        launcher::LauncherConfig launch_cfg{};
+        launch_cfg.mods_dir = mods_arg;
+        const auto client_args = launcher::BuildClientArgs(launch_cfg, "/bin/client");
+        const bool has_b =
+            std::ranges::any_of(client_args, [](const core::Str& a) { return a.find("pack-b") != core::Str::npos; });
+        const bool has_a =
+            std::ranges::any_of(client_args, [](const core::Str& a) { return a.find("pack-a") != core::Str::npos; });
+        CHECK((has_b && !has_a));
+    }
+
+    // 6. --mod-enable pack-a re-enables it.
+    const auto en = run_cli({"launcher", "--mods-dir", mods_arg, "--mod-enable", "pack-a"});
+    REQUIRE_MESSAGE(en.ok, en.stderr_text);
+
+    // 7. Catalog bump to v2.0.0 -> --mod-store-list shows [Update] -> --mod-update upgrades pack-a.
+    write_catalog("pack-a-v2.pk4", "2.0.0", sha_a2, sz_a2);
+    const auto list_upd = run_cli({"launcher", "--mods-dir", mods_arg, "--mod-store-list", "--catalog", cat_arg});
+    REQUIRE_MESSAGE(list_upd.ok, list_upd.stderr_text);
+    CHECK(list_upd.stdout_text.find("[Update] pack-a") != core::Str::npos);
+
+    const auto upd = run_cli({"launcher", "--mods-dir", mods_arg, "--mod-update", "--catalog", cat_arg});
+    REQUIRE_MESSAGE(upd.ok, upd.stderr_text);
+    CHECK(upd.stdout_text.find("Updated pack-a") != core::Str::npos);
+
+    // 8. --mod-uninstall pack-b removes archive and state cleanly.
+    const auto uninst = run_cli({"launcher", "--mods-dir", mods_arg, "--mod-uninstall", "pack-b"});
+    REQUIRE_MESSAGE(uninst.ok, uninst.stderr_text);
+    CHECK_FALSE(std::filesystem::exists(mods_dir / "mod-pack-b.zip"));
+
+    std::filesystem::remove_all(tmp_root, ec);
 }
 
 } // namespace

@@ -1,6 +1,9 @@
 #include <engine/client/ui/menu_registry.hpp>
+#include <engine/client/updater/mod_store_service.hpp>
 
 #include <algorithm>
+#include <array>
+#include <format>
 #include <tuple>
 #include <utility>
 
@@ -33,6 +36,337 @@ template <class T> void UpsertById(std::vector<T>& items, T spec) {
 template <class T> [[nodiscard]] const T* FindById(const std::vector<T>& items, core::StrView id) noexcept {
     const auto it = std::ranges::find(items, id, &T::id);
     return it == items.end() ? nullptr : &*it;
+}
+
+[[nodiscard]] core::Str FormatModByteSize(core::u64 bytes) {
+    constexpr core::u64 kKiB = core::kBytesPerKiB;
+    constexpr core::u64 kMiB = core::kBytesPerMiB;
+    constexpr core::u64 kGiB = core::kBytesPerGiB;
+    if (bytes < kKiB) return std::format("{} B", bytes);
+    if (bytes < kMiB) return std::format("{:.1f} KiB", static_cast<core::f64>(bytes) / static_cast<core::f64>(kKiB));
+    if (bytes < kGiB) return std::format("{:.1f} MiB", static_cast<core::f64>(bytes) / static_cast<core::f64>(kMiB));
+    return std::format("{:.2f} GiB", static_cast<core::f64>(bytes) / static_cast<core::f64>(kGiB));
+}
+
+[[nodiscard]] core::StrView StatusBadgeText(updater::ModStoreItemStatus status) noexcept {
+    switch (status) {
+    case updater::ModStoreItemStatus::Installed:
+        return "[Installed]";
+    case updater::ModStoreItemStatus::UpdateAvailable:
+        return "[Update]";
+    case updater::ModStoreItemStatus::Available:
+        return "[Available]";
+    case updater::ModStoreItemStatus::Incompatible:
+        return "[Incompatible]";
+    }
+    return "[Available]";
+}
+
+[[nodiscard]] core::Str FormatStoreItemDetail(const updater::ModStoreItem& item) {
+    const core::Str size_str = FormatModByteSize(item.entry.size_bytes);
+    if (item.status == updater::ModStoreItemStatus::UpdateAvailable && !item.installed_version.empty() &&
+        !item.entry.version.empty()) {
+        return std::format("v{} -> v{} ({})", item.installed_version, item.entry.version, size_str);
+    }
+    if (!item.entry.version.empty()) {
+        return std::format("v{} ({})", item.entry.version, size_str);
+    }
+    return size_str;
+}
+
+void EmitToast(IMenuHost* host, core::StrView message, bool error = false) {
+    if (host != nullptr) host->Toast(message, error);
+}
+
+void BuildSystemModsPage(PageBuilder& builder, MenuContext& context) {
+    updater::ModStoreService* store = context.mod_store;
+    if (store == nullptr) {
+        builder.LinkPage("system.mod_store", "Browse Mod Store");
+        builder.Empty("No Mods Installed", "Connect a mod store service to manage installed packs.");
+        return;
+    }
+
+    const updater::ModStoreSummary summary = store->Summary();
+    builder.BeginGroup("Mod Management", "mods.actions");
+    const core::Str store_badge =
+        summary.update_available_count > 0u ? std::format("{} Updates", summary.update_available_count) : core::Str{};
+    builder.LinkPage(
+        "system.mod_store", "Browse Mod Store",
+        [count = store->CatalogEntries().size()]() { return std::format("{} available", count); }, store_badge);
+
+    {
+        MenuRow update_row{};
+        update_row.kind = MenuRowKind::Action;
+        update_row.id = "mods.update_all";
+        update_row.label = "Update All";
+        update_row.help = "Download and install all available mod updates.";
+        update_row.enabled = summary.update_available_count > 0u;
+        update_row.detail = [n = summary.update_available_count]() {
+            return n > 0u ? std::format("{} updates available", n) : core::Str{"Up to date"};
+        };
+        update_row.run = [store, ctx = &context]() {
+            const auto res = store->UpdateAll();
+            ++ctx->state_revision;
+            if (res.ok) {
+                EmitToast(ctx->host, std::format("Updated {} mod(s)", res.installed.size()));
+            } else {
+                EmitToast(ctx->host, res.error, true);
+            }
+        };
+        builder.Add(std::move(update_row));
+    }
+
+    {
+        MenuRow refresh_row{};
+        refresh_row.kind = MenuRowKind::Action;
+        refresh_row.id = "mods.refresh";
+        refresh_row.label = "Refresh Installed";
+        refresh_row.help = "Rescan the mods directory and sync mod_state.toml.";
+        refresh_row.detail = [n = store->InstalledMods().size()]() { return std::format("{} installed", n); };
+        refresh_row.run = [store, ctx = &context]() {
+            const auto res = store->ScanInstalled();
+            ++ctx->state_revision;
+            if (res) {
+                EmitToast(ctx->host, std::format("Found {} installed mod(s)", store->InstalledMods().size()));
+            } else {
+                EmitToast(ctx->host, res.error(), true);
+            }
+        };
+        builder.Add(std::move(refresh_row));
+    }
+    builder.EndGroup();
+
+    builder.BeginGroup("Installed Mods", "mods.installed");
+    const auto& installed = store->InstalledMods();
+    if (installed.empty()) {
+        builder.Empty("No Mods Installed", "Browse the Mod Store to install verified packs.");
+        builder.EndGroup();
+        return;
+    }
+
+    for (const updater::InstalledModRecord& mod : installed) {
+        const updater::ModCatalogEntry* remote = store->FindCatalogEntry(mod.id);
+        const bool has_update =
+            remote != nullptr && std::ranges::find(summary.updatable_ids, mod.id) != summary.updatable_ids.end();
+
+        MenuRow row{};
+        row.kind = MenuRowKind::Value;
+        row.toggle = true;
+        row.id = "mods.installed." + mod.id;
+        row.label = mod.name.empty() ? mod.id : mod.name;
+        row.help = mod.description;
+        row.min_value = 0;
+        row.max_value = 1;
+        row.options = {"Disabled", "Enabled"};
+        row.badges.emplace_back(mod.enabled ? "[Enabled]" : "[Disabled]");
+        if (has_update) row.badges.emplace_back("[Update]");
+        if (mod.is_legacy_pk4) row.badges.emplace_back("[PK4]");
+
+        const core::Str size_str = FormatModByteSize(mod.size_bytes);
+        core::Str detail_text{};
+        if (has_update && remote != nullptr && !mod.version.empty() && !remote->version.empty()) {
+            detail_text = std::format("v{} -> v{} ({})", mod.version, remote->version, size_str);
+        } else if (!mod.version.empty()) {
+            detail_text = std::format("v{} ({})", mod.version, size_str);
+        } else {
+            detail_text = size_str;
+        }
+        row.detail = [text = std::move(detail_text)]() { return text; };
+
+        const core::Str mod_id = mod.id;
+        row.get = [store, mod_id]() -> core::i32 {
+            const updater::InstalledModRecord* rec = store->FindInstalled(mod_id);
+            return (rec != nullptr && rec->enabled) ? 1 : 0;
+        };
+        row.set = [store, ctx = &context, mod_id](core::i32 val) {
+            const bool enable = val != 0;
+            const auto res = store->SetEnabled(mod_id, enable);
+            ++ctx->state_revision;
+            if (res) {
+                EmitToast(ctx->host, std::format("{} {}", enable ? "Enabled" : "Disabled", mod_id));
+            } else {
+                EmitToast(ctx->host, res.error(), true);
+            }
+        };
+        row.secondary_label = "Uninstall";
+        row.secondary_run = [store, ctx = &context, mod_id]() {
+            const auto res = store->Uninstall(mod_id);
+            ++ctx->state_revision;
+            if (res) {
+                EmitToast(ctx->host, std::format("Uninstalled {}", mod_id));
+            } else {
+                EmitToast(ctx->host, res.error(), true);
+            }
+        };
+        builder.Add(std::move(row));
+    }
+    builder.EndGroup();
+}
+
+void AddModStoreToolbarRows(PageBuilder& builder, MenuContext& context, updater::ModStoreService* store) {
+    const updater::ModStoreSummary summary = store->Summary();
+    const std::vector<core::Str> categories = store->Categories();
+    std::vector<core::Str> filter_options{};
+    filter_options.reserve(categories.size() + 1u);
+    filter_options.emplace_back("All");
+    for (const core::Str& cat : categories) filter_options.push_back(cat);
+
+    std::vector<core::StrView> option_views{};
+    option_views.reserve(filter_options.size());
+    for (const core::Str& opt : filter_options) option_views.emplace_back(opt);
+
+    builder.BeginGroup("Store Actions", "mod_store.actions");
+    builder.Filter(
+        "mod_store.category", "Category", option_views,
+        [ctx = &context, filter_options]() -> core::i32 {
+            if (ctx->mod_store_category.empty()) return 0;
+            for (core::usize i = 1u; i < filter_options.size(); ++i) {
+                if (core::EqualsIgnoreCaseAscii(filter_options[i], ctx->mod_store_category)) {
+                    return static_cast<core::i32>(i);
+                }
+            }
+            return 0;
+        },
+        [ctx = &context, filter_options](core::i32 index) {
+            if (index <= 0 || static_cast<core::usize>(index) >= filter_options.size()) {
+                ctx->mod_store_category.clear();
+            } else {
+                ctx->mod_store_category = filter_options[static_cast<core::usize>(index)];
+            }
+            ++ctx->state_revision;
+        },
+        "Filter store packs by category.");
+
+    MenuRow install_row{};
+    install_row.kind = MenuRowKind::Action;
+    install_row.id = "mod_store.install_selected";
+    install_row.label = "Install Selected";
+    install_row.help = "Install all picked packs and resolve their required dependencies.";
+    install_row.enabled = !store->SelectedIds().empty();
+    install_row.detail = [store]() {
+        const core::usize n = store->SelectedIds().size();
+        return n > 0u ? std::format("{} selected", n) : core::Str{"None selected"};
+    };
+    install_row.run = [store, ctx = &context]() {
+        const auto res = store->InstallSelected();
+        ++ctx->state_revision;
+        EmitToast(ctx->host, res.ok ? std::format("Installed {} pack(s)", res.installed.size()) : res.error, !res.ok);
+    };
+    builder.Add(std::move(install_row));
+
+    MenuRow update_row{};
+    update_row.kind = MenuRowKind::Action;
+    update_row.id = "mod_store.update_all";
+    update_row.label = "Update All";
+    update_row.help = "Update all installed packs that have newer store releases.";
+    update_row.enabled = summary.update_available_count > 0u;
+    update_row.detail = [n = summary.update_available_count]() {
+        return n > 0u ? std::format("{} updates", n) : core::Str{"Up to date"};
+    };
+    update_row.run = [store, ctx = &context]() {
+        const auto res = store->UpdateAll();
+        ++ctx->state_revision;
+        EmitToast(ctx->host, res.ok ? std::format("Updated {} pack(s)", res.installed.size()) : res.error, !res.ok);
+    };
+    builder.Add(std::move(update_row));
+
+    MenuRow refresh_row{};
+    refresh_row.kind = MenuRowKind::Action;
+    refresh_row.id = "mod_store.refresh";
+    refresh_row.label = "Refresh Store";
+    refresh_row.help = "Fetch configured mod catalogs and rescan installed archives.";
+    refresh_row.detail = [n = store->CatalogEntries().size()]() { return std::format("{} packs", n); };
+    refresh_row.run = [store, ctx = &context]() {
+        const auto res = store->RefreshCatalogs();
+        (void)store->ScanInstalled();
+        ++ctx->state_revision;
+        const core::Str msg = res.ok ? std::format("Loaded {} pack(s)", res.entries_loaded)
+                                     : (res.errors.empty() ? core::Str{"Refresh failed"} : res.errors.front());
+        EmitToast(ctx->host, msg, !res.ok);
+    };
+    builder.Add(std::move(refresh_row));
+    builder.EndGroup();
+}
+
+[[nodiscard]] MenuRow MakeModStorePackRow(const updater::ModStoreItem& item, MenuContext& context,
+                                          updater::ModStoreService* store) {
+    MenuRow row{};
+    row.kind = MenuRowKind::Value;
+    row.toggle = true;
+    row.id = "mod_store.pack." + item.entry.id;
+    row.label = item.entry.name.empty() ? item.entry.id : item.entry.name;
+    row.help = item.entry.description;
+    if (!item.status_reason.empty()) {
+        if (!row.help.empty()) row.help += " ";
+        row.help += "(" + item.status_reason + ")";
+    }
+    row.min_value = 0;
+    row.max_value = 1;
+    row.options = {"", "Selected"};
+    row.enabled = (item.status != updater::ModStoreItemStatus::Incompatible);
+    row.badges.emplace_back(StatusBadgeText(item.status));
+    if (item.selected) row.badges.emplace_back("[Selected]");
+
+    core::Str detail_text = FormatStoreItemDetail(item);
+    row.detail = [text = std::move(detail_text)]() { return text; };
+
+    const core::Str mod_id = item.entry.id;
+    row.get = [store, mod_id]() -> core::i32 { return store->IsSelected(mod_id) ? 1 : 0; };
+    row.set = [store, ctx = &context, mod_id](core::i32 val) {
+        store->SetSelected(mod_id, val != 0);
+        ++ctx->state_revision;
+    };
+
+    if (item.status == updater::ModStoreItemStatus::Installed) {
+        row.secondary_label = "Uninstall";
+        row.secondary_run = [store, ctx = &context, mod_id]() {
+            const auto res = store->Uninstall(mod_id);
+            ++ctx->state_revision;
+            EmitToast(ctx->host, res ? std::format("Uninstalled {}", mod_id) : res.error(), !res);
+        };
+    } else if (item.status == updater::ModStoreItemStatus::UpdateAvailable) {
+        row.secondary_label = "Update";
+        row.secondary_run = [store, ctx = &context, mod_id]() {
+            const std::array<core::Str, 1u> ids{mod_id};
+            const auto res = store->UpdateMods(ids);
+            ++ctx->state_revision;
+            EmitToast(ctx->host, res.ok ? std::format("Updated {}", mod_id) : res.error, !res.ok);
+        };
+    } else if (item.status == updater::ModStoreItemStatus::Available) {
+        row.secondary_label = "Install";
+        row.secondary_run = [store, ctx = &context, mod_id]() {
+            const std::array<core::Str, 1u> ids{mod_id};
+            const auto res = store->InstallBatch(ids);
+            ++ctx->state_revision;
+            EmitToast(ctx->host, res.ok ? std::format("Installed {}", mod_id) : res.error, !res.ok);
+        };
+    }
+    return row;
+}
+
+void BuildSystemModStorePage(PageBuilder& builder, MenuContext& context) {
+    updater::ModStoreService* store = context.mod_store;
+    if (store == nullptr) {
+        builder.Empty("Mod Store Unavailable", "Connect a mod store service to browse and install packs.");
+        return;
+    }
+
+    AddModStoreToolbarRows(builder, context, store);
+
+    builder.BeginGroup("Catalog Packs", "mod_store.packs");
+    const std::vector<updater::ModStoreItem> items = store->Query(updater::ModStoreQuery{
+        .category = context.mod_store_category,
+        .search_text = context.mod_store_search,
+    });
+    if (items.empty()) {
+        builder.Empty("No Matching Packs", "Adjust the category filter or refresh the store.");
+        builder.EndGroup();
+        return;
+    }
+    for (const updater::ModStoreItem& item : items) {
+        builder.Add(MakeModStorePackRow(item, context, store));
+    }
+    builder.EndGroup();
 }
 
 } // namespace
@@ -377,6 +711,7 @@ void RegisterEnhancedRootTabs(PageRegistry& registry) {
         .label_key = "ui.page.system.mods",
         .title = "Mods",
         .order = kOrderSystemMods,
+        .build = BuildSystemModsPage,
     });
     registry.AddPage(PageSpec{
         .id = "system.mod_store",
@@ -385,6 +720,7 @@ void RegisterEnhancedRootTabs(PageRegistry& registry) {
         .label_key = "ui.page.system.mod_store",
         .title = "Mod Store",
         .order = kOrderSystemModStore,
+        .build = BuildSystemModStorePage,
     });
 }
 

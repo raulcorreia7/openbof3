@@ -1,10 +1,17 @@
 #include "config.hpp"
 
+#include <engine/client/updater/mod_store_service.hpp>
 #include <engine/core/toml/toml.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/platform/paths.hpp>
+#include <engine/platform/process.hpp>
 
+#include <algorithm>
+#include <array>
 #include <charconv>
+#include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <string>
 
@@ -12,6 +19,7 @@ namespace launcher {
 namespace {
 
 using namespace core;
+namespace fs = std::filesystem;
 
 [[nodiscard]] Opt<i32> ParseI32(StrView s) noexcept {
     i32 val = 0;
@@ -47,6 +55,25 @@ void WriteStringArray(toml::Table& tbl, StrView key, const std::vector<Str>& val
     tbl.Set(key, toml::Value{std::move(arr)});
 }
 
+[[nodiscard]] Expected<void, Str> AppendCommaIds(StrView flag, StrView raw, std::vector<Str>& dst) {
+    usize pos = 0u;
+    usize added = 0u;
+    while (pos <= raw.size()) {
+        const usize comma = raw.find(',', pos);
+        const StrView token = TrimAscii(comma == StrView::npos ? raw.substr(pos) : raw.substr(pos, comma - pos));
+        if (!token.empty()) {
+            dst.emplace_back(token);
+            ++added;
+        }
+        if (comma == StrView::npos) break;
+        pos = comma + 1u;
+    }
+    if (added == 0u) {
+        return std::unexpected(Str{"missing mod id for "} + Str{flag});
+    }
+    return {};
+}
+
 [[nodiscard]] Expected<bool, Str> TryApplyIntFlag(StrView flag, StrView val, LauncherConfig& cfg) {
     i32* dst = nullptr;
     if (flag == "--dragon-tier") {
@@ -68,11 +95,40 @@ void WriteStringArray(toml::Table& tbl, StrView key, const std::vector<Str>& val
     return true;
 }
 
+[[nodiscard]] Expected<bool, Str> TryApplyModValueFlag(StrView flag, StrView val, LauncherConfig& cfg,
+                                                       LauncherCliMeta& meta) {
+    if (flag == "--mods-dir") {
+        cfg.mods_dir = Str{val};
+    } else if (flag == "--mod-catalog" || flag == "--catalog") {
+        if (val.empty()) return std::unexpected(Str{"empty URL for "} + Str{flag});
+        cfg.mod_catalogs.emplace_back(val);
+    } else if (flag == "--category" || flag == "--mod-category") {
+        meta.mod_category = Str{val};
+    } else if (flag == "--mod-install") {
+        if (auto ok = AppendCommaIds(flag, val, meta.mod_install_ids); !ok) return std::unexpected(ok.error());
+    } else if (flag == "--mod-update") {
+        if (auto ok = AppendCommaIds(flag, val, meta.mod_update_ids); !ok) return std::unexpected(ok.error());
+    } else if (flag == "--mod-uninstall") {
+        if (auto ok = AppendCommaIds(flag, val, meta.mod_uninstall_ids); !ok) return std::unexpected(ok.error());
+    } else if (flag == "--mod-enable") {
+        if (auto ok = AppendCommaIds(flag, val, meta.mod_enable_ids); !ok) return std::unexpected(ok.error());
+    } else if (flag == "--mod-disable") {
+        if (auto ok = AppendCommaIds(flag, val, meta.mod_disable_ids); !ok) return std::unexpected(ok.error());
+    } else {
+        return false;
+    }
+    return true;
+}
+
 [[nodiscard]] Expected<void, Str> ApplyValueFlag(StrView flag, StrView val, LauncherConfig& cfg,
                                                  LauncherCliMeta& meta) {
     const auto int_res = TryApplyIntFlag(flag, val, cfg);
     if (!int_res) return std::unexpected(int_res.error());
     if (*int_res) return {};
+    const auto mod_res = TryApplyModValueFlag(flag, val, cfg, meta);
+    if (!mod_res) return std::unexpected(mod_res.error());
+    if (*mod_res) return {};
+
     if (flag == "--config") {
         meta.config_path = Str{val};
     } else if (flag == "--client") {
@@ -128,6 +184,8 @@ void WriteStringArray(toml::Table& tbl, StrView key, const std::vector<Str>& val
         cfg.auto_battle = true;
     } else if (flag == "--no-autosave") {
         cfg.no_autosave = true;
+    } else if (flag == "--mod-store-list") {
+        meta.mod_store_list = true;
     } else if (flag == "--save-config") {
         meta.save_config = true;
     } else if (flag == "--print-command") {
@@ -164,6 +222,195 @@ void AppendClientToggleArgs(const LauncherConfig& cfg, std::vector<Str>& args) {
     if (cfg.vanilla) args.emplace_back("--vanilla");
     if (cfg.auto_battle) args.emplace_back("--auto-battle");
     if (cfg.no_autosave) args.emplace_back("--no-autosave");
+}
+
+[[nodiscard]] Str FormatHumanSize(u64 bytes) {
+    if (bytes < kBytesPerKiB) return std::format("{} B", bytes);
+    if (bytes < kBytesPerMiB) {
+        return std::format("{:.1f} KiB", static_cast<f64>(bytes) / static_cast<f64>(kBytesPerKiB));
+    }
+    if (bytes < kBytesPerGiB) {
+        return std::format("{:.1f} MiB", static_cast<f64>(bytes) / static_cast<f64>(kBytesPerMiB));
+    }
+    return std::format("{:.2f} GiB", static_cast<f64>(bytes) / static_cast<f64>(kBytesPerGiB));
+}
+
+[[nodiscard]] StrView StatusBadge(client::updater::ModStoreItemStatus status) noexcept {
+    switch (status) {
+    case client::updater::ModStoreItemStatus::Installed:
+        return "[Installed]";
+    case client::updater::ModStoreItemStatus::UpdateAvailable:
+        return "[Update]";
+    case client::updater::ModStoreItemStatus::Available:
+        return "[Available]";
+    case client::updater::ModStoreItemStatus::Incompatible:
+        return "[Incompatible]";
+    }
+    return "[Available]";
+}
+
+[[nodiscard]] client::updater::UpdateFetchFn MakeLauncherFetchFn(const Str& mods_dir) {
+    auto fallback = client::updater::MakeDefaultModStoreFetch();
+    return [fallback = std::move(fallback), mods_dir](StrView url,
+                                                      usize max_bytes) -> client::updater::UpdateFetchResponse {
+        if (!url.starts_with("https://")) {
+            return fallback(url, max_bytes);
+        }
+        client::updater::UpdateFetchResponse resp{};
+        resp.final_url = Str{url};
+        if (auto ok = client::updater::ValidateModStoreUrl(url, true); !ok) {
+            resp.error = std::move(ok.error());
+            return resp;
+        }
+        std::error_code ec;
+        const fs::path stage_dir = PathFromUtf8(mods_dir.empty() ? StrView{"."} : StrView{mods_dir}) / ".fetch-stage";
+        fs::create_directories(stage_dir, ec);
+        if (ec) {
+            resp.error = std::format("failed to prepare download staging directory: {}", ec.message());
+            return resp;
+        }
+        const fs::path stage_file = stage_dir / "payload.tmp";
+        fs::remove(stage_file, ec);
+
+        const std::vector<Str> curl_args{
+            "curl",          "--fail", "--silent", "--show-error",         "--location", "--proto", "=https",
+            "--proto-redir", "=https", "--output", PathToUtf8(stage_file), "--",         Str{url},
+        };
+        const auto rc = platform::os::SpawnAndWait(curl_args);
+        if (!rc || *rc != 0) {
+            fs::remove(stage_file, ec);
+            resp.error = !rc ? rc.error() : std::format("curl download failed with exit code {}", *rc);
+            return resp;
+        }
+        std::ifstream in(stage_file, std::ios::binary);
+        if (!in.is_open()) {
+            fs::remove(stage_file, ec);
+            resp.error = "failed to read staged HTTPS download";
+            return resp;
+        }
+        Str body((std::istreambuf_iterator<c8>(in)), std::istreambuf_iterator<c8>());
+        in.close();
+        fs::remove(stage_file, ec);
+        fs::remove(stage_dir, ec);
+        if (max_bytes > 0u && body.size() > max_bytes) {
+            resp.truncated = true;
+            resp.error = "HTTPS response exceeded max_bytes limit";
+            return resp;
+        }
+        resp.ok = true;
+        resp.status_code = client::updater::kHttpStatusOk;
+        resp.body = std::move(body);
+        return resp;
+    };
+}
+
+void AppendInstalledEnabledMods(const LauncherConfig& cfg, std::vector<Str>& effective_mods) {
+    if (cfg.vanilla || cfg.mods_dir.empty()) return;
+    client::updater::ModStoreService store{client::updater::ModStoreConfig{.mods_dir = cfg.mods_dir}};
+    if (!store.ScanInstalled().has_value()) return;
+    for (const auto& rec : store.InstalledMods()) {
+        if (!rec.enabled || rec.archive_path.empty()) continue;
+        if (std::ranges::find(effective_mods, rec.archive_path) == effective_mods.end()) {
+            effective_mods.push_back(rec.archive_path);
+        }
+    }
+}
+
+[[nodiscard]] Expected<bool, Str> TryConsumeOptionalModUpdateFlag(StrView arg, int& i, int argc, char** argv,
+                                                                  LauncherCliMeta& meta) {
+    if (arg != "--mod-update") return false;
+    if (i + 1 < argc && argv[i + 1][0] != '-') {
+        if (auto ok = AppendCommaIds(arg, argv[++i], meta.mod_update_ids); !ok) {
+            return std::unexpected(std::move(ok.error()));
+        }
+    } else {
+        meta.mod_update_all = true;
+    }
+    return true;
+}
+
+[[nodiscard]] bool RunModStoreInstallAndUpdate(client::updater::ModStoreService& store, const LauncherCliMeta& meta,
+                                               LauncherModCommandResult& result) {
+    if (!meta.mod_install_ids.empty()) {
+        const auto outcome = store.InstallBatch(meta.mod_install_ids);
+        if (!outcome.ok) {
+            result.stderr_text = outcome.error + "\n";
+            return false;
+        }
+        for (const auto& inst : outcome.installed) {
+            result.stdout_text += std::format("Installed {} -> {}\n", inst.id, inst.installed_path);
+        }
+        for (const Str& skipped : outcome.skipped) {
+            result.stdout_text += std::format("Already up to date: {}\n", skipped);
+        }
+    }
+    if (meta.mod_update_all || !meta.mod_update_ids.empty()) {
+        const auto outcome = meta.mod_update_ids.empty() ? store.UpdateAll() : store.UpdateMods(meta.mod_update_ids);
+        if (!outcome.ok) {
+            result.stderr_text = outcome.error + "\n";
+            return false;
+        }
+        if (outcome.installed.empty()) {
+            result.stdout_text += "All installed mods are up to date.\n";
+        } else {
+            for (const auto& inst : outcome.installed) {
+                result.stdout_text += std::format("Updated {} -> {}\n", inst.id, inst.installed_path);
+            }
+        }
+    }
+    return true;
+}
+
+[[nodiscard]] bool RunModStoreStateMutations(client::updater::ModStoreService& store, const LauncherCliMeta& meta,
+                                             LauncherModCommandResult& result) {
+    for (const Str& id : meta.mod_enable_ids) {
+        if (auto res = store.SetEnabled(id, true); !res) {
+            result.stderr_text = res.error() + "\n";
+            return false;
+        }
+        result.stdout_text += std::format("Enabled {}\n", id);
+    }
+    for (const Str& id : meta.mod_disable_ids) {
+        if (auto res = store.SetEnabled(id, false); !res) {
+            result.stderr_text = res.error() + "\n";
+            return false;
+        }
+        result.stdout_text += std::format("Disabled {}\n", id);
+    }
+    for (const Str& id : meta.mod_uninstall_ids) {
+        if (auto res = store.Uninstall(id); !res) {
+            result.stderr_text = res.error() + "\n";
+            return false;
+        }
+        result.stdout_text += std::format("Uninstalled {}\n", id);
+    }
+    return true;
+}
+
+void AppendModStoreListOutput(const client::updater::ModStoreService& store, StrView category, Str& out) {
+    const auto items = store.Query(client::updater::ModStoreQuery{.category = Str{category}});
+    if (items.empty()) {
+        out += "No matching mods found.\n";
+        return;
+    }
+    for (const auto& item : items) {
+        const Str ver = item.entry.version.empty() ? Str{"-"} : ("v" + item.entry.version);
+        const Str cat = item.entry.category.empty() ? Str{"general"} : item.entry.category;
+        const Str state_tag = item.installed ? (item.enabled ? " [Enabled]" : " [Disabled]") : Str{};
+        out += std::format("{} {} ({}) [{}] {} ({}){}\n", StatusBadge(item.status), item.entry.id, item.entry.name, cat,
+                           ver, FormatHumanSize(item.entry.size_bytes), state_tag);
+    }
+}
+
+[[nodiscard]] Expected<std::pair<StrView, StrView>, Str> SplitCliFlagAndValue(StrView arg, int& i, int argc,
+                                                                              char** argv) {
+    if (const usize eq = arg.find('='); eq != StrView::npos) {
+        return std::pair{arg.substr(0u, eq), arg.substr(eq + 1u)};
+    }
+    if (i + 1 < argc) {
+        return std::pair{arg, StrView{argv[++i]}};
+    }
+    return std::unexpected(Str{"missing value for flag: "} + Str{arg});
 }
 
 } // namespace
@@ -207,6 +454,10 @@ core::Expected<LauncherConfig, core::Str> LoadLauncherConfig(core::StrView path)
         }
         if (auto b = updates->GetBool("offline_mode")) cfg.offline_mode = *b;
     }
+    if (const toml::Table* store_tbl = t.GetTable("mod_store"); store_tbl != nullptr) {
+        if (auto s = store_tbl->GetString("mods_dir")) cfg.mods_dir = Str{*s};
+        ReadStringArray(*store_tbl, "catalogs", cfg.mod_catalogs);
+    }
     ReadStringArray(t, "packs", cfg.packs);
     ReadStringArray(t, "mods", cfg.mods);
     ReadStringArray(t, "providers", cfg.providers);
@@ -244,6 +495,11 @@ core::Expected<void, core::Str> SaveLauncherConfig(core::StrView path, const Lau
     updates.Set("skip_version", toml::Value{cfg.skip_version});
     updates.Set("check_automatically", toml::Value{cfg.check_updates_automatically});
     updates.Set("offline_mode", toml::Value{cfg.offline_mode});
+    if (!cfg.mods_dir.empty() || !cfg.mod_catalogs.empty()) {
+        toml::Table& store_tbl = t.EnsureTable("mod_store");
+        store_tbl.Set("mods_dir", toml::Value{cfg.mods_dir});
+        WriteStringArray(store_tbl, "catalogs", cfg.mod_catalogs);
+    }
 
     std::ofstream out(core::PathFromUtf8(path), std::ios::binary | std::ios::trunc);
     if (!out.good()) return std::unexpected(Str{"cannot write launcher config: "} + Str{path});
@@ -296,7 +552,10 @@ std::vector<core::Str> BuildClientArgs(const LauncherConfig& cfg, core::StrView 
     }
     AppendClientToggleArgs(cfg, args);
     for (const auto& p : cfg.packs) push_kv("--pack", p);
-    for (const auto& m : cfg.mods) push_kv("--mod", m);
+
+    std::vector<Str> effective_mods = cfg.mods;
+    AppendInstalledEnabledMods(cfg, effective_mods);
+    for (const auto& m : effective_mods) push_kv("--mod", m);
     for (const auto& pr : cfg.providers) push_kv("--provider", pr);
     return args;
 }
@@ -305,21 +564,16 @@ core::Expected<void, core::Str> ParseLauncherCli(int argc, char** argv, Launcher
     for (int i = 1; i < argc; ++i) {
         const StrView arg = argv[i];
         if (ApplyBoolFlag(arg, cfg, meta)) continue;
+        const auto opt_upd = TryConsumeOptionalModUpdateFlag(arg, i, argc, argv, meta);
+        if (!opt_upd) return std::unexpected(opt_upd.error());
+        if (*opt_upd) continue;
         if (!arg.empty() && arg.front() != '-') {
             cfg.disc = Str{arg};
             continue;
         }
-        StrView flag = arg;
-        StrView val{};
-        if (const usize eq = arg.find('='); eq != StrView::npos) {
-            flag = arg.substr(0u, eq);
-            val = arg.substr(eq + 1u);
-        } else if (i + 1 < argc) {
-            val = argv[++i];
-        } else {
-            return std::unexpected(Str{"missing value for flag: "} + Str{flag});
-        }
-        if (auto res = ApplyValueFlag(flag, val, cfg, meta); !res) return res;
+        const auto kv = SplitCliFlagAndValue(arg, i, argc, argv);
+        if (!kv) return std::unexpected(kv.error());
+        if (auto res = ApplyValueFlag(kv->first, kv->second, cfg, meta); !res) return res;
     }
     return {};
 }
@@ -333,6 +587,85 @@ LauncherUpdateDecision ResolveLauncherUpdateDecision(const LauncherConfig& cfg, 
     }
     if (!cfg.check_updates_automatically) return LauncherUpdateDecision::LaunchDirectly;
     return LauncherUpdateDecision::CheckOnline;
+}
+
+core::Str ResolveLauncherModsDir(const LauncherConfig& cfg, core::StrView app_name) {
+    if (!cfg.mods_dir.empty()) return cfg.mods_dir;
+    if (!cfg.save_dir.empty()) return PathToUtf8(PathFromUtf8(cfg.save_dir) / "mods");
+    const Str user_dir = platform::DefaultUserDataDir(app_name.empty() ? StrView{"engine"} : app_name);
+    if (!user_dir.empty()) return PathToUtf8(PathFromUtf8(user_dir) / "mods");
+    return "mods";
+}
+
+std::vector<core::Str> ResolveLauncherCatalogUrls(const LauncherConfig& cfg, core::StrView argv0) {
+    if (!cfg.mod_catalogs.empty()) return cfg.mod_catalogs;
+    if (const char* env_cat = std::getenv("ENGINE_MOD_CATALOG"); env_cat != nullptr && *env_cat != '\0') {
+        return {Str{env_cat}};
+    }
+    std::error_code ec;
+    std::vector<fs::path> probe_paths{};
+    if (!argv0.empty()) {
+        const fs::path self_dir = PathFromUtf8(argv0).parent_path();
+        if (!self_dir.empty()) {
+            probe_paths.push_back(self_dir / "packs" / "catalog.toml");
+            probe_paths.push_back(self_dir.parent_path() / "packs" / "catalog.toml");
+        }
+    }
+    probe_paths.push_back(fs::path{"packs"} / "catalog.toml");
+    for (const fs::path& candidate : probe_paths) {
+        if (fs::is_regular_file(candidate, ec) && !ec) {
+            return {PathToUtf8(candidate)};
+        }
+    }
+    return {};
+}
+
+LauncherModCommandResult RunLauncherModStoreCommand(const LauncherConfig& cfg, const LauncherCliMeta& meta,
+                                                    core::StrView argv0, core::StrView app_name,
+                                                    client::updater::UpdateFetchFn fetch_override) {
+    LauncherModCommandResult result{};
+    const Str mods_dir = ResolveLauncherModsDir(cfg, app_name);
+    const std::vector<Str> catalog_urls = ResolveLauncherCatalogUrls(cfg, argv0);
+
+    client::updater::ModStoreConfig store_cfg{};
+    store_cfg.mods_dir = mods_dir;
+    store_cfg.allow_custom_sources = true;
+    store_cfg.fetch_fn = fetch_override ? std::move(fetch_override) : MakeLauncherFetchFn(mods_dir);
+    for (const Str& url : catalog_urls) {
+        store_cfg.catalogs.push_back(client::updater::ModCatalogSource{
+            .url = url,
+            .label = url,
+            .allow_custom_source = true,
+        });
+    }
+
+    client::updater::ModStoreService store{std::move(store_cfg)};
+    if (auto scanned = store.ScanInstalled(); !scanned) {
+        result.stderr_text = scanned.error() + "\n";
+        return result;
+    }
+
+    const bool needs_catalog =
+        meta.mod_store_list || !meta.mod_install_ids.empty() || meta.mod_update_all || !meta.mod_update_ids.empty();
+    if (needs_catalog) {
+        const auto refreshed = store.RefreshCatalogs();
+        if (!refreshed.ok) {
+            for (const Str& err : refreshed.errors) {
+                result.stderr_text += err + "\n";
+            }
+            if (result.stderr_text.empty()) result.stderr_text = "failed to load mod store catalogs\n";
+            return result;
+        }
+    }
+
+    if (!RunModStoreInstallAndUpdate(store, meta, result)) return result;
+    if (!RunModStoreStateMutations(store, meta, result)) return result;
+    if (meta.mod_store_list) {
+        AppendModStoreListOutput(store, meta.mod_category, result.stdout_text);
+    }
+
+    result.ok = true;
+    return result;
 }
 
 } // namespace launcher

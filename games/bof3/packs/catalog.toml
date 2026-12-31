@@ -1,0 +1,58 @@
+schema = 1
+version = 1
+
+[[packs]]
+id = "bof3.enhanced_modern"
+name = "BOF3 Enhanced Modern Rules Pack"
+description = "Optional modern ruleset adding enemy and hazard scaling, World Tier, 2RN True Hit, drop pity, and per-turn regeneration."
+version = "1.0.0"
+category = "gameplay"
+min_engine_version = "1.0.0"
+default_enabled = false
+restart_required = false
+tags = ["rules", "modern", "qol", "balance"]
+url = "enhanced_modern"
+sha256 = "afeaef2e87756c7bd94b3402a760c88699445f6329755dfe78ca4cee994a7ad2"
+bytes = 4569
+
+[[packs]]
+id = "bof3.vanilla_caps"
+name = "Classic Retail Caps Compatibility Pack"
+description = "Opt-in compatibility pack enforcing classic console stat, damage, currency, party, stack, and village caps."
+version = "1.0.0"
+category = "gameplay"
+min_engine_version = "1.0.0"
+default_enabled = false
+restart_required = false
+tags = ["classic", "caps", "compatibility"]
+url = "vanilla_caps"
+sha256 = "8b75326c80e1a57140de3419727011f761dfafb5769813f66fe59290df0e811c"
+bytes = 3203
+
+[[packs]]
+id = "bof3.escape_rule"
+name = "Escape Rule"
+description = "Applies additive escape bonus rules for repeat attempts and low HP."
+version = "1.0.0"
+category = "gameplay"
+min_engine_version = "1.0.0"
+default_enabled = false
+restart_required = false
+tags = ["combat", "escape", "rules"]
+url = "escape_rule"
+sha256 = "b97db6a723b584ffc9a171e41867a75cb09cf8b7b2024241f2a29b458d702cc2"
+bytes = 1378
+
+[[packs]]
+id = "bof3.menu_labels"
+name = "Menu Labels"
+description = "Customizes selected menu command and inventory labels while preserving all other text."
+version = "1.0.0"
+category = "ui"
+min_engine_version = "1.0.0"
+default_enabled = false
+restart_required = false
+tags = ["ui", "labels", "menus"]
+url = "menu_labels"
+sha256 = "8338a7fcdcdbb26f9f2dd6f672f4248e2e5ecc35773e67a38b8202b705234160"
+bytes = 645
