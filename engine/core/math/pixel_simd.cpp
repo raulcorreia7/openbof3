@@ -46,10 +46,10 @@ namespace {
 
 constexpr usize kRgb24Bytes = 3u;
 constexpr usize kRgba8Bytes = 4u;
-constexpr usize kSsePixels = 4u;
-constexpr usize kSseRgb24Lookahead = 6u;
-constexpr usize kAvxPixels = 8u;
-constexpr usize kAvxRgb24Lookahead = 10u;
+[[maybe_unused]] constexpr usize kSsePixels = 4u;
+[[maybe_unused]] constexpr usize kSseRgb24Lookahead = 6u;
+[[maybe_unused]] constexpr usize kAvxPixels = 8u;
+[[maybe_unused]] constexpr usize kAvxRgb24Lookahead = 10u;
 constexpr u8 kOpaqueAlpha = 0xFFu;
 constexpr u16 kRgb5Mask = 31u;
 constexpr u32 kGreenShift = 5u;

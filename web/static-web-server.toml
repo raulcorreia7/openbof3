@@ -1,0 +1,35 @@
+[general]
+host = "::"
+port = 8080
+root = "/public"
+health = true
+compression = true
+compression-level = "default"
+compression-static = false
+directory-listing = false
+ignore-hidden-files = true
+cache-control-headers = true
+security-headers = false
+
+# Cross-origin isolation for SharedArrayBuffer and WebGPU, while still allowing a same-site
+# Studio shell to mount this root under /engines/openbof3/ and embed it with ?embed=studio.
+[[advanced.headers]]
+source = "**/*"
+
+[advanced.headers.headers]
+Cross-Origin-Opener-Policy = "same-origin"
+Cross-Origin-Embedder-Policy = "require-corp"
+Cross-Origin-Resource-Policy = "cross-origin"
+X-Content-Type-Options = "nosniff"
+
+[[advanced.headers]]
+source = "**/*.wasm"
+
+[advanced.headers.headers]
+Content-Type = "application/wasm"
+
+[[advanced.headers]]
+source = "**/*.wgsl"
+
+[advanced.headers.headers]
+Content-Type = "text/wgsl; charset=utf-8"

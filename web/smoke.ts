@@ -65,28 +65,18 @@ interface WebSmokeModule {
   };
   ccall(ident: string, returnType: string, argTypes: string[], args: unknown[]): number;
   UTF8ToString(ptr: number): string;
-  _host_web_init?: (w: number, h: number) => number;
-  _host_web_push_input?: (mask: number) => void;
-  _host_web_step_ticks?: (ticks: number) => void;
-  _host_web_sync_saves?: () => void;
-  _host_web_status_json?: () => number;
-  _host_web_shutdown?: () => void;
-  _openbof_web_init?: (w: number, h: number) => number;
-  _openbof_web_push_input?: (mask: number) => void;
-  _openbof_web_step_ticks?: (ticks: number) => void;
-  _openbof_web_sync_saves?: () => void;
-  _openbof_web_status_json?: () => number;
-  _openbof_web_shutdown?: () => void;
+  _host_web_init: (w: number, h: number) => number;
+  _host_web_push_input: (mask: number) => void;
+  _host_web_step_ticks: (ticks: number) => void;
+  _host_web_sync_saves: () => void;
+  _host_web_status_json: () => number;
+  _host_web_shutdown: () => void;
 }
 
 const buildDir = path.resolve(process.argv[2] || "build/wasm");
-const headlessJs = fs.existsSync(path.join(buildDir, "bin", "host_headless.js"))
-  ? path.join(buildDir, "bin", "host_headless.js")
-  : path.join(buildDir, "bin", "openbof_headless.js");
+const headlessJs = path.join(buildDir, "bin", "host_headless.js");
 const headlessWasm = headlessJs.replace(/\.js$/, ".wasm");
-const webJs = fs.existsSync(path.join(buildDir, "web", "host_web.js"))
-  ? path.join(buildDir, "web", "host_web.js")
-  : path.join(buildDir, "web", "openbof_web.js");
+const webJs = path.join(buildDir, "web", "host_web.js");
 const webWasm = webJs.replace(/\.js$/, ".wasm");
 
 assert.ok(fs.existsSync(webJs), `missing ${webJs}`);
@@ -154,28 +144,21 @@ if (fs.existsSync(headlessJs) && fs.existsSync(headlessWasm)) {
 // 2. Smoke-test modularized host_web.js + .wasm in Node.js.
 const createWeb = require(webJs) as () => Promise<WebSmokeModule>;
 const mod = await createWeb();
-const isHostApi = typeof mod._host_web_init === "function";
-
-const initFn = mod._host_web_init ?? mod._openbof_web_init;
-assert.ok(initFn, "missing web init export");
-assert.equal(initFn(1280, 720), 1, "web_init failed");
+assert.equal(mod._host_web_init(1280, 720), 1, "host_web_init failed");
 
 mod.FS.mkdir("/user");
 mod.FS.mkdir("/user/smoke_pack");
 mod.FS.writeFile("/user/smoke_pack/pack.toml", packToml);
 mod.FS.writeFile("/user/smoke_pack/data.luau", dataLuau);
 
-const mountFn = isHostApi ? "host_web_mount_pack_file" : "openbof_web_mount_pack_file";
-const mounted = mod.ccall(mountFn, "number", ["string"], ["/user/smoke_pack"]);
-assert.equal(mounted, 1, `${mountFn} failed`);
+const mounted = mod.ccall("host_web_mount_pack_file", "number", ["string"], ["/user/smoke_pack"]);
+assert.equal(mounted, 1, "host_web_mount_pack_file failed");
 
-(mod._host_web_push_input ?? mod._openbof_web_push_input)?.(0x15);
-(mod._host_web_step_ticks ?? mod._openbof_web_step_ticks)?.(120);
-(mod._host_web_sync_saves ?? mod._openbof_web_sync_saves)?.();
+mod._host_web_push_input(0x15);
+mod._host_web_step_ticks(120);
+mod._host_web_sync_saves();
 
-const statusFn = mod._host_web_status_json ?? mod._openbof_web_status_json;
-assert.ok(statusFn, "missing status_json export");
-const status = JSON.parse(mod.UTF8ToString(statusFn())) as WebSmokeStatus;
+const status = JSON.parse(mod.UTF8ToString(mod._host_web_status_json())) as WebSmokeStatus;
 assert.equal(status.backend, "webgl2", `unexpected backend: ${status.backend}`);
 assert.equal(status.ticks, 120, `expected 120 ticks, got ${status.ticks}`);
 assert.ok(status.packs_mounted >= 1, `expected packs_mounted >= 1, got ${status.packs_mounted}`);
@@ -188,7 +171,7 @@ assert.ok((status.vertices ?? 0) > 0, `expected projected vertices > 0, got ${st
 assert.ok((status.draw_calls ?? 0) > 0, `expected draw_calls > 0, got ${status.draw_calls}`);
 assert.match(status.digest ?? "", /^[0-9a-f]{64}$/, `expected 64-hex SHA-256 digest, got ${status.digest}`);
 
-(mod._host_web_shutdown ?? mod._openbof_web_shutdown)?.();
+mod._host_web_shutdown();
 
 const wasmBytes = fs.statSync(webWasm).size;
 console.log(
