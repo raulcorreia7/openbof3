@@ -1,3 +1,5 @@
+set(ENGINE_WEB_GAME_MODULE_TARGET "" CACHE STRING "Optional static game module CMake target for host_web")
+
 add_executable(host_web
 	platform.cpp
 	main.cpp
@@ -16,11 +18,59 @@ target_link_libraries(host_web
 		engine::paths
 		engine::warnings
 )
+if(ENGINE_WEB_GAME_MODULE_TARGET AND TARGET "${ENGINE_WEB_GAME_MODULE_TARGET}")
+	target_link_libraries(host_web PRIVATE "${ENGINE_WEB_GAME_MODULE_TARGET}")
+	target_compile_definitions(host_web PRIVATE ENGINE_WEB_HAS_STATIC_GAME_MODULE=1)
+endif()
 engine_configure_wasm_executable(host_web WEB)
 
 foreach(asset IN ITEMS index.html styles.css sources.toml.example)
 	configure_file("${PROJECT_SOURCE_DIR}/web/${asset}" "${PROJECT_BINARY_DIR}/web/${asset}" COPYONLY)
 endforeach()
+
+set(_web_wgsl_outputs "")
+find_program(WEB_SLANGC_EXECUTABLE NAMES slangc)
+if(WEB_SLANGC_EXECUTABLE)
+	set(_web_slang_dir "${PROJECT_SOURCE_DIR}/engine/client/shaders/slang")
+	set(_web_wgsl_dir "${PROJECT_BINARY_DIR}/web/shaders")
+	file(GLOB _web_slang_deps "${_web_slang_dir}/*.slang")
+	set(_web_wgsl_entries
+		"present.vert.slang:vertex:main:present.vert.wgsl"
+		"present.frag.slang:fragment:main:present.frag.wgsl"
+		"light_ao.frag.slang:fragment:main:light_ao.frag.wgsl"
+		"light_composite.frag.slang:fragment:main:light_composite.frag.wgsl"
+		"shadow_map_pbr.slang:fragment:shadowMapPbrMain:shadow_map_pbr.wgsl"
+		"weather_particle.vert.slang:vertex:main:weather_particle.vert.wgsl"
+		"weather_particle.frag.slang:fragment:main:weather_particle.frag.wgsl"
+	)
+	foreach(_entry IN LISTS _web_wgsl_entries)
+		string(REPLACE ":" ";" _parts "${_entry}")
+		list(GET _parts 0 _src_rel)
+		list(GET _parts 1 _stage)
+		list(GET _parts 2 _entry_fn)
+		list(GET _parts 3 _dst_rel)
+		set(_src "${_web_slang_dir}/${_src_rel}")
+		set(_dst "${_web_wgsl_dir}/${_dst_rel}")
+		if(EXISTS "${_src}")
+			add_custom_command(
+				OUTPUT "${_dst}"
+				COMMAND "${CMAKE_COMMAND}" -E make_directory "${_web_wgsl_dir}"
+				COMMAND "${WEB_SLANGC_EXECUTABLE}"
+					-std 2026
+					-target wgsl
+					-stage ${_stage}
+					-entry ${_entry_fn}
+					-I "${_web_slang_dir}"
+					"${_src}"
+					-o "${_dst}"
+				DEPENDS "${_src}" ${_web_slang_deps}
+				COMMENT "Slang -> WGSL (web): ${_dst_rel}"
+				VERBATIM
+			)
+			list(APPEND _web_wgsl_outputs "${_dst}")
+		endif()
+	endforeach()
+endif()
 
 set(_web_ts_sources
 	"${PROJECT_SOURCE_DIR}/web/app.ts"
@@ -66,5 +116,5 @@ elseif(DENO_EXECUTABLE)
 else()
 	message(FATAL_ERROR "Building host_web requires esbuild, tsc, or deno to compile web/*.ts into app.js")
 endif()
-add_custom_target(host_web_assets DEPENDS "${_web_bundle_out}")
+add_custom_target(host_web_assets DEPENDS "${_web_bundle_out}" ${_web_wgsl_outputs})
 add_dependencies(host_web host_web_assets)

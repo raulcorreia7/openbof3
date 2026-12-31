@@ -183,22 +183,24 @@ void Device::CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc) {
         FnvMixU64(cl->stats.frame_hash, core::HashStr64(desc.debug_name));
     }
 
-    if (m_impl->gpu == nullptr || !has_colors) return;
+    if (m_impl->gpu == nullptr || (!has_colors && !has_depth)) return;
 
     std::array<SDL_GPUColorTargetInfo, kMaxColorTargets> color_infos{};
     std::array<TextureFormat, kMaxColorTargets> color_formats{};
     u32 color_count = 0u;
-    if (!BuildColorTargets(m_impl->textures, desc, color_infos, color_formats, color_count)) return;
+    if (has_colors && !BuildColorTargets(m_impl->textures, desc, color_infos, color_formats, color_count)) return;
     SDL_GPUDepthStencilTargetInfo depth_info{};
     TextureRecord* depth_rec = nullptr;
     if (!BuildDepthTarget(m_impl->textures, desc, depth_info, depth_rec)) return;
     const SDL_GPUDepthStencilTargetInfo* depth_ptr = depth_rec != nullptr ? &depth_info : nullptr;
+    if (color_count == 0u && depth_ptr == nullptr) return;
 
     if (cl->cmd_buf == nullptr) {
         cl->cmd_buf = SDL_AcquireGPUCommandBuffer(m_impl->gpu);
     }
     if (cl->cmd_buf == nullptr) return;
-    cl->render_pass = SDL_BeginGPURenderPass(cl->cmd_buf, color_infos.data(), color_count, depth_ptr);
+    cl->render_pass =
+        SDL_BeginGPURenderPass(cl->cmd_buf, color_count > 0u ? color_infos.data() : nullptr, color_count, depth_ptr);
     if (cl->render_pass != nullptr) {
         cl->pass_has_depth_target = (depth_rec != nullptr);
         cl->pass_color_target_count = color_count;

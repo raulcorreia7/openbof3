@@ -838,4 +838,111 @@ void main() {
     CheckRgba(out1, corner, 230u, 26u, 128u, 255u, 3);
 }
 
+TEST_CASE("GPU: depth_only_shadow_atlas_d32_and_compare_sampler") {
+    GpuTestFixture fx;
+    auto& dev = fx.device;
+    const auto& caps = dev.CachedCapabilities();
+    if (!caps.supports_sampled_depth) return;
+
+    const auto shadow_vs = fx.Compile("gpu.shadow.vs"_id, "shadow.vert", R"(#version 450
+layout(location = 0) in vec3 in_pos;
+void main() { gl_Position = vec4(in_pos, 1.0); })",
+                                      ShaderStage::Vertex);
+    const auto shadow_fs = fx.Compile("gpu.shadow.fs"_id, "shadow.frag", R"(#version 450
+void main() {})",
+                                      ShaderStage::Fragment);
+    const auto sample_vs = fx.Compile("gpu.shadow_sample.vs"_id, "shadow_sample.vert", R"(#version 450
+layout(location = 0) out vec2 v_uv;
+void main() {
+    vec2 pos = vec2((gl_VertexIndex == 1) ? 3.0 : -1.0, (gl_VertexIndex == 2) ? -3.0 : 1.0);
+    v_uv = vec2((gl_VertexIndex == 1) ? 2.0 : 0.0, (gl_VertexIndex == 2) ? 2.0 : 0.0);
+    gl_Position = vec4(pos, 0.0, 1.0);
+})",
+                                      ShaderStage::Vertex);
+    const auto sample_fs = fx.Compile("gpu.shadow_sample.fs"_id, "shadow_sample.frag", R"(#version 450
+layout(set = 2, binding = 0) uniform sampler2DShadow u_shadow_cmp;
+layout(set = 2, binding = 1) uniform sampler2D u_shadow_raw;
+layout(location = 0) in vec2 v_uv;
+layout(location = 0) out vec4 out_color;
+void main() {
+    float cmp = texture(u_shadow_cmp, vec3(v_uv, 0.6));
+    vec4 raw = textureGather(u_shadow_raw, v_uv, 0);
+    float d = 0.25 * (raw.x + raw.y + raw.z + raw.w);
+    out_color = vec4(cmp, d, 0.0, 1.0);
+})",
+                                      ShaderStage::Fragment);
+
+    struct Pos3 {
+        f32 x, y, z;
+    };
+    const std::array<Pos3, 6> blocker{{
+        {-0.5f, -0.5f, 0.35f},
+        {0.5f, -0.5f, 0.35f},
+        {0.5f, 0.5f, 0.35f},
+        {-0.5f, -0.5f, 0.35f},
+        {0.5f, 0.5f, 0.35f},
+        {-0.5f, 0.5f, 0.35f},
+    }};
+    const auto vb = fx.Buf({sizeof(blocker), sizeof(Pos3), "shadow_blocker_vb", BufferUsage::Vertex});
+    REQUIRE(dev.UploadBuffer(vb, std::as_bytes(std::span{blocker})));
+
+    const std::array<VertexAttributeDesc, 1> attrs{{{0u, 0u, VertexFormat::Float3, 0u}}};
+    GraphicsPipelineDesc shadow_pd{};
+    shadow_pd.vertex_spirv = shadow_vs;
+    shadow_pd.fragment_spirv = shadow_fs;
+    shadow_pd.vertex_stride = sizeof(Pos3);
+    shadow_pd.vertex_attributes = attrs;
+    shadow_pd.has_depth_target = true;
+    shadow_pd.enable_depth_test = true;
+    shadow_pd.enable_depth_write = true;
+    shadow_pd.depth_format = TextureFormat::D32Float;
+    shadow_pd.depth_only = true;
+    shadow_pd.debug_name = "shadow_depth_only_pso";
+    const auto shadow_pso = fx.Pipe(shadow_pd);
+
+    GraphicsPipelineDesc sample_pd{};
+    sample_pd.vertex_spirv = sample_vs;
+    sample_pd.fragment_spirv = sample_fs;
+    sample_pd.color_format = TextureFormat::RGBA8Unorm;
+    sample_pd.num_fragment_samplers = 2u;
+    sample_pd.debug_name = "shadow_sample_pso";
+    const auto sample_pso = fx.Pipe(sample_pd);
+
+    constexpr u32 kDim = 32u;
+    const auto atlas = fx.Tex({kDim, kDim, 1u, TextureFormat::D32Float, "test_shadow_atlas", false, true});
+    const auto rb = fx.Tex({kDim, kDim, 1u, TextureFormat::RGBA8Unorm, "test_shadow_rb", true, true});
+    const auto cmp_sampler = fx.Sampler({true, false, false, 1.0f, true});
+    const auto raw_sampler = fx.Sampler({false, false, false, 1.0f, false});
+
+    const auto cmd = dev.BeginCommandList();
+    RenderPassDesc depth_pass{};
+    depth_pass.debug_name = "test_shadow_depth";
+    depth_pass.depth_attachment = DepthAttachmentDesc{atlas, LoadOp::Clear, StoreOp::Store, 1.0f, true};
+    dev.CmdBeginPass(cmd, depth_pass);
+    dev.CmdBindPipeline(cmd, shadow_pso);
+    dev.CmdBindVertexBuffer(cmd, vb, 0u, 0u);
+    dev.CmdDraw(cmd, 6u, 1u);
+    dev.CmdEndPass(cmd);
+
+    const std::array<ColorAttachmentDesc, 1> rb_attach{{{rb, LoadOp::DontCare, StoreOp::Store, Vec4{0.0f}, true}}};
+    RenderPassDesc read_pass{};
+    read_pass.debug_name = "test_shadow_read";
+    read_pass.color_attachments = rb_attach;
+    dev.CmdBeginPass(cmd, read_pass);
+    dev.CmdBindPipeline(cmd, sample_pso);
+    REQUIRE(dev.CmdBindFragmentSampler(cmd, atlas, cmp_sampler, 0u));
+    REQUIRE(dev.CmdBindFragmentSampler(cmd, atlas, raw_sampler, 1u));
+    dev.CmdDraw(cmd, 3u, 1u);
+    dev.CmdEndPass(cmd);
+    const FrameStats st = dev.Submit(cmd);
+    CHECK((st.pass_count == 2u && st.draw_calls == 2u));
+
+    const auto out = fx.Download(rb);
+    const usize center = (16u * kDim + 16u) * 4u;
+    const usize corner = (2u * kDim + 2u) * 4u;
+    // Center is occluded by blocker at z=0.35 (< compare 0.6 -> cmp=0); corner is unoccluded (z=1.0 -> cmp=1).
+    CheckRgb(out, center, 0u, 89u, 0u, 4);
+    CheckRgb(out, corner, 255u, 255u, 0u, 4);
+}
+
 } // namespace

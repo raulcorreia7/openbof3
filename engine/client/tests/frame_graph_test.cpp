@@ -405,7 +405,7 @@ TEST_CASE("frame_graph_test: combat_aura_ranking_event_dedup_and_rumble_gate") {
 }
 
 TEST_CASE("frame_graph_test: okabe_ito_palettes_caps_flash_governor_and_transform_shift") {
-    CHECK(kMaxLocalLightSlots == 16u);
+    CHECK(kMaxLocalLightSlots == 64u);
     CHECK(kInitialShadowCasterReserve == 32u);
     {
         VisualFxSystem unbounded_fx{};

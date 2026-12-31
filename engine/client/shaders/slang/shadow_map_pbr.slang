@@ -620,12 +620,13 @@ public CooperativeLightOut evaluateSurfacePbrShadowed<M : ISurfaceMaterial>(
 
 // Reference verification fragment shader binding the module so standalone Vulkan 1.1 SPIR-V
 // compilation and spirv-val exercise every ISurfaceMaterial path, PCF loop, and cascade blend.
-[[vk::binding(0, 2)]] Sampler2D shadowAtlasTex;
-[[vk::binding(1, 2)]] Sampler2D albedoTex;
-[[vk::binding(2, 2)]] Sampler2D normalTex;
-[[vk::binding(3, 2)]] Sampler2D ormTex;
+// Even-spaced high bindings avoid descriptor overlap with importers (e.g. light_composite) and WGSL sampler splitting.
+[[vk::binding(10, 2)]] Sampler2D shadowAtlasTex;
+[[vk::binding(12, 2)]] Sampler2D albedoTex;
+[[vk::binding(14, 2)]] Sampler2D normalTex;
+[[vk::binding(16, 2)]] Sampler2D ormTex;
 
-[[vk::binding(0, 3)]]
+[[vk::binding(4, 3)]]
 cbuffer ShadowMapPbrPassUbo
 {
     CascadedShadowUniforms uShadow;

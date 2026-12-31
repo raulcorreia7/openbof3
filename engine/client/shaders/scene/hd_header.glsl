@@ -13,8 +13,8 @@ layout(std140, set = 3, binding = 0) uniform SceneHdUniforms {
     vec4 weather_fog;
     vec4 water_wet_time;
     vec4 viewport_inv;
-    vec4 local_pos_rad[16];
-    vec4 local_col_int[16];
+    vec4 local_pos_rad[64];
+    vec4 local_col_int[64];
     vec4 occlusion_reveal;  // x=mode(0..7), y=wall_opacity, z=rim_intensity, w=edge_softness
     vec4 material_meta;     // x=has_normal, y=has_orm, z=has_emissive, w=packed_receiver_flags
     vec4 battle_occlusion;  // x=is_battle, y=battle_side, z=focus_u, w=focus_v
@@ -281,7 +281,7 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
     // Unified per-pixel local point lights (world torches, spells, fireflies, impacts).
     vec3 local_diffuse = vec3(0.0);
     vec3 local_gi_bounce = vec3(0.0);
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < 64; ++i) {
         float rad = u_scene.local_pos_rad[i].w;
         float lint = u_scene.local_col_int[i].w;
         if (rad <= 0.0001 || lint <= 0.0001) continue;

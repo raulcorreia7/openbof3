@@ -33,6 +33,8 @@ struct ProbedGpuFeatures {
     bool r11g11b10_float = false;
     bool supports_d32_float = true;
     bool supports_d24_unorm = false;
+    bool supports_sampled_depth = false;
+    bool supports_r32_float = false;
     TextureFormat preferred_depth_format = TextureFormat::D32Float;
     bool depth_mrt = true;
     bool msaa_4x = true;
@@ -55,6 +57,8 @@ struct NegotiatedVulkanState {
     std::atomic<bool> r11g11b10_float{false};
     std::atomic<bool> supports_d32_float{true};
     std::atomic<bool> supports_d24_unorm{false};
+    std::atomic<bool> supports_sampled_depth{false};
+    std::atomic<bool> supports_r32_float{false};
     std::atomic<u8> preferred_depth_format{static_cast<u8>(TextureFormat::D32Float)};
     std::atomic<bool> depth_mrt{true};
     std::atomic<bool> msaa_4x{true};
@@ -78,6 +82,8 @@ struct NegotiatedVulkanState {
         r11g11b10_float.store(probed.r11g11b10_float, std::memory_order_relaxed);
         supports_d32_float.store(probed.supports_d32_float, std::memory_order_relaxed);
         supports_d24_unorm.store(probed.supports_d24_unorm, std::memory_order_relaxed);
+        supports_sampled_depth.store(probed.supports_sampled_depth, std::memory_order_relaxed);
+        supports_r32_float.store(probed.supports_r32_float, std::memory_order_relaxed);
         preferred_depth_format.store(static_cast<u8>(probed.preferred_depth_format), std::memory_order_relaxed);
         depth_mrt.store(probed.depth_mrt, std::memory_order_relaxed);
         msaa_4x.store(probed.msaa_4x, std::memory_order_relaxed);
@@ -103,6 +109,8 @@ struct NegotiatedVulkanState {
         caps.supports_r11g11b10_float = r11g11b10_float.load(std::memory_order_relaxed);
         caps.supports_d32_float = supports_d32_float.load(std::memory_order_relaxed);
         caps.supports_d24_unorm = supports_d24_unorm.load(std::memory_order_relaxed);
+        caps.supports_sampled_depth = supports_sampled_depth.load(std::memory_order_relaxed);
+        caps.supports_r32_float = supports_r32_float.load(std::memory_order_relaxed);
         caps.preferred_depth_format =
             static_cast<TextureFormat>(preferred_depth_format.load(std::memory_order_relaxed));
         caps.supports_depth_mrt = depth_mrt.load(std::memory_order_relaxed);
@@ -250,6 +258,12 @@ void ProbeAdapterClassification(SDL_GPUDevice* gpu, StrView driver_name, ProbedG
                                                           SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
     out.supports_d24_unorm = SDL_GPUTextureSupportsFormat(gpu, SDL_GPU_TEXTUREFORMAT_D24_UNORM, SDL_GPU_TEXTURETYPE_2D,
                                                           SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
+    out.supports_sampled_depth =
+        SDL_GPUTextureSupportsFormat(gpu, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
+                                     SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    out.supports_r32_float =
+        SDL_GPUTextureSupportsFormat(gpu, SDL_GPU_TEXTUREFORMAT_R32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
+                                     SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
     out.depth_mrt = (out.supports_d32_float || out.supports_d24_unorm) && out.hdr_float;
     out.preferred_depth_format = out.supports_d32_float ? TextureFormat::D32Float : TextureFormat::D24Unorm;
     out.msaa_4x = SDL_GPUTextureSupportsSampleCount(gpu, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_SAMPLECOUNT_4);

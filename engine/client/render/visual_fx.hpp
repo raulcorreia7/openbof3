@@ -28,7 +28,7 @@ using core::Vec2;
 using core::Vec3;
 
 inline constexpr usize kImpactPulseSlotCount = 4u;
-inline constexpr usize kMaxLocalLightSlots = 16u;
+inline constexpr usize kMaxLocalLightSlots = 64u;
 inline constexpr usize kInitialShadowCasterReserve = 32u;
 inline constexpr usize kDefaultCombatAuraSlots = 6u;
 inline constexpr usize kCombatMotifCount = 25u;

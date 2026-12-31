@@ -13,8 +13,8 @@ using namespace rhi;
 using namespace internal;
 
 void Renderer::Impl::RetireHdrTargets() noexcept {
-    for (TextureHandle* th :
-         {&hdr_color, &hdr_lit, &scene_receiver, &shadow_mask, &rc_c0, &rc_c1, &bloom_a, &bloom_b}) {
+    for (TextureHandle* th : {&hdr_color, &hdr_lit, &scene_receiver, &shadow_mask, &shadow_atlas, &shadow_atlas_depth,
+                              &rc_c0, &rc_c1, &bloom_a, &bloom_b}) {
         if (*th) {
             device.DestroyTexture(*th);
             *th = {};
@@ -23,6 +23,7 @@ void Renderer::Impl::RetireHdrTargets() noexcept {
     hdr_size = {};
     rc_grid_size = {};
     bloom_size = {};
+    shadow_atlas_size = 0u;
     InvalidateSceneColorCache();
 }
 
@@ -80,7 +81,8 @@ bool Renderer::Impl::EnsureDepth(UVec2 extent) {
         device.DestroyTexture(depth);
         depth = {};
     }
-    depth = device.CreateTexture({extent.x, extent.y, 1u, depth_format, "scene_depth", false, false});
+    const bool sampled_depth = (depth_format == TextureFormat::D32Float && caps.supports_sampled_depth);
+    depth = device.CreateTexture({extent.x, extent.y, 1u, depth_format, "scene_depth", false, sampled_depth});
     if (!device.Valid(depth)) {
         depth = {};
         depth_size = {};
@@ -167,6 +169,40 @@ bool Renderer::Impl::EnsureHdrTargets(UVec2 extent, bool need_bloom) {
         bloom_size = bloom_extent;
     }
     hdr_failed_extent = {};
+    return true;
+}
+
+bool Renderer::Impl::EnsureShadowAtlas(u32 resolution) {
+    const u32 target_dim = std::clamp(resolution, 256u, std::max(256u, caps.max_texture_dim));
+    const bool want_depth = caps.supports_sampled_depth && device.Valid(shadow_atlas_pso);
+    const bool want_r32 = !want_depth && caps.supports_r32_float && device.Valid(shadow_atlas_r32_pso);
+    if (!want_depth && !want_r32) return false;
+    if (shadow_atlas && shadow_atlas_size == target_dim && shadow_atlas_is_depth == want_depth &&
+        (want_depth || shadow_atlas_depth)) {
+        return true;
+    }
+    DestroyTextureSlots(device, {&shadow_atlas, &shadow_atlas_depth});
+    shadow_atlas_size = 0u;
+    if (want_depth) {
+        shadow_atlas = device.CreateTexture(
+            TextureDesc{target_dim, target_dim, 1u, TextureFormat::D32Float, "shadow_atlas", false, true});
+        if (!device.Valid(shadow_atlas)) {
+            shadow_atlas = {};
+            return false;
+        }
+        shadow_atlas_is_depth = true;
+    } else {
+        shadow_atlas = device.CreateTexture(
+            TextureDesc{target_dim, target_dim, 1u, TextureFormat::R32Float, "shadow_atlas_r32", true, true});
+        shadow_atlas_depth = device.CreateTexture(
+            TextureDesc{target_dim, target_dim, 1u, depth_format, "shadow_atlas_depth", false, false});
+        if (!device.Valid(shadow_atlas) || !device.Valid(shadow_atlas_depth)) {
+            DestroyTextureSlots(device, {&shadow_atlas, &shadow_atlas_depth});
+            return false;
+        }
+        shadow_atlas_is_depth = false;
+    }
+    shadow_atlas_size = target_dim;
     return true;
 }
 

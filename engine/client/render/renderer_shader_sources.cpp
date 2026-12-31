@@ -117,6 +117,9 @@ SceneShaderSources BuildSceneShaderSources(PresentationFilter filter) {
     out.comp_light_rc = Str{RequireEmbedded("post/light_rc.comp")};
     out.vert_shadow_cast = Str{RequireEmbedded("scene/shadow_cast.vert")};
     out.frag_shadow_cast = Str{RequireEmbedded("scene/shadow_cast.frag")};
+    out.vert_shadow_atlas = Str{RequireEmbedded("scene/shadow_atlas.vert")};
+    out.frag_shadow_atlas = Str{RequireEmbedded("scene/shadow_atlas.frag")};
+    out.frag_shadow_atlas_r32 = Str{RequireEmbedded("scene/shadow_atlas_r32.frag")};
     out.frag_light_ao_shadow = Str{RequireEmbedded("post/light_ao_shadow.frag")};
     out.frag_bloom_extract = Str{RequireEmbedded("post/hd2d_bloom_extract.frag")};
     out.frag_bloom_blur = Str{RequireEmbedded("post/hd2d_bloom_blur.frag")};

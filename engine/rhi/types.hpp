@@ -58,6 +58,7 @@ enum class TextureFormat : u8 {
     RGBA8UnormSrgb,
     BGRA8UnormSrgb,
     D24Unorm,
+    R32Float,
 };
 
 [[nodiscard]] constexpr bool IsDepthTextureFormat(TextureFormat fmt) noexcept {
@@ -81,6 +82,7 @@ enum class TextureFormat : u8 {
     case TextureFormat::D32Float:
     case TextureFormat::D24Unorm:
     case TextureFormat::R32Uint:
+    case TextureFormat::R32Float:
     case TextureFormat::R8Unorm:
         return false;
     }
@@ -214,6 +216,8 @@ struct DeviceCapabilities {
     bool supports_async_compute = false;
     bool supports_d32_float = true;
     bool supports_d24_unorm = false;
+    bool supports_sampled_depth = false;
+    bool supports_r32_float = false;
     TextureFormat preferred_depth_format = TextureFormat::D32Float;
 };
 

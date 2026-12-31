@@ -24,6 +24,8 @@ namespace {
     caps.supports_async_compute = false;
     caps.supports_d32_float = true;
     caps.supports_d24_unorm = true;
+    caps.supports_sampled_depth = true;
+    caps.supports_r32_float = true;
     caps.preferred_depth_format = TextureFormat::D32Float;
     return caps;
 }

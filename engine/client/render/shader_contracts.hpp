@@ -8,6 +8,7 @@
 
 #include <engine/core/scalars.hpp>
 
+#include <array>
 #include <cstddef>
 #include <type_traits>
 
@@ -56,6 +57,15 @@ inline constexpr u32 kAuraFlagSacredHalo = 1u << 1u;
 inline constexpr u32 kAuraFlagDepthValid = 1u << 2u;
 
 inline constexpr usize kMaxCombatantAnchors = 6u;
+inline constexpr usize kMaxShadowCascades = 4u;
+inline constexpr usize kMaxUnifiedLocalLightsContract = 64u;
+inline constexpr usize kMaxShadowedLocalLights = 8u;
+
+// Shadow cascade flags shared with shadow_map_pbr.slang.
+inline constexpr u32 kShadowFlagEnabled = 1u << 0u;
+inline constexpr u32 kShadowFlagPoissonPcf = 1u << 1u;
+inline constexpr u32 kShadowFlagCascadeBlend = 1u << 2u;
+inline constexpr u32 kShadowFlagAlphaCutout = 1u << 3u;
 
 struct alignas(16) ShaderVec4 {
     f32 x = 0.0f;
@@ -166,6 +176,27 @@ struct alignas(16) OcclusionRevealUbo {
     f32 wall_opacity = 0.90f; // foreground solid wall opacity (~90% for BacklitRim)
     f32 rim_intensity = 0.70f;
     f32 edge_softness = 0.50f;
+};
+
+// Matches ShadowCascadeParams in shadow_map_pbr.slang (112 bytes std140, RowMajor float4x4).
+struct alignas(16) ShadowCascadeParamUbo {
+    std::array<ShaderVec4, 4u> light_view_proj{}; // row-major 4x4 rows matching Slang SPIR-V RowMajor float4x4
+    ShaderVec4 split_depths_and_texel{};          // x=splitNear, y=splitFar, z=texelWorldSize, w=blendMargin
+    ShaderVec4 bias_and_pcf{};                    // x=normalOffsetBias, y=slopeDepthBias, z=constBias, w=pcfRadius
+    ShaderVec4 atlas_rect{};                      // xy=atlasUvOffset, zw=atlasUvScale
+};
+
+// Matches CascadedShadowUniforms in shadow_map_pbr.slang (480 bytes std140).
+struct alignas(16) ShadowCascadeHostUniforms {
+    std::array<ShadowCascadeParamUbo, kMaxShadowCascades> cascades{};
+    ShaderVec4 light_dir_and_count{}; // xyz=normalized dir toward directional light, w=active cascade count [0..4]
+    ShaderVec4 shadow_params{};       // x=shadowStrength, y=invShadowMapRes, z=alphaCutout, w=bitcast<f32>(flags)
+};
+
+// Matches shadowed local-light arrays in light_composite.frag.slang / light_ao.frag.slang (256 bytes std140).
+struct alignas(16) ShadowedLocalLightsUbo {
+    std::array<ShaderVec4, kMaxShadowedLocalLights> local_pos_zr{}; // mask x/y, positive view Z, projected range
+    std::array<ShaderVec4, kMaxShadowedLocalLights> linear_rgbi{};  // linear RGB and intensity (or params)
 };
 
 [[nodiscard]] constexpr LightingBudgetUbo DefaultLightingBudget() noexcept {
@@ -299,5 +330,29 @@ static_assert(offsetof(AuraStyleUbo, focal_pixels) == 44u);
 static_assert(std::is_standard_layout_v<OcclusionRevealUbo>);
 static_assert(std::is_trivially_copyable_v<OcclusionRevealUbo>);
 static_assert(sizeof(OcclusionRevealUbo) == 16u && alignof(OcclusionRevealUbo) == 16u);
+
+static_assert(std::is_standard_layout_v<ShadowCascadeParamUbo>);
+static_assert(std::is_trivially_copyable_v<ShadowCascadeParamUbo>);
+static_assert(sizeof(ShadowCascadeParamUbo) == 112u && sizeof(ShadowCascadeParamUbo) % 16u == 0u);
+static_assert(alignof(ShadowCascadeParamUbo) == 16u);
+static_assert(offsetof(ShadowCascadeParamUbo, light_view_proj) == 0u);
+static_assert(offsetof(ShadowCascadeParamUbo, split_depths_and_texel) == 64u);
+static_assert(offsetof(ShadowCascadeParamUbo, bias_and_pcf) == 80u);
+static_assert(offsetof(ShadowCascadeParamUbo, atlas_rect) == 96u);
+
+static_assert(std::is_standard_layout_v<ShadowCascadeHostUniforms>);
+static_assert(std::is_trivially_copyable_v<ShadowCascadeHostUniforms>);
+static_assert(sizeof(ShadowCascadeHostUniforms) == 480u && sizeof(ShadowCascadeHostUniforms) % 16u == 0u);
+static_assert(alignof(ShadowCascadeHostUniforms) == 16u);
+static_assert(offsetof(ShadowCascadeHostUniforms, cascades) == 0u);
+static_assert(offsetof(ShadowCascadeHostUniforms, light_dir_and_count) == 448u);
+static_assert(offsetof(ShadowCascadeHostUniforms, shadow_params) == 464u);
+
+static_assert(std::is_standard_layout_v<ShadowedLocalLightsUbo>);
+static_assert(std::is_trivially_copyable_v<ShadowedLocalLightsUbo>);
+static_assert(sizeof(ShadowedLocalLightsUbo) == 256u && sizeof(ShadowedLocalLightsUbo) % 16u == 0u);
+static_assert(alignof(ShadowedLocalLightsUbo) == 16u);
+static_assert(offsetof(ShadowedLocalLightsUbo, local_pos_zr) == 0u);
+static_assert(offsetof(ShadowedLocalLightsUbo, linear_rgbi) == 128u);
 
 } // namespace client::gfx

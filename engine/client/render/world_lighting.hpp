@@ -5,11 +5,13 @@
 // 2D sprites, 3D meshes, water surfaces, weather particles, and modernized assets.
 
 #include <engine/client/render/hd2d_post.hpp>
+#include <engine/client/render/shader_contracts.hpp>
 #include <engine/client/render/visual_fx.hpp>
 #include <engine/core/math/vector.hpp>
 #include <engine/core/scalars.hpp>
 
 #include <array>
+#include <cstddef>
 
 namespace sim {
 struct SceneEnvironment;
@@ -26,7 +28,8 @@ using core::Vec2;
 using core::Vec3;
 using core::Vec4;
 
-inline constexpr usize kMaxUnifiedLocalLights = 16u;
+inline constexpr usize kMaxUnifiedLocalLights = gfx::kMaxUnifiedLocalLightsContract;
+static_assert(kMaxUnifiedLocalLights == 64u);
 inline constexpr usize kMaxSmoothedShadowEntities = 256u;
 inline constexpr usize kMaxWingRevealEntities = 256u;
 inline constexpr f32 kDefaultShadowSmoothTauSec = 0.085f;
@@ -139,7 +142,11 @@ struct alignas(16) UnifiedSceneHdUniforms {
     Vec4 continuity_params{}; // x=ambient_scale, y=water_intensity, z=grade_strength, w=shadow_opacity
 };
 
-static_assert(sizeof(UnifiedSceneHdUniforms) == 704u, "UnifiedSceneHdUniforms must match std140 layout");
+static_assert(sizeof(UnifiedSceneHdUniforms) == 2240u, "UnifiedSceneHdUniforms must match std140 layout");
+static_assert(alignof(UnifiedSceneHdUniforms) == 16u);
+static_assert(offsetof(UnifiedSceneHdUniforms, local_pos_rad) == 128u);
+static_assert(offsetof(UnifiedSceneHdUniforms, local_col_int) == 1152u);
+static_assert(offsetof(UnifiedSceneHdUniforms, occlusion_reveal) == 2176u);
 
 class ShadowTemporalSmoother {
 public:
@@ -216,7 +223,23 @@ private:
 [[nodiscard]] CharacterShadowProjection SolveCharacterShadow(Vec2 foot_screen_px, f32 radius_px, f32 height_px,
                                                              const WorldLightingState& lighting) noexcept;
 
+struct ShadowCameraView {
+    Vec3 eye{0.0f, 0.0f, 12.0f};
+    Vec3 right{1.0f, 0.0f, 0.0f};
+    Vec3 up{0.0f, 1.0f, 0.0f};
+    Vec3 forward{0.0f, 0.0f, -1.0f};
+    f32 focal_x = 1.6f;
+    f32 focal_y = 2.133333f;
+    f32 near_plane = 0.05f;
+    f32 far_plane = 128.0f;
+};
+
 [[nodiscard]] UnifiedSceneHdUniforms BuildUnifiedSceneHdUniforms(const WorldLightingState& lighting,
                                                                  bool brightmap_active) noexcept;
+
+[[nodiscard]] gfx::ShadowCascadeHostUniforms BuildShadowCascadeHostUniforms(const ShadowCameraView& cam,
+                                                                            const WorldLightingState& lighting,
+                                                                            u32 atlas_resolution, bool enabled,
+                                                                            bool use_poisson = true) noexcept;
 
 } // namespace client

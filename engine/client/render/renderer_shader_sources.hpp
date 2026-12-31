@@ -34,6 +34,9 @@ struct SceneShaderSources {
     Str frag_light_ao_shadow;
     Str vert_shadow_cast;
     Str frag_shadow_cast;
+    Str vert_shadow_atlas;
+    Str frag_shadow_atlas;
+    Str frag_shadow_atlas_r32;
     Str frag_bloom_extract;
     Str frag_bloom_blur;
     Str frag_hd2d_composite;
@@ -47,6 +50,11 @@ struct ExtraSceneShaderBlobs {
     std::vector<byte> frag_light_ao_shadow{};
     std::vector<byte> vert_shadow_cast{};
     std::vector<byte> frag_shadow_cast{};
+    std::vector<byte> vert_shadow_atlas{};
+    std::vector<byte> frag_shadow_atlas{};
+    std::vector<byte> frag_shadow_atlas_r32{};
+    std::vector<byte> slang_light_composite{};
+    std::vector<byte> slang_shadow_map_pbr{};
 };
 
 [[nodiscard]] SceneShaderSources BuildSceneShaderSources(PresentationFilter filter);
@@ -54,6 +62,10 @@ struct ExtraSceneShaderBlobs {
 CompileExtraSceneShaders(const CompiledSceneShaders& base, rhi::ShaderCache& cache, StrView shader_override_dir = {},
                          Str* error_out = nullptr, core::JobSystem* jobs = nullptr);
 [[nodiscard]] PipelineHandle CreateShadowCastPipeline(Device& device, const ExtraSceneShaderBlobs& extra);
+[[nodiscard]] PipelineHandle CreateShadowAtlasDepthPipeline(Device& device, const ExtraSceneShaderBlobs& extra,
+                                                            TextureFormat depth_format);
+[[nodiscard]] PipelineHandle CreateShadowAtlasR32Pipeline(Device& device, const ExtraSceneShaderBlobs& extra,
+                                                          TextureFormat depth_format);
 [[nodiscard]] PipelineHandle CreateRcComputePipeline(Device& device, Span<const byte> spirv);
 
 } // namespace client::internal

@@ -5,6 +5,7 @@ import light_coverage;
 import lighting_budget;
 import pbr_brdf;
 import scene_surface;
+import shadow_map_pbr;
 import stylized_shading;
 import water_surface;
 
@@ -17,6 +18,7 @@ import water_surface;
 [[vk::binding(4, 2)]] Sampler2D texMaterial;
 [[vk::binding(5, 2)]] Sampler2D texDepth;
 [[vk::binding(6, 2)]] Sampler2D texLightVis;
+[[vk::binding(7, 2)]] Sampler2D texShadowAtlas;
 
 [[vk::binding(0, 3)]]
 cbuffer LightUbo
@@ -50,9 +52,19 @@ cbuffer LightCompositeModUbo
     float4 viewParams;         // mask-local principal point, focal pixels, valid depth
     float4 keyDirRadius;       // view direction toward the key, angular radius
     float4 localCtrl;          // x=local count, y=valid per-light visibility, zw=world pan offset (mask px)
-    float4 localPosZR[3];      // mask x/y, positive view Z, projected range
-    float4 linearRGBI[3];      // linear RGB and intensity, same order as LightVis.gba
+    float4 localPosZR[8];      // mask x/y, positive view Z, projected range (kMaxShadowedLocalLights = 8)
+    float4 linearRGBI[8];      // linear RGB and intensity, top 3 paired with LightVis.gba
     float4 occlusionReveal;    // x=mode(0..7), y=wall_opacity, z=rim_intensity, w=edge_softness
+};
+
+[[vk::binding(2, 3)]]
+cbuffer ShadowCascadeUbo
+{
+    CascadedShadowUniforms uShadow;
+    float4 uShadowCamEyeFx;
+    float4 uShadowCamRightFy;
+    float4 uShadowCamUpNear;
+    float4 uShadowCamFwdFar;
 };
 
 #include "light_surface.slang"
@@ -340,7 +352,8 @@ void evalLocalLightingLobes(float2 p, LightReceiver receiver, float3 n, float al
     for (int i = 0; i < receiver.count; ++i)
     {
         float4 lamp = localPosZR[i];
-        float strength = receiver.visibility[i + 1] * linearRGBI[i].w;
+        float vis = (i < 3) ? receiver.visibility[i + 1] : 1.0;
+        float strength = vis * linearRGBI[i].w;
         if (strength <= 0.0 || lamp.z <= 0.0 || lamp.w <= 0.0)
             continue;
         float3 delta = toLocalLight(p, receiver.z, lamp, viewParams);
@@ -428,9 +441,13 @@ float4 main(FragmentInput input) : SV_Target0
     bool doStatusAura = modernParams.w > 0.001 && anchorCount > 0 && !effectRibbon;
     bool doPresence = details && anchorCount > 0 && (doCombatModern || (flags & 4) != 0);
     bool doContact = !fishingBypass && eyeCandyParams.x > 0.001 && ground;
-    int localCount = hasView && !effectRibbon && doPbr ? clamp(int(localCtrl.x + 0.5), 0, 3) : 0;
+    bool useShadowAtlas = !fishingBypass && ground &&
+                          (asuint(uShadow.shadowParams.w) & kShadowFlagEnabled) != 0u &&
+                          uShadow.shadowParams.x > 1e-4 && uShadowCamEyeFx.w > 1e-4 &&
+                          uShadowCamRightFy.w > 1e-4;
+    int localCount = hasView && !effectRibbon && doPbr ? clamp(int(localCtrl.x + 0.5), 0, 8) : 0;
     if (shadow <= 0.0 && !doGi && !((flags & 4) != 0 && actor) && !doShafts &&
-        !doContact && !useVis && eyeCandyParams.y <= 0.001 &&
+        !doContact && !useVis && !useShadowAtlas && eyeCandyParams.y <= 0.001 &&
         !(eyeCandyParams.w > 0.001 && !muted) && !doPbr &&
         !doCombatModern && !doStatusAura && !isWater && occlusionReveal.x <= 0.5)
         return result;
@@ -474,6 +491,23 @@ float4 main(FragmentInput input) : SV_Target0
         receiver.visibility = texLightVis.SampleLevel(uv, 0.0);
         float shade = (1.0 - receiver.visibility.x) * (actor ? 0.24 * surf.inkGate : (isOutdoor ? 0.36 : 0.44));
         shadow = max(shadow, shade * lumaGate);
+    }
+    if (useShadowAtlas && surfaceZ > 0.0)
+    {
+        float2 ndc = float2(vUv.x * 2.0 - 1.0, 1.0 - vUv.y * 2.0);
+        float cx = (ndc.x * surfaceZ) / max(uShadowCamEyeFx.w, 1e-4);
+        float cy = (ndc.y * surfaceZ) / max(uShadowCamRightFy.w, 1e-4);
+        float3 worldPos = uShadowCamEyeFx.xyz + uShadowCamRightFy.xyz * cx +
+                          uShadowCamUpNear.xyz * cy + uShadowCamFwdFar.xyz * surfaceZ;
+        float3 viewN = reconstructDepthNormal(p, surfaceZ, max(viewParams.z, 1.0),
+                                              hasView ? viewParams.xy : maskRect.zw * 0.5, hasView);
+        float3 worldN = safeNormalize(uShadowCamRightFy.xyz * viewN.x + uShadowCamUpNear.xyz * viewN.y -
+                                          uShadowCamFwdFar.xyz * viewN.z,
+                                      float3(0.0, 1.0, 0.0));
+        float csmVis = sampleCascadedShadowPcf(texShadowAtlas, worldPos, worldN, surfaceZ, uShadow,
+                                               input.fragCoord.xy);
+        float csmShade = (1.0 - csmVis) * (isOutdoor ? 0.36 : 0.44);
+        shadow = max(shadow, csmShade * lumaGate);
     }
     if (doContact)
     {

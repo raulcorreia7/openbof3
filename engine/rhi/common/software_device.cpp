@@ -245,10 +245,14 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
         (desc.sample_count != kSampleCount4 || !m_impl->cached_caps.supports_msaa_4x)) {
         return {};
     }
-    for (const ColorTargetDesc& ct : desc.color_targets) {
-        if (IsDepthTextureFormat(ct.format)) return {};
+    if (desc.depth_only) {
+        if (!desc.has_depth_target || !desc.color_targets.empty()) return {};
+    } else {
+        for (const ColorTargetDesc& ct : desc.color_targets) {
+            if (IsDepthTextureFormat(ct.format)) return {};
+        }
+        if (desc.color_targets.empty() && IsDepthTextureFormat(desc.color_format)) return {};
     }
-    if (desc.color_targets.empty() && IsDepthTextureFormat(desc.color_format)) return {};
     return internal::SoftwareCreateGraphicsPipeline<internal::PipelineRecord>(*m_impl, desc, Backend());
 }
 

@@ -84,6 +84,7 @@ struct GraphicsPipelineDesc {
     ByteSpan fragment_msl{};
     Span<const ColorTargetDesc> color_targets{};
     u32 sample_count = 1u;
+    bool depth_only = false;
 };
 
 struct SamplerDesc {
@@ -91,6 +92,7 @@ struct SamplerDesc {
     bool repeat = false;
     bool enable_anisotropy = false;
     f32 max_anisotropy = 1.0f;
+    bool enable_compare = false;
 };
 
 struct ComputePipelineDesc {

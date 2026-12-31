@@ -154,7 +154,9 @@ if(SLANGC_EXECUTABLE)
 		"${_slang_shader_dir}/*.slang"
 	)
 	set(ENGINE_SLANG_SPV_DIR "${CMAKE_CURRENT_BINARY_DIR}/slang-spv")
+	set(ENGINE_SLANG_WGSL_DIR "${CMAKE_CURRENT_BINARY_DIR}/slang-wgsl")
 	set(_slang_spv_outputs)
+	set(_slang_wgsl_outputs)
 	foreach(_slang_src IN LISTS ENGINE_CLIENT_SLANG_FILES)
 		get_filename_component(_slang_name "${_slang_src}" NAME)
 		set(_slang_stage "")
@@ -203,8 +205,24 @@ if(SLANGC_EXECUTABLE)
 			VERBATIM
 		)
 		list(APPEND _slang_spv_outputs "${_spv_out}")
+
+		string(REGEX REPLACE "\\.slang$" ".wgsl" _wgsl_name "${_slang_name}")
+		set(_wgsl_out "${ENGINE_SLANG_WGSL_DIR}/${_wgsl_name}")
+		add_custom_command(
+			OUTPUT "${_wgsl_out}"
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${ENGINE_SLANG_WGSL_DIR}"
+			COMMAND "${SLANGC_EXECUTABLE}"
+				-std 2026 -target wgsl
+				-entry "${_slang_entry}" -stage "${_slang_stage}"
+				-I "${_slang_shader_dir}" "${_slang_src}" -o "${_wgsl_out}"
+			DEPENDS ${ENGINE_CLIENT_SLANG_FILES}
+			COMMENT "Compiling Slang 2026 shader ${_slang_name} (WGSL)"
+			VERBATIM
+		)
+		list(APPEND _slang_wgsl_outputs "${_wgsl_out}")
 	endforeach()
-	add_custom_target(slang_shaders DEPENDS ${_slang_spv_outputs})
+	add_custom_target(slang_wgsl_shaders DEPENDS ${_slang_wgsl_outputs})
+	add_custom_target(slang_shaders DEPENDS ${_slang_spv_outputs} ${_slang_wgsl_outputs})
 endif()
 
 target_sources(engine_client PRIVATE audio/miniaudio.c)

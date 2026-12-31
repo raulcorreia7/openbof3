@@ -43,9 +43,8 @@ void SetErr(Str* error_out, Str msg) {
     return true;
 }
 
-[[nodiscard]] bool TryReadDevOverride(const ShaderResolveRequest& request, ShaderResolveResult& out, Str* error_out) {
-    if (request.dev_override_dir.empty() || !core::IsSafeConfinedRelativeRef(request.key)) return false;
-    const fs::path candidate = core::PathFromUtf8(request.dev_override_dir) / request.key;
+[[nodiscard]] bool TryReadDevOverrideFile(const fs::path& candidate, StrView key, ShaderResolveResult& out,
+                                          Str* error_out) {
     std::error_code ec;
     if (!fs::exists(candidate, ec) || ec || !fs::is_regular_file(candidate, ec) || ec) return false;
     try {
@@ -54,9 +53,23 @@ void SetErr(Str* error_out, Str msg) {
         out.overridden = true;
         return true;
     } catch (const std::exception& e) {
-        SetErr(error_out, Str("shader override read failed for ") + Str(request.key) + ": " + e.what());
+        SetErr(error_out, Str("shader override read failed for ") + Str(key) + ": " + e.what());
         return false;
     }
+}
+
+[[nodiscard]] bool TryReadDevOverride(const ShaderResolveRequest& request, ShaderResolveResult& out, Str* error_out) {
+    if (request.dev_override_dir.empty() || !core::IsSafeConfinedRelativeRef(request.key)) return false;
+    const fs::path root = core::PathFromUtf8(request.dev_override_dir);
+    // Prefer an explicit .slang override if present so --shader-dir enables live Slang hot-reload.
+    if (!request.key.ends_with(".slang")) {
+        const Str slang_key = Str(request.key) + ".slang";
+        if (TryReadDevOverrideFile(root / slang_key, slang_key, out, error_out)) return true;
+        if (error_out != nullptr && !error_out->empty()) return false;
+        if (TryReadDevOverrideFile(root / "slang" / slang_key, slang_key, out, error_out)) return true;
+        if (error_out != nullptr && !error_out->empty()) return false;
+    }
+    return TryReadDevOverrideFile(root / request.key, request.key, out, error_out);
 }
 
 [[nodiscard]] bool TryReadVfsOverride(const ShaderResolveRequest& request, ShaderResolveResult& out) {

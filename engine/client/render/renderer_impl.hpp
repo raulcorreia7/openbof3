@@ -15,6 +15,35 @@
 
 namespace client {
 
+namespace internal {
+
+struct BatchDrawMeta {
+    u8 actor_mode = 0u;
+    u32 shadow_surface = 0u;
+    bool is_occluder = false;
+    bool is_water = false;
+    bool no_bloom = false;
+    u8 battle_side = 0u;
+    u64 normal_tex_id = 0u;
+    u64 orm_tex_id = 0u;
+    u64 emissive_tex_id = 0u;
+};
+
+struct DrawMetaIndex {
+    ankerl::unordered_dense::map<u64, const contract::DrawMeta*> by_id{};
+    ankerl::unordered_dense::set<u64> claimed_non_sprite_ids{};
+    std::vector<const contract::DrawMeta*> dynamic_mesh_metas{};
+    std::vector<const contract::DrawMeta*> sprite_only_metas{};
+};
+
+struct ResolvedSpriteMeta {
+    BatchDrawMeta meta{};
+    SpriteShadow shadow{};
+    bool preserve_receiver = false;
+};
+
+} // namespace internal
+
 struct Renderer::Impl {
     internal::Device device;
     void* window = nullptr;
@@ -36,6 +65,8 @@ struct Renderer::Impl {
     internal::PipelineHandle rc_compute_pso{};
     internal::PipelineHandle ao_shadow_pso{};
     internal::PipelineHandle shadow_cast_pso{};
+    internal::PipelineHandle shadow_atlas_pso{};
+    internal::PipelineHandle shadow_atlas_r32_pso{};
     internal::PipelineHandle bloom_extract_pso{};
     internal::PipelineHandle bloom_blur_pso{};
     internal::PipelineHandle composite_pso{};
@@ -43,6 +74,7 @@ struct Renderer::Impl {
     internal::SamplerHandle nearest{};
     internal::SamplerHandle linear_repeat{};
     internal::SamplerHandle nearest_repeat{};
+    internal::SamplerHandle shadow_compare_sampler{};
     internal::Texture offscreen;
     internal::TextureHandle scene_color{};
     internal::TextureHandle depth{};
@@ -50,6 +82,27 @@ struct Renderer::Impl {
     internal::TextureHandle hdr_lit{};
     internal::TextureHandle scene_receiver{};
     internal::TextureHandle shadow_mask{};
+    internal::TextureHandle shadow_atlas{};
+    internal::TextureHandle shadow_atlas_depth{};
+    internal::u32 shadow_atlas_size = 0u;
+    bool shadow_atlas_is_depth = true;
+    gfx::ShadowCascadeHostUniforms shadow_cascade_ubo{};
+    bool shadow_atlas_has_casters = false;
+    struct ShadowAtlasCasterDraw {
+        internal::BufferHandle vb{};
+        internal::BufferHandle ib{};
+        internal::TextureHandle tex{};
+        internal::u32 start = 0u;
+        internal::u32 count = 0u;
+        internal::Vec2 uv_scale{1.0f, 1.0f};
+        internal::ModelMatrix4 model{};
+        f32 alpha_cutout = 0.0f;
+        bool has_indices = false;
+    };
+    std::vector<ShadowAtlasCasterDraw> shadow_atlas_casters;
+    std::vector<internal::Vertex> shadow_caster_verts;
+    internal::BufferHandle shadow_caster_vb{};
+    internal::usize shadow_caster_vb_capacity = 0u;
     struct ShadowDraw {
         internal::Batch batch;
         internal::u64 owner;
@@ -68,6 +121,9 @@ struct Renderer::Impl {
     };
     ankerl::unordered_dense::map<internal::u64, ShadowRoot> shadow_roots;
     bool RenderShadowMask(internal::CommandListHandle cmd, internal::UVec2 extent);
+    bool EnsureShadowAtlas(internal::u32 resolution);
+    bool RenderShadowAtlasPass(internal::CommandListHandle cmd);
+    FGResourceHandle ScheduleShadowAtlas(bool* ok_ptr);
     internal::TextureHandle rc_c0{};
     internal::TextureHandle rc_c1{};
     internal::TextureHandle bloom_a{};
@@ -159,17 +215,7 @@ struct Renderer::Impl {
     internal::u64 scene_color_cache_key = 0u;
     internal::u64 scene_color_cache_hits = 0u;
     internal::u64 scene_color_cache_misses = 0u;
-    struct BatchDrawMeta {
-        internal::u8 actor_mode = 0u;
-        internal::u32 shadow_surface = 0u;
-        bool is_occluder = false;
-        bool is_water = false;
-        bool no_bloom = false;
-        internal::u8 battle_side = 0u;
-        internal::u64 normal_tex_id = 0u;
-        internal::u64 orm_tex_id = 0u;
-        internal::u64 emissive_tex_id = 0u;
-    };
+    using BatchDrawMeta = internal::BatchDrawMeta;
     void DispatchFrameEffects(const sim::RenderFrameOutput& frame);
     void BeginShadowFrame(const sim::RenderFrameOutput& frame);
     internal::SpriteShadow ResolveSpriteShadow(internal::usize idx, const contract::DrawMeta* meta,
@@ -250,6 +296,20 @@ struct Renderer::Impl {
     bool UploadRetainedMesh(internal::u64 handle, const sim::SceneMesh& mesh);
     bool SyncRetainedMeshes(const sim::RenderFrameOutput& frame, const sim::HostBridge* retained_bridge);
     void AppendRetainedMeshes(const sim::RenderFrameOutput& frame);
+    bool UploadVramAndClutPages(const sim::RenderFrameOutput& frame, const sim::HostBridge* retained_bridge);
+    void UploadMaterialAndLightUniforms(const sim::RenderFrameOutput& frame, internal::UVec2 size);
+    [[nodiscard]] std::vector<internal::ResolvedSpriteMeta>
+    BuildSortedSpriteMetaList(const sim::RenderFrameOutput& frame, const internal::DrawMetaIndex& idx) const;
+    void EmitSplitSpriteBatchRuns(const internal::Batch& src_batch, internal::usize sprite_verts_start,
+                                  internal::Span<const internal::ResolvedSpriteMeta> sorted_meta,
+                                  std::vector<internal::Batch>& out_batches);
+    void CollectShadowAtlasMeshCasters(const sim::RenderFrameOutput& frame, const internal::DrawMetaIndex& meta_idx,
+                                       internal::usize retained_start, internal::usize world_start);
+    void UploadShadowAtlasPass(const sim::RenderFrameOutput& frame, internal::UVec2 size, f32 shadow_dt,
+                               internal::usize quad_batch_start, internal::usize retained_batch_start,
+                               internal::usize world_batch_start, internal::usize fx_batch_start);
+    bool UploadOverlayAndUiBatches(const sim::RenderFrameOutput& frame, internal::UVec2 size, f32 shadow_dt);
+    bool UploadGeometryBuffers();
     bool PrepareUploads(const sim::RenderFrameOutput& frame, internal::UVec2 size,
                         const sim::HostBridge* retained_bridge);
     bool Prepare(internal::CommandListHandle cmd, const sim::RenderFrameOutput& frame, internal::UVec2 size,

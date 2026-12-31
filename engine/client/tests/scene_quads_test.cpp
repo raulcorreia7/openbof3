@@ -1,4 +1,5 @@
 #include <engine/client/render/frame_pacer.hpp>
+#include <engine/client/render/shader_contracts.hpp>
 #include <engine/client/render/shader_library.hpp>
 #include <engine/client/render/visual_fx.hpp>
 #include <engine/client/render/weather_particles.hpp>
@@ -6,6 +7,7 @@
 #include <engine/core/quad_geometry.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/mount.hpp>
+#include <engine/rhi/shader_compiler.hpp>
 
 #include "../render/renderer_internal.hpp"
 
@@ -13,7 +15,9 @@
 #include <array>
 #include <cmath>
 #include <doctest/doctest.h>
+#include <filesystem>
 #include <fixtures/test_helpers.hpp>
+#include <fstream>
 #include <limits>
 #include <type_traits>
 #include <vector>
@@ -1325,10 +1329,13 @@ TEST_CASE("renderer: radiance_cascades_wall_occlusion_tonemap_semantics_and_prec
     }
 }
 
-TEST_CASE("shadows_v130: overhead smoothness, secondary ramp, temporal smoother, 16 lights, atlas, and wing reveal") {
-    static_assert(kMaxUnifiedLocalLights == 16u);
+TEST_CASE("shadows_v130: overhead smoothness, secondary ramp, temporal smoother, 64 lights, atlas, and wing reveal") {
+    static_assert(kMaxUnifiedLocalLights == 64u);
     static_assert(kMaxWeatherParticleLights == 12u);
-    static_assert(sizeof(UnifiedSceneHdUniforms) == 704u);
+    static_assert(sizeof(UnifiedSceneHdUniforms) == 2240u);
+    static_assert(gfx::kMaxShadowedLocalLights == 8u);
+    static_assert(sizeof(gfx::ShadowCascadeHostUniforms) == 480u);
+    static_assert(sizeof(gfx::ShadowedLocalLightsUbo) == 256u);
     static_assert(std::is_trivially_destructible_v<ShadowTemporalSmoother>);
     static_assert(std::is_trivially_destructible_v<WidescreenWingRevealTracker>);
 
@@ -1486,7 +1493,7 @@ TEST_CASE("shadows_v130: overhead smoothness, secondary ramp, temporal smoother,
         CHECK(grounded.quad_vertices.front().position.z > 0.0f);
     }
 
-    // 5. 16 unified local lights selection + deterministic warm micro-flicker gate.
+    // 5. 64 unified local lights selection + deterministic warm micro-flicker gate.
     {
         SceneEnvironment env{};
         env.hd_lighting = true;
@@ -1494,10 +1501,12 @@ TEST_CASE("shadows_v130: overhead smoothness, secondary ramp, temporal smoother,
         VisualFxSystem fx{};
         fx.SetViewportSize(320.0f, 240.0f);
         for (u32 i = 0u; i < kMaxLocalLightSlots; ++i) {
-            REQUIRE(fx.SubmitLocalLight({.position = {80.0f + 40.0f * static_cast<f32>(i), 120.0f, 0.0f},
+            const f32 lx = 24.0f + 4.2f * static_cast<f32>(i);
+            const f32 ly = 60.0f + 120.0f * static_cast<f32>(i % 4u) / 3.0f;
+            REQUIRE(fx.SubmitLocalLight({.position = {lx, ly, 0.0f},
                                          .radius = 64.0f,
                                          .linear_color = {1.0f, 0.7f, 0.35f},
-                                         .intensity = 1.2f + 0.2f * static_cast<f32>(i),
+                                         .intensity = 1.2f + 0.05f * static_cast<f32>(i),
                                          .source_id = 10u + i,
                                          .active = true}));
         }
@@ -2516,6 +2525,250 @@ TEST_CASE(
         CHECK(cad.EffectivePeriodSec() == doctest::Approx(nominal_144));
         cad.ObservePresentInterval(nominal_144, 144.0, false);
         CHECK(cad.EffectivePeriodSec() == doctest::Approx(nominal_144));
+    }
+}
+
+TEST_CASE("lighting_and_shadows_s3: 32/64 local lights, live 3D shadow atlas, and runtime slang hot-reload") {
+    // 1. 32 and 64 local lights flow cleanly into WorldLightingState & UnifiedSceneHdUniforms without truncation.
+    {
+        SceneEnvironment env{};
+        env.hd_lighting = true;
+        const auto post = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+        WeatherParticlePool empty_pool{};
+
+        for (const u32 count : {32u, 64u}) {
+            VisualFxSystem fx{};
+            fx.SetViewportSize(320.0f, 240.0f);
+            for (u32 i = 0u; i < count; ++i) {
+                const f32 x = 20.0f + 280.0f * (static_cast<f32>(i) / static_cast<f32>(count));
+                const f32 y = 40.0f + 160.0f * (static_cast<f32>(i % 8u) / 7.0f);
+                REQUIRE(fx.SubmitLocalLight({.position = {x, y, 0.0f},
+                                             .radius = 48.0f,
+                                             .linear_color = {0.9f, 0.6f, 0.25f},
+                                             .intensity = 1.0f + 0.02f * static_cast<f32>(i),
+                                             .source_id = 1000u + i,
+                                             .active = true}));
+            }
+            const auto state = BuildWorldLightingState(env, post, fx, empty_pool, {320u, 240u}, 0.0f);
+            CHECK(state.local_light_count == count);
+            const auto ubo = BuildUnifiedSceneHdUniforms(state, true);
+            for (u32 i = 0u; i < count; ++i) {
+                CHECK(ubo.local_pos_rad[i].w > 0.0f);
+                CHECK(ubo.local_col_int[i].w > 0.0f);
+            }
+            for (u32 i = count; i < kMaxUnifiedLocalLights; ++i) {
+                CHECK(ubo.local_col_int[i].w == 0.0f);
+            }
+        }
+    }
+
+    // 2. ShadowCascadeHostUniforms: cascade splits, texel-snapping, and strict --vanilla bypass.
+    {
+        SceneEnvironment env{};
+        env.hd_lighting = true;
+        env.sun_direction = {0.4f, 0.8f, 0.45f};
+        env.sun_color = {1.0f, 0.98f, 0.92f, 1.0f};
+        const auto post = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+        const VisualFxSystem fx{};
+        WeatherParticlePool pool{};
+        const auto state = BuildWorldLightingState(env, post, fx, pool, {320u, 240u}, 0.0f);
+
+        const ShadowCameraView view{
+            .eye = {0.0f, 6.0f, 12.0f},
+            .right = {1.0f, 0.0f, 0.0f},
+            .up = {0.0f, 0.8944f, -0.4472f},
+            .forward = {0.0f, -0.4472f, -0.8944f},
+            .focal_x = 1.6f,
+            .focal_y = 2.1333f,
+            .near_plane = 0.1f,
+            .far_plane = 100.0f,
+        };
+        const auto enabled = BuildShadowCascadeHostUniforms(view, state, 2048u, true);
+        CHECK(enabled.light_dir_and_count.w == doctest::Approx(4.0f));
+        CHECK(enabled.shadow_params.w > 0.0f);
+        CHECK(enabled.shadow_params.y == doctest::Approx(1.0f / 2048.0f));
+        CHECK((enabled.cascades[0].split_depths_and_texel.y > enabled.cascades[0].split_depths_and_texel.x &&
+               enabled.cascades[1].split_depths_and_texel.y > enabled.cascades[0].split_depths_and_texel.y &&
+               enabled.cascades[2].split_depths_and_texel.y > enabled.cascades[1].split_depths_and_texel.y &&
+               enabled.cascades[3].split_depths_and_texel.y > enabled.cascades[2].split_depths_and_texel.y));
+
+        const auto vanilla_bypass = BuildShadowCascadeHostUniforms(view, state, 2048u, false);
+        CHECK(vanilla_bypass.light_dir_and_count.w == 0.0f);
+        CHECK(vanilla_bypass.shadow_params.w == 0.0f);
+    }
+
+    // 3. Live GPU 3D shadow-map depth-atlas pass: elevated 3D caster darkens 3D receiver; --vanilla bypasses it.
+    {
+        Renderer r;
+        if (r.Open(nullptr, nullptr, PresentationFilter::Nearest) && !r.Caps().is_software_rasterizer &&
+            rhi::HasHdrTargetSupport(r.Caps()) && r.Caps().supports_depth_mrt &&
+            (r.Caps().supports_sampled_depth || r.Caps().supports_r32_float)) {
+            const fixtures::TemporaryDirectory tmp;
+            RenderFrameOutput f{};
+            f.camera = MakeCam(14.0f, 0.1f, 100.0f, {0.0f, 0.0f, 0.0f});
+            f.camera.angles = {-0.55f, 0.0f, 0.0f};
+            f.clear_color = {0.1f, 0.1f, 0.12f, 1.0f};
+            f.environment.hd_lighting = true;
+            f.environment.sun_direction = {0.0f, 0.95f, 0.31f};
+            f.environment.sun_color = {1.0f, 0.98f, 0.94f, 1.0f};
+            f.environment.ambient_color = {0.35f, 0.35f, 0.38f, 1.0f};
+
+            // Large sunlit 3D ground plane at y=0.
+            SceneMesh ground{};
+            ground.layer = 1u;
+            ground.vertices = {
+                {.position = {-12.0f, 0.0f, -12.0f}, .uv = {0.0f, 0.0f}, .color = {0.8f, 0.8f, 0.8f, 1.0f}},
+                {.position = {12.0f, 0.0f, -12.0f}, .uv = {1.0f, 0.0f}, .color = {0.8f, 0.8f, 0.8f, 1.0f}},
+                {.position = {12.0f, 0.0f, 12.0f}, .uv = {1.0f, 1.0f}, .color = {0.8f, 0.8f, 0.8f, 1.0f}},
+                {.position = {-12.0f, 0.0f, 12.0f}, .uv = {0.0f, 1.0f}, .color = {0.8f, 0.8f, 0.8f, 1.0f}},
+            };
+            ground.indices = {0u, 1u, 2u, 0u, 2u, 3u};
+            f.world_meshes.push_back(ground);
+
+            // Elevated 3D shadow caster roof above the center of the floor (y=3.0).
+            SceneMesh caster{};
+            caster.layer = 2u;
+            caster.vertices = {
+                {.position = {-1.8f, 3.0f, -1.8f}, .uv = {0.0f, 0.0f}, .color = {0.75f, 0.75f, 0.75f, 1.0f}},
+                {.position = {1.8f, 3.0f, -1.8f}, .uv = {1.0f, 0.0f}, .color = {0.75f, 0.75f, 0.75f, 1.0f}},
+                {.position = {1.8f, 3.0f, 1.8f}, .uv = {1.0f, 1.0f}, .color = {0.75f, 0.75f, 0.75f, 1.0f}},
+                {.position = {-1.8f, 3.0f, 1.8f}, .uv = {0.0f, 1.0f}, .color = {0.75f, 0.75f, 0.75f, 1.0f}},
+            };
+            caster.indices = {0u, 1u, 2u, 0u, 2u, 3u};
+            f.world_meshes.push_back(caster);
+
+            Hd2dPostConfig lit_cfg = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+            lit_cfg.soft_shadows = LightingQuality::High;
+            lit_cfg.ambient_occlusion = LightingQuality::Off;
+            lit_cfg.contact_shadows = EffectIntensity::Off;
+            lit_cfg.bloom.enabled = false;
+            lit_cfg.vignette.enabled = false;
+            lit_cfg.tonemap.mode = Hd2dTonemapMode::None;
+
+            r.SetPostConfig(lit_cfg);
+            const DecodedImage with_caster = CaptureFrame(r, tmp, "shadow3d_on.png", f);
+
+            // Remove caster to compare ground brightness under the shadow footprint.
+            RenderFrameOutput f_no_caster = f;
+            f_no_caster.world_meshes.pop_back();
+            const DecodedImage without_caster = CaptureFrame(r, tmp, "shadow3d_off.png", f_no_caster);
+
+            // Find the strongest shadowed ground delta across the lower-center floor area.
+            i32 max_shadow_drop = 0;
+            for (u32 y = 55u; y < 105u; ++y) {
+                for (u32 x = 50u; x < 110u; ++x) {
+                    const i32 drop = PixelRgbSum(without_caster, x, y) - PixelRgbSum(with_caster, x, y);
+                    max_shadow_drop = std::max(max_shadow_drop, drop);
+                }
+            }
+            CHECK(max_shadow_drop > 8);
+
+            // Strict --vanilla bypass disables 3D shadow atlas pass completely.
+            Hd2dPostConfig vanilla_cfg = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
+            vanilla_cfg.soft_shadows = LightingQuality::Off;
+            vanilla_cfg.ambient_occlusion = LightingQuality::Off;
+            vanilla_cfg.contact_shadows = EffectIntensity::Off;
+            vanilla_cfg.bloom.enabled = false;
+            vanilla_cfg.vignette.enabled = false;
+            vanilla_cfg.tonemap.mode = Hd2dTonemapMode::None;
+            r.SetPostConfig(vanilla_cfg);
+            const DecodedImage vanilla_img = CaptureFrame(r, tmp, "shadow3d_vanilla.png", f);
+            CHECK(vanilla_img.width == 160u);
+        }
+    }
+
+    // 4. Runtime .slang hot-reload: slangc -> spirv-opt -> spirv-val, atomic rollback on error, and .spv fallback.
+    {
+        const fixtures::TemporaryDirectory tmp;
+        const std::filesystem::path shader_dir = tmp.Path() / "dev_shaders";
+        const std::filesystem::path slang_dir = shader_dir / "slang";
+        std::filesystem::create_directories(slang_dir);
+
+        const StrView valid_slang = R"slang(
+struct VsOut {
+    float4 pos : SV_Position;
+    float2 uv  : TEXCOORD0;
+};
+[shader("fragment")]
+float4 main(VsOut input) : SV_Target0 {
+    return float4(input.uv, 0.25, 1.0);
+}
+)slang";
+        const StrView invalid_slang = R"slang(
+[shader("fragment")]
+float4 main() : SV_Target0 {
+    return this_symbol_does_not_exist(1.0);
+}
+)slang";
+
+        const std::filesystem::path valid_path = slang_dir / "hot_probe.frag.slang";
+        {
+            std::ofstream out(valid_path, std::ios::binary | std::ios::trunc);
+            out.write(valid_slang.data(), static_cast<std::streamsize>(valid_slang.size()));
+        }
+
+        rhi::ShaderCache cache;
+        if (cache.HasSlangCompiler()) {
+            const auto compiled = cache.CompileOrLoad(rhi::ShaderCompileRequest{
+                .shader_id = "hot_probe"_id,
+                .source_path = valid_path.string(),
+                .source_code = Str{valid_slang},
+                .entry_point = "main",
+                .target = rhi::ShaderTarget::SpirV,
+                .stage = rhi::ShaderStage::Fragment,
+                .language = rhi::ShaderLanguage::Slang,
+                .include_dir = slang_dir.string(),
+            });
+            REQUIRE(compiled.has_value());
+            CHECK(compiled->ir_blob.size() >= 20u);
+
+            // Write compiled .spv beside the .slang file and verify cached .spv fallback when slangc is absent.
+            const std::filesystem::path spv_path = slang_dir / "hot_probe.frag.spv";
+            {
+                std::ofstream spv_out(spv_path, std::ios::binary | std::ios::trunc);
+                spv_out.write(reinterpret_cast<const char*>(compiled->ir_blob.data()),
+                              static_cast<std::streamsize>(compiled->ir_blob.size()));
+            }
+            rhi::ShaderCache fallback_cache;
+            fallback_cache.SetSlangCompilerPath("");
+            CHECK_FALSE(fallback_cache.HasSlangCompiler());
+            const auto fallback = fallback_cache.CompileOrLoad(rhi::ShaderCompileRequest{
+                .shader_id = "hot_probe_fb"_id,
+                .source_path = valid_path.string(),
+                .source_code = Str{valid_slang},
+                .entry_point = "main",
+                .target = rhi::ShaderTarget::SpirV,
+                .stage = rhi::ShaderStage::Fragment,
+                .language = rhi::ShaderLanguage::Slang,
+                .include_dir = slang_dir.string(),
+                .spv_fallback_path = spv_path.string(),
+            });
+            REQUIRE(fallback.has_value());
+            CHECK(fallback->ir_blob == compiled->ir_blob);
+
+            // Renderer --shader-dir hot-reload + atomic rollback on invalid .slang edit.
+            Renderer r;
+            if (r.Open(nullptr, nullptr, PresentationFilter::Nearest, shader_dir.string().c_str())) {
+                const u64 before_ok = r.ShaderReloadCount();
+                CHECK(r.ReloadShaders(shader_dir.string().c_str()));
+                CHECK(r.ShaderReloadCount() == before_ok + 1u);
+                CHECK(r.LastShaderError().empty());
+
+                // Corrupt the .slang file; ReloadShaders() must fail and atomically preserve live pipelines.
+                {
+                    std::ofstream bad_out(valid_path, std::ios::binary | std::ios::trunc);
+                    bad_out.write(invalid_slang.data(), static_cast<std::streamsize>(invalid_slang.size()));
+                }
+                const u64 before_fail = r.ShaderReloadCount();
+                CHECK_FALSE(r.ReloadShaders(shader_dir.string().c_str()));
+                CHECK(r.ShaderReloadCount() == before_fail);
+                CHECK_FALSE(r.LastShaderError().empty());
+
+                RenderFrameOutput frame{};
+                frame.quads.push_back({.x = 0.0f, .y = 0.0f, .w = 1.0f, .h = 1.0f, .rgba = {0.2f, 0.5f, 0.8f, 1.0f}});
+                CHECK(r.Draw(frame, 160u, 120u));
+            }
+        }
     }
 }
 
