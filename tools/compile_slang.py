@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import shutil
 import subprocess
@@ -153,6 +154,61 @@ def compile_and_validate_one(
     return final_spv
 
 
+def _tool_fingerprint(tool: str | None) -> str:
+    """Return a stable compiler identity for cache keys across hosts and upgrades."""
+    if not tool:
+        return "none"
+    try:
+        result = subprocess.run(
+            [tool, "--version"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        version = (result.stdout + result.stderr).strip().splitlines()
+        if version:
+            return version[0].strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return Path(tool).name
+
+
+def _shader_source_digest(shader_dir: Path) -> str:
+    digest = hashlib.sha256(b"slang-cache-v1\0")
+    for path in sorted(shader_dir.rglob("*.slang")):
+        if not path.is_file():
+            continue
+        digest.update(path.relative_to(shader_dir).as_posix().encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def _cache_path(
+    cache_dir: Path,
+    source_digest: str,
+    shader_dir: Path,
+    source: Path,
+    stage: str,
+    tool_key: str,
+) -> Path:
+    key = hashlib.sha256(
+        "\0".join(
+            [
+                "slang-cache-v1",
+                source_digest,
+                source.relative_to(shader_dir).as_posix(),
+                stage,
+                tool_key,
+            ]
+        ).encode("utf-8")
+    ).hexdigest()
+    return cache_dir / f"{source.name.removesuffix('.slang')}-{key[:32]}.spv"
+
+
 def compile_all(
     shader_dir: Path,
     out_dir: Path,
@@ -160,6 +216,7 @@ def compile_all(
     spirv_opt: str | None,
     spirv_val: str,
     jobs: int | None,
+    cache_dir: Path | None = None,
 ) -> list[Path]:
     """Compile and validate every discovered Slang entrypoint in deterministic order."""
     entrypoints = discover_entrypoints(shader_dir)
@@ -169,37 +226,91 @@ def compile_all(
         )
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    max_workers = (
-        jobs
-        if jobs is not None and jobs > 0
-        else min(len(entrypoints), os.cpu_count() or 1)
+    pending: list[tuple[Path, str, Path, Path]] = []
+    outputs: list[Path] = []
+    source_digest = _shader_source_digest(shader_dir) if cache_dir is not None else ""
+    tool_key = (
+        "\0".join(
+            [
+                _tool_fingerprint(slangc),
+                _tool_fingerprint(spirv_opt),
+                _tool_fingerprint(spirv_val),
+            ]
+        )
+        if cache_dir is not None
+        else ""
     )
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        futures = [
-            (
-                source.name,
-                pool.submit(
-                    compile_and_validate_one,
-                    slangc,
-                    spirv_opt,
-                    spirv_val,
-                    shader_dir,
-                    source,
-                    stage,
-                    out_dir,
-                ),
+    for source, stage in entrypoints:
+        final_spv = out_dir / (source.name.removesuffix(".slang") + ".spv")
+        cache_path = (
+            _cache_path(
+                cache_dir,
+                source_digest,
+                shader_dir,
+                source,
+                stage,
+                tool_key,
             )
-            for source, stage in entrypoints
-        ]
-        outputs: list[Path] = []
-        errors: list[str] = []
-        for _, future in futures:
-            try:
-                outputs.append(future.result())
-            except RuntimeError as exc:
-                errors.append(str(exc))
-    if errors:
-        raise RuntimeError("\n\n".join(errors))
+            if cache_dir is not None
+            else None
+        )
+        if cache_path is not None and cache_path.is_file():
+            write_bytes_if_changed(final_spv, cache_path.read_bytes())
+            outputs.append(final_spv)
+        else:
+            pending.append((source, stage, final_spv, cache_path or Path()))
+    if pending:
+        max_workers = (
+            jobs
+            if jobs is not None and jobs > 0
+            else min(len(pending), os.cpu_count() or 1)
+        )
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            futures = [
+                (
+                    source,
+                    final_spv,
+                    cache_path,
+                    pool.submit(
+                        compile_and_validate_one,
+                        slangc,
+                        spirv_opt,
+                        spirv_val,
+                        shader_dir,
+                        source,
+                        stage,
+                        out_dir,
+                    ),
+                )
+                for source, stage, final_spv, cache_path in pending
+            ]
+            errors: list[str] = []
+            for source, final_spv, cache_path, future in futures:
+                try:
+                    future.result()
+                except RuntimeError as exc:
+                    errors.append(str(exc))
+                    continue
+                outputs.append(final_spv)
+                if cache_dir is not None:
+                    cache_dir.mkdir(parents=True, exist_ok=True)
+                    payload = final_spv.read_bytes()
+                    with tempfile.NamedTemporaryFile(
+                        dir=cache_dir,
+                        prefix=f".{cache_path.name}.",
+                        suffix=".tmp",
+                        delete=False,
+                    ) as handle:
+                        handle.write(payload)
+                        temporary = Path(handle.name)
+                    try:
+                        os.chmod(temporary, 0o644)
+                        temporary.replace(cache_path)
+                    except BaseException:
+                        temporary.unlink(missing_ok=True)
+                        raise
+        if errors:
+            raise RuntimeError("\n\n".join(errors))
     return outputs
 
 
@@ -251,6 +362,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Maximum parallel compilation workers.",
     )
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=None,
+        help="Directory for cached SPIR-V keyed by shader contents and tool versions.",
+    )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Disable the incremental shader cache.",
+    )
     return parser.parse_args(argv)
 
 
@@ -260,6 +382,18 @@ def main(argv: list[str] | None = None) -> int:
         slangc = resolve_tool(args.slangc, "slangc")
         spirv_opt = None if args.no_spirv_opt else shutil.which(args.spirv_opt)
         spirv_val = resolve_tool(args.spirv_val, "spirv-val")
+        cache_dir = None
+        if not args.no_cache:
+            cache_env = os.environ.get("BOF3_SLANG_CACHE")
+            cache_dir = (
+                args.cache_dir.resolve()
+                if args.cache_dir is not None
+                else (
+                    Path(cache_env)
+                    if cache_env
+                    else DEFAULT_OUT_DIR.parent / "slang-cache"
+                )
+            )
         outputs = compile_all(
             args.shader_dir.resolve(),
             args.out_dir.resolve(),
@@ -267,6 +401,7 @@ def main(argv: list[str] | None = None) -> int:
             spirv_opt,
             spirv_val,
             args.jobs,
+            cache_dir,
         )
     except (OSError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
