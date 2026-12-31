@@ -39,6 +39,7 @@ export interface WebAudioWorkletOptions {
   capacityMs?: number;
   rampMs?: number;
   maxDrainFramesPerTick?: number;
+  onSampleRateReady?: (sampleRate: number) => void;
   createContext?: (sampleRate: number) => AudioContextLike | null;
   createNode?: (
     ctx: AudioContextLike,
@@ -67,6 +68,7 @@ export interface WebAudioWorkletController {
   isReady(): boolean;
   isPaused(): boolean;
   isMuted(): boolean;
+  sampleRate(): number;
 }
 
 type AudioContextCtor = new (options?: { sampleRate?: number }) => AudioContextLike;
@@ -107,6 +109,7 @@ export function createWebAudioWorkletController(options: WebAudioWorkletOptions 
   let ctx: AudioContextLike | null = null;
   let node: AudioWorkletNodeLike | null = null;
   let initPromise: Promise<boolean> | null = null;
+  let activeSampleRate = targetRate;
   let ready = false;
   let destroyed = false;
   let paused = false;
@@ -147,12 +150,13 @@ export function createWebAudioWorkletController(options: WebAudioWorkletOptions 
         return false;
       }
 
+      const actualSampleRate = audioCtx.sampleRate || targetRate;
       const nodeOptions = {
         numberOfInputs: 0,
         numberOfOutputs: 1,
         outputChannelCount: [2],
         processorOptions: {
-          sampleRate: audioCtx.sampleRate || targetRate,
+          sampleRate: actualSampleRate,
           prebufferMs,
           capacityMs,
           rampMs,
@@ -169,7 +173,9 @@ export function createWebAudioWorkletController(options: WebAudioWorkletOptions 
       createdNode.connect(audioCtx.destination);
       ctx = audioCtx;
       node = createdNode;
+      activeSampleRate = actualSampleRate;
       ready = true;
+      options.onSampleRateReady?.(actualSampleRate);
       postControl({ type: "pause", paused });
       postControl({ type: "mute", muted });
 
@@ -248,5 +254,6 @@ export function createWebAudioWorkletController(options: WebAudioWorkletOptions 
     isReady: () => ready && !destroyed,
     isPaused: () => paused,
     isMuted: () => muted,
+    sampleRate: () => activeSampleRate,
   };
 }

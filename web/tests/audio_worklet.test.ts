@@ -11,6 +11,7 @@ import {
 } from "../audio_worklet.ts";
 import {
   ClickFreeWorkletCore,
+  MAX_DRC_SKEW,
   MIN_COSINE_RAMP_MS,
   MIN_JITTER_PREBUFFER_MS,
   MIN_RING_CAPACITY_MS,
@@ -171,6 +172,7 @@ test("controller streams PCM chunks and degrades gracefully when WebAudio is abs
   let loadedModule = "";
   let connected = false;
   let closed = false;
+  let reportedSampleRate = 0;
 
   const mockCtx: AudioContextLike = {
     state: "suspended",
@@ -205,12 +207,17 @@ test("controller streams PCM chunks and degrades gracefully when WebAudio is abs
 
   const ctrl = createWebAudioWorkletController({
     sampleRate: 48000,
+    onSampleRateReady: (hz) => {
+      reportedSampleRate = hz;
+    },
     createContext: () => mockCtx,
     createNode: () => mockNode,
   });
 
   assert.equal(await ctrl.start(), true);
   assert.equal(ctrl.isReady(), true);
+  assert.equal(ctrl.sampleRate(), 48000);
+  assert.equal(reportedSampleRate, 48000);
   assert.equal(loadedModule, "./audio_worklet_processor.js");
   assert.equal(connected, true);
 
@@ -227,6 +234,58 @@ test("controller streams PCM chunks and degrades gracefully when WebAudio is abs
   ctrl.destroy();
   assert.equal(ctrl.isReady(), false);
   assert.equal(closed, true);
+});
+
+test("DRC keeps 60/120/144 Hz jittered rAF producers locked within +/-0.5% with 0 underruns and 0 drops", () => {
+  const sr = 48000;
+  for (const rafHz of [60, 120, 144]) {
+    const core = new ClickFreeWorkletCore({ sampleRate: sr, prebufferMs: 120, capacityMs: 600 });
+    // Pre-fill to target prebuffer watermark.
+    core.pushInterleaved(makeConstStereo(core.prebufferFrames, 0.35, -0.35));
+
+    const totalOutFrames = sr * 10; // 10 simulated seconds
+    const blockSize = 128;
+    const consPeriod = blockSize / sr;
+    const baseProdPeriod = 1 / rafHz;
+    // Slight +0.25% producer crystal skew + deterministic +/-2 ms rAF jitter.
+    const framesPerTick = (sr * 1.0025) / rafHz;
+
+    let consTime = 0;
+    let prodTime = 0;
+    let frameAccum = 0;
+    let tickIdx = 0;
+    const outL = new Float32Array(blockSize);
+    const outR = new Float32Array(blockSize);
+
+    for (let done = 0; done < totalOutFrames; done += blockSize) {
+      consTime += consPeriod;
+      while (prodTime <= consTime) {
+        const jitterSec = ((tickIdx % 5) - 2) * 0.001;
+        prodTime += Math.max(0.001, baseProdPeriod + jitterSec);
+        tickIdx += 1;
+        frameAccum += framesPerTick;
+        const n = Math.floor(frameAccum);
+        frameAccum -= n;
+        if (n > 0) {
+          core.pushInterleaved(makeConstStereo(n, 0.35, -0.35));
+        }
+      }
+      core.processBlock(outL, outR);
+      const ratio = core.getDrcRatio();
+      assert.ok(
+        ratio >= 1 - MAX_DRC_SKEW - 1e-6 && ratio <= 1 + MAX_DRC_SKEW + 1e-6,
+        `DRC ratio ${ratio} exceeded +/-${MAX_DRC_SKEW} for ${rafHz} Hz producer`,
+      );
+    }
+
+    assert.equal(core.getUnderrunCount(), 0, `expected 0 underruns at ${rafHz} Hz`);
+    assert.equal(core.getOverflowDroppedFrames(), 0, `expected 0 overflow drops at ${rafHz} Hz`);
+    assert.ok(
+      core.getBufferedFrames() >= Math.floor(core.targetFillFrames * 0.4) &&
+        core.getBufferedFrames() <= Math.ceil(core.targetFillFrames * 1.8),
+      `fill ${core.getBufferedFrames()} drifted away from target ${core.targetFillFrames} at ${rafHz} Hz`,
+    );
+  }
 });
 
 test("asserts ZERO legacy script processor node usages anywhere in web/*.ts", () => {

@@ -1116,7 +1116,12 @@ async function initEngine(): Promise<void> {
   state.host.init(1280, 720);
   state.host.setBackend(state.backend.backend, state.backend.wgslReady);
   state.audio?.destroy();
-  state.audio = createWebAudioWorkletController({ sampleRate: state.host.pcmSampleRate() });
+  state.audio = createWebAudioWorkletController({
+    sampleRate: state.host.pcmSampleRate(),
+    onSampleRateReady: (hz) => {
+      state.host?.setOutputSampleRate(hz);
+    },
+  });
   const initialStatus = readStatus();
   state.runtimeGate = createRuntimeReadyGate({
     runtimeInit: Promise.resolve(),

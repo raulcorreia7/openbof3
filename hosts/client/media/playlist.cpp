@@ -93,31 +93,8 @@ void Media::Playlist::Update(const sim::RenderFrameOutput& frame) {
     }
 }
 
-void Media::Playlist::MixContinuousPcmRt(float* output, u32 count, u32 channels) noexcept {
-    constexpr usize kPcmPrimeFrames = 2048u;
-    if (!primed && pcm.size() < kPcmPrimeFrames) {
-        pcm_ramp.RenderUnderrunInterleaved(output, count, channels);
-        return;
-    }
-    if (!primed) {
-        primed = true;
-        pcm_ramp.TriggerFadeIn(1.0f);
-    }
-    Vec2 value{};
-    for (u32 i = 0u; i < count; ++i) {
-        if (!pcm.Pop(value)) {
-            underruns.fetch_add(1, std::memory_order_relaxed);
-            primed = false;
-            pcm_ramp.BeginUnderrunDecay();
-            pcm_ramp.RenderUnderrunInterleaved(output + static_cast<usize>(i) * 2u, count - i, channels);
-            return;
-        }
-        f32 l = value.x;
-        f32 r = value.y;
-        pcm_ramp.ProcessStereoFrame(l, r);
-        output[static_cast<usize>(i) * 2u] = l;
-        output[static_cast<usize>(i) * 2u + 1u] = r;
-    }
+void Media::Playlist::MixContinuousPcmRt(float* output, u32 count, u32 /*channels*/) noexcept {
+    pcm_resampler.Pull(output, count, false, false, 1.0f);
 }
 
 void Media::Playlist::MixTracksRt(float* output, u32 count, u32 channels) noexcept {
@@ -152,10 +129,10 @@ void Media::Playlist::Mix(void* user, float* output, u32 count, u32 channels, u3
     const u32 effective_rate = sample_rate > 0u ? sample_rate : core::audio::kDefaultRampSampleRateHz;
     if (self.ramp_sample_rate != effective_rate) {
         self.ramp_sample_rate = effective_rate;
-        self.pcm_ramp.Configure(effective_rate);
         self.track_ramp.Configure(effective_rate);
     }
-    if (self.continuous) {
+    if (self.continuous.load(std::memory_order_acquire)) {
+        self.pcm_resampler.SetOutputSampleRate(effective_rate);
         self.MixContinuousPcmRt(output, count, channels);
         return;
     }

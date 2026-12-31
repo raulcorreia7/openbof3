@@ -3,6 +3,7 @@
 #include <engine/sim/host_bridge.hpp>
 
 #include <algorithm>
+#include <cmath>
 
 namespace sim {
 
@@ -119,6 +120,13 @@ StrView GameHost::ActiveGameId() const noexcept {
         return StrView{m_game_module_api->game_id};
     }
     return {};
+}
+
+f64 GameHost::NativeTickHz() const noexcept {
+    if (m_game_module_api == nullptr) return 0.0;
+    const f64 hz = contract::ModuleNativeTickHz(m_game_module_api, &m_services);
+    if (!std::isfinite(hz) || hz < 1.0 || hz > 1000.0) return 0.0;
+    return hz;
 }
 
 bool GameHost::IsLibraryMapped(StrView path_substring) noexcept {

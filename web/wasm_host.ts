@@ -88,6 +88,7 @@ interface RawWebWasmModule {
   _host_web_quick_load?: (slot: number) => number;
   _host_web_set_muted?: (muted: number) => void;
   _host_web_set_paused?: (paused: number) => void;
+  _host_web_set_output_sample_rate?: (hz: number) => void;
   _host_web_pcm_sample_rate?: () => number;
   _host_web_pcm_available_frames?: () => number;
   _host_web_pcm_buffer_ptr?: () => number;
@@ -113,6 +114,7 @@ export interface WebHostBindings {
   quickLoad(slot: number): boolean;
   setMuted(muted: boolean): boolean;
   setPaused(paused: boolean): boolean;
+  setOutputSampleRate(hz: number): boolean;
   pcmSampleRate(): number;
   pcmAvailableFrames(): number;
   drainPcm(maxFrames?: number): Float32Array | null;
@@ -205,6 +207,11 @@ export function bindWasmModule(raw: RawWebWasmModule): WebHostBindings {
     setPaused(paused): boolean {
       raw._host_web_set_paused?.(paused ? 1 : 0);
       return typeof raw._host_web_set_paused === "function";
+    },
+    setOutputSampleRate(hz): boolean {
+      const clamped = Math.max(8000, Math.floor(hz));
+      raw._host_web_set_output_sample_rate?.(clamped);
+      return typeof raw._host_web_set_output_sample_rate === "function";
     },
     pcmSampleRate(): number {
       return raw._host_web_pcm_sample_rate ? raw._host_web_pcm_sample_rate() : 48000;

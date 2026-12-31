@@ -7,6 +7,7 @@ export const MIN_JITTER_PREBUFFER_MS = 120;
 export const DEFAULT_JITTER_PREBUFFER_MS = 120;
 export const MIN_RING_CAPACITY_MS = 500;
 export const DEFAULT_RING_CAPACITY_MS = 600;
+export const MAX_DRC_SKEW = 0.005;
 export const AUDIO_WORKLET_PROCESSOR_NAME = "openbof-pcm-processor";
 
 export interface WorkletCoreConfig {
@@ -42,6 +43,7 @@ export class ClickFreeWorkletCore {
   readonly sampleRate: number;
   readonly capacityFrames: number;
   readonly prebufferFrames: number;
+  readonly targetFillFrames: number;
   readonly rampFrames: number;
 
   private readonly ring: Float32Array;
@@ -52,6 +54,19 @@ export class ClickFreeWorkletCore {
   private primed = false;
   private paused = false;
   private muted = false;
+  private pushesSincePrime = 0;
+
+  private readFrac = 0;
+  private prevL = 0;
+  private prevR = 0;
+  private currL = 0;
+  private currR = 0;
+  private haveSample = false;
+
+  private emaAvail = 0;
+  private drcIntegral = 0;
+  private drcSkew = 0;
+  private drcRatio = 1;
 
   private currentGain = 0;
   private startGain = 0;
@@ -74,9 +89,11 @@ export class ClickFreeWorkletCore {
     const prebufferMs = Math.max(MIN_JITTER_PREBUFFER_MS, config.prebufferMs ?? DEFAULT_JITTER_PREBUFFER_MS);
     const capacityMs = Math.max(MIN_RING_CAPACITY_MS, config.capacityMs ?? DEFAULT_RING_CAPACITY_MS, prebufferMs * 2);
     this.prebufferFrames = Math.ceil((this.sampleRate * prebufferMs) / 1000);
+    this.targetFillFrames = this.prebufferFrames;
     this.capacityFrames = Math.max(this.prebufferFrames + 128, Math.ceil((this.sampleRate * capacityMs) / 1000));
     this.rampFrames = computeRampFrames(this.sampleRate, config.rampMs ?? DEFAULT_COSINE_RAMP_MS);
     this.ring = new Float32Array(this.capacityFrames * 2);
+    this.emaAvail = this.targetFillFrames;
   }
 
   getBufferedFrames(): number {
@@ -85,6 +102,10 @@ export class ClickFreeWorkletCore {
 
   isPrimed(): boolean {
     return this.primed;
+  }
+
+  getDrcRatio(): number {
+    return this.drcRatio;
   }
 
   getUnderrunCount(): number {
@@ -126,6 +147,9 @@ export class ClickFreeWorkletCore {
       this.writeIndex = (this.writeIndex + 1) % this.capacityFrames;
       this.bufferedFrames += 1;
     }
+    if (this.primed) {
+      this.pushesSincePrime += 1;
+    }
     return frames - startFrame;
   }
 
@@ -146,6 +170,17 @@ export class ClickFreeWorkletCore {
     this.writeIndex = 0;
     this.bufferedFrames = 0;
     this.primed = false;
+    this.pushesSincePrime = 0;
+    this.readFrac = 0;
+    this.prevL = 0;
+    this.prevR = 0;
+    this.currL = 0;
+    this.currR = 0;
+    this.haveSample = false;
+    this.emaAvail = this.targetFillFrames;
+    this.drcIntegral = 0;
+    this.drcSkew = 0;
+    this.drcRatio = 1;
     if (Math.abs(this.lastLeft) > 1e-7 || Math.abs(this.lastRight) > 1e-7) {
       this.beginUnderrunDecay();
     } else {
@@ -175,10 +210,22 @@ export class ClickFreeWorkletCore {
 
   processBlock(outLeft: Float32Array, outRight: Float32Array): void {
     const frames = Math.min(outLeft.length, outRight.length);
+    if (this.primed && !this.paused && !this.muted && this.pushesSincePrime > 0 && frames > 0) {
+      this.updateDrc(frames);
+    }
+
+    const step = this.drcRatio;
     for (let i = 0; i < frames; i += 1) {
       if (!this.primed) {
         if (!this.paused && !this.muted && this.bufferedFrames >= this.prebufferFrames) {
           this.primed = true;
+          this.pushesSincePrime = 0;
+          this.haveSample = false;
+          this.readFrac = 0;
+          this.emaAvail = this.bufferedFrames;
+          this.drcIntegral = 0;
+          this.drcSkew = 0;
+          this.drcRatio = 1;
           this.decayActive = false;
           this.triggerRampTo(1);
         } else {
@@ -195,26 +242,39 @@ export class ClickFreeWorkletCore {
           this.lastRight = 0;
           continue;
         }
-        if (this.bufferedFrames === 0) {
+        if (this.bufferedFrames === 0 && !this.haveSample) {
           this.beginUnderrunDecay();
           this.writeUnderrunOrSilence(outLeft, outRight, i);
           continue;
         }
       }
 
-      if (this.bufferedFrames === 0) {
-        this.underrunCount += 1;
-        this.primed = false;
-        this.beginUnderrunDecay();
-        this.writeUnderrunOrSilence(outLeft, outRight, i);
-        continue;
+      if (!this.haveSample) {
+        if (!this.popNextFrame()) {
+          this.enterUnderrun(outLeft, outRight, i);
+          continue;
+        }
+        this.prevL = this.currL;
+        this.prevR = this.currR;
+        this.haveSample = true;
+        this.readFrac = 0;
+      } else {
+        this.readFrac += step;
+        let underran = false;
+        while (this.readFrac >= 1) {
+          if (!this.popNextFrame()) {
+            this.enterUnderrun(outLeft, outRight, i);
+            underran = true;
+            break;
+          }
+          this.readFrac -= 1;
+        }
+        if (underran) continue;
       }
 
-      const src = this.readIndex * 2;
-      const rawL = this.ring[src] ?? 0;
-      const rawR = this.ring[src + 1] ?? 0;
-      this.readIndex = (this.readIndex + 1) % this.capacityFrames;
-      this.bufferedFrames -= 1;
+      const frac = this.readFrac;
+      const rawL = this.prevL + (this.currL - this.prevL) * frac;
+      const rawR = this.prevR + (this.currR - this.prevR) * frac;
 
       const gain = this.nextGain();
       const l = rawL * gain;
@@ -224,6 +284,43 @@ export class ClickFreeWorkletCore {
       this.lastLeft = l;
       this.lastRight = r;
     }
+  }
+
+  private popNextFrame(): boolean {
+    if (this.bufferedFrames === 0) return false;
+    const src = this.readIndex * 2;
+    this.prevL = this.currL;
+    this.prevR = this.currR;
+    this.currL = this.ring[src] ?? 0;
+    this.currR = this.ring[src + 1] ?? 0;
+    this.readIndex = (this.readIndex + 1) % this.capacityFrames;
+    this.bufferedFrames -= 1;
+    return true;
+  }
+
+  private enterUnderrun(outLeft: Float32Array, outRight: Float32Array, index: number): void {
+    this.underrunCount += 1;
+    this.primed = false;
+    this.pushesSincePrime = 0;
+    this.haveSample = false;
+    this.readFrac = 0;
+    this.drcIntegral = 0;
+    this.drcSkew = 0;
+    this.drcRatio = 1;
+    this.beginUnderrunDecay();
+    this.writeUnderrunOrSilence(outLeft, outRight, index);
+  }
+
+  private updateDrc(blockFrames: number): void {
+    const dt = blockFrames / this.sampleRate;
+    const alpha = 1 - Math.exp(-dt / 0.35);
+    this.emaAvail += alpha * (this.bufferedFrames - this.emaAvail);
+    const err = (this.emaAvail - this.targetFillFrames) / Math.max(1, this.targetFillFrames);
+    this.drcIntegral = Math.max(-MAX_DRC_SKEW, Math.min(MAX_DRC_SKEW, this.drcIntegral + err * 0.004 * dt));
+    const desiredSkew = Math.max(-MAX_DRC_SKEW, Math.min(MAX_DRC_SKEW, 0.006 * err + this.drcIntegral));
+    const maxDelta = 0.02 * dt;
+    this.drcSkew = Math.max(this.drcSkew - maxDelta, Math.min(this.drcSkew + maxDelta, desiredSkew));
+    this.drcRatio = 1 + this.drcSkew;
   }
 
   private updateGainTarget(): void {

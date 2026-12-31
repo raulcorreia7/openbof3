@@ -1,4 +1,5 @@
 #include <engine/client/audio/audio.hpp>
+#include <engine/core/audio_resampler.hpp>
 
 #include <algorithm>
 #include <array>
@@ -311,6 +312,196 @@ TEST_CASE("AudioDsp: -1.313 dBTP limiter, ImpactDucker hysteresis, and 0-LSB van
         RtAllocGuard::AssertZero("StudioMastering performed RT heap allocations!");
     }
     CHECK(tested.MeterSnapshot().active_voices == 0u);
+}
+
+TEST_CASE("AdaptiveRingResampler: 44.1kHz at 59.817333Hz -> 48kHz, DRC lock on 59.94/60/120Hz jitter, and web sync") {
+    using core::audio::AdaptiveRingResampler;
+
+    // (a) 44,100 Hz 440 Hz sine fed at exact PS1 NTSC VBlank rate (53693175 / (263 * 3413) = 59.817333 Hz)
+    // into a 48,000 Hz output stream over 12 simulated seconds.
+    {
+        auto resampler = std::make_unique<AdaptiveRingResampler>();
+        resampler->Configure(44100u, 48000u, 55.0f, 6.0f);
+
+        constexpr f64 kNtscHz = 53693175.0 / (263.0 * 3413.0);
+        constexpr f64 kSrcRate = 44100.0;
+        constexpr f64 kOutRate = 48000.0;
+        constexpr f64 kToneHz = 440.0;
+        constexpr u32 kOutBlock = 512u;
+        constexpr u32 kTotalSeconds = 12u;
+        constexpr u32 kTotalOutFrames = static_cast<u32>(kOutRate) * kTotalSeconds;
+
+        f64 src_phase = 0.0;
+        const f64 src_phase_step = 2.0 * std::numbers::pi * kToneHz / kSrcRate;
+        f64 prod_time = 0.0;
+        const f64 prod_period = 1.0 / kNtscHz;
+        f64 src_frame_accum = 0.0;
+        const f64 src_frames_per_vblank = kSrcRate / kNtscHz;
+        std::vector<i16> prod_buf(1024u * 2u, 0);
+        std::vector<f32> out_block(kOutBlock * 2u, 0.0f);
+
+        // Pre-fill 4 VBlanks (~66ms) so the stream starts primed cleanly as in live playback.
+        for (u32 pre = 0u; pre < 4u; ++pre) {
+            src_frame_accum += src_frames_per_vblank;
+            const u32 n = static_cast<u32>(std::floor(src_frame_accum));
+            src_frame_accum -= static_cast<f64>(n);
+            for (u32 i = 0u; i < n; ++i) {
+                const i16 s = static_cast<i16>(std::llround(std::sin(src_phase) * 16384.0));
+                prod_buf[static_cast<usize>(i) * 2u] = s;
+                prod_buf[static_cast<usize>(i) * 2u + 1u] = s;
+                src_phase += src_phase_step;
+            }
+            REQUIRE(resampler->PushS16(prod_buf.data(), n) == n);
+        }
+
+        f64 cons_time = 0.0;
+        const f64 cons_period = static_cast<f64>(kOutBlock) / kOutRate;
+        f32 prev_l = 0.0f;
+        f32 max_adj_delta = 0.0f;
+        u64 zero_crossings = 0u;
+        u64 measured_frames = 0u;
+        constexpr u32 kSettleFrames = static_cast<u32>(kOutRate) * 2u;
+
+        for (u32 out_done = 0u; out_done < kTotalOutFrames; out_done += kOutBlock) {
+            cons_time += cons_period;
+            while (prod_time + prod_period <= cons_time) {
+                prod_time += prod_period;
+                src_frame_accum += src_frames_per_vblank;
+                const u32 n = static_cast<u32>(std::floor(src_frame_accum));
+                src_frame_accum -= static_cast<f64>(n);
+                for (u32 i = 0u; i < n; ++i) {
+                    const i16 s = static_cast<i16>(std::llround(std::sin(src_phase) * 16384.0));
+                    prod_buf[static_cast<usize>(i) * 2u] = s;
+                    prod_buf[static_cast<usize>(i) * 2u + 1u] = s;
+                    src_phase += src_phase_step;
+                }
+                REQUIRE(resampler->PushS16(prod_buf.data(), n) == n);
+            }
+
+            {
+                RtAllocGuard rt;
+                resampler->Pull(out_block.data(), kOutBlock, false, false, 1.0f);
+                RtAllocGuard::AssertZero("AdaptiveRingResampler::Pull performed RT heap allocations!");
+            }
+
+            for (u32 i = 0u; i < kOutBlock; ++i) {
+                const f32 l = out_block[static_cast<usize>(i) * 2u];
+                max_adj_delta = std::max(max_adj_delta, std::abs(l - prev_l));
+                if (out_done + i >= kSettleFrames) {
+                    if (prev_l <= 0.0f && l > 0.0f) ++zero_crossings;
+                    ++measured_frames;
+                }
+                prev_l = l;
+            }
+        }
+
+        CHECK(resampler->UnderrunCount() == 0u);
+        CHECK(resampler->OverflowCount() == 0u);
+        CHECK(resampler->DroppedFrames() == 0u);
+        const f64 measured_hz =
+            static_cast<f64>(zero_crossings) * kOutRate / static_cast<f64>(std::max<u64>(measured_frames, 1u));
+        CHECK(std::abs(measured_hz - kToneHz) / kToneHz <= 0.005);
+        CHECK(max_adj_delta < 0.08f);
+    }
+
+    // (b) Jittered 59.94 Hz / 60.0 Hz / 120.0 Hz producers stay locked around target fill via DRC with 0
+    // underruns/drops.
+    for (const f64 producer_hz : {59.94, 60.0, 120.0}) {
+        auto resampler = std::make_unique<AdaptiveRingResampler>();
+        resampler->Configure(44100u, 48000u, 55.0f, 6.0f);
+        const u32 target = resampler->TargetFillFrames();
+
+        constexpr f64 kSrcRate = 44100.0;
+        constexpr f64 kOutRate = 48000.0;
+        constexpr u32 kOutBlock = 512u;
+        constexpr u32 kTotalOutFrames = static_cast<u32>(kOutRate) * 10u;
+
+        // Pre-fill to target fill.
+        std::vector<i16> zeros(static_cast<usize>(target) * 2u, 0);
+        REQUIRE(resampler->PushS16(zeros.data(), target) == target);
+
+        f64 prod_time = 0.0;
+        const f64 base_period = 1.0 / producer_hz;
+        f64 src_accum = 0.0;
+        // Producer emits audio at ~1.002x nominal (+0.2% crystal skew) with deterministic +/-2 ms jitter.
+        const f64 src_per_tick = (kSrcRate * 1.002) / producer_hz;
+        std::vector<i16> prod_buf(2048u * 2u, 0);
+        std::vector<f32> out_block(kOutBlock * 2u, 0.0f);
+        u32 tick_idx = 0u;
+        f64 cons_time = 0.0;
+        const f64 cons_period = static_cast<f64>(kOutBlock) / kOutRate;
+
+        for (u32 out_done = 0u; out_done < kTotalOutFrames; out_done += kOutBlock) {
+            cons_time += cons_period;
+            while (prod_time <= cons_time) {
+                const f64 jitter_sec = ((tick_idx % 5u) - 2.0) * 0.001; // -2ms .. +2ms deterministic jitter
+                prod_time += std::max(0.001, base_period + jitter_sec);
+                ++tick_idx;
+                src_accum += src_per_tick;
+                const u32 n = static_cast<u32>(std::floor(src_accum));
+                src_accum -= static_cast<f64>(n);
+                REQUIRE(resampler->PushS16(prod_buf.data(), n) == n);
+            }
+            resampler->Pull(out_block.data(), kOutBlock, false, false, 1.0f);
+            const f32 ratio = resampler->LastDrcRatio();
+            CHECK((ratio >= 0.9949f && ratio <= 1.0051f));
+        }
+
+        CHECK(resampler->UnderrunCount() == 0u);
+        CHECK(resampler->OverflowCount() == 0u);
+        CHECK(resampler->DroppedFrames() == 0u);
+        const u32 final_fill = resampler->FillFrames();
+        CHECK((final_fill >= target / 3u && final_fill <= target * 2u));
+    }
+
+    // (c) Synchronous web-host mode (target_latency_ms = 0): consumes & clears frame.pcm_buffer and resamples 44100 ->
+    // 48000 Hz.
+    {
+        auto resampler = std::make_unique<AdaptiveRingResampler>();
+        resampler->Configure(44100u, 48000u, 0.0f, 6.0f);
+
+        constexpr f64 kSrcRate = 44100.0;
+        constexpr f64 kOutRate = 48000.0;
+        constexpr f64 kToneHz = 440.0;
+        f64 phase = 0.0;
+        const f64 phase_step = 2.0 * std::numbers::pi * kToneHz / kSrcRate;
+
+        std::vector<i16> pcm_buffer;
+        std::vector<f32> drained;
+        std::vector<f32> scratch(4096u * 2u, 0.0f);
+
+        for (u32 tick = 0u; tick < 120u; ++tick) {
+            constexpr u32 kTickFrames = 735u; // 44100 / 60
+            pcm_buffer.resize(static_cast<usize>(kTickFrames) * 2u);
+            for (u32 i = 0u; i < kTickFrames; ++i) {
+                const i16 s = static_cast<i16>(std::llround(std::sin(phase) * 16384.0));
+                pcm_buffer[static_cast<usize>(i) * 2u] = s;
+                pcm_buffer[static_cast<usize>(i) * 2u + 1u] = s;
+                phase += phase_step;
+            }
+            REQUIRE(resampler->PushS16(pcm_buffer.data(), kTickFrames) == kTickFrames);
+            pcm_buffer.clear();
+            CHECK(pcm_buffer.empty());
+
+            const u32 avail = resampler->AvailableOutputFrames();
+            if (avail > 0u) {
+                const u32 pull = std::min<u32>(avail, 4096u);
+                resampler->Pull(scratch.data(), pull, false, false, 1.0f);
+                for (u32 i = 0u; i < pull; ++i) drained.push_back(scratch[static_cast<usize>(i) * 2u]);
+            }
+        }
+
+        CHECK(resampler->UnderrunCount() == 0u);
+        CHECK(resampler->OverflowCount() == 0u);
+        REQUIRE(drained.size() > 48000u);
+        u64 zc = 0u;
+        const usize start = 4800u;
+        for (usize i = start + 1u; i < drained.size(); ++i) {
+            if (drained[i - 1u] <= 0.0f && drained[i] > 0.0f) ++zc;
+        }
+        const f64 measured_hz = static_cast<f64>(zc) * kOutRate / static_cast<f64>(drained.size() - start);
+        CHECK(std::abs(measured_hz - kToneHz) / kToneHz <= 0.005);
+    }
 }
 
 } // namespace

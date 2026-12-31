@@ -419,15 +419,19 @@ void Client::OpenStreamAndMedia() {
     const Str& content_source = !options.disc.empty() ? options.disc : options.disc_url;
     const bool pack_mode = !options.packs.empty() && content_source.empty();
     if (options.standalone && !pack_mode && !stream && options.pcm_out.empty()) return;
-    m_session.tick_seconds = ResolveTickSeconds(stream, m_session.tick_seconds);
+    const f64 native_tick_hz = m_sim.host.NativeTickHz();
+    const f64 fallback_tick_seconds = native_tick_hz > 0.0 ? (1.0 / native_tick_hz) : m_session.tick_seconds;
+    m_session.tick_seconds = ResolveTickSeconds(stream, fallback_tick_seconds);
     OpenPcmCapture(options.pcm_out, stream != nullptr || m_sim.host.IsModuleContract());
     const u32 stream_rate = stream ? stream->sample_rate : 0u;
+    const bool expect_continuous_pcm = (stream != nullptr) || (native_tick_hz > 0.0);
     const platform::os::DynLib empty_adapter{};
     const platform::os::DynLib& adapter_ref = m_adapter ? *m_adapter : empty_adapter;
     if (!m_present.media.Open(adapter_ref, content_source.c_str(), *movie ? movie : nullptr, &m_sim.bridge.media_names,
-                              options.mute_audio, stream_rate, &m_core.vfs, !options.pcm_out.empty()))
+                              options.mute_audio, stream_rate, &m_core.vfs, !options.pcm_out.empty(),
+                              expect_continuous_pcm))
         throw std::runtime_error("media initialization failed");
-    m_present.media.SetAudioMastering(!options.vanilla, !options.vanilla);
+    m_present.media.SetAudioMastering(!options.vanilla && !expect_continuous_pcm, !options.vanilla);
 }
 
 void Client::SyncViewportForFrame() noexcept {

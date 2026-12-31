@@ -1,6 +1,7 @@
 #pragma once
 
 #include <engine/core/audio_ramp.hpp>
+#include <engine/core/audio_resampler.hpp>
 #include <engine/core/format_adapters.hpp>
 
 #include "../media.hpp"
@@ -111,15 +112,11 @@ struct Media::Playlist {
     // Pause the game score during previews so cancelling resumes at the same sample.
     Stream score, preview;
     // The device callback sees only owned samples. It never calls into a game module.
-    SPSCRingBuffer<Vec2, 16384> pcm;
+    core::audio::AdaptiveRingResampler pcm_resampler{};
     u64 submitted = 0;
-    u64 dropped = 0;
-    std::atomic<u64> underruns{0};
-    bool primed = false;
-    bool continuous = false;
+    std::atomic<bool> continuous{false};
     bool skip_audio_decode = false;
     std::atomic<f32> music_gain{1.0f};
-    core::audio::CosineRampEnvelope pcm_ramp{};
     core::audio::CosineRampEnvelope track_ramp{};
     u32 ramp_sample_rate = 0u;
     u32 last_active_id = 0u;

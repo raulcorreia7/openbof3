@@ -543,17 +543,10 @@ typedef struct EngineUI {
 /* Pure C POD memory telemetry snapshot for the 5-tier arena + TLSF allocators. */
 typedef struct EngineMemoryTelemetry {
     uint64_t frame_index;
-    size_t frame_used;
-    size_t frame_committed;
-    size_t frame_high_water;
-    size_t previous_frame_used;
+    size_t frame_used, frame_committed, frame_high_water, previous_frame_used;
     uint64_t scene_generation;
-    size_t scene_used;
-    size_t scene_committed;
-    size_t scene_high_water;
-    size_t tlsf_used;
-    size_t tlsf_capacity;
-    size_t tlsf_live_blocks;
+    size_t scene_used, scene_committed, scene_high_water;
+    size_t tlsf_used, tlsf_capacity, tlsf_live_blocks;
 } EngineMemoryTelemetry;
 
 /* Flat C POD event bridge handles & callback (zero STL/RTTI across DLL boundary). */
@@ -599,20 +592,15 @@ typedef struct EngineServices {
     uint64_t (*frame_index)(void* host);
     uint64_t (*rng_next_u64)(void* host, uint64_t stream_id);
 
-    /* Optional tail. Only call from the module thread. The host owns one
-     * zero-filled block per activation. Request the same size and alignment
-     * on every call. Destroy nontrivial objects in on_unload before release. */
+    /* Optional tail (module thread only): host-owned zero-filled instance storage; destroy in on_unload. */
     void* (*instance_storage)(void* host, size_t size, size_t alignment);
     bool (*read_input)(void* host, EngineGameInput* out);
-    /* Submit from on_tick or on_render_extract after activation. The host
-     * copies the complete frame. Failure preserves the previous frame. */
+    /* Submit from on_tick or on_render_extract after activation; failure preserves previous frame. */
     bool (*draw_2d)(void* host, const EngineDrawList* frame);
-    /* Optional tail: flat C system registration into the host PhaseScheduler.
-     * Systems registered here are automatically removed before module unload. */
+    /* Optional tail: flat C system registration into the host PhaseScheduler; auto-removed on unload. */
     bool (*register_system)(void* host, uint8_t phase, const char* system_id, EngineSimSystemFn fn, void* user_data,
                             int32_t priority);
-    /* Optional tail: submit triangles, HUD labels, and telemetry counters after draw_2d.
-     * The host copies all arrays and strings; failure preserves previous HUD data. */
+    /* Optional tail: submit triangles, HUD labels, and telemetry counters after draw_2d. */
     bool (*submit_hud)(void* host, const EngineFrameHud* hud);
     /* Optional tail: versioned service tables for 3D scene/sprite rendering, audio, VFS, and UI. */
     const EngineRender* render;
@@ -647,6 +635,8 @@ typedef struct GameModuleApi {
                               size_t capacity, size_t* out_size) ENGINE_ABI_DEFAULT(NULL);
     bool (*exec_dev_command)(const EngineServices* services, EngineStrView command_line, char* out_reply,
                              size_t capacity, size_t* out_size) ENGINE_ABI_DEFAULT(NULL);
+    /* v1.5 optional tail: exact native simulation tick rate in Hz (0.0 = host default 60.0 Hz). */
+    double (*native_tick_hz)(const EngineServices* services) ENGINE_ABI_DEFAULT(NULL);
 } GameModuleApi;
 
 typedef const GameModuleApi* (*EngineGameModuleGetApiFn)(void);
@@ -774,23 +764,27 @@ static inline bool engine_validate_game_module_abi(const GameModuleApi* module_a
            module_api->struct_size >= (uint32_t)offsetof(GameModuleApi, reload_mods) && module_api->game_id &&
            module_api->game_id[0] != '\0';
 }
-static inline bool engine_module_supports_reload_mods(const GameModuleApi* module_api) {
-    return engine_validate_game_module_abi(module_api) &&
-           module_api->struct_size >=
-               (uint32_t)(offsetof(GameModuleApi, reload_mods) + sizeof(module_api->reload_mods)) &&
-           module_api->reload_mods != NULL;
+static inline bool engine_module_supports_reload_mods(const GameModuleApi* m) {
+    return engine_validate_game_module_abi(m) &&
+           m->struct_size >= (uint32_t)(offsetof(GameModuleApi, reload_mods) + sizeof(m->reload_mods)) &&
+           m->reload_mods != NULL;
 }
-static inline bool engine_module_supports_query_domain_json(const GameModuleApi* module_api) {
-    return engine_validate_game_module_abi(module_api) &&
-           module_api->struct_size >=
-               (uint32_t)(offsetof(GameModuleApi, query_domain_json) + sizeof(module_api->query_domain_json)) &&
-           module_api->query_domain_json != NULL;
+static inline bool engine_module_supports_query_domain_json(const GameModuleApi* m) {
+    return engine_validate_game_module_abi(m) &&
+           m->struct_size >= (uint32_t)(offsetof(GameModuleApi, query_domain_json) + sizeof(m->query_domain_json)) &&
+           m->query_domain_json != NULL;
 }
-static inline bool engine_module_supports_exec_dev_command(const GameModuleApi* module_api) {
-    return engine_validate_game_module_abi(module_api) &&
-           module_api->struct_size >=
-               (uint32_t)(offsetof(GameModuleApi, exec_dev_command) + sizeof(module_api->exec_dev_command)) &&
-           module_api->exec_dev_command != NULL;
+static inline bool engine_module_supports_exec_dev_command(const GameModuleApi* m) {
+    return engine_validate_game_module_abi(m) &&
+           m->struct_size >= (uint32_t)(offsetof(GameModuleApi, exec_dev_command) + sizeof(m->exec_dev_command)) &&
+           m->exec_dev_command != NULL;
+}
+static inline double engine_module_native_tick_hz(const GameModuleApi* m, const EngineServices* services) {
+    if (!engine_validate_game_module_abi(m) ||
+        m->struct_size < (uint32_t)(offsetof(GameModuleApi, native_tick_hz) + sizeof(m->native_tick_hz)) ||
+        m->native_tick_hz == NULL)
+        return 0.0;
+    return m->native_tick_hz(services);
 }
 
 #undef ENGINE_ABI_DEFAULT

@@ -593,6 +593,13 @@ bool ModuleExecDevCommand(const sdk::HostServiceTable* services, sdk::StrView co
     return slot->host->ExecuteCommand(cmd, out_reply, capacity, out_size);
 }
 
+double ModuleNativeTickHz(const sdk::HostServiceTable* /*services*/) {
+    if (psx::IsPalVideoMode()) {
+        return static_cast<double>(psx::kPalRateNum) / static_cast<double>(psx::kPalRateDen);
+    }
+    return static_cast<double>(psx::kNtscRateNum) / static_cast<double>(psx::kNtscRateDen);
+}
+
 const sdk::GameModuleContract kDecompModuleApi{
     sdk::kContractABIVersion,
     static_cast<u32>(sizeof(sdk::GameModuleContract)),
@@ -610,6 +617,7 @@ const sdk::GameModuleContract kDecompModuleApi{
     &ModuleReloadMods,
     &ModuleQueryDomainJson,
     &ModuleExecDevCommand,
+    &ModuleNativeTickHz,
 };
 
 } // namespace
