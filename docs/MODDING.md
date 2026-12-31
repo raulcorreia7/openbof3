@@ -2,13 +2,19 @@
 
 ## Built-in packs
 
-| Pack                                                               | Role                                                                                                                                         |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`base`](../games/bof3/packs/base/pack.toml)                       | Base campaign rules manifest (`bof3.base`).                                                                                                  |
-| [`enhanced_modern`](../games/bof3/packs/enhanced_modern/pack.toml) | Optional modern balance rules (enemy scaling, adjustable world difficulty, smoother hit rolls, item-drop protection, and per-turn recovery). |
-| [`vanilla_caps`](../games/bof3/packs/vanilla_caps/pack.toml)       | Opt-in original PlayStation limits (party size, stats, level, gear slots, item stacks, zenny, and village food).                             |
-| [`escape_rule`](../games/bof3/packs/escape_rule/pack.toml)         | Example strict Luau `combat_formula/escape` rule override.                                                                                   |
-| [`menu_labels`](../games/bof3/packs/menu_labels/pack.toml)         | Example TOML `[[menu_label]]` localization override.                                                                                         |
+The base pack supplies the campaign rules. The [catalog](../games/bof3/packs/catalog.toml) lists
+the optional packs. See [client setup](architecture/client.md#configure-modern-rules-and-classic-caps)
+for launch examples.
+
+| Pack                                                           | Role                                          |
+| -------------------------------------------------------------- | --------------------------------------------- |
+| [`base`](../games/bof3/packs/base/pack.toml)                   | Default campaign rules.                       |
+| [`modern_preset`](../games/bof3/packs/modern_preset/pack.toml) | Groups the four optional rules below.         |
+| [`world_tier`](../games/bof3/packs/world_tier/pack.toml)       | Scales enemy stats and reduces hazard damage. |
+| [`true_hit_2rn`](../games/bof3/packs/true_hit_2rn/pack.toml)   | Applies a two-roll curve to hit chances.      |
+| [`drop_pity`](../games/bof3/packs/drop_pity/pack.toml)         | Guarantees a rare drop at the pity threshold. |
+| [`turn_regen`](../games/bof3/packs/turn_regen/pack.toml)       | Restores HP and AP each turn.                 |
+| [`vanilla_caps`](../games/bof3/packs/vanilla_caps/pack.toml)   | Restores [classic limits](#classic-limits).   |
 
 A dialogue pack supplies a root `dialogue.toml` using version 1. `locales/<locale>.toml` files are
 deep-merged in selected-pack order for every line, speaker, choice, and ending key. Select at most
@@ -136,10 +142,8 @@ Run all `data.luau` scripts in pack order, then all `data-updates.luau` scripts,
 `data-final-fixes.luau` scripts. Only validated prototype changes carry over to play. Register
 event handlers, systems, rules, and UI in the control script.
 
-The [enhanced_modern pack](../games/bof3/packs/enhanced_modern/scripts/data.luau) registers modern
-rules data, and the [escape_rule pack](../games/bof3/packs/escape_rule/scripts/data.luau) evaluates
-a strict Luau formula during stage 1. A minimal timing change uses the campaign's `timing`
-category.
+The [base data script](../games/bof3/packs/base/scripts/data.luau) registers the `retail_base`
+prototype with `data.extend`. To change menu repeat timing, use the campaign's `timing` category.
 
 ```luau
 data.extend({
@@ -147,7 +151,7 @@ data.extend({
 })
 ```
 
-The campaign also accepts `menu_label`, `combat_formula`, `encounter`, and `progression` records.
+The campaign also accepts `encounter` and `progression` records.
 The SDK can validate additional schemas registered by other games.
 
 ### Stage 2 (`scripts/control.luau`)
