@@ -71,6 +71,20 @@ constexpr std::array<StrView, 11> kPartyTags{{
     "WH",
 }};
 
+constexpr std::array<StrView, 11> kPartyPortraitSrc{{
+    "game://ui/portrait_ryu.png",
+    "game://ui/portrait_nina.png",
+    "game://ui/portrait_garr.png",
+    "game://ui/portrait_teepo.png",
+    "game://ui/portrait_rei.png",
+    "game://ui/portrait_momo.png",
+    "game://ui/portrait_peco.png",
+    "game://ui/portrait_ryu.png",
+    "game://ui/portrait_nina.png",
+    "game://ui/portrait_ryu.png",
+    "game://ui/portrait_ryu.png",
+}};
+
 struct GeneCatalogRow {
     StrView name{};
     i64 ap_cost = 0;
@@ -583,10 +597,12 @@ void UiRmlBridge::PushFrameBindings(const sdk::HostServiceTable* services, const
             const Str prefix = std::format("party[{}].", i);
             const Str name = ResolveCharacterName(m.id);
             const Str tag = m.id < kPartyTags.size() ? Str{kPartyTags[m.id]} : Str{"PC"};
+            const Str portrait_src = m.id < kPartyPortraitSrc.size() ? Str{kPartyPortraitSrc[m.id]} : Str{};
             const i64 hp_pct = SafePercent(m.hp, m.max_hp);
             const i64 ap_pct = SafePercent(m.ap, m.max_ap);
             BindText(ui, prefix + "name", name);
             BindText(ui, prefix + "portrait_tag", tag);
+            BindText(ui, prefix + "portrait_src", portrait_src);
             BindInt(ui, prefix + "level", std::max<i64>(1, static_cast<i64>(m.level)));
             BindInt(ui, prefix + "hp", static_cast<i64>(m.hp));
             BindInt(ui, prefix + "max_hp", std::max<i64>(1, static_cast<i64>(m.max_hp)));

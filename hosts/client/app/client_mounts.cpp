@@ -162,11 +162,11 @@ public:
         for (u32 x = 0u; x < w; ++x) {
             const u32 edge = std::min({x, y, w - 1u - x, h - 1u - y});
             if (edge == 0u) {
-                set_px(x, y, 230u, 238u, 252u, 255u);
+                set_px(x, y, 24u, 26u, 20u, 255u);
             } else if (edge == 1u) {
-                set_px(x, y, 110u, 146u, 230u, 255u);
+                set_px(x, y, 186u, 180u, 140u, 255u);
             } else if (edge == 2u) {
-                set_px(x, y, 36u, 82u, 184u, 250u);
+                set_px(x, y, 136u, 132u, 100u, 255u);
             } else {
                 set_px(x, y, 0u, 0u, 0u, 0u);
             }
@@ -275,12 +275,12 @@ public:
             bool border;
         };
         constexpr std::array<DefaultChromeSpec, 6u> kDefaults{{
-            {"ui/chrome/window_frame_9slice.png", 40u, 40u, true, 20u, 54u, 140u, 242u, true},
-            {"ui/chrome/corner_ornaments.png", 32u, 32u, false, 110u, 146u, 230u, 220u, true},
-            {"ui/chrome/icons_8x8.png", 16u, 16u, false, 255u, 230u, 128u, 255u, true},
-            {"ui/chrome/cursor_hand.png", 16u, 16u, false, 255u, 242u, 168u, 255u, true},
-            {"ui/chrome/hp_ap_gauge.png", 16u, 12u, false, 8u, 18u, 48u, 220u, true},
-            {"ui/chrome/dividers.png", 16u, 4u, false, 110u, 146u, 230u, 255u, false},
+            {"ui/chrome/window_frame_9slice.png", 40u, 40u, true, 28u, 30u, 24u, 242u, true},
+            {"ui/chrome/corner_ornaments.png", 32u, 32u, false, 186u, 180u, 140u, 235u, true},
+            {"ui/chrome/icons_8x8.png", 16u, 16u, false, 243u, 221u, 94u, 255u, true},
+            {"ui/chrome/cursor_hand.png", 16u, 16u, false, 246u, 232u, 184u, 255u, true},
+            {"ui/chrome/hp_ap_gauge.png", 16u, 12u, false, 14u, 16u, 12u, 235u, true},
+            {"ui/chrome/dividers.png", 16u, 4u, false, 136u, 132u, 100u, 255u, false},
         }};
         for (const auto& spec : kDefaults) {
             const Str path_str{spec.path};

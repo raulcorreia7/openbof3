@@ -1473,6 +1473,41 @@ TEST_CASE("UiActionRouter routes all pilot screen actions, respects vanilla bypa
     const std::array<u8, 12> msg{'H', 'e', 'l', 'l', 'o', 0x3Cu, 0x20u, 'R', 'y', 'u', 0x5Du, 0x00u};
     CHECK(TextI18nBridge::DecodeBof3MessageBytes(msg.data(), msg.size()) == "Hello, Ryu!");
 
+    // Party portrait_src binds real disc-extracted portrait textures instead of placeholder tags.
+    struct PortraitSpy {
+        Str p0_src;
+        Str p1_src;
+    } pspy{};
+    sdk::UIServiceTable pui{};
+    pui.abi_version = sdk::kContractABIVersion;
+    pui.struct_size = sizeof(sdk::UIServiceTable);
+    pui.get_replaced_ui_screens_mask = [](void*) -> u32 { return 1u << static_cast<u32>(UiScreenId::BattleHud); };
+    pui.set_value = [](void* h, const char* key, const sdk::UIValue* val) -> bool {
+        if (h == nullptr || key == nullptr || val == nullptr || val->kind != sdk::kUIText || val->text == nullptr) {
+            return true;
+        }
+        auto* s = static_cast<PortraitSpy*>(h);
+        if (StrView{key} == "party[0].portrait_src") s->p0_src.assign(val->text);
+        if (StrView{key} == "party[1].portrait_src") s->p1_src.assign(val->text);
+        return true;
+    };
+    sdk::HostServiceTable psvc{};
+    psvc.abi_version = sdk::kContractABIVersion;
+    psvc.struct_size = sizeof(sdk::HostServiceTable);
+    psvc.capability_flags = sdk::kServiceCapUI;
+    psvc.host = &pspy;
+    psvc.ui = &pui;
+
+    UiRmlBridge pbridge;
+    pbridge.Attach(nullptr, false);
+    WorldState pw{};
+    pw.party_count = 2u;
+    pw.party[0] = {.id = 2u, .level = 20u, .hp = 999u, .max_hp = 999u, .ap = 994u, .max_ap = 999u}; // Garr
+    pw.party[1] = {.id = 0u, .level = 20u, .hp = 850u, .max_hp = 900u, .ap = 120u, .max_ap = 150u}; // Ryu
+    pbridge.PushFrameBindings(&psvc, pw, 42.0);
+    CHECK(pspy.p0_src == "game://ui/portrait_garr.png");
+    CHECK(pspy.p1_src == "game://ui/portrait_ryu.png");
+
     HookSystem::ResetAll();
 }
 

@@ -10,16 +10,18 @@
 <body data-model="bof3_ui">
     <ui-focus-scope id="dialogue-scope">
         <div id="dialogue-overlay" class="ui-dialogue-box">
-            <div class="ui-panel-header" data-if="dialogue.speaker != ''">{{dialogue.speaker}}</div>
-            <p id="dialogue-body-text">{{dialogue.body}}</p>
-            <div id="dialogue-choices" class="ui-actions-row" data-if="dialogue.choices.size > 0">
-                <button data-for="choice : dialogue.choices" data-action="dialogue.choice_select" data-attr-value="it_index" class="ui-touch-target" nav-up="auto" nav-down="dialogue-next" nav-left="auto" nav-right="auto">{{choice}}</button>
-            </div>
-            <div class="ui-actions-row">
-                <button id="dialogue-next" data-action="dialogue.advance" class="ui-touch-target ui-cta-focal" nav-up="dialogue-choices" nav-down="auto" nav-left="auto" nav-right="auto">
-                    <ui-glyph action="confirm"></ui-glyph>Continue
-                </button>
-                <ui-key-hint action="cancel" label="Skip / Back" />
+            <div class="ui-dialogue-inner">
+                <div class="ui-panel-header" data-if="dialogue.speaker != ''">{{dialogue.speaker}}</div>
+                <p id="dialogue-body-text">{{dialogue.body}}</p>
+                <div id="dialogue-choices" class="ui-actions-row" data-if="dialogue.choices.size > 0">
+                    <button data-for="choice : dialogue.choices" data-action="dialogue.choice_select" data-attr-value="it_index" class="ui-touch-target" nav-up="auto" nav-down="dialogue-next" nav-left="auto" nav-right="auto">{{choice}}</button>
+                </div>
+                <div class="ui-actions-row">
+                    <button id="dialogue-next" data-action="dialogue.advance" class="ui-touch-target ui-cta-focal" nav-up="dialogue-choices" nav-down="auto" nav-left="auto" nav-right="auto">
+                        <ui-glyph action="confirm"></ui-glyph>Continue
+                    </button>
+                    <ui-key-hint action="cancel" label="Skip / Back" />
+                </div>
             </div>
         </div>
     </ui-focus-scope>

@@ -31,7 +31,8 @@
             <div id="camp-party-grid" class="ui-roster-grid">
                 <div data-for="member : party" class="ui-portrait-card">
                     <div class="ui-portrait-frame">
-                        <span>{{member.portrait_tag}}</span>
+                        <img class="ui-portrait-img" data-attr-src="member.portrait_src" data-if="member.portrait_src != ''" />
+                        <span data-if="member.portrait_src == ''">{{member.portrait_tag}}</span>
                     </div>
                     <div class="ui-stat-bar">
                         <span>{{member.name}} (Lv.{{member.level}})</span>
