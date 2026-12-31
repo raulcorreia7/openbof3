@@ -47,6 +47,19 @@ void SyncIdbfsSaves() noexcept {
     // clang-format on
 }
 
+bool DetectWebGpuSupport() noexcept {
+    // clang-format off
+    const int supported = EM_ASM_INT({
+        try {
+            return (typeof navigator !== 'undefined' && !!navigator.gpu) ? 1 : 0;
+        } catch (e) {
+            return 0;
+        }
+    });
+    // clang-format on
+    return supported != 0;
+}
+
 void StartMainLoop(FrameCallback callback, void* user_data) noexcept {
     emscripten_set_main_loop_arg(callback, user_data, 0, 0);
 }

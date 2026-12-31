@@ -1,4 +1,5 @@
 #include <engine/platform/sdl/audio_device.hpp>
+#include <engine/sim/rewind.hpp>
 
 #include "internal.hpp"
 
@@ -188,6 +189,7 @@ SynthBusHandle SoundWorld::AllocateSynthBusHandle() noexcept {
 
 bool SoundWorld::PlayClip(const AudioClip* clip, Vec3 world_pos, f32 gain, bool looping,
                           VoiceHandle* out_handle) noexcept {
+    if (sim::IsResimulating()) return false;
     if (clip == nullptr || clip->pcm_interleaved.empty()) return false;
     const VoiceHandle handle = AllocateVoiceHandle();
     AudioCommand cmd{};

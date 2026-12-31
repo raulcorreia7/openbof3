@@ -36,6 +36,63 @@ namespace {
     return impl.has_gl ? "webgl2" : "webgl2-headless";
 }
 
+constexpr const char* kWebGl2VertexShader = R"glsl(#version 300 es
+precision highp float;
+layout(location = 0) in vec3 a_pos;
+layout(location = 1) in vec4 a_color;
+out vec4 v_color;
+void main() {
+    v_color = a_color;
+    gl_Position = vec4(a_pos, 1.0);
+}
+)glsl";
+
+constexpr const char* kWebGl2FragmentShader = R"glsl(#version 300 es
+precision mediump float;
+in vec4 v_color;
+out vec4 o_color;
+void main() {
+    o_color = v_color;
+}
+)glsl";
+
+[[nodiscard]] GLuint CompileWebGl2Shader(GLenum type, const char* src) noexcept {
+    const GLuint sh = glCreateShader(type);
+    if (sh == 0u) return 0u;
+    glShaderSource(sh, 1, &src, nullptr);
+    glCompileShader(sh);
+    GLint ok = 0;
+    glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+    if (ok == 0) {
+        glDeleteShader(sh);
+        return 0u;
+    }
+    return sh;
+}
+
+[[nodiscard]] GLuint CreateWebGl2DefaultProgram() noexcept {
+    const GLuint vs = CompileWebGl2Shader(GL_VERTEX_SHADER, kWebGl2VertexShader);
+    const GLuint fs = CompileWebGl2Shader(GL_FRAGMENT_SHADER, kWebGl2FragmentShader);
+    if (vs == 0u || fs == 0u) {
+        if (vs != 0u) glDeleteShader(vs);
+        if (fs != 0u) glDeleteShader(fs);
+        return 0u;
+    }
+    const GLuint prog = glCreateProgram();
+    glAttachShader(prog, vs);
+    glAttachShader(prog, fs);
+    glLinkProgram(prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint linked = 0;
+    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+    if (linked == 0) {
+        glDeleteProgram(prog);
+        return 0u;
+    }
+    return prog;
+}
+
 void WebGL2InitContext(SoftwareDeviceState& impl) {
     EmscriptenWebGLContextAttributes attrs{};
     emscripten_webgl_init_context_attributes(&attrs);
@@ -50,11 +107,26 @@ void WebGL2InitContext(SoftwareDeviceState& impl) {
     if (ctx > 0 && emscripten_webgl_make_context_current(ctx) == EMSCRIPTEN_RESULT_SUCCESS) {
         impl.gl_ctx = static_cast<isize>(ctx);
         impl.has_gl = true;
+        GLuint vao = 0u;
+        glGenVertexArrays(1, &vao);
+        glBindVertexArray(vao);
+        impl.gl_vao = vao;
+        impl.gl_program = CreateWebGl2DefaultProgram();
+        if (impl.gl_program != 0u) glUseProgram(impl.gl_program);
     }
 }
 
 void WebGL2DestroyContext(SoftwareDeviceState& impl) noexcept {
     if (impl.has_gl && impl.gl_ctx > 0) {
+        if (impl.gl_program != 0u) {
+            glDeleteProgram(impl.gl_program);
+            impl.gl_program = 0u;
+        }
+        if (impl.gl_vao != 0u) {
+            const GLuint vao = impl.gl_vao;
+            glDeleteVertexArrays(1, &vao);
+            impl.gl_vao = 0u;
+        }
         emscripten_webgl_destroy_context(static_cast<EMSCRIPTEN_WEBGL_CONTEXT_HANDLE>(impl.gl_ctx));
         impl.gl_ctx = 0;
         impl.has_gl = false;
@@ -170,6 +242,8 @@ void WebGL2SetScissor(SoftwareDeviceState& impl, const ScissorRect& sc) noexcept
 
 void WebGL2BindPipeline(SoftwareDeviceState& impl, const PipelineRecord& rec) noexcept {
     if (!impl.has_gl) return;
+    if (impl.gl_vao != 0u) glBindVertexArray(impl.gl_vao);
+    if (impl.gl_program != 0u) glUseProgram(impl.gl_program);
     if (!rec.enable_blend) {
         glDisable(GL_BLEND);
         return;

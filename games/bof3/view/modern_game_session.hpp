@@ -5,8 +5,9 @@
 //   Plane 2: bof3::sim_rules, sim_party, sim_world, sim_battle, sim_minigames, sim_field
 //   Plane 3: EnhancementPolicy + sim::LuauHost + sim::SimRuntime
 //   Plane 4: bof3::view (SceneProjector, ShadowProjector, AudioUiProjector)
-// Features deterministic fixed-tick Step(), read-only interpolated Render(alpha),
-// .mcr save/load projection, and lockstep oracle attestation hooks.
+// Features full 11-phase deterministic fixed-tick Step(), read-only interpolated Render(alpha),
+// sim::RenderFrameOutput projection, .mcr save/load projection, zero-pointer 'OBM3' POD state
+// serialization for live C++ DSO hot-reload, and lockstep oracle attestation hooks.
 
 #include <bof3/sim/battle/battle_machine.hpp>
 #include <bof3/sim/field/field_engine.hpp>
@@ -14,6 +15,7 @@
 #include <bof3/view/audio_ui_projector.hpp>
 #include <bof3/view/shadow_projector.hpp>
 #include <engine/core/sha256.hpp>
+#include <engine/sim/host_bridge.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/runtime.hpp>
 
@@ -22,6 +24,10 @@
 
 namespace bof3::view {
 
+inline constexpr u32 kModernStateMagic = 0x4F424D33u; // "OBM3"
+inline constexpr u32 kModernStateVersion = 1u;
+inline constexpr u32 kModernStateFlagVanilla = 1u << 0u;
+
 struct SessionInput {
     bool move_active = false;
     u8 move_facing = static_cast<u8>(sim_field::Facing::Down);
@@ -29,6 +35,93 @@ struct SessionInput {
     bool confirm = false;
     bool cancel = false;
     sim_minigames::FishingInput fishing{};
+
+    // Extended interactive inputs across all 11 phases (default-initialized for backward compatibility).
+    i8 menu_delta = 0;
+    bool open_menu = false;
+    bool open_world_map = false;
+    bool jump = false;
+    bool interact = false;
+    bool battle_defend = false;
+    bool battle_escape = false;
+    i32 battle_target_slot = -1;
+    u32 battle_ability_id = 0u;
+    i32 shop_quantity = 1;
+    bool shop_sell_mode = false;
+    u32 fairy_room_index = 0u;
+    u8 fairy_job_type = 0u;
+    bool skip_or_fast_forward = false;
+};
+
+struct TitlePhaseState {
+    u32 menu_cursor = 0u;
+    u32 elapsed_ticks = 0u;
+    bool new_game_started = false;
+
+    [[nodiscard]] bool operator==(const TitlePhaseState&) const noexcept = default;
+};
+
+struct CampPhaseState {
+    u32 menu_cursor = 0u;
+    u32 rest_count = 0u;
+    u32 elapsed_ticks = 0u;
+
+    [[nodiscard]] bool operator==(const CampPhaseState&) const noexcept = default;
+};
+
+struct ShopPhaseState {
+    u32 selected_stock_index = 0u;
+    bool sell_mode = false;
+    u32 transactions_completed = 0u;
+    i64 last_zenny_delta = 0;
+    u32 elapsed_ticks = 0u;
+
+    [[nodiscard]] bool operator==(const ShopPhaseState&) const noexcept = default;
+};
+
+struct BattlePhaseState {
+    u32 command_cursor = 0u;
+    u32 rounds_stepped = 0u;
+    u32 elapsed_ticks = 0u;
+    u32 pending_finish_ticks = 0u;
+
+    [[nodiscard]] bool operator==(const BattlePhaseState&) const noexcept = default;
+};
+
+struct WorldMapPhaseState {
+    u32 steps_taken = 0u;
+    u32 elapsed_ticks = 0u;
+    u8 field_counter = 0u;
+    bool last_encounter_triggered = false;
+    bool last_boat_arrived = false;
+
+    [[nodiscard]] bool operator==(const WorldMapPhaseState&) const noexcept = default;
+};
+
+struct FairyVillagePhaseState {
+    u32 selected_fairy_slot = 0u;
+    u32 selected_room_index = 0u;
+    u32 elapsed_ticks = 0u;
+    u32 village_ticks_run = 0u;
+
+    [[nodiscard]] bool operator==(const FairyVillagePhaseState&) const noexcept = default;
+};
+
+struct CutscenePhaseState {
+    u32 elapsed_ticks = 0u;
+    u32 steps_executed = 0u;
+    bool completed = false;
+
+    [[nodiscard]] bool operator==(const CutscenePhaseState&) const noexcept = default;
+};
+
+struct EndingPhaseState {
+    u32 credits_tick = 0u;
+    u32 total_credits_ticks = 300u;
+    f32 scroll_progress = 0.0f;
+    bool credits_complete = false;
+
+    [[nodiscard]] bool operator==(const EndingPhaseState&) const noexcept = default;
 };
 
 struct SessionTickDigest {
@@ -100,6 +193,19 @@ public:
     [[nodiscard]] sim_field::FieldEngine& Field() noexcept { return m_field; }
     [[nodiscard]] const sim_field::FieldEngine& Field() const noexcept { return m_field; }
     [[nodiscard]] sim_rules::DeterministicRng& Rng() noexcept { return m_rng; }
+    [[nodiscard]] const sim_rules::DeterministicRng& Rng() const noexcept { return m_rng; }
+
+    // --- Per-phase state accessors ---
+    [[nodiscard]] const TitlePhaseState& TitleState() const noexcept { return m_title_state; }
+    [[nodiscard]] const CampPhaseState& CampState() const noexcept { return m_camp_state; }
+    [[nodiscard]] const ShopPhaseState& ShopState() const noexcept { return m_shop_state; }
+    [[nodiscard]] const BattlePhaseState& BattlePhaseStatus() const noexcept { return m_battle_state; }
+    [[nodiscard]] const WorldMapPhaseState& WorldMapState() const noexcept { return m_world_map_state; }
+    [[nodiscard]] const FairyVillagePhaseState& FairyVillagePhaseStatus() const noexcept {
+        return m_fairy_village_state;
+    }
+    [[nodiscard]] const CutscenePhaseState& CutsceneState() const noexcept { return m_cutscene_state; }
+    [[nodiscard]] const EndingPhaseState& EndingState() const noexcept { return m_ending_state; }
 
     // --- Plane 4 projector & prop configuration ---
     [[nodiscard]] SceneProjector& SceneView() noexcept { return m_scene_projector; }
@@ -118,18 +224,24 @@ public:
     [[nodiscard]] sim_field::FieldDelta ExecuteFieldAction(sim_field::FieldActionPayload payload);
     void EmitFieldAudioCue(sim_field::AudioCue cue) { m_pending_field_audio.push_back(cue); }
 
-    // --- Deterministic fixed-tick simulation & Fiedler accumulator ---
+    // --- Deterministic fixed-tick simulation & Fiedler accumulator (all 11 phases) ---
     void Step(const SessionInput& input = {});
     [[nodiscard]] f64 AdvanceTime(f64 frame_dt_sec, const SessionInput& input = {});
 
     // --- Pure read-only Plane 4 interpolated rendering (cannot mutate sim state) ---
     [[nodiscard]] ModernRenderFrame Render(f64 alpha, u32 viewport_width = 1280u, u32 viewport_height = 720u) const;
+    [[nodiscard]] sim::RenderFrameOutput BuildRenderFrameOutput(f64 alpha, u32 viewport_width = 1280u,
+                                                                u32 viewport_height = 720u) const;
     [[nodiscard]] bool SubmitFrame(const sdk::HostServiceTable& services,
                                    const ModernRenderFrame& frame) const noexcept;
 
     // --- Save / Load .mcr image round-trip ---
     void ExportSaveImage(sim_party::SaveBlockImage& out) const;
     [[nodiscard]] ::core::Expected<void, Str> ImportSaveImage(const sim_party::SaveBlockImage& image);
+
+    // --- Zero-pointer POD binary serialization for live C++ DSO hot-reload ('OBM3' + SHA-256) ---
+    [[nodiscard]] bool SerializeModernState(std::vector<::core::byte>& out_bytes) const;
+    [[nodiscard]] bool DeserializeModernState(::core::Span<const ::core::byte> bytes);
 
     // --- Lockstep oracle attestation ---
     void SetOracleAttestationHook(OracleAttestationHook hook) { m_attestation_hook = std::move(hook); }
@@ -140,6 +252,19 @@ public:
 private:
     void SyncSubsystemPolicies();
     void BindInternalServices();
+    void RefreshActorSnapshot() noexcept;
+
+    void StepTitle(const SessionInput& input);
+    void StepField(const SessionInput& input);
+    void StepDialogue(const SessionInput& input);
+    void StepCamp(const SessionInput& input);
+    void StepShop(const SessionInput& input);
+    void StepBattle(const SessionInput& input);
+    void StepWorldMap(const SessionInput& input);
+    void StepFishing(const SessionInput& input);
+    void StepFairyVillage(const SessionInput& input);
+    void StepCutscene(const SessionInput& input);
+    void StepEnding(const SessionInput& input);
 
     EnhancementPolicy m_policy = kEnhancedPolicy;
     sim::SimRuntime m_runtime{};
@@ -169,6 +294,15 @@ private:
     std::vector<DragonGeneProp> m_dragon_gene_props{};
     std::vector<sim_field::AudioCue> m_pending_field_audio{};
     std::vector<sim_minigames::FishingAudioCue> m_pending_fishing_audio{};
+
+    TitlePhaseState m_title_state{};
+    CampPhaseState m_camp_state{};
+    ShopPhaseState m_shop_state{};
+    BattlePhaseState m_battle_state{};
+    WorldMapPhaseState m_world_map_state{};
+    FairyVillagePhaseState m_fairy_village_state{};
+    CutscenePhaseState m_cutscene_state{};
+    EndingPhaseState m_ending_state{};
 
     u64 m_tick_count = 0u;
     u64 m_cut_epoch = 1u;

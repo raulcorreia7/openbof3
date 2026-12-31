@@ -9,6 +9,7 @@
 #include <engine/core/vfs/mount.hpp>
 
 #include <ankerl/unordered_dense.h>
+#include <array>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -118,6 +119,8 @@ public:
 class StartupAssetCooker {
 public:
     static constexpr StrView kLegacyCookedPrefix = "legacy-cooked/";
+    static constexpr std::array<byte, 4u> kBinaryCacheMagic{byte{'O'}, byte{'B'}, byte{'C'}, byte{'K'}};
+    static constexpr u32 kBinaryCacheVersion = 2u;
 
     void AddPostProcessor(std::unique_ptr<IAssetPostProcessor> processor);
     void ClearPostProcessors() noexcept;
@@ -130,6 +133,9 @@ public:
 
     [[nodiscard]] Str SerializeCacheIndexJson() const;
     [[nodiscard]] Expected<void, Str> LoadCacheIndexJson(StrView json_text);
+
+    [[nodiscard]] std::vector<byte> SerializeCacheIndexBinary() const;
+    [[nodiscard]] Expected<void, Str> LoadCacheIndexBinary(ByteSpan binary_blob);
 
     [[nodiscard]] const std::vector<CookedAssetRecord>& InspectCatalog() const noexcept { return m_catalog; }
     [[nodiscard]] Str InspectCatalogJson() const;

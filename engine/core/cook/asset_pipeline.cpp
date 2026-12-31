@@ -1,11 +1,14 @@
+#include <engine/core/blake3.hpp>
+#include <engine/core/bytes.hpp>
 #include <engine/core/clock.hpp>
 #include <engine/core/cook/asset_pipeline.hpp>
 #include <engine/core/json/json.hpp>
-#include <engine/core/sha256.hpp>
 #include <engine/core/vfs/path.hpp>
 
 #include <algorithm>
 #include <array>
+#include <cstring>
+#include <limits>
 #include <utility>
 
 namespace core::cook {
@@ -18,11 +21,85 @@ constexpr u8 kHexDecimalBase = 10u;
 constexpr usize kCacheJsonReserveBytes = 1024u;
 constexpr f64 kMsPerSecond = 1000.0;
 constexpr StrView kKeySeparator = "\x1F";
+constexpr usize kBinaryHeaderBytes = 16u;
 
-void HashField(SHA256Hasher& hasher, StrView field) noexcept {
+void HashField(Blake3& hasher, StrView field) noexcept {
     hasher.Update(field);
     hasher.Update(kKeySeparator);
 }
+
+void AppendBinaryStr(std::vector<byte>& out, StrView text) {
+    AppendLe(out, static_cast<u32>(text.size()));
+    if (!text.empty()) {
+        const auto* ptr = reinterpret_cast<const byte*>(text.data());
+        out.insert(out.end(), ptr, ptr + text.size());
+    }
+}
+
+void AppendBinaryDigest(std::vector<byte>& out, const Blake3Digest& digest) {
+    const auto* ptr = reinterpret_cast<const byte*>(digest.data());
+    out.insert(out.end(), ptr, ptr + digest.size());
+}
+
+class BinaryReader {
+public:
+    explicit BinaryReader(ByteSpan span) noexcept : m_span(span) {}
+
+    [[nodiscard]] usize Remaining() const noexcept { return m_span.size() - m_pos; }
+
+    [[nodiscard]] Expected<u8, Str> ReadU8() noexcept {
+        if (Remaining() < sizeof(u8)) return std::unexpected(Str{"truncated binary cache index"});
+        return std::to_integer<u8>(m_span[m_pos++]);
+    }
+
+    [[nodiscard]] Expected<u32, Str> ReadU32() noexcept {
+        if (Remaining() < sizeof(u32)) return std::unexpected(Str{"truncated binary cache index"});
+        const u32 v = LoadLe<u32>(m_span.data() + m_pos);
+        m_pos += sizeof(u32);
+        return v;
+    }
+
+    [[nodiscard]] Expected<u64, Str> ReadU64() noexcept {
+        if (Remaining() < sizeof(u64)) return std::unexpected(Str{"truncated binary cache index"});
+        const u64 v = LoadLe<u64>(m_span.data() + m_pos);
+        m_pos += sizeof(u64);
+        return v;
+    }
+
+    [[nodiscard]] Expected<Str, Str> ReadStr() {
+        auto len = ReadU32();
+        if (!len) return std::unexpected(std::move(len.error()));
+        if (Remaining() < static_cast<usize>(*len)) return std::unexpected(Str{"truncated string in binary cache"});
+        Str out(reinterpret_cast<const char*>(m_span.data() + m_pos), static_cast<usize>(*len));
+        m_pos += static_cast<usize>(*len);
+        return out;
+    }
+
+    [[nodiscard]] Expected<Blake3Digest, Str> ReadDigest() noexcept {
+        if (Remaining() < kBlake3DigestSize) return std::unexpected(Str{"truncated digest in binary cache"});
+        Blake3Digest out{};
+        std::memcpy(out.data(), m_span.data() + m_pos, kBlake3DigestSize);
+        m_pos += kBlake3DigestSize;
+        return out;
+    }
+
+    [[nodiscard]] Expected<std::vector<byte>, Str> ReadBytes(u64 byte_count) {
+        if (byte_count > static_cast<u64>(Remaining())) {
+            return std::unexpected(Str{"truncated payload blob in binary cache"});
+        }
+        const auto count = static_cast<usize>(byte_count);
+        std::vector<byte> out(count);
+        if (count > 0u) {
+            std::memcpy(out.data(), m_span.data() + m_pos, count);
+            m_pos += count;
+        }
+        return out;
+    }
+
+private:
+    ByteSpan m_span;
+    usize m_pos = 0u;
+};
 
 [[nodiscard]] Str EncodeHex(ByteSpan bytes) {
     Str out;
@@ -181,7 +258,7 @@ Opt<AssetKind> ParseAssetKind(StrView name) noexcept {
 }
 
 Str AssetCookKey::ComputeCompositeKey() const {
-    SHA256Hasher hasher;
+    Blake3 hasher;
     HashField(hasher, source_hash);
     HashField(hasher, pipeline_version);
     HashField(hasher, stage_config_hash);
@@ -200,7 +277,7 @@ void StartupAssetCooker::ClearPostProcessors() noexcept {
 }
 
 Str StartupAssetCooker::StageChainHash() const {
-    SHA256Hasher hasher;
+    Blake3 hasher;
     for (const auto& proc : m_processors) {
         HashField(hasher, proc->StageId());
         HashField(hasher, proc->StageVersion());
@@ -210,7 +287,7 @@ Str StartupAssetCooker::StageChainHash() const {
 }
 
 Str StartupAssetCooker::StageConfigHashFor(AssetKind kind) const {
-    SHA256Hasher hasher;
+    Blake3 hasher;
     HashField(hasher, AssetKindName(kind));
     for (const auto& proc : m_processors) {
         if (!proc->AppliesTo(kind)) continue;
@@ -271,7 +348,7 @@ CookedAssetRecord StartupAssetCooker::MakeRecord(const RawExtractedAsset& input,
 
 Expected<CookedAssetRecord, Str> StartupAssetCooker::CookOneAsset(const RawExtractedAsset& raw,
                                                                   StrView pipeline_version, CookStepStats& stats) {
-    const Str src_hash = raw.source_hash.empty() ? Sha256Hex(raw.raw_bytes) : raw.source_hash;
+    const Str src_hash = raw.source_hash.empty() ? Blake3::Hex(raw.raw_bytes) : raw.source_hash;
     const AssetCookKey key{src_hash, Str{pipeline_version}, StageConfigHashFor(raw.kind), raw.dep_hash};
     const Str comp_key = key.ComputeCompositeKey();
     stats.stage_name.clear();
@@ -388,6 +465,176 @@ Expected<void, Str> StartupAssetCooker::LoadCacheIndexJson(StrView json_text) {
     return {};
 }
 
+std::vector<byte> StartupAssetCooker::SerializeCacheIndexBinary() const {
+    std::vector<byte> out;
+    out.reserve(kCacheJsonReserveBytes);
+
+    out.insert(out.end(), kBinaryCacheMagic.begin(), kBinaryCacheMagic.end());
+    AppendLe(out, kBinaryCacheVersion);
+    AppendLe(out, u32{0u});
+    AppendLe(out, static_cast<u32>(m_catalog.size()));
+    AppendBinaryStr(out, m_last_extractor_id);
+    AppendBinaryStr(out, m_last_pipeline_version);
+    AppendBinaryStr(out, m_last_source_fingerprint);
+    AppendBinaryStr(out, m_last_stage_chain_hash);
+
+    for (const auto& rec : m_catalog) {
+        AppendBinaryStr(out, rec.virtual_path);
+        out.push_back(static_cast<byte>(rec.kind));
+        AppendBinaryStr(out, rec.output_format);
+        AppendBinaryStr(out, rec.composite_key);
+        AppendBinaryStr(out, rec.source_hash);
+        AppendBinaryStr(out, rec.stage_config_hash);
+
+        AppendLe(out, static_cast<u32>(rec.applied_stages.size()));
+        for (const auto& stage : rec.applied_stages) {
+            AppendBinaryStr(out, stage);
+        }
+
+        const auto sorted_meta = SortedMetadata(rec.metadata);
+        AppendLe(out, static_cast<u32>(sorted_meta.size()));
+        for (const auto& [k, v] : sorted_meta) {
+            AppendBinaryStr(out, k);
+            AppendBinaryStr(out, v);
+        }
+
+        const auto it = m_artifact_cache.find(rec.composite_key);
+        const ByteSpan payload = it != m_artifact_cache.end() ? ByteSpan{it->second.cooked_bytes} : ByteSpan{};
+        AppendBinaryDigest(out, Blake3::Hash(payload));
+        AppendLe(out, static_cast<u64>(payload.size()));
+        if (!payload.empty()) {
+            out.insert(out.end(), payload.begin(), payload.end());
+        }
+    }
+
+    const Blake3Digest catalog_digest = Blake3::Hash(ByteSpan{out});
+    AppendBinaryDigest(out, catalog_digest);
+    return out;
+}
+
+Expected<void, Str> StartupAssetCooker::LoadCacheIndexBinary(ByteSpan binary_blob) {
+    if (binary_blob.size() < kBinaryHeaderBytes + kBlake3DigestSize) {
+        return std::unexpected(Str{"binary cache index truncated"});
+    }
+    if (std::memcmp(binary_blob.data(), kBinaryCacheMagic.data(), kBinaryCacheMagic.size()) != 0) {
+        return std::unexpected(Str{"binary cache index bad magic"});
+    }
+
+    const ByteSpan body = binary_blob.subspan(0u, binary_blob.size() - kBlake3DigestSize);
+    const ByteSpan trailer = binary_blob.subspan(binary_blob.size() - kBlake3DigestSize);
+    Blake3Digest expected_digest{};
+    std::memcpy(expected_digest.data(), trailer.data(), kBlake3DigestSize);
+    if (Blake3::Hash(body) != expected_digest) {
+        return std::unexpected(Str{"binary cache index checksum mismatch"});
+    }
+
+    BinaryReader reader{body.subspan(kBinaryCacheMagic.size())};
+    const auto version = reader.ReadU32();
+    const auto flags = reader.ReadU32();
+    const auto entry_count = reader.ReadU32();
+    if (!version || !flags || !entry_count) return std::unexpected(Str{"binary cache index header invalid"});
+    if (*version != kBinaryCacheVersion) return std::unexpected(Str{"unsupported binary cache index version"});
+    if (*flags != 0u) return std::unexpected(Str{"unsupported binary cache index flags"});
+
+    auto extractor_id = reader.ReadStr();
+    auto pipeline_version = reader.ReadStr();
+    auto source_fingerprint = reader.ReadStr();
+    auto stage_chain_hash = reader.ReadStr();
+    if (!extractor_id || !pipeline_version || !source_fingerprint || !stage_chain_hash) {
+        return std::unexpected(Str{"binary cache index header strings truncated"});
+    }
+
+    std::vector<CookedAssetRecord> loaded_catalog;
+    ankerl::unordered_dense::map<Str, CookedAssetArtifact> loaded_cache;
+    loaded_catalog.reserve(std::min<usize>(*entry_count, reader.Remaining()));
+
+    for (u32 i = 0u; i < *entry_count; ++i) {
+        auto vpath = reader.ReadStr();
+        auto kind_raw = reader.ReadU8();
+        auto output_format = reader.ReadStr();
+        auto composite_key = reader.ReadStr();
+        auto source_hash = reader.ReadStr();
+        auto stage_config_hash = reader.ReadStr();
+        if (!vpath || !kind_raw || !output_format || !composite_key || !source_hash || !stage_config_hash) {
+            return std::unexpected(Str{"binary cache entry metadata truncated"});
+        }
+        if (*kind_raw > static_cast<u8>(AssetKind::Shader)) {
+            return std::unexpected(Str{"binary cache entry has invalid asset kind"});
+        }
+
+        auto stage_count = reader.ReadU32();
+        if (!stage_count || *stage_count > reader.Remaining()) {
+            return std::unexpected(Str{"binary cache entry stage list invalid"});
+        }
+        std::vector<Str> stages;
+        stages.reserve(*stage_count);
+        for (u32 s = 0u; s < *stage_count; ++s) {
+            auto st = reader.ReadStr();
+            if (!st) return std::unexpected(std::move(st.error()));
+            stages.push_back(std::move(*st));
+        }
+
+        auto meta_count = reader.ReadU32();
+        if (!meta_count || *meta_count > reader.Remaining()) {
+            return std::unexpected(Str{"binary cache entry metadata map invalid"});
+        }
+        ankerl::unordered_dense::map<Str, Str> meta;
+        for (u32 m = 0u; m < *meta_count; ++m) {
+            auto mk = reader.ReadStr();
+            auto mv = reader.ReadStr();
+            if (!mk || !mv) return std::unexpected(Str{"binary cache entry metadata pair truncated"});
+            meta[std::move(*mk)] = std::move(*mv);
+        }
+
+        auto payload_digest = reader.ReadDigest();
+        auto payload_size = reader.ReadU64();
+        if (!payload_digest || !payload_size) {
+            return std::unexpected(Str{"binary cache entry payload header truncated"});
+        }
+        auto payload_bytes = reader.ReadBytes(*payload_size);
+        if (!payload_bytes) return std::unexpected(std::move(payload_bytes.error()));
+        if (Blake3::Hash(*payload_bytes) != *payload_digest) {
+            return std::unexpected(Str{"binary cache entry payload digest mismatch"});
+        }
+
+        const auto kind = static_cast<AssetKind>(*kind_raw);
+        CookedAssetArtifact artifact{
+            .virtual_path = *vpath,
+            .kind = kind,
+            .output_format = *output_format,
+            .cooked_bytes = std::move(*payload_bytes),
+            .metadata = meta,
+            .applied_stages = stages,
+        };
+        CookedAssetRecord rec{
+            .virtual_path = std::move(*vpath),
+            .kind = kind,
+            .output_format = std::move(*output_format),
+            .composite_key = std::move(*composite_key),
+            .source_hash = std::move(*source_hash),
+            .stage_config_hash = std::move(*stage_config_hash),
+            .byte_size = artifact.cooked_bytes.size(),
+            .applied_stages = std::move(stages),
+            .metadata = std::move(meta),
+        };
+        loaded_cache[rec.composite_key] = std::move(artifact);
+        loaded_catalog.push_back(std::move(rec));
+    }
+
+    if (reader.Remaining() != 0u) {
+        return std::unexpected(Str{"binary cache index has unexpected trailing bytes"});
+    }
+
+    m_last_extractor_id = std::move(*extractor_id);
+    m_last_pipeline_version = std::move(*pipeline_version);
+    m_last_source_fingerprint = std::move(*source_fingerprint);
+    m_last_stage_chain_hash = std::move(*stage_chain_hash);
+    m_catalog = std::move(loaded_catalog);
+    m_artifact_cache = std::move(loaded_cache);
+    m_index_loaded = true;
+    return {};
+}
+
 Str StartupAssetCooker::InspectCatalogJson() const {
     json::Writer w{kCacheJsonReserveBytes};
     w.BeginObject();
@@ -419,7 +666,7 @@ Expected<CookedAssetRecord, Str> StartupAssetCooker::RecookAsset(IGameAssetExtra
     if (!ext_res) return std::unexpected(std::move(ext_res.error()));
     if (!found) return std::unexpected(Str{"asset not found in extractor: "} + target);
 
-    const Str src_hash = found->source_hash.empty() ? Sha256Hex(found->raw_bytes) : found->source_hash;
+    const Str src_hash = found->source_hash.empty() ? Blake3::Hex(found->raw_bytes) : found->source_hash;
     const AssetCookKey key{src_hash, Str{extractor.PipelineVersion()}, StageConfigHashFor(found->kind),
                            found->dep_hash};
     const Str comp_key = key.ComputeCompositeKey();

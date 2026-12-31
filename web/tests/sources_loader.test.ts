@@ -2,6 +2,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import {
+  DEFAULT_WEBGPU_SCENE_WGSL,
+  probeWebGpuBackend,
+  type WebGpuCanvasLike,
+  type WebGpuInterfaceLike,
+} from "../app.ts";
+import {
   exportSaveFiles,
   fetchWithProgressAndCache,
   importSaveFile,
@@ -242,4 +248,133 @@ test("supports folder format and validates source query parameters", () => {
   });
   assert.throws(() => parseSourceQueryParams("?source=javascript:alert(1)"), /disallowed scheme/);
   assert.throws(() => parseSourceQueryParams("?sources=file:///etc/passwd"), /disallowed scheme/);
+});
+
+test("WebGPU/WGSL backend probes capability, renders projected vertices, and falls back to WebGL2", async () => {
+  // 1. Falls back cleanly to WebGL2 when navigator.gpu is absent.
+  const noGpu = await probeWebGpuBackend({ preferredRenderer: "auto", gpu: null, canvas: null });
+  assert.equal(noGpu.backend, "webgl2");
+  assert.equal(noGpu.wgslReady, false);
+  assert.equal(noGpu.presenter, null);
+
+  // 2. Respects explicit webgl2 override even when WebGPU is present.
+  let submittedDraws = 0;
+  let uploadedBytes = 0;
+  let compiledWgsl = "";
+  const mockGpu: WebGpuInterfaceLike = {
+    getPreferredCanvasFormat: () => "bgra8unorm",
+    async requestAdapter() {
+      return {
+        async requestDevice() {
+          return {
+            queue: {
+              writeBuffer(_buf, _off, _data, _dataOff, size) {
+                uploadedBytes += size ?? 0;
+              },
+              submit() {
+                submittedDraws += 1;
+              },
+            },
+            createShaderModule(desc) {
+              compiledWgsl = desc.code;
+              return {
+                async getCompilationInfo() {
+                  return { messages: [] };
+                },
+              };
+            },
+            createRenderPipeline() {
+              return {};
+            },
+            createBuffer(desc) {
+              return { size: desc.size, destroy() {} };
+            },
+            createCommandEncoder() {
+              return {
+                beginRenderPass() {
+                  return {
+                    setPipeline() {},
+                    setVertexBuffer() {},
+                    draw() {},
+                    end() {},
+                  };
+                },
+                finish() {
+                  return {};
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+  };
+  const mockCanvas: WebGpuCanvasLike = {
+    getContext(id) {
+      assert.equal(id, "webgpu");
+      return {
+        configure() {},
+        getCurrentTexture() {
+          return { createView: () => ({}) };
+        },
+      };
+    },
+  };
+
+  const forcedGl = await probeWebGpuBackend({ preferredRenderer: "webgl2", gpu: mockGpu, canvas: mockCanvas });
+  assert.equal(forcedGl.backend, "webgl2");
+  assert.equal(forcedGl.presenter, null);
+
+  // 3. Selects WebGPU/WGSL when available and executes real render submission.
+  const selected = await probeWebGpuBackend({ preferredRenderer: "webgpu", gpu: mockGpu, canvas: mockCanvas });
+  assert.equal(selected.backend, "webgpu");
+  assert.equal(selected.wgslReady, true);
+  assert.ok(selected.presenter);
+  assert.equal(compiledWgsl, DEFAULT_WEBGPU_SCENE_WGSL);
+  const verts = new Float32Array(7 * 3);
+  assert.equal(selected.presenter.render(verts, 3, [0.06, 0.09, 0.13, 1.0]), true);
+  assert.equal(submittedDraws, 1);
+  assert.equal(uploadedBytes, 3 * 28);
+  selected.presenter.destroy();
+
+  // 4. Falls back to WebGL2 cleanly on WGSL compilation error.
+  const brokenGpu: WebGpuInterfaceLike = {
+    getPreferredCanvasFormat: () => "bgra8unorm",
+    async requestAdapter() {
+      return {
+        async requestDevice() {
+          return {
+            queue: { writeBuffer() {}, submit() {} },
+            createShaderModule() {
+              return {
+                async getCompilationInfo() {
+                  return { messages: [{ type: "error", message: "syntax error" }] };
+                },
+              };
+            },
+            createRenderPipeline() {
+              return {};
+            },
+            createBuffer(desc) {
+              return { size: desc.size, destroy() {} };
+            },
+            createCommandEncoder() {
+              return {
+                beginRenderPass() {
+                  return { setPipeline() {}, setVertexBuffer() {}, draw() {}, end() {} };
+                },
+                finish() {
+                  return {};
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+  };
+  const fallback = await probeWebGpuBackend({ preferredRenderer: "webgpu", gpu: brokenGpu, canvas: mockCanvas });
+  assert.equal(fallback.backend, "webgl2");
+  assert.equal(fallback.wgslReady, false);
+  assert.match(fallback.reason, /wgsl-compile-error/);
 });

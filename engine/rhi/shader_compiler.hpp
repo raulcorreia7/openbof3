@@ -1,7 +1,8 @@
 #pragma once
 
 // Shader compilation, content-hashed PSO disk cache, and hot-reload seam.
-// - ShaderTarget::SpirV compiles real GLSL 450 to Vulkan SPIR-V via shaderc.
+// - ShaderTarget::SpirV compiles GLSL 450 via shaderc and Slang 2026 via slangc -> spirv-opt -> spirv-val
+//   (falling back cleanly to cached .spv blobs when slangc is absent).
 // - ShaderTarget::NullIR ("SLIR" envelope) is a deterministic headless CI test seam ONLY.
 // - ShaderTarget::Dxil returns an explicit error until a DXIL backend is wired.
 
@@ -15,6 +16,7 @@ namespace rhi {
 
 using core::byte;
 using core::Expected;
+using core::Opt;
 using core::Str;
 using core::StrID;
 using core::StrView;
@@ -34,13 +36,22 @@ enum class ShaderStage : u8 {
     Compute,
 };
 
+enum class ShaderLanguage : u8 {
+    Auto = 0,
+    Glsl,
+    Slang,
+};
+
 struct ShaderCompileRequest {
     StrID shader_id{};
-    Str source_path;
-    Str source_code;
+    Str source_path{};
+    Str source_code{};
     Str entry_point = "main";
     ShaderTarget target = ShaderTarget::NullIR;
     ShaderStage stage = ShaderStage::Vertex;
+    ShaderLanguage language = ShaderLanguage::Auto;
+    Str include_dir{};
+    Str spv_fallback_path{};
 };
 
 struct CompiledShader {
@@ -70,6 +81,10 @@ public:
     u32 PollHotReloads();
     void InvalidatePath(StrView source_path);
     void ClearMemoryCache();
+
+    // Optional override for slangc executable path (std::nullopt = auto-discover; empty string = disable slangc).
+    void SetSlangCompilerPath(Opt<Str> path);
+    [[nodiscard]] bool HasSlangCompiler() const;
 
     [[nodiscard]] StrView CacheDir() const noexcept;
     [[nodiscard]] u64 CompileCount() const noexcept;

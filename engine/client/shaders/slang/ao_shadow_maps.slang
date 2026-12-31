@@ -113,7 +113,7 @@ float2 shadowDirection(float2 p, int flags, float2 radMax, float2 invRadSize, ou
     }
     // Couple active dynamic local lights (torches, spells, fireflies) into shadow direction
     // and sprite cast shear so characters react smoothly to nearby world light sources.
-    int localCount = clamp(int(traceParams.x + 0.5), 0, 3);
+    int localCount = clamp(int(traceParams.x + 0.5), 0, 8);
     float2 localPull = float2(0.0, 0.0);
     float localWeightSum = 0.0;
     for (int i = 0; i < localCount; ++i)

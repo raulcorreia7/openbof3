@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace client {
@@ -676,6 +678,128 @@ UnifiedSceneHdUniforms BuildUnifiedSceneHdUniforms(const WorldLightingState& lig
     u.continuity_params = Vec4{lighting.continuity_ambient_scale, lighting.continuity_water_intensity,
                                lighting.continuity_grade_strength, lighting.continuity_shadow_opacity};
     return u;
+}
+
+namespace {
+
+[[nodiscard]] f32 Dot3(Vec3 a, Vec3 b) noexcept {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+[[nodiscard]] Vec3 Cross3(Vec3 a, Vec3 b) noexcept {
+    return Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+
+} // namespace
+
+gfx::ShadowCascadeHostUniforms BuildShadowCascadeHostUniforms(const ShadowCameraView& cam,
+                                                              const WorldLightingState& lighting, u32 atlas_resolution,
+                                                              bool enabled, bool use_poisson) noexcept {
+    gfx::ShadowCascadeHostUniforms out{};
+    const u32 safe_res = std::max(64u, atlas_resolution);
+    const f32 inv_res = 1.0f / static_cast<f32>(safe_res);
+    const Vec3 light_dir = SafeNormalize3(lighting.sun_direction, kDefaultSunDir);
+    out.light_dir_and_count = {light_dir.x, light_dir.y, light_dir.z, 0.0f};
+    out.shadow_params = {0.0f, inv_res, 0.5f, 0.0f};
+
+    if (!enabled || !lighting.shadows_enabled || lighting.shadow_strength <= kEpsilon) {
+        return out;
+    }
+
+    constexpr f32 kMaxShadowRange = 96.0f;
+    constexpr f32 kSplitLambda = 0.65f;
+    constexpr f32 kNormalOffsetBias = 1.5f;
+    constexpr f32 kSlopeDepthBias = 0.0008f;
+    constexpr f32 kConstantDepthBias = 0.0003f;
+    constexpr f32 kPcfRadiusTexels = 1.35f;
+    constexpr f32 kCasterBackPull = 48.0f;
+    constexpr f32 kDepthPadding = 12.0f;
+
+    const f32 near_z = std::max(0.1f, cam.near_plane);
+    const f32 far_z = std::clamp(cam.far_plane, near_z + 4.0f, kMaxShadowRange);
+    const f32 inv_fx = 1.0f / std::max(0.1f, cam.focal_x);
+    const f32 inv_fy = 1.0f / std::max(0.1f, cam.focal_y);
+
+    // Light view orthonormal basis: +Z points along light propagation (-light_dir) into scene.
+    const Vec3 l_fwd = SafeNormalize3(Vec3{-light_dir.x, -light_dir.y, -light_dir.z}, Vec3{-0.35f, -0.85f, -0.40f});
+    const Vec3 ref_up = std::abs(l_fwd.y) < 0.98f ? Vec3{0.0f, 1.0f, 0.0f} : Vec3{1.0f, 0.0f, 0.0f};
+    const Vec3 l_right = SafeNormalize3(Cross3(ref_up, l_fwd), Vec3{1.0f, 0.0f, 0.0f});
+    const Vec3 l_up = SafeNormalize3(Cross3(l_fwd, l_right), Vec3{0.0f, 1.0f, 0.0f});
+
+    const f32 tile_res = std::max(32.0f, static_cast<f32>(safe_res) * 0.5f);
+    std::array<f32, gfx::kMaxShadowCascades + 1u> splits{};
+    splits[0] = near_z;
+    for (usize c = 1u; c <= gfx::kMaxShadowCascades; ++c) {
+        const f32 frac = static_cast<f32>(c) / static_cast<f32>(gfx::kMaxShadowCascades);
+        const f32 log_s = near_z * std::pow(far_z / near_z, frac);
+        const f32 lin_s = near_z + (far_z - near_z) * frac;
+        splits[c] = log_s * kSplitLambda + lin_s * (1.0f - kSplitLambda);
+    }
+
+    for (usize c = 0u; c < gfx::kMaxShadowCascades; ++c) {
+        const f32 s_near = splits[c];
+        const f32 s_far = splits[c + 1u];
+
+        // Compute world-space frustum slice bounding sphere for rotation-invariant texel snapping.
+        const std::array<f32, 2> z_slices{s_near, s_far};
+        std::array<Vec3, 8> corners{};
+        Vec3 center{0.0f, 0.0f, 0.0f};
+        usize idx = 0u;
+        for (const f32 z : z_slices) {
+            const f32 hx = z * inv_fx;
+            const f32 hy = z * inv_fy;
+            const Vec3 zc = cam.eye + cam.forward * z;
+            for (const f32 sx : {-1.0f, 1.0f}) {
+                for (const f32 sy : {-1.0f, 1.0f}) {
+                    const Vec3 pt = zc + cam.right * (sx * hx) + cam.up * (sy * hy);
+                    corners[idx++] = pt;
+                    center += pt;
+                }
+            }
+        }
+        center *= (1.0f / 8.0f);
+
+        f32 radius = 1.0f;
+        for (const Vec3& pt : corners) {
+            const Vec3 d = pt - center;
+            radius = std::max(radius, std::sqrt(Dot3(d, d)));
+        }
+        radius = std::ceil(radius * 4.0f) * 0.25f;
+
+        const f32 texel_world = (2.0f * radius) / tile_res;
+        const f32 cx = Dot3(center, l_right);
+        const f32 cy = Dot3(center, l_up);
+        const f32 cz = Dot3(center, l_fwd);
+        const f32 snapped_x = std::floor(cx / texel_world + 0.5f) * texel_world;
+        const f32 snapped_y = std::floor(cy / texel_world + 0.5f) * texel_world;
+
+        const f32 z_min = cz - radius - kCasterBackPull;
+        const f32 z_max = cz + radius + kDepthPadding;
+        const f32 inv_r = 1.0f / std::max(radius, 1e-3f);
+        const f32 inv_z = 1.0f / std::max(z_max - z_min, 1e-3f);
+
+        // Row-major orthographic lightViewProj mapping worldPos -> Vulkan clip space (ndc.x/y in [-1,1], ndc.z in
+        // [0,1]).
+        gfx::ShadowCascadeParamUbo& dst = out.cascades[c];
+        dst.light_view_proj[0] = {l_right.x * inv_r, l_right.y * inv_r, l_right.z * inv_r, -snapped_x * inv_r};
+        dst.light_view_proj[1] = {l_up.x * inv_r, l_up.y * inv_r, l_up.z * inv_r, -snapped_y * inv_r};
+        dst.light_view_proj[2] = {l_fwd.x * inv_z, l_fwd.y * inv_z, l_fwd.z * inv_z, -z_min * inv_z};
+        dst.light_view_proj[3] = {0.0f, 0.0f, 0.0f, 1.0f};
+
+        const f32 blend_margin = std::max(0.5f, (s_far - s_near) * 0.15f);
+        dst.split_depths_and_texel = {s_near, s_far, texel_world, blend_margin};
+        dst.bias_and_pcf = {kNormalOffsetBias, kSlopeDepthBias, kConstantDepthBias,
+                            kPcfRadiusTexels + 0.25f * static_cast<f32>(c)};
+        const f32 tile_u = static_cast<f32>(c & 1u) * 0.5f;
+        const f32 tile_v = static_cast<f32>(c >> 1u) * 0.5f;
+        dst.atlas_rect = {tile_u, tile_v, 0.5f, 0.5f};
+    }
+
+    const u32 flags = gfx::kShadowFlagEnabled | gfx::kShadowFlagCascadeBlend | gfx::kShadowFlagAlphaCutout |
+                      (use_poisson ? gfx::kShadowFlagPoissonPcf : 0u);
+    out.light_dir_and_count = {light_dir.x, light_dir.y, light_dir.z, static_cast<f32>(gfx::kMaxShadowCascades)};
+    out.shadow_params = {std::clamp(lighting.shadow_strength, 0.0f, 1.0f), inv_res, 0.5f, std::bit_cast<f32>(flags)};
+    return out;
 }
 
 void ShadowTemporalSmoother::Reset() noexcept {

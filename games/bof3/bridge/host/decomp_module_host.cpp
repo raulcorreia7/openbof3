@@ -2,8 +2,10 @@
 
 #include <bof3/data/disc_content_compiler.hpp>
 #include <bof3/systems/core/rule_pipelines.hpp>
+#include <engine/core/bytes.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/core/log/log.hpp>
+#include <engine/core/sha256.hpp>
 #include <engine/sim/luau_host.hpp>
 
 #include "compat/bus/address_space.h"
@@ -25,6 +27,7 @@
 #include "games/bof3/bridge/ext/text_i18n_bridge.hpp"
 #include "games/bof3/bridge/host/port.h"
 #include "games/bof3/bridge/scene/scene_hooks.hpp"
+#include "games/bof3/bridge/state/extended_state.hpp"
 #include "games/bof3/bridge/state/snapshot_codec.hpp"
 #include "games/bof3/bridge/video/video_bridge.hpp"
 #include "games/bof3/disc_catalog.h"
@@ -32,6 +35,7 @@
 #include "gpu/video.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <format>
 #include <limits>
@@ -53,6 +57,215 @@ namespace {
 
 constexpr StrView kExeImageName = "exe/slus_004_22";
 constexpr usize kScratchpadSlack = 64u;
+constexpr usize kPodEnvelopeHeaderBytes = 48u; // magic(4) + version(4) + flags(4) + payload_size(4) + sha256(32)
+constexpr u32 kPodFlagVanilla = 1u << 0u;
+constexpr usize kMaxPodStringBytes = 64u * 1024u;
+constexpr usize kMaxPodBlobBytes = 16u * 1024u * 1024u;
+
+void AppendPodBytes(std::vector<byte>& out, const void* src, usize n) {
+    if (n == 0u) return;
+    const usize at = out.size();
+    out.resize(at + n);
+    std::memcpy(out.data() + at, src, n);
+}
+
+void EncodeHostTextPair(std::vector<byte>& out, StrView locale, StrView banner) {
+    for (const StrView sv : {locale, banner}) {
+        ::core::AppendLe<u32>(out, static_cast<u32>(sv.size()));
+        AppendPodBytes(out, sv.data(), sv.size());
+    }
+}
+
+[[nodiscard]] bool BuildPodEnvelope(u32 magic, u32 version, u32 flags, ByteSpan payload, std::vector<byte>& out) {
+    if (payload.size() > std::numeric_limits<u32>::max()) return false;
+    std::array<byte, 16u> prefix{};
+    ::core::StoreLe<u32>(prefix.data() + 0u, magic);
+    ::core::StoreLe<u32>(prefix.data() + 4u, version);
+    ::core::StoreLe<u32>(prefix.data() + 8u, flags);
+    ::core::StoreLe<u32>(prefix.data() + 12u, static_cast<u32>(payload.size()));
+
+    ::core::SHA256Hasher hasher{};
+    hasher.Update(ByteSpan{prefix.data(), prefix.size()});
+    if (!payload.empty()) hasher.Update(payload);
+    const ::core::SHA256Digest digest = hasher.Finalize();
+
+    out.clear();
+    out.reserve(kPodEnvelopeHeaderBytes + payload.size());
+    AppendPodBytes(out, prefix.data(), prefix.size());
+    AppendPodBytes(out, digest.data(), digest.size());
+    AppendPodBytes(out, payload.data(), payload.size());
+    return true;
+}
+
+[[nodiscard]] bool VerifyPodEnvelope(ByteSpan bytes, u32 expected_magic, u32 expected_version, u32& out_flags,
+                                     ByteSpan& out_payload) noexcept {
+    if (bytes.size() < kPodEnvelopeHeaderBytes) return false;
+    const u32 magic = ::core::LoadLe<u32>(bytes.data() + 0u);
+    const u32 version = ::core::LoadLe<u32>(bytes.data() + 4u);
+    const u32 flags = ::core::LoadLe<u32>(bytes.data() + 8u);
+    const u32 payload_size = ::core::LoadLe<u32>(bytes.data() + 12u);
+    if (magic != expected_magic || version != expected_version) return false;
+    if (static_cast<usize>(payload_size) != bytes.size() - kPodEnvelopeHeaderBytes) return false;
+
+    const ByteSpan prefix = bytes.subspan(0u, 16u);
+    const ByteSpan stored_digest = bytes.subspan(16u, ::core::kSha256DigestSize);
+    const ByteSpan payload = bytes.subspan(kPodEnvelopeHeaderBytes, payload_size);
+
+    ::core::SHA256Hasher hasher{};
+    hasher.Update(prefix);
+    if (!payload.empty()) hasher.Update(payload);
+    const ::core::SHA256Digest computed = hasher.Finalize();
+    const ByteSpan computed_span{reinterpret_cast<const byte*>(computed.data()), computed.size()};
+    if (!::core::ConstantTimeEqual(stored_digest, computed_span)) return false;
+
+    out_flags = flags;
+    out_payload = payload;
+    return true;
+}
+
+void SerializePodPolicy(std::vector<byte>& out, const EnhancementPolicy& policy) {
+    u32 mask = 0u;
+    if (policy.widescreen) mask |= 1u << 0u;
+    if (policy.hd_lighting) mask |= 1u << 1u;
+    if (policy.sprite_composition) mask |= 1u << 2u;
+    if (policy.mod_hooks) mask |= 1u << 3u;
+    if (policy.i18n) mask |= 1u << 4u;
+    if (policy.rmlui_overlay) mask |= 1u << 5u;
+    if (policy.extended_limits) mask |= 1u << 6u;
+    ::core::AppendLe<u32>(out, mask);
+}
+
+[[nodiscard]] bool DeserializePodPolicy(::core::ByteReader& r, EnhancementPolicy& out) noexcept {
+    const auto mask = r.Le<u32>();
+    if (!mask) return false;
+    out.widescreen = (*mask & (1u << 0u)) != 0u;
+    out.hd_lighting = (*mask & (1u << 1u)) != 0u;
+    out.sprite_composition = (*mask & (1u << 2u)) != 0u;
+    out.mod_hooks = (*mask & (1u << 3u)) != 0u;
+    out.i18n = (*mask & (1u << 4u)) != 0u;
+    out.rmlui_overlay = (*mask & (1u << 5u)) != 0u;
+    out.extended_limits = (*mask & (1u << 6u)) != 0u;
+    return true;
+}
+
+void SerializePodWorldState(std::vector<byte>& out, const WorldState& w) {
+    ::core::AppendLe<u32>(out, static_cast<u32>(w.scenario_id));
+    ::core::AppendLe<u32>(out, static_cast<u32>(w.scenario_step));
+    ::core::AppendLe<u32>(out, w.area_id);
+    ::core::AppendLe<u32>(out, w.game_mode);
+    ::core::AppendLe<u32>(out, w.zenny);
+    ::core::AppendLe<u32>(out, w.battle_count);
+    ::core::AppendLe<u32>(out, w.frame_count);
+    ::core::AppendLe<u32>(out, static_cast<u32>(w.pos_x));
+    ::core::AppendLe<u32>(out, static_cast<u32>(w.pos_y));
+    ::core::AppendLe<u32>(out, static_cast<u32>(w.pos_z));
+    ::core::AppendLe<u32>(out, w.rng_state);
+    ::core::AppendLe<u32>(out, w.play_frames);
+    ::core::AppendLe<u32>(out, w.party_count);
+    for (const auto& pm : w.party) {
+        ::core::AppendLe<u32>(out, pm.id);
+        ::core::AppendLe<u32>(out, pm.level);
+        ::core::AppendLe<u32>(out, pm.hp);
+        ::core::AppendLe<u32>(out, pm.max_hp);
+        ::core::AppendLe<u32>(out, pm.ap);
+        ::core::AppendLe<u32>(out, pm.max_ap);
+        ::core::AppendLe<u32>(out, pm.status);
+    }
+    ::core::AppendLe<u32>(out, w.encounter);
+    ::core::AppendLe<u32>(out, w.round);
+    const u8 flags = static_cast<u8>((w.has_battle ? 1u : 0u) | (w.has_position ? 2u : 0u) | (w.is_random ? 4u : 0u));
+    ::core::AppendLe<u8>(out, flags);
+    ::core::AppendLe<u32>(out, w.enemy_count);
+    for (const auto& en : w.enemies) {
+        ::core::AppendLe<u32>(out, en.slot);
+        ::core::AppendLe<u32>(out, en.type);
+        ::core::AppendLe<u32>(out, en.hp);
+        ::core::AppendLe<u32>(out, en.max_hp);
+        ::core::AppendLe<u32>(out, en.status);
+    }
+}
+
+[[nodiscard]] bool DeserializePodWorldState(::core::ByteReader& r, WorldState& w) noexcept {
+    const auto read_u32 = [&r](u32& dst) noexcept -> bool {
+        const auto v = r.Le<u32>();
+        if (!v) return false;
+        dst = *v;
+        return true;
+    };
+    const auto read_i32 = [&r](i32& dst) noexcept -> bool {
+        const auto v = r.Le<u32>();
+        if (!v) return false;
+        dst = static_cast<i32>(*v);
+        return true;
+    };
+    if (!read_i32(w.scenario_id) || !read_i32(w.scenario_step) || !read_u32(w.area_id) || !read_u32(w.game_mode) ||
+        !read_u32(w.zenny) || !read_u32(w.battle_count) || !read_u32(w.frame_count) || !read_i32(w.pos_x) ||
+        !read_i32(w.pos_y) || !read_i32(w.pos_z) || !read_u32(w.rng_state) || !read_u32(w.play_frames) ||
+        !read_u32(w.party_count)) {
+        return false;
+    }
+    if (w.party_count > kWorldPartyCapacity) return false;
+    for (auto& pm : w.party) {
+        if (!read_u32(pm.id) || !read_u32(pm.level) || !read_u32(pm.hp) || !read_u32(pm.max_hp) || !read_u32(pm.ap) ||
+            !read_u32(pm.max_ap) || !read_u32(pm.status)) {
+            return false;
+        }
+    }
+    if (!read_u32(w.encounter) || !read_u32(w.round)) return false;
+    const auto flags = r.Le<u8>();
+    if (!flags || !read_u32(w.enemy_count) || w.enemy_count > kWorldEnemyCapacity) return false;
+    w.has_battle = (*flags & 1u) != 0u;
+    w.has_position = (*flags & 2u) != 0u;
+    w.is_random = (*flags & 4u) != 0u;
+    for (auto& en : w.enemies) {
+        if (!read_u32(en.slot) || !read_u32(en.type) || !read_u32(en.hp) || !read_u32(en.max_hp) ||
+            !read_u32(en.status)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+struct StagedPodHostHeader {
+    u64 ticks = 0u;
+    u64 reloads = 0u;
+    u64 play_bits = 0u;
+    u32 viewport_w = 0u;
+    u32 viewport_h = 0u;
+    EnhancementPolicy policy{};
+    Str locale{};
+    Str banner{};
+    WorldState world{};
+};
+
+[[nodiscard]] bool DecodePodHostHeader(::core::ByteReader& r, StagedPodHostHeader& out) {
+    const auto ticks = r.Le<u64>();
+    const auto reloads = r.Le<u64>();
+    const auto play_bits = r.Le<u64>();
+    const auto vp_w = r.Le<u32>();
+    const auto vp_h = r.Le<u32>();
+    if (!ticks || !reloads || !play_bits || !vp_w || !vp_h) return false;
+    out.ticks = *ticks;
+    out.reloads = *reloads;
+    out.play_bits = *play_bits;
+    out.viewport_w = *vp_w;
+    out.viewport_h = *vp_h;
+    if (!DeserializePodPolicy(r, out.policy)) return false;
+
+    const auto loc_len = r.Le<u32>();
+    if (!loc_len || *loc_len > kMaxPodStringBytes) return false;
+    const auto loc_span = r.Take(*loc_len);
+    if (!loc_span) return false;
+    out.locale.assign(reinterpret_cast<const char*>(loc_span->data()), loc_span->size());
+
+    const auto ban_len = r.Le<u32>();
+    if (!ban_len || *ban_len > kMaxPodStringBytes) return false;
+    const auto ban_span = r.Take(*ban_len);
+    if (!ban_span) return false;
+    out.banner.assign(reinterpret_cast<const char*>(ban_span->data()), ban_span->size());
+
+    return DeserializePodWorldState(r, out.world);
+}
 
 DecompGameHost* s_active_host = nullptr;
 
@@ -785,20 +998,130 @@ bool DecompGameHost::QueryDomainJson(StrView domain_name, char* out_json, usize 
     return WriteJsonReply(json, out_json, capacity, out_size);
 }
 
+void DecompGameHost::SetPodSnapshotFallback(bool enabled, bool prefer_pod_on_save) noexcept {
+    m_pod_snapshot_fallback = enabled;
+    m_prefer_pod_snapshot = enabled && prefer_pod_on_save;
+}
+
+bool DecompGameHost::SavePodFallbackSnapshot(std::vector<byte>& out_bytes) const {
+    std::vector<byte> payload;
+    payload.reserve(512u + m_modern_pod_blob.size());
+
+    ::core::AppendLe<u64>(payload, m_tick_count);
+    ::core::AppendLe<u64>(payload, m_reload_count);
+    ::core::AppendLe<u64>(payload, std::bit_cast<u64>(m_play_seconds));
+    ::core::AppendLe<u32>(payload, m_viewport_w);
+    ::core::AppendLe<u32>(payload, m_viewport_h);
+    SerializePodPolicy(payload, m_policy);
+    EncodeHostTextPair(payload, m_active_locale, m_status_banner);
+
+    const WorldState world = m_booted ? ReadWorldState() : m_restored_pod_world;
+    SerializePodWorldState(payload, world);
+
+    std::vector<u8> ext_bytes;
+    ActiveExtendedState().Serialize(ext_bytes);
+    ::core::AppendLe<u32>(payload, static_cast<u32>(ext_bytes.size()));
+    AppendPodBytes(payload, ext_bytes.data(), ext_bytes.size());
+
+    ::core::AppendLe<u32>(payload, static_cast<u32>(m_modern_pod_blob.size()));
+    AppendPodBytes(payload, m_modern_pod_blob.data(), m_modern_pod_blob.size());
+
+    const u32 flags = m_policy.IsVanilla() ? kPodFlagVanilla : 0u;
+    return BuildPodEnvelope(kPodSnapshotMagic, kPodSnapshotVersion, flags, payload, out_bytes);
+}
+
+bool DecompGameHost::LoadPodFallbackSnapshot(ByteSpan bytes) {
+    if (bytes.size() < kPodEnvelopeHeaderBytes) return false;
+    const u32 magic = ::core::LoadLe<u32>(bytes.data());
+
+    // Direct zero-pointer ModernGameSession ('OBM3') POD handover envelope.
+    if (magic == kModernSessionSnapshotMagic) {
+        u32 flags = 0u;
+        ByteSpan payload{};
+        if (!VerifyPodEnvelope(bytes, kModernSessionSnapshotMagic, kModernSessionSnapshotVersion, flags, payload)) {
+            return false;
+        }
+        ::core::ByteReader r(payload);
+        const auto ticks = r.Le<u64>();
+        if (!ticks) return false;
+        m_modern_pod_blob.assign(bytes.begin(), bytes.end());
+        m_tick_count = *ticks;
+        SetVanillaMode((flags & kPodFlagVanilla) != 0u);
+        return true;
+    }
+
+    // Host POD fallback ('OBP3') envelope: validate into local staging state before mutating live state.
+    u32 flags = 0u;
+    ByteSpan payload{};
+    if (!VerifyPodEnvelope(bytes, kPodSnapshotMagic, kPodSnapshotVersion, flags, payload)) return false;
+
+    ::core::ByteReader r(payload);
+    StagedPodHostHeader hdr{};
+    if (!DecodePodHostHeader(r, hdr)) return false;
+
+    const auto ext_size = r.Le<u32>();
+    if (!ext_size || *ext_size > kMaxPodBlobBytes) return false;
+    const auto ext_span = r.Take(*ext_size);
+    if (!ext_span) return false;
+    ExtendedState staged_ext{};
+    if (!staged_ext.Deserialize(std::span<const u8>{reinterpret_cast<const u8*>(ext_span->data()), ext_span->size()})) {
+        return false;
+    }
+
+    const auto modern_size = r.Le<u32>();
+    if (!modern_size || *modern_size > kMaxPodBlobBytes) return false;
+    const auto modern_span = r.Take(*modern_size);
+    if (!modern_span || r.Remaining() != 0u) return false;
+    if (!modern_span->empty()) {
+        u32 nested_flags = 0u;
+        ByteSpan nested_payload{};
+        if (!VerifyPodEnvelope(*modern_span, kModernSessionSnapshotMagic, kModernSessionSnapshotVersion, nested_flags,
+                               nested_payload)) {
+            return false;
+        }
+    }
+
+    ActiveExtendedState() = std::move(staged_ext);
+    m_tick_count = hdr.ticks;
+    m_reload_count = hdr.reloads;
+    m_play_seconds = std::bit_cast<f64>(hdr.play_bits);
+    m_viewport_w = hdr.viewport_w > 0u ? hdr.viewport_w : kDefaultDecompViewportW;
+    m_viewport_h = hdr.viewport_h > 0u ? hdr.viewport_h : kDefaultDecompViewportH;
+    m_active_locale = hdr.locale.empty() ? Str{"en"} : std::move(hdr.locale);
+    m_status_banner = std::move(hdr.banner);
+    m_restored_pod_world = hdr.world;
+    m_has_restored_pod_world = true;
+    m_modern_pod_blob.assign(modern_span->begin(), modern_span->end());
+    SetEnhancementPolicy(hdr.policy);
+    return true;
+}
+
 bool DecompGameHost::SaveModuleState(std::vector<byte>& out_bytes) const {
-    return SaveDecompSnapshot(
-        ModuleSaveState{
-            .booted = m_booted,
-            .vanilla = m_policy.IsVanilla(),
-            .tick_count = m_tick_count,
-            .scratchpad = m_psx_scratchpad,
-            .overlays = &m_overlays,
-            .video = MakeVideoCaptureHooks(m_video.get()),
-        },
-        out_bytes);
+    if (m_pod_snapshot_fallback && m_prefer_pod_snapshot) {
+        return SavePodFallbackSnapshot(out_bytes);
+    }
+    if (SaveDecompSnapshot(
+            ModuleSaveState{
+                .booted = m_booted,
+                .vanilla = m_policy.IsVanilla(),
+                .tick_count = m_tick_count,
+                .scratchpad = m_psx_scratchpad,
+                .overlays = &m_overlays,
+                .video = MakeVideoCaptureHooks(m_video.get()),
+            },
+            out_bytes)) {
+        return true;
+    }
+    return m_pod_snapshot_fallback && SavePodFallbackSnapshot(out_bytes);
 }
 
 bool DecompGameHost::LoadModuleState(ByteSpan bytes) {
+    if (bytes.size() >= sizeof(u32)) {
+        const u32 magic = ::core::LoadLe<u32>(bytes.data());
+        if (magic == kPodSnapshotMagic || magic == kModernSessionSnapshotMagic) {
+            return m_pod_snapshot_fallback && LoadPodFallbackSnapshot(bytes);
+        }
+    }
     u64 restored_ticks = m_tick_count;
     bool restored_vanilla = m_policy.IsVanilla();
     const bool ok = LoadDecompSnapshot(bytes, ModuleLoadTarget{

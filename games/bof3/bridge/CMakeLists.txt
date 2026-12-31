@@ -185,6 +185,7 @@ set(_bridge_sources
 	"${CMAKE_CURRENT_SOURCE_DIR}/video/video_bridge.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/host/decomp_module_host.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/host/dev_bridge.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/host/dev_bridge_commands.cpp"
 )
 
 if(_bridge_sources)

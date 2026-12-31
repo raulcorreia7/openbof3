@@ -49,6 +49,16 @@ typedef enum engine_editor_play_state { /* NOLINT(performance-enum-size) -- C11 
                                         ENGINE_EDITOR_PLAY_RUNNING = 2
 } engine_editor_play_state_t;
 
+typedef enum engine_editor_pie_mode { /* NOLINT(performance-enum-size) -- C11 ABI enum layout */
+                                      ENGINE_EDITOR_PIE_EDIT = 0,
+                                      ENGINE_EDITOR_PIE_PLAY = 1,
+                                      ENGINE_EDITOR_PIE_SIMULATE = 2,
+                                      ENGINE_EDITOR_PIE_PAUSED = 3
+} engine_editor_pie_mode_t;
+
+typedef uint64_t engine_editor_doc_id_t;
+#define ENGINE_EDITOR_DOC_ID_INVALID UINT64_C(0)
+
 typedef struct engine_editor_session engine_editor_session_t;
 
 typedef struct engine_editor_config {
@@ -92,6 +102,87 @@ typedef struct engine_editor_camera {
     uint8_t override_enabled;
     uint8_t reserved_flags[5];
 } engine_editor_camera_t;
+
+#ifndef ENGINE_MODULE_REFLECT_API_DEFINED
+  #define ENGINE_MODULE_REFLECT_API_DEFINED
+
+typedef enum EngineFieldType { /* NOLINT(performance-enum-size) -- C11 ABI enum layout */
+                               ENGINE_FIELD_BOOL = 0,
+                               ENGINE_FIELD_INT64 = 1,
+                               ENGINE_FIELD_UINT64 = 2,
+                               ENGINE_FIELD_FLOAT32 = 3,
+                               ENGINE_FIELD_FLOAT64 = 4,
+                               ENGINE_FIELD_VEC2 = 5,
+                               ENGINE_FIELD_VEC3 = 6,
+                               ENGINE_FIELD_VEC4 = 7,
+                               ENGINE_FIELD_COLOR_RGBA = 8,
+                               ENGINE_FIELD_QUAT = 9,
+                               ENGINE_FIELD_STRING = 10,
+                               ENGINE_FIELD_ENUM = 11,
+                               ENGINE_FIELD_ASSET_REF = 12,
+                               ENGINE_FIELD_OBJECT_REF = 13,
+                               ENGINE_FIELD_SUBOBJECT_LIST = 14
+} EngineFieldType;
+
+  #define ENGINE_FIELD_FLAG_READ_ONLY (UINT32_C(1) << 0U)
+  #define ENGINE_FIELD_FLAG_LIVE_SYNC (UINT32_C(1) << 1U)
+  #define ENGINE_FIELD_FLAG_KEEP_SIM (UINT32_C(1) << 2U)
+  #define ENGINE_FIELD_FLAG_TRANSIENT (UINT32_C(1) << 3U)
+
+typedef struct EngineFieldDesc {
+    uint32_t field_id;
+    uint32_t field_type;
+    uint32_t flags;
+    uint32_t widget_hint;
+    const char* name;
+    const char* category;
+    const char* tooltip;
+    double min_value;
+    double max_value;
+    double step;
+    const char* enum_labels_nul_sep;
+    const char* asset_kind;
+} EngineFieldDesc;
+
+typedef struct EngineTypeDesc {
+    uint32_t struct_size;
+    uint32_t reserved;
+    uint64_t type_id;
+    const char* type_name;
+    const char* display_name;
+    const EngineFieldDesc* fields;
+    size_t field_count;
+} EngineTypeDesc;
+
+typedef struct EnginePropertyValue {
+    uint32_t struct_size;
+    uint32_t field_type;
+    union {
+        bool b;
+        int64_t i64;
+        uint64_t u64;
+        double f64;
+        float vec[4];
+        struct {
+            const char* utf8;
+            size_t size;
+        } str;
+        uint64_t ref_id;
+    } data;
+} EnginePropertyValue;
+
+typedef struct EngineModuleReflectApi {
+    uint32_t abi_version;
+    uint32_t struct_size;
+    bool (*enumerate_types)(void* user_data, const EngineTypeDesc** out_types, size_t* out_count);
+    bool (*enumerate_live_objects)(void* user_data, uint64_t* out_ids, uint64_t* out_type_ids, size_t capacity,
+                                   size_t* out_count);
+    bool (*read_property)(void* user_data, uint64_t object_id, uint32_t field_id, EnginePropertyValue* out_val,
+                          char* str_buf, size_t str_cap);
+    bool (*write_property)(void* user_data, uint64_t object_id, uint32_t field_id, const EnginePropertyValue* val);
+    uint64_t (*authored_source_id)(void* user_data, uint64_t runtime_object_id);
+} EngineModuleReflectApi;
+#endif /* ENGINE_MODULE_REFLECT_API_DEFINED */
 
 ENGINE_EDITOR_API uint32_t engine_editor_abi_version(void);
 
@@ -189,6 +280,53 @@ ENGINE_EDITOR_API engine_editor_status_t engine_editor_cook_inspect_json(const e
 
 ENGINE_EDITOR_API engine_editor_status_t engine_editor_cook_recook(engine_editor_session_t* session,
                                                                    const char* virtual_path);
+
+/* Additive ABI v1 extensions: live RGBA software/viewport render, PIE, DocumentStore, and Reflection. */
+
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_render_rgba(engine_editor_session_t* session, uint8_t* out_rgba,
+                                                                   size_t rgba_cap, uint32_t* inout_width,
+                                                                   uint32_t* inout_height);
+
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_pie_start_play(engine_editor_session_t* session);
+
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_pie_start_simulate(engine_editor_session_t* session);
+
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_pie_eject(engine_editor_session_t* session);
+
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_pie_possess(engine_editor_session_t* session);
+
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_pie_stop(engine_editor_session_t* session);
+
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_pie_keep_changes(engine_editor_session_t* session);
+
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_doc_create_object(
+    engine_editor_session_t* session, const char* type_name, const char* display_name,
+    engine_editor_doc_id_t prototype_id, engine_editor_doc_id_t parent_id, engine_editor_doc_id_t* out_id);
+
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_doc_destroy_object(engine_editor_session_t* session,
+                                                                          engine_editor_doc_id_t object_id);
+
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_doc_reparent_object(engine_editor_session_t* session,
+                                                                           engine_editor_doc_id_t child_id,
+                                                                           engine_editor_doc_id_t new_parent_id);
+
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_doc_set_property_json(engine_editor_session_t* session,
+                                                                             engine_editor_doc_id_t object_id,
+                                                                             uint32_t prop_index,
+                                                                             const char* value_json,
+                                                                             uint64_t merge_key);
+
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_doc_undo(engine_editor_session_t* session);
+
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_doc_redo(engine_editor_session_t* session);
+
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_doc_list_json(const engine_editor_session_t* session,
+                                                                     char* out_json, size_t json_cap,
+                                                                     size_t* out_written);
+
+ENGINE_EDITOR_API engine_editor_status_t engine_editor_reflect_schema_json(const engine_editor_session_t* session,
+                                                                           char* out_json, size_t json_cap,
+                                                                           size_t* out_written);
 
 #ifdef __cplusplus
 }

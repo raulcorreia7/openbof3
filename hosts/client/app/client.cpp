@@ -374,6 +374,43 @@ void Client::OpenRuntimeModule() {
     }
 }
 
+void Client::OpenHotReloadWatcher() {
+    m_session.hot_reload_watcher.Stop();
+    const auto& options = m_sim.options;
+    if (options.vanilla) return;
+    const bool interactive_or_dev = !options.offscreen || options.dev_mode || options.editor;
+    if (!interactive_or_dev) return;
+
+    std::error_code ec;
+    if (!options.shader_dir.empty() && fs::is_directory(PathFromUtf8(options.shader_dir), ec) && !ec) {
+        (void)m_session.hot_reload_watcher.WatchShaderDir(options.shader_dir);
+    }
+    auto watch_entry = [&](const Str& path_str) {
+        if (path_str.empty()) return;
+        std::error_code entry_ec;
+        const fs::path p = PathFromUtf8(path_str);
+        if (fs::is_directory(p, entry_ec) && !entry_ec) {
+            (void)m_session.hot_reload_watcher.WatchModOrAssetPath(path_str, false);
+        } else if (fs::is_regular_file(p, entry_ec) && !entry_ec) {
+            (void)m_session.hot_reload_watcher.WatchModOrAssetPath(path_str, true);
+        }
+    };
+    if (options.launch_policy.allow_mods) {
+        for (const Str& mod_path : options.mods) watch_entry(mod_path);
+        for (const Str& pack_path : options.packs) watch_entry(pack_path);
+    }
+    for (const Str& asset_dir : options.asset_dirs) watch_entry(asset_dir);
+
+    const Str& game_source = !m_sim.host.SourcePath().empty() ? m_sim.host.SourcePath() : options.game;
+    if (!game_source.empty()) {
+        std::error_code game_ec;
+        const fs::path gp = PathFromUtf8(game_source);
+        if (fs::is_regular_file(gp, game_ec) && !game_ec) {
+            (void)m_session.hot_reload_watcher.WatchGameModule(game_source);
+        }
+    }
+}
+
 void Client::OpenStreamAndMedia() {
     const auto& options = m_sim.options;
     const auto* movie = options.offscreen && options.movie.empty() ? "none" : options.movie.c_str();
@@ -518,7 +555,11 @@ void Client::Open() {
                                  options.shader_dir.empty() ? nullptr : options.shader_dir.c_str(), &m_core.jobs,
                                  shader_cache_dir.c_str()))
         throw std::runtime_error("graphics initialization failed");
-    if (!options.vanilla) (void)m_present.renderer.ReloadSpriteExtensions(m_core.vfs.Snapshot());
+    if (!options.vanilla) {
+        if (const auto ext_res = m_present.renderer.ReloadSpriteExtensions(m_core.vfs.Snapshot()); !ext_res) {
+            ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "sprite extensions load skipped: " + ext_res.error());
+        }
+    }
     m_present.renderer.SetDisplayConfig(options.display);
     bridge.track_retired_meshes = true;
     SyncViewportForFrame();
@@ -539,6 +580,7 @@ void Client::Open() {
     bridge.frame.ui_replaced_screens_mask = ActiveReplacedUiScreensMask();
     SyncViewportForFrame();
     OpenStreamAndMedia();
+    OpenHotReloadWatcher();
     OpenClientReplay(*this, m_sim.options, m_sim.host, m_sim.bridge, m_core.rng);
 }
 
@@ -564,6 +606,7 @@ void Client::PrintFrame() const {
 }
 
 void Client::Close() {
+    m_session.hot_reload_watcher.Stop();
     CloseClientReplay(*this, m_sim.options, m_sim.host, m_sim.bridge);
     CloseTelemetry();
     if (m_present.overlay_host) m_present.overlay_host->Shutdown();

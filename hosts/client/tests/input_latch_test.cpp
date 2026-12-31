@@ -8,18 +8,23 @@
 #include <engine/sim/late_input_latch.hpp>
 #include <engine/sim/rewind.hpp>
 
+#include "../app/client.hpp"
 #include "../app/options.hpp"
 #include "../media.hpp"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <filesystem>
 #include <fixtures/test_helpers.hpp>
+#include <fstream>
 #include <initializer_list>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -726,4 +731,109 @@ TEST_CASE("hosts/client FocusInputGuard suppresses held buttons across focus los
         CHECK_FALSE(fresh_post_reconnect.cleared);
         CHECK((fresh_post_reconnect.held == kBtnAction && fresh_post_reconnect.pressed == kBtnAction));
     }
+}
+
+TEST_CASE("hosts/client LiveHotReloadWatcher debounces and dispatches shader, mod/asset, and game module reloads") {
+    namespace fs = std::filesystem;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path root = fs::temp_directory_path() / ("engine_live_watch_test_" + std::to_string(stamp));
+    const fs::path shader_dir = root / "shaders";
+    const fs::path mod_dir = root / "mods";
+    const fs::path bin_dir = root / "bin";
+    const fs::path game_so = bin_dir / "game.so";
+    const fs::path unrelated = bin_dir / "notes.txt";
+    fs::create_directories(shader_dir);
+    fs::create_directories(mod_dir);
+    fs::create_directories(bin_dir);
+
+    auto write_text = [](const fs::path& p, std::string_view text) {
+        std::ofstream out(p, std::ios::binary | std::ios::trunc);
+        REQUIRE(out.good());
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        out.flush();
+    };
+    write_text(shader_dir / "scene.frag.slang", "// v1\n");
+    write_text(mod_dir / "control.luau", "return 1\n");
+    write_text(game_so, "so-v1");
+    write_text(unrelated, "ignore-v1");
+
+    // 1. Debounce window suppresses immediate burst, then dispatches coalesced events after window elapses.
+    {
+        client::LiveHotReloadWatcher watcher(40u);
+        REQUIRE(watcher.WatchShaderDir(shader_dir.string()));
+        REQUIRE(watcher.WatchModOrAssetPath(mod_dir.string(), false));
+        REQUIRE(watcher.WatchGameModule(game_so.string()));
+        CHECK(watcher.Active());
+        CHECK_FALSE(watcher.PollEvents().Any());
+
+        write_text(shader_dir / "scene.frag.slang", "// v2\n");
+        write_text(mod_dir / "control.luau", "return 2\n");
+        write_text(game_so, "so-v2");
+
+        // Immediately within debounce window -> suppressed.
+        const auto suppressed = watcher.PollEvents();
+        CHECK_FALSE(suppressed.Any());
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        const auto dispatched = watcher.PollEvents();
+        CHECK(dispatched.reload_shaders);
+        CHECK(dispatched.reload_mods_and_assets);
+        CHECK(dispatched.reload_game_module);
+        CHECK(dispatched.changed_paths.size() >= 3u);
+
+        // Subsequent poll without new writes is clean.
+        CHECK_FALSE(watcher.PollEvents().Any());
+        watcher.Stop();
+        CHECK_FALSE(watcher.Active());
+    }
+
+    // 2. Unrelated sibling file edits in game.so directory must not trigger game module reload.
+    {
+        client::LiveHotReloadWatcher watcher(0u);
+        REQUIRE(watcher.WatchGameModule(game_so.string()));
+        CHECK_FALSE(watcher.PollEvents().Any());
+
+        write_text(unrelated, "ignore-v2");
+        const auto ignored = watcher.PollEvents();
+        CHECK_FALSE(ignored.reload_game_module);
+        CHECK_FALSE(ignored.Any());
+
+        write_text(game_so, "so-v3");
+        const auto game_hit = watcher.PollEvents();
+        CHECK(game_hit.reload_game_module);
+        CHECK_FALSE(game_hit.reload_shaders);
+        CHECK_FALSE(game_hit.reload_mods_and_assets);
+        watcher.Stop();
+    }
+
+    std::error_code ec;
+    fs::remove_all(root, ec);
+}
+
+TEST_CASE("hosts/client sim::IsResimulating suppresses SoundWorld cues and NotificationQueue toasts") {
+    client::SoundWorld sound_world{48000u, 2u};
+    core::AudioClip clip{};
+    clip.sample_rate = 48000u;
+    clip.channels = 1u;
+    clip.pcm_interleaved.assign(128u, 0.25f);
+
+    client::ui::NotificationQueue toasts{8u};
+    sim::studio::PieCoordinator pie{};
+
+    CHECK(sound_world.PlayClip(&clip, core::Vec3{0.0f}, 0.8f));
+    CHECK(toasts.PushNotification({.locale_key = "toast.normal", .ttl_seconds = 3.0f}) != 0u);
+    CHECK(toasts.Size() == 1u);
+
+    {
+        sim::studio::ScopedResimulation guard{pie};
+        CHECK(sim::IsResimulating());
+        CHECK_FALSE(sound_world.PlayClip(&clip, core::Vec3{0.0f}, 0.8f));
+        CHECK(toasts.PushNotification({.locale_key = "toast.suppressed", .ttl_seconds = 3.0f}) == 0u);
+        CHECK(toasts.Size() == 1u);
+    }
+
+    CHECK_FALSE(sim::IsResimulating());
+    CHECK(sound_world.PlayClip(&clip, core::Vec3{0.0f}, 0.8f));
+    CHECK(toasts.PushNotification({.locale_key = "toast.after", .ttl_seconds = 3.0f}) != 0u);
+    CHECK(toasts.Size() == 2u);
 }

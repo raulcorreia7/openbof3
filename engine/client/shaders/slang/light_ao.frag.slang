@@ -32,8 +32,8 @@ cbuffer LightAoModUbo
     float4 viewParams;      // mask-local principal point, focal pixels, valid depth
     float4 keyDirRadius;    // view direction toward the key, angular radius in radians
     float4 traceParams;     // local count, step budget, bias and reach in logical pixels
-    float4 localPosZR[3];   // mask x/y, positive view Z, projected range
-    float4 localParams[3];  // intensity, projected emitter radius, reserved
+    float4 localPosZR[8];   // mask x/y, positive view Z, projected range (kMaxShadowedLocalLights = 8)
+    float4 localParams[8];  // intensity, projected emitter radius, reserved
 };
 
 #include "light_surface.slang"

@@ -46,6 +46,8 @@ struct PipelineSet {
     PipelineHandle rc_compute_pso{};
     PipelineHandle ao_shadow_pso{};
     PipelineHandle shadow_cast_pso{};
+    PipelineHandle shadow_atlas_pso{};
+    PipelineHandle shadow_atlas_r32_pso{};
     PipelineHandle bloom_extract_pso{};
     PipelineHandle bloom_blur_pso{};
     PipelineHandle composite_pso{};
@@ -68,6 +70,8 @@ void DestroyHdHandles(Device& device, PipelineSet& set) noexcept {
     DestroyHandle(device, set.rc_compute_pso);
     DestroyHandle(device, set.ao_shadow_pso);
     DestroyHandle(device, set.shadow_cast_pso);
+    DestroyHandle(device, set.shadow_atlas_pso);
+    DestroyHandle(device, set.shadow_atlas_r32_pso);
     DestroyHandle(device, set.bloom_extract_pso);
     DestroyHandle(device, set.bloom_blur_pso);
     DestroyHandle(device, set.composite_pso);
@@ -175,10 +179,17 @@ bool TryCreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, c
     }
     if (!extra.frag_light_ao_shadow.empty()) {
         out.shadow_cast_pso = CreateShadowCastPipeline(device, extra);
-        constexpr u32 kAoShadowSamplerCount = 5u;
+        if (caps.supports_sampled_depth) {
+            out.shadow_atlas_pso = CreateShadowAtlasDepthPipeline(device, extra, TextureFormat::D32Float);
+        }
+        if (caps.supports_r32_float) {
+            out.shadow_atlas_r32_pso = CreateShadowAtlasR32Pipeline(device, extra, fmts.depth_fmt);
+        }
+        constexpr u32 kAoShadowSamplerCount = 7u;
+        constexpr u32 kAoShadowUniformCount = 2u;
         out.ao_shadow_pso = CreateFullscreenPostPipeline(
             device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, extra.frag_light_ao_shadow, fmts.hdr_fmt,
-                                               kAoShadowSamplerCount, 1u, "light_ao_shadow"});
+                                               kAoShadowSamplerCount, kAoShadowUniformCount, "light_ao_shadow"});
     }
     if (caps.supports_compute && !extra.comp_light_rc.empty()) {
         out.rc_compute_pso = CreateRcComputePipeline(device, extra.comp_light_rc);
@@ -286,6 +297,8 @@ void AssignPipelineSet(StateT& state, PipelineSet& next, const CompiledSceneShad
     state.rc_compute_pso = next.rc_compute_pso;
     state.ao_shadow_pso = next.ao_shadow_pso;
     state.shadow_cast_pso = next.shadow_cast_pso;
+    state.shadow_atlas_pso = next.shadow_atlas_pso;
+    state.shadow_atlas_r32_pso = next.shadow_atlas_r32_pso;
     state.bloom_extract_pso = next.bloom_extract_pso;
     state.bloom_blur_pso = next.bloom_blur_pso;
     state.composite_pso = next.composite_pso;
@@ -310,6 +323,8 @@ template <class StateT> [[nodiscard]] PipelineSet CollectPipelineSet(const State
         state.rc_compute_pso,
         state.ao_shadow_pso,
         state.shadow_cast_pso,
+        state.shadow_atlas_pso,
+        state.shadow_atlas_r32_pso,
         state.bloom_extract_pso,
         state.bloom_blur_pso,
         state.composite_pso,
@@ -377,9 +392,10 @@ template <class StateT> bool InitScenePipelinesAndSamplers(StateT& state) {
     state.nearest = device.CreateSampler(MakePixelSamplerDesc(false));
     state.linear_repeat = device.CreateSampler(MakeLinear2DSamplerDesc(true));
     state.nearest_repeat = device.CreateSampler(MakePixelSamplerDesc(true));
+    state.shadow_compare_sampler = device.CreateSampler(SamplerDesc{true, false, false, kCrispPixelAnisotropy, true});
     state.anisotropy_enabled = false;
     if (!device.Valid(state.linear) || !device.Valid(state.nearest) || !device.Valid(state.linear_repeat) ||
-        !device.Valid(state.nearest_repeat)) {
+        !device.Valid(state.nearest_repeat) || !device.Valid(state.shadow_compare_sampler)) {
         return false;
     }
     state.particle_atlas_tex = CreateParticleAtlasTexture(device);
@@ -409,12 +425,18 @@ Renderer::Impl::~Impl() {
         device.DestroyBuffer(present_vb);
         present_vb = {};
     }
-    for (SamplerHandle* sh : {&linear, &nearest, &linear_repeat, &nearest_repeat}) {
+    if (shadow_caster_vb) {
+        device.DestroyBuffer(shadow_caster_vb);
+        shadow_caster_vb = {};
+        shadow_caster_vb_capacity = 0u;
+    }
+    for (SamplerHandle* sh : {&linear, &nearest, &linear_repeat, &nearest_repeat, &shadow_compare_sampler}) {
         if (*sh) device.DestroySampler(*sh);
         *sh = {};
     }
-    for (TextureHandle* th : {&scene_color, &depth, &hdr_color, &hdr_lit, &scene_receiver, &shadow_mask, &rc_c0, &rc_c1,
-                              &bloom_a, &bloom_b, &black_tex, &particle_atlas_tex}) {
+    for (TextureHandle* th :
+         {&scene_color, &depth, &hdr_color, &hdr_lit, &scene_receiver, &shadow_mask, &shadow_atlas, &shadow_atlas_depth,
+          &rc_c0, &rc_c1, &bloom_a, &bloom_b, &black_tex, &particle_atlas_tex}) {
         if (*th) device.DestroyTexture(*th);
         *th = {};
     }

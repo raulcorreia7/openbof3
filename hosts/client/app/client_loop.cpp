@@ -18,6 +18,9 @@ namespace client {
 using namespace core;
 using namespace sim;
 
+[[nodiscard]] Expected<u64, Str> ReloadHostMountsAndMods(io::AsyncVFS& vfs, sim::GameHost& host,
+                                                         const Options& options);
+
 namespace {
 
 using core::PathFromUtf8;
@@ -204,7 +207,7 @@ void Client::ForwardOverlayInput(sim::InputSnapshot& input) {
                 m_present.ui_router.SyncToHost(*host);
                 input.pressed_mask &= ~InputKeyCancel;
                 input.repeated_mask &= ~InputKeyCancel;
-                m_present.haptics.Trigger(HapticCueKind::UiTick);
+                if (!sim::IsResimulating()) m_present.haptics.Trigger(HapticCueKind::UiTick);
                 return;
             }
         }
@@ -240,7 +243,7 @@ void Client::ForwardOverlayInput(sim::InputSnapshot& input) {
             m_present.pending_actions.push_back(std::move(action));
     m_present.widget_actions.clear();
     if (!m_present.pending_actions.empty()) {
-        m_present.haptics.Trigger(HapticCueKind::UiTick);
+        if (!sim::IsResimulating()) m_present.haptics.Trigger(HapticCueKind::UiTick);
         input.pressed_mask &= ~InputKeyConfirm;
         input.repeated_mask &= ~InputKeyConfirm;
     }
@@ -355,6 +358,48 @@ void UpdateRunLoopCadence(ActiveRunLoopState& run_state, Clock::time_point frame
     run_state.vrr_hint = IsVrrHintActive(window);
 }
 
+void Client::PollLiveHotReload() {
+    if (m_sim.options.vanilla || !m_session.hot_reload_watcher.Active()) return;
+    const HotReloadDispatch dispatch = m_session.hot_reload_watcher.PollEvents();
+    if (!dispatch.Any()) return;
+
+    const auto& options = m_sim.options;
+    if (dispatch.reload_game_module) {
+        const auto* module = m_sim.host.ModuleApi();
+        const bool reloadable = module != nullptr ? (module->flags & contract::kModuleFlagHotReloadable) != 0u
+                                                  : m_sim.bridge.frame.reload_safe;
+        if (reloadable) {
+            m_sim.late_input.clear();
+            const bool ok = m_sim.host.PollHotReload() || m_sim.host.ReloadDynamic(options.game);
+            if (!ok) {
+                ENGINE_LOG_CH_WARN(core::LogChannel::HotReload,
+                                   "live game module hot-reload rejected; keeping previous module");
+            }
+        }
+    }
+    if (dispatch.reload_mods_and_assets && options.launch_policy.allow_mods) {
+        if (auto reloaded = ReloadHostMountsAndMods(m_core.vfs, m_sim.host, options); !reloaded) {
+            ENGINE_LOG_CH_WARN(core::LogChannel::HotReload, "live mod/asset reload rejected: " + reloaded.error());
+        } else {
+            m_sim.rewind.InvalidateHistory();
+            if (const auto ext_res = m_present.renderer.ReloadSpriteExtensions(m_core.vfs.Snapshot()); !ext_res) {
+                ENGINE_LOG_CH_WARN(core::LogChannel::HotReload,
+                                   "live sprite extensions reload warning: " + ext_res.error());
+            }
+            if (m_present.overlay_host && options.ui_document.empty()) {
+                LoadPackOverlayScreens();
+                m_present.ui_router.SyncToHost(*m_present.overlay_host);
+            }
+        }
+    }
+    if (dispatch.reload_shaders) {
+        if (!m_present.renderer.ReloadShaders()) {
+            ENGINE_LOG_CH_WARN(core::LogChannel::HotReload,
+                               Str{"live shader reload rejected: "} + Str{m_present.renderer.LastShaderError()});
+        }
+    }
+}
+
 void Client::Run() {
     auto& bridge = m_sim.bridge;
     const auto& options = m_sim.options;
@@ -416,6 +461,7 @@ void Client::Run() {
     while (!bridge.request_quit && !m_present.window.ShouldClose() && !ClientReplayReachedFrameLimit(*this)) {
         if (options.offscreen) {
             m_present.window.PollEvents();
+            PollLiveHotReload();
             if (!StepOffscreenCommand(line)) {
                 if (options.max_frames > 0u && !ClientReplayReachedFrameLimit(*this)) {
                     Command idle{};
@@ -434,6 +480,7 @@ void Client::Run() {
         f64 frame_dt = frame_clock.Tick(frame_now);
         UpdateRunLoopCadence(run_state, frame_now, effective_perf, m_present.window);
         m_present.window.PollEvents(frame_dt);
+        PollLiveHotReload();
         ApplyResetBindings();
         HandleRebinding();
         PollLiveInput(suppressed);

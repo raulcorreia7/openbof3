@@ -1,7 +1,8 @@
 #pragma once
 
 // Truth-inspired transactional document store with generational SlotMap handles,
-// prototype inheritance, per-property override bitmasks, child tombstones,
+// prototype inheritance, dynamic unlimited per-property override bitsets, child tombstones,
+// full structural Create/Destroy/Reparent undo/redo, nested transactions,
 // drag-coalescing delta undo/redo, and plain-language validation with 1-click fixes.
 
 #include <engine/core/math/vector.hpp>
@@ -23,14 +24,21 @@ using DocObjectId = core::Handle<DocObjectTag>;
 using DocPropertyValue = std::variant<bool, i64, f64, Str, core::Vec2, core::Vec3, core::Vec4, DocObjectId>;
 
 struct DocObject {
+    static constexpr u32 kWordBits = 64u;
+
     Str type_name{};
     Str display_name{};
     DocObjectId prototype_id{};
     DocObjectId parent_id{};
     std::vector<DocObjectId> children{};
     std::vector<DocObjectId> removed_children{};
-    u64 override_bits = 0u;
+    std::vector<u64> override_bits{};
     ankerl::unordered_dense::map<u32, DocPropertyValue> properties{};
+
+    [[nodiscard]] bool HasOverrideBit(u32 prop_index) const noexcept;
+    void SetOverrideBit(u32 prop_index);
+    void ClearOverrideBit(u32 prop_index) noexcept;
+    [[nodiscard]] bool HasAnyOverrideBits() const noexcept;
 };
 
 class DocumentStore;
@@ -52,26 +60,27 @@ struct DocIssue {
 
 class DocumentStore {
 public:
-    static constexpr u32 kOverrideBitCount = 64u;
-    static constexpr usize kMaxPrototypeDepth = 64u;
-
     DocumentStore() = default;
 
     DocObjectId CreateObject(StrView type_name, StrView display_name, DocObjectId prototype_id = {},
                              DocObjectId parent_id = {});
+    bool DestroyObject(DocObjectId id);
+    bool ReparentObject(DocObjectId child, DocObjectId new_parent);
     bool RemoveChild(DocObjectId parent_id, DocObjectId child_id);
     bool SetProperty(DocObjectId id, u32 prop_index, DocPropertyValue value, u64 merge_key = 0u);
     bool RevertProperty(DocObjectId id, u32 prop_index);
 
+    [[nodiscard]] bool HasOverrideBit(DocObjectId id, u32 prop_index) const noexcept;
     [[nodiscard]] Opt<DocPropertyValue> ResolveProperty(DocObjectId id, u32 prop_index) const;
     [[nodiscard]] const DocObject* FindObject(DocObjectId id) const noexcept;
     [[nodiscard]] std::vector<DocObjectId> EffectiveChildren(DocObjectId parent_id) const;
     [[nodiscard]] std::vector<DocObjectId> AllObjectIds() const;
-    [[nodiscard]] usize ObjectCount() const noexcept { return m_objects.Size(); }
+    [[nodiscard]] usize ObjectCount() const noexcept { return m_live_count; }
 
     bool BeginTransaction(StrView label, u64 merge_key = 0u);
     bool CommitTransaction();
     bool RollbackTransaction();
+    [[nodiscard]] usize TransactionDepth() const noexcept { return m_tx_stack.size(); }
 
     bool Undo();
     bool Redo();
@@ -85,6 +94,11 @@ public:
     [[nodiscard]] DocumentStore CloneSnapshot() const;
 
 private:
+    struct SlotEntry {
+        DocObject object{};
+        bool alive = true;
+    };
+
     struct PropertyDelta {
         DocObjectId object_id{};
         u32 prop_index = 0u;
@@ -103,7 +117,28 @@ private:
         bool tombstone_added = false;
     };
 
-    using DocDelta = std::variant<PropertyDelta, ChildRemovalDelta>;
+    struct CreateObjectDelta {
+        DocObjectId object_id{};
+        DocObject snapshot{};
+        usize parent_child_index = 0u;
+    };
+
+    struct DestroyObjectDelta {
+        DocObjectId object_id{};
+        DocObject snapshot{};
+        usize parent_child_index = 0u;
+        std::vector<DocObjectId> detached_children{};
+    };
+
+    struct ReparentDelta {
+        DocObjectId child_id{};
+        DocObjectId old_parent_id{};
+        usize old_child_index = 0u;
+        DocObjectId new_parent_id{};
+    };
+
+    using DocDelta =
+        std::variant<PropertyDelta, ChildRemovalDelta, CreateObjectDelta, DestroyObjectDelta, ReparentDelta>;
 
     struct DocTransaction {
         Str label{};
@@ -111,6 +146,9 @@ private:
         std::vector<DocDelta> deltas{};
     };
 
+    [[nodiscard]] DocObject* FindLiveObject(DocObjectId id) noexcept;
+    [[nodiscard]] const DocObject* FindLiveObject(DocObjectId id) const noexcept;
+    [[nodiscard]] bool WouldCreateParentCycle(DocObjectId child, DocObjectId new_parent) const noexcept;
     void RecordDelta(DocDelta delta, u64 merge_key);
     void PushOrCoalesceTransaction(DocTransaction tx);
     void ApplyPropertyState(DocObjectId id, u32 prop_index, bool present, bool override_bit,
@@ -118,10 +156,11 @@ private:
     void ApplyDelta(const DocDelta& delta, bool forward);
     [[nodiscard]] bool IsInheritedChild(const DocObject& parent, DocObjectId child_id) const noexcept;
 
-    core::memory::SlotMap<DocObject, DocObjectTag> m_objects{};
+    core::memory::SlotMap<SlotEntry, DocObjectTag> m_objects{};
+    usize m_live_count = 0u;
     std::vector<DocTransaction> m_undo_stack{};
     std::vector<DocTransaction> m_redo_stack{};
-    Opt<DocTransaction> m_active_tx{};
+    std::vector<DocTransaction> m_tx_stack{};
     std::vector<std::function<void(const DocumentStore&, std::vector<DocIssue>&)>> m_validators{};
 };
 

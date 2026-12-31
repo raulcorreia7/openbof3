@@ -37,7 +37,9 @@ constexpr u32 kIndexStride32Bytes = 4u;
 
 [[nodiscard]] SDL_GPUTextureUsageFlags BuildSdlTextureUsage(const TextureDesc& desc) noexcept {
     if (IsDepthTextureFormat(desc.format)) {
-        return SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+        SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+        if (desc.sampled) usage |= SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        return usage;
     }
     SDL_GPUTextureUsageFlags usage = 0u;
     if (desc.render_target) usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
@@ -66,6 +68,8 @@ SDL_GPUTextureFormat internal::ToSdlTextureFormat(TextureFormat fmt) noexcept {
         return SDL_GPU_TEXTUREFORMAT_D24_UNORM;
     case TextureFormat::R32Uint:
         return SDL_GPU_TEXTUREFORMAT_R32_UINT;
+    case TextureFormat::R32Float:
+        return SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
     case TextureFormat::BGRA8Unorm:
         return SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
     case TextureFormat::BGRA8UnormSrgb:

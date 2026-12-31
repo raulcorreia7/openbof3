@@ -12,6 +12,9 @@ bool MountIdbfsSaves() noexcept;
 // Flushes /saves to IndexedDB when IDBFS is mounted; no-op under MEMFS.
 void SyncIdbfsSaves() noexcept;
 
+// Returns true when running in a browser exposing navigator.gpu (WebGPU capability hint).
+bool DetectWebGpuSupport() noexcept;
+
 // Starts or stops the browser requestAnimationFrame loop via Emscripten.
 void StartMainLoop(FrameCallback callback, void* user_data) noexcept;
 void StopMainLoop() noexcept;

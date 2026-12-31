@@ -570,6 +570,8 @@ template <class CommandListRecordT, class ImplT, class OnSubmit = NoOpCallback>
 struct SoftwareDeviceState {
     DeviceCapabilities cached_caps{};
     isize gl_ctx = 0;
+    u32 gl_program = 0u;
+    u32 gl_vao = 0u;
     bool has_gl = false;
     bool ray_queries_supported = false;
     u64 async_fence_value = 0u;

@@ -4,6 +4,8 @@ layout(set = 2, binding = 1) uniform sampler2D u_scene_receiver;
 layout(set = 2, binding = 2) uniform sampler2D u_rc_c0;
 layout(set = 2, binding = 3) uniform sampler2D u_rc_c1;
 layout(set = 2, binding = 4) uniform sampler2D u_shadow_mask;
+layout(set = 2, binding = 5) uniform sampler2D u_shadow_atlas;
+layout(set = 2, binding = 6) uniform sampler2D u_scene_depth;
 layout(std140, set = 3, binding = 0) uniform LightAoUniforms {
     vec4 scene_info;         // xy = scene size, zw = inv scene size
     vec4 rc_grid_info;       // xy = rc grid size, zw = inv rc grid size
@@ -17,7 +19,25 @@ layout(std140, set = 3, binding = 0) uniform LightAoUniforms {
     vec4 world_cam_anchor;   // xy = camera target XZ, zw = world span XY (0 when 2D)
     vec4 world_cam_basis;    // xy = right XZ (unit), zw = forward XZ (unit)
     vec4 depth_params;       // x = near_plane, y = far_plane, z = has_world_cam (0/1), w = cast mask and legacy contact bits
+    vec4 cam_eye_fx;         // xyz = world camera eye, w = focal_x
+    vec4 cam_right_fy;       // xyz = world camera right, w = focal_y
+    vec4 cam_up_near;        // xyz = world camera up, w = near_plane
+    vec4 cam_fwd_far;        // xyz = world camera forward, w = far_plane
 } u_light;
+struct ShadowCascadeParam {
+    vec4 light_vp_row0;
+    vec4 light_vp_row1;
+    vec4 light_vp_row2;
+    vec4 light_vp_row3;
+    vec4 split_depths_and_texel; // x=near, y=far, z=texelWorldSize, w=blendMargin
+    vec4 bias_and_pcf;           // x=normalOffsetBias, y=slopeDepthBias, z=constantDepthBias, w=pcfRadiusTexels
+    vec4 atlas_rect;             // xy=atlasUvOffset, zw=atlasUvScale
+};
+layout(std140, set = 3, binding = 1) uniform ShadowCascadeHostUniforms {
+    ShadowCascadeParam cascades[4];
+    vec4 light_dir_and_count; // xyz=normalized dir toward directional light, w=active cascade count [0..4]
+    vec4 shadow_params;       // x=shadowStrength, y=invShadowMapResolution, z=alphaCutout, w=uintBitsToFloat(flags)
+} u_shadow;
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 out_lit;
 
@@ -445,6 +465,252 @@ float projected_shadow(vec2 at) {
     return min(0.38, max(2.6 * coverage.r + 2.2 * coverage.g, 1.65 * coverage.b));
 }
 
+// Live host mirror of shadow_map_pbr.slang: exact per-texel Gather RPDB + cascade blend + far-cascade fadeout.
+const uint kShadowFlagEnabled = 1u << 0u;
+const uint kShadowFlagPoissonPcf = 1u << 1u;
+const uint kShadowFlagCascadeBlend = 1u << 2u;
+const float kTwoPiShadow = 6.28318530718;
+
+vec3 safe_normalize3(vec3 v, vec3 fallback) {
+    float len2 = dot(v, v);
+    return len2 > 1e-8 ? (v * inversesqrt(len2)) : fallback;
+}
+
+float sample_precise_hw_depth(vec2 sample_uv, float fallback_rcv_depth) {
+    if (u_light.depth_params.z > 1.5) {
+        return texture(u_scene_depth, sample_uv).r;
+    }
+    return fallback_rcv_depth;
+}
+
+vec3 reconstruct_world_pos_from_uv(vec2 sample_uv, float hw_depth, out float out_view_z) {
+    float cz = linearize_view_depth(hw_depth);
+    out_view_z = cz;
+    vec2 ndc = vec2(sample_uv.x * 2.0 - 1.0, 1.0 - sample_uv.y * 2.0);
+    float cx = (ndc.x * cz) / max(u_light.cam_eye_fx.w, 1e-4);
+    float cy = (ndc.y * cz) / max(u_light.cam_right_fy.w, 1e-4);
+    return u_light.cam_eye_fx.xyz + u_light.cam_right_fy.xyz * cx +
+           u_light.cam_up_near.xyz * cy + u_light.cam_fwd_far.xyz * cz;
+}
+
+vec3 reconstruct_world_normal(vec2 sample_uv, vec3 center_pos, float center_z) {
+    vec2 inv_sz = u_light.scene_info.zw;
+    vec2 uv_r = clamp(sample_uv + vec2(inv_sz.x, 0.0), vec2(0.0), vec2(1.0));
+    vec2 uv_l = clamp(sample_uv - vec2(inv_sz.x, 0.0), vec2(0.0), vec2(1.0));
+    vec2 uv_d = clamp(sample_uv + vec2(0.0, inv_sz.y), vec2(0.0), vec2(1.0));
+    vec2 uv_u = clamp(sample_uv - vec2(0.0, inv_sz.y), vec2(0.0), vec2(1.0));
+
+    float zr = sample_precise_hw_depth(uv_r, texture(u_scene_receiver, uv_r).r);
+    float zl = sample_precise_hw_depth(uv_l, texture(u_scene_receiver, uv_l).r);
+    float zd = sample_precise_hw_depth(uv_d, texture(u_scene_receiver, uv_d).r);
+    float zu = sample_precise_hw_depth(uv_u, texture(u_scene_receiver, uv_u).r);
+
+    float vz_r = center_z;
+    float vz_l = center_z;
+    float vz_d = center_z;
+    float vz_u = center_z;
+    vec3 pr = (zr > 0.0005 && zr < 0.99999) ? reconstruct_world_pos_from_uv(uv_r, zr, vz_r) : center_pos;
+    vec3 pl = (zl > 0.0005 && zl < 0.99999) ? reconstruct_world_pos_from_uv(uv_l, zl, vz_l) : center_pos;
+    vec3 pd = (zd > 0.0005 && zd < 0.99999) ? reconstruct_world_pos_from_uv(uv_d, zd, vz_d) : center_pos;
+    vec3 pu = (zu > 0.0005 && zu < 0.99999) ? reconstruct_world_pos_from_uv(uv_u, zu, vz_u) : center_pos;
+
+    vec3 dx = (abs(vz_r - center_z) <= abs(vz_l - center_z)) ? (pr - center_pos) : (center_pos - pl);
+    vec3 dy = (abs(vz_u - center_z) <= abs(vz_d - center_z)) ? (pu - center_pos) : (center_pos - pd);
+    vec3 n = safe_normalize3(cross(dx, dy), vec3(0.0, 1.0, 0.0));
+    if (dot(n, -u_light.cam_fwd_far.xyz) < 0.0) {
+        n = -n;
+    }
+    return n;
+}
+
+vec3 compute_receiver_normal_offset(vec3 world_pos, vec3 world_normal, vec3 light_dir,
+                                    float normal_offset_bias, float texel_world_size) {
+    vec3 n = safe_normalize3(world_normal, vec3(0.0, 1.0, 0.0));
+    vec3 l = safe_normalize3(light_dir, vec3(0.0, 1.0, 0.0));
+    float ndl = clamp(dot(n, l), 0.0, 1.0);
+    float sin_angle = sqrt(max(1.0 - ndl * ndl, 0.0));
+    float scale = max(normal_offset_bias, 0.0) * max(texel_world_size, 1e-4) * (0.25 + 0.75 * sin_angle);
+    return world_pos + n * scale;
+}
+
+float compute_slope_scaled_depth_bias(float ndl, float slope_bias, float constant_bias) {
+    float cos_theta = clamp(ndl, 0.08, 1.0);
+    float tan_theta = sqrt(max(1.0 - cos_theta * cos_theta, 0.0)) / cos_theta;
+    float bias = max(constant_bias, 0.0) + max(slope_bias, 0.0) * min(tan_theta, 4.0);
+    return clamp(bias, 0.0, 0.025);
+}
+
+vec2 compute_receiver_plane_depth_gradient(vec3 world_normal, ShadowCascadeParam cascade) {
+    vec3 n = safe_normalize3(world_normal, vec3(0.0, 1.0, 0.0));
+    vec3 rx = cascade.light_vp_row0.xyz;
+    vec3 ry = cascade.light_vp_row1.xyz;
+    vec3 rz = cascade.light_vp_row2.xyz;
+    float len_rx2 = dot(rx, rx);
+    float len_ry2 = dot(ry, ry);
+    float len_rz2 = dot(rz, rz);
+    if (len_rx2 <= 1e-8 || len_ry2 <= 1e-8 || len_rz2 <= 1e-8) {
+        return vec2(0.0);
+    }
+    float n_dot_z = dot(n, rz);
+    float min_den = 0.15 * sqrt(len_rz2);
+    float safe_n_dot_z = (n_dot_z >= 0.0 ? 1.0 : -1.0) * max(abs(n_dot_z), min_den);
+    float inv_z_term = len_rz2 / safe_n_dot_z;
+    float dz_dx = -(dot(n, rx) / len_rx2) * inv_z_term;
+    float dz_dy = -(dot(n, ry) / len_ry2) * inv_z_term;
+    vec2 atlas_scale = max(cascade.atlas_rect.zw, vec2(1e-5));
+    return vec2(dz_dx * (2.0 / atlas_scale.x), dz_dy * (-2.0 / atlas_scale.y));
+}
+
+float sample_shadow_bilinear_tap_rpdb(vec2 tap_uv, vec2 atlas_uv, float ref_z,
+                                      vec2 map_size, vec2 receiver_plane_grad) {
+    vec4 depths = textureGather(u_shadow_atlas, tap_uv, 0);
+    vec2 texel_coord = tap_uv * map_size - vec2(0.5);
+    vec2 base_idx = floor(texel_coord);
+    vec2 f = texel_coord - base_idx;
+    vec2 uv00 = (base_idx + vec2(0.5)) / map_size;
+    float base_z = ref_z + dot(uv00 - atlas_uv, receiver_plane_grad);
+    vec2 delta_z = receiver_plane_grad / map_size;
+    vec4 plane_z = base_z + vec4(delta_z.y, delta_z.x + delta_z.y, delta_z.x, 0.0);
+    vec4 lit = vec4(plane_z.x <= depths.x ? 1.0 : 0.0,
+                    plane_z.y <= depths.y ? 1.0 : 0.0,
+                    plane_z.z <= depths.z ? 1.0 : 0.0,
+                    plane_z.w <= depths.w ? 1.0 : 0.0);
+    float top_row = mix(lit.w, lit.z, f.x);
+    float bot_row = mix(lit.x, lit.y, f.x);
+    return mix(top_row, bot_row, f.y);
+}
+
+float sample_shadow_pcf_3x3(vec2 atlas_uv, vec2 atlas_min, vec2 atlas_max, float compare_depth,
+                            vec2 inv_map_size, float pcf_radius_texels, vec2 receiver_plane_grad) {
+    const float kWeights[9] = float[9](
+        0.0625, 0.1250, 0.0625,
+        0.1250, 0.2500, 0.1250,
+        0.0625, 0.1250, 0.0625
+    );
+    const vec2 kOffsets[9] = vec2[9](
+        vec2(-1.0, -1.0), vec2(0.0, -1.0), vec2(1.0, -1.0),
+        vec2(-1.0, 0.0),  vec2(0.0, 0.0),  vec2(1.0, 0.0),
+        vec2(-1.0, 1.0),  vec2(0.0, 1.0),  vec2(1.0, 1.0)
+    );
+    vec2 map_size = vec2(1.0) / max(inv_map_size, vec2(1e-5));
+    float radius = clamp(pcf_radius_texels, 0.5, 4.0);
+    float sum = 0.0;
+    for (int i = 0; i < 9; ++i) {
+        vec2 tap_uv = clamp(atlas_uv + kOffsets[i] * inv_map_size * radius, atlas_min, atlas_max);
+        sum += sample_shadow_bilinear_tap_rpdb(tap_uv, atlas_uv, compare_depth, map_size,
+                                               receiver_plane_grad) * kWeights[i];
+    }
+    return clamp(sum, 0.0, 1.0);
+}
+
+float sample_shadow_pcf_poisson12(vec2 atlas_uv, vec2 atlas_min, vec2 atlas_max, float compare_depth,
+                                  vec2 inv_map_size, float pcf_radius_texels, float rotation_rad,
+                                  vec2 receiver_plane_grad) {
+    const vec2 kPoisson12[12] = vec2[12](
+        vec2(-0.326212, -0.405810), vec2(-0.840144, -0.073580),
+        vec2(-0.695914,  0.457137), vec2(-0.203345,  0.620716),
+        vec2( 0.962340, -0.194983), vec2( 0.473434, -0.480026),
+        vec2( 0.519456,  0.767022), vec2( 0.185461, -0.893124),
+        vec2( 0.507431,  0.064425), vec2( 0.896420,  0.412458),
+        vec2(-0.321940, -0.932615), vec2(-0.791559, -0.597710)
+    );
+    vec2 map_size = vec2(1.0) / max(inv_map_size, vec2(1e-5));
+    float radius = clamp(pcf_radius_texels, 0.5, 4.5);
+    float cs = cos(rotation_rad);
+    float sn = sin(rotation_rad);
+    float sum = 0.0;
+    for (int i = 0; i < 12; ++i) {
+        vec2 d = kPoisson12[i];
+        vec2 rot = vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
+        vec2 tap_uv = clamp(atlas_uv + rot * inv_map_size * radius, atlas_min, atlas_max);
+        sum += sample_shadow_bilinear_tap_rpdb(tap_uv, atlas_uv, compare_depth, map_size,
+                                               receiver_plane_grad);
+    }
+    return clamp(sum * (1.0 / 12.0), 0.0, 1.0);
+}
+
+uint select_shadow_cascade(float view_depth, uint count, out float out_blend) {
+    uint selected = count - 1u;
+    out_blend = 0.0;
+    for (uint i = 0u; i < 4u; ++i) {
+        if (i >= count) break;
+        float split_far = u_shadow.cascades[i].split_depths_and_texel.y;
+        if (view_depth <= split_far) {
+            selected = i;
+            float margin = max(u_shadow.cascades[i].split_depths_and_texel.w, 1e-4);
+            if (i + 1u < count) {
+                out_blend = smoothstep(split_far - margin, split_far, view_depth);
+            }
+            break;
+        }
+    }
+    return selected;
+}
+
+float sample_single_cascade(ShadowCascadeParam cascade, vec3 world_pos, vec3 world_normal,
+                            vec3 light_dir, vec2 inv_map_size, bool use_poisson, float rotation_rad) {
+    vec3 n = safe_normalize3(world_normal, vec3(0.0, 1.0, 0.0));
+    vec3 l = safe_normalize3(light_dir, vec3(0.0, 1.0, 0.0));
+    float ndl = clamp(dot(n, l), 0.0, 1.0);
+    vec3 biased_pos = compute_receiver_normal_offset(
+        world_pos, n, l, cascade.bias_and_pcf.x, cascade.split_depths_and_texel.z);
+    vec4 wp = vec4(biased_pos, 1.0);
+    vec4 clip_pos = vec4(dot(cascade.light_vp_row0, wp), dot(cascade.light_vp_row1, wp),
+                         dot(cascade.light_vp_row2, wp), dot(cascade.light_vp_row3, wp));
+    if (abs(clip_pos.w) <= 1e-6) return 1.0;
+    vec3 ndc = clip_pos.xyz / clip_pos.w;
+    vec2 local_uv = vec2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if (local_uv.x < 0.0 || local_uv.x > 1.0 || local_uv.y < 0.0 || local_uv.y > 1.0 ||
+        ndc.z <= 0.0 || ndc.z >= 1.0) {
+        return 1.0;
+    }
+    float depth_bias = compute_slope_scaled_depth_bias(ndl, cascade.bias_and_pcf.y, cascade.bias_and_pcf.z);
+    float compare_depth = clamp(ndc.z - depth_bias, 0.0, 1.0);
+    vec2 receiver_plane_grad = compute_receiver_plane_depth_gradient(n, cascade);
+    vec2 atlas_min = cascade.atlas_rect.xy + inv_map_size * 0.5;
+    vec2 atlas_max = cascade.atlas_rect.xy + cascade.atlas_rect.zw - inv_map_size * 0.5;
+    vec2 atlas_uv = cascade.atlas_rect.xy + local_uv * cascade.atlas_rect.zw;
+    if (use_poisson) {
+        return sample_shadow_pcf_poisson12(atlas_uv, atlas_min, atlas_max, compare_depth,
+                                           inv_map_size, cascade.bias_and_pcf.w, rotation_rad,
+                                           receiver_plane_grad);
+    }
+    return sample_shadow_pcf_3x3(atlas_uv, atlas_min, atlas_max, compare_depth,
+                                 inv_map_size, cascade.bias_and_pcf.w, receiver_plane_grad);
+}
+
+float sample_cascaded_shadow_pcf(vec3 world_pos, vec3 world_normal, float view_depth, vec2 screen_seed) {
+    uint flags = floatBitsToUint(u_shadow.shadow_params.w);
+    uint count = uint(clamp(floor(u_shadow.light_dir_and_count.w + 0.5), 0.0, 4.0));
+    if ((flags & kShadowFlagEnabled) == 0u || count == 0u || u_shadow.shadow_params.x <= 1e-4) {
+        return 1.0;
+    }
+    float last_far = u_shadow.cascades[count - 1u].split_depths_and_texel.y;
+    if (view_depth >= last_far) {
+        return 1.0;
+    }
+    float last_margin = max(u_shadow.cascades[count - 1u].split_depths_and_texel.w, max(last_far * 0.10, 1e-4));
+    float far_fade = 1.0 - smoothstep(last_far - last_margin, last_far, view_depth);
+
+    float blend_factor = 0.0;
+    uint idx = select_shadow_cascade(view_depth, count, blend_factor);
+    vec3 light_dir = safe_normalize3(u_shadow.light_dir_and_count.xyz, vec3(0.4, 0.85, 0.35));
+    float inv_res = max(u_shadow.shadow_params.y, 1e-5);
+    vec2 inv_map_size = vec2(inv_res, inv_res);
+    bool use_poisson = (flags & kShadowFlagPoissonPcf) != 0u;
+    float ign = fract(52.9829189 * fract(dot(screen_seed, vec2(0.06711056, 0.00583715))));
+    float rotation_rad = ign * kTwoPiShadow;
+
+    float vis = sample_single_cascade(u_shadow.cascades[idx], world_pos, world_normal, light_dir,
+                                      inv_map_size, use_poisson, rotation_rad);
+    if ((flags & kShadowFlagCascadeBlend) != 0u && blend_factor > 1e-4 && (idx + 1u) < count) {
+        float next_vis = sample_single_cascade(u_shadow.cascades[idx + 1u], world_pos, world_normal, light_dir,
+                                               inv_map_size, use_poisson, rotation_rad);
+        vis = mix(vis, next_vis, blend_factor);
+    }
+    return mix(1.0, vis, clamp(u_shadow.shadow_params.x, 0.0, 1.0) * far_fade);
+}
+
 void main() {
     vec4 base_hdr = texture(u_hdr_scene, uv);
     vec3 hdr = max(base_hdr.rgb, vec3(0.0));
@@ -497,6 +763,25 @@ void main() {
             float contact_scale = max(shadow_str, contact_str) * max(u_light.shadow_params.z, 0.0);
             float combined = max(0.48 * indoor_contact, mix(0.32, 0.38, day_factor) * dir_cast);
             shadow_darken = max(shadow_darken, combined * contact_scale * outdoor_sky_lift);
+        }
+        uint csm_flags = floatBitsToUint(u_shadow.shadow_params.w);
+        float csm_hw_depth = sample_precise_hw_depth(uv, mid_depth);
+        if ((csm_flags & kShadowFlagEnabled) != 0u && u_light.depth_params.z > 0.5 &&
+            csm_hw_depth > 0.0001 && csm_hw_depth < 0.99999 && (rcv_flags & 3u) == 0u &&
+            u_light.cam_eye_fx.w > 1e-4) {
+            float view_z = 0.0;
+            vec3 world_pos = reconstruct_world_pos_from_uv(uv, csm_hw_depth, view_z);
+            vec3 world_normal = reconstruct_world_normal(uv, world_pos, view_z);
+            float csm_vis = sample_cascaded_shadow_pcf(world_pos, world_normal, view_z, gl_FragCoord.xy);
+            if (csm_vis < 0.999) {
+                float csm_scale = max(shadow_str, 0.45) * max(u_light.shadow_params.z, 0.0);
+                // Fade the sun terminator on grazing receivers so cliffs and rock faces never crush to black.
+                vec3 csm_light_dir = safe_normalize3(u_shadow.light_dir_and_count.xyz, vec3(0.0, 1.0, 0.0));
+                float terminator = smoothstep(0.05, 0.22, clamp(dot(world_normal, csm_light_dir), 0.0, 1.0));
+                float csm_darken =
+                    (1.0 - csm_vis) * mix(0.24, 0.20, day_factor) * terminator * csm_scale * outdoor_sky_lift;
+                shadow_darken = max(shadow_darken, csm_darken);
+            }
         }
         // World-anchored ocean-water cloud-shadow dampening (tracks world XZ across boat/camera travel).
         if (is_water && !is_battle) {

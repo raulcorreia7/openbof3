@@ -192,6 +192,7 @@ if(CORE_BUILD_RUNTIME)
 		format/registry.cpp
 		format/adapters.cpp
 		format/sha256.cpp
+		blake3.cpp
 		image/image.cpp
 		image/ktx2.cpp
 		image/png_encode.cpp
@@ -274,6 +275,7 @@ if(CORE_BUILD_RUNTIME)
 			format_adapters.hpp
 			format/format.hpp
 			sha256.hpp
+			blake3.hpp
 			crash_report.hpp
 			zip/writer.hpp
 		PUBLIC_LIBS

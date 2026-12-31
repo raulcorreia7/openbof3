@@ -31,6 +31,7 @@ constexpr u32 kCaptureChannels = 2u;
 constexpr f32 kCaptureLoopMusicGain = 0.275f;
 constexpr f32 kCaptureOneShotMusicGain = 0.55f;
 constexpr f32 kCaptureI16Scale = 32767.0f;
+constexpr usize kCaptureErrBufBytes = 512u;
 
 // Deterministic per-client audio synthesizer used strictly when --pcm-out is open so
 // synthesized stereo PCM frames (BGM, SFX, voices, and muted hardware synths) are captured every tick.
@@ -44,31 +45,31 @@ struct PcmCaptureSynth {
     using TrackInfoFn = bool (*)(void*, u32*, u32*, const f32**, usize*, usize*, f32*, bool*);
     using ReleaseTrackFn = void (*)(void*);
 
-    u32 sample_rate = kCaptureDefaultSampleRate;
     SoundWorld sound_world;
-    std::vector<AudioClip> clips;
-    ankerl::unordered_dense::map<u64, AudioClip> bank_clips;
-    ankerl::unordered_dense::map<u64, VoiceHandle> voice_handles;
-    std::shared_ptr<platform::os::DynLib> adapter_pin;
     void* media_catalog = nullptr;
     CloseMediaFn close_media_fn = nullptr;
     SelectMediaFn select_media_fn = nullptr;
     TrackInfoFn track_info_fn = nullptr;
     ReleaseTrackFn release_track_fn = nullptr;
-
-    AudioClip active_score_clip{};
     const AudioClip* startup_clip = nullptr;
-    Opt<u32> requested_score{};
-    u32 loaded_score_id = 0u;
     usize score_cursor = 0u;
-    bool score_loop = true;
-    f32 music_gain = 1.0f;
-    Str attached_synth_name;
+    std::shared_ptr<platform::os::DynLib> adapter_pin;
+    std::vector<AudioClip> clips;
     std::vector<f32> float_scratch;
     std::vector<i16> pcm_scratch;
+    AudioClip active_score_clip{};
+    Str attached_synth_name;
+    ankerl::unordered_dense::map<u64, AudioClip> bank_clips;
+    ankerl::unordered_dense::map<u64, VoiceHandle> voice_handles;
+    u32 sample_rate = kCaptureDefaultSampleRate;
+    u32 loaded_score_id = 0u;
+    f32 music_gain = 1.0f;
+    Opt<u32> requested_score{};
+    bool score_loop = true;
 
     explicit PcmCaptureSynth(u32 rate)
-        : sample_rate(rate > 0u ? rate : kCaptureDefaultSampleRate), sound_world(sample_rate, kCaptureChannels) {
+        : sound_world(rate > 0u ? rate : kCaptureDefaultSampleRate, kCaptureChannels),
+          sample_rate(rate > 0u ? rate : kCaptureDefaultSampleRate) {
         (void)sound_world.AttachSynthNode(
             {ENGINE_AUDIO_SYNTH_ABI_VERSION, sizeof(AudioSynthNode), "pcm_capture_playlist", this, &MixScore});
     }
@@ -116,7 +117,7 @@ struct PcmCaptureSynth {
         const auto close_audio = reinterpret_cast<CloseAudioFn>(adapter->Symbol("engine_adapter_close_audio"));
         if (open_audio && get_clip && close_audio) {
             usize count = 0u;
-            char err[512]{};
+            char err[kCaptureErrBufBytes]{};
             if (void* audio = open_audio(source.c_str(), &count, err, sizeof(err))) {
                 clips.reserve(count);
                 for (usize i = 0u; i < count; ++i) {
@@ -147,7 +148,7 @@ struct PcmCaptureSynth {
         if (open_media && close_media_fn && select_media_fn && track_info_fn && release_track_fn) {
             usize name_count = 0u;
             u32 movie_id = 0u;
-            char err[512]{};
+            char err[kCaptureErrBufBytes]{};
             media_catalog = open_media(source.c_str(), &name_count, &movie_id, err, sizeof(err));
         }
     }
@@ -164,7 +165,7 @@ struct PcmCaptureSynth {
         }
         if (*requested_score == loaded_score_id && !active_score_clip.pcm_interleaved.empty()) return;
         if (media_catalog == nullptr || !select_media_fn || !track_info_fn || !release_track_fn) return;
-        char err[512]{};
+        char err[kCaptureErrBufBytes]{};
         void* track = select_media_fn(media_catalog, *requested_score, err, sizeof(err));
         if (track == nullptr) return;
         u32 sr = 0u;
@@ -348,11 +349,15 @@ void SyncNotifications(IOverlayHost& host, ui::NotificationQueue& queue, std::ve
 } // namespace
 
 void ShutdownClientPcmCapture(const Client& client) noexcept {
-    std::scoped_lock lock{CaptureRegistry().mutex};
-    CaptureRegistry().by_client.erase(&client);
+    try {
+        std::scoped_lock lock{CaptureRegistry().mutex};
+        CaptureRegistry().by_client.erase(&client);
+    } catch (...) {
+        return;
+    }
 }
 
-void Client::ApplySettingsBodyClasses() {
+void Client::ApplySettingsBodyClasses() const {
     auto* host = m_present.overlay_host.get();
     if (host == nullptr || !host->IsInitialized()) return;
     host->SetBodyClass("high-contrast", m_present.settings_ui.HighContrastEnabled());
@@ -448,7 +453,7 @@ void Client::ApplyPreviewAction(const OverlayAction& action) {
     if (!preview.Active()) return;
     if (id == "preview-scale") {
         i32 scale = 0;
-        const auto end = action.value.data() + action.value.size();
+        const auto* const end = action.value.data() + action.value.size();
         const auto parsed = std::from_chars(action.value.data(), end, scale);
         if (parsed.ec != std::errc{} || parsed.ptr != end) return;
         preview.Draft().ui.ui_scale_percent =
@@ -475,6 +480,10 @@ std::vector<OverlayAction> Client::DrainOverlayActions() {
 }
 
 void Client::UpdateHaptics(f32 dt) {
+    if (sim::IsResimulating()) {
+        m_sim.bridge.frame.rumble = {};
+        return;
+    }
     constexpr f32 kMsPerSecond = 1000.0f;
     constexpr f32 kMotorRange = std::numeric_limits<u16>::max();
     const auto& options = m_sim.options;
@@ -537,7 +546,14 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
     }
     m_sim.runtime.BeginFrame(dt);
     m_sim.host.Tick(dt);
-    if (!options.vanilla) {
+    const bool resimulating = sim::IsResimulating();
+    if (resimulating) {
+        bridge.frame.vfx_cues.clear();
+        bridge.frame.audio_triggers.clear();
+        bridge.frame.audio_commands.clear();
+        bridge.frame.ui_commands.notifications.clear();
+        bridge.frame.rumble = {};
+    } else if (!options.vanilla) {
         m_present.renderer.StepVisualFx(static_cast<f32>(dt));
     }
     const bool update_media = !options.standalone || !options.packs.empty() || m_sim.playback_stream.has_value();

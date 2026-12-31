@@ -899,6 +899,58 @@ TEST_CASE("DevBridge studio sandbox commands validate inputs and forward VisualD
     CHECK(spy.diag_calls >= 5u);
 }
 
+TEST_CASE("DevBridge split dispatchers preserve command parity and BossCameraDefaults match decomp") {
+    DevBridge dev;
+    std::array<char, 512> reply{};
+    usize reply_len = 0u;
+
+    CHECK(dev.Execute("", reply.data(), reply.size(), &reply_len));
+    CHECK(StrView{reply.data()} == "err: empty command");
+    CHECK(dev.Execute("help", reply.data(), reply.size(), &reply_len));
+    CHECK(StrView{reply.data()}.starts_with("commands:"));
+    CHECK(dev.Execute("status", reply.data(), reply.size(), &reply_len));
+    CHECK(StrView{reply.data()}.find("occ=") != StrView::npos);
+    CHECK(dev.Execute("reload_mods", reply.data(), reply.size(), &reply_len));
+    CHECK(StrView{reply.data()} == "err: reload_mods unavailable");
+    CHECK(dev.Execute("lang en", reply.data(), reply.size(), &reply_len));
+    CHECK(StrView{reply.data()} == "err: usage lang <bcp47>");
+    CHECK(dev.Execute("warp 24", reply.data(), reply.size(), &reply_len));
+    CHECK(StrView{reply.data()} == "err: scene/warp requires active field gameplay");
+    CHECK(dev.Execute("enter_battle 36", reply.data(), reply.size(), &reply_len));
+    CHECK(StrView{reply.data()} == "err: enter_battle requires active field gameplay");
+    CHECK(dev.Execute("spell_sandbox garr 105 36", reply.data(), reply.size(), &reply_len));
+    CHECK(StrView{reply.data()} == "err: spell_sandbox requires active field or battle gameplay");
+    CHECK(dev.Execute("give_item", reply.data(), reply.size(), &reply_len));
+    CHECK(StrView{reply.data()}.starts_with("err: usage give_item"));
+    CHECK(dev.Execute("set_hp 9 100", reply.data(), reply.size(), &reply_len));
+    CHECK(StrView{reply.data()}.starts_with("err: usage set_hp"));
+    CHECK(dev.Execute("diag unknown_flag on", reply.data(), reply.size(), &reply_len));
+    CHECK(StrView{reply.data()}.starts_with("err: unknown diag key"));
+    CHECK(dev.Execute("unknown_verb", reply.data(), reply.size(), &reply_len));
+    CHECK(StrView{reply.data()}.starts_with("err: unknown command"));
+
+    const BossCameraDefaults elder = BossCameraDefaultsForEncounter(37u);
+    CHECK((elder.camera_x_fixed == 0x240000 && elder.camera_y_fixed == 0x1C8000 && elder.camera_offset_y == 48 &&
+           !elder.preserve_camera));
+    const BossCameraDefaults worker = BossCameraDefaultsForEncounter(7u);
+    CHECK((worker.camera_x_fixed == 0x2F0000 && worker.camera_y_fixed == 0x230000 && !worker.preserve_camera));
+    const BossCameraDefaults gazer = BossCameraDefaultsForEncounter(28u);
+    CHECK((gazer.camera_x_fixed == 0x298000 && gazer.camera_y_fixed == 0x048000 && gazer.camera_offset_y == 229));
+    const BossCameraDefaults gisshan = BossCameraDefaultsForEncounter(30u);
+    CHECK((gisshan.camera_x_fixed == 0x4B0000 && gisshan.camera_y_fixed == 0x1C0000 && gisshan.camera_offset_y == 142));
+    const BossCameraDefaults gaist = BossCameraDefaultsForEncounter(35u);
+    CHECK((gaist.camera_x_fixed == 0x220000 && gaist.camera_y_fixed == 0x748000 && gaist.camera_offset_y == 96));
+    const BossCameraDefaults ammonite = BossCameraDefaultsForEncounter(38u);
+    CHECK((ammonite.camera_offset_y == 180 && !ammonite.preserve_camera));
+    const BossCameraDefaults sample2 = BossCameraDefaultsForEncounter(40u);
+    CHECK((sample2.camera_x_fixed == 0x050000 && sample2.camera_y_fixed == 0x140000));
+    const BossCameraDefaults sample4 = BossCameraDefaultsForEncounter(42u);
+    CHECK((sample4.camera_x_fixed == 0x218000 && sample4.camera_y_fixed == 0x070000));
+    CHECK(BossCameraDefaultsForEncounter(8u).preserve_camera);  // #4 Torast
+    CHECK(BossCameraDefaultsForEncounter(31u).preserve_camera); // #19 Garr
+    CHECK(BossCameraDefaultsForEncounter(36u).preserve_camera); // #24 Angler
+}
+
 TEST_CASE("RuntimeLifecycleRegistry scales beyond 16 entries and ResetRestoredOrderingTables is safe") {
     RuntimeLifecycleRegistry reg;
     static constexpr std::array<StrView, 20> kNames{{
