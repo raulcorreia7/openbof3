@@ -20,7 +20,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     rm -f /etc/apt/apt.conf.d/docker-clean \
     && printf 'Binary::apt::APT::Keep-Downloaded-Packages "true";\n' > /etc/apt/apt.conf.d/keep-cache \
     && apt-get update \
-    && apt-get install -y --no-install-recommends ninja-build
+    && apt-get install -y --no-install-recommends ninja-build python3-yaml
 
 COPY web/package.json web/package-lock.json /src/web/
 RUN --mount=type=cache,id=openbof3-web-npm-cache,target=/root/.npm \
@@ -38,11 +38,13 @@ COPY tools /src/tools
 COPY web /src/web
 
 # The wasm preset keeps its Emscripten system-library cache under build/.em_cache.
+ARG CMAKE_BUILD_PARALLEL_LEVEL=4
 RUN --mount=type=cache,id=openbof3-emscripten-cache,target=/src/build/.em_cache \
     emcc --version \
     && cmake --version \
     && emcmake cmake --preset wasm \
     && cmake --build --preset wasm --target host_web \
+    && node web/smoke.ts \
     && npm --prefix /src/web run typecheck \
     && OUTDIR=/stage/public npm --prefix /src/web run build \
     && cp /src/build/wasm/web/host_web.js /src/build/wasm/web/host_web.wasm /stage/public/ \

@@ -243,28 +243,34 @@ if(_bridge_sources)
 		target_link_libraries(bof3_decomp_bridge PRIVATE ${_rescan_libs})
 	endif()
 
-	add_library(bof3_game SHARED "${CMAKE_CURRENT_SOURCE_DIR}/host/game_module.cpp")
-	set_target_properties(bof3_game PROPERTIES
-		PREFIX ""
-		OUTPUT_NAME game
-		RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
-		C_VISIBILITY_PRESET hidden
-		CXX_VISIBILITY_PRESET hidden
-		VISIBILITY_INLINES_HIDDEN ON
-	)
-	target_include_directories(bof3_game PRIVATE "${PROJECT_SOURCE_DIR}")
-	if(UNIX AND NOT APPLE)
-		target_link_libraries(bof3_game PRIVATE "$<LINK_GROUP:RESCAN,bof3_decomp_bridge,${_rescan_libs}>" sdk::api engine::warnings)
+	if(EMSCRIPTEN)
+		add_library(game_bof3 STATIC host/game_module.cpp)
+		target_include_directories(game_bof3 PRIVATE "${PROJECT_SOURCE_DIR}")
+		target_link_libraries(game_bof3 PRIVATE bof3_decomp_bridge ${_rescan_libs} sdk::api engine::warnings)
 	else()
-		target_link_libraries(bof3_game PRIVATE bof3_decomp_bridge ${_rescan_libs} sdk::api engine::warnings)
-	endif()
-	if(UNIX AND NOT APPLE)
-		target_compile_options(bof3_game PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
-		target_link_options(bof3_game PRIVATE
-			-Wl,-z,defs
-			-Wl,--exclude-libs,ALL
-			"-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/host/game_module.ver"
+		add_library(bof3_game SHARED "${CMAKE_CURRENT_SOURCE_DIR}/host/game_module.cpp")
+		set_target_properties(bof3_game PROPERTIES
+			PREFIX ""
+			OUTPUT_NAME game
+			RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
+			C_VISIBILITY_PRESET hidden
+			CXX_VISIBILITY_PRESET hidden
+			VISIBILITY_INLINES_HIDDEN ON
 		)
+		target_include_directories(bof3_game PRIVATE "${PROJECT_SOURCE_DIR}")
+		if(UNIX AND NOT APPLE)
+			target_link_libraries(bof3_game PRIVATE "$<LINK_GROUP:RESCAN,bof3_decomp_bridge,${_rescan_libs}>" sdk::api engine::warnings)
+		else()
+			target_link_libraries(bof3_game PRIVATE bof3_decomp_bridge ${_rescan_libs} sdk::api engine::warnings)
+		endif()
+		if(UNIX AND NOT APPLE)
+			target_compile_options(bof3_game PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
+			target_link_options(bof3_game PRIVATE
+				-Wl,-z,defs
+				-Wl,--exclude-libs,ALL
+				"-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/host/game_module.ver"
+			)
+		endif()
 	endif()
 
 	if(BUILD_TESTING AND TARGET engine::test_main)

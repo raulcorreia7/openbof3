@@ -175,7 +175,7 @@ constexpr Format kExplicitFormats[]{
 
 constexpr auto kRegistry = [] {
     std::array<Format, std::size(kEntries) + std::size(kExplicitFormats)> result{};
-    auto* end = std::ranges::copy(kEntries, result.begin()).out;
+    auto* end = std::ranges::copy(kEntries, result.data()).out;
     std::ranges::copy(kExplicitFormats, end);
     return result;
 }();

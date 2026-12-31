@@ -13,6 +13,7 @@ on:
       - "engine/**"
       - "sdk/**"
       - "hosts/web/**"
+      - "games/bof3/**"
       - "third_party/**"
       - "tools/check_release_assets.py"
       - "tools/web.Dockerfile"
@@ -38,7 +39,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          submodules: false
+          submodules: recursive
       - name: Verify web shell contains no forbidden assets
         run: python3 tools/check_release_assets.py web
       - name: Verify fatal wasm-ld signature guard is enabled
