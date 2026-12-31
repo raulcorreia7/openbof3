@@ -19,6 +19,7 @@ import water_surface;
 [[vk::binding(5, 2)]] Sampler2D texDepth;
 [[vk::binding(6, 2)]] Sampler2D texLightVis;
 [[vk::binding(7, 2)]] Sampler2D texShadowAtlas;
+[[vk::binding(8, 2)]] Sampler2D auraField;
 
 [[vk::binding(0, 3)]]
 cbuffer LightUbo
@@ -55,6 +56,7 @@ cbuffer LightCompositeModUbo
     float4 localPosZR[8];      // mask x/y, positive view Z, projected range (kMaxShadowedLocalLights = 8)
     float4 linearRGBI[8];      // linear RGB and intensity, top 3 paired with LightVis.gba
     float4 occlusionReveal;    // x=mode(0..7), y=wall_opacity, z=rim_intensity, w=edge_softness
+    float4 auraMeta[kMaxCombatantAnchors];
 };
 
 [[vk::binding(2, 3)]]
@@ -458,7 +460,6 @@ float4 main(FragmentInput input) : SV_Target0
     auraStyle.effectLevel = max(modernParams.z, modernParams.w);
     auraStyle.focalPixels = hasView ? viewParams.z : max(depthWetParams.z, 256.0);
     auraStyle.auraFlags = (muted ? kAuraFlagMuted : 0u) |
-                          (styleControlParams.y >= 1.75 ? kAuraFlagSacredHalo : 0u) |
                           (hasView ? kAuraFlagDepthValid : 0u);
 
     bool motion = eyeCandyParams.z > 0.5 && !muted;
@@ -472,7 +473,7 @@ float4 main(FragmentInput input) : SV_Target0
     float surfaceZ = depthWetParams.y > 0.5 && !actor && !effectRibbon ? sampleViewDepth(p) : 0.0;
 
     int match = -1;
-    if (anchorCount > 0 && ((actor && (doPresence || doStatusAura || localCount > 0)) ||
+    if (anchorCount > 0 && ((actor && (doPresence || localCount > 0)) ||
                             (details && doContact)))
         match = nearestCombatant(combatants, anchorCount, p, surfSample, surfaceZ);
     float4 foot = float4(0.0, 0.0, 0.0, 0.0);
@@ -578,7 +579,7 @@ float4 main(FragmentInput input) : SV_Target0
         sd = buildSharedSurfaceData(p, matProfile, fragPx, srcMin, srcMax, radMax,
                                     invRadSize, doGi, doPbr, hasView, surfaceZ);
     float3 silhouette = float3(0.0, 0.0, 1.0);
-    if (actor && ((doPbr && !sd.authoredNormal) || doCombatModern || doStatusAura || doPresence))
+    if (actor && ((doPbr && !sd.authoredNormal) || doCombatModern || doPresence))
         silhouette = sampleSpriteSilhouetteNormal(p, 0.65, 0.52);
     bool edge = silhouette.z < 0.99;
     float3 key = shadingKey(hasView);
@@ -690,17 +691,23 @@ float4 main(FragmentInput input) : SV_Target0
                                                surf.inkGate, rimGain, auraStyle);
     }
 
-    if (doStatusAura)
-    {
-        if (actor && match >= 0)
-            spellLobe += evalActorAuraRim(p, combatants[match], surf.inkGate, surf.maxBase, edge, auraStyle);
-        else if (ground)
-            spellLobe += evalCombatantAuras(combatants, anchorCount, p, combatFocusPos, surfaceZ,
-                                            1.0, lumaGate, surfSample, ctx.lightingBudget, auraStyle);
-    }
-
     if (doCombatModern && impactCrest > 0.004)
         spellLobe += combatImpactColor.rgb * (impactCrest * 0.24 * lumaGate);
+
+    if (doStatusAura && !actor)
+    {
+        float2 px = floor(p) + float2(0.5);
+        float4 f = auraField.Load(int3(int2(px), 0));
+        int row = int(floor(f.w)) - 1;
+        if (row >= 0 && row < anchorCount)
+        {
+            float bounce = saturate(frac(f.w) * 4.0);
+            float gate = smoothstep(0.015, 0.14, surf.luma);
+            spellLobe += evalOrganicAura(px, f, auraMeta[row],
+                                         combatants[row], surfSample, ctx.lightingBudget, auraStyle,
+                                         spellLobe, gate, 1.0, bounce);
+        }
+    }
 
     // Single authoritative cooperative lighting composition pass (no double shoulder/shadowing).
     CooperativeLightOut composed = composeCooperativeLighting(

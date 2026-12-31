@@ -147,6 +147,10 @@ bool CompileSlangDirOverrides(rhi::ShaderCache& cache, StrView override_dir, Ext
                 out.slang_light_composite = compiled->ir_blob;
             } else if (name == "shadow_map_pbr.slang") {
                 out.slang_shadow_map_pbr = compiled->ir_blob;
+            } else if (name == "aura_field.frag.slang") {
+                out.frag_aura_field = compiled->ir_blob;
+            } else if (name == "aura_resolve.frag.slang") {
+                out.frag_aura_resolve = compiled->ir_blob;
             }
         }
     }
@@ -371,20 +375,26 @@ PipelineHandle CreateMaskPipeline(Device& device, const MaskShaderBlobs& shaders
     return device.CreateGraphicsPipeline(desc);
 }
 
+PipelineHandle CreateDepthlessSceneTargetPipeline(Device& device, Span<const byte> vertex_spirv,
+                                                  Span<const byte> fragment_spirv, TextureFormat format,
+                                                  u32 num_samplers, u32 num_uniforms, const char* debug_name) {
+    if (vertex_spirv.empty() || fragment_spirv.empty()) return {};
+    return device.CreateGraphicsPipeline(GraphicsPipelineDesc{
+        .vertex_spirv = vertex_spirv,
+        .fragment_spirv = fragment_spirv,
+        .vertex_stride = sizeof(Vertex),
+        .vertex_attributes = kSceneVertexAttributes,
+        .color_format = format,
+        .enable_blend = false,
+        .num_fragment_samplers = num_samplers,
+        .num_fragment_uniform_buffers = num_uniforms,
+        .debug_name = debug_name,
+    });
+}
+
 PipelineHandle CreatePresentTargetPipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format) {
-    GraphicsPipelineDesc desc{};
-    desc.vertex_spirv = shaders.vertex;
-    desc.fragment_spirv = shaders.frag_present;
-    desc.vertex_stride = sizeof(Vertex);
-    desc.vertex_attributes = kSceneVertexAttributes;
-    desc.color_format = format;
-    desc.enable_blend = false;
-    desc.num_fragment_samplers = 1u;
-    desc.enable_depth_test = false;
-    desc.enable_depth_write = false;
-    desc.has_depth_target = false;
-    desc.debug_name = "scene_present_target";
-    return device.CreateGraphicsPipeline(desc);
+    return CreateDepthlessSceneTargetPipeline(device, shaders.vertex, shaders.frag_present, format, 1u, 0u,
+                                              "scene_present_target");
 }
 
 PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shaders, const PipelineCreateDesc& cfg) {
@@ -489,6 +499,12 @@ PipelineHandle CreateShadowCastPipeline(Device& device, const ExtraSceneShaderBl
     });
 }
 
+PipelineHandle CreateAuraSeedActorPipeline(Device& device, Span<const byte> vertex_spirv,
+                                           Span<const byte> fragment_spirv) {
+    return CreateDepthlessSceneTargetPipeline(device, vertex_spirv, fragment_spirv, TextureFormat::RGBA16Float, 2u, 1u,
+                                              "aura_seed_actor");
+}
+
 PipelineHandle CreateShadowAtlasDepthPipeline(Device& device, const ExtraSceneShaderBlobs& extra,
                                               TextureFormat depth_format) {
     if (extra.vert_shadow_atlas.empty() || extra.frag_shadow_atlas.empty()) return {};
@@ -560,7 +576,7 @@ Opt<ExtraSceneShaderBlobs> CompileExtraSceneShaders(const CompiledSceneShaders& 
                                                     core::JobSystem* jobs) {
     ENGINE_PROFILE_ZONE_NAMED("compile_extra_scene_shaders");
     const SceneShaderSources src = BuildSceneShaderSources(PresentationFilter::Nearest);
-    constexpr usize kExtraStageCount = 8u;
+    constexpr usize kExtraStageCount = 13u;
     const std::array<ShaderStageSpec, kExtraStageCount> stages{{
         {"scene_world_precise.vs"_id, "scene_world_precise.vert", src.world_vertex_precise, rhi::ShaderStage::Vertex},
         {"light_rc.cs"_id, "light_rc.comp", src.comp_light_rc, rhi::ShaderStage::Compute},
@@ -570,6 +586,12 @@ Opt<ExtraSceneShaderBlobs> CompileExtraSceneShaders(const CompiledSceneShaders& 
         {"shadow_atlas.vs"_id, "shadow_atlas.vert", src.vert_shadow_atlas, rhi::ShaderStage::Vertex},
         {"shadow_atlas.fs"_id, "shadow_atlas.frag", src.frag_shadow_atlas, rhi::ShaderStage::Fragment},
         {"shadow_atlas_r32.fs"_id, "shadow_atlas_r32.frag", src.frag_shadow_atlas_r32, rhi::ShaderStage::Fragment},
+        {"hd2d_composite_aura.fs"_id, "hd2d_composite_aura.frag", src.frag_hd2d_composite_aura,
+         rhi::ShaderStage::Fragment},
+        {"aura_seed_bg.fs"_id, "aura_seed_bg.frag", src.frag_aura_seed_bg, rhi::ShaderStage::Fragment},
+        {"aura_seed_actor.fs"_id, "aura_seed_actor.frag", src.frag_aura_seed_actor, rhi::ShaderStage::Fragment},
+        {"aura_field.fs"_id, "aura_field.frag", src.frag_aura_field, rhi::ShaderStage::Fragment},
+        {"aura_resolve.fs"_id, "aura_resolve.frag", src.frag_aura_resolve, rhi::ShaderStage::Fragment},
     }};
     std::array<ShaderStageResult, kExtraStageCount> results{};
     if (!CompileStageTable(stages, results, cache, shader_override_dir, "Extra scene shader compilation failed",
@@ -589,11 +611,21 @@ Opt<ExtraSceneShaderBlobs> CompileExtraSceneShaders(const CompiledSceneShaders& 
     constexpr usize kAtlasVertex = 5u;
     constexpr usize kAtlasFragment = 6u;
     constexpr usize kAtlasR32Fragment = 7u;
+    constexpr usize kCompositeAuraFragment = 8u;
+    constexpr usize kAuraSeedBgFragment = 9u;
+    constexpr usize kAuraSeedActorFragment = 10u;
+    constexpr usize kAuraFieldFragment = 11u;
+    constexpr usize kAuraResolveFragment = 12u;
     out.vert_shadow_cast = std::move(results[kCastVertex].blob);
     out.frag_shadow_cast = std::move(results[kCastFragment].blob);
     out.vert_shadow_atlas = std::move(results[kAtlasVertex].blob);
     out.frag_shadow_atlas = std::move(results[kAtlasFragment].blob);
     out.frag_shadow_atlas_r32 = std::move(results[kAtlasR32Fragment].blob);
+    out.frag_hd2d_composite_aura = std::move(results[kCompositeAuraFragment].blob);
+    out.frag_aura_seed_bg = std::move(results[kAuraSeedBgFragment].blob);
+    out.frag_aura_seed_actor = std::move(results[kAuraSeedActorFragment].blob);
+    out.frag_aura_field = std::move(results[kAuraFieldFragment].blob);
+    out.frag_aura_resolve = std::move(results[kAuraResolveFragment].blob);
     if (!CompileSlangDirOverrides(cache, shader_override_dir, out, error_out)) {
         return std::nullopt;
     }

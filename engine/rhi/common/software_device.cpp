@@ -238,21 +238,7 @@ PipelineHandle Device::CreatePipeline(const PipelineDesc& desc) {
 }
 
 PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) {
-    constexpr u32 kSampleCount1 = 1u;
-    constexpr u32 kSampleCount4 = 4u;
-    if (desc.color_targets.size() > kMaxColorTargets) return {};
-    if (desc.sample_count != kSampleCount1 &&
-        (desc.sample_count != kSampleCount4 || !m_impl->cached_caps.supports_msaa_4x)) {
-        return {};
-    }
-    if (desc.depth_only) {
-        if (!desc.has_depth_target || !desc.color_targets.empty()) return {};
-    } else {
-        for (const ColorTargetDesc& ct : desc.color_targets) {
-            if (IsDepthTextureFormat(ct.format)) return {};
-        }
-        if (desc.color_targets.empty() && IsDepthTextureFormat(desc.color_format)) return {};
-    }
+    if (!internal::ValidGraphicsPipelineTargets(desc, m_impl->cached_caps.supports_msaa_4x)) return {};
     return internal::SoftwareCreateGraphicsPipeline<internal::PipelineRecord>(*m_impl, desc, Backend());
 }
 

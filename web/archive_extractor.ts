@@ -138,6 +138,7 @@ export interface FetchDiscSourceOptions {
 
 export interface PickedFileLike {
   name: string;
+  size?: number;
   webkitRelativePath?: string;
   arrayBuffer(): Promise<ArrayBuffer>;
 }

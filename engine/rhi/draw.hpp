@@ -4,6 +4,7 @@
 #include <engine/core/hash.hpp>
 #include <engine/rhi/rhi.hpp>
 
+#include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <limits>
 #include <optional>
@@ -96,6 +97,29 @@ constexpr void FnvMixU64(u64& h, u64 value) noexcept {
     FnvMixU64(h, desc.num_readwrite_storage_buffers);
     FnvMixU64(h, desc.num_uniform_buffers);
     return h;
+}
+
+inline constexpr u32 kGraphicsSampleCount1 = 1u;
+inline constexpr u32 kGraphicsSampleCount4 = 4u;
+
+[[nodiscard]] constexpr bool ValidGraphicsSampleCount(u32 sample_count, bool supports_msaa_4x) noexcept {
+    return sample_count == kGraphicsSampleCount1 || (sample_count == kGraphicsSampleCount4 && supports_msaa_4x);
+}
+
+[[nodiscard]] constexpr bool BindsDepthFormatAsColor(const GraphicsPipelineDesc& desc) noexcept {
+    if (desc.color_targets.empty()) return IsDepthTextureFormat(desc.color_format);
+    return std::ranges::any_of(desc.color_targets,
+                               [](const ColorTargetDesc& ct) { return IsDepthTextureFormat(ct.format); });
+}
+
+// Target layout contract shared by every backend: depth-only pipelines bind one depth target and no
+// color, and color pipelines never bind a depth format as a color target.
+[[nodiscard]] constexpr bool ValidGraphicsPipelineTargets(const GraphicsPipelineDesc& desc,
+                                                          bool supports_msaa_4x) noexcept {
+    if (desc.color_targets.size() > kMaxColorTargets) return false;
+    if (!ValidGraphicsSampleCount(desc.sample_count, supports_msaa_4x)) return false;
+    if (desc.depth_only) return desc.has_depth_target && desc.color_targets.empty();
+    return !BindsDepthFormatAsColor(desc);
 }
 
 [[nodiscard]] constexpr bool ValidScissorRect(const ScissorRect& rect) noexcept {

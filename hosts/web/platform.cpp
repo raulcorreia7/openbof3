@@ -13,10 +13,13 @@ bool MountIdbfsSaves() noexcept {
             }
             if (typeof IDBFS !== 'undefined' && typeof indexedDB !== 'undefined') {
                 FS.mount(IDBFS, {}, '/saves');
-                FS.syncfs(true, function(err) {
-                    if (err && typeof console !== 'undefined') {
-                        console.warn('Engine IDBFS initial sync failed:', err);
-                    }
+                Module.__idbfsReady = new Promise(function(resolve) {
+                    FS.syncfs(true, function(err) {
+                        if (err && typeof console !== 'undefined') {
+                            console.warn('Engine IDBFS initial sync failed:', err);
+                        }
+                        resolve();
+                    });
                 });
                 return 1;
             }

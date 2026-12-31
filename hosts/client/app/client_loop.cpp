@@ -6,6 +6,7 @@
 
 #include "client.hpp"
 #include "client_replay.hpp"
+#include "dev_script_runner.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -403,6 +404,12 @@ void Client::PollLiveHotReload() {
 void Client::Run() {
     auto& bridge = m_sim.bridge;
     const auto& options = m_sim.options;
+    if (HasActiveClientDevRunner(*this)) {
+        if (m_sim.host.ModuleApi()) bridge.present_alpha = 1.0;
+        RunClientDevRunner(*this, options, m_sim.host, bridge, m_present.window);
+        FlushPcmCapture();
+        return;
+    }
     const bool scripted_run = !options.replay_crash_dir.empty() || !options.input_script.empty();
     if (HasActiveClientReplay(*this) || scripted_run) {
         if (m_sim.host.ModuleApi()) bridge.present_alpha = 1.0;

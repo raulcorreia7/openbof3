@@ -51,9 +51,8 @@ inline constexpr u32 kSceneFlagModernLighting = 1u << 8u;
 inline constexpr u32 kSceneFlagDetails = 1u << 9u;
 inline constexpr u32 kSceneFlagFishingBypass = 1u << 10u;
 
-// Combat aura flags shared with combat_aura_fx.slang.
+// Combat aura flags shared with combat_aura_fx.slang (bit 1 retired).
 inline constexpr u32 kAuraFlagMuted = 1u << 0u;
-inline constexpr u32 kAuraFlagSacredHalo = 1u << 1u;
 inline constexpr u32 kAuraFlagDepthValid = 1u << 2u;
 
 inline constexpr usize kMaxCombatantAnchors = 6u;
@@ -197,6 +196,35 @@ struct alignas(16) ShadowCascadeHostUniforms {
 struct alignas(16) ShadowedLocalLightsUbo {
     std::array<ShaderVec4, kMaxShadowedLocalLights> local_pos_zr{}; // mask x/y, positive view Z, projected range
     std::array<ShaderVec4, kMaxShadowedLocalLights> linear_rgbi{};  // linear RGB and intensity (or params)
+};
+
+// Matches LightCompositeModUbo in light_composite.frag.slang (976 bytes std140, +96B aura_meta tail).
+struct alignas(16) LightCompositeModUbo {
+    ShaderVec4 mat_ground{};
+    ShaderVec4 mat_actor{};
+    ShaderVec4 mat_raised{};
+    ShaderVec4 gain_rim_ao{};
+    ShaderVec4 sun_dir_pad{};
+    ShaderVec4 hdr_shadow_params{};
+    ShaderVec4 depth_wet_params{};
+    ShaderVec4 eye_candy_params{};
+    ShaderVec4 eye_candy_time{};
+    ShaderVec4 modern_params{};
+    ShaderVec4 combat_focus_pos{};
+    ShaderVec4 combat_impact_pos{};
+    ShaderVec4 combat_impact_color{};
+    ShaderVec4 direct_light_pos{};
+    ShaderVec4 direct_light_color{};
+    std::array<CombatantAnchorUbo, kMaxCombatantAnchors> combatants{};
+    ShaderVec4 reserved_mode_params{};
+    ShaderVec4 style_control_params{};
+    ShaderVec4 view_params{};
+    ShaderVec4 key_dir_radius{};
+    ShaderVec4 local_ctrl{};
+    std::array<ShaderVec4, kMaxShadowedLocalLights> local_pos_zr{};
+    std::array<ShaderVec4, kMaxShadowedLocalLights> linear_rgbi{};
+    OcclusionRevealUbo occlusion_reveal{};
+    std::array<ShaderVec4, kMaxCombatantAnchors> aura_meta{};
 };
 
 [[nodiscard]] constexpr LightingBudgetUbo DefaultLightingBudget() noexcept {
@@ -354,5 +382,13 @@ static_assert(sizeof(ShadowedLocalLightsUbo) == 256u && sizeof(ShadowedLocalLigh
 static_assert(alignof(ShadowedLocalLightsUbo) == 16u);
 static_assert(offsetof(ShadowedLocalLightsUbo, local_pos_zr) == 0u);
 static_assert(offsetof(ShadowedLocalLightsUbo, linear_rgbi) == 128u);
+
+static_assert(std::is_standard_layout_v<LightCompositeModUbo>);
+static_assert(std::is_trivially_copyable_v<LightCompositeModUbo>);
+static_assert(sizeof(LightCompositeModUbo) == 976u && sizeof(LightCompositeModUbo) % 16u == 0u);
+static_assert(alignof(LightCompositeModUbo) == 16u);
+static_assert(offsetof(LightCompositeModUbo, combatants) == 240u);
+static_assert(offsetof(LightCompositeModUbo, occlusion_reveal) == 864u);
+static_assert(offsetof(LightCompositeModUbo, aura_meta) == 880u);
 
 } // namespace client::gfx

@@ -11,6 +11,7 @@ add_executable(${ENGINE_CLIENT_TARGET}
 	app/client_replay.cpp
 	app/client_oracle.cpp
 	app/client_crash.cpp
+	app/dev_script_runner.cpp
 	app/command.cpp
 	app/options.cpp
 	media_archive.cpp
@@ -31,6 +32,7 @@ if(BUILD_TESTING)
 			media/playlist.cpp
 			app/options.cpp
 			app/command.cpp
+			app/dev_script_runner.cpp
 			tests/input_latch_test.cpp
 		LIBS
 			engine::client

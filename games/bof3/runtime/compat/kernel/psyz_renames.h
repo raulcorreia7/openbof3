@@ -44,6 +44,8 @@
 #define InitPAD psyz_InitPAD
 #define ApplyMatrix psyz_ApplyMatrix
 #define ApplyRotMatrix psyz_ApplyRotMatrix
+#define VectorNormal psyz_VectorNormal
+#define WaitEvent psyz_WaitEvent
 #define SpuSetVoiceAttr psyz_SpuSetVoiceAttr
 #define SpuGetVoiceAttr psyz_SpuGetVoiceAttr
 #define SpuSetCommonAttr psyz_SpuSetCommonAttr

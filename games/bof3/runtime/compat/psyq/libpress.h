@@ -42,8 +42,8 @@ void DecDCTin(psyq_ulong_t* buf, int mode);
 void DecDCTout(psyq_ulong_t* buf, int size);
 int DecDCTinSync(int mode);
 int DecDCToutSync(int mode);
-int DecDCTinCallback(void (*func)(void));
-int DecDCToutCallback(void (*func)(void));
+void (*DecDCTinCallback(void (*func)(void)))(void);
+void (*DecDCToutCallback(void (*func)(void)))(void);
 
 PSYQ_EXTERN_C_END
 

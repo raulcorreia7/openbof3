@@ -78,6 +78,7 @@ void SetAllEffects(Hd2dPostConfig& cfg, LightingQuality lighting, EffectIntensit
     cfg.surface_sheen = fx;
     cfg.water_effects = fx;
     cfg.scene_detail = fx;
+    cfg.status_aura_fx = fx;
 }
 
 void ClampAllEffects(Hd2dPostConfig& cfg, LightingQuality max_lighting, EffectIntensity max_fx) noexcept {
@@ -95,6 +96,7 @@ void ClampAllEffects(Hd2dPostConfig& cfg, LightingQuality max_lighting, EffectIn
     cfg.contact_shadows = ClampEffectIntensity(cfg.contact_shadows, max_fx);
     cfg.pbr_shading = ClampEffectIntensity(cfg.pbr_shading, max_fx);
     cfg.pbr_micro_relief = ClampEffectIntensity(cfg.pbr_micro_relief, max_fx);
+    cfg.status_aura_fx = ClampEffectIntensity(cfg.status_aura_fx, max_fx);
 }
 
 [[nodiscard]] LightingQuality IntToLightingQuality(core::i32 value) noexcept {
@@ -275,6 +277,7 @@ Hd2dPostConfig BuildHd2dPostConfigFromSettings(const settings::VideoSettings& vi
     cfg.contact_shadows = IntToEffectIntensity(video.contact_shadows);
     cfg.pbr_shading = IntToEffectIntensity(video.pbr_shading);
     cfg.pbr_micro_relief = IntToEffectIntensity(video.pbr_micro_relief);
+    cfg.status_aura_fx = IntToEffectIntensity(video.status_aura_fx);
 
     cfg.diorama_details = video.diorama_details;
     cfg.reduced_motion = video.reduced_motion;
@@ -345,6 +348,7 @@ Hd2dPostConfig SanitizeHd2dPostConfig(const Hd2dPostConfig& config) noexcept {
     out.contact_shadows = ClampEffectIntensity(config.contact_shadows, EffectIntensity::Strong);
     out.pbr_shading = ClampEffectIntensity(config.pbr_shading, EffectIntensity::Strong);
     out.pbr_micro_relief = ClampEffectIntensity(config.pbr_micro_relief, EffectIntensity::Strong);
+    out.status_aura_fx = ClampEffectIntensity(config.status_aura_fx, EffectIntensity::Strong);
     out.occlusion_reveal = std::min(config.occlusion_reveal, kMaxOcclusionRevealU8);
     constexpr f32 kDefaultOccStrength = 0.70f;
     constexpr f32 kDefaultOccSoftness = 0.50f;
@@ -429,6 +433,7 @@ Hd2dPostConfig ResolveEffectivePostConfig(const Hd2dPostConfig& config, const rh
         out.contact_shadows = EffectIntensity::Off;
         out.pbr_shading = EffectIntensity::Off;
         out.pbr_micro_relief = EffectIntensity::Off;
+        out.status_aura_fx = EffectIntensity::Off;
     } else if (tier == rhi::FeatureTier::Standard) {
         out.bloom.mip_count = std::min(out.bloom.mip_count, kLowPowerBloomMips);
         ClampAllEffects(out, LightingQuality::High, EffectIntensity::Balanced);

@@ -216,9 +216,10 @@ extern "C" void CaptureProjection(unsigned count) {
 }
 
 extern "C" void StoreProjection(const void* first) {
-    if (s_tracking && s_hooks.store) {
-        s_hooks.store(first, s_screen.data());
+    if (!s_tracking || !s_hooks.store) {
+        return;
     }
+    s_hooks.store(first, s_screen.data());
 }
 
 extern "C" void StoreProjectionSingle(const void* dst, unsigned fifo_index) {

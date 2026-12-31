@@ -60,10 +60,8 @@ public:
             if (!m_mod_dir_watcher) m_mod_dir_watcher = m_factory(m_debounce_ms);
             return m_mod_dir_watcher && m_mod_dir_watcher->WatchDirectory(path);
         }
-        const auto [dir, name] = SplitParentAndFilename(path);
-        if (dir.empty() || name.empty()) return false;
-        if (!m_mod_file_watcher) m_mod_file_watcher = m_factory(m_debounce_ms);
-        if (!m_mod_file_watcher || !m_mod_file_watcher->WatchDirectory(dir)) return false;
+        const core::StrView name = WatchParentDirectory(m_mod_file_watcher, path);
+        if (name.empty()) return false;
         if (std::ranges::find(m_watched_mod_files, name) == m_watched_mod_files.end()) {
             m_watched_mod_files.emplace_back(name);
         }
@@ -71,11 +69,8 @@ public:
     }
 
     bool WatchGameModule(core::StrView module_path) {
-        if (module_path.empty()) return false;
-        const auto [dir, name] = SplitParentAndFilename(module_path);
-        if (dir.empty() || name.empty()) return false;
-        if (!m_game_watcher) m_game_watcher = m_factory(m_debounce_ms);
-        if (!m_game_watcher || !m_game_watcher->WatchDirectory(dir)) return false;
+        const core::StrView name = WatchParentDirectory(m_game_watcher, module_path);
+        if (name.empty()) return false;
         m_game_filename = core::Str{name};
         return true;
     }
@@ -134,15 +129,31 @@ public:
     }
 
 private:
-    [[nodiscard]] static core::StrView Basename(core::StrView path) noexcept {
-        const core::usize pos = path.find_last_of("/\\");
-        return pos == core::StrView::npos ? path : path.substr(pos + 1u);
+    // Offset of the filename after the last '/' or '\\'; 0 for a bare filename.
+    [[nodiscard]] static core::usize FilenameOffset(core::StrView path) noexcept {
+        const core::usize sep = path.find_last_of("/\\");
+        return sep == core::StrView::npos ? 0u : sep + 1u;
     }
 
-    [[nodiscard]] static std::pair<core::StrView, core::StrView> SplitParentAndFilename(core::StrView path) noexcept {
-        const core::usize pos = path.find_last_of("/\\");
-        if (pos == core::StrView::npos) return {core::StrView{"."}, path};
-        return {pos == 0u ? core::StrView{"/"} : path.substr(0u, pos), path.substr(pos + 1u)};
+    [[nodiscard]] static core::StrView Basename(core::StrView path) noexcept {
+        return path.substr(FilenameOffset(path));
+    }
+
+    // Watches the directory holding `path` ("." for a bare filename, "/" at the root) and returns the
+    // filename to match against change events, or an empty view when nothing can be watched.
+    [[nodiscard]] core::StrView WatchParentDirectory(std::unique_ptr<io::IFileWatcher>& watcher, core::StrView path) {
+        const core::usize name_at = FilenameOffset(path);
+        const core::StrView name = path.substr(name_at);
+        if (name.empty()) return {};
+        core::StrView dir{"."};
+        if (name_at == 1u) {
+            dir = "/";
+        } else if (name_at > 1u) {
+            dir = path.substr(0u, name_at - 1u);
+        }
+        if (!watcher) watcher = m_factory(m_debounce_ms);
+        if (!watcher || !watcher->WatchDirectory(dir)) return {};
+        return name;
     }
 
     [[nodiscard]] static bool IsShaderFilename(core::StrView path) noexcept {
@@ -201,6 +212,9 @@ private:
     void WritePcmCapture(core::Span<const core::i16> samples);
     void FlushPcmCapture();
     void HandleHostCommands(Command& cmd);
+    void ReloadModsAndShaders();
+    void ResetFrameAfterRewind();
+    void RecordRewindFrame(const sim::InputSnapshot& input);
     void RenderOverlay(bool interpolated = false);
     void ForwardOverlayInput(sim::InputSnapshot& input);
     void ForwardOverlayPointer();

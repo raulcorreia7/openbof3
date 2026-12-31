@@ -568,8 +568,10 @@ float sample_shadow_bilinear_tap_rpdb(vec2 tap_uv, vec2 atlas_uv, float ref_z,
     vec2 base_idx = floor(texel_coord);
     vec2 f = texel_coord - base_idx;
     vec2 uv00 = (base_idx + vec2(0.5)) / map_size;
-    float base_z = ref_z + dot(uv00 - atlas_uv, receiver_plane_grad);
-    vec2 delta_z = receiver_plane_grad / map_size;
+    // Clamp per-texel and tap-offset RPDB depth shifts so 1px normal kinks at quad seams cannot spike.
+    float center_shift = clamp(dot(uv00 - atlas_uv, receiver_plane_grad), -0.006, 0.006);
+    float base_z = ref_z + center_shift;
+    vec2 delta_z = clamp(receiver_plane_grad / map_size, vec2(-0.0025), vec2(0.0025));
     vec4 plane_z = base_z + vec4(delta_z.y, delta_z.x + delta_z.y, delta_z.x, 0.0);
     vec4 lit = vec4(plane_z.x <= depths.x ? 1.0 : 0.0,
                     plane_z.y <= depths.y ? 1.0 : 0.0,
@@ -774,12 +776,14 @@ void main() {
             vec3 world_normal = reconstruct_world_normal(uv, world_pos, view_z);
             float csm_vis = sample_cascaded_shadow_pcf(world_pos, world_normal, view_z, gl_FragCoord.xy);
             if (csm_vis < 0.999) {
-                float csm_scale = max(shadow_str, 0.45) * max(u_light.shadow_params.z, 0.0);
+                // sample_cascaded_shadow_pcf already scales (1 - csm_vis) by shadow_strength;
+                // apply user/continuity scale once without squaring shadow_strength.
+                float csm_scale = max(u_light.shadow_params.z, 0.0);
                 // Fade the sun terminator on grazing receivers so cliffs and rock faces never crush to black.
                 vec3 csm_light_dir = safe_normalize3(u_shadow.light_dir_and_count.xyz, vec3(0.0, 1.0, 0.0));
-                float terminator = smoothstep(0.05, 0.22, clamp(dot(world_normal, csm_light_dir), 0.0, 1.0));
+                float terminator = smoothstep(0.08, 0.28, clamp(dot(world_normal, csm_light_dir), 0.0, 1.0));
                 float csm_darken =
-                    (1.0 - csm_vis) * mix(0.24, 0.20, day_factor) * terminator * csm_scale * outdoor_sky_lift;
+                    (1.0 - csm_vis) * mix(0.42, 0.48, day_factor) * terminator * csm_scale * outdoor_sky_lift;
                 shadow_darken = max(shadow_darken, csm_darken);
             }
         }

@@ -1718,25 +1718,22 @@ sdk::Float3 SceneProjector::SrgbToLinear(sdk::ColorRGBA srgb) noexcept {
 SurfaceMaterialSpec SceneProjector::BuildChrysmMaterial(bool broken_shard, const EnhancementPolicy& policy) noexcept {
     SurfaceMaterialSpec mat{};
     mat.kind = SurfaceMaterialKind::ChrysmCrystal;
-    // Vivid amethyst-violet hue (~277 deg): strong B and R, low G, zero white washout.
     mat.srgb_albedo =
         broken_shard ? sdk::ColorRGBA{0.62f, 0.25f, 0.90f, 1.0f} : sdk::ColorRGBA{0.58f, 0.22f, 0.88f, 1.0f};
     mat.linear_albedo = SrgbToLinear(mat.srgb_albedo);
-    mat.metalness = 0.0f;
     mat.ao = 1.0f;
-    mat.emissive_rgb = {0.0f, 0.0f, 0.0f};
-    mat.emissive_intensity = 0.0f;
-    mat.reactivity = 0.0f;
     mat.render_class = static_cast<u8>(sdk::RenderClass::RaisedProp);
-
     if (policy.pbr_materials && !policy.IsVanilla()) {
+        const f32 peak = std::max({mat.linear_albedo.x, mat.linear_albedo.y, mat.linear_albedo.z, 1e-4f});
         mat.roughness = broken_shard ? 0.16f : 0.12f;
         mat.fresnel_sheen = broken_shard ? 0.72f : 0.88f;
         mat.ior = 1.54f;
-        mat.draw_meta_flags = static_cast<u8>(sdk::kDrawMetaFlagNoBloom | sdk::kDrawMetaFlagOccluder);
+        mat.emissive_rgb = {mat.linear_albedo.x / peak, mat.linear_albedo.y / peak, mat.linear_albedo.z / peak};
+        mat.emissive_intensity = broken_shard ? 0.18f : 0.26f;
+        mat.reactivity = 0.35f;
+        mat.draw_meta_flags = sdk::kDrawMetaFlagOccluder;
     } else {
         mat.roughness = 0.80f;
-        mat.fresnel_sheen = 0.0f;
         mat.ior = 1.50f;
         mat.draw_meta_flags = sdk::kDrawMetaFlagNoBloom;
     }

@@ -3,6 +3,7 @@
 #include <engine/client/render/frame_graph.hpp>
 #include <engine/client/render/frame_pacer.hpp>
 #include <engine/client/render/hd2d_post.hpp>
+#include <engine/client/render/organic_aura.hpp>
 #include <engine/client/render/visual_fx.hpp>
 #include <engine/modding/sprite_extensions.hpp>
 #include <engine/rhi/shader_compiler.hpp>
@@ -14,6 +15,8 @@
 #include <vector>
 
 namespace client {
+
+struct LightAoUniforms;
 
 namespace internal {
 
@@ -70,6 +73,11 @@ struct Renderer::Impl {
     internal::PipelineHandle bloom_extract_pso{};
     internal::PipelineHandle bloom_blur_pso{};
     internal::PipelineHandle composite_pso{};
+    internal::PipelineHandle composite_aura_pso{};
+    internal::PipelineHandle aura_seed_bg_pso{};
+    internal::PipelineHandle aura_seed_actor_pso{};
+    internal::PipelineHandle aura_field_pso{};
+    internal::PipelineHandle aura_resolve_pso{};
     internal::SamplerHandle linear{};
     internal::SamplerHandle nearest{};
     internal::SamplerHandle linear_repeat{};
@@ -88,6 +96,7 @@ struct Renderer::Impl {
     bool shadow_atlas_is_depth = true;
     gfx::ShadowCascadeHostUniforms shadow_cascade_ubo{};
     bool shadow_atlas_has_casters = false;
+    internal::u64 logged_shadow_cascade_state = ~internal::u64{0};
     struct ShadowAtlasCasterDraw {
         internal::BufferHandle vb{};
         internal::BufferHandle ib{};
@@ -109,6 +118,16 @@ struct Renderer::Impl {
         internal::Vec4 opacity;
     };
     std::vector<ShadowDraw> shadow_draws;
+    struct AuraSeedDraw {
+        internal::Batch batch;
+        internal::u32 owner_key = 0u;
+        internal::u32 row = 0u;
+        f32 support_y_norm = 0.0f;
+    };
+    std::vector<AuraSeedDraw> aura_seed_draws;
+    std::vector<aura::DecodedAuraCue> aura_frame_cues;
+    aura::AuraPresentationTracker aura_tracker{};
+    internal::UVec2 aura_logical_extent{320u, 240u};
     bool legacy_contacts = false;
     bool project_shadows = false;
     struct ShadowRoot {
@@ -221,8 +240,13 @@ struct Renderer::Impl {
                                                BatchDrawMeta& dm) const;
     void CollectMeshShadow(const internal::Batch& batch, const contract::DrawMeta& meta, BatchDrawMeta& dm);
     void CollectShadow(const internal::Batch& batch, const internal::SpriteShadow& shadow);
+    void CollectAuraSeedDraw(const internal::Batch& batch, internal::u64 draw_id, f32 support_y_norm);
+    void FinalizeAuraSeedDraws();
     void SolveShadows(internal::UVec2 size, f32 shadow_dt);
     FGResourceHandle ScheduleShadowMask(internal::UVec2 extent, FGResourceHandle fg_receiver, bool* ok_ptr);
+    FGResourceHandle ScheduleOrganicAuraPasses(internal::UVec2 extent, FGResourceHandle fg_receiver,
+                                               FGResourceHandle fg_lit_source, internal::TextureHandle lit_source_tex,
+                                               bool* ok_ptr);
     ankerl::unordered_dense::map<internal::u32, BatchDrawMeta> batch_draw_meta{};
     internal::u64 draw_meta_hash = 0u;
     bool has_draw_meta = false;
@@ -304,6 +328,7 @@ struct Renderer::Impl {
                                   std::vector<internal::Batch>& out_batches);
     void CollectShadowAtlasMeshCasters(const sim::RenderFrameOutput& frame, const internal::DrawMetaIndex& meta_idx,
                                        internal::usize retained_start, internal::usize world_start);
+    void LogShadowCascadeState();
     void UploadShadowAtlasPass(const sim::RenderFrameOutput& frame, internal::UVec2 size, f32 shadow_dt,
                                internal::usize quad_batch_start, internal::usize retained_batch_start,
                                internal::usize world_batch_start, internal::usize fx_batch_start);
@@ -323,10 +348,22 @@ struct Renderer::Impl {
                    DrawBatchState& state);
     bool RenderBatchRange(internal::CommandListHandle cmd, const BatchRangeDesc& desc);
     bool RenderRadianceCascadesPass(internal::CommandListHandle cmd, internal::UVec2 extent);
+    [[nodiscard]] internal::Vec2 ActiveCameraClipRange() const noexcept;
+    [[nodiscard]] bool HasSampledSceneDepth() const noexcept;
+    [[nodiscard]] LightAoUniforms BuildLightAoUniforms(internal::UVec2 extent, bool use_rc) const noexcept;
     bool RenderLightingAoShadowPass(internal::CommandListHandle cmd, internal::UVec2 extent, bool use_rc);
+    bool RenderAuraSeedPass(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 rt_extent,
+                            internal::UVec2 logical_ext);
+    bool RenderAuraFieldPass(internal::CommandListHandle cmd, internal::TextureHandle target,
+                             internal::TextureHandle source0, internal::TextureHandle row_pass,
+                             internal::UVec2 logical_ext, bool vertical);
+    bool RenderAuraResolvePass(internal::CommandListHandle cmd, internal::TextureHandle target,
+                               internal::TextureHandle field_tex, internal::TextureHandle seed_tex,
+                               internal::TextureHandle lit_tex, internal::UVec2 logical_ext);
     bool RenderBloomPasses(internal::CommandListHandle cmd, internal::TextureHandle source_hdr);
     bool RenderCompositePass(internal::CommandListHandle cmd, internal::TextureHandle target,
-                             internal::TextureHandle source_hdr, bool use_bloom, const Hd2dPassPlan& post_plan);
+                             internal::TextureHandle source_hdr, bool use_bloom, const Hd2dPassPlan& post_plan,
+                             internal::TextureHandle aura_resolved = {});
     bool RenderLdrScenePass(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,
                             DisplayRectPx rect, internal::Vec4 clear);
     bool RenderWorldHdToTarget(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,

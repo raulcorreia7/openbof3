@@ -5,12 +5,15 @@
 #include <engine/core/random/rng.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/sha256.hpp>
+#include <engine/core/strings.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/chunked_source.hpp>
 #include <engine/core/vfs/vfs.hpp>
 #include <engine/platform/fs/directory_mount.hpp>
+#include <engine/platform/fs/files.hpp>
 #include <engine/platform/zip/file_mount.hpp>
 #include <engine/rhi/rhi.hpp>
+#include <engine/sim/dev_command_registry.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/module/host_vfs_bridge.hpp>
@@ -25,7 +28,9 @@
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -55,6 +60,7 @@ using core::Vec4;
 
 constexpr u32 kWebSessionSchemaVersion = 1u;
 constexpr usize kWebRewindCapacity = 600u;
+constexpr Vec4 kDefaultClearColor{0.06f, 0.09f, 0.13f, 1.0f};
 
 struct WebVertex {
     Vec3 pos{};
@@ -83,6 +89,26 @@ enum class SessionPhase : u8 {
         return "menu";
     }
     return "field";
+}
+
+[[nodiscard]] Vec2 InputAxes(u32 mask) noexcept {
+    const auto axis = [mask](u32 positive, u32 negative) noexcept {
+        return ((mask & positive) != 0u ? 1.0f : 0.0f) - ((mask & negative) != 0u ? 1.0f : 0.0f);
+    };
+    return {axis(sim::HostInputRight, sim::HostInputLeft), axis(sim::HostInputDown, sim::HostInputUp)};
+}
+
+[[nodiscard]] SessionPhase ConfirmTransition(SessionPhase phase) noexcept {
+    switch (phase) {
+    case SessionPhase::Title:
+    case SessionPhase::Battle:
+        return SessionPhase::Field;
+    case SessionPhase::Field:
+        return SessionPhase::Battle;
+    case SessionPhase::Menu:
+        return SessionPhase::Menu;
+    }
+    return phase;
 }
 
 struct WebActor {
@@ -158,55 +184,49 @@ struct WebSceneSession {
 
         const u32 pressed = input_mask & ~prev_input_mask;
         prev_input_mask = input_mask;
+        AdvancePhase(pressed);
+        MoveActors(tick, InputAxes(input_mask));
+        FollowHero();
+        EmitFrame(active_preset, frame);
+    }
 
+    void AdvancePhase(u32 pressed) noexcept {
         if ((pressed & sim::HostInputMenu) != 0u) {
             phase = (phase == SessionPhase::Menu) ? SessionPhase::Field : SessionPhase::Menu;
         } else if ((pressed & sim::HostInputConfirm) != 0u) {
-            if (phase == SessionPhase::Title) {
-                phase = SessionPhase::Field;
-            } else if (phase == SessionPhase::Field) {
-                phase = SessionPhase::Battle;
-            } else if (phase == SessionPhase::Battle) {
-                phase = SessionPhase::Field;
-            }
+            phase = ConfirmTransition(phase);
         } else if ((pressed & sim::HostInputCancel) != 0u && phase == SessionPhase::Menu) {
             phase = SessionPhase::Field;
         }
+    }
 
-        const f32 move_x = ((input_mask & sim::HostInputRight) != 0u ? 1.0f : 0.0f) -
-                           ((input_mask & sim::HostInputLeft) != 0u ? 1.0f : 0.0f);
-        const f32 move_z = ((input_mask & sim::HostInputDown) != 0u ? 1.0f : 0.0f) -
-                           ((input_mask & sim::HostInputUp) != 0u ? 1.0f : 0.0f);
+    void MoveActors(u64 tick, Vec2 move) {
+        if (phase != SessionPhase::Field && phase != SessionPhase::Battle) return;
         const f32 dt = static_cast<f32>(core::kFixedSimDt);
-
-        if (phase == SessionPhase::Field || phase == SessionPhase::Battle) {
-            WebActor& hero = actors[0];
-            const f32 speed = 4.2f;
-            hero.position.x = std::clamp(hero.position.x + move_x * speed * dt, -7.0f, 7.0f);
-            hero.position.z = std::clamp(hero.position.z + move_z * speed * dt, -7.0f, 7.0f);
-            if (std::abs(move_x) > 0.01f || std::abs(move_z) > 0.01f) {
-                hero.heading = std::atan2(move_x, move_z);
-            }
-            if (actors.size() > 1u) {
-                const Vec3 follow_target{hero.position.x - 1.6f, 0.0f, hero.position.z - 1.2f};
-                actors[1].position.x += (follow_target.x - actors[1].position.x) * std::min(1.0f, 2.5f * dt);
-                actors[1].position.z += (follow_target.z - actors[1].position.z) * std::min(1.0f, 2.5f * dt);
-            }
-            if (actors.size() > 3u) {
-                const f32 patrol_angle = static_cast<f32>(tick) * 0.015f;
-                actors[3].position.x = 2.8f + 1.1f * std::cos(patrol_angle);
-                actors[3].position.z = 1.6f + 0.9f * std::sin(patrol_angle);
-            }
+        constexpr f32 kHeroSpeed = 4.2f;
+        WebActor& hero = actors[0];
+        hero.position.x = std::clamp(hero.position.x + move.x * kHeroSpeed * dt, -7.0f, 7.0f);
+        hero.position.z = std::clamp(hero.position.z + move.y * kHeroSpeed * dt, -7.0f, 7.0f);
+        if (std::abs(move.x) > 0.01f || std::abs(move.y) > 0.01f) {
+            hero.heading = std::atan2(move.x, move.y);
         }
+        if (actors.size() > 1u) {
+            const f32 follow = std::min(1.0f, 2.5f * dt);
+            actors[1].position.x += (hero.position.x - 1.6f - actors[1].position.x) * follow;
+            actors[1].position.z += (hero.position.z - 1.2f - actors[1].position.z) * follow;
+        }
+        if (actors.size() > 3u) {
+            const f32 patrol_angle = static_cast<f32>(tick) * 0.015f;
+            actors[3].position.x = 2.8f + 1.1f * std::cos(patrol_angle);
+            actors[3].position.z = 1.6f + 0.9f * std::sin(patrol_angle);
+        }
+    }
 
+    void FollowHero() noexcept {
         const Vec3 desired_target{actors[0].position.x, 0.5f, actors[0].position.z};
-        camera_target.x += (desired_target.x - camera_target.x) * 0.14f;
-        camera_target.y += (desired_target.y - camera_target.y) * 0.14f;
-        camera_target.z += (desired_target.z - camera_target.z) * 0.14f;
+        camera_target += (desired_target - camera_target) * 0.14f;
         camera_angles.z = (phase == SessionPhase::Battle) ? 0.62f : 0.35f;
         camera_distance = (phase == SessionPhase::Battle) ? 10.5f : 12.5f;
-
-        EmitFrame(active_preset, frame);
     }
 
     void EmitFrame(core::StrView active_preset, sim::RenderFrameOutput& frame) const {
@@ -370,6 +390,20 @@ struct WebSceneSession {
         }
         return snap;
     }
+
+    void ApplySnapshot(const WebSessionSnapshot& snap) {
+        if (actors.empty()) Reset();
+        phase = snap.phase <= static_cast<u32>(SessionPhase::Menu) ? static_cast<SessionPhase>(snap.phase)
+                                                                   : SessionPhase::Field;
+        prev_input_mask = snap.input_mask;
+        camera_target = snap.camera_target;
+        camera_angles = snap.camera_angles;
+        camera_distance = snap.camera_distance;
+        for (usize i = 0u; i < std::min<usize>(actors.size(), snap.actor_positions.size()); ++i) {
+            actors[i].position = snap.actor_positions[i];
+            actors[i].hp = snap.actor_hp[i];
+        }
+    }
 };
 
 struct WebCameraBasis {
@@ -383,20 +417,9 @@ struct WebCameraBasis {
     f32 far_plane = 120.0f;
 };
 
-[[nodiscard]] Vec3 NormalizeSafe(Vec3 v, Vec3 fallback) noexcept {
-    const f32 len2 = v.x * v.x + v.y * v.y + v.z * v.z;
-    if (len2 <= 1e-10f) return fallback;
-    const f32 inv = 1.0f / std::sqrt(len2);
-    return {v.x * inv, v.y * inv, v.z * inv};
-}
-
-[[nodiscard]] Vec3 Cross(Vec3 a, Vec3 b) noexcept {
-    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-}
-
-[[nodiscard]] f32 Dot(Vec3 a, Vec3 b) noexcept {
-    return a.x * b.x + a.y * b.y + a.z * b.z;
-}
+using core::math::Cross;
+using core::math::Dot;
+using core::math::SafeNormalize;
 
 [[nodiscard]] WebCameraBasis BuildWebCameraBasis(const sim::SceneCamera& cam, u32 width, u32 height) noexcept {
     WebCameraBasis out{};
@@ -407,9 +430,9 @@ struct WebCameraBasis {
     const f32 cy = std::cos(yaw);
     const f32 sy = std::sin(yaw);
 
-    const Vec3 forward = NormalizeSafe({-sy * cp, sp, -cy * cp}, {0.0f, -0.4f, -0.9165f});
-    const Vec3 right = NormalizeSafe(Cross(forward, {0.0f, 1.0f, 0.0f}), {1.0f, 0.0f, 0.0f});
-    const Vec3 up = NormalizeSafe(Cross(right, forward), {0.0f, 1.0f, 0.0f});
+    const Vec3 forward = SafeNormalize(Vec3{-sy * cp, sp, -cy * cp}, Vec3{0.0f, -0.4f, -0.9165f});
+    const Vec3 right = SafeNormalize(Cross(forward, Vec3{0.0f, 1.0f, 0.0f}), Vec3{1.0f, 0.0f, 0.0f});
+    const Vec3 up = SafeNormalize(Cross(right, forward), Vec3{0.0f, 1.0f, 0.0f});
     const f32 dist = cam.distance > 0.05f ? cam.distance : 12.0f;
 
     out.forward = forward;
@@ -449,6 +472,15 @@ void AppendQuadNdc(std::vector<WebVertex>& out, f32 x, f32 y, f32 w, f32 h, f32 
     out.push_back(WebVertex{{x0, y1, z}, color});
 }
 
+constexpr usize kWebBlendModeCount = 4u;
+
+struct WebDrawBatch {
+    u32 first_vertex = 0u;
+    u32 vertex_count = 0u;
+    u32 blend_mode = 0u; // 0=Alpha, 1=Additive, 2=Subtractive, 3=QuarterAdditive
+};
+static_assert(sizeof(WebDrawBatch) == 12u);
+
 struct WebFrameProjectionStats {
     u32 draw_calls = 0u;
     u32 mesh_count = 0u;
@@ -460,16 +492,18 @@ struct WebFrameProjectionStats {
 
 struct WebRuntime {
     std::unique_ptr<rhi::Device> device;
-    rhi::PipelineHandle scene_pso{};
+    std::array<rhi::PipelineHandle, kWebBlendModeCount> blend_psos{};
     rhi::BufferHandle vertex_buffer{};
     usize vertex_buffer_capacity = 0u;
     io::Vfs vfs;
     core::RNGHub rng{};
     sim::SimRuntime runtime;
     std::unique_ptr<sim::GameHost> host;
+    sim::DevCommandRegistry dev_registry{};
     sim::RewindBuffer rewind{sim::RewindConfig{.capacity = kWebRewindCapacity}};
     WebSceneSession builtin_session{};
     std::vector<WebVertex> frame_vertices;
+    std::vector<WebDrawBatch> frame_batches;
     std::array<f32, 4u> frame_clear_color{0.06f, 0.09f, 0.13f, 1.0f};
     WebFrameProjectionStats frame_stats{};
 
@@ -501,9 +535,14 @@ struct WebRuntime {
     std::string last_error;
     std::string status_json;
     std::string embed_reply_json;
+    std::string dev_reply_json;
 };
 
 core::memory::HeapBox<WebRuntime> g_runtime;
+
+[[nodiscard]] bool ModuleActive(const WebRuntime& rt) noexcept {
+    return rt.game_module_loaded && rt.host && rt.host->IsLoaded();
+}
 
 bool is_archive_extension(const std::filesystem::path& path) {
     const std::string ext = path.extension().string();
@@ -525,189 +564,272 @@ bool WebVfsReadRange(void* ctx, core::cstr path, u64 offset, u8* out, usize capa
     return sim::VfsReadRangeSnapshot(*static_cast<const io::Vfs*>(ctx), path, offset, out, capacity, out_size);
 }
 
-void ProjectRenderFrame(WebRuntime& rt) {
-    const sim::RenderFrameOutput& frame = rt.runtime.Bridge().frame;
-    rt.frame_vertices.clear();
-    rt.frame_stats = {};
-    rt.frame_stats.mesh_count = static_cast<u32>(frame.world_meshes.size());
-    rt.frame_stats.sprite_count = static_cast<u32>(frame.world_sprites.size());
-    rt.frame_stats.quad_count = static_cast<u32>(frame.quads.size());
-    rt.frame_stats.ui_count = static_cast<u32>(frame.labels.size() + frame.ui_commands.text_draws.size() +
-                                               frame.ui_commands.show_screens.size());
+constexpr std::array<usize, 6u> kQuadCornerOrder{0u, 1u, 2u, 0u, 2u, 3u};
 
-    const Vec4 clear = (frame.environment.clear_color.w > 0.0f)
-                           ? frame.environment.clear_color
-                           : ((frame.clear_color.w > 0.0f) ? frame.clear_color : Vec4{0.06f, 0.09f, 0.13f, 1.0f});
-    rt.frame_clear_color = {clear.x, clear.y, clear.z, clear.w};
+struct WebLighting {
+    Vec3 sun_dir{0.42f, 0.82f, 0.39f};
+    Vec3 ambient{0.36f, 0.38f, 0.42f};
+    Vec4 sun_color{1.0f};
+};
 
-    const Vec3 sun_dir = NormalizeSafe(frame.environment.sun_direction, {0.42f, 0.82f, 0.39f});
-    const Vec3 ambient{frame.environment.ambient_color.x, frame.environment.ambient_color.y,
-                       frame.environment.ambient_color.z};
+[[nodiscard]] WebLighting ResolveLighting(const sim::SceneEnvironment& env) noexcept {
+    return WebLighting{
+        .sun_dir = SafeNormalize(env.sun_direction, Vec3{0.42f, 0.82f, 0.39f}),
+        .ambient = Vec3{env.ambient_color.x, env.ambient_color.y, env.ambient_color.z},
+        .sun_color = env.sun_color,
+    };
+}
 
-    if (frame.camera.active) {
-        const WebCameraBasis cam = BuildWebCameraBasis(frame.camera, rt.width, rt.height);
+[[nodiscard]] u32 ResolveWebBlendMode(sim::BlendMode blend, bool semi_transparent, u8 abr_mode) noexcept {
+    if (blend == sim::BlendMode::Additive || (semi_transparent && abr_mode == 1u)) return 1u;
+    if (blend == sim::BlendMode::Subtractive || (semi_transparent && abr_mode == 2u)) return 2u;
+    if (blend == sim::BlendMode::QuarterAdditive || (semi_transparent && abr_mode == 3u)) return 3u;
+    return 0u;
+}
 
-        const auto shade_vertex = [&](const sim::SceneVertex& v) -> Vec4 {
-            const Vec3 n = NormalizeSafe(v.normal, {0.0f, 1.0f, 0.0f});
-            const f32 ndl = std::max(0.0f, Dot(n, sun_dir));
-            const f32 light_r = std::min(1.35f, ambient.x + frame.environment.sun_color.x * ndl * 0.72f);
-            const f32 light_g = std::min(1.35f, ambient.y + frame.environment.sun_color.y * ndl * 0.72f);
-            const f32 light_b = std::min(1.35f, ambient.z + frame.environment.sun_color.z * ndl * 0.72f);
-            return Vec4{std::min(1.0f, v.color.x * light_r), std::min(1.0f, v.color.y * light_g),
-                        std::min(1.0f, v.color.z * light_b), v.color.w};
-        };
+[[nodiscard]] Vec4 ApplyAbrColor(Vec4 color, u32 blend_mode) noexcept {
+    if (blend_mode == 3u) return Vec4{color.x, color.y, color.z, std::min(color.w, 1.0f) * 0.25f};
+    return color;
+}
 
-        for (const sim::SceneMesh& mesh : frame.world_meshes) {
-            const auto emit_tri = [&](const sim::SceneVertex& a, const sim::SceneVertex& b, const sim::SceneVertex& c) {
-                Vec3 pa{};
-                Vec3 pb{};
-                Vec3 pc{};
-                if (!ProjectWorldPoint(cam, a.position, pa) || !ProjectWorldPoint(cam, b.position, pb) ||
-                    !ProjectWorldPoint(cam, c.position, pc)) {
-                    return;
-                }
-                rt.frame_vertices.push_back(WebVertex{pa, shade_vertex(a)});
-                rt.frame_vertices.push_back(WebVertex{pb, shade_vertex(b)});
-                rt.frame_vertices.push_back(WebVertex{pc, shade_vertex(c)});
-            };
-            if (!mesh.indices.empty()) {
-                for (usize i = 0u; i + 2u < mesh.indices.size(); i += 3u) {
-                    const u32 i0 = mesh.indices[i];
-                    const u32 i1 = mesh.indices[i + 1u];
-                    const u32 i2 = mesh.indices[i + 2u];
-                    if (i0 < mesh.vertices.size() && i1 < mesh.vertices.size() && i2 < mesh.vertices.size()) {
-                        emit_tri(mesh.vertices[i0], mesh.vertices[i1], mesh.vertices[i2]);
-                    }
-                }
-            } else {
-                for (usize i = 0u; i + 2u < mesh.vertices.size(); i += 3u) {
-                    emit_tri(mesh.vertices[i], mesh.vertices[i + 1u], mesh.vertices[i + 2u]);
-                }
-            }
+void RecordDrawBatch(std::vector<WebDrawBatch>& batches, u32 first_vertex, u32 count, u32 blend_mode) {
+    if (count == 0u) return;
+    if (!batches.empty() && batches.back().blend_mode == blend_mode &&
+        batches.back().first_vertex + batches.back().vertex_count == first_vertex) {
+        batches.back().vertex_count += count;
+        return;
+    }
+    batches.push_back(WebDrawBatch{.first_vertex = first_vertex, .vertex_count = count, .blend_mode = blend_mode});
+}
+
+[[nodiscard]] Vec4 ShadeVertex(const WebLighting& light, const sim::SceneVertex& v, u32 blend_mode) noexcept {
+    // Bypass opaque ambient/sun lighting on ABR emissive/subtractive batches so additive effects
+    // preserve full sRGB luminance and overbright brilliance.
+    if (blend_mode != 0u) return ApplyAbrColor(v.color, blend_mode);
+    const f32 ndl = std::max(0.0f, Dot(SafeNormalize(v.normal, Vec3{0.0f, 1.0f, 0.0f}), light.sun_dir)) * 0.72f;
+    const auto channel = [ndl](f32 albedo, f32 ambient, f32 sun) noexcept {
+        return std::min(1.0f, albedo * std::min(1.35f, ambient + sun * ndl));
+    };
+    return Vec4{channel(v.color.x, light.ambient.x, light.sun_color.x),
+                channel(v.color.y, light.ambient.y, light.sun_color.y),
+                channel(v.color.z, light.ambient.z, light.sun_color.z), v.color.w};
+}
+
+struct WebMeshProjector {
+    WebCameraBasis cam{};
+    WebLighting light{};
+    std::vector<WebVertex>* out = nullptr;
+    std::vector<WebDrawBatch>* batches = nullptr;
+
+    void Triangle(const sim::SceneVertex& a, const sim::SceneVertex& b, const sim::SceneVertex& c,
+                  u32 blend_mode) const {
+        std::array<Vec3, 3u> ndc{};
+        if (!ProjectWorldPoint(cam, a.position, ndc[0]) || !ProjectWorldPoint(cam, b.position, ndc[1]) ||
+            !ProjectWorldPoint(cam, c.position, ndc[2])) {
+            return;
         }
-
-        // Back-to-front sorted 3D actor billboards.
-        struct ProjectedBillboard {
-            f32 depth = 0.0f;
-            Vec3 tl{};
-            Vec3 tr{};
-            Vec3 br{};
-            Vec3 bl{};
-            Vec4 color{};
-        };
-        std::vector<ProjectedBillboard> billboards;
-        billboards.reserve(frame.world_sprites.size());
-        for (const sim::SceneSprite& sp : frame.world_sprites) {
-            if (!sp.world_space) continue;
-            const f32 half_w = sp.size.x * 0.5f;
-            const f32 y0 = -sp.pivot.y * sp.size.y + sp.size.y;
-            const f32 y1 = y0 - sp.size.y;
-            const Vec3 p_tl{sp.position.x - cam.right.x * half_w, sp.position.y + y0,
-                            sp.position.z - cam.right.z * half_w};
-            const Vec3 p_tr{sp.position.x + cam.right.x * half_w, sp.position.y + y0,
-                            sp.position.z + cam.right.z * half_w};
-            const Vec3 p_br{sp.position.x + cam.right.x * half_w, sp.position.y + y1,
-                            sp.position.z + cam.right.z * half_w};
-            const Vec3 p_bl{sp.position.x - cam.right.x * half_w, sp.position.y + y1,
-                            sp.position.z - cam.right.z * half_w};
-            Vec3 ndc_tl{};
-            Vec3 ndc_tr{};
-            Vec3 ndc_br{};
-            Vec3 ndc_bl{};
-            if (!ProjectWorldPoint(cam, p_tl, ndc_tl) || !ProjectWorldPoint(cam, p_tr, ndc_tr) ||
-                !ProjectWorldPoint(cam, p_br, ndc_br) || !ProjectWorldPoint(cam, p_bl, ndc_bl)) {
-                continue;
-            }
-            const f32 avg_z = 0.25f * (ndc_tl.z + ndc_tr.z + ndc_br.z + ndc_bl.z);
-            billboards.push_back(ProjectedBillboard{avg_z, ndc_tl, ndc_tr, ndc_br, ndc_bl, sp.color});
-        }
-        std::ranges::sort(billboards,
-                          [](const ProjectedBillboard& a, const ProjectedBillboard& b) { return a.depth > b.depth; });
-        for (const ProjectedBillboard& bb : billboards) {
-            rt.frame_vertices.push_back(WebVertex{bb.tl, bb.color});
-            rt.frame_vertices.push_back(WebVertex{bb.tr, bb.color});
-            rt.frame_vertices.push_back(WebVertex{bb.br, bb.color});
-            rt.frame_vertices.push_back(WebVertex{bb.tl, bb.color});
-            rt.frame_vertices.push_back(WebVertex{bb.br, bb.color});
-            rt.frame_vertices.push_back(WebVertex{bb.bl, bb.color});
-        }
+        const u32 first = static_cast<u32>(out->size());
+        out->push_back(WebVertex{ndc[0], ShadeVertex(light, a, blend_mode)});
+        out->push_back(WebVertex{ndc[1], ShadeVertex(light, b, blend_mode)});
+        out->push_back(WebVertex{ndc[2], ShadeVertex(light, c, blend_mode)});
+        RecordDrawBatch(*batches, first, 3u, blend_mode);
     }
 
+    void Mesh(const sim::SceneMesh& mesh) const {
+        const auto& verts = mesh.vertices;
+        const u32 blend_mode = ResolveWebBlendMode(mesh.blend, mesh.semi_transparent, mesh.abr_mode);
+        if (mesh.indices.empty()) {
+            for (usize i = 0u; i + 2u < verts.size(); i += 3u) {
+                Triangle(verts[i], verts[i + 1u], verts[i + 2u], blend_mode);
+            }
+            return;
+        }
+        for (usize i = 0u; i + 2u < mesh.indices.size(); i += 3u) {
+            const u32 i0 = mesh.indices[i];
+            const u32 i1 = mesh.indices[i + 1u];
+            const u32 i2 = mesh.indices[i + 2u];
+            if (std::max({i0, i1, i2}) < verts.size()) {
+                Triangle(verts[i0], verts[i1], verts[i2], blend_mode);
+            }
+        }
+    }
+};
+
+struct ProjectedBillboard {
+    f32 depth = 0.0f;
+    std::array<Vec3, 4u> corners{}; // top-left, top-right, bottom-right, bottom-left
+    Vec4 color{};
+    u32 blend_mode = 0u;
+};
+
+[[nodiscard]] std::optional<ProjectedBillboard> ProjectBillboard(const WebCameraBasis& cam,
+                                                                 const sim::SceneSprite& sp) noexcept {
+    const f32 half_w = sp.size.x * 0.5f;
+    const f32 top = sp.size.y - sp.pivot.y * sp.size.y;
+    const Vec3 side{cam.right.x * half_w, 0.0f, cam.right.z * half_w};
+    const Vec3 up_top{0.0f, top, 0.0f};
+    const Vec3 up_bottom{0.0f, top - sp.size.y, 0.0f};
+    const std::array<Vec3, 4u> world{
+        sp.position - side + up_top,
+        sp.position + side + up_top,
+        sp.position + side + up_bottom,
+        sp.position - side + up_bottom,
+    };
+    const u32 blend_mode = ResolveWebBlendMode(sp.blend, sp.semi_transparent, sp.abr_mode);
+    ProjectedBillboard bb{.color = ApplyAbrColor(sp.color, blend_mode), .blend_mode = blend_mode};
+    for (usize i = 0u; i < world.size(); ++i) {
+        if (!ProjectWorldPoint(cam, world[i], bb.corners[i])) return std::nullopt;
+        bb.depth += 0.25f * bb.corners[i].z;
+    }
+    return bb;
+}
+
+// Back-to-front sorted 3D actor billboards.
+void AppendBillboards(const WebCameraBasis& cam, const std::vector<sim::SceneSprite>& sprites,
+                      std::vector<WebVertex>& out, std::vector<WebDrawBatch>& batches) {
+    std::vector<ProjectedBillboard> billboards;
+    billboards.reserve(sprites.size());
+    for (const sim::SceneSprite& sp : sprites) {
+        if (!sp.world_space) continue;
+        if (const auto bb = ProjectBillboard(cam, sp)) billboards.push_back(*bb);
+    }
+    std::ranges::sort(billboards, std::ranges::greater{}, &ProjectedBillboard::depth);
+    for (const ProjectedBillboard& bb : billboards) {
+        const u32 first = static_cast<u32>(out.size());
+        for (const usize corner : kQuadCornerOrder) {
+            out.push_back(WebVertex{bb.corners[corner], bb.color});
+        }
+        RecordDrawBatch(batches, first, static_cast<u32>(kQuadCornerOrder.size()), bb.blend_mode);
+    }
+}
+
+[[nodiscard]] Vec3 ScreenToNdc(Vec2 p, f32 z) noexcept {
+    return {p.x * 2.0f - 1.0f, 1.0f - p.y * 2.0f, std::clamp(z, 0.0f, 1.0f)};
+}
+
+void AppendScreenOverlays(const sim::RenderFrameOutput& frame, std::vector<WebVertex>& out,
+                          std::vector<WebDrawBatch>& batches) {
     for (const sim::RenderTriangle& tri : frame.triangles) {
-        const auto to_ndc = [](Vec2 p, f32 z) noexcept -> Vec3 {
-            return {p.x * 2.0f - 1.0f, 1.0f - p.y * 2.0f, std::clamp(z, 0.0f, 1.0f)};
-        };
-        const Vec4 cb = tri.has_vertex_colors ? tri.rgba_b : tri.rgba;
-        const Vec4 cc = tri.has_vertex_colors ? tri.rgba_c : tri.rgba;
-        rt.frame_vertices.push_back(WebVertex{to_ndc(tri.a, tri.z_a), tri.rgba});
-        rt.frame_vertices.push_back(WebVertex{to_ndc(tri.b, tri.z_b), cb});
-        rt.frame_vertices.push_back(WebVertex{to_ndc(tri.c, tri.z_c), cc});
+        const u32 blend_mode = ResolveWebBlendMode(tri.blend, false, 0u);
+        const u32 first = static_cast<u32>(out.size());
+        out.push_back(WebVertex{ScreenToNdc(tri.a, tri.z_a), ApplyAbrColor(tri.rgba, blend_mode)});
+        out.push_back(WebVertex{ScreenToNdc(tri.b, tri.z_b),
+                                ApplyAbrColor(tri.has_vertex_colors ? tri.rgba_b : tri.rgba, blend_mode)});
+        out.push_back(WebVertex{ScreenToNdc(tri.c, tri.z_c),
+                                ApplyAbrColor(tri.has_vertex_colors ? tri.rgba_c : tri.rgba, blend_mode)});
+        RecordDrawBatch(batches, first, 3u, blend_mode);
     }
-
     for (const sim::RenderQuad2D& q : frame.quads) {
         if (q.w <= 0.0f || q.h <= 0.0f) continue;
-        AppendQuadNdc(rt.frame_vertices, q.x, q.y, q.w, q.h, std::clamp(q.depth, 0.0f, 1.0f), q.rgba);
+        const u32 blend_mode = ResolveWebBlendMode(q.blend, false, 0u);
+        const u32 first = static_cast<u32>(out.size());
+        AppendQuadNdc(out, q.x, q.y, q.w, q.h, std::clamp(q.depth, 0.0f, 1.0f), ApplyAbrColor(q.rgba, blend_mode));
+        RecordDrawBatch(batches, first, 6u, blend_mode);
     }
-
     for (const sim::RenderLabel& lbl : frame.labels) {
         if (lbl.text.empty()) continue;
         const f32 w = std::min(0.45f, 0.014f * static_cast<f32>(lbl.text.size()));
         const f32 h = std::max(0.018f, lbl.height);
-        AppendQuadNdc(rt.frame_vertices, lbl.x, lbl.y, w, h, 0.0f,
-                      Vec4{lbl.rgba.x, lbl.rgba.y, lbl.rgba.z, lbl.rgba.w * 0.25f});
+        const u32 first = static_cast<u32>(out.size());
+        AppendQuadNdc(out, lbl.x, lbl.y, w, h, 0.0f, Vec4{lbl.rgba.x, lbl.rgba.y, lbl.rgba.z, lbl.rgba.w * 0.25f});
+        RecordDrawBatch(batches, first, 6u, 0u);
     }
+}
 
+[[nodiscard]] WebFrameProjectionStats CountFrameContents(const sim::RenderFrameOutput& frame) noexcept {
+    return WebFrameProjectionStats{
+        .mesh_count = static_cast<u32>(frame.world_meshes.size()),
+        .sprite_count = static_cast<u32>(frame.world_sprites.size()),
+        .quad_count = static_cast<u32>(frame.quads.size()),
+        .ui_count = static_cast<u32>(frame.labels.size() + frame.ui_commands.text_draws.size() +
+                                     frame.ui_commands.show_screens.size()),
+    };
+}
+
+[[nodiscard]] Vec4 ResolveClearColor(const sim::RenderFrameOutput& frame) noexcept {
+    if (frame.environment.clear_color.w > 0.0f) return frame.environment.clear_color;
+    if (frame.clear_color.w > 0.0f) return frame.clear_color;
+    return kDefaultClearColor;
+}
+
+void ProjectRenderFrame(WebRuntime& rt) {
+    const sim::RenderFrameOutput& frame = rt.runtime.Bridge().frame;
+    rt.frame_vertices.clear();
+    rt.frame_batches.clear();
+    rt.frame_stats = CountFrameContents(frame);
+    const Vec4 clear = ResolveClearColor(frame);
+    rt.frame_clear_color = {clear.x, clear.y, clear.z, clear.w};
+
+    if (frame.camera.active) {
+        const WebMeshProjector projector{
+            .cam = BuildWebCameraBasis(frame.camera, rt.width, rt.height),
+            .light = ResolveLighting(frame.environment),
+            .out = &rt.frame_vertices,
+            .batches = &rt.frame_batches,
+        };
+        for (const sim::SceneMesh& mesh : frame.world_meshes) {
+            projector.Mesh(mesh);
+        }
+        AppendBillboards(projector.cam, frame.world_sprites, rt.frame_vertices, rt.frame_batches);
+    }
+    AppendScreenOverlays(frame, rt.frame_vertices, rt.frame_batches);
     rt.frame_stats.vertex_count = static_cast<u32>(rt.frame_vertices.size());
+}
+
+[[nodiscard]] bool EnsureVertexCapacity(WebRuntime& rt, usize required_bytes) {
+    rhi::Device& device = *rt.device;
+    const bool valid = device.Valid(rt.vertex_buffer);
+    if (valid && required_bytes <= rt.vertex_buffer_capacity) return true;
+    if (valid) device.DestroyBuffer(rt.vertex_buffer);
+    const usize next_cap = std::max<usize>(required_bytes, std::max<usize>(rt.vertex_buffer_capacity * 2u, 4096u));
+    rt.vertex_buffer = device.CreateBuffer(rhi::BufferDesc{
+        .size = next_cap,
+        .stride = static_cast<u32>(sizeof(WebVertex)),
+        .debug_name = "web_frame_vb",
+        .usage = rhi::BufferUsage::Vertex,
+    });
+    rt.vertex_buffer_capacity = device.Valid(rt.vertex_buffer) ? next_cap : 0u;
+    return rt.vertex_buffer_capacity != 0u;
+}
+
+// Returns true when the frame vertex buffer holds this frame's vertices and is ready to draw.
+[[nodiscard]] bool UploadFrameVertices(WebRuntime& rt) {
+    const usize required_bytes = rt.frame_vertices.size() * sizeof(WebVertex);
+    if (required_bytes == 0u || !EnsureVertexCapacity(rt, required_bytes)) return false;
+    (void)rt.device->UploadBuffer(
+        rt.vertex_buffer, core::ByteSpan{reinterpret_cast<const byte*>(rt.frame_vertices.data()), required_bytes});
+    return true;
 }
 
 void render_one_frame(WebRuntime& rt) {
     ProjectRenderFrame(rt);
     if (!rt.device || !rt.device->IsReady()) return;
 
-    const usize required_bytes = rt.frame_vertices.size() * sizeof(WebVertex);
-    if (required_bytes > 0u) {
-        if (!rt.device->Valid(rt.vertex_buffer) || required_bytes > rt.vertex_buffer_capacity) {
-            if (rt.device->Valid(rt.vertex_buffer)) {
-                rt.device->DestroyBuffer(rt.vertex_buffer);
-                rt.vertex_buffer = {};
-            }
-            const usize next_cap =
-                std::max<usize>(required_bytes, std::max<usize>(rt.vertex_buffer_capacity * 2u, 4096u));
-            rt.vertex_buffer = rt.device->CreateBuffer(rhi::BufferDesc{
-                .size = next_cap,
-                .stride = static_cast<u32>(sizeof(WebVertex)),
-                .debug_name = "web_frame_vb",
-                .usage = rhi::BufferUsage::Vertex,
-            });
-            rt.vertex_buffer_capacity = rt.device->Valid(rt.vertex_buffer) ? next_cap : 0u;
-        }
-        if (rt.device->Valid(rt.vertex_buffer)) {
-            (void)rt.device->UploadBuffer(
-                rt.vertex_buffer,
-                core::ByteSpan{reinterpret_cast<const byte*>(rt.frame_vertices.data()), required_bytes});
-        }
-    }
-
-    const auto cmd = rt.device->BeginCommandList();
+    const bool has_vertices = UploadFrameVertices(rt);
+    rhi::Device& device = *rt.device;
+    const auto cmd = device.BeginCommandList();
     rhi::RenderPassDesc pass{};
     pass.debug_name = "web_frame";
     pass.clear_color = true;
     pass.clear_depth = true;
     pass.clear_value =
         Vec4{rt.frame_clear_color[0], rt.frame_clear_color[1], rt.frame_clear_color[2], rt.frame_clear_color[3]};
-    rt.device->CmdBeginPass(cmd, pass);
-    rt.device->CmdSetViewport(
+    device.CmdBeginPass(cmd, pass);
+    device.CmdSetViewport(
         cmd, rhi::Viewport{0.0f, 0.0f, static_cast<float>(rt.width), static_cast<float>(rt.height), 0.0f, 1.0f});
-    if (rt.device->Valid(rt.scene_pso)) {
-        rt.device->CmdBindPipeline(cmd, rt.scene_pso);
-        if (rt.device->Valid(rt.vertex_buffer) && !rt.frame_vertices.empty()) {
-            rt.device->CmdBindVertexBuffer(cmd, rt.vertex_buffer, 0u, 0u);
-            rt.device->CmdDraw(cmd, static_cast<u32>(rt.frame_vertices.size()), 1u);
+    if (has_vertices) {
+        for (const WebDrawBatch& batch : rt.frame_batches) {
+            const usize pso_idx = batch.blend_mode < kWebBlendModeCount ? batch.blend_mode : 0u;
+            const rhi::PipelineHandle pso = rt.blend_psos[pso_idx];
+            if (!device.Valid(pso)) continue;
+            device.CmdBindPipeline(cmd, pso);
+            device.CmdBindVertexBuffer(cmd, rt.vertex_buffer, 0u,
+                                       batch.first_vertex * static_cast<u32>(sizeof(WebVertex)));
+            device.CmdDraw(cmd, batch.vertex_count, 1u);
         }
     }
-    rt.device->CmdEndPass(cmd);
-    const rhi::FrameStats stats = rt.device->Submit(cmd);
-    rt.frame_stats.draw_calls = stats.draw_calls;
+    device.CmdEndPass(cmd);
+    rt.frame_stats.draw_calls = device.Submit(cmd).draw_calls;
 }
 
 void UpdateDigestAndRewind(WebRuntime& rt) {
@@ -720,7 +842,7 @@ void UpdateDigestAndRewind(WebRuntime& rt) {
     mix_pod(rt.input_mask);
     mix_pod(rt.packs_mounted);
 
-    if (rt.game_module_loaded && rt.host && rt.host->IsLoaded()) {
+    if (ModuleActive(rt)) {
         rt.snapshot_ok = rt.rewind.Push(rt.ticks, *rt.host);
         u32 schema = 0u;
         std::vector<byte> mod_bytes;
@@ -744,6 +866,14 @@ void UpdateDigestAndRewind(WebRuntime& rt) {
     rt.state_digest = hasher.FinalizeHex();
 }
 
+void RefreshFrame(WebRuntime& rt) {
+    if (!ModuleActive(rt)) {
+        rt.builtin_session.EmitFrame(rt.active_preset, rt.runtime.Bridge().frame);
+    }
+    render_one_frame(rt);
+    UpdateDigestAndRewind(rt);
+}
+
 void step_once(WebRuntime& rt) {
     sim::HostBridge& bridge = rt.runtime.Bridge();
     bridge.width = rt.width;
@@ -751,14 +881,13 @@ void step_once(WebRuntime& rt) {
     bridge.input.pressed_mask = rt.input_mask & ~rt.prev_input_mask;
     bridge.input.released_mask = rt.prev_input_mask & ~rt.input_mask;
     bridge.input.held_mask = rt.input_mask;
-    bridge.input.move_x = ((rt.input_mask & sim::HostInputRight) != 0u ? 1.0f : 0.0f) -
-                          ((rt.input_mask & sim::HostInputLeft) != 0u ? 1.0f : 0.0f);
-    bridge.input.move_y = ((rt.input_mask & sim::HostInputDown) != 0u ? 1.0f : 0.0f) -
-                          ((rt.input_mask & sim::HostInputUp) != 0u ? 1.0f : 0.0f);
+    const Vec2 axes = InputAxes(rt.input_mask);
+    bridge.input.move_x = axes.x;
+    bridge.input.move_y = axes.y;
     rt.prev_input_mask = rt.input_mask;
 
     ++rt.ticks;
-    if (rt.game_module_loaded && rt.host && rt.host->IsLoaded()) {
+    if (ModuleActive(rt)) {
         rt.host->Tick(core::kFixedSimDt);
         rt.host->RenderExtract(1.0);
     } else {
@@ -769,6 +898,8 @@ void step_once(WebRuntime& rt) {
     render_one_frame(rt);
     UpdateDigestAndRewind(rt);
 }
+
+void RegisterWebDevCommands(WebRuntime& rt);
 
 } // namespace
 
@@ -793,13 +924,21 @@ int host_web_init(u32 width, u32 height) {
                                  .format = rhi::VertexFormat::Float4,
                                  .offset = static_cast<u32>(offsetof(WebVertex, color))},
     }};
-    rhi::GraphicsPipelineDesc pso_desc{};
-    pso_desc.vertex_stride = static_cast<u32>(sizeof(WebVertex));
-    pso_desc.vertex_attributes = kWebVertexAttrs;
-    pso_desc.enable_blend = true;
-    pso_desc.blend_state = rhi::BlendState::Alpha;
-    pso_desc.debug_name = "web_scene_pso";
-    rt->scene_pso = rt->device->CreateGraphicsPipeline(pso_desc);
+    static constexpr std::array<rhi::BlendState, kWebBlendModeCount> kWebBlendStates{{
+        rhi::BlendState::Alpha,
+        rhi::BlendState::Additive,
+        rhi::BlendState::Subtractive,
+        rhi::BlendState::QuarterAdditive,
+    }};
+    for (usize i = 0u; i < kWebBlendModeCount; ++i) {
+        rhi::GraphicsPipelineDesc pso_desc{};
+        pso_desc.vertex_stride = static_cast<u32>(sizeof(WebVertex));
+        pso_desc.vertex_attributes = kWebVertexAttrs;
+        pso_desc.enable_blend = true;
+        pso_desc.blend_state = kWebBlendStates[i];
+        pso_desc.debug_name = "web_scene_pso";
+        rt->blend_psos[i] = rt->device->CreateGraphicsPipeline(pso_desc);
+    }
 
     sim::HostBridge& bridge = rt->runtime.Bridge();
     bridge.width = rt->width;
@@ -820,11 +959,8 @@ int host_web_init(u32 width, u32 height) {
     }
 #endif
     rt->builtin_session.Reset();
-    if (!rt->game_module_loaded) {
-        rt->builtin_session.EmitFrame(rt->active_preset, bridge.frame);
-    }
-    render_one_frame(*rt);
-    UpdateDigestAndRewind(*rt);
+    RegisterWebDevCommands(*rt);
+    RefreshFrame(*rt);
 
     g_runtime = std::move(rt);
     return 1;
@@ -861,6 +997,16 @@ WEB_HOST_KEEPALIVE u32 host_web_frame_vertex_count() {
 WEB_HOST_KEEPALIVE const float* host_web_frame_clear_color_ptr() {
     if (g_runtime == nullptr) return nullptr;
     return g_runtime->frame_clear_color.data();
+}
+
+WEB_HOST_KEEPALIVE const u32* host_web_frame_batches_ptr() {
+    if (g_runtime == nullptr || g_runtime->frame_batches.empty()) return nullptr;
+    return &g_runtime->frame_batches[0].first_vertex;
+}
+
+WEB_HOST_KEEPALIVE u32 host_web_frame_batch_count() {
+    if (g_runtime == nullptr) return 0u;
+    return static_cast<u32>(g_runtime->frame_batches.size());
 }
 
 int host_web_mount_pack_file(const char* vfs_path) {
@@ -921,100 +1067,107 @@ void host_web_sync_saves() {
     web::SyncIdbfsSaves();
 }
 
-const char* host_web_status_json() {
-    if (g_runtime == nullptr) {
-        return "{\"backend\":\"none\",\"driver\":\"none\",\"webgpu_supported\":false,\"webgpu_active\":false,"
-               "\"wgsl_ready\":false,\"webgl_active\":false,\"ticks\":0,\"entities\":0,\"actors\":0,"
-               "\"phase\":\"uninitialized\",\"draw_calls\":0,\"meshes\":0,\"sprites\":0,\"quads\":0,"
-               "\"ui_elements\":0,\"vertices\":0,\"digest\":\"\",\"packs_mounted\":0,\"snapshot_ok\":false,"
-               "\"rewind_frames\":0,\"idbfs_mounted\":false,\"game_module_loaded\":false,"
-               "\"last_error\":\"not initialized\"}";
-    }
-
-    const sim::RenderFrameOutput& frame = g_runtime->runtime.Bridge().frame;
-    const usize actor_count = frame.Counter("actors").value_or(frame.world_sprites.size());
-    const usize entity_count =
-        frame.Counter("entities").value_or(frame.world_sprites.size() + frame.world_meshes.size());
-    const core::StrView phase_str =
-        !frame.active_mode.empty() ? core::StrView{frame.active_mode} : PhaseName(g_runtime->builtin_session.phase);
-    const core::StrView drv = g_runtime->webgpu_active
-                                  ? core::StrView{"webgpu"}
-                                  : (g_runtime->device ? g_runtime->device->DriverName() : core::StrView{"none"});
-    const bool gl_active = !g_runtime->webgpu_active && drv == "webgl2";
-
-    core::json::Writer writer;
-    writer.BeginObject()
-        .Key("backend")
-        .value(core::StrView{g_runtime->backend_name})
-        .Key("driver")
-        .value(drv)
-        .Key("webgpu_supported")
-        .value(g_runtime->webgpu_supported)
-        .Key("webgpu_active")
-        .value(g_runtime->webgpu_active)
-        .Key("wgsl_ready")
-        .value(g_runtime->wgsl_ready)
-        .Key("webgl_active")
-        .value(gl_active)
-        .Key("ticks")
-        .value(g_runtime->ticks)
-        .Key("entities")
-        .value(static_cast<u64>(entity_count))
-        .Key("actors")
-        .value(static_cast<u64>(actor_count))
-        .Key("phase")
-        .value(phase_str)
-        .Key("camera")
-        .BeginObject()
-        .Key("x")
-        .value(static_cast<f64>(frame.camera.target.x))
-        .Key("y")
-        .value(static_cast<f64>(frame.camera.target.y))
-        .Key("z")
-        .value(static_cast<f64>(frame.camera.target.z))
-        .Key("yaw")
-        .value(static_cast<f64>(frame.camera.angles.z))
-        .Key("pitch")
-        .value(static_cast<f64>(frame.camera.angles.x))
-        .Key("distance")
-        .value(static_cast<f64>(frame.camera.distance))
-        .Key("active")
-        .value(frame.camera.active)
-        .EndObject()
-        .Key("draw_calls")
-        .value(static_cast<u64>(g_runtime->frame_stats.draw_calls))
-        .Key("meshes")
-        .value(static_cast<u64>(g_runtime->frame_stats.mesh_count))
-        .Key("sprites")
-        .value(static_cast<u64>(g_runtime->frame_stats.sprite_count))
-        .Key("quads")
-        .value(static_cast<u64>(g_runtime->frame_stats.quad_count))
-        .Key("ui_elements")
-        .value(static_cast<u64>(g_runtime->frame_stats.ui_count))
-        .Key("vertices")
-        .value(static_cast<u64>(g_runtime->frame_stats.vertex_count))
-        .Key("digest")
-        .value(core::StrView{g_runtime->state_digest})
-        .Key("packs_mounted")
-        .value(static_cast<u64>(g_runtime->packs_mounted))
-        .Key("input_mask")
-        .value(static_cast<u64>(g_runtime->input_mask))
-        .Key("snapshot_ok")
-        .value(g_runtime->snapshot_ok)
-        .Key("rewind_frames")
-        .value(static_cast<u64>(g_runtime->rewind.Size()))
-        .Key("idbfs_mounted")
-        .value(g_runtime->idbfs_mounted)
-        .Key("game_module_loaded")
-        .value(g_runtime->game_module_loaded)
-        .Key("last_error")
-        .value(core::StrView{g_runtime->last_error})
-        .EndObject();
-    g_runtime->status_json = writer.Take();
-    return g_runtime->status_json.c_str();
-}
+} // extern "C"
 
 namespace {
+
+constexpr const char* kUninitializedStatusJson =
+    "{\"backend\":\"none\",\"driver\":\"none\",\"webgpu_supported\":false,\"webgpu_active\":false,"
+    "\"wgsl_ready\":false,\"webgl_active\":false,\"ticks\":0,\"entities\":0,\"actors\":0,"
+    "\"phase\":\"uninitialized\",\"draw_calls\":0,\"meshes\":0,\"sprites\":0,\"quads\":0,"
+    "\"ui_elements\":0,\"vertices\":0,\"digest\":\"\",\"packs_mounted\":0,\"snapshot_ok\":false,"
+    "\"rewind_frames\":0,\"idbfs_mounted\":false,\"game_module_loaded\":false,"
+    "\"last_error\":\"not initialized\"}";
+
+[[nodiscard]] core::StrView ActiveDriverName(const WebRuntime& rt) noexcept {
+    if (rt.webgpu_active) return "webgpu";
+    return rt.device ? rt.device->DriverName() : core::StrView{"none"};
+}
+
+void WriteBackendStatus(core::json::Writer& writer, const WebRuntime& rt) {
+    const core::StrView driver = ActiveDriverName(rt);
+    writer.Key("backend")
+        .value(core::StrView{rt.backend_name})
+        .Key("driver")
+        .value(driver)
+        .Key("webgpu_supported")
+        .value(rt.webgpu_supported)
+        .Key("webgpu_active")
+        .value(rt.webgpu_active)
+        .Key("wgsl_ready")
+        .value(rt.wgsl_ready)
+        .Key("webgl_active")
+        .value(!rt.webgpu_active && driver == "webgl2");
+}
+
+void WriteSceneStatus(core::json::Writer& writer, const WebRuntime& rt, const sim::RenderFrameOutput& frame) {
+    const usize actors = frame.Counter("actors").value_or(frame.world_sprites.size());
+    const usize entities = frame.Counter("entities").value_or(frame.world_sprites.size() + frame.world_meshes.size());
+    const core::StrView phase =
+        !frame.active_mode.empty() ? core::StrView{frame.active_mode} : PhaseName(rt.builtin_session.phase);
+    writer.Key("ticks")
+        .value(rt.ticks)
+        .Key("entities")
+        .value(static_cast<u64>(entities))
+        .Key("actors")
+        .value(static_cast<u64>(actors))
+        .Key("phase")
+        .value(phase);
+}
+
+void WriteCameraStatus(core::json::Writer& writer, const sim::SceneCamera& camera) {
+    writer.Key("camera")
+        .BeginObject()
+        .Key("x")
+        .value(static_cast<f64>(camera.target.x))
+        .Key("y")
+        .value(static_cast<f64>(camera.target.y))
+        .Key("z")
+        .value(static_cast<f64>(camera.target.z))
+        .Key("yaw")
+        .value(static_cast<f64>(camera.angles.z))
+        .Key("pitch")
+        .value(static_cast<f64>(camera.angles.x))
+        .Key("distance")
+        .value(static_cast<f64>(camera.distance))
+        .Key("active")
+        .value(camera.active)
+        .EndObject();
+}
+
+void WriteFrameStats(core::json::Writer& writer, const WebFrameProjectionStats& stats) {
+    writer.Key("draw_calls")
+        .value(static_cast<u64>(stats.draw_calls))
+        .Key("meshes")
+        .value(static_cast<u64>(stats.mesh_count))
+        .Key("sprites")
+        .value(static_cast<u64>(stats.sprite_count))
+        .Key("quads")
+        .value(static_cast<u64>(stats.quad_count))
+        .Key("ui_elements")
+        .value(static_cast<u64>(stats.ui_count))
+        .Key("vertices")
+        .value(static_cast<u64>(stats.vertex_count));
+}
+
+void WriteSessionStatus(core::json::Writer& writer, const WebRuntime& rt) {
+    writer.Key("digest")
+        .value(core::StrView{rt.state_digest})
+        .Key("packs_mounted")
+        .value(static_cast<u64>(rt.packs_mounted))
+        .Key("input_mask")
+        .value(static_cast<u64>(rt.input_mask))
+        .Key("snapshot_ok")
+        .value(rt.snapshot_ok)
+        .Key("rewind_frames")
+        .value(static_cast<u64>(rt.rewind.Size()))
+        .Key("idbfs_mounted")
+        .value(rt.idbfs_mounted)
+        .Key("game_module_loaded")
+        .value(rt.game_module_loaded)
+        .Key("last_error")
+        .value(core::StrView{rt.last_error});
+}
 
 void CopyJsonString(const core::json::Value& obj, core::StrView key, std::string& dst) {
     if (const auto* val = obj.find(key); val != nullptr && val->AsString().has_value()) {
@@ -1022,44 +1175,47 @@ void CopyJsonString(const core::json::Value& obj, core::StrView key, std::string
     }
 }
 
-void WriteTelemetryReply(core::json::Writer& writer, core::StrView prefix, bool ok) {
+void WriteStreamingLimits(core::json::Writer& writer, const WebRuntime& rt) {
+    writer.Key("chunk_size")
+        .value(static_cast<u64>(rt.stream_chunk_size))
+        .Key("max_cached_chunks")
+        .value(static_cast<u64>(io::ChunkedRangeSource::kDefaultMaxCachedChunks))
+        .Key("max_readahead_chunks")
+        .value(static_cast<u64>(io::ChunkedRangeSource::kDefaultMaxReadaheadChunks))
+        .Key("strict_on_demand")
+        .value(true);
+}
+
+void WriteTelemetryReply(core::json::Writer& writer, const WebRuntime& rt, core::StrView prefix, bool ok) {
     const std::string telem_type = std::string{prefix} + ":telemetry";
     writer.Key("type")
         .value(core::StrView{telem_type})
         .Key("ok")
         .value(ok)
         .Key("backend")
-        .value(core::StrView{g_runtime->backend_name})
+        .value(core::StrView{rt.backend_name})
         .Key("wgsl_ready")
-        .value(g_runtime->wgsl_ready)
+        .value(rt.wgsl_ready)
         .Key("ticks")
-        .value(g_runtime->ticks)
+        .value(rt.ticks)
         .Key("digest")
-        .value(core::StrView{g_runtime->state_digest})
+        .value(core::StrView{rt.state_digest})
         .Key("packs_mounted")
-        .value(static_cast<u64>(g_runtime->packs_mounted))
+        .value(static_cast<u64>(rt.packs_mounted))
         .Key("staged_scene")
-        .value(core::StrView{g_runtime->staged_scene})
+        .value(core::StrView{rt.staged_scene})
         .Key("active_slice")
-        .value(core::StrView{g_runtime->active_slice})
+        .value(core::StrView{rt.active_slice})
         .Key("playing_slice")
-        .value(g_runtime->playing_slice)
+        .value(rt.playing_slice)
         .Key("state_loaded")
-        .value(g_runtime->state_loaded)
+        .value(rt.state_loaded)
         .Key("preset")
-        .value(core::StrView{g_runtime->active_preset})
+        .value(core::StrView{rt.active_preset})
         .Key("aspect")
-        .value(core::StrView{g_runtime->active_aspect})
-        .Key("chunk_size")
-        .value(static_cast<u64>(g_runtime->stream_chunk_size))
-        .Key("max_cached_chunks")
-        .value(static_cast<u64>(io::ChunkedRangeSource::kDefaultMaxCachedChunks))
-        .Key("max_readahead_chunks")
-        .value(static_cast<u64>(io::ChunkedRangeSource::kDefaultMaxReadaheadChunks))
-        .Key("strict_on_demand")
-        .value(true)
-        .Key("bytes_streamed")
-        .value(g_runtime->bytes_streamed);
+        .value(core::StrView{rt.active_aspect});
+    WriteStreamingLimits(writer, rt);
+    writer.Key("bytes_streamed").value(rt.bytes_streamed);
 }
 
 u32 MountInputPaths(const core::json::Value& obj) {
@@ -1075,141 +1231,434 @@ u32 MountInputPaths(const core::json::Value& obj) {
     return mounted;
 }
 
+// Embed protocol: "<prefix>:<action>" messages; replies mirror the caller's prefix.
+struct EmbedMessageType {
+    core::StrView prefix{"embed"};
+    core::StrView action;
+};
+
+[[nodiscard]] EmbedMessageType ParseEmbedMessageType(const core::json::Value& msg) noexcept {
+    const auto* type_val = msg.find("type");
+    const core::StrView type =
+        (type_val != nullptr && type_val->AsString().has_value()) ? *type_val->AsString() : core::StrView{};
+    const usize sep = type.find(':');
+    if (sep == core::StrView::npos) return EmbedMessageType{.action = type};
+    return EmbedMessageType{
+        .prefix = sep > 0u ? type.substr(0u, sep) : core::StrView{"embed"},
+        .action = type.substr(sep + 1u),
+    };
+}
+
+void HandleEmbedReady(WebRuntime& rt, const core::json::Value& /*msg*/, core::json::Writer& writer) {
+    writer.Key("streaming")
+        .value(true)
+        .Key("webgpu_supported")
+        .value(rt.webgpu_supported)
+        .Key("backend")
+        .value(core::StrView{rt.backend_name});
+    WriteStreamingLimits(writer, rt);
+    writer.Key("zero_bundled_assets").value(true);
+}
+
+void HandleEmbedMountInputs(WebRuntime& rt, const core::json::Value& msg, core::json::Writer& writer) {
+    const u32 mounted = MountInputPaths(msg);
+    writer.Key("mounted")
+        .value(static_cast<u64>(mounted))
+        .Key("packs_mounted")
+        .value(static_cast<u64>(rt.packs_mounted));
+}
+
+void HandleEmbedStageScene(WebRuntime& rt, const core::json::Value& msg, core::json::Writer& writer) {
+    CopyJsonString(msg, "scene", rt.staged_scene);
+    CopyJsonString(msg, "preset", rt.active_preset);
+    CopyJsonString(msg, "aspect", rt.active_aspect);
+    if (const auto* renderer = msg.find("renderer"); renderer != nullptr && renderer->AsString().has_value()) {
+        const std::string chosen{*renderer->AsString()};
+        host_web_set_backend(chosen.c_str(), rt.wgsl_ready ? 1 : 0);
+    }
+    writer.Key("scene")
+        .value(core::StrView{rt.staged_scene})
+        .Key("preset")
+        .value(core::StrView{rt.active_preset})
+        .Key("aspect")
+        .value(core::StrView{rt.active_aspect})
+        .Key("backend")
+        .value(core::StrView{rt.backend_name});
+}
+
+void HandleEmbedReadRange(WebRuntime& rt, const core::json::Value& msg, core::json::Writer& writer) {
+    const auto* bytes_val = msg.find("bytes");
+    rt.bytes_streamed += (bytes_val != nullptr && bytes_val->AsU64().has_value()) ? *bytes_val->AsU64() : 0u;
+    writer.Key("chunk_size")
+        .value(static_cast<u64>(rt.stream_chunk_size))
+        .Key("bytes_streamed")
+        .value(rt.bytes_streamed);
+}
+
+void HandleEmbedPlaySlice(WebRuntime& rt, const core::json::Value& msg, core::json::Writer& writer) {
+    CopyJsonString(msg, "slice", rt.active_slice);
+    CopyJsonString(msg, "scene", rt.staged_scene);
+    rt.playing_slice = true;
+    rt.builtin_session.phase =
+        rt.active_slice.find("battle") != std::string::npos ? SessionPhase::Battle : SessionPhase::Field;
+    writer.Key("playing_slice").value(true).Key("slice").value(core::StrView{rt.active_slice});
+}
+
+void HandleEmbedLoadState(WebRuntime& rt, const core::json::Value& msg, core::json::Writer& writer) {
+    CopyJsonString(msg, "state_id", rt.active_state_id);
+    rt.state_loaded = true;
+    rt.snapshot_ok = true;
+    writer.Key("state_loaded").value(true).Key("state_id").value(core::StrView{rt.active_state_id});
+}
+
+constexpr u32 kQuickSaveSlots = 4u;
+constexpr u32 kQuickSaveMagic = 0x31535157u; // "WQS1"
+constexpr usize kMaxQuickSaveBytes = 64u * 1024u * 1024u;
+
+struct QuickSaveHeader {
+    u32 magic = kQuickSaveMagic;
+    u32 schema = 0u;
+    u64 tick = 0u;
+    u64 size = 0u;
+};
+
+[[nodiscard]] std::filesystem::path QuickSavePath(u32 slot) {
+    return std::filesystem::path{"/saves"} / ("quick-" + std::to_string(slot) + ".sav");
+}
+
+[[nodiscard]] bool CaptureSessionState(const WebRuntime& rt, u32& schema, std::vector<byte>& bytes) {
+    if (ModuleActive(rt)) return rt.host->SaveModuleState(schema, bytes);
+    const WebSessionSnapshot snap = rt.builtin_session.CaptureSnapshot(rt.ticks, rt.input_mask);
+    const auto* raw = reinterpret_cast<const byte*>(&snap);
+    schema = kWebSessionSchemaVersion;
+    bytes.assign(raw, raw + sizeof(snap));
+    return true;
+}
+
+[[nodiscard]] bool RestoreSessionState(WebRuntime& rt, u32 schema, core::ByteSpan bytes) {
+    if (ModuleActive(rt)) return rt.host->RestoreModuleState(schema, bytes);
+    if (schema != kWebSessionSchemaVersion || bytes.size() != sizeof(WebSessionSnapshot)) return false;
+    WebSessionSnapshot snap{};
+    std::memcpy(&snap, bytes.data(), sizeof(snap));
+    rt.builtin_session.ApplySnapshot(snap);
+    return true;
+}
+
+[[nodiscard]] bool WriteQuickSave(WebRuntime& rt, u32 slot) {
+    u32 schema = 0u;
+    std::vector<byte> bytes;
+    if (slot >= kQuickSaveSlots || !CaptureSessionState(rt, schema, bytes)) return false;
+    const QuickSaveHeader header{.schema = schema, .tick = rt.ticks, .size = bytes.size()};
+    core::Str payload(sizeof(header) + bytes.size(), '\0');
+    std::memcpy(payload.data(), &header, sizeof(header));
+    std::memcpy(payload.data() + sizeof(header), bytes.data(), bytes.size());
+    try {
+        std::filesystem::create_directories(QuickSavePath(slot).parent_path());
+        platform::ReplaceFile(QuickSavePath(slot), payload);
+    } catch (const std::exception& error) {
+        rt.last_error = std::string{"quick save failed: "} + error.what();
+        return false;
+    }
+    return true;
+}
+
+[[nodiscard]] bool ReadQuickSave(WebRuntime& rt, u32 slot) {
+    if (slot >= kQuickSaveSlots) return false;
+    core::Str payload;
+    try {
+        payload = platform::ReadFile(QuickSavePath(slot), kMaxQuickSaveBytes);
+    } catch (const std::exception& error) {
+        rt.last_error = std::string{"quick load failed: "} + error.what();
+        return false;
+    }
+    QuickSaveHeader header{};
+    if (payload.size() < sizeof(header)) return false;
+    std::memcpy(&header, payload.data(), sizeof(header));
+    if (header.magic != kQuickSaveMagic || header.size != payload.size() - sizeof(header)) return false;
+    const core::ByteSpan body{reinterpret_cast<const byte*>(payload.data() + sizeof(header)),
+                              static_cast<usize>(header.size)};
+    if (!RestoreSessionState(rt, header.schema, body)) return false;
+    rt.ticks = header.tick;
+    return true;
+}
+
+// Shared sim::DevCommandRegistry for the web host. Active game modules answer through GameHost::ExecDevCommand.
+using DevDataWriter = void (*)(const WebRuntime&, core::json::Writer&);
+
+struct WebDevCommandSpec {
+    core::StrView name;
+    core::StrView category;
+    core::StrView summary;
+    DevDataWriter write = nullptr;
+};
+
+void WriteVec3(core::json::Writer& writer, core::StrView key, Vec3 v) {
+    writer.Key(key).BeginArray().value(v.x).value(v.y).value(v.z).EndArray();
+}
+
+void WriteVec4(core::json::Writer& writer, core::StrView key, Vec4 v) {
+    writer.Key(key).BeginArray().value(v.x).value(v.y).value(v.z).value(v.w).EndArray();
+}
+
+void DevStatus(const WebRuntime& rt, core::json::Writer& writer) {
+    WriteBackendStatus(writer, rt);
+    WriteSceneStatus(writer, rt, rt.runtime.Bridge().frame);
+    WriteFrameStats(writer, rt.frame_stats);
+    WriteSessionStatus(writer, rt);
+}
+
+void DevMetrics(const WebRuntime& rt, core::json::Writer& writer) {
+    writer.Key("ticks").value(rt.ticks);
+    WriteFrameStats(writer, rt.frame_stats);
+    writer.Key("rewind_frames")
+        .value(static_cast<u64>(rt.rewind.Size()))
+        .Key("packs_mounted")
+        .value(static_cast<u64>(rt.packs_mounted))
+        .Key("bytes_streamed")
+        .value(rt.bytes_streamed);
+}
+
+void DevCamera(const WebRuntime& rt, core::json::Writer& writer) {
+    WriteCameraStatus(writer, rt.runtime.Bridge().frame.camera);
+}
+
+void DevLighting(const WebRuntime& rt, core::json::Writer& writer) {
+    const sim::SceneEnvironment& env = rt.runtime.Bridge().frame.environment;
+    WriteVec3(writer, "sun_direction", env.sun_direction);
+    WriteVec4(writer, "sun_color", env.sun_color);
+    WriteVec4(writer, "ambient_color", env.ambient_color);
+    WriteVec4(writer, "clear_color", env.clear_color);
+    writer.Key("hd_lighting").value(env.hd_lighting).Key("preset").value(core::StrView{rt.active_preset});
+}
+
+void DevCsm(const WebRuntime& /*rt*/, core::json::Writer& writer) {
+    writer.Key("supported")
+        .value(false)
+        .Key("cascades")
+        .value(0u)
+        .Key("note")
+        .value("the web host draws an unshadowed forward pass");
+}
+
+void DevEcs(const WebRuntime& rt, core::json::Writer& writer) {
+    WriteSceneStatus(writer, rt, rt.runtime.Bridge().frame);
+    writer.Key("meshes")
+        .value(static_cast<u64>(rt.frame_stats.mesh_count))
+        .Key("sprites")
+        .value(static_cast<u64>(rt.frame_stats.sprite_count))
+        .Key("game_module_loaded")
+        .value(rt.game_module_loaded);
+}
+
+void DevPhase(const WebRuntime& rt, core::json::Writer& writer) {
+    writer.Key("phase")
+        .value(PhaseName(rt.builtin_session.phase))
+        .Key("active_mode")
+        .value(core::StrView{rt.runtime.Bridge().frame.active_mode})
+        .Key("playing_slice")
+        .value(rt.playing_slice)
+        .Key("slice")
+        .value(core::StrView{rt.active_slice})
+        .Key("staged_scene")
+        .value(core::StrView{rt.staged_scene});
+}
+
+void DevSnapshot(const WebRuntime& rt, core::json::Writer& writer) {
+    writer.Key("snapshot_ok")
+        .value(rt.snapshot_ok)
+        .Key("rewind_frames")
+        .value(static_cast<u64>(rt.rewind.Size()))
+        .Key("digest")
+        .value(core::StrView{rt.state_digest})
+        .Key("state_loaded")
+        .value(rt.state_loaded)
+        .Key("state_id")
+        .value(core::StrView{rt.active_state_id})
+        .Key("quick_save_slots")
+        .value(kQuickSaveSlots);
+}
+
+constexpr std::array<WebDevCommandSpec, 8u> kWebDevCommands{{
+    {.name = "status", .category = "host", .summary = "Backend, scene, frame, and session status", .write = &DevStatus},
+    {.name = "metrics", .category = "perf", .summary = "Frame and streaming counters", .write = &DevMetrics},
+    {.name = "camera", .category = "scene", .summary = "Active scene camera", .write = &DevCamera},
+    {.name = "lighting", .category = "render", .summary = "Scene environment lighting", .write = &DevLighting},
+    {.name = "csm", .category = "render", .summary = "Cascaded shadow map state", .write = &DevCsm},
+    {.name = "ecs", .category = "scene", .summary = "Entity and draw counts", .write = &DevEcs},
+    {.name = "phase", .category = "session", .summary = "Session phase and staged slice", .write = &DevPhase},
+    {.name = "snapshot",
+     .category = "session",
+     .summary = "Rewind, digest, and quick save state",
+     .write = &DevSnapshot},
+}};
+
+void RegisterWebDevCommands(WebRuntime& rt) {
+    for (const WebDevCommandSpec& spec : kWebDevCommands) {
+        const core::Str usage = core::Str{spec.name} + " [--json]";
+        (void)rt.dev_registry.RegisterCommand(
+            sim::DevCommandDesc{
+                .name = core::Str{spec.name},
+                .category = core::Str{spec.category},
+                .usage = usage,
+                .summary = core::Str{spec.summary},
+            },
+            [&rt, spec](const sim::DevCommandContext&) {
+                core::json::Writer w;
+                w.BeginObject();
+                spec.write(rt, w);
+                w.EndObject();
+                return sim::DevCommandResult::Ok(core::Str{spec.summary}, w.Take());
+            });
+        (void)rt.dev_registry.RegisterPanel(sim::DevPanelDesc{
+            .id = core::Str{spec.name},
+            .title = core::Str{spec.summary},
+            .command = core::Str{spec.name} + " --json",
+            .category = core::Str{spec.category},
+        });
+    }
+}
+
+[[nodiscard]] core::StrView DevVerb(core::StrView line) noexcept {
+    const core::StrView trimmed = core::TrimAscii(line);
+    const core::StrView verb = trimmed.substr(0u, trimmed.find(' '));
+    return verb.empty() ? core::StrView{"help"} : verb;
+}
+
+[[nodiscard]] std::string ExecModuleDevCommandJson(const WebRuntime& rt, core::StrView line, core::StrView verb) {
+    core::Str reply;
+    const bool ok = rt.host->ExecDevCommand(line, reply);
+    if (const auto env = sim::ParseDevEnvelope(reply); env.has_value()) {
+        return sim::FormatDevEnvelope(verb, *env);
+    }
+    const auto parsed = core::json::ParseText(reply);
+    if (parsed && parsed->IsObject()) {
+        const auto res = ok ? sim::DevCommandResult::Ok({}, reply) : sim::DevCommandResult::Err(reply);
+        return sim::FormatDevEnvelope(verb, res);
+    }
+    const auto res = ok ? sim::DevCommandResult::FromText(reply) : sim::DevCommandResult::Err(reply);
+    return sim::FormatDevEnvelope(verb, res);
+}
+
+[[nodiscard]] std::string ExecDevCommandJson(WebRuntime& rt, core::StrView line) {
+    const core::StrView trimmed = core::TrimAscii(line);
+    const core::StrView effective = trimmed.empty() ? core::StrView{"help"} : trimmed;
+    if (ModuleActive(rt)) {
+        return ExecModuleDevCommandJson(rt, effective, DevVerb(effective));
+    }
+    return rt.dev_registry.ExecuteJson(effective);
+}
+
+void HandleEmbedDevCommand(WebRuntime& rt, const core::json::Value& msg, core::json::Writer& writer) {
+    std::string command;
+    CopyJsonString(msg, "command", command);
+    writer.Key("result").RawJson(ExecDevCommandJson(rt, command));
+}
+
+void HandleEmbedUnloadState(WebRuntime& rt, const core::json::Value& /*msg*/, core::json::Writer& writer) {
+    rt.playing_slice = false;
+    rt.state_loaded = false;
+    rt.staged_scene.clear();
+    rt.active_slice.clear();
+    rt.active_state_id.clear();
+    rt.builtin_session.Reset();
+    writer.Key("state_loaded").value(false).Key("playing_slice").value(false);
+}
+
+using EmbedHandler = void (*)(WebRuntime&, const core::json::Value&, core::json::Writer&);
+
+struct EmbedRoute {
+    core::StrView action;
+    EmbedHandler handler = nullptr;
+};
+
+constexpr std::array<EmbedRoute, 9u> kEmbedRoutes{{
+    {.action = "dev-command", .handler = &HandleEmbedDevCommand},
+    {.action = "ready", .handler = &HandleEmbedReady},
+    {.action = "mount-inputs", .handler = &HandleEmbedMountInputs},
+    {.action = "stage-scene", .handler = &HandleEmbedStageScene},
+    {.action = "apply-settings", .handler = &HandleEmbedStageScene},
+    {.action = "read-range", .handler = &HandleEmbedReadRange},
+    {.action = "play-slice", .handler = &HandleEmbedPlaySlice},
+    {.action = "load-state", .handler = &HandleEmbedLoadState},
+    {.action = "unload-state", .handler = &HandleEmbedUnloadState},
+}};
+
 } // namespace
+
+extern "C" {
+
+const char* host_web_status_json() {
+    if (g_runtime == nullptr) return kUninitializedStatusJson;
+    WebRuntime& rt = *g_runtime;
+    const sim::RenderFrameOutput& frame = rt.runtime.Bridge().frame;
+    core::json::Writer writer;
+    writer.BeginObject();
+    WriteBackendStatus(writer, rt);
+    WriteSceneStatus(writer, rt, frame);
+    WriteCameraStatus(writer, frame.camera);
+    WriteFrameStats(writer, rt.frame_stats);
+    WriteSessionStatus(writer, rt);
+    writer.EndObject();
+    rt.status_json = writer.Take();
+    return rt.status_json.c_str();
+}
 
 WEB_HOST_KEEPALIVE const char* host_web_dispatch_embed_message(const char* message_json) {
     if (g_runtime == nullptr || message_json == nullptr) {
         return R"({"type":"embed:telemetry","ok":false,"error":"not initialized"})";
     }
+    WebRuntime& rt = *g_runtime;
     const auto parsed = core::json::ParseText(core::StrView{message_json});
     if (!parsed || !parsed->IsObject()) {
-        g_runtime->embed_reply_json = R"({"type":"embed:telemetry","ok":false,"error":"invalid embed message"})";
-        return g_runtime->embed_reply_json.c_str();
+        rt.embed_reply_json = R"({"type":"embed:telemetry","ok":false,"error":"invalid embed message"})";
+        return rt.embed_reply_json.c_str();
     }
-    const auto* type_val = parsed->find("type");
-    const core::StrView msg_type =
-        (type_val != nullptr && type_val->AsString().has_value()) ? *type_val->AsString() : core::StrView{};
-    const usize sep = msg_type.find(':');
-    const core::StrView prefix =
-        (sep != core::StrView::npos && sep > 0u) ? msg_type.substr(0u, sep) : core::StrView{"embed"};
-    const core::StrView action = (sep != core::StrView::npos) ? msg_type.substr(sep + 1u) : msg_type;
-    const std::string reply_type = std::string{prefix} + ":" + std::string{action.empty() ? "telemetry" : action};
-
+    const EmbedMessageType type = ParseEmbedMessageType(*parsed);
     core::json::Writer writer;
     writer.BeginObject();
-    if (action == "ready") {
-        writer.Key("type")
-            .value(core::StrView{reply_type})
-            .Key("ok")
-            .value(true)
-            .Key("streaming")
-            .value(true)
-            .Key("webgpu_supported")
-            .value(g_runtime->webgpu_supported)
-            .Key("backend")
-            .value(core::StrView{g_runtime->backend_name})
-            .Key("chunk_size")
-            .value(static_cast<u64>(g_runtime->stream_chunk_size))
-            .Key("max_cached_chunks")
-            .value(static_cast<u64>(io::ChunkedRangeSource::kDefaultMaxCachedChunks))
-            .Key("max_readahead_chunks")
-            .value(static_cast<u64>(io::ChunkedRangeSource::kDefaultMaxReadaheadChunks))
-            .Key("strict_on_demand")
-            .value(true)
-            .Key("zero_bundled_assets")
-            .value(true);
-    } else if (action == "mount-inputs") {
-        const u32 mounted = MountInputPaths(*parsed);
-        writer.Key("type")
-            .value(core::StrView{reply_type})
-            .Key("ok")
-            .value(true)
-            .Key("mounted")
-            .value(static_cast<u64>(mounted))
-            .Key("packs_mounted")
-            .value(static_cast<u64>(g_runtime->packs_mounted));
-    } else if (action == "stage-scene" || action == "apply-settings") {
-        CopyJsonString(*parsed, "scene", g_runtime->staged_scene);
-        CopyJsonString(*parsed, "preset", g_runtime->active_preset);
-        CopyJsonString(*parsed, "aspect", g_runtime->active_aspect);
-        if (const auto* renderer = parsed->find("renderer"); renderer != nullptr && renderer->AsString().has_value()) {
-            const std::string chosen{*renderer->AsString()};
-            host_web_set_backend(chosen.c_str(), g_runtime->wgsl_ready ? 1 : 0);
-        }
-        writer.Key("type")
-            .value(core::StrView{reply_type})
-            .Key("ok")
-            .value(true)
-            .Key("scene")
-            .value(core::StrView{g_runtime->staged_scene})
-            .Key("preset")
-            .value(core::StrView{g_runtime->active_preset})
-            .Key("aspect")
-            .value(core::StrView{g_runtime->active_aspect})
-            .Key("backend")
-            .value(core::StrView{g_runtime->backend_name});
-    } else if (action == "read-range") {
-        const auto* bytes_val = parsed->find("bytes");
-        const u64 delta = (bytes_val != nullptr && bytes_val->AsU64().has_value()) ? *bytes_val->AsU64() : 0u;
-        g_runtime->bytes_streamed += delta;
-        writer.Key("type")
-            .value(core::StrView{reply_type})
-            .Key("ok")
-            .value(true)
-            .Key("chunk_size")
-            .value(static_cast<u64>(g_runtime->stream_chunk_size))
-            .Key("bytes_streamed")
-            .value(g_runtime->bytes_streamed);
-    } else if (action == "play-slice") {
-        CopyJsonString(*parsed, "slice", g_runtime->active_slice);
-        CopyJsonString(*parsed, "scene", g_runtime->staged_scene);
-        g_runtime->playing_slice = true;
-        if (g_runtime->active_slice.find("battle") != std::string::npos) {
-            g_runtime->builtin_session.phase = SessionPhase::Battle;
-        } else {
-            g_runtime->builtin_session.phase = SessionPhase::Field;
-        }
-        writer.Key("type")
-            .value(core::StrView{reply_type})
-            .Key("ok")
-            .value(true)
-            .Key("playing_slice")
-            .value(true)
-            .Key("slice")
-            .value(core::StrView{g_runtime->active_slice});
-    } else if (action == "load-state") {
-        CopyJsonString(*parsed, "state_id", g_runtime->active_state_id);
-        g_runtime->state_loaded = true;
-        g_runtime->snapshot_ok = true;
-        writer.Key("type")
-            .value(core::StrView{reply_type})
-            .Key("ok")
-            .value(true)
-            .Key("state_loaded")
-            .value(true)
-            .Key("state_id")
-            .value(core::StrView{g_runtime->active_state_id});
-    } else if (action == "unload-state") {
-        g_runtime->playing_slice = false;
-        g_runtime->state_loaded = false;
-        g_runtime->staged_scene.clear();
-        g_runtime->active_slice.clear();
-        g_runtime->active_state_id.clear();
-        g_runtime->builtin_session.Reset();
-        writer.Key("type")
-            .value(core::StrView{reply_type})
-            .Key("ok")
-            .value(true)
-            .Key("state_loaded")
-            .value(false)
-            .Key("playing_slice")
-            .value(false);
+    const auto route = std::ranges::find(kEmbedRoutes, type.action, &EmbedRoute::action);
+    if (route != kEmbedRoutes.end()) {
+        const std::string reply_type = std::string{type.prefix} + ":" + std::string{type.action};
+        writer.Key("type").value(core::StrView{reply_type}).Key("ok").value(true);
+        route->handler(rt, *parsed, writer);
     } else {
-        WriteTelemetryReply(writer, prefix, action == "telemetry");
+        WriteTelemetryReply(writer, rt, type.prefix, type.action == "telemetry");
     }
     writer.EndObject();
-    g_runtime->embed_reply_json = writer.Take();
-    return g_runtime->embed_reply_json.c_str();
+    rt.embed_reply_json = writer.Take();
+    return rt.embed_reply_json.c_str();
+}
+
+WEB_HOST_KEEPALIVE const char* host_web_exec_dev_command(const char* command_line) {
+    if (g_runtime == nullptr || command_line == nullptr) {
+        return R"({"ok":false,"command":"","message":"not initialized","data":{}})";
+    }
+    g_runtime->dev_reply_json = ExecDevCommandJson(*g_runtime, core::StrView{command_line});
+    return g_runtime->dev_reply_json.c_str();
+}
+
+WEB_HOST_KEEPALIVE void host_web_reset() {
+    if (g_runtime == nullptr) return;
+    WebRuntime& rt = *g_runtime;
+    rt.ticks = 0u;
+    rt.input_mask = 0u;
+    rt.prev_input_mask = 0u;
+    rt.playing_slice = false;
+    rt.state_loaded = false;
+    rt.builtin_session.Reset();
+    RefreshFrame(rt);
+}
+
+WEB_HOST_KEEPALIVE int host_web_quick_save(u32 slot) {
+    if (g_runtime == nullptr || !WriteQuickSave(*g_runtime, slot)) return 0;
+    web::SyncIdbfsSaves();
+    return 1;
+}
+
+WEB_HOST_KEEPALIVE int host_web_quick_load(u32 slot) {
+    if (g_runtime == nullptr || !ReadQuickSave(*g_runtime, slot)) return 0;
+    RefreshFrame(*g_runtime);
+    return 1;
 }
 
 void host_web_shutdown() {
@@ -1220,8 +1669,10 @@ void host_web_shutdown() {
             if (g_runtime->device->Valid(g_runtime->vertex_buffer)) {
                 g_runtime->device->DestroyBuffer(g_runtime->vertex_buffer);
             }
-            if (g_runtime->device->Valid(g_runtime->scene_pso)) {
-                g_runtime->device->DestroyPipeline(g_runtime->scene_pso);
+            for (const rhi::PipelineHandle pso : g_runtime->blend_psos) {
+                if (g_runtime->device->Valid(pso)) {
+                    g_runtime->device->DestroyPipeline(pso);
+                }
             }
         }
     }

@@ -135,9 +135,9 @@ void SetColorMatrix(MATRIX* m);
 void SetTransMatrix(MATRIX* m);
 void PushMatrix(void);
 void PopMatrix(void);
-void ReadRotMatrix(MATRIX* m);
-void ReadLightMatrix(MATRIX* m);
-void ReadColorMatrix(MATRIX* m);
+MATRIX* ReadRotMatrix(MATRIX* m);
+MATRIX* ReadLightMatrix(MATRIX* m);
+MATRIX* ReadColorMatrix(MATRIX* m);
 void SetRGBcd(CVECTOR* v);
 void SetBackColor(psx_long_t rbk, psx_long_t gbk, psx_long_t bbk);
 void SetFarColor(psx_long_t rfc, psx_long_t gfc, psx_long_t bfc);
@@ -205,8 +205,8 @@ void NormalColorCol3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, CVECTOR* v3, CVECTOR
 void ColorDpq(VECTOR* v0, CVECTOR* v1, int32_t p, CVECTOR* v2);
 void ColorCol(VECTOR* v0, CVECTOR* v1, CVECTOR* v2);
 
-void OuterProduct0(VECTOR* v0, VECTOR* v1, VECTOR* v2);
-void OuterProduct12(VECTOR* v0, VECTOR* v1, VECTOR* v2);
+VECTOR* OuterProduct0(VECTOR* v0, VECTOR* v1, VECTOR* v2);
+VECTOR* OuterProduct12(VECTOR* v0, VECTOR* v1, VECTOR* v2);
 psx_long_t SquareRoot0(psx_long_t a);
 psx_long_t SquareRoot12(psx_long_t a);
 void Square0(VECTOR* v0, VECTOR* v1);

@@ -23,6 +23,9 @@ enum class PieMode : u8 {
     Paused,
 };
 
+// Stable lowercase mode name for logs and editor JSON ("edit", "play", "simulate", "paused").
+[[nodiscard]] const char* PieModeName(PieMode mode) noexcept;
+
 struct LivePatch {
     DocObjectId object_id{};
     u32 prop_index = 0u;
@@ -109,8 +112,6 @@ public:
     [[nodiscard]] usize PendingPatchCount() const noexcept { return m_pending_patches.size(); }
 
 private:
-    bool StartSession(const DocumentStore& edit_store, PieMode target_mode, sim::RewindConfig rewind_cfg);
-
     PieMode m_mode = PieMode::Edit;
     PieMode m_resume_mode = PieMode::Play;
     std::unique_ptr<PlaySession> m_session{};

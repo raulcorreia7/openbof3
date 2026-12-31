@@ -32,6 +32,8 @@ function(engine_configure_wasm_executable target)
 		"-sMAXIMUM_MEMORY=1073741824"
 		"-sSTACK_SIZE=2097152"
 		"-sFORCE_FILESYSTEM=1"
+		# Fail the link on any wasm-ld warning (e.g. C ABI function signature mismatches).
+		"-Wl,--fatal-warnings"
 		"$<$<CONFIG:Release>:-O3>"
 	)
 
@@ -43,7 +45,7 @@ function(engine_configure_wasm_executable target)
 			"-sMIN_WEBGL_VERSION=2"
 			"-sMAX_WEBGL_VERSION=2"
 			"-lidbfs.js"
-			"-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,FS,IDBFS,UTF8ToString,stringToUTF8"
+			"-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,FS,IDBFS,UTF8ToString,stringToUTF8,HEAPF32,HEAPU32"
 			"-sEXPORTED_FUNCTIONS=_host_web_init,_host_web_mount_pack_file,_host_web_step_ticks,_host_web_push_input,_host_web_sync_saves,_host_web_status_json,_host_web_shutdown,_malloc,_free"
 		)
 	else()

@@ -1,6 +1,8 @@
 #include <engine/client/render/vfx_validator.hpp>
+#include <engine/core/json/json.hpp>
 #include <engine/core/profile.hpp>
 #include <engine/core/qa_attestation.hpp>
+#include <engine/sim/dev_command_registry.hpp>
 
 #include "client.hpp"
 
@@ -8,6 +10,7 @@
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <format>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -35,20 +38,6 @@ using Clock = std::chrono::steady_clock;
     const auto parsed = std::from_chars(location.data() + start, location.data() + end, value);
     if (parsed.ec != std::errc{} || parsed.ptr != location.data() + end) return std::nullopt;
     return value;
-}
-
-[[nodiscard]] const char* PieModeName(sim::studio::PieMode mode) noexcept {
-    switch (mode) {
-    case sim::studio::PieMode::Edit:
-        return "edit";
-    case sim::studio::PieMode::Play:
-        return "play";
-    case sim::studio::PieMode::Simulate:
-        return "simulate";
-    case sim::studio::PieMode::Paused:
-        return "paused";
-    }
-    return "edit";
 }
 
 struct LiveVfxSweepSummary {
@@ -83,6 +72,12 @@ bool ShouldPresentFrame(bool capture_only, bool offscreen, bool last, const Str&
     return last || offscreen;
 }
 
+// Drops one-shot edges once a frame (or rewind step) has consumed them; held state persists.
+void ClearInputEdges(InputSnapshot& input) noexcept {
+    input.pressed_mask = 0u;
+    input.repeated_mask = 0u;
+}
+
 void PrepareFrameInput(Command& cmd, Media& media) {
     if (media.ShouldSkip(cmd.input)) {
         media.SkipMovie();
@@ -97,15 +92,189 @@ void PrepareFrameInput(Command& cmd, Media& media) {
     return std::max(1u, options.fast_forward);
 }
 
+[[nodiscard]] bool DevCommandWantsJson(StrView rest) noexcept {
+    while (!rest.empty()) {
+        if (sim::NextDevArg(rest) == "--json") return true;
+    }
+    return false;
+}
+
+[[nodiscard]] sim::DevCommandResult MakeRewindDevResult(usize applied, usize remaining) {
+    core::json::Writer w{96u};
+    w.BeginObject()
+        .Key("steps")
+        .value(static_cast<u64>(applied))
+        .Key("stepped")
+        .value(applied > 0u)
+        .Key("rewind_frames")
+        .value(static_cast<u64>(remaining))
+        .EndObject();
+    return sim::DevCommandResult::Ok({}, w.Take());
+}
+
+[[nodiscard]] sim::DevCommandResult MakeReloadShadersDevResult(bool ok, usize count, StrView err_view) {
+    const Str err = ok ? Str{"none"} : Str{err_view};
+    const Str msg = Str{"DEV reload_shaders ok="} + (ok ? "1" : "0") + " count=" + IntToStr(count) + " err=" + err;
+    core::json::Writer w{128u};
+    w.BeginObject()
+        .Key("ok")
+        .value(ok)
+        .Key("count")
+        .value(static_cast<u64>(count))
+        .Key("err")
+        .value(StrView{err})
+        .EndObject();
+    return sim::DevCommandResult{.ok = ok, .message = msg, .data_json = w.Take(), .error = ok ? Str{} : err};
+}
+
+[[nodiscard]] sim::DevCommandResult MakeCookInspectDevResult(const core::cook::CookRunSummary& summary,
+                                                             const Str& catalog) {
+    const Str msg = Str{"DEV cook_inspect warm="} + (summary.warm_boot_fast_path ? "1" : "0") +
+                    " assets=" + IntToStr(summary.total_assets) + " cooked=" + IntToStr(summary.cooked_count) +
+                    " hits=" + IntToStr(summary.cache_hit_count) +
+                    " elapsed_ms=" + std::format("{}", summary.elapsed_ms) + " catalog=" + catalog;
+    core::json::Writer w{256u};
+    w.BeginObject()
+        .Key("warm")
+        .value(summary.warm_boot_fast_path)
+        .Key("assets")
+        .value(static_cast<u64>(summary.total_assets))
+        .Key("cooked")
+        .value(static_cast<u64>(summary.cooked_count))
+        .Key("hits")
+        .value(static_cast<u64>(summary.cache_hit_count))
+        .Key("elapsed_ms")
+        .value(summary.elapsed_ms)
+        .Key("catalog")
+        .RawJson(catalog.empty() ? StrView{"{}"} : StrView{catalog})
+        .EndObject();
+    return sim::DevCommandResult::Ok(msg, w.Take());
+}
+
+[[nodiscard]] sim::DevCommandResult MakeVfxValidateDevResult(const LiveVfxSweepSummary& sweep) {
+    const bool all_passed = sweep.passed_motifs == sweep.total_motifs && sweep.total_anomalies == 0u;
+    const Str msg = Str{"DEV vfx_validate passed="} + (all_passed ? "1" : "0") +
+                    " motifs=" + IntToStr(sweep.passed_motifs) + "/" + IntToStr(sweep.total_motifs) +
+                    " anomalies=" + IntToStr(sweep.total_anomalies) +
+                    " peak_particles=" + IntToStr(sweep.peak_particles);
+    core::json::Writer w{160u};
+    w.BeginObject()
+        .Key("passed")
+        .value(all_passed)
+        .Key("passed_motifs")
+        .value(static_cast<u64>(sweep.passed_motifs))
+        .Key("total_motifs")
+        .value(static_cast<u64>(sweep.total_motifs))
+        .Key("anomalies")
+        .value(static_cast<u64>(sweep.total_anomalies))
+        .Key("peak_particles")
+        .value(static_cast<u64>(sweep.peak_particles))
+        .EndObject();
+    return sim::DevCommandResult{
+        .ok = all_passed,
+        .message = msg,
+        .data_json = w.Take(),
+        .error = all_passed ? Str{} : Str{"vfx anomalies detected"},
+    };
+}
+
+struct QaAttestInputs {
+    LiveVfxSweepSummary sweep{};
+    u64 xruns = 0u;
+    bool vanilla = false;
+    bool cooker_initialized = false;
+    core::cook::CookRunSummary cook_summary{};
+    bool ui_ok = false;
+    u32 replaced_ui_mask = 0u;
+    StrView driver_name{};
+    usize ext_pack_count = 0u;
+};
+
+[[nodiscard]] sim::DevCommandResult MakeQaAttestDevResult(const QaAttestInputs& in) {
+    const bool vfx_ok = in.sweep.passed_motifs == in.sweep.total_motifs && in.sweep.total_anomalies == 0u;
+    const bool cook_ok = in.vanilla || (in.cooker_initialized && in.cook_summary.total_assets > 0u);
+    core::qa::AttestationReport report{};
+    report.builder_id = "engine.client";
+    report.audio_vanilla_zero_lsb = in.vanilla;
+    report.gates.push_back({.gate_id = "vfx_lighting",
+                            .tier = "T1",
+                            .passed = vfx_ok,
+                            .metric_summary = IntToStr(in.sweep.passed_motifs) + "/" + IntToStr(in.sweep.total_motifs) +
+                                              " anomalies=" + IntToStr(in.sweep.total_anomalies)});
+    report.gates.push_back({.gate_id = "audio_xruns",
+                            .tier = "T1",
+                            .passed = in.xruns == 0u,
+                            .metric_summary = Str{"xruns="} + IntToStr(in.xruns)});
+    report.gates.push_back({.gate_id = "asset_cooker",
+                            .tier = "T1",
+                            .passed = cook_ok,
+                            .duration_ms = in.cook_summary.elapsed_ms,
+                            .metric_summary = Str{"assets="} + IntToStr(in.cook_summary.total_assets) +
+                                              " warm=" + (in.cook_summary.warm_boot_fast_path ? "1" : "0")});
+    report.gates.push_back({.gate_id = "overlay_ui",
+                            .tier = "T1",
+                            .passed = in.ui_ok,
+                            .metric_summary = Str{"mask="} + IntToStr(in.replaced_ui_mask)});
+    report.gates.push_back(
+        {.gate_id = "renderer_device",
+         .tier = "T1",
+         .passed = in.driver_name != "unavailable",
+         .metric_summary = Str{"driver="} + Str{in.driver_name} + " ext_packs=" + IntToStr(in.ext_pack_count)});
+    const usize passed =
+        static_cast<usize>(std::ranges::count_if(report.gates, [](const auto& g) { return g.passed; }));
+    const Str json = core::qa::BuildAttestationStatementJson(report);
+    const bool verified = core::qa::VerifyAttestationStatementJson(json);
+    const bool all_passed = passed == report.gates.size();
+    const Str msg = Str{"DEV qa_attest verified="} + (verified ? "1" : "0") + " gates=" + IntToStr(passed) + "/" +
+                    IntToStr(report.gates.size()) + " all_passed=" + (all_passed ? "1" : "0");
+    core::json::Writer w{256u};
+    w.BeginObject()
+        .Key("verified")
+        .value(verified)
+        .Key("gates_passed")
+        .value(static_cast<u64>(passed))
+        .Key("gates_total")
+        .value(static_cast<u64>(report.gates.size()))
+        .Key("all_passed")
+        .value(all_passed)
+        .Key("attestation")
+        .RawJson(json.empty() ? StrView{"{}"} : StrView{json})
+        .EndObject();
+    return sim::DevCommandResult{
+        .ok = verified && all_passed,
+        .message = msg,
+        .data_json = w.Take(),
+        .error = (verified && all_passed) ? Str{} : Str{"qa attestation gate failed"},
+    };
+}
+
+[[nodiscard]] sim::DevCommandResult ForwardGameDevCommand(sim::GameHost& host, const sim::DevCommandContext& ctx) {
+    Str forward{ctx.args};
+    if (ctx.json) {
+        if (!forward.empty()) forward.push_back(' ');
+        forward.append("--json");
+    }
+    Str reply;
+    const bool ok = host.ExecDevCommand(forward, reply);
+    if (ctx.json) {
+        if (const auto env = sim::ParseDevEnvelope(reply); env.has_value()) return *env;
+        const auto parsed = core::json::ParseText(reply);
+        if (parsed && parsed->IsObject()) {
+            return ok ? sim::DevCommandResult::Ok({}, reply) : sim::DevCommandResult::Err(reply);
+        }
+    }
+    if (!ok) return sim::DevCommandResult::Err(reply.empty() ? StrView{"game command failed"} : StrView{reply});
+    return sim::DevCommandResult::Ok(reply.empty() ? Str{} : Str{"DEV "} + reply);
+}
+
 } // namespace
 
 void Client::HandleHostCommands(Command& cmd) {
     auto& host = m_sim.host;
-    auto& bridge = m_sim.bridge;
     const auto& options = m_sim.options;
     const auto* module = host.ModuleApi();
     const bool reloadable =
-        module ? (module->flags & contract::kModuleFlagHotReloadable) != 0 : bridge.frame.reload_safe;
+        module ? (module->flags & contract::kModuleFlagHotReloadable) != 0 : m_sim.bridge.frame.reload_safe;
     if ((cmd.input.pressed_mask & InputKeyReloadGame) && reloadable) {
         m_sim.late_input.clear();
         cmd.input = {};
@@ -119,23 +288,7 @@ void Client::HandleHostCommands(Command& cmd) {
         m_sim.late_input.clear();
         cmd.input.pressed_mask &= ~InputKeyReload;
         cmd.input.repeated_mask &= ~InputKeyReload;
-        if (auto reloaded = ReloadHostMountsAndMods(m_core.vfs, m_sim.host, options); !reloaded) {
-            std::cerr << "Mod reload rejected: " << reloaded.error() << '\n';
-        } else {
-            m_sim.rewind.InvalidateHistory();
-            if (!options.vanilla) {
-                if (const auto ext_res = m_present.renderer.ReloadSpriteExtensions(m_core.vfs.Snapshot()); !ext_res) {
-                    std::cerr << "Sprite extensions reload warning: " << ext_res.error() << '\n';
-                }
-            }
-            if (!options.vanilla && m_present.overlay_host && options.ui_document.empty()) {
-                LoadPackOverlayScreens();
-                m_present.ui_router.SyncToHost(*m_present.overlay_host);
-            }
-        }
-        if (!options.vanilla && !m_present.renderer.ReloadShaders()) {
-            std::cerr << "Shader reload rejected: " << m_present.renderer.LastShaderError() << '\n';
-        }
+        ReloadModsAndShaders();
     }
     if (cmd.input.pressed_mask & InputKeyShare) {
         Report("Player diagnostic");
@@ -145,21 +298,62 @@ void Client::HandleHostCommands(Command& cmd) {
         !m_sim.rewind.Empty()) {
         sim::studio::ScopedResimulation resim_guard{m_sim.pie};
         if (m_sim.rewind.StepBack(m_sim.host)) {
-            m_sim.rewind_tick = m_sim.rewind.LatestTick().value_or(0u);
-            m_sim.bridge.frame.audio_triggers.clear();
-            m_sim.bridge.frame.audio_commands.clear();
-            m_sim.bridge.frame.vfx_cues.clear();
-            m_sim.bridge.frame.ui_commands.notifications.clear();
-            m_sim.bridge.frame.rumble = {};
-            m_sim.late_input.clear();
-            cmd.input.pressed_mask = 0u;
-            cmd.input.repeated_mask = 0u;
+            ResetFrameAfterRewind();
+            ClearInputEdges(cmd.input);
             cmd.frames = 0u;
             return;
         }
     }
     if (cmd.input.pressed_mask & InputKeyEscape) cmd.input.pressed_mask |= InputKeyCancel;
     if (cmd.input.held_mask & InputKeyEscape) cmd.input.held_mask |= InputKeyCancel;
+}
+
+// Caller guarantees mods are allowed and the session is not vanilla.
+void Client::ReloadModsAndShaders() {
+    const auto& options = m_sim.options;
+    if (auto reloaded = ReloadHostMountsAndMods(m_core.vfs, m_sim.host, options); !reloaded) {
+        std::cerr << "Mod reload rejected: " << reloaded.error() << '\n';
+    } else {
+        m_sim.rewind.InvalidateHistory();
+        if (const auto ext_res = m_present.renderer.ReloadSpriteExtensions(m_core.vfs.Snapshot()); !ext_res) {
+            std::cerr << "Sprite extensions reload warning: " << ext_res.error() << '\n';
+        }
+        if (m_present.overlay_host && options.ui_document.empty()) {
+            LoadPackOverlayScreens();
+            m_present.ui_router.SyncToHost(*m_present.overlay_host);
+        }
+    }
+    if (!m_present.renderer.ReloadShaders()) {
+        std::cerr << "Shader reload rejected: " << m_present.renderer.LastShaderError() << '\n';
+    }
+}
+
+// Re-syncs the rewind tick and drops presentation side effects queued by the frames just undone.
+void Client::ResetFrameAfterRewind() {
+    m_sim.rewind_tick = m_sim.rewind.LatestTick().value_or(0u);
+    m_sim.bridge.frame.audio_triggers.clear();
+    m_sim.bridge.frame.audio_commands.clear();
+    m_sim.bridge.frame.vfx_cues.clear();
+    m_sim.bridge.frame.ui_commands.notifications.clear();
+    m_sim.bridge.frame.rumble = {};
+    m_sim.late_input.clear();
+}
+
+void Client::RecordRewindFrame(const InputSnapshot& input) {
+    if (m_sim.options.vanilla || sim::IsResimulating() || m_sim.rewind.Capacity() == 0u) return;
+    constexpr f64 kClockPhaseScale = 65536.0;
+    const auto& svc = m_sim.host.Services();
+    HostRewindMetadata meta{};
+    meta.frame_index = svc.frame_index != nullptr ? svc.frame_index(svc.host) : (m_sim.rewind_tick + 1u);
+    const f64 clamped_alpha = std::clamp(m_sim.bridge.present_alpha, 0.0, 1.0);
+    meta.clock_phase = static_cast<u64>(clamped_alpha * kClockPhaseScale);
+    meta.prev_buttons = input.held_mask;
+    meta.pending_edges = input.pressed_mask;
+    meta.host_rng_state = EncodeHostRngState(m_core.rng);
+    meta.identity = m_sim.rewind.Identity();
+    if (m_sim.rewind.Push(m_sim.rewind_tick + 1u, m_sim.host, meta)) {
+        ++m_sim.rewind_tick;
+    }
 }
 
 bool Client::OverlayEnabled() const noexcept {
@@ -296,15 +490,12 @@ void Client::RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot) {
     PrepareFrameInput(cmd, m_present.media);
     const sim::studio::PieMode pie_mode = m_sim.pie.Mode();
     if (pie_mode == sim::studio::PieMode::Paused) {
-        if (extract) {
-            if (!present) {
-                if (take_snapshot) Screenshot();
-            } else {
-                PresentFrame(cmd, true, take_snapshot, "paused PIE frame presentation failed");
-            }
+        if (present) {
+            PresentFrame(cmd, true, take_snapshot, "paused PIE frame presentation failed");
+        } else if (take_snapshot) {
+            Screenshot();
         }
-        cmd.input.pressed_mask = 0;
-        cmd.input.repeated_mask = 0;
+        ClearInputEdges(cmd.input);
         return;
     }
     if (m_sim.pie.IsActive()) {
@@ -314,24 +505,9 @@ void Client::RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot) {
     const InputSnapshot effective_input = (pie_mode == sim::studio::PieMode::Simulate) ? InputSnapshot{} : cmd.input;
     if (!m_present.media.PresentOpening(bridge.frame, m_session.tick_seconds, bridge.width, bridge.height)) {
         TickGame(effective_input, m_session.tick_seconds, fast, extract);
-        if (!options.vanilla && !sim::IsResimulating() && m_sim.rewind.Capacity() > 0u) {
-            constexpr f64 kClockPhaseScale = 65536.0;
-            const auto& svc = m_sim.host.Services();
-            HostRewindMetadata meta{};
-            meta.frame_index = svc.frame_index != nullptr ? svc.frame_index(svc.host) : (m_sim.rewind_tick + 1u);
-            const f64 clamped_alpha = std::clamp(bridge.present_alpha, 0.0, 1.0);
-            meta.clock_phase = static_cast<u64>(clamped_alpha * kClockPhaseScale);
-            meta.prev_buttons = effective_input.held_mask;
-            meta.pending_edges = effective_input.pressed_mask;
-            meta.host_rng_state = EncodeHostRngState(m_core.rng);
-            meta.identity = m_sim.rewind.Identity();
-            if (m_sim.rewind.Push(m_sim.rewind_tick + 1u, m_sim.host, meta)) {
-                ++m_sim.rewind_tick;
-            }
-        }
+        RecordRewindFrame(effective_input);
     }
-    cmd.input.pressed_mask = 0;
-    cmd.input.repeated_mask = 0;
+    ClearInputEdges(cmd.input);
     if (bridge.request_quit || !extract) return;
     if (!present) {
         if (take_snapshot) Screenshot();
@@ -380,112 +556,100 @@ void Client::HandleEditorCommand(StrView editor_cmd) {
     } else if (verb == "status") {
         ok = true;
     }
-    std::cerr << "EDITOR pie ok=" << (ok ? 1 : 0) << " mode=" << PieModeName(m_sim.pie.Mode())
+    std::cerr << "EDITOR pie ok=" << (ok ? 1 : 0) << " mode=" << sim::studio::PieModeName(m_sim.pie.Mode())
               << " active=" << (m_sim.pie.IsActive() ? 1 : 0)
               << " studio_cam=" << (m_sim.pie.IsStudioCameraActive() ? 1 : 0) << " ticks=" << m_sim.pie.TotalSimTicks()
               << " patches=" << m_sim.pie.PendingPatchCount() << '\n';
 }
 
 void Client::HandleDevCommand(const Command& cmd) {
-    constexpr StrView kRewindPrefix = "rewind ";
-    constexpr StrView kGamePrefix = "game ";
-    constexpr StrView kReloadShadersPrefix = "reload_shaders ";
-    if (cmd.dev_command == "rewind" || cmd.dev_command.starts_with(kRewindPrefix)) {
-        sim::studio::ScopedResimulation resim_guard{m_sim.pie};
-        usize steps = 1u;
-        if (cmd.dev_command.size() > kRewindPrefix.size()) {
-            const long parsed = std::strtol(cmd.dev_command.c_str() + kRewindPrefix.size(), nullptr, 10);
-            if (parsed > 0) steps = static_cast<usize>(parsed);
-        }
-        steps = std::min(steps, m_sim.rewind.Size());
-        bool stepped = false;
-        for (usize i = 0u; i < steps; ++i) {
-            if (!m_sim.rewind.StepBack(m_sim.host)) break;
-            stepped = true;
-        }
-        if (stepped) {
-            m_sim.rewind_tick = m_sim.rewind.LatestTick().value_or(0u);
-            m_sim.bridge.frame.audio_triggers.clear();
-            m_sim.bridge.frame.audio_commands.clear();
-            m_sim.bridge.frame.vfx_cues.clear();
-            m_sim.bridge.frame.ui_commands.notifications.clear();
-            m_sim.bridge.frame.rumble = {};
-            m_sim.late_input.clear();
-        }
-    } else if (m_sim.options.dev_mode &&
-               (cmd.dev_command == "reload_shaders" || cmd.dev_command.starts_with(kReloadShadersPrefix))) {
-        const Str dir = cmd.dev_command.size() > kReloadShadersPrefix.size()
-                            ? cmd.dev_command.substr(kReloadShadersPrefix.size())
-                            : Str{};
-        const bool ok = m_present.renderer.ReloadShaders(dir.empty() ? nullptr : dir.c_str());
-        std::cerr << "DEV reload_shaders ok=" << (ok ? 1 : 0) << " count=" << m_present.renderer.ShaderReloadCount()
-                  << " err=" << (ok ? "none" : Str{m_present.renderer.LastShaderError()}) << '\n';
-    } else if (m_sim.options.dev_mode && cmd.dev_command == "cook_inspect") {
-        std::cerr << "DEV cook_inspect warm=" << (m_session.last_cook_summary.warm_boot_fast_path ? 1 : 0)
-                  << " assets=" << m_session.last_cook_summary.total_assets
-                  << " cooked=" << m_session.last_cook_summary.cooked_count
-                  << " hits=" << m_session.last_cook_summary.cache_hit_count
-                  << " elapsed_ms=" << m_session.last_cook_summary.elapsed_ms
-                  << " catalog=" << m_session.cooker.InspectCatalogJson() << '\n';
-    } else if (m_sim.options.dev_mode && cmd.dev_command == "vfx_validate") {
-        const auto sweep = RunLiveVfxValidationSweep(m_present.renderer.ActiveWorldLighting(), m_session.window_size);
-        const bool all_passed = sweep.passed_motifs == sweep.total_motifs && sweep.total_anomalies == 0u;
-        std::cerr << "DEV vfx_validate passed=" << (all_passed ? 1 : 0) << " motifs=" << sweep.passed_motifs << '/'
-                  << sweep.total_motifs << " anomalies=" << sweep.total_anomalies
-                  << " peak_particles=" << sweep.peak_particles << '\n';
-    } else if (m_sim.options.dev_mode && cmd.dev_command == "qa_attest") {
-        const auto sweep = RunLiveVfxValidationSweep(m_present.renderer.ActiveWorldLighting(), m_session.window_size);
-        const bool vfx_ok = sweep.passed_motifs == sweep.total_motifs && sweep.total_anomalies == 0u;
-        const u64 xruns = m_present.media.XrunCount();
-        const bool audio_ok = xruns == 0u;
-        const bool cook_ok =
-            m_sim.options.vanilla || (m_session.cooker_initialized && m_session.last_cook_summary.total_assets > 0u);
-        const bool ui_ok = m_sim.options.ui_backend != "document" ||
-                           (m_present.overlay_host && m_present.overlay_host->IsInitialized());
-        const bool device_ok = m_present.renderer.DriverName() != "unavailable";
+    StrView rest = TrimAscii(StrView{cmd.dev_command});
+    const StrView verb = sim::NextDevArg(rest);
+    if (verb.empty()) return;
+    if (!m_sim.options.dev_mode && verb != "rewind") return;
 
-        core::qa::AttestationReport report{};
-        report.builder_id = "engine.client";
-        report.audio_vanilla_zero_lsb = m_sim.options.vanilla;
-        report.gates.push_back({.gate_id = "vfx_lighting",
-                                .tier = "T1",
-                                .passed = vfx_ok,
-                                .metric_summary = IntToStr(sweep.passed_motifs) + "/" + IntToStr(sweep.total_motifs) +
-                                                  " anomalies=" + IntToStr(sweep.total_anomalies)});
-        report.gates.push_back({.gate_id = "audio_xruns",
-                                .tier = "T1",
-                                .passed = audio_ok,
-                                .metric_summary = Str{"xruns="} + IntToStr(xruns)});
-        report.gates.push_back(
-            {.gate_id = "asset_cooker",
-             .tier = "T1",
-             .passed = cook_ok,
-             .duration_ms = m_session.last_cook_summary.elapsed_ms,
-             .metric_summary = Str{"assets="} + IntToStr(m_session.last_cook_summary.total_assets) +
-                               " warm=" + (m_session.last_cook_summary.warm_boot_fast_path ? "1" : "0")});
-        report.gates.push_back({.gate_id = "overlay_ui",
-                                .tier = "T1",
-                                .passed = ui_ok,
-                                .metric_summary = Str{"mask="} + IntToStr(ActiveReplacedUiScreensMask())});
-        report.gates.push_back(
-            {.gate_id = "renderer_device",
-             .tier = "T1",
-             .passed = device_ok,
-             .metric_summary = Str{"driver="} + Str{m_present.renderer.DriverName()} +
-                               " ext_packs=" + IntToStr(m_present.renderer.SpriteExtensions().PackCount())});
-        usize gates_passed = 0u;
-        for (const auto& g : report.gates) {
-            if (g.passed) ++gates_passed;
-        }
-        const Str json = core::qa::BuildAttestationStatementJson(report);
-        const bool verified = core::qa::VerifyAttestationStatementJson(json);
-        std::cerr << "DEV qa_attest verified=" << (verified ? 1 : 0) << " gates=" << gates_passed << '/'
-                  << report.gates.size() << " all_passed=" << (gates_passed == report.gates.size() ? 1 : 0) << '\n';
-    } else if (m_sim.options.dev_mode && cmd.dev_command.starts_with(kGamePrefix)) {
-        Str reply;
-        if (m_sim.host.ExecDevCommand(StrView{cmd.dev_command}.substr(kGamePrefix.size()), reply) && !reply.empty()) {
-            std::cerr << "DEV " << reply << '\n';
-        }
+    sim::DevCommandRegistry registry{};
+    (void)registry.RegisterCommand({.name = "rewind",
+                                    .category = "session",
+                                    .usage = "rewind [steps] [--json]",
+                                    .summary = "step simulation backwards by N rewind frames",
+                                    .mutates_state = true},
+                                   [this](const sim::DevCommandContext& ctx) {
+                                       sim::studio::ScopedResimulation resim_guard{m_sim.pie};
+                                       const Str arg_copy{ctx.args};
+                                       const long parsed =
+                                           ctx.args.empty() ? 1L : std::strtol(arg_copy.c_str(), nullptr, 10);
+                                       const usize steps =
+                                           std::min(parsed > 0 ? static_cast<usize>(parsed) : 1u, m_sim.rewind.Size());
+                                       usize applied = 0u;
+                                       while (applied < steps && m_sim.rewind.StepBack(m_sim.host)) ++applied;
+                                       if (applied > 0u) ResetFrameAfterRewind();
+                                       return MakeRewindDevResult(applied, m_sim.rewind.Size());
+                                   });
+
+    if (m_sim.options.dev_mode) {
+        (void)registry.RegisterCommand({.name = "reload_shaders",
+                                        .category = "render",
+                                        .usage = "reload_shaders [dir] [--json]",
+                                        .summary = "reload runtime shaders from optional directory",
+                                        .mutates_state = true},
+                                       [this](const sim::DevCommandContext& ctx) {
+                                           const Str dir{ctx.args};
+                                           const bool ok =
+                                               m_present.renderer.ReloadShaders(dir.empty() ? nullptr : dir.c_str());
+                                           return MakeReloadShadersDevResult(ok, m_present.renderer.ShaderReloadCount(),
+                                                                             m_present.renderer.LastShaderError());
+                                       });
+        (void)registry.RegisterCommand({.name = "cook_inspect",
+                                        .category = "assets",
+                                        .usage = "cook_inspect [--json]",
+                                        .summary = "inspect startup asset cooker summary and catalog"},
+                                       [this](const sim::DevCommandContext&) {
+                                           return MakeCookInspectDevResult(m_session.last_cook_summary,
+                                                                           m_session.cooker.InspectCatalogJson());
+                                       });
+        (void)registry.RegisterCommand({.name = "vfx_validate",
+                                        .category = "qa",
+                                        .usage = "vfx_validate [--json]",
+                                        .summary = "run live VFX motif validation sweep"},
+                                       [this](const sim::DevCommandContext&) {
+                                           return MakeVfxValidateDevResult(RunLiveVfxValidationSweep(
+                                               m_present.renderer.ActiveWorldLighting(), m_session.window_size));
+                                       });
+        (void)registry.RegisterCommand(
+            {.name = "qa_attest",
+             .category = "qa",
+             .usage = "qa_attest [--json]",
+             .summary = "run runtime QA gates and verify attestation statement"},
+            [this](const sim::DevCommandContext&) {
+                return MakeQaAttestDevResult(QaAttestInputs{
+                    .sweep = RunLiveVfxValidationSweep(m_present.renderer.ActiveWorldLighting(), m_session.window_size),
+                    .xruns = m_present.media.XrunCount(),
+                    .vanilla = m_sim.options.vanilla,
+                    .cooker_initialized = m_session.cooker_initialized,
+                    .cook_summary = m_session.last_cook_summary,
+                    .ui_ok = m_sim.options.ui_backend != "document" ||
+                             (m_present.overlay_host && m_present.overlay_host->IsInitialized()),
+                    .replaced_ui_mask = ActiveReplacedUiScreensMask(),
+                    .driver_name = m_present.renderer.DriverName(),
+                    .ext_pack_count = m_present.renderer.SpriteExtensions().PackCount(),
+                });
+            });
+        (void)registry.RegisterCommand(
+            {.name = "game",
+             .category = "game",
+             .usage = "game <subcommand> [args...] [--json]",
+             .summary = "forward a dev command to the active game module",
+             .mutates_state = true},
+            [this](const sim::DevCommandContext& ctx) { return ForwardGameDevCommand(m_sim.host, ctx); });
+    }
+
+    if (DevCommandWantsJson(rest)) {
+        std::cerr << registry.ExecuteJson(cmd.dev_command) << '\n';
+        return;
+    }
+    if (const sim::DevCommandResult result = registry.Dispatch(cmd.dev_command); !result.message.empty()) {
+        std::cerr << result.message << '\n';
     }
 }
 

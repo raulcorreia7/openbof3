@@ -17,8 +17,9 @@ namespace {
 
 constexpr u32 kMaxRecommendedWorkers = 16u;
 
+#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
 void ProbeX86Simd(CpuCapabilities& out) noexcept {
-#if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
+  #if (defined(__x86_64__) || defined(__i386__)) && (defined(__GNUC__) || defined(__clang__))
     __builtin_cpu_init();
     out.has_sse2 = __builtin_cpu_supports("sse2") != 0;
     out.has_ssse3 = __builtin_cpu_supports("ssse3") != 0;
@@ -27,7 +28,7 @@ void ProbeX86Simd(CpuCapabilities& out) noexcept {
     out.has_avx2 = __builtin_cpu_supports("avx2") != 0;
     out.has_fma = __builtin_cpu_supports("fma") != 0;
     out.has_avx512f = __builtin_cpu_supports("avx512f") != 0;
-#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+  #elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
     int leaf0[4]{};
     __cpuid(leaf0, 0);
     if (leaf0[0] >= 1) {
@@ -54,10 +55,11 @@ void ProbeX86Simd(CpuCapabilities& out) noexcept {
             out.has_avx512f = os_zmm && ((leaf7[1] & (1 << 16)) != 0);
         }
     }
-#else
+  #else
     (void)out;
-#endif
+  #endif
 }
+#endif
 
 [[nodiscard]] CpuSimdLevel ResolveHighestSimd(const CpuCapabilities& caps) noexcept {
     if (caps.has_avx512f) return CpuSimdLevel::Avx512;

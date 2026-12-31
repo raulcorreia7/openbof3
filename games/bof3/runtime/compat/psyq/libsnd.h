@@ -161,7 +161,7 @@ void SsSetTickMode(psx_long_t tick_mode);
 void SsSeqCalledTbyT(void);
 
 int16_t SsVabOpenHead(uint8_t* addr, int16_t vabid);
-int16_t SsVabOpenHeadSticky(uint8_t* addr, int16_t vabid, uint32_t sbaddr);
+int16_t SsVabOpenHeadSticky(uint8_t* addr, int16_t vabid, psx_ulong_t sbaddr);
 int16_t SsVabTransBody(uint8_t* addr, int16_t vabid);
 int16_t SsVabTransBodyPartly(uint8_t* addr, uint32_t bufsize, int16_t vabid);
 int16_t SsVabTransCompleted(int16_t immediateFlag);

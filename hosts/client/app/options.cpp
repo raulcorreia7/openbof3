@@ -235,7 +235,7 @@ void ApplyReplayCrashDirectory(Options& opts) {
     }
 }
 
-constexpr std::array<ToggleFlagSpec, 27> kToggleFlags = {{
+constexpr std::array<ToggleFlagSpec, 28> kToggleFlags = {{
     {"--help", [](Options& o) noexcept { o.help = true; }, true},
     {"-h", [](Options& o) noexcept { o.help = true; }, true},
     {"--help-all", [](Options& o) noexcept { o.help_all = true; }, true},
@@ -272,6 +272,11 @@ constexpr std::array<ToggleFlagSpec, 27> kToggleFlags = {{
          o.log_level_explicit = true;
      }},
     {"--dev-mode", [](Options& o) noexcept { o.dev_mode = true; }},
+    {"--dev-ipc",
+     [](Options& o) noexcept {
+         o.dev_ipc = true;
+         o.dev_mode = true;
+     }},
     {"--editor",
      [](Options& o) noexcept {
          o.editor = true;
@@ -312,7 +317,7 @@ constexpr std::array<StrView, 5> kPresets = {"classic", "balanced", "hd2d", "han
 constexpr std::array<StrView, 3> kVsyncModes = {"adaptive", "on", "off"};
 constexpr std::array<StrView, 2> kUiBackends = {"overlay", "document"};
 
-constexpr std::array<ValueFlagSpec, 49> kValueFlags = {{
+constexpr std::array<ValueFlagSpec, 51> kValueFlags = {{
     {"--aspect", [](StrView, const char* v, Options& o) { o.display.aspect_mode = ParseAspectMode(v); }},
     {"--widescreen",
      [](StrView f, const char* v, Options& o) { o.display.aspect_mode = ParseWidescreenMode(RequireNonEmpty(v, f)); }},
@@ -384,6 +389,12 @@ constexpr std::array<ValueFlagSpec, 49> kValueFlags = {{
     {"--digest-log", [](StrView f, const char* v, Options& o) { o.digest_log = RequireNonEmpty(v, f); }},
     {"--crash-dir", [](StrView f, const char* v, Options& o) { o.crash_dir = RequireNonEmpty(v, f); }},
     {"--replay-crash", [](StrView f, const char* v, Options& o) { o.replay_crash_dir = RequireNonEmpty(v, f); }},
+    {"--dev-script",
+     [](StrView f, const char* v, Options& o) {
+         o.dev_script = RequireNonEmpty(v, f);
+         o.dev_mode = true;
+     }},
+    {"--dev-report", [](StrView f, const char* v, Options& o) { o.dev_report = RequireNonEmpty(v, f); }},
     {"--mod", [](StrView f, const char* v, Options& o) { o.mods.push_back(RequireNonEmpty(v, f)); }},
     {"--shader-dir", [](StrView f, const char* v, Options& o) { o.shader_dir = RequireNonEmpty(v, f); }},
     {"--asset-dir", [](StrView f, const char* v, Options& o) { o.asset_dirs.push_back(RequireNonEmpty(v, f)); }},
@@ -493,6 +504,9 @@ void FinalizeOptions(Options& opts, StrView argv0) {
         }
     }
     ValidateLaunchMode(opts);
+    if (opts.vanilla && (!opts.dev_script.empty() || opts.dev_ipc)) {
+        throw std::invalid_argument("--dev-script and --dev-ipc cannot be combined with --vanilla");
+    }
     Str policy_err{};
     if (!sim::ResolveLaunchPolicy(opts, opts.dev_mode, opts.editor, opts.rewind_frames, opts.launch_policy,
                                   policy_err)) {

@@ -291,47 +291,6 @@ public float2 stylizedPrismOffset(int elemKind, float2 p, float t)
     return float2(0.0, 0.0);
 }
 
-public float archetypeBeamWave(float2 pos, float dx, float dy, float kind, float animTime,
-                               float3 col, out float3 outBeamCol)
-{
-    if (kind >= 2.8)
-    {
-        // High-tier transformation aura: helical ascending plume.
-        outBeamCol = lerp(col, float3(1.0, 0.96, 0.86), 0.26);
-        return 0.75 + 0.25 * sin(dy * 0.22 - animTime * 2.8 + dx * 0.25);
-    }
-    if (kind >= 1.8)
-    {
-        // Defensive ward / barrier: faceted prism wave.
-        outBeamCol = lerp(col, float3(0.94, 0.98, 1.0), 0.22);
-        return 0.77 + 0.23 * cos(dx * 0.52 + dy * 0.34 - animTime * 2.3);
-    }
-    // Focus / buff: soft watercolor breath wash anchored to actor-local offset (zero camera slide).
-    outBeamCol = lerp(col, float3(1.0, 0.97, 0.90), 0.20);
-    return 0.78 + 0.22 * sin(dx * 0.42 + animTime * 2.1 - dy * 0.11);
-}
-
-public float sacredCrestHalo(float2 offset, float animTime)
-{
-    float radius = length(offset);
-    float petals = cos(atan2(offset.y, offset.x + 0.0001) * 8.0 + animTime * 1.85);
-    float wash = 1.0 - smoothstep(0.0, 0.65, abs(radius - 0.79 - 0.04 * petals));
-    return wash * (0.50 + 0.12 * petals);
-}
-
-public float sacredCrestHalo(float dx, float dy, float animTime)
-{
-    float ed = length(float2(dx / 19.0, (dy - 2.0) / 8.5));
-    if (ed < 0.5 || ed > 1.48)
-        return 0.0;
-    float runeMod = 0.74 + 0.26 * cos(atan2(dy - 2.0, dx) * 8.0 + animTime * 1.85);
-    float offset = (ed - 1.0) / 0.16;
-    float washRing = exp(-offset * offset) * 0.58;
-    float outerRing = max(1.0 - smoothstep(0.04, 0.14, abs(ed - 1.0)), washRing);
-    float innerRing = (1.0 - smoothstep(0.025, 0.095, abs(ed - 0.68))) * 0.72;
-    return max(outerRing, innerRing) * runeMod;
-}
-
 public float brushBeamMask(float2 p)
 {
     float vFade = smoothstep(-1.0, -0.28, p.y) * (1.0 - smoothstep(0.18, 1.0, p.y));

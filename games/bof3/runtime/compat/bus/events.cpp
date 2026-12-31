@@ -57,6 +57,10 @@ i32 WaitEvent(i32 event) {
     return psx::ActiveConsole()->events.WaitEvent(event);
 }
 
+void psyz_WaitEvent(i32 event) {
+    (void)WaitEvent(event);
+}
+
 void DeliverEvent(u32 ev1, i32 ev2) {
     psx::ActiveConsole()->events.DeliverEvent(ev1, static_cast<u32>(ev2));
 }

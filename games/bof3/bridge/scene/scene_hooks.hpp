@@ -5,13 +5,30 @@
 // passes, camera weather motion, and battle combatant visual anchors.
 
 #include <engine/core/scalars.hpp>
+#include <engine/core/types.hpp>
 
 namespace bof3::bridge {
 
+using ::core::f32;
 using ::core::i16;
 using ::core::i32;
 using ::core::u32;
+using ::core::u8;
 
+struct BattleAuraAnchor {
+    u32 owner_key = 0u;
+    u32 stable_identity = 0u;
+    i16 screen_x = 0;
+    i16 screen_y = 0;
+    f32 view_z = 0.0f;
+    u32 rgb24 = 0u;
+    f32 intensity = 0.0f;
+    f32 secondary_strength = 0.0f;
+    u8 kind = 0u;
+    u8 is_enemy = 0u;
+};
+
+[[nodiscard]] ::core::Span<const BattleAuraAnchor> CurrentBattleAuraAnchors() noexcept;
 [[nodiscard]] bool HasRecentFieldOwners() noexcept;
 
 void InstallFieldSceneHooks() noexcept;

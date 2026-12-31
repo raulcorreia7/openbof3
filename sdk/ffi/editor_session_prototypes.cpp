@@ -235,20 +235,6 @@ sim::PrototypeDb RebuildPrototypeDb(const sim::PrototypeDb& current, const std::
 
 namespace {
 
-[[nodiscard]] const char* PieModeStr(sim::studio::PieMode mode) noexcept {
-    switch (mode) {
-    case sim::studio::PieMode::Edit:
-        return "edit";
-    case sim::studio::PieMode::Play:
-        return "play";
-    case sim::studio::PieMode::Simulate:
-        return "simulate";
-    case sim::studio::PieMode::Paused:
-        return "paused";
-    }
-    return "edit";
-}
-
 [[nodiscard]] const char* FieldTypeName(u32 field_type) noexcept {
     switch (field_type) {
     case ENGINE_FIELD_BOOL:
@@ -438,7 +424,7 @@ Opt<Str> SerializeDocEntityJson(const sim::studio::DocumentStore& store, StrView
 Str SerializePieStatusJson(const engine_editor_session_t& session) {
     core::json::Writer w;
     w.BeginObject();
-    w.Key("mode").value(PieModeStr(session.pie.Mode()));
+    w.Key("mode").value(sim::studio::PieModeName(session.pie.Mode()));
     w.Key("active").value(session.pie.IsActive());
     w.Key("studio_camera").value(session.pie.IsStudioCameraActive());
     w.Key("resimulating").value(session.pie.IsResimulating());
@@ -493,7 +479,7 @@ Str SerializeReflectSchemaJson(const engine_editor_session_t& session) {
     const auto* mod = session.host != nullptr ? session.host->ModuleApi() : nullptr;
     w.Key("game_id").value(mod != nullptr && mod->game_id != nullptr ? mod->game_id : "");
     w.Key("game_version").value(mod != nullptr && mod->game_version != nullptr ? mod->game_version : "");
-    w.Key("pie_mode").value(PieModeStr(session.pie.Mode()));
+    w.Key("pie_mode").value(sim::studio::PieModeName(session.pie.Mode()));
 
     w.Key("types").BeginArray();
     if (session.reflect_api != nullptr && session.reflect_api->abi_version == ENGINE_EDITOR_ABI_VERSION &&
