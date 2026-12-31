@@ -16,6 +16,8 @@ export const INPUT_BITS = {
   l2: 1 << 20,
   r2: 1 << 21,
   select: 1 << 22,
+  l3: 1 << 23,
+  r3: 1 << 24,
 } as const;
 
 export type InputName = keyof typeof INPUT_BITS;
@@ -28,21 +30,24 @@ export interface KeyBinding {
 }
 
 // Single source of truth for keyboard handling and the Controls modal keymap.
+// Matches the Enhanced/PS1 desktop layout; Escape is reserved for Host Menu / dialogs only.
 export const KEY_BINDINGS: readonly KeyBinding[] = [
-  { input: "up", label: "D-pad Up", codes: ["ArrowUp", "KeyW"], keys: "Up / W" },
-  { input: "down", label: "D-pad Down", codes: ["ArrowDown", "KeyS"], keys: "Down / S" },
-  { input: "left", label: "D-pad Left", codes: ["ArrowLeft", "KeyA"], keys: "Left / A" },
-  { input: "right", label: "D-pad Right", codes: ["ArrowRight", "KeyD"], keys: "Right / D" },
-  { input: "confirm", label: "Confirm (A / Cross)", codes: ["KeyZ", "Enter", "Space"], keys: "Z / Enter / Space" },
-  { input: "cancel", label: "Cancel (B / Circle)", codes: ["KeyX"], keys: "X" },
-  { input: "auxWest", label: "X / Square", codes: ["KeyC"], keys: "C" },
-  { input: "auxNorth", label: "Y / Triangle", codes: ["KeyV"], keys: "V" },
-  { input: "previous", label: "L1 (Previous)", codes: ["KeyQ"], keys: "Q" },
-  { input: "next", label: "R1 (Next)", codes: ["KeyE"], keys: "E" },
+  { input: "up", label: "D-pad Up", codes: ["ArrowUp"], keys: "Up" },
+  { input: "down", label: "D-pad Down", codes: ["ArrowDown"], keys: "Down" },
+  { input: "left", label: "D-pad Left", codes: ["ArrowLeft"], keys: "Left" },
+  { input: "right", label: "D-pad Right", codes: ["ArrowRight"], keys: "Right" },
+  { input: "confirm", label: "Cross (Confirm)", codes: ["KeyZ"], keys: "Z" },
+  { input: "cancel", label: "Circle (Cancel)", codes: ["KeyX"], keys: "X" },
+  { input: "auxWest", label: "Square", codes: ["KeyA"], keys: "A" },
+  { input: "auxNorth", label: "Triangle", codes: ["KeyS"], keys: "S" },
+  { input: "previous", label: "L1 (Rotate Left)", codes: ["KeyQ"], keys: "Q" },
+  { input: "next", label: "R1 (Rotate Right)", codes: ["KeyW"], keys: "W" },
   { input: "l2", label: "L2", codes: ["Digit1"], keys: "1" },
-  { input: "r2", label: "R2", codes: ["Digit3"], keys: "3" },
-  { input: "menu", label: "Start (Menu)", codes: ["KeyM"], keys: "M" },
-  { input: "select", label: "Select", codes: ["Backspace", "ShiftRight"], keys: "Backspace / Right Shift" },
+  { input: "r2", label: "R2", codes: ["Digit2"], keys: "2" },
+  { input: "l3", label: "L3", codes: ["Digit3"], keys: "3" },
+  { input: "r3", label: "R3", codes: ["Digit4"], keys: "4" },
+  { input: "menu", label: "Start", codes: ["Enter"], keys: "Enter" },
+  { input: "select", label: "Select", codes: ["Backspace"], keys: "Backspace" },
 ];
 
 const KEY_BITS: ReadonlyMap<string, number> = new Map(
@@ -65,8 +70,8 @@ const GAMEPAD_BUTTONS: readonly (InputName | null)[] = [
   "r2",
   "select",
   "menu",
-  null,
-  null,
+  "l3",
+  "r3",
   "up",
   "down",
   "left",
@@ -83,11 +88,16 @@ const STICK_THRESHOLD = 0.5;
 function stickMask(axes: readonly number[]): number {
   const x = axes[0] ?? 0;
   const y = axes[1] ?? 0;
+  const rx = axes[2] ?? 0;
+  const ry = axes[3] ?? 0;
   let mask = 0;
   if (y < -STICK_THRESHOLD) mask |= INPUT_BITS.up;
   if (y > STICK_THRESHOLD) mask |= INPUT_BITS.down;
   if (x < -STICK_THRESHOLD) mask |= INPUT_BITS.left;
   if (x > STICK_THRESHOLD) mask |= INPUT_BITS.right;
+  if (Math.abs(rx) > STICK_THRESHOLD && Math.abs(rx) >= Math.abs(ry)) {
+    mask |= rx < 0 ? INPUT_BITS.previous : INPUT_BITS.next;
+  }
   return mask;
 }
 

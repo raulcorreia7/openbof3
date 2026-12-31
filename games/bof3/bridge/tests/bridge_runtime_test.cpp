@@ -12,6 +12,7 @@
 #include <engine/sim/runtime.hpp>
 
 #include "compat/kernel/kernel.h"
+#include "compat/pad/pad_bits.h"
 #include "compat/state/snapshot.h"
 #include "games/bof3/bridge/ext/emi_bridge.hpp"
 #include "games/bof3/bridge/ext/enhancement_policy.hpp"
@@ -2239,6 +2240,37 @@ TEST_CASE("Zstd cooked payload and OBCK v2 BLAKE3 cache compress smaller than ra
     auto corrupt_zstd = zstd_obck;
     corrupt_zstd.back() ^= ::core::byte{0xFFu};
     CHECK_FALSE(restored_raw.LoadCacheIndexBinary(corrupt_zstd).has_value());
+}
+
+TEST_CASE("bof3/bridge MapInputMaskToPsxWireMask covers all PS1 inputs, action/leader, and right stick") {
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputUp) == psx::detail::kUp);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputDown) == psx::detail::kDown);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputLeft) == psx::detail::kLeft);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputRight) == psx::detail::kRight);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputConfirm) == psx::detail::kCross);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputCancel) == psx::detail::kCircle);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputMenu) == psx::detail::kStart);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputAuxWest) == psx::detail::kSquare);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputAuxNorth) == psx::detail::kTriangle);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputPrevious) == psx::detail::kL1);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputNext) == psx::detail::kR1);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputLeftTrigger) == psx::detail::kL2);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputRightTrigger) == psx::detail::kR2);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputSelect) == psx::detail::kSelect);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputLeftStick) == psx::detail::kL3);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputRightStick) == psx::detail::kR3);
+
+    // kInputAction maps to Square; kInputLeader maps to R2 without firing R2 when L2 is held.
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputAction) == psx::detail::kSquare);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputLeader) == psx::detail::kR2);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputLeftTrigger | sdk::kInputLeader) == psx::detail::kL2);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputRightTrigger | sdk::kInputLeader) == psx::detail::kR2);
+
+    // Right Stick Left/Right maps to L1/R1 camera rotation; vertical or inside deadzone stays neutral.
+    CHECK(MapInputMaskToPsxWireMask(0u, -0.75f, 0.1f) == psx::detail::kL1);
+    CHECK(MapInputMaskToPsxWireMask(0u, 0.75f, -0.1f) == psx::detail::kR1);
+    CHECK(MapInputMaskToPsxWireMask(0u, 0.2f, 0.0f) == 0u);
+    CHECK(MapInputMaskToPsxWireMask(0u, 0.4f, 0.9f) == 0u);
 }
 
 } // namespace

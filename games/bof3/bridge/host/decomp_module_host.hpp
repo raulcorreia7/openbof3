@@ -53,6 +53,9 @@ inline constexpr usize kDecompPcmCapacityFrames = 2048u;
 inline constexpr u32 kDefaultDecompViewportW = 1280u;
 inline constexpr u32 kDefaultDecompViewportH = 720u;
 
+[[nodiscard]] u16 MapInputMaskToPsxWireMask(u32 held_mask, ::core::f32 look_x = 0.0f,
+                                            ::core::f32 look_y = 0.0f) noexcept;
+
 class DecompGameHost {
 public:
     DecompGameHost();

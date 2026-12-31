@@ -166,11 +166,29 @@ TEST_CASE("hosts/client Options CLI, strict --vanilla policy, and RewindBuffer")
 TEST_CASE("hosts/client InputActionMap, ChordCapture, CancelOpposingDirections, RecoveryHold, and FocusInputGuard") {
     client::InputActionMap enh;
     enh.ResetDefaults(client::InputProfile::Enhanced);
+    // Enhanced/PS1 parity + Escape isolation (never fires Start/Menu or Circle/Cancel).
+    CHECK(
+        (enh.ActionMaskForKey(82u) == client::InputKeyUp && enh.ActionMaskForKey(81u) == client::InputKeyDown &&
+         enh.ActionMaskForKey(80u) == client::InputKeyLeft && enh.ActionMaskForKey(79u) == client::InputKeyRight &&
+         enh.ActionMaskForKey(29u) == client::InputKeyConfirm && enh.ActionMaskForKey(27u) == client::InputKeyCancel &&
+         enh.ActionMaskForKey(4u) == client::InputKeyAuxWest && enh.ActionMaskForKey(22u) == client::InputKeyAuxNorth &&
+         enh.ActionMaskForKey(20u) == client::InputKeyPrevious && enh.ActionMaskForKey(26u) == client::InputKeyNext &&
+         enh.ActionMaskForKey(30u) == client::InputKeyLeftTrigger &&
+         enh.ActionMaskForKey(31u) == client::InputKeyRightTrigger &&
+         enh.ActionMaskForKey(32u) == client::InputKeyLeftStick &&
+         enh.ActionMaskForKey(33u) == client::InputKeyRightStick && enh.ActionMaskForKey(40u) == client::InputKeyMenu &&
+         enh.ActionMaskForKey(42u) == client::InputKeySelect && enh.ActionMaskForKey(41u) == client::InputKeyEscape));
     enh.RebindGamepadButton(client::InputKeyConfirm, static_cast<core::u32>(platform::GamepadButton::East));
     client::InputActionMap restored;
     REQUIRE(restored.LoadToml(enh.SerializeToml()));
-    CHECK(restored.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::East)) ==
-          client::InputKeyConfirm);
+    CHECK((restored.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::East)) ==
+               client::InputKeyConfirm &&
+           restored.ActionMaskForKey(30u) == client::InputKeyLeftTrigger &&
+           restored.ActionMaskForKey(31u) == client::InputKeyRightTrigger &&
+           restored.ActionMaskForKey(32u) == client::InputKeyLeftStick &&
+           restored.ActionMaskForKey(33u) == client::InputKeyRightStick &&
+           restored.ActionMaskForKey(42u) == client::InputKeySelect &&
+           restored.ActionMaskForKey(41u) == client::InputKeyEscape));
 
     client::ChordCaptureState cap;
     cap.Begin();
