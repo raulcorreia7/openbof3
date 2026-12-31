@@ -155,6 +155,7 @@ export type ActionPressHandler = () -> string?
 export type VisibilityValue = number | boolean
 
 export type DataMutateCallback = () -> ()
+export type DataChangeCallback = (generation: number) -> ()
 
 export type DataApi = {
     read raw: PrototypeRawMap,
@@ -165,6 +166,8 @@ export type DataApi = {
     unfreeze: () -> boolean,
     refreeze: () -> boolean,
     mutate: (fn: DataMutateCallback) -> boolean,
+    on_change: (fn: DataChangeCallback) -> number,
+    off_change: (handle: number) -> boolean,
     is_frozen: () -> boolean,
     generation: () -> number,
     count: (category: string?) -> number,
@@ -378,8 +381,9 @@ Str LuauHost::EmitScriptDocsMarkdown(const SimRuntime& runtime, StrView module_t
     out += "## Simulation phases\n\n`PreSim`, `Input`, `Sim`, `Rules`, `Physics`, `PostSim`, `RenderPrep`.\n\n";
     out += "## Rule stages\n\n`before`, `resolve`, `after`.\n\n";
     out += "## Sandbox globals\n\n| Global | Purpose |\n| --- | --- |\n";
-    out += "| `data` | Stage-0/1 and live runtime prototype CRUD (`extend`, `patch`, `remove`, `restore`, `unfreeze`, "
-           "`refreeze`, `mutate`, `data.raw[cat][id] = nil`), and numeric registry lookup |\n";
+    out +=
+        "| `data` | Stage-0/1 and live runtime prototype CRUD (`extend`, `patch`, `remove`, `restore`, `unfreeze`, "
+        "`refreeze`, `mutate`, `on_change`, `off_change`, `data.raw[cat][id] = nil`), and numeric registry lookup |\n";
     out += "| `settings` | Read-only frozen `settings.startup` and `settings.global` values (isolated from per-user "
            "settings) |\n";
     out += "| `util` | Deterministic utility helpers (`deepcopy`) |\n";

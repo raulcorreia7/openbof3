@@ -86,6 +86,7 @@ public:
                                                     SwapchainComposition composition) const noexcept;
     [[nodiscard]] bool ConfigureSwapchain(WindowHandle window, SwapchainComposition preferred,
                                           PresentMode present = PresentMode::VSync);
+    [[nodiscard]] bool SetAllowedFramesInFlight(u32 allowed_frames_in_flight);
     [[nodiscard]] SwapchainComposition GetSwapchainComposition(WindowHandle window) const noexcept;
     [[nodiscard]] TextureFormat SwapchainFormat(WindowHandle window) const noexcept;
     [[nodiscard]] bool AcquireSwapchainTexture(CommandListHandle cmd, WindowHandle window, TextureHandle& out_tex,

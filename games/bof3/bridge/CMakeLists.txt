@@ -23,9 +23,9 @@ if(NOT EXISTS "${_bof3_decomp_resolved}/CMakeLists.txt")
 	return()
 endif()
 
-set(_prelude "${CMAKE_CURRENT_SOURCE_DIR}/port.h")
+set(_prelude "${CMAKE_CURRENT_SOURCE_DIR}/host/port.h")
 if(NOT EXISTS "${_prelude}")
-	message(STATUS "bof3_decomp_bridge: waiting for games/bof3/bridge/port.h")
+	message(STATUS "bof3_decomp_bridge: waiting for games/bof3/bridge/host/port.h")
 	return()
 endif()
 
@@ -165,8 +165,26 @@ set_target_properties(bof3_code PROPERTIES
 	POSITION_INDEPENDENT_CODE ON
 )
 
-file(GLOB _bridge_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
-list(FILTER _bridge_sources EXCLUDE REGEX "(/tests/|/game_module\\.cpp$)")
+set(_bridge_sources
+	"${CMAKE_CURRENT_SOURCE_DIR}/state/native_runtime.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/state/extended_state.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/state/snapshot_codec.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_classifier.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_hooks.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_transition.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/ext/hook_bridge.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/ext/mod_hook_bridge.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/ext/sprite_composition.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/ext/emi_bridge.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/ext/text_i18n_bridge.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/ext/ui_rml_bridge.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/video/vram_texture_cache.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/video/gp0_decoder.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/video/scene_emitter.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/video/video_bridge.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/host/decomp_module_host.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/host/dev_bridge.cpp"
+)
 
 if(_bridge_sources)
 	add_library(bof3_decomp_bridge STATIC ${_bridge_sources} ${_generated_headers})
@@ -219,7 +237,7 @@ if(_bridge_sources)
 		target_link_libraries(bof3_decomp_bridge PRIVATE ${_rescan_libs})
 	endif()
 
-	add_library(bof3_game SHARED "${CMAKE_CURRENT_SOURCE_DIR}/game_module.cpp")
+	add_library(bof3_game SHARED "${CMAKE_CURRENT_SOURCE_DIR}/host/game_module.cpp")
 	set_target_properties(bof3_game PROPERTIES
 		PREFIX ""
 		OUTPUT_NAME game
@@ -239,7 +257,7 @@ if(_bridge_sources)
 		target_link_options(bof3_game PRIVATE
 			-Wl,-z,defs
 			-Wl,--exclude-libs,ALL
-			"-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/game_module.ver"
+			"-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/host/game_module.ver"
 		)
 	endif()
 

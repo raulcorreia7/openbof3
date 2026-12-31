@@ -74,6 +74,11 @@ public float max3(float3 c)
     return max(c.r, max(c.g, c.b));
 }
 
+public float3 saturate3(float3 v)
+{
+    return clamp(v, float3(0.0, 0.0, 0.0), float3(1.0, 1.0, 1.0));
+}
+
 // Quadratic soft-knee highlight extraction gain in [0, 1].
 public float softKneeFactor(float value, float threshold, float knee)
 {

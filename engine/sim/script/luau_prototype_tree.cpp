@@ -1,8 +1,14 @@
+#include <engine/core/bytes.hpp>
 #include <engine/core/log/log.hpp>
+#include <engine/core/sha256.hpp>
 #include <engine/sim/luau_host.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
+#include <bit>
+#include <cmath>
+#include <cstring>
+#include <span>
 #include <utility>
 
 namespace sim {
@@ -368,6 +374,336 @@ void PrototypeDb::Unfreeze() {
 
 bool PrototypeDb::Frozen() const noexcept {
     return m_impl->frozen;
+}
+
+namespace {
+
+constexpr u32 kLiveProtoDeltaMagic = 0x444D504Cu; // "LPMD"
+constexpr u32 kLiveProtoDeltaVersion = 1u;
+constexpr u32 kMaxProtoCodecDepth = 256u;
+
+void AppendDeltaStr(std::vector<core::byte>& out, StrView s) {
+    core::AppendLe(out, static_cast<u32>(s.size()));
+    const auto bytes = std::as_bytes(std::span{s.data(), s.size()});
+    out.insert(out.end(), bytes.begin(), bytes.end());
+}
+
+[[nodiscard]] bool ReadDeltaStr(core::ByteReader& r, Str& out) {
+    const auto len = r.Le<u32>();
+    if (!len) return false;
+    const auto slice = r.Take(*len);
+    if (!slice) return false;
+    out.assign(reinterpret_cast<const char*>(slice->data()), slice->size());
+    return true;
+}
+
+void EncodeTreeNode(std::vector<core::byte>& out, const PrototypeTree& tree, u32 idx, u32 depth) {
+    const PrototypeNode* node = tree.NodeAt(idx);
+    if (node == nullptr || depth > kMaxProtoCodecDepth) {
+        out.push_back(core::byte{static_cast<u8>(PrototypeNodeKind::Nil)});
+        return;
+    }
+    out.push_back(core::byte{static_cast<u8>(node->kind)});
+    switch (node->kind) {
+    case PrototypeNodeKind::Nil:
+        return;
+    case PrototypeNodeKind::Bool:
+        out.push_back(core::byte{static_cast<u8>(node->bool_value ? 1u : 0u)});
+        return;
+    case PrototypeNodeKind::Number:
+        core::AppendLe(out, std::bit_cast<u64>(node->number_value == 0.0 ? 0.0 : node->number_value));
+        return;
+    case PrototypeNodeKind::String:
+        AppendDeltaStr(out, tree.NodeString(*node));
+        return;
+    case PrototypeNodeKind::Array: {
+        const auto items = tree.ArrayItems(*node);
+        core::AppendLe(out, static_cast<u32>(items.size()));
+        for (const u32 child : items) EncodeTreeNode(out, tree, child, depth + 1u);
+        return;
+    }
+    case PrototypeNodeKind::Table: {
+        const auto entries = tree.TableEntries(*node);
+        core::AppendLe(out, static_cast<u32>(entries.size()));
+        for (const auto& entry : entries) {
+            AppendDeltaStr(out, tree.EntryKey(entry));
+            EncodeTreeNode(out, tree, entry.value_node, depth + 1u);
+        }
+        return;
+    }
+    }
+}
+
+[[nodiscard]] bool DecodeTreeNode(core::ByteReader& r, PrototypeTree& tree, u32 depth, u32& out_idx) {
+    if (depth > kMaxProtoCodecDepth) return false;
+    const auto kind_raw = r.Le<u8>();
+    if (!kind_raw || *kind_raw > static_cast<u8>(PrototypeNodeKind::Table)) return false;
+    const auto kind = static_cast<PrototypeNodeKind>(*kind_raw);
+    PrototypeNode node{.kind = kind};
+    switch (kind) {
+    case PrototypeNodeKind::Nil:
+        break;
+    case PrototypeNodeKind::Bool: {
+        const auto b = r.Le<u8>();
+        if (!b || (*b != 0u && *b != 1u)) return false;
+        node.bool_value = (*b != 0u);
+        break;
+    }
+    case PrototypeNodeKind::Number: {
+        const auto bits = r.Le<u64>();
+        if (!bits) return false;
+        const f64 n = std::bit_cast<f64>(*bits);
+        if (!std::isfinite(n)) return false;
+        node.number_value = n;
+        break;
+    }
+    case PrototypeNodeKind::String: {
+        Str s;
+        if (!ReadDeltaStr(r, s)) return false;
+        tree.AppendString(s, node.str_offset, node.str_length);
+        break;
+    }
+    case PrototypeNodeKind::Array: {
+        const auto count = r.Le<u32>();
+        if (!count || static_cast<usize>(*count) > r.Remaining()) return false;
+        std::vector<u32> items;
+        items.reserve(*count);
+        for (u32 i = 0u; i < *count; ++i) {
+            u32 child = 0u;
+            if (!DecodeTreeNode(r, tree, depth + 1u, child)) return false;
+            items.push_back(child);
+        }
+        node.child_offset = static_cast<u32>(tree.array_items.size());
+        node.child_count = static_cast<u32>(items.size());
+        tree.array_items.insert(tree.array_items.end(), items.begin(), items.end());
+        break;
+    }
+    case PrototypeNodeKind::Table: {
+        const auto count = r.Le<u32>();
+        if (!count || static_cast<usize>(*count) > r.Remaining()) return false;
+        std::vector<PrototypeTableEntry> entries;
+        entries.reserve(*count);
+        for (u32 i = 0u; i < *count; ++i) {
+            Str key;
+            if (!ReadDeltaStr(r, key)) return false;
+            u32 child = 0u;
+            if (!DecodeTreeNode(r, tree, depth + 1u, child)) return false;
+            PrototypeTableEntry e{.value_node = child};
+            tree.AppendString(key, e.key_offset, e.key_length);
+            entries.push_back(e);
+        }
+        node.child_offset = static_cast<u32>(tree.table_entries.size());
+        node.child_count = static_cast<u32>(entries.size());
+        tree.table_entries.insert(tree.table_entries.end(), entries.begin(), entries.end());
+        break;
+    }
+    }
+    out_idx = static_cast<u32>(tree.nodes.size());
+    tree.nodes.push_back(node);
+    return true;
+}
+
+void EncodeRecordCanonical(std::vector<core::byte>& out, const PrototypeRecord& rec) {
+    AppendDeltaStr(out, rec.category);
+    AppendDeltaStr(out, rec.id);
+
+    std::vector<Str> keys;
+    keys.reserve(rec.numbers.size());
+    for (const auto& [k, _] : rec.numbers) keys.push_back(k);
+    std::ranges::sort(keys);
+    core::AppendLe(out, static_cast<u32>(keys.size()));
+    for (const Str& k : keys) {
+        AppendDeltaStr(out, k);
+        const f64 v = rec.numbers.at(k);
+        core::AppendLe(out, std::bit_cast<u64>(v == 0.0 ? 0.0 : v));
+    }
+
+    keys.clear();
+    for (const auto& [k, _] : rec.strings) keys.push_back(k);
+    std::ranges::sort(keys);
+    core::AppendLe(out, static_cast<u32>(keys.size()));
+    for (const Str& k : keys) {
+        AppendDeltaStr(out, k);
+        AppendDeltaStr(out, rec.strings.at(k));
+    }
+
+    keys.clear();
+    for (const auto& [k, _] : rec.flags) keys.push_back(k);
+    std::ranges::sort(keys);
+    core::AppendLe(out, static_cast<u32>(keys.size()));
+    for (const Str& k : keys) {
+        AppendDeltaStr(out, k);
+        out.push_back(core::byte{static_cast<u8>(rec.flags.at(k) ? 1u : 0u)});
+    }
+
+    keys.clear();
+    for (const auto& [k, _] : rec.nested) keys.push_back(k);
+    std::ranges::sort(keys);
+    core::AppendLe(out, static_cast<u32>(keys.size()));
+    for (const Str& k : keys) {
+        AppendDeltaStr(out, k);
+        EncodeTreeNode(out, rec.tree, rec.nested.at(k), 0u);
+    }
+}
+
+[[nodiscard]] bool DecodeRecordCanonical(core::ByteReader& r, PrototypeRecord& out) {
+    out = {};
+    if (!ReadDeltaStr(r, out.category) || !ReadDeltaStr(r, out.id) || out.category.empty() || out.id.empty()) {
+        return false;
+    }
+    const auto num_count = r.Le<u32>();
+    if (!num_count) return false;
+    for (u32 i = 0u; i < *num_count; ++i) {
+        Str k;
+        const auto bits = ReadDeltaStr(r, k) ? r.Le<u64>() : std::nullopt;
+        if (!bits) return false;
+        const f64 v = std::bit_cast<f64>(*bits);
+        if (!std::isfinite(v)) return false;
+        out.numbers.insert_or_assign(std::move(k), v);
+    }
+    const auto str_count = r.Le<u32>();
+    if (!str_count) return false;
+    for (u32 i = 0u; i < *str_count; ++i) {
+        Str k;
+        Str v;
+        if (!ReadDeltaStr(r, k) || !ReadDeltaStr(r, v)) return false;
+        out.strings.insert_or_assign(std::move(k), std::move(v));
+    }
+    const auto flag_count = r.Le<u32>();
+    if (!flag_count) return false;
+    for (u32 i = 0u; i < *flag_count; ++i) {
+        Str k;
+        const auto b = ReadDeltaStr(r, k) ? r.Le<u8>() : std::nullopt;
+        if (!b || (*b != 0u && *b != 1u)) return false;
+        out.flags.insert_or_assign(std::move(k), *b != 0u);
+    }
+    const auto nested_count = r.Le<u32>();
+    if (!nested_count) return false;
+    for (u32 i = 0u; i < *nested_count; ++i) {
+        Str k;
+        u32 root_idx = 0u;
+        if (!ReadDeltaStr(r, k) || !DecodeTreeNode(r, out.tree, 0u, root_idx)) return false;
+        out.nested.insert_or_assign(std::move(k), root_idx);
+    }
+    return true;
+}
+
+[[nodiscard]] bool SameCanonicalRecord(const PrototypeRecord& a, const PrototypeRecord& b) {
+    std::vector<core::byte> ba;
+    std::vector<core::byte> bb;
+    EncodeRecordCanonical(ba, a);
+    EncodeRecordCanonical(bb, b);
+    return ba == bb;
+}
+
+} // namespace
+
+Expected<std::vector<core::byte>, Str> PrototypeDb::SerializeLiveMutations() const {
+    std::vector<std::pair<Str, Str>> removed;
+    std::vector<const PrototypeRecord*> upserted;
+
+    std::vector<Str> cats;
+    if (m_impl->has_baseline) {
+        for (const auto& [cat, _] : m_impl->baseline_categories) cats.push_back(cat);
+    }
+    for (const auto& [cat, _] : m_impl->categories) {
+        if (!m_impl->has_baseline || !m_impl->baseline_categories.contains(cat)) cats.push_back(cat);
+    }
+    std::ranges::sort(cats);
+
+    for (const Str& cat : cats) {
+        const auto bit =
+            m_impl->has_baseline ? m_impl->baseline_categories.find(cat) : m_impl->baseline_categories.end();
+        const auto cit = m_impl->categories.find(cat);
+        if (m_impl->has_baseline && bit != m_impl->baseline_categories.end()) {
+            std::vector<Str> base_ids;
+            for (const auto& [id, _] : bit->second) base_ids.push_back(id);
+            std::ranges::sort(base_ids);
+            for (const Str& id : base_ids) {
+                if (cit == m_impl->categories.end() || !cit->second.contains(id)) {
+                    removed.emplace_back(cat, id);
+                }
+            }
+        }
+        if (cit != m_impl->categories.end()) {
+            std::vector<Str> cur_ids;
+            for (const auto& [id, _] : cit->second) cur_ids.push_back(id);
+            std::ranges::sort(cur_ids);
+            for (const Str& id : cur_ids) {
+                const PrototypeRecord& cur_rec = cit->second.at(id);
+                bool differs = true;
+                if (m_impl->has_baseline && bit != m_impl->baseline_categories.end()) {
+                    if (const auto base_it = bit->second.find(id); base_it != bit->second.end()) {
+                        differs = !SameCanonicalRecord(base_it->second, cur_rec);
+                    }
+                }
+                if (differs) upserted.push_back(&cur_rec);
+            }
+        }
+    }
+
+    std::vector<core::byte> out;
+    core::AppendLe(out, kLiveProtoDeltaMagic);
+    core::AppendLe(out, kLiveProtoDeltaVersion);
+    core::AppendLe(out, static_cast<u32>(removed.size()));
+    for (const auto& [cat, id] : removed) {
+        AppendDeltaStr(out, cat);
+        AppendDeltaStr(out, id);
+    }
+    core::AppendLe(out, static_cast<u32>(upserted.size()));
+    for (const PrototypeRecord* rec : upserted) {
+        EncodeRecordCanonical(out, *rec);
+    }
+    const core::SHA256Digest digest = core::Sha256(core::ByteSpan{out});
+    const auto dbytes = std::as_bytes(std::span{digest});
+    out.insert(out.end(), dbytes.begin(), dbytes.end());
+    return out;
+}
+
+Expected<void, Str> PrototypeDb::DeserializeLiveMutations(core::ByteSpan encoded) {
+    if (encoded.size() < core::kSha256DigestSize + sizeof(u32) * 4u) {
+        return std::unexpected(Str{"live prototype delta truncated"});
+    }
+    const core::ByteSpan payload = encoded.subspan(0u, encoded.size() - core::kSha256DigestSize);
+    const core::ByteSpan trailer = encoded.subspan(encoded.size() - core::kSha256DigestSize);
+    const core::SHA256Digest expected = core::Sha256(payload);
+    if (std::memcmp(expected.data(), trailer.data(), core::kSha256DigestSize) != 0) {
+        return std::unexpected(Str{"live prototype delta checksum mismatch"});
+    }
+
+    core::ByteReader r{payload};
+    const auto magic = r.Le<u32>();
+    const auto version = r.Le<u32>();
+    if (!magic || *magic != kLiveProtoDeltaMagic || !version || *version != kLiveProtoDeltaVersion) {
+        return std::unexpected(Str{"invalid live prototype delta header"});
+    }
+    const auto rem_count = r.Le<u32>();
+    if (!rem_count) return std::unexpected(Str{"truncated live prototype removal count"});
+
+    auto staged = m_impl->has_baseline ? m_impl->baseline_categories : m_impl->categories;
+    for (u32 i = 0u; i < *rem_count; ++i) {
+        Str cat;
+        Str id;
+        if (!ReadDeltaStr(r, cat) || !ReadDeltaStr(r, id)) {
+            return std::unexpected(Str{"truncated live prototype removal entry"});
+        }
+        if (const auto cit = staged.find(cat); cit != staged.end()) {
+            cit->second.erase(id);
+            if (cit->second.empty()) staged.erase(cit);
+        }
+    }
+    const auto ups_count = r.Le<u32>();
+    if (!ups_count) return std::unexpected(Str{"truncated live prototype upsert count"});
+    for (u32 i = 0u; i < *ups_count; ++i) {
+        PrototypeRecord rec{};
+        if (!DecodeRecordCanonical(r, rec)) return std::unexpected(Str{"invalid live prototype record"});
+        staged[rec.category].insert_or_assign(rec.id, std::move(rec));
+    }
+    if (r.Remaining() != 0u) return std::unexpected(Str{"trailing bytes in live prototype delta"});
+
+    m_impl->categories = std::move(staged);
+    ++m_impl->generation;
+    return {};
 }
 
 void PrototypeDb::clear() {

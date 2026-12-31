@@ -4,6 +4,7 @@
 
 #include <engine/client/ui/overlay_host.hpp>
 #include <engine/client/ui/ui.hpp>
+#include <engine/core/i18n/text_metrics.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <memory>
@@ -44,8 +45,12 @@ struct StoredTexture {
     core::i32 width = 0;
     core::i32 height = 0;
     core::u64 revision = 1u;
+    bool repeat = false;
+    bool pixel_art = false;
     std::vector<core::u8> rgba{};
 };
+
+[[nodiscard]] core::Opt<core::Str> ResolveGameUiChromeFilename(core::StrView raw);
 
 struct GlyphKey {
     core::u32 face_id = 0u;
@@ -229,6 +234,7 @@ public:
     [[nodiscard]] core::i32 MeasureUtf8(core::StrView text, core::i32 size_px);
     [[nodiscard]] core::u32 FontRevision() const noexcept { return m_font_revision; }
     [[nodiscard]] core::u32 FaceGlyphId(Rml::FontFaceHandle handle) const noexcept;
+    [[nodiscard]] const core::i18n::FontFaceStack& FontStack() const noexcept { return m_font_stack; }
 
 private:
     [[nodiscard]] const FontSource* ResolveFontSource(core::StrView normalized_family, core::u8 style,
@@ -245,6 +251,7 @@ private:
     OverlayFileLoader m_file_loader{};
     std::vector<FontSource> m_registered_fonts{};
     std::vector<FontSource> m_fallback_fonts{};
+    core::i18n::FontFaceStack m_font_stack{};
     core::u64 m_next_face_handle = 1u;
     core::u32 m_next_glyph_face_id = 1u;
     core::u32 m_font_revision = 1u;

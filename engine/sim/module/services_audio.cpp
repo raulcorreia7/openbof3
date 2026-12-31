@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace sim {
 
@@ -10,8 +11,7 @@ namespace {
 
 using namespace internal;
 
-constexpr usize kMaxAudioBankBytes = 64u * 1024u * 1024u;
-constexpr usize kMaxPCMFramesPerCall = 192000u;
+constexpr usize kMaxPCMFramesPerCall = std::numeric_limits<usize>::max() / (2u * sizeof(i16));
 constexpr f32 kMinSoundPitch = 0.1f;
 constexpr f32 kMaxSoundPitch = 8.0f;
 
@@ -34,7 +34,7 @@ template <typename FillFn>
 
 bool GameHost::CbLoadBank(void* host, u64 bank_id, const u8* data, usize size) noexcept {
     auto* bridge = FindActiveBridge(host, false);
-    if (!bridge || bank_id == 0u || !data || size == 0u || size > kMaxAudioBankBytes) return false;
+    if (!bridge || bank_id == 0u || !data || size == 0u) return false;
     try {
         AudioBankUpload bank{};
         bank.bank_id = bank_id;

@@ -94,6 +94,8 @@ struct OverlayTexture {
     core::i32 width = 0;
     core::i32 height = 0;
     core::u64 revision = 0u;
+    bool repeat = false;
+    bool pixel_art = false;
     std::vector<core::u8> rgba{}; // Premultiplied RGBA8 texels.
 };
 
@@ -180,6 +182,7 @@ public:
     [[nodiscard]] virtual bool LoadDocument(core::StrView document_path) = 0;
     [[nodiscard]] virtual bool LoadDocumentFromMemory(core::StrView document_markup) = 0;
     [[nodiscard]] virtual bool LoadDefaultDocument() = 0;
+    virtual void HideAllDocuments() {}
     virtual void UnloadAllDocuments() = 0;
 
     [[nodiscard]] virtual core::i32 MeasureTextWidth(core::StrView text, core::i32 font_size_px = 16) const = 0;
@@ -222,6 +225,7 @@ public:
     [[nodiscard]] bool LoadDocument(core::StrView document_path) override;
     [[nodiscard]] bool LoadDocumentFromMemory(core::StrView document_markup) override;
     [[nodiscard]] bool LoadDefaultDocument() override;
+    void HideAllDocuments() override;
     void UnloadAllDocuments() override;
 
     [[nodiscard]] core::i32 MeasureTextWidth(core::StrView text, core::i32 font_size_px = 16) const override;

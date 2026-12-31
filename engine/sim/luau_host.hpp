@@ -156,6 +156,7 @@ public:
     [[nodiscard]] std::vector<PrototypeRegistryEntry> Entries() const;
     [[nodiscard]] std::vector<core::byte> CanonicalBytes() const;
     [[nodiscard]] core::SHA256Digest Digest() const;
+    [[nodiscard]] Expected<void, Str> Deserialize(core::ByteSpan encoded);
     void Clear() noexcept;
 
 private:
@@ -283,6 +284,8 @@ public:
     void Freeze() noexcept;
     void Unfreeze();
     [[nodiscard]] bool Frozen() const noexcept;
+    [[nodiscard]] Expected<std::vector<core::byte>, Str> SerializeLiveMutations() const;
+    [[nodiscard]] Expected<void, Str> DeserializeLiveMutations(core::ByteSpan encoded);
     void clear();
 
 private:
@@ -474,7 +477,12 @@ public:
 
     [[nodiscard]] PrototypeDb& Prototypes() noexcept;
     [[nodiscard]] const PrototypeDb& Prototypes() const noexcept;
+    [[nodiscard]] Expected<std::vector<core::byte>, LuauError> SerializeLiveMutations() const;
+    [[nodiscard]] Expected<void, LuauError> DeserializeLiveMutations(core::ByteSpan encoded);
     [[nodiscard]] usize MemoryUsed() const noexcept;
+    [[nodiscard]] usize ModMemoryUsed(StrView mod_id) const noexcept;
+    void CollectModGarbage(StrView mod_id) noexcept;
+    void CollectAllGarbage() noexcept;
 
     [[nodiscard]] static Str EmitDts(const SimRuntime& runtime, StrView module_title = "Engine SDK");
 

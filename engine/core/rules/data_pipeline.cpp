@@ -32,18 +32,21 @@ Expected<void, Str> DataPipeline::Extend(StrView category, StrView id, json::Val
     CategoryBucket& bucket = m_categories[Str{category}];
     const StrID key{id};
     if (const auto it = bucket.by_id.find(key); it != bucket.by_id.end()) {
-        bucket.records[it->second].data = std::move(data);
+        PrototypeRecord& rec = bucket.records[it->second];
+        rec.data = std::move(data);
+        rec.active = true;
         return {};
     }
-    const usize idx = bucket.records.size();
+    const auto rid = static_cast<u32>(bucket.records.size());
     bucket.records.push_back(PrototypeRecord{
         .category = Str{category},
         .id = Str{id},
         .str_id = key,
-        .runtime_id = static_cast<u32>(idx),
+        .runtime_id = rid,
+        .active = true,
         .data = std::move(data),
     });
-    bucket.by_id.emplace(key, idx);
+    bucket.by_id.emplace(key, rid);
     return {};
 }
 
@@ -60,27 +63,31 @@ PatchResult DataPipeline::Patch(StrView category, StrView id, const PatchOperati
     }
     CategoryBucket& bucket = cat_it->second;
     const auto rec_it = bucket.by_id.find(StrID{id});
-    if (rec_it == bucket.by_id.end()) {
+    if (rec_it == bucket.by_id.end() || !bucket.records[rec_it->second].active) {
         SetError(out_error, "prototype id not found");
         return PatchResult::Failed;
     }
     return ApplyPatchOperation(bucket.records[rec_it->second].data, op, loaded_mods, out_error);
 }
 
+bool DataPipeline::Remove(StrView category, StrView id) noexcept {
+    if (m_stage == DataStage::Frozen) return false;
+    const auto cat_it = m_categories.find(category);
+    if (cat_it == m_categories.end()) return false;
+    CategoryBucket& bucket = cat_it->second;
+    const auto rec_it = bucket.by_id.find(StrID{id});
+    if (rec_it == bucket.by_id.end() || !bucket.records[rec_it->second].active) return false;
+    // Tombstone in place so live monotonic runtime_id handles remain permanently valid.
+    bucket.records[rec_it->second].active = false;
+    return true;
+}
+
 void DataPipeline::Freeze() {
-    if (m_stage == DataStage::Frozen) return;
-    for (auto& [name, bucket] : m_categories) {
-        (void)name;
-        std::ranges::sort(bucket.records,
-                          [](const PrototypeRecord& a, const PrototypeRecord& b) noexcept { return a.id < b.id; });
-        bucket.by_id.clear();
-        bucket.by_id.reserve(bucket.records.size());
-        for (usize i = 0u; i < bucket.records.size(); ++i) {
-            bucket.records[i].runtime_id = static_cast<u32>(i);
-            bucket.by_id.emplace(bucket.records[i].str_id, i);
-        }
-    }
     m_stage = DataStage::Frozen;
+}
+
+void DataPipeline::Unfreeze() noexcept {
+    if (m_stage == DataStage::Frozen) m_stage = DataStage::FinalFixes;
 }
 
 const PrototypeRecord* DataPipeline::Find(StrView category, StrID id) const noexcept {
@@ -88,7 +95,8 @@ const PrototypeRecord* DataPipeline::Find(StrView category, StrID id) const noex
     if (cat_it == m_categories.end()) return nullptr;
     const auto rec_it = cat_it->second.by_id.find(id);
     if (rec_it == cat_it->second.by_id.end()) return nullptr;
-    return &cat_it->second.records[rec_it->second];
+    const PrototypeRecord& rec = cat_it->second.records[rec_it->second];
+    return rec.active ? &rec : nullptr;
 }
 
 const PrototypeRecord* DataPipeline::Find(StrView category, StrView id) const noexcept {
@@ -99,7 +107,19 @@ const PrototypeRecord* DataPipeline::FindByRuntimeId(StrView category, u32 runti
     const auto cat_it = m_categories.find(category);
     if (cat_it == m_categories.end()) return nullptr;
     if (runtime_id >= cat_it->second.records.size()) return nullptr;
-    return &cat_it->second.records[runtime_id];
+    const PrototypeRecord& rec = cat_it->second.records[runtime_id];
+    return rec.active ? &rec : nullptr;
+}
+
+Opt<u32> DataPipeline::FindRuntimeId(StrView category, StrView id) const noexcept {
+    const auto cat_it = m_categories.find(category);
+    if (cat_it == m_categories.end()) return std::nullopt;
+    const auto rec_it = cat_it->second.by_id.find(StrID{id});
+    return rec_it != cat_it->second.by_id.end() ? Opt<u32>{rec_it->second} : std::nullopt;
+}
+
+bool DataPipeline::IsActive(StrView category, StrView id) const noexcept {
+    return Find(category, StrID{id}) != nullptr;
 }
 
 Span<const PrototypeRecord> DataPipeline::Category(StrView category) const noexcept {

@@ -65,9 +65,10 @@ void PackStaticTriangle(PackedStaticTri& out, rhi::TextureHandle handle, const s
     return tri.layer == 1u && tri.texture != 0u;
 }
 
-[[nodiscard]] bool SameStaticBatch(const Batch& batch, TextureHandle tex, const sim::RenderTriangle& tri) noexcept {
-    return batch.image == tex && batch.blend == tri.blend && batch.depth_test == tri.depth_test &&
-           batch.depth_write == tri.depth_write && batch.solid_flash == tri.solid_flash;
+[[nodiscard]] bool SameStaticBatch(const Batch& batch, const Texture& img, const sim::RenderTriangle& tri) noexcept {
+    return batch.image == img.handle && batch.use_repeat_sampler == img.repeat && batch.blend == tri.blend &&
+           batch.depth_test == tri.depth_test && batch.depth_write == tri.depth_write &&
+           batch.solid_flash == tri.solid_flash;
 }
 
 void PushTriangleVertices(std::vector<Vertex>& out, const sim::RenderTriangle& tri, bool textured) {
@@ -162,8 +163,9 @@ void RebuildStaticCache(Scene& scene, Span<const sim::RenderTriangle> triangles,
     scene.static_vertices.reserve(scan.count * kTriangleVertexCount);
     for (const auto& tri : triangles) {
         if (!IsStaticTerrain(tri)) continue;
-        const TextureHandle tex = images[tri.texture - 1].handle;
-        if (scene.static_batches.empty() || !SameStaticBatch(scene.static_batches.back(), tex, tri)) {
+        const Texture& img = images[tri.texture - 1];
+        const TextureHandle tex = img.handle;
+        if (scene.static_batches.empty() || !SameStaticBatch(scene.static_batches.back(), img, tri)) {
             Batch sb{};
             sb.layer = 1;
             sb.image = tex;
@@ -174,6 +176,7 @@ void RebuildStaticCache(Scene& scene, Span<const sim::RenderTriangle> triangles,
             sb.depth_write = tri.depth_write;
             sb.solid_flash = tri.solid_flash;
             sb.use_nearest_sampler = static_cast<bool>(tex);
+            sb.use_repeat_sampler = img.repeat;
             sb.reorderable_opaque =
                 IsReorderableOpaqueBatch(tri.blend, tri.depth_test, tri.depth_write, tri.solid_flash, false);
             scene.static_batches.push_back(sb);
@@ -193,13 +196,19 @@ void AppendDynamicTriangles(Scene& scene, Span<const sim::RenderTriangle> triang
     for (const auto& tri : triangles) {
         if (IsStaticTerrain(tri)) continue;
         const bool textured = tri.texture != 0u;
+        const Texture* img = textured ? &images[tri.texture - 1] : nullptr;
+        const Opt<bool> use_nearest =
+            img != nullptr ? Opt<bool>{(tri.blend == sim::BlendMode::PremultipliedAlpha) ? img->pixel_art : true}
+                           : std::nullopt;
         scene.Begin(SceneBeginDesc{
             .layer = static_cast<i32>(tri.layer),
-            .image = textured ? images[tri.texture - 1].handle : TextureHandle{},
+            .image = img != nullptr ? img->handle : TextureHandle{},
             .blend = tri.blend,
             .depth_test = tri.depth_test,
             .depth_write = tri.depth_write,
             .solid_flash = tri.solid_flash,
+            .use_nearest_sampler = use_nearest,
+            .use_repeat_sampler = img != nullptr && img->repeat,
         });
         PushTriangleVertices(scene.vertices, tri, textured);
         scene.batches.back().count += kTriangleVertexCount;
@@ -286,7 +295,9 @@ void AppendImages(Scene& scene, Span<const sim::RenderImage> frame_images, Span<
                 scene.vertices.push_back({Vec3{v.x, v.y, 0.0f}, Vec2{v.u, v.v}, Vec4{1.0f}});
             }
         } else {
-            scene.BeginQuads(static_cast<i32>(image.layer), images[i].handle);
+            const bool use_nearest = image.pixel_art || static_cast<i32>(image.layer) < kUiOverlayMinLayer;
+            scene.BeginQuads(static_cast<i32>(image.layer), images[i].handle, sim::BlendMode::Alpha, false, {},
+                             use_nearest, image.repeat);
             scene.Rect({image.x, image.y}, {image.w, image.h}, Vec4{1.0f}, {}, {image.width, image.height});
         }
     }
@@ -324,7 +335,8 @@ void Scene::Begin(const SceneBeginDesc& desc) {
     candidate.depth_test = desc.depth_test;
     candidate.depth_write = desc.depth_write;
     candidate.solid_flash = desc.solid_flash;
-    candidate.use_nearest_sampler = static_cast<bool>(desc.image);
+    candidate.use_nearest_sampler = desc.use_nearest_sampler.value_or(static_cast<bool>(desc.image));
+    candidate.use_repeat_sampler = desc.use_repeat_sampler;
     candidate.has_scissor = desc.has_scissor;
     candidate.scissor = desc.scissor;
     candidate.source_world_mesh = desc.source_world_mesh;
@@ -335,7 +347,8 @@ void Scene::Begin(const SceneBeginDesc& desc) {
     batches.push_back(candidate);
 }
 
-void Scene::BeginQuads(i32 layer, TextureHandle image, sim::BlendMode blend, bool has_scissor, ScissorRect scissor) {
+void Scene::BeginQuads(i32 layer, TextureHandle image, sim::BlendMode blend, bool has_scissor, ScissorRect scissor,
+                       Opt<bool> use_nearest, bool use_repeat) {
     Begin(SceneBeginDesc{
         .layer = layer,
         .image = image,
@@ -343,6 +356,8 @@ void Scene::BeginQuads(i32 layer, TextureHandle image, sim::BlendMode blend, boo
         .indexed_quads = true,
         .has_scissor = has_scissor,
         .scissor = scissor,
+        .use_nearest_sampler = use_nearest,
+        .use_repeat_sampler = use_repeat,
     });
 }
 
@@ -397,7 +412,6 @@ bool Scene::Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images) 
 }
 
 void SortSceneBatches(Scene& scene) {
-    constexpr i32 kSuborderShadowBit = 1 << 28;
     ScratchMergeSort(core::MutSpan<Batch>{scene.batches}, [](const Batch& a, const Batch& b) noexcept {
         if (a.layer != b.layer) return a.layer < b.layer;
         const bool a_shadow = (a.suborder & kSuborderShadowBit) != 0;

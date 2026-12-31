@@ -316,6 +316,7 @@ void Client::ConfigureBridgeAndPerf() {
     bridge.width = options.size.x;
     bridge.height = options.size.y;
     bridge.profile_dir = options.profile;
+    bridge.active_locale = options.vanilla ? Str{} : options.lang;
     bridge.quad_capacity = Renderer::QuadCapacity();
     if (!options.vanilla) {
         if (options.mods.size() == 1) bridge.mod_path = options.mods.front();
@@ -370,10 +371,6 @@ void Client::OpenRuntimeModule() {
                                      m_sim.bridge.frame.status_banner);
     } else {
         OpenGame();
-    }
-    if (!m_sim.options.vanilla && !m_sim.options.lang.empty()) {
-        Str reply;
-        (void)m_sim.host.ExecDevCommand(Str{"lang "} + m_sim.options.lang, reply);
     }
 }
 
@@ -536,6 +533,7 @@ void Client::Open() {
         SyncOverlayCommands(0.0f);
         if (options.ui_document.empty()) {
             LoadPackOverlayScreens();
+            m_present.overlay_host->HideAllDocuments();
         }
     }
     bridge.frame.ui_replaced_screens_mask = ActiveReplacedUiScreensMask();

@@ -133,12 +133,26 @@ void ChunkedRangeSource::PushFrontLocked(core::u32 slot) const noexcept {
     m_head = slot;
 }
 
-core::u32 ChunkedRangeSource::InsertOrEvictLocked(core::u64 chunk_index,
-                                                  std::vector<core::byte>&& data) const noexcept {
+core::u32 ChunkedRangeSource::SelectSieveVictimLocked() const noexcept {
+    // SIEVE (NSDI'24): scan from hand toward head, clearing visited bits and evicting the first unvisited entry.
+    core::u32 cur = m_hand != kInvalidSlot ? m_hand : m_tail;
+    for (core::usize steps = 0u; steps <= m_slots.size() && cur != kInvalidSlot; ++steps) {
+        if (!m_slots[cur].visited) {
+            m_hand = m_slots[cur].prev != kInvalidSlot ? m_slots[cur].prev : m_tail;
+            if (m_hand == cur) m_hand = kInvalidSlot;
+            return cur;
+        }
+        m_slots[cur].visited = false;
+        cur = m_slots[cur].prev != kInvalidSlot ? m_slots[cur].prev : m_tail;
+    }
+    return m_tail;
+}
+
+core::u32 ChunkedRangeSource::InsertOrEvictLocked(core::u64 chunk_index, std::vector<core::byte>&& data,
+                                                  bool mark_visited) const noexcept {
     if (const core::u32 existing = FindSlotLocked(chunk_index); existing != kInvalidSlot) {
         m_slots[existing].data = std::move(data);
-        DetachLocked(existing);
-        PushFrontLocked(existing);
+        if (mark_visited) m_slots[existing].visited = true;
         return existing;
     }
     core::u32 slot = kInvalidSlot;
@@ -149,28 +163,29 @@ core::u32 ChunkedRangeSource::InsertOrEvictLocked(core::u64 chunk_index,
             .prev = kInvalidSlot,
             .next = kInvalidSlot,
             .occupied = true,
+            .visited = mark_visited,
             .data = std::move(data),
         });
         ++m_cached_count;
     } else {
-        slot = m_tail;
+        slot = SelectSieveVictimLocked();
         IndexEraseLocked(m_slots[slot].index);
         DetachLocked(slot);
         m_slots[slot].index = chunk_index;
         m_slots[slot].occupied = true;
+        m_slots[slot].visited = mark_visited;
         m_slots[slot].data = std::move(data);
     }
     IndexInsertLocked(chunk_index, slot);
     PushFrontLocked(slot);
+    if (m_hand == kInvalidSlot) m_hand = m_tail;
     return slot;
 }
 
 core::Expected<core::u32, ReadError> ChunkedRangeSource::AcquireChunkLocked(core::u64 chunk_index) const {
     if (const core::u32 slot = FindSlotLocked(chunk_index); slot != kInvalidSlot) {
-        if (slot != m_head) {
-            DetachLocked(slot);
-            PushFrontLocked(slot);
-        }
+        // SIEVE hit path: mark visited in place with zero list mutation.
+        m_slots[slot].visited = true;
         ++m_hits;
         return slot;
     }
@@ -210,20 +225,20 @@ core::Expected<core::u32, ReadError> ChunkedRangeSource::AcquireChunkLocked(core
     m_last_miss_chunk = chunk_index + static_cast<core::u64>(fetch_chunks - 1u);
 
     if (fetch_chunks == 1u) {
-        return InsertOrEvictLocked(chunk_index, std::move(buffer));
+        return InsertOrEvictLocked(chunk_index, std::move(buffer), false);
     }
 
-    // Insert read-ahead chunks first so the directly requested chunk ends at MRU head.
+    // Insert speculative read-ahead chunks unvisited so unused scan blocks demote quickly under SIEVE.
     for (core::usize k = fetch_chunks; k > 1u; --k) {
         const core::usize chunk_rel = k - 1u;
         const core::usize rel_off = chunk_rel * m_chunk_size;
         const core::usize len = std::min<core::usize>(m_chunk_size, expected_len - rel_off);
         std::vector<core::byte> slice(buffer.begin() + static_cast<core::isize>(rel_off),
                                       buffer.begin() + static_cast<core::isize>(rel_off + len));
-        (void)InsertOrEvictLocked(chunk_index + chunk_rel, std::move(slice));
+        (void)InsertOrEvictLocked(chunk_index + chunk_rel, std::move(slice), false);
     }
     buffer.resize(std::min<core::usize>(m_chunk_size, expected_len));
-    return InsertOrEvictLocked(chunk_index, std::move(buffer));
+    return InsertOrEvictLocked(chunk_index, std::move(buffer), false);
 }
 
 core::Expected<core::usize, ReadError> ChunkedRangeSource::ReadAt(core::u64 offset, core::MutByteSpan out) const {

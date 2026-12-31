@@ -97,6 +97,45 @@ core::SHA256Digest PrototypeRegistryMap::Digest() const {
     return core::Sha256(core::ByteSpan{CanonicalBytes()});
 }
 
+Expected<void, Str> PrototypeRegistryMap::Deserialize(core::ByteSpan encoded) {
+    core::ByteReader r{encoded};
+    const auto read_str = [&](Str& out) -> bool {
+        const auto len = r.Le<u64>();
+        if (!len || *len > r.Remaining()) return false;
+        const auto slice = r.Take(static_cast<usize>(*len));
+        if (!slice) return false;
+        out.assign(reinterpret_cast<const char*>(slice->data()), slice->size());
+        return true;
+    };
+    Str tag;
+    if (!read_str(tag) || tag != "sim.registry.map") {
+        return std::unexpected(Str{"invalid prototype registry map header"});
+    }
+    const auto count = r.Le<u64>();
+    if (!count) return std::unexpected(Str{"truncated prototype registry map count"});
+
+    ankerl::unordered_dense::map<Str, CategoryTable> staged;
+    for (u64 i = 0u; i < *count; ++i) {
+        Str cat;
+        Str id;
+        if (!read_str(cat) || !read_str(id)) return std::unexpected(Str{"truncated prototype registry entry"});
+        const auto num = r.Le<u32>();
+        const auto active_raw = r.Le<u8>();
+        if (!num || !active_raw || *num == 0u || (*active_raw != 0u && *active_raw != 1u)) {
+            return std::unexpected(Str{"invalid prototype registry entry"});
+        }
+        auto& table = staged[cat];
+        if (!table.str_to_num.emplace(id, *num).second || !table.num_to_str.emplace(*num, id).second) {
+            return std::unexpected(Str{"duplicate prototype registry entry"});
+        }
+        table.active.emplace(std::move(id), *active_raw != 0u);
+        if (*num >= table.next_id) table.next_id = *num + 1u;
+    }
+    if (r.Remaining() != 0u) return std::unexpected(Str{"trailing bytes in prototype registry map"});
+    m_categories = std::move(staged);
+    return {};
+}
+
 void PrototypeRegistryMap::Clear() noexcept {
     m_categories.clear();
 }

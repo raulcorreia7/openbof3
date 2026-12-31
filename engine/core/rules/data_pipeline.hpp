@@ -1,8 +1,8 @@
 #pragma once
 
-// Three-stage startup DataPipeline (Register -> Patch -> FinalFixes -> Frozen).
+// Three-stage startup + live DataPipeline (Register -> Patch -> FinalFixes -> Frozen).
 // Mods extend string-ID prototypes, apply surgical PatchOperations across layers,
-// then freeze deterministically into dense u32 runtime IDs per category.
+// and preserve append-only tombstoned monotonic u32 runtime IDs across live edits/refreezes.
 
 #include <engine/core/json/json.hpp>
 #include <engine/core/memory/string_map.hpp>
@@ -28,6 +28,7 @@ struct PrototypeRecord {
     Str id{};
     StrID str_id{};
     u32 runtime_id = 0u;
+    bool active = true;
     json::Value data{};
 };
 
@@ -41,17 +42,21 @@ public:
     [[nodiscard]] Expected<void, Str> Extend(StrView category, StrView id, json::Value data);
     [[nodiscard]] PatchResult Patch(StrView category, StrView id, const PatchOperation& op,
                                     const StringSet& loaded_mods, Str* out_error = nullptr);
+    bool Remove(StrView category, StrView id) noexcept;
     void Freeze();
+    void Unfreeze() noexcept;
 
     [[nodiscard]] const PrototypeRecord* Find(StrView category, StrID id) const noexcept;
     [[nodiscard]] const PrototypeRecord* Find(StrView category, StrView id) const noexcept;
     [[nodiscard]] const PrototypeRecord* FindByRuntimeId(StrView category, u32 runtime_id) const noexcept;
+    [[nodiscard]] Opt<u32> FindRuntimeId(StrView category, StrView id) const noexcept;
+    [[nodiscard]] bool IsActive(StrView category, StrView id) const noexcept;
     [[nodiscard]] Span<const PrototypeRecord> Category(StrView category) const noexcept;
 
 private:
     struct CategoryBucket {
         std::vector<PrototypeRecord> records{};
-        ankerl::unordered_dense::map<StrID, usize> by_id{};
+        ankerl::unordered_dense::map<StrID, u32> by_id{};
     };
 
     DataStage m_stage = DataStage::Register;

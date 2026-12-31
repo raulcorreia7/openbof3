@@ -5,13 +5,14 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <limits>
 #include <memory>
 
 namespace platform {
 
 struct DirectoryLimits {
-    static constexpr core::usize kDefaultMaxFiles = 65536u;
-    static constexpr core::usize kDefaultMaxDepth = 32u;
+    static constexpr core::usize kDefaultMaxFiles = std::numeric_limits<core::usize>::max();
+    static constexpr core::usize kDefaultMaxDepth = std::numeric_limits<core::usize>::max();
 
     core::usize max_files = kDefaultMaxFiles;
     core::usize max_depth = kDefaultMaxDepth;

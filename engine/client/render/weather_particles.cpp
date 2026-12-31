@@ -186,8 +186,8 @@ struct EmitMotion {
             std::max(base_size * (params.velocity_aligned ? kEmitSlashAlignedY : kEmitSlashHeightY), kEmitSlashMinH);
         return motion;
     case ParticleKind::WindWisp: {
-        constexpr f32 kEmitWindWispWidth = 22.0f;
-        constexpr f32 kEmitWindWispHeight = 3.0f;
+        constexpr f32 kEmitWindWispWidth = 24.0f;
+        constexpr f32 kEmitWindWispHeight = 2.0f;
         motion.sx = kEmitWindWispWidth * size_scale;
         motion.sy = kEmitWindWispHeight * size_scale;
         return motion;
@@ -253,6 +253,7 @@ void WeatherParticlePool::Clear() noexcept {
     m_count = 0u;
     m_spawn_accum = 0.0f;
     m_wind_spawn_accum = 0.0f;
+    m_gust_clock = 0.0f;
 }
 
 bool WeatherParticlePool::EnsureCapacity(usize needed) noexcept {
@@ -375,10 +376,18 @@ bool WeatherParticlePool::StepOne(usize idx, f32 dt, f32 cam_dx_norm, f32 cam_dy
     if (kind == ParticleKind::Snow || kind == ParticleKind::LeafPetal) {
         vx += std::sin((m_life[idx] * kSnowSwayFreq) + m_phase[idx]) * kSnowSwayAmp * dt;
     } else if (kind == ParticleKind::WindWisp) {
+        // Divergence-free 2D curl-flow advection for whisper-thin air wisps (stilled in Reduced Motion).
         if (std::abs(vx) > 1e-4f || std::abs(vy) > 1e-4f) {
-            constexpr f32 kWispSwayFreq = 3.2f;
-            constexpr f32 kWispSwayAmp = 0.035f;
-            vy += std::sin((m_life[idx] * kWispSwayFreq) + m_phase[idx]) * kWispSwayAmp * dt;
+            constexpr f32 kWispCurlFreqX = 4.2f;
+            constexpr f32 kWispCurlFreqY = 3.8f;
+            constexpr f32 kWispCurlTimeFreq = 1.85f;
+            constexpr f32 kWispCurlStrength = 0.048f;
+            const f32 px = m_pos_x[idx] * kWispCurlFreqX + m_phase[idx];
+            const f32 py = m_pos_y[idx] * kWispCurlFreqY + m_life[idx] * kWispCurlTimeFreq;
+            const f32 curl_x = std::cos(py) * std::sin(px);
+            const f32 curl_y = -std::sin(py) * std::cos(px);
+            vx += curl_x * (kWispCurlStrength * 0.45f) * dt;
+            vy += curl_y * kWispCurlStrength * dt;
         }
     } else if (kind == ParticleKind::Firefly || kind == ParticleKind::Ember || kind == ParticleKind::DesertSand ||
                kind == ParticleKind::FlameCinder || kind == ParticleKind::HolyMote || kind == ParticleKind::AuraMote ||

@@ -3,12 +3,10 @@ language: Cpp
 severity: error
 message: "Keep real-time mixing bounded. Prepare buffers and perform blocking work off the device thread."
 files:
-  - "engine/client/audio.hpp"
-  - "engine/client/audio/audio.cpp"
-  - "engine/client/audio/audio_internal.hpp"
-  - "engine/client/audio/audio_mix.cpp"
-  - "engine/client/audio/audio_reverb.cpp"
-  - "engine/client/audio/audio_simd.cpp"
+  - "engine/client/audio/**/*.hpp"
+  - "engine/client/audio/**/*.cpp"
+  - "engine/platform/sdl/audio_device.hpp"
+  - "engine/platform/sdl/audio_device.cpp"
 rule:
   all:
     - any:
@@ -35,4 +33,4 @@ rule:
           # Setup/teardown and decode helpers may allocate before audio enters the RT callback.
           has:
             field: declarator
-            regex: '(SoundWorld::SoundWorld|SoundWorld::~SoundWorld|DecodeAudioMemory|OpenSdlStream|CloseSdlStream|VorbisBackend(Init|Uninit)|OpusBackend(Init|Uninit))'
+            regex: '(SoundWorld::(SoundWorld|~SoundWorld|OpenOutputStream|CloseOutputStream)|AudioOutputDevice::(Open|Close|~AudioOutputDevice)|DecodeAudioMemory|OpenSdlStream|CloseSdlStream|VorbisBackend(Init|Uninit)|OpusBackend(Init|Uninit))'

@@ -1186,4 +1186,317 @@ TEST_CASE("luau_mod: live Stage-2 data.unfreeze/refreeze/mutate, data.raw[cat][i
     CHECK((hook_calls == 3u && luau.Prototypes().Count("item") == 2u));
 }
 
+TEST_CASE("luau_mod: per-mod sandboxed VMs strip getfenv/setfenv, isolate globals and memory, and marshal remote") {
+    SimRuntime w;
+    LuauQuotas quotas{};
+    quotas.max_memory_bytes = usize{512} * 1024u;
+    quotas.max_interrupt_ticks = 200'000u;
+    LuauHost luau{w, quotas};
+
+    ModScriptSet mod_a{};
+    mod_a.mod_id = "iso_a";
+    mod_a.control_luau = R"luau(
+        assert(getfenv == nil, "getfenv must be stripped")
+        assert(setfenv == nil, "setfenv must be stripped")
+        leaked_global = 42
+        _G.secret_token = "from_a"
+        local internal_state = { count = 0 }
+        remote.add_interface("iso_svc", {
+            transform = function(payload)
+                internal_state.count += 1
+                return { doubled = payload.value * 2, count = internal_state.count, label = payload.tag }
+            end,
+        })
+    )luau";
+
+    ModScriptSet mod_b{};
+    mod_b.mod_id = "iso_b";
+    mod_b.control_luau = R"luau(
+        assert(getfenv == nil, "getfenv must be stripped")
+        assert(setfenv == nil, "setfenv must be stripped")
+        assert(leaked_global == nil, "Mod A global leaked into Mod B")
+        assert(_G.secret_token == nil, "Mod A _G field leaked into Mod B")
+        local r1 = remote.call("iso_svc", "transform", { value = 21, tag = "ok" })
+        assert(r1.doubled == 42 and r1.count == 1 and r1.label == "ok")
+        r1.doubled = -1
+        local r2 = remote.call("iso_svc", "transform", { value = 5, tag = "two" })
+        assert(r2.doubled == 10 and r2.count == 2 and r2.label == "two")
+    )luau";
+
+    const std::array mods{mod_a, mod_b};
+    REQUIRE(luau.RunStage2Control(mods).has_value());
+
+    const usize mem_a = luau.ModMemoryUsed("iso_a");
+    const usize mem_b = luau.ModMemoryUsed("iso_b");
+    CHECK(mem_a > 0u);
+    CHECK(mem_b > 0u);
+    CHECK(luau.MemoryUsed() == mem_a + mem_b);
+
+    // OOM in Mod A must be isolated to Mod A's VM and must not break or starve Mod B.
+    CHECK_FALSE(luau.EvalModChunk("iso_a", "oom", R"luau(
+        local hog = {}
+        for i = 1, 4096 do
+            hog[i] = string.rep("A", 1024)
+        end
+    )luau")
+                    .has_value());
+    luau.CollectModGarbage("iso_a");
+    REQUIRE(luau.EvalModChunk("iso_b", "still_alive", R"luau(
+        local res = remote.call("iso_svc", "transform", { value = 7, tag = "after_oom" })
+        assert(res.doubled == 14 and res.count == 3 and res.label == "after_oom")
+    )luau")
+                .has_value());
+    luau.CollectAllGarbage();
+}
+
+TEST_CASE("luau_mod: tombstoned IDs, live-mutation delta persistence, and re-entrant data.on_change") {
+    SimRuntime w;
+    LuauHost luau{w, LuauQuotas{usize{16} * 1024 * 1024, 200'000u}};
+
+    PrototypeDb base{};
+    PrototypeRecord herb{};
+    herb.category = "item";
+    herb.id = "herb";
+    herb.numbers["power"] = 50.0;
+    PrototypeRecord tonic{};
+    tonic.category = "item";
+    tonic.id = "tonic";
+    tonic.numbers["power"] = 150.0;
+    base.Upsert(std::move(herb), "base");
+    base.Upsert(std::move(tonic), "base");
+
+    ModScriptSet m{};
+    m.mod_id = "delta_mod";
+    m.control_luau = R"luau(
+        change_events = 0
+        local reentered = false
+        change_handle = data.on_change(function(gen)
+            change_events += 1
+            if not reentered and data.get("item", "herb").power == 100 then
+                reentered = true
+                data.mutate(function()
+                    data.patch("item", "herb", { power = 101 })
+                end)
+            end
+        end)
+        assert(change_handle > 0)
+    )luau";
+
+    REQUIRE(luau.RunStage1Data(base, std::array{m}).has_value());
+    REQUIRE(luau.RunStage2Control(std::array{m}).has_value());
+
+    const Opt<u32> herb_id_0 = luau.RegistryMap().FindNumericId("item", "herb");
+    const Opt<u32> tonic_id_0 = luau.RegistryMap().FindNumericId("item", "tonic");
+    REQUIRE((herb_id_0.has_value() && tonic_id_0.has_value()));
+
+    // Trigger live mutation whose data.on_change listener re-entrantly mutates once.
+    REQUIRE(luau.EvalModChunk("delta_mod", "reentrant_change", R"luau(
+        assert(data.mutate(function()
+            assert(data.patch("item", "herb", { power = 100 }))
+        end) == true)
+        assert(data.get("item", "herb").power == 101)
+        assert(change_events >= 2)
+        assert(data.off_change(change_handle) == true)
+        assert(data.off_change(change_handle) == false)
+    )luau")
+                .has_value());
+
+    // Extend, tombstone-remove tonic, restore tonic, then remove tonic + patch herb + extend mega.
+    REQUIRE(luau.EvalModChunk("delta_mod", "tombstone_crud", R"luau(
+        assert(data.unfreeze() == true)
+        data.extend({ { type = "item", id = "delta_mod:elixir", power = 500 } })
+        assert(data.remove("item", "tonic") == true)
+        assert(data.refreeze() == true)
+    )luau")
+                .has_value());
+    const Opt<u32> elixir_id = luau.RegistryMap().FindNumericId("item", "delta_mod:elixir");
+    REQUIRE(elixir_id.has_value());
+    CHECK(luau.RegistryMap().FindNumericId("item", "herb") == herb_id_0);
+    CHECK(luau.RegistryMap().FindNumericId("item", "tonic") == tonic_id_0);
+    CHECK(*elixir_id > *herb_id_0);
+    CHECK(*elixir_id > *tonic_id_0);
+
+    REQUIRE(luau.EvalModChunk("delta_mod", "restore_and_finalize", R"luau(
+        assert(data.mutate(function()
+            assert(data.restore("item", "tonic") == true)
+        end) == true)
+        assert(data.numeric_id("item", "tonic") ~= nil)
+        assert(data.mutate(function()
+            assert(data.remove("item", "tonic") == true)
+            assert(data.patch("item", "herb", { power = 777 }))
+            data.extend({ { type = "item", id = "delta_mod:mega", power = 999 } })
+        end) == true)
+    )luau")
+                .has_value());
+    CHECK(luau.RegistryMap().FindNumericId("item", "tonic") == tonic_id_0);
+    const Opt<u32> mega_id = luau.RegistryMap().FindNumericId("item", "delta_mod:mega");
+    REQUIRE(mega_id.has_value());
+
+    // Serialize deterministic live-mutation delta and round-trip onto a fresh host.
+    const auto delta_res = luau.SerializeLiveMutations();
+    REQUIRE(delta_res.has_value());
+    const std::vector<core::byte>& delta = *delta_res;
+    REQUIRE_FALSE(delta.empty());
+
+    std::vector<core::byte> corrupt = delta;
+    corrupt.back() ^= core::byte{0xFF};
+    CHECK_FALSE(luau.DeserializeLiveMutations(corrupt).has_value());
+
+    SimRuntime w2;
+    LuauHost luau2{w2, LuauQuotas{usize{16} * 1024 * 1024, 200'000u}};
+    REQUIRE(luau2.RunStage1Data(base, std::array{m}).has_value());
+    REQUIRE(luau2.RunStage2Control(std::array{m}).has_value());
+    REQUIRE(luau2.DeserializeLiveMutations(delta).has_value());
+
+    CHECK(luau2.Prototypes().find("item", "tonic") == nullptr);
+    REQUIRE(luau2.Prototypes().find("item", "herb") != nullptr);
+    CHECK(luau2.Prototypes().find("item", "herb")->numbers.at("power") == doctest::Approx(777.0));
+    REQUIRE(luau2.Prototypes().find("item", "delta_mod:mega") != nullptr);
+    CHECK(luau2.Prototypes().find("item", "delta_mod:mega")->numbers.at("power") == doctest::Approx(999.0));
+    CHECK(luau2.RegistryMap().FindNumericId("item", "herb") == herb_id_0);
+    CHECK(luau2.RegistryMap().FindNumericId("item", "tonic") == tonic_id_0);
+    CHECK(luau2.RegistryMap().FindNumericId("item", "delta_mod:elixir") == elixir_id);
+    CHECK(luau2.RegistryMap().FindNumericId("item", "delta_mod:mega") == mega_id);
+}
+
+TEST_CASE("luau_mod: same-VM remote.call table marshaling and cross-VM OOM isolation recovery") {
+    // 1. Same-VM remote.call must marshal table values (never overwrite values with keys) and deep-copy isolate.
+    {
+        SimRuntime w;
+        LuauHost luau{w, LuauQuotas{usize{8} * 1024 * 1024, 200'000u}};
+        REQUIRE(luau.EvalModChunk("self_vm", "same_vm_tables", R"luau(
+            remote.add_interface("self_svc", {
+                inspect = function(payload)
+                    assert(type(payload) == "table")
+                    assert(payload.power == 999, "expected power=999, got " .. tostring(payload.power))
+                    assert(payload.label == "blade")
+                    assert(payload.flag == true)
+                    assert(payload.nested.atk == 42 and payload.nested.tag == "steel")
+                    assert(payload.nested.items[1] == 10 and payload.nested.items[2] == 20)
+                    payload.power = -1
+                    payload.nested.atk = -2
+                    return { doubled = 1998, nested = { ok = true, code = 7 } }
+                end,
+            })
+            local src = { power = 999, label = "blade", flag = true, nested = { atk = 42, tag = "steel", items = { 10, 20 } } }
+            local res = remote.call("self_svc", "inspect", src)
+            assert(src.power == 999 and src.nested.atk == 42, "same-VM remote.call must deep-copy arguments")
+            assert(res.doubled == 1998 and res.nested.ok == true and res.nested.code == 7)
+            local bad_ok = pcall(function()
+                return remote.call("self_svc", "inspect", { power = 1, fn = function() end })
+            end)
+            assert(not bad_ok, "invalid value inside same-VM table must fail cleanly")
+        )luau")
+                    .has_value());
+    }
+
+    // 2. Cross-VM remote.call target OOM during argument marshaling AND caller OOM during return marshaling
+    //    must recover cleanly as Lua errors without aborting or leaking target VM stack slots.
+    {
+        SimRuntime w;
+        LuauQuotas quotas{};
+        quotas.max_memory_bytes = usize{768} * 1024u;
+        quotas.max_interrupt_ticks = 200'000u;
+        LuauHost luau{w, quotas};
+
+        ModScriptSet target{};
+        target.mod_id = "oom_target";
+        target.control_luau = R"luau(
+            local ballast = {}
+            remote.add_interface("oom_svc", {
+                fill = function(n)
+                    for i = 1, n do
+                        ballast[#ballast + 1] = tostring(i) .. ":" .. string.rep("T", 1000)
+                    end
+                    return #ballast
+                end,
+                clear = function()
+                    ballast = {}
+                    return true
+                end,
+                echo_len = function(t)
+                    return #t
+                end,
+                big_return = function(n)
+                    local out = {}
+                    for i = 1, n do
+                        out[i] = tostring(i) .. ":" .. string.rep("R", 1000)
+                    end
+                    return out
+                end,
+                ping = function(x)
+                    return x + 1
+                end,
+            })
+        )luau";
+
+        ModScriptSet caller{};
+        caller.mod_id = "oom_caller";
+        caller.control_luau = R"luau(
+            assert(remote.call("oom_svc", "ping", 41) == 42)
+        )luau";
+
+        const auto init_res = luau.RunStage2Control(std::array{target, caller});
+        REQUIRE_MESSAGE(init_res.has_value(), (init_res ? "" : init_res.error().message.c_str()));
+
+        // Push target VM close to its 768 KiB quota, then send a ~100 KiB table from caller
+        // (fits comfortably in caller, overflows target's QuotaAlloc during cross-VM argument marshaling).
+        const auto target_oom_res = luau.EvalModChunk("oom_caller", "target_oom_marshal", R"luau(
+            pcall(function() remote.call("oom_svc", "fill", 500) end)
+            local payload = {}
+            for i = 1, 100 do
+                payload[i] = tostring(i) .. ":" .. string.rep("X", 1000)
+            end
+            local ok, err = pcall(function()
+                return remote.call("oom_svc", "echo_len", payload)
+            end)
+            assert(not ok, "target OOM during cross-VM arg marshaling must fail cleanly")
+            assert(type(err) == "string" and #err > 0)
+        )luau");
+        INFO("target_oom_res err=", (target_oom_res ? Str{} : target_oom_res.error().message),
+             " target_mem=", luau.ModMemoryUsed("oom_target"), " caller_mem=", luau.ModMemoryUsed("oom_caller"));
+        REQUIRE(target_oom_res.has_value());
+
+        // Release target ballast and GC; both VMs must remain completely healthy.
+        const auto clear_res = luau.EvalModChunk("oom_caller", "clear_target", R"luau(
+            assert(remote.call("oom_svc", "clear") == true)
+        )luau");
+        REQUIRE_MESSAGE(clear_res.has_value(), (clear_res ? "" : clear_res.error().message.c_str()));
+        luau.CollectAllGarbage();
+        const auto after_target_res = luau.EvalModChunk("oom_caller", "after_target_oom", R"luau(
+            assert(remote.call("oom_svc", "ping", 99) == 100)
+        )luau");
+        REQUIRE_MESSAGE(after_target_res.has_value(),
+                        (after_target_res ? "" : after_target_res.error().message.c_str()));
+
+        // Now fill caller VM with ~220 KiB, then request a ~200 KiB return table from target
+        // (succeeds in target, overflows caller's QuotaAlloc during cross-VM return marshaling).
+        const auto caller_oom_res = luau.EvalModChunk("oom_caller", "caller_oom_return", R"luau(
+            local hold = {}
+            for i = 1, 220 do
+                hold[i] = tostring(i) .. ":" .. string.rep("C", 1000)
+            end
+            local ok, err = pcall(function()
+                return remote.call("oom_svc", "big_return", 200)
+            end)
+            assert(not ok, "caller OOM during cross-VM return marshaling must fail cleanly")
+            assert(type(err) == "string" and #err > 0)
+            hold = nil
+        )luau");
+        INFO("caller_oom_res err=", (caller_oom_res ? Str{} : caller_oom_res.error().message),
+             " target_mem=", luau.ModMemoryUsed("oom_target"), " caller_mem=", luau.ModMemoryUsed("oom_caller"));
+        REQUIRE(caller_oom_res.has_value());
+        luau.CollectAllGarbage();
+
+        // Target VM stack must not have leaked across caller OOM.
+        const auto after_caller_res = luau.EvalModChunk("oom_caller", "after_caller_oom", R"luau(
+            for i = 1, 16 do
+                assert(remote.call("oom_svc", "ping", i) == i + 1)
+            end
+        )luau");
+        REQUIRE_MESSAGE(after_caller_res.has_value(),
+                        (after_caller_res ? "" : after_caller_res.error().message.c_str()));
+    }
+}
+
 } // namespace

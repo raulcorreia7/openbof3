@@ -49,6 +49,17 @@ template <typename HandoverT>
 
 } // namespace
 
+void GameHost::ClearModuleBindings() noexcept {
+    m_pod_event_subs.clear();
+    m_instance.reset();
+    for (const StrID sys_id : m_registered_systems) {
+        (void)m_runtime.Scheduler().UnregisterSystem(sys_id);
+    }
+    m_registered_systems.clear();
+    m_extract_text_draw_count = 0u;
+    m_game_module_api = nullptr;
+}
+
 void GameHost::QuiesceAndSnapshot(bool is_reload, HandoverState* out_handover) {
     if (!IsLoaded()) return;
     m_module_active = false;
@@ -57,32 +68,14 @@ void GameHost::QuiesceAndSnapshot(bool is_reload, HandoverState* out_handover) {
     m_runtime.EventsBus().Trigger<GameModuleUnloadingEvent>(
         GameModuleUnloadingEvent{unloading_id, m_reload_generation, is_reload});
 
-    // 1. Notify module to quiesce async workers, audio, and transient handles before state capture or unload.
     if (m_game_module_api->on_quiesce != nullptr) {
         m_game_module_api->on_quiesce(&m_services, is_reload);
     }
-
-    // 2. Capture versioned module state handover before on_unload when reloading.
     (void)CaptureModuleHandover(m_game_module_api, m_services, is_reload, out_handover);
-
-    // 3. Notify game module of unload.
     if (m_game_module_api->on_unload != nullptr) {
         m_game_module_api->on_unload(&m_services, is_reload);
     }
-
-    // 4. Clear all flat C POD event subscriptions before dlclose so zero module code pointers remain.
-    m_pod_event_subs.clear();
-    // The old instance remains available through serialization and on_unload.
-    // A replacement or rollback gets new storage before deserializing.
-    m_instance.reset();
-
-    // 5. Unregister all module-owned systems from PhaseScheduler.
-    for (const StrID sys_id : m_registered_systems) {
-        (void)m_runtime.Scheduler().UnregisterSystem(sys_id);
-    }
-    m_registered_systems.clear();
-
-    m_game_module_api = nullptr;
+    ClearModuleBindings();
 }
 
 bool GameHost::ReloadDynamic(StrView new_path_or_stem, cstr entry_symbol) {
@@ -114,13 +107,7 @@ bool GameHost::ReloadDynamic(StrView new_path_or_stem, cstr entry_symbol) {
     if (m_game_module_api->on_unload != nullptr) {
         m_game_module_api->on_unload(&m_services, true);
     }
-    m_pod_event_subs.clear();
-    m_instance.reset();
-    for (const StrID sys_id : m_registered_systems) {
-        (void)m_runtime.Scheduler().UnregisterSystem(sys_id);
-    }
-    m_registered_systems.clear();
-    m_game_module_api = nullptr;
+    ClearModuleBindings();
 
     // Close old shared object and verify complete unmapping via DynLib::IsModuleMapped.
     // Keep the working shadow file until the candidate activates so a same-path overwrite can roll back.

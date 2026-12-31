@@ -488,6 +488,58 @@ int DataGeneration(lua_State* l) {
     return 1;
 }
 
+int DataOnChange(lua_State* l) {
+    auto* host = GetHost(l);
+    if (host->in_on_load) luaL_error(l, "data.on_change is not allowed during script.on_load");
+    if (host->current_mod_id.empty()) luaL_error(l, "data.on_change requires an active mod");
+    const int top = lua_gettop(l);
+    const int fn_idx = (top >= 2 && lua_istable(l, 1)) ? 2 : 1;
+    luaL_checktype(l, fn_idx, LUA_TFUNCTION);
+    const int fn_ref = lua_ref(l, fn_idx);
+    auto& rt = host->EnsureModRuntime(host->current_mod_id);
+    const u64 mod_order = host->SystemOrderFor(rt);
+    const u64 seq = rt.proto_change_listeners.size();
+    const u64 handle = host->next_proto_change_handle++;
+    rt.proto_change_listeners.push_back(LuauHost::Impl::SavedProtoChangeListener{handle, mod_order, seq, fn_ref});
+    if (!host->pending) {
+        host->AddProtoChangeListener(
+            LuauHost::Impl::ProtoChangeListenerRef{Str(host->current_mod_id), handle, mod_order, seq, fn_ref});
+    }
+    lua_pushnumber(l, static_cast<f64>(handle));
+    return 1;
+}
+
+int DataOffChange(lua_State* l) {
+    auto* host = GetHost(l);
+    if (host->in_on_load) luaL_error(l, "data.off_change is not allowed during script.on_load");
+    if (host->current_mod_id.empty()) luaL_error(l, "data.off_change requires an active mod");
+    const int top = lua_gettop(l);
+    const int arg_idx = (top >= 2 && lua_istable(l, 1)) ? 2 : 1;
+    u64 handle = 0u;
+    if (!ReadNumber(l, arg_idx, handle) || handle == 0u) {
+        lua_pushboolean(l, 0);
+        return 1;
+    }
+    auto& rt = host->EnsureModRuntime(host->current_mod_id);
+    const auto it =
+        std::ranges::find(rt.proto_change_listeners, handle, &LuauHost::Impl::SavedProtoChangeListener::handle);
+    if (it == rt.proto_change_listeners.end()) {
+        lua_pushboolean(l, 0);
+        return 1;
+    }
+    lua_unref(l, it->fn_ref);
+    rt.proto_change_listeners.erase(it);
+    if (!host->pending) {
+        if (std::erase_if(host->proto_change_listeners, [&](const LuauHost::Impl::ProtoChangeListenerRef& item) {
+                return item.handle == handle;
+            }) > 0u) {
+            ++host->proto_change_listeners_generation;
+        }
+    }
+    lua_pushboolean(l, 1);
+    return 1;
+}
+
 int DataMutate(lua_State* l) {
     auto* host = GetHost(l);
     if (host->in_on_load) luaL_error(l, "data.mutate is not allowed during script.on_load");
@@ -722,6 +774,8 @@ void RegisterLuauDataBridge(lua_State* l, LuauHost::Impl* host) {
                   {"mutate", &DataMutate},
                   {"is_frozen", &DataIsFrozen},
                   {"generation", &DataGeneration},
+                  {"on_change", &DataOnChange},
+                  {"off_change", &DataOffChange},
                   {"count", &DataCount},
                   {"get", &DataGet},
                   {"ids", &DataIds},

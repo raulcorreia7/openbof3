@@ -9,6 +9,7 @@ set(_client_core_headers
 	render/hd2d_post.hpp
 	render/interpolation.hpp
 	render/presentation.hpp
+	render/shader_contracts.hpp
 	render/shader_library.hpp
 	render/vfx_validator.hpp
 	render/visual_fx.hpp
@@ -158,18 +159,17 @@ if(SLANGC_EXECUTABLE)
 		set(_slang_cmds
 			COMMAND "${CMAKE_COMMAND}" -E make_directory "${ENGINE_SLANG_SPV_DIR}"
 			COMMAND "${SLANGC_EXECUTABLE}"
-				-std 2026 -O3 -profile spirv_1_3 -target spirv
+				-std 2026 -profile spirv_1_3 -target spirv
 				-emit-spirv-directly -fvk-use-entrypoint-name
 				-entry main -stage "${_slang_stage}"
 				-I "${_slang_shader_dir}" "${_slang_src}" -o "${_spv_out}"
 		)
 		if(SPIRV_OPT_EXECUTABLE)
-			# Slang -O3 already applies full SPIR-V performance passes internally; strip debug metadata,
-			# dead constants/code, redundant ops, and compact IDs without re-running merge-blocks twice.
+			# Slang -O1 preserves valid Vulkan 1.1 SPIR-V vector OpSelect; apply full spirv-opt -O
+			# with debug/nonsemantic stripping targeted explicitly at Vulkan 1.1.
 			list(APPEND _slang_cmds
 				COMMAND "${SPIRV_OPT_EXECUTABLE}"
-					--strip-debug --eliminate-dead-const --eliminate-dead-code-aggressive
-					--redundancy-elimination --simplify-instructions --compact-ids
+					-O --strip-debug --strip-nonsemantic --target-env=vulkan1.1
 					"${_spv_out}" -o "${_spv_out}"
 			)
 		endif()
@@ -182,7 +182,7 @@ if(SLANGC_EXECUTABLE)
 			OUTPUT "${_spv_out}"
 			${_slang_cmds}
 			DEPENDS ${ENGINE_CLIENT_SLANG_FILES}
-			COMMENT "Compiling Slang 2026 shader ${_slang_name} (-O3)"
+			COMMENT "Compiling Slang 2026 shader ${_slang_name} (Vulkan 1.1)"
 			VERBATIM
 		)
 		list(APPEND _slang_spv_outputs "${_spv_out}")

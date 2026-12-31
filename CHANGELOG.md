@@ -10,6 +10,51 @@ releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-31
+
+### Added
+
+- **Modular BOF3 bridge architecture and shared shader contracts**
+  - Reorganized `games/bof3/bridge/` into five acyclic subsystems (`state/`, `scene/`, `video/`,
+    `ext/`, and `host/`) enforced by `cmake/CheckLayerHygiene.cmake`, with one canonical 35-boss
+    encounter table in `scene_classifier.{hpp,cpp}` shared by scene transitions and the battle UI.
+  - Split cooperative Slang shaders into modular headers (`frame_context.slang`,
+    `lighting_budget.slang`, `scene_surface.slang`, `water_surface.slang`) paired with std140
+    layout contracts in `engine/client/render/shader_contracts.hpp`.
+  - Added `EngineUI::draw_text` (`EngineUiTextDraw`) and `EngineServices::active_locale` ABI tail
+    fields for UTF-8 translated text rendering and active `--lang` locale forwarding, plus a
+    dedicated `mod_widgets.rml` overlay for `gui.*` mod widgets.
+  - Added `VramTextureCache` bounded LRU eviction (2,048-slot soft cap with GPU texture ID reuse)
+    so long playthroughs never grow texture memory without bound.
+
+### Changed
+
+- **Client crash handling, replay tooling, and HTTP streaming**
+  - Separated crash capture (`hosts/client/app/client_crash.cpp`) and golden oracle reporting
+    (`hosts/client/app/client_oracle.cpp`) from `client_replay.cpp`, added SIEVE eviction and
+    validator-checked HTTP range fetches (`If-Match`/`If-Range`), and expanded Luau prototype tree
+    and remote call support (`luau_prototype_tree.cpp`, `luau_commands.cpp`).
+  - Updated all architecture documentation links in `docs/architecture/` to match the reorganized
+    `games/bof3/bridge/{state,scene,video,ext,host}/` layout.
+
+### Fixed
+
+- **Localization, UI exclusivity, and boss HUD bindings**
+  - Kept `TextI18nBridge` in PS1 virtual coordinates (`320x240`) instead of forwarding host window
+    dimensions from `UiRmlBridge::SetViewportSize`, restoring accurate `--lang` text placement,
+    scale, and line wrapping.
+  - Prevented `UiRmlBridge` from auto-hiding host-opened screens (`settings_and_mods`,
+    `save_browser`, `title_screen`) and gated `HookSystem::ShouldSuppressNativeUiLayer` strictly
+    to screens with complete live bindings (`BattleHud`), preserving native dialogue, camp, shop,
+    fishing, fairy village, and save browser rendering.
+  - Fixed `UiRmlBridge` boss detection to use the canonical 35-boss encounter list (including
+    Dragon Lord and Myria) and reject non-boss encounters.
+- **Atomic snapshot and scene restoration**
+  - Validated `META`, `CORO`, `IMGS` (bounds-checking overlay counts before allocation), `RBSS`,
+    and coroutine warmup in `LoadDecompSnapshot` before mutating `ActiveExtendedState()` or live
+    subsystem state, and parsed full `VBP1` payloads into local temporaries in
+    `VideoBridge::RestoreScene` before overwriting field environment or display pages.
+
 ## [1.4.0] - 2026-12-30
 
 ### Added

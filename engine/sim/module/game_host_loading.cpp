@@ -55,6 +55,7 @@ void InitStagingBridge(ModuleStagingContext& ctx, const GameHost& host) {
     ctx.bridge.frame.ui_replaced_screens_mask = live.frame.ui_replaced_screens_mask;
     ctx.bridge.frame.audio_mix_quality = live.frame.audio_mix_quality;
     ctx.bridge.frame.audio_sfx_ducking = live.frame.audio_sfx_ducking;
+    ctx.bridge.active_locale = live.active_locale;
     ctx.prev = t_staging_head;
     t_staging_head = &ctx;
 }
@@ -109,8 +110,13 @@ void CommitStagingAudioAndUi(HostBridge& staged, HostBridge& live) {
     for (auto& s : staged.frame.ui_commands.hide_screens) live.frame.ui_commands.hide_screens.push_back(std::move(s));
     for (auto& b : staged.frame.ui_commands.bindings) live.frame.ui_commands.bindings.push_back(std::move(b));
     for (auto& n : staged.frame.ui_commands.notifications) live.frame.ui_commands.notifications.push_back(std::move(n));
-    if (!staged.frame.active_mode.empty() || !staged.frame.status_banner.empty() || !staged.frame.location.empty() ||
-        !staged.frame.triangles.empty() || !staged.frame.labels.empty() || !staged.frame.counters.empty()) {
+    for (auto& td : staged.frame.ui_commands.text_draws) {
+        live.frame.ui_commands.text_draws.push_back(std::move(td));
+    }
+    const bool has_staged_hud = !staged.frame.active_mode.empty() || !staged.frame.status_banner.empty() ||
+                                !staged.frame.location.empty() || !staged.frame.triangles.empty() ||
+                                !staged.frame.labels.empty() || !staged.frame.counters.empty();
+    if (has_staged_hud) {
         live.frame.triangles = std::move(staged.frame.triangles);
         live.frame.labels = std::move(staged.frame.labels);
         live.frame.counters = std::move(staged.frame.counters);
@@ -118,6 +124,8 @@ void CommitStagingAudioAndUi(HostBridge& staged, HostBridge& live) {
         live.frame.status_banner = std::move(staged.frame.status_banner);
         live.frame.location = std::move(staged.frame.location);
         live.frame.position = staged.frame.position;
+    } else if (!live.frame.ui_commands.text_draws.empty()) {
+        for (const auto& td : live.frame.ui_commands.text_draws) live.frame.labels.push_back(td);
     }
 }
 
@@ -236,6 +244,7 @@ bool GameHost::ActivateLoadedModule(ResolvedModule&& mod, Activation activation,
     m_module_active = false;
 
     m_has_source_mtime = platform::os::QueryLibraryMtime(m_source_path, m_source_mtime);
+    SyncActiveLocaleService();
 
     internal::ModuleStagingContext staging{};
     internal::InitStagingBridge(staging, *this);
@@ -246,13 +255,7 @@ bool GameHost::ActivateLoadedModule(ResolvedModule&& mod, Activation activation,
         if (call_unload && m_game_module_api != nullptr && m_game_module_api->on_unload != nullptr) {
             m_game_module_api->on_unload(&m_services, false);
         }
-        m_pod_event_subs.clear();
-        m_instance.reset();
-        for (const StrID sys_id : m_registered_systems) {
-            (void)m_runtime.Scheduler().UnregisterSystem(sys_id);
-        }
-        m_registered_systems.clear();
-        m_game_module_api = nullptr;
+        ClearModuleBindings();
         m_dynlib.Close();
         CleanupShadowFile();
         return false;
@@ -315,19 +318,14 @@ bool GameHost::LoadStatic(contract::GameModuleEntryFn get_module_fn) {
     m_is_static = true;
     m_module_active = false;
     ++m_reload_generation;
+    SyncActiveLocaleService();
 
     internal::ModuleStagingContext staging{};
     internal::InitStagingBridge(staging, *this);
     auto pop_staging = core::raii::MakeScopeExit([&staging] { internal::PopStaging(staging); });
 
     if (m_game_module_api->on_load != nullptr && !m_game_module_api->on_load(&m_services, false)) {
-        m_pod_event_subs.clear();
-        m_instance.reset();
-        for (const StrID sys_id : m_registered_systems) {
-            (void)m_runtime.Scheduler().UnregisterSystem(sys_id);
-        }
-        m_registered_systems.clear();
-        m_game_module_api = nullptr;
+        ClearModuleBindings();
         m_is_static = false;
         return false;
     }

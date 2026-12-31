@@ -326,22 +326,16 @@ void EmitProjectedSprite(Scene& scene, const ProjectedSprite& sp) {
     scene.batches.back().count += kQuadIndexCount;
 }
 
-constexpr u64 kDrawIdLow48Mask = 0x0000'FFFF'FFFF'FFFFULL;
-constexpr u64 kDrawIdPayloadMask = (1ULL << 60u) - 1ULL;
-constexpr u64 kSpriteDrawIdTag = 1ULL << 60u;
-constexpr u64 kDynamicMeshDrawIdTag = 1ULL << 61u;
-constexpr u64 kRetainedMeshDrawIdTag = 1ULL << 62u;
-constexpr u64 kMeshDrawIdTagMask = kDynamicMeshDrawIdTag | kRetainedMeshDrawIdTag;
-constexpr u8 kUnclassifiedClass = 0u;
-constexpr u8 kTerrainClass = 1u;
-constexpr u8 kRaisedPropClass = 2u;
-constexpr u8 kActorClass = 3u;
-constexpr u8 kEffectClass = 4u;
-constexpr u8 kWaterClass = 5u;
-constexpr u8 kFlagNoBloom = 1u;
-constexpr u8 kFlagGrounded = 2u;
-constexpr u8 kFlagOccluder = 4u;
-constexpr u8 kFlagWidescreenStaged = 8u;
+constexpr u8 kUnclassifiedClass = kDrawMetaRenderClassUnclassified;
+constexpr u8 kTerrainClass = kDrawMetaRenderClassTerrain;
+constexpr u8 kRaisedPropClass = kDrawMetaRenderClassRaisedProp;
+constexpr u8 kActorClass = kDrawMetaRenderClassActor;
+constexpr u8 kEffectClass = kDrawMetaRenderClassEffect;
+constexpr u8 kWaterClass = kDrawMetaRenderClassWater;
+constexpr u8 kFlagNoBloom = contract::kDrawMetaFlagNoBloom;
+constexpr u8 kFlagGrounded = contract::kDrawMetaFlagGrounded;
+constexpr u8 kFlagOccluder = contract::kDrawMetaFlagOccluder;
+constexpr u8 kFlagWidescreenStaged = contract::kDrawMetaFlagWidescreenStaged;
 constexpr f32 kShadowDepthBias = 1e-4f;
 constexpr f32 kShadowEdgeFadeMarginPx = 24.0f;
 constexpr f32 kShadowMinOpacityScale = 1e-3f;

@@ -168,6 +168,45 @@ float eval_indoor_boot_contact(vec2 sample_uv, float floor_depth, vec2 steer_dir
     return clamp(1.0 - exp(-coverage * 5.2), 0.0, 1.0);
 }
 
+// Receiver-buffer directional silhouette shadow projection for characters, enemies, and tall/wide
+// bosses (both indoor and outdoor) using depth-compatible grounded caster traces.
+float eval_receiver_directional_cast(vec2 sample_uv, float floor_depth, vec2 cast_dir, float day_factor) {
+    float logical_scale = max(u_light.scene_info.y / 240.0, 1.0);
+    vec2 inv_sz = u_light.scene_info.zw;
+    float dir_len = length(cast_dir);
+    vec2 dir = dir_len > 0.02 ? (cast_dir / dir_len) : vec2(0.72, 0.46);
+    float shadow_reach = mix(42.0, 74.0, day_factor);
+    vec2 ray_axis = vec2(dir.x * 0.72, 0.82 + max(dir.y, 0.0) * 0.45);
+
+    float accum = 0.0;
+    float max_hit = 0.0;
+    for (int i = 0; i < 10; ++i) {
+        float u = (float(i) + 0.5) * 0.10;
+        float dist_px = shadow_reach * (u * u * 0.48 + u * 0.52);
+        vec2 tap_uv = sample_uv - ray_axis * (dist_px * logical_scale) * inv_sz;
+        if (tap_uv.x < 0.0 || tap_uv.x > 1.0 || tap_uv.y < 0.0 || tap_uv.y > 1.0) {
+            break;
+        }
+        vec4 s_rcv = texture(u_scene_receiver, tap_uv);
+        if (s_rcv.a > 0.5 && s_rcv.g > 0.05 && boot_depths_compatible(s_rcv.r, floor_depth)) {
+            // Confirm continuous floor between receiver and caster to avoid projecting across ledges.
+            vec2 mid_uv = mix(sample_uv, tap_uv, 0.5);
+            vec4 mid_rcv = texture(u_scene_receiver, mid_uv);
+            bool floor_ok = (mid_rcv.a > 0.5) || (mid_rcv.r <= 0.0005) ||
+                            boot_depths_compatible(mid_rcv.r, floor_depth);
+            if (floor_ok) {
+                float falloff = (1.0 - smoothstep(10.0, shadow_reach, dist_px)) * s_rcv.g;
+                accum += falloff * 0.34;
+                max_hit = max(max_hit, falloff);
+                if (accum >= 1.0) {
+                    break;
+                }
+            }
+        }
+    }
+    return clamp(max(max_hit * 0.82, min(accum, 1.0)), 0.0, 1.0);
+}
+
 // 4-axis horizon ambient occlusion with view-space depth linearization and cross-floor rejection.
 float eval_horizon_ao(vec2 sample_uv, float mid_depth) {
     vec2 inv_sz = u_light.scene_info.zw;
@@ -368,7 +407,8 @@ vec3 eval_planar_reflection(vec2 sample_uv, vec3 base_hdr, vec4 rcv, bool is_wat
     return mix(base_hdr, refl_hdr, clamp(refl_strength * fresnel, 0.0, 0.22));
 }
 
-// Interior-preserving subpixel pixel-art silhouette AA on exposed outer actor corners.
+// Interior-preserving subpixel pixel-art silhouette AA + coherent pigment-tinted dark-ink
+// outline continuity on exposed outer actor corners and lower sprite feet/hems.
 vec3 eval_actor_silhouette_aa(vec2 sample_uv, vec3 actor_hdr) {
     vec2 inv_sz = u_light.scene_info.zw;
     bool sp_l = texture(u_scene_receiver, clamp(sample_uv + vec2(-inv_sz.x, 0.0), vec2(0.0), vec2(1.0))).a > 0.5;
@@ -376,14 +416,15 @@ vec3 eval_actor_silhouette_aa(vec2 sample_uv, vec3 actor_hdr) {
     bool sp_u = texture(u_scene_receiver, clamp(sample_uv + vec2(0.0, -inv_sz.y), vec2(0.0), vec2(1.0))).a > 0.5;
     bool sp_d = texture(u_scene_receiver, clamp(sample_uv + vec2(0.0, inv_sz.y), vec2(0.0), vec2(1.0))).a > 0.5;
     int open_cardinals = (sp_l ? 0 : 1) + (sp_r ? 0 : 1) + (sp_u ? 0 : 1) + (sp_d ? 0 : 1);
-    if (open_cardinals < 2) {
+    bool bottom_hem = (!sp_d && sp_u);
+    if (open_cardinals < 2 && !bottom_hem) {
         return actor_hdr;
     }
     float luma = luma709(actor_hdr);
     float ink_gate = smoothstep(0.03, 0.14, luma);
-    float corner_weight = (open_cardinals >= 3) ? 0.24 : 0.14;
+    float edge_weight = (open_cardinals >= 3) ? 0.24 : ((open_cardinals >= 2) ? 0.14 : 0.10);
     vec3 pigment_ink = min(actor_hdr * 0.42 + vec3(0.015, 0.012, 0.018), actor_hdr);
-    return mix(actor_hdr, pigment_ink, corner_weight * ink_gate);
+    return mix(actor_hdr, pigment_ink, edge_weight * ink_gate);
 }
 
 void main() {
@@ -423,7 +464,8 @@ void main() {
                 float rc_min = min(c0.r, min(c0.g, c0.b));
                 float rc_chroma = (rc_peak - rc_min) / max(rc_peak, 1e-4);
                 float chroma_focus = smoothstep(0.62, 0.94, rc_chroma);
-                vec3 rc_raw = c0.rgb * (eff_gi * mix(1.0, 0.78, chroma_focus));
+                float water_gi_damp = (is_water && !is_battle) ? 0.55 : 1.0;
+                vec3 rc_raw = c0.rgb * (eff_gi * water_gi_damp * mix(1.0, 0.78, chroma_focus));
                 float shoulder = mix(2.2, 2.85, chroma_focus);
                 hdr += rc_raw / (vec3(1.0) + rc_raw * shoulder);
             }
@@ -441,9 +483,11 @@ void main() {
             float steer_mag = length(blend_steer);
             vec2 cast_dir = steer_mag > 1e-4 ? (blend_steer / steer_mag) : vec2(0.0);
             float indoor_contact = eval_indoor_boot_contact(uv, mid_depth, cast_dir, clamp(steer_mag, 0.0, 1.0));
+            float dir_cast = modern_shadows ? eval_receiver_directional_cast(uv, mid_depth, cast_dir, day_factor) : 0.0;
             // shadow_params.z already incorporates continuity_shadow_opacity on the CPU side.
             float contact_scale = max(shadow_str, contact_str) * max(u_light.shadow_params.z, 0.0);
-            shadow_darken = max(shadow_darken, 0.48 * indoor_contact * contact_scale * outdoor_sky_lift);
+            float combined = max(0.48 * indoor_contact, mix(0.32, 0.38, day_factor) * dir_cast);
+            shadow_darken = max(shadow_darken, combined * contact_scale * outdoor_sky_lift);
         }
         // World-anchored ocean-water cloud-shadow dampening (tracks world XZ across boat/camera travel).
         if (is_water && !is_battle) {

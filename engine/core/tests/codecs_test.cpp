@@ -332,10 +332,23 @@ TEST_CASE("rules: ApplyPatchOperation and DataPipeline stages") {
            !pipe.AdvanceStage(DataStage::FinalFixes)));
     const auto all = pipe.Category("spell");
     REQUIRE(all.size() == 3u);
-    CHECK((all[0].id == "spell/bolt" && all[0].runtime_id == 0u && all[1].id == "spell/flare" &&
-           all[1].runtime_id == 1u && pipe.FindByRuntimeId("spell", 1u)->data.find("power")->AsI64() == 90 &&
+    // Append-only monotonic runtime IDs remain stable across Freeze/Unfreeze/Remove/Extend/Restore.
+    CHECK((all[0].id == "spell/flare" && all[0].runtime_id == 0u && all[1].id == "spell/ice" &&
+           all[1].runtime_id == 1u && all[2].id == "spell/bolt" && all[2].runtime_id == 2u &&
+           pipe.FindByRuntimeId("spell", 0u)->data.find("power")->AsI64() == 90 &&
            pipe.Find("spell", "spell/flare")->data.find("tags")->AsArray()->size() == 2u &&
            pipe.Find("spell", "spell/missing") == nullptr));
+
+    pipe.Unfreeze();
+    REQUIRE(pipe.Remove("spell", "spell/ice"));
+    CHECK((pipe.Find("spell", "spell/ice") == nullptr && pipe.FindByRuntimeId("spell", 1u) == nullptr &&
+           pipe.FindRuntimeId("spell", "spell/ice") == 1u && !pipe.IsActive("spell", "spell/ice")));
+    CHECK((pipe.Find("spell", "spell/bolt")->runtime_id == 2u && pipe.Extend("spell", "spell/aero", *ice).has_value() &&
+           pipe.Find("spell", "spell/aero")->runtime_id == 3u));
+    REQUIRE(pipe.Extend("spell", "spell/ice", *ice).has_value());
+    CHECK((pipe.Find("spell", "spell/ice")->runtime_id == 1u && pipe.IsActive("spell", "spell/ice")));
+    pipe.Freeze();
+    CHECK(pipe.Find("spell", "spell/aero")->runtime_id == 3u);
 }
 
 } // namespace

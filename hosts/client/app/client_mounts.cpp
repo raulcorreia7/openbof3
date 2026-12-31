@@ -382,14 +382,14 @@ CollectHostMountInputs(const Options& options, std::vector<Str>* out_effective_m
         }
     }
     if (!options.disc_url.empty()) {
-        auto source = io::RemoteRangeDiscSource::Connect(options.disc_url, platform::HttpGet);
+        auto source = io::RemoteRangeDiscSource::ConnectConditional(options.disc_url, platform::HttpGetConditional);
         if (!source) return std::unexpected(Str{"cannot open remote disc: "} + Str{io::VfsErrorName(source.error())});
         auto mount = platform::MakeIsoMount(std::move(*source));
         if (!mount) return std::unexpected(Str{"cannot mount remote disc: "} + Str{io::VfsErrorName(mount.error())});
         inputs.push_back({modding::MountLayerKind::Provider, "provider:remote-disc", std::move(*mount)});
     }
     if (!options.vfs_url.empty()) {
-        auto mount = io::RemoteVfsMount::Connect(options.vfs_url, platform::HttpGet);
+        auto mount = io::RemoteVfsMount::ConnectConditional(options.vfs_url, platform::HttpGetConditional);
         if (!mount) return std::unexpected(Str{"cannot mount remote VFS: "} + Str{io::VfsErrorName(mount.error())});
         inputs.push_back({modding::MountLayerKind::Provider, "provider:remote-vfs", std::move(*mount)});
     }

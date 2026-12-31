@@ -56,11 +56,11 @@ bool ValidateQuads(const contract::Quad2D* quads, usize count) noexcept {
     return true;
 }
 
-void WriteDrawQuads(RenderFrameOutput& output, const contract::DrawList2D& frame) noexcept {
+void WriteDrawQuads(RenderFrameOutput& output, const contract::DrawList2D& frame) {
     output.clear_color = Rgba(frame.clear_color);
     output.sprites = {};
     output.triangles.clear();
-    output.labels.clear();
+    output.labels = output.ui_commands.text_draws;
     output.images.clear();
     for (usize i = 0; i < frame.quad_count; ++i) {
         const auto& q = frame.quads[i];
@@ -109,8 +109,9 @@ void CopyHudTriangles(RenderFrameOutput& output, const contract::FrameHUD& hud) 
 }
 
 void CopyHudLabels(RenderFrameOutput& output, const contract::FrameHUD& hud) {
-    // Reuse existing String/vector capacity to avoid steady-state heap traffic.
-    output.labels.resize(hud.label_count);
+    // Reuse existing String/vector capacity to avoid steady-state heap traffic, preserving live UI text draws.
+    const usize extra = output.ui_commands.text_draws.size();
+    output.labels.resize(hud.label_count + extra);
     for (usize i = 0; i < hud.label_count; ++i) {
         const auto& src = hud.labels[i];
         auto& dst = output.labels[i];
@@ -120,6 +121,14 @@ void CopyHudLabels(RenderFrameOutput& output, const contract::FrameHUD& hud) {
         dst.text.assign(src.text);
         dst.rgba = Rgba(src.color);
         dst.layer = src.layer;
+        dst.has_explicit_shadow = false;
+        dst.shadow_enabled = false;
+        dst.shadow_rgba = Vec4{0.0f, 0.0f, 0.0f, 0.0f};
+        dst.bold = false;
+        dst.monospace = false;
+    }
+    for (usize i = 0; i < extra; ++i) {
+        output.labels[hud.label_count + i] = output.ui_commands.text_draws[i];
     }
 }
 
@@ -195,10 +204,10 @@ bool GameHost::CbDraw2d(void* host, const contract::DrawList2D* frame) noexcept 
     if (!ValidateQuads(frame->quads, frame->quad_count)) return false;
     try {
         output.quads.resize(frame->quad_count);
+        WriteDrawQuads(output, *frame);
     } catch (const std::bad_alloc&) {
         return false;
     }
-    WriteDrawQuads(output, *frame);
     return true;
 }
 

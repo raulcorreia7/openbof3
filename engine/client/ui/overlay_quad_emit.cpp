@@ -1,4 +1,3 @@
-#include <engine/core/quad_geometry.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include "overlay_rml_internal.hpp"
@@ -8,12 +7,12 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 
 namespace client {
 
 namespace {
 
-constexpr long kMaxChannelLong = 255L;
 constexpr core::usize kVerticesPerTriangle = 3u;
 constexpr core::usize kMaxClippedVerts = 8u;
 
@@ -49,15 +48,12 @@ struct TriangleEmitContext {
     core::u32 layer = 0u;
 };
 
-[[nodiscard]] core::Vec4 UnpremultiplyVertexColor(const OverlayVertex& v) noexcept {
-    const core::f32 a = static_cast<core::f32>(v.a) * internal::kInvByte;
-    if (a <= 0.0f) return core::Vec4{0.0f, 0.0f, 0.0f, 0.0f};
-    const core::f32 inv_a = 1.0f / a;
+[[nodiscard]] core::Vec4 PremultipliedVertexColor(const OverlayVertex& v) noexcept {
     return core::Vec4{
-        std::min(1.0f, (static_cast<core::f32>(v.r) * internal::kInvByte) * inv_a),
-        std::min(1.0f, (static_cast<core::f32>(v.g) * internal::kInvByte) * inv_a),
-        std::min(1.0f, (static_cast<core::f32>(v.b) * internal::kInvByte) * inv_a),
-        a,
+        static_cast<core::f32>(v.r) * internal::kInvByte,
+        static_cast<core::f32>(v.g) * internal::kInvByte,
+        static_cast<core::f32>(v.b) * internal::kInvByte,
+        static_cast<core::f32>(v.a) * internal::kInvByte,
     };
 }
 
@@ -117,29 +113,17 @@ template <class SignedDistFn>
     return ScissorRectF{x0, y0, x1, y1, true, x1 <= x0 || y1 <= y0};
 }
 
-void AppendUnpremultipliedImage(const OverlayTexture& tex, core::u32 layer, sim::RenderFrameOutput& out_frame) {
+void AppendPremultipliedImage(const OverlayTexture& tex, core::u32 layer, sim::RenderFrameOutput& out_frame) {
     sim::RenderImage img{};
     img.width = static_cast<core::u32>(std::max(0, tex.width));
     img.height = static_cast<core::u32>(std::max(0, tex.height));
     img.layer = layer;
+    img.asset_id = tex.id;
+    img.revision = tex.revision;
+    img.repeat = tex.repeat;
+    img.pixel_art = tex.pixel_art;
     img.rgba.resize(tex.rgba.size());
-    for (core::usize i = 0u; i + internal::kRgbaAlphaOffset < tex.rgba.size(); i += internal::kRgbaStride) {
-        const core::u8 a = tex.rgba[i + internal::kRgbaAlphaOffset];
-        if (a == 0u) {
-            img.rgba[i] = img.rgba[i + 1u] = img.rgba[i + 2u] = img.rgba[i + internal::kRgbaAlphaOffset] = std::byte{0};
-        } else if (a == internal::kWhiteChannel) {
-            for (core::usize c = 0u; c < internal::kRgbaStride; ++c) {
-                img.rgba[i + c] = static_cast<std::byte>(tex.rgba[i + c]);
-            }
-        } else {
-            const core::f32 inv_a = 255.0f / static_cast<core::f32>(a);
-            for (core::usize c = 0u; c < internal::kRgbaAlphaOffset; ++c) {
-                img.rgba[i + c] = static_cast<std::byte>(static_cast<core::u8>(
-                    std::clamp(std::lround(static_cast<core::f32>(tex.rgba[i + c]) * inv_a), 0L, kMaxChannelLong)));
-            }
-            img.rgba[i + internal::kRgbaAlphaOffset] = static_cast<std::byte>(a);
-        }
-    }
+    if (!tex.rgba.empty()) std::memcpy(img.rgba.data(), tex.rgba.data(), tex.rgba.size());
     out_frame.images.push_back(std::move(img));
 }
 
@@ -154,6 +138,7 @@ void EmitTriangleToFrame(const ClipTriangle& src, const TriangleEmitContext& ctx
     tri.has_vertex_colors = true;
     tri.layer = ctx.layer;
     tri.texture = ctx.tex_slot;
+    tri.blend = sim::BlendMode::PremultipliedAlpha;
     if (ctx.tex_slot != 0u) {
         tri.uv_a = core::Vec2{src.a.u * ctx.tex_w, src.a.v * ctx.tex_h};
         tri.uv_b = core::Vec2{src.b.u * ctx.tex_w, src.b.v * ctx.tex_h};
@@ -199,7 +184,7 @@ void EmitOverlayCommandQuads(const OverlayFrameOutput& rml_frame, const OverlayD
             .y = v.y + cmd.translate_y,
             .u = v.u,
             .v = v.v,
-            .rgba = UnpremultiplyVertexColor(v),
+            .rgba = PremultipliedVertexColor(v),
         };
     };
 
@@ -235,7 +220,7 @@ void EmitOverlayFrameQuads(const OverlayFrameOutput& overlay_frame, core::i32 vi
     ankerl::unordered_dense::map<core::u64, core::u32> tex_slots{};
     for (const OverlayTexture& tex : overlay_frame.textures) {
         if (tex.id == 0u || tex.width <= 0 || tex.height <= 0 || tex.rgba.empty()) continue;
-        AppendUnpremultipliedImage(tex, layer, out_frame);
+        AppendPremultipliedImage(tex, layer, out_frame);
         tex_slots.emplace(tex.id, static_cast<core::u32>(out_frame.images.size()));
     }
 

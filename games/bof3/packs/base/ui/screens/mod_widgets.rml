@@ -1,0 +1,21 @@
+<rml>
+<head>
+    <title>Mod Widgets</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/overlay_skin.rcss" />
+</head>
+<body data-model="bof3_ui">
+    <div id="mod-widgets-band" class="ui-window" data-if="mod_widgets.size > 0">
+        <div data-for="widget : mod_widgets" class="ui-row">
+            <button data-if="widget.is_button" data-action="mod-widget-click" data-attr-value="widget.id" class="ui-touch-target">{{widget.caption}}</button>
+            <span data-if="widget.is_label">{{widget.caption}}</span>
+            <div data-if="widget.is_progress" class="ui-stat-bar">
+                <span class="ui-muted">{{widget.caption}}</span>
+                <div class="ui-stat-bar-track">
+                    <div class="ui-bar-hp" data-style-width="(widget.percent != '' ? widget.percent : '0') + '%'"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

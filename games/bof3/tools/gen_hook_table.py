@@ -246,7 +246,7 @@ def render(
     lines = [
         "#pragma once",
         "",
-        '#include "games/bof3/bridge/mod_hook_bridge.hpp"',
+        '#include "games/bof3/bridge/ext/mod_hook_bridge.hpp"',
         "",
         "#include <array>",
         "#include <cstdint>",

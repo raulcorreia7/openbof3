@@ -97,6 +97,8 @@ public:
         m_logical_frame_base = frame_index;
         m_arena_frame_base = m_runtime.Memory().FrameBuffers().FrameIndex();
     }
+    void SetActiveLocale(StrView bcp47);
+    [[nodiscard]] StrView ActiveLocale() const noexcept { return m_active_locale_cache; }
 
     // Linux dl_iterate_phdr / Win32 GetModuleHandleW verification that a shared library is no longer mapped.
     [[nodiscard]] static bool IsLibraryMapped(StrView path_substring) noexcept;
@@ -186,6 +188,7 @@ private:
     static void CbVideoClose(void* host, u64 stream_handle) noexcept;
 
     void InitServiceTables() noexcept;
+    void SyncActiveLocaleService() noexcept;
     void OnPodBoundaryEvent(const PodBoundaryEvent& ev);
 
     [[nodiscard]] bool OpenShadowModule(StrView resolved_source, cstr entry_symbol, u64 generation,
@@ -195,6 +198,7 @@ private:
     enum class Activation : u8 { Load, Reload, Rollback };
     [[nodiscard]] bool ActivateLoadedModule(ResolvedModule&& mod, Activation activation, const HandoverState* handover);
 
+    void ClearModuleBindings() noexcept;
     void QuiesceAndSnapshot(bool is_reload, HandoverState* out_handover = nullptr);
     void CleanupShadowFile() noexcept;
 
@@ -231,6 +235,8 @@ private:
     ConnectionGroup m_host_internal_connections;
 
     std::vector<StrID> m_registered_systems;
+    Str m_active_locale_cache{};
+    usize m_extract_text_draw_count = 0u;
 };
 
 // --- Flat C ABI convenience helpers for GameModuleContract modules (zero C++ STL across DLL boundary) ---

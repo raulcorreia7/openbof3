@@ -1,3 +1,4 @@
+#include <engine/core/crash_report.hpp>
 #include <engine/core/vfs/vfs.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
@@ -780,9 +781,8 @@ TEST_CASE("engine_contract: submit_draw_meta validation, frame clear, and backwa
     EngineDrawMeta mixed[2] = {items[0], bad_class};
     CHECK_FALSE(hs.Render().SubmitDrawMeta(mixed, 2u));
 
-    // Null pointer with count > 0 and oversized count (> 65536) fail cleanly.
+    // Null pointer with count > 0 fails cleanly.
     CHECK_FALSE(hs.Render().SubmitDrawMeta(nullptr, 1u));
-    CHECK_FALSE(hs.Render().SubmitDrawMeta(items, 65537u));
 
     // Previous valid draw_meta must remain intact after all rejected calls.
     REQUIRE(br.frame.draw_meta.size() == 2u);
@@ -815,6 +815,170 @@ TEST_CASE("engine_contract: submit_draw_meta validation, frame clear, and backwa
            !null_cb_hs.Render().SupportsDrawMeta() && !null_cb_hs.Render().SubmitDrawMeta(items, 2u)));
 
     host.Unload();
+}
+
+TEST_CASE("engine_contract: v1.4 active_locale and EngineUI::draw_text box-aware UTF-8/CJK rendering") {
+    SimRuntime world;
+    auto& br = world.Bridge();
+    br.active_locale = "ja-JP";
+    GameHost host{world};
+    REQUIRE(host.LoadStatic([] { return &kValidStatic; }));
+
+    const EngineServices& svc = host.Services();
+    const contract::HostServices hs{&svc};
+    CHECK((contract::SupportsUiDrawText(&svc) && hs.UI().SupportsDrawText()));
+    REQUIRE(contract::ActiveLocale(&svc) != nullptr);
+    CHECK(StrView{contract::ActiveLocale(&svc)} == "ja-JP");
+    CHECK(StrView{hs.Runtime().ActiveLocale()} == "ja-JP");
+
+    host.SetActiveLocale("pt-BR");
+    REQUIRE(contract::ActiveLocale(&svc) != nullptr);
+    CHECK(StrView{contract::ActiveLocale(&svc)} == "pt-BR");
+
+    // Virtual 320x240 text draw with CJK + wrapping survives draw_2d and submit_hud.
+    const Str utf8_msg = "こんにちは世界 Hello World";
+    EngineUiTextDraw desc{};
+    desc.struct_size = static_cast<u32>(sizeof(EngineUiTextDraw));
+    desc.flags = ENGINE_UI_TEXT_FLAG_SHADOW | ENGINE_UI_TEXT_FLAG_BOLD | ENGINE_UI_TEXT_FLAG_MONOSPACE |
+                 ENGINE_UI_TEXT_FLAG_WRAP | ENGINE_UI_TEXT_FLAG_CLIP;
+    desc.utf8 = utf8_msg.c_str();
+    desc.utf8_size = utf8_msg.size();
+    desc.x = 24.0f;
+    desc.y = 160.0f;
+    desc.box_width = 96.0f;
+    desc.box_height = 48.0f;
+    desc.font_scale = 1.0f;
+    desc.line_height = 14.0f;
+    desc.viewport_w = 320u;
+    desc.viewport_h = 240u;
+    desc.color = EngineColor{1.0f, 1.0f, 1.0f, 1.0f};
+    desc.shadow_color = EngineColor{0.1f, 0.2f, 0.3f, 0.85f};
+    desc.clip = EngineScissorRect{0, 0, 320, 240, true};
+    desc.layer = 920u;
+    REQUIRE(hs.UI().DrawText(desc));
+    CHECK(br.frame.ui_commands.text_draws.size() >= 2u);
+    CHECK(br.frame.labels.size() == br.frame.ui_commands.text_draws.size());
+    const auto& first_lbl = br.frame.ui_commands.text_draws.front();
+    CHECK((first_lbl.has_explicit_shadow && first_lbl.shadow_enabled && first_lbl.bold && first_lbl.monospace &&
+           first_lbl.shadow_rgba.x == doctest::Approx(0.1f) && first_lbl.shadow_rgba.y == doctest::Approx(0.2f) &&
+           first_lbl.shadow_rgba.z == doctest::Approx(0.3f) && first_lbl.shadow_rgba.w == doctest::Approx(0.85f)));
+
+    const EngineDrawList dl{{0, 0, 0, 1}, nullptr, 0u};
+    REQUIRE(hs.Presentation().Draw2D(&dl));
+    CHECK(br.frame.labels.size() == br.frame.ui_commands.text_draws.size());
+
+    const EngineFrameHud hud{};
+    REQUIRE(hs.Presentation().SubmitHUD(&hud));
+    CHECK(br.frame.labels.size() == br.frame.ui_commands.text_draws.size());
+
+    // Invalid struct_size or NaN rejects cleanly.
+    EngineUiTextDraw bad = desc;
+    bad.struct_size = sizeof(EngineUiTextDraw) - 1u;
+    CHECK_FALSE(hs.UI().DrawText(bad));
+    bad = desc;
+    bad.x = std::nanf("");
+    CHECK_FALSE(hs.UI().DrawText(bad));
+
+    // Backward compatibility: older EngineServices / EngineUI without v1.4 tail.
+    EngineServices old_svc = svc;
+    old_svc.struct_size = static_cast<u32>(offsetof(EngineServices, active_locale));
+    CHECK(contract::ActiveLocale(&old_svc) == nullptr);
+    EngineUI old_ui = *svc.ui;
+    old_ui.struct_size = static_cast<u32>(offsetof(EngineUI, draw_text));
+    old_svc.ui = &old_ui;
+    CHECK_FALSE(contract::SupportsUiDrawText(&old_svc));
+
+    // Next Tick clears prior tick's text_draws.
+    host.Tick(1.0 / 60.0);
+    CHECK(br.frame.ui_commands.text_draws.empty());
+    host.Unload();
+
+    // Decoupled present: repeated RenderExtract() calls between ticks must preserve on_tick text_draws
+    // while clearing prior on_render_extract text_draws so labels never accumulate.
+    static const auto kDecoupledTick = [](const EngineServices* s, double) {
+        EngineUiTextDraw td{};
+        td.struct_size = static_cast<u32>(sizeof(EngineUiTextDraw));
+        td.utf8 = "tick_line";
+        td.utf8_size = 9u;
+        td.x = 10.0f;
+        td.y = 10.0f;
+        td.viewport_w = 320u;
+        td.viewport_h = 240u;
+        td.color = EngineColor{1.0f, 1.0f, 1.0f, 1.0f};
+        td.shadow_color = EngineColor{0.0f, 0.0f, 0.0f, 0.0f};
+        td.layer = 900u;
+        (void)s->ui->draw_text(s->host, &td);
+    };
+    static const auto kDecoupledExtract = [](const EngineServices* s, double) {
+        EngineUiTextDraw td{};
+        td.struct_size = static_cast<u32>(sizeof(EngineUiTextDraw));
+        td.flags = ENGINE_UI_TEXT_FLAG_SHADOW;
+        td.utf8 = "extract_line";
+        td.utf8_size = 12u;
+        td.x = 10.0f;
+        td.y = 24.0f;
+        td.viewport_w = 320u;
+        td.viewport_h = 240u;
+        td.color = EngineColor{1.0f, 1.0f, 1.0f, 1.0f};
+        td.shadow_color = EngineColor{0.0f, 0.0f, 0.0f, 0.5f};
+        td.layer = 901u;
+        (void)s->ui->draw_text(s->host, &td);
+    };
+    static const GameModuleApi kDecoupledApi{
+        .abi_version = ENGINE_CONTRACT_ABI_VERSION,
+        .struct_size = static_cast<u32>(sizeof(GameModuleApi)),
+        .state_schema_version = 1u,
+        .flags = ENGINE_GAME_MODULE_FLAG_RENDER_EXTRACT,
+        .game_id = "decoupled_text_test",
+        .game_version = "1.0.0",
+        .on_load = nullptr,
+        .on_quiesce = nullptr,
+        .on_unload = nullptr,
+        .on_tick = kDecoupledTick,
+        .on_render_extract = kDecoupledExtract,
+        .serialize_state = nullptr,
+        .deserialize_state = nullptr,
+    };
+    br.frame.labels.clear();
+    REQUIRE(host.LoadStatic([] { return &kDecoupledApi; }));
+    host.Tick(1.0 / 60.0);
+    CHECK(br.frame.ui_commands.text_draws.size() == 1u);
+    CHECK(br.frame.labels.size() == 1u);
+    for (int i = 0; i < 4; ++i) {
+        host.RenderExtract(0.25 * static_cast<f64>(i));
+        CHECK(br.frame.ui_commands.text_draws.size() == 2u);
+        CHECK(br.frame.labels.size() == 2u);
+    }
+    host.Unload();
+}
+
+TEST_CASE("engine_contract: FormatFlightInputMask matches contract::kInput* bitmask without offset") {
+    CHECK(core::FormatFlightInputMask(contract::kInputNone) == "none");
+    CHECK(core::FormatFlightInputMask(contract::kInputUp) == "up");
+    CHECK(core::FormatFlightInputMask(contract::kInputDown) == "down");
+    CHECK(core::FormatFlightInputMask(contract::kInputLeft) == "left");
+    CHECK(core::FormatFlightInputMask(contract::kInputRight) == "right");
+    CHECK(core::FormatFlightInputMask(contract::kInputConfirm) == "confirm");
+    CHECK(core::FormatFlightInputMask(contract::kInputCancel) == "cancel");
+    CHECK(core::FormatFlightInputMask(contract::kInputMenu) == "menu");
+    CHECK(core::FormatFlightInputMask(contract::kInputAuxNorth) == "aux_north");
+    CHECK(core::FormatFlightInputMask(contract::kInputSave) == "save");
+    CHECK(core::FormatFlightInputMask(contract::kInputLoad) == "load");
+    CHECK(core::FormatFlightInputMask(contract::kInputRewind) == "rewind");
+    CHECK(core::FormatFlightInputMask(contract::kInputReload) == "reload");
+    CHECK(core::FormatFlightInputMask(contract::kInputNext) == "next");
+    CHECK(core::FormatFlightInputMask(contract::kInputPrevious) == "previous");
+    CHECK(core::FormatFlightInputMask(contract::kInputAuxWest) == "aux_west");
+    CHECK(core::FormatFlightInputMask(contract::kInputAction) == "action");
+    CHECK(core::FormatFlightInputMask(contract::kInputLeader) == "leader");
+    CHECK(core::FormatFlightInputMask(contract::kInputLeftTrigger) == "l2");
+    CHECK(core::FormatFlightInputMask(contract::kInputRightTrigger) == "r2");
+    CHECK(core::FormatFlightInputMask(contract::kInputSelect) == "select");
+    CHECK(core::FormatFlightInputMask(contract::kInputLeftStick) == "l3");
+    CHECK(core::FormatFlightInputMask(contract::kInputRightStick) == "r3");
+    CHECK(core::FormatFlightInputMask(contract::kInputAuxNorth | contract::kInputNext | contract::kInputPrevious |
+                                      contract::kInputAuxWest | contract::kInputLeftStick |
+                                      contract::kInputRightStick) == "aux_north+next+previous+aux_west+l3+r3");
 }
 
 } // namespace

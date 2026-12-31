@@ -221,7 +221,16 @@ Str RangeSpec(HttpByteRange range) {
     return std::to_string(range.first) + "-" + std::to_string(range.last);
 }
 
-Expected<HttpRangeResponse, ReadError> ReadResponse(Socket socket, Opt<HttpByteRange> range) {
+bool IsSafeHeaderValue(StrView value) noexcept {
+    constexpr unsigned char kSpace = 0x20u;
+    constexpr unsigned char kDelete = 0x7fu;
+    return !std::ranges::any_of(value, [](char c) noexcept {
+        const auto uc = static_cast<unsigned char>(c);
+        return uc < kSpace || uc == kDelete;
+    });
+}
+
+Expected<HttpRangeResponse, ReadError> ReadResponse(Socket socket, Opt<HttpByteRange> range, bool allow_precond_fail) {
     ResponseReader reader{socket};
     const auto status_line = reader.Line();
     if (!status_line) return kFailed;
@@ -230,10 +239,13 @@ Expected<HttpRangeResponse, ReadError> ReadResponse(Socket socket, Opt<HttpByteR
     if (!line.starts_with(kPrefix) && !line.starts_with("HTTP/1.0 ")) return kFailed;
     const auto code = line.substr(kPrefix.size());
     const auto status = ParseNumber(code.substr(0u, code.find(' ')));
-    if (status != HttpRangeResponse::kOK && status != HttpRangeResponse::kPartialContent) return kFailed;
+    const bool ok_status = status == HttpRangeResponse::kOK || status == HttpRangeResponse::kPartialContent ||
+                           (allow_precond_fail && status == HttpRangeResponse::kPreconditionFailed);
+    if (!ok_status) return kFailed;
 
     Opt<u64> length;
     bool chunked = false;
+    Str etag;
     for (;;) {
         const auto header = reader.Line();
         if (!header) return kFailed;
@@ -250,12 +262,20 @@ Expected<HttpRangeResponse, ReadError> ReadResponse(Socket socket, Opt<HttpByteR
             if (chunked || !EqualsIgnoreCaseAscii(value, "chunked")) return kFailed;
             chunked = true;
         } else if (EqualsIgnoreCaseAscii(name, "Content-Range")) {
-            if (!range || !value.starts_with("bytes " + RangeSpec(*range) + "/")) return kFailed;
+            if (status == HttpRangeResponse::kPartialContent &&
+                (!range || !value.starts_with("bytes " + RangeSpec(*range) + "/"))) {
+                return kFailed;
+            }
+        } else if (EqualsIgnoreCaseAscii(name, "ETag")) {
+            etag = Str{value};
         }
     }
 
+    if (status == HttpRangeResponse::kPreconditionFailed) {
+        return HttpRangeResponse{static_cast<u16>(*status), {}, std::move(etag)};
+    }
     if (chunked == length.has_value()) return kFailed;
-    HttpRangeResponse result{static_cast<u16>(*status), {}};
+    HttpRangeResponse result{static_cast<u16>(*status), {}, std::move(etag)};
     const u64 limit = range ? range->last - range->first + 1u : result.body.max_size();
     if (chunked) {
         if (!ReadChunks(reader, result.body, limit)) return kFailed;
@@ -265,11 +285,11 @@ Expected<HttpRangeResponse, ReadError> ReadResponse(Socket socket, Opt<HttpByteR
     return result;
 }
 
-} // namespace
-
-core::Expected<io::HttpRangeResponse, io::ReadError> HttpGet(core::StrView url, core::Opt<io::HttpByteRange> range) {
+Expected<HttpRangeResponse, ReadError> ExecuteHttpGet(StrView url, const io::HttpRequestOptions& req,
+                                                      bool allow_precond_fail) {
     const auto endpoint = ParseURL(url);
-    if (!endpoint || (range && range->last < range->first)) return kFailed;
+    if (!endpoint || (req.range && req.range->last < req.range->first)) return kFailed;
+    if (!IsSafeHeaderValue(req.if_match) || !IsSafeHeaderValue(req.if_range)) return kFailed;
 #if defined(_WIN32)
     WSADATA data{};
     if (::WSAStartup(MAKEWORD(2, 2), &data) != 0) return kFailed;
@@ -279,10 +299,23 @@ core::Expected<io::HttpRangeResponse, io::ReadError> HttpGet(core::StrView url, 
     if (!socket) return kFailed;
     core::Str request = "GET " + core::Str{endpoint->target} + " HTTP/1.1\r\nHost: " + core::Str{endpoint->authority} +
                         "\r\nConnection: close\r\nAccept-Encoding: identity\r\n";
-    if (range) request += "Range: bytes=" + RangeSpec(*range) + "\r\n";
+    if (req.range) request += "Range: bytes=" + RangeSpec(*req.range) + "\r\n";
+    if (!req.if_match.empty()) request += "If-Match: " + core::Str{req.if_match} + "\r\n";
+    if (!req.if_range.empty()) request += "If-Range: " + core::Str{req.if_range} + "\r\n";
     request += "\r\n";
     if (!SendAll(socket.Get(), request)) return kFailed;
-    return ReadResponse(socket.Get(), range);
+    return ReadResponse(socket.Get(), req.range, allow_precond_fail);
+}
+
+} // namespace
+
+core::Expected<io::HttpRangeResponse, io::ReadError> HttpGet(core::StrView url, core::Opt<io::HttpByteRange> range) {
+    return ExecuteHttpGet(url, io::HttpRequestOptions{.range = range}, false);
+}
+
+core::Expected<io::HttpRangeResponse, io::ReadError> HttpGetConditional(core::StrView url,
+                                                                        const io::HttpRequestOptions& req) {
+    return ExecuteHttpGet(url, req, true);
 }
 
 } // namespace platform

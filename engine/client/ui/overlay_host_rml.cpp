@@ -427,7 +427,7 @@ void OverlayHost::Resize(core::i32 viewport_width, core::i32 viewport_height) {
 
 void OverlayHost::SetDpRatio(core::f32 dp_ratio) {
     if (!IsInitialized() || m_impl->context == nullptr) return;
-    constexpr core::f32 kMinDp = 0.5f;
+    constexpr core::f32 kMinDp = 0.75f;
     constexpr core::f32 kMaxDp = 4.0f;
     const core::f32 clamped = std::clamp(dp_ratio, kMinDp, kMaxDp);
     auto& runtime = GlobalRmlRuntime();
@@ -610,6 +610,23 @@ bool OverlayHost::LoadDefaultDocument() {
     return LoadDocumentFromMemory(kDefaultFallbackHudMarkup);
 }
 
+void OverlayHost::HideAllDocuments() {
+    if (!IsInitialized() || m_impl->context == nullptr) return;
+    auto& runtime = GlobalRmlRuntime();
+    std::scoped_lock lock{runtime.mutex};
+    ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->elapsed};
+    bool changed = false;
+    for (core::i32 i = 0; i < m_impl->context->GetNumDocuments(); ++i) {
+        if (auto* doc = m_impl->context->GetDocument(i); doc != nullptr && doc->IsVisible()) {
+            doc->Hide();
+            changed = true;
+        }
+    }
+    if (changed) {
+        ++m_impl->content_generation;
+    }
+}
+
 void OverlayHost::UnloadAllDocuments() {
     if (!IsInitialized() || m_impl->context == nullptr) return;
     auto& runtime = GlobalRmlRuntime();
@@ -694,6 +711,7 @@ bool OverlayHost::LoadDocumentFromMemory(core::StrView) {
 bool OverlayHost::LoadDefaultDocument() {
     return false;
 }
+void OverlayHost::HideAllDocuments() {}
 void OverlayHost::UnloadAllDocuments() {}
 core::i32 OverlayHost::MeasureTextWidth(core::StrView, core::i32) const {
     return 0;

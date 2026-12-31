@@ -57,7 +57,8 @@ void RmlRenderBackend::Reset() {
 namespace {
 
 constexpr core::f32 kRepeatTileEpsilon = 1e-3f;
-constexpr core::usize kMaxRepeatTilesPerAxis = 64u;
+constexpr core::usize kMaxRepeatTilesPerAxis = 512u;
+constexpr core::usize kMaxRepeatTilesTotal = 65536u;
 constexpr core::usize kQuadVertCount = 4u;
 constexpr core::usize kQuadIdxCount = 6u;
 
@@ -84,12 +85,21 @@ constexpr core::usize kQuadIdxCount = 6u;
         min_v = std::min(min_v, vertices[i].tex_coord.y);
         max_v = std::max(max_v, vertices[i].tex_coord.y);
     }
+    if (!std::isfinite(min_x) || !std::isfinite(max_x) || !std::isfinite(min_y) || !std::isfinite(max_y) ||
+        !std::isfinite(min_u) || !std::isfinite(max_u) || !std::isfinite(min_v) || !std::isfinite(max_v)) {
+        return false;
+    }
     const core::f32 span_u = max_u - min_u;
     const core::f32 span_v = max_v - min_v;
     const core::f32 span_x = max_x - min_x;
     const core::f32 span_y = max_y - min_y;
-    if (span_x <= kRepeatTileEpsilon || span_y <= kRepeatTileEpsilon || span_u <= kRepeatTileEpsilon ||
-        span_v <= kRepeatTileEpsilon) {
+    constexpr core::f32 kMaxRepeatSpan = static_cast<core::f32>(kMaxRepeatTilesPerAxis);
+    constexpr core::f32 kMaxAbsUvCoord = 1e6f;
+    if (!std::isfinite(span_x) || !std::isfinite(span_y) || !std::isfinite(span_u) || !std::isfinite(span_v) ||
+        span_x <= kRepeatTileEpsilon || span_y <= kRepeatTileEpsilon || span_u <= kRepeatTileEpsilon ||
+        span_v <= kRepeatTileEpsilon || span_u > kMaxRepeatSpan || span_v > kMaxRepeatSpan ||
+        std::abs(min_u) > kMaxAbsUvCoord || std::abs(max_u) > kMaxAbsUvCoord || std::abs(min_v) > kMaxAbsUvCoord ||
+        std::abs(max_v) > kMaxAbsUvCoord) {
         return false;
     }
     if (min_u >= -kRepeatTileEpsilon && max_u <= 1.0f + kRepeatTileEpsilon && min_v >= -kRepeatTileEpsilon &&
@@ -113,7 +123,10 @@ constexpr core::usize kQuadIdxCount = 6u;
     const auto v_end = static_cast<core::i32>(std::ceil(max_v));
     const core::usize tiles_x = static_cast<core::usize>(std::max(1, u_end - u_start));
     const core::usize tiles_y = static_cast<core::usize>(std::max(1, v_end - v_start));
-    if (tiles_x > kMaxRepeatTilesPerAxis || tiles_y > kMaxRepeatTilesPerAxis) return false;
+    if (tiles_x > kMaxRepeatTilesPerAxis || tiles_y > kMaxRepeatTilesPerAxis ||
+        tiles_x * tiles_y > kMaxRepeatTilesTotal) {
+        return false;
+    }
 
     out.vertices.reserve(tiles_x * tiles_y * kQuadVertCount);
     out.indices.reserve(tiles_x * tiles_y * kQuadIdxCount);
@@ -266,18 +279,42 @@ void WritePremulPixel(std::vector<core::u8>& rgba, core::i32 width, core::i32 x,
     rgba[base + 3u] = a;
 }
 
+[[nodiscard]] core::Opt<core::Str> ResolveChromeSlotFilename(core::StrView source) {
+    if (auto game_slot = ResolveGameUiChromeFilename(source); game_slot.has_value()) return game_slot;
+    constexpr core::StrView kChromePrefix = "ui/chrome/";
+    const core::usize pos = source.find(kChromePrefix);
+    if (pos == core::StrView::npos) return std::nullopt;
+    core::StrView tail = source.substr(pos + kChromePrefix.size());
+    if (const core::usize q = tail.find_first_of("?#"); q != core::StrView::npos) tail = tail.substr(0u, q);
+    if (tail.empty() || tail.contains("..") || tail.contains('/') || tail.contains('\\') || tail.contains('\0')) {
+        return std::nullopt;
+    }
+    if (tail == "window_frame") return core::Str{"window_frame_9slice.png"};
+    if (!tail.contains('.')) return core::Str{tail} + ".png";
+    return core::Str{tail};
+}
+
+void ApplyChromeTextureFlags(core::StrView source, StoredTexture& tex) {
+    const auto slot = ResolveChromeSlotFilename(source);
+    if (!slot.has_value()) return;
+    tex.pixel_art = true;
+    tex.repeat = (*slot == "panel_tile.png" || *slot == "dividers.png" || *slot == "hp_ap_gauge.png");
+}
+
 [[nodiscard]] core::Opt<StoredTexture> TrySynthesizeChromeFallback(core::StrView source, core::u64 revision) {
-    if (!source.contains("ui/chrome/")) return std::nullopt;
+    const auto slot = ResolveChromeSlotFilename(source);
+    if (!slot.has_value()) return std::nullopt;
     auto make_tex = [&](core::i32 w, core::i32 h) {
         StoredTexture t{};
         t.width = w;
         t.height = h;
         t.revision = revision;
+        ApplyChromeTextureFlags(source, t);
         t.rgba.assign(static_cast<core::usize>(w) * static_cast<core::usize>(h) * internal::kRgbaStride, 0u);
         return t;
     };
 
-    if (source.ends_with("window_frame_9slice.png")) {
+    if (*slot == "window_frame_9slice.png") {
         constexpr core::i32 kDim = 40;
         StoredTexture t = make_tex(kDim, kDim);
         for (core::i32 y = 0; y < kDim; ++y) {
@@ -289,17 +326,14 @@ void WritePremulPixel(std::vector<core::u8>& rgba, core::i32 width, core::i32 x,
                     WritePremulPixel(t.rgba, kDim, x, y, 232u, 238u, 252u, 255u);
                 } else if (edge == 3 || edge == 4) {
                     WritePremulPixel(t.rgba, kDim, x, y, 110u, 148u, 232u, 255u);
-                } else {
-                    const auto grad = static_cast<core::u8>(std::clamp((y * 16) / kDim, 0, 16));
-                    WritePremulPixel(t.rgba, kDim, x, y, static_cast<core::u8>(18u + grad / 2u),
-                                     static_cast<core::u8>(48u + grad), static_cast<core::u8>(132u + grad), 244u);
                 }
+                // Center interior remains transparent so tiled panel_tile renders underneath.
             }
         }
         return t;
     }
 
-    if (source.ends_with("panel_tile.png")) {
+    if (*slot == "panel_tile.png") {
         constexpr core::i32 kDim = 16;
         StoredTexture t = make_tex(kDim, kDim);
         for (core::i32 y = 0; y < kDim; ++y) {
@@ -314,7 +348,7 @@ void WritePremulPixel(std::vector<core::u8>& rgba, core::i32 width, core::i32 x,
         return t;
     }
 
-    if (source.ends_with("cursor_hand.png")) {
+    if (*slot == "cursor_hand.png") {
         constexpr core::i32 kDim = 16;
         StoredTexture t = make_tex(kDim, kDim);
         for (core::i32 y = 2; y < kDim - 2; ++y) {
@@ -332,7 +366,7 @@ void WritePremulPixel(std::vector<core::u8>& rgba, core::i32 width, core::i32 x,
         return t;
     }
 
-    if (source.ends_with("hp_ap_gauge.png")) {
+    if (*slot == "hp_ap_gauge.png") {
         constexpr core::i32 kW = 16;
         constexpr core::i32 kH = 12;
         StoredTexture t = make_tex(kW, kH);
@@ -348,7 +382,7 @@ void WritePremulPixel(std::vector<core::u8>& rgba, core::i32 width, core::i32 x,
         return t;
     }
 
-    if (source.ends_with("dividers.png")) {
+    if (*slot == "dividers.png") {
         constexpr core::i32 kW = 16;
         constexpr core::i32 kH = 4;
         StoredTexture t = make_tex(kW, kH);
@@ -360,7 +394,7 @@ void WritePremulPixel(std::vector<core::u8>& rgba, core::i32 width, core::i32 x,
         return t;
     }
 
-    if (source.ends_with("corner_ornaments.png")) {
+    if (*slot == "corner_ornaments.png") {
         constexpr core::i32 kDim = 32;
         StoredTexture t = make_tex(kDim, kDim);
         for (core::i32 qy = 0; qy < 2; ++qy) {
@@ -378,7 +412,7 @@ void WritePremulPixel(std::vector<core::u8>& rgba, core::i32 width, core::i32 x,
         return t;
     }
 
-    if (source.ends_with("icons_8x8.png")) {
+    if (*slot == "icons_8x8.png") {
         constexpr core::i32 kDim = 16;
         StoredTexture t = make_tex(kDim, kDim);
         for (core::i32 y = 1; y < 7; ++y) {
@@ -399,6 +433,7 @@ void WritePremulPixel(std::vector<core::u8>& rgba, core::i32 width, core::i32 x,
 Rml::TextureHandle RmlRenderBackend::LoadTexture(Rml::Vector2i& texture_dimensions, const Rml::String& source) {
     const core::u64 rev = m_next_texture_revision++;
     if (auto decoded = TryDecodePremulTexture(source, rev); decoded.has_value()) {
+        ApplyChromeTextureFlags(source, *decoded);
         texture_dimensions = Rml::Vector2i{decoded->width, decoded->height};
         const core::u64 id = m_next_texture_id++;
         m_textures.emplace(id, std::move(*decoded));
@@ -462,6 +497,8 @@ void RmlRenderBackend::CollectReferencedTextures(OverlayFrameOutput& out_frame) 
             .width = it->second.width,
             .height = it->second.height,
             .revision = it->second.revision,
+            .repeat = it->second.repeat,
+            .pixel_art = it->second.pixel_art,
             .rgba = it->second.rgba,
         });
     }

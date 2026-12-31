@@ -1,4 +1,4 @@
-/* Canonical design tokens for the single royal-blue Breath of Fire III RmlUi skin. */
+/* Canonical design tokens for the single royal-blue Breath of Fire III classic UI skin. */
 body {
     --space-xs: 4dp;
     --space-sm: 8dp;
@@ -38,10 +38,11 @@ body {
     --optical-cap-height-align: middle;
     --optical-cap-height-offset: 1dp;
 
-    --safe-inset-top: 24dp;
-    --safe-inset-right: 32dp;
-    --safe-inset-bottom: 24dp;
-    --safe-inset-left: 32dp;
+    /* SMPTE ST 2046-1 90% Title Safe insets (5% per edge). */
+    --safe-inset-top: 5%;
+    --safe-inset-right: 5%;
+    --safe-inset-bottom: 5%;
+    --safe-inset-left: 5%;
 
     --layer-hud: 10;
     --layer-menu: 40;

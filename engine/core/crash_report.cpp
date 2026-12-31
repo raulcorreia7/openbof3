@@ -24,12 +24,13 @@ struct FlightButtonName {
     u32 bit;
 };
 
-constexpr std::array<FlightButtonName, 20> kFlightButtons{{
-    {"up", 1u << 0u},        {"down", 1u << 1u},   {"left", 1u << 2u},      {"right", 1u << 3u},
-    {"confirm", 1u << 4u},   {"cancel", 1u << 5u}, {"menu", 1u << 6u},      {"aux_west", 1u << 8u},
-    {"aux_north", 1u << 9u}, {"save", 1u << 10u},  {"load", 1u << 11u},     {"rewind", 1u << 12u},
-    {"reload", 1u << 13u},   {"next", 1u << 14u},  {"previous", 1u << 17u}, {"action", 1u << 18u},
-    {"leader", 1u << 19u},   {"l2", 1u << 20u},    {"r2", 1u << 21u},       {"select", 1u << 22u},
+constexpr std::array<FlightButtonName, 22> kFlightButtons{{
+    {"up", 1u << 0u},      {"down", 1u << 1u},      {"left", 1u << 2u},      {"right", 1u << 3u},
+    {"confirm", 1u << 4u}, {"cancel", 1u << 5u},    {"menu", 1u << 6u},      {"aux_north", 1u << 8u},
+    {"save", 1u << 9u},    {"load", 1u << 10u},     {"rewind", 1u << 11u},   {"reload", 1u << 12u},
+    {"next", 1u << 13u},   {"previous", 1u << 14u}, {"aux_west", 1u << 17u}, {"action", 1u << 18u},
+    {"leader", 1u << 19u}, {"l2", 1u << 20u},       {"r2", 1u << 21u},       {"select", 1u << 22u},
+    {"l3", 1u << 23u},     {"r3", 1u << 24u},
 }};
 
 [[nodiscard]] bool IsValidBundleId(StrView id) noexcept {

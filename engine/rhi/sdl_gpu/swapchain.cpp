@@ -3,6 +3,7 @@
 
 #include "internal.hpp"
 
+#include <algorithm>
 #include <bit>
 
 namespace rhi {
@@ -10,6 +11,9 @@ namespace rhi {
 using namespace internal;
 
 namespace {
+
+constexpr u32 kMinAllowedFramesInFlight = 1u;
+constexpr u32 kMaxAllowedFramesInFlight = 3u;
 
 [[nodiscard]] TextureFormat FromSdlTextureFormat(SDL_GPUTextureFormat fmt) noexcept {
     switch (fmt) {
@@ -75,6 +79,7 @@ namespace {
 bool Device::ClaimWindow(WindowHandle window) {
     if (m_impl->gpu == nullptr || !window) return false;
     if (!SDL_ClaimWindowForGPUDevice(m_impl->gpu, static_cast<SDL_Window*>(window.native))) return false;
+    (void)SDL_SetGPUAllowedFramesInFlight(m_impl->gpu, m_impl->allowed_frames_in_flight);
     m_impl->window_compositions[WindowKey(window.native)] = SwapchainComposition::SDR;
     return true;
 }
@@ -113,6 +118,14 @@ bool Device::ConfigureSwapchain(WindowHandle window, SwapchainComposition prefer
     }
     m_impl->window_compositions[WindowKey(window.native)] = selected_comp;
     return true;
+}
+
+bool Device::SetAllowedFramesInFlight(u32 allowed_frames_in_flight) {
+    if (m_impl == nullptr) return false;
+    const u32 clamped = std::clamp(allowed_frames_in_flight, kMinAllowedFramesInFlight, kMaxAllowedFramesInFlight);
+    m_impl->allowed_frames_in_flight = clamped;
+    if (m_impl->gpu == nullptr) return true;
+    return SDL_SetGPUAllowedFramesInFlight(m_impl->gpu, clamped);
 }
 
 SwapchainComposition Device::GetSwapchainComposition(WindowHandle window) const noexcept {

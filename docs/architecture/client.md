@@ -99,7 +99,7 @@ Run `make run ARGS="--mod games/bof3/packs/escape_rule"`. The [example](../../ga
 
 ## Recolour the title palette
 
-The title artwork palette lives in `DEMO.EMI` slot 7 (`emi/bin/etc/demo.emi/7.bin`), loaded through [emi_bridge.cpp](../../games/bof3/bridge/emi_bridge.cpp) and rendered by [openbof_video_bridge.cpp](../../games/bof3/bridge/openbof_video_bridge.cpp). To replace it, place a same-length modified palette binary at `emi/bin/etc/demo.emi/7.bin` inside a pack directory with a root `pack.toml`, then launch with `--mod`:
+The title artwork palette lives in `DEMO.EMI` slot 7 (`emi/bin/etc/demo.emi/7.bin`), loaded through [emi_bridge.cpp](../../games/bof3/bridge/ext/emi_bridge.cpp) and rendered by [video_bridge.cpp](../../games/bof3/bridge/video/video_bridge.cpp). To replace it, place a same-length modified palette binary at `emi/bin/etc/demo.emi/7.bin` inside a pack directory with a root `pack.toml`, then launch with `--mod`:
 
 ```sh
 make run ARGS="--mod /path/to/your-title-pack"
@@ -178,7 +178,7 @@ Strict paired playback accepts the CUE or a folder with one CUE. It verifies bot
 
 The [client host](../../hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/assets/import/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/assets/schema/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
 
-[GameHost](../../engine/sim/module/game_host.cpp) loads [game.so](../../games/bof3/bridge/game_module.cpp), which wraps the native BOF3 decomp host in [decomp_module_host.cpp](../../games/bof3/bridge/decomp_module_host.cpp). Use distinct save profiles when running separate worlds. The [bridge runtime tests](../../games/bof3/bridge/tests/bridge_runtime_test.cpp) and [runtime rules tests](../../games/bof3/tests/field_rules_test.cpp) verify module lifecycle, snapshot fingerprinting, video decoding, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the C ABI tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
+[GameHost](../../engine/sim/module/game_host.cpp) loads [game.so](../../games/bof3/bridge/host/game_module.cpp), which wraps the native BOF3 decomp host in [decomp_module_host.cpp](../../games/bof3/bridge/host/decomp_module_host.cpp). Use distinct save profiles when running separate worlds. The [bridge runtime tests](../../games/bof3/bridge/tests/bridge_runtime_test.cpp) and [runtime rules tests](../../games/bof3/tests/field_rules_test.cpp) verify module lifecycle, snapshot fingerprinting, video decoding, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the C ABI tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
 
 The default renderer uses SDL_GPU. Headless builds use the null backend. Mode, input, and session timing remain independent of GPU selection. Use `--size 960x720` to change the initial viewport.
 
@@ -190,7 +190,7 @@ Cook a standalone `.zip` archive from a user-supplied USA disc with `engine_cook
 build/linux-dev/bin/openbof --disc "$BOF3_DISC" --cook-pack build/bof3_campaign.zip
 ```
 
-Boot the cooked archive directly without `bof3_importer.so` in either host. [`decomp_module_host.cpp`](../../games/bof3/bridge/decomp_module_host.cpp) mounts disc and pack resources over `AsyncVFS`, and [`cooked_content.hpp`](../../games/bof3/assets/schema/cooked_content.hpp) defines the cooked archive chunk layout:
+Boot the cooked archive directly without `bof3_importer.so` in either host. [`decomp_module_host.cpp`](../../games/bof3/bridge/host/decomp_module_host.cpp) mounts disc and pack resources over `AsyncVFS`, and [`cooked_content.hpp`](../../games/bof3/assets/schema/cooked_content.hpp) defines the cooked archive chunk layout:
 
 ```sh
 build/linux-dev/bin/openbof --pack build/bof3_campaign.zip

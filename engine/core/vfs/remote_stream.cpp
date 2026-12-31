@@ -13,11 +13,11 @@ namespace {
 
 using namespace core;
 
-Expected<json::Value, VfsError> FetchMetadata(Str& base, StrView endpoint, const HttpRangeTransport& transport) {
+Expected<json::Value, VfsError> FetchMetadata(Str& base, StrView endpoint, const HttpConditionalTransport& transport) {
     while (base.ends_with('/')) base.pop_back();
     if (base.empty() || !transport || base.find_first_of("?#") != Str::npos)
         return std::unexpected(VfsError::InvalidPath);
-    auto response = transport(base + Str{endpoint}, std::nullopt);
+    auto response = transport(base + Str{endpoint}, HttpRequestOptions{});
     if (!response || response->status != HttpRangeResponse::kOK) return std::unexpected(VfsError::Io);
     if (response->body.empty()) return std::unexpected(VfsError::Corrupt);
     const StrView text{reinterpret_cast<const char*>(response->body.data()), response->body.size()};
@@ -26,11 +26,29 @@ Expected<json::Value, VfsError> FetchMetadata(Str& base, StrView endpoint, const
     return std::move(*parsed);
 }
 
-RangeFetchFn FetchRanges(Str url, u64 size, HttpRangeTransport transport) {
-    return [url = std::move(url), size,
+HttpConditionalTransport AdaptTransport(HttpRangeTransport transport) {
+    if (!transport) return {};
+    return [transport = std::move(transport)](StrView url, const HttpRequestOptions& req) {
+        return transport(url, req.range);
+    };
+}
+
+RangeFetchFn FetchRanges(Str url, u64 size, Str expected_etag, HttpConditionalTransport transport) {
+    return [url = std::move(url), size, expected_etag = std::move(expected_etag),
             transport = std::move(transport)](u64 offset, MutByteSpan out) -> Expected<usize, ReadError> {
-        auto response = transport(url, HttpByteRange{offset, offset + out.size() - 1u});
+        const HttpRequestOptions req{
+            .range = HttpByteRange{offset, offset + out.size() - 1u},
+            .if_match = expected_etag,
+            .if_range = expected_etag,
+        };
+        auto response = transport(url, req);
         if (!response) return std::unexpected(response.error());
+        if (response->status == HttpRangeResponse::kPreconditionFailed) {
+            return std::unexpected(ReadError::SourceFailed);
+        }
+        if (!expected_etag.empty() && !response->etag.empty() && response->etag != expected_etag) {
+            return std::unexpected(ReadError::SourceFailed);
+        }
         // A server ignoring Range can only satisfy a request for the entire object.
         const bool whole = offset == 0u && out.size() == size && response->status == HttpRangeResponse::kOK;
         if ((!whole && response->status != HttpRangeResponse::kPartialContent) || response->body.size() != out.size()) {
@@ -68,7 +86,7 @@ Str EncodePath(StrView path) {
 }
 
 constexpr usize kRemoteDiscMaxCachedChunks = 512u;
-constexpr usize kRemoteDiscMaxReadaheadChunks = 1u;
+constexpr usize kRemoteDiscMaxReadaheadChunks = 8u;
 
 struct SharedRemoteDiscRegistry {
     std::mutex mutex{};
@@ -121,13 +139,19 @@ Opt<StrView> ResolveDiscDigest(const json::Value& info) {
 
 } // namespace
 
-RemoteRangeDiscSource::RemoteRangeDiscSource(u64 size, u32 sector_size, core::StrView sha256, RangeFetchFn fetch)
+RemoteRangeDiscSource::RemoteRangeDiscSource(u64 size, u32 sector_size, core::StrView sha256, core::StrView etag,
+                                             RangeFetchFn fetch)
     : m_source(size, std::move(fetch), ChunkedRangeSource::kDefaultChunkSize, kRemoteDiscMaxCachedChunks,
                kRemoteDiscMaxReadaheadChunks),
-      m_sector_size(sector_size), m_sha256(sha256) {}
+      m_sector_size(sector_size), m_sha256(sha256), m_etag(etag) {}
 
 core::Expected<std::shared_ptr<RemoteRangeDiscSource>, VfsError>
 RemoteRangeDiscSource::Connect(core::Str base_url, HttpRangeTransport transport) {
+    return ConnectConditional(std::move(base_url), AdaptTransport(std::move(transport)));
+}
+
+core::Expected<std::shared_ptr<RemoteRangeDiscSource>, VfsError>
+RemoteRangeDiscSource::ConnectConditional(core::Str base_url, HttpConditionalTransport transport) {
     Str normalized = NormalizeBaseUrl(std::move(base_url));
     if (normalized.empty() || !transport || normalized.find_first_of("?#") != Str::npos) {
         return std::unexpected(VfsError::InvalidPath);
@@ -149,12 +173,13 @@ RemoteRangeDiscSource::Connect(core::Str base_url, HttpRangeTransport transport)
     if (!size) size = ReadSize(*info, "total_bytes");
     const auto sector_size = ReadSize(*info, "sector_size");
     const auto digest = ResolveDiscDigest(*info);
+    const auto etag = ReadNonEmptyString(*info, "etag").value_or(StrView{});
     if (!size || !*size || !sector_size || !*sector_size || *sector_size > std::numeric_limits<u32>::max() || !digest) {
         return std::unexpected(VfsError::Corrupt);
     }
-    auto fetch = FetchRanges(normalized + "/api/v1/disc/range", *size, std::move(transport));
+    auto fetch = FetchRanges(normalized + "/api/v1/disc/range", *size, Str{etag}, std::move(transport));
     auto created = std::shared_ptr<RemoteRangeDiscSource>(
-        new RemoteRangeDiscSource(*size, static_cast<u32>(*sector_size), *digest, std::move(fetch)));
+        new RemoteRangeDiscSource(*size, static_cast<u32>(*sector_size), *digest, etag, std::move(fetch)));
 
     std::scoped_lock lock{registry.mutex};
     if (const auto it = registry.by_url.find(normalized); it != registry.by_url.end()) {
@@ -166,6 +191,11 @@ RemoteRangeDiscSource::Connect(core::Str base_url, HttpRangeTransport transport)
 
 core::Expected<std::shared_ptr<RemoteVfsMount>, VfsError> RemoteVfsMount::Connect(core::Str base_url,
                                                                                   HttpRangeTransport transport) {
+    return ConnectConditional(std::move(base_url), AdaptTransport(std::move(transport)));
+}
+
+core::Expected<std::shared_ptr<RemoteVfsMount>, VfsError>
+RemoteVfsMount::ConnectConditional(core::Str base_url, HttpConditionalTransport transport) {
     auto index = FetchMetadata(base_url, "/api/v1/vfs/index", transport);
     if (!index) return std::unexpected(index.error());
     const json::Value* entries = nullptr;
@@ -234,7 +264,7 @@ core::Expected<std::unique_ptr<ByteSource>, VfsError> RemoteVfsMount::Open(core:
     const auto it = std::ranges::lower_bound(m_entries, *key, {}, &std::pair<core::Str, EntryInfo>::first);
     if (it == m_entries.end() || it->first != *key || it->second.directory) return std::unexpected(VfsError::NotFound);
     const u64 size = it->second.size;
-    return std::make_unique<ChunkedRangeSource>(size, FetchRanges(m_prefix + EncodePath(*key), size, m_transport));
+    return std::make_unique<ChunkedRangeSource>(size, FetchRanges(m_prefix + EncodePath(*key), size, {}, m_transport));
 }
 
 core::Expected<std::vector<DirEntry>, VfsError> RemoteVfsMount::List(core::StrView directory) const {

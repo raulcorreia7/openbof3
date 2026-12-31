@@ -17,6 +17,7 @@
 #include <ankerl/unordered_dense.h>
 #include <cstring>
 #include <exception>
+#include <limits>
 #include <memory>
 #include <sdk/editor_ffi.h>
 #include <shared_mutex>
@@ -41,7 +42,7 @@ using core::usize;
 
 inline constexpr f64 kDefaultFixedDt = 1.0 / 60.0;
 inline constexpr u32 kDefaultRewindCapacity = 600u;
-inline constexpr usize kMaxLuauFileBytes = usize{4} * 1024u * 1024u;
+inline constexpr usize kMaxLuauFileBytes = std::numeric_limits<usize>::max();
 inline constexpr const char* kWrongThreadError = "editor session accessed from non-owner thread";
 
 struct VfsStackState {

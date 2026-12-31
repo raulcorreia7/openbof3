@@ -253,7 +253,7 @@ Opt<GlyphBitmap> TextShaper::RasterizeGlyph(u32 glyph_id, u32 font_index) const 
     if (font_index >= m_impl->fonts.size()) return std::nullopt;
     FT_Face face = m_impl->fonts[font_index].ft_face;
     if (face == nullptr ||
-        FT_Load_Glyph(face, glyph_id, FT_LOAD_RENDER | FT_LOAD_NO_BITMAP | FT_LOAD_TARGET_NORMAL) != 0) {
+        FT_Load_Glyph(face, glyph_id, FT_LOAD_RENDER | FT_LOAD_NO_BITMAP | FT_LOAD_TARGET_LIGHT) != 0) {
         return std::nullopt;
     }
     const auto& bitmap = face->glyph->bitmap;

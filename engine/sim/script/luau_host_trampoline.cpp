@@ -24,8 +24,6 @@ bool LuauSafeRequireImpl(lua_State* l, LuauHost::Impl* host, StrView path) {
         .max_script_bytes = host->quotas.max_script_bytes,
         .require_cache = &rt.require_cache,
         .require_stack = &rt.require_stack,
-        .get_or_create_env = [](void* u,
-                                StrView mod_id) { return static_cast<LuauHost::Impl*>(u)->GetOrCreateModEnv(mod_id); },
         .invoke = [](void* u, StrView mod_id, int nargs,
                      int nresults) { return static_cast<LuauHost::Impl*>(u)->Invoke(mod_id, nargs, nresults); },
         .user = host,
@@ -145,40 +143,37 @@ void LuauHost::Impl::RetireHostFnSlot(StrView table_name, StrView fn_name) {
     slot.generation = (slot.generation + 1u == 0u) ? 1u : (slot.generation + 1u);
 }
 
-void LuauHost::Impl::AttachHostTables(int env_ref) {
-    if (!l || env_ref == LUA_NOREF || host_functions.empty()) return;
-    lua_getref(l, env_ref);
+void LuauHost::Impl::AttachHostTables(lua_State* th) {
+    if (!th || host_functions.empty()) return;
     for (const auto& [table_name, funcs] : host_functions) {
         if (funcs.empty()) continue;
-        lua_createtable(l, 0, static_cast<int>(funcs.size()));
+        lua_createtable(th, 0, static_cast<int>(funcs.size()));
         if (internal::IsBuiltinCapabilityNamespace(table_name)) {
-            lua_getglobal(l, table_name.c_str());
-            if (lua_istable(l, -1)) {
-                const int src_idx = lua_gettop(l);
+            lua_getglobal(th, table_name.c_str());
+            if (lua_istable(th, -1)) {
+                const int src_idx = lua_gettop(th);
                 const int dst_idx = src_idx - 1;
-                lua_pushnil(l);
-                while (lua_next(l, src_idx) != 0) {
-                    lua_pushvalue(l, -2);
-                    lua_insert(l, -2);
-                    lua_rawset(l, dst_idx);
+                lua_pushnil(th);
+                while (lua_next(th, src_idx) != 0) {
+                    lua_pushvalue(th, -2);
+                    lua_insert(th, -2);
+                    lua_rawset(th, dst_idx);
                 }
             }
-            lua_pop(l, 1);
+            lua_pop(th, 1);
         }
         for (const auto& [fn_name, fn] : funcs) {
             if (!fn) continue;
             const auto [slot_idx, gen] = EnsureHostFnSlot(table_name, fn_name, fn, false);
-            PushHostClosure(l, this, slot_idx, gen, fn_name);
-            lua_setfield(l, -2, fn_name.c_str());
+            PushHostClosure(th, this, slot_idx, gen, fn_name);
+            lua_setfield(th, -2, fn_name.c_str());
         }
-        lua_setreadonly(l, -1, 1);
-        lua_setfield(l, -2, table_name.c_str());
+        lua_setreadonly(th, -1, 1);
+        lua_setglobal(th, table_name.c_str());
     }
-    lua_pop(l, 1);
 }
 
 void LuauHost::Impl::InstallHostFunction(StrView table_name, StrView fn_name) {
-    if (!l) return;
     const Str tkey(table_name);
     const Str fkey(fn_name);
     const bool is_cap = internal::IsBuiltinCapabilityNamespace(tkey);
@@ -195,53 +190,51 @@ void LuauHost::Impl::InstallHostFunction(StrView table_name, StrView fn_name) {
         }
     }
     for (auto& [_, rt] : mods) {
-        if (rt.env_ref == LUA_NOREF) continue;
-        lua_getref(l, rt.env_ref);
-        lua_rawgetfield(l, -1, tkey.c_str());
-        if (!lua_istable(l, -1)) {
-            lua_pop(l, 1);
-            if (!present) {
-                lua_pop(l, 1);
-                continue;
-            }
-            constexpr int kModEnvStackIdx = -3;
-            lua_createtable(l, 0, 1);
+        if (!rt.vm || rt.vm->thread_l == nullptr) continue;
+        lua_State* th = rt.vm->thread_l;
+        lua_State* root_l = rt.vm->root_l;
+        lua_rawgetfield(th, LUA_GLOBALSINDEX, tkey.c_str());
+        if (!lua_istable(th, -1)) {
+            lua_pop(th, 1);
+            if (!present) continue;
+            lua_createtable(th, 0, 1);
             if (is_cap) {
-                lua_getglobal(l, tkey.c_str());
-                if (lua_istable(l, -1)) {
-                    const int src_idx = lua_gettop(l);
+                lua_getglobal(th, tkey.c_str());
+                if (lua_istable(th, -1)) {
+                    const int src_idx = lua_gettop(th);
                     const int dst_idx = src_idx - 1;
-                    lua_pushnil(l);
-                    while (lua_next(l, src_idx) != 0) {
-                        lua_pushvalue(l, -2);
-                        lua_insert(l, -2);
-                        lua_rawset(l, dst_idx);
+                    lua_pushnil(th);
+                    while (lua_next(th, src_idx) != 0) {
+                        lua_pushvalue(th, -2);
+                        lua_insert(th, -2);
+                        lua_rawset(th, dst_idx);
                     }
                 }
-                lua_pop(l, 1);
+                lua_pop(th, 1);
             }
-            lua_pushvalue(l, -1);
-            lua_setfield(l, kModEnvStackIdx, tkey.c_str());
+            lua_pushvalue(th, -1);
+            lua_setglobal(th, tkey.c_str());
         } else {
-            lua_setreadonly(l, -1, 0);
+            lua_setreadonly(th, -1, 0);
         }
         if (present) {
-            PushHostClosure(l, this, slot_idx, slot_gen, fkey);
-        } else if (is_cap) {
-            lua_getglobal(l, tkey.c_str());
-            if (lua_istable(l, -1)) {
-                lua_rawgetfield(l, -1, fkey.c_str());
-                lua_remove(l, -2);
+            PushHostClosure(th, this, slot_idx, slot_gen, fkey);
+        } else if (is_cap && root_l != nullptr) {
+            lua_rawgetfield(root_l, LUA_GLOBALSINDEX, tkey.c_str());
+            if (lua_istable(root_l, -1)) {
+                lua_rawgetfield(root_l, -1, fkey.c_str());
+                lua_xmove(root_l, th, 1);
+                lua_pop(root_l, 1);
             } else {
-                lua_pop(l, 1);
-                lua_pushnil(l);
+                lua_pop(root_l, 1);
+                lua_pushnil(th);
             }
         } else {
-            lua_pushnil(l);
+            lua_pushnil(th);
         }
-        lua_setfield(l, -2, fkey.c_str());
-        lua_setreadonly(l, -1, 1);
-        lua_pop(l, 2);
+        lua_setfield(th, -2, fkey.c_str());
+        lua_setreadonly(th, -1, 1);
+        lua_pop(th, 1);
     }
 }
 

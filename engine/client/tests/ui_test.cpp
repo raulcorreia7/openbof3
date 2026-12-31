@@ -624,6 +624,10 @@ TEST_CASE("overlay_host: only visible documents claim screens and dispatch bound
     host.SetScreenVisible("battle_hud", true);
     host.ForwardInput({Kind::Confirm});
     CHECK(host.DrainActions().size() == 1u);
+    host.HideAllDocuments();
+    CHECK((host.ReplacedScreensMask() == 0u && !host.HasActiveDocument()));
+    host.SetScreenVisible("battle_hud", true);
+    CHECK((host.ReplacedScreensMask() == std::to_underlying(UiScreenBit::BattleHud) && host.HasActiveDocument()));
     host.UnloadAllDocuments();
     CHECK(host.ReplacedScreensMask() == 0u);
 }
@@ -668,10 +672,15 @@ body{display:block;width:400px;height:200px;margin:0;}
     }
     CHECK((saw_glyph && saw_scissor));
 
-    // Synthetic scissor + premultiplied-to-unpremultiplied color + texel UV clipping.
+    // Synthetic scissor + GPU PremultipliedAlpha preservation + texture revision/repeat/pixel_art + texel UV clipping.
     OverlayFrameOutput syn{};
-    syn.textures.push_back(
-        {.id = 7u, .width = 64, .height = 32, .revision = 1u, .rgba = std::vector<u8>(64u * 32u * 4u, 255u)});
+    syn.textures.push_back({.id = 7u,
+                            .width = 64,
+                            .height = 32,
+                            .revision = 9u,
+                            .repeat = true,
+                            .pixel_art = true,
+                            .rgba = std::vector<u8>(64u * 32u * 4u, 255u)});
     syn.vertices = {{0, 0, 0, 0, 128, 64, 32, 128},
                     {200, 0, 1, 0, 128, 64, 32, 128},
                     {200, 100, 1, 1, 128, 64, 32, 128},
@@ -686,10 +695,14 @@ body{display:block;width:400px;height:200px;margin:0;}
     sim::RenderFrameOutput clip_out{};
     EmitOverlayFrameQuads(syn, 200, 100, 900u, clip_out);
     REQUIRE((clip_out.images.size() == 1u && !clip_out.triangles.empty()));
+    CHECK((clip_out.images.front().asset_id == 7u && clip_out.images.front().revision == 9u &&
+           clip_out.images.front().repeat && clip_out.images.front().pixel_art));
     for (const auto& t : clip_out.triangles) {
-        CHECK((t.texture == 1u && t.rgba.x == doctest::Approx(1.0f).epsilon(0.02f) &&
-               t.rgba.y == doctest::Approx(0.5f).epsilon(0.02f) && t.rgba.z == doctest::Approx(0.25f).epsilon(0.02f) &&
-               t.rgba.w == doctest::Approx(128.0f / 255.0f).epsilon(0.02f)));
+        CHECK((t.texture == 1u && t.blend == sim::BlendMode::PremultipliedAlpha &&
+               t.rgba.x == doctest::Approx(128.0f / 255.0f).epsilon(0.01f) &&
+               t.rgba.y == doctest::Approx(64.0f / 255.0f).epsilon(0.01f) &&
+               t.rgba.z == doctest::Approx(32.0f / 255.0f).epsilon(0.01f) &&
+               t.rgba.w == doctest::Approx(128.0f / 255.0f).epsilon(0.01f)));
         for (const Vec2& p : {t.a, t.b, t.c})
             CHECK((p.x >= 0.25f - 1e-4f && p.x <= 0.75f + 1e-4f && p.y >= 0.25f - 1e-4f && p.y <= 0.75f + 1e-4f));
         for (const Vec2& u : {t.uv_a, t.uv_b, t.uv_c})
@@ -1056,6 +1069,10 @@ TEST_CASE("ui_test: layout_craft canonical skin WCAG contrast, non-stretchy solv
     CHECK((retina.client_res.x == doctest::Approx(844.0f) && retina.client_res.y == doctest::Approx(390.0f) &&
            retina.dp_ratio == doctest::Approx(3.0f) && retina.pixel_aspect == doctest::Approx(1.0f)));
 
+    const ResolutionSpaces clamped_low =
+        ResolveResolutionSpaces({320u, 240u}, {1920u, 1080u}, 0.5f, LayoutDensityStyle::Modern, 0.5f);
+    CHECK(clamped_low.dp_ratio == doctest::Approx(0.75f));
+
     // 7. Single-authority UI exclusivity + zero-pixel bypass in Vanilla/Classic or when inactive.
     constexpr u32 kBattleHudBit = std::to_underlying(UiScreenBit::BattleHud);
     CHECK(client::ShouldRenderOverlayHost(true, true, false, false));
@@ -1066,11 +1083,12 @@ TEST_CASE("ui_test: layout_craft canonical skin WCAG contrast, non-stretchy solv
     CHECK(client::ShouldRenderNativeUiScreen(kBattleHudBit, kBattleHudBit, true));
     CHECK(client::ShouldRenderNativeUiScreen(0u, kBattleHudBit, false));
 
-    // 8. Procedural chrome fallback + repeat UV tile subdivision + automatic layout-handheld body class.
+    // 8. Canonical game://ui/* procedural chrome fallback (transparent 9-slice center, repeat + pixel_art flags) +
+    //    automatic layout-handheld body class.
     if (OverlayHost::IsAvailable()) {
         constexpr const char* kChromeDoc = R"rml(<rml><head><style>
 @spritesheet skin-frame {
-    src: legacy-cooked/ui/chrome/window_frame_9slice.png;
+    src: game://ui/window_frame_9slice.png;
     frame-outer: 0px 0px 40px 40px;
     frame-inner: 16px 16px 8px 8px;
 }
@@ -1080,7 +1098,7 @@ body.layout-handheld { font-size: 18dp; }
     display: block;
     width: 128dp;
     height: 64dp;
-    decorator: image(legacy-cooked/ui/chrome/panel_tile.png repeat) padding-box,
+    decorator: image(game://ui/panel_tile.png repeat) padding-box,
                ninepatch(frame-outer, frame-inner) border-box;
 }
 </style></head><body><div class="ui-window"><span>Skin</span></div></body></rml>)rml";
@@ -1088,14 +1106,28 @@ body.layout-handheld { font-size: 18dp; }
         OverlayHost chrome_host;
         REQUIRE((chrome_host.Initialize(1280, 800, "chrome_fallback_ctx") &&
                  chrome_host.LoadDocumentFromMemory(kChromeDoc)));
+        chrome_host.SetDpRatio(0.5f);
+        const u64 gen_at_min = chrome_host.ContentGeneration();
+        chrome_host.SetDpRatio(0.75f);
+        CHECK(chrome_host.ContentGeneration() == gen_at_min);
         OverlayFrameOutput cframe{};
         chrome_host.UpdateAndRender(cframe);
         REQUIRE((!cframe.commands.empty() && !cframe.textures.empty()));
         bool saw_frame_tex = false;
         bool saw_tile_tex = false;
         for (const auto& tex : cframe.textures) {
-            if (tex.width == 40 && tex.height == 40) saw_frame_tex = true;
-            if (tex.width == 16 && tex.height == 16) saw_tile_tex = true;
+            if (tex.width == 40 && tex.height == 40) {
+                saw_frame_tex = true;
+                CHECK((tex.pixel_art && !tex.repeat));
+                // Center pixel (20, 20) must be transparent so panel_tile renders underneath.
+                const usize center_alpha = (20u * 40u + 20u) * 4u + 3u;
+                REQUIRE(center_alpha < tex.rgba.size());
+                CHECK(tex.rgba[center_alpha] == 0u);
+            }
+            if (tex.width == 16 && tex.height == 16) {
+                saw_tile_tex = true;
+                CHECK((tex.pixel_art && tex.repeat));
+            }
         }
         CHECK((saw_frame_tex && saw_tile_tex));
         for (const auto& v : cframe.vertices) {
@@ -1105,6 +1137,26 @@ body.layout-handheld { font-size: 18dp; }
         chrome_host.UpdateAndRender(cframe);
         CHECK(!cframe.commands.empty());
         chrome_host.Shutdown();
+
+        // 9. Guarded percentage bar binding evaluates "100" as 100% width (not falsy bool -> 0%).
+        constexpr const char* kBarDoc = R"rml(<rml><head><style>
+body { display: block; width: 200px; height: 40px; margin: 0; }
+.track { display: block; width: 200px; height: 12px; }
+.fill { display: block; height: 100%; min-height: 10px; background-color: #3ec46dff; }
+</style></head><body data-model="bar_m"><div class="track"><div class="fill" data-style-width="(bar.pct != '' ? bar.pct : '0') + '%'"></div></div></body></rml>)rml";
+        OverlayHost bar_host;
+        REQUIRE((bar_host.Initialize(200, 40, "bar_ctx") && bar_host.LoadDocumentFromMemory(kBarDoc)));
+        OverlayFrameOutput bf0{};
+        bar_host.UpdateAndRender(bf0);
+        const usize verts_at_zero = bf0.vertices.size();
+        bar_host.SyncBinding("bar.pct", "100");
+        OverlayFrameOutput bf100{};
+        bar_host.UpdateAndRender(bf100);
+        CHECK(bf100.vertices.size() > verts_at_zero);
+        f32 max_fill_x = 0.0f;
+        for (const auto& v : bf100.vertices) max_fill_x = std::max(max_fill_x, v.x);
+        CHECK(max_fill_x >= 190.0f);
+        bar_host.Shutdown();
     }
 }
 

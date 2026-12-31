@@ -1,47 +1,85 @@
-// Combat presentation FX, impact refraction, character aura beams, elemental prism, and crests.
-// Requires LightUbo/LightCompositeModUbo, scene/mask/texDepth, color_space,
-// light_surface.slang, depth_normals.slang, stylized_shading, and radiance_gi.slang.
+module combat_aura_fx;
 
-float evalCombatImpactRefraction(float2 p, float2 maskToSrc, float2 invSceneSize,
-                                 inout float3 baseSrgb)
+import color_space;
+import lighting_budget;
+import scene_surface;
+import stylized_shading;
+
+// Pure engine-core combatant aura, presence, foot shadow, and impact wave module.
+// Declares zero global textures or uniform buffers; all inputs are passed explicitly.
+// Matches CombatantAnchorUbo and AuraStyleUbo in shader_contracts.hpp (48 bytes std140 each).
+
+public static const int kMaxCombatantAnchors = 6;
+
+public static const uint kAuraFlagMuted = 1u << 0u;
+public static const uint kAuraFlagSacredHalo = 1u << 1u;
+public static const uint kAuraFlagDepthValid = 1u << 2u;
+
+public struct CombatantAnchor
 {
-    if (abs(combatImpactPos.w) <= 0.001)
-        return 0.0;
-    float2 dv = p - combatImpactPos.xy;
-    float dist = length(dv);
-    float prog = abs(combatImpactPos.w);
-    float rad = min(max(combatImpactPos.z, 12.0), 48.0);
-    float radialFalloff = exp(-(dist * dist) / max(rad * rad * 0.38, 16.0)) * (1.0 - prog);
-    float angle = atan2(dv.y, dv.x);
-    float spoke = pow(0.5 + 0.5 * cos(angle * 8.0 + prog * 1.6), 3.0);
-    float burstLen = smoothstep(0.0, 2.5, dist) * (1.0 - smoothstep(rad * 0.25, rad * 0.72, dist));
-    float wave = radialFalloff * (0.35 + 0.65 * spoke * burstLen);
-    // Diorama uses the spoke burst for the impact. Keep the underlying pose and its
-    // shadow registered to the same pixel, including thin weapon silhouettes.
-    float strength = min(max(wave, 0.0) * combatImpactColor.w * min(modernParams.z, 1.25), 0.35);
-    if (modernParams.y > 0.5)
-        return strength;
-    float2 dir = dist > 0.5 ? (dv / dist) : float2(0.0, 0.0);
-    float2 disp1x = dir * clamp(wave * 0.18 * min(modernParams.z, 1.0), -0.25, 0.25);
-    if (dot(disp1x, disp1x) > 0.01 && surface(p + disp1x).a >= 0.1)
-    {
-        float2 dispUv = clamp(srcRect.xy + (p + disp1x) * maskToSrc, srcRect.xy + float2(0.5, 0.5),
-                              srcRect.xy + srcRect.zw - float2(0.5, 0.5)) *
-                        invSceneSize;
-        baseSrgb = scene.SampleLevel(dispUv, 0.0).rgb;
-    }
-    return strength;
+    public float4 anchorPos;             // xy = mask position, z = archetype kind, w = status strength
+    public float4 anchorCol;             // rgb = linear pigment, w = beam strength
+    public float4 footXY_viewZ_teamSign; // xy = projected feet, z = positive view Z, w = team sign
+};
+
+public struct AuraStyle
+{
+    // Row 0 (bytes 0..15): primary aura and presence gains
+    public float beamGroundGain;
+    public float presenceFillGain;
+    public float presenceRimGain;
+    public float focusGain;
+
+    // Row 1 (bytes 16..31): arena rim, halo, combined cap, and scene fade
+    public float arenaRimGain;
+    public float auraHaloGain;
+    public float combinedAuraCap;
+    public float sceneFade;
+
+    // Row 2 (bytes 32..47): effect level, animation clock, flags, and focal length
+    public float effectLevel;
+    public float animTime;
+    public uint auraFlags;
+    public float focalPixels;
+};
+
+public AuraStyle defaultAuraStyle()
+{
+    AuraStyle s;
+    s.beamGroundGain = 0.056;
+    s.presenceFillGain = 0.032;
+    s.presenceRimGain = 0.083;
+    s.focusGain = 0.085;
+    s.arenaRimGain = 0.072;
+    s.auraHaloGain = 0.072;
+    s.combinedAuraCap = 0.12;
+    s.sceneFade = 1.0;
+    s.effectLevel = 1.0;
+    s.animTime = 0.0;
+    s.auraFlags = 0u;
+    s.focalPixels = 256.0;
+    return s;
 }
 
-// A footprint match is independent of status. A nearby character's beam must
-// not attach to the face of a sprite crossing in front of it.
-int nearestCombatant(float2 p, float height, float surfaceZ, int count, bool actor)
+// Two slow currents rise from the anchor foot with bounded combined amplitude.
+public float2 evalAuraFlow(float2 offset, float animTime)
 {
-    float2 foot = p + float2(0.0, height);
-    float2 invExtent = actor ? float2(1.0 / 24.0, 1.0 / 12.0) : float2(1.0 / 10.0, 1.0 / 4.0);
+    float2 phase = animTime * float2(1.43, 2.17) + offset.y * float2(0.14, 0.23) +
+                   offset.x * float2(0.08, -0.17);
+    return 0.65 * sin(phase) + 0.35 * sin(phase.yx + float2(1.2, 0.6));
+}
+
+// Match a pixel to the nearest combatant footprint independent of active status effects.
+public int nearestCombatant(CombatantAnchor combatants[kMaxCombatantAnchors], int count, float2 p,
+                            SurfaceSample surface, float surfaceZ)
+{
+    int clampedCount = clamp(count, 0, kMaxCombatantAnchors);
+    float2 foot = p + float2(0.0, surface.actorHeight);
+    float2 invExtent =
+        surface.isActorCaster ? float2(1.0 / 24.0, 1.0 / 12.0) : float2(1.0 / 10.0, 1.0 / 4.0);
     float closest = 1.0;
     int match = -1;
-    for (int i = 0; i < count; ++i)
+    for (int i = 0; i < clampedCount; ++i)
     {
         float4 anchor = combatants[i].footXY_viewZ_teamSign;
         if (anchor.x < -500.0)
@@ -50,7 +88,7 @@ int nearestCombatant(float2 p, float height, float surfaceZ, int count, bool act
         float d2 = dot(offset, offset);
         if (d2 >= closest)
             continue;
-        if (!actor && surfaceZ > 0.0 && anchor.z > 0.0 &&
+        if (!surface.isActorCaster && surfaceZ > 0.0 && anchor.z > 0.0 &&
             abs(surfaceZ - anchor.z) > 0.04 * surfaceZ)
             continue;
         match = i;
@@ -59,204 +97,173 @@ int nearestCombatant(float2 p, float height, float surfaceZ, int count, bool act
     return match;
 }
 
-float combatantFootShadow(float2 p, float2 foot, float strength)
+public float evalCombatantFootShadow(float2 p, float3 foot, float surfaceZ, float floorVis,
+                                     float strength, bool depthValid)
 {
-    float2 d = (p - foot - float2(0.0, 0.6)) / float2(8.5, 2.8);
-    return min((1.0 - smoothstep(0.04, 1.0, dot(d, d))) * 0.32 * strength, 0.38);
+    float2 d = (p - foot.xy - float2(0.0, 0.6)) / float2(8.5, 2.8);
+    float weight = 1.0 - smoothstep(0.04, 1.0, dot(d, d));
+    if (weight <= 0.0)
+        return 0.0;
+    if (depthValid)
+    {
+        if (surfaceZ <= 0.0)
+            return 0.0;
+        if (foot.z > 0.0)
+            weight *= 1.0 - smoothstep(0.02, 0.04, abs(foot.z - surfaceZ) / surfaceZ);
+        weight *= saturate(floorVis);
+    }
+    return min(weight * 0.32 * max(strength, 0.0), 0.38);
 }
 
-float3 combatantPresence(float3 silhouette, float3 key, float team, float visibility,
-                         float ink, float rimStrength)
+public float3 evalCombatantPresence(float3 silhouetteNormal, float3 keyDir, float teamSign,
+                                    float visibility, float inkGate, float rimStrength,
+                                    AuraStyle style)
 {
-    // Both teams share the same light and value range. The slight temperature
-    // shift lives on the lit edge, leaving the original interior palette intact.
-    float side = saturate(dot(silhouette.xy, key.xy) * 2.0);
-    float3 pigment = lerp(float3(0.85, 0.94, 1.0), float3(1.0, 0.93, 0.82), saturate(0.5 + team * 0.5));
-    float keyFill = 0.012 * saturate(dot(silhouette, key)) * min(modernParams.z, 1.0);
-    float rim = min(0.038 * side * rimStrength, 0.045);
-    return (keyFill + pigment * rim) * (visibility * ink * saturate(depthWetParams.w));
+    float side = saturate(dot(silhouetteNormal.xy, keyDir.xy) * 2.0);
+    float3 pigment =
+        lerp(float3(0.85, 0.94, 1.0), float3(1.0, 0.93, 0.82), saturate(0.5 + teamSign * 0.5));
+    float keyFill = style.presenceFillGain * saturate(dot(silhouetteNormal, keyDir)) *
+                    min(max(style.effectLevel, 0.0), 1.0);
+    float rim = style.presenceRimGain * saturate(side * rimStrength);
+    return (keyFill + pigment * rim) * (saturate(visibility) * inkGate * saturate(style.sceneFade));
 }
 
-float3 evalCharacterAuraAndBeam(float2 pos, float4 anchorPos, float4 anchorCol, bool actor,
-                                float inkGate, float maxBase, float animTime, bool muted, bool edge)
+public float3 evalGroundAuraBeam(float2 pos, float4 anchorPos, float4 anchorCol, float inkGate,
+                                 float animTime, float2 flow, AuraStyle style)
 {
-    if (anchorPos.x < -500.0 || anchorPos.w <= 0.001)
-        return float3(0.0, 0.0, 0.0);
     float dx = pos.x - anchorPos.x;
     float dy = pos.y - anchorPos.y;
-    float kind = anchorPos.z;
-    float3 col = anchorCol.rgb;
-    float str = clamp(anchorPos.w, 0.0, 1.45);
+    float plume = dx + flow.x * smoothstep(0.0, 30.0, -dy) * 2.4;
+    float colX = exp(-(plume * plume) / (128.0 + 14.0 * flow.y));
+    float envY = (1.0 - smoothstep(-2.0, 10.0, dy)) * smoothstep(-46.0, -22.0, dy);
+    float3 beamCol = anchorCol.rgb;
+    float wave = archetypeBeamWave(float2(plume, dy), plume, dy, anchorPos.z,
+                                   animTime + 0.12 * flow.y, anchorCol.rgb, beamCol);
+    float beam = colX * envY * wave * anchorCol.w * clamp(anchorPos.w, 0.0, 1.45);
+    return beamCol * style.beamGroundGain * saturate(beam) * inkGate;
+}
+
+// Pure geometric shockwave/ripple crest strength for combat impacts (clamped to <= 48px reach).
+public float evalCombatImpactWave(float2 p, float4 impactPos, float4 impactColor, AuraStyle style)
+{
+    if (abs(impactPos.w) <= 0.001)
+        return 0.0;
+    float2 dv = p - impactPos.xy;
+    float dist = length(dv);
+    float prog = abs(impactPos.w);
+    float rad = min(max(impactPos.z, 12.0), 48.0);
+    float radialFalloff = exp(-(dist * dist) / max(rad * rad * 0.38, 16.0)) * (1.0 - prog);
+    float angle = atan2(dv.y, dv.x);
+    float spoke = pow(0.5 + 0.5 * cos(angle * 8.0 + prog * 1.6), 3.0);
+    float burstLen = smoothstep(0.0, 2.5, dist) * (1.0 - smoothstep(rad * 0.25, rad * 0.72, dist));
+    float wave = radialFalloff * (0.35 + 0.65 * spoke * burstLen);
+    return min(max(wave, 0.0) * impactColor.w * min(max(style.effectLevel, 0.0), 1.25), 0.35);
+}
+
+// Evaluate ground-plane combatant auras, focus pools, and status beams cleanly bounded
+// by LightingBudget so overlapping auras cooperate with shadows and actor pigment protection.
+public float3 evalCombatantAuras(CombatantAnchor combatants[kMaxCombatantAnchors], int count,
+                                 float2 p, float4 focusPos, float floorZ, float floorSupportWeight,
+                                 float lumaGate, SurfaceSample surface, LightingBudget budget,
+                                 AuraStyle style)
+{
+    // Strictly keep floor aura beams off UI, actor sprites, raised props, and emitters.
+    if (surface.isUi || surface.isActorCaster || !surface.isGroundReceiver ||
+        surface.isPersistentEmitter || surface.isTransientSpell)
+        return float3(0.0, 0.0, 0.0);
+
+    bool muted = (style.auraFlags & kAuraFlagMuted) != 0u;
+    bool sacred = (style.auraFlags & kAuraFlagSacredHalo) != 0u;
+    bool depthValid = (style.auraFlags & kAuraFlagDepthValid) != 0u;
+    int clampedCount = clamp(count, 0, kMaxCombatantAnchors);
+
     float3 add = float3(0.0, 0.0, 0.0);
+    float time = muted ? 0.0 : style.animTime;
+    float support = saturate(floorSupportWeight);
+    if (support <= 0.001 || lumaGate <= 0.001)
+        return float3(0.0, 0.0, 0.0);
 
-    if (!muted && anchorCol.w > 0.01 && abs(dx) < 28.0 && dy < 12.0 && dy > -50.0)
+    for (int a = 0; a < clampedCount; ++a)
     {
-        float colX = exp(-(dx * dx) / 128.0);
-        float envY = (1.0 - smoothstep(-2.0, 10.0, dy)) * smoothstep(-46.0, -22.0, dy);
-        float3 beamCol = col;
-        float wave = archetypeBeamWave(pos, dx, dy, kind, animTime, col, beamCol);
-        float beam = colX * envY * wave * anchorCol.w * str;
-        if (actor)
-        {
-            add += beamCol * min(beam * (edge ? 0.052 : 0.020), 0.052) * inkGate;
-        }
-        else
-        {
-            add += beamCol * min(beam * 0.036, 0.038);
-        }
-    }
-
-    if (actor && inkGate > 0.001 && length(float2(dx, (dy + 14.0) * 0.72)) < 24.0)
-    {
-        float breathe = 0.82 + 0.18 * sin(animTime * 1.35 + dy * 0.04);
-        if (edge)
-            add += col * min(0.036 * breathe * str, 0.038) * inkGate;
-        if (!muted && maxBase > 0.40)
-        {
-            // Soft position-reactive body glow instead of high-frequency diagonal shimmer.
-            float bodyFalloff = exp(-dot(float2(dx * 0.06, (dy + 14.0) * 0.045),
-                                         float2(dx * 0.06, (dy + 14.0) * 0.045)));
-            add += lerp(col, float3(1.0, 1.0, 1.0), 0.25) * (0.020 * breathe * bodyFalloff * str) *
-                   inkGate;
-        }
-    }
-    return add;
-}
-
-float3 evalModernCombatArenaFx(float2 p, float3 litLin, float4 material, bool ground, bool actor,
-                               bool doGi, bool muted, float bmLvl, float bmInk, float lumaGate,
-                               float impactCrest, float toweringWeight, bool isBossEncounter,
-                               bool edge, float3 radianceHere, float surfaceZ)
-{
-    if (combatFocusPos.x > -500.0)
-    {
-        float2 af = p - combatFocusPos.xy;
-        if (ground)
-        {
-            float ed = length(float2(af.x / 22.0, af.y / 10.5));
-            float pool = exp(-ed * ed * 2.1);
-            litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                      float3(1.0, 0.90, 0.68) * min(pool * 0.030 * bmLvl, 0.036) * lumaGate;
-        }
-        else if (actor && length(float2(af.x, (af.y + 14.0) * 0.72)) < 22.0)
-        {
-            if (edge)
-                litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                          float3(1.0, 0.92, 0.72) * min(0.030 * bmLvl, 0.034) * bmInk;
-        }
-    }
-    if (ground && !muted && combatFocusPos.z > -500.0)
-    {
-        float2 tf = p - combatFocusPos.zw;
-        float ed = length(float2(tf.x / 18.0, tf.y / 8.0));
-        float focusZ = sampleViewDepth(combatFocusPos.zw + float2(0.0, 2.0));
-        float depthGate = 1.0;
-        if (surfaceZ > 0.0 && focusZ > 0.0)
-        {
-            depthGate = 1.0 - smoothstep(0.015 * focusZ, 0.040 * focusZ, abs(surfaceZ - focusZ));
-        }
-        float breath = 0.82 + 0.18 * sin(eyeCandyTime.x * 2.4);
-        float wash = exp(-ed * ed * 2.2) * breath * depthGate;
-        litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                  float3(1.0, 0.86, 0.60) * min(wash * 0.022 * bmLvl, 0.024) * lumaGate;
-    }
-    // A lantern, crystal or authored brightmap can emit without being an active spell effect.
-    bool emitter = max3(material.rgb) > 0.04;
-    bool casting = directLightPos.w > 0.5 && !muted;
-    bool transient = int(material.a * 255.0 + 0.5) == 253;
-    if (casting && !actor && !emitter)
-        litLin *= 1.0 - 0.07 * min(bmLvl, 1.0);
-    if (!muted && emitter && (modernParams.y < 0.5 || (casting && transient)))
-    {
-        float pulse = 0.72 + 0.28 * sin(eyeCandyTime.x * 2.1);
-        litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                  (material.rgb * 0.6 + float3(0.4, 0.4, 0.4)) *
-                  min(0.024 * pulse * bmLvl, 0.028);
-    }
-    if (actor && edge && doGi && !muted && bmInk > 0.001)
-    {
-        litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                  min(radianceHere * 0.24 * bmLvl, float3(0.048, 0.048, 0.048)) * bmInk;
-    }
-    if (actor && edge && isBossEncounter && toweringWeight > 0.15 && !muted && bmInk > 0.001)
-    {
-        float breathe = 0.82 + 0.18 * sin(eyeCandyTime.x * 1.9 + p.y * 0.08);
-        float3 bossRim = lerp(float3(0.76, 0.54, 1.00), float3(1.00, 0.80, 0.44),
-                              clamp(toweringWeight, 0.0, 1.0));
-        litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) * bossRim *
-                  min(0.030 * bmLvl * toweringWeight, 0.032) * breathe * bmInk;
-    }
-    if (impactCrest > 0.001)
-    {
-        litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) *
-                  combatImpactColor.rgb * min(impactCrest * 0.015, 0.018) * bmInk;
-    }
-    if (depthWetParams.y > 0.5 && ground && !emitter && lumaGate > 0.0)
-    {
-        // View Z is in camera units. Keep the action plane and the black matte free of haze.
-        float2 anchor = combatFocusPos.z > -500.0 ? combatFocusPos.zw : combatFocusPos.xy;
-        float focus = anchor.x > -500.0 ? sampleViewDepth(anchor + float2(0.0, 3.0)) : 0.0;
-        if (focus <= 0.0)
-            focus = sampleViewDepth(maskRect.zw * float2(0.50, 0.54));
-        if (focus > 0.0)
-        {
-            float haze = smoothstep(1.08, 1.40, surfaceZ / focus);
-            litLin += float3(0.45, 0.60, 0.85) * (haze * 0.016 * min(bmLvl, 1.0) * lumaGate);
-        }
-    }
-    return litLin;
-}
-
-float3 evalCombatantAuras(float2 p, float3 litLin, StylizedSurfaceInfo surf, bool muted,
-                          float lumaGate, int count, int match, bool edge, float surfaceZ)
-{
-    float3 add = 0.0;
-    float ink = surf.isSprite ? surf.inkGate : 1.0;
-    float time = muted ? 0.0 : eyeCandyTime.x;
-    for (int a = 0; a < count; ++a)
-    {
-        if (surf.isSprite && match != a)
-            continue;
         float4 ap = combatants[a].anchorPos;
-        if (ap.x < -500.0 || ap.w <= 0.001)
+        float3 foot = combatants[a].footXY_viewZ_teamSign.xyz;
+        if (foot.x < -500.0)
             continue;
-        float dx = p.x - ap.x;
-        float dy = p.y - ap.y;
-        if (abs(dx) >= 28.0 || dy <= -50.0 || dy >= 20.0)
+        bool active = all(abs(foot.xy - focusPos.xy) < 0.5);
+        bool target = !muted && all(abs(foot.xy - focusPos.zw) < 0.5);
+        if (ap.w <= 0.001 && !active && !target)
             continue;
+
+        float2 offset = p - foot.xy;
+        if (abs(offset.x) >= 34.0 || offset.y <= -50.0 || offset.y >= 20.0)
+            continue;
+
+        float depthGate = 1.0;
+        float radius = 14.0;
+        if (depthValid && floorZ > 0.0 && foot.z > 0.0)
+        {
+            float err = abs(floorZ - foot.z) / foot.z;
+            if (err >= 0.04)
+                continue;
+            depthGate = 1.0 - smoothstep(0.015, 0.04, err);
+            radius = clamp(72.0 * max(style.focalPixels, 1.0) / foot.z, 7.0, 22.0);
+        }
+
+        float ink = lumaGate * support * depthGate;
+        if (ink <= 0.001)
+            continue;
+
+        float phase = muted ? 0.0 : time + float(a) * 1.73;
+        float2 flow = muted ? float2(0.0, 0.0) : evalAuraFlow(offset, phase);
+        float2 uv = offset / (radius * float2(1.0, 0.42));
+        float pool = 1.0 - smoothstep(0.0, 1.5, length(uv));
+
+        if (active || target)
+        {
+            float gain = target ? style.arenaRimGain : style.focusGain;
+            add += float3(1.0, 0.86, 0.62) * gain * pool * (0.92 + 0.08 * flow.y) *
+                   saturate(style.effectLevel) * ink;
+        }
+
+        if (ap.w <= 0.001)
+            continue;
+
+        float4 anchoredPos = float4(foot.xy, ap.z, ap.w);
         float4 ac = combatants[a].anchorCol;
-        add += evalCharacterAuraAndBeam(p, ap, ac, surf.isSprite, ink, surf.maxBase, time, muted, edge);
-        if (surf.isGround)
-        {
-            float4 foot = combatants[a].footXY_viewZ_teamSign;
-            float2 ringAnchor = foot.x > -500.0 ? foot.xy : ap.xy;
-            float depthGate = 1.0;
-            if (surfaceZ > 0.0 && foot.z > 0.0)
-            {
-                depthGate = 1.0 - smoothstep(0.015 * foot.z, 0.040 * foot.z, abs(surfaceZ - foot.z));
-            }
-            if (depthGate > 0.001)
-            {
-                float depthScale = foot.z > 0.0 ? clamp(320.0 / max(foot.z, 120.0), 0.65, 1.45) : 1.0;
-                float rdx = (p.x - ringAnchor.x) / depthScale;
-                float rdy = (p.y - ringAnchor.y) / depthScale;
-                if (abs(rdx) < 28.0 && rdy > -12.0 && rdy < 16.0)
-                {
-                    float stance = length(float2(rdx / 16.0, rdy / 6.5));
-                    float wash = exp(-stance * stance * 2.0) * (0.82 + 0.18 * sin(time * 2.0));
-                    float halo = (wash * 0.65 + sacredCrestHalo(rdx, rdy, time) * 0.35) * depthGate;
-                    add += ac.rgb * min(halo * 0.036 * ap.w, 0.038) * lumaGate;
-                }
-            }
-        }
-        if (!muted && dy < 10.0 && dy > -46.0)
-        {
-            float envY = (1.0 - smoothstep(-2.0, 8.0, dy)) * smoothstep(-44.0, -24.0, dy);
-            float2 offset = dx + float2(6.5, -6.5);
-            float2 beams = exp(-offset * offset / 14.0);
-            float rays = (beams.x + beams.y) * envY * (0.76 + 0.24 * sin(time * 2.5 - dy * 0.14));
-            add += ac.rgb * min(rays * 0.036 * ap.w, 0.044) * ink;
-        }
+        if (!muted)
+            add += evalGroundAuraBeam(p, anchoredPos, ac, ink, phase, flow, style);
+
+        float halo = sacred ? (pool * (1.0 + 0.08 * flow.x) + sacredCrestHalo(uv, phase) * 0.35)
+                            : (muted ? 0.0 : pool * (0.84 + 0.16 * flow.y));
+        add += ac.rgb * (style.auraHaloGain * halo * ap.w * ink);
     }
-    return litLin + (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) * add * saturate(depthWetParams.w);
+
+    // Cooperate with LightingBudget: combined auras share a single bounded spell accent ceiling.
+    float auraCap = min(max(style.combinedAuraCap, 0.0), max(budget.spellAccentCap, 0.0));
+    return capSpellAccent(add * saturate(style.sceneFade), auraCap);
+}
+
+// Actor-local aura rim + body breath glow (bounded by LightingBudget actor pigment rules).
+public float3 evalActorAuraRim(float2 pos, CombatantAnchor combatant, float inkGate, float maxBase,
+                               bool edge, AuraStyle style)
+{
+    if (combatant.anchorPos.x < -500.0 || combatant.anchorPos.w <= 0.001 || inkGate <= 0.001)
+        return float3(0.0, 0.0, 0.0);
+    bool muted = (style.auraFlags & kAuraFlagMuted) != 0u;
+    float2 offset = pos - combatant.anchorPos.xy;
+    if (length(float2(offset.x, (offset.y + 14.0) * 0.72)) >= 24.0)
+        return float3(0.0, 0.0, 0.0);
+    float3 col = combatant.anchorCol.rgb;
+    float str = clamp(combatant.anchorPos.w, 0.0, 1.45);
+    float breathe = muted ? 0.90 : (0.82 + 0.18 * sin(style.animTime * 1.35 + offset.y * 0.04));
+    float3 add = float3(0.0, 0.0, 0.0);
+    if (edge)
+        add += col * min(0.036 * breathe * str, 0.038) * inkGate;
+    if (!muted && maxBase > 0.40)
+    {
+        float2 scaled = float2(offset.x * 0.06, (offset.y + 14.0) * 0.045);
+        float bodyFalloff = exp(-dot(scaled, scaled));
+        add += lerp(col, float3(1.0, 1.0, 1.0), 0.25) * (0.020 * breathe * bodyFalloff * str) * inkGate;
+    }
+    return add * saturate(style.sceneFade);
 }

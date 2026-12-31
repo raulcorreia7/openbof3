@@ -144,25 +144,30 @@ constexpr f32 kCellBorderInnerEdge = 0.88f;
 }
 
 [[nodiscard]] f32 EvalCellWindWisp(f32 u, f32 v) noexcept {
-    constexpr f32 kWispCurveAmp = 0.20f;
-    constexpr f32 kWispCurveFreq = 2.6f;
-    constexpr f32 kWispEnvOuter = 0.94f;
-    constexpr f32 kWispEnvInner = 0.14f;
-    constexpr f32 kWispBaseThick = 0.04f;
-    constexpr f32 kWispPeakThick = 0.16f;
-    constexpr f32 kWispCoreRatio = 0.20f;
-    constexpr f32 kFilamentAmp = 0.15f;
-    constexpr f32 kFilamentFreq = 2.2f;
-    constexpr f32 kFilamentPhase = 0.7f;
-    constexpr f32 kFilamentOuter = 0.075f;
-    constexpr f32 kFilamentInner = 0.015f;
-    constexpr f32 kFilamentGain = 0.45f;
+    constexpr f32 kWispCurveAmp = 0.22f;
+    constexpr f32 kWispCurveFreq = 2.8f;
+    constexpr f32 kWispSubAmp = 0.06f;
+    constexpr f32 kWispSubFreq = 5.2f;
+    constexpr f32 kWispEnvOuter = 0.96f;
+    constexpr f32 kWispEnvInner = 0.10f;
+    constexpr f32 kWispTipFade = 0.34f;
+    constexpr f32 kWispBaseThick = 0.022f;
+    constexpr f32 kWispPeakThick = 0.092f;
+    constexpr f32 kWispCoreRatio = 0.22f;
+    constexpr f32 kFilamentAmp = 0.14f;
+    constexpr f32 kFilamentFreq = 2.3f;
+    constexpr f32 kFilamentPhase = 0.75f;
+    constexpr f32 kFilamentOuter = 0.048f;
+    constexpr f32 kFilamentInner = 0.012f;
+    constexpr f32 kFilamentGain = 0.42f;
     const f32 env_u = AtlasSmoothstep(kWispEnvOuter, kWispEnvInner, std::abs(u));
-    const f32 curve_v = kWispCurveAmp * std::sin(u * kWispCurveFreq);
+    const f32 tip_fade = AtlasSmoothstep(0.0f, kWispTipFade, env_u);
+    const f32 curve_v = kWispCurveAmp * std::sin(u * kWispCurveFreq) + kWispSubAmp * std::cos(u * kWispSubFreq);
     const f32 thickness = kWispBaseThick + kWispPeakThick * env_u * env_u;
-    const f32 main_ribbon = AtlasSmoothstep(thickness, thickness * kWispCoreRatio, std::abs(v - curve_v)) * env_u;
+    const f32 main_ribbon = AtlasSmoothstep(thickness, thickness * kWispCoreRatio, std::abs(v - curve_v)) * tip_fade;
     const f32 curve2 = -kFilamentAmp * std::sin(u * kFilamentFreq + kFilamentPhase);
-    const f32 filament = AtlasSmoothstep(kFilamentOuter, kFilamentInner, std::abs(v - curve2)) * env_u * kFilamentGain;
+    const f32 filament =
+        AtlasSmoothstep(kFilamentOuter, kFilamentInner, std::abs(v - curve2)) * tip_fade * kFilamentGain;
     return std::clamp(std::max(main_ribbon, filament), 0.0f, 1.0f);
 }
 
@@ -276,9 +281,13 @@ bool Texture::UploadAsset(Device& device, TextureAssetKey key, UVec2 extent, Byt
 }
 
 bool Texture::Upload(Device& device, const sim::RenderImage& image) {
-    // RenderImage carries no explicit (asset_id, generation) key; never cache by raw pointer address.
+    // Only skip GPU upload when RenderImage supplies an explicit (asset_id, revision) key.
     const ByteSpan data = image.view.empty() ? ByteSpan{image.rgba} : image.view;
-    return UploadAsset(device, TextureAssetKey{}, {image.width, image.height}, data, TextureFormat::RGBA8Unorm);
+    const TextureAssetKey key{image.asset_id, image.revision};
+    if (!UploadAsset(device, key, {image.width, image.height}, data, TextureFormat::RGBA8Unorm)) return false;
+    repeat = image.repeat;
+    pixel_art = image.pixel_art;
+    return true;
 }
 
 } // namespace client::internal

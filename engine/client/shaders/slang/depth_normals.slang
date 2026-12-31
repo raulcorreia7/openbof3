@@ -49,16 +49,43 @@ float continuousDepth(float2 p, float nearestZ)
     return 1.0 / lerp(row0, row1, weight.y);
 }
 
-// The mask stores a sprite's distance above its feet, never its camera depth.
-// A two-texel patch of visible floor bounds the billboard when no anchor Z exists.
-float spriteSupportDepth(float2 p, float height)
+// Search a small floor neighborhood around a projected foot row so actors whose
+// feet sit on a 1-texel seam or overhang still resolve a continuous floor Z.
+float nearbySupportDepth(float2 foot)
 {
-    float2 foot = float2(p.x, floor(p.y + height) + 1.5);
-    if (!inLightView(foot + float2(0.0, 1.0)) || surface(foot).a < 253.5 / 255.0)
-        return 0.0;
-    float z = sampleViewDepth(foot);
-    float nextZ = sampleViewDepth(foot + float2(0.0, 1.0));
-    return z > 0.0 && abs(z - nextZ) <= z * 0.025 ? z : 0.0;
+    static const float2 kOffsets[4] = {
+        float2(0.0, 0.0), float2(0.0, 1.0), float2(-1.0, 1.0), float2(1.0, 1.0)
+    };
+    [unroll]
+    for (int i = 0; i < 4; ++i)
+    {
+        float2 probe = foot + kOffsets[i];
+        if (!inLightView(probe + float2(0.0, 1.0)))
+            continue;
+        if (surface(probe).a < 0.9)
+            continue;
+        float z = sampleViewDepth(probe);
+        float nextZ = sampleViewDepth(probe + float2(0.0, 1.0));
+        if (z > 0.0 && (nextZ <= 0.0 || abs(z - nextZ) <= z * 0.032))
+            return z;
+    }
+    return 0.0;
+}
+
+// The mask stores a sprite's signed distance from its anchor foot row, never its
+// camera depth. Signed heights preserve below-anchor limbs/tails on tall and wide poses.
+float spriteSupportDepth(float2 p, float signedHeight)
+{
+    float2 foot = float2(p.x, floor(p.y + signedHeight) + 1.5);
+    float z = nearbySupportDepth(foot);
+    if (z > 0.0)
+        return z;
+    if (signedHeight < 0.0)
+    {
+        // Wide poses extending below the anchor row can stand directly on the local floor below p.
+        return nearbySupportDepth(float2(p.x, floor(p.y) + 1.5));
+    }
+    return 0.0;
 }
 
 float depthSlope(float lo, float center, float hi)
@@ -121,6 +148,8 @@ float floorVisibility(float2 p, float receiverZ, float2 support, int budget)
     if (receiverZ <= 0.0 || !inLightView(support))
         return 1.0;
     float footZ = sampleViewDepth(support);
+    if (footZ <= 0.0)
+        footZ = nearbySupportDepth(support);
     if (footZ <= 0.0 || abs(footZ - receiverZ) < 0.02 * receiverZ)
         return 1.0;
     float2 span = support - p;

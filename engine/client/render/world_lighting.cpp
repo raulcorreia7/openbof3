@@ -1,3 +1,4 @@
+#include <engine/client/render/shader_contracts.hpp>
 #include <engine/client/render/world_lighting.hpp>
 #include <engine/core/math/color.hpp>
 #include <engine/sim/host_bridge.hpp>
@@ -71,7 +72,7 @@ constexpr f32 kShadowSecondaryMinOpacity = 0.02f;
 constexpr f32 kShadowOverheadRadiusUv = 0.045f;
 constexpr f32 kShadowOverheadLenSuppress = 0.85f;
 constexpr f32 kShadowOverheadContactBoost = 0.30f;
-constexpr f32 kDiffuseGiBounceScale = 0.66f;
+constexpr f32 kDiffuseGiBounceScale = 0.70f;
 constexpr f32 kShadowMaxCastOpacity = 0.44f;
 constexpr f32 kShadowMaxContactOpacity = 0.38f;
 constexpr f32 kShadowOutdoorSkyFillBase = 0.14f;
@@ -663,9 +664,14 @@ UnifiedSceneHdUniforms BuildUnifiedSceneHdUniforms(const WorldLightingState& lig
             u.local_col_int[i] = Vec4{l.linear_color, l.intensity};
         }
     }
-    u.occlusion_reveal =
-        Vec4{static_cast<f32>(static_cast<u8>(lighting.occlusion_reveal.mode)), lighting.occlusion_reveal.wall_opacity,
-             lighting.occlusion_reveal.rim_intensity, lighting.occlusion_reveal.edge_softness};
+    static_assert(sizeof(gfx::OcclusionRevealUbo) == sizeof(Vec4));
+    const gfx::OcclusionRevealUbo occ_ubo{
+        .mode = static_cast<f32>(static_cast<u8>(lighting.occlusion_reveal.mode)),
+        .wall_opacity = lighting.occlusion_reveal.wall_opacity,
+        .rim_intensity = lighting.occlusion_reveal.rim_intensity,
+        .edge_softness = lighting.occlusion_reveal.edge_softness,
+    };
+    u.occlusion_reveal = Vec4{occ_ubo.mode, occ_ubo.wall_opacity, occ_ubo.rim_intensity, occ_ubo.edge_softness};
     u.material_meta = Vec4{0.0f, 0.0f, 0.0f, 0.0f};
     u.battle_occlusion = Vec4{0.0f, 0.0f, -1.0f, -1.0f};
     u.continuity_params = Vec4{lighting.continuity_ambient_scale, lighting.continuity_water_intensity,

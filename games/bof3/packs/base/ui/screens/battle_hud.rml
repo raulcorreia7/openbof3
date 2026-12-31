@@ -12,7 +12,7 @@
     <div id="battle-boss-panel" class="ui-boss-bar" data-if="battle.boss.active">
         <div class="ui-panel-header">{{battle.boss.name}} (Phase {{battle.boss.phase}} / {{battle.boss.phase_total}})</div>
         <div class="ui-boss-bar-track">
-            <div class="ui-boss-bar-fill" data-style-width="battle.boss.hp_percent + '%'"></div>
+            <div class="ui-boss-bar-fill" data-style-width="(battle.boss.hp_percent != '' ? battle.boss.hp_percent : '0') + '%'"></div>
         </div>
         <span class="ui-muted">{{battle.boss.hp}} / {{battle.boss.max_hp}}</span>
     </div>
@@ -21,7 +21,7 @@
         <button data-for="enemy : battle.enemies" data-action="battle-select-enemy" data-attr-value="enemy.index" class="ui-panel ui-touch-target" nav-up="battle-boss-panel" nav-down="battle-command-wheel" nav-left="auto" nav-right="auto">
             <div>{{enemy.name}}</div>
             <div class="ui-stat-bar-track">
-                <div class="ui-stat-bar-fill-hp" data-style-width="enemy.hp_percent + '%'"></div>
+                <div class="ui-stat-bar-fill-hp" data-style-width="(enemy.hp_percent != '' ? enemy.hp_percent : '0') + '%'"></div>
             </div>
             <span class="ui-muted">{{enemy.hp}} / {{enemy.max_hp}}</span>
         </button>
@@ -36,7 +36,7 @@
                 <span>{{member.name}}</span>
                 <span class="ui-muted">HP {{member.hp}} / {{member.max_hp}} | AP {{member.ap}} / {{member.max_ap}}</span>
                 <div class="ui-stat-bar-track">
-                    <div class="ui-stat-bar-fill-hp" data-style-width="member.hp_percent + '%'"></div>
+                    <div class="ui-stat-bar-fill-hp" data-style-width="(member.hp_percent != '' ? member.hp_percent : '0') + '%'"></div>
                 </div>
             </div>
         </div>
@@ -45,7 +45,7 @@
     <div id="battle-dragon-genes" class="ui-panel" data-if="battle.dragon_genes.size > 0">
         <div class="ui-panel-header">Dragon Gene Splicing</div>
         <div class="ui-roster-grid">
-            <button data-for="gene : battle.dragon_genes" data-action="battle-select-gene" data-attr-value="gene.index" class="ui-badge ui-touch-target" nav-up="battle-party-roster" nav-down="battle-command-wheel" nav-left="auto" nav-right="auto">{{gene.name}} ({{gene.ap_cost}} AP)</button>
+            <button data-for="gene : battle.dragon_genes" data-action="battle-select-gene" data-attr-value="gene.index" class="ui-touch-target" nav-up="battle-party-roster" nav-down="battle-command-wheel" nav-left="auto" nav-right="auto">{{gene.name}} ({{gene.ap_cost}} AP)</button>
         </div>
     </div>
 

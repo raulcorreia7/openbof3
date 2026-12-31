@@ -62,10 +62,27 @@ using core::literals::operator""_id;
 inline constexpr u32 kFontSize = 36u;
 inline constexpr usize kTriangleVertexCount = 3u;
 inline constexpr i32 kUiOverlayMinLayer = 10;
+inline constexpr usize kScenePipelineCount = 32u;
 inline constexpr usize kUiPipelineCount = 8u;
 inline constexpr usize kMat4ElementCount = 16u;
 inline constexpr usize kInvalidRetainedDraw = std::numeric_limits<usize>::max();
 inline constexpr usize kInvalidWorldMesh = std::numeric_limits<usize>::max();
+
+// Canonical DrawMeta draw-ID tagging and Batch::suborder ordering bits shared across scene passes.
+inline constexpr u64 kDrawIdLow48Mask = 0x0000'FFFF'FFFF'FFFFULL;
+inline constexpr u64 kDrawIdPayloadMask = (1ULL << 60u) - 1ULL;
+inline constexpr u64 kSpriteDrawIdTag = 1ULL << 60u;
+inline constexpr u64 kDynamicMeshDrawIdTag = 1ULL << 61u;
+inline constexpr u64 kRetainedMeshDrawIdTag = 1ULL << 62u;
+inline constexpr u64 kMeshDrawIdTagMask = kDynamicMeshDrawIdTag | kRetainedMeshDrawIdTag;
+inline constexpr u8 kDrawMetaRenderClassUnclassified = 0u;
+inline constexpr u8 kDrawMetaRenderClassTerrain = 1u;
+inline constexpr u8 kDrawMetaRenderClassRaisedProp = 2u;
+inline constexpr u8 kDrawMetaRenderClassActor = 3u;
+inline constexpr u8 kDrawMetaRenderClassEffect = 4u;
+inline constexpr u8 kDrawMetaRenderClassWater = 5u;
+inline constexpr i32 kSuborderShadowBit = 1 << 28;
+inline constexpr i32 kSuborderPreserveReceiverBit = 1 << 29;
 
 using ModelMatrix4 = std::array<f32, kMat4ElementCount>;
 
@@ -136,7 +153,6 @@ struct MaskShaderBlobs {
     usize blend_idx = 0u;
     switch (blend) {
     case BlendState::Alpha:
-    case BlendState::PremultipliedAlpha:
         blend_idx = 0u;
         break;
     case BlendState::Additive:
@@ -146,9 +162,16 @@ struct MaskShaderBlobs {
     case BlendState::Subtractive:
         blend_idx = 2u;
         break;
+    case BlendState::PremultipliedAlpha:
+        blend_idx = 3u;
+        break;
     }
     return (((blend_idx * 2u + (depth_test ? 1u : 0u)) * 2u + (depth_write ? 1u : 0u)) * 2u) + (solid_flash ? 1u : 0u);
 }
+
+static_assert(PipelineIndex(BlendState::PremultipliedAlpha, false, false, false) !=
+              PipelineIndex(BlendState::Alpha, false, false, false));
+static_assert(PipelineIndex(BlendState::PremultipliedAlpha, true, true, true) < kScenePipelineCount);
 
 [[nodiscard]] constexpr usize UiPipelineIndex(BlendState blend, bool solid_flash) noexcept {
     usize blend_idx = 0u;
@@ -179,6 +202,8 @@ struct MaskShaderBlobs {
         return BlendState::Additive;
     case sim::BlendMode::Subtractive:
         return BlendState::Subtractive;
+    case sim::BlendMode::PremultipliedAlpha:
+        return BlendState::PremultipliedAlpha;
     }
     return BlendState::Alpha;
 }
@@ -282,6 +307,8 @@ struct SceneBeginDesc {
     bool has_scissor = false;
     ScissorRect scissor{};
     usize source_world_mesh = kInvalidWorldMesh;
+    Opt<bool> use_nearest_sampler{};
+    bool use_repeat_sampler = false;
 };
 
 struct SceneLocalLightBlock {
@@ -315,6 +342,8 @@ struct Texture {
     UVec2 size{};
     TextureFormat format = TextureFormat::RGBA8Unorm;
     TextureAssetKey cached_key{};
+    bool repeat = false;
+    bool pixel_art = false;
 
     bool Resize(Device& device, UVec2 extent, bool target, TextureFormat next_format = TextureFormat::RGBA8Unorm);
     bool Upload(Device& device, const sim::RenderImage& image);

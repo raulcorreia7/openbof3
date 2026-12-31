@@ -187,6 +187,7 @@ struct Device::Impl {
     bool clip_distance_supported = false;
     bool indirect_draw_first_instance_supported = false;
     u32 max_texture_dim = kDefaultMaxTextureDim;
+    u32 allowed_frames_in_flight = 2u;
     u64 async_fence_value = 0;
 
     internal::ResourcePool<internal::BufferRecord> buffers;

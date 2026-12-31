@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace client {
 
@@ -174,18 +175,27 @@ void WeatherParticlePool::StepSpawner(const WeatherConfig& cfg, f32 dt) noexcept
 
     constexpr f32 kBaseWindWispRate = 4.0f;
     constexpr f32 kGustWindWispRate = 8.0f;
-    constexpr f32 kMoteSpawnChance = 0.35f;
+    constexpr f32 kMoteSpawnChance = 0.32f;
+    constexpr f32 kGustEnvFreqA = 0.42f;
+    constexpr f32 kGustEnvFreqB = 0.19f;
+    constexpr f32 kGustEnvPhaseA = 1.10f;
     constexpr Vec3 kWispTint{0.93f, 0.96f, 1.0f};
     constexpr Vec3 kMoteTint{0.98f, 0.94f, 0.84f};
-    const f32 wisp_rate = kBaseWindWispRate + kGustWindWispRate * std::clamp(derived_gust, 0.0f, 1.0f);
+    m_gust_clock += dt;
+    const f32 gust_wave = cfg.reduced_motion
+                              ? 1.0f
+                              : (0.88f + 0.18f * std::sin(m_gust_clock * kGustEnvFreqA + kGustEnvPhaseA) *
+                                             std::cos(m_gust_clock * kGustEnvFreqB));
+    const f32 wisp_rate = (kBaseWindWispRate + kGustWindWispRate * std::clamp(derived_gust, 0.0f, 1.0f)) * gust_wave;
     m_wind_spawn_accum += wisp_rate * dt;
     while (m_wind_spawn_accum >= 1.0f) {
         m_wind_spawn_accum -= 1.0f;
         const bool spawn_mote = NextFloat01() < kMoteSpawnChance;
         const ParticleLayer layer =
             NextFloat01() < kFrontLayerChance ? ParticleLayer::EffectFront : ParticleLayer::Effect;
-        const f32 vx = wisp.flow_speed > 0.0f ? (wisp.flow_speed * NextRange(0.75f, 1.25f) + cfg.wind_x * 0.5f) : 0.0f;
-        const f32 vy = wisp.flow_speed > 0.0f ? NextRange(-0.025f, 0.025f) : 0.0f;
+        const f32 vx =
+            wisp.flow_speed > 0.0f ? (wisp.flow_speed * gust_wave * NextRange(0.75f, 1.25f) + cfg.wind_x * 0.5f) : 0.0f;
+        const f32 vy = wisp.flow_speed > 0.0f ? NextRange(-0.022f, 0.022f) : 0.0f;
         if (spawn_mote) {
             const f32 sz = NextRange(wisp.mote_min_px, wisp.mote_max_px);
             PushParticle(ParticleInit{
@@ -193,7 +203,7 @@ void WeatherParticlePool::StepSpawner(const WeatherConfig& cfg, f32 dt) noexcept
                 .layer = layer,
                 .px = NextRange(0.02f, 0.98f),
                 .py = NextRange(0.06f, 0.92f),
-                .vx = vx * 0.25f,
+                .vx = vx * 0.24f,
                 .vy = vy * 0.5f,
                 .sx = sz,
                 .sy = sz,
@@ -210,7 +220,7 @@ void WeatherParticlePool::StepSpawner(const WeatherConfig& cfg, f32 dt) noexcept
                 .vx = vx,
                 .vy = vy,
                 .sx = NextRange(18.0f, 30.0f),
-                .sy = NextRange(2.2f, 3.8f),
+                .sy = NextRange(1.4f, 2.3f),
                 .life_sec = NextRange(1.2f, 2.2f),
                 .start_rgb = kWispTint,
                 .alpha = wisp.wisp_alpha,

@@ -20,15 +20,14 @@ using namespace internal;
 
 namespace {
 
-constexpr usize kScenePipelineCount = 24u;
 constexpr f32 kCrispPixelAnisotropy = 1.0f;
 
-[[nodiscard]] constexpr SamplerDesc MakeLinear2DSamplerDesc() noexcept {
-    return SamplerDesc{true, false, false, kCrispPixelAnisotropy};
+[[nodiscard]] constexpr SamplerDesc MakeLinear2DSamplerDesc(bool repeat = false) noexcept {
+    return SamplerDesc{true, repeat, false, kCrispPixelAnisotropy};
 }
 
-[[nodiscard]] constexpr SamplerDesc MakePixelSamplerDesc() noexcept {
-    return SamplerDesc{false, false, false, kCrispPixelAnisotropy};
+[[nodiscard]] constexpr SamplerDesc MakePixelSamplerDesc(bool repeat = false) noexcept {
+    return SamplerDesc{false, repeat, false, kCrispPixelAnisotropy};
 }
 
 struct PipelineSet {
@@ -100,7 +99,12 @@ void DestroyPipelineSet(Device& device, PipelineSet& set) noexcept {
 template <class CreateFn>
 bool FillScenePipelineTable(Device& device, std::array<PipelineHandle, kScenePipelineCount>& table,
                             TextureFormat color_fmt, TextureFormat depth_fmt, bool hdr, CreateFn&& create_fn) {
-    constexpr std::array kBlends{BlendState::Alpha, BlendState::Additive, BlendState::Subtractive};
+    constexpr std::array kBlends{
+        BlendState::Alpha,
+        BlendState::Additive,
+        BlendState::Subtractive,
+        BlendState::PremultipliedAlpha,
+    };
     constexpr usize kVariantsPerBlend = 8u;
     for (usize i = 0u; i < kScenePipelineCount; ++i) {
         const BlendState blend = kBlends[i / kVariantsPerBlend];
@@ -220,6 +224,14 @@ bool CreateUiPipelines(Device& device, const CompiledSceneShaders& shaders, Text
     return true;
 }
 
+// Prefer unsigned R11G11B10Float for HDR color targets whenever supported: it halves HDR bandwidth and
+// guarantees hardware clamping at 0.0 on BlendState::Subtractive (REVERSE_SUBTRACT), preventing signed
+// negative floats from erasing subsequent Additive passes (e.g. subtractive-mask + additive-fill fades).
+[[nodiscard]] constexpr TextureFormat SelectSceneHdrFormat(const DeviceCapabilities& caps) noexcept {
+    if (caps.supports_r11g11b10_float) return TextureFormat::R11G11B10Float;
+    return SelectHdrTargetFormat(caps, false);
+}
+
 bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, const ExtraSceneShaderBlobs& extra,
                           TextureFormat format, TextureFormat depth_fmt, const DeviceCapabilities& caps,
                           PipelineSet& out) {
@@ -238,7 +250,7 @@ bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, c
         return false;
     }
     if (HasHdrTargetSupport(caps) && !caps.is_software_rasterizer && ClassifyFeatureTier(caps) != FeatureTier::Basic) {
-        const TextureFormat primary_hdr = SelectHdrTargetFormat(caps, false);
+        const TextureFormat primary_hdr = SelectSceneHdrFormat(caps);
         const HdPipelineFormats primary_fmts{.swap_fmt = format, .depth_fmt = depth_fmt, .hdr_fmt = primary_hdr};
         if (!TryCreateHdPipelines(device, shaders, extra, caps, primary_fmts, out) &&
             primary_hdr != TextureFormat::RGBA16Float && caps.supports_hdr_float) {
@@ -350,16 +362,21 @@ template <class StateT> bool InitScenePipelinesAndSamplers(StateT& state) {
         CompileExtraSceneShaders(*shaders, state.shader_cache, state.shader_dir, &state.last_shader_error, state.jobs);
     if (!extra) return false;
     state.swapchain_format = device.SwapchainFormat(rhi::WindowHandle{state.window});
-    state.hdr_format = SelectHdrTargetFormat(state.caps, false);
+    state.hdr_format = SelectSceneHdrFormat(state.caps);
     PipelineSet set{};
     if (!CreateScenePipelines(device, *shaders, *extra, state.swapchain_format, state.depth_format, state.caps, set)) {
         return false;
     }
     AssignPipelineSet(state, set, *shaders, *extra);
-    state.linear = device.CreateSampler(MakeLinear2DSamplerDesc());
-    state.nearest = device.CreateSampler(MakePixelSamplerDesc());
+    state.linear = device.CreateSampler(MakeLinear2DSamplerDesc(false));
+    state.nearest = device.CreateSampler(MakePixelSamplerDesc(false));
+    state.linear_repeat = device.CreateSampler(MakeLinear2DSamplerDesc(true));
+    state.nearest_repeat = device.CreateSampler(MakePixelSamplerDesc(true));
     state.anisotropy_enabled = false;
-    if (!device.Valid(state.linear) || !device.Valid(state.nearest)) return false;
+    if (!device.Valid(state.linear) || !device.Valid(state.nearest) || !device.Valid(state.linear_repeat) ||
+        !device.Valid(state.nearest_repeat)) {
+        return false;
+    }
     state.particle_atlas_tex = CreateParticleAtlasTexture(device);
     state.scene.particle_atlas_tex = state.particle_atlas_tex;
     return true;
@@ -386,6 +403,10 @@ Renderer::Impl::~Impl() {
     if (present_vb) {
         device.DestroyBuffer(present_vb);
         present_vb = {};
+    }
+    for (SamplerHandle* sh : {&linear, &nearest, &linear_repeat, &nearest_repeat}) {
+        if (*sh) device.DestroySampler(*sh);
+        *sh = {};
     }
     for (TextureHandle* th : {&scene_color, &depth, &hdr_color, &hdr_lit, &scene_receiver, &rc_c0, &rc_c1, &bloom_a,
                               &bloom_b, &black_tex, &particle_atlas_tex}) {

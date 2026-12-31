@@ -2,6 +2,8 @@
 // Backend-specific capabilities and optional GL side effects are supplied via GetSoftwareBackendHooks().
 #include "software_state.hpp"
 
+#include <algorithm>
+
 namespace rhi {
 
 Device::Device() : m_impl(std::make_unique<Impl>()) {
@@ -76,6 +78,14 @@ bool Device::ConfigureSwapchain(WindowHandle /*window*/, SwapchainComposition pr
     (void)preferred;
     (void)present;
     return m_impl != nullptr;
+}
+
+bool Device::SetAllowedFramesInFlight(u32 allowed_frames_in_flight) {
+    if (m_impl == nullptr) return false;
+    constexpr u32 kMinFramesInFlight = 1u;
+    constexpr u32 kMaxFramesInFlight = 3u;
+    (void)std::clamp(allowed_frames_in_flight, kMinFramesInFlight, kMaxFramesInFlight);
+    return true;
 }
 
 SwapchainComposition Device::GetSwapchainComposition(WindowHandle /*window*/) const noexcept {
