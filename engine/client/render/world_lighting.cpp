@@ -472,7 +472,17 @@ WorldLightingState BuildWorldLightingState(const sim::SceneEnvironment& env, con
     const bool relight = HasWorldRelighting(env, post);
     out.hd_mix = relight ? 1.0f : 0.0f;
     out.light_flags = 0u;
-    if (post.diorama_details) out.light_flags |= kLightFlagDetails;
+    if (post.diorama_details) {
+        out.light_flags |= kLightFlagDetails;
+        if (!env.interior) {
+            // Scale golden daylight by the available sun so unlit scenes retain their authored palette.
+            constexpr Vec3 kSunTint{1.08f, 1.01f, 0.85f};
+            constexpr Vec3 kGroundTint{1.035f, 1.0f, 0.95f};
+            const f32 daylight = std::clamp(out.sun_intensity, 0.0f, 1.0f);
+            out.sun_color *= core::math::Lerp(Vec3{1.0f}, kSunTint, daylight);
+            out.ambient_color *= core::math::Lerp(Vec3{1.0f}, kGroundTint, daylight);
+        }
+    }
     if (post.modern_shadows || post.soft_shadows != LightingQuality::Off) out.light_flags |= kLightFlagModernShadows;
     if (post.modern_lighting || env.hd_lighting || post.radiance_cascades != LightingQuality::Off) {
         out.light_flags |= kLightFlagModernLighting;
@@ -686,7 +696,7 @@ gfx::ShadowCascadeHostUniforms BuildShadowCascadeHostUniforms(const ShadowCamera
 
     constexpr f32 kMaxShadowRange = 96.0f;
     constexpr f32 kSplitLambda = 0.65f;
-    constexpr f32 kNormalOffsetBias = 2.25f;
+    constexpr f32 kNormalOffsetBias = 0.35f;
     constexpr f32 kSlopeDepthBias = 0.0020f;
     constexpr f32 kConstantDepthBias = 0.0012f;
     constexpr f32 kPcfRadiusTexels = 1.50f;
@@ -744,6 +754,9 @@ gfx::ShadowCascadeHostUniforms BuildShadowCascadeHostUniforms(const ShadowCamera
             const Vec3 d = pt - center;
             radius = std::max(radius, core::math::Length(d));
         }
+        // Reserve the largest filter footprint plus a texel for gathering and snapping.
+        constexpr f32 kFilterGutter = 9.0f;
+        radius *= tile_res / (tile_res - 2.0f * kFilterGutter);
         const f32 quant_step = std::max(1e-4f, std::exp2(std::floor(std::log2(radius)) - 4.0f));
         radius = std::ceil(radius / quant_step) * quant_step;
 

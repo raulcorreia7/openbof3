@@ -271,6 +271,10 @@ u16 FieldLightAtlas(i32 area, SceneEnvironment region) noexcept {
         return SceneAtlasHearth;
     case AREA_ID_CLIFF_GAIST:
         return SceneAtlasForge;
+    case AREA_ID_ANGEL_TOWER_UPPER:
+    case AREA_ID_ANGEL_TOWER_LOWER:
+    case AREA_ID_ANGEL_TOWER_GARR_FIGHT:
+        return SceneAtlasAngelTower;
     case AREA_ID_ANGEL_TOWER_OUTSIDE:
         return region == SceneDefault ? SceneAtlasAngelTower : SceneAtlasCommon;
     case AREA_ID_DUMP:

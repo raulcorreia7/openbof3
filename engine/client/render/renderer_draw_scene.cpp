@@ -72,6 +72,31 @@ constexpr u32 kReceiverFlagShadowFloor = 32u;
 constexpr u32 kReceiverFlagShadowProp = 64u;
 constexpr u32 kReceiverFlagAbrEmissive = 128u;
 constexpr u32 kReceiverFlagAbrSubtractive = 256u;
+constexpr u32 kReceiverFlagRelief = 512u;
+
+[[nodiscard]] constexpr bool EmptyScissor(ScissorRect rect) noexcept {
+    return rect.width == 0u || rect.height == 0u;
+}
+
+// UI batches are local to the same content rectangle used by the world resolve.
+[[nodiscard]] ScissorRect ClipLocalScissor(ScissorRect bounds, ScissorRect rect) noexcept {
+    const auto x0 = std::clamp<core::i64>(rect.x, 0, bounds.width);
+    const auto y0 = std::clamp<core::i64>(rect.y, 0, bounds.height);
+    const auto x1 = std::clamp<core::i64>(static_cast<core::i64>(rect.x) + rect.width, 0, bounds.width);
+    const auto y1 = std::clamp<core::i64>(static_cast<core::i64>(rect.y) + rect.height, 0, bounds.height);
+    return {
+        bounds.x + static_cast<i32>(x0),
+        bounds.y + static_cast<i32>(y0),
+        static_cast<u32>(x1 - x0),
+        static_cast<u32>(y1 - y0),
+    };
+}
+
+[[nodiscard]] ScissorRect ContentScissor(UVec2 extent, DisplayRectPx dst) noexcept {
+    const ScissorRect full{0, 0, extent.x, extent.y};
+    if (dst.w <= 0 || dst.h <= 0) return full;
+    return ClipLocalScissor(full, {dst.x, dst.y, static_cast<u32>(dst.w), static_cast<u32>(dst.h)});
+}
 
 [[nodiscard]] constexpr u32 PackAbrBlendFlags(sim::BlendMode blend) noexcept {
     if (blend == sim::BlendMode::Additive || blend == sim::BlendMode::QuarterAdditive) return kReceiverFlagAbrEmissive;
@@ -1279,7 +1304,9 @@ bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, const 
         state.custom_viewport = false;
     }
     if (batch.has_scissor) {
-        if (!device.CmdSetScissor(cmd, batch.scissor)) return false;
+        const auto clamped = ClipLocalScissor(args.full_scissor, batch.scissor);
+        if (EmptyScissor(clamped)) return true;
+        if (!device.CmdSetScissor(cmd, clamped)) return false;
         state.custom_scissor = true;
     } else if (state.custom_scissor) {
         if (!device.CmdSetScissor(cmd, args.full_scissor)) return false;
@@ -1308,7 +1335,10 @@ bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, const 
         const bool has_emissive = static_cast<bool>(emissive_tex);
         const u32 rcv_flags =
             PackBatchReceiverFlags(dmeta.is_occluder, dmeta.is_water, dmeta.no_bloom, dmeta.battle_side) |
-            dmeta.shadow_surface | PackAbrBlendFlags(batch.blend);
+            dmeta.shadow_surface | PackAbrBlendFlags(batch.blend) |
+            (has_normal && batch.depth_write && post_config.pbr_micro_relief != EffectIntensity::Off
+                 ? kReceiverFlagRelief
+                 : 0u);
         if (!state.uniforms_bound || has_brightmap != state.bound_brightmap_active ||
             dmeta.actor_mode != state.bound_actor_mode || has_normal != state.bound_has_normal ||
             has_orm != state.bound_has_orm || has_emissive != state.bound_has_emissive ||
@@ -1343,14 +1373,27 @@ bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, const 
 
 bool Renderer::Impl::RenderBatchRange(CommandListHandle cmd, const BatchRangeDesc& desc) {
     DrawBatchState state{};
+    const auto bounds = ContentScissor(desc.extent, desc.present_dst);
+    if (EmptyScissor(bounds)) return true;
     const DrawBatchArgs args{
         .present_dst = desc.present_dst,
         .full_viewport =
-            Viewport{0.0f, 0.0f, static_cast<f32>(desc.extent.x), static_cast<f32>(desc.extent.y), 0.0f, 1.0f},
-        .full_scissor = ScissorRect{0, 0, desc.extent.x, desc.extent.y},
+            Viewport{
+                static_cast<f32>(bounds.x),
+                static_cast<f32>(bounds.y),
+                static_cast<f32>(bounds.width),
+                static_cast<f32>(bounds.height),
+                0.0f,
+                1.0f,
+            },
+        .full_scissor = bounds,
         .hdr = desc.hdr,
         .depthless_ui = desc.depthless_ui,
     };
+    if (UVec2{bounds.width, bounds.height} != desc.extent) {
+        device.CmdSetViewport(cmd, args.full_viewport);
+        if (!device.CmdSetScissor(cmd, args.full_scissor)) return false;
+    }
     for (const auto& batch : scene.batches) {
         if (batch.count == 0u) continue;
         if (desc.only_world && batch.layer >= kUiOverlayMinLayer) continue;
@@ -1699,18 +1742,8 @@ bool Renderer::Impl::RenderWorldHdToTarget(CommandListHandle cmd, TextureHandle 
         lit_source_tex = hdr_lit;
     }
 
-    FGResourceHandle fg_bloom_out{};
-    if (run_bloom) {
-        fg_bloom_out = post_frame_graph.ImportTexture(
-            bloom_a, TextureDesc{bloom_size.x, bloom_size.y, 1u, hdr_format, "bloom_a", true, true});
-        post_frame_graph.AddPass(
-            "hd2d_bloom",
-            {{fg_lit_source, FGAccess::Read}, {fg_receiver, FGAccess::Read}, {fg_bloom_out, FGAccess::Write}}, false,
-            post_frame_graph.AllocCallback([self, ok_ptr, lit_source_tex](Device&, CommandListHandle c) noexcept {
-                if (!*ok_ptr) return;
-                *ok_ptr = *ok_ptr && self->RenderBloomPasses(c, lit_source_tex);
-            }));
-    }
+    const auto fg_bloom_out =
+        run_bloom ? ScheduleBloomPasses(extent, fg_lit_source, fg_receiver, ok_ptr) : FGResourceHandle{};
 
     const bool run_organic_aura =
         !is_fishing_phase && post_config.status_aura_fx != EffectIntensity::Off && aura_tracker.HasActive() &&
@@ -1730,12 +1763,14 @@ bool Renderer::Impl::RenderWorldHdToTarget(CommandListHandle cmd, TextureHandle 
     post_frame_graph.AddPass(FGPassDesc{
         run_organic_aura ? "hd2d_composite_aura" : "hd2d_composite",
         Span<const FGResourceAccess>{comp_accesses.data(), comp_accesses.size()}, true,
-        post_frame_graph.AllocCallback([self, ok_ptr, target, lit_source_tex, run_bloom, run_organic_aura,
+        post_frame_graph.AllocCallback([self, ok_ptr, target, lit_source_tex, fg_bloom_out, run_organic_aura,
                                         fg_aura_resolved, plan_ptr](Device&, CommandListHandle c) noexcept {
             if (!*ok_ptr) return;
             const TextureHandle aura_tex =
                 run_organic_aura ? self->post_frame_graph.PhysicalTexture(fg_aura_resolved) : TextureHandle{};
-            *ok_ptr = *ok_ptr && self->RenderCompositePass(c, target, lit_source_tex, run_bloom, *plan_ptr, aura_tex);
+            const auto bloom =
+                fg_bloom_out.Valid() ? self->post_frame_graph.PhysicalTexture(fg_bloom_out) : TextureHandle{};
+            *ok_ptr = self->RenderCompositePass(c, target, lit_source_tex, bloom, *plan_ptr, aura_tex);
         })});
 
     const FGCompileResult compiled = post_frame_graph.Compile();

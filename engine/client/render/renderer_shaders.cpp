@@ -547,22 +547,13 @@ PipelineHandle CreateShadowAtlasR32Pipeline(Device& device, const ExtraSceneShad
 }
 
 PipelineHandle CreateFullscreenPostPipeline(Device& device, const FullscreenPostPipelineDesc& cfg) {
-    constexpr u32 kBloomExtractSamplers = 2u;
-    constexpr u32 kCompositeSamplers = 3u;
-    u32 sampler_count = cfg.num_samplers;
-    const StrView name = cfg.debug_name != nullptr ? StrView{cfg.debug_name} : StrView{};
-    if (name == "hd2d_bloom_extract") {
-        sampler_count = std::max(sampler_count, kBloomExtractSamplers);
-    } else if (name == "hd2d_composite") {
-        sampler_count = std::max(sampler_count, kCompositeSamplers);
-    }
     GraphicsPipelineDesc desc{};
     desc.vertex_spirv = cfg.vertex_spirv;
     desc.fragment_spirv = cfg.fragment_spirv;
     desc.vertex_stride = 0u;
     desc.color_format = cfg.format;
     desc.enable_blend = false;
-    desc.num_fragment_samplers = sampler_count;
+    desc.num_fragment_samplers = cfg.num_samplers;
     desc.num_fragment_uniform_buffers = cfg.num_fragment_uniforms;
     desc.enable_depth_test = false;
     desc.enable_depth_write = false;

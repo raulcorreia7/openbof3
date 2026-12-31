@@ -26,7 +26,12 @@ def collect_shaders(shader_dir: pathlib.Path) -> list[tuple[str, str]]:
             continue
         rel = path.relative_to(shader_dir).as_posix()
         entries.append((rel, path.read_text(encoding="utf-8")))
-    return entries
+    # Validate the same expanded source that ships in the embedded shader library.
+    shared = dict(entries)["common/bloom.glsl"]
+    return [
+        (key, source.replace('#include "common/bloom.glsl"', shared))
+        for key, source in entries
+    ]
 
 
 def build_stage_list(entries: dict[str, str]) -> list[tuple[str, str, str]]:

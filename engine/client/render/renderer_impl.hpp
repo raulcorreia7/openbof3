@@ -144,8 +144,6 @@ struct Renderer::Impl {
     FGResourceHandle ScheduleShadowAtlas(bool* ok_ptr);
     internal::TextureHandle rc_c0{};
     internal::TextureHandle rc_c1{};
-    internal::TextureHandle bloom_a{};
-    internal::TextureHandle bloom_b{};
     internal::TextureHandle black_tex{};
     internal::TextureHandle particle_atlas_tex{};
     internal::UVec2 scene_color_size{};
@@ -154,9 +152,7 @@ struct Renderer::Impl {
     internal::TextureFormat depth_format = internal::TextureFormat::D32Float;
     internal::UVec2 hdr_size{};
     internal::UVec2 rc_grid_size{};
-    internal::UVec2 bloom_size{};
     internal::UVec2 hdr_failed_extent{};
-    bool hdr_failed_need_bloom = false;
     bool hd_pipelines_ready = false;
     internal::GlyphAtlas atlas;
     internal::Scene scene;
@@ -307,7 +303,7 @@ struct Renderer::Impl {
     bool RebuildSwapchainFormatResources(internal::TextureFormat next_format);
     bool EnsureSceneColor(internal::UVec2 extent);
     bool EnsureDepth(internal::UVec2 extent);
-    bool EnsureHdrTargets(internal::UVec2 extent, bool need_bloom);
+    bool EnsureHdrTargets(internal::UVec2 extent);
     bool EnsureBlackTexture();
     bool EnsurePresentVertexBuffer();
     bool SyncImages(internal::Span<const sim::RenderImage> frame_images);
@@ -360,10 +356,11 @@ struct Renderer::Impl {
     bool RenderAuraResolvePass(internal::CommandListHandle cmd, internal::TextureHandle target,
                                internal::TextureHandle field_tex, internal::TextureHandle seed_tex,
                                internal::TextureHandle lit_tex, internal::UVec2 logical_ext);
-    bool RenderBloomPasses(internal::CommandListHandle cmd, internal::TextureHandle source_hdr);
+    FGResourceHandle ScheduleBloomPasses(internal::UVec2 extent, FGResourceHandle source, FGResourceHandle receiver,
+                                         bool* ok);
     bool RenderCompositePass(internal::CommandListHandle cmd, internal::TextureHandle target,
-                             internal::TextureHandle source_hdr, bool use_bloom, const Hd2dPassPlan& post_plan,
-                             internal::TextureHandle aura_resolved = {});
+                             internal::TextureHandle source_hdr, internal::TextureHandle bloom,
+                             const Hd2dPassPlan& post_plan, internal::TextureHandle aura_resolved = {});
     bool RenderLdrScenePass(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,
                             DisplayRectPx rect, internal::Vec4 clear);
     bool RenderWorldHdToTarget(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,

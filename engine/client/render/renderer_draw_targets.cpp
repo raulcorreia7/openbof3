@@ -12,28 +12,38 @@ namespace client {
 using namespace rhi;
 using namespace internal;
 
-void Renderer::Impl::RetireHdrTargets() noexcept {
-    for (TextureHandle* th : {&hdr_color, &hdr_lit, &scene_receiver, &shadow_mask, &shadow_atlas, &shadow_atlas_depth,
-                              &rc_c0, &rc_c1, &bloom_a, &bloom_b}) {
+namespace {
+
+void DestroyTextureSlots(Device& device, std::initializer_list<TextureHandle*> slots) noexcept {
+    for (TextureHandle* th : slots) {
         if (*th) {
             device.DestroyTexture(*th);
             *th = {};
         }
     }
+}
+
+} // namespace
+
+void Renderer::Impl::RetireHdrTargets() noexcept {
+    DestroyTextureSlots(device, {
+                                    &hdr_color,
+                                    &hdr_lit,
+                                    &scene_receiver,
+                                    &shadow_mask,
+                                    &shadow_atlas,
+                                    &shadow_atlas_depth,
+                                    &rc_c0,
+                                    &rc_c1,
+                                });
     hdr_size = {};
     rc_grid_size = {};
-    bloom_size = {};
     shadow_atlas_size = 0u;
     InvalidateSceneColorCache();
 }
 
 void Renderer::Impl::RetireOffscreenTargets() noexcept {
-    for (TextureHandle* th : {&scene_color, &depth}) {
-        if (*th) {
-            device.DestroyTexture(*th);
-            *th = {};
-        }
-    }
+    DestroyTextureSlots(device, {&scene_color, &depth});
     scene_color_size = {};
     depth_size = {};
     InvalidateSceneColorCache();
@@ -105,15 +115,6 @@ bool Renderer::Impl::EnsureBlackTexture() {
 
 namespace {
 
-void DestroyTextureSlots(Device& device, std::initializer_list<TextureHandle*> slots) noexcept {
-    for (TextureHandle* th : slots) {
-        if (*th) {
-            device.DestroyTexture(*th);
-            *th = {};
-        }
-    }
-}
-
 void TryCreateRcTargets(Device& device, const DeviceCapabilities& caps, UVec2 extent, TextureHandle& rc_c0,
                         TextureHandle& rc_c1, UVec2& rc_grid_size) {
     rc_grid_size = {};
@@ -132,12 +133,11 @@ void TryCreateRcTargets(Device& device, const DeviceCapabilities& caps, UVec2 ex
 
 } // namespace
 
-bool Renderer::Impl::EnsureHdrTargets(UVec2 extent, bool need_bloom) {
-    if (hdr_failed_extent == extent && hdr_failed_need_bloom == need_bloom) return false;
+bool Renderer::Impl::EnsureHdrTargets(UVec2 extent) {
+    if (hdr_failed_extent == extent) return false;
     auto fail_and_latch = [&]() noexcept {
         RetireHdrTargets();
         hdr_failed_extent = extent;
-        hdr_failed_need_bloom = need_bloom;
         return false;
     };
     if (!black_tex) return fail_and_latch();
@@ -152,21 +152,6 @@ bool Renderer::Impl::EnsureHdrTargets(UVec2 extent, bool need_bloom) {
         }
         hdr_size = extent;
         TryCreateRcTargets(device, caps, extent, rc_c0, rc_c1, rc_grid_size);
-    }
-    if (!need_bloom) {
-        DestroyTextureSlots(device, {&bloom_a, &bloom_b});
-        bloom_size = {};
-        hdr_failed_extent = {};
-        return true;
-    }
-    const u32 divisor = ResolveBloomDownsampleDivisor(caps);
-    const UVec2 bloom_extent{std::max(1u, extent.x / divisor), std::max(1u, extent.y / divisor)};
-    if (!bloom_a || !bloom_b || bloom_size != bloom_extent) {
-        DestroyTextureSlots(device, {&bloom_a, &bloom_b});
-        bloom_a = device.CreateTexture({bloom_extent.x, bloom_extent.y, 1u, hdr_format, "bloom_a", true, true});
-        bloom_b = device.CreateTexture({bloom_extent.x, bloom_extent.y, 1u, hdr_format, "bloom_b", true, true});
-        if (!device.Valid(bloom_a) || !device.Valid(bloom_b)) return fail_and_latch();
-        bloom_size = bloom_extent;
     }
     hdr_failed_extent = {};
     return true;
