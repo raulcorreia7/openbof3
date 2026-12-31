@@ -269,7 +269,81 @@ struct LiveEffectCentroid {
     bool valid = false;
 };
 
-[[nodiscard]] LiveEffectCentroid MeasureLiveBattleEffectCentroid(const DisplayPageBuffer& page) noexcept {
+struct ClipVert {
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    f32 z = 0.0f;
+};
+
+[[nodiscard]] usize ClipPolyToRect(std::array<ClipVert, 16u>& pts, usize count, f32 x0, f32 x1, f32 y0,
+                                   f32 y1) noexcept {
+    if (count == 2u) {
+        // Liang-Barsky segment clip against [x0, x1] x [y0, y1].
+        f32 t0 = 0.0f;
+        f32 t1 = 1.0f;
+        const f32 dx = pts[1].x - pts[0].x;
+        const f32 dy = pts[1].y - pts[0].y;
+        const std::array<std::pair<f32, f32>, 4u> edges{
+            {{-dx, pts[0].x - x0}, {dx, x1 - pts[0].x}, {-dy, pts[0].y - y0}, {dy, y1 - pts[0].y}}};
+        for (const auto& [p, q] : edges) {
+            if (p == 0.0f) {
+                if (q < 0.0f) return 0u;
+            } else {
+                const f32 r = q / p;
+                if (p < 0.0f) {
+                    if (r > t1) return 0u;
+                    if (r > t0) t0 = r;
+                } else {
+                    if (r < t0) return 0u;
+                    if (r < t1) t1 = r;
+                }
+            }
+        }
+        const ClipVert a = pts[0];
+        const ClipVert b = pts[1];
+        pts[0] = {a.x + t0 * dx, a.y + t0 * dy, a.z + t0 * (b.z - a.z)};
+        pts[1] = {a.x + t1 * dx, a.y + t1 * dy, a.z + t1 * (b.z - a.z)};
+        return 2u;
+    }
+
+    // Sutherland-Hodgman polygon clip against [x0, x1] x [y0, y1].
+    std::array<ClipVert, 16u> tmp{};
+    const auto clip_edge = [&](auto&& inside, auto&& intersect) noexcept {
+        usize out_n = 0u;
+        if (count == 0u) return;
+        ClipVert prev = pts[count - 1u];
+        bool prev_in = inside(prev);
+        for (usize i = 0u; i < count; ++i) {
+            const ClipVert cur = pts[i];
+            const bool cur_in = inside(cur);
+            if (cur_in) {
+                if (!prev_in && out_n < tmp.size()) tmp[out_n++] = intersect(prev, cur);
+                if (out_n < tmp.size()) tmp[out_n++] = cur;
+            } else if (prev_in && out_n < tmp.size()) {
+                tmp[out_n++] = intersect(prev, cur);
+            }
+            prev = cur;
+            prev_in = cur_in;
+        }
+        count = out_n;
+        for (usize i = 0u; i < count; ++i) pts[i] = tmp[i];
+    };
+    const auto lerp_v = [](const ClipVert& a, const ClipVert& b, f32 t) noexcept -> ClipVert {
+        return {a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z)};
+    };
+    clip_edge([&](const ClipVert& v) noexcept { return v.x >= x0; },
+              [&](const ClipVert& a, const ClipVert& b) noexcept { return lerp_v(a, b, (x0 - a.x) / (b.x - a.x)); });
+    clip_edge([&](const ClipVert& v) noexcept { return v.x <= x1; },
+              [&](const ClipVert& a, const ClipVert& b) noexcept { return lerp_v(a, b, (x1 - a.x) / (b.x - a.x)); });
+    clip_edge([&](const ClipVert& v) noexcept { return v.y >= y0; },
+              [&](const ClipVert& a, const ClipVert& b) noexcept { return lerp_v(a, b, (y0 - a.y) / (b.y - a.y)); });
+    clip_edge([&](const ClipVert& v) noexcept { return v.y <= y1; },
+              [&](const ClipVert& a, const ClipVert& b) noexcept { return lerp_v(a, b, (y1 - a.y) / (b.y - a.y)); });
+    return count;
+}
+
+[[nodiscard]] LiveEffectCentroid MeasureLiveBattleEffectCentroid(const DisplayPageBuffer& page, f32 clip_x0,
+                                                                 f32 clip_x1, f32 clip_y0, f32 clip_y1) noexcept {
     f32 sum_x = 0.0f;
     f32 sum_y = 0.0f;
     f32 sum_z = 0.0f;
@@ -286,26 +360,36 @@ struct LiveEffectCentroid {
                            (p.semi && abr == 1u && p.bucket != psx::DrawBucket::GameUI &&
                             p.bucket != psx::DrawBucket::TopFade && p.bucket != psx::DrawBucket::Backdrop);
         if (!is_fx) continue;
+
+        std::array<ClipVert, 16u> poly{};
+        for (u8 i = 0u; i < p.vertex_count; ++i) {
+            const auto& v = page.vertices[static_cast<usize>(p.first_vertex) + i];
+            poly[i] = {v.x, v.y, v.view_z};
+        }
+        // PS1 quad vertex order is TL, TR, BL, BR (Z-order); reorder to perimeter TL, TR, BR, BL before clipping.
+        if (p.vertex_count == 4u) std::swap(poly[2], poly[3]);
+        const usize clipped_n = ClipPolyToRect(poly, p.vertex_count, clip_x0, clip_x1, clip_y0, clip_y1);
+        if (clipped_n < 2u) continue;
+
         f32 cx = 0.0f;
         f32 cy = 0.0f;
         f32 cz = 0.0f;
-        f32 min_x = page.vertices[p.first_vertex].x;
+        f32 min_x = poly[0].x;
         f32 max_x = min_x;
-        f32 min_y = page.vertices[p.first_vertex].y;
+        f32 min_y = poly[0].y;
         f32 max_y = min_y;
-        for (u8 i = 0u; i < p.vertex_count; ++i) {
-            const auto& v = page.vertices[static_cast<usize>(p.first_vertex) + i];
-            cx += v.x;
-            cy += v.y;
-            cz += v.view_z;
-            min_x = std::min(min_x, v.x);
-            max_x = std::max(max_x, v.x);
-            min_y = std::min(min_y, v.y);
-            max_y = std::max(max_y, v.y);
+        for (usize i = 0u; i < clipped_n; ++i) {
+            cx += poly[i].x;
+            cy += poly[i].y;
+            cz += poly[i].z;
+            min_x = std::min(min_x, poly[i].x);
+            max_x = std::max(max_x, poly[i].x);
+            min_y = std::min(min_y, poly[i].y);
+            max_y = std::max(max_y, poly[i].y);
         }
         // Skip full-screen flash quads so the centroid tracks the localized spell core/arc/beam.
         if ((max_x - min_x) > 260.0f && (max_y - min_y) > 180.0f) continue;
-        const f32 inv_n = 1.0f / static_cast<f32>(p.vertex_count);
+        const f32 inv_n = 1.0f / static_cast<f32>(clipped_n);
         const f32 area_w = std::clamp((max_x - min_x) * (max_y - min_y), 4.0f, 4096.0f);
         sum_x += (cx * inv_n) * area_w;
         sum_y += (cy * inv_n) * area_w;
@@ -607,7 +691,8 @@ void EmitActiveSpellEffects(const SpellEmitContext& sctx, std::vector<sdk::Local
     const f32 caster_ly = static_cast<f32>(fe.active_actor_y);
     const f32 target_lx = has_target ? static_cast<f32>(fe.target_actor_x) : caster_lx;
     const f32 target_ly = has_target ? static_cast<f32>(fe.target_actor_y) : caster_ly;
-    const LiveEffectCentroid live_fx = MeasureLiveBattleEffectCentroid(sctx.page);
+    const LiveEffectCentroid live_fx =
+        MeasureLiveBattleEffectCentroid(sctx.page, -sctx.wide_margin, sctx.vis_w - sctx.wide_margin, 0.0f, sctx.base_h);
     const f32 head_lx = live_fx.valid ? live_fx.x : target_lx;
     const f32 head_ly = live_fx.valid ? live_fx.y : target_ly;
     const auto map_px = [&](f32 lx, f32 ly) noexcept -> sdk::Float2 {
