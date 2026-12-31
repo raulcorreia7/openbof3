@@ -959,10 +959,11 @@ struct SandboxFormationSlot {
 
 // Sandbox-only formation placements for bosses whose retail pre-battle cutscene walks the battlers
 // into place (e.g. battle_30.c emerging the Mt. Zublo lava serpents). Authored Z is kept as is.
-constexpr std::array<SandboxFormationSlot, 4> kSandboxFormationSlots{{
+constexpr std::array<SandboxFormationSlot, 5> kSandboxFormationSlots{{
     {30u, 0u, 0x428000, 0x1D8000}, // lava serpent, slot 0, in the pool (z = -256 kept)
     {30u, 1u, 0x458000, 0x186000}, // lava serpent, slot 1, in the pool (z = -256 kept)
     {30u, 2u, 0x466000, 0x1C8000}, // slot 2 (z = +256), between and behind the serpents
+    {38u, 0u, 0x300000, 0x25C000}, // Ammonite slot 0, eased down so its idle bob clears the top edge
     {38u, 1u, 0x324000, 0x2AA000}, // Ammonite slot 1, pulled up onto the deck
 }};
 
