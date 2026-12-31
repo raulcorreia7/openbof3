@@ -71,6 +71,73 @@ void SkipHorizontalSpaces(core::StrView text, usize& cursor) noexcept {
     return i;
 }
 
+Expected<ByteSpan, StateSlotError> ValidateStateSlotBody(ByteSpan data,
+                                                         core::Span<const core::StrView> rejected_legacy_magics) {
+    const bool matches_legacy = std::ranges::any_of(rejected_legacy_magics, [&](core::StrView legacy_magic) {
+        return !legacy_magic.empty() && data.size() >= legacy_magic.size() &&
+               std::memcmp(data.data(), legacy_magic.data(), legacy_magic.size()) == 0;
+    });
+    if (matches_legacy) {
+        return std::unexpected(StateSlotError::UnsupportedLegacySnapshot);
+    }
+    if (static_cast<u64>(data.size()) > kDefaultMaxStateSlotBytes) {
+        return std::unexpected(StateSlotError::SizeLimitExceeded);
+    }
+    if (data.size() < kStateSlotMagic.size()) {
+        return std::unexpected(StateSlotError::Truncated);
+    }
+    if (std::memcmp(data.data(), kStateSlotMagic.data(), kStateSlotMagic.size()) != 0) {
+        return std::unexpected(StateSlotError::InvalidMagic);
+    }
+    if (data.size() < kMinEnvelopeBytes) {
+        return std::unexpected(StateSlotError::Truncated);
+    }
+
+    const ByteSpan signed_region = data.subspan(0u, data.size() - kFooterBytes);
+    const u32 expected_crc = core::LoadLe<u32>(data.data() + signed_region.size());
+    if (core::Crc32(signed_region) != expected_crc) {
+        return std::unexpected(StateSlotError::ChecksumMismatch);
+    }
+
+    return signed_region.subspan(kStateSlotMagic.size());
+}
+
+Expected<StateSlotEnvelope, StateSlotError> ReadStateSlotMetadata(core::ByteReader& reader) {
+    const auto schema_version = reader.Le<u32>();
+    if (!schema_version) return std::unexpected(StateSlotError::Truncated);
+    if (*schema_version != kStateSlotSchemaVersion) {
+        return std::unexpected(StateSlotError::UnsupportedSchema);
+    }
+
+    const auto slot_index = reader.Le<u32>();
+    if (!slot_index) return std::unexpected(StateSlotError::Truncated);
+
+    auto disc_sha256 = detail::ReadString(reader);
+    if (!disc_sha256) return std::unexpected(StateSlotError::Truncated);
+
+    const auto toggle_digest = reader.Le<u64>();
+    const auto mod_count = reader.Le<u32>();
+    if (!toggle_digest || !mod_count) return std::unexpected(StateSlotError::Truncated);
+
+    std::vector<core::Str> enabled_mod_ids;
+    enabled_mod_ids.reserve(std::min<usize>(static_cast<usize>(*mod_count), kInitialModReserveCap));
+    for (u32 i = 0u; i < *mod_count; ++i) {
+        auto mod_id = detail::ReadString(reader);
+        if (!mod_id) return std::unexpected(StateSlotError::Truncated);
+        enabled_mod_ids.push_back(std::move(*mod_id));
+    }
+
+    return StateSlotEnvelope{
+        .schema_version = *schema_version,
+        .slot_index = *slot_index,
+        .disc_sha256 = std::move(*disc_sha256),
+        .toggle_digest = *toggle_digest,
+        .enabled_mod_ids = std::move(enabled_mod_ids),
+        .thumb_rgb = {},
+        .payload = {},
+    };
+}
+
 } // namespace
 
 Expected<std::vector<byte>, StateSlotError> EncodeStateSlotEnvelope(const StateSlotEnvelope& env) {
@@ -123,56 +190,11 @@ Expected<std::vector<byte>, StateSlotError> EncodeStateSlotEnvelope(const StateS
 Expected<StateSlotEnvelope, StateSlotError>
 DecodeStateSlotEnvelope(ByteSpan data, core::StrView expected_disc_sha256, u64 expected_toggle_digest,
                         core::Span<const core::StrView> rejected_legacy_magics) {
-    const bool matches_legacy = std::ranges::any_of(rejected_legacy_magics, [&](core::StrView legacy_magic) {
-        return !legacy_magic.empty() && data.size() >= legacy_magic.size() &&
-               std::memcmp(data.data(), legacy_magic.data(), legacy_magic.size()) == 0;
-    });
-    if (matches_legacy) {
-        return std::unexpected(StateSlotError::UnsupportedLegacySnapshot);
-    }
-    if (static_cast<u64>(data.size()) > kDefaultMaxStateSlotBytes) {
-        return std::unexpected(StateSlotError::SizeLimitExceeded);
-    }
-    if (data.size() < kStateSlotMagic.size()) {
-        return std::unexpected(StateSlotError::Truncated);
-    }
-    if (std::memcmp(data.data(), kStateSlotMagic.data(), kStateSlotMagic.size()) != 0) {
-        return std::unexpected(StateSlotError::InvalidMagic);
-    }
-    if (data.size() < kMinEnvelopeBytes) {
-        return std::unexpected(StateSlotError::Truncated);
-    }
-
-    const ByteSpan signed_region = data.subspan(0u, data.size() - kFooterBytes);
-    const u32 expected_crc = core::LoadLe<u32>(data.data() + signed_region.size());
-    if (core::Crc32(signed_region) != expected_crc) {
-        return std::unexpected(StateSlotError::ChecksumMismatch);
-    }
-
-    core::ByteReader reader{signed_region.subspan(kStateSlotMagic.size())};
-    const auto schema_version = reader.Le<u32>();
-    if (!schema_version) return std::unexpected(StateSlotError::Truncated);
-    if (*schema_version != kStateSlotSchemaVersion) {
-        return std::unexpected(StateSlotError::UnsupportedSchema);
-    }
-
-    const auto slot_index = reader.Le<u32>();
-    if (!slot_index) return std::unexpected(StateSlotError::Truncated);
-
-    auto disc_sha256 = detail::ReadString(reader);
-    if (!disc_sha256) return std::unexpected(StateSlotError::Truncated);
-
-    const auto toggle_digest = reader.Le<u64>();
-    const auto mod_count = reader.Le<u32>();
-    if (!toggle_digest || !mod_count) return std::unexpected(StateSlotError::Truncated);
-
-    std::vector<core::Str> enabled_mod_ids;
-    enabled_mod_ids.reserve(std::min<usize>(static_cast<usize>(*mod_count), kInitialModReserveCap));
-    for (u32 i = 0u; i < *mod_count; ++i) {
-        auto mod_id = detail::ReadString(reader);
-        if (!mod_id) return std::unexpected(StateSlotError::Truncated);
-        enabled_mod_ids.push_back(std::move(*mod_id));
-    }
+    const auto body = ValidateStateSlotBody(data, rejected_legacy_magics);
+    if (!body) return std::unexpected(body.error());
+    core::ByteReader reader{*body};
+    auto slot = ReadStateSlotMetadata(reader);
+    if (!slot) return std::unexpected(slot.error());
 
     const auto timestamp_utc = reader.Le<u64>();
     const auto thumb_w = reader.Le<u32>();
@@ -195,28 +217,19 @@ DecodeStateSlotEnvelope(ByteSpan data, core::StrView expected_disc_sha256, u64 e
         return std::unexpected(StateSlotError::Truncated);
     }
 
-    if (!expected_disc_sha256.empty() && *disc_sha256 != expected_disc_sha256) {
+    if (!expected_disc_sha256.empty() && slot->disc_sha256 != expected_disc_sha256) {
         return std::unexpected(StateSlotError::DiscMismatch);
     }
-    if (expected_toggle_digest != 0u && *toggle_digest != expected_toggle_digest) {
+    if (expected_toggle_digest != 0u && slot->toggle_digest != expected_toggle_digest) {
         return std::unexpected(StateSlotError::ToggleMismatch);
     }
 
-    std::vector<byte> thumb_rgb{thumb_span->begin(), thumb_span->end()};
-    std::vector<byte> payload{payload_span->begin(), payload_span->end()};
-
-    return StateSlotEnvelope{
-        .schema_version = *schema_version,
-        .slot_index = *slot_index,
-        .disc_sha256 = std::move(*disc_sha256),
-        .toggle_digest = *toggle_digest,
-        .enabled_mod_ids = std::move(enabled_mod_ids),
-        .timestamp_utc = *timestamp_utc,
-        .thumb_w = *thumb_w,
-        .thumb_h = *thumb_h,
-        .thumb_rgb = std::move(thumb_rgb),
-        .payload = std::move(payload),
-    };
+    slot->timestamp_utc = *timestamp_utc;
+    slot->thumb_w = *thumb_w;
+    slot->thumb_h = *thumb_h;
+    slot->thumb_rgb.assign(thumb_span->begin(), thumb_span->end());
+    slot->payload.assign(payload_span->begin(), payload_span->end());
+    return slot;
 }
 
 void SafeBoundaryQueue::EnqueueSave(u32 slot) noexcept {
