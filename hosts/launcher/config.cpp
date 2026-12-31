@@ -413,6 +413,54 @@ void AppendModStoreListOutput(const client::updater::ModStoreService& store, Str
     return std::unexpected(Str{"missing value for flag: "} + Str{arg});
 }
 
+void ReadOptionalStr(const toml::Table& t, StrView key, Str& dst) {
+    if (auto s = t.GetString(key)) dst = Str{*s};
+}
+
+void ReadOptionalBool(const toml::Table& t, StrView key, bool& dst) {
+    if (auto b = t.GetBool(key)) dst = *b;
+}
+
+void LoadConfigCoreFields(const toml::Table& t, LauncherConfig& cfg) {
+    ReadOptionalStr(t, "disc", cfg.disc);
+    ReadOptionalStr(t, "save_dir", cfg.save_dir);
+    ReadOptionalStr(t, "renderer", cfg.renderer);
+    ReadOptionalStr(t, "preset", cfg.preset);
+    ReadOptionalStr(t, "difficulty", cfg.difficulty);
+    ReadOptionalStr(t, "vsync", cfg.vsync);
+    ReadOptionalStr(t, "ui_backend", cfg.ui_backend);
+    if (auto n = t.GetI64("fps"); n && *n > 0) cfg.fps = static_cast<u32>(*n);
+    if (auto n = t.GetI64("scale"); n && *n >= 0) cfg.scale = static_cast<u32>(*n);
+    ReadOptionalBool(t, "widescreen", cfg.widescreen);
+    ReadOptionalBool(t, "fullscreen", cfg.fullscreen);
+    ReadOptionalBool(t, "windowed", cfg.windowed);
+    ReadOptionalBool(t, "mute", cfg.mute);
+}
+
+void LoadConfigUpdatesSection(const toml::Table& t, LauncherConfig& cfg) {
+    const toml::Table* updates = t.GetTable("updates");
+    if (updates == nullptr) return;
+    if (auto s = updates->GetString("channel"); s && !s->empty()) {
+        cfg.update_channel = Str{*s};
+    } else if (auto alt = updates->GetString("update_channel"); alt && !alt->empty()) {
+        cfg.update_channel = Str{*alt};
+    }
+    ReadOptionalStr(*updates, "skip_version", cfg.skip_version);
+    if (auto b = updates->GetBool("check_automatically")) {
+        cfg.check_updates_automatically = *b;
+    } else if (auto alt = updates->GetBool("check_updates_automatically")) {
+        cfg.check_updates_automatically = *alt;
+    }
+    ReadOptionalBool(*updates, "offline_mode", cfg.offline_mode);
+}
+
+void LoadConfigModStoreSection(const toml::Table& t, LauncherConfig& cfg) {
+    const toml::Table* store_tbl = t.GetTable("mod_store");
+    if (store_tbl == nullptr) return;
+    ReadOptionalStr(*store_tbl, "mods_dir", cfg.mods_dir);
+    ReadStringArray(*store_tbl, "catalogs", cfg.mod_catalogs);
+}
+
 } // namespace
 
 core::Expected<LauncherConfig, core::Str> LoadLauncherConfig(core::StrView path) {
@@ -426,38 +474,10 @@ core::Expected<LauncherConfig, core::Str> LoadLauncherConfig(core::StrView path)
 
     LauncherConfig cfg{};
     const toml::Table& t = *parsed;
-    if (auto s = t.GetString("disc")) cfg.disc = Str{*s};
-    if (auto s = t.GetString("save_dir")) cfg.save_dir = Str{*s};
-    if (auto s = t.GetString("renderer")) cfg.renderer = Str{*s};
-    if (auto s = t.GetString("preset")) cfg.preset = Str{*s};
-    if (auto s = t.GetString("difficulty")) cfg.difficulty = Str{*s};
-    if (auto s = t.GetString("vsync")) cfg.vsync = Str{*s};
-    if (auto s = t.GetString("ui_backend")) cfg.ui_backend = Str{*s};
-    if (auto n = t.GetI64("fps"); n && *n > 0) cfg.fps = static_cast<u32>(*n);
-    if (auto n = t.GetI64("scale"); n && *n >= 0) cfg.scale = static_cast<u32>(*n);
-    if (auto b = t.GetBool("widescreen")) cfg.widescreen = *b;
-    if (auto b = t.GetBool("fullscreen")) cfg.fullscreen = *b;
-    if (auto b = t.GetBool("windowed")) cfg.windowed = *b;
-    if (auto b = t.GetBool("mute")) cfg.mute = *b;
+    LoadConfigCoreFields(t, cfg);
     LoadConfigGameplayFields(t, cfg);
-    if (const toml::Table* updates = t.GetTable("updates"); updates != nullptr) {
-        if (auto s = updates->GetString("channel"); s && !s->empty()) {
-            cfg.update_channel = Str{*s};
-        } else if (auto alt = updates->GetString("update_channel"); alt && !alt->empty()) {
-            cfg.update_channel = Str{*alt};
-        }
-        if (auto s = updates->GetString("skip_version")) cfg.skip_version = Str{*s};
-        if (auto b = updates->GetBool("check_automatically")) {
-            cfg.check_updates_automatically = *b;
-        } else if (auto alt = updates->GetBool("check_updates_automatically")) {
-            cfg.check_updates_automatically = *alt;
-        }
-        if (auto b = updates->GetBool("offline_mode")) cfg.offline_mode = *b;
-    }
-    if (const toml::Table* store_tbl = t.GetTable("mod_store"); store_tbl != nullptr) {
-        if (auto s = store_tbl->GetString("mods_dir")) cfg.mods_dir = Str{*s};
-        ReadStringArray(*store_tbl, "catalogs", cfg.mod_catalogs);
-    }
+    LoadConfigUpdatesSection(t, cfg);
+    LoadConfigModStoreSection(t, cfg);
     ReadStringArray(t, "packs", cfg.packs);
     ReadStringArray(t, "mods", cfg.mods);
     ReadStringArray(t, "providers", cfg.providers);

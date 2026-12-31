@@ -42,6 +42,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
           submodules: recursive
       - name: Expose mise shims on self-hosted runners
         if: runner.environment == 'self-hosted'
@@ -51,12 +52,12 @@ jobs:
           fi
       - name: Install Linux build tools and libraries
         run: |
-          if ! pkg-config --exists sdl3 shaderc harfbuzz opus dav1d; then
+          if ! pkg-config --exists sdl3 shaderc harfbuzz opus dav1d || ! command -v rg >/dev/null 2>&1; then
             if command -v apt-get >/dev/null 2>&1; then
               sudo apt-get update
               sudo apt-get install -y --no-install-recommends \
                 build-essential git cmake ninja-build ccache mold pkg-config python3 python3-yaml \
-                clang-tidy vulkan-validationlayers \
+                clang-tidy ripgrep vulkan-validationlayers \
                 zlib1g-dev libzstd-dev libopus-dev libdav1d-dev \
                 libsdl3-dev libshaderc-dev libharfbuzz-dev libfreetype-dev fonts-dejavu-core \
                 mesa-vulkan-drivers libvulkan1
@@ -118,6 +119,8 @@ jobs:
             ast-grep scan --config sgconfig.yml
           fi
       - name: Configure, build and test
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: |
           cmake --preset linux-dev \
             -DENGINE_SPLIT_DWARF=OFF \
@@ -171,11 +174,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential git cmake ninja-build ccache mold pkg-config python3 python3-yaml \
+            build-essential git cmake ninja-build ccache mold pkg-config python3 python3-yaml ripgrep \
             zlib1g-dev libzstd-dev libopus-dev libdav1d-dev \
             libsdl3-dev libshaderc-dev libharfbuzz-dev libfreetype-dev fonts-dejavu-core \
             mesa-vulkan-drivers libvulkan1
       - name: Configure, build and test with ASan and UBSan
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: |
           cmake --preset linux-asan \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
