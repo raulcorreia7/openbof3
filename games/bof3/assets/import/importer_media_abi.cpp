@@ -1,3 +1,7 @@
+#include <bof3/assets/import/bof3_asset_extractor.hpp>
+#include <bof3/assets/import/disc_mount.hpp>
+#include <engine/platform/fs/source_mount.hpp>
+
 #include "importer_abi_internal.hpp"
 
 #include <exception>
@@ -44,6 +48,62 @@ extern "C" {
 bool engine_adapter_cook_zip(const char* source_path, const char* const* mod_paths, usize mod_count,
                              const char* output_zip_path, char* error_buf, usize error_capacity) {
     return bof3_importer_cook_zip(source_path, mod_paths, mod_count, output_zip_path, error_buf, error_capacity);
+}
+
+bool engine_adapter_extract_ui_assets(const char* source_path, const char* const* mod_paths, usize mod_count,
+                                      bool (*on_asset)(void* ctx, const char* virtual_path, u32 width, u32 height,
+                                                       const u8* rgba, usize rgba_bytes),
+                                      void* ctx, char* error_buf, usize error_capacity) {
+    WriteAbiError(error_buf, error_capacity, {});
+    if (!source_path || !*source_path || !on_asset) {
+        WriteAbiError(error_buf, error_capacity, "invalid arguments to engine_adapter_extract_ui_assets");
+        return false;
+    }
+    try {
+        auto reader = std::make_shared<bof3::assets::import::DiscSource>();
+        if (const auto ok = reader->Open(source_path); !ok) {
+            WriteAbiError(error_buf, error_capacity, ok.error());
+            return false;
+        }
+        const auto index = reader->ListFiles();
+        auto mounted = bof3::assets::import::MakeDiscMount(reader);
+        if (!mounted) {
+            WriteAbiError(error_buf, error_capacity, "cannot index disc source for UI assets");
+            return false;
+        }
+        io::Vfs files;
+        files.Add(std::move(*mounted));
+        io::Vfs overlays;
+        bool has_overlays = false;
+        for (const Str& path : CollectAbiModPaths(mod_paths, mod_count)) {
+            if (auto layer = platform::MakeSourceMount(path); layer) {
+                if (const auto root = (*layer)->Stat("emi"); root && root->directory) {
+                    overlays.Add(std::move(*layer));
+                    has_overlays = true;
+                }
+            }
+        }
+        const bof3::assets::import::CatalogSource disc(files, index, has_overlays ? &overlays : nullptr);
+        auto assets = bof3::assets::import::DecodeUiChromeAssets(disc);
+        if (!assets) {
+            WriteAbiError(error_buf, error_capacity, assets.error());
+            return false;
+        }
+        for (const auto& item : *assets) {
+            if (!on_asset(ctx, item.virtual_path.c_str(), item.width, item.height,
+                          reinterpret_cast<const u8*>(item.rgba.data()), item.rgba.size())) {
+                WriteAbiError(error_buf, error_capacity, "UI asset callback rejected asset");
+                return false;
+            }
+        }
+        return true;
+    } catch (const std::exception& e) {
+        WriteAbiError(error_buf, error_capacity, e.what());
+        return false;
+    } catch (...) {
+        WriteAbiError(error_buf, error_capacity, "unexpected error extracting UI assets");
+        return false;
+    }
 }
 
 bool engine_adapter_load_content(const char* source_path, const char* const* mod_paths, usize mod_count,

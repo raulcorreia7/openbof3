@@ -231,9 +231,9 @@ body.layout-handheld {
 
 .ui-portrait-frame {
     display: block;
-    width: var(--portrait-size);
-    height: var(--portrait-size);
-    line-height: var(--portrait-size);
+    width: 56dp;
+    height: 67dp;
+    line-height: 67dp;
     text-align: center;
     overflow: hidden;
     flex-shrink: 0;
@@ -250,7 +250,6 @@ body.layout-handheld {
     display: block;
     width: 100%;
     height: 100%;
-    object-fit: contain;
 }
 
 /* HP / AP / Boss gauge bars (explicit display: block so percentage widths render full-span). */
@@ -621,8 +620,12 @@ body.layout-handheld {
 }
 
 #battle-party-roster .ui-portrait-card {
-    min-width: 248dp;
+    min-width: 304dp;
     padding: 10dp 14dp;
+}
+
+#battle-party-roster .ui-numeric {
+    white-space: nowrap;
 }
 
 #battle-command-wheel {
@@ -636,6 +639,8 @@ body.layout-handheld {
 #battle-command-wheel .ui-touch-target {
     display: block;
     width: 100%;
+    padding-left: 34dp;
+    padding-right: 16dp;
 }
 
 #camp-menu,

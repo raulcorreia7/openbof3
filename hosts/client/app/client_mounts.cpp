@@ -190,17 +190,40 @@ public:
     return rgba;
 }
 
+[[nodiscard]] std::vector<byte> BuildPointerCursorRgba(u32 w, u32 h) {
+    std::vector<byte> rgba(static_cast<usize>(w) * h * 4u, byte{0});
+    const auto set_px = [&](u32 x, u32 y, u8 r, u8 g, u8 b, u8 a) {
+        const usize idx = (static_cast<usize>(y) * w + x) * 4u;
+        rgba[idx] = static_cast<byte>(r);
+        rgba[idx + 1u] = static_cast<byte>(g);
+        rgba[idx + 2u] = static_cast<byte>(b);
+        rgba[idx + 3u] = static_cast<byte>(a);
+    };
+    const i32 mid = static_cast<i32>(h) / 2;
+    for (u32 y = 2u; y + 2u < h; ++y) {
+        const i32 dist = std::abs(static_cast<i32>(y) - mid);
+        const i32 max_x = std::max(2, static_cast<i32>(w) - 2 - dist * 2);
+        for (i32 x = 2; x <= max_x; ++x) {
+            const bool edge = (x == 2 || x == max_x || y == 2u || y + 3u == h);
+            set_px(static_cast<u32>(x), y, edge ? 26u : 246u, edge ? 28u : 232u, edge ? 34u : 184u, 255u);
+        }
+    }
+    return rgba;
+}
+
 class HostStartupAssetExtractor final : public core::cook::IGameAssetExtractor {
 public:
     HostStartupAssetExtractor(const io::Vfs& vfs, const Options& options) : m_vfs(vfs), m_options(options) {}
 
-    [[nodiscard]] StrView ExtractorId() const noexcept override { return "host.startup_ui_chrome_v1"; }
+    [[nodiscard]] StrView ExtractorId() const noexcept override { return "host.startup_ui_chrome_v2"; }
     [[nodiscard]] StrView PipelineVersion() const noexcept override { return "1.0.0"; }
 
     [[nodiscard]] Expected<Str, Str> ComputeSourceFingerprint() const override {
         core::SHA256Hasher hasher;
-        hasher.Update(StrView{"host_cook_v1|"});
+        hasher.Update(StrView{"host_cook_v2|"});
         hasher.Update(m_options.disc);
+        hasher.Update(StrView{"|adapter:"});
+        hasher.Update(m_options.adapter);
         std::error_code ec;
         if (!m_options.disc.empty()) {
             const fs::path dp = PathFromUtf8(m_options.disc);
@@ -255,6 +278,65 @@ public:
             }
         }
 
+        // Extract real disc UI chrome and portrait textures via the optional content adapter C11 hook.
+        if (!m_options.disc.empty() && !m_options.standalone && !m_options.adapter.empty()) {
+            Str resolved_adapter = platform::os::ResolveModulePath(m_options.adapter);
+            if (resolved_adapter.empty()) resolved_adapter = m_options.adapter;
+            platform::os::DynLib adapter_lib;
+            if (adapter_lib.Open(resolved_adapter)) {
+                using ExtractUiFn = bool (*)(cstr, const cstr*, usize,
+                                             bool (*)(void*, cstr, u32, u32, const u8*, usize), void*, char*, usize);
+                if (const auto extract_fn =
+                        reinterpret_cast<ExtractUiFn>(adapter_lib.Symbol("engine_adapter_extract_ui_assets"));
+                    extract_fn != nullptr) {
+                    struct CallbackCtx {
+                        const AssetCallback* on_asset = nullptr;
+                        ankerl::unordered_dense::set<Str>* emitted = nullptr;
+                        Expected<void, Str> status{};
+                    } cb_ctx{&on_asset, &emitted, {}};
+                    const auto sink = [](void* raw_ctx, cstr virtual_path, u32 width, u32 height, const u8* rgba,
+                                         usize rgba_bytes) -> bool {
+                        auto* ctx = static_cast<CallbackCtx*>(raw_ctx);
+                        if (!ctx || !virtual_path || !*virtual_path || !rgba || rgba_bytes == 0u) return false;
+                        Str vpath{virtual_path};
+                        if (ctx->emitted->contains(vpath)) return true;
+                        core::cook::RawExtractedAsset asset{};
+                        asset.virtual_path = vpath;
+                        asset.kind = core::cook::AssetKind::Texture2D;
+                        asset.mime_or_format = "rgba8";
+                        asset.width = width;
+                        asset.height = height;
+                        asset.raw_bytes.resize(rgba_bytes);
+                        for (usize i = 0u; i < rgba_bytes; ++i) asset.raw_bytes[i] = static_cast<byte>(rgba[i]);
+                        core::SHA256Hasher h;
+                        h.Update(vpath);
+                        h.Update(StrView{"|"});
+                        h.Update(asset.raw_bytes);
+                        asset.source_hash = h.FinalizeHex();
+                        ctx->emitted->insert(std::move(vpath));
+                        ctx->status = (*ctx->on_asset)(std::move(asset));
+                        return ctx->status.has_value();
+                    };
+                    std::vector<cstr> mod_ptrs;
+                    if (!m_options.vanilla) {
+                        std::error_code ec;
+                        for (const auto& m : m_options.mods) {
+                            if (fs::is_directory(PathFromUtf8(m) / "emi", ec) && !ec) mod_ptrs.push_back(m.c_str());
+                        }
+                    }
+                    constexpr usize kErrBuf = 256u;
+                    char err_buf[kErrBuf]{};
+                    const bool ok = extract_fn(m_options.disc.c_str(), mod_ptrs.empty() ? nullptr : mod_ptrs.data(),
+                                               mod_ptrs.size(), sink, &cb_ctx, err_buf, sizeof(err_buf));
+                    if (!cb_ctx.status) return cb_ctx.status;
+                    if (!ok && err_buf[0] != '\0') {
+                        ENGINE_LOG_CH_WARN(core::LogChannel::Engine,
+                                           Str{"adapter UI chrome extraction skipped: "} + Str{err_buf});
+                    }
+                }
+            }
+        }
+
         // Skip synthetic fallbacks for any real disc-extracted textures already mounted in legacy-cooked/ui/chrome/.
         if (auto cooked_list = m_vfs.List("legacy-cooked/ui/chrome"); cooked_list) {
             for (const auto& entry : *cooked_list) {
@@ -268,6 +350,7 @@ public:
             u32 w;
             u32 h;
             bool beveled;
+            bool pointer;
             u8 r;
             u8 g;
             u8 b;
@@ -275,12 +358,12 @@ public:
             bool border;
         };
         constexpr std::array<DefaultChromeSpec, 6u> kDefaults{{
-            {"ui/chrome/window_frame_9slice.png", 40u, 40u, true, 28u, 30u, 24u, 242u, true},
-            {"ui/chrome/corner_ornaments.png", 32u, 32u, false, 186u, 180u, 140u, 235u, true},
-            {"ui/chrome/icons_8x8.png", 16u, 16u, false, 243u, 221u, 94u, 255u, true},
-            {"ui/chrome/cursor_hand.png", 16u, 16u, false, 246u, 232u, 184u, 255u, true},
-            {"ui/chrome/hp_ap_gauge.png", 16u, 12u, false, 14u, 16u, 12u, 235u, true},
-            {"ui/chrome/dividers.png", 16u, 4u, false, 136u, 132u, 100u, 255u, false},
+            {"ui/chrome/window_frame_9slice.png", 40u, 40u, true, false, 28u, 30u, 24u, 242u, true},
+            {"ui/chrome/corner_ornaments.png", 32u, 32u, false, false, 186u, 180u, 140u, 235u, true},
+            {"ui/chrome/icons_8x8.png", 16u, 16u, false, false, 243u, 221u, 94u, 255u, true},
+            {"ui/chrome/cursor_hand.png", 16u, 16u, false, true, 246u, 232u, 184u, 255u, true},
+            {"ui/chrome/hp_ap_gauge.png", 16u, 12u, false, false, 14u, 16u, 12u, 235u, true},
+            {"ui/chrome/dividers.png", 16u, 4u, false, false, 136u, 132u, 100u, 255u, false},
         }};
         for (const auto& spec : kDefaults) {
             const Str path_str{spec.path};
@@ -291,9 +374,10 @@ public:
             asset.mime_or_format = "rgba8";
             asset.width = spec.w;
             asset.height = spec.h;
-            asset.raw_bytes = spec.beveled
-                                  ? BuildBeveledFrameRgba(spec.w, spec.h)
-                                  : BuildSolidChromeRgba(spec.w, spec.h, spec.r, spec.g, spec.b, spec.a, spec.border);
+            asset.raw_bytes = spec.beveled ? BuildBeveledFrameRgba(spec.w, spec.h)
+                                           : (spec.pointer ? BuildPointerCursorRgba(spec.w, spec.h)
+                                                           : BuildSolidChromeRgba(spec.w, spec.h, spec.r, spec.g,
+                                                                                  spec.b, spec.a, spec.border));
             asset.source_hash = core::Sha256Hex(asset.raw_bytes);
             if (auto res = on_asset(std::move(asset)); !res) return res;
         }
