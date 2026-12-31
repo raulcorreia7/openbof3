@@ -110,8 +110,9 @@ u32 Color(const core::json::Value& value, std::string_view field) {
     const auto raw = value.AsString();
     if (!raw || raw->size() != kHexColorDigits) Invalid(field, "expected six hexadecimal digits");
     u32 result = 0;
-    const auto* const end = raw->begin() + raw->size();
-    const auto parsed = std::from_chars(raw->begin(), end, result, kHexBase);
+    const auto* const begin = raw->data();
+    const auto* const end = begin + raw->size();
+    const auto parsed = std::from_chars(begin, end, result, kHexBase);
     if (parsed.ec != std::errc{} || parsed.ptr != end) Invalid(field, "expected six hexadecimal digits");
     return result;
 }

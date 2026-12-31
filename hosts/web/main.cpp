@@ -704,6 +704,18 @@ core::memory::HeapBox<WebRuntime> g_runtime;
     return rt.game_module_loaded && rt.host && rt.host->IsLoaded();
 }
 
+void ReloadStaticGameModule(WebRuntime& rt) {
+#ifdef ENGINE_WEB_HAS_STATIC_GAME_MODULE
+    if (!rt.host) return;
+    rt.game_module_loaded = rt.host->LoadStatic(&engine_game_module_get_api);
+    if (!rt.game_module_loaded) {
+        rt.last_error = "static game module failed to initialize; running built-in web scene";
+    }
+#else
+    (void)rt;
+#endif
+}
+
 bool is_archive_extension(const std::filesystem::path& path) {
     const std::string ext = path.extension().string();
     return ext == ".zip" || ext == ".ZIP" || ext == ".pk4" || ext == ".PK4";
@@ -1026,9 +1038,18 @@ void UpdateDigestAndRewind(WebRuntime& rt) {
     rt.state_digest = hasher.FinalizeHex();
 }
 
+[[nodiscard]] bool FrameIsIdleFallback(const sim::RenderFrameOutput& frame) noexcept {
+    const bool idle_mode = frame.active_mode.empty() || frame.active_mode == "Idle";
+    return idle_mode && frame.world_meshes.empty() && frame.world_sprites.empty() && frame.quads.empty();
+}
+
 void RefreshFrame(WebRuntime& rt) {
-    if (!ModuleActive(rt)) {
-        rt.builtin_session.EmitFrame(rt.active_preset, rt.runtime.Bridge().frame);
+    sim::RenderFrameOutput& frame = rt.runtime.Bridge().frame;
+    if (ModuleActive(rt)) {
+        rt.host->RenderExtract(1.0);
+    }
+    if (!ModuleActive(rt) || FrameIsIdleFallback(frame)) {
+        rt.builtin_session.EmitFrame(rt.active_preset, frame);
     }
     render_one_frame(rt);
     UpdateDigestAndRewind(rt);
@@ -1052,6 +1073,9 @@ void step_once(WebRuntime& rt) {
         const f64 tick_dt = native_hz > 0.0 ? (1.0 / native_hz) : core::kFixedSimDt;
         rt.host->Tick(tick_dt);
         rt.host->RenderExtract(1.0);
+        if (FrameIsIdleFallback(bridge.frame)) {
+            rt.builtin_session.Step(rt.ticks, rt.input_mask, rt.active_preset, bridge.frame);
+        }
     } else {
         rt.runtime.Tick(core::kFixedSimDt);
         rt.builtin_session.Step(rt.ticks, rt.input_mask, rt.active_preset, bridge.frame);
@@ -1115,12 +1139,7 @@ int host_web_init(u32 width, u32 height) {
     };
 
     rt->host = std::make_unique<sim::GameHost>(rt->runtime, nullptr, nullptr, nullptr, &rt->rng);
-#if defined(ENGINE_WEB_HAS_STATIC_GAME_MODULE)
-    rt->game_module_loaded = rt->host->LoadStatic(&engine_game_module_get_api);
-    if (!rt->game_module_loaded) {
-        rt->last_error = "static game module failed to initialize; running built-in web scene";
-    }
-#endif
+    ReloadStaticGameModule(*rt);
     rt->builtin_session.Reset();
     rt->audio_stream.Reset();
     RegisterWebDevCommands(*rt);
@@ -1211,6 +1230,9 @@ int host_web_mount_pack_file(const char* vfs_path) {
     (void)g_runtime->vfs.Add(std::move(mount), static_cast<core::i32>(100u + g_runtime->packs_mounted));
     ++g_runtime->packs_mounted;
     g_runtime->last_error.clear();
+    ReloadStaticGameModule(*g_runtime);
+    g_runtime->audio_stream.Reset();
+    RefreshFrame(*g_runtime);
     return 1;
 }
 
@@ -1810,6 +1832,7 @@ WEB_HOST_KEEPALIVE void host_web_reset() {
     rt.playing_slice = false;
     rt.state_loaded = false;
     rt.builtin_session.Reset();
+    ReloadStaticGameModule(rt);
     rt.audio_stream.Reset();
     RefreshFrame(rt);
 }

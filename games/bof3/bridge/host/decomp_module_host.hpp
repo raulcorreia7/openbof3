@@ -127,8 +127,8 @@ private:
     DevBridge m_dev_bridge{};
     std::unique_ptr<psx::IDiscSource> m_disc{};
     std::unique_ptr<VideoBridge> m_video{};
-    std::vector<u8> m_psx_arenas{};
-    std::vector<u8> m_psx_scratchpad{};
+    struct ArenaBacking;
+    std::unique_ptr<ArenaBacking> m_backing;
     std::array<i16, kDecompPcmCapacityFrames * 2u> m_pcm_scratch{};
     std::array<char, 34u> m_pad_buf{};
     Str m_status_banner{};

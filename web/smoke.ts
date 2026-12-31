@@ -56,6 +56,7 @@ interface WebSmokeStatus {
   snapshot_ok: boolean;
   rewind_frames: number;
   input_mask: number;
+  game_module_loaded: boolean;
 }
 
 interface WebSmokeModule {
@@ -172,6 +173,7 @@ assert.ok(status.packs_mounted >= 1, `expected packs_mounted >= 1, got ${status.
 assert.equal(status.snapshot_ok, true, "expected snapshot_ok === true");
 assert.ok(status.rewind_frames > 0, `expected rewind_frames > 0, got ${status.rewind_frames}`);
 assert.equal(status.input_mask, 0x15, `expected input_mask === 0x15, got ${status.input_mask}`);
+assert.equal(status.game_module_loaded, true, `expected game_module_loaded === true, got ${status.game_module_loaded}`);
 assert.ok((status.entities ?? 0) > 0, `expected entities > 0, got ${status.entities}`);
 assert.ok((status.actors ?? 0) > 0, `expected actors > 0, got ${status.actors}`);
 assert.ok((status.vertices ?? 0) > 0, `expected projected vertices > 0, got ${status.vertices}`);
@@ -181,6 +183,7 @@ assert.match(status.digest ?? "", /^[0-9a-f]{64}$/, `expected 64-hex SHA-256 dig
 assert.equal(typeof mod._host_web_reset, "function", "missing _host_web_reset export");
 mod._host_web_reset();
 const resetStatus = JSON.parse(mod.UTF8ToString(mod._host_web_status_json())) as WebSmokeStatus;
+assert.equal(resetStatus.game_module_loaded, true, "game module unavailable after reset");
 assert.equal(resetStatus.ticks, 0, `expected ticks === 0 after host_web_reset(), got ${resetStatus.ticks}`);
 
 mod._host_web_shutdown();

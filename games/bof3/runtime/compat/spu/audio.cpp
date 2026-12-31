@@ -127,6 +127,22 @@ void DrainActiveWorker() noexcept;
 
 class AsyncSPUWorker {
 public:
+#ifdef __EMSCRIPTEN__
+    AsyncSPUWorker() = default;
+    ~AsyncSPUWorker() = default;
+
+    AsyncSPUWorker(const AsyncSPUWorker&) = delete;
+    AsyncSPUWorker& operator=(const AsyncSPUWorker&) = delete;
+
+    void Dispatch(std::vector<i16>* out, i32 frames, psx::SPUAudioReadyFn on_ready, void* user, f64 factor) {
+        if (out == nullptr || frames <= 0) return;
+        out->resize(static_cast<usize>(frames) * kChannels);
+        RenderVBlank(out->data(), frames);
+        if (on_ready != nullptr) on_ready(*out, factor, user);
+    }
+
+    void Drain() noexcept {}
+#else
     AsyncSPUWorker() = default;
     ~AsyncSPUWorker() { Shutdown(); }
 
@@ -216,6 +232,7 @@ private:
     bool m_has_job = false;
     bool m_stop = false;
     std::thread m_thread;
+#endif
 };
 
 AsyncSPUWorker& SPUWorker() {
