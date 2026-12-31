@@ -2,10 +2,12 @@ module pbr_brdf;
 
 import color_space;
 
-// Pure PBR BRDF, continuous surface material classification, and micro-relief helpers.
-// Zero uniform dependencies; portable across SPIR-V, WGSL, Metal, and DXIL.
+// Pure PBR BRDF, multi-bounce indirect occlusion, specular AA, continuous material
+// classification, and micro-relief helpers.
+// Zero uniform dependencies; portable across SPIR-V 1.3 (Vulkan 1.1), WGSL, Metal, and DXIL.
 
 // Tokuyoshi & Kaplanyan (JCGT 2021) projected-space NDF filtering for specular AA.
+// Must execute in quad-uniform control flow (prior to non-uniform early returns) for WGSL compliance.
 public float filterGgxAlpha2(float roughness, float3 N, float extraVar)
 {
     float3 dNdx;
@@ -13,7 +15,7 @@ public float filterGgxAlpha2(float roughness, float3 N, float extraVar)
     __target_switch
     {
     case spirv:
-        // Emit SPIR-V 1.0 core OpDPdx/OpDPdy directly (built-in ddx/ddy bumps to SPIR-V 1.4).
+        // Emit SPIR-V 1.0 core OpDPdx/OpDPdy directly (built-in ddx/ddy on vectors can promote to SPIR-V 1.4).
         dNdx = spirv_asm { result:$$float3 = OpDPdx $N; };
         dNdy = spirv_asm { result:$$float3 = OpDPdy $N; };
     default:
@@ -27,7 +29,7 @@ public float filterGgxAlpha2(float roughness, float3 N, float extraVar)
     return clamp(filtered / (filtered + 1.0), 0.036, 1.0);
 }
 
-// Height-Correlated Smith GGX specular BRDF (Heitz 2014) with Fresnel output for energy conservation.
+// Height-Correlated Smith GGX specular BRDF (Heitz JCGT 2014) with Fresnel output for energy conservation.
 public float3 evalGGXSpecularCorrelated(float3 N, float3 L, float3 V, float alpha2, float3 F0,
                                         out float3 outF)
 {
@@ -54,6 +56,41 @@ public float3 evalGGXSpecularCorrelated(float3 N, float3 L, float3 V, float alph
 {
     float3 f;
     return evalGGXSpecularCorrelated(N, L, V, alpha2, F0, f);
+}
+
+// Jimenez et al. (SIGGRAPH 2016) cubic multi-bounce indirect occlusion approximation.
+// Used conservatively as a stylized bounce-fill lift that preserves dark hand-inked contours.
+public float3 evalMultiBounceAo(float visibility, float3 albedo)
+{
+    float v = saturate(visibility);
+    float3 a = 2.0404 * albedo - 0.3324;
+    float3 b = -4.7951 * albedo + 0.6417;
+    float3 c = 2.7552 * albedo + 0.6903;
+    return max(float3(v, v, v), ((v * a + b) * v + c) * v);
+}
+
+// Lagarde & de Rousiers (SIGGRAPH 2014 Eq. 70) roughness-dependent specular occlusion.
+public float evalSpecOcclusion(float ndv, float ao, float roughness)
+{
+    return saturate(pow(max(ndv + ao, 1e-4), exp2(-16.0 * roughness - 1.0)) - 1.0 + ao);
+}
+
+// Turquin (ILM 2019) / Kulla-Conty (2017) GGX multi-scattering energy compensation.
+public float3 evalGgxMultiScatterComp(float ndv, float roughness, float3 F0)
+{
+    float r = saturate(roughness);
+    float eApprox = saturate(1.0 - r * (0.28 + 0.52 * (1.0 - saturate(ndv))));
+    float ess = max(eApprox, 0.25);
+    return float3(1.0, 1.0, 1.0) + F0 * ((1.0 / ess) - 1.0);
+}
+
+// Disney Burley (SIGGRAPH 2012) diffuse retro-reflection factor bounded for stylized shading.
+public float evalBurleyDiffuse(float ndl, float ndv, float vdh, float roughness)
+{
+    float fd90 = 0.5 + 2.0 * vdh * vdh * roughness;
+    float fl = 1.0 + (fd90 - 1.0) * pow(1.0 - saturate(ndl), 5.0);
+    float fv = 1.0 + (fd90 - 1.0) * pow(1.0 - saturate(ndv), 5.0);
+    return clamp(fl * fv, 0.82, 1.18);
 }
 
 // Smooth Reinhard specular highlight shoulder (preserves highlight rolloff without flat clipping).

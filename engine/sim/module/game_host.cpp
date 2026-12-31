@@ -1,3 +1,4 @@
+#include <engine/core/raii/scope_exit.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 
@@ -11,6 +12,7 @@ bool CbSubmitLocalLights(void* host, const LocalLight* lights, u32 count) noexce
 bool CbSubmitShadowCasters(void* host, const ShadowCaster* casters, u32 count) noexcept;
 u32 CbGetReplacedUiScreensMask(void* host) noexcept;
 u8 CbPollUiAction(void* host, UiActionEvent* out_event) noexcept;
+bool CbDrawText(void* host, const contract::UiTextDraw* desc) noexcept;
 void CbSetMixQuality(void* host, u8 quality, u8 sfx_ducking) noexcept;
 } // namespace internal
 
@@ -45,7 +47,7 @@ void GameHost::InitServiceTables() noexcept {
         &GameHost::CbShowScreen,       &GameHost::CbHideScreen,
         &GameHost::CbSetUIValue,       &GameHost::CbNotify,
         &GameHost::CbRumble,           &internal::CbGetReplacedUiScreensMask,
-        &internal::CbPollUiAction,
+        &internal::CbPollUiAction,     &internal::CbDrawText,
     };
     m_video_services = {
         contract::kContractABIVersion, static_cast<u32>(sizeof(contract::VideoServiceTable)),
@@ -99,6 +101,7 @@ GameHost::GameHost(SimRuntime& runtime, core::JobSystem* jobs, core::AssetSystem
     m_services.vfs = &m_vfs_services;
     m_services.ui = &m_ui_services;
     m_services.video = &m_video_services;
+    SyncActiveLocaleService();
 
     // Create the shared render channel in the engine before any reloadable module can subscribe.
     m_runtime.Events().reserve<RenderExtractEvent>(0);
@@ -122,7 +125,27 @@ bool GameHost::IsLibraryMapped(StrView path_substring) noexcept {
     return platform::os::DynLib::IsModuleMapped(path_substring);
 }
 
+void GameHost::SetActiveLocale(StrView bcp47) {
+    m_runtime.Bridge().active_locale.assign(bcp47);
+    SyncActiveLocaleService();
+}
+
+void GameHost::SyncActiveLocaleService() noexcept {
+    try {
+        const Str& bridge_loc = m_runtime.Bridge().active_locale;
+        if (m_active_locale_cache != bridge_loc) {
+            m_active_locale_cache = bridge_loc;
+        }
+    } catch (...) {
+        m_active_locale_cache.clear();
+    }
+    m_services.active_locale = m_active_locale_cache.empty() ? nullptr : m_active_locale_cache.c_str();
+}
+
 void GameHost::Tick(f64 dt) {
+    SyncActiveLocaleService();
+    m_runtime.Bridge().frame.ui_commands.text_draws.clear();
+    m_extract_text_draw_count = 0u;
     m_runtime.Tick(dt);
     if (m_game_module_api != nullptr && m_game_module_api->on_tick != nullptr) {
         m_game_module_api->on_tick(&m_services, dt);
@@ -130,6 +153,20 @@ void GameHost::Tick(f64 dt) {
 }
 
 void GameHost::RenderExtract(f64 alpha) {
+    SyncActiveLocaleService();
+    auto& frame = m_runtime.Bridge().frame;
+    if (m_extract_text_draw_count > 0u) {
+        const usize drop_td = std::min(m_extract_text_draw_count, frame.ui_commands.text_draws.size());
+        frame.ui_commands.text_draws.resize(frame.ui_commands.text_draws.size() - drop_td);
+        const usize drop_lbl = std::min(m_extract_text_draw_count, frame.labels.size());
+        frame.labels.resize(frame.labels.size() - drop_lbl);
+        m_extract_text_draw_count = 0u;
+    }
+    const usize before_extract = frame.ui_commands.text_draws.size();
+    auto track_extract = core::raii::MakeScopeExit([&] {
+        const usize after_extract = m_runtime.Bridge().frame.ui_commands.text_draws.size();
+        m_extract_text_draw_count = after_extract > before_extract ? (after_extract - before_extract) : 0u;
+    });
     const f64 clamped = std::clamp(alpha, 0.0, 1.0);
     if (m_game_module_api != nullptr && m_game_module_api->on_render_extract != nullptr) {
         m_game_module_api->on_render_extract(&m_services, clamped);

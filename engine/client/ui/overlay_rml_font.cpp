@@ -17,7 +17,7 @@ namespace {
 constexpr core::f32 kFontUnderlinePosRatio = 0.12f;
 constexpr core::f32 kFontUnderlineThicknessRatio = 0.06f;
 constexpr core::f32 kFallbackAdvanceRatio = 0.60f;
-constexpr core::i32 kMaxAtlasSize = 1024;
+constexpr core::i32 kMaxAtlasSize = 2048;
 constexpr core::u32 kFallbackBitmapW = 5u;
 constexpr core::u32 kFallbackBitmapH = 7u;
 constexpr core::u8 kAsciiPrintableMin = 32u;
@@ -206,6 +206,7 @@ bool RmlGlyphAtlas::GrowAtlas() {
 }
 
 bool RmlGlyphAtlas::ReserveShelfSlot(core::i32 gw, core::i32 gh) {
+    bool reset_attempted = false;
     while (true) {
         if (m_cursor_x + gw + kAtlasGlyphPad > m_width) {
             m_cursor_x = kAtlasGlyphPad;
@@ -213,7 +214,12 @@ bool RmlGlyphAtlas::ReserveShelfSlot(core::i32 gw, core::i32 gh) {
             m_shelf_height = 0;
         }
         if (m_cursor_y + gh + kAtlasGlyphPad <= m_height && m_cursor_x + gw + kAtlasGlyphPad <= m_width) return true;
-        if (!GrowAtlas()) return false;
+        if (GrowAtlas()) continue;
+        if (reset_attempted || gw + (2 * kAtlasGlyphPad) > m_width || gh + (2 * kAtlasGlyphPad) > m_height) {
+            return false;
+        }
+        reset_attempted = true;
+        InvalidateEntries();
     }
 }
 
@@ -263,6 +269,26 @@ bool RmlFontBackend::RegisterFontFace(core::StrView file_name, core::StrView fam
         }
     } else if (std::ranges::find(m_fallback_fonts, source.path, &FontSource::path) == m_fallback_fonts.end()) {
         m_fallback_fonts.push_back(std::move(source));
+    }
+    m_font_stack.Clear();
+    core::u32 prio = 0u;
+    for (const FontSource& entry : m_registered_fonts) {
+        m_font_stack.PushFace(core::i18n::FontFaceDescriptor{
+            .id = entry.normalized_family.empty() ? entry.path : entry.normalized_family,
+            .asset_path = entry.path,
+            .kind = core::i18n::FontFaceKind::Outline,
+            .priority = prio++,
+            .bold = entry.weight >= kFontWeightBold,
+        });
+    }
+    for (const FontSource& entry : m_fallback_fonts) {
+        m_font_stack.PushFace(core::i18n::FontFaceDescriptor{
+            .id = entry.normalized_family.empty() ? entry.path : entry.normalized_family,
+            .asset_path = entry.path,
+            .kind = core::i18n::FontFaceKind::Outline,
+            .priority = prio++,
+            .bold = entry.weight >= kFontWeightBold,
+        });
     }
     ++m_font_revision;
     m_atlas.InvalidateEntries();
@@ -376,6 +402,7 @@ void RmlFontBackend::Reset() {
     m_file_loader = {};
     m_registered_fonts.clear();
     m_fallback_fonts.clear();
+    m_font_stack.Clear();
     m_next_face_handle = 1u;
     m_next_glyph_face_id = 1u;
     m_font_revision = 1u;

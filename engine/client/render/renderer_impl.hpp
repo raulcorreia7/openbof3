@@ -18,16 +18,16 @@ namespace client {
 struct Renderer::Impl {
     internal::Device device;
     void* window = nullptr;
-    std::array<internal::PipelineHandle, 24> pipelines{};
-    std::array<internal::PipelineHandle, 24> mask_pipelines{};
+    std::array<internal::PipelineHandle, internal::kScenePipelineCount> pipelines{};
+    std::array<internal::PipelineHandle, internal::kScenePipelineCount> mask_pipelines{};
     std::array<internal::PipelineHandle, internal::kUiPipelineCount> ui_pipelines{};
     std::array<internal::PipelineHandle, internal::kUiPipelineCount> ui_mask_pipelines{};
-    std::array<internal::PipelineHandle, 24> hd_pipelines{};
-    std::array<internal::PipelineHandle, 24> hd_mask_pipelines{};
-    std::array<internal::PipelineHandle, 24> world_pipelines{};
-    std::array<internal::PipelineHandle, 24> world_hd_pipelines{};
-    std::array<internal::PipelineHandle, 24> world_precise_pipelines{};
-    std::array<internal::PipelineHandle, 24> world_hd_precise_pipelines{};
+    std::array<internal::PipelineHandle, internal::kScenePipelineCount> hd_pipelines{};
+    std::array<internal::PipelineHandle, internal::kScenePipelineCount> hd_mask_pipelines{};
+    std::array<internal::PipelineHandle, internal::kScenePipelineCount> world_pipelines{};
+    std::array<internal::PipelineHandle, internal::kScenePipelineCount> world_hd_pipelines{};
+    std::array<internal::PipelineHandle, internal::kScenePipelineCount> world_precise_pipelines{};
+    std::array<internal::PipelineHandle, internal::kScenePipelineCount> world_hd_precise_pipelines{};
     internal::WorldShaderBlobs world_shaders{};
     internal::WorldShaderBlobs world_precise_shaders{};
     internal::MaskShaderBlobs mask_shaders{};
@@ -40,6 +40,8 @@ struct Renderer::Impl {
     internal::PipelineHandle composite_pso{};
     internal::SamplerHandle linear{};
     internal::SamplerHandle nearest{};
+    internal::SamplerHandle linear_repeat{};
+    internal::SamplerHandle nearest_repeat{};
     internal::Texture offscreen;
     internal::TextureHandle scene_color{};
     internal::TextureHandle depth{};

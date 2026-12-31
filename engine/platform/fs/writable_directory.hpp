@@ -5,13 +5,14 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <vector>
 
 namespace platform {
 
 struct WritableLimits {
-    static constexpr core::u64 kDefaultMaxFileSize = core::u64{64} * core::kBytesPerMiB;
+    static constexpr core::u64 kDefaultMaxFileSize = std::numeric_limits<core::u64>::max();
 
     core::u64 max_file_size = kDefaultMaxFileSize;
 };

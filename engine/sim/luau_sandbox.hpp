@@ -27,7 +27,6 @@ struct SafeRequireContext {
     core::usize max_script_bytes = 0;
     ankerl::unordered_dense::map<core::Str, int>* require_cache = nullptr;
     std::vector<core::Str>* require_stack = nullptr;
-    int (*get_or_create_env)(void* user, core::StrView mod_id) = nullptr;
     int (*invoke)(void* user, core::StrView mod_id, int nargs, int nresults) = nullptr;
     void* user = nullptr;
 };
@@ -35,6 +34,8 @@ struct SafeRequireContext {
 [[nodiscard]] void* QuotaAlloc(void* ud, void* ptr, core::usize osize, core::usize nsize) noexcept;
 void InterruptCallback(lua_State* l, int gc);
 [[nodiscard]] lua_State* CreateSandboxedState(QuotaState& quota, int (*require_fn)(lua_State*), void* require_ud);
+[[nodiscard]] lua_State* CreateSandboxedThread(lua_State* root_l, QuotaState& quota, int& out_thread_ref);
+void SeedStateRng(lua_State* l, core::u64 seed) noexcept;
 
 [[nodiscard]] bool IsUnsafeRequirePath(core::StrView path) noexcept;
 [[nodiscard]] core::Str NormalizeRequirePath(core::StrView raw);

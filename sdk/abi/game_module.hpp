@@ -52,6 +52,7 @@ using SoundCue = ::EngineSound;
 using AudioSynthFn = ::EngineAudioSynthFn;
 using VideoFrame = ::EngineVideoFrame;
 using RumblePulse = ::EngineRumble;
+using UiTextDraw = ::EngineUiTextDraw;
 using UIValue = ::EngineUIValue;
 using UIValueKind = ::EngineUIValueKind;
 using FileStat = ::EngineFileInfo;
@@ -179,6 +180,13 @@ inline constexpr std::uint8_t kUIInt = static_cast<std::uint8_t>(ENGINE_UI_INT);
 inline constexpr std::uint8_t kUIFloat = static_cast<std::uint8_t>(ENGINE_UI_FLOAT);
 inline constexpr std::uint8_t kUIText = static_cast<std::uint8_t>(ENGINE_UI_TEXT);
 
+inline constexpr std::uint32_t kUiTextFlagNone = ENGINE_UI_TEXT_FLAG_NONE;
+inline constexpr std::uint32_t kUiTextFlagShadow = ENGINE_UI_TEXT_FLAG_SHADOW;
+inline constexpr std::uint32_t kUiTextFlagBold = ENGINE_UI_TEXT_FLAG_BOLD;
+inline constexpr std::uint32_t kUiTextFlagMonospace = ENGINE_UI_TEXT_FLAG_MONOSPACE;
+inline constexpr std::uint32_t kUiTextFlagWrap = ENGINE_UI_TEXT_FLAG_WRAP;
+inline constexpr std::uint32_t kUiTextFlagClip = ENGINE_UI_TEXT_FLAG_CLIP;
+
 inline constexpr float kDefaultNotifyTtlSec = 3.0f;
 
 // Capability queries over the flat C11 contract.
@@ -219,6 +227,14 @@ inline constexpr float kDefaultNotifyTtlSec = 3.0f;
 
 [[nodiscard]] inline bool SupportsUI(const HostServiceTable* services) noexcept {
     return engine_supports_ui(services);
+}
+
+[[nodiscard]] inline bool SupportsUiDrawText(const HostServiceTable* services) noexcept {
+    return engine_supports_ui_draw_text(services);
+}
+
+[[nodiscard]] inline const char* ActiveLocale(const HostServiceTable* services) noexcept {
+    return engine_active_locale(services);
 }
 
 [[nodiscard]] inline bool SupportsVideo(const HostServiceTable* services) noexcept {
@@ -325,6 +341,7 @@ struct HostServices {
             return SupportsSystemRegistration(raw) &&
                    raw->register_system(raw->host, phase, system_id, fn, user_data, priority);
         }
+        [[nodiscard]] const char* ActiveLocale() const noexcept { return contract::ActiveLocale(raw); }
     };
 
     struct Presentation {
@@ -483,6 +500,10 @@ struct HostServices {
         }
         [[nodiscard]] bool Rumble(const RumblePulse& pulse) const noexcept {
             return Available() && raw->ui->rumble && raw->ui->rumble(raw->host, &pulse);
+        }
+        [[nodiscard]] bool SupportsDrawText() const noexcept { return contract::SupportsUiDrawText(raw); }
+        [[nodiscard]] bool DrawText(const UiTextDraw& desc) const noexcept {
+            return contract::SupportsUiDrawText(raw) && raw->ui->draw_text(raw->host, &desc);
         }
     };
 

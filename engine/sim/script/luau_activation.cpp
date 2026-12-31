@@ -203,6 +203,8 @@ Expected<ModSettingsStore, LuauError> RunStage0Scratch(const LuauHost::Impl& own
     SimRuntime scratch;
     LuauHost::Impl stage0{scratch, owner.quotas};
     stage0.stage = LuauStage::Settings;
+    stage0.rng_seed = owner.rng_seed;
+    stage0.has_rng_seed = owner.has_rng_seed;
     stage0.host_functions = owner.host_functions;
     stage0.mod_mounts = owner.mod_mounts;
     constexpr std::array<StagePhaseSpec, 3> kPhases{{
@@ -220,6 +222,8 @@ Expected<PrototypeDb, LuauError> RunStage1Scratch(const LuauHost::Impl& owner, c
     SimRuntime scratch;
     LuauHost::Impl data{scratch, owner.quotas};
     data.stage = LuauStage::Data;
+    data.rng_seed = owner.rng_seed;
+    data.has_rng_seed = owner.has_rng_seed;
     data.prototypes = CloneUnfrozenPrototypes(base_prototypes);
     data.prototypes.CaptureBaseline();
     data.settings = staged_settings;
@@ -607,12 +611,16 @@ void LuauHost::Reset() {
     }
     SimRuntime* const world = &m_impl->world;
     const LuauQuotas quotas = m_impl->quotas;
+    const u64 saved_rng_seed = m_impl->rng_seed;
+    const bool saved_has_rng_seed = m_impl->has_rng_seed;
     auto saved_host_fns = std::move(m_impl->host_functions);
     auto saved_event_hook = std::move(m_impl->script_event_hook);
     auto saved_proto_hook = std::move(m_impl->prototype_change_hook);
     auto saved_mod_mounts = std::move(m_impl->mod_mounts);
     m_impl.reset();
     m_impl = core::MakeHeapBox<Impl>(*world, quotas);
+    m_impl->rng_seed = saved_rng_seed;
+    m_impl->has_rng_seed = saved_has_rng_seed;
     m_impl->host_functions = std::move(saved_host_fns);
     m_impl->script_event_hook = std::move(saved_event_hook);
     m_impl->prototype_change_hook = std::move(saved_proto_hook);

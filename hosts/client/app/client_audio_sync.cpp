@@ -32,7 +32,7 @@ constexpr f32 kCaptureOneShotMusicGain = 0.55f;
 constexpr f32 kCaptureI16Scale = 32767.0f;
 
 // Deterministic per-client audio synthesizer used strictly when --pcm-out is open so
-// synthesized stereo PCM frames (BGM, SFX, voices, and muted SPU synths) are captured every tick.
+// synthesized stereo PCM frames (BGM, SFX, voices, and muted hardware synths) are captured every tick.
 struct PcmCaptureSynth {
     using OpenAudioFn = void* (*)(cstr, usize*, char*, usize);
     using GetClipFn = bool (*)(void*, usize, u32*, u32*, const f32**, usize*);

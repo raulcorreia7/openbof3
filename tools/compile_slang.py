@@ -67,13 +67,14 @@ def write_bytes_if_changed(target: Path, payload: bytes) -> None:
 
 def compile_and_validate_one(
     slangc: str,
+    spirv_opt: str | None,
     spirv_val: str,
     shader_dir: Path,
     source: Path,
     stage: str,
     out_dir: Path,
 ) -> Path:
-    """Compile one Slang 2026 entrypoint to SPIR-V 1.3 and validate for Vulkan 1.1."""
+    """Compile one Slang 2026 entrypoint to SPIR-V 1.3, optimize for Vulkan 1.1, and validate."""
     spv_name = source.name.removesuffix(".slang") + ".spv"
     final_spv = out_dir / spv_name
     with tempfile.NamedTemporaryFile(
@@ -112,6 +113,27 @@ def compile_and_validate_one(
             detail = (compile_res.stdout + compile_res.stderr).strip()
             raise RuntimeError(f"slangc failed for {source.name}:\n{detail}")
 
+        if spirv_opt is not None:
+            opt_res = subprocess.run(
+                [
+                    spirv_opt,
+                    "-O",
+                    "--strip-debug",
+                    "--strip-nonsemantic",
+                    "--target-env=vulkan1.1",
+                    str(temp_spv),
+                    "-o",
+                    str(temp_spv),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if opt_res.returncode != 0:
+                detail = (opt_res.stdout + opt_res.stderr).strip()
+                raise RuntimeError(f"spirv-opt failed for {source.name}:\n{detail}")
+
         val_res = subprocess.run(
             [spirv_val, "--target-env", "vulkan1.1", str(temp_spv)],
             cwd=ROOT,
@@ -135,6 +157,7 @@ def compile_all(
     shader_dir: Path,
     out_dir: Path,
     slangc: str,
+    spirv_opt: str | None,
     spirv_val: str,
     jobs: int | None,
 ) -> list[Path]:
@@ -158,6 +181,7 @@ def compile_all(
                 pool.submit(
                     compile_and_validate_one,
                     slangc,
+                    spirv_opt,
                     spirv_val,
                     shader_dir,
                     source,
@@ -201,6 +225,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Path or executable name for slangc.",
     )
     parser.add_argument(
+        "--spirv-opt",
+        default=os.environ.get("SPIRV_OPT", "spirv-opt"),
+        help="Optional path or executable name for spirv-opt (auto-detected if present).",
+    )
+    parser.add_argument(
+        "--no-spirv-opt",
+        action="store_true",
+        help="Skip the spirv-opt -O optimization pass.",
+    )
+    parser.add_argument(
         "--spirv-val",
         default=os.environ.get("SPIRV_VAL", "spirv-val"),
         help="Path or executable name for spirv-val.",
@@ -224,11 +258,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         slangc = resolve_tool(args.slangc, "slangc")
+        spirv_opt = None if args.no_spirv_opt else shutil.which(args.spirv_opt)
         spirv_val = resolve_tool(args.spirv_val, "spirv-val")
         outputs = compile_all(
             args.shader_dir.resolve(),
             args.out_dir.resolve(),
             slangc,
+            spirv_opt,
             spirv_val,
             args.jobs,
         )

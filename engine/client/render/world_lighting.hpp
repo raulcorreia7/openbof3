@@ -27,8 +27,8 @@ using core::Vec3;
 using core::Vec4;
 
 inline constexpr usize kMaxUnifiedLocalLights = 16u;
-inline constexpr usize kMaxSmoothedShadowEntities = 32u;
-inline constexpr usize kMaxWingRevealEntities = 64u;
+inline constexpr usize kMaxSmoothedShadowEntities = 256u;
+inline constexpr usize kMaxWingRevealEntities = 256u;
 inline constexpr f32 kDefaultShadowSmoothTauSec = 0.085f;
 inline constexpr f32 kDefaultShadowCutDistancePx = 48.0f;
 inline constexpr f32 kDefaultWingRevealDurationSec = 0.35f;

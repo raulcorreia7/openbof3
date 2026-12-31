@@ -12,48 +12,54 @@ LuauHost::Impl::ModRuntime& LuauHost::Impl::EnsureModRuntime(StrView mod_id) {
     return mods.try_emplace(Str(mod_id), ModRuntime{}).first->second;
 }
 
-int LuauHost::Impl::GetOrCreateModEnv(StrView mod_id) {
+lua_State* LuauHost::Impl::EnsureModVm(StrView mod_id) {
     auto& rt = EnsureModRuntime(mod_id);
-    if (rt.env_ref == LUA_NOREF) {
-        lua_newtable(l);
-        lua_newtable(l);
-        lua_pushvalue(l, LUA_GLOBALSINDEX);
-        lua_setfield(l, -2, "__index");
-        lua_setmetatable(l, -2);
-        if (rt.storage_ref == LUA_NOREF) {
-            lua_newtable(l);
-            rt.storage_ref = lua_ref(l, -1);
-            lua_setfield(l, -2, "storage");
-        } else {
-            lua_getref(l, rt.storage_ref);
-            lua_setfield(l, -2, "storage");
-        }
-        rt.env_ref = lua_ref(l, -1);
-        lua_pop(l, 1);
-        LoadModSaveFromWorld(mod_id, rt);
-        AttachHostTables(rt.env_ref);
+    if (rt.vm && rt.vm->thread_l != nullptr) return rt.vm->thread_l;
+
+    auto vm = std::make_unique<ModVm>();
+    vm->quota.quotas = quotas;
+    vm->mod_id = Str(mod_id);
+    vm->root_l = luau_sandbox::CreateSandboxedState(vm->quota, &internal::LuauSafeRequire, this);
+    if (vm->root_l == nullptr) return nullptr;
+
+    RegisterLuauModBridge(vm->root_l, this);
+    RegisterLuauCallbacks(vm->root_l, this);
+    if (has_rng_seed) {
+        luau_sandbox::SeedStateRng(vm->root_l, DerivedRngSeed(mod_id));
     }
-    return rt.env_ref;
+    vm->thread_l = luau_sandbox::CreateSandboxedThread(vm->root_l, vm->quota, vm->thread_ref);
+    if (vm->thread_l == nullptr) return nullptr;
+
+    lua_State* th = vm->thread_l;
+    lua_newtable(th);
+    rt.storage_ref = lua_ref(th, -1);
+    lua_setglobal(th, "storage");
+
+    rt.vm = std::move(vm);
+    LoadModSaveFromWorld(mod_id, rt);
+    AttachHostTables(th);
+    return th;
 }
 
-void LuauHost::Impl::SetStorageReadOnly(int storage_ref, bool readonly) const {
-    if (!l || storage_ref == LUA_NOREF) return;
-    lua_getref(l, storage_ref);
-    if (lua_istable(l, -1)) {
+void LuauHost::Impl::SetStorageReadOnly(lua_State* th, int storage_ref, bool readonly) const {
+    if (!th || storage_ref == LUA_NOREF) return;
+    lua_getref(th, storage_ref);
+    if (lua_istable(th, -1)) {
         ankerl::unordered_dense::set<const void*> seen;
-        internal::SetTableReadOnlyRecursive(l, lua_gettop(l), readonly, seen);
+        internal::SetTableReadOnlyRecursive(th, lua_gettop(th), readonly, seen);
     }
-    lua_pop(l, 1);
+    lua_pop(th, 1);
 }
 
 void LuauHost::Impl::LoadModSaveFromWorld(StrView mod_id, ModRuntime& rt) {
     rt.save_dirty = false;
     rt.has_structured_storage = false;
     rt.save_kv.clear();
-    if (l && rt.storage_ref != LUA_NOREF) {
-        lua_getref(l, rt.storage_ref);
-        if (lua_istable(l, -1)) internal::ClearLuaTable(l, lua_gettop(l));
-        lua_pop(l, 1);
+    lua_State* th = rt.vm ? rt.vm->thread_l : nullptr;
+    if (th && rt.storage_ref != LUA_NOREF) {
+        lua_getref(th, rt.storage_ref);
+        if (lua_istable(th, -1)) internal::ClearLuaTable(th, lua_gettop(th));
+        lua_pop(th, 1);
     }
     Opt<ByteSpan> blob;
     if (pending) {
@@ -66,31 +72,32 @@ void LuauHost::Impl::LoadModSaveFromWorld(StrView mod_id, ModRuntime& rt) {
         return;
     }
     if (blob->size() >= sizeof(u32) && core::ReadLe<u32>(*blob, 0u) == internal::kStorageMagic) {
-        rt.save_valid = l != nullptr && internal::DecodeVersionedStorage(l, *blob, rt.save_kv, rt.storage_ref);
+        rt.save_valid = th != nullptr && internal::DecodeVersionedStorage(th, *blob, rt.save_kv, rt.storage_ref);
         rt.has_structured_storage = rt.save_valid;
         return;
     }
     rt.save_valid = internal::DecodeLegacyKv(*blob, rt.save_kv);
-    if (rt.save_valid && l && rt.storage_ref != LUA_NOREF) {
-        lua_getref(l, rt.storage_ref);
-        const int tbl_idx = lua_gettop(l);
+    if (rt.save_valid && th && rt.storage_ref != LUA_NOREF) {
+        lua_getref(th, rt.storage_ref);
+        const int tbl_idx = lua_gettop(th);
         for (const auto& [k, v] : rt.save_kv) {
-            PushStrView(l, k);
-            PushStrView(l, v);
-            lua_rawset(l, tbl_idx);
+            PushStrView(th, k);
+            PushStrView(th, v);
+            lua_rawset(th, tbl_idx);
         }
-        lua_pop(l, 1);
+        lua_pop(th, 1);
     }
 }
 
 Expected<std::vector<core::byte>, LuauError> LuauHost::Impl::EncodeModSave(StrView /*mod_id*/,
                                                                            const ModRuntime& rt) const {
     if (!rt.save_valid) return std::unexpected(LuauError{"Cannot overwrite a malformed mod save"});
-    const int storage_idx = l ? internal::PushActiveStorageTable(l, rt) : 0;
+    lua_State* th = rt.vm ? rt.vm->thread_l : nullptr;
+    const int storage_idx = th ? internal::PushActiveStorageTable(th, rt) : 0;
     const bool use_versioned =
-        storage_idx != 0 && (rt.has_structured_storage || internal::StorageDiffersFromKv(l, storage_idx, rt.save_kv));
+        storage_idx != 0 && (rt.has_structured_storage || internal::StorageDiffersFromKv(th, storage_idx, rt.save_kv));
     if (!use_versioned) {
-        if (storage_idx != 0) lua_pop(l, 1);
+        if (storage_idx != 0) lua_pop(th, 1);
         if (rt.save_kv.empty()) return std::vector<core::byte>{};
         const Str encoded = internal::EncodeLegacyKv(rt.save_kv);
         const auto bytes = std::as_bytes(std::span(encoded));
@@ -98,8 +105,8 @@ Expected<std::vector<core::byte>, LuauError> LuauHost::Impl::EncodeModSave(StrVi
     }
     std::vector<core::byte> out;
     Str err;
-    const bool ok = internal::EncodeVersionedStorage(l, storage_idx, rt.save_kv, out, err);
-    lua_pop(l, 1);
+    const bool ok = internal::EncodeVersionedStorage(th, storage_idx, rt.save_kv, out, err);
+    lua_pop(th, 1);
     if (!ok) return std::unexpected(LuauError{std::move(err)});
     return out;
 }

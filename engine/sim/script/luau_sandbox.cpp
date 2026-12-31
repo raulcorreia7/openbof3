@@ -205,7 +205,8 @@ lua_State* CreateSandboxedState(QuotaState& quota, int (*require_fn)(lua_State*)
     lua_callbacks(l)->interrupt = &InterruptCallback;
 
     luaL_openlibs(l);
-    for (const char* blocked : {"os", "io", "dofile", "loadfile", "load", "loadstring", "collectgarbage", "debug"}) {
+    for (const char* blocked :
+         {"os", "io", "dofile", "loadfile", "load", "loadstring", "collectgarbage", "debug", "getfenv", "setfenv"}) {
         lua_pushnil(l);
         lua_setglobal(l, blocked);
     }
@@ -217,6 +218,33 @@ lua_State* CreateSandboxedState(QuotaState& quota, int (*require_fn)(lua_State*)
         lua_setglobal(l, "require");
     }
     return l;
+}
+
+lua_State* CreateSandboxedThread(lua_State* root_l, QuotaState& quota, int& out_thread_ref) {
+    out_thread_ref = LUA_NOREF;
+    if (root_l == nullptr) return nullptr;
+    luaL_sandbox(root_l);
+    lua_State* thread_l = lua_newthread(root_l);
+    if (thread_l == nullptr) return nullptr;
+    out_thread_ref = lua_ref(root_l, -1);
+    lua_pop(root_l, 1);
+    lua_setthreaddata(thread_l, &quota);
+    luaL_sandboxthread(thread_l);
+    // Disable GETIMPORT global caching because multiple chunks and dynamic host/settings bindings run on this thread,
+    // and bind _G to the thread's own isolated writable global table rather than the frozen root table.
+    lua_setsafeenv(thread_l, LUA_GLOBALSINDEX, false);
+    lua_pushvalue(thread_l, LUA_GLOBALSINDEX);
+    lua_setglobal(thread_l, "_G");
+    return thread_l;
+}
+
+void SeedStateRng(lua_State* l, core::u64 seed) noexcept {
+    if (l == nullptr) return;
+    lua_getfield(l, LUA_REGISTRYINDEX, kRngRegistryKey);
+    if (auto* rng = static_cast<core::Xoshiro256PlusPlus*>(lua_touserdata(l, -1))) {
+        *rng = core::Xoshiro256PlusPlus(seed);
+    }
+    lua_pop(l, 1);
 }
 
 bool IsUnsafeRequirePath(StrView path) noexcept {
@@ -302,7 +330,7 @@ bool ExecuteSafeRequire(lua_State* l, const SafeRequireContext& ctx, StrView pat
         return PushLuaErrorMessage(l, "sandbox: blocked unsafe require path");
     }
     if (ctx.mod_id.empty() || ctx.mount == nullptr || ctx.require_cache == nullptr || ctx.require_stack == nullptr ||
-        ctx.get_or_create_env == nullptr || ctx.invoke == nullptr) {
+        ctx.invoke == nullptr) {
         return PushLuaErrorMessage(l, "sandbox: module not found");
     }
 
@@ -325,9 +353,6 @@ bool ExecuteSafeRequire(lua_State* l, const SafeRequireContext& ctx, StrView pat
         return PushLuaErrorMessage(l, loaded.error());
     }
 
-    const int env_ref = ctx.get_or_create_env(ctx.user, ctx.mod_id);
-    lua_getref(l, env_ref);
-    lua_setfenv(l, -2);
     ctx.require_stack->push_back(key);
     const int rc = ctx.invoke(ctx.user, ctx.mod_id, 0, 1);
     ctx.require_stack->pop_back();

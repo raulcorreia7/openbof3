@@ -1,10 +1,11 @@
-import light_coverage;
 import color_space;
+import light_coverage;
+import scene_surface;
 import shader_noise;
 
-#ifndef LIGHT_AO_VIS_MRT
-#define LIGHT_AO_VIS_MRT 1
-#endif
+// Specialization constants replace duplicate preprocessor SPIR-V variants cleanly.
+[[vk::constant_id(0)]] const bool kLightAoVisMrt = true;
+[[vk::constant_id(1)]] const bool kEnableFishingBypass = false;
 
 [[vk::binding(0, 2)]] Sampler2D scene;
 [[vk::binding(1, 2)]] Sampler2D mask;
@@ -42,9 +43,7 @@ cbuffer LightAoModUbo
 struct LightAoOut
 {
     float4 gather : SV_Target0;
-#if LIGHT_AO_VIS_MRT
     float4 lightVis : SV_Target1;
-#endif
 };
 
 [shader("fragment")]
@@ -54,9 +53,8 @@ LightAoOut main(FragmentInput input)
     float4 material = surface(p);
     LightAoOut result;
     result.gather = float4(0.0, 0.0, 0.0, 1.0);
-#if LIGHT_AO_VIS_MRT
-    result.lightVis = 1.0;
-#endif
+    result.lightVis = float4(1.0, 1.0, 1.0, 1.0);
+
     // Encode UI/overlay/empty pixels and their 1-texel guard band as alpha = 1.0 (> 0.9) so
     // light_composite can skip 8 mask fetches per full-res pixel. Valid shadows stay <= 0.65.
     if (material.a < 0.1)
@@ -76,10 +74,18 @@ LightAoOut main(FragmentInput input)
     }
 
     int flags = int(params.w);
+    // Low-GPU bypass for translucent fishing water scenes (flag bit 6 or specialization constant):
+    // skip redundant full-res GTAO, silhouette raymarch, per-light visibility, and volumetrics.
+    if (kEnableFishingBypass || (flags & 64) != 0)
+    {
+        result.gather = float4(0.0, 0.0, 0.0, 0.0);
+        return result;
+    }
+
     int budget = clamp(int(traceParams.y + 0.5), 0, 64);
     float fade = clamp(extra.w, 0.0, 1.0);
     bool isLuminousEmitter = any(material.rgb > float3(0.04, 0.04, 0.04));
-    bool effectRibbon = int(material.a * 255.0 + 0.5) == 253;
+    bool effectRibbon = int(material.a * 255.0 + 0.5) == kSpellCoverage;
     bool ground = material.a > 0.98 && !isLuminousEmitter && !effectRibbon;
     bool wantAo = (flags & 2) != 0 && modParams.x > 0.001;
     float cast = max(shadowParams.x, 0.0) * max(params.y, 0.0);
@@ -87,15 +93,14 @@ LightAoOut main(FragmentInput input)
     bool wantVolumetrics = fade * modParams.y > 0.001;
     if (shadowParams.w > 0.5)
         wantVolumetrics = wantVolumetrics && params.x > 0.0 && ground;
-    result.gather = 0.0;
-    bool wantVisibility = false;
-#if LIGHT_AO_VIS_MRT
-    wantVisibility = shadowParams.w > 0.5 && viewParams.w > 0.5 && viewParams.z > 0.0 &&
-                     budget > 0 && traceParams.w > 0.0 && cast * fade > 0.0 &&
-                     !effectRibbon && (!isLuminousEmitter || material.a < 0.9);
-#endif
+    result.gather = float4(0.0, 0.0, 0.0, 0.0);
+    bool wantVisibility = kLightAoVisMrt &&
+                          shadowParams.w > 0.5 && viewParams.w > 0.5 && viewParams.z > 0.0 &&
+                          budget > 0 && traceParams.w > 0.0 && cast * fade > 0.0 &&
+                          !effectRibbon && (!isLuminousEmitter || material.a < 0.9);
     if (!wantGroundShadow && !wantVolumetrics && !wantVisibility)
         return result;
+
     float centerDepth = shadowMapParams.y > 0.5 ? sampleViewDepth(p) : 0.0;
     float shadow = 0.0;
     bool projectedActors = false;
@@ -119,8 +124,6 @@ LightAoOut main(FragmentInput input)
             (void)shadowDirection(p, flags, radMax, invRadSize, strength, shadowLen, spriteCast);
             if (params.y > 0.0)
             {
-                // A horizontal key still needs the ordinary depth ray. A
-                // downward key casts the pose once on the receiving floor.
                 projectedActors = all(maskRect.zw >= 2.0) &&
                                   (viewParams.w <= 0.5 || keyDirRadius.y < -0.10);
                 shadow = gtao * 1.15;
@@ -141,11 +144,9 @@ LightAoOut main(FragmentInput input)
         shadow = min(shadow, maxShadow) * fade;
     }
 
-#if LIGHT_AO_VIS_MRT
     if (wantVisibility)
         result.lightVis = traceLightVisibility(p, centerDepth, material.a, budget, cast, fade,
                                                projectedActors, silhouette);
-#endif
     float3 shaftLight = float3(0.0, 0.0, 0.0);
     if (wantVolumetrics)
         shaftLight =

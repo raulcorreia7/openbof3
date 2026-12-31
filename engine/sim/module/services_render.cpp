@@ -12,8 +12,6 @@ namespace {
 
 using namespace internal;
 
-constexpr usize kMaxTextureBytes = std::numeric_limits<usize>::max();
-
 [[nodiscard]] SceneScissorRect ToScissor(contract::ScissorRect s) noexcept {
     return {s.x, s.y, s.w, s.h, s.enabled};
 }
@@ -31,7 +29,7 @@ constexpr usize kMaxTextureBytes = std::numeric_limits<usize>::max();
         bpp = kRgba8BytesPerPixel;
     }
     if (bpp == 0u) return false;
-    const u64 max_bytes = static_cast<u64>(std::min<u64>(kMaxTextureBytes, std::numeric_limits<usize>::max()));
+    const u64 max_bytes = static_cast<u64>(std::numeric_limits<usize>::max());
     u64 row_bytes = static_cast<u64>(texture.width) * bpp;
     if (texture.row_pitch_align > 1u) {
         const u64 align = static_cast<u64>(texture.row_pitch_align);
@@ -464,9 +462,8 @@ bool GameHost::CbCaptureBackdrop(void* host, u64 target_texture_id) noexcept {
 }
 
 bool GameHost::CbSubmitDrawMeta(void* host, const contract::DrawMeta* items, usize count) noexcept {
-    constexpr usize kMaxDrawMetaPerFrame = 65536u;
     auto* bridge = FindActiveBridge(host);
-    if (!bridge || (count > 0u && !items) || count > kMaxDrawMetaPerFrame) return false;
+    if (!bridge || (count > 0u && !items) || count > bridge->frame.draw_meta.max_size()) return false;
     for (usize i = 0u; i < count; ++i) {
         const auto& item = items[i];
         if (item.struct_size < sizeof(contract::DrawMeta) ||

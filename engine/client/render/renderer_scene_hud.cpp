@@ -86,32 +86,51 @@ bool Scene::Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewpor
     }
     const auto& run = cached.run;
     if (run.glyphs.empty()) return false;
+    f32 mono_advance = 0.0f;
+    if (label.monospace) {
+        for (const auto& shaped : run.glyphs) mono_advance = std::max(mono_advance, shaped.x_advance);
+        if (mono_advance <= 0.0f) mono_advance = 0.6f * static_cast<f32>(kFontSize);
+    }
+    const f32 effective_total_advance =
+        label.monospace ? (mono_advance * static_cast<f32>(run.glyphs.size())) : run.total_advance_x;
     const f32 available = std::max(0.0f, kLabelMaxRightNorm - label.x) * viewport.x;
-    const f32 scale = std::min(label.height * viewport.y / kFontSize, available / std::max(1.0f, run.total_advance_x));
+    const f32 scale =
+        std::min(label.height * viewport.y / kFontSize, available / std::max(1.0f, effective_total_advance));
     const FontMetrics fm = atlas.shaper.Metrics();
     const f32 ascent_px = fm.ascent > 0.0f ? fm.ascent : (kFallbackAscentRatio * static_cast<f32>(kFontSize));
     const Vec2 origin{label.x * viewport.x, label.y * viewport.y + ascent_px * scale};
     BeginQuads(static_cast<i32>(label.layer));
-    const bool shadowed = std::max({label.rgba.x, label.rgba.y, label.rgba.z}) > kLabelShadowLumaThreshold;
+    const bool shadowed = label.has_explicit_shadow
+                              ? label.shadow_enabled
+                              : (std::max({label.rgba.x, label.rgba.y, label.rgba.z}) > kLabelShadowLumaThreshold);
     const auto emit_run = [&](Vec2 shadow_shift, Vec4 color) {
         Vec2 pen = origin;
         for (const auto& shaped : run.glyphs) {
             const auto glyph = atlas.Find(shaped.glyph_id, shaped.font_index);
             if (!glyph) return false;
-            const Vec2 offset{shaped.x_offset, -shaped.y_offset};
+            const f32 cell_pad_x = label.monospace ? (0.5f * std::max(0.0f, mono_advance - shaped.x_advance)) : 0.0f;
+            const Vec2 offset{shaped.x_offset + cell_pad_x, -shaped.y_offset};
             const Vec2 pos = pen + (offset + glyph->bearing) * scale;
             if (glyph->size.x > 0 && glyph->size.y > 0) {
                 Rect((math::Round(pos) + shadow_shift) / viewport, glyph->size * scale / viewport, color, glyph->origin,
                      glyph->size);
             }
-            pen += Vec2{shaped.x_advance, -shaped.y_advance} * scale;
+            const f32 adv_x = label.monospace ? mono_advance : shaped.x_advance;
+            pen += Vec2{adv_x, -shaped.y_advance} * scale;
         }
         return true;
     };
     const f32 shadow_px = std::max(1.0f, std::round(scale));
     constexpr f32 kShadowAlphaScale = 0.88f;
-    if (shadowed && !emit_run({shadow_px, shadow_px}, {0.0f, 0.0f, 0.0f, label.rgba.w * kShadowAlphaScale})) {
+    const Vec4 default_shadow{0.0f, 0.0f, 0.0f, label.rgba.w * kShadowAlphaScale};
+    const Vec4 shadow_rgba =
+        (label.has_explicit_shadow && label.shadow_rgba.w > 0.0f) ? label.shadow_rgba : default_shadow;
+    if (shadowed && !emit_run({shadow_px, shadow_px}, shadow_rgba)) {
         return false;
+    }
+    if (label.bold) {
+        const f32 bold_shift_x = std::max(1.0f, std::round(scale * 0.5f));
+        if (!emit_run({bold_shift_x, 0.0f}, label.rgba)) return false;
     }
     return emit_run({0.0f, 0.0f}, label.rgba);
 }

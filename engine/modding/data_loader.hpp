@@ -33,7 +33,8 @@ LoadDataPipelineFromVfs(const io::Vfs& vfs, const core::StringSet& active_mod_id
                         core::rules::DataPipeline& out_pipeline);
 
 // Live runtime data session supporting mid-session Unfreeze / Extend / Patch / Remove / Restore /
-// Refreeze / atomic Mutate with deterministic DataPipeline rebuild and automatic re-sync callbacks.
+// Refreeze / atomic Mutate with append-only tombstoned monotonic runtime IDs, re-entrancy-guarded
+// resync callbacks, and deterministic live-mutation delta serialization.
 class LiveDataSession {
 public:
     using ResyncHook = std::function<void(const core::rules::DataPipeline&, core::u64 generation)>;
@@ -46,7 +47,7 @@ public:
     [[nodiscard]] core::u64 Generation() const noexcept { return m_generation; }
     [[nodiscard]] const core::rules::DataPipeline& Pipeline() const noexcept { return m_pipeline; }
 
-    void Unfreeze() noexcept { m_frozen = false; }
+    void Unfreeze() noexcept;
     bool Refreeze();
 
     [[nodiscard]] core::Expected<void, core::Str> Extend(core::StrView category, core::StrView id,
@@ -59,6 +60,9 @@ public:
 
     [[nodiscard]] core::Expected<bool, core::Str> Mutate(const std::function<core::Expected<void, core::Str>()>& fn);
 
+    [[nodiscard]] core::Expected<std::vector<core::byte>, core::Str> SerializeLiveMutations() const;
+    [[nodiscard]] core::Expected<void, core::Str> DeserializeLiveMutations(core::ByteSpan encoded);
+
     [[nodiscard]] std::vector<core::Str> Categories() const;
     [[nodiscard]] std::vector<core::Str> Ids(core::StrView category) const;
     [[nodiscard]] const core::rules::PrototypeRecord* Find(core::StrView category, core::StrView id) const noexcept;
@@ -67,16 +71,20 @@ private:
     using RecordMap = core::StringMap<core::json::Value>;
     using CategoryMap = core::StringMap<RecordMap>;
 
-    void RebuildPipeline();
+    void SyncPipelineInPlace();
+    void DispatchResyncGuarded();
 
     CategoryMap m_baseline{};
     CategoryMap m_current{};
+    core::StringSet m_known_categories{};
     core::StringSet m_active_mods{};
     core::rules::DataPipeline m_pipeline{};
     ResyncHook m_resync_hook{};
     core::u64 m_generation = 0u;
     core::u64 m_synced_generation = 0u;
     bool m_frozen = true;
+    bool m_in_resync = false;
+    bool m_resync_pending = false;
 };
 
 } // namespace modding

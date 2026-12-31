@@ -412,7 +412,7 @@ void StudioPreviewCompare::SetLiveGpuMs(f32 gpu_ms) noexcept {
 }
 
 bool IsHandheldViewport(UVec2 platform_res, f32 dp_ratio) noexcept {
-    constexpr f32 kMinDpRatio = 0.5f;
+    constexpr f32 kMinDpRatio = 0.75f;
     constexpr f32 kMaxDpRatio = 4.0f;
     constexpr f32 kHandheldMaxLogicalWidth = 1280.0f;
     constexpr f32 kHandheldMaxLogicalHeight = 800.0f;
@@ -426,7 +426,7 @@ bool IsHandheldViewport(UVec2 platform_res, f32 dp_ratio) noexcept {
 
 ResolutionSpaces ResolveResolutionSpaces(UVec2 game_res, UVec2 platform_res, f32 platform_dpi_scale,
                                          LayoutDensityStyle density, f32 user_ui_scale) noexcept {
-    constexpr f32 kMinDpRatio = 0.5f;
+    constexpr f32 kMinDpRatio = 0.75f;
     constexpr f32 kMaxDpRatio = 4.0f;
     constexpr f32 kMinUserScale = 0.75f;
     constexpr f32 kMaxUserScale = 2.0f;

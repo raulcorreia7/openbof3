@@ -1355,4 +1355,63 @@ TEST_CASE("ChunkedRangeSource enforces O(1) LRU eviction, strict random on-deman
     CHECK(disc.Stats().cached_chunks == 4u);
 }
 
+TEST_CASE("ChunkedRangeSource SIEVE keeps hot chunks resident across sequential scan and validates ETags") {
+    constexpr usize kChunkBytes = 64u * kBytesPerKiB;
+    constexpr u64 kDiscSize = u64{kChunkBytes} * 16u;
+    usize fetches = 0u;
+    io::ChunkedRangeSource sieve(
+        kDiscSize,
+        [&](u64 offset, MutByteSpan out) -> Expected<usize, io::ReadError> {
+            ++fetches;
+            for (usize i = 0u; i < out.size(); ++i) {
+                out[i] = static_cast<byte>((offset + i) & 0xFFu);
+            }
+            return out.size();
+        },
+        kChunkBytes, 4u, 2u);
+
+    std::array<byte, 32u> buf{};
+    // Load chunk 0 and hit it so SIEVE sets visited = true; then scan 1, 2, 3, 4 (all unvisited on insert).
+    REQUIRE(sieve.ReadAt(0u, buf) == buf.size());
+    REQUIRE(sieve.ReadAt(0u, buf) == buf.size());
+    for (u64 c = 1u; c <= 4u; ++c) {
+        REQUIRE(sieve.ReadAt(c * kChunkBytes, buf) == buf.size());
+    }
+    const usize fetches_after_scan = fetches;
+    REQUIRE(sieve.ReadAt(0u, buf) == buf.size());
+    CHECK(fetches == fetches_after_scan);
+
+    // Conditional ETag propagation: sends If-Match / If-Range and fails closed on 412 or ETag mismatch.
+    bool saw_if_match = false;
+    bool saw_if_range = false;
+    u16 reply_status = HttpRangeResponse::kPartialContent;
+    Str reply_etag = "\"etag-v1\"";
+    auto disc = RemoteRangeDiscSource::ConnectConditional(
+        "http://origin-etag",
+        [&](StrView url, const HttpRequestOptions& req) -> Expected<HttpRangeResponse, ReadError> {
+            if (!req.range) {
+                CHECK(url == "http://origin-etag/api/v1/disc/info");
+                return HttpRangeResponse{
+                    200u, ToBytes(R"({"total_bytes":524288,"sector_size":2352,"etag":"\"etag-v1\""})"), "\"etag-v1\""};
+            }
+            saw_if_match = (req.if_match == "\"etag-v1\"");
+            saw_if_range = (req.if_range == "\"etag-v1\"");
+            const usize len = static_cast<usize>(req.range->last - req.range->first + 1u);
+            if (reply_status == HttpRangeResponse::kPreconditionFailed) {
+                return HttpRangeResponse{HttpRangeResponse::kPreconditionFailed, {}, reply_etag};
+            }
+            return HttpRangeResponse{reply_status, std::vector<byte>(len, byte{0x42u}), reply_etag};
+        });
+    REQUIRE(disc);
+    CHECK((*disc)->ETag() == "\"etag-v1\"");
+    REQUIRE((*disc)->ReadAt(0u, buf) == buf.size());
+    CHECK(saw_if_match);
+    CHECK(saw_if_range);
+    reply_status = HttpRangeResponse::kPreconditionFailed;
+    CHECK((*disc)->ReadAt(kChunkBytes * 4u, buf) == std::unexpected(ReadError::SourceFailed));
+    reply_status = HttpRangeResponse::kPartialContent;
+    reply_etag = "\"etag-v2\"";
+    CHECK((*disc)->ReadAt(kChunkBytes * 5u, buf) == std::unexpected(ReadError::SourceFailed));
+}
+
 } // namespace

@@ -416,13 +416,10 @@ void SetTableReadOnlyRecursive(lua_State* l, int abs_idx, bool readonly,
 }
 
 int PushActiveStorageTable(lua_State* l, const LuauHost::Impl::ModRuntime& rt) {
-    if (rt.env_ref != LUA_NOREF) {
-        lua_getref(l, rt.env_ref);
-        lua_rawgetfield(l, -1, "storage");
-        lua_remove(l, -2);
-        if (lua_istable(l, -1)) return lua_gettop(l);
-        lua_pop(l, 1);
-    }
+    if (l == nullptr) return 0;
+    lua_rawgetfield(l, LUA_GLOBALSINDEX, "storage");
+    if (lua_istable(l, -1)) return lua_gettop(l);
+    lua_pop(l, 1);
     if (rt.storage_ref != LUA_NOREF) {
         lua_getref(l, rt.storage_ref);
         if (lua_istable(l, -1)) return lua_gettop(l);

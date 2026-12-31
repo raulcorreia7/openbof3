@@ -1183,6 +1183,72 @@ TEST_CASE("LiveDataSession: mid-session add/patch/remove/restore, atomic Mutate 
     REQUIRE((restore_all.has_value() && *restore_all));
     CHECK((resync_count == 4u && session.Find("items", "tonic") != nullptr && session.Ids("items").size() == 2u &&
            session.Pipeline().Stage() == core::rules::DataStage::Frozen));
+
+    // Append-only tombstoned runtime IDs stay stable across Remove / Extend / Restore + delta save/reload round-trip.
+    const u32 herb_rid = session.Find("items", "herb")->runtime_id;
+    const u32 tonic_rid = session.Find("items", "tonic")->runtime_id;
+    session.Unfreeze();
+    REQUIRE(session.Remove("items", "tonic"));
+    REQUIRE(session.Extend("items", "ether", *parsed_elixir).has_value());
+    REQUIRE(session.Patch("items", "herb", boost_herb).has_value());
+    CHECK(session.Refreeze());
+    const u32 ether_rid = session.Find("items", "ether")->runtime_id;
+    CHECK((session.Find("items", "herb")->runtime_id == herb_rid &&
+           session.Pipeline().FindRuntimeId("items", "tonic") == tonic_rid &&
+           !session.Pipeline().IsActive("items", "tonic") && ether_rid != tonic_rid));
+
+    // Add record -> delete record -> serialize -> reload -> add new record must preserve tombstoned runtime_id
+    // monotonically without shifting or reusing the deleted record's slot.
+    session.Unfreeze();
+    REQUIRE(session.Extend("items", "ephemeral_blade", *parsed_elixir).has_value());
+    CHECK(session.Refreeze());
+    const u32 ephemeral_rid = session.Find("items", "ephemeral_blade")->runtime_id;
+    CHECK(ephemeral_rid > ether_rid);
+
+    session.Unfreeze();
+    REQUIRE(session.Remove("items", "ephemeral_blade"));
+    CHECK(session.Refreeze());
+    CHECK((session.Find("items", "ephemeral_blade") == nullptr &&
+           session.Pipeline().FindRuntimeId("items", "ephemeral_blade") == Opt<u32>{ephemeral_rid} &&
+           !session.Pipeline().IsActive("items", "ephemeral_blade")));
+
+    auto delta = session.SerializeLiveMutations();
+    REQUIRE((delta.has_value() && !delta->empty()));
+    LiveDataSession reloaded;
+    REQUIRE(reloaded.LoadFromVfs(vfs, {}).has_value());
+    REQUIRE(reloaded.DeserializeLiveMutations(*delta).has_value());
+    CHECK((reloaded.Find("items", "tonic") == nullptr &&
+           reloaded.Find("items", "herb")->data.find("power")->AsI64() == 80 &&
+           reloaded.Find("items", "ether") != nullptr && reloaded.Find("items", "ether")->runtime_id == ether_rid &&
+           reloaded.Find("items", "ephemeral_blade") == nullptr &&
+           reloaded.Pipeline().FindRuntimeId("items", "ephemeral_blade") == Opt<u32>{ephemeral_rid} &&
+           !reloaded.Pipeline().IsActive("items", "ephemeral_blade")));
+
+    reloaded.Unfreeze();
+    REQUIRE(reloaded.Extend("items", "post_reload_axe", *parsed_elixir).has_value());
+    CHECK(reloaded.Refreeze());
+    REQUIRE(reloaded.Find("items", "post_reload_axe") != nullptr);
+    CHECK(reloaded.Find("items", "post_reload_axe")->runtime_id == ephemeral_rid + 1u);
+
+    // Corrupt checksum rejected atomically without mutating state.
+    (*delta)[0] ^= core::byte{0xFFu};
+    CHECK_FALSE(reloaded.DeserializeLiveMutations(*delta).has_value());
+    CHECK(reloaded.Find("items", "ether") != nullptr);
+
+    // Re-entrant ResyncHook mutation drains cleanly without infinite recursion or silent drop.
+    u32 reentrant_hits = 0u;
+    reloaded.SetResyncHook([&](const core::rules::DataPipeline&, u64) {
+        ++reentrant_hits;
+        if (reentrant_hits == 1u) {
+            reloaded.Unfreeze();
+            (void)reloaded.Extend("items", "reentrant_item", *parsed_elixir);
+            (void)reloaded.Refreeze();
+        }
+    });
+    reloaded.Unfreeze();
+    REQUIRE(reloaded.Extend("items", "trigger_item", *parsed_elixir).has_value());
+    CHECK(reloaded.Refreeze());
+    CHECK((reentrant_hits == 2u && reloaded.Find("items", "reentrant_item") != nullptr));
 }
 
 } // namespace

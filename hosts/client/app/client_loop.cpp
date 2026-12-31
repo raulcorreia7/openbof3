@@ -307,8 +307,11 @@ void Client::StepPacedFrame(FrameSchedule& schedule, FrameSchedule& present_sche
     if (decoupled_present) {
         PresentDecoupledFrame(fixed_clock, elapsed);
         const bool vrr_active = active_run_state != nullptr && active_run_state->frame_pacer.Cadence().IsVrrActive();
-        (void)present_schedule.Advance(Clock::now());
-        if (!vrr_active && present_schedule.SleepDuration(Clock::now()).count() > 0) {
+        const bool driver_vsync = m_present.window.CurrentVSyncMode() == platform::VSyncMode::On;
+        const auto now = Clock::now();
+        (void)present_schedule.Advance(now);
+        // Hardware VSync already blocks inside swapchain acquire; avoid double-sleeping and missed VBlanks.
+        if (!driver_vsync && !vrr_active && present_schedule.SleepDuration(now).count() > 0) {
             core::SleepPreciseUntil(present_schedule.Deadline());
         }
         return;
@@ -318,7 +321,8 @@ void Client::StepPacedFrame(FrameSchedule& schedule, FrameSchedule& present_sche
         const auto latched = m_sim.late_input.Latch(true, {});
         Step({latched, ticks, {}, {}, {}});
     }
-    if (schedule.SleepDuration(Clock::now()).count() > 0) {
+    const auto after_step = Clock::now();
+    if (schedule.SleepDuration(after_step).count() > 0) {
         core::SleepPreciseUntil(schedule.Deadline());
     }
 }
@@ -334,10 +338,12 @@ void UpdateRunLoopCadence(ActiveRunLoopState& run_state, Clock::time_point frame
 void Client::Run() {
     auto& bridge = m_sim.bridge;
     const auto& options = m_sim.options;
-    if (HasActiveClientReplay(*this)) {
+    const bool scripted_run = !options.replay_crash_dir.empty() || !options.input_script.empty();
+    if (HasActiveClientReplay(*this) || scripted_run) {
         if (m_sim.host.ModuleApi()) bridge.present_alpha = 1.0;
         Command replay_cmd{};
-        while (!bridge.request_quit && !m_present.window.ShouldClose() && !ClientReplayReachedFrameLimit(*this)) {
+        while (HasActiveClientReplay(*this) && !bridge.request_quit && !m_present.window.ShouldClose() &&
+               !ClientReplayReachedFrameLimit(*this)) {
             m_present.window.PollEvents();
             if (!StepClientReplayCommand(*this, bridge, replay_cmd)) break;
             const bool emit_frame = !replay_cmd.dev_command.empty() || !replay_cmd.capture.empty();
@@ -347,6 +353,16 @@ void Client::Run() {
             NotifyClientWatchdogBeat(*this);
             if (options.offscreen && emit_frame) PrintFrame();
             replay_cmd = {};
+        }
+        // Empty scripted runs (--replay-crash / --input) never fall through to block on stdin.
+        while (!HasActiveClientReplay(*this) && options.max_frames > 0u && !bridge.request_quit &&
+               !m_present.window.ShouldClose() && !ClientReplayReachedFrameLimit(*this)) {
+            Command idle{};
+            idle.frames = 1u;
+            Step(std::move(idle));
+            ApplyResetBindings();
+            FlushPcmCapture();
+            NotifyClientWatchdogBeat(*this);
         }
         if (options.offscreen) {
             FlushPcmCapture();

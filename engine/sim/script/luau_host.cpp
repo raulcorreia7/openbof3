@@ -1,11 +1,17 @@
+#include <engine/core/bytes.hpp>
+#include <engine/core/hash.hpp>
 #include <engine/core/log/log.hpp>
+#include <engine/core/raii/scope_exit.hpp>
 #include <engine/core/random/rng.hpp>
+#include <engine/core/sha256.hpp>
 
 #include "luau_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <memory>
+#include <span>
 
 namespace sim {
 
@@ -13,34 +19,19 @@ namespace {
 
 constexpr StrID kNthTickSystemId{"__luau_nth_tick__"};
 constexpr StrID kTimerSystemId{"__luau_timers__"};
-constexpr cstr kRngRegistryKey = "__luau_rng_state__";
+constexpr u32 kHostMutationDeltaMagic = 0x444D484Cu; // "LHMD"
+constexpr u32 kHostMutationDeltaVersion = 1u;
 
 } // namespace
 
-LuauHost::Impl::Impl(SimRuntime& w, LuauQuotas q) : QuotaState{q}, world(w) {
-    l = luau_sandbox::CreateSandboxedState(*this, &internal::LuauSafeRequire, this);
-    if (l == nullptr) return;
-
-    RegisterLuauModBridge(l, this);
-    RegisterLuauCallbacks(l, this);
-    luaL_sandbox(l);
-}
+LuauHost::Impl::Impl(SimRuntime& w, LuauQuotas q) : quotas(q), world(w) {}
 
 LuauHost::Impl::~Impl() {
     try {
         if (alive_token) alive_token->store(false, std::memory_order_release);
         ClearControls();
-        wrap_step_pool.clear();
-        wrap_step_depth = 0u;
-        if (l != nullptr) {
-            lua_close(l);
-            l = nullptr;
-        }
     } catch (...) {
-        if (l != nullptr) {
-            lua_close(l);
-            l = nullptr;
-        }
+        mods.clear();
     }
 }
 
@@ -62,6 +53,8 @@ void LuauHost::Impl::ClearControls() {
     ++timer_generation;
     game_hooks.clear();
     ++game_hooks_generation;
+    proto_change_listeners.clear();
+    ++proto_change_listeners_generation;
     remote_interfaces.clear();
     commands.clear();
     gui_tree.ClearAll();
@@ -83,6 +76,21 @@ void LuauHost::Impl::ClearControls() {
     rule_errors.clear();
 }
 
+u64 LuauHost::Impl::DerivedRngSeed(StrView mod_id) const noexcept {
+    return core::Fnv1a64MixU64(rng_seed, core::HashStr64(mod_id));
+}
+
+ModVm* LuauHost::Impl::FindModVm(StrView mod_id) const noexcept {
+    const auto it = mods.find(mod_id);
+    if (it == mods.end() || !it->second.vm) return nullptr;
+    return it->second.vm.get();
+}
+
+lua_State* LuauHost::Impl::FindModState(StrView mod_id) const noexcept {
+    ModVm* vm = FindModVm(mod_id);
+    return vm != nullptr ? vm->thread_l : nullptr;
+}
+
 void LuauHost::Impl::SyncNthTickSystem() {
     const bool needed = !nth_tick_handlers.empty();
     if (needed && !nth_tick_system_registered) {
@@ -101,22 +109,24 @@ void LuauHost::Impl::SyncNthTickSystem() {
 }
 
 void LuauHost::Impl::DispatchNthTick(u64 tick) {
-    if (!l || nth_tick_handlers.empty()) return;
+    if (nth_tick_handlers.empty()) return;
     const u64 gen = nth_tick_generation;
     for (const NthTickHandlerRef& h : nth_tick_handlers) {
         if (h.interval == 0u || (tick % h.interval) != 0u) continue;
-        lua_getref(l, h.fn_ref);
-        lua_createtable(l, 0, 2);
-        lua_pushnumber(l, static_cast<f64>(tick));
-        lua_setfield(l, -2, "tick");
-        lua_pushnumber(l, static_cast<f64>(h.interval));
-        lua_setfield(l, -2, "nth_tick");
+        lua_State* st = FindModState(h.mod_id);
+        if (st == nullptr) continue;
+        lua_getref(st, h.fn_ref);
+        lua_createtable(st, 0, 2);
+        lua_pushnumber(st, static_cast<f64>(tick));
+        lua_setfield(st, -2, "tick");
+        lua_pushnumber(st, static_cast<f64>(h.interval));
+        lua_setfield(st, -2, "nth_tick");
         if (CallLuaRef(h.mod_id, h.fn_ref, 1, 0) != 0) {
-            if (lua_type(l, -1) == LUA_TSTRING) {
+            if (lua_type(st, -1) == LUA_TSTRING) {
                 ENGINE_LOG_CH_WARN(core::LogChannel::Mods,
-                                   Str("script.on_nth_tick error in '") + h.mod_id + "': " + lua_tostring(l, -1));
+                                   Str("script.on_nth_tick error in '") + h.mod_id + "': " + lua_tostring(st, -1));
             }
-            lua_pop(l, 1);
+            lua_pop(st, 1);
         }
         if (nth_tick_generation != gen) break;
     }
@@ -130,6 +140,47 @@ void LuauHost::Impl::RecomputeIdentity() {
                                          settings.CanonicalRuntimeGlobalBytes(), registry_map.CanonicalBytes());
 }
 
+void LuauHost::Impl::AddProtoChangeListener(ProtoChangeListenerRef listener) {
+    const auto pos = std::ranges::find_if(proto_change_listeners, [&](const ProtoChangeListenerRef& existing) {
+        return std::tie(existing.mod_order, existing.seq) > std::tie(listener.mod_order, listener.seq);
+    });
+    proto_change_listeners.insert(pos, std::move(listener));
+    ++proto_change_listeners_generation;
+}
+
+void LuauHost::Impl::DispatchProtoChangeListeners(u64 generation) {
+    if (proto_change_listeners.empty()) return;
+    struct Snapshot {
+        Str mod_id;
+        u64 handle = 0u;
+        int fn_ref = LUA_NOREF;
+    };
+    std::vector<Snapshot> snap;
+    snap.reserve(proto_change_listeners.size());
+    for (const auto& l : proto_change_listeners) snap.push_back({l.mod_id, l.handle, l.fn_ref});
+    const u64 list_gen = proto_change_listeners_generation;
+    for (const Snapshot& item : snap) {
+        if (!alive_token->load(std::memory_order_acquire)) break;
+        if (proto_change_listeners_generation != list_gen &&
+            std::ranges::find(proto_change_listeners, item.handle, &ProtoChangeListenerRef::handle) ==
+                proto_change_listeners.end()) {
+            continue;
+        }
+        lua_State* st = FindModState(item.mod_id);
+        if (st == nullptr) continue;
+        const int base = lua_gettop(st);
+        lua_getref(st, item.fn_ref);
+        lua_pushnumber(st, static_cast<f64>(generation));
+        if (CallLuaRef(item.mod_id, item.fn_ref, 1, 0) != 0) {
+            if (lua_type(st, -1) == LUA_TSTRING) {
+                ENGINE_LOG_CH_WARN(core::LogChannel::Mods,
+                                   Str("data.on_change error in '") + item.mod_id + "': " + lua_tostring(st, -1));
+            }
+        }
+        lua_settop(st, base);
+    }
+}
+
 bool LuauHost::Impl::CommitLivePrototypeChanges() {
     prototypes.Freeze();
     const u64 gen = prototypes.Generation();
@@ -137,8 +188,28 @@ bool LuauHost::Impl::CommitLivePrototypeChanges() {
     registry_map.SyncFromPrototypes(prototypes);
     RecomputeIdentity();
     if (pending != nullptr) return true;
-    last_synced_prototype_generation = gen;
-    if (prototype_change_hook) prototype_change_hook(prototypes, gen);
+    if (prototype_change_dispatching) {
+        prototype_change_pending = true;
+        return true;
+    }
+    prototype_change_dispatching = true;
+    auto guard = core::raii::MakeScopeExit([this] {
+        prototype_change_dispatching = false;
+        prototype_change_pending = false;
+    });
+    constexpr u32 kMaxDrainPasses = 16u;
+    for (u32 pass = 0u; pass < kMaxDrainPasses; ++pass) {
+        prototype_change_pending = false;
+        const u64 cur_gen = prototypes.Generation();
+        if (cur_gen == last_synced_prototype_generation) break;
+        last_synced_prototype_generation = cur_gen;
+        if (prototype_change_hook) prototype_change_hook(prototypes, cur_gen);
+        DispatchProtoChangeListeners(cur_gen);
+        if (!prototype_change_pending && prototypes.Generation() == last_synced_prototype_generation) break;
+        prototypes.Freeze();
+        registry_map.SyncFromPrototypes(prototypes);
+        RecomputeIdentity();
+    }
     return true;
 }
 
@@ -209,6 +280,10 @@ void LuauHost::Impl::DetachModHooks(StrView mod_id, const ModRuntime& rt) {
             ++game_hooks_generation;
         }
         it = it->second.empty() ? game_hooks.erase(it) : std::next(it);
+    }
+    if (std::erase_if(proto_change_listeners,
+                      [mod_id](const ProtoChangeListenerRef& p) { return p.mod_id == mod_id; }) > 0u) {
+        ++proto_change_listeners_generation;
     }
 }
 
@@ -298,64 +373,64 @@ void LuauHost::Impl::AttachModHooks(StrView mod_id, ModRuntime& rt) {
             AddGameHookEntry(h.name, GameHookEntry{mod_key, h.handle, h.priority, h.mod_order, h.seq, h.fn_ref});
         }
     }
+
+    if (!rt.proto_change_listeners.empty()) {
+        const Str mod_key(mod_id);
+        for (const SavedProtoChangeListener& p : rt.proto_change_listeners) {
+            AddProtoChangeListener(ProtoChangeListenerRef{mod_key, p.handle, p.mod_order, p.seq, p.fn_ref});
+        }
+    }
 }
 
 void LuauHost::Impl::UnrefModRuntime(ModRuntime& rt) const {
-    if (!l) return;
-    for (const auto& system : rt.registered_systems) lua_unref(l, system.fn_ref);
-    for (const auto& layer : rt.system_overrides) lua_unref(l, layer.fn_ref);
-    for (const auto& wrap : rt.system_wrappers) lua_unref(l, wrap.fn_ref);
-    for (const auto& rule : rt.registered_rules) lua_unref(l, rule.fn_ref);
-    for (const auto& event : rt.registered_events) lua_unref(l, event.second);
-    for (const auto& option : rt.option_callbacks) lua_unref(l, option.second);
-    for (const auto& mod_ref : rt.require_cache) lua_unref(l, mod_ref.second);
-    for (const auto& nth : rt.nth_tick_refs) lua_unref(l, nth.second);
-    for (const auto& iface : rt.registered_remotes) {
-        for (const auto& [_, fn_ref] : iface.methods) lua_unref(l, fn_ref);
-    }
-    for (const auto& cmd : rt.registered_commands) lua_unref(l, cmd.fn_ref);
-    for (const auto& t : rt.timers) lua_unref(l, t.fn_ref);
-    for (const auto& h : rt.game_hooks) lua_unref(l, h.fn_ref);
-    auto unref_slot = [&](int& ref) {
-        if (ref != LUA_NOREF) ref = lua_unref(l, ref);
-    };
-    unref_slot(rt.on_init_ref);
-    unref_slot(rt.on_load_ref);
-    unref_slot(rt.on_config_changed_ref);
-    unref_slot(rt.gui_click_ref);
-    unref_slot(rt.gui_value_changed_ref);
-    unref_slot(rt.storage_ref);
+    // Closing the mod's isolated lua_State releases every ref, table, upvalue, and byte cleanly.
+    rt.wrap_step_pool.clear();
+    rt.wrap_step_depth = 0u;
     rt.require_cache.clear();
     rt.require_stack.clear();
     rt.nth_tick_refs.clear();
     rt.timers.clear();
     rt.game_hooks.clear();
+    rt.proto_change_listeners.clear();
     rt.registered_remotes.clear();
     rt.registered_commands.clear();
-    rt.env_ref = lua_unref(l, rt.env_ref);
+    rt.registered_systems.clear();
+    rt.system_overrides.clear();
+    rt.system_wrappers.clear();
+    rt.priority_overrides.clear();
+    rt.registered_rules.clear();
+    rt.registered_events.clear();
+    rt.option_callbacks.clear();
+    rt.on_init_ref = LUA_NOREF;
+    rt.on_load_ref = LUA_NOREF;
+    rt.on_config_changed_ref = LUA_NOREF;
+    rt.gui_click_ref = LUA_NOREF;
+    rt.gui_value_changed_ref = LUA_NOREF;
+    rt.storage_ref = LUA_NOREF;
+    rt.vm.reset();
 }
 
-Expected<void, LuauError> LuauHost::Impl::CompileAndLoadChunk(StrView chunk_name, StrView source) const {
-    auto res = luau_sandbox::CompileAndLoadChunk(l, chunk_name, source, quotas.max_script_bytes);
+Expected<void, LuauError> LuauHost::Impl::CompileAndLoadChunk(lua_State* th, StrView chunk_name, StrView source) const {
+    auto res = luau_sandbox::CompileAndLoadChunk(th, chunk_name, source, quotas.max_script_bytes);
     if (!res) return std::unexpected(LuauError{std::move(res.error())});
     return {};
 }
 
-Expected<void, LuauError> LuauHost::Impl::RunLoadedChunk(StrView mod_id) {
-    lua_getref(l, GetOrCreateModEnv(mod_id));
-    lua_setfenv(l, -2);
+Expected<void, LuauError> LuauHost::Impl::RunLoadedChunk(StrView mod_id, lua_State* th) {
     if (Invoke(mod_id, 0, 0) != 0) {
-        const char* err = lua_tostring(l, -1);
+        const char* err = lua_tostring(th, -1);
         LuauError out{err != nullptr ? Str(err) : Str("luau runtime error")};
-        lua_pop(l, 1);
+        lua_pop(th, 1);
         return std::unexpected(std::move(out));
     }
     return {};
 }
 
 Expected<void, LuauError> LuauHost::Impl::CompileAndRun(StrView mod_id, StrView chunk_name, StrView source) {
-    if (auto loaded = CompileAndLoadChunk(chunk_name, source); !loaded) return loaded;
-    return RunLoadedChunk(mod_id);
+    lua_State* th = EnsureModVm(mod_id);
+    if (th == nullptr) return std::unexpected(LuauError{"failed to initialize isolated Luau VM for mod"});
+    if (auto loaded = CompileAndLoadChunk(th, chunk_name, source); !loaded) return loaded;
+    return RunLoadedChunk(mod_id, th);
 }
 
 // --- LuauHost public API ---
@@ -384,17 +459,96 @@ const PrototypeDb& LuauHost::Prototypes() const noexcept {
     return m_impl->prototypes;
 }
 
+Expected<std::vector<core::byte>, LuauError> LuauHost::SerializeLiveMutations() const {
+    auto proto_delta = m_impl->prototypes.SerializeLiveMutations();
+    if (!proto_delta) return std::unexpected(LuauError{std::move(proto_delta.error())});
+    const std::vector<core::byte> reg_bytes = m_impl->registry_map.CanonicalBytes();
+
+    std::vector<core::byte> out;
+    core::AppendLe(out, kHostMutationDeltaMagic);
+    core::AppendLe(out, kHostMutationDeltaVersion);
+    core::AppendLe(out, static_cast<u32>(proto_delta->size()));
+    out.insert(out.end(), proto_delta->begin(), proto_delta->end());
+    core::AppendLe(out, static_cast<u32>(reg_bytes.size()));
+    out.insert(out.end(), reg_bytes.begin(), reg_bytes.end());
+    const core::SHA256Digest digest = core::Sha256(core::ByteSpan{out});
+    const auto dbytes = std::as_bytes(std::span{digest});
+    out.insert(out.end(), dbytes.begin(), dbytes.end());
+    return out;
+}
+
+Expected<void, LuauError> LuauHost::DeserializeLiveMutations(core::ByteSpan encoded) {
+    if (encoded.size() < core::kSha256DigestSize + sizeof(u32) * 4u) {
+        return std::unexpected(LuauError{"live mutation envelope truncated"});
+    }
+    const core::ByteSpan payload = encoded.subspan(0u, encoded.size() - core::kSha256DigestSize);
+    const core::ByteSpan trailer = encoded.subspan(encoded.size() - core::kSha256DigestSize);
+    const core::SHA256Digest expected = core::Sha256(payload);
+    if (std::memcmp(expected.data(), trailer.data(), core::kSha256DigestSize) != 0) {
+        return std::unexpected(LuauError{"live mutation envelope checksum mismatch"});
+    }
+    core::ByteReader r{payload};
+    const auto magic = r.Le<u32>();
+    const auto version = r.Le<u32>();
+    if (!magic || *magic != kHostMutationDeltaMagic || !version || *version != kHostMutationDeltaVersion) {
+        return std::unexpected(LuauError{"invalid live mutation envelope header"});
+    }
+    const auto proto_len = r.Le<u32>();
+    const auto proto_slice = proto_len ? r.Take(*proto_len) : std::nullopt;
+    const auto reg_len = proto_slice ? r.Le<u32>() : std::nullopt;
+    const auto reg_slice = reg_len ? r.Take(*reg_len) : std::nullopt;
+    if (!proto_slice || !reg_slice || r.Remaining() != 0u) {
+        return std::unexpected(LuauError{"truncated live mutation envelope sections"});
+    }
+
+    PrototypeDb staged_db = m_impl->prototypes;
+    if (auto ok = staged_db.DeserializeLiveMutations(*proto_slice); !ok) {
+        return std::unexpected(LuauError{std::move(ok.error())});
+    }
+    PrototypeRegistryMap staged_reg{};
+    if (auto ok = staged_reg.Deserialize(*reg_slice); !ok) {
+        return std::unexpected(LuauError{std::move(ok.error())});
+    }
+    staged_reg.SyncFromPrototypes(staged_db);
+    m_impl->prototypes = std::move(staged_db);
+    m_impl->registry_map = std::move(staged_reg);
+    (void)m_impl->CommitLivePrototypeChanges();
+    return {};
+}
+
 usize LuauHost::MemoryUsed() const noexcept {
-    return m_impl->bytes_allocated;
+    usize total = 0u;
+    for (const auto& [_, rt] : m_impl->mods) {
+        if (rt.vm) total += rt.vm->quota.bytes_allocated;
+    }
+    return total;
+}
+
+usize LuauHost::ModMemoryUsed(StrView mod_id) const noexcept {
+    const ModVm* vm = m_impl->FindModVm(mod_id);
+    return vm != nullptr ? vm->quota.bytes_allocated : 0u;
+}
+
+void LuauHost::CollectModGarbage(StrView mod_id) noexcept {
+    if (ModVm* vm = m_impl->FindModVm(mod_id); vm != nullptr && vm->root_l != nullptr) {
+        lua_gc(vm->root_l, LUA_GCCOLLECT, 0);
+    }
+}
+
+void LuauHost::CollectAllGarbage() noexcept {
+    for (auto& [_, rt] : m_impl->mods) {
+        if (rt.vm && rt.vm->root_l != nullptr) lua_gc(rt.vm->root_l, LUA_GCCOLLECT, 0);
+    }
 }
 
 void LuauHost::SeedRng(u64 seed) noexcept {
-    if (!m_impl->l) return;
-    lua_getfield(m_impl->l, LUA_REGISTRYINDEX, kRngRegistryKey);
-    if (auto* rng = static_cast<core::Xoshiro256PlusPlus*>(lua_touserdata(m_impl->l, -1))) {
-        *rng = core::Xoshiro256PlusPlus(seed);
+    m_impl->rng_seed = seed;
+    m_impl->has_rng_seed = true;
+    for (auto& [mod_id, rt] : m_impl->mods) {
+        if (rt.vm && rt.vm->root_l != nullptr) {
+            luau_sandbox::SeedStateRng(rt.vm->root_l, m_impl->DerivedRngSeed(mod_id));
+        }
     }
-    lua_pop(m_impl->l, 1);
 }
 
 const ModSettingsStore& LuauHost::Settings() const noexcept {
@@ -426,7 +580,7 @@ void LuauHost::Impl::SyncTimerSystem() {
 }
 
 void LuauHost::Impl::AdvanceTimers(f64 dt) {
-    if (!l || active_timers.empty() || !std::isfinite(dt) || dt <= 0.0) return;
+    if (active_timers.empty() || !std::isfinite(dt) || dt <= 0.0) return;
     constexpr f64 kTimerEpsilon = 1e-9;
 
     struct DueTimer {
@@ -445,28 +599,30 @@ void LuauHost::Impl::AdvanceTimers(f64 dt) {
     }
 
     for (const DueTimer& item : due) {
-        if (!l || !alive_token->load(std::memory_order_acquire)) break;
+        if (!alive_token->load(std::memory_order_acquire)) break;
         const auto active_it =
             std::ranges::find_if(active_timers, [&](const TimerEntry& t) { return t.id == item.id; });
         if (active_it == active_timers.end()) continue;
+        lua_State* st = FindModState(item.mod_id);
+        if (st == nullptr) continue;
         const int fn_ref = active_it->fn_ref;
-        lua_getref(l, fn_ref);
+        lua_getref(st, fn_ref);
         if (!item.repeating) {
             active_timers.erase(active_it);
             if (const auto mit = mods.find(item.mod_id); mit != mods.end()) {
                 std::erase_if(mit->second.timers, [&](const SavedTimer& t) { return t.id == item.id; });
             }
-            lua_unref(l, fn_ref);
+            lua_unref(st, fn_ref);
             ++timer_generation;
         }
-        lua_pushnumber(l, static_cast<f64>(item.id));
-        lua_pushnumber(l, item.elapsed);
+        lua_pushnumber(st, static_cast<f64>(item.id));
+        lua_pushnumber(st, item.elapsed);
         if (Invoke(item.mod_id, 2, 0, true) != 0) {
-            if (lua_type(l, -1) == LUA_TSTRING) {
+            if (lua_type(st, -1) == LUA_TSTRING) {
                 ENGINE_LOG_CH_WARN(core::LogChannel::Mods,
-                                   Str("timers callback error in '") + item.mod_id + "': " + lua_tostring(l, -1));
+                                   Str("timers callback error in '") + item.mod_id + "': " + lua_tostring(st, -1));
             }
-            lua_pop(l, 1);
+            lua_pop(st, 1);
         }
     }
     SyncTimerSystem();
@@ -484,7 +640,7 @@ void LuauHost::Impl::AddGameHookEntry(StrID hook_id, GameHookEntry entry) {
 
 std::pair<f64, bool> LuauHost::Impl::InvokeGameHookImpl(StrID hook_id, f64 value, StrView tag) {
     bool cancelled = false;
-    if (!l || hook_id.empty()) return {value, cancelled};
+    if (hook_id.empty()) return {value, cancelled};
     const auto it = game_hooks.find(hook_id);
     if (it == game_hooks.end() || it->second.empty()) return {value, cancelled};
 
@@ -500,7 +656,7 @@ std::pair<f64, bool> LuauHost::Impl::InvokeGameHookImpl(StrID hook_id, f64 value
     }
     const u64 gen = game_hooks_generation;
     for (const HookSnapshot& h : snapshot) {
-        if (!l || !alive_token->load(std::memory_order_acquire)) break;
+        if (!alive_token->load(std::memory_order_acquire)) break;
         if (game_hooks_generation != gen) {
             const auto cur_it = game_hooks.find(hook_id);
             if (cur_it == game_hooks.end() ||
@@ -508,27 +664,29 @@ std::pair<f64, bool> LuauHost::Impl::InvokeGameHookImpl(StrID hook_id, f64 value
                 continue;
             }
         }
-        const int base = lua_gettop(l);
-        lua_getref(l, h.fn_ref);
-        lua_pushnumber(l, value);
-        PushStrView(l, tag);
-        lua_pushboolean(l, cancelled ? 1 : 0);
+        lua_State* st = FindModState(h.mod_id);
+        if (st == nullptr) continue;
+        const int base = lua_gettop(st);
+        lua_getref(st, h.fn_ref);
+        lua_pushnumber(st, value);
+        PushStrView(st, tag);
+        lua_pushboolean(st, cancelled ? 1 : 0);
         if (Invoke(h.mod_id, 3, 2, true) != 0) {
-            if (lua_type(l, -1) == LUA_TSTRING) {
+            if (lua_type(st, -1) == LUA_TSTRING) {
                 ENGINE_LOG_CH_WARN(core::LogChannel::Mods,
-                                   Str("game_hooks callback error in '") + h.mod_id + "': " + lua_tostring(l, -1));
+                                   Str("game_hooks callback error in '") + h.mod_id + "': " + lua_tostring(st, -1));
             }
-            lua_settop(l, base);
+            lua_settop(st, base);
             continue;
         }
-        if (lua_type(l, -2) == LUA_TNUMBER) {
-            const f64 next_val = lua_tonumber(l, -2);
+        if (lua_type(st, -2) == LUA_TNUMBER) {
+            const f64 next_val = lua_tonumber(st, -2);
             if (std::isfinite(next_val)) value = next_val;
         }
-        if (lua_type(l, -1) == LUA_TBOOLEAN) {
-            cancelled = (lua_toboolean(l, -1) != 0);
+        if (lua_type(st, -1) == LUA_TBOOLEAN) {
+            cancelled = (lua_toboolean(st, -1) != 0);
         }
-        lua_settop(l, base);
+        lua_settop(st, base);
     }
     return {value, cancelled};
 }

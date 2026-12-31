@@ -303,6 +303,7 @@ private:
     u32 m_rng = kDefaultWeatherSeed;
     f32 m_spawn_accum = 0.0f;
     f32 m_wind_spawn_accum = 0.0f;
+    f32 m_gust_clock = 0.0f;
     u32 m_next_light_id = kInitialParticleLightId;
     bool m_vanilla_disabled = false;
 };

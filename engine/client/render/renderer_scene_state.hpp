@@ -25,6 +25,7 @@ struct Batch {
     usize source_world_mesh = kInvalidWorldMesh;
     i32 suborder = 0;
     bool use_nearest_sampler = false;
+    bool use_repeat_sampler = false;
     bool has_scissor = false;
     ScissorRect scissor{};
     bool reorderable_opaque = false;
@@ -42,7 +43,7 @@ struct Batch {
     if (a.indexed_quads != b.indexed_quads || a.start + a.count != b.start) return false;
     if (a.layer != b.layer || a.suborder != b.suborder) return false;
     if (a.image != b.image || a.brightmap != b.brightmap) return false;
-    if (a.use_nearest_sampler != b.use_nearest_sampler) return false;
+    if (a.use_nearest_sampler != b.use_nearest_sampler || a.use_repeat_sampler != b.use_repeat_sampler) return false;
     if (a.blend != b.blend || a.depth_test != b.depth_test || a.depth_write != b.depth_write ||
         a.solid_flash != b.solid_flash) {
         return false;
@@ -112,7 +113,8 @@ struct Scene {
     }
     void Begin(const SceneBeginDesc& desc);
     void BeginQuads(i32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha,
-                    bool has_scissor = false, ScissorRect scissor = {});
+                    bool has_scissor = false, ScissorRect scissor = {}, Opt<bool> use_nearest = std::nullopt,
+                    bool use_repeat = false);
     void Rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel = {0.5f, 0.5f}, Vec2 extent = {}, f32 depth = 0.0f);
     bool Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewport, Caption& cached);
     bool Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images);

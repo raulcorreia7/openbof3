@@ -1,7 +1,11 @@
+#include <engine/core/i18n/text_metrics.hpp>
+
 #include "game_host_services_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <vector>
 
 namespace sim {
 
@@ -162,6 +166,152 @@ u8 CbPollUiAction(void* host, UiActionEvent* out_event) noexcept {
     *out_event = bridge->frame.ui_action_queue.front();
     bridge->frame.ui_action_queue.erase(bridge->frame.ui_action_queue.begin());
     return 1u;
+}
+
+namespace {
+
+[[nodiscard]] usize NextUtf8CharEnd(StrView s, usize pos) noexcept {
+    if (pos >= s.size()) return s.size();
+    const u8 lead = static_cast<u8>(s[pos]);
+    usize len = 1u;
+    if ((lead & 0xE0u) == 0xC0u) {
+        len = 2u;
+    } else if ((lead & 0xF0u) == 0xE0u) {
+        len = 3u;
+    } else if ((lead & 0xF8u) == 0xF0u) {
+        len = 4u;
+    }
+    return std::min(s.size(), pos + len);
+}
+
+[[nodiscard]] std::vector<StrView> WrapTextLines(StrView text, i32 max_width_px, i32 cell_w, i32 wide_w, i32 max_rows) {
+    std::vector<StrView> lines{};
+    usize start = 0u;
+    while (start < text.size() && (max_rows <= 0 || static_cast<i32>(lines.size()) < max_rows)) {
+        const usize nl = text.find('\n', start);
+        const StrView seg = nl == StrView::npos ? text.substr(start) : text.substr(start, nl - start);
+        if (max_width_px <= 0 || core::i18n::EstimatePixelWidth(seg, cell_w, wide_w) <= max_width_px) {
+            lines.push_back(seg);
+        } else {
+            usize cur = 0u;
+            while (cur < seg.size() && (max_rows <= 0 || static_cast<i32>(lines.size()) < max_rows)) {
+                usize end = cur;
+                usize last_space = StrView::npos;
+                while (end < seg.size()) {
+                    const usize next = NextUtf8CharEnd(seg, end);
+                    const StrView cand = seg.substr(cur, next - cur);
+                    if (end > cur && core::i18n::EstimatePixelWidth(cand, cell_w, wide_w) > max_width_px) {
+                        break;
+                    }
+                    if (seg[end] == ' ') last_space = end;
+                    end = next;
+                }
+                if (end < seg.size() && last_space != StrView::npos && last_space > cur) {
+                    lines.push_back(seg.substr(cur, last_space - cur));
+                    cur = last_space + 1u;
+                } else {
+                    if (end == cur) end = NextUtf8CharEnd(seg, cur);
+                    lines.push_back(seg.substr(cur, end - cur));
+                    cur = end;
+                }
+            }
+        }
+        if (nl == StrView::npos) break;
+        start = nl + 1u;
+    }
+    return lines;
+}
+
+} // namespace
+
+bool CbDrawText(void* host, const contract::UiTextDraw* desc) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || !desc || desc->struct_size < sizeof(contract::UiTextDraw) || !desc->utf8) return false;
+    if (!std::isfinite(desc->x) || !std::isfinite(desc->y) || !std::isfinite(desc->box_width) ||
+        !std::isfinite(desc->box_height) || !std::isfinite(desc->font_scale) || !std::isfinite(desc->line_height) ||
+        !ValidColor(desc->color) || !ValidColor(desc->shadow_color)) {
+        return false;
+    }
+    const usize text_len = desc->utf8_size > 0u ? desc->utf8_size : std::strlen(desc->utf8);
+    if (text_len == 0u) return true;
+    const StrView text{desc->utf8, text_len};
+    const bool virtual_px = desc->viewport_w > 0u && desc->viewport_h > 0u;
+    const f32 inv_w = virtual_px ? (1.0f / static_cast<f32>(desc->viewport_w)) : 1.0f;
+    const f32 inv_h = virtual_px ? (1.0f / static_cast<f32>(desc->viewport_h)) : 1.0f;
+    const f32 scale = desc->font_scale > 0.0f ? desc->font_scale : 1.0f;
+    const auto style = static_cast<core::i18n::TextStyle>(desc->style_hint);
+    const auto family = static_cast<core::i18n::TextFamily>(desc->family_hint);
+
+    core::i18n::TextBoxMetrics metrics{virtual_px ? static_cast<i32>(desc->viewport_w)
+                                                  : core::i18n::TextBoxMetrics::kViewportWidth};
+    const core::i18n::TextBoxBounds bounds =
+        metrics.BoundsFor(virtual_px ? static_cast<i32>(std::lround(desc->y)) : 0, style, family);
+    const f32 base_line_h =
+        desc->line_height > 0.0f ? desc->line_height : (virtual_px ? static_cast<f32>(bounds.line_height) : 0.04f);
+    const f32 scaled_line_h = base_line_h * scale;
+    const f32 norm_h = std::max(1e-4f, scaled_line_h * inv_h);
+    const Vec4 color{std::clamp(desc->color.r, 0.0f, 1.0f), std::clamp(desc->color.g, 0.0f, 1.0f),
+                     std::clamp(desc->color.b, 0.0f, 1.0f), std::clamp(desc->color.a, 0.0f, 1.0f)};
+    const Vec4 shadow_color{std::clamp(desc->shadow_color.r, 0.0f, 1.0f), std::clamp(desc->shadow_color.g, 0.0f, 1.0f),
+                            std::clamp(desc->shadow_color.b, 0.0f, 1.0f), std::clamp(desc->shadow_color.a, 0.0f, 1.0f)};
+    const bool flag_shadow = (desc->flags & contract::kUiTextFlagShadow) != 0u;
+    const bool flag_bold = (desc->flags & contract::kUiTextFlagBold) != 0u;
+    const bool flag_mono = (desc->flags & contract::kUiTextFlagMonospace) != 0u;
+
+    const bool do_wrap = (desc->flags & contract::kUiTextFlagWrap) != 0u || desc->box_width > 0.0f;
+    const i32 cell_w = std::max(1, static_cast<i32>(std::lround(static_cast<f32>(bounds.cell_width) * scale)));
+    const i32 wide_w = cell_w + std::max(1, cell_w / 2);
+    i32 max_box_w_px = 0;
+    if (do_wrap) {
+        if (desc->box_width > 0.0f) {
+            max_box_w_px = virtual_px
+                               ? static_cast<i32>(std::lround(desc->box_width))
+                               : static_cast<i32>(std::lround(desc->box_width * static_cast<f32>(bridge->width)));
+        } else if (virtual_px) {
+            max_box_w_px = std::max(cell_w, bounds.right - static_cast<i32>(std::lround(desc->x)));
+        }
+    }
+    i32 max_rows = 0;
+    if (desc->box_height > 0.0f && scaled_line_h > 0.0f) {
+        max_rows = std::max(1, static_cast<i32>(std::floor(desc->box_height / scaled_line_h)));
+    } else if (do_wrap && virtual_px && bounds.max_rows > 0) {
+        max_rows = bounds.max_rows;
+    }
+
+    try {
+        const std::vector<StrView> lines =
+            do_wrap ? WrapTextLines(text, max_box_w_px, cell_w, wide_w, max_rows) : std::vector<StrView>{text};
+        const bool clip_enabled = (desc->flags & contract::kUiTextFlagClip) != 0u && desc->clip.enabled;
+        const f32 clip_x0 = clip_enabled ? static_cast<f32>(desc->clip.x) * inv_w : 0.0f;
+        const f32 clip_y0 = clip_enabled ? static_cast<f32>(desc->clip.y) * inv_h : 0.0f;
+        const f32 clip_x1 = clip_enabled ? static_cast<f32>(desc->clip.x + desc->clip.w) * inv_w : 1.0f;
+        const f32 clip_y1 = clip_enabled ? static_cast<f32>(desc->clip.y + desc->clip.h) * inv_h : 1.0f;
+        const f32 norm_x = desc->x * inv_w;
+        const f32 base_y = desc->y * inv_h;
+        for (usize i = 0u; i < lines.size(); ++i) {
+            if (lines[i].empty()) continue;
+            const f32 line_y = base_y + (static_cast<f32>(i) * norm_h);
+            if (clip_enabled && (norm_x >= clip_x1 || line_y + norm_h <= clip_y0 || line_y >= clip_y1)) continue;
+            RenderLabel lbl{
+                .x = clip_enabled ? std::max(norm_x, clip_x0) : norm_x,
+                .y = line_y,
+                .height = norm_h,
+                .text = Str{lines[i]},
+                .rgba = color,
+                .layer = desc->layer,
+                .has_explicit_shadow = true,
+                .shadow_enabled = flag_shadow,
+                .shadow_rgba = shadow_color,
+                .bold = flag_bold,
+                .monospace = flag_mono,
+            };
+            bridge->frame.ui_commands.text_draws.push_back(lbl);
+            bridge->frame.labels.push_back(std::move(lbl));
+        }
+        return true;
+    } catch (...) {
+        return false;
+    }
 }
 
 } // namespace internal

@@ -186,27 +186,33 @@ void InvokeWrapChain(Host& host, u64 token, f64 dt) {
     const auto& entry = frame->chain->entries[step_index];
     const StrView mod_id = entry.mod_id;
     const int fn_ref = entry.fn_ref;
-    lua_State* state = host.l;
+    const auto mit = host.mods.find(mod_id);
+    if (mit == host.mods.end() || !mit->second.vm || mit->second.vm->thread_l == nullptr) {
+        InvokeWrapChain(host, token, dt);
+        return;
+    }
+    auto& rt = mit->second;
+    lua_State* state = rt.vm->thread_l;
     const int base_top = lua_gettop(state);
     lua_getref(state, fn_ref);
     lua_pushnumber(state, dt);
 
-    const usize depth = host.wrap_step_depth++;
-    if (depth >= host.wrap_step_pool.size()) {
+    const usize depth = rt.wrap_step_depth++;
+    if (depth >= rt.wrap_step_pool.size()) {
         void* mem = lua_newuserdata(state, sizeof(WrapStepData));
         new (mem) WrapStepData{};
         lua_pushcclosure(state, &WrapNextTrampoline, "next_fn", 1);
         const int closure_ref = lua_ref(state, -1);
         lua_pop(state, 1);
-        host.wrap_step_pool.push_back(Host::PooledWrapStep{mem, closure_ref});
+        rt.wrap_step_pool.push_back(Host::PooledWrapStep{mem, closure_ref});
     }
-    auto& pooled = host.wrap_step_pool[depth];
+    auto& pooled = rt.wrap_step_pool[depth];
     auto* step_data = static_cast<WrapStepData*>(pooled.userdata);
     *step_data = WrapStepData{&host, token, step_index, dt};
-    auto depth_guard = core::raii::MakeScopeExit([&host, step_data] {
+    auto depth_guard = core::raii::MakeScopeExit([&rt, step_data] {
         step_data->host = nullptr;
         step_data->token = 0u;
-        --host.wrap_step_depth;
+        --rt.wrap_step_depth;
     });
     lua_getref(state, pooled.closure_ref);
 
@@ -263,7 +269,7 @@ bool LuauHost::Impl::EnsureTrampoline(StrID system_id) {
 
 void LuauHost::Impl::RunWrappedSystem(StrID system_id, f64 dt, const SystemFn& base) {
     const auto it = flat_wrap_chains.find(system_id);
-    if (it == flat_wrap_chains.end() || it->second.entries.empty() || !l) {
+    if (it == flat_wrap_chains.end() || it->second.entries.empty()) {
         base(dt);
         return;
     }
@@ -379,7 +385,7 @@ bool ApplySystemOverride(Host& host, Runtime& rt, StrID id, bool enabled, int re
     if (it == layers.end())
         layers.push_back(std::move(update));
     else {
-        if (ref != LUA_NOREF) lua_unref(host.l, it->fn_ref);
+        if (ref != LUA_NOREF && rt.vm && rt.vm->thread_l) lua_unref(rt.vm->thread_l, it->fn_ref);
         *it = std::move(update);
     }
     if (!host.pending) host.SyncWrapOverride(id);

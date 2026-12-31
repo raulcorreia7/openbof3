@@ -1,7 +1,7 @@
 #pragma once
 
 // On-demand chunked range ByteSource for streaming large assets (e.g. File.slice(), OPFS, HTTP Range)
-// in fixed-size chunks (default 256 KiB) with O(1) LRU caching and tight bounded sequential read-ahead.
+// in fixed-size chunks (default 256 KiB) with O(1) SIEVE caching and tight bounded sequential read-ahead.
 
 #include <engine/core/vfs/source.hpp>
 
@@ -50,6 +50,7 @@ private:
         core::u32 prev = kInvalidSlot;
         core::u32 next = kInvalidSlot;
         bool occupied = false;
+        bool visited = false;
         std::vector<core::byte> data;
     };
 
@@ -65,7 +66,9 @@ private:
     void RebuildIndexLocked() const noexcept;
     void DetachLocked(core::u32 slot) const noexcept;
     void PushFrontLocked(core::u32 slot) const noexcept;
-    [[nodiscard]] core::u32 InsertOrEvictLocked(core::u64 chunk_index, std::vector<core::byte>&& data) const noexcept;
+    [[nodiscard]] core::u32 InsertOrEvictLocked(core::u64 chunk_index, std::vector<core::byte>&& data,
+                                                bool mark_visited) const noexcept;
+    [[nodiscard]] core::u32 SelectSieveVictimLocked() const noexcept;
     [[nodiscard]] core::Expected<core::u32, ReadError> AcquireChunkLocked(core::u64 chunk_index) const;
 
     core::u64 m_total_size = 0u;
@@ -80,6 +83,7 @@ private:
     mutable core::usize m_tombstones = 0u;
     mutable core::u32 m_head = kInvalidSlot;
     mutable core::u32 m_tail = kInvalidSlot;
+    mutable core::u32 m_hand = kInvalidSlot;
     mutable core::Opt<core::u64> m_last_miss_chunk;
     mutable core::u32 m_sequential_streak = 0u;
     mutable core::u64 m_hits = 0u;

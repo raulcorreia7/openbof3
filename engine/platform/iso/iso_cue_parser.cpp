@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
 #include <utility>
 
 namespace platform {
@@ -53,7 +54,6 @@ constexpr usize kSubheaderCopyOffset = 4u;
 constexpr u8 kSubmodeVideoBit = 0x02u;
 constexpr u8 kSubmodeAudioBit = 0x04u;
 constexpr u8 kSubmodeForm2Bit = 0x20u;
-constexpr u64 kMaxCueFileBytes = 64u * 1024u;
 
 [[nodiscard]] core::Opt<core::Str> ParseCueFileLine(core::StrView line) {
     constexpr core::StrView kFileKeyword = "file";
@@ -230,7 +230,7 @@ bool HasMode2StreamSubheader(const io::ByteSource& backing, const IsoSectorLayou
 
 core::Opt<core::Str> ParseCueFirstTrack(const ByteSource& source) {
     const u64 size = source.size();
-    if (size == 0u || size > kMaxCueFileBytes) return std::nullopt;
+    if (size == 0u || size > std::numeric_limits<usize>::max()) return std::nullopt;
     core::Str text(static_cast<usize>(size), '\0');
     if (!ReadExact(source, 0u, std::as_writable_bytes(std::span{text})).has_value()) return std::nullopt;
     if (text.find('\0') != core::Str::npos) return std::nullopt;

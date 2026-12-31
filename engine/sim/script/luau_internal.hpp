@@ -66,14 +66,38 @@ enum class LuauStage : u8 {
     Data = 2,
 };
 
-struct LuauHost::Impl : luau_sandbox::QuotaState {
+struct ModVm {
+    luau_sandbox::QuotaState quota{};
+    lua_State* root_l = nullptr;
+    lua_State* thread_l = nullptr;
+    int thread_ref = LUA_NOREF;
+    Str mod_id{};
+
+    ModVm() = default;
+    ~ModVm() { Close(); }
+    ModVm(const ModVm&) = delete;
+    ModVm& operator=(const ModVm&) = delete;
+
+    void Close() noexcept {
+        if (root_l != nullptr) {
+            lua_close(root_l);
+            root_l = nullptr;
+            thread_l = nullptr;
+            thread_ref = LUA_NOREF;
+        }
+    }
+};
+
+struct LuauHost::Impl {
+    LuauQuotas quotas{};
     SimRuntime& world;
     LuauReload* pending{};
 
-    lua_State* l = nullptr;
     LuauStage stage = LuauStage::Control;
     bool in_on_load = false;
     u32 remote_call_depth = 0u;
+    u64 rng_seed = 0u;
+    bool has_rng_seed = false;
     PrototypeDb prototypes{};
     ModSettingsStore settings{};
     PrototypeRegistryMap registry_map{};
@@ -168,8 +192,28 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
         int fn_ref = LUA_NOREF;
     };
 
+    struct SavedProtoChangeListener {
+        u64 handle = 0u;
+        u64 mod_order = 0u;
+        u64 seq = 0u;
+        int fn_ref = LUA_NOREF;
+    };
+
+    struct ProtoChangeListenerRef {
+        Str mod_id;
+        u64 handle = 0u;
+        u64 mod_order = 0u;
+        u64 seq = 0u;
+        int fn_ref = LUA_NOREF;
+    };
+
+    struct PooledWrapStep {
+        void* userdata = nullptr;
+        int closure_ref = LUA_NOREF;
+    };
+
     struct ModRuntime {
-        int env_ref = LUA_NOREF;
+        std::unique_ptr<ModVm> vm{};
         int storage_ref = LUA_NOREF;
         u64 reload_generation = 0;
         u64 system_order = 0;
@@ -187,6 +231,7 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
         std::vector<SavedCommand> registered_commands;
         std::vector<SavedTimer> timers;
         std::vector<SavedGameHook> game_hooks;
+        std::vector<SavedProtoChangeListener> proto_change_listeners;
         std::vector<SavedSystem> registered_systems;
         std::vector<SavedSystemOverride> system_overrides;
         std::vector<SavedSystemWrapper> system_wrappers;
@@ -198,6 +243,8 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
         ankerl::unordered_dense::map<Str, int> option_callbacks;
         ankerl::unordered_dense::map<Str, int> require_cache;
         std::vector<Str> require_stack;
+        std::vector<PooledWrapStep> wrap_step_pool;
+        usize wrap_step_depth = 0u;
     };
 
     struct RemoteInterface {
@@ -268,19 +315,12 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
         bool alive = false;
     };
 
-    struct PooledWrapStep {
-        void* userdata = nullptr;
-        int closure_ref = LUA_NOREF;
-    };
-
     ankerl::unordered_dense::segmented_map<Str, ModRuntime, ModKeyHash, std::equal_to<>> mods;
     ankerl::unordered_dense::map<StrID, std::vector<EventHandlerRef>> event_handlers;
     u64 event_handlers_generation = 0u;
     ankerl::unordered_dense::map<StrID, std::vector<SystemWrapperRef>> system_wrappers;
     ankerl::unordered_dense::map<StrID, FlatWrapChain> flat_wrap_chains;
     core::SmallVector<ActiveWrapFrame, 4> active_wrap_frames;
-    std::vector<PooledWrapStep> wrap_step_pool;
-    usize wrap_step_depth = 0u;
     u64 next_wrap_token = 1u;
     ankerl::unordered_dense::map<StrID, bool> wrapped_systems;
     ankerl::unordered_dense::map<StrID, bool> wrap_override_systems;
@@ -296,6 +336,11 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     u64 next_hook_handle = 1u;
     u64 game_hooks_generation = 0u;
     ankerl::unordered_dense::map<StrID, std::vector<GameHookEntry>> game_hooks;
+    u64 next_proto_change_handle = 1u;
+    u64 proto_change_listeners_generation = 0u;
+    std::vector<ProtoChangeListenerRef> proto_change_listeners;
+    bool prototype_change_dispatching = false;
+    bool prototype_change_pending = false;
     ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, LuauHostFn>> host_functions;
     std::deque<HostFnSlot> host_fn_slots;
     ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, u32>> host_fn_slot_index;
@@ -318,21 +363,26 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     ~Impl();
 
     ModRuntime& EnsureModRuntime(StrView mod_id);
-    int GetOrCreateModEnv(StrView mod_id);
-    Expected<void, LuauError> CompileAndLoadChunk(StrView chunk_name, StrView source) const;
-    Expected<void, LuauError> RunLoadedChunk(StrView mod_id);
+    lua_State* EnsureModVm(StrView mod_id);
+    [[nodiscard]] lua_State* FindModState(StrView mod_id) const noexcept;
+    [[nodiscard]] ModVm* FindModVm(StrView mod_id) const noexcept;
+    [[nodiscard]] u64 DerivedRngSeed(StrView mod_id) const noexcept;
+    Expected<void, LuauError> CompileAndLoadChunk(lua_State* th, StrView chunk_name, StrView source) const;
+    Expected<void, LuauError> RunLoadedChunk(StrView mod_id, lua_State* th);
     Expected<void, LuauError> CompileAndRun(StrView mod_id, StrView chunk_name, StrView source);
     void LoadModSaveFromWorld(StrView mod_id, ModRuntime& rt);
     bool PersistSingleModSave(StrView mod_id, ModRuntime& rt);
     [[nodiscard]] Expected<std::vector<core::byte>, LuauError> EncodeModSave(StrView mod_id,
                                                                              const ModRuntime& rt) const;
     [[nodiscard]] Expected<void, LuauError> PersistSingleModSaveChecked(StrView mod_id, ModRuntime& rt);
-    void SetStorageReadOnly(int storage_ref, bool readonly) const;
+    void SetStorageReadOnly(lua_State* th, int storage_ref, bool readonly) const;
     void SyncNthTickSystem();
     void DispatchNthTick(u64 tick);
     void SyncTimerSystem();
     void AdvanceTimers(f64 dt);
     void AddGameHookEntry(StrID hook_id, GameHookEntry entry);
+    void AddProtoChangeListener(ProtoChangeListenerRef listener);
+    void DispatchProtoChangeListeners(u64 generation);
     [[nodiscard]] std::pair<f64, bool> InvokeGameHookImpl(StrID hook_id, f64 value, StrView tag);
     void RecomputeIdentity();
     bool CommitLivePrototypeChanges();
@@ -349,7 +399,7 @@ struct LuauHost::Impl : luau_sandbox::QuotaState {
     [[nodiscard]] std::pair<u32, u32> EnsureHostFnSlot(StrView table_name, StrView fn_name, const LuauHostFn& fn,
                                                        bool bump_generation);
     void RetireHostFnSlot(StrView table_name, StrView fn_name);
-    void AttachHostTables(int env_ref);
+    void AttachHostTables(lua_State* th);
     void InstallHostFunction(StrView table_name, StrView fn_name);
     void DetachModHooks(StrView mod_id, const ModRuntime& rt);
     void AttachModHooks(StrView mod_id, ModRuntime& rt);

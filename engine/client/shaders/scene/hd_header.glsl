@@ -174,7 +174,14 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
         vec3 nm = sample_normal_map(texel_uv).xyz * 2.0 - vec3(1.0);
         if (length(nm) > 0.05) {
             vec3 detail_n = normalize(vec3(nm.x, max(nm.z, 0.15), nm.y));
-            n = normalize(mix(n, detail_n, 0.75));
+            // 4-ALU Reoriented Normal Mapping (Y-up frame) preserves geometric slope.
+            vec3 t = n + vec3(0.0, 1.0, 0.0);
+            vec3 u = vec3(-detail_n.x, detail_n.y, -detail_n.z);
+            if (t.y > 0.001) {
+                n = normalize(t * (dot(t, u) / t.y) - u);
+            } else {
+                n = detail_n;
+            }
         }
     }
 
@@ -270,27 +277,29 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
         float lpeak = max(lrgb.r, max(lrgb.g, lrgb.b));
         float lmin = min(lrgb.r, min(lrgb.g, lrgb.b));
         float lfocus = smoothstep(0.65, 0.95, (lpeak - lmin) / max(lpeak, 1e-4));
-        float atten = ((win * win) / (1.0 + mix(2.5, 3.6, lfocus) * q2)) * lint;
+        float atten = ((win * win) / (1.0 + mix(2.5, 4.2, lfocus) * q2)) * lint;
         vec3 ldir = normalize(vec3(delta.x, 0.35, -delta.y));
         float l_ndl = clamp(dot(n, ldir) * 0.65 + 0.35, 0.0, 1.0);
         vec3 lcol = lrgb * atten;
         diffuse_acc += lcol * l_ndl;
-        local_gi_bounce += lcol * mix(0.11, 0.075, lfocus);
+        local_gi_bounce += lcol * mix(0.095, 0.055, lfocus);
         if (pbr_str > 0.001 || water_mask > 0.02 || wetness > 0.02 || authored_rough > 0.0) {
             float lspec_gain = max(pbr_str * 0.18, max(water_mask * 0.26, wetness * 0.24));
             spec_acc += lcol * fresnel_rgb * eval_ggx_spec(n, ldir, view_dir, roughness) * lspec_gain;
         }
     }
 
-    // Restrained hemispheric Radiance Cascades / GI sky-ground bounce + planar sky/wet reflection.
+    // 30%-restrained hemispheric Radiance Cascades / GI sky-ground bounce + energy conservation.
     float hemi = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 gi_hemi = mix(u_scene.gi_bounce_pbr.rgb, u_scene.gi_sky_ground.rgb, hemi) * (gi_str * 0.20 * pbr_ao);
+    vec3 gi_hemi = mix(u_scene.gi_bounce_pbr.rgb, u_scene.gi_sky_ground.rgb, hemi) * (gi_str * 0.14 * pbr_ao);
     vec3 env_reflect = u_scene.gi_sky_ground.rgb * fresnel_rgb * max(water_mask * 0.24, wetness * 0.22);
 
+    vec3 kD = (vec3(1.0) - clamp(fresnel_rgb, vec3(0.0), vec3(1.0))) * (1.0 - authored_metal);
+    vec3 spec_shaped = spec_acc / (vec3(1.0) + spec_acc / vec3(0.28));
     vec3 caustic_tint = mix(sun_rad, base_lin * 1.35 + vec3(0.08, 0.14, 0.18), 0.45);
     vec3 cosmetic_lift =
-        min(spec_acc + env_reflect + caustic_tint * (water_caustic * 0.13) + vec3(water_foam), vec3(0.32));
-    vec3 total_mult = diffuse_acc + gi_hemi + local_gi_bounce;
+        min(spec_shaped + env_reflect + caustic_tint * (water_caustic * 0.13) + vec3(water_foam), vec3(0.30));
+    vec3 total_mult = (diffuse_acc + gi_hemi + local_gi_bounce) * mix(vec3(1.0), kD, clamp(pbr_str, 0.0, 1.0));
     total_mult = total_mult / (vec3(1.0) + max(total_mult - vec3(1.05), vec3(0.0)) * 0.85);
     if (actor_mask > 0.5) {
         float albedo_peak = max(base_srgb.r, max(base_srgb.g, base_srgb.b));

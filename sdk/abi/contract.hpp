@@ -7,6 +7,7 @@
 namespace sdk {
 
 using ::contract::ActionState;
+using ::contract::ActiveLocale;
 using ::contract::AudioServiceTable;
 using ::contract::AudioSynthFn;
 using ::contract::ByteView;
@@ -112,6 +113,12 @@ using ::contract::kUIBool;
 using ::contract::kUIFloat;
 using ::contract::kUIInt;
 using ::contract::kUIText;
+using ::contract::kUiTextFlagBold;
+using ::contract::kUiTextFlagClip;
+using ::contract::kUiTextFlagMonospace;
+using ::contract::kUiTextFlagNone;
+using ::contract::kUiTextFlagShadow;
+using ::contract::kUiTextFlagWrap;
 using ::contract::Label2D;
 using ::contract::MemoryStats;
 using ::contract::MeshDraw;
@@ -143,6 +150,7 @@ using ::contract::SupportsPlay;
 using ::contract::SupportsRender;
 using ::contract::SupportsSystemRegistration;
 using ::contract::SupportsUI;
+using ::contract::SupportsUiDrawText;
 using ::contract::SupportsVFS;
 using ::contract::SupportsVfsReadRange;
 using ::contract::SupportsVideo;
@@ -150,6 +158,7 @@ using ::contract::TextureFormat;
 using ::contract::TextureUpload;
 using ::contract::Triangle2D;
 using ::contract::UIServiceTable;
+using ::contract::UiTextDraw;
 using ::contract::UIValue;
 using ::contract::UIValueKind;
 using ::contract::ValidateGameModuleABI;

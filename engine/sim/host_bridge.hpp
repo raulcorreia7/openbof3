@@ -82,12 +82,13 @@ struct InputSnapshot {
     u8 input_glyph_family = 0u;
 };
 
-// Blend mode for 2D quads and triangles (maps PS1 ABR modes to native GPU blend pipelines).
+// Blend mode for 2D quads and triangles (maps logical blend modes to native GPU blend pipelines).
 enum class BlendMode : u8 {
     Alpha = 0,
     Additive = 1,
     Subtractive = 2,
     QuarterAdditive = 3,
+    PremultipliedAlpha = 4,
 };
 
 // Axis-aligned 2D colored quad in normalized [0, 1] screen coordinates (top-left origin).
@@ -125,6 +126,11 @@ struct RenderLabel {
     Str text;
     Vec4 rgba;
     u32 layer;
+    bool has_explicit_shadow = false;
+    bool shadow_enabled = false;
+    Vec4 shadow_rgba{0.0f, 0.0f, 0.0f, 0.0f};
+    bool bold = false;
+    bool monospace = false;
 };
 
 struct RenderImage {
@@ -133,6 +139,10 @@ struct RenderImage {
     std::vector<byte> rgba;
     u32 layer;
     ByteSpan view{}; // Optional immutable host asset, stable for the renderer lifetime.
+    u64 asset_id = 0u;
+    u64 revision = 0u;
+    bool repeat = false;
+    bool pixel_art = false;
 };
 
 struct AudioTrigger {
@@ -324,6 +334,7 @@ struct UIFrameCommands {
     std::vector<Str> hide_screens;
     std::vector<UIBindingUpdate> bindings;
     std::vector<UINotification> notifications;
+    std::vector<RenderLabel> text_draws;
 };
 
 struct RenderFrameOutput {
@@ -475,6 +486,7 @@ struct HostBridge {
     bool track_retired_meshes = false;
     std::vector<Str> media_names;
     Str mod_path, profile_dir;
+    Str active_locale{};
     InputSnapshot input;
     u32 width = kDefaultViewportWidth, height = kDefaultViewportHeight;
     RenderFrameOutput frame;

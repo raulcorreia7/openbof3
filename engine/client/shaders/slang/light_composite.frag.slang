@@ -1,7 +1,14 @@
 import color_space;
+import combat_aura_fx;
+import frame_context;
 import light_coverage;
+import lighting_budget;
 import pbr_brdf;
+import scene_surface;
 import stylized_shading;
+import water_surface;
+
+[[vk::constant_id(0)]] const bool kEnableFishingBypass = false;
 
 [[vk::binding(0, 2)]] Sampler2D scene;
 [[vk::binding(1, 2)]] Sampler2D mask;
@@ -10,13 +17,6 @@ import stylized_shading;
 [[vk::binding(4, 2)]] Sampler2D texMaterial;
 [[vk::binding(5, 2)]] Sampler2D texDepth;
 [[vk::binding(6, 2)]] Sampler2D texLightVis;
-
-struct CombatantAnchor
-{
-    float4 anchorPos;              // mask position, kind, status strength
-    float4 anchorCol;              // linear pigment, beam strength
-    float4 footXY_viewZ_teamSign;  // projected feet, positive view Z, team
-};
 
 [[vk::binding(0, 3)]]
 cbuffer LightUbo
@@ -44,7 +44,7 @@ cbuffer LightCompositeModUbo
     float4 combatImpactColor;  // rgb=linear color, w=intensity
     float4 directLightPos;     // xy=pos(mask), z=radius, w=cast_dim
     float4 directLightColor;   // rgb=linear color, w=strength
-    CombatantAnchor combatants[6];
+    CombatantAnchor combatants[kMaxCombatantAnchors];
     float4 reservedModeParams; // reserved std140 UBO slot (legacy A/B flags retired)
     float4 styleControlParams; // x=anchor count, y=combat_role_mode, z=split_theta, w=split_proj
     float4 viewParams;         // mask-local principal point, focal pixels, valid depth
@@ -58,7 +58,6 @@ cbuffer LightCompositeModUbo
 #include "light_surface.slang"
 #include "depth_normals.slang"
 #include "radiance_gi.slang"
-#include "combat_aura_fx.slang"
 
 float bayer4x4Slang(int2 px)
 {
@@ -133,8 +132,100 @@ float3 evalSmartOcclusionReveal(float2 p, int2 fragPx, float3 wallLin, float2 ma
     return softWall + rimTint * ((edgeBand * 0.55 + iso * maskW * 0.45) * rimInt * 0.60);
 }
 
-// Normal and ORM companions are independent. In Diorama, a missing map
-// leaves the other map and the corresponding procedural fallback intact.
+// Build canonical FrameRenderContext and LightingBudget from the current composite UBOs.
+FrameRenderContext buildFrameContext(int flags, bool isOutdoor, bool isCombat, bool isWater,
+                                     bool hdrActive, float hdrHeadroom)
+{
+    FrameRenderContext ctx = {};
+    ctx.cameraWorldPos = float4(localCtrl.zw, 0.0, 0.0);
+    ctx.boatScrollUV = float4(0.0, 0.0, 0.65, 0.28);
+    ctx.viewportSize = float4(maskRect.zw, 1.0 / max(maskRect.zw, float2(1.0, 1.0)));
+    ctx.animTime = eyeCandyTime.x;
+    ctx.maxShadowReach = 141.0;
+    ctx.solarHeight = clamp(sunDirPad.y, -1.0, 1.0);
+    ctx.waterMaskRange = float4(0.30, 0.10, 0.14, 0.25);
+    ctx.skyGradeParams = float4(isOutdoor ? 0.88 : 0.45, isOutdoor ? 0.28 : 0.0, 0.22, 0.5);
+    ctx.indoorDefaultDir = float4(sunDirPad.xy, 0.74, isOutdoor ? 0.0 : 1.0);
+
+    uint sceneFlags = 0u;
+    sceneFlags |= isOutdoor ? kSceneFlagOutdoor : kSceneFlagIndoor;
+    if (isWater)
+        sceneFlags |= kSceneFlagHasWater;
+    if (isCombat)
+        sceneFlags |= kSceneFlagArena;
+    if (hdrActive)
+        sceneFlags |= kSceneFlagHdrActive;
+    if (modernParams.y > 0.5)
+        sceneFlags |= kSceneFlagDetails;
+    if (kEnableFishingBypass || (flags & 64) != 0)
+        sceneFlags |= kSceneFlagFishingBypass;
+    ctx.sceneFlags = sceneFlags;
+
+    LightingBudget b = defaultLightingBudget();
+    b.hdrHeadroom = hdrHeadroom;
+    b.worldAdditiveLimit = (flags & 16) != 0 ? 0.11 : 0.18;
+    b.battleAdditiveLimit = 0.11;
+    b.shadowMaxOpacity = isCombat ? 0.38 : (isOutdoor ? 0.40 : 0.48);
+    b.multiBounceLift = isOutdoor ? 0.18 : 0.14;
+    b.giCeiling = ((flags & 16) != 0 ? 0.08 : 0.12) * (hdrActive ? hdrHeadroom : 1.0);
+    b.spellAccentCap = isCombat ? 0.14 : 0.12;
+    b.specCap = 0.095;
+    b.budgetFlags = kBudgetFlagPaperRoll;
+    if (hdrActive)
+        b.budgetFlags |= kBudgetFlagHdrActive;
+    if (isCombat)
+        b.budgetFlags |= kBudgetFlagArenaMode;
+    ctx.lightingBudget = b;
+    return ctx;
+}
+
+float evalShorelineBankFactor(float2 p, float2 maskToSrc, SurfaceSample groundSample,
+                              FrameRenderContext ctx)
+{
+    static const float2 kDirs[4] = {
+        float2(1.0, 0.0), float2(-1.0, 0.0), float2(0.0, 1.0), float2(0.0, -1.0)
+    };
+    float waterHits = 0.0;
+    [unroll]
+    for (int k = 0; k < 4; ++k)
+    {
+        float3 tapRgb = colorAt(p + kDirs[k] * 3.5, maskToSrc);
+        waterHits += evalBiomeWaterMask(tapRgb, groundSample, ctx);
+    }
+    return 1.0 - saturate(waterHits * 0.25);
+}
+
+float3 evalPlanarWaterReflection(float2 p, float2 worldP, float3 baseLin, float2 maskToSrc,
+                                 float animTime, float reflStrength, bool isWater)
+{
+    if (reflStrength <= 0.005)
+        return baseLin;
+    float2 q = worldP * 0.085;
+    float2 warp = float2(sin(q.y * 1.15 + animTime * 0.85), cos(q.x * 1.05 - animTime * 0.72)) * 0.45;
+    float2 qp = q + warp;
+    float wave = 0.65 * sin(qp.x * 2.8 + qp.y * 1.5 + animTime * 2.4) +
+                 0.35 * cos(qp.x * 1.8 - qp.y * 3.1 - animTime * 1.9);
+    float2 offset = float2(wave * (isWater ? 2.0 : 1.0), -(isWater ? 24.0 : 16.0));
+    float2 rp = clamp(p + offset, float2(0.0, 0.0), max(maskRect.zw - float2(1.0, 1.0), float2(0.0, 0.0)));
+    float3 reflLin = sceneLinear(colorAt(rp, maskToSrc));
+    return lerp(baseLin, reflLin, saturate(reflStrength));
+}
+
+float evalCombatImpactRefraction(float2 p, float2 maskToSrc, float2 invSceneSize, AuraStyle style,
+                                 inout float3 baseSrgb)
+{
+    float crest = evalCombatImpactWave(p, combatImpactPos, combatImpactColor, style);
+    if (crest <= 0.004 || combatImpactPos.w >= 0.0)
+        return crest;
+    float2 dv = p - combatImpactPos.xy;
+    float2 dir = safeNormalize(float3(dv, 0.0), float3(1.0, 0.0, 0.0)).xy;
+    float2 refractPx = clamp(srcRect.xy + (p + dir * (crest * 4.5)) * maskToSrc,
+                             srcRect.xy + float2(0.5, 0.5),
+                             srcRect.xy + srcRect.zw - float2(0.5, 0.5));
+    baseSrgb = scene.SampleLevel(refractPx * invSceneSize, 0.0).rgb;
+    return crest;
+}
+
 bool2 sampleAuthoredMaterial(float2 p, inout float3 outN, inout float outRough, inout float outMetal,
                              inout float ambient)
 {
@@ -143,8 +234,6 @@ bool2 sampleAuthoredMaterial(float2 p, inout float3 outN, inout float outRough, 
     float2 matSz = float2(texSize2D(texMaterial));
     float2 mp = maskRect.xy + clamp(p, float2(0.0, 0.0),
                                     max(maskRect.zw - float2(1.0, 1.0), float2(0.0, 0.0)));
-    // The logical pixel centre already includes a half texel. Packed channels
-    // must use the exact same coverage sample as the albedo.
     bool details = modernParams.y > 0.5;
     float2 pos = details ? mp : mp + 0.5;
     float4 matTex = texMaterial.Load(int3(clamp(int2(pos), 0, int2(matSz) - 1), 0));
@@ -216,8 +305,7 @@ SharedSurfaceData buildSharedSurfaceData(float2 p, float4 matProfile,
         float2 principal = hasView ? viewParams.xy : maskRect.zw * 0.5;
         float focal = hasView ? viewParams.z : depthWetParams.z;
         float3 n = reconstructDepthNormal(p, surfaceZ, focal, principal, hasView);
-        // Reoriented Normal Mapping (RNM) for both authored and synthesized micro-normals:
-        // preserves full wall/stair geometric slope instead of flattening with linear lerp.
+        // 4-ALU Reoriented Normal Mapping preserves geometric slope cleanly.
         float3 axis = n + float3(0.0, 0.0, 1.0);
         float3 detail = d.authoredNormal
                             ? float3(-d.normal.xy, d.normal.z)
@@ -226,75 +314,6 @@ SharedSurfaceData buildSharedSurfaceData(float2 p, float4 matProfile,
             d.normal = safeNormalize(axis * (dot(axis, detail) / axis.z) - detail, n);
     }
     return d;
-}
-
-float3 evalRadianceGiPass(float2 p, float3 baseLin, float3 litLin, StylizedSurfaceInfo surf,
-                          float4 matProfile, SharedSurfaceData sd, float2 maskToSrc, float2 radMax,
-                          float2 invRadSize, float lumaGate, float hdrHeadroom, bool hdrActive,
-                          int flags, float surfaceZ)
-{
-    static const float kDiffuseGiBounceScale = 0.66;
-    float3 incomingLin = lightAt(p, radMax, invRadSize, sd.radSingle) * lerp(0.55, 1.0, sd.ambient) +
-                         bounce(p, surf.isSprite, maskToSrc, radMax, invRadSize) * sd.ambient;
-    float incomingPeak = max3(incomingLin);
-    float incomingMin = min(incomingLin.r, min(incomingLin.g, incomingLin.b));
-    float chromaFocus = smoothstep(0.62, 0.94, (incomingPeak - incomingMin) / max(incomingPeak, 1e-4));
-    float3 reflectance = surf.isGround ? 0.34 + 0.52 * baseLin : 0.22 + 0.64 * baseLin;
-    float3 diffuseLight = incomingLin * reflectance * (max(params.z, 0.0) * lerp(1.0, 0.80, chromaFocus));
-    float3 specLight = float3(0.0, 0.0, 0.0);
-    float normalStrength = sd.authoredNormal ? max(matProfile.z, 0.85) : matProfile.z;
-    float specStrength = matProfile.w;
-    float roughness = sd.roughness;
-    float metallic = sd.metallic;
-    float3 surfNormal = sd.normal;
-    float wetness = clamp(depthWetParams.x, 0.0, 1.0);
-    if (wetness > 0.01 && surf.isGround)
-    {
-        roughness = lerp(roughness, 0.22, wetness);
-        specStrength = max(specStrength, 0.34 * wetness);
-        float fresnel = fresnelSchlick(max(surfNormal.z, 0.0), 0.04);
-        specLight +=
-            float3(0.18, 0.24, 0.34) * fresnel * wetness * (0.07 + 0.22 * max3(incomingLin));
-    }
-    if (sd.hasNormal && (normalStrength > 0.001 || specStrength > 0.001))
-    {
-        float gx = max3(lightAtSingle(p + float2(3.0, 0.0), radMax, invRadSize)) -
-                   max3(lightAtSingle(p - float2(3.0, 0.0), radMax, invRadSize));
-        float gy = max3(lightAtSingle(p + float2(0.0, 3.0), radMax, invRadSize)) -
-                   max3(lightAtSingle(p - float2(0.0, 3.0), radMax, invRadSize));
-        float3 L = normalize(float3(float2(gx, gy) * 18.0 + sunDirPad.xy, 0.72));
-        float diffMod = lerp(1.0, clamp(0.55 + 0.65 * max(dot(surfNormal, L), 0.0), 0.35, 1.35),
-                             clamp(normalStrength, 0.0, 2.0) * 0.65);
-        diffuseLight *= diffMod;
-        if (specStrength > 0.001)
-        {
-            float3 H = normalize(L + float3(0.0, 0.0, 1.0));
-            float shininess = lerp(4.0, 64.0, (1.0 - roughness) * (1.0 - roughness));
-            float spec = pow(max(dot(surfNormal, H), 0.0), shininess) * specStrength *
-                         (1.0 - roughness * 0.75);
-            specLight += incomingLin * lerp(float3(1.0, 1.0, 1.0), baseLin, metallic) * spec * 0.35;
-        }
-    }
-    if (surf.isGround && lumaGate < 1.0 && surfaceZ > 0.0)
-        lumaGate = smoothstep(0.008, 0.075, surf.luma);
-    float baseCeiling = ((flags & 16) != 0 ? 0.08 : 0.12) * (hdrActive ? hdrHeadroom : 1.0);
-    float giScale = (flags & 1) != 0 ? (kDiffuseGiBounceScale * 0.70) : kDiffuseGiBounceScale;
-    diffuseLight *= giScale;
-    float diffPeak = max3(diffuseLight);
-    float diffCeiling = baseCeiling * giScale;
-    float3 exposure = diffuseLight * ((diffPeak * diffCeiling) / max((diffPeak + diffCeiling) * diffPeak, 1e-5));
-    float specPeak = max3(specLight);
-    if (specPeak > 1e-5)
-    {
-        float3 specExposure = specLight * ((specPeak * baseCeiling) / max((specPeak + baseCeiling) * specPeak, 1e-5));
-        exposure = min(exposure + specExposure, float3(baseCeiling, baseCeiling, baseCeiling));
-    }
-    // The local floor return shares the final highlight limit with the direct response.
-    if (modernParams.y > 0.5 && surf.isSprite && surf.spriteHeight < 12.0 && surf.applicable)
-        exposure += floorBounce(p, surf.spriteHeight, maskToSrc, radMax, invRadSize) *
-                    surf.inkGate * sd.ambient * saturate(params.z);
-    return hdrActive ? min(litLin + exposure * lumaGate, float3(hdrHeadroom, hdrHeadroom, hdrHeadroom))
-                     : litLin + (1.0 - litLin) * exposure * lumaGate;
 }
 
 struct LightReceiver
@@ -310,12 +329,14 @@ float3 shadingKey(bool hasView)
     return safeNormalize(key, normalize(float3(sunDirPad.xy, 0.74)));
 }
 
-// Each projected source owns its own visibility. The key can go behind a wall
-// without turning off a lantern on the camera side of that wall.
-float3 localLighting(float2 p, LightReceiver receiver, float3 diffuse, float3 n, float alpha2,
-                     float3 f0, float metallic, float specular)
+// Each projected local source owns its own visibility so local lamps remain active inside key shadows.
+void evalLocalLightingLobes(float2 p, LightReceiver receiver, float3 n, float alpha2, float3 f0,
+                            float metallic, float specular, bool includeDiffuse,
+                            out float3 outDiffuse, out float3 outSpec)
 {
-    float3 light = 0.0;
+    outDiffuse = float3(0.0, 0.0, 0.0);
+    outSpec = float3(0.0, 0.0, 0.0);
+    float gain = max(params.z, 0.0);
     for (int i = 0; i < receiver.count; ++i)
     {
         float4 lamp = localPosZR[i];
@@ -330,83 +351,15 @@ float3 localLighting(float2 p, LightReceiver receiver, float3 diffuse, float3 n,
         float3 L = safeNormalize(float3(delta.xy, -delta.z), V);
         float3 F;
         float3 specTerm = evalGGXSpecularCorrelated(n, L, V, alpha2, f0, F);
-        float3 kD = (float3(1.0, 1.0, 1.0) - F) * (1.0 - metallic);
-        float3 response = diffuse * kD * saturate(dot(n, L) * 0.75 + 0.25);
-        response += applySpecularKnee(specTerm, 0.32) * (0.28 * specular);
         float3 lrgb = linearRGBI[i].rgb;
-        float lpeak = max3(lrgb);
-        float lmin = min(lrgb.r, min(lrgb.g, lrgb.b));
-        float lfocus = smoothstep(0.65, 0.95, (lpeak - lmin) / max(lpeak, 1e-4));
+        float lfocus = evalChromaBeamFocus(lrgb);
         float falloff2 = falloff * falloff;
         float atten = lerp(falloff2, falloff2 * falloff, lfocus * 0.45);
-        light += response * lrgb * (strength * atten);
+        float w = strength * atten * gain;
+        if (includeDiffuse)
+            outDiffuse += lrgb * (saturate(dot(n, L) * 0.75 + 0.25) * 0.32 * w);
+        outSpec += applySpecularKnee(specTerm, 0.32) * lrgb * (0.28 * specular * w);
     }
-    return light * max(params.z, 0.0);
-}
-
-float3 evalPbrShadingPass(float2 p, float3 baseSrgb, float3 baseLin, float3 litLin,
-                          StylizedSurfaceInfo surf, float4 pbrProfile, SharedSurfaceData sd,
-                          float lumaGate, bool doGi, bool isWater, float3 silhouette,
-                          float3 Lkey, LightReceiver receiver)
-{
-    float pbrRough = sd.roughness;
-    float pbrMetal = sd.metallic;
-    float microAo = sd.ambient;
-    float pbrNormStr = max(pbrProfile.z, 0.72);
-    float3 pbrN = sd.normal;
-    if (!sd.authoredNormal && surf.isSprite)
-        pbrN = safeNormalize(lerp(float3(0.0, 0.0, 1.0), lerp(pbrN, silhouette, 0.55), surf.inkGate),
-                             float3(0.0, 0.0, 1.0));
-    if (!sd.authoredOrm && gainRimAo.w < 0.5)
-    {
-        bool details = modernParams.y > 0.5;
-        bool wet = isWater && (!details || (surf.isGround && !surf.isLuminousFx &&
-                                            evalWaterMask(baseSrgb) > 0.25));
-        float autoAo = 1.0;
-        autoClassifySurfacePbr(baseSrgb, surf.maxBase, surf.isGround, surf.isSprite, wet, details,
-                               surf.isLuminousFx, sd.normVar, pbrRough, pbrMetal, autoAo);
-        microAo *= autoAo;
-    }
-    float weatherWetness = clamp(depthWetParams.x, 0.0, 1.0);
-    if (weatherWetness > 0.01 && surf.isGround && !surf.isLuminousFx)
-    {
-        pbrRough = lerp(pbrRough, 0.18, weatherWetness);
-    }
-    float alpha2 = filterGgxAlpha2(pbrRough, pbrN, sd.normVar);
-    float3 F0 = lerp(float3(0.04, 0.04, 0.04), baseLin, pbrMetal);
-    float3 V = float3(0.0, 0.0, 1.0);
-    float3 pbrLightCol = doGi ? (sd.radSingle + float3(0.055, 0.052, 0.048))
-                              : float3(0.11, 0.105, 0.095);
-    pbrLightCol *= receiver.visibility.x;
-    float3 keyF;
-    float3 pbrSpec = evalGGXSpecularCorrelated(pbrN, Lkey, V, alpha2, F0, keyF) * pbrLightCol;
-    float pbrStr = max(modernParams.x, 0.0);
-    float celDiffuseScale = 1.0;
-    pbrSpec += anisoCelAndVelvet(pbrN, Lkey, V, F0, pbrLightCol, pbrMetal, sd.normVar,
-                                 surf.isSprite, surf.inkGate, celDiffuseScale);
-    float ndlWrap = clamp(0.5 * dot(pbrN, Lkey) + 0.5, 0.0, 1.0);
-    float3 hemiHarmony = lerp(float3(0.92, 0.96, 1.04), float3(1.03, 1.00, 0.96), ndlWrap);
-    float3 kD = (float3(1.0, 1.0, 1.0) - keyF) * (1.0 - pbrMetal * 0.55) * celDiffuseScale;
-    float3 pbrDiffTint = lerp(float3(1.0, 1.0, 1.0), hemiHarmony * lerp(0.90, 1.08, ndlWrap) * kD * microAo,
-                              clamp(pbrStr * 0.45, 0.0, 0.75) * clamp(pbrNormStr, 0.0, 1.2));
-    if (receiver.count == 0 && directLightColor.w > 0.005 && directLightPos.z > 4.0)
-    {
-        float2 dlv = directLightPos.xy - p;
-        float dAtten = 1.0 - smoothstep(0.0, directLightPos.z, length(dlv));
-        if (dAtten > 0.001)
-            pbrSpec += evalGGXSpecularCorrelated(pbrN, safeNormalize(float3(dlv, 18.0), V), V, alpha2, F0) *
-                       directLightColor.rgb * (dAtten * dAtten * min(directLightColor.w, 1.1));
-    }
-    float pbrGate = surf.isSprite ? (surf.inkGate * lumaGate) : lumaGate;
-    float3 shadedPbr = litLin * lerp(float3(1.0, 1.0, 1.0), pbrDiffTint, pbrGate);
-    if (receiver.count > 0 && pbrGate > 0.0)
-    {
-        // Cascades already integrate each lamp's diffuse energy. Only a
-        // standalone PBR pass needs the analytic diffuse term.
-        float3 diffuse = doGi ? float3(0.0, 0.0, 0.0) : baseLin * 0.32;
-        shadedPbr += localLighting(p, receiver, diffuse, pbrN, alpha2, F0, pbrMetal, pbrStr) * pbrGate;
-    }
-    return shadedPbr + applySpecularKnee(pbrSpec * (0.28 * pbrStr * pbrGate), 0.095);
 }
 
 [shader("fragment")]
@@ -427,10 +380,9 @@ float4 main(FragmentInput input) : SV_Target0
     if (linearOut)
         result.rgb = sceneLinear(baseSrgb);
 
-    // Early-out uncovered / UI / guard-band pixels before shadow, normal, and PBR fetches.
+    // Early-out uncovered / UI / guard-band pixels strictly untouched.
     float4 material = surface(p);
-    bool covered = material.a >= 0.1;
-    if (!covered)
+    if (material.a < 0.1)
         return result;
 
     int2 gatherSize = texSize2D(gather);
@@ -440,65 +392,82 @@ float4 main(FragmentInput input) : SV_Target0
         return result;
 
     int flags = int(params.w);
+    bool isOutdoor = (flags & 1) != 0;
+    bool isCombat = (flags & 16) != 0 || eyeCandyTime.z > 0.5;
     bool isWater = eyeCandyTime.y > 0.5;
-    StylizedSurfaceInfo surf = classifyStylizedSurface(material, baseSrgb, isWater);
+    float hdrHeadroom = max(hdrShadowParams.x, 1.0);
+    bool hdrActive = hdrHeadroom > 1.01;
+    FrameRenderContext ctx = buildFrameContext(flags, isOutdoor, isCombat, isWater,
+                                               hdrActive, hdrHeadroom);
+    bool fishingBypass = shouldSkipHeavyWaterRaymarch(ctx);
+
+    uint drawFlags = isWater ? kDrawFlagWaterSurface : 0u;
+    SurfaceSample surfSample = decodeLegacyMaskSample(material, drawFlags);
+    StylizedSurfaceInfo surf = classifyStylizedSurface(surfSample, baseSrgb, isWater);
     bool actor = surf.isSprite;
     int coverage = int(material.a * 255.0 + 0.5);
-    bool effectRibbon = coverage == 253;
+    bool effectRibbon = coverage == kSpellCoverage;
     bool ground = surf.isGround && !effectRibbon;
     float2 maskToSrc = srcRect.zw / max(maskRect.zw, float2(1.0, 1.0));
 
     float shadow = 0.0;
-    if (ground && (params.y > 0.0 || (flags & 2) != 0))
+    if (!fishingBypass && ground && (params.y > 0.0 || (flags & 2) != 0))
         shadow = filteredShadow(p, baseSrgb, maskToSrc, gatherMax, centerGatherA);
 
-    bool isCombat = (flags & 16) != 0 || eyeCandyTime.z > 0.5;
     if (isWater && ground && !isCombat)
         shadow *= 0.48;
     bool muted = eyeCandyTime.w >= 0.5;
-    int anchorCount = isCombat ? clamp(int(styleControlParams.x + 0.5), 0, 6) : 0;
+    int anchorCount = isCombat ? clamp(int(styleControlParams.x + 0.5), 0, kMaxCombatantAnchors) : 0;
     bool details = modernParams.y > 0.5;
     bool hasView = details && viewParams.w > 0.5 && viewParams.z > 0.0 && depthWetParams.y > 0.5;
-    bool useVis = hasView && localCtrl.y > 0.5 && !effectRibbon;
-    bool doGi = params.x > 0.0;
+    bool useVis = !fishingBypass && hasView && localCtrl.y > 0.5 && !effectRibbon;
+    bool doGi = !fishingBypass && params.x > 0.0;
     bool doShafts = !muted && doGi && ground && !surf.isLuminousFx;
     bool doPbr = modernParams.x > 0.001;
     bool doCombatModern = modernParams.z > 0.001 && isCombat;
     bool doStatusAura = modernParams.w > 0.001 && anchorCount > 0 && !effectRibbon;
     bool doPresence = details && anchorCount > 0 && (doCombatModern || (flags & 4) != 0);
-    bool doContact = eyeCandyParams.x > 0.001 && ground;
+    bool doContact = !fishingBypass && eyeCandyParams.x > 0.001 && ground;
     int localCount = hasView && !effectRibbon && doPbr ? clamp(int(localCtrl.x + 0.5), 0, 3) : 0;
     if (shadow <= 0.0 && !doGi && !((flags & 4) != 0 && actor) && !doShafts &&
         !doContact && !useVis && eyeCandyParams.y <= 0.001 &&
         !(eyeCandyParams.w > 0.001 && !muted) && !doPbr &&
-        !doCombatModern && !doStatusAura && occlusionReveal.x <= 0.5)
+        !doCombatModern && !doStatusAura && !isWater && occlusionReveal.x <= 0.5)
         return result;
+
+    AuraStyle auraStyle = defaultAuraStyle();
+    auraStyle.animTime = eyeCandyTime.x;
+    auraStyle.sceneFade = saturate(depthWetParams.w);
+    auraStyle.effectLevel = max(modernParams.z, modernParams.w);
+    auraStyle.focalPixels = hasView ? viewParams.z : max(depthWetParams.z, 256.0);
+    auraStyle.auraFlags = (muted ? kAuraFlagMuted : 0u) |
+                          (styleControlParams.y >= 1.75 ? kAuraFlagSacredHalo : 0u) |
+                          (hasView ? kAuraFlagDepthValid : 0u);
 
     bool motion = eyeCandyParams.z > 0.5 && !muted;
     bool refract = doCombatModern && motion && abs(combatImpactPos.w) > 0.001;
-    float impactCrest = refract ? evalCombatImpactRefraction(p, maskToSrc, invSceneSize, baseSrgb)
+    float impactCrest = refract ? evalCombatImpactRefraction(p, maskToSrc, invSceneSize, auraStyle, baseSrgb)
                                 : 0.0;
-    float hdrHeadroom = max(hdrShadowParams.x, 1.0);
-    bool hdrActive = hdrHeadroom > 1.01;
     float3 baseLin = (linearOut && !refract) ? result.rgb : sceneLinear(baseSrgb);
     float2 radMax = doGi ? (ceil(maskRect.zw / params.x) - 0.5) : float2(0.5, 0.5);
     float2 invRadSize = doGi ? (1.0 / float2(texSize2D(radiance))) : float2(0.0, 0.0);
     float lumaGate = smoothstep(0.025, actor ? 0.21 : 0.15, surf.luma);
     float surfaceZ = depthWetParams.y > 0.5 && !actor && !effectRibbon ? sampleViewDepth(p) : 0.0;
+
     int match = -1;
     if (anchorCount > 0 && ((actor && (doPresence || doStatusAura || localCount > 0)) ||
                             (details && doContact)))
-        match = nearestCombatant(p, surf.spriteHeight, surfaceZ, anchorCount, actor);
-    float4 foot = 0.0;
+        match = nearestCombatant(combatants, anchorCount, p, surfSample, surfaceZ);
+    float4 foot = float4(0.0, 0.0, 0.0, 0.0);
     if (match >= 0)
         foot = combatants[match].footXY_viewZ_teamSign;
+
     LightReceiver receiver;
     receiver.z = surfaceZ;
     if (actor && localCount > 0)
         receiver.z = foot.z > 0.0 ? foot.z : spriteSupportDepth(p, surf.spriteHeight);
     receiver.count = receiver.z > 0.0 ? localCount : 0;
-    receiver.visibility = 1.0;
-    bool isOutdoor = (flags & 1) != 0;
+    receiver.visibility = float4(1.0, 1.0, 1.0, 1.0);
     if (useVis)
     {
         float2 uv = clamp(p, float2(0.5, 0.5), float2(gatherSize) - 0.5) / float2(gatherSize);
@@ -513,36 +482,62 @@ float4 main(FragmentInput input) : SV_Target0
             strength *= params.y * max(hdrShadowParams.y, 0.0);
         shadow = max(shadow, evalFootContactShadow(p, surf.luma, strength));
         if (match >= 0)
-            shadow = max(shadow, combatantFootShadow(p, foot.xy, strength) * lumaGate);
+        {
+            float fv = hasView ? floorVisibility(p, surfaceZ, foot.xy, 12) : 1.0;
+            shadow = max(shadow, evalCombatantFootShadow(p, foot.xyz, surfaceZ, fv, strength, hasView) * lumaGate);
+        }
     }
-    shadow = clamp(shadow, 0.0, isCombat ? 0.38 : (isOutdoor ? 0.40 : 0.48));
-    float3 litLin = baseLin;
-    float2 worldWaterP = p + localCtrl.zw;
+    shadow = clamp(shadow, 0.0, ctx.lightingBudget.shadowMaxOpacity);
+    float shadowVis = 1.0 - shadow;
+
+    // World-anchored water coordinates (single camera/pan offset, zero double scroll).
+    float2 worldWaterP = p;
     if (hasView && surfaceZ > 0.0)
     {
         float depthRatio = clamp(surfaceZ / max(viewParams.z * 0.5, 1.0), 0.65, 1.65);
-        worldWaterP = (p - viewParams.xy) * depthRatio + viewParams.xy + localCtrl.zw;
+        worldWaterP = (p - viewParams.xy) * depthRatio + viewParams.xy;
     }
+
+    float3 workAlbedo = baseLin;
+    float3 directKeyLobe = float3(0.0, 0.0, 0.0);
+    float3 directLocalLobe = float3(0.0, 0.0, 0.0);
+    float3 specLobe = float3(0.0, 0.0, 0.0);
+    float3 giLobe = float3(0.0, 0.0, 0.0);
+    float3 spellLobe = float3(0.0, 0.0, 0.0);
+    float3 fresnelTerm = float3(0.04, 0.04, 0.04);
+    float metallicTerm = 0.0;
+
+    // Single-pass cooperative water lobes (zero Pass 6 / Pass 7 double lighting composition).
+    WaterLobesOut waterLobes = {};
+    waterLobes.cloudDampen = 1.0;
     if (isWater && ground && !actor)
     {
-        float wm = evalWaterMask(baseSrgb);
-        if (wm > 0.05)
+        float bankFactor = (!fishingBypass && surfSample.isGroundReceiver)
+                               ? evalShorelineBankFactor(p, maskToSrc, surfSample, ctx)
+                               : 0.25;
+        waterLobes = evalWaterLightingLobes(workAlbedo, surfSample, ctx, worldWaterP, p,
+                                            float2(0.0, 0.0), shadowVis, bankFactor);
+        if (waterLobes.waterMask > 0.01)
         {
-            float bankOpen = wm > 0.08 ? evalShorelineBankOpenness(p, maskToSrc) : 0.5;
-            litLin = applyBeerLambertWaterDepth(litLin, surf.luma, bankOpen, wm);
-            float2 wp = worldWaterP * 0.075;
-            float2 flow = float2(0.80, 0.35) * eyeCandyTime.x;
-            float caustic = evalFluidCaustic(wp + flow * 0.42, eyeCandyTime.x) * lerp(1.0, 0.38, bankOpen) * wm;
-            float3 causticTint = lerp(float3(0.90, 0.96, 1.0), litLin * 1.35 + float3(0.08, 0.14, 0.18), 0.45);
-            litLin += causticTint * (caustic * 0.12);
-            litLin = evalPlanarWaterReflection(p, worldWaterP, litLin, maskToSrc, eyeCandyTime.x, 0.14 * wm, true);
+            workAlbedo *= lerp(1.0, waterLobes.cloudDampen, waterLobes.waterMask);
+            if (!fishingBypass)
+            {
+                workAlbedo = evalPlanarWaterReflection(p, worldWaterP + localCtrl.zw, workAlbedo,
+                                                       maskToSrc, eyeCandyTime.x,
+                                                       0.12 * waterLobes.waterMask, true);
+            }
+            directKeyLobe += waterLobes.directKey;
+            specLobe += waterLobes.specular;
+            giLobe += waterLobes.giDiffuse;
+            fresnelTerm = max(fresnelTerm, float3(waterLobes.fresnel, waterLobes.fresnel, waterLobes.fresnel));
         }
     }
-    else if (!actor && ground && depthWetParams.x > 0.05)
+    else if (!fishingBypass && !actor && ground && depthWetParams.x > 0.05)
     {
-        litLin = evalPlanarWaterReflection(p, worldWaterP, litLin, maskToSrc, eyeCandyTime.x,
-                                           0.12 * saturate(depthWetParams.x), false);
+        workAlbedo = evalPlanarWaterReflection(p, worldWaterP + localCtrl.zw, workAlbedo, maskToSrc,
+                                               eyeCandyTime.x, 0.10 * saturate(depthWetParams.x), false);
     }
+
     float4 matProfile = surf.isGround ? matGround : (surf.isSprite ? matActor : matRaised);
     SharedSurfaceData sd = {};
     if (doGi || doPbr || (eyeCandyParams.w > 0.001 && !muted))
@@ -555,97 +550,165 @@ float4 main(FragmentInput input) : SV_Target0
     float3 key = shadingKey(hasView);
 
     if (doGi)
-        litLin = evalRadianceGiPass(p, baseLin, litLin, surf, matProfile, sd, maskToSrc, radMax,
-                                    invRadSize, lumaGate, hdrHeadroom, hdrActive, flags, surfaceZ);
-    if (hdrActive && any(material.rgb > float3(0.02, 0.02, 0.02)))
-        litLin = min(litLin + srgbToLinear(material.rgb) * max(hdrShadowParams.w, 0.0) *
-                                  (hdrHeadroom - 1.0) * 0.26 * smoothstep(0.25, 0.80, surf.maxBase),
-                     float3(hdrHeadroom, hdrHeadroom, hdrHeadroom));
+    {
+        float3 incomingLin = lightAt(p, radMax, invRadSize, sd.radSingle) * lerp(0.55, 1.0, sd.ambient) +
+                             bounce(p, actor, maskToSrc, radMax, invRadSize) * sd.ambient;
+        float giGain = max(params.z, 0.0) * (isOutdoor ? 0.78 : 1.0);
+        giLobe += incomingLin * giGain * lumaGate;
+        if (details && actor && surf.spriteHeight >= 0.0 && surf.spriteHeight < 12.0 && surf.applicable)
+            giLobe += floorBounce(p, surf.spriteHeight, maskToSrc, radMax, invRadSize) *
+                      surf.inkGate * sd.ambient * saturate(params.z);
+    }
+
+    if (doPbr)
+    {
+        float pbrRough = sd.roughness;
+        float pbrMetal = sd.metallic;
+        float microAo = sd.ambient;
+        float3 pbrN = sd.normal;
+        if (!sd.authoredNormal && actor)
+            pbrN = safeNormalize(lerp(float3(0.0, 0.0, 1.0), lerp(pbrN, silhouette, 0.55), surf.inkGate),
+                                 float3(0.0, 0.0, 1.0));
+        if (!sd.authoredOrm && gainRimAo.w < 0.5)
+        {
+            bool wet = waterLobes.waterMask > 0.25;
+            float autoAo = 1.0;
+            autoClassifySurfacePbr(baseSrgb, surf.maxBase, surf.isGround, actor, wet, details,
+                                   surf.isLuminousFx, sd.normVar, pbrRough, pbrMetal, autoAo);
+            microAo *= autoAo;
+        }
+        float weatherWetness = clamp(depthWetParams.x, 0.0, 1.0);
+        if (weatherWetness > 0.01 && surf.isGround && !surf.isLuminousFx)
+            pbrRough = lerp(pbrRough, 0.18, weatherWetness);
+
+        float alpha2 = filterGgxAlpha2(pbrRough, pbrN, sd.normVar);
+        float3 F0 = lerp(float3(0.04, 0.04, 0.04), workAlbedo, pbrMetal);
+        float3 V = float3(0.0, 0.0, 1.0);
+        float3 pbrLightCol = doGi ? (sd.radSingle + float3(0.055, 0.052, 0.048))
+                                  : float3(0.11, 0.105, 0.095);
+        float3 keyF;
+        float3 pbrSpec = evalGGXSpecularCorrelated(pbrN, key, V, alpha2, F0, keyF) * pbrLightCol;
+        float pbrStr = max(modernParams.x, 0.0);
+        StylizedLobeOut celLobe = evalAnisoCelAndVelvet(
+            pbrN, key, V, F0, pbrLightCol, pbrMetal, sd.normVar, surfSample, surf.inkGate,
+            defaultStylizedShadingParams());
+        pbrSpec += celLobe.specularLobe;
+
+        float ndlWrap = clamp(0.5 * dot(pbrN, key) + 0.5, 0.0, 1.0);
+        float pbrGate = actor ? (surf.inkGate * lumaGate) : lumaGate;
+        float3 keyHarmony = lerp(float3(0.92, 0.96, 1.04), float3(1.04, 1.01, 0.96), ndlWrap);
+        directKeyLobe += keyHarmony * (max(ndlWrap - 0.5, 0.0) * 0.18 * clamp(pbrStr, 0.0, 1.2) *
+                                       microAo * pbrGate);
+        specLobe += pbrSpec * (0.28 * pbrStr * pbrGate);
+        fresnelTerm = max(fresnelTerm, keyF);
+        metallicTerm = pbrMetal;
+
+        if (receiver.count > 0 && pbrGate > 0.0)
+        {
+            float3 locDiff, locSpec;
+            evalLocalLightingLobes(p, receiver, pbrN, alpha2, F0, pbrMetal, pbrStr, !doGi,
+                                   locDiff, locSpec);
+            directLocalLobe += locDiff * pbrGate;
+            specLobe += locSpec * pbrGate;
+        }
+        else if (receiver.count == 0 && directLightColor.w > 0.005 && directLightPos.z > 4.0)
+        {
+            float2 dlv = directLightPos.xy - p;
+            float dAtten = 1.0 - smoothstep(0.0, directLightPos.z, length(dlv));
+            if (dAtten > 0.001)
+                specLobe += evalGGXSpecularCorrelated(pbrN, safeNormalize(float3(dlv, 18.0), V), V, alpha2, F0) *
+                            directLightColor.rgb * (dAtten * dAtten * min(directLightColor.w, 1.1) * 0.28 * pbrStr * pbrGate);
+        }
+    }
+
     if ((flags & 4) != 0 && actor)
-        litLin += max(1.0 - litLin / hdrHeadroom, float3(0.0, 0.0, 0.0)) *
-                  rim(p, fragPx, srcMin, srcMax, baseSrgb, radMax, invRadSize) *
-                  surf.inkGate * max(gainRimAo.x, 0.0);
+        directKeyLobe += rim(p, fragPx, srcMin, srcMax, baseSrgb, radMax, invRadSize) *
+                         surf.inkGate * max(gainRimAo.x, 0.0);
+
     if (doShafts)
-        litLin += max(1.0 - litLin / hdrHeadroom, float3(0.0, 0.0, 0.0)) *
-                  gather.SampleLevel(
-                            clamp(p, float2(0.5, 0.5), float2(gatherSize) - 0.5) /
-                                float2(gatherSize),
-                            0.0)
-                      .rgb *
-                  lumaGate;
+        directKeyLobe += gather.SampleLevel(
+                             clamp(p, float2(0.5, 0.5), float2(gatherSize) - 0.5) /
+                                 float2(gatherSize), 0.0).rgb * lumaGate;
+
     if (eyeCandyParams.y > 0.001)
     {
         float2 gradient = sd.reliefGradient;
         if (!sd.hasNormal || sd.authoredNormal)
             gradient = microReliefGradient(scene, fragPx, srcMin, srcMax);
         float relief = evalMicroReliefFactor(gradient, eyeCandyParams.y, sunDirPad.xy);
-        litLin = max(
-            litLin * (1.0 + relief * (actor ? 0.38 : 0.72) * (actor ? surf.inkGate : lumaGate)),
-            float3(0.0, 0.0, 0.0));
+        workAlbedo = max(workAlbedo * (1.0 + relief * (actor ? 0.32 : 0.60) * (actor ? surf.inkGate : lumaGate)),
+                         float3(0.0, 0.0, 0.0));
     }
+
     if (eyeCandyParams.w > 0.001 && !muted)
     {
         float3 sRad = doGi ? sd.radSingle : float3(0.0, 0.0, 0.0);
         float radPeak = max3(sRad);
-        float radMin = min(sRad.r, min(sRad.g, sRad.b));
-        float radChromaFocus = smoothstep(0.62, 0.94, (radPeak - radMin) / max(radPeak, 1e-4));
-        float glow = smoothstep(0.14, 0.62, radPeak) * (isCombat ? 0.18 : 0.11) * eyeCandyParams.w *
-                     lerp(1.0, 0.78, radChromaFocus);
-        litLin += (1.0 - min(litLin, float3(0.95, 0.95, 0.95))) * sRad * glow * lumaGate;
+        float glow = smoothstep(0.14, 0.62, radPeak) * (isCombat ? 0.16 : 0.10) * eyeCandyParams.w;
+        spellLobe += sRad * glow * lumaGate;
     }
-    if (doPbr)
-        litLin = evalPbrShadingPass(p, baseSrgb, baseLin, litLin, surf, matProfile, sd, lumaGate,
-                                    doGi, isWater, silhouette, key, receiver);
+
     if (actor && match >= 0 && doPresence && surf.applicable)
     {
         float rimGain = (flags & 4) != 0 ? max(gainRimAo.x, 0.0) : 0.0;
-        litLin += combatantPresence(silhouette, key, foot.w, receiver.visibility.x, surf.inkGate, rimGain);
+        directKeyLobe += evalCombatantPresence(silhouette, key, foot.w, receiver.visibility.x,
+                                               surf.inkGate, rimGain, auraStyle);
     }
+
     if (doStatusAura)
-        litLin = evalCombatantAuras(p, litLin, surf, muted, lumaGate, anchorCount, match, edge, surfaceZ);
-    if (doCombatModern)
-        litLin = evalModernCombatArenaFx(p, litLin, material, ground, actor, doGi, muted,
-                                         modernParams.z, actor ? surf.inkGate : 1.0, lumaGate,
-                                         impactCrest, surf.toweringWeight,
-                                         styleControlParams.y >= 1.75, edge, sd.radSingle, surfaceZ);
-    litLin = applySoftKneeAdditiveLimit(baseLin, litLin, isCombat ? 0.11 : 0.18, hdrHeadroom,
-                                        hdrActive);
-    float maxOut = hdrActive ? hdrHeadroom : 1.0;
-    float3 shaded = (useVis && !(isCombat && ground)) ? min(litLin, baseLin) : litLin;
-    float3 skyLift = isOutdoor ? float3(0.012, 0.018, 0.032) * (shadow * lumaGate) : float3(0.0, 0.0, 0.0);
-    float3 outLin = clamp(litLin - shaded * (stylizedShadowGlaze() * shadow) + skyLift,
-                          float3(0.0, 0.0, 0.0), float3(maxOut, maxOut, maxOut));
+    {
+        if (actor && match >= 0)
+            spellLobe += evalActorAuraRim(p, combatants[match], surf.inkGate, surf.maxBase, edge, auraStyle);
+        else if (ground)
+            spellLobe += evalCombatantAuras(combatants, anchorCount, p, combatFocusPos, surfaceZ,
+                                            1.0, lumaGate, surfSample, ctx.lightingBudget, auraStyle);
+    }
+
+    if (doCombatModern && impactCrest > 0.004)
+        spellLobe += combatImpactColor.rgb * (impactCrest * 0.24 * lumaGate);
+
+    // Single authoritative cooperative lighting composition pass (no double shoulder/shadowing).
+    CooperativeLightOut composed = composeCooperativeLighting(
+        workAlbedo, surfSample, directKeyLobe, directLocalLobe, specLobe, giLobe,
+        shadowVis, spellLobe, fresnelTerm, metallicTerm, ctx.lightingBudget);
+    float3 outLin = composed.displayLinear;
+
+    if (hdrActive && any(material.rgb > float3(0.02, 0.02, 0.02)))
+        outLin = min(outLin + srgbToLinear(material.rgb) * max(hdrShadowParams.w, 0.0) *
+                                  (hdrHeadroom - 1.0) * 0.24 * smoothstep(0.25, 0.80, surf.maxBase),
+                     float3(hdrHeadroom, hdrHeadroom, hdrHeadroom));
+
+    if (isOutdoor && shadow > 0.001)
+        outLin = min(outLin + float3(0.012, 0.018, 0.032) * (shadow * lumaGate),
+                     float3(hdrHeadroom, hdrHeadroom, hdrHeadroom));
+
+    // Smart Occlusion Reveal on solid foreground occluders (all 8 modes 0..7).
     if (!actor && !ground && occlusionReveal.x > 0.5)
         outLin = evalSmartOcclusionReveal(p, fragPx, outLin, maskToSrc, isCombat, isWater);
+
     // Interior-preserving subpixel pixel-art silhouette AA + coherent pigment-tinted dark-ink
-    // outline continuity on exposed outer actor silhouette corners (Classic/Vanilla 0-LSB untouched).
+    // outline continuity around exposed corners and sprite feet/hems.
     if (actor && (doPbr || doGi || details))
     {
         bool spL = classifyStylizedSurface(surface(p + float2(-1.0, 0.0)), baseSrgb, isWater).isSprite;
         bool spR = classifyStylizedSurface(surface(p + float2(1.0, 0.0)), baseSrgb, isWater).isSprite;
         bool spU = classifyStylizedSurface(surface(p + float2(0.0, -1.0)), baseSrgb, isWater).isSprite;
         bool spD = classifyStylizedSurface(surface(p + float2(0.0, 1.0)), baseSrgb, isWater).isSprite;
-        int openCardinals = (spL ? 0 : 1) + (spR ? 0 : 1) + (spU ? 0 : 1) + (spD ? 0 : 1);
-        if (openCardinals >= 2)
-        {
-            float cornerWeight = openCardinals >= 3 ? 0.24 : 0.14;
-            float3 pigmentInk = min(baseLin * 0.42 + float3(0.015, 0.012, 0.018), outLin);
-            outLin = lerp(outLin, pigmentInk, cornerWeight * surf.inkGate);
-        }
+        outLin = evalActorSilhouetteAA(baseLin, outLin, surf.inkGate, spL, spR, spU, spD);
     }
-    // Authored brightmap panes are light sources gated by uniform controls, independent of
-    // diffuse response. Height-tagged actors and translucent ribbons retain painted values.
-    if (modernParams.y > 0.5 && doGi && (coverage == 254 || coverage == 241) &&
-        max3(material.rgb) > 0.0)
+
+    // Authored brightmap panes retain crisp emissive intensity independent of diffuse response.
+    if (details && doGi && (coverage == 254 || coverage == 241) && max3(material.rgb) > 0.0)
     {
         float strength = saturate(params.z * hdrShadowParams.w) * 0.62 * (muted ? 0.40 : 1.0);
         float3 emitted = sceneLinear(material.rgb) * min(hdrHeadroom, 1.12) * strength;
         outLin = max(outLin, emitted);
         return float4(linearOut ? outLin : sceneRgb(outLin), result.a);
     }
+
     if (linearOut)
         return float4(outLin, result.a);
-    if (shadow <= 0.0 && all(litLin == baseLin))
+    if (shadow <= 0.0 && all(outLin == baseLin))
         return result;
     float3 outSrgb = hdrActive ? pow(max(outLin, float3(0.0, 0.0, 0.0)),
                                      float3(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2))

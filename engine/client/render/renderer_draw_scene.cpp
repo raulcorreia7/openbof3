@@ -55,26 +55,9 @@ namespace {
     return !scene.static_vertices.empty() && scene.static_vb_dirty;
 }
 
-constexpr u8 kDrawMetaRenderClassRaisedProp = 2u;
-constexpr u8 kDrawMetaRenderClassActor = 3u;
-constexpr u8 kDrawMetaRenderClassEffect = 4u;
-constexpr u8 kDrawMetaRenderClassWater = 5u;
 constexpr u8 kDrawMetaFlagNoBloomBit = contract::kDrawMetaFlagNoBloom;
 constexpr u8 kDrawMetaFlagGroundedBit = contract::kDrawMetaFlagGrounded;
 constexpr u8 kDrawMetaFlagOccluderBit = contract::kDrawMetaFlagOccluder;
-
-constexpr u64 kDrawIdPayloadMask = (1ULL << 60u) - 1ULL;
-constexpr u64 kDrawIdLow48Mask = 0x0000'FFFF'FFFF'FFFFULL;
-constexpr u64 kSpriteDrawIdTag = 1ULL << 60u;
-constexpr u64 kDynamicMeshDrawIdTag = 1ULL << 61u;
-constexpr u64 kRetainedMeshDrawIdTag = 1ULL << 62u;
-constexpr u64 kMeshDrawIdTagMask = kDynamicMeshDrawIdTag | kRetainedMeshDrawIdTag;
-
-// Receiver/ordering bits carried in Batch::suborder (non-negative i32) so SortSceneBatches
-// places shadow quads after layer-1 floor/water terrain and CanMergeAdjacentBatches never
-// merges batches with mismatched actor/grounded/occluder/water/shadow/receiver state.
-constexpr i32 kSuborderShadowBit = 1 << 28;
-constexpr i32 kSuborderPreserveReceiverBit = 1 << 29;
 constexpr usize kSpriteBatchVertexStride = 6u;
 
 constexpr u32 kReceiverFlagOccluder = 1u;
@@ -573,7 +556,9 @@ bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 s
         if (matched != nullptr && (explicit_dynamic || matched->render_class != kDrawMetaRenderClassActor)) {
             const BatchDrawMeta dm = build_batch_meta(*matched, -1.0f);
             batch_draw_meta[target_batch.order] = dm;
-            target_batch.suborder = PackBatchReceiverSuborder(dm, false, false);
+            const bool preserve_receiver = matched->render_class == kDrawMetaRenderClassEffect &&
+                                           target_batch.blend == sim::BlendMode::Alpha && !target_batch.depth_write;
+            target_batch.suborder = PackBatchReceiverSuborder(dm, false, preserve_receiver);
         }
     };
     for (usize i = world_batch_start; i < fx_batch_start; ++i) {
@@ -824,7 +809,8 @@ bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, const 
         state.custom_scissor = false;
     }
     const auto texture = batch.image ? batch.image : atlas.texture.handle;
-    const auto sampler = batch.use_nearest_sampler ? nearest : linear;
+    const auto sampler = batch.use_nearest_sampler ? (batch.use_repeat_sampler ? nearest_repeat : nearest)
+                                                   : (batch.use_repeat_sampler ? linear_repeat : linear);
     if (!device.CmdBindFragmentSampler(cmd, texture, sampler, 0u)) return false;
     if (args.hdr) {
         const bool has_brightmap = static_cast<bool>(batch.brightmap);

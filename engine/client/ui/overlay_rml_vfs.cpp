@@ -12,6 +12,20 @@
 
 namespace client::internal {
 
+core::Opt<core::Str> ResolveGameUiChromeFilename(core::StrView raw) {
+    constexpr core::StrView kScheme = "game://ui/";
+    const core::usize pos = raw.find(kScheme);
+    if (pos == core::StrView::npos) return std::nullopt;
+    core::StrView slot = raw.substr(pos + kScheme.size());
+    if (const core::usize q = slot.find_first_of("?#"); q != core::StrView::npos) slot = slot.substr(0u, q);
+    if (slot.empty() || slot.contains("..") || slot.contains('/') || slot.contains('\\') || slot.contains('\0')) {
+        return std::nullopt;
+    }
+    if (slot == "window_frame") return core::Str{"window_frame_9slice.png"};
+    if (!slot.contains('.')) return core::Str{slot} + ".png";
+    return core::Str{slot};
+}
+
 void RmlFileBackend::Reset() {
     m_loader = {};
     m_open_files.clear();
@@ -21,8 +35,14 @@ void RmlFileBackend::Reset() {
 Rml::FileHandle RmlFileBackend::Open(const Rml::String& path) {
     if (m_loader.read == nullptr) return 0;
     core::Str data{};
-    const core::Str normalized = NormalizePath(path);
-    if (!m_loader.read(m_loader.ctx, normalized, data)) return 0;
+    if (const auto chrome_file = ResolveGameUiChromeFilename(path); chrome_file.has_value()) {
+        const core::Str cooked = "legacy-cooked/ui/chrome/" + *chrome_file;
+        const core::Str direct = "ui/chrome/" + *chrome_file;
+        if (!m_loader.read(m_loader.ctx, cooked, data) && !m_loader.read(m_loader.ctx, direct, data)) return 0;
+    } else {
+        const core::Str normalized = NormalizePath(path);
+        if (!m_loader.read(m_loader.ctx, normalized, data)) return 0;
+    }
     const auto handle = static_cast<Rml::FileHandle>(m_next_handle++);
     m_open_files.emplace(handle, OpenFile{std::move(data), 0u});
     return handle;

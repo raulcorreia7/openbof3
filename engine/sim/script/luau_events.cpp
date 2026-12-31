@@ -258,15 +258,19 @@ void PushEventTableViews(lua_State* state, Span<const std::pair<StrView, LuauSca
 }
 
 void CallOne(Host& host, StrView mod, int fn_ref, f64 value) {
-    lua_getref(host.l, fn_ref);
-    lua_pushnumber(host.l, value);
-    if (host.CallLuaRef(mod, fn_ref, 1, 0) != 0) lua_pop(host.l, 1);
+    lua_State* st = host.FindModState(mod);
+    if (st == nullptr) return;
+    lua_getref(st, fn_ref);
+    lua_pushnumber(st, value);
+    if (host.CallLuaRef(mod, fn_ref, 1, 0) != 0) lua_pop(st, 1);
 }
 
 void CallOneStructured(Host& host, StrView mod, int fn_ref, Span<const std::pair<Str, LuauScalar>> fields) {
-    lua_getref(host.l, fn_ref);
-    PushEventTable(host.l, fields);
-    if (host.CallLuaRef(mod, fn_ref, 1, 0) != 0) lua_pop(host.l, 1);
+    lua_State* st = host.FindModState(mod);
+    if (st == nullptr) return;
+    lua_getref(st, fn_ref);
+    PushEventTable(st, fields);
+    if (host.CallLuaRef(mod, fn_ref, 1, 0) != 0) lua_pop(st, 1);
 }
 
 int RegistrationResult(lua_State* state, bool ok, int ref) {
@@ -323,77 +327,77 @@ void LuauHost::SetScriptEventHook(ScriptEventHook hook) {
 }
 
 void LuauHost::DispatchEvent(StrID name, Span<const std::pair<StrView, LuauScalar>> fields) {
-    if (!m_impl->l || name.empty()) return;
+    if (name.empty()) return;
     const u64 gen = m_impl->event_handlers_generation;
     const auto it = m_impl->event_handlers.find(name);
     if (it == m_impl->event_handlers.end() || it->second.empty()) return;
     for (const auto& handler : it->second) {
-        lua_getref(m_impl->l, handler.fn_ref);
-        internal::PushEventTableViews(m_impl->l, fields);
-        if (m_impl->CallLuaRef(handler.mod_id, handler.fn_ref, 1, 0) != 0) lua_pop(m_impl->l, 1);
+        lua_State* st = m_impl->FindModState(handler.mod_id);
+        if (st == nullptr) continue;
+        lua_getref(st, handler.fn_ref);
+        internal::PushEventTableViews(st, fields);
+        if (m_impl->CallLuaRef(handler.mod_id, handler.fn_ref, 1, 0) != 0) lua_pop(st, 1);
         if (m_impl->event_handlers_generation != gen) break;
     }
 }
 
 Expected<void, LuauError> LuauHost::DispatchOnInit() {
-    if (!m_impl->l) return {};
     for (const auto& [mod_id, _] : OrderedModsByOrder(*m_impl)) {
         const auto it = m_impl->mods.find(mod_id);
         if (it == m_impl->mods.end() || it->second.on_init_ref == LUA_NOREF) continue;
-        lua_getref(m_impl->l, it->second.on_init_ref);
+        lua_State* st = m_impl->FindModState(mod_id);
+        if (st == nullptr) continue;
+        lua_getref(st, it->second.on_init_ref);
         if (m_impl->CallLuaRef(mod_id, it->second.on_init_ref, 0, 0) != 0) {
-            return std::unexpected(PopLuaError(m_impl->l, "script.on_init failed"));
+            return std::unexpected(PopLuaError(st, "script.on_init failed"));
         }
     }
     return {};
 }
 
 Expected<void, LuauError> LuauHost::DispatchOnLoad() {
-    if (!m_impl->l) return {};
-    lua_State* state = m_impl->l;
     for (const auto& [mod_id, _] : OrderedModsByOrder(*m_impl)) {
         const auto it = m_impl->mods.find(mod_id);
         if (it == m_impl->mods.end() || it->second.on_load_ref == LUA_NOREF) continue;
+        lua_State* state = m_impl->FindModState(mod_id);
+        if (state == nullptr) continue;
         auto& rt = it->second;
         const void* orig_storage = nullptr;
         if (rt.storage_ref != LUA_NOREF) {
             lua_getref(state, rt.storage_ref);
             orig_storage = lua_topointer(state, -1);
             lua_pop(state, 1);
-            m_impl->SetStorageReadOnly(rt.storage_ref, true);
+            m_impl->SetStorageReadOnly(state, rt.storage_ref, true);
         }
         m_impl->in_on_load = true;
         auto guard = core::raii::MakeScopeExit([&] {
             m_impl->in_on_load = false;
-            if (rt.storage_ref != LUA_NOREF) m_impl->SetStorageReadOnly(rt.storage_ref, false);
+            if (rt.storage_ref != LUA_NOREF) m_impl->SetStorageReadOnly(state, rt.storage_ref, false);
         });
         lua_getref(state, rt.on_load_ref);
         if (m_impl->CallLuaRef(mod_id, rt.on_load_ref, 0, 0) != 0) {
             return std::unexpected(PopLuaError(state, "script.on_load failed"));
         }
-        if (orig_storage != nullptr && rt.env_ref != LUA_NOREF) {
-            lua_getref(state, rt.env_ref);
-            lua_rawgetfield(state, -1, "storage");
+        if (orig_storage != nullptr) {
+            lua_rawgetfield(state, LUA_GLOBALSINDEX, "storage");
             const bool replaced = (lua_topointer(state, -1) != orig_storage);
             lua_pop(state, 1);
             if (replaced) {
                 lua_getref(state, rt.storage_ref);
-                lua_setfield(state, -2, "storage");
-                lua_pop(state, 1);
+                lua_setfield(state, LUA_GLOBALSINDEX, "storage");
                 return std::unexpected(LuauError{"script.on_load cannot replace storage"});
             }
-            lua_pop(state, 1);
         }
     }
     return {};
 }
 
 Expected<void, LuauError> LuauHost::DispatchOnConfigurationChanged(const ConfigurationChangeData& diff) {
-    if (!m_impl->l) return {};
-    lua_State* state = m_impl->l;
     for (const auto& [mod_id, _] : OrderedModsByOrder(*m_impl)) {
         const auto it = m_impl->mods.find(mod_id);
         if (it == m_impl->mods.end() || it->second.on_config_changed_ref == LUA_NOREF) continue;
+        lua_State* state = m_impl->FindModState(mod_id);
+        if (state == nullptr) continue;
         lua_getref(state, it->second.on_config_changed_ref);
         lua_createtable(state, 0, 2);
         lua_createtable(state, 0, static_cast<int>(diff.mod_changes.size()));
@@ -437,7 +441,6 @@ const ModGuiTree& LuauHost::GuiTree() const noexcept {
 }
 
 Expected<bool, LuauError> LuauHost::DispatchGuiEvent(const ModGuiEvent& event) {
-    if (!m_impl->l) return false;
     const auto mit = m_impl->mods.find(event.owner_mod);
     if (mit == m_impl->mods.end() || mit->second.reload_generation != event.reload_generation) return false;
     const ModGuiNode* node = m_impl->gui_tree.Find(event.node_id);
@@ -447,7 +450,8 @@ Expected<bool, LuauError> LuauHost::DispatchGuiEvent(const ModGuiEvent& event) {
     const int fn_ref =
         (event.kind == ModGuiEventKind::Click) ? mit->second.gui_click_ref : mit->second.gui_value_changed_ref;
     if (fn_ref == LUA_NOREF) return true;
-    lua_State* state = m_impl->l;
+    lua_State* state = m_impl->FindModState(event.owner_mod);
+    if (state == nullptr) return false;
     constexpr int kGuiEventFieldCount = 5;
     lua_getref(state, fn_ref);
     lua_createtable(state, 0, kGuiEventFieldCount);
@@ -496,14 +500,17 @@ bool LuauHost::Impl::CallbacksLive() const noexcept {
 }
 
 int LuauHost::Impl::CallLuaRef(StrView mod_id, int fn_ref, int nargs, int nresults, const LuauRuleContext* context) {
-    if (!l || fn_ref == LUA_NOREF) return LUA_ERRRUN;
+    if (fn_ref == LUA_NOREF || FindModState(mod_id) == nullptr) return LUA_ERRRUN;
     return Invoke(mod_id, nargs, nresults, true, context);
 }
 
 int LuauHost::Impl::Invoke(StrView mod_id, int nargs, int nresults, bool callback, const LuauRuleContext* context,
                            bool preserve_quota) {
+    ModVm* vm = FindModVm(mod_id);
+    if (vm == nullptr || vm->thread_l == nullptr) return LUA_ERRRUN;
     struct Frame {
         Impl& host;
+        luau_sandbox::QuotaState& quota;
         StrView mod;
         const LuauRuleContext* rule;
         u32 depth;
@@ -514,19 +521,25 @@ int LuauHost::Impl::Invoke(StrView mod_id, int nargs, int nresults, bool callbac
             host.current_mod_id = mod;
             host.active_rule = rule;
             host.callback_dispatch_depth = depth;
-            if (!keep_ticks) host.interrupt_ticks = ticks;
-            host.interrupt_armed = armed;
+            if (!keep_ticks) quota.interrupt_ticks = ticks;
+            quota.interrupt_armed = armed;
         }
     };
-    const bool keep_ticks = preserve_quota && interrupt_armed;
-    const Frame frame{*this,           current_mod_id,  active_rule, callback_dispatch_depth,
-                      interrupt_ticks, interrupt_armed, keep_ticks};
+    const bool keep_ticks = preserve_quota && vm->quota.interrupt_armed;
+    const Frame frame{*this,
+                      vm->quota,
+                      current_mod_id,
+                      active_rule,
+                      callback_dispatch_depth,
+                      vm->quota.interrupt_ticks,
+                      vm->quota.interrupt_armed,
+                      keep_ticks};
     current_mod_id = mod_id;
     active_rule = context;
     if (callback) ++callback_dispatch_depth;
-    if (!keep_ticks) interrupt_ticks = 0;
-    interrupt_armed = true;
-    return lua_pcall(l, nargs, nresults, 0);
+    if (!keep_ticks) vm->quota.interrupt_ticks = 0u;
+    vm->quota.interrupt_armed = true;
+    return lua_pcall(vm->thread_l, nargs, nresults, 0);
 }
 
 Expected<Str, LuauError> LuauHost::ActivateOption(StrView mod_id, StrView id, i32 value) {
@@ -541,7 +554,8 @@ Expected<Str, LuauError> LuauHost::ActivateOption(StrView mod_id, StrView id, i3
 
     const auto callback = rt.option_callbacks.find(option->id);
     if (callback == rt.option_callbacks.end()) return Str{};
-    auto* state = m_impl->l;
+    lua_State* state = m_impl->FindModState(mod_id);
+    if (state == nullptr) return std::unexpected(LuauError{"Mod VM unavailable"});
     lua_getref(state, callback->second);
     if (option->kind == LuauOptionKind::Toggle)
         lua_pushboolean(state, value != 0);

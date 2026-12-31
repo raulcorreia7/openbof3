@@ -167,7 +167,8 @@ Opt<Str> ApplyRuleResult(lua_State* state, LuauRuleContext& ctx, bool& cancelled
 }
 
 void RunRule(Host& host, Host::RuleState& rule, int ref, LuauRuleContext& ctx, bool& cancelled) {
-    auto* state = host.l;
+    lua_State* state = host.FindModState(rule.mod_id);
+    if (state == nullptr) return;
     const int base = lua_gettop(state);
     try {
         lua_getref(state, ref);
