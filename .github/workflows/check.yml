@@ -68,6 +68,20 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends clang-tidy
           fi
+      - name: Install pinned ripwire (GitHub-hosted fallback)
+        if: runner.environment != 'self-hosted'
+        run: |
+          if command -v ripwire >/dev/null 2>&1; then exit 0; fi
+          BIN="$HOME/.local/bin"
+          mkdir -p "$BIN"
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          curl -fsSL -o "$tmp/ripwire.tar.gz" \
+            https://github.com/redhat-et/ripwire/releases/download/v0.7.2/ripwire-0.7.2-linux-x64.tar.gz
+          echo "21c024cedf6131c5407b3f1868d81cfee2efb2c1114a587092cee4dc119a6183  $tmp/ripwire.tar.gz" | sha256sum -c -
+          tar -xzf "$tmp/ripwire.tar.gz" -C "$tmp"
+          install -m 755 "$(find "$tmp" -type f -name ripwire -print -quit)" "$BIN/ripwire"
+          echo "$BIN" >> "$GITHUB_PATH"
       - name: Configure ccache
         run: |
           echo "CCACHE_COMPRESS=1" >> "$GITHUB_ENV"
@@ -130,9 +144,7 @@ jobs:
               clang-tidy -p build/linux-dev --quiet "$file"
             done <<< "$files"
           fi
-          if command -v ripwire >/dev/null 2>&1; then
-            ripwire . --quality-delta
-          fi
+          ripwire . --quality-delta
       - name: Show ccache statistics
         if: always()
         run: ccache -s
