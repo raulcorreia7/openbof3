@@ -89,6 +89,7 @@ public:
     [[nodiscard]] const Str& ShadowDir() const noexcept { return m_shadow_dir; }
     [[nodiscard]] const contract::HostServiceTable& Services() const noexcept { return m_services; }
     [[nodiscard]] const contract::GameModuleContract* ModuleApi() const noexcept { return m_game_module_api; }
+    [[nodiscard]] f64 NativeTickHz() const noexcept;
     [[nodiscard]] SimRuntime& Runtime() noexcept { return m_runtime; }
     [[nodiscard]] const SimRuntime& Runtime() const noexcept { return m_runtime; }
     [[nodiscard]] core::RNGHub* RngHub() const noexcept { return m_rng; }

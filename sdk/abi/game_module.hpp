@@ -259,6 +259,11 @@ inline constexpr float kDefaultNotifyTtlSec = 3.0f;
     return engine_module_supports_exec_dev_command(module_api);
 }
 
+[[nodiscard]] inline double ModuleNativeTickHz(const GameModuleContract* module_api,
+                                               const HostServiceTable* services) noexcept {
+    return engine_module_native_tick_hz(module_api, services);
+}
+
 // Zero-overhead segregated C++23 view over the flat C11 HostServiceTable.
 struct HostServices {
     const HostServiceTable* raw = nullptr;

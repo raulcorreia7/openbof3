@@ -1,0 +1,22 @@
+[pack]
+format_version = 1
+id = "bof3.modern_preset"
+version = "1.0.0"
+sdk_api_version = "1.0"
+type = "mod"
+title = "BOF3 Modern Rules Preset"
+load_after = [
+  "bof3.base",
+  "bof3.world_tier",
+  "bof3.true_hit_2rn",
+  "bof3.drop_pity",
+  "bof3.turn_regen",
+]
+conflicts = ["bof3.vanilla_caps"]
+
+[dependencies]
+"bof3.base" = "1.0.0"
+"bof3.world_tier" = "1.0.0"
+"bof3.true_hit_2rn" = "1.0.0"
+"bof3.drop_pity" = "1.0.0"
+"bof3.turn_regen" = "1.0.0"

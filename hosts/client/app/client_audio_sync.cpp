@@ -304,7 +304,7 @@ PcmCaptureSynth& AcquirePcmSynth(const Client& client, const std::shared_ptr<pla
 void SubmitFramePcm(sim::RenderFrameOutput& frame, Media& media, bool offscreen, bool fast) {
     if (!fast) {
         const auto mode = offscreen ? Media::Playback::Offscreen : Media::Playback::Live;
-        media.Submit(frame.pcm_buffer, frame, mode);
+        media.Submit(frame.pcm_buffer, frame, mode, frame.pcm_sample_rate);
     }
     frame.pcm_buffer.clear();
 }
@@ -515,7 +515,7 @@ void Client::ProcessPlaybackStream(bool fast) {
     }
     if (!fast) {
         const auto mode = m_sim.options.offscreen ? Media::Playback::Offscreen : Media::Playback::Live;
-        m_present.media.Submit(stream->stereo, m_sim.bridge.frame, mode);
+        m_present.media.Submit(stream->stereo, m_sim.bridge.frame, mode, stream->sample_rate);
     }
     stream->stereo = {};
 }
@@ -573,6 +573,9 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
     bool wrote_direct_pcm = had_stream_pcm;
     if (!bridge.frame.pcm_buffer.empty() && bridge.frame.pcm_sample_rate != 0u) {
         WritePcmCapture(bridge.frame.pcm_buffer);
+        if (IsPcmCaptureOpen()) {
+            bridge.frame.counters.emplace_back("sample_rate", bridge.frame.pcm_sample_rate);
+        }
         wrote_direct_pcm = true;
         SubmitFramePcm(bridge.frame, m_present.media, options.offscreen, fast);
     }

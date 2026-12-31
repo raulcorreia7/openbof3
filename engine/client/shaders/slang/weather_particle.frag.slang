@@ -34,7 +34,10 @@ float4 main(FragmentInput input) : SV_Target0
     }
     else
         mask = evalParticleKindMask(kind, p, aa);
-    float a = mask * input.vColor.a;
+    // Soft radial and volume-depth feathering prevents hard quad-intersection seams against terrain/actors.
+    float radial = saturate(1.0 - dot(p, p));
+    float softVolumeFade = smoothstep(0.0, 0.18, radial);
+    float a = saturate(mask * input.vColor.a * lerp(1.0, softVolumeFade, 0.35));
     if (a < 0.004)
     {
         discard;

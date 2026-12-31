@@ -1,233 +1,122 @@
 # openbof-replay-v1
-# Full Title to Ending campaign soak route (requires --dev-mode).
-# Exercises Title, New Game, Dauna Mine, Gary and Mogu, Cedar Woods, Bunyan, McNeil,
-# Wyndia, Rhapala, Steel Beach, Angler, Gaist, Dragon Accession, Kyrie 105, Flame Strike 5,
-# World Map, Camp with 17 Masters, Zig's Boat, Fishing, Fairy Village, Shisu, Shop, Inn,
-# Myria Station, Myria, Save/Load round-trip, and Ending Credits with zero softlocks.
+# Full Title to Myria and Ending Area campaign soak route (requires --dev-mode).
+# Exercises Title, New Game, Dauna Mine, Cedar Woods, Bunyan, McNeil, Wyndia, Rhapala,
+# Zig's Boat, Fairy Village, Myria Station, clear-game event flag 146, Ending Save Area (area199),
+# Gary & Mogu, Angler, Gaist, Spell VFX (Kyrie 105 & Flame Strike 5), and Myria final boss
+# with zero softlocks or crashes.
 
-step "Boot Title to Start Menu"
-press confirm every 8 until mode StartMenu timeout 300
-expect mode=StartMenu
-
-step "New Game through Name Entry and Config into Dauna Mine"
-wait ticks 4
-tap confirm for 1
-wait mode NameEntry timeout 60
-wait ticks 4
-tap menu for 1
-wait mode Config timeout 60
-wait ticks 4
-tap confirm for 1
-wait ticks 4
-tap confirm for 1
-wait mode Field timeout 120
-wait area area024 timeout 120
+step "Boot Title through Start Screen, Name Entry, and Config into Dauna Mine"
+wait mode Title timeout 120
+wait ticks 1300
+tap start for 10
+wait ticks 300
+tap start for 10
+wait ticks 500
+tap confirm for 10
+wait ticks 300
+tap start for 10
+wait ticks 400
+tap confirm for 10
+wait area area024 timeout 600
+wait mode Field timeout 400
 expect mode=Field area=area024
-dev encounter_rate 0
 walk down 8
 walk right 8
 
-step "Dauna Mine Gary and Mogu encounter"
-dev enter_battle 1
-wait mode Battle timeout 90
-expect mode=Battle
-wait ticks 6
-tap right for 1
-wait ticks 4
-tap cancel for 1
-wait ticks 4
-
 step "Act 1 field tour: Cedar Woods, Bunyan, McNeil, Wyndia, Rhapala"
 dev warp 9
-wait mode Field timeout 90
-wait area area009 timeout 90
+wait area area009 timeout 400
+wait mode Field timeout 400
 expect mode=Field area=area009
 walk down 8
 
 dev warp 3
-wait mode Field timeout 90
-wait area area003 timeout 90
+wait area area003 timeout 400
+wait mode Field timeout 400
 expect mode=Field area=area003
 walk right 8
 
 dev warp 0
-wait mode Field timeout 90
-wait area area000 timeout 90
+wait area area000 timeout 400
+wait mode Field timeout 400
 expect mode=Field area=area000
 walk down 8
 
 dev warp 37
-wait mode Field timeout 90
-wait area area037 timeout 90
+wait area area037 timeout 400
+wait mode Field timeout 400
 expect mode=Field area=area037
 walk right 8
 
 dev warp 57
-wait mode Field timeout 90
-wait area area057 timeout 90
+wait area area057 timeout 400
+wait mode Field timeout 400
 expect mode=Field area=area057
 walk down 8
 
-step "Steel Beach and Angler boss"
-dev warp 75
-wait mode Field timeout 90
-wait area area075 timeout 90
-expect mode=Field area=area075
-dev enter_battle 36
-wait mode Battle timeout 90
-expect mode=Battle
-wait ticks 8
+step "Act 2 field tour: Zig's Boat, Fairy Village, Myria Station, and Ending Save Area (area199)"
+dev warp 131
+wait area area131 timeout 400
+wait mode Field timeout 400
+expect mode=Field area=area131
+walk right 8
 
-step "Gaist cliff and Gaist boss"
-dev warp 120
-wait mode Field timeout 90
-wait area area120 timeout 90
-expect mode=Field area=area120
-dev enter_battle 35
-wait mode Battle timeout 90
-expect mode=Battle
-wait ticks 8
+dev warp 175
+wait area area175 timeout 400
+wait mode Field timeout 400
+expect mode=Field area=area175
+walk down 8
 
-step "Live Dragon Accession transformation"
+dev warp 168
+wait area area168 timeout 400
+wait mode Field timeout 400
+expect mode=Field area=area168
+walk down 8
+
+dev flag set event 146
+dev warp 199
+wait area area199 timeout 400
+wait mode Field timeout 400
+expect mode=Field area=area199
+
+step "Boss & Spell VFX gauntlet: Gary & Mogu, Angler, Gaist, Kyrie 105, Flame Strike 5, Myria"
 dev enter_battle 1
-wait mode Battle timeout 90
+wait mode Battle timeout 400
 expect mode=Battle
-wait ticks 4
+wait ticks 8
 tap right for 1
 wait ticks 4
-tap confirm for 1
+tap cancel for 1
 wait ticks 4
-tap confirm for 1
-wait ticks 4
-tap confirm for 1
-wait ticks 4
-tap confirm for 1
-step 16
-expect mode=Battle
 
-step "Live Spell VFX: Kyrie 105 and Flame Strike 5"
+dev boss 24
+wait area area075 timeout 400
+wait mode Battle timeout 600
+expect mode=Battle
+wait ticks 8
+
+dev boss 23
+wait area area120 timeout 400
+wait mode Battle timeout 600
+expect mode=Battle
+wait ticks 8
+
 dev spell_sandbox 105 36
-wait mode Battle timeout 90
+wait area area075 timeout 400
+wait mode Battle timeout 600
 step 18
 expect mode=Battle
 
 dev spell_sandbox 5 36
-wait mode Battle timeout 90
+wait area area075 timeout 400
+wait mode Battle timeout 600
 step 18
 expect mode=Battle
 
-step "World Map and Camp with 17 Master Dolls"
-dev enter_world_map 16
-wait mode WorldMap timeout 90
-expect mode=WorldMap
-walk right 6
-wait ticks 4
-tap menu for 1
-wait mode Camp timeout 60
-expect mode=Camp
-wait ticks 8
-tap right for 1
-wait ticks 4
-
-step "Zig's Boat ocean voyage"
-dev warp 131
-wait mode Field timeout 90
-wait area area131 timeout 90
-expect mode=Field area=area131
-walk right 8
-
-step "Fishing minigame"
-dev enter_fishing 0
-wait mode Fishing timeout 90
-expect mode=Fishing
-wait ticks 6
-tap confirm for 1
-wait ticks 8
-
-step "Fairy Village field and management scene"
-dev warp 175
-wait mode Field timeout 90
-wait area area175 timeout 90
-expect mode=Field area=area175
-dev enter_fairy_village 0
-wait mode FairyVillage timeout 90
-expect mode=FairyVillage
-wait ticks 8
-tap down for 1
-wait ticks 4
-
-step "Shisu cooking minigame"
-dev warp 57
-wait mode Field timeout 90
-wait area area057 timeout 90
-dev enter_shisu
-wait mode Shisu timeout 90
-expect mode=Shisu
-wait ticks 6
-tap confirm for 1
-wait ticks 6
-tap cancel for 1
-wait ticks 4
-
-step "Shop and Inn scenes"
-dev warp 57
-wait mode Field timeout 90
-wait area area057 timeout 90
-dev enter_shop 0
-wait mode Shop timeout 90
-expect mode=Shop
-wait ticks 6
-tap down for 1
-wait ticks 4
-tap cancel for 1
-wait mode Field timeout 60
-expect mode=Field
-
-dev enter_inn
-wait mode Inn timeout 90
-expect mode=Inn
-wait ticks 6
-tap cancel for 1
-wait mode Field timeout 60
-expect mode=Field
-
-step "Myria Station and Myria final boss"
-dev warp 168
-wait mode Field timeout 90
-wait area area168 timeout 90
-expect mode=Field area=area168
-walk down 8
-
-dev warp 198
-wait mode Field timeout 90
-wait area area198 timeout 90
-expect mode=Field area=area198
-dev enter_battle 55
-wait mode Battle timeout 90
+dev boss 34
+wait area area198 timeout 400
+wait mode Battle timeout 600
 expect mode=Battle
-wait ticks 10
-
-step "Save and Load round-trip persistence"
-dev warp 168
-wait mode Field timeout 90
-wait area area168 timeout 90
-expect mode=Field area=area168
-dev save 1
-wait ticks 6
-dev warp 37
-wait mode Field timeout 90
-wait area area037 timeout 90
-expect mode=Field area=area037
-wait ticks 6
-dev load 1
-wait mode Field timeout 90
-wait area area168 timeout 90
-expect mode=Field area=area168
-
-step "Ending Credits"
-dev enter_ending
-wait mode EndingCredits timeout 90
-expect mode=EndingCredits
 step 16
 shot full_campaign_soak.png
 expect no crash

@@ -26,6 +26,35 @@ void Present(sim::RenderFrameOutput& frame, const sim::RenderImage& image, u32 w
     out.y = (1.0f - out.h) * 0.5f;
 }
 
+void PushOffscreenBlocking(core::audio::AdaptiveRingResampler& resampler, const i16* data, u32 total_frames) {
+    using namespace std::chrono_literals;
+    u32 pushed = 0u;
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (pushed < total_frames) {
+        const u32 accepted = resampler.PushS16(data + static_cast<usize>(pushed) * 2u, total_frames - pushed);
+        pushed += accepted;
+        if (pushed < total_frames) {
+            if (std::chrono::steady_clock::now() >= deadline) {
+                throw std::runtime_error("audio device stopped draining offscreen playback");
+            }
+            std::this_thread::sleep_for(4ms);
+        }
+    }
+}
+
+[[nodiscard]] u32 ResolveSubmitSampleRate(u32 explicit_rate, u32 frame_rate, u32 device_rate) noexcept {
+    if (explicit_rate > 0u) return explicit_rate;
+    return frame_rate > 0u ? frame_rate : device_rate;
+}
+
+template <typename PlaylistT>
+void ConfigureStartupClip(PlaylistT& playlist, const std::vector<AudioClip>& clips, bool expect_continuous) {
+    if (expect_continuous || clips.empty() || clips.front().pcm_interleaved.empty()) return;
+    playlist.startup = &clips.front();
+    playlist.score.Request(std::nullopt);
+    playlist.score.Update(playlist);
+}
+
 } // namespace
 
 Media::Media() : m_impl(core::MakeHeapBox<Impl>()) {}
@@ -94,7 +123,10 @@ void Media::ApplyAudioCommand(const sim::AudioCommand& cmd, sim::RenderFrameOutp
         PlayVoiceCommand(cmd, frame.audio_mix.listener_pos);
         break;
     case sim::AudioCommand::Kind::SetReverb:
-        if (m_audio) m_audio->SetReverbEnabled(cmd.mode != 0u);
+        // Avoid double reverb on top of continuous game-mixed PCM (e.g., SPU StudioFloat32 reverb).
+        if (m_audio && !m_impl->playlist.continuous.load(std::memory_order_acquire)) {
+            m_audio->SetReverbEnabled(cmd.mode != 0u);
+        }
         break;
     case sim::AudioCommand::Kind::SetVoiceParams:
         ApplyVoiceParams(cmd);
@@ -112,22 +144,21 @@ void Media::ApplyFrameAudio(sim::RenderFrameOutput& frame) {
 }
 
 bool Media::Open(const platform::os::DynLib& adapter, cstr source, cstr movie_path, std::vector<Str>* catalog,
-                 bool mute_audio, u32 stream_rate, const io::AsyncVFS* vfs, bool capture_pcm) {
+                 bool mute_audio, u32 stream_rate, const io::AsyncVFS* vfs, bool capture_pcm,
+                 bool expect_continuous_pcm) {
     if (m_audio && m_audio->IsOutputStreamOpen()) return false;
     const bool skip_audio_synth = mute_audio && !capture_pcm;
+    const bool expect_continuous = (stream_rate != 0u) || expect_continuous_pcm;
     m_impl->playlist.skip_audio_decode = skip_audio_synth;
-    m_impl->playlist.continuous = stream_rate != 0;
+    m_impl->playlist.continuous.store(expect_continuous, std::memory_order_release);
     const u32 target_rate = stream_rate ? stream_rate : 48000u;
     m_audio = core::MakeHeapBox<SoundWorld>(target_rate);
+    m_impl->playlist.pcm_resampler.Configure(target_rate, target_rate);
     if (!m_impl->playlist.LoadAudioAssets(adapter, source, m_clips, catalog, !skip_audio_synth)) return false;
     if (!skip_audio_synth && m_clips.empty() && vfs != nullptr && !adapter.IsLoaded()) {
         LoadVfsAudioClips(*vfs, target_rate, m_clips);
     }
-    if (!m_clips.empty() && !m_clips.front().pcm_interleaved.empty()) {
-        m_impl->playlist.startup = &m_clips.front();
-        m_impl->playlist.score.Request(std::nullopt);
-        m_impl->playlist.score.Update(m_impl->playlist);
-    }
+    ConfigureStartupClip(m_impl->playlist, m_clips, expect_continuous);
     if (!m_impl->playlist.OpenConfiguredMovie(adapter, movie_path, m_movie, *m_audio, m_opening_skip_mask))
         return false;
     if (!m_movie && !m_impl->playlist.Attach(*m_audio)) return false;
@@ -170,30 +201,27 @@ void Media::SkipMovie() {
     m_movie_state = MoviePlaybackState::Idle;
 }
 
-void Media::Submit(Span<const i16> stereo, sim::RenderFrameOutput& frame, Playback mode) {
-    if (stereo.empty() || !m_audio->IsOutputStreamOpen() || (m_movie && m_movie->decoder)) return;
-    m_impl->playlist.continuous = true;
+void Media::Submit(Span<const i16> stereo, sim::RenderFrameOutput& frame, Playback mode, u32 source_sample_rate) {
+    if (stereo.empty() || !m_audio || !m_audio->IsOutputStreamOpen() || (m_movie && m_movie->decoder)) return;
     auto& sink = m_impl->playlist;
-    sink.submitted += stereo.size() / 2u;
-    for (usize i = 0; i + 1 < stereo.size(); i += 2) {
-        const Vec2 sample{static_cast<f32>(stereo[i]) / 32768.0f, static_cast<f32>(stereo[i + 1]) / 32768.0f};
-        if (sink.pcm.Push(sample)) continue;
-        if (mode == Playback::Live) {
-            sink.dropped += (stereo.size() - i) / 2u;
-            break;
-        }
-        using namespace std::chrono_literals;
-        const auto deadline = std::chrono::steady_clock::now() + 2s;
-        while (!sink.pcm.Push(sample)) {
-            if (std::chrono::steady_clock::now() >= deadline) {
-                throw std::runtime_error("audio device stopped draining offscreen playback");
-            }
-            std::this_thread::sleep_for(4ms);
-        }
+    const u32 src_rate = ResolveSubmitSampleRate(source_sample_rate, frame.pcm_sample_rate, m_audio->SampleRate());
+    sink.pcm_resampler.SetSourceSampleRate(src_rate);
+    sink.pcm_resampler.SetOutputSampleRate(m_audio->SampleRate());
+    sink.continuous.store(true, std::memory_order_release);
+    // Avoid double DC-blocking, limiting, or reverb in SoundWorld on top of continuous game-mixed PCM.
+    m_audio->SetStudioMastering(false);
+    m_audio->SetReverbEnabled(false);
+
+    const u32 total_frames = static_cast<u32>(stereo.size() / 2u);
+    sink.submitted += total_frames;
+    if (mode == Playback::Live) {
+        (void)sink.pcm_resampler.PushS16(stereo.data(), total_frames);
+    } else {
+        PushOffscreenBlocking(sink.pcm_resampler, stereo.data(), total_frames);
     }
     frame.counters.emplace_back("pcm", sink.submitted);
-    frame.counters.emplace_back("dropped_pcm", sink.dropped);
-    frame.counters.emplace_back("pcm_underruns", sink.underruns.load(std::memory_order_relaxed));
+    frame.counters.emplace_back("dropped_pcm", sink.pcm_resampler.DroppedFrames());
+    frame.counters.emplace_back("pcm_underruns", sink.pcm_resampler.UnderrunCount());
 }
 
 bool Media::PresentOpening(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height) {
@@ -258,6 +286,10 @@ void Media::SetAudioMastering(bool studio_mastering, bool audio_ducking) noexcep
     if (!m_audio) return;
     m_audio->SetStudioMastering(studio_mastering);
     m_audio->SetAudioDucking(audio_ducking);
+}
+
+bool Media::IsAudioActive() const noexcept {
+    return m_audio && m_audio->IsOutputStreamOpen() && !m_audio->IsMuted() && !m_audio->IsPaused();
 }
 
 void Media::Shutdown() noexcept {

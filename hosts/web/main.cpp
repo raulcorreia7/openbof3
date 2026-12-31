@@ -1,3 +1,5 @@
+#include <engine/core/audio_ramp.hpp>
+#include <engine/core/audio_resampler.hpp>
 #include <engine/core/constants.hpp>
 #include <engine/core/json/json.hpp>
 #include <engine/core/math/vector.hpp>
@@ -30,6 +32,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <vector>
@@ -490,6 +493,162 @@ struct WebFrameProjectionStats {
     u32 vertex_count = 0u;
 };
 
+struct WebAudioStream {
+    static constexpr u32 kDefaultSampleRateHz = 48000u;
+    static constexpr u32 kMinSampleRateHz = 8000u;
+    static constexpr u32 kMaxSampleRateHz = 192000u;
+    static constexpr u32 kChannels = 2u;
+    static constexpr usize kRingCapacityFrames = 32768u;
+    static constexpr usize kRingMask = kRingCapacityFrames - 1u;
+    static constexpr usize kDrainScratchFrames = 4096u;
+
+    std::vector<f32> ring;
+    std::vector<f32> drain_scratch;
+    core::audio::CosineRampEnvelope ramp{};
+    core::audio::AdaptiveRingResampler resampler{};
+    u32 output_sample_rate = kDefaultSampleRateHz;
+    usize read_pos = 0u;
+    usize write_pos = 0u;
+    usize buffered_frames = 0u;
+    f64 phase_l = 0.0;
+    f64 phase_r = 0.0;
+    f64 chime_phase = 0.0;
+    f32 chime_env = 0.0f;
+    f32 last_master_gain = 1.0f;
+    bool last_mono = false;
+    bool real_pcm_active = false;
+    bool paused = false;
+    bool muted = false;
+
+    void Reset();
+    void SetOutputSampleRate(u32 hz) noexcept;
+    [[nodiscard]] u32 OutputSampleRate() const noexcept { return output_sample_rate; }
+    void SetPaused(bool next_paused) noexcept { paused = next_paused; }
+    void SetMuted(bool next_muted) noexcept { muted = next_muted; }
+    void StepTick(sim::RenderFrameOutput& frame, SessionPhase phase, u32 pressed_mask);
+    [[nodiscard]] u32 AvailableFrames() const noexcept {
+        return real_pcm_active ? resampler.AvailableOutputFrames() : static_cast<u32>(buffered_frames);
+    }
+    [[nodiscard]] u32 Drain(float* out_interleaved, u32 max_frames) noexcept;
+};
+
+void WebAudioStream::Reset() {
+    ring.assign(kRingCapacityFrames * kChannels, 0.0f);
+    drain_scratch.assign(kDrainScratchFrames * kChannels, 0.0f);
+    ramp.Configure(output_sample_rate);
+    ramp.TriggerFadeIn(1.0f);
+    resampler.Configure(output_sample_rate, output_sample_rate, 0.0f);
+    read_pos = 0u;
+    write_pos = 0u;
+    buffered_frames = 0u;
+    phase_l = 0.0;
+    phase_r = 0.0;
+    chime_phase = 0.0;
+    chime_env = 0.0f;
+    last_master_gain = 1.0f;
+    last_mono = false;
+    real_pcm_active = false;
+}
+
+void WebAudioStream::SetOutputSampleRate(u32 hz) noexcept {
+    const u32 clamped = std::clamp(hz, kMinSampleRateHz, kMaxSampleRateHz);
+    if (clamped == output_sample_rate) return;
+    output_sample_rate = clamped;
+    ramp.Configure(output_sample_rate);
+    resampler.SetOutputSampleRate(output_sample_rate);
+}
+
+void RenderWebDemoAudioTick(WebAudioStream& s, const sim::RenderFrameOutput& frame, SessionPhase phase,
+                            u32 pressed_mask) {
+    s.ramp.SetTarget((s.paused || s.muted) ? 0.0f : s.last_master_gain);
+    const bool chime_on = !frame.audio_commands.empty() ||
+                          ((pressed_mask & (sim::HostInputConfirm | sim::HostInputCancel | sim::HostInputMenu)) != 0u);
+    if (chime_on) s.chime_env = 0.14f;
+
+    const u32 frames = std::max<u32>(1u, static_cast<u32>(std::llround(static_cast<f64>(s.output_sample_rate) / 60.0)));
+    const f64 base_hz = (phase == SessionPhase::Battle) ? 164.81 : ((phase == SessionPhase::Menu) ? 196.0 : 130.81);
+    const f64 inv_sr = (2.0 * std::numbers::pi) / static_cast<f64>(s.output_sample_rate);
+    const f64 step_l = base_hz * inv_sr;
+    const f64 step_r = (base_hz * 1.498307) * inv_sr;
+    const f64 step_chime = 523.25 * inv_sr;
+    constexpr f32 kAmbientGain = 0.035f;
+    constexpr f32 kChimeDecay = 0.9992f;
+
+    for (u32 i = 0u; i < frames; ++i) {
+        const f32 chime = static_cast<f32>(std::sin(s.chime_phase)) * s.chime_env;
+        f32 l = static_cast<f32>(std::sin(s.phase_l)) * kAmbientGain + chime;
+        f32 r = static_cast<f32>(std::sin(s.phase_r)) * kAmbientGain + chime * 0.9f;
+        if (frame.audio_mix.mono) l = r = 0.5f * (l + r);
+        s.ramp.ProcessStereoFrame(l, r);
+
+        s.phase_l = std::fmod(s.phase_l + step_l, 2.0 * std::numbers::pi);
+        s.phase_r = std::fmod(s.phase_r + step_r, 2.0 * std::numbers::pi);
+        s.chime_phase = std::fmod(s.chime_phase + step_chime, 2.0 * std::numbers::pi);
+        s.chime_env = (s.chime_env * kChimeDecay < 1e-5f) ? 0.0f : (s.chime_env * kChimeDecay);
+
+        if (s.buffered_frames >= WebAudioStream::kRingCapacityFrames) {
+            s.read_pos = (s.read_pos + 1u) & WebAudioStream::kRingMask;
+            --s.buffered_frames;
+        }
+        s.ring[s.write_pos * WebAudioStream::kChannels] = l;
+        s.ring[s.write_pos * WebAudioStream::kChannels + 1u] = r;
+        s.write_pos = (s.write_pos + 1u) & WebAudioStream::kRingMask;
+        ++s.buffered_frames;
+    }
+}
+
+void WebAudioStream::StepTick(sim::RenderFrameOutput& frame, SessionPhase phase, u32 pressed_mask) {
+    if (ring.empty()) Reset();
+    const f32 mix_master = std::clamp(frame.audio_mix.master, 0.0f, 1.0f);
+    last_master_gain = mix_master > 0.0f ? mix_master : 1.0f;
+    last_mono = frame.audio_mix.mono;
+
+    if (frame.pcm_sample_rate > 0u) {
+        real_pcm_active = true;
+        resampler.SetSourceSampleRate(frame.pcm_sample_rate);
+        resampler.SetOutputSampleRate(output_sample_rate);
+        const u32 pcm_frames = static_cast<u32>(frame.pcm_buffer.size() / kChannels);
+        if (pcm_frames > 0u) (void)resampler.PushS16(frame.pcm_buffer.data(), pcm_frames);
+        frame.pcm_buffer.clear();
+        return;
+    }
+    if (!real_pcm_active) RenderWebDemoAudioTick(*this, frame, phase, pressed_mask);
+}
+
+u32 WebAudioStream::Drain(float* out_interleaved, u32 max_frames) noexcept {
+    if (ring.empty() || max_frames == 0u) return 0u;
+    float* dst = out_interleaved;
+    u32 limit = max_frames;
+    if (dst == nullptr) {
+        if (drain_scratch.empty()) return 0u;
+        dst = drain_scratch.data();
+        limit = std::min<u32>(limit, static_cast<u32>(drain_scratch.size() / kChannels));
+    }
+    if (real_pcm_active) {
+        const u32 to_pull = std::min(limit, resampler.AvailableOutputFrames());
+        if (to_pull == 0u) return 0u;
+        resampler.Pull(dst, to_pull, paused, muted, last_master_gain);
+        if (last_mono) {
+            for (u32 i = 0u; i < to_pull; ++i) {
+                const f32 mid =
+                    0.5f * (dst[static_cast<usize>(i) * kChannels] + dst[static_cast<usize>(i) * kChannels + 1u]);
+                dst[static_cast<usize>(i) * kChannels] = mid;
+                dst[static_cast<usize>(i) * kChannels + 1u] = mid;
+            }
+        }
+        return to_pull;
+    }
+    if (buffered_frames == 0u) return 0u;
+    const u32 to_copy = static_cast<u32>(std::min<usize>(limit, buffered_frames));
+    for (u32 i = 0u; i < to_copy; ++i) {
+        dst[static_cast<usize>(i) * kChannels] = ring[read_pos * kChannels];
+        dst[static_cast<usize>(i) * kChannels + 1u] = ring[read_pos * kChannels + 1u];
+        read_pos = (read_pos + 1u) & kRingMask;
+    }
+    buffered_frames -= to_copy;
+    return to_copy;
+}
+
 struct WebRuntime {
     std::unique_ptr<rhi::Device> device;
     std::array<rhi::PipelineHandle, kWebBlendModeCount> blend_psos{};
@@ -502,6 +661,7 @@ struct WebRuntime {
     sim::DevCommandRegistry dev_registry{};
     sim::RewindBuffer rewind{sim::RewindConfig{.capacity = kWebRewindCapacity}};
     WebSceneSession builtin_session{};
+    WebAudioStream audio_stream{};
     std::vector<WebVertex> frame_vertices;
     std::vector<WebDrawBatch> frame_batches;
     std::array<f32, 4u> frame_clear_color{0.06f, 0.09f, 0.13f, 1.0f};
@@ -888,13 +1048,16 @@ void step_once(WebRuntime& rt) {
 
     ++rt.ticks;
     if (ModuleActive(rt)) {
-        rt.host->Tick(core::kFixedSimDt);
+        const f64 native_hz = rt.host->NativeTickHz();
+        const f64 tick_dt = native_hz > 0.0 ? (1.0 / native_hz) : core::kFixedSimDt;
+        rt.host->Tick(tick_dt);
         rt.host->RenderExtract(1.0);
     } else {
         rt.runtime.Tick(core::kFixedSimDt);
         rt.builtin_session.Step(rt.ticks, rt.input_mask, rt.active_preset, bridge.frame);
     }
 
+    rt.audio_stream.StepTick(bridge.frame, rt.builtin_session.phase, bridge.input.pressed_mask);
     render_one_frame(rt);
     UpdateDigestAndRewind(rt);
 }
@@ -959,6 +1122,7 @@ int host_web_init(u32 width, u32 height) {
     }
 #endif
     rt->builtin_session.Reset();
+    rt->audio_stream.Reset();
     RegisterWebDevCommands(*rt);
     RefreshFrame(*rt);
 
@@ -1646,7 +1810,40 @@ WEB_HOST_KEEPALIVE void host_web_reset() {
     rt.playing_slice = false;
     rt.state_loaded = false;
     rt.builtin_session.Reset();
+    rt.audio_stream.Reset();
     RefreshFrame(rt);
+}
+
+WEB_HOST_KEEPALIVE void host_web_set_output_sample_rate(u32 hz) {
+    if (g_runtime == nullptr || hz == 0u) return;
+    g_runtime->audio_stream.SetOutputSampleRate(hz);
+}
+
+WEB_HOST_KEEPALIVE u32 host_web_pcm_sample_rate() {
+    return g_runtime != nullptr ? g_runtime->audio_stream.OutputSampleRate() : WebAudioStream::kDefaultSampleRateHz;
+}
+
+WEB_HOST_KEEPALIVE u32 host_web_pcm_available_frames() {
+    u32 frames = 0u;
+    if (g_runtime) frames = g_runtime->audio_stream.AvailableFrames();
+    return frames;
+}
+
+WEB_HOST_KEEPALIVE const float* host_web_pcm_buffer_ptr() {
+    auto* stream = g_runtime != nullptr ? &g_runtime->audio_stream : nullptr;
+    return (stream != nullptr && !stream->drain_scratch.empty()) ? stream->drain_scratch.data() : nullptr;
+}
+
+WEB_HOST_KEEPALIVE u32 host_web_pcm_drain(float* out_interleaved, u32 max_frames) {
+    return g_runtime != nullptr ? g_runtime->audio_stream.Drain(out_interleaved, max_frames) : 0u;
+}
+
+WEB_HOST_KEEPALIVE void host_web_set_paused(int paused) {
+    if (g_runtime != nullptr) g_runtime->audio_stream.SetPaused(paused != 0);
+}
+
+WEB_HOST_KEEPALIVE void host_web_set_muted(int muted) {
+    if (g_runtime != nullptr) g_runtime->audio_stream.SetMuted(muted != 0);
 }
 
 WEB_HOST_KEEPALIVE int host_web_quick_save(u32 slot) {

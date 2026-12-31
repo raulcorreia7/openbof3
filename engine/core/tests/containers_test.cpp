@@ -138,6 +138,8 @@ TEST_CASE("containers: BitSet, LRU, StringMap, Arena, SlotMap, TagSet, ModBag") 
     CHECK(other == bits);
     other.Reset();
     CHECK(other.None());
+    bits.Set();
+    CHECK(bits.All());
 
     // BoundedLRUCache, StringMap/Set, buffer Arena.
     BoundedLRUCache<i32, i32> lru{4u};

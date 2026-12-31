@@ -93,35 +93,50 @@ void Media::Playlist::Update(const sim::RenderFrameOutput& frame) {
     }
 }
 
-void Media::Playlist::Mix(void* user, float* output, u32 count, u32 channels, u32) {
-    if (channels != 2) return;
-    auto& self = *static_cast<Playlist*>(user);
-    if (self.continuous) {
-        constexpr usize kPcmPrimeFrames = 2048u;
-        // Accumulate a short lead on startup and after a missed callback.
-        if (!self.primed && self.pcm.size() < kPcmPrimeFrames) return;
-        self.primed = true;
-        Vec2 value{};
-        for (usize i = 0; i < count; ++i) {
-            if (!self.pcm.Pop(value)) {
-                self.underruns.fetch_add(1, std::memory_order_relaxed);
-                self.primed = false;
-                break;
-            }
-            output[2 * i] = value.x;
-            output[2 * i + 1] = value.y;
+void Media::Playlist::MixContinuousPcmRt(float* output, u32 count, u32 /*channels*/) noexcept {
+    pcm_resampler.Pull(output, count, false, false, 1.0f);
+}
+
+void Media::Playlist::MixTracksRt(float* output, u32 count, u32 channels) noexcept {
+    const auto& background = score.Acquire();
+    const auto& selection = preview.Acquire();
+    const auto samples = usize{count} * channels;
+    const f32 music_scale = music_gain.load(std::memory_order_relaxed);
+    // A one-shot can end partway through the device buffer. Resume the
+    // paused score at its next sample without a block of silence, applying a cosine fade on transitions.
+    const auto played = preview.Render(selection, output, samples, music_scale);
+    const u32 active_id = played ? selection.id : background.id;
+    if (active_id != last_active_id) {
+        last_active_id = active_id;
+        track_ramp.TriggerFadeIn(1.0f);
+    }
+    if (played > 0u) {
+        track_ramp.ProcessInterleaved(output, static_cast<u32>(played / channels), channels);
+    }
+    if (played < samples) {
+        if (played > 0u) track_ramp.TriggerFadeIn(1.0f);
+        const auto score_rendered = score.Render(background, output + played, samples - played, music_scale);
+        if (score_rendered > 0u) {
+            track_ramp.ProcessInterleaved(output + played, static_cast<u32>(score_rendered / channels), channels);
         }
+    }
+    active.store(active_id, std::memory_order_relaxed);
+}
+
+void Media::Playlist::Mix(void* user, float* output, u32 count, u32 channels, u32 sample_rate) {
+    if (channels != 2 || count == 0u) return;
+    auto& self = *static_cast<Playlist*>(user);
+    const u32 effective_rate = sample_rate > 0u ? sample_rate : core::audio::kDefaultRampSampleRateHz;
+    if (self.ramp_sample_rate != effective_rate) {
+        self.ramp_sample_rate = effective_rate;
+        self.track_ramp.Configure(effective_rate);
+    }
+    if (self.continuous.load(std::memory_order_acquire)) {
+        self.pcm_resampler.SetOutputSampleRate(effective_rate);
+        self.MixContinuousPcmRt(output, count, channels);
         return;
     }
-    const auto& background = self.score.Acquire();
-    const auto& selection = self.preview.Acquire();
-    const auto samples = usize{count} * channels;
-    const f32 music_scale = self.music_gain.load(std::memory_order_relaxed);
-    // A one-shot can end partway through the device buffer. Resume the
-    // paused score at its next sample without a block of silence.
-    const auto played = self.preview.Render(selection, output, samples, music_scale);
-    if (played < samples) self.score.Render(background, output + played, samples - played, music_scale);
-    self.active.store(played ? selection.id : background.id, std::memory_order_relaxed);
+    self.MixTracksRt(output, count, channels);
 }
 
 bool Media::Playlist::Attach(SoundWorld& audio) {

@@ -37,13 +37,15 @@ public:
 
     [[nodiscard]] bool Open(const platform::os::DynLib& adapter, cstr source, cstr movie_path = nullptr,
                             std::vector<Str>* catalog = nullptr, bool mute_audio = false, u32 stream_rate = 0,
-                            const io::AsyncVFS* vfs = nullptr, bool capture_pcm = false);
+                            const io::AsyncVFS* vfs = nullptr, bool capture_pcm = false,
+                            bool expect_continuous_pcm = false);
     // A host-owned opening precedes the first game tick. Catalog previews run in the game.
     [[nodiscard]] bool PresentOpening(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height);
     enum class Playback { Live, Offscreen };
-    void Submit(Span<const i16> stereo, sim::RenderFrameOutput& frame, Playback mode);
+    void Submit(Span<const i16> stereo, sim::RenderFrameOutput& frame, Playback mode, u32 source_sample_rate = 0u);
     void ApplyFrameAudio(sim::RenderFrameOutput& frame);
     void SetAudioMastering(bool studio_mastering, bool audio_ducking) noexcept;
+    [[nodiscard]] bool IsAudioActive() const noexcept;
     void BindVideoProvider(sim::HostBridge& bridge, const io::AsyncVFS* vfs) noexcept;
     void Update(sim::RenderFrameOutput& frame, f64 dt, u32 width = 1280, u32 height = 720);
     [[nodiscard]] AudioMeterSnapshot MeterSnapshot() const noexcept {

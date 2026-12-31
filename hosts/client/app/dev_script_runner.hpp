@@ -128,6 +128,9 @@ private:
     [[nodiscard]] sim::DevCommandResult HandleCaptureStill(StrView args);
     [[nodiscard]] sim::DevCommandResult HandleCapturePair(StrView args);
     [[nodiscard]] sim::DevCommandResult HandleCaptureAllSpells(StrView args);
+    [[nodiscard]] bool RunSpellCapturePass(bool vanilla, u32 spell_id, u32 lead_in, u32 cast_ticks, u32 reaction_settle,
+                                           StrView frames_dir, StrView peak_still, Str& out_before, Str& out_after,
+                                           bool& cast_ok, u32& out_lead, u32& out_cast, u32& out_settle);
     [[nodiscard]] bool EvaluatePredicate(StrView expr, Str& out_detail);
     [[nodiscard]] core::Opt<Str> LookupFieldString(StrView field);
 

@@ -637,7 +637,7 @@ constexpr StrView kCookCacheLegacyIndex = "index.json";
 void PersistStartupCookCache(const core::cook::StartupAssetCooker& cooker, const fs::path& cache_dir) {
     std::error_code ec;
     fs::create_directories(cache_dir, ec);
-    const std::vector<byte> serialized = cooker.SerializeCacheIndexBinary();
+    const std::vector<byte> serialized = cooker.SerializeCacheIndexBinaryCompressed();
     std::ofstream out(cache_dir / kCookCacheBinaryIndex, std::ios::binary | std::ios::trunc);
     if (!out.write(reinterpret_cast<const char*>(serialized.data()), static_cast<std::streamsize>(serialized.size()))) {
         return;

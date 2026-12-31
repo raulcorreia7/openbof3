@@ -509,7 +509,8 @@ void Client::Run() {
         }
         StepPacedFrame(schedule, present_schedule, fixed_clock, decoupled_present, frame_dt);
         NotifyClientWatchdogBeat(*this);
-        if (allow_bg_throttle && !m_present.window.HasFocus()) {
+        const bool live_audio_active = !options.mute_audio && m_present.media.IsAudioActive();
+        if (allow_bg_throttle && !live_audio_active && !m_present.window.HasFocus()) {
             m_present.window.WaitEventTimeoutMs(kUnfocusedThrottleMs);
         }
     }

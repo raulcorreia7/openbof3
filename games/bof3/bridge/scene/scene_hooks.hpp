@@ -30,6 +30,7 @@ struct BattleAuraAnchor {
 
 [[nodiscard]] ::core::Span<const BattleAuraAnchor> CurrentBattleAuraAnchors() noexcept;
 [[nodiscard]] bool HasRecentFieldOwners() noexcept;
+[[nodiscard]] f32 CurrentFieldCameraPitchRad() noexcept;
 
 void InstallFieldSceneHooks() noexcept;
 void ResetFieldSceneCaches() noexcept;

@@ -18,6 +18,8 @@ constexpr std::pair<u32, StrView> kActionNames[] = {
     {InputKeyCancel, "cancel"},
     {InputKeyMenu, "menu"},
     {InputKeySelect, "select"},
+    {InputKeyLeftTrigger, "left_trigger"},
+    {InputKeyRightTrigger, "right_trigger"},
     {InputKeyLeftStick, "left_stick"},
     {InputKeyRightStick, "right_stick"},
     {InputKeyAction, "action"},
@@ -43,14 +45,8 @@ constexpr std::pair<u32, StrView> kActionNames[] = {
 };
 
 constexpr u32 kScancodeA = 4u;
-constexpr u32 kScancodeB = 5u;
-constexpr u32 kScancodeD = 7u;
-constexpr u32 kScancodeE = 8u;
 constexpr u32 kScancodeF = 9u;
-constexpr u32 kScancodeG = 10u;
-constexpr u32 kScancodeH = 11u;
 constexpr u32 kScancodeL = 15u;
-constexpr u32 kScancodeM = 16u;
 constexpr u32 kScancodeP = 19u;
 constexpr u32 kScancodeQ = 20u;
 constexpr u32 kScancodeR = 21u;
@@ -58,11 +54,14 @@ constexpr u32 kScancodeS = 22u;
 constexpr u32 kScancodeW = 26u;
 constexpr u32 kScancodeX = 27u;
 constexpr u32 kScancodeZ = 29u;
+constexpr u32 kScancode1 = 30u;
+constexpr u32 kScancode2 = 31u;
+constexpr u32 kScancode3 = 32u;
+constexpr u32 kScancode4 = 33u;
 constexpr u32 kScancodeReturn = 40u;
 constexpr u32 kScancodeEscape = 41u;
 constexpr u32 kScancodeBackspace = 42u;
 constexpr u32 kScancodeTab = 43u;
-constexpr u32 kScancodeSpace = 44u;
 constexpr u32 kScancodeGrave = 53u;
 constexpr u32 kScancodePeriod = 55u;
 constexpr u32 kScancodeF1 = 58u;
@@ -83,32 +82,30 @@ constexpr u32 kScancodeLShift = 225u;
 
 constexpr std::pair<u32, u32> kDefaultKeyBindings[] = {
     // USB HID / SDL3 scancode constants (identical even when ENGINE_HAS_SDL3 is off).
+    // Aligned 1:1 with Enhanced/PS1 layout; Escape is reserved for Host Menu only.
     {kScancodeUp, InputKeyUp},
-    {kScancodeW, InputKeyUp},
     {kScancodeDown, InputKeyDown},
-    {kScancodeS, InputKeyDown},
     {kScancodeLeft, InputKeyLeft},
-    {kScancodeA, InputKeyLeft},
     {kScancodeRight, InputKeyRight},
-    {kScancodeD, InputKeyRight},
-    {kScancodeReturn, InputKeyConfirm},
-    {kScancodeSpace, InputKeyConfirm},
     {kScancodeZ, InputKeyConfirm},
-    {kScancodeBackspace, InputKeyCancel},
     {kScancodeX, InputKeyCancel},
-    {kScancodeTab, InputKeyMenu},
-    {kScancodeM, InputKeyMenu},
+    {kScancodeA, InputKeyAuxWest},
+    {kScancodeS, InputKeyAuxNorth},
+    {kScancodeQ, InputKeyPrevious},
+    {kScancodeW, InputKeyNext},
+    {kScancode1, InputKeyLeftTrigger},
+    {kScancode2, InputKeyRightTrigger},
+    {kScancode3, InputKeyLeftStick},
+    {kScancode4, InputKeyRightStick},
+    {kScancodeReturn, InputKeyMenu},
+    {kScancodeBackspace, InputKeySelect},
     {kScancodeEscape, InputKeyEscape},
-    {kScancodeH, InputKeyAuxWest},
-    {kScancodeB, InputKeyAuxNorth},
+    {kScancodeF, InputKeyAction},
+    {kScancodeL, InputKeyLeader},
     {kScancodeF5, InputKeySave},
     {kScancodeF9, InputKeyLoad},
     {kScancodeR, InputKeyRewind},
     {kScancodeF6, InputKeyReload},
-    {kScancodeE, InputKeyNext},
-    {kScancodeQ, InputKeyPrevious},
-    {kScancodeF, InputKeyAction},
-    {kScancodeL, InputKeyLeader},
     {kScancodeF7, InputKeyReloadGame},
     {kScancodeF8, InputKeyShare},
     {kScancodeP, InputKeyPause},
@@ -121,23 +118,37 @@ constexpr std::pair<u32, u32> kDefaultKeyBindings[] = {
 };
 
 constexpr std::pair<u32, u32> kEnhancedKeyBindings[] = {
-    {kScancodeUp, InputKeyUp},          {kScancodeW, InputKeyUp},
-    {kScancodeDown, InputKeyDown},      {kScancodeS, InputKeyDown},
-    {kScancodeLeft, InputKeyLeft},      {kScancodeA, InputKeyLeft},
-    {kScancodeRight, InputKeyRight},    {kScancodeD, InputKeyRight},
-    {kScancodeReturn, InputKeyConfirm}, {kScancodeSpace, InputKeyConfirm},
-    {kScancodeZ, InputKeyConfirm},      {kScancodeBackspace, InputKeyCancel},
-    {kScancodeX, InputKeyCancel},       {kScancodeEscape, InputKeyMenu},
-    {kScancodeEscape, InputKeyEscape},  {kScancodeF1, InputKeyShare},
-    {kScancodeG, InputKeySelect},       {kScancodeTab, InputKeyFastForward},
-    {kScancodeF4, InputKeyRewind},      {kScancodeF5, InputKeySave},
-    {kScancodeF6, InputKeyMods},        {kScancodeF7, InputKeyLoad},
-    {kScancodeF8, InputKeyDevOverlay},  {kScancodeF9, InputKeyDevConsole},
-    {kScancodeF11, InputKeyReload},     {kScancodeF12, InputKeyScreenshot},
-    {kScancodeP, InputKeyPause},        {kScancodePeriod, InputKeyFrameStep},
-    {kScancodeE, InputKeyNext},         {kScancodeQ, InputKeyPrevious},
-    {kScancodeF, InputKeyAction},       {kScancodeL, InputKeyLeader},
-    {kScancodeH, InputKeyAuxWest},      {kScancodeB, InputKeyAuxNorth},
+    {kScancodeUp, InputKeyUp},
+    {kScancodeDown, InputKeyDown},
+    {kScancodeLeft, InputKeyLeft},
+    {kScancodeRight, InputKeyRight},
+    {kScancodeZ, InputKeyConfirm},
+    {kScancodeX, InputKeyCancel},
+    {kScancodeA, InputKeyAuxWest},
+    {kScancodeS, InputKeyAuxNorth},
+    {kScancodeQ, InputKeyPrevious},
+    {kScancodeW, InputKeyNext},
+    {kScancode1, InputKeyLeftTrigger},
+    {kScancode2, InputKeyRightTrigger},
+    {kScancode3, InputKeyLeftStick},
+    {kScancode4, InputKeyRightStick},
+    {kScancodeReturn, InputKeyMenu},
+    {kScancodeBackspace, InputKeySelect},
+    {kScancodeEscape, InputKeyEscape},
+    {kScancodeF1, InputKeyShare},
+    {kScancodeTab, InputKeyFastForward},
+    {kScancodeF4, InputKeyRewind},
+    {kScancodeF5, InputKeySave},
+    {kScancodeF6, InputKeyMods},
+    {kScancodeF7, InputKeyLoad},
+    {kScancodeF8, InputKeyDevOverlay},
+    {kScancodeF9, InputKeyDevConsole},
+    {kScancodeF11, InputKeyReload},
+    {kScancodeF12, InputKeyScreenshot},
+    {kScancodeP, InputKeyPause},
+    {kScancodePeriod, InputKeyFrameStep},
+    {kScancodeF, InputKeyAction},
+    {kScancodeL, InputKeyLeader},
 };
 
 constexpr std::pair<platform::GamepadButton, StrView> kGamepadButtonNames[] = {

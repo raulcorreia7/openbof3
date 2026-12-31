@@ -127,4 +127,25 @@ TEST_CASE("DevSpellCatalog covers all 228 retail spells, encounter_table.json ca
     CHECK(prv->find("data")->find("spell_id")->AsU64() == 70u);
 }
 
+TEST_CASE("DevSpellCatalog resolves pilot spells and verified caster/encounter overrides") {
+    DevSpellCatalog catalog;
+    const SpellCatalogEntry* kyrie = catalog.Find(105u);
+    const SpellCatalogEntry* eye_beam = catalog.Find(150u);
+    REQUIRE((kyrie != nullptr && eye_beam != nullptr));
+    CHECK(kyrie->name == "kyrie");
+    CHECK(kyrie->encounter_id > 0u);
+    CHECK(eye_beam->name == "eye_beam");
+    CHECK(eye_beam->encounter_id > 0u);
+
+    const SpellCatalogEntry* weretiger = catalog.Find(64u);
+    const SpellCatalogEntry* head_cracker = catalog.Find(128u);
+    const SpellCatalogEntry* paralyzer = catalog.Find(139u);
+    const SpellCatalogEntry* restore_form = catalog.Find(217u);
+    REQUIRE((weretiger != nullptr && head_cracker != nullptr && paralyzer != nullptr && restore_form != nullptr));
+    CHECK((weretiger->name == "weretiger" && weretiger->caster_role == "rei" && !weretiger->enemy_only));
+    CHECK((head_cracker->name == "head_cracker" && head_cracker->encounter_id == 54u && head_cracker->area_id == 119u));
+    CHECK((paralyzer->name == "paralyzer" && paralyzer->encounter_id == 50u && paralyzer->area_id == 197u));
+    CHECK((restore_form->name == "restore_form" && restore_form->encounter_id == 47u && restore_form->area_id == 165u));
+}
+
 } // namespace

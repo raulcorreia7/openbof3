@@ -62,6 +62,8 @@ engine_library(engine_primitives
 	HEADER_BASE "${_engine_root}"
 	HEADERS
 		audio_dsp.hpp
+		audio_ramp.hpp
+		audio_resampler.hpp
 		bytes.hpp
 		checked.hpp
 		constants.hpp

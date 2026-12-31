@@ -20,6 +20,13 @@ constexpr f32 kFallbackAscentRatio = 0.85f;
 constexpr f32 kLabelShadowLumaThreshold = 0.35f;
 constexpr f32 kParticleAdditiveEmissiveThreshold = 0.25f;
 
+[[nodiscard]] f32 RibbonEdgeTaper(i32 raw_kind, f32 v) noexcept {
+    const bool is_ribbon = raw_kind == static_cast<i32>(ParticleKind::LightBeam) ||
+                           raw_kind == static_cast<i32>(ParticleKind::LightningBolt) ||
+                           raw_kind == static_cast<i32>(ParticleKind::SlashArc);
+    return is_ribbon ? (0.72f + 0.28f * (1.0f - std::abs(v * 2.0f - 1.0f))) : 1.0f;
+}
+
 void EmitWeatherParticleQuads(Scene& scene, WeatherParticlePool& pool, f32 view_w, f32 view_h) {
     if (pool.ActiveCount() == 0u) return;
     const usize max_verts = pool.ActiveCount() * kVerticesPerWeatherParticle;
@@ -62,8 +69,9 @@ void EmitWeatherParticleQuads(Scene& scene, WeatherParticlePool& pool, f32 view_
             for (usize c = 0u; c < core::kQuadVertexCount; ++c) {
                 const WeatherParticleVertex& pv = pverts[i + c];
                 const Vec2 texel{u0 + (u1 - u0) * pv.u, vt0 + (vt1 - vt0) * pv.v};
+                const f32 taper = RibbonEdgeTaper(raw_kind, pv.v);
                 scene.quad_vertices.push_back(Vertex{Vec3{pv.x * inv_w, pv.y * inv_h, 0.0f}, texel,
-                                                     Vec4{pv.r, pv.g, pv.b, pv.a}, kParticleNormal});
+                                                     Vec4{pv.r, pv.g, pv.b, pv.a * taper}, kParticleNormal});
             }
         } else {
             for (usize c = 0u; c < core::kQuadVertexCount; ++c) {
