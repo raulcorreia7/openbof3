@@ -235,6 +235,13 @@ vec3 motif_lobe(TailLayer l, vec4 pose, float x, float u, float d, float h, vec2
     if (id == 1) {
         float plume = soft_stroke(lane - 1.9 - 0.6 * z, width);
         a = 0.25 * rim + 0.75 * plume * (0.25 + 0.75 * rise);
+    } else if (id == 2 && l.band.z < 0.0) {
+        // A reverse-bend facet opens two angular arms away from the contour.
+        float arm = abs(z + 0.18 * x);
+        float gap = smoothstep(0.04, 0.16, arm - 0.12 * travel);
+        float opening = travel * (reach - 2.0) * 0.78;
+        float clasp = soft_stroke(lane - 1.0 - opening - 0.95 * arm, width);
+        a = clasp * gap * (1.0 - 0.38 * travel) * (0.65 + 0.35 * key);
     } else if (id == 2) {
         float facet = abs(z + 0.32 * x);
         float glint = soft_stroke(lane - 1.2 - 2.4 * facet, width);
@@ -259,6 +266,15 @@ vec3 motif_lobe(TailLayer l, vec4 pose, float x, float u, float d, float h, vec2
     } else if (id == 6) {
         float bevel = soft_stroke(lane - 1.15 - 0.4 * abs(z), width);
         a = bevel * (0.25 + 0.75 * key) * (0.40 + 0.60 * clamp(1.0 - abs(z), 0.0, 1.0));
+    } else if (id == 8 && l.band.z < 0.0) {
+        // Signed support height decreases down the screen. The two crests sink
+        // together while the leading edge draws back towards the silhouette.
+        float span = h * l.band.y;
+        float drop = (travel - 0.5) * min(4.5, 0.75 * span) + min(2.0, 0.16 * span);
+        float separation = min(3.0, 0.24 * span) * (1.0 - 0.25 * travel);
+        float pair = soft_stroke(abs(z * span + drop) - separation, min(2.4, 0.20 * span));
+        float inward = (1.0 - travel) * (reach - 2.0) * 0.78;
+        a = pair * soft_stroke(lane - 1.0 - inward, width) * (0.70 + 0.30 * rise);
     } else if (id == 7 || id == 8) {
         float t = id == 7 ? (1.0 - travel) : travel;
         float stroke = soft_stroke(lane - 1.0 - t * (reach - 2.0), width);

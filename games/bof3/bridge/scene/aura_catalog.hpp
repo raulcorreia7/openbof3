@@ -166,7 +166,7 @@ struct StateGestureProfile {
     f32 reach_px = 4.5f;
     f32 centre_h = 0.50f;
     f32 half_h = 0.20f;
-    f32 bend_px = 0.30f;
+    f32 bend_px = 0.30f;       // Reverse bend splits the facet and ripple into two arms.
     f32 cycles_per_16s = 4.0f; // negative reverses travel direction
     f32 trim_mix = 0.0f;
     i8 side_rule = 0;
@@ -371,9 +371,9 @@ inline constexpr std::array<StateGestureProfile, static_cast<usize>(Bof3AuraStat
     // Curse: plum #A778BB, hooked barb caught below elbow
     {Bof3AuraMotif::Fork, 0xA778BBu, 0u, 0.019f, 4.5f, 0.42f, 0.20f, 0.36f, -3.0f, 0.0f, -1},
     // StatDown: muted violet #9876B3, descending pair collapsing into hip (distinct from HolyVuln!)
-    {Bof3AuraMotif::Ripple, 0x9876B3u, 0u, 0.017f, 4.0f, 0.34f, 0.18f, 0.24f, -4.0f, 0.0f, -1},
+    {Bof3AuraMotif::Ripple, 0x9876B3u, 0u, 0.017f, 4.0f, 0.34f, 0.18f, -0.24f, -4.0f, 0.0f, -1},
     // HolyVuln: pale lilac #C6B3DE, broken clasp opening outward and dimming (distinct from StatDown!)
-    {Bof3AuraMotif::BrokenFacet, 0xC6B3DEu, 0xEFE8FFu, 0.018f, 5.0f, 0.64f, 0.20f, 0.30f, 3.0f, 0.20f, 1},
+    {Bof3AuraMotif::BrokenFacet, 0xC6B3DEu, 0xEFE8FFu, 0.018f, 5.0f, 0.64f, 0.20f, -0.30f, 3.0f, 0.20f, 1},
     // FireVuln: umber #BE754D, broken downward ember
     {Bof3AuraMotif::Strand, 0xBE754Du, 0xE6A074u, 0.018f, 4.5f, 0.46f, 0.20f, 0.34f, -4.0f, 0.20f, 1},
     // Sleep: lavender #B9B2DA, two slow soft arcs lifting off back
@@ -658,8 +658,7 @@ inline void FillAuraLayer(AuraLayerSample& dst, const ArchetypeSocketProfile& ar
             if (in.state == Bof3AuraState::Transform) state.rgb24 = arch.signature_rgb24;
         }
         const f32 progress = std::min(1.0f, t / 0.60f);
-        const f32 travel = in.state == Bof3AuraState::StatDown ? 1.0f - progress : progress;
-        FillAuraLayer(out.layer[0], arch, state, in, std::min(budget.dy_max, state.peak * gain), travel,
+        FillAuraLayer(out.layer[0], arch, state, in, std::min(budget.dy_max, state.peak * gain), progress,
                       state.side_rule);
         return out;
     }

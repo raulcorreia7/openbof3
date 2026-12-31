@@ -3116,6 +3116,32 @@ TEST_CASE("renderer: tonemap_abi_to_glsl_mapping_and_organic_character_auras") {
     CHECK(max_diff_rect(88u, 46u, 96u, 72u) > 0);
     CHECK(max_diff_rect(75u, 48u, 85u, 70u) == 0);
     CHECK(max_diff_rect(50u, 42u, 65u, 76u) == 0);
+    // With illumination held fixed, the split facet must open away from the right
+    // flank and the paired ripple must sink towards the foot as travel increases.
+    auto centroid = [&](f32 motif, f32 travel) {
+        auto& layer = sample.layer[0];
+        layer.motion[0] = motif;
+        layer.motion[2] = travel;
+        layer.band[2] = -0.24f;
+        const auto frame = CaptureFrame(r, tmp, "aura_travel.png", tailored);
+        Vec2 moment{};
+        f32 sum = 0.0f;
+        for (u32 y = 45u; y < 75u; ++y) {
+            for (u32 x = 88u; x < 96u; ++x) {
+                const f32 delta = static_cast<f32>(PixelRgbSum(frame, x, y) - PixelRgbSum(base_no_cue, x, y));
+                moment += Vec2{static_cast<f32>(x), static_cast<f32>(y)} * delta;
+                sum += delta;
+            }
+        }
+        REQUIRE(sum > 0.0f);
+        return moment / sum;
+    };
+    const auto clasp = centroid(2.0f, 0.1f);
+    CHECK(centroid(2.0f, 0.9f).x > clasp.x + 1.0f);
+    const auto pair = centroid(8.0f, 0.1f);
+    const auto sunk = centroid(8.0f, 0.9f);
+    CHECK(sunk.y > pair.y + 1.0f);
+    CHECK(sunk.x < pair.x);
     sample.guard[0][0] = 5.0f;
     sample.guard[0][1] = -40.0f;
     sample.guard[0][2] = 24.0f;
