@@ -18,9 +18,9 @@
                 </div>
                 <div class="ui-actions-row">
                     <button id="dialogue-next" data-action="dialogue.advance" class="ui-touch-target ui-cta-focal" nav-up="dialogue-choices" nav-down="auto" nav-left="auto" nav-right="auto">
-                        <ui-glyph action="confirm"></ui-glyph>Continue
+                        <ui-glyph action="confirm"></ui-glyph>{{dialogue.label.continue}}
                     </button>
-                    <ui-key-hint action="cancel" label="Skip / Back" />
+                    <span class="ui-key-hint"><ui-glyph action="cancel"></ui-glyph><span>{{dialogue.label.skip}}</span></span>
                 </div>
             </div>
         </div>

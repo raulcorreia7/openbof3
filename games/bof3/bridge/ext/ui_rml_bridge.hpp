@@ -47,6 +47,7 @@ public:
     [[nodiscard]] Str ResolveAreaDisplayName(u32 area_id) const;
     [[nodiscard]] Str ResolveCharacterName(u32 character_id) const;
     [[nodiscard]] Str ResolveEnemyName(u32 enemy_type) const;
+    [[nodiscard]] Str ResolveUiText(StrView key, StrView en_fallback, StrView ja_fallback) const;
 
 private:
     ::core::i18n::LocalizationCatalog* m_i18n = nullptr;

@@ -551,33 +551,51 @@ body.layout-handheld {
 
 #battle-boss-panel {
     position: absolute;
-    top: var(--safe-inset-top);
-    left: 18%;
-    right: 18%;
+    top: 3%;
+    left: 20%;
+    right: 20%;
     width: auto;
     box-sizing: border-box;
+    padding: 8dp 16dp;
+    text-align: left;
     z-index: var(--layer-hud);
+}
+
+.ui-boss-header-row {
+    display: flex;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    margin-bottom: 6dp;
+}
+
+.ui-boss-title {
+    font-size: var(--font-size-md);
+    font-weight: var(--tier-cta-weight);
+    color: var(--color-accent);
 }
 
 #battle-enemy-roster {
     position: absolute;
-    top: 136dp;
+    top: 104dp;
     left: var(--safe-inset-left);
-    max-width: 48%;
+    max-width: 36%;
     z-index: var(--layer-hud);
 }
 
 #battle-enemy-roster .ui-panel,
-#battle-enemy-roster .ui-window {
+#battle-enemy-roster .ui-window,
+#battle-enemy-roster .ui-enemy-card {
     display: inline-block;
     text-align: left;
-    min-width: 196dp;
+    min-width: 184dp;
+    padding: 8dp 12dp;
 }
 
 #battle-enemy-roster .ui-panel div,
 #battle-enemy-roster .ui-window div,
-#battle-enemy-roster .ui-muted,
-#battle-boss-panel .ui-muted {
+#battle-enemy-roster .ui-muted {
     display: block;
 }
 
@@ -600,6 +618,11 @@ body.layout-handheld {
     right: 296dp;
     bottom: var(--safe-inset-bottom);
     z-index: var(--layer-hud);
+}
+
+#battle-party-roster .ui-portrait-card {
+    min-width: 248dp;
+    padding: 10dp 14dp;
 }
 
 #battle-command-wheel {

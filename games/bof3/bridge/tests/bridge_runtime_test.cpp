@@ -1511,4 +1511,120 @@ TEST_CASE("UiActionRouter routes all pilot screen actions, respects vanilla bypa
     HookSystem::ResetAll();
 }
 
+TEST_CASE("UiRmlBridge consolidates boss HP without duplicate roster bars and localizes battle chrome for ja") {
+    HookSystem::ResetAll();
+    HookSystem::SetEnhancementPolicy(kEnhancedPolicy);
+
+    ::core::i18n::LocalizationCatalog catalog;
+    REQUIRE(catalog
+                .RegisterLocaleToml(::core::i18n::LocaleId::Parse("ja").value(),
+                                    "version = 1\nlanguage = \"ja\"\n"
+                                    "[ui.battle]\nphase = \"フェーズ\"\ndragon_genes = \"ドラゴン変身\"\n"
+                                    "[ui.battle.cmd]\nattack = \"こうげき\"\nability = \"とくぎ\"\n"
+                                    "item = \"アイテム\"\ngene = \"ジーン\"\ndefend = \"ぼうぎょ\"\n")
+                .has_value());
+    // Partial mod override supplies only enemy/character names and must not shadow base ui.* labels.
+    REQUIRE(
+        catalog
+            .ApplyLocalToml("version = 1\n[game.enemy]\n105 = \"アングラー\"\n[game.character]\n2 = \"ガーランド\"\n")
+            .has_value());
+    REQUIRE(catalog.SetActiveLocaleTag("ja"));
+
+    struct BattleSpy {
+        bool boss_active = false;
+        i64 boss_index = -1;
+        i64 enemies_size = -1;
+        i64 enemy0_index = -1;
+        Str boss_name;
+        Str p0_name;
+        Str p0_portrait;
+        Str lbl_phase;
+        Str lbl_attack;
+        Str lbl_ability;
+        Str lbl_item;
+        Str lbl_gene;
+        Str lbl_defend;
+        Str lbl_genes;
+    } spy{};
+
+    sdk::UIServiceTable ui{};
+    ui.abi_version = sdk::kContractABIVersion;
+    ui.struct_size = sizeof(sdk::UIServiceTable);
+    ui.get_replaced_ui_screens_mask = [](void*) -> u32 { return 1u << static_cast<u32>(UiScreenId::BattleHud); };
+    ui.set_value = [](void* h, const char* key, const sdk::UIValue* val) -> bool {
+        if (h == nullptr || key == nullptr || val == nullptr) return true;
+        auto* s = static_cast<BattleSpy*>(h);
+        const StrView k{key};
+        if (val->kind == sdk::kUIBool && k == "battle.boss.active") s->boss_active = val->flag;
+        if (val->kind == sdk::kUIInt) {
+            if (k == "battle.boss.index") s->boss_index = val->integer;
+            if (k == "battle.enemies.size") s->enemies_size = val->integer;
+            if (k == "battle.enemies[0].index") s->enemy0_index = val->integer;
+        }
+        if (val->kind == sdk::kUIText && val->text != nullptr) {
+            if (k == "battle.boss.name") s->boss_name.assign(val->text);
+            if (k == "party[0].name") s->p0_name.assign(val->text);
+            if (k == "party[0].portrait_src") s->p0_portrait.assign(val->text);
+            if (k == "battle.label.phase") s->lbl_phase.assign(val->text);
+            if (k == "battle.label.attack") s->lbl_attack.assign(val->text);
+            if (k == "battle.label.ability") s->lbl_ability.assign(val->text);
+            if (k == "battle.label.item") s->lbl_item.assign(val->text);
+            if (k == "battle.label.gene") s->lbl_gene.assign(val->text);
+            if (k == "battle.label.defend") s->lbl_defend.assign(val->text);
+            if (k == "battle.label.dragon_genes") s->lbl_genes.assign(val->text);
+        }
+        return true;
+    };
+
+    sdk::HostServiceTable svc{};
+    svc.abi_version = sdk::kContractABIVersion;
+    svc.struct_size = sizeof(sdk::HostServiceTable);
+    svc.capability_flags = sdk::kServiceCapUI;
+    svc.host = &spy;
+    svc.ui = &ui;
+    svc.active_locale = "ja";
+
+    UiRmlBridge bridge;
+    bridge.Attach(&catalog, false);
+
+    // 1. Solo boss fight (Angler): consolidated into battle.boss.* with battle.enemies.size == 0.
+    WorldState solo{};
+    solo.has_battle = true;
+    solo.encounter = 36u; // Canonical boss encounter (Angler)
+    solo.party_count = 1u;
+    solo.party[0] = {.id = 2u, .level = 30u, .hp = 999u, .max_hp = 999u, .ap = 994u, .max_ap = 999u};
+    solo.enemy_count = 1u;
+    solo.enemies[0] = {.slot = 0u, .type = 105u, .hp = 9999u, .max_hp = 9999u};
+    bridge.PushFrameBindings(&svc, solo, 12.0);
+
+    CHECK(spy.boss_active);
+    CHECK(spy.boss_index == 0);
+    CHECK(spy.enemies_size == 0);
+    CHECK(spy.boss_name == "アングラー");
+    CHECK(spy.p0_name == "ガーランド");
+    CHECK(spy.p0_portrait == "game://ui/portrait_garr.png");
+    CHECK(spy.lbl_phase == "フェーズ");
+    CHECK(spy.lbl_attack == "こうげき");
+    CHECK(spy.lbl_ability == "とくぎ");
+    CHECK(spy.lbl_item == "アイテム");
+    CHECK(spy.lbl_gene == "ジーン");
+    CHECK(spy.lbl_defend == "ぼうぎょ");
+    CHECK(spy.lbl_genes == "ドラゴン変身");
+
+    // 2. Boss + add fight: boss stays in battle.boss.* (index 0) and only the add appears in battle.enemies[0] (index
+    // 1).
+    WorldState with_add = solo;
+    with_add.enemy_count = 2u;
+    with_add.enemies[1] = {.slot = 1u, .type = 12u, .hp = 300u, .max_hp = 300u};
+    bridge.PushFrameBindings(&svc, with_add, 13.0);
+
+    CHECK(spy.boss_active);
+    CHECK(spy.boss_index == 0);
+    CHECK(spy.enemies_size == 1);
+    CHECK(spy.enemy0_index == 1);
+
+    ActiveTextI18nBridge().BindServices(nullptr);
+    HookSystem::ResetAll();
+}
+
 } // namespace

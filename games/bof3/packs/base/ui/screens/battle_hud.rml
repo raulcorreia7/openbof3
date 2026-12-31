@@ -10,14 +10,16 @@
     <link type="text/template" href="../components/toast_stack.rml" />
 </head>
 <body data-model="bof3_ui">
-    <div id="battle-boss-panel" class="ui-boss-bar" data-if="battle.boss.active">
-        <div class="ui-panel-header">{{battle.boss.name}} (Phase {{battle.boss.phase}} / {{battle.boss.phase_total}})</div>
+    <button id="battle-boss-panel" class="ui-boss-bar ui-touch-target" data-if="battle.boss.active" data-action="battle.target_confirm" data-attr-value="battle.boss.index" nav-up="auto" nav-down="battle-command-wheel" nav-left="auto" nav-right="auto">
+        <div class="ui-boss-header-row">
+            <span class="ui-boss-title">{{battle.boss.name}} <span class="ui-muted">({{battle.label.phase}} {{battle.boss.phase}} / {{battle.boss.phase_total}})</span></span>
+            <span class="ui-muted ui-numeric">{{battle.boss.hp | comma}} / {{battle.boss.max_hp | comma}}</span>
+        </div>
         <ui-progress class="ui-progress-boss" data-attr-value="battle.boss.hp" data-attr-max="battle.boss.max_hp"></ui-progress>
-        <span class="ui-muted ui-numeric">{{battle.boss.hp | comma}} / {{battle.boss.max_hp | comma}}</span>
-    </div>
+    </button>
 
-    <div id="battle-enemy-roster" class="ui-roster-grid">
-        <button data-for="enemy : battle.enemies" data-action="battle.target_confirm" data-attr-value="enemy.index" class="ui-panel ui-touch-target" nav-up="battle-boss-panel" nav-down="battle-command-wheel" nav-left="auto" nav-right="auto">
+    <div id="battle-enemy-roster" class="ui-roster-grid" data-if="battle.enemies.size > 0">
+        <button data-for="enemy : battle.enemies" data-action="battle.target_confirm" data-attr-value="enemy.index" class="ui-panel ui-enemy-card ui-touch-target" nav-up="battle-boss-panel" nav-down="battle-command-wheel" nav-left="auto" nav-right="auto">
             <div>{{enemy.name}}</div>
             <ui-progress class="ui-progress-hp" data-attr-value="enemy.hp" data-attr-max="enemy.max_hp"></ui-progress>
             <span class="ui-muted ui-numeric">{{enemy.hp | comma}} / {{enemy.max_hp | comma}}</span>
@@ -44,7 +46,7 @@
     </div>
 
     <div id="battle-dragon-genes" class="ui-panel" data-if="battle.dragon_genes.size > 0">
-        <div class="ui-panel-header">Dragon Gene Splicing</div>
+        <div class="ui-panel-header">{{battle.label.dragon_genes}}</div>
         <div class="ui-roster-grid">
             <button data-for="gene : battle.dragon_genes" data-action="battle.gene_select" data-attr-value="gene.id" class="ui-touch-target" nav-up="battle-party-roster" nav-down="battle-command-wheel" nav-left="auto" nav-right="auto">{{gene.name}} ({{gene.ap_cost}} AP)</button>
         </div>
@@ -52,11 +54,11 @@
 
     <ui-focus-scope id="battle-command-scope">
         <div id="battle-command-wheel" class="ui-command-wheel">
-            <button id="battle-cmd-attack" data-action="battle.cmd_attack" class="ui-touch-target ui-cta-focal" nav-up="battle-enemy-roster" nav-down="battle-cmd-ability" nav-left="battle-dragon-genes" nav-right="battle-cmd-gene">Attack</button>
-            <button id="battle-cmd-ability" data-action="battle.cmd_ability" class="ui-touch-target" nav-up="battle-cmd-attack" nav-down="battle-cmd-item" nav-left="battle-dragon-genes" nav-right="battle-cmd-defend">Ability</button>
-            <button id="battle-cmd-item" data-action="battle.cmd_item" class="ui-touch-target" nav-up="battle-cmd-ability" nav-down="battle-cmd-gene" nav-left="battle-dragon-genes" nav-right="battle-cmd-defend">Item</button>
-            <button id="battle-cmd-gene" data-action="battle.cmd_gene" class="ui-touch-target" nav-up="battle-cmd-item" nav-down="battle-cmd-defend" nav-left="battle-dragon-genes" nav-right="battle-cmd-attack">Splice Gene</button>
-            <button id="battle-cmd-defend" data-action="battle.cmd_defend" class="ui-touch-target" nav-up="battle-cmd-gene" nav-down="battle-cmd-attack" nav-left="battle-dragon-genes" nav-right="battle-cmd-ability">Defend</button>
+            <button id="battle-cmd-attack" data-action="battle.cmd_attack" class="ui-touch-target ui-cta-focal" nav-up="battle-enemy-roster" nav-down="battle-cmd-ability" nav-left="battle-dragon-genes" nav-right="battle-cmd-gene">{{battle.label.attack}}</button>
+            <button id="battle-cmd-ability" data-action="battle.cmd_ability" class="ui-touch-target" nav-up="battle-cmd-attack" nav-down="battle-cmd-item" nav-left="battle-dragon-genes" nav-right="battle-cmd-defend">{{battle.label.ability}}</button>
+            <button id="battle-cmd-item" data-action="battle.cmd_item" class="ui-touch-target" nav-up="battle-cmd-ability" nav-down="battle-cmd-gene" nav-left="battle-dragon-genes" nav-right="battle-cmd-defend">{{battle.label.item}}</button>
+            <button id="battle-cmd-gene" data-action="battle.cmd_gene" class="ui-touch-target" nav-up="battle-cmd-item" nav-down="battle-cmd-defend" nav-left="battle-dragon-genes" nav-right="battle-cmd-attack">{{battle.label.gene}}</button>
+            <button id="battle-cmd-defend" data-action="battle.cmd_defend" class="ui-touch-target" nav-up="battle-cmd-gene" nav-down="battle-cmd-attack" nav-left="battle-dragon-genes" nav-right="battle-cmd-ability">{{battle.label.defend}}</button>
         </div>
     </ui-focus-scope>
 

@@ -11,13 +11,13 @@
 <body data-model="bof3_ui">
     <div id="field-header" class="ui-panel">
         <div class="ui-panel-header">{{field.area_name}}</div>
-        <span class="ui-muted ui-numeric">Play Time: {{field.play_clock}}</span>
-        <span class="ui-badge ui-numeric">Zenny: {{field.currency | comma}}</span>
+        <span class="ui-muted ui-numeric">{{field.label.play_time}}: {{field.play_clock}}</span>
+        <span class="ui-badge ui-numeric">{{field.label.zenny}}: {{field.currency | comma}}</span>
         <button id="field-open-camp" data-action="field.open_camp" class="ui-touch-target" nav-up="auto" nav-down="field-party-strip" nav-left="auto" nav-right="field-open-settings">
-            <ui-glyph action="aux_north"></ui-glyph>Camp Menu
+            <ui-glyph action="aux_north"></ui-glyph>{{field.label.camp}}
         </button>
         <button id="field-open-settings" data-action="settings.open" class="ui-touch-target" nav-up="auto" nav-down="field-party-strip" nav-left="field-open-camp" nav-right="auto">
-            <ui-glyph action="menu"></ui-glyph>Settings
+            <ui-glyph action="menu"></ui-glyph>{{field.label.settings}}
         </button>
     </div>
     <div id="field-party-strip" class="ui-roster-grid">
