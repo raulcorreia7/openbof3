@@ -64,6 +64,7 @@ struct FullscreenPassDesc {
     TextureHandle tex1{};
     TextureHandle tex2{};
     TextureHandle tex3{};
+    TextureHandle tex4{};
     SamplerHandle sampler{};
     SamplerHandle tex1_sampler{};
     SamplerHandle tex2_sampler{};
@@ -93,6 +94,10 @@ bool RunFullscreenPass(Device& device, CommandListHandle cmd, const FullscreenPa
     if (ok && d.tex3) {
         constexpr u32 kTex3Slot = 3u;
         ok = device.CmdBindFragmentSampler(cmd, d.tex3, d.tex3_sampler ? d.tex3_sampler : d.sampler, kTex3Slot);
+    }
+    if (ok && d.tex4) {
+        constexpr u32 kShadowMaskBinding = 4u;
+        ok = device.CmdBindFragmentSampler(cmd, d.tex4, d.sampler, kShadowMaskBinding);
     }
     if (ok && !d.uniform_bytes.empty()) ok = device.CmdPushFragmentUniform(cmd, 0u, d.uniform_bytes);
     if (ok) {
@@ -183,12 +188,8 @@ bool Renderer::Impl::RenderLightingAoShadowPass(CommandListHandle cmd, UVec2 ext
                                                active_world_cam.forward, active_world_cam.distance,
                                                active_world_cam.half_focal_x, active_world_cam.half_focal_y)
                       : WorldCameraAnchor{};
-    Vec2 sun_cast_2d{-world_lighting.sun_direction.x, world_lighting.sun_direction.z * 0.52f};
-    if (cam_anchor.valid) {
-        const Vec2 away_xz{-world_lighting.sun_direction.x, -world_lighting.sun_direction.z};
-        sun_cast_2d = Vec2{away_xz.x * cam_anchor.right_xz.x + away_xz.y * cam_anchor.right_xz.y,
-                           -(away_xz.x * cam_anchor.forward_xz.x + away_xz.y * cam_anchor.forward_xz.y) * 0.52f};
-    }
+    const Vec2 sun_cast_2d = ProjectSunShadow(world_lighting.sun_direction, cam_anchor);
+    const auto sources = static_cast<u32>(!shadow_draws.empty()) | (static_cast<u32>(legacy_contacts) << 1u);
     const f32 cam_near = has_world_cam ? std::max(0.05f, active_world_cam.near_plane) : 0.5f;
     const f32 cam_far = has_world_cam ? std::max(cam_near + 1.0f, active_world_cam.far_plane) : 256.0f;
     const LightAoUniforms light_u{
@@ -210,7 +211,7 @@ bool Renderer::Impl::RenderLightingAoShadowPass(CommandListHandle cmd, UVec2 ext
             ? Vec4{cam_anchor.world_xz.x, cam_anchor.world_xz.y, cam_anchor.world_span.x, cam_anchor.world_span.y}
             : Vec4{0.0f, 0.0f, 0.0f, 0.0f},
         Vec4{cam_anchor.right_xz.x, cam_anchor.right_xz.y, cam_anchor.forward_xz.x, cam_anchor.forward_xz.y},
-        Vec4{cam_near, cam_far, has_world_cam ? 1.0f : 0.0f, 0.0f},
+        Vec4{cam_near, cam_far, has_world_cam ? 1.0f : 0.0f, static_cast<f32>(sources)},
     };
     const TextureHandle receiver_tex = scene_receiver ? scene_receiver : black_tex;
     return RunFullscreenPass(device, cmd,
@@ -221,6 +222,7 @@ bool Renderer::Impl::RenderLightingAoShadowPass(CommandListHandle cmd, UVec2 ext
                                                 .tex1 = receiver_tex,
                                                 .tex2 = use_rc ? rc_c0 : black_tex,
                                                 .tex3 = use_rc ? rc_c1 : black_tex,
+                                                .tex4 = shadow_draws.empty() ? black_tex : shadow_mask,
                                                 .sampler = linear,
                                                 .tex1_sampler = nearest,
                                                 .tex2_sampler = linear,

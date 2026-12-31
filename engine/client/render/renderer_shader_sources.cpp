@@ -115,6 +115,8 @@ SceneShaderSources BuildSceneShaderSources(PresentationFilter filter) {
     out.frag_hd_mask_cutout = hd_header + Str{kHdMaskCutoutBody};
     out.fullscreen_vert = Str{RequireEmbedded("post/fullscreen.vert")};
     out.comp_light_rc = Str{RequireEmbedded("post/light_rc.comp")};
+    out.vert_shadow_cast = Str{RequireEmbedded("scene/shadow_cast.vert")};
+    out.frag_shadow_cast = Str{RequireEmbedded("scene/shadow_cast.frag")};
     out.frag_light_ao_shadow = Str{RequireEmbedded("post/light_ao_shadow.frag")};
     out.frag_bloom_extract = Str{RequireEmbedded("post/hd2d_bloom_extract.frag")};
     out.frag_bloom_blur = Str{RequireEmbedded("post/hd2d_bloom_blur.frag")};

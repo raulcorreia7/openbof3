@@ -3,6 +3,7 @@ layout(set = 2, binding = 0) uniform sampler2D u_hdr_scene;
 layout(set = 2, binding = 1) uniform sampler2D u_scene_receiver;
 layout(set = 2, binding = 2) uniform sampler2D u_rc_c0;
 layout(set = 2, binding = 3) uniform sampler2D u_rc_c1;
+layout(set = 2, binding = 4) uniform sampler2D u_shadow_mask;
 layout(std140, set = 3, binding = 0) uniform LightAoUniforms {
     vec4 scene_info;         // xy = scene size, zw = inv scene size
     vec4 rc_grid_info;       // xy = rc grid size, zw = inv rc grid size
@@ -15,7 +16,7 @@ layout(std140, set = 3, binding = 0) uniform LightAoUniforms {
     vec4 continuity_params;  // x = ambient_scale, y = shadow_opacity, z = water_intensity, w = grade_strength
     vec4 world_cam_anchor;   // xy = camera target XZ, zw = world span XY (0 when 2D)
     vec4 world_cam_basis;    // xy = right XZ (unit), zw = forward XZ (unit)
-    vec4 depth_params;       // x = near_plane, y = far_plane, z = has_world_cam (0/1), w = reserved
+    vec4 depth_params;       // x = near_plane, y = far_plane, z = has_world_cam (0/1), w = cast mask and legacy contact bits
 } u_light;
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 out_lit;
@@ -427,6 +428,23 @@ vec3 eval_actor_silhouette_aa(vec2 sample_uv, vec3 actor_hdr) {
     return mix(actor_hdr, pigment_ink, edge_weight * ink_gate);
 }
 
+// Fixed, symmetric taps in square scene pixels avoid temporal noise during camera pans.
+float projected_shadow(vec2 at) {
+    vec2 pixel = u_light.scene_info.zw * max(1.0, u_light.scene_info.y / 240.0);
+    vec3 center = texture(u_shadow_mask, at).rgb;
+    vec3 sum = center * 4.0;
+    for (int i = 0; i < 8; ++i) {
+        float angle = float(i) * 0.7853981634;
+        vec2 delta = vec2(cos(angle), sin(angle)) * pixel;
+        vec3 inner = texture(u_shadow_mask, at + delta * 0.78).rgb;
+        vec3 outer = texture(u_shadow_mask, at + delta * 1.85).rgb;
+        sum += inner * vec3(1.5, 1.0, 1.5) + outer * vec3(0.5, 1.0, 0.5);
+        sum.g += texture(u_shadow_mask, at + delta * 3.2).g;
+    }
+    vec3 coverage = sum / vec3(20.0, 28.0, 20.0);
+    return min(0.38, max(2.6 * coverage.r + 2.2 * coverage.g, 1.65 * coverage.b));
+}
+
 void main() {
     vec4 base_hdr = texture(u_hdr_scene, uv);
     vec3 hdr = max(base_hdr.rgb, vec3(0.0));
@@ -475,7 +493,11 @@ void main() {
     if (actor_mask < 0.5 && mid_depth > 0.0005) {
         float outdoor_sky_lift = mix(1.0, 0.72, day_factor);
         float shadow_darken = 0.0;
-        if (modern_shadows || contact_str > 0.001) {
+        uint shadow_sources = uint(u_light.depth_params.w + 0.5);
+        if ((shadow_sources & 1u) != 0u && (rcv_flags & 32u) != 0u && (rcv_flags & 3u) == 0u) {
+            shadow_darken = projected_shadow(uv);
+        }
+        if ((shadow_sources & 2u) != 0u && (rcv_flags & 3u) == 0u && (modern_shadows || contact_str > 0.001)) {
             vec2 sun_dir = u_light.shadow_params.xy;
             float sun_len = length(sun_dir);
             vec2 sun_cast = sun_len > 1e-4 ? (sun_dir / sun_len) : vec2(0.0);

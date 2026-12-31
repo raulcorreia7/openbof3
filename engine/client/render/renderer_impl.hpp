@@ -35,6 +35,7 @@ struct Renderer::Impl {
     internal::PipelineHandle present_target_pipeline{};
     internal::PipelineHandle rc_compute_pso{};
     internal::PipelineHandle ao_shadow_pso{};
+    internal::PipelineHandle shadow_cast_pso{};
     internal::PipelineHandle bloom_extract_pso{};
     internal::PipelineHandle bloom_blur_pso{};
     internal::PipelineHandle composite_pso{};
@@ -48,6 +49,25 @@ struct Renderer::Impl {
     internal::TextureHandle hdr_color{};
     internal::TextureHandle hdr_lit{};
     internal::TextureHandle scene_receiver{};
+    internal::TextureHandle shadow_mask{};
+    struct ShadowDraw {
+        internal::Batch batch;
+        internal::u64 owner;
+        internal::Vec4 projection;
+        internal::Vec4 opacity;
+    };
+    std::vector<ShadowDraw> shadow_draws;
+    bool legacy_contacts = false;
+    bool project_shadows = false;
+    struct ShadowRoot {
+        f32 left = std::numeric_limits<f32>::max();
+        f32 right = std::numeric_limits<f32>::lowest();
+        CharacterShadowProjection light{};
+        bool solved = false;
+        bool world_space = false;
+    };
+    ankerl::unordered_dense::map<internal::u64, ShadowRoot> shadow_roots;
+    bool RenderShadowMask(internal::CommandListHandle cmd, internal::UVec2 extent);
     internal::TextureHandle rc_c0{};
     internal::TextureHandle rc_c1{};
     internal::TextureHandle bloom_a{};
@@ -141,6 +161,7 @@ struct Renderer::Impl {
     internal::u64 scene_color_cache_misses = 0u;
     struct BatchDrawMeta {
         internal::u8 actor_mode = 0u;
+        internal::u32 shadow_surface = 0u;
         bool is_occluder = false;
         bool is_water = false;
         bool no_bloom = false;
@@ -149,6 +170,14 @@ struct Renderer::Impl {
         internal::u64 orm_tex_id = 0u;
         internal::u64 emissive_tex_id = 0u;
     };
+    void DispatchFrameEffects(const sim::RenderFrameOutput& frame);
+    void BeginShadowFrame(const sim::RenderFrameOutput& frame);
+    internal::SpriteShadow ResolveSpriteShadow(internal::usize idx, const contract::DrawMeta* meta,
+                                               BatchDrawMeta& dm) const;
+    void CollectMeshShadow(const internal::Batch& batch, const contract::DrawMeta& meta, BatchDrawMeta& dm);
+    void CollectShadow(const internal::Batch& batch, const internal::SpriteShadow& shadow);
+    void SolveShadows(internal::UVec2 size, f32 shadow_dt);
+    FGResourceHandle ScheduleShadowMask(internal::UVec2 extent, FGResourceHandle fg_receiver, bool* ok_ptr);
     ankerl::unordered_dense::map<internal::u32, BatchDrawMeta> batch_draw_meta{};
     internal::u64 draw_meta_hash = 0u;
     bool has_draw_meta = false;

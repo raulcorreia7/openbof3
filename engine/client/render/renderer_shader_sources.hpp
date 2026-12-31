@@ -32,6 +32,8 @@ struct SceneShaderSources {
     Str fullscreen_vert;
     Str comp_light_rc;
     Str frag_light_ao_shadow;
+    Str vert_shadow_cast;
+    Str frag_shadow_cast;
     Str frag_bloom_extract;
     Str frag_bloom_blur;
     Str frag_hd2d_composite;
@@ -43,12 +45,15 @@ struct ExtraSceneShaderBlobs {
     WorldShaderBlobs world_precise{};
     std::vector<byte> comp_light_rc{};
     std::vector<byte> frag_light_ao_shadow{};
+    std::vector<byte> vert_shadow_cast{};
+    std::vector<byte> frag_shadow_cast{};
 };
 
 [[nodiscard]] SceneShaderSources BuildSceneShaderSources(PresentationFilter filter);
 [[nodiscard]] Opt<ExtraSceneShaderBlobs>
 CompileExtraSceneShaders(const CompiledSceneShaders& base, rhi::ShaderCache& cache, StrView shader_override_dir = {},
                          Str* error_out = nullptr, core::JobSystem* jobs = nullptr);
+[[nodiscard]] PipelineHandle CreateShadowCastPipeline(Device& device, const ExtraSceneShaderBlobs& extra);
 [[nodiscard]] PipelineHandle CreateRcComputePipeline(Device& device, Span<const byte> spirv);
 
 } // namespace client::internal

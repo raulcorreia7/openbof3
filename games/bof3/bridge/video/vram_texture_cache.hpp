@@ -96,7 +96,7 @@ public:
     [[nodiscard]] bool UploadDisplayTexture(const sdk::HostServiceTable& services, bool rgb24, ::core::i32 disp_x,
                                             ::core::i32 disp_y, ::core::i32 disp_w, ::core::i32 disp_h);
     [[nodiscard]] ::core::u16 SampleTexelRgb555(::core::u16 tpage, ::core::u16 clut, ::core::u32 twin, ::core::f32 u_f,
-                                                ::core::f32 v_f) const noexcept;
+                                                ::core::f32 v_f, psx::HiddenSlots hidden = {}) const noexcept;
 
     [[nodiscard]] ::core::Span<const ::core::u16> Vram() const noexcept { return m_vram; }
     [[nodiscard]] ::core::u64 Hits() const noexcept { return m_tex_cache_hits; }

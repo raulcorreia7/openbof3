@@ -376,6 +376,22 @@ PipelineHandle CreateReceiverPreservingHdrPipeline(Device& device, Span<const by
     return device.CreateGraphicsPipeline(desc);
 }
 
+PipelineHandle CreateShadowCastPipeline(Device& device, const ExtraSceneShaderBlobs& extra) {
+    constexpr usize kPositionUvColor = 3u;
+    return device.CreateGraphicsPipeline({
+        .vertex_spirv = extra.vert_shadow_cast,
+        .fragment_spirv = extra.frag_shadow_cast,
+        .vertex_stride = sizeof(Vertex),
+        .vertex_attributes = Span{kSceneVertexAttributes}.first<kPositionUvColor>(),
+        .color_format = TextureFormat::RGBA8Unorm,
+        .enable_blend = true,
+        .num_fragment_samplers = 2u,
+        .num_vertex_uniform_buffers = 1u,
+        .debug_name = "shadow_cast",
+        .blend_state = BlendState::Alpha,
+    });
+}
+
 PipelineHandle CreateFullscreenPostPipeline(Device& device, const FullscreenPostPipelineDesc& cfg) {
     constexpr u32 kBloomExtractSamplers = 2u;
     constexpr u32 kCompositeSamplers = 3u;
@@ -406,11 +422,13 @@ Opt<ExtraSceneShaderBlobs> CompileExtraSceneShaders(const CompiledSceneShaders& 
                                                     core::JobSystem* jobs) {
     ENGINE_PROFILE_ZONE_NAMED("compile_extra_scene_shaders");
     const SceneShaderSources src = BuildSceneShaderSources(PresentationFilter::Nearest);
-    constexpr usize kExtraStageCount = 3u;
+    constexpr usize kExtraStageCount = 5u;
     const std::array<ShaderStageSpec, kExtraStageCount> stages{{
         {"scene_world_precise.vs"_id, "scene_world_precise.vert", src.world_vertex_precise, rhi::ShaderStage::Vertex},
         {"light_rc.cs"_id, "light_rc.comp", src.comp_light_rc, rhi::ShaderStage::Compute},
         {"light_ao_shadow.fs"_id, "light_ao_shadow.frag", src.frag_light_ao_shadow, rhi::ShaderStage::Fragment},
+        {"shadow_cast.vs"_id, "shadow_cast.vert", src.vert_shadow_cast, rhi::ShaderStage::Vertex},
+        {"shadow_cast.fs"_id, "shadow_cast.frag", src.frag_shadow_cast, rhi::ShaderStage::Fragment},
     }};
     std::array<ShaderStageResult, kExtraStageCount> results{};
     if (!CompileStageTable(stages, results, cache, shader_override_dir, "Extra scene shader compilation failed",
@@ -425,6 +443,10 @@ Opt<ExtraSceneShaderBlobs> CompileExtraSceneShaders(const CompiledSceneShaders& 
     };
     out.comp_light_rc = std::move(results[1].blob);
     out.frag_light_ao_shadow = std::move(results[2].blob);
+    constexpr usize kCastVertex = 3u;
+    constexpr usize kCastFragment = 4u;
+    out.vert_shadow_cast = std::move(results[kCastVertex].blob);
+    out.frag_shadow_cast = std::move(results[kCastFragment].blob);
     return out;
 }
 

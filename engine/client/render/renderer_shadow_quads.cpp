@@ -126,7 +126,7 @@ void EmitCharacterShadowQuads(Scene& scene, const CharacterShadowQuadParams& par
     const f32 altitude = std::max(0.0f, params.altitude);
     const f32 contact_alt_atten = altitude > 0.0f ? std::exp(-altitude * kAltitudeContactDecay) : 1.0f;
     const f32 contact_alpha = proj.contact_opacity * params.opacity_scale * contact_alt_atten;
-    if (contact_alpha > kMinShadowOpacity) {
+    if (params.grounded && contact_alpha > kMinShadowOpacity) {
         EmitFeatheredContactEllipse(scene, params.foot_px, params.radius_px, params.radius_px * params.contact_y_aspect,
                                     Vec4{proj.shadow_tint, contact_alpha}, params.viewport, params.depth);
     }

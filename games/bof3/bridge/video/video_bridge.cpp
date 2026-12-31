@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <type_traits>
 
@@ -21,6 +22,7 @@ using ::core::usize;
 
 constexpr u32 kCoordBits = 11u;
 constexpr u32 kScenePageMagic = 0x56425031u; // "VBP1"
+constexpr u8 kPageShadowSupport = 4u;
 constexpr u32 kMaxSavedVertices = 262144u;
 constexpr u32 kMaxSavedPrims = 65536u;
 constexpr usize kSavedVertexBytes = (sizeof(f32) * 5u) + (sizeof(u8) * 3u);
@@ -29,6 +31,8 @@ constexpr usize kSavedPrimBytes =
     sizeof(u8) + sizeof(RecordedPrim::tpage) + sizeof(RecordedPrim::clut) + sizeof(RecordedPrim::twin) +
     (sizeof(RecordedPrim::clip_x0) * 4u) + (sizeof(u8) * 2u) + sizeof(RecordedPrim::battle_role) +
     sizeof(RecordedPrim::owner_name) + sizeof(RecordedPrim::support_y) + sizeof(u32);
+constexpr usize kSavedSupportBytes =
+    sizeof(RecordedPrim::anchor_row) + sizeof(RecordedPrim::clearance) + sizeof(RecordedPrim::shadow_root);
 constexpr usize kSavedSpriteMetaBytes =
     sizeof(psx::SpriteState::tick) + sizeof(psx::SpriteState::area) + sizeof(psx::SpriteState::section) +
     sizeof(psx::SpriteState::pose) + sizeof(psx::SpriteState::encounter) + sizeof(psx::SpriteState::action) +
@@ -64,6 +68,16 @@ template <typename... Ts> [[nodiscard]] bool ReadAll(std::span<const u8> in, usi
     return (ReadLe(in, pos, values) && ...);
 }
 
+[[nodiscard]] bool RestoreSupportRows(std::span<const u8> data, std::span<RecordedPrim> prims, u8 flags) noexcept {
+    if ((flags & kPageShadowSupport) == 0u) return data.empty();
+    usize pos = 0u;
+    for (RecordedPrim& p : prims) {
+        if (!ReadAll(data, pos, p.anchor_row, p.clearance, p.shadow_root)) return false;
+        if (!std::isfinite(p.anchor_row) || !std::isfinite(p.clearance) || p.clearance < 0.0f) return false;
+    }
+    return pos == data.size();
+}
+
 } // namespace
 
 VideoBridge::VideoBridge() {
@@ -78,6 +92,7 @@ VideoBridge::VideoBridge() {
 }
 
 void VideoBridge::Reset() {
+    m_emitter.ResetSupport();
     m_gpu = kResetGpuRegisters;
     m_scene_layer = psx::SceneLayer::Inactive;
     m_draw_bucket = psx::DrawBucket::Unknown;
@@ -132,14 +147,18 @@ void VideoBridge::CaptureScene(std::vector<u8>& out) {
     out.clear();
     const DisplayPageBuffer& src = m_pages[static_cast<usize>(SelectPresentPageIndex())];
     const bool save_page = !src.prims.empty() || src.has_direct_vram_bg;
-    out.reserve(
-        sizeof(FieldEnvironment) +
-        (save_page ? (128u + src.vertices.size() * 24u + src.prims.size() * 52u + src.sprite_metas.size() * 24u) : 0u));
+    constexpr usize kPageOverhead = 128u;
+    constexpr usize kPrimBytes = kSavedPrimBytes + kSavedSupportBytes;
+    out.reserve(sizeof(FieldEnvironment) +
+                (save_page ? (kPageOverhead + src.vertices.size() * kSavedVertexBytes + src.prims.size() * kPrimBytes +
+                              src.sprite_metas.size() * kSavedSpriteMetaBytes)
+                           : 0u));
     out.resize(sizeof(FieldEnvironment));
     std::memcpy(out.data(), &m_last_field_env, sizeof(FieldEnvironment));
     if (!save_page) return;
 
-    const u8 page_flags = static_cast<u8>((src.has_field_env ? 1u : 0u) | (src.has_direct_vram_bg ? 2u : 0u));
+    const u8 page_flags =
+        static_cast<u8>((src.has_field_env ? 1u : 0u) | (src.has_direct_vram_bg ? 2u : 0u) | kPageShadowSupport);
     AppendAll(out, kScenePageMagic, static_cast<u32>(src.vertices.size()), static_cast<u32>(src.prims.size()),
               static_cast<u32>(src.sprite_metas.size()), src.origin_y, page_flags, src.clear_color.r, src.clear_color.g,
               src.clear_color.b, src.clear_color.a);
@@ -162,6 +181,8 @@ void VideoBridge::CaptureScene(std::vector<u8>& out) {
                   sm.state.action, sm.state.actor_state, sm.state.step_tick, static_cast<u8>(sm.state.active ? 1u : 0u),
                   sm.anchor_x, sm.anchor_y, sm.pose);
     }
+    // Preserve the original page prefix. Restored frames need the same ground anchors as live frames.
+    for (const RecordedPrim& p : src.prims) AppendAll(out, p.anchor_row, p.clearance, p.shadow_root);
 }
 
 void VideoBridge::RestoreScene(std::span<const u8> in) {
@@ -169,6 +190,7 @@ void VideoBridge::RestoreScene(std::span<const u8> in) {
     FieldEnvironment parsed_env{};
     std::memcpy(&parsed_env, in.data(), sizeof(FieldEnvironment));
     if (in.size() == sizeof(FieldEnvironment)) {
+        m_emitter.ResetSupport();
         m_last_field_env = parsed_env;
         m_current_field_env = parsed_env;
         for (auto& page : m_pages) page.Clear();
@@ -197,8 +219,9 @@ void VideoBridge::RestoreScene(std::span<const u8> in) {
     decoded.has_field_env = (flags & 1u) != 0u;
     decoded.has_direct_vram_bg = (flags & 2u) != 0u;
 
+    const usize support_bytes = (flags & kPageShadowSupport) != 0u ? kSavedSupportBytes : 0u;
     const usize expected_body = (static_cast<usize>(v_cnt) * kSavedVertexBytes) +
-                                (static_cast<usize>(p_cnt) * kSavedPrimBytes) +
+                                (static_cast<usize>(p_cnt) * (kSavedPrimBytes + support_bytes)) +
                                 (static_cast<usize>(m_cnt) * kSavedSpriteMetaBytes);
     if (in.size() - pos != expected_body) return;
 
@@ -239,9 +262,10 @@ void VideoBridge::RestoreScene(std::span<const u8> in) {
         }
         sm.state.active = active != 0u;
     }
-    if (pos != in.size()) return;
+    if (!RestoreSupportRows(in.subspan(pos), decoded.prims, flags)) return;
 
     // Commit atomically only after the entire VBP1 payload has validated cleanly.
+    m_emitter.ResetSupport();
     m_last_field_env = parsed_env;
     m_current_field_env = parsed_env;
     // Populate both display pages so ticks 0..1 hold the saved scene across the post-restore empty OT.
