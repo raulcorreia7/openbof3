@@ -112,7 +112,7 @@ Expected<std::vector<byte>, Str> ReadBinaryFile(const fs::path& path) {
     if (sz < 0) return std::unexpected(Str{"cannot determine size: "} + core::PathToUtf8(path));
     std::vector<byte> buf(static_cast<usize>(sz));
     ifs.seekg(0);
-    if (!buf.empty() && !ifs.read(reinterpret_cast<char*>(buf.data()), sz)) {
+    if (!buf.empty() && !ifs.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(sz))) {
         return std::unexpected(Str{"failed reading file: "} + core::PathToUtf8(path));
     }
     return buf;

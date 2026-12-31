@@ -6,11 +6,11 @@ sdk_api_version = "1.0"
 type = "mod"
 title = "BOF3 Modern Rules Preset"
 load_after = [
-    "bof3.base",
-    "bof3.world_tier",
-    "bof3.true_hit_2rn",
-    "bof3.drop_pity",
-    "bof3.turn_regen",
+  "bof3.base",
+  "bof3.world_tier",
+  "bof3.true_hit_2rn",
+  "bof3.drop_pity",
+  "bof3.turn_regen",
 ]
 conflicts = ["bof3.vanilla_caps"]
 

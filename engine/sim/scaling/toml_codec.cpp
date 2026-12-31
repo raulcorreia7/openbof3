@@ -290,7 +290,7 @@ template <typename Struct, core::usize N, typename Tuple>
         if (!ParseEnemyRuleTarget(*tbl, sec, rule, err)) return false;
         if (const auto* n = tbl->find("tier")) {
             const auto s = n->AsString();
-            const auto* const it =
+            const auto it =
                 s ? std::ranges::find_if(kTierNames, [&](const auto& p) { return p.first == *s; }) : kTierNames.end();
             if (it == kTierNames.end()) return Fail(err, sec + ".tier: unknown tier name");
             rule.tier = static_cast<EnemyEncounterTier>(it->second);
