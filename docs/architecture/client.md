@@ -59,13 +59,16 @@ Fast-forward defaults to 3×. Use `--fast-forward 2` or `--fast-forward 4` to ch
 
 ## Configure modern rules and classic caps
 
-With `BOF3_DISC` set, start the campaign from the repository root with any combination of built-in packs. Repeat `--mod` for each directory or archive. The loader reads the list from left to right, bringing each pack’s dependencies and any selected `load_after` predecessors forward. Within a data phase, the last write wins.
+With `BOF3_DISC` set, run these commands from the repository root. Repeat `--mod` for each selected pack. The client includes the sibling [base pack](../../games/bof3/packs/base/pack.toml) automatically. To use the [modern preset](../../games/bof3/packs/modern_preset/pack.toml), select its four rule packs together with the preset.
 
 ```sh
-make run ARGS="--mod games/bof3/packs/enhanced_modern --mod games/bof3/packs/menu_labels"
+packs=games/bof3/packs
+make run ARGS="--mod $packs/world_tier --mod $packs/true_hit_2rn --mod $packs/drop_pity --mod $packs/turn_regen --mod $packs/modern_preset"
 ```
 
-Use [vanilla_caps](../../games/bof3/packs/vanilla_caps/pack.toml) to opt into classic console limits (party size, stats, level, gear slots, stacks, zenny, and village food). Omit it to run uncapped default rules. Use [enhanced_modern](../../games/bof3/packs/enhanced_modern/pack.toml) to enable optional modern balance rules via `data.luau` and `control.luau`.
+You can also select [individual rules](../MODDING.md#built-in-packs). To restore classic limits, run `make run ARGS="--mod games/bof3/packs/vanilla_caps"`. [vanilla_caps](../../games/bof3/packs/vanilla_caps/pack.toml) conflicts with `world_tier` and `modern_preset`. Omit `vanilla_caps` to keep the default uncapped rules.
+
+The loader reads the list from left to right, bringing each pack’s dependencies and any selected `load_after` predecessors forward. Within a data phase, the last write wins.
 
 Press **F6** to reload the selected packs. [Disc archive edits](modding-and-assets.md#import-field-pack-edits) require a restart. For other validation errors, correct the pack and press F6 again. Play continues with the last working settings. Duplicate IDs, dependency errors and invalid records reject the selection. The campaign accepts menu labels, timing, encounter rates, escape bonuses, [progression limits](modding-and-assets.md#progression-limits), replacement textures and dialogue `locales/` layers. It also runs [control scripts](../MODDING.md#try-a-live-mod). It does not replace the pack list during a session. Use `--vanilla` to ignore the selection.
 
@@ -95,7 +98,7 @@ Mods can scale distance toward the next random battle by declaring an `encounter
 
 ## Change escape bonuses
 
-Run `make run ARGS="--mod games/bof3/packs/escape_rule"`. The [example](../../games/bof3/packs/escape_rule/scripts/data.luau) evaluates a strict Luau function during loading. It publishes four whole numbers from 0 to 64 as `combat_formula/escape`. The battle code adds the matching bonus to the agility result. Only attempt 2 selects the second-attempt branch. Low HP selects the matching low-HP value. The original rule applies when the record is absent. Each world keeps its own values.
+Register a rule on `battle.escape` in your pack's `scripts/control.luau`. The [True Hit control script](../../games/bof3/packs/true_hit_2rn/scripts/control.luau) shows how to register a callback for a different battle rule, `battle.hit`. See the [gameplay rule bridge](modding-and-assets.md#gameplay-rule-bridge-gamesbof3systemscore) for the available pipelines.
 
 ## Recolour the title palette
 
@@ -129,25 +132,15 @@ The display stores sixteen shaded samples per replaced pixel. Texture coordinate
 
 ## Change menu labels
 
-Run `make run ARGS="--mod games/bof3/packs/menu_labels"` with `BOF3_DISC` set. Start a new game and go to Config. The left button says **Exit**. The sample also replaces **Drop** with **Toss** and the inventory heading **ITEM** with **PACK**. Equipment still uses **ITEM**.
-
-Copy the [sample pack](../../games/bof3/packs/menu_labels/pack.toml) and edit [data/labels.toml](../../games/bof3/packs/menu_labels/data/labels.toml). To try another caption, change the existing entry and press F6.
+The base pack defines battle commands in its [English](../../games/bof3/packs/base/i18n/en.toml) and [Japanese](../../games/bof3/packs/base/i18n/ja.toml) locale files. To change the English attack command, add this entry to `i18n/en.toml` in your pack. Keep the same table and key as the base pack.
 
 ```toml
-[[menu_label]]
-id = "command.quit"
-text = "Back"
+version = 1
+language = "en"
+
+[ui.battle.cmd]
+attack = "Strike"
 ```
-
-Join the group and name with a dot. Names are case sensitive.
-
-| Group                    | Names                                                                                                                                                 | Characters |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------: |
-| `command`                | use, sort, drop, equip, option, ability, buy, sell, change, read, vital, quit, formation, button, init, note, fast, pool, ally, gene, type, look, end |        1-4 |
-| `inventory`, `equipment` | item, weapon, armor, option, vital                                                                                                                    |       1-10 |
-| `ability`                | heal, assist, attack, skill                                                                                                                           |       1-10 |
-
-The classic windows fit ASCII letters, digits and spaces. Include at least one letter or digit. Declare each ID once per category in a TOML file. Use `[[override]]` for an intentional patch. The SDK also accepts the same fields through `data.extend` in a strict Luau data script. Failed reloads keep the last valid settings. Removing a label from a valid pack restores its original text. Launch with `--vanilla` to ignore the whole pack.
 
 ## Disc sources
 

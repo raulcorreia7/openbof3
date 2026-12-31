@@ -78,14 +78,10 @@ Restart after changing [campaign archives](docs/architecture/modding-and-assets.
 | `make run-headless` | Launch the headless simulation host (`build/linux-dev/bin/host_headless`).                                                      |
 
 Use P to pause, Period to step, Left Shift to fast-forward, and F12 to save a screenshot. See
-[the campaign examples](docs/architecture/client.md#change-escape-bonuses) for opt-in rules and
-[texture archives](docs/architecture/client.md#replace-textures) for replacement textures.
-
-To opt into modern balance rules or original PlayStation limits, try
-`make run ARGS="--mod games/bof3/packs/enhanced_modern"` or
-`make run ARGS="--mod games/bof3/packs/vanilla_caps"`. Omit both packs to run the uncapped C++23
-defaults. To [change menu text](docs/architecture/client.md#change-menu-labels), try
-`make run ARGS="--mod games/bof3/packs/menu_labels"` and look for **Exit** on the Config screen.
+[the pack examples](docs/architecture/client.md#configure-modern-rules-and-classic-caps) for
+modern balance rules and classic limits, [menu labels](docs/architecture/client.md#change-menu-labels)
+for localized commands, and [texture archives](docs/architecture/client.md#replace-textures)
+for replacement textures.
 
 On Linux, use a separate `--profile` directory for each simultaneous campaign. The game and
 campaign libraries need a temporary directory that allows executable mappings. If your system
