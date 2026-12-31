@@ -1,4 +1,5 @@
 #include <engine/client/ui/ui.hpp>
+#include <engine/core/json/json.hpp>
 
 #include <algorithm>
 #include <utility>
@@ -155,20 +156,71 @@ void ComputeFlexboxLayout(UINode& root, f32 viewport_w, f32 viewport_h) {
 // --- DebugHUDRegistry ---
 
 void DebugHUDRegistry::RegisterPanel(StrID id, Str title, PanelFn fn) {
-    (void)UnregisterPanel(id);
-    m_panels.push_back(Panel{id, std::move(title), std::move(fn)});
+    RegisterPanel(DebugHUDPanelMeta{.id = id, .key = title, .title = std::move(title)}, std::move(fn));
+}
+
+void DebugHUDRegistry::RegisterPanel(DebugHUDPanelMeta meta, PanelFn fn) {
+    if (meta.id.empty() && !meta.key.empty()) meta.id = StrID{meta.key};
+    (void)UnregisterPanel(meta.id);
+    m_panels.push_back(Panel{.meta = std::move(meta), .fn = std::move(fn)});
 }
 
 bool DebugHUDRegistry::UnregisterPanel(StrID id) {
-    const auto it = std::ranges::find_if(m_panels, [id](const Panel& p) { return p.id == id; });
-    if (it == m_panels.end()) return false;
-    m_panels.erase(it);
-    return true;
+    const usize before = m_panels.size();
+    for (usize i = 0u; i < m_panels.size(); ++i) {
+        if (m_panels[i].meta.id == id) {
+            m_panels.erase(m_panels.begin() + static_cast<core::isize>(i));
+            break;
+        }
+    }
+    return m_panels.size() != before;
+}
+
+bool DebugHUDRegistry::SetPanelEnabled(StrID id, bool enabled) noexcept {
+    for (Panel& p : m_panels) {
+        if (p.meta.id == id) {
+            p.meta.enabled = enabled;
+            return true;
+        }
+    }
+    return false;
+}
+
+const DebugHUDPanelMeta* DebugHUDRegistry::FindPanel(StrID id) const noexcept {
+    const DebugHUDPanelMeta* match = nullptr;
+    for (usize i = 0u; i < m_panels.size() && match == nullptr; ++i) {
+        if (m_panels[i].meta.id == id) match = &m_panels[i].meta;
+    }
+    return match;
+}
+
+std::vector<DebugHUDPanelMeta> DebugHUDRegistry::Panels() const {
+    std::vector<DebugHUDPanelMeta> result(m_panels.size());
+    for (usize idx = 0u; idx < m_panels.size(); ++idx) result[idx] = m_panels[idx].meta;
+    return result;
+}
+
+Str DebugHUDRegistry::ListPanelsJson() const {
+    core::json::Writer w{m_panels.size() * core::json::kDefaultReserveBytes};
+    w.BeginObject();
+    w.Key("panels").BeginArray();
+    for (const Panel& p : m_panels) {
+        w.BeginObject();
+        w.Key("key").value(StrView{p.meta.key});
+        w.Key("title").value(StrView{p.meta.title});
+        w.Key("category").value(StrView{p.meta.category});
+        w.Key("source").value(StrView{p.meta.source});
+        w.Key("enabled").value(p.meta.enabled);
+        w.EndObject();
+    }
+    w.EndArray();
+    w.EndObject();
+    return w.Take();
 }
 
 void DebugHUDRegistry::RenderAll(DebugHUDContext& ctx) const {
     for (const Panel& p : m_panels) {
-        if (p.fn) p.fn(ctx);
+        if (p.meta.enabled && p.fn) p.fn(ctx);
     }
 }
 

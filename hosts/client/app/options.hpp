@@ -31,7 +31,7 @@ struct Options : sim::GameplayCliOptions {
         log_level = "info", movie, font, lang, shader_dir, cook_pack, compare_golden, ui_backend = "overlay",
         ui_document, renderer = "auto", preset, vsync = "adaptive", trace_file, frametime_log, update_dir;
     Str input_script, record_input, mcr_file, load_save, load_snapshot, save_snapshot, digest_log, crash_dir,
-        replay_crash_dir;
+        replay_crash_dir, dev_script, dev_report;
     std::vector<Str> packs;
     std::vector<Str> mods;
     std::vector<Str> asset_dirs;
@@ -44,6 +44,7 @@ struct Options : sim::GameplayCliOptions {
     bool capture_only = false;
     bool fluid = false;
     bool dev_mode = false;
+    bool dev_ipc = false;
     bool editor = false;
     bool gpu_debug = false;
     bool log_level_explicit = false;

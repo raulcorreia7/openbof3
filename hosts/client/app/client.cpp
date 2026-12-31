@@ -10,6 +10,7 @@
 #include <engine/sim/module/host_vfs_bridge.hpp>
 
 #include "client_replay.hpp"
+#include "dev_script_runner.hpp"
 
 #include <array>
 #include <atomic>
@@ -582,6 +583,8 @@ void Client::Open() {
     OpenStreamAndMedia();
     OpenHotReloadWatcher();
     OpenClientReplay(*this, m_sim.options, m_sim.host, m_sim.bridge, m_core.rng);
+    OpenClientDevRunner(*this, m_sim.options, m_sim.host, m_sim.bridge, m_present.renderer, m_present.media,
+                        [this](Command c) { Step(std::move(c)); });
 }
 
 void Client::PrintFrame() const {
@@ -607,6 +610,7 @@ void Client::PrintFrame() const {
 
 void Client::Close() {
     m_session.hot_reload_watcher.Stop();
+    CloseClientDevRunner(*this);
     CloseClientReplay(*this, m_sim.options, m_sim.host, m_sim.bridge);
     CloseTelemetry();
     if (m_present.overlay_host) m_present.overlay_host->Shutdown();

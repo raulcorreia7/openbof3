@@ -3,12 +3,14 @@
 #include <engine/client/render/interpolation.hpp>
 #include <engine/core/asset_store.hpp>
 #include <engine/core/jobs/jobs.hpp>
+#include <engine/core/json/json.hpp>
 #include <engine/core/vfs/source.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/late_input_latch.hpp>
 #include <engine/sim/rewind.hpp>
 
 #include "../app/client.hpp"
+#include "../app/dev_script_runner.hpp"
 #include "../app/options.hpp"
 #include "../media.hpp"
 
@@ -23,6 +25,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -836,4 +839,150 @@ TEST_CASE("hosts/client sim::IsResimulating suppresses SoundWorld cues and Notif
     CHECK(sound_world.PlayClip(&clip, core::Vec3{0.0f}, 0.8f));
     CHECK(toasts.PushNotification({.locale_key = "toast.after", .ttl_seconds = 3.0f}) != 0u);
     CHECK(toasts.Size() == 2u);
+}
+
+TEST_CASE("hosts/client --dev-script / --dev-ipc / --dev-report CLI validation rejects --vanilla") {
+    auto parse = [](std::initializer_list<const char*> args) {
+        std::vector<core::Str> owned;
+        std::vector<char*> argv;
+        for (const char* a : args) owned.emplace_back(a);
+        for (auto& s : owned) argv.push_back(s.data());
+        return client::ParseOptions(static_cast<int>(argv.size()), argv.data());
+    };
+
+    const auto ok_script = parse(
+        {"host", "--standalone", "--game", "fake.so", "--dev-script", "route.dev", "--dev-report", "out/report.json"});
+    CHECK(ok_script.dev_script == "route.dev");
+    CHECK(ok_script.dev_report == "out/report.json");
+    CHECK(ok_script.dev_mode);
+    CHECK_FALSE(ok_script.dev_ipc);
+
+    const auto ok_ipc = parse({"host", "--standalone", "--game", "fake.so", "--dev-ipc"});
+    CHECK(ok_ipc.dev_ipc);
+    CHECK(ok_ipc.dev_mode);
+
+    CHECK_THROWS_AS(parse({"host", "--standalone", "--game", "fake.so", "--vanilla", "--dev-script", "route.dev"}),
+                    std::invalid_argument);
+    CHECK_THROWS_AS(parse({"host", "--standalone", "--game", "fake.so", "--vanilla", "--dev-ipc"}),
+                    std::invalid_argument);
+}
+
+TEST_CASE("hosts/client DevScriptRunner parses line/JSON/NDJSON, runs verbs, capture_all_spells, HUD, and IPC") {
+    // 1. Line-based, JSON array, and NDJSON parsing.
+    const auto line_steps = client::ParseDevScriptText("# comment\nwait_frames 2\nassert frames_stepped==2\n");
+    REQUIRE(line_steps.has_value());
+    REQUIRE(line_steps->size() == 2u);
+    CHECK((*line_steps)[0].verb == "wait_frames");
+    CHECK((*line_steps)[1].verb == "assert");
+
+    const auto arr_steps =
+        client::ParseDevScriptText(R"([{"cmd":"wait_frames","frames":3}, "metrics --json", {"cmd":"quit"}])");
+    REQUIRE(arr_steps.has_value());
+    REQUIRE(arr_steps->size() == 3u);
+    CHECK((*arr_steps)[0].raw_line == "wait_frames 3");
+    CHECK((*arr_steps)[2].verb == "quit");
+
+    // 2. Full script execution with mock game DevCommandRegistry (including spell_catalog + spell_preview).
+    sim::DevCommandRegistry game_reg;
+    core::u32 tick_counter = 0u;
+    core::u32 selected_spell = 0u;
+    core::u32 cast_calls = 0u;
+    (void)game_reg.RegisterPanel(
+        {.id = "game_status", .title = "Game Status", .command = "status", .category = "game"});
+    (void)game_reg.RegisterCommand(
+        {.name = "status", .category = "inspect", .usage = "status"}, [&](const sim::DevCommandContext&) {
+            core::json::Writer w{};
+            w.BeginObject().Key("tick").value(tick_counter).Key("mode").value("Field").EndObject();
+            return sim::DevCommandResult::Ok("ok: status", w.Take());
+        });
+    (void)game_reg.RegisterCommand({.name = "ab_toggle", .category = "render", .usage = "ab_toggle"},
+                                   [](const sim::DevCommandContext&) {
+                                       return sim::DevCommandResult::Ok("ok: ab_toggle", R"({"toggled":true})");
+                                   });
+    (void)game_reg.RegisterCommand(
+        {.name = "spell_catalog", .category = "sandbox", .usage = "spell_catalog"}, [](const sim::DevCommandContext&) {
+            return sim::DevCommandResult::Ok(
+                "ok: catalog",
+                R"({"total":2,"spells":[{"spell_id":70,"name":"flare","lead_in_ticks":2,"cast_ticks":3,"reaction_settle_ticks":2},{"spell_id":71,"name":"frost","lead_in_ticks":2,"cast_ticks":3,"reaction_settle_ticks":2}]})");
+        });
+    (void)game_reg.RegisterCommand({.name = "spell_preview", .category = "sandbox", .usage = "spell_preview"},
+                                   [&](const sim::DevCommandContext& ctx) {
+                                       core::StrView rest = ctx.args;
+                                       const core::StrView act = sim::NextDevArg(rest);
+                                       if (act == "select") {
+                                           selected_spell = static_cast<core::u32>(
+                                               std::strtoul(core::Str{sim::NextDevArg(rest)}.c_str(), nullptr, 10));
+                                       } else if (act == "cast") {
+                                           ++cast_calls;
+                                       }
+                                       core::json::Writer w{};
+                                       w.BeginObject().Key("spell_id").value(selected_spell).EndObject();
+                                       return sim::DevCommandResult::Ok("ok: spell_preview", w.Take());
+                                   });
+
+    core::u32 stepped_calls = 0u;
+    client::DevScriptCallbacks cb{};
+    cb.step_client = [&](client::Command c) {
+        stepped_calls += c.frames;
+        tick_counter += c.frames;
+    };
+    cb.exec_game_dev = [&](core::StrView cmd, core::Str& out) {
+        out = game_reg.Execute(cmd);
+        return true;
+    };
+
+    client::DevScriptRunner runner{std::move(cb)};
+    CHECK(runner.HudRegistry().PanelCount() >= 2u);
+
+    const auto script = client::ParseDevScriptText(R"(
+        help --json
+        assert ok==true
+        panels --json
+        register_panel custom_panel "Custom Panel" metrics
+        wait_frames 2
+        wait_until tick>=4 timeout 10
+        input confirm 1
+        capture_still shots/still.png
+        capture_pair shots/before.png shots/after.png
+        capture_all_spells shots/spells 70 71
+        assert captures>=5
+    )");
+    REQUIRE(script.has_value());
+    CHECK(runner.RunSteps(*script));
+    CHECK_FALSE(runner.Failed());
+    CHECK(runner.AssertionsPassed() >= 3u);
+    CHECK(runner.AssertionsFailed() == 0u);
+    CHECK(cast_calls == 2u);
+    REQUIRE(runner.SpellCaptures().size() == 2u);
+    CHECK(runner.SpellCaptures()[0].before_path.ends_with("_before.png"));
+    CHECK(runner.SpellCaptures()[0].during_path.ends_with("_during.png"));
+    CHECK(runner.SpellCaptures()[0].after_path.ends_with("_after.png"));
+    CHECK(runner.SpellCaptures()[0].total_ticks == 7u);
+    CHECK(stepped_calls >= 16u);
+
+    // Dynamic panel registered into DebugHUDRegistry renders cleanly.
+    client::DebugHUDContext hud_ctx{};
+    runner.HudRegistry().RenderAll(hud_ctx);
+    CHECK_FALSE(hud_ctx.lines.empty());
+
+    // Report JSON is valid and contains steps, captures, spells, and panels.
+    const auto report = core::json::ParseText(runner.BuildReportJson());
+    REQUIRE((report.has_value() && report->IsObject()));
+    CHECK(report->find("ok")->AsBool() == true);
+    const auto* report_spells = report->find("spells")->AsArray();
+    REQUIRE((report_spells != nullptr && report_spells->size() == 2u));
+    CHECK((*report_spells)[0].find("lead_in_ticks")->AsU64() == 2u);
+    CHECK((*report_spells)[0].find("cast_ticks")->AsU64() == 3u);
+    CHECK((*report_spells)[0].find("reaction_settle_ticks")->AsU64() == 2u);
+    CHECK((*report_spells)[0].find("total_ticks")->AsU64() == 7u);
+    CHECK((*report_spells)[0].find("target_duration_sec")->AsF64().has_value());
+
+    // 3. Interactive NDJSON IPC loop flushes one JSON envelope per line and tracks failed asserts.
+    std::istringstream ipc_in(
+        "{\"cmd\":\"help --json\"}\n{\"cmd\":\"assert\",\"field\":\"ok\",\"equals\":false}\n{\"cmd\":\"quit\"}\n");
+    std::ostringstream ipc_out;
+    CHECK_FALSE(runner.RunIpcLoop(ipc_in, ipc_out));
+    CHECK(runner.Failed());
+    CHECK(runner.QuitRequested());
+    CHECK(ipc_out.str().find("\"ok\":false") != core::Str::npos);
 }

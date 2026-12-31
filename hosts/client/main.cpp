@@ -4,6 +4,7 @@
 
 #include "app/client.hpp"
 #include "app/client_replay.hpp"
+#include "app/dev_script_runner.hpp"
 #include "app/options.hpp"
 
 #include <iostream>
@@ -112,6 +113,9 @@ void PrintClientUsage(StrView prog, bool show_all) {
               << "  --log-level LEVEL     Set log level (error|warn|info|debug|trace)\n"
               << "  --pcm-out FILE        Record signed 16-bit native stereo PCM before playback\n"
               << "  --capture-only        Draw only requested offscreen captures while advancing every tick\n"
+              << "  --dev-script PATH     Run line/JSON/NDJSON DevRoom automation script\n"
+              << "  --dev-ipc             Interactive NDJSON DevRoom IPC over stdin/stdout\n"
+              << "  --dev-report PATH     Write structured JSON report for --dev-script/--dev-ipc\n"
               << "  --offscreen           Read frame commands from standard input\n";
 }
 
@@ -157,7 +161,8 @@ int main(int argc, char** argv) try {
     UninstallClientCrashHandlers();
     core::CloseLogFile();
     const int replay_rc = TakeClientReplayExitCode();
-    return replay_rc != 0 ? replay_rc : 0;
+    const int dev_rc = TakeClientDevRunnerExitCode();
+    return (replay_rc != 0 || dev_rc != 0) ? 1 : 0;
 } catch (const std::exception& error) {
     UninstallClientCrashHandlers();
     std::cerr << "engine: " << error.what() << '\n';
