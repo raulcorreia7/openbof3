@@ -507,51 +507,94 @@ sim::DevCommandResult DevScriptRunner::HandleCaptureAllSpells(StrView args) {
         return sim::DevCommandResult::Err("spell_catalog did not return a spells array");
     }
 
+    const auto run_pass = [&](bool vanilla, u32 spell_id, u32 lead_in, u32 cast_ticks, u32 reaction_settle,
+                              StrView frames_dir, StrView peak_still, Str& out_before, Str& out_after, bool& cast_ok) {
+        (void)ForwardOrFallback("vanilla", vanilla ? "on" : "off", true);
+        (void)ForwardOrFallback("spell_preview", std::format("select {}", spell_id), true);
+        (void)HandleWaitFrames(std::format("{}", lead_in));
+        out_before = std::format("{}/before.png", frames_dir);
+        const auto c1 = HandleCaptureStill(out_before);
+        const auto cast_res = ForwardOrFallback("spell_preview", "cast", true);
+        cast_ok = cast_res.ok;
+        (void)HandleWaitFrames(std::format("{}", cast_ticks));
+        const auto c2 = HandleCaptureStill(peak_still);
+        (void)HandleWaitFrames(std::format("{}", reaction_settle));
+        out_after = std::format("{}/after.png", frames_dir);
+        const auto c3 = HandleCaptureStill(out_after);
+        return c1.ok && c2.ok && c3.ok;
+    };
+
     u32 captured_count = 0u;
     for (const auto& entry : *spells->AsArray()) {
         if (!entry.IsObject()) continue;
         if (m_callbacks.should_stop && m_callbacks.should_stop()) break;
-        const u32 spell_id =
-            static_cast<u32>(entry.find("spell_id") ? entry.find("spell_id")->AsU64().value_or(0u) : 0u);
-        const Str name{entry.find("name") ? entry.find("name")->AsString().value_or("spell") : StrView{"spell"}};
-        const auto read_ticks = [&](StrView key, u64 fallback) {
-            return static_cast<u32>(std::clamp<u64>(
-                entry.find(key) ? entry.find(key)->AsU64().value_or(fallback) : fallback, 1u, kMaxSingleWaitFrames));
+        const auto read_u32 = [&](StrView key, u64 fallback) {
+            return static_cast<u32>(entry.find(key) ? entry.find(key)->AsU64().value_or(fallback) : fallback);
         };
+        const auto read_ticks = [&](StrView key, u64 fallback) {
+            return std::clamp<u32>(read_u32(key, fallback), 1u, kMaxSingleWaitFrames);
+        };
+        const u32 spell_id = read_u32("spell_id", 0u);
+        const Str name{entry.find("name") ? entry.find("name")->AsString().value_or("spell") : StrView{"spell"}};
+        const Str caster{entry.find("caster_role") ? entry.find("caster_role")->AsString().value_or("party")
+                                                   : StrView{"party"}};
+        const u32 encounter_id = read_u32("encounter_id", 0u);
+        const u32 area_id = read_u32("area_id", 0u);
+        const core::i32 cam_offset_y = static_cast<core::i32>(
+            entry.find("camera_offset_y") ? entry.find("camera_offset_y")->AsI64().value_or(0) : 0);
         const u32 lead_in = read_ticks("lead_in_ticks", 90u);
         const u32 cast_ticks =
             entry.find("cast_ticks") ? read_ticks("cast_ticks", 240u) : read_ticks("settle_frames", 240u);
         const u32 reaction_settle = read_ticks("reaction_settle_ticks", 150u);
         const u32 total_ticks = lead_in + cast_ticks + reaction_settle;
-        const f64 target_duration_sec = static_cast<f64>(total_ticks) / 60.0;
+        const f64 duration_sec = static_cast<f64>(total_ticks) / 60.0;
 
-        const Str before_path = std::format("{}/spell_{:03d}_{}_before.png", out_dir, spell_id, name);
-        const Str during_path = std::format("{}/spell_{:03d}_{}_during.png", out_dir, spell_id, name);
-        const Str after_path = std::format("{}/spell_{:03d}_{}_after.png", out_dir, spell_id, name);
+        const Str stem = std::format("{}/spell_{:03d}_{}", out_dir, spell_id, name);
+        const Str before_dir = stem + "/before_frames";
+        const Str after_dir = stem + "/after_frames";
+        const Str before_still = stem + "_before.png";
+        const Str after_still = stem + "_after.png";
+        const Str before_video = stem + "_before.mp4";
+        const Str after_video = stem + "_after.mp4";
+        const bool has_audio = !m_callbacks.pcm_out_path.empty();
+        const Str before_pcm = has_audio ? (stem + "_before.pcm") : Str{};
+        const Str after_pcm = has_audio ? (stem + "_after.pcm") : Str{};
 
-        (void)ForwardOrFallback("spell_preview", std::format("select {}", spell_id), true);
-        (void)HandleWaitFrames(std::format("{}", lead_in));
-        const auto cap_before = HandleCaptureStill(before_path);
-        const auto cast_res = ForwardOrFallback("spell_preview", "cast", true);
-        (void)HandleWaitFrames(std::format("{}", cast_ticks));
-        const auto cap_during = HandleCaptureStill(during_path);
-        (void)HandleWaitFrames(std::format("{}", reaction_settle));
-        const auto cap_after = HandleCaptureStill(after_path);
+        Str unused_b, unused_a, after_b, after_a;
+        bool before_cast_ok = false;
+        bool after_cast_ok = false;
+        const bool before_ok = run_pass(true, spell_id, lead_in, cast_ticks, reaction_settle, before_dir, before_still,
+                                        unused_b, unused_a, before_cast_ok);
+        const bool after_ok = run_pass(false, spell_id, lead_in, cast_ticks, reaction_settle, after_dir, after_still,
+                                       after_b, after_a, after_cast_ok);
         const auto met_res = ForwardOrFallback("metrics", {}, true);
 
         m_spell_captures.push_back(DevSpellCaptureRecord{
             .spell_id = spell_id,
             .name = name,
-            .before_path = before_path,
-            .during_path = during_path,
-            .after_path = after_path,
+            .caster = caster,
+            .encounter_id = encounter_id,
+            .area_id = area_id,
+            .camera_offset_y = cam_offset_y,
+            .before_path = after_b,
+            .during_path = after_still,
+            .after_path = after_a,
+            .before_still = before_still,
+            .after_still = after_still,
+            .before_video = before_video,
+            .after_video = after_video,
+            .before_frames_dir = before_dir,
+            .after_frames_dir = after_dir,
+            .before_audio_pcm = before_pcm,
+            .after_audio_pcm = after_pcm,
+            .has_audio = has_audio,
             .lead_in_ticks = lead_in,
             .cast_ticks = cast_ticks,
             .reaction_settle_ticks = reaction_settle,
             .total_ticks = total_ticks,
-            .target_duration_sec = target_duration_sec,
-            .cast_ok = cast_res.ok,
-            .capture_ok = cap_before.ok && cap_during.ok && cap_after.ok,
+            .duration_sec = duration_sec,
+            .cast_ok = before_cast_ok && after_cast_ok,
+            .capture_ok = before_ok && after_ok,
             .metrics_json = met_res.data_json,
         });
         ++captured_count;
@@ -666,12 +709,38 @@ Str DevScriptRunner::BuildReportJson() const {
             .value(s.spell_id)
             .Key("name")
             .value(StrView{s.name})
+            .Key("caster")
+            .value(StrView{s.caster})
+            .Key("encounter_id")
+            .value(s.encounter_id)
+            .Key("area_id")
+            .value(s.area_id)
+            .Key("camera_offset_y")
+            .value(s.camera_offset_y)
             .Key("before_path")
             .value(StrView{s.before_path})
             .Key("during_path")
             .value(StrView{s.during_path})
             .Key("after_path")
             .value(StrView{s.after_path})
+            .Key("before_still")
+            .value(StrView{s.before_still})
+            .Key("after_still")
+            .value(StrView{s.after_still})
+            .Key("before_video")
+            .value(StrView{s.before_video})
+            .Key("after_video")
+            .value(StrView{s.after_video})
+            .Key("before_frames_dir")
+            .value(StrView{s.before_frames_dir})
+            .Key("after_frames_dir")
+            .value(StrView{s.after_frames_dir})
+            .Key("before_audio_pcm")
+            .value(StrView{s.before_audio_pcm})
+            .Key("after_audio_pcm")
+            .value(StrView{s.after_audio_pcm})
+            .Key("has_audio")
+            .value(s.has_audio)
             .Key("lead_in_ticks")
             .value(s.lead_in_ticks)
             .Key("cast_ticks")
@@ -680,8 +749,10 @@ Str DevScriptRunner::BuildReportJson() const {
             .value(s.reaction_settle_ticks)
             .Key("total_ticks")
             .value(s.total_ticks)
+            .Key("duration_sec")
+            .value(s.duration_sec)
             .Key("target_duration_sec")
-            .value(s.target_duration_sec)
+            .value(s.duration_sec)
             .Key("cast_ok")
             .value(s.cast_ok)
             .Key("capture_ok")
@@ -743,6 +814,7 @@ void OpenClientDevRunner(Client& client, const Options& options, sim::GameHost& 
         return w.Take();
     };
     cb.should_stop = [&bridge]() { return bridge.request_quit; };
+    cb.pcm_out_path = options.pcm_out;
 
     session->runner = std::make_unique<DevScriptRunner>(std::move(cb));
     DevSessionRegistry().exit_code.store(0, std::memory_order_release);

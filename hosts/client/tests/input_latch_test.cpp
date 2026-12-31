@@ -900,10 +900,13 @@ TEST_CASE("hosts/client DevScriptRunner parses line/JSON/NDJSON, runs verbs, cap
                                        return sim::DevCommandResult::Ok("ok: ab_toggle", R"({"toggled":true})");
                                    });
     (void)game_reg.RegisterCommand(
+        {.name = "vanilla", .category = "render", .usage = "vanilla <on|off>"},
+        [](const sim::DevCommandContext&) { return sim::DevCommandResult::Ok("ok: vanilla", R"({"vanilla":true})"); });
+    (void)game_reg.RegisterCommand(
         {.name = "spell_catalog", .category = "sandbox", .usage = "spell_catalog"}, [](const sim::DevCommandContext&) {
             return sim::DevCommandResult::Ok(
                 "ok: catalog",
-                R"({"total":2,"spells":[{"spell_id":70,"name":"flare","lead_in_ticks":2,"cast_ticks":3,"reaction_settle_ticks":2},{"spell_id":71,"name":"frost","lead_in_ticks":2,"cast_ticks":3,"reaction_settle_ticks":2}]})");
+                R"({"total":2,"spells":[{"spell_id":70,"name":"flare","caster_role":"nina","encounter_id":36,"area_id":75,"camera_offset_y":45,"lead_in_ticks":2,"cast_ticks":3,"reaction_settle_ticks":2},{"spell_id":71,"name":"frost","caster_role":"nina","encounter_id":36,"area_id":75,"camera_offset_y":45,"lead_in_ticks":2,"cast_ticks":3,"reaction_settle_ticks":2}]})");
         });
     (void)game_reg.RegisterCommand({.name = "spell_preview", .category = "sandbox", .usage = "spell_preview"},
                                    [&](const sim::DevCommandContext& ctx) {
@@ -930,6 +933,7 @@ TEST_CASE("hosts/client DevScriptRunner parses line/JSON/NDJSON, runs verbs, cap
         out = game_reg.Execute(cmd);
         return true;
     };
+    cb.pcm_out_path = "shots/audio.pcm";
 
     client::DevScriptRunner runner{std::move(cb)};
     CHECK(runner.HudRegistry().PanelCount() >= 2u);
@@ -952,13 +956,15 @@ TEST_CASE("hosts/client DevScriptRunner parses line/JSON/NDJSON, runs verbs, cap
     CHECK_FALSE(runner.Failed());
     CHECK(runner.AssertionsPassed() >= 3u);
     CHECK(runner.AssertionsFailed() == 0u);
-    CHECK(cast_calls == 2u);
+    CHECK(cast_calls == 4u);
     REQUIRE(runner.SpellCaptures().size() == 2u);
-    CHECK(runner.SpellCaptures()[0].before_path.ends_with("_before.png"));
-    CHECK(runner.SpellCaptures()[0].during_path.ends_with("_during.png"));
-    CHECK(runner.SpellCaptures()[0].after_path.ends_with("_after.png"));
+    CHECK(runner.SpellCaptures()[0].before_still.ends_with("_before.png"));
+    CHECK(runner.SpellCaptures()[0].after_still.ends_with("_after.png"));
+    CHECK(runner.SpellCaptures()[0].before_video.ends_with("_before.mp4"));
+    CHECK(runner.SpellCaptures()[0].after_video.ends_with("_after.mp4"));
+    CHECK(runner.SpellCaptures()[0].has_audio);
     CHECK(runner.SpellCaptures()[0].total_ticks == 7u);
-    CHECK(stepped_calls >= 16u);
+    CHECK(stepped_calls >= 30u);
 
     // Dynamic panel registered into DebugHUDRegistry renders cleanly.
     client::DebugHUDContext hud_ctx{};
@@ -971,11 +977,25 @@ TEST_CASE("hosts/client DevScriptRunner parses line/JSON/NDJSON, runs verbs, cap
     CHECK(report->find("ok")->AsBool() == true);
     const auto* report_spells = report->find("spells")->AsArray();
     REQUIRE((report_spells != nullptr && report_spells->size() == 2u));
-    CHECK((*report_spells)[0].find("lead_in_ticks")->AsU64() == 2u);
-    CHECK((*report_spells)[0].find("cast_ticks")->AsU64() == 3u);
-    CHECK((*report_spells)[0].find("reaction_settle_ticks")->AsU64() == 2u);
-    CHECK((*report_spells)[0].find("total_ticks")->AsU64() == 7u);
-    CHECK((*report_spells)[0].find("target_duration_sec")->AsF64().has_value());
+    const auto& sp0 = (*report_spells)[0];
+    CHECK(sp0.find("caster")->AsString() == core::StrView{"nina"});
+    CHECK(sp0.find("encounter_id")->AsU64() == 36u);
+    CHECK(sp0.find("area_id")->AsU64() == 75u);
+    CHECK(sp0.find("camera_offset_y")->AsI64() == 45);
+    CHECK(sp0.find("has_audio")->AsBool() == true);
+    CHECK(sp0.find("before_still")->AsString().has_value());
+    CHECK(sp0.find("after_still")->AsString().has_value());
+    CHECK(sp0.find("before_video")->AsString().has_value());
+    CHECK(sp0.find("after_video")->AsString().has_value());
+    CHECK(sp0.find("before_frames_dir")->AsString().has_value());
+    CHECK(sp0.find("after_frames_dir")->AsString().has_value());
+    CHECK(sp0.find("before_audio_pcm")->AsString().has_value());
+    CHECK(sp0.find("after_audio_pcm")->AsString().has_value());
+    CHECK(sp0.find("lead_in_ticks")->AsU64() == 2u);
+    CHECK(sp0.find("cast_ticks")->AsU64() == 3u);
+    CHECK(sp0.find("reaction_settle_ticks")->AsU64() == 2u);
+    CHECK(sp0.find("total_ticks")->AsU64() == 7u);
+    CHECK(sp0.find("duration_sec")->AsF64().has_value());
 
     // 3. Interactive NDJSON IPC loop flushes one JSON envelope per line and tracks failed asserts.
     std::istringstream ipc_in(

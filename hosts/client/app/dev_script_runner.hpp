@@ -51,14 +51,27 @@ struct DevScriptRecord {
 struct DevSpellCaptureRecord {
     u32 spell_id = 0u;
     Str name{};
+    Str caster{};
+    u32 encounter_id = 0u;
+    u32 area_id = 0u;
+    core::i32 camera_offset_y = 0;
     Str before_path{};
     Str during_path{};
     Str after_path{};
+    Str before_still{};
+    Str after_still{};
+    Str before_video{};
+    Str after_video{};
+    Str before_frames_dir{};
+    Str after_frames_dir{};
+    Str before_audio_pcm{};
+    Str after_audio_pcm{};
+    bool has_audio = false;
     u32 lead_in_ticks = 90u;
     u32 cast_ticks = 240u;
     u32 reaction_settle_ticks = 150u;
     u32 total_ticks = 480u;
-    core::f64 target_duration_sec = 8.0;
+    core::f64 duration_sec = 8.0;
     bool cast_ok = false;
     bool capture_ok = false;
     Str metrics_json{};
@@ -69,6 +82,7 @@ struct DevScriptCallbacks {
     std::function<bool(StrView cmd, Str& out_reply)> exec_game_dev{};
     std::function<Str()> query_host_metrics_json{};
     std::function<bool()> should_stop{};
+    Str pcm_out_path{};
 };
 
 // Parses line-based script text, a JSON array, or NDJSON into sequential steps.
