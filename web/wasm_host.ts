@@ -13,6 +13,7 @@ export interface RuntimeReadyOptions {
   runtimeInit: Promise<unknown>;
   fs?: { syncfs?: (populate: boolean, callback: (err: unknown) => void) => void } | null;
   idbfsMounted: boolean;
+  idbfsReady?: Promise<unknown> | null;
 }
 
 export interface RuntimeReadyState {
@@ -23,6 +24,10 @@ export interface RuntimeReadyState {
 // before allowing OPFS/IDB auto-launch, resume, or MEMFS writes.
 export async function waitForRuntimeReady(options: RuntimeReadyOptions): Promise<RuntimeReadyState> {
   await options.runtimeInit;
+  if (options.idbfsReady) {
+    await options.idbfsReady;
+    return { idbfsReady: true };
+  }
   if (!options.idbfsMounted || typeof options.fs?.syncfs !== "function") {
     return { idbfsReady: false };
   }
@@ -62,6 +67,7 @@ type CcallType = "number" | "string" | null;
 
 interface RawWebWasmModule {
   FS: EmscriptenWebFS;
+  __idbfsReady?: Promise<unknown>;
   HEAPF32?: Float32Array;
   HEAPU32?: Uint32Array;
   UTF8ToString(ptr: number): string;

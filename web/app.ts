@@ -1109,6 +1109,7 @@ async function initEngine(): Promise<void> {
     runtimeInit: Promise.resolve(),
     fs: state.host.FS,
     idbfsMounted: Boolean(initialStatus?.idbfs_mounted),
+    idbfsReady: rawMod.__idbfsReady ?? null,
   });
   await state.runtimeGate.waitForReady();
   refreshFrame();

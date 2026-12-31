@@ -32,7 +32,7 @@ import {
   type FileHandleLike,
   type SavedFolderRecord,
 } from "../handle_store.ts";
-import { createRuntimeReadyGate } from "../wasm_host.ts";
+import { createRuntimeReadyGate, waitForRuntimeReady } from "../wasm_host.ts";
 
 class MemoryOpfsFile implements OpfsFileHandleLike {
   readonly kind = "file" as const;
@@ -525,4 +525,51 @@ test("runtime readiness gate blocks all OPFS, IDB, and MEMFS writes until runtim
   assert.deepEqual(opfsWrites, ["bof3-disc-cache/v1/manifest.json"]);
   assert.deepEqual(idbWrites, ["bof3-web-handles:last-disc-files"]);
   assert.deepEqual(memfsWrites, ["/disc/disc.cue"]);
+});
+
+test("waitForRuntimeReady awaits provided idbfsReady without triggering a duplicate fs.syncfs(true) call", async () => {
+  let resolveIdbfs!: () => void;
+  const idbfsReady = new Promise<void>((resolve) => {
+    resolveIdbfs = resolve;
+  });
+
+  let syncfsCalls = 0;
+  const mockFs = {
+    syncfs(_populate: boolean, callback: (err: unknown) => void): void {
+      syncfsCalls += 1;
+      callback(null);
+    },
+  };
+
+  let settled = false;
+  const pending = waitForRuntimeReady({
+    runtimeInit: Promise.resolve(),
+    fs: mockFs,
+    idbfsMounted: true,
+    idbfsReady,
+  }).then((res) => {
+    settled = true;
+    return res;
+  });
+
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(settled, false);
+  assert.equal(syncfsCalls, 0);
+
+  resolveIdbfs();
+  const state = await pending;
+  assert.equal(settled, true);
+  assert.equal(state.idbfsReady, true);
+  assert.equal(syncfsCalls, 0);
+
+  // Fallback path when idbfsReady is absent still invokes fs.syncfs(true) once.
+  const fallback = await waitForRuntimeReady({
+    runtimeInit: Promise.resolve(),
+    fs: mockFs,
+    idbfsMounted: true,
+    idbfsReady: null,
+  });
+  assert.equal(fallback.idbfsReady, true);
+  assert.equal(syncfsCalls, 1);
 });
