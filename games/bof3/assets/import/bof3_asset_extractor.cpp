@@ -109,7 +109,6 @@ void Blit(RenderImage& dst, const RenderImage& src, u32 x, u32 y) {
     constexpr u32 kCorner = 16u, kEdge = 8u, kFar = kCorner + kEdge, kFrame = kFar + kCorner;
     constexpr u32 kIconCount = std::to_underlying(UIArt::StyleColors) - std::to_underlying(UIArt::Icons8);
     constexpr u32 kDarkWeaveClut = 0u, kWindowRow = 240u, kSwatch = 16u;
-    constexpr u32 kFaceCols = 6u, kFaceW = 40u, kFaceH = 48u;
 
     const auto first = source.Archive(kFirstArchive);
     const auto font = Texture(first, kFontUpload);
@@ -134,13 +133,9 @@ void Blit(RenderImage& dst, const RenderImage& src, u32 x, u32 y) {
     auto icons = Canvas(kIconCount * kEdge, kEdge);
     for (u32 i = 0u; i < kIconCount; ++i) Blit(icons, art[std::to_underlying(UIArt::Icons8) + i], i * kEdge, 0u);
 
-    auto decode_portrait = [&](u32 slot, u32 clut) {
-        return Region({face_tex, faces, kBpp4}, clut, (slot % kFaceCols) * kFaceW, (slot / kFaceCols) * kFaceH, kFaceW,
-                      kFaceH);
-    };
-
     // Gauge track and panel interior use BOF3 style-0 dark woven swatch (CLUT 0); portraits decode
-    // the 7 retail 40x48 character faces directly from first.emi (0x1c080200 / 0x80033c00).
+    // the 7 retail 40x48 character faces directly from first.emi (0x1c080200 with 0x80033a00 row 1
+    // or 0x80033c00 row 2 CLUTs via kPartyPortraitAtlas).
     return std::array<RenderImage, kChromeSlots.size()>{
         std::move(frame),
         std::move(corners),
@@ -150,13 +145,13 @@ void Blit(RenderImage& dst, const RenderImage& src, u32 x, u32 y) {
         std::move(icons),
         Region({font, frame_palette, kBpp4}, kDarkWeaveClut, 0u, kWindowRow, kSwatch, kSwatch),
         std::move(art[std::to_underlying(UIArt::MenuBackdrop)]),
-        decode_portrait(3u, 11u), // Ryu
-        decode_portrait(9u, 15u), // Nina
-        decode_portrait(5u, 13u), // Rei
-        decode_portrait(4u, 12u), // Teepo
-        decode_portrait(1u, 1u),  // Momo
-        decode_portrait(8u, 14u), // Peco
-        decode_portrait(2u, 10u), // Garr
+        DecodePortrait(face_tex, frame_palette, faces, kPartyPortraitAtlas[0]), // Ryu (young)
+        DecodePortrait(face_tex, frame_palette, faces, kPartyPortraitAtlas[1]), // Nina (young)
+        DecodePortrait(face_tex, frame_palette, faces, kPartyPortraitAtlas[2]), // Rei
+        DecodePortrait(face_tex, frame_palette, faces, kPartyPortraitAtlas[3]), // Teepo
+        DecodePortrait(face_tex, frame_palette, faces, kPartyPortraitAtlas[4]), // Momo
+        DecodePortrait(face_tex, frame_palette, faces, kPartyPortraitAtlas[5]), // Peco
+        DecodePortrait(face_tex, frame_palette, faces, kPartyPortraitAtlas[6]), // Garr
     };
 }
 

@@ -26,7 +26,7 @@ public:
     explicit DiscAssetExtractor(const DiscSource& disc, const io::Vfs* overlays = nullptr);
 
     [[nodiscard]] StrView ExtractorId() const noexcept override { return "bof3.disc_catalog"; }
-    [[nodiscard]] StrView PipelineVersion() const noexcept override { return "1.1.0"; }
+    [[nodiscard]] StrView PipelineVersion() const noexcept override { return "1.2.0"; }
     [[nodiscard]] Expected<Str, Str> ComputeSourceFingerprint() const override;
     [[nodiscard]] Expected<void, Str> ExtractAssets(const AssetCallback& on_asset,
                                                     const ProgressCallback& on_progress) const override;

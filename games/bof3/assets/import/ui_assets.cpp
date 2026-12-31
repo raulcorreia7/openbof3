@@ -66,7 +66,6 @@ constexpr u32 kWellLoopFrames = 3u;
 constexpr usize kWellEndPose = 12u;
 constexpr u32 kLatinW = 248u, kLatinH = 72u, kLatinRowH = 36u, kLatinY0 = 72u, kLatinAltClut = 7u;
 constexpr u32 kCmdCount = 14u, kCmdCols = 7u, kCmdClutBase = 8u, kCmdSize = 24u;
-constexpr u32 kFaceCols = 6u, kFaceW = 40u, kFaceH = 48u;
 
 void Title(std::vector<RenderImage>& art, const CatalogSource& disc) {
     const auto demo = ReadArchive(disc, "bin/etc/demo.emi");
@@ -242,15 +241,9 @@ std::vector<RenderImage> LoadArt(const CatalogSource& disc) {
     const auto face_colors = Palette(first, 0x80033c00u);
     DecodeMenuChrome(art, start, font, text_colors, frame_colors, face_colors);
     // Stored in actor_index order: Ryu, Nina, Rei, Teepo, Momo, Peco, Garr.
-    struct Face {
-        u32 slot;
-        u32 clut;
-    };
-    constexpr std::array<Face, 7> kParty{{{3u, 11u}, {9u, 15u}, {5u, 13u}, {4u, 12u}, {1u, 1u}, {8u, 14u}, {2u, 10u}}};
     usize face = std::to_underlying(UIArt::Portraits);
-    for (const auto& [slot, clut] : kParty) {
-        art[face++] = Region({faces, face_colors, kBpp4}, clut, slot % kFaceCols * kFaceW, slot / kFaceCols * kFaceH,
-                             kFaceW, kFaceH);
+    for (const auto& entry : kPartyPortraitAtlas) {
+        art[face++] = DecodePortrait(faces, frame_colors, face_colors, entry);
     }
     Fishing(art, disc);
     VillageAndShisu(art, disc);
