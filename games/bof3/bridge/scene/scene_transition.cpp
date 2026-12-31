@@ -950,9 +950,63 @@ struct EncounterOrigin {
     return origin;
 }
 
+struct SandboxFormationSlot {
+    u16 encounter_id = 0u;
+    u8 slot = 0u;
+    i32 x_fixed = 0;
+    i32 y_fixed = 0;
+};
+
+// Sandbox-only formation placements for bosses whose retail pre-battle cutscene walks the battlers
+// into place (e.g. battle_30.c emerging the Mt. Zublo lava serpents). Authored Z is kept as is.
+constexpr std::array<SandboxFormationSlot, 4> kSandboxFormationSlots{{
+    {30u, 0u, 0x428000, 0x1D8000}, // lava serpent, slot 0, in the pool (z = -256 kept)
+    {30u, 1u, 0x458000, 0x186000}, // lava serpent, slot 1, in the pool (z = -256 kept)
+    {30u, 2u, 0x466000, 0x1C8000}, // slot 2 (z = +256), between and behind the serpents
+    {38u, 1u, 0x324000, 0x2AA000}, // Ammonite slot 1, pulled up onto the deck
+}};
+
+void ApplySandboxFormation(u32 encounter_id) noexcept {
+    for (const SandboxFormationSlot& place : kSandboxFormationSlots) {
+        if (place.encounter_id != encounter_id) continue;
+        for (i32 i = 0; i < kBattleActorPoolLimit; ++i) {
+            Actor& actor = g_Actors[i];
+            if ((actor.header.flags & ACTOR_FLAG_IN_USE) == 0u || actor.vars[3] != kBattleEntryType ||
+                actor.fish_row != place.slot) {
+                continue;
+            }
+            actor.pos.x.fixed = place.x_fixed;
+            actor.pos.y.fixed = place.y_fixed;
+            actor.walk_dest_x = place.x_fixed;
+            actor.walk_dest_y = place.y_fixed;
+            break;
+        }
+    }
+}
+
+struct SandboxFramingTarget {
+    u16 encounter_id = 0u;
+    i32 camera_x_fixed = 0;
+    i32 camera_y_fixed = 0;
+};
+
+// Sandbox-only camera targets for the formations above. They take precedence over the retail
+// pre-entry targets in kBossHomeAreas, which stay decomp-exact.
+constexpr std::array<SandboxFramingTarget, 2> kSandboxFramingTargets{{
+    {30u, 0x470000, 0x1B0000}, // frames both lava serpents, slot 2, and the party in one view
+    {38u, 0x30E000, 0x26C000}, // frames all four Ammonites with headroom above the top cap
+}};
+
+[[nodiscard]] const SandboxFramingTarget* FindSandboxFramingTarget(u32 encounter_id) noexcept {
+    for (const auto& entry : kSandboxFramingTargets) {
+        if (entry.encounter_id == encounter_id) return &entry;
+    }
+    return nullptr;
+}
+
 // Positions the sandbox pre-entry battle camera for BATTLE_OPT_KEEP_CAMERA bosses without
 // altering native enc_def.options, g_AreaCamera.angle = (-682, 0, 512), or canonical Q16.16
-// trigger origins. Uses explicit retail scenario camera targets when authored, preserves
+// trigger origins. Uses sandbox framing targets first, then retail scenario camera targets, preserves
 // verified-clean bosses (#4 Torast, #19 Garr, #24 Angler), otherwise shifts partway from origin
 // toward the visible staged boss group centroid, and applies signed g_AreaCameraOffsetY after
 // Area_InitMapRenderer() (never writing angle.vz).
@@ -964,7 +1018,10 @@ void FrameSandboxBattleCamera(u32 encounter_id, u8 scroll_dir, const EncounterOr
 
     i32 target_x = origin.x_fixed;
     i32 target_y = origin.y_fixed;
-    if (home != nullptr && home->camera_x_fixed != 0 && home->camera_y_fixed != 0) {
+    if (const SandboxFramingTarget* framing = FindSandboxFramingTarget(encounter_id); framing != nullptr) {
+        target_x = framing->camera_x_fixed;
+        target_y = framing->camera_y_fixed;
+    } else if (home != nullptr && home->camera_x_fixed != 0 && home->camera_y_fixed != 0) {
         target_x = home->camera_x_fixed;
         target_y = home->camera_y_fixed;
     } else {
@@ -1059,6 +1116,7 @@ void BeginAuthenticEncounter(u32 encounter_id, i32 caster_id, bool ensure_sandbo
         const EncounterOrigin origin = ResolveEncounterOrigin(encounter_id, true);
         SyncSandboxLeaderAndCamera(origin);
         StageBossActors(encounter_id, scroll_dir);
+        ApplySandboxFormation(encounter_id);
         FreezeFieldCutsceneActors();
         FrameSandboxBattleCamera(encounter_id, scroll_dir, origin);
     }
