@@ -181,9 +181,10 @@
         "ENABLE_SLANG": "OFF",
         "ENGINE_CCACHE": "OFF",
         "ENGINE_RHI_BACKEND": "webgl2",
-        "ENGINE_BUILD_BOF3": "OFF",
+        "ENGINE_BUILD_BOF3": "ON",
         "ENGINE_BUILD_CLIENT": "OFF",
-        "ENGINE_BUILD_WEB": "ON"
+        "ENGINE_BUILD_WEB": "ON",
+        "ENGINE_WEB_GAME_MODULE_TARGET": "game_bof3"
       }
     }
   ],

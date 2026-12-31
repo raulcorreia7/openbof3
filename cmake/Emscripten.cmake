@@ -7,9 +7,10 @@ set(ENGINE_ENABLE_AV1 OFF CACHE BOOL "AV1 WebM decoder is disabled on wasm32" FO
 set(ENABLE_BENCHMARKS OFF CACHE BOOL "Host microbenchmarks are disabled on wasm32" FORCE)
 set(ENABLE_BOX3D OFF CACHE BOOL "Use deterministic built-in physics on wasm32" FORCE)
 
-# Exception handling and dynamic memory defaults shared across every WASM target.
-add_compile_options(-fwasm-exceptions)
-add_link_options(-fwasm-exceptions)
+# Asyncify fibers need JS exceptions. Treat ABI signature mismatches as
+# link errors for both executables and shared modules.
+add_compile_options(-fexceptions)
+add_link_options(-fexceptions "-Wl,--fatal-warnings")
 
 # Synthesize ZLIB::ZLIB from Emscripten's built-in zlib port.
 if(NOT TARGET ZLIB::ZLIB)
@@ -32,8 +33,6 @@ function(engine_configure_wasm_executable target)
 		"-sMAXIMUM_MEMORY=1073741824"
 		"-sSTACK_SIZE=2097152"
 		"-sFORCE_FILESYSTEM=1"
-		# Fail the link on any wasm-ld warning (e.g. C ABI function signature mismatches).
-		"-Wl,--fatal-warnings"
 		"$<$<CONFIG:Release>:-O3>"
 	)
 
@@ -44,6 +43,8 @@ function(engine_configure_wasm_executable target)
 			"-sEXPORT_NAME=createEngine"
 			"-sMIN_WEBGL_VERSION=2"
 			"-sMAX_WEBGL_VERSION=2"
+			"-sASYNCIFY=1"
+			"-sASYNCIFY_STACK_SIZE=65536"
 			"-lidbfs.js"
 			"-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,FS,IDBFS,UTF8ToString,stringToUTF8,HEAPF32,HEAPU32"
 			"-sEXPORTED_FUNCTIONS=_host_web_init,_host_web_mount_pack_file,_host_web_step_ticks,_host_web_push_input,_host_web_sync_saves,_host_web_status_json,_host_web_shutdown,_malloc,_free"

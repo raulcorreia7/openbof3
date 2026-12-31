@@ -641,9 +641,13 @@ const sdk::GameModuleContract kDecompModuleApi{
 
 } // namespace
 
-DecompGameHost::DecompGameHost() {
-    m_psx_arenas.resize(psx::kArenaTotalBytes, 0u);
-    m_psx_scratchpad.resize(psx::kArenaScratchpadBytes + kScratchpadSlack, 0u);
+// wasm32 byte vectors can be less aligned than the emulated memory bus requires.
+struct DecompGameHost::ArenaBacking {
+    alignas(psx::kArenaAlign) std::array<u8, psx::kArenaTotalBytes> slab;
+    alignas(psx::kArenaAlign) std::array<u8, psx::kArenaScratchpadBytes + kScratchpadSlack> scratchpad;
+};
+
+DecompGameHost::DecompGameHost() : m_backing(std::make_unique<ArenaBacking>()) {
     m_pad_buf.fill(static_cast<char>(0xFFu));
     m_pad_buf[0] = 0x00;
     m_pad_buf[1] = 0x41;
@@ -731,7 +735,7 @@ bool DecompGameHost::MountDiscFromVfs(const sdk::HostServiceTable* services) {
 
 bool DecompGameHost::BootDecompRuntime() {
     if (!m_disc) return false;
-    if (!psx::TryBindDefaultArenas(m_psx_arenas, m_psx_scratchpad) || !psx::ActiveArenas()->TryReset()) {
+    if (!psx::TryBindDefaultArenas(m_backing->slab, m_backing->scratchpad) || !psx::ActiveArenas()->TryReset()) {
         return false;
     }
 
@@ -753,7 +757,7 @@ bool DecompGameHost::BootDecompRuntime() {
     psx::ResetStubs();
     psx::SetPalVideoMode(false);
 
-    std::ranges::fill(m_psx_scratchpad, 0u);
+    std::ranges::fill(m_backing->scratchpad, 0u);
     psx::ResetGuestRam();
     psx::SeedKernelRam();
     psx::ClearResidentRegions();
@@ -1196,7 +1200,7 @@ bool DecompGameHost::SaveModuleState(std::vector<byte>& out_bytes) const {
                 .booted = m_booted,
                 .vanilla = m_policy.IsVanilla(),
                 .tick_count = m_tick_count,
-                .scratchpad = m_psx_scratchpad,
+                .scratchpad = m_backing->scratchpad,
                 .overlays = &m_overlays,
                 .video = MakeVideoCaptureHooks(m_video.get()),
             },
@@ -1218,7 +1222,7 @@ bool DecompGameHost::LoadModuleState(ByteSpan bytes) {
     const bool ok = LoadDecompSnapshot(bytes, ModuleLoadTarget{
                                                   .booted = &m_booted,
                                                   .skip_logo_movie = &m_skip_logo_movie,
-                                                  .scratchpad = m_psx_scratchpad,
+                                                  .scratchpad = m_backing->scratchpad,
                                                   .overlays = &m_overlays,
                                                   .video = MakeVideoCaptureHooks(m_video.get()),
                                                   .out_tick_count = &restored_ticks,

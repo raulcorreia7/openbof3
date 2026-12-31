@@ -18,7 +18,10 @@ target_link_libraries(host_web
 		engine::paths
 		engine::warnings
 )
-if(ENGINE_WEB_GAME_MODULE_TARGET AND TARGET "${ENGINE_WEB_GAME_MODULE_TARGET}")
+if(ENGINE_WEB_GAME_MODULE_TARGET)
+	if(NOT TARGET "${ENGINE_WEB_GAME_MODULE_TARGET}")
+		message(FATAL_ERROR "Missing web game module '${ENGINE_WEB_GAME_MODULE_TARGET}'. Check the game build options and submodules.")
+	endif()
 	target_link_libraries(host_web PRIVATE "${ENGINE_WEB_GAME_MODULE_TARGET}")
 	target_compile_definitions(host_web PRIVATE ENGINE_WEB_HAS_STATIC_GAME_MODULE=1)
 endif()
