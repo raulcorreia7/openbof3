@@ -801,6 +801,9 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
     CHECK(lfx.SubmitShadowCaster(
         {.anchor_pos = {15, 25, 0}, .foot_pos = {15, 27, 0}, .radius = 8, .entity_id = 77u, .active = true}));
     CHECK((lfx.ActiveShadowCasterCount() == 1u && lfx.ShadowCasters()[0].foot_pos.x == doctest::Approx(15.0f)));
+    CHECK(lfx.SubmitShadowCaster(
+        {.foot_pos = {80, 90, 0}, .radius = 8, .entity_id = (1ULL << 48u) | 77u, .active = true}));
+    CHECK(lfx.ActiveShadowCasterCount() == 2u);
 
     WeatherPresetTable wt{};
     REQUIRE(ParseWeatherPresetsToml(
@@ -1085,6 +1088,67 @@ TEST_CASE("renderer: isolated_modern_shadows_indoor_boot_contact_and_unchanged_b
     const i32 bg_off = pixel_luma(img_off, 136u, 60u);
     const i32 bg_on = pixel_luma(img_on, 136u, 60u);
     CHECK(std::abs(bg_on - bg_off) <= 4);
+
+    // Native cell meshes carry one normalized support row. Only an opted-in floor accepts the cast.
+    frame.quads.clear();
+    frame.world_sprites.clear();
+    frame.environment.sun_direction = {0.0f, 0.8f, 0.6f};
+    frame.environment.sun_color = {1.0f, 1.0f, 1.0f, 1.0f};
+    const auto add_mesh = [&](f32 half_width, f32 bottom, f32 top, u32 layer, u8 kind, u8 flags) {
+        SceneMesh mesh{};
+        mesh.texture_id = 1u;
+        mesh.layer = layer;
+        mesh.depth_test = false;
+        mesh.depth_write = false;
+        const Vec4 tint{0.6f, 0.6f, 0.6f, 1.0f};
+        mesh.vertices = {
+            {{-half_width, top, 0}, {0, 0}, tint, {0, 1, 0}},
+            {{half_width, top, 0}, {1, 0}, tint, {0, 1, 0}},
+            {{-half_width, bottom, 0}, {0, 1}, tint, {0, 1, 0}},
+            {{half_width, bottom, 0}, {1, 1}, tint, {0, 1, 0}},
+        };
+        mesh.indices = {0u, 1u, 2u, 2u, 1u, 3u};
+        frame.world_meshes.push_back(mesh);
+        contract::DrawMeta meta{};
+        meta.struct_size = sizeof(meta);
+        meta.draw_id = (1ULL << 61u) | layer;
+        meta.render_class = kind;
+        meta.flags = flags;
+        meta.support_y = 0.60f;
+        frame.draw_meta.push_back(meta);
+    };
+    add_mesh(12.0f, -10.0f, 10.0f, 2u, ENGINE_RENDER_CLASS_TERRAIN, contract::kDrawMetaFlagShadowReceiver);
+    add_mesh(1.0f, -1.25f, 2.50f, 4u, ENGINE_RENDER_CLASS_ACTOR,
+             contract::kDrawMetaFlagScreenSupport | contract::kDrawMetaFlagGrounded);
+    const auto floor = render_img(sh_cfg, "mesh_floor.png");
+    // Contact-only lighting must leave a hovering actor's floor unchanged.
+    auto contact_cfg = off_cfg;
+    contact_cfg.contact_shadows = EffectIntensity::Strong;
+    const auto grounded = render_img(contact_cfg, "mesh_grounded.png");
+    frame.draw_meta[1].flags = contract::kDrawMetaFlagScreenSupport;
+    const auto airborne = render_img(contact_cfg, "mesh_airborne.png");
+    frame.draw_meta[1].flags |= contract::kDrawMetaFlagGrounded;
+    frame.draw_meta[0].render_class = ENGINE_RENDER_CLASS_WATER;
+    const auto water = render_img(sh_cfg, "mesh_water.png");
+    frame.draw_meta[0].render_class = ENGINE_RENDER_CLASS_TERRAIN;
+    frame.draw_meta[0].flags = 0u;
+    const auto backdrop = render_img(sh_cfg, "mesh_backdrop.png");
+    frame.draw_meta[0].render_class = ENGINE_RENDER_CLASS_RAISED_PROP;
+    frame.draw_meta[0].flags = contract::kDrawMetaFlagOccluder;
+    const auto wall = render_img(sh_cfg, "mesh_wall.png");
+    i32 strongest = 0;
+    i32 contact = 0;
+    for (u32 y = 73; y < 102; ++y) {
+        for (u32 x = 56; x < 104; ++x) {
+            const i32 dry = pixel_luma(backdrop, x, y);
+            strongest = std::max(strongest, dry - pixel_luma(floor, x, y));
+            contact = std::max(contact, pixel_luma(airborne, x, y) - pixel_luma(grounded, x, y));
+            REQUIRE(std::abs(dry - pixel_luma(wall, x, y)) <= 4);
+            REQUIRE(std::abs(dry - pixel_luma(water, x, y)) <= 4);
+        }
+    }
+    CHECK(strongest > 12);
+    CHECK(contact > 12);
 }
 
 TEST_CASE("renderer: radiance_cascades_wall_occlusion_tonemap_semantics_and_precise_world") {
@@ -2271,6 +2335,14 @@ TEST_CASE(
         AppendWorldGeometryWithBasis(one_actor_scene, one_actor_frame, basis, true, empty_tex, &lighting, nullptr);
         REQUIRE(!one_actor_scene.quad_vertices.empty());
         CHECK(typed_scene.quad_vertices.size() == one_actor_scene.quad_vertices.size());
+        Scene unrelated{};
+        unrelated.explicit_shadow_ids.insert(overlay_m.draw_id);
+        AppendWorldGeometryWithBasis(unrelated, typed_frame, basis, true, empty_tex, &lighting, nullptr);
+        CHECK(unrelated.quad_vertices.size() == one_actor_scene.quad_vertices.size());
+        Scene overridden{};
+        overridden.explicit_shadow_ids.insert(actor_m.draw_id);
+        AppendWorldGeometryWithBasis(overridden, typed_frame, basis, true, empty_tex, &lighting, nullptr);
+        CHECK(overridden.quad_vertices.empty());
     }
 
     // 2. Mirrored (mirror flag + reversed UV) sprite extensions stitch coplanar in camera-aligned space under yaw,

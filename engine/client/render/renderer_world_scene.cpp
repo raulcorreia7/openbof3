@@ -505,7 +505,9 @@ void EmitSpriteWorldShadows(Scene& scene, const SpriteWorldShadowInput& in) {
         const ProjectedSprite& sp = in.projected[anchor_idx];
         const ProjectedSpriteMeta& sp_meta = in.sprite_meta[anchor_idx];
         const contract::DrawMeta* meta = FindSpriteDrawMeta(sp_meta, in.total_sprites, in.draw_meta);
-        if (!IsGroundedActorMeta(meta)) continue;
+        const bool grounded = IsGroundedActorMeta(meta);
+        if (!grounded && (!scene.project_sprite_shadows || meta == nullptr || meta->render_class != kActorClass))
+            continue;
 
         const f32 width_px = std::abs(max_x - min_x) * view_w;
         const f32 height_px = std::abs(max_y - min_y) * view_h;
@@ -515,7 +517,7 @@ void EmitSpriteWorldShadows(Scene& scene, const SpriteWorldShadowInput& in) {
             SmoothstepF(kMinSpritePx, kMinSpritePx * kMinSpriteRampMult, std::min(width_px, height_px));
         if (size_fade <= kShadowMinOpacityScale) continue;
 
-        Vec2 foot_px{0.5f * (min_x + max_x) * view_w, max_y * view_h};
+        Vec2 foot_px{0.5f * (sp.bl.x + sp.br.x) * view_w, std::max(sp.bl.y, sp.br.y) * view_h};
         f32 shadow_depth = std::clamp(sp.sort_depth - kShadowDepthBias, 0.0f, 1.0f);
         f32 altitude = 0.0f;
 
@@ -530,6 +532,16 @@ void EmitSpriteWorldShadows(Scene& scene, const SpriteWorldShadowInput& in) {
             altitude = std::max(0.0f, sp_meta.world_pos.y - meta->support_y);
         }
 
+        const bool has_explicit_entity_id =
+            meta != nullptr && meta->draw_id != 0u && meta->draw_id != sp_meta.texture_id;
+        if (has_explicit_entity_id && scene.explicit_shadow_ids.contains(meta->draw_id)) continue;
+        if (scene.project_sprite_shadows && sp.tex) {
+            const u64 owner =
+                has_explicit_entity_id ? meta->draw_id : kSpriteDrawIdTag | (static_cast<u64>(src_idx) + 1u);
+            scene.sprite_shadows[src_idx] = {owner, foot_px.y / view_h, grounded && altitude <= 0.0f,
+                                             sp_meta.world_space};
+            continue;
+        }
         const f32 dist_inside = std::min({foot_px.x, view_w - foot_px.x, foot_px.y, view_h - foot_px.y});
         const f32 edge_fade = SmoothstepF(-kShadowEdgeFadeMarginPx, kShadowEdgeFadeMarginPx, dist_inside);
         const f32 wing_alpha = anchor_idx < in.wing_alphas.size() ? in.wing_alphas[anchor_idx] : 1.0f;
@@ -537,8 +549,6 @@ void EmitSpriteWorldShadows(Scene& scene, const SpriteWorldShadowInput& in) {
         if (opacity_scale <= kShadowMinOpacityScale) continue;
 
         // Key temporal smoothing by stable entity metadata or slot index rather than per-frame animated texture_id.
-        const bool has_explicit_entity_id =
-            meta != nullptr && meta->draw_id != 0u && meta->draw_id != sp_meta.texture_id;
         const u64 entity_id = has_explicit_entity_id ? meta->draw_id : (static_cast<u64>(sp_meta.source_index) + 1u);
         EmitCharacterShadowQuads(scene,
                                  CharacterShadowQuadParams{
@@ -832,7 +842,8 @@ void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, Span
     ComputeWingRevealAlphas(scene, WingRevealPassInput{sprites.size(), draw_meta, has_cam, lighting, dt_sec},
                             wing_alphas);
 
-    if (has_cam && lighting != nullptr && lighting->shadows_enabled && !lighting->has_explicit_shadow_casters) {
+    if (has_cam && lighting != nullptr && lighting->shadows_enabled) {
+        if (scene.project_sprite_shadows) scene.sprite_shadows.assign(sprites.size(), {});
         EmitSpriteWorldShadows(
             scene,
             SpriteWorldShadowInput{

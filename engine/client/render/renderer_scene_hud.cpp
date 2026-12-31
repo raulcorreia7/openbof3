@@ -136,7 +136,7 @@ bool Scene::Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewpor
 }
 
 void Scene::AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool, UVec2 viewport,
-                             const WorldLightingState* lighting) {
+                             const WorldLightingState* lighting, f32 dt_sec) {
     local_lights.Clear();
     const f32 view_w = static_cast<f32>(std::max(1u, viewport.x));
     const f32 view_h = static_cast<f32>(std::max(1u, viewport.y));
@@ -167,12 +167,20 @@ void Scene::AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool
         const f32 caster_opacity = std::clamp(caster.opacity, 0.0f, 1.0f);
         if (lighting != nullptr && lighting->shadows_enabled) {
             const f32 height_px = caster.height > 0.0f ? caster.height : caster.radius * 2.0f;
-            EmitCharacterShadowQuads(
-                *this,
-                CharacterShadowQuadParams{foot_px, caster.radius, height_px, caster_opacity, kShadowYAspect, viewport},
-                *lighting);
+            EmitCharacterShadowQuads(*this,
+                                     CharacterShadowQuadParams{.foot_px = foot_px,
+                                                               .radius_px = caster.radius,
+                                                               .height_px = height_px,
+                                                               .opacity_scale = caster_opacity,
+                                                               .contact_y_aspect = kShadowYAspect,
+                                                               .viewport = viewport,
+                                                               .entity_id = caster.entity_id,
+                                                               .dt_sec = dt_sec,
+                                                               .grounded = caster.grounded},
+                                     *lighting);
             continue;
         }
+        if (!caster.grounded || lighting != nullptr) continue;
         const f32 rx = caster.radius * inv_w;
         const f32 ry = caster.radius * kShadowYAspect * inv_h;
         BeginQuads(1, {}, sim::BlendMode::Alpha);

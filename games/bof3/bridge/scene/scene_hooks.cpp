@@ -103,6 +103,8 @@ struct FieldOwner {
     f32 world_x = 0.0f;
     f32 world_y = 0.0f;
     f32 world_z = 0.0f;
+    f32 clearance = 0.0f;
+    u64 shadow_root = 0u;
     u8 has_world_pos = 0u;
     u8 anchored = 0u;
     u8 buffer = 0u;
@@ -851,6 +853,8 @@ void FillSpritePlacement(const void* packet, psx::PrimitiveOwner* placement) noe
     placement->world_x = owner->world_x;
     placement->world_y = owner->world_y;
     placement->world_z = owner->world_z;
+    placement->clearance = owner->clearance;
+    placement->shadow_root = owner->shadow_root;
     placement->has_world_pos = owner->has_world_pos != 0u;
     placement->pose = owner->pose;
     placement->sprite = owner->sprite;
@@ -862,6 +866,37 @@ bool ShouldWrapBattleGauges() noexcept {
         return false;
     }
     return g_GameArea.area_id == AREA_ID_CLIFF_GAIST || g_GameArea.area_id == AREA_ID_BOSS_LOOKALIKE_SAMPLE_9;
+}
+
+void SetActorSupport(FieldOwner& entry, const Actor* sprite, f64 wz) {
+    // Screen-space actors do not have a terrain sample. For field actors, use the same height
+    // convention as the grid projection and avoid sampling outside the loaded map.
+    const auto x = sprite->pos.x.fixed;
+    const auto y = sprite->pos.y.fixed;
+    constexpr u32 kCellFractionBits = 16u;
+    if (x >= 0 && y >= 0 && (x >> kCellFractionBits) + 1 < g_AreaMapBundle.width &&
+        (y >> kCellFractionBits) + 1 < g_AreaMapBundle.height) {
+        const f64 floor_z = -0.5 * static_cast<f64>(Area_HeightSample(x, y));
+        const f64 rise = floor_z - wz;
+        const f64 depth = ComputeWorldPosViewZ(x, y, sprite->pos.z.fixed);
+        if (rise > 0.0 && depth > 0.0) {
+            const f64 focal = static_cast<f64>(ReadGeomScreen());
+            const auto matrix = CopyVolatileMatrix(g_CameraMatrix);
+            const f64 slope = static_cast<f64>(matrix.m[1][2]) / static_cast<f64>(ONE);
+            entry.clearance = static_cast<f32>(std::abs(slope) * rise * focal / depth);
+        }
+    }
+    // Multipart combatants can have separate screen offsets and a shared world attachment.
+    // Match only exact fixed-point positions. Keep the original owner for palette, animation and targeting.
+    if (g_GameMode == GAME_MODE_BATTLE) {
+        for (const EnemyBattler& enemy : g_BattleEnemyBattlers) {
+            if (enemy.pos.x.fixed == x && enemy.pos.y.fixed == y && enemy.pos.z.fixed == sprite->pos.z.fixed &&
+                IsActiveEnemyCombatant(enemy)) {
+                entry.shadow_root = static_cast<u64>(PSX_GUEST_ADDR(&enemy)) << kFieldOwnerNameShift;
+                break;
+            }
+        }
+    }
 }
 
 } // namespace
@@ -988,6 +1023,7 @@ void FieldSceneBeginSprite(const void* actor) {
         entry.world_x = static_cast<f32>(wx);
         entry.world_y = static_cast<f32>(wy);
         entry.world_z = static_cast<f32>(wz);
+        SetActorSupport(entry, sprite, wz);
         entry.has_world_pos = 1u;
     }
 }

@@ -275,6 +275,8 @@ struct PrimitiveOwner {
     float world_x = 0.0F;
     float world_y = 0.0F;
     float world_z = 0.0F;
+    float clearance = 0.0F;
+    std::uint64_t shadow_root = 0;
     bool has_world_pos = false;
     bool anchored = false;
     bool raised = false;

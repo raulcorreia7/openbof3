@@ -337,7 +337,8 @@ void VramTextureCache::DecodeTexturePageRgba8(u16 tpage, u16 clut, u32 twin, Stp
     out_has_stp1 = has_stp1;
 }
 
-u16 VramTextureCache::SampleTexelRgb555(u16 tpage, u16 clut, u32 twin, f32 u_f, f32 v_f) const noexcept {
+u16 VramTextureCache::SampleTexelRgb555(u16 tpage, u16 clut, u32 twin, f32 u_f, f32 v_f,
+                                        psx::HiddenSlots hidden) const noexcept {
     const i32 page_x = static_cast<i32>(tpage & 0x0Fu) * 64;
     const i32 page_y = static_cast<i32>((tpage >> 4u) & 1u) * 256;
     const u32 bpp = (tpage >> 7u) & 3u;
@@ -353,11 +354,11 @@ u16 VramTextureCache::SampleTexelRgb555(u16 tpage, u16 clut, u32 twin, f32 u_f, 
     if (bpp == 0u) {
         const u16 packed = src_row[(page_x + (eu >> 2)) & kVramXMask];
         const u32 idx = (static_cast<u32>(packed) >> ((static_cast<u32>(eu) & 3u) << 2u)) & 0x0Fu;
-        return clut_row[(clut_x + static_cast<i32>(idx)) & kVramXMask];
+        return hidden.Contains(idx) ? 0u : clut_row[(clut_x + static_cast<i32>(idx)) & kVramXMask];
     }
     const auto* src_bytes = reinterpret_cast<const u8*>(src_row);
     const u8 idx = src_bytes[((page_x << 1) + eu) & ((kVramW * 2) - 1)];
-    return clut_row[(clut_x + static_cast<i32>(idx)) & kVramXMask];
+    return hidden.Contains(idx) ? 0u : clut_row[(clut_x + static_cast<i32>(idx)) & kVramXMask];
 }
 
 u32 VramTextureCache::SelectEvictionVictim() noexcept {

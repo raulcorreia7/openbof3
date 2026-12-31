@@ -107,7 +107,6 @@ struct WorldLightingState {
     f32 continuity_grade_strength = 1.0f;
     WorldCameraAnchor camera_anchor{};
     bool shadows_enabled = false;
-    bool has_explicit_shadow_casters = false;
     bool is_interior = false;
 };
 
@@ -211,6 +210,8 @@ private:
 [[nodiscard]] WorldLightingState BuildWorldLightingState(const sim::SceneEnvironment& env, const Hd2dPostConfig& post,
                                                          const VisualFxSystem& fx, WeatherParticlePool& pool,
                                                          UVec2 viewport, f32 anim_time_sec) noexcept;
+
+[[nodiscard]] Vec2 ProjectSunShadow(Vec3 sun_direction, const WorldCameraAnchor& camera) noexcept;
 
 [[nodiscard]] CharacterShadowProjection SolveCharacterShadow(Vec2 foot_screen_px, f32 radius_px, f32 height_px,
                                                              const WorldLightingState& lighting) noexcept;

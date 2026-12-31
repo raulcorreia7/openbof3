@@ -45,6 +45,7 @@ struct PipelineSet {
     PipelineHandle present_target_pipeline{};
     PipelineHandle rc_compute_pso{};
     PipelineHandle ao_shadow_pso{};
+    PipelineHandle shadow_cast_pso{};
     PipelineHandle bloom_extract_pso{};
     PipelineHandle bloom_blur_pso{};
     PipelineHandle composite_pso{};
@@ -66,6 +67,7 @@ void DestroyHdHandles(Device& device, PipelineSet& set) noexcept {
     for (PipelineHandle& pso : set.world_hd_precise_pipelines) DestroyHandle(device, pso);
     DestroyHandle(device, set.rc_compute_pso);
     DestroyHandle(device, set.ao_shadow_pso);
+    DestroyHandle(device, set.shadow_cast_pso);
     DestroyHandle(device, set.bloom_extract_pso);
     DestroyHandle(device, set.bloom_blur_pso);
     DestroyHandle(device, set.composite_pso);
@@ -172,7 +174,8 @@ bool TryCreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, c
         return false;
     }
     if (!extra.frag_light_ao_shadow.empty()) {
-        constexpr u32 kAoShadowSamplerCount = 4u;
+        out.shadow_cast_pso = CreateShadowCastPipeline(device, extra);
+        constexpr u32 kAoShadowSamplerCount = 5u;
         out.ao_shadow_pso = CreateFullscreenPostPipeline(
             device, FullscreenPostPipelineDesc{shaders.fullscreen_vert, extra.frag_light_ao_shadow, fmts.hdr_fmt,
                                                kAoShadowSamplerCount, 1u, "light_ao_shadow"});
@@ -282,6 +285,7 @@ void AssignPipelineSet(StateT& state, PipelineSet& next, const CompiledSceneShad
     state.present_target_pipeline = next.present_target_pipeline;
     state.rc_compute_pso = next.rc_compute_pso;
     state.ao_shadow_pso = next.ao_shadow_pso;
+    state.shadow_cast_pso = next.shadow_cast_pso;
     state.bloom_extract_pso = next.bloom_extract_pso;
     state.bloom_blur_pso = next.bloom_blur_pso;
     state.composite_pso = next.composite_pso;
@@ -305,6 +309,7 @@ template <class StateT> [[nodiscard]] PipelineSet CollectPipelineSet(const State
         state.present_target_pipeline,
         state.rc_compute_pso,
         state.ao_shadow_pso,
+        state.shadow_cast_pso,
         state.bloom_extract_pso,
         state.bloom_blur_pso,
         state.composite_pso,
@@ -408,8 +413,8 @@ Renderer::Impl::~Impl() {
         if (*sh) device.DestroySampler(*sh);
         *sh = {};
     }
-    for (TextureHandle* th : {&scene_color, &depth, &hdr_color, &hdr_lit, &scene_receiver, &rc_c0, &rc_c1, &bloom_a,
-                              &bloom_b, &black_tex, &particle_atlas_tex}) {
+    for (TextureHandle* th : {&scene_color, &depth, &hdr_color, &hdr_lit, &scene_receiver, &shadow_mask, &rc_c0, &rc_c1,
+                              &bloom_a, &bloom_b, &black_tex, &particle_atlas_tex}) {
         if (*th) device.DestroyTexture(*th);
         *th = {};
     }
