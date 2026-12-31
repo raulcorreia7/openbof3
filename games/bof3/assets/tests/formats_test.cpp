@@ -991,8 +991,10 @@ TEST_CASE("bof3_retail_disc_corpus" * doctest::skip(!DiscDir().has_value())) {
                     auto m = std::ranges::find_if(a.entries, [&](auto& x) {
                         return x.ram_ptr == in.address && vb.probe({x.payload, x.file_type, x.ram_ptr});
                     });
-                    const auto& h = std::any_cast<const VabHeader&>(vh.decode(in));
-                    ValidateBank(h, std::any_cast<const VabBody&>(vb.decode({m->payload, m->file_type, m->ram_ptr})));
+                    const auto vh_decoded = vh.decode(in);
+                    const auto vb_decoded = vb.decode({m->payload, m->file_type, m->ram_ptr});
+                    const auto& h = std::any_cast<const VabHeader&>(vh_decoded);
+                    ValidateBank(h, std::any_cast<const VabBody&>(vb_decoded));
                     tones += h.tone_count;
                     samps += h.sample_count;
                     ++pairs;

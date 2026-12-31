@@ -1108,13 +1108,9 @@ u32 _card_chan(void) {
 
 void InitCARD2([[maybe_unused]] psx_long_t val) {}
 
-i32 StartCARD2(void) {
-    return 1;
-}
+void StartCARD2(void) {}
 
-i32 StopCARD2(void) {
-    return 1;
-}
+void StopCARD2(void) {}
 
 void _ExitCard(void) {}
 

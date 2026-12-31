@@ -8,7 +8,7 @@
     <div id="component-stat-bar" class="ui-stat-bar" nav-up="auto" nav-down="auto" nav-left="auto" nav-right="auto">
         <span class="ui-muted">{{stat_label}}: {{stat_current}} / {{stat_max}}</span>
         <div class="ui-stat-bar-track">
-            <div class="ui-stat-bar-fill-hp" data-style-width="stat_percent + '%'"></div>
+            <div class="ui-stat-bar-fill-hp" data-style-width="(stat_percent != '' ? stat_percent : '0') + '%'"></div>
         </div>
     </div>
 </body>

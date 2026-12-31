@@ -413,7 +413,8 @@ void CheckMediaOverlaysAndFirstWords(const char* source, DiscCueReader& disc) {
                                                                                     {"boss049", 16, 52, 0}}};
     for (const auto& [arch, idx, ai, v2] : kBossChecks) {
         const auto spec = bof3::BossRules::EnemySpec(ai, v2);
-        const auto& pl = ReadArchive(disc, "bin/boss/" + Str(arch) + ".emi").entries.at(idx).payload;
+        const auto archive = ReadArchive(disc, "bin/boss/" + Str(arch) + ".emi");
+        const auto& pl = archive.entries.at(idx).payload;
         CHECK_FALSE(std::ranges::search(pl, std::as_bytes(spec.scripts)).empty());
         std::vector<byte> sb;
         for (const u16 sid : spec.sound_ids) core::AppendLe<u16>(sb, sid);

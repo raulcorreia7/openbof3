@@ -1,16 +1,16 @@
-/* Canonical single game-textured Breath of Fire III RmlUi skin.
- * Backed by disc-extracted/cooked 9-slice window borders and repeating royal-blue tiled interior
- * chrome (legacy-cooked/ui/chrome/*.png) with automatic procedural fallback and handheld >=18dp legibility.
+/* Canonical single game-textured Breath of Fire III classic UI skin.
+ * Backed by runtime-extracted 9-slice window borders and repeating royal-blue tiled interior
+ * chrome (game://ui/*.png) with automatic procedural fallback and handheld >=18dp legibility.
  */
 
 @spritesheet classic-frame {
-    src: ../../legacy-cooked/ui/chrome/window_frame_9slice.png;
+    src: game://ui/window_frame_9slice.png;
     frame-outer: 0px 0px 40px 40px;
     frame-inner: 16px 16px 8px 8px;
 }
 
 @spritesheet classic-corners {
-    src: ../../legacy-cooked/ui/chrome/corner_ornaments.png;
+    src: game://ui/corner_ornaments.png;
     corner-top-left: 0px 0px 16px 16px;
     corner-top-right: 16px 0px 16px 16px;
     corner-bottom-left: 0px 16px 16px 16px;
@@ -18,7 +18,7 @@
 }
 
 @spritesheet classic-icons {
-    src: ../../legacy-cooked/ui/chrome/icons_8x8.png;
+    src: game://ui/icons_8x8.png;
     icon-first: 0px 0px 8px 8px;
 }
 
@@ -57,7 +57,7 @@ body.layout-handheld {
     border-color: var(--color-border-outer);
     border-radius: var(--radius-md);
     color: var(--color-text);
-    decorator: image(../../legacy-cooked/ui/chrome/panel_tile.png repeat) padding-box,
+    decorator: image(game://ui/panel_tile.png repeat) padding-box,
                ninepatch(frame-outer, frame-inner) border-box;
 }
 
@@ -81,7 +81,7 @@ body.layout-handheld {
     border-width: var(--border-bevel);
     border-color: var(--color-border-outer);
     border-radius: var(--radius-sm);
-    decorator: image(../../legacy-cooked/ui/chrome/panel_tile.png repeat) padding-box,
+    decorator: image(game://ui/panel_tile.png repeat) padding-box,
                ninepatch(frame-outer, frame-inner) border-box;
 }
 
@@ -93,7 +93,7 @@ body.layout-handheld {
     border-color: var(--color-border-inner);
     padding-bottom: var(--space-xs);
     margin-bottom: var(--space-sm);
-    decorator: image(../../legacy-cooked/ui/chrome/dividers.png repeat-x left bottom);
+    decorator: image(game://ui/dividers.png repeat-x left bottom);
 }
 
 .ui-divider {
@@ -102,7 +102,7 @@ body.layout-handheld {
     height: 4dp;
     margin-top: var(--space-sm);
     margin-bottom: var(--space-sm);
-    decorator: image(../../legacy-cooked/ui/chrome/dividers.png repeat-x left center);
+    decorator: image(game://ui/dividers.png repeat-x left center);
 }
 
 .ui-cursor {
@@ -111,7 +111,7 @@ body.layout-handheld {
     height: 16dp;
     margin-right: var(--space-xs);
     vertical-align: middle;
-    decorator: image(../../legacy-cooked/ui/chrome/cursor_hand.png contain);
+    decorator: image(game://ui/cursor_hand.png contain);
 }
 
 .ui-icon {
@@ -165,7 +165,7 @@ body.layout-handheld {
     border-width: var(--border-focus);
     border-color: var(--color-focus);
     color: var(--color-accent);
-    decorator: image(../../legacy-cooked/ui/chrome/cursor_hand.png scale-none left center);
+    decorator: image(game://ui/cursor_hand.png scale-none left center);
 }
 
 .ui-row,
@@ -193,7 +193,7 @@ body.layout-handheld {
     border-width: var(--border-focus);
     border-color: var(--color-focus);
     color: var(--color-accent);
-    decorator: image(../../legacy-cooked/ui/chrome/cursor_hand.png scale-none left center);
+    decorator: image(game://ui/cursor_hand.png scale-none left center);
 }
 
 /* Status cards & portraits with disc corner ornaments. */
@@ -215,7 +215,7 @@ body.layout-handheld {
     border-color: var(--color-border-inner);
     border-radius: var(--radius-sm);
     min-width: var(--panel-min-width);
-    decorator: image(../../legacy-cooked/ui/chrome/panel_tile.png repeat) padding-box,
+    decorator: image(game://ui/panel_tile.png repeat) padding-box,
                ninepatch(frame-outer, frame-inner) border-box;
 }
 
@@ -223,7 +223,7 @@ body.layout-handheld {
 .ui-portrait-card:focus {
     border-width: var(--border-focus);
     border-color: var(--color-focus);
-    decorator: image(../../legacy-cooked/ui/chrome/cursor_hand.png scale-none left center);
+    decorator: image(game://ui/cursor_hand.png scale-none left center);
 }
 
 .ui-portrait-frame {
@@ -257,13 +257,14 @@ body.layout-handheld {
     border-width: var(--border-thin);
     border-color: var(--color-border-inner);
     border-radius: var(--radius-pill);
-    decorator: image(../../legacy-cooked/ui/chrome/hp_ap_gauge.png repeat);
+    decorator: image(game://ui/hp_ap_gauge.png repeat);
 }
 
 .ui-bar-hp,
 .ui-stat-bar-fill-hp {
     display: block;
     height: 100%;
+    min-height: 10dp;
     background-color: var(--color-hp);
     border-radius: var(--radius-pill);
 }
@@ -272,6 +273,7 @@ body.layout-handheld {
 .ui-stat-bar-fill-ap {
     display: block;
     height: 100%;
+    min-height: 10dp;
     background-color: var(--color-ap);
     border-radius: var(--radius-pill);
 }
@@ -285,7 +287,7 @@ body.layout-handheld {
     border-width: var(--border-bevel);
     border-color: var(--color-boss);
     border-radius: var(--radius-sm);
-    decorator: image(../../legacy-cooked/ui/chrome/panel_tile.png repeat) padding-box,
+    decorator: image(game://ui/panel_tile.png repeat) padding-box,
                ninepatch(frame-outer, frame-inner) border-box;
 }
 
@@ -627,4 +629,17 @@ body.layout-handheld {
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-md);
+}
+
+#mod-widgets-band {
+    position: absolute;
+    top: 136dp;
+    right: var(--safe-inset-right);
+    min-width: 220dp;
+    max-width: 340dp;
+    z-index: var(--layer-menu);
+}
+
+.is-hidden {
+    display: none;
 }

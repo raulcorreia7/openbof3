@@ -1,8 +1,15 @@
 #pragma once
 
-#include <stdint.h>
+// Modern C++23 scene environment POD descriptors shared between the PSX GPU
+// runtime and the BOF3 video/scene bridge (zero C89 translation units include
+// this header; FieldEnvironment stays trivially copyable for snapshot I/O).
 
-typedef enum {
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
+
+enum SceneEnvironment : std::uint32_t {
     SceneDefault,
     SceneMine,
     SceneWoods,
@@ -14,9 +21,8 @@ typedef enum {
     SceneMap,
     SceneOutdoor,
     SceneOutdoorBattle
-} SceneEnvironment;
+};
 
-#ifdef __cplusplus
 namespace psx {
 // Sheltered camps and interiors retain their authored light cycle.
 [[nodiscard]] constexpr bool ReceivesSunlight(SceneEnvironment region) noexcept {
@@ -24,7 +30,6 @@ namespace psx {
            region == SceneMap || region == SceneOutdoor || region == SceneOutdoorBattle;
 }
 } // namespace psx
-#endif
 
 enum {
     SceneEnvFlagPaused = 1 << 0,
@@ -64,7 +69,7 @@ enum {
     SceneAtlasCount
 };
 
-#define SCENE_MAX_BATTLE_COMBATANTS 11
+inline constexpr std::size_t kSceneMaxBattleCombatants = 11u;
 
 // Scenery beyond the base viewport, in logical columns. The low nibble
 // describes the left wing, the high nibble the right. Zero leaves a wing open.
@@ -92,55 +97,57 @@ enum {
 enum { SceneCombatantHintMask = 0x7F, SceneCombatantEnemyFlag = 0x80 };
 
 // Projected footprint of a walkable sprite. Zero axes indicate an ordinary actor.
-typedef struct {
-    uint8_t half_width;
-    uint8_t half_height;
-    uint8_t depth_delta;
-} SceneSpriteSurface;
+struct SceneSpriteSurface {
+    std::uint8_t half_width = 0u;
+    std::uint8_t half_height = 0u;
+    std::uint8_t depth_delta = 0u;
+};
 
-typedef struct {
-    int16_t screen_x;
-    int16_t screen_y;
-    uint16_t status_flags;
-    uint16_t aura_flags;
-    uint8_t form_or_stat_hint;
-    SceneSpriteSurface surface;
-    float view_z;
-} BattleCombatantVisual;
+struct BattleCombatantVisual {
+    std::int16_t screen_x = 0;
+    std::int16_t screen_y = 0;
+    std::uint16_t status_flags = 0u;
+    std::uint16_t aura_flags = 0u;
+    std::uint8_t form_or_stat_hint = 0u;
+    SceneSpriteSurface surface{};
+    float view_z = 0.0f;
+};
 
 // A flush edge spends both widescreen margins on the opposite side of the arena.
 enum { SceneAnchorCenter = 0, SceneAnchorLeft = -1, SceneAnchorRight = 1, SceneFullMargin = INT8_MAX };
 
-typedef struct {
-    SceneEnvironment region;
-    uint32_t frame;
-    int16_t foot_x;
-    int16_t foot_y;
-    float foot_view_z;
-    int walking;
-    float cam_x;
-    float cam_y;
-    float cam_yaw;
-    uint32_t clock_tick;
-    uint8_t flags;
-    uint8_t scenery_limits;
-    uint16_t area_id;
-    uint16_t active_bmagic_id;
-    int16_t active_actor_x;
-    int16_t active_actor_y;
-    uint16_t light_atlas;
-    float active_actor_view_z;
-    int16_t target_actor_x;
-    int16_t target_actor_y;
-    float target_actor_view_z;
-    uint16_t active_ability_id;
-    uint16_t active_element_mask;
-    uint8_t battle_visual_flags;
+struct FieldEnvironment {
+    SceneEnvironment region = SceneDefault;
+    std::uint32_t frame = 0u;
+    std::int16_t foot_x = 0;
+    std::int16_t foot_y = 0;
+    float foot_view_z = 0.0f;
+    int walking = 0;
+    float cam_x = 0.0f;
+    float cam_y = 0.0f;
+    float cam_yaw = 0.0f;
+    std::uint32_t clock_tick = 0u;
+    std::uint8_t flags = 0u;
+    std::uint8_t scenery_limits = 0u;
+    std::uint16_t area_id = 0u;
+    std::uint16_t active_bmagic_id = 0u;
+    std::int16_t active_actor_x = 0;
+    std::int16_t active_actor_y = 0;
+    std::uint16_t light_atlas = 0u;
+    float active_actor_view_z = 0.0f;
+    std::int16_t target_actor_x = 0;
+    std::int16_t target_actor_y = 0;
+    float target_actor_view_z = 0.0f;
+    std::uint16_t active_ability_id = 0u;
+    std::uint16_t active_element_mask = 0u;
+    std::uint8_t battle_visual_flags = 0u;
     // Live actors lead the array. Walkable scenery, if any, follows them
     // and ends at the first entry without a surface.
-    uint8_t combatant_count;
+    std::uint8_t combatant_count = 0u;
     // Signed pan in pixels. The two limits reserve an entire visible margin.
-    int8_t stage_anchor;
-    uint8_t stage_top;
-    BattleCombatantVisual combatants[SCENE_MAX_BATTLE_COMBATANTS];
-} FieldEnvironment;
+    std::int8_t stage_anchor = 0;
+    std::uint8_t stage_top = 0u;
+    std::array<BattleCombatantVisual, kSceneMaxBattleCombatants> combatants{};
+};
+
+static_assert(std::is_trivially_copyable_v<FieldEnvironment>);

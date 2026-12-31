@@ -39,7 +39,7 @@
         </div>
 
         <div id="camp-gene-list" class="ui-roster-grid" data-if="battle.dragon_genes.size > 0">
-            <button data-for="gene : battle.dragon_genes" data-action="battle-select-gene" data-attr-value="gene.index" class="ui-badge ui-touch-target" nav-up="camp-tab-genes" nav-down="camp-save-slots" nav-left="auto" nav-right="auto">{{gene.name}} ({{gene.ap_cost}} AP)</button>
+            <button data-for="gene : battle.dragon_genes" data-action="battle-select-gene" data-attr-value="gene.index" class="ui-touch-target" nav-up="camp-tab-genes" nav-down="camp-save-slots" nav-left="auto" nav-right="auto">{{gene.name}} ({{gene.ap_cost}} AP)</button>
         </div>
 
         <div id="camp-save-slots">

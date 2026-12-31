@@ -1,3 +1,6 @@
+// Minimal C11 PsyZ libsnd compatibility and SNDS snapshot shim. Kept in C11
+// because it compiles inside the C11 `psyz` target and includes read-only
+// third_party/psyz/decomp/src/libsnd/vs_vtbp.c directly.
 // clang-format off
 #include <psyz.h>
 #include <libsnd.h>
