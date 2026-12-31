@@ -276,8 +276,11 @@ struct ClipVert {
     f32 z = 0.0f;
 };
 
-[[nodiscard]] usize ClipPolyToRect(std::array<ClipVert, 16u>& pts, usize count, f32 x0, f32 x1, f32 y0,
-                                   f32 y1) noexcept {
+constexpr usize kClippedVertexCapacity = 16u;
+constexpr u8 kQuadVertices = 4u;
+
+[[nodiscard]] usize ClipPolyToRect(std::array<ClipVert, kClippedVertexCapacity>& pts, usize count, f32 x0, f32 x1,
+                                   f32 y0, f32 y1) noexcept {
     if (count == 2u) {
         // Liang-Barsky segment clip against [x0, x1] x [y0, y1].
         f32 t0 = 0.0f;
@@ -308,7 +311,7 @@ struct ClipVert {
     }
 
     // Sutherland-Hodgman polygon clip against [x0, x1] x [y0, y1].
-    std::array<ClipVert, 16u> tmp{};
+    std::array<ClipVert, kClippedVertexCapacity> tmp{};
     const auto clip_edge = [&](auto&& inside, auto&& intersect) noexcept {
         usize out_n = 0u;
         if (count == 0u) return;
@@ -344,7 +347,7 @@ struct ClipVert {
 }
 
 [[nodiscard]] bool IsLiveBattleEffectPrim(const RecordedPrim& p, usize vertex_count) noexcept {
-    if (p.vertex_count < 2u || p.vertex_count > 4u ||
+    if (p.vertex_count < 2u || p.vertex_count > kQuadVertices ||
         static_cast<usize>(p.first_vertex) + p.vertex_count > vertex_count) {
         return false;
     }
@@ -368,13 +371,13 @@ struct EffectWeight {
 
 void AccumulateClippedEffectPrim(const DisplayPageBuffer& page, const RecordedPrim& p, EffectClipBounds bounds,
                                  EffectWeight& sum) noexcept {
-    std::array<ClipVert, 16u> poly{};
+    std::array<ClipVert, kClippedVertexCapacity> poly{};
     for (u8 i = 0u; i < p.vertex_count; ++i) {
         const auto& v = page.vertices[static_cast<usize>(p.first_vertex) + i];
         poly[i] = {v.x, v.y, v.view_z};
     }
     // PS1 quad vertex order is TL, TR, BL, BR (Z-order); reorder to perimeter TL, TR, BR, BL before clipping.
-    if (p.vertex_count == 4u) std::swap(poly[2], poly[3]);
+    if (p.vertex_count == kQuadVertices) std::swap(poly[2], poly[kQuadVertices - 1u]);
     const usize clipped_n = ClipPolyToRect(poly, p.vertex_count, bounds.x0, bounds.x1, bounds.y0, bounds.y1);
     if (clipped_n < 2u) return;
 
@@ -395,7 +398,9 @@ void AccumulateClippedEffectPrim(const DisplayPageBuffer& page, const RecordedPr
         max_y = std::max(max_y, poly[i].y);
     }
     // Skip full-screen flash quads so the centroid tracks the localized spell core/arc/beam.
-    if ((max_x - min_x) > 260.0f && (max_y - min_y) > 180.0f) return;
+    constexpr f32 kFlashWidth = 260.0f;
+    constexpr f32 kFlashHeight = 180.0f;
+    if ((max_x - min_x) > kFlashWidth && (max_y - min_y) > kFlashHeight) return;
     const f32 inv_n = 1.0f / static_cast<f32>(clipped_n);
     const f32 area_w = std::clamp((max_x - min_x) * (max_y - min_y), 4.0f, 4096.0f);
     sum.x += (cx * inv_n) * area_w;
@@ -872,10 +877,13 @@ void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services
             env.time_of_day = std::fmod(static_cast<f32>(fe.clock_tick) * 24.0f / 86400.0f, 24.0f);
         }
         const f32 sun_yaw = std::isfinite(fe.cam_yaw) ? fe.cam_yaw : 0.6f;
-        const f32 raw_sun_z = std::sin(sun_yaw) * 0.48f;
-        const f32 sun_z =
-            biome.sun_min_z > 0.0f ? std::max(biome.sun_min_z, std::abs(std::sin(sun_yaw)) * 0.42f) : raw_sun_z;
-        env.sun_direction = {std::cos(sun_yaw) * 0.48f, biome.sun_elevation, sun_z};
+        constexpr f32 kSunHorizontal = 0.48f;
+        constexpr f32 kBattleSunDepth = 0.42f;
+        const f32 raw_sun_z = std::sin(sun_yaw) * kSunHorizontal;
+        const f32 sun_z = biome.sun_min_z > 0.0f
+                              ? std::max(biome.sun_min_z, std::abs(std::sin(sun_yaw)) * kBattleSunDepth)
+                              : raw_sun_z;
+        env.sun_direction = {std::cos(sun_yaw) * kSunHorizontal, biome.sun_elevation, sun_z};
 
         const bool auto_fishing = (fe.region == SceneWater && fe.area_id == 0u && fe.light_atlas == SceneAtlasCommon &&
                                    fe.combatant_count == 0u);
@@ -883,7 +891,8 @@ void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services
 
         env.ambient_color = biome.ambient;
         env.sun_color = biome.sun;
-        env.presentation_phase = (fe.region == SceneWater && auto_fishing) ? 8u : biome.phase;
+        constexpr u8 kFishingPhase = 8u;
+        env.presentation_phase = auto_fishing ? kFishingPhase : biome.phase;
         if (biome.weather_kind != 0u) {
             env.weather_kind = biome.weather_kind;
             env.weather_intensity = (m_diag.wind_mode == WindMode::Off) ? 0.0f : biome.weather_intensity;
@@ -891,7 +900,7 @@ void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services
         if (paused_menu) env.presentation_phase = 5u;
         if (m_phase_override != kAutoPresentationPhase) env.presentation_phase = m_phase_override;
 
-        const bool is_fishing = (env.presentation_phase == 8u);
+        const bool is_fishing = (env.presentation_phase == kFishingPhase);
         if (!env.interior && !paused_menu && !is_fishing && env.weather_kind == 0u) {
             env.weather_intensity =
                 (m_diag.wind_mode == WindMode::On) ? 0.24f : (m_diag.wind_mode == WindMode::Reduced ? 0.12f : 0.0f);
