@@ -134,7 +134,8 @@ float eval_shoreline_bank_openness(vec2 texel_uv) {
 
 // Specular-AA (screen-space normal variance) + Smith-GGX microfacet specular.
 float eval_ggx_spec(vec3 n, vec3 l, vec3 v, float roughness, float variance) {
-    vec3 h = normalize(l + v);
+    vec3 half_vec = l + v;
+    vec3 h = half_vec * inversesqrt(max(dot(half_vec, half_vec), 1e-6));
     float ndh = max(dot(n, h), 0.0);
     float ndl = max(dot(n, l), 0.001);
     float ndv = max(dot(n, v), 0.001);
@@ -144,7 +145,8 @@ float eval_ggx_spec(vec3 n, vec3 l, vec3 v, float roughness, float variance) {
     float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;
     float g_v = ndv / max(ndv * (1.0 - k) + k, 0.001);
     float g_l = ndl / max(ndl * (1.0 - k) + k, 0.001);
-    return d_term * g_v * g_l * 0.25;
+    // The incident cosine cancels N.L in the Cook-Torrance denominator.
+    return d_term * g_v * g_l / (4.0 * ndv);
 }
 
 // Hue-locked crystal emission matching bof3-enhanced: preserves authored pigment hue (<= 2 deg delta)

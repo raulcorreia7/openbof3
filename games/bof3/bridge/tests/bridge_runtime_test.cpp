@@ -1806,8 +1806,12 @@ TEST_CASE("UiRmlBridge consolidates boss HP without duplicate roster bars and lo
 TEST_CASE("Lighting follows the active zone and retains the arena palette through a cast") {
     FieldEnvironment field{};
     CHECK(ResolveBiomeLightingProfile(field).family == BiomeFamily::Conservative);
-    field.light_atlas = SceneAtlasAngelTower;
-    CHECK(ResolveBiomeLightingProfile(field).family == BiomeFamily::AngelTower);
+    for (const auto area : {AREA_ID_ANGEL_TOWER_UPPER, AREA_ID_ANGEL_TOWER_LOWER, AREA_ID_ANGEL_TOWER_GARR_FIGHT}) {
+        field.light_atlas = FieldLightAtlas(area, field.region);
+        const auto tower = ResolveBiomeLightingProfile(field);
+        CHECK((tower.family == BiomeFamily::AngelTower && tower.interior));
+    }
+    CHECK(FieldLightAtlas(AREA_ID_ANGEL_TOWER_OUTSIDE, SceneOutdoor) == SceneAtlasCommon);
     field.light_atlas = SceneAtlasTidal;
     field.region = SceneMine;
     const auto cave = ResolveBiomeLightingProfile(field);

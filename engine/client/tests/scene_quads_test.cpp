@@ -879,6 +879,14 @@ TEST_CASE("interpolation & world_lighting: scrolling UV wrap, skip_motion_interp
     WeatherParticlePool pool{};
     const auto clr_l = BuildWorldLightingState(env, bal, fx, pool, {320, 240}, 1.5f);
     const auto stm_l = BuildWorldLightingState(s_env, bal, fx, pool, {320, 240}, 1.5f);
+    const auto diorama = MakeHd2dPostPreset(Hd2dPresetId::Diorama);
+    const auto day = BuildWorldLightingState(env, diorama, fx, pool, {320, 240}, 1.5f);
+    CHECK((day.sun_color.r > clr_l.sun_color.r && day.sun_color.b < clr_l.sun_color.b &&
+           day.ambient_color.r > clr_l.ambient_color.r && day.ambient_color.b < clr_l.ambient_color.b));
+    auto room = env;
+    room.interior = true;
+    const auto sheltered = BuildWorldLightingState(room, diorama, fx, pool, {320, 240}, 1.5f);
+    CHECK((sheltered.sun_color == clr_l.sun_color && sheltered.ambient_color == clr_l.ambient_color));
     const auto sun_sh = SolveCharacterShadow({160, 120}, 12, 28, clr_l);
     const auto stm_sh = SolveCharacterShadow({160, 120}, 12, 28, stm_l);
     CHECK((sun_sh.cast_dir_2d.x < -0.5f && sun_sh.cast_opacity > stm_sh.cast_opacity && stm_sh.contact_opacity > 0.1f));

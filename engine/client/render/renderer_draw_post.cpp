@@ -521,7 +521,7 @@ FGResourceHandle Renderer::Impl::ScheduleBloomPasses(UVec2 extent, FGResourceHan
                                             .tex0 = input,
                                             .tex1 = aux,
                                             .sampler = linear,
-                                            .tex1_sampler = extract ? nearest : linear,
+                                            .tex1_sampler = nearest,
                                             .uniform_bytes = std::as_bytes(std::span{&params, 1u}),
                                         });
             });

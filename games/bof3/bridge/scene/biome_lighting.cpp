@@ -27,7 +27,7 @@ constexpr auto kProfiles = std::to_array<BiomeLightingProfile>({
     {BiomeFamily::CoastalWater, {0.99f, 1.01f, 1.02f, 1.0f}, {1.01f, 1.00f, 1.00f, 1.0f}, 0.80f},
     {BiomeFamily::TidalCave, {0.98f, 1.00f, 1.02f, 1.0f}, {0.99f, 1.00f, 1.01f, 1.0f}, 0.82f},
     {BiomeFamily::DaunaMine, {0.98f, 0.99f, 1.01f, 1.0f}, {0.99f, 1.00f, 1.01f, 1.0f}, 0.82f},
-    {BiomeFamily::AngelTower, {0.98f, 0.99f, 1.00f, 1.0f}, {1.00f, 1.00f, 1.00f, 1.0f}, 0.82f},
+    {BiomeFamily::AngelTower, {1.05f, 1.06f, 1.07f, 1.0f}, {1.00f, 1.00f, 1.00f, 1.0f}, 0.82f},
     {BiomeFamily::ManorCorridor, {0.99f, 0.98f, 0.99f, 1.0f}, {1.01f, 0.99f, 0.97f, 1.0f}, 0.78f},
     {BiomeFamily::FactoryPlant, {0.99f, 1.00f, 1.01f, 1.0f}, {1.00f, 1.01f, 1.02f, 1.0f}, 0.82f},
     {BiomeFamily::MyriaStation, {0.98f, 0.99f, 1.01f, 1.0f}, {1.00f, 1.00f, 1.01f, 1.0f}, 0.82f},

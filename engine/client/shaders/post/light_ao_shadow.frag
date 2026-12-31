@@ -854,7 +854,7 @@ void main() {
                 float chroma = max(hdr.r, max(hdr.g, hdr.b)) - min(hdr.r, min(hdr.g, hdr.b));
                 float key = day_factor * ambient_vis * mid * (1.0 - smoothstep(0.24, 0.48, chroma));
                 float cookie = is_battle ? 1.0 : eval_world_light_cookie(uv, mid_depth, u_light.water_cloud_params.x, day_factor);
-                hdr *= mix(vec3(1.0), vec3(1.095, 1.024, 0.92) * cookie, key);
+                hdr *= mix(vec3(1.0), vec3(1.075, 1.022, 0.95) * cookie, key);
             }
             if (ao_str > 0.001) {
                 float ao = eval_horizon_ao(uv, mid_depth);
