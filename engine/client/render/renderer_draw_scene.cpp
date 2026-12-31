@@ -204,8 +204,7 @@ void Renderer::Impl::BeginShadowFrame(const sim::RenderFrameOutput& frame) {
     legacy_contacts = false;
 }
 
-Scene::SpriteShadow Renderer::Impl::ResolveSpriteShadow(usize idx, const contract::DrawMeta* meta,
-                                                        BatchDrawMeta& dm) const {
+SpriteShadow Renderer::Impl::ResolveSpriteShadow(usize idx, const contract::DrawMeta* meta, BatchDrawMeta& dm) const {
     if (idx >= scene.projected_sprite_meta.size() || dm.actor_mode == 0u) return {};
     const auto& part = scene.projected_sprite_meta[idx];
     if (meta != nullptr && meta->draw_id != part.texture_id && scene.explicit_shadow_ids.contains(meta->draw_id)) {
@@ -243,7 +242,7 @@ void Renderer::Impl::CollectMeshShadow(const Batch& batch, const contract::DrawM
 }
 
 // Retain each caster before color batches merge across owner boundaries.
-void Renderer::Impl::CollectShadow(const Batch& batch, const Scene::SpriteShadow& shadow) {
+void Renderer::Impl::CollectShadow(const Batch& batch, const SpriteShadow& shadow) {
     auto& root = shadow_roots[shadow.owner];
     root.world_space = shadow.world_space;
     const auto vertices = std::span{scene.vertices}.subspan(batch.start, batch.count);
@@ -291,6 +290,68 @@ void Renderer::Impl::SolveShadows(UVec2 size, f32 shadow_dt) {
     }
     legacy_contacts =
         std::ranges::any_of(batch_draw_meta, [](const auto& item) { return item.second.actor_mode == 1u; });
+}
+
+void Renderer::Impl::DispatchFrameEffects(const sim::RenderFrameOutput& frame) {
+    for (const auto& cue : frame.vfx_cues) {
+        VisualMotifDesc desc{};
+        const VisualViewportCoord anchor = visual_fx.MapScreen(cue.x, cue.y);
+        if (cue.kind == 1u) {
+            const auto combat_id = static_cast<CombatMotifId>(cue.motif_id % static_cast<u32>(kCombatMotifCount));
+            const VisualViewportCoord origin = visual_fx.MapScreen(cue.target_x, cue.target_y);
+            desc = MakeCombatMotif(combat_id, CombatMotifParams{
+                                                  .anchor = anchor,
+                                                  .origin = origin,
+                                                  .level = 2,
+                                                  .intensity = cue.intensity > 0.0f ? cue.intensity : 1.0f,
+                                                  .has_trajectory = (cue.target_x != 0.0f || cue.target_y != 0.0f),
+                                              });
+        } else {
+            constexpr u32 kMaxAliveCue = static_cast<u32>(AliveWorldCue::FieldDoorOpen);
+            const auto alive_cue = static_cast<AliveWorldCue>(std::min(cue.motif_id, kMaxAliveCue));
+            desc = MakeAliveWorldCue(alive_cue, Vec2{cue.x, cue.y}, cue.z);
+            desc.anchor = anchor;
+        }
+        (void)visual_fx.Dispatch(desc, weather_particles);
+    }
+    if (!frame.local_lights.empty()) {
+        visual_fx.ClearLocalLights();
+        frame_owned_local_lights = true;
+        for (usize i = 0u; i < frame.local_lights.size(); ++i) {
+            const auto& l = frame.local_lights[i];
+            (void)visual_fx.SubmitLocalLight(LocalLightSlot{
+                .position = Vec3{l.x, l.y, l.z},
+                .radius = l.radius,
+                .linear_color = Vec3{l.r, l.g, l.b},
+                .intensity = l.intensity,
+                .source_id = static_cast<u32>(i + 1u),
+                .priority = l.priority == 0u ? LightPriorityTier::PersistentWorld : LightPriorityTier::SecondaryAccent,
+                .active = true,
+            });
+        }
+    } else if (frame_owned_local_lights) {
+        visual_fx.ClearLocalLights();
+        frame_owned_local_lights = false;
+    }
+    if (!frame.shadow_casters.empty()) {
+        visual_fx.ClearShadowCasters();
+        frame_owned_shadow_casters = true;
+        for (const auto& c : frame.shadow_casters) {
+            (void)visual_fx.SubmitShadowCaster(ShadowCasterDesc{
+                .anchor_pos = Vec3{c.x, c.y, c.z},
+                .foot_pos = Vec3{c.x, c.y, c.z},
+                .radius = c.radius,
+                .height = c.height,
+                .opacity = c.alpha,
+                .entity_id = c.entity_id,
+                .grounded = (c.flags & ENGINE_SHADOW_CASTER_FLAG_GROUNDED) != 0u,
+                .active = true,
+            });
+        }
+    } else if (frame_owned_shadow_casters) {
+        visual_fx.ClearShadowCasters();
+        frame_owned_shadow_casters = false;
+    }
 }
 
 bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 size,
@@ -371,67 +432,7 @@ bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 s
         continuity_active = true;
     }
 
-    // Dispatch per-frame VFX cues, local lights, and shadow casters from RenderFrameOutput into VisualFxSystem.
-    for (const auto& cue : frame.vfx_cues) {
-        VisualMotifDesc desc{};
-        const VisualViewportCoord anchor = visual_fx.MapScreen(cue.x, cue.y);
-        if (cue.kind == 1u) {
-            const auto combat_id = static_cast<CombatMotifId>(cue.motif_id % static_cast<u32>(kCombatMotifCount));
-            const VisualViewportCoord origin = visual_fx.MapScreen(cue.target_x, cue.target_y);
-            desc = MakeCombatMotif(combat_id, CombatMotifParams{
-                                                  .anchor = anchor,
-                                                  .origin = origin,
-                                                  .level = 2,
-                                                  .intensity = cue.intensity > 0.0f ? cue.intensity : 1.0f,
-                                                  .has_trajectory = (cue.target_x != 0.0f || cue.target_y != 0.0f),
-                                              });
-        } else {
-            constexpr u32 kMaxAliveCue = static_cast<u32>(AliveWorldCue::FieldDoorOpen);
-            const auto alive_cue = static_cast<AliveWorldCue>(std::min(cue.motif_id, kMaxAliveCue));
-            desc = MakeAliveWorldCue(alive_cue, Vec2{cue.x, cue.y}, cue.z);
-            desc.anchor = anchor;
-        }
-        (void)visual_fx.Dispatch(desc, weather_particles);
-    }
-    if (!frame.local_lights.empty()) {
-        visual_fx.ClearLocalLights();
-        frame_owned_local_lights = true;
-        for (usize i = 0u; i < frame.local_lights.size(); ++i) {
-            const auto& l = frame.local_lights[i];
-            (void)visual_fx.SubmitLocalLight(LocalLightSlot{
-                .position = Vec3{l.x, l.y, l.z},
-                .radius = l.radius,
-                .linear_color = Vec3{l.r, l.g, l.b},
-                .intensity = l.intensity,
-                .source_id = static_cast<u32>(i + 1u),
-                .priority = l.priority == 0u ? LightPriorityTier::PersistentWorld : LightPriorityTier::SecondaryAccent,
-                .active = true,
-            });
-        }
-    } else if (frame_owned_local_lights) {
-        visual_fx.ClearLocalLights();
-        frame_owned_local_lights = false;
-    }
-    if (!frame.shadow_casters.empty()) {
-        visual_fx.ClearShadowCasters();
-        frame_owned_shadow_casters = true;
-        for (const auto& c : frame.shadow_casters) {
-            (void)visual_fx.SubmitShadowCaster(ShadowCasterDesc{
-                .anchor_pos = Vec3{c.x, c.y, c.z},
-                .foot_pos = Vec3{c.x, c.y, c.z},
-                .radius = c.radius,
-                .height = c.height,
-                .opacity = c.alpha,
-                .entity_id = c.entity_id,
-                .grounded = (c.flags & ENGINE_SHADOW_CASTER_FLAG_GROUNDED) != 0u,
-                .active = true,
-            });
-        }
-    } else if (frame_owned_shadow_casters) {
-        visual_fx.ClearShadowCasters();
-        frame_owned_shadow_casters = false;
-    }
-
+    DispatchFrameEffects(frame);
     world_lighting =
         BuildWorldLightingState(active_env, post_config, visual_fx, weather_particles, size, anim_time_sec);
     if (continuity_active) {
@@ -566,7 +567,7 @@ bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 s
     // metadata.
     struct ResolvedSpriteMeta {
         BatchDrawMeta meta{};
-        Scene::SpriteShadow shadow{};
+        SpriteShadow shadow{};
         bool preserve_receiver = false;
     };
     std::vector<ResolvedSpriteMeta> sorted_sprite_meta{};

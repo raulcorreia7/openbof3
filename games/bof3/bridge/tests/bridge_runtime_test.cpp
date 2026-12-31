@@ -531,7 +531,7 @@ TEST_CASE("DecompGameHost rejects snapshots with mismatched build fingerprint") 
     CHECK_FALSE(host.LoadModuleState(stale));
 }
 
-TEST_CASE("VideoBridge shifts mirrored POLY_FT4 UVs +1 without double-shifting 255-wrapped cells") {
+struct CellCapture {
     struct UvCapture {
         sdk::DrawMeta owner{};
         f32 min_u = 10.0f;
@@ -540,43 +540,54 @@ TEST_CASE("VideoBridge shifts mirrored POLY_FT4 UVs +1 without double-shifting 2
     };
     UvCapture uv{};
     sdk::RenderServiceTable render{};
-    render.abi_version = sdk::kContractABIVersion;
-    render.struct_size = sizeof(sdk::RenderServiceTable);
-    render.upload_texture = [](void*, const sdk::TextureUpload*) -> bool { return true; };
-    render.set_camera = [](void*, const sdk::CameraView*) -> bool { return true; };
-    render.set_environment = [](void*, const sdk::SceneEnvironment*) -> bool { return true; };
-    render.draw_sprites = [](void*, const sdk::SpriteDraw*, usize) -> bool { return true; };
-    render.submit_draw_meta = [](void* h, const sdk::DrawMeta* meta, usize count) -> bool {
-        if (count != 0u) static_cast<UvCapture*>(h)->owner = meta[0];
-        return true;
-    };
-    render.draw_meshes = [](void* h, const sdk::MeshDraw* meshes, usize count) -> bool {
-        auto* c = static_cast<UvCapture*>(h);
-        for (usize m = 0u; m < count; ++m) {
-            for (usize i = 0u; i < meshes[m].vertex_count; ++i) {
-                const f32 u = meshes[m].vertices[i].uv.x;
-                c->min_u = std::min(c->min_u, u);
-                c->max_u = std::max(c->max_u, u);
-                ++c->verts;
-            }
-        }
-        return true;
-    };
     sdk::HostServiceTable services{};
-    services.abi_version = sdk::kContractABIVersion;
-    services.struct_size = sizeof(sdk::HostServiceTable);
-    services.capability_flags = sdk::kServiceCapRender;
-    services.host = &uv;
-    services.render = &render;
-
     VideoBridge video;
-    video.Reset();
-    video.DisplayEnable(true);
-    video.DisplayArea(0u, 0u);
-    video.SetDisplayMode({.horizontal_resolution = 1u, .vertical_resolution = 0u, .rgb24 = 0u});
-    video.SetAreaStart(0, 0);
-    video.SetAreaEnd(319, 239);
+    static constexpr std::array<u32, 9> mirrored_wrap{
+        0x2C808080u, 0x00140028u, 0x00000003u, 0x0014002Cu, 0x000000FFu,
+        0x001C0028u, 0x00000803u, 0x001C002Cu, 0x000008FFu,
+    };
 
+    CellCapture() {
+        render.abi_version = sdk::kContractABIVersion;
+        render.struct_size = sizeof(sdk::RenderServiceTable);
+        render.upload_texture = [](void*, const sdk::TextureUpload*) -> bool { return true; };
+        render.set_camera = [](void*, const sdk::CameraView*) -> bool { return true; };
+        render.set_environment = [](void*, const sdk::SceneEnvironment*) -> bool { return true; };
+        render.draw_sprites = [](void*, const sdk::SpriteDraw*, usize) -> bool { return true; };
+        render.submit_draw_meta = [](void* h, const sdk::DrawMeta* meta, usize count) -> bool {
+            if (count != 0u) static_cast<UvCapture*>(h)->owner = meta[0];
+            return true;
+        };
+        render.draw_meshes = [](void* h, const sdk::MeshDraw* meshes, usize count) -> bool {
+            auto* c = static_cast<UvCapture*>(h);
+            for (usize m = 0u; m < count; ++m) {
+                for (usize i = 0u; i < meshes[m].vertex_count; ++i) {
+                    const f32 u = meshes[m].vertices[i].uv.x;
+                    c->min_u = std::min(c->min_u, u);
+                    c->max_u = std::max(c->max_u, u);
+                    ++c->verts;
+                }
+            }
+            return true;
+        };
+
+        services.abi_version = sdk::kContractABIVersion;
+        services.struct_size = sizeof(sdk::HostServiceTable);
+        services.capability_flags = sdk::kServiceCapRender;
+        services.host = &uv;
+        services.render = &render;
+
+        video.Reset();
+        video.DisplayEnable(true);
+        video.DisplayArea(0u, 0u);
+        video.SetDisplayMode({.horizontal_resolution = 1u, .vertical_resolution = 0u, .rgb24 = 0u});
+        video.SetAreaStart(0, 0);
+        video.SetAreaEnd(319, 239);
+    }
+};
+
+TEST_CASE_FIXTURE(CellCapture,
+                  "VideoBridge shifts mirrored POLY_FT4 UVs +1 without double-shifting 255-wrapped cells") {
     // Non-255 horizontally mirrored quad: [cell_u + w - 1, cell_u - 1] = [10, 6] -> expects [7/256, 11/256].
     video.BeginFrame();
     const std::array<u32, 9> mirrored_mid{
@@ -593,17 +604,15 @@ TEST_CASE("VideoBridge shifts mirrored POLY_FT4 UVs +1 without double-shifting 2
     // 255-wrapped horizontally mirrored quad: [3, 255] -> expects [0/256, 4/256] (shifted once, not [1, 5]).
     uv = {};
     video.BeginFrame();
-    const std::array<u32, 9> mirrored_wrap{
-        0x2C808080u, 0x00140028u, 0x00000003u, 0x0014002Cu, 0x000000FFu,
-        0x001C0028u, 0x00000803u, 0x001C002Cu, 0x000008FFu,
-    };
     REQUIRE(video.PushPrim(mirrored_wrap.data(), static_cast<i32>(mirrored_wrap.size())) == 9);
     video.EndFrame();
     video.FlushToEngine(&services, 1280u, 720u, true);
     REQUIRE(uv.verts >= 4u);
     CHECK(uv.min_u == doctest::Approx(0.0f / 256.0f).epsilon(1e-4));
     CHECK(uv.max_u == doctest::Approx(4.0f / 256.0f).epsilon(1e-4));
+}
 
+TEST_CASE_FIXTURE(CellCapture, "VideoBridge restores the airborne support of mirrored cells") {
     // The final opaque row is 25. Two transparent rows follow it, and the actor floats three pixels up.
     const std::array<u32, 2> palette{0x7fff0000u, 0u};
     const std::array<u32, 1> sole{0x1111u};
@@ -629,14 +638,15 @@ TEST_CASE("VideoBridge shifts mirrored POLY_FT4 UVs +1 without double-shifting 2
     video.CaptureScene(page);
     REQUIRE(page.size() > sizeof(FieldEnvironment));
     video.RestoreScene(std::span{page}.first(sizeof(FieldEnvironment)));
-    uv = {};
     video.RestoreScene(page);
     video.FlushToEngine(&services, 1280u, 720u, false);
     CHECK(uv.owner.draw_id == ((1ULL << 61u) | 41u));
     CHECK((uv.owner.flags & ENGINE_DRAW_META_FLAG_SCREEN_SUPPORT) != 0u);
     CHECK((uv.owner.flags & ENGINE_DRAW_META_FLAG_GROUNDED) == 0u);
     CHECK(uv.owner.support_y == doctest::Approx(29.0f / 240.0f));
+}
 
+TEST_CASE_FIXTURE(CellCapture, "VideoBridge anchors crossed foliage at the common trunk") {
     // Crossed foliage panels share one vertical trunk. A forward leaf corner is below the trunk.
     video.BeginFrame();
     video.SetDrawBucket(psx::DrawBucket::FieldScene);

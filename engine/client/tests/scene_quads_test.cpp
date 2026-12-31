@@ -903,13 +903,32 @@ TEST_CASE("interpolation & world_lighting: scrolling UV wrap, skip_motion_interp
     CHECK(sc.quad_vertices.size() >= 12u);
 }
 
+constexpr u32 kCaptureWidth = 160u;
+constexpr u32 kCaptureHeight = 120u;
+
+DecodedImage CaptureFrame(Renderer& r, const fixtures::TemporaryDirectory& tmp, StrView name,
+                          const RenderFrameOutput& frame, const HostBridge* bridge = nullptr) {
+    const auto path = tmp.Path() / Str{name};
+    REQUIRE(r.Draw(frame, kCaptureWidth, kCaptureHeight, PathToUtf8(path).c_str(), bridge));
+    const auto bytes = fixtures::ReadHostFile(path);
+    REQUIRE_FALSE(bytes.empty());
+    auto image = DecodeImage(bytes);
+    REQUIRE(image.has_value());
+    REQUIRE((image->width == kCaptureWidth && image->height == kCaptureHeight));
+    return std::move(*image);
+}
+
+i32 PixelRgbSum(const DecodedImage& img, u32 x, u32 y) {
+    const usize off = (static_cast<usize>(y) * img.width + x) * 4u;
+    return static_cast<i32>(img.rgba8[off]) + static_cast<i32>(img.rgba8[off + 1u]) +
+           static_cast<i32>(img.rgba8[off + 2u]);
+}
+
 TEST_CASE("renderer: actor_bloom_isolation_zero_character_bloom_and_visible_emitter_bloom") {
     Renderer r;
     if (!r.Open(nullptr, nullptr, PresentationFilter::Nearest)) return;
     if (r.Caps().is_software_rasterizer || !rhi::HasHdrTargetSupport(r.Caps()) || !r.Caps().supports_depth_mrt) return;
 
-    constexpr u32 kW = 160u;
-    constexpr u32 kH = 120u;
     RenderFrameOutput frame{};
     frame.camera = MakeCam(10.0f, 0.1f, 100.0f);
     frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
@@ -959,66 +978,103 @@ TEST_CASE("renderer: actor_bloom_isolation_zero_character_bloom_and_visible_emit
         post.tonemap.mode = Hd2dTonemapMode::Agx;
         post.tonemap.exposure_ev = 0.0f;
         r.SetPostConfig(post);
-        const auto png_path = tmp.Path() / Str{name};
-        const Str path_utf8 = PathToUtf8(png_path);
-        REQUIRE(r.Draw(frame, kW, kH, path_utf8.c_str()));
-        const auto png_bytes = fixtures::ReadHostFile(png_path);
-        REQUIRE_FALSE(png_bytes.empty());
-        const auto decoded = DecodeImage(png_bytes);
-        REQUIRE(decoded.has_value());
-        REQUIRE((decoded->width == kW && decoded->height == kH));
-        return *decoded;
+        return CaptureFrame(r, tmp, name, frame);
     };
 
     const DecodedImage with_bloom = render_and_decode(true, "bloom_on.png");
     const DecodedImage without_bloom = render_and_decode(false, "bloom_off.png");
 
-    const auto pixel_luma = [](const DecodedImage& img, u32 x, u32 y) -> int {
-        const usize off = (static_cast<usize>(y) * img.width + x) * 4u;
-        return static_cast<int>(img.rgba8[off]) + static_cast<int>(img.rgba8[off + 1u]) +
-               static_cast<int>(img.rgba8[off + 2u]);
-    };
-
     // 1. Actor center receives strictly zero additive bloom.
-    const int actor_on = pixel_luma(with_bloom, 36u, 60u);
-    const int actor_off = pixel_luma(without_bloom, 36u, 60u);
+    const int actor_on = PixelRgbSum(with_bloom, 36u, 60u);
+    const int actor_off = PixelRgbSum(without_bloom, 36u, 60u);
     CHECK(actor_on > 300);
     CHECK(std::abs(actor_on - actor_off) <= 3);
 
     // 2. Dark sky immediately beside the bright white actor has strictly zero bloom halo.
-    const int actor_halo_on = pixel_luma(with_bloom, 12u, 60u);
-    const int actor_halo_off = pixel_luma(without_bloom, 12u, 60u);
+    const int actor_halo_on = PixelRgbSum(with_bloom, 12u, 60u);
+    const int actor_halo_off = PixelRgbSum(without_bloom, 12u, 60u);
     CHECK(actor_halo_on == actor_halo_off);
 
     // 3. Dark sky immediately beside the bright terrain emitter blooms visibly.
-    const int emitter_halo_on = pixel_luma(with_bloom, 140u, 60u);
-    const int emitter_halo_off = pixel_luma(without_bloom, 140u, 60u);
+    const int emitter_halo_on = PixelRgbSum(with_bloom, 140u, 60u);
+    const int emitter_halo_off = PixelRgbSum(without_bloom, 140u, 60u);
     CHECK(emitter_halo_on > emitter_halo_off + 24);
 }
 
-TEST_CASE("renderer: isolated_modern_shadows_indoor_boot_contact_and_unchanged_background") {
+struct ShadowScene {
     Renderer r;
-    if (!r.Open(nullptr, nullptr, PresentationFilter::Nearest)) return;
-    if (r.Caps().is_software_rasterizer || !rhi::HasHdrTargetSupport(r.Caps()) || !r.Caps().supports_depth_mrt) return;
-
-    constexpr u32 kW = 160u;
-    constexpr u32 kH = 120u;
     RenderFrameOutput frame{};
-    frame.camera = MakeCam(10.0f, 0.1f, 100.0f);
-    frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
-    frame.environment.hd_lighting = false;
-    frame.environment.interior = true;
-    frame.environment.ambient_color = {1.0f, 1.0f, 1.0f, 1.0f};
-    frame.environment.sun_color = {0.0f, 0.0f, 0.0f, 0.0f};
+    Hd2dPostConfig off_cfg = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
+    Hd2dPostConfig sh_cfg{};
+    const fixtures::TemporaryDirectory tmp;
 
-    SceneTexture white_tex{};
-    white_tex.id = 1u;
-    white_tex.width = 4u;
-    white_tex.height = 4u;
-    white_tex.revision = 1u;
-    white_tex.rgba8.assign(4u * 4u * 4u, byte{255u});
-    frame.textures.push_back(white_tex);
+    bool Open() {
+        if (!r.Open(nullptr, nullptr, PresentationFilter::Nearest)) return false;
+        if (r.Caps().is_software_rasterizer || !rhi::HasHdrTargetSupport(r.Caps()) || !r.Caps().supports_depth_mrt)
+            return false;
+        frame.camera = MakeCam(10.0f, 0.1f, 100.0f);
+        frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+        frame.environment.hd_lighting = false;
+        frame.environment.interior = true;
+        frame.environment.ambient_color = {1.0f, 1.0f, 1.0f, 1.0f};
+        frame.environment.sun_color = {0.0f, 0.0f, 0.0f, 0.0f};
 
+        SceneTexture white_tex{};
+        white_tex.id = 1u;
+        white_tex.width = 4u;
+        white_tex.height = 4u;
+        white_tex.revision = 1u;
+        white_tex.rgba8.assign(4u * 4u * 4u, byte{255u});
+        frame.textures.push_back(white_tex);
+
+        off_cfg.modern_shadows = false;
+        off_cfg.modern_lighting = false;
+        off_cfg.bloom.enabled = false;
+        off_cfg.diorama_details = false;
+        off_cfg.vignette.enabled = false;
+        off_cfg.tonemap.mode = Hd2dTonemapMode::None;
+
+        sh_cfg = off_cfg;
+        sh_cfg.modern_shadows = true;
+        sh_cfg.hide_painted_shadows = true;
+        sh_cfg.shadow_strength_scale = 1.0f;
+        sh_cfg.base_light_scale = 1.0f;
+
+        return true;
+    }
+
+    DecodedImage Render(const Hd2dPostConfig& post, StrView name) {
+        r.SetPostConfig(post);
+        return CaptureFrame(r, tmp, name, frame);
+    }
+
+    void AddMesh(f32 half_width, f32 bottom, f32 top, u32 layer, u8 kind, u8 flags) {
+        SceneMesh mesh{};
+        mesh.texture_id = 1u;
+        mesh.layer = layer;
+        mesh.depth_test = false;
+        mesh.depth_write = false;
+        const Vec4 tint{0.6f, 0.6f, 0.6f, 1.0f};
+        mesh.vertices = {
+            {{-half_width, top, 0}, {0, 0}, tint, {0, 1, 0}},
+            {{half_width, top, 0}, {1, 0}, tint, {0, 1, 0}},
+            {{-half_width, bottom, 0}, {0, 1}, tint, {0, 1, 0}},
+            {{half_width, bottom, 0}, {1, 1}, tint, {0, 1, 0}},
+        };
+        mesh.indices = {0u, 1u, 2u, 2u, 1u, 3u};
+        frame.world_meshes.push_back(mesh);
+        contract::DrawMeta meta{};
+        meta.struct_size = sizeof(meta);
+        meta.draw_id = (1ULL << 61u) | layer;
+        meta.render_class = kind;
+        meta.flags = flags;
+        meta.support_y = 0.60f;
+        frame.draw_meta.push_back(meta);
+    }
+};
+
+TEST_CASE_FIXTURE(ShadowScene, "renderer: isolated_modern_shadows_indoor_boot_contact_and_unchanged_background") {
+    if (!Open()) return;
     // Uniform indoor floor/wall background across full screen at depth 0.5.
     frame.quads.push_back({.x = 0.0f,
                            .y = 0.0f,
@@ -1043,108 +1099,53 @@ TEST_CASE("renderer: isolated_modern_shadows_indoor_boot_contact_and_unchanged_b
     actor.blend = BlendMode::Alpha;
     frame.world_sprites.push_back(actor);
 
-    const fixtures::TemporaryDirectory tmp;
-    const auto render_img = [&](const Hd2dPostConfig& post, StrView name) -> DecodedImage {
-        r.SetPostConfig(post);
-        const auto png_path = tmp.Path() / Str{name};
-        const Str path_utf8 = PathToUtf8(png_path);
-        REQUIRE(r.Draw(frame, kW, kH, path_utf8.c_str()));
-        const auto png_bytes = fixtures::ReadHostFile(png_path);
-        REQUIRE_FALSE(png_bytes.empty());
-        const auto decoded = DecodeImage(png_bytes);
-        REQUIRE(decoded.has_value());
-        return *decoded;
-    };
-
-    const auto pixel_luma = [](const DecodedImage& img, u32 x, u32 y) -> i32 {
-        const usize off = (static_cast<usize>(y) * img.width + x) * 4u;
-        return static_cast<i32>(img.rgba8[off]) + static_cast<i32>(img.rgba8[off + 1u]) +
-               static_cast<i32>(img.rgba8[off + 2u]);
-    };
-
-    Hd2dPostConfig off_cfg = MakeHd2dPostPreset(Hd2dPresetId::ClassicCrisp);
-    off_cfg.modern_shadows = false;
-    off_cfg.modern_lighting = false;
-    off_cfg.bloom.enabled = false;
-    off_cfg.diorama_details = false;
-    off_cfg.vignette.enabled = false;
-    off_cfg.tonemap.mode = Hd2dTonemapMode::None;
-
-    Hd2dPostConfig sh_cfg = off_cfg;
-    sh_cfg.modern_shadows = true;
-    sh_cfg.hide_painted_shadows = true;
-    sh_cfg.shadow_strength_scale = 1.0f;
-    sh_cfg.base_light_scale = 1.0f;
-
-    const DecodedImage img_off = render_img(off_cfg, "shadows_off.png");
-    const DecodedImage img_on = render_img(sh_cfg, "shadows_on.png");
+    const DecodedImage img_off = Render(off_cfg, "shadows_off.png");
+    const DecodedImage img_on = Render(sh_cfg, "shadows_on.png");
 
     // Floor immediately below the grounded actor's boots (x=40, y=74) is visibly darkened.
-    const i32 boot_off = pixel_luma(img_off, 40u, 74u);
-    const i32 boot_on = pixel_luma(img_on, 40u, 74u);
+    const i32 boot_off = PixelRgbSum(img_off, 40u, 74u);
+    const i32 boot_on = PixelRgbSum(img_on, 40u, 74u);
     CHECK(boot_on + 12 < boot_off);
 
     // Unlit background wall far from the actor (x=136, y=60) retains original brightness.
-    const i32 bg_off = pixel_luma(img_off, 136u, 60u);
-    const i32 bg_on = pixel_luma(img_on, 136u, 60u);
+    const i32 bg_off = PixelRgbSum(img_off, 136u, 60u);
+    const i32 bg_on = PixelRgbSum(img_on, 136u, 60u);
     CHECK(std::abs(bg_on - bg_off) <= 4);
+}
 
+TEST_CASE_FIXTURE(ShadowScene, "renderer: native support casts onto floors and limits contact to grounded actors") {
+    if (!Open()) return;
     // Native cell meshes carry one normalized support row. Only an opted-in floor accepts the cast.
-    frame.quads.clear();
-    frame.world_sprites.clear();
     frame.environment.sun_direction = {0.0f, 0.8f, 0.6f};
     frame.environment.sun_color = {1.0f, 1.0f, 1.0f, 1.0f};
-    const auto add_mesh = [&](f32 half_width, f32 bottom, f32 top, u32 layer, u8 kind, u8 flags) {
-        SceneMesh mesh{};
-        mesh.texture_id = 1u;
-        mesh.layer = layer;
-        mesh.depth_test = false;
-        mesh.depth_write = false;
-        const Vec4 tint{0.6f, 0.6f, 0.6f, 1.0f};
-        mesh.vertices = {
-            {{-half_width, top, 0}, {0, 0}, tint, {0, 1, 0}},
-            {{half_width, top, 0}, {1, 0}, tint, {0, 1, 0}},
-            {{-half_width, bottom, 0}, {0, 1}, tint, {0, 1, 0}},
-            {{half_width, bottom, 0}, {1, 1}, tint, {0, 1, 0}},
-        };
-        mesh.indices = {0u, 1u, 2u, 2u, 1u, 3u};
-        frame.world_meshes.push_back(mesh);
-        contract::DrawMeta meta{};
-        meta.struct_size = sizeof(meta);
-        meta.draw_id = (1ULL << 61u) | layer;
-        meta.render_class = kind;
-        meta.flags = flags;
-        meta.support_y = 0.60f;
-        frame.draw_meta.push_back(meta);
-    };
-    add_mesh(12.0f, -10.0f, 10.0f, 2u, ENGINE_RENDER_CLASS_TERRAIN, contract::kDrawMetaFlagShadowReceiver);
-    add_mesh(1.0f, -1.25f, 2.50f, 4u, ENGINE_RENDER_CLASS_ACTOR,
-             contract::kDrawMetaFlagScreenSupport | contract::kDrawMetaFlagGrounded);
-    const auto floor = render_img(sh_cfg, "mesh_floor.png");
+    AddMesh(12.0f, -10.0f, 10.0f, 2u, ENGINE_RENDER_CLASS_TERRAIN, contract::kDrawMetaFlagShadowReceiver);
+    AddMesh(1.0f, -1.25f, 2.50f, 4u, ENGINE_RENDER_CLASS_ACTOR,
+            contract::kDrawMetaFlagScreenSupport | contract::kDrawMetaFlagGrounded);
+    const auto floor = Render(sh_cfg, "mesh_floor.png");
     // Contact-only lighting must leave a hovering actor's floor unchanged.
     auto contact_cfg = off_cfg;
     contact_cfg.contact_shadows = EffectIntensity::Strong;
-    const auto grounded = render_img(contact_cfg, "mesh_grounded.png");
+    const auto grounded = Render(contact_cfg, "mesh_grounded.png");
     frame.draw_meta[1].flags = contract::kDrawMetaFlagScreenSupport;
-    const auto airborne = render_img(contact_cfg, "mesh_airborne.png");
+    const auto airborne = Render(contact_cfg, "mesh_airborne.png");
     frame.draw_meta[1].flags |= contract::kDrawMetaFlagGrounded;
     frame.draw_meta[0].render_class = ENGINE_RENDER_CLASS_WATER;
-    const auto water = render_img(sh_cfg, "mesh_water.png");
+    const auto water = Render(sh_cfg, "mesh_water.png");
     frame.draw_meta[0].render_class = ENGINE_RENDER_CLASS_TERRAIN;
     frame.draw_meta[0].flags = 0u;
-    const auto backdrop = render_img(sh_cfg, "mesh_backdrop.png");
+    const auto backdrop = Render(sh_cfg, "mesh_backdrop.png");
     frame.draw_meta[0].render_class = ENGINE_RENDER_CLASS_RAISED_PROP;
     frame.draw_meta[0].flags = contract::kDrawMetaFlagOccluder;
-    const auto wall = render_img(sh_cfg, "mesh_wall.png");
+    const auto wall = Render(sh_cfg, "mesh_wall.png");
     i32 strongest = 0;
     i32 contact = 0;
     for (u32 y = 73; y < 102; ++y) {
         for (u32 x = 56; x < 104; ++x) {
-            const i32 dry = pixel_luma(backdrop, x, y);
-            strongest = std::max(strongest, dry - pixel_luma(floor, x, y));
-            contact = std::max(contact, pixel_luma(airborne, x, y) - pixel_luma(grounded, x, y));
-            REQUIRE(std::abs(dry - pixel_luma(wall, x, y)) <= 4);
-            REQUIRE(std::abs(dry - pixel_luma(water, x, y)) <= 4);
+            const i32 dry = PixelRgbSum(backdrop, x, y);
+            strongest = std::max(strongest, dry - PixelRgbSum(floor, x, y));
+            contact = std::max(contact, PixelRgbSum(airborne, x, y) - PixelRgbSum(grounded, x, y));
+            REQUIRE(std::abs(dry - PixelRgbSum(wall, x, y)) <= 4);
+            REQUIRE(std::abs(dry - PixelRgbSum(water, x, y)) <= 4);
         }
     }
     CHECK(strongest > 12);
@@ -1156,27 +1157,12 @@ TEST_CASE("renderer: radiance_cascades_wall_occlusion_tonemap_semantics_and_prec
     if (!r.Open(nullptr, nullptr, PresentationFilter::Nearest)) return;
     if (r.Caps().is_software_rasterizer || !rhi::HasHdrTargetSupport(r.Caps()) || !r.Caps().supports_depth_mrt) return;
 
-    constexpr u32 kW = 160u;
-    constexpr u32 kH = 120u;
     const fixtures::TemporaryDirectory tmp;
 
     const auto render_img = [&](const RenderFrameOutput& f, const Hd2dPostConfig& post, StrView name,
                                 const HostBridge* bridge = nullptr) -> DecodedImage {
         r.SetPostConfig(post);
-        const auto png_path = tmp.Path() / Str{name};
-        const Str path_utf8 = PathToUtf8(png_path);
-        REQUIRE(r.Draw(f, kW, kH, path_utf8.c_str(), bridge));
-        const auto png_bytes = fixtures::ReadHostFile(png_path);
-        REQUIRE_FALSE(png_bytes.empty());
-        const auto decoded = DecodeImage(png_bytes);
-        REQUIRE(decoded.has_value());
-        return *decoded;
-    };
-
-    const auto pixel_rgb_sum = [](const DecodedImage& img, u32 x, u32 y) -> i32 {
-        const usize off = (static_cast<usize>(y) * img.width + x) * 4u;
-        return static_cast<i32>(img.rgba8[off]) + static_cast<i32>(img.rgba8[off + 1u]) +
-               static_cast<i32>(img.rgba8[off + 2u]);
+        return CaptureFrame(r, tmp, name, f, bridge);
     };
 
     // 1. Compute Radiance Cascades: open floor near emitter brightens, depth wall blocks opposite side.
@@ -1222,8 +1208,8 @@ TEST_CASE("renderer: radiance_cascades_wall_occlusion_tonemap_semantics_and_prec
         const DecodedImage rc_img = render_img(rc_frame, rc_cfg, "rc_occlusion.png");
         // Open floor 16px left of emitter (x=48, y=60) vs occluded floor 16px right of emitter behind wall (x=96,
         // y=60).
-        const i32 open_floor = pixel_rgb_sum(rc_img, 48u, 60u);
-        const i32 occluded_floor = pixel_rgb_sum(rc_img, 96u, 60u);
+        const i32 open_floor = PixelRgbSum(rc_img, 48u, 60u);
+        const i32 occluded_floor = PixelRgbSum(rc_img, 96u, 60u);
         CHECK(open_floor > occluded_floor + 8);
     }
 
@@ -1257,7 +1243,7 @@ TEST_CASE("renderer: radiance_cascades_wall_occlusion_tonemap_semantics_and_prec
             tm_base.tonemap.mode = modes[i];
             outputs[i] = render_img(tm_frame, tm_base, names[i]);
         }
-        const usize mid = (static_cast<usize>(60u) * kW + 80u) * 4u;
+        const usize mid = (static_cast<usize>(60u) * kCaptureWidth + 80u) * 4u;
         const bool agx_differs_from_aces = outputs[2].rgba8[mid] != outputs[3].rgba8[mid] ||
                                            outputs[2].rgba8[mid + 1u] != outputs[3].rgba8[mid + 1u] ||
                                            outputs[2].rgba8[mid + 2u] != outputs[3].rgba8[mid + 2u];
@@ -1307,8 +1293,8 @@ TEST_CASE("renderer: radiance_cascades_wall_occlusion_tonemap_semantics_and_prec
         zb_cfg.bloom.enabled = false;
         const DecodedImage zb_off = render_img(zb_frame, zb_cfg, "zb_full_off.png");
 
-        CHECK(pixel_rgb_sum(zb_on, 12u, 60u) == pixel_rgb_sum(zb_off, 12u, 60u));
-        CHECK(pixel_rgb_sum(zb_on, 140u, 60u) > pixel_rgb_sum(zb_off, 140u, 60u) + 20);
+        CHECK(PixelRgbSum(zb_on, 12u, 60u) == PixelRgbSum(zb_off, 12u, 60u));
+        CHECK(PixelRgbSum(zb_on, 140u, 60u) > PixelRgbSum(zb_off, 140u, 60u) + 20);
     }
 
     // 4. Both precise_geometry=true and precise_geometry=false retained world pipelines render cleanly.
@@ -1334,8 +1320,8 @@ TEST_CASE("renderer: radiance_cascades_wall_occlusion_tonemap_semantics_and_prec
         const DecodedImage precise_img = render_img(wm_frame, w_cfg, "world_precise.png", &bridge);
         w_cfg.precise_geometry = false;
         const DecodedImage affine_img = render_img(wm_frame, w_cfg, "world_affine.png", &bridge);
-        CHECK(pixel_rgb_sum(precise_img, 80u, 60u) > 0);
-        CHECK(pixel_rgb_sum(affine_img, 80u, 60u) > 0);
+        CHECK(PixelRgbSum(precise_img, 80u, 60u) > 0);
+        CHECK(PixelRgbSum(affine_img, 80u, 60u) > 0);
     }
 }
 
@@ -1794,23 +1780,9 @@ TEST_CASE("renderer: live compare_split, occlusion_reveal 0..7, continuity, aliv
     r.SetCompareSplit(std::numeric_limits<f32>::quiet_NaN());
     CHECK(r.CompareSplit() == doctest::Approx(0.0f));
 
-    constexpr u32 kW = 160u;
-    constexpr u32 kH = 120u;
     const fixtures::TemporaryDirectory tmp;
     const auto render_img = [&](const RenderFrameOutput& f, StrView name) -> DecodedImage {
-        const auto png_path = tmp.Path() / Str{name};
-        const Str path_utf8 = PathToUtf8(png_path);
-        REQUIRE(r.Draw(f, kW, kH, path_utf8.c_str()));
-        const auto png_bytes = fixtures::ReadHostFile(png_path);
-        REQUIRE_FALSE(png_bytes.empty());
-        const auto decoded = DecodeImage(png_bytes);
-        REQUIRE(decoded.has_value());
-        return *decoded;
-    };
-    const auto pixel_rgb_sum = [](const DecodedImage& img, u32 x, u32 y) -> i32 {
-        const usize off = (static_cast<usize>(y) * img.width + x) * 4u;
-        return static_cast<i32>(img.rgba8[off]) + static_cast<i32>(img.rgba8[off + 1u]) +
-               static_cast<i32>(img.rgba8[off + 2u]);
+        return CaptureFrame(r, tmp, name, f);
     };
 
     RenderFrameOutput frame{};
@@ -1884,7 +1856,7 @@ TEST_CASE("renderer: live compare_split, occlusion_reveal 0..7, continuity, aliv
                                        .layer = 1u});
         const DecodedImage fishing_img = render_img(fishing_frame, "fishing_fast_path.png");
         const usize fishing_passes = r.LastPostPassCount();
-        CHECK(pixel_rgb_sum(fishing_img, 80u, 60u) > 0);
+        CHECK(PixelRgbSum(fishing_img, 80u, 60u) > 0);
         CHECK(fishing_passes > 0u);
         if (r.Caps().supports_compute) {
             CHECK(fishing_passes + 2u <= field_passes);
@@ -1898,7 +1870,7 @@ TEST_CASE("renderer: live compare_split, occlusion_reveal 0..7, continuity, aliv
         r.SetPostConfig(occ_cfg);
         const DecodedImage img_mode = render_img(frame, Str{"occ_mode_"} + std::to_string(mode) + ".png");
         if (mode == 1u) {
-            CHECK(pixel_rgb_sum(img_mode, 80u, 60u) != pixel_rgb_sum(img_occ_off, 80u, 60u));
+            CHECK(PixelRgbSum(img_mode, 80u, 60u) != PixelRgbSum(img_occ_off, 80u, 60u));
         }
     }
 
@@ -1911,7 +1883,7 @@ TEST_CASE("renderer: live compare_split, occlusion_reveal 0..7, continuity, aliv
     const DecodedImage img_no_split = render_img(frame, "split_off.png");
     r.SetCompareSplit(0.5f);
     const DecodedImage img_split = render_img(frame, "split_half.png");
-    const usize left_px = (static_cast<usize>(60u) * kW + 52u) * 4u;
+    const usize left_px = (static_cast<usize>(60u) * kCaptureWidth + 52u) * 4u;
     const bool left_differs = img_split.rgba8[left_px] != img_no_split.rgba8[left_px] ||
                               img_split.rgba8[left_px + 1u] != img_no_split.rgba8[left_px + 1u] ||
                               img_split.rgba8[left_px + 2u] != img_no_split.rgba8[left_px + 2u];
@@ -1932,8 +1904,8 @@ TEST_CASE("renderer: live compare_split, occlusion_reveal 0..7, continuity, aliv
     r.StepVisualFx(0.20f);
     CHECK_FALSE(r.Continuity().IsBlending());
     const DecodedImage img_bright = render_img(frame, "cont_bright.png");
-    CHECK(pixel_rgb_sum(img_bright, 80u, 60u) > pixel_rgb_sum(img_dark, 80u, 60u));
-    CHECK(pixel_rgb_sum(img_mid, 80u, 60u) >= pixel_rgb_sum(img_dark, 80u, 60u));
+    CHECK(PixelRgbSum(img_bright, 80u, 60u) > PixelRgbSum(img_dark, 80u, 60u));
+    CHECK(PixelRgbSum(img_mid, 80u, 60u) >= PixelRgbSum(img_dark, 80u, 60u));
 
     // Verify live AliveWorldCue, SubmitLocalLight, and SubmitShadowCaster dispatch through Renderer.
     const VisualDispatchResult cue_res = r.DispatchAliveWorldCue(AliveWorldCue::BattleCrit, {80.0f, 60.0f}, 0.5f);
@@ -1950,7 +1922,7 @@ TEST_CASE("renderer: live compare_split, occlusion_reveal 0..7, continuity, aliv
                                                 .opacity = 0.9f,
                                                 .entity_id = 99u,
                                                 .active = true}));
-    CHECK(r.Draw(frame, kW, kH));
+    CHECK(r.Draw(frame, kCaptureWidth, kCaptureHeight));
 
     // Verify live SpriteExtensionRegistry::LoadFromVfs + ResolveComposition during sprite submission.
     constexpr StrView kExtJson = R"json({
@@ -1978,7 +1950,7 @@ TEST_CASE("renderer: live compare_split, occlusion_reveal 0..7, continuity, aliv
     const auto loaded_packs = r.ReloadSpriteExtensions(ext_vfs);
     REQUIRE((loaded_packs.has_value() && *loaded_packs == 1u && r.SpriteExtensions().PackCount() == 1u));
     r.SetActiveAreaId(7u);
-    CHECK(r.Draw(frame, kW, kH));
+    CHECK(r.Draw(frame, kCaptureWidth, kCaptureHeight));
 
     // Unified-entity sprite overrides: parent + 2 wings inherit white shimmer RGB + flash + fade
     // and emit EXACTLY ONE unified shadow spanning the whole entity (zero duplicate wing shadows).

@@ -107,6 +107,10 @@ private:
     ::core::u8 m_phase_override = kAutoPresentationPhase;
 
     ankerl::unordered_dense::map<::core::u64, ::core::f32> m_owner_view_z;
+    void SubmitMovie(const sdk::HostServiceTable& services, VramTextureCache& vram, const EmitFrameContext& ctx,
+                     ::core::f32 host_aspect);
+    ::core::f32 OwnerDepth(::core::u64 owner, ::core::f32 depth) const;
+    void SubmitLists(const sdk::HostServiceTable& services, sdk::ColorRGBA clear) const;
     void BuildOwnerSupports(const VramTextureCache& vram, const EmitFrameContext& ctx, bool hd_lighting);
     void GatherSupport(const VramTextureCache& vram, const DisplayPageBuffer& page, const RecordedPrim& p);
     void SmoothSupports(::core::u64 tick);

@@ -377,19 +377,19 @@ PipelineHandle CreateReceiverPreservingHdrPipeline(Device& device, Span<const by
 }
 
 PipelineHandle CreateShadowCastPipeline(Device& device, const ExtraSceneShaderBlobs& extra) {
-    GraphicsPipelineDesc desc{};
-    desc.vertex_spirv = extra.vert_shadow_cast;
-    desc.fragment_spirv = extra.frag_shadow_cast;
-    desc.vertex_stride = sizeof(Vertex);
     constexpr usize kPositionUvColor = 3u;
-    desc.vertex_attributes = Span{kSceneVertexAttributes}.first<kPositionUvColor>();
-    desc.color_format = TextureFormat::RGBA8Unorm;
-    desc.enable_blend = true;
-    desc.blend_state = BlendState::Alpha;
-    desc.num_fragment_samplers = 2u;
-    desc.num_vertex_uniform_buffers = 1u;
-    desc.debug_name = "shadow_cast";
-    return device.CreateGraphicsPipeline(desc);
+    return device.CreateGraphicsPipeline({
+        .vertex_spirv = extra.vert_shadow_cast,
+        .fragment_spirv = extra.frag_shadow_cast,
+        .vertex_stride = sizeof(Vertex),
+        .vertex_attributes = Span{kSceneVertexAttributes}.first<kPositionUvColor>(),
+        .color_format = TextureFormat::RGBA8Unorm,
+        .enable_blend = true,
+        .num_fragment_samplers = 2u,
+        .num_vertex_uniform_buffers = 1u,
+        .debug_name = "shadow_cast",
+        .blend_state = BlendState::Alpha,
+    });
 }
 
 PipelineHandle CreateFullscreenPostPipeline(Device& device, const FullscreenPostPipelineDesc& cfg) {

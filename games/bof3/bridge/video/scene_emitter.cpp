@@ -535,6 +535,67 @@ void SceneEmitter::SetShadowMeta(sdk::DrawMeta& meta, const RecordedPrim& prim, 
     }
 }
 
+void SceneEmitter::SubmitLists(const sdk::HostServiceTable& services, sdk::ColorRGBA clear) const {
+    if (services.render->draw_meshes != nullptr) {
+        (void)services.render->draw_meshes(services.host, m_flush_meshes.empty() ? nullptr : m_flush_meshes.data(),
+                                           m_flush_meshes.size());
+    }
+    if (services.render->draw_sprites != nullptr) {
+        (void)services.render->draw_sprites(services.host, m_flush_sprites.empty() ? nullptr : m_flush_sprites.data(),
+                                            m_flush_sprites.size());
+    }
+    if (sdk::SupportsDrawMeta(&services)) {
+        (void)services.render->submit_draw_meta(services.host, m_flush_meta.empty() ? nullptr : m_flush_meta.data(),
+                                                m_flush_meta.size());
+    }
+    if (sdk::SupportsPlay(&services) && services.draw_2d != nullptr) {
+        const sdk::DrawList2D dl{clear, nullptr, 0u};
+        (void)services.draw_2d(services.host, &dl);
+    }
+}
+
+void SceneEmitter::SubmitMovie(const sdk::HostServiceTable& services, VramTextureCache& vram,
+                               const EmitFrameContext& ctx, f32 host_aspect) {
+    u64 quad_tex_id = 0u;
+    if (ctx.movie_frame.active && services.render->upload_texture) {
+        const usize byte_count =
+            static_cast<usize>(ctx.movie_frame.width) * static_cast<usize>(ctx.movie_frame.height) * 4u;
+        const sdk::TextureUpload tex{kMovieTextureId,
+                                     ctx.movie_frame.width,
+                                     ctx.movie_frame.height,
+                                     ctx.movie_frame.rgba8,
+                                     byte_count,
+                                     false,
+                                     sdk::kTextureFormatRGBA8,
+                                     0u};
+        if (services.render->upload_texture(services.host, &tex)) quad_tex_id = kMovieTextureId;
+    }
+    if (quad_tex_id == 0u &&
+        vram.UploadDisplayTexture(services, true, ctx.gpu.disp_x, ctx.gpu.disp_y, ctx.gpu.disp_w, ctx.gpu.disp_h)) {
+        quad_tex_id = kDisplayVramTextureId;
+    }
+    const bool allow_wide = ctx.policy.widescreen && !m_diag.vanilla;
+    const f32 movie_w =
+        (allow_wide && host_aspect > kStandard4x3Aspect) ? std::min(1.0f, kStandard4x3Aspect / host_aspect) : 1.0f;
+    const sdk::CameraView cam = MakeScreenCamera(ctx.camera_cut_epoch, allow_wide);
+    const sdk::SceneEnvironment movie_env = MakeNeutralEnv();
+    if (services.render->set_camera) (void)services.render->set_camera(services.host, &cam);
+    if (services.render->set_environment) (void)services.render->set_environment(services.host, &movie_env);
+    if (quad_tex_id != 0u) {
+        m_flush_sprites.push_back(MakeScreenQuadSprite(0.5f * (1.0f - movie_w), movie_w, quad_tex_id, kLayerGameUi));
+    }
+    (void)sdk::SubmitLocalLights(&services, {});
+    (void)sdk::SubmitShadowCasters(&services, {});
+    SubmitLists(services, movie_env.clear_color);
+    ctx.last_primitive_count = m_flush_sprites.size();
+}
+
+f32 SceneEmitter::OwnerDepth(u64 owner, f32 depth) const {
+    if (depth > 0.0f) return depth;
+    const auto it = m_owner_view_z.find(owner);
+    return it == m_owner_view_z.end() ? 0.0f : it->second;
+}
+
 void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramTextureCache& vram,
                                  const EmitFrameContext& ctx) {
     if (!sdk::SupportsRender(&services)) return;
@@ -548,68 +609,16 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
     m_flush_meta.clear();
     m_flush_sprites.clear();
 
-    const auto submit_lists = [&](sdk::ColorRGBA clear) {
-        if (services.render->draw_meshes != nullptr) {
-            (void)services.render->draw_meshes(services.host, m_flush_meshes.empty() ? nullptr : m_flush_meshes.data(),
-                                               m_flush_meshes.size());
-        }
-        if (services.render->draw_sprites != nullptr) {
-            (void)services.render->draw_sprites(
-                services.host, m_flush_sprites.empty() ? nullptr : m_flush_sprites.data(), m_flush_sprites.size());
-        }
-        if (sdk::SupportsDrawMeta(&services)) {
-            (void)services.render->submit_draw_meta(services.host, m_flush_meta.empty() ? nullptr : m_flush_meta.data(),
-                                                    m_flush_meta.size());
-        }
-        if (sdk::SupportsPlay(&services) && services.draw_2d != nullptr) {
-            const sdk::DrawList2D dl{clear, nullptr, 0u};
-            (void)services.draw_2d(services.host, &dl);
-        }
-    };
-
     if (!ctx.gpu.disp_on && !ctx.movie_frame.active) {
         const sdk::SceneEnvironment blank_env = MakeNeutralEnv();
         if (services.render->set_environment) (void)services.render->set_environment(services.host, &blank_env);
-        submit_lists(blank_env.clear_color);
+        SubmitLists(services, blank_env.clear_color);
         ctx.last_primitive_count = 0u;
         return;
     }
 
     if (ctx.movie_frame.active || ctx.gpu.display_rgb24) {
-        u64 quad_tex_id = 0u;
-        if (ctx.movie_frame.active && services.render->upload_texture) {
-            const usize byte_count =
-                static_cast<usize>(ctx.movie_frame.width) * static_cast<usize>(ctx.movie_frame.height) * 4u;
-            const sdk::TextureUpload tex{kMovieTextureId,
-                                         ctx.movie_frame.width,
-                                         ctx.movie_frame.height,
-                                         ctx.movie_frame.rgba8,
-                                         byte_count,
-                                         false,
-                                         sdk::kTextureFormatRGBA8,
-                                         0u};
-            if (services.render->upload_texture(services.host, &tex)) quad_tex_id = kMovieTextureId;
-        }
-        if (quad_tex_id == 0u &&
-            vram.UploadDisplayTexture(services, true, ctx.gpu.disp_x, ctx.gpu.disp_y, ctx.gpu.disp_w, ctx.gpu.disp_h)) {
-            quad_tex_id = kDisplayVramTextureId;
-        }
-        const f32 host_aspect = static_cast<f32>(vw) / static_cast<f32>(vh);
-        const bool allow_wide = ctx.policy.widescreen && !m_diag.vanilla;
-        const f32 movie_w =
-            (allow_wide && host_aspect > kStandard4x3Aspect) ? std::min(1.0f, kStandard4x3Aspect / host_aspect) : 1.0f;
-        const sdk::CameraView cam = MakeScreenCamera(ctx.camera_cut_epoch, allow_wide);
-        const sdk::SceneEnvironment movie_env = MakeNeutralEnv();
-        if (services.render->set_camera) (void)services.render->set_camera(services.host, &cam);
-        if (services.render->set_environment) (void)services.render->set_environment(services.host, &movie_env);
-        if (quad_tex_id != 0u) {
-            m_flush_sprites.push_back(
-                MakeScreenQuadSprite(0.5f * (1.0f - movie_w), movie_w, quad_tex_id, kLayerGameUi));
-        }
-        (void)sdk::SubmitLocalLights(&services, {});
-        (void)sdk::SubmitShadowCasters(&services, {});
-        submit_lists(movie_env.clear_color);
-        ctx.last_primitive_count = m_flush_sprites.size();
+        SubmitMovie(services, vram, ctx, static_cast<f32>(vw) / static_cast<f32>(vh));
         return;
     }
 
@@ -708,11 +717,13 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
         for (u8 i = 0u; i < prim.vertex_count; ++i) {
             const RecordedVertex& rv = page.vertices[static_cast<usize>(prim.first_vertex) + i];
             f32 sx = (rv.x + wide_margin) / vis_w;
-            if (expand_wide_fade) sx = (rv.x <= 1.0f) ? 0.0f : (rv.x >= base_wf - 1.0f ? 1.0f : sx);
-            const f32 eff_vz = (rv.view_z > 0.0f) ? rv.view_z
-                                                  : (prim.owner_name != 0u && m_owner_view_z.contains(prim.owner_name)
-                                                         ? m_owner_view_z[prim.owner_name]
-                                                         : 0.0f);
+            if (expand_wide_fade) {
+                if (rv.x <= 1.0f)
+                    sx = 0.0f;
+                else if (rv.x >= base_wf - 1.0f)
+                    sx = 1.0f;
+            }
+            const f32 eff_vz = OwnerDepth(prim.owner_name, rv.view_z);
             const sdk::Float3 world_pos =
                 UnprojectScreenToWorld(sx, rv.y / base_hf, MapViewZToDepthNdc(eff_vz, fallback_depth), focals);
             const f32 inv_col = prim.textured ? (1.0f / 128.0f) : (1.0f / 255.0f);
@@ -829,9 +840,7 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
             const f32 tr = prim.raw_tex ? 1.0f : (static_cast<f32>(v0.r) / 128.0f);
             const f32 tg = prim.raw_tex ? 1.0f : (static_cast<f32>(v0.g) / 128.0f);
             const f32 tb = prim.raw_tex ? 1.0f : (static_cast<f32>(v0.b) / 128.0f);
-            const f32 owner_vz =
-                (avg_vz > 0.0f) ? avg_vz
-                                : (m_owner_view_z.contains(prim.owner_name) ? m_owner_view_z[prim.owner_name] : 0.0f);
+            const f32 owner_vz = OwnerDepth(prim.owner_name, avg_vz);
             const SpriteComposeContext comp_ctx{
                 .state = sm.state,
                 .owner_name = prim.owner_name,
@@ -953,7 +962,7 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
         m_flush_meshes.push_back(draw);
         m_flush_meta.push_back(slice.meta);
     }
-    submit_lists(page.clear_color);
+    SubmitLists(services, page.clear_color);
     ctx.last_primitive_count = prim_total;
 }
 

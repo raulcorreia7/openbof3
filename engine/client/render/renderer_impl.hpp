@@ -170,11 +170,12 @@ struct Renderer::Impl {
         internal::u64 orm_tex_id = 0u;
         internal::u64 emissive_tex_id = 0u;
     };
+    void DispatchFrameEffects(const sim::RenderFrameOutput& frame);
     void BeginShadowFrame(const sim::RenderFrameOutput& frame);
-    internal::Scene::SpriteShadow ResolveSpriteShadow(internal::usize idx, const contract::DrawMeta* meta,
-                                                      BatchDrawMeta& dm) const;
+    internal::SpriteShadow ResolveSpriteShadow(internal::usize idx, const contract::DrawMeta* meta,
+                                               BatchDrawMeta& dm) const;
     void CollectMeshShadow(const internal::Batch& batch, const contract::DrawMeta& meta, BatchDrawMeta& dm);
-    void CollectShadow(const internal::Batch& batch, const internal::Scene::SpriteShadow& shadow);
+    void CollectShadow(const internal::Batch& batch, const internal::SpriteShadow& shadow);
     void SolveShadows(internal::UVec2 size, f32 shadow_dt);
     FGResourceHandle ScheduleShadowMask(internal::UVec2 extent, FGResourceHandle fg_receiver, bool* ok_ptr);
     ankerl::unordered_dense::map<internal::u32, BatchDrawMeta> batch_draw_meta{};

@@ -68,6 +68,14 @@ struct ProjectedSpriteMeta {
     bool inherit_shadow = true;
 };
 
+struct SpriteShadow {
+    u64 owner = 0u;
+    f32 row = 0.0f;
+    bool grounded = false;
+    bool world_space = false;
+    bool operator==(const SpriteShadow&) const = default;
+};
+
 struct Scene {
     std::vector<Batch> batches;
     std::vector<Vertex> vertices;
@@ -79,13 +87,6 @@ struct Scene {
     std::vector<ProjectedSpriteMeta> projected_sprite_meta;
     SceneLocalLightBlock local_lights{};
     TextureHandle particle_atlas_tex{};
-    struct SpriteShadow {
-        u64 owner = 0u;
-        f32 row = 0.0f;
-        bool grounded = false;
-        bool world_space = false;
-        bool operator==(const SpriteShadow&) const = default;
-    };
     bool project_sprite_shadows = false;
     std::vector<SpriteShadow> sprite_shadows;
     ankerl::unordered_dense::set<u64> explicit_shadow_ids;
