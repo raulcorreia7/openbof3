@@ -12,8 +12,12 @@ endif()
 
 add_subdirectory(assets)
 add_subdirectory(systems)
+add_subdirectory(sim)
 if(ENGINE_BUILD_BOF3_DECOMP)
 	add_subdirectory(runtime)
+endif()
+add_subdirectory(data)
+if(ENGINE_BUILD_BOF3_DECOMP)
 	add_subdirectory(bridge)
 endif()
 

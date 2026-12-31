@@ -222,6 +222,8 @@ if(_bridge_sources)
 			engine::sim
 			sdk::api
 			bof3::systems
+			bof3::data
+			bof3::sim_rules
 		PRIVATE
 			psyq_compat
 			ankerl::unordered_dense

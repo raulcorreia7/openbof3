@@ -1,5 +1,6 @@
 #include "games/bof3/bridge/ext/mod_hook_bridge.hpp"
 
+#include <bof3/sim/rules/rule_engine.hpp>
 #include <bof3/systems/core/rule_pipelines.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/strings.hpp>
@@ -105,16 +106,18 @@ StrView RulePipelineForHookApi(StrView api) noexcept {
     if (api == "battle.crit_chance") return "battle.crit";
     if (api == "battle.hit_chance") return "battle.hit";
     if (api == "battle.turn_speed") return "battle.turn_speed";
+    if (api == "battle.preemptive_turn") return "battle.ex_turn";
     if (api == "battle.escape_chance") return "battle.escape";
     if (api == "battle.drop_chance") return "battle.drop_pity";
     if (api == "battle.turn_regen_hp" || api == "battle.turn_regen_ap") return "battle.turn_regen";
     if (api == "battle.enemy_stat") return "battle.enemy_stat";
     if (api == "reward.exp" || api == "battle.enemy_exp") return "battle.exp";
     if (api == "reward.zenny") return "battle.zenny";
+    if (api == "party.level_up") return "master.stat_delta";
     if (api == "field.encounter") return "field.encounter_rate";
     if (api == "shop.price_buy") return "shop.buy_price";
     if (api == "shop.price_sell") return "shop.sell_price";
-    if (api == "dragon.ap_cost") return "dragon.ap_drain";
+    if (api == "dragon.ap_cost" || api == "battle.dragon_ap_cost") return "dragon.ap_drain";
     if (api == "limit.hp") return "bof3.stat_clamp_hp";
     if (api == "limit.stat") return "bof3.stat_clamp_pwr";
     if (api == "limit.item") return "bof3.stack_limit";
@@ -178,11 +181,12 @@ i64 DispatchModValue(i32 id, i64 value, std::va_list context) noexcept {
                 params[param_count++] = {StrView{hook->args[i]}, static_cast<f64>(args[i])};
             }
         }
-        const auto res = bof3::core::EvaluateLuauRule(s_host.rules, StrID{pipeline}, static_cast<f64>(current),
-                                                      hook->api, std::span{params.data(), param_count});
-        if (!res.cancelled && std::isfinite(res.value)) {
-            current = ClampToRange(*hook, arg_span, static_cast<i64>(std::llround(res.value)), current);
-        }
+        const sim_rules::RuleLimits limits = s_host.policy.extended_limits ? sim_rules::RuleLimits::UnlockedModern()
+                                                                           : sim_rules::RuleLimits::Classic1to1();
+        const sim_rules::RuleEngine rule_engine{s_host.rules, limits};
+        const i64 next =
+            rule_engine.ApplyRulePipeline(StrID{pipeline}, current, hook->api, std::span{params.data(), param_count});
+        current = ClampToRange(*hook, arg_span, next, current);
     }
 
     if (s_host.luau != nullptr) {
@@ -231,10 +235,11 @@ i64 DispatchModCap(StrView key, i64 default_value) noexcept {
         if (key == "zenny") pipe = "bof3.zenny_limit";
         if (key == "party") pipe = "bof3.party_limit";
         if (!pipe.empty()) {
-            const auto res = bof3::core::EvaluateLuauRule(s_host.rules, StrID{pipe}, static_cast<f64>(current), key);
-            if (!res.cancelled && std::isfinite(res.value) && res.value > 0.0) {
-                current = static_cast<i64>(std::llround(res.value));
-            }
+            const sim_rules::RuleLimits limits = s_host.policy.extended_limits ? sim_rules::RuleLimits::UnlockedModern()
+                                                                               : sim_rules::RuleLimits::Classic1to1();
+            const sim_rules::RuleEngine rule_engine{s_host.rules, limits};
+            const i64 next = rule_engine.ApplyRulePipeline(StrID{pipe}, current, key);
+            if (next > 0) current = next;
         }
     }
     if (s_host.luau != nullptr) {
