@@ -662,6 +662,17 @@ void Renderer::Impl::FinalizeAuraSeedDraws() {
     aura_seed_draws.resize(write);
 }
 
+[[nodiscard]] f32 ResolveShadowSmoothTau(const WorldLightingState& lighting) noexcept {
+    const u32 count = std::min<u32>(lighting.local_light_count, static_cast<u32>(kMaxUnifiedLocalLights));
+    for (u32 i = 0u; i < count; ++i) {
+        const UnifiedLocalLight& l = lighting.local_lights[i];
+        if (l.active && l.casts_shadow && l.priority != LightPriorityTier::PersistentWorld) {
+            return 0.025f;
+        }
+    }
+    return kDefaultShadowSmoothTauSec;
+}
+
 void Renderer::Impl::SolveShadows(UVec2 size, f32 shadow_dt) {
     // A screen-support mesh already supplies camera-relative light directions. Only world-space
     // billboards need the camera basis applied here.
@@ -671,7 +682,8 @@ void Renderer::Impl::SolveShadows(UVec2 size, f32 shadow_dt) {
             active_world_cam.target, active_world_cam.right, active_world_cam.forward, active_world_cam.distance,
             active_world_cam.half_focal_x, active_world_cam.half_focal_y);
     }
-    // Solve steering once per owner, independent of atlas splits, cell count and transient spell lights.
+    const f32 smooth_tau = ResolveShadowSmoothTau(world_lighting);
+    // Solve steering once per owner, independent of atlas splits and cell count.
     for (auto& draw : shadow_draws) {
         auto& root = shadow_roots.at(draw.owner);
         if (!root.solved) {
@@ -682,9 +694,8 @@ void Renderer::Impl::SolveShadows(UVec2 size, f32 shadow_dt) {
             root.light =
                 SolveCharacterShadow(foot, kUnitFootRadius, 1.0f, root.world_space ? sprite_lighting : world_lighting);
             if (shadow_dt > 0.0f) {
-                root.light =
-                    scene.shadow_smoother.Smooth(draw.owner, foot, root.light, shadow_dt, kDefaultShadowSmoothTauSec,
-                                                 kDefaultShadowCutDistancePx, size);
+                root.light = scene.shadow_smoother.Smooth(draw.owner, foot, root.light, shadow_dt, smooth_tau,
+                                                          kDefaultShadowCutDistancePx, size);
             }
             root.solved = true;
         }
@@ -708,17 +719,39 @@ void DispatchSingleFrameVfxCue(const sim::VfxCue& cue, VisualFxSystem& visual_fx
         }
         return;
     }
+    constexpr u32 kVfxCueFlagNormalizedCoords = 1u << 3u;
+    constexpr u32 kVfxCueFlagHasTrajectory = 1u << 2u;
+    constexpr u32 kVfxCueLevelMask = 0x03u;
+    const auto map_coord = [&](f32 x, f32 y) noexcept -> VisualViewportCoord {
+        if ((cue.flags & kVfxCueFlagNormalizedCoords) != 0u) {
+            const f32 nx = std::clamp(x, -0.06f, 1.06f);
+            const f32 ny = std::clamp(y, -0.06f, 1.06f);
+            const Vec2 vp = visual_fx.FxViewportSize();
+            VisualViewportCoord coord{};
+            coord.screen_x = nx * vp.x;
+            coord.screen_y = ny * vp.y;
+            coord.norm_x = nx;
+            coord.norm_y = ny;
+            coord.in_view = true;
+            return coord;
+        }
+        return visual_fx.MapScreen(x, y);
+    };
     VisualMotifDesc desc{};
-    const VisualViewportCoord anchor = visual_fx.MapScreen(cue.x, cue.y);
+    const VisualViewportCoord anchor = map_coord(cue.x, cue.y);
     if (cue.kind == 1u) {
         const auto combat_id = static_cast<CombatMotifId>(cue.motif_id % static_cast<u32>(kCombatMotifCount));
-        const VisualViewportCoord origin = visual_fx.MapScreen(cue.target_x, cue.target_y);
+        const VisualViewportCoord origin = map_coord(cue.target_x, cue.target_y);
+        const u32 raw_level = cue.flags & kVfxCueLevelMask;
+        const i32 level = raw_level != 0u ? std::clamp<i32>(static_cast<i32>(raw_level), 1, 3) : 2;
+        const bool has_traj =
+            (cue.flags & kVfxCueFlagHasTrajectory) != 0u || (cue.target_x != 0.0f || cue.target_y != 0.0f);
         desc = MakeCombatMotif(combat_id, CombatMotifParams{
                                               .anchor = anchor,
                                               .origin = origin,
-                                              .level = 2,
+                                              .level = level,
                                               .intensity = cue.intensity > 0.0f ? cue.intensity : 1.0f,
-                                              .has_trajectory = (cue.target_x != 0.0f || cue.target_y != 0.0f),
+                                              .has_trajectory = has_traj,
                                           });
     } else {
         constexpr u32 kMaxAliveCue = static_cast<u32>(AliveWorldCue::FieldDoorOpen);
@@ -730,28 +763,37 @@ void DispatchSingleFrameVfxCue(const sim::VfxCue& cue, VisualFxSystem& visual_fx
 }
 
 void Renderer::Impl::DispatchFrameEffects(const sim::RenderFrameOutput& frame) {
+    constexpr u32 kLocalLightFlagCastsShadow = 1u;
     aura_frame_cues.clear();
-    for (const auto& cue : frame.vfx_cues) {
-        DispatchSingleFrameVfxCue(cue, visual_fx, weather_particles, aura_frame_cues);
-    }
+    // Refresh frame-owned local lights first so transient spell light pulses from vfx_cues
+    // (both newly dispatched and decaying from prior frames) are retained for rendering and shadows.
     if (!frame.local_lights.empty()) {
-        visual_fx.ClearLocalLights();
+        visual_fx.ClearFrameLocalLights();
         frame_owned_local_lights = true;
         for (usize i = 0u; i < frame.local_lights.size(); ++i) {
             const auto& l = frame.local_lights[i];
+            const auto prio =
+                l.priority == 0u ? LightPriorityTier::PersistentWorld : LightPriorityTier::SecondaryAccent;
+            const bool casts_shadow =
+                prio == LightPriorityTier::PersistentWorld || (l.flags & kLocalLightFlagCastsShadow) != 0u;
             (void)visual_fx.SubmitLocalLight(LocalLightSlot{
                 .position = Vec3{l.x, l.y, l.z},
                 .radius = l.radius,
                 .linear_color = Vec3{l.r, l.g, l.b},
                 .intensity = l.intensity,
                 .source_id = static_cast<u32>(i + 1u),
-                .priority = l.priority == 0u ? LightPriorityTier::PersistentWorld : LightPriorityTier::SecondaryAccent,
+                .priority = prio,
+                .casts_shadow = casts_shadow,
+                .frame_owned = true,
                 .active = true,
             });
         }
     } else if (frame_owned_local_lights) {
-        visual_fx.ClearLocalLights();
+        visual_fx.ClearFrameLocalLights();
         frame_owned_local_lights = false;
+    }
+    for (const auto& cue : frame.vfx_cues) {
+        DispatchSingleFrameVfxCue(cue, visual_fx, weather_particles, aura_frame_cues);
     }
     if (!frame.shadow_casters.empty()) {
         visual_fx.ClearShadowCasters();

@@ -77,6 +77,7 @@ struct UnifiedLocalLight {
     Vec3 linear_color{0.0f, 0.0f, 0.0f};
     f32 intensity = 0.0f;
     LightPriorityTier priority = LightPriorityTier::PersistentWorld;
+    bool casts_shadow = false;
     bool active = false;
 };
 

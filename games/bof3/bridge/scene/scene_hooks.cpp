@@ -1226,6 +1226,18 @@ void FieldSceneUIPanelBegin() {
     s_panel_tail = g_GfxOTHeads[GFX_LAYER_UI];
 }
 
+f32 CurrentFieldCameraPitchRad() noexcept {
+    constexpr f32 kDefaultIsoPitchRad = 0.48f;
+    constexpr f32 kMinPitchRad = 0.30f;
+    constexpr f32 kMaxPitchRad = 0.78f;
+    if (s_field_view.valid == 0u) return kDefaultIsoPitchRad;
+    // PS1 camera pitch angle.vx is 12-bit signed/wrapped (4096 = 2*pi).
+    const i32 signed_ang = ((static_cast<i32>(s_field_view.pitch) + ANGLE_180) & ANGLE_MASK) - ANGLE_180;
+    const f32 raw_rad = std::abs(static_cast<f32>(signed_ang) * static_cast<f32>(kFullTurn / 4096.0));
+    if (!(raw_rad >= 0.12f && raw_rad <= 1.25f) || !std::isfinite(raw_rad)) return kDefaultIsoPitchRad;
+    return std::clamp(raw_rad, kMinPitchRad, kMaxPitchRad);
+}
+
 void FieldSceneUIPanelEnd() {
     if (g_GameMode != GAME_MODE_MENU) return;
     s_panel_start =

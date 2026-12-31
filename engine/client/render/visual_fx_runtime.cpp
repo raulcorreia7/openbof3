@@ -129,6 +129,8 @@ u32 VisualFxSystem::DispatchMotifImpulse(const VisualMotifDesc& motif) noexcept 
     }
 
     const u32 impulse_id = m_next_impulse_id++;
+    const bool casts_shadow = motif.luminance == VisualLuminanceTier::ElementalGlow ||
+                              motif.luminance == VisualLuminanceTier::RadiantUltimate;
     const LocalLightSlot slot{
         .position = Vec3{motif.anchor.screen_x, motif.anchor.screen_y, 0.0f},
         .radius = radius,
@@ -138,6 +140,8 @@ u32 VisualFxSystem::DispatchMotifImpulse(const VisualMotifDesc& motif) noexcept 
         .duration_sec = duration,
         .source_id = impulse_id,
         .priority = LightPriorityTier::SecondaryAccent,
+        .casts_shadow = casts_shadow,
+        .frame_owned = false,
         .active = true,
     };
     return SubmitLocalLight(slot) ? impulse_id : 0u;
@@ -269,6 +273,26 @@ bool VisualFxSystem::QueryPeakImpactPulse(ImpactPulse& out) const noexcept {
 void VisualFxSystem::ClearLocalLights() noexcept {
     m_local_lights = {};
     m_local_light_count = 0u;
+}
+
+void VisualFxSystem::ClearFrameLocalLights() noexcept {
+    usize remaining = 0u;
+    for (usize i = 0u; i < m_local_lights.size(); ++i) {
+        if (m_local_lights[i].active && m_local_lights[i].frame_owned) {
+            m_local_lights[i] = {};
+        } else if (m_local_lights[i].active) {
+            ++remaining;
+        }
+    }
+    m_local_light_count = remaining;
+}
+
+bool VisualFxSystem::HasTimedLocalLights() const noexcept {
+    if (m_local_light_count == 0u) return false;
+    for (const LocalLightSlot& slot : m_local_lights) {
+        if (slot.active && slot.duration_sec > 0.0f) return true;
+    }
+    return false;
 }
 
 bool VisualFxSystem::SubmitLocalLight(const LocalLightSlot& light) noexcept {

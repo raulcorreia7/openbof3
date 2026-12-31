@@ -484,6 +484,156 @@ sim::DevCommandResult DevScriptRunner::HandleCapturePair(StrView args) {
     return sim::DevCommandResult::Ok(std::format("ok: capture_pair {} {}", before, after), w.Take());
 }
 
+namespace {
+
+struct LiveBattleState {
+    bool has_probe = false;
+    bool in_battle = false;
+    bool spell_active = false;
+};
+
+void InspectBattleStateJson(StrView json_text, LiveBattleState& st) {
+    const auto p = core::json::ParseText(json_text);
+    if (!p || !p->IsObject()) return;
+    const auto* obj = p->find("data") && p->find("data")->IsObject() ? p->find("data") : &(*p);
+    if (const auto* hb = obj->find("has_battle")) {
+        st.has_probe = true;
+        if (hb->IsBool() && hb->AsBool().value_or(false)) st.in_battle = true;
+    }
+    if (const auto* mode = obj->find("mode"); mode && mode->IsString()) {
+        const StrView mv = mode->AsString().value_or("");
+        if (mv == "Battle" || mv == "battle") {
+            st.has_probe = true;
+            st.in_battle = true;
+        }
+    }
+    for (const StrView key : std::array<StrView, 2>{"spell_active", "cast_active"}) {
+        if (const auto* v = obj->find(key)) {
+            st.has_probe = true;
+            if (v->IsBool() && v->AsBool().value_or(false)) st.spell_active = true;
+        }
+    }
+    if (const auto* bs = obj->find("battle_state"); bs && bs->IsString()) {
+        st.has_probe = true;
+        const StrView bsv = bs->AsString().value_or("");
+        if (bsv == "casting" || bsv == "active" || bsv == "effect") st.spell_active = true;
+    }
+}
+
+struct SpellPassTiming {
+    u32 lead = 0u;
+    u32 cast = 0u;
+    u32 settle = 0u;
+};
+
+template <class QueryFn, class StepFn> u32 AwaitCastPeak(u32 cast_ticks, QueryFn&& query_state, StepFn&& step_one) {
+    constexpr u32 kLiveSpellSafetyCeilingTicks = 2400u;
+    const u32 ceiling = std::max<u32>(cast_ticks, kLiveSpellSafetyCeilingTicks);
+    const u32 peak_offset = std::clamp<u32>(cast_ticks / 6u, 1u, 30u);
+    const u32 battle_mid = std::max<u32>(1u, cast_ticks / 2u);
+    u32 elapsed = 0u;
+    u32 active_frames = 0u;
+    u32 battle_frames = 0u;
+    bool saw_active = false;
+    while (elapsed < ceiling && step_one()) {
+        ++elapsed;
+        const LiveBattleState st = query_state();
+        if (st.spell_active) {
+            saw_active = true;
+            if (++active_frames >= peak_offset) break;
+        } else if (saw_active) {
+            break;
+        } else if (st.in_battle && ++battle_frames >= battle_mid) {
+            break;
+        }
+    }
+    return elapsed;
+}
+
+template <class QueryFn, class StepFn>
+u32 AwaitSpellSettle(u32 reaction_settle, QueryFn&& query_state, StepFn&& step_one) {
+    constexpr u32 kLiveSpellSafetyCeilingTicks = 2400u;
+    const u32 ceiling = std::max<u32>(reaction_settle, kLiveSpellSafetyCeilingTicks);
+    const u32 margin = std::clamp<u32>(reaction_settle / 4u, 1u, 30u);
+    u32 elapsed = 0u;
+    u32 quiet_frames = 0u;
+    while (elapsed < ceiling && step_one()) {
+        ++elapsed;
+        if (!query_state().spell_active) {
+            if (++quiet_frames >= margin) break;
+        } else {
+            quiet_frames = 0u;
+        }
+    }
+    return elapsed;
+}
+
+} // namespace
+
+bool DevScriptRunner::RunSpellCapturePass(bool vanilla, u32 spell_id, u32 lead_in, u32 cast_ticks, u32 reaction_settle,
+                                          StrView frames_dir, StrView peak_still, Str& out_before, Str& out_after,
+                                          bool& cast_ok, u32& out_lead, u32& out_cast, u32& out_settle) {
+    const auto should_stop = [&]() -> bool { return m_callbacks.should_stop && m_callbacks.should_stop(); };
+    const auto query_state = [&]() -> LiveBattleState {
+        LiveBattleState st{};
+        if (const auto sres = ForwardOrFallback("status", {}, true); sres.ok)
+            InspectBattleStateJson(sres.data_json, st);
+        if (!st.has_probe) {
+            if (const auto eres = ForwardOrFallback("ecs", {}, true); eres.ok)
+                InspectBattleStateJson(eres.data_json, st);
+        }
+        return st;
+    };
+    const auto step_one = [&]() -> bool {
+        if (should_stop()) return false;
+        if (m_callbacks.step_client) {
+            Command c{};
+            c.frames = 1u;
+            m_callbacks.step_client(std::move(c));
+        }
+        ++m_frames_stepped;
+        return true;
+    };
+    (void)ForwardOrFallback("vanilla", vanilla ? "on" : "off", true);
+    // Restore Form (#217) requires an active dragon form; stage transform #151 first.
+    if (spell_id == 217u) {
+        (void)ForwardOrFallback("spell_preview", "select 151", true);
+        (void)ForwardOrFallback("spell_preview", "cast", true);
+        if (query_state().has_probe) (void)AwaitSpellSettle(reaction_settle, query_state, step_one);
+    }
+    (void)ForwardOrFallback("spell_preview", std::format("select {}", spell_id), true);
+    const bool live_probe = query_state().has_probe;
+    if (live_probe) {
+        const u32 min_lead = std::min<u32>(lead_in, 15u);
+        out_lead = 0u;
+        while (out_lead < lead_in && step_one()) {
+            if (++out_lead >= min_lead && !query_state().spell_active) break;
+        }
+    } else {
+        (void)HandleWaitFrames(std::format("{}", lead_in));
+        out_lead = lead_in;
+    }
+    out_before = std::format("{}/before.png", frames_dir);
+    const auto c1 = HandleCaptureStill(out_before);
+    cast_ok = ForwardOrFallback("spell_preview", "cast", true).ok;
+    if (live_probe) {
+        out_cast = AwaitCastPeak(cast_ticks, query_state, step_one);
+    } else {
+        (void)HandleWaitFrames(std::format("{}", cast_ticks));
+        out_cast = cast_ticks;
+    }
+    const auto c2 = HandleCaptureStill(peak_still);
+    if (live_probe) {
+        out_settle = AwaitSpellSettle(reaction_settle, query_state, step_one);
+    } else {
+        (void)HandleWaitFrames(std::format("{}", reaction_settle));
+        out_settle = reaction_settle;
+    }
+    out_after = std::format("{}/after.png", frames_dir);
+    const auto c3 = HandleCaptureStill(out_after);
+    return c1.ok && c2.ok && c3.ok;
+}
+
 sim::DevCommandResult DevScriptRunner::HandleCaptureAllSpells(StrView args) {
     StrView rest = args;
     const StrView out_dir_tok = sim::NextDevArg(rest);
@@ -507,23 +657,6 @@ sim::DevCommandResult DevScriptRunner::HandleCaptureAllSpells(StrView args) {
         return sim::DevCommandResult::Err("spell_catalog did not return a spells array");
     }
 
-    const auto run_pass = [&](bool vanilla, u32 spell_id, u32 lead_in, u32 cast_ticks, u32 reaction_settle,
-                              StrView frames_dir, StrView peak_still, Str& out_before, Str& out_after, bool& cast_ok) {
-        (void)ForwardOrFallback("vanilla", vanilla ? "on" : "off", true);
-        (void)ForwardOrFallback("spell_preview", std::format("select {}", spell_id), true);
-        (void)HandleWaitFrames(std::format("{}", lead_in));
-        out_before = std::format("{}/before.png", frames_dir);
-        const auto c1 = HandleCaptureStill(out_before);
-        const auto cast_res = ForwardOrFallback("spell_preview", "cast", true);
-        cast_ok = cast_res.ok;
-        (void)HandleWaitFrames(std::format("{}", cast_ticks));
-        const auto c2 = HandleCaptureStill(peak_still);
-        (void)HandleWaitFrames(std::format("{}", reaction_settle));
-        out_after = std::format("{}/after.png", frames_dir);
-        const auto c3 = HandleCaptureStill(out_after);
-        return c1.ok && c2.ok && c3.ok;
-    };
-
     u32 captured_count = 0u;
     for (const auto& entry : *spells->AsArray()) {
         if (!entry.IsObject()) continue;
@@ -546,8 +679,6 @@ sim::DevCommandResult DevScriptRunner::HandleCaptureAllSpells(StrView args) {
         const u32 cast_ticks =
             entry.find("cast_ticks") ? read_ticks("cast_ticks", 240u) : read_ticks("settle_frames", 240u);
         const u32 reaction_settle = read_ticks("reaction_settle_ticks", 150u);
-        const u32 total_ticks = lead_in + cast_ticks + reaction_settle;
-        const f64 duration_sec = static_cast<f64>(total_ticks) / 60.0;
 
         const Str stem = std::format("{}/spell_{:03d}_{}", out_dir, spell_id, name);
         const Str before_dir = stem + "/before_frames";
@@ -563,10 +694,18 @@ sim::DevCommandResult DevScriptRunner::HandleCaptureAllSpells(StrView args) {
         Str unused_b, unused_a, after_b, after_a;
         bool before_cast_ok = false;
         bool after_cast_ok = false;
-        const bool before_ok = run_pass(true, spell_id, lead_in, cast_ticks, reaction_settle, before_dir, before_still,
-                                        unused_b, unused_a, before_cast_ok);
-        const bool after_ok = run_pass(false, spell_id, lead_in, cast_ticks, reaction_settle, after_dir, after_still,
-                                       after_b, after_a, after_cast_ok);
+        SpellPassTiming before_t{lead_in, cast_ticks, reaction_settle};
+        SpellPassTiming after_t{lead_in, cast_ticks, reaction_settle};
+        const bool before_ok =
+            RunSpellCapturePass(true, spell_id, lead_in, cast_ticks, reaction_settle, before_dir, before_still,
+                                unused_b, unused_a, before_cast_ok, before_t.lead, before_t.cast, before_t.settle);
+        const bool after_ok =
+            RunSpellCapturePass(false, spell_id, lead_in, cast_ticks, reaction_settle, after_dir, after_still, after_b,
+                                after_a, after_cast_ok, after_t.lead, after_t.cast, after_t.settle);
+        const u32 rec_lead = after_t.lead > 0u ? after_t.lead : lead_in;
+        const u32 rec_cast = after_t.cast > 0u ? after_t.cast : cast_ticks;
+        const u32 rec_settle = after_t.settle > 0u ? after_t.settle : reaction_settle;
+        const u32 rec_total = rec_lead + rec_cast + rec_settle;
         const auto met_res = ForwardOrFallback("metrics", {}, true);
 
         m_spell_captures.push_back(DevSpellCaptureRecord{
@@ -588,11 +727,11 @@ sim::DevCommandResult DevScriptRunner::HandleCaptureAllSpells(StrView args) {
             .before_audio_pcm = before_pcm,
             .after_audio_pcm = after_pcm,
             .has_audio = has_audio,
-            .lead_in_ticks = lead_in,
-            .cast_ticks = cast_ticks,
-            .reaction_settle_ticks = reaction_settle,
-            .total_ticks = total_ticks,
-            .duration_sec = duration_sec,
+            .lead_in_ticks = rec_lead,
+            .cast_ticks = rec_cast,
+            .reaction_settle_ticks = rec_settle,
+            .total_ticks = rec_total,
+            .duration_sec = static_cast<f64>(rec_total) / 60.0,
             .cast_ok = before_cast_ok && after_cast_ok,
             .capture_ok = before_ok && after_ok,
             .metrics_json = met_res.data_json,

@@ -332,6 +332,8 @@ struct LocalLightSlot {
     f32 duration_sec = 0.0f;
     u32 source_id = 0u;
     LightPriorityTier priority = LightPriorityTier::PersistentWorld;
+    bool casts_shadow = false;
+    bool frame_owned = false;
     bool active = false;
 };
 
@@ -723,6 +725,7 @@ public:
     [[nodiscard]] const VisualFxPolicy& Policy() const noexcept { return m_policy; }
 
     void SetViewportSize(f32 width, f32 height) noexcept;
+    [[nodiscard]] Vec2 FxViewportSize() const noexcept { return Vec2{m_viewport_w, m_viewport_h}; }
     [[nodiscard]] VisualViewportCoord MapScreen(f32 screen_x, f32 screen_y) const noexcept;
 
     VisualDispatchResult Dispatch(const VisualMotifDesc& motif, WeatherParticlePool& pool,
@@ -737,7 +740,9 @@ public:
     [[nodiscard]] Span<const ImpactPulse> ImpactPulses() const noexcept { return m_impact_pulses; }
 
     void ClearLocalLights() noexcept;
+    void ClearFrameLocalLights() noexcept;
     bool SubmitLocalLight(const LocalLightSlot& light) noexcept;
+    [[nodiscard]] bool HasTimedLocalLights() const noexcept;
     [[nodiscard]] usize ActiveLocalLightCount() const noexcept { return m_local_light_count; }
     [[nodiscard]] Span<const LocalLightSlot> LocalLights() const noexcept { return m_local_lights; }
 

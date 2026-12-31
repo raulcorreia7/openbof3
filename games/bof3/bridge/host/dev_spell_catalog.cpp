@@ -56,23 +56,12 @@ constexpr std::array<SpellRangeRule, 10> kSpellRanges{{
         u32 id;
         StrView name;
     };
-    static constexpr std::array<NamedSpell, 16> kNamed{{
-        {0u, "none"},
-        {1u, "nue_stomp"},
-        {3u, "super_combo"},
-        {4u, "thunder_strike"},
-        {5u, "flame_strike"},
-        {26u, "counter"},
-        {70u, "flare"},
-        {71u, "frost"},
-        {72u, "jolt"},
-        {73u, "cyclone"},
-        {74u, "inferno"},
-        {75u, "blizzard"},
-        {76u, "myollnir"},
-        {77u, "sirocco"},
-        {96u, "heal"},
-        {116u, "accession"},
+    static constexpr std::array<NamedSpell, 22> kNamed{{
+        {0u, "none"},       {1u, "nue_stomp"},      {3u, "super_combo"}, {4u, "thunder_strike"}, {5u, "flame_strike"},
+        {26u, "counter"},   {64u, "weretiger"},     {70u, "flare"},      {71u, "frost"},         {72u, "jolt"},
+        {73u, "cyclone"},   {74u, "inferno"},       {75u, "blizzard"},   {76u, "myollnir"},      {77u, "sirocco"},
+        {96u, "heal"},      {105u, "kyrie"},        {116u, "accession"}, {128u, "head_cracker"}, {139u, "paralyzer"},
+        {150u, "eye_beam"}, {217u, "restore_form"},
     }};
     for (const auto& entry : kNamed) {
         if (entry.id == spell_id) return Str{entry.name};
@@ -201,9 +190,44 @@ const EncounterCameraRow* DevSpellCatalog::FindEncounter(u32 encounter_id) const
 
 void DevSpellCatalog::RebuildSpellEntries() {
     for (u32 id = 0u; id < kRetailAbilityCount; ++id) {
-        const SpellRangeRule& rule = RuleForSpell(id);
+        SpellRangeRule rule = RuleForSpell(id);
+        u32 override_area_id = 0u;
+        // Explicit verified spell caster/encounter overrides evaluated before range/enemy_only fallback.
+        if (id == 64u) {
+            // ABILITY_WERETIGER -> Rei (party transformation, never enemy_only).
+            rule.category = "transform_skill";
+            rule.caster_role = "rei";
+            rule.caster_id = CHAR_ID_REI;
+            rule.enemy_only = false;
+        } else if (id == 128u) {
+            // Head Cracker -> Boss Shroom (encounter 54, area 119).
+            rule.category = "enemy_special";
+            rule.caster_role = "enemy";
+            rule.caster_id = -1;
+            rule.encounter_id = 54u;
+            rule.enemy_only = true;
+            override_area_id = 119u;
+        } else if (id == 139u) {
+            // Paralyzer -> Boss Chimera (encounter 50, area 197).
+            rule.category = "enemy_special";
+            rule.caster_role = "enemy";
+            rule.caster_id = -1;
+            rule.encounter_id = 50u;
+            rule.enemy_only = true;
+            override_area_id = 197u;
+        } else if (id == 217u) {
+            // Restore Form -> dragon encounter 47 (area 165), paired with staged transform 151.
+            rule.category = "dragon_art";
+            rule.caster_role = "dragon";
+            rule.caster_id = CHAR_ID_RYU_ADULT;
+            rule.encounter_id = 47u;
+            rule.enemy_only = false;
+            override_area_id = 165u;
+        }
         const EncounterCameraRow* enc = FindEncounter(rule.encounter_id);
-        const u32 area_id = enc != nullptr && enc->area_id != 0u ? enc->area_id : kDefaultSpellAreaId;
+        const u32 area_id = override_area_id != 0u
+                                ? override_area_id
+                                : (enc != nullptr && enc->area_id != 0u ? enc->area_id : kDefaultSpellAreaId);
         const i32 cam_offset_y = enc != nullptr ? enc->camera_offset_y : 0;
 
         m_entries[id] = SpellCatalogEntry{

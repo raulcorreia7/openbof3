@@ -276,7 +276,7 @@ struct LightCandidate {
 
 [[nodiscard]] bool BuildLightCandidate(Vec3 screen_pos, f32 screen_radius, Vec3 linear_color, f32 intensity,
                                        u32 seed_id, f32 anim_time_sec, bool allow_flicker, LightPriorityTier priority,
-                                       LightCandidate& out) noexcept {
+                                       bool casts_shadow, LightCandidate& out) noexcept {
     if (screen_radius <= kEpsilon || intensity <= 0.0f) return false;
     const f32 out_x = std::max(-screen_pos.x, screen_pos.x - 1.0f);
     const f32 out_y = std::max(-screen_pos.y, screen_pos.y - 1.0f);
@@ -289,8 +289,9 @@ struct LightCandidate {
     const f32 center_weight = 1.0f / (1.0f + center_dist * kLightCenterWeightScale);
     const f32 eff_intensity = intensity * edge_atten;
 
+    const bool shadow_eligible = (priority == LightPriorityTier::PersistentWorld) || casts_shadow;
     f32 eff_radius = screen_radius;
-    if (priority == LightPriorityTier::SecondaryAccent) {
+    if (priority == LightPriorityTier::SecondaryAccent && !shadow_eligible) {
         const f32 peak = std::max({linear_color.x, linear_color.y, linear_color.z});
         const f32 min_c = std::min({linear_color.x, linear_color.y, linear_color.z});
         const f32 chroma_ratio = (peak - min_c) / std::max(peak, kEpsilon);
@@ -303,9 +304,18 @@ struct LightCandidate {
     out.light.linear_color = ApplyWarmMicroFlicker(linear_color, seed_id, anim_time_sec, allow_flicker);
     out.light.intensity = eff_intensity;
     out.light.priority = priority;
+    out.light.casts_shadow = shadow_eligible;
     out.light.active = true;
     out.score = eff_intensity * std::max(kLightMinScoreLuma, Luma(out.light.linear_color)) * eff_radius * center_weight;
     return out.score > kEpsilon;
+}
+
+[[nodiscard]] bool CompareLightCandidates(const LightCandidate& a, const LightCandidate& b) noexcept {
+    if (a.light.priority != b.light.priority) {
+        return static_cast<core::u8>(a.light.priority) < static_cast<core::u8>(b.light.priority);
+    }
+    if (a.light.casts_shadow != b.light.casts_shadow) return a.light.casts_shadow;
+    return a.score > b.score;
 }
 
 void SelectUnifiedLocalLights(const VisualFxSystem& fx, WeatherParticlePool& pool, bool allow_flicker,
@@ -313,24 +323,23 @@ void SelectUnifiedLocalLights(const VisualFxSystem& fx, WeatherParticlePool& poo
     constexpr usize kMaxCandidates = kMaxLocalLightSlots + kMaxWeatherParticleLights;
     std::array<LightCandidate, kMaxCandidates> candidates{};
     usize cand_count = 0u;
-
     const f32 view_w = static_cast<f32>(out.viewport.x);
-    const f32 view_h = static_cast<f32>(out.viewport.y);
     const f32 inv_w = 1.0f / view_w;
-    const f32 inv_h = 1.0f / view_h;
+    const f32 inv_h = 1.0f / static_cast<f32>(out.viewport.y);
 
     for (const LocalLightSlot& light : fx.LocalLights()) {
         if (!light.active || cand_count >= kMaxCandidates) continue;
         LightCandidate cand{};
         const Vec3 spos{light.position.x * inv_w, light.position.y * inv_h, light.position.z};
-        // Local light distance is evaluated in height-normalized aspect-corrected UV units.
         const f32 srad = light.radius * out.light_reach_scale * inv_h;
-        if (BuildLightCandidate(spos, srad, light.linear_color, light.intensity * out.light_intensity_scale,
-                                light.source_id, out.anim_time_sec, allow_flicker, light.priority, cand)) {
+        const f32 fade =
+            light.duration_sec > kEpsilon ? std::clamp(light.remaining_sec / light.duration_sec, 0.0f, 1.0f) : 1.0f;
+        if (BuildLightCandidate(spos, srad, light.linear_color, light.intensity * fade * out.light_intensity_scale,
+                                light.source_id, out.anim_time_sec, allow_flicker, light.priority, light.casts_shadow,
+                                cand)) {
             candidates[cand_count++] = cand;
         }
     }
-
     if (pool.HasActiveLights()) {
         std::array<ParticleLight, kMaxWeatherParticleLights> plights{};
         const usize pcount = pool.FillParticleLights(plights, view_w);
@@ -338,26 +347,17 @@ void SelectUnifiedLocalLights(const VisualFxSystem& fx, WeatherParticlePool& poo
             if (!plights[i].enabled) continue;
             const Vec3 srgb = UnpackRgb24(plights[i].color_rgb);
             const Vec3 lin{core::SrgbToLinear(srgb.x), core::SrgbToLinear(srgb.y), core::SrgbToLinear(srgb.z)};
-            const Vec3 spos{plights[i].x * inv_w, plights[i].y * inv_h, plights[i].view_z};
-            const f32 srad = plights[i].radius * out.light_reach_scale * inv_h;
             LightCandidate cand{};
-            if (BuildLightCandidate(spos, srad, lin, plights[i].intensity * out.light_intensity_scale, plights[i].id,
-                                    out.anim_time_sec, allow_flicker, LightPriorityTier::SecondaryAccent, cand)) {
+            if (BuildLightCandidate({plights[i].x * inv_w, plights[i].y * inv_h, plights[i].view_z},
+                                    plights[i].radius * out.light_reach_scale * inv_h, lin,
+                                    plights[i].intensity * out.light_intensity_scale, plights[i].id, out.anim_time_sec,
+                                    allow_flicker, LightPriorityTier::SecondaryAccent, false, cand)) {
                 candidates[cand_count++] = cand;
             }
         }
     }
-
     if (cand_count == 0u) return;
-    // Persistent world lights always reserve priority slots ahead of transient secondary accent bounce.
-    std::sort(candidates.begin(), candidates.begin() + static_cast<core::isize>(cand_count),
-              [](const LightCandidate& a, const LightCandidate& b) noexcept {
-                  if (a.light.priority != b.light.priority) {
-                      return static_cast<core::u8>(a.light.priority) < static_cast<core::u8>(b.light.priority);
-                  }
-                  return a.score > b.score;
-              });
-
+    std::sort(candidates.begin(), candidates.begin() + static_cast<core::isize>(cand_count), CompareLightCandidates);
     const usize keep = std::min(cand_count, kMaxUnifiedLocalLights);
     const f32 cutoff_score = cand_count > kMaxUnifiedLocalLights ? candidates[kMaxUnifiedLocalLights].score : 0.0f;
     const LightPriorityTier cutoff_tier = cand_count > kMaxUnifiedLocalLights
@@ -366,8 +366,7 @@ void SelectUnifiedLocalLights(const VisualFxSystem& fx, WeatherParticlePool& poo
     for (usize i = 0u; i < keep; ++i) {
         UnifiedLocalLight dst = candidates[i].light;
         if (cutoff_score > kEpsilon && dst.priority == cutoff_tier) {
-            const f32 cap_fade = Smoothstep(cutoff_score, cutoff_score * kLightCapFadeMult, candidates[i].score);
-            dst.intensity *= cap_fade;
+            dst.intensity *= Smoothstep(cutoff_score, cutoff_score * kLightCapFadeMult, candidates[i].score);
         }
         out.local_lights[out.local_light_count++] = dst;
     }
@@ -553,8 +552,8 @@ CharacterShadowProjection SolveCharacterShadow(Vec2 foot_screen_px, f32 radius_p
     Vec2 strongest_opposing_dir{0.0f, 0.0f};
     for (u32 i = 0u; i < lighting.local_light_count && i < kMaxUnifiedLocalLights; ++i) {
         const UnifiedLocalLight& light = lighting.local_lights[i];
-        if (!light.active || light.priority != LightPriorityTier::PersistentWorld || light.screen_radius <= kEpsilon ||
-            light.intensity <= 0.0f) {
+        const bool shadow_eligible = light.priority == LightPriorityTier::PersistentWorld || light.casts_shadow;
+        if (!light.active || !shadow_eligible || light.screen_radius <= kEpsilon || light.intensity <= 0.0f) {
             continue;
         }
         const Vec2 delta_uv{(foot_uv.x - light.screen_pos.x) * aspect, foot_uv.y - light.screen_pos.y};

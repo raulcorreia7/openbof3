@@ -146,7 +146,7 @@ template <typename T> [[nodiscard]] u64 HashSpanPod(u64 seed, Span<const T> valu
 
 [[nodiscard]] bool HasMovingFx(const VisualFxSystem& fx, const WeatherParticlePool& pool,
                                const aura::AuraPresentationTracker& auras, bool aura_muted) noexcept {
-    if (pool.ActiveCount() > 0u || fx.ActiveImpactPulseCount() > 0u) return true;
+    if (pool.ActiveCount() > 0u || fx.ActiveImpactPulseCount() > 0u || fx.HasTimedLocalLights()) return true;
     return auras.HasActive() && !aura_muted;
 }
 

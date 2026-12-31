@@ -84,7 +84,8 @@ private:
     void SubmitEnvironmentAndAux(const sdk::HostServiceTable& services, const DisplayPageBuffer& page,
                                  const FieldEnvironment& last_field_env, ::core::u32 viewport_w, ::core::u32 viewport_h,
                                  const EnhancementPolicy& policy, bool widescreen_active, ::core::f32 wide_margin,
-                                 ::core::f32 vis_w, ::core::f32 base_h, ::core::u64 warp_epoch);
+                                 ::core::f32 vis_w, ::core::f32 base_h, ::core::u64 warp_epoch,
+                                 ::core::u64 frame_counter);
 
     EnhancementPolicy m_policy = kEnhancedPolicy;
     VisualDiagnosticsConfig m_diag{};
@@ -93,9 +94,11 @@ private:
     ::core::u8 m_phase_override = kAutoPresentationPhase;
 
     ankerl::unordered_dense::map<::core::u64, ::core::f32> m_owner_view_z;
+    ankerl::unordered_dense::map<::core::u64, ::core::f32> m_support_view_z;
     void SubmitMovie(const sdk::HostServiceTable& services, VramTextureCache& vram, const EmitFrameContext& ctx,
                      ::core::f32 host_aspect);
     ::core::f32 OwnerDepth(::core::u64 owner, ::core::f32 depth) const;
+    ::core::f32 SupportDepth(::core::u64 shadow_owner, ::core::u64 owner, ::core::f32 depth) const;
     void SubmitLists(const sdk::HostServiceTable& services, sdk::ColorRGBA clear) const;
     void BuildOwnerSupports(const VramTextureCache& vram, const EmitFrameContext& ctx, bool hd_lighting);
     void GatherSupport(const VramTextureCache& vram, const DisplayPageBuffer& page, const RecordedPrim& p);
@@ -125,6 +128,9 @@ private:
     std::vector<sdk::SpriteDraw> m_flush_sprites;
     std::vector<sdk::LocalLight> m_flush_lights;
     std::vector<sdk::ShadowCaster> m_flush_casters;
+    std::vector<sdk::VfxCue> m_flush_cues;
+    ::core::u64 m_last_spell_cue_frame = 0u;
+    ::core::u16 m_last_spell_cue_ability = 0u;
 };
 
 } // namespace bof3::bridge

@@ -3100,4 +3100,57 @@ TEST_CASE("renderer: tonemap_abi_to_glsl_mapping_and_organic_character_auras") {
     CHECK(far_bg_delta == 0);
 }
 
+TEST_CASE("lighting: transient spell light pulses survive frame-light clears and drive reactive shadows") {
+    VisualFxSystem fx{};
+    WeatherParticlePool pool{};
+    fx.SetViewportSize(320.0f, 240.0f);
+
+    // 1. Frame-owned local lights clear independently without erasing fresh transient spell light pulses.
+    REQUIRE(fx.SubmitLocalLight(LocalLightSlot{
+        .position = {80.0f, 120.0f, 0.0f},
+        .radius = 64.0f,
+        .linear_color = {1.0f, 0.85f, 0.60f},
+        .intensity = 1.0f,
+        .source_id = 1u,
+        .priority = LightPriorityTier::PersistentWorld,
+        .casts_shadow = true,
+        .frame_owned = true,
+        .active = true,
+    }));
+    const VisualMotifDesc kyrie = MakeCombatMotif(
+        CombatMotifId::HolyRadiance,
+        CombatMotifParams{.anchor = fx.MapScreen(240.0f, 120.0f), .origin = fx.MapScreen(80.0f, 120.0f), .level = 3});
+    const VisualDispatchResult res = fx.Dispatch(kyrie, pool);
+    CHECK(res.impulse_id != 0u);
+    CHECK(res.emitted_particles > 0u);
+    CHECK(fx.HasTimedLocalLights());
+    CHECK(fx.ActiveLocalLightCount() == 2u);
+
+    fx.ClearFrameLocalLights();
+    CHECK(fx.ActiveLocalLightCount() == 1u);
+    CHECK(fx.HasTimedLocalLights());
+
+    // 2. Active shadow-casting spell light steers SolveCharacterShadow away from the spell position,
+    //    while non-shadow-casting cosmetic SecondaryAccent lights do not.
+    SceneEnvironment env{};
+    env.hd_lighting = true;
+    env.interior = true;
+    env.sun_color = {1.0f, 1.0f, 1.0f, 0.10f};
+    auto post = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+    post.reduced_motion = true;
+
+    const auto spell_lit = BuildWorldLightingState(env, post, fx, pool, {320u, 240u}, 0.0f);
+    REQUIRE(spell_lit.local_light_count >= 1u);
+    CHECK(spell_lit.local_lights[0].casts_shadow);
+    // Actor at x=160, spell light at x=240 (right of actor) -> shadow must cast left (cast_dir_2d.x < 0).
+    const auto reactive = SolveCharacterShadow({160.0f, 120.0f}, 12.0f, 28.0f, spell_lit);
+    CHECK(reactive.cast_dir_2d.x < 0.0f);
+    CHECK(reactive.cast_opacity > 0.0f);
+
+    // 3. Stepping past the pulse duration expires the transient spell light cleanly.
+    fx.Step(2.0f);
+    CHECK_FALSE(fx.HasTimedLocalLights());
+    CHECK(fx.ActiveLocalLightCount() == 0u);
+}
+
 } // namespace
