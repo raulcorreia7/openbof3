@@ -98,25 +98,29 @@ public float groundDepth(float left, float center, float right)
     return clamp(center, min(left, right), max(left, right));
 }
 
-// The display pipeline uses a 2.2 curve. Floating scene values can exceed paper white.
+// Exact IEC 61966-2-1 piecewise sRGB EOTF/OETF. Floating scene values can exceed paper white.
 public float3 sceneLinear(float3 rgb)
 {
-    return pow(max(rgb, 0.0), 2.2);
+    float3 s = max(rgb, float3(0.0, 0.0, 0.0));
+    return lerp(s / 12.92, pow((s + 0.055) / 1.055, float3(2.4, 2.4, 2.4)),
+                step(float3(0.04045, 0.04045, 0.04045), s));
 }
 
 public float3 sceneRgb(float3 linear)
 {
-    return pow(max(linear, 0.0), 1.0 / 2.2);
+    float3 l = max(linear, float3(0.0, 0.0, 0.0));
+    return lerp(12.92 * l, 1.055 * pow(l, float3(1.0 / 2.4, 1.0 / 2.4, 1.0 / 2.4)) - 0.055,
+                step(float3(0.0031308, 0.0031308, 0.0031308), l));
 }
 
 public float3 srgbToLinear(float3 c)
 {
-    return pow(clamp(c, 0.0, 1.0), float3(2.2, 2.2, 2.2));
+    return sceneLinear(clamp(c, 0.0, 1.0));
 }
 
 public float3 linearToSrgb(float3 c)
 {
-    return pow(clamp(c, 0.0, 1.0), float3(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2));
+    return sceneRgb(clamp(c, 0.0, 1.0));
 }
 
 // Brian Karis firefly suppression weight (SIGGRAPH 2014).
@@ -205,16 +209,14 @@ public float3 applySoftKneeAdditiveLimit(float3 baseLin, float3 litLin, float ba
     return shadedBase + added * (limited / peak);
 }
 
-// Khronos PBR Neutral tonemapper (preserves base albedo hues and rolls highlights cleanly).
+// Palette-preserving Khronos-shoulder derivative: omits the 0.04 glTF dielectric dark-toe subtraction
+// so darks and midtones below 0.80 linear remain strictly 1:1 (CIEDE2000 = 0.000) with smooth HDR roll-off.
 public float3 tonemapKhronosPbrNeutral(float3 rgb, float headroom)
 {
     float h = max(headroom, 1.0);
     float3 color = max(rgb, float3(0.0, 0.0, 0.0)) / h;
-    static const float startCompression = 0.8 - 0.04;
+    static const float startCompression = 0.80;
     static const float desaturation = 0.15;
-    float x = min(color.r, min(color.g, color.b));
-    float offset = x < 0.08 ? (x - 6.25 * x * x) : 0.04;
-    color -= offset;
     float peak = max3(color);
     if (peak < startCompression)
         return clamp(color, 0.0, 1.0) * h;
@@ -270,41 +272,34 @@ float3 TonemapAgx(float3 rgb, float headroom)
     return clamp(pow(max(outset, float3(0.0, 0.0, 0.0)), float3(2.2, 2.2, 2.2)), 0.0, 1.0) * h;
 }
 
-static const float kInvReinhardWhite = 1.6;
-static const float kInvAcesWhite = 3.16 / 2.54;
-static const float3 kInvAgxWhite = float3(1.69498102, 1.69432007, 1.69427920);
-static const float kInvKhronosWhite = 1.15062762;
+// Neutral 18%-grey midtone pre-exposure anchors for alternate tonemappers (zero SDR white-point inflation).
+static const float kReinhardMidtoneAnchor = 1.14728;
+static const float kAcesMidtoneAnchor = 0.723;
+static const float kAgxMidtoneAnchor = 0.84;
 
 // Scene curves operate on linear light. UI is composed at paper white after this transform.
 public float3 sceneTone(float3 lin, int toneMode, float headroom, bool sdr)
 {
     if (toneMode == 1)
     {
-        lin = TonemapReinhard(lin, headroom);
-        if (sdr)
-            lin *= kInvReinhardWhite;
+        lin = TonemapReinhard(lin * (sdr ? kReinhardMidtoneAnchor : 1.0), headroom);
     }
     else if (toneMode == 2)
     {
-        lin = TonemapAces(lin, headroom);
-        if (sdr)
-            lin *= kInvAcesWhite;
+        lin = TonemapAces(lin * (sdr ? kAcesMidtoneAnchor : 1.0), headroom);
     }
     else if (toneMode == 3)
     {
-        lin = TonemapAgx(lin, headroom);
-        if (sdr)
-            lin *= kInvAgxWhite;
+        lin = TonemapAgx(lin * (sdr ? kAgxMidtoneAnchor : 1.0), headroom);
     }
     else if (toneMode == 4)
     {
+        // Khronos PBR Neutral: strictly 1:1 below 0.76 linear with zero SDR white-point inflation.
         lin = tonemapKhronosPbrNeutral(lin, headroom);
-        if (sdr)
-            lin *= kInvKhronosWhite;
     }
     else
     {
         lin = clamp(lin, 0.0, headroom);
     }
-    return lin;
+    return clamp(lin, 0.0, headroom);
 }

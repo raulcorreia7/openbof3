@@ -8,7 +8,7 @@ float3 sampleThresholded(PostBounds b, float2 offset, float threshold)
     float3 c = max(SampleClamped(b, offset), float3(0.0, 0.0, 0.0));
     // Float HDR extracts light in the linear domain used by the display encoder.
     if (params.w > 0.5)
-        c = pow(c, float3(2.2, 2.2, 2.2));
+        c = sceneLinear(c);
     if (threshold <= 0.0)
         return c;
     float peak = max3(c);

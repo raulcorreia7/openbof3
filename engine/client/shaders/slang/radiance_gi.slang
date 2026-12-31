@@ -17,7 +17,8 @@ float3 lightAt(float2 p, float2 radMax, float2 invRadSize, float3 centerLight)
                0.12;
 }
 
-float3 bounce(float2 p, bool actor, float2 maskToSrc, float2 radMax, float2 invRadSize)
+float3 bounce(float2 p, bool actor, float2 maskToSrc, float2 radMax, float2 invRadSize,
+              float ambientVis = 1.0)
 {
     float3 reflected = float3(0.0, 0.0, 0.0);
     for (int i = 0; i < 4; ++i)
@@ -32,17 +33,23 @@ float3 bounce(float2 p, bool actor, float2 maskToSrc, float2 radMax, float2 invR
             continue;
         float3 albedo = colorAt(q, maskToSrc);
         float3 albedoLin = albedo * albedo;
-        float3 tint = lerp(float3(1.0, 1.0, 1.0), albedoLin * 1.35, 0.55);
+        float3 tint = lerp(float3(1.0, 1.0, 1.0), albedoLin * 1.25, 0.50);
         reflected += incidentLin * albedoLin * tint;
         if (actor && neighbor > 0.9)
-            reflected += incidentLin * lerp(float3(1.0, 1.0, 1.0), albedoLin, 0.35) * 0.12;
+            reflected += incidentLin * lerp(float3(1.0, 1.0, 1.0), albedoLin, 0.35) * 0.06;
     }
-    return reflected * 0.036;
+    // Couple RC GI bounce against the 0.72 ambient floor and local AO/shadow visibility;
+    // keep actor gain within [0.84, 1.04] and unlit non-local-light gain <= 1.05x.
+    float floorCouple = kAmbientFloorWeight * lerp(1.0, saturate(ambientVis), 0.55);
+    float3 scaled = reflected * (0.036 * floorCouple);
+    float cap = actor ? 0.04 : 0.05;
+    return min(scaled, float3(cap, cap, cap));
 }
 
 // Sample the lit receiver below the sprite's anchor. A bright floor can return
 // coloured light onto a boot, even when the sprite blocks its own probe.
-float3 floorBounce(float2 p, float height, float2 maskToSrc, float2 radMax, float2 invRadSize)
+float3 floorBounce(float2 p, float height, float2 maskToSrc, float2 radMax, float2 invRadSize,
+                   float ambientVis = 1.0)
 {
     float2 q = float2(p.x, floor(p.y + height) + 1.5);
     if (q.y >= maskRect.w)
@@ -53,7 +60,9 @@ float3 floorBounce(float2 p, float height, float2 maskToSrc, float2 radMax, floa
     float3 pigment = srgbToLinear(colorAt(q, maskToSrc));
     float3 reflected = incident * (0.32 + 0.68 * pigment);
     float fade = 1.0 - smoothstep(0.0, 12.0, height);
-    return reflected * (0.126 * fade / (1.0 + 2.0 * max3(incident)));
+    float floorCouple = kAmbientFloorWeight * lerp(1.0, saturate(ambientVis), 0.55);
+    return min(reflected * (0.10 * floorCouple * fade / (1.0 + 2.0 * max3(incident))),
+               float3(0.04, 0.04, 0.04));
 }
 
 float3 rim(float2 p, int2 fragPx, int2 srcMin, int2 srcMax, float3 baseSrgb, float2 radMax,

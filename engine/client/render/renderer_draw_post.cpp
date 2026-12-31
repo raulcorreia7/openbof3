@@ -336,7 +336,7 @@ bool Renderer::Impl::RenderPresentScalePass(CommandListHandle cmd, TextureHandle
                                                 .cycle_target = false,
                                                 .pipeline = present_target_pipeline,
                                                 .tex0 = scene_color,
-                                                .sampler = linear,
+                                                .sampler = filter == PresentationFilter::Nearest ? nearest : linear,
                                                 .vertex_buffer = present_vb,
                                                 .viewport = vp});
 }

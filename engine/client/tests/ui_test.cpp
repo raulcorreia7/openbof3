@@ -10,6 +10,9 @@
 #include <engine/client/ui/ui_screen_registry.hpp>
 #include <engine/client/ui/ui_settings_controller.hpp>
 #include <engine/client/ui/ui_viewmodel.hpp>
+#include <engine/client/updater/mod_store_service.hpp>
+#include <engine/core/sha256.hpp>
+#include <engine/core/zip/writer.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/input_glyphs.hpp>
 
@@ -18,7 +21,10 @@
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fixtures/test_helpers.hpp>
+#include <format>
+#include <fstream>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace {
@@ -929,6 +935,170 @@ TEST_CASE("ui_test: RegisterEnhancedRootTabs and TabNavStack navigation, focus r
     nav.Push("mod.vanished", "item_x", 5.0f);
     REQUIRE(nav.OnPageUnregistered("mod.vanished", &registry));
     REQUIRE((nav.Current() != nullptr && nav.Current()->page_id == "play"));
+}
+
+TEST_CASE("ui_test: dynamic system.mod_store and system.mods pages backed by ModStoreService") {
+    using namespace client::ui;
+    using namespace client::updater;
+
+    const auto tmp_dir = std::filesystem::temp_directory_path() / "engine-ui-mod-store-test";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp_dir, ec);
+    const auto mods_dir = tmp_dir / "mods";
+    std::filesystem::create_directories(mods_dir, ec);
+
+    auto make_zip = [](StrView manifest_name, StrView body) -> Str {
+        const std::array<io::ZipWriteEntry, 1u> entries{{
+            {.path = manifest_name,
+             .data = std::as_bytes(std::span{body.data(), body.size()}),
+             .compression = io::ZipCompression::Stored},
+        }};
+        const auto zipped = io::WriteZipBytes(entries);
+        REQUIRE(zipped.has_value());
+        return Str{reinterpret_cast<const core::c8*>(zipped->data()), zipped->size()};
+    };
+
+    const Str zip_ui_v1 = make_zip("pack.toml", "id = \"hd-ui\"\nname = \"HD UI\"\nversion = \"1.0.0\"\n");
+    const Str zip_ui_v2 = make_zip("pack.toml", "id = \"hd-ui\"\nname = \"HD UI\"\nversion = \"2.0.0\"\n");
+    const Str zip_audio =
+        make_zip("mod.toml", "schema = 1\nid = \"audio-hd\"\nname = \"Audio HD\"\nversion = \"1.1.0\"\n");
+    const Str pk4_classic =
+        make_zip("mod.toml", "schema = 1\nid = \"classic-pk4\"\nname = \"Classic PK4\"\nversion = \"1.0.0\"\n");
+
+    {
+        std::ofstream out_ui(mods_dir / "mod-hd-ui.zip", std::ios::binary | std::ios::trunc);
+        out_ui.write(zip_ui_v1.data(), static_cast<std::streamsize>(zip_ui_v1.size()));
+        std::ofstream out_pk4(mods_dir / "classic-pk4.pk4", std::ios::binary | std::ios::trunc);
+        out_pk4.write(pk4_classic.data(), static_cast<std::streamsize>(pk4_classic.size()));
+    }
+
+    const Str catalog_toml = std::format(
+        "schema = 1\n\n"
+        "[[packs]]\nid = \"hd-ui\"\nname = \"HD UI\"\ndescription = \"High-res menus\"\nversion = \"2.0.0\"\n"
+        "category = \"ui\"\nurl = \"hd-ui.zip\"\nsha256 = \"{}\"\nbytes = {}\n\n"
+        "[[packs]]\nid = \"audio-hd\"\nname = \"Audio HD\"\ndescription = \"Lossless tracks\"\nversion = \"1.1.0\"\n"
+        "category = \"audio\"\nurl = \"audio-hd.pk4\"\nsha256 = \"{}\"\nbytes = {}\n\n"
+        "[[packs]]\nid = \"classic-pk4\"\nname = \"Classic PK4\"\ndescription = \"Legacy pack\"\nversion = \"1.0.0\"\n"
+        "category = \"gameplay\"\nurl = \"classic.pk4\"\nsha256 = \"{}\"\nbytes = {}\n",
+        core::Sha256Hex(std::as_bytes(std::span{zip_ui_v2.data(), zip_ui_v2.size()})), zip_ui_v2.size(),
+        core::Sha256Hex(std::as_bytes(std::span{zip_audio.data(), zip_audio.size()})), zip_audio.size(),
+        core::Sha256Hex(std::as_bytes(std::span{pk4_classic.data(), pk4_classic.size()})), pk4_classic.size());
+
+    const UpdateFetchFn fetch = [&](StrView url, usize) -> UpdateFetchResponse {
+        UpdateFetchResponse r{};
+        r.final_url = Str{url};
+        r.ok = true;
+        r.status_code = kHttpStatusOk;
+        if (url.ends_with("catalog.toml")) {
+            r.body = catalog_toml;
+        } else if (url.ends_with("hd-ui.zip")) {
+            r.body = zip_ui_v2;
+        } else if (url.ends_with("audio-hd.pk4")) {
+            r.body = zip_audio;
+        } else if (url.ends_with("classic.pk4")) {
+            r.body = pk4_classic;
+        } else {
+            r.ok = false;
+            r.error = "missing";
+        }
+        return r;
+    };
+
+    ModStoreService service{ModStoreConfig{
+        .mods_dir = mods_dir.string(),
+        .catalogs = {{.url = "https://mods.example.org/catalog.toml", .allow_custom_source = true}},
+        .fetch_fn = fetch,
+        .allow_custom_sources = true,
+    }};
+    REQUIRE(service.ScanInstalled().has_value());
+    REQUIRE(service.RefreshCatalogs().ok);
+
+    class TestHost final : public IMenuHost {
+    public:
+        void Navigate(StrView, StrView = {}) override {}
+        void Back() override {}
+        void Close() override {}
+        void Toast(StrView msg, bool err = false) override {
+            last_toast = Str{msg};
+            last_err = err;
+        }
+        void Confirm(StrView, std::function<void()> cb) override {
+            if (cb) cb();
+        }
+        void ApplySetting(StrView) override {}
+        void MarkModified(StrView, bool) override {}
+        void ShowRestartNotice(StrView) override {}
+        void Search(StrView) override {}
+
+        Str last_toast{};
+        bool last_err = false;
+    };
+
+    PageRegistry registry{};
+    RegisterEnhancedRootTabs(registry);
+    TestHost host{};
+    MenuContext ctx{};
+    ctx.host = &host;
+    ctx.mod_store = &service;
+
+    auto find_row = [](const BuiltPage& page, StrView id) -> const MenuRow* {
+        const auto it = std::ranges::find(page.rows, id, &MenuRow::id);
+        return it == page.rows.end() ? nullptr : &*it;
+    };
+    auto has_badge = [](const MenuRow& row, StrView badge) {
+        return std::ranges::find(row.badges, badge) != row.badges.end();
+    };
+
+    // Build system.mod_store: verify filter, status badges, detail strings, and pick-and-choose selection.
+    const BuiltPage store_page = registry.BuildPage("system.mod_store", ctx);
+    const MenuRow* cat_filter = find_row(store_page, "mod_store.category");
+    const MenuRow* ui_row = find_row(store_page, "mod_store.pack.hd-ui");
+    const MenuRow* audio_row = find_row(store_page, "mod_store.pack.audio-hd");
+    const MenuRow* pk4_row = find_row(store_page, "mod_store.pack.classic-pk4");
+    const MenuRow* install_btn = find_row(store_page, "mod_store.install_selected");
+    const MenuRow* update_btn = find_row(store_page, "mod_store.update_all");
+    const MenuRow* refresh_btn = find_row(store_page, "mod_store.refresh");
+    REQUIRE((cat_filter && ui_row && audio_row && pk4_row && install_btn && update_btn && refresh_btn));
+    CHECK((cat_filter->options.size() == 4u && cat_filter->options[0] == "All"));
+    CHECK((has_badge(*ui_row, "[Update]") && ui_row->detail().find("v1.0.0 -> v2.0.0") != Str::npos));
+    CHECK((has_badge(*audio_row, "[Available]") && audio_row->detail().find("v1.1.0") != Str::npos));
+    CHECK(has_badge(*pk4_row, "[Installed]"));
+    CHECK((!install_btn->enabled && update_btn->enabled));
+
+    // Category filter narrows rendered store rows.
+    cat_filter->set(1); // "audio"
+    const BuiltPage filtered_page = registry.BuildPage("system.mod_store", ctx);
+    CHECK((find_row(filtered_page, "mod_store.pack.audio-hd") != nullptr &&
+           find_row(filtered_page, "mod_store.pack.hd-ui") == nullptr));
+    ctx.mod_store_category.clear();
+
+    // Pick-and-choose toggle + Install Selected installs audio-hd cleanly.
+    audio_row->set(1);
+    const BuiltPage selected_page = registry.BuildPage("system.mod_store", ctx);
+    const MenuRow* audio_sel = find_row(selected_page, "mod_store.pack.audio-hd");
+    const MenuRow* install_enabled = find_row(selected_page, "mod_store.install_selected");
+    REQUIRE((audio_sel && install_enabled && has_badge(*audio_sel, "[Selected]") && install_enabled->enabled));
+    install_enabled->run();
+    CHECK((!host.last_err && service.FindInstalled("audio-hd") != nullptr));
+
+    // Update All upgrades hd-ui to v2.0.0 and Refresh Store succeeds.
+    update_btn->run();
+    CHECK((!host.last_err && service.FindInstalled("hd-ui")->version == "2.0.0"));
+    refresh_btn->run();
+    CHECK_FALSE(host.last_err);
+
+    // Build system.mods: toggle enable/disable and uninstall a pack cleanly.
+    const BuiltPage mods_page = registry.BuildPage("system.mods", ctx);
+    const MenuRow* installed_pk4 = find_row(mods_page, "mods.installed.classic-pk4");
+    const MenuRow* installed_audio = find_row(mods_page, "mods.installed.audio-hd");
+    REQUIRE((installed_pk4 && installed_audio));
+    CHECK((has_badge(*installed_pk4, "[Enabled]") && has_badge(*installed_pk4, "[PK4]")));
+    installed_pk4->set(0);
+    CHECK((!host.last_err && !service.FindInstalled("classic-pk4")->enabled));
+    installed_audio->secondary_run();
+    CHECK((!host.last_err && service.FindInstalled("audio-hd") == nullptr));
+
+    std::filesystem::remove_all(tmp_dir, ec);
 }
 
 TEST_CASE("ui_test: layout_craft canonical skin WCAG contrast, non-stretchy solver, studio viewport, motion, and "

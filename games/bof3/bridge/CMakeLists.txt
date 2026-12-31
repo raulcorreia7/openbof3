@@ -222,6 +222,8 @@ if(_bridge_sources)
 			engine::sim
 			sdk::api
 			bof3::systems
+			bof3::data
+			bof3::sim_rules
 		PRIVATE
 			psyq_compat
 			ankerl::unordered_dense
@@ -281,6 +283,7 @@ if(_bridge_sources)
 			"${_gen_root}"
 		)
 		target_include_directories(bof3_bridge_tests SYSTEM PRIVATE
+			"${_bof3_decomp_resolved}/src"
 			"${_bof3_decomp_resolved}/include"
 		)
 		target_compile_definitions(bof3_bridge_tests PRIVATE TARGET_PSX=0 BOF3_PORT=1)

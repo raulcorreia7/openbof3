@@ -173,7 +173,7 @@ Hd2dPostConfig MakeHd2dPostPreset(Hd2dPresetId id) noexcept {
         cfg.bloom.enabled = true;
         cfg.bloom.intensity = kBalancedBloomIntensity;
         cfg.dof.enabled = true;
-        cfg.tonemap.mode = Hd2dTonemapMode::Agx;
+        cfg.tonemap.mode = Hd2dTonemapMode::Neutral;
         cfg.cas.enabled = true;
         cfg.vignette.enabled = true;
         cfg.modern_lighting = true;
@@ -219,7 +219,7 @@ Hd2dPostConfig MakeHd2dPostPreset(Hd2dPresetId id) noexcept {
         cfg.bloom.enabled = true;
         cfg.bloom.intensity = kBalancedBloomIntensity;
         cfg.dof.enabled = true;
-        cfg.tonemap.mode = Hd2dTonemapMode::Agx;
+        cfg.tonemap.mode = Hd2dTonemapMode::Neutral;
         cfg.cas.enabled = true;
         cfg.vignette.enabled = true;
         cfg.diorama_details = true;

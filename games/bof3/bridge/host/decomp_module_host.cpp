@@ -1,5 +1,6 @@
 #include "games/bof3/bridge/host/decomp_module_host.hpp"
 
+#include <bof3/data/disc_content_compiler.hpp>
 #include <bof3/systems/core/rule_pipelines.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/core/log/log.hpp>
@@ -509,6 +510,26 @@ void DecompGameHost::LoadLocaleTomlsFromVfs(const sdk::HostServiceTable* service
     }
 }
 
+void DecompGameHost::CompileDiscCatalogIntoLuau() {
+    if (m_policy.IsVanilla() || !m_policy.mod_hooks || !m_disc || !m_luau) return;
+    auto compiled = data::DiscContentCompiler::CompileFromDisc(*m_disc, data::CompileOptions{.freeze = false});
+    if (!compiled) {
+        ENGINE_LOG_CH_WARN(::core::LogChannel::Mods,
+                           std::format("disc prototype compile skipped: {}", compiled.error()));
+        return;
+    }
+    m_catalog = std::move(*compiled);
+    m_catalog.ExportToPrototypeDb(m_luau->Prototypes(), "disc_compiler");
+    const auto counts = m_catalog.Counts();
+    ENGINE_LOG_CH_INFO(
+        ::core::LogChannel::Mods,
+        std::format("compiled retail disc catalog ({} prototypes: {} items, {} weapons, {} armors, {} accessories, {} "
+                    "abilities, {} enemies, {} bosses, {} shops, {} masters, {} genes; sha256={})",
+                    counts.Total(), counts.items, counts.weapons, counts.armors, counts.accessories, counts.abilities,
+                    counts.enemies, counts.bosses, counts.shops, counts.masters, counts.dragon_genes,
+                    m_catalog.DigestHex()));
+}
+
 void DecompGameHost::BootstrapModsFromVfs(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths,
                                           usize mod_count) {
     if (!m_policy.mod_hooks || services == nullptr || !sdk::SupportsVFS(services) || !m_luau) return;
@@ -552,8 +573,13 @@ void DecompGameHost::BootstrapModsFromVfs(const sdk::HostServiceTable* services,
             eval_script(entry, entry);
         } else {
             eval_script(entry + ":data", entry + "/scripts/data.luau");
+            eval_script(entry + ":data_updates", entry + "/scripts/data-updates.luau");
+            eval_script(entry + ":data_final_fixes", entry + "/scripts/data-final-fixes.luau");
             eval_script(entry + ":control", entry + "/scripts/control.luau");
         }
+    }
+    if (!m_catalog.Empty()) {
+        m_catalog.SyncFromPrototypeDb(m_luau->Prototypes());
     }
     ApplyModToggles();
 }
@@ -568,6 +594,7 @@ bool DecompGameHost::Load(const sdk::HostServiceTable* services, bool is_reload)
     }
     LoadLocaleTomlsFromVfs(services);
     if (!is_reload && MountDiscFromVfs(services)) {
+        if (!m_policy.IsVanilla()) CompileDiscCatalogIntoLuau();
         if (!BootDecompRuntime()) {
             ENGINE_LOG_CH_WARN(::core::LogChannel::Game, "bof3-decomp boot returned false; running idle");
         }
@@ -745,6 +772,13 @@ bool DecompGameHost::QueryDomainJson(StrView domain_name, char* out_json, usize 
             R"({{"active_mode":"{}","area":"area{:03d}","scene":{},"step":{},"x":{:.4f},"y":{:.4f},"z":{:.4f},"rng":{},"game_tick":{},"state_crc":{},"zenny":{}}})",
             mode, world.area_id, world.scenario_id, world.scenario_step, pos_x, pos_y, pos_z, world.rng_state,
             m_tick_count, ComputeStateCrc(), world.zenny);
+    } else if (domain_name == "catalog") {
+        const auto c = m_catalog.Counts();
+        json = std::format(
+            R"({{"total":{},"items":{},"weapons":{},"armors":{},"accessories":{},"abilities":{},"enemies":{},"formations":{},"bosses":{},"shops":{},"masters":{},"dragon_genes":{},"dragon_splices":{},"characters":{},"areas":{},"dialogues":{},"sprite_compositions":{},"sha256":"{}"}})",
+            c.Total(), c.items, c.weapons, c.armors, c.accessories, c.abilities, c.enemies, c.formations, c.bosses,
+            c.shops, c.masters, c.dragon_genes, c.dragon_splices, c.characters, c.areas, c.dialogues,
+            c.sprite_compositions, m_catalog.DigestHex());
     } else {
         return false;
     }

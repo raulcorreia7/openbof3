@@ -18,9 +18,14 @@ engine/core -> engine/sim -> engine/rhi, engine/client -> sdk/ -> games/bof3
 - Hosts live in `hosts/client/` (`host_desktop`, output `openbof`), `hosts/headless/`
   (`host_headless`), `hosts/launcher/` (`openbof-launcher`), `hosts/android/`, and `hosts/web/`.
 - `games/bof3/assets/` builds the optional retail disc importer shared library (`bof3_importer`,
-  output `bof3_importer.{dll,so,dylib}`). `games/bof3/runtime/` isolates the PSX compatibility
-  runtime and GPU primitive layer, and `games/bof3/bridge/` hosts native `bof3-decomp` gameplay and
-  the Vulkan `VideoBridge` inside `game.so`.
+  output `bof3_importer.{dll,so,dylib}`). `games/bof3/data/` (Plane 1 `bof3::data`),
+  `games/bof3/sim/` (Plane 2 headless `bof3::sim_{rules,party,world,battle,minigames,field}`), and
+  `games/bof3/view/` (Plane 4 read-only `bof3::view` and `ModernGameSession`) form the 4-plane
+  modern architecture documented in
+  [`docs/architecture/modern-4plane-and-pbr.md`](docs/architecture/modern-4plane-and-pbr.md).
+  `games/bof3/runtime/` isolates the PSX compatibility runtime and GPU primitive layer, and
+  `games/bof3/bridge/` hosts native `bof3-decomp` gameplay and the Vulkan `VideoBridge` inside
+  `game.so`.
 - `engine/` and `sdk/{abi,cpp,content}/` stay independent of any specific game or PlayStation format
   (enforced by `cmake/CheckLayerHygiene.cmake`).
 - Public C11 ABI headers live in `sdk/abi/game_api.h` and `sdk/abi/game_api_abi.h`, C++23 SDK
@@ -33,6 +38,28 @@ engine/core -> engine/sim -> engine/rhi, engine/client -> sdk/ -> games/bof3
   Follow the [ABI and ownership rules](docs/coding-style.md#interfaces-and-layer-boundaries).
 - Rust is allowed at the application and tool layer (CLIs, editors, tools); everything below is C++
   exposing a C or C++ ABI. Do not add Rust dependencies to `engine/` or `sdk/`.
+
+## SIEVE cache
+
+Fast verified lookup map of high-traffic seams and targets (refresh when moving ownership):
+
+- **4-plane game stack:** Plane 1 `games/bof3/data/` (`bof3::data`: `PrototypeCatalog`,
+  `DiscContentCompiler`); Plane 2 `games/bof3/sim/` (`bof3::sim_{rules,party,world,battle,minigames,field}`);
+  Plane 3 `bof3::view::EnhancementPolicy` + `sim::LuauHost` + `sim::SimRuntime`; Plane 4
+  `games/bof3/view/` (`bof3::view`: `SceneProjector`, `ShadowProjector`, `AudioUiProjector`,
+  `ModernGameSession`).
+- **Slang 2026 cooperative shaders (`engine/client/shaders/slang/`):** `color_space.slang`,
+  `pbr_brdf.slang`, `scene_surface.slang`, `lighting_budget.slang`, `frame_context.slang`,
+  `stylized_shading.slang`, `water_surface.slang`, `combat_aura_fx.slang`, `shadow_map_pbr.slang`
+  (cascaded/orthographic soft PCF shadows + `ISurfaceMaterial` tangent-space PBR). Build target:
+  `slang_shaders` (validates Vulkan 1.1 SPIR-V via `spirv-val --target-env vulkan1.1`).
+- **Differential oracle suites (`games/bof3/tests/oracle/`):** `bof3_oracle_tests`,
+  `bof3_party_world_oracle_tests`, `bof3_battle_minigames_oracle_tests`,
+  `bof3_field_scenario_oracle_tests`, `bof3_view_modern_tests` (zero-disc CTest + optional
+  `BOF3_DISC`).
+- **Static & structural gates:** `cmake -DROOT=. -P cmake/CheckLayerHygiene.cmake`,
+  `cmake/CheckDependencyGraph.cmake` (runs during configure), `python3 tools/check_docs.py`,
+  `ast-grep scan`, `ripwire . --dead-code`, `clang-format --dry-run --Werror`, `git diff --check`.
 
 ## Shared library isolation
 

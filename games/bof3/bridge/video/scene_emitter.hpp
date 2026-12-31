@@ -71,17 +71,6 @@ public:
     void FlushToEngine(const sdk::HostServiceTable& services, VramTextureCache& vram, const EmitFrameContext& ctx);
 
 private:
-    struct ChrysmLightAccum {
-        ::core::f32 sum_wx = 0.0f;
-        ::core::f32 sum_wy = 0.0f;
-        ::core::f32 sum_wz = 0.0f;
-        ::core::f32 weight = 0.0f;
-        ::core::f32 min_x = 1e9f;
-        ::core::f32 max_x = -1e9f;
-        ::core::f32 min_y = 1e9f;
-        ::core::f32 max_y = -1e9f;
-    };
-
     struct MeshBatchSlice {
         ::core::usize vertex_offset = 0u;
         ::core::usize vertex_count = 0u;
@@ -91,14 +80,11 @@ private:
         sdk::DrawMeta meta{};
     };
 
-    [[nodiscard]] sdk::ColorRGBA SamplePrimEffectiveRgb(const VramTextureCache& vram, const DisplayPageBuffer& page,
-                                                        const RecordedPrim& prim) const noexcept;
     void PushVisualDiagBindings(const sdk::HostServiceTable& services, const EnhancementPolicy& policy) noexcept;
     void SubmitEnvironmentAndAux(const sdk::HostServiceTable& services, const DisplayPageBuffer& page,
                                  const FieldEnvironment& last_field_env, ::core::u32 viewport_w, ::core::u32 viewport_h,
                                  const EnhancementPolicy& policy, bool widescreen_active, ::core::f32 wide_margin,
-                                 ::core::f32 vis_w, ::core::f32 base_h, ::core::u64 warp_epoch,
-                                 const ChrysmLightAccum& chrysm);
+                                 ::core::f32 vis_w, ::core::f32 base_h, ::core::u64 warp_epoch);
 
     EnhancementPolicy m_policy = kEnhancedPolicy;
     VisualDiagnosticsConfig m_diag{};

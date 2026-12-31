@@ -65,9 +65,9 @@ public StylizedShadingParams defaultStylizedShadingParams()
     s.warmKeyTint = float4(1.08, 1.06, 1.01, 0.045);
     s.velvetCoolTint = float4(0.88, 0.95, 1.08, 0.046);
     s.velvetWarmTint = float4(1.06, 0.95, 0.80, 0.42);
-    s.mineralStopA = float4(0.76, 0.54, 1.00, 1.15);
-    s.mineralStopB = float4(0.44, 0.86, 1.00, 18.0);
-    s.mineralStopC = float4(1.00, 0.84, 0.48, 6.0);
+    s.mineralStopA = float4(0.96, 0.96, 0.98, 1.15);
+    s.mineralStopB = float4(1.00, 1.00, 1.00, 18.0);
+    s.mineralStopC = float4(0.98, 0.97, 0.95, 6.0);
     s.shadowGlazeAndInk = float4(1.00, 0.98, 0.94, 3.0);
     return s;
 }
@@ -141,6 +141,31 @@ public float3 gouachePigmentBoost(float3 linCol, float baseMax, float inkGate,
     StylizedShadingParams style = defaultStylizedShadingParams();
     style.warmKeyTint.w = strength;
     return gouachePigmentBoost(linCol, baseMax, inkGate, litFactor, style);
+}
+
+// Non-emissive crystal dielectric Fresnel sheen: preserves the sampled palette hue with
+// zero emission, zero bloom, and zero static purple/cyan hue shift.
+public float3 evalCrystalDielectricSheen(float3 paletteSrgb, float ndv, float sheenGain)
+{
+    float3 baseLin = srgbToLinear(saturate3(paletteSrgb));
+    float fresnel = pow(1.0 - saturate(ndv), 3.0);
+    float3 hueLocked = lerp(baseLin, float3(1.0, 1.0, 1.0), 0.25);
+    return min(hueLocked * (fresnel * clamp(sheenGain, 0.0, 0.12)), float3(0.12, 0.12, 0.12));
+}
+
+// Subtle reactive hue-locked diffuse glow strictly for genuine reactive relic/gene emitters:
+// samples the original palette hue directly rather than hardcoded static cyan or purple.
+public float3 evalHueLockedReactiveGlow(float3 paletteSrgb, float ndv, float pulse, float maxLift)
+{
+    float3 srgb = saturate3(paletteSrgb);
+    float peak = max3(srgb);
+    float minC = min(srgb.r, min(srgb.g, srgb.b));
+    float chroma = (peak - minC) / max(peak, 1e-4);
+    float3 hueSample = srgbToLinear(srgb / max(peak, 1e-4));
+    float grazing = 0.65 + 0.35 * (1.0 - saturate(ndv));
+    float breathe = 0.78 + 0.22 * saturate(pulse);
+    float cap = clamp(maxLift, 0.0, 0.12);
+    return min(hueSample * (chroma * grazing * breathe * cap), float3(cap, cap, cap));
 }
 
 public float3 mineralInterferenceTint(float ndv, float baseMax, StylizedShadingParams style)

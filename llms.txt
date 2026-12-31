@@ -1,6 +1,6 @@
 # OpenBOF
 
-> C++23 game engine (`engine/core`, `engine/platform`, `engine/rhi`, `engine/sim`, `engine/modding`, `engine/net`, `engine/client`), hosts (`hosts/client`, `hosts/headless`, `hosts/launcher`, `hosts/android`, `hosts/web`), public C11/C++23 SDK, C11 FFI (`abi_version = 1`), Pack v1 format, Save v1 format, and native Breath of Fire III implementation (`games/bof3/{assets,systems,runtime,bridge}`) published under `MITNC-1.0` and based on CC0 `bof3-decomp` and `bof3-enhanced`. Built on plain value structs, `core::memory::SlotMap`, `sim::SimRuntime`, `client::settings::SettingsRegistry`, `client::ui::PageRegistry`, `client::VisualFxSystem`/`WeatherParticlePool`, `client::updater`, Luau `0.751`, RmlUi `6.3`, SDL3, `SDL_GPU`, `yyjson`, `minizip-ng`, Wuffs, `md4c`, and Box3D. Native C++23 removes PlayStation hardware limits; opt into `games/bof3/packs/vanilla_caps/` for original PlayStation limits. Assets load at runtime from a user-supplied retail PlayStation disc image or extracted disc folder; no retail assets or disc binaries ship here.
+> C++23 game engine (`engine/core`, `engine/platform`, `engine/rhi`, `engine/sim`, `engine/modding`, `engine/net`, `engine/client`), hosts (`hosts/client`, `hosts/headless`, `hosts/launcher`, `hosts/android`, `hosts/web`), public C11/C++23 SDK, C11 FFI (`abi_version = 1`), Pack v1 format, Save v1 format, and native Breath of Fire III implementation (`games/bof3/{assets,systems,data,sim,view,runtime,bridge}`) published under `MITNC-1.0` and based on CC0 `bof3-decomp` and `bof3-enhanced`. Built on plain value structs, `core::memory::SlotMap`, `sim::SimRuntime`, `client::settings::SettingsRegistry`, `client::ui::PageRegistry`, `client::VisualFxSystem`/`WeatherParticlePool`, `client::updater`, Luau `0.751`, RmlUi `6.3`, SDL3, `SDL_GPU`, `yyjson`, `minizip-ng`, Wuffs, `md4c`, and Box3D. Native C++23 removes PlayStation hardware limits; opt into `games/bof3/packs/vanilla_caps/` for original PlayStation limits. Assets load at runtime from a user-supplied retail PlayStation disc image or extracted disc folder; no retail assets or disc binaries ship here.
 
 ## Core navigation
 
@@ -13,6 +13,7 @@
 
 - [docs/architecture/engine-game-contract.md](docs/architecture/engine-game-contract.md): Engine services, `GameModuleApi`, registry ownership, and hot reload.
 - [docs/architecture/subsystems.md](docs/architecture/subsystems.md): Subsystem dependencies across simulation, platform, rendering, and audio.
+- [docs/architecture/modern-4plane-and-pbr.md](docs/architecture/modern-4plane-and-pbr.md): 4-plane data/sim/policy/view architecture (`bof3::view`, `ModernGameSession`), Option D hybrid 3D shadow maps, tangent-space PBR `ISurfaceMaterial` contract, gap tracker, and fresh-clone verification gate.
 - [docs/architecture/modding-and-assets.md](docs/architecture/modding-and-assets.md): Pack ordering, data/control scripts, overrides, and limits.
 - [docs/architecture/client.md](docs/architecture/client.md): Opening screens, field camera, controls, and campaign examples.
 - [docs/architecture/media.md](docs/architecture/media.md): Audio/video indexing and movie playback.

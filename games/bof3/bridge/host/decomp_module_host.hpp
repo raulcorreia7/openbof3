@@ -3,6 +3,7 @@
 // Authoritative GameModuleApi host coordinating the native bof3-decomp runtime
 // across state/, scene/, ext/, and video/ domain modules.
 
+#include <bof3/data/prototype_schema.hpp>
 #include <engine/core/i18n/catalog.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
@@ -83,6 +84,8 @@ public:
     [[nodiscard]] StrView ActiveLocale() const noexcept { return m_active_locale; }
     [[nodiscard]] sim::SimRuntime& Runtime() noexcept { return m_runtime; }
     [[nodiscard]] ::core::i18n::LocalizationCatalog& I18n() noexcept { return m_i18n; }
+    [[nodiscard]] const data::PrototypeCatalog& Catalog() const noexcept { return m_catalog; }
+    [[nodiscard]] sim::LuauHost* Luau() noexcept { return m_luau.get(); }
 
     [[nodiscard]] static const sdk::GameModuleContract* GetModuleApi() noexcept;
 
@@ -92,6 +95,7 @@ private:
     void ApplyPadInput(const sdk::GameInput& input);
     void DrainAndSubmitAudio(const sdk::HostServiceTable* services);
     void BootstrapModsFromVfs(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths, usize mod_count);
+    void CompileDiscCatalogIntoLuau();
     void LoadLocaleTomlsFromVfs(const sdk::HostServiceTable* services);
     [[nodiscard]] Str ActiveModeName(const WorldState& world) const;
     [[nodiscard]] u64 ComputeStateCrc() const;
@@ -99,6 +103,7 @@ private:
     const sdk::HostServiceTable* m_services = nullptr;
     sim::SimRuntime m_runtime{};
     std::unique_ptr<sim::LuauHost> m_luau{};
+    data::PrototypeCatalog m_catalog{};
     ::core::i18n::LocalizationCatalog m_i18n{};
     OverlayRegistry m_overlays{};
     UiActionRouter m_ui_actions{};

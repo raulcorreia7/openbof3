@@ -128,7 +128,7 @@ struct TiltShiftDofConfig {
 };
 
 struct TonemapConfig {
-    Hd2dTonemapMode mode = Hd2dTonemapMode::Agx;
+    Hd2dTonemapMode mode = Hd2dTonemapMode::Neutral;
     f32 exposure_ev = 0.0f;
     f32 contrast = kDefaultTonemapContrast;
     f32 saturation = kDefaultTonemapSaturation;

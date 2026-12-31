@@ -39,6 +39,17 @@
 #include <type_traits>
 #include <vector>
 
+extern "C" {
+#include "area/area.h"
+#include "game/character.h"
+#include "game/gene.h"
+#include "game/state.h"
+#include "match/bss_aliases.h"
+#include "menu/save_data.h"
+#include "slus/data.h"
+#include "sys/actor.h"
+}
+
 namespace {
 
 using namespace bof3::bridge;
@@ -1625,6 +1636,146 @@ TEST_CASE("UiRmlBridge consolidates boss HP without duplicate roster bars and lo
 
     ActiveTextI18nBridge().BindServices(nullptr);
     HookSystem::ResetAll();
+}
+
+TEST_CASE("Boss 19 Angel Tower Garr field actor selection prefers authentic Garr over cutscene dragon") {
+    const u16 saved_area = g_GameArea.area_id;
+    AreaActorDef* const saved_defs = g_SceneActorDefs;
+    const u8 saved_def_count = g_AreaSceneRecordCount;
+    std::array<Actor, 4> saved_actors{};
+    for (usize i = 0u; i < saved_actors.size(); ++i) saved_actors[i] = g_Actors[i];
+
+    std::array<AreaActorDef, 2> defs{};
+    defs[0].id = 0x01AAu; // Cutscene teal dragon
+    defs[0].texture_page = 4u;
+    defs[0].texture_v = 16u;
+    defs[0].texture_mode = 0u;
+    defs[0].script_section = 1u;
+    defs[0].clut_select = 3u;
+
+    defs[1].id = 0x0184u; // Authentic Angel Tower Garr
+    defs[1].texture_page = 6u;
+    defs[1].texture_v = 32u;
+    defs[1].texture_mode = 0u;
+    defs[1].script_section = 2u;
+    defs[1].clut_select = 5u;
+
+    s8 dummy_table = 1;
+    g_GameArea.area_id = AREA_ID_ANGEL_TOWER_GARR_FIGHT;
+    g_SceneActorDefs = defs.data();
+    g_AreaSceneRecordCount = static_cast<u8>(defs.size());
+    for (usize i = 0u; i < 4u; ++i) g_Actors[i] = {};
+
+    // Place cutscene teal dragon right in front of the party at (37, 65) and Garr farther away at (37, 70).
+    g_Actors[0].header.flags = ACTOR_FLAG_IN_USE;
+    g_Actors[0].range_54.table = &dummy_table;
+    g_Actors[0].pos.x.fixed = 37 << 16;
+    g_Actors[0].pos.y.fixed = 65 << 16;
+    g_Actors[0].sheet_page = defs[0].texture_page;
+    g_Actors[0].sheet_row = defs[0].texture_v;
+    g_Actors[0].palette_8bit = defs[0].texture_mode;
+    g_Actors[0].script_section = defs[0].script_section;
+    g_Actors[0].clut_select = static_cast<u8>(defs[0].clut_select);
+
+    g_Actors[1].header.flags = ACTOR_FLAG_IN_USE;
+    g_Actors[1].range_54.table = &dummy_table;
+    g_Actors[1].pos.x.fixed = 37 << 16;
+    g_Actors[1].pos.y.fixed = 70 << 16;
+    g_Actors[1].sheet_page = defs[1].texture_page;
+    g_Actors[1].sheet_row = defs[1].texture_v;
+    g_Actors[1].palette_8bit = defs[1].texture_mode;
+    g_Actors[1].script_section = defs[1].script_section;
+    g_Actors[1].clut_select = static_cast<u8>(defs[1].clut_select);
+
+    CHECK(FindNearestAuthenticFieldBossActor(37 << 16, 62 << 16, 0, 2, 31u) == 1);
+
+    // If only the cutscene dragon is present in g_Actors, reject it (-1) so StageBossActors spawns 0x0184 instead.
+    g_Actors[1].header.flags = 0u;
+    CHECK(FindNearestAuthenticFieldBossActor(37 << 16, 62 << 16, 0, 2, 31u) == -1);
+
+    // Restore global decomp state.
+    g_GameArea.area_id = saved_area;
+    g_SceneActorDefs = saved_defs;
+    g_AreaSceneRecordCount = saved_def_count;
+    for (usize i = 0u; i < saved_actors.size(); ++i) g_Actors[i] = saved_actors[i];
+}
+
+TEST_CASE("bof3_game Luau API exposes zenny, add_zenny, unlock_gene, enroll_master, and full parity") {
+    const SaveData saved_save = g_SaveData;
+    HookSystem::ResetAll();
+    ResetExtendedState();
+    g_SaveData = {};
+    g_SaveData.zenny = 250u;
+    g_SaveData.party.order[PARTY_ORDER_FIELD][0] = CHAR_ID_RYU_YOUNG;
+    g_SaveData.characters[CHAR_INDEX_RYU].level = 12u;
+    g_SaveData.characters[CHAR_INDEX_NINA].level = 10u;
+
+    sim::SimRuntime runtime;
+    auto& rules = runtime.Rules();
+    bof3::core::RegisterLuauRulePipelines(rules);
+    sim::LuauHost luau{runtime};
+    RegisterBof3GameLuauApi(luau);
+    BindModHost({.luau = &luau, .rules = &rules, .vanilla = false});
+
+    std::array<sim::ModScriptSet, 1> mods{};
+    mods[0].mod_id = "bof3_game_api_test";
+    mods[0].control_luau = R"(
+        local start_z = bof3_game.zenny()
+        assert(start_z == 250)
+        local after_add = bof3_game.add_zenny(500)
+        assert(after_add == 750)
+        local after_sub = bof3_game.add_zenny(-1000)
+        assert(after_sub == 0)
+        assert(bof3_game.add_zenny(1234) == 1234)
+
+        assert(bof3_game.unlock_gene("flame") == true)
+        assert(bof3_game.unlock_gene("Infinity", 0) == true)
+        assert(bof3_game.unlock_gene("not_a_gene") == false)
+        assert(bof3_game.unlock_gene("frost", 99) == false)
+
+        assert(bof3_game.enroll_master("bunyan") == true)
+        assert(bof3_game.enroll_master("Mygas", 1) == true)
+        assert(bof3_game.enroll_master("nobody") == false)
+        assert(bof3_game.enroll_master("fahl", 99) == false)
+
+        assert(bof3_game.set_limit("zenny", 5000000) == true)
+        assert(bof3_game.get_limit("zenny", 999999) == 5000000)
+        assert(bof3_game.set_enemy_scale(10, 1.5, 1.2, 1.0, 2.0, 2.0) == true)
+        assert(bof3_game.queue_enemy_spawn(10, 1, 4, 5) == 1)
+        assert(bof3_game.clear_enemy_scales() == true)
+        assert(bof3_game.hook_count() > 0)
+    )";
+    REQUIRE(luau.RunStage1Data(mods).has_value());
+    const auto stage2_res = luau.RunStage2Control(mods);
+    REQUIRE_MESSAGE(stage2_res.has_value(), stage2_res.error());
+
+    CHECK(g_SaveData.zenny == 1234u);
+    CHECK((g_SaveData.found_genes & (1u << GENE_FLAME)) != 0u);
+    CHECK((g_SaveData.found_genes & (1u << GENE_INFINITY)) != 0u);
+    CHECK((g_SaveData.found_genes & (1u << GENE_FROST)) == 0u);
+    CHECK(g_SaveData.characters[CHAR_INDEX_RYU].master_id == MASTER_BUNYAN);
+    CHECK(g_SaveData.characters[CHAR_INDEX_RYU].master_level == 12u);
+    CHECK(g_SaveData.characters[CHAR_INDEX_NINA].master_id == MASTER_MYGAS);
+    CHECK(g_SaveData.characters[CHAR_INDEX_NINA].master_level == 10u);
+    CHECK((g_SaveData.masters_met[0] & (1u << MASTER_BUNYAN)) != 0u);
+    CHECK((g_SaveData.masters_apprenticed[0] & (1u << MASTER_MYGAS)) != 0u);
+
+    // Strict vanilla mode blocks state mutation.
+    BindModHost({.luau = &luau, .rules = &rules, .vanilla = true});
+    mods[0].control_luau = R"(
+        assert(bof3_game.add_zenny(999) == 1234)
+        assert(bof3_game.unlock_gene("thunder") == false)
+        assert(bof3_game.enroll_master("fahl") == false)
+    )";
+    const auto van_res = luau.RunStage2Control(mods);
+    REQUIRE_MESSAGE(van_res.has_value(), van_res.error());
+    CHECK(g_SaveData.zenny == 1234u);
+    CHECK((g_SaveData.found_genes & (1u << GENE_THUNDER)) == 0u);
+
+    ClearModHost();
+    ResetExtendedState();
+    HookSystem::ResetAll();
+    g_SaveData = saved_save;
 }
 
 } // namespace

@@ -12,11 +12,12 @@ Branch, worktree, and layer-ownership rules live in [`AGENTS.md`](../AGENTS.md).
 prefix policy, and the C++23 engine / Rust tool boundary live in
 [`docs/coding-style.md`](coding-style.md).
 
-| Document                                                                       | Scope                                                                                    |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| [`architecture/engine-game-contract.md`](architecture/engine-game-contract.md) | Engine services, game module interfaces, registry ownership, and reload.                 |
-| [`architecture/subsystems.md`](architecture/subsystems.md)                     | Dependencies and boundaries between simulation, platform services, rendering, and audio. |
-| [`architecture/modding-and-assets.md`](architecture/modding-and-assets.md)     | Pack ordering, data and control scripts, supported overrides, and current limits.        |
+| Document                                                                         | Scope                                                                                         |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| [`architecture/engine-game-contract.md`](architecture/engine-game-contract.md)   | Engine services, game module interfaces, registry ownership, and reload.                      |
+| [`architecture/subsystems.md`](architecture/subsystems.md)                       | Dependencies and boundaries between simulation, platform services, rendering, and audio.      |
+| [`architecture/modern-4plane-and-pbr.md`](architecture/modern-4plane-and-pbr.md) | 4-plane data/sim/policy/view architecture, Option D hybrid 3D shadows, and tangent-space PBR. |
+| [`architecture/modding-and-assets.md`](architecture/modding-and-assets.md)       | Pack ordering, data and control scripts, supported overrides, and current limits.             |
 
 ## Client and media guides
 

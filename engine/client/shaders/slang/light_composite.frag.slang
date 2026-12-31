@@ -163,11 +163,11 @@ FrameRenderContext buildFrameContext(int flags, bool isOutdoor, bool isCombat, b
 
     LightingBudget b = defaultLightingBudget();
     b.hdrHeadroom = hdrHeadroom;
-    b.worldAdditiveLimit = (flags & 16) != 0 ? 0.11 : 0.18;
-    b.battleAdditiveLimit = 0.11;
+    b.worldAdditiveLimit = (flags & 16) != 0 ? 0.10 : 0.12;
+    b.battleAdditiveLimit = 0.10;
     b.shadowMaxOpacity = isCombat ? 0.38 : (isOutdoor ? 0.40 : 0.48);
-    b.multiBounceLift = isOutdoor ? 0.18 : 0.14;
-    b.giCeiling = ((flags & 16) != 0 ? 0.08 : 0.12) * (hdrActive ? hdrHeadroom : 1.0);
+    b.multiBounceLift = isOutdoor ? 0.14 : 0.12;
+    b.giCeiling = ((flags & 16) != 0 ? 0.06 : 0.08) * (hdrActive ? hdrHeadroom : 1.0);
     b.spellAccentCap = isCombat ? 0.14 : 0.12;
     b.specCap = 0.095;
     b.budgetFlags = kBudgetFlagPaperRoll;
@@ -551,12 +551,13 @@ float4 main(FragmentInput input) : SV_Target0
 
     if (doGi)
     {
-        float3 incomingLin = lightAt(p, radMax, invRadSize, sd.radSingle) * lerp(0.55, 1.0, sd.ambient) +
-                             bounce(p, actor, maskToSrc, radMax, invRadSize) * sd.ambient;
+        float localVis = shadowVis * lerp(0.55, 1.0, sd.ambient);
+        float3 incomingLin = lightAt(p, radMax, invRadSize, sd.radSingle) * (kAmbientFloorWeight * localVis) +
+                             bounce(p, actor, maskToSrc, radMax, invRadSize, localVis) * sd.ambient;
         float giGain = max(params.z, 0.0) * (isOutdoor ? 0.78 : 1.0);
         giLobe += incomingLin * giGain * lumaGate;
         if (details && actor && surf.spriteHeight >= 0.0 && surf.spriteHeight < 12.0 && surf.applicable)
-            giLobe += floorBounce(p, surf.spriteHeight, maskToSrc, radMax, invRadSize) *
+            giLobe += floorBounce(p, surf.spriteHeight, maskToSrc, radMax, invRadSize, localVis) *
                       surf.inkGate * sd.ambient * saturate(params.z);
     }
 
@@ -710,9 +711,7 @@ float4 main(FragmentInput input) : SV_Target0
         return float4(outLin, result.a);
     if (shadow <= 0.0 && all(outLin == baseLin))
         return result;
-    float3 outSrgb = hdrActive ? pow(max(outLin, float3(0.0, 0.0, 0.0)),
-                                     float3(1.0 / 2.2, 1.0 / 2.2, 1.0 / 2.2))
-                               : linearToSrgb(outLin);
+    float3 outSrgb = hdrActive ? sceneRgb(outLin) : linearToSrgb(outLin);
     result.rgb = float3(outLin.r != baseLin.r ? outSrgb.r : baseSrgb.r,
                         outLin.g != baseLin.g ? outSrgb.g : baseSrgb.g,
                         outLin.b != baseLin.b ? outSrgb.b : baseSrgb.b);

@@ -30,6 +30,7 @@ set(_client_core_headers
 	ui/ui_viewmodel.hpp
 	ui/ui.hpp
 	updater/mod_store.hpp
+	updater/mod_store_service.hpp
 	updater/updater.hpp
 )
 
@@ -87,6 +88,7 @@ engine_library(engine_client
 		ui/text_shaper.cpp
 		ui/text_bidi.cpp
 		updater/mod_store.cpp
+		updater/mod_store_service.cpp
 		updater/release_parsers.cpp
 		updater/update_verify.cpp
 		updater/component_plan.cpp
@@ -156,12 +158,16 @@ if(SLANGC_EXECUTABLE)
 	foreach(_slang_src IN LISTS ENGINE_CLIENT_SLANG_FILES)
 		get_filename_component(_slang_name "${_slang_src}" NAME)
 		set(_slang_stage "")
+		set(_slang_entry "main")
 		if(_slang_name MATCHES "\\.vert\\.slang$")
 			set(_slang_stage vertex)
 		elseif(_slang_name MATCHES "\\.frag\\.slang$")
 			set(_slang_stage fragment)
 		elseif(_slang_name MATCHES "\\.comp\\.slang$")
 			set(_slang_stage compute)
+		elseif(_slang_name STREQUAL "shadow_map_pbr.slang")
+			set(_slang_stage fragment)
+			set(_slang_entry shadowMapPbrMain)
 		else()
 			continue()
 		endif()
@@ -172,7 +178,7 @@ if(SLANGC_EXECUTABLE)
 			COMMAND "${SLANGC_EXECUTABLE}"
 				-std 2026 -profile spirv_1_3 -target spirv
 				-emit-spirv-directly -fvk-use-entrypoint-name
-				-entry main -stage "${_slang_stage}"
+				-entry "${_slang_entry}" -stage "${_slang_stage}"
 				-I "${_slang_shader_dir}" "${_slang_src}" -o "${_spv_out}"
 		)
 		if(SPIRV_OPT_EXECUTABLE)

@@ -466,30 +466,17 @@ void main() {
 
     float day_factor = clamp(u_light.flags_env.y, 0.0, 1.0);
     vec3 steer = vec3(0.0);
+    bool any_rc_signal = false;
+    vec4 c0 = vec4(0.0);
     if (rc_enabled && gi_str > 0.001) {
-        bool any_rc_signal = false;
-        vec4 c0 = sample_rc_c0_receiver_aware(uv, mid_depth, any_rc_signal);
+        c0 = sample_rc_c0_receiver_aware(uv, mid_depth, any_rc_signal);
         if (any_rc_signal) {
             vec4 c1 = texture(u_rc_c1, uv);
             steer = eval_cone_steering(uv, mid_depth, c0, c1);
-            float eff_gi = gi_str * 0.70 * mix(1.0, 0.58, day_factor);
-            if (actor_mask > 0.5) {
-                float irrad = 1.0 + luma709(c0.rgb) * eff_gi;
-                float actor_gain = clamp(1.0 + 0.35 * (irrad - 1.0), 0.82, 1.14);
-                hdr *= actor_gain;
-            } else if (mid_depth > 0.0005) {
-                float rc_peak = max(c0.r, max(c0.g, c0.b));
-                float rc_min = min(c0.r, min(c0.g, c0.b));
-                float rc_chroma = (rc_peak - rc_min) / max(rc_peak, 1e-4);
-                float chroma_focus = smoothstep(0.62, 0.94, rc_chroma);
-                float water_gi_damp = (is_water && !is_battle) ? 0.55 : 1.0;
-                vec3 rc_raw = c0.rgb * (eff_gi * water_gi_damp * mix(1.0, 0.78, chroma_focus));
-                float shoulder = mix(2.2, 2.85, chroma_focus);
-                hdr += rc_raw / (vec3(1.0) + rc_raw * shoulder);
-            }
         }
     }
 
+    float ambient_vis = 1.0;
     if (actor_mask < 0.5 && mid_depth > 0.0005) {
         float outdoor_sky_lift = mix(1.0, 0.72, day_factor);
         float shadow_darken = 0.0;
@@ -525,22 +512,60 @@ void main() {
         }
         if (shadow_darken > 0.001) {
             float clamped_shadow = clamp(shadow_darken, 0.0, mix(0.52, 0.42, day_factor));
-            vec3 sky_lift = vec3(0.012, 0.018, 0.032) * (day_factor * clamped_shadow);
+            float black_gate = smoothstep(0.001, 0.025, max(hdr.r, max(hdr.g, hdr.b)));
+            vec3 sky_lift = vec3(0.012, 0.018, 0.032) * (day_factor * clamped_shadow * black_gate);
             hdr = hdr * (1.0 - clamped_shadow) + sky_lift;
+            ambient_vis *= (1.0 - clamped_shadow);
         }
         // Skip crevice horizon AO and wall occlusion reveal on open water pixels (saves 24 fetches/px).
         if (!(is_water && !is_battle)) {
             if (ao_str > 0.001) {
                 float ao = eval_horizon_ao(uv, mid_depth);
-                hdr *= (1.0 - clamp(ao * ao_str * 0.45, 0.0, 0.55));
+                float ao_darken = clamp(ao * ao_str * 0.45, 0.0, 0.55);
+                hdr *= (1.0 - ao_darken);
+                ambient_vis *= (1.0 - ao_darken);
+            }
+            if (any_rc_signal) {
+                // Couple RC GI bounce against the 0.72 ambient floor and local AO/shadow;
+                // cap unlit non-local-light gain at <= 1.05x.
+                float eff_gi = gi_str * 0.72 * mix(1.0, 0.58, day_factor) * mix(1.0, ambient_vis, 0.55);
+                float rc_peak = max(c0.r, max(c0.g, c0.b));
+                float rc_min = min(c0.r, min(c0.g, c0.b));
+                float rc_chroma = (rc_peak - rc_min) / max(rc_peak, 1e-4);
+                float chroma_focus = smoothstep(0.62, 0.94, rc_chroma);
+                vec3 rc_raw = c0.rgb * (eff_gi * mix(1.0, 0.78, chroma_focus));
+                float shoulder = mix(2.4, 3.0, chroma_focus);
+                vec3 rc_bounce = rc_raw / (vec3(1.0) + rc_raw * shoulder);
+                float emitter_gate = smoothstep(0.10, 0.40, rc_peak);
+                float bounce_gate = smoothstep(0.001, 0.020, max(hdr.r, max(hdr.g, hdr.b)));
+                vec3 unlit_cap = hdr * 0.05;
+                vec3 local_cap = vec3(0.12);
+                hdr += min(rc_bounce, mix(unlit_cap, local_cap, emitter_gate)) * bounce_gate;
             }
             hdr = eval_planar_reflection(uv, hdr, rcv, false);
             hdr = eval_occlusion_reveal(uv, hdr, rcv);
         } else {
+            if (any_rc_signal) {
+                float eff_gi = gi_str * 0.72 * 0.55 * mix(1.0, 0.58, day_factor) * mix(1.0, ambient_vis, 0.55);
+                vec3 rc_raw = c0.rgb * eff_gi;
+                vec3 rc_bounce = rc_raw / (vec3(1.0) + rc_raw * 2.6);
+                float rc_peak = max(c0.r, max(c0.g, c0.b));
+                float emitter_gate = smoothstep(0.10, 0.40, rc_peak);
+                float bounce_gate = smoothstep(0.001, 0.020, max(hdr.r, max(hdr.g, hdr.b)));
+                hdr += min(rc_bounce, mix(hdr * 0.05, vec3(0.08), emitter_gate)) * bounce_gate;
+            }
             hdr = eval_planar_reflection(uv, hdr, rcv, true);
         }
-    } else if (actor_mask > 0.5 && (modern_lighting || gi_str > 0.001)) {
-        hdr = eval_actor_silhouette_aa(uv, hdr);
+    } else if (actor_mask > 0.5) {
+        if (any_rc_signal) {
+            float eff_gi = gi_str * 0.72 * mix(1.0, 0.58, day_factor);
+            float irrad = 1.0 + luma709(c0.rgb) * eff_gi;
+            float actor_gain = clamp(1.0 + 0.25 * (irrad - 1.0), 0.84, 1.04);
+            hdr *= actor_gain;
+        }
+        if (modern_lighting || gi_str > 0.001) {
+            hdr = eval_actor_silhouette_aa(uv, hdr);
+        }
     }
 
     out_lit = vec4(hdr, base_hdr.a);

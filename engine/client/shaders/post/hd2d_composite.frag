@@ -13,10 +13,10 @@ layout(std140, set = 3, binding = 0) uniform Hd2dCompositeUniforms {
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 out_color;
 
-const float kInvReinhardWhite = 1.6;
-const float kInvAcesWhite = 3.16 / 2.54;
-const vec3 kInvAgxWhite = vec3(1.69498102, 1.69432007, 1.69427920);
-const float kInvKhronosWhite = 1.15062762;
+// Neutral 18%-grey midtone pre-exposure anchors for alternate tonemappers (zero SDR white-point inflation).
+const float kReinhardMidtoneAnchor = 1.14728;
+const float kAcesMidtoneAnchor = 0.723;
+const float kAgxMidtoneAnchor = 0.84;
 
 float luma709(vec3 c) {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -62,14 +62,13 @@ vec3 TonemapAgx(vec3 rgb, float headroom) {
     return clamp(pow(max(outset, vec3(0.0)), vec3(2.2)), vec3(0.0), vec3(1.0)) * h;
 }
 
+// Palette-preserving Khronos-shoulder derivative: omits the 0.04 glTF dielectric dark-toe subtraction
+// so darks and midtones below 0.80 linear remain strictly 1:1 (CIEDE2000 = 0.000) with smooth HDR roll-off.
 vec3 tonemapKhronosPbrNeutral(vec3 rgb, float headroom) {
     float h = max(headroom, 1.0);
     vec3 color = max(rgb, vec3(0.0)) / h;
-    const float startCompression = 0.8 - 0.04;
+    const float startCompression = 0.80;
     const float desaturation = 0.15;
-    float x = min(color.r, min(color.g, color.b));
-    float offset = x < 0.08 ? (x - 6.25 * x * x) : 0.04;
-    color = max(color - vec3(offset), vec3(0.0));
     float peak = max(color.r, max(color.g, color.b));
     if (peak < startCompression) {
         return clamp(color, vec3(0.0), vec3(1.0)) * h;
@@ -83,20 +82,20 @@ vec3 tonemapKhronosPbrNeutral(vec3 rgb, float headroom) {
 
 vec3 apply_scene_tonemap(vec3 lin, int tone_op, float headroom, bool sdr) {
     if (tone_op == 1) {
-        vec3 mapped = TonemapReinhard(lin, headroom);
-        return sdr ? clamp(mapped * kInvReinhardWhite, vec3(0.0), vec3(1.0)) : mapped;
+        vec3 mapped = TonemapReinhard(lin * (sdr ? kReinhardMidtoneAnchor : 1.0), headroom);
+        return clamp(mapped, vec3(0.0), vec3(headroom));
     }
     if (tone_op == 2) {
-        vec3 mapped = TonemapAces(lin, headroom);
-        return sdr ? clamp(mapped * kInvAcesWhite, vec3(0.0), vec3(1.0)) : mapped;
+        vec3 mapped = TonemapAces(lin * (sdr ? kAcesMidtoneAnchor : 1.0), headroom);
+        return clamp(mapped, vec3(0.0), vec3(headroom));
     }
     if (tone_op == 3) {
-        vec3 mapped = TonemapAgx(lin, headroom);
-        return sdr ? clamp(mapped * kInvAgxWhite, vec3(0.0), vec3(1.0)) : mapped;
+        vec3 mapped = TonemapAgx(lin * (sdr ? kAgxMidtoneAnchor : 1.0), headroom);
+        return clamp(mapped, vec3(0.0), vec3(headroom));
     }
     if (tone_op == 4) {
-        vec3 mapped = tonemapKhronosPbrNeutral(lin, headroom);
-        return sdr ? clamp(mapped * kInvKhronosWhite, vec3(0.0), vec3(1.0)) : mapped;
+        // Khronos PBR Neutral: strictly 1:1 below 0.76 linear with zero SDR white-point inflation.
+        return clamp(tonemapKhronosPbrNeutral(lin, headroom), vec3(0.0), vec3(headroom));
     }
     return clamp(lin, vec3(0.0), vec3(headroom));
 }
@@ -143,6 +142,11 @@ vec3 apply_color_grade(vec3 c, int grade) {
         dot(c, vec3(0.349, 0.686, 0.168)),
         dot(c, vec3(0.272, 0.534, 0.131)));
     return max(mix(c, sepia, 0.85), vec3(0.0));
+}
+
+vec3 linear_to_srgb(vec3 lin) {
+    vec3 c = clamp(lin, vec3(0.0), vec3(1.0));
+    return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - vec3(0.055), step(vec3(0.0031308), c));
 }
 
 vec3 linear_to_pq_st2084(vec3 linear_nits) {
@@ -263,7 +267,7 @@ void main() {
         out_rgb = linear_to_pq_st2084(nits);
     } else {
         out_rgb = u_post.output_params.x > 0.5
-            ? pow(clamp(mapped, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2))
+            ? linear_to_srgb(mapped)
             : clamp(mapped, vec3(0.0), vec3(1.0));
     }
     if (split_active) {
