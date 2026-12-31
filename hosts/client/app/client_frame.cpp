@@ -380,12 +380,14 @@ void Client::ProjectModGuiTree(const sim::ModGuiTree& tree) {
     pending.reserve(tree.NodeCount());
     for (const auto anchor :
          {ModGuiAnchor::Top, ModGuiAnchor::Left, ModGuiAnchor::Center, ModGuiAnchor::Right, ModGuiAnchor::Screen}) {
-        if (const auto* root = tree.Find(ModGuiTree::RootId(anchor))) pending.append_range(root->children);
+        if (const auto* root = tree.Find(ModGuiTree::RootId(anchor))) {
+            pending.insert(pending.end(), root->children.begin(), root->children.end());
+        }
     }
     for (usize index = 0; index < pending.size(); ++index) {
         const auto* node = tree.Find(pending[index]);
         if (!node || !node->visible) continue;
-        pending.append_range(node->children);
+        pending.insert(pending.end(), node->children.begin(), node->children.end());
         widgets.push_back({.id = IntToStr(node->id),
                            .parent_id = ModGuiTree::IsRootId(node->parent_id) ? Str{} : IntToStr(node->parent_id),
                            .owner_pack = node->owner_mod,
