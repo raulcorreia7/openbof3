@@ -38,6 +38,7 @@ constexpr f32 kPsxNearZ = 512.0f;
 constexpr f32 kPsxFarZ = 16384.0f;
 constexpr u32 kLayerInactive = 10u;
 constexpr u32 kLayerGameUi = 11u;
+constexpr u32 kLayerBackdrop = 1u;
 
 [[nodiscard]] constexpr u8 MapAbrToBlend(u32 abr) noexcept {
     constexpr std::array<u8, 4u> kMap{sdk::kBlendAlpha, sdk::kBlendAdditive, sdk::kBlendSubtractive,
@@ -60,6 +61,20 @@ constexpr u32 kLayerGameUi = 11u;
 [[nodiscard]] constexpr bool SameScissor(const sdk::ScissorRect& a, const sdk::ScissorRect& b) noexcept {
     if (a.enabled != b.enabled) return false;
     return !a.enabled || (a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h);
+}
+
+// Opaque world terrain, raised props, and actors write receiver depth for the cascaded sun shadows.
+// Depth testing stays off so the retail GP0 painter's order resolves coplanar decals and sprites; the
+// depth buffer then holds the frontmost painted surface. Backdrops, UI, effects, water, and every
+// semi-transparent pass never write depth, and vanilla (no HD lighting) never writes depth at all.
+[[nodiscard]] constexpr bool WritesSceneDepth(u32 layer, u8 blend, bool semi_flag, const sdk::DrawMeta& meta,
+                                              bool hd_lighting) noexcept {
+    if (!hd_lighting || semi_flag || blend != sdk::kBlendAlpha || layer == kLayerBackdrop || layer >= kLayerInactive) {
+        return false;
+    }
+    const auto render_class = static_cast<sdk::RenderClass>(meta.render_class);
+    return render_class == sdk::RenderClass::Terrain || render_class == sdk::RenderClass::RaisedProp ||
+           render_class == sdk::RenderClass::Actor;
 }
 
 [[nodiscard]] constexpr bool SameMetaClass(const sdk::DrawMeta& a, const sdk::DrawMeta& b) noexcept {
@@ -642,6 +657,8 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
                 .proto = sdk::MeshDraw{.texture_id = tex_id,
                                        .layer = layer,
                                        .blend = blend,
+                                       .depth_write =
+                                           WritesSceneDepth(layer, blend, semi_flag, meta, eff_policy.hd_lighting),
                                        .abr_mode = abr_mode,
                                        .semi_transparent = semi_flag,
                                        .scissor = scissor},

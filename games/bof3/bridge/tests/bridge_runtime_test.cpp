@@ -549,6 +549,9 @@ struct CellCapture {
         f32 min_u = 10.0f;
         f32 max_u = -10.0f;
         u32 verts = 0u;
+        u32 depth_write_draws = 0u;
+        u32 depth_test_draws = 0u;
+        u32 total_draws = 0u;
     };
     UvCapture uv{};
     sdk::RenderServiceTable render{};
@@ -573,6 +576,9 @@ struct CellCapture {
         render.draw_meshes = [](void* h, const sdk::MeshDraw* meshes, usize count) -> bool {
             auto* c = static_cast<UvCapture*>(h);
             for (usize m = 0u; m < count; ++m) {
+                ++c->total_draws;
+                if (meshes[m].depth_write) ++c->depth_write_draws;
+                if (meshes[m].depth_test) ++c->depth_test_draws;
                 for (usize i = 0u; i < meshes[m].vertex_count; ++i) {
                     const f32 u = meshes[m].vertices[i].uv.x;
                     c->min_u = std::min(c->min_u, u);
@@ -675,6 +681,38 @@ TEST_CASE_FIXTURE(CellCapture, "VideoBridge anchors crossed foliage at the commo
     video.FlushToEngine(&services, 1280u, 720u, false);
     CHECK(uv.owner.render_class == ENGINE_RENDER_CLASS_RAISED_PROP);
     CHECK(uv.owner.support_y == doctest::Approx(28.0f / 240.0f));
+    CHECK(uv.depth_write_draws == uv.total_draws);
+    CHECK(uv.depth_test_draws == 0u);
+}
+
+TEST_CASE_FIXTURE(CellCapture, "VideoBridge writes receiver depth only for opaque world geometry under HD lighting") {
+    const std::array<u32, 4> opaque_tri{0x20804020u, 0x00100010u, 0x00100050u, 0x00500010u};
+    const std::array<u32, 4> semi_tri{0x22804020u, 0x00100010u, 0x00100050u, 0x00500010u};
+
+    video.BeginFrame();
+    video.SetDrawBucket(psx::DrawBucket::FieldScene);
+    REQUIRE(video.PushPrim(opaque_tri.data(), static_cast<i32>(opaque_tri.size())) == 4);
+    REQUIRE(video.PushPrim(semi_tri.data(), static_cast<i32>(semi_tri.size())) == 4);
+    video.SetDrawBucket(psx::DrawBucket::Effect);
+    REQUIRE(video.PushPrim(opaque_tri.data(), static_cast<i32>(opaque_tri.size())) == 4);
+    video.SetDrawBucket(psx::DrawBucket::GameUI);
+    REQUIRE(video.PushPrim(opaque_tri.data(), static_cast<i32>(opaque_tri.size())) == 4);
+    video.SetDrawBucket(psx::DrawBucket::Backdrop);
+    REQUIRE(video.PushPrim(opaque_tri.data(), static_cast<i32>(opaque_tri.size())) == 4);
+    video.EndFrame();
+
+    // HD lighting enabled: only the single opaque FieldScene terrain triangle writes depth; depth_test stays false.
+    video.FlushToEngine(&services, 1280u, 720u, false);
+    CHECK(uv.total_draws == 5u);
+    CHECK(uv.depth_write_draws == 1u);
+    CHECK(uv.depth_test_draws == 0u);
+
+    // Strict --vanilla: zero depth writes and zero depth tests.
+    uv = {};
+    video.FlushToEngine(&services, 1280u, 720u, true);
+    CHECK(uv.total_draws == 5u);
+    CHECK(uv.depth_write_draws == 0u);
+    CHECK(uv.depth_test_draws == 0u);
 }
 
 TEST_CASE("CARD2 PsyQ compatibility ABI uses void signatures matching libcard") {

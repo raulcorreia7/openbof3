@@ -1,6 +1,7 @@
 #include <engine/client/render/shader_contracts.hpp>
 #include <engine/client/render/world_lighting.hpp>
 #include <engine/core/math/color.hpp>
+#include <engine/core/math/vector.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include <algorithm>
@@ -216,18 +217,8 @@ constexpr std::array<WeatherPaletteEntry, kWeatherPresetCount> kWeatherPalettes{
     return std::max(0.0f, rgb.x * kLumaR + rgb.y * kLumaG + rgb.z * kLumaB);
 }
 
-[[nodiscard]] Vec3 SafeNormalize3(Vec3 v, Vec3 fallback) noexcept {
-    const f32 len_sq = v.x * v.x + v.y * v.y + v.z * v.z;
-    if (!std::isfinite(len_sq) || len_sq < kEpsilon * kEpsilon) return fallback;
-    const f32 inv = 1.0f / std::sqrt(len_sq);
-    return Vec3{v.x * inv, v.y * inv, v.z * inv};
-}
-
-[[nodiscard]] Vec2 SafeNormalize2(Vec2 v, Vec2 fallback) noexcept {
-    const f32 len_sq = v.x * v.x + v.y * v.y;
-    if (!std::isfinite(len_sq) || len_sq < kEpsilon * kEpsilon) return fallback;
-    const f32 inv = 1.0f / std::sqrt(len_sq);
-    return Vec2{v.x * inv, v.y * inv};
+template <class V> [[nodiscard]] V SafeNormalizeOr(V v, V fallback) noexcept {
+    return core::math::SafeNormalize(v, fallback, kEpsilon * kEpsilon);
 }
 
 [[nodiscard]] Vec3 ResolveSunDirection(const sim::SceneEnvironment& env) noexcept {
@@ -239,10 +230,10 @@ constexpr std::array<WeatherPaletteEntry, kWeatherPresetCount> kWeatherPalettes{
         const f32 phase = ((hour - kSolarRiseHour) / kSolarNoonHour) * kPi;
         const f32 elev = std::max(kShadowMinSunElev, std::abs(std::sin(phase)));
         const f32 az = std::cos(phase);
-        return SafeNormalize3(Vec3{az * kSolarAzScale, elev, kSolarDepthZ}, kDefaultSunDir);
+        return SafeNormalizeOr(Vec3{az * kSolarAzScale, elev, kSolarDepthZ}, kDefaultSunDir);
     }
     const Vec3 toward_sun = raw.y < -kEpsilon ? Vec3{-raw.x, -raw.y, -raw.z} : raw;
-    return SafeNormalize3(toward_sun, kDefaultSunDir);
+    return SafeNormalizeOr(toward_sun, kDefaultSunDir);
 }
 
 constexpr f32 kSmoothstepCoeffA = 3.0f;
@@ -255,14 +246,14 @@ constexpr f32 kSmoothstepCoeffA = 3.0f;
 }
 
 [[nodiscard]] Vec2 BlendDirShortestArc(Vec2 from, Vec2 to, f32 alpha) noexcept {
-    const Vec2 a = SafeNormalize2(from, kDefaultSunCastDir);
-    const Vec2 b = SafeNormalize2(to, a);
+    const Vec2 a = SafeNormalizeOr(from, kDefaultSunCastDir);
+    const Vec2 b = SafeNormalizeOr(to, a);
     const f32 dot_v = std::clamp(a.x * b.x + a.y * b.y, -1.0f, 1.0f);
     const f32 cross_v = a.x * b.y - a.y * b.x;
     const f32 delta = std::atan2(cross_v, dot_v) * std::clamp(alpha, 0.0f, 1.0f);
     const f32 c = std::cos(delta);
     const f32 s = std::sin(delta);
-    return SafeNormalize2(Vec2{a.x * c - a.y * s, a.x * s + a.y * c}, b);
+    return SafeNormalizeOr(Vec2{a.x * c - a.y * s, a.x * s + a.y * c}, b);
 }
 
 struct LightCandidate {
@@ -403,8 +394,8 @@ WorldCameraAnchor BuildWorldCameraAnchor(Vec3 target, Vec3 right, Vec3 forward, 
     const f32 dist = std::isfinite(distance) ? std::max(kMinAnchorDist, distance) : kMinAnchorDist;
     const f32 hfx = std::isfinite(half_focal_x) ? std::max(kMinHalfFocal, half_focal_x) : 1.0f;
     const f32 hfy = std::isfinite(half_focal_y) ? std::max(kMinHalfFocal, half_focal_y) : 1.0f;
-    const Vec2 r_dir = SafeNormalize2(Vec2{right.x, right.z}, Vec2{1.0f, 0.0f});
-    const Vec2 f_dir = SafeNormalize2(Vec2{forward.x, forward.z}, Vec2{0.0f, -1.0f});
+    const Vec2 r_dir = SafeNormalizeOr(Vec2{right.x, right.z}, Vec2{1.0f, 0.0f});
+    const Vec2 f_dir = SafeNormalizeOr(Vec2{forward.x, forward.z}, Vec2{0.0f, -1.0f});
     return WorldCameraAnchor{
         .world_xz = Vec2{std::isfinite(target.x) ? target.x : 0.0f, std::isfinite(target.z) ? target.z : 0.0f},
         .world_span = Vec2{dist / hfx, dist / hfy},
@@ -551,7 +542,7 @@ CharacterShadowProjection SolveCharacterShadow(Vec2 foot_screen_px, f32 radius_p
 
     const f32 sun_elev = std::clamp(lighting.sun_direction.y, kShadowMinSunElev, 1.0f);
     const Vec2 sun_cast_dir =
-        SafeNormalize2(ProjectSunShadow(lighting.sun_direction, lighting.camera_anchor), kDefaultSunCastDir);
+        SafeNormalizeOr(ProjectSunShadow(lighting.sun_direction, lighting.camera_anchor), kDefaultSunCastDir);
     const f32 sun_weight = lighting.sun_intensity * std::max(kShadowMinSunLuma, Luma(lighting.sun_color));
 
     Vec2 weighted_dir = sun_cast_dir * sun_weight;
@@ -576,7 +567,7 @@ CharacterShadowProjection SolveCharacterShadow(Vec2 foot_screen_px, f32 radius_p
         const f32 local_weight =
             atten * light.intensity * std::max(kShadowMinLocalLuma, Luma(light.linear_color)) * kShadowLocalBoost;
         const f32 overhead_factor = Smoothstep(0.0f, kShadowOverheadRadiusUv, dist);
-        const Vec2 away_dir = SafeNormalize2(Vec2{delta_uv.x, delta_uv.y * kShadowIsoYScale}, sun_cast_dir);
+        const Vec2 away_dir = SafeNormalizeOr(Vec2{delta_uv.x, delta_uv.y * kShadowIsoYScale}, sun_cast_dir);
         weighted_dir += away_dir * (local_weight * overhead_factor);
         total_direct += local_weight;
         overhead_accum += local_weight * (1.0f - overhead_factor);
@@ -590,7 +581,7 @@ CharacterShadowProjection SolveCharacterShadow(Vec2 foot_screen_px, f32 radius_p
     }
 
     const f32 overhead_ratio = std::clamp(overhead_accum / std::max(kEpsilon, total_direct), 0.0f, 1.0f);
-    out.cast_dir_2d = SafeNormalize2(weighted_dir, sun_cast_dir);
+    out.cast_dir_2d = SafeNormalizeOr(weighted_dir, sun_cast_dir);
     const f32 eff_height = height_px > 0.0f ? height_px : radius_px * 2.0f;
     const f32 elev_stretch =
         std::clamp((1.0f / sun_elev) * kShadowBaseLenScale, kShadowMinLenFactor, kShadowMaxLenFactor);
@@ -680,25 +671,13 @@ UnifiedSceneHdUniforms BuildUnifiedSceneHdUniforms(const WorldLightingState& lig
     return u;
 }
 
-namespace {
-
-[[nodiscard]] f32 Dot3(Vec3 a, Vec3 b) noexcept {
-    return a.x * b.x + a.y * b.y + a.z * b.z;
-}
-
-[[nodiscard]] Vec3 Cross3(Vec3 a, Vec3 b) noexcept {
-    return Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-}
-
-} // namespace
-
 gfx::ShadowCascadeHostUniforms BuildShadowCascadeHostUniforms(const ShadowCameraView& cam,
                                                               const WorldLightingState& lighting, u32 atlas_resolution,
                                                               bool enabled, bool use_poisson) noexcept {
     gfx::ShadowCascadeHostUniforms out{};
     const u32 safe_res = std::max(64u, atlas_resolution);
     const f32 inv_res = 1.0f / static_cast<f32>(safe_res);
-    const Vec3 light_dir = SafeNormalize3(lighting.sun_direction, kDefaultSunDir);
+    const Vec3 light_dir = SafeNormalizeOr(lighting.sun_direction, kDefaultSunDir);
     out.light_dir_and_count = {light_dir.x, light_dir.y, light_dir.z, 0.0f};
     out.shadow_params = {0.0f, inv_res, 0.5f, 0.0f};
 
@@ -708,23 +687,25 @@ gfx::ShadowCascadeHostUniforms BuildShadowCascadeHostUniforms(const ShadowCamera
 
     constexpr f32 kMaxShadowRange = 96.0f;
     constexpr f32 kSplitLambda = 0.65f;
-    constexpr f32 kNormalOffsetBias = 1.5f;
-    constexpr f32 kSlopeDepthBias = 0.0008f;
-    constexpr f32 kConstantDepthBias = 0.0003f;
-    constexpr f32 kPcfRadiusTexels = 1.35f;
-    constexpr f32 kCasterBackPull = 48.0f;
-    constexpr f32 kDepthPadding = 12.0f;
+    constexpr f32 kNormalOffsetBias = 2.25f;
+    constexpr f32 kSlopeDepthBias = 0.0020f;
+    constexpr f32 kConstantDepthBias = 0.0012f;
+    constexpr f32 kPcfRadiusTexels = 1.50f;
+    constexpr f32 kMaxCasterBackPull = 48.0f;
+    constexpr f32 kMaxDepthPadding = 12.0f;
 
-    const f32 near_z = std::max(0.1f, cam.near_plane);
-    const f32 far_z = std::clamp(cam.far_plane, near_z + 4.0f, kMaxShadowRange);
+    const f32 near_z = std::max(0.01f, cam.near_plane);
+    const f32 min_far_z = near_z + std::max(0.05f, near_z * 2.0f);
+    const f32 far_z = std::clamp(cam.far_plane, min_far_z, kMaxShadowRange);
+    const f32 scene_span = std::max(far_z - near_z, 0.05f);
     const f32 inv_fx = 1.0f / std::max(0.1f, cam.focal_x);
     const f32 inv_fy = 1.0f / std::max(0.1f, cam.focal_y);
 
     // Light view orthonormal basis: +Z points along light propagation (-light_dir) into scene.
-    const Vec3 l_fwd = SafeNormalize3(Vec3{-light_dir.x, -light_dir.y, -light_dir.z}, Vec3{-0.35f, -0.85f, -0.40f});
+    const Vec3 l_fwd = SafeNormalizeOr(Vec3{-light_dir.x, -light_dir.y, -light_dir.z}, Vec3{-0.35f, -0.85f, -0.40f});
     const Vec3 ref_up = std::abs(l_fwd.y) < 0.98f ? Vec3{0.0f, 1.0f, 0.0f} : Vec3{1.0f, 0.0f, 0.0f};
-    const Vec3 l_right = SafeNormalize3(Cross3(ref_up, l_fwd), Vec3{1.0f, 0.0f, 0.0f});
-    const Vec3 l_up = SafeNormalize3(Cross3(l_fwd, l_right), Vec3{0.0f, 1.0f, 0.0f});
+    const Vec3 l_right = SafeNormalizeOr(core::math::Cross(ref_up, l_fwd), Vec3{1.0f, 0.0f, 0.0f});
+    const Vec3 l_up = SafeNormalizeOr(core::math::Cross(l_fwd, l_right), Vec3{0.0f, 1.0f, 0.0f});
 
     const f32 tile_res = std::max(32.0f, static_cast<f32>(safe_res) * 0.5f);
     std::array<f32, gfx::kMaxShadowCascades + 1u> splits{};
@@ -759,24 +740,27 @@ gfx::ShadowCascadeHostUniforms BuildShadowCascadeHostUniforms(const ShadowCamera
         }
         center *= (1.0f / 8.0f);
 
-        f32 radius = 1.0f;
+        f32 radius = std::max(1e-3f, (s_far - s_near) * 0.25f);
         for (const Vec3& pt : corners) {
             const Vec3 d = pt - center;
-            radius = std::max(radius, std::sqrt(Dot3(d, d)));
+            radius = std::max(radius, core::math::Length(d));
         }
-        radius = std::ceil(radius * 4.0f) * 0.25f;
+        const f32 quant_step = std::max(1e-4f, std::exp2(std::floor(std::log2(radius)) - 4.0f));
+        radius = std::ceil(radius / quant_step) * quant_step;
 
         const f32 texel_world = (2.0f * radius) / tile_res;
-        const f32 cx = Dot3(center, l_right);
-        const f32 cy = Dot3(center, l_up);
-        const f32 cz = Dot3(center, l_fwd);
+        const f32 cx = core::math::Dot(center, l_right);
+        const f32 cy = core::math::Dot(center, l_up);
+        const f32 cz = core::math::Dot(center, l_fwd);
         const f32 snapped_x = std::floor(cx / texel_world + 0.5f) * texel_world;
         const f32 snapped_y = std::floor(cy / texel_world + 0.5f) * texel_world;
 
-        const f32 z_min = cz - radius - kCasterBackPull;
-        const f32 z_max = cz + radius + kDepthPadding;
-        const f32 inv_r = 1.0f / std::max(radius, 1e-3f);
-        const f32 inv_z = 1.0f / std::max(z_max - z_min, 1e-3f);
+        const f32 back_pull = std::clamp(std::max(radius * 4.0f, scene_span * 1.5f), 0.25f, kMaxCasterBackPull);
+        const f32 depth_pad = std::clamp(std::max(radius * 0.75f, scene_span * 0.25f), 0.05f, kMaxDepthPadding);
+        const f32 z_min = cz - radius - back_pull;
+        const f32 z_max = cz + radius + depth_pad;
+        const f32 inv_r = 1.0f / std::max(radius, 1e-4f);
+        const f32 inv_z = 1.0f / std::max(z_max - z_min, 1e-4f);
 
         // Row-major orthographic lightViewProj mapping worldPos -> Vulkan clip space (ndc.x/y in [-1,1], ndc.z in
         // [0,1]).
@@ -786,7 +770,8 @@ gfx::ShadowCascadeHostUniforms BuildShadowCascadeHostUniforms(const ShadowCamera
         dst.light_view_proj[2] = {l_fwd.x * inv_z, l_fwd.y * inv_z, l_fwd.z * inv_z, -z_min * inv_z};
         dst.light_view_proj[3] = {0.0f, 0.0f, 0.0f, 1.0f};
 
-        const f32 blend_margin = std::max(0.5f, (s_far - s_near) * 0.15f);
+        const f32 slice_span = std::max(s_far - s_near, 1e-3f);
+        const f32 blend_margin = std::clamp(slice_span * 0.15f, 1e-3f, std::min(4.0f, slice_span * 0.35f));
         dst.split_depths_and_texel = {s_near, s_far, texel_world, blend_margin};
         dst.bias_and_pcf = {kNormalOffsetBias, kSlopeDepthBias, kConstantDepthBias,
                             kPcfRadiusTexels + 0.25f * static_cast<f32>(c)};

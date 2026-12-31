@@ -15,6 +15,8 @@
 
 namespace client {
 
+struct LightAoUniforms;
+
 namespace internal {
 
 struct BatchDrawMeta {
@@ -88,6 +90,7 @@ struct Renderer::Impl {
     bool shadow_atlas_is_depth = true;
     gfx::ShadowCascadeHostUniforms shadow_cascade_ubo{};
     bool shadow_atlas_has_casters = false;
+    internal::u64 logged_shadow_cascade_state = ~internal::u64{0};
     struct ShadowAtlasCasterDraw {
         internal::BufferHandle vb{};
         internal::BufferHandle ib{};
@@ -304,6 +307,7 @@ struct Renderer::Impl {
                                   std::vector<internal::Batch>& out_batches);
     void CollectShadowAtlasMeshCasters(const sim::RenderFrameOutput& frame, const internal::DrawMetaIndex& meta_idx,
                                        internal::usize retained_start, internal::usize world_start);
+    void LogShadowCascadeState();
     void UploadShadowAtlasPass(const sim::RenderFrameOutput& frame, internal::UVec2 size, f32 shadow_dt,
                                internal::usize quad_batch_start, internal::usize retained_batch_start,
                                internal::usize world_batch_start, internal::usize fx_batch_start);
@@ -323,6 +327,9 @@ struct Renderer::Impl {
                    DrawBatchState& state);
     bool RenderBatchRange(internal::CommandListHandle cmd, const BatchRangeDesc& desc);
     bool RenderRadianceCascadesPass(internal::CommandListHandle cmd, internal::UVec2 extent);
+    [[nodiscard]] internal::Vec2 ActiveCameraClipRange() const noexcept;
+    [[nodiscard]] bool HasSampledSceneDepth() const noexcept;
+    [[nodiscard]] LightAoUniforms BuildLightAoUniforms(internal::UVec2 extent, bool use_rc) const noexcept;
     bool RenderLightingAoShadowPass(internal::CommandListHandle cmd, internal::UVec2 extent, bool use_rc);
     bool RenderBloomPasses(internal::CommandListHandle cmd, internal::TextureHandle source_hdr);
     bool RenderCompositePass(internal::CommandListHandle cmd, internal::TextureHandle target,

@@ -1,4 +1,6 @@
 #include <engine/core/hash.hpp>
+#include <engine/core/log/log.hpp>
+#include <engine/core/math/vector.hpp>
 
 #include "renderer_impl.hpp"
 
@@ -6,6 +8,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <format>
 
 namespace client::internal {
 PipelineHandle CreateReceiverPreservingHdrPipeline(Device& device, Span<const byte> vertex_spirv,
@@ -273,6 +276,40 @@ IndexQuadAndRetainedDrawMeta(const sim::RenderFrameOutput& frame, Scene& scene,
     return idx;
 }
 
+// Tightens shadow camera clip planes to the active dynamic caster depth span snapped to half-octave
+// steps so compact and large worlds both get crisp cascade texel density without split swimming.
+[[nodiscard]] ShadowCameraView FitShadowCameraToCasters(const WorldCameraBasis& cam,
+                                                        Span<const Vertex> caster_verts) noexcept {
+    ShadowCameraView view{
+        .eye = cam.eye,
+        .right = cam.right,
+        .up = cam.up,
+        .forward = cam.forward,
+        .focal_x = cam.focal_x,
+        .focal_y = cam.focal_y,
+        .near_plane = cam.near_plane,
+        .far_plane = cam.far_plane,
+    };
+    if (caster_verts.empty()) return view;
+    f32 min_z = cam.far_plane;
+    f32 max_z = 0.0f;
+    for (const Vertex& v : caster_verts) {
+        const f32 cz = core::math::Dot(v.position - cam.eye, cam.forward);
+        if (std::isfinite(cz) && cz > 0.0f) {
+            min_z = std::min(min_z, cz);
+            max_z = std::max(max_z, cz);
+        }
+    }
+    if (!(max_z > cam.near_plane)) return view;
+    const f32 safe_min = std::max(cam.near_plane, min_z * 0.90f);
+    const f32 safe_max = std::max(safe_min + 0.05f, max_z * 1.15f);
+    const f32 snapped_near = std::exp2(std::floor(std::log2(safe_min) * 2.0f) * 0.5f);
+    const f32 snapped_far = std::exp2(std::ceil(std::log2(safe_max) * 2.0f) * 0.5f);
+    view.near_plane = std::clamp(snapped_near, cam.near_plane, cam.far_plane);
+    view.far_plane = std::clamp(snapped_far, view.near_plane + 0.05f, cam.far_plane);
+    return view;
+}
+
 } // namespace
 
 std::vector<ResolvedSpriteMeta> Renderer::Impl::BuildSortedSpriteMetaList(const sim::RenderFrameOutput& frame,
@@ -385,6 +422,8 @@ void Renderer::Impl::CollectShadowAtlasMeshCasters(const sim::RenderFrameOutput&
         });
     }
 
+    const usize retained_caster_count = shadow_atlas_casters.size();
+
     for (usize mi = 0u; mi < frame.world_meshes.size(); ++mi) {
         const sim::SceneMesh& mesh = frame.world_meshes[mi];
         if (!mesh.depth_write || mesh.blend != sim::BlendMode::Alpha || mesh.layer >= kUiOverlayMinLayer ||
@@ -433,6 +472,13 @@ void Renderer::Impl::CollectShadowAtlasMeshCasters(const sim::RenderFrameOutput&
     shadow_atlas_has_casters = !shadow_atlas_casters.empty();
     if (!shadow_atlas_has_casters) {
         shadow_cascade_ubo.shadow_params.w = 0.0f;
+        return;
+    }
+    if (retained_caster_count == 0u && !shadow_caster_verts.empty()) {
+        const bool use_poisson = (csm_flags & gfx::kShadowFlagPoissonPcf) != 0u;
+        const ShadowCameraView fitted_cam = FitShadowCameraToCasters(active_world_cam, shadow_caster_verts);
+        shadow_cascade_ubo = BuildShadowCascadeHostUniforms(fitted_cam, world_lighting,
+                                                            ResolveShadowAtlasResolution(caps), true, use_poisson);
     }
 }
 
@@ -865,7 +911,21 @@ void Renderer::Impl::UploadShadowAtlasPass(const sim::RenderFrameOutput& frame, 
     }
 
     CollectShadowAtlasMeshCasters(frame, meta_idx, retained_batch_start, world_batch_start);
+    LogShadowCascadeState();
     SolveShadows(size, shadow_dt);
+}
+
+// Debug-level trace of the per-area sun cascade state (casters, cascades, flags), logged on change only.
+void Renderer::Impl::LogShadowCascadeState() {
+    const u32 flags = std::bit_cast<u32>(shadow_cascade_ubo.shadow_params.w);
+    const auto cascades = static_cast<u32>(shadow_cascade_ubo.light_dir_and_count.w);
+    const auto casters = static_cast<u32>(shadow_atlas_casters.size());
+    const u64 state =
+        core::Fnv1a64MixU64(core::Fnv1a64MixU64(core::Fnv1a64MixU64(active_area_id, casters), cascades), flags);
+    if (state == logged_shadow_cascade_state) return;
+    logged_shadow_cascade_state = state;
+    ENGINE_LOG_DEBUG("renderer", std::format("csm area={} casters={} cascades={} flags={} caster_verts={}",
+                                             active_area_id, casters, cascades, flags, shadow_caster_verts.size()));
 }
 
 bool Renderer::Impl::UploadOverlayAndUiBatches(const sim::RenderFrameOutput& frame, UVec2 size, f32 shadow_dt) {

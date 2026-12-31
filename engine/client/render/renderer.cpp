@@ -67,14 +67,11 @@ void DestroyHdHandles(Device& device, PipelineSet& set) noexcept {
     for (PipelineHandle& pso : set.hd_mask_pipelines) DestroyHandle(device, pso);
     for (PipelineHandle& pso : set.world_hd_pipelines) DestroyHandle(device, pso);
     for (PipelineHandle& pso : set.world_hd_precise_pipelines) DestroyHandle(device, pso);
-    DestroyHandle(device, set.rc_compute_pso);
-    DestroyHandle(device, set.ao_shadow_pso);
-    DestroyHandle(device, set.shadow_cast_pso);
-    DestroyHandle(device, set.shadow_atlas_pso);
-    DestroyHandle(device, set.shadow_atlas_r32_pso);
-    DestroyHandle(device, set.bloom_extract_pso);
-    DestroyHandle(device, set.bloom_blur_pso);
-    DestroyHandle(device, set.composite_pso);
+    for (PipelineHandle* pso :
+         {&set.rc_compute_pso, &set.ao_shadow_pso, &set.shadow_cast_pso, &set.shadow_atlas_pso,
+          &set.shadow_atlas_r32_pso, &set.bloom_extract_pso, &set.bloom_blur_pso, &set.composite_pso}) {
+        DestroyHandle(device, *pso);
+    }
     set.hd_ready = false;
 }
 

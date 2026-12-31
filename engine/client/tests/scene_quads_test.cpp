@@ -2595,6 +2595,26 @@ TEST_CASE("lighting_and_shadows_s3: 32/64 local lights, live 3D shadow atlas, an
         const auto vanilla_bypass = BuildShadowCascadeHostUniforms(view, state, 2048u, false);
         CHECK(vanilla_bypass.light_dir_and_count.w == 0.0f);
         CHECK(vanilla_bypass.shadow_params.w == 0.0f);
+
+        // Compact-scale frustum (e.g. unprojected 0.05..0.71 field camera): scale-invariant splits,
+        // fine texel resolution, and proportional blend margins (never floored at 0.5).
+        const ShadowCameraView compact_view{
+            .eye = {0.0f, 0.0f, 1.0f},
+            .right = {1.0f, 0.0f, 0.0f},
+            .up = {0.0f, 1.0f, 0.0f},
+            .forward = {0.0f, 0.0f, -1.0f},
+            .focal_x = 1.125f,
+            .focal_y = 2.0f,
+            .near_plane = 0.05f,
+            .far_plane = 0.7071f,
+        };
+        const auto compact = BuildShadowCascadeHostUniforms(compact_view, state, 2048u, true);
+        CHECK(compact.light_dir_and_count.w == doctest::Approx(4.0f));
+        CHECK(std::bit_cast<u32>(compact.shadow_params.w) == 15u);
+        CHECK(compact.cascades[0].split_depths_and_texel.x == doctest::Approx(0.05f));
+        CHECK(compact.cascades[3].split_depths_and_texel.y == doctest::Approx(0.7071f));
+        CHECK(compact.cascades[0].split_depths_and_texel.z < 0.001f);
+        CHECK(compact.cascades[3].split_depths_and_texel.w < 0.1f);
     }
 
     // 3. Live GPU 3D shadow-map depth-atlas pass: elevated 3D caster darkens 3D receiver; --vanilla bypasses it.

@@ -26,30 +26,15 @@ namespace {
     return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
 }
 
-constexpr u32 kSampleCount1 = 1u;
 constexpr u32 kSampleCount4 = 4u;
-
-[[nodiscard]] bool ValidSampleCount(u32 sample_count, bool supports_msaa_4x) noexcept {
-    if (sample_count == kSampleCount1) return true;
-    return sample_count == kSampleCount4 && supports_msaa_4x;
-}
 
 [[nodiscard]] SDL_GPUSampleCount ToSdlSampleCount(u32 sample_count) noexcept {
     return sample_count == kSampleCount4 ? SDL_GPU_SAMPLECOUNT_4 : SDL_GPU_SAMPLECOUNT_1;
 }
 
 [[nodiscard]] bool SupportsGraphicsPipeline(const DeviceCapabilities& caps, const GraphicsPipelineDesc& desc) noexcept {
-    if (desc.color_targets.size() > kMaxColorTargets) return false;
-    if (!ValidSampleCount(desc.sample_count, caps.supports_msaa_4x)) return false;
-    if (desc.depth_only) {
-        if (!desc.has_depth_target || !desc.color_targets.empty()) return false;
-    } else {
-        for (const ColorTargetDesc& ct : desc.color_targets) {
-            if (IsDepthTextureFormat(ct.format)) return false;
-        }
-        if (desc.color_targets.empty() && IsDepthTextureFormat(desc.color_format)) return false;
-    }
-    return desc.num_fragment_samplers <= caps.max_fragment_samplers &&
+    return ValidGraphicsPipelineTargets(desc, caps.supports_msaa_4x) &&
+           desc.num_fragment_samplers <= caps.max_fragment_samplers &&
            desc.num_vertex_uniform_buffers <= caps.max_vertex_uniform_slots &&
            desc.num_fragment_uniform_buffers <= caps.max_fragment_uniform_slots;
 }
@@ -156,6 +141,96 @@ VertexLayoutStorage BuildVertexLayout(const GraphicsPipelineDesc& desc) {
     return out;
 }
 
+struct ColorTargetLayout {
+    std::array<SDL_GPUColorTargetDescription, kMaxColorTargets> descs{};
+    std::array<TextureFormat, kMaxColorTargets> formats{};
+    u32 count = 0u;
+
+    void Add(TextureFormat format, bool enable_blend, BlendState blend_state) noexcept {
+        descs[count].format = ToSdlTextureFormat(format);
+        if (enable_blend) FillBlendState(descs[count].blend_state, blend_state, format);
+        formats[count] = format;
+        ++count;
+    }
+};
+
+[[nodiscard]] ColorTargetLayout BuildColorTargetLayout(const GraphicsPipelineDesc& desc) noexcept {
+    ColorTargetLayout out{};
+    if (desc.depth_only) return out;
+    if (desc.color_targets.empty()) {
+        out.Add(desc.color_format, desc.enable_blend, desc.blend_state);
+        return out;
+    }
+    for (const ColorTargetDesc& ct : desc.color_targets) out.Add(ct.format, ct.enable_blend, ct.blend_state);
+    return out;
+}
+
+// Native APIs bypass depth writes whenever the depth test is off, so write-only depth (painter's-order
+// receivers) runs the test with an always-pass compare.
+[[nodiscard]] SDL_GPUDepthStencilState BuildDepthStencilState(const GraphicsPipelineDesc& desc) noexcept {
+    SDL_GPUDepthStencilState state{};
+    state.enable_depth_test = desc.enable_depth_test || desc.enable_depth_write;
+    state.enable_depth_write = desc.enable_depth_write;
+    state.compare_op = desc.enable_depth_test ? SDL_GPU_COMPAREOP_LESS_OR_EQUAL : SDL_GPU_COMPAREOP_ALWAYS;
+    return state;
+}
+
+struct GraphicsShaderPair {
+    SDL_GPUShader* vs = nullptr;
+    SDL_GPUShader* fs = nullptr;
+};
+
+[[nodiscard]] bool CreateGraphicsShaderPair(SDL_GPUDevice* gpu, SDL_GPUShaderFormat supported_formats,
+                                            const GraphicsPipelineDesc& desc, GraphicsShaderPair& out,
+                                            u64& out_shader_hash) {
+    const SelectedShaderBlob vs_blob =
+        IntersectShaderFormat(supported_formats, desc.vertex_spirv, desc.vertex_dxil, desc.vertex_msl);
+    const SelectedShaderBlob fs_blob =
+        IntersectShaderFormat(supported_formats, desc.fragment_spirv, desc.fragment_dxil, desc.fragment_msl);
+    out.vs = CreateSdlShader(gpu, vs_blob, desc.vertex_entry, SDL_GPU_SHADERSTAGE_VERTEX, 0u,
+                             desc.num_vertex_uniform_buffers);
+    if (out.vs == nullptr) return false;
+    out.fs = CreateSdlShader(gpu, fs_blob, desc.fragment_entry, SDL_GPU_SHADERSTAGE_FRAGMENT,
+                             desc.num_fragment_samplers, desc.num_fragment_uniform_buffers);
+    if (out.fs == nullptr) {
+        SDL_ReleaseGPUShader(gpu, out.vs);
+        return false;
+    }
+    out_shader_hash = ComputeGraphicsShaderHash(desc, vs_blob, fs_blob);
+    return true;
+}
+
+// Consumes both shaders: SDL keeps its own references inside the created pipeline.
+[[nodiscard]] SDL_GPUGraphicsPipeline* CreateSdlGraphicsPipeline(SDL_GPUDevice* gpu, const GraphicsPipelineDesc& desc,
+                                                                 GraphicsShaderPair shaders,
+                                                                 const ColorTargetLayout& colors) {
+    const VertexLayoutStorage layout = BuildVertexLayout(desc);
+    SDL_GPUGraphicsPipelineCreateInfo pipe_info{};
+    pipe_info.vertex_shader = shaders.vs;
+    pipe_info.fragment_shader = shaders.fs;
+    if (layout.vb_count > 0u && !layout.attrs.empty()) {
+        pipe_info.vertex_input_state.vertex_buffer_descriptions = layout.vb_descs.data();
+        pipe_info.vertex_input_state.num_vertex_buffers = layout.vb_count;
+        pipe_info.vertex_input_state.vertex_attributes = layout.attrs.data();
+        pipe_info.vertex_input_state.num_vertex_attributes = static_cast<Uint32>(layout.attrs.size());
+    }
+    pipe_info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    pipe_info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+    pipe_info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    pipe_info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+    pipe_info.rasterizer_state.enable_depth_clip = true;
+    pipe_info.multisample_state.sample_count = ToSdlSampleCount(desc.sample_count);
+    pipe_info.target_info.color_target_descriptions = colors.count > 0u ? colors.descs.data() : nullptr;
+    pipe_info.target_info.num_color_targets = colors.count;
+    pipe_info.target_info.has_depth_stencil_target = desc.has_depth_target;
+    if (desc.has_depth_target) pipe_info.target_info.depth_stencil_format = ToSdlTextureFormat(desc.depth_format);
+    pipe_info.depth_stencil_state = BuildDepthStencilState(desc);
+    SDL_GPUGraphicsPipeline* gpu_pipe = SDL_CreateGPUGraphicsPipeline(gpu, &pipe_info);
+    SDL_ReleaseGPUShader(gpu, shaders.fs);
+    SDL_ReleaseGPUShader(gpu, shaders.vs);
+    return gpu_pipe;
+}
+
 } // namespace
 
 u64 Device::ComputePsoKey(const PipelineDesc& desc, RHIBackendKind backend_kind) noexcept {
@@ -190,82 +265,17 @@ PipelineHandle Device::CreatePipeline(const PipelineDesc& desc) {
 }
 
 PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) {
-    if (m_impl->gpu == nullptr || !SupportsGraphicsPipeline(m_impl->cached_caps, desc)) {
+    if (m_impl->gpu == nullptr || !SupportsGraphicsPipeline(m_impl->cached_caps, desc)) return PipelineHandle{};
+    GraphicsShaderPair shaders{};
+    u64 shader_hash = 0u;
+    if (!CreateGraphicsShaderPair(m_impl->gpu, m_impl->supported_sdl_shader_formats, desc, shaders, shader_hash)) {
         return PipelineHandle{};
     }
-    const SelectedShaderBlob vs_blob = IntersectShaderFormat(m_impl->supported_sdl_shader_formats, desc.vertex_spirv,
-                                                             desc.vertex_dxil, desc.vertex_msl);
-    const SelectedShaderBlob fs_blob = IntersectShaderFormat(m_impl->supported_sdl_shader_formats, desc.fragment_spirv,
-                                                             desc.fragment_dxil, desc.fragment_msl);
-    if (vs_blob.format == SDL_GPU_SHADERFORMAT_INVALID || fs_blob.format == SDL_GPU_SHADERFORMAT_INVALID) {
-        return PipelineHandle{};
-    }
-
-    SDL_GPUShader* vs = CreateSdlShader(m_impl->gpu, vs_blob, desc.vertex_entry, SDL_GPU_SHADERSTAGE_VERTEX, 0u,
-                                        desc.num_vertex_uniform_buffers);
-    if (vs == nullptr) return PipelineHandle{};
-
-    SDL_GPUShader* fs = CreateSdlShader(m_impl->gpu, fs_blob, desc.fragment_entry, SDL_GPU_SHADERSTAGE_FRAGMENT,
-                                        desc.num_fragment_samplers, desc.num_fragment_uniform_buffers);
-    if (fs == nullptr) {
-        SDL_ReleaseGPUShader(m_impl->gpu, vs);
-        return PipelineHandle{};
-    }
-
-    const VertexLayoutStorage layout = BuildVertexLayout(desc);
-    std::array<SDL_GPUColorTargetDescription, kMaxColorTargets> color_targets{};
-    std::array<TextureFormat, kMaxColorTargets> color_formats{};
-    u32 color_target_count = 0u;
-    if (!desc.depth_only) {
-        if (!desc.color_targets.empty()) {
-            for (const ColorTargetDesc& ct : desc.color_targets) {
-                color_targets[color_target_count].format = ToSdlTextureFormat(ct.format);
-                if (ct.enable_blend) {
-                    FillBlendState(color_targets[color_target_count].blend_state, ct.blend_state, ct.format);
-                }
-                color_formats[color_target_count] = ct.format;
-                ++color_target_count;
-            }
-        } else {
-            color_targets[0].format = ToSdlTextureFormat(desc.color_format);
-            if (desc.enable_blend) {
-                FillBlendState(color_targets[0].blend_state, desc.blend_state, desc.color_format);
-            }
-            color_formats[0] = desc.color_format;
-            color_target_count = 1u;
-        }
-    }
-
-    SDL_GPUGraphicsPipelineCreateInfo pipe_info{};
-    pipe_info.vertex_shader = vs;
-    pipe_info.fragment_shader = fs;
-    if (layout.vb_count > 0u && !layout.attrs.empty()) {
-        pipe_info.vertex_input_state.vertex_buffer_descriptions = layout.vb_descs.data();
-        pipe_info.vertex_input_state.num_vertex_buffers = layout.vb_count;
-        pipe_info.vertex_input_state.vertex_attributes = layout.attrs.data();
-        pipe_info.vertex_input_state.num_vertex_attributes = static_cast<Uint32>(layout.attrs.size());
-    }
-    pipe_info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-    pipe_info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
-    pipe_info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
-    pipe_info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
-    pipe_info.rasterizer_state.enable_depth_clip = true;
-    pipe_info.multisample_state.sample_count = ToSdlSampleCount(desc.sample_count);
-    pipe_info.target_info.color_target_descriptions = color_target_count > 0u ? color_targets.data() : nullptr;
-    pipe_info.target_info.num_color_targets = color_target_count;
-    pipe_info.target_info.has_depth_stencil_target = desc.has_depth_target;
-    if (desc.has_depth_target) pipe_info.target_info.depth_stencil_format = ToSdlTextureFormat(desc.depth_format);
-    pipe_info.depth_stencil_state.enable_depth_test = desc.enable_depth_test;
-    pipe_info.depth_stencil_state.enable_depth_write = desc.enable_depth_write;
-    pipe_info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
-
-    SDL_GPUGraphicsPipeline* gpu_pipe = SDL_CreateGPUGraphicsPipeline(m_impl->gpu, &pipe_info);
-    SDL_ReleaseGPUShader(m_impl->gpu, fs);
-    SDL_ReleaseGPUShader(m_impl->gpu, vs);
+    const ColorTargetLayout colors = BuildColorTargetLayout(desc);
+    SDL_GPUGraphicsPipeline* gpu_pipe = CreateSdlGraphicsPipeline(m_impl->gpu, desc, shaders, colors);
     if (gpu_pipe == nullptr) return PipelineHandle{};
 
-    PipelineDesc pd{core::StrID{desc.debug_name.empty() ? "graphics" : desc.debug_name},
-                    ComputeGraphicsShaderHash(desc, vs_blob, fs_blob), desc.debug_name};
+    PipelineDesc pd{core::StrID{desc.debug_name.empty() ? "graphics" : desc.debug_name}, shader_hash, desc.debug_name};
     const usize idx = m_impl->live_pipelines.size();
     const auto raw = m_impl->pipelines.Create(PipelineRecord{pd,
                                                              ComputePsoKey(pd, Backend()),
@@ -277,8 +287,8 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
                                                              false,
                                                              idx,
                                                              desc.has_depth_target,
-                                                             color_target_count,
-                                                             color_formats,
+                                                             colors.count,
+                                                             colors.formats,
                                                              desc.sample_count});
     const PipelineHandle h{raw.index, raw.generation};
     m_impl->live_pipelines.push_back(h);

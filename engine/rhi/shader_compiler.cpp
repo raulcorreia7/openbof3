@@ -458,6 +458,15 @@ void WriteDiskCacheAtomic(StrView cache_dir, u64 hash, const std::vector<byte>& 
     }
 }
 
+[[nodiscard]] Opt<Str> ValidateCompileRequest(const ShaderCompileRequest& req, ShaderLanguage lang) {
+    if (req.target == ShaderTarget::Dxil) return Str("Dxil compilation requires a DXC backend (not enabled)");
+    // Slang may compile from its source path or fall back to a prebuilt SPIR-V; every other language needs source.
+    const bool has_input =
+        !req.source_code.empty() || (lang == ShaderLanguage::Slang && !req.spv_fallback_path.empty());
+    if (!has_input) return Str("shader source_code is empty");
+    return std::nullopt;
+}
+
 } // namespace
 
 struct ShaderCache::Impl {
@@ -487,6 +496,36 @@ struct ShaderCache::Impl {
         if (slangc_override.has_value()) return *slangc_override;
         return discovered_slangc;
     }
+
+    [[nodiscard]] CompiledShader Remember(const ShaderCompileRequest& req, CompiledShader shader) {
+        memory_cache.emplace(shader.content_hash, shader);
+        if (!req.source_path.empty()) hashes_by_path[req.source_path].push_back(shader.content_hash);
+        return shader;
+    }
+
+    [[nodiscard]] Opt<CompiledShader> LoadCached(const ShaderCompileRequest& req, u64 hash) {
+        if (const auto it = memory_cache.find(hash); it != memory_cache.end()) {
+            ++cache_hit_count;
+            CompiledShader out = it->second;
+            out.from_cache = true;
+            return out;
+        }
+        // Disk cache hit: zero compile hitch across cold process restarts.
+        auto disk_blob = ReadDiskCache(cache_dir, hash);
+        if (!disk_blob) return std::nullopt;
+        ++cache_hit_count;
+        return Remember(req, CompiledShader{req.shader_id, hash, req.target, std::move(*disk_blob), true});
+    }
+
+    [[nodiscard]] Expected<std::vector<byte>, Str> CompileSpirv(const ShaderCompileRequest& req, ShaderLanguage lang,
+                                                                bool& from_fallback) {
+        if (lang == ShaderLanguage::Slang) {
+            return CompileSlangToSpirv(req, cache_dir, ActiveSlangc(), discovered_spirv_opt, discovered_spirv_val,
+                                       from_fallback);
+        }
+        if (!compiler) compiler = std::make_unique<shaderc::Compiler>();
+        return CompileGlslToSpirv(*compiler, req);
+    }
 };
 
 ShaderCache::ShaderCache(Str cache_dir) : m_impl(core::MakeHeapBox<Impl>()) {
@@ -505,8 +544,7 @@ ShaderCache::ShaderCache(ShaderCache&&) noexcept = default;
 ShaderCache& ShaderCache::operator=(ShaderCache&&) noexcept = default;
 
 void ShaderCache::SetSlangCompilerPath(Opt<Str> path) {
-    if (!m_impl) return;
-    m_impl->slangc_override = std::move(path);
+    if (m_impl) m_impl->slangc_override = std::move(path);
 }
 
 bool ShaderCache::HasSlangCompiler() const {
@@ -547,80 +585,28 @@ u64 ShaderCache::ComputeContentHash(const ShaderCompileRequest& req) noexcept {
 }
 
 Expected<CompiledShader, Str> ShaderCache::CompileOrLoad(const ShaderCompileRequest& req) {
-    if (req.target == ShaderTarget::Dxil) {
-        return std::unexpected(Str("Dxil compilation requires a DXC backend (not enabled)"));
-    }
     const ShaderLanguage lang = ResolveShaderLanguage(req);
-    if (req.source_code.empty() && lang != ShaderLanguage::Slang) {
-        return std::unexpected(Str("shader source_code is empty"));
-    }
-    if (req.source_code.empty() && req.spv_fallback_path.empty()) {
-        return std::unexpected(Str("shader source_code is empty"));
-    }
+    if (auto rejected = ValidateCompileRequest(req, lang)) return std::unexpected(std::move(*rejected));
 
     u64 hash = ComputeContentHash(req);
     if (lang == ShaderLanguage::Slang && !req.include_dir.empty()) {
         FnvMixU64(hash, HashIncludeDirSlangFiles(req.include_dir));
     }
+    if (auto cached = m_impl->LoadCached(req, hash)) return std::move(*cached);
 
-    // 1. In-memory cache hit
-    if (const auto it = m_impl->memory_cache.find(hash); it != m_impl->memory_cache.end()) {
-        ++m_impl->cache_hit_count;
-        CompiledShader out = it->second;
-        out.from_cache = true;
-        return out;
-    }
-
-    // 2. Disk cache hit (zero compile hitch across cold process restarts!)
-    if (auto disk_blob = ReadDiskCache(m_impl->cache_dir, hash)) {
-        ++m_impl->cache_hit_count;
-        CompiledShader out{req.shader_id, hash, req.target, std::move(*disk_blob), true};
-        m_impl->memory_cache.emplace(hash, out);
-        if (!req.source_path.empty()) {
-            m_impl->hashes_by_path[req.source_path].push_back(hash);
-        }
-        return out;
-    }
-
-    // 3. Cache miss -> compile requested target and persist atomically to disk cache
-    std::vector<byte> blob;
+    // Cache miss: compile the requested target and persist it atomically to the disk cache.
     bool from_fallback = false;
+    std::vector<byte> blob;
     if (req.target == ShaderTarget::SpirV) {
-        if (lang == ShaderLanguage::Slang) {
-            const StrView slangc = m_impl->ActiveSlangc();
-            auto compiled = CompileSlangToSpirv(req, m_impl->cache_dir, slangc, m_impl->discovered_spirv_opt,
-                                                m_impl->discovered_spirv_val, from_fallback);
-            if (!compiled.has_value()) {
-                return std::unexpected(compiled.error());
-            }
-            blob = std::move(*compiled);
-        } else {
-            if (!m_impl->compiler) {
-                m_impl->compiler = std::make_unique<shaderc::Compiler>();
-            }
-            auto compiled = CompileGlslToSpirv(*m_impl->compiler, req);
-            if (!compiled.has_value()) {
-                return std::unexpected(compiled.error());
-            }
-            blob = std::move(*compiled);
-        }
+        auto compiled = m_impl->CompileSpirv(req, lang, from_fallback);
+        if (!compiled.has_value()) return std::unexpected(std::move(compiled.error()));
+        blob = std::move(*compiled);
     } else {
         blob = BuildDeterministicIrBlob(req, hash);
     }
-    if (from_fallback) {
-        ++m_impl->cache_hit_count;
-    } else {
-        ++m_impl->compile_count;
-    }
-
+    ++(from_fallback ? m_impl->cache_hit_count : m_impl->compile_count);
     WriteDiskCacheAtomic(m_impl->cache_dir, hash, blob);
-
-    CompiledShader out{req.shader_id, hash, req.target, std::move(blob), from_fallback};
-    m_impl->memory_cache.emplace(hash, out);
-    if (!req.source_path.empty()) {
-        m_impl->hashes_by_path[req.source_path].push_back(hash);
-    }
-    return out;
+    return m_impl->Remember(req, CompiledShader{req.shader_id, hash, req.target, std::move(blob), from_fallback});
 }
 
 void ShaderCache::AttachWatcher(io::IFileWatcher* watcher) noexcept {
