@@ -184,6 +184,25 @@ Expected<void, Str> AppendChrome(const CatalogSource& source, std::vector<core::
 
 } // namespace
 
+Expected<std::vector<DecodedUiAsset>, Str> DecodeUiChromeAssets(const CatalogSource& source) {
+    try {
+        auto images = DecodeChrome(source);
+        std::vector<DecodedUiAsset> out;
+        out.reserve(images.size());
+        for (usize i = 0u; i < images.size(); ++i) {
+            DecodedUiAsset asset{};
+            asset.virtual_path = "ui/chrome/" + Str{kChromeSlots[i]} + ".png";
+            asset.width = images[i].width;
+            asset.height = images[i].height;
+            asset.rgba = std::move(images[i].rgba);
+            out.push_back(std::move(asset));
+        }
+        return out;
+    } catch (const std::runtime_error& error) {
+        return std::unexpected(Str{"cannot decode UI chrome: "} + error.what());
+    }
+}
+
 DiscAssetExtractor::DiscAssetExtractor(const CatalogSource& source) : m_catalog(source) {}
 
 DiscAssetExtractor::DiscAssetExtractor(const DiscSource& disc, const io::Vfs* overlays) : m_catalog(disc, overlays) {}

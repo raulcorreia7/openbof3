@@ -11,6 +11,15 @@
 
 namespace bof3::assets::import {
 
+struct DecodedUiAsset {
+    Str virtual_path{};
+    u32 width = 0u;
+    u32 height = 0u;
+    std::vector<byte> rgba{};
+};
+
+[[nodiscard]] Expected<std::vector<DecodedUiAsset>, Str> DecodeUiChromeAssets(const CatalogSource& source);
+
 class DiscAssetExtractor final : public core::cook::IGameAssetExtractor {
 public:
     explicit DiscAssetExtractor(const CatalogSource& source);

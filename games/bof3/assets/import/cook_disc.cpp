@@ -2,6 +2,7 @@
 #include <bof3/assets/import/disc_mount.hpp>
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <engine/core/bytes.hpp>
+#include <engine/core/format_adapters.hpp>
 #include <engine/core/json/json.hpp>
 #include <engine/core/sha256.hpp>
 #include <engine/core/zip/writer.hpp>
@@ -380,6 +381,16 @@ void AppendCookedContentEntries(const GameContent& content, std::vector<PendingZ
     }
 }
 
+void AppendUiChromeEntries(const CatalogSource& disc, std::vector<PendingZipItem>& entries) {
+    auto assets = DecodeUiChromeAssets(disc);
+    if (!assets) return;
+    for (const DecodedUiAsset& item : *assets) {
+        auto png = core::EncodePNG(item.width, item.height, ByteSpan{item.rgba});
+        if (!png) throw std::runtime_error("cannot encode cooked UI chrome PNG: " + png.error());
+        entries.push_back({item.virtual_path, "asset", std::move(*png), "{}"});
+    }
+}
+
 GameContent LoadFullContent(const DiscSource& raw_disc, const CatalogSource& disc) {
     GameContent content{};
     content.areas = LoadAreas(disc);
@@ -450,6 +461,7 @@ extern "C" bool engine_cook_pack(const char* source, core::Span<const core::Str>
         pending.insert(pending.end(), std::make_move_iterator(audio_pending.begin()),
                        std::make_move_iterator(audio_pending.end()));
         AppendCookedContentEntries(content, pending);
+        AppendUiChromeEntries(disc, pending);
         std::vector<CookedZipItem> entries = CookZipItemsParallel(std::move(pending));
         std::ranges::sort(entries, {}, &CookedZipItem::path);
         static const sim::PrototypeDb empty{};
