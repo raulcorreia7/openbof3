@@ -165,3 +165,43 @@ target_link_libraries(bof3_sim_minigames
 if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 	target_compile_options(bof3_sim_minigames PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 endif()
+
+# Phase 2.6: Pure headless Field Engine, Camera Controller, SlotMap Actor/Setup Script VM, and SCENA00..SCENA19 Sequencer.
+add_library(bof3_sim_field STATIC
+	field/field_map.cpp
+	field/field_camera.cpp
+	field/actor_vm.cpp
+	field/scenario_sequencer.cpp
+	field/field_engine.cpp
+)
+add_library(bof3::sim_field ALIAS bof3_sim_field)
+target_compile_features(bof3_sim_field PUBLIC cxx_std_23)
+set_target_properties(bof3_sim_field PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+target_sources(bof3_sim_field PUBLIC
+	FILE_SET HEADERS
+	BASE_DIRS "${_games_root}"
+	FILES
+		field/field_map.hpp
+		field/field_camera.hpp
+		field/actor_vm.hpp
+		field/scenario_sequencer.hpp
+		field/field_engine.hpp
+)
+
+target_link_libraries(bof3_sim_field
+	PUBLIC
+		engine::core
+		engine::sim
+		bof3::data
+		bof3::gameplay
+		bof3::sim_rules
+		bof3::sim_party
+		bof3::sim_world
+	PRIVATE
+		engine::warnings
+)
+
+if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+	target_compile_options(bof3_sim_field PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
+endif()

@@ -209,3 +209,75 @@ endif()
 
 add_test(NAME bof3_battle_minigames_oracle_tests COMMAND bof3_battle_minigames_oracle_tests)
 set_tests_properties(bof3_battle_minigames_oracle_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
+
+# Phase 2.6: Field Movement, Height/Collision, Party Gather/Jump, Camera, Actor/Setup Script VM, Portals, and SCENA00..SCENA19 Oracle Suite.
+add_executable(bof3_field_scenario_oracle_tests
+	oracle_harness.cpp
+	field_scenario_oracle_test.cpp
+)
+
+set_target_properties(bof3_field_scenario_oracle_tests PROPERTIES
+	CXX_STANDARD 23
+	CXX_STANDARD_REQUIRED ON
+	CXX_EXTENSIONS OFF
+)
+
+target_include_directories(bof3_field_scenario_oracle_tests PRIVATE
+	"${PROJECT_SOURCE_DIR}"
+	"${PROJECT_SOURCE_DIR}/games/bof3/runtime"
+	"${PROJECT_SOURCE_DIR}/games/bof3/bridge"
+	"${_bridge_gen_root}"
+)
+
+target_include_directories(bof3_field_scenario_oracle_tests SYSTEM PRIVATE
+	"${_decomp_root}/src"
+	"${_decomp_root}/include"
+	"${_decomp_native_root}"
+)
+
+if(MSVC)
+	target_compile_options(bof3_field_scenario_oracle_tests PRIVATE /J -DTARGET_PSX=0 -DBOF3_PORT=1)
+else()
+	target_compile_options(bof3_field_scenario_oracle_tests PRIVATE -funsigned-char -fwrapv -DTARGET_PSX=0 -DBOF3_PORT=1)
+endif()
+
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT APPLE)
+	target_link_libraries(bof3_field_scenario_oracle_tests PRIVATE
+		psyq_compat
+		"$<LINK_GROUP:RESCAN,${_oracle_rescan_libs}>"
+		bof3::data
+		bof3::gameplay
+		bof3::sim_rules
+		bof3::sim_party
+		bof3::sim_world
+		bof3::sim_field
+		bof3::systems
+		bof3::formats
+		engine::core
+		engine::sim
+		sdk::api
+		engine::test_main
+		engine::warnings
+	)
+else()
+	target_link_libraries(bof3_field_scenario_oracle_tests PRIVATE
+		psyq_compat
+		${_oracle_rescan_libs}
+		bof3::data
+		bof3::gameplay
+		bof3::sim_rules
+		bof3::sim_party
+		bof3::sim_world
+		bof3::sim_field
+		bof3::systems
+		bof3::formats
+		engine::core
+		engine::sim
+		sdk::api
+		engine::test_main
+		engine::warnings
+	)
+endif()
+
+add_test(NAME bof3_field_scenario_oracle_tests COMMAND bof3_field_scenario_oracle_tests)
+set_tests_properties(bof3_field_scenario_oracle_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
