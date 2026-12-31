@@ -95,12 +95,23 @@
               <code>.pk4</code>, <code>sources.toml</code>, or extracted folder.
             </p>
             <p class="privacy-notice">
-              Local only: disc bytes stay in browser memory (MEMFS and <code>File.slice()</code>), are never uploaded,
-              and zero game assets are bundled.
+              Local only: disc bytes stay in your browser (MEMFS, OPFS cache, and <code>File.slice()</code>), are never
+              uploaded, and zero game assets are bundled.
             </p>
             <div id="resume-banner" class="resume-banner hidden">
               <button id="btn-resume-source" class="btn btn-primary" type="button">Resume</button>
-              <button id="btn-forget-source" class="btn" type="button">Forget</button>
+              <button id="btn-change-disc" class="btn" type="button">Change disc</button>
+              <button id="btn-forget-source" class="btn" type="button">Forget cached disc</button>
+            </div>
+            <div class="cache-prefs" role="group" aria-label="Disc cache preferences">
+              <label class="checkbox-label" for="chk-remember-disc">
+                <input id="chk-remember-disc" type="checkbox" checked />
+                <span>Remember disc</span>
+              </label>
+              <label class="checkbox-label" for="chk-auto-launch">
+                <input id="chk-auto-launch" type="checkbox" checked />
+                <span>Auto-launch cached disc</span>
+              </label>
             </div>
             <div class="welcome-actions">
               <button id="hero-select-files" class="btn btn-primary" type="button">Select files</button>
@@ -110,6 +121,7 @@
             <div class="status-pills">
               <span id="pill-backend" class="pill pill-muted">Renderer: probing</span>
               <span id="pill-storage" class="pill pill-muted">Storage: MEMFS</span>
+              <span id="pill-cache" class="pill pill-muted">Cache: checking</span>
               <span id="pill-disc" class="pill pill-muted">No disc mounted</span>
             </div>
           </div>
@@ -161,6 +173,25 @@
           <div class="button-row">
             <button id="btn-select-files" class="btn btn-primary" type="button">Select files</button>
             <button id="btn-select-folder" class="btn" type="button">Select folder</button>
+            <button id="drawer-btn-change-disc" class="btn" type="button">Change disc</button>
+          </div>
+          <div class="cache-panel">
+            <div class="cache-prefs cache-prefs-drawer" role="group" aria-label="Cached disc options">
+              <label class="checkbox-label" for="drawer-chk-remember-disc">
+                <input id="drawer-chk-remember-disc" type="checkbox" checked />
+                <span>Remember disc</span>
+              </label>
+              <label class="checkbox-label" for="drawer-chk-auto-launch">
+                <input id="drawer-chk-auto-launch" type="checkbox" checked />
+                <span>Auto-launch cached disc</span>
+              </label>
+            </div>
+            <div class="cache-status-row">
+              <span id="drawer-cache-badge" class="pill pill-muted">Cache: checking</span>
+              <button id="drawer-btn-forget-cache" class="btn btn-sm" type="button" disabled>
+                Forget cached disc
+              </button>
+            </div>
           </div>
           <input
             id="file-input"

@@ -76,6 +76,7 @@ set(_web_ts_sources
 	"${PROJECT_SOURCE_DIR}/web/app.ts"
 	"${PROJECT_SOURCE_DIR}/web/archive_extractor.ts"
 	"${PROJECT_SOURCE_DIR}/web/dev_console.ts"
+	"${PROJECT_SOURCE_DIR}/web/disc_cache.ts"
 	"${PROJECT_SOURCE_DIR}/web/embed.ts"
 	"${PROJECT_SOURCE_DIR}/web/handle_store.ts"
 	"${PROJECT_SOURCE_DIR}/web/input.ts"

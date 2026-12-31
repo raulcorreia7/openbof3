@@ -8,13 +8,27 @@ import {
   resolveDiscMount,
   stageEntriesToVFS,
   type ArchiveEntry,
+  type DiscMountResult,
   type MountedDiscResult,
 } from "./archive_extractor.ts";
 import { createDevConsole, type DevConsoleController } from "./dev_console.ts";
+import {
+  forgetOpfsDiscCache,
+  formatCacheQuotaBadge,
+  loadDiscCachePreferences,
+  loadOpfsDiscEntries,
+  probeOpfsDiscCache,
+  queryStorageQuota,
+  saveDiscCachePreferences,
+  saveDiscToOpfsCache,
+  type CachedDiscManifest,
+  type DiscCachePreferences,
+} from "./disc_cache.ts";
 import { installEmbedBridge, isEmbedMode } from "./embed.ts";
 import {
   entriesFromHandles,
   forgetSavedSource,
+  hasGrantedReadPermission,
   loadSavedSource,
   pickerSupport,
   pickSourceHandles,
@@ -93,6 +107,8 @@ interface AppState {
   host: WebHostBindings | null;
   backend: WebGraphicsBackendSelection;
   config: SourcesConfig | null;
+  cachedManifest: CachedDiscManifest | null;
+  cachePrefs: DiscCachePreferences;
   savedSource: SavedSource | null;
   keyboard: KeyboardInput | null;
   touchPad: TouchPadController | null;
@@ -112,6 +128,8 @@ const state: AppState = {
   host: null,
   backend: { backend: "webgl2", wgslReady: false, presenter: null, reason: "uninitialized" },
   config: null,
+  cachedManifest: null,
+  cachePrefs: { rememberDisc: true, autoLaunchCached: true },
   savedSource: null,
   keyboard: null,
   touchPad: null,
@@ -500,7 +518,47 @@ async function mountArchiveEntry(entry: ArchiveEntry, fmt: "7z" | "zip"): Promis
   }
 }
 
-async function mountUserEntries(entries: ArchiveEntry[]): Promise<void> {
+interface MountUserEntriesOptions {
+  sourceName?: string;
+  persistToOpfs?: boolean;
+}
+
+function deriveDiscCacheName(mount: DiscMountResult, entries: readonly ArchiveEntry[], explicit?: string): string {
+  if (explicit && explicit.trim()) return explicit.trim();
+  const target = mount.bfsPath || mount.folderPath || mount.cuePath || "";
+  const leaf = target.split("/").filter(Boolean).pop();
+  if (leaf && leaf !== "disc") return leaf;
+  return entries[0]?.path.split("/")[0] || "Local disc";
+}
+
+async function persistDiscEntriesToOpfs(
+  entries: readonly ArchiveEntry[],
+  mount: DiscMountResult,
+  sourceName?: string,
+): Promise<void> {
+  try {
+    const entryPath = mount.bfsPath || mount.folderPath || mount.cuePath || "";
+    const manifest = await saveDiscToOpfsCache({
+      name: deriveDiscCacheName(mount, entries, sourceName),
+      kind: mount.kind === "folder" ? "folder" : "image",
+      entryPath,
+      entries,
+      onProgress: (loaded, total) => setProgress("Caching disc to OPFS", loaded, total),
+    });
+    if (manifest) {
+      state.cachedManifest = manifest;
+      syncResumeBanner();
+      await refreshCacheQuotaBadge();
+      logLine(`Cached ${manifest.name} to OPFS (${manifest.files.length} file(s), ${manifest.totalBytes} B).`);
+    }
+  } catch (err) {
+    logLine(`OPFS cache write skipped: ${errorMessage(err)}`);
+  } finally {
+    clearProgress();
+  }
+}
+
+async function mountUserEntries(entries: ArchiveEntry[], options: MountUserEntriesOptions = {}): Promise<void> {
   if (!state.host || !entries.length) return;
   const discEntries: ArchiveEntry[] = [];
   for (const entry of entries) {
@@ -528,6 +586,9 @@ async function mountUserEntries(entries: ArchiveEntry[]): Promise<void> {
       entryCue: state.config?.disc?.entry_cue ?? "",
     });
     mountResolvedDisc({ ...mount, format: "local", fromExtractedCache: false });
+    if (options.persistToOpfs !== false && state.cachePrefs.rememberDisc) {
+      await persistDiscEntriesToOpfs(discEntries, mount, options.sourceName);
+    }
   } catch (err) {
     logLine(`Disc staging failed: ${errorMessage(err)}`);
   }
@@ -541,14 +602,63 @@ async function mountUserFiles(fileList: FileList | null): Promise<void> {
   }
 }
 
+function syncCachePrefsUi(): void {
+  const { rememberDisc, autoLaunchCached } = state.cachePrefs;
+  el<HTMLInputElement>("chk-remember-disc").checked = rememberDisc;
+  el<HTMLInputElement>("drawer-chk-remember-disc").checked = rememberDisc;
+  el<HTMLInputElement>("chk-auto-launch").checked = autoLaunchCached;
+  el<HTMLInputElement>("drawer-chk-auto-launch").checked = autoLaunchCached;
+}
+
+function updateCachePrefs(patch: Partial<DiscCachePreferences>): void {
+  state.cachePrefs = { ...state.cachePrefs, ...patch };
+  saveDiscCachePreferences(state.cachePrefs);
+  syncCachePrefsUi();
+}
+
+async function refreshCacheQuotaBadge(): Promise<void> {
+  const quota = await queryStorageQuota();
+  const label = formatCacheQuotaBadge(state.cachedManifest, quota);
+  const pillClass = state.cachedManifest ? "pill pill-ok" : "pill pill-muted";
+  for (const id of ["pill-cache", "drawer-cache-badge"]) {
+    const node = document.getElementById(id);
+    if (!node) continue;
+    node.textContent = label;
+    node.className = pillClass;
+  }
+}
+
 function syncResumeBanner(): void {
   const banner = el("resume-banner");
-  if (!state.savedSource) {
+  const hasCached = Boolean(state.cachedManifest || state.savedSource);
+  el<HTMLButtonElement>("drawer-btn-forget-cache").disabled = !hasCached;
+  if (!hasCached) {
     banner.classList.add("hidden");
     return;
   }
-  setText("btn-resume-source", `Resume: ${state.savedSource.name}`);
+  const label = state.cachedManifest
+    ? `Resume: ${state.cachedManifest.name} (cached)`
+    : `Resume: ${state.savedSource?.name ?? "Saved disc"}`;
+  setText("btn-resume-source", label);
   banner.classList.remove("hidden");
+}
+
+function openChangeDiscOverlay(): void {
+  stopLoop();
+  document.body.classList.remove("theater-active");
+  el("drop-overlay").classList.remove("hidden");
+  setDrawerOpen(false);
+  el<HTMLButtonElement>("hero-select-files").focus();
+}
+
+async function forgetAllCachedDiscs(): Promise<void> {
+  await Promise.all([forgetOpfsDiscCache(), forgetSavedSource()]);
+  state.cachedManifest = null;
+  state.savedSource = null;
+  syncResumeBanner();
+  await refreshCacheQuotaBadge();
+  logLine("Cleared OPFS disc cache and saved file handles.");
+  showToast("Cached disc forgotten");
 }
 
 async function pickWithHandleStore(kind: "files" | "directory", fallbackInputId: string): Promise<void> {
@@ -561,10 +671,13 @@ async function pickWithHandleStore(kind: "files" | "directory", fallbackInputId:
   try {
     const handles = await pickSourceHandles(window, kind);
     if (!handles.length) return;
-    await saveSourceHandles(handles);
-    state.savedSource = await loadSavedSource();
-    syncResumeBanner();
-    await mountUserEntries(await entriesFromHandles(handles));
+    if (state.cachePrefs.rememberDisc) {
+      await saveSourceHandles(handles);
+      state.savedSource = await loadSavedSource();
+      syncResumeBanner();
+    }
+    const sourceName = handles.length === 1 ? handles[0]?.name : `${handles.length} disc files`;
+    await mountUserEntries(await entriesFromHandles(handles), { sourceName });
   } catch (err) {
     if (!(err instanceof Error) || err.name !== "AbortError") {
       logLine(`Source picker failed: ${errorMessage(err)}`);
@@ -572,13 +685,56 @@ async function pickWithHandleStore(kind: "files" | "directory", fallbackInputId:
   }
 }
 
+async function mountFromOpfsCache(manifest: CachedDiscManifest): Promise<boolean> {
+  const entries = await loadOpfsDiscEntries(manifest);
+  if (!entries || !entries.length) {
+    await forgetOpfsDiscCache();
+    state.cachedManifest = null;
+    syncResumeBanner();
+    await refreshCacheQuotaBadge();
+    return false;
+  }
+  logLine(`Resuming ${manifest.name} from OPFS cache (${entries.length} file(s)).`);
+  await mountUserEntries(entries, { sourceName: manifest.name, persistToOpfs: false });
+  return true;
+}
+
 async function resumeSavedSource(): Promise<void> {
-  if (!state.savedSource) return;
   try {
-    await mountUserEntries(await entriesFromHandles(state.savedSource.handles));
+    if (state.cachedManifest && (await mountFromOpfsCache(state.cachedManifest))) return;
+    if (!state.savedSource) return;
+    const entries = await entriesFromHandles(state.savedSource.handles);
+    await mountUserEntries(entries, { sourceName: state.savedSource.name });
   } catch (err) {
     logLine(`Resume failed: ${errorMessage(err)}`);
     showToast("Could not resume saved source");
+  }
+}
+
+async function runAutoResumeStartup(): Promise<void> {
+  const [manifest, saved] = await Promise.all([probeOpfsDiscCache(), loadSavedSource()]);
+  state.cachedManifest = manifest;
+  state.savedSource = saved;
+  syncResumeBanner();
+  await refreshCacheQuotaBadge();
+
+  if (state.cachedManifest) {
+    if (state.cachePrefs.autoLaunchCached && (await mountFromOpfsCache(state.cachedManifest))) {
+      return;
+    }
+    if (state.cachedManifest) return;
+  }
+
+  if (state.savedSource && state.cachePrefs.autoLaunchCached) {
+    const granted = await hasGrantedReadPermission(state.savedSource.handles);
+    if (granted) {
+      try {
+        const entries = await entriesFromHandles(state.savedSource.handles);
+        await mountUserEntries(entries, { sourceName: state.savedSource.name });
+      } catch (err) {
+        logLine(`Auto-resume from saved handle failed: ${errorMessage(err)}`);
+      }
+    }
   }
 }
 
@@ -808,12 +964,20 @@ function wireSourceControls(): void {
     void mountUserFiles((ev.target as HTMLInputElement | null)?.files ?? null);
   });
   el("btn-resume-source").addEventListener("click", () => void resumeSavedSource());
-  el("btn-forget-source").addEventListener("click", async () => {
-    await forgetSavedSource();
-    state.savedSource = null;
-    syncResumeBanner();
-    showToast("Saved source forgotten");
-  });
+  el("btn-change-disc").addEventListener("click", openChangeDiscOverlay);
+  el("drawer-btn-change-disc").addEventListener("click", openChangeDiscOverlay);
+  el("btn-forget-source").addEventListener("click", () => void forgetAllCachedDiscs());
+  el("drawer-btn-forget-cache").addEventListener("click", () => void forgetAllCachedDiscs());
+  for (const id of ["chk-remember-disc", "drawer-chk-remember-disc"]) {
+    el<HTMLInputElement>(id).addEventListener("change", (ev) => {
+      updateCachePrefs({ rememberDisc: Boolean((ev.target as HTMLInputElement | null)?.checked) });
+    });
+  }
+  for (const id of ["chk-auto-launch", "drawer-chk-auto-launch"]) {
+    el<HTMLInputElement>(id).addEventListener("change", (ev) => {
+      updateCachePrefs({ autoLaunchCached: Boolean((ev.target as HTMLInputElement | null)?.checked) });
+    });
+  }
   el<HTMLFormElement>("url-form").addEventListener("submit", (ev) => {
     ev.preventDefault();
     void loadSourceFromUrl(el<HTMLInputElement>("source-url").value);
@@ -889,19 +1053,24 @@ function handleEmbedAction(action: string): void {
   }
 }
 
-async function applyQuerySources(): Promise<void> {
+async function applyQuerySources(): Promise<boolean> {
   try {
     const query = parseSourceQueryParams(window.location.search);
     const urlInput = el<HTMLInputElement>("source-url");
     if (query.sourcesUrl) {
       urlInput.value = query.sourcesUrl;
       await loadSourceFromUrl(query.sourcesUrl);
-    } else if (query.sourceUrl) {
+      return true;
+    }
+    if (query.sourceUrl) {
       urlInput.value = query.sourceUrl;
       await loadSourceFromUrl(query.sourceUrl);
+      return true;
     }
+    return false;
   } catch (err) {
     logLine(`Invalid query parameter: ${errorMessage(err)}`);
+    return false;
   }
 }
 
@@ -937,15 +1106,20 @@ async function boot(): Promise<void> {
       onAction: handleEmbedAction,
     });
   } else {
+    state.cachePrefs = loadDiscCachePreferences();
+    syncCachePrefsUi();
     wireModals();
     wireTransportControls();
     wireSaveAndDisplayControls();
     wireSourceControls();
     wireInputAndLogControls();
     wireDevConsole();
-    state.savedSource = await loadSavedSource();
-    syncResumeBanner();
-    await applyQuerySources();
+    const overriddenByQuery = await applyQuerySources();
+    if (overriddenByQuery) {
+      await refreshCacheQuotaBadge();
+    } else {
+      await runAutoResumeStartup();
+    }
   }
 
   window.addEventListener("beforeunload", () => {
