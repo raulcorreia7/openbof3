@@ -429,10 +429,69 @@ bool DevSetLangThunk(void* user_data, StrView bcp47) {
     return host != nullptr && host->SetLocaleTag(bcp47);
 }
 
+void InstallDecompLifecycleCallbacks() noexcept {
+    HookSystem::SetLifecycleCallbacks({
+        .play_logo_movie = &OnDecompPlayLogoMovie,
+        .set_resume_site = &OnDecompSetResumeSite,
+        .viewport_left = &FieldSceneViewportLeft,
+        .viewport_right = &FieldSceneViewportRight,
+        .ring_inset = &FieldSceneRingInset,
+        .world_map_cloud_depth = &FieldSceneWorldMapCloudDepth,
+        .begin_field_decal = &FieldSceneBeginDecal,
+        .begin_field_model = &FieldSceneBeginModel,
+        .begin_field_sprite = &FieldSceneBeginSprite,
+        .end_field_draw = &FieldSceneEndDraw,
+        .ui_panel_begin = &FieldSceneUIPanelBegin,
+        .ui_panel_end = &FieldSceneUIPanelEnd,
+        .fixed_enemy_card = &FieldSceneFixedEnemyCard,
+        .wrap_party_panel = &FieldSceneWrapPartyPanel,
+    });
+}
+
 void DevSetVisualDiagThunk(void* user_data, const VisualDiagnosticsConfig& cfg) {
     if (auto* host = static_cast<DecompGameHost*>(user_data); host != nullptr) {
         host->ApplyVisualDiagnostics(cfg);
     }
+}
+
+[[nodiscard]] bool ReadVfsTextFromServices(const sdk::HostServiceTable* services, StrView path, Str& out_text) {
+    if (!sdk::SupportsVFS(services) || services->vfs->read_file == nullptr) return false;
+    const Str path_str{path};
+    sdk::FileStat st{};
+    if (services->vfs->stat_file != nullptr && (!services->vfs->stat_file(services->host, path_str.c_str(), &st) ||
+                                                !st.exists || st.size == 0u || st.size > 4u * 1024u * 1024u)) {
+        return false;
+    }
+    out_text.resize(st.size > 0u ? static_cast<usize>(st.size) : 65536u);
+    usize bytes_read = 0u;
+    if (!services->vfs->read_file(services->host, path_str.c_str(), reinterpret_cast<u8*>(out_text.data()),
+                                  out_text.size(), &bytes_read)) {
+        out_text.clear();
+        return false;
+    }
+    out_text.resize(bytes_read);
+    return true;
+}
+
+void FillCameraFromVideo(const VideoBridge* video, DevCameraSnapshot& out) noexcept {
+    if (video == nullptr) return;
+    const FieldEnvironment& env = video->LastFieldEnvironment();
+    out.cam_x = env.cam_x;
+    out.cam_y = env.cam_y;
+    out.cam_yaw = env.cam_yaw;
+    out.area_id = env.area_id;
+    out.stage_anchor = env.stage_anchor;
+    out.stage_top = env.stage_top;
+    out.combatant_count = env.combatant_count;
+}
+
+void FillMetricsFromVideo(const VideoBridge* video, DevMetricsSnapshot& out) noexcept {
+    if (video == nullptr) return;
+    out.frame_counter = video->FrameCounter();
+    out.primitive_count = video->LastPrimitiveCount();
+    out.tex_cache_hits = video->TextureCacheHits();
+    out.tex_cache_uploads = video->TextureCacheUploads();
+    out.tex_cache_size = video->TextureCacheSize();
 }
 
 [[nodiscard]] VideoCaptureHooks MakeVideoCaptureHooks(VideoBridge* video) noexcept {
@@ -579,41 +638,46 @@ bool DecompGameHost::Init(const sdk::HostServiceTable* services) {
     }
 
     s_active_host = this;
-    HookSystem::SetLifecycleCallbacks({
-        .play_logo_movie = &OnDecompPlayLogoMovie,
-        .set_resume_site = &OnDecompSetResumeSite,
-        .viewport_left = &FieldSceneViewportLeft,
-        .viewport_right = &FieldSceneViewportRight,
-        .ring_inset = &FieldSceneRingInset,
-        .world_map_cloud_depth = &FieldSceneWorldMapCloudDepth,
-        .begin_field_decal = &FieldSceneBeginDecal,
-        .begin_field_model = &FieldSceneBeginModel,
-        .begin_field_sprite = &FieldSceneBeginSprite,
-        .end_field_draw = &FieldSceneEndDraw,
-        .ui_panel_begin = &FieldSceneUIPanelBegin,
-        .ui_panel_end = &FieldSceneUIPanelEnd,
-        .fixed_enemy_card = &FieldSceneFixedEnemyCard,
-        .wrap_party_panel = &FieldSceneWrapPartyPanel,
-    });
+    InstallDecompLifecycleCallbacks();
 
     m_ui_bridge.Attach(&m_i18n, !m_policy.rmlui_overlay);
     ActiveTextI18nBridge().Attach(&m_i18n, !m_policy.i18n);
     ActiveTextI18nBridge().BindServices(services);
+    if (!m_video) m_video = std::make_unique<VideoBridge>();
+    psx::SetActiveVideo(m_video.get());
+    m_video->SetSpriteCompositionRegistry(&ActiveSpriteCompositionRegistry());
     m_dev_bridge.SetCallbacks({
         .user_data = this,
         .reload_mods = &DevReloadModsThunk,
         .set_vanilla = &DevSetVanillaThunk,
         .set_lang = &DevSetLangThunk,
         .set_visual_diag = &DevSetVisualDiagThunk,
+        .query_camera =
+            [](void* ud, DevCameraSnapshot& out) {
+                const auto* s = static_cast<const DecompGameHost*>(ud);
+                return s != nullptr && s->m_video != nullptr && (FillCameraFromVideo(s->m_video.get(), out), true);
+            },
+        .query_metrics =
+            [](void* ud, DevMetricsSnapshot& out) {
+                const auto* s = static_cast<const DecompGameHost*>(ud);
+                if (s == nullptr) return false;
+                out = {.tick_count = s->m_tick_count,
+                       .reload_count = s->m_reload_count,
+                       .state_crc = s->ComputeStateCrc()};
+                FillMetricsFromVideo(s->m_video.get(), out);
+                return true;
+            },
+        .read_vfs_text =
+            [](void* ud, StrView path, Str& out_text) {
+                const auto* s = static_cast<const DecompGameHost*>(ud);
+                return s != nullptr && ReadVfsTextFromServices(s->m_services, path, out_text);
+            },
     });
-
-    if (!m_video) m_video = std::make_unique<VideoBridge>();
-    psx::SetActiveVideo(m_video.get());
-    m_video->SetSpriteCompositionRegistry(&ActiveSpriteCompositionRegistry());
     m_video->SetVisualDiagnostics(m_dev_bridge.Diagnostics());
 
     if (!m_luau) m_luau = std::make_unique<sim::LuauHost>(m_runtime);
     RegisterBof3GameLuauApi(*m_luau);
+    RegisterDevBridgeLuauApi(*m_luau, m_dev_bridge);
     ActiveSpriteCompositionRegistry().BindLuauHost(m_luau.get());
 
     m_initialized = true;

@@ -6,7 +6,7 @@ import {
   probeWebGpuBackend,
   type WebGpuCanvasLike,
   type WebGpuInterfaceLike,
-} from "../app.ts";
+} from "../webgpu_presenter.ts";
 import {
   exportSaveFiles,
   fetchWithProgressAndCache,
@@ -119,23 +119,21 @@ test("fetchWithProgressAndCache streams progress, caches hits, and rejects bad s
 
   const store = new Map<string, Uint8Array>();
   const cachesMock: CacheStorageLike = {
-    async open() {
-      return {
-        async match(k: string) {
-          const hit = store.get(k);
-          if (!hit) return undefined;
-          const copy = new Uint8Array(hit.byteLength);
-          copy.set(hit);
-          return new Response(copy.buffer);
-        },
-        async put(k: string, res: Response) {
-          store.set(k, new Uint8Array(await res.arrayBuffer()));
-        },
-        async delete(k: string) {
-          store.delete(k);
-        },
-      };
-    },
+    open: async () => ({
+      async match(k: string) {
+        const hit = store.get(k);
+        if (!hit) return undefined;
+        const copy = new Uint8Array(hit.byteLength);
+        copy.set(hit);
+        return new Response(copy.buffer);
+      },
+      async put(k: string, res: Response) {
+        store.set(k, new Uint8Array(await res.arrayBuffer()));
+      },
+      async delete(k: string) {
+        store.delete(k);
+      },
+    }),
   };
 
   let calls = 0;

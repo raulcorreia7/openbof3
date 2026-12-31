@@ -156,19 +156,32 @@ struct DebugHUDContext {
     void Text(StrView line) { lines.emplace_back(line); }
 };
 
+struct DebugHUDPanelMeta {
+    StrID id{};
+    Str key{};
+    Str title{};
+    Str category{};
+    Str source = "builtin";
+    bool enabled = true;
+};
+
 class DebugHUDRegistry {
 public:
     using PanelFn = std::function<void(DebugHUDContext&)>;
 
     void RegisterPanel(StrID id, Str title, PanelFn fn);
+    void RegisterPanel(DebugHUDPanelMeta meta, PanelFn fn);
     bool UnregisterPanel(StrID id);
+    bool SetPanelEnabled(StrID id, bool enabled) noexcept;
     void RenderAll(DebugHUDContext& ctx) const;
     [[nodiscard]] usize PanelCount() const noexcept { return m_panels.size(); }
+    [[nodiscard]] const DebugHUDPanelMeta* FindPanel(StrID id) const noexcept;
+    [[nodiscard]] std::vector<DebugHUDPanelMeta> Panels() const;
+    [[nodiscard]] Str ListPanelsJson() const;
 
 private:
     struct Panel {
-        StrID id{};
-        Str title;
+        DebugHUDPanelMeta meta{};
         PanelFn fn;
     };
     std::vector<Panel> m_panels;

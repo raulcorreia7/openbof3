@@ -186,6 +186,7 @@ set(_bridge_sources
 	"${CMAKE_CURRENT_SOURCE_DIR}/host/decomp_module_host.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/host/dev_bridge.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/host/dev_bridge_commands.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/host/dev_spell_catalog.cpp"
 )
 
 if(_bridge_sources)
@@ -266,7 +267,10 @@ if(_bridge_sources)
 	endif()
 
 	if(BUILD_TESTING AND TARGET engine::test_main)
-		add_executable(bof3_bridge_tests tests/bridge_runtime_test.cpp)
+		add_executable(bof3_bridge_tests
+			tests/bridge_runtime_test.cpp
+			tests/dev_bridge_scriptable_test.cpp
+		)
 		target_link_libraries(bof3_bridge_tests PRIVATE
 			bof3_decomp_bridge
 			bof3_psx_runtime

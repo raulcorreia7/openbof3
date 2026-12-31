@@ -75,7 +75,16 @@ endif()
 set(_web_ts_sources
 	"${PROJECT_SOURCE_DIR}/web/app.ts"
 	"${PROJECT_SOURCE_DIR}/web/archive_extractor.ts"
+	"${PROJECT_SOURCE_DIR}/web/dev_console.ts"
+	"${PROJECT_SOURCE_DIR}/web/disc_cache.ts"
+	"${PROJECT_SOURCE_DIR}/web/embed.ts"
+	"${PROJECT_SOURCE_DIR}/web/handle_store.ts"
+	"${PROJECT_SOURCE_DIR}/web/input.ts"
+	"${PROJECT_SOURCE_DIR}/web/modal.ts"
 	"${PROJECT_SOURCE_DIR}/web/sources_loader.ts"
+	"${PROJECT_SOURCE_DIR}/web/touch_pad.ts"
+	"${PROJECT_SOURCE_DIR}/web/wasm_host.ts"
+	"${PROJECT_SOURCE_DIR}/web/webgpu_presenter.ts"
 )
 set(_web_bundle_out "${PROJECT_BINARY_DIR}/web/app.js")
 find_program(ESBUILD_EXECUTABLE NAMES esbuild)

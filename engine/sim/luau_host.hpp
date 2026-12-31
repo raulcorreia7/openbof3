@@ -30,7 +30,7 @@ class Vfs;
 
 namespace sim {
 
-class ModSaveStore;
+struct ModSaveStore;
 class SimRuntime;
 struct SimulationIdentity;
 

@@ -6,28 +6,12 @@
 #include <ankerl/unordered_dense.h>
 #include <array>
 #include <cmath>
+#include <utility>
 
 namespace client {
 
 using namespace rhi;
 using namespace internal;
-
-namespace {
-
-struct BloomExtractUniforms {
-    Vec4 threshold_texel;
-};
-
-struct BloomBlurUniforms {
-    Vec4 step_scatter;
-};
-
-struct RcUniforms {
-    Vec4 grid_info;
-    Vec4 scene_info;
-    Vec4 rc_params;
-    Vec4 occluder_params;
-};
 
 struct LightAoUniforms {
     Vec4 scene_info;
@@ -46,6 +30,23 @@ struct LightAoUniforms {
     Vec4 cam_right_fy;
     Vec4 cam_up_near;
     Vec4 cam_fwd_far;
+};
+
+namespace {
+
+struct BloomExtractUniforms {
+    Vec4 threshold_texel;
+};
+
+struct BloomBlurUniforms {
+    Vec4 step_scatter;
+};
+
+struct RcUniforms {
+    Vec4 grid_info;
+    Vec4 scene_info;
+    Vec4 rc_params;
+    Vec4 occluder_params;
 };
 
 struct Hd2dCompositeUniforms {
@@ -83,6 +84,29 @@ struct FullscreenPassDesc {
     Opt<Viewport> viewport{};
 };
 
+// Optional samplers bind to slots 1..6 in declaration order; unset per-slot samplers reuse `sampler`.
+[[nodiscard]] bool BindOptionalPassSamplers(Device& device, CommandListHandle cmd, const FullscreenPassDesc& d) {
+    const std::array<std::pair<TextureHandle, SamplerHandle>, 6> slots{{
+        {d.tex1, d.tex1_sampler},
+        {d.tex2, d.tex2_sampler},
+        {d.tex3, d.tex3_sampler},
+        {d.tex4, SamplerHandle{}},
+        {d.tex5, d.tex5_sampler},
+        {d.tex6, d.tex6_sampler},
+    }};
+    u32 slot = 1u;
+    for (const auto& [tex, sampler] : slots) {
+        if (tex && !device.CmdBindFragmentSampler(cmd, tex, sampler ? sampler : d.sampler, slot)) return false;
+        ++slot;
+    }
+    return true;
+}
+
+[[nodiscard]] bool PushPassUniforms(Device& device, CommandListHandle cmd, const FullscreenPassDesc& d) {
+    const bool ok0 = d.uniform_bytes.empty() || device.CmdPushFragmentUniform(cmd, 0u, d.uniform_bytes);
+    return ok0 && (d.uniform1_bytes.empty() || device.CmdPushFragmentUniform(cmd, 1u, d.uniform1_bytes));
+}
+
 bool RunFullscreenPass(Device& device, CommandListHandle cmd, const FullscreenPassDesc& d) {
     const std::array<ColorAttachmentDesc, 1> attach{{
         ColorAttachmentDesc{d.target, d.load_op, StoreOp::Store, d.clear_color, d.cycle_target},
@@ -93,33 +117,8 @@ bool RunFullscreenPass(Device& device, CommandListHandle cmd, const FullscreenPa
     device.CmdBeginPass(cmd, pass);
     if (d.viewport.has_value()) device.CmdSetViewport(cmd, *d.viewport);
     device.CmdBindPipeline(cmd, d.pipeline);
-    bool ok = device.CmdBindFragmentSampler(cmd, d.tex0, d.sampler, 0u);
-    if (ok && d.tex1) {
-        ok = device.CmdBindFragmentSampler(cmd, d.tex1, d.tex1_sampler ? d.tex1_sampler : d.sampler, 1u);
-    }
-    if (ok && d.tex2) {
-        ok = device.CmdBindFragmentSampler(cmd, d.tex2, d.tex2_sampler ? d.tex2_sampler : d.sampler, 2u);
-    }
-    if (ok && d.tex3) {
-        constexpr u32 kTex3Slot = 3u;
-        ok = device.CmdBindFragmentSampler(cmd, d.tex3, d.tex3_sampler ? d.tex3_sampler : d.sampler, kTex3Slot);
-    }
-    if (ok && d.tex4) {
-        constexpr u32 kShadowMaskBinding = 4u;
-        ok = device.CmdBindFragmentSampler(cmd, d.tex4, d.sampler, kShadowMaskBinding);
-    }
-    if (ok && d.tex5) {
-        constexpr u32 kShadowAtlasBinding = 5u;
-        ok = device.CmdBindFragmentSampler(cmd, d.tex5, d.tex5_sampler ? d.tex5_sampler : d.sampler,
-                                           kShadowAtlasBinding);
-    }
-    if (ok && d.tex6) {
-        constexpr u32 kSceneDepthBinding = 6u;
-        ok =
-            device.CmdBindFragmentSampler(cmd, d.tex6, d.tex6_sampler ? d.tex6_sampler : d.sampler, kSceneDepthBinding);
-    }
-    if (ok && !d.uniform_bytes.empty()) ok = device.CmdPushFragmentUniform(cmd, 0u, d.uniform_bytes);
-    if (ok && !d.uniform1_bytes.empty()) ok = device.CmdPushFragmentUniform(cmd, 1u, d.uniform1_bytes);
+    const bool ok = device.CmdBindFragmentSampler(cmd, d.tex0, d.sampler, 0u) &&
+                    BindOptionalPassSamplers(device, cmd, d) && PushPassUniforms(device, cmd, d);
     if (ok) {
         if (d.vertex_buffer) device.CmdBindVertexBuffer(cmd, d.vertex_buffer, 0u, 0u);
         device.CmdDraw(cmd, static_cast<u32>(core::kFullscreenTriangleVertexCount));
@@ -196,7 +195,19 @@ bool Renderer::Impl::RenderRadianceCascadesPass(CommandListHandle cmd, UVec2 ext
     return ok;
 }
 
-bool Renderer::Impl::RenderLightingAoShadowPass(CommandListHandle cmd, UVec2 extent, bool use_rc) {
+Vec2 Renderer::Impl::ActiveCameraClipRange() const noexcept {
+    constexpr f32 kFallbackNear = 0.5f;
+    constexpr f32 kFallbackFar = 256.0f;
+    if (!has_world_cam) return Vec2{kFallbackNear, kFallbackFar};
+    const f32 cam_near = std::max(0.05f, active_world_cam.near_plane);
+    return Vec2{cam_near, std::max(cam_near + 1.0f, active_world_cam.far_plane)};
+}
+
+bool Renderer::Impl::HasSampledSceneDepth() const noexcept {
+    return depth_format == TextureFormat::D32Float && caps.supports_sampled_depth && device.Valid(depth);
+}
+
+LightAoUniforms Renderer::Impl::BuildLightAoUniforms(UVec2 extent, bool use_rc) const noexcept {
     const f32 sw = static_cast<f32>(std::max(1u, extent.x));
     const f32 sh = static_cast<f32>(std::max(1u, extent.y));
     const f32 gw = static_cast<f32>(std::max(1u, rc_grid_size.x));
@@ -210,12 +221,10 @@ bool Renderer::Impl::RenderLightingAoShadowPass(CommandListHandle cmd, UVec2 ext
                       : WorldCameraAnchor{};
     const Vec2 sun_cast_2d = ProjectSunShadow(world_lighting.sun_direction, cam_anchor);
     const auto sources = static_cast<u32>(!shadow_draws.empty()) | (static_cast<u32>(legacy_contacts) << 1u);
-    const f32 cam_near = has_world_cam ? std::max(0.05f, active_world_cam.near_plane) : 0.5f;
-    const f32 cam_far = has_world_cam ? std::max(cam_near + 1.0f, active_world_cam.far_plane) : 256.0f;
-    const bool has_sampled_depth =
-        depth_format == TextureFormat::D32Float && caps.supports_sampled_depth && device.Valid(depth);
-    const f32 depth_mode = has_world_cam ? (has_sampled_depth ? 2.0f : 1.0f) : 0.0f;
-    const LightAoUniforms light_u{
+    const Vec2 clip = ActiveCameraClipRange();
+    const f32 depth_mode = has_world_cam ? (HasSampledSceneDepth() ? 2.0f : 1.0f) : 0.0f;
+    const Vec4 anchor_xz = cam_anchor.valid ? Vec4{cam_anchor.world_xz, cam_anchor.world_span} : Vec4{0.0f};
+    return LightAoUniforms{
         Vec4{sw, sh, 1.0f / sw, 1.0f / sh},
         Vec4{gw, gh, 1.0f / gw, 1.0f / gh},
         Vec4{world_lighting.gi_strength, world_lighting.ao_strength, world_lighting.shadow_strength,
@@ -230,19 +239,21 @@ bool Renderer::Impl::RenderLightingAoShadowPass(CommandListHandle cmd, UVec2 ext
              world_lighting.weather.overcast, world_lighting.weather.wetness},
         Vec4{world_lighting.continuity_ambient_scale, world_lighting.continuity_shadow_opacity,
              world_lighting.continuity_water_intensity, world_lighting.continuity_grade_strength},
-        cam_anchor.valid
-            ? Vec4{cam_anchor.world_xz.x, cam_anchor.world_xz.y, cam_anchor.world_span.x, cam_anchor.world_span.y}
-            : Vec4{0.0f, 0.0f, 0.0f, 0.0f},
+        anchor_xz,
         Vec4{cam_anchor.right_xz.x, cam_anchor.right_xz.y, cam_anchor.forward_xz.x, cam_anchor.forward_xz.y},
-        Vec4{cam_near, cam_far, depth_mode, static_cast<f32>(sources)},
+        Vec4{clip.x, clip.y, depth_mode, static_cast<f32>(sources)},
         Vec4{active_world_cam.eye, active_world_cam.focal_x},
         Vec4{active_world_cam.right, active_world_cam.focal_y},
-        Vec4{active_world_cam.up, cam_near},
-        Vec4{active_world_cam.forward, cam_far},
+        Vec4{active_world_cam.up, clip.x},
+        Vec4{active_world_cam.forward, clip.y},
     };
+}
+
+bool Renderer::Impl::RenderLightingAoShadowPass(CommandListHandle cmd, UVec2 extent, bool use_rc) {
+    const LightAoUniforms light_u = BuildLightAoUniforms(extent, use_rc);
     const TextureHandle receiver_tex = scene_receiver ? scene_receiver : black_tex;
     const TextureHandle atlas_tex = (shadow_atlas_has_casters && device.Valid(shadow_atlas)) ? shadow_atlas : black_tex;
-    const TextureHandle depth_tex = has_sampled_depth ? depth : black_tex;
+    const TextureHandle depth_tex = HasSampledSceneDepth() ? depth : black_tex;
     return RunFullscreenPass(device, cmd,
                              FullscreenPassDesc{.debug_name = "light_ao_shadow",
                                                 .target = hdr_lit,

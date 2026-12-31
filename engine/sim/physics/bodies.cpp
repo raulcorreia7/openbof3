@@ -14,11 +14,13 @@ void FnvMixBodyBytes(u64& h, const void* ptr, usize len) noexcept {
     h = core::Fnv1a64Update(h, std::span<const u8>{static_cast<const u8*>(ptr), len});
 }
 
+#if defined(ENGINE_HAS_BOX3D)
 [[nodiscard]] bool RigidBodyDescMatches(const RigidBodyDesc& a, const RigidBodyDesc& b) noexcept {
     return a.kind == b.kind && a.shape == b.shape && a.half_extents.x == b.half_extents.x &&
            a.half_extents.y == b.half_extents.y && a.half_extents.z == b.half_extents.z && a.radius == b.radius &&
            a.half_height == b.half_height && a.density == b.density && a.layer == b.layer;
 }
+#endif
 
 } // namespace
 

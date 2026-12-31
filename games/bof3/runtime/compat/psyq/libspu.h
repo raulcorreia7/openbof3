@@ -211,7 +211,7 @@ void SpuSetVoiceVolume(int vNum, int16_t volL, int16_t volR);
 void SpuGetVoiceVolume(int vNum, int16_t* volL, int16_t* volR);
 void SpuSetVoicePitch(int vNum, uint16_t pitch);
 void SpuGetVoicePitch(int vNum, uint16_t* pitch);
-void SpuSetVoiceStartAddr(int vNum, uint32_t startAddr);
+void SpuSetVoiceStartAddr(int vNum, psx_ulong_t startAddr);
 void SpuGetVoiceStartAddr(int vNum, uint32_t* startAddr);
 void SpuSetVoiceADSR(int vNum, uint16_t ar, uint16_t dr, uint16_t sr, uint16_t rr, uint16_t sl);
 void SpuSetVoiceADSRAttr(int vNum, uint16_t ar, uint16_t dr, uint16_t sr, uint16_t rr, uint16_t sl, int32_t a_mode,

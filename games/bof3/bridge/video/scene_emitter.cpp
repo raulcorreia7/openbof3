@@ -38,6 +38,7 @@ constexpr f32 kPsxNearZ = 512.0f;
 constexpr f32 kPsxFarZ = 16384.0f;
 constexpr u32 kLayerInactive = 10u;
 constexpr u32 kLayerGameUi = 11u;
+constexpr u32 kLayerBackdrop = 1u;
 
 [[nodiscard]] constexpr u8 MapAbrToBlend(u32 abr) noexcept {
     constexpr std::array<u8, 4u> kMap{sdk::kBlendAlpha, sdk::kBlendAdditive, sdk::kBlendSubtractive,
@@ -45,8 +46,16 @@ constexpr u32 kLayerGameUi = 11u;
     return kMap[abr & 3u];
 }
 
+// Vertex alpha factor for PS1 semi-transparent ABR modes (0: 0.5*B+0.5*F, 1: B+F, 2: B-F, 3: B+0.25*F).
+// Note: BlendMode::QuarterAdditive applies the 0.25x factor in ApplyBlendColor, so mesh draws pass 1.0f
+// while sprite metadata (fade_alpha) uses SemiAbrEffectiveAlpha directly to avoid double-scaling to 0.0625f.
 [[nodiscard]] constexpr f32 SemiVertexAlpha(u32 abr) noexcept {
     return (abr & 3u) == 0u ? 0.5f : 1.0f;
+}
+
+[[nodiscard]] constexpr f32 SemiAbrEffectiveAlpha(u32 abr) noexcept {
+    constexpr std::array<f32, 4u> kAlpha{0.5f, 1.0f, 1.0f, 0.25f};
+    return kAlpha[abr & 3u];
 }
 
 [[nodiscard]] constexpr u32 LayerForPrimitive(psx::DrawBucket bucket, psx::SceneLayer scene_layer) noexcept {
@@ -60,6 +69,20 @@ constexpr u32 kLayerGameUi = 11u;
 [[nodiscard]] constexpr bool SameScissor(const sdk::ScissorRect& a, const sdk::ScissorRect& b) noexcept {
     if (a.enabled != b.enabled) return false;
     return !a.enabled || (a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h);
+}
+
+// Opaque world terrain, raised props, and actors write receiver depth for the cascaded sun shadows.
+// Depth testing stays off so the retail GP0 painter's order resolves coplanar decals and sprites; the
+// depth buffer then holds the frontmost painted surface. Backdrops, UI, effects, water, and every
+// semi-transparent pass never write depth, and vanilla (no HD lighting) never writes depth at all.
+[[nodiscard]] constexpr bool WritesSceneDepth(u32 layer, u8 blend, bool semi_flag, const sdk::DrawMeta& meta,
+                                              bool hd_lighting) noexcept {
+    if (!hd_lighting || semi_flag || blend != sdk::kBlendAlpha || layer == kLayerBackdrop || layer >= kLayerInactive) {
+        return false;
+    }
+    const auto render_class = static_cast<sdk::RenderClass>(meta.render_class);
+    return render_class == sdk::RenderClass::Terrain || render_class == sdk::RenderClass::RaisedProp ||
+           render_class == sdk::RenderClass::Actor;
 }
 
 [[nodiscard]] constexpr bool SameMetaClass(const sdk::DrawMeta& a, const sdk::DrawMeta& b) noexcept {
@@ -642,6 +665,8 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
                 .proto = sdk::MeshDraw{.texture_id = tex_id,
                                        .layer = layer,
                                        .blend = blend,
+                                       .depth_write =
+                                           WritesSceneDepth(layer, blend, semi_flag, meta, eff_policy.hd_lighting),
                                        .abr_mode = abr_mode,
                                        .semi_transparent = semi_flag,
                                        .scissor = scissor},
@@ -777,7 +802,7 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
                     .tint_g = tg,
                     .tint_b = tb,
                     .hit_flash = std::clamp((std::max({tr, tg, tb}) - 1.05f) * 0.85f, 0.0f, 1.0f),
-                    .fade_alpha = prim.semi ? SemiVertexAlpha(abr) : 1.0f,
+                    .fade_alpha = prim.semi ? SemiAbrEffectiveAlpha(abr) : 1.0f,
                     .view_z = owner_vz,
                     .support_y = prim.support_y,
                     .battle_role = prim.battle_role,

@@ -33,8 +33,8 @@
 namespace core::math {
 namespace {
 
-constexpr usize kSseLanes = 4u;
-constexpr usize kAvxLanes = 8u;
+[[maybe_unused]] constexpr usize kSseLanes = 4u;
+[[maybe_unused]] constexpr usize kAvxLanes = 8u;
 
 using LerpFn = void (*)(const f32*, const f32*, f32*, usize, f32) noexcept;
 using TransformFn = void (*)(const Mat4&, const Vec3*, Vec3*, usize) noexcept;

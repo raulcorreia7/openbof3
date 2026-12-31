@@ -133,6 +133,70 @@ void InvalidatePassTargets(internal::ResourcePool<TextureRecord>& textures, cons
     }
 }
 
+// Retires the previous render pass and folds any pending async-compute fence into the frame hash.
+void ClosePreviousPass(CommandListRecord& cl) noexcept {
+    if (cl.async_work_pending) {
+        ++cl.stats.async_queue_syncs;
+        cl.async_work_pending = false;
+        if (cl.track_frame_hash) {
+            FnvMixU64(cl.stats.frame_hash, kAsyncSyncHashTag ^ cl.stats.async_fence_value);
+        }
+    }
+    if (cl.render_pass != nullptr) {
+        SDL_EndGPURenderPass(cl.render_pass);
+        cl.render_pass = nullptr;
+    }
+}
+
+void ResetPassBindings(CommandListRecord& cl, const RenderPassDesc& desc, bool requested_native) noexcept {
+    cl.in_pass = true;
+    cl.pass_requested_native = requested_native;
+    cl.pass_has_depth_target = false;
+    cl.pass_color_target_count = 0u;
+    cl.pass_color_formats = {};
+    cl.has_gpu_pipeline_bound = false;
+    cl.bound_pipeline = {};
+    cl.bound_vb = {};
+    cl.bound_vb_offset = 0u;
+    cl.bound_ib = {};
+    cl.bound_ib_offset = 0u;
+    ++cl.stats.pass_count;
+    if (cl.track_frame_hash) {
+        FnvMixU64(cl.stats.frame_hash, core::HashStr64(desc.debug_name));
+    }
+}
+
+[[nodiscard]] bool PassHasColorTargets(const RenderPassDesc& desc) noexcept {
+    return !desc.color_attachments.empty() || !desc.color_targets.empty();
+}
+
+[[nodiscard]] bool PassHasDepthTarget(const RenderPassDesc& desc) noexcept {
+    return (desc.depth_attachment.has_value() && desc.depth_attachment->texture.Valid()) ||
+           static_cast<bool>(desc.depth_target);
+}
+
+void BeginNativeRenderPass(SDL_GPUDevice* gpu, internal::ResourcePool<TextureRecord>& textures, CommandListRecord& cl,
+                           const RenderPassDesc& desc) {
+    std::array<SDL_GPUColorTargetInfo, kMaxColorTargets> color_infos{};
+    std::array<TextureFormat, kMaxColorTargets> color_formats{};
+    u32 color_count = 0u;
+    if (PassHasColorTargets(desc) && !BuildColorTargets(textures, desc, color_infos, color_formats, color_count))
+        return;
+    SDL_GPUDepthStencilTargetInfo depth_info{};
+    TextureRecord* depth_rec = nullptr;
+    if (!BuildDepthTarget(textures, desc, depth_info, depth_rec)) return;
+    if (color_count == 0u && depth_rec == nullptr) return;
+    if (cl.cmd_buf == nullptr) cl.cmd_buf = SDL_AcquireGPUCommandBuffer(gpu);
+    if (cl.cmd_buf == nullptr) return;
+    cl.render_pass = SDL_BeginGPURenderPass(cl.cmd_buf, color_count > 0u ? color_infos.data() : nullptr, color_count,
+                                            depth_rec != nullptr ? &depth_info : nullptr);
+    if (cl.render_pass == nullptr) return;
+    cl.pass_has_depth_target = (depth_rec != nullptr);
+    cl.pass_color_target_count = color_count;
+    cl.pass_color_formats = color_formats;
+    InvalidatePassTargets(textures, desc, depth_rec);
+}
+
 } // namespace
 
 CommandListHandle Device::BeginCommandList(QueueKind queue) {
@@ -153,60 +217,11 @@ void Device::CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc) {
     auto* cl = m_impl->cmd_lists.get(internal::ResourcePool<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     if (cl->in_compute_pass) CmdEndComputePass(cmd);
-    if (cl->async_work_pending) {
-        ++cl->stats.async_queue_syncs;
-        cl->async_work_pending = false;
-        if (cl->track_frame_hash) {
-            FnvMixU64(cl->stats.frame_hash, kAsyncSyncHashTag ^ cl->stats.async_fence_value);
-        }
-    }
-    if (cl->render_pass != nullptr) {
-        SDL_EndGPURenderPass(cl->render_pass);
-        cl->render_pass = nullptr;
-    }
-    const bool has_colors = !desc.color_attachments.empty() || !desc.color_targets.empty();
-    const bool has_depth = (desc.depth_attachment.has_value() && desc.depth_attachment->texture.Valid()) ||
-                           static_cast<bool>(desc.depth_target);
-    cl->in_pass = true;
-    cl->pass_requested_native = has_colors || has_depth;
-    cl->pass_has_depth_target = false;
-    cl->pass_color_target_count = 0u;
-    cl->pass_color_formats = {};
-    cl->has_gpu_pipeline_bound = false;
-    cl->bound_pipeline = {};
-    cl->bound_vb = {};
-    cl->bound_vb_offset = 0u;
-    cl->bound_ib = {};
-    cl->bound_ib_offset = 0u;
-    ++cl->stats.pass_count;
-    if (cl->track_frame_hash) {
-        FnvMixU64(cl->stats.frame_hash, core::HashStr64(desc.debug_name));
-    }
-
-    if (m_impl->gpu == nullptr || (!has_colors && !has_depth)) return;
-
-    std::array<SDL_GPUColorTargetInfo, kMaxColorTargets> color_infos{};
-    std::array<TextureFormat, kMaxColorTargets> color_formats{};
-    u32 color_count = 0u;
-    if (has_colors && !BuildColorTargets(m_impl->textures, desc, color_infos, color_formats, color_count)) return;
-    SDL_GPUDepthStencilTargetInfo depth_info{};
-    TextureRecord* depth_rec = nullptr;
-    if (!BuildDepthTarget(m_impl->textures, desc, depth_info, depth_rec)) return;
-    const SDL_GPUDepthStencilTargetInfo* depth_ptr = depth_rec != nullptr ? &depth_info : nullptr;
-    if (color_count == 0u && depth_ptr == nullptr) return;
-
-    if (cl->cmd_buf == nullptr) {
-        cl->cmd_buf = SDL_AcquireGPUCommandBuffer(m_impl->gpu);
-    }
-    if (cl->cmd_buf == nullptr) return;
-    cl->render_pass =
-        SDL_BeginGPURenderPass(cl->cmd_buf, color_count > 0u ? color_infos.data() : nullptr, color_count, depth_ptr);
-    if (cl->render_pass != nullptr) {
-        cl->pass_has_depth_target = (depth_rec != nullptr);
-        cl->pass_color_target_count = color_count;
-        cl->pass_color_formats = color_formats;
-        InvalidatePassTargets(m_impl->textures, desc, depth_rec);
-    }
+    ClosePreviousPass(*cl);
+    const bool requested_native = PassHasColorTargets(desc) || PassHasDepthTarget(desc);
+    ResetPassBindings(*cl, desc, requested_native);
+    if (m_impl->gpu == nullptr || !requested_native) return;
+    BeginNativeRenderPass(m_impl->gpu, m_impl->textures, *cl, desc);
 }
 
 void Device::CmdSetViewport(CommandListHandle cmd, const Viewport& viewport) {

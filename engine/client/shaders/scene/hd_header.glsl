@@ -141,9 +141,53 @@ float eval_ggx_spec(vec3 n, vec3 l, vec3 v, float roughness) {
     return a2 / max(3.14159265 * denom * denom, 0.001);
 }
 
+// Hue-locked crystal emission matching bof3-enhanced: preserves authored pigment hue (<= 2 deg delta)
+// with slow 0.30 Hz organic breathing (< 10% modulation, XAG 118 safe; static when time_sec <= 0).
+vec3 eval_hue_locked_crystal_emission(vec3 pigment, float min_peak, float max_peak,
+                                      float chroma_min, float gain, float time_sec) {
+    float peak = max(pigment.r, max(pigment.g, pigment.b));
+    float chroma = peak - min(pigment.r, min(pigment.g, pigment.b));
+    float w = smoothstep(min_peak, max_peak, peak) *
+              smoothstep(chroma_min, chroma_min + 0.18, chroma);
+    if (w <= 0.01) {
+        return vec3(0.0);
+    }
+    vec3 hue_locked = pigment / max(peak, 1e-4);
+    float pulse = time_sec > 0.0
+        ? (0.94 + 0.06 * sin(time_sec * 0.30 * 6.28318530718))
+        : 1.0;
+    return hue_locked * min(gain * w * pulse, 0.72);
+}
+
+// Preserves PS1 sRGB additive luminance and hue (B + F / B + 0.25*F) in linear HDR:
+// PS1 GP0 textured modulation clamps (texel * vertex / 128) to [0, 1] before blending; a gentle 1.25
+// transfer curve reproduces PS1 sRGB additive brilliance and amethyst hue without gamma-2.2 blue shift.
+vec3 eval_abr_emissive_linear(vec3 c_srgb) {
+    vec3 c = clamp(c_srgb, vec3(0.0), vec3(1.0));
+    return pow(c, vec3(1.25)) * 1.15;
+}
+
 vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
     if (base_srgb.a <= 0.01) discard;
     uint meta_flags = uint(max(u_scene.material_meta.w, 0.0) + 0.5);
+    bool is_abr_emissive = ((meta_flags & 128u) != 0u);
+    bool is_abr_subtractive = ((meta_flags & 256u) != 0u);
+    if (is_abr_emissive || is_abr_subtractive) {
+        // ABR semi-transparent effects never overwrite underlying scene_receiver depth/flags
+        // and bypass opaque cave ambient_hd, kD, sun_ndl, gi_hemi, pbr_ao, and weather_fog.
+        // Match PS1 GP0 8-bit textured modulation saturation [0, 1] on ABR effects.
+        vec3 abr_srgb = clamp(base_srgb.rgb, vec3(0.0), vec3(1.0));
+        out_receiver = vec4(0.0);
+        vec3 abr_lin = is_abr_emissive ? eval_abr_emissive_linear(abr_srgb)
+                                       : srgb_to_linear(abr_srgb);
+        if (is_abr_emissive && u_scene.ambient_hd.a > 0.001) {
+            float anim_t = u_scene.water_wet_time.z;
+            vec3 crystal_emit = eval_hue_locked_crystal_emission(
+                abr_srgb, 0.30, 0.80, 0.14, 0.32, anim_t);
+            abr_lin += crystal_emit;
+        }
+        return vec4(abr_lin, base_srgb.a);
+    }
     bool meta_is_water = ((meta_flags & 2u) != 0u);
     float actor_mode = u_scene.viewport_inv.w;
     float actor_mask = (actor_mode > 0.5) ? 1.0 : 0.0;

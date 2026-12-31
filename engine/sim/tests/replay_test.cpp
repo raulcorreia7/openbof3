@@ -1,3 +1,5 @@
+#include <engine/core/json/json.hpp>
+#include <engine/sim/dev_command_registry.hpp>
 #include <engine/sim/replay.hpp>
 
 #include <doctest/doctest.h>
@@ -227,6 +229,82 @@ TEST_CASE("sim::Replay: --compare-golden oracle digest comparison pinpoints firs
 )";
     const GoldenDiffResult trunc = CompareGoldenDigestLogs(kGolden, kTruncated);
     CHECK((!trunc.matched && trunc.diverging_tick == 1u && trunc.field_name == "tick_count"));
+}
+
+TEST_CASE("sim::DevCommandRegistry: descriptors, json envelope, aliases, panels, and introspection") {
+    DevCommandRegistry reg;
+    REQUIRE(reg.FindCommand("help") != nullptr);
+    REQUIRE(reg.FindCommand("panels") != nullptr);
+    CHECK_FALSE(reg.UnregisterCommand("help"));
+
+    CHECK(reg.RegisterCommand(
+        DevCommandDesc{
+            .name = "ping",
+            .category = "diag",
+            .usage = "ping [label]",
+            .summary = "echoes a pong response",
+            .args_schema = R"({"type":"object","properties":{"label":{"type":"string"}}})",
+            .source = "builtin",
+            .mutates_state = false,
+        },
+        [](const DevCommandContext& ctx) {
+            const Str label = ctx.args.empty() ? Str{"default"} : Str{ctx.args};
+            core::json::Writer w{};
+            w.BeginObject().Key("label").value(StrView{label}).EndObject();
+            return DevCommandResult::Ok("ok: pong " + label, w.Take());
+        }));
+
+    // Reject duplicate, invalid name, and malformed JSON schema.
+    CHECK_FALSE(reg.RegisterCommand(DevCommandDesc{.name = "ping"},
+                                    [](const DevCommandContext&) { return DevCommandResult::Ok("dup"); }));
+    CHECK_FALSE(reg.RegisterCommand(DevCommandDesc{.name = "BadName"},
+                                    [](const DevCommandContext&) { return DevCommandResult::Ok("bad"); }));
+    CHECK_FALSE(reg.RegisterCommand(DevCommandDesc{.name = "bad_schema", .args_schema = "{not json"},
+                                    [](const DevCommandContext&) { return DevCommandResult::Ok("bad"); }));
+
+    // Plain-text vs --json envelope parity.
+    CHECK(reg.Execute("ping alpha") == "ok: pong alpha");
+    const Str json_reply = reg.Execute("ping alpha --json");
+    const auto env = ParseDevEnvelope(json_reply);
+    REQUIRE(env.has_value());
+    CHECK(env->ok);
+    CHECK(env->message == "ok: pong alpha");
+    CHECK(env->error.empty());
+    const auto data = core::json::ParseText(env->data_json);
+    REQUIRE((data.has_value() && data->IsObject()));
+    CHECK(data->find("label")->AsString() == StrView{"alpha"});
+
+    // Built-in help --json and help <verb> --json.
+    const Str help_plain = reg.Execute("help");
+    CHECK(help_plain.starts_with("commands:"));
+    CHECK(help_plain.find("ping") != Str::npos);
+    CHECK(reg.Execute("help ping").find("ping [label]") != Str::npos);
+    const auto help_one = core::json::ParseText(reg.Execute("help ping --json"));
+    REQUIRE((help_one.has_value() && help_one->IsObject()));
+    CHECK(help_one->find("ok")->AsBool() == true);
+    const auto* cmds = help_one->find("data")->find("commands")->AsArray();
+    REQUIRE((cmds != nullptr && cmds->size() == 1u));
+    CHECK((*cmds)[0].find("name")->AsString() == StrView{"ping"});
+    CHECK((*cmds)[0].find("category")->AsString() == StrView{"diag"});
+
+    // Runtime alias registration, $@ expansion, recursion guard, and unregistration.
+    CHECK(reg.Execute("register_command greet ping $@").starts_with("ok: register_command"));
+    CHECK(reg.Execute("greet world") == "ok: pong world");
+    CHECK(reg.Execute("register_command loop loop").starts_with("ok: register_command"));
+    CHECK(reg.Execute("loop").starts_with("err: alias recursion"));
+    CHECK(reg.Execute("unregister_command greet").starts_with("ok: unregister_command"));
+    CHECK(reg.Execute("greet").starts_with("err: unknown command"));
+
+    // Runtime panel registration + panels --json.
+    CHECK(reg.Execute("register_panel status \"Status Panel\" ping").starts_with("ok: register_panel"));
+    const auto panels_env = core::json::ParseText(reg.Execute("panels --json"));
+    REQUIRE((panels_env.has_value() && panels_env->IsObject()));
+    const auto* panels_arr = panels_env->find("data")->find("panels")->AsArray();
+    REQUIRE((panels_arr != nullptr && panels_arr->size() == 1u));
+    CHECK((*panels_arr)[0].find("id")->AsString() == StrView{"status"});
+    CHECK((*panels_arr)[0].find("title")->AsString() == StrView{"Status Panel"});
+    CHECK(reg.Execute("unregister_panel status").starts_with("ok: unregister_panel"));
+    CHECK(reg.Panels().empty());
 }
 
 } // namespace

@@ -922,19 +922,20 @@ TEST_CASE("view/shadow_projector: Option D texel-snapped cascades, normal-offset
           shadows_a.cascades[0u].texel_world_size + 1e-4f);
 }
 
-TEST_CASE("view/materials: passive Chrysm zero-emission amethyst hue, hue-locked Dragon Genes, and strict --vanilla") {
+TEST_CASE("view/materials: hue-locked Chrysm emission, Dragon Genes, and strict --vanilla") {
     GameStateDiff diff;
 
-    // 1. Raw and broken Chrysm: strictly passive non-emissive crystal sheen preserving vivid amethyst-violet hue.
+    // 1. Raw and broken Chrysm: subtle reactive hue-locked amethyst-violet emission + dielectric Fresnel sheen.
     for (bool broken : {false, true}) {
         const auto mat = SceneProjector::BuildChrysmMaterial(broken, kEnhancedPolicy);
         const Str ctx = broken ? "chrysm_broken" : "chrysm_raw";
-        diff.ExpectEqualBool(ctx, "zero_emissive_intensity", true, mat.emissive_intensity == 0.0f);
-        diff.ExpectEqualBool(ctx, "zero_emissive_rgb", true,
-                             mat.emissive_rgb.x == 0.0f && mat.emissive_rgb.y == 0.0f && mat.emissive_rgb.z == 0.0f);
-        diff.ExpectEqualBool(ctx, "positive_fresnel_sheen", true, mat.fresnel_sheen >= 0.70f);
+        diff.ExpectEqualBool(ctx, "subtle_emissive_intensity", true,
+                             mat.emissive_intensity >= 0.18f && mat.emissive_intensity <= 0.28f);
+        diff.ExpectEqualBool(ctx, "subtle_reactivity", true, mat.reactivity >= 0.20f && mat.reactivity <= 0.50f);
+        diff.ExpectEqualBool(ctx, "positive_fresnel_sheen", true,
+                             mat.fresnel_sheen >= 0.72f && mat.fresnel_sheen <= 0.88f);
         diff.ExpectEqualBool(ctx, "dielectric_metalness_zero", true, mat.metalness == 0.0f);
-        diff.ExpectEqualBool(ctx, "no_bloom_flag", true, (mat.draw_meta_flags & sdk::kDrawMetaFlagNoBloom) != 0u);
+        diff.ExpectEqualBool(ctx, "occluder_flag", true, (mat.draw_meta_flags & sdk::kDrawMetaFlagOccluder) != 0u);
 
         f32 sat = 0.0f;
         const f32 hue = ComputeRgbHueDegrees(mat.srgb_albedo.r, mat.srgb_albedo.g, mat.srgb_albedo.b, sat);
@@ -942,6 +943,25 @@ TEST_CASE("view/materials: passive Chrysm zero-emission amethyst hue, hue-locked
         diff.ExpectEqualBool(ctx, "vivid_saturation_ge_0.65", true, sat >= 0.65f);
         diff.ExpectEqualBool(ctx, "blue_dominant_over_red_over_green", true,
                              mat.srgb_albedo.b > mat.srgb_albedo.r && mat.srgb_albedo.r > mat.srgb_albedo.g);
+
+        // Hue lock: emissive_rgb matches linear_albedo within <= 2 deg (zero green/cyan shift or white blowout).
+        f32 emit_sat = 0.0f;
+        const f32 emit_hue = ComputeRgbHueDegrees(mat.emissive_rgb.x, mat.emissive_rgb.y, mat.emissive_rgb.z, emit_sat);
+        f32 lin_sat = 0.0f;
+        const f32 lin_hue =
+            ComputeRgbHueDegrees(mat.linear_albedo.x, mat.linear_albedo.y, mat.linear_albedo.z, lin_sat);
+        const f32 raw_delta = std::fabs(emit_hue - lin_hue);
+        const f32 hue_delta = std::min(raw_delta, 360.0f - raw_delta);
+        diff.ExpectEqualBool(ctx, "emissive_hue_delta_le_2deg", true, hue_delta <= 2.0f);
+        diff.ExpectEqualBool(ctx, "emissive_no_green_white_wash", true,
+                             mat.emissive_rgb.z > mat.emissive_rgb.x && mat.emissive_rgb.x > mat.emissive_rgb.y &&
+                                 emit_sat >= 0.85f);
+
+        const auto vanilla_mat = SceneProjector::BuildChrysmMaterial(broken, kVanillaPolicy);
+        diff.ExpectEqualBool(ctx, "vanilla_zero_emissive", true,
+                             vanilla_mat.emissive_intensity == 0.0f && vanilla_mat.reactivity == 0.0f &&
+                                 vanilla_mat.fresnel_sheen == 0.0f && vanilla_mat.emissive_rgb.x == 0.0f &&
+                                 vanilla_mat.emissive_rgb.y == 0.0f && vanilla_mat.emissive_rgb.z == 0.0f);
     }
 
     // 2. All 18 Dragon Genes: subtle reactive hue-locked emission, strictly proportional & capped.

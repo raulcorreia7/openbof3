@@ -14,6 +14,7 @@ set(_engine_sim_sources
 	rng_modes.cpp
 	rewind.cpp
 	replay.cpp
+	dev_command_registry.cpp
 	save_schema.cpp
 	save_schema_codec.cpp
 	module/host_vfs_bridge.cpp
@@ -71,6 +72,7 @@ engine_library(engine_sim
 		input_glyphs.hpp
 		rewind.hpp
 		replay.hpp
+		dev_command_registry.hpp
 		mod_data.hpp
 		mod_gui.hpp
 		mod_options.hpp
