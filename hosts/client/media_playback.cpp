@@ -47,6 +47,14 @@ void PushOffscreenBlocking(core::audio::AdaptiveRingResampler& resampler, const 
     return frame_rate > 0u ? frame_rate : device_rate;
 }
 
+template <typename PlaylistT>
+void ConfigureStartupClip(PlaylistT& playlist, const std::vector<AudioClip>& clips, bool expect_continuous) {
+    if (expect_continuous || clips.empty() || clips.front().pcm_interleaved.empty()) return;
+    playlist.startup = &clips.front();
+    playlist.score.Request(std::nullopt);
+    playlist.score.Update(playlist);
+}
+
 } // namespace
 
 Media::Media() : m_impl(core::MakeHeapBox<Impl>()) {}
@@ -150,11 +158,7 @@ bool Media::Open(const platform::os::DynLib& adapter, cstr source, cstr movie_pa
     if (!skip_audio_synth && m_clips.empty() && vfs != nullptr && !adapter.IsLoaded()) {
         LoadVfsAudioClips(*vfs, target_rate, m_clips);
     }
-    if (!expect_continuous && !m_clips.empty() && !m_clips.front().pcm_interleaved.empty()) {
-        m_impl->playlist.startup = &m_clips.front();
-        m_impl->playlist.score.Request(std::nullopt);
-        m_impl->playlist.score.Update(m_impl->playlist);
-    }
+    ConfigureStartupClip(m_impl->playlist, m_clips, expect_continuous);
     if (!m_impl->playlist.OpenConfiguredMovie(adapter, movie_path, m_movie, *m_audio, m_opening_skip_mask))
         return false;
     if (!m_movie && !m_impl->playlist.Attach(*m_audio)) return false;
@@ -294,27 +298,6 @@ void Media::Shutdown() noexcept {
         m_audio.reset();
     }
     m_attached_synth_name.clear();
-}
-
-void PushOffscreenBlocking(core::audio::AdaptiveRingResampler& resampler, const i16* data, u32 total_frames) {
-    using namespace std::chrono_literals;
-    u32 pushed = 0u;
-    const auto deadline = std::chrono::steady_clock::now() + 2s;
-    while (pushed < total_frames) {
-        const u32 accepted = resampler.PushS16(data + static_cast<usize>(pushed) * 2u, total_frames - pushed);
-        pushed += accepted;
-        if (pushed < total_frames) {
-            if (std::chrono::steady_clock::now() >= deadline) {
-                throw std::runtime_error("audio device stopped draining offscreen playback");
-            }
-            std::this_thread::sleep_for(4ms);
-        }
-    }
-}
-
-[[nodiscard]] u32 ResolveSubmitSampleRate(u32 explicit_rate, u32 frame_rate, u32 device_rate) noexcept {
-    if (explicit_rate > 0u) return explicit_rate;
-    return frame_rate > 0u ? frame_rate : device_rate;
 }
 
 } // namespace client
