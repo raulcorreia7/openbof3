@@ -1,16 +1,29 @@
 # openbof-replay-v1
 # Battle, Dragon Accession / Ability menu, and live Spell VFX regression route (requires --dev-mode).
 
+step "Boot Title into Dauna Mine field"
+wait ticks 1300
+tap start for 10
+wait ticks 300
+tap start for 10
+wait ticks 500
+tap confirm for 10
+wait ticks 300
+tap start for 10
+wait ticks 400
+tap confirm for 10
+wait area area024 timeout 600
+wait mode Field timeout 400
+
 step "Warp to Yraal Road and enter live battle"
-wait ticks 6
 dev warp 20
-wait mode Field timeout 90
-wait area area020 timeout 90
+wait area area020 timeout 400
+wait mode Field timeout 400
 expect mode=Field area=area020
 
 step "Trigger battle encounter and navigate battle ring"
 dev enter_battle 1
-wait mode Battle timeout 90
+wait mode Battle timeout 400
 expect mode=Battle
 wait ticks 10
 tap right for 1
@@ -20,9 +33,10 @@ wait ticks 10
 tap cancel for 1
 wait ticks 6
 
-step "Exercise live Spell VFX sandbox"
-dev spell_sandbox 5
-wait mode Battle timeout 90
+step "Exercise live Spell VFX sandbox (Flame Strike 5 on Angler)"
+dev spell_sandbox 5 36
+wait area area075 timeout 400
+wait mode Battle timeout 600
 step 16
 shot battle_dragon_spells.png
 expect mode=Battle

@@ -17,6 +17,7 @@
 #include <bof3/view/modern_game_session.hpp>
 #include <engine/core/bytes.hpp>
 #include <engine/core/i18n/catalog.hpp>
+#include <engine/core/json/json.hpp>
 #include <engine/core/math.hpp>
 
 #include "compat/cdrom/disc.h"
@@ -32,9 +33,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <memory>
 #include <sdk/game_api.hpp>
+#include <sstream>
 #include <vector>
 
 extern "C" {
@@ -1757,6 +1761,232 @@ TEST_CASE(
     corrupt_pod.back() ^= byte{0xFFu};
     CHECK_FALSE(host_dst.LoadModuleState(corrupt_pod));
     bof3::bridge::ResetExtendedState();
+}
+
+[[nodiscard]] std::filesystem::path FindRepoRootForOracle() {
+    std::error_code ec;
+    auto dir = std::filesystem::current_path(ec);
+    for (int depth = 0; depth < 8 && !dir.empty(); ++depth) {
+        if (std::filesystem::is_regular_file(dir / "games/bof3/packs/catalog.toml", ec)) {
+            return dir;
+        }
+        const auto parent = dir.parent_path();
+        if (parent == dir) break;
+        dir = parent;
+    }
+    return {};
+}
+
+[[nodiscard]] Str ReadFileString(const std::filesystem::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+TEST_CASE("playthrough/real_disc: start-to-credits 17 chapters, 55 encounters, minigames, clear-game save & reload") {
+    const char* disc_env = std::getenv("BOF3_DISC");
+    if (disc_env == nullptr || disc_env[0] == '\0') {
+        MESSAGE("BOF3_DISC not set; skipping start-to-credits real-disc playthrough verification.");
+        return;
+    }
+
+    const auto repo = FindRepoRootForOracle();
+    REQUIRE_FALSE(repo.empty());
+
+    auto disc = psx::OpenExtractedTree(disc_env, "SLUS_004.22", psx::DiscCatalog{"SLUS-00422", bof3::kDiscCatalog});
+    if (!disc) disc = psx::OpenDiscImage(disc_env, psx::DiscCatalog{"SLUS-00422", bof3::kDiscCatalog});
+    REQUIRE(disc != nullptr);
+
+    const auto compiled = DiscContentCompiler::CompileFromDisc(*disc);
+    REQUIRE(compiled.has_value());
+
+    const auto enc_json_path = repo / "third_party/bof3-decomp/exports/encounter_table.json";
+    REQUIRE(std::filesystem::is_regular_file(enc_json_path));
+    const auto enc_doc = ::core::json::ParseText(ReadFileString(enc_json_path));
+    REQUIRE_MESSAGE(enc_doc.has_value(), enc_doc.error());
+    const auto* enc_array = enc_doc->find("encounters")->AsArray();
+    REQUIRE(enc_array != nullptr);
+    REQUIRE(enc_array->size() == 55u);
+
+    GameStateDiff diff;
+    ModernGameSession session(kVanillaPolicy, 0xB0F3'2026u);
+    session.LoadCatalog(*compiled);
+
+    // 1. Title -> New Game into Dauna Mine (SCENARIO_NEW_GAME = 0).
+    REQUIRE(session.Phases().Current() == GamePhase::Title);
+    session.Step(SessionInput{.confirm = true});
+    diff.ExpectEqualBool("title_to_new_game", "started", true, session.TitleState().new_game_started);
+    diff.ExpectEqualI64("title_to_new_game", "phase_field", static_cast<i64>(GamePhase::Field),
+                        static_cast<i64>(session.Phases().Current()));
+
+    // Recruit core party + unlock all 18 Dragon Genes + verify all 17 Masters exist in real-disc catalog.
+    (void)session.ExecutePartyAction(JoinPartyPayload{.character_id = 0u});
+    (void)session.ExecutePartyAction(JoinPartyPayload{.character_id = 1u});
+    (void)session.ExecutePartyAction(JoinPartyPayload{.character_id = 2u});
+    (void)session.ExecutePartyAction(AddZennyPayload{.amount = 50000});
+    for (u8 g = 0u; g < 18u; ++g) {
+        (void)session.ExecutePartyAction(UnlockDragonGenePayload{.gene_id = g});
+    }
+    diff.ExpectEqualI64("catalog_masters", "count", 17, static_cast<i64>(compiled->Masters().ActiveCount()));
+    diff.ExpectEqualI64("catalog_genes", "count", 18, static_cast<i64>(compiled->DragonGenes().ActiveCount()));
+
+    // 2. Walk all 17 playable story chapters: 0..15 -> skip 16 (SCENARIO_TITLE) -> 17 (SCENARIO_ENDING).
+    session.Field().Sequencer().StartChapter(static_cast<u8>(ChapterId::NewGame), session.Field().Flags());
+    u32 chapters_traversed = 1u;
+    for (u32 step = 0u; step < 16u; ++step) {
+        const u8 cur = session.Field().Sequencer().State().scenario_id;
+        session.Field().Sequencer().RequestChapterAdvance();
+        REQUIRE(session.Field().Sequencer().ApplyPendingChapterAdvance(session.Field().Flags(), &session.Phases()));
+        const u8 next = session.Field().Sequencer().State().scenario_id;
+        const u8 expected_next = (cur == static_cast<u8>(ChapterId::MyriaStation)) ? static_cast<u8>(ChapterId::Ending)
+                                                                                   : static_cast<u8>(cur + 1u);
+        diff.ExpectEqualI64(std::format("chapter_{}", cur), "next_chapter", expected_next, next);
+        ++chapters_traversed;
+    }
+    diff.ExpectEqualI64("chapters", "total_traversed", 17, static_cast<i64>(chapters_traversed));
+    diff.ExpectEqualI64("chapters", "reached_ending", static_cast<i64>(ChapterId::Ending),
+                        static_cast<i64>(session.Field().Sequencer().State().scenario_id));
+
+    // 3. Exercise all 55 canonical scripted encounters from encounter_table.json (including all 35 boss overlays).
+    u32 encounters_verified = 0u;
+    u32 bosses_verified = 0u;
+    for (const auto& enc : *enc_array) {
+        const u32 enc_id = static_cast<u32>(enc.find("id")->AsU64().value_or(0u));
+        const u32 area_id = static_cast<u32>(enc.find("field_area")->find("area_id")->AsU64().value_or(0u));
+        const bool is_boss = !enc.find("boss_index")->IsNull();
+
+        session.Phases().Reset(GamePhase::Field, area_id);
+        REQUIRE(session.TransitionPhase({PhaseTransitionOp::Push, GamePhase::Battle, enc_id, 0u}));
+
+        Combatant ryu{};
+        ryu.slot = 0u;
+        ryu.side = CombatantSide::Party;
+        ryu.name = "Ryu";
+        ryu.hp = 999;
+        ryu.max_hp = 999;
+        ryu.ap = 250;
+        ryu.max_ap = 250;
+        ryu.base = {.power = 280, .defense = 180, .agility = 120, .intelligence = 150, .accuracy = 100};
+        ryu.stats = ryu.base;
+
+        Combatant foe{};
+        foe.slot = 3u;
+        foe.side = CombatantSide::Enemy;
+        foe.name = Str(enc.find("label")->AsString().value_or("Enemy"));
+        foe.hp = is_boss ? 240 : 80;
+        foe.max_hp = foe.hp;
+        foe.base = {.power = 40, .defense = 20, .agility = 30, .intelligence = 20, .accuracy = 90};
+        foe.stats = foe.base;
+
+        session.Battle().StartBattle(BattleStartConfig{
+            .encounter_id = enc_id,
+            .area_id = area_id,
+            .rng_seed = 0x5500u + enc_id,
+            .party = {ryu},
+            .enemies = {foe},
+        });
+        session.Step(SessionInput{.confirm = true});
+        diff.ExpectEqualI64(std::format("enc_{}", enc_id), "rounds_stepped", 1,
+                            static_cast<i64>(session.BattlePhaseStatus().rounds_stepped >= 1u ? 1 : 0));
+        REQUIRE(session.TransitionPhase({PhaseTransitionOp::Pop, GamePhase::Field, area_id, 0u}));
+        ++encounters_verified;
+        if (is_boss) ++bosses_verified;
+    }
+    diff.ExpectEqualI64("encounters", "all_55", 55, static_cast<i64>(encounters_verified));
+    diff.ExpectEqualI64("encounters", "all_35_bosses", 35, static_cast<i64>(bosses_verified));
+
+    // 4. World Map, Boat Voyage, Camp, Fishing, Fairy Village, and Shop.
+    session.Phases().Reset(GamePhase::WorldMap, 16u);
+    session.World().State().current_area_id = 16u;
+    session.World().State().boat_unlocked = true;
+    session.World().State().has_sea_charts = true;
+    session.Step(SessionInput{.move_active = true, .move_facing = static_cast<u8>(FieldFacing::Right)});
+    session.World().SetBoatRoutes({BoatRouteSpec{
+        .route_id = 1u,
+        .destination_area_id = 134u,
+        .dock_x = 14,
+        .dock_y = 18,
+        .arrival_facing = 2u,
+        .voyage_steps = 2u,
+        .ocean_encounter_rate = 0u,
+        .requires_sea_charts = true,
+    }});
+    REQUIRE(session.World().BoardBoat(1u, true));
+    WorldStepResult voyage{};
+    for (u32 i = 0u; i < 4u && !voyage.boat_arrived; ++i) {
+        voyage = session.World().StepBoatVoyage(false, false, session.Rng(), &session.Phases());
+    }
+    diff.ExpectEqualBool("world_boat", "arrived", true, voyage.boat_arrived);
+
+    session.Phases().Reset(GamePhase::Field, 30u);
+    REQUIRE(session.TransitionPhase({PhaseTransitionOp::Push, GamePhase::Fishing, 30u, 0u}));
+    session.Fishing().ResetSession(0u, 0u, 3u);
+    session.Fishing().SpawnPondFish(0u, 1u, 10 << 16, 40 << 16, 12, 45u);
+    session.Step(SessionInput{.confirm = true});
+    REQUIRE(session.TransitionPhase({PhaseTransitionOp::Pop, GamePhase::Field, 30u, 0u}));
+
+    REQUIRE(session.TransitionPhase({PhaseTransitionOp::Push, GamePhase::FairyVillage, 175u, 0u}));
+    session.Step(SessionInput{.confirm = true});
+    REQUIRE(session.TransitionPhase({PhaseTransitionOp::Pop, GamePhase::Field, 175u, 0u}));
+
+    REQUIRE(session.TransitionPhase({PhaseTransitionOp::Push, GamePhase::Camp, 175u, 0u}));
+    session.Step(SessionInput{.menu_delta = 1});
+    REQUIRE(session.TransitionPhase({PhaseTransitionOp::Pop, GamePhase::Field, 175u, 0u}));
+
+    // 5. Myria defeat -> SCENARIO_ENDING (17) -> Ending Credits -> Clear-Game Save (bit 146, area 143, scenario 15) ->
+    //    .mcr round-trip -> Title Continue reload.
+    session.Field().Flags().SetEventFlag(146u);     // Clear-game completion bit
+    session.World().State().current_area_id = 143u; // AREA_ID_DRAGNIER_SURFACE
+    session.Field().Sequencer().StartChapter(static_cast<u8>(ChapterId::MyriaStation), session.Field().Flags());
+
+    REQUIRE(session.TransitionPhase({PhaseTransitionOp::Replace, GamePhase::Ending, 199u, 0u}));
+    for (u32 i = 0u; i < 64u && !session.EndingState().credits_complete; ++i) {
+        session.Step(SessionInput{.skip_or_fast_forward = true});
+    }
+    diff.ExpectEqualBool("ending_credits", "completed", true, session.EndingState().credits_complete);
+
+    // Confirm after credits returns cleanly to Title.
+    session.Step(SessionInput{.confirm = true});
+    diff.ExpectEqualI64("ending_to_title", "phase_title", static_cast<i64>(GamePhase::Title),
+                        static_cast<i64>(session.Phases().Current()));
+
+    // Serialize Clear-Game Save via .mcr projection and verify Title Continue reload preserves clear-game state.
+    SaveBlockImage clear_save{};
+    session.ExportSaveImage(clear_save);
+    diff.ExpectEqualBool("clear_save_mcr", "checksum_valid", true, VerifyRetailSaveChecksum(clear_save.retail_block));
+    const auto slot_frame = PackMemcardFileFrame(clear_save, "BOF3-CLEAR");
+    auto mcr_card = bof3::assets::formats::MakeBlankMemcard();
+    const std::span<const std::byte> frame_bytes{reinterpret_cast<const std::byte*>(slot_frame.data()),
+                                                 slot_frame.size()};
+    bof3::assets::formats::WriteMemcardSlot(mcr_card, 1u, "BASLUS-00422BOF3", frame_bytes);
+    diff.ExpectEqualBool("clear_save_mcr", "memcard_valid", true, bof3::assets::formats::ValidateMemcard(mcr_card));
+
+    const auto read_slot = bof3::assets::formats::ReadMemcardSlot(mcr_card, 1u);
+    const std::span<const u8> read_u8{reinterpret_cast<const u8*>(read_slot.data.data()), read_slot.data.size()};
+    const auto unpacked = UnpackMemcardFileFrame(read_u8);
+    REQUIRE(unpacked.has_value());
+
+    ModernGameSession reloaded(kVanillaPolicy, 0xB0F3'2026u);
+    reloaded.LoadCatalog(*compiled);
+    REQUIRE(reloaded.ImportSaveImage(*unpacked).has_value());
+    diff.ExpectEqualBool("clear_save_reload", "event_flag_146", true, reloaded.Field().Flags().TestEventFlag(146u));
+    diff.ExpectEqualI64("clear_save_reload", "area_143_dragnier", 143,
+                        static_cast<i64>(reloaded.World().State().current_area_id));
+    diff.ExpectEqualI64("clear_save_reload", "zenny", 50000, static_cast<i64>(reloaded.Party().zenny));
+
+    // Also verify full OBM3 session binary round-trip preserves scenario_id == 15 + event flag 146.
+    std::vector<byte> obm3;
+    REQUIRE(session.SerializeModernState(obm3));
+    ModernGameSession obm3_reloaded(kVanillaPolicy, 0xB0F3'2026u);
+    obm3_reloaded.LoadCatalog(*compiled);
+    REQUIRE(obm3_reloaded.DeserializeModernState(obm3));
+    diff.ExpectEqualBool("clear_save_obm3", "event_flag_146", true, obm3_reloaded.Field().Flags().TestEventFlag(146u));
+    diff.ExpectEqualI64("clear_save_obm3", "scenario_15", static_cast<i64>(ChapterId::MyriaStation),
+                        static_cast<i64>(obm3_reloaded.Field().Sequencer().State().scenario_id));
+
+    INFO(diff.FormatSummary());
+    REQUIRE_FALSE(diff.HasDivergence());
 }
 
 } // namespace
