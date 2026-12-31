@@ -8,6 +8,7 @@
 namespace sim {
 
 namespace internal {
+u32 CbSubmitAuras(void* host, const AuraSample* samples, u32 count) noexcept;
 bool CbSubmitVfxCues(void* host, const VfxCue* cues, u32 count) noexcept;
 bool CbSubmitLocalLights(void* host, const LocalLight* lights, u32 count) noexcept;
 bool CbSubmitShadowCasters(void* host, const ShadowCaster* casters, u32 count) noexcept;
@@ -27,6 +28,7 @@ void GameHost::InitServiceTables() noexcept {
         &GameHost::CbDrawRetainedMeshes, &GameHost::CbCaptureBackdrop,
         &GameHost::CbSubmitDrawMeta,     &internal::CbSubmitVfxCues,
         &internal::CbSubmitLocalLights,  &internal::CbSubmitShadowCasters,
+        &internal::CbSubmitAuras,
     };
     m_audio_services = {
         contract::kContractABIVersion, static_cast<u32>(sizeof(contract::AudioServiceTable)),
@@ -163,6 +165,7 @@ void GameHost::Tick(f64 dt) {
 void GameHost::RenderExtract(f64 alpha) {
     SyncActiveLocaleService();
     auto& frame = m_runtime.Bridge().frame;
+    frame.auras.count = 0u;
     if (m_extract_text_draw_count > 0u) {
         const usize drop_td = std::min(m_extract_text_draw_count, frame.ui_commands.text_draws.size());
         frame.ui_commands.text_draws.resize(frame.ui_commands.text_draws.size() - drop_td);

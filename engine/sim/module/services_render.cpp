@@ -110,6 +110,58 @@ using namespace internal;
            std::isfinite(c.scale) && c.intensity >= 0.0f && c.scale >= 0.0f;
 }
 
+constexpr usize kAuraLanes = 4u;
+constexpr usize kAuraW = kAuraLanes - 1u;
+constexpr f32 kAuraMaxReach = 12.0f;
+
+[[nodiscard]] bool ValidAuraVector(const f32 (&v)[kAuraLanes]) noexcept {
+    constexpr f32 kMaxCoordinate = 65536.0f;
+    return std::ranges::all_of(v, [](f32 x) { return std::isfinite(x) && std::abs(x) <= kMaxCoordinate; });
+}
+
+[[nodiscard]] bool ValidAuraColor(const f32 (&v)[kAuraLanes]) noexcept {
+    return std::ranges::all_of(v, [](f32 x) { return x >= 0.0f && x <= 1.0f; });
+}
+
+[[nodiscard]] bool ValidAuraLayer(const ::EngineAuraLayerSample& layer) noexcept {
+    if (!ValidAuraColor(layer.radiance) || !ValidAuraColor(layer.trim) || !ValidAuraVector(layer.motion) ||
+        !ValidAuraVector(layer.band) || !ValidAuraVector(layer.segment) || !ValidAuraVector(layer.shape))
+        return false;
+    if (layer.radiance[kAuraW] == 0.0f) return true;
+    constexpr f32 kLastMotif = 8.0f;
+    constexpr f32 kPhaseLimit = 6.284f;
+    constexpr f32 kMinReach = 2.5f;
+    constexpr f32 kMinBand = 0.06f;
+    const auto& m = layer.motion;
+    const auto& b = layer.band;
+    return m[0] >= 1.0f && m[0] <= kLastMotif && std::trunc(m[0]) == m[0] && m[1] >= 0.0f && m[1] <= kPhaseLimit &&
+           m[2] >= 0.0f && m[2] <= 1.0f && m[kAuraW] >= kMinReach && m[kAuraW] <= kAuraMaxReach && b[1] >= kMinBand &&
+           std::abs(b[kAuraW]) <= 1.0f && std::trunc(b[kAuraW]) == b[kAuraW];
+}
+
+[[nodiscard]] bool ValidAuraStrip(const ::EngineAuraLayerSample& layer) noexcept {
+    if (layer.radiance[kAuraW] == 0.0f) return true;
+    const auto& v = layer.shape;
+    constexpr f32 kMinNorm2 = 0.81f;
+    constexpr f32 kMaxNorm2 = 1.21f;
+    const f32 n2 = v[0] * v[0] + v[1] * v[1];
+    const f32 dx = layer.segment[2] - layer.segment[0];
+    const f32 dy = layer.segment[kAuraW] - layer.segment[1];
+    return dx * dx + dy * dy >= 1.0f && n2 >= kMinNorm2 && n2 <= kMaxNorm2 && v[2] > 0.0f && v[2] <= kAuraMaxReach &&
+           v[kAuraW] >= 0.5f && v[kAuraW] <= 1.0f;
+}
+
+[[nodiscard]] bool ValidAuraSample(const AuraSample& s) noexcept {
+    constexpr f32 kMaxBounceShare = 0.08f;
+    if (s.abi_version != contract::kContractABIVersion || s.struct_size != sizeof(AuraSample) || s.flags != 0u ||
+        s.owner == 0u || s.instance == 0u)
+        return false;
+    return ValidAuraVector(s.pose) && std::abs(s.pose[0]) == 1.0f && s.pose[2] >= 0.0f &&
+           s.pose[2] <= kMaxBounceShare && s.pose[kAuraW] >= 0.0f && s.pose[kAuraW] <= 1.0f &&
+           ValidAuraVector(s.guard[0]) && ValidAuraVector(s.guard[1]) && ValidAuraColor(s.limits) &&
+           std::ranges::all_of(s.layer, ValidAuraLayer) && std::ranges::all_of(s.layer, ValidAuraStrip);
+}
+
 [[nodiscard]] bool ValidLocalLight(const LocalLight& l) noexcept {
     return std::isfinite(l.x) && std::isfinite(l.y) && std::isfinite(l.z) && std::isfinite(l.radius) &&
            std::isfinite(l.r) && std::isfinite(l.g) && std::isfinite(l.b) && std::isfinite(l.intensity) &&
@@ -485,6 +537,25 @@ bool GameHost::CbSubmitDrawMeta(void* host, const contract::DrawMeta* items, usi
 }
 
 namespace internal {
+
+u32 CbSubmitAuras(void* host, const AuraSample* samples, u32 count) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge) return 0u;
+    auto& page = bridge->frame.auras;
+    page.count = 0u;
+    if (count == 0u) return 1u;
+    if (!samples || count > page.rows.size()) return 0u;
+    for (u32 i = 0u; i < count; ++i) {
+        const auto& sample = samples[i];
+        if (!ValidAuraSample(sample) || sample.scene_generation != samples[0].scene_generation) return 0u;
+        for (u32 j = 0u; j < i; ++j) {
+            if (samples[j].owner == sample.owner || samples[j].instance == sample.instance) return 0u;
+        }
+    }
+    std::copy_n(samples, count, page.rows.begin());
+    page.count = count;
+    return 1u;
+}
 
 bool CbSubmitVfxCues(void* host, const VfxCue* cues, u32 count) noexcept {
     return CopyValidatedPodBatch(

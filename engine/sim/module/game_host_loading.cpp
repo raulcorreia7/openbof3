@@ -89,6 +89,7 @@ void CommitStagingRender(HostBridge& staged, HostBridge& live) {
     if (staged.frame.camera.active) {
         live.frame.camera = staged.frame.camera;
     }
+    live.frame.auras = staged.frame.auras;
     if (!staged.frame.vfx_cues.empty()) {
         live.frame.vfx_cues = std::move(staged.frame.vfx_cues);
     }
@@ -343,6 +344,7 @@ void GameHost::Unload() {
     if (!IsLoaded() && !m_dynlib.IsLoaded() && m_shadow_dir.empty()) return;
 
     QuiesceAndSnapshot(false);
+    m_runtime.Bridge().frame.auras.count = 0u;
 
     m_dynlib.Close();
     CleanupShadowFile();

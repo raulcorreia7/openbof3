@@ -139,7 +139,8 @@ u32 s_battle_enemy_end = 0u;
 
 std::array<BattleAuraAnchor, kSceneMaxBattleCombatants> s_battle_aura_anchors{};
 usize s_battle_aura_count = 0u;
-u16 s_aura_last_encounter = 0xFFFFu;
+constexpr u16 kNoAuraEncounter = 0xFFFFu;
+u16 s_aura_last_encounter = kNoAuraEncounter;
 u16 s_aura_encounter_gen = 0u;
 std::array<u16, BATTLE_ENEMY_SLOT_COUNT> s_enemy_spawn_gen{};
 std::array<u16, BATTLE_ENEMY_SLOT_COUNT> s_enemy_last_type{};
@@ -158,19 +159,26 @@ constexpr u32 kOwnerAddrMask28 = 0x0FFF'FFFFu;
 
 constexpr std::array<u32, 4u> kStatBuffAuraRgb24{{0xFFB068u, 0xEAD288u, 0x9EF6C8u, 0x96DCFFu}};
 
-[[nodiscard]] u32 ResolveControlStatusRgb24(u16 status_flags) noexcept {
-    constexpr std::array<std::pair<u16, u32>, 6u> kControlTable{{
-        {static_cast<u16>(STATUS_SLEEPING), 0x8FA8E8u},
-        {static_cast<u16>(STATUS_PETRIFIED), 0xA8A498u},
-        {static_cast<u16>(STATUS_CONFUSED), 0xE078C0u},
-        {static_cast<u16>(STATUS_EGG), 0xE8D8A8u},
-        {static_cast<u16>(STATUS_SILENCED), 0x8070B8u},
-        {static_cast<u16>(STATUS_BLIND), 0x788296u},
+struct ControlStatus {
+    u16 mask;
+    Bof3AuraState state;
+    u32 legacy_rgb;
+};
+
+[[nodiscard]] ControlStatus ResolveControlStatus(u16 status_flags) noexcept {
+    using S = Bof3AuraState;
+    constexpr std::array<ControlStatus, 6u> kControls{{
+        {STATUS_SLEEPING, S::Sleep, 0x8FA8E8u},
+        {STATUS_PETRIFIED, S::Petrified, 0xA8A498u},
+        {STATUS_CONFUSED, S::Confusion, 0xE078C0u},
+        {STATUS_EGG, S::Egg, 0xE8D8A8u},
+        {STATUS_SILENCED, S::Silence, 0x8070B8u},
+        {STATUS_BLIND, S::Blind, 0x788296u},
     }};
-    for (const auto& [bit, rgb] : kControlTable) {
-        if ((status_flags & bit) != 0u) return rgb;
+    for (const auto& entry : kControls) {
+        if ((status_flags & entry.mask) != 0u) return entry;
     }
-    return 0u;
+    return {};
 }
 
 [[nodiscard]] u8 ResolveDebuffAura(u16 status_flags, u16 aura_flags, u32& out_rgb24, f32& out_intensity,
@@ -199,7 +207,7 @@ constexpr std::array<u32, 4u> kStatBuffAuraRgb24{{0xFFB068u, 0xEAD288u, 0x9EF6C8
         out_secondary = 0.55f;
         return 5u;
     }
-    if (const u32 ctrl_rgb = ResolveControlStatusRgb24(status_flags); ctrl_rgb != 0u) {
+    if (const u32 ctrl_rgb = ResolveControlStatus(status_flags).legacy_rgb; ctrl_rgb != 0u) {
         out_rgb24 = ctrl_rgb;
         out_intensity = 0.72f;
         out_secondary = 0.45f;
@@ -250,26 +258,110 @@ constexpr std::array<u32, 4u> kStatBuffAuraRgb24{{0xFFB068u, 0xEAD288u, 0x9EF6C8
     return ResolveDebuffAura(status_flags, aura_flags, out_rgb24, out_intensity, out_secondary);
 }
 
-void PushBattleAuraAnchor(u32 owner_key, u32 stable_id, i16 sx, i16 sy, f32 vz, u16 status_flags, u16 aura_flags,
-                          u8 hint, bool is_enemy) noexcept {
-    if (owner_key == 0u || s_battle_aura_count >= s_battle_aura_anchors.size()) return;
-    u32 rgb24 = 0u;
-    f32 intensity = 0.0f;
-    f32 secondary = 0.0f;
-    const u8 kind = ResolveBof3StatusAura(status_flags, aura_flags, hint, rgb24, intensity, secondary);
-    if (kind == 0u) return;
-    s_battle_aura_anchors[s_battle_aura_count++] = BattleAuraAnchor{
-        .owner_key = owner_key,
-        .stable_identity = stable_id,
-        .screen_x = sx,
-        .screen_y = sy,
-        .view_z = vz,
-        .rgb24 = rgb24,
-        .intensity = intensity,
-        .secondary_strength = secondary,
-        .kind = kind,
-        .is_enemy = is_enemy ? u8{1u} : u8{0u},
-    };
+[[nodiscard]] Bof3AuraState ResolveBof3AuraState(u16 status_flags, u16 aura_flags, u8 hint) noexcept {
+    // Incapacitation and dangerous ailments remain readable over buffs and passive forms.
+    if ((status_flags & STATUS_PARALYZED) != 0u) return Bof3AuraState::Paralysis;
+    const auto control = ResolveControlStatus(status_flags).state;
+    if (control != Bof3AuraState::None) return control;
+    if ((status_flags & STATUS_POISONED) != 0u) return Bof3AuraState::Poison;
+    constexpr std::array<std::pair<u16, Bof3AuraState>, 4u> kRanked{{
+        {SceneAuraVulnCurse, Bof3AuraState::HolyVuln},
+        {SceneAuraVulnFire, Bof3AuraState::FireVuln},
+        {SceneAuraStatDebuff, Bof3AuraState::StatDown},
+        {SceneAuraWardBarrier, Bof3AuraState::Barrier},
+    }};
+    for (const auto& [mask, state] : kRanked) {
+        if ((aura_flags & mask) != 0u) return state;
+    }
+    if ((aura_flags & SceneAuraStanceFocus) != 0u) {
+        constexpr std::array kStances{Bof3AuraState::Examine, Bof3AuraState::Learn};
+        constexpr usize kExamineHint = 10u;
+        const auto index = static_cast<usize>(hint) - kExamineHint;
+        return index < kStances.size() ? kStances[index] : Bof3AuraState::Focus;
+    }
+    if ((aura_flags & SceneAuraStatBuff) != 0u) {
+        constexpr std::array<Bof3AuraState, 4u> kBuffs{Bof3AuraState::OffenseUp, Bof3AuraState::DefenseUp,
+                                                       Bof3AuraState::SpeedUp, Bof3AuraState::MindUp};
+        return kBuffs[hint < kBuffs.size() ? hint : 0u];
+    }
+    if ((status_flags & STATUS_REGEN_HALF) != 0u) return Bof3AuraState::Regen;
+    if ((aura_flags & (SceneAuraDragonForm | SceneAuraWeretiger)) != 0u) return Bof3AuraState::Transform;
+    return Bof3AuraState::None;
+}
+
+[[nodiscard]] Bof3AuraArchetype ResolveEnemyArchetype(u8 type) noexcept {
+    using Arch = Bof3AuraArchetype;
+    constexpr std::array<std::pair<u8, Arch>, 8u> kEnemies{{
+        {ENEMY_ID_NUE_MOUNT_GLAUS, Arch::BossNue},
+        {ENEMY_ID_NUE_CAVE, Arch::BossNue},
+        {ENEMY_ID_GAZER, Arch::BossGazer},
+        {ENEMY_ID_ANGLER, Arch::BossAngler},
+        {ENEMY_ID_ELDER, Arch::BossElder},
+        {ENEMY_ID_MYRIA, Arch::BossMyria},
+        {ENEMY_ID_GAIST & 0xFFu, Arch::BossGaist},
+        {ENEMY_ID_ZOMBIE_DRAGON, Arch::DragonZombie},
+    }};
+    for (const auto& [id, arch] : kEnemies) {
+        if (type == id) return arch;
+    }
+    return Arch::Generic;
+}
+
+[[nodiscard]] Bof3GeneModifier ResolveGeneModifier() noexcept {
+    for (u8 i = 0u; i < DRAGON_GENE_SLOTS && i < g_Battle.gene_count; ++i) {
+        switch (g_Battle.genes[i]) {
+        case GENE_SHADOW:
+            return Bof3GeneModifier::Shadow;
+        case GENE_RADIANCE:
+            return Bof3GeneModifier::Radiance;
+        case GENE_FORCE:
+            return Bof3GeneModifier::Force;
+        default:
+            break;
+        }
+    }
+    return Bof3GeneModifier::None;
+}
+
+void ResolveActionPose(TailoredAuraBuildInput& pose, u8 slot, u32 damage) noexcept {
+    using Phase = Bof3AuraAnimPhase;
+    constexpr u8 kTurnEffectStep = 2u;
+    if (g_Battle.phase.mode != kBattleModeTurns || g_Battle.phase.step != kTurnEffectStep) return;
+    if ((damage & BATTLER_DAMAGE_REACT_BLOCKED) != 0u) {
+        pose.phase = Phase::GuardParryBlock;
+        pose.action = AuraAction::Guard;
+    } else if ((damage & BATTLER_DAMAGE_HURT_REACTION) != 0u) {
+        pose.phase = Phase::HitReaction;
+        pose.action = AuraAction::Recoil;
+    } else if (g_Battle.active_battler == slot) {
+        if (g_Battle.action_type == BATTLE_ACTION_ABILITY && (g_Battle.flags & BATTLE_STATE_EFFECT_LOADING) != 0u) {
+            pose.action = ResolveAuraAction(g_Battle.action_id);
+            pose.phase = (g_Battle.flags & BATTLE_STATE_AP_PAID) != 0u ? Phase::ReleaseTransform : Phase::Anticipation;
+        } else if (g_Battle.action_type == BATTLE_ACTION_ATTACK &&
+                   (g_Battle.flags & BATTLE_STATE_DAMAGE_APPLIED) != 0u) {
+            pose.action = AuraAction::Strike;
+            pose.phase = Phase::AttackAbility;
+        }
+    }
+    if (pose.action != AuraAction::None) {
+        constexpr u32 kRoundShift = 16u;
+        constexpr u32 kCursorShift = 8u;
+        pose.action_serial = (static_cast<u32>(g_Battle.round) << kRoundShift) |
+                             (static_cast<u32>(g_Battle.turn_cursor) << kCursorShift) | static_cast<u32>(pose.action);
+    }
+}
+
+void PushBattleAuraAnchor(BattleAuraAnchor anchor, u16 status, u16 flags, u8 hint) noexcept {
+    if (anchor.owner_key == 0u || s_battle_aura_count >= s_battle_aura_anchors.size()) return;
+    auto& pose = anchor.pose;
+    pose.state = ResolveBof3AuraState(status, flags, hint);
+    if (pose.state == Bof3AuraState::None && pose.action == AuraAction::None) return;
+    pose.owner = anchor.owner_key;
+    pose.scene_generation = s_aura_encounter_gen;
+    constexpr u32 kGenerationShift = 32u;
+    pose.instance = (static_cast<u64>(s_aura_encounter_gen) << kGenerationShift) | anchor.stable_identity;
+    anchor.kind = ResolveBof3StatusAura(status, flags, hint, anchor.rgb24, anchor.intensity, anchor.secondary_strength);
+    s_battle_aura_anchors[s_battle_aura_count++] = anchor;
 }
 
 f64 WrapYaw(f64 yaw) noexcept {
@@ -505,8 +597,14 @@ void PopulateFieldLeaderAura(FieldEnvironment* env) noexcept {
     };
     env->combatant_count = 1u;
     const u32 owner_key = PSX_GUEST_ADDR(&g_Game.members[0]) & kOwnerAddrMask28;
-    PushBattleAuraAnchor(owner_key, 0x01000001u, env->foot_x, env->foot_y, env->foot_view_z,
-                         static_cast<u16>(STATUS_POISONED), static_cast<u16>(SceneAuraActive), kPoisonHint, false);
+    constexpr u32 kLeaderIdentity = 0x01000001u;
+    PushBattleAuraAnchor({.owner_key = owner_key,
+                          .stable_identity = kLeaderIdentity,
+                          .screen_x = env->foot_x,
+                          .screen_y = env->foot_y,
+                          .view_z = env->foot_view_z,
+                          .pose = {.archetype = ArchetypeFromPartyChar(g_Game.members[0].chr.character_id)}},
+                         STATUS_POISONED, SceneAuraActive, kPoisonHint);
 }
 
 const void* PopulateFieldEnvironment(FieldEnvironment* env, bool world_menu_fade) noexcept {
@@ -565,8 +663,23 @@ void PopulateBattlePartyCombatants(FieldEnvironment* env, u8& out_count) noexcep
         };
         const u32 owner_key = PSX_GUEST_ADDR(&pm) & kOwnerAddrMask28;
         const u32 stable_id = (1u << 24u) | (static_cast<u32>(i) << 16u) | static_cast<u32>(s_aura_encounter_gen);
-        PushBattleAuraAnchor(owner_key, stable_id, pm.screen_x.signed_value, pm.screen_y.signed_value, eff_vz,
-                             pm.chr.status, aura, masked_hint, false);
+        BattleAuraAnchor anchor{.owner_key = owner_key,
+                                .stable_identity = stable_id,
+                                .screen_x = pm.screen_x.signed_value,
+                                .screen_y = pm.screen_y.signed_value,
+                                .view_z = eff_vz,
+                                .slot = i};
+        auto& pose = anchor.pose;
+        pose.archetype = ArchetypeFromPartyChar(pm.chr.character_id);
+        if ((aura & SceneAuraDragonForm) != 0u) {
+            pose.archetype = ArchetypeFromDragonForm(g_Battle.dragon_form);
+            pose.gene_mod = ResolveGeneModifier();
+        } else if ((aura & SceneAuraWeretiger) != 0u) {
+            pose.archetype = Bof3AuraArchetype::Weretiger;
+        }
+        pose.facing = (pm.facing & 1u) != 0u ? 1.0f : -1.0f;
+        ResolveActionPose(pose, i, pm.u.turn.damage_flags.value);
+        PushBattleAuraAnchor(anchor, pm.chr.status, aura, masked_hint);
     }
 }
 
@@ -600,8 +713,17 @@ void PopulateBattleEnemyCombatants(FieldEnvironment* env, u8& out_count) noexcep
         };
         const u32 owner_key = PSX_GUEST_ADDR(&eb) & kOwnerAddrMask28;
         const u32 stable_id = (2u << 24u) | (static_cast<u32>(i) << 16u) | static_cast<u32>(s_enemy_spawn_gen[i]);
-        PushBattleAuraAnchor(owner_key, stable_id, eb.screen_x, eb.screen_y, eff_vz, eb.status, aura, masked_hint,
-                             true);
+        BattleAuraAnchor anchor{.owner_key = owner_key,
+                                .stable_identity = stable_id,
+                                .screen_x = eb.screen_x,
+                                .screen_y = eb.screen_y,
+                                .view_z = eff_vz,
+                                .is_enemy = 1u,
+                                .slot = static_cast<u8>(i + BATTLE_PARTY_CHARACTERS_COUNT)};
+        anchor.pose.archetype = ResolveEnemyArchetype(eb.enemy_id.byte.type);
+        anchor.pose.facing = (eb.facing & 1u) != 0u ? 1.0f : -1.0f;
+        ResolveActionPose(anchor.pose, anchor.slot, eb.turn.damage_flags.value);
+        PushBattleAuraAnchor(anchor, eb.status, aura, masked_hint);
     }
 }
 
@@ -725,6 +847,7 @@ const void* PopulateBattleEnvironment(FieldEnvironment* env) noexcept {
     env->frame = g_FrameCount;
     env->region = psx::ReceivesSunlight(FieldRegion()) ? SceneOutdoorBattle : SceneBattle;
     UpdateWeatherAndClock(env, false, true);
+    s_battle_aura_count = 0u;
     if (g_GameEntrySubstate != kBattleUpdateStep) {
         return &g_GfxCurrentBuffer->ot[GFX_LAYER_UI];
     }
@@ -801,6 +924,7 @@ const void* QueryOrderingTableWorldEnd(const void* root, FieldEnvironment* env) 
         return nullptr;
     }
     const auto entry = g_SysThreads[0].entry;
+    if (g_GameMode != GAME_MODE_BATTLE) s_aura_last_encounter = kNoAuraEncounter;
     if (entry == SYS_StartFrontend || entry == Game_UpdateCampMenu) {
         if (s_field_view.valid != 0u) s_field_view = {};
         s_battle_aura_count = 0u;
@@ -1180,7 +1304,7 @@ void ResetFieldSceneCaches() noexcept {
     s_battle_role_buffer = -1;
     s_battle_role_blocked = false;
     s_battle_aura_count = 0u;
-    s_aura_last_encounter = 0xFFFFu;
+    s_aura_last_encounter = kNoAuraEncounter;
     s_enemy_was_active.fill(0u);
     s_enemy_last_type.fill(0u);
     Port_ClearFieldCameraFrame();

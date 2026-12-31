@@ -23,6 +23,7 @@ using ::core::usize;
 constexpr u32 kCoordBits = 11u;
 constexpr u32 kScenePageMagic = 0x56425031u; // "VBP1"
 constexpr u8 kPageShadowSupport = 4u;
+constexpr u8 kPageAuraPose = 8u;
 constexpr u32 kMaxSavedVertices = 262144u;
 constexpr u32 kMaxSavedPrims = 65536u;
 constexpr usize kSavedVertexBytes = (sizeof(f32) * 5u) + (sizeof(u8) * 3u);
@@ -78,6 +79,35 @@ template <typename... Ts> [[nodiscard]] bool ReadAll(std::span<const u8> in, usi
     return pos == data.size();
 }
 
+// Store scalar fields, never padding or pointers. The displayed pose and the clock
+// for the next draw page must survive a rewind together.
+template <class Visitor> bool VisitAuraFields(auto& a, auto& clock, Visitor visit) {
+    auto& p = a.pose;
+    return visit(a.owner_key, a.stable_identity, a.screen_x, a.screen_y, a.view_z, a.rgb24, a.intensity,
+                 a.secondary_strength, a.kind, a.is_enemy, p.instance, p.scene_generation, p.action_serial, p.archetype,
+                 p.gene_mod, p.state, p.phase, p.phase_progress, p.time_sec, p.facing, p.action, clock.instance,
+                 clock.serial, clock.start, clock.release, clock.release_phase);
+}
+
+[[nodiscard]] bool RestoreAuraPage(std::span<const u8> data, DisplayPageBuffer& page, std::span<AuraEventClock> clocks,
+                                   u8 flags) noexcept {
+    if ((flags & kPageAuraPose) == 0u) return data.empty();
+    usize pos = 0u;
+    u8 count = 0u;
+    if (!ReadLe(data, pos, count) || count > page.aura_anchors.size()) return false;
+    for (auto& a : std::span{page.aura_anchors}.first(count)) {
+        if (!ReadLe(data, pos, a.slot) || a.slot >= clocks.size()) return false;
+        auto& clock = clocks[a.slot];
+        if (!VisitAuraFields(a, clock, [&](auto&... fields) { return ReadAll(data, pos, fields...); })) return false;
+        a.pose.owner = a.owner_key;
+        if (!a.pose.Valid() || clock.release_phase >= Bof3AuraAnimPhase::Count || !std::isfinite(a.view_z) ||
+            !std::isfinite(a.intensity) || !std::isfinite(a.secondary_strength))
+            return false;
+    }
+    page.aura_count = count;
+    return pos == data.size();
+}
+
 } // namespace
 
 VideoBridge::VideoBridge() {
@@ -92,6 +122,7 @@ VideoBridge::VideoBridge() {
 }
 
 void VideoBridge::Reset() {
+    m_aura_clocks = {};
     m_emitter.ResetSupport();
     m_gpu = kResetGpuRegisters;
     m_scene_layer = psx::SceneLayer::Inactive;
@@ -117,6 +148,14 @@ void VideoBridge::SetSceneLayer(psx::SceneLayer layer, FieldEnvironment environm
         m_last_field_env = environment;
         if (!Gp0Decoder::IsOffscreenDrawTarget(m_gpu)) {
             auto& page = m_pages[static_cast<usize>(Gp0Decoder::ActiveDrawPageIndex(m_gpu))];
+            // Display and draw pages can differ. Keep sockets on the page that owns the sprite cells.
+            page.aura_count = 0u;
+            if (m_policy.hd_lighting && !m_policy.IsVanilla() && environment.combatant_count > 0u) {
+                for (auto anchor : CurrentBattleAuraAnchors()) {
+                    m_aura_clocks[anchor.slot].Sample(anchor.pose, environment.frame);
+                    page.aura_anchors[page.aura_count++] = anchor;
+                }
+            }
             page.field_env = environment;
             page.has_field_env = true;
             page.has_direct_vram_bg = false;
@@ -157,8 +196,8 @@ void VideoBridge::CaptureScene(std::vector<u8>& out) {
     std::memcpy(out.data(), &m_last_field_env, sizeof(FieldEnvironment));
     if (!save_page) return;
 
-    const u8 page_flags =
-        static_cast<u8>((src.has_field_env ? 1u : 0u) | (src.has_direct_vram_bg ? 2u : 0u) | kPageShadowSupport);
+    const u8 page_flags = static_cast<u8>((src.has_field_env ? 1u : 0u) | (src.has_direct_vram_bg ? 2u : 0u) |
+                                          kPageShadowSupport | (src.aura_count != 0u ? kPageAuraPose : 0u));
     AppendAll(out, kScenePageMagic, static_cast<u32>(src.vertices.size()), static_cast<u32>(src.prims.size()),
               static_cast<u32>(src.sprite_metas.size()), src.origin_y, page_flags, src.clear_color.r, src.clear_color.g,
               src.clear_color.b, src.clear_color.a);
@@ -183,6 +222,15 @@ void VideoBridge::CaptureScene(std::vector<u8>& out) {
     }
     // Preserve the original page prefix. Restored frames need the same ground anchors as live frames.
     for (const RecordedPrim& p : src.prims) AppendAll(out, p.anchor_row, p.clearance, p.shadow_root);
+    if (src.aura_count == 0u) return;
+    AppendLe(out, static_cast<u8>(src.aura_count));
+    for (const auto& a : std::span{src.aura_anchors}.first(src.aura_count)) {
+        AppendLe(out, a.slot);
+        VisitAuraFields(a, m_aura_clocks[a.slot], [&](const auto&... fields) {
+            AppendAll(out, fields...);
+            return true;
+        });
+    }
 }
 
 void VideoBridge::RestoreScene(std::span<const u8> in) {
@@ -191,6 +239,7 @@ void VideoBridge::RestoreScene(std::span<const u8> in) {
     std::memcpy(&parsed_env, in.data(), sizeof(FieldEnvironment));
     if (in.size() == sizeof(FieldEnvironment)) {
         m_emitter.ResetSupport();
+        m_aura_clocks = {};
         m_last_field_env = parsed_env;
         m_current_field_env = parsed_env;
         for (auto& page : m_pages) page.Clear();
@@ -223,7 +272,10 @@ void VideoBridge::RestoreScene(std::span<const u8> in) {
     const usize expected_body = (static_cast<usize>(v_cnt) * kSavedVertexBytes) +
                                 (static_cast<usize>(p_cnt) * (kSavedPrimBytes + support_bytes)) +
                                 (static_cast<usize>(m_cnt) * kSavedSpriteMetaBytes);
-    if (in.size() - pos != expected_body) return;
+    if (in.size() - pos < expected_body) return;
+    decltype(m_aura_clocks) clocks{};
+    if (!RestoreAuraPage(in.subspan(pos + expected_body), decoded, clocks, flags)) return;
+    in = in.first(pos + expected_body);
 
     decoded.vertices.resize(v_cnt);
     for (RecordedVertex& v : decoded.vertices) {
@@ -266,6 +318,7 @@ void VideoBridge::RestoreScene(std::span<const u8> in) {
 
     // Commit atomically only after the entire VBP1 payload has validated cleanly.
     m_emitter.ResetSupport();
+    m_aura_clocks = clocks;
     m_last_field_env = parsed_env;
     m_current_field_env = parsed_env;
     // Populate both display pages so ticks 0..1 hold the saved scene across the post-restore empty OT.

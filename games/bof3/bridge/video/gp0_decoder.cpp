@@ -77,6 +77,7 @@ void Gp0Decoder::PreparePageForDraw(Gp0DecodeContext& ctx, i32 page_idx) noexcep
         page.prims.clear();
         page.sprite_metas.clear();
         page.has_field_env = false;
+        page.aura_count = 0u;
         page.started_this_frame = true;
         page.origin_y = (ctx.gpu.disp_h <= psx::GPURegisters::kDefaultHeight && page_idx == 1)
                             ? psx::GPURegisters::kDefaultHeight

@@ -58,6 +58,7 @@ struct SpellVisualRecipe {
     u8 level = 2u;
     bool casts_shadow = false;
     bool has_trajectory = false;
+    AuraAction action = AuraAction::Cast;
 };
 
 [[nodiscard]] consteval std::array<SpellVisualRecipe, kRetailAbilityCount> BuildSpellVisualRecipes() noexcept {
@@ -77,19 +78,27 @@ struct SpellVisualRecipe {
     };
 
     constexpr SpellVisualRecipe kReserved{};
-    constexpr SpellVisualRecipe kHeavySlam{2u, {0.92f, 0.72f, 0.38f, 1.0f}, 0.22f, 0.65f, 2u, true, false};
-    constexpr SpellVisualRecipe kSlashArc{0u, {1.00f, 0.86f, 0.58f, 1.0f}, 0.20f, 0.62f, 2u, false, true};
-    constexpr SpellVisualRecipe kClawRend{1u, {1.00f, 0.55f, 0.32f, 1.0f}, 0.22f, 0.72f, 2u, false, true};
-    constexpr SpellVisualRecipe kParryFlash{3u, {0.92f, 0.96f, 1.00f, 1.0f}, 0.16f, 0.55f, 1u, false, false};
+    constexpr SpellVisualRecipe kHeavySlam{2u,    {0.92f, 0.72f, 0.38f, 1.0f}, 0.22f, 0.65f, 2u, true,
+                                           false, AuraAction::Strike};
+    constexpr SpellVisualRecipe kSlashArc{0u,   {1.00f, 0.86f, 0.58f, 1.0f}, 0.20f, 0.62f, 2u, false,
+                                          true, AuraAction::Strike};
+    constexpr SpellVisualRecipe kClawRend{1u,   {1.00f, 0.55f, 0.32f, 1.0f}, 0.22f, 0.72f, 2u, false,
+                                          true, AuraAction::Strike};
+    constexpr SpellVisualRecipe kParryFlash{
+        3u, {0.92f, 0.96f, 1.00f, 1.0f}, 0.16f, 0.55f, 1u, false, false, AuraAction::Guard};
     constexpr SpellVisualRecipe kMindSpirit{4u, {0.78f, 0.52f, 1.00f, 1.0f}, 0.24f, 0.85f, 2u, true, true};
     constexpr SpellVisualRecipe kStatusSpiral{21u, {0.74f, 0.52f, 0.96f, 1.0f}, 0.18f, 0.45f, 1u, false, false};
     constexpr SpellVisualRecipe kVenomCloud{20u, {0.48f, 0.90f, 0.38f, 1.0f}, 0.20f, 0.42f, 1u, false, false};
     constexpr SpellVisualRecipe kDrainSiphon{23u, {0.82f, 0.54f, 1.00f, 1.0f}, 0.24f, 0.78f, 2u, true, true};
-    constexpr SpellVisualRecipe kStanceFocus{19u, {0.55f, 0.88f, 1.00f, 1.0f}, 0.0f, 0.0f, 1u, false, false};
+    constexpr SpellVisualRecipe kStanceFocus{
+        19u, {0.55f, 0.88f, 1.00f, 1.0f}, 0.0f, 0.0f, 1u, false, false, AuraAction::Focus};
     constexpr SpellVisualRecipe kStatBuff{17u, {1.00f, 0.74f, 0.42f, 1.0f}, 0.20f, 0.52f, 1u, false, false};
-    constexpr SpellVisualRecipe kWardBarrier{18u, {0.54f, 0.86f, 1.00f, 1.0f}, 0.22f, 0.60f, 2u, false, false};
-    constexpr SpellVisualRecipe kHealBloom{15u, {0.56f, 1.00f, 0.76f, 1.0f}, 0.24f, 0.72f, 2u, false, false};
-    constexpr SpellVisualRecipe kRevivePillar{16u, {1.00f, 0.96f, 0.78f, 1.0f}, 0.30f, 1.05f, 3u, true, false};
+    constexpr SpellVisualRecipe kWardBarrier{
+        18u, {0.54f, 0.86f, 1.00f, 1.0f}, 0.22f, 0.60f, 2u, false, false, AuraAction::Guard};
+    constexpr SpellVisualRecipe kHealBloom{
+        15u, {0.56f, 1.00f, 0.76f, 1.0f}, 0.24f, 0.72f, 2u, false, false, AuraAction::Heal};
+    constexpr SpellVisualRecipe kRevivePillar{
+        16u, {1.00f, 0.96f, 0.78f, 1.0f}, 0.30f, 1.05f, 3u, true, false, AuraAction::Heal};
     constexpr SpellVisualRecipe kFireBurst{5u, {1.00f, 0.46f, 0.14f, 1.0f}, 0.28f, 1.05f, 2u, true, true};
     constexpr SpellVisualRecipe kInfernoPillar{6u, {1.00f, 0.52f, 0.16f, 1.0f}, 0.34f, 1.28f, 3u, true, false};
     constexpr SpellVisualRecipe kIceNova{7u, {0.42f, 0.84f, 1.00f, 1.0f}, 0.28f, 0.96f, 2u, true, false};
@@ -100,16 +109,25 @@ struct SpellVisualRecipe {
     constexpr SpellVisualRecipe kTidalSurge{11u, {0.34f, 0.86f, 1.00f, 1.0f}, 0.28f, 0.90f, 2u, true, true};
     constexpr SpellVisualRecipe kHolyRadiance{12u, {1.00f, 0.94f, 0.78f, 1.0f}, 0.32f, 1.32f, 3u, true, true};
     constexpr SpellVisualRecipe kDarkVoid{13u, {0.68f, 0.42f, 0.98f, 1.0f}, 0.28f, 0.86f, 2u, true, false};
-    constexpr SpellVisualRecipe kBreathFire{14u, {1.00f, 0.48f, 0.16f, 1.0f}, 0.30f, 1.12f, 3u, true, true};
-    constexpr SpellVisualRecipe kBreathIce{14u, {0.42f, 0.84f, 1.00f, 1.0f}, 0.30f, 1.04f, 3u, true, true};
-    constexpr SpellVisualRecipe kBreathThunder{14u, {1.00f, 0.92f, 0.44f, 1.0f}, 0.30f, 1.14f, 3u, true, true};
-    constexpr SpellVisualRecipe kBreathHoly{14u, {1.00f, 0.95f, 0.80f, 1.0f}, 0.32f, 1.24f, 3u, true, true};
-    constexpr SpellVisualRecipe kBreathDark{14u, {0.68f, 0.44f, 0.98f, 1.0f}, 0.28f, 0.92f, 3u, true, true};
-    constexpr SpellVisualRecipe kBreathEarth{14u, {0.88f, 0.68f, 0.36f, 1.0f}, 0.28f, 0.96f, 3u, true, true};
-    constexpr SpellVisualRecipe kBreathGeneric{14u, {0.72f, 0.94f, 0.76f, 1.0f}, 0.28f, 0.96f, 2u, true, true};
-    constexpr SpellVisualRecipe kEyeBeam{14u, {1.00f, 0.24f, 0.16f, 1.0f}, 0.30f, 1.26f, 3u, true, true};
+    constexpr SpellVisualRecipe kBreathFire{14u,  {1.00f, 0.48f, 0.16f, 1.0f}, 0.30f, 1.12f, 3u, true,
+                                            true, AuraAction::Breath};
+    constexpr SpellVisualRecipe kBreathIce{14u,  {0.42f, 0.84f, 1.00f, 1.0f}, 0.30f, 1.04f, 3u, true,
+                                           true, AuraAction::Breath};
+    constexpr SpellVisualRecipe kBreathThunder{14u,  {1.00f, 0.92f, 0.44f, 1.0f}, 0.30f, 1.14f, 3u, true,
+                                               true, AuraAction::Breath};
+    constexpr SpellVisualRecipe kBreathHoly{14u,  {1.00f, 0.95f, 0.80f, 1.0f}, 0.32f, 1.24f, 3u, true,
+                                            true, AuraAction::Breath};
+    constexpr SpellVisualRecipe kBreathDark{14u,  {0.68f, 0.44f, 0.98f, 1.0f}, 0.28f, 0.92f, 3u, true,
+                                            true, AuraAction::Breath};
+    constexpr SpellVisualRecipe kBreathEarth{14u,  {0.88f, 0.68f, 0.36f, 1.0f}, 0.28f, 0.96f, 3u, true,
+                                             true, AuraAction::Breath};
+    constexpr SpellVisualRecipe kBreathGeneric{14u,  {0.72f, 0.94f, 0.76f, 1.0f}, 0.28f, 0.96f, 2u, true,
+                                               true, AuraAction::Breath};
+    constexpr SpellVisualRecipe kEyeBeam{
+        14u, {1.00f, 0.24f, 0.16f, 1.0f}, 0.30f, 1.26f, 3u, true, true, AuraAction::Beam};
     constexpr SpellVisualRecipe kSonicPulse{22u, {0.68f, 0.90f, 1.00f, 1.0f}, 0.22f, 0.54f, 2u, false, false};
-    constexpr SpellVisualRecipe kTransformShift{24u, {1.00f, 0.82f, 0.46f, 1.0f}, 0.32f, 1.18f, 3u, true, false};
+    constexpr SpellVisualRecipe kTransformShift{24u,   {1.00f, 0.82f, 0.46f, 1.0f}, 0.32f, 1.18f, 3u, true,
+                                                false, AuraAction::Transform};
     constexpr SpellVisualRecipe kMeteor{10u, {1.00f, 0.54f, 0.20f, 1.0f}, 0.36f, 1.34f, 3u, true, true};
 
     set_list({0u, 25u, 80u, 127u}, kReserved);
@@ -174,13 +192,6 @@ constexpr std::array<SpellVisualRecipe, kRetailAbilityCount> kSpellVisualRecipes
     return {};
 }
 
-struct AuraPoseHeightCache {
-    u64 epoch = 0u;
-    ankerl::unordered_dense::map<u32, f32> heights{};
-};
-
-AuraPoseHeightCache s_aura_pose_heights{};
-
 [[nodiscard]] f32 DeriveStableAuraPhase(u32 identity) noexcept {
     const u64 h =
         ::core::Fnv1a64MixU64(::core::kFnv1a64OffsetBasis, static_cast<u64>(identity) ^ 0x9E3779B97F4A7C15ULL);
@@ -194,73 +205,32 @@ AuraPoseHeightCache s_aura_pose_heights{};
 
 [[nodiscard]] constexpr u64 ShadowOwner(const RecordedPrim& prim) noexcept;
 
-struct MeasuredAuraSupport {
-    f32 min_y = 0.0f;
-    f32 support_row = 0.0f;
-    f32 clearance = 0.0f;
-    bool matched = false;
-};
-
-template <class SupportMap>
-[[nodiscard]] MeasuredAuraSupport MeasureActorAuraSupport(const DisplayPageBuffer& page, const SupportMap& support_rows,
-                                                          const BattleAuraAnchor& a) noexcept {
-    MeasuredAuraSupport out{.min_y = static_cast<f32>(a.screen_y), .support_row = static_cast<f32>(a.screen_y)};
-    for (const RecordedPrim& p : page.prims) {
-        const bool actor_prim = p.owner_anchored || p.owner_sprite || p.battle_role != 0u;
-        if (!actor_prim || p.bucket == psx::DrawBucket::GameUI || p.bucket == psx::DrawBucket::Effect ||
-            p.bucket == psx::DrawBucket::EffectFront || p.vertex_count == 0u ||
-            static_cast<usize>(p.first_vertex) + p.vertex_count > page.vertices.size()) {
-            continue;
-        }
-        const u64 root = ShadowOwner(p);
-        if (static_cast<u32>((root >> 32u) & kAuraOwnerKeyMask28) != a.owner_key) continue;
-        out.matched = true;
-        out.clearance = std::max(out.clearance, std::max(0.0f, p.clearance));
-        if (const auto it = support_rows.find(root); it != support_rows.end()) {
-            out.support_row = std::max(out.support_row, it->second.row);
-        } else if (p.anchor_row > 0.0f) {
-            out.support_row = std::max(out.support_row, p.anchor_row);
-        }
-        for (u8 vi = 0u; vi < p.vertex_count; ++vi) {
-            out.min_y = std::min(out.min_y, page.vertices[static_cast<usize>(p.first_vertex) + vi].y);
-        }
+// The socket atlas is in native pose units. Project both the strip and its protected
+// regions at the owner's current size before testing against opaque outline texels.
+[[nodiscard]] bool ProjectAuraPose(sdk::AuraSample& sample, const TailoredAuraBuildInput& pose, f32 height,
+                                   f32 lift) noexcept {
+    constexpr usize kLast = 3u;
+    constexpr f32 kMaxProjectionError = 12.0f;
+    sample = BuildTailoredAuraSample(pose);
+    if (sample.layer[0].radiance[kLast] == 0.0f && sample.layer[1].radiance[kLast] == 0.0f) return false;
+    const f32 scale = std::clamp(height / std::max(6.0f, -sample.guard[0][1]), 0.5f, 4.0f);
+    for (auto& guard : sample.guard) {
+        for (auto& point : guard) point *= scale;
+        guard[1] -= lift;
+        guard[kLast] -= lift;
     }
-    return out;
-}
-
-template <class SupportMap>
-void AppendStatusAuraCues(const DisplayPageBuffer& page, const SupportMap& support_rows, bool emit_auras,
-                          f32 wide_margin, f32 vis_w, f32 base_h, u64 warp_epoch, std::vector<sdk::VfxCue>& out_cues) {
-    if (s_aura_pose_heights.epoch != warp_epoch) {
-        s_aura_pose_heights.epoch = warp_epoch;
-        s_aura_pose_heights.heights.clear();
+    for (auto& layer : sample.layer) {
+        if (layer.radiance[kLast] == 0.0f) continue;
+        auto& strip = layer.segment;
+        const f32 centre = -height * layer.band[0] - lift;
+        const f32 half_span = (strip[kLast] - strip[1]) * 0.5f * scale;
+        strip[0] *= scale;
+        strip[1] = centre - half_span;
+        strip[2] *= scale;
+        strip[kLast] = centre + half_span;
+        layer.shape[2] = std::min(kMaxProjectionError, layer.shape[2] * scale);
     }
-    if (!emit_auras) return;
-    usize aura_cue_count = 0u;
-    for (const BattleAuraAnchor& a : CurrentBattleAuraAnchors()) {
-        if (a.owner_key == 0u || a.kind == 0u || a.intensity <= 0.0f || aura_cue_count >= kSceneMaxBattleCombatants) {
-            continue;
-        }
-        const MeasuredAuraSupport m = MeasureActorAuraSupport(page, support_rows, a);
-        if (!m.matched) continue;
-        const f32 measured_h = std::clamp(m.support_row - m.min_y, 18.0f, 120.0f);
-        auto [it, inserted] = s_aura_pose_heights.heights.try_emplace(a.owner_key, measured_h);
-        if (!inserted) it->second = std::max(it->second, measured_h);
-        out_cues.push_back(sdk::VfxCue{
-            .kind = kVfxCueKindStatusAura,
-            .motif_id = a.owner_key,
-            .x = std::clamp((static_cast<f32>(a.screen_x) + wide_margin) / vis_w, 0.0f, 1.0f),
-            .y = std::clamp((m.support_row + m.clearance) / base_h, 0.0f, 1.0f),
-            .z = std::max(0.0f, a.view_z),
-            .target_x = DeriveStableAuraPhase(a.stable_identity),
-            .target_y = it->second,
-            .target_z = m.clearance,
-            .intensity = a.intensity,
-            .scale = a.secondary_strength,
-            .flags = PackStatusAuraFlags(a.rgb24, a.kind, a.is_enemy != 0u),
-        });
-        ++aura_cue_count;
-    }
+    return true;
 }
 
 struct LiveEffectCentroid {
@@ -814,6 +784,16 @@ void AppendComposedPartQuad(std::vector<sdk::MeshVertex>& out_verts, std::vector
 
 } // namespace
 
+AuraAction ResolveAuraAction(u16 ability_id) noexcept {
+    constexpr u16 kKyrie = 105u;
+    constexpr u16 kEnemyKyrie = 207u;
+    constexpr u16 kRestoreForm = 217u;
+    if (ability_id == kKyrie || ability_id == kEnemyKyrie) return AuraAction::Kyrie;
+    if (ability_id == kRestoreForm) return AuraAction::Restore;
+    const auto recipe = ResolveSpellVisualRecipe(ability_id);
+    return recipe.motif_id == kReservedSpellMotif ? AuraAction::None : recipe.action;
+}
+
 SceneEmitter::SceneEmitter() {
     m_owner_view_z.reserve(64u);
     m_support_view_z.reserve(64u);
@@ -849,6 +829,43 @@ void SceneEmitter::PushVisualDiagBindings(const sdk::HostServiceTable& services,
     set_b("video.modern_shadows", m_diag.shadows_enabled);
     set_b("video.modern_lighting", m_diag.lighting_enabled);
     m_diag_dirty = false;
+}
+
+void SceneEmitter::SubmitAuraPage(const sdk::HostServiceTable& services, const DisplayPageBuffer& page, f32 wide_margin,
+                                  f32 vis_w, f32 base_h) {
+    constexpr u32 kOwnerShift = 32u;
+    const bool tailored = sdk::SupportsAuras(&services);
+    std::array<sdk::AuraSample, kSceneMaxBattleCombatants> samples;
+    usize count = 0u;
+    const usize first = m_flush_cues.size();
+    for (const auto& a : std::span{page.aura_anchors}.first(page.aura_count)) {
+        if (!tailored && a.kind == 0u) continue;
+        const auto it = std::ranges::find_if(m_support_rows, [&](const auto& pair) {
+            return ((pair.first >> kOwnerShift) & kAuraOwnerKeyMask28) == a.owner_key;
+        });
+        if (it == m_support_rows.end()) continue;
+        const auto& support = it->second;
+        const f32 row = std::max(static_cast<f32>(a.screen_y), support.row);
+        const f32 height = std::clamp(row - support.top, 6.0f, 120.0f);
+        if (tailored) {
+            if (!ProjectAuraPose(samples[count], a.pose, height, support.clearance)) continue;
+            ++count;
+        }
+        m_flush_cues.push_back(sdk::VfxCue{
+            .kind = kVfxCueKindStatusAura,
+            .motif_id = a.owner_key,
+            .x = std::clamp((static_cast<f32>(a.screen_x) + wide_margin) / vis_w, 0.0f, 1.0f),
+            .y = std::clamp((row + support.clearance) / base_h, 0.0f, 1.0f),
+            .z = std::max(0.0f, a.view_z),
+            .target_x = DeriveStableAuraPhase(a.stable_identity),
+            .target_y = height,
+            .target_z = support.clearance,
+            .intensity = tailored ? 1.0f : a.intensity,
+            .scale = a.secondary_strength,
+            .flags = PackStatusAuraFlags(a.rgb24, a.kind, a.is_enemy != 0u),
+        });
+    }
+    if (tailored && !sdk::SubmitAuras(&services, std::span{samples}.first(count))) m_flush_cues.resize(first);
 }
 
 void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services, const DisplayPageBuffer& page,
@@ -924,7 +941,9 @@ void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services
     const bool emit_auras = policy.hd_lighting && !policy.IsVanilla() && m_diag.lighting_enabled &&
                             page.has_field_env && fe.region != SceneDefault && fe.region != SceneWater &&
                             (fe.flags & SceneEnvFlagPaused) == 0u;
-    AppendStatusAuraCues(page, m_support_rows, emit_auras, wide_margin, vis_w, base_h, warp_epoch, m_flush_cues);
+    if (emit_auras && page.aura_count != 0u) {
+        SubmitAuraPage(services, page, wide_margin, vis_w, base_h);
+    }
     (void)sdk::SubmitVfxCues(&services, m_flush_cues);
 }
 
@@ -950,6 +969,12 @@ void SceneEmitter::GatherSupport(const VramTextureCache& vram, const DisplayPage
         p.bucket != psx::DrawBucket::Effect && p.bucket != psx::DrawBucket::EffectFront) {
         auto& support = m_support_rows[ShadowOwner(p)];
         support.origin = std::max(support.origin, p.anchor_row);
+        if (page.aura_count != 0u) {
+            support.clearance = std::max(support.clearance, p.clearance);
+            for (const auto& vertex : std::span{page.vertices}.subspan(p.first_vertex, p.vertex_count)) {
+                support.top = std::min(support.top, vertex.y);
+            }
+        }
         if (p.owner_raised) {
             support.AddPanel(page, p);
         } else {

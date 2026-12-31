@@ -81,6 +81,8 @@ private:
     };
 
     void PushVisualDiagBindings(const sdk::HostServiceTable& services, const EnhancementPolicy& policy) noexcept;
+    void SubmitAuraPage(const sdk::HostServiceTable& services, const DisplayPageBuffer& page, ::core::f32 wide_margin,
+                        ::core::f32 vis_w, ::core::f32 base_h);
     void SubmitEnvironmentAndAux(const sdk::HostServiceTable& services, const DisplayPageBuffer& page,
                                  const FieldEnvironment& last_field_env, ::core::u32 viewport_w, ::core::u32 viewport_h,
                                  const EnhancementPolicy& policy, bool widescreen_active, ::core::f32 wide_margin,
@@ -111,6 +113,8 @@ private:
         ::core::u8 common_count = 0u;
         ::core::u32 faces = 0u;
         ::core::f32 row = std::numeric_limits<::core::f32>::lowest();
+        ::core::f32 top = std::numeric_limits<::core::f32>::max();
+        ::core::f32 clearance = 0.0f;
         ::core::f32 origin = 0.0f;
         ::core::f32 offset = 0.0f;
         ::core::u64 tick = 0u;

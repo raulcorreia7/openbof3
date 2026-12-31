@@ -3131,7 +3131,7 @@ TEST_CASE("renderer: tonemap_abi_to_glsl_mapping_and_organic_character_auras") {
 
     aura_cfg.status_aura_fx = EffectIntensity::Balanced;
     r.SetPostConfig(aura_cfg);
-    const DecodedImage aura_on =
+    DecodedImage aura_on =
         CaptureFrame(r, tmp, "aura_active.png", make_scene_frame(contract::kTonemapPbrNeutral, true));
 
     auto max_diff_rect = [&](u32 x0, u32 y0, u32 x1, u32 y1) noexcept -> i32 {
@@ -3162,6 +3162,55 @@ TEST_CASE("renderer: tonemap_abi_to_glsl_mapping_and_organic_character_auras") {
     // Far background (> 16 logical px away from actor right edge, px [115..155], [10..110]): strict ZERO added RGB.
     const i32 far_bg_delta = max_diff_rect(115u, 10u, 155u, 110u);
     CHECK(far_bg_delta == 0);
+
+    // Only the matched support strip may light the exterior. A guard over the strip silences it.
+    auto tailored = make_scene_frame(contract::kTonemapPbrNeutral, true);
+    auto& sample = tailored.auras.rows[0];
+    tailored.auras.count = 1u;
+    sample.instance = 1u;
+    sample.owner = kOwnerKey;
+    sample.pose[0] = 1.0f;
+    sample.limits[0] = 0.06f;
+    sample.limits[1] = 0.20f;
+    sample.limits[3] = 0.06f;
+    sample.layer[0] = {{1.0f, 0.4f, 0.1f, 0.06f},   {6.0f, 0.0f, 0.5f, 6.0f}, {0.6f, 0.5f, 0.0f, 1.0f},
+                       {7.5f, -32.0f, 7.5f, -4.0f}, {1.0f, 0.0f, 3.0f, 1.0f}, {}};
+    tailored.vfx_cues.back().flags = 0u;
+    aura_on = CaptureFrame(r, tmp, "aura_strip.png", tailored);
+    CHECK(max_diff_rect(88u, 46u, 96u, 72u) > 0);
+    CHECK(max_diff_rect(75u, 48u, 85u, 70u) == 0);
+    CHECK(max_diff_rect(50u, 42u, 65u, 76u) == 0);
+    // With illumination held fixed, the split facet must open away from the right
+    // flank and the paired ripple must sink towards the foot as travel increases.
+    auto centroid = [&](f32 motif, f32 travel) {
+        auto& layer = sample.layer[0];
+        layer.motion[0] = motif;
+        layer.motion[2] = travel;
+        layer.band[2] = -0.24f;
+        const auto frame = CaptureFrame(r, tmp, "aura_travel.png", tailored);
+        Vec2 moment{};
+        f32 sum = 0.0f;
+        for (u32 y = 45u; y < 75u; ++y) {
+            for (u32 x = 88u; x < 96u; ++x) {
+                const f32 delta = static_cast<f32>(PixelRgbSum(frame, x, y) - PixelRgbSum(base_no_cue, x, y));
+                moment += Vec2{static_cast<f32>(x), static_cast<f32>(y)} * delta;
+                sum += delta;
+            }
+        }
+        REQUIRE(sum > 0.0f);
+        return moment / sum;
+    };
+    const auto clasp = centroid(2.0f, 0.1f);
+    CHECK(centroid(2.0f, 0.9f).x > clasp.x + 1.0f);
+    const auto pair = centroid(8.0f, 0.1f);
+    const auto sunk = centroid(8.0f, 0.9f);
+    CHECK(sunk.y > pair.y + 1.0f);
+    CHECK(sunk.x < pair.x);
+    sample.guard[0][0] = 5.0f;
+    sample.guard[0][1] = -40.0f;
+    sample.guard[0][2] = 24.0f;
+    aura_on = CaptureFrame(r, tmp, "aura_guarded.png", tailored);
+    CHECK(aura_on.rgba8 == base_no_cue.rgba8);
 }
 
 TEST_CASE("lighting: transient spell light pulses survive frame-light clears and drive reactive shadows") {

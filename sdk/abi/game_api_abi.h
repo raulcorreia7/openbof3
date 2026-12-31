@@ -356,6 +356,27 @@ typedef struct EngineVfxCue {
     uint32_t flags;
 } EngineVfxCue;
 
+/* Owner-relative exterior strokes in logical pixels. A layer with zero gain is silent. */
+typedef struct EngineAuraLayerSample {
+    float radiance[4];          /* linear RGB, sampled gain */
+    float motion[4];            /* motif, radians, travel, reach */
+    float band[4];              /* normalized height, half span, bend, side */
+    float segment[4], shape[4]; /* endpoints relative to support, outward normal, seed tolerance, half width */
+    float trim[4];              /* linear tip RGB, mix */
+} EngineAuraLayerSample;
+
+typedef struct EngineAuraSample {
+    uint32_t abi_version, struct_size;
+    uint64_t instance;
+    uint32_t owner, scene_generation, action_serial, flags;
+    float pose[4], guard[2][4]; /* facing, lean, bounce share, visibility and two excluded rectangles */
+    float limits[4];            /* linear luma, coverage, reflected luma, chroma distance */
+    EngineAuraLayerSample layer[2];
+} EngineAuraSample;
+
+/* Copy the current page synchronously. Zero count clears it. Return 1 on success. */
+typedef uint32_t (*EngineSubmitAuras)(void* host, const EngineAuraSample* samples, uint32_t count);
+
 typedef struct EngineLocalLight {
     float x, y, z, radius;
     float r, g, b, intensity;
@@ -392,6 +413,7 @@ typedef struct EngineRender {
     bool (*submit_local_lights)(void* host, const EngineLocalLight* lights, uint32_t count) ENGINE_ABI_DEFAULT(NULL);
     bool (*submit_shadow_casters)(void* host, const EngineShadowCaster* casters, uint32_t count)
         ENGINE_ABI_DEFAULT(NULL);
+    EngineSubmitAuras submit_auras ENGINE_ABI_DEFAULT(NULL);
 } EngineRender;
 
 typedef struct EngineSound {
@@ -670,30 +692,20 @@ static inline bool engine_supports_render(const EngineServices* services) {
            services->render->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
            services->render->struct_size >= (uint32_t)offsetof(EngineRender, create_mesh);
 }
-static inline bool engine_supports_draw_meta(const EngineServices* services) {
-    return engine_supports_render(services) &&
-           services->render->struct_size >=
-               (uint32_t)(offsetof(EngineRender, submit_draw_meta) + sizeof(services->render->submit_draw_meta)) &&
-           services->render->submit_draw_meta != NULL;
-}
-static inline bool engine_supports_vfx_cues(const EngineServices* services) {
-    return engine_supports_render(services) &&
-           services->render->struct_size >=
-               (uint32_t)(offsetof(EngineRender, submit_vfx_cues) + sizeof(services->render->submit_vfx_cues)) &&
-           services->render->submit_vfx_cues != NULL;
-}
-static inline bool engine_supports_local_lights(const EngineServices* services) {
-    return engine_supports_render(services) &&
-           services->render->struct_size >= (uint32_t)(offsetof(EngineRender, submit_local_lights) +
-                                                       sizeof(services->render->submit_local_lights)) &&
-           services->render->submit_local_lights != NULL;
-}
-static inline bool engine_supports_shadow_casters(const EngineServices* services) {
-    return engine_supports_render(services) &&
-           services->render->struct_size >= (uint32_t)(offsetof(EngineRender, submit_shadow_casters) +
-                                                       sizeof(services->render->submit_shadow_casters)) &&
-           services->render->submit_shadow_casters != NULL;
-}
+/* Each optional callback must lie entirely within the advertised prefix before it can be read. */
+#define ENGINE_ABI_HAS(type, table, member)                                                                            \
+    ((table)->struct_size >= (uint32_t)(offsetof(type, member) + sizeof((table)->member)) && (table)->member != NULL)
+
+#define ENGINE_ABI_SERVICE_SUPPORT(name, type, table, member)                                                          \
+    static inline bool engine_supports_##name(const EngineServices* services) {                                        \
+        return engine_supports_##table(services) && ENGINE_ABI_HAS(type, services->table, member);                     \
+    }
+
+ENGINE_ABI_SERVICE_SUPPORT(draw_meta, EngineRender, render, submit_draw_meta)
+ENGINE_ABI_SERVICE_SUPPORT(vfx_cues, EngineRender, render, submit_vfx_cues)
+ENGINE_ABI_SERVICE_SUPPORT(local_lights, EngineRender, render, submit_local_lights)
+ENGINE_ABI_SERVICE_SUPPORT(shadow_casters, EngineRender, render, submit_shadow_casters)
+ENGINE_ABI_SERVICE_SUPPORT(auras, EngineRender, render, submit_auras)
 static inline bool engine_supports_audio(const EngineServices* services) {
     return engine_validate_services_abi(services) &&
            services->struct_size >= offsetof(EngineServices, audio) + sizeof(services->audio) &&
@@ -701,12 +713,7 @@ static inline bool engine_supports_audio(const EngineServices* services) {
            services->audio->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
            services->audio->struct_size >= (uint32_t)offsetof(EngineAudio, set_voice_params);
 }
-static inline bool engine_supports_audio_mix_quality(const EngineServices* services) {
-    return engine_supports_audio(services) &&
-           services->audio->struct_size >=
-               (uint32_t)(offsetof(EngineAudio, set_mix_quality) + sizeof(services->audio->set_mix_quality)) &&
-           services->audio->set_mix_quality != NULL;
-}
+ENGINE_ABI_SERVICE_SUPPORT(audio_mix_quality, EngineAudio, audio, set_mix_quality)
 static inline bool engine_supports_vfs(const EngineServices* services) {
     return engine_validate_services_abi(services) &&
            services->struct_size >= offsetof(EngineServices, vfs) + sizeof(services->vfs) &&
@@ -715,12 +722,7 @@ static inline bool engine_supports_vfs(const EngineServices* services) {
            services->vfs->struct_size >=
                (uint32_t)(offsetof(EngineVFS, get_content) + sizeof(services->vfs->get_content));
 }
-static inline bool engine_supports_vfs_read_range(const EngineServices* services) {
-    return engine_supports_vfs(services) &&
-           services->vfs->struct_size >=
-               (uint32_t)(offsetof(EngineVFS, read_range) + sizeof(services->vfs->read_range)) &&
-           services->vfs->read_range != NULL;
-}
+ENGINE_ABI_SERVICE_SUPPORT(vfs_read_range, EngineVFS, vfs, read_range)
 static inline bool engine_supports_ui(const EngineServices* services) {
     return engine_validate_services_abi(services) &&
            services->struct_size >= offsetof(EngineServices, ui) + sizeof(services->ui) &&
@@ -728,23 +730,9 @@ static inline bool engine_supports_ui(const EngineServices* services) {
            services->ui->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
            services->ui->struct_size >= (uint32_t)(offsetof(EngineUI, rumble) + sizeof(services->ui->rumble));
 }
-static inline bool engine_supports_replaced_ui_screens(const EngineServices* services) {
-    return engine_supports_ui(services) &&
-           services->ui->struct_size >= (uint32_t)(offsetof(EngineUI, get_replaced_ui_screens_mask) +
-                                                   sizeof(services->ui->get_replaced_ui_screens_mask)) &&
-           services->ui->get_replaced_ui_screens_mask != NULL;
-}
-static inline bool engine_supports_ui_actions(const EngineServices* services) {
-    return engine_supports_ui(services) &&
-           services->ui->struct_size >=
-               (uint32_t)(offsetof(EngineUI, poll_ui_action) + sizeof(services->ui->poll_ui_action)) &&
-           services->ui->poll_ui_action != NULL;
-}
-static inline bool engine_supports_ui_draw_text(const EngineServices* services) {
-    return engine_supports_ui(services) &&
-           services->ui->struct_size >= (uint32_t)(offsetof(EngineUI, draw_text) + sizeof(services->ui->draw_text)) &&
-           services->ui->draw_text != NULL;
-}
+ENGINE_ABI_SERVICE_SUPPORT(replaced_ui_screens, EngineUI, ui, get_replaced_ui_screens_mask)
+ENGINE_ABI_SERVICE_SUPPORT(ui_actions, EngineUI, ui, poll_ui_action)
+ENGINE_ABI_SERVICE_SUPPORT(ui_draw_text, EngineUI, ui, draw_text)
 static inline const char* engine_active_locale(const EngineServices* services) {
     if (!engine_validate_services_abi(services)) return NULL;
     if (services->struct_size < (uint32_t)(offsetof(EngineServices, active_locale) + sizeof(services->active_locale))) {
@@ -765,19 +753,13 @@ static inline bool engine_validate_game_module_abi(const GameModuleApi* module_a
            module_api->game_id[0] != '\0';
 }
 static inline bool engine_module_supports_reload_mods(const GameModuleApi* m) {
-    return engine_validate_game_module_abi(m) &&
-           m->struct_size >= (uint32_t)(offsetof(GameModuleApi, reload_mods) + sizeof(m->reload_mods)) &&
-           m->reload_mods != NULL;
+    return engine_validate_game_module_abi(m) && ENGINE_ABI_HAS(GameModuleApi, m, reload_mods);
 }
 static inline bool engine_module_supports_query_domain_json(const GameModuleApi* m) {
-    return engine_validate_game_module_abi(m) &&
-           m->struct_size >= (uint32_t)(offsetof(GameModuleApi, query_domain_json) + sizeof(m->query_domain_json)) &&
-           m->query_domain_json != NULL;
+    return engine_validate_game_module_abi(m) && ENGINE_ABI_HAS(GameModuleApi, m, query_domain_json);
 }
 static inline bool engine_module_supports_exec_dev_command(const GameModuleApi* m) {
-    return engine_validate_game_module_abi(m) &&
-           m->struct_size >= (uint32_t)(offsetof(GameModuleApi, exec_dev_command) + sizeof(m->exec_dev_command)) &&
-           m->exec_dev_command != NULL;
+    return engine_validate_game_module_abi(m) && ENGINE_ABI_HAS(GameModuleApi, m, exec_dev_command);
 }
 static inline double engine_module_native_tick_hz(const GameModuleApi* m, const EngineServices* services) {
     if (!engine_validate_game_module_abi(m) ||
@@ -787,6 +769,8 @@ static inline double engine_module_native_tick_hz(const GameModuleApi* m, const 
     return m->native_tick_hz(services);
 }
 
+#undef ENGINE_ABI_SERVICE_SUPPORT
+#undef ENGINE_ABI_HAS
 #undef ENGINE_ABI_DEFAULT
 
 #ifdef __cplusplus

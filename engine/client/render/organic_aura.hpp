@@ -16,6 +16,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <numbers>
 #include <type_traits>
 
@@ -95,11 +96,11 @@ struct DecodedAuraCue {
     bool valid = false;
 };
 
-[[nodiscard]] inline DecodedAuraCue DecodeAuraCue(const sim::VfxCue& cue) noexcept {
+[[nodiscard]] inline DecodedAuraCue DecodeAuraCue(const sim::VfxCue& cue, bool resolved = false) noexcept {
     DecodedAuraCue out{};
     if (cue.kind != kVfxCueKindStatusAura || cue.motif_id == 0u || cue.intensity <= 0.0f) return out;
     const u8 kind = static_cast<u8>((cue.flags >> kAuraKindShift) & kAuraKindMask);
-    if (kind < kAuraKindMin || kind > kAuraKindMax) return out;
+    if ((!resolved && kind < kAuraKindMin) || kind > kAuraKindMax) return out;
     out.owner_key = cue.motif_id;
     out.foot_x_norm = std::clamp(cue.x, -0.25f, 1.25f);
     out.support_y_norm = std::clamp(cue.y, -0.25f, 1.25f);
@@ -153,6 +154,7 @@ struct AuraPresentationSlot {
     bool seen_this_frame = false;
     bool visible_this_frame = false;
     bool swapping_out = false;
+    sim::AuraSample sample{};
     Vec4 bounds_px{0.0f, 0.0f, 0.0f, 0.0f}; // min_x, min_y, max_x, max_y in logical px
 };
 
@@ -176,7 +178,8 @@ public:
         }
     }
 
-    void UpdateFrame(Span<const DecodedAuraCue> cues, bool enabled, bool instant_unstepped) noexcept {
+    void UpdateFrame(Span<const DecodedAuraCue> cues, bool enabled, bool instant_unstepped,
+                     Span<const sim::AuraSample> samples = {}) noexcept {
         if (!enabled) {
             Reset();
             return;
@@ -187,6 +190,8 @@ public:
         const f32 fade_out_step = (dt > 0.0f) ? (dt / kAuraFadeOutSec) : (1.0f / 29.0f);
 
         for (auto& s : m_slots) {
+            // A resolved pose lives for exactly one page, including its envelope.
+            if (s.sample.instance != 0u) s = {};
             s.seen_this_frame = false;
             s.visible_this_frame = false;
             s.hw_depth = 0.0f;
@@ -205,34 +210,20 @@ public:
             slot->clearance_px = cue.clearance_px;
             slot->is_enemy = cue.is_enemy;
 
-            if (!slot->active) {
+            const auto pose = std::ranges::find(samples, cue.owner_key, &sim::AuraSample::owner);
+            if (pose != samples.end()) {
+                slot->sample = *pose;
                 slot->active = true;
                 slot->owner_key = cue.owner_key;
-                slot->phase_rad = cue.phase_rad;
+                slot->swapping_out = false;
+                slot->envelope = 1.0f;
+                slot->intensity = 1.0f;
                 slot->kind = cue.kind;
                 slot->rgb24 = cue.rgb24;
-                slot->intensity = cue.intensity;
-                slot->secondary_strength = cue.secondary_strength;
-                slot->swapping_out = false;
-                slot->envelope = std::min(1.0f, fade_in_step);
-            } else if (IsSharpPaletteSwap(slot->kind, slot->rgb24, cue.kind, cue.rgb24) && slot->envelope > 0.05f) {
-                slot->swapping_out = true;
-                slot->envelope = std::max(0.0f, slot->envelope - fade_out_step);
-                if (slot->envelope <= 0.05f) {
-                    slot->kind = cue.kind;
-                    slot->rgb24 = cue.rgb24;
-                    slot->intensity = cue.intensity;
-                    slot->secondary_strength = cue.secondary_strength;
-                    slot->swapping_out = false;
-                }
-            } else {
-                slot->kind = cue.kind;
-                slot->rgb24 = cue.rgb24;
-                slot->intensity = cue.intensity;
-                slot->secondary_strength = cue.secondary_strength;
-                slot->swapping_out = false;
-                slot->envelope = std::min(1.0f, slot->envelope + fade_in_step);
+                continue;
             }
+
+            UpdateLegacySlot(*slot, cue, fade_in_step, fade_out_step);
         }
 
         for (auto& s : m_slots) {
@@ -266,6 +257,38 @@ public:
     [[nodiscard]] f32 ClockSec() const noexcept { return m_clock_sec; }
 
 private:
+    static void UpdateLegacySlot(AuraPresentationSlot& slot, const DecodedAuraCue& cue, f32 fade_in_step,
+                                 f32 fade_out_step) noexcept {
+        if (!slot.active) {
+            slot.active = true;
+            slot.owner_key = cue.owner_key;
+            slot.phase_rad = cue.phase_rad;
+            slot.kind = cue.kind;
+            slot.rgb24 = cue.rgb24;
+            slot.intensity = cue.intensity;
+            slot.secondary_strength = cue.secondary_strength;
+            slot.swapping_out = false;
+            slot.envelope = std::min(1.0f, fade_in_step);
+        } else if (IsSharpPaletteSwap(slot.kind, slot.rgb24, cue.kind, cue.rgb24) && slot.envelope > 0.05f) {
+            slot.swapping_out = true;
+            slot.envelope = std::max(0.0f, slot.envelope - fade_out_step);
+            if (slot.envelope <= 0.05f) {
+                slot.kind = cue.kind;
+                slot.rgb24 = cue.rgb24;
+                slot.intensity = cue.intensity;
+                slot.secondary_strength = cue.secondary_strength;
+                slot.swapping_out = false;
+            }
+        } else {
+            slot.kind = cue.kind;
+            slot.rgb24 = cue.rgb24;
+            slot.intensity = cue.intensity;
+            slot.secondary_strength = cue.secondary_strength;
+            slot.swapping_out = false;
+            slot.envelope = std::min(1.0f, slot.envelope + fade_in_step);
+        }
+    }
+
     [[nodiscard]] AuraPresentationSlot* FindOrAllocSlot(u32 owner_key) noexcept {
         for (auto& s : m_slots) {
             if (s.active && s.owner_key == owner_key) return &s;
@@ -317,13 +340,36 @@ struct alignas(16) AuraFieldUniforms {
     i32 reserved = 0;
 };
 
+// The CPU identity prefix never reaches the shader. Each GPU row is sixteen std140 vec4s.
+struct alignas(16) TailoredAuraRow {
+    std::array<Vec4, 16u> data{};
+};
+
+static_assert(sizeof(sim::AuraSample) == 288u && offsetof(sim::AuraSample, pose) == 32u);
+static_assert(offsetof(sim::AuraSample, layer) == 96u && sizeof(TailoredAuraRow) == 256u);
+
+[[nodiscard]] inline TailoredAuraRow PackTailoredAuraRow(sim::AuraSample sample, bool muted) noexcept {
+    if (muted) {
+        for (auto& layer : sample.layer) {
+            layer.motion[1] = 0.0f;
+            layer.motion[2] = 0.5f;
+            layer.radiance[3] = std::min(layer.radiance[3], 0.011f);
+        }
+    }
+    TailoredAuraRow row{};
+    const auto bytes = std::as_bytes(std::span{&sample, 1u}).subspan(offsetof(sim::AuraSample, pose));
+    std::memcpy(static_cast<void*>(row.data.data()), bytes.data(), bytes.size());
+    return row;
+}
+
 struct alignas(16) AuraResolveUniforms {
     std::array<gfx::CombatantAnchorUbo, gfx::kMaxCombatantAnchors> combatants{};
     std::array<gfx::ShaderVec4, gfx::kMaxCombatantAnchors> aura_meta{};
-    std::array<gfx::ShaderVec4, 2u> owner_hw_depth{};
+    std::array<std::array<f32, 4u>, 2u> owner_hw_depth{};
     gfx::AuraStyleUbo aura_style{};
     gfx::LightingBudgetUbo lighting_budget{};
     gfx::ShaderVec4 resolve_params{}; // xy=logical_size, z=anchor_count, w=is_battle
+    std::array<TailoredAuraRow, gfx::kMaxCombatantAnchors> tailored_rows{};
 };
 
 static_assert(std::is_standard_layout_v<AuraSeedBgUniforms> && std::is_trivially_copyable_v<AuraSeedBgUniforms>);
@@ -333,12 +379,13 @@ static_assert(sizeof(AuraSeedActorUniforms) == 16u);
 static_assert(std::is_standard_layout_v<AuraFieldUniforms> && std::is_trivially_copyable_v<AuraFieldUniforms>);
 static_assert(sizeof(AuraFieldUniforms) == 16u);
 static_assert(std::is_standard_layout_v<AuraResolveUniforms> && std::is_trivially_copyable_v<AuraResolveUniforms>);
-static_assert(sizeof(AuraResolveUniforms) == 544u && sizeof(AuraResolveUniforms) % 16u == 0u);
+static_assert(sizeof(AuraResolveUniforms) == 2080u && sizeof(AuraResolveUniforms) % 16u == 0u);
 static_assert(offsetof(AuraResolveUniforms, combatants) == 0u);
 static_assert(offsetof(AuraResolveUniforms, aura_meta) == 288u);
 static_assert(offsetof(AuraResolveUniforms, owner_hw_depth) == 384u);
 static_assert(offsetof(AuraResolveUniforms, aura_style) == 416u);
 static_assert(offsetof(AuraResolveUniforms, lighting_budget) == 464u);
+static_assert(offsetof(AuraResolveUniforms, tailored_rows) == 544u);
 static_assert(offsetof(AuraResolveUniforms, resolve_params) == 528u);
 
 } // namespace client::aura
