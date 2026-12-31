@@ -5,6 +5,7 @@
 
 #include "area_sprites.hpp"
 
+#include <array>
 #include <stdexcept>
 #include <vector>
 
@@ -61,6 +62,65 @@ inline RenderImage Decode(u32 width, u32 height, const auto& sample) {
 
 inline RenderImage Region(Sheet sheet, u32 clut, u32 left, u32 top, u32 width, u32 height) {
     return Decode(width, height, [&](u32 x, u32 y) { return sheet.Sample(left + x, top + y, clut); });
+}
+
+inline constexpr u32 kFaceCols = 6u;
+inline constexpr u32 kFaceWidth = 40u;
+inline constexpr u32 kFaceHeight = 48u;
+
+enum class PortraitPaletteBank : u8 {
+    FrameRow1 = 1u, // VRAM y = 481 (first.emi 0x80033a00)
+    FaceRow2 = 2u,  // VRAM y = 482 (first.emi 0x80033c00)
+};
+
+struct PortraitAtlasEntry {
+    u32 slot;
+    u32 clut_index;
+    PortraitPaletteBank bank;
+
+    [[nodiscard]] constexpr bool operator==(const PortraitAtlasEntry&) const noexcept = default;
+};
+
+// Authoritative retail g_MenuPortraitAtlas (bof3-decomp include/game/character.h:129-139,
+// src/overlays/menu/sisyou/00/master.c:660-672, master_windows.c:214-218, 242-246).
+// Slot = (v / 48) * 6 + (u / 40); clut_y + 0x1E0 selects row 1 (481) or row 2 (482).
+inline constexpr std::array<PortraitAtlasEntry, 12> kRetailPortraitAtlas{{
+    {3u, 11u, PortraitPaletteBank::FaceRow2},   // 0: CHAR_ID_RYU_YOUNG   (u=120, v=0,  clut_x=176, y=482)
+    {7u, 15u, PortraitPaletteBank::FaceRow2},   // 1: CHAR_ID_NINA_YOUNG  (u=40,  v=48, clut_x=240, y=482)
+    {2u, 2u, PortraitPaletteBank::FaceRow2},    // 2: CHAR_ID_GARR        (u=80,  v=0,  clut_x=32,  y=482)
+    {4u, 12u, PortraitPaletteBank::FaceRow2},   // 3: CHAR_ID_TEEPO       (u=160, v=0,  clut_x=192, y=482)
+    {5u, 13u, PortraitPaletteBank::FaceRow2},   // 4: CHAR_ID_REI         (u=200, v=0,  clut_x=208, y=482)
+    {1u, 0u, PortraitPaletteBank::FaceRow2},    // 5: CHAR_ID_MOMO        (u=40,  v=0,  clut_x=0,   y=482)
+    {8u, 13u, PortraitPaletteBank::FrameRow1},  // 6: CHAR_ID_PECO        (u=80,  v=48, clut_x=208, y=481)
+    {0u, 1u, PortraitPaletteBank::FaceRow2},    // 7: CHAR_ID_RYU_ADULT   (u=0,   v=0,  clut_x=16,  y=482)
+    {9u, 14u, PortraitPaletteBank::FrameRow1},  // 8: CHAR_ID_NINA_ADULT  (u=120, v=48, clut_x=224, y=481)
+    {3u, 11u, PortraitPaletteBank::FaceRow2},   // 9: CHAR_ID_RYU_PAJAMAS (u=120, v=0,  clut_x=176, y=482)
+    {6u, 14u, PortraitPaletteBank::FaceRow2},   // 10: CHAR_ID_WHELP      (u=0,   v=48, clut_x=224, y=482)
+    {10u, 15u, PortraitPaletteBank::FrameRow1}, // 11: Alt Rei            (u=160, v=48, clut_x=240, y=481)
+}};
+
+// Stored in actor_index / UIArt::Portraits / kChromeSlots order:
+// Ryu (young), Nina (young), Rei, Teepo, Momo, Peco, Garr.
+inline constexpr std::array<PortraitAtlasEntry, 7> kPartyPortraitAtlas{{
+    kRetailPortraitAtlas[0],
+    kRetailPortraitAtlas[1],
+    kRetailPortraitAtlas[4],
+    kRetailPortraitAtlas[3],
+    kRetailPortraitAtlas[5],
+    kRetailPortraitAtlas[6],
+    kRetailPortraitAtlas[2],
+}};
+
+static_assert(kPartyPortraitAtlas[1] == PortraitAtlasEntry{7u, 15u, PortraitPaletteBank::FaceRow2});
+static_assert(kPartyPortraitAtlas[4] == PortraitAtlasEntry{1u, 0u, PortraitPaletteBank::FaceRow2});
+static_assert(kPartyPortraitAtlas[5] == PortraitAtlasEntry{8u, 13u, PortraitPaletteBank::FrameRow1});
+static_assert(kPartyPortraitAtlas[6] == PortraitAtlasEntry{2u, 2u, PortraitPaletteBank::FaceRow2});
+
+inline RenderImage DecodePortrait(const WordGrid& face_tex, Span<u16> frame_palette, Span<u16> face_palette,
+                                  PortraitAtlasEntry entry) {
+    const auto colors = entry.bank == PortraitPaletteBank::FrameRow1 ? frame_palette : face_palette;
+    return Region({face_tex, colors, kBpp4}, entry.clut_index, (entry.slot % kFaceCols) * kFaceWidth,
+                  (entry.slot / kFaceCols) * kFaceHeight, kFaceWidth, kFaceHeight);
 }
 
 void DecodeMenuChrome(std::vector<RenderImage>& art, const EmiArchive& start, const WordGrid& font,

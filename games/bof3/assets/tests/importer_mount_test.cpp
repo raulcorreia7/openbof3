@@ -1,4 +1,5 @@
 #include <bof3/assets/formats/emi.hpp>
+#include <bof3/assets/import/bof3_asset_extractor.hpp>
 #include <bof3/assets/import/disc_mount.hpp>
 #include <bof3/assets/import/retail_adapter.hpp>
 #include <bof3/assets/import/streams.hpp>
@@ -7,6 +8,8 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/vfs.hpp>
+
+#include "../import/ui_assets_internal.hpp"
 
 #include <algorithm>
 #include <array>
@@ -648,4 +651,94 @@ TEST_CASE("virtual_emi: overlays, fixed layout, and atomic rejection of invalid/
     REQUIRE(ok.has_value());
     CHECK((ok->entries[0].payload == ToBytes("abc") && ok->entries[2].payload == ToBytes("de")));
     CheckEntryEqual(ok->entries[1], original.entries[1]);
+}
+
+TEST_CASE("ui_assets: canonical retail portrait slots and row-1/row-2 CLUT banks") {
+    using namespace bof3::assets::import::ui_assets;
+
+    // Verify full 12-entry retail table against bof3-decomp g_MenuPortraitAtlas.
+    CHECK(kRetailPortraitAtlas[0] == PortraitAtlasEntry{3u, 11u, PortraitPaletteBank::FaceRow2});
+    CHECK(kRetailPortraitAtlas[1] == PortraitAtlasEntry{7u, 15u, PortraitPaletteBank::FaceRow2});
+    CHECK(kRetailPortraitAtlas[2] == PortraitAtlasEntry{2u, 2u, PortraitPaletteBank::FaceRow2});
+    CHECK(kRetailPortraitAtlas[3] == PortraitAtlasEntry{4u, 12u, PortraitPaletteBank::FaceRow2});
+    CHECK(kRetailPortraitAtlas[4] == PortraitAtlasEntry{5u, 13u, PortraitPaletteBank::FaceRow2});
+    CHECK(kRetailPortraitAtlas[5] == PortraitAtlasEntry{1u, 0u, PortraitPaletteBank::FaceRow2});
+    CHECK(kRetailPortraitAtlas[6] == PortraitAtlasEntry{8u, 13u, PortraitPaletteBank::FrameRow1});
+    CHECK(kRetailPortraitAtlas[7] == PortraitAtlasEntry{0u, 1u, PortraitPaletteBank::FaceRow2});
+    CHECK(kRetailPortraitAtlas[8] == PortraitAtlasEntry{9u, 14u, PortraitPaletteBank::FrameRow1});
+    CHECK(kRetailPortraitAtlas[9] == PortraitAtlasEntry{3u, 11u, PortraitPaletteBank::FaceRow2});
+    CHECK(kRetailPortraitAtlas[10] == PortraitAtlasEntry{6u, 14u, PortraitPaletteBank::FaceRow2});
+    CHECK(kRetailPortraitAtlas[11] == PortraitAtlasEntry{10u, 15u, PortraitPaletteBank::FrameRow1});
+
+    // Synthetic 240x96 4bpp sheet (60 u16 words wide x 96 rows) with nibble 1 at each slot's (0,0)
+    // and distinct marker colors per (bank, clut), plus poison colors on the old broken CLUTs.
+    WordGrid face_tex{};
+    face_tex.width = (kFaceCols * kFaceWidth) / 4u;
+    face_tex.height = 2u * kFaceHeight;
+    face_tex.words.assign(usize{face_tex.width} * face_tex.height, u16{0u});
+    for (u32 slot = 0u; slot < 12u; ++slot) {
+        const u32 x = (slot % kFaceCols) * kFaceWidth;
+        const u32 y = (slot / kFaceCols) * kFaceHeight;
+        face_tex.words[usize{y} * face_tex.width + (x / 4u)] = u16{1u};
+    }
+
+    constexpr auto pack_rgb555 = [](u16 r5, u16 g5, u16 b5) -> u16 {
+        return static_cast<u16>((r5 & 31u) | ((g5 & 31u) << 5u) | ((b5 & 31u) << 10u));
+    };
+    constexpr u16 kPoison = pack_rgb555(31u, 0u, 31u);
+    std::vector<u16> frame_palette(256u, kPoison);
+    std::vector<u16> face_palette(256u, kPoison);
+
+    auto set_clut = [&](PortraitPaletteBank bank, u32 clut, u16 rgb555) {
+        auto& pal = bank == PortraitPaletteBank::FrameRow1 ? frame_palette : face_palette;
+        pal[clut * 16u + 1u] = rgb555;
+    };
+
+    // Assign unique non-poison RGB555 markers to every canonical (bank, clut) pair.
+    const std::array<u16, 12> kExpectedRgb555{{
+        pack_rgb555(2u, 28u, 26u),  // 0: Ryu young  (FaceRow2:11)
+        pack_rgb555(30u, 24u, 8u),  // 1: Nina young (FaceRow2:15)
+        pack_rgb555(24u, 14u, 6u),  // 2: Garr       (FaceRow2:2)
+        pack_rgb555(16u, 12u, 28u), // 3: Teepo      (FaceRow2:12)
+        pack_rgb555(28u, 22u, 4u),  // 4: Rei        (FaceRow2:13)
+        pack_rgb555(28u, 8u, 16u),  // 5: Momo       (FaceRow2:0)
+        pack_rgb555(26u, 16u, 12u), // 6: Peco       (FrameRow1:13)
+        pack_rgb555(4u, 26u, 24u),  // 7: Adult Ryu  (FaceRow2:1)
+        pack_rgb555(28u, 20u, 6u),  // 8: Adult Nina (FrameRow1:14)
+        pack_rgb555(2u, 28u, 26u),  // 9: Pajamas    (FaceRow2:11, shares Ryu young)
+        pack_rgb555(8u, 14u, 30u),  // 10: Whelp     (FaceRow2:14)
+        pack_rgb555(26u, 20u, 2u),  // 11: Alt Rei   (FrameRow1:15)
+    }};
+    for (usize i = 0u; i < kRetailPortraitAtlas.size(); ++i) {
+        set_clut(kRetailPortraitAtlas[i].bank, kRetailPortraitAtlas[i].clut_index, kExpectedRgb555[i]);
+    }
+    // Explicitly poison the old broken FaceRow2 CLUTs (Garr=10, Momo=1 is Adult Ryu so verify Momo!=Adult Ryu).
+    face_palette[10u * 16u + 1u] = kPoison;
+
+    auto rgb555_to_rgba = [](u16 c) {
+        std::array<byte, 4> px{};
+        WriteRgb555Rgba(px, 0u, c);
+        return px;
+    };
+    const auto poison_px = rgb555_to_rgba(kPoison);
+
+    for (usize i = 0u; i < kRetailPortraitAtlas.size(); ++i) {
+        const auto img = DecodePortrait(face_tex, frame_palette, face_palette, kRetailPortraitAtlas[i]);
+        REQUIRE(img.width == kFaceWidth);
+        REQUIRE(img.height == kFaceHeight);
+        REQUIRE(img.rgba.size() == usize{kFaceWidth} * kFaceHeight * kRgbaBytesPerPixel);
+        const auto expected_px = rgb555_to_rgba(kExpectedRgb555[i]);
+        CHECK(std::equal(expected_px.begin(), expected_px.end(), img.rgba.begin()));
+        CHECK_FALSE(std::equal(poison_px.begin(), poison_px.end(), img.rgba.begin()));
+    }
+
+    // Confirm Peco (party[5]) decodes from FrameRow1:13 and NOT FaceRow2:14 (Whelp).
+    const auto peco_img = DecodePortrait(face_tex, frame_palette, face_palette, kPartyPortraitAtlas[5]);
+    const auto whelp_px = rgb555_to_rgba(kExpectedRgb555[10]);
+    CHECK_FALSE(std::equal(whelp_px.begin(), whelp_px.end(), peco_img.rgba.begin()));
+
+    // Confirm Momo (party[4]) decodes from FaceRow2:0 and NOT FaceRow2:1 (Adult Ryu).
+    const auto momo_img = DecodePortrait(face_tex, frame_palette, face_palette, kPartyPortraitAtlas[4]);
+    const auto adult_ryu_px = rgb555_to_rgba(kExpectedRgb555[7]);
+    CHECK_FALSE(std::equal(adult_ryu_px.begin(), adult_ryu_px.end(), momo_img.rgba.begin()));
 }

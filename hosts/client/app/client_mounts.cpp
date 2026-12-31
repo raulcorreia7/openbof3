@@ -215,12 +215,12 @@ class HostStartupAssetExtractor final : public core::cook::IGameAssetExtractor {
 public:
     HostStartupAssetExtractor(const io::Vfs& vfs, const Options& options) : m_vfs(vfs), m_options(options) {}
 
-    [[nodiscard]] StrView ExtractorId() const noexcept override { return "host.startup_ui_chrome_v2"; }
+    [[nodiscard]] StrView ExtractorId() const noexcept override { return "host.startup_ui_chrome_v3"; }
     [[nodiscard]] StrView PipelineVersion() const noexcept override { return "1.0.0"; }
 
     [[nodiscard]] Expected<Str, Str> ComputeSourceFingerprint() const override {
         core::SHA256Hasher hasher;
-        hasher.Update(StrView{"host_cook_v2|"});
+        hasher.Update(StrView{"host_cook_v3|"});
         hasher.Update(m_options.disc);
         hasher.Update(StrView{"|adapter:"});
         hasher.Update(m_options.adapter);
