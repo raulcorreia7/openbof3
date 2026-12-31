@@ -1,7 +1,13 @@
 #include <bof3/systems/core/rule_pipelines.hpp>
+#include <engine/core/cook/asset_pipeline.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/core/i18n/catalog.hpp>
+#include <engine/core/json/json.hpp>
 #include <engine/core/scalars.hpp>
+#include <engine/core/toml/toml.hpp>
+#include <engine/core/vfs/async_vfs.hpp>
+#include <engine/core/vfs/packages.hpp>
+#include <engine/core/vfs/source.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/runtime.hpp>
 
@@ -28,14 +34,18 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <filesystem>
+#include <fstream>
 #include <libapi.h>
 #include <sdk/contract.hpp>
 #include <sdk/game_api.h>
 #include <span>
+#include <sstream>
 #include <type_traits>
 #include <vector>
 
@@ -1929,6 +1939,306 @@ TEST_CASE("bof3_game Luau API exposes zenny, add_zenny, unlock_gene, enroll_mast
     ResetExtendedState();
     HookSystem::ResetAll();
     g_SaveData = saved_save;
+}
+
+[[nodiscard]] std::filesystem::path FindRepoRootFromCwd() {
+    std::error_code ec;
+    auto dir = std::filesystem::current_path(ec);
+    for (int depth = 0; depth < 8 && !dir.empty(); ++depth) {
+        if (std::filesystem::is_regular_file(dir / "games/bof3/packs/catalog.toml", ec)) {
+            return dir;
+        }
+        const auto parent = dir.parent_path();
+        if (parent == dir) break;
+        dir = parent;
+    }
+    return {};
+}
+
+[[nodiscard]] Str ReadTextFile(const std::filesystem::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+TEST_CASE("Orthogonal composable packs execute deterministically in live Luau RulePipelines") {
+    const auto repo = FindRepoRootFromCwd();
+    REQUIRE_FALSE(repo.empty());
+
+    const auto read_control = [&](StrView pack_dir) {
+        const auto script_path = repo / "games/bof3/packs" / pack_dir / "scripts/control.luau";
+        REQUIRE(std::filesystem::is_regular_file(script_path));
+        return ReadTextFile(script_path);
+    };
+
+    // 1. Compose orthogonal modern packs (world_tier + true_hit_2rn + drop_pity + turn_regen).
+    {
+        sim::SimRuntime runtime;
+        auto& rules = runtime.Rules();
+        bof3::core::RegisterLuauRulePipelines(rules);
+        sim::LuauHost luau{runtime};
+
+        std::array<sim::ModScriptSet, 4> mods{};
+        mods[0].mod_id = "bof3.world_tier";
+        mods[0].control_luau = read_control("world_tier");
+        mods[1].mod_id = "bof3.true_hit_2rn";
+        mods[1].control_luau = read_control("true_hit_2rn");
+        mods[2].mod_id = "bof3.drop_pity";
+        mods[2].control_luau = read_control("drop_pity");
+        mods[3].mod_id = "bof3.turn_regen";
+        mods[3].control_luau = read_control("turn_regen");
+        REQUIRE(luau.RunStage1Data(mods).has_value());
+        const auto res = luau.RunStage2Control(mods);
+        REQUIRE_MESSAGE(res.has_value(), res.error());
+
+        // 2RN True Hit smoothing: 80% -> 92.2%, 20% -> 8.2%.
+        const auto hit_high = bof3::core::EvaluateLuauRule(&rules, ::core::StrID{"battle.hit"}, 80.0);
+        const auto hit_low = bof3::core::EvaluateLuauRule(&rules, ::core::StrID{"battle.hit"}, 20.0);
+        CHECK(std::abs(hit_high.value - 92.2) < 0.01);
+        CHECK(std::abs(hit_low.value - 8.2) < 0.01);
+
+        // Drop pity: 10/20 misses adds +50%, 19/20 guarantees 100%.
+        const std::array<std::pair<StrView, double>, 2> pity_mid{{{"misses", 10.0}, {"ceiling", 20.0}}};
+        const std::array<std::pair<StrView, double>, 2> pity_cap{{{"misses", 19.0}, {"ceiling", 20.0}}};
+        CHECK(
+            std::abs(bof3::core::EvaluateLuauRule(&rules, ::core::StrID{"battle.drop_pity"}, 12.5, {}, pity_mid).value -
+                     62.5) < 0.01);
+        CHECK(
+            std::abs(bof3::core::EvaluateLuauRule(&rules, ::core::StrID{"battle.drop_pity"}, 5.0, {}, pity_cap).value -
+                     100.0) < 0.01);
+
+        // Per-turn regen: 2% of 500 max_pool adds +10.
+        const std::array<std::pair<StrView, double>, 2> regen_params{{{"max_pool", 500.0}, {"regen_pct", 2.0}}};
+        CHECK(std::abs(bof3::core::EvaluateLuauRule(&rules, ::core::StrID{"battle.turn_regen"}, 100.0, {}, regen_params)
+                           .value -
+                       110.0) < 0.01);
+
+        // World Tier enemy scaling: -10% base at tier 0, *1.10^2 at tier 2.
+        const std::array<std::pair<StrView, double>, 1> wt0{{{"world_tier", 0.0}}};
+        const std::array<std::pair<StrView, double>, 1> wt2{{{"world_tier", 2.0}}};
+        CHECK(std::abs(bof3::core::EvaluateLuauRule(&rules, ::core::StrID{"battle.enemy_stat"}, 100.0, {}, wt0).value -
+                       90.0) < 0.01);
+        CHECK(std::abs(bof3::core::EvaluateLuauRule(&rules, ::core::StrID{"battle.enemy_stat"}, 100.0, {}, wt2).value -
+                       109.0) < 0.01);
+
+        // Party hazard mitigation: -10% when favored_party > 0.
+        const std::array<std::pair<StrView, double>, 1> party_haz{{{"favored_party", 1.0}}};
+        CHECK(std::abs(bof3::core::EvaluateLuauRule(&rules, ::core::StrID{"battle.hazard_damage"}, 100.0, {}, party_haz)
+                           .value -
+                       90.0) < 0.01);
+
+        // Uncapped by default when vanilla_caps is not loaded.
+        CHECK(std::abs(bof3::core::EvaluateLuauRule(&rules, ::core::StrID{"bof3.stat_clamp_hp"}, 2500.0).value -
+                       2500.0) < 0.01);
+    }
+
+    // 2. Compose vanilla_caps with orthogonal QoL packs (true_hit_2rn + drop_pity).
+    {
+        sim::SimRuntime runtime;
+        auto& rules = runtime.Rules();
+        bof3::core::RegisterLuauRulePipelines(rules);
+        sim::LuauHost luau{runtime};
+
+        std::array<sim::ModScriptSet, 3> mods{};
+        mods[0].mod_id = "bof3.vanilla_caps";
+        mods[0].control_luau = read_control("vanilla_caps");
+        mods[1].mod_id = "bof3.true_hit_2rn";
+        mods[1].control_luau = read_control("true_hit_2rn");
+        mods[2].mod_id = "bof3.drop_pity";
+        mods[2].control_luau = read_control("drop_pity");
+        REQUIRE(luau.RunStage1Data(mods).has_value());
+        const auto res = luau.RunStage2Control(mods);
+        REQUIRE_MESSAGE(res.has_value(), res.error());
+
+        CHECK(std::abs(bof3::core::EvaluateLuauRule(&rules, ::core::StrID{"bof3.stat_clamp_hp"}, 2500.0).value -
+                       999.0) < 0.01);
+        CHECK(std::abs(bof3::core::EvaluateLuauRule(&rules, ::core::StrID{"bof3.zenny_limit"}, 50000000.0).value -
+                       9999999.0) < 0.01);
+        CHECK(std::abs(bof3::core::EvaluateLuauRule(&rules, ::core::StrID{"bof3.party_limit"}, 6.0).value - 3.0) <
+              0.01);
+        CHECK(std::abs(bof3::core::EvaluateLuauRule(&rules, ::core::StrID{"battle.hit"}, 80.0).value - 92.2) < 0.01);
+    }
+
+    // 3. Deterministic manifest dependency ordering & explicit conflict rejection via io::PlanPackages.
+    const auto parse_pkg = [&](StrView pack_dir) {
+        const auto path = repo / "games/bof3/packs" / pack_dir / "pack.toml";
+        REQUIRE(std::filesystem::is_regular_file(path));
+        const auto toml = ::core::toml::ParseText(ReadTextFile(path));
+        REQUIRE_MESSAGE(toml.has_value(), toml.error());
+        const auto* pack_sec = toml->GetTable("pack");
+        REQUIRE(pack_sec != nullptr);
+        ::io::Package pkg{};
+        pkg.id = Str(pack_sec->find("id")->AsString().value_or(""));
+        pkg.version = ::io::Version{1, 0, 0};
+        if (const auto* after = pack_sec->find("load_after"); after != nullptr && after->AsArray() != nullptr) {
+            for (const auto& item : *after->AsArray()) {
+                if (auto s = item.AsString()) pkg.after.emplace_back(*s);
+            }
+        }
+        if (const auto* conf = pack_sec->find("conflicts"); conf != nullptr && conf->AsArray() != nullptr) {
+            for (const auto& item : *conf->AsArray()) {
+                if (auto s = item.AsString()) pkg.conflicts.emplace_back(*s);
+            }
+        }
+        if (const auto* deps = toml->GetTable("dependencies"); deps != nullptr) {
+            for (const auto& [k, v] : deps->entries) {
+                (void)v;
+                pkg.depends.push_back(::io::Dependency{.id = k, .minimum = ::io::Version{1, 0, 0}});
+            }
+        }
+        return pkg;
+    };
+
+    const auto p_base = parse_pkg("base");
+    const auto p_vcaps = parse_pkg("vanilla_caps");
+    const auto p_wt = parse_pkg("world_tier");
+    const auto p_2rn = parse_pkg("true_hit_2rn");
+    const auto p_pity = parse_pkg("drop_pity");
+    const auto p_regen = parse_pkg("turn_regen");
+    const auto p_preset = parse_pkg("modern_preset");
+
+    // Modern preset resolves deterministically with base first and modern_preset last.
+    {
+        const std::vector<::io::Package> set{p_preset, p_regen, p_pity, p_2rn, p_wt, p_base};
+        const auto plan = ::io::PlanPackages(set);
+        REQUIRE(plan.has_value());
+        REQUIRE(plan->size() == 6u);
+        CHECK(plan->front().id == "bof3.base");
+        CHECK(plan->back().id == "bof3.modern_preset");
+    }
+
+    // Orthogonal QoL packs compose cleanly with vanilla_caps.
+    {
+        const std::vector<::io::Package> set{p_regen, p_pity, p_2rn, p_vcaps, p_base};
+        const auto plan = ::io::PlanPackages(set);
+        REQUIRE(plan.has_value());
+        REQUIRE(plan->size() == 5u);
+        CHECK(plan->front().id == "bof3.base");
+    }
+
+    // Explicit conflicts: vanilla_caps + world_tier and vanilla_caps + modern_preset are rejected.
+    {
+        const std::vector<::io::Package> set{p_base, p_vcaps, p_wt};
+        const auto plan = ::io::PlanPackages(set);
+        REQUIRE_FALSE(plan.has_value());
+        CHECK(plan.error().what == ::io::PackageProblem::Kind::Conflict);
+    }
+    {
+        const std::vector<::io::Package> set{p_base, p_vcaps, p_wt, p_2rn, p_pity, p_regen, p_preset};
+        const auto plan = ::io::PlanPackages(set);
+        REQUIRE_FALSE(plan.has_value());
+        CHECK(plan.error().what == ::io::PackageProblem::Kind::Conflict);
+    }
+}
+
+TEST_CASE("Canonical bof3-decomp encounter_table.json matches all 35 BossHomeAreas and 55 scripted encounters") {
+    const auto repo = FindRepoRootFromCwd();
+    REQUIRE_FALSE(repo.empty());
+
+    const auto table_path = repo / "third_party/bof3-decomp/exports/encounter_table.json";
+    REQUIRE(std::filesystem::is_regular_file(table_path));
+
+    const auto parsed = ::core::json::ParseText(ReadTextFile(table_path));
+    REQUIRE_MESSAGE(parsed.has_value(), parsed.error());
+    const auto* encounters_val = parsed->find("encounters");
+    REQUIRE(encounters_val != nullptr);
+    const auto* encounters = encounters_val->AsArray();
+    REQUIRE(encounters != nullptr);
+    CHECK(encounters->size() == 55u);
+
+    u32 verified_bosses = 0u;
+    for (const auto& enc : *encounters) {
+        const auto* id_v = enc.find("id");
+        const auto* area_obj = enc.find("field_area");
+        const auto* arena_obj = enc.find("battle_arena");
+        REQUIRE(id_v != nullptr);
+        REQUIRE(area_obj != nullptr);
+        REQUIRE(arena_obj != nullptr);
+
+        const u32 enc_id = static_cast<u32>(id_v->AsU64().value_or(0u));
+        const u32 area_id = static_cast<u32>(area_obj->find("area_id")->AsU64().value_or(0u));
+        const i32 cam_off_y = static_cast<i32>(arena_obj->find("camera_offset_y")->AsI64().value_or(0));
+        CHECK(enc_id >= 1u);
+        CHECK(enc_id <= 55u);
+        CHECK(area_id < kMaxAreaCount);
+
+        const auto* boss_idx_v = enc.find("boss_index");
+        if (boss_idx_v != nullptr && !boss_idx_v->IsNull()) {
+            const u32 boss_idx = static_cast<u32>(boss_idx_v->AsU64().value_or(999u));
+            CHECK(BossEncounterForIndex(boss_idx) == enc_id);
+            CHECK(BossHomeAreaForEncounter(enc_id) == area_id);
+            CHECK(BossCameraDefaultsForEncounter(enc_id).camera_offset_y == cam_off_y);
+            ++verified_bosses;
+        }
+    }
+    CHECK(verified_bosses == 35u);
+}
+
+TEST_CASE("Zstd cooked payload and OBCK v2 BLAKE3 cache compress smaller than raw and round-trip losslessly") {
+    // 1. Zstd codec compresses cooked asset payloads smaller than raw and round-trips losslessly.
+    std::vector<::core::byte> payload(16384u);
+    for (usize i = 0u; i < payload.size(); ++i) {
+        payload[i] = static_cast<::core::byte>((i / 16u) & 0xFFu);
+    }
+
+    const auto zstd_payload = ::io::ZstdCompress(::core::ByteSpan{payload});
+    REQUIRE(zstd_payload.has_value());
+    CHECK(zstd_payload->size() < payload.size());
+    const auto inflated_payload = ::io::ZstdDecompress(::core::ByteSpan{*zstd_payload}, payload.size() * 2u);
+    REQUIRE(inflated_payload.has_value());
+    CHECK(*inflated_payload == payload);
+
+    // 2. OBCK v2 BLAKE3 cook cache compresses smaller than raw OBCK and round-trips both compressed and raw forms.
+    struct TestExtractor final : ::core::cook::IGameAssetExtractor {
+        std::vector<::core::byte> data;
+        [[nodiscard]] StrView ExtractorId() const noexcept override { return "test.zstd.cook"; }
+        [[nodiscard]] StrView PipelineVersion() const noexcept override { return "1"; }
+        [[nodiscard]] ::core::Expected<Str, Str> ComputeSourceFingerprint() const override { return Str{"fp-zstd-1"}; }
+        [[nodiscard]] ::core::Expected<void, Str> ExtractAssets(const AssetCallback& on_asset,
+                                                                const ProgressCallback&) const override {
+            ::core::cook::RawExtractedAsset asset{};
+            asset.virtual_path = "textures/chrysm.bin";
+            asset.kind = ::core::cook::AssetKind::Texture2D;
+            asset.source_hash = "src-1";
+            asset.mime_or_format = "bin";
+            asset.raw_bytes = data;
+            return on_asset(std::move(asset));
+        }
+    };
+
+    TestExtractor ext;
+    ext.data = payload;
+    ::core::cook::StartupAssetCooker cooker;
+    const auto run = cooker.RunStartupCook(ext);
+    REQUIRE_MESSAGE(run.has_value(), run.error());
+    CHECK(run->cooked_count == 1u);
+
+    const auto raw_obck = cooker.SerializeCacheIndexBinary();
+    const auto zstd_obck = cooker.SerializeCacheIndexBinaryCompressed();
+    CHECK(zstd_obck.size() < raw_obck.size());
+
+    // Compressed load restores exact bytes and warm-boot fast path.
+    ::core::cook::StartupAssetCooker restored_zstd;
+    const auto loaded_zstd = restored_zstd.LoadCacheIndexBinary(zstd_obck);
+    REQUIRE_MESSAGE(loaded_zstd.has_value(), loaded_zstd.error());
+    const auto warm = restored_zstd.RunStartupCook(ext);
+    REQUIRE_MESSAGE(warm.has_value(), warm.error());
+    CHECK(warm->warm_boot_fast_path);
+    auto mount = restored_zstd.BuildReadOnlyMount();
+    REQUIRE(mount != nullptr);
+    const auto f = mount->Open("legacy-cooked/textures/chrysm.bin");
+    REQUIRE(f.has_value());
+    std::vector<::core::byte> cooked_read(payload.size());
+    REQUIRE((*f)->ReadAt(0u, cooked_read).has_value());
+    CHECK(cooked_read == payload);
+
+    // Backward-compatible raw OBCK load still succeeds, while corrupted Zstd frames fail cleanly.
+    ::core::cook::StartupAssetCooker restored_raw;
+    REQUIRE(restored_raw.LoadCacheIndexBinary(raw_obck).has_value());
+    auto corrupt_zstd = zstd_obck;
+    corrupt_zstd.back() ^= ::core::byte{0xFFu};
+    CHECK_FALSE(restored_raw.LoadCacheIndexBinary(corrupt_zstd).has_value());
 }
 
 } // namespace

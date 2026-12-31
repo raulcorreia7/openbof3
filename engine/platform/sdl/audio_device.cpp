@@ -25,6 +25,26 @@ void AudioOutputDevice::PullFrames(f32* out_interleaved, u32 frames) noexcept {
     m_frames_delivered.fetch_add(frames, std::memory_order_release);
 }
 
+void AudioOutputDevice::RenderSdlChunk(u32 chunk) noexcept {
+    const bool silenced = m_paused.load(std::memory_order_acquire) || m_muted.load(std::memory_order_acquire) ||
+                          m_closing.load(std::memory_order_acquire);
+    const f32 target_gain = silenced ? 0.0f : 1.0f;
+    if (m_output_ramp.IsDecaying()) {
+        m_output_ramp.RenderUnderrunInterleaved(m_scratch.data(), chunk, m_channels);
+        if (!m_output_ramp.IsDecaying() && target_gain > 0.0f) {
+            m_output_ramp.TriggerFadeIn(target_gain);
+        }
+        return;
+    }
+    m_output_ramp.SetTarget(target_gain);
+    if (!m_output_ramp.IsRamping() && m_output_ramp.CurrentGain() == 0.0f) {
+        std::memset(m_scratch.data(), 0, static_cast<usize>(chunk) * m_channels * sizeof(f32));
+        return;
+    }
+    PullFrames(m_scratch.data(), chunk);
+    m_output_ramp.ProcessInterleaved(m_scratch.data(), chunk, m_channels);
+}
+
 bool AudioOutputDevice::Open(const AudioDeviceConfig& config, AudioPullCallback callback, void* userdata) {
     Close();
     if (callback == nullptr || config.sample_rate == 0u || config.channels == 0u || config.max_block_frames == 0u) {
@@ -35,6 +55,11 @@ bool AudioOutputDevice::Open(const AudioDeviceConfig& config, AudioPullCallback 
     m_userdata = userdata;
     m_sample_rate = config.sample_rate;
     m_channels = config.channels;
+    m_paused.store(false, std::memory_order_release);
+    m_muted.store(false, std::memory_order_release);
+    m_closing.store(false, std::memory_order_release);
+    m_output_ramp.Configure(m_sample_rate);
+    m_output_ramp.TriggerFadeIn(1.0f);
     m_scratch.assign(static_cast<usize>(config.max_block_frames) * config.channels, 0.0f);
 
 #if defined(ENGINE_HAS_SDL3)
@@ -58,10 +83,11 @@ bool AudioOutputDevice::Open(const AudioDeviceConfig& config, AudioPullCallback 
             auto remaining = static_cast<usize>(additional_amount);
             while (remaining >= frame_bytes) {
                 const u32 chunk = static_cast<u32>(std::min<usize>(remaining / frame_bytes, max_frames));
-                self->PullFrames(self->m_scratch.data(), chunk);
+                self->RenderSdlChunk(chunk);
                 const usize chunk_bytes = static_cast<usize>(chunk) * frame_bytes;
                 if (!SDL_PutAudioStreamData(stream, self->m_scratch.data(), static_cast<int>(chunk_bytes))) {
                     self->m_xrun_count.fetch_add(1u, std::memory_order_relaxed);
+                    self->m_output_ramp.BeginUnderrunDecay();
                     return;
                 }
                 remaining -= chunk_bytes;
@@ -100,8 +126,10 @@ bool AudioOutputDevice::Open(const AudioDeviceConfig& config, AudioPullCallback 
 }
 
 void AudioOutputDevice::Close() noexcept {
+    m_closing.store(true, std::memory_order_release);
 #if defined(ENGINE_HAS_SDL3)
     if (m_stream != nullptr) {
+        (void)SDL_PauseAudioStreamDevice(static_cast<SDL_AudioStream*>(m_stream));
         SDL_DestroyAudioStream(static_cast<SDL_AudioStream*>(m_stream));
         m_stream = nullptr;
     }

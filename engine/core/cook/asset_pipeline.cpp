@@ -3,6 +3,7 @@
 #include <engine/core/clock.hpp>
 #include <engine/core/cook/asset_pipeline.hpp>
 #include <engine/core/json/json.hpp>
+#include <engine/core/vfs/async_vfs.hpp>
 #include <engine/core/vfs/path.hpp>
 
 #include <algorithm>
@@ -23,6 +24,15 @@ constexpr usize kCacheJsonReserveBytes = 1024u;
 constexpr f64 kMsPerSecond = 1000.0;
 constexpr StrView kKeySeparator = "\x1F";
 constexpr usize kBinaryHeaderBytes = 16u;
+constexpr usize kMaxCompressedCacheBytes = 512u * 1024u * 1024u;
+constexpr std::array<byte, 4u> kZstdFrameMagic{byte{0x28u}, byte{0xB5u}, byte{0x2Fu}, byte{0xFDu}};
+constexpr std::array<byte, 4u> kZlibFallbackMagic{byte{'O'}, byte{'B'}, byte{'Z'}, byte{'1'}};
+
+[[nodiscard]] bool HasCompressedCacheMagic(ByteSpan blob) noexcept {
+    if (blob.size() < 4u) return false;
+    return std::memcmp(blob.data(), kZstdFrameMagic.data(), kZstdFrameMagic.size()) == 0 ||
+           std::memcmp(blob.data(), kZlibFallbackMagic.data(), kZlibFallbackMagic.size()) == 0;
+}
 
 void HashField(Blake3& hasher, StrView field) noexcept {
     hasher.Update(field);
@@ -505,7 +515,24 @@ std::vector<byte> StartupAssetCooker::SerializeCacheIndexBinary() const {
     return out;
 }
 
+std::vector<byte> StartupAssetCooker::SerializeCacheIndexBinaryCompressed() const {
+    std::vector<byte> raw = SerializeCacheIndexBinary();
+    auto compressed = io::ZstdCompress(ByteSpan{raw});
+    if (compressed && !compressed->empty() && compressed->size() < raw.size()) {
+        return std::move(*compressed);
+    }
+    return raw;
+}
+
 Expected<void, Str> StartupAssetCooker::LoadCacheIndexBinary(ByteSpan binary_blob) {
+    std::vector<byte> decompressed_storage;
+    if (HasCompressedCacheMagic(binary_blob)) {
+        auto inflated = io::ZstdDecompress(binary_blob, kMaxCompressedCacheBytes);
+        if (!inflated) return std::unexpected(Str{"binary cache index zstd decompression failed"});
+        decompressed_storage = std::move(*inflated);
+        binary_blob = ByteSpan{decompressed_storage};
+    }
+
     if (binary_blob.size() < kBinaryHeaderBytes + kBlake3DigestSize) {
         return std::unexpected(Str{"binary cache index truncated"});
     }

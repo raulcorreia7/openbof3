@@ -5,6 +5,8 @@ version = "1.0.0"
 sdk_api_version = "1.0"
 type = "mod"
 title = "Classic Retail Caps Compatibility Pack"
+load_after = ["bof3.base"]
+conflicts = ["bof3.world_tier", "bof3.modern_preset"]
 
 [dependencies]
 "bof3.base" = "1.0.0"

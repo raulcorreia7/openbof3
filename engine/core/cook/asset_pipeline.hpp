@@ -135,6 +135,7 @@ public:
     [[nodiscard]] Expected<void, Str> LoadCacheIndexJson(StrView json_text);
 
     [[nodiscard]] std::vector<byte> SerializeCacheIndexBinary() const;
+    [[nodiscard]] std::vector<byte> SerializeCacheIndexBinaryCompressed() const;
     [[nodiscard]] Expected<void, Str> LoadCacheIndexBinary(ByteSpan binary_blob);
 
     [[nodiscard]] const std::vector<CookedAssetRecord>& InspectCatalog() const noexcept { return m_catalog; }

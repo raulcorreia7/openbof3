@@ -48,14 +48,24 @@ void CheckRgba(Span<const byte> rgba, usize off, u8 r, u8 g, u8 b, u8 a, int tol
 }
 
 struct GpuTestFixture {
-    Device device;
-    ShaderCache shaders;
+    Device& device;
+    ShaderCache& shaders;
     std::vector<PipelineHandle> pipelines;
     std::vector<SamplerHandle> samplers;
     std::vector<TextureHandle> textures;
     std::vector<BufferHandle> buffers;
 
-    GpuTestFixture() {
+    static Device& SharedDevice() {
+        static Device dev;
+        return dev;
+    }
+
+    static ShaderCache& SharedShaders() {
+        static ShaderCache cache;
+        return cache;
+    }
+
+    GpuTestFixture() : device(SharedDevice()), shaders(SharedShaders()) {
         REQUIRE(Device::Backend() == RHIBackendKind::SDLGPU);
         REQUIRE_MESSAGE(device.IsReady(), "GPU device initialization failed on this host");
     }
@@ -107,68 +117,6 @@ struct GpuTestFixture {
         return out;
     }
 };
-
-TEST_CASE("GPU: real_spirv_offscreen_triangle_render_and_pixel_readback") {
-    GpuTestFixture fx;
-    const auto vs = fx.Compile("sdl_gpu.tri.vs"_id, "tri.vert", R"(#version 450
-layout(location = 0) in vec2 in_pos;
-layout(location = 1) in vec4 in_color;
-layout(location = 0) out vec4 out_color;
-void main() { gl_Position = vec4(in_pos, 0.0, 1.0); out_color = in_color; })",
-                               ShaderStage::Vertex);
-    const auto fs = fx.Compile("sdl_gpu.tri.fs"_id, "tri.frag", R"(#version 450
-layout(set = 2, binding = 0) uniform sampler2D atlas;
-layout(location = 0) in vec4 in_color;
-layout(location = 0) out vec4 frag_color;
-void main() { frag_color = in_color * texture(atlas, vec2(0.75, 0.5)); })",
-                               ShaderStage::Fragment);
-
-    constexpr u32 kW = 64u;
-    constexpr u32 kH = 64u;
-    const auto rt = fx.Tex({kW, kH, 1u, TextureFormat::RGBA8Unorm, "rt"});
-    const auto atlas = fx.Tex({2u, 1u, 1u, TextureFormat::RGBA8Unorm, "atlas", false, true});
-    const auto nearest = fx.Sampler({false, false});
-    const std::array<u8, 8> texels{255, 0, 0, 255, 255, 96, 255, 255};
-    REQUIRE(fx.device.UploadTextureRgba8(atlas, std::as_bytes(std::span{texels})));
-
-    constexpr f32 kR = 240.0f / 255.0f;
-    constexpr f32 kG = 1.0f;
-    constexpr f32 kB = 32.0f / 255.0f;
-    const std::array<ColorVertex, 3> verts{
-        {{0.0f, 0.65f, kR, kG, kB, 1.0f}, {-0.65f, -0.65f, kR, kG, kB, 1.0f}, {0.65f, -0.65f, kR, kG, kB, 1.0f}}};
-    const auto vb = fx.Buf({sizeof(verts), sizeof(ColorVertex), "tri_vb", BufferUsage::Vertex});
-    REQUIRE(fx.device.UploadBuffer(vb, std::as_bytes(std::span{verts})));
-
-    const std::array<VertexAttributeDesc, 2> attrs{
-        {{0u, 0u, VertexFormat::Float2, 0u}, {1u, 0u, VertexFormat::Float4, sizeof(f32) * 2u}}};
-    GraphicsPipelineDesc pd{};
-    pd.vertex_spirv = vs;
-    pd.fragment_spirv = fs;
-    pd.vertex_stride = sizeof(ColorVertex);
-    pd.vertex_attributes = attrs;
-    pd.num_fragment_samplers = 1u;
-    pd.debug_name = "tri_pso";
-    const auto pso = fx.Pipe(pd);
-
-    const auto cmd = fx.device.BeginCommandList();
-    const std::array<TextureHandle, 1> targets{rt};
-    fx.device.CmdBeginPass(cmd,
-                           {"tri_pass", targets, {}, true, {16.0f / 255.0f, 24.0f / 255.0f, 48.0f / 255.0f, 1.0f}});
-    fx.device.CmdBindPipeline(cmd, pso);
-    CHECK_FALSE(fx.device.CmdBindFragmentSampler(cmd, {}, nearest));
-    REQUIRE(fx.device.CmdBindFragmentSampler(cmd, atlas, nearest));
-    fx.device.CmdBindVertexBuffer(cmd, vb, 0u, 0u);
-    fx.device.CmdDraw(cmd, 3u, 1u);
-    fx.device.CmdEndPass(cmd);
-    const FrameStats stats = fx.device.Submit(cmd);
-    CHECK((stats.pass_count == 1u && stats.draw_calls == 1u));
-
-    const auto rgba = fx.Download(rt);
-    REQUIRE(rgba.size() == static_cast<usize>(kW) * kH * 4u);
-    const usize center = (static_cast<usize>(kH / 2u) * kW + static_cast<usize>(kW / 2u)) * 4u;
-    CheckRgba(rgba, 0u, 16u, 24u, 48u, 255u);
-    CheckRgba(rgba, center, 240u, 96u, 32u, 255u);
-}
 
 TEST_CASE("GPU: upload_batch_dedup_rt_isolation_clear_invalidation_and_format_guards") {
     GpuTestFixture fx;

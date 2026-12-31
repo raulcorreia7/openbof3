@@ -1,10 +1,11 @@
 [pack]
 format_version = 1
-id = "bof3.escape_rule"
+id = "bof3.turn_regen"
 version = "1.0.0"
 sdk_api_version = "1.0"
 type = "mod"
-title = "Escape rule"
+title = "BOF3 Per-Turn Regeneration Pack"
+load_after = ["bof3.base"]
 
 [dependencies]
 "bof3.base" = "1.0.0"

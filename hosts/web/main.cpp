@@ -1,3 +1,4 @@
+#include <engine/core/audio_ramp.hpp>
 #include <engine/core/constants.hpp>
 #include <engine/core/json/json.hpp>
 #include <engine/core/math/vector.hpp>
@@ -30,6 +31,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <vector>
@@ -490,6 +492,117 @@ struct WebFrameProjectionStats {
     u32 vertex_count = 0u;
 };
 
+struct WebAudioStream {
+    static constexpr u32 kSampleRateHz = 48000u;
+    static constexpr u32 kChannels = 2u;
+    static constexpr u32 kFramesPerTick = 800u; // 48000 Hz / 60 Hz
+    static constexpr usize kRingCapacityFrames = 32768u;
+    static constexpr usize kRingMask = kRingCapacityFrames - 1u;
+    static constexpr usize kDrainScratchFrames = 4096u;
+
+    std::vector<f32> ring;
+    std::vector<f32> drain_scratch;
+    core::audio::CosineRampEnvelope ramp{};
+    usize read_pos = 0u;
+    usize write_pos = 0u;
+    usize buffered_frames = 0u;
+    f64 phase_l = 0.0;
+    f64 phase_r = 0.0;
+    f64 chime_phase = 0.0;
+    f32 chime_env = 0.0f;
+    bool paused = false;
+    bool muted = false;
+
+    void Reset() {
+        ring.assign(kRingCapacityFrames * kChannels, 0.0f);
+        drain_scratch.assign(kDrainScratchFrames * kChannels, 0.0f);
+        ramp.Configure(kSampleRateHz);
+        ramp.TriggerFadeIn(1.0f);
+        read_pos = 0u;
+        write_pos = 0u;
+        buffered_frames = 0u;
+        phase_l = 0.0;
+        phase_r = 0.0;
+        chime_phase = 0.0;
+        chime_env = 0.0f;
+    }
+
+    void SetPaused(bool next_paused) noexcept { paused = next_paused; }
+    void SetMuted(bool next_muted) noexcept { muted = next_muted; }
+
+    void StepTick(const sim::RenderFrameOutput& frame, SessionPhase phase, u32 pressed_mask) {
+        if (ring.empty()) Reset();
+        const f32 mix_master = std::clamp(frame.audio_mix.master, 0.0f, 1.0f);
+        const f32 target_gain = (paused || muted) ? 0.0f : (mix_master > 0.0f ? mix_master : 1.0f);
+        ramp.SetTarget(target_gain);
+
+        const bool trigger_chime =
+            !frame.audio_commands.empty() ||
+            ((pressed_mask & (sim::HostInputConfirm | sim::HostInputCancel | sim::HostInputMenu)) != 0u);
+        if (trigger_chime) {
+            chime_env = 0.14f;
+        }
+
+        const f64 base_hz = (phase == SessionPhase::Battle) ? 164.81 : ((phase == SessionPhase::Menu) ? 196.0 : 130.81);
+        const f64 step_l = (2.0 * std::numbers::pi * base_hz) / static_cast<f64>(kSampleRateHz);
+        const f64 step_r = (2.0 * std::numbers::pi * (base_hz * 1.498307)) / static_cast<f64>(kSampleRateHz);
+        const f64 step_chime = (2.0 * std::numbers::pi * 523.25) / static_cast<f64>(kSampleRateHz);
+        constexpr f32 kAmbientGain = 0.035f;
+        constexpr f32 kChimeDecay = 0.9992f;
+
+        for (u32 i = 0u; i < kFramesPerTick; ++i) {
+            const f32 chime = static_cast<f32>(std::sin(chime_phase)) * chime_env;
+            f32 l = static_cast<f32>(std::sin(phase_l)) * kAmbientGain + chime;
+            f32 r = static_cast<f32>(std::sin(phase_r)) * kAmbientGain + chime * 0.9f;
+            if (frame.audio_mix.mono) {
+                const f32 mid = 0.5f * (l + r);
+                l = mid;
+                r = mid;
+            }
+            ramp.ProcessStereoFrame(l, r);
+
+            phase_l += step_l;
+            phase_r += step_r;
+            chime_phase += step_chime;
+            if (phase_l >= 2.0 * std::numbers::pi) phase_l -= 2.0 * std::numbers::pi;
+            if (phase_r >= 2.0 * std::numbers::pi) phase_r -= 2.0 * std::numbers::pi;
+            if (chime_phase >= 2.0 * std::numbers::pi) chime_phase -= 2.0 * std::numbers::pi;
+            chime_env *= kChimeDecay;
+            if (chime_env < 1e-5f) chime_env = 0.0f;
+
+            if (buffered_frames >= kRingCapacityFrames) {
+                read_pos = (read_pos + 1u) & kRingMask;
+                --buffered_frames;
+            }
+            ring[write_pos * kChannels] = l;
+            ring[write_pos * kChannels + 1u] = r;
+            write_pos = (write_pos + 1u) & kRingMask;
+            ++buffered_frames;
+        }
+    }
+
+    [[nodiscard]] u32 AvailableFrames() const noexcept { return static_cast<u32>(buffered_frames); }
+
+    [[nodiscard]] u32 Drain(float* out_interleaved, u32 max_frames) noexcept {
+        if (ring.empty() || max_frames == 0u || buffered_frames == 0u) return 0u;
+        float* dst = out_interleaved;
+        u32 limit = max_frames;
+        if (dst == nullptr) {
+            if (drain_scratch.empty()) return 0u;
+            dst = drain_scratch.data();
+            limit = std::min<u32>(limit, static_cast<u32>(drain_scratch.size() / kChannels));
+        }
+        const u32 to_copy = static_cast<u32>(std::min<usize>(limit, buffered_frames));
+        for (u32 i = 0u; i < to_copy; ++i) {
+            dst[static_cast<usize>(i) * kChannels] = ring[read_pos * kChannels];
+            dst[static_cast<usize>(i) * kChannels + 1u] = ring[read_pos * kChannels + 1u];
+            read_pos = (read_pos + 1u) & kRingMask;
+        }
+        buffered_frames -= to_copy;
+        return to_copy;
+    }
+};
+
 struct WebRuntime {
     std::unique_ptr<rhi::Device> device;
     std::array<rhi::PipelineHandle, kWebBlendModeCount> blend_psos{};
@@ -502,6 +615,7 @@ struct WebRuntime {
     sim::DevCommandRegistry dev_registry{};
     sim::RewindBuffer rewind{sim::RewindConfig{.capacity = kWebRewindCapacity}};
     WebSceneSession builtin_session{};
+    WebAudioStream audio_stream{};
     std::vector<WebVertex> frame_vertices;
     std::vector<WebDrawBatch> frame_batches;
     std::array<f32, 4u> frame_clear_color{0.06f, 0.09f, 0.13f, 1.0f};
@@ -895,6 +1009,7 @@ void step_once(WebRuntime& rt) {
         rt.builtin_session.Step(rt.ticks, rt.input_mask, rt.active_preset, bridge.frame);
     }
 
+    rt.audio_stream.StepTick(bridge.frame, rt.builtin_session.phase, bridge.input.pressed_mask);
     render_one_frame(rt);
     UpdateDigestAndRewind(rt);
 }
@@ -959,6 +1074,7 @@ int host_web_init(u32 width, u32 height) {
     }
 #endif
     rt->builtin_session.Reset();
+    rt->audio_stream.Reset();
     RegisterWebDevCommands(*rt);
     RefreshFrame(*rt);
 
@@ -1646,7 +1762,35 @@ WEB_HOST_KEEPALIVE void host_web_reset() {
     rt.playing_slice = false;
     rt.state_loaded = false;
     rt.builtin_session.Reset();
+    rt.audio_stream.Reset();
     RefreshFrame(rt);
+}
+
+WEB_HOST_KEEPALIVE u32 host_web_pcm_sample_rate() {
+    return WebAudioStream::kSampleRateHz;
+}
+
+WEB_HOST_KEEPALIVE u32 host_web_pcm_available_frames() {
+    u32 frames = 0u;
+    if (g_runtime) frames = g_runtime->audio_stream.AvailableFrames();
+    return frames;
+}
+
+WEB_HOST_KEEPALIVE const float* host_web_pcm_buffer_ptr() {
+    auto* stream = g_runtime != nullptr ? &g_runtime->audio_stream : nullptr;
+    return (stream != nullptr && !stream->drain_scratch.empty()) ? stream->drain_scratch.data() : nullptr;
+}
+
+WEB_HOST_KEEPALIVE u32 host_web_pcm_drain(float* out_interleaved, u32 max_frames) {
+    return g_runtime != nullptr ? g_runtime->audio_stream.Drain(out_interleaved, max_frames) : 0u;
+}
+
+WEB_HOST_KEEPALIVE void host_web_set_paused(int paused) {
+    if (g_runtime != nullptr) g_runtime->audio_stream.SetPaused(paused != 0);
+}
+
+WEB_HOST_KEEPALIVE void host_web_set_muted(int muted) {
+    if (g_runtime != nullptr) g_runtime->audio_stream.SetMuted(muted != 0);
 }
 
 WEB_HOST_KEEPALIVE int host_web_quick_save(u32 slot) {

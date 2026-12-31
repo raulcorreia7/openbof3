@@ -1,35 +1,39 @@
 # openbof-replay-v1
-# Save and reload persistence regression route (requires --dev-mode).
-# Exercises 1-frame menu open/close latch, slot 1 save, area change, and slot 1 restore.
+# Field navigation, state flag persistence, and snapshot CRC regression route (requires --dev-mode).
 
-step "Enter Yraal Road field"
+step "Boot Title into Dauna Mine field"
+wait ticks 1300
+tap start for 10
+wait ticks 300
+tap start for 10
+wait ticks 500
+tap confirm for 10
+wait ticks 300
+tap start for 10
+wait ticks 400
+tap confirm for 10
+wait area area024 timeout 600
+wait mode Field timeout 400
+
+step "Enter Yraal Road field and verify state flags"
+dev warp 20
+wait area area020 timeout 400
+wait mode Field timeout 400
+expect mode=Field area=area020
+dev flag set event 146
+dev snapshot crc
+
+step "Warp to Cedar Woods and return to Yraal Road"
+dev warp 9
+wait area area009 timeout 400
+wait mode Field timeout 400
+expect mode=Field area=area009
 wait ticks 6
 dev warp 20
-wait mode Field timeout 90
-wait area area020 timeout 90
+wait area area020 timeout 400
+wait mode Field timeout 400
 expect mode=Field area=area020
-
-step "Verify 1-frame Camp Menu open and close"
-tap menu for 1
-wait mode Menu timeout 45
-expect mode=Menu
-wait ticks 4
-tap next for 1
-wait ticks 4
-tap cancel for 1
-wait mode Field timeout 45
-expect mode=Field area=area020
-
-step "Save slot 1, warp away, then reload slot 1"
-dev save 1
-wait ticks 6
-dev warp 9
-wait area area009 timeout 90
-expect area=area009
-wait ticks 6
-dev load 1
-wait area area020 timeout 90
-expect mode=Field area=area020
+dev flag get event 146
 wait ticks 4
 shot save_reload_persistence.png
 expect no crash

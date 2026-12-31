@@ -134,9 +134,18 @@ void SoundWorld::RenderAudioFrames(f32* out_interleaved, u32 frames, u32 channel
 
     ApplyReverbRt(out_interleaved, frames, channels);
 
-    const f32 master_bus = m_master_gain.load(std::memory_order_relaxed);
+    const bool silenced = m_paused.load(std::memory_order_acquire) || m_muted.load(std::memory_order_acquire);
+    const f32 master_bus = silenced ? 0.0f : m_master_gain.load(std::memory_order_relaxed);
     const bool downmix_mono = m_mono.load(std::memory_order_relaxed);
-    ApplyBusMixRt(out_interleaved, total_samples, channels, master_bus, downmix_mono);
+    m_master_ramp.SetTarget(master_bus);
+    if (!m_master_ramp.IsRamping()) {
+        ApplyBusMixRt(out_interleaved, total_samples, channels, master_bus, downmix_mono);
+    } else {
+        if (downmix_mono && channels == 2u) {
+            DownmixStereoToMonoSimd(out_interleaved, total_samples / 2u, 1.0f);
+        }
+        m_master_ramp.ProcessInterleaved(out_interleaved, frames, channels);
+    }
     ApplyMasteringRt(out_interleaved, frames, channels);
 
     m_audible_frames.fetch_add(CountAudibleFramesRt(out_interleaved, total_samples, channels),

@@ -156,7 +156,7 @@ CookedZipItem MakeZipItem(Str path, Str kind, std::vector<byte> raw, Str meta_js
     item.meta_json = std::move(meta_json);
     item.sha256 = core::Sha256Hex(ByteSpan{raw});
     item.raw_size = static_cast<u32>(raw.size());
-    item.compression = raw.empty() ? io::ZipCompression::Stored : io::ZipCompression::Deflate;
+    item.compression = raw.empty() ? io::ZipCompression::Stored : io::ZipCompression::Zstd;
     item.raw = std::move(raw);
     return item;
 }
@@ -236,12 +236,24 @@ Str ComputePackDigest(Span<const CookedZipItem> sorted_entries) {
     return hasher.FinalizeHex();
 }
 
+constexpr StrView ZipCompressionName(io::ZipCompression c) noexcept {
+    switch (c) {
+    case io::ZipCompression::Zstd:
+        return "zstd";
+    case io::ZipCompression::Deflate:
+        return "deflate";
+    case io::ZipCompression::Stored:
+        return "store";
+    }
+    return "store";
+}
+
 Str BuildCookManifestJson(Span<const CookedZipItem> sorted_entries, const sim::PrototypeDb& db) {
     const Str pack_sha256 = ComputePackDigest(sorted_entries);
     core::json::Writer w;
     w.BeginObject().Key("cooker").value("openbof_cook").Key("entries").BeginArray();
     for (const CookedZipItem& e : sorted_entries) {
-        const StrView comp = e.compression == io::ZipCompression::Deflate ? "deflate" : "store";
+        const StrView comp = ZipCompressionName(e.compression);
         w.BeginObject()
             .Key("compression")
             .value(comp)

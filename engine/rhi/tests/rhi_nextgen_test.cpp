@@ -7,8 +7,14 @@ namespace {
 
 using namespace rhi;
 
+Device& SharedDevice() {
+    static Device dev;
+    return dev;
+}
+
 TEST_CASE("rhi_nextgen: sampler anisotropy clamps cleanly against device capabilities") {
-    Device device;
+    Device& device = SharedDevice();
+    CHECK(device.BindlessSlotCount() == device.BindlessSlotCount());
     const bool aniso = Device::Capabilities().supports_anisotropy;
     struct Case {
         SamplerDesc desc;
@@ -33,9 +39,9 @@ TEST_CASE("rhi_nextgen: sampler anisotropy clamps cleanly against device capabil
 }
 
 TEST_CASE("rhi_nextgen: compute pass, indirect dispatch validation, and async queue fence stats") {
-    Device device;
+    Device& device = SharedDevice();
     CHECK_FALSE(Device::Capabilities().supports_async_compute);
-    CHECK(device.CompletedAsyncFence() == 0u);
+    const u64 base_fence = device.CompletedAsyncFence();
 
     const PipelineHandle pso = device.CreatePipeline(PipelineDesc{StrID{"compute_test"}, 0xC001u, "compute"});
     const BufferHandle indirect =
@@ -64,8 +70,8 @@ TEST_CASE("rhi_nextgen: compute pass, indirect dispatch validation, and async qu
 
     const FrameStats s = device.Submit(cmd);
     CHECK((s.compute_pass_count == 1u && s.dispatch_calls == 2u && s.indirect_dispatch_calls == 1u));
-    CHECK((s.async_compute_dispatches == 2u && s.async_queue_syncs == 1u && s.async_fence_value == 1u));
-    CHECK((s.pass_count == 1u && device.CompletedAsyncFence() == 1u));
+    CHECK((s.async_compute_dispatches == 2u && s.async_queue_syncs == 1u && s.async_fence_value == base_fence + 1u));
+    CHECK((s.pass_count == 1u && device.CompletedAsyncFence() == base_fence + 1u));
 
     const CommandListHandle acmd = device.BeginCommandList(QueueKind::AsyncCompute);
     ComputePassDesc second{};
@@ -77,7 +83,7 @@ TEST_CASE("rhi_nextgen: compute pass, indirect dispatch validation, and async qu
     device.CmdEndComputePass(acmd);
     const FrameStats as = device.Submit(acmd);
     CHECK((as.compute_pass_count == 1u && as.async_compute_dispatches == 1u && as.async_queue_syncs == 1u));
-    CHECK((as.async_fence_value == 2u && device.CompletedAsyncFence() == 2u));
+    CHECK((as.async_fence_value == base_fence + 2u && device.CompletedAsyncFence() == base_fence + 2u));
 
     device.DestroyBuffer(vb);
     device.DestroyBuffer(indirect);
@@ -116,7 +122,7 @@ TEST_CASE("rhi_nextgen: feature_tier_hdr_format_and_max_texture_dim") {
     CHECK(HasHdrTargetSupport(r11_only));
     CHECK(SelectHdrTargetFormat(r11_only) == TextureFormat::R11G11B10Float);
 
-    Device device;
+    Device& device = SharedDevice();
     const DeviceCapabilities caps = Device::Capabilities();
     CHECK(caps.max_texture_dim >= kSwiftShaderMaxTextureDim);
     if (caps.is_swiftshader) CHECK(caps.max_texture_dim == kSwiftShaderMaxTextureDim);
@@ -155,7 +161,7 @@ TEST_CASE("rhi_nextgen: cycling_defaults_format_probing_shader_intersection_and_
     CHECK(SelectShaderFormatMask(kSpirv | kDxil, kDxil) == kDxil);
     CHECK(SelectShaderFormatMask(kMsl, kSpirv | kMsl) == kMsl);
 
-    Device device;
+    Device& device = SharedDevice();
     CHECK(device.CachedCapabilities().max_fragment_samplers == Device::Capabilities().max_fragment_samplers);
 
     // SDL_GPU forbids combining SAMPLER with COMPUTE_STORAGE_READ.

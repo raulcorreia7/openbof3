@@ -6,6 +6,7 @@
 
 #include <engine/core/audio_clip.hpp>
 #include <engine/core/audio_dsp.hpp>
+#include <engine/core/audio_ramp.hpp>
 #include <engine/core/audio_synth.h>
 #include <engine/core/math/vector.hpp>
 #include <engine/core/memory/heap_box.hpp>
@@ -137,8 +138,12 @@ public:
     [[nodiscard]] u32 ActiveSynthBusCount() const noexcept {
         return m_active_synth_bus_count.load(std::memory_order_acquire);
     }
-    // Lock-free atomic master/SFX bus gains and mono downmix toggle (safe to call from game thread).
+    // Lock-free atomic master/SFX bus gains, pause/mute cosine transitions, and mono downmix toggle.
     void SetBusMix(f32 master_gain, f32 sfx_gain, bool mono) noexcept;
+    void SetPaused(bool paused) noexcept;
+    [[nodiscard]] bool IsPaused() const noexcept { return m_paused.load(std::memory_order_acquire); }
+    void SetMuted(bool muted) noexcept;
+    [[nodiscard]] bool IsMuted() const noexcept { return m_muted.load(std::memory_order_acquire); }
     // Lock-free atomic mastering (12 Hz DC block + true-peak lookahead limiter) and dynamic ducking controls.
     void SetStudioMastering(bool enabled) noexcept;
     [[nodiscard]] bool StudioMastering() const noexcept { return m_studio_mastering.load(std::memory_order_acquire); }
@@ -274,6 +279,8 @@ private:
     std::atomic<f32> m_master_gain{1.0f};
     std::atomic<f32> m_sfx_gain{1.0f};
     std::atomic<bool> m_mono{false};
+    std::atomic<bool> m_paused{false};
+    std::atomic<bool> m_muted{false};
     std::atomic<bool> m_reverb_enabled{false};
     std::atomic<bool> m_studio_mastering{false};
     std::atomic<bool> m_audio_ducking{false};
@@ -289,6 +296,7 @@ private:
     std::vector<f32> m_synth_scratch;
     ReverbCombState m_reverb{};
     MasteringState m_mastering{};
+    core::audio::CosineRampEnvelope m_master_ramp{};
     std::array<SynthBusSlot, kMaxSynthBuses> m_synth_buses{};
     u32 m_sample_rate = kDefaultAudioSampleRateHz;
     u32 m_channels = kDefaultAudioChannels;
