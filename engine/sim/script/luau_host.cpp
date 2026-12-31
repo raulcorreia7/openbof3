@@ -287,99 +287,110 @@ void LuauHost::Impl::DetachModHooks(StrView mod_id, const ModRuntime& rt) {
     }
 }
 
-void LuauHost::Impl::AttachModHooks(StrView mod_id, ModRuntime& rt) {
+namespace {
+
+using HostImpl = LuauHost::Impl;
+
+std::vector<StrID> RegisterModSystemsAndOverrides(HostImpl& impl, StrView mod_id, HostImpl::ModRuntime& rt) {
     std::vector<StrID> failed_base;
-    for (const SavedSystem& sys : rt.registered_systems) {
-        if (!world.Scheduler().TryRegisterSystem(sys.phase, sys.id, sys.fn, sys.priority)) {
+    for (const auto& sys : rt.registered_systems) {
+        if (!impl.world.Scheduler().TryRegisterSystem(sys.phase, sys.id, sys.fn, sys.priority)) {
             failed_base.push_back(sys.id);
-        } else if (const auto wit = system_wrappers.find(sys.id);
-                   wit != system_wrappers.end() && !wit->second.empty()) {
-            (void)EnsureTrampoline(sys.id);
+        } else if (const auto wit = impl.system_wrappers.find(sys.id);
+                   wit != impl.system_wrappers.end() && !wit->second.empty()) {
+            (void)impl.EnsureTrampoline(sys.id);
         }
     }
-
     if (!rt.system_overrides.empty()) {
         const StrID owner{mod_id};
-        const u64 order = SystemOrderFor(rt);
-        for (const SavedSystemOverride& override : rt.system_overrides) {
+        const u64 order = impl.SystemOrderFor(rt);
+        for (const auto& override : rt.system_overrides) {
             if (!std::ranges::contains(failed_base, override.id)) {
-                (void)world.Scheduler().RestoreOverride(override.id, owner, order, override.replacement,
-                                                        override.enabled);
+                (void)impl.world.Scheduler().RestoreOverride(override.id, owner, order, override.replacement,
+                                                             override.enabled);
             }
         }
     }
+    return failed_base;
+}
 
+void SyncModSystemWrappersAndPriorities(HostImpl& impl, StrView mod_id, const HostImpl::ModRuntime& rt,
+                                        const std::vector<StrID>& failed_base) {
     if (!rt.system_wrappers.empty()) {
         const Str mod_key(mod_id);
-        for (const SavedSystemWrapper& wrap : rt.system_wrappers) {
-            AddSystemWrapper(wrap.id, SystemWrapperRef{mod_key, wrap.fn_ref, wrap.mod_order, wrap.seq});
-            (void)EnsureTrampoline(wrap.id);
+        for (const auto& wrap : rt.system_wrappers) {
+            impl.AddSystemWrapper(wrap.id, HostImpl::SystemWrapperRef{mod_key, wrap.fn_ref, wrap.mod_order, wrap.seq});
+            (void)impl.EnsureTrampoline(wrap.id);
         }
     }
-
-    for (const SavedSystem& sys : rt.registered_systems) {
+    for (const auto& sys : rt.registered_systems) {
         if (std::ranges::contains(failed_base, sys.id)) continue;
-        SyncWrapOverride(sys.id);
-        SyncSystemPriority(sys.id);
+        impl.SyncWrapOverride(sys.id);
+        impl.SyncSystemPriority(sys.id);
     }
-    for (const SavedSystemOverride& override : rt.system_overrides) {
-        if (!std::ranges::contains(failed_base, override.id)) SyncWrapOverride(override.id);
+    for (const auto& override : rt.system_overrides) {
+        if (!std::ranges::contains(failed_base, override.id)) impl.SyncWrapOverride(override.id);
     }
-    for (const SavedSystemWrapper& wrap : rt.system_wrappers) SyncWrapOverride(wrap.id);
-    for (const SavedPriorityOverride& prio : rt.priority_overrides) SyncSystemPriority(prio.id);
+    for (const auto& wrap : rt.system_wrappers) impl.SyncWrapOverride(wrap.id);
+    for (const auto& prio : rt.priority_overrides) impl.SyncSystemPriority(prio.id);
+}
 
-    for (const SavedRule& rule : rt.registered_rules) {
-        if (auto* pipe = world.Rules().TryGetOrCreate<LuauRuleContext>(rule.pipe_id)) {
+void AttachModRulesAndEvents(HostImpl& impl, StrView mod_id, HostImpl::ModRuntime& rt) {
+    for (const auto& rule : rt.registered_rules) {
+        if (auto* pipe = impl.world.Rules().TryGetOrCreate<LuauRuleContext>(rule.pipe_id)) {
             pipe->AddRule(rule.owner, rule.rule_id, rule.stage, rule.priority, rule.fn);
         }
     }
-
     if (!rt.registered_events.empty()) {
-        ConnectEvents();
+        impl.ConnectEvents();
         const Str mod_key(mod_id);
-        const u64 order = SystemOrderFor(rt);
+        const u64 order = impl.SystemOrderFor(rt);
         u64 seq = 0;
         for (const auto& [event_id, fn_ref] : rt.registered_events) {
-            AddEventHandler(event_id, EventHandlerRef{mod_key, fn_ref, order, seq++});
+            impl.AddEventHandler(event_id, HostImpl::EventHandlerRef{mod_key, fn_ref, order, seq++});
         }
     }
+}
 
+void AttachModTimersAndListeners(HostImpl& impl, StrView mod_id, HostImpl::ModRuntime& rt) {
+    const Str mod_key(mod_id);
     if (!rt.nth_tick_refs.empty()) {
-        const Str mod_key(mod_id);
-        const u64 order = SystemOrderFor(rt);
+        const u64 order = impl.SystemOrderFor(rt);
         u64 seq = 0;
         for (const auto& [interval, fn_ref] : rt.nth_tick_refs) {
-            nth_tick_handlers.push_back(NthTickHandlerRef{mod_key, interval, fn_ref, order, seq++});
+            impl.nth_tick_handlers.push_back(HostImpl::NthTickHandlerRef{mod_key, interval, fn_ref, order, seq++});
         }
-        std::ranges::sort(nth_tick_handlers, [](const NthTickHandlerRef& a, const NthTickHandlerRef& b) {
-            return std::tie(a.mod_order, a.interval, a.seq) < std::tie(b.mod_order, b.interval, b.seq);
-        });
-        ++nth_tick_generation;
-        SyncNthTickSystem();
+        std::ranges::sort(
+            impl.nth_tick_handlers, [](const HostImpl::NthTickHandlerRef& a, const HostImpl::NthTickHandlerRef& b) {
+                return std::tie(a.mod_order, a.interval, a.seq) < std::tie(b.mod_order, b.interval, b.seq);
+            });
+        ++impl.nth_tick_generation;
+        impl.SyncNthTickSystem();
     }
-
     if (!rt.timers.empty()) {
-        const Str mod_key(mod_id);
-        for (const SavedTimer& t : rt.timers) {
-            active_timers.push_back(TimerEntry{mod_key, t.id, t.interval_sec, t.remaining_sec, t.repeating, t.fn_ref});
+        for (const auto& t : rt.timers) {
+            impl.active_timers.push_back(
+                HostImpl::TimerEntry{mod_key, t.id, t.interval_sec, t.remaining_sec, t.repeating, t.fn_ref});
         }
-        ++timer_generation;
-        SyncTimerSystem();
+        ++impl.timer_generation;
+        impl.SyncTimerSystem();
     }
+    for (const auto& h : rt.game_hooks) {
+        impl.AddGameHookEntry(h.name,
+                              HostImpl::GameHookEntry{mod_key, h.handle, h.priority, h.mod_order, h.seq, h.fn_ref});
+    }
+    for (const auto& p : rt.proto_change_listeners) {
+        impl.AddProtoChangeListener(HostImpl::ProtoChangeListenerRef{mod_key, p.handle, p.mod_order, p.seq, p.fn_ref});
+    }
+}
 
-    if (!rt.game_hooks.empty()) {
-        const Str mod_key(mod_id);
-        for (const SavedGameHook& h : rt.game_hooks) {
-            AddGameHookEntry(h.name, GameHookEntry{mod_key, h.handle, h.priority, h.mod_order, h.seq, h.fn_ref});
-        }
-    }
+} // namespace
 
-    if (!rt.proto_change_listeners.empty()) {
-        const Str mod_key(mod_id);
-        for (const SavedProtoChangeListener& p : rt.proto_change_listeners) {
-            AddProtoChangeListener(ProtoChangeListenerRef{mod_key, p.handle, p.mod_order, p.seq, p.fn_ref});
-        }
-    }
+void LuauHost::Impl::AttachModHooks(StrView mod_id, ModRuntime& rt) {
+    const std::vector<StrID> failed_base = RegisterModSystemsAndOverrides(*this, mod_id, rt);
+    SyncModSystemWrappersAndPriorities(*this, mod_id, rt, failed_base);
+    AttachModRulesAndEvents(*this, mod_id, rt);
+    AttachModTimersAndListeners(*this, mod_id, rt);
 }
 
 void LuauHost::Impl::UnrefModRuntime(ModRuntime& rt) const {

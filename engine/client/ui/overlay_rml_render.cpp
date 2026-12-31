@@ -301,133 +301,151 @@ void ApplyChromeTextureFlags(core::StrView source, StoredTexture& tex) {
     tex.repeat = (*slot == "panel_tile.png" || *slot == "dividers.png" || *slot == "hp_ap_gauge.png");
 }
 
+[[nodiscard]] StoredTexture MakeChromeTexture(core::StrView source, core::u64 revision, core::i32 w, core::i32 h) {
+    StoredTexture t{};
+    t.width = w;
+    t.height = h;
+    t.revision = revision;
+    ApplyChromeTextureFlags(source, t);
+    t.rgba.assign(static_cast<core::usize>(w) * static_cast<core::usize>(h) * internal::kRgbaStride, 0u);
+    return t;
+}
+
+[[nodiscard]] StoredTexture SynthesizeWindowFrame9Slice(core::StrView source, core::u64 revision) {
+    constexpr core::i32 kDim = 40;
+    StoredTexture t = MakeChromeTexture(source, revision, kDim, kDim);
+    for (core::i32 y = 0; y < kDim; ++y) {
+        for (core::i32 x = 0; x < kDim; ++x) {
+            const core::i32 edge = std::min({x, y, kDim - 1 - x, kDim - 1 - y});
+            if (edge == 0) {
+                WritePremulPixel(t.rgba, kDim, x, y, 24u, 26u, 20u, 255u);
+            } else if (edge == 1 || edge == 2) {
+                const bool lit = (y < kDim / 2 || x < kDim / 2);
+                WritePremulPixel(t.rgba, kDim, x, y, lit ? 186u : 74u, lit ? 180u : 72u, lit ? 140u : 54u, 255u);
+            } else if (edge == 3 || edge == 4) {
+                WritePremulPixel(t.rgba, kDim, x, y, 136u, 132u, 100u, 255u);
+            } else if (edge == 5) {
+                WritePremulPixel(t.rgba, kDim, x, y, 74u, 72u, 54u, 255u);
+            }
+            // Center interior remains transparent so tiled panel_tile renders underneath.
+        }
+    }
+    return t;
+}
+
+[[nodiscard]] StoredTexture SynthesizePanelTile(core::StrView source, core::u64 revision) {
+    constexpr core::i32 kDim = 16;
+    StoredTexture t = MakeChromeTexture(source, revision, kDim, kDim);
+    for (core::i32 y = 0; y < kDim; ++y) {
+        for (core::i32 x = 0; x < kDim; ++x) {
+            const core::i32 h = ((x * 5) + (y * 3)) & 3;
+            const core::u8 r = h == 0 ? 23u : (h == 1 ? 35u : 28u);
+            const core::u8 g = h == 0 ? 25u : (h == 1 ? 37u : 30u);
+            const core::u8 b = h == 0 ? 20u : (h == 1 ? 30u : 24u);
+            WritePremulPixel(t.rgba, kDim, x, y, r, g, b, 242u);
+        }
+    }
+    return t;
+}
+
+[[nodiscard]] StoredTexture SynthesizeCursorHand(core::StrView source, core::u64 revision) {
+    constexpr core::i32 kDim = 16;
+    StoredTexture t = MakeChromeTexture(source, revision, kDim, kDim);
+    for (core::i32 y = 2; y < kDim - 2; ++y) {
+        const core::i32 dist = std::abs(y - 7);
+        const core::i32 max_x = std::max(2, 14 - dist * 2);
+        for (core::i32 x = 2; x <= max_x; ++x) {
+            const bool border = (x == 2 || x == max_x || y == 2 || y == kDim - 3);
+            if (border) {
+                WritePremulPixel(t.rgba, kDim, x, y, 26u, 28u, 34u, 255u);
+            } else {
+                WritePremulPixel(t.rgba, kDim, x, y, 246u, 232u, 184u, 255u);
+            }
+        }
+    }
+    return t;
+}
+
+[[nodiscard]] StoredTexture SynthesizeHpApGauge(core::StrView source, core::u64 revision) {
+    constexpr core::i32 kW = 16;
+    constexpr core::i32 kH = 12;
+    StoredTexture t = MakeChromeTexture(source, revision, kW, kH);
+    for (core::i32 y = 0; y < kH; ++y) {
+        for (core::i32 x = 0; x < kW; ++x) {
+            if (y == 0 || y == kH - 1) {
+                WritePremulPixel(t.rgba, kW, x, y, 136u, 132u, 100u, 235u);
+            } else {
+                WritePremulPixel(t.rgba, kW, x, y, 14u, 16u, 12u, 235u);
+            }
+        }
+    }
+    return t;
+}
+
+[[nodiscard]] StoredTexture SynthesizeDividers(core::StrView source, core::u64 revision) {
+    constexpr core::i32 kW = 16;
+    constexpr core::i32 kH = 4;
+    StoredTexture t = MakeChromeTexture(source, revision, kW, kH);
+    for (core::i32 x = 0; x < kW; ++x) {
+        WritePremulPixel(t.rgba, kW, x, 0, 230u, 238u, 252u, 240u);
+        WritePremulPixel(t.rgba, kW, x, 1, 110u, 146u, 230u, 240u);
+        WritePremulPixel(t.rgba, kW, x, 2, 18u, 36u, 92u, 210u);
+    }
+    return t;
+}
+
+[[nodiscard]] StoredTexture SynthesizeCornerOrnaments(core::StrView source, core::u64 revision) {
+    constexpr core::i32 kDim = 32;
+    StoredTexture t = MakeChromeTexture(source, revision, kDim, kDim);
+    for (core::i32 qy = 0; qy < 2; ++qy) {
+        for (core::i32 qx = 0; qx < 2; ++qx) {
+            const core::i32 ox = qx * 16;
+            const core::i32 oy = qy * 16;
+            for (core::i32 i = 0; i < 6; ++i) {
+                const core::i32 lx = qx == 0 ? i : (15 - i);
+                const core::i32 ly = qy == 0 ? i : (15 - i);
+                WritePremulPixel(t.rgba, kDim, ox + lx, oy + (qy == 0 ? 0 : 15), 255u, 236u, 160u, 240u);
+                WritePremulPixel(t.rgba, kDim, ox + (qx == 0 ? 0 : 15), oy + ly, 255u, 236u, 160u, 240u);
+            }
+        }
+    }
+    return t;
+}
+
+[[nodiscard]] StoredTexture SynthesizeIcons8x8(core::StrView source, core::u64 revision) {
+    constexpr core::i32 kDim = 16;
+    StoredTexture t = MakeChromeTexture(source, revision, kDim, kDim);
+    for (core::i32 y = 1; y < 7; ++y) {
+        for (core::i32 x = 1; x < 7; ++x) {
+            if (std::abs(x - 3) + std::abs(y - 3) <= 2) {
+                WritePremulPixel(t.rgba, kDim, x, y, 255u, 230u, 128u, 255u);
+            }
+        }
+    }
+    return t;
+}
+
+struct ChromeFallbackEntry {
+    core::StrView slot;
+    StoredTexture (*synthesize)(core::StrView, core::u64);
+};
+
+constexpr std::array<ChromeFallbackEntry, 7> kChromeFallbacks = {{
+    {"window_frame_9slice.png", &SynthesizeWindowFrame9Slice},
+    {"panel_tile.png", &SynthesizePanelTile},
+    {"cursor_hand.png", &SynthesizeCursorHand},
+    {"hp_ap_gauge.png", &SynthesizeHpApGauge},
+    {"dividers.png", &SynthesizeDividers},
+    {"corner_ornaments.png", &SynthesizeCornerOrnaments},
+    {"icons_8x8.png", &SynthesizeIcons8x8},
+}};
+
 [[nodiscard]] core::Opt<StoredTexture> TrySynthesizeChromeFallback(core::StrView source, core::u64 revision) {
     const auto slot = ResolveChromeSlotFilename(source);
     if (!slot.has_value()) return std::nullopt;
-    auto make_tex = [&](core::i32 w, core::i32 h) {
-        StoredTexture t{};
-        t.width = w;
-        t.height = h;
-        t.revision = revision;
-        ApplyChromeTextureFlags(source, t);
-        t.rgba.assign(static_cast<core::usize>(w) * static_cast<core::usize>(h) * internal::kRgbaStride, 0u);
-        return t;
-    };
-
-    if (*slot == "window_frame_9slice.png") {
-        constexpr core::i32 kDim = 40;
-        StoredTexture t = make_tex(kDim, kDim);
-        for (core::i32 y = 0; y < kDim; ++y) {
-            for (core::i32 x = 0; x < kDim; ++x) {
-                const core::i32 edge = std::min({x, y, kDim - 1 - x, kDim - 1 - y});
-                if (edge == 0) {
-                    WritePremulPixel(t.rgba, kDim, x, y, 24u, 26u, 20u, 255u);
-                } else if (edge == 1 || edge == 2) {
-                    const bool lit = (y < kDim / 2 || x < kDim / 2);
-                    WritePremulPixel(t.rgba, kDim, x, y, lit ? 186u : 74u, lit ? 180u : 72u, lit ? 140u : 54u, 255u);
-                } else if (edge == 3 || edge == 4) {
-                    WritePremulPixel(t.rgba, kDim, x, y, 136u, 132u, 100u, 255u);
-                } else if (edge == 5) {
-                    WritePremulPixel(t.rgba, kDim, x, y, 74u, 72u, 54u, 255u);
-                }
-                // Center interior remains transparent so tiled panel_tile renders underneath.
-            }
-        }
-        return t;
+    for (const ChromeFallbackEntry& entry : kChromeFallbacks) {
+        if (*slot == entry.slot) return entry.synthesize(source, revision);
     }
-
-    if (*slot == "panel_tile.png") {
-        constexpr core::i32 kDim = 16;
-        StoredTexture t = make_tex(kDim, kDim);
-        for (core::i32 y = 0; y < kDim; ++y) {
-            for (core::i32 x = 0; x < kDim; ++x) {
-                const core::i32 h = ((x * 5) + (y * 3)) & 3;
-                const core::u8 r = h == 0 ? 23u : (h == 1 ? 35u : 28u);
-                const core::u8 g = h == 0 ? 25u : (h == 1 ? 37u : 30u);
-                const core::u8 b = h == 0 ? 20u : (h == 1 ? 30u : 24u);
-                WritePremulPixel(t.rgba, kDim, x, y, r, g, b, 242u);
-            }
-        }
-        return t;
-    }
-
-    if (*slot == "cursor_hand.png") {
-        constexpr core::i32 kDim = 16;
-        StoredTexture t = make_tex(kDim, kDim);
-        for (core::i32 y = 2; y < kDim - 2; ++y) {
-            const core::i32 dist = std::abs(y - 7);
-            const core::i32 max_x = std::max(2, 14 - dist * 2);
-            for (core::i32 x = 2; x <= max_x; ++x) {
-                const bool border = (x == 2 || x == max_x || y == 2 || y == kDim - 3);
-                if (border) {
-                    WritePremulPixel(t.rgba, kDim, x, y, 26u, 28u, 34u, 255u);
-                } else {
-                    WritePremulPixel(t.rgba, kDim, x, y, 246u, 232u, 184u, 255u);
-                }
-            }
-        }
-        return t;
-    }
-
-    if (*slot == "hp_ap_gauge.png") {
-        constexpr core::i32 kW = 16;
-        constexpr core::i32 kH = 12;
-        StoredTexture t = make_tex(kW, kH);
-        for (core::i32 y = 0; y < kH; ++y) {
-            for (core::i32 x = 0; x < kW; ++x) {
-                if (y == 0 || y == kH - 1) {
-                    WritePremulPixel(t.rgba, kW, x, y, 136u, 132u, 100u, 235u);
-                } else {
-                    WritePremulPixel(t.rgba, kW, x, y, 14u, 16u, 12u, 235u);
-                }
-            }
-        }
-        return t;
-    }
-
-    if (*slot == "dividers.png") {
-        constexpr core::i32 kW = 16;
-        constexpr core::i32 kH = 4;
-        StoredTexture t = make_tex(kW, kH);
-        for (core::i32 x = 0; x < kW; ++x) {
-            WritePremulPixel(t.rgba, kW, x, 0, 230u, 238u, 252u, 240u);
-            WritePremulPixel(t.rgba, kW, x, 1, 110u, 146u, 230u, 240u);
-            WritePremulPixel(t.rgba, kW, x, 2, 18u, 36u, 92u, 210u);
-        }
-        return t;
-    }
-
-    if (*slot == "corner_ornaments.png") {
-        constexpr core::i32 kDim = 32;
-        StoredTexture t = make_tex(kDim, kDim);
-        for (core::i32 qy = 0; qy < 2; ++qy) {
-            for (core::i32 qx = 0; qx < 2; ++qx) {
-                const core::i32 ox = qx * 16;
-                const core::i32 oy = qy * 16;
-                for (core::i32 i = 0; i < 6; ++i) {
-                    const core::i32 lx = qx == 0 ? i : (15 - i);
-                    const core::i32 ly = qy == 0 ? i : (15 - i);
-                    WritePremulPixel(t.rgba, kDim, ox + lx, oy + (qy == 0 ? 0 : 15), 255u, 236u, 160u, 240u);
-                    WritePremulPixel(t.rgba, kDim, ox + (qx == 0 ? 0 : 15), oy + ly, 255u, 236u, 160u, 240u);
-                }
-            }
-        }
-        return t;
-    }
-
-    if (*slot == "icons_8x8.png") {
-        constexpr core::i32 kDim = 16;
-        StoredTexture t = make_tex(kDim, kDim);
-        for (core::i32 y = 1; y < 7; ++y) {
-            for (core::i32 x = 1; x < 7; ++x) {
-                if (std::abs(x - 3) + std::abs(y - 3) <= 2) {
-                    WritePremulPixel(t.rgba, kDim, x, y, 255u, 230u, 128u, 255u);
-                }
-            }
-        }
-        return t;
-    }
-
     return std::nullopt;
 }
 

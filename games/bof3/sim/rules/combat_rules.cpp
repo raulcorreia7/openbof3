@@ -79,35 +79,29 @@ constexpr u8 kDragonFormEvadeCritBonus = 0x16u;
     return ScalePhysicalDamage(damage, mult_roll, req.element_mask, req.target_resistances, limits);
 }
 
-} // namespace
-
-i64 ScaleStatValue(i64 stat, i64 percent, const RuleLimits& limits) noexcept {
-    if (limits.IsClassic()) {
-        i32 scaled = (static_cast<i32>(stat) * static_cast<i32>(percent)) / static_cast<i32>(kPercentFull);
-        const i32 cap = static_cast<i32>(limits.max_stat > 0 ? limits.max_stat : RuleLimits::Classic1to1().max_stat);
+i64 ScaleCappedPercent(i64 value, i64 percent, bool is_classic, i64 limit_cap, i64 classic_default_cap) noexcept {
+    if (is_classic) {
+        i32 scaled = (static_cast<i32>(value) * static_cast<i32>(percent)) / static_cast<i32>(kPercentFull);
+        const i32 cap = static_cast<i32>(limit_cap > 0 ? limit_cap : classic_default_cap);
         if (scaled >= cap + 1) scaled = cap;
         if (scaled < 0) scaled = 0;
         return scaled;
     }
-    i64 scaled = SatMul(stat, percent) / kPercentFull;
+    i64 scaled = SatMul(value, percent) / kPercentFull;
     if (scaled < 0) scaled = 0;
-    if (limits.max_stat > 0 && scaled > limits.max_stat) scaled = limits.max_stat;
+    if (limit_cap > 0 && scaled > limit_cap) scaled = limit_cap;
     return scaled;
 }
 
+} // namespace
+
+i64 ScaleStatValue(i64 stat, i64 percent, const RuleLimits& limits) noexcept {
+    return ScaleCappedPercent(stat, percent, limits.IsClassic(), limits.max_stat, RuleLimits::Classic1to1().max_stat);
+}
+
 i64 ScalePercentValue(i64 base, i64 percent, const RuleLimits& limits) noexcept {
-    if (limits.IsClassic()) {
-        i32 scaled = (static_cast<i32>(base) * static_cast<i32>(percent)) / static_cast<i32>(kPercentFull);
-        const i32 cap =
-            static_cast<i32>(limits.max_damage > 0 ? limits.max_damage : RuleLimits::Classic1to1().max_damage);
-        if (scaled >= cap + 1) scaled = cap;
-        if (scaled < 0) scaled = 0;
-        return scaled;
-    }
-    i64 scaled = SatMul(base, percent) / kPercentFull;
-    if (scaled < 0) scaled = 0;
-    if (limits.max_damage > 0 && scaled > limits.max_damage) scaled = limits.max_damage;
-    return scaled;
+    return ScaleCappedPercent(base, percent, limits.IsClassic(), limits.max_damage,
+                              RuleLimits::Classic1to1().max_damage);
 }
 
 i64 ScaleRateValue(i64 base, i64 percent) noexcept {

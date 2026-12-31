@@ -542,7 +542,16 @@ core::Expected<std::vector<core::byte>, core::Str> LiveDataSession::SerializeLiv
     return out;
 }
 
-core::Expected<void, core::Str> LiveDataSession::DeserializeLiveMutations(core::ByteSpan encoded) {
+namespace {
+
+struct StagedRegistrySlot {
+    core::Str id;
+    bool active = false;
+};
+
+using StagedRegistryCategory = std::pair<core::Str, std::vector<StagedRegistrySlot>>;
+
+[[nodiscard]] core::Expected<core::ByteSpan, core::Str> VerifyLiveDeltaEnvelope(core::ByteSpan encoded) {
     if (encoded.size() < core::kSha256DigestSize + sizeof(core::u32) * 4u) {
         return std::unexpected(core::Str{"live mutation delta truncated"});
     }
@@ -552,18 +561,12 @@ core::Expected<void, core::Str> LiveDataSession::DeserializeLiveMutations(core::
     if (std::memcmp(expected.data(), trailer.data(), core::kSha256DigestSize) != 0) {
         return std::unexpected(core::Str{"live mutation delta checksum mismatch"});
     }
+    return payload;
+}
 
-    core::ByteReader r{payload};
-    const auto magic = r.Le<core::u32>();
-    const auto version = r.Le<core::u32>();
-    if (!magic || *magic != kLiveDeltaMagic || !version ||
-        (*version != kLiveDeltaVersionV1 && *version != kLiveDeltaVersion)) {
-        return std::unexpected(core::Str{"invalid live mutation delta header"});
-    }
+[[nodiscard]] core::Expected<void, core::Str> ApplyDeltaRemovals(core::ByteReader& r, auto& staged) {
     const auto rem_count = r.Le<core::u32>();
     if (!rem_count) return std::unexpected(core::Str{"truncated removal count"});
-
-    CategoryMap staged = m_baseline;
     for (core::u32 i = 0u; i < *rem_count; ++i) {
         core::Str cat, id;
         if (!ReadStr(r, cat) || !ReadStr(r, id)) return std::unexpected(core::Str{"truncated removal entry"});
@@ -572,6 +575,10 @@ core::Expected<void, core::Str> LiveDataSession::DeserializeLiveMutations(core::
             if (cit->second.empty()) staged.erase(cit);
         }
     }
+    return {};
+}
+
+[[nodiscard]] core::Expected<void, core::Str> ApplyDeltaUpserts(core::ByteReader& r, auto& staged) {
     const auto ups_count = r.Le<core::u32>();
     if (!ups_count) return std::unexpected(core::Str{"truncated upsert count"});
     for (core::u32 i = 0u; i < *ups_count; ++i) {
@@ -583,38 +590,94 @@ core::Expected<void, core::Str> LiveDataSession::DeserializeLiveMutations(core::
         if (!val) return std::unexpected(core::Str{"invalid JSON in live mutation delta: "} + val.error());
         staged[cat].insert_or_assign(id, std::move(*val));
     }
+    return {};
+}
 
-    struct RegistrySlotEntry {
+[[nodiscard]] core::Expected<StagedRegistryCategory, core::Str> ReadDeltaRegistryCategory(core::ByteReader& r) {
+    core::Str cat;
+    if (!ReadStr(r, cat) || cat.empty()) {
+        return std::unexpected(core::Str{"invalid registry category entry"});
+    }
+    const auto rec_count = r.Le<core::u32>();
+    if (!rec_count) return std::unexpected(core::Str{"truncated registry record count"});
+    std::vector<StagedRegistrySlot> slots;
+    slots.reserve(*rec_count);
+    for (core::u32 ri = 0u; ri < *rec_count; ++ri) {
         core::Str id;
-        bool active = false;
-    };
-    std::vector<std::pair<core::Str, std::vector<RegistrySlotEntry>>> staged_registry;
-    if (*version == kLiveDeltaVersion) {
-        const auto reg_cat_count = r.Le<core::u32>();
-        if (!reg_cat_count) return std::unexpected(core::Str{"truncated registry category count"});
-        staged_registry.reserve(*reg_cat_count);
-        for (core::u32 ci = 0u; ci < *reg_cat_count; ++ci) {
-            core::Str cat;
-            if (!ReadStr(r, cat) || cat.empty()) {
-                return std::unexpected(core::Str{"invalid registry category entry"});
-            }
-            const auto rec_count = r.Le<core::u32>();
-            if (!rec_count) return std::unexpected(core::Str{"truncated registry record count"});
-            std::vector<RegistrySlotEntry> slots;
-            slots.reserve(*rec_count);
-            for (core::u32 ri = 0u; ri < *rec_count; ++ri) {
-                core::Str id;
-                if (!ReadStr(r, id) || id.empty()) {
-                    return std::unexpected(core::Str{"invalid registry slot entry"});
-                }
-                const auto active_byte = r.Take(1u);
-                if (!active_byte) return std::unexpected(core::Str{"truncated registry active flag"});
-                const auto active_u8 = static_cast<core::u8>((*active_byte)[0]);
-                if (active_u8 > 1u) return std::unexpected(core::Str{"invalid registry active flag"});
-                slots.push_back(RegistrySlotEntry{std::move(id), active_u8 != 0u});
-            }
-            staged_registry.emplace_back(std::move(cat), std::move(slots));
+        if (!ReadStr(r, id) || id.empty()) {
+            return std::unexpected(core::Str{"invalid registry slot entry"});
         }
+        const auto active_byte = r.Take(1u);
+        if (!active_byte) return std::unexpected(core::Str{"truncated registry active flag"});
+        const auto active_u8 = static_cast<core::u8>((*active_byte)[0]);
+        if (active_u8 > 1u) return std::unexpected(core::Str{"invalid registry active flag"});
+        slots.push_back(StagedRegistrySlot{std::move(id), active_u8 != 0u});
+    }
+    return StagedRegistryCategory{std::move(cat), std::move(slots)};
+}
+
+[[nodiscard]] core::Expected<std::vector<StagedRegistryCategory>, core::Str> ReadDeltaRegistry(core::ByteReader& r) {
+    const auto reg_cat_count = r.Le<core::u32>();
+    if (!reg_cat_count) return std::unexpected(core::Str{"truncated registry category count"});
+    std::vector<StagedRegistryCategory> staged_registry;
+    staged_registry.reserve(*reg_cat_count);
+    for (core::u32 ci = 0u; ci < *reg_cat_count; ++ci) {
+        auto cat = ReadDeltaRegistryCategory(r);
+        if (!cat) return std::unexpected(std::move(cat.error()));
+        staged_registry.push_back(std::move(*cat));
+    }
+    return staged_registry;
+}
+
+[[nodiscard]] core::Expected<void, core::Str>
+ApplyStagedRegistryToPipeline(const std::vector<StagedRegistryCategory>& staged_registry, const auto& staged,
+                              core::rules::DataPipeline& next_pipeline, core::StringSet& next_known_categories) {
+    next_pipeline.Unfreeze();
+    for (const auto& [cat, slots] : staged_registry) {
+        next_known_categories.insert(cat);
+        const auto cur_it = staged.find(cat);
+        for (const StagedRegistrySlot& slot : slots) {
+            core::json::Value data{};
+            if (cur_it != staged.end()) {
+                if (const auto rec_it = cur_it->second.find(slot.id); rec_it != cur_it->second.end()) {
+                    data = rec_it->second;
+                }
+            }
+            if (auto ext = next_pipeline.Extend(cat, slot.id, std::move(data)); !ext) {
+                return std::unexpected(std::move(ext.error()));
+            }
+            if (!slot.active || cur_it == staged.end() || !cur_it->second.contains(slot.id)) {
+                (void)next_pipeline.Remove(cat, slot.id);
+            }
+        }
+    }
+    next_pipeline.Freeze();
+    return {};
+}
+
+} // namespace
+
+core::Expected<void, core::Str> LiveDataSession::DeserializeLiveMutations(core::ByteSpan encoded) {
+    const auto payload = VerifyLiveDeltaEnvelope(encoded);
+    if (!payload) return std::unexpected(payload.error());
+
+    core::ByteReader r{*payload};
+    const auto magic = r.Le<core::u32>();
+    const auto version = r.Le<core::u32>();
+    if (!magic || *magic != kLiveDeltaMagic || !version ||
+        (*version != kLiveDeltaVersionV1 && *version != kLiveDeltaVersion)) {
+        return std::unexpected(core::Str{"invalid live mutation delta header"});
+    }
+
+    CategoryMap staged = m_baseline;
+    if (auto ok = ApplyDeltaRemovals(r, staged); !ok) return std::unexpected(std::move(ok.error()));
+    if (auto ok = ApplyDeltaUpserts(r, staged); !ok) return std::unexpected(std::move(ok.error()));
+
+    std::vector<StagedRegistryCategory> staged_registry;
+    if (*version == kLiveDeltaVersion) {
+        auto reg = ReadDeltaRegistry(r);
+        if (!reg) return std::unexpected(std::move(reg.error()));
+        staged_registry = std::move(*reg);
     }
     if (r.Remaining() != 0u) return std::unexpected(core::Str{"trailing bytes in live mutation delta"});
 
@@ -622,26 +685,10 @@ core::Expected<void, core::Str> LiveDataSession::DeserializeLiveMutations(core::
     core::StringSet next_known_categories = m_known_categories;
     for (const auto& [cat, _] : staged) next_known_categories.insert(cat);
     if (!staged_registry.empty()) {
-        next_pipeline.Unfreeze();
-        for (const auto& [cat, slots] : staged_registry) {
-            next_known_categories.insert(cat);
-            const auto cur_it = staged.find(cat);
-            for (const RegistrySlotEntry& slot : slots) {
-                core::json::Value data{};
-                if (cur_it != staged.end()) {
-                    if (const auto rec_it = cur_it->second.find(slot.id); rec_it != cur_it->second.end()) {
-                        data = rec_it->second;
-                    }
-                }
-                if (auto ext = next_pipeline.Extend(cat, slot.id, std::move(data)); !ext) {
-                    return std::unexpected(std::move(ext.error()));
-                }
-                if (!slot.active || cur_it == staged.end() || !cur_it->second.contains(slot.id)) {
-                    (void)next_pipeline.Remove(cat, slot.id);
-                }
-            }
+        if (auto ok = ApplyStagedRegistryToPipeline(staged_registry, staged, next_pipeline, next_known_categories);
+            !ok) {
+            return std::unexpected(std::move(ok.error()));
         }
-        next_pipeline.Freeze();
     }
 
     m_pipeline = std::move(next_pipeline);

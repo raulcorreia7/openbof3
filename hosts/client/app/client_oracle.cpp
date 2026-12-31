@@ -30,19 +30,10 @@ namespace fs = std::filesystem;
     return Str{sv};
 }
 
-[[nodiscard]] Opt<u64> ExtractJsonU64Field(StrView json, StrView key) noexcept {
+template <class T> [[nodiscard]] Opt<T> ExtractJsonNumericField(StrView json, StrView key) noexcept {
     const auto raw = sim::ExtractOracleJsonField(json, key);
     if (!raw.has_value() || raw->empty()) return std::nullopt;
-    u64 parsed = 0u;
-    const auto [ptr, ec] = std::from_chars(raw->data(), raw->data() + raw->size(), parsed);
-    if (ec != std::errc{} || ptr != raw->data() + raw->size()) return std::nullopt;
-    return parsed;
-}
-
-[[nodiscard]] Opt<f32> ExtractJsonF32Field(StrView json, StrView key) noexcept {
-    const auto raw = sim::ExtractOracleJsonField(json, key);
-    if (!raw.has_value() || raw->empty()) return std::nullopt;
-    f32 parsed = 0.0f;
+    T parsed{};
     const auto [ptr, ec] = std::from_chars(raw->data(), raw->data() + raw->size(), parsed);
     if (ec != std::errc{} || ptr != raw->data() + raw->size()) return std::nullopt;
     return parsed;
@@ -96,7 +87,7 @@ Opt<u64> QueryLiveSimTick(const sim::GameHost* host, const sim::HostBridge& brid
     if (host != nullptr && host->IsLoaded()) {
         Str world_json;
         if (host->QueryDomainJson("world", world_json)) {
-            if (const auto ticks = ExtractJsonU64Field(world_json, "ticks"); ticks.has_value()) {
+            if (const auto ticks = ExtractJsonNumericField<u64>(world_json, "ticks"); ticks.has_value()) {
                 return ticks;
             }
         }
@@ -210,16 +201,16 @@ bool SyncClientBridgeHudFromHost(const sim::GameHost& host, sim::HostBridge& bri
     if (auto mode = ExtractJsonStringField(world_json, "mode"); mode.has_value()) {
         bridge.frame.active_mode = std::move(*mode);
     }
-    if (const auto ticks = ExtractJsonU64Field(world_json, "ticks"); ticks.has_value()) {
+    if (const auto ticks = ExtractJsonNumericField<u64>(world_json, "ticks"); ticks.has_value()) {
         UpsertFrameCounter(bridge.frame, "ticks", static_cast<usize>(*ticks));
     }
-    if (const auto reloads = ExtractJsonU64Field(world_json, "reloads"); reloads.has_value()) {
+    if (const auto reloads = ExtractJsonNumericField<u64>(world_json, "reloads"); reloads.has_value()) {
         UpsertFrameCounter(bridge.frame, "reload_count", static_cast<usize>(*reloads));
     }
-    if (const auto chapter = ExtractJsonU64Field(world_json, "chapter"); chapter.has_value()) {
+    if (const auto chapter = ExtractJsonNumericField<u64>(world_json, "chapter"); chapter.has_value()) {
         UpsertFrameCounter(bridge.frame, "chapter", static_cast<usize>(*chapter));
     }
-    if (const auto loaded_areas = ExtractJsonU64Field(world_json, "loaded_areas"); loaded_areas.has_value()) {
+    if (const auto loaded_areas = ExtractJsonNumericField<u64>(world_json, "loaded_areas"); loaded_areas.has_value()) {
         UpsertFrameCounter(bridge.frame, "loaded_areas", static_cast<usize>(*loaded_areas));
     }
 
@@ -227,9 +218,12 @@ bool SyncClientBridgeHudFromHost(const sim::GameHost& host, sim::HostBridge& bri
     if (host.QueryDomainJson("field", field_json)) {
         if (auto area = ExtractJsonStringField(field_json, "area"); area.has_value() && !area->empty()) {
             bridge.frame.location = std::move(*area);
-            if (const auto x = ExtractJsonF32Field(field_json, "x"); x.has_value()) bridge.frame.position.x = *x;
-            if (const auto y = ExtractJsonF32Field(field_json, "y"); y.has_value()) bridge.frame.position.y = *y;
-            if (const auto z = ExtractJsonF32Field(field_json, "z"); z.has_value()) bridge.frame.position.z = *z;
+            if (const auto x = ExtractJsonNumericField<f32>(field_json, "x"); x.has_value())
+                bridge.frame.position.x = *x;
+            if (const auto y = ExtractJsonNumericField<f32>(field_json, "y"); y.has_value())
+                bridge.frame.position.y = *y;
+            if (const auto z = ExtractJsonNumericField<f32>(field_json, "z"); z.has_value())
+                bridge.frame.position.z = *z;
         } else if (bridge.frame.active_mode == "WorldMap") {
             bridge.frame.location = "world";
         } else {

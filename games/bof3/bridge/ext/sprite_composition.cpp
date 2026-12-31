@@ -57,29 +57,14 @@ using TomlVal = ::core::toml::Value;
     return 0u;
 }
 
-template <class IntT> void ReadJsonIntList(const JsonVal* val, std::vector<IntT>& out) {
+template <class ValT, class IntT> void ReadIntList(const ValT* val, std::vector<IntT>& out) {
     if (val == nullptr) return;
     if (const auto n = val->AsI64(); n.has_value() && *n >= 0) {
         out.push_back(static_cast<IntT>(*n));
         return;
     }
     if (const auto* arr = val->AsArray(); arr != nullptr) {
-        for (const JsonVal& elem : *arr) {
-            if (const auto n = elem.AsI64(); n.has_value() && *n >= 0) {
-                out.push_back(static_cast<IntT>(*n));
-            }
-        }
-    }
-}
-
-template <class IntT> void ReadTomlIntList(const TomlVal* val, std::vector<IntT>& out) {
-    if (val == nullptr) return;
-    if (const auto n = val->AsI64(); n.has_value() && *n >= 0) {
-        out.push_back(static_cast<IntT>(*n));
-        return;
-    }
-    if (const auto* arr = val->AsArray(); arr != nullptr) {
-        for (const TomlVal& elem : *arr) {
+        for (const ValT& elem : *arr) {
             if (const auto n = elem.AsI64(); n.has_value() && *n >= 0) {
                 out.push_back(static_cast<IntT>(*n));
             }
@@ -248,16 +233,16 @@ template <class IntT> void ReadTomlIntList(const TomlVal* val, std::vector<IntT>
     if (const JsonVal* v = pred.find("clut"); v != nullptr && v->AsI64().has_value() && *v->AsI64() >= 0) {
         out.match.clut = static_cast<u16>(*v->AsI64());
     }
-    ReadJsonIntList(pred.find("area"), out.match.areas);
-    ReadJsonIntList(pred.find("areas"), out.match.areas);
-    ReadJsonIntList(pred.find("encounter"), out.match.encounters);
-    ReadJsonIntList(pred.find("encounters"), out.match.encounters);
-    ReadJsonIntList(pred.find("pose"), out.match.poses);
-    ReadJsonIntList(pred.find("poses"), out.match.poses);
-    ReadJsonIntList(pred.find("action"), out.match.actions);
-    ReadJsonIntList(pred.find("actions"), out.match.actions);
-    ReadJsonIntList(pred.find("actor_state"), out.match.actor_states);
-    ReadJsonIntList(pred.find("actor_states"), out.match.actor_states);
+    ReadIntList(pred.find("area"), out.match.areas);
+    ReadIntList(pred.find("areas"), out.match.areas);
+    ReadIntList(pred.find("encounter"), out.match.encounters);
+    ReadIntList(pred.find("encounters"), out.match.encounters);
+    ReadIntList(pred.find("pose"), out.match.poses);
+    ReadIntList(pred.find("poses"), out.match.poses);
+    ReadIntList(pred.find("action"), out.match.actions);
+    ReadIntList(pred.find("actions"), out.match.actions);
+    ReadIntList(pred.find("actor_state"), out.match.actor_states);
+    ReadIntList(pred.find("actor_states"), out.match.actor_states);
 
     auto read_parts = [&](const JsonVal* arr_val) -> bool {
         if (arr_val == nullptr || arr_val->AsArray() == nullptr) return true;
@@ -392,16 +377,16 @@ template <class IntT> void ReadTomlIntList(const TomlVal* val, std::vector<IntT>
     }
     if (const auto tp = pred.GetI64("tpage"); tp.has_value() && *tp >= 0) out.match.tpage = static_cast<u16>(*tp);
     if (const auto cl = pred.GetI64("clut"); cl.has_value() && *cl >= 0) out.match.clut = static_cast<u16>(*cl);
-    ReadTomlIntList(pred.find("area"), out.match.areas);
-    ReadTomlIntList(pred.find("areas"), out.match.areas);
-    ReadTomlIntList(pred.find("encounter"), out.match.encounters);
-    ReadTomlIntList(pred.find("encounters"), out.match.encounters);
-    ReadTomlIntList(pred.find("pose"), out.match.poses);
-    ReadTomlIntList(pred.find("poses"), out.match.poses);
-    ReadTomlIntList(pred.find("action"), out.match.actions);
-    ReadTomlIntList(pred.find("actions"), out.match.actions);
-    ReadTomlIntList(pred.find("actor_state"), out.match.actor_states);
-    ReadTomlIntList(pred.find("actor_states"), out.match.actor_states);
+    ReadIntList(pred.find("area"), out.match.areas);
+    ReadIntList(pred.find("areas"), out.match.areas);
+    ReadIntList(pred.find("encounter"), out.match.encounters);
+    ReadIntList(pred.find("encounters"), out.match.encounters);
+    ReadIntList(pred.find("pose"), out.match.poses);
+    ReadIntList(pred.find("poses"), out.match.poses);
+    ReadIntList(pred.find("action"), out.match.actions);
+    ReadIntList(pred.find("actions"), out.match.actions);
+    ReadIntList(pred.find("actor_state"), out.match.actor_states);
+    ReadIntList(pred.find("actor_states"), out.match.actor_states);
 
     auto read_parts = [&](const ::core::toml::Array* arr) -> bool {
         if (arr == nullptr) return true;
