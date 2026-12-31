@@ -528,6 +528,39 @@ constexpr StrView kHexDigits = "0123456789ABCDEF";
     return std::nullopt;
 }
 
+void CollectArchiveModIds(const core::toml::Table& src, StrView key, std::vector<Str>& dst, bool allow_table) {
+    const core::toml::Value* field = src.find(key);
+    if (field == nullptr) return;
+    if (const auto* arr = field->AsArray(); arr != nullptr) {
+        for (const core::toml::Value& elem : *arr) {
+            if (const auto s = elem.AsString(); s && IsSafeModId(*s)) dst.emplace_back(*s);
+        }
+        return;
+    }
+    if (!allow_table) return;
+    if (const auto* sub = field->AsTable(); sub != nullptr) {
+        for (const auto& [k, unused] : sub->entries) {
+            (void)unused;
+            if (IsSafeModId(k)) dst.push_back(k);
+        }
+    }
+}
+
+void CollectArchiveModIdsWithFallback(const core::toml::Table& root, const core::toml::Table* meta, StrView key,
+                                      std::vector<Str>& dst, bool allow_table) {
+    CollectArchiveModIds(root, key, dst, allow_table);
+    if (meta != nullptr && dst.empty()) {
+        CollectArchiveModIds(*meta, key, dst, allow_table);
+    }
+}
+
+[[nodiscard]] Str ResolveManifestDisplayName(const core::toml::Table& root, const core::toml::Table* meta,
+                                             const Str& fallback_id) {
+    if (const auto title = ReadManifestString(root, meta, "name")) return Str{*title};
+    if (const auto alt = ReadManifestString(root, meta, "title")) return Str{*alt};
+    return fallback_id;
+}
+
 [[nodiscard]] Expected<ModArchiveManifest, Str> ExtractArchiveManifest(const core::toml::Table& table) {
     const core::toml::Table* pack_tbl = table.GetTable("pack");
     const core::toml::Table* mod_tbl = table.GetTable("mod");
@@ -540,44 +573,13 @@ constexpr StrView kHexDigits = "0123456789ABCDEF";
 
     ModArchiveManifest manifest{};
     manifest.id = Str{*id};
-
-    if (const auto title = ReadManifestString(table, meta_tbl, "name")) {
-        manifest.name = Str{*title};
-    } else if (const auto alt = ReadManifestString(table, meta_tbl, "title")) {
-        manifest.name = Str{*alt};
-    } else {
-        manifest.name = manifest.id;
-    }
-
+    manifest.name = ResolveManifestDisplayName(table, meta_tbl, manifest.id);
     if (const auto ver = ReadManifestString(table, meta_tbl, "version")) manifest.version = Str{*ver};
     if (const auto desc = ReadManifestString(table, meta_tbl, "description")) manifest.description = Str{*desc};
     if (const auto cat = ReadManifestString(table, meta_tbl, "category")) manifest.category = Str{*cat};
 
-    auto collect_ids = [](const core::toml::Table& src, StrView key, std::vector<Str>& dst, bool allow_table) {
-        const core::toml::Value* field = src.find(key);
-        if (field == nullptr) return;
-        if (const auto* arr = field->AsArray(); arr != nullptr) {
-            for (const core::toml::Value& elem : *arr) {
-                if (const auto s = elem.AsString(); s && IsSafeModId(*s)) dst.emplace_back(*s);
-            }
-        } else if (allow_table) {
-            if (const auto* sub = field->AsTable(); sub != nullptr) {
-                for (const auto& [k, unused] : sub->entries) {
-                    (void)unused;
-                    if (IsSafeModId(k)) dst.push_back(k);
-                }
-            }
-        }
-    };
-
-    collect_ids(table, "dependencies", manifest.dependencies, true);
-    if (meta_tbl != nullptr && manifest.dependencies.empty()) {
-        collect_ids(*meta_tbl, "dependencies", manifest.dependencies, true);
-    }
-    collect_ids(table, "conflicts", manifest.conflicts, false);
-    if (meta_tbl != nullptr && manifest.conflicts.empty()) {
-        collect_ids(*meta_tbl, "conflicts", manifest.conflicts, false);
-    }
+    CollectArchiveModIdsWithFallback(table, meta_tbl, "dependencies", manifest.dependencies, true);
+    CollectArchiveModIdsWithFallback(table, meta_tbl, "conflicts", manifest.conflicts, false);
     return manifest;
 }
 

@@ -464,6 +464,51 @@ void AppendTextureIfMissing(ProjectedSceneFrame& out, ProjectedTextureAtlas tex)
     return tex;
 }
 
+void PopulatePhaseCatalogTile(sim_world::GamePhase phase, u32 cx, u32 cy, u32 grid_w, u32 grid_h,
+                              sim_field::FieldTile& tile) noexcept {
+    tile.code = static_cast<u8>(sim_field::CellType::Open);
+    const bool side_edge = (cx == 0u || cx + 1u == grid_w);
+    switch (phase) {
+    case sim_world::GamePhase::Fishing:
+        if (cy >= 2u)
+            tile.code = static_cast<u8>(sim_field::CellType::Hazard);
+        else if (cx >= grid_w / 2u - 1u && cx <= grid_w / 2u)
+            tile.code = static_cast<u8>(sim_field::CellType::Prop);
+        break;
+    case sim_world::GamePhase::Camp:
+        if (side_edge || cy == 0u) tile.code = static_cast<u8>(sim_field::CellType::Prop);
+        break;
+    case sim_world::GamePhase::WorldMap:
+        if (cx == 0u || cy + 1u == grid_h)
+            tile.code = static_cast<u8>(sim_field::CellType::Hazard);
+        else if ((cx + cy) % 5u == 0u) {
+            tile.code = static_cast<u8>(sim_field::CellType::Prop);
+            tile.corners = {2, 4, 2, 4};
+        }
+        break;
+    case sim_world::GamePhase::Battle:
+        if (cy == 0u && side_edge) tile.code = static_cast<u8>(sim_field::CellType::Solid);
+        break;
+    default:
+        if (cy == 0u && side_edge) tile.code = static_cast<u8>(sim_field::CellType::Prop);
+        break;
+    }
+}
+
+void EmitCampHearthProps(u32 grid_w, u32 grid_h, const AreaAssetBindings& bindings, const EnhancementPolicy& policy,
+                         ProjectedSceneFrame& out) {
+    SurfaceMaterialSpec hearth = BuildTileMaterial(static_cast<u8>(sim_field::CellType::Prop), policy);
+    hearth.albedo_tex_id = bindings.tex_id;
+    const f32 mid_x = static_cast<f32>(grid_w) * 0.5f;
+    const f32 mid_z = static_cast<f32>(grid_h) * 0.5f;
+    EmitPrismMesh(
+        out, {0xCA01u, {mid_x, 0.0f, mid_z}, {0.45f, 0.25f, 0.45f}, true, bindings.clut_id, bindings.emi_path}, hearth);
+    if (!policy.IsVanilla() && policy.hd_lighting) {
+        out.local_lights.push_back(
+            {mid_x, 0.65f, mid_z, 6.5f, 1.0f, 0.68f, 0.34f, 0.42f, sdk::kLightPrioritySecondaryAccent, 0u});
+    }
+}
+
 void EmitPhaseCatalogGeometry(sim_world::GamePhase phase, const AreaAssetBindings& bindings,
                               const EnhancementPolicy& policy, ProjectedSceneFrame& out) {
     const u32 raw_w =
@@ -476,32 +521,7 @@ void EmitPhaseCatalogGeometry(sim_world::GamePhase phase, const AreaAssetBinding
     std::vector<sim_field::FieldTile> tiles(static_cast<usize>(grid_w) * static_cast<usize>(grid_h));
     for (u32 cy = 0u; cy < grid_h; ++cy) {
         for (u32 cx = 0u; cx < grid_w; ++cx) {
-            auto& tile = tiles[static_cast<usize>(cy) * grid_w + cx];
-            tile.code = static_cast<u8>(sim_field::CellType::Open);
-            if (phase == sim_world::GamePhase::Fishing) {
-                if (cy < 2u) {
-                    if (cx >= grid_w / 2u - 1u && cx <= grid_w / 2u) {
-                        tile.code = static_cast<u8>(sim_field::CellType::Prop);
-                    }
-                } else {
-                    tile.code = static_cast<u8>(sim_field::CellType::Hazard);
-                }
-            } else if (phase == sim_world::GamePhase::Camp) {
-                if (cx == 0u || cy == 0u || cx + 1u == grid_w) tile.code = static_cast<u8>(sim_field::CellType::Prop);
-            } else if (phase == sim_world::GamePhase::WorldMap) {
-                if (cx == 0u || cy + 1u == grid_h) {
-                    tile.code = static_cast<u8>(sim_field::CellType::Hazard);
-                } else if ((cx + cy) % 5u == 0u) {
-                    tile.code = static_cast<u8>(sim_field::CellType::Prop);
-                    tile.corners = {2, 4, 2, 4};
-                }
-            } else if (phase == sim_world::GamePhase::Battle) {
-                if (cy == 0u && (cx == 0u || cx + 1u == grid_w)) {
-                    tile.code = static_cast<u8>(sim_field::CellType::Solid);
-                }
-            } else if ((cx == 0u && cy == 0u) || (cx + 1u == grid_w && cy == 0u)) {
-                tile.code = static_cast<u8>(sim_field::CellType::Prop);
-            }
+            PopulatePhaseCatalogTile(phase, cx, cy, grid_w, grid_h, tiles[static_cast<usize>(cy) * grid_w + cx]);
         }
     }
 
@@ -516,32 +536,7 @@ void EmitPhaseCatalogGeometry(sim_world::GamePhase phase, const AreaAssetBinding
     }
 
     if (phase == sim_world::GamePhase::Camp) {
-        SurfaceMaterialSpec hearth = BuildTileMaterial(static_cast<u8>(sim_field::CellType::Prop), policy);
-        hearth.albedo_tex_id = bindings.tex_id;
-        const f32 mid_x = static_cast<f32>(grid_w) * 0.5f;
-        const f32 mid_z = static_cast<f32>(grid_h) * 0.5f;
-        EmitPrismMesh(out,
-                      PrismMeshDesc{.draw_id = 0xCA01u,
-                                    .center = {mid_x, 0.0f, mid_z},
-                                    .half_ext = {0.45f, 0.25f, 0.45f},
-                                    .is_occluder = true,
-                                    .clut_id = bindings.clut_id,
-                                    .source_emi = bindings.emi_path},
-                      hearth);
-        if (!policy.IsVanilla() && policy.hd_lighting) {
-            out.local_lights.push_back(sdk::LocalLight{
-                .x = mid_x,
-                .y = 0.65f,
-                .z = mid_z,
-                .radius = 6.5f,
-                .r = 1.0f,
-                .g = 0.68f,
-                .b = 0.34f,
-                .intensity = 0.42f,
-                .priority = sdk::kLightPrioritySecondaryAccent,
-                .flags = 0u,
-            });
-        }
+        EmitCampHearthProps(grid_w, grid_h, bindings, policy, out);
     }
 }
 

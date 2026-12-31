@@ -58,49 +58,53 @@ constexpr usize kMaxCookJsonDepth = 64u;
     return "failed to apply cook_manifest.json aliases";
 }
 
-[[nodiscard]] Expected<std::vector<CookEntryDigest>, PackError> ParseCookEntries(const core::json::Value& root) {
-    std::vector<CookEntryDigest> out;
-    const auto* entries = root.find("entries");
-    if (entries == nullptr) return out;
+constexpr StrView kInvalidSha256Error = "cook_manifest.json entry has invalid sha256";
 
-    if (const auto* arr = entries->AsArray()) {
-        for (const auto& item : *arr) {
-            if (!item.IsObject()) {
-                return std::unexpected(PackError{"cook_manifest.json entry has invalid sha256"});
-            }
-            const auto* sha_val = item.find("sha256");
-            if (sha_val == nullptr) continue;
-            const auto sha = sha_val->AsString();
-            if (!sha || !core::IsSha256Hex(*sha)) {
-                return std::unexpected(PackError{"cook_manifest.json entry has invalid sha256"});
-            }
-            const auto* path_val = item.find("path");
-            const auto path = path_val != nullptr ? path_val->AsString() : std::nullopt;
-            out.push_back(CookEntryDigest{path ? Str{*path} : Str{}, Str{*sha}});
-        }
-        return out;
+[[nodiscard]] Expected<std::optional<Str>, PackError> ParseEntrySha256Field(const core::json::Value& obj) {
+    const auto* sha_val = obj.find("sha256");
+    if (sha_val == nullptr) return std::optional<Str>{std::nullopt};
+    const auto sha = sha_val->AsString();
+    if (!sha || !core::IsSha256Hex(*sha)) {
+        return std::unexpected(PackError{Str{kInvalidSha256Error}});
     }
-    if (const auto* obj = entries->AsObject()) {
-        for (const auto& [key, val] : *obj) {
-            if (const auto str = val.AsString()) {
-                if (!core::IsSha256Hex(*str)) {
-                    return std::unexpected(PackError{"cook_manifest.json entry has invalid sha256"});
-                }
-                out.push_back(CookEntryDigest{key, Str{*str}});
-            } else if (val.IsObject()) {
-                const auto* sha_val = val.find("sha256");
-                if (sha_val == nullptr) continue;
-                const auto sha = sha_val->AsString();
-                if (!sha || !core::IsSha256Hex(*sha)) {
-                    return std::unexpected(PackError{"cook_manifest.json entry has invalid sha256"});
-                }
-                out.push_back(CookEntryDigest{key, Str{*sha}});
-            } else {
-                return std::unexpected(PackError{"cook_manifest.json entry has invalid sha256"});
-            }
-        }
-        return out;
+    return std::optional<Str>{Str{*sha}};
+}
+
+[[nodiscard]] Expected<std::vector<CookEntryDigest>, PackError> ParseCookEntriesArray(const auto& arr) {
+    std::vector<CookEntryDigest> out;
+    for (const auto& item : arr) {
+        if (!item.IsObject()) return std::unexpected(PackError{Str{kInvalidSha256Error}});
+        auto sha = ParseEntrySha256Field(item);
+        if (!sha) return std::unexpected(sha.error());
+        if (!sha->has_value()) continue;
+        const auto* path_val = item.find("path");
+        const auto path = path_val != nullptr ? path_val->AsString() : std::nullopt;
+        out.push_back(CookEntryDigest{path ? Str{*path} : Str{}, std::move(**sha)});
     }
+    return out;
+}
+
+[[nodiscard]] Expected<std::vector<CookEntryDigest>, PackError> ParseCookEntriesObject(const auto& obj) {
+    std::vector<CookEntryDigest> out;
+    for (const auto& [key, val] : obj) {
+        if (const auto str = val.AsString()) {
+            if (!core::IsSha256Hex(*str)) return std::unexpected(PackError{Str{kInvalidSha256Error}});
+            out.push_back(CookEntryDigest{key, Str{*str}});
+            continue;
+        }
+        if (!val.IsObject()) return std::unexpected(PackError{Str{kInvalidSha256Error}});
+        auto sha = ParseEntrySha256Field(val);
+        if (!sha) return std::unexpected(sha.error());
+        if (sha->has_value()) out.push_back(CookEntryDigest{key, std::move(**sha)});
+    }
+    return out;
+}
+
+[[nodiscard]] Expected<std::vector<CookEntryDigest>, PackError> ParseCookEntries(const core::json::Value& root) {
+    const auto* entries = root.find("entries");
+    if (entries == nullptr) return std::vector<CookEntryDigest>{};
+    if (const auto* arr = entries->AsArray()) return ParseCookEntriesArray(*arr);
+    if (const auto* obj = entries->AsObject()) return ParseCookEntriesObject(*obj);
     return std::unexpected(PackError{"cook_manifest.json entries must be an object or array"});
 }
 
