@@ -542,7 +542,7 @@ struct CellCapture {
     sdk::RenderServiceTable render{};
     sdk::HostServiceTable services{};
     VideoBridge video;
-    static constexpr std::array<u32, 9> mirrored_wrap{
+    static constexpr std::array<u32, 9> kMirroredWrap{
         0x2C808080u, 0x00140028u, 0x00000003u, 0x0014002Cu, 0x000000FFu,
         0x001C0028u, 0x00000803u, 0x001C002Cu, 0x000008FFu,
     };
@@ -604,7 +604,7 @@ TEST_CASE_FIXTURE(CellCapture,
     // 255-wrapped horizontally mirrored quad: [3, 255] -> expects [0/256, 4/256] (shifted once, not [1, 5]).
     uv = {};
     video.BeginFrame();
-    REQUIRE(video.PushPrim(mirrored_wrap.data(), static_cast<i32>(mirrored_wrap.size())) == 9);
+    REQUIRE(video.PushPrim(kMirroredWrap.data(), static_cast<i32>(kMirroredWrap.size())) == 9);
     video.EndFrame();
     video.FlushToEngine(&services, 1280u, 720u, true);
     REQUIRE(uv.verts >= 4u);
@@ -630,7 +630,7 @@ TEST_CASE_FIXTURE(CellCapture, "VideoBridge restores the airborne support of mir
             owner->clearance = 3.0f;
             owner->shadow_root = 41u;
         }});
-    const auto pushed = video.PushPrim(mirrored_wrap.data(), static_cast<i32>(mirrored_wrap.size()));
+    const auto pushed = video.PushPrim(kMirroredWrap.data(), static_cast<i32>(kMirroredWrap.size()));
     psx::SetPrimitiveOwner(nullptr);
     REQUIRE(pushed == 9);
     video.EndFrame();
@@ -653,7 +653,7 @@ TEST_CASE_FIXTURE(CellCapture, "VideoBridge anchors crossed foliage at the commo
     psx::SetPrimitiveOwner([](const void*, const ::core::i16**) -> u64 { return 7ULL << 32u; },
                            {.raised = [](u64) { return true; }});
     for (const u32 offset : {0u, 3u, 8u}) {
-        auto panel = mirrored_wrap;
+        auto panel = kMirroredWrap;
         panel[1] += offset << 16u;
         panel[5] += offset << 16u;
         CHECK(video.PushPrim(panel.data(), static_cast<i32>(panel.size())) == 9);
