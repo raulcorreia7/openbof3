@@ -1,10 +1,13 @@
 #include <bof3/systems/core/rule_pipelines.hpp>
+#include <engine/core/cook/asset_pipeline.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/core/i18n/catalog.hpp>
 #include <engine/core/json/json.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/toml/toml.hpp>
+#include <engine/core/vfs/async_vfs.hpp>
 #include <engine/core/vfs/packages.hpp>
+#include <engine/core/vfs/source.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/runtime.hpp>
 
@@ -2170,6 +2173,72 @@ TEST_CASE("Canonical bof3-decomp encounter_table.json matches all 35 BossHomeAre
         }
     }
     CHECK(verified_bosses == 35u);
+}
+
+TEST_CASE("Zstd cooked payload and OBCK v2 BLAKE3 cache compress smaller than raw and round-trip losslessly") {
+    // 1. Zstd codec compresses cooked asset payloads smaller than raw and round-trips losslessly.
+    std::vector<::core::byte> payload(16384u);
+    for (usize i = 0u; i < payload.size(); ++i) {
+        payload[i] = static_cast<::core::byte>((i / 16u) & 0xFFu);
+    }
+
+    const auto zstd_payload = ::io::ZstdCompress(::core::ByteSpan{payload});
+    REQUIRE(zstd_payload.has_value());
+    CHECK(zstd_payload->size() < payload.size());
+    const auto inflated_payload = ::io::ZstdDecompress(::core::ByteSpan{*zstd_payload}, payload.size() * 2u);
+    REQUIRE(inflated_payload.has_value());
+    CHECK(*inflated_payload == payload);
+
+    // 2. OBCK v2 BLAKE3 cook cache compresses smaller than raw OBCK and round-trips both compressed and raw forms.
+    struct TestExtractor final : ::core::cook::IGameAssetExtractor {
+        std::vector<::core::byte> data;
+        [[nodiscard]] StrView ExtractorId() const noexcept override { return "test.zstd.cook"; }
+        [[nodiscard]] StrView PipelineVersion() const noexcept override { return "1"; }
+        [[nodiscard]] ::core::Expected<Str, Str> ComputeSourceFingerprint() const override { return Str{"fp-zstd-1"}; }
+        [[nodiscard]] ::core::Expected<void, Str> ExtractAssets(const AssetCallback& on_asset,
+                                                                const ProgressCallback&) const override {
+            ::core::cook::RawExtractedAsset asset{};
+            asset.virtual_path = "textures/chrysm.bin";
+            asset.kind = ::core::cook::AssetKind::Texture2D;
+            asset.source_hash = "src-1";
+            asset.mime_or_format = "bin";
+            asset.raw_bytes = data;
+            return on_asset(std::move(asset));
+        }
+    };
+
+    TestExtractor ext;
+    ext.data = payload;
+    ::core::cook::StartupAssetCooker cooker;
+    const auto run = cooker.RunStartupCook(ext);
+    REQUIRE_MESSAGE(run.has_value(), run.error());
+    CHECK(run->cooked_count == 1u);
+
+    const auto raw_obck = cooker.SerializeCacheIndexBinary();
+    const auto zstd_obck = cooker.SerializeCacheIndexBinaryCompressed();
+    CHECK(zstd_obck.size() < raw_obck.size());
+
+    // Compressed load restores exact bytes and warm-boot fast path.
+    ::core::cook::StartupAssetCooker restored_zstd;
+    const auto loaded_zstd = restored_zstd.LoadCacheIndexBinary(zstd_obck);
+    REQUIRE_MESSAGE(loaded_zstd.has_value(), loaded_zstd.error());
+    const auto warm = restored_zstd.RunStartupCook(ext);
+    REQUIRE_MESSAGE(warm.has_value(), warm.error());
+    CHECK(warm->warm_boot_fast_path);
+    auto mount = restored_zstd.BuildReadOnlyMount();
+    REQUIRE(mount != nullptr);
+    const auto f = mount->Open("legacy-cooked/textures/chrysm.bin");
+    REQUIRE(f.has_value());
+    std::vector<::core::byte> cooked_read(payload.size());
+    REQUIRE((*f)->ReadAt(0u, cooked_read).has_value());
+    CHECK(cooked_read == payload);
+
+    // Backward-compatible raw OBCK load still succeeds, while corrupted Zstd frames fail cleanly.
+    ::core::cook::StartupAssetCooker restored_raw;
+    REQUIRE(restored_raw.LoadCacheIndexBinary(raw_obck).has_value());
+    auto corrupt_zstd = zstd_obck;
+    corrupt_zstd.back() ^= ::core::byte{0xFFu};
+    CHECK_FALSE(restored_raw.LoadCacheIndexBinary(corrupt_zstd).has_value());
 }
 
 } // namespace
