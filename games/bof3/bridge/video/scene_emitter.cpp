@@ -342,62 +342,77 @@ struct ClipVert {
     return count;
 }
 
+[[nodiscard]] bool IsLiveBattleEffectPrim(const RecordedPrim& p, usize vertex_count) noexcept {
+    if (p.vertex_count < 2u || p.vertex_count > 4u ||
+        static_cast<usize>(p.first_vertex) + p.vertex_count > vertex_count) {
+        return false;
+    }
+    const u32 abr = (static_cast<u32>(p.tpage) >> 5u) & 3u;
+    const bool is_ui_additive_fx = p.bucket == psx::DrawBucket::GameUI && !p.textured && p.semi && abr == 1u;
+    return p.bucket == psx::DrawBucket::Effect || p.bucket == psx::DrawBucket::EffectFront || is_ui_additive_fx ||
+           (p.semi && abr == 1u && p.bucket != psx::DrawBucket::GameUI && p.bucket != psx::DrawBucket::TopFade &&
+            p.bucket != psx::DrawBucket::Backdrop);
+}
+
+struct EffectClipBounds {
+    f32 x0, x1, y0, y1;
+};
+
+struct EffectWeight {
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    f32 z = 0.0f;
+    f32 w = 0.0f;
+};
+
+void AccumulateClippedEffectPrim(const DisplayPageBuffer& page, const RecordedPrim& p, EffectClipBounds bounds,
+                                 EffectWeight& sum) noexcept {
+    std::array<ClipVert, 16u> poly{};
+    for (u8 i = 0u; i < p.vertex_count; ++i) {
+        const auto& v = page.vertices[static_cast<usize>(p.first_vertex) + i];
+        poly[i] = {v.x, v.y, v.view_z};
+    }
+    // PS1 quad vertex order is TL, TR, BL, BR (Z-order); reorder to perimeter TL, TR, BR, BL before clipping.
+    if (p.vertex_count == 4u) std::swap(poly[2], poly[3]);
+    const usize clipped_n = ClipPolyToRect(poly, p.vertex_count, bounds.x0, bounds.x1, bounds.y0, bounds.y1);
+    if (clipped_n < 2u) return;
+
+    f32 cx = 0.0f;
+    f32 cy = 0.0f;
+    f32 cz = 0.0f;
+    f32 min_x = poly[0].x;
+    f32 max_x = min_x;
+    f32 min_y = poly[0].y;
+    f32 max_y = min_y;
+    for (usize i = 0u; i < clipped_n; ++i) {
+        cx += poly[i].x;
+        cy += poly[i].y;
+        cz += poly[i].z;
+        min_x = std::min(min_x, poly[i].x);
+        max_x = std::max(max_x, poly[i].x);
+        min_y = std::min(min_y, poly[i].y);
+        max_y = std::max(max_y, poly[i].y);
+    }
+    // Skip full-screen flash quads so the centroid tracks the localized spell core/arc/beam.
+    if ((max_x - min_x) > 260.0f && (max_y - min_y) > 180.0f) return;
+    const f32 inv_n = 1.0f / static_cast<f32>(clipped_n);
+    const f32 area_w = std::clamp((max_x - min_x) * (max_y - min_y), 4.0f, 4096.0f);
+    sum.x += (cx * inv_n) * area_w;
+    sum.y += (cy * inv_n) * area_w;
+    sum.z += (cz * inv_n) * area_w;
+    sum.w += area_w;
+}
+
 [[nodiscard]] LiveEffectCentroid MeasureLiveBattleEffectCentroid(const DisplayPageBuffer& page, f32 clip_x0,
                                                                  f32 clip_x1, f32 clip_y0, f32 clip_y1) noexcept {
-    f32 sum_x = 0.0f;
-    f32 sum_y = 0.0f;
-    f32 sum_z = 0.0f;
-    f32 sum_w = 0.0f;
+    const EffectClipBounds bounds{clip_x0, clip_x1, clip_y0, clip_y1};
+    EffectWeight sum{};
     for (const RecordedPrim& p : page.prims) {
-        if (p.vertex_count < 2u || p.vertex_count > 4u ||
-            static_cast<usize>(p.first_vertex) + p.vertex_count > page.vertices.size()) {
-            continue;
-        }
-        const u32 abr = (static_cast<u32>(p.tpage) >> 5u) & 3u;
-        const bool is_ui_additive_fx = p.bucket == psx::DrawBucket::GameUI && !p.textured && p.semi && abr == 1u;
-        const bool is_fx = p.bucket == psx::DrawBucket::Effect || p.bucket == psx::DrawBucket::EffectFront ||
-                           is_ui_additive_fx ||
-                           (p.semi && abr == 1u && p.bucket != psx::DrawBucket::GameUI &&
-                            p.bucket != psx::DrawBucket::TopFade && p.bucket != psx::DrawBucket::Backdrop);
-        if (!is_fx) continue;
-
-        std::array<ClipVert, 16u> poly{};
-        for (u8 i = 0u; i < p.vertex_count; ++i) {
-            const auto& v = page.vertices[static_cast<usize>(p.first_vertex) + i];
-            poly[i] = {v.x, v.y, v.view_z};
-        }
-        // PS1 quad vertex order is TL, TR, BL, BR (Z-order); reorder to perimeter TL, TR, BR, BL before clipping.
-        if (p.vertex_count == 4u) std::swap(poly[2], poly[3]);
-        const usize clipped_n = ClipPolyToRect(poly, p.vertex_count, clip_x0, clip_x1, clip_y0, clip_y1);
-        if (clipped_n < 2u) continue;
-
-        f32 cx = 0.0f;
-        f32 cy = 0.0f;
-        f32 cz = 0.0f;
-        f32 min_x = poly[0].x;
-        f32 max_x = min_x;
-        f32 min_y = poly[0].y;
-        f32 max_y = min_y;
-        for (usize i = 0u; i < clipped_n; ++i) {
-            cx += poly[i].x;
-            cy += poly[i].y;
-            cz += poly[i].z;
-            min_x = std::min(min_x, poly[i].x);
-            max_x = std::max(max_x, poly[i].x);
-            min_y = std::min(min_y, poly[i].y);
-            max_y = std::max(max_y, poly[i].y);
-        }
-        // Skip full-screen flash quads so the centroid tracks the localized spell core/arc/beam.
-        if ((max_x - min_x) > 260.0f && (max_y - min_y) > 180.0f) continue;
-        const f32 inv_n = 1.0f / static_cast<f32>(clipped_n);
-        const f32 area_w = std::clamp((max_x - min_x) * (max_y - min_y), 4.0f, 4096.0f);
-        sum_x += (cx * inv_n) * area_w;
-        sum_y += (cy * inv_n) * area_w;
-        sum_z += (cz * inv_n) * area_w;
-        sum_w += area_w;
+        if (!IsLiveBattleEffectPrim(p, page.vertices.size())) continue;
+        AccumulateClippedEffectPrim(page, p, bounds, sum);
     }
-    if (sum_w <= 0.0f) return {};
-    return LiveEffectCentroid{.x = sum_x / sum_w, .y = sum_y / sum_w, .view_z = sum_z / sum_w, .valid = true};
+    if (sum.w <= 0.0f) return {};
+    return LiveEffectCentroid{.x = sum.x / sum.w, .y = sum.y / sum.w, .view_z = sum.z / sum.w, .valid = true};
 }
 
 [[nodiscard]] constexpr u8 MapAbrToBlend(u32 abr) noexcept {
