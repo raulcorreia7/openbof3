@@ -11,8 +11,19 @@ public static const uint kBudgetFlagHdrActive = 1u << 0u;
 public static const uint kBudgetFlagArenaMode = 1u << 1u;
 public static const uint kBudgetFlagPaperRoll = 1u << 2u;
 
-// 30%-restrained diffuse Radiance Cascades GI bounce scale preserving crisp contrast and shadow legibility.
-public static const float kRestrainedDiffuseGiScale = 0.70;
+// 1.00x convex ambient/sun partition and bounded GI / unlit gain ceilings.
+public static const float kAmbientFloorWeight = 0.72;
+public static const float kDirectSunWeight = 0.28;
+public static const float kMaxHemisphereGi = 0.08;
+public static const float kUnlitGainCap = 1.05;
+public static const float kRestrainedDiffuseGiScale = 0.72;
+
+public float3 evalConvexBaseIrradiance(float3 ambient, float3 sunRad, float sunNdl, float ao)
+{
+    float clampedAo = clamp(ao, 0.25, 1.0);
+    return max(ambient, float3(0.0, 0.0, 0.0)) * (kAmbientFloorWeight * clampedAo) +
+           max(sunRad, float3(0.0, 0.0, 0.0)) * (saturate(sunNdl) * kDirectSunWeight);
+}
 
 public struct LightingBudget
 {
@@ -51,18 +62,18 @@ public LightingBudget defaultLightingBudget()
 {
     LightingBudget b;
     b.hdrHeadroom = 1.0;
-    b.worldAdditiveLimit = 0.30;
-    b.battleAdditiveLimit = 0.11;
-    b.paperShoulder = 0.72;
+    b.worldAdditiveLimit = 0.12;
+    b.battleAdditiveLimit = 0.10;
+    b.paperShoulder = 0.76;
     b.shadowMaxOpacity = 0.74;
-    b.multiBounceLift = 0.18;
-    b.giCeiling = 0.32;
-    b.spellAccentCap = 0.18;
-    b.actorPaperWhiteGain = 0.025;
-    b.actorPigmentGain = 0.06;
+    b.multiBounceLift = 0.14;
+    b.giCeiling = 0.08;
+    b.spellAccentCap = 0.16;
+    b.actorPaperWhiteGain = 0.015;
+    b.actorPigmentGain = 0.04;
     b.actorInkThresholdLo = 0.10;
     b.actorInkThresholdHi = 0.24;
-    b.specCap = 0.18;
+    b.specCap = 0.12;
     b.bloomThreshold = 0.92;
     b.bloomSoftKnee = 0.25;
     b.budgetFlags = kBudgetFlagPaperRoll;

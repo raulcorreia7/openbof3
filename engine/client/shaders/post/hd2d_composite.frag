@@ -13,10 +13,10 @@ layout(std140, set = 3, binding = 0) uniform Hd2dCompositeUniforms {
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 out_color;
 
-const float kInvReinhardWhite = 1.6;
-const float kInvAcesWhite = 3.16 / 2.54;
-const vec3 kInvAgxWhite = vec3(1.69498102, 1.69432007, 1.69427920);
-const float kInvKhronosWhite = 1.15062762;
+// Neutral 18%-grey midtone pre-exposure anchors for alternate tonemappers (zero SDR white-point inflation).
+const float kReinhardMidtoneAnchor = 1.14728;
+const float kAcesMidtoneAnchor = 0.723;
+const float kAgxMidtoneAnchor = 0.84;
 
 float luma709(vec3 c) {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -83,20 +83,20 @@ vec3 tonemapKhronosPbrNeutral(vec3 rgb, float headroom) {
 
 vec3 apply_scene_tonemap(vec3 lin, int tone_op, float headroom, bool sdr) {
     if (tone_op == 1) {
-        vec3 mapped = TonemapReinhard(lin, headroom);
-        return sdr ? clamp(mapped * kInvReinhardWhite, vec3(0.0), vec3(1.0)) : mapped;
+        vec3 mapped = TonemapReinhard(lin * (sdr ? kReinhardMidtoneAnchor : 1.0), headroom);
+        return clamp(mapped, vec3(0.0), vec3(headroom));
     }
     if (tone_op == 2) {
-        vec3 mapped = TonemapAces(lin, headroom);
-        return sdr ? clamp(mapped * kInvAcesWhite, vec3(0.0), vec3(1.0)) : mapped;
+        vec3 mapped = TonemapAces(lin * (sdr ? kAcesMidtoneAnchor : 1.0), headroom);
+        return clamp(mapped, vec3(0.0), vec3(headroom));
     }
     if (tone_op == 3) {
-        vec3 mapped = TonemapAgx(lin, headroom);
-        return sdr ? clamp(mapped * kInvAgxWhite, vec3(0.0), vec3(1.0)) : mapped;
+        vec3 mapped = TonemapAgx(lin * (sdr ? kAgxMidtoneAnchor : 1.0), headroom);
+        return clamp(mapped, vec3(0.0), vec3(headroom));
     }
     if (tone_op == 4) {
-        vec3 mapped = tonemapKhronosPbrNeutral(lin, headroom);
-        return sdr ? clamp(mapped * kInvKhronosWhite, vec3(0.0), vec3(1.0)) : mapped;
+        // Khronos PBR Neutral: strictly 1:1 below 0.76 linear with zero SDR white-point inflation.
+        return clamp(tonemapKhronosPbrNeutral(lin, headroom), vec3(0.0), vec3(headroom));
     }
     return clamp(lin, vec3(0.0), vec3(headroom));
 }

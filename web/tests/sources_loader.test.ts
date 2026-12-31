@@ -8,7 +8,9 @@ import {
   parseAndValidateSourcesToml,
   parseSourceQueryParams,
   sha256Hex,
-} from "../sources_loader.mjs";
+  type CacheStorageLike,
+  type SaveVFS,
+} from "../sources_loader.ts";
 
 const examplePath = new URL("../sources.toml.example", import.meta.url);
 
@@ -28,9 +30,9 @@ test("sources.toml.example passes strict schema == 1 validation", () => {
 });
 
 test("rejects missing schema, wrong schema version, and string schema", () => {
-  assert.throws(() => parseAndValidateSourcesToml("[runtime]\nrenderer = \"webgl2\"\n"), /schema/);
+  assert.throws(() => parseAndValidateSourcesToml('[runtime]\nrenderer = "webgl2"\n'), /schema/);
   assert.throws(() => parseAndValidateSourcesToml("schema = 2\n"), /schema/);
-  assert.throws(() => parseAndValidateSourcesToml("schema = \"1\"\n"), /schema/);
+  assert.throws(() => parseAndValidateSourcesToml('schema = "1"\n'), /schema/);
 });
 
 test("validates full disc, mods, catalogs, saves, and runtime sections", () => {
@@ -109,17 +111,21 @@ test("fetchWithProgressAndCache streams progress, caches hits, and rejects bad s
   const payload = new TextEncoder().encode("synthetic-pack-bytes-123456");
   const expected = await sha256Hex(payload);
 
-  const store = new Map();
-  const cachesMock = {
+  const store = new Map<string, Uint8Array>();
+  const cachesMock: CacheStorageLike = {
     async open() {
       return {
-        async match(k) {
-          return store.has(k) ? new Response(store.get(k)) : undefined;
+        async match(k: string) {
+          const hit = store.get(k);
+          if (!hit) return undefined;
+          const copy = new Uint8Array(hit.byteLength);
+          copy.set(hit);
+          return new Response(copy.buffer);
         },
-        async put(k, res) {
+        async put(k: string, res: Response) {
           store.set(k, new Uint8Array(await res.arrayBuffer()));
         },
-        async delete(k) {
+        async delete(k: string) {
           store.delete(k);
         },
       };
@@ -127,9 +133,9 @@ test("fetchWithProgressAndCache streams progress, caches hits, and rejects bad s
   };
 
   let calls = 0;
-  const fetchMock = async () => {
+  const fetchMock = async (): Promise<Response> => {
     calls += 1;
-    const stream = new ReadableStream({
+    const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(payload.slice(0, 10));
         controller.enqueue(payload.slice(10));
@@ -142,7 +148,7 @@ test("fetchWithProgressAndCache streams progress, caches hits, and rejects bad s
     });
   };
 
-  const progress = [];
+  const progress: Array<[number, number, boolean]> = [];
   const first = await fetchWithProgressAndCache({
     url: "https://example.invalid/test.zip",
     expectedSha256: expected,
@@ -182,22 +188,24 @@ test("fetchWithProgressAndCache streams progress, caches hits, and rejects bad s
 });
 
 test("save import and export support .mcr, .mcd, .srm, and modern saves", () => {
-  const files = new Map();
-  const dirs = new Set();
-  const fsMock = {
-    analyzePath(p) {
+  const files = new Map<string, Uint8Array>();
+  const dirs = new Set<string>();
+  const fsMock: SaveVFS = {
+    analyzePath(p: string) {
       return { exists: dirs.has(p) || files.has(p) };
     },
-    mkdir(p) {
+    mkdir(p: string) {
       dirs.add(p);
     },
-    writeFile(p, bytes) {
+    writeFile(p: string, bytes: Uint8Array) {
       files.set(p, bytes);
     },
-    readFile(p) {
-      return files.get(p);
+    readFile(p: string) {
+      const hit = files.get(p);
+      if (!hit) throw new Error(`ENOENT: ${p}`);
+      return hit;
     },
-    readdir(p) {
+    readdir(p: string) {
       const prefix = `${p}/`;
       return [
         ".",

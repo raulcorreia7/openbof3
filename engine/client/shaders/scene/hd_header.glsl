@@ -249,20 +249,36 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
     // Wet absorption darkens damp ground slightly before reflective specular/GI response.
     vec3 albedo_lin = base_lin * (1.0 - 0.12 * wetness * (1.0 - water_mask));
 
-    // Directional sun wrap diffuse + PBR specular.
+    // Directional sun wrap diffuse + PBR specular using a 1.00x convex ambient/sun partition.
     vec3 sun_dir = length(u_scene.sun_dir_gain.xyz) > 0.001
         ? normalize(u_scene.sun_dir_gain.xyz)
         : normalize(vec3(0.35, 0.85, 0.40));
     float sun_ndl = clamp(dot(n, sun_dir) * 0.55 + 0.45, 0.0, 1.0);
     vec3 sun_rad = u_scene.sun_emissive.rgb * u_scene.sun_dir_gain.w;
-    vec3 diffuse_acc = u_scene.ambient_hd.rgb * (0.92 * pbr_ao) + sun_rad * (sun_ndl * 0.42);
+    vec3 base_diffuse = u_scene.ambient_hd.rgb * (0.72 * pbr_ao) + sun_rad * (sun_ndl * 0.28);
     vec3 spec_acc = vec3(0.0);
     if (pbr_str > 0.001 || water_mask > 0.02 || wetness > 0.02 || authored_rough > 0.0) {
-        float spec_gain = max(max(pbr_str * 0.16, authored_metal * 0.35), max(water_mask * 0.22, wetness * 0.20));
+        float spec_gain = max(max(pbr_str * 0.14, authored_metal * 0.30), max(water_mask * 0.20, wetness * 0.18));
         spec_acc += sun_rad * fresnel_rgb * eval_ggx_spec(n, sun_dir, view_dir, roughness) * spec_gain;
     }
 
+    // Non-emissive crystal dielectric Fresnel sheen on high-chroma translucent/faceted scenery
+    // (zero emission, zero bloom, zero hue shift; preserves original vivid crystal palette).
+    if (actor_mask < 0.5 && water_mask <= 0.02 && authored_metal < 0.25 && pbr_str > 0.001) {
+        float srgb_peak = max(base_srgb.r, max(base_srgb.g, base_srgb.b));
+        float srgb_min = min(base_srgb.r, min(base_srgb.g, base_srgb.b));
+        float chroma = (srgb_peak - srgb_min) / max(srgb_peak, 1e-4);
+        float facet_gate = smoothstep(0.34, 0.62, chroma) * smoothstep(0.42, 0.78, srgb_peak);
+        if (facet_gate > 0.01) {
+            float crystal_fresnel = pow(1.0 - ndv, 3.0);
+            float crystal_spec = eval_ggx_spec(n, sun_dir, view_dir, 0.22);
+            vec3 hue_locked = mix(base_lin, sun_rad, 0.28);
+            spec_acc += hue_locked * (crystal_spec * 0.055 + crystal_fresnel * 0.045) * facet_gate * pbr_str;
+        }
+    }
+
     // Unified per-pixel local point lights (world torches, spells, fireflies, impacts).
+    vec3 local_diffuse = vec3(0.0);
     vec3 local_gi_bounce = vec3(0.0);
     for (int i = 0; i < 16; ++i) {
         float rad = u_scene.local_pos_rad[i].w;
@@ -283,32 +299,41 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
         vec3 ldir = normalize(vec3(delta.x, 0.35, -delta.y));
         float l_ndl = clamp(dot(n, ldir) * 0.65 + 0.35, 0.0, 1.0);
         vec3 lcol = lrgb * atten;
-        diffuse_acc += lcol * l_ndl;
-        local_gi_bounce += lcol * mix(0.095, 0.055, lfocus);
+        local_diffuse += lcol * l_ndl;
+        local_gi_bounce += lcol * mix(0.075, 0.045, lfocus);
         if (pbr_str > 0.001 || water_mask > 0.02 || wetness > 0.02 || authored_rough > 0.0) {
-            float lspec_gain = max(pbr_str * 0.18, max(water_mask * 0.26, wetness * 0.24));
+            float lspec_gain = max(pbr_str * 0.14, max(water_mask * 0.22, wetness * 0.20));
             spec_acc += lcol * fresnel_rgb * eval_ggx_spec(n, ldir, view_dir, roughness) * lspec_gain;
         }
     }
 
-    // 30%-restrained hemispheric Radiance Cascades / GI sky-ground bounce + energy conservation.
+    // Restrained hemispheric GI sky-ground bounce (<= 0.08) + strict unlit gain cap (<= 1.05x).
     float hemi = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 gi_hemi = mix(u_scene.gi_bounce_pbr.rgb, u_scene.gi_sky_ground.rgb, hemi) * (gi_str * 0.14 * pbr_ao);
-    vec3 env_reflect = u_scene.gi_sky_ground.rgb * fresnel_rgb * max(water_mask * 0.24, wetness * 0.22);
+    vec3 gi_hemi = min(mix(u_scene.gi_bounce_pbr.rgb, u_scene.gi_sky_ground.rgb, hemi) * (gi_str * 0.08 * pbr_ao),
+                       vec3(0.08));
+    vec3 env_reflect = u_scene.gi_sky_ground.rgb * fresnel_rgb * max(water_mask * 0.18, wetness * 0.16);
 
     vec3 kD = (vec3(1.0) - clamp(fresnel_rgb, vec3(0.0), vec3(1.0))) * (1.0 - authored_metal);
-    vec3 spec_shaped = spec_acc / (vec3(1.0) + spec_acc / vec3(0.28));
+    vec3 spec_shaped = spec_acc / (vec3(1.0) + spec_acc / vec3(0.12));
     vec3 caustic_tint = mix(sun_rad, base_lin * 1.35 + vec3(0.08, 0.14, 0.18), 0.45);
     vec3 cosmetic_lift =
-        min(spec_shaped + env_reflect + caustic_tint * (water_caustic * 0.13) + vec3(water_foam), vec3(0.30));
-    vec3 total_mult = (diffuse_acc + gi_hemi + local_gi_bounce) * mix(vec3(1.0), kD, clamp(pbr_str, 0.0, 1.0));
+        min(spec_shaped + env_reflect + caustic_tint * (water_caustic * 0.11) + vec3(water_foam), vec3(0.12));
+
+    float albedo_peak = max(base_srgb.r, max(base_srgb.g, base_srgb.b));
+    bool is_ink_or_transparent = (base_srgb.a < 0.5) || (albedo_peak < 0.08);
+    if (is_ink_or_transparent) {
+        cosmetic_lift = vec3(0.0);
+    }
+
+    vec3 kd_weight = mix(vec3(1.0), kD, clamp(pbr_str, 0.0, 1.0));
+    vec3 base_mult = min((base_diffuse + gi_hemi) * kd_weight, vec3(1.05));
+    vec3 local_mult = (local_diffuse + local_gi_bounce) * kd_weight;
+    vec3 total_mult = base_mult + local_mult;
     total_mult = total_mult / (vec3(1.0) + max(total_mult - vec3(1.05), vec3(0.0)) * 0.85);
     if (actor_mask > 0.5) {
-        float albedo_peak = max(base_srgb.r, max(base_srgb.g, base_srgb.b));
-        bool is_ink_or_transparent = (base_srgb.a < 0.5) || (albedo_peak < 0.08);
-        vec3 max_mult = is_ink_or_transparent ? vec3(1.0) : vec3(1.22);
-        total_mult = clamp(total_mult, vec3(0.55), max_mult);
-        float max_actor_lift = is_ink_or_transparent ? 0.0 : min(0.025, 0.06 * albedo_peak);
+        vec3 max_mult = is_ink_or_transparent ? vec3(1.0) : vec3(1.04);
+        total_mult = clamp(total_mult, vec3(0.84), max_mult);
+        float max_actor_lift = is_ink_or_transparent ? 0.0 : min(0.015, 0.04 * albedo_peak);
         cosmetic_lift = min(cosmetic_lift, vec3(max_actor_lift));
     }
 

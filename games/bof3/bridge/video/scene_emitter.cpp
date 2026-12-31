@@ -36,8 +36,6 @@ constexpr f32 kMinDepthNdc = 0.05f;
 constexpr f32 kMaxDepthNdc = 0.95f;
 constexpr f32 kPsxNearZ = 512.0f;
 constexpr f32 kPsxFarZ = 16384.0f;
-constexpr f32 kEmissiveLift = 1.22f;
-constexpr f32 kEmissiveLiftCap = 1.45f;
 constexpr u32 kLayerInactive = 10u;
 constexpr u32 kLayerGameUi = 11u;
 
@@ -215,8 +213,8 @@ struct CameraFocals {
 }
 
 [[nodiscard]] sdk::DrawMeta BuildPrimDrawMeta(const RecordedPrim& prim, u32 layer, u32 abr, bool ui_bucket,
-                                              bool is_actor, bool is_additive_effect, bool is_chrysm_facet,
-                                              bool widescreen_active, f32 min_lx, f32 max_lx, f32 base_wf) noexcept {
+                                              bool is_actor, bool is_additive_effect, bool widescreen_active,
+                                              f32 min_lx, f32 max_lx, f32 base_wf) noexcept {
     sdk::DrawMeta meta{};
     meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
     const u64 fallback_id = ::core::Fnv1a64MixU64(
@@ -234,7 +232,7 @@ struct CameraFocals {
     } else if (prim.bucket == psx::DrawBucket::Effect || prim.bucket == psx::DrawBucket::EffectFront ||
                (prim.semi && (abr == 1u || abr == 2u))) {
         meta.render_class = static_cast<u8>(sdk::RenderClass::Effect);
-        meta.flags = (is_additive_effect || is_chrysm_facet) ? sdk::kDrawMetaFlagNone : sdk::kDrawMetaFlagNoBloom;
+        meta.flags = is_additive_effect ? sdk::kDrawMetaFlagNone : sdk::kDrawMetaFlagNoBloom;
     } else if (is_actor) {
         meta.render_class = static_cast<u8>(sdk::RenderClass::Actor);
         meta.flags = sdk::kDrawMetaFlagGrounded | sdk::kDrawMetaFlagNoBloom;
@@ -246,7 +244,7 @@ struct CameraFocals {
         meta.flags = sdk::kDrawMetaFlagNoBloom;
     } else {
         meta.render_class = static_cast<u8>(sdk::RenderClass::Terrain);
-        meta.flags = is_chrysm_facet ? sdk::kDrawMetaFlagNone : sdk::kDrawMetaFlagNoBloom;
+        meta.flags = sdk::kDrawMetaFlagNoBloom;
     }
     if (widescreen_active && !ui_bucket && (min_lx < 0.0f || max_lx > base_wf)) {
         meta.flags = static_cast<u8>(meta.flags | contract::kDrawMetaFlagWidescreenStaged);
@@ -266,36 +264,6 @@ SceneEmitter::SceneEmitter() {
     m_flush_sprites.reserve(16u);
     m_flush_lights.reserve(16u);
     m_flush_casters.reserve(16u);
-}
-
-sdk::ColorRGBA SceneEmitter::SamplePrimEffectiveRgb(const VramTextureCache& vram, const DisplayPageBuffer& page,
-                                                    const RecordedPrim& prim) const noexcept {
-    f32 vr = 0.0f, vg = 0.0f, vb = 0.0f, au = 0.0f, av = 0.0f;
-    const f32 inv_n = 1.0f / static_cast<f32>(prim.vertex_count);
-    for (u8 i = 0u; i < prim.vertex_count; ++i) {
-        const auto& rv = page.vertices[static_cast<usize>(prim.first_vertex) + i];
-        vr += static_cast<f32>(rv.r);
-        vg += static_cast<f32>(rv.g);
-        vb += static_cast<f32>(rv.b);
-        au += rv.u;
-        av += rv.v;
-    }
-    vr *= inv_n;
-    vg *= inv_n;
-    vb *= inv_n;
-    if (!prim.textured) return {vr, vg, vb, 1.0f};
-    u16 px = vram.SampleTexelRgb555(prim.tpage, prim.clut, prim.twin, au * inv_n, av * inv_n);
-    if (px == 0u) {
-        const auto& rv0 = page.vertices[prim.first_vertex];
-        px = vram.SampleTexelRgb555(prim.tpage, prim.clut, prim.twin, rv0.u, rv0.v);
-        if (px == 0u) return {0.0f, 0.0f, 0.0f, 0.0f};
-    }
-    const f32 tr = static_cast<f32>(Expand5To8(px & 0x1Fu));
-    const f32 tg = static_cast<f32>(Expand5To8((px >> 5u) & 0x1Fu));
-    const f32 tb = static_cast<f32>(Expand5To8((px >> 10u) & 0x1Fu));
-    if (prim.raw_tex) return {tr, tg, tb, 1.0f};
-    return {std::min(255.0f, tr * (vr / 128.0f)), std::min(255.0f, tg * (vg / 128.0f)),
-            std::min(255.0f, tb * (vb / 128.0f)), 1.0f};
 }
 
 void SceneEmitter::PushVisualDiagBindings(const sdk::HostServiceTable& services,
@@ -324,7 +292,7 @@ void SceneEmitter::PushVisualDiagBindings(const sdk::HostServiceTable& services,
 void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services, const DisplayPageBuffer& page,
                                            const FieldEnvironment& last_field_env, u32 viewport_w, u32 viewport_h,
                                            const EnhancementPolicy& policy, bool widescreen_active, f32 wide_margin,
-                                           f32 vis_w, f32 base_h, u64 warp_epoch, const ChrysmLightAccum& chrysm) {
+                                           f32 vis_w, f32 base_h, u64 warp_epoch) {
     const FieldEnvironment& fe = page.has_field_env ? page.field_env : last_field_env;
     const f32 vwf = static_cast<f32>(viewport_w);
     const f32 vhf = static_cast<f32>(viewport_h);
@@ -361,18 +329,20 @@ void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services
             sdk::ColorRGBA sun;
             u8 phase;
         };
+        // Strictly white-balanced neutral ambient/sun tints (<= 0.04 channel deviation from 1.0)
+        // calibrated for the 0.72/0.28 convex partition and uninflated Khronos PBR Neutral.
         static constexpr std::array<RegionProfile, 11u> kRegionProfiles{{
-            {{0.56f, 0.61f, 0.68f, 1.0f}, {0.96f, 0.93f, 0.86f, 0.86f}, 1u},
-            {{0.54f, 0.58f, 0.68f, 1.0f}, {0.64f, 0.70f, 0.84f, 0.85f}, 1u},
-            {{0.55f, 0.64f, 0.55f, 1.0f}, {0.96f, 0.92f, 0.78f, 0.88f}, 1u},
-            {{0.56f, 0.61f, 0.68f, 1.0f}, {0.96f, 0.93f, 0.86f, 0.86f}, 1u},
-            {{0.48f, 0.39f, 0.33f, 1.0f}, {0.96f, 0.66f, 0.36f, 0.84f}, 4u},
-            {{0.52f, 0.65f, 0.76f, 1.0f}, {0.96f, 0.94f, 0.88f, 0.86f}, 1u},
-            {{0.66f, 0.58f, 0.46f, 1.0f}, {0.96f, 0.88f, 0.72f, 0.86f}, 1u},
-            {{0.54f, 0.56f, 0.64f, 1.0f}, {0.90f, 0.90f, 0.96f, 0.90f}, 2u},
-            {{0.56f, 0.61f, 0.68f, 1.0f}, {0.96f, 0.93f, 0.86f, 0.88f}, 0u},
-            {{0.56f, 0.61f, 0.68f, 1.0f}, {0.96f, 0.93f, 0.86f, 0.86f}, 1u},
-            {{0.58f, 0.62f, 0.68f, 1.0f}, {0.96f, 0.92f, 0.84f, 0.88f}, 2u},
+            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.00f, 1.00f, 1.00f, 1.00f}, 1u},
+            {{0.99f, 1.00f, 1.02f, 1.0f}, {0.99f, 1.00f, 1.02f, 1.00f}, 1u},
+            {{1.00f, 1.01f, 0.99f, 1.0f}, {1.02f, 1.01f, 0.98f, 1.00f}, 1u},
+            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.01f, 1.00f, 0.99f, 1.00f}, 1u},
+            {{1.02f, 0.99f, 0.97f, 1.0f}, {1.03f, 0.99f, 0.96f, 1.00f}, 4u},
+            {{0.99f, 1.01f, 1.02f, 1.0f}, {1.00f, 1.00f, 1.01f, 1.00f}, 1u},
+            {{1.02f, 1.00f, 0.98f, 1.0f}, {1.02f, 1.00f, 0.97f, 1.00f}, 1u},
+            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.00f, 1.00f, 1.00f, 1.00f}, 2u},
+            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.01f, 1.00f, 0.99f, 1.00f}, 0u},
+            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.01f, 1.00f, 0.99f, 1.00f}, 1u},
+            {{1.00f, 1.00f, 1.00f, 1.0f}, {1.01f, 1.00f, 0.99f, 1.00f}, 2u},
         }};
         const RegionProfile& rp =
             kRegionProfiles[static_cast<usize>(fe.region) < kRegionProfiles.size() ? static_cast<usize>(fe.region)
@@ -400,16 +370,6 @@ void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services
         };
 
         if (m_diag.lighting_enabled && !is_fishing) {
-            if ((fe.flags & SceneEnvFlagChrysm) != 0u && chrysm.weight > 0.0f) {
-                const auto cpx = map_screen_px(chrysm.sum_wx / chrysm.weight, chrysm.sum_wy / chrysm.weight);
-                const f32 ext_x = (std::max(0.0f, chrysm.max_x - chrysm.min_x) / vis_w) * vwf;
-                const f32 ext_y = (std::max(0.0f, chrysm.max_y - chrysm.min_y) / base_h) * vhf;
-                const f32 rad =
-                    std::clamp(std::max(0.30f * vhf, 0.70f * std::hypot(ext_x, ext_y)), 0.30f * vhf, 0.42f * vhf);
-                const f32 cz = std::clamp(chrysm.sum_wz / chrysm.weight, kMinDepthNdc, kMaxDepthNdc);
-                m_flush_lights.push_back(
-                    {cpx.x, cpx.y, cz, rad, 0.58f, 0.34f, 1.0f, 0.78f, sdk::kLightPriorityPersistentWorld, 0u});
-            }
             if (spell_active && (fe.flags & SceneEnvFlagNoEffectLight) == 0u) {
                 const i16 lx =
                     (fe.battle_visual_flags & SceneBattleVisTargetActor) != 0u ? fe.target_actor_x : fe.active_actor_x;
@@ -420,14 +380,6 @@ void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services
                 const bool focused = fe.active_element_mask == 0u || (fe.active_element_mask & (0x04u | 0x20u)) != 0u;
                 m_flush_lights.push_back({spx.x, spx.y, 0.25f, (focused ? 0.24f : 0.28f) * vhf, col.r, col.g, col.b,
                                           0.92f, sdk::kLightPrioritySecondaryAccent, 0u});
-            }
-            const bool volcanic = (fe.light_atlas == SceneAtlasMagma || fe.light_atlas == SceneAtlasVolcano);
-            const bool warm_hearth = (fe.region == SceneCamp || fe.light_atlas == SceneAtlasCamp ||
-                                      fe.light_atlas == SceneAtlasHearth || fe.light_atlas == SceneAtlasForge);
-            if (volcanic || warm_hearth) {
-                m_flush_lights.push_back({0.5f * vwf, 0.52f * vhf, 0.30f, 0.34f * vhf, 1.0f, volcanic ? 0.46f : 0.58f,
-                                          volcanic ? 0.16f : 0.22f, volcanic ? 0.72f : 0.78f,
-                                          sdk::kLightPriorityPersistentWorld, 0u});
             }
         }
     }
@@ -664,9 +616,6 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
     const f32 sx_4x3_min = wide_margin / vis_w;
     const f32 sx_4x3_max = (base_wf + wide_margin) / vis_w;
     const usize prim_total = page.prims.size();
-    const bool is_chrysm_scene =
-        eff_policy.hd_lighting && page.has_field_env && (page.field_env.flags & SceneEnvFlagChrysm) != 0u;
-    ChrysmLightAccum chrysm_accum{};
 
     BuildOwnerSupports(vram, ctx, eff_policy.hd_lighting);
 
@@ -703,16 +652,13 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
     };
 
     const auto append_prim_pass = [&](const RecordedPrim& prim, u64 tex_id, u8 blend, bool semi_flag, u8 abr_mode,
-                                      f32 alpha_val, f32 emissive_lift, u32 layer, const sdk::ScissorRect& scissor,
+                                      f32 alpha_val, u32 layer, const sdk::ScissorRect& scissor,
                                       const sdk::DrawMeta& meta, f32 fallback_depth, bool expand_wide_fade) {
         auto& slice = ensure_slice(layer, tex_id, blend, semi_flag, abr_mode, scissor, meta);
         const u32 local_base = static_cast<u32>(m_flush_vertices.size() - slice.vertex_offset);
         const sdk::Float3 normal = (meta.render_class == static_cast<u8>(sdk::RenderClass::Actor))
                                        ? sdk::Float3{0.0f, 0.35f, 0.94f}
                                        : sdk::Float3{0.0f, 1.0f, 0.0f};
-        const auto lift = [&](f32 c) noexcept -> f32 {
-            return emissive_lift > 1.0f ? std::min(c * emissive_lift, std::max(c, kEmissiveLiftCap)) : c;
-        };
 
         for (u8 i = 0u; i < prim.vertex_count; ++i) {
             const RecordedVertex& rv = page.vertices[static_cast<usize>(prim.first_vertex) + i];
@@ -729,9 +675,9 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
             const f32 inv_col = prim.textured ? (1.0f / 128.0f) : (1.0f / 255.0f);
             const sdk::ColorRGBA col =
                 (prim.textured && prim.raw_tex)
-                    ? sdk::ColorRGBA{lift(1.0f), lift(1.0f), lift(1.0f), alpha_val}
-                    : sdk::ColorRGBA{lift(static_cast<f32>(rv.r) * inv_col), lift(static_cast<f32>(rv.g) * inv_col),
-                                     lift(static_cast<f32>(rv.b) * inv_col), alpha_val};
+                    ? sdk::ColorRGBA{1.0f, 1.0f, 1.0f, alpha_val}
+                    : sdk::ColorRGBA{static_cast<f32>(rv.r) * inv_col, static_cast<f32>(rv.g) * inv_col,
+                                     static_cast<f32>(rv.b) * inv_col, alpha_val};
             const sdk::Float2 uv =
                 prim.textured ? sdk::Float2{rv.u * kInvPageDim, rv.v * kInvPageDim} : sdk::Float2{0.5f, 0.5f};
             m_flush_vertices.push_back(sdk::MeshVertex{world_pos, uv, col, normal});
@@ -797,36 +743,8 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
         const f32 fallback_depth =
             0.90f - ((prim_total > 1u ? static_cast<f32>(pi) / static_cast<f32>(prim_total - 1u) : 0.0f) * 0.80f);
 
-        bool is_chrysm_facet = false;
-        f32 emissive_lift = 1.0f;
-        if (eff_policy.hd_lighting && page.has_field_env && !ui_bucket && !expand_wide_fade &&
-            (is_chrysm_scene || is_additive_effect)) {
-            const sdk::ColorRGBA eff = SamplePrimEffectiveRgb(vram, page, prim);
-            if (is_chrysm_scene && !is_actor && prim.bucket != psx::DrawBucket::Backdrop) {
-                const bool vivid_violet = (eff.b > eff.g + 16.0f && eff.b > 140.0f) ||
-                                          (eff.b > 185.0f && eff.r > 165.0f && eff.b > eff.g + 8.0f);
-                const bool bright_add = is_additive_effect && (eff.b > 120.0f || (eff.r + eff.g + eff.b) > 360.0f);
-                if (vivid_violet || bright_add) {
-                    is_chrysm_facet = true;
-                    const f32 w = std::clamp((max_lx - min_lx) * (max_ly - min_ly), 4.0f, 4096.0f) *
-                                  (std::max(eff.b, eff.r) / 255.0f);
-                    chrysm_accum.sum_wx += 0.5f * (min_lx + max_lx) * w;
-                    chrysm_accum.sum_wy += 0.5f * (min_ly + max_ly) * w;
-                    chrysm_accum.sum_wz += MapViewZToDepthNdc(avg_vz, fallback_depth) * w;
-                    chrysm_accum.weight += w;
-                    chrysm_accum.min_x = std::min(chrysm_accum.min_x, min_lx);
-                    chrysm_accum.max_x = std::max(chrysm_accum.max_x, max_lx);
-                    chrysm_accum.min_y = std::min(chrysm_accum.min_y, min_ly);
-                    chrysm_accum.max_y = std::max(chrysm_accum.max_y, max_ly);
-                }
-            }
-            if (is_chrysm_facet || (is_additive_effect && std::max({eff.r, eff.g, eff.b}) >= 140.0f)) {
-                emissive_lift = kEmissiveLift;
-            }
-        }
-
         sdk::DrawMeta meta = BuildPrimDrawMeta(prim, layer, abr, ui_bucket, is_actor, is_additive_effect,
-                                               is_chrysm_facet, widescreen_active, min_lx, max_lx, base_wf);
+                                               widescreen_active, min_lx, max_lx, base_wf);
         if (eff_policy.hd_lighting) SetShadowMeta(meta, prim, base_hf);
         const psx::HiddenSlots hidden = eff_policy.hd_lighting ? prim.painted_shadow : psx::HiddenSlots{};
 
@@ -916,14 +834,14 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
         if (!(has_composed && m_resolved_comp.suppress_parent)) {
             if (!prim.textured) {
                 append_prim_pass(prim, kWhiteTextureId, prim.semi ? MapAbrToBlend(abr) : sdk::kBlendAlpha, prim.semi,
-                                 static_cast<u8>(abr), prim.semi ? SemiVertexAlpha(abr) : 1.0f, emissive_lift, layer,
-                                 scissor, meta, fallback_depth, expand_wide_fade);
+                                 static_cast<u8>(abr), prim.semi ? SemiVertexAlpha(abr) : 1.0f, layer, scissor, meta,
+                                 fallback_depth, expand_wide_fade);
             } else if (!prim.semi) {
                 if (const auto slot = vram.ResolveTexture(services, prim.tpage, prim.clut, prim.twin,
                                                           StpMaskMode::AllOpaque, hidden, ctx.frame_counter);
                     slot.has_value()) {
-                    append_prim_pass(prim, slot->tex_id, sdk::kBlendAlpha, false, 0u, 1.0f, emissive_lift, layer,
-                                     scissor, meta, fallback_depth, false);
+                    append_prim_pass(prim, slot->tex_id, sdk::kBlendAlpha, false, 0u, 1.0f, layer, scissor, meta,
+                                     fallback_depth, false);
                 }
             } else if (const auto stp1 = vram.ResolveTexture(services, prim.tpage, prim.clut, prim.twin,
                                                              StpMaskMode::Stp1Only, hidden, ctx.frame_counter);
@@ -932,13 +850,13 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
                     if (const auto stp0 = vram.ResolveTexture(services, prim.tpage, prim.clut, prim.twin,
                                                               StpMaskMode::Stp0Only, hidden, ctx.frame_counter);
                         stp0.has_value()) {
-                        append_prim_pass(prim, stp0->tex_id, sdk::kBlendAlpha, false, 0u, 1.0f, emissive_lift, layer,
-                                         scissor, meta, fallback_depth, false);
+                        append_prim_pass(prim, stp0->tex_id, sdk::kBlendAlpha, false, 0u, 1.0f, layer, scissor, meta,
+                                         fallback_depth, false);
                     }
                 }
                 if (stp1->has_stp1) {
                     append_prim_pass(prim, stp1->tex_id, MapAbrToBlend(abr), true, static_cast<u8>(abr),
-                                     SemiVertexAlpha(abr), emissive_lift, layer, scissor, meta, fallback_depth, false);
+                                     SemiVertexAlpha(abr), layer, scissor, meta, fallback_depth, false);
                 }
             }
         }
@@ -948,7 +866,7 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
     }
 
     SubmitEnvironmentAndAux(services, page, ctx.last_field_env, vw, vh, eff_policy, widescreen_active, wide_margin,
-                            vis_w, base_hf, ctx.warp_epoch, chrysm_accum);
+                            vis_w, base_hf, ctx.warp_epoch);
 
     m_flush_meshes.reserve(m_flush_slices.size());
     m_flush_meta.reserve(m_flush_slices.size());

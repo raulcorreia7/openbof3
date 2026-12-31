@@ -270,41 +270,34 @@ float3 TonemapAgx(float3 rgb, float headroom)
     return clamp(pow(max(outset, float3(0.0, 0.0, 0.0)), float3(2.2, 2.2, 2.2)), 0.0, 1.0) * h;
 }
 
-static const float kInvReinhardWhite = 1.6;
-static const float kInvAcesWhite = 3.16 / 2.54;
-static const float3 kInvAgxWhite = float3(1.69498102, 1.69432007, 1.69427920);
-static const float kInvKhronosWhite = 1.15062762;
+// Neutral 18%-grey midtone pre-exposure anchors for alternate tonemappers (zero SDR white-point inflation).
+static const float kReinhardMidtoneAnchor = 1.14728;
+static const float kAcesMidtoneAnchor = 0.723;
+static const float kAgxMidtoneAnchor = 0.84;
 
 // Scene curves operate on linear light. UI is composed at paper white after this transform.
 public float3 sceneTone(float3 lin, int toneMode, float headroom, bool sdr)
 {
     if (toneMode == 1)
     {
-        lin = TonemapReinhard(lin, headroom);
-        if (sdr)
-            lin *= kInvReinhardWhite;
+        lin = TonemapReinhard(lin * (sdr ? kReinhardMidtoneAnchor : 1.0), headroom);
     }
     else if (toneMode == 2)
     {
-        lin = TonemapAces(lin, headroom);
-        if (sdr)
-            lin *= kInvAcesWhite;
+        lin = TonemapAces(lin * (sdr ? kAcesMidtoneAnchor : 1.0), headroom);
     }
     else if (toneMode == 3)
     {
-        lin = TonemapAgx(lin, headroom);
-        if (sdr)
-            lin *= kInvAgxWhite;
+        lin = TonemapAgx(lin * (sdr ? kAgxMidtoneAnchor : 1.0), headroom);
     }
     else if (toneMode == 4)
     {
+        // Khronos PBR Neutral: strictly 1:1 below 0.76 linear with zero SDR white-point inflation.
         lin = tonemapKhronosPbrNeutral(lin, headroom);
-        if (sdr)
-            lin *= kInvKhronosWhite;
     }
     else
     {
         lin = clamp(lin, 0.0, headroom);
     }
-    return lin;
+    return clamp(lin, 0.0, headroom);
 }

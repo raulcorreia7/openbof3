@@ -24,6 +24,8 @@ inline constexpr u32 kMaxAreaCount = 200u;
 
 [[nodiscard]] u32 BossEncounterForIndex(u32 boss_index) noexcept;
 [[nodiscard]] u32 BossHomeAreaForEncounter(u32 encounter_id) noexcept;
+[[nodiscard]] i32 FindNearestAuthenticFieldBossActor(i32 origin_x, i32 origin_y, i32 dir_dx, i32 dir_dy,
+                                                     u32 encounter_id = 0u) noexcept;
 
 enum class TransitionKind : u8 {
     None = 0u,

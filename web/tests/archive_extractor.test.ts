@@ -14,55 +14,72 @@ import {
   resolveDiscMount,
   sanitizeArchivePath,
   stageEntriesToVFS,
-} from "../archive_extractor.mjs";
+  type ArchiveVFS,
+  type BinaryInput,
+  type ExtractedCacheStore,
+  type SevenZipAdapter,
+} from "../archive_extractor.ts";
 
-function makeMemoryFS() {
-  const files = new Map();
-  const dirs = new Set(["/"]);
+interface MemoryFS extends ArchiveVFS {
+  files: Map<string, Uint8Array>;
+  dirs: Set<string>;
+}
+
+function makeMemoryFS(): MemoryFS {
+  const files = new Map<string, Uint8Array>();
+  const dirs = new Set<string>(["/"]);
   return {
     files,
     dirs,
-    analyzePath(p) {
+    analyzePath(p: string) {
       return { exists: dirs.has(p) || files.has(p) };
     },
-    mkdir(p) {
+    mkdir(p: string) {
       dirs.add(p);
     },
-    mkdirTree(p) {
+    mkdirTree(p: string) {
       let cur = "";
       for (const part of p.split("/").filter(Boolean)) {
         cur += `/${part}`;
         dirs.add(cur);
       }
     },
-    writeFile(p, bytes) {
+    writeFile(p: string, bytes: Uint8Array) {
       files.set(p, new Uint8Array(bytes));
     },
-    readFile(p) {
-      if (!files.has(p)) throw new Error(`ENOENT: ${p}`);
-      return files.get(p);
+    readFile(p: string): BinaryInput {
+      const hit = files.get(p);
+      if (!hit) throw new Error(`ENOENT: ${p}`);
+      return hit;
     },
-    readdir(p) {
+    readdir(p: string): string[] {
       const prefix = p === "/" ? "/" : `${p}/`;
-      const names = new Set();
+      const names = new Set<string>();
       for (const k of [...dirs, ...files.keys()]) {
         if (k === p || !k.startsWith(prefix)) continue;
-        names.add(k.slice(prefix.length).split("/")[0]);
+        const head = k.slice(prefix.length).split("/")[0];
+        if (head) names.add(head);
       }
       return [".", "..", ...names];
     },
-    stat(p) {
+    stat(p: string) {
       return { mode: dirs.has(p) ? 0o040755 : 0o100644, isDir: dirs.has(p) };
     },
-    isDir(mode) {
+    isDir(mode: number) {
       return (mode & 0o170000) === 0o040000;
     },
   };
 }
 
-function buildZip(items) {
-  const localParts = [];
-  const centralParts = [];
+interface ZipBuildItem {
+  name: string;
+  data: string | Uint8Array | Buffer;
+  deflate: boolean;
+}
+
+function buildZip(items: ZipBuildItem[]): Uint8Array {
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
   let offset = 0;
   for (const item of items) {
     const nameBuf = Buffer.from(item.name, "utf8");
@@ -114,12 +131,12 @@ test("extracts deflate .zip, resolves case-insensitive .cue tracks, and caches b
     { name: "Disc/game.bin", data: Buffer.alloc(64, 0x2a), deflate: true },
   ]);
   const digest = crypto.createHash("sha256").update(zipBytes).digest("hex");
-  const cacheMap = new Map();
-  const cacheStore = {
-    async get(k) {
+  const cacheMap = new Map<string, Uint8Array>();
+  const cacheStore: ExtractedCacheStore = {
+    async get(k: string) {
       return cacheMap.get(k) ?? null;
     },
-    async put(k, v) {
+    async put(k: string, v: Uint8Array) {
       cacheMap.set(k, v);
     },
   };
@@ -134,7 +151,7 @@ test("extracts deflate .zip, resolves case-insensitive .cue tracks, and caches b
   assert.equal(first.format, "zip");
   assert.equal(first.cuePath, "/disc/Disc/game.cue");
   assert.equal(first.tracks.length, 1);
-  assert.equal(first.tracks[0].path, "/disc/Disc/game.bin");
+  assert.equal(first.tracks[0]?.path, "/disc/Disc/game.bin");
   assert.equal(first.fromExtractedCache, false);
 
   const second = await extractAndMountDisc({
@@ -170,18 +187,18 @@ test("rejects zip traversal and missing .cue tracks", async () => {
 
 test("extracts .7z via extract() and Emscripten 7z-wasm adapters with SHA-256 cache hit", async () => {
   const fake7z = new Uint8Array([...SEVEN_ZIP_MAGIC, 0x00, 0x04, 0x00, 0x00]);
-  const cacheMap = new Map();
-  const cacheStore = {
-    async get(k) {
+  const cacheMap = new Map<string, Uint8Array>();
+  const cacheStore: ExtractedCacheStore = {
+    async get(k: string) {
       return cacheMap.get(k) ?? null;
     },
-    async put(k, v) {
+    async put(k: string, v: Uint8Array) {
       cacheMap.set(k, v);
     },
   };
 
   let calls = 0;
-  const adapter = {
+  const adapter: SevenZipAdapter = {
     async extract() {
       calls += 1;
       return [{ path: "track.bin", data: new Uint8Array(32).fill(7) }];
@@ -215,9 +232,9 @@ test("extracts .7z via extract() and Emscripten 7z-wasm adapters with SHA-256 ca
       async createModule() {
         return {
           FS: emFs,
-          callMain(argv) {
+          callMain(argv: string[]) {
             assert.equal(argv[0], "x");
-            emFs.mkdirTree("/out/sub");
+            emFs.mkdirTree?.("/out/sub");
             emFs.writeFile("/out/sub/disc.iso", new Uint8Array(16).fill(3));
             return 0;
           },
@@ -226,7 +243,7 @@ test("extracts .7z via extract() and Emscripten 7z-wasm adapters with SHA-256 ca
     },
   });
   assert.equal(wasmEntries.length, 1);
-  assert.equal(wasmEntries[0].path, "sub/disc.iso");
+  assert.equal(wasmEntries[0]?.path, "sub/disc.iso");
 
   await assert.rejects(() => extract7zEntries(new Uint8Array([1, 2, 3, 4, 5, 6]), { adapter }), /signature/);
 });
@@ -264,7 +281,7 @@ test("resolves .7z with nested .bin/.cue and extracted disc or pack folders", as
   assert.equal(nested7z.kind, "cue");
   assert.equal(nested7z.cuePath, "/disc/USA/bof3.cue");
   assert.equal(nested7z.folderPath, "/disc/USA");
-  assert.equal(nested7z.tracks[0].path, "/disc/USA/bof3.bin");
+  assert.equal(nested7z.tracks[0]?.path, "/disc/USA/bof3.bin");
 
   // Extracted disc folder with single common wrapper dir.
   const wrappedFs = makeMemoryFS();
@@ -311,7 +328,7 @@ test("fetchDiscSourceFromUrl loads remote .cue with sibling .bin and folder mani
   const cueText = 'FILE "game.bin" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n';
   assert.deepEqual(parseCueReferences(cueText), [{ name: "game.bin", type: "BINARY" }]);
 
-  const routes = new Map([
+  const routes = new Map<string, Uint8Array>([
     ["https://example.invalid/disc/game.cue", new TextEncoder().encode(cueText)],
     ["https://example.invalid/disc/game.bin", new Uint8Array(48).fill(0x55)],
     [
@@ -326,9 +343,12 @@ test("fetchDiscSourceFromUrl loads remote .cue with sibling .bin and folder mani
     ["https://example.invalid/extracted/SLUS_004.22", new Uint8Array([1, 2, 3])],
     ["https://example.invalid/extracted/BIN/ETC/START.EMI", new Uint8Array([4, 5, 6, 7])],
   ]);
-  const fetchMock = async (u) => {
+  const fetchMock = async (u: string): Promise<Response> => {
     const body = routes.get(u);
-    return body ? new Response(body, { status: 200 }) : new Response("missing", { status: 404 });
+    if (!body) return new Response("missing", { status: 404 });
+    const copy = new Uint8Array(body.byteLength);
+    copy.set(body);
+    return new Response(copy.buffer, { status: 200 });
   };
 
   const cueMount = await fetchDiscSourceFromUrl({
@@ -340,7 +360,7 @@ test("fetchDiscSourceFromUrl loads remote .cue with sibling .bin and folder mani
   assert.equal(cueMount.kind, "cue");
   assert.equal(cueMount.format, "cue");
   assert.equal(cueMount.cuePath, "/disc/game.cue");
-  assert.equal(cueMount.tracks[0].path, "/disc/game.bin");
+  assert.equal(cueMount.tracks[0]?.path, "/disc/game.bin");
 
   const folderMount = await fetchDiscSourceFromUrl({
     url: "https://example.invalid/extracted/manifest.json",

@@ -74,21 +74,21 @@ struct alignas(16) ShaderInt4 {
 // Matches LightingBudget in lighting_budget.slang (64 bytes std140).
 struct alignas(16) LightingBudgetUbo {
     f32 hdr_headroom = 1.0f;
-    f32 world_additive_limit = 0.30f;
-    f32 battle_additive_limit = 0.11f;
-    f32 paper_shoulder = 0.72f;
+    f32 world_additive_limit = 0.12f;
+    f32 battle_additive_limit = 0.10f;
+    f32 paper_shoulder = 0.76f;
 
     f32 shadow_max_opacity = 0.74f;
-    f32 multi_bounce_lift = 0.18f;
-    f32 gi_ceiling = 0.32f;
-    f32 spell_accent_cap = 0.18f;
+    f32 multi_bounce_lift = 0.14f;
+    f32 gi_ceiling = 0.08f;
+    f32 spell_accent_cap = 0.16f;
 
-    f32 actor_paper_white_gain = 0.025f;
-    f32 actor_pigment_gain = 0.06f;
+    f32 actor_paper_white_gain = 0.015f;
+    f32 actor_pigment_gain = 0.04f;
     f32 actor_ink_threshold_lo = 0.10f;
     f32 actor_ink_threshold_hi = 0.24f;
 
-    f32 spec_cap = 0.18f;
+    f32 spec_cap = 0.12f;
     f32 bloom_threshold = 0.92f;
     f32 bloom_soft_knee = 0.25f;
     u32 budget_flags = kBudgetFlagPaperRoll;
@@ -171,18 +171,18 @@ struct alignas(16) OcclusionRevealUbo {
 [[nodiscard]] constexpr LightingBudgetUbo DefaultLightingBudget() noexcept {
     return LightingBudgetUbo{
         .hdr_headroom = 1.0f,
-        .world_additive_limit = 0.30f,
-        .battle_additive_limit = 0.11f,
-        .paper_shoulder = 0.72f,
+        .world_additive_limit = 0.12f,
+        .battle_additive_limit = 0.10f,
+        .paper_shoulder = 0.76f,
         .shadow_max_opacity = 0.74f,
-        .multi_bounce_lift = 0.18f,
-        .gi_ceiling = 0.32f,
-        .spell_accent_cap = 0.18f,
-        .actor_paper_white_gain = 0.025f,
-        .actor_pigment_gain = 0.06f,
+        .multi_bounce_lift = 0.14f,
+        .gi_ceiling = 0.08f,
+        .spell_accent_cap = 0.16f,
+        .actor_paper_white_gain = 0.015f,
+        .actor_pigment_gain = 0.04f,
         .actor_ink_threshold_lo = 0.10f,
         .actor_ink_threshold_hi = 0.24f,
-        .spec_cap = 0.18f,
+        .spec_cap = 0.12f,
         .bloom_threshold = 0.92f,
         .bloom_soft_knee = 0.25f,
         .budget_flags = kBudgetFlagPaperRoll,

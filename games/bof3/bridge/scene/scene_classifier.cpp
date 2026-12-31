@@ -218,10 +218,6 @@ SceneEnvironment FieldRegion() noexcept {
 u8 FieldEnvironmentFlags(bool paused) noexcept {
     u8 flags = static_cast<u8>(SceneEnvFlagHasClock | (paused ? SceneEnvFlagPaused : 0));
     switch (g_GameArea.area_id) {
-    case AREA_ID_DAUNA_MINE_INTRO:
-    case AREA_ID_DAUNA_MINE_WHELP:
-        flags |= SceneEnvFlagChrysm;
-        break;
     case AREA_ID_MYRIA_STATION_MYRIA_FIGHT:
         flags |= SceneEnvFlagLeftStage;
         break;

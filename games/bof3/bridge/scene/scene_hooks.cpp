@@ -356,16 +356,14 @@ f32 ResolveNearestCombatantViewZ(const FieldEnvironment& env, i16 sx, i16 sy) no
 }
 
 void PopulateFieldLeaderAura(FieldEnvironment* env) noexcept {
-    constexpr u8 kChrysmOrPoisonHint = 3u;
-    const bool poisoned = IsAnyPartyMemberPoisoned();
-    const bool chrysm_room = (env->flags & SceneEnvFlagChrysm) != 0u;
-    if (!poisoned && !chrysm_room) return;
+    constexpr u8 kPoisonHint = 3u;
+    if (!IsAnyPartyMemberPoisoned()) return;
     env->combatants[0] = {
         .screen_x = env->foot_x,
         .screen_y = env->foot_y,
-        .status_flags = poisoned ? static_cast<u16>(STATUS_POISONED) : u16{0u},
-        .aura_flags = static_cast<u16>(SceneAuraActive | (poisoned ? 0u : SceneAuraStatBuff)),
-        .form_or_stat_hint = kChrysmOrPoisonHint,
+        .status_flags = static_cast<u16>(STATUS_POISONED),
+        .aura_flags = static_cast<u16>(SceneAuraActive),
+        .form_or_stat_hint = kPoisonHint,
         .surface = {},
         .view_z = env->foot_view_z,
     };

@@ -360,7 +360,6 @@ u16 VramTextureCache::SampleTexelRgb555(u16 tpage, u16 clut, u32 twin, f32 u_f, 
     const u8 idx = src_bytes[((page_x << 1) + eu) & ((kVramW * 2) - 1)];
     return hidden.Contains(idx) ? 0u : clut_row[(clut_x + static_cast<i32>(idx)) & kVramXMask];
 }
-
 u32 VramTextureCache::SelectEvictionVictim() noexcept {
     const usize count = m_tex_slots.size();
     if (count == 0u) return 0u;

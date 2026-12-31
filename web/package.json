@@ -1,0 +1,11 @@
+{
+  "name": "openbof-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "deno check --config tsconfig.json sources_loader.ts archive_extractor.ts app.ts smoke.ts tests/sources_loader.test.ts tests/archive_extractor.test.ts",
+    "test": "node --test tests/*.test.ts",
+    "smoke": "node smoke.ts"
+  }
+}

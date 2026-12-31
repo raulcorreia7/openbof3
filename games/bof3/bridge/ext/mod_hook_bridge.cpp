@@ -13,18 +13,125 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <charconv>
 #include <cmath>
 #include <format>
 #include <limits>
 #include <utility>
 #include <vector>
 
+extern "C" {
+#include "game/character.h"
+#include "game/gene.h"
+#include "menu/save_data.h"
+#include "scenario/party.h"
+#include "slus/data.h"
+}
+
 namespace bof3::bridge {
 namespace {
 
 using ::core::f64;
+using ::core::Opt;
 using ::core::Str;
 using ::core::StrID;
+using ::core::u32;
+
+constexpr u32 kMasterIdCount = static_cast<u32>(MASTER_MERYLEEP) + 1u;
+constexpr i64 kVanillaZennyCap = 999999;
+
+[[nodiscard]] bool EqualsIgnoreCase(StrView a, StrView b) noexcept {
+    if (a.size() != b.size()) return false;
+    for (usize i = 0u; i < a.size(); ++i) {
+        const auto ca = static_cast<unsigned char>(a[i]);
+        const auto cb = static_cast<unsigned char>(b[i]);
+        if (std::tolower(ca) != std::tolower(cb)) return false;
+    }
+    return true;
+}
+
+[[nodiscard]] Opt<u32> ParseBoundedIndex(StrView text, StrView prefix, u32 limit) noexcept {
+    if (text.size() > prefix.size() && EqualsIgnoreCase(text.substr(0u, prefix.size()), prefix)) {
+        text.remove_prefix(prefix.size());
+    }
+    if (text.empty()) return std::nullopt;
+    u32 val = 0u;
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), val);
+    if (ec != std::errc{} || ptr != text.data() + text.size() || val >= limit) return std::nullopt;
+    return val;
+}
+
+[[nodiscard]] Opt<u32> ResolveGeneId(StrView id) noexcept {
+    static constexpr std::array<StrView, GENE_ID_COUNT> kGeneNames{{
+        "flame",
+        "frost",
+        "thunder",
+        "shadow",
+        "radiance",
+        "force",
+        "defender",
+        "eldritch",
+        "miracle",
+        "gross",
+        "thorn",
+        "reverse",
+        "mutant",
+        "unknown",
+        "trance",
+        "failure",
+        "fusion",
+        "infinity",
+    }};
+    for (u32 i = 0u; i < kGeneNames.size(); ++i) {
+        if (EqualsIgnoreCase(id, kGeneNames[i])) return i;
+    }
+    return ParseBoundedIndex(id, "gene_", GENE_ID_COUNT);
+}
+
+[[nodiscard]] Opt<u32> ResolveMasterId(StrView id) noexcept {
+    static constexpr std::array<StrView, kMasterIdCount> kMasterNames{{
+        "bunyan",
+        "mygas",
+        "yggdrasil",
+        "dlonzo",
+        "fahl",
+        "durandal",
+        "giotto",
+        "hondara",
+        "emitai",
+        "deis",
+        "hachio",
+        "bais",
+        "lang",
+        "lee",
+        "wynn",
+        "ladon",
+        "meryleep",
+    }};
+    for (u32 i = 0u; i < kMasterNames.size(); ++i) {
+        if (EqualsIgnoreCase(id, kMasterNames[i])) return i;
+    }
+    return ParseBoundedIndex(id, "master_", kMasterIdCount);
+}
+
+[[nodiscard]] Opt<usize> ResolveCharacterSlot(std::span<const sim::LuauScalar> args, usize index) noexcept {
+    if (index >= args.size() || std::holds_alternative<std::monostate>(args[index])) {
+        const u8 leader_id = g_SaveData.party.order[PARTY_ORDER_FIELD][0];
+        if (leader_id < CHAR_ID_SLOT_COUNT && g_CharSlot[leader_id] < CHAR_INDEX_COUNT) {
+            return static_cast<usize>(g_CharSlot[leader_id]);
+        }
+        return static_cast<usize>(CHAR_INDEX_RYU);
+    }
+    const auto* n = std::get_if<f64>(&args[index]);
+    if (n == nullptr || !std::isfinite(*n) || *n < 0.0) return std::nullopt;
+    const i64 raw = static_cast<i64>(std::llround(*n));
+    if (raw >= 0 && raw < CHAR_INDEX_COUNT) return static_cast<usize>(raw);
+    if (raw >= 0 && raw < CHAR_ID_SLOT_COUNT && g_CharSlot[raw] < CHAR_INDEX_COUNT) {
+        return static_cast<usize>(g_CharSlot[raw]);
+    }
+    return std::nullopt;
+}
 
 ModHostBinding s_host{};
 
@@ -253,6 +360,63 @@ i64 DispatchModCap(StrView key, i64 default_value) noexcept {
 }
 
 void RegisterBof3GameLuauApi(sim::LuauHost& luau) {
+    luau.RegisterHostFunction(
+        "bof3_game", "zenny",
+        [](StrView, std::span<const sim::LuauScalar>) -> ::core::Expected<std::vector<sim::LuauScalar>, Str> {
+            return std::vector<sim::LuauScalar>{static_cast<f64>(g_SaveData.zenny)};
+        });
+
+    luau.RegisterHostFunction(
+        "bof3_game", "add_zenny",
+        [](StrView, std::span<const sim::LuauScalar> args) -> ::core::Expected<std::vector<sim::LuauScalar>, Str> {
+            if (!HookSystem::Policy().mod_hooks) {
+                return std::vector<sim::LuauScalar>{static_cast<f64>(g_SaveData.zenny)};
+            }
+            const i64 delta = static_cast<i64>(std::llround(ScalarToNumber(args, 0u, 0.0)));
+            const i64 max_u32 = static_cast<i64>(std::numeric_limits<u32>::max());
+            const i64 cap = std::clamp<i64>(DispatchModCap("zenny", kVanillaZennyCap), 0, max_u32);
+            const i64 current = static_cast<i64>(g_SaveData.zenny);
+            const i64 next = std::clamp<i64>(current + delta, 0, cap);
+            if (next > current) {
+                const i64 earned = static_cast<i64>(g_SaveData.total_zenny_earned) + (next - current);
+                g_SaveData.total_zenny_earned = static_cast<u32>(std::min<i64>(earned, max_u32));
+            }
+            g_SaveData.zenny = static_cast<u32>(next);
+            return std::vector<sim::LuauScalar>{static_cast<f64>(g_SaveData.zenny)};
+        });
+
+    luau.RegisterHostFunction(
+        "bof3_game", "unlock_gene",
+        [](StrView, std::span<const sim::LuauScalar> args) -> ::core::Expected<std::vector<sim::LuauScalar>, Str> {
+            if (!HookSystem::Policy().mod_hooks) return std::vector<sim::LuauScalar>{false};
+            const Str gene_id = ScalarToString(args, 0u);
+            const Opt<u32> idx = ResolveGeneId(gene_id);
+            if (!idx.has_value()) return std::vector<sim::LuauScalar>{false};
+            if (!ResolveCharacterSlot(args, 1u).has_value()) return std::vector<sim::LuauScalar>{false};
+            g_SaveData.found_genes |= (1u << *idx);
+            return std::vector<sim::LuauScalar>{true};
+        });
+
+    luau.RegisterHostFunction(
+        "bof3_game", "enroll_master",
+        [](StrView, std::span<const sim::LuauScalar> args) -> ::core::Expected<std::vector<sim::LuauScalar>, Str> {
+            if (!HookSystem::Policy().mod_hooks) return std::vector<sim::LuauScalar>{false};
+            const Str master_id = ScalarToString(args, 0u);
+            const Opt<u32> idx = ResolveMasterId(master_id);
+            const Opt<usize> slot = ResolveCharacterSlot(args, 1u);
+            if (!idx.has_value() || !slot.has_value()) return std::vector<sim::LuauScalar>{false};
+            const usize byte_idx = static_cast<usize>(*idx >> 3u);
+            const u8 bit = static_cast<u8>(1u << (*idx & 7u));
+            if (byte_idx < MASTER_FLAG_BYTES) {
+                g_SaveData.masters_met[byte_idx] |= bit;
+                g_SaveData.masters_apprenticed[byte_idx] |= bit;
+            }
+            Character& chr = g_SaveData.characters[*slot];
+            chr.master_id = static_cast<u8>(*idx);
+            chr.master_level = chr.level;
+            return std::vector<sim::LuauScalar>{true};
+        });
+
     luau.RegisterHostFunction(
         "bof3_game", "get_limit",
         [](StrView, std::span<const sim::LuauScalar> args) -> ::core::Expected<std::vector<sim::LuauScalar>, Str> {
