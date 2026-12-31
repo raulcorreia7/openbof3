@@ -30,6 +30,7 @@ Expected<DecodedTextureAsset, SemanticError> DecodeTextureBytes(ByteSpan bytes, 
         out.vk_format = hdr->vk_format;
         out.from_ktx2 = true;
         out.rgba8 = hdr->rgba8_level0;
+        out.additional_mips = hdr->additional_mips;
         return out;
     }
 

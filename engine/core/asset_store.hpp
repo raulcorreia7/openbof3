@@ -241,6 +241,12 @@ struct VfsSemanticHit {
 [[nodiscard]] Expected<VfsSemanticHit, SemanticError>
 ResolveSemanticPath(const io::Vfs& vfs, SemanticNamespace ns, StrView logical_id, MovieResolveOptions movie_opts = {});
 
+struct DecodedTextureMip {
+    u32 width = 0u;
+    u32 height = 0u;
+    std::vector<byte> rgba8;
+};
+
 // Concrete semantic loaders and bounded parsers across the 11 namespaces.
 struct DecodedTextureAsset {
     Str path;
@@ -252,6 +258,8 @@ struct DecodedTextureAsset {
     u32 vk_format = 0u;
     bool from_ktx2 = false;
     std::vector<byte> rgba8;
+    // Decoded levels 1..N in descending resolution. Level zero stays in rgba8.
+    std::vector<DecodedTextureMip> additional_mips;
 };
 
 [[nodiscard]] Expected<DecodedTextureAsset, SemanticError> LoadSemanticTexture(const SemanticVfs& vfs,

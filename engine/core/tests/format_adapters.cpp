@@ -278,7 +278,8 @@ TEST_CASE("semantic_vfs: winning-mount precedence, cross-mount confinement, and 
                               "http://example.invalid/x.png", "sub/%2e%2e/x.png"})
         CHECK_FALSE(IsSafeConfinedRelativeRef(bad));
 
-    const auto ktx_b = MakeKtx2(37u, 1u, 1u, 1u, {{0x11, 0x22, 0x33, 0xFF}});
+    const auto ktx_b =
+        MakeKtx2(37u, 5u, 3u, 3u, {std::vector<u8>(60u, 0x11), std::vector<u8>(8u, 0x55), std::vector<u8>(4u, 0x22)});
     const std::vector<byte> png_b(reinterpret_cast<const byte*>(kRed1x1Png),
                                   reinterpret_cast<const byte*>(kRed1x1Png) + sizeof(kRed1x1Png));
     auto ma = io::MakeMemoryMount({{"assets/textures/hero.ktx2", ktx_b}, {"assets/textures/only_base.ktx2", ktx_b}});
@@ -294,6 +295,11 @@ TEST_CASE("semantic_vfs: winning-mount precedence, cross-mount confinement, and 
     const auto lh = LoadSemanticTexture(svfs, "hero");
     const auto lb = LoadSemanticTexture(svfs, "only_base");
     CHECK((lh && !lh->from_ktx2 && lh->rgba8[0] == byte{0xFF} && lb && lb->from_ktx2 && lb->rgba8[0] == byte{0x11}));
+    REQUIRE((lb && lb->mip_count == 3u && lb->additional_mips.size() == 2u));
+    const auto& half = lb->additional_mips.front();
+    const auto& last = lb->additional_mips.back();
+    CHECK((half.width == 2u && half.height == 1u && half.rgba8 == std::vector<byte>(8u, byte{0x55})));
+    CHECK((last.width == 1u && last.height == 1u && last.rgba8 == std::vector<byte>(4u, byte{0x22})));
     CHECK((svfs.BumpGeneration(idb) && svfs.PublishedGeneration() > 0u &&
            svfs.ReadPrimary(*hero).error() == SemanticError::CrossMountEscape));
     (void)svfs.AddMount(*mr, 10, "pack.rival");
