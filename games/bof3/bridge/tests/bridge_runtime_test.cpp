@@ -4,14 +4,24 @@
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/runtime.hpp>
 
+#include "compat/kernel/kernel.h"
 #include "compat/state/snapshot.h"
-#include "games/bof3/bridge/decomp_module_host.hpp"
-#include "games/bof3/bridge/emi_bridge.hpp"
-#include "games/bof3/bridge/extended_state.hpp"
-#include "games/bof3/bridge/hook_bridge.hpp"
-#include "games/bof3/bridge/mod_hook_bridge.hpp"
-#include "games/bof3/bridge/openbof_video_bridge.hpp"
-#include "games/bof3/bridge/text_i18n_bridge.hpp"
+#include "games/bof3/bridge/ext/emi_bridge.hpp"
+#include "games/bof3/bridge/ext/enhancement_policy.hpp"
+#include "games/bof3/bridge/ext/hook_bridge.hpp"
+#include "games/bof3/bridge/ext/mod_hook_bridge.hpp"
+#include "games/bof3/bridge/ext/sprite_composition.hpp"
+#include "games/bof3/bridge/ext/text_i18n_bridge.hpp"
+#include "games/bof3/bridge/ext/ui_rml_bridge.hpp"
+#include "games/bof3/bridge/host/decomp_module_host.hpp"
+#include "games/bof3/bridge/host/dev_bridge.hpp"
+#include "games/bof3/bridge/scene/scene_classifier.hpp"
+#include "games/bof3/bridge/scene/scene_transition.hpp"
+#include "games/bof3/bridge/state/extended_state.hpp"
+#include "games/bof3/bridge/state/native_runtime.hpp"
+#include "games/bof3/bridge/state/snapshot_codec.hpp"
+#include "games/bof3/bridge/video/video_bridge.hpp"
+#include "games/bof3/bridge/video/vram_texture_cache.hpp"
 #include "games/bof3/disc_catalog.h"
 #include "games/bof3/mod_hook_table.h"
 
@@ -21,9 +31,11 @@
 #include <cstdint>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <libapi.h>
 #include <sdk/contract.hpp>
 #include <sdk/game_api.h>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -587,6 +599,749 @@ TEST_CASE("VideoBridge shifts mirrored POLY_FT4 UVs +1 without double-shifting 2
     REQUIRE(uv.verts >= 4u);
     CHECK(uv.min_u == doctest::Approx(0.0f / 256.0f).epsilon(1e-4));
     CHECK(uv.max_u == doctest::Approx(4.0f / 256.0f).epsilon(1e-4));
+}
+
+TEST_CASE("CARD2 PsyQ compatibility ABI uses void signatures matching libcard") {
+    static_assert(std::is_same_v<decltype(&InitCARD2), void (*)(psx_long_t)>);
+    static_assert(std::is_same_v<decltype(&StartCARD2), void (*)()>);
+    static_assert(std::is_same_v<decltype(&StopCARD2), void (*)()>);
+    static_assert(std::is_same_v<decltype(&_ExitCard), void (*)()>);
+    InitCARD2(1);
+    StartCARD2();
+    StopCARD2();
+    _ExitCard();
+    CHECK(true);
+}
+
+TEST_CASE("SpriteComposition supports v1/v2 JSON/TOML, animation, flipping, inheritance, callbacks, and vanilla") {
+    SpriteCompositionRegistry reg;
+    Str err;
+
+    // Schema v1 dictionary compatibility (extensions.json).
+    constexpr StrView kV1Json = R"({
+        "schema": 1,
+        "boss_wing_v1": {
+            "area": 120,
+            "encounter": 35,
+            "suppress": false,
+            "covered_sides": 2,
+            "tiles": [
+                {"id": 10, "rel_x": -8, "rel_y": -12, "w": 16, "h": 24, "side": "back", "layer": "behind", "indexed": true}
+            ]
+        }
+    })";
+    REQUIRE_MESSAGE(reg.LoadJson(kV1Json, &err), err);
+    CHECK(reg.RuleCount() == 1u);
+
+    // Schema v2 TOML with animation frames, subpixel anchoring, Z-bias, inheritance, and callback hook.
+    constexpr StrView kV2Toml = R"(
+schema = 2
+
+[[rules]]
+id = "entity_wings_v2"
+priority = 10
+op = "attach"
+suppress_sides = "back"
+
+[rules.match]
+encounter = [35]
+pose = [4]
+
+[[rules.parts]]
+id = 20
+op = "attach"
+layer = "behind"
+z_bias = -2
+anchor_x = 4
+anchor_y = 6
+rel_x = -2
+rel_y = -4
+sub_x = 0.25
+sub_y = 0.5
+w = 12
+h = 16
+flip_aware = true
+indexed = true
+texture_path = "sprites/wings.png"
+inherit = ["clut", "hit_flash", "status_tint", "fade", "lighting", "shadow"]
+ticks_per_frame = 2
+luau_callback = "test.flap"
+frames = [
+    { u = 0, v = 0, w = 12, h = 16, rel_x = 0, rel_y = 0 },
+    { u = 12, v = 0, w = 12, h = 16, rel_x = 1, rel_y = -1 }
+]
+
+[[rules.parts]]
+id = 21
+op = "replace"
+layer = "overlay"
+z_bias = 5
+anchor_x = 0
+anchor_y = 0
+w = 8
+h = 8
+inherit = ["fade"]
+)";
+    REQUIRE_MESSAGE(reg.LoadToml(kV2Toml, &err), err);
+    CHECK(reg.RuleCount() == 2u);
+
+    struct CallbackSpy {
+        u32 calls = 0u;
+    } spy{};
+    reg.SetCallback(
+        [](void* ud, StrView name, const SpriteComposeContext&, const SpritePartSpec&, SpritePartAdjustment& out) {
+            if (name != "test.flap") return false;
+            ++static_cast<CallbackSpy*>(ud)->calls;
+            out.offset_x = 0.5f;
+            return true;
+        },
+        &spy);
+
+    SpriteComposeContext ctx{};
+    ctx.state = {.tick = 3u, .area = 120u, .pose = 4u, .encounter = 35u, .active = true};
+    ctx.owner_name = 0x1234u;
+    ctx.tpage = 0x15u;
+    ctx.clut = 0x220u;
+    ctx.parent_w = 32;
+    ctx.parent_h = 40;
+    ctx.flipped_x = true;
+    ctx.entity = {
+        .owner_name = 0x1234u,
+        .tpage = 0x15u,
+        .clut = 0x220u,
+        .tint_r = 0.5f,
+        .tint_g = 1.0f,
+        .tint_b = 0.75f,
+        .hit_flash = 0.8f,
+        .fade_alpha = 0.5f,
+        .view_z = 420.0f,
+        .support_y = 180.0f,
+        .battle_role = 2u,
+        .flipped_x = true,
+    };
+
+    ResolvedSpriteComposition resolved;
+    reg.Resolve(ctx, resolved);
+    REQUIRE(resolved.parts.size() == 3u);
+    CHECK(resolved.has_replacement);
+    CHECK(resolved.suppressed_sides == static_cast<u8>(SpriteSideMask::Back));
+    CHECK(spy.calls == 1u);
+
+    // Ordered by layer then z_bias: part 20 (Behind/-2), part 10 (Behind/0), part 21 (Overlay/5).
+    CHECK((resolved.parts[0].id == 20u && resolved.parts[0].frame_index == 1u));
+    CHECK(resolved.parts[0].clut == 0x220u);
+    CHECK(resolved.parts[0].hit_flash == doctest::Approx(0.8f));
+    CHECK(resolved.parts[0].tint_r == doctest::Approx(0.5f));
+    CHECK(resolved.parts[0].alpha == doctest::Approx(0.5f));
+    // Flipped X: parent_w(32) - (anchor(4) + rel(-2+1) - pivot(0)) - part_w(12) - (sub(0.25) + adj(0.5)) = 16.25.
+    CHECK(resolved.parts[0].draw_x == doctest::Approx(16.25f));
+    CHECK(resolved.parts[1].id == 10u);
+    CHECK(resolved.parts[2].id == 21u);
+    // Part 21 inherits only fade, not hit_flash or status_tint.
+    CHECK((resolved.parts[2].hit_flash == doctest::Approx(0.0f) && resolved.parts[2].tint_r == doctest::Approx(1.0f)));
+    CHECK(resolved.parts[2].alpha == doctest::Approx(0.5f));
+
+    // Strict --vanilla bypass returns zero parts and zero suppression.
+    ctx.vanilla = true;
+    reg.Resolve(ctx, resolved);
+    CHECK((resolved.parts.empty() && !resolved.suppress_parent && resolved.suppressed_sides == 0u));
+
+    // Path traversal rejection.
+    constexpr StrView kBadPathJson = R"({"rules":[{"parts":[{"texture_path":"../secret.png"}]}]})";
+    CHECK_FALSE(reg.LoadJson(kBadPathJson, &err));
+    constexpr StrView kAbsPathJson = R"({"rules":[{"parts":[{"texture_path":"/abs/sprite.png"}]}]})";
+    CHECK_FALSE(reg.LoadJson(kAbsPathJson, &err));
+    CHECK_FALSE(IsSafeRelativeSpritePath("dir\\escape.png"));
+    CHECK_FALSE(IsSafeRelativeSpritePath("C:drive.png"));
+
+    // Zero artificial cap: 32 parts resolve intact without truncation at legacy 16-part cap.
+    SpriteCompositionRegistry many;
+    SpriteCompositionRule rule{.id = "many_parts", .enabled = true};
+    for (u32 i = 0u; i < 32u; ++i) {
+        rule.parts.push_back(SpritePartSpec{.id = i, .w = 4u, .h = 4u});
+    }
+    many.AddRule(std::move(rule));
+    ctx.vanilla = false;
+    many.Resolve(ctx, resolved);
+    CHECK(resolved.parts.size() == 32u);
+}
+
+TEST_CASE("DevBridge studio sandbox commands validate inputs and forward VisualDiagnosticsConfig") {
+    struct DevSpy {
+        bool vanilla = false;
+        u32 diag_calls = 0u;
+        VisualDiagnosticsConfig last{};
+    } spy{};
+
+    DevBridge dev;
+    dev.SetCallbacks({
+        .user_data = &spy,
+        .set_vanilla = [](void* ud, bool flag) { static_cast<DevSpy*>(ud)->vanilla = flag; },
+        .set_visual_diag =
+            [](void* ud, const VisualDiagnosticsConfig& cfg) {
+                auto* s = static_cast<DevSpy*>(ud);
+                ++s->diag_calls;
+                s->last = cfg;
+            },
+    });
+
+    std::array<char, 256> reply{};
+    usize reply_len = 0u;
+
+    CHECK(BossEncounterForIndex(0u) == 1u);
+    CHECK(BossEncounterForIndex(34u) == 55u);
+    CHECK(BossEncounterForIndex(35u) == 0u);
+    for (u32 idx = 0u; idx < kAuthenticBossCount; ++idx) {
+        const u32 enc = BossEncounterForIndex(idx);
+        CHECK(enc > 0u);
+        CHECK(BossHomeAreaForEncounter(enc) > 0u);
+    }
+    CHECK(BossHomeAreaForEncounter(1u) == 24u);
+    CHECK(BossHomeAreaForEncounter(35u) == 120u);
+    CHECK(BossHomeAreaForEncounter(55u) == 198u);
+    CHECK(ComputeModuleBuildFingerprint() != 0u);
+    CHECK(dev.Execute("boss 35", reply.data(), reply.size(), &reply_len));
+    CHECK(StrView{reply.data()}.starts_with("err:"));
+
+    CHECK(dev.Execute("ab_toggle", reply.data(), reply.size(), &reply_len));
+    CHECK((spy.vanilla && dev.Diagnostics().vanilla && StrView{reply.data()}.find("vanilla") != StrView::npos));
+    CHECK(dev.Execute("ab_toggle", reply.data(), reply.size(), &reply_len));
+    CHECK_FALSE(spy.vanilla);
+
+    CHECK(dev.Execute("occlusion crystal 0.8 0.3", reply.data(), reply.size(), &reply_len));
+    CHECK(spy.last.occlusion_mode == 5u);
+    CHECK(spy.last.occlusion_strength == doctest::Approx(0.8f));
+    CHECK(spy.last.occlusion_softness == doctest::Approx(0.3f));
+
+    CHECK(dev.Execute("wind reduced", reply.data(), reply.size(), &reply_len));
+    CHECK(spy.last.wind_mode == WindMode::Reduced);
+
+    CHECK(dev.Execute("diag shadows off", reply.data(), reply.size(), &reply_len));
+    CHECK_FALSE(spy.last.shadows_enabled);
+    CHECK(dev.Execute("diag reset", reply.data(), reply.size(), &reply_len));
+    CHECK((spy.last.shadows_enabled && spy.last.occlusion_mode == 1u && spy.last.wind_mode == WindMode::On));
+    CHECK(spy.diag_calls >= 5u);
+}
+
+TEST_CASE("RuntimeLifecycleRegistry scales beyond 16 entries and ResetRestoredOrderingTables is safe") {
+    RuntimeLifecycleRegistry reg;
+    static constexpr std::array<StrView, 20> kNames{{
+        "e0",  "e1",  "e2",  "e3",  "e4",  "e5",  "e6",  "e7",  "e8",  "e9",
+        "e10", "e11", "e12", "e13", "e14", "e15", "e16", "e17", "e18", "e19",
+    }};
+    for (StrView name : kNames) {
+        CHECK(reg.Register(name, {}));
+    }
+    CHECK(reg.Count() == 20u);
+    reg.Unregister("e10");
+    CHECK(reg.Count() == 19u);
+    reg.Clear();
+    CHECK(reg.Count() == 0u);
+
+    ResetRestoredOrderingTables();
+    RebuildRestoredScenePackets();
+    CHECK(true);
+}
+
+TEST_CASE("EnhancementPolicy gates vanilla and granular enhanced domains cleanly") {
+    CHECK(kVanillaPolicy.IsVanilla());
+    CHECK_FALSE(kEnhancedPolicy.IsVanilla());
+    CHECK(EnhancementPolicyForMode(true) == kVanillaPolicy);
+    CHECK(EnhancementPolicyForMode(false) == kEnhancedPolicy);
+
+    HookSystem::ResetAll();
+    HookSystem::SetReplacedUiScreensMask(1u << static_cast<u32>(UiScreenId::FieldHud));
+
+    // Disable only document UI overlay and i18n while keeping extended limits enabled.
+    EnhancementPolicy selective = kEnhancedPolicy;
+    selective.rmlui_overlay = false;
+    selective.i18n = false;
+    CHECK_FALSE(selective.IsVanilla());
+    HookSystem::SetEnhancementPolicy(selective);
+    CHECK(HookSystem::Policy() == selective);
+    CHECK_FALSE(HookSystem::IsVanillaMode());
+    CHECK_FALSE(HookSystem::ShouldSuppressUiScreen(UiScreenId::FieldHud));
+    CHECK(ActiveTextI18nBridge().IsVanillaMode());
+    CHECK(HookSystem::Caps::Get("hp", 999) > 999);
+
+    // Disable extended limits and mod hooks -> strict retail cap preserved.
+    selective.extended_limits = false;
+    selective.mod_hooks = false;
+    HookSystem::SetEnhancementPolicy(selective);
+    CHECK(HookSystem::Caps::Get("hp", 999) == 999);
+
+    // Strict vanilla policy disables every enhancement simultaneously.
+    HookSystem::SetEnhancementPolicy(kVanillaPolicy);
+    CHECK(HookSystem::IsVanillaMode());
+    CHECK_FALSE(HookSystem::ShouldSuppressUiScreen(UiScreenId::FieldHud));
+    CHECK(ActiveTextI18nBridge().IsVanillaMode());
+    CHECK(HookSystem::Caps::Get("hp", 999) == 999);
+
+    // DecompGameHost propagates EnhancementPolicy as single source of truth.
+    DecompGameHost host;
+    CHECK(host.Init(nullptr));
+    host.SetEnhancementPolicy(kVanillaPolicy);
+    CHECK(host.IsVanillaMode());
+    CHECK(host.Policy() == kVanillaPolicy);
+    CHECK_FALSE(ActiveSpriteCompositionRegistry().IsEnabled());
+    CHECK(HookSystem::IsVanillaMode());
+
+    host.SetEnhancementPolicy(kEnhancedPolicy);
+    CHECK_FALSE(host.IsVanillaMode());
+    CHECK(host.Policy() == kEnhancedPolicy);
+    CHECK(ActiveSpriteCompositionRegistry().IsEnabled());
+    CHECK_FALSE(HookSystem::IsVanillaMode());
+    CHECK_FALSE(ActiveTextI18nBridge().IsVanillaMode());
+
+    HookSystem::ResetAll();
+    HookSystem::SetEnhancementPolicy(kEnhancedPolicy);
+}
+
+TEST_CASE("SceneTransitionController Query() validates preconditions with zero state mutation before Execute()") {
+    SceneTransitionController ctrl;
+    const WorldState before = ReadWorldState();
+
+    const auto check_rejected = [&](const SceneTransitionRequest& req, TransitionRejectReason expected) {
+        const TransitionQueryResult q = ctrl.Query(req);
+        CHECK_FALSE(q.allowed);
+        CHECK(q.reason == expected);
+        CHECK_FALSE(TransitionRejectReasonName(q.reason).empty());
+        const TransitionQueryResult ex = ctrl.Execute(req);
+        CHECK_FALSE(ex.allowed);
+        CHECK(ex.reason == expected);
+        CHECK(ctrl.Pending().kind == TransitionKind::None);
+        CHECK(ctrl.Pending().ticks_remaining == 0);
+    };
+
+    check_rejected(SceneTransitionRequest{.kind = TransitionKind::None}, TransitionRejectReason::InvalidKind);
+    check_rejected(SceneTransitionRequest{.kind = TransitionKind::Warp, .area_id = kMaxAreaCount},
+                   TransitionRejectReason::InvalidArea);
+    check_rejected(SceneTransitionRequest{.kind = TransitionKind::EnterBattle, .encounter_id = 0u},
+                   TransitionRejectReason::InvalidEncounter);
+    check_rejected(SceneTransitionRequest{.kind = TransitionKind::EnterBoss, .boss_index = kAuthenticBossCount},
+                   TransitionRejectReason::InvalidBossIndex);
+    check_rejected(SceneTransitionRequest{.kind = TransitionKind::SpellSandbox, .encounter_id = 36u, .spell_id = 0u},
+                   TransitionRejectReason::InvalidSpell);
+    check_rejected(
+        SceneTransitionRequest{
+            .kind = TransitionKind::SpellSandbox, .encounter_id = 36u, .spell_id = 105u, .caster_id = 99},
+        TransitionRejectReason::InvalidCaster);
+    check_rejected(SceneTransitionRequest{.kind = TransitionKind::EnterBoss,
+                                          .boss_index = 0u,
+                                          .require_enhanced_policy = true,
+                                          .policy = kVanillaPolicy},
+                   TransitionRejectReason::BlockedByVanillaPolicy);
+
+    // Valid arguments while decomp is not in Game_UpdateMain fail with InvalidMode and zero mutation.
+    check_rejected(SceneTransitionRequest{.kind = TransitionKind::Warp, .area_id = 24u},
+                   TransitionRejectReason::InvalidMode);
+    check_rejected(SceneTransitionRequest{.kind = TransitionKind::EnterBoss, .boss_index = 5u},
+                   TransitionRejectReason::InvalidMode);
+    check_rejected(SceneTransitionRequest{.kind = TransitionKind::SpellSandbox, .encounter_id = 36u, .spell_id = 105u},
+                   TransitionRejectReason::InvalidMode);
+
+    const WorldState after = ReadWorldState();
+    CHECK(after.game_mode == before.game_mode);
+    CHECK(after.area_id == before.area_id);
+    CHECK(after.encounter == before.encounter);
+}
+
+TEST_CASE("Widescreen, culling ring, cloud depth, and wide-boss HUD callbacks track EnhancementPolicy") {
+    DecompGameHost host;
+    REQUIRE(host.Init(nullptr));
+
+    // Enhanced 16:9 widescreen expands viewport bounds, terrain culling ring, cloud depth, and item rollback fix.
+    host.SetEnhancementPolicy(kEnhancedPolicy);
+    CHECK(Port_ViewportLeft() < 0);
+    CHECK(Port_ViewportRight() > psx::kRetailViewportWidth);
+    CHECK(Port_RingInset(10) < 10);
+    CHECK(Port_WorldMapCloudDepth(42, 0) == 42);
+    CHECK(Port_HookFix(kHookFixItemRollback) == 1);
+
+    // Strict vanilla mode preserves exact 4:3 bounds, unmodified culling ring, fog-cue clouds, and retail HUD layout.
+    host.SetEnhancementPolicy(kVanillaPolicy);
+    CHECK(Port_ViewportLeft() == 0);
+    CHECK(Port_ViewportRight() == psx::kRetailViewportWidth);
+    CHECK(Port_RingInset(10) == 10);
+    CHECK(Port_WorldMapCloudDepth(42, 0) == 0);
+    CHECK(Port_HookFix(kHookFixItemRollback) == 0);
+
+    i32 enemy_x = 12;
+    i32 enemy_y = 34;
+    Port_FixedEnemyCard(&enemy_x, &enemy_y);
+    CHECK(enemy_x == 12);
+    CHECK(enemy_y == 34);
+    i16 px = 10;
+    i16 py = 200;
+    i16 lx = 0;
+    i16 ly = 0;
+    CHECK(Port_WrapPartyPanel(&px, &py, &lx, &ly) == 0);
+    CHECK(px == 10);
+    CHECK(py == 200);
+
+    // Enhanced 4:3 viewport (no extra horizontal columns) keeps 0..320 viewport while expanding diagonal guard ring.
+    host.SetEnhancementPolicy(kEnhancedPolicy);
+    psx::SetWidescreenVisibleExtraCols(0);
+    psx::SetWidescreenHostExtraCols(0);
+    CHECK(Port_ViewportLeft() == 0);
+    CHECK(Port_ViewportRight() == psx::kRetailViewportWidth);
+    CHECK(Port_RingInset(10) == 8);
+    CHECK(Port_WorldMapCloudDepth(42, 0) == 42);
+}
+
+TEST_CASE("TextI18nBridge stays in PS1 320x240 virtual coordinates after UiRmlBridge::SetViewportSize") {
+    HookSystem::ResetAll();
+    HookSystem::SetEnhancementPolicy(kEnhancedPolicy);
+
+    ::core::i18n::LocalizationCatalog catalog;
+    REQUIRE(catalog
+                .RegisterLocaleToml(::core::i18n::LocaleId::Parse("ja").value(),
+                                    "version = 1\n[game.text.0.1.24]\n0 = \"Translated Dialogue Line\"\n")
+                .has_value());
+    REQUIRE(catalog.SetActiveLocaleTag("ja"));
+
+    struct DrawTextSpy {
+        u32 calls = 0u;
+        u32 viewport_w = 0u;
+        u32 viewport_h = 0u;
+        f32 x = 0.0f;
+        f32 y = 0.0f;
+        sdk::ScissorRect clip{};
+    } spy{};
+
+    sdk::UIServiceTable ui{};
+    ui.abi_version = sdk::kContractABIVersion;
+    ui.struct_size = sizeof(sdk::UIServiceTable);
+    ui.get_replaced_ui_screens_mask = [](void*) -> u32 { return 0u; };
+    ui.draw_text = [](void* h, const sdk::UiTextDraw* desc) -> bool {
+        if (h == nullptr || desc == nullptr) return false;
+        auto* s = static_cast<DrawTextSpy*>(h);
+        ++s->calls;
+        s->viewport_w = desc->viewport_w;
+        s->viewport_h = desc->viewport_h;
+        s->x = desc->x;
+        s->y = desc->y;
+        s->clip = desc->clip;
+        return true;
+    };
+
+    sdk::HostServiceTable services{};
+    services.abi_version = sdk::kContractABIVersion;
+    services.struct_size = sizeof(sdk::HostServiceTable);
+    services.capability_flags = sdk::kServiceCapUI;
+    services.host = &spy;
+    services.ui = &ui;
+    services.active_locale = "ja";
+
+    auto& text_bridge = ActiveTextI18nBridge();
+    text_bridge.SetViewportSize(TextI18nBridge::kDefaultViewportRight, TextI18nBridge::kDefaultViewportBottom);
+    text_bridge.Attach(&catalog, false);
+    text_bridge.SetGlyphDrawCallback(nullptr, nullptr);
+    text_bridge.BindServices(&services);
+
+    UiRmlBridge ui_bridge;
+    ui_bridge.Attach(&catalog, false);
+    ui_bridge.SetViewportSize(1280u, 720u);
+
+    CHECK(text_bridge.ViewportWidth() == 320);
+    CHECK(text_bridge.ViewportHeight() == 240);
+
+    const std::array<u8, 4> src{0x10u, 0x20u, 0x30u, 0x40u};
+    text_bridge.Observe(src.data(), 0, 1, 0, 24);
+    CHECK(text_bridge.ShouldWrap(src.data(), 260, 180, 24, 0));
+    REQUIRE(text_bridge.Draw(src.data(), 24, 180, 0x41, 0, 0, 0));
+    CHECK(spy.calls == 1u);
+    CHECK(spy.viewport_w == 320u);
+    CHECK(spy.viewport_h == 240u);
+    CHECK(spy.x == doctest::Approx(24.0f));
+    CHECK(spy.y == doctest::Approx(180.0f));
+    CHECK((spy.clip.x == 0 && spy.clip.y == 0 && spy.clip.w == 320 && spy.clip.h == 240 && spy.clip.enabled));
+
+    text_bridge.Attach(nullptr, false);
+    text_bridge.BindServices(nullptr);
+    HookSystem::ResetAll();
+}
+
+TEST_CASE("UiRmlBridge preserves host-opened screens, gates native UI suppression, and recognizes all 35 bosses") {
+    HookSystem::ResetAll();
+    HookSystem::SetEnhancementPolicy(kEnhancedPolicy);
+
+    // Native PS1 UI layer suppression is gated strictly to BattleHud when enhanced.
+    CHECK(HookSystem::ShouldSuppressNativeUiLayer(1u << static_cast<u32>(UiScreenId::BattleHud)));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(1u << static_cast<u32>(UiScreenId::Dialogue)));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(1u << static_cast<u32>(UiScreenId::CampMenu)));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(1u << static_cast<u32>(UiScreenId::Shop)));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(1u << static_cast<u32>(UiScreenId::Fishing)));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(1u << static_cast<u32>(UiScreenId::FairyVillage)));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(1u << static_cast<u32>(UiScreenId::SaveBrowser)));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(1u << static_cast<u32>(UiScreenId::Settings)));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(1u << static_cast<u32>(UiScreenId::Title)));
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(1u << static_cast<u32>(UiScreenId::FieldHud)));
+    HookSystem::SetVanillaMode(true);
+    CHECK_FALSE(HookSystem::ShouldSuppressNativeUiLayer(1u << static_cast<u32>(UiScreenId::BattleHud)));
+    HookSystem::SetEnhancementPolicy(kEnhancedPolicy);
+
+    struct UiSpy {
+        u32 mask = 0u;
+        std::vector<Str> shown;
+        std::vector<Str> hidden;
+        bool boss_active = false;
+        Str settings_resolution;
+    } spy{};
+
+    sdk::UIServiceTable ui{};
+    ui.abi_version = sdk::kContractABIVersion;
+    ui.struct_size = sizeof(sdk::UIServiceTable);
+    ui.show_screen = [](void* h, const char* id) -> bool {
+        if (h == nullptr || id == nullptr) return false;
+        static_cast<UiSpy*>(h)->shown.emplace_back(id);
+        return true;
+    };
+    ui.hide_screen = [](void* h, const char* id) -> bool {
+        if (h == nullptr || id == nullptr) return false;
+        static_cast<UiSpy*>(h)->hidden.emplace_back(id);
+        return true;
+    };
+    ui.set_value = [](void* h, const char* key, const sdk::UIValue* val) -> bool {
+        if (h == nullptr || key == nullptr || val == nullptr) return false;
+        auto* s = static_cast<UiSpy*>(h);
+        if (StrView{key} == "battle.boss.active" && val->kind == sdk::kUIBool) s->boss_active = val->flag;
+        if (StrView{key} == "settings.resolution" && val->kind == sdk::kUIText && val->text != nullptr) {
+            s->settings_resolution.assign(val->text);
+        }
+        return true;
+    };
+    ui.get_replaced_ui_screens_mask = [](void* h) -> u32 { return static_cast<UiSpy*>(h)->mask; };
+
+    sdk::HostServiceTable services{};
+    services.abi_version = sdk::kContractABIVersion;
+    services.struct_size = sizeof(sdk::HostServiceTable);
+    services.capability_flags = sdk::kServiceCapUI;
+    services.host = &spy;
+    services.ui = &ui;
+
+    UiRmlBridge bridge;
+    bridge.Attach(nullptr, false);
+    bridge.SetViewportSize(1280u, 720u);
+
+    // Tick 1: initial sync with no host screens.
+    bridge.PushFrameBindings(&services, WorldState{}, 1.0);
+    // Tick 2-3: host opens settings_and_mods, save_browser, and title_screen -> mask changes.
+    spy.mask = (1u << static_cast<u32>(UiScreenId::Settings)) | (1u << static_cast<u32>(UiScreenId::SaveBrowser)) |
+               (1u << static_cast<u32>(UiScreenId::Title));
+    bridge.PushFrameBindings(&services, WorldState{}, 2.0);
+    bridge.PushFrameBindings(&services, WorldState{}, 3.0);
+
+    for (const Str& hid : spy.hidden) {
+        CHECK(hid != "settings_and_mods");
+        CHECK(hid != "save_browser");
+        CHECK(hid != "title_screen");
+    }
+    CHECK(spy.settings_resolution == "1280x720");
+
+    // Canonical 35-boss encounter recognition including Myria (55) and Dragon Lord (52).
+    const auto canonical_bosses = CanonicalBossEncounterIds();
+    REQUIRE(canonical_bosses.size() == kAuthenticBossCount);
+    CHECK(IsBossEncounterId(55u));
+    CHECK(IsBossEncounterId(52u));
+
+    spy.mask = 1u << static_cast<u32>(UiScreenId::BattleHud);
+    WorldState battle_world{};
+    battle_world.has_battle = true;
+    battle_world.enemy_count = 1u;
+    battle_world.enemies[0] = {.slot = 0u, .type = 1u, .hp = 1000u, .max_hp = 2000u};
+    for (const u16 boss_id : canonical_bosses) {
+        CHECK(IsBossEncounterId(boss_id));
+        battle_world.encounter = boss_id;
+        bridge.PushFrameBindings(&services, battle_world, 10.0);
+        CHECK(spy.boss_active);
+    }
+
+    constexpr std::array<u32, 8> kNonBossEncounters{{0u, 3u, 5u, 6u, 11u, 26u, 53u, 99u}};
+    for (const u32 enc : kNonBossEncounters) {
+        CHECK_FALSE(IsBossEncounterId(enc));
+        battle_world.encounter = enc;
+        bridge.PushFrameBindings(&services, battle_world, 11.0);
+        CHECK_FALSE(spy.boss_active);
+    }
+
+    ActiveTextI18nBridge().BindServices(nullptr);
+    HookSystem::ResetAll();
+}
+
+TEST_CASE("Rejected LoadDecompSnapshot and VideoBridge::RestoreScene leave live state untouched") {
+    ResetExtendedState();
+    ActiveExtendedState().UpsertEntity("snap.other", "party").stats.hp = 999;
+    ActiveExtendedState().SetInventoryCount(77u, 1);
+
+    std::vector<::core::byte> valid_unbooted_snap;
+    REQUIRE(
+        SaveDecompSnapshot(ModuleSaveState{.booted = false, .vanilla = false, .tick_count = 50u}, valid_unbooted_snap));
+
+    // Restore sentinel state into ActiveExtendedState() before testing rejected loads.
+    ResetExtendedState();
+    ActiveExtendedState().UpsertEntity("sentinel.live", "party").stats.hp = 4321;
+    ActiveExtendedState().SetInventoryCount(77u, 9);
+
+    auto check_sentinel_intact = []() {
+        const ExtendedEntity* live = ActiveExtendedState().FindEntity("sentinel.live");
+        REQUIRE(live != nullptr);
+        CHECK(live->stats.hp == 4321);
+        CHECK(ActiveExtendedState().GetInventoryCount(77u) == 9);
+        CHECK(ActiveExtendedState().FindEntity("snap.other") == nullptr);
+    };
+
+    // 1. Bad META fingerprint leaves ActiveExtendedState() untouched.
+    const std::array<u8, 4> meta_tag{'M', 'E', 'T', 'A'};
+    const auto* raw = reinterpret_cast<const u8*>(valid_unbooted_snap.data());
+    const auto meta_it = std::search(raw, raw + valid_unbooted_snap.size(), meta_tag.begin(), meta_tag.end());
+    REQUIRE(meta_it != raw + valid_unbooted_snap.size());
+    std::vector<::core::byte> bad_meta = valid_unbooted_snap;
+    bad_meta[static_cast<usize>(meta_it - raw) + 12u + 8u] ^= ::core::byte{0x01};
+    bool unbooted = false;
+    u64 out_ticks = 777u;
+    CHECK_FALSE(LoadDecompSnapshot(bad_meta, ModuleLoadTarget{.booted = &unbooted, .out_tick_count = &out_ticks}));
+    CHECK(out_ticks == 777u);
+    check_sentinel_intact();
+
+    // 2. Booted load with missing CORO chunk (valid META + valid EXTD) leaves ActiveExtendedState() untouched.
+    bool booted = true;
+    CHECK_FALSE(
+        LoadDecompSnapshot(valid_unbooted_snap, ModuleLoadTarget{.booted = &booted, .out_tick_count = &out_ticks}));
+    CHECK(out_ticks == 777u);
+    check_sentinel_intact();
+
+    // 3. Corrupt IMGS chunk with count > catalog.size() rejects cleanly before reserving or mutating EXTD.
+    const std::span<const u8> inner_raw{raw + 24u, valid_unbooted_snap.size() - 24u};
+    psx::SnapshotReader inner_reader;
+    REQUIRE(psx::SnapshotReader::Open(inner_raw, inner_reader) == psx::SnapshotError::Ok);
+    const auto meta_chunk = inner_reader.FindChunk(psx::kChunkMeta);
+    const auto ext_chunk = inner_reader.FindChunk(psx::MakeChunkID('E', 'X', 'T', 'D'));
+    REQUIRE((meta_chunk.has_value() && ext_chunk.has_value()));
+
+    psx::SnapshotWriter corrupt_writer(50u, 0u);
+    REQUIRE(corrupt_writer.AddChunk(psx::kChunkMeta, meta_chunk->data) == psx::SnapshotError::Ok);
+    REQUIRE(corrupt_writer.AddChunk(psx::MakeChunkID('E', 'X', 'T', 'D'), ext_chunk->data) == psx::SnapshotError::Ok);
+    const psx::ResumeSites dummy_sites{};
+    REQUIRE(corrupt_writer.AddChunk(psx::kChunkCoros, dummy_sites) == psx::SnapshotError::Ok);
+    std::vector<u8> bad_imgs;
+    AppendU32Le(bad_imgs, 0xFFFFFFFFu);
+    REQUIRE(corrupt_writer.AddChunk(psx::kChunkImages, bad_imgs) == psx::SnapshotError::Ok);
+    const std::vector<u8> corrupt_inner = corrupt_writer.Finish();
+
+    std::vector<u8> corrupt_outer;
+    AppendU32Le(corrupt_outer, 0x4244434Du); // "BDCM"
+    AppendU32Le(corrupt_outer, 1u);
+    AppendU32Le(corrupt_outer, 50u);
+    AppendU32Le(corrupt_outer, 0u);
+    AppendU32Le(corrupt_outer, 0u);
+    AppendU32Le(corrupt_outer, static_cast<u32>(corrupt_inner.size()));
+    corrupt_outer.insert(corrupt_outer.end(), corrupt_inner.begin(), corrupt_inner.end());
+    const std::span<const ::core::byte> corrupt_span{reinterpret_cast<const ::core::byte*>(corrupt_outer.data()),
+                                                     corrupt_outer.size()};
+    OverlayRegistry overlays;
+    CHECK_FALSE(LoadDecompSnapshot(
+        corrupt_span, ModuleLoadTarget{.booted = &booted, .overlays = &overlays, .out_tick_count = &out_ticks}));
+    CHECK(out_ticks == 777u);
+    check_sentinel_intact();
+
+    // 4. VideoBridge::RestoreScene rejects corrupt or truncated VBP1 payloads without mutating LastFieldEnvironment.
+    VideoBridge video;
+    FieldEnvironment original_env{};
+    original_env.area_id = 24u;
+    original_env.frame = 123u;
+    video.SetSceneLayer(psx::SceneLayer::World, original_env);
+
+    FieldEnvironment bad_env{};
+    bad_env.area_id = 99u;
+    bad_env.frame = 999u;
+    std::vector<u8> bad_vbp1(sizeof(FieldEnvironment), 0u);
+    std::memcpy(bad_vbp1.data(), &bad_env, sizeof(FieldEnvironment));
+    AppendU32Le(bad_vbp1, 0xDEADBEEFu); // invalid magic
+    video.RestoreScene(bad_vbp1);
+    CHECK((video.LastFieldEnvironment().area_id == 24u && video.LastFieldEnvironment().frame == 123u));
+
+    std::vector<u8> trunc_vbp1(sizeof(FieldEnvironment), 0u);
+    std::memcpy(trunc_vbp1.data(), &bad_env, sizeof(FieldEnvironment));
+    AppendU32Le(trunc_vbp1, 0x56425031u); // "VBP1"
+    AppendU32Le(trunc_vbp1, 100u);        // claims 100 vertices but truncates immediately
+    video.RestoreScene(trunc_vbp1);
+    CHECK((video.LastFieldEnvironment().area_id == 24u && video.LastFieldEnvironment().frame == 123u));
+
+    ResetExtendedState();
+}
+
+TEST_CASE("VramTextureCache bounds resident slots with LRU eviction and reuses texture IDs") {
+    VramTextureCache default_cache;
+    CHECK(default_cache.MaxSlots() == VramTextureCache::kMaxCacheSlots);
+    CHECK(default_cache.MaxSlots() == 2048u);
+
+    struct UploadSpy {
+        u32 count = 0u;
+        u64 last_tex_id = 0u;
+    } spy{};
+
+    sdk::RenderServiceTable render{};
+    render.abi_version = sdk::kContractABIVersion;
+    render.struct_size = sizeof(sdk::RenderServiceTable);
+    render.upload_texture = [](void* h, const sdk::TextureUpload* tex) -> bool {
+        if (h == nullptr || tex == nullptr) return false;
+        auto* s = static_cast<UploadSpy*>(h);
+        ++s->count;
+        s->last_tex_id = tex->id;
+        return true;
+    };
+
+    sdk::HostServiceTable services{};
+    services.abi_version = sdk::kContractABIVersion;
+    services.struct_size = sizeof(sdk::HostServiceTable);
+    services.capability_flags = sdk::kServiceCapRender;
+    services.host = &spy;
+    services.render = &render;
+
+    constexpr usize kSmallCap = 4u;
+    VramTextureCache cache{kSmallCap};
+    CHECK(cache.MaxSlots() == kSmallCap);
+
+    // Fill all 4 slots across frames 1..4.
+    for (u16 tp = 0u; tp < kSmallCap; ++tp) {
+        const auto slot = cache.ResolveTexture(services, tp, 0u, psx::GPURegisters::kDefaultWindow,
+                                               StpMaskMode::AllOpaque, {}, static_cast<u64>(tp) + 1u);
+        REQUIRE(slot.has_value());
+        CHECK(slot->tex_id == kPsxTexIdBase + tp);
+    }
+    CHECK((cache.Size() == kSmallCap && cache.Uploads() == 4u && cache.Evictions() == 0u));
+
+    // Refresh slot 0 on frame 5 so slot 1 becomes the least recently used.
+    const auto hit0 =
+        cache.ResolveTexture(services, 0u, 0u, psx::GPURegisters::kDefaultWindow, StpMaskMode::AllOpaque, {}, 5u);
+    REQUIRE(hit0.has_value());
+    CHECK((hit0->tex_id == kPsxTexIdBase && cache.Hits() == 1u && cache.Uploads() == 4u && cache.Evictions() == 0u));
+
+    // Insert key 4 on frame 6 -> evicts LRU slot 1 and reuses its texture ID.
+    const auto slot4 =
+        cache.ResolveTexture(services, 4u, 0u, psx::GPURegisters::kDefaultWindow, StpMaskMode::AllOpaque, {}, 6u);
+    REQUIRE(slot4.has_value());
+    CHECK(slot4->tex_id == kPsxTexIdBase + 1u);
+    CHECK((cache.Size() == kSmallCap && cache.Uploads() == 5u && cache.Evictions() == 1u));
+
+    // Slot 0 remains hot and hits without eviction.
+    const auto hit0_again =
+        cache.ResolveTexture(services, 0u, 0u, psx::GPURegisters::kDefaultWindow, StpMaskMode::AllOpaque, {}, 7u);
+    REQUIRE(hit0_again.has_value());
+    CHECK((hit0_again->tex_id == kPsxTexIdBase && cache.Hits() == 2u && cache.Evictions() == 1u));
+
+    // Exceed cap repeatedly: slot count and GPU texture IDs remain strictly bounded.
+    for (u16 k = 5u; k < 25u; ++k) {
+        const auto res =
+            cache.ResolveTexture(services, static_cast<u16>(k & 0x0Fu), k, psx::GPURegisters::kDefaultWindow,
+                                 StpMaskMode::AllOpaque, {}, static_cast<u64>(k) + 10u);
+        REQUIRE(res.has_value());
+        CHECK(cache.Size() == kSmallCap);
+        CHECK(res->tex_id >= kPsxTexIdBase);
+        CHECK(res->tex_id < kPsxTexIdBase + kSmallCap);
+    }
+    CHECK(cache.Evictions() == 21u);
 }
 
 } // namespace

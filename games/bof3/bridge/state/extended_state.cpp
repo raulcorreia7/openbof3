@@ -1,4 +1,4 @@
-#include "games/bof3/bridge/extended_state.hpp"
+#include "games/bof3/bridge/state/extended_state.hpp"
 
 #include <engine/core/bytes.hpp>
 
@@ -12,8 +12,6 @@
 namespace bof3::bridge {
 namespace {
 
-constexpr u32 kMaxCodecItems = 1048576u;
-constexpr u32 kMaxCodecStringBytes = 65536u;
 constexpr usize kCountEntryBytes = sizeof(u32) + sizeof(i64);
 
 void AppendU16(std::vector<u8>& out, core::u16 v) {
@@ -97,7 +95,7 @@ public:
 
     [[nodiscard]] bool ReadString(Str& out) {
         u32 len = 0u;
-        if (!ReadU32(len) || len > kMaxCodecStringBytes) return false;
+        if (!ReadU32(len) || len > m_reader.Remaining()) return false;
         const auto bytes = m_reader.Take(len);
         if (!bytes) return false;
         out.assign(reinterpret_cast<const char*>(bytes->data()), bytes->size());
@@ -230,7 +228,7 @@ void SerializeEntity(std::vector<u8>& out, const ExtendedEntity& e) {
     }
     u32 attr_count = 0u;
     constexpr usize kMinAttrBytes = sizeof(u32) + sizeof(f64);
-    if (!r.ReadU32(attr_count) || attr_count > kMaxCodecItems || attr_count > (r.Remaining() / kMinAttrBytes)) {
+    if (!r.ReadU32(attr_count) || attr_count > (r.Remaining() / kMinAttrBytes)) {
         return false;
     }
     e.stats.attrs.reserve(attr_count);
@@ -253,7 +251,7 @@ void SerializeCounts(std::vector<u8>& out, const std::vector<ExtendedCountEntry>
 
 [[nodiscard]] bool DeserializeCounts(Reader& r, std::vector<ExtendedCountEntry>& list) {
     u32 count = 0u;
-    if (!r.ReadU32(count) || count > kMaxCodecItems || count > (r.Remaining() / kCountEntryBytes)) return false;
+    if (!r.ReadU32(count) || count > (r.Remaining() / kCountEntryBytes)) return false;
     list.reserve(count);
     for (u32 i = 0u; i < count; ++i) {
         u32 id = 0u;
@@ -273,7 +271,7 @@ void SerializeCounts(std::vector<u8>& out, const std::vector<ExtendedCountEntry>
         next.SetGlobalEnemyScale(global_spec);
     }
     u32 count = 0u;
-    if (!r.ReadU32(count) || count > kMaxCodecItems) return false;
+    if (!r.ReadU32(count) || count > (r.Remaining() / sizeof(u32))) return false;
     for (u32 i = 0u; i < count; ++i) {
         u32 id = 0u;
         EnemyScaleSpec spec{};
@@ -501,7 +499,7 @@ bool ExtendedState::Deserialize(std::span<const u8> bytes) {
     ExtendedState next;
     constexpr usize kMinEntityBytes = (2u * sizeof(u32)) + 1u + (7u * sizeof(i64)) + sizeof(u32);
     u32 entity_count = 0u;
-    if (!r.ReadU32(entity_count) || entity_count > kMaxCodecItems || entity_count > (r.Remaining() / kMinEntityBytes)) {
+    if (!r.ReadU32(entity_count) || entity_count > (r.Remaining() / kMinEntityBytes)) {
         return false;
     }
     next.m_entities.reserve(entity_count);

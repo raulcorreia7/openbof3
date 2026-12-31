@@ -1,13 +1,13 @@
-#include "games/bof3/bridge/emi_bridge.hpp"
+#include "games/bof3/bridge/ext/emi_bridge.hpp"
 
 #include <engine/core/bytes.hpp>
 #include <engine/core/log/log.hpp>
 
 #include "compat/bus/address_space.h"
 #include "compat/cdrom/disc.h"
-#include "games/bof3/bridge/extended_state.hpp"
-#include "games/bof3/bridge/hook_bridge.hpp"
-#include "games/bof3/bridge/native_runtime.hpp"
+#include "games/bof3/bridge/ext/hook_bridge.hpp"
+#include "games/bof3/bridge/state/extended_state.hpp"
+#include "games/bof3/bridge/state/native_runtime.hpp"
 
 #include <algorithm>
 #include <format>

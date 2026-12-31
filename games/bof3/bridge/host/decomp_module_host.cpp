@@ -1,7 +1,6 @@
-#include "games/bof3/bridge/decomp_module_host.hpp"
+#include "games/bof3/bridge/host/decomp_module_host.hpp"
 
 #include <bof3/systems/core/rule_pipelines.hpp>
-#include <engine/core/bytes.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/sim/luau_host.hpp>
@@ -18,23 +17,23 @@
 #include "compat/pad/pad_bits.h"
 #include "compat/spu/audio.h"
 #include "compat/spu/snd_snapshot.h"
-#include "compat/state/snapshot.h"
-#include "games/bof3/bridge/emi_bridge.hpp"
-#include "games/bof3/bridge/extended_state.hpp"
-#include "games/bof3/bridge/field_scene_bridge.hpp"
-#include "games/bof3/bridge/hook_bridge.hpp"
-#include "games/bof3/bridge/mod_hook_bridge.hpp"
-#include "games/bof3/bridge/openbof_video_bridge.hpp"
-#include "games/bof3/bridge/port.h"
-#include "games/bof3/bridge/text_i18n_bridge.hpp"
+#include "games/bof3/bridge/ext/emi_bridge.hpp"
+#include "games/bof3/bridge/ext/hook_bridge.hpp"
+#include "games/bof3/bridge/ext/mod_hook_bridge.hpp"
+#include "games/bof3/bridge/ext/sprite_composition.hpp"
+#include "games/bof3/bridge/ext/text_i18n_bridge.hpp"
+#include "games/bof3/bridge/host/port.h"
+#include "games/bof3/bridge/scene/scene_hooks.hpp"
+#include "games/bof3/bridge/state/snapshot_codec.hpp"
+#include "games/bof3/bridge/video/video_bridge.hpp"
 #include "games/bof3/disc_catalog.h"
-#include "games/bof3/mod_hook_table.h"
 #include "gpu/gpu_tag.h"
 #include "gpu/video.h"
 
 #include <algorithm>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <optional>
 #include <span>
 
@@ -46,8 +45,6 @@ void (*BootDrawSyncCallback())();
 i32 (*BootExceptionHandler())();
 void (*XaSyncCallback())(unsigned char, unsigned char*);
 void SYS_Main(void);
-i32 ResumeGameLoop(void);
-int IsTitleLoad(u8 site);
 }
 
 namespace bof3::bridge {
@@ -55,297 +52,8 @@ namespace {
 
 constexpr StrView kExeImageName = "exe/slus_004_22";
 constexpr usize kScratchpadSlack = 64u;
-constexpr usize kMaxVfsReadBytes = 32u * 1024u * 1024u;
-constexpr usize kMaxModScriptBytes = 4u * 1024u * 1024u;
-constexpr u32 kModuleStateMagic = 0x4244434Du; // "BDCM"
-constexpr u32 kModuleStateVersion = 1u;
 
-constexpr psx::ChunkID kChunkArenas = psx::MakeChunkID('A', 'R', 'E', 'N');
-constexpr psx::ChunkID kChunkPrimArena = psx::MakeChunkID('P', 'A', 'R', 'N');
-constexpr psx::ChunkID kChunkScene = psx::MakeChunkID('S', 'C', 'E', 'N');
-constexpr psx::ChunkID kChunkExtended = psx::MakeChunkID('E', 'X', 'T', 'D');
-
-struct RegionRange {
-    ::core::uptr begin = 0u;
-    ::core::uptr end = 0u;
-    u32 index = 0u;
-};
-
-constexpr u8 kPtrNull = 0u;
-constexpr u8 kPtrRegion = 1u;
-constexpr u8 kPtrGuest = 2u;
-constexpr u8 kPtrModuleDelta = 3u;
-constexpr u8 kPtrPrimArena = 4u;
-constexpr u8 kPtrGpuTerm = 5u;
-
-[[nodiscard]] std::vector<RegionRange> BuildRegionRanges(std::span<const StateRegion> regions) {
-    std::vector<RegionRange> ranges;
-    ranges.reserve(regions.size());
-    for (usize i = 0u; i < regions.size(); ++i) {
-        const auto base = reinterpret_cast<::core::uptr>(regions[i].ResolvedPtr());
-        const usize sz = regions[i].ResolvedSize();
-        if (base != 0u && sz > 0u) {
-            ranges.push_back(RegionRange{.begin = base, .end = base + sz, .index = static_cast<u32>(i)});
-        }
-    }
-    std::ranges::sort(ranges, {}, &RegionRange::begin);
-    return ranges;
-}
-
-void EncodeHostPtr(const void* ptr, std::span<const RegionRange> ranges, std::vector<u8>& out) {
-    if (ptr == nullptr) {
-        out.push_back(kPtrNull);
-        return;
-    }
-    const auto addr = reinterpret_cast<::core::uptr>(ptr);
-    const auto arena_begin = reinterpret_cast<::core::uptr>(&g_GfxNativePrimArena[0][0]);
-    constexpr usize kArenaBytes = sizeof(g_GfxNativePrimArena);
-    if (addr >= arena_begin && (addr - arena_begin) < kArenaBytes) {
-        out.push_back(kPtrPrimArena);
-        ::core::AppendLe<u32>(out, static_cast<u32>(addr - arena_begin));
-        return;
-    }
-    const auto it = std::ranges::upper_bound(ranges, addr, {}, &RegionRange::begin);
-    if (it != ranges.begin()) {
-        const RegionRange& range = *(it - 1);
-        if (addr >= range.begin && addr < range.end) {
-            out.push_back(kPtrRegion);
-            ::core::AppendLe<u32>(out, range.index);
-            ::core::AppendLe<u32>(out, static_cast<u32>(addr - range.begin));
-            return;
-        }
-    }
-    if (const u32 guest = psx::TryPackGuestAddress(ptr); guest != 0u) {
-        out.push_back(kPtrGuest);
-        ::core::AppendLe<u32>(out, guest);
-        return;
-    }
-    const auto anchor = reinterpret_cast<::core::uptr>(&SYS_Main);
-    out.push_back(kPtrModuleDelta);
-    ::core::AppendLe<u64>(out, static_cast<u64>(addr - anchor));
-}
-
-[[nodiscard]] bool DecodeHostPtr(::core::ByteReader& r, std::span<const StateRegion> regions, void*& out_ptr,
-                                 bool& is_term) {
-    is_term = false;
-    const auto kind = r.Le<u8>();
-    if (!kind) return false;
-    switch (*kind) {
-    case kPtrNull:
-        out_ptr = nullptr;
-        return true;
-    case kPtrGpuTerm:
-        out_ptr = nullptr;
-        is_term = true;
-        return true;
-    case kPtrRegion: {
-        const auto idx = r.Le<u32>();
-        const auto off = r.Le<u32>();
-        if (!idx || !off || *idx >= regions.size()) return false;
-        const usize sz = regions[*idx].ResolvedSize();
-        if (*off >= sz) return false;
-        out_ptr = static_cast<u8*>(regions[*idx].ResolvedPtr()) + *off;
-        return true;
-    }
-    case kPtrPrimArena: {
-        const auto off = r.Le<u32>();
-        if (!off || *off >= sizeof(g_GfxNativePrimArena)) return false;
-        out_ptr = &g_GfxNativePrimArena[0][0] + *off;
-        return true;
-    }
-    case kPtrGuest: {
-        const auto guest = r.Le<u32>();
-        if (!guest) return false;
-        out_ptr = psx::ResolveGuestByte(*guest);
-        return true;
-    }
-    case kPtrModuleDelta: {
-        const auto delta = r.Le<u64>();
-        if (!delta) return false;
-        const auto anchor = reinterpret_cast<::core::uptr>(&SYS_Main);
-        out_ptr = reinterpret_cast<void*>(static_cast<::core::uptr>(anchor + *delta));
-        return true;
-    }
-    default:
-        return false;
-    }
-}
-
-void SerializeResidentState(std::vector<u8>& out) {
-    out.clear();
-    const auto regions = NativeStateRegions();
-    const auto spans = NativePointerSpans();
-    const auto ranges = BuildRegionRanges(regions);
-
-    ::core::AppendLe<u32>(out, static_cast<u32>(regions.size()));
-    ::core::AppendLe<u32>(out, static_cast<u32>(spans.size()));
-    for (const StateRegion& reg : regions) {
-        const usize sz = reg.ResolvedSize();
-        ::core::AppendLe<u32>(out, static_cast<u32>(sz));
-        if (sz > 0u) {
-            const usize at = out.size();
-            out.resize(at + sz);
-            std::memcpy(out.data() + at, reg.ResolvedPtr(), sz);
-        }
-    }
-
-    for (const StatePointerSpan& span : spans) {
-        if (span.region_index >= regions.size()) continue;
-        const auto* base = static_cast<const u8*>(regions[span.region_index].ResolvedPtr());
-        for (u32 i = 0u; i < span.count; ++i) {
-            const usize off = static_cast<usize>(span.base_offset) + (static_cast<usize>(i) * span.stride);
-            if (span.gpu_tag) {
-                u64 tag = 0u;
-                std::memcpy(&tag, base + off, sizeof(tag));
-                const u8 len = static_cast<u8>(tag >> psx::kGPULenShift);
-                const u64 addr = tag & psx::kGPUTermAddr;
-                out.push_back(len);
-                if (addr == psx::kGPUTermAddr) {
-                    out.push_back(kPtrGpuTerm);
-                } else if (addr == 0u) {
-                    out.push_back(kPtrNull);
-                } else {
-                    EncodeHostPtr(psx_ot_decode_addr(addr), ranges, out);
-                }
-            } else {
-                ::core::uptr raw = 0u;
-                std::memcpy(&raw, base + off, sizeof(raw));
-                EncodeHostPtr(reinterpret_cast<const void*>(raw), ranges, out);
-            }
-        }
-    }
-}
-
-[[nodiscard]] bool DeserializeResidentState(std::span<const u8> in) {
-    const auto regions = NativeStateRegions();
-    const auto spans = NativePointerSpans();
-    ::core::ByteReader r(ByteSpan{reinterpret_cast<const byte*>(in.data()), in.size()});
-    const auto reg_count = r.Le<u32>();
-    const auto span_count = r.Le<u32>();
-    if (!reg_count || !span_count || *reg_count != regions.size() || *span_count != spans.size()) return false;
-
-    for (const StateRegion& reg : regions) {
-        const auto sz = r.Le<u32>();
-        if (!sz || *sz != reg.ResolvedSize()) return false;
-        const auto bytes = r.Take(*sz);
-        if (!bytes) return false;
-        if (*sz > 0u) std::memcpy(reg.ResolvedPtr(), bytes->data(), *sz);
-    }
-
-    for (const StatePointerSpan& span : spans) {
-        if (span.region_index >= regions.size()) continue;
-        auto* base = static_cast<u8*>(regions[span.region_index].ResolvedPtr());
-        for (u32 i = 0u; i < span.count; ++i) {
-            const usize off = static_cast<usize>(span.base_offset) + (static_cast<usize>(i) * span.stride);
-            void* target = nullptr;
-            bool is_term = false;
-            if (span.gpu_tag) {
-                const auto len = r.Le<u8>();
-                if (!len || !DecodeHostPtr(r, regions, target, is_term)) return false;
-                const u64 encoded =
-                    is_term ? psx::kGPUTermAddr
-                            : (target == nullptr
-                                   ? 0u
-                                   : (psx_ot_encode_addr(reinterpret_cast<::core::uptr>(target)) & psx::kGPUTermAddr));
-                const u64 tag = (static_cast<u64>(*len) << psx::kGPULenShift) | encoded;
-                std::memcpy(base + off, &tag, sizeof(tag));
-            } else {
-                if (!DecodeHostPtr(r, regions, target, is_term)) return false;
-                const auto raw = reinterpret_cast<::core::uptr>(target);
-                std::memcpy(base + off, &raw, sizeof(raw));
-            }
-        }
-    }
-    return r.Remaining() == 0u;
-}
-
-void SerializeOverlayImages(const OverlayRegistry& overlays, std::vector<u8>& out) {
-    out.clear();
-    const auto installed = overlays.Installed();
-    ::core::AppendLe<u32>(out, static_cast<u32>(installed.size()));
-    for (const usize idx : installed) {
-        ::core::AppendLe<u32>(out, static_cast<u32>(idx));
-    }
-}
-
-[[nodiscard]] bool DeserializeOverlayImages(OverlayRegistry& overlays, std::span<const u8> in) {
-    const auto catalog = NativeProgramImages();
-    ::core::ByteReader r(ByteSpan{reinterpret_cast<const byte*>(in.data()), in.size()});
-    const auto count = r.Le<u32>();
-    if (!count) return false;
-    std::vector<u32> indices;
-    indices.reserve(*count);
-    for (u32 i = 0u; i < *count; ++i) {
-        const auto idx = r.Le<u32>();
-        if (!idx || *idx >= catalog.size()) return false;
-        indices.push_back(*idx);
-    }
-    if (r.Remaining() != 0u) return false;
-    overlays.ForgetAll();
-    for (const u32 idx : indices) {
-        overlays.Activate(catalog[idx]);
-    }
-    return true;
-}
-
-constexpr usize kModuleMetaBytes = 24u;
-
-void HashU64(u64& h, u64 value) noexcept {
-    constexpr u64 kPrime = 1099511628211ull;
-    for (u32 b = 0u; b < 8u; ++b) {
-        h ^= (value >> (b * 8u)) & 0xFFull;
-        h *= kPrime;
-    }
-}
-
-[[nodiscard]] u64 ComputeModuleBuildFingerprint() {
-    u64 h = 14695981039346656037ull;
-    const auto regions = NativeStateRegions();
-    const auto spans = NativePointerSpans();
-    const auto images = NativeProgramImages();
-    HashU64(h, static_cast<u64>(regions.size()));
-    for (const StateRegion& reg : regions) HashU64(h, static_cast<u64>(reg.ResolvedSize()));
-    HashU64(h, static_cast<u64>(spans.size()));
-    for (const StatePointerSpan& sp : spans) {
-        HashU64(h, sp.region_index);
-        HashU64(h, sp.base_offset);
-        HashU64(h, sp.stride);
-        HashU64(h, sp.count);
-        HashU64(h, sp.gpu_tag ? 1u : 0u);
-    }
-    HashU64(h, static_cast<u64>(images.size()));
-    HashU64(h, static_cast<u64>(kDiscCatalog.size()));
-    HashU64(h, static_cast<u64>(sizeof(g_GfxNativePrimArena)));
-    const auto anchor = reinterpret_cast<::core::uptr>(&SYS_Main);
-    HashU64(h, static_cast<u64>(reinterpret_cast<::core::uptr>(&ResumeGameLoop) - anchor));
-    HashU64(h, static_cast<u64>(reinterpret_cast<::core::uptr>(&CD_OnReady) - anchor));
-    HashU64(h, static_cast<u64>(reinterpret_cast<::core::uptr>(&CD_OnSync) - anchor));
-    return h;
-}
-
-void SerializeModuleMeta(u64 tick_count, std::vector<u8>& out) {
-    out.clear();
-    out.reserve(kModuleMetaBytes);
-    ::core::AppendLe<u32>(out, psx::kSnapshotMetaVersion);
-    ::core::AppendLe<u32>(out, static_cast<u32>(sizeof(void*)));
-    ::core::AppendLe<u64>(out, ComputeModuleBuildFingerprint());
-    ::core::AppendLe<u32>(out, static_cast<u32>(NativeProgramImages().size()));
-    ::core::AppendLe<u32>(out, static_cast<u32>(tick_count));
-}
-
-[[nodiscard]] bool ValidateModuleMeta(std::span<const u8> in) {
-    if (in.size() != kModuleMetaBytes) return false;
-    ::core::ByteReader r(ByteSpan{reinterpret_cast<const byte*>(in.data()), in.size()});
-    const auto abi = r.Le<u32>();
-    const auto ptr_w = r.Le<u32>();
-    const auto fingerprint = r.Le<u64>();
-    const auto img_count = r.Le<u32>();
-    const auto frame = r.Le<u32>();
-    if (!abi || !ptr_w || !fingerprint || !img_count || !frame || r.Remaining() != 0u) return false;
-    return *abi == psx::kSnapshotMetaVersion && *ptr_w == static_cast<u32>(sizeof(void*)) &&
-           *fingerprint == ComputeModuleBuildFingerprint() &&
-           *img_count == static_cast<u32>(NativeProgramImages().size());
-}
+DecompGameHost* s_active_host = nullptr;
 
 void TrimLine(StrView& s) noexcept {
     while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n')) {
@@ -357,8 +65,6 @@ void TrimLine(StrView& s) noexcept {
     while (!s.empty() && s.back() == '/') s.remove_suffix(1u);
 }
 
-DecompGameHost* s_active_host = nullptr;
-
 [[nodiscard]] bool WriteJsonReply(StrView text, char* out_buf, usize capacity, usize* out_size) noexcept {
     if (out_size != nullptr) *out_size = text.size();
     if (out_buf == nullptr || capacity == 0u) return false;
@@ -368,16 +74,33 @@ DecompGameHost* s_active_host = nullptr;
     return text.size() < capacity;
 }
 
-[[nodiscard]] bool ReadVfsFile(const sdk::HostServiceTable* services, StrView path, usize max_bytes,
-                               std::vector<u8>& out) {
+[[nodiscard]] bool IsSafeVfsRelPath(StrView path) noexcept {
+    if (path.empty() || path.front() == '/' || path.front() == '\\') return false;
+    if (path.size() >= 2u && path[1] == ':') return false;
+    if (path.find('\0') != StrView::npos || path.find('\\') != StrView::npos) return false;
+    usize pos = 0u;
+    while (pos <= path.size()) {
+        const usize slash = path.find('/', pos);
+        const StrView seg = slash == StrView::npos ? path.substr(pos) : path.substr(pos, slash - pos);
+        if (seg == "..") return false;
+        if (slash == StrView::npos) break;
+        pos = slash + 1u;
+    }
+    return true;
+}
+
+[[nodiscard]] bool ReadVfsFile(const sdk::HostServiceTable* services, StrView path, std::vector<u8>& out) {
     out.clear();
+    if (!IsSafeVfsRelPath(path)) return false;
     if (!sdk::SupportsVFS(services) || services->vfs->stat_file == nullptr || services->vfs->read_file == nullptr) {
         return false;
     }
     const Str path_str{path};
     sdk::FileStat info{};
     if (!services->vfs->stat_file(services->host, path_str.c_str(), &info)) return false;
-    if (!info.exists || info.is_directory || info.size == 0u || info.size > max_bytes) return false;
+    if (!info.exists || info.is_directory || info.size == 0u || info.size > std::numeric_limits<usize>::max()) {
+        return false;
+    }
     out.resize(static_cast<usize>(info.size));
     usize read_size = 0u;
     if (!services->vfs->read_file(services->host, path_str.c_str(), out.data(), out.size(), &read_size)) {
@@ -415,7 +138,7 @@ public:
             return got;
         }
         std::vector<u8> file_bytes;
-        if (!ReadVfsFile(m_services, vfs_path, kMaxVfsReadBytes, file_bytes)) return 0u;
+        if (!ReadVfsFile(m_services, vfs_path, file_bytes)) return 0u;
         if (offset >= file_bytes.size()) return 0u;
         const usize avail = file_bytes.size() - static_cast<usize>(offset);
         const usize count = std::min(avail, out.size());
@@ -445,12 +168,6 @@ void RegisterBootCallbacks() {
     psx::CdDrive::RegisterAllowedCallback(
         reinterpret_cast<psx::CdDrive::CallbackFn>(reinterpret_cast<void (*)()>(&CD_OnSync)));
     psx::CdDrive::RegisterAllowedCallback(XaSyncCallback());
-}
-
-void OnDecompFrameBoundary() {
-    if (s_active_host != nullptr && s_active_host->IsBooted()) {
-        // Hook point executed once per completed main loop frame boundary.
-    }
 }
 
 bool OnDecompPlayLogoMovie() {
@@ -496,6 +213,30 @@ void DevSetVanillaThunk(void* user_data, bool vanilla) {
 bool DevSetLangThunk(void* user_data, StrView bcp47) {
     auto* host = static_cast<DecompGameHost*>(user_data);
     return host != nullptr && host->SetLocaleTag(bcp47);
+}
+
+void DevSetVisualDiagThunk(void* user_data, const VisualDiagnosticsConfig& cfg) {
+    if (auto* host = static_cast<DecompGameHost*>(user_data); host != nullptr) {
+        host->ApplyVisualDiagnostics(cfg);
+    }
+}
+
+[[nodiscard]] VideoCaptureHooks MakeVideoCaptureHooks(VideoBridge* video) noexcept {
+    if (video == nullptr) return {};
+    return VideoCaptureHooks{
+        .user_data = video,
+        .capture_vram_gpu =
+            [](void* ud, std::vector<u8>& vram, std::vector<u8>& gpu) {
+                return static_cast<VideoBridge*>(ud)->CaptureSnapshot(vram, gpu);
+            },
+        .capture_scene = [](void* ud, std::vector<u8>& scene) { static_cast<VideoBridge*>(ud)->CaptureScene(scene); },
+        .restore_vram_gpu =
+            [](void* ud, std::span<const u8> vram, std::span<const u8> gpu) {
+                return static_cast<VideoBridge*>(ud)->RestoreSnapshot(vram, gpu);
+            },
+        .restore_scene = [](void* ud,
+                            std::span<const u8> scene) { static_cast<VideoBridge*>(ud)->RestoreScene(scene); },
+    };
 }
 
 struct InstanceSlot {
@@ -626,43 +367,43 @@ bool DecompGameHost::Init(const sdk::HostServiceTable* services) {
     s_active_host = this;
     HookSystem::SetLifecycleCallbacks({
         .play_logo_movie = &OnDecompPlayLogoMovie,
-        .on_frame_boundary = &OnDecompFrameBoundary,
         .set_resume_site = &OnDecompSetResumeSite,
+        .viewport_left = &FieldSceneViewportLeft,
+        .viewport_right = &FieldSceneViewportRight,
+        .ring_inset = &FieldSceneRingInset,
+        .world_map_cloud_depth = &FieldSceneWorldMapCloudDepth,
         .begin_field_decal = &FieldSceneBeginDecal,
         .begin_field_model = &FieldSceneBeginModel,
         .begin_field_sprite = &FieldSceneBeginSprite,
         .end_field_draw = &FieldSceneEndDraw,
         .ui_panel_begin = &FieldSceneUIPanelBegin,
         .ui_panel_end = &FieldSceneUIPanelEnd,
+        .fixed_enemy_card = &FieldSceneFixedEnemyCard,
+        .wrap_party_panel = &FieldSceneWrapPartyPanel,
     });
 
-    m_ui_bridge.Attach(&m_i18n, m_vanilla);
-    ActiveTextI18nBridge().Attach(&m_i18n, m_vanilla);
+    m_ui_bridge.Attach(&m_i18n, !m_policy.rmlui_overlay);
+    ActiveTextI18nBridge().Attach(&m_i18n, !m_policy.i18n);
+    ActiveTextI18nBridge().BindServices(services);
     m_dev_bridge.SetCallbacks({
         .user_data = this,
         .reload_mods = &DevReloadModsThunk,
         .set_vanilla = &DevSetVanillaThunk,
         .set_lang = &DevSetLangThunk,
+        .set_visual_diag = &DevSetVisualDiagThunk,
     });
 
-    if (!m_video) {
-        m_video = std::make_unique<VideoBridge>();
-    }
+    if (!m_video) m_video = std::make_unique<VideoBridge>();
     psx::SetActiveVideo(m_video.get());
-    m_video->ConfigureWidescreen(m_viewport_w, m_viewport_h, m_vanilla);
+    m_video->SetSpriteCompositionRegistry(&ActiveSpriteCompositionRegistry());
+    m_video->SetVisualDiagnostics(m_dev_bridge.Diagnostics());
 
-    if (!m_luau) {
-        m_luau = std::make_unique<sim::LuauHost>(m_runtime);
-    }
-    BindModHost({
-        .luau = m_luau.get(),
-        .rules = &m_runtime.Rules(),
-        .frame_arena = nullptr,
-        .vanilla = m_vanilla,
-    });
+    if (!m_luau) m_luau = std::make_unique<sim::LuauHost>(m_runtime);
     RegisterBof3GameLuauApi(*m_luau);
+    ActiveSpriteCompositionRegistry().BindLuauHost(m_luau.get());
 
     m_initialized = true;
+    SetEnhancementPolicy(m_policy);
     return true;
 }
 
@@ -693,6 +434,8 @@ bool DecompGameHost::BootDecompRuntime() {
     HookSystem::ClearToggles(HookToggleDomain::Feature);
     HookSystem::ClearFuncs();
     HookSystem::ResetAll();
+    HookSystem::SetToggle(HookToggleDomain::Fix, HookToggleLayer::User, kHookFixItemRollback, !m_policy.IsVanilla());
+    psx::SetWorldMapDepthCulling(!m_policy.IsVanilla());
     ApplyModToggles();
 
     if (psx::Console* console = psx::ActiveConsole()) {
@@ -739,17 +482,15 @@ bool DecompGameHost::BootDecompRuntime() {
     }
     m_booted = psx::StartGame(&SYS_Main);
     psx::ResetVSyncState();
-    if (m_booted) {
-        ActiveLifecycleRegistry().Dispatch(LifecycleEvent::GameLoaded);
-    }
+    if (m_booted) ActiveLifecycleRegistry().Dispatch(LifecycleEvent::GameLoaded);
     return m_booted;
 }
 
 void DecompGameHost::LoadLocaleTomlsFromVfs(const sdk::HostServiceTable* services) {
-    if (m_vanilla || !sdk::SupportsVFS(services)) return;
+    if (!m_policy.i18n || !sdk::SupportsVFS(services)) return;
     std::vector<u8> buf;
     const Str locale_path = std::format("i18n/{}.toml", m_active_locale);
-    if (ReadVfsFile(services, locale_path, kMaxVfsReadBytes, buf)) {
+    if (ReadVfsFile(services, locale_path, buf)) {
         const StrView text{reinterpret_cast<const char*>(buf.data()), buf.size()};
         (void)m_i18n.ApplyLocalToml(text);
     }
@@ -757,7 +498,7 @@ void DecompGameHost::LoadLocaleTomlsFromVfs(const sdk::HostServiceTable* service
 
 void DecompGameHost::BootstrapModsFromVfs(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths,
                                           usize mod_count) {
-    if (m_vanilla || services == nullptr || !sdk::SupportsVFS(services) || !m_luau) return;
+    if (!m_policy.mod_hooks || services == nullptr || !sdk::SupportsVFS(services) || !m_luau) return;
 
     std::vector<Str> entries;
     if (mod_paths != nullptr && mod_count > 0u) {
@@ -770,7 +511,7 @@ void DecompGameHost::BootstrapModsFromVfs(const sdk::HostServiceTable* services,
         }
     } else {
         std::vector<u8> order_buf;
-        if (ReadVfsFile(services, "mods/.pack_order", kMaxModScriptBytes, order_buf)) {
+        if (ReadVfsFile(services, "mods/.pack_order", order_buf)) {
             StrView text{reinterpret_cast<const char*>(order_buf.data()), order_buf.size()};
             while (!text.empty()) {
                 const usize nl = text.find('\n');
@@ -784,7 +525,7 @@ void DecompGameHost::BootstrapModsFromVfs(const sdk::HostServiceTable* services,
 
     auto eval_script = [&](StrView chunk_id, StrView script_path) {
         std::vector<u8> buf;
-        if (!ReadVfsFile(services, script_path, kMaxModScriptBytes, buf)) return;
+        if (!ReadVfsFile(services, script_path, buf)) return;
         const StrView source{reinterpret_cast<const char*>(buf.data()), buf.size()};
         const auto res = m_luau->EvalModChunk(chunk_id, script_path, source);
         if (!res) {
@@ -807,18 +548,22 @@ void DecompGameHost::BootstrapModsFromVfs(const sdk::HostServiceTable* services,
 bool DecompGameHost::Load(const sdk::HostServiceTable* services, bool is_reload) {
     if (!Init(services)) return false;
     if (is_reload) ++m_reload_count;
+    if (m_policy.i18n) {
+        if (const char* loc = sdk::ActiveLocale(services); loc != nullptr && *loc != '\0') {
+            if (m_i18n.SetActiveLocaleTag(loc)) m_active_locale.assign(loc);
+        }
+    }
     LoadLocaleTomlsFromVfs(services);
     if (!is_reload && MountDiscFromVfs(services)) {
         if (!BootDecompRuntime()) {
             ENGINE_LOG_CH_WARN(::core::LogChannel::Game, "bof3-decomp boot returned false; running idle");
         }
     }
-    if (!m_vanilla) {
-        BootstrapModsFromVfs(services, nullptr, 0u);
-    }
+    if (m_policy.mod_hooks) BootstrapModsFromVfs(services, nullptr, 0u);
     if (sdk::SupportsUI(services)) {
         const WorldState world = m_booted ? ReadWorldState() : WorldState{};
         m_ui_bridge.PushFrameBindings(services, world, m_play_seconds, m_status_banner);
+        if (m_luau) m_ui_bridge.PushModWidgets(services, m_luau->GuiTree());
     }
     return true;
 }
@@ -870,7 +615,7 @@ void DecompGameHost::Tick(const sdk::HostServiceTable* services, f64 dt) {
     m_dev_bridge.TickPending();
 
     if (m_booted && m_video) {
-        m_video->ConfigureWidescreen(m_viewport_w, m_viewport_h, m_vanilla);
+        m_video->ConfigureWidescreen(m_viewport_w, m_viewport_h, !m_policy.widescreen);
         if (psx::PendingVBlanks() == 0) {
             m_video->BeginFrame();
             m_booted = psx::ResumeGame();
@@ -890,11 +635,12 @@ void DecompGameHost::Tick(const sdk::HostServiceTable* services, f64 dt) {
 
     const WorldState world = m_booted ? ReadWorldState() : WorldState{};
     m_ui_bridge.PushFrameBindings(services, world, m_play_seconds, m_status_banner);
+    if (m_luau) m_ui_bridge.PushModWidgets(services, m_luau->GuiTree());
 }
 
 void DecompGameHost::RenderExtract(const sdk::HostServiceTable* services, f64 /*alpha*/) const {
     if (!m_video || services == nullptr) return;
-    m_video->FlushToEngine(*services, m_viewport_w, m_viewport_h, m_vanilla);
+    m_video->FlushToEngine(*services, m_viewport_w, m_viewport_h, m_policy);
     if (!sdk::SupportsFrameHUD(services)) return;
 
     const WorldState world = m_booted ? ReadWorldState() : WorldState{};
@@ -931,7 +677,6 @@ Str DecompGameHost::ActiveModeName(const WorldState& world) const {
     if (!m_booted) return "Idle";
     switch (ReadScenePhase()) {
     case ScenePhase::BootOrFrontend:
-        return "Title";
     case ScenePhase::AttractDemo:
         return "Title";
     case ScenePhase::Credits:
@@ -964,7 +709,7 @@ bool DecompGameHost::QueryDomainJson(StrView domain_name, char* out_json, usize 
         json = std::format(
             R"({{"active_mode":"{}","mode":"{}","area":{},"location":"{}","pos_x":{:.4f},"pos_y":{:.4f},"pos_z":{:.4f},"rng":{},"ticks":{},"reloads":{},"zenny":{},"vanilla":{}}})",
             mode, mode, world.area_id, location, pos_x, pos_y, pos_z, world.rng_state, m_tick_count, m_reload_count,
-            world.zenny, m_vanilla ? "true" : "false");
+            world.zenny, m_policy.IsVanilla() ? "true" : "false");
     } else if (domain_name == "field") {
         json = std::format(
             R"({{"active":{},"area_id":{},"area":"area{:03d}","location":"{}","x":{:.4f},"y":{:.4f},"z":{:.4f},"ticks":{}}})",
@@ -987,224 +732,33 @@ bool DecompGameHost::QueryDomainJson(StrView domain_name, char* out_json, usize 
 }
 
 bool DecompGameHost::SaveModuleState(std::vector<byte>& out_bytes) const {
-    out_bytes.clear();
-    std::vector<u8> raw;
-    ::core::AppendLe<u32>(raw, kModuleStateMagic);
-    ::core::AppendLe<u32>(raw, kModuleStateVersion);
-    ::core::AppendLe<::core::u64>(raw, m_tick_count);
-    ::core::AppendLe<u32>(raw, m_vanilla ? 1u : 0u);
-
-    psx::SnapshotWriter writer(m_tick_count, 0u);
-    std::vector<u8> meta_snap;
-    SerializeModuleMeta(m_tick_count, meta_snap);
-    if (writer.AddChunk(psx::kChunkMeta, meta_snap) != psx::SnapshotError::Ok) return false;
-    if (m_booted) {
-        if (writer.AddChunk(psx::kChunkLowRam, psx::LowGuestRam()) != psx::SnapshotError::Ok) return false;
-        if (writer.AddChunk(psx::kChunkScratch, m_psx_scratchpad) != psx::SnapshotError::Ok) return false;
-        std::vector<u8> arenas_snap;
-        if (psx::ActiveArenas()->CaptureSnapshot(arenas_snap)) {
-            if (writer.AddChunk(kChunkArenas, arenas_snap) != psx::SnapshotError::Ok) return false;
-        }
-        const std::span<const u8> prim_arena{&g_GfxNativePrimArena[0][0], sizeof(g_GfxNativePrimArena)};
-        if (writer.AddChunk(kChunkPrimArena, prim_arena) != psx::SnapshotError::Ok) return false;
-        std::vector<u8> imgs_snap;
-        SerializeOverlayImages(m_overlays, imgs_snap);
-        if (writer.AddChunk(psx::kChunkImages, imgs_snap) != psx::SnapshotError::Ok) return false;
-        std::vector<u8> rbss_snap;
-        SerializeResidentState(rbss_snap);
-        if (writer.AddChunk(psx::kChunkResident, rbss_snap) != psx::SnapshotError::Ok) return false;
-        if (const auto sites = psx::CurrentResumeSites(); sites.has_value()) {
-            if (writer.AddChunk(psx::kChunkCoros, *sites) != psx::SnapshotError::Ok) return false;
-        }
-        std::vector<u8> krnl_snap;
-        if (psx::CaptureVSyncSnapshot(krnl_snap)) {
-            if (writer.AddChunk(psx::kChunkKernel, krnl_snap) != psx::SnapshotError::Ok) return false;
-        }
-        if (m_video) {
-            std::vector<u8> vram_snap;
-            std::vector<u8> gpu_snap;
-            if (m_video->CaptureSnapshot(vram_snap, gpu_snap)) {
-                if (writer.AddChunk(psx::kChunkVRAM, vram_snap) != psx::SnapshotError::Ok) return false;
-                if (writer.AddChunk(psx::kChunkGPU, gpu_snap) != psx::SnapshotError::Ok) return false;
-            }
-            std::vector<u8> scene_snap;
-            m_video->CaptureScene(scene_snap);
-            if (!scene_snap.empty() && writer.AddChunk(kChunkScene, scene_snap) != psx::SnapshotError::Ok) {
-                return false;
-            }
-        }
-        std::vector<u8> gext_snap;
-        if (psx::CaptureGPUGlobalsSnapshot(gext_snap)) {
-            if (writer.AddChunk(psx::kChunkGPUExt, gext_snap) != psx::SnapshotError::Ok) return false;
-        }
-        std::vector<u8> owners_snap;
-        psx::AppendSceneOwners(owners_snap);
-        if (!owners_snap.empty() && writer.AddChunk(psx::kChunkSceneOwners, owners_snap) != psx::SnapshotError::Ok) {
-            return false;
-        }
-        std::vector<u8> cd_snap;
-        if (psx::CaptureCdSnapshot(cd_snap)) {
-            if (writer.AddChunk(psx::kChunkCd, cd_snap) != psx::SnapshotError::Ok) return false;
-        }
-        if (psx::Console* console = psx::ActiveConsole()) {
-            std::vector<u8> xa_snap;
-            if (console->xa.CaptureSnapshot(xa_snap)) {
-                if (writer.AddChunk(psx::kChunkXa, xa_snap) != psx::SnapshotError::Ok) return false;
-            }
-            std::vector<u8> mcrd_snap;
-            if (console->memcards.CaptureSnapshot(mcrd_snap)) {
-                if (writer.AddChunk(psx::kChunkMemCard, mcrd_snap) != psx::SnapshotError::Ok) return false;
-            }
-        }
-        std::vector<u8> spu_snap;
-        if (psx::CaptureSPUSnapshot(spu_snap)) {
-            if (writer.AddChunk(psx::kChunkSPU, spu_snap) != psx::SnapshotError::Ok) return false;
-        }
-        std::vector<u8> snd_snap;
-        if (psx::CaptureSndSnapshot(snd_snap)) {
-            if (writer.AddChunk(psx::kChunkSnd, snd_snap) != psx::SnapshotError::Ok) return false;
-        }
-    }
-    std::vector<u8> ext_snap;
-    ActiveExtendedState().Serialize(ext_snap);
-    if (writer.AddChunk(kChunkExtended, ext_snap) != psx::SnapshotError::Ok) return false;
-
-    const std::vector<u8> snap_bytes = writer.Finish();
-    ::core::AppendLe<u32>(raw, static_cast<u32>(snap_bytes.size()));
-    const usize base = raw.size();
-    raw.resize(base + snap_bytes.size());
-    if (!snap_bytes.empty()) std::memcpy(raw.data() + base, snap_bytes.data(), snap_bytes.size());
-
-    out_bytes.resize(raw.size());
-    std::memcpy(out_bytes.data(), raw.data(), raw.size());
-    return true;
+    return SaveDecompSnapshot(
+        ModuleSaveState{
+            .booted = m_booted,
+            .vanilla = m_policy.IsVanilla(),
+            .tick_count = m_tick_count,
+            .scratchpad = m_psx_scratchpad,
+            .overlays = &m_overlays,
+            .video = MakeVideoCaptureHooks(m_video.get()),
+        },
+        out_bytes);
 }
 
 bool DecompGameHost::LoadModuleState(ByteSpan bytes) {
-    ::core::ByteReader r(bytes);
-    const auto magic = r.Le<u32>();
-    const auto version = r.Le<u32>();
-    const auto ticks = r.Le<::core::u64>();
-    const auto vanilla = r.Le<u32>();
-    const auto snap_size = r.Le<u32>();
-    if (!magic || !version || !ticks || !vanilla || !snap_size) return false;
-    if (*magic != kModuleStateMagic || *version != kModuleStateVersion) return false;
-    const auto snap_span = r.Take(*snap_size);
-    if (!snap_span || r.Remaining() != 0u) return false;
-
-    const std::span<const u8> raw_snap{reinterpret_cast<const u8*>(snap_span->data()), snap_span->size()};
-    psx::SnapshotReader reader;
-    if (psx::SnapshotReader::Open(raw_snap, reader) != psx::SnapshotError::Ok) return false;
-
-    const auto meta = reader.FindChunk(psx::kChunkMeta);
-    if (!meta.has_value() || !ValidateModuleMeta(meta->data)) {
-        ENGINE_LOG_CH_ERROR(::core::LogChannel::Game,
-                            "snapshot build fingerprint mismatch; refusing load from a different game module build");
-        return false;
-    }
-
-    if (const auto ext = reader.FindChunk(kChunkExtended); ext.has_value()) {
-        if (!ActiveExtendedState().Deserialize(ext->data)) return false;
-    }
-    if (m_booted) {
-        std::optional<psx::ResumeSites> saved_sites;
-        if (const auto coro = reader.FindChunk(psx::kChunkCoros);
-            coro.has_value() && coro->data.size() == sizeof(psx::ResumeSites)) {
-            psx::ResumeSites sites{};
-            std::memcpy(sites.data(), coro->data.data(), sites.size());
-            saved_sites = sites;
-        }
-        if (saved_sites.has_value() && !psx::CanResume(*saved_sites, &ResumeGameLoop)) {
-            // Silently run SYS_Main until thread 0 reaches kMainResumeSite with runtime_initialized=true.
-            const bool prev_fast = psx::IsFastCdLoadEnabled();
-            const bool prev_skip = m_skip_logo_movie;
-            m_skip_logo_movie = true;
-            psx::SetFastCdLoad(true);
-            constexpr u32 kMaxWarmupSteps = 2400u;
-            for (u32 step = 0u; step < kMaxWarmupSteps && m_booted && !psx::CanResume(*saved_sites, &ResumeGameLoop);
-                 ++step) {
-                if (psx::PendingVBlanks() == 0) m_booted = psx::ResumeGame();
-                psx::DeliverCdSectors();
-                psx::RunKernelVBlank();
-                psx::ConsumeOneVBlank();
-            }
-            psx::SetFastCdLoad(prev_fast);
-            m_skip_logo_movie = prev_skip;
-            if (!m_booted || !psx::CanResume(*saved_sites, &ResumeGameLoop)) {
-                ENGINE_LOG_CH_ERROR(::core::LogChannel::Game,
-                                    "snapshot warmup failed to reach compatible coroutine resume site");
-                return false;
-            }
-        }
-        if (const auto ram = reader.FindChunk(psx::kChunkLowRam); ram.has_value()) {
-            (void)psx::RestoreLowGuestRam(ram->data);
-        }
-        if (const auto sp = reader.FindChunk(psx::kChunkScratch); sp.has_value()) {
-            if (sp->data.size() == m_psx_scratchpad.size()) {
-                std::memcpy(m_psx_scratchpad.data(), sp->data.data(), sp->data.size());
-            }
-        }
-        if (const auto arenas = reader.FindChunk(kChunkArenas); arenas.has_value()) {
-            (void)psx::ActiveArenas()->RestoreSnapshot(arenas->data);
-        }
-        if (const auto prim_arena = reader.FindChunk(kChunkPrimArena); prim_arena.has_value()) {
-            if (prim_arena->data.size() == sizeof(g_GfxNativePrimArena)) {
-                std::memcpy(&g_GfxNativePrimArena[0][0], prim_arena->data.data(), prim_arena->data.size());
-            }
-        }
-        if (const auto imgs = reader.FindChunk(psx::kChunkImages); imgs.has_value()) {
-            if (!DeserializeOverlayImages(m_overlays, imgs->data)) return false;
-        }
-        if (const auto rbss = reader.FindChunk(psx::kChunkResident); rbss.has_value()) {
-            if (!DeserializeResidentState(rbss->data)) return false;
-            ResetRestoredOrderingTables();
-        }
-        if (const auto krnl = reader.FindChunk(psx::kChunkKernel); krnl.has_value()) {
-            (void)psx::RestoreVSyncSnapshot(krnl->data);
-        }
-        if (m_video) {
-            const auto vram = reader.FindChunk(psx::kChunkVRAM);
-            const auto gpu = reader.FindChunk(psx::kChunkGPU);
-            if (vram.has_value() && gpu.has_value()) {
-                (void)m_video->RestoreSnapshot(vram->data, gpu->data);
-            }
-            if (const auto scene = reader.FindChunk(kChunkScene); scene.has_value()) {
-                m_video->RestoreScene(scene->data);
-            }
-        }
-        if (const auto gext = reader.FindChunk(psx::kChunkGPUExt); gext.has_value()) {
-            (void)psx::RestoreGPUGlobalsSnapshot(gext->data);
-        }
-        if (const auto owners = reader.FindChunk(psx::kChunkSceneOwners); owners.has_value()) {
-            if (psx::ValidateSceneOwners(owners->data)) psx::RestoreSceneOwners(owners->data);
-        }
-        if (const auto cd = reader.FindChunk(psx::kChunkCd); cd.has_value()) {
-            (void)psx::RestoreCdSnapshot(cd->data);
-        }
-        if (psx::Console* console = psx::ActiveConsole()) {
-            if (const auto xa = reader.FindChunk(psx::kChunkXa); xa.has_value()) {
-                (void)console->xa.RestoreSnapshot(xa->data);
-            }
-            if (const auto mcrd = reader.FindChunk(psx::kChunkMemCard); mcrd.has_value()) {
-                (void)console->memcards.RestoreSnapshot(mcrd->data);
-            }
-        }
-        if (const auto spu = reader.FindChunk(psx::kChunkSPU); spu.has_value()) {
-            (void)psx::RestoreSPUSnapshot(spu->data);
-        }
-        if (const auto snd = reader.FindChunk(psx::kChunkSnd); snd.has_value()) {
-            (void)psx::RestoreSndSnapshot(snd->data);
-        }
-        psx::ClearStereoPcmRing();
-        if (saved_sites.has_value() && !psx::RestoreWorkers(*saved_sites, &ResumeGameLoop)) {
-            ENGINE_LOG_CH_ERROR(::core::LogChannel::Game, "snapshot worker restore failed");
-            return false;
-        }
-        m_overlays.NotifyAfterRestore();
-    }
-
-    m_tick_count = *ticks;
-    SetVanillaMode(*vanilla != 0u);
+    u64 restored_ticks = m_tick_count;
+    bool restored_vanilla = m_policy.IsVanilla();
+    const bool ok = LoadDecompSnapshot(bytes, ModuleLoadTarget{
+                                                  .booted = &m_booted,
+                                                  .skip_logo_movie = &m_skip_logo_movie,
+                                                  .scratchpad = m_psx_scratchpad,
+                                                  .overlays = &m_overlays,
+                                                  .video = MakeVideoCaptureHooks(m_video.get()),
+                                                  .out_tick_count = &restored_ticks,
+                                                  .out_vanilla = &restored_vanilla,
+                                              });
+    if (!ok) return false;
+    m_tick_count = restored_ticks;
+    SetVanillaMode(restored_vanilla);
     return true;
 }
 
@@ -1236,22 +790,47 @@ bool DecompGameHost::PlayLogoMovie() {
     return played;
 }
 
+void DecompGameHost::SetEnhancementPolicy(const EnhancementPolicy& policy) noexcept {
+    m_policy = policy;
+    const bool vanilla = m_policy.IsVanilla();
+    m_dev_bridge.SetEnhancementPolicy(m_policy);
+    if (m_video) {
+        m_video->SetEnhancementPolicy(m_policy);
+        m_video->ConfigureWidescreen(m_viewport_w, m_viewport_h, !m_policy.widescreen);
+        VisualDiagnosticsConfig diag = m_dev_bridge.Diagnostics();
+        diag.vanilla = vanilla;
+        m_video->SetVisualDiagnostics(diag);
+    }
+    HookSystem::SetEnhancementPolicy(m_policy);
+    HookSystem::SetToggle(HookToggleDomain::Fix, HookToggleLayer::User, kHookFixItemRollback, !vanilla);
+    psx::SetWorldMapDepthCulling(!vanilla);
+    m_ui_bridge.SetEnhancementPolicy(m_policy);
+    ActiveSpriteCompositionRegistry().SetEnabled(m_policy.sprite_composition &&
+                                                 m_dev_bridge.Diagnostics().sprite_extensions_enabled);
+    ActiveTextI18nBridge().SetEnhancementPolicy(m_policy);
+    if (m_initialized) {
+        BindModHost({
+            .luau = m_luau.get(),
+            .rules = &m_runtime.Rules(),
+            .frame_arena = nullptr,
+            .vanilla = vanilla,
+            .policy = m_policy,
+        });
+    }
+}
+
 void DecompGameHost::SetVanillaMode(bool vanilla) noexcept {
-    m_vanilla = vanilla;
-    if (m_video) m_video->ConfigureWidescreen(m_viewport_w, m_viewport_h, m_vanilla);
-    HookSystem::SetVanillaMode(vanilla);
-    m_ui_bridge.SetVanillaMode(vanilla);
-    ActiveTextI18nBridge().SetVanillaMode(vanilla);
-    BindModHost({
-        .luau = m_luau.get(),
-        .rules = &m_runtime.Rules(),
-        .frame_arena = nullptr,
-        .vanilla = m_vanilla,
-    });
+    SetEnhancementPolicy(EnhancementPolicyForMode(vanilla));
+}
+
+void DecompGameHost::ApplyVisualDiagnostics(const VisualDiagnosticsConfig& cfg) noexcept {
+    ActiveSpriteCompositionRegistry().SetEnabled(m_policy.sprite_composition && !cfg.vanilla &&
+                                                 cfg.sprite_extensions_enabled);
+    if (m_video) m_video->SetVisualDiagnostics(cfg);
 }
 
 bool DecompGameHost::SetLocaleTag(StrView bcp47) {
-    if (m_vanilla) return false;
+    if (!m_policy.i18n) return false;
     if (!m_i18n.SetActiveLocaleTag(bcp47)) return false;
     m_active_locale.assign(bcp47);
     LoadLocaleTomlsFromVfs(m_services);
@@ -1259,6 +838,7 @@ bool DecompGameHost::SetLocaleTag(StrView bcp47) {
 }
 
 void DecompGameHost::Shutdown(const sdk::HostServiceTable* /*services*/, bool /*is_reload*/) noexcept {
+    if (ActiveModHost().rules == &m_runtime.Rules()) ClearModHost();
     if (!m_initialized) return;
     if (m_booted) {
         psx::ShutdownKernel();
@@ -1271,8 +851,10 @@ void DecompGameHost::Shutdown(const sdk::HostServiceTable* /*services*/, bool /*
     psx::SetOrderingTableClip(nullptr);
     psx::SetPrimitiveOwner(nullptr);
     ClearModHost();
+    ActiveSpriteCompositionRegistry().BindLuauHost(nullptr);
     m_luau.reset();
     ActiveTextI18nBridge().Clear();
+    ActiveTextI18nBridge().BindServices(nullptr);
     ActiveTextI18nBridge().Attach(nullptr, false);
     if (m_video) {
         psx::SetActiveVideo(nullptr);

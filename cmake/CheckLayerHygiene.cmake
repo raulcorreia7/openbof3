@@ -166,7 +166,7 @@ endfunction()
 		"-i"
 		"#[ \t]*include[ \t]*[<\"]?(third_party/|modding/)" engine hosts sdk games)
 	_rg_check("forbidden legacy platform/ shim include"
-		"-i;-g;!games/bof3/bridge/port.h"
+		"-i;-g;!games/bof3/bridge/host/port.h"
 		"#[ \t]*include[ \t]*[<\"]?platform/" engine hosts sdk games)
 	_rg_check("forbidden BOF3 hex literal in engine or hosts"
 		"-i"
@@ -207,6 +207,18 @@ endfunction()
 		"${_inc_re}(games/)?bof3/(story|render|data|importer|assets/import)/" games/bof3/systems)
 	_rg_check("DAG violation in games/bof3/story/" "-i;-g;!**/tests/**"
 		"${_inc_re}(games/)?bof3/render/" games/bof3/story)
+	_rg_check("DAG violation in games/bof3/bridge/state/" "-i;-g;!**/tests/**"
+		"${_inc_re}games/bof3/bridge/(scene|ext|video)/|${_inc_re}games/bof3/bridge/host/(decomp_module_host|dev_bridge|game_module)"
+		games/bof3/bridge/state)
+	_rg_check("DAG violation in games/bof3/bridge/scene/" "-i;-g;!**/tests/**"
+		"${_inc_re}games/bof3/bridge/video/|${_inc_re}games/bof3/bridge/host/(decomp_module_host|dev_bridge|game_module)"
+		games/bof3/bridge/scene)
+	_rg_check("DAG violation in games/bof3/bridge/ext/" "-i;-g;!**/tests/**"
+		"${_inc_re}games/bof3/bridge/video/|${_inc_re}games/bof3/bridge/host/(decomp_module_host|dev_bridge|game_module)"
+		games/bof3/bridge/ext)
+	_rg_check("DAG violation in games/bof3/bridge/video/" "-i;-g;!**/tests/**"
+		"${_inc_re}games/bof3/bridge/host/(decomp_module_host|dev_bridge|game_module)"
+		games/bof3/bridge/video)
 	_rg_check("memcard include outside assets/formats/ or MemoryCardFormat"
 		"-i;-g;!**/tests/**;-g;!games/bof3/assets/formats/**;-g;!games/bof3/systems/save/memory_card*"
 		"${_inc_re}(games/)?bof3/assets/formats/memcard" games/bof3)

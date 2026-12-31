@@ -1,4 +1,4 @@
-#include "games/bof3/bridge/mod_hook_bridge.hpp"
+#include "games/bof3/bridge/ext/mod_hook_bridge.hpp"
 
 #include <bof3/systems/core/rule_pipelines.hpp>
 #include <engine/core/log/log.hpp>
@@ -6,8 +6,8 @@
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/rule_pipeline.hpp>
 
-#include "games/bof3/bridge/extended_state.hpp"
-#include "games/bof3/bridge/hook_bridge.hpp"
+#include "games/bof3/bridge/ext/hook_bridge.hpp"
+#include "games/bof3/bridge/state/extended_state.hpp"
 #include "games/bof3/mod_hook_table.h"
 
 #include <algorithm>
@@ -28,7 +28,7 @@ using ::core::StrID;
 ModHostBinding s_host{};
 
 constexpr i32 kToggleBitMaskBits = 64;
-static_assert(kMaxHookFixID <= kToggleBitMaskBits && kMaxHookFeatureID <= kToggleBitMaskBits,
+static_assert(kMaxHookFixId <= kToggleBitMaskBits && kMaxHookFeatureId <= kToggleBitMaskBits,
               "Toggle bitmasks store fix and feature flags in uint64_t");
 
 [[nodiscard]] const ModHook* FindIndexed(std::span<const ::core::i16> index, std::span<const ModHook> entries,
@@ -124,7 +124,9 @@ StrView RulePipelineForHookApi(StrView api) noexcept {
 
 void BindModHost(const ModHostBinding& binding) noexcept {
     s_host = binding;
-    HookSystem::SetVanillaMode(binding.vanilla);
+    if (binding.vanilla) s_host.policy = kVanillaPolicy;
+    s_host.vanilla = s_host.policy.IsVanilla();
+    HookSystem::SetEnhancementPolicy(s_host.policy);
     ApplyModToggles();
 }
 
@@ -139,7 +141,7 @@ ModHostBinding ActiveModHost() noexcept {
 
 void ApplyModToggles() noexcept {
     HookSystem::ClearModToggles();
-    if (s_host.vanilla || s_host.luau == nullptr) return;
+    if (!s_host.policy.mod_hooks || s_host.luau == nullptr) return;
     for (const ModHook& fix : kModFixes) {
         if (fix.api == nullptr) continue;
         const auto [val, handled] = s_host.luau->InvokeGameHook(fix.api, 0.0);
@@ -157,7 +159,7 @@ void ApplyModToggles() noexcept {
 }
 
 i64 DispatchModValue(i32 id, i64 value, std::va_list context) noexcept {
-    if (s_host.vanilla || (s_host.luau == nullptr && s_host.rules == nullptr)) return value;
+    if (!s_host.policy.mod_hooks || (s_host.luau == nullptr && s_host.rules == nullptr)) return value;
     const ModHook* hook = FindModHook(id);
     if (hook == nullptr || hook->kind != MOD_HOOK_VALUE || hook->api == nullptr) return value;
 
@@ -194,7 +196,7 @@ i64 DispatchModValue(i32 id, i64 value, std::va_list context) noexcept {
 }
 
 i32 DispatchModEvent(i32 id, std::va_list context) noexcept {
-    if (s_host.vanilla || s_host.luau == nullptr) return 0;
+    if (!s_host.policy.mod_hooks || s_host.luau == nullptr) return 0;
     const ModHook* hook = FindModHook(id);
     if (hook == nullptr || hook->kind != MOD_HOOK_EVENT || hook->api == nullptr) return 0;
 
@@ -217,8 +219,10 @@ i32 DispatchModEvent(i32 id, std::va_list context) noexcept {
 }
 
 i64 DispatchModCap(StrView key, i64 default_value) noexcept {
-    if (s_host.vanilla) return default_value;
-    i64 current = ActiveExtendedState().ResolveLimit(key, default_value, false);
+    if (!s_host.policy.extended_limits && !s_host.policy.mod_hooks) return default_value;
+    i64 current =
+        s_host.policy.extended_limits ? ActiveExtendedState().ResolveLimit(key, default_value, false) : default_value;
+    if (!s_host.policy.mod_hooks) return current;
     if (s_host.rules != nullptr) {
         StrView pipe{};
         if (key == "hp") pipe = "bof3.stat_clamp_hp";
@@ -255,13 +259,13 @@ void RegisterBof3GameLuauApi(sim::LuauHost& luau) {
     luau.RegisterHostFunction(
         "bof3_game", "set_limit",
         [](StrView, std::span<const sim::LuauScalar> args) -> ::core::Expected<std::vector<sim::LuauScalar>, Str> {
-            if (HookSystem::IsVanillaMode()) return std::vector<sim::LuauScalar>{false};
+            if (!HookSystem::Policy().extended_limits) return std::vector<sim::LuauScalar>{false};
             const Str key = ScalarToString(args, 0u);
             const i64 val = static_cast<i64>(std::llround(ScalarToNumber(args, 1u, 0.0)));
             if (key.empty() || val <= 0) return std::vector<sim::LuauScalar>{false};
             auto& lim = ActiveExtendedState().Limits();
             if (key == "party") {
-                lim.max_party = std::clamp<i64>(val, 1, 16);
+                lim.max_party = std::max<i64>(val, 1);
             } else if (key == "damage") {
                 lim.max_damage = val;
             } else if (key == "hp") {
@@ -279,7 +283,7 @@ void RegisterBof3GameLuauApi(sim::LuauHost& luau) {
             } else if (key == "exp") {
                 lim.max_exp = val;
             } else if (key == "gear_slots") {
-                lim.max_gear_slots = std::clamp<i64>(val, 1, 16);
+                lim.max_gear_slots = std::max<i64>(val, 1);
             } else {
                 HookSystem::Caps::Set(key, val);
                 return std::vector<sim::LuauScalar>{true};
@@ -291,7 +295,7 @@ void RegisterBof3GameLuauApi(sim::LuauHost& luau) {
     luau.RegisterHostFunction(
         "bof3_game", "set_enemy_scale",
         [](StrView, std::span<const sim::LuauScalar> args) -> ::core::Expected<std::vector<sim::LuauScalar>, Str> {
-            if (HookSystem::IsVanillaMode()) return std::vector<sim::LuauScalar>{false};
+            if (!HookSystem::Policy().mod_hooks) return std::vector<sim::LuauScalar>{false};
             const i32 enemy_id = static_cast<i32>(std::llround(ScalarToNumber(args, 0u, -1.0)));
             EnemyScaleSpec spec{};
             spec.hp.mult = ScalarToNumber(args, 1u, 1.0);
@@ -310,7 +314,7 @@ void RegisterBof3GameLuauApi(sim::LuauHost& luau) {
     luau.RegisterHostFunction(
         "bof3_game", "queue_enemy_spawn",
         [](StrView, std::span<const sim::LuauScalar> args) -> ::core::Expected<std::vector<sim::LuauScalar>, Str> {
-            if (HookSystem::IsVanillaMode()) return std::vector<sim::LuauScalar>{0.0};
+            if (!HookSystem::Policy().mod_hooks) return std::vector<sim::LuauScalar>{0.0};
             EnemySpawnRequest req{};
             req.enemy_id = static_cast<u32>(std::max<i64>(0, static_cast<i64>(std::llround(ScalarToNumber(args, 0u)))));
             req.slot = static_cast<i32>(std::llround(ScalarToNumber(args, 1u, -1.0)));

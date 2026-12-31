@@ -1,8 +1,8 @@
-#include "games/bof3/bridge/native_runtime.hpp"
+#include "games/bof3/bridge/state/native_runtime.hpp"
 
 #include <engine/core/log/log.hpp>
 
-#include "games/bof3/bridge/port.h"
+#include "games/bof3/bridge/host/port.h"
 #include "gpu/gpu_tag.h"
 
 #include <algorithm>
@@ -40,7 +40,10 @@ extern "C" {
 #include "sys/math.h"
 #include "sys/sched.h"
 
+#include <libgte.h>
 #include <libsnd.h>
+
+void Area_CellDrawRing(void);
 
 int SetupPartEndsStream(const u8* bytes, usize size, usize* offset);
 void Area_RunSetupRecords(u8* script);
@@ -355,34 +358,26 @@ void OverlayRegistry::NotifyAfterRestore() {
 
 bool RuntimeLifecycleRegistry::Register(StrView name, const LifecycleCallbacks& callbacks) noexcept {
     if (name.empty()) return false;
-    for (usize i = 0u; i < m_count; ++i) {
-        if (m_entries[i].name == name) {
-            m_entries[i].callbacks = callbacks;
+    for (Entry& entry : m_entries) {
+        if (entry.name == name) {
+            entry.callbacks = callbacks;
             return true;
         }
     }
-    if (m_count >= m_entries.size()) return false;
-    m_entries[m_count++] = Entry{.name = name, .callbacks = callbacks};
+    m_entries.push_back(Entry{.name = name, .callbacks = callbacks});
     return true;
 }
 
 void RuntimeLifecycleRegistry::Unregister(StrView name) noexcept {
-    for (usize i = 0u; i < m_count; ++i) {
-        if (m_entries[i].name == name) {
-            for (usize j = i + 1u; j < m_count; ++j) m_entries[j - 1u] = m_entries[j];
-            m_entries[--m_count] = {};
-            return;
-        }
-    }
+    std::erase_if(m_entries, [name](const Entry& entry) { return entry.name == name; });
 }
 
 void RuntimeLifecycleRegistry::Dispatch(LifecycleEvent event) const noexcept {
-    for (usize i = 0u; i < m_count; ++i) InvokeCallback(m_entries[i].callbacks, event);
+    for (const Entry& entry : m_entries) InvokeCallback(entry.callbacks, event);
 }
 
 void RuntimeLifecycleRegistry::Clear() noexcept {
-    m_entries = {};
-    m_count = 0u;
+    m_entries.clear();
 }
 
 RuntimeLifecycleRegistry& ActiveLifecycleRegistry() noexcept {
@@ -420,7 +415,7 @@ void NativeResetAll() {
 
 void ResetRestoredOrderingTables() noexcept {
     // Saved primitive arenas hold raw host OT links from the capturing process; reset OT chains
-    // so the first post-restore DrawOTag preserves restored VRAM and rebuilds fresh links next tick.
+    // and force both double-buffer slots to rebuild area cell packet lists immediately.
     for (u32 buf = 0u; buf < GFX_BUFFER_COUNT; ++buf) {
         for (u32 layer = 0u; layer < GFX_LAYER_COUNT; ++layer) {
             const u64 next =
@@ -443,6 +438,31 @@ void ResetRestoredOrderingTables() noexcept {
             g_AreaCellPacketLists[row][col].tail = reinterpret_cast<P_TAG*>(&g_AreaCellPacketLists[row][col]);
         }
     }
+    // Guarantee Camera_Update rebuilds cell packets for both double-buffered display slots.
+    g_AreaCameraRefreshCount = std::max<u8>(g_AreaCameraRefreshCount, static_cast<u8>(GFX_BUFFER_COUNT + 1u));
+}
+
+void RebuildRestoredScenePackets() noexcept {
+    // Rebuilds CPU-side area cell ordering lists for the restored camera pose without advancing
+    // g_FrameCount, RNG, or actor ticks so frame 0 post-restore renders full terrain immediately.
+    if (g_SysThreads[0].entry != Game_UpdateMain) return;
+    if (g_GameMode != GAME_MODE_FIELD) return;
+    if ((g_AreaDrawFlags & AREA_DRAW_CELL_LAYERS) == 0u) return;
+    if (g_GameArea.area_id == AREA_ID_DESERT_OF_DEATH_MAP) return;
+    if (g_AreaMapBundle.width == 0u) return;
+
+    SVECTOR view{};
+    VECTOR trans{};
+    RotMatrix(&g_AreaCameraAngle, &g_CameraMatrix);
+    setVector(&view, static_cast<i16>(static_cast<u32>(g_AreaCameraX) >> 1u), static_cast<i16>(g_AreaCameraY >> 1u),
+              static_cast<i16>(static_cast<u32>(g_AreaCameraHeight) >> 1u));
+    ApplyMatrix(&g_CameraMatrix, &view, &trans);
+    g_CameraMatrix.t[0] = trans.vx + g_AreaCameraOffsetX;
+    g_CameraMatrix.t[1] = trans.vy + g_AreaCameraOffsetY;
+    g_CameraMatrix.t[2] = trans.vz + g_AreaCameraOffsetZ + 0x1194;
+    SetRotMatrix(&g_CameraMatrix);
+    SetTransMatrix(&g_CameraMatrix);
+    Area_CellDrawRing();
 }
 
 WorldState ReadWorldState() noexcept {
@@ -617,6 +637,7 @@ void Port_RunAreaSetupRecords(u8* script) {
 }
 
 int NativeIsGPUTag(const void* base, unsigned long offset) {
+    if (base == g_AreaCellPrims) return offset == offsetof(POLY_FT4, tag) ? 1 : 0;
     if (base == g_AreaCellPacketLists) return offset == offsetof(AreaCellPacketList, head) ? 1 : 0;
     const bool layer_link = (base == g_GfxLayerLinks && offset == 0ul);
     const bool frame_tag =

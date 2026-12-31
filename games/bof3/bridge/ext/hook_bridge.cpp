@@ -1,11 +1,11 @@
-#include "games/bof3/bridge/hook_bridge.hpp"
+#include "games/bof3/bridge/ext/hook_bridge.hpp"
 
 #include <engine/core/log/log.hpp>
 #include <engine/core/memory/string_map.hpp>
 
-#include "games/bof3/bridge/extended_state.hpp"
-#include "games/bof3/bridge/mod_hook_bridge.hpp"
-#include "games/bof3/bridge/text_i18n_bridge.hpp"
+#include "games/bof3/bridge/ext/mod_hook_bridge.hpp"
+#include "games/bof3/bridge/ext/text_i18n_bridge.hpp"
+#include "games/bof3/bridge/state/extended_state.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,6 +16,8 @@
 extern "C" {
 #include <hooks/mods/ids.h>
 }
+
+static_assert(bof3::bridge::kHookFixItemRollback == HOOK_FIX_ITEM_ROLLBACK);
 
 namespace bof3::bridge {
 namespace {
@@ -74,7 +76,7 @@ struct BattleSpawnBinding {
 };
 
 struct HookRegistry {
-    bool vanilla = false;
+    EnhancementPolicy policy = kEnhancedPolicy;
     u32 replaced_ui_screens_mask = 0u;
     ToggleMaskState fixes{};
     ToggleMaskState features{};
@@ -127,7 +129,8 @@ HookRegistry s_registry{};
 }
 
 [[nodiscard]] i64 ApplyExtendedEnemyScale(i32 id, i64 value, std::va_list context) noexcept {
-    if (s_registry.vanilla || (id != HOOK_ENEMY_LEVEL && id != HOOK_ENEMY_STAT && id != HOOK_ENEMY_EXP)) {
+    if (!s_registry.policy.extended_limits ||
+        (id != HOOK_ENEMY_LEVEL && id != HOOK_ENEMY_STAT && id != HOOK_ENEMY_EXP)) {
         return value;
     }
     const auto& ext = ActiveExtendedState();
@@ -145,7 +148,8 @@ HookRegistry s_registry{};
 
 void PollPendingBattleSpawns() noexcept {
     const auto& sp = s_registry.battle_spawn;
-    if (s_registry.vanilla || sp.spawn_enemy == nullptr || sp.enemy_count == nullptr || sp.living_count == nullptr) {
+    if (!s_registry.policy.mod_hooks || sp.spawn_enemy == nullptr || sp.enemy_count == nullptr ||
+        sp.living_count == nullptr) {
         return;
     }
     auto& ext = ActiveExtendedState();
@@ -167,13 +171,21 @@ void PollPendingBattleSpawns() noexcept {
 
 } // namespace
 
+void HookSystem::SetEnhancementPolicy(const EnhancementPolicy& policy) noexcept {
+    s_registry.policy = policy;
+    ActiveTextI18nBridge().SetEnhancementPolicy(policy);
+}
+
+const EnhancementPolicy& HookSystem::Policy() noexcept {
+    return s_registry.policy;
+}
+
 void HookSystem::SetVanillaMode(bool vanilla) noexcept {
-    s_registry.vanilla = vanilla;
-    ActiveTextI18nBridge().SetVanillaMode(vanilla);
+    SetEnhancementPolicy(EnhancementPolicyForMode(vanilla));
 }
 
 bool HookSystem::IsVanillaMode() noexcept {
-    return s_registry.vanilla;
+    return s_registry.policy.IsVanilla();
 }
 
 void HookSystem::ResetAll() noexcept {
@@ -197,12 +209,21 @@ u32 HookSystem::ReplacedUiScreensMask() noexcept {
 }
 
 bool HookSystem::ShouldSuppressUiScreen(i32 screen_id) noexcept {
-    if (s_registry.vanilla || screen_id < 0 || screen_id >= 32) return false;
+    if (!s_registry.policy.rmlui_overlay || screen_id < 0 || screen_id >= 32) return false;
     return (s_registry.replaced_ui_screens_mask & (u32{1u} << static_cast<u32>(screen_id))) != 0u;
 }
 
 bool HookSystem::ShouldSuppressUiScreen(UiScreenId screen) noexcept {
     return ShouldSuppressUiScreen(static_cast<i32>(screen));
+}
+
+bool HookSystem::ShouldSuppressNativeUiLayer(u32 mask) noexcept {
+    if (!s_registry.policy.rmlui_overlay || mask == 0u) return false;
+    // Gate native PS1 GFX_LAYER_UI suppression strictly to screens with complete live bindings.
+    // Never blank native Dialogue, CampMenu, Shop, Fishing, FairyVillage, or SaveBrowser until
+    // full interactive list/choice bindings and poll_ui_action handlers are wired.
+    constexpr u32 kNativeUiReplacingScreens = (u32{1u} << static_cast<u32>(UiScreenId::BattleHud));
+    return (mask & kNativeUiReplacingScreens) != 0u;
 }
 
 void HookSystem::SetToggle(HookToggleDomain domain, HookToggleLayer layer, i32 id, bool enabled) noexcept {
@@ -287,13 +308,13 @@ void HookSystem::TableCounts::ClearAll() noexcept {
 }
 
 u32 HookSystem::TableCounts::Get(StrView name, u32 default_count) noexcept {
-    if (s_registry.vanilla || name.empty()) return default_count;
+    if (!s_registry.policy.mod_hooks || name.empty()) return default_count;
     const auto it = s_registry.table_counts.find(name);
     return it != s_registry.table_counts.end() ? it->second : default_count;
 }
 
 bool HookSystem::TableCounts::Has(StrView name) noexcept {
-    return !s_registry.vanilla && s_registry.table_counts.contains(name);
+    return s_registry.policy.mod_hooks && s_registry.table_counts.contains(name);
 }
 
 void HookSystem::Caps::Set(StrView name, i64 value) noexcept {
@@ -314,14 +335,14 @@ void HookSystem::Caps::BindResolver(HookCapFn fn) noexcept {
 }
 
 i64 HookSystem::Caps::Get(StrView name, i64 default_val) noexcept {
-    if (s_registry.vanilla || name.empty()) return default_val;
+    if ((!s_registry.policy.extended_limits && !s_registry.policy.mod_hooks) || name.empty()) return default_val;
     i64 value = default_val;
     if (const auto it = s_registry.caps.find(name); it != s_registry.caps.end()) {
         value = it->second;
-    } else {
+    } else if (s_registry.policy.extended_limits) {
         value = ActiveExtendedState().ResolveLimit(name, default_val, false);
     }
-    if (s_registry.cap_resolver != nullptr) {
+    if (s_registry.policy.mod_hooks && s_registry.cap_resolver != nullptr) {
         constexpr usize kMaxName = 128u;
         if (name.size() < kMaxName) {
             std::array<char, kMaxName> buf{};
@@ -331,7 +352,7 @@ i64 HookSystem::Caps::Get(StrView name, i64 default_val) noexcept {
             value = s_registry.cap_resolver(::core::Str{name}.c_str(), value);
         }
     }
-    return DispatchModCap(name, value);
+    return s_registry.policy.mod_hooks ? DispatchModCap(name, value) : value;
 }
 
 bool HookSystem::Caps::HasAny() noexcept {
@@ -412,12 +433,13 @@ i64 Port_HookValue(int id, i64 value, ...) {
     }
 
     i64 current = value;
-    if (!reg.vanilla) {
+    if (reg.policy.extended_limits) {
         std::va_list scale_copy;
         va_copy(scale_copy, context);
         current = bof3::bridge::ApplyExtendedEnemyScale(id, current, scale_copy);
         va_end(scale_copy);
-
+    }
+    if (reg.policy.mod_hooks) {
         for (const auto slot : bof3::bridge::kDispatchOrder) {
             if (auto fn = reg.values[slot]; fn != nullptr) {
                 std::va_list copy;
@@ -454,7 +476,7 @@ int Port_HookEvent(int id, ...) {
     }
 
     int combined = 0;
-    if (!reg.vanilla) {
+    if (reg.policy.mod_hooks) {
         for (const auto slot : bof3::bridge::kDispatchOrder) {
             if (auto fn = reg.events[slot]; fn != nullptr) {
                 std::va_list copy;
@@ -475,7 +497,7 @@ int Port_HookEvent(int id, ...) {
 
 int Port_HookFuncCall(int id, i32* out_ret, ...) {
     auto& reg = bof3::bridge::s_registry;
-    if (reg.vanilla || id < 0 || id >= bof3::bridge::kMaxHookFuncId) return 0;
+    if (!reg.policy.mod_hooks || id < 0 || id >= bof3::bridge::kMaxHookFuncId) return 0;
     const auto idx = static_cast<usize>(id);
     if (reg.funcs[idx] == nullptr || reg.in_func[idx]) return 0;
     reg.in_func[idx] = true;
@@ -490,7 +512,7 @@ int Port_HookFuncCall(int id, i32* out_ret, ...) {
 void* Port_HookTableBase(const char* name, const volatile void* default_base) {
     void* fallback = const_cast<void*>(default_base);
     auto& reg = bof3::bridge::s_registry;
-    if (reg.vanilla || name == nullptr) return fallback;
+    if (!reg.policy.mod_hooks || name == nullptr) return fallback;
     if (void* hit = bof3::bridge::HookSystem::TableBases::Find(name); hit != nullptr) return hit;
     if (reg.table_base_resolver != nullptr) {
         if (void* redirected = reg.table_base_resolver(name, default_base); redirected != nullptr) return redirected;
@@ -508,14 +530,14 @@ i64 Port_HookCap(const char* name, i64 default_val) {
 
 PortOverlayFn Port_HookOverlayDispatch(int overlay_id, PortOverlayFn fn) {
     auto& reg = bof3::bridge::s_registry;
-    if (reg.vanilla || reg.overlay_dispatch == nullptr) return fn;
+    if (!reg.policy.mod_hooks || reg.overlay_dispatch == nullptr) return fn;
     PortOverlayFn next = reg.overlay_dispatch(overlay_id, fn);
     return next != nullptr ? next : fn;
 }
 
 int Port_HookScriptOpcode(void* ctx, int op) {
     auto& reg = bof3::bridge::s_registry;
-    if (reg.vanilla) return 0;
+    if (!reg.policy.mod_hooks) return 0;
     if (op >= 0 && op < bof3::bridge::kMaxScriptOpcode) {
         if (auto fn = reg.script_opcodes[static_cast<usize>(op)]; fn != nullptr) {
             if (const int handled = fn(ctx, op); handled != 0) return handled;

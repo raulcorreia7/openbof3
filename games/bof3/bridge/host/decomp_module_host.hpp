@@ -1,19 +1,17 @@
 #pragma once
 
-// Authoritative GameModuleApi host wrapping real 1:1 bof3-decomp (native_game_widescreen),
-// wired to OpenBOF3's VFS-backed CD-ROM source, OpenBofVideoBackend, SPU/XA PCM audio sink,
-// 1:1 PS1 pad input, live Luau modding, core::i18n localization, single-skin document UI chrome,
-// dev console commands, deterministic telemetry, and binary handover snapshots.
+// Authoritative GameModuleApi host coordinating the native bof3-decomp runtime
+// across state/, scene/, ext/, and video/ domain modules.
 
 #include <engine/core/i18n/catalog.hpp>
-#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/sim/runtime.hpp>
 
-#include "games/bof3/bridge/dev_bridge.hpp"
-#include "games/bof3/bridge/native_runtime.hpp"
-#include "games/bof3/bridge/ui_rml_bridge.hpp"
+#include "games/bof3/bridge/ext/enhancement_policy.hpp"
+#include "games/bof3/bridge/ext/ui_rml_bridge.hpp"
+#include "games/bof3/bridge/host/dev_bridge.hpp"
+#include "games/bof3/bridge/state/native_runtime.hpp"
 
 #include <array>
 #include <memory>
@@ -72,17 +70,19 @@ public:
     void Shutdown(const sdk::HostServiceTable* services, bool is_reload) noexcept;
 
     bool PlayLogoMovie();
+    void SetEnhancementPolicy(const EnhancementPolicy& policy) noexcept;
     void SetVanillaMode(bool vanilla) noexcept;
+    void ApplyVisualDiagnostics(const VisualDiagnosticsConfig& cfg) noexcept;
     bool SetLocaleTag(StrView bcp47);
 
     [[nodiscard]] bool IsBooted() const noexcept { return m_booted; }
-    [[nodiscard]] bool IsVanillaMode() const noexcept { return m_vanilla; }
+    [[nodiscard]] const EnhancementPolicy& Policy() const noexcept { return m_policy; }
+    [[nodiscard]] bool IsVanillaMode() const noexcept { return m_policy.IsVanilla(); }
     [[nodiscard]] u64 TickCount() const noexcept { return m_tick_count; }
     [[nodiscard]] StrView ActiveLocale() const noexcept { return m_active_locale; }
     [[nodiscard]] sim::SimRuntime& Runtime() noexcept { return m_runtime; }
     [[nodiscard]] ::core::i18n::LocalizationCatalog& I18n() noexcept { return m_i18n; }
 
-    // Returns the exported GameModuleApi table backed by DecompGameHost.
     [[nodiscard]] static const sdk::GameModuleContract* GetModuleApi() noexcept;
 
 private:
@@ -119,7 +119,7 @@ private:
     bool m_booted = false;
     bool m_skip_logo_movie = false;
     bool m_rules_registered = false;
-    bool m_vanilla = false;
+    EnhancementPolicy m_policy = kEnhancedPolicy;
 };
 
 } // namespace bof3::bridge

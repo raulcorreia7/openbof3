@@ -1,0 +1,116 @@
+#pragma once
+
+// Translates a completed DisplayPageBuffer + VramTextureCache into OpenBOF SDK
+// MeshDraw, SpriteDraw, DrawMeta, SceneEnvironment, LocalLight, ShadowCaster,
+// and CameraView submissions, with unified SpriteComposition and strict --vanilla bypass.
+
+#include <engine/core/scalars.hpp>
+
+#include "games/bof3/bridge/ext/enhancement_policy.hpp"
+#include "games/bof3/bridge/ext/sprite_composition.hpp"
+#include "games/bof3/bridge/scene/scene_classifier.hpp"
+#include "games/bof3/bridge/video/gp0_decoder.hpp"
+#include "games/bof3/bridge/video/vram_texture_cache.hpp"
+
+#include <ankerl/unordered_dense.h>
+#include <sdk/game_api.hpp>
+#include <vector>
+
+namespace bof3::bridge {
+
+struct MovieFrameRef {
+    const ::core::u8* rgba8 = nullptr;
+    ::core::u32 width = 0u;
+    ::core::u32 height = 0u;
+    bool active = false;
+};
+
+struct EmitFrameContext {
+    const psx::GPURegisters& gpu;
+    DisplayPageBuffer& page;
+    const FieldEnvironment& last_field_env;
+    const MovieFrameRef& movie_frame;
+    ::core::u32 viewport_w = 1280u;
+    ::core::u32 viewport_h = 720u;
+    EnhancementPolicy policy = kEnhancedPolicy;
+    ::core::u64 frame_counter = 0u;
+    ::core::u64& camera_cut_epoch;
+    ::core::u64& warp_epoch;
+    ::core::u16& last_area_id;
+    SceneEnvironment& last_region;
+    ::core::usize& last_primitive_count;
+};
+
+class SceneEmitter {
+public:
+    static constexpr ::core::u8 kAutoPresentationPhase = 0xFFu;
+
+    SceneEmitter();
+
+    void SetEnhancementPolicy(const EnhancementPolicy& policy) noexcept { m_policy = policy; }
+    [[nodiscard]] const EnhancementPolicy& Policy() const noexcept { return m_policy; }
+    void SetVisualDiagnostics(const VisualDiagnosticsConfig& cfg) noexcept {
+        if (m_diag == cfg) return;
+        m_diag = cfg;
+        m_diag_dirty = true;
+        ActiveSpriteCompositionRegistry().SetEnabled(m_policy.sprite_composition && !cfg.vanilla &&
+                                                     cfg.sprite_extensions_enabled);
+    }
+    [[nodiscard]] const VisualDiagnosticsConfig& VisualDiagnostics() const noexcept { return m_diag; }
+    void SetSpriteCompositionRegistry(const SpriteCompositionRegistry* registry) noexcept {
+        m_sprite_registry = registry;
+    }
+    void SetPresentationPhaseOverride(::core::u8 phase_override) noexcept { m_phase_override = phase_override; }
+
+    void FlushToEngine(const sdk::HostServiceTable& services, VramTextureCache& vram, const EmitFrameContext& ctx);
+
+private:
+    struct ChrysmLightAccum {
+        ::core::f32 sum_wx = 0.0f;
+        ::core::f32 sum_wy = 0.0f;
+        ::core::f32 sum_wz = 0.0f;
+        ::core::f32 weight = 0.0f;
+        ::core::f32 min_x = 1e9f;
+        ::core::f32 max_x = -1e9f;
+        ::core::f32 min_y = 1e9f;
+        ::core::f32 max_y = -1e9f;
+    };
+
+    struct MeshBatchSlice {
+        ::core::usize vertex_offset = 0u;
+        ::core::usize vertex_count = 0u;
+        ::core::usize index_offset = 0u;
+        ::core::usize index_count = 0u;
+        sdk::MeshDraw proto{};
+        sdk::DrawMeta meta{};
+    };
+
+    [[nodiscard]] sdk::ColorRGBA SamplePrimEffectiveRgb(const VramTextureCache& vram, const DisplayPageBuffer& page,
+                                                        const RecordedPrim& prim) const noexcept;
+    void PushVisualDiagBindings(const sdk::HostServiceTable& services, const EnhancementPolicy& policy) noexcept;
+    void SubmitEnvironmentAndAux(const sdk::HostServiceTable& services, const DisplayPageBuffer& page,
+                                 const FieldEnvironment& last_field_env, ::core::u32 viewport_w, ::core::u32 viewport_h,
+                                 const EnhancementPolicy& policy, bool widescreen_active, ::core::f32 wide_margin,
+                                 ::core::f32 vis_w, ::core::f32 base_h, ::core::u64 warp_epoch,
+                                 const ChrysmLightAccum& chrysm);
+
+    EnhancementPolicy m_policy = kEnhancedPolicy;
+    VisualDiagnosticsConfig m_diag{};
+    bool m_diag_dirty = false;
+    const SpriteCompositionRegistry* m_sprite_registry = nullptr;
+    ::core::u8 m_phase_override = kAutoPresentationPhase;
+
+    ankerl::unordered_dense::map<::core::u64, ::core::f32> m_owner_view_z;
+    ResolvedSpriteComposition m_resolved_comp{};
+
+    std::vector<sdk::MeshVertex> m_flush_vertices;
+    std::vector<::core::u32> m_flush_indices;
+    std::vector<MeshBatchSlice> m_flush_slices;
+    std::vector<sdk::MeshDraw> m_flush_meshes;
+    std::vector<sdk::DrawMeta> m_flush_meta;
+    std::vector<sdk::SpriteDraw> m_flush_sprites;
+    std::vector<sdk::LocalLight> m_flush_lights;
+    std::vector<sdk::ShadowCaster> m_flush_casters;
+};
+
+} // namespace bof3::bridge

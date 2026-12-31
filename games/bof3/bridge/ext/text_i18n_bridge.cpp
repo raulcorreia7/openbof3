@@ -1,10 +1,9 @@
-#include "games/bof3/bridge/text_i18n_bridge.hpp"
+#include "games/bof3/bridge/ext/text_i18n_bridge.hpp"
 
-#include <engine/core/i18n/text_metrics.hpp>
+#include "games/bof3/bridge/ext/hook_bridge.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cstdint>
 #include <format>
 
 extern "C" {
@@ -30,6 +29,23 @@ constexpr i32 kMinBoxWidth = 32;
     return std::max(1, w);
 }
 
+[[nodiscard]] sdk::ColorRGBA PaletteColor(i32 palette) noexcept {
+    switch (palette & 7) {
+    case 1:
+        return sdk::ColorRGBA{0.98f, 0.90f, 0.45f, 1.0f}; // Gold / highlight
+    case 2:
+        return sdk::ColorRGBA{0.58f, 0.85f, 1.00f, 1.0f}; // Cyan / magic
+    case 3:
+        return sdk::ColorRGBA{0.62f, 0.96f, 0.62f, 1.0f}; // Green / heal
+    case 4:
+        return sdk::ColorRGBA{1.00f, 0.56f, 0.52f, 1.0f}; // Red / danger
+    case 5:
+        return sdk::ColorRGBA{0.70f, 0.74f, 0.82f, 1.0f}; // Muted / disabled
+    default:
+        return sdk::ColorRGBA{1.00f, 1.00f, 1.00f, 1.0f}; // Classic white
+    }
+}
+
 } // namespace
 
 void TextI18nBridge::Attach(::core::i18n::LocalizationCatalog* catalog, bool vanilla) noexcept {
@@ -37,6 +53,35 @@ void TextI18nBridge::Attach(::core::i18n::LocalizationCatalog* catalog, bool van
     m_vanilla = vanilla;
     m_observed.clear();
     m_last_source_key = 0u;
+    if (m_catalog == nullptr) {
+        m_services = nullptr;
+        m_service_locale.clear();
+    } else if (!m_vanilla && !m_service_locale.empty()) {
+        (void)m_catalog->SetActiveLocaleTag(m_service_locale);
+    }
+}
+
+void TextI18nBridge::BindServices(const sdk::HostServiceTable* services) noexcept {
+    m_services = services;
+    if (m_vanilla || services == nullptr) return;
+    const char* raw_locale = sdk::ActiveLocale(services);
+    if (raw_locale == nullptr || raw_locale[0] == '\0') return;
+    const StrView incoming{raw_locale};
+    if (incoming != m_service_locale) {
+        try {
+            m_service_locale.assign(incoming);
+        } catch (...) {
+            return;
+        }
+        m_observed.clear();
+    }
+    if (m_catalog != nullptr) {
+        const auto snap = m_catalog->Snapshot();
+        if (!snap || snap->active_locale_tag != incoming) {
+            (void)m_catalog->SetActiveLocaleTag(incoming);
+            m_observed.clear();
+        }
+    }
 }
 
 void TextI18nBridge::SetGlyphDrawCallback(TextGlyphDrawFn fn, void* user_data) noexcept {
@@ -124,10 +169,41 @@ bool TextI18nBridge::ShouldWrap(const u8* source, i32 x, i32 y, i32 left, i32 st
     return next_x >= available || !m_metrics.FitsSingleRow(pixel_width, y, text_style, text_family);
 }
 
+bool TextI18nBridge::DrawViaHostService(const TextDrawCell& cell, const TextObservation& obs) const noexcept {
+    if (m_vanilla || !sdk::SupportsUiDrawText(m_services) || cell.utf8.empty()) return false;
+    if (HookSystem::ShouldSuppressNativeUiLayer(HookSystem::ReplacedUiScreensMask())) return true;
+    const auto text_style = static_cast<::core::i18n::TextStyle>(cell.style);
+    const auto text_family = static_cast<::core::i18n::TextFamily>(obs.family);
+    const ::core::i18n::TextBoxBounds bounds = m_metrics.BoundsFor(cell.y, text_style, text_family);
+    const i32 avail_w = std::max(kMinBoxWidth, bounds.right - cell.x);
+    const i32 box_h = std::max(bounds.line_height, bounds.line_height * std::max(1, bounds.max_rows));
+    const sdk::UiTextDraw desc{
+        .struct_size = static_cast<u32>(sizeof(sdk::UiTextDraw)),
+        .flags = sdk::kUiTextFlagShadow | sdk::kUiTextFlagWrap | sdk::kUiTextFlagClip,
+        .utf8 = cell.utf8.c_str(),
+        .utf8_size = cell.utf8.size(),
+        .x = static_cast<::core::f32>(cell.x),
+        .y = static_cast<::core::f32>(cell.y),
+        .box_width = static_cast<::core::f32>(avail_w),
+        .box_height = static_cast<::core::f32>(box_h),
+        .font_scale = 1.0f,
+        .line_height = static_cast<::core::f32>(bounds.line_height),
+        .viewport_w = static_cast<u32>(std::max(1, m_viewport_right)),
+        .viewport_h = static_cast<u32>(std::max(1, m_viewport_bottom)),
+        .color = PaletteColor(cell.palette),
+        .shadow_color = sdk::ColorRGBA{0.0f, 0.0f, 0.0f, 0.88f},
+        .clip = sdk::ScissorRect{0, 0, m_viewport_right, m_viewport_bottom, true},
+        .layer = kTextOverlayBaseLayer + static_cast<u32>(std::max(0, cell.layer)),
+        .style_hint = cell.style,
+        .family_hint = obs.family,
+    };
+    return m_services->ui->draw_text(m_services->host, &desc);
+}
+
 bool TextI18nBridge::Draw(const u8* source, i32 x, i32 y, i32 glyph, i32 style, i32 palette, i32 layer) {
+    if (m_vanilla) return false;
     const CachedSlot* slot = Lookup(source);
     if (slot == nullptr) return false;
-    if (m_draw_fn == nullptr) return false;
     const TextDrawCell cell{
         .x = x,
         .y = y,
@@ -137,7 +213,8 @@ bool TextI18nBridge::Draw(const u8* source, i32 x, i32 y, i32 glyph, i32 style, 
         .layer = layer,
         .utf8 = slot->translated,
     };
-    return m_draw_fn(m_draw_user_data, cell);
+    if (m_draw_fn != nullptr) return m_draw_fn(m_draw_user_data, cell);
+    return DrawViaHostService(cell, slot->obs);
 }
 
 bool TextI18nBridge::TryDispatchValue(i32 id, i64 fallback, std::va_list args, i64& out) {

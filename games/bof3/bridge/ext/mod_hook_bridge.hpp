@@ -7,6 +7,8 @@
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
+#include "games/bof3/bridge/ext/enhancement_policy.hpp"
+
 #include <cstdarg>
 #include <span>
 
@@ -106,6 +108,7 @@ struct ModHostBinding {
     sim::RulePipelineRegistry* rules = nullptr;
     ::core::memory::Arena* frame_arena = nullptr;
     bool vanilla = false;
+    EnhancementPolicy policy = kEnhancedPolicy;
 };
 
 [[nodiscard]] const ModHook* FindModHook(i32 id) noexcept;

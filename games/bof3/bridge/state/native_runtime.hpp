@@ -171,13 +171,11 @@ struct LifecycleCallbacks {
 
 class RuntimeLifecycleRegistry final {
 public:
-    static constexpr usize kMaxEntries = 16u;
-
     bool Register(StrView name, const LifecycleCallbacks& callbacks) noexcept;
     void Unregister(StrView name) noexcept;
     void Dispatch(LifecycleEvent event) const noexcept;
     void Clear() noexcept;
-    [[nodiscard]] usize Count() const noexcept { return m_count; }
+    [[nodiscard]] usize Count() const noexcept { return m_entries.size(); }
 
 private:
     struct Entry {
@@ -185,8 +183,7 @@ private:
         LifecycleCallbacks callbacks{};
     };
 
-    std::array<Entry, kMaxEntries> m_entries{};
-    usize m_count = 0u;
+    std::vector<Entry> m_entries{};
 };
 
 [[nodiscard]] RuntimeLifecycleRegistry& ActiveLifecycleRegistry() noexcept;
@@ -198,6 +195,7 @@ private:
 [[nodiscard]] u32* NativeEmiStepPtr();
 void NativeResetAll();
 void ResetRestoredOrderingTables() noexcept;
+void RebuildRestoredScenePackets() noexcept;
 
 [[nodiscard]] WorldState ReadWorldState() noexcept;
 [[nodiscard]] u16 ReadObservedArea() noexcept;

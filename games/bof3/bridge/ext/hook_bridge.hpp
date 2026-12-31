@@ -8,7 +8,8 @@
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
-#include "games/bof3/bridge/port.h"
+#include "games/bof3/bridge/ext/enhancement_policy.hpp"
+#include "games/bof3/bridge/host/port.h"
 
 #include <cstdarg>
 #include <functional>
@@ -28,6 +29,7 @@ inline constexpr i32 kMaxHookFixId = 64;
 inline constexpr i32 kMaxHookFeatureId = 64;
 inline constexpr i32 kMaxHookFuncId = 64;
 inline constexpr i32 kMaxScriptOpcode = 256;
+inline constexpr i32 kHookFixItemRollback = 0;
 
 // Matches client::UiScreenBit bits 0..11 across engine/client/ui/overlay_host.hpp.
 enum class UiScreenId : u32 {
@@ -94,6 +96,8 @@ struct HookLifecycleCallbacks {
 };
 
 struct HookSystem {
+    static void SetEnhancementPolicy(const EnhancementPolicy& policy) noexcept;
+    [[nodiscard]] static const EnhancementPolicy& Policy() noexcept;
     static void SetVanillaMode(bool vanilla) noexcept;
     [[nodiscard]] static bool IsVanillaMode() noexcept;
     static void ResetAll() noexcept;
@@ -103,6 +107,8 @@ struct HookSystem {
     [[nodiscard]] static u32 ReplacedUiScreensMask() noexcept;
     [[nodiscard]] static bool ShouldSuppressUiScreen(i32 screen_id) noexcept;
     [[nodiscard]] static bool ShouldSuppressUiScreen(UiScreenId screen) noexcept;
+    // True when a visible replaced document UI screen with complete live bindings owns native PS1 GFX_LAYER_UI.
+    [[nodiscard]] static bool ShouldSuppressNativeUiLayer(u32 mask) noexcept;
 
     static void SetToggle(HookToggleDomain domain, HookToggleLayer layer, i32 id, bool enabled) noexcept;
     [[nodiscard]] static bool IsToggleEnabled(HookToggleDomain domain, i32 id) noexcept;
@@ -155,13 +161,3 @@ struct HookSystem {
 };
 
 } // namespace bof3::bridge
-
-// Compat alias so mod_hook_bridge.cpp constants stay unified.
-namespace bof3 {
-inline constexpr ::core::i32 kMaxHookFixID = bridge::kMaxHookFixId;
-inline constexpr ::core::i32 kMaxHookFeatureID = bridge::kMaxHookFeatureId;
-inline constexpr ::core::i32 kMaxHookFuncID = bridge::kMaxHookFuncId;
-using bridge::HookSystem;
-using bridge::HookToggleDomain;
-using bridge::HookToggleLayer;
-} // namespace bof3

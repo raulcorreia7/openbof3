@@ -1,5 +1,5 @@
 #define ENGINE_IMPLEMENT_GAME_MODULE
-#include "games/bof3/bridge/decomp_module_host.hpp"
+#include "games/bof3/bridge/host/decomp_module_host.hpp"
 
 #include <sdk/contract.hpp>
 #include <sdk/game_api.h>
