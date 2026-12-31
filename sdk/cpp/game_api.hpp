@@ -12,6 +12,7 @@
 #include <limits>
 #include <sdk/contract.hpp>
 #include <sdk/runtime.hpp>
+#include <utility>
 
 namespace sdk {
 
@@ -20,6 +21,7 @@ using sim::GameHost;
 using LocalLight = ::EngineLocalLight;
 using ShadowCaster = ::EngineShadowCaster;
 using UiActionEvent = ::EngineUiActionEvent;
+using AuraSample = ::EngineAuraSample;
 using VfxCue = ::EngineVfxCue;
 
 inline constexpr core::u32 kLightPriorityPersistentWorld = ENGINE_LIGHT_PRIORITY_PERSISTENT_WORLD;
@@ -51,6 +53,17 @@ inline constexpr core::u8 kAudioMixQualityStudioFloat32 = ENGINE_AUDIO_MIX_QUALI
 
 [[nodiscard]] inline bool SupportsAudioMixQuality(const HostServiceTable* services) noexcept {
     return engine_supports_audio_mix_quality(services);
+}
+
+[[nodiscard]] inline bool SupportsAuras(const HostServiceTable* services) noexcept {
+    return engine_supports_auras(services);
+}
+
+[[nodiscard]] inline bool SubmitAuras(const HostServiceTable* services, core::Span<const AuraSample> samples) noexcept {
+    if (!SupportsAuras(services)) return false;
+    if (!std::in_range<core::u32>(samples.size())) return false;
+    const auto count = static_cast<core::u32>(samples.size());
+    return services->render->submit_auras(services->host, samples.data(), count) == 1u;
 }
 
 [[nodiscard]] inline bool SubmitVfxCues(const HostServiceTable* services, core::Span<const VfxCue> cues) noexcept {

@@ -190,6 +190,50 @@ TEST_CASE("engine_contract: luau hot-reload rollback and max_script_bytes enforc
     CHECK(lim.EvalModChunk("m", "big", Str(65u, ' ')).error().message.contains("too large"));
 }
 
+TEST_CASE("engine_contract: aura pages copy valid rows atomically and reject malformed submissions") {
+    SimRuntime world;
+    GameHost host{world};
+    auto& br = world.Bridge();
+    const auto& svc = host.Services();
+    REQUIRE(host.LoadStatic(&GetPlayModule));
+    REQUIRE(engine_supports_auras(&svc));
+    auto submit = svc.render->submit_auras;
+    std::array<AuraSample, 7u> poses{};
+    for (u32 i = 0u; i < poses.size(); ++i) {
+        auto& row = poses[i];
+        row.abi_version = ENGINE_CONTRACT_ABI_VERSION;
+        row.struct_size = sizeof(AuraSample);
+        row.instance = i + 1u;
+        row.owner = i + 1u;
+        row.pose[0] = 1.0f;
+    }
+    REQUIRE(submit(svc.host, poses.data(), 7u) == 1u);
+    CHECK(br.frame.auras.Samples().size() == 7u);
+    poses[1].owner = 1u;
+    CHECK(submit(svc.host, poses.data(), 2u) == 0u);
+    CHECK(br.frame.auras.Samples().empty());
+    CHECK(submit(svc.host, nullptr, 1u) == 0u);
+    CHECK(submit(svc.host, poses.data(), std::numeric_limits<u32>::max()) == 0u);
+    auto& first = poses.front();
+    first.struct_size--;
+    CHECK(submit(svc.host, &first, 1u) == 0u);
+    first.struct_size++;
+    first.layer[0].radiance[3] = 0.01f;
+    first.layer[0].motion[0] = 1.0f;
+    first.layer[0].motion[3] = 3.0f;
+    first.layer[0].band[1] = 0.25f;
+    first.layer[0].segment[3] = -3.0f;
+    first.layer[0].shape[2] = 2.0f;
+    first.layer[0].shape[3] = 0.75f;
+    CHECK(submit(svc.host, &first, 1u) == 0u);
+    first.layer[0].shape[0] = 1.0f;
+    REQUIRE(submit(svc.host, &first, 1u) == 1u);
+    first.guard[1][3] = std::nanf("");
+    CHECK(br.frame.auras.Samples()[0].guard[1][3] == 0.0f);
+    CHECK(submit(svc.host, &first, 1u) == 0u);
+    CHECK(submit(svc.host, nullptr, 0u) == 1u);
+}
+
 TEST_CASE("engine_contract: draw_2d, v1.1 subtables, LRU caches, exec_dev_command, and submit_draw_meta") {
     SimRuntime world;
     GameHost host{world};

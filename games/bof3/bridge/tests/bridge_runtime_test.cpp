@@ -23,6 +23,7 @@
 #include "games/bof3/bridge/ext/ui_rml_bridge.hpp"
 #include "games/bof3/bridge/host/decomp_module_host.hpp"
 #include "games/bof3/bridge/host/dev_bridge.hpp"
+#include "games/bof3/bridge/scene/aura_catalog.hpp"
 #include "games/bof3/bridge/scene/scene_classifier.hpp"
 #include "games/bof3/bridge/scene/scene_transition.hpp"
 #include "games/bof3/bridge/state/extended_state.hpp"
@@ -2271,6 +2272,118 @@ TEST_CASE("bof3/bridge MapInputMaskToPsxWireMask covers all PS1 inputs, action/l
     CHECK(MapInputMaskToPsxWireMask(0u, 0.75f, -0.1f) == psx::detail::kR1);
     CHECK(MapInputMaskToPsxWireMask(0u, 0.2f, 0.0f) == 0u);
     CHECK(MapInputMaskToPsxWireMask(0u, 0.4f, 0.9f) == 0u);
+}
+
+TEST_CASE("bof3/bridge tailored aura catalog: distinct gestures, phase budgets and healthy idle") {
+    const AuraSample idle_healthy = BuildTailoredAuraSample(TailoredAuraBuildInput{
+        .instance = 1u,
+        .owner = 0x100u,
+        .scene_generation = 1u,
+        .archetype = Bof3AuraArchetype::RyuAdult,
+        .state = Bof3AuraState::None,
+        .phase = Bof3AuraAnimPhase::Idle,
+    });
+    CHECK(idle_healthy.abi_version == kTailoredAuraAbiVersion);
+    CHECK(idle_healthy.struct_size == 288u);
+    CHECK(idle_healthy.layer[0].radiance[3] == 0.0f);
+    CHECK(idle_healthy.layer[1].radiance[3] == 0.0f);
+
+    // StatDown vs HolyVuln and Poison vs Regen have distinct geometry, motion, and palettes.
+    const auto& stat_down = StateProfileFor(Bof3AuraState::StatDown);
+    const auto& holy_vuln = StateProfileFor(Bof3AuraState::HolyVuln);
+    CHECK(stat_down.motif != holy_vuln.motif);
+    CHECK(stat_down.rgb24 != holy_vuln.rgb24);
+    CHECK(stat_down.cycles_per_16s < 0.0f);
+    CHECK(holy_vuln.cycles_per_16s > 0.0f);
+
+    const auto& poison = StateProfileFor(Bof3AuraState::Poison);
+    const auto& regen = StateProfileFor(Bof3AuraState::Regen);
+    CHECK(poison.rgb24 == 0xCC79A7u);
+    CHECK(regen.rgb24 == 0x009E73u);
+    CHECK(poison.cycles_per_16s < 0.0f);
+    CHECK(regen.cycles_per_16s > 0.0f);
+
+    // Same Barrier on Adult Nina, Garr, and Peco yields distinct segments, normals, and guards.
+    const auto make_barrier = [](Bof3AuraArchetype arch, u32 owner) {
+        return BuildTailoredAuraSample(TailoredAuraBuildInput{
+            .instance = owner,
+            .owner = owner,
+            .scene_generation = 2u,
+            .archetype = arch,
+            .state = Bof3AuraState::Barrier,
+            .phase = Bof3AuraAnimPhase::Idle,
+            .phase_progress = 0.25f,
+            .time_sec = 1.0f,
+        });
+    };
+    const AuraSample nina = make_barrier(Bof3AuraArchetype::NinaAdult, 1u);
+    const AuraSample garr = make_barrier(Bof3AuraArchetype::Garr, 2u);
+    const AuraSample peco = make_barrier(Bof3AuraArchetype::Peco, 3u);
+    CHECK(nina.layer[0].radiance[3] > 0.0f);
+    CHECK(garr.layer[0].radiance[3] > 0.0f);
+    CHECK(peco.layer[0].radiance[3] > 0.0f);
+    CHECK(nina.layer[0].segment[0] != garr.layer[0].segment[0]);
+    CHECK(garr.layer[0].segment[1] != peco.layer[0].segment[1]);
+    CHECK(nina.layer[0].shape[0] < 0.0f); // outer wing
+    CHECK(garr.layer[0].shape[0] > 0.0f); // forward bracer
+
+    // Pygmy uses the minimum supported reach.
+    CHECK(ArchetypeFromDragonForm(DRAGON_FORM_TRUE_KAISER) == Bof3AuraArchetype::DragonTrueKaiser);
+    CHECK(ArchetypeFromDragonForm(DRAGON_FORM_PYGMY) == Bof3AuraArchetype::DragonPygmy);
+    CHECK(ArchetypeFromDragonForm(DRAGON_FORM_WHELP) == Bof3AuraArchetype::DragonWhelp);
+    CHECK(ArchetypeFromDragonForm(255u) == Bof3AuraArchetype::Generic);
+    CHECK(ResolveAuraAction(0u) == AuraAction::None);
+    CHECK(ResolveAuraAction(127u) == AuraAction::None);
+    CHECK(ResolveAuraAction(228u) == AuraAction::None);
+    CHECK(ResolveAuraAction(86u) == AuraAction::Guard);
+    CHECK(ResolveAuraAction(120u) == AuraAction::Breath);
+    CHECK(ResolveAuraAction(150u) == AuraAction::Beam);
+    const AuraSample pygmy = BuildTailoredAuraSample(TailoredAuraBuildInput{
+        .instance = 4u,
+        .owner = 4u,
+        .archetype = Bof3AuraArchetype::DragonPygmy,
+        .state = Bof3AuraState::Transform,
+        .phase = Bof3AuraAnimPhase::ReleaseTransform,
+        .phase_progress = 0.35f,
+        .action = AuraAction::Transform,
+    });
+    CHECK(pygmy.layer[0].motion[3] == doctest::Approx(2.5f));
+
+    AuraEventClock clock{};
+    TailoredAuraBuildInput pose{.instance = 5u,
+                                .owner = 5u,
+                                .action_serial = 17u,
+                                .archetype = Bof3AuraArchetype::Garr,
+                                .state = Bof3AuraState::Barrier,
+                                .phase = Bof3AuraAnimPhase::Anticipation,
+                                .action = ResolveAuraAction(105u)};
+    clock.Sample(pose, 100u);
+    clock.Sample(pose, 105u);
+    const auto winding = BuildTailoredAuraSample(pose);
+    CHECK(winding.layer[0].motion[0] == static_cast<f32>(Bof3AuraMotif::ForgedBevel));
+    pose.phase = Bof3AuraAnimPhase::ReleaseTransform;
+    clock.Sample(pose, 110u);
+    clock.Sample(pose, 112u);
+    const auto bright_cast = BuildTailoredAuraSample(pose);
+    CHECK(bright_cast.layer[0].motion[0] == static_cast<f32>(Bof3AuraMotif::Feather));
+    CHECK(bright_cast.layer[0].radiance[3] > winding.layer[0].radiance[3]);
+    clock.Sample(pose, 112u);
+    const auto repeated = BuildTailoredAuraSample(pose);
+    CHECK(std::ranges::equal(std::as_bytes(std::span{&bright_cast, 1u}), std::as_bytes(std::span{&repeated, 1u})));
+    clock.Sample(pose, 115u);
+    const auto tail = BuildTailoredAuraSample(pose);
+    CHECK(tail.layer[0].radiance[3] < bright_cast.layer[0].radiance[3]);
+    clock.Sample(pose, 115u);
+    CHECK(BuildTailoredAuraSample(pose).layer[0].radiance[3] == tail.layer[0].radiance[3]);
+    clock.Sample(pose, 150u);
+    CHECK(BuildTailoredAuraSample(pose).layer[0].radiance[3] == 0.0f);
+    CHECK(make_barrier(Bof3AuraArchetype::NinaAdult, 1u).layer[0].motion[0] != garr.layer[0].motion[0]);
+    CHECK(peco.layer[0].motion[0] != garr.layer[0].motion[0]);
+    CHECK(EvaluatePhaseGain(Bof3AuraAnimPhase::Idle, 0.70f) == 0.0f);
+    // Secondary layer capped at <= 25% of shared budget when primary action peaks.
+    CHECK(bright_cast.layer[1].radiance[3] <= bright_cast.limits[0] * kSecondaryBudgetShareMax + 1e-6f);
+    // Settle phase ends at exact 0.0.
+    CHECK(EvaluatePhaseGain(Bof3AuraAnimPhase::SettleDissipation, 1.0f) == 0.0f);
 }
 
 } // namespace

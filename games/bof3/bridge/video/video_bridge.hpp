@@ -145,6 +145,7 @@ private:
     psx::GPURegisters m_gpu{};
     VramTextureCache m_vram{};
     Gp0Decoder m_decoder{};
+    std::array<AuraEventClock, kSceneMaxBattleCombatants> m_aura_clocks{};
     SceneEmitter m_emitter{};
     EnhancementPolicy m_policy = kEnhancedPolicy;
 

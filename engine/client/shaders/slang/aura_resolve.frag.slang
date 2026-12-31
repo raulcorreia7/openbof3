@@ -1,10 +1,11 @@
+import aura_tailored;
 import color_space;
 import combat_aura_fx;
 import lighting_budget;
 import scene_surface;
 
-// Compact logical-resolution organic aura resolve wrapper for the live GLSL post graph.
-// Evaluates the canonical evalOrganicAura kernel and capSpellAccent once per eligible pixel.
+// Logical-resolution tailored aura resolve pass (2,080-byte UBO: 544B prefix + 6 x 256B TailRow).
+// Evaluates tailoredLobe when a resolved TailRow is active, else falls back cleanly to evalOrganicAura.
 #ifdef AURA_WEBGPU
 [[vk::binding(0, 2)]] Texture2D<float4> auraField;
 [[vk::binding(1, 2)]] Texture2D<float4> auraSeed;
@@ -39,6 +40,7 @@ cbuffer AuraResolveUbo
     AuraStyle auraStyle;
     LightingBudget lightingBudget;
     float4 resolveParams; // xy = logicalSize, z = anchorCount, w = isBattle
+    TailRow tailoredRows[kMaxCombatantAnchors];
 };
 
 float fetchOwnerHwDepth(int row)
@@ -84,22 +86,39 @@ float4 main(float4 sv : SV_Position) : SV_Target0
     if (isOccluder && (ownerDepth <= 0.0005 || rcv.r < ownerDepth - 0.002))
         return float4(0.0);
 
-    uint surfFlags = kSurfaceFlagReceiver | (isOccluder ? kSurfaceFlagRaised : 0u);
-    SurfaceSample dst = makeSurfaceSample(surfFlags, 0.0, 0.0);
-
     int2 litSize = max(auraTexSize(litScene), int2(1, 1));
     int2 litPx = clamp(int2(floor(uv * float2(litSize))), int2(0), litSize - int2(1));
     float3 litLin = max(litScene.Load(int3(litPx, 0)).rgb, float3(0.0));
+    float linY = luma709(litLin);
     float baseLuma = luma709(linearToSrgb(saturate3(litLin)));
     float receiverGate = smoothstep(0.015, 0.14, baseLuma);
+    float darkScale = lerp(0.65, 1.0, smoothstep(0.04, 0.08, linY));
     float bounce = saturate(frac(f.w) * 4.0);
 
     float2 pxCenter = float2(p) + float2(0.5);
-    float3 aura = evalOrganicAura(pxCenter, f, auraMeta[row], combatants[row], dst,
-                                  lightingBudget, auraStyle, float3(0.0), receiverGate, 1.0, bounce);
-    float3 capped = capSpellAccent(aura, lightingBudget.spellAccentCap);
     bool isBattle = resolveParams.w > 0.5;
     float addLimit = isBattle ? lightingBudget.battleAdditiveLimit : lightingBudget.worldAdditiveLimit;
+
+    TailRow tr = tailoredRows[row];
+    bool hasTailored = tr.pose.x != 0.0;
+    float3 aura = float3(0.0);
+    if (hasTailored)
+    {
+        float gate = saturate(auraStyle.sceneFade) * saturate(auraStyle.effectLevel) *
+                     saturate(auraMeta[row].w) * receiverGate * darkScale;
+        float headroom = max(0.0, min(min(auraStyle.combinedAuraCap, lightingBudget.spellAccentCap), addLimit));
+        float2 foot = combatants[row].footXY_viewZ_teamSign.xy;
+        aura = tailoredLobe(tr, pxCenter, f, auraMeta[row], foot, gate, isOccluder ? 0.0 : bounce, headroom);
+    }
+    else
+    {
+        uint surfFlags = kSurfaceFlagReceiver | (isOccluder ? kSurfaceFlagRaised : 0u);
+        SurfaceSample dst = makeSurfaceSample(surfFlags, 0.0, 0.0);
+        aura = evalOrganicAura(pxCenter, f, auraMeta[row], combatants[row], dst,
+                               lightingBudget, auraStyle, float3(0.0), receiverGate, 1.0, bounce);
+    }
+
+    float3 capped = capSpellAccent(aura, lightingBudget.spellAccentCap);
     float peak = max3(capped);
     float3 finalRgb = peak > 1e-6 ? capped * min(1.0, max(addLimit, 0.0) / peak) : float3(0.0);
     return float4(finalRgb, ownerDepth);

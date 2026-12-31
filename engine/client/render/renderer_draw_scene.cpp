@@ -712,9 +712,12 @@ void Renderer::Impl::SolveShadows(UVec2 size, f32 shadow_dt) {
 }
 
 void DispatchSingleFrameVfxCue(const sim::VfxCue& cue, VisualFxSystem& visual_fx,
-                               WeatherParticlePool& weather_particles, std::vector<aura::DecodedAuraCue>& aura_cues) {
+                               WeatherParticlePool& weather_particles, std::vector<aura::DecodedAuraCue>& aura_cues,
+                               const sim::AuraPage& poses) {
     if (cue.kind == aura::kVfxCueKindStatusAura) {
-        if (const auto decoded = aura::DecodeAuraCue(cue); decoded.valid) {
+        const auto samples = poses.Samples();
+        const bool resolved = std::ranges::find(samples, cue.motif_id, &sim::AuraSample::owner) != samples.end();
+        if (const auto decoded = aura::DecodeAuraCue(cue, resolved); decoded.valid) {
             aura_cues.push_back(decoded);
         }
         return;
@@ -793,7 +796,7 @@ void Renderer::Impl::DispatchFrameEffects(const sim::RenderFrameOutput& frame) {
         frame_owned_local_lights = false;
     }
     for (const auto& cue : frame.vfx_cues) {
-        DispatchSingleFrameVfxCue(cue, visual_fx, weather_particles, aura_frame_cues);
+        DispatchSingleFrameVfxCue(cue, visual_fx, weather_particles, aura_frame_cues, frame.auras);
     }
     if (!frame.shadow_casters.empty()) {
         visual_fx.ClearShadowCasters();
@@ -922,7 +925,7 @@ void Renderer::Impl::UploadMaterialAndLightUniforms(const sim::RenderFrameOutput
                                       device.Valid(aura_resolve_pso);
     const bool aura_enabled =
         hd_post_active && !is_fishing && post_config.status_aura_fx != EffectIntensity::Off && aura_pipelines_ready;
-    aura_tracker.UpdateFrame(aura_frame_cues, aura_enabled, anim_time_sec <= 0.0f);
+    aura_tracker.UpdateFrame(aura_frame_cues, aura_enabled, anim_time_sec <= 0.0f, frame.auras.Samples());
     const bool has_shadow_atlas_pso = device.Valid(shadow_atlas_pso) || device.Valid(shadow_atlas_r32_pso);
     const bool enable_csm = hd_post_active && has_world_cam && !is_fishing && ReceivesSunCascade(world_lighting) &&
                             has_shadow_atlas_pso && world_lighting.shadows_enabled &&

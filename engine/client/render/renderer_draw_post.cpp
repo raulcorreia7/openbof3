@@ -147,7 +147,12 @@ template <typename T> [[nodiscard]] u64 HashSpanPod(u64 seed, Span<const T> valu
 [[nodiscard]] bool HasMovingFx(const VisualFxSystem& fx, const WeatherParticlePool& pool,
                                const aura::AuraPresentationTracker& auras, bool aura_muted) noexcept {
     if (pool.ActiveCount() > 0u || fx.ActiveImpactPulseCount() > 0u || fx.HasTimedLocalLights()) return true;
-    return auras.HasActive() && !aura_muted;
+    if (aura_muted) return false;
+    // Sampled poses already participate in the cache key. Only legacy rows advance on render time.
+    for (usize i = 0u; i < auras.ActiveCount(); ++i) {
+        if (auras.Slot(i).sample.instance == 0u) return true;
+    }
+    return false;
 }
 
 [[nodiscard]] f32 ResolveTonemapOp(u8 env_tonemap, Hd2dTonemapMode post_mode) noexcept {
@@ -323,23 +328,66 @@ bool Renderer::Impl::RenderLightingAoShadowPass(CommandListHandle cmd, UVec2 ext
                                                 .uniform1_bytes = std::as_bytes(std::span{&shadow_cascade_ubo, 1u})});
 }
 
-bool Renderer::Impl::RenderAuraSeedPass(CommandListHandle cmd, TextureHandle target, UVec2 rt_extent,
-                                        UVec2 logical_ext) {
-    if (!device.Valid(target) || !device.Valid(aura_seed_bg_pso) || !device.Valid(aura_seed_actor_pso)) return false;
+namespace {
+
+[[nodiscard]] aura::AuraSeedBgUniforms BuildAuraSeedBgUniforms(const aura::AuraPresentationTracker& tracker,
+                                                               UVec2 logical_ext, Vec2 clip,
+                                                               bool has_world_cam) noexcept {
     const f32 lw = static_cast<f32>(std::max(1u, logical_ext.x));
     const f32 lh = static_cast<f32>(std::max(1u, logical_ext.y));
-    const Vec2 clip = ActiveCameraClipRange();
     aura::AuraSeedBgUniforms bg_u{};
     bg_u.logical_size_inv = Vec4{lw, lh, 1.0f / lw, 1.0f / lh};
-    bg_u.depth_params = Vec4{clip.x, clip.y, has_world_cam ? 1.0f : 0.0f, static_cast<f32>(aura_tracker.ActiveCount())};
-    for (usize i = 0u; i < aura_tracker.ActiveCount(); ++i) {
-        const auto& s = aura_tracker.Slot(i);
+    bg_u.depth_params = Vec4{clip.x, clip.y, has_world_cam ? 1.0f : 0.0f, static_cast<f32>(tracker.ActiveCount())};
+    for (usize i = 0u; i < tracker.ActiveCount(); ++i) {
+        const auto& s = tracker.Slot(i);
         const f32 lin_z = (has_world_cam && s.hw_depth > 0.0005f) ? LinearizeAuraDepth(s.hw_depth, clip) : s.view_z;
         bg_u.owner_depth_foot[i] = Vec4{s.foot_x_norm * lw, s.support_y_norm * lh, s.hw_depth, lin_z};
         bg_u.owner_bounds[i] =
             Vec4{s.bounds_px.x - aura::kAuraReachLogicalPx, s.bounds_px.y - aura::kAuraReachLogicalPx,
                  s.bounds_px.z + aura::kAuraReachLogicalPx, s.bounds_px.w + aura::kAuraReachLogicalPx};
     }
+    return bg_u;
+}
+
+[[nodiscard]] bool DrawAuraSeedActorPass(Device& device, CommandListHandle cmd, PipelineHandle actor_pso,
+                                         TextureHandle receiver_tex, SamplerHandle nearest,
+                                         SamplerHandle nearest_repeat, const aura::AuraPresentationTracker& tracker,
+                                         const auto& draws, UVec2 rt_extent, UVec2 logical_ext,
+                                         ScissorRect full_scissor, const auto& issue_draw) noexcept {
+    if (draws.empty()) return true;
+    const f32 lw = static_cast<f32>(std::max(1u, logical_ext.x));
+    const f32 lh = static_cast<f32>(std::max(1u, logical_ext.y));
+    device.CmdBindPipeline(cmd, actor_pso);
+    if (!device.CmdBindFragmentSampler(cmd, receiver_tex, nearest, 1u)) return false;
+    BufferHandle bound_ib{};
+    for (const auto& draw : draws) {
+        if (draw.row >= tracker.ActiveCount() || !draw.batch.image) continue;
+        const auto& slot = tracker.Slot(draw.row);
+        const f32 support_norm = draw.support_y_norm > 0.0f ? draw.support_y_norm : slot.support_y_norm;
+        const aura::AuraSeedActorUniforms actor_u{
+            Vec4{support_norm * lh, static_cast<f32>(draw.row + 1u), 1.0f / lw, 1.0f / lh},
+        };
+        const ScissorRect sc =
+            draw.batch.has_scissor ? ScaleScissorToLogical(draw.batch.scissor, rt_extent, logical_ext) : full_scissor;
+        const SamplerHandle img_samp = draw.batch.use_repeat_sampler ? nearest_repeat : nearest;
+        if (!device.CmdSetScissor(cmd, sc) || !device.CmdBindFragmentSampler(cmd, draw.batch.image, img_samp, 0u) ||
+            !device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&actor_u, 1u})) ||
+            !issue_draw(draw.batch, bound_ib)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+bool Renderer::Impl::RenderAuraSeedPass(CommandListHandle cmd, TextureHandle target, UVec2 rt_extent,
+                                        UVec2 logical_ext) {
+    if (!device.Valid(target) || !device.Valid(aura_seed_bg_pso) || !device.Valid(aura_seed_actor_pso)) return false;
+    const f32 lw = static_cast<f32>(std::max(1u, logical_ext.x));
+    const f32 lh = static_cast<f32>(std::max(1u, logical_ext.y));
+    const aura::AuraSeedBgUniforms bg_u =
+        BuildAuraSeedBgUniforms(aura_tracker, logical_ext, ActiveCameraClipRange(), has_world_cam);
 
     const std::array<ColorAttachmentDesc, 1> attach{{
         ColorAttachmentDesc{target, LoadOp::Clear, StoreOp::Store, Vec4{0.0f}, true},
@@ -350,35 +398,19 @@ bool Renderer::Impl::RenderAuraSeedPass(CommandListHandle cmd, TextureHandle tar
     device.CmdBeginPass(cmd, pass);
     device.CmdSetViewport(cmd, Viewport{0.0f, 0.0f, lw, lh, 0.0f, 1.0f});
     const ScissorRect full_scissor{0, 0, logical_ext.x, logical_ext.y};
-    bool ok = device.CmdSetScissor(cmd, full_scissor);
     const TextureHandle receiver_tex = scene_receiver ? scene_receiver : black_tex;
+    bool ok = device.CmdSetScissor(cmd, full_scissor);
     if (ok) {
         device.CmdBindPipeline(cmd, aura_seed_bg_pso);
         ok = device.CmdBindFragmentSampler(cmd, receiver_tex, nearest, 0u) &&
              device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&bg_u, 1u}));
         if (ok) device.CmdDraw(cmd, static_cast<u32>(core::kFullscreenTriangleVertexCount));
     }
-    if (ok && !aura_seed_draws.empty()) {
-        device.CmdBindPipeline(cmd, aura_seed_actor_pso);
-        ok = device.CmdBindFragmentSampler(cmd, receiver_tex, nearest, 1u);
-        BufferHandle bound_ib{};
-        for (const AuraSeedDraw& draw : aura_seed_draws) {
-            if (!ok) break;
-            if (draw.row >= aura_tracker.ActiveCount() || !draw.batch.image) continue;
-            const auto& slot = aura_tracker.Slot(draw.row);
-            const f32 support_norm = draw.support_y_norm > 0.0f ? draw.support_y_norm : slot.support_y_norm;
-            const aura::AuraSeedActorUniforms actor_u{
-                Vec4{support_norm * lh, static_cast<f32>(draw.row + 1u), 1.0f / lw, 1.0f / lh},
-            };
-            const ScissorRect sc = draw.batch.has_scissor
-                                       ? ScaleScissorToLogical(draw.batch.scissor, rt_extent, logical_ext)
-                                       : full_scissor;
-            ok = device.CmdSetScissor(cmd, sc) &&
-                 device.CmdBindFragmentSampler(cmd, draw.batch.image,
-                                               draw.batch.use_repeat_sampler ? nearest_repeat : nearest, 0u) &&
-                 device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&actor_u, 1u})) &&
-                 IssueBatchDraw(cmd, draw.batch, bound_ib);
-        }
+    if (ok) {
+        ok =
+            DrawAuraSeedActorPass(device, cmd, aura_seed_actor_pso, receiver_tex, nearest, nearest_repeat, aura_tracker,
+                                  aura_seed_draws, rt_extent, logical_ext, full_scissor,
+                                  [this, cmd](const Batch& b, BufferHandle& ib) { return IssueBatchDraw(cmd, b, ib); });
     }
     device.CmdEndPass(cmd);
     return ok;
@@ -435,6 +467,7 @@ bool Renderer::Impl::RenderAuraResolvePass(CommandListHandle cmd, TextureHandle 
 
     for (usize i = 0u; i < aura_tracker.ActiveCount(); ++i) {
         const auto& s = aura_tracker.Slot(i);
+        res_u.tailored_rows[i] = aura::PackTailoredAuraRow(s.sample, muted);
         const Vec3 lin_col = aura::Rgb24ToLinear(s.rgb24);
         const f32 fx = s.foot_x_norm * lw;
         const f32 fy = s.support_y_norm * lh;
@@ -442,13 +475,8 @@ bool Renderer::Impl::RenderAuraResolvePass(CommandListHandle cmd, TextureHandle 
         res_u.combatants[i].anchor_col = {lin_col.x, lin_col.y, lin_col.z, s.secondary_strength};
         res_u.combatants[i].foot_xy_view_z_team_sign = {fx, fy, s.view_z, s.is_enemy ? -1.0f : 1.0f};
         res_u.aura_meta[i] = {s.body_height_px, s.clearance_px, s.phase_rad, s.envelope};
-        if (i < 4u) {
-            f32* dst = &res_u.owner_hw_depth[0].x;
-            dst[i] = s.hw_depth;
-        } else {
-            f32* dst = &res_u.owner_hw_depth[1].x;
-            dst[i - 4u] = s.hw_depth;
-        }
+        constexpr usize kDepthLanes = 4u;
+        res_u.owner_hw_depth[i / kDepthLanes][i % kDepthLanes] = s.hw_depth;
     }
 
     const TextureHandle receiver_tex = scene_receiver ? scene_receiver : black_tex;
@@ -633,6 +661,11 @@ u64 Renderer::Impl::ComputeWorldSceneCacheKey(UVec2 rt_extent, Vec4 clear, bool 
     key = HashPod(key, aura_tracker.ActiveCount());
     for (usize i = 0u; i < aura_tracker.ActiveCount(); ++i) {
         const auto& s = aura_tracker.Slot(i);
+        if (s.sample.instance != 0u) key = HashPod(key, s.sample);
+        key = HashPod(key, s.foot_x_norm);
+        key = HashPod(key, s.support_y_norm);
+        key = HashPod(key, s.body_height_px);
+        key = HashPod(key, s.clearance_px);
         key = HashPod(key, s.owner_key);
         key = HashPod(key, s.kind);
         key = HashPod(key, s.rgb24);

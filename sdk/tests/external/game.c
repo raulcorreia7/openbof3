@@ -4,6 +4,11 @@
 #include <stddef.h>
 #include <stdio.h>
 
+_Static_assert(sizeof(EngineAuraLayerSample) == 96 && sizeof(EngineAuraSample) == 288, "aura sample stride");
+_Static_assert(offsetof(EngineAuraSample, pose) == 32 && offsetof(EngineAuraSample, layer) == 96, "aura payload");
+_Static_assert(offsetof(EngineRender, submit_auras) ==
+                   offsetof(EngineRender, submit_shadow_casters) + sizeof(((EngineRender*)0)->submit_shadow_casters),
+               "auras extend the existing render prefix");
 _Static_assert(offsetof(EngineEnvironment, presentation_phase) > offsetof(EngineEnvironment, hd_lighting),
                "EngineEnvironment v1.3 presentation_phase must follow v1.0 fields");
 _Static_assert(offsetof(EngineEnvironment, warp_epoch) > offsetof(EngineEnvironment, presentation_phase),
@@ -46,11 +51,15 @@ static bool verify_v13_abi_compat(const EngineServices* services) {
             engine_supports_local_lights(&compat) || engine_supports_shadow_casters(&compat)) {
             return false;
         }
+        old_render.struct_size = (uint32_t)offsetof(EngineRender, submit_auras);
+        if (engine_supports_auras(&compat)) return false;
         EngineRender null_render = *services->render;
         null_render.submit_vfx_cues = NULL;
         null_render.submit_local_lights = NULL;
         null_render.submit_shadow_casters = NULL;
+        null_render.submit_auras = NULL;
         compat.render = &null_render;
+        if (engine_supports_auras(&compat)) return false;
         if (engine_supports_vfx_cues(&compat) || engine_supports_local_lights(&compat) ||
             engine_supports_shadow_casters(&compat)) {
             return false;

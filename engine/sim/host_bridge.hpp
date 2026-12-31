@@ -238,6 +238,14 @@ struct RetainedMeshDrawCmd {
     bool flash = false;
 };
 
+using AuraSample = ::EngineAuraSample;
+struct AuraPage {
+    std::array<AuraSample, 16u> rows{};
+    usize count = 0u;
+
+    [[nodiscard]] Span<const AuraSample> Samples() const noexcept { return {rows.data(), count}; }
+};
+
 using VfxCue = ::EngineVfxCue;
 using LocalLight = ::EngineLocalLight;
 using ShadowCaster = ::EngineShadowCaster;
@@ -356,6 +364,7 @@ struct RenderFrameOutput {
     std::vector<SceneSprite> world_sprites;
     std::vector<contract::DrawMeta> draw_meta;
     std::vector<VfxCue> vfx_cues;
+    AuraPage auras;
     std::vector<LocalLight> local_lights;
     std::vector<ShadowCaster> shadow_casters;
     std::vector<SceneTexture> textures;

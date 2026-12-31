@@ -7,6 +7,8 @@
 #include <engine/core/scalars.hpp>
 #include <engine/core/types.hpp>
 
+#include "games/bof3/bridge/scene/aura_catalog.hpp"
+
 namespace bof3::bridge {
 
 using ::core::f32;
@@ -26,6 +28,8 @@ struct BattleAuraAnchor {
     f32 secondary_strength = 0.0f;
     u8 kind = 0u;
     u8 is_enemy = 0u;
+    u8 slot = 0u;
+    TailoredAuraBuildInput pose{};
 };
 
 [[nodiscard]] ::core::Span<const BattleAuraAnchor> CurrentBattleAuraAnchors() noexcept;

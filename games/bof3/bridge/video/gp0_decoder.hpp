@@ -5,6 +5,7 @@
 
 #include <engine/core/scalars.hpp>
 
+#include "games/bof3/bridge/scene/scene_hooks.hpp"
 #include "gpu/scene.h"
 #include "gpu/video.h"
 
@@ -70,6 +71,8 @@ struct DisplayPageBuffer {
     std::vector<RecordedPrim> prims;
     std::vector<RecordedSpriteMeta> sprite_metas;
     FieldEnvironment field_env{};
+    std::array<BattleAuraAnchor, kSceneMaxBattleCombatants> aura_anchors{};
+    ::core::usize aura_count = 0u;
     sdk::ColorRGBA clear_color{0.0f, 0.0f, 0.0f, 1.0f};
     ::core::i32 origin_y = 0;
     bool has_field_env = false;
@@ -82,6 +85,7 @@ struct DisplayPageBuffer {
         prims.clear();
         sprite_metas.clear();
         has_field_env = false;
+        aura_count = 0u;
         has_direct_vram_bg = false;
         started_this_frame = false;
         dirty_since_present = false;

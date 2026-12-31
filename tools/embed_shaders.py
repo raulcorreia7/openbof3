@@ -145,6 +145,7 @@ def build_stage_list(entries: dict[str, str]) -> list[tuple[str, str, str]]:
         ("light_ao_shadow.frag", "frag", entries["post/light_ao_shadow.frag"]),
         ("hd2d_bloom_extract.frag", "frag", entries["post/hd2d_bloom_extract.frag"]),
         ("hd2d_bloom_blur.frag", "frag", entries["post/hd2d_bloom_blur.frag"]),
+        ("aura_resolve.frag", "frag", entries["scene/aura_tailored_resolve.frag"]),
         ("hd2d_composite.frag", "frag", entries["post/hd2d_composite.frag"]),
         ("present_nearest.frag", "frag", header + entries["post/present_nearest.frag"]),
         (
