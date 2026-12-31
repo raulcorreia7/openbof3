@@ -213,6 +213,33 @@ async function readOpfsFile(handle: OpfsFileHandleLike): Promise<Uint8Array> {
   return new Uint8Array(await file.arrayBuffer());
 }
 
+async function readVerifiedOpfsFile(handle: OpfsFileHandleLike, expectedSize: number): Promise<Uint8Array | null> {
+  const file = await handle.getFile();
+  if (typeof file.size === "number" && file.size !== expectedSize) return null;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.byteLength !== expectedSize) return null;
+  return bytes;
+}
+
+async function openOpfsDiscFileHandle(
+  versionDir: OpfsDirectoryHandleLike,
+  filesDir: OpfsDirectoryHandleLike | null,
+  safePath: string,
+): Promise<OpfsFileHandleLike | null> {
+  if (filesDir) {
+    try {
+      return await openNestedFileHandle(filesDir, safePath, false);
+    } catch {
+      // Fall through to legacy flat v1/<path> layout.
+    }
+  }
+  try {
+    return await openNestedFileHandle(versionDir, safePath, false);
+  } catch {
+    return null;
+  }
+}
+
 export async function forgetOpfsDiscCache(storage?: StorageManagerLike | null): Promise<boolean> {
   const root = await resolveOpfsRoot(storage);
   if (!root) return false;
@@ -292,12 +319,20 @@ export async function loadOpfsDiscEntries(
   try {
     const cacheRoot = await root.getDirectoryHandle(OPFS_CACHE_ROOT, { create: false });
     const versionDir = await cacheRoot.getDirectoryHandle(OPFS_CACHE_VERSION_DIR, { create: false });
-    const filesDir = await versionDir.getDirectoryHandle(OPFS_FILES_DIR, { create: false });
+    let filesDir: OpfsDirectoryHandleLike | null = null;
+    try {
+      filesDir = await versionDir.getDirectoryHandle(OPFS_FILES_DIR, { create: false });
+    } catch {
+      filesDir = null;
+    }
     const entries: ArchiveEntry[] = [];
     for (const fileInfo of manifest.files) {
       const safePath = sanitizeArchivePath(fileInfo.path);
-      const handle = await openNestedFileHandle(filesDir, safePath, false);
-      entries.push({ path: safePath, data: await readOpfsFile(handle) });
+      const handle = await openOpfsDiscFileHandle(versionDir, filesDir, safePath);
+      if (!handle) return null;
+      const bytes = await readVerifiedOpfsFile(handle, fileInfo.size);
+      if (!bytes) return null;
+      entries.push({ path: safePath, data: bytes });
     }
     return entries;
   } catch {

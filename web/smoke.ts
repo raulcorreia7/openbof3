@@ -68,6 +68,7 @@ interface WebSmokeModule {
   _host_web_init: (w: number, h: number) => number;
   _host_web_push_input: (mask: number) => void;
   _host_web_step_ticks: (ticks: number) => void;
+  _host_web_reset?: () => void;
   _host_web_sync_saves: () => void;
   _host_web_status_json: () => number;
   _host_web_shutdown: () => void;
@@ -80,6 +81,12 @@ const webJs = path.join(buildDir, "web", "host_web.js");
 const webWasm = webJs.replace(/\.js$/, ".wasm");
 
 assert.ok(fs.existsSync(webJs), `missing ${webJs}`);
+const webJsSource = fs.readFileSync(webJs, "utf8");
+assert.equal(
+  webJsSource.includes("JSEvents_requestFullscreen"),
+  false,
+  "host_web.js must not contain JSEvents_requestFullscreen hijack",
+);
 
 const packToml = Buffer.from(
   '[pack]\nid = "openbof.smoke_pack"\nversion = "1.0.0"\nrequires_sdk = "1.0.0"\ntype = "total_conversion"\n',
@@ -170,6 +177,11 @@ assert.ok((status.actors ?? 0) > 0, `expected actors > 0, got ${status.actors}`)
 assert.ok((status.vertices ?? 0) > 0, `expected projected vertices > 0, got ${status.vertices}`);
 assert.ok((status.draw_calls ?? 0) > 0, `expected draw_calls > 0, got ${status.draw_calls}`);
 assert.match(status.digest ?? "", /^[0-9a-f]{64}$/, `expected 64-hex SHA-256 digest, got ${status.digest}`);
+
+assert.equal(typeof mod._host_web_reset, "function", "missing _host_web_reset export");
+mod._host_web_reset();
+const resetStatus = JSON.parse(mod.UTF8ToString(mod._host_web_status_json())) as WebSmokeStatus;
+assert.equal(resetStatus.ticks, 0, `expected ticks === 0 after host_web_reset(), got ${resetStatus.ticks}`);
 
 mod._host_web_shutdown();
 

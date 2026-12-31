@@ -269,6 +269,7 @@ if(_bridge_sources)
 	if(BUILD_TESTING AND TARGET engine::test_main)
 		add_executable(bof3_bridge_tests
 			tests/bridge_runtime_test.cpp
+			tests/compat_abi_test.cpp
 			tests/dev_bridge_scriptable_test.cpp
 		)
 		target_link_libraries(bof3_bridge_tests PRIVATE

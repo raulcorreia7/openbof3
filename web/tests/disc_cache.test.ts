@@ -32,6 +32,7 @@ import {
   type FileHandleLike,
   type SavedFolderRecord,
 } from "../handle_store.ts";
+import { createRuntimeReadyGate } from "../wasm_host.ts";
 
 class MemoryOpfsFile implements OpfsFileHandleLike {
   readonly kind = "file" as const;
@@ -47,6 +48,7 @@ class MemoryOpfsFile implements OpfsFileHandleLike {
     const copy = new Uint8Array(this.bytes);
     return {
       name: this.name,
+      size: copy.byteLength,
       async arrayBuffer() {
         return copy.buffer;
       },
@@ -390,4 +392,137 @@ test("disc cache preferences default to true and persist toggles cleanly", () =>
 
   saveDiscCachePreferences({ rememberDisc: false, autoLaunchCached: false }, kv);
   assert.deepEqual(loadDiscCachePreferences(kv), { rememberDisc: false, autoLaunchCached: false });
+});
+
+test("OPFS cross-reader restores exact file bytes for v1/files/<path> and flat v1/<path> and rejects truncated files", async () => {
+  const cueBytes = new TextEncoder().encode('FILE "disc.bin" BINARY\n  TRACK 01 MODE2/2352\n');
+  const binBytes = new Uint8Array([0x42, 0x4f, 0x46, 0x33, 0x10, 0x20, 0x30, 0x40]);
+
+  // 1. Canonical v1/files/<path> layout.
+  const canonicalRoot = new MemoryOpfsDir("opfs-canonical");
+  const canonicalStorage: StorageManagerLike = { getDirectory: async () => canonicalRoot };
+  const canonicalManifest = await saveDiscToOpfsCache({
+    name: "Canonical Disc",
+    kind: "image",
+    entryPath: "/disc/disc.cue",
+    entries: [
+      { path: "disc.cue", data: cueBytes },
+      { path: "tracks/disc.bin", data: binBytes },
+    ],
+    storage: canonicalStorage,
+  });
+  assert.ok(canonicalManifest);
+  const canonicalEntries = await loadOpfsDiscEntries(canonicalManifest, canonicalStorage);
+  assert.ok(canonicalEntries);
+  assert.equal(canonicalEntries.length, 2);
+  assert.deepEqual(canonicalEntries[0]?.data, cueBytes);
+  assert.deepEqual(canonicalEntries[1]?.data, binBytes);
+
+  // 2. Legacy flat v1/<path> layout fallback.
+  const flatRoot = new MemoryOpfsDir("opfs-flat");
+  const flatStorage: StorageManagerLike = { getDirectory: async () => flatRoot };
+  const flatV1 = await (await flatRoot.getDirectoryHandle(OPFS_CACHE_ROOT, { create: true })).getDirectoryHandle(
+    OPFS_CACHE_VERSION_DIR,
+    { create: true },
+  );
+  const flatCue = await flatV1.getFileHandle("disc.cue", { create: true });
+  const flatCueW = await flatCue.createWritable();
+  await flatCueW.write(cueBytes);
+  await flatCueW.close();
+  const flatSub = await flatV1.getDirectoryHandle("tracks", { create: true });
+  const flatBin = await flatSub.getFileHandle("disc.bin", { create: true });
+  const flatBinW = await flatBin.createWritable();
+  await flatBinW.write(binBytes);
+  await flatBinW.close();
+  const flatManifestFile = await flatV1.getFileHandle(OPFS_MANIFEST_FILE, { create: true });
+  const flatManifestW = await flatManifestFile.createWritable();
+  await flatManifestW.write(JSON.stringify(canonicalManifest));
+  await flatManifestW.close();
+
+  const flatProbed = await probeOpfsDiscCache(flatStorage);
+  assert.deepEqual(flatProbed, canonicalManifest);
+  const flatEntries = await loadOpfsDiscEntries(canonicalManifest, flatStorage);
+  assert.ok(flatEntries);
+  assert.equal(flatEntries.length, 2);
+  assert.deepEqual(flatEntries[0]?.data, cueBytes);
+  assert.deepEqual(flatEntries[1]?.data, binBytes);
+
+  // 3. Truncated file rejection (file.size !== item.size returns null).
+  flatBin.bytes = binBytes.subarray(0, binBytes.byteLength - 2);
+  assert.equal(await loadOpfsDiscEntries(canonicalManifest, flatStorage), null);
+
+  const canonicalFilesDir = await (
+    await (await canonicalRoot.getDirectoryHandle(OPFS_CACHE_ROOT)).getDirectoryHandle(OPFS_CACHE_VERSION_DIR)
+  ).getDirectoryHandle(OPFS_FILES_DIR);
+  const canonicalBin = await (await canonicalFilesDir.getDirectoryHandle("tracks")).getFileHandle("disc.bin");
+  canonicalBin.bytes = binBytes.subarray(0, 3);
+  assert.equal(await loadOpfsDiscEntries(canonicalManifest, canonicalStorage), null);
+});
+
+test("runtime readiness gate blocks all OPFS, IDB, and MEMFS writes until runtimeInit and IDBFS syncfs(true) settle", async () => {
+  let resolveRuntime!: () => void;
+  const runtimeInit = new Promise<void>((resolve) => {
+    resolveRuntime = resolve;
+  });
+
+  let syncfsCalled = false;
+  let syncfsPopulate: boolean | null = null;
+  let finishSyncfs!: (err: unknown) => void;
+  const memfsWrites: string[] = [];
+  const opfsWrites: string[] = [];
+  const idbWrites: string[] = [];
+
+  const mockFs = {
+    syncfs(populate: boolean, callback: (err: unknown) => void): void {
+      syncfsCalled = true;
+      syncfsPopulate = populate;
+      finishSyncfs = callback;
+    },
+    writeFile(path: string): void {
+      memfsWrites.push(path);
+    },
+  };
+
+  const gate = createRuntimeReadyGate({
+    runtimeInit,
+    fs: mockFs,
+    idbfsMounted: true,
+  });
+
+  const opfsTask = gate.runWhenReady(async () => {
+    opfsWrites.push("bof3-disc-cache/v1/manifest.json");
+    mockFs.writeFile("/disc/disc.cue");
+  });
+  const idbTask = gate.runWhenReady(async () => {
+    idbWrites.push("bof3-web-handles:last-disc-files");
+  });
+
+  await Promise.resolve();
+  assert.equal(gate.isReady(), false);
+  assert.equal(gate.isIdbfsReady(), false);
+  assert.equal(syncfsCalled, false);
+  assert.equal(opfsWrites.length, 0);
+  assert.equal(idbWrites.length, 0);
+  assert.equal(memfsWrites.length, 0);
+
+  // Runtime initializes, triggering async FS.syncfs(true), but IDBFS hydration has not settled yet.
+  resolveRuntime();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(syncfsCalled, true);
+  assert.equal(syncfsPopulate, true);
+  assert.equal(gate.isReady(), false);
+  assert.equal(gate.isIdbfsReady(), false);
+  assert.equal(opfsWrites.length, 0);
+  assert.equal(idbWrites.length, 0);
+  assert.equal(memfsWrites.length, 0);
+
+  // Once IDBFS syncfs(true) settles, all gated OPFS/IDB/MEMFS operations proceed.
+  finishSyncfs(null);
+  await Promise.all([opfsTask, idbTask]);
+  assert.equal(gate.isReady(), true);
+  assert.equal(gate.isIdbfsReady(), true);
+  assert.deepEqual(opfsWrites, ["bof3-disc-cache/v1/manifest.json"]);
+  assert.deepEqual(idbWrites, ["bof3-web-handles:last-disc-files"]);
+  assert.deepEqual(memfsWrites, ["/disc/disc.cue"]);
 });

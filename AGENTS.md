@@ -37,10 +37,17 @@ and [docs/MODDING.md](docs/MODDING.md) for rendering and modding internals.
 
 - **1:1 retail control (`--vanilla`):** Preserve bit-exact PS1 audio and 0-LSB retail color/framing
   under `--vanilla` as the permanent control baseline.
-- **Hue-faithful modern craft:** Use exact piecewise sRGB conversion, zero-toe neutral-shoulder
-  tone mapping, nearest-neighbor PS1 texel sampling, and PS1 ABR semi-transparent blending parity
-  (`Additive`, `QuarterAdditive` at `0.25` alpha, `Subtractive`) that bypasses opaque cave lighting
-  and fog so crystalline and spell VFX preserve full sRGB overbright brilliance.
+- **Hue-faithful modern craft:** Enforce exact IEC 61966-2-1 sRGB conversion (`<= 0.0001 LSB`),
+  zero-toe neutral-shoulder tone mapping (`[0, 0.76]`), nearest-neighbor PS1 texel sampling, and
+  PS1 ABR semi-transparent blending parity (`Additive`, `QuarterAdditive` at `0.25` alpha,
+  `Subtractive`) bypassing opaque cave lighting and fog so spell VFX retain sRGB brilliance.
+- **Crystal material craft:** Render crystals with subtle, reactive, strictly hue-locked
+  purple/amethyst emission (`pigment / max(peak, 1e-4)` plus `0.30 Hz` `<10%` organic breathing,
+  `hue delta <= 2 deg`, zero green/cyan tint or white blowout) paired with dielectric Fresnel sheen.
+- **Full game UI port:** Port all original BOF3 UI, HUD, and menus 1:1 in behavior, look, sound,
+  and feel (exact navigation, cursor cadence, authentic SPU menu SFX, real disc textures/CLUTs)
+  with modern capabilities cleanly layered on top (`>= 4.5:1` contrast, `>= 18px` handheld,
+  `>= 44px` touch).
 - **3D scenes and real assets:** Use calibrated cascaded shadow maps (CSM) for outdoor scenes while
   keeping indoor caves neutral with zero cascades. Load real retail disc textures and geometry over
   placeholders at runtime, and never commit retail disc images, memory cards, or copyrighted bytes
@@ -59,9 +66,10 @@ and [docs/MODDING.md](docs/MODDING.md) for rendering and modding internals.
 - **Pure-data `bof3-previews` tracks:** Author OpenBOF3 before/after tracks strictly as JSON and
   media data under `public/previews/<track>/`, `public/previews/catalog.json`, and `public/shorts/`
   with zero source edits in `bof3-previews` `src/`. Pair lossless VP8L WebP stills and 2x crops
-  (`4:3` through `21:9`) with matched `>=1280x720`, `<=3.5 MB`, `-movflags +faststart` H.264/AAC
-  MP4 clips using original `--pcm-out`/`--audio-out` audio only (`-an` only if genuinely silent;
-  zero GIFs and zero baked wipe bars). Never host previews in `bof3-status`.
+  (`4:3` through `21:9`) with matched `>=1280x720`, `-movflags +faststart` H.264/AAC full-arc
+  preview videos (`Before -> During -> After` with reactions, `~6-12s`, `<= 8 MB`) using original
+  `--pcm-out`/`--audio-out` audio only (`-an` only if genuinely silent; zero GIFs and zero baked
+  wipe bars). Never host previews in `bof3-status`.
 - **PR previews:** Run `make preview-pr PR=<N>` in `bof3-previews` to build and validate pull
   request `<N>` locally before merging.
 
@@ -76,7 +84,7 @@ and [docs/MODDING.md](docs/MODDING.md) for rendering and modding internals.
   `CHANGED=1` lint passes, and bounded `JOBS` to avoid memory contention.
 - Verify `linux-dev`, `linux-release`, and `linux-asan` tests, `ldd`/`nm -D` shared-library
   isolation, `slang_shaders` compilation, and hardware Vulkan validation
-  (`VK_LAYER_KHRONOS_validation`, zero VUIDs) for rendering or shader changes.
+  (`VK_LAYER_KHRONOS_validation`, `0` VUIDs) for rendering or shader changes.
 
 ### Workspace, branches, and engineering rules
 

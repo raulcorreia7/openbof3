@@ -13,6 +13,7 @@
 #include <engine/platform/fs/files.hpp>
 #include <engine/platform/zip/file_mount.hpp>
 #include <engine/rhi/rhi.hpp>
+#include <engine/sim/dev_command_registry.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/module/host_vfs_bridge.hpp>
@@ -498,6 +499,7 @@ struct WebRuntime {
     core::RNGHub rng{};
     sim::SimRuntime runtime;
     std::unique_ptr<sim::GameHost> host;
+    sim::DevCommandRegistry dev_registry{};
     sim::RewindBuffer rewind{sim::RewindConfig{.capacity = kWebRewindCapacity}};
     WebSceneSession builtin_session{};
     std::vector<WebVertex> frame_vertices;
@@ -897,6 +899,8 @@ void step_once(WebRuntime& rt) {
     UpdateDigestAndRewind(rt);
 }
 
+void RegisterWebDevCommands(WebRuntime& rt);
+
 } // namespace
 
 extern "C" {
@@ -955,6 +959,7 @@ int host_web_init(u32 width, u32 height) {
     }
 #endif
     rt->builtin_session.Reset();
+    RegisterWebDevCommands(*rt);
     RefreshFrame(*rt);
 
     g_runtime = std::move(rt);
@@ -1377,11 +1382,12 @@ struct QuickSaveHeader {
     return true;
 }
 
-// Standalone web dev console. Game modules answer through GameHost::ExecDevCommand instead.
+// Shared sim::DevCommandRegistry for the web host. Active game modules answer through GameHost::ExecDevCommand.
 using DevDataWriter = void (*)(const WebRuntime&, core::json::Writer&);
 
-struct WebDevCommand {
+struct WebDevCommandSpec {
     core::StrView name;
+    core::StrView category;
     core::StrView summary;
     DevDataWriter write = nullptr;
 };
@@ -1472,45 +1478,44 @@ void DevSnapshot(const WebRuntime& rt, core::json::Writer& writer) {
         .value(kQuickSaveSlots);
 }
 
-void DevHelp(const WebRuntime& rt, core::json::Writer& writer);
-void DevPanels(const WebRuntime& rt, core::json::Writer& writer);
-
-constexpr std::array<WebDevCommand, 10u> kWebDevCommands{{
-    {.name = "help", .summary = "List commands (help --json for structured output)", .write = &DevHelp},
-    {.name = "status", .summary = "Backend, scene, frame, and session status", .write = &DevStatus},
-    {.name = "metrics", .summary = "Frame and streaming counters", .write = &DevMetrics},
-    {.name = "camera", .summary = "Active scene camera", .write = &DevCamera},
-    {.name = "lighting", .summary = "Scene environment lighting", .write = &DevLighting},
-    {.name = "csm", .summary = "Cascaded shadow map state", .write = &DevCsm},
-    {.name = "ecs", .summary = "Entity and draw counts", .write = &DevEcs},
-    {.name = "phase", .summary = "Session phase and staged slice", .write = &DevPhase},
-    {.name = "snapshot", .summary = "Rewind, digest, and quick save state", .write = &DevSnapshot},
-    {.name = "panels", .summary = "Dev panels (panels --json)", .write = &DevPanels},
+constexpr std::array<WebDevCommandSpec, 8u> kWebDevCommands{{
+    {.name = "status", .category = "host", .summary = "Backend, scene, frame, and session status", .write = &DevStatus},
+    {.name = "metrics", .category = "perf", .summary = "Frame and streaming counters", .write = &DevMetrics},
+    {.name = "camera", .category = "scene", .summary = "Active scene camera", .write = &DevCamera},
+    {.name = "lighting", .category = "render", .summary = "Scene environment lighting", .write = &DevLighting},
+    {.name = "csm", .category = "render", .summary = "Cascaded shadow map state", .write = &DevCsm},
+    {.name = "ecs", .category = "scene", .summary = "Entity and draw counts", .write = &DevEcs},
+    {.name = "phase", .category = "session", .summary = "Session phase and staged slice", .write = &DevPhase},
+    {.name = "snapshot",
+     .category = "session",
+     .summary = "Rewind, digest, and quick save state",
+     .write = &DevSnapshot},
 }};
 
-void DevHelp(const WebRuntime& /*rt*/, core::json::Writer& writer) {
-    writer.Key("commands").BeginArray();
-    for (const WebDevCommand& cmd : kWebDevCommands) {
-        writer.BeginObject().Key("name").value(cmd.name).Key("summary").value(cmd.summary).EndObject();
+void RegisterWebDevCommands(WebRuntime& rt) {
+    for (const WebDevCommandSpec& spec : kWebDevCommands) {
+        const core::Str usage = core::Str{spec.name} + " [--json]";
+        (void)rt.dev_registry.RegisterCommand(
+            sim::DevCommandDesc{
+                .name = core::Str{spec.name},
+                .category = core::Str{spec.category},
+                .usage = usage,
+                .summary = core::Str{spec.summary},
+            },
+            [&rt, spec](const sim::DevCommandContext&) {
+                core::json::Writer w;
+                w.BeginObject();
+                spec.write(rt, w);
+                w.EndObject();
+                return sim::DevCommandResult::Ok(core::Str{spec.summary}, w.Take());
+            });
+        (void)rt.dev_registry.RegisterPanel(sim::DevPanelDesc{
+            .id = core::Str{spec.name},
+            .title = core::Str{spec.summary},
+            .command = core::Str{spec.name} + " --json",
+            .category = core::Str{spec.category},
+        });
     }
-    writer.EndArray();
-}
-
-void DevPanels(const WebRuntime& /*rt*/, core::json::Writer& writer) {
-    writer.Key("panels").BeginArray();
-    for (const WebDevCommand& cmd : kWebDevCommands) {
-        if (cmd.name == "help" || cmd.name == "panels") continue;
-        const std::string command = std::string{cmd.name} + " --json";
-        writer.BeginObject()
-            .Key("id")
-            .value(cmd.name)
-            .Key("title")
-            .value(cmd.summary)
-            .Key("command")
-            .value(core::StrView{command})
-            .EndObject();
-    }
-    writer.EndArray();
 }
 
 [[nodiscard]] core::StrView DevVerb(core::StrView line) noexcept {
@@ -1519,47 +1524,28 @@ void DevPanels(const WebRuntime& /*rt*/, core::json::Writer& writer) {
     return verb.empty() ? core::StrView{"help"} : verb;
 }
 
-void WriteBuiltinDevReply(core::json::Writer& writer, const WebRuntime& rt, core::StrView verb) {
-    const auto cmd = std::ranges::find(kWebDevCommands, verb, &WebDevCommand::name);
-    const bool ok = cmd != kWebDevCommands.end();
-    const std::string message =
-        ok ? std::string{cmd->summary} : "unknown command: " + std::string{verb} + " (try help)";
-    writer.Key("ok").value(ok).Key("command").value(verb).Key("message").value(core::StrView{message});
-    writer.Key("data").BeginObject();
-    if (ok) cmd->write(rt, writer);
-    writer.EndObject();
-}
-
-void WriteModuleDevReply(core::json::Writer& writer, const WebRuntime& rt, core::StrView line, core::StrView verb) {
+[[nodiscard]] std::string ExecModuleDevCommandJson(const WebRuntime& rt, core::StrView line, core::StrView verb) {
     core::Str reply;
     const bool ok = rt.host->ExecDevCommand(line, reply);
-    const auto parsed = core::json::ParseText(reply);
-    const bool structured = parsed && parsed->IsObject();
-    writer.Key("ok")
-        .value(ok)
-        .Key("command")
-        .value(verb)
-        .Key("message")
-        .value(structured ? core::StrView{} : core::StrView{reply})
-        .Key("data");
-    if (structured) {
-        writer.RawJson(reply);
-    } else {
-        writer.BeginObject().EndObject();
+    if (const auto env = sim::ParseDevEnvelope(reply); env.has_value()) {
+        return sim::FormatDevEnvelope(verb, *env);
     }
+    const auto parsed = core::json::ParseText(reply);
+    if (parsed && parsed->IsObject()) {
+        const auto res = ok ? sim::DevCommandResult::Ok({}, reply) : sim::DevCommandResult::Err(reply);
+        return sim::FormatDevEnvelope(verb, res);
+    }
+    const auto res = ok ? sim::DevCommandResult::FromText(reply) : sim::DevCommandResult::Err(reply);
+    return sim::FormatDevEnvelope(verb, res);
 }
 
-[[nodiscard]] std::string ExecDevCommandJson(const WebRuntime& rt, core::StrView line) {
-    const core::StrView verb = DevVerb(line);
-    core::json::Writer writer;
-    writer.BeginObject();
+[[nodiscard]] std::string ExecDevCommandJson(WebRuntime& rt, core::StrView line) {
+    const core::StrView trimmed = core::TrimAscii(line);
+    const core::StrView effective = trimmed.empty() ? core::StrView{"help"} : trimmed;
     if (ModuleActive(rt)) {
-        WriteModuleDevReply(writer, rt, line, verb);
-    } else {
-        WriteBuiltinDevReply(writer, rt, verb);
+        return ExecModuleDevCommandJson(rt, effective, DevVerb(effective));
     }
-    writer.EndObject();
-    return writer.Take();
+    return rt.dev_registry.ExecuteJson(effective);
 }
 
 void HandleEmbedDevCommand(WebRuntime& rt, const core::json::Value& msg, core::json::Writer& writer) {

@@ -6,6 +6,56 @@ import { WEB_VERTEX_FLOATS, type ClearColor, type WebGpuFramePresenter } from ".
 export interface EmscriptenWebFS extends ArchiveVFS, SaveVFS {
   analyzePath(path: string): { exists: boolean };
   readFile(path: string): Uint8Array;
+  syncfs?(populate: boolean, callback: (err: unknown) => void): void;
+}
+
+export interface RuntimeReadyOptions {
+  runtimeInit: Promise<unknown>;
+  fs?: { syncfs?: (populate: boolean, callback: (err: unknown) => void) => void } | null;
+  idbfsMounted: boolean;
+}
+
+export interface RuntimeReadyState {
+  idbfsReady: boolean;
+}
+
+// Waits for Emscripten runtime initialization and async FS.syncfs(true) IDBFS hydration
+// before allowing OPFS/IDB auto-launch, resume, or MEMFS writes.
+export async function waitForRuntimeReady(options: RuntimeReadyOptions): Promise<RuntimeReadyState> {
+  await options.runtimeInit;
+  if (!options.idbfsMounted || typeof options.fs?.syncfs !== "function") {
+    return { idbfsReady: false };
+  }
+  await new Promise<void>((resolve) => {
+    options.fs!.syncfs!(true, () => resolve());
+  });
+  return { idbfsReady: true };
+}
+
+export interface RuntimeReadyGate {
+  readonly isReady: () => boolean;
+  readonly isIdbfsReady: () => boolean;
+  waitForReady(): Promise<RuntimeReadyState>;
+  runWhenReady<T>(task: () => Promise<T> | T): Promise<T>;
+}
+
+export function createRuntimeReadyGate(options: RuntimeReadyOptions): RuntimeReadyGate {
+  let ready = false;
+  let idbfsReady = false;
+  const readyPromise = waitForRuntimeReady(options).then((res) => {
+    ready = true;
+    idbfsReady = res.idbfsReady;
+    return res;
+  });
+  return {
+    isReady: () => ready,
+    isIdbfsReady: () => idbfsReady,
+    waitForReady: () => readyPromise,
+    async runWhenReady<T>(task: () => Promise<T> | T): Promise<T> {
+      await readyPromise;
+      return task();
+    },
+  };
 }
 
 type CcallType = "number" | "string" | null;

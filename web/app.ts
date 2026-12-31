@@ -57,7 +57,13 @@ import {
   type SourcesConfig,
 } from "./sources_loader.ts";
 import { createTouchPad, type TouchPadController } from "./touch_pad.ts";
-import { bindWasmModule, resolveEngineFactory, type WebHostBindings } from "./wasm_host.ts";
+import {
+  bindWasmModule,
+  createRuntimeReadyGate,
+  resolveEngineFactory,
+  type RuntimeReadyGate,
+  type WebHostBindings,
+} from "./wasm_host.ts";
 import {
   probeWebGpuBackend,
   type WebGpuCanvasLike,
@@ -105,6 +111,7 @@ interface WebRuntimeStatus {
 
 interface AppState {
   host: WebHostBindings | null;
+  runtimeGate: RuntimeReadyGate | null;
   backend: WebGraphicsBackendSelection;
   config: SourcesConfig | null;
   cachedManifest: CachedDiscManifest | null;
@@ -126,6 +133,7 @@ interface AppState {
 
 const state: AppState = {
   host: null,
+  runtimeGate: null,
   backend: { backend: "webgl2", wgslReady: false, presenter: null, reason: "uninitialized" },
   config: null,
   cachedManifest: null,
@@ -461,12 +469,18 @@ async function applyDisplaySettings(): Promise<void> {
   showToast(`Applied ${preset} / ${aspect} / ${state.backend.backend}`);
 }
 
+async function waitForRuntimeReady(): Promise<boolean> {
+  if (!state.runtimeGate) return false;
+  await state.runtimeGate.waitForReady();
+  return state.host !== null;
+}
+
 function ensureUserDir(host: WebHostBindings): void {
   if (!host.FS.analyzePath("/user").exists) host.FS.mkdir("/user");
 }
 
 function writeAndMountBytes(name: string, bytes: Uint8Array): boolean {
-  if (!state.host) return false;
+  if (!state.host || !state.runtimeGate?.isReady()) return false;
   ensureUserDir(state.host);
   const safeName = name.replace(/[^a-zA-Z0-9._-]/g, "_");
   const target = `/user/${safeName}`;
@@ -497,7 +511,7 @@ function mountResolvedDisc(mount: MountedDiscResult): void {
 }
 
 async function mountArchiveEntry(entry: ArchiveEntry, fmt: "7z" | "zip"): Promise<void> {
-  if (!state.host) return;
+  if (!(await waitForRuntimeReady()) || !state.host) return;
   try {
     const mount = await extractAndMountDisc({
       bytes: entry.data,
@@ -559,7 +573,7 @@ async function persistDiscEntriesToOpfs(
 }
 
 async function mountUserEntries(entries: ArchiveEntry[], options: MountUserEntriesOptions = {}): Promise<void> {
-  if (!state.host || !entries.length) return;
+  if (!(await waitForRuntimeReady()) || !state.host || !entries.length) return;
   const discEntries: ArchiveEntry[] = [];
   for (const entry of entries) {
     const lower = entry.path.toLowerCase();
@@ -686,6 +700,7 @@ async function pickWithHandleStore(kind: "files" | "directory", fallbackInputId:
 }
 
 async function mountFromOpfsCache(manifest: CachedDiscManifest): Promise<boolean> {
+  if (!(await waitForRuntimeReady())) return false;
   const entries = await loadOpfsDiscEntries(manifest);
   if (!entries || !entries.length) {
     await forgetOpfsDiscCache();
@@ -700,6 +715,7 @@ async function mountFromOpfsCache(manifest: CachedDiscManifest): Promise<boolean
 }
 
 async function resumeSavedSource(): Promise<void> {
+  if (!(await waitForRuntimeReady())) return;
   try {
     if (state.cachedManifest && (await mountFromOpfsCache(state.cachedManifest))) return;
     if (!state.savedSource) return;
@@ -712,6 +728,7 @@ async function resumeSavedSource(): Promise<void> {
 }
 
 async function runAutoResumeStartup(): Promise<void> {
+  if (!(await waitForRuntimeReady())) return;
   const [manifest, saved] = await Promise.all([probeOpfsDiscCache(), loadSavedSource()]);
   state.cachedManifest = manifest;
   state.savedSource = saved;
@@ -739,7 +756,7 @@ async function runAutoResumeStartup(): Promise<void> {
 }
 
 async function applySourcesToml(text: string): Promise<void> {
-  if (!state.host) return;
+  if (!(await waitForRuntimeReady()) || !state.host) return;
   const cfg = parseAndValidateSourcesToml(text);
   state.config = cfg;
   await selectGraphicsBackend(cfg.runtime.renderer);
@@ -784,7 +801,7 @@ async function applySourcesToml(text: string): Promise<void> {
 }
 
 async function loadSourceFromUrl(rawUrl: string): Promise<void> {
-  if (!state.host) return;
+  if (!(await waitForRuntimeReady()) || !state.host) return;
   const trimmed = rawUrl.trim();
   if (!trimmed) return;
   try {
@@ -827,7 +844,7 @@ async function loadSourceFromUrl(rawUrl: string): Promise<void> {
 }
 
 async function importUserSaves(fileList: FileList | null): Promise<void> {
-  if (!state.host || !fileList?.length) return;
+  if (!(await waitForRuntimeReady()) || !state.host || !fileList?.length) return;
   for (const file of Array.from(fileList)) {
     try {
       const data = new Uint8Array(await file.arrayBuffer());
@@ -1087,6 +1104,13 @@ async function initEngine(): Promise<void> {
   state.host = bindWasmModule(rawMod);
   state.host.init(1280, 720);
   state.host.setBackend(state.backend.backend, state.backend.wgslReady);
+  const initialStatus = readStatus();
+  state.runtimeGate = createRuntimeReadyGate({
+    runtimeInit: Promise.resolve(),
+    fs: state.host.FS,
+    idbfsMounted: Boolean(initialStatus?.idbfs_mounted),
+  });
+  await state.runtimeGate.waitForReady();
   refreshFrame();
 }
 
