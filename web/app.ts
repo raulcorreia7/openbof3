@@ -51,6 +51,14 @@ import {
 } from "./input.ts";
 import { createModal, type ModalController } from "./modal.ts";
 import {
+  copyTextToClipboard,
+  type QrMatrixReply,
+  readTextFromClipboard,
+  renderQrMatrixToCanvas,
+  type SaveShareExportReply,
+  type SaveShareImportReply,
+} from "./save_share.ts";
+import {
   assertSafeUrl,
   exportSaveFiles,
   fetchWithProgressAndCache,
@@ -169,6 +177,8 @@ const ENABLE_ON_BOOT_IDS = [
   "btn-screenshot",
   "btn-sync",
   "btn-export",
+  "btn-save-share-copy",
+  "btn-save-share-import",
   "drawer-btn-quick-save",
   "drawer-btn-quick-load",
   "drawer-btn-screenshot",
@@ -999,6 +1009,120 @@ function downloadSaves(): void {
   logLine(`Exported ${names.length} save file(s).`);
 }
 
+const DEFAULT_WEB_GAME_ID = "bof3.modern";
+let saveShareQrPages: string[] = [];
+let saveShareQrIndex = 0;
+
+function renderSaveShareQrPage(): void {
+  const panel = el("save-share-qr-panel");
+  const prevBtn = el<HTMLButtonElement>("btn-save-qr-prev");
+  const nextBtn = el<HTMLButtonElement>("btn-save-qr-next");
+  const caption = el("save-share-qr-caption");
+  if (!state.host || !saveShareQrPages.length) {
+    panel.hidden = true;
+    return;
+  }
+  const idx = Math.max(0, Math.min(saveShareQrPages.length - 1, saveShareQrIndex));
+  saveShareQrIndex = idx;
+  const payload = saveShareQrPages[idx] ?? "";
+  let qrReply: QrMatrixReply;
+  try {
+    qrReply = JSON.parse(state.host.encodeQrMatrix(payload)) as QrMatrixReply;
+  } catch {
+    panel.hidden = true;
+    return;
+  }
+  const canvas = el<HTMLCanvasElement>("save-share-qr");
+  panel.hidden = !renderQrMatrixToCanvas(canvas, qrReply, 2);
+  const total = saveShareQrPages.length;
+  prevBtn.disabled = total <= 1 || idx <= 0;
+  nextBtn.disabled = total <= 1 || idx + 1 >= total;
+  caption.textContent = total <= 1 ? `1 QR (${payload.length} chars)` : `QR ${idx + 1} / ${total}`;
+}
+
+function readSaveShareSelection(): { scope: string; cardIndex: number; slot1Based: number } {
+  const scope = el<HTMLSelectElement>("save-share-scope").value || "card";
+  const cardIndex = Math.max(0, Math.min(1, Number.parseInt(el<HTMLSelectElement>("save-share-card").value, 10) || 0));
+  const slot1Based = Math.max(
+    0,
+    Math.min(15, Number.parseInt(el<HTMLSelectElement>("save-share-slot").value, 10) || 0),
+  );
+  return { scope, cardIndex, slot1Based };
+}
+
+async function handleSaveShareExport(): Promise<void> {
+  if (!(await waitForRuntimeReady()) || !state.host) return;
+  const { scope, cardIndex, slot1Based } = readSaveShareSelection();
+  const rawReply = state.host.exportSaveShare(scope, cardIndex, slot1Based, DEFAULT_WEB_GAME_ID);
+  let reply: SaveShareExportReply;
+  try {
+    reply = JSON.parse(rawReply) as SaveShareExportReply;
+  } catch {
+    showToast("Save export returned an invalid response");
+    return;
+  }
+  if (!reply.ok || !reply.share_string) {
+    const err = reply.error ?? "Save export failed";
+    showToast(err);
+    logLine(`Save share export failed: ${err}`);
+    return;
+  }
+
+  const input = el<HTMLInputElement>("save-share-input");
+  input.value = reply.share_string;
+  saveShareQrPages = Array.isArray(reply.qr_pages) && reply.qr_pages.length ? reply.qr_pages : [reply.share_string];
+  saveShareQrIndex = 0;
+  renderSaveShareQrPage();
+  const copied = await copyTextToClipboard(reply.share_string);
+  const chars = reply.chars ?? reply.share_string.length;
+  const pages = saveShareQrPages.length;
+  const msg = copied
+    ? `Copied ${reply.kind ?? scope} string (${chars} chars, ${pages} QR)`
+    : `Exported ${reply.kind ?? scope} string (${chars} chars, ${pages} QR)`;
+  showToast(msg);
+  logLine(msg);
+}
+
+async function handleSaveShareImport(): Promise<void> {
+  if (!(await waitForRuntimeReady()) || !state.host) return;
+  const input = el<HTMLInputElement>("save-share-input");
+  let payload = input.value.trim();
+  if (!payload) {
+    payload = (await readTextFromClipboard())?.trim() ?? "";
+    if (payload) input.value = payload;
+  }
+  if (!payload) {
+    showToast("Paste a BOF3S1: string or BOF3P1: QR chunk first");
+    return;
+  }
+
+  const { cardIndex, slot1Based } = readSaveShareSelection();
+  const rawReply = state.host.importSaveShare(payload, cardIndex, slot1Based, DEFAULT_WEB_GAME_ID);
+  let reply: SaveShareImportReply;
+  try {
+    reply = JSON.parse(rawReply) as SaveShareImportReply;
+  } catch {
+    showToast("Save import returned an invalid response");
+    return;
+  }
+  if (!reply.ok) {
+    const err = reply.error ?? "Save import failed";
+    showToast(err);
+    logLine(`Save share import failed: ${err}`);
+    return;
+  }
+  if (reply.pending) {
+    const msg = `QR chunk received (${reply.qr_received ?? 0}/${reply.qr_total ?? 0})`;
+    showToast(msg);
+    logLine(msg);
+    return;
+  }
+  await syncSaves();
+  const summary = `Imported ${reply.kind ?? "save"} (${reply.raw_bytes ?? 0} bytes)`;
+  showToast(summary);
+  logLine(summary);
+}
+
 let keyPreset: KeyPreset = "modern";
 let swapFace = false;
 
@@ -1130,6 +1254,16 @@ function wireSaveControls(): void {
   }
   el("btn-sync").addEventListener("click", syncSaves);
   el("btn-export").addEventListener("click", downloadSaves);
+  el("btn-save-share-copy").addEventListener("click", () => void handleSaveShareExport());
+  el("btn-save-share-import").addEventListener("click", () => void handleSaveShareImport());
+  el("btn-save-qr-prev").addEventListener("click", () => {
+    saveShareQrIndex = Math.max(0, saveShareQrIndex - 1);
+    renderSaveShareQrPage();
+  });
+  el("btn-save-qr-next").addEventListener("click", () => {
+    saveShareQrIndex = Math.min(saveShareQrPages.length - 1, saveShareQrIndex + 1);
+    renderSaveShareQrPage();
+  });
   const input = el<HTMLInputElement>("save-input");
   input.addEventListener("change", () => void importUserSaves(input.files));
 }
@@ -1378,7 +1512,8 @@ function setPlayerControls(active: boolean): void {
   // The main module's saves, packs and developer commands belong to a different world.
   for (const id of [
     "btn-quick-save", "btn-quick-load", "drawer-btn-quick-save", "drawer-btn-quick-load", "m-btn-quick-save",
-    "btn-sync", "btn-export", "save-input", "btn-load-url", "backend-select",
+    "btn-sync", "btn-export", "btn-save-share-copy", "btn-save-share-import",
+    "save-input", "btn-load-url", "backend-select",
     "btn-select-files", "btn-select-folder",
   ]) el<HTMLButtonElement>(id).disabled = active;
   el("dev-console-card").toggleAttribute("inert", active);

@@ -13,9 +13,35 @@
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
+#include <functional>
 #include <vector>
 
 namespace client::ui {
+
+enum class SaveShareScope : core::i32 {
+    Slot = 0,
+    MemoryCard = 1,
+    AllMemoryCards = 2,
+    SaveState = 3,
+};
+
+struct SaveShareRequest {
+    SaveShareScope scope = SaveShareScope::MemoryCard;
+    core::u32 card_index = 0u;
+    core::Opt<core::u32> slot_1based{};
+};
+
+struct SaveShareActions {
+    std::function<void(const SaveShareRequest&)> export_clipboard{};
+    std::function<void(const SaveShareRequest&)> import_clipboard{};
+};
+
+struct SaveShareQrPreview {
+    core::Str label{};
+    std::vector<core::Str> pages{};
+    core::i32 page_index = 0;
+    core::u64 generation = 0u;
+};
 
 struct SettingsModEntry {
     core::Str name{};
@@ -37,6 +63,11 @@ public:
 
     void Initialize(settings::ClientSettings* settings, core::UVec2 viewport, bool document_ui_enabled,
                     bool vanilla_locked);
+    void SetSaveShareActions(SaveShareActions actions) { m_save_share_actions = std::move(actions); }
+    void SetQrPreview(core::Str label, std::vector<core::Str> pages);
+    [[nodiscard]] core::StrView CurrentQrPayload() const noexcept;
+    [[nodiscard]] const SaveShareQrPreview& QrPreview() const noexcept { return m_qr_preview; }
+    [[nodiscard]] SaveShareRequest CurrentSaveShareRequest() const noexcept;
     void SetTranslations(core::i18n::StringTable translations);
     void SetViewport(core::UVec2 viewport) noexcept { m_viewport = viewport; }
     void SetDocumentUiEnabled(bool enabled) noexcept { m_document_ui_enabled = enabled; }
@@ -64,7 +95,9 @@ private:
     [[nodiscard]] core::Str BackendName(bool modern) const;
     void SyncSettingsRows(IOverlayHost& host, const BuiltPage& built) const;
     [[nodiscard]] core::Str FormatRowValue(const MenuRow& row) const;
+    void SyncQrViewModel(IOverlayHost& host, core::StrView active_page) const;
     void RegisterBuiltinPages();
+    void RegisterSaveSharePage();
     void EndSizeComparison(settings::DisplayPreviewSession& preview, StudioPreviewCompare& compare);
     void ActivateRow(const OverlayAction& action, settings::DisplayPreviewSession& preview,
                      StudioPreviewCompare& compare, SettingsActionResult& result);
@@ -82,6 +115,11 @@ private:
     bool m_vanilla_locked = false;
     bool m_initialized = false;
     bool m_previewing_size = false;
+    core::i32 m_save_share_scope = static_cast<core::i32>(SaveShareScope::MemoryCard);
+    core::i32 m_save_share_card = 0;
+    core::i32 m_save_share_slot = 0;
+    SaveShareActions m_save_share_actions{};
+    SaveShareQrPreview m_qr_preview{};
 };
 
 } // namespace client::ui

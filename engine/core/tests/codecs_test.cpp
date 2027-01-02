@@ -1,10 +1,14 @@
+#include <engine/core/bytes.hpp>
+#include <engine/core/hash.hpp>
 #include <engine/core/json/json.hpp>
 #include <engine/core/rules/data_pipeline.hpp>
 #include <engine/core/rules/patch_operation.hpp>
 #include <engine/core/save/archive.hpp>
 #include <engine/core/save/mod_bag_codec.hpp>
+#include <engine/core/save_share.hpp>
 #include <engine/core/sha256.hpp>
 #include <engine/core/toml/toml.hpp>
+#include <engine/core/vfs/async_vfs.hpp>
 
 #include <algorithm>
 #include <array>
@@ -353,6 +357,202 @@ TEST_CASE("rules: ApplyPatchOperation and DataPipeline stages") {
     CHECK((pipe.Find("spell", "spell/ice")->runtime_id == 1u && pipe.IsActive("spell", "spell/ice")));
     pipe.Freeze();
     CHECK(pipe.Find("spell", "spell/aero")->runtime_id == 3u);
+}
+
+TEST_CASE("save_share: all 4 kinds, card slots, multi-card bundle, security, and offline QR chunking") {
+    const SaveShareFormat fmt = SaveShareFormat::ForGameId("demo4.modern");
+    CHECK(fmt.prefix == "DEMO4S1:");
+    CHECK(fmt.magic == std::array<char, 4u>{'D', '4', 'S', 'V'});
+    CHECK(SaveShareFormat::ForGameId("").prefix == "SAVES1:");
+
+    // Build two realistic 128 KiB memory cards with populated single-block saves.
+    auto make_card_with_slot = [](u32 slot_1based, StrView filename, u8 seed) {
+        std::vector<byte> card(kMemoryCardBytes);
+        FormatBlankMemoryCard(card);
+        std::vector<byte> slot_payload(kMemoryCardSlotBytes, byte{0u});
+        StoreLe<u32>(slot_payload.data(), 0x51u);
+        StoreLe<u32>(slot_payload.data() + 4u, static_cast<u32>(kMemoryCardBlockBytes));
+        StoreLe<u16>(slot_payload.data() + 8u, 0xFFFFu);
+        std::memcpy(slot_payload.data() + 10u, filename.data(), std::min<usize>(filename.size(), 20u));
+        u8 sum = 0u;
+        for (usize i = 0u; i < kMemoryCardFrameBytes - 1u; ++i) {
+            sum = static_cast<u8>(sum ^ std::to_integer<u8>(slot_payload[i]));
+        }
+        slot_payload[kMemoryCardFrameBytes - 1u] = byte{sum};
+        for (usize i = 0u; i < 1024u; ++i) {
+            slot_payload[kMemoryCardFrameBytes + i] = static_cast<byte>((seed + i * 13u) & 0xFFu);
+        }
+        const auto placed = InsertMemoryCardSlot(card, slot_payload, slot_1based);
+        REQUIRE((placed && *placed == slot_1based));
+        return card;
+    };
+
+    const std::vector<byte> card1 = make_card_with_slot(2u, "SAVE_SLOT_A", 0x11u);
+    const std::vector<byte> card2 = make_card_with_slot(5u, "SAVE_SLOT_B", 0x42u);
+    CHECK(FindFirstOccupiedMemoryCardSlot(card1) == 2u);
+    CHECK(FindFirstOccupiedMemoryCardSlot(card2) == 5u);
+
+    // 1. Kind 1: Full 128 KiB memory card round-trip + whitespace-wrapped paste resilience.
+    const auto enc_card = EncodeSaveString(SaveShareKind::MemoryCard, card1, fmt);
+    REQUIRE(enc_card.has_value());
+    CHECK(enc_card->starts_with(fmt.prefix));
+    CHECK(enc_card->find('=') == Str::npos);
+    CHECK(enc_card->size() < 4096u); // Realistic mostly-zero 128 KiB card compresses tightly under Zstd-19.
+
+    Str wrapped = "  \n" + enc_card->substr(0u, 20u) + "\r\n  " + enc_card->substr(20u, 40u) + "\t" +
+                  enc_card->substr(60u) + "\n ";
+    const auto dec_card = DecodeSaveString(wrapped, fmt);
+    REQUIRE(dec_card.has_value());
+    CHECK((dec_card->kind == SaveShareKind::MemoryCard && dec_card->flags == 0u && dec_card->raw_bytes == card1));
+
+    // 2. Kind 2: Single 8,320 B save slot extract -> encode -> decode -> insert into first free slot.
+    const auto slot_bytes = ExtractMemoryCardSlot(card1, 2u);
+    REQUIRE((slot_bytes && slot_bytes->size() == kMemoryCardSlotBytes));
+    const auto enc_slot = EncodeSaveString(SaveShareKind::SaveSlot, *slot_bytes, fmt);
+    REQUIRE(enc_slot.has_value());
+    const auto dec_slot = DecodeSaveString(*enc_slot, fmt);
+    REQUIRE((dec_slot && dec_slot->kind == SaveShareKind::SaveSlot && dec_slot->raw_bytes == *slot_bytes));
+
+    std::vector<byte> target_card(kMemoryCardBytes);
+    FormatBlankMemoryCard(target_card);
+    const auto auto_slot = InsertMemoryCardSlot(target_card, dec_slot->raw_bytes);
+    REQUIRE((auto_slot && *auto_slot == 1u));
+    const auto re_extracted = ExtractMemoryCardSlot(target_card, 1u);
+    REQUIRE((re_extracted && *re_extracted == *slot_bytes));
+
+    // 3. Kind 3: Save state round-trip.
+    const auto state_raw = MakePattern(4096u, 0x5Au);
+    const auto enc_state = EncodeSaveString(SaveShareKind::SaveState, state_raw, fmt);
+    REQUIRE(enc_state.has_value());
+    const auto dec_state = DecodeSaveString(*enc_state, fmt);
+    REQUIRE((dec_state && dec_state->kind == SaveShareKind::SaveState && dec_state->raw_bytes == state_raw));
+
+    // 4. Kind 4: Multi-card bundle (Card 1 + Card 2) wire layout and round-trip.
+    const std::array<SaveShareCardEntry, 2u> bundle_in{{
+        {.card_index = 0u, .bytes = card1},
+        {.card_index = 1u, .bytes = card2},
+    }};
+    const auto packed = PackCardBundle(bundle_in);
+    REQUIRE(packed.has_value());
+    CHECK(std::to_integer<u8>((*packed)[0u]) == 2u);
+    CHECK(packed->size() == 4u + 2u * (8u + kMemoryCardBytes));
+    const auto enc_bundle = EncodeSaveString(SaveShareKind::MemoryCardBundle, *packed, fmt);
+    REQUIRE(enc_bundle.has_value());
+    const auto dec_bundle = DecodeSaveString(*enc_bundle, fmt);
+    REQUIRE((dec_bundle && dec_bundle->kind == SaveShareKind::MemoryCardBundle));
+    const auto unpacked = UnpackCardBundle(dec_bundle->raw_bytes);
+    REQUIRE((unpacked && unpacked->size() == 2u));
+    CHECK(((*unpacked)[0u].card_index == 0u && (*unpacked)[0u].bytes == card1));
+    CHECK(((*unpacked)[1u].card_index == 1u && (*unpacked)[1u].bytes == card2));
+
+    // 5. Security & corruption rejection: prefix, base64url, CRC, magic, version, flags, zip-bomb.
+    CHECK_FALSE(DecodeSaveString("WRONG:" + enc_slot->substr(fmt.prefix.size()), fmt).has_value());
+    CHECK_FALSE(DecodeSaveString(fmt.prefix + "bad*char!", fmt).has_value());
+    CHECK_FALSE(DecodeSaveString(fmt.prefix + "A", fmt).has_value());
+
+    // Craft corrupt header cases via ZstdCompress directly.
+    auto make_raw_frame = [&](std::array<char, 4u> magic, u8 ver, u8 kind, u16 flags, ByteSpan body, u32 crc_xor) {
+        std::vector<byte> frame(kSaveShareHeaderBytes + body.size());
+        std::memcpy(frame.data(), magic.data(), 4u);
+        frame[4u] = byte{ver};
+        frame[5u] = byte{kind};
+        StoreLe<u16>(frame.data() + 6u, flags);
+        StoreLe<u32>(frame.data() + 8u, static_cast<u32>(body.size()));
+        StoreLe<u32>(frame.data() + 12u, Crc32(body) ^ crc_xor);
+        if (!body.empty()) std::memcpy(frame.data() + kSaveShareHeaderBytes, body.data(), body.size());
+        const auto z = io::ZstdCompress(frame, 1);
+        REQUIRE(z.has_value());
+        // Base64url encode via EncodeSaveString helper on a nested test or direct simple encoder.
+        constexpr StrView kAlpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        Str b64 = fmt.prefix;
+        usize i = 0u;
+        while (i + 3u <= z->size()) {
+            const u32 t = (static_cast<u32>(std::to_integer<u8>((*z)[i])) << 16u) |
+                          (static_cast<u32>(std::to_integer<u8>((*z)[i + 1u])) << 8u) |
+                          static_cast<u32>(std::to_integer<u8>((*z)[i + 2u]));
+            b64.push_back(kAlpha[(t >> 18u) & 63u]);
+            b64.push_back(kAlpha[(t >> 12u) & 63u]);
+            b64.push_back(kAlpha[(t >> 6u) & 63u]);
+            b64.push_back(kAlpha[t & 63u]);
+            i += 3u;
+        }
+        const usize r = z->size() - i;
+        if (r == 1u) {
+            const u32 b0 = std::to_integer<u8>((*z)[i]);
+            b64.push_back(kAlpha[b0 >> 2u]);
+            b64.push_back(kAlpha[(b0 << 4u) & 63u]);
+        } else if (r == 2u) {
+            const u32 b0 = std::to_integer<u8>((*z)[i]);
+            const u32 b1 = std::to_integer<u8>((*z)[i + 1u]);
+            b64.push_back(kAlpha[b0 >> 2u]);
+            b64.push_back(kAlpha[((b0 << 4u) | (b1 >> 4u)) & 63u]);
+            b64.push_back(kAlpha[(b1 << 2u) & 63u]);
+        }
+        return b64;
+    };
+
+    const auto small_body = AsBytes("save-check");
+    CHECK(DecodeSaveString(make_raw_frame(fmt.magic, 1u, 3u, 0u, small_body, 0u), fmt).has_value());
+    CHECK_FALSE(DecodeSaveString(make_raw_frame(fmt.magic, 1u, 3u, 0u, small_body, 1u), fmt).has_value());
+    CHECK_FALSE(DecodeSaveString(make_raw_frame({'B', 'A', 'D', '!'}, 1u, 3u, 0u, small_body, 0u), fmt).has_value());
+    CHECK_FALSE(DecodeSaveString(make_raw_frame(fmt.magic, 2u, 3u, 0u, small_body, 0u), fmt).has_value());
+    CHECK_FALSE(DecodeSaveString(make_raw_frame(fmt.magic, 1u, 9u, 0u, small_body, 0u), fmt).has_value());
+    CHECK_FALSE(DecodeSaveString(make_raw_frame(fmt.magic, 1u, 3u, 1u, small_body, 0u), fmt).has_value());
+
+    // Zip-bomb: 2 MiB zeros compresses tiny, must be rejected by kSaveShareMaxDecompressedBytes cap.
+    const std::vector<byte> bomb_body(2u * 1024u * 1024u, byte{0u});
+    CHECK_FALSE(DecodeSaveString(make_raw_frame(fmt.magic, 1u, 3u, 0u, bomb_body, 0u), fmt).has_value());
+
+    // 6. Offline QR encoding, single-QR vs paged QR chunking (<=2200 single, 1500-char pages), and out-of-order
+    // reassembly.
+    CHECK(fmt.page_prefix == "DEMO4P1:");
+    const auto single_pages = SplitSaveStringForQr(*enc_slot, fmt);
+    REQUIRE((single_pages && single_pages->size() == 1u && (*single_pages)[0u] == *enc_slot));
+    const auto qr = EncodeQrCode((*single_pages)[0u]);
+    REQUIRE((qr && qr->module_size >= 21u && qr->quiet_zone == kSaveShareQrQuietZone));
+    u32 rgba_w = 0u;
+    u32 rgba_h = 0u;
+    const auto rgba = RenderQrCodeRgba8(*qr, 2u, rgba_w, rgba_h);
+    const u32 expected_dim = (qr->module_size + 2u * kSaveShareQrQuietZone) * 2u;
+    CHECK((rgba_w == expected_dim && rgba_h == expected_dim && rgba.size() == usize{rgba_w} * rgba_h * 4u));
+    // Verify 4-module pure white quiet zone top-left and bottom-right corners.
+    CHECK((rgba[0u] == 255u && rgba[1u] == 255u && rgba[2u] == 255u && rgba[3u] == 255u));
+    CHECK((rgba[rgba.size() - 4u] == 255u && rgba[rgba.size() - 1u] == 255u));
+
+    // Larger high-entropy payload (> 2200 chars) splits into 1500-char pages with 8-hex CRC-32 id.
+    std::vector<byte> dense_state(4096u);
+    u32 lcg = 0x12345678u;
+    for (byte& b : dense_state) {
+        lcg = lcg * 1664525u + 1013904223u;
+        b = static_cast<byte>((lcg >> 24u) & 0xFFu);
+    }
+    const auto enc_large = EncodeSaveString(SaveShareKind::SaveState, dense_state, fmt);
+    REQUIRE((enc_large && enc_large->size() > kSaveShareSingleQrMaxChars));
+    const auto paged = SplitSaveStringForQr(*enc_large, fmt);
+    REQUIRE((paged && paged->size() >= 3u));
+    for (usize i = 0u; i < paged->size(); ++i) {
+        const auto parsed = ParseSaveShareQrPage((*paged)[i], fmt);
+        REQUIRE((parsed && parsed->index == i + 1u && parsed->total == paged->size()));
+        CHECK(EncodeQrCode((*paged)[i]).has_value());
+    }
+
+    // Reassemble pages out-of-order (reverse order + duplicate page) and verify exact match + mismatched session
+    // rejection.
+    SaveShareQrAssembler assembler;
+    for (usize rev = paged->size(); rev > 1u; --rev) {
+        const auto r = assembler.Feed((*paged)[rev - 1u], fmt);
+        REQUIRE((r && !r->complete));
+    }
+    // Duplicate chunk is idempotent.
+    const auto dup = assembler.Feed(paged->back(), fmt);
+    REQUIRE((dup && !dup->complete && dup->received == paged->size() - 1u));
+    // Mismatched session id is rejected while in progress.
+    CHECK_FALSE(assembler.Feed("DEMO4P1:1/2:deadbeef:abc", fmt).has_value());
+    // Final missing page completes reassembly and matches original string byte-for-byte.
+    const auto done = assembler.Feed(paged->front(), fmt);
+    REQUIRE((done && done->complete && done->reassembled == *enc_large));
+    const auto dec_large = DecodeSaveString(done->reassembled, fmt);
+    REQUIRE((dec_large && dec_large->kind == SaveShareKind::SaveState && dec_large->raw_bytes == dense_state));
 }
 
 } // namespace

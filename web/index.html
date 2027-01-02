@@ -236,6 +236,61 @@
             <input id="save-input" type="file" multiple accept=".mcr,.mcd,.srm,.sav,.json" hidden />
             <button id="btn-export" class="btn" type="button" disabled>Export</button>
           </div>
+          <div class="field-grid">
+            <label for="save-share-scope">Share scope</label>
+            <select id="save-share-scope" class="select">
+              <option value="slot">Individual Save (Slot)</option>
+              <option value="card" selected>Full Memory Card</option>
+              <option value="cards">All Memory Cards (1+2)</option>
+              <option value="state">Save State</option>
+            </select>
+            <label for="save-share-card">Card</label>
+            <select id="save-share-card" class="select">
+              <option value="0" selected>Card 1</option>
+              <option value="1">Card 2</option>
+            </select>
+            <label for="save-share-slot">Slot</label>
+            <select id="save-share-slot" class="select">
+              <option value="0" selected>Auto</option>
+              <option value="1">Slot 1</option>
+              <option value="2">Slot 2</option>
+              <option value="3">Slot 3</option>
+              <option value="4">Slot 4</option>
+              <option value="5">Slot 5</option>
+              <option value="6">Slot 6</option>
+              <option value="7">Slot 7</option>
+              <option value="8">Slot 8</option>
+              <option value="9">Slot 9</option>
+              <option value="10">Slot 10</option>
+              <option value="11">Slot 11</option>
+              <option value="12">Slot 12</option>
+              <option value="13">Slot 13</option>
+              <option value="14">Slot 14</option>
+              <option value="15">Slot 15</option>
+            </select>
+          </div>
+          <div class="button-row">
+            <button id="btn-save-share-copy" class="btn" type="button" disabled>Copy String &amp; QR</button>
+          </div>
+          <div id="save-share-qr-panel" hidden>
+            <canvas id="save-share-qr" width="224" height="224" style="image-rendering: pixelated; max-width: 100%; height: auto; display: block; margin: 8px auto;"></canvas>
+            <div class="button-row">
+              <button id="btn-save-qr-prev" class="btn btn-sm" type="button" disabled>Prev QR</button>
+              <span id="save-share-qr-caption" class="hint"></span>
+              <button id="btn-save-qr-next" class="btn btn-sm" type="button" disabled>Next QR</button>
+            </div>
+          </div>
+          <div class="button-row">
+            <input
+              id="save-share-input"
+              class="input"
+              type="text"
+              placeholder="Paste BOF3S1:... or BOF3P1:... QR chunk"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button id="btn-save-share-import" class="btn" type="button" disabled>Import String</button>
+          </div>
         </section>
 
         <section class="card">

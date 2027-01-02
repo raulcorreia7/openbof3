@@ -2049,6 +2049,52 @@ cancel_closes = true
               .settings_changed);
     CHECK(settings_ctrl.SafeClamp16x9Enabled());
 
+    // 5b. Save Sharing subpage: scope/card/slot selection, QR pagination, and offline clipboard callbacks.
+    i32 export_clip_calls = 0;
+    i32 import_clip_calls = 0;
+    SaveShareRequest last_req{};
+    settings_ctrl.SetSaveShareActions(SaveShareActions{
+        .export_clipboard =
+            [&](const SaveShareRequest& req) {
+                ++export_clip_calls;
+                last_req = req;
+                settings_ctrl.SetQrPreview("memory_card_bundle", {"P1:1/2:abcd1234:chunk1", "P1:2/2:abcd1234:chunk2"});
+            },
+        .import_clipboard =
+            [&](const SaveShareRequest& req) {
+                ++import_clip_calls;
+                last_req = req;
+            },
+    });
+    REQUIRE(settings_ctrl.HandleAction(OverlayAction{.action_id = "tab-system"}, preview, compare, vp).handled);
+    REQUIRE(settings_ctrl
+                .HandleAction(OverlayAction{.action_id = "settings-row-activate", .value = "3"}, preview, compare, vp)
+                .handled);
+    REQUIRE(settings_ctrl.NavStack().Current() != nullptr);
+    CHECK(settings_ctrl.NavStack().Current()->page_id == "system.saves");
+    // Row 0 = scope (default MemoryCard=1 -> inc -> AllMemoryCards=2), Row 1 = card (0 -> 1), Row 2 = slot (0 -> 1).
+    CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "settings-row-inc", .value = "0"}, preview, compare, vp)
+              .settings_changed);
+    CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "settings-row-inc", .value = "1"}, preview, compare, vp)
+              .settings_changed);
+    CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "settings-row-inc", .value = "2"}, preview, compare, vp)
+              .settings_changed);
+    // Row 3 = copy string & QR, Row 4 = QR page (inc to page 2), Row 5 = import from clipboard.
+    CHECK(settings_ctrl
+              .HandleAction(OverlayAction{.action_id = "settings-row-activate", .value = "3"}, preview, compare, vp)
+              .handled);
+    CHECK((settings_ctrl.QrPreview().pages.size() == 2u && settings_ctrl.QrPreview().page_index == 0 &&
+           settings_ctrl.CurrentQrPayload() == "P1:1/2:abcd1234:chunk1"));
+    CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "settings-row-inc", .value = "4"}, preview, compare, vp)
+              .settings_changed);
+    CHECK((settings_ctrl.QrPreview().page_index == 1 && settings_ctrl.CurrentQrPayload() == "P1:2/2:abcd1234:chunk2"));
+    CHECK(settings_ctrl
+              .HandleAction(OverlayAction{.action_id = "settings-row-activate", .value = "5"}, preview, compare, vp)
+              .handled);
+    CHECK((export_clip_calls == 1 && import_clip_calls == 1));
+    CHECK(
+        (last_req.scope == SaveShareScope::AllMemoryCards && last_req.card_index == 1u && last_req.slot_1based == 1u));
+
     // 6. Custom widget primitives (<ui-progress>, <ui-glyph>, <ui-focus-scope>) & pipe transforms.
     if (OverlayHost::IsAvailable()) {
         constexpr const char* kWidgetDoc = R"rml(<rml><head><style>

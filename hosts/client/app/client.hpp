@@ -12,6 +12,7 @@
 #include <engine/client/ui/ui_settings_controller.hpp>
 #include <engine/core/cook/asset_pipeline.hpp>
 #include <engine/core/memory/heap_box.hpp>
+#include <engine/core/save_share.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/mod_gui.hpp>
 #include <engine/sim/rewind.hpp>
@@ -28,6 +29,10 @@
 #include <future>
 #include <memory>
 #include <vector>
+
+namespace hosts {
+class ProfileCards;
+}
 
 namespace sim {
 class DevCommandRegistry;
@@ -147,6 +152,7 @@ private:
     void CloseTelemetry();
     void OpenPresentation();
     void OpenOverlay();
+    void BindSaveShareUi();
     void LoadSettingsTranslations();
     void SaveMenuChanges();
     void LoadPackOverlayScreens();
@@ -229,6 +235,7 @@ private:
         const Options& options;
         sim::HostBridge& bridge;
         sim::GameHost host;
+        std::shared_ptr<hosts::ProfileCards> cards{};
         LateLatchInput late_input{};
         sim::RewindBuffer rewind;
         core::u64 rewind_tick = 0u;
@@ -316,6 +323,7 @@ private:
         bool turbo = false;
         bool back_pending = false;
         bool paused = false;
+        core::SaveShareQrAssembler qr_assembler{};
     };
 
     // Declaration order guarantees reverse-order teardown:
