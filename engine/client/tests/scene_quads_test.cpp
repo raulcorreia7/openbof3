@@ -889,9 +889,14 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
            ResolveElementalSignature(kElementBitArcane).element == ElementKind::Arcane));
     CHECK((
         ResolveActorAuraSignature(
-            {.aura_flags = kAuraFlagActive | kAuraFlagTransform | kAuraFlagWard, .form_or_stat_hint = 4u})
+            {.aura_flags = static_cast<u8>(static_cast<u32>(kAuraFlagActive) | static_cast<u32>(kAuraFlagTransform) |
+                                           static_cast<u32>(kAuraFlagWard)),
+             .form_or_stat_hint = 4u})
                 .priority == 5 &&
-        ResolveActorAuraSignature({.aura_flags = kAuraFlagActive | kAuraFlagWard | kAuraFlagStatBuff}).priority == 4 &&
+        ResolveActorAuraSignature(
+            {.aura_flags = static_cast<u8>(static_cast<u32>(kAuraFlagActive) | static_cast<u32>(kAuraFlagWard) |
+                                           static_cast<u32>(kAuraFlagStatBuff))})
+                .priority == 4 &&
         ResolveActorAuraSignature({.aura_flags = kAuraFlagActive | kAuraFlagStance, .stance_focused = true}).priority ==
             3 &&
         ResolveActorAuraSignature({.aura_flags = kAuraFlagActive | kAuraFlagStatBuff, .form_or_stat_hint = 2u})
@@ -3118,10 +3123,11 @@ TEST_CASE("renderer: spawned weather follows quaternion pitch with simulation pa
     decltype(before) after{};
     const usize count = pool.FillParticleVertices(before, 320.0f, 240.0f);
     REQUIRE(count >= kVerticesPerWeatherParticle);
-    const auto* dust = std::find_if(before.begin(), before.begin() + static_cast<isize>(count),
-                                    [](const auto& v) { return v.kind == static_cast<f32>(ParticleKind::DesertSand); });
-    REQUIRE(dust != before.begin() + static_cast<isize>(count));
-    const auto first = static_cast<usize>(dust - before.begin());
+    const auto* const dust = std::find_if(before.data(), before.data() + count, [](const auto& v) {
+        return v.kind == static_cast<f32>(ParticleKind::DesertSand);
+    });
+    REQUIRE(dust != before.data() + count);
+    const auto first = static_cast<usize>(dust - before.data());
     pitch(0.58f);
     REQUIRE(pool.FillParticleVertices(after, 320.0f, 240.0f) == count);
     CHECK(std::abs(after[first].y - before[first].y) > 1.0f);
@@ -3171,7 +3177,7 @@ TEST_CASE("renderer: weather scroll and yaw leave the projected scene and vanill
     REQUIRE(pool.ActiveCount() == 0u);
 
     REQUIRE(pool.Emit({.kind = ParticleKind::RainSplash, .count = 1u, .spread_x = 0.0f, .spread_y = 0.0f}) == 1u);
-    const auto position = [&]() {
+    const auto position = [&] {
         REQUIRE(r.Draw(frame, 320u, 240u));
         std::array<WeatherParticleVertex, kVerticesPerWeatherParticle> vertices{};
         REQUIRE(pool.FillParticleVertices(vertices, 320.0f, 240.0f) == vertices.size());

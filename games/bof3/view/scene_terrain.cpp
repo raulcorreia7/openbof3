@@ -1012,7 +1012,7 @@ void CachedEmiAreaAsset::EmitTerrain(const SceneProjectionInput& input, const En
     terrain->EmitEnvironment(conditions, out);
     const auto projection = TerrainProjection::ForPolicy(textures.front().height, policy);
     const auto [fixed, dynamic] = terrain->ResolveBatches(input, conditions, projection);
-    const auto append = [&](const ProjectedAreaMesh& source, usize batch, usize texture = 0u) {
+    const auto append = [&](const ProjectedAreaMesh& source, u64 batch, usize texture = 0u) {
         if (!source.vertex_count) return;
         auto& mesh = out.area_meshes.emplace_back(source);
         constexpr u64 kModelDrawBase = 1ull << 40u;
