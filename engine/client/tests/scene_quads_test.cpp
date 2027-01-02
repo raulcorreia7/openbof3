@@ -933,14 +933,12 @@ TEST_CASE("visual_fx: 25 motifs, lights/shadows, zero-alloc step, layers, cullin
         "[area.42]\npreset=\"crystal\"\nintensity=0.9\nlight_gain=2.0\n"
         "[area.4096]\npreset=\"embers\"\nintensity=1.1\n",
         wt));
-    const auto* area12 = wt.FindAreaOverride(12u);
-    const auto* area42 = wt.FindAreaOverride(42u);
-    const auto* area4096 = wt.FindAreaOverride(4096u);
     CHECK((wt.schema == 1u && wt.global.preset == WeatherPreset::Rain &&
            wt.global.intensity == doctest::Approx(1.25f) && wt.global.tint_rgb == 0x88CCFFu && wt.global.enabled &&
-           area12 != nullptr && area12->preset == WeatherPreset::Blizzard && area42 != nullptr &&
-           area42->preset == WeatherPreset::Crystal && area4096 != nullptr &&
-           area4096->preset == WeatherPreset::Embers && wt.FindAreaOverride(7u) == nullptr));
+           wt.area_overrides.contains(12u) && wt.area_overrides.at(12u).preset == WeatherPreset::Blizzard &&
+           wt.area_overrides.contains(42u) && wt.area_overrides.at(42u).preset == WeatherPreset::Crystal &&
+           wt.area_overrides.contains(4096u) && wt.area_overrides.at(4096u).preset == WeatherPreset::Embers &&
+           !wt.area_overrides.contains(7u)));
     CHECK((!ParseWeatherPresetsToml("schema = 2\n[weather]\npreset=\"rain\"\n", wt) &&
            !ParseWeatherPresetsToml("not valid = [toml", wt)));
     for (u8 p = 0; p < kWeatherPresetCount; ++p)

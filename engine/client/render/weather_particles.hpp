@@ -131,12 +131,6 @@ struct WeatherPresetTable {
     WeatherConfig global{};
     ankerl::unordered_dense::map<u32, WeatherConfig> area_overrides{};
     u32 schema = 1u;
-
-    [[nodiscard]] const WeatherConfig* FindAreaOverride(u32 area_id) const noexcept {
-        if (area_overrides.empty()) return nullptr;
-        const auto it = area_overrides.find(area_id);
-        return it != area_overrides.end() ? &it->second : nullptr;
-    }
 };
 
 struct ParticleEmitParams {
