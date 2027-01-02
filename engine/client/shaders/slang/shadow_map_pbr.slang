@@ -58,6 +58,7 @@ public struct SurfaceGeometryInput
     public float4 vertexColor;
     public uint surfaceFlags;
     public float actorHeight;
+    public float mipVariance;
 };
 
 public struct EvaluatedPbrMaterial
@@ -559,7 +560,7 @@ public CooperativeLightOut evaluateSurfacePbrShadowed<M : ISurfaceMaterial>(
     float3 L = safeNormalize(shadowUbo.lightDirAndCount.xyz, float3(0.4, 0.85, 0.35));
 
     // Quad-uniform specular AA filtering before any non-uniform shadow branches.
-    float alpha2 = filterGgxAlpha2(mat.roughness, N, 0.0);
+    float alpha2 = filterGgxAlpha2(mat.roughness, N, geom.mipVariance);
 
     float shadowVis = sampleCascadedShadowPcf(shadowMap, geom.worldPos, geom.geometricNormal,
                                               geom.viewDepth, shadowUbo, screenSeed);
@@ -655,7 +656,22 @@ public float4 shadowMapPbrMain(FragmentInput input) : SV_Target0
     geom.surfaceFlags = uint(max(uCapsuleHeightAlphaFlags.z, 0.0));
 
     float4 albedoSample = albedoTex.SampleLevel(input.vUv, 0.0);
-    float3 normalSample = normalTex.SampleLevel(input.vUv, 0.0).rgb;
+    float2 texels = input.vUv * float2(texSize2D(normalTex));
+    float2 dx;
+    float2 dy;
+    __target_switch
+    {
+    case spirv:
+        dx = spirv_asm { result:$$float2 = OpDPdx $texels; };
+        dy = spirv_asm { result:$$float2 = OpDPdy $texels; };
+    default:
+        dx = ddx(texels);
+        dy = ddy(texels);
+    }
+    float lod = 0.5 * log2(max(1.0, max(dot(dx, dx), dot(dy, dy))));
+    float3 normalSample = normalTex.SampleLevel(input.vUv, lod).rgb;
+    float meanLength = clamp(length(normalSample * 2.0 - 1.0), 1e-4, 1.0);
+    geom.mipVariance = lod > 0.0 ? (1.0 - meanLength) / meanLength : 0.0;
     float3 ormSample = ormTex.SampleLevel(input.vUv, 0.0).rgb;
 
     float contactVis = evaluateCapsuleContactAo(

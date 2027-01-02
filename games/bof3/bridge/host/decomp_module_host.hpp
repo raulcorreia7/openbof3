@@ -18,6 +18,7 @@
 #include <array>
 #include <memory>
 #include <sdk/contract.hpp>
+#include <span>
 #include <vector>
 
 namespace psx {
@@ -124,6 +125,7 @@ private:
     bool BootDecompRuntime();
     void ApplyPadInput(const sdk::GameInput& input);
     void DrainAndSubmitAudio(const sdk::HostServiceTable* services);
+    bool ActivatePinnedPacks(const sdk::HostServiceTable* services, std::span<const sdk::StrView> requested);
     bool BootstrapModsFromVfs(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths, usize mod_count);
     void CompileDiscCatalogIntoLuau() const;
     void SyncDiscCatalog() const;

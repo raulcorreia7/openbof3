@@ -69,6 +69,8 @@ struct VoiceHandle {
     [[nodiscard]] constexpr bool operator==(const VoiceHandle&) const noexcept = default;
 };
 
+enum class SynthRole : u8 { Effects, Music };
+
 struct SynthBusHandle {
     u32 id = 0u;
 
@@ -131,7 +133,8 @@ public:
     [[nodiscard]] bool SetListener(Vec3 position, Vec3 right_axis) noexcept;
     // Multi-bus synth/stream API: concurrent buses mix additively without overwriting distinct node IDs.
     [[nodiscard]] bool AttachSynthNode(const AudioSynthNode& node, SynthBusHandle* out_handle = nullptr) noexcept;
-    [[nodiscard]] SynthBusHandle AttachSynthBus(const AudioSynthNode& node, f32 gain = 1.0f) noexcept;
+    [[nodiscard]] SynthBusHandle AttachSynthBus(const AudioSynthNode& node, f32 gain = 1.0f,
+                                                SynthRole role = SynthRole::Effects) noexcept;
     [[nodiscard]] bool DetachSynthBus(SynthBusHandle handle) noexcept;
     [[nodiscard]] bool SetSynthBusGain(SynthBusHandle handle, f32 gain) noexcept;
     [[nodiscard]] bool DetachSynthNode() noexcept;
@@ -209,12 +212,14 @@ private:
         f32 duration_sec = 0.0f;
         bool looping = false;
         bool detach_synths = false;
+        SynthRole role{};
         AudioSynthNode synth{};
     };
 
     struct SynthBusSlot {
         bool active = false;
         SynthBusHandle handle{};
+        SynthRole role{};
         AudioSynthNode node{};
         f32 gain = 1.0f;
     };
@@ -266,6 +271,8 @@ private:
                             u32 active_synth_buses) noexcept;
     void ApplyReverbRt(f32* out_interleaved, u32 frames, u32 channels) noexcept;
     void ApplyMasteringRt(f32* out_interleaved, u32 frames, u32 channels) noexcept;
+    void MixScoreRt(f32* out, u32 frames, u32 channels) noexcept;
+    u32 MixBusesRt(f32* out, u32 frames, u32 channels, bool has_voices) noexcept;
     void MixVoicesRt(f32* out_interleaved, u32 frames, u32 channels, f32 sfx_bus, u32& active_count,
                      bool& had_voice_output) noexcept;
 
@@ -283,6 +290,7 @@ private:
     std::atomic<bool> m_muted{false};
     std::atomic<bool> m_reverb_enabled{false};
     std::atomic<bool> m_studio_mastering{false};
+    f32 m_music_envelope = 1.0f;
     std::atomic<bool> m_audio_ducking{false};
     std::atomic<bool> m_pending_stop_all{false};
     std::atomic<bool> m_pending_stop_detach_synths{false};
@@ -294,6 +302,7 @@ private:
     std::unique_ptr<platform::AudioOutputDevice> m_output_device;
     std::vector<Voice> m_voices;
     std::vector<f32> m_synth_scratch;
+    std::vector<f32> m_music_scratch;
     ReverbCombState m_reverb{};
     MasteringState m_mastering{};
     core::audio::CosineRampEnvelope m_master_ramp{};

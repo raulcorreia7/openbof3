@@ -224,6 +224,7 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
     bool mapped = projected && actor_mask < 0.5 && u_scene.material_meta.x > 0.5;
     vec3 receiver = (mesh_view || receives_light || mapped) ? receiver_world_position() : vec3(0.0);
     vec3 mapped_n = vec3(0.0);
+    float mipVariance = 0.0;
     if (u_scene.material_meta.x > 0.5) {
         vec4 nm_sample = sample_normal_map(shaded_uv);
         // Subtle parallax micro-relief on close opaque world surfaces (never displaces sprite outlines).
@@ -242,6 +243,12 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
         }
         vec3 nm = nm_sample.xyz * 2.0 - vec3(1.0);
         bool normal_xy = u_scene.material_meta.x > 1.5;
+        // Only a filtered XYZ mip encodes angular variance in its length.
+        float lod = textureQueryLod(u_normal_map, texel_uv / vec2(textureSize(u_albedo, 0))).x;
+        if (!normal_xy && lod > 0.0) {
+            float meanLength = clamp(length(nm), 1e-4, 1.0);
+            mipVariance = (1.0 - meanLength) / meanLength;
+        }
         if (normal_xy) nm.z = sqrt(max(1.0 - dot(nm.xy, nm.xy), 0.0));
         vec3 detail = normalize(vec3(nm.xy, normal_xy ? nm.z : max(nm.z, 0.15)));
         if (mapped) mapped_n = mapped_world_normal(receiver, texel_uv, n, detail);
@@ -281,7 +288,8 @@ vec4 shade_hd_lit(vec4 base_srgb, vec2 texel_uv) {
     // derivatives of the recovered axes are undefined.
     vec3 dndx = dFdx(n);
     vec3 dndy = dFdy(n);
-    float variance = min(dot(dndx, dndx) + dot(dndy, dndy), 0.18);
+    float dsum = dot(dndx, dndx) + dot(dndy, dndy);
+    float variance = min(0.25 * dsum + 2.0 * mipVariance, 0.18);
     if (dot(mapped_n, mapped_n) > 0.0) {
         n = mapped_n;
         mesh_view = true;

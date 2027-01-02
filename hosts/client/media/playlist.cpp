@@ -140,7 +140,10 @@ void Media::Playlist::Mix(void* user, float* output, u32 count, u32 channels, u3
 }
 
 bool Media::Playlist::Attach(SoundWorld& audio) {
-    return audio.AttachSynthNode({ENGINE_AUDIO_SYNTH_ABI_VERSION, sizeof(AudioSynthNode), "playlist", this, Mix});
+    return audio
+        .AttachSynthBus({ENGINE_AUDIO_SYNTH_ABI_VERSION, sizeof(AudioSynthNode), "playlist", this, Mix}, 1.0f,
+                        client::SynthRole::Music)
+        .Valid();
 }
 
 void Media::Playlist::Stream::Request(Opt<u32> id) {

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <doctest/doctest.h>
 #include <fixtures/test_helpers.hpp>
@@ -158,8 +159,20 @@ Str MakeTriangleGltfJson(StrView buf_uri, StrView img_uri) {
 
 std::vector<byte> MakeTriangleGlb() {
     Str j = MakeTriangleGltfJson({}, {});
+    j.replace(j.find("152"), 3, "176");
+    j.insert(j.find("],\"accessors"), R"(,{"buffer":0,"byteOffset":152,"byteLength":24})");
+    j.insert(j.find("],\"meshes"),
+             R"(,{"bufferView":5,"componentType":5126,"count":3,"type":"SCALAR"},)"
+             R"({"bufferView":5,"byteOffset":12,"componentType":5126,"count":3,"type":"SCALAR"})");
+    j.insert(j.find("\"meshes"), R"("nodes":[{"name":"root","translation":[1,2,3],"children":[1]},{"mesh":0}],)"
+                                 R"("animations":[{"name":"idle","samplers":[{"input":6,"output":0}],)"
+                                 R"("channels":[{"sampler":0,"target":{"node":1,"path":"translation"}}]}],)"
+                                 R"("materials":[{}],)");
+    j.insert(j.find("},\"indices"), R"(,"_SHADE":5,"TANGENT":3)");
+    j.insert(j.find("\"indices"), R"("material":0,)");
     while ((j.size() % 4u) != 0u) j.push_back(' ');
-    const auto bin = MakeTriangleBin();
+    auto bin = MakeTriangleBin();
+    for (f32 v : {0.0f, 1.0f, 1.9375f, 0.0f, 0.25f, 0.5f}) AppendLe<u32>(bin, std::bit_cast<u32>(v));
     std::vector<byte> glb;
     AppendLe<u32>(glb, 0x46546C67u);
     AppendLe<u32>(glb, 2u);
@@ -431,8 +444,22 @@ TEST_CASE("semantic_vfs: winning-mount precedence, cross-mount confinement, and 
     CHECK_FALSE(avfs.ResolveConfinedOverlayAsset(*hud, "../fonts/ui_r8.png", SemanticNamespace::Fonts).has_value());
 
     // Static GLB + glTF URI escape guards.
-    const auto parsed = ParseStaticGlb(MakeTriangleGlb());
+    const auto parsed = ParseStaticGlb(MakeTriangleGlb(), "_SHADE");
     REQUIRE((parsed && parsed->vertices.size() == 3u && parsed->indices == std::vector<u32>{0u, 1u, 2u}));
+    CHECK(parsed->vertices.front().shade == 0.0f);
+    CHECK(parsed->vertices.back().shade == 1.9375f);
+    CHECK(parsed->vertices.back().color.b == 1.0f);
+    CHECK(parsed->vertices.back().tangent.w == 1.0f);
+    REQUIRE(parsed->nodes.size() == 2);
+    CHECK(parsed->nodes.back().parent == 0);
+    CHECK(parsed->nodes.back().world[3][1] == 2.0f);
+    REQUIRE(parsed->primitives.size() == 1);
+    CHECK(parsed->primitives.front().material == 0);
+    REQUIRE(parsed->clips.size() == 1);
+    CHECK(parsed->clips.front().name == "idle");
+    REQUIRE(parsed->clips.front().tracks.size() == 1);
+    CHECK(parsed->clips.front().tracks.front().times.back() == 0.5f);
+    CHECK(parsed->clips.front().tracks.front().values.size() == 9);
     const auto bin = MakeTriangleBin();
     auto gm_base = io::MakeMemoryMount(
         {{"assets/models/crate/crate.gltf", ToBytes(MakeTriangleGltfJson("crate.bin", "crate.png"))},

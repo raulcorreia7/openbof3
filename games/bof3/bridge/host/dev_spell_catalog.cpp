@@ -9,6 +9,7 @@
 #include <format>
 
 extern "C" {
+#include "game/ability.h"
 #include "game/character.h"
 }
 
@@ -31,15 +32,17 @@ struct SpellRangeRule {
 // Authentic BOF3 ability ID ranges matching `game/ability.h` (0..227), with full-arc
 // capture timing covering Before (lead-in) -> During (cast/impact) -> After (reaction/settle)
 // in the 360..720 tick (~6..12s at 60Hz) window.
-constexpr std::array<SpellRangeRule, 10> kSpellRanges{{
+constexpr std::array<SpellRangeRule, 12> kSpellRanges{{
     {0u, 0u, "none", "ryu", CHAR_ID_RYU_YOUNG, 36u, 90u, 150u, 120u, false},
     {1u, 25u, "physical_skill", "ryu", CHAR_ID_RYU_ADULT, 36u, 90u, 210u, 120u, false},
     {26u, 49u, "support_skill", "rei", CHAR_ID_REI, 36u, 90u, 210u, 120u, false},
     {50u, 69u, "breath_skill", "peco", CHAR_ID_PECO, 36u, 90u, 240u, 150u, false},
-    {70u, 95u, "offensive_magic", "nina", CHAR_ID_NINA_ADULT, 36u, 90u, 270u, 150u, false},
-    {96u, 115u, "healing_assist_magic", "momo", CHAR_ID_MOMO, 36u, 90u, 240u, 150u, false},
+    {91u, 115u, "offensive_magic", "nina", CHAR_ID_NINA_ADULT, 36u, 90u, 270u, 150u, false},
+    {70u, 90u, "healing_assist_magic", "momo", CHAR_ID_MOMO, 36u, 90u, 240u, 150u, false},
     {116u, 139u, "dragon_art", "dragon", CHAR_ID_RYU_ADULT, 37u, 120u, 360u, 180u, false},
-    {140u, 173u, "enemy_special", "enemy", -1, 55u, 90u, 270u, 150u, true},
+    {140u, 150u, "enemy_special", "enemy", -1, 55u, 90u, 270u, 150u, true},
+    {151u, 151u, "dragon_art", "dragon", CHAR_ID_RYU_ADULT, 37u, 120u, 360u, 180u, false},
+    {152u, 173u, "skill", "garr", CHAR_ID_GARR, 36u, 90u, 240u, 150u, false},
     {174u, 215u, "mirror_skill", "garr", CHAR_ID_GARR, 36u, 90u, 240u, 150u, false},
     {216u, 227u, "enemy_capstone", "enemy", -1, 55u, 120u, 360u, 180u, true},
 }};
@@ -51,23 +54,45 @@ constexpr std::array<SpellRangeRule, 10> kSpellRanges{{
     return kSpellRanges.back();
 }
 
-[[nodiscard]] Str SpellDisplayName(u32 spell_id, StrView category) {
-    struct NamedSpell {
-        u32 id;
-        StrView name;
-    };
-    static constexpr std::array<NamedSpell, 22> kNamed{{
-        {0u, "none"},       {1u, "nue_stomp"},      {3u, "super_combo"}, {4u, "thunder_strike"}, {5u, "flame_strike"},
-        {26u, "counter"},   {64u, "weretiger"},     {70u, "flare"},      {71u, "frost"},         {72u, "jolt"},
-        {73u, "cyclone"},   {74u, "inferno"},       {75u, "blizzard"},   {76u, "myollnir"},      {77u, "sirocco"},
-        {96u, "heal"},      {105u, "kyrie"},        {116u, "accession"}, {128u, "head_cracker"}, {139u, "paralyzer"},
-        {150u, "eye_beam"}, {217u, "restore_form"},
-    }};
-    for (const auto& entry : kNamed) {
-        if (entry.id == spell_id) return Str{entry.name};
-    }
-    return std::format("{}_{:03d}", category, spell_id);
-}
+constexpr auto kSpellNames = [] {
+    std::array<StrView, kRetailAbilityCount> names{};
+    names[ABILITY_NONE] = "none";
+    names[ABILITY_NUE_STOMP] = "nue_stomp";
+    names[ABILITY_SUPER_COMBO] = "super_combo";
+    names[ABILITY_THUNDER_STRIKE] = "thunder_strike";
+    names[ABILITY_FLAME_STRIKE] = "flame_strike";
+    names[ABILITY_COUNTER] = "counter";
+    names[ABILITY_WERETIGER] = "weretiger";
+    names[ABILITY_FLARE] = "flare";
+    names[ABILITY_FROST] = "frost";
+    names[ABILITY_JOLT] = "jolt";
+    names[ABILITY_CYCLONE] = "cyclone";
+    names[ABILITY_INFERNO] = "inferno";
+    names[ABILITY_BLIZZARD] = "blizzard";
+    names[ABILITY_MYOLLNIR] = "myollnir";
+    names[ABILITY_SIROCCO] = "sirocco";
+    names[ABILITY_HEAL] = "heal";
+    names[ABILITY_KYRIE] = "kyrie";
+    names[ABILITY_ACCESSION] = "accession";
+    names[ABILITY_HEAD_CRACKER] = "head_cracker";
+    names[ABILITY_PARALYZER] = "paralyzer";
+    names[ABILITY_EYE_BEAM] = "eye_beam";
+    names[ABILITY_RESTORE_FORM] = "restore_form";
+    names[ABILITY_REJUVENATE] = "rejuvenate";
+    names[ABILITY_RESTORE] = "restore";
+    names[ABILITY_VITALIZE] = "vitalize";
+    names[ABILITY_VIGOR] = "vigor";
+    names[ABILITY_PURIFY] = "purify";
+    names[ABILITY_RAISE_DEAD] = "raise_dead";
+    names[ABILITY_RESURRECT] = "resurrect";
+    names[ABILITY_FIREBLAST] = "fireblast";
+    names[ABILITY_ICEBLAST] = "iceblast";
+    names[ABILITY_LIGHTNING] = "lightning";
+    names[ABILITY_TYPHOON] = "typhoon";
+    names[ABILITY_QUAKE] = "quake";
+    names[ABILITY_SIMOON] = "simoon";
+    return names;
+}();
 
 void WriteEntryFields(::core::json::Writer& w, const SpellCatalogEntry& e) {
     w.BeginObject();
@@ -115,7 +140,7 @@ void WriteEntryFields(::core::json::Writer& w, const SpellCatalogEntry& e) {
 
 } // namespace
 
-DevSpellCatalog::DevSpellCatalog() {
+DevSpellCatalog::DevSpellCatalog() : m_selected_id(ABILITY_FLARE) {
     PopulateBuiltinEncounters();
     RebuildSpellEntries();
 }
@@ -188,64 +213,57 @@ const EncounterCameraRow* DevSpellCatalog::FindEncounter(u32 encounter_id) const
     return nullptr;
 }
 
-void DevSpellCatalog::RebuildSpellEntries() {
-    for (u32 id = 0u; id < kRetailAbilityCount; ++id) {
-        SpellRangeRule rule = RuleForSpell(id);
-        u32 override_area_id = 0u;
-        // Explicit verified spell caster/encounter overrides evaluated before range/enemy_only fallback.
-        if (id == 64u) {
-            // ABILITY_WERETIGER -> Rei (party transformation, never enemy_only).
-            rule.category = "transform_skill";
-            rule.caster_role = "rei";
-            rule.caster_id = CHAR_ID_REI;
-            rule.enemy_only = false;
-        } else if (id == 128u) {
-            // Head Cracker -> Boss Shroom (encounter 54, area 119).
-            rule.category = "enemy_special";
-            rule.caster_role = "enemy";
-            rule.caster_id = -1;
-            rule.encounter_id = 54u;
-            rule.enemy_only = true;
-            override_area_id = 119u;
-        } else if (id == 139u) {
-            // Paralyzer -> Boss Chimera (encounter 50, area 197).
-            rule.category = "enemy_special";
-            rule.caster_role = "enemy";
-            rule.caster_id = -1;
-            rule.encounter_id = 50u;
-            rule.enemy_only = true;
-            override_area_id = 197u;
-        } else if (id == 217u) {
-            // Restore Form -> dragon encounter 47 (area 165), paired with staged transform 151.
-            rule.category = "dragon_art";
-            rule.caster_role = "dragon";
-            rule.caster_id = CHAR_ID_RYU_ADULT;
-            rule.encounter_id = 47u;
-            rule.enemy_only = false;
-            override_area_id = 165u;
-        }
-        const EncounterCameraRow* enc = FindEncounter(rule.encounter_id);
-        const u32 area_id = override_area_id != 0u
-                                ? override_area_id
-                                : (enc != nullptr && enc->area_id != 0u ? enc->area_id : kDefaultSpellAreaId);
-        const i32 cam_offset_y = enc != nullptr ? enc->camera_offset_y : 0;
-
-        m_entries[id] = SpellCatalogEntry{
-            .spell_id = id,
-            .name = SpellDisplayName(id, rule.category),
-            .category = Str{rule.category},
-            .caster_role = Str{rule.caster_role},
-            .caster_id = rule.caster_id,
-            .encounter_id = rule.encounter_id,
-            .area_id = area_id,
-            .camera_offset_y = cam_offset_y,
-            .lead_in_ticks = rule.lead_in_ticks,
-            .cast_ticks = rule.cast_ticks,
-            .reaction_settle_ticks = rule.reaction_settle_ticks,
-            .settle_frames = rule.cast_ticks,
-            .enemy_only = rule.enemy_only,
-        };
+SpellCatalogEntry DevSpellCatalog::EntryForAbility(u32 id) const {
+    struct Cast {
+        StrView category;
+        StrView role;
+        u32 id;
+        i32 caster;
+        u32 encounter;
+        u32 area;
+    };
+    static constexpr Cast kSpecificCasts[]{
+        {"transform_skill", "rei", ABILITY_WERETIGER, CHAR_ID_REI, 36u, 0u},
+        {"enemy_special", "enemy", ABILITY_HEAD_CRACKER, -1, 54u, 119u},
+        {"enemy_special", "enemy", ABILITY_PARALYZER, -1, 50u, 197u},
+        {"dragon_art", "dragon", ABILITY_RESTORE_FORM, CHAR_ID_RYU_ADULT, 47u, 165u},
+    };
+    SpellRangeRule rule = RuleForSpell(id);
+    u32 override_area_id = 0u;
+    for (const auto& cast : kSpecificCasts) {
+        if (cast.id != id) continue;
+        rule.category = cast.category;
+        rule.caster_role = cast.role;
+        rule.caster_id = cast.caster;
+        rule.encounter_id = cast.encounter;
+        rule.enemy_only = cast.caster < 0;
+        override_area_id = cast.area;
+        break;
     }
+    const EncounterCameraRow* enc = FindEncounter(rule.encounter_id);
+    const u32 home = enc != nullptr && enc->area_id != 0u ? enc->area_id : kDefaultSpellAreaId;
+    const u32 area_id = override_area_id != 0u ? override_area_id : home;
+    const i32 cam_offset_y = enc != nullptr ? enc->camera_offset_y : 0;
+
+    return SpellCatalogEntry{
+        .spell_id = id,
+        .name = kSpellNames[id].empty() ? std::format("{}_{:03d}", rule.category, id) : Str{kSpellNames[id]},
+        .category = Str{rule.category},
+        .caster_role = Str{rule.caster_role},
+        .caster_id = rule.caster_id,
+        .encounter_id = rule.encounter_id,
+        .area_id = area_id,
+        .camera_offset_y = cam_offset_y,
+        .lead_in_ticks = rule.lead_in_ticks,
+        .cast_ticks = rule.cast_ticks,
+        .reaction_settle_ticks = rule.reaction_settle_ticks,
+        .settle_frames = rule.cast_ticks,
+        .enemy_only = rule.enemy_only,
+    };
+}
+
+void DevSpellCatalog::RebuildSpellEntries() {
+    std::ranges::generate(m_entries, [this, id = 0u]() mutable { return EntryForAbility(id++); });
 }
 
 bool DevSpellCatalog::Select(u32 spell_id) noexcept {
@@ -267,7 +285,8 @@ const SpellCatalogEntry& DevSpellCatalog::StepPrev() noexcept {
 Str DevSpellCatalog::FormatCatalogJson(u32 start_id, u32 end_id) const {
     const u32 lo = std::min(start_id, kRetailAbilityCount - 1u);
     const u32 hi = std::min(std::max(end_id, lo), kRetailAbilityCount - 1u);
-    ::core::json::Writer w{static_cast<::core::usize>(hi - lo + 1u) * 160u};
+    constexpr auto kEntryBytes = 160u;
+    ::core::json::Writer w{static_cast<::core::usize>(hi - lo + 1u) * kEntryBytes};
     w.BeginObject();
     w.Key("total").value(kRetailAbilityCount);
     w.Key("start").value(lo);
@@ -280,8 +299,9 @@ Str DevSpellCatalog::FormatCatalogJson(u32 start_id, u32 end_id) const {
     return w.Take();
 }
 
-Str DevSpellCatalog::FormatEntryJson(const SpellCatalogEntry& entry) const {
-    ::core::json::Writer w{256u};
+Str DevSpellCatalog::FormatEntryJson(const SpellCatalogEntry& entry) {
+    constexpr auto kPreviewBytes = 256u;
+    ::core::json::Writer w{kPreviewBytes};
     WriteEntryFields(w, entry);
     return w.Take();
 }

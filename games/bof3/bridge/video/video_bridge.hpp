@@ -125,6 +125,7 @@ public:
         m_emitter.SetEnhancementPolicy(policy);
     }
     [[nodiscard]] const EnhancementPolicy& Policy() const noexcept { return m_policy; }
+    void SetPresentation(visuals::Presentation data) { m_emitter.SetPresentation(std::move(data)); }
     void SetVisualDiagnostics(const VisualDiagnosticsConfig& cfg) noexcept { m_emitter.SetVisualDiagnostics(cfg); }
     [[nodiscard]] const VisualDiagnosticsConfig& VisualDiagnostics() const noexcept {
         return m_emitter.VisualDiagnostics();

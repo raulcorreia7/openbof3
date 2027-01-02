@@ -4,6 +4,7 @@
 #include <bof3/sim/minigames/fairy_village_sim.hpp>
 #include <bof3/sim/minigames/fishing_sim.hpp>
 #include <bof3/sim/rules/progression_rules.hpp>
+#include <bof3/sim/world/world_navigation.hpp>
 #include <bof3/view/scene_projector.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/core/math.hpp>
@@ -197,8 +198,6 @@ struct TileGrid {
 void TileGrid::AppendLayer(usize layer, const AreaAssetBindings& bindings, const TileMaterials& materials,
                            ProjectedSceneFrame& out) const {
     constexpr f32 kPropHeight = 0.85f;
-    constexpr u64 kTerrainId = 0x1000u;
-    constexpr u64 kIdsPerArea = 16u;
     const bool raised = kTileLayers[layer] == SurfaceMaterialKind::RaisedProp;
     const f32 raise = raised ? kPropHeight : 0.0f;
     const usize v_off = out.vertices.size();
@@ -227,7 +226,7 @@ void TileGrid::AppendLayer(usize layer, const AreaAssetBindings& bindings, const
         mesh.ExpandBounds(quad);
     }
     if (out.vertices.size() == v_off) return;
-    mesh.draw_id = kTerrainId + static_cast<u64>(out.area_id) * kIdsPerArea + layer;
+    mesh.draw_id = GroundDrawId(out.area_id) + layer;
     mesh.vertex_offset = v_off;
     mesh.vertex_count = out.vertices.size() - v_off;
     mesh.index_offset = i_off;
@@ -719,12 +718,27 @@ SpritePose BindActorPose(ActorVisualSnapshot& actor, const SceneProjectionInput&
     return BindFieldClip(actor, *clip, walking ? *input.party_walk_ticks : tick, out);
 }
 
+SpritePose ResolveActorPose(ActorVisualSnapshot& actor, const SceneProjectionInput& input,
+                            const AreaAssetBindings& bindings, ProjectedSceneFrame& out, bool use_comp) {
+    if (use_comp && actor.role == VisualActorRole::PartyMember) {
+        const auto& sprites = bindings.assets->sprites;
+        if (const auto it = sprites.find(actor.character_id); it != sprites.end()) {
+            actor.texture_id = it->second.texture_id;
+            actor.palette_id = 0;
+            if (!std::ranges::contains(out.textures, actor.texture_id, &ProjectedTextureAtlas::texture_id))
+                out.textures.push_back(it->second);
+            return SpritePose{"assets/sprites"};
+        }
+    }
+    return BindActorPose(actor, input, bindings, out);
+}
+
 void ProjectSingleActor(const ActorVisualSnapshot& curr_in, const ActorVisualSnapshot* prev,
                         const SceneProjectionInput& input, bool use_comp, f32 interp_t, Vec3 camera_pos,
                         Span<const modding::SpriteJointBox> present_joints, const AreaAssetBindings& bindings,
                         ProjectedSceneFrame& out) {
     ActorVisualSnapshot curr = curr_in;
-    const auto pose = BindActorPose(curr, input, bindings, out);
+    const auto pose = ResolveActorPose(curr, input, bindings, out, use_comp);
     auto pos = curr.position;
     auto ground_y = curr.ground_y;
     if (prev) {
@@ -1683,6 +1697,7 @@ ProjectedSceneFrame SceneProjector::Project(const SceneProjectionInput& input, c
     Vec3 cam_pos{};
     PopulateCameraAndEnvironment(input, policy, can_interp, static_cast<f32>(out.interpolation_alpha), out, cam_pos);
 
+    m_attached.presentation.ApplyLighting(out.area_id, out.environment);
     FrameArenaWings(out, cam_pos);
     EmitAreaTerrain(input, policy, bindings, out);
     const u32 tmd_count = EmitAreaModels(m_attached, bindings, policy, out);

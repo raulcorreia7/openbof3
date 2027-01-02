@@ -216,15 +216,14 @@ public float3 tonemapKhronosPbrNeutral(float3 rgb, float headroom)
     float h = max(headroom, 1.0);
     float3 color = max(rgb, float3(0.0, 0.0, 0.0)) / h;
     static const float startCompression = 0.80;
-    static const float desaturation = 0.15;
     float peak = max3(color);
     if (peak < startCompression)
         return clamp(color, 0.0, 1.0) * h;
     static const float d = 1.0 - startCompression;
     float newPeak = 1.0 - d * d / (peak + d - startCompression);
-    color *= newPeak / max(peak, 1e-6);
-    float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
-    return clamp(lerp(color, float3(newPeak, newPeak, newPeak), g), 0.0, 1.0) * h;
+    // OKLab(k * RGB) = cbrt(k) * OKLab(RGB). Restoring the original
+    // linear chromaticity at the mapped peak preserves OKLCH hue exactly.
+    return color * (newPeak / peak) * h;
 }
 
 float3 TonemapReinhard(float3 rgb, float headroom)
@@ -280,6 +279,7 @@ static const float kAgxMidtoneAnchor = 0.84;
 // Scene curves operate on linear light. UI is composed at paper white after this transform.
 public float3 sceneTone(float3 lin, int toneMode, float headroom, bool sdr)
 {
+    float3 pigment = max(lin, 0.0);
     if (toneMode == 1)
     {
         lin = TonemapReinhard(lin * (sdr ? kReinhardMidtoneAnchor : 1.0), headroom);
@@ -294,12 +294,16 @@ public float3 sceneTone(float3 lin, int toneMode, float headroom, bool sdr)
     }
     else if (toneMode == 4)
     {
-        // Khronos PBR Neutral: strictly 1:1 below 0.76 linear with zero SDR white-point inflation.
-        lin = tonemapKhronosPbrNeutral(lin, headroom);
+        return tonemapKhronosPbrNeutral(lin, headroom);
     }
     else
     {
-        lin = clamp(lin, 0.0, headroom);
+        return clamp(lin, 0.0, headroom);
     }
-    return clamp(lin, 0.0, headroom);
+    float3 mapped = clamp(lin, 0.0, headroom);
+    // Keep the alternate curve's peak but restore the OKLCH hue above the HDR shoulder.
+    float peak = max3(pigment);
+    if (peak > headroom)
+        return pigment * (max3(mapped) / peak);
+    return mapped;
 }

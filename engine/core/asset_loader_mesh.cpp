@@ -5,6 +5,7 @@
 
 #include "asset_store_internal.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <utility>
@@ -164,16 +165,127 @@ constexpr usize kMaxGlbFileBytes = detail::kMaxModelAssetBytes;
     return true;
 }
 
-[[nodiscard]] SemanticError ExtractPrimitive(const cgltf_primitive& prim, StaticMeshAsset& out) {
+[[nodiscard]] bool ReadSurfaceFrame(const cgltf_accessor* tangent, const cgltf_accessor* shade, usize index,
+                                    StaticMeshVertex& vertex) {
+    if (shade && (shade->type != cgltf_type_scalar || !cgltf_accessor_read_float(shade, index, &vertex.shade, 1) ||
+                  !std::isfinite(vertex.shade) || vertex.shade < 0))
+        return false;
+    if (!tangent) return true;
+    std::array<f32, kVec4Components> t{};
+    if (tangent->type != cgltf_type_vec4 || !cgltf_accessor_read_float(tangent, index, t.data(), t.size()) ||
+        !std::ranges::all_of(t, [](f32 v) { return std::isfinite(v); }) || std::abs(t.back()) != 1.0f)
+        return false;
+    vertex.tangent = {t[0], t[1], t[2], t[kAlphaComponentIndex]};
+    return true;
+}
+
+[[nodiscard]] bool UnpackFinite(const cgltf_accessor& src, std::vector<f32>& dst, usize& remaining) {
+    const auto count = CheckedMul(src.count, cgltf_num_components(src.type));
+    if (!count || !*count || *count > remaining) return false;
+    remaining -= *count;
+    dst.resize(*count);
+    return cgltf_accessor_unpack_floats(&src, dst.data(), dst.size()) == dst.size() &&
+           std::ranges::all_of(dst, [](f32 v) { return std::isfinite(v); });
+}
+
+[[nodiscard]] bool ReadAnimationTrack(const cgltf_data& data, const cgltf_animation_channel& channel,
+                                      AnimationTrack& track, usize& remaining) {
+    if (!channel.target_node || !channel.sampler) return false;
+    track.node = cgltf_node_index(&data, channel.target_node);
+    const auto& sampler = *channel.sampler;
+    switch (channel.target_path) {
+    case cgltf_animation_path_type_translation:
+        track.path = AnimationTrack::Path::Translation;
+        break;
+    case cgltf_animation_path_type_rotation:
+        track.path = AnimationTrack::Path::Rotation;
+        break;
+    case cgltf_animation_path_type_scale:
+        track.path = AnimationTrack::Path::Scale;
+        break;
+    case cgltf_animation_path_type_weights:
+        track.path = AnimationTrack::Path::Weights;
+        break;
+    default:
+        return false;
+    }
+    switch (sampler.interpolation) {
+    case cgltf_interpolation_type_linear:
+        track.interpolation = AnimationTrack::Interpolation::Linear;
+        break;
+    case cgltf_interpolation_type_step:
+        track.interpolation = AnimationTrack::Interpolation::Step;
+        break;
+    case cgltf_interpolation_type_cubic_spline:
+        track.interpolation = AnimationTrack::Interpolation::CubicSpline;
+        break;
+    default:
+        return false;
+    }
+    return sampler.input && sampler.output && sampler.input->type == cgltf_type_scalar &&
+           UnpackFinite(*sampler.input, track.times, remaining) &&
+           UnpackFinite(*sampler.output, track.values, remaining) && track.times.front() >= 0 &&
+           std::ranges::adjacent_find(track.times, std::greater_equal{}) == track.times.end();
+}
+
+[[nodiscard]] bool ReadScene(const cgltf_data& data, StaticMeshAsset& out) {
+    for (usize i = 0; i < data.nodes_count; ++i) {
+        const auto& src = data.nodes[i];
+        auto& node = out.nodes.emplace_back();
+        if (src.name) node.name = src.name;
+        if (src.parent) node.parent = cgltf_node_index(&data, src.parent);
+        if (src.mesh) node.mesh = cgltf_mesh_index(&data, src.mesh);
+        cgltf_node_transform_local(&src, &node.local[0][0]);
+        cgltf_node_transform_world(&src, &node.world[0][0]);
+        if (!std::isfinite(math::Det(node.world))) return false;
+    }
+    return true;
+}
+
+[[nodiscard]] bool ReadClips(const cgltf_data& data, StaticMeshAsset& out) {
+    constexpr usize kClipBytes = 64u * kBytesPerMiB;
+    usize remaining = kClipBytes / sizeof(f32);
+    for (usize i = 0; i < data.animations_count; ++i) {
+        const auto& src = data.animations[i];
+        auto& clip = out.clips.emplace_back();
+        if (src.name) clip.name = src.name;
+        for (usize j = 0; j < src.channels_count; ++j) {
+            if (!ReadAnimationTrack(data, src.channels[j], clip.tracks.emplace_back(), remaining)) return false;
+        }
+    }
+    return true;
+}
+
+[[nodiscard]] bool AppendVertices(const cgltf_primitive& prim, const cgltf_accessor* pos_acc, StrView shade_attribute,
+                                  StaticMeshAsset& out) {
+    const cgltf_accessor* uv_acc = FindPrimitiveAttribute(prim, cgltf_attribute_type_texcoord);
+    const cgltf_accessor* col_acc = FindPrimitiveAttribute(prim, cgltf_attribute_type_color);
+    const cgltf_accessor* nrm_acc = FindPrimitiveAttribute(prim, cgltf_attribute_type_normal);
+
+    const auto* tangent = FindPrimitiveAttribute(prim, cgltf_attribute_type_tangent);
+    const cgltf_accessor* shade = nullptr;
+    for (usize i = 0; i < prim.attributes_count; ++i) {
+        const auto& attr = prim.attributes[i];
+        if (attr.name && shade_attribute == attr.name) shade = attr.data;
+    }
+    for (usize i = 0u; i < pos_acc->count; ++i) {
+        StaticMeshVertex v{};
+        if (!ReadVertexAttributes(pos_acc, uv_acc, col_acc, nrm_acc, i, v) || !ReadSurfaceFrame(tangent, shade, i, v)) {
+            return false;
+        }
+        out.vertices.push_back(v);
+    }
+
+    return true;
+}
+
+[[nodiscard]] SemanticError ExtractPrimitive(const cgltf_primitive& prim, StaticMeshAsset& out,
+                                             StrView shade_attribute) {
     if (prim.type != cgltf_primitive_type_triangles) return SemanticError::ValidationFailed;
     const cgltf_accessor* pos_acc = FindPrimitiveAttribute(prim, cgltf_attribute_type_position);
     if (pos_acc == nullptr || pos_acc->count == 0u || pos_acc->type != cgltf_type_vec3) {
         return SemanticError::ValidationFailed;
     }
-    const cgltf_accessor* uv_acc = FindPrimitiveAttribute(prim, cgltf_attribute_type_texcoord);
-    const cgltf_accessor* col_acc = FindPrimitiveAttribute(prim, cgltf_attribute_type_color);
-    const cgltf_accessor* nrm_acc = FindPrimitiveAttribute(prim, cgltf_attribute_type_normal);
-
     const auto next_verts = CheckedAdd(out.vertices.size(), pos_acc->count);
     if (!next_verts || *next_verts > StaticMeshAsset::kMaxVertices) return SemanticError::BudgetExceeded;
 
@@ -183,15 +295,7 @@ constexpr usize kMaxGlbFileBytes = detail::kMaxModelAssetBytes;
     if (!next_indices || *next_indices > StaticMeshAsset::kMaxIndices) return SemanticError::BudgetExceeded;
 
     const auto base_vertex = static_cast<u32>(out.vertices.size());
-    out.vertices.reserve(*next_verts);
-    for (usize i = 0u; i < pos_acc->count; ++i) {
-        StaticMeshVertex v{};
-        if (!ReadVertexAttributes(pos_acc, uv_acc, col_acc, nrm_acc, i, v)) {
-            return SemanticError::ValidationFailed;
-        }
-        out.vertices.push_back(v);
-    }
-
+    if (!AppendVertices(prim, pos_acc, shade_attribute, out)) return SemanticError::ValidationFailed;
     out.indices.reserve(*next_indices);
     for (usize i = 0u; i < index_count; ++i) {
         const usize raw_idx = prim.indices != nullptr ? cgltf_accessor_read_index(prim.indices, i) : i;
@@ -201,8 +305,28 @@ constexpr usize kMaxGlbFileBytes = detail::kMaxModelAssetBytes;
     return SemanticError::None;
 }
 
-[[nodiscard]] Expected<StaticMeshAsset, SemanticError> ParseCgltfModel(ByteSpan raw, const SemanticVfs* vfs,
-                                                                       const SemanticResolution* parent_res) {
+[[nodiscard]] Expected<void, SemanticError> ReadMeshes(const cgltf_data& data, StaticMeshAsset& out,
+                                                       StrView shade_attribute) {
+    for (usize m = 0u; m < data.meshes_count; ++m) {
+        const cgltf_mesh& mesh = data.meshes[m];
+        for (usize p = 0u; p < mesh.primitives_count; ++p) {
+            const auto& src = mesh.primitives[p];
+            MeshPrimitive part{.mesh = m, .first_index = out.indices.size(), .material = {}};
+            if (src.material) part.material = cgltf_material_index(&data, src.material);
+            const SemanticError prim_err = ExtractPrimitive(src, out, shade_attribute);
+            part.index_count = out.indices.size() - part.first_index;
+            out.primitives.push_back(part);
+            if (prim_err != SemanticError::None) return std::unexpected(prim_err);
+        }
+    }
+    if (out.vertices.empty() || out.indices.empty()) {
+        return std::unexpected(SemanticError::ValidationFailed);
+    }
+    return {};
+}
+
+[[nodiscard]] Expected<StaticMeshAsset, SemanticError>
+ParseCgltfModel(ByteSpan raw, const SemanticVfs* vfs, const SemanticResolution* parent_res, StrView shade_attribute) {
     if (raw.empty() || raw.size() > kMaxGlbFileBytes) return std::unexpected(SemanticError::BudgetExceeded);
 
     cgltf_options opts{};
@@ -230,31 +354,24 @@ constexpr usize kMaxGlbFileBytes = detail::kMaxModelAssetBytes;
         return std::unexpected(SemanticError::ValidationFailed);
     }
 
-    for (usize m = 0u; m < data->meshes_count; ++m) {
-        const cgltf_mesh& mesh = data->meshes[m];
-        for (usize p = 0u; p < mesh.primitives_count; ++p) {
-            const SemanticError prim_err = ExtractPrimitive(mesh.primitives[p], out);
-            if (prim_err != SemanticError::None) return std::unexpected(prim_err);
-        }
-    }
-    if (out.vertices.empty() || out.indices.empty()) {
-        return std::unexpected(SemanticError::ValidationFailed);
-    }
+    if (!ReadScene(*data, out) || !ReadClips(*data, out)) return std::unexpected(SemanticError::ValidationFailed);
+    if (auto meshes = ReadMeshes(*data, out, shade_attribute); !meshes) return std::unexpected(meshes.error());
     return out;
 }
 
 } // namespace
 
-Expected<StaticMeshAsset, SemanticError> ParseStaticGlb(ByteSpan glb_bytes) {
-    return ParseCgltfModel(glb_bytes, nullptr, nullptr);
+Expected<StaticMeshAsset, SemanticError> ParseStaticGlb(ByteSpan glb_bytes, StrView shade_attribute) {
+    return ParseCgltfModel(glb_bytes, nullptr, nullptr, shade_attribute);
 }
 
-Expected<StaticMeshAsset, SemanticError> LoadSemanticModel(const SemanticVfs& vfs, StrView logical_id) {
+Expected<StaticMeshAsset, SemanticError> LoadSemanticModel(const SemanticVfs& vfs, StrView logical_id,
+                                                           StrView shade_attribute) {
     auto res = vfs.Resolve(SemanticNamespace::Models, logical_id);
     if (!res) return std::unexpected(res.error());
     auto bytes = vfs.ReadPrimary(*res);
     if (!bytes) return std::unexpected(bytes.error());
-    return ParseCgltfModel(ByteSpan{*bytes}, &vfs, &*res);
+    return ParseCgltfModel(ByteSpan{*bytes}, &vfs, &*res, shade_attribute);
 }
 
 } // namespace core

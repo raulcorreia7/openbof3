@@ -49,6 +49,23 @@ void MixSynthNodeRt(const AudioSynthNode& synth, f32 bus_gain, MutSpan<f32> scra
     }
 }
 
+void MixMusicRt(const RenderTargetDesc& target, Span<const f32> music, f32& gain) noexcept {
+    constexpr f32 kAttackSeconds = 0.008f;
+    constexpr f32 kReleaseSeconds = 0.18f;
+    constexpr f32 kImpactFloor = 0.04f;
+    constexpr f32 kDuckGain = 0.5f;
+    const auto rate = static_cast<f32>(target.sample_rate);
+    const f32 attack = 1.0f / std::max(kAttackSeconds * rate, 1.0f);
+    const f32 release = 1.0f / std::max(kReleaseSeconds * rate, 1.0f);
+    for (usize i = 0; i < music.size(); i += target.channels) {
+        f32 peak = 0;
+        for (u32 c = 0; c < target.channels; ++c) peak = std::max(peak, std::abs(target.out[i + c]));
+        const bool impact = peak > kImpactFloor;
+        gain += impact ? (kDuckGain - gain) * attack : (1.0f - gain) * release;
+        for (u32 c = 0; c < target.channels; ++c) target.out[i + c] += music[i + c] * gain;
+    }
+}
+
 void ApplyBusMixRt(f32* out_interleaved, usize total_samples, u32 channels, f32 master_bus,
                    bool downmix_mono) noexcept {
     if (downmix_mono && channels == 2u) {
@@ -104,6 +121,50 @@ void SoundWorld::ApplyMasteringRt(f32* out_interleaved, u32 frames, u32 channels
     }
 }
 
+// Accumulate the score separately so concurrent stems share one sidechain and
+// neither the music nor the callback block size changes the detector input.
+void SoundWorld::MixScoreRt(f32* out, u32 frames, u32 channels) noexcept {
+    const auto capacity = static_cast<u32>(m_music_scratch.size() / channels);
+    if (!capacity) return;
+    while (frames) {
+        const auto count = std::min(frames, capacity);
+        auto music = MutSpan{m_music_scratch}.first(static_cast<usize>(count) * channels);
+        std::ranges::fill(music, 0.0f);
+        const RenderTargetDesc target{music.data(), count, channels, m_sample_rate};
+        bool first = true;
+        for (const auto& bus : m_synth_buses) {
+            if (!bus.active || bus.role != SynthRole::Music) continue;
+            MixSynthNodeRt(bus.node, bus.gain, m_synth_scratch, target, first);
+            first = false;
+        }
+        MixMusicRt({out, count, channels, m_sample_rate}, music, m_music_envelope);
+        frames -= count;
+        out += music.size();
+    }
+}
+
+u32 SoundWorld::MixBusesRt(f32* out, u32 frames, u32 channels, bool has_voices) noexcept {
+    const RenderTargetDesc target{out, frames, channels, m_sample_rate};
+    const bool duck = AudioDucking();
+    u32 active = 0;
+    bool score = false;
+    for (const auto& bus : m_synth_buses) {
+        if (!bus.active) continue;
+        ++active;
+        if (duck && bus.role == SynthRole::Music) {
+            score = true;
+            continue;
+        }
+        MixSynthNodeRt(bus.node, bus.gain, m_synth_scratch, target, !has_voices);
+        has_voices = true;
+    }
+    if (score)
+        MixScoreRt(out, frames, channels);
+    else
+        m_music_envelope = 1.0f;
+    return active;
+}
+
 void SoundWorld::RenderAudioFrames(f32* out_interleaved, u32 frames, u32 channels) noexcept {
     ENGINE_PROFILE_ZONE_NAMED("audio_render_frames");
     if (out_interleaved == nullptr || frames == 0u || channels == 0u) return;
@@ -117,21 +178,12 @@ void SoundWorld::RenderAudioFrames(f32* out_interleaved, u32 frames, u32 channel
     const usize total_samples = static_cast<usize>(frames) * channels;
     std::memset(out_interleaved, 0, total_samples * sizeof(f32));
 
-    const RenderTargetDesc target{out_interleaved, frames, channels, m_sample_rate};
     const f32 sfx_bus = m_sfx_gain.load(std::memory_order_relaxed);
     u32 active_count = 0u;
     bool had_voice_output = false;
     MixVoicesRt(out_interleaved, frames, channels, sfx_bus, active_count, had_voice_output);
 
-    // Mix all concurrent C-ABI AudioSynthNode buses using pre-allocated m_synth_scratch (zero heap allocations).
-    u32 active_buses = 0u;
-    for (const SynthBusSlot& bus : m_synth_buses) {
-        if (!bus.active) continue;
-        const bool direct_out = !had_voice_output && active_buses == 0u;
-        ++active_buses;
-        MixSynthNodeRt(bus.node, bus.gain, m_synth_scratch, target, direct_out);
-    }
-
+    const u32 active_buses = MixBusesRt(out_interleaved, frames, channels, had_voice_output);
     ApplyReverbRt(out_interleaved, frames, channels);
 
     const bool silenced = m_paused.load(std::memory_order_acquire) || m_muted.load(std::memory_order_acquire);

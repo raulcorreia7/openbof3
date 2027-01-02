@@ -145,6 +145,26 @@ std::vector<byte> MakeMinimalWav(u32 sr, u16 ch, u32 frames) {
     return buf;
 }
 
+TEST_CASE("Ducking attenuates only the music bus during a voice and releases after it") {
+    const auto impact = MakeConstClip(2048u, 0.25f);
+    ConstSynthState score{0.25f, 0.0f};
+    SoundWorld world{48000u, 2u, 16u, 256u};
+    REQUIRE(world.AttachSynthBus(MakeSynthNode("score", &score, &ConstSynthRender), 1.0f, SynthRole::Music).Valid());
+    std::array<f32, 4096> samples{};
+    REQUIRE(world.PlayVoice(&impact, Vec3{0.0f}, 1.0f, false).Valid());
+    world.RenderAudioFrames(samples.data(), 2048u, 2u);
+    const f32 dry = samples.back();
+    CHECK(dry > 0.1f);
+    CHECK(samples[4094] - dry == doctest::Approx(0.25f));
+    world.SetAudioDucking(true);
+    REQUIRE(world.PlayVoice(&impact, Vec3{0.0f}, 1.0f, false).Valid());
+    world.RenderAudioFrames(samples.data(), 2048u, 2u);
+    CHECK(samples.back() == doctest::Approx(dry));
+    CHECK(samples[4094] - dry == doctest::Approx(0.125f).epsilon(0.01));
+    for (int i = 0; i < 32; ++i) world.RenderAudioFrames(samples.data(), 2048u, 2u);
+    CHECK(samples[4094] == doctest::Approx(0.25f).epsilon(0.01));
+}
+
 TEST_CASE("audio_test: wav_decode, zero_alloc_rt_mix, autovol_autopan_reverb, and sdl_stream") {
     const auto wav = MakeMinimalWav(48000, 2, 1024);
     auto decoded = DecodeAudioMemory(ByteSpan{wav.data(), wav.size()}, 48000, 2);

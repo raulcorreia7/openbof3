@@ -2,12 +2,7 @@
 #include <bof3/sim/rules/progression_rules.hpp>
 #include <bof3/view/scene_projector.hpp>
 #include <bof3/view/spell_visuals.hpp>
-#include <engine/core/format_adapters.hpp>
-#include <engine/core/hash.hpp>
-#include <engine/core/json/json.hpp>
 #include <engine/core/math.hpp>
-#include <engine/core/vfs/path.hpp>
-#include <engine/sim/module/host_vfs_bridge.hpp>
 
 #include <algorithm>
 #include <array>
@@ -96,9 +91,10 @@ struct SpellAnchor {
     return center(*actor, bb->position);
 }
 
-void EmitSpellImpact(ProjectedSceneFrame& out, const SpellImpact& hit, f32 focal_y, const auto& anchor) {
+void EmitSpellImpact(ProjectedSceneFrame& out, const SpellImpact& hit, f32 focal_y, const auto& anchor,
+                     const visuals::Presentation& overrides) {
     if (hit.ability_id >= visuals::kSpellVisualRecipes.size()) return;
-    const auto& recipe = visuals::kSpellVisualRecipes[hit.ability_id];
+    const auto& recipe = overrides.Spell(hit.ability_id);
     if (recipe.motif_id == visuals::kReservedSpellMotif) return;
     const auto caster = anchor(hit.caster_slot);
     const auto target = anchor(hit.target_slot);
@@ -218,106 +214,6 @@ SurfaceMaterialSpec SceneProjector::BuildDragonGeneMaterial(u8 gene_id, f32 reac
     return mat;
 }
 
-namespace {
-
-// The module's RGBA upload has no channel-layout tag. Expand only an authored XY
-// normal on load. A zero blue channel in an XYZ map is meaningful.
-void ExpandNormalZ(std::vector<::core::byte>& pixels) {
-    constexpr f32 kMid = 127.5f;
-    for (usize i = 0; i < pixels.size(); i += ::core::kRgbaChannels) {
-        const f32 x = std::to_integer<u8>(pixels[i]) / kMid - 1.0f;
-        const f32 y = std::to_integer<u8>(pixels[i + 1]) / kMid - 1.0f;
-        const f32 z = std::sqrt(std::max(0.0f, 1.0f - x * x - y * y));
-        pixels[i + 2] = static_cast<::core::byte>(std::lround((1.0f + z) * kMid));
-    }
-}
-
-struct FieldMapLoader {
-    const io::Mount& pack;
-    StrView prefix;
-    AttachedAssetCache& assets;
-    usize& remaining_bytes;
-
-    [[nodiscard]] ::core::Expected<u64, Str> Load(StrView path, bool normal) const {
-        constexpr usize kMaxMapBytes = 64u * ::core::kBytesPerMiB;
-        constexpr u64 kNormalDomain = 0x4E4Du;
-        constexpr u64 kMapDomain = 0x504Du;
-        if (io::NormalizePath(path) != path) return std::unexpected(Str{"Invalid field map path"});
-        const u64 id = AttachedAssetCache::Key(normal ? kNormalDomain : kMapDomain, prefix, ::core::Fnv1a64Str(path));
-        if (assets.field_maps.contains(id)) return id;
-        auto raw = io::ReadBoundedFromMount(pack, path, kMaxMapBytes);
-        if (!raw) return std::unexpected("Cannot read field map " + Str{path});
-        auto decoded = ::core::DecodeTextureBytes(*raw, path);
-        if (!decoded) return std::unexpected("Cannot decode field map " + Str{path});
-        if (decoded->rgba8.size() > remaining_bytes) return std::unexpected(Str{"Field maps exceed the pixel budget"});
-        remaining_bytes -= decoded->rgba8.size();
-        if (normal && decoded->source_rg) ExpandNormalZ(decoded->rgba8);
-        auto& map = assets.field_maps[id];
-        map.texture_id = id;
-        map.revision = ::core::Fnv1a64(::core::ByteSpan{*raw});
-        map.source = AssetDescriptorSource::MaterialPack;
-        map.tim_bpp = 0u;
-        map.width = decoded->width;
-        map.height = decoded->height;
-        map.shared_pixels = std::make_shared<const std::vector<::core::byte>>(std::move(decoded->rgba8));
-        return id;
-    }
-
-    [[nodiscard]] ::core::Expected<FieldMeshMaterial, Str> Read(const ::core::json::Value& row) const {
-        const auto number = [&](StrView key) {
-            const auto* field = row.find(key);
-            return field ? field->AsU64() : std::nullopt;
-        };
-        const auto area = number("area");
-        const auto draw = number("draw_id");
-        if (!area || *area > std::numeric_limits<u32>::max() || !draw.value_or(0u))
-            return std::unexpected(Str{"Expected an area and nonzero draw_id"});
-        FieldMeshMaterial binding{.area_id = static_cast<u32>(*area), .draw_id = *draw};
-        constexpr std::array kSlots{
-            std::pair{"normal_map", &FieldMeshMaterial::normal_tex_id},
-            std::pair{"orm_map", &FieldMeshMaterial::orm_tex_id},
-            std::pair{"emissive_map", &FieldMeshMaterial::emissive_tex_id},
-        };
-        for (const auto& [key, member] : kSlots) {
-            const auto* file = row.find(key);
-            if (!file) continue;
-            auto id = Load(file->AsString().value_or(""), member == &FieldMeshMaterial::normal_tex_id);
-            if (!id) return std::unexpected(id.error());
-            binding.*member = *id;
-        }
-        if (!binding.normal_tex_id && !binding.orm_tex_id && !binding.emissive_tex_id)
-            return std::unexpected(Str{"Field material has no texture maps"});
-        return binding;
-    }
-};
-
-} // namespace
-
-::core::Expected<void, Str> SceneProjector::AttachFieldPacks(const sdk::HostServiceTable* services,
-                                                             Span<const Str> entries) {
-    constexpr StrView kManifest = "materials/field.json";
-    constexpr usize kFieldMapBudget = 256u * ::core::kBytesPerMiB;
-    usize remaining_bytes = kFieldMapBudget;
-    usize remaining_text = ::core::kBytesPerMiB;
-    for (const auto& prefix : entries) {
-        auto pack = sim::OpenScriptPack(services, prefix);
-        if (!pack) return std::unexpected("Cannot open field pack " + prefix);
-        auto text = io::ReadText(*pack, kManifest, ::core::kBytesPerMiB);
-        if (!text && text.error() == io::VfsError::NotFound) continue;
-        if (!text || text->size() > remaining_text) return std::unexpected("Cannot read field materials in " + prefix);
-        remaining_text -= text->size();
-        auto rows = ::core::json::ParseText(*text);
-        if (!rows || !rows->IsArray()) return std::unexpected("Expected a field material array in " + prefix);
-        const FieldMapLoader loader{*pack, prefix, m_attached, remaining_bytes};
-        for (const auto& row : *rows->AsArray()) {
-            auto binding = loader.Read(row);
-            if (!binding) return std::unexpected(prefix + ": " + binding.error());
-            if (!AttachFieldMaterial(*binding)) return std::unexpected("Invalid field material in " + prefix);
-        }
-    }
-    return {};
-}
-
 bool SceneProjector::AttachFieldMaterial(const FieldMeshMaterial& material) {
     if (!material.draw_id) return false;
     if (material.light) {
@@ -331,8 +227,39 @@ bool SceneProjector::AttachFieldMaterial(const FieldMeshMaterial& material) {
     return true;
 }
 
+namespace {
+void ApplySurface(const FieldMeshMaterial& binding, ProjectedAreaMesh& mesh) {
+    if (binding.model) {
+        const auto& model = *binding.model;
+        mesh.fixed_geometry = model.fixed_geometry;
+        mesh.vertex_offset = mesh.index_offset = 0;
+        mesh.vertex_count = model.vertex_count;
+        mesh.index_count = model.index_count;
+        mesh.aabb_min = model.aabb_min;
+        mesh.aabb_max = model.aabb_max;
+    }
+    auto& mat = mesh.material;
+    if (binding.albedo_tex_id) {
+        mat.albedo_tex_id = binding.albedo_tex_id;
+        mesh.clut_palette_id = 0;
+        mesh.clut_row = 0;
+    }
+    if (binding.normal_tex_id) mat.normal_tex_id = binding.normal_tex_id;
+    if (binding.orm_tex_id) mat.orm_tex_id = binding.orm_tex_id;
+    if (binding.emissive_tex_id) mat.emissive_tex_id = binding.emissive_tex_id;
+}
+
+void SubmitMaps(const FieldMeshMaterial& binding, const AttachedAssetCache& assets, ProjectedSceneFrame& out) {
+    for (const u64 id : {binding.albedo_tex_id, binding.normal_tex_id, binding.orm_tex_id, binding.emissive_tex_id}) {
+        if (!id || std::ranges::contains(out.textures, id, &ProjectedTextureAtlas::texture_id)) continue;
+        if (const auto it = assets.field_maps.find(id); it != assets.field_maps.end())
+            out.textures.push_back(it->second);
+    }
+}
+} // namespace
+
 void SceneProjector::ApplyFieldMaterials(const EnhancementPolicy& policy, ProjectedSceneFrame& out) const {
-    if (!policy.pbr_materials) return;
+    if (policy.IsVanilla() || !policy.pbr_materials) return;
     const auto area = m_attached.field_materials.find(out.area_id);
     if (area == m_attached.field_materials.end()) return;
     for (auto& mesh : out.area_meshes) {
@@ -340,15 +267,8 @@ void SceneProjector::ApplyFieldMaterials(const EnhancementPolicy& policy, Projec
         if (found == area->second.end()) continue;
         if (std::ranges::count(out.area_meshes, mesh.draw_id, &ProjectedAreaMesh::draw_id) != 1) continue;
         const auto& binding = found->second;
-        auto& mat = mesh.material;
-        if (binding.normal_tex_id) mat.normal_tex_id = binding.normal_tex_id;
-        mat.orm_tex_id = binding.orm_tex_id;
-        mat.emissive_tex_id = binding.emissive_tex_id;
-        for (const u64 id : {binding.normal_tex_id, binding.orm_tex_id, binding.emissive_tex_id}) {
-            if (!id || std::ranges::contains(out.textures, id, &ProjectedTextureAtlas::texture_id)) continue;
-            if (const auto it = m_attached.field_maps.find(id); it != m_attached.field_maps.end())
-                out.textures.push_back(it->second);
-        }
+        ApplySurface(binding, mesh);
+        SubmitMaps(binding, m_attached, out);
         if (!binding.light || !policy.hd_lighting || mesh.asset_source != AssetDescriptorSource::RetailTmdBinary)
             continue;
         auto light = *binding.light;
@@ -403,7 +323,7 @@ void SceneProjector::EmitBattleImpacts(const SceneProjectionInput& input, sdk::F
     };
 
     const auto first = out.vfx_cues.size();
-    for (const auto& hit : snapshot->spells.hits) EmitSpellImpact(out, hit, focal_y, anchor);
+    for (const auto& hit : snapshot->spells.hits) EmitSpellImpact(out, hit, focal_y, anchor, m_attached.presentation);
     const auto age = snapshot->tick - snapshot->spells.start_tick;
     const auto sample_tick = static_cast<u32>(snapshot->tick - age % visuals::kSpellSampleTicks);
     const auto sample = (sample_tick << ENGINE_VFX_CUE_SAMPLE_SHIFT) & ENGINE_VFX_CUE_SAMPLE_MASK;

@@ -696,6 +696,7 @@ void AppendWeatherMotion(const sdk::HostServiceTable& services, const sdk::Scene
 }
 
 struct SpellEmitContext {
+    const visuals::Presentation& presentation;
     const DisplayPageBuffer& page;
     const FieldEnvironment& fe;
     const PageProjection& view;
@@ -806,9 +807,10 @@ void EmitSpellLights(const SpellEmitContext& sctx, const SpellAnchors& anchors, 
     }
 }
 
-[[nodiscard]] SpellVisualRecipe ResolveSpellVisualRecipe(const FieldEnvironment& fe) noexcept {
+[[nodiscard]] SpellVisualRecipe ResolveSpellVisualRecipe(const SpellEmitContext& sctx) noexcept {
+    const auto& fe = sctx.fe;
     if (fe.active_ability_id > 0u && fe.active_ability_id < kRetailAbilityCount)
-        return kSpellVisualRecipes[fe.active_ability_id];
+        return sctx.presentation.Spell(fe.active_ability_id);
     constexpr f32 kFocusedRadius = 0.24f;
     constexpr f32 kWideRadius = 0.28f;
     constexpr f32 kFallbackIntensity = 0.92f;
@@ -822,7 +824,7 @@ void EmitSpellLights(const SpellEmitContext& sctx, const SpellAnchors& anchors, 
 void EmitActiveSpellEffects(const SpellEmitContext& sctx, std::vector<sdk::LocalLight>& out_lights,
                             std::vector<sdk::VfxCue>& out_cues, u64& last_cue_frame, u16& last_cue_ability) {
     const FieldEnvironment& fe = sctx.fe;
-    const SpellVisualRecipe recipe = ResolveSpellVisualRecipe(fe);
+    const SpellVisualRecipe recipe = ResolveSpellVisualRecipe(sctx);
     if (recipe.motif_id == kReservedSpellMotif && recipe.intensity <= 0.0f) return;
     const SpellAnchors anchors = ResolveSpellAnchors(sctx, recipe.radius_vh);
     if (recipe.EmitsLight()) EmitSpellLights(sctx, anchors, recipe, out_lights);
@@ -1055,10 +1057,12 @@ void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services
         const BiomeLightingProfile biome = ResolveBiomeLightingProfile(fe);
 
         ApplySunlight(env, fe, biome);
+        m_presentation.ApplyLighting(fe.area_id, env);
         ApplyWeather(env, fe, biome, m_diag.wind_mode, m_phase_override);
         const bool is_fishing = env.presentation_phase == static_cast<u8>(sdk::PresentationPhase::Fishing);
         if (m_diag.lighting_enabled && !is_fishing && spell_active && (fe.flags & SceneEnvFlagNoEffectLight) == 0u) {
-            const SpellEmitContext sctx{page, fe, view, m_flush_meshes, m_flush_meta, vwf, vhf, ctx.frame_counter};
+            const SpellEmitContext sctx{m_presentation,   page, fe, view, m_flush_meshes, m_flush_meta, vwf, vhf,
+                                        ctx.frame_counter};
             EmitActiveSpellEffects(sctx, m_flush_lights, m_flush_cues, m_last_spell_cue_frame,
                                    m_last_spell_cue_ability);
         }

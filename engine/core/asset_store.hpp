@@ -2,7 +2,7 @@
 
 // FormatAdapter registry and uncapped async AssetSystem residency cache.
 
-#include <engine/core/math/vector.hpp>
+#include <engine/core/math/matrix.hpp>
 #include <engine/core/memory/heap_box.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/vfs/overlay.hpp>
@@ -314,6 +314,36 @@ struct StaticMeshVertex {
     Vec2 uv{0.0f, 0.0f};
     Vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
     Vec3 normal{0.0f, 1.0f, 0.0f};
+    Vec4 tangent{}; // MikkTSpace, zero handedness when absent
+    f32 shade = 1.0f;
+};
+
+struct MeshPrimitive {
+    usize mesh = 0;
+    usize first_index = 0;
+    usize index_count = 0;
+    Opt<usize> material;
+};
+
+struct MeshNode {
+    Str name;
+    Opt<usize> parent;
+    Opt<usize> mesh;
+    Mat4 local{1.0f};
+    Mat4 world{1.0f};
+};
+
+struct AnimationTrack {
+    usize node = 0;
+    enum class Path : u8 { Translation, Rotation, Scale, Weights } path{};
+    enum class Interpolation : u8 { Linear, Step, CubicSpline } interpolation{};
+    std::vector<f32> times;
+    std::vector<f32> values;
+};
+
+struct AnimationClip {
+    Str name;
+    std::vector<AnimationTrack> tracks;
 };
 
 struct StaticMeshAsset {
@@ -327,10 +357,14 @@ struct StaticMeshAsset {
     std::vector<StaticMeshVertex> vertices;
     std::vector<u32> indices;
     std::vector<Str> image_paths;
+    std::vector<MeshPrimitive> primitives;
+    std::vector<MeshNode> nodes;
+    std::vector<AnimationClip> clips;
 };
 
-[[nodiscard]] Expected<StaticMeshAsset, SemanticError> ParseStaticGlb(ByteSpan glb_bytes);
-[[nodiscard]] Expected<StaticMeshAsset, SemanticError> LoadSemanticModel(const SemanticVfs& vfs, StrView logical_id);
+[[nodiscard]] Expected<StaticMeshAsset, SemanticError> ParseStaticGlb(ByteSpan glb_bytes, StrView shade_attribute = {});
+[[nodiscard]] Expected<StaticMeshAsset, SemanticError> LoadSemanticModel(const SemanticVfs& vfs, StrView logical_id,
+                                                                         StrView shade_attribute = {});
 
 enum class MaterialAlphaMode : u8 {
     Opaque = 0,
@@ -344,6 +378,10 @@ struct MaterialAsset {
     Str roughness;
     Str metallic;
     Str brightmap;
+    Str orm;
+    Str emissive;
+    Str height;
+    Str palette_lut;
     f32 roughness_factor = 1.0f;
     f32 metallic_factor = 0.0f;
     f32 alpha_cutoff = 0.5f;

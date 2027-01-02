@@ -13,7 +13,7 @@
 #include <bof3/sim/field/field_engine.hpp>
 #include <bof3/sim/party/party_state.hpp>
 #include <bof3/sim/world/phase_stack.hpp>
-#include <bof3/sim/world/world_navigation.hpp>
+#include <bof3/view/scene_presentation.hpp>
 #include <bof3/view/view_policy.hpp>
 #include <engine/core/memory/small_vector.hpp>
 #include <engine/modding/sprite_extensions.hpp>
@@ -30,6 +30,9 @@ struct RenderFrameOutput;
 
 namespace bof3 {
 struct FieldMap;
+namespace sim_world {
+struct WorldNavState;
+}
 namespace sim_battle {
 struct BattleState;
 }
@@ -222,6 +225,12 @@ struct ProjectedMeshBuffers {
 [[nodiscard]] f32 PropLightRadius(f32 half_width) noexcept;
 [[nodiscard]] f32 ChrysmPulse(f64 time) noexcept;
 [[nodiscard]] SurfaceMaterialSpec BuildTileMaterial(u8 cell_code, const EnhancementPolicy& policy) noexcept;
+
+[[nodiscard]] constexpr u64 GroundDrawId(u32 area) noexcept {
+    constexpr u64 kTerrainBase = 0x1000u;
+    constexpr u64 kDrawsPerArea = 16u;
+    return kTerrainBase + static_cast<u64>(area) * kDrawsPerArea;
+}
 
 struct ProjectedAreaMesh {
     u64 draw_id = 0u;
@@ -450,6 +459,10 @@ struct FieldMeshMaterial {
     u64 orm_tex_id = 0u;
     u64 emissive_tex_id = 0u;
     Opt<sdk::LocalLight> light{};
+    u64 albedo_tex_id = 0u;
+    u64 height_tex_id = 0u;
+    u64 palette_tex_id = 0u;
+    std::shared_ptr<const ProjectedAreaMesh> model{};
 };
 
 struct AttachedAssetCache {
@@ -476,6 +489,8 @@ struct AttachedAssetCache {
     using FieldBindings = ankerl::unordered_dense::map<u64, FieldMeshMaterial>;
     ankerl::unordered_dense::map<u32, FieldBindings> field_materials{};
     ankerl::unordered_dense::map<u64, ProjectedTextureAtlas> field_maps{};
+    visuals::Presentation presentation{};
+    ankerl::unordered_dense::map<u32, ProjectedTextureAtlas> sprites{};
 };
 
 struct FieldAreaSource {
@@ -523,6 +538,8 @@ public:
     void ReplaceFieldMaterials(SceneProjector&& staged) noexcept {
         m_attached.field_materials.swap(staged.m_attached.field_materials);
         m_attached.field_maps.swap(staged.m_attached.field_maps);
+        m_attached.presentation = std::move(staged.m_attached.presentation);
+        m_attached.sprites.swap(staged.m_attached.sprites);
     }
     // Replace the staged field without decoding the party or dropping authored material bindings.
     void ReplaceAreas(SceneProjector&& staged) noexcept { m_attached.areas = std::move(staged.m_attached.areas); }

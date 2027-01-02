@@ -232,6 +232,7 @@ if(_bridge_sources)
 			bof3::data
 			bof3::sim_rules
 		PRIVATE
+			bof3::view
 			psyq_compat
 			ankerl::unordered_dense
 	)

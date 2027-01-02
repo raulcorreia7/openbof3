@@ -40,6 +40,7 @@ void AttachSynthCmdRt(std::array<SlotT, N>& buses, const CmdT& cmd) noexcept {
         if (slot.active && SameSynthIdentityRt(slot.node, cmd.synth)) {
             slot.handle = cmd.bus_handle;
             slot.node = cmd.synth;
+            slot.role = cmd.role;
             slot.gain = cmd.gain;
             return;
         }
@@ -49,6 +50,7 @@ void AttachSynthCmdRt(std::array<SlotT, N>& buses, const CmdT& cmd) noexcept {
         slot.active = true;
         slot.handle = cmd.bus_handle;
         slot.node = cmd.synth;
+        slot.role = cmd.role;
         slot.gain = cmd.gain;
         return;
     }
@@ -168,6 +170,7 @@ SoundWorld::SoundWorld(u32 sample_rate, u32 channels, usize initial_voice_capaci
     m_voices.resize(std::max<usize>(initial_voice_capacity, kMinVoiceCapacity));
     const usize scratch_samples = static_cast<usize>(max_block_frames) * std::max<u32>(channels, 1u);
     m_synth_scratch.resize(scratch_samples, 0.0f);
+    m_music_scratch.resize(scratch_samples, 0.0f);
     m_master_ramp.Configure(sample_rate);
     m_master_ramp.Reset(1.0f);
     ResetMasteringStateRt();
@@ -287,7 +290,7 @@ bool SoundWorld::AttachSynthNode(const AudioSynthNode& node, SynthBusHandle* out
     return true;
 }
 
-SynthBusHandle SoundWorld::AttachSynthBus(const AudioSynthNode& node, f32 gain) noexcept {
+SynthBusHandle SoundWorld::AttachSynthBus(const AudioSynthNode& node, f32 gain, SynthRole role) noexcept {
     if (node.abi_version != ENGINE_AUDIO_SYNTH_ABI_VERSION || node.struct_size < sizeof(AudioSynthNode) ||
         node.render_fn == nullptr || !std::isfinite(gain)) {
         return SynthBusHandle{};
@@ -298,6 +301,7 @@ SynthBusHandle SoundWorld::AttachSynthBus(const AudioSynthNode& node, f32 gain) 
     cmd.bus_handle = handle;
     cmd.gain = std::clamp(gain, 0.0f, kMaxBusGain);
     cmd.synth = node;
+    cmd.role = role;
     if (!m_cmd_ring.Push(cmd)) return SynthBusHandle{};
     return handle;
 }

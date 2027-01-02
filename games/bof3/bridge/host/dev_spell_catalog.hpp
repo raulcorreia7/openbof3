@@ -79,16 +79,17 @@ public:
     [[nodiscard]] const SpellCatalogEntry& StepPrev() noexcept;
 
     [[nodiscard]] Str FormatCatalogJson(u32 start_id = 0u, u32 end_id = kRetailAbilityCount - 1u) const;
-    [[nodiscard]] Str FormatEntryJson(const SpellCatalogEntry& entry) const;
+    [[nodiscard]] static Str FormatEntryJson(const SpellCatalogEntry& entry);
     [[nodiscard]] Str FormatPreviewSummary() const;
 
 private:
     void PopulateBuiltinEncounters();
+    [[nodiscard]] SpellCatalogEntry EntryForAbility(u32 id) const;
     void RebuildSpellEntries();
 
     std::vector<EncounterCameraRow> m_encounters{};
     std::array<SpellCatalogEntry, kRetailAbilityCount> m_entries{};
-    u32 m_selected_id = 70u; // Flare default for interactive preview
+    u32 m_selected_id;
     bool m_loaded_from_json = false;
 };
 

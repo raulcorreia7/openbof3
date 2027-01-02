@@ -4,6 +4,7 @@
 // MeshDraw, SpriteDraw, DrawMeta, SceneEnvironment, LocalLight, ShadowCaster,
 // and CameraView submissions, with unified SpriteComposition and strict --vanilla bypass.
 
+#include <bof3/view/scene_presentation.hpp>
 #include <engine/core/scalars.hpp>
 
 #include "games/bof3/bridge/ext/enhancement_policy.hpp"
@@ -50,6 +51,7 @@ public:
     static constexpr ::core::u8 kAutoPresentationPhase = 0xFFu;
 
     SceneEmitter();
+    void SetPresentation(visuals::Presentation data) { m_presentation = std::move(data); }
     void ResetSupport() noexcept {
         m_support_rows.clear();
         m_last_support.clear();
@@ -106,6 +108,7 @@ private:
     const SpriteCompositionRegistry* ActiveComposition(const EnhancementPolicy& policy) const;
 
     EnhancementPolicy m_policy = kEnhancedPolicy;
+    visuals::Presentation m_presentation{};
     VisualDiagnosticsConfig m_diag{};
     bool m_diag_dirty = false;
     const SpriteCompositionRegistry* m_sprite_registry = nullptr;
