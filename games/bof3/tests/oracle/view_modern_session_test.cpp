@@ -640,7 +640,7 @@ TEST_CASE("view/modern_session: full 4-Plane walkthrough Title -> Ending with lo
     diff.ExpectEqualBool("dialogue_i18n", "translated", true, dlg_frame.ui.dialogue.translated);
     diff.ExpectEqualBool("dialogue_i18n", "fits_box", true, dlg_frame.ui.dialogue.fits_text_box);
     diff.ExpectEqualBool("dialogue_i18n", "has_cjk_text", true,
-                         dlg_frame.ui.dialogue.visible_text.find("クリズム") != Str::npos);
+                         dlg_frame.ui.dialogue.visible_text.contains("クリズム"));
     REQUIRE(session.TransitionPhase({PhaseTransitionOp::Pop}));
 
     // Strict --vanilla dialogue bypass check against the exact same catalog & i18n strings.

@@ -8,7 +8,7 @@
 #include <cstring>
 #include <utility>
 
-#if defined(ENGINE_HAS_RMLUI)
+#ifdef ENGINE_HAS_RMLUI
 
 namespace client::internal {
 
@@ -61,13 +61,13 @@ void ScaleGlyphUvs(Rml::Mesh& mesh, Rml::Vector2f scale) {
 [[nodiscard]] core::u16 ResolveFontWeight(Rml::Style::FontWeight weight, core::StrView file_name) {
     if (weight != Rml::Style::FontWeight::Auto) return static_cast<core::u16>(weight);
     const core::Str lower = core::ToLowerAscii(file_name);
-    if (lower.find("bold") != core::Str::npos) return kFontWeightBold;
+    if (lower.contains("bold")) return kFontWeightBold;
     return kFontWeightRegular;
 }
 
 [[nodiscard]] core::u8 InferFontStyleFromPath(core::StrView file_name) {
     const core::Str lower = core::ToLowerAscii(file_name);
-    if (lower.find("italic") != core::Str::npos || lower.find("oblique") != core::Str::npos) {
+    if (lower.contains("italic") || lower.contains("oblique")) {
         return static_cast<core::u8>(Rml::Style::FontStyle::Italic);
     }
     return kFontStyleNormal;

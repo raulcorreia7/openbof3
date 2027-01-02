@@ -1404,8 +1404,8 @@ TEST_CASE("ui_test: dynamic system.mod_store and system.mods pages backed by Mod
     const MenuRow* refresh_btn = find_row(store_page, "mod_store.refresh");
     REQUIRE((cat_filter && ui_row && audio_row && pk4_row && install_btn && update_btn && refresh_btn));
     CHECK((cat_filter->options.size() == 4u && cat_filter->options[0] == "All"));
-    CHECK((has_badge(*ui_row, "[Update]") && ui_row->detail().find("v1.0.0 -> v2.0.0") != Str::npos));
-    CHECK((has_badge(*audio_row, "[Available]") && audio_row->detail().find("v1.1.0") != Str::npos));
+    CHECK((has_badge(*ui_row, "[Update]") && ui_row->detail().contains("v1.0.0 -> v2.0.0")));
+    CHECK((has_badge(*audio_row, "[Available]") && audio_row->detail().contains("v1.1.0")));
     CHECK(has_badge(*pk4_row, "[Installed]"));
     CHECK((!install_btn->enabled && update_btn->enabled));
 

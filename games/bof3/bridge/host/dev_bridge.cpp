@@ -148,8 +148,9 @@ using ::core::u8;
 }
 
 [[nodiscard]] StrView ArgStr(std::span<const sim::LuauScalar> args, usize index) noexcept {
-    if (index < args.size() && std::holds_alternative<Str>(args[index])) return std::get<Str>(args[index]);
-    return {};
+    if (index >= args.size()) return {};
+    const auto* value = std::get_if<Str>(&args[index]);
+    return value ? StrView{*value} : StrView{};
 }
 
 } // namespace

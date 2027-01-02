@@ -251,7 +251,7 @@ void LogRuntimeCapabilities(const Renderer& renderer, const rhi::DeviceCapabilit
     } else {
         rt_caps.gpu.acceleration = core::GpuAcceleration::Hardware;
     }
-#if defined(ENGINE_HAS_AV1)
+#ifdef ENGINE_HAS_AV1
     rt_caps.has_av1_decoder = true;
 #endif
     ENGINE_LOG_CH_INFO(core::LogChannel::Engine, rt_caps.FormatSummary());

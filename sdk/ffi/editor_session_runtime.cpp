@@ -132,7 +132,7 @@ namespace {
     const u64 restored = session.rewind.LatestTick().value_or(0u);
     session.current_tick = restored;
     ResetStandaloneInput(session);
-#if defined(ENGINE_EDITOR_NATIVE_RENDERER)
+#ifdef ENGINE_EDITOR_NATIVE_RENDERER
     if (session.owned.renderer) {
         session.owned.renderer->SeekVisualFx(static_cast<f32>(static_cast<f64>(restored) * session.fixed_dt));
     }
@@ -440,7 +440,7 @@ engine_editor_status_t SetupStandaloneRuntime(engine_editor_session_t& session, 
 engine_editor_status_t SelectEditorRenderer(engine_editor_session_t& session, StrView name, Str& reply) {
     if (name.empty()) {
         reply = "software";
-#if defined(ENGINE_EDITOR_NATIVE_RENDERER)
+#ifdef ENGINE_EDITOR_NATIVE_RENDERER
         if (session.owned.renderer) reply = "gpu";
 #endif
         return ENGINE_EDITOR_OK;
@@ -448,7 +448,7 @@ engine_editor_status_t SelectEditorRenderer(engine_editor_session_t& session, St
     if (name != "software" && name != "gpu") {
         return SetError(&session, ENGINE_EDITOR_INVALID_ARGUMENT, "expected gpu or software");
     }
-#if defined(ENGINE_EDITOR_NATIVE_RENDERER)
+#ifdef ENGINE_EDITOR_NATIVE_RENDERER
     auto& renderer = session.owned.renderer;
     auto& bridge = session.host->Runtime().Bridge();
     if (name == "software") {
@@ -491,7 +491,7 @@ engine_editor_status_t StepSessionTicks(engine_editor_session_t& session, u32 ti
         if (session.is_standalone) world.Bridge().input.SetDigitalMask(session.input_mask);
         world.BeginFrame(session.fixed_dt);
         session.host->Tick(session.fixed_dt);
-#if defined(ENGINE_EDITOR_NATIVE_RENDERER)
+#ifdef ENGINE_EDITOR_NATIVE_RENDERER
         if (session.owned.renderer) session.owned.renderer->StepVisualFx(static_cast<f32>(session.fixed_dt));
 #endif
         session.host->RenderExtract(1.0);
@@ -553,7 +553,7 @@ engine_editor_status_t RenderSessionRgba(engine_editor_session_t& session, u8* o
         session.host->RenderExtract(1.0);
         ApplyCameraOverride(session);
     }
-#if defined(ENGINE_EDITOR_NATIVE_RENDERER)
+#ifdef ENGINE_EDITOR_NATIVE_RENDERER
     if (auto& renderer = session.owned.renderer) {
         renderer->DrainRetiredMeshes(bridge);
         const auto pixels = std::as_writable_bytes(MutSpan<u8>{out_rgba, required});

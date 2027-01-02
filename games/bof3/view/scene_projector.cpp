@@ -413,9 +413,9 @@ void PopulatePhaseCatalogTile(sim_world::GamePhase phase, u32 cx, u32 cy, u32 gr
         if (side_edge || cy == 0u) tile.code = static_cast<u8>(sim_field::CellType::Prop);
         break;
     case sim_world::GamePhase::WorldMap:
-        if (cx == 0u || cy + 1u == grid_h)
+        if (cx == 0u || cy + 1u == grid_h) {
             tile.code = static_cast<u8>(sim_field::CellType::Hazard);
-        else if ((cx + cy) % kRidgeInterval == 0u) {
+        } else if ((cx + cy) % kRidgeInterval == 0u) {
             tile.code = static_cast<u8>(sim_field::CellType::Prop);
             tile.corners = kRidgeHeights;
         }

@@ -309,7 +309,7 @@ TEST_CASE("format_adapters: KTX2 maps channels and normalizes each mip to a top-
     CHECK_FALSE(DecodeTextureBytes(broken, "normal.ktx2"));
 }
 
-#if defined(ENGINE_HAS_AV1)
+#ifdef ENGINE_HAS_AV1
 TEST_CASE("format_adapters: webm bounds rejection and 80 MiB streaming bounded window") {
     static constexpr u8 kBad[] = {0x1A, 0x45, 0xDF, 0xA3, 0x01, 0xFF, 0xFF, 0xFF, 0xFF,
                                   0xFF, 0xFF, 0xFE, 0x18, 0x53, 0x80, 0x67, 0xFF, 0x00};

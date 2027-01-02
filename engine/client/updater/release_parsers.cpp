@@ -93,7 +93,7 @@ constexpr usize kMinAssetPrefixLen = 2u;
     constexpr std::array<StrView, 10u> kNoiseMarkers = {
         "SHA256", "sha256", "SHA-256", "Full Changelog", "http://", "https://", "sbom.spdx", ".tar.gz", ".zip", ".apk",
     };
-    return std::ranges::any_of(kNoiseMarkers, [line](StrView marker) { return line.find(marker) != StrView::npos; });
+    return std::ranges::any_of(kNoiseMarkers, [line](StrView marker) { return line.contains(marker); });
 }
 
 [[nodiscard]] bool IsPrTagToken(StrView tok) noexcept {
@@ -229,7 +229,7 @@ void PopulateAssetsFromJson(const core::json::Value& release_obj, StrView target
             out.checksum_url = asset.download_url;
         }
         if (!out.matched_asset.has_value() && !lower_target.empty() && !IsChecksumAssetName(lower_name) &&
-            lower_name.find(lower_target) != Str::npos) {
+            lower_name.contains(lower_target)) {
             out.matched_asset = asset;
         }
         out.assets.push_back(std::move(asset));

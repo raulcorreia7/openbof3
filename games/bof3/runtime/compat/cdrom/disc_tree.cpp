@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-#if defined(_WIN32)
+#ifdef _WIN32
   #include <fcntl.h>
   #include <io.h>
   #include <sys/stat.h>
@@ -102,7 +102,7 @@ public:
             const auto found = m_index.find(Str(path));
             if (found == m_index.end()) return 0u;
             CloseCached();
-#if defined(_WIN32)
+#ifdef _WIN32
             m_cached_fd = ::_open(found->second.path.c_str(), _O_RDONLY | _O_BINARY);
 #else
             m_cached_fd = ::open(found->second.path.c_str(), O_RDONLY);
@@ -118,7 +118,7 @@ public:
         const usize want = static_cast<usize>(std::min<u64>(out.size(), m_cached_size - offset));
         usize done = 0u;
         while (done < want) {
-#if defined(_WIN32)
+#ifdef _WIN32
             if (::_lseeki64(m_cached_fd, static_cast<i64>(offset + done), SEEK_SET) < 0) break;
             const int n = ::_read(m_cached_fd, out.data() + done, static_cast<unsigned>(want - done));
 #else
@@ -135,7 +135,7 @@ public:
 private:
     void CloseCached() noexcept {
         if (m_cached_fd >= 0) {
-#if defined(_WIN32)
+#ifdef _WIN32
             ::_close(m_cached_fd);
 #else
             ::close(m_cached_fd);
@@ -149,7 +149,7 @@ private:
             if (name == "." || name == "..") return true;
             const Str child_abs = JoinPath(abs_dir, name);
             const Str child_rel = rel_dir.empty() ? Str(name) : JoinPath(rel_dir, name);
-#if defined(_WIN32)
+#ifdef _WIN32
             struct _stat64 st{};
             if (::_stat64(child_abs.c_str(), &st) != 0) return true;
             const bool is_dir = (st.st_mode & _S_IFDIR) != 0;
@@ -182,7 +182,7 @@ private:
             return true;
         };
 
-#if defined(_WIN32)
+#ifdef _WIN32
         ::__finddata64_t fd{};
         const Str pattern = JoinPath(abs_dir, "*");
         const iptr handle = ::_findfirst64(pattern.c_str(), &fd);

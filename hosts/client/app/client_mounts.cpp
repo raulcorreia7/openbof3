@@ -467,20 +467,20 @@ bool ReadVfsTextForOverlay(void* ctx, StrView path, Str& out) {
 }
 
 [[nodiscard]] constexpr StrView HostBuildCompatToken() noexcept {
-#if defined(__clang__)
+#ifdef __clang__
   #define ENGINE_COMPAT_COMPILER "clang"
-#elif defined(__GNUC__)
+#elifdef __GNUC__
   #define ENGINE_COMPAT_COMPILER "gcc"
 #elif defined(_MSC_VER)
   #define ENGINE_COMPAT_COMPILER "msvc"
 #else
   #define ENGINE_COMPAT_COMPILER "unknown"
 #endif
-#if defined(_LIBCPP_VERSION)
+#ifdef _LIBCPP_VERSION
   #define ENGINE_COMPAT_STDLIB "libcxx"
-#elif defined(__GLIBCXX__)
+#elifdef __GLIBCXX__
   #define ENGINE_COMPAT_STDLIB "libstdcxx"
-#elif defined(_MSC_VER)
+#elifdef _MSC_VER
   #define ENGINE_COMPAT_STDLIB "msvcstl"
 #else
   #define ENGINE_COMPAT_STDLIB "unknown"

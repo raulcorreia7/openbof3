@@ -911,9 +911,9 @@ void SelectFacing(ActorTick& tick, FaceOp op) noexcept {
     constexpr u8 kLowAxis = 0x10u;
     const usize index = std::to_underlying(op) & kPayloadMask;
     u8 animation = actor.direction & kFacingMask;
-    if (index < kFacingBases.size())
+    if (index < kFacingBases.size()) {
         animation += kFacingBases[index];
-    else if (op == FaceOp::FaceAxisHigh || op == FaceOp::FaceAxisLow) {
+    } else if (op == FaceOp::FaceAxisHigh || op == FaceOp::FaceAxisLow) {
         const u8 base = op == FaceOp::FaceAxisHigh ? kHighAxis : kLowAxis;
         animation = static_cast<u8>(base | (animation >> 1u));
         actor.direction = static_cast<u8>((actor.direction & kFacingMask) | 1u);

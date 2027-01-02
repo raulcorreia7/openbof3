@@ -284,20 +284,17 @@ TEST_CASE("launcher: [mod_store] TOML round-trip, CLI mod flags, and end-to-end 
     // 3. --mod-store-list + --category filter.
     const auto list_all = run_cli({"launcher", "--mods-dir", mods_arg, "--mod-store-list", "--catalog", cat_arg});
     REQUIRE_MESSAGE(list_all.ok, list_all.stderr_text);
-    CHECK((list_all.stdout_text.find("[Available] pack-a") != core::Str::npos &&
-           list_all.stdout_text.find("[Available] pack-b") != core::Str::npos));
+    CHECK((list_all.stdout_text.contains("[Available] pack-a") && list_all.stdout_text.contains("[Available] pack-b")));
 
     const auto list_ui =
         run_cli({"launcher", "--mods-dir", mods_arg, "--mod-store-list", "--mod-catalog", cat_arg, "--category", "ui"});
     REQUIRE_MESSAGE(list_ui.ok, list_ui.stderr_text);
-    CHECK((list_ui.stdout_text.find("pack-b") != core::Str::npos &&
-           list_ui.stdout_text.find("pack-a") == core::Str::npos));
+    CHECK((list_ui.stdout_text.contains("pack-b") && !list_ui.stdout_text.contains("pack-a")));
 
     // 4. --mod-install pack-b auto-installs dependency pack-a and persists mod_state.toml.
     const auto inst = run_cli({"launcher", "--mods-dir", mods_arg, "--catalog", cat_arg, "--mod-install", "pack-b"});
     REQUIRE_MESSAGE(inst.ok, inst.stderr_text);
-    CHECK((inst.stdout_text.find("Installed pack-a") != core::Str::npos &&
-           inst.stdout_text.find("Installed pack-b") != core::Str::npos));
+    CHECK((inst.stdout_text.contains("Installed pack-a") && inst.stdout_text.contains("Installed pack-b")));
     CHECK(std::filesystem::exists(mods_dir / "mod_state.toml"));
 
     // 5. --mod-disable pack-a excludes it from BuildClientArgs while keeping pack-b mounted.
@@ -307,10 +304,8 @@ TEST_CASE("launcher: [mod_store] TOML round-trip, CLI mod flags, and end-to-end 
         launcher::LauncherConfig launch_cfg{};
         launch_cfg.mods_dir = mods_arg;
         const auto client_args = launcher::BuildClientArgs(launch_cfg, "/bin/client");
-        const bool has_b =
-            std::ranges::any_of(client_args, [](const core::Str& a) { return a.find("pack-b") != core::Str::npos; });
-        const bool has_a =
-            std::ranges::any_of(client_args, [](const core::Str& a) { return a.find("pack-a") != core::Str::npos; });
+        const bool has_b = std::ranges::any_of(client_args, [](const core::Str& a) { return a.contains("pack-b"); });
+        const bool has_a = std::ranges::any_of(client_args, [](const core::Str& a) { return a.contains("pack-a"); });
         CHECK((has_b && !has_a));
     }
 

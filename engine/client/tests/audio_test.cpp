@@ -16,7 +16,7 @@
 #include <thread>
 #include <vector>
 
-#if !defined(ENGINE_SANITIZER_ALLOCATOR)
+#ifndef ENGINE_SANITIZER_ALLOCATOR
 namespace {
 thread_local bool g_in_rt_audio = false;
 std::atomic<core::u64> g_rt_allocs{0};
@@ -46,18 +46,18 @@ using namespace client;
 
 struct RtAllocGuard {
     RtAllocGuard() {
-#if !defined(ENGINE_SANITIZER_ALLOCATOR)
+#ifndef ENGINE_SANITIZER_ALLOCATOR
         g_rt_allocs.store(0, std::memory_order_release);
         g_in_rt_audio = true;
 #endif
     }
     ~RtAllocGuard() {
-#if !defined(ENGINE_SANITIZER_ALLOCATOR)
+#ifndef ENGINE_SANITIZER_ALLOCATOR
         g_in_rt_audio = false;
 #endif
     }
     static void AssertZero(const char* msg = "RT audio thread performed heap allocations!") {
-#if !defined(ENGINE_SANITIZER_ALLOCATOR)
+#ifndef ENGINE_SANITIZER_ALLOCATOR
         g_in_rt_audio = false;
         REQUIRE_MESSAGE(g_rt_allocs.load(std::memory_order_acquire) == 0u, msg);
 #else

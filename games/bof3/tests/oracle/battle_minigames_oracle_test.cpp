@@ -408,7 +408,10 @@ TEST_CASE("Differential Oracle: compiled bof3-decomp Battle, Boss, Fishing, and 
 
     // 1. All 35 authentic boss encounters vs s_BattleEncounters[56].
     for (const auto& boss : battle::kAuthenticBossEncounters) {
-        REQUIRE(boss.encounter_id < 56u);
+        if (boss.encounter_id >= std::size(s_BattleEncounters)) {
+            FAIL("Boss encounter index outside retail table");
+            return;
+        }
         const auto& row = s_BattleEncounters[boss.encounter_id];
         const Str ctx = std::format("boss_enc_{}", boss.encounter_id);
         diff.ExpectEqualI64(ctx, "options", row.options, boss.options);
@@ -1216,9 +1219,9 @@ TEST_CASE("Differential Oracle: Fishing Physics, Scoring, Ranks, Manillo Trades 
                 }
                 break;
             case 1u:
-                if (ref_pos == 0xFF)
+                if (ref_pos == 0xFF) {
                     ref_pos = 0;
-                else {
+                } else {
                     ref_pos += ref_delta;
                     if (ref_pos >= 0x100) ref_pos = 0xFF;
                 }

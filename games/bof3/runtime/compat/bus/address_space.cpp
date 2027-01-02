@@ -13,7 +13,7 @@
 
 #if defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
   #include <link.h>
-#elif defined(__APPLE__)
+#elifdef __APPLE__
   #include <mach-o/dyld.h>
   #include <mach-o/loader.h>
 #elif defined(_WIN32)
@@ -112,7 +112,7 @@ ProcessImageRange QueryImageRange(uptr target) noexcept {
     dl_iterate_phdr(&FindModulePhdrCallback, &search);
     return search.image;
 }
-#elif defined(__APPLE__)
+#elifdef __APPLE__
 ProcessImageRange QueryMacImageRange(u32 idx) noexcept {
     const struct mach_header* hdr = _dyld_get_image_header(idx);
     if (hdr == nullptr) return {};

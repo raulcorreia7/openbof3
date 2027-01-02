@@ -115,7 +115,7 @@ constexpr std::array<StrView, 12u> kProtectedUserDataRoots{{
 }
 
 [[nodiscard]] bool IsValidComponentId(StrView id) noexcept {
-    if (id.empty() || id.size() > kMaxComponentIdChars || id.find("..") != StrView::npos) return false;
+    if (id.empty() || id.size() > kMaxComponentIdChars || id.contains("..")) return false;
     return std::ranges::all_of(id, [](c8 ch) noexcept {
         return (ch >= 'a' && ch <= 'z') || IsAsciiDigit(ch) || ch == '-' || ch == '_' || ch == '.';
     });

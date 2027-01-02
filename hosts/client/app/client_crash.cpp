@@ -18,7 +18,7 @@
 #include <limits>
 #include <thread>
 
-#if defined(_WIN32)
+#ifdef _WIN32
   #ifndef WIN32_LEAN_AND_MEAN
     #define WIN32_LEAN_AND_MEAN
   #endif
@@ -27,7 +27,7 @@
   #include <fcntl.h>
   #include <sys/stat.h>
   #include <unistd.h>
-  #if defined(__GLIBC__)
+  #ifdef __GLIBC__
     #include <execinfo.h>
   #endif
 #endif
@@ -47,9 +47,9 @@ constexpr i64 kMaxWatchdogTimeoutSec = 3600;
 constexpr u64 kMsPerSecond = 1000ULL;
 constexpr i32 kWatchdogPollMs = 250;
 
-#if defined(_WIN32)
+#ifdef _WIN32
 constexpr char kPlatformName[] = "windows";
-#elif defined(__APPLE__)
+#elifdef __APPLE__
 constexpr char kPlatformName[] = "macos";
 #else
 constexpr char kPlatformName[] = "linux";
@@ -131,7 +131,7 @@ void FlightLogSink(const core::LogRecord& record, void* user_data) {
 [[nodiscard]] Str CaptureCurrentBacktrace() {
     Str out;
     void* frames[kBacktraceMaxFrames]{};
-#if defined(_WIN32)
+#ifdef _WIN32
     const u16 count = CaptureStackBackTrace(0u, static_cast<DWORD>(kBacktraceMaxFrames), frames, nullptr);
     static constexpr char kHex[] = "0123456789abcdef";
     for (u16 i = 0u; i < count; ++i) {
@@ -144,7 +144,7 @@ void FlightLogSink(const core::LogRecord& record, void* user_data) {
         }
         out.push_back('\n');
     }
-#elif defined(__GLIBC__)
+#elifdef __GLIBC__
     const int count = backtrace(frames, static_cast<int>(kBacktraceMaxFrames));
     if (count > 0) {
         if (char** syms = backtrace_symbols(frames, count); syms != nullptr) {
@@ -181,7 +181,7 @@ template <typename SourceT> [[nodiscard]] Str SerializeLaunchContextToml(const S
     return core::toml::Serialize(tbl);
 }
 
-#if !defined(_WIN32)
+#ifndef _WIN32
 constexpr mode_t kCrashFileMode = S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH;
 constexpr mode_t kCrashDirMode = kCrashFileMode | S_IXUSR | S_IXGRP | S_IXOTH;
 constexpr int kSignalExitBase = 128;
@@ -450,7 +450,7 @@ void DumpSignalCrashBundlePosix(int sig, const char* reason_label) noexcept {
             WriteU64Raw(fd, snap_tick);
         }
         WriteStrRaw(fd, "\n\nStack:\n");
-  #if defined(__GLIBC__)
+  #ifdef __GLIBC__
         void* frames[kBacktraceMaxFrames]{};
         const int cnt = backtrace(frames, static_cast<int>(kBacktraceMaxFrames));
         if (cnt > 0) backtrace_symbols_fd(frames, cnt, fd);
@@ -586,8 +586,8 @@ void InstallClientCrashHandlers(const Options& options) {
         CopyCStringFixed(meta.launch_context.data(), meta.launch_context.size(), launch_toml);
     });
     g_signal_ctx.last_heartbeat_ms.store(SteadyNowMs(), std::memory_order_release);
-#if !defined(_WIN32)
-  #if defined(__GLIBC__)
+#ifndef _WIN32
+  #ifdef __GLIBC__
     // Warm up glibc backtrace() once before installing signal handlers so libgcc_s.so.1 is already
     // loaded and never calls dlopen() inside a fatal signal handler.
     constexpr int kWarmupFrameCount = 4;
@@ -616,7 +616,7 @@ void InstallClientCrashHandlers(const Options& options) {
                     if (timeout_s == 0u) continue;
                     if (SteadyNowMs() - g_signal_ctx.last_heartbeat_ms.load(std::memory_order_acquire) >=
                         static_cast<u64>(timeout_s) * kMsPerSecond) {
-#if !defined(_WIN32)
+#ifndef _WIN32
                         DumpSignalCrashBundlePosix(SIGABRT, "watchdog hang timeout");
                         ::_exit(kSignalExitBase + SIGABRT);
 #else
@@ -633,7 +633,7 @@ void UninstallClientCrashHandlers() noexcept {
     g_signal_ctx.watchdog_stop.store(true, std::memory_order_release);
     if (g_signal_ctx.watchdog_thread.joinable()) g_signal_ctx.watchdog_thread.join();
     g_signal_ctx.active_recorder.store(nullptr, std::memory_order_release);
-#if !defined(_WIN32)
+#ifndef _WIN32
     for (const int sig : kFatalPosixSignals) std::signal(sig, SIG_DFL);
 #endif
 }

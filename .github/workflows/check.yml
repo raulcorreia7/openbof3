@@ -152,6 +152,7 @@ jobs:
             echo "clang-tidy is not installed on this runner" >&2
             exit 1
           fi
+          clang-tidy --version
           cmake -DBUILD_DIR=build/linux-dev -DTIDY_DB_ONLY=1 -P cmake/Lint.cmake
           python3 - <<'PY' > "$RUNNER_TEMP/changed-tus"
           import json, os, pathlib, subprocess, sys

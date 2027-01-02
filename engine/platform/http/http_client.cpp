@@ -9,7 +9,7 @@
 #include <limits>
 #include <utility>
 
-#if defined(_WIN32)
+#ifdef _WIN32
   #include <winsock2.h>
   #include <ws2tcpip.h>
 #else
@@ -33,7 +33,7 @@ constexpr i32 kHexadecimal = 16;
 constexpr usize kReadBufferBytes = 16u * kBytesPerKiB;
 constexpr i32 kTimeoutSeconds = 15;
 
-#if defined(_WIN32)
+#ifdef _WIN32
 using Socket = SOCKET;
 constexpr Socket kInvalidSocket = INVALID_SOCKET;
 using SocketLength = i32;
@@ -89,7 +89,7 @@ Opt<Endpoint> ParseURL(StrView url) {
 }
 
 void SetSocketOptions(Socket socket) {
-#if defined(_WIN32)
+#ifdef _WIN32
     constexpr DWORD kMillisPerSecond = 1000;
     constexpr DWORD kTimeout = kTimeoutSeconds * kMillisPerSecond;
 #else
@@ -98,7 +98,7 @@ void SetSocketOptions(Socket socket) {
     for (const i32 option : {SO_RCVTIMEO, SO_SNDTIMEO}) {
         ::setsockopt(socket, SOL_SOCKET, option, reinterpret_cast<const char*>(&kTimeout), sizeof(kTimeout));
     }
-#if defined(SO_NOSIGPIPE)
+#ifdef SO_NOSIGPIPE
     constexpr i32 kEnabled = 1;
     ::setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &kEnabled, sizeof(kEnabled));
 #endif
@@ -124,11 +124,11 @@ Socket Connect(const Endpoint& endpoint) {
 
 bool SendAll(Socket socket, StrView data) {
     while (!data.empty()) {
-#if defined(_WIN32)
+#ifdef _WIN32
         const auto count = static_cast<i32>(std::min<usize>(data.size(), std::numeric_limits<i32>::max()));
         const auto sent = ::send(socket, data.data(), count, 0);
 #else
-  #if defined(MSG_NOSIGNAL)
+  #ifdef MSG_NOSIGNAL
         constexpr i32 kFlags = MSG_NOSIGNAL;
   #else
         constexpr i32 kFlags = 0;
@@ -176,7 +176,7 @@ public:
 
 private:
     bool Receive() {
-#if defined(_WIN32)
+#ifdef _WIN32
         const auto count = ::recv(m_socket, m_buffer.data(), static_cast<i32>(m_buffer.size()), 0);
 #else
         auto count = ::recv(m_socket, m_buffer.data(), m_buffer.size(), 0);
@@ -280,7 +280,7 @@ Expected<HttpRangeResponse, ReadError> ExecuteHttpGet(StrView url, const io::Htt
     const auto endpoint = ParseURL(url);
     if (!endpoint || (req.range && req.range->last < req.range->first)) return kFailed;
     if (!IsSafeHeaderValue(req.if_match) || !IsSafeHeaderValue(req.if_range)) return kFailed;
-#if defined(_WIN32)
+#ifdef _WIN32
     WSADATA data{};
     if (::WSAStartup(MAKEWORD(2, 2), &data) != 0) return kFailed;
     const auto cleanup = core::raii::MakeScopeExit([] { ::WSACleanup(); });

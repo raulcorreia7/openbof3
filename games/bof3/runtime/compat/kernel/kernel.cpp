@@ -10,9 +10,9 @@
 #include <cstdint>
 #include <optional>
 
-#if defined(__SANITIZE_ADDRESS__)
+#ifdef __SANITIZE_ADDRESS__
   #define PSX_KERNEL_ASAN 1
-#elif defined(__has_feature)
+#elifdef __has_feature
   #if __has_feature(address_sanitizer)
     #define PSX_KERNEL_ASAN 1
   #endif
@@ -27,7 +27,7 @@
 #else
   #define PSX_KERNEL_USE_UCONTEXT 0
   // Pre-include Emscripten headers outside minicoro's extern "C" block.
-  #if defined(__EMSCRIPTEN__)
+  #ifdef __EMSCRIPTEN__
     #include <emscripten/emscripten.h>
     #include <emscripten/fiber.h>
   #endif

@@ -88,10 +88,7 @@ struct HookRegistry {
     std::array<HookEventFn, kHookSlotCount> events{};
     std::array<HookFuncFn, static_cast<usize>(kMaxHookFuncId)> funcs{};
     std::array<bool, static_cast<usize>(kMaxHookFuncId)> in_func{};
-    ::core::StringMap<void*> table_bases{};
     HookTableBaseFn table_base_resolver = nullptr;
-    ::core::StringMap<u32> table_counts{};
-    ::core::StringMap<i64> caps{};
     HookCapFn cap_resolver = nullptr;
     HookOverlayDispatchFn overlay_dispatch = nullptr;
     HookScriptOpcodeFn script_opcode_fallback = nullptr;
@@ -107,7 +104,24 @@ struct HookRegistry {
     }
 };
 
-HookRegistry s_registry{};
+constinit HookRegistry s_registry{};
+
+// Allocate mod tables on first use, after the host has entered runtime initialization.
+struct HookTables {
+    ::core::StringMap<void*> table_bases{};
+    ::core::StringMap<u32> table_counts{};
+    ::core::StringMap<i64> caps{};
+};
+
+HookTables& ModTables() {
+    static HookTables tables;
+    return tables;
+}
+
+void ClearResolvedTable(auto& entries, auto& resolver) noexcept {
+    entries.clear();
+    resolver = nullptr;
+}
 
 [[nodiscard]] i32 MaxToggleId(HookToggleDomain domain) noexcept {
     return domain == HookToggleDomain::Fix ? kMaxHookFixId : kMaxHookFeatureId;
@@ -288,19 +302,18 @@ void HookSystem::ClearFuncs() noexcept {
 void HookSystem::TableBases::Set(StrView name, void* base) {
     if (name.empty()) return;
     if (base == nullptr) {
-        s_registry.table_bases.erase(name);
+        ModTables().table_bases.erase(name);
     } else {
-        s_registry.table_bases.insert_or_assign(::core::Str{name}, base);
+        ModTables().table_bases.insert_or_assign(::core::Str{name}, base);
     }
 }
 
 void HookSystem::TableBases::Clear(StrView name) {
-    s_registry.table_bases.erase(name);
+    ModTables().table_bases.erase(name);
 }
 
 void HookSystem::TableBases::ClearAll() noexcept {
-    s_registry.table_bases.clear();
-    s_registry.table_base_resolver = nullptr;
+    ClearResolvedTable(ModTables().table_bases, s_registry.table_base_resolver);
 }
 
 void HookSystem::TableBases::BindResolver(HookTableBaseFn fn) noexcept {
@@ -308,47 +321,46 @@ void HookSystem::TableBases::BindResolver(HookTableBaseFn fn) noexcept {
 }
 
 void* HookSystem::TableBases::Find(StrView name) noexcept {
-    const auto it = s_registry.table_bases.find(name);
-    return it != s_registry.table_bases.end() ? it->second : nullptr;
+    const auto it = ModTables().table_bases.find(name);
+    return it != ModTables().table_bases.end() ? it->second : nullptr;
 }
 
 bool HookSystem::TableBases::HasAny() noexcept {
-    return !s_registry.table_bases.empty() || s_registry.table_base_resolver != nullptr;
+    return !ModTables().table_bases.empty() || s_registry.table_base_resolver != nullptr;
 }
 
 void HookSystem::TableCounts::Set(StrView name, u32 count) {
-    if (!name.empty()) s_registry.table_counts.insert_or_assign(::core::Str{name}, count);
+    if (!name.empty()) ModTables().table_counts.insert_or_assign(::core::Str{name}, count);
 }
 
 void HookSystem::TableCounts::Clear(StrView name) {
-    s_registry.table_counts.erase(name);
+    ModTables().table_counts.erase(name);
 }
 
 void HookSystem::TableCounts::ClearAll() noexcept {
-    s_registry.table_counts.clear();
+    ModTables().table_counts.clear();
 }
 
 u32 HookSystem::TableCounts::Get(StrView name, u32 default_count) noexcept {
     if (!s_registry.policy.mod_hooks || name.empty()) return default_count;
-    const auto it = s_registry.table_counts.find(name);
-    return it != s_registry.table_counts.end() ? it->second : default_count;
+    const auto it = ModTables().table_counts.find(name);
+    return it != ModTables().table_counts.end() ? it->second : default_count;
 }
 
 bool HookSystem::TableCounts::Has(StrView name) noexcept {
-    return s_registry.policy.mod_hooks && s_registry.table_counts.contains(name);
+    return s_registry.policy.mod_hooks && ModTables().table_counts.contains(name);
 }
 
 void HookSystem::Caps::Set(StrView name, i64 value) {
-    if (!name.empty()) s_registry.caps.insert_or_assign(::core::Str{name}, value);
+    if (!name.empty()) ModTables().caps.insert_or_assign(::core::Str{name}, value);
 }
 
 void HookSystem::Caps::Clear(StrView name) {
-    s_registry.caps.erase(name);
+    ModTables().caps.erase(name);
 }
 
 void HookSystem::Caps::ClearAll() noexcept {
-    s_registry.caps.clear();
-    s_registry.cap_resolver = nullptr;
+    ClearResolvedTable(ModTables().caps, s_registry.cap_resolver);
 }
 
 void HookSystem::Caps::BindResolver(HookCapFn fn) noexcept {
@@ -358,7 +370,7 @@ void HookSystem::Caps::BindResolver(HookCapFn fn) noexcept {
 i64 HookSystem::Caps::Get(StrView name, i64 default_val) noexcept {
     if ((!s_registry.policy.extended_limits && !s_registry.policy.mod_hooks) || name.empty()) return default_val;
     i64 value = default_val;
-    if (const auto it = s_registry.caps.find(name); it != s_registry.caps.end()) {
+    if (const auto it = ModTables().caps.find(name); it != ModTables().caps.end()) {
         value = it->second;
     } else if (s_registry.policy.extended_limits) {
         value = ActiveExtendedState().ResolveLimit(name, default_val, false);
@@ -377,7 +389,7 @@ i64 HookSystem::Caps::Get(StrView name, i64 default_val) noexcept {
 }
 
 bool HookSystem::Caps::HasAny() noexcept {
-    return !s_registry.caps.empty() || s_registry.cap_resolver != nullptr;
+    return !ModTables().caps.empty() || s_registry.cap_resolver != nullptr;
 }
 
 void HookSystem::BindOverlayDispatch(HookOverlayDispatchFn fn) noexcept {

@@ -11,7 +11,7 @@ using namespace core;
 std::atomic<u64> allocations{};
 } // namespace
 
-#if !defined(ENGINE_SANITIZER_ALLOCATOR)
+#ifndef ENGINE_SANITIZER_ALLOCATOR
 void* operator new(usize size) {
     allocations.fetch_add(1, std::memory_order_relaxed);
     if (void* memory = std::malloc(size == 0 ? 1 : size)) return memory;

@@ -13,7 +13,7 @@
 #include <mutex>
 #include <utility>
 
-#if defined(ENGINE_HAS_RMLUI)
+#ifdef ENGINE_HAS_RMLUI
   #include <RmlUi/Core/BaseXMLParser.h>
   #include <RmlUi/Core/StreamMemory.h>
 #endif
@@ -50,7 +50,7 @@ void IOverlayHost::SyncTypedBinding(core::StrView key, const ui::ViewModelValue&
     SyncBinding(key, value.ToString());
 }
 
-#if defined(ENGINE_HAS_RMLUI)
+#ifdef ENGINE_HAS_RMLUI
 
 namespace {
 
@@ -192,7 +192,7 @@ public:
     core::StringSet names{};
     void HandleElementStart(const Rml::String&, const Rml::XMLAttributes& attributes) override {
         const auto it = attributes.find("data-model");
-        if (it != attributes.end()) names.insert(it->second.Get<Rml::String>());
+        if (it != attributes.end()) names.insert(internal::ScalarText(&it->second));
     }
 };
 
@@ -258,15 +258,18 @@ struct OverlayHost::Impl final : Rml::EventListener {
             return;
         }
         while (target && target != doc) {
-            const auto action = target->GetAttribute<Rml::String>("data-action", {});
+            const auto action = internal::ScalarText(target->GetAttribute("data-action"));
             if (!action.empty() || target->GetTagName() == "button" || event.GetId() == Rml::EventId::Change) {
                 const auto& id = action.empty() ? target->GetId() : action;
-                if (!id.empty())
-                    actions.push_back(
-                        {core::Str{screen}, id,
-                         event.GetParameter<Rml::String>("value", target->GetAttribute<Rml::String>("value", {})),
-                         event.GetId() == Rml::EventId::Change ? OverlayAction::Kind::ValueChanged
-                                                               : OverlayAction::Kind::Click});
+                if (!id.empty()) {
+                    const auto& params = event.GetParameters();
+                    const auto value = params.find("value");
+                    const auto* fallback = target->GetAttribute("value");
+                    actions.push_back({core::Str{screen}, id,
+                                       internal::ScalarText(value == params.end() ? fallback : &value->second),
+                                       event.GetId() == Rml::EventId::Change ? OverlayAction::Kind::ValueChanged
+                                                                             : OverlayAction::Kind::Click});
+                }
                 return;
             }
             target = target->GetParentNode();

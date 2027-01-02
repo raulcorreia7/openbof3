@@ -9,7 +9,7 @@
 #include <format>
 #include <utility>
 
-#if defined(ENGINE_HAS_RMLUI)
+#ifdef ENGINE_HAS_RMLUI
   #include <RmlUi/Core/ElementInstancer.h>
   #include <RmlUi/Core/EventListener.h>
   #include <RmlUi/Core/Factory.h>
@@ -124,11 +124,11 @@ private:
     void SyncVisualState() {
         const auto value = GetAttribute<core::f32>("value", 0.0f);
         const auto capacity = GetAttribute<core::f32>("max", 100.0f);
-        const auto owner = GetAttribute<Rml::String>("meter-id", "");
+        const auto owner = ScalarText(GetAttribute("meter-id"), "");
         const core::f32 clamped = capacity > 0.0f ? std::clamp(value / capacity, 0.0f, 1.0f) * 100.0f : 0.0f;
         const core::f32 low = std::clamp(GetAttribute<core::f32>("low-threshold", 25.0f), 0.0f, 100.0f);
         const core::f32 crit = std::clamp(GetAttribute<core::f32>("critical-threshold", 10.0f), 0.0f, 100.0f);
-        const auto kind = GetAttribute<Rml::String>("kind", "hp");
+        const auto kind = ScalarText(GetAttribute("kind"), "hp");
 
         // A new pool has no previous damage, even when it occupies the same roster slot.
         if (capacity != m_capacity || owner != m_owner || kind != m_kind || !IsVisible(true)) {
@@ -181,7 +181,7 @@ public:
     }
 
     void RefreshGlyph() {
-        const auto action_str = GetAttribute<Rml::String>("action", "confirm");
+        const auto action_str = ScalarText(GetAttribute("action"), "confirm");
         const auto family = static_cast<sim::InputGlyphFamily>(ActiveInputGlyphFamily());
         const sim::ButtonGlyphSpec spec = sim::ResolveButtonGlyph(family, ParseActionName(action_str));
         SetClass("ui-keycap", spec.shape == sim::GlyphBadgeShape::Keycap);
@@ -318,18 +318,18 @@ void RegisterRmlDataTransforms(Rml::DataModelConstructor& model) {
     });
     model.RegisterTransformFunc("upper", [](const Rml::VariantList& args) -> Rml::Variant {
         if (args.empty()) return Rml::Variant{""};
-        auto s = args[0].Get<Rml::String>();
+        auto s = ScalarText(args.data());
         for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
         return Rml::Variant{std::move(s)};
     });
     model.RegisterTransformFunc("lower", [](const Rml::VariantList& args) -> Rml::Variant {
         if (args.empty()) return Rml::Variant{""};
-        auto s = args[0].Get<Rml::String>();
+        auto s = ScalarText(args.data());
         for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         return Rml::Variant{std::move(s)};
     });
     model.RegisterTransformFunc("glyph", [](const Rml::VariantList& args) -> Rml::Variant {
-        const Rml::String token = args.empty() ? Rml::String{"confirm"} : args[0].Get<Rml::String>();
+        const Rml::String token = args.empty() ? Rml::String{"confirm"} : ScalarText(args.data());
         const auto family = static_cast<sim::InputGlyphFamily>(ActiveInputGlyphFamily());
         const sim::ButtonGlyphSpec spec = sim::ResolveButtonGlyph(family, ParseActionName(token));
         return Rml::Variant{Rml::String{spec.text}};

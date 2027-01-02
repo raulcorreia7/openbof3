@@ -7,7 +7,7 @@
 
 // Keep the replacement operators in their own translation unit, separate from
 // callers whose delete expressions already represent a release to the analyzer.
-#if !defined(ENGINE_SANITIZER_ALLOCATOR)
+#ifndef ENGINE_SANITIZER_ALLOCATOR
 namespace headless {
 thread_local std::optional<core::u64> steady_allocations;
 }

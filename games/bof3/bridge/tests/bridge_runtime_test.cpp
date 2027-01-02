@@ -1745,7 +1745,7 @@ TEST_CASE("DevBridge studio sandbox commands validate inputs and forward VisualD
     CHECK(StrView{reply.data()}.starts_with("err:"));
 
     CHECK(dev.Execute("ab_toggle", reply.data(), reply.size(), &reply_len));
-    CHECK((spy.vanilla && dev.Diagnostics().vanilla && StrView{reply.data()}.find("vanilla") != StrView::npos));
+    CHECK((spy.vanilla && dev.Diagnostics().vanilla && StrView{reply.data()}.contains("vanilla")));
     CHECK(dev.Execute("ab_toggle", reply.data(), reply.size(), &reply_len));
     CHECK_FALSE(spy.vanilla);
 

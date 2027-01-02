@@ -296,7 +296,7 @@ DecompGameHost* s_active_host = nullptr;
 [[nodiscard]] bool IsSafeVfsRelPath(StrView path) noexcept {
     if (path.empty() || path.front() == '/' || path.front() == '\\') return false;
     if (path.size() >= 2u && path[1] == ':') return false;
-    if (path.find('\0') != StrView::npos || path.find('\\') != StrView::npos) return false;
+    if (path.contains('\0') || path.contains('\\')) return false;
     usize pos = 0u;
     while (pos <= path.size()) {
         const usize slash = path.find('/', pos);
@@ -965,8 +965,12 @@ void DecompGameHost::LoadLocaleTomlsFromVfs(const sdk::HostServiceTable* service
 
 const data::PrototypeCatalog& DecompGameHost::Catalog() const noexcept {
     if (m_disc_catalog_pending) {
-        CompileDiscCatalogIntoLuau();
-        SyncDiscCatalog();
+        try {
+            CompileDiscCatalogIntoLuau();
+            SyncDiscCatalog();
+        } catch (const std::exception& error) {
+            ENGINE_LOG_CH_WARN(::core::LogChannel::Mods, error.what());
+        }
     }
     return m_catalog;
 }

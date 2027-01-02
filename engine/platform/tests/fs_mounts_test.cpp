@@ -25,14 +25,14 @@
 #include <utility>
 #include <vector>
 
-#if defined(ENGINE_PLATFORM_HAS_ZIP)
+#ifdef ENGINE_PLATFORM_HAS_ZIP
   #include <engine/core/vfs/async_vfs.hpp>
   #include <engine/platform/zip/file_mount.hpp>
 
   #include <zlib.h>
 #endif
 
-#if !defined(_WIN32)
+#ifndef _WIN32
   #include <csignal>
   #include <sys/resource.h>
   #include <sys/stat.h>
@@ -181,7 +181,7 @@ std::vector<byte> BuildSyntheticImage(const std::vector<SyntheticEntry>& entries
     return out;
 }
 
-#if defined(ENGINE_PLATFORM_HAS_ZIP)
+#ifdef ENGINE_PLATFORM_HAS_ZIP
 struct ZipSpec {
     std::string name, data;
     bool stored = false;
@@ -339,7 +339,7 @@ TEST_CASE("foundation_host_directory_mount: overlay, symlink refusal, limits, Op
     CHECK((ReadAll(vfs, "BIN/Field.dat;1") == "mod" && vfs.Remove(mod_id) &&
            ReadAll(vfs, "bin/field.dat") == "base-field"));
 
-#if !defined(_WIN32)
+#ifndef _WIN32
     WriteTextFile(root / "case/A.BIN", "1");
     WriteTextFile(root / "case/a.bin", "2");
     CHECK(platform::MakeDirectoryMount(root / "case") == std::unexpected(VfsError::Ambiguous));
@@ -360,7 +360,7 @@ TEST_CASE("foundation_host_directory_mount: overlay, symlink refusal, limits, Op
     std::error_code ec;
     fs::create_symlink(root / "secret", root / "tree/link", ec);
     if (!ec) fs::create_directory_symlink(root, root / "tree/up", ec);
-#if !defined(_WIN32)
+#ifndef _WIN32
     REQUIRE_FALSE(ec);
     ::mkfifo((root / "tree/pipe").c_str(), 0600);
 #endif
@@ -393,7 +393,7 @@ TEST_CASE("foundation_host_directory_mount: overlay, symlink refusal, limits, Op
     REQUIRE(fresh);
     fs::resize_file(upath, 4u);
     CHECK(ReadRange(**fresh, 0u, 11u) == "<error>");
-#if !defined(_WIN32)
+#ifndef _WIN32
     CHECK(platform::OpenFileSource(root / "tree/pipe") == std::unexpected(VfsError::Denied));
     fs::create_symlink(upath, root / "link.bin", ec);
     CHECK(platform::OpenFileSource(root / "link.bin") == std::unexpected(VfsError::Denied));
@@ -412,7 +412,7 @@ TEST_CASE("foundation_host_writable_directory_and_path_confinement") {
     CHECK((store.Stat("saves/slot1.sav").has_value() && DiskText(root / "store/saves/slot1.sav") == "old"));
     CHECK(store.Replace("saves/slot1.sav", AsBytes("seventeen bytes!!")) == std::unexpected(VfsError::TooLarge));
     CHECK(DiskText(root / "store/saves/slot1.sav") == "old");
-#if !defined(_WIN32)
+#ifndef _WIN32
     std::signal(SIGXFSZ, SIG_IGN);
     rlimit orig{};
     ::getrlimit(RLIMIT_FSIZE, &orig);
@@ -578,7 +578,7 @@ TEST_CASE("platform::MakeIsoMount and MakeSourceMount: 2048/2336/2352, CUE, lazy
     CHECK(ReadAll(**platform::MakeIsoMount(cdir / "valid.cue"), "data/ok.txt") == "safe");
 }
 
-#if defined(ENGINE_PLATFORM_HAS_ZIP)
+#ifdef ENGINE_PLATFORM_HAS_ZIP
 TEST_CASE("foundation_host_zip_mount: security, zip-slip, bombs, symlinks, zstd, ZIP64, and streaming") {
     const fixtures::TemporaryDirectory tmp;
     const auto root = tmp.Path();
@@ -628,7 +628,7 @@ TEST_CASE("foundation_host_zip_mount: security, zip-slip, bombs, symlinks, zstd,
     REQUIRE(lm);
     CHECK(((*lm)->Stat("link") == std::unexpected(VfsError::NotFound) && ReadAll(**lm, "msg") == "text"));
 
-  #if !defined(__EMSCRIPTEN__)
+  #ifndef __EMSCRIPTEN__
     // 3. Zstd method 93 roundtrip & corrupt rejection.
     std::string payload;
     for (int i = 0; i < 32; ++i) payload += "zstd_zip_method_93_roundtrip_payload_";

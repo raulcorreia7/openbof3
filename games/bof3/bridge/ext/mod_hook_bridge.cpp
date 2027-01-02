@@ -360,8 +360,15 @@ i64 DispatchModCap(StrView key, i64 default_value) noexcept {
         }
     }
     if (s_host.luau == nullptr) return current;
-    const i64 next = ApplyGameHook(std::format("limit.{}", key), current);
-    return next > 0 ? next : current;
+    try {
+        Str api{kLimitPrefix};
+        api.append(key);
+        const i64 next = ApplyGameHook(api, current);
+        return next > 0 ? next : current;
+    } catch (const std::exception& error) {
+        ENGINE_LOG_CH_WARN(::core::LogChannel::Mods, error.what());
+        return current;
+    }
 }
 
 void RegisterBof3GameLuauApi(sim::LuauHost& luau) {

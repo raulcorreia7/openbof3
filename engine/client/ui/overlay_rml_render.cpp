@@ -10,7 +10,7 @@
 #include <cstring>
 #include <utility>
 
-#if defined(ENGINE_HAS_RMLUI)
+#ifdef ENGINE_HAS_RMLUI
 
 namespace client::internal {
 

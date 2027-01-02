@@ -612,8 +612,9 @@ struct FieldHit {
                 };
                 corner = std::ranges::min(indices.subspan(i, kTriangle), {}, distance) % kQuadSize;
                 triangle = i / kTriangle % 2u;
-            } else if (!mesh.is_occluder)
+            } else if (!mesh.is_occluder) {
                 floor = tri.Centroid();
+            }
         }
     }
 };

@@ -38,7 +38,7 @@
 #include <utility>
 #include <vector>
 
-#if !defined(ENGINE_SANITIZER_ALLOCATOR)
+#ifndef ENGINE_SANITIZER_ALLOCATOR
 namespace headless {
 extern thread_local std::optional<core::u64> steady_allocations;
 }
@@ -346,7 +346,7 @@ u64 RunTickLoop(sim::SimRuntime& world, sim::GameHost& game_host, rhi::Device& r
     };
 
     for (u32 tick = 0; tick < tick_limit; ++tick) {
-#if !defined(ENGINE_SANITIZER_ALLOCATOR)
+#ifndef ENGINE_SANITIZER_ALLOCATOR
         if (opts.verify_zero_alloc && tick == kWarmupTicks) {
             headless::steady_allocations = 0u;
         }
@@ -424,7 +424,7 @@ u64 RunTickLoop(sim::SimRuntime& world, sim::GameHost& game_host, rhi::Device& r
         }
     }
 
-#if !defined(ENGINE_SANITIZER_ALLOCATOR)
+#ifndef ENGINE_SANITIZER_ALLOCATOR
     return std::exchange(headless::steady_allocations, std::nullopt).value_or(0u);
 #else
     return 0;

@@ -452,7 +452,7 @@ bool IsSafeRelativeSpritePath(StrView path) noexcept {
     if (path.empty()) return false;
     if (path.front() == '/' || path.front() == '\\') return false;
     if (path.size() >= 2u && path[1] == ':') return false;
-    if (path.find('\0') != StrView::npos || path.find('\\') != StrView::npos) return false;
+    if (path.contains('\0') || path.contains('\\')) return false;
     usize pos = 0u;
     while (pos <= path.size()) {
         const usize slash = path.find('/', pos);

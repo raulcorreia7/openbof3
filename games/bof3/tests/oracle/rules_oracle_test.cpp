@@ -12,12 +12,12 @@
 #include "games/bof3/bridge/ext/hook_bridge.hpp"
 #include "games/bof3/bridge/ext/mod_hook_bridge.hpp"
 #include "games/bof3/bridge/host/decomp_module_host.hpp"
+#include "games/bof3/bridge/host/port.h"
 #include "games/bof3/disc_catalog.h"
 #include "games/bof3/tests/oracle/oracle_harness.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cstdarg>
 #include <cstdlib>
 #include <cstring>
 #include <doctest/doctest.h>
@@ -66,14 +66,6 @@ std::array<u8, 9u> RandomResistances(TestPrng& prng) noexcept {
     std::array<u8, 9u> res{};
     for (u8& r : res) r = static_cast<u8>(prng.Range(0u, 7u));
     return res;
-}
-
-i64 InvokeDispatchModValue(i32 hook_id, i64 value, ...) {
-    std::va_list args;
-    va_start(args, value);
-    const i64 out = bof3::bridge::DispatchModValue(hook_id, value, args);
-    va_end(args);
-    return out;
 }
 
 TEST_CASE("Differential Oracle: compiled bof3-decomp constant tables match bof3_sim_rules 1:1") {
@@ -592,12 +584,12 @@ TEST_CASE("UnlockedModern rules scale cleanly past retail limits and compose wit
     // Live ModHookBridge value hook dispatch: active in enhanced, bypassed in --vanilla.
     bof3::bridge::HookSystem::ResetAll();
     bof3::bridge::BindModHost({.luau = &luau, .rules = &runtime.Rules(), .vanilla = false});
-    CHECK(InvokeDispatchModValue(10, 400, 0, 3, 0) == 800);
-    CHECK(InvokeDispatchModValue(17, 1000, 0, 1) == 500);
+    CHECK(Port_HookValue(10, 400, 0, 3, 0) == 800);
+    CHECK(Port_HookValue(17, 1000, 0, 1) == 500);
 
     bof3::bridge::BindModHost({.luau = &luau, .rules = &runtime.Rules(), .vanilla = true});
-    CHECK(InvokeDispatchModValue(10, 400, 0, 3, 0) == 400);
-    CHECK(InvokeDispatchModValue(17, 1000, 0, 1) == 1000);
+    CHECK(Port_HookValue(10, 400, 0, 3, 0) == 400);
+    CHECK(Port_HookValue(17, 1000, 0, 1) == 1000);
     bof3::bridge::ClearModHost();
 }
 

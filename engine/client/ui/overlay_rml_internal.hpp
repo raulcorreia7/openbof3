@@ -9,9 +9,10 @@
 #include <ankerl/unordered_dense.h>
 #include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
 
-#if defined(ENGINE_HAS_RMLUI)
+#ifdef ENGINE_HAS_RMLUI
   #include <RmlUi/Core.h>
 #endif
 
@@ -34,7 +35,22 @@ inline constexpr core::f32 kFontXHeightRatio = 0.50f;
 inline constexpr core::i32 kInitialAtlasSize = 256;
 inline constexpr core::i32 kAtlasGlyphPad = 1;
 
-#if defined(ENGINE_HAS_RMLUI)
+#ifdef ENGINE_HAS_RMLUI
+// Control attributes and change payloads are scalars. Rml's generic vector
+// formatter indexes across distinct members of its vector and colour structs.
+[[nodiscard]] inline Rml::String ScalarText(const Rml::Variant* value, Rml::String fallback = {}) {
+    if (!value) return fallback;
+    switch (value->GetType()) {
+    case Rml::Variant::VECTOR2:
+    case Rml::Variant::VECTOR3:
+    case Rml::Variant::VECTOR4:
+    case Rml::Variant::COLOURF:
+    case Rml::Variant::COLOURB:
+        return fallback;
+    default:
+        return value->Get<Rml::String>(std::move(fallback));
+    }
+}
 
 struct StoredGeometry {
     Rml::Vector2f uv_scale{1.0f, 1.0f};
