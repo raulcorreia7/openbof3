@@ -967,7 +967,7 @@ int host_web_init(u32 width, u32 height) {
 #else
     constexpr bool worker = false;
 #endif
-    if (!worker) rt->idbfs_mounted = web::MountIdbfsSaves();
+    if (!worker) rt->idbfs_mounted = web::SyncSaveStorage(web::SaveSync::Load);
     rt->webgpu_supported = web::DetectWebGpuSupport();
     rt->device = std::make_unique<rhi::Device>();
 
@@ -1183,7 +1183,7 @@ void host_web_push_input(u32 mask) {
 
 void host_web_sync_saves() {
     if (g_runtime == nullptr) return;
-    web::SyncIdbfsSaves();
+    web::SyncSaveStorage(web::SaveSync::Persist);
 }
 
 } // extern "C"
@@ -1911,7 +1911,7 @@ WEB_HOST_KEEPALIVE void host_web_set_muted(int muted) {
 
 WEB_HOST_KEEPALIVE int host_web_quick_save(u32 slot) {
     if (g_runtime == nullptr || !WriteQuickSave(*g_runtime, slot)) return 0;
-    web::SyncIdbfsSaves();
+    web::SyncSaveStorage(web::SaveSync::Persist);
     return 1;
 }
 

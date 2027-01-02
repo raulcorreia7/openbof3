@@ -429,22 +429,38 @@ function selectedSlot(): number {
   return Number.isInteger(raw) && raw >= 0 && raw <= 3 ? raw : 0;
 }
 
-function runQuickSlot(mode: "save" | "load"): void {
+async function saveQuickSlot(): Promise<void> {
   if (!state.host) return;
   const slot = selectedSlot();
-  const ok = mode === "save" ? state.host.quickSave(slot) : state.host.quickLoad(slot);
-  if (ok && mode === "load") refreshFrame();
-  const msg =
-    mode === "save"
-      ? ok
-        ? `Saved slot ${slot + 1}`
-        : `Quick save slot ${slot + 1} unavailable`
-      : ok
-        ? `Loaded slot ${slot + 1}`
-        : `Quick load slot ${slot + 1} empty`;
+  showToast(`Saving slot ${slot + 1}`);
+  const notice = state.toastTimer;
+  const result = await state.host.quickSave(slot);
+  const messages = {
+    saved: `Saved slot ${slot + 1}`,
+    session: `Slot ${slot + 1} is available only in this tab. Export saves before leaving.`,
+    unavailable: `Quick save slot ${slot + 1} unavailable`,
+  };
+  logLine(messages[result]);
+  if (state.toastTimer === notice) showToast(messages[result]);
+  updateHud();
+}
+
+function loadQuickSlot(): void {
+  if (!state.host) return;
+  const slot = selectedSlot();
+  const ok = state.host.quickLoad(slot);
+  if (ok) refreshFrame();
+  const msg = ok ? `Loaded slot ${slot + 1}` : `Quick load slot ${slot + 1} empty`;
   logLine(msg);
   showToast(msg);
-  if (mode === "save") updateHud();
+}
+
+async function syncSaves(): Promise<void> {
+  if (!state.host) return;
+  const saved = await state.host.syncSaves();
+  const msg = saved ? "Saves synced" : "Browser storage unavailable. Export saves before leaving.";
+  logLine(msg);
+  showToast(msg);
 }
 
 function capturePngScreenshot(): void {
@@ -963,7 +979,7 @@ async function importUserSaves(fileList: FileList | null): Promise<void> {
       logLine(`Save import failed (${file.name}): ${errorMessage(err)}`);
     }
   }
-  state.host.syncSaves();
+  await syncSaves();
 }
 
 function downloadSaves(): void {
@@ -1105,25 +1121,22 @@ function wireTransportControls(): void {
   el("hero-dismiss").addEventListener("click", enterTheaterMode);
 }
 
-function wireSaveAndDisplayControls(): void {
-  const onSave = (): void => runQuickSlot("save");
-  const onLoad = (): void => runQuickSlot("load");
-  el("btn-quick-save").addEventListener("click", onSave);
-  el("drawer-btn-quick-save").addEventListener("click", onSave);
-  el("m-btn-quick-save").addEventListener("click", onSave);
-  el("btn-quick-load").addEventListener("click", onLoad);
-  el("drawer-btn-quick-load").addEventListener("click", onLoad);
+function wireSaveControls(): void {
+  for (const id of ["btn-quick-save", "drawer-btn-quick-save", "m-btn-quick-save"]) {
+    el(id).addEventListener("click", saveQuickSlot);
+  }
+  for (const id of ["btn-quick-load", "drawer-btn-quick-load"]) {
+    el(id).addEventListener("click", loadQuickSlot);
+  }
+  el("btn-sync").addEventListener("click", syncSaves);
+  el("btn-export").addEventListener("click", downloadSaves);
+  const input = el<HTMLInputElement>("save-input");
+  input.addEventListener("change", () => void importUserSaves(input.files));
+}
+
+function wireDisplayControls(): void {
   el("btn-screenshot").addEventListener("click", capturePngScreenshot);
   el("drawer-btn-screenshot").addEventListener("click", capturePngScreenshot);
-  el("btn-sync").addEventListener("click", () => {
-    state.host?.syncSaves();
-    logLine("Synced /saves to persistent storage.");
-    showToast("Saves synced");
-  });
-  el("btn-export").addEventListener("click", downloadSaves);
-  el<HTMLInputElement>("save-input").addEventListener("change", (ev) => {
-    void importUserSaves((ev.target as HTMLInputElement | null)?.files ?? null);
-  });
   for (const id of ["preset-select", "aspect-select", "backend-select", "display-effects"]) {
     el(id).addEventListener("change", () => void applyDisplaySettings(id === "backend-select"));
   }
@@ -1612,7 +1625,8 @@ async function boot(): Promise<void> {
     wireModals();
     wireTransportControls();
     restoreDisplayPreferences();
-    wireSaveAndDisplayControls();
+    wireSaveControls();
+    wireDisplayControls();
     wireSourceControls();
     wireInputAndLogControls();
     wireDevConsole();
@@ -1629,7 +1643,7 @@ async function boot(): Promise<void> {
     state.audio?.destroy();
     state.backend.presenter?.destroy();
     if (state.host) {
-      state.host.syncSaves();
+      void state.host.syncSaves();
       state.host.shutdown();
     }
   });

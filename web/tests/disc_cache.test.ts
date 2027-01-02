@@ -32,7 +32,7 @@ import {
   type FileHandleLike,
   type SavedFolderRecord,
 } from "../handle_store.ts";
-import { createRuntimeReadyGate, waitForRuntimeReady } from "../wasm_host.ts";
+import { bindWasmModule, createRuntimeReadyGate, waitForRuntimeReady } from "../wasm_host.ts";
 
 class MemoryOpfsFile implements OpfsFileHandleLike {
   readonly kind = "file" as const;
@@ -527,6 +527,26 @@ test("runtime readiness gate blocks all OPFS, IDB, and MEMFS writes until runtim
   assert.deepEqual(memfsWrites, ["/disc/disc.cue"]);
 });
 
+test("quick saves distinguish pending persistence, a session copy and a rejected slot", async () => {
+  const write = Promise.withResolvers<boolean>();
+  const raw = {
+    _host_web_quick_save: (slot: number) => Number(slot === 0),
+    __idbfsSaved: write.promise,
+  } as Parameters<typeof bindWasmModule>[0];
+  const host = bindWasmModule(raw);
+  const completed: string[] = [];
+  const save = host.quickSave(0).then((result) => completed.push(result));
+  assert.equal(await host.quickSave(4), "unavailable");
+  assert.deepEqual(completed, []);
+  write.resolve(true);
+  await save;
+  assert.deepEqual(completed, ["saved"]);
+  raw.__idbfsSaved = Promise.resolve(false);
+  assert.equal(await host.quickSave(0), "session");
+  delete raw.__idbfsSaved;
+  assert.equal(await host.quickSave(0), "session");
+});
+
 test("waitForRuntimeReady awaits provided idbfsReady without triggering a duplicate fs.syncfs(true) call", async () => {
   let resolveIdbfs!: () => void;
   const idbfsReady = new Promise<void>((resolve) => {
@@ -572,4 +592,11 @@ test("waitForRuntimeReady awaits provided idbfsReady without triggering a duplic
   });
   assert.equal(fallback.idbfsReady, true);
   assert.equal(syncfsCalls, 1);
+
+  const failed = await waitForRuntimeReady({
+    runtimeInit: Promise.resolve(),
+    idbfsMounted: true,
+    idbfsReady: Promise.resolve(false),
+  });
+  assert.equal(failed.idbfsReady, false);
 });

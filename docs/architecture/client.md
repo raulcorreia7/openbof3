@@ -278,6 +278,11 @@ A light can be active without changing a quantized pixel.
 
 The standalone browser player remembers the preset, enhanced aspect and visual effects in local storage when available. Embedded previews use their own settings.
 
+When quick slots are enabled, F5 saves the current scene and F9 restores it. Wait for the
+saved message before closing the tab. It appears once IndexedDB confirms the write. If the
+browser reports a session-only copy, use Export saves before leaving. Local disc play
+disables quick slots.
+
 Browser previews and live settings accept the boolean options `geometryPrecision`,
 `textureFilter`, `sceneLighting`, `localLights`, `lightShadows` and `waterEffects`. All default to
 enabled in enhanced mode. Vanilla disables all six. Disabling local lights disables their

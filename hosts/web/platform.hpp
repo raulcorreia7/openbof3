@@ -9,11 +9,10 @@ using FrameCallback = void (*)(void* user_data);
 // Emscripten maps all stderr output to console.error regardless of severity.
 void InstallConsoleLogSink() noexcept;
 
-// Mounts /saves on IDBFS when running in a browser, falling back cleanly to MEMFS under Node.js.
-bool MountIdbfsSaves() noexcept;
+enum class SaveSync : core::u8 { Load, Persist };
 
-// Flushes /saves to IndexedDB when IDBFS is mounted; no-op under MEMFS.
-void SyncIdbfsSaves() noexcept;
+// Reports whether the host scheduled a browser transaction. MEMFS remains usable without IndexedDB.
+bool SyncSaveStorage(SaveSync operation) noexcept;
 
 // Returns true when running in a browser exposing navigator.gpu (WebGPU capability hint).
 bool DetectWebGpuSupport() noexcept;
