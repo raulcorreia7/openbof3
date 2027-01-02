@@ -14,6 +14,7 @@ inline constexpr usize kDefaultAlign = alignof(std::max_align_t);
 
 [[nodiscard]] void* HeapAlloc(usize size, usize align = kDefaultAlign) noexcept;
 void HeapFree(void* ptr) noexcept;
+[[nodiscard]] u64 HeapAllocCount() noexcept;
 
 template <class T> struct HeapDeleter {
     void operator()(T* ptr) const noexcept {

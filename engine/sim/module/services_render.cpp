@@ -398,8 +398,114 @@ bool GameHost::CbSetCamera(void* host, const contract::CameraView* camera) noexc
         camera->cut_epoch,
         camera->allow_widescreen,
         true,
+        Vec3{0.0f},
+        0.0f,
+        Vec2{0.0f},
+        0u,
+        false,
     };
     return true;
+}
+
+bool GameHost::CbSetWorldCamera(void* host, const contract::WorldCamera* camera) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || !camera || camera->abi_version != contract::kContractABIVersion ||
+        camera->struct_size < sizeof(contract::WorldCamera) || !FiniteVec3(camera->position) ||
+        !FiniteQuat(camera->orientation) || !std::isfinite(camera->vfov_rad) || !std::isfinite(camera->near_m) ||
+        !std::isfinite(camera->far_m) || !std::isfinite(camera->aspect_override) ||
+        !std::isfinite(camera->jitter_ndc.x) || !std::isfinite(camera->jitter_ndc.y) || camera->near_m <= 0.0f ||
+        camera->projection_kind > static_cast<u8>(ENGINE_PROJECTION_ORTHOGRAPHIC)) {
+        return false;
+    }
+    const bool is_perspective = camera->projection_kind != static_cast<u8>(ENGINE_PROJECTION_ORTHOGRAPHIC);
+    constexpr f32 kMaxV2FovRad = 3.13f;
+    if (is_perspective && (camera->vfov_rad <= 0.0f || camera->vfov_rad >= kMaxV2FovRad)) return false;
+    if (camera->projection_kind == static_cast<u8>(ENGINE_PROJECTION_PERSPECTIVE_FINITE_REVERSE_Z) &&
+        camera->far_m <= camera->near_m) {
+        return false;
+    }
+    const f32 qnorm_sq = camera->orientation.x * camera->orientation.x + camera->orientation.y * camera->orientation.y +
+                         camera->orientation.z * camera->orientation.z + camera->orientation.w * camera->orientation.w;
+    constexpr f32 kMinQuatNormSq = 1e-6f;
+    if (qnorm_sq <= kMinQuatNormSq) return false;
+    const f32 inv_q = 1.0f / std::sqrt(qnorm_sq);
+    const Vec4 q{camera->orientation.x * inv_q, camera->orientation.y * inv_q, camera->orientation.z * inv_q,
+                 camera->orientation.w * inv_q};
+    constexpr f32 kDefaultV2Far = 500.0f;
+    constexpr f32 kDefaultV2Dist = 12.0f;
+    const f32 far_m = camera->far_m > camera->near_m ? camera->far_m : std::max(camera->near_m + 1.0f, kDefaultV2Far);
+    const f32 clamped_vfov = std::clamp(camera->vfov_rad > 0.0f ? camera->vfov_rad : 1.0471976f, 0.05f, 3.09f);
+    const f32 focal = 1.0f / std::tan(0.5f * clamped_vfov);
+    const f32 xx = q.x * q.x;
+    const f32 yy = q.y * q.y;
+    const f32 xz = q.x * q.z;
+    const f32 yz = q.y * q.z;
+    const f32 wx = q.w * q.x;
+    const f32 wy = q.w * q.y;
+    const Vec3 forward{-(2.0f * (xz + wy)), -(2.0f * (yz - wx)), -(1.0f - 2.0f * (xx + yy))};
+    const Vec3 eye = ToVec3(camera->position);
+    bridge->frame.camera = {
+        Vec3{eye.x + forward.x * kDefaultV2Dist, eye.y + forward.y * kDefaultV2Dist,
+             eye.z + forward.z * kDefaultV2Dist},
+        Vec3{0.0f},
+        q,
+        kDefaultV2Dist,
+        focal,
+        camera->near_m,
+        far_m,
+        camera->cut_epoch,
+        (camera->flags & ENGINE_WORLD_CAMERA_FLAG_ALLOW_WIDESCREEN) != 0u,
+        true,
+        eye,
+        camera->aspect_override > 0.0f ? camera->aspect_override : 0.0f,
+        Vec2{camera->jitter_ndc.x, camera->jitter_ndc.y},
+        camera->projection_kind,
+        true,
+    };
+    return true;
+}
+
+contract::MaterialHandle GameHost::CbCreateMaterial(void* host, const contract::MaterialDesc* desc) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || !desc || desc->abi_version != contract::kContractABIVersion ||
+        desc->struct_size < sizeof(contract::MaterialDesc) || !std::isfinite(desc->roughness) ||
+        !std::isfinite(desc->metallic) || !std::isfinite(desc->ior) || !std::isfinite(desc->alpha_cutoff) ||
+        !std::isfinite(desc->emissive_factor[0]) || !std::isfinite(desc->emissive_factor[1]) ||
+        !std::isfinite(desc->emissive_factor[2])) {
+        return 0u;
+    }
+    try {
+        constexpr f32 kDefaultIor = 1.5f;
+        const contract::MaterialHandle handle = bridge->next_material_id++;
+        bridge->retained_materials.emplace(
+            handle,
+            SceneMaterial{
+                .base_color_tex = desc->base_color_tex,
+                .normal_tex = desc->normal_tex,
+                .orm_tex = desc->orm_tex,
+                .emissive_tex = desc->emissive_tex,
+                .roughness = std::clamp(desc->roughness, 0.0f, 1.0f),
+                .metallic = std::clamp(desc->metallic, 0.0f, 1.0f),
+                .emissive_factor = {desc->emissive_factor[0], desc->emissive_factor[1], desc->emissive_factor[2]},
+                .ior = desc->ior > 0.0f ? desc->ior : kDefaultIor,
+                .alpha_cutoff = std::clamp(desc->alpha_cutoff, 0.0f, 1.0f),
+                .alpha_mode = desc->alpha_mode,
+                .blend_mode = desc->blend_mode,
+                .flags = desc->flags,
+            });
+        return handle;
+    } catch (...) {
+        return 0u;
+    }
+}
+
+void GameHost::CbDestroyMaterial(void* host, contract::MaterialHandle handle) noexcept {
+    try {
+        if (auto* bridge = FindActiveBridge(host, false); bridge && handle != 0u)
+            bridge->retained_materials.erase(handle);
+    } catch (...) {
+        return;
+    }
 }
 
 bool GameHost::CbSetEnvironment(void* host, const contract::SceneEnvironment* env) noexcept {

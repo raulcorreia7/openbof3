@@ -33,7 +33,8 @@ constexpr ModelMatrix4 kIdentityModel{
     basis.near_plane = std::max(kMinCameraDepth, cam.near_plane);
     basis.far_plane = std::max(basis.near_plane + 1.0f, cam.far_plane);
 
-    const f32 aspect = viewport.y > 0u ? static_cast<f32>(viewport.x) / static_cast<f32>(viewport.y) : kReferenceAspect;
+    f32 aspect = viewport.y > 0u ? static_cast<f32>(viewport.x) / static_cast<f32>(viewport.y) : kReferenceAspect;
+    if (cam.aspect_override > 0.0f) aspect = cam.aspect_override;
     const f32 focal = cam.focal_length > 0.0f ? cam.focal_length : kDefaultFocalScale;
     const Vec2 focals = ResolveSceneCameraFocals(focal, aspect, kReferenceAspect);
     basis.focal_x = focals.x;
@@ -51,7 +52,7 @@ constexpr ModelMatrix4 kIdentityModel{
                                 std::abs(q.z) < kDepthRangeEpsilon && std::abs(q.w - 1.0f) < kDepthRangeEpsilon);
     constexpr f32 kQuatUnitNormTolerance = 0.1f;
     if (norm_sq > kMinQuatNormSq && std::abs(norm_sq - 1.0f) < kQuatUnitNormTolerance &&
-        !(is_identity_q && has_angles)) {
+        (cam.has_world_position || !(is_identity_q && has_angles))) {
         const f32 xx = q.x * q.x;
         const f32 yy = q.y * q.y;
         const f32 zz = q.z * q.z;
@@ -64,9 +65,10 @@ constexpr ModelMatrix4 kIdentityModel{
         basis.right = {1.0f - 2.0f * (yy + zz), 2.0f * (xy + wz), 2.0f * (xz - wy)};
         basis.up = {2.0f * (xy - wz), 1.0f - 2.0f * (xx + zz), 2.0f * (yz + wx)};
         basis.forward = {-(2.0f * (xz + wy)), -(2.0f * (yz - wx)), -(1.0f - 2.0f * (xx + yy))};
-        basis.eye = {basis.target.x - basis.forward.x * basis.distance,
-                     basis.target.y - basis.forward.y * basis.distance,
-                     basis.target.z - basis.forward.z * basis.distance};
+        basis.eye = cam.has_world_position ? cam.position
+                                           : Vec3{basis.target.x - basis.forward.x * basis.distance,
+                                                  basis.target.y - basis.forward.y * basis.distance,
+                                                  basis.target.z - basis.forward.z * basis.distance};
         return basis;
     }
 

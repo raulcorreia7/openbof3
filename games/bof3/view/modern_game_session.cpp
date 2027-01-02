@@ -1228,15 +1228,8 @@ f64 ModernGameSession::AdvanceTime(f64 frame_dt_sec, const SessionInput& input) 
     return std::clamp(m_accumulator_sec / kFixedTickSecondsF64, 0.0, 1.0);
 }
 
-ModernRenderFrame ModernGameSession::Render(f64 alpha, u32 viewport_width, u32 viewport_height) const {
-    auto frame = RenderVisuals(alpha, viewport_width, viewport_height);
-    frame.audio = ProjectAudio();
-    return frame;
-}
-
-ModernRenderFrame ModernGameSession::RenderVisuals(f64 alpha, u32 viewport_width, u32 viewport_height,
-                                                   PreviewCamera preview_camera) const {
-    ModernRenderFrame frame{};
+void ModernGameSession::RenderVisualsInto(f64 alpha, u32 viewport_width, u32 viewport_height, ModernRenderFrame& frame,
+                                          PreviewCamera preview_camera) const {
     const auto active_phase = m_phases.Current();
 
     SceneProjectionInput sin{};
@@ -1263,8 +1256,8 @@ ModernRenderFrame ModernGameSession::RenderVisuals(f64 alpha, u32 viewport_width
     sin.fairy_village = &m_fairy_village.State();
 
     sin.preview_camera = preview_camera;
-    frame.scene = m_scene_projector.Project(sin, m_policy);
-    frame.shadows = m_shadow_projector.Project(frame.scene, sin.phase, m_policy);
+    m_scene_projector.ProjectInto(sin, m_policy, frame.scene);
+    m_shadow_projector.ProjectInto(frame.scene, sin.phase, m_policy, frame.shadows);
 
     UiProjectionInput uin{};
     uin.tick = m_tick_count;
@@ -1286,7 +1279,13 @@ ModernRenderFrame ModernGameSession::RenderVisuals(f64 alpha, u32 viewport_width
                          PhaseUiStateRefs{m_title_state, m_camp_state, m_shop_state, m_battle_state, m_world_map_state,
                                           m_fairy_village_state, m_cutscene_state, m_ending_state, m_field});
 
-    frame.ui = AudioUiProjector::ProjectUi(uin, m_policy);
+    AudioUiProjector::ProjectUiInto(uin, m_policy, frame.ui);
+}
+
+ModernRenderFrame ModernGameSession::Render(f64 alpha, u32 viewport_width, u32 viewport_height) const {
+    ModernRenderFrame frame{};
+    RenderVisualsInto(alpha, viewport_width, viewport_height, frame);
+    ProjectAudioInto(frame.audio);
     return frame;
 }
 
@@ -1312,8 +1311,9 @@ sim::RenderFrameOutput ModernGameSession::BuildRenderFrameOutput(f64 alpha, u32 
     return out;
 }
 
-AudioProjectionResult ModernGameSession::ProjectAudio() const {
-    return AudioUiProjector::ProjectAudio(m_pending_field_audio, m_pending_fishing_audio, m_phases.Current(), m_policy);
+void ModernGameSession::ProjectAudioInto(AudioProjectionResult& out) const {
+    AudioUiProjector::ProjectAudioInto(m_pending_field_audio, m_pending_fishing_audio, m_phases.Current(), m_policy,
+                                       out);
 }
 
 bool ModernGameSession::SubmitVisuals(const sdk::HostServiceTable& services,

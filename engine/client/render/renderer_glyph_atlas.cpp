@@ -7,25 +7,36 @@
 
 namespace client::internal {
 
+void GlyphAtlas::ConfigureMaxTextureDim(u32 max_dim) noexcept {
+    if (!m_glyphs.empty()) return;
+    const u32 target =
+        max_dim < kDefaultWidth ? kDefaultWidth : std::clamp(std::bit_floor(max_dim), kDefaultWidth, kMaxWidth);
+    if (target == m_width) return;
+    m_width = target;
+    m_pixels.assign(static_cast<usize>(m_width) * m_height, 0u);
+    m_dirty = true;
+    m_full_upload = true;
+}
+
 Opt<Glyph> GlyphAtlas::Find(u32 id, u32 font_index) {
     constexpr u32 kFontIndexShift = 32u;
     const u64 key = (u64{font_index} << kFontIndexShift) | u64{id};
     if (auto it = m_glyphs.find(key); it != m_glyphs.end()) return it->second;
     const auto bitmap = shaper.RasterizeGlyph(id, font_index);
-    if (!bitmap || bitmap->width >= kWidth) return std::nullopt;
-    if (m_x + bitmap->width >= kWidth) {
+    if (!bitmap || bitmap->width >= m_width) return std::nullopt;
+    if (m_x + bitmap->width >= m_width) {
         m_x = 1;
         m_y = m_bottom;
     }
     m_bottom = std::max(m_bottom, m_y + bitmap->height + 1);
     if (m_bottom > m_height) {
         m_height = std::bit_ceil(m_bottom);
-        m_pixels.resize(static_cast<usize>(kWidth) * m_height, 0u);
+        m_pixels.resize(static_cast<usize>(m_width) * m_height, 0u);
         m_full_upload = true;
     }
     for (u32 row = 0; row < bitmap->height; ++row) {
         for (u32 col = 0; col < bitmap->width; ++col) {
-            m_pixels[(m_y + row) * kWidth + m_x + col] = bitmap->coverage[row * bitmap->width + col];
+            m_pixels[(m_y + row) * m_width + m_x + col] = bitmap->coverage[row * bitmap->width + col];
         }
     }
     if (bitmap->height > 0u) {
@@ -41,14 +52,15 @@ Opt<Glyph> GlyphAtlas::Find(u32 id, u32 font_index) {
 
 bool GlyphAtlas::Upload(Device& device) {
     if (!m_dirty) return true;
+    ConfigureMaxTextureDim(device.CachedCapabilities().max_texture_dim);
     // A single full-coverage texel at (0, 0) lets solid shapes share draw calls with text.
     m_pixels.front() = kWhiteChannel;
     m_use_r8_format = device.CachedCapabilities().supports_r8_textures;
     const TextureFormat target_fmt = m_use_r8_format ? TextureFormat::R8Unorm : TextureFormat::RGBA8Unorm;
     const bool needs_realloc =
-        !texture.handle || texture.size != UVec2{kWidth, m_height} || texture.format != target_fmt;
+        !texture.handle || texture.size != UVec2{m_width, m_height} || texture.format != target_fmt;
     if (needs_realloc) {
-        if (!texture.Resize(device, {kWidth, m_height}, false, target_fmt)) return false;
+        if (!texture.Resize(device, {m_width, m_height}, false, target_fmt)) return false;
         m_full_upload = true;
     }
 
@@ -59,9 +71,9 @@ bool GlyphAtlas::Upload(Device& device) {
         } else {
             // Destination-offset dirty-row upload retains unchanged glyphs without full atlas re-upload.
             const u32 dirty_rows = m_dirty_y_max - m_dirty_y_min;
-            const usize byte_offset = static_cast<usize>(m_dirty_y_min) * kWidth;
-            const usize byte_count = static_cast<usize>(dirty_rows) * kWidth;
-            const rhi::TextureRegionUpload region{0u, m_dirty_y_min, kWidth, dirty_rows};
+            const usize byte_offset = static_cast<usize>(m_dirty_y_min) * m_width;
+            const usize byte_count = static_cast<usize>(dirty_rows) * m_width;
+            const rhi::TextureRegionUpload region{0u, m_dirty_y_min, m_width, dirty_rows};
             ok = device.UploadTextureRegionR8(texture.handle, region,
                                               std::as_bytes(std::span{m_pixels}.subspan(byte_offset, byte_count)));
         }

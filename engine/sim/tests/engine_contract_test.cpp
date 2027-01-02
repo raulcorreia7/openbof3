@@ -469,4 +469,104 @@ TEST_CASE("engine_contract: draw_2d, v1.1 subtables, exec_dev_command, and submi
     host.Unload();
 }
 
+TEST_CASE("engine_contract: canonical world_camera, retained materials, and wrapped draw_text") {
+    SimRuntime world;
+    GameHost host{world};
+    auto& br = world.Bridge();
+    const auto& svc = host.Services();
+    REQUIRE(host.LoadStatic(&GetPlayModule));
+
+    const contract::HostServices hs{&svc};
+    REQUIRE(contract::SupportsWorldCamera(&svc));
+    REQUIRE(contract::SupportsMaterials(&svc));
+
+    // Canonical EngineWorldCamera acceptance & malformed rejection.
+    EngineWorldCamera cam{};
+    cam.abi_version = ENGINE_CONTRACT_ABI_VERSION;
+    cam.struct_size = static_cast<u32>(sizeof(EngineWorldCamera));
+    cam.projection_kind = ENGINE_PROJECTION_PERSPECTIVE_FINITE_REVERSE_Z;
+    cam.flags = ENGINE_WORLD_CAMERA_FLAG_ALLOW_WIDESCREEN;
+    cam.position = {1.5f, 4.0f, 9.25f};
+    cam.orientation = {0.0f, 0.0f, 0.0f, 1.0f};
+    cam.vfov_rad = 0.78539816f;
+    cam.aspect_override = 16.0f / 9.0f;
+    cam.near_m = 0.25f;
+    cam.far_m = 200.0f;
+    cam.cut_epoch = 7u;
+    REQUIRE(svc.render->set_world_camera(svc.host, &cam));
+    CHECK(br.frame.camera.active);
+    CHECK(br.frame.camera.has_world_position);
+    CHECK(br.frame.camera.position.x == doctest::Approx(1.5f));
+    CHECK(br.frame.camera.position.y == doctest::Approx(4.0f));
+    CHECK(br.frame.camera.position.z == doctest::Approx(9.25f));
+    CHECK(br.frame.camera.aspect_override == doctest::Approx(16.0f / 9.0f));
+    CHECK(br.frame.camera.cut_epoch == 7u);
+    CHECK(br.frame.camera.focal_length == doctest::Approx(1.0f / std::tan(0.5f * cam.vfov_rad)));
+
+    EngineWorldCamera bad_cam = cam;
+    bad_cam.orientation = {0.0f, 0.0f, 0.0f, 0.0f};
+    CHECK_FALSE(svc.render->set_world_camera(svc.host, &bad_cam));
+    bad_cam = cam;
+    bad_cam.vfov_rad = 0.0f;
+    CHECK_FALSE(svc.render->set_world_camera(svc.host, &bad_cam));
+    bad_cam = cam;
+    bad_cam.near_m = 250.0f;
+    CHECK_FALSE(svc.render->set_world_camera(svc.host, &bad_cam));
+    bad_cam = cam;
+    bad_cam.position.x = std::nanf("");
+    CHECK_FALSE(svc.render->set_world_camera(svc.host, &bad_cam));
+
+    // Retained EngineMaterialHandle lifecycle.
+    EngineMaterialDesc mat{};
+    mat.abi_version = ENGINE_CONTRACT_ABI_VERSION;
+    mat.struct_size = static_cast<u32>(sizeof(EngineMaterialDesc));
+    mat.base_color_tex = 42u;
+    mat.metallic = 0.1f;
+    mat.roughness = 0.65f;
+    mat.ior = 1.5f;
+    mat.alpha_mode = ENGINE_MATERIAL_ALPHA_MASK;
+    mat.alpha_cutoff = 0.5f;
+    const EngineMaterialHandle mh = svc.render->create_material(svc.host, &mat);
+    REQUIRE(mh != 0u);
+    const auto mat_it = br.retained_materials.find(mh);
+    REQUIRE(mat_it != br.retained_materials.end());
+    CHECK(mat_it->second.base_color_tex == 42u);
+    CHECK(mat_it->second.roughness == doctest::Approx(0.65f));
+    svc.render->destroy_material(svc.host, mh);
+    CHECK(br.retained_materials.find(mh) == br.retained_materials.end());
+
+    EngineMaterialDesc bad_mat = mat;
+    bad_mat.roughness = std::nanf("");
+    CHECK(svc.render->create_material(svc.host, &bad_mat) == 0u);
+
+    // Prefix compatibility probe for older EngineRender tables.
+    EngineRender old_r = *svc.render;
+    old_r.struct_size = static_cast<u32>(offsetof(EngineRender, set_world_camera));
+    EngineServices old_s = svc;
+    old_s.render = &old_r;
+    CHECK_FALSE(contract::SupportsWorldCamera(&old_s));
+    CHECK_FALSE(contract::SupportsMaterials(&old_s));
+
+    // Multi-line DrawText uses stack-backed WrapTextLinesInto cleanly.
+    const StrView wrapped_text = "One two three four five six";
+    contract::UiTextDraw td{};
+    td.struct_size = static_cast<u32>(sizeof(contract::UiTextDraw));
+    td.utf8 = wrapped_text.data();
+    td.utf8_size = wrapped_text.size();
+    td.x = 16.0f;
+    td.y = 24.0f;
+    td.box_width = 64.0f;
+    td.box_height = 60.0f;
+    td.viewport_w = 320u;
+    td.viewport_h = 240u;
+    td.font_scale = 1.0f;
+    td.color = {1.0f, 1.0f, 1.0f, 1.0f};
+    td.flags = contract::kUiTextFlagWrap;
+    td.layer = 100u;
+    br.frame.labels.clear();
+    REQUIRE(hs.UI().DrawText(td));
+    CHECK(br.frame.labels.size() >= 2u);
+    host.Unload();
+}
+
 } // namespace

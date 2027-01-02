@@ -876,11 +876,15 @@ public:
     }
 
     [[nodiscard]] ModernGameSession& Game() { return *m_session; }
-    [[nodiscard]] ModernRenderFrame RenderFrame(f64 alpha, u32 width, u32 height, bool reframe) {
+    [[nodiscard]] const ModernRenderFrame& RenderFrame(f64 alpha, u32 width, u32 height, bool reframe) {
         m_view = {alpha, width, height, reframe};
-        auto frame = m_session->RenderVisuals(alpha, width, height, {m_focus, reframe});
-        m_lens.emplace(frame.scene);
-        return frame;
+        m_session->RenderVisualsInto(alpha, width, height, m_render_frame, {m_focus, reframe});
+        m_lens.emplace(m_render_frame.scene);
+        return m_render_frame;
+    }
+    [[nodiscard]] const AudioProjectionResult& ProjectAudioFrame() {
+        m_session->ProjectAudioInto(m_audio_frame);
+        return m_audio_frame;
     }
 
     [[nodiscard]] Str Query(StrView domain) const {
@@ -1145,9 +1149,9 @@ private:
             return CommandResult::Err("field_project X Y Z [MODEL_ID]");
         if (m_session->Phases().Current() != GamePhase::Field || !m_view.height || !m_view.width)
             return CommandResult::Err("render a mounted field first");
-        const auto frame =
-            m_session->RenderVisuals(m_view.alpha, m_view.width, m_view.height, {m_focus, m_view.reframe});
-        return ProjectField(frame.scene, at, model);
+        m_session->RenderVisualsInto(m_view.alpha, m_view.width, m_view.height, m_render_frame,
+                                     {m_focus, m_view.reframe});
+        return ProjectField(m_render_frame.scene, at, model);
     }
     CommandResult Pick(StrView args) {
         const auto* area = m_session->SceneView().AttachedArea(m_session->Field().CurrentAreaId());
@@ -1158,9 +1162,9 @@ private:
         if (!NextScalar(args, x) || !NextScalar(args, y) || !::core::TrimAscii(args).empty() || x < 0 || x > 1 ||
             y < 0 || y > 1)
             return CommandResult::Err("field_pick X Y (normalized viewport)");
-        const auto frame =
-            m_session->RenderVisuals(m_view.alpha, m_view.width, m_view.height, {m_focus, m_view.reframe});
-        return PickField(frame.scene, *area, x, y);
+        m_session->RenderVisualsInto(m_view.alpha, m_view.width, m_view.height, m_render_frame,
+                                     {m_focus, m_view.reframe});
+        return PickField(m_render_frame.scene, *area, x, y);
     }
 
     CommandResult SetFieldCamera(StrView args) {
@@ -1278,6 +1282,8 @@ private:
     MountedDisc m_disc;
     std::vector<byte> m_executable;
     std::unique_ptr<ModernGameSession> m_session = std::make_unique<ModernGameSession>();
+    ModernRenderFrame m_render_frame{};
+    AudioProjectionResult m_audio_frame{};
     sim::DevCommandRegistry m_commands;
 };
 
@@ -1308,7 +1314,10 @@ template <class Fn> bool WithSession(const Host* host, Fn&& fn) noexcept {
         if (!session->Start(host)) return false;
         if (sdk::SupportsUI(host)) {
             auto& game = session->Game();
-            const auto frame = game.RenderVisuals(0.0);
+            constexpr u32 kInitialUiWidth = 1280u;
+            constexpr u32 kInitialUiHeight = 720u;
+            ModernRenderFrame frame{};
+            game.RenderVisualsInto(0.0, kInitialUiWidth, kInitialUiHeight, frame);
             if (!game.AudioUiView().SubmitUiBindings(*host, frame.ui)) return false;
         }
         std::construct_at(slot, std::move(session));
@@ -1329,7 +1338,7 @@ void Tick(const Host* host, f64) noexcept {
         if (!sdk::HostServices{host}.Presentation().ReadInput(&raw)) return false;
         auto& game = instance.Game();
         game.Step(TranslateInput(raw, game.Phases().Current()));
-        return !sdk::SupportsAudio(host) || AudioUiProjector::SubmitToAudio(*host, game.ProjectAudio());
+        return !sdk::SupportsAudio(host) || AudioUiProjector::SubmitToAudio(*host, instance.ProjectAudioFrame());
     });
 }
 
@@ -1339,7 +1348,9 @@ void Tick(const Host* host, f64) noexcept {
     const auto* leader = game.Phases().Current() == GamePhase::WorldMap ? nullptr : game.Field().Leader();
     const auto cells = [](i32 fixed) { return static_cast<f32>(fixed) / sim_field::kCoordOne; };
     const auto area = frame.scene.area_id;
-    const auto location = std::format("area{:03}", area);
+    constexpr usize kLocationBufSize = 24u;
+    std::array<char, kLocationBufSize> location{};
+    (void)std::snprintf(location.data(), location.size(), "area%03u", area);
     const std::array<sdk::HudCounter, 4> counters{{
         {"ticks", static_cast<usize>(game.TickCount())},
         {"area_id", area},
@@ -1348,7 +1359,7 @@ void Tick(const Host* host, f64) noexcept {
     }};
     sdk::FrameHUD hud{};
     hud.active_mode = frame.ui.phase_name.c_str();
-    hud.location = location.c_str();
+    hud.location = location.data();
     hud.pos_x = cells(leader ? leader->x_fixed : world.x_fixed);
     hud.pos_y = cells(leader ? leader->y_fixed : world.y_fixed);
     hud.pos_z = leader ? cells(leader->z_fixed) : 0.0f;
@@ -1363,7 +1374,7 @@ void Render(const Host* host, f64 alpha) noexcept {
         if (!sdk::HostServices{host}.Presentation().ReadInput(&raw) || !raw.width || !raw.height) return false;
         auto& game = instance.Game();
         const bool reframe = !game.IsVanilla() && (host->capability_flags & sdk::kServiceCapPreviewReframing) != 0u;
-        const auto frame = instance.RenderFrame(alpha, raw.width, raw.height, reframe);
+        const auto& frame = instance.RenderFrame(alpha, raw.width, raw.height, reframe);
         return game.SubmitVisuals(*host, frame) && SubmitTelemetry(host, game, frame);
     });
 }

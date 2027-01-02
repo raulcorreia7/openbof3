@@ -28,7 +28,8 @@ void GameHost::InitServiceTables() noexcept {
         &GameHost::CbDrawRetainedMeshes, &GameHost::CbCaptureBackdrop,
         &GameHost::CbSubmitDrawMeta,     &internal::CbSubmitVfxCues,
         &internal::CbSubmitLocalLights,  &internal::CbSubmitShadowCasters,
-        &internal::CbSubmitAuras,
+        &internal::CbSubmitAuras,        &GameHost::CbSetWorldCamera,
+        &GameHost::CbCreateMaterial,     &GameHost::CbDestroyMaterial,
     };
     if (!m_runtime.Bridge().supports_shadow_casters) m_render_services.submit_shadow_casters = nullptr;
     m_audio_services = {

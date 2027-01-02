@@ -3,11 +3,12 @@
 #include <engine/platform/vm.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <utility>
 
-#if defined(ENGINE_ALLOCATOR_MIMALLOC)
+#ifdef ENGINE_ALLOCATOR_MIMALLOC
   #include <mimalloc.h>
 #endif
 
@@ -183,7 +184,7 @@ ZStrView Arena::DupString(StrView text) noexcept {
     return ZStrView{dst, text.size()};
 }
 
-ZStrView Arena::Format(cstr fmt, ...) noexcept {
+ZStrView Arena::Format(cstr fmt, ...) noexcept { // NOLINT(modernize-avoid-variadic-functions)
     if (fmt == nullptr) return {};
     va_list args;
     va_start(args, fmt);
@@ -272,7 +273,7 @@ void FrameArena::swap(bool decommit_excess) noexcept {
 }
 
 void PurgeHeapMemory() noexcept {
-#if defined(ENGINE_ALLOCATOR_MIMALLOC)
+#ifdef ENGINE_ALLOCATOR_MIMALLOC
     mi_collect(true);
 #endif
 }
@@ -281,11 +282,20 @@ void PurgeHeapMemory() noexcept {
 
 namespace core {
 
+namespace {
+std::atomic<u64> g_heap_alloc_count{0u};
+} // namespace
+
+u64 HeapAllocCount() noexcept {
+    return g_heap_alloc_count.load(std::memory_order_relaxed);
+}
+
 void* HeapAlloc(usize size, usize align) noexcept {
     if (!IsPowerOfTwo(align)) return nullptr;
+    g_heap_alloc_count.fetch_add(1u, std::memory_order_relaxed);
     const usize eff_align = std::max(align, alignof(void*));
     const usize req_size = size == 0u ? eff_align : size;
-#if defined(ENGINE_ALLOCATOR_MIMALLOC)
+#ifdef ENGINE_ALLOCATOR_MIMALLOC
     return mi_malloc_aligned(req_size, eff_align);
 #else
     return platform::memory::Alloc(req_size, eff_align);
@@ -293,7 +303,7 @@ void* HeapAlloc(usize size, usize align) noexcept {
 }
 
 void HeapFree(void* ptr) noexcept {
-#if defined(ENGINE_ALLOCATOR_MIMALLOC)
+#ifdef ENGINE_ALLOCATOR_MIMALLOC
     mi_free(ptr);
 #else
     platform::memory::Free(ptr);

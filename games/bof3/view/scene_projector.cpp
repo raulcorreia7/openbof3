@@ -1,3 +1,4 @@
+#include <bof3/adapter/legacy_coord_adapter.hpp>
 #include <bof3/assets/schema/map_geometry.hpp>
 #include <bof3/sim/battle/battle_types.hpp>
 #include <bof3/sim/field/field_camera.hpp>
@@ -15,7 +16,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
-#include <format>
+#include <cstdio>
 #include <numbers>
 #include <utility>
 
@@ -38,10 +39,13 @@ inline constexpr u32 kWorldMapDefaultAreaId = 16u;
 inline constexpr u32 kBattleDefaultAreaId = 20u;
 inline constexpr u32 kFairyDefaultAreaId = 160u;
 
+inline constexpr usize kEmiPathBufSize = 64u;
+
 struct AreaAssetBindings {
     u64 tex_id = 0u;
     u64 clut_id = 0u;
-    Str emi_path{};
+    std::array<char, kEmiPathBufSize> emi_path_buf{};
+    StrView emi_path{};
     const data::AreaPrototype* area_proto = nullptr;
     const CachedEmiAreaAsset* attached_emi = nullptr;
     const AttachedAssetCache* assets = nullptr;
@@ -160,7 +164,7 @@ void EmitPrismMesh(ProjectedSceneFrame& out, const PrismMeshDesc& desc, const Su
     out.AppendQuadWithTbn(v_off, {{{x1, y0, z1}, {x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1}}}, uvs, mat.srgb_albedo);
     out.AppendQuadWithTbn(v_off, {{{x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0}}}, uvs, mat.srgb_albedo);
 
-    ProjectedAreaMesh area_mesh{};
+    ProjectedAreaMesh& area_mesh = out.EmplaceAreaMesh();
     area_mesh.draw_id = desc.draw_id;
     area_mesh.vertex_offset = v_off;
     area_mesh.vertex_count = out.vertices.size() - v_off;
@@ -172,8 +176,7 @@ void EmitPrismMesh(ProjectedSceneFrame& out, const PrismMeshDesc& desc, const Su
     area_mesh.is_occluder = desc.is_occluder;
     area_mesh.casts_shadow = desc.is_occluder;
     area_mesh.clut_palette_id = desc.clut_id;
-    area_mesh.source_emi_path = Str{desc.source_emi};
-    out.area_meshes.push_back(std::move(area_mesh));
+    area_mesh.source_emi_path.assign(desc.source_emi.data(), desc.source_emi.size());
 }
 
 constexpr u32 kCellTypeShift = static_cast<u32>(std::countr_zero(kCellCodeTypeMask));
@@ -234,11 +237,14 @@ void TileGrid::AppendLayer(usize layer, const AreaAssetBindings& bindings, const
     mesh.is_occluder = raised;
     mesh.casts_shadow = raised;
     mesh.clut_palette_id = bindings.clut_id;
-    mesh.source_emi_path = bindings.emi_path;
     const auto palette = std::ranges::find(out.clut_palettes, mesh.clut_palette_id, &ProjectedClutAtlas::palette_id);
     if (palette != out.clut_palettes.end() && layer < palette->row_count) mesh.clut_row = static_cast<u16>(layer);
     mesh.asset_source = source;
-    out.area_meshes.push_back(std::move(mesh));
+    auto& dst = out.EmplaceAreaMesh();
+    auto reused_path = std::move(dst.source_emi_path);
+    reused_path.assign(bindings.emi_path.data(), bindings.emi_path.size());
+    dst = std::move(mesh);
+    dst.source_emi_path = std::move(reused_path);
 }
 
 [[nodiscard]] TileGrid SampleMapTiles(const sim_field::FieldMapGrid& map, std::vector<sim_field::FieldTile>& tiles) {
@@ -332,29 +338,69 @@ void TileGrid::AppendLayer(usize layer, const AreaAssetBindings& bindings, const
     });
 }
 
-void AppendClutIfMissing(ProjectedSceneFrame& out, ProjectedClutAtlas clut) {
-    const bool exists = std::ranges::contains(out.clut_palettes, clut.palette_id, &ProjectedClutAtlas::palette_id);
-    if (!exists) out.clut_palettes.push_back(std::move(clut));
+void AppendClutIfMissing(ProjectedSceneFrame& out, const ProjectedClutAtlas& clut) {
+    if (std::ranges::contains(out.clut_palettes, clut.palette_id, &ProjectedClutAtlas::palette_id)) return;
+    auto& dst = out.EmplaceClut();
+    dst.palette_id = clut.palette_id;
+    dst.area_id = clut.area_id;
+    dst.row_count = clut.row_count;
+    dst.colors_per_row = clut.colors_per_row;
+    dst.source = clut.source;
+    dst.source_emi_path.assign(clut.source_emi_path.data(), clut.source_emi_path.size());
+    dst.rgba8888.assign(clut.rgba8888.begin(), clut.rgba8888.end());
 }
 
-void AppendTextureIfMissing(ProjectedSceneFrame& out, ProjectedTextureAtlas tex) {
-    const bool exists = std::ranges::contains(out.textures, tex.texture_id, &ProjectedTextureAtlas::texture_id);
-    if (!exists) out.textures.push_back(std::move(tex));
+void AppendTextureIfMissing(ProjectedSceneFrame& out, const ProjectedTextureAtlas& tex) {
+    if (std::ranges::contains(out.textures, tex.texture_id, &ProjectedTextureAtlas::texture_id)) return;
+    auto& dst = out.EmplaceTexture();
+    dst.texture_id = tex.texture_id;
+    dst.revision = tex.revision;
+    dst.clut_palette_id = tex.clut_palette_id;
+    dst.area_id = tex.area_id;
+    dst.width = tex.width;
+    dst.height = tex.height;
+    dst.format = tex.format;
+    dst.tim_bpp = tex.tim_bpp;
+    dst.nearest = tex.nearest;
+    dst.source = tex.source;
+    dst.source_emi_path.assign(tex.source_emi_path.data(), tex.source_emi_path.size());
+    dst.shared_pixels = tex.shared_pixels;
+    if (!dst.shared_pixels) dst.pixels.assign(tex.pixels.begin(), tex.pixels.end());
 }
 
 constexpr u32 kCatalogBitsPerIndex = 4u;
 constexpr u32 kCatalogColors = 1u << kCatalogBitsPerIndex;
 constexpr u32 kCatalogExtent = 32u;
 
-[[nodiscard]] ProjectedClutAtlas BuildCatalogClut(u64 palette_id, u32 area_id, StrView source_emi,
-                                                  sdk::ColorRGBA base_tint, sdk::ColorRGBA accent_tint) {
-    ProjectedClutAtlas clut{};
+[[nodiscard]] const std::shared_ptr<const std::vector<::core::byte>>& CatalogIndexedPixels(u32 area_id) {
+    constexpr u32 kColorCount = kCatalogColors - 1u;
+    static const auto patterns = [] {
+        std::array<std::shared_ptr<const std::vector<::core::byte>>, kColorCount> table{};
+        for (u32 phase = 0u; phase < kColorCount; ++phase) {
+            auto pixels = std::make_shared<std::vector<::core::byte>>(usize{kCatalogExtent} * kCatalogExtent);
+            for (u32 y = 0u; y < kCatalogExtent; ++y) {
+                for (u32 x = 0u; x < kCatalogExtent; ++x) {
+                    const u8 idx = static_cast<u8>(1u + (((x >> 2u) + (y >> 2u) + phase) % kColorCount));
+                    (*pixels)[usize{y} * kCatalogExtent + x] = static_cast<::core::byte>(idx);
+                }
+            }
+            table[phase] = std::move(pixels);
+        }
+        return table;
+    }();
+    return patterns[area_id % kColorCount];
+}
+
+void AppendCatalogClutIfMissing(ProjectedSceneFrame& out, u64 palette_id, u32 area_id, StrView source_emi,
+                                sdk::ColorRGBA base_tint, sdk::ColorRGBA accent_tint) {
+    if (std::ranges::contains(out.clut_palettes, palette_id, &ProjectedClutAtlas::palette_id)) return;
+    auto& clut = out.EmplaceClut();
     clut.palette_id = palette_id;
     clut.area_id = area_id;
     clut.row_count = 1u;
     clut.colors_per_row = kCatalogColors;
     clut.source = AssetDescriptorSource::CatalogMetadata;
-    clut.source_emi_path = Str{source_emi};
+    clut.source_emi_path.assign(source_emi.data(), source_emi.size());
     clut.rgba8888.resize(kCatalogColors, 0u);
     clut.rgba8888[0u] = 0u; // PS1 index 0 transparent
     constexpr f32 kAccentStrength = 0.45f;
@@ -368,12 +414,12 @@ constexpr u32 kCatalogExtent = 32u;
                                          channel(base_tint.b, accent_tint.b)}
                                .PackRgba8();
     }
-    return clut;
 }
 
-[[nodiscard]] ProjectedTextureAtlas BuildCatalogIndexedTexture(u64 texture_id, u64 palette_id, u32 area_id,
-                                                               StrView source_emi, u32 width, u32 height) {
-    ProjectedTextureAtlas tex{};
+void AppendCatalogIndexedTextureIfMissing(ProjectedSceneFrame& out, u64 texture_id, u64 palette_id, u32 area_id,
+                                          StrView source_emi, u32 width, u32 height) {
+    if (std::ranges::contains(out.textures, texture_id, &ProjectedTextureAtlas::texture_id)) return;
+    auto& tex = out.EmplaceTexture();
     tex.texture_id = texture_id;
     tex.revision = static_cast<u64>(area_id) + 1u;
     tex.clut_palette_id = palette_id;
@@ -384,7 +430,11 @@ constexpr u32 kCatalogExtent = 32u;
     tex.tim_bpp = kCatalogBitsPerIndex;
     tex.nearest = true;
     tex.source = AssetDescriptorSource::CatalogMetadata;
-    tex.source_emi_path = Str{source_emi};
+    tex.source_emi_path.assign(source_emi.data(), source_emi.size());
+    if (width == kCatalogExtent && height == kCatalogExtent) {
+        tex.shared_pixels = CatalogIndexedPixels(area_id);
+        return;
+    }
     tex.pixels.resize(static_cast<usize>(width) * static_cast<usize>(height));
     for (u32 y = 0u; y < height; ++y) {
         for (u32 x = 0u; x < width; ++x) {
@@ -392,7 +442,6 @@ constexpr u32 kCatalogExtent = 32u;
             tex.pixels[static_cast<usize>(y) * width + x] = static_cast<::core::byte>(idx);
         }
     }
-    return tex;
 }
 
 void PopulatePhaseCatalogTile(sim_world::GamePhase phase, u32 cx, u32 cy, u32 grid_w, u32 grid_h,
@@ -484,7 +533,7 @@ void EmitAttachedTmdMesh(const CachedTmdMesh& tmd, const EnhancementPolicy& poli
 
     SurfaceMaterialSpec mat = BuildTileMaterial(static_cast<u8>(sim_field::CellType::Prop), policy);
     mat.albedo_tex_id = bindings.tex_id;
-    ProjectedAreaMesh am{};
+    ProjectedAreaMesh& am = out.EmplaceAreaMesh();
     am.draw_id = tmd.mesh_id;
     am.vertex_offset = v_off;
     am.vertex_count = tmd.vertices.size();
@@ -497,8 +546,7 @@ void EmitAttachedTmdMesh(const CachedTmdMesh& tmd, const EnhancementPolicy& poli
     am.casts_shadow = true;
     am.clut_palette_id = bindings.clut_id;
     am.asset_source = AssetDescriptorSource::RetailTmdBinary;
-    am.source_emi_path = tmd.source_path;
-    out.area_meshes.push_back(std::move(am));
+    am.source_emi_path.assign(tmd.source_path.data(), tmd.source_path.size());
 }
 
 void FinalizeMeshDraws(ProjectedSceneFrame& out) {
@@ -562,19 +610,20 @@ void FinalizeMeshDraws(ProjectedSceneFrame& out) {
 }
 
 void EmitCompositionLayers(const ActorVisualSnapshot& curr, sdk::Float3 pos, sdk::Float2 base_size,
-                           const modding::SpriteCompositionResult& comp, bool behind_pass, bool& inherit_shadow,
-                           ProjectedSceneFrame& out) {
-    for (const auto& layer : comp.layers) {
-        if (layer.op == modding::SpriteCompositionOp::Suppress) continue;
-        const bool is_behind = (layer.layer_order == modding::SpriteLayerOrder::Behind);
+                           const modding::SpriteCompositionInput& cin, const modding::SpriteCompositionPlan& plan,
+                           bool behind_pass, bool& inherit_shadow, ProjectedSceneFrame& out) {
+    for (const auto& transform : plan.transforms) {
+        if (transform.tile == nullptr || transform.tile->op == modding::SpriteCompositionOp::Suppress) continue;
+        const bool is_behind = (transform.tile->layer_order == modding::SpriteLayerOrder::Behind);
         if (is_behind != behind_pass) continue;
-        const sdk::Float3 lpos{pos.x + layer.stitched_x * 0.03125f, pos.y + layer.stitched_y * 0.03125f,
-                               pos.z + layer.z_bias * 0.01f};
-        const sdk::Float2 lsize{base_size.x * layer.scale_x, base_size.y * layer.scale_y};
-        out.sprites.push_back(
-            MakeActorSpriteDraw(curr, lpos, lsize, {layer.uv_min_x, layer.uv_min_y}, {layer.uv_max_x, layer.uv_max_y},
-                                behind_pass ? kActorLayer - 1u : kActorLayer + 1u, layer.flip_x, layer.alpha));
-        if (!layer.material.inherit_shadow) inherit_shadow = false;
+        const auto placement = modding::PlaceSpriteLayer(cin, transform);
+        const sdk::Float3 lpos{pos.x + placement.stitched_x * 0.03125f, pos.y + placement.stitched_y * 0.03125f,
+                               pos.z + transform.z_bias * 0.01f};
+        const sdk::Float2 lsize{base_size.x * transform.scale_x, base_size.y * transform.scale_y};
+        out.sprites.push_back(MakeActorSpriteDraw(
+            curr, lpos, lsize, {placement.uv_min_x, placement.uv_min_y}, {placement.uv_max_x, placement.uv_max_y},
+            behind_pass ? kActorLayer - 1u : kActorLayer + 1u, placement.flip_x, transform.alpha));
+        if (!transform.tile->material.inherit_shadow) inherit_shadow = false;
     }
 }
 
@@ -594,9 +643,9 @@ void BindCatalogActorAtlas(ActorVisualSnapshot& actor, StrView emi_path, Project
     if (actor.role == VisualActorRole::BattleEnemy) base_tint = kEnemyTint;
     if (actor.role == VisualActorRole::FishingFish) base_tint = kFishTint;
     constexpr sdk::ColorRGBA kHighlight{0.92f, 0.88f, 0.78f, 1.0f};
-    AppendClutIfMissing(out, BuildCatalogClut(actor.palette_id, actor.area_id, emi_path, base_tint, kHighlight));
-    AppendTextureIfMissing(out, BuildCatalogIndexedTexture(actor.texture_id, actor.palette_id, actor.area_id, emi_path,
-                                                           kCatalogExtent, kCatalogExtent));
+    AppendCatalogClutIfMissing(out, actor.palette_id, actor.area_id, emi_path, base_tint, kHighlight);
+    AppendCatalogIndexedTextureIfMissing(out, actor.texture_id, actor.palette_id, actor.area_id, emi_path,
+                                         kCatalogExtent, kCatalogExtent);
 }
 
 struct SpritePose {
@@ -643,7 +692,7 @@ SpritePose BindFieldClip(ActorVisualSnapshot& actor, const assets::import::Field
         AttachedAssetCache::Key(kSpriteTextureDomain, clip.source, (u64{clip.actor_id} << kActorShift) | clip.slot);
     actor.palette_id = 0u;
     if (!std::ranges::contains(out.textures, actor.texture_id, &ProjectedTextureAtlas::texture_id)) {
-        auto& tex = out.textures.emplace_back();
+        auto& tex = out.EmplaceTexture();
         tex.texture_id = actor.texture_id;
         tex.revision = clip.revision;
         tex.area_id = actor.area_id;
@@ -652,7 +701,7 @@ SpritePose BindFieldClip(ActorVisualSnapshot& actor, const assets::import::Field
         constexpr u8 kSpriteBits = 8u;
         tex.tim_bpp = kSpriteBits;
         tex.source = AssetDescriptorSource::RetailEmiArchive;
-        tex.source_emi_path = clip.source;
+        tex.source_emi_path.assign(clip.source.data(), clip.source.size());
         tex.shared_pixels = clip.pixels;
     }
     const f32 x = static_cast<f32>(clip.origin_x) / width;
@@ -661,9 +710,9 @@ SpritePose BindFieldClip(ActorVisualSnapshot& actor, const assets::import::Field
 }
 
 void AppendBillboardAndMeta(const ActorVisualSnapshot& curr, sdk::Float3 pos, f32 ground_y, Vec3 camera_pos,
-                            usize first_sprite, const modding::SpriteCompositionResult& comp, bool inherit_shadow,
+                            usize first_sprite, const modding::SpriteCompositionPlan& plan, bool inherit_shadow,
                             const SpritePose& pose, ProjectedSceneFrame& out) {
-    ProjectedBillboardActor bb{};
+    ProjectedBillboardActor& bb = out.EmplaceBillboardActor();
     bb.entity_id = curr.entity_id;
     bb.role = curr.role;
     bb.position = pos;
@@ -678,17 +727,16 @@ void AppendBillboardAndMeta(const ActorVisualSnapshot& curr, sdk::Float3 pos, f3
     bb.panel_index = curr.panel_index;
     bb.first_sprite_index = first_sprite;
     bb.sprite_count = out.sprites.size() - first_sprite;
-    bb.composition_layer_count = comp.layers.size();
-    bb.parent_suppressed = comp.suppress_parent;
+    bb.composition_layer_count = plan.transforms.size();
+    bb.parent_suppressed = plan.suppress_parent;
     bb.inherit_shadow = inherit_shadow;
     bb.grounded = curr.grounded;
     bb.alpha_cutout_threshold = kAlphaCutoutDefault;
     bb.palette_id = curr.palette_id;
     bb.palette_row = curr.palette_row;
-    bb.sprite_source_id = pose.source;
+    bb.sprite_source_id.assign(pose.source.data(), pose.source.size());
     bb.uv_min = pose.uv_min;
     bb.uv_max = pose.uv_max;
-    out.billboard_actors.push_back(std::move(bb));
 
     sdk::DrawMeta meta{};
     meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
@@ -725,8 +773,7 @@ SpritePose ResolveActorPose(ActorVisualSnapshot& actor, const SceneProjectionInp
         if (const auto it = sprites.find(actor.character_id); it != sprites.end()) {
             actor.texture_id = it->second.texture_id;
             actor.palette_id = 0;
-            if (!std::ranges::contains(out.textures, actor.texture_id, &ProjectedTextureAtlas::texture_id))
-                out.textures.push_back(it->second);
+            AppendTextureIfMissing(out, it->second);
             return SpritePose{"assets/sprites"};
         }
     }
@@ -736,7 +783,7 @@ SpritePose ResolveActorPose(ActorVisualSnapshot& actor, const SceneProjectionInp
 void ProjectSingleActor(const ActorVisualSnapshot& curr_in, const ActorVisualSnapshot* prev,
                         const SceneProjectionInput& input, bool use_comp, f32 interp_t, Vec3 camera_pos,
                         Span<const modding::SpriteJointBox> present_joints, const AreaAssetBindings& bindings,
-                        ProjectedSceneFrame& out) {
+                        modding::SpriteCompositionPlan& plan, ProjectedSceneFrame& out) {
     ActorVisualSnapshot curr = curr_in;
     const auto pose = ResolveActorPose(curr, input, bindings, out, use_comp);
     auto pos = curr.position;
@@ -759,9 +806,10 @@ void ProjectSingleActor(const ActorVisualSnapshot& curr_in, const ActorVisualSna
         curr.half_height *= scale;
     }
 
-    modding::SpriteCompositionResult comp{};
+    modding::SpriteCompositionInput cin{};
+    plan.suppress_parent = false;
+    plan.transforms.clear();
     if (use_comp && input.sprite_extensions != nullptr) {
-        modding::SpriteCompositionInput cin{};
         cin.area_id = curr.area_id;
         cin.parent_joint = modding::SpriteJointBox{curr.joint_u, curr.joint_v, curr.joint_size};
         cin.present_joints = present_joints;
@@ -770,21 +818,21 @@ void ProjectSingleActor(const ActorVisualSnapshot& curr_in, const ActorVisualSna
         cin.parent_flip_x = curr.mirror_x;
         cin.anim_time_sec = input.anim_time_sec;
         cin.high_res = true;
-        comp = input.sprite_extensions->ResolveComposition(cin);
+        input.sprite_extensions->PlanComposition(cin, plan);
     }
 
     const usize first_sprite = out.sprites.size();
     const sdk::Float2 base_size{curr.half_width * 2.0f, curr.half_height * 2.0f};
     bool inherit_shadow = true;
 
-    EmitCompositionLayers(curr, pos, base_size, comp, true, inherit_shadow, out);
-    if (!comp.suppress_parent) {
+    EmitCompositionLayers(curr, pos, base_size, cin, plan, true, inherit_shadow, out);
+    if (!plan.suppress_parent) {
         out.sprites.push_back(
             MakeActorSpriteDraw(curr, pos, base_size, pose.uv_min, pose.uv_max, kActorLayer, curr.mirror_x, 1.0f));
         out.sprites.back().pivot = pose.pivot;
     }
-    EmitCompositionLayers(curr, pos, base_size, comp, false, inherit_shadow, out);
-    AppendBillboardAndMeta(curr, pos, ground_y, camera_pos, first_sprite, comp, inherit_shadow, pose, out);
+    EmitCompositionLayers(curr, pos, base_size, cin, plan, false, inherit_shadow, out);
+    AppendBillboardAndMeta(curr, pos, ground_y, camera_pos, first_sprite, plan, inherit_shadow, pose, out);
 }
 
 [[nodiscard]] const SceneActorStateSnapshot* ResolveActorSnapshot(const SceneProjectionInput& input,
@@ -792,18 +840,20 @@ void ProjectSingleActor(const ActorVisualSnapshot& curr_in, const ActorVisualSna
                                                                   SceneActorStateSnapshot& fallback) {
     if (input.curr_snapshot != nullptr && !input.curr_snapshot->actors.empty()) return input.curr_snapshot;
     if (input.field == nullptr) return input.curr_snapshot;
-    fallback = SceneProjector::CaptureActors(ActorCaptureContext{
-        .field = input.field,
-        .battle = input.battle,
-        .fishing = input.fishing,
-        .party = input.party,
-        .world_nav = input.world_nav,
-        .fairy_village = input.fairy_village,
-        .catalog = input.catalog,
-        .phase = input.phase,
-        .tick = out.tick,
-        .cut_epoch = out.cut_epoch,
-    });
+    SceneProjector::RefreshActors(
+        ActorCaptureContext{
+            .field = input.field,
+            .battle = input.battle,
+            .fishing = input.fishing,
+            .party = input.party,
+            .world_nav = input.world_nav,
+            .fairy_village = input.fairy_village,
+            .catalog = input.catalog,
+            .phase = input.phase,
+            .tick = out.tick,
+            .cut_epoch = out.cut_epoch,
+        },
+        fallback);
     return &fallback;
 }
 
@@ -818,15 +868,20 @@ const ActorVisualSnapshot* PreviousActor(const SceneActorStateSnapshot* snapshot
     return &*found;
 }
 
+struct ActorProjectionScratch {
+    modding::SpriteCompositionPlan& plan;
+    SceneActorStateSnapshot& fallback_snap;
+    const AreaAssetBindings& bindings;
+};
+
 void ProjectActorsWithComposition(const SceneProjectionInput& input, const EnhancementPolicy& policy, f32 interp_t,
-                                  Vec3 camera_pos, const AreaAssetBindings& bindings, ProjectedSceneFrame& out) {
-    SceneActorStateSnapshot fallback_snap{};
-    const SceneActorStateSnapshot* curr_snap = ResolveActorSnapshot(input, out, fallback_snap);
+                                  Vec3 camera_pos, ActorProjectionScratch scratch, ProjectedSceneFrame& out) {
+    const SceneActorStateSnapshot* curr_snap = ResolveActorSnapshot(input, out, scratch.fallback_snap);
     if (curr_snap == nullptr) return;
     const bool use_comp = policy.sprite_composition && !policy.IsVanilla();
 
     CachedEmiAreaAsset::SetupSnapshot setup;
-    if (bindings.attached_emi && !out.arena) bindings.attached_emi->CaptureSetupActors(input, setup);
+    if (scratch.bindings.attached_emi && !out.arena) scratch.bindings.attached_emi->CaptureSetupActors(input, setup);
     ::core::SmallVector<modding::SpriteJointBox, sim_field::kRetailActorLimit> present_joints;
     const auto collect = [&](const auto& actors) {
         for (const auto& a : actors) {
@@ -839,10 +894,12 @@ void ProjectActorsWithComposition(const SceneProjectionInput& input, const Enhan
     for (const auto& curr : curr_snap->actors) {
         if (!curr.visible) continue;
         const auto* prev = PreviousActor(input.prev_snapshot, curr);
-        ProjectSingleActor(curr, prev, input, use_comp, interp_t, camera_pos, present_joints, bindings, out);
+        ProjectSingleActor(curr, prev, input, use_comp, interp_t, camera_pos, present_joints, scratch.bindings,
+                           scratch.plan, out);
     }
     for (const auto& actor : setup) {
-        ProjectSingleActor(actor, nullptr, input, use_comp, interp_t, camera_pos, present_joints, bindings, out);
+        ProjectSingleActor(actor, nullptr, input, use_comp, interp_t, camera_pos, present_joints, scratch.bindings,
+                           scratch.plan, out);
     }
 }
 
@@ -1363,6 +1420,14 @@ void BindAreaAtlases(const AttachedAssetCache& cache, AreaAssetBindings& b, Proj
     }
 }
 
+[[nodiscard]] StrView ResolveBindingEmiPath(const AreaAssetBindings& b, u32 area_id,
+                                            std::array<char, kEmiPathBufSize>& buf) noexcept {
+    if (b.attached_emi && !b.attached_emi->emi_path.empty()) return b.attached_emi->emi_path;
+    if (b.area_proto && !b.area_proto->emi_path.empty()) return b.area_proto->emi_path;
+    const int n = std::snprintf(buf.data(), buf.size(), "bin/world00/area%03u.emi", area_id);
+    return {buf.data(), n > 0 ? static_cast<usize>(n) : 0u};
+}
+
 [[nodiscard]] AreaAssetBindings ResolveAreaBindings(const SceneProjectionInput& input, const AttachedAssetCache& cache,
                                                     ProjectedSceneFrame& out) {
     AreaAssetBindings b{};
@@ -1373,9 +1438,7 @@ void BindAreaAtlases(const AttachedAssetCache& cache, AreaAssetBindings& b, Proj
             out.arena = area->FindArena(input);
         if (!area->terrain || IsFieldPhase(input.phase) || out.arena) b.attached_emi = area;
     }
-    if (b.attached_emi) b.emi_path = b.attached_emi->emi_path;
-    if (b.emi_path.empty() && b.area_proto) b.emi_path = b.area_proto->emi_path;
-    if (b.emi_path.empty()) b.emi_path = std::format("bin/world00/area{:03}.emi", out.area_id);
+    b.emi_path = ResolveBindingEmiPath(b, out.area_id, b.emi_path_buf);
     constexpr u64 kAreaClutDomain = 0xA4EA'C107ull;
     constexpr u64 kAreaTextureDomain = 0xA4EA'7E10ull;
     b.clut_id = AttachedAssetCache::Key(kAreaClutDomain, b.emi_path, out.area_id);
@@ -1391,9 +1454,9 @@ void BindAreaAtlases(const AttachedAssetCache& cache, AreaAssetBindings& b, Proj
     auto area_base = kFieldTint;
     if (input.phase == sim_world::GamePhase::Fishing) area_base = kFishingTint;
     if (input.phase == sim_world::GamePhase::Camp) area_base = kCampTint;
-    AppendClutIfMissing(out, BuildCatalogClut(b.clut_id, out.area_id, b.emi_path, area_base, kHighlight));
-    AppendTextureIfMissing(
-        out, BuildCatalogIndexedTexture(b.tex_id, b.clut_id, out.area_id, b.emi_path, kCatalogExtent, kCatalogExtent));
+    AppendCatalogClutIfMissing(out, b.clut_id, out.area_id, b.emi_path, area_base, kHighlight);
+    AppendCatalogIndexedTextureIfMissing(out, b.tex_id, b.clut_id, out.area_id, b.emi_path, kCatalogExtent,
+                                         kCatalogExtent);
     return b;
 }
 
@@ -1429,21 +1492,22 @@ void EmitSpecialProps(const SceneProjectionInput& input, const EnhancementPolicy
 }
 
 void EmitAreaTerrain(const SceneProjectionInput& input, const EnhancementPolicy& policy,
-                     const AreaAssetBindings& bindings, ProjectedSceneFrame& out) {
+                     const AreaAssetBindings& bindings, std::vector<sim_field::FieldTile>& tile_scratch,
+                     ProjectedSceneFrame& out) {
     const auto* area = bindings.attached_emi;
     if (area && area->terrain) {
         area->EmitTerrain(input, policy, out);
         return;
     }
     const bool field = IsFieldPhase(input.phase);
-    std::vector<sim_field::FieldTile> generated;
+    tile_scratch.clear();
     TileGrid grid{};
     if (field && input.field && !input.field->Map().Empty()) {
-        grid = SampleMapTiles(input.field->Map(), generated);
+        grid = SampleMapTiles(input.field->Map(), tile_scratch);
     } else if (area && !area->tiles.empty()) {
         grid = {area->tiles, area->map_width, area->map_height, AssetDescriptorSource::RetailEmiArchive};
     } else {
-        grid = SampleCatalogTiles(input.phase, bindings, generated);
+        grid = SampleCatalogTiles(input.phase, bindings, tile_scratch);
         // The enhanced battle formation straddles the origin. Mounted geometry supplies its own coordinates.
         if (input.phase == sim_world::GamePhase::Battle && policy.hd_lighting) {
             constexpr f32 kHalfCell = kCellWorldSize * 0.5f;
@@ -1496,7 +1560,7 @@ void EmitAreaTerrain(const SceneProjectionInput& input, const EnhancementPolicy&
 
 void PopulateEmiSummary(const AreaAssetBindings& bindings, u32 tmd_count, ProjectedSceneFrame& out) {
     out.emi_summary.area_id = out.area_id;
-    out.emi_summary.emi_path = bindings.emi_path;
+    out.emi_summary.emi_path.assign(bindings.emi_path.data(), bindings.emi_path.size());
     out.emi_summary.backed_by_raw_emi = (bindings.attached_emi != nullptr);
     if (bindings.attached_emi != nullptr) {
         out.emi_summary.map_width = bindings.attached_emi->map_width;
@@ -1541,9 +1605,8 @@ ActorVisualSnapshot CaptureFieldActor(const sim_field::FieldActorRecord& act, u3
     av.role = act.is_party_actor ? VisualActorRole::PartyMember : VisualActorRole::FieldNpc;
     av.scene_record_id = act.scene_record_id;
     CaptureScriptPose(act, av);
-    av.position = {static_cast<f32>(act.x_fixed) * kFixedToFloat, static_cast<f32>(act.PosZInt()) * kFieldHeightScale,
-                   static_cast<f32>(act.y_fixed) * kFixedToFloat};
-    av.ground_y = static_cast<f32>(ground_height) * kFieldHeightScale;
+    av.position = adapter::FieldFixedToMeters(act.x_fixed, act.PosZInt(), act.y_fixed);
+    av.ground_y = static_cast<f32>(ground_height) * adapter::kHeightUnitsToMeters;
     av.grounded = std::fabs(av.position.y - av.ground_y) <= kGroundContactTolerance;
     if (act.half_width > 0) av.half_width = static_cast<f32>(act.half_width) * kHeightUnitScale;
     if (act.half_height > 0) av.half_height = static_cast<f32>(act.half_height) * kHeightUnitScale;
@@ -1583,12 +1646,8 @@ void SceneProjector::RefreshActors(const ActorCaptureContext& ctx, SceneActorSta
     if (ctx.field != nullptr) {
         snap.area_id = ctx.field->CurrentAreaId();
         const auto& cam = ctx.field->Camera().State();
-        snap.camera_target = {static_cast<f32>(cam.scroll_x_fixed) * kFixedToFloat,
-                              static_cast<f32>(cam.height) * kFieldHeightScale,
-                              static_cast<f32>(cam.scroll_y_fixed) * kFixedToFloat};
-        snap.camera_angles = {static_cast<f32>(cam.angle.vx) * kAngleUnitsToRad,
-                              static_cast<f32>(cam.angle.vy) * kAngleUnitsToRad,
-                              static_cast<f32>(cam.angle.vz) * kAngleUnitsToRad};
+        snap.camera_target = adapter::FieldFixedToMeters(cam.scroll_x_fixed, cam.height, cam.scroll_y_fixed);
+        snap.camera_angles = adapter::GteAnglesToRadians(cam.angle.vx, cam.angle.vy, cam.angle.vz);
         if (IsFieldPhase(ctx.phase) && !ctx.field->Map().Empty()) {
             if (cam.moving && (ctx.field->GameFlags() & sim_field::kGameFlagScriptActive)) {
                 // Scripted scroll stores the destination immediately. cam_x and cam_y track the moving focus.
@@ -1669,8 +1728,9 @@ void SceneProjector::ComputeOrthonormalTbn(const sdk::Float3& p0, const sdk::Flo
     out_tbn.bitangent = FromVec3(b);
 }
 
-ProjectedSceneFrame SceneProjector::Project(const SceneProjectionInput& input, const EnhancementPolicy& policy) const {
-    ProjectedSceneFrame out{};
+void SceneProjector::ProjectInto(const SceneProjectionInput& input, const EnhancementPolicy& policy,
+                                 ProjectedSceneFrame& out) const {
+    out.ClearForReuse();
     const bool vanilla = policy.IsVanilla();
     out.vanilla_bypass = vanilla;
     out.environment.hd_lighting = policy.hd_lighting && !vanilla;
@@ -1699,7 +1759,7 @@ ProjectedSceneFrame SceneProjector::Project(const SceneProjectionInput& input, c
 
     m_attached.presentation.ApplyLighting(out.area_id, out.environment);
     FrameArenaWings(out, cam_pos);
-    EmitAreaTerrain(input, policy, bindings, out);
+    EmitAreaTerrain(input, policy, bindings, m_tile_scratch, out);
     const u32 tmd_count = EmitAreaModels(m_attached, bindings, policy, out);
     if (IsFieldPhase(input.phase)) {
         EmitSpecialProps(input, policy, bindings, out);
@@ -1707,10 +1767,16 @@ ProjectedSceneFrame SceneProjector::Project(const SceneProjectionInput& input, c
     }
     if (input.phase == sim_world::GamePhase::Camp) EmitCampHearthProps(bindings, policy, out);
     FinalizeMeshDraws(out);
-    ProjectActorsWithComposition(input, policy, static_cast<f32>(out.interpolation_alpha), cam_pos, bindings, out);
+    ProjectActorsWithComposition(input, policy, static_cast<f32>(out.interpolation_alpha), cam_pos,
+                                 ActorProjectionScratch{m_composition_plan, m_actor_snapshot_scratch, bindings}, out);
     if (IsFieldPhase(input.phase)) OrderFieldDraws(out);
     if (input.phase == sim_world::GamePhase::Battle) EmitBattleImpacts(input, FromVec3(cam_pos), out);
     PopulateEmiSummary(bindings, tmd_count, out);
+}
+
+ProjectedSceneFrame SceneProjector::Project(const SceneProjectionInput& input, const EnhancementPolicy& policy) const {
+    ProjectedSceneFrame out{};
+    ProjectInto(input, policy, out);
     return out;
 }
 
@@ -1822,7 +1888,13 @@ bool SceneProjector::SubmitToRender(const sdk::HostServiceTable& services, const
     if (!sdk::SupportsRender(&services) || !SubmitAtlases(services, frame)) return false;
     const auto* r = services.render;
     void* host = services.host;
-    bool ok = (r->set_camera == nullptr || r->set_camera(host, &frame.camera));
+    bool ok = true;
+    if (r->set_camera != nullptr) {
+        ok = r->set_camera(host, &frame.camera);
+    } else if (sdk::SupportsWorldCamera(&services)) {
+        const sdk::WorldCamera world_cam = adapter::BuildWorldCamera(frame.camera);
+        ok = r->set_world_camera(host, &world_cam);
+    }
     ok = (r->set_environment == nullptr || r->set_environment(host, &frame.environment)) && ok;
     if (r->draw_meshes != nullptr && !frame.meshes.empty()) {
         ok = r->draw_meshes(host, frame.meshes.data(), frame.meshes.size()) && ok;

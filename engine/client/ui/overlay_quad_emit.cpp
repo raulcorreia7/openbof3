@@ -1,13 +1,14 @@
+#include <engine/core/memory/small_vector.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include "overlay_rml_internal.hpp"
 
 #include <algorithm>
-#include <ankerl/unordered_dense.h>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <span>
+#include <utility>
 
 namespace client {
 
@@ -39,7 +40,13 @@ struct ClipTriangle {
     ClipVertex c{};
 };
 
-using TextureSlots = ankerl::unordered_dense::map<core::u64, core::u32>;
+struct TextureSlotEntry {
+    core::u64 texture_id = 0u;
+    core::u32 slot_index = 0u;
+};
+
+constexpr core::usize kInlineTextureSlots = 16u;
+using TextureSlots = core::SmallVector<TextureSlotEntry, kInlineTextureSlots>;
 
 struct TriangleEmitContext {
     core::f32 inv_w = 1.0f;
@@ -54,10 +61,16 @@ struct TriangleEmitContext {
         if (cmd.blend_state == rhi::BlendState::Additive) blend = sim::BlendMode::Additive;
         if (cmd.blend_state == rhi::BlendState::Alpha) blend = sim::BlendMode::Alpha;
         if (cmd.texture_id == 0u) return;
-        const auto it = slots.find(cmd.texture_id);
-        if (it == slots.end()) return;
+        core::u32 slot = 0u;
+        for (const TextureSlotEntry& entry : slots) {
+            if (entry.texture_id == cmd.texture_id) {
+                slot = entry.slot_index;
+                break;
+            }
+        }
+        if (slot == 0u) return;
 
-        tex_slot = it->second;
+        tex_slot = slot;
         auto& image = images[tex_slot - 1u];
         // A shared image must repeat if any command tiles it.
         image.repeat |= cmd.u_scale > 1.0f || cmd.v_scale > 1.0f;
@@ -231,7 +244,8 @@ void EmitQuads(const OverlayFrameOutput& overlay_frame, core::i32 viewport_width
     for (const OverlayTexture& tex : overlay_frame.textures) {
         if (tex.id == 0u || tex.width <= 0 || tex.height <= 0 || tex.rgba.empty()) continue;
         AppendOverlayImage(tex, layer, out_frame, storage);
-        tex_slots.emplace(tex.id, static_cast<core::u32>(out_frame.images.size()));
+        tex_slots.push_back(
+            TextureSlotEntry{.texture_id = tex.id, .slot_index = static_cast<core::u32>(out_frame.images.size())});
     }
 
     for (const OverlayDrawCommand& cmd : overlay_frame.commands) {
@@ -259,9 +273,10 @@ bool EmitFrame(IOverlayHost& host, OverlayFrameOutput& cache, core::i32 viewport
 } // namespace
 
 void EmitOverlayFrameQuads(const OverlayFrameOutput& overlay_frame, core::i32 viewport_width, core::i32 viewport_height,
-                           core::u32 layer, sim::RenderFrameOutput& out_frame) {
+                           core::u32 layer, sim::RenderFrameOutput& out_frame, bool borrow_textures) {
     if (viewport_width <= 0 || viewport_height <= 0) return;
-    EmitQuads(overlay_frame, viewport_width, viewport_height, layer, out_frame, ImageStorage::Owned);
+    EmitQuads(overlay_frame, viewport_width, viewport_height, layer, out_frame,
+              borrow_textures ? ImageStorage::Borrowed : ImageStorage::Owned);
 }
 
 bool EmitOverlayFrame(IOverlayHost& host, OverlayFrameOutput& cache, core::i32 viewport_width,

@@ -2,7 +2,10 @@
 #include <engine/client/render/frame_graph.hpp>
 #include <engine/client/render/hd2d_post.hpp>
 #include <engine/client/render/interpolation.hpp>
+#include <engine/client/render/organic_aura.hpp>
+#include <engine/client/ui/overlay_host.hpp>
 #include <engine/core/memory/arena.hpp>
+#include <engine/core/memory/heap_box.hpp>
 #include <engine/core/memory/slot_map.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/runtime.hpp>
@@ -11,6 +14,7 @@
 
 #include <doctest/doctest.h>
 #include <fixtures/allocation_counter.hpp>
+#include <new>
 
 namespace {
 
@@ -172,6 +176,104 @@ TEST_CASE("zero_frame_alloc_test: diorama gating and accessibility flags resolve
     const Hd2dPostConfig eff = ResolveEffectivePostConfig(acc, ultra);
     CHECK((!eff.dof.enabled && eff.depth_of_field_tier == EffectIntensity::Off &&
            eff.bloom.intensity <= kDefaultBloomIntensity && eff.tonemap.exposure_ev <= 0.0f));
+}
+
+TEST_CASE("zero_frame_alloc_test: hardened allocation counter, borrowed overlay quads, and modern limits") {
+    REQUIRE(fixtures::AllocationCounter::VerifyHooked());
+
+    {
+        fixtures::AllocationCounter aligned_counter;
+        void* aligned_ptr = ::operator new(64u, std::align_val_t{64u});
+        REQUIRE(aligned_ptr != nullptr);
+        ::operator delete(aligned_ptr, std::align_val_t{64u});
+        CHECK(aligned_counter.Finish() >= 1u);
+    }
+    {
+        fixtures::AllocationCounter heap_box_counter;
+        void* box_ptr = core::HeapAlloc(128u, 64u);
+        REQUIRE(box_ptr != nullptr);
+        core::HeapFree(box_ptr);
+        CHECK(heap_box_counter.Finish() >= 1u);
+    }
+
+    // Borrowed overlay quad emission must perform 0 heap allocations in steady state.
+    OverlayFrameOutput overlay{};
+    for (u64 t = 1u; t <= 4u; ++t) {
+        overlay.textures.push_back(OverlayTexture{
+            .id = t,
+            .width = 64,
+            .height = 64,
+            .revision = 1u,
+            .rgba = std::vector<u8>(64u * 64u * 4u, 200u),
+        });
+    }
+    for (u32 q = 0u; q < 64u; ++q) {
+        const usize vo = overlay.vertices.size();
+        const usize io = overlay.indices.size();
+        overlay.vertices.push_back({0.0f, 0.0f, 0.0f, 0.0f, 255u, 255u, 255u, 255u});
+        overlay.vertices.push_back({32.0f, 0.0f, 1.0f, 0.0f, 255u, 255u, 255u, 255u});
+        overlay.vertices.push_back({32.0f, 32.0f, 1.0f, 1.0f, 255u, 255u, 255u, 255u});
+        overlay.vertices.push_back({0.0f, 32.0f, 0.0f, 1.0f, 255u, 255u, 255u, 255u});
+        overlay.indices.insert(overlay.indices.end(), {0u, 1u, 2u, 0u, 2u, 3u});
+        overlay.commands.push_back(OverlayDrawCommand{
+            .geometry_id = static_cast<u64>(q) + 1u,
+            .texture_id = (q % 4u) + 1u,
+            .vertex_offset = vo,
+            .vertex_count = 4u,
+            .index_offset = io,
+            .index_count = 6u,
+        });
+    }
+    RenderFrameOutput out_frame{};
+    out_frame.triangles.reserve(256u);
+    out_frame.images.reserve(16u);
+    for (int w = 0; w < 4; ++w) {
+        out_frame.triangles.clear();
+        out_frame.images.clear();
+        EmitOverlayFrameQuads(overlay, 1280, 720, 900u, out_frame, true);
+    }
+    fixtures::AllocationCounter ov_counter;
+    usize tri_total = 0u;
+    for (int f = 0; f < 120; ++f) {
+        out_frame.triangles.clear();
+        out_frame.images.clear();
+        EmitOverlayFrameQuads(overlay, 1280, 720, 900u, out_frame, true);
+        tri_total += out_frame.triangles.size();
+    }
+    const u64 ov_allocs = ov_counter.Finish();
+    CHECK(tri_total == 120u * 128u);
+    CHECK(out_frame.images.size() == 4u);
+    CHECK(out_frame.images.front().rgba.empty());
+    CHECK(out_frame.images.front().view.size() == 64u * 64u * 4u);
+    REQUIRE_MESSAGE(ov_allocs == 0u, "steady-state borrowed EmitOverlayFrameQuads allocated on heap!");
+
+    // Zero-legacy 1997 cap removals in generic engine subsystems.
+    CHECK(kVoiceMeterSlots == kDefaultInitialVoiceCapacity);
+    CHECK(kVoiceMeterSlots == 256u);
+    CHECK(aura::ComputeAuraLogicalExtent({1920u, 1080u}).y == 540u);
+    client::internal::GlyphAtlas atlas;
+    CHECK(atlas.Width() == 1024u);
+    atlas.ConfigureMaxTextureDim(4096u);
+    CHECK(atlas.Width() == 4096u);
+    atlas.ConfigureMaxTextureDim(256u);
+    CHECK(atlas.Width() == 1024u);
+
+    // Canonical WorldCamera basis (RH Y-up, unit quaternion, explicit aspect override).
+    SceneCamera world_cam{};
+    world_cam.active = true;
+    world_cam.has_world_position = true;
+    world_cam.position = {3.0f, 5.0f, 8.0f};
+    world_cam.rotation = {0.0f, 0.0f, 0.0f, 1.0f};
+    world_cam.focal_length = 2.0f;
+    world_cam.aspect_override = 16.0f / 9.0f;
+    world_cam.near_plane = 0.5f;
+    world_cam.far_plane = 100.0f;
+    const auto world_basis = client::internal::BuildWorldCameraBasis(world_cam, {640u, 480u});
+    CHECK(world_basis.eye.x == doctest::Approx(3.0f));
+    CHECK(world_basis.eye.y == doctest::Approx(5.0f));
+    CHECK(world_basis.eye.z == doctest::Approx(8.0f));
+    CHECK(world_basis.forward.z == doctest::Approx(-1.0f));
+    CHECK(world_basis.focal_y / world_basis.focal_x == doctest::Approx(16.0f / 9.0f));
 }
 
 } // namespace

@@ -291,9 +291,10 @@ private:
 }
 
 // Converts OverlayFrameOutput indexed triangles into normalized [0, 1] sim::RenderTriangle entries
-// with glyph/image textures, texel UVs, vertex colors, and scissor clipping.
+// with glyph/image textures, texel UVs, vertex colors, and scissor clipping. When borrow_textures is
+// true, immutable overlay_frame texture pixels are borrowed zero-copy for the duration of out_frame.
 void EmitOverlayFrameQuads(const OverlayFrameOutput& overlay_frame, core::i32 viewport_width, core::i32 viewport_height,
-                           core::u32 layer, sim::RenderFrameOutput& out_frame);
+                           core::u32 layer, sim::RenderFrameOutput& out_frame, bool borrow_textures = false);
 
 // Re-emits a cached OverlayFrameOutput on interpolated >60 Hz frames, invalidating and re-rendering
 // cleanly when viewport size, window focus, or content generation changes. Returns true on cache hit.

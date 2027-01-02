@@ -320,7 +320,7 @@ bool ParseWeatherPresetsToml(StrView text, WeatherPresetTable& out) {
         for (const auto& [key, val] : area_tbl->entries) {
             const core::toml::Table* entry_tbl = val.AsTable();
             u32 area_id = 0u;
-            if (entry_tbl == nullptr || !ParseAreaId(key, area_id) || area_id >= out.area_overrides.size()) continue;
+            if (entry_tbl == nullptr || !ParseAreaId(key, area_id)) continue;
             WeatherConfig cfg{};
             ParseConfigSection(*entry_tbl, cfg);
             out.area_overrides[area_id] = cfg;

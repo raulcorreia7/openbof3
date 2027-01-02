@@ -104,6 +104,8 @@ private:
     core::u64 m_next_texture_revision = 1u;
     ankerl::unordered_dense::map<core::u64, StoredGeometry> m_geometries{};
     ankerl::unordered_dense::map<core::u64, StoredTexture> m_textures{};
+    mutable std::vector<OverlayTexture> m_prev_textures{};
+    mutable ankerl::unordered_dense::map<core::u64, OverlayTexture*> m_collect_slots{};
 };
 
 class RmlFileBackend final : public Rml::FileInterface {

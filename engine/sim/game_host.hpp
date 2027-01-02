@@ -174,6 +174,9 @@ private:
     static bool CbUploadTexture(void* host, const contract::TextureUpload* texture) noexcept;
     static bool CbSetPalette(void* host, u64 palette_id, const u32* rgba8, usize count) noexcept;
     static bool CbSetCamera(void* host, const contract::CameraView* camera) noexcept;
+    static bool CbSetWorldCamera(void* host, const contract::WorldCamera* camera) noexcept;
+    static contract::MaterialHandle CbCreateMaterial(void* host, const contract::MaterialDesc* desc) noexcept;
+    static void CbDestroyMaterial(void* host, contract::MaterialHandle handle) noexcept;
     static bool CbSetEnvironment(void* host, const contract::SceneEnvironment* env) noexcept;
     static bool CbDrawMeshes(void* host, const contract::MeshDraw* meshes, usize count) noexcept;
     static bool CbDrawSprites(void* host, const contract::SpriteDraw* sprites, usize count) noexcept;

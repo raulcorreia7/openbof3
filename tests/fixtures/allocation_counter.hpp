@@ -11,9 +11,11 @@ public:
     AllocationCounter& operator=(const AllocationCounter&) = delete;
 
     [[nodiscard]] core::u64 Finish() const noexcept;
+    [[nodiscard]] static bool VerifyHooked() noexcept;
 
 private:
-    core::u64 m_baseline;
+    core::u64 m_baseline_new;
+    core::u64 m_baseline_heap;
 };
 
 } // namespace fixtures

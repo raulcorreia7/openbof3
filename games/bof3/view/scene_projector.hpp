@@ -306,7 +306,13 @@ struct BattleArena {
 };
 
 struct ProjectedSceneFrame : ProjectedMeshBuffers {
+    void ClearForReuse() noexcept;
     void AppendPropLight(const SurfaceMaterialSpec& mat, sdk::Float3 center, f32 half_width);
+
+    [[nodiscard]] ProjectedAreaMesh& EmplaceAreaMesh();
+    [[nodiscard]] ProjectedBillboardActor& EmplaceBillboardActor();
+    [[nodiscard]] ProjectedTextureAtlas& EmplaceTexture();
+    [[nodiscard]] ProjectedClutAtlas& EmplaceClut();
 
     u64 tick = 0u;
     u64 cut_epoch = 0u;
@@ -333,6 +339,12 @@ struct ProjectedSceneFrame : ProjectedMeshBuffers {
     std::vector<ProjectedBillboardActor> billboard_actors{};
     std::vector<ProjectedTextureAtlas> textures{};
     std::vector<ProjectedClutAtlas> clut_palettes{};
+
+private:
+    std::vector<ProjectedAreaMesh> m_recycled_area_meshes{};
+    std::vector<ProjectedBillboardActor> m_recycled_billboards{};
+    std::vector<ProjectedTextureAtlas> m_recycled_textures{};
+    std::vector<ProjectedClutAtlas> m_recycled_cluts{};
 };
 
 void OrderFieldDraws(ProjectedSceneFrame& frame);
@@ -576,6 +588,8 @@ public:
                                       const sdk::Float2& uv0, const sdk::Float2& uv1, const sdk::Float2& uv2,
                                       const sdk::Float3& normal, PbrVertexTangent& out_tbn) noexcept;
 
+    void ProjectInto(const SceneProjectionInput& input, const EnhancementPolicy& policy,
+                     ProjectedSceneFrame& out) const;
     [[nodiscard]] ProjectedSceneFrame Project(const SceneProjectionInput& input, const EnhancementPolicy& policy) const;
 
     static void PopulateRenderFrameOutput(const ProjectedSceneFrame& frame, ::sim::RenderFrameOutput& out);
@@ -591,6 +605,9 @@ private:
     void EmitBattleImpacts(const SceneProjectionInput& input, sdk::Float3 camera, ProjectedSceneFrame& out) const;
 
     AttachedAssetCache m_attached{};
+    mutable modding::SpriteCompositionPlan m_composition_plan{};
+    mutable std::vector<sim_field::FieldTile> m_tile_scratch{};
+    mutable SceneActorStateSnapshot m_actor_snapshot_scratch{};
 };
 
 } // namespace bof3::view

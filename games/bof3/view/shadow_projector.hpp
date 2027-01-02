@@ -69,6 +69,8 @@ struct PaintedOvalSuppressionRule {
 };
 
 struct ProjectedShadowFrame {
+    void ClearForReuse() noexcept;
+
     u32 area_id = 0u;
     u32 shadow_map_resolution = 0u;
     sdk::Float3 light_dir_to_sun{0.35f, 0.85f, 0.39f};
@@ -94,8 +96,8 @@ public:
     [[nodiscard]] bool ShouldSuppressPaintedOval(u32 area_id, u64 sprite_key_hash, VisualActorRole role,
                                                  const EnhancementPolicy& policy) const noexcept;
 
-    [[nodiscard]] ProjectedShadowFrame Project(const ProjectedSceneFrame& scene, sim_world::GamePhase phase,
-                                               const EnhancementPolicy& policy) const;
+    void ProjectInto(const ProjectedSceneFrame& scene, sim_world::GamePhase phase, const EnhancementPolicy& policy,
+                     ProjectedShadowFrame& out) const;
 
     [[nodiscard]] static bool SubmitToRender(const sdk::HostServiceTable& services,
                                              const ProjectedShadowFrame& frame) noexcept;

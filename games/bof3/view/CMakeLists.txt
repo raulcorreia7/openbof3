@@ -24,6 +24,7 @@ target_sources(bof3_view PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS "${_games_root}"
 	FILES
+		../adapter/legacy_coord_adapter.hpp
 		view_policy.hpp
 		scene_projector.hpp
 		scene_presentation.hpp
