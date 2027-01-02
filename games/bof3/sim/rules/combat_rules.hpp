@@ -7,6 +7,7 @@
 #include <engine/core/scalars.hpp>
 #include <engine/core/types.hpp>
 
+#include <algorithm>
 #include <array>
 #include <span>
 #include <vector>
@@ -111,6 +112,76 @@ inline constexpr u16 kStatusPetrified = 1u << 8u;
 inline constexpr u16 kStatusEgg = 1u << 11u;
 inline constexpr u16 kStatusLowHp = 1u << 13u;
 inline constexpr u16 kStatusKo = 1u << 14u;
+
+struct ItemTarget {
+    i64 hp, ap, max_hp, max_ap;
+    u16 status;
+};
+struct ItemRecovery {
+    i64 hp{}, ap{};
+    u16 cured{};
+    [[nodiscard]] constexpr bool Effective() const noexcept { return hp > 0 || ap > 0 || cured != 0u; }
+};
+[[nodiscard]] constexpr ItemRecovery ResolveRecovery(u32 item, ItemTarget target) noexcept {
+    enum : u8 {
+        Apple = 1,
+        Bread,
+        Herb,
+        Vitamin,
+        Multivitamin,
+        Vitamins,
+        WisdomSeed,
+        WisdomFruit,
+        CrocTear,
+        Antidote,
+        EyeDrops,
+        Mochi,
+        Panacea,
+        Ammonia,
+        Tears
+    };
+    constexpr i64 kSmallRecovery = 20;
+    constexpr i64 kHerbRecovery = 40;
+    constexpr i64 kLargeRecovery = 100;
+    constexpr u16 kAilments = kStatusParalyzed | kStatusBlind | kStatusSilenced | kStatusConfused | kStatusSleeping |
+                              kStatusPoisoned | kStatusPetrified;
+    if (target.hp <= 0 || (target.status & kStatusKo)) {
+        if (item == Ammonia) return {.hp = 1, .cured = kStatusKo};
+        if (item == Tears)
+            return {.hp = target.max_hp, .cured = static_cast<u16>(target.status & (kAilments | kStatusKo))};
+        return {};
+    }
+    const auto hp = std::max<i64>(0, target.max_hp - target.hp);
+    const auto ap = std::max<i64>(0, target.max_ap - target.ap);
+    switch (item) {
+    case Apple:
+    case Bread:
+        return {.hp = std::min<i64>(kSmallRecovery, hp)};
+    case Herb:
+        return {.hp = std::min<i64>(kHerbRecovery, hp)};
+    case Vitamin:
+    case Vitamins:
+        return {.hp = std::min<i64>(kLargeRecovery, hp)};
+    case Multivitamin:
+        return {.hp = hp};
+    case WisdomSeed:
+        return {.ap = std::min<i64>(kSmallRecovery, ap)};
+    case WisdomFruit:
+        return {.ap = std::min<i64>(kLargeRecovery, ap)};
+    case Antidote:
+        return {.cured = static_cast<u16>(target.status & kStatusPoisoned)};
+    case EyeDrops:
+        return {.cured = static_cast<u16>(target.status & kStatusBlind)};
+    case Mochi:
+        return {.cured = static_cast<u16>(target.status & kStatusPetrified)};
+    case Panacea:
+        return {.cured = static_cast<u16>(target.status & kAilments)};
+    case Tears:
+        return {.hp = hp, .cured = static_cast<u16>(target.status & kAilments)};
+    default:
+        return {};
+    }
+}
 
 inline constexpr usize kResistanceSlotCount = 9u;
 inline constexpr usize kResistanceRankCount = 8u;

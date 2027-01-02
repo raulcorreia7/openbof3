@@ -219,9 +219,9 @@ struct PortalConditionalChoice {
 };
 
 struct PortalExitSpec {
-    u8 cx = 0u;
-    u8 cy = 0u;
-    u8 span = 1u;
+    i32 cx = 0;
+    i32 cy = 0;
+    i32 span = 1;
     u8 vertical_mode = 0u;   // 0 = horizontal span along +x, nonzero = vertical span along +y
     u16 target_area_id = 0u; // 0xFFFF selects conditional_exit_lists[choice_list_index]
     u16 dest_x_raw = 0u;
@@ -251,6 +251,7 @@ struct SearchPickupSpec {
     u32 zenny_amount = 0u;
     bool vanishes_on_take = false;
     bool collected = false;
+    i32 width = 1, height = 1;
 };
 
 using ActorOverlapPredicate = std::function<bool(i32 x_fixed, i32 y_fixed, i16 probe_z, bool wide)>;
@@ -307,6 +308,12 @@ public:
                                             u8 direction) const noexcept;
 
     // Portal/exit triggers (exact Area_RequestLinkAtCell + Area_PickEntryRequestType parity).
+    void ReplaceTravel(std::vector<PortalExitSpec> exits, std::vector<std::vector<PortalConditionalChoice>> choices,
+                       std::vector<SearchPickupSpec> pickups) {
+        m_portals = std::move(exits);
+        m_conditional_exits = std::move(choices);
+        m_pickups = std::move(pickups);
+    }
     void AddPortal(PortalExitSpec spec) { m_portals.push_back(spec); }
     void SetConditionalExitLists(std::vector<std::vector<PortalConditionalChoice>> lists) {
         m_conditional_exits = std::move(lists);

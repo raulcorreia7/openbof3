@@ -1,14 +1,11 @@
-#include "games/bof3/bridge/ext/ui_action_router.hpp"
-
+#include <bof3/view/ui_action_router.hpp>
 #include <engine/core/hash.hpp>
-
-#include "games/bof3/bridge/ext/ui_rml_bridge.hpp"
 
 #include <algorithm>
 #include <array>
 #include <utility>
 
-namespace bof3::bridge {
+namespace bof3::view {
 namespace {
 
 constexpr u8 kAccessories = 3u;
@@ -105,21 +102,30 @@ void UiActionRouter::CycleCampTab(i32 delta) noexcept {
     m_state.camp_active_tab = kCampTabs[static_cast<::core::usize>(idx)];
 }
 
-u32 UiActionRouter::DrainActions(const sdk::HostServiceTable* services) {
+u32 UiActionRouter::DrainActions(const sdk::HostServiceTable* services, StrView* battle_command) {
     if (m_vanilla || services == nullptr) return 0u;
     u32 count = 0u;
     sdk::UiActionEvent ev{};
     while (count < kMaxActionsPerTick && sdk::PollUiAction(services, ev)) {
-        HandleAction(ev);
+        HandleAction(ev, battle_command);
         ++count;
     }
     return count;
 }
 
-void UiActionRouter::HandleAction(const sdk::UiActionEvent& ev) {
+void UiActionRouter::HandleAction(const sdk::UiActionEvent& ev, StrView* battle_command) {
     if (m_vanilla) return;
     ++m_state.actions_processed;
 
+    const auto select = [&](StrView name, u32 direction) {
+        m_state.battle_command_phase = name;
+        if (battle_command) {
+            *battle_command = name;
+            return;
+        }
+        if (direction) PushPulse(direction, 1u);
+        PushPulse(sdk::kInputConfirm);
+    };
     switch (ev.element_hash) {
     case kActTitleNewGame:
         PushPulse(sdk::kInputConfirm, 2u);
@@ -133,7 +139,7 @@ void UiActionRouter::HandleAction(const sdk::UiActionEvent& ev) {
         break;
 
     case kActFieldOpenCamp:
-        PushPulse(UiRmlBridge::FieldCampInput(), 2u);
+        PushPulse(camp_input ? camp_input() : sdk::kInputMenu, 2u);
         break;
     case kActFieldOpenMap:
         PushPulse(sdk::kInputSelect, 2u);
@@ -155,7 +161,7 @@ void UiActionRouter::HandleAction(const sdk::UiActionEvent& ev) {
         PushPulse(sdk::kInputDown, 1u);
         break;
     case kActDialogueChoiceSelect:
-        if (!UiRmlBridge::SelectDialogueChoice(ev.value_i64)) break;
+        if (select_choice && !select_choice(ev.value_i64)) break;
         m_state.dialogue_choice_index = static_cast<i32>(ev.value_i64);
         PushPulse(sdk::kInputConfirm, 2u);
         break;
@@ -222,41 +228,30 @@ void UiActionRouter::HandleAction(const sdk::UiActionEvent& ev) {
         break;
 
     case kActBattleAttack:
-        m_state.battle_command_phase = "attack";
-        PushPulse(sdk::kInputConfirm, 2u);
+        select("attack", 0u);
         break;
     case kActBattleAbility:
-        m_state.battle_command_phase = "ability";
-        PushPulse(sdk::kInputUp, 1u);
-        PushPulse(sdk::kInputConfirm, 2u);
+        select("ability", sdk::kInputUp);
         break;
     case kActBattleItem:
-        m_state.battle_command_phase = "item";
-        PushPulse(sdk::kInputRight, 1u);
-        PushPulse(sdk::kInputConfirm, 2u);
+        select("item", sdk::kInputRight);
         break;
     case kActBattleGene:
-        m_state.battle_command_phase = "gene";
-        PushPulse(sdk::kInputLeft, 1u);
-        PushPulse(sdk::kInputConfirm, 2u);
+        select("gene", sdk::kInputLeft);
         break;
     case kActBattleDefend:
-        m_state.battle_command_phase = "defend";
-        PushPulse(sdk::kInputDown, 1u);
-        PushPulse(sdk::kInputConfirm, 2u);
+        select("defend", sdk::kInputDown);
         break;
     case kActBattleRun:
-        m_state.battle_command_phase = "run";
-        PushPulse(sdk::kInputPrevious, 1u);
-        PushPulse(sdk::kInputConfirm, 2u);
+        select("run", sdk::kInputPrevious);
         break;
     case kActBattleTargetPrev:
         m_state.selected_enemy_index = std::max(0, m_state.selected_enemy_index - 1);
-        PushPulse(sdk::kInputLeft, 1u);
+        PushPulse(battle_command ? sdk::kInputPrevious : sdk::kInputLeft, 1u);
         break;
     case kActBattleTargetNext:
         ++m_state.selected_enemy_index;
-        PushPulse(sdk::kInputRight, 1u);
+        PushPulse(battle_command ? sdk::kInputNext : sdk::kInputRight, 1u);
         break;
     case kActBattleTargetConfirm:
     case kActBattleConfirm:
@@ -288,4 +283,4 @@ u32 UiActionRouter::ConsumeSyntheticInputMask() noexcept {
     return mask;
 }
 
-} // namespace bof3::bridge
+} // namespace bof3::view

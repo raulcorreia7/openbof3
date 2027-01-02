@@ -1084,7 +1084,7 @@ void FrameSandboxBattleCamera(u32 encounter_id, u8 scroll_dir, const EncounterOr
     i32 target_x{};
     i32 target_y{};
     const auto* const framing_end = kSandboxFramingTargets.data() + kSandboxFramingTargets.size();
-    const auto* const framing =
+    const SandboxFramingTarget* framing =
         std::find_if(kSandboxFramingTargets.data(), framing_end,
                      [encounter_id](const SandboxFramingTarget& entry) { return entry.encounter_id == encounter_id; });
     if (reframe && framing != framing_end) {

@@ -178,7 +178,6 @@ set(_bridge_sources
 	"${CMAKE_CURRENT_SOURCE_DIR}/ext/sprite_composition.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/ext/emi_bridge.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/ext/text_i18n_bridge.cpp"
-	"${CMAKE_CURRENT_SOURCE_DIR}/ext/ui_action_router.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/ext/ui_rml_bridge.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/ext/ui_dialogue.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/ext/ui_gameplay.cpp"

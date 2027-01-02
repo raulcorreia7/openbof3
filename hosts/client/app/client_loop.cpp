@@ -393,7 +393,7 @@ void Client::RunWindow() {
         ApplyResetBindings();
         PollLiveInput(run_state);
         const auto size = m_present.window.FramebufferSize();
-        if (!size.x || !size.y) {
+        if (size.x == 0 || size.y == 0) {
             m_present.window.WaitEventTimeoutMs(kMinimizedWaitMs);
             const auto after_wait = Clock::now();
             schedule = FrameSchedule(after_wait + (decoupled_present ? Clock::duration{} : period), present_period);

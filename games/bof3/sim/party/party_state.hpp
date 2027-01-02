@@ -247,6 +247,7 @@ struct PartySimulationState {
     [[nodiscard]] const CharacterRecord* FindCharacterById(u32 character_id) const noexcept;
     [[nodiscard]] bool HasVitalItem(u32 item_id) const noexcept;
     [[nodiscard]] bool HasUnlockedGene(u32 gene_id) const noexcept;
+    void MarkLearnedAbility(u32 ability_id);
     [[nodiscard]] bool HasLearnedAbility(u32 ability_id) const noexcept;
     [[nodiscard]] bool TestEventFlag(u32 bit_index) const noexcept;
     void SetEventFlag(u32 bit_index) noexcept;

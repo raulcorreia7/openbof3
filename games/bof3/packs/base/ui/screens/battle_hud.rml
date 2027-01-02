@@ -9,7 +9,7 @@
         #battle-plane img { position: absolute; }
         #battle-plane img.dim { image-color: #7f7f7f; }
         #battle-command-wheel .ui-row { padding-left: 28dp; }
-        #battle-enemy-roster .targeted { color: var(--color-accent); }
+        #battle-enemy-roster .targeted, #battle-party-roster .targeted { color: var(--color-accent); }
         #battle-party-roster .ui-meta-row { justify-content: space-between; }
         #battle-enemy-roster { max-width: 90%; }
         @media (max-height: 640dp) {
@@ -54,10 +54,13 @@
             </div>
         </div>
         <div id="battle-party-roster" class="ui-roster-grid">
-            <div data-for="member : party" class="ui-portrait-card">
+            <div data-for="member : party" class="ui-portrait-card" data-class-ui-row-selected="member.slot == battle.active_member">
+                <div class="ui-portrait-frame" data-if="member.portrait_src != ''">
+                    <img class="ui-portrait-img" data-attr-src="member.portrait_src" />
+                </div>
                 <div class="ui-stat-bar">
                     <div class="ui-meta-row">
-                        <span>{{member.name}}</span>
+                        <span data-class-targeted="member.slot == battle.target">{{member.name}}</span>
                         <span data-class-ui-status-danger="member.is_critical_hp">{{member.status_label}}</span>
                     </div>
                     <span class="ui-numeric">HP {{member.hp}} / {{member.max_hp}} | AP {{member.ap}} / {{member.max_ap}}</span>
@@ -72,6 +75,9 @@
             <div class="ui-row" data-class-ui-row-selected="battle.selected_command == 'ability'"><span>{{battle.label.ability}}</span></div>
             <div class="ui-row" data-class-ui-row-selected="battle.selected_command == 'defend'"><span>{{battle.label.defend}}</span></div>
             <div class="ui-row" data-class-ui-row-selected="battle.selected_command == 'run'"><span>{{battle.label.run}}</span></div>
+            <div class="ui-row" data-class-ui-row-selected="battle.selected_command == 'item'"><span>{{battle.label.item}}</span></div>
+            <div class="ui-row" data-class-ui-row-selected="battle.selected_command == 'gene'"><span>{{battle.label.gene}}</span></div>
+            <div class="ui-row" data-class-ui-row-selected="battle.selected_command == 'examine'"><span>{{battle.label.examine}}</span></div>
         </div>
     </div>
 </body>

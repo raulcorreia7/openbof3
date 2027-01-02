@@ -94,7 +94,7 @@ UVec2 ParseSize(const char* value) {
     const auto [w_end, w_ec] = std::from_chars(w_part.data(), w_part.data() + w_part.size(), size.x);
     const auto [h_end, h_ec] = std::from_chars(h_part.data(), h_part.data() + h_part.size(), size.y);
     if (w_ec != std::errc{} || w_end != w_part.data() + w_part.size() || h_ec != std::errc{} ||
-        h_end != h_part.data() + h_part.size() || !size.x || !size.y ||
+        h_end != h_part.data() + h_part.size() || size.x == 0 || size.y == 0 ||
         static_cast<core::u64>(size.x) * size.y > std::numeric_limits<u32>::max() / kRgbaBytesPerPixel) {
         throw std::invalid_argument("expected --size WIDTHxHEIGHT");
     }

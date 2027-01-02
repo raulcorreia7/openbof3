@@ -468,6 +468,7 @@ void IngestFieldTerrain(const assets::formats::EmiArchive& archive, ByteSpan exe
     FieldMap map{};
     field_bake::FieldSources sources;
     const auto upload = field_bake::DecodeTerrain(archive, executable, map, &sources.tiles);
+    asset.travel = assets::import::DecodeTravel(archive, executable, asset.area_id, map);
     field_bake::DecodeFieldModels(archive, executable, asset.area_id, upload, map, sources.panels);
     for (const auto& cell : edits.heights) {
         if (cell.x >= map.width || cell.z >= map.height) throw std::runtime_error("field cell outside area");

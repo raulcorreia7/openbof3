@@ -27,7 +27,7 @@ namespace bof3::view {
 
 inline constexpr f32 kInitialTimeOfDay = 0.35f;
 inline constexpr u32 kModernStateMagic = 0x4F424D33u; // "OBM3"
-inline constexpr u32 kModernStateVersion = 1u;
+inline constexpr u32 kModernStateVersion = 2u;
 inline constexpr u32 kModernStateFlagVanilla = 1u << 0u;
 
 // Scene_ModeStart and the first Scene_EnterMineWhelp entrance.
@@ -66,7 +66,10 @@ struct SessionInput {
     bool battle_escape = false;
     i32 battle_target_slot = -1;
     u32 battle_ability_id = 0u;
-    i32 shop_quantity = 1;
+    u32 battle_item_id{};
+    i8 option_delta{}, target_delta{};
+    i32 shop_quantity = 0;
+    bool toggle_sale = false;
     bool shop_sell_mode = false;
     u32 fairy_room_index = 0u;
     u8 fairy_job_type = 0u;
@@ -82,6 +85,8 @@ struct TitlePhaseState {
 };
 
 struct CampPhaseState {
+    u32 item{};
+    u32 member{};
     u32 menu_cursor = 0u;
     u32 rest_count = 0u;
     u32 elapsed_ticks = 0u;
@@ -90,8 +95,10 @@ struct CampPhaseState {
 };
 
 struct ShopPhaseState {
+    void SelectQuantity(const SessionInput& input);
     u32 selected_stock_index = 0u;
     bool sell_mode = false;
+    i64 quantity = 1;
     u32 transactions_completed = 0u;
     i64 last_zenny_delta = 0;
     u32 elapsed_ticks = 0u;
@@ -101,6 +108,9 @@ struct ShopPhaseState {
 
 struct BattlePhaseState {
     u32 command_cursor = 0u;
+    u32 option{};
+    i32 target = -1;
+    std::vector<sim_battle::BattleAction> orders{};
     u32 rounds_stepped = 0u;
     u32 elapsed_ticks = 0u;
     u32 pending_finish_ticks = 0u;
@@ -240,6 +250,8 @@ public:
 
     // --- Plane 4 projector & prop configuration ---
     void StartFieldRoutes();
+    void BindTravel(const CachedEmiAreaAsset& area);
+    [[nodiscard]] Opt<sim_field::TransitionRequest> TakeTransition() { return std::exchange(m_transition, {}); }
     [[nodiscard]] SceneProjector& SceneView() noexcept { return m_scene_projector; }
     [[nodiscard]] ShadowProjector& ShadowView() noexcept { return m_shadow_projector; }
     [[nodiscard]] AudioUiProjector& AudioUiView() noexcept { return m_audio_ui_projector; }
@@ -273,6 +285,8 @@ public:
                                    const ModernRenderFrame& frame) const noexcept;
 
     // --- Save / Load .mcr image round-trip ---
+    [[nodiscard]] bool SaveProfile(const sdk::HostServiceTable& host, u32 slot) const;
+    void RestoreParty(sim_party::PartySimulationState party);
     void ExportSaveImage(sim_party::SaveBlockImage& out) const;
     [[nodiscard]] ::core::Expected<void, Str> ImportSaveImage(const sim_party::SaveBlockImage& image);
 
@@ -299,10 +313,20 @@ private:
 
     void StepTitle(const SessionInput& input);
     void StepField(const SessionInput& input);
+    void StepFieldNavigation(const SessionInput& input);
+    void StepVoyage(const SessionInput& input, bool holy_mantle, bool bell_collar);
+    void StepOverland(const SessionInput& input, bool holy_mantle, bool bell_collar);
+    void Trade(const data::ShopPrototype& shop, data::ShopStockEntry item, u32 stock_count);
+    bool AcceptBattleInput(const SessionInput& input);
+    void HashPhaseState(::core::SHA256Hasher& h) const;
     void StepFieldControl(const SessionInput& input);
     void StepFieldWalk(const SessionInput& input);
     void StepDialogue(const SessionInput& input);
-    void StepCamp(const SessionInput& input);
+    void LeaveCamp();
+    void StepCampItem(const SessionInput& input);
+    void UpdateCampMenu(const SessionInput& input);
+    void ConfirmCampCommand();
+    void FinishBattle();
     void StepShop(const SessionInput& input);
     [[nodiscard]] std::vector<SpellImpact> StepBattle(const SessionInput& input);
     void StepWorldMap(const SessionInput& input);
@@ -328,6 +352,7 @@ private:
     sim_minigames::FishingSim m_fishing{};
     sim_minigames::FairyVillageSim m_fairy_village{};
     sim_field::FieldEngine m_field{};
+    Opt<sim_field::TransitionRequest> m_transition{};
     u32 m_walk_ticks = 0u;
     sim_rules::DeterministicRng m_rng{0xB0F30001u};
 

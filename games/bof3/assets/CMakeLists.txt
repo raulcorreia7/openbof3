@@ -137,6 +137,7 @@ add_library(bof3_field_assets STATIC
 	import/map_geometry.cpp
 	import/field_sprites.cpp
 	import/field_area_models.cpp
+	import/field_portals.cpp
 	import/field_scripts_routes.cpp
 )
 add_library(bof3::field_assets ALIAS bof3_field_assets)
@@ -180,7 +181,6 @@ add_library(bof3_importer SHARED
 	import/field_catalog.cpp
 	import/field_music.cpp
 	import/field_actors.cpp
-	import/field_portals.cpp
 	import/enemy_sprites.cpp
 	import/ui_assets.cpp
 	import/ui_menu_chrome.cpp

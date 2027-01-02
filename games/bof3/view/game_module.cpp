@@ -2,8 +2,10 @@
 #include <bof3/assets/formats/addresses.hpp>
 #include <bof3/assets/formats/emi.hpp>
 #include <bof3/data/disc_content_compiler.hpp>
+#include <bof3/systems/save/memory_card.hpp>
 #include <bof3/view/modern_game_session.hpp>
 #include <bof3/view/spell_visuals.hpp>
+#include <bof3/view/ui_action_router.hpp>
 #include <engine/core/json/json.hpp>
 #include <engine/core/math/primitives_3d.hpp>
 #include <engine/core/raii/scope_exit.hpp>
@@ -121,6 +123,13 @@ void ReadFieldControls(SessionInput& input, const sdk::GameInput& raw) {
     if (phase == GamePhase::Field) ReadFieldControls(input, raw);
     input.battle_defend = pressed(sdk::kInputAuxNorth);
     input.battle_escape = input.cancel;
+    if (phase == GamePhase::Battle || phase == GamePhase::Shop || phase == GamePhase::Camp) {
+        input.move_active = false;
+        input.menu_delta = static_cast<i8>(pressed(sdk::kInputDown) - pressed(sdk::kInputUp));
+        input.option_delta = static_cast<i8>(pressed(sdk::kInputRight) - pressed(sdk::kInputLeft));
+        input.target_delta = static_cast<i8>(pressed(sdk::kInputNext) - pressed(sdk::kInputPrevious));
+        input.toggle_sale = pressed(sdk::kInputAuxWest);
+    }
     input.skip_or_fast_forward = held(sdk::kInputMenu);
     input.fishing = {.hold_left_or_down = held(sdk::kInputLeft | sdk::kInputDown),
                      .press_left_or_down = pressed(sdk::kInputLeft | sdk::kInputDown),
@@ -800,6 +809,10 @@ public:
     explicit PreviewSession(const sdk::HostServiceTable* services) : m_disc{services} {}
 
     [[nodiscard]] bool Start(const sdk::HostServiceTable* services) {
+#ifdef BOF3_DEFER_CONTENT_MOUNT
+        // The static host reloads on mount. Session commands are available before gameplay starts.
+        if (!m_disc.Find("SLUS_004.22")) return RegisterCommands();
+#endif
         auto executable = m_disc.ReadFile("SLUS_004.22");
         if (!executable) return false;
         m_executable = std::move(*executable);
@@ -845,6 +858,8 @@ public:
         ApplyCorners(m_session->Field().Map(), m_edits);
         m_lens.reset();
         if (replacement) m_session->SceneView().ReplaceAreas(std::move(*replacement));
+        if (const auto* area = m_session->SceneView().AttachedArea(m_session->Field().CurrentAreaId()))
+            m_session->BindTravel(*area);
         if (m_session->Phases().Current() == GamePhase::Battle) {
             for (const auto& actor : m_session->Battle().State().combatants)
                 if (actor.IsPlayer()) (void)m_session->SceneView().LoadBattleReady(actor.character_id, m_disc);
@@ -873,6 +888,40 @@ public:
         ApplyCorners(grid, edits);
         m_edits = std::move(edits);
         m_session->SceneView().ReplaceAreas(std::move(*replacement));
+        m_session->BindTravel(*m_session->SceneView().AttachedArea(id));
+    }
+
+    [[nodiscard]] bool HasContent() const noexcept { return !m_executable.empty(); }
+
+    void Advance(const sdk::HostServiceTable& host, sdk::GameInput raw) {
+        const auto phase = m_session->Phases().Current();
+        StrView command;
+        m_actions.DrainActions(&host, &command);
+        const auto pulse = m_actions.ConsumeSyntheticInputMask();
+        raw.pressed_mask |= pulse & ~m_previous_pulse;
+        raw.held_mask |= pulse;
+        m_previous_pulse = pulse;
+        const bool card =
+            phase == GamePhase::Camp &&
+            ((raw.pressed_mask & sdk::kInputSelect) ||
+             (m_session->CampState().menu_cursor == kCampSave.slot && (raw.pressed_mask & sdk::kInputConfirm)));
+        if (m_browser || (card && sdk::SupportsProfileSaves(&host))) {
+            Browser(host, m_browser ? raw.pressed_mask : 0);
+            return;
+        }
+        auto input = TranslateInput(raw, phase);
+        if (phase == GamePhase::Battle && !command.empty()) {
+            const auto index = std::ranges::find(kBattleCommands, command) - kBattleCommands.begin();
+            if (std::cmp_less(index, kBattleCommands.size()))
+                input.menu_delta =
+                    static_cast<i8>(index) - static_cast<i8>(m_session->BattlePhaseStatus().command_cursor);
+        }
+        m_session->Step(input);
+        if (const auto link = m_session->TakeTransition(); link && !m_session->Party().field_order.empty()) {
+            const Spawn spawn{link->dest_x_fixed, link->dest_y_fixed,
+                              static_cast<sim_field::Facing>(link->dest_facing % sim_field::kFacingCount)};
+            (void)EnterArea(link->target_area_id, m_session->Party().field_order.front(), AreaEntry::Default, spawn);
+        }
     }
 
     [[nodiscard]] ModernGameSession& Game() { return *m_session; }
@@ -954,7 +1003,8 @@ private:
         return AreaSource{area, std::move(*raw)};
     }
 
-    [[nodiscard]] bool EnterArea(u16 id, u32 leader, AreaEntry entry = AreaEntry::Default) {
+    [[nodiscard]] bool EnterArea(u16 id, u32 leader, AreaEntry entry = AreaEntry::Default, Opt<Spawn> destination = {},
+                                 Opt<sim_party::PartySimulationState> party = {}) {
         if (!m_session->SceneView().HasPartySprite(leader)) return false;
         auto source = ReadArea(id);
         if (!source) return false;
@@ -967,8 +1017,9 @@ private:
         ApplyCorners(*grid, edits);
         if (!projector.AttachFieldArea(id, source->View(m_executable), edits)) return false;
         const auto spawn =
-            FindPreviewSpawn(*grid, projector, id, leader, m_session->Field().MakeScriptContext(), entry);
-        if (!spawn) return false;
+            destination ? destination
+                        : FindPreviewSpawn(*grid, projector, id, leader, m_session->Field().MakeScriptContext(), entry);
+        if (!spawn || !grid->InBounds(spawn->x / sim_field::kCoordOne, spawn->y / sim_field::kCoordOne)) return false;
         auto& field = m_session->Field();
         const bool opening = entry == AreaEntry::Opening;
         const bool leaving_opening =
@@ -988,10 +1039,22 @@ private:
         m_edits = edits;
         m_lens.reset();
         m_focus.reset();
-        m_session->Party().field_order.assign(1u, leader);
+        if (party)
+            m_session->RestoreParty(std::move(*party));
+        else if (!destination)
+            m_session->Party().field_order.assign(1u, leader);
+        m_session->World().State().current_area_id = id;
         m_session->SceneView().ReplaceAreas(std::move(projector));
         (void)field.LoadArea(id, std::move(*grid), actor ? actor->x_fixed : spawn->x, actor ? actor->y_fixed : spawn->y,
                              std::to_underlying(spawn->facing));
+        ConfigureEntrance(actor, camera, leaving_opening);
+        ActivateArea(id, *spawn);
+        return true;
+    }
+    void ConfigureEntrance(const Opt<sim_field::FieldActorRecord>& actor, const Opt<sim_field::FieldCamera>& camera,
+                           bool leaving_opening) {
+        auto& field = m_session->Field();
+        const bool opening = actor.has_value();
         field.SetGameFlags(field.GameFlags() & static_cast<u16>(~sim_field::kGameFlagScriptActive));
         auto& scenario = field.Sequencer().State();
         if (leaving_opening || opening) {
@@ -1008,9 +1071,14 @@ private:
             field.SetGameFlags(field.GameFlags() | sim_field::kGameFlagScriptActive);
             m_session->StartFieldRoutes();
         }
-        m_session->Phases().Reset(GamePhase::Field, id);
+    }
+    void ActivateArea(u16 id, const Spawn& spawn) {
+        const bool region = sim_world::FindWorldMapRegion(id) < sim_world::kWorldMapRegionCount;
+        m_session->World().State().SetCell(spawn.x / sim_field::kCoordOne, spawn.y / sim_field::kCoordOne);
+        m_session->World().State().facing = std::to_underlying(spawn.facing);
+        m_session->BindTravel(*m_session->SceneView().AttachedArea(id));
+        m_session->Phases().Reset(region ? GamePhase::WorldMap : GamePhase::Field, id);
         m_session->NotifyCameraCut();
-        return true;
     }
 
     [[nodiscard]] sim::DevCommandResult PreviewArea(StrView args) {
@@ -1279,6 +1347,93 @@ private:
     PatchSet m_patches;
     FieldPreviewEdits m_edits;
     Opt<sdk::Float3> m_focus;
+    bool RestoreProfile(const sdk::HostServiceTable& host) {
+        auto image = save::ReadProfile(host, m_slot);
+        if (!image) return false;
+        sim_party::PartySimulationState party;
+        if (!sim_party::RestoreFromSaveImage(*image, party, &m_session->Catalog()) || party.field_order.empty() ||
+            !std::in_range<u16>(party.area_id))
+            return false;
+        const Spawn spawn{static_cast<i32>(party.entry_x_fixed), static_cast<i32>(party.entry_y_fixed),
+                          static_cast<sim_field::Facing>(party.entry_facing)};
+        const auto id = static_cast<u16>(party.area_id);
+        const auto leader = party.field_order.front();
+        return EnterArea(id, leader, AreaEntry::Default, spawn, std::move(party));
+    }
+
+    void ShowSlots(const sdk::HostServiceTable& host) {
+        const auto ui = sdk::HostServices{&host}.UI();
+        const auto slots = save::ProfileSlots(host);
+        m_slot_count = static_cast<u32>(slots.size());
+        (void)ui.SetValue("save_slots.size", {sdk::kUIInt, false, static_cast<i64>(slots.size()), 0.0, nullptr});
+        for (usize i = 0; i < slots.size(); ++i) {
+            const auto key = std::format("save_slots[{}].", i);
+            (void)ui.SetValue((key + "index").c_str(), {sdk::kUIInt, false, static_cast<i64>(i + 1), 0.0, nullptr});
+            (void)ui.SetValue((key + "label").c_str(), {sdk::kUIText, false, 0, 0.0, slots[i].c_str()});
+        }
+    }
+
+    void WriteSlot(const sdk::HostServiceTable& host) {
+        if (!m_overwrite && save::ReadProfile(host, m_slot)) {
+            m_status = "Confirm overwrite";
+            m_overwrite = true;
+            return;
+        }
+        m_overwrite = false;
+        m_status = m_session->SaveProfile(host, m_slot) ? "Saved" : "Cannot save slot";
+        ShowSlots(host);
+    }
+
+    void Browser(const sdk::HostServiceTable& host, u32 pressed) {
+        const auto ui = sdk::HostServices{&host}.UI();
+        if (!m_browser) {
+            if (!ui.ShowScreen("save_browser")) return;
+            ShowSlots(host);
+            m_browser = true;
+            m_reading = false;
+            m_overwrite = false;
+            m_status = "Choose a slot";
+        }
+        if (pressed & sdk::kInputCancel) {
+            (void)ui.HideScreen("save_browser");
+            m_browser = false;
+            return;
+        }
+        if (!m_slot_count) return;
+        if (pressed & (sdk::kInputUp | sdk::kInputDown | sdk::kInputLeft | sdk::kInputRight)) {
+            m_overwrite = false;
+            m_status = "Choose a slot";
+        }
+        if (pressed & sdk::kInputUp) m_slot = m_slot == 1 ? m_slot_count : m_slot - 1;
+        if (pressed & sdk::kInputDown) m_slot = m_slot % m_slot_count + 1;
+        if (pressed & (sdk::kInputLeft | sdk::kInputRight)) m_reading = !m_reading;
+        if (pressed & sdk::kInputConfirm) {
+            if (m_reading && RestoreProfile(host)) {
+                (void)ui.HideScreen("save_browser");
+                m_browser = false;
+                return;
+            }
+            if (m_reading)
+                m_status = "Cannot load slot";
+            else
+                WriteSlot(host);
+        }
+        (void)ui.SetValue("menu.text_layout", {sdk::kUIBool, true, 0, 0.0, nullptr});
+        (void)ui.SetValue("save.ready", {sdk::kUIBool, true, 0, 0.0, nullptr});
+        (void)ui.SetValue("save.heading", {sdk::kUIText, false, 0, 0.0, m_reading ? "Load" : "Save"});
+        (void)ui.SetValue("save.port_label", {sdk::kUIText, false, 0, 0.0, "Card 1"});
+        (void)ui.SetValue("save.status", {sdk::kUIText, false, 0, 0.0, m_status});
+        (void)ui.SetValue("save.selected_slot", {sdk::kUIInt, false, m_slot, 0.0, nullptr});
+    }
+
+    UiActionRouter m_actions{};
+    u32 m_previous_pulse{};
+    bool m_overwrite = false;
+    bool m_browser = false;
+    bool m_reading = false;
+    u32 m_slot_count{};
+    u32 m_slot = 1;
+    const char* m_status = "";
     MountedDisc m_disc;
     std::vector<byte> m_executable;
     std::unique_ptr<ModernGameSession> m_session = std::make_unique<ModernGameSession>();
@@ -1312,7 +1467,7 @@ template <class Fn> bool WithSession(const Host* host, Fn&& fn) noexcept {
     try {
         auto session = std::make_unique<PreviewSession>(host);
         if (!session->Start(host)) return false;
-        if (sdk::SupportsUI(host)) {
+        if (session->HasContent() && sdk::SupportsUI(host)) {
             auto& game = session->Game();
             constexpr u32 kInitialUiWidth = 1280u;
             constexpr u32 kInitialUiHeight = 720u;
@@ -1334,10 +1489,10 @@ void Unload(const Host* host, bool) noexcept {
 
 void Tick(const Host* host, f64) noexcept {
     WithSession(host, [host](PreviewSession& instance) {
+        if (!instance.HasContent()) return false;
         sdk::GameInput raw{};
         if (!sdk::HostServices{host}.Presentation().ReadInput(&raw)) return false;
-        auto& game = instance.Game();
-        game.Step(TranslateInput(raw, game.Phases().Current()));
+        instance.Advance(*host, raw);
         return !sdk::SupportsAudio(host) || AudioUiProjector::SubmitToAudio(*host, instance.ProjectAudioFrame());
     });
 }
@@ -1368,8 +1523,18 @@ void Tick(const Host* host, f64) noexcept {
     return sdk::HostServices{host}.Presentation().SubmitHUD(&hud);
 }
 
+// Render lists replace the last submission. Pending mounts own an empty scene,
+// including on hosts that display their own content between extractions.
+bool SubmitIdleFrame(const Host& host) {
+    const auto output = sdk::HostServices{&host}.Presentation();
+    const sdk::DrawList2D overlay{};
+    const sdk::FrameHUD hud{};
+    return output.Draw2D(&overlay) && output.SubmitHUD(&hud) && SceneProjector::SubmitToRender(host, {});
+}
+
 void Render(const Host* host, f64 alpha) noexcept {
     WithSession(host, [host, alpha](PreviewSession& instance) {
+        if (!instance.HasContent()) return SubmitIdleFrame(*host);
         sdk::GameInput raw{};
         if (!sdk::HostServices{host}.Presentation().ReadInput(&raw) || !raw.width || !raw.height) return false;
         auto& game = instance.Game();

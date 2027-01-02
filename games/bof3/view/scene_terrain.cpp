@@ -845,6 +845,11 @@ struct CachedFieldTerrain {
     }
 };
 
+Span<const MusicZone> CachedEmiAreaAsset::Zones() const {
+    if (!terrain) return {};
+    return terrain->zones.music_zones;
+}
+
 void CachedEmiAreaAsset::BakeTerrain(FieldMap&& map, const field_bake::FieldSources& sources,
                                      const FieldPreviewEdits& edits) {
     auto field = std::make_shared<CachedFieldTerrain>();

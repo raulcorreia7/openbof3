@@ -10,6 +10,21 @@
 
 namespace bof3::assets::import {
 
+struct RegionalPoint {
+    u16 area;
+    u16 slot;
+    usize fishing_spot{};
+    Vec2 position{};
+};
+[[nodiscard]] std::vector<RegionalPoint> RegionalPoints(ByteSpan module, ByteSpan header, usize area);
+
+struct FieldTravel {
+    std::vector<Placement> segments;
+    std::vector<RegionalPoint> landmarks;
+};
+[[nodiscard]] FieldTravel DecodeTravel(const formats::EmiArchive& archive, ByteSpan executable, usize index,
+                                       const FieldMap& terrain);
+
 struct FieldRoutePoint {
     i16 x;
     i16 y;

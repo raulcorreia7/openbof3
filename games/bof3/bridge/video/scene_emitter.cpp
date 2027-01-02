@@ -1661,7 +1661,7 @@ struct SceneEmitter::PageBatch {
     void AppendParts(const PrimDraw& draw, psx::SpriteLayer layer) {
         const auto& prim = draw.prim;
         for (const auto& part : emitter.m_resolved_comp.parts) {
-            if (part.layer != layer || !part.w || !part.h) continue;
+            if (part.layer != layer || part.w == 0 || !part.h) continue;
             const auto slot = vram.ResolveTexture(services, part.tpage, part.clut, prim.twin, StpMaskMode::AllOpaque,
                                                   part.painted_shadow, frame_counter);
             if (slot) AppendPart(draw, part, slot->tex_id);

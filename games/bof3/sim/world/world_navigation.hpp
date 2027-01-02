@@ -114,10 +114,10 @@ enum class TravelMode : u8 {
 };
 
 struct EncounterZoneSpec {
-    u8 min_x = 0u;
-    u8 min_y = 0u;
-    u8 max_x = 0u;
-    u8 max_y = 0u;
+    i32 min_x = 0u;
+    i32 min_y = 0u;
+    i32 max_x = 0u;
+    i32 max_y = 0u;
     u8 rate = 0u;
     u8 zone_type = 0u;
     u8 seed = 0u;
@@ -280,7 +280,8 @@ public:
 
     [[nodiscard]] WorldStepResult StepWorld(i32 dx_cells, i32 dy_cells, u8 field_counter, bool confirm_trigger,
                                             bool has_holy_mantle, bool has_bell_collar,
-                                            sim_rules::DeterministicRng& rng, PhaseStack* phases = nullptr);
+                                            sim_rules::DeterministicRng& rng, PhaseStack* phases = nullptr,
+                                            bool defer_entry = false);
 
     [[nodiscard]] bool BoardBoat(u32 route_id, bool black_ship = false) noexcept;
     [[nodiscard]] WorldStepResult StepBoatVoyage(bool has_holy_mantle, bool has_bell_collar,

@@ -1,23 +1,37 @@
 #pragma once
 
 // Drains EngineUI::poll_ui_action events from the host and translates document UI actions
-// across the 6 pilot screens into deterministic synthetic controller pulses and local menu
-// view state for bof3-decomp.
+// into controller pulses and local menu state.
 
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
+#include <array>
 #include <deque>
 #include <sdk/contract.hpp>
 #include <sdk/game_api.hpp>
 
-namespace bof3::bridge {
+namespace bof3::view {
 
 using ::core::i32;
 using ::core::StrView;
 using ::core::u32;
 using ::core::u64;
 using ::core::u8;
+
+inline constexpr std::array<StrView, 11> kPartyPortraitSrc{{
+    "game://ui/portrait_ryu.png",
+    "game://ui/portrait_nina.png",
+    "game://ui/portrait_garr.png",
+    "game://ui/portrait_teepo.png",
+    "game://ui/portrait_rei.png",
+    "game://ui/portrait_momo.png",
+    "game://ui/portrait_peco.png",
+    "game://ui/portrait_ryu.png",
+    "game://ui/portrait_nina.png",
+    "game://ui/portrait_ryu.png",
+    {}, // The mounted portrait set has no Whelp slot. Use the party tag.
+}};
 
 struct UiActionRouterState {
     StrView camp_active_tab{"Item"};
@@ -31,6 +45,10 @@ struct UiActionRouterState {
 
 class UiActionRouter {
 public:
+    using CampInput = u32 (*)() noexcept;
+    using SelectChoice = bool (*)(::core::i64) noexcept;
+    CampInput camp_input{};
+    SelectChoice select_choice{};
     static constexpr u32 kMaxActionsPerTick = 32u;
     static constexpr u32 kMaxQueuedPulses = 32u;
     static constexpr u32 kCampItemCategoryCount = 5u;
@@ -40,10 +58,10 @@ public:
     void Reset() noexcept;
 
     // Drains pending EngineUI actions via sdk::PollUiAction; skipped in vanilla mode.
-    u32 DrainActions(const sdk::HostServiceTable* services);
+    u32 DrainActions(const sdk::HostServiceTable* services, StrView* battle_command = nullptr);
 
     // Processes a single UI action event (exposed for deterministic unit testing).
-    void HandleAction(const sdk::UiActionEvent& ev);
+    void HandleAction(const sdk::UiActionEvent& ev, StrView* battle_command = nullptr);
 
     // Returns the synthetic sdk::kInput* bitmask for this tick and advances the pulse queue.
     [[nodiscard]] u32 ConsumeSyntheticInputMask() noexcept;
@@ -64,4 +82,4 @@ private:
     std::deque<PadPulse> m_pulses{};
 };
 
-} // namespace bof3::bridge
+} // namespace bof3::view

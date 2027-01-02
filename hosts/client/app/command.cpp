@@ -5,6 +5,7 @@
 #include <engine/sim/replay.hpp>
 
 #include <algorithm>
+#include <ranges>
 #include <stdexcept>
 
 namespace client {
@@ -39,23 +40,11 @@ StrView NextToken(StrView& rest) noexcept {
     return tok;
 }
 
-u32 ParseChordMask(StrView chord) {
-    u32 mask = 0u;
-    while (!chord.empty()) {
-        const usize plus = chord.find('+');
-        const StrView part = plus == StrView::npos ? chord : chord.substr(0u, plus);
-        const auto* const match =
-            std::ranges::find_if(kHostBindings, [&](const auto& binding) { return binding.first == part; });
-        if (match != std::end(kHostBindings))
-            mask |= match->second;
-        else if (const auto game = sim::ParseReplayButtonToken(part))
-            mask |= *game;
-        else
-            throw std::invalid_argument("unknown input " + Str{part});
-        if (plus == StrView::npos) break;
-        chord.remove_prefix(plus + 1u);
-    }
-    return mask;
+u32 ButtonMask(StrView name) {
+    for (const auto& [binding, mask] : kHostBindings)
+        if (binding == name) return mask;
+    if (const auto game = sim::ParseReplayButtonToken(name)) return *game;
+    throw std::invalid_argument("unknown input " + Str{name});
 }
 
 void BindPhysicalKey(Command& cmd, StrView name, const InputActionMap* bindings) {
@@ -63,6 +52,19 @@ void BindPhysicalKey(Command& cmd, StrView name, const InputActionMap* bindings)
     cmd.shortcut = ShortcutForKey(code);
     if (bindings) cmd.input.held_mask = bindings->ActionMaskForKey(code);
     if (cmd.shortcut == Shortcut::None && !cmd.input.held_mask) throw std::invalid_argument("unbound key");
+}
+
+void BindCommand(Command& cmd, StrView key, StrView& rest, const InputActionMap* bindings) {
+    if (key == "share") {
+        cmd.shortcut = Shortcut::Report;
+    } else if (key == "key") {
+        BindPhysicalKey(cmd, NextToken(rest), bindings);
+    } else {
+        for (const auto part : key | std::views::split('+')) {
+            if (part.empty() && part.begin() == key.end()) break;
+            cmd.input.held_mask |= ButtonMask(StrView{part.begin(), part.end()});
+        }
+    }
 }
 
 } // namespace
@@ -89,12 +91,7 @@ Command ParseCommand(const Str& line, const InputActionMap* bindings) {
         cmd.frames = 1u;
         return cmd;
     }
-    if (key == "share")
-        cmd.shortcut = Shortcut::Report;
-    else if (key == "key")
-        BindPhysicalKey(cmd, NextToken(rest), bindings);
-    else
-        cmd.input.held_mask = ParseChordMask(key);
+    BindCommand(cmd, key, rest, bindings);
     constexpr u32 kMaxScriptCommandFrames = 36000u;
     const auto frames = core::ParseIntegerExact<u32>(NextToken(rest));
     if (!frames || *frames == 0u || *frames > kMaxScriptCommandFrames)

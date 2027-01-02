@@ -1,5 +1,6 @@
 #include <bof3/sim/battle/spell_pipeline.hpp>
 #include <bof3/systems/core/rule_pipelines.hpp>
+#include <bof3/systems/save/memory_card.hpp>
 #include <bof3/view/modern_game_session.hpp>
 #include <bof3/view/spell_visuals.hpp>
 #include <engine/core/memory/small_vector.hpp>
@@ -16,7 +17,7 @@ namespace bof3::view {
 namespace {
 
 inline constexpr u32 kTitleMenuOptionCount = 3u;
-inline constexpr u32 kBattleCommandCount = 4u;
+inline constexpr u32 kBattleCommandCount = kBattleCommands.size();
 inline constexpr u16 kSeCursor = 1u;
 inline constexpr u16 kSeConfirm = 2u;
 inline constexpr u16 kSeCancel = 3u;
@@ -117,10 +118,15 @@ void FillPhaseUiTelemetry(UiProjectionInput& uin, const PhaseUiStateRefs& s) noe
     uin.title_elapsed_ticks = s.title.elapsed_ticks;
     uin.title_new_game_started = s.title.new_game_started;
     uin.camp_cursor = s.camp.menu_cursor;
+    uin.camp_item = s.camp.item;
+    uin.camp_member = s.camp.member;
     uin.camp_rest_count = s.camp.rest_count;
     uin.camp_elapsed_ticks = s.camp.elapsed_ticks;
     uin.shop_selected_index = s.shop.selected_stock_index;
     uin.shop_sell_mode = s.shop.sell_mode;
+    uin.shop_quantity = s.shop.quantity;
+    uin.battle_option = s.battle.option;
+    uin.battle_target = s.battle.target;
     uin.shop_transactions = s.shop.transactions_completed;
     uin.shop_last_zenny_delta = s.shop.last_zenny_delta;
     uin.shop_elapsed_ticks = s.shop.elapsed_ticks;
@@ -205,14 +211,6 @@ void AdvancePartyWalk(sim_field::FieldEngine& field) {
     return static_cast<u32>(next < 0 ? (next + static_cast<i64>(count)) : next);
 }
 
-[[nodiscard]] u32 MoveCampCursor(u32 slot, i8 delta) noexcept {
-    const auto row =
-        static_cast<u32>(std::ranges::lower_bound(kCampCommands, slot, {}, &CampCommand::slot) - kCampCommands.begin());
-    // Older saves can start between two commands. The first step reaches the nearest one in that direction.
-    if (delta > 0 && (row == kCampCommands.size() || kCampCommands[row].slot != slot)) --delta;
-    return kCampCommands[WrapCursor(row, delta, kCampCommands.size())].slot;
-}
-
 [[nodiscard]] sim_battle::TargetSpec DefaultSpellTarget(const sim_battle::SpellPipelineRunner& spells, u32 ability,
                                                         const sim_battle::Combatant& caster, u32 opponent) {
     using namespace sim_battle;
@@ -226,30 +224,111 @@ void AdvancePartyWalk(sim_field::FieldEngine& field) {
     return offense ? TargetSpec::AllEnemies() : TargetSpec::AllParty();
 }
 
-[[nodiscard]] sim_battle::BattleAction PartyCommand(const sim_battle::Combatant& actor, const SessionInput& input,
-                                                    u32 cursor, Opt<u32> target,
-                                                    const sim_battle::SpellPipelineRunner& spells) {
+constexpr u32 kRunCommand = 3u;
+constexpr u32 kAbilityCommand = 1, kItemCommand = 4, kGeneCommand = 5, kExamineCommand = 6;
+
+const sim_battle::Combatant* NextActor(const sim_battle::BattleState& battle, usize queued) {
+    for (const auto& actor : battle.combatants) {
+        if (!actor.IsPlayer() || !actor.CanAct()) continue;
+        if (!queued) return &actor;
+        --queued;
+    }
+    return nullptr;
+}
+
+u32 SelectItem(const sim_party::InventoryBag& bag, u32 selected, i8 delta) {
+    const auto& items = bag.categories.front();
+    if (items.empty()) return 0;
+    const auto found = std::ranges::find(items, selected, &sim_party::InventoryStack::item_id);
+    auto index = found == items.end() ? 0u : static_cast<u32>(found - items.begin());
+    const auto count = static_cast<u32>(items.size());
+    for (usize i = 0; i < items.size(); ++i) {
+        index = WrapCursor(index, delta, count);
+        const auto& stack = items[index];
+        if (stack.item_id && stack.count > 0) return stack.item_id;
+        if (!delta) delta = 1;
+    }
+    return 0;
+}
+
+void SelectOption(BattlePhaseState& plan, const sim_battle::Combatant& actor,
+                  const sim_party::PartySimulationState& party, i8 delta) {
+    if (plan.command_cursor == kItemCommand) {
+        plan.option = SelectItem(party.inventory, plan.option, delta);
+    } else if (plan.command_cursor == kGeneCommand) {
+        for (usize i = 0; i < sim_rules::kDragonGeneCount; ++i) {
+            plan.option = WrapCursor(plan.option, delta, sim_rules::kDragonGeneCount);
+            if (party.HasUnlockedGene(plan.option)) break;
+            if (!delta) delta = 1;
+        }
+    } else if (plan.command_cursor == kAbilityCommand && !actor.known_abilities.empty()) {
+        const auto& abilities = actor.known_abilities;
+        const auto found = std::ranges::find(abilities, plan.option);
+        const auto index = found == abilities.end() ? 0u : static_cast<u32>(found - abilities.begin());
+        plan.option = abilities[WrapCursor(index, delta, static_cast<u32>(abilities.size()))];
+    }
+}
+
+void SelectTarget(BattlePhaseState& plan, const sim_battle::BattleState& state, i8 delta) {
+    if (!delta || state.combatants.empty()) return;
+    const auto& actors = state.combatants;
+    const auto current = std::ranges::find(actors, static_cast<u32>(plan.target), &sim_battle::Combatant::slot);
+    auto index = current == actors.end() ? 0u : static_cast<u32>(current - actors.begin());
+    for (usize i = 0; i < actors.size(); ++i) {
+        index = WrapCursor(index, delta, static_cast<u32>(actors.size()));
+        const auto& actor = actors[index];
+        if (!actor.active || actor.escaped) continue;
+        if (plan.command_cursor == kItemCommand && !actor.IsPlayer()) continue;
+        if (plan.command_cursor != kItemCommand && plan.command_cursor != kAbilityCommand && actor.IsPlayer()) continue;
+        plan.target = static_cast<i32>(actor.slot);
+        return;
+    }
+}
+
+sim_battle::BattleAction AimedCommand(const sim_battle::Combatant& actor, const SessionInput& input,
+                                      const BattlePhaseState& plan, const sim_battle::BattleMachine& battle,
+                                      i32 selected) {
+    using sim_battle::BattleCommandType;
+    using sim_battle::TargetSpec;
+    const auto cursor = plan.command_cursor;
+    const auto& actors = battle.State().combatants;
+    const auto enemy = std::ranges::find_if(actors, [](const auto& c) { return !c.IsPlayer() && c.IsAlive(); });
+    if (enemy == actors.end()) return {};
+    const auto target = TargetSpec::SingleSlot(selected >= 0 ? static_cast<u32>(selected) : enemy->slot);
+    if (!input.battle_ability_id && cursor != kAbilityCommand)
+        return {actor.slot, cursor == kExamineCommand ? BattleCommandType::Examine : BattleCommandType::Attack, target};
+    const auto ability = input.battle_ability_id ? input.battle_ability_id : plan.option;
+    const auto aim = DefaultSpellTarget(battle.Spells(), ability, actor, enemy->slot);
+    return {actor.slot, BattleCommandType::Ability,
+            selected >= 0 &&
+                    (aim.scope == sim_battle::TargetScope::Single || aim.scope == sim_battle::TargetScope::Self)
+                ? target
+                : aim,
+            ability};
+}
+
+sim_battle::BattleAction PartyCommand(const sim_battle::Combatant& actor, const SessionInput& input,
+                                      const BattlePhaseState& plan, const sim_battle::BattleMachine& battle) {
     using sim_battle::BattleCommandType;
     using sim_battle::TargetSpec;
     const auto self = TargetSpec::SelfTarget(actor.slot);
-    constexpr u32 kEscapeSlot = 3u;
-    if (input.battle_escape || cursor == kEscapeSlot) return {actor.slot, BattleCommandType::Escape, self};
+    const auto cursor = plan.command_cursor;
+    if (input.battle_escape || cursor == kRunCommand) return {actor.slot, BattleCommandType::Escape, self};
     if (input.battle_defend || cursor == 2u) return {actor.slot, BattleCommandType::Defend, self};
-    if (!target) return {actor.slot, BattleCommandType::Attack, self};
-    u32 ability = input.battle_ability_id;
-    if (!ability && cursor == 1u && !actor.known_abilities.empty()) ability = actor.known_abilities.front();
-    if (!ability) return {actor.slot, BattleCommandType::Attack, TargetSpec::SingleSlot(*target)};
-    const auto aim = input.battle_target_slot >= 0 ? TargetSpec::SingleSlot(*target)
-                                                   : DefaultSpellTarget(spells, ability, actor, *target);
-    return {actor.slot, BattleCommandType::Ability, aim, ability};
-}
-
-[[nodiscard]] Opt<u32> BattleTarget(const sim_battle::BattleState& state, i32 selected) {
-    const auto enemy =
-        std::ranges::find_if(state.combatants, [](const auto& c) { return !c.IsPlayer() && c.IsAlive(); });
-    if (enemy == state.combatants.end()) return {};
-    const auto requested = static_cast<u32>(selected);
-    return selected >= 0 && state.FindCombatant(requested) ? requested : enemy->slot;
+    const auto selected = input.battle_target_slot >= 0 ? input.battle_target_slot : plan.target;
+    if (input.battle_item_id || cursor == kItemCommand)
+        return {.actor_slot = actor.slot,
+                .command = BattleCommandType::Item,
+                .target = selected < 0 ? self : TargetSpec::SingleSlot(static_cast<u32>(selected)),
+                .item_id = input.battle_item_id ? input.battle_item_id : plan.option};
+    if (cursor == kGeneCommand) {
+        if (actor.IsDragonForm()) return {actor.slot, BattleCommandType::DragonRevert, self};
+        return {.actor_slot = actor.slot,
+                .command = BattleCommandType::DragonAccession,
+                .target = self,
+                .dragon_genes = {static_cast<u8>(plan.option)}};
+    }
+    return AimedCommand(actor, input, plan, battle, selected);
 }
 
 void AdvanceSpellPresentation(SceneActorStateSnapshot& current, SceneActorStateSnapshot& previous, bool same_round,
@@ -278,21 +357,34 @@ void AppendSpellImpacts(const sim_battle::BattleTurnResult& turn, std::vector<Sp
     }
 }
 
-[[nodiscard]] bool ResolveBattleRound(sim_battle::BattleMachine& battle, const SessionInput& input, u32 cursor,
-                                      std::vector<SpellImpact>& impacts) {
-    if (!input.confirm && !input.battle_defend && !input.battle_escape && !input.battle_ability_id) return false;
+bool QueueOrder(const sim_battle::BattleMachine& battle, BattlePhaseState& plan, const SessionInput& input,
+                const sim_party::PartySimulationState& party) {
+    using sim_battle::BattleCommandType;
     const auto& state = battle.State();
-    const auto target = BattleTarget(state, input.battle_target_slot);
-    constexpr usize kInlinePartyCommands = 3u;
-    ::core::SmallVector<sim_battle::BattleAction, kInlinePartyCommands> actions;
-    for (const auto& actor : state.combatants) {
-        if (actor.IsPlayer() && actor.CanAct())
-            actions.push_back(PartyCommand(actor, input, cursor, target, battle.Spells()));
+    const auto* actor = NextActor(state, plan.orders.size());
+    if (actor) SelectOption(plan, *actor, party, input.option_delta);
+    SelectTarget(plan, state, input.target_delta);
+    if (input.cancel && !plan.orders.empty()) {
+        plan.orders.pop_back();
+        return false;
     }
-    // Immobilized parties still need enemy turns and round-end status recovery.
-    if (actions.empty() && state.living_party_count == 0u) return false;
-    for (const auto& turn : battle.RunFullRound(actions)) AppendSpellImpacts(turn, impacts);
-    return true;
+    if (!input.confirm && !input.battle_defend && !input.battle_escape && !input.battle_ability_id &&
+        !input.battle_item_id)
+        return false;
+    if (!actor) return state.living_party_count != 0;
+    auto order = PartyCommand(*actor, input, plan, battle);
+    if (order.command == BattleCommandType::Item) {
+        const auto reserved = std::ranges::count(plan.orders, order.item_id, &sim_battle::BattleAction::item_id);
+        if (sim_party::CountInventoryItem(party.inventory, sim_party::ItemCategory::Item, order.item_id) <= reserved)
+            return false;
+    }
+    if (order.command == BattleCommandType::DragonAccession && !party.HasUnlockedGene(plan.option)) return false;
+    if (!battle.Query(order).allowed) return false;
+    plan.orders.push_back(std::move(order));
+    plan.command_cursor = 0;
+    plan.option = 0;
+    plan.target = -1;
+    return !NextActor(state, plan.orders.size());
 }
 
 void AdvancePlayClock(sim_party::PartySimulationState& party) noexcept {
@@ -758,6 +850,99 @@ void ModernGameSession::StepFieldControl(const SessionInput& input) {
     }
 }
 
+namespace {
+sim_field::PortalConditionalChoice Destination(const Placement& segment) {
+    sim_field::PortalConditionalChoice out{};
+    if (!segment.guard.clauses.empty()) {
+        const auto& clause = segment.guard.clauses.back();
+        if (!clause.negate && !clause.keys.empty()) {
+            const auto key = clause.keys.front();
+            out.flag_row = static_cast<u8>((key & FieldStory::kLocalFlagBankMask) >> FieldStory::kLocalFlagBankShift);
+            out.flag_bit = static_cast<u8>(key & FieldStory::kLocalFlagBitMask);
+        }
+    }
+    out.area_id = static_cast<u16>(segment.value);
+    constexpr f32 kUnitsPerCell = 256.0f;
+    out.x_raw = static_cast<u16>(segment.destination.x * kUnitsPerCell);
+    out.y_raw = static_cast<u16>(segment.destination.y * kUnitsPerCell);
+    out.facing = segment.direction;
+    return out;
+}
+
+void AttachSegments(sim_field::FieldMapGrid& grid, Span<const Placement> segments) {
+    std::vector<sim_field::PortalExitSpec> exits;
+    std::vector<sim_field::SearchPickupSpec> pickups;
+    std::vector<std::vector<sim_field::PortalConditionalChoice>> choices;
+    for (usize i = 0; i < segments.size(); ++i) {
+        const auto& p = segments[i];
+        const auto origin = p.position - p.half_extent;
+        const auto x = static_cast<i32>(origin.x);
+        const auto y = static_cast<i32>(origin.y);
+        const auto w = static_cast<i32>(2 * p.half_extent.x);
+        const auto h = static_cast<i32>(2 * p.half_extent.y);
+        if (p.kind == PlacementKind::Chest) {
+            constexpr u32 kUnflagged = 512u;
+            const auto category = static_cast<u32>(p.item_proto_id >> 32u);
+            pickups.push_back({.id = p.id,
+                               .flag_bit = static_cast<u16>(p.id >= kUnflagged ? std::numeric_limits<u8>::max() : p.id),
+                               .x_fixed = x * sim_field::kCoordOne,
+                               .y_fixed = y * sim_field::kCoordOne,
+                               .is_zenny = !category,
+                               .category = category ? category - 1u : 0u,
+                               .item_id = static_cast<u32>(p.item_proto_id),
+                               .zenny_amount = p.value,
+                               .width = w,
+                               .height = h});
+        }
+        if (p.kind != PlacementKind::Warp) continue;
+        const auto d = Destination(p);
+        sim_field::PortalExitSpec exit{x,         y,       std::max(w, h), static_cast<u8>(h > 1),
+                                       d.area_id, d.x_raw, d.y_raw,        d.facing};
+        if (!p.guard.clauses.empty()) {
+            exit.target_area_id = std::numeric_limits<u16>::max();
+            exit.choice_list_index = static_cast<u16>(choices.size());
+            auto& list = choices.emplace_back();
+            list.push_back(d);
+            while (i + 1 < segments.size() && segments[i + 1].id == p.id) list.push_back(Destination(segments[++i]));
+        }
+        exits.push_back(exit);
+    }
+    grid.ReplaceTravel(std::move(exits), std::move(choices), std::move(pickups));
+}
+} // namespace
+
+void ModernGameSession::BindTravel(const CachedEmiAreaAsset& area) {
+    AttachSegments(m_field.Map(), area.travel.segments);
+    std::vector<sim_world::EncounterZoneSpec> zones;
+    std::vector<sim_world::AreaExitTrigger> triggers;
+    std::vector<sim_world::WorldMapLandmark> landmarks;
+    for (const auto& z : area.Zones())
+        zones.push_back({static_cast<i32>(z.start.x), static_cast<i32>(z.start.y), static_cast<i32>(z.end.x) - 1,
+                         static_cast<i32>(z.end.y) - 1, static_cast<u8>(z.encounter_rate), static_cast<u8>(z.room)});
+    for (const auto& p : area.travel.landmarks) {
+        if (p.fishing_spot)
+            landmarks.push_back({.x = static_cast<i32>(p.position.x),
+                                 .y = static_cast<i32>(p.position.y),
+                                 .target_area_id = p.area,
+                                 .is_fishing_spot = true});
+    }
+    for (const auto& link : m_field.Map().Portals()) {
+        const auto d = m_field.Map().ResolvePortalAtCell(link.cx, link.cy, m_field.Flags());
+        if (!d) continue;
+        triggers.push_back({link.cx, link.cy, link.cx + (link.vertical_mode ? 0 : link.span - 1),
+                            link.cy + (link.vertical_mode ? link.span - 1 : 0), d->target_area_id,
+                            d->dest_x_fixed / sim_field::kCoordOne, d->dest_y_fixed / sim_field::kCoordOne,
+                            d->dest_facing});
+        if (std::ranges::any_of(area.travel.landmarks, [&](const auto& point) {
+                return point.area == d->target_area_id && !point.fishing_spot;
+            }))
+            landmarks.push_back({link.cx, link.cy, d->target_area_id});
+    }
+    m_world.SetEncounterZones(std::move(zones));
+    m_world.SetExitTriggers(std::move(triggers));
+    m_world.SetLandmarks(std::move(landmarks));
+}
+
 void ModernGameSession::StepField(const SessionInput& input) {
     AdvancePlayClock(m_party);
     if (input.open_menu) {
@@ -774,21 +959,18 @@ void ModernGameSession::StepField(const SessionInput& input) {
     if (const auto* area = m_scene_projector.AttachedArea(m_field.CurrentAreaId()))
         AdvanceFieldRoutes(m_field, *area, false);
     if (StepMineEntrance(m_field, m_scene_projector)) return;
+    StepFieldNavigation(input);
+}
+
+void ModernGameSession::StepFieldNavigation(const SessionInput& input) {
+    const auto* before = m_field.Leader();
+    const auto x = before ? before->CellX() : 0;
+    const auto y = before ? before->CellY() : 0;
     StepFieldControl(input);
-    if (input.interact) {
-        (void)ExecuteFieldAction(sim_field::InteractFieldPayload{.search_cell = true});
-        if (const auto* leader = m_field.Leader(); leader != nullptr) {
-            if (const auto portal = m_field.TryResolvePortal(leader->CellX(), leader->CellY()); portal.has_value()) {
-                if (portal->is_world_map) {
-                    m_world.State().current_area_id = portal->target_area_id;
-                    (void)TransitionPhase({sim_world::PhaseTransitionOp::Replace, sim_world::GamePhase::WorldMap,
-                                           portal->target_area_id, 0u});
-                    return;
-                }
-            }
-        }
-    }
+    if (input.interact) (void)ExecuteFieldAction(sim_field::InteractFieldPayload{.search_cell = true});
     const auto* leader = m_field.Leader();
+    if (leader && (input.interact || leader->CellX() != x || leader->CellY() != y))
+        m_transition = m_field.TryResolvePortal(leader->CellX(), leader->CellY());
     if (leader && leader->motion_mode == sim_field::MemberMotionMode::Walking && leader->timer % 2u != 0u) return;
     (void)m_field.Camera().Step();
 }
@@ -820,32 +1002,50 @@ void ModernGameSession::StepDialogue(const SessionInput& input) {
     }
 }
 
-void ModernGameSession::StepCamp(const SessionInput& input) {
+void ModernGameSession::LeaveCamp() {
+    EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCancel});
+    if (m_phases.Depth() > 1u) {
+        (void)TransitionPhase({sim_world::PhaseTransitionOp::Pop});
+    } else if (m_world.State().return_point.pending) {
+        (void)m_world.LeaveCamp(&m_phases);
+        NotifyCameraCut();
+    } else {
+        (void)TransitionPhase(
+            {sim_world::PhaseTransitionOp::Replace, sim_world::GamePhase::Field, m_field.CurrentAreaId(), 0u});
+    }
+}
+
+void ModernGameSession::StepCampItem(const SessionInput& input) {
+    if (m_party.field_order.empty()) return;
+    auto& camp = m_camp_state;
+    camp.member = WrapCursor(camp.member, input.target_delta, static_cast<u32>(m_party.field_order.size()));
+    camp.item = SelectItem(m_party.inventory, camp.item, input.option_delta);
+    if (!input.confirm || !camp.item) return;
+    const auto* member = m_party.FindCharacterById(m_party.field_order[camp.member]);
+    if (!member) return;
+    if (ExecutePartyAction(sim_party::UseItemPayload{member->record_slot, camp.item}).executed) {
+        camp.item = SelectItem(m_party.inventory, camp.item, 0);
+        EmitFieldAudioCue({.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeConfirm});
+    }
+}
+
+void ModernGameSession::UpdateCampMenu(const SessionInput& input) {
     ++m_camp_state.elapsed_ticks;
     const i8 delta = ResolveMenuDelta(input);
     if (delta != 0) {
-        m_camp_state.menu_cursor = MoveCampCursor(m_camp_state.menu_cursor, delta);
+        m_camp_state.menu_cursor = WrapCursor(m_camp_state.menu_cursor, delta, kCampCommands.size());
         EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCursor});
     }
-    auto leave_camp = [this]() {
-        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCancel});
-        if (m_phases.Depth() > 1u) {
-            (void)TransitionPhase({sim_world::PhaseTransitionOp::Pop});
-        } else if (m_world.State().return_point.pending) {
-            (void)m_world.LeaveCamp(&m_phases);
-            NotifyCameraCut();
-        } else {
-            (void)TransitionPhase(
-                {sim_world::PhaseTransitionOp::Replace, sim_world::GamePhase::Field, m_field.CurrentAreaId(), 0u});
-        }
-    };
-    if (input.cancel) {
-        leave_camp();
-        return;
-    }
-    if (!input.confirm) return;
+    const auto cursor = m_camp_state.menu_cursor;
+    if (input.cancel || (input.confirm && cursor == kCampLeave.slot))
+        LeaveCamp();
+    else if (cursor == kCampItem.slot)
+        StepCampItem(input);
+    else if (input.confirm)
+        ConfirmCampCommand();
+}
 
-    constexpr std::array<u32, 2> kUnusedCampSlots{2u, 3u};
+void ModernGameSession::ConfirmCampCommand() {
     switch (m_camp_state.menu_cursor) {
     case kCampRest.slot: {
         const auto rest = ExecutePartyAction(sim_party::CampRestPayload{.is_inn = false});
@@ -861,76 +1061,100 @@ void ModernGameSession::StepCamp(const SessionInput& input) {
         EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeConfirm});
         break;
     }
-    case kUnusedCampSlots.front():
-    case kUnusedCampSlots.back():
-        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeConfirm});
-        break;
-    case kCampLeave.slot:
-        leave_camp();
-        break;
     default:
         break;
     }
 }
 
+void ModernGameSession::Trade(const data::ShopPrototype& shop, data::ShopStockEntry item, u32 stock_count) {
+    const auto category = static_cast<sim_party::ItemCategory>(item.category);
+    const auto qty = m_shop_state.quantity;
+    const auto tx =
+        m_shop_state.sell_mode
+            ? ExecutePartyAction(
+                  sim_party::ShopSellPayload{.category = category, .item_id = item.item_index, .count = qty})
+            : ExecutePartyAction(sim_party::ShopBuyPayload{
+                  .shop_id = shop.retail_index, .category = category, .item_id = item.item_index, .count = qty});
+    if (!tx.executed) return;
+    ++m_shop_state.transactions_completed;
+    if (m_shop_state.sell_mode && !sim_party::CountInventoryItem(m_party.inventory, category, item.item_index) &&
+        m_shop_state.selected_stock_index + 1 == stock_count && stock_count > 1)
+        --m_shop_state.selected_stock_index;
+    m_shop_state.last_zenny_delta = tx.zenny_delta;
+    EmitFieldAudioCue({.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeShopCoin});
+}
+
+void ShopPhaseState::SelectQuantity(const SessionInput& input) {
+    if (input.toggle_sale || (input.shop_sell_mode && !sell_mode)) {
+        sell_mode = !sell_mode;
+        quantity = 1;
+        selected_stock_index = 0;
+    }
+    if (input.shop_quantity > 0) quantity = input.shop_quantity;
+    quantity = std::clamp<i64>(quantity + input.option_delta, 1, std::numeric_limits<i32>::max());
+}
+
 void ModernGameSession::StepShop(const SessionInput& input) {
     ++m_shop_state.elapsed_ticks;
-    m_shop_state.sell_mode = input.shop_sell_mode;
-
-    const data::ShopPrototype* shop = ResolveShopPrototype(&m_catalog, m_active_shop_id);
-    const u32 stock_count = shop != nullptr ? static_cast<u32>(shop->stock.size()) : 0u;
-    const i8 delta = ResolveMenuDelta(input);
-    if (delta != 0 && stock_count > 0u) {
-        m_shop_state.selected_stock_index = WrapCursor(m_shop_state.selected_stock_index, delta, stock_count);
-        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCursor});
-    }
     if (input.cancel) {
-        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCancel});
-        if (m_phases.Depth() > 1u) (void)TransitionPhase({sim_world::PhaseTransitionOp::Pop});
+        EmitFieldAudioCue({.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCancel});
+        if (m_phases.Depth() > 1) (void)TransitionPhase({sim_world::PhaseTransitionOp::Pop});
         return;
     }
-    if (input.confirm && shop != nullptr && stock_count > 0u) {
-        const u32 idx = std::min(m_shop_state.selected_stock_index, stock_count - 1u);
-        const auto& entry = shop->stock[idx];
-        const auto cat = static_cast<sim_party::ItemCategory>(entry.category);
-        const i64 qty = std::max<i64>(1, input.shop_quantity);
-        sim_party::ActionDelta tx{};
-        if (!m_shop_state.sell_mode) {
-            tx = ExecutePartyAction(sim_party::ShopBuyPayload{
-                .shop_id = shop->retail_index,
-                .category = cat,
-                .item_id = entry.item_index,
-                .count = qty,
-            });
-        } else {
-            tx = ExecutePartyAction(sim_party::ShopSellPayload{
-                .category = cat,
-                .item_id = entry.item_index,
-                .count = qty,
-            });
-        }
-        if (tx.executed) {
-            ++m_shop_state.transactions_completed;
-            m_shop_state.last_zenny_delta = tx.zenny_delta;
-            EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeShopCoin});
-        }
-    }
+    const auto* shop = ResolveShopPrototype(&m_catalog, m_active_shop_id);
+    if (!shop) return;
+    m_shop_state.SelectQuantity(input);
+    const auto delta = ResolveMenuDelta(input);
+    if (!delta && !input.confirm) return;
+    u32 count = 0;
+    VisitShopStock(*shop, &m_party, m_shop_state.sell_mode, [&](const auto&) { ++count; });
+    if (!count) return;
+    m_shop_state.selected_stock_index = WrapCursor(m_shop_state.selected_stock_index, delta, count);
+    if (delta) EmitFieldAudioCue({.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCursor});
+    if (!input.confirm) return;
+    u32 row = 0;
+    data::ShopStockEntry entry{};
+    VisitShopStock(*shop, &m_party, m_shop_state.sell_mode, [&](const auto& item) {
+        if (row++ == m_shop_state.selected_stock_index) entry = item;
+    });
+    Trade(*shop, entry, count);
 }
 
 std::vector<SpellImpact> ModernGameSession::StepBattle(const SessionInput& input) {
     ++m_battle_state.elapsed_ticks;
     const i8 delta = ResolveMenuDelta(input);
     if (delta != 0) {
+        m_battle_state.option = 0;
+        m_battle_state.target = -1;
         m_battle_state.command_cursor = WrapCursor(m_battle_state.command_cursor, delta, kBattleCommandCount);
         EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCursor});
     }
 
+    if (!AcceptBattleInput(input)) return {};
+    std::vector<SpellImpact> impacts;
+    if (!QueueOrder(m_battle, m_battle_state, input, m_party)) return {};
+    auto& orders = m_battle_state.orders;
+    for (const auto& turn : m_battle.RunFullRound(orders)) {
+        AppendSpellImpacts(turn, impacts);
+        if (turn.executed && turn.command == sim_battle::BattleCommandType::Item) {
+            const auto used = std::ranges::find(orders, turn.actor_slot, &sim_battle::BattleAction::actor_slot);
+            if (used != orders.end()) (void)ExecutePartyAction(sim_party::RemoveItemPayload{.item_id = used->item_id});
+        }
+    }
+    orders.clear();
+    ++m_battle_state.rounds_stepped;
+    EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeBattleAction});
+    if (m_battle.State().outcome != sim_battle::BattleOutcome::InProgress) FinishBattle();
+    return impacts;
+}
+
+bool ModernGameSession::AcceptBattleInput(const SessionInput& input) {
     const auto& bs = m_battle.State();
     if (bs.phase == sim_battle::BattlePhase::Uninitialized) {
         if (input.cancel && m_phases.Depth() > 1u) {
             (void)TransitionPhase({sim_world::PhaseTransitionOp::Pop});
         }
-        return {};
+        return false;
     }
 
     if (bs.outcome != sim_battle::BattleOutcome::InProgress) {
@@ -946,21 +1170,37 @@ std::vector<SpellImpact> ModernGameSession::StepBattle(const SessionInput& input
                     {sim_world::PhaseTransitionOp::Replace, sim_world::GamePhase::Field, m_field.CurrentAreaId(), 0u});
             }
         }
-        return {};
+        return false;
     }
 
-    std::vector<SpellImpact> impacts;
-    if (!ResolveBattleRound(m_battle, input, m_battle_state.command_cursor, impacts)) return {};
-    ++m_battle_state.rounds_stepped;
-    EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeBattleAction});
-    if (m_battle.State().outcome == sim_battle::BattleOutcome::Victory) {
-        ++m_party.battle_count;
-        if (m_battle.State().reward_zenny > 0) {
-            (void)ExecutePartyAction(sim_party::AddZennyPayload{.amount = m_battle.State().reward_zenny});
+    return true;
+}
+
+void ModernGameSession::FinishBattle() {
+    const auto& state = m_battle.State();
+    const bool victory = state.outcome == sim_battle::BattleOutcome::Victory;
+    const auto share = state.living_party_count ? state.reward_exp / state.living_party_count : 0;
+    for (const auto& actor : state.combatants) {
+        if (!actor.IsPlayer()) continue;
+        auto* member = m_party.FindCharacterById(actor.character_id);
+        if (!member) continue;
+        member->hp = std::clamp<i64>(actor.hp, 0, member->derived_stats.max_hp);
+        member->ap = std::clamp<i64>(actor.ap, 0, member->derived_stats.max_ap);
+        member->status = actor.status;
+        for (auto ability : actor.learned_skills) {
+            m_party.MarkLearnedAbility(ability);
+            if (!std::ranges::contains(member->abilities.skill, ability)) member->abilities.skill.push_back(ability);
         }
-        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlayBgm, .cue_id = kBgmVictoryFanfare});
+        if (victory && actor.IsAlive() && share > 0)
+            (void)ExecutePartyAction(sim_party::GrantExpPayload{member->record_slot, share});
     }
-    return impacts;
+    if (!victory) return;
+    ++m_party.battle_count;
+    if (state.reward_zenny > 0) (void)ExecutePartyAction(sim_party::AddZennyPayload{state.reward_zenny});
+    for (const auto& drop : state.drops)
+        (void)ExecutePartyAction(
+            sim_party::AddItemPayload{static_cast<sim_party::ItemCategory>(drop.category), drop.item_id, drop.count});
+    EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlayBgm, .cue_id = kBgmVictoryFanfare});
 }
 
 void ModernGameSession::StepWorldMap(const SessionInput& input) {
@@ -974,23 +1214,7 @@ void ModernGameSession::StepWorldMap(const SessionInput& input) {
     const auto mode = m_world.State().travel_mode;
 
     if (mode == sim_world::TravelMode::Boat || mode == sim_world::TravelMode::BlackShip) {
-        if (input.cancel) {
-            if (m_world.DisembarkBoat(&m_phases)) {
-                EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCancel});
-                NotifyCameraCut();
-            }
-            return;
-        }
-        if (input.move_active || input.confirm) {
-            const auto res = m_world.StepBoatVoyage(holy_mantle, bell_collar, m_rng, &m_phases);
-            if (res.moved) {
-                ++m_world_map_state.steps_taken;
-                EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeWorldStep});
-            }
-            m_world_map_state.last_encounter_triggered = res.encounter_triggered;
-            m_world_map_state.last_boat_arrived = res.boat_arrived;
-            if (res.boat_arrived || res.encounter_triggered) NotifyCameraCut();
-        }
+        StepVoyage(input, holy_mantle, bell_collar);
         return;
     }
 
@@ -1017,28 +1241,45 @@ void ModernGameSession::StepWorldMap(const SessionInput& input) {
         }
         return;
     }
+    if (input.move_active || input.confirm) StepOverland(input, holy_mantle, bell_collar);
+}
+
+void ModernGameSession::StepVoyage(const SessionInput& input, bool holy_mantle, bool bell_collar) {
+    if (input.cancel) {
+        if (m_world.DisembarkBoat(&m_phases)) {
+            EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeCancel});
+            NotifyCameraCut();
+        }
+        return;
+    }
     if (input.move_active || input.confirm) {
-        const auto step = input.move_active ? sim_field::kFacingCellSteps[input.move_facing % sim_field::kFacingCount]
-                                            : sim_field::Step2I8{};
-        ++m_world_map_state.field_counter;
-        const auto res = m_world.StepWorld(step.x, step.y, m_world_map_state.field_counter, input.confirm, holy_mantle,
-                                           bell_collar, m_rng, &m_phases);
+        const auto res = m_world.StepBoatVoyage(holy_mantle, bell_collar, m_rng, &m_phases);
         if (res.moved) {
             ++m_world_map_state.steps_taken;
             EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeWorldStep});
         }
         m_world_map_state.last_encounter_triggered = res.encounter_triggered;
-        if (res.standing_landmark.has_value() && input.confirm) {
-            if (res.standing_landmark->is_fishing_spot) {
-                (void)TransitionPhase({sim_world::PhaseTransitionOp::Push, sim_world::GamePhase::Fishing,
-                                       res.standing_landmark->target_area_id, 0u});
-            } else if (res.standing_landmark->target_area_id != 0u) {
-                constexpr sim_field::Offset2I32 kLandmarkEntry{4, 4};
-                (void)m_world.EnterArea(res.standing_landmark->target_area_id, kLandmarkEntry.x, kLandmarkEntry.y, 0u,
-                                        &m_catalog, &m_phases);
-                NotifyCameraCut();
-            }
-        }
+        m_world_map_state.last_boat_arrived = res.boat_arrived;
+        if (res.boat_arrived || res.encounter_triggered) NotifyCameraCut();
+    }
+}
+
+void ModernGameSession::StepOverland(const SessionInput& input, bool holy_mantle, bool bell_collar) {
+    const auto step = input.move_active ? sim_field::kFacingCellSteps[input.move_facing % sim_field::kFacingCount]
+                                        : sim_field::Step2I8{};
+    ++m_world_map_state.field_counter;
+    const auto res = m_world.StepWorld(step.x, step.y, m_world_map_state.field_counter, input.confirm, holy_mantle,
+                                       bell_collar, m_rng, &m_phases, true);
+    if (res.moved) {
+        ++m_world_map_state.steps_taken;
+        EmitFieldAudioCue(sim_field::AudioCue{.kind = sim_field::AudioCueKind::PlaySe, .cue_id = kSeWorldStep});
+    }
+    m_world_map_state.last_encounter_triggered = res.encounter_triggered;
+    if (res.entered_trigger) {
+        m_transition = m_field.TryResolvePortal(m_world.State().CellX(), m_world.State().CellY());
+    } else if (res.standing_landmark && input.confirm && res.standing_landmark->is_fishing_spot) {
+        (void)TransitionPhase({sim_world::PhaseTransitionOp::Push, sim_world::GamePhase::Fishing,
+                               res.standing_landmark->target_area_id, 0u});
     }
 }
 
@@ -1174,7 +1415,7 @@ void ModernGameSession::Step(const SessionInput& input) {
         StepDialogue(input);
         break;
     case sim_world::GamePhase::Camp:
-        StepCamp(input);
+        UpdateCampMenu(input);
         break;
     case sim_world::GamePhase::Shop:
         StepShop(input);
@@ -1269,6 +1510,7 @@ void ModernGameSession::RenderVisualsInto(f64 alpha, u32 viewport_width, u32 vie
     uin.phases = &m_phases;
     uin.party = &m_party;
     uin.battle = &m_battle.State();
+    if (const auto* actor = NextActor(*uin.battle, m_battle_state.orders.size())) uin.active_actor = actor->slot;
     uin.dialogue = &m_dialogue;
     uin.world_nav = &m_world.State();
     uin.fishing = &m_fishing.State();
@@ -1335,26 +1577,69 @@ bool ModernGameSession::SubmitFrame(const sdk::HostServiceTable& services,
     return (!sdk::SupportsAudio(&services) || AudioUiProjector::SubmitToAudio(services, frame.audio)) && submitted;
 }
 
+bool ModernGameSession::SaveProfile(const sdk::HostServiceTable& host, u32 slot) const {
+    sim_party::SaveBlockImage image;
+    ExportSaveImage(image);
+    return save::WriteProfile(host, slot, image);
+}
+
 void ModernGameSession::ExportSaveImage(sim_party::SaveBlockImage& out) const {
     sim_party::PartySimulationState snapshot = m_party;
     snapshot.area_id = m_world.State().current_area_id;
     snapshot.entry_x_fixed = static_cast<u32>(m_world.State().x_fixed);
     snapshot.entry_y_fixed = static_cast<u32>(m_world.State().y_fixed);
     snapshot.entry_facing = m_world.State().facing;
+    if (const auto* leader = m_field.Leader();
+        leader && !m_field.Map().Empty() && m_phases.Current() != sim_world::GamePhase::WorldMap) {
+        snapshot.area_id = m_field.CurrentAreaId();
+        snapshot.entry_x_fixed = static_cast<u32>(leader->x_fixed);
+        snapshot.entry_y_fixed = static_cast<u32>(leader->y_fixed);
+        snapshot.entry_facing = leader->facing;
+    }
     snapshot.scene_event_flags = m_world.State().flags.event_flags;
     sim_party::ProjectToSaveImage(snapshot, out);
 }
 
 ::core::Expected<void, Str> ModernGameSession::ImportSaveImage(const sim_party::SaveBlockImage& image) {
-    auto res = sim_party::RestoreFromSaveImage(image, m_party, &m_catalog);
-    if (!res.has_value()) return res;
+    sim_party::PartySimulationState party;
+    auto res = sim_party::RestoreFromSaveImage(image, party, &m_catalog);
+    if (!res) return res;
+    RestoreParty(std::move(party));
+    NotifyCameraCut();
+    return {};
+}
+void ModernGameSession::RestoreParty(sim_party::PartySimulationState party) {
+    m_party = std::move(party);
     m_world.State().current_area_id = m_party.area_id;
     m_world.State().x_fixed = static_cast<i32>(m_party.entry_x_fixed);
     m_world.State().y_fixed = static_cast<i32>(m_party.entry_y_fixed);
     m_world.State().facing = m_party.entry_facing;
     m_world.State().flags.event_flags = m_party.scene_event_flags;
-    NotifyCameraCut();
-    return {};
+}
+
+void ModernGameSession::HashPhaseState(::core::SHA256Hasher& h) const {
+    HashU64(h, static_cast<u64>(m_phases.Depth()));
+    for (const auto& entry : m_phases.Entries()) {
+        HashScalars(h, static_cast<u64>(entry.phase), entry.context_id, entry.flags);
+    }
+
+    HashScalars(h, m_title_state.menu_cursor, m_title_state.elapsed_ticks, m_title_state.new_game_started,
+                m_camp_state.menu_cursor, m_camp_state.member, m_camp_state.item, m_camp_state.rest_count,
+                m_camp_state.elapsed_ticks, m_shop_state.selected_stock_index, m_shop_state.sell_mode,
+                m_shop_state.quantity, m_battle_state.option, m_battle_state.target,
+                m_shop_state.transactions_completed, m_shop_state.last_zenny_delta, m_battle_state.command_cursor,
+                m_battle_state.rounds_stepped, m_battle_state.elapsed_ticks, m_world_map_state.steps_taken,
+                m_world_map_state.elapsed_ticks, m_world_map_state.field_counter,
+                m_fairy_village_state.selected_fairy_slot, m_fairy_village_state.village_ticks_run,
+                m_cutscene_state.elapsed_ticks, m_cutscene_state.steps_executed, m_ending_state.credits_tick,
+                m_ending_state.credits_complete);
+
+    for (const auto& order : m_battle_state.orders) {
+        HashScalars(h, order.actor_slot, std::to_underlying(order.command), std::to_underlying(order.target.scope),
+                    order.target.slot, order.ability_id, order.item_id, order.item_category, order.force_critical,
+                    order.dragon_genes.size());
+        for (auto gene : order.dragon_genes) HashU64(h, gene);
+    }
 }
 
 SessionTickDigest ModernGameSession::ComputeStateDigest() const {
@@ -1362,20 +1647,7 @@ SessionTickDigest ModernGameSession::ComputeStateDigest() const {
     HashScalars(h, m_tick_count, m_rng.state, m_active_shop_id, m_interior, std::bit_cast<u32>(m_time_of_day));
     HashStr(h, m_catalog.DigestHex());
 
-    HashU64(h, static_cast<u64>(m_phases.Depth()));
-    for (const auto& entry : m_phases.Entries()) {
-        HashScalars(h, static_cast<u64>(entry.phase), entry.context_id, entry.flags);
-    }
-
-    HashScalars(h, m_title_state.menu_cursor, m_title_state.elapsed_ticks, m_title_state.new_game_started,
-                m_camp_state.menu_cursor, m_camp_state.rest_count, m_camp_state.elapsed_ticks,
-                m_shop_state.selected_stock_index, m_shop_state.sell_mode, m_shop_state.transactions_completed,
-                m_shop_state.last_zenny_delta, m_battle_state.command_cursor, m_battle_state.rounds_stepped,
-                m_battle_state.elapsed_ticks, m_world_map_state.steps_taken, m_world_map_state.elapsed_ticks,
-                m_world_map_state.field_counter, m_fairy_village_state.selected_fairy_slot,
-                m_fairy_village_state.village_ticks_run, m_cutscene_state.elapsed_ticks,
-                m_cutscene_state.steps_executed, m_ending_state.credits_tick, m_ending_state.credits_complete);
-
+    HashPhaseState(h);
     HashPartyAndWorld(h, m_party, m_world.State(), m_field);
     HashScalars(h, m_walk_ticks);
     HashBattleAndSubsystems(h, m_battle.State(), m_fishing.State(), m_fairy_village.State(), m_dialogue);

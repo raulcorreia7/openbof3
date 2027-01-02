@@ -153,6 +153,7 @@ inline constexpr std::array<u8, 8u> kLearnOddsPeco{{1u, 2u, 3u, 6u, 8u, 12u, 18u
 inline constexpr std::array<u8, 8u> kEnemyDropChances{{0u, 0u, 1u, 3u, 7u, 31u, 127u, 255u}};
 
 struct TargetSpec {
+    bool operator==(const TargetSpec&) const = default;
     TargetScope scope = TargetScope::Single;
     u32 slot = 0u;
 
@@ -307,6 +308,7 @@ struct BattleAction {
     u32 item_category = 0u;
     std::vector<u8> dragon_genes{};
     bool force_critical = false;
+    bool operator==(const BattleAction&) const = default;
 };
 
 enum class ActionRejectReason : u8 {

@@ -3652,7 +3652,7 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
     g_UIMessageState.cursor = rows.data();
     g_UIMessageWindow.last_row = 2;
     g_UIMessageState.choice_mode = 0;
-    UiActionRouter router;
+    UiActionRouter router = UiRmlBridge::MakeActionRouter();
     auto select = [&](i64 row) {
         router.HandleAction({.action_type = 0u,
                              .screen_id = kDialogue,
@@ -3758,7 +3758,7 @@ TEST_CASE("UiActionRouter routes all pilot screen actions, respects vanilla bypa
     HookSystem::ResetAll();
     HookSystem::SetEnhancementPolicy(kEnhancedPolicy);
 
-    UiActionRouter router;
+    UiActionRouter router = UiRmlBridge::MakeActionRouter();
     auto make_event = [](StrView action_id, i64 val = 0) {
         return sdk::UiActionEvent{
             .action_type = 0u,
@@ -4050,7 +4050,7 @@ void CheckFieldHUD(UiSpy& spy) {
         CHECK((spy.flags.at("field.ready") && spy.flags.at("field.can_camp") &&
                spy.labels.at("field.camp_glyph") == "aux_west"));
         CHECK(spy.labels.at("party[0].portrait_src").empty());
-        UiActionRouter router;
+        UiActionRouter router = UiRmlBridge::MakeActionRouter();
         const auto open_camp = [&] {
             router.HandleAction({.action_type = 0u,
                                  .screen_id = 1u,
