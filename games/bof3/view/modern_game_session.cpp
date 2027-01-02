@@ -720,7 +720,7 @@ void ModernGameSession::StepFieldWalk(const SessionInput& input) {
     if (leader->timer == 0u) {
         sim_field::FieldEventBatch events;
         m_field.EvaluateFloorAndStatusStep(0u, events);
-        m_pending_field_audio.append_range(events.audio_cues);
+        m_pending_field_audio.insert(m_pending_field_audio.end(), events.audio_cues.begin(), events.audio_cues.end());
     }
 }
 

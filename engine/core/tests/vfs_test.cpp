@@ -332,7 +332,9 @@ TEST_CASE("vfs: standard Zstd frames, stream completion and read-only legacy sta
     for (usize i = 0u; i < plain.size(); ++i) plain[i] = static_cast<byte>(i % 13u);
     const auto encoded = ZstdCompress(plain);
     REQUIRE((encoded && encoded->size() < plain.size() / 10u));
-    CHECK(std::ranges::starts_with(*encoded, frame.first(4u)));
+    const auto magic = frame.first(4u);
+    REQUIRE(encoded->size() >= magic.size());
+    CHECK(std::ranges::equal(std::span{*encoded}.first(magic.size()), magic));
     CHECK(ZstdDecompress(*encoded, plain.size()) == plain);
     CHECK(ZstdDecompress(*encoded, usize{64} * 1024u) == std::unexpected(ZstdError::OutputTooLarge));
 

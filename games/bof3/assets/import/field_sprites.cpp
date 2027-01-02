@@ -223,7 +223,7 @@ FieldSpriteClip DecodeFieldClip(StrView path, u32 id, usize slot, const SpriteAn
     for (auto& frame : animation.frames) {
         const auto rgba = std::move(frame.rgba);
         const usize offset = pixels->size();
-        pixels->append_range(rgba);
+        pixels->insert(pixels->end(), rgba.begin(), rgba.end());
         frame.view = ::core::ByteSpan{*pixels}.subspan(offset);
     }
     const u64 revision = ::core::Fnv1a64(::core::ByteSpan{*pixels});
