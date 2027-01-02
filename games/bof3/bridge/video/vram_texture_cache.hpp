@@ -103,7 +103,7 @@ public:
         [[nodiscard]] ::core::u8 Index(::core::i32 x, ::core::i32 y) const noexcept {
             const auto* row = pixels + y * (2 * kVramW);
             if (!packed) return row[x];
-            return static_cast<::core::u8>((row[x / 2] >> ((x & 1) * 4)) & 0xFu);
+            return static_cast<::core::u8>((static_cast<::core::u32>(row[x / 2]) >> ((x & 1) * 4)) & 0xFu);
         }
         [[nodiscard]] ::core::u16 Color(::core::u8 index) const noexcept {
             return palette[(clut_x + index) & kVramXMask];
