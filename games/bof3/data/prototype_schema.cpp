@@ -850,33 +850,45 @@ void PrototypeCatalog::ExportToPrototypeDb(sim::PrototypeDb& out_db, StrView wri
     if (was_frozen) out_db.Freeze();
 }
 
-void PrototypeCatalog::SyncFromPrototypeDb(const sim::PrototypeDb& db) {
+namespace {
+
+Value PrototypeFields(const sim::PrototypeRecord& rec) {
+    Value::Object obj;
+    obj.emplace_back("id", MakeStr(rec.id));
+    for (const auto& [k, v] : rec.strings) obj.emplace_back(k, MakeStr(v));
+    for (const auto& [k, v] : rec.flags) obj.emplace_back(k, MakeBool(v));
+    for (const auto& [k, v] : rec.numbers) {
+        if (std::isfinite(v) && std::trunc(v) == v) {
+            obj.emplace_back(k, MakeI64(static_cast<i64>(v)));
+        } else {
+            obj.emplace_back(k, Value{v});
+        }
+    }
+    return Value{std::move(obj)};
+}
+
+} // namespace
+
+void PrototypeCatalog::SyncFromPrototypeDb(const sim::PrototypeDb& db, const sim::PrototypeDb* previous) {
     const bool was_frozen = Frozen();
     if (was_frozen) Unfreeze();
-
+    bool changed = false;
     for (const StrView cat : kAllPrototypeCategories) {
+        if (previous && db.SharesCategory(*previous, cat)) continue;
+        changed = true;
+        EnsureWritablePipelineStage();
+        for (const auto& row : m_pipeline.Category(cat)) {
+            const bool active = db.find(cat, row.id) != nullptr;
+            if (row.active && !active && !Remove(cat, row.id)) (void)m_pipeline.Remove(cat, row.id);
+            if (!row.active && active) (void)Restore(cat, row.id);
+        }
         for (const Str& id : db.Ids(cat)) {
-            const sim::PrototypeRecord* rec = db.find(cat, id);
-            if (rec == nullptr) continue;
-            Value::Object obj;
-            obj.emplace_back("id", MakeStr(rec->id));
-            for (const auto& [k, v] : rec->strings) obj.emplace_back(k, MakeStr(v));
-            for (const auto& [k, v] : rec->flags) obj.emplace_back(k, MakeBool(v));
-            for (const auto& [k, v] : rec->numbers) {
-                if (std::isfinite(v) && std::trunc(v) == v) {
-                    obj.emplace_back(k, MakeI64(static_cast<i64>(v)));
-                } else {
-                    obj.emplace_back(k, Value{v});
-                }
-            }
-            const Value val{std::move(obj)};
-            EnsureWritablePipelineStage();
+            const auto val = PrototypeFields(*db.find(cat, id));
             if (m_pipeline.Extend(cat, id, val)) SyncTypedFromJson(cat, id, val);
         }
     }
-
     m_registry.SyncFromPrototypes(db);
-    (void)RecomputeDigest();
+    if (changed) (void)RecomputeDigest();
     if (was_frozen) m_pipeline.Freeze();
 }
 

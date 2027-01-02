@@ -336,6 +336,39 @@ TEST_CASE("luau_extensibility: Stage 0/1/2 pipeline, storage, ModGuiTree, quotas
            luau.InvokeGameHook("sc", 10.0, "b").first == doctest::Approx(20.0)));
 }
 
+TEST_CASE("luau_mod: data and rollback snapshots isolate the edited prototype category") {
+    PrototypeDb base;
+    for (const StrView category : {StrView{"item"}, StrView{"weapon"}}) {
+        PrototypeRecord rec{};
+        rec.category = category;
+        rec.id = "test";
+        base.Upsert(std::move(rec), "base");
+    }
+    base.Freeze();
+    auto stage = base.BeginDataStage();
+    CHECK_FALSE(stage.Frozen());
+    CHECK(stage.Generation() == base.TotalCount());
+    CHECK(stage.SharesCategory(base, "item"));
+    PrototypeRecord delta{};
+    delta.numbers["price"] = 42.0;
+    REQUIRE(stage.Patch("item", "test", delta));
+    CHECK_FALSE(stage.SharesCategory(base, "item"));
+    CHECK(stage.SharesCategory(base, "weapon"));
+    CHECK(base.find("item", "test")->numbers.empty());
+    const auto prior = stage;
+    REQUIRE(stage.Remove("weapon", "test"));
+    const auto bytes = stage.SerializeLiveMutations();
+    REQUIRE(bytes);
+    REQUIRE(stage.RestoreAll());
+    CHECK(stage.SharesCategory(base, "item"));
+    REQUIRE(stage.DeserializeLiveMutations(*bytes));
+    CHECK(stage.find("weapon", "test") == nullptr);
+    CHECK(prior.find("weapon", "test") == base.find("weapon", "test"));
+    REQUIRE(stage.Restore("item", "test"));
+    CHECK(stage.find("item", "test")->numbers.empty());
+    CHECK(prior.find("item", "test")->numbers.at("price") == doctest::Approx(42.0));
+}
+
 TEST_CASE("luau_mod: live Stage-2 mutation, tombstones, delta persistence, per-mod VM isolation, and cross-VM OOM") {
     // 1. Live Stage-2 data.unfreeze/refreeze/mutate, re-entrant data.on_change, and delta serialization.
     {

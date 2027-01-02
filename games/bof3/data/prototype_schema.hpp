@@ -517,7 +517,7 @@ public:
 
     // Populates sim::PrototypeDb (Luau data.raw.*) and syncs PrototypeRegistryMap.
     void ExportToPrototypeDb(sim::PrototypeDb& out_db, StrView writer = "disc_compiler") const;
-    void SyncFromPrototypeDb(const sim::PrototypeDb& db);
+    void SyncFromPrototypeDb(const sim::PrototypeDb& db, const sim::PrototypeDb* previous = nullptr);
 
     // Deterministic SHA-256 over all active categories and records.
     [[nodiscard]] SHA256Digest RecomputeDigest();

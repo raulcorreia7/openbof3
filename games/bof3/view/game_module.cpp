@@ -84,6 +84,25 @@ private:
     return static_cast<u8>((index + std::to_underlying(north)) % kCompass.size());
 }
 
+void ReadFieldControls(SessionInput& input, const sdk::GameInput& raw) {
+    constexpr ::core::f32 kLookThreshold = 0.35f;
+    input.switch_leader = (raw.pressed_mask & (sdk::kInputPrevious | sdk::kInputLeader)) != 0u;
+    input.field_skill = (raw.pressed_mask & (sdk::kInputAuxWest | sdk::kInputAction)) != 0u;
+    input.open_menu |= (raw.pressed_mask & sdk::kInputAuxNorth) != 0u;
+    input.jump = false;
+    const bool shoulder = (raw.held_mask & sdk::kInputNext) != 0u;
+    if (shoulder) {
+        const auto axis = [&raw](u32 neg, u32 pos) {
+            return static_cast<i8>(((raw.held_mask & pos) != 0u) - ((raw.held_mask & neg) != 0u));
+        };
+        input.orbit_y = axis(sdk::kInputUp, sdk::kInputDown);
+        input.orbit_x = axis(sdk::kInputLeft, sdk::kInputRight);
+        input.move_active = false;
+    }
+    if (std::abs(raw.look_x) >= kLookThreshold) input.orbit_x = raw.look_x < 0.0f ? -1 : 1;
+    input.viewing = (shoulder || input.orbit_x != 0) && (raw.held_mask & sdk::kInputRightStick) == 0u;
+}
+
 [[nodiscard]] SessionInput TranslateInput(const sdk::GameInput& raw, GamePhase phase) {
     const auto pressed = [&raw](u32 mask) { return (raw.pressed_mask & mask) != 0u; };
     const auto held = [&raw](u32 mask) { return (raw.held_mask & mask) != 0u; };
@@ -94,11 +113,12 @@ private:
     }
     input.confirm = pressed(sdk::kInputConfirm);
     input.cancel = pressed(sdk::kInputCancel);
-    input.dash = held(sdk::kInputCancel);
+    input.dash = held(sdk::kInputDash | sdk::kInputCancel);
     input.interact = input.confirm;
-    input.open_menu = pressed(sdk::kInputMenu);
+    input.open_menu = pressed(sdk::kInputMenu | sdk::kInputPartyMenu);
     input.open_world_map = pressed(sdk::kInputSelect);
     input.jump = pressed(sdk::kInputAuxWest);
+    if (phase == GamePhase::Field) ReadFieldControls(input, raw);
     input.battle_defend = pressed(sdk::kInputAuxNorth);
     input.battle_escape = input.cancel;
     input.skip_or_fast_forward = held(sdk::kInputMenu);
@@ -113,7 +133,6 @@ private:
 }
 
 constexpr u16 kInitialField = MineEntrance::kArea;
-constexpr u32 kWhelp = 10u;
 
 struct Spawn {
     i32 x, y;
@@ -794,7 +813,7 @@ public:
             if (!bytes || !m_session->SceneView().AttachPartyEmiBytes(path, *bytes)) return false;
         }
         m_session->Field().Sequencer().State().step = MineEntrance::kStep;
-        return EnterArea(kInitialField, kWhelp) && RegisterCommands();
+        return EnterArea(kInitialField, MineEntrance::kWhelp) && RegisterCommands();
     }
 
     [[nodiscard]] bool Save(std::vector<byte>& bytes) {
@@ -993,11 +1012,11 @@ private:
     [[nodiscard]] sim::DevCommandResult PreviewArea(StrView args) {
         u16 id{};
         if (args.contains('"') || !NextNumber(args, id)) return sim::DevCommandResult::Err(kPreviewAreaUsage);
-        u32 leader = id == kInitialField ? kWhelp : 0u;
+        u32 leader = id == kInitialField ? MineEntrance::kWhelp : 0u;
         if (!::core::TrimAscii(args).empty() && !NextNumber(args, leader))
             return sim::DevCommandResult::Err(kPreviewAreaUsage);
         const auto suffix = ::core::TrimAscii(args);
-        const bool opening = id == kInitialField && leader == kWhelp && suffix == "opening";
+        const bool opening = id == kInitialField && leader == MineEntrance::kWhelp && suffix == "opening";
         if (!suffix.empty() && !opening) return sim::DevCommandResult::Err(kPreviewAreaUsage);
         if (!EnterArea(id, leader, opening ? AreaEntry::Opening : AreaEntry::FreePreview))
             return sim::DevCommandResult::Err("area or character unavailable");

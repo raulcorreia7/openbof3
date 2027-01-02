@@ -1,0 +1,165 @@
+<rml>
+<head>
+    <title>Player tools</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/overlay_skin.rcss" />
+    <style>
+        #tool-scope {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            height: 100%;
+            background-color: var(--color-bg-backdrop);
+            pointer-events: auto;
+        }
+        #tool-card {
+            width: 620dp;
+            max-width: 90%;
+            max-height: 90%;
+            overflow-y: auto;
+            padding: 26dp;
+            font-size: 17dp;
+        }
+        #tool-card .ui-panel-header {
+            font-size: 23dp;
+            margin-bottom: 12dp;
+            padding-bottom: 10dp;
+        }
+        #tool-card > div:not(.tool-actions), #tool-card p, .tool-data {
+            display: block;
+        }
+        #tool-card p {
+            margin: 0 0 12dp;
+        }
+        .tool-keys {
+            display: flex;
+            justify-content: space-between;
+            padding: 7dp 0;
+            border-bottom: 1dp var(--color-border-inner);
+        }
+        .tool-keys > div, .tool-keys span {
+            display: block;
+        }
+        .tool-keys span {
+            color: var(--color-accent);
+        }
+        .tool-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 12dp;
+            margin-top: 16dp;
+        }
+        .wheel-row {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 6dp 0;
+            gap: 16dp;
+        }
+        .wheel-row button {
+            width: 136dp;
+            text-align: center;
+        }
+        .wheel-row .selected {
+            color: var(--color-accent);
+            border-color: var(--color-accent);
+            background-color: var(--color-bg-backdrop);
+        }
+        .tool-data {
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        .tool-output {
+            margin-top: 12dp;
+            padding: 12dp;
+            background-color: var(--color-bg-backdrop);
+        }
+        #tool-monitor, #tool-notice {
+            position: absolute;
+            max-width: 75%;
+            right: 3%;
+            padding: 14dp 18dp;
+            font-size: 16dp;
+        }
+        #tool-monitor {
+            top: 4%;
+        }
+        #tool-notice.failed {
+            width: 660dp;
+            word-break: break-word;
+            color: #ffd7ce;
+            border-color: #ef8466;
+            background-color: #541321;
+            decorator: none;
+        }
+        #tool-notice {
+            width: 390dp;
+            bottom: 5%;
+            color: var(--color-accent);
+            overflow: hidden;
+        }
+    </style>
+</head>
+<body data-model="bof3_ui" style="pointer-events: none;">
+    <div id="tool-scope" data-if="tools.open">
+        <div id="tool-card" class="ui-window">
+            <div data-if="tools.wheel">
+                <div class="wheel-row">
+                    <button class="ui-touch-target" data-action="tools-guide" data-class-selected="tools.radial == 'tools-guide'">Pocket Guide</button>
+                </div>
+                <div class="wheel-row">
+                    <button class="ui-touch-target" data-action="tools-controls" data-class-selected="tools.radial == 'tools-controls'">Controls</button>
+                    <button class="ui-touch-target" data-action="tools-settings" data-class-selected="tools.radial == 'tools-settings'">Settings</button>
+                </div>
+                <div class="wheel-row">
+                    <button class="ui-touch-target" data-action="tools-close" data-class-selected="tools.radial == 'tools-close'">Resume</button>
+                </div>
+            </div>
+            <div data-if="tools.controls">
+                <div class="ui-panel-header">Controls</div>
+                <div class="tool-keys"><div>Move</div><span>{{tools.classic ? 'Arrow keys' : 'W A S D  /  Arrow keys'}}</span></div>
+                <div class="tool-keys"><div>Confirm</div><span>{{tools.confirm}}</span></div>
+                <div class="tool-keys"><div>Cancel</div><span>Esc, {{tools.cancel}}</span></div>
+                <div class="tool-keys"><div>Dash</div><span>{{tools.dash}}</span></div>
+                <div class="tool-keys"><div>Camp  /  Field skill</div><span>{{tools.camp}}  /  {{tools.action}}</span></div>
+                <div class="tool-keys"><div>Switch leader  /  View</div><span>{{tools.leader}}  /  {{tools.view}}</span></div>
+                <div class="tool-keys"><div>Start  /  Map</div><span>{{tools.start}}  /  {{tools.map}}</span></div>
+                <div class="tool-keys"><div>Pause  /  Frame step</div><span>{{tools.pause}}  /  Period</span></div>
+                <div class="tool-keys"><div>Quick save  /  Load</div><span>F5  /  F9</span></div>
+                <div class="tool-keys"><div>Fullscreen  /  Screenshot</div><span>F11 or Alt+Enter  /  F12</span></div>
+            </div>
+            <div data-if="tools.guide">
+                <div class="ui-panel-header">Pocket Guide</div>
+                <p>Check your position and party funds below. Open camp to review equipment, items and abilities.</p>
+                <p>Some paths need a companion's field skill. Switch the leader, face the obstacle and use the field action. Hold View and move to look behind walls.</p>
+                <p>In battle, defend to reduce incoming damage. Use Examine to learn an enemy skill when you see it in action.</p>
+                <div class="tool-data tool-output">{{tools.info}}</div>
+            </div>
+            <div data-if="tools.workbench">
+                <div class="ui-panel-header">Dev Room  /  Workbench</div>
+                <div class="tool-keys"><div>Reload content  /  Game module</div><span>Ctrl+F6  /  Ctrl+F7</span></div>
+                <div class="tool-keys"><div>Profiler  /  Inspector  /  Editor</div><span>Ctrl+F10  /  Ctrl+F11  /  Ctrl+F12</span></div>
+                <div class="tool-keys"><div>Jump to a station</div><span>Alt+1 to Alt+9</span></div>
+                <div class="tool-keys"><div>Console</div><span>Grave or Ctrl+Shift+C</span></div>
+                <div class="tool-data tool-output">{{tools.info}}</div>
+            </div>
+            <div data-if="tools.console">
+                <div class="ui-panel-header">Dev Console</div>
+                <p>Type help to list commands. Press Enter to run or Esc to close.</p>
+                <div class="tool-data tool-output">{{tools.result}}</div>
+                <div class="tool-data">&gt; {{tools.line}}_</div>
+            </div>
+            <div class="tool-actions" data-if="!tools.wheel">
+                <button data-if="tools.controls" class="ui-touch-target" data-action="tools-guide">Pocket Guide</button>
+                <button data-if="tools.guide" class="ui-touch-target" data-action="tools-controls">Controls</button>
+                <button data-if="tools.workbench" class="ui-touch-target" data-action="tools-console">Console</button>
+                <button data-if="!tools.console" class="ui-touch-target" data-action="tools-settings">Settings</button>
+                <button class="ui-touch-target" data-action="tools-close">Back</button>
+            </div>
+        </div>
+    </div>
+    <div id="tool-monitor" class="ui-window tool-data" data-if="!tools.open &amp;&amp; tools.info != ''">{{tools.info}}</div>
+    <div id="tool-notice" class="ui-window tool-data" data-class-failed="tools.error" data-if="tools.toast != ''">{{tools.toast}}</div>
+</body>
+</rml>

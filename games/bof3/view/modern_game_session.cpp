@@ -587,13 +587,15 @@ void ModernGameSession::LoadCatalog(data::PrototypeCatalog catalog) {
         return !sdk::HostServices{services}.VFS().StatFile(path.c_str(), &info) || info.exists;
     };
     if (m_pack_base || std::ranges::any_of(*entries, has_scripts)) {
+        const bool reload = m_pack_base != nullptr;
+        const auto previous = m_luau.Prototypes();
         if (!m_pack_base) {
             bof3::core::RegisterLuauRulePipelines(m_runtime.Rules());
             sim_battle::RegisterBattleScriptRulePipelines(m_runtime.Rules());
             catalog.ExportToPrototypeDb(m_luau.Prototypes(), "disc_compiler");
         }
         if (auto result = sim::ActivateScriptPacks(services, *entries, m_luau, m_pack_base); !result) return result;
-        catalog.SyncFromPrototypeDb(m_luau.Prototypes());
+        catalog.SyncFromPrototypeDb(m_luau.Prototypes(), reload ? &previous : nullptr);
     }
     if (m_policy.i18n) m_i18n_catalog.SetModStrings(std::move(*strings));
     m_scene_projector.ReplaceFieldMaterials(std::move(staged));
@@ -733,6 +735,29 @@ void ModernGameSession::StartFieldRoutes() {
     AdvanceFieldRoutes(m_field, *area, true);
 }
 
+void ModernGameSession::StepFieldControl(const SessionInput& input) {
+    auto& camera = m_field.Camera();
+    const auto& state = camera.State();
+    if (!state.pan.active && !(m_field.GameFlags() & sim_field::kGameFlagScriptActive)) {
+        const bool at_rest =
+            state.angle.vz == sim_field::kCameraRestYaw && state.angle.vx == sim_field::kCameraRestPitch;
+        if ((input.viewing || !at_rest) && camera.OrbitByInput(input.viewing, input.orbit_y < 0, input.orbit_y > 0,
+                                                               input.orbit_x < 0, input.orbit_x > 0))
+            (void)camera.EaseToRest();
+    }
+    if (input.switch_leader) {
+        (void)ExecuteFieldAction(sim_field::SwitchLeaderFieldPayload{});
+    } else if (input.field_skill && !m_party.field_order.empty()) {
+        const auto id = m_party.field_order.front();
+        const auto form = id == MineEntrance::kWhelp ? CharacterForm::Whelp : static_cast<CharacterForm>(id);
+        (void)ExecuteFieldAction(sim_field::PersonalFieldPayload{.form = form});
+    } else if (input.jump) {
+        (void)ExecuteFieldAction(sim_field::JumpFieldPayload{.facing = input.move_facing});
+    } else {
+        StepFieldWalk(input);
+    }
+}
+
 void ModernGameSession::StepField(const SessionInput& input) {
     AdvancePlayClock(m_party);
     if (input.open_menu) {
@@ -749,11 +774,7 @@ void ModernGameSession::StepField(const SessionInput& input) {
     if (const auto* area = m_scene_projector.AttachedArea(m_field.CurrentAreaId()))
         AdvanceFieldRoutes(m_field, *area, false);
     if (StepMineEntrance(m_field, m_scene_projector)) return;
-    if (input.jump) {
-        (void)ExecuteFieldAction(sim_field::JumpFieldPayload{.facing = input.move_facing});
-    } else {
-        StepFieldWalk(input);
-    }
+    StepFieldControl(input);
     if (input.interact) {
         (void)ExecuteFieldAction(sim_field::InteractFieldPayload{.search_cell = true});
         if (const auto* leader = m_field.Leader(); leader != nullptr) {

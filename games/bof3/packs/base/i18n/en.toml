@@ -50,6 +50,18 @@ open = "Open"
 compare = "Compare"
 unavailable = "Unavailable"
 
+[ui.settings.classic]
+label = "Classic emulator keys"
+help = "Use arrows, Z/X/A/S and Q/W. P becomes Start."
+
+[ui.settings.swap]
+label = "Swap Confirm and Cancel"
+help = "Swap the bottom and right gamepad buttons."
+
+[ui.settings.neutral]
+label = "Neutral theme"
+help = "Use monochrome panels, frames and pointers."
+
 [ui.settings.compare]
 label = "Compare menu size"
 help = "Switch between the original and current menu sizes."

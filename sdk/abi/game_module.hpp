@@ -71,6 +71,7 @@ inline constexpr std::uint32_t kModuleFlagHotReloadable = ENGINE_GAME_MODULE_FLA
 inline constexpr std::uint32_t kModuleFlagStateHandover = ENGINE_GAME_MODULE_FLAG_STATE_HANDOVER;
 inline constexpr std::uint32_t kModuleFlagRenderExtract = ENGINE_GAME_MODULE_FLAG_RENDER_EXTRACT;
 inline constexpr std::uint32_t kModuleFlagDocumentUi = ENGINE_GAME_MODULE_FLAG_DOCUMENT_UI;
+inline constexpr std::uint32_t kModuleFlagWestMenu = ENGINE_GAME_MODULE_FLAG_WEST_MENU;
 
 // Host service capability bits.
 inline constexpr std::uint32_t kServiceCapNone = ENGINE_SERVICE_CAP_NONE;
@@ -131,6 +132,8 @@ inline constexpr std::uint32_t kInputRight = ENGINE_INPUT_RIGHT;
 inline constexpr std::uint32_t kInputConfirm = ENGINE_INPUT_CONFIRM;
 inline constexpr std::uint32_t kInputCancel = ENGINE_INPUT_CANCEL;
 inline constexpr std::uint32_t kInputMenu = ENGINE_INPUT_MENU;
+inline constexpr std::uint32_t kInputDash = ENGINE_INPUT_DASH;
+inline constexpr std::uint32_t kInputPartyMenu = ENGINE_INPUT_PARTY_MENU;
 inline constexpr std::uint32_t kInputAuxWest = ENGINE_INPUT_AUX_WEST;
 inline constexpr std::uint32_t kInputAuxNorth = ENGINE_INPUT_AUX_NORTH;
 inline constexpr std::uint32_t kInputSave = ENGINE_INPUT_SAVE;

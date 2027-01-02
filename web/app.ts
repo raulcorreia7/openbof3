@@ -39,13 +39,14 @@ import {
   type SourceHandle,
 } from "./handle_store.ts";
 import {
-  createKeyboardInput,
   describeGamepads,
-  KEY_BINDINGS,
+  INPUT_BITS,
+  type KeyPreset,
   normalizeTurbo,
   pollGamepadMask,
+  playerShortcut,
   TURBO_FACTORS,
-  type KeyboardInput,
+  KeyboardInput,
   type TurboFactor,
 } from "./input.ts";
 import { createModal, type ModalController } from "./modal.ts";
@@ -303,7 +304,7 @@ function refreshFrame(): void {
 function combinedInputMask(pads = navigator.getGamepads?.() ?? []): number {
   const keyMask = (live ? state.keyboard?.consume() : state.keyboard?.mask()) ?? 0;
   const touchMask = state.touchPad?.consume() ?? 0;
-  return keyMask | touchMask | pollGamepadMask(pads);
+  return keyMask | touchMask | pollGamepadMask(pads, swapFace);
 }
 
 function loopFrame(now: number): void {
@@ -313,8 +314,9 @@ function loopFrame(now: number): void {
     return;
   }
   if (!state.running || !state.host) return;
-  state.host.pushInput(combinedInputMask());
-  state.host.stepTicks(state.turbo);
+  const input = combinedInputMask();
+  state.host.pushInput(input);
+  state.host.stepTicks(input & INPUT_BITS.l3 ? Math.max(2, state.turbo) : state.turbo);
   state.audio?.pumpPcm((maxFrames) => state.host?.drainPcm(maxFrames) ?? null);
   refreshFrame();
   state.rafId = window.requestAnimationFrame(loopFrame);
@@ -982,10 +984,42 @@ function downloadSaves(): void {
   logLine(`Exported ${names.length} save file(s).`);
 }
 
+let keyPreset: KeyPreset = "modern";
+let swapFace = false;
+
+function wireInputPreferences(): void {
+  const layout = el<HTMLSelectElement>("key-preset");
+  const swap = el<HTMLInputElement>("swap-face");
+  const storageKey = "openbof.controls.v1";
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+    if (saved?.preset === "classic") keyPreset = "classic";
+    swapFace = saved?.swap === true;
+  } catch {
+    // Embedded or private contexts may disable persistent storage.
+  }
+  layout.value = keyPreset;
+  swap.checked = swapFace;
+  const update = (): void => {
+    keyPreset = layout.value === "classic" ? "classic" : "modern";
+    swapFace = swap.checked;
+    populateKeymapModal();
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({ preset: keyPreset, swap: swapFace }));
+    } catch {
+      showToast("Controls changed for this session.");
+    }
+  };
+  layout.addEventListener("change", update);
+  swap.addEventListener("change", update);
+  populateKeymapModal();
+}
+
 function populateKeymapModal(): void {
   const grid = el("keymap-grid");
   grid.replaceChildren();
-  for (const binding of KEY_BINDINGS) {
+  state.keyboard?.setPreset(keyPreset);
+  for (const binding of state.keyboard?.bindings ?? []) {
     const row = document.createElement("div");
     row.className = "keymap-row";
     const label = document.createElement("span");
@@ -1002,8 +1036,14 @@ function refreshGamepadStatus(): void {
   setText("gamepad-status", describeGamepads(pads));
 }
 
+function openControls(guide: boolean, trigger: HTMLElement): void {
+  if (live) setRunning(false);
+  el<HTMLDetailsElement>("pocket-guide").open = guide;
+  state.controlsModal?.open(trigger);
+  el("pocket-guide").parentElement?.scrollTo(0, 0);
+}
+
 function wireModals(): void {
-  populateKeymapModal();
   state.resetModal = createModal(el("reset-modal"), {
     initialFocus: el("btn-reset-cancel"),
     onOpen: syncPadVisibility,
@@ -1032,10 +1072,7 @@ function wireModals(): void {
     logLine(ok ? "Session reset complete." : "Reset export unavailable.");
     showToast(ok ? "Session reset" : "Reset unavailable");
   });
-  el("btn-controls").addEventListener("click", () => {
-    if (live) setRunning(false);
-    state.controlsModal?.open(el("btn-controls"));
-  });
+  el("btn-controls").addEventListener("click", () => openControls(false, el("btn-controls")));
   el("btn-controls-close").addEventListener("click", () => state.controlsModal?.close());
 }
 
@@ -1148,23 +1185,78 @@ function wireSourceControls(): void {
   });
 }
 
+const WEB_BUTTONS: Readonly<Record<string, string>> = {
+  Period: "btn-step",
+  Pause: "btn-run",
+  F5: "btn-quick-save",
+  F9: "btn-quick-load",
+  F10: "btn-drawer",
+  F11: "btn-fullscreen",
+  F12: "btn-screenshot",
+};
+
+function handlePlayerShortcut(event: KeyboardEvent): void {
+  if (event.metaKey) return;
+  if (event.ctrlKey || event.altKey) {
+    if (event.ctrlKey && !event.altKey && event.code === "KeyR" && event.target === el("canvas")) {
+      event.preventDefault();
+      el("btn-reset").click();
+    }
+    if (event.altKey && !event.ctrlKey && event.code === "Enter") {
+      event.preventDefault();
+      el("btn-fullscreen").click();
+    }
+    return;
+  }
+  const key = event.key === "?" ? "F1" : event.code;
+  const button = key === "KeyP" && keyPreset === "modern" ? "btn-run" : WEB_BUTTONS[key];
+  if (key === "F1" || key === "F6") {
+    event.preventDefault();
+    openControls(key === "F6", el("canvas"));
+  } else if (key === "F8") {
+    event.preventDefault();
+    setDrawerOpen(true);
+    el("runtime-status").scrollIntoView({ block: "nearest" });
+  } else if (key === "Tab" && state.running && event.target === el("canvas")) {
+    event.preventDefault();
+    if (event.shiftKey) cycleTurbo();
+    else setTurbo(state.turbo === 1 ? 2 : 1);
+  } else if (button) {
+    event.preventDefault();
+    if (live && (key === "F5" || key === "F9")) showToast("Saves are disabled during local disc play.");
+    else el(button).click();
+  } else if (key === "F2" || key === "F3") {
+    event.preventDefault();
+    const slot = el<HTMLSelectElement>("quick-slot");
+    slot.selectedIndex = (selectedSlot() + (key === "F2" ? -1 : 1) + slot.length) % slot.length;
+    showToast("Slot " + (selectedSlot() + 1));
+  }
+}
+
+function inputModalOpen(): boolean {
+  return Boolean(state.resetModal?.isOpen() || state.controlsModal?.isOpen());
+}
+
 function wirePlayerInput(embedded: boolean): void {
   window.addEventListener("blur", () => { if (live) setRunning(false); });
   document.addEventListener("visibilitychange", () => { if (live && document.hidden) setRunning(false); });
   window.addEventListener("keydown", (ev) => {
-    if (!live || ev.defaultPrevented || ev.code !== "Escape" || ev.repeat || state.resetModal?.isOpen() || state.controlsModal?.isOpen()) return;
-    ev.preventDefault();
-    if (!embedded || state.running) setRunning(!state.running);
+    if (ev.defaultPrevented || ev.repeat || inputModalOpen()) return;
+    if (ev.code === "Escape" && (live || !embedded)) {
+      ev.preventDefault();
+      if (!embedded || state.running) setRunning(!state.running);
+    }
   });
-  state.keyboard = createKeyboardInput(
+  state.keyboard = new KeyboardInput(
     window,
-    () => (embedded && (!live?.studio || !state.running || !document.hasFocus())) ||
-      Boolean(state.resetModal?.isOpen() || state.controlsModal?.isOpen()),
+    () => inputModalOpen() || (embedded && (!live?.studio || !state.running || !document.hasFocus())),
+    embedded ? undefined : handlePlayerShortcut,
   );
 }
 
 function wireInputAndLogControls(): void {
   wirePlayerInput(false);
+  wireInputPreferences();
   state.touchPad = createTouchPad(el("touch-pad"));
   const toggles = [el("btn-touch-pad"), el("m-btn-touch-pad")];
   const setPadEnabled = (enabled: boolean): void => {
@@ -1250,11 +1342,12 @@ function pollPlayer(player: Player, now: number): void {
     return;
   }
   const pads = navigator.getGamepads?.() ?? [];
-  const guide = pads.some((pad) => pad?.buttons[16]?.pressed);
-  if (guide && !player.guide && document.hasFocus() && !state.resetModal?.isOpen() && !state.controlsModal?.isOpen()) {
-    setRunning(!state.running);
+  const shortcut = playerShortcut(pads, Boolean(player.studio));
+  if (shortcut && !player.guide && document.hasFocus() && !inputModalOpen()) {
+    if (shortcut === "menu") setRunning(!state.running);
+    else openControls(shortcut === "guide", el("canvas"));
   }
-  player.guide = guide;
+  player.guide = Boolean(shortcut);
   if (!state.running) return;
   // Keep one packet in flight and never replay a long stall's worth of old input.
   const elapsed = Math.max(0, now - player.previous);
@@ -1265,7 +1358,8 @@ function pollPlayer(player: Player, now: number): void {
   player.credit -= ticks;
   const input = combinedInputMask(pads);
   player.blocked &= input;
-  advancePlayer(player, ticks * state.turbo, input & ~player.blocked);
+  const held = input & ~player.blocked;
+  advancePlayer(player, ticks * (held & INPUT_BITS.l3 ? Math.max(2, state.turbo) : state.turbo), held);
 }
 
 function setPlayerControls(active: boolean): void {

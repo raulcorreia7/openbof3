@@ -144,7 +144,7 @@ def write_metadata(stage: Path, include_game: bool, libraries: list[str]) -> Non
 Set BOF3_DISC to your retail disc image. From the unpacked directory, run
   bin/openbof --disc "$BOF3_DISC"
 
-Press F10 to open settings with the default keyboard layout.
+Press F1 for controls or F10 for settings. Escape goes back.
 
 To try the included gameplay mods, run
   bin/openbof --disc "$BOF3_DISC" --mod packs/world_tier --mod packs/true_hit_2rn
@@ -166,7 +166,7 @@ Play the included SDK examples without building anything.
 
 The C example moves a marker with the arrows. Confirm centers it.
 The C++ example is a paddle match. Move with Up and Down. First to seven
-wins. Confirm restarts the match. F7 reloads the C++ module and restores play.
+wins. Confirm restarts the match. Ctrl+F7 reloads the C++ module and restores play.
 """
     text += "\nSystem library requirements\n" + "\n".join(libraries) + "\n"
     (stage / "README.txt").write_text(text)

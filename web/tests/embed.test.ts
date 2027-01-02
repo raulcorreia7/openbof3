@@ -11,13 +11,14 @@ import {
   serializeEmbedMessage,
 } from "../embed.ts";
 import {
-  createKeyboardInput,
+  KeyboardInput,
   dpadMaskFromVector,
   gamepadMask,
   INPUT_BITS,
   keyCodeMask,
   normalizeTurbo,
   pollGamepadMask,
+  playerShortcut,
 } from "../input.ts";
 import { TouchInput } from "../touch_pad.ts";
 import {
@@ -343,7 +344,14 @@ test("dpadMaskFromVector maps deadzone, cardinals, and all four diagonals", () =
 
 test("worker input holds a short tap for one frame and drops pending input on blur or pause", () => {
   const keys = new EventTarget();
-  const keyboard = createKeyboardInput(keys as Window, () => false);
+  const keyboard = new KeyboardInput(keys as Window, () => false);
+  for (const code of ["Enter", "Space"]) keys.dispatchEvent(Object.assign(new Event("keydown"), { code }));
+  keys.dispatchEvent(Object.assign(new Event("keyup"), { code: "Enter" }));
+  assert.equal(keyboard.mask(), INPUT_BITS.confirm);
+  keys.dispatchEvent(Object.assign(new Event("keyup"), { code: "Space" }));
+  assert.equal(keyboard.consume(), INPUT_BITS.confirm);
+  keys.dispatchEvent(Object.assign(new Event("keydown"), { code: "Enter", altKey: true }));
+  assert.equal(keyboard.consume(), 0);
   const tap = () => {
     keys.dispatchEvent(Object.assign(new Event("keydown"), { code: "KeyZ" }));
     keys.dispatchEvent(Object.assign(new Event("keyup"), { code: "KeyZ" }));
@@ -396,17 +404,31 @@ test("normalizeTurbo, keyCodeMask, and gamepadMask match engine ABI bits", () =>
   assert.equal(keyCodeMask("ArrowRight"), INPUT_BITS.right);
   assert.equal(keyCodeMask("KeyZ"), INPUT_BITS.confirm);
   assert.equal(keyCodeMask("KeyX"), INPUT_BITS.cancel);
-  assert.equal(keyCodeMask("KeyA"), INPUT_BITS.auxWest);
-  assert.equal(keyCodeMask("KeyS"), INPUT_BITS.auxNorth);
+  assert.equal(keyCodeMask("KeyA"), INPUT_BITS.left);
+  assert.equal(keyCodeMask("KeyS"), INPUT_BITS.down);
   assert.equal(keyCodeMask("KeyQ"), INPUT_BITS.previous);
-  assert.equal(keyCodeMask("KeyW"), INPUT_BITS.next);
+  assert.equal(keyCodeMask("KeyW"), INPUT_BITS.up);
+  assert.equal(keyCodeMask("KeyD"), INPUT_BITS.right);
+  assert.equal(keyCodeMask("KeyA", "classic"), INPUT_BITS.partyMenu);
+  assert.equal(keyCodeMask("KeyS", "classic"), INPUT_BITS.action);
+  assert.equal(keyCodeMask("KeyW", "classic"), INPUT_BITS.next);
+  assert.equal(keyCodeMask("KeyP", "classic"), INPUT_BITS.menu);
   assert.equal(keyCodeMask("Digit1"), INPUT_BITS.l2);
   assert.equal(keyCodeMask("Digit2"), INPUT_BITS.r2);
   assert.equal(keyCodeMask("Digit3"), INPUT_BITS.l3);
   assert.equal(keyCodeMask("Digit4"), INPUT_BITS.r3);
-  assert.equal(keyCodeMask("Enter"), INPUT_BITS.menu);
-  assert.equal(keyCodeMask("Backspace"), INPUT_BITS.select);
-  assert.equal(keyCodeMask("Escape"), 0);
+  for (const preset of ["modern", "classic"] as const) {
+    const keyboard = new KeyboardInput(new EventTarget() as Window, () => false);
+    keyboard.setPreset(preset);
+    const codes = keyboard.bindings.flatMap((row) => row.codes);
+    assert.equal(new Set(codes).size, codes.length);
+    assert.equal(keyCodeMask("Enter", preset), INPUT_BITS.confirm);
+    assert.equal(keyCodeMask("Space", preset), INPUT_BITS.confirm);
+    assert.equal(keyCodeMask("ShiftLeft", preset), INPUT_BITS.dash);
+    assert.equal(keyCodeMask("Backspace", preset), INPUT_BITS.cancel);
+    assert.equal(keyCodeMask("Escape", preset), 0);
+    assert.equal(keyCodeMask("F12", preset), 0);
+  }
 
   const buttons = Array.from({ length: 16 }, () => ({ pressed: false }));
   buttons[0] = { pressed: true }; // A / Confirm
@@ -423,21 +445,23 @@ test("normalizeTurbo, keyCodeMask, and gamepadMask match engine ABI bits", () =>
       INPUT_BITS.down |
       INPUT_BITS.confirm |
       INPUT_BITS.auxNorth |
-      INPUT_BITS.previous |
+      INPUT_BITS.lookLeft |
       INPUT_BITS.next |
       INPUT_BITS.select |
       INPUT_BITS.menu |
       INPUT_BITS.l3 |
       INPUT_BITS.r3,
   );
-  const rightStickR1 = gamepadMask({ buttons: [], axes: [0, 0, 0.85, 0.1] });
-  assert.equal(rightStickR1, INPUT_BITS.next);
-  const rightStickL1 = gamepadMask({ buttons: [], axes: [0, 0, -0.85, -0.1] });
-  assert.equal(rightStickL1, INPUT_BITS.previous);
+  const orbitRight = gamepadMask({ buttons: [], axes: [0, 0, 0.85, 0.1] });
+  assert.equal(orbitRight, INPUT_BITS.lookRight);
+  const orbitLeft = gamepadMask({ buttons: [], axes: [0, 0, -0.85, -0.1] });
+  assert.equal(orbitLeft, INPUT_BITS.lookLeft);
+  assert.equal(pollGamepadMask([{ buttons: [{ pressed: true }], axes: [] }], true), INPUT_BITS.cancel);
+  assert.equal(pollGamepadMask([{ buttons: [{ pressed: false }, { pressed: true }], axes: [] }], true), INPUT_BITS.confirm);
   assert.equal(gamepadMask({ buttons: [], axes: [0, 0, 0.2, 0.9] }), 0);
   assert.equal(
     pollGamepadMask([null, { buttons, axes: [0, 0] }]),
-    mask & ~(INPUT_BITS.left | INPUT_BITS.down | INPUT_BITS.previous),
+    mask & ~(INPUT_BITS.left | INPUT_BITS.down | INPUT_BITS.lookLeft),
   );
 });
 
@@ -520,8 +544,17 @@ test("WebGPU presenter creates 4 ABR blend pipelines and draws per-batch", async
 test("gamepadMask aligns analog stick deadzones and L2/R2 trigger thresholds with native platform", () => {
   assert.equal(gamepadMask({ buttons: [], axes: [0.3, 0, 0, 0] }), INPUT_BITS.right);
   assert.equal(gamepadMask({ buttons: [], axes: [0.45, 0.45, 0, 0] }), INPUT_BITS.down | INPUT_BITS.right);
-  assert.equal(gamepadMask({ buttons: [], axes: [0, 0, 0.4, 0] }), INPUT_BITS.next);
-  assert.equal(gamepadMask({ buttons: [], axes: [0, 0, -0.4, 0] }), INPUT_BITS.previous);
+  assert.equal(gamepadMask({ buttons: [], axes: [0, 0, 0.4, 0] }), INPUT_BITS.lookRight);
+  assert.equal(gamepadMask({ buttons: [], axes: [0, 0, -0.4, 0] }), INPUT_BITS.lookLeft);
+
+  const chord = (...keys: number[]) => ({
+    axes: [], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: keys.includes(i) })),
+  });
+  assert.equal(playerShortcut([null, chord(8, 3)], false), "guide");
+  assert.equal(playerShortcut([chord(8, 9)], false), "controls");
+  assert.equal(playerShortcut([chord(10, 11)], true), "menu");
+  assert.equal(playerShortcut([chord(8, 3)], true), undefined);
+  assert.equal(playerShortcut([chord(8), chord(3)], false), undefined);
 
   const mkBtns = (v6: number, v7: number) =>
     Array.from({ length: 8 }, (_, i) => ({
@@ -529,6 +562,7 @@ test("gamepadMask aligns analog stick deadzones and L2/R2 trigger thresholds wit
       value: i === 6 ? v6 : i === 7 ? v7 : 0,
     }));
   assert.equal(gamepadMask({ buttons: mkBtns(0.24, 0.24), axes: [] }), 0);
-  assert.equal(gamepadMask({ buttons: mkBtns(0.25, 0), axes: [] }), INPUT_BITS.l2);
-  assert.equal(gamepadMask({ buttons: mkBtns(0, 0.25), axes: [] }), INPUT_BITS.r2);
+  assert.equal(gamepadMask({ buttons: mkBtns(0.25, 0.25), axes: [] }), 0);
+  assert.equal(gamepadMask({ buttons: mkBtns(0.26, 0), axes: [] }), INPUT_BITS.l2);
+  assert.equal(gamepadMask({ buttons: mkBtns(0, 0.26), axes: [] }), INPUT_BITS.r2);
 });

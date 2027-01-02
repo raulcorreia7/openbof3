@@ -1,6 +1,6 @@
 #pragma once
 
-// Platform window seams (HeadlessPlatform + ClientWindow) and polling IFileWatcher for shader/asset hot reload.
+// Platform windows and input bindings for interactive and offscreen clients.
 
 #include <engine/client/render/display_layout.hpp>
 #include <engine/core/math/vector.hpp>
@@ -66,8 +66,8 @@ enum InputKeyBits : u32 {
     InputKeyNext = sim::HostInputNext,
     InputKeyPrevious = sim::HostInputPrevious,
     InputKeyReloadGame = 1u << 15u,
-    InputKeyShare = 1u << 16u,
-    InputKeyEscape = 1u << 7u,
+    InputKeyDash = sim::HostInputDash,
+    InputKeyPartyMenu = sim::HostInputPartyMenu,
     InputKeyLeftTrigger = sim::HostInputLeftTrigger,
     InputKeyRightTrigger = sim::HostInputRightTrigger,
     InputKeySelect = sim::HostInputSelect,
@@ -105,8 +105,40 @@ private:
 
 enum class InputProfile : u8 {
     Default = 0,
-    Enhanced = 1,
+    Classic = 1,
 };
+
+// Desktop shortcuts are edges owned by the host. They never enter replay or game masks.
+enum class Shortcut : u8 {
+    None,
+    Report,
+    Back,
+    HostMenu,
+    Radial,
+    Controls,
+    Guide,
+    PreviousSlot,
+    NextSlot,
+    Metrics,
+    Fullscreen,
+    Quit,
+    Profiler,
+    Editor,
+    ToggleTurbo,
+    CycleTurbo,
+    Reset,
+    Station1,
+    Station2,
+    Station3,
+    Station4,
+    Station5,
+    Station6,
+    Station7,
+    Station8,
+    Station9,
+};
+
+[[nodiscard]] Shortcut ShortcutForKey(u32 chord) noexcept;
 
 struct InputChord {
     std::vector<u32> keys{};
@@ -176,20 +208,16 @@ public:
     InputActionMap();
 
     void ResetDefaults(InputProfile profile = InputProfile::Default);
-    // Replaces the primary keyboard binding for `action_bit` while keeping secondary aliases unless they collide.
-    void RebindPrimaryKey(u32 action_bit, u32 scancode);
-    void ClearKeyBindings(u32 action_bit);
-    void AddKeyBinding(u32 scancode, u32 action_bit);
-    // Replaces the gamepad button binding for `action_bit`, removing collisions on the same button.
-    void RebindGamepadButton(u32 action_bit, u32 button);
-    void ClearGamepadBindings(u32 action_bit);
-    void AddGamepadBinding(u32 button, u32 action_bit);
+    // A settings rebind replaces the action's aliases and takes ownership of the chord.
+    [[nodiscard]] bool BindKey(u32 action_bit, u32 scancode);
     [[nodiscard]] u32 ActionMaskForKey(u32 scancode) const noexcept;
     [[nodiscard]] u32 ActionMaskForGamepadButton(u32 button) const noexcept;
+    void SetSwapConfirmCancel(bool swap) noexcept { m_swap_confirm_cancel = swap; }
+    [[nodiscard]] sim::InputGlyphFamily GlyphFamily(Opt<platform::GamepadLabel> label) const noexcept;
     [[nodiscard]] Str FormatActionKeys(u32 action_bit) const;
     [[nodiscard]] std::vector<std::pair<u32, Str>> SummaryLabels() const;
     [[nodiscard]] Str SerializeToml() const;
-    bool LoadToml(StrView content);
+    [[nodiscard]] core::Expected<void, Str> ApplyOverrides(StrView content);
 
     [[nodiscard]] const std::vector<std::pair<u32, u32>>& KeyBindings() const noexcept { return m_key_bindings; }
     [[nodiscard]] const std::vector<std::pair<u32, u32>>& GamepadBindings() const noexcept {
@@ -204,19 +232,35 @@ public:
     [[nodiscard]] static Opt<u32> GamepadButtonFromName(StrView name) noexcept;
 
 private:
+    InputProfile m_profile = InputProfile::Default;
+    bool m_swap_confirm_cancel = false;
     std::vector<std::pair<u32, u32>> m_key_bindings;     // (scancode, action_bit)
     std::vector<std::pair<u32, u32>> m_gamepad_bindings; // (button, action_bit)
+};
+
+struct GamepadInput {
+    u32 held = 0u;
+    u32 pressed = 0u;
+    Vec2 move{};
+    Vec2 look{};
+    f32 trigger_l = 0.0f;
+    f32 trigger_r = 0.0f;
+    Shortcut shortcut = Shortcut::None;
+};
+
+class GamepadSampler {
+public:
+    [[nodiscard]] GamepadInput Sample(const platform::RawGamepadState& pad, Span<const u32> pressed,
+                                      const InputActionMap& map, f64 dt_sec) noexcept;
+
+private:
+    RecoveryHoldTracker m_recovery{};
+    u64 m_suppressed = 0u;
 };
 
 // Client window + action-map adapter backed by platform::SdlWindowHost (100% SDL-free).
 class ClientWindow final {
 public:
-    ClientWindow() = default;
-    ~ClientWindow();
-
-    ClientWindow(const ClientWindow&) = delete;
-    ClientWindow& operator=(const ClientWindow&) = delete;
-
     bool Initialize(const WindowDesc& desc);
     void PollEvents();
     void PollEvents(f64 dt_sec);
@@ -226,11 +270,9 @@ public:
     [[nodiscard]] UVec2 FramebufferSize() const noexcept { return m_host.FramebufferSize(); }
     [[nodiscard]] DisplayInput CurrentDisplayInput() const noexcept { return m_display_input; }
     [[nodiscard]] WidescreenLayout CurrentDisplayLayout() const noexcept { return m_display_layout; }
-    void Shutdown();
 
     [[nodiscard]] void* NativeWindow() const noexcept { return m_host.NativeWindow(); }
-    [[nodiscard]] bool IsKeyDown(u32 scancode) const noexcept { return m_host.IsKeyDown(scancode); }
-    [[nodiscard]] bool HasFocus() const noexcept { return m_host.HasFocus(); }
+    [[nodiscard]] bool HasFocus() const noexcept;
     [[nodiscard]] f32 DisplayRefreshHz() const noexcept { return m_host.DisplayRefreshHz(); }
     void SetVSyncMode(platform::VSyncMode mode) noexcept { m_host.SetVSyncMode(mode); }
     [[nodiscard]] platform::VSyncMode CurrentVSyncMode() const noexcept { return m_host.CurrentVSyncMode(); }
@@ -239,13 +281,7 @@ public:
     [[nodiscard]] u32 PressedMask() const noexcept { return m_pressed_mask; }
     // Repeat edges firing on the 60 Hz menu cadence (0.25s initial delay, 4/60s interval).
     [[nodiscard]] u32 RepeatedMask() const noexcept { return m_repeated_mask; }
-    // Normalized [-1, 1] left-stick analog movement vector (0 inside deadzone).
-    [[nodiscard]] Vec2 AnalogMove() const noexcept { return m_analog_move; }
-    // Normalized [-1, 1] right-stick analog look vector (0 inside deadzone).
-    [[nodiscard]] Vec2 LookAxes() const noexcept { return m_analog_look; }
-    // Normalized [0, 1] analog triggers.
-    [[nodiscard]] f32 LeftTrigger() const noexcept { return m_left_trigger; }
-    [[nodiscard]] f32 RightTrigger() const noexcept { return m_right_trigger; }
+    [[nodiscard]] const GamepadInput& Pad() const noexcept { return m_pad; }
     // Most recent non-repeat keyboard scancode pressed during the last poll (0 if none).
     [[nodiscard]] u32 LastPressedScancode() const noexcept { return m_host.LastPressedScancode(); }
     // Enables or disables OS text input events for developer consoles without exposing SDL headers.
@@ -259,18 +295,18 @@ public:
     void Rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept;
     [[nodiscard]] MouseState CurrentMouseState() const noexcept { return m_host.CurrentMouseState(); }
     [[nodiscard]] sim::InputGlyphFamily ActiveInputGlyphFamily() const noexcept {
-        return sim::DetectGlyphFamilyFromDeviceName(m_host.ActiveGamepadName());
+        return m_action_map.GlyphFamily(m_host.SouthButtonLabel());
     }
-    [[nodiscard]] u32 GamepadReconnectGeneration() const noexcept { return m_gamepad_reconnect_gen; }
-    void NotifyGamepadTopologyChanged() noexcept { ++m_gamepad_reconnect_gen; }
-    [[nodiscard]] bool ConsumeEditorTogglePressed() noexcept;
+    [[nodiscard]] u32 GamepadReconnectGeneration() const noexcept { return m_host.GamepadGeneration(); }
+    [[nodiscard]] Span<const Shortcut> Shortcuts() const noexcept { return m_shortcuts; }
+    [[nodiscard]] bool ToggleFullscreen() noexcept { return m_host.ToggleFullscreen(); }
 
     [[nodiscard]] InputActionMap& ActionMap() noexcept { return m_action_map; }
     [[nodiscard]] const InputActionMap& ActionMap() const noexcept { return m_action_map; }
 
 private:
+    void ClearInput() noexcept;
     void SyncDisplayMetrics() noexcept;
-    void SyncGamepadConnectionState() noexcept;
     void SyncStateFromHost(f64 dt_sec) noexcept;
 
     platform::SdlWindowHost m_host{};
@@ -280,16 +316,11 @@ private:
     u32 m_input_mask = InputKeyNone;
     u32 m_pressed_mask = InputKeyNone;
     u32 m_repeated_mask = InputKeyNone;
-    Vec2 m_analog_move{0.0f, 0.0f};
-    Vec2 m_analog_look{0.0f, 0.0f};
-    f32 m_left_trigger = 0.0f;
-    f32 m_right_trigger = 0.0f;
+    GamepadInput m_pad{};
     std::array<f64, 32u> m_hold_time_sec{};
     std::array<f64, 32u> m_repeat_accum_sec{};
-    u32 m_gamepad_reconnect_gen = 0u;
-    Str m_last_gamepad_name{};
-    bool m_had_gamepad_active = false;
-    bool m_editor_toggle_pressed = false;
+    std::vector<Shortcut> m_shortcuts;
+    GamepadSampler m_gamepad{};
 };
 
 } // namespace client

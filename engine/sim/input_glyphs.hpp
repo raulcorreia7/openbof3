@@ -16,6 +16,12 @@ enum class InputGlyphFamily : core::u8 {
     DualSymbols,
     Xbox,
     Nintendo,
+    ClassicKeyboard,
+    Gamepad,
+    DualSymbolsEast,
+    XboxEast,
+    NintendoEast,
+    GamepadEast,
 };
 
 enum class InputActionGlyph : core::u8 {
@@ -81,37 +87,21 @@ inline constexpr core::Vec4 kGlyphYellowBorder{1.0f, 0.90f, 0.52f, 1.0f};
     return true;
 }
 
-[[nodiscard]] constexpr bool ContainsIgnoreCase(core::StrView haystack, core::StrView needle) noexcept {
-    if (needle.empty()) return true;
-    if (haystack.size() < needle.size()) return false;
-    for (core::usize i = 0u; i + needle.size() <= haystack.size(); ++i) {
-        bool match = true;
-        for (core::usize j = 0u; j < needle.size(); ++j) {
-            if (AsciiLower(haystack[i + j]) != AsciiLower(needle[j])) {
-                match = false;
-                break;
-            }
-        }
-        if (match) return true;
-    }
-    return false;
-}
-
 inline constexpr core::usize kGlyphActionCount = static_cast<core::usize>(InputActionGlyph::Count);
 
 inline constexpr std::array<ButtonGlyphSpec, kGlyphActionCount> kKeyboardGlyphs{{
-    {"Z", "Confirm", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
-    {"X", "Cancel", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
-    {"C", "Menu", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
-    {"V", "Auxiliary", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
+    {"Enter", "Confirm", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
+    {"Backspace", "Cancel", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
+    {"I", "Menu", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
+    {"F", "Auxiliary", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
     {"Q", "Left Shoulder", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
     {"E", "Right Shoulder", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
     {"1", "Left Trigger", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
-    {"3", "Right Trigger", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
+    {"2", "Right Trigger", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
     {"Q/E", "Page", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
-    {"ARROWS", "Move", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
-    {"ENTER", "Start", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
-    {"ESC", "Select", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
+    {"WASD", "Move", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
+    {"T", "Start", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
+    {"M", "Select", GlyphBadgeShape::Keycap, kGlyphKeycapBg, kGlyphKeycapBorder, kGlyphWhite},
 }};
 
 inline constexpr std::array<ButtonGlyphSpec, kGlyphActionCount> kDualSymbolGlyphs{{
@@ -159,22 +149,56 @@ inline constexpr std::array<ButtonGlyphSpec, kGlyphActionCount> kNintendoGlyphs{
     {"-", "Minus", GlyphBadgeShape::Circle, kGlyphNeutralBg, kGlyphNeutralBorder, kGlyphWhite},
 }};
 
+constexpr auto kClassicKeys = [] {
+    auto keys = kKeyboardGlyphs;
+    const auto set = [&keys](InputActionGlyph action, core::StrView text) {
+        keys[static_cast<core::usize>(action)].text = text;
+    };
+    set(InputActionGlyph::Confirm, "Z");
+    set(InputActionGlyph::Cancel, "X");
+    set(InputActionGlyph::Menu, "A");
+    set(InputActionGlyph::Auxiliary, "S");
+    set(InputActionGlyph::ShoulderR, "W");
+    set(InputActionGlyph::ShoulderPair, "Q/W");
+    set(InputActionGlyph::DPad, "Arrows");
+    set(InputActionGlyph::Start, "P");
+    return keys;
+}();
+
 } // namespace internal
 
 [[nodiscard]] constexpr ButtonGlyphSpec ResolveButtonGlyph(InputGlyphFamily family, InputActionGlyph action) noexcept {
+    using Family = InputGlyphFamily;
+    if (family >= Family::DualSymbolsEast) {
+        if (action == InputActionGlyph::Confirm)
+            action = InputActionGlyph::Cancel;
+        else if (action == InputActionGlyph::Cancel)
+            action = InputActionGlyph::Confirm;
+    }
     const auto idx = static_cast<core::usize>(action);
     const core::usize safe = idx < internal::kGlyphActionCount ? idx : 0u;
     switch (family) {
-    case InputGlyphFamily::Keyboard:
-        return internal::kKeyboardGlyphs[safe];
-    case InputGlyphFamily::DualSymbols:
+    case Family::ClassicKeyboard:
+        return internal::kClassicKeys[safe];
+    case Family::DualSymbols:
+    case Family::DualSymbolsEast:
         return internal::kDualSymbolGlyphs[safe];
-    case InputGlyphFamily::Xbox:
+    case Family::Xbox:
+    case Family::XboxEast:
         return internal::kXboxGlyphs[safe];
-    case InputGlyphFamily::Nintendo:
+    case Family::Nintendo:
+    case Family::NintendoEast:
         return internal::kNintendoGlyphs[safe];
+    case Family::Gamepad:
+    case Family::GamepadEast: {
+        constexpr std::array<core::StrView, internal::kGlyphActionCount> kPositions{
+            "South", "East", "North", "West", "L1", "R1", "L2", "R2", "L/R", "D-Pad", "Start", "Back"};
+        return {kPositions[safe], kPositions[safe]};
     }
-    return internal::kKeyboardGlyphs[safe];
+    case Family::Keyboard:
+        return internal::kKeyboardGlyphs[safe];
+    }
+    return {};
 }
 
 [[nodiscard]] constexpr InputGlyphFamily ParseGlyphFamily(core::StrView name) noexcept {
@@ -189,27 +213,6 @@ inline constexpr std::array<ButtonGlyphSpec, kGlyphActionCount> kNintendoGlyphs{
     }
     if (internal::EqualsIgnoreCase(name, "nintendo") || internal::EqualsIgnoreCase(name, "switch")) {
         return InputGlyphFamily::Nintendo;
-    }
-    return InputGlyphFamily::Keyboard;
-}
-
-[[nodiscard]] constexpr InputGlyphFamily DetectGlyphFamilyFromDeviceName(core::StrView device_name) noexcept {
-    if (device_name.empty()) return InputGlyphFamily::Keyboard;
-    if (internal::ContainsIgnoreCase(device_name, "dualsense") ||
-        internal::ContainsIgnoreCase(device_name, "dualshock") || internal::ContainsIgnoreCase(device_name, "ps4") ||
-        internal::ContainsIgnoreCase(device_name, "ps5") || internal::ContainsIgnoreCase(device_name, "sony")) {
-        return InputGlyphFamily::DualSymbols;
-    }
-    if (internal::ContainsIgnoreCase(device_name, "nintendo") || internal::ContainsIgnoreCase(device_name, "switch") ||
-        internal::ContainsIgnoreCase(device_name, "joy-con") ||
-        internal::ContainsIgnoreCase(device_name, "pro controller")) {
-        return InputGlyphFamily::Nintendo;
-    }
-    if (internal::ContainsIgnoreCase(device_name, "xbox") || internal::ContainsIgnoreCase(device_name, "xinput") ||
-        internal::ContainsIgnoreCase(device_name, "steam") || internal::ContainsIgnoreCase(device_name, "deck") ||
-        internal::ContainsIgnoreCase(device_name, "gamepad") ||
-        internal::ContainsIgnoreCase(device_name, "controller")) {
-        return InputGlyphFamily::Xbox;
     }
     return InputGlyphFamily::Keyboard;
 }

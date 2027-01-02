@@ -259,13 +259,15 @@ void WriteButtonMaskRaw(int fd, u32 mask) noexcept {
         const char* name;
         u32 bit;
     };
-    static constexpr std::array<BitLabel, 22> kBits{{
+    static constexpr auto kBits = std::to_array<BitLabel>({
         {"up", contract::kInputUp},
         {"down", contract::kInputDown},
         {"left", contract::kInputLeft},
         {"right", contract::kInputRight},
         {"confirm", contract::kInputConfirm},
         {"cancel", contract::kInputCancel},
+        {"dash", contract::kInputDash},
+        {"party_menu", contract::kInputPartyMenu},
         {"menu", contract::kInputMenu},
         {"aux_north", contract::kInputAuxNorth},
         {"save", contract::kInputSave},
@@ -282,7 +284,7 @@ void WriteButtonMaskRaw(int fd, u32 mask) noexcept {
         {"select", contract::kInputSelect},
         {"l3", contract::kInputLeftStick},
         {"r3", contract::kInputRightStick},
-    }};
+    });
     bool first = true;
     for (const BitLabel& entry : kBits) {
         if ((mask & entry.bit) == 0u) continue;

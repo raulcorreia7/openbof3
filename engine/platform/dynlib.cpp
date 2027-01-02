@@ -86,8 +86,14 @@ Str CopyLibraryToShadowDir(StrView source_path, StrView private_dir, u64 generat
     filename += src.extension();
     const auto dst = dir / filename;
     std::error_code ec;
-    std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing, ec);
-    if (ec) return {};
+    auto staging = dst;
+    staging += ".part";
+    std::filesystem::copy_file(src, staging, std::filesystem::copy_options::none, ec);
+    if (!ec) std::filesystem::rename(staging, dst, ec);
+    if (ec) {
+        std::filesystem::remove(staging, ec);
+        return {};
+    }
     return PathToUtf8(dst);
 }
 

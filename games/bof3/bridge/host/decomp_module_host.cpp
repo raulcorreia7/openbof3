@@ -463,11 +463,11 @@ u16 MapInputMaskToPsxWireMask(u32 held_mask, ::core::f32 look_x, ::core::f32 loo
         {sdk::kInputLeft, psx::detail::kLeft},
         {sdk::kInputRight, psx::detail::kRight},
         {sdk::kInputConfirm, psx::detail::kCross},
-        {sdk::kInputCancel, psx::detail::kCircle},
+        {sdk::kInputDash, psx::detail::kCircle},
         {sdk::kInputMenu, psx::detail::kStart},
-        {sdk::kInputAuxWest | sdk::kInputAction, psx::detail::kSquare},
-        {sdk::kInputAuxNorth, psx::detail::kTriangle},
-        {sdk::kInputPrevious, psx::detail::kL1},
+        {sdk::kInputAuxWest | sdk::kInputPartyMenu, psx::detail::kSquare},
+        {sdk::kInputAuxNorth | sdk::kInputAction | sdk::kInputCancel, psx::detail::kTriangle},
+        {sdk::kInputPrevious | sdk::kInputLeader, psx::detail::kL1},
         {sdk::kInputNext, psx::detail::kR1},
         {sdk::kInputLeftTrigger, psx::detail::kL2},
         {sdk::kInputRightTrigger, psx::detail::kR2},
@@ -479,14 +479,13 @@ u16 MapInputMaskToPsxWireMask(u32 held_mask, ::core::f32 look_x, ::core::f32 loo
     for (const auto& [sdk_bits, psx_bit] : kMaskToWire) {
         if ((held_mask & sdk_bits) != 0u) wire |= psx_bit;
     }
-    if ((held_mask & sdk::kInputLeader) != 0u &&
-        (held_mask & (sdk::kInputLeftTrigger | sdk::kInputRightTrigger)) == 0u) {
-        wire |= psx::detail::kR2;
-    }
     const ::core::f32 abs_x = look_x < 0.0f ? -look_x : look_x;
     const ::core::f32 abs_y = look_y < 0.0f ? -look_y : look_y;
     if (abs_x >= kRightStickRotateThreshold && abs_x >= abs_y) {
-        wire |= look_x < 0.0f ? psx::detail::kL1 : psx::detail::kR1;
+        // View uses a shoulder plus a direction. The other shoulder switches leader.
+        wire &= static_cast<u16>(~(psx::detail::kLeft | psx::detail::kRight));
+        wire |= psx::detail::kR1;
+        wire |= look_x < 0.0f ? psx::detail::kLeft : psx::detail::kRight;
     }
     return wire;
 }
@@ -704,7 +703,7 @@ const sdk::GameModuleContract kDecompModuleApi{
     static_cast<u32>(sizeof(sdk::GameModuleContract)),
     kDecompStateSchemaVersion,
     sdk::kModuleFlagHotReloadable | sdk::kModuleFlagStateHandover | sdk::kModuleFlagRenderExtract |
-        sdk::kModuleFlagDocumentUi,
+        sdk::kModuleFlagDocumentUi | sdk::kModuleFlagWestMenu,
     "bof3",
     "1.4.0",
     &ModuleLoad,
@@ -980,8 +979,8 @@ sim::LuauHost* DecompGameHost::Luau() noexcept {
     return m_luau.get();
 }
 
-void DecompGameHost::SyncDiscCatalog() const {
-    if (!m_catalog.Empty()) m_catalog.SyncFromPrototypeDb(m_luau->Prototypes());
+void DecompGameHost::SyncDiscCatalog(const sim::PrototypeDb* previous) const {
+    if (!m_catalog.Empty()) m_catalog.SyncFromPrototypeDb(m_luau->Prototypes(), previous);
 }
 
 void DecompGameHost::CompileDiscCatalogIntoLuau() const {
@@ -1084,6 +1083,8 @@ bool DecompGameHost::BootstrapModsFromVfs(const sdk::HostServiceTable* services,
     const bool pinned = (services->capability_flags & sdk::kServiceCapPackVFS) != 0u;
     if (!pinned && m_pack_base) return false;
     if (!mod_paths && mod_count) return false;
+    const bool reload = m_pack_base != nullptr;
+    const auto previous = m_luau->Prototypes();
     const std::span<const sdk::StrView> requested{mod_paths, mod_count};
     if (pinned) {
         if (!ActivatePinnedPacks(services, requested)) return false;
@@ -1092,7 +1093,7 @@ bool DecompGameHost::BootstrapModsFromVfs(const sdk::HostServiceTable* services,
         if (!entries.empty()) CompileDiscCatalogIntoLuau();
         LoadLegacyScripts(services, *m_luau, entries);
     }
-    SyncDiscCatalog();
+    SyncDiscCatalog(reload ? &previous : nullptr);
     ApplyModToggles();
     return true;
 }
@@ -1129,7 +1130,9 @@ void DecompGameHost::ApplyPadInput(const sdk::GameInput& input) {
     }();
     const u32 held = m_pad_presses.Sample(input.held_mask, m_policy.IsVanilla() ? 0u : input.pressed_mask,
                                           m_booted ? psx::PendingVBlanks() : 0);
-    const u16 wire = MapInputMaskToPsxWireMask(held, input.look_x, input.look_y);
+    const bool field = AcceptsFieldInput();
+    const u32 buttons = field && (held & sdk::kInputCancel) ? (held & ~sdk::kInputCancel) | sdk::kInputDash : held;
+    const u16 wire = MapInputMaskToPsxWireMask(buttons, field ? input.look_x : 0.0f, input.look_y);
     const u16 active_low = static_cast<u16>(~wire);
     m_pad_buf[0] = 0x00;
     m_pad_buf[1] = kDigitalPadId;

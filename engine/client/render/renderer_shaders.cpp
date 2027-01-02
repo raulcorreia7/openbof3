@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <format>
 #include <stdexcept>
 #include <vector>
 
@@ -21,6 +22,7 @@ using namespace rhi;
 
 namespace {
 
+constexpr u32 kMaterialSamplerCount = 5u;
 constexpr std::array<VertexAttributeDesc, 4> kSceneVertexAttributes{{
     {0, 0, VertexFormat::Float3, offsetof(Vertex, position)},
     {1, 0, VertexFormat::Float2, offsetof(Vertex, texel)},
@@ -53,18 +55,31 @@ bool CompileStage(rhi::ShaderCache& cache, const ShaderStageSpec& spec, StrView 
     if (resolved.path.ends_with(".slang")) {
         req.language = rhi::ShaderLanguage::Slang;
         const std::filesystem::path p = core::PathFromUtf8(resolved.path);
+        req.shader_id = StrID{core::PathToUtf8(p.filename())};
         req.include_dir = core::PathToUtf8(p.parent_path());
         std::filesystem::path spv = p;
         spv.replace_extension(".spv");
         req.spv_fallback_path = core::PathToUtf8(spv);
     }
-    const auto compiled = cache.CompileOrLoad(req);
+    auto compiled = cache.CompileOrLoad(req);
     if (!compiled) {
         out.error = Str("shader ") + resolved.path + ": " + compiled.error();
         out.ok = false;
         return false;
     }
-    out.blob = compiled->ir_blob;
+    if (resolved.overridden) {
+        const auto original = cache.CompileOrLoad(
+            {spec.id, spec.filename, Str{spec.fallback}, "main", rhi::ShaderTarget::SpirV, spec.stage});
+        if (!original) {
+            out.error = original.error();
+            return false;
+        }
+        if (auto match = rhi::ValidateShaderOverride(*original, *compiled); !match) {
+            out.error = std::format("{}: {}", spec.filename, match.error());
+            return false;
+        }
+    }
+    out.blob = std::move(compiled->ir_blob);
     out.ok = true;
     return true;
 }
@@ -95,8 +110,7 @@ struct SlangOverrideSpec {
     return false;
 }
 
-bool CompileSlangDirOverrides(rhi::ShaderCache& cache, StrView override_dir, ExtraSceneShaderBlobs& out,
-                              Str* error_out) {
+bool ValidateSlangPrograms(rhi::ShaderCache& cache, StrView override_dir, Str* error_out) {
     if (override_dir.empty()) return true;
     namespace fs = std::filesystem;
     const fs::path root = core::PathFromUtf8(override_dir);
@@ -142,15 +156,6 @@ bool CompileSlangDirOverrides(rhi::ShaderCache& cache, StrView override_dir, Ext
                 if (error_out) *error_out = Str("slang shader ") + req.source_path + ": " + compiled.error();
                 ENGINE_LOG_WARN("renderer", error_out ? StrView{*error_out} : StrView{"Slang hot-reload failed"});
                 return false;
-            }
-            if (name == "light_composite.frag.slang") {
-                out.slang_light_composite = compiled->ir_blob;
-            } else if (name == "shadow_map_pbr.slang") {
-                out.slang_shadow_map_pbr = compiled->ir_blob;
-            } else if (name == "aura_field.frag.slang") {
-                out.frag_aura_field = compiled->ir_blob;
-            } else if (name == "aura_resolve.frag.slang") {
-                out.frag_aura_resolve = compiled->ir_blob;
             }
         }
     }
@@ -354,7 +359,7 @@ PipelineHandle CreateMaskPipeline(Device& device, const MaskShaderBlobs& shaders
     desc.vertex_spirv = shaders.vertex;
     if (cfg.hdr) {
         desc.fragment_spirv = cfg.depth_write ? shaders.frag_hd_mask_cutout : shaders.frag_hd_mask;
-        desc.num_fragment_samplers = 5u;
+        desc.num_fragment_samplers = kMaterialSamplerCount;
         desc.num_fragment_uniform_buffers = 1u;
         desc.color_targets = hdr_targets;
         desc.debug_name = "scene_hd_mask";
@@ -412,7 +417,7 @@ PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shad
     desc.color_targets = hdr_targets;
     desc.enable_blend = true;
     desc.blend_state = cfg.blend_state;
-    desc.num_fragment_samplers = 5u;
+    desc.num_fragment_samplers = kMaterialSamplerCount;
     desc.num_fragment_uniform_buffers = 1u;
     desc.enable_depth_test = cfg.depth_test;
     desc.enable_depth_write = cfg.depth_write;
@@ -432,7 +437,7 @@ PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shade
         } else {
             desc.fragment_spirv = cfg.depth_write ? shaders.frag_hd_cutout : shaders.frag_hd_normal;
         }
-        desc.num_fragment_samplers = 5u;
+        desc.num_fragment_samplers = kMaterialSamplerCount;
         desc.num_fragment_uniform_buffers = 1u;
         desc.color_targets = hdr_targets;
         desc.debug_name = "scene_world_hd";
@@ -473,7 +478,7 @@ PipelineHandle CreateReceiverPreservingHdrPipeline(Device& device, Span<const by
     desc.color_targets = hdr_targets;
     desc.enable_blend = true;
     desc.blend_state = blend_state;
-    desc.num_fragment_samplers = 5u;
+    desc.num_fragment_samplers = kMaterialSamplerCount;
     desc.num_fragment_uniform_buffers = 1u;
     desc.enable_depth_test = depth_test;
     desc.enable_depth_write = depth_write;
@@ -617,7 +622,7 @@ Opt<ExtraSceneShaderBlobs> CompileExtraSceneShaders(const CompiledSceneShaders& 
     out.frag_aura_seed_actor = std::move(results[kAuraSeedActorFragment].blob);
     out.frag_aura_field = std::move(results[kAuraFieldFragment].blob);
     out.frag_aura_resolve = std::move(results[kAuraResolveFragment].blob);
-    if (!CompileSlangDirOverrides(cache, shader_override_dir, out, error_out)) {
+    if (!ValidateSlangPrograms(cache, shader_override_dir, error_out)) {
         return std::nullopt;
     }
     return out;

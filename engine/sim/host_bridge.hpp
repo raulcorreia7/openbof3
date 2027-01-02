@@ -50,6 +50,8 @@ enum HostInputBits : u32 {
     HostInputConfirm = contract::kInputConfirm,
     HostInputCancel = contract::kInputCancel,
     HostInputMenu = contract::kInputMenu,
+    HostInputDash = contract::kInputDash,
+    HostInputPartyMenu = contract::kInputPartyMenu,
     HostInputAuxWest = contract::kInputAuxWest,
     HostInputAuxNorth = contract::kInputAuxNorth,
     HostInputSave = contract::kInputSave,
@@ -88,7 +90,14 @@ struct InputSnapshot {
     std::vector<contract::ActionState> actions{};
     u8 input_glyph_family = 0u;
 
-    void SetDigitalMask(u32 mask) noexcept {
+    // Single-word hosts encode the horizontal look axis above the game buttons.
+    // These directions never enter the held or edge masks sent to a module.
+    static constexpr u32 kLookLeft = 1u << 25u;
+    static constexpr u32 kLookRight = 1u << 26u;
+
+    void SetDigitalMask(u32 packet) noexcept {
+        const auto mask = packet & ~(kLookLeft | kLookRight);
+        look_x = static_cast<f32>((packet & kLookRight) != 0u) - static_cast<f32>((packet & kLookLeft) != 0u);
         pressed_mask = mask & ~held_mask;
         released_mask = held_mask & ~mask;
         held_mask = mask;
@@ -510,11 +519,6 @@ using LoadContent = bool (*)(const char*, ContentPackage*, Str*);
 // Optional import-time hook. The adapter owns pack interpretation and publishes
 // a single, complete package. Original adapters continue to use LoadContent.
 using LoadContentWithMods = bool (*)(const char*, Span<const Str>, ContentPackage*, Str*);
-
-// Game defaults apply before the profile's keyboard overrides.
-struct InputDefaults {
-    Str bindings;
-};
 
 // Host-owned selection for games that support several packs. The game resolves
 // dependencies before publishing any changes to its live world.

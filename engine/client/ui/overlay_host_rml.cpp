@@ -305,6 +305,12 @@ struct OverlayHost::Impl final : Rml::EventListener {
         return nullptr;
     }
 
+    void Show(Rml::ElementDocument& doc) const {
+        const auto* screen = screen_registry ? screen_registry->FindByDocumentPath(doc.GetSourceURL()) : nullptr;
+        const bool hud = screen && screen->input_mode == ui::InputRoutingMode::GameOnly;
+        doc.Show(Rml::ModalFlag::None, hud ? Rml::FocusFlag::None : Rml::FocusFlag::Auto);
+    }
+
     bool Load(const Rml::String& raw_markup, const Rml::String& path, bool show_on_load = true) {
         if (raw_markup.empty()) return false;
         const Rml::String markup =
@@ -333,7 +339,7 @@ struct OverlayHost::Impl final : Rml::EventListener {
         doc->AddEventListener(Rml::EventId::Change, this);
         doc->AddEventListener(Rml::EventId::Focus, this, true);
         if (show_on_load) {
-            doc->Show();
+            Show(*doc);
         } else {
             doc->Hide();
         }
@@ -569,7 +575,7 @@ void OverlayHost::SetScreenVisible(core::StrView screen_id, bool visible) {
     if (auto* doc = m_impl->FindDocument(screen_id); doc != nullptr) {
         if (visible == doc->IsVisible()) return;
         if (visible)
-            doc->Show();
+            m_impl->Show(*doc);
         else
             doc->Hide();
         ++m_impl->content_generation;
@@ -744,6 +750,8 @@ void OverlayHost::UnloadAllDocuments() {
     std::scoped_lock lock{runtime.mutex};
     ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->tex_fallback, m_impl->elapsed};
     m_impl->context->UnloadAllDocuments();
+    Rml::Factory::ClearStyleSheetCache();
+    Rml::Factory::ClearTemplateCache();
     m_impl->focused_by_screen.clear();
     m_impl->actions.clear();
     ++m_impl->content_generation;

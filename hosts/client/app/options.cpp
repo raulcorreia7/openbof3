@@ -235,7 +235,7 @@ void ApplyReplayCrashDirectory(Options& opts) {
     }
 }
 
-constexpr std::array<ToggleFlagSpec, 28> kToggleFlags = {{
+constexpr auto kToggleFlags = std::to_array<ToggleFlagSpec>({
     {"--help", [](Options& o) noexcept { o.help = true; }, true},
     {"-h", [](Options& o) noexcept { o.help = true; }, true},
     {"--help-all", [](Options& o) noexcept { o.help_all = true; }, true},
@@ -271,6 +271,7 @@ constexpr std::array<ToggleFlagSpec, 28> kToggleFlags = {{
          o.log_level = "error";
          o.log_level_explicit = true;
      }},
+    {"--hot-reload", [](Options& o) noexcept { o.hot_reload = true; }},
     {"--dev-mode", [](Options& o) noexcept { o.dev_mode = true; }},
     {"--dev-ipc",
      [](Options& o) noexcept {
@@ -310,14 +311,14 @@ constexpr std::array<ToggleFlagSpec, 28> kToggleFlags = {{
     {"--diorama", [](Options& o) noexcept { o.diorama = true; }},
     {"--reduced-motion", [](Options& o) noexcept { o.reduced_motion = true; }},
     {"--flash-reduction", [](Options& o) noexcept { o.flash_reduction = true; }},
-}};
+});
 
 constexpr std::array<StrView, 5> kRenderers = {"auto", "vulkan", "metal", "d3d12", "software"};
 constexpr std::array<StrView, 5> kPresets = {"classic", "balanced", "hd2d", "handheld", "diorama"};
 constexpr std::array<StrView, 3> kVsyncModes = {"adaptive", "on", "off"};
 constexpr std::array<StrView, 2> kUiBackends = {"overlay", "document"};
 
-constexpr std::array<ValueFlagSpec, 51> kValueFlags = {{
+constexpr auto kValueFlags = std::to_array<ValueFlagSpec>({
     {"--aspect", [](StrView, const char* v, Options& o) { o.display.aspect_mode = ParseAspectMode(v); }},
     {"--widescreen",
      [](StrView f, const char* v, Options& o) { o.display.aspect_mode = ParseWidescreenMode(RequireNonEmpty(v, f)); }},
@@ -396,6 +397,7 @@ constexpr std::array<ValueFlagSpec, 51> kValueFlags = {{
      }},
     {"--dev-report", [](StrView f, const char* v, Options& o) { o.dev_report = RequireNonEmpty(v, f); }},
     {"--mod", [](StrView f, const char* v, Options& o) { o.mods.push_back(RequireNonEmpty(v, f)); }},
+    {"--watch-game", [](StrView f, const char* v, Options& o) { o.watch_game = RequireNonEmpty(v, f); }},
     {"--shader-dir", [](StrView f, const char* v, Options& o) { o.shader_dir = RequireNonEmpty(v, f); }},
     {"--asset-dir", [](StrView f, const char* v, Options& o) { o.asset_dirs.push_back(RequireNonEmpty(v, f)); }},
     {"--trace-file", [](StrView f, const char* v, Options& o) { o.trace_file = RequireNonEmpty(v, f); }},
@@ -405,7 +407,7 @@ constexpr std::array<ValueFlagSpec, 51> kValueFlags = {{
     {"--font", [](StrView, const char* v, Options& o) { o.font = v; }},
     {"--lang", [](StrView f, const char* v, Options& o) { o.lang = ParseLangOption(f, v); }},
     {"--ui-document", [](StrView f, const char* v, Options& o) { o.ui_document = RequireNonEmpty(v, f); }},
-}};
+});
 
 bool TryParseInlineSource(StrView arg, Options& opts) {
     for (const StrView prefix : {StrView{"--disc="}, StrView{"--source="}}) {
@@ -493,8 +495,21 @@ void ValidateLaunchMode(const Options& opts) {
             "content adapter is required: pass --adapter FILE (no default content adapter was configured)");
 }
 
+void ResolveLiveReload(Options& opts) noexcept {
+    const bool playback = !opts.input_script.empty() || !opts.replay_crash_dir.empty() || !opts.dev_script.empty();
+    const bool watch =
+        opts.hot_reload || !opts.watch_game.empty() || (!opts.offscreen && (opts.dev_mode || opts.editor));
+#if defined(__linux__) && !defined(NDEBUG)
+    const bool developer_window = !opts.offscreen;
+#else
+    constexpr bool developer_window = false;
+#endif
+    opts.hot_reload = (watch || developer_window) && !opts.vanilla && !playback;
+}
+
 void FinalizeOptions(Options& opts, StrView argv0) {
     ApplyReplayCrashDirectory(opts);
+    ResolveLiveReload(opts);
     if (opts.vanilla) opts.lang.clear();
     if (!opts.game_explicit) opts.game = ResolveDefaultModulePath(DEFAULT_GAME_PATH, argv0);
     if (!opts.adapter_explicit) opts.adapter = ResolveDefaultModulePath(DEFAULT_ADAPTER_PATH, argv0);

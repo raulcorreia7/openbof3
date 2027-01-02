@@ -1,5 +1,6 @@
 #include <engine/client/editor/platform.hpp>
 #include <engine/core/toml/toml.hpp>
+#include <engine/core/utf8.hpp>
 #include <engine/platform/sdl/window.hpp>
 
 #include <algorithm>
@@ -33,8 +34,8 @@ constexpr std::pair<u32, StrView> kActionNames[] = {
     {InputKeyRewind, "rewind"},
     {InputKeyReload, "reload_mods"},
     {InputKeyReloadGame, "reload_module"},
-    {InputKeyShare, "diagnostic"},
-    {InputKeyEscape, "escape"},
+    {InputKeyDash, "dash"},
+    {InputKeyPartyMenu, "party_menu"},
     {InputKeyPause, "pause"},
     {InputKeyFrameStep, "frame_step"},
     {InputKeyFastForward, "fast_forward"},
@@ -44,111 +45,149 @@ constexpr std::pair<u32, StrView> kActionNames[] = {
     {InputKeyDevConsole, "dev_console"},
 };
 
-constexpr u32 kScancodeA = 4u;
-constexpr u32 kScancodeF = 9u;
-constexpr u32 kScancodeL = 15u;
-constexpr u32 kScancodeP = 19u;
-constexpr u32 kScancodeQ = 20u;
-constexpr u32 kScancodeR = 21u;
-constexpr u32 kScancodeS = 22u;
-constexpr u32 kScancodeW = 26u;
-constexpr u32 kScancodeX = 27u;
-constexpr u32 kScancodeZ = 29u;
-constexpr u32 kScancode1 = 30u;
-constexpr u32 kScancode2 = 31u;
-constexpr u32 kScancode3 = 32u;
-constexpr u32 kScancode4 = 33u;
-constexpr u32 kScancodeReturn = 40u;
-constexpr u32 kScancodeEscape = 41u;
-constexpr u32 kScancodeBackspace = 42u;
-constexpr u32 kScancodeTab = 43u;
-constexpr u32 kScancodeGrave = 53u;
-constexpr u32 kScancodePeriod = 55u;
-constexpr u32 kScancodeF1 = 58u;
-constexpr u32 kScancodeF4 = 61u;
-constexpr u32 kScancodeF5 = 62u;
-constexpr u32 kScancodeF6 = 63u;
-constexpr u32 kScancodeF7 = 64u;
-constexpr u32 kScancodeF8 = 65u;
-constexpr u32 kScancodeF9 = 66u;
-constexpr u32 kScancodeF10 = 67u;
-constexpr u32 kScancodeF11 = 68u;
-constexpr u32 kScancodeF12 = 69u;
-constexpr u32 kScancodeRight = 79u;
-constexpr u32 kScancodeLeft = 80u;
-constexpr u32 kScancodeDown = 81u;
-constexpr u32 kScancodeUp = 82u;
-constexpr u32 kScancodeLShift = 225u;
-
-constexpr std::pair<u32, u32> kDefaultKeyBindings[] = {
-    // USB HID / SDL3 scancode constants (identical even when ENGINE_HAS_SDL3 is off).
-    // Aligned 1:1 with Enhanced/PS1 layout; Escape is reserved for Host Menu only.
-    {kScancodeUp, InputKeyUp},
-    {kScancodeDown, InputKeyDown},
-    {kScancodeLeft, InputKeyLeft},
-    {kScancodeRight, InputKeyRight},
-    {kScancodeZ, InputKeyConfirm},
-    {kScancodeX, InputKeyCancel},
-    {kScancodeA, InputKeyAuxWest},
-    {kScancodeS, InputKeyAuxNorth},
-    {kScancodeQ, InputKeyPrevious},
-    {kScancodeW, InputKeyNext},
-    {kScancode1, InputKeyLeftTrigger},
-    {kScancode2, InputKeyRightTrigger},
-    {kScancode3, InputKeyLeftStick},
-    {kScancode4, InputKeyRightStick},
-    {kScancodeReturn, InputKeyMenu},
-    {kScancodeBackspace, InputKeySelect},
-    {kScancodeEscape, InputKeyEscape},
-    {kScancodeF, InputKeyAction},
-    {kScancodeL, InputKeyLeader},
-    {kScancodeF5, InputKeySave},
-    {kScancodeF9, InputKeyLoad},
-    {kScancodeR, InputKeyRewind},
-    {kScancodeF6, InputKeyReload},
-    {kScancodeF7, InputKeyReloadGame},
-    {kScancodeF8, InputKeyShare},
-    {kScancodeP, InputKeyPause},
-    {kScancodePeriod, InputKeyFrameStep},
-    {kScancodeLShift, InputKeyFastForward},
-    {kScancodeF12, InputKeyScreenshot},
-    {kScancodeF10, InputKeyMods},
-    {kScancodeF11, InputKeyDevOverlay},
-    {kScancodeGrave, InputKeyDevConsole},
+// USB keyboard page. Headless builds use the same physical codes as SDL.
+enum Key : u8 {
+    A = 4,
+    C = 6,
+    D = 7,
+    E = 8,
+    F = 9,
+    G = 10,
+    I = 12,
+    L = 15,
+    M = 16,
+    P = 19,
+    Q = 20,
+    R = 21,
+    S = 22,
+    T = 23,
+    V = 25,
+    W = 26,
+    X = 27,
+    Z = 29,
+    Digit1 = 30,
+    Digit2 = 31,
+    Digit3 = 32,
+    Digit4 = 33,
+    Digit9 = 38,
+    Return = 40,
+    Escape = 41,
+    Backspace = 42,
+    Tab = 43,
+    Space = 44,
+    BracketLeft = 47,
+    BracketRight = 48,
+    Backslash = 49,
+    Grave = 53,
+    Period = 55,
+    F1 = 58,
+    F2 = 59,
+    F3 = 60,
+    F4 = 61,
+    F5 = 62,
+    F6 = 63,
+    F7 = 64,
+    F8 = 65,
+    F9 = 66,
+    F10 = 67,
+    F11 = 68,
+    F12 = 69,
+    Pause = 72,
+    PageUp = 75,
+    End = 77,
+    PageDown = 78,
+    Right = 79,
+    Left = 80,
+    Down = 81,
+    Up = 82,
+    KeypadEnter = 88,
+    LeftShift = 225,
+    RightShift = 229,
 };
 
-constexpr std::pair<u32, u32> kEnhancedKeyBindings[] = {
-    {kScancodeUp, InputKeyUp},
-    {kScancodeDown, InputKeyDown},
-    {kScancodeLeft, InputKeyLeft},
-    {kScancodeRight, InputKeyRight},
-    {kScancodeZ, InputKeyConfirm},
-    {kScancodeX, InputKeyCancel},
-    {kScancodeA, InputKeyAuxWest},
-    {kScancodeS, InputKeyAuxNorth},
-    {kScancodeQ, InputKeyPrevious},
-    {kScancodeW, InputKeyNext},
-    {kScancode1, InputKeyLeftTrigger},
-    {kScancode2, InputKeyRightTrigger},
-    {kScancode3, InputKeyLeftStick},
-    {kScancode4, InputKeyRightStick},
-    {kScancodeReturn, InputKeyMenu},
-    {kScancodeBackspace, InputKeySelect},
-    {kScancodeEscape, InputKeyEscape},
-    {kScancodeF1, InputKeyShare},
-    {kScancodeTab, InputKeyFastForward},
-    {kScancodeF4, InputKeyRewind},
-    {kScancodeF5, InputKeySave},
-    {kScancodeF6, InputKeyMods},
-    {kScancodeF7, InputKeyLoad},
-    {kScancodeF8, InputKeyDevOverlay},
-    {kScancodeF9, InputKeyDevConsole},
-    {kScancodeF11, InputKeyReload},
-    {kScancodeF12, InputKeyScreenshot},
-    {kScancodeP, InputKeyPause},
-    {kScancodePeriod, InputKeyFrameStep},
-    {kScancodeF, InputKeyAction},
-    {kScancodeL, InputKeyLeader},
+// Names shared by the controls screen, binding files and the offscreen key command.
+constexpr std::pair<u32, StrView> kKeyCaps[] = {
+    {Return, "Enter"},  {KeypadEnter, "NumpadEnter"}, {LeftShift, "LShift"}, {RightShift, "RShift"},
+    {PageUp, "PageUp"}, {PageDown, "PageDown"},       {Grave, "Grave"},
+};
+
+using platform::kKeyAlt;
+using platform::kKeyCtrl;
+using platform::kKeyShift;
+
+constexpr std::pair<u32, u32> kCommonKeys[] = {
+    {Up, InputKeyUp},
+    {Down, InputKeyDown},
+    {Left, InputKeyLeft},
+    {Right, InputKeyRight},
+    {Return, InputKeyConfirm},
+    {Space, InputKeyConfirm},
+    {Z, InputKeyConfirm},
+    {Backspace, InputKeyCancel},
+    {X, InputKeyCancel},
+    {LeftShift, InputKeyDash},
+    {RightShift, InputKeyDash},
+    {I, InputKeyPartyMenu},
+    {C, InputKeyPartyMenu},
+    {F, InputKeyAction},
+    {V, InputKeyAction},
+    {Q, InputKeyPrevious},
+    {PageUp, InputKeyPrevious},
+    {PageDown, InputKeyNext},
+    {L, InputKeyLeader},
+    {Digit1, InputKeyLeftTrigger},
+    {BracketLeft, InputKeyLeftTrigger},
+    {Digit2, InputKeyRightTrigger},
+    {BracketRight, InputKeyRightTrigger},
+    {Digit3, InputKeyLeftStick},
+    {Digit4, InputKeyRightStick},
+    {End, InputKeyRightStick},
+    {T, InputKeyMenu},
+    {KeypadEnter, InputKeyMenu},
+    {M, InputKeySelect},
+    {Backslash, InputKeySelect},
+    {F4, InputKeyRewind},
+    {F5, InputKeySave},
+    {F9, InputKeyLoad},
+    {Pause, InputKeyPause},
+    {Period, InputKeyFrameStep},
+    {F10, InputKeyMods},
+    {kKeyCtrl | F9, InputKeyMods},
+    {F12, InputKeyScreenshot},
+    {kKeyCtrl | F6, InputKeyReload},
+    {kKeyCtrl | F7, InputKeyReloadGame},
+    {kKeyCtrl | F11, InputKeyDevOverlay},
+    {Grave, InputKeyDevConsole},
+    {kKeyCtrl | kKeyShift | C, InputKeyDevConsole},
+};
+
+constexpr std::pair<u32, u32> kModernKeys[] = {
+    {W, InputKeyUp}, {S, InputKeyDown}, {A, InputKeyLeft}, {D, InputKeyRight}, {E, InputKeyNext}, {P, InputKeyPause},
+};
+constexpr std::pair<u32, u32> kClassicKeys[] = {
+    {A, InputKeyPartyMenu},
+    {S, InputKeyAction},
+    {W, InputKeyNext},
+    {P, InputKeyMenu},
+};
+
+constexpr std::pair<u32, Shortcut> kShortcuts[] = {
+    {Escape, Shortcut::Back},
+    {G, Shortcut::Radial},
+    {F1, Shortcut::Controls},
+    {F2, Shortcut::PreviousSlot},
+    {F3, Shortcut::NextSlot},
+    {F6, Shortcut::Guide},
+    {F8, Shortcut::Metrics},
+    {F11, Shortcut::Fullscreen},
+    {kKeyAlt | Return, Shortcut::Fullscreen},
+    {kKeyCtrl | Q, Shortcut::Quit},
+    {kKeyAlt | F4, Shortcut::Quit},
+    {kKeyCtrl | F10, Shortcut::Profiler},
+    {kKeyCtrl | F12, Shortcut::Editor},
+    {Tab, Shortcut::ToggleTurbo},
+    {kKeyShift | Tab, Shortcut::CycleTurbo},
+    {kKeyCtrl | R, Shortcut::Reset},
 };
 
 constexpr std::pair<platform::GamepadButton, StrView> kGamepadButtonNames[] = {
@@ -168,8 +207,6 @@ constexpr std::pair<platform::GamepadButton, StrView> kGamepadButtonNames[] = {
     {platform::GamepadButton::DpadLeft, "dpad_left"},
     {platform::GamepadButton::DpadRight, "dpad_right"},
 };
-
-constexpr u32 kMaxGamepadButtonId = static_cast<u32>(platform::GamepadButton::DpadRight);
 
 [[nodiscard]] InputChord NormalizeChordSnapshot(Span<const u32> held_keys, Span<const u32> held_gamepad_buttons) {
     InputChord out{};
@@ -286,64 +323,42 @@ bool RecoveryHoldTracker::Step(bool start_held, bool back_held, f64 dt_sec) noex
     return false;
 }
 
-void InputActionMap::ResetDefaults(InputProfile profile) {
-    if (profile == InputProfile::Enhanced) {
-        m_key_bindings.assign(std::begin(kEnhancedKeyBindings), std::end(kEnhancedKeyBindings));
-    } else {
-        m_key_bindings.assign(std::begin(kDefaultKeyBindings), std::end(kDefaultKeyBindings));
+Shortcut ShortcutForKey(u32 chord) noexcept {
+    if (chord >= (kKeyAlt | Digit1) && chord <= (kKeyAlt | Digit9)) {
+        return static_cast<Shortcut>(static_cast<u32>(Shortcut::Station1) + chord - (kKeyAlt | Digit1));
     }
+    for (const auto& [key, command] : kShortcuts) {
+        if (chord == key) return command;
+    }
+    return Shortcut::None;
+}
+
+sim::InputGlyphFamily InputActionMap::GlyphFamily(Opt<platform::GamepadLabel> label) const noexcept {
+    using Family = sim::InputGlyphFamily;
+    if (!label) return m_profile == InputProfile::Classic ? Family::ClassicKeyboard : Family::Keyboard;
+    switch (*label) {
+    case platform::GamepadLabel::A:
+        return m_swap_confirm_cancel ? Family::XboxEast : Family::Xbox;
+    case platform::GamepadLabel::B:
+        return m_swap_confirm_cancel ? Family::NintendoEast : Family::Nintendo;
+    case platform::GamepadLabel::Cross:
+        return m_swap_confirm_cancel ? Family::DualSymbolsEast : Family::DualSymbols;
+    default:
+        return m_swap_confirm_cancel ? Family::GamepadEast : Family::Gamepad;
+    }
+}
+
+void InputActionMap::ResetDefaults(InputProfile profile) {
+    m_profile = profile;
+    using Keys = Span<const std::pair<u32, u32>>;
+    const Keys layout = profile == InputProfile::Classic ? Keys{kClassicKeys} : Keys{kModernKeys};
+    m_key_bindings.assign(std::begin(kCommonKeys), std::end(kCommonKeys));
+    m_key_bindings.insert(m_key_bindings.end(), layout.begin(), layout.end());
     m_gamepad_bindings.clear();
     m_gamepad_bindings.reserve(std::size(kDefaultGamepadButtons));
     for (const auto& [button, bit] : kDefaultGamepadButtons) {
         m_gamepad_bindings.emplace_back(static_cast<u32>(button), static_cast<u32>(bit));
     }
-}
-
-namespace {
-
-void RebindPrimaryInList(std::vector<std::pair<u32, u32>>& bindings, u32 code, u32 action_bit) {
-    std::erase_if(bindings, [&](const auto& pair) noexcept { return pair.first == code || pair.second == action_bit; });
-    bindings.emplace_back(code, action_bit);
-}
-
-void ClearBindingsInList(std::vector<std::pair<u32, u32>>& bindings, u32 action_bit) {
-    std::erase_if(bindings, [&](const auto& pair) noexcept { return pair.second == action_bit; });
-}
-
-void AddBindingToList(std::vector<std::pair<u32, u32>>& bindings, u32 code, u32 action_bit) {
-    const bool exists = std::ranges::any_of(
-        bindings, [&](const auto& pair) noexcept { return pair.first == code && pair.second == action_bit; });
-    if (!exists) bindings.emplace_back(code, action_bit);
-}
-
-} // namespace
-
-void InputActionMap::RebindPrimaryKey(u32 action_bit, u32 scancode) {
-    if (action_bit == 0u || scancode == 0u) return;
-    RebindPrimaryInList(m_key_bindings, scancode, action_bit);
-}
-
-void InputActionMap::ClearKeyBindings(u32 action_bit) {
-    ClearBindingsInList(m_key_bindings, action_bit);
-}
-
-void InputActionMap::AddKeyBinding(u32 scancode, u32 action_bit) {
-    if (scancode == 0u || action_bit == 0u) return;
-    AddBindingToList(m_key_bindings, scancode, action_bit);
-}
-
-void InputActionMap::RebindGamepadButton(u32 action_bit, u32 button) {
-    if (action_bit == 0u || button > kMaxGamepadButtonId) return;
-    RebindPrimaryInList(m_gamepad_bindings, button, action_bit);
-}
-
-void InputActionMap::ClearGamepadBindings(u32 action_bit) {
-    ClearBindingsInList(m_gamepad_bindings, action_bit);
-}
-
-void InputActionMap::AddGamepadBinding(u32 button, u32 action_bit) {
-    if (button > kMaxGamepadButtonId || action_bit == 0u) return;
-    AddBindingToList(m_gamepad_bindings, button, action_bit);
 }
 
 u32 InputActionMap::ActionMaskForKey(u32 scancode) const noexcept {
@@ -355,11 +370,13 @@ u32 InputActionMap::ActionMaskForKey(u32 scancode) const noexcept {
 }
 
 u32 InputActionMap::ActionMaskForGamepadButton(u32 button) const noexcept {
-    u32 mask = InputKeyNone;
     for (const auto& [btn, bit] : m_gamepad_bindings) {
-        if (btn == button) mask |= bit;
+        if (btn != button) continue;
+        if (m_swap_confirm_cancel && bit == InputKeyConfirm) return InputKeyCancel;
+        if (m_swap_confirm_cancel && bit == InputKeyCancel) return InputKeyConfirm;
+        return bit;
     }
-    return mask;
+    return InputKeyNone;
 }
 
 StrView InputActionMap::ActionName(u32 action_bit) noexcept {
@@ -377,11 +394,34 @@ u32 InputActionMap::ActionBitFromName(StrView name) noexcept {
 }
 
 Str InputActionMap::ScancodeName(u32 scancode) {
-    return platform::ScancodeName(scancode);
+    Str name;
+    if (scancode & kKeyCtrl) name += "Ctrl+";
+    if (scancode & kKeyAlt) name += "Alt+";
+    if (scancode & kKeyShift) name += "Shift+";
+    const auto code = scancode & ~platform::kKeyModifiers;
+    for (const auto& [key, cap] : kKeyCaps) {
+        if (key == code) {
+            name.append(cap);
+            return name;
+        }
+    }
+    return name + platform::ScancodeName(code);
 }
 
 u32 InputActionMap::ScancodeFromName(StrView name) {
-    return platform::ScancodeFromName(name);
+    u32 mods = 0u;
+    constexpr std::pair<StrView, u32> kModifiers[] = {{"Ctrl+", kKeyCtrl}, {"Alt+", kKeyAlt}, {"Shift+", kKeyShift}};
+    for (const auto& [label, bit] : kModifiers) {
+        if (name.starts_with(label)) {
+            mods |= bit;
+            name.remove_prefix(label.size());
+        }
+    }
+    for (const auto& [key, cap] : kKeyCaps) {
+        if (core::EqualsIgnoreCaseAscii(cap, name)) return key | mods;
+    }
+    const auto code = platform::ScancodeFromName(name);
+    return code && !(code & platform::kKeyModifiers) ? code | mods : 0u;
 }
 
 StrView InputActionMap::GamepadButtonName(u32 button) noexcept {
@@ -413,9 +453,9 @@ std::vector<std::pair<u32, Str>> InputActionMap::SummaryLabels() const {
     out.reserve(std::size(kActionNames));
     for (const auto& [bit, name] : kActionNames) {
         (void)name;
-        if (bit == InputKeyEscape || bit == InputKeyReloadGame || bit == InputKeyShare || bit == InputKeyPause ||
-            bit == InputKeyFrameStep || bit == InputKeyFastForward || bit == InputKeyScreenshot ||
-            bit == InputKeyMods || bit == InputKeyDevOverlay || bit == InputKeyDevConsole) {
+        if (bit == InputKeyReloadGame || bit == InputKeyPause || bit == InputKeyFrameStep ||
+            bit == InputKeyFastForward || bit == InputKeyScreenshot || bit == InputKeyMods ||
+            bit == InputKeyDevOverlay || bit == InputKeyDevConsole) {
             continue;
         }
         out.emplace_back(bit, FormatActionKeys(bit));
@@ -448,50 +488,76 @@ Str InputActionMap::SerializeToml() const {
     return core::toml::Serialize(root);
 }
 
-bool InputActionMap::LoadToml(StrView content) {
+namespace {
+
+enum class Device : u8 { Keyboard, Gamepad };
+
+[[nodiscard]] Opt<u32> ParseControl(Device device, StrView name) {
+    if (device == Device::Gamepad) return InputActionMap::GamepadButtonFromName(name);
+    const auto code = InputActionMap::ScancodeFromName(name);
+    if (!code || ShortcutForKey(code) != Shortcut::None) return std::nullopt;
+    return code;
+}
+
+using Binding = std::pair<u32, u32>;
+
+struct BindingChanges {
+    u32 actions = 0;
+    std::vector<Binding> assignments;
+
+    bool Assigned(u32 code) const noexcept {
+        return std::ranges::any_of(assignments, [code](const auto& entry) { return entry.first == code; });
+    }
+
+    void Apply(std::vector<Binding>& bindings) const {
+        std::erase_if(bindings, [this](const Binding& old) { return (old.second & actions) || Assigned(old.first); });
+        bindings.insert(bindings.end(), assignments.begin(), assignments.end());
+    }
+};
+
+core::Expected<BindingChanges, Str> ParseBindings(const core::toml::Value* section, Device device) {
+    BindingChanges changes;
+    if (!section) return changes;
+    const auto* table = section->AsTable();
+    if (!table) return std::unexpected("Expected a table of bindings");
+    for (const auto& [key, value] : table->entries) {
+        const u32 bit = InputActionMap::ActionBitFromName(key);
+        if (!bit) continue;
+        const auto* controls = value.AsArray();
+        if (!controls) return std::unexpected("Expected an array for " + key);
+        changes.actions |= bit;
+        for (const auto& entry : *controls) {
+            const auto name = entry.AsString();
+            if (!name) return std::unexpected("Expected a button or key name for " + key);
+            const auto code = ParseControl(device, *name);
+            if (!code) return std::unexpected("Unknown or reserved control " + Str{*name});
+            if (changes.Assigned(*code)) return std::unexpected("Duplicate binding for " + Str{*name});
+            changes.assignments.emplace_back(*code, bit);
+        }
+    }
+    return changes;
+}
+
+} // namespace
+
+bool InputActionMap::BindKey(u32 action_bit, u32 scancode) {
+    if (ActionName(action_bit).empty() || !scancode || ShortcutForKey(scancode) != Shortcut::None) return false;
+    BindingChanges{action_bit, {{scancode, action_bit}}}.Apply(m_key_bindings);
+    return true;
+}
+
+core::Expected<void, Str> InputActionMap::ApplyOverrides(StrView content) {
     const auto document = core::toml::ParseText(content);
-    if (!document) return false;
-    const auto* keyboard = document->GetTable("keyboard");
-    const auto* gamepad = document->GetTable("gamepad");
-    if (keyboard == nullptr && gamepad == nullptr) return false;
-    auto updated = *this;
-    bool changed = false;
-    if (keyboard != nullptr) {
-        for (const auto& [key, value] : keyboard->entries) {
-            const u32 bit = ActionBitFromName(key);
-            if (!bit) continue;
-            const auto* codes = value.AsArray();
-            if (codes == nullptr) return false;
-            updated.ClearKeyBindings(bit);
-            for (const auto& entry : *codes) {
-                const auto name = entry.AsString();
-                if (!name) return false;
-                const auto code = ScancodeFromName(*name);
-                if (!code) return false;
-                updated.AddKeyBinding(code, bit);
-            }
-            changed = true;
-        }
-    }
-    if (gamepad != nullptr) {
-        for (const auto& [key, value] : gamepad->entries) {
-            const u32 bit = ActionBitFromName(key);
-            if (!bit) continue;
-            const auto* buttons = value.AsArray();
-            if (buttons == nullptr) return false;
-            updated.ClearGamepadBindings(bit);
-            for (const auto& entry : *buttons) {
-                const auto name = entry.AsString();
-                if (!name) return false;
-                const auto button = GamepadButtonFromName(*name);
-                if (!button) return false;
-                updated.AddGamepadBinding(*button, bit);
-            }
-            changed = true;
-        }
-    }
-    if (changed) *this = std::move(updated);
-    return changed;
+    if (!document) return std::unexpected(document.error());
+    const auto keyboard = ParseBindings(document->find("keyboard"), Device::Keyboard);
+    if (!keyboard) return std::unexpected(keyboard.error());
+    const auto gamepad = ParseBindings(document->find("gamepad"), Device::Gamepad);
+    if (!gamepad) return std::unexpected(gamepad.error());
+    if (!(keyboard->actions | gamepad->actions)) return std::unexpected("No recognized bindings");
+
+    keyboard->Apply(m_key_bindings);
+    gamepad->Apply(m_gamepad_bindings);
+    return {};
 }
 
 } // namespace client

@@ -128,7 +128,7 @@ private:
     bool ActivatePinnedPacks(const sdk::HostServiceTable* services, std::span<const sdk::StrView> requested);
     bool BootstrapModsFromVfs(const sdk::HostServiceTable* services, const sdk::StrView* mod_paths, usize mod_count);
     void CompileDiscCatalogIntoLuau() const;
-    void SyncDiscCatalog() const;
+    void SyncDiscCatalog(const sim::PrototypeDb* previous = nullptr) const;
     void LoadLocaleTomlsFromVfs(const sdk::HostServiceTable* services);
     [[nodiscard]] Str ActiveModeName(const WorldState& world) const;
     [[nodiscard]] u64 ComputeStateCrc() const;

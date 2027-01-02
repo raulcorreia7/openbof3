@@ -32,6 +32,7 @@ inline constexpr u32 kModernStateFlagVanilla = 1u << 0u;
 
 // Scene_ModeStart and the first Scene_EnterMineWhelp entrance.
 struct MineEntrance {
+    static constexpr u32 kWhelp = 10u;
     static constexpr u16 kArea = 24u;
     static constexpr i8 kStep = 5;
     static constexpr i32 kX = 99;
@@ -55,6 +56,11 @@ struct SessionInput {
     bool open_menu = false;
     bool open_world_map = false;
     bool jump = false;
+    bool switch_leader = false;
+    bool field_skill = false;
+    bool viewing = false;
+    i8 orbit_x = 0;
+    i8 orbit_y = 0;
     bool interact = false;
     bool battle_defend = false;
     bool battle_escape = false;
@@ -286,6 +292,7 @@ private:
 
     void StepTitle(const SessionInput& input);
     void StepField(const SessionInput& input);
+    void StepFieldControl(const SessionInput& input);
     void StepFieldWalk(const SessionInput& input);
     void StepDialogue(const SessionInput& input);
     void StepCamp(const SessionInput& input);

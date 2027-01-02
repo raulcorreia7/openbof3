@@ -3,6 +3,7 @@
 #include <engine/core/math/vector.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
+#include <engine/core/types.hpp>
 
 #include <array>
 #include <atomic>
@@ -28,6 +29,16 @@ inline constexpr u32 kDefaultWindowHeight = 720u;
 inline constexpr u8 kMouseButtonLeft = 1u << 0u;
 inline constexpr u8 kMouseButtonRight = 1u << 1u;
 inline constexpr u8 kMouseButtonMiddle = 1u << 2u;
+
+// Modifier bits live above USB scancodes. Each press keeps its original chord until key-up.
+inline constexpr usize kMaxScancodes = 512u;
+inline constexpr u32 kKeyCtrl = 1u << 16u;
+inline constexpr u32 kKeyAlt = 1u << 17u;
+inline constexpr u32 kKeyShift = 1u << 18u;
+inline constexpr u32 kKeyMeta = 1u << 19u;
+inline constexpr u32 kKeyModifiers = kKeyCtrl | kKeyAlt | kKeyShift | kKeyMeta;
+
+enum class GamepadLabel : u8 { Unknown, A, B, X, Y, Cross, Circle, Square, Triangle };
 
 enum class GamepadButton : u8 {
     South = 0,
@@ -125,6 +136,12 @@ public:
 
     [[nodiscard]] void* NativeWindow() const noexcept { return m_window; }
     [[nodiscard]] bool IsKeyDown(u32 scancode) const noexcept;
+    [[nodiscard]] bool IsChordDown(u32 chord) const noexcept;
+    [[nodiscard]] bool ToggleFullscreen() noexcept;
+    [[nodiscard]] core::Opt<GamepadLabel> SouthButtonLabel() const noexcept {
+        if (!m_using_gamepad) return {};
+        return m_south_label;
+    }
     [[nodiscard]] bool HasFocus() const noexcept;
     [[nodiscard]] f32 DisplayRefreshHz() const noexcept { return m_refresh_hz; }
     void SetVSyncMode(VSyncMode mode) noexcept;
@@ -143,12 +160,9 @@ public:
         return m_frame_pressed_gamepad_buttons;
     }
     [[nodiscard]] RawGamepadState CurrentGamepadState() const noexcept { return m_gamepad_state; }
-    [[nodiscard]] StrView ActiveGamepadName() const noexcept {
-        return m_using_gamepad ? StrView{m_active_gamepad_name} : StrView{};
-    }
+    [[nodiscard]] u32 GamepadGeneration() const noexcept { return m_gamepad_generation; }
 
 private:
-    static constexpr usize kMaxScancodes = 512u;
     struct EventPump;
 
     void RefreshWindowMetrics() noexcept;
@@ -168,12 +182,14 @@ private:
     bool m_gamepad_inited = false;
     bool m_text_input_enabled = false;
     std::vector<void*> m_gamepads;
-    Str m_active_gamepad_name{};
+    u32 m_gamepad_generation = 0u;
     bool m_using_gamepad = false;
     u32 m_last_pressed_scancode = 0u;
     MouseState m_mouse_state{};
     RawGamepadState m_gamepad_state{};
-    std::array<u8, kMaxScancodes> m_key_down{};
+    std::array<u32, kMaxScancodes> m_key_down{};
+    void* m_active_pad = nullptr;
+    GamepadLabel m_south_label = GamepadLabel::Unknown;
     Str m_text_input_buffer;
     std::vector<u32> m_pressed_scancodes;
     std::vector<u32> m_frame_pressed_keys;

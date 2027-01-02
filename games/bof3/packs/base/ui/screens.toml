@@ -156,3 +156,13 @@ default_focus_id = ""
 screen_bit = 11
 pause_world_input = false
 cancel_closes = false
+
+[[screens]]
+id = "host_tools"
+document = "ui/screens/host_tools.rml"
+band = "dev_tools"
+role = "overlay"
+input_mode = "game_only"
+native_policy = "coexist"
+pause_world_input = false
+cancel_closes = false

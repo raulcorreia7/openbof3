@@ -1,18 +1,17 @@
 #include <engine/client/editor/platform.hpp>
 
+#include <bit>
 #include <cmath>
 
 namespace client {
 
 namespace {
 
-constexpr u32 kScancodeF12 = 69u;
 constexpr u32 kMaxGamepadButtonBits = 64u;
 constexpr f32 kTriggerPressThreshold = 0.25f;
 constexpr f32 kLeftStickDeadzone = 0.25f;
 constexpr f32 kLeftStickDirectionRatio = 0.35f;
 constexpr f32 kRightStickDeadzone = 0.25f;
-constexpr f32 kRightStickThreshold = 0.35f;
 constexpr f64 kRepeatDelaySec = 15.0 / 60.0;
 constexpr f64 kRepeatIntervalSec = 4.0 / 60.0;
 constexpr u32 kInputMaskBits = 32u;
@@ -56,38 +55,66 @@ constexpr u32 kInputMaskBits = 32u;
     return out;
 }
 
-[[nodiscard]] u32 MapGamepadHeld(const platform::RawGamepadState& gp, const InputActionMap& map, Vec2& analog_out,
-                                 Vec2& look_out, f32& trigger_l_out, f32& trigger_r_out) noexcept {
-    u32 mask = InputKeyNone;
-    for (const auto& [button, bit] : map.GamepadBindings()) {
-        if (button < kMaxGamepadButtonBits && (gp.buttons_down_mask & (u64{1u} << button)) != 0u) mask |= bit;
-    }
-    trigger_l_out = std::clamp(gp.left_trigger, 0.0f, 1.0f);
-    trigger_r_out = std::clamp(gp.right_trigger, 0.0f, 1.0f);
-    if (trigger_l_out >= kTriggerPressThreshold) mask |= InputKeyLeftTrigger | InputKeyLeader;
-    if (trigger_r_out >= kTriggerPressThreshold) mask |= InputKeyRightTrigger | InputKeyLeader;
-
-    const f32 len = std::hypot(gp.left_stick.x, gp.left_stick.y);
-    if (len >= kLeftStickDeadzone) {
-        analog_out = gp.left_stick;
-        if (std::abs(gp.left_stick.x) >= kLeftStickDirectionRatio * len) {
-            mask |= gp.left_stick.x < 0.0f ? InputKeyLeft : InputKeyRight;
-        }
-        if (std::abs(gp.left_stick.y) >= kLeftStickDirectionRatio * len) {
-            mask |= gp.left_stick.y < 0.0f ? InputKeyUp : InputKeyDown;
-        }
-    }
-    const f32 right_len = std::hypot(gp.right_stick.x, gp.right_stick.y);
-    if (right_len >= kRightStickDeadzone) {
-        look_out = gp.right_stick;
-    }
-    if (right_len >= kRightStickThreshold && std::abs(gp.right_stick.x) >= std::abs(gp.right_stick.y)) {
-        mask |= gp.right_stick.x < 0.0f ? InputKeyPrevious : InputKeyNext;
+[[nodiscard]] u32 ButtonMask(u64 raw, const InputActionMap& map) noexcept {
+    u32 mask = 0u;
+    while (raw != 0u) {
+        mask |= map.ActionMaskForGamepadButton(static_cast<u32>(std::countr_zero(raw)));
+        raw &= raw - 1u;
     }
     return mask;
 }
 
+void ReadAxes(const platform::RawGamepadState& gp, GamepadInput& out) noexcept {
+    out.trigger_l = std::clamp(gp.left_trigger, 0.0f, 1.0f);
+    out.trigger_r = std::clamp(gp.right_trigger, 0.0f, 1.0f);
+    if (out.trigger_l > kTriggerPressThreshold) out.held |= InputKeyLeftTrigger;
+    if (out.trigger_r > kTriggerPressThreshold) out.held |= InputKeyRightTrigger;
+    const f32 len = std::hypot(gp.left_stick.x, gp.left_stick.y);
+    if (len >= kLeftStickDeadzone) {
+        out.move = gp.left_stick;
+        if (std::abs(gp.left_stick.x) >= kLeftStickDirectionRatio * len)
+            out.held |= gp.left_stick.x < 0.0f ? InputKeyLeft : InputKeyRight;
+        if (std::abs(gp.left_stick.y) >= kLeftStickDirectionRatio * len)
+            out.held |= gp.left_stick.y < 0.0f ? InputKeyUp : InputKeyDown;
+    }
+    if (std::hypot(gp.right_stick.x, gp.right_stick.y) >= kRightStickDeadzone) out.look = gp.right_stick;
+}
+
+[[nodiscard]] constexpr u64 PadButton(platform::GamepadButton button) noexcept {
+    return u64{1} << static_cast<u32>(button);
+}
+
 } // namespace
+
+GamepadInput GamepadSampler::Sample(const platform::RawGamepadState& pad, Span<const u32> pressed,
+                                    const InputActionMap& map, f64 dt_sec) noexcept {
+    using Button = platform::GamepadButton;
+    constexpr u64 kStart = PadButton(Button::Start);
+    constexpr u64 kBack = PadButton(Button::Back);
+    constexpr std::pair<u64, Shortcut> kChords[] = {
+        {PadButton(Button::LeftStick) | PadButton(Button::RightStick), Shortcut::HostMenu},
+        {kStart | kBack, Shortcut::Controls},
+        {kBack | PadButton(Button::North), Shortcut::Guide},
+    };
+    GamepadInput out{};
+    u64 edges = 0u;
+    for (const u32 button : pressed) {
+        if (button < kMaxGamepadButtonBits) edges |= u64{1} << button;
+    }
+    const u64 down = pad.buttons_down_mask;
+    m_suppressed &= down;
+    for (const auto& [buttons, shortcut] : kChords) {
+        if (((down | edges) & buttons) != buttons) continue;
+        if ((m_suppressed & buttons) == 0u) out.shortcut = shortcut;
+        m_suppressed |= buttons;
+        break;
+    }
+    if (m_recovery.Step((down & kStart) != 0u, (down & kBack) != 0u, dt_sec)) out.shortcut = Shortcut::HostMenu;
+    out.held = ButtonMask(down & ~m_suppressed, map);
+    out.pressed = ButtonMask(edges & ~m_suppressed, map);
+    ReadAxes(pad, out);
+    return out;
+}
 
 InputActionMap::InputActionMap() {
     ResetDefaults();
@@ -108,26 +135,26 @@ void HeadlessPlatform::Shutdown() {
     m_host.Shutdown();
 }
 
-ClientWindow::~ClientWindow() {
-    Shutdown();
+bool ClientWindow::Initialize(const WindowDesc& desc) {
+    ClearInput();
+    const bool ready = m_host.Initialize(desc);
+    if (ready) SyncDisplayMetrics();
+    return ready;
 }
 
-bool ClientWindow::Initialize(const WindowDesc& desc) {
-    if (!m_host.Initialize(desc)) return false;
-    SyncDisplayMetrics();
+void ClientWindow::ClearInput() noexcept {
     m_input_mask = InputKeyNone;
     m_pressed_mask = InputKeyNone;
     m_repeated_mask = InputKeyNone;
-    m_analog_move = Vec2{0.0f, 0.0f};
-    m_analog_look = Vec2{0.0f, 0.0f};
-    m_left_trigger = 0.0f;
-    m_right_trigger = 0.0f;
+    m_pad = {};
     m_hold_time_sec.fill(0.0);
     m_repeat_accum_sec.fill(0.0);
-    m_last_gamepad_name.clear();
-    m_had_gamepad_active = false;
-    m_editor_toggle_pressed = false;
-    return true;
+    m_gamepad = {};
+    m_shortcuts.clear();
+}
+
+bool ClientWindow::HasFocus() const noexcept {
+    return m_host.HasFocus();
 }
 
 void ClientWindow::WaitEventTimeoutMs(i32 timeout_ms) {
@@ -156,88 +183,41 @@ void ClientWindow::Rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms
     m_host.Rumble(low_frequency, high_frequency, duration_ms);
 }
 
-bool ClientWindow::ConsumeEditorTogglePressed() noexcept {
-    const bool pressed = m_editor_toggle_pressed;
-    m_editor_toggle_pressed = false;
-    return pressed;
-}
-
-void ClientWindow::Shutdown() {
-    m_host.Shutdown();
-    m_input_mask = InputKeyNone;
-    m_pressed_mask = InputKeyNone;
-    m_repeated_mask = InputKeyNone;
-    m_analog_move = Vec2{0.0f, 0.0f};
-    m_analog_look = Vec2{0.0f, 0.0f};
-    m_left_trigger = 0.0f;
-    m_right_trigger = 0.0f;
-    m_hold_time_sec.fill(0.0);
-    m_repeat_accum_sec.fill(0.0);
-    m_last_gamepad_name.clear();
-    m_had_gamepad_active = false;
-    m_editor_toggle_pressed = false;
-}
-
 void ClientWindow::SyncDisplayMetrics() noexcept {
     m_display_input = DisplayInputFromMetrics(m_host.CurrentDisplayMetrics());
     m_display_layout = DetectWidescreenLayout(m_display_input);
 }
 
-void ClientWindow::SyncGamepadConnectionState() noexcept {
-    const StrView active_gamepad = m_host.ActiveGamepadName();
-    const bool gamepad_active = !active_gamepad.empty();
-    if (gamepad_active != m_had_gamepad_active || (gamepad_active && active_gamepad != m_last_gamepad_name)) {
-        ++m_gamepad_reconnect_gen;
-        m_had_gamepad_active = gamepad_active;
-        m_last_gamepad_name.assign(active_gamepad.begin(), active_gamepad.end());
-    }
-}
-
 void ClientWindow::SyncStateFromHost(f64 dt_sec) noexcept {
     SyncDisplayMetrics();
-    SyncGamepadConnectionState();
     if (!m_host.HasFocus()) {
-        m_input_mask = InputKeyNone;
-        m_pressed_mask = InputKeyNone;
-        m_repeated_mask = InputKeyNone;
-        m_analog_move = Vec2{0.0f, 0.0f};
-        m_analog_look = Vec2{0.0f, 0.0f};
-        m_left_trigger = 0.0f;
-        m_right_trigger = 0.0f;
-        m_hold_time_sec.fill(0.0);
-        m_repeat_accum_sec.fill(0.0);
-        m_editor_toggle_pressed = false;
+        ClearInput();
         return;
     }
+    m_shortcuts.clear();
 
-    u32 pressed = InputKeyNone;
-    for (const u32 sc : m_host.FramePressedKeys()) {
-        if (sc == kScancodeF12) m_editor_toggle_pressed = true;
-        pressed |= m_action_map.ActionMaskForKey(sc);
+    m_pad = m_gamepad.Sample(m_host.CurrentGamepadState(), m_host.FramePressedGamepadButtons(), m_action_map, dt_sec);
+    if (m_pad.shortcut != Shortcut::None) m_shortcuts.push_back(m_pad.shortcut);
+    u32 pressed = m_pad.pressed;
+    for (const u32 key : m_host.FramePressedKeys()) {
+        const auto shortcut = ShortcutForKey(key);
+        if (shortcut != Shortcut::None)
+            m_shortcuts.push_back(shortcut);
+        else
+            pressed |= m_action_map.ActionMaskForKey(key);
     }
-    for (const u32 button : m_host.FramePressedGamepadButtons()) {
-        pressed |= m_action_map.ActionMaskForGamepadButton(button);
-    }
-
     const MouseState ms = m_host.CurrentMouseState();
     if ((ms.pressed_buttons & kMouseButtonLeft) != 0u) pressed |= InputKeyConfirm;
     if ((ms.pressed_buttons & kMouseButtonRight) != 0u) pressed |= InputKeyCancel;
     if (ms.wheel_y > 0) pressed |= InputKeyUp;
     if (ms.wheel_y < 0) pressed |= InputKeyDown;
 
-    u32 held = InputKeyNone;
+    u32 held = m_pad.held;
     if ((ms.held_buttons & kMouseButtonLeft) != 0u) held |= InputKeyConfirm;
     if ((ms.held_buttons & kMouseButtonRight) != 0u) held |= InputKeyCancel;
     for (const auto& [key, bit] : m_action_map.KeyBindings()) {
-        if (m_host.IsKeyDown(key)) held |= bit;
+        if (m_host.IsChordDown(key)) held |= bit;
     }
-    m_analog_move = Vec2{0.0f, 0.0f};
-    m_analog_look = Vec2{0.0f, 0.0f};
-    m_left_trigger = 0.0f;
-    m_right_trigger = 0.0f;
-    held |= MapGamepadHeld(m_host.CurrentGamepadState(), m_action_map, m_analog_move, m_analog_look, m_left_trigger,
-                           m_right_trigger);
-
     m_repeated_mask = UpdateBitRepeats(held, m_input_mask, dt_sec, m_hold_time_sec, m_repeat_accum_sec);
     m_pressed_mask = pressed | (held & ~m_input_mask);
     m_input_mask = held;

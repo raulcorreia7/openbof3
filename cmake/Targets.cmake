@@ -124,7 +124,7 @@ function(engine_test target)
 	endif()
 endfunction()
 
-# Enable the standard C++23 STL precompiled header set on a target when PCH is active.
+# Targets can add their shared headers to the common C++23 precompiled headers.
 function(engine_enable_pch target)
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 		target_precompile_headers(${target} PRIVATE
@@ -139,6 +139,7 @@ function(engine_enable_pch target)
 			"$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
 			"$<$<COMPILE_LANGUAGE:CXX>:<string_view$<ANGLE-R>>"
 			"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
+			${ARGN}
 		)
 	endif()
 endfunction()

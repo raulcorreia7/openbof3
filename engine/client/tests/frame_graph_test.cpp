@@ -22,6 +22,50 @@ Device& SharedFrameGraphDevice() {
     return dev;
 }
 
+TEST_CASE("shader reload follows transitive Slang imports without invalidating siblings") {
+    const fixtures::TemporaryDirectory tmp;
+    const auto root = tmp.Path() / "shader sources";
+    const auto cache_dir = (tmp.Path() / "cache").string();
+    ShaderCache cache{cache_dir};
+    if (!cache.HasSlangCompiler()) {
+        MESSAGE("Slang compiler unavailable");
+        return;
+    }
+    const auto path = root / "probe.frag.slang";
+    const auto color = root / "color.slang";
+    fixtures::WriteTextFile(color, "public float channel() { return 0.125; }");
+    fixtures::WriteTextFile(root / "palette.slang", "import color; public float shade() { return channel(); }");
+    const ShaderCompileRequest req{
+        .shader_id = "probe"_id,
+        .source_path = path.string(),
+        .source_code = "import palette; [shader(\"fragment\")] float4 main() : SV_Target0 { return float4(shade()); }",
+        .target = ShaderTarget::SpirV,
+        .stage = ShaderStage::Fragment,
+        .include_dir = root.string(),
+    };
+    fixtures::WriteTextFile(path, req.source_code);
+    const auto first = cache.CompileOrLoad(req);
+    INFO((first ? "" : first.error()));
+    REQUIRE(first);
+    fixtures::WriteTextFile(root / "other.slang", "public float other() { return 1.0; }");
+    ShaderCache next{cache_dir};
+    const auto unrelated = next.CompileOrLoad(req);
+    REQUIRE(unrelated);
+    CHECK((unrelated->from_cache && next.CompileCount() == 0u));
+    fixtures::WriteTextFile(color, "public float channel() { return 0.75; }");
+    const auto edited = next.CompileOrLoad(req);
+    REQUIRE(edited);
+    CHECK((!edited->from_cache && first->ir_blob != edited->ir_blob));
+    fixtures::WriteTextFile(color, "public float channel() { return nonexistent(); }");
+    const auto broken = next.CompileOrLoad(req);
+    REQUIRE_FALSE(broken);
+    CHECK(broken.error().contains("nonexistent"));
+    fixtures::WriteTextFile(color, "public float channel() { return 0.125; }");
+    const auto reverted = next.CompileOrLoad(req);
+    REQUIRE(reverted);
+    CHECK((reverted->from_cache && first->ir_blob == reverted->ir_blob));
+}
+
 TEST_CASE("frame_graph_test: shader_pso_disk_cache, culling_aliasing_hd2d, and rhi_contract") {
     const fixtures::TemporaryDirectory tmp;
     const auto cache_dir = (tmp.Path() / "cache").string();

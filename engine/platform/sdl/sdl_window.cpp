@@ -160,6 +160,7 @@ void SdlWindowHost::Shutdown() {
 #ifdef ENGINE_HAS_SDL3
     for (void* pad : m_gamepads) SDL_CloseGamepad(static_cast<SDL_Gamepad*>(pad));
     m_gamepads.clear();
+    m_active_pad = nullptr;
     if (m_window != nullptr) {
         if (m_text_input_enabled) (void)SDL_StopTextInput(static_cast<SDL_Window*>(m_window));
         SDL_DestroyWindow(static_cast<SDL_Window*>(m_window));
@@ -176,11 +177,20 @@ void SdlWindowHost::Shutdown() {
 #endif
     m_should_close = true;
     m_text_input_enabled = false;
-    m_active_gamepad_name.clear();
+    m_gamepad_generation = 0u;
     m_using_gamepad = false;
     m_last_pressed_scancode = 0u;
     m_mouse_state.normalized_pos = MouseState{}.normalized_pos;
     ClearInput();
+}
+
+bool SdlWindowHost::ToggleFullscreen() noexcept {
+#ifdef ENGINE_HAS_SDL3
+    auto* window = static_cast<SDL_Window*>(m_window);
+    return window && SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
+#else
+    return false;
+#endif
 }
 
 bool SdlWindowHost::HasFocus() const noexcept {

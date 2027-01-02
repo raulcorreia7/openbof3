@@ -60,16 +60,6 @@ core::SHA256Digest ComputeModDigest(const ModScriptSet& mod) {
     return core::Sha256(ByteSpan{payload});
 }
 
-PrototypeDb CloneUnfrozenPrototypes(const PrototypeDb& src) {
-    PrototypeDb out{};
-    for (const Str& cat : src.Categories()) {
-        for (const Str& id : src.Ids(cat)) {
-            if (const PrototypeRecord* rec = src.find(cat, id)) out.Upsert(*rec);
-        }
-    }
-    return out;
-}
-
 struct StagePhaseSpec {
     Str ModScriptSet::* source;
     cstr file;
@@ -219,8 +209,7 @@ Expected<PrototypeDb, LuauError> RunStage1Scratch(const LuauHost::Impl& owner, c
     data.stage = LuauStage::Data;
     data.rng_seed = owner.rng_seed;
     data.has_rng_seed = owner.has_rng_seed;
-    data.prototypes = CloneUnfrozenPrototypes(base_prototypes);
-    data.prototypes.CaptureBaseline();
+    data.prototypes = base_prototypes.BeginDataStage();
     data.settings = staged_settings;
     data.host_functions = owner.host_functions;
     data.mod_mounts = owner.mod_mounts;

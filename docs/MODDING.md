@@ -69,8 +69,8 @@ make run ARGS="--mod games/bof3/tests/fixtures/campaign_control --profile build/
    it. Repeat and press Enter to apply. With a fresh profile the initial value is 2.
 3. Select **Report** to see the applied value. Switch **Enabled** off to hide **Power**. The sample
    demonstrates the menu and persistence. It leaves combat unchanged.
-4. Close with X or F10. Press **F6** to reload all selected packs. If a pack fails, the previous
-   selection remains active. Fix the file and press F6 again.
+4. Close with X or F10. Press **Ctrl+F6** to reload all selected packs. If a pack fails, the previous
+   selection remains active. Fix the file and press Ctrl+F6 again.
 
 ## Preview packs with a disc
 
@@ -188,7 +188,7 @@ committed edits to `mods.bin` in the profile directory. Keep both mod and contro
 Invalid values fall back to the row default. Removing a pack preserves its settings.
 
 `saves.set(key, value)` stores strings in the same profile under the current mod ID. These values
-survive F6 and flush to disk on normal shutdown. They are shared across that profile's card slots.
+survive Ctrl+F6 and flush to disk on normal shutdown. They are shared across that profile's card slots.
 A crash can lose changes since startup. An unreadable profile disables writes so you can recover
 the original file.
 
@@ -333,7 +333,7 @@ exposes `bof3.luau_encounter_mod` for scaled field distance. Its tag is `encount
 `rules.param("running")` returns 1 or 0. Both pipelines run the before, resolve, and after stages.
 The runtime quarantines a rule that fails.
 
-F6 prepares new data, validates controls and media, and installs the new systems in the game's
+Ctrl+F6 prepares new data, validates controls and media, and installs the new systems in the game's
 `sim::SimRuntime`. A rejected selection leaves the old callbacks, saves, and live state intact. The
 game freezes disc archive contents at startup. Restart to apply
 [field edits](architecture/modding-and-assets.md#import-field-pack-edits) or other EMI changes. The

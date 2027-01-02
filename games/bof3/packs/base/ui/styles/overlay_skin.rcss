@@ -1,20 +1,34 @@
 /* Canonical Breath of Fire III modernized classic UI skin.
- * Backed by runtime-extracted silver 9-slice window borders, dark woven tiled interior
+ * Backed by runtime-extracted brass 9-slice window borders, dark woven tiled interior
  * chrome, and real 40x48 retail character portraits (game://ui/*.png) with handheld >=18dp legibility.
  */
 
 @spritesheet classic-frame {
-    src: game://ui/window_frame_9slice.png?tone=neutral;
+    src: game://ui/window_frame_9slice.png;
     frame-outer: 0px 0px 40px 40px;
     frame-inner: 16px 16px 8px 8px;
 }
 
 @spritesheet classic-corners {
-    src: game://ui/corner_ornaments.png?tone=neutral;
+    src: game://ui/corner_ornaments.png;
     corner-top-left: 0px 0px 16px 16px;
     corner-top-right: 16px 0px 16px 16px;
     corner-bottom-left: 0px 16px 16px 16px;
     corner-bottom-right: 16px 16px 16px 16px;
+}
+
+@spritesheet neutral-frame {
+    src: game://ui/window_frame_9slice.png?tone=neutral;
+    neutral-frame-outer: 0px 0px 40px 40px;
+    neutral-frame-inner: 16px 16px 8px 8px;
+}
+
+@spritesheet neutral-corners {
+    src: game://ui/corner_ornaments.png?tone=neutral;
+    neutral-corner-top-left: 0px 0px 16px 16px;
+    neutral-corner-top-right: 16px 0px 16px 16px;
+    neutral-corner-bottom-left: 0px 16px 16px 16px;
+    neutral-corner-bottom-right: 16px 16px 16px 16px;
 }
 
 @spritesheet classic-icons {
@@ -22,7 +36,26 @@
     icon-first: 0px 0px 8px 8px;
 }
 
+body.theme-neutral {
+    --chrome-frame: ninepatch(neutral-frame-outer, neutral-frame-inner) border-box;
+    --chrome-tile: image(game://ui/panel_tile.png?tone=neutral repeat) padding-box;
+    --chrome-header: image(game://ui/dividers.png?tone=neutral repeat-x left bottom);
+    --chrome-divider: image(game://ui/dividers.png?tone=neutral repeat-x left center);
+    --chrome-hand: image(game://ui/cursor_hand.png?tone=neutral contain);
+    --chrome-focus-hand: image(game://ui/cursor_hand.png?tone=neutral scale-none left center);
+    --chrome-corners: image(neutral-corner-top-left scale-none left top), image(neutral-corner-top-right scale-none right top),
+               image(neutral-corner-bottom-left scale-none left bottom), image(neutral-corner-bottom-right scale-none right bottom);
+}
+
 body {
+    --chrome-frame: ninepatch(frame-outer, frame-inner) border-box;
+    --chrome-tile: image(game://ui/panel_tile.png repeat) padding-box;
+    --chrome-header: image(game://ui/dividers.png repeat-x left bottom);
+    --chrome-divider: image(game://ui/dividers.png repeat-x left center);
+    --chrome-hand: image(game://ui/cursor_hand.png contain);
+    --chrome-focus-hand: image(game://ui/cursor_hand.png scale-none left center);
+    --chrome-corners: image(corner-top-left scale-none left top), image(corner-top-right scale-none right top),
+               image(corner-bottom-left scale-none left bottom), image(corner-bottom-right scale-none right bottom);
     display: block;
     width: 100%;
     height: 100%;
@@ -58,8 +91,7 @@ body.layout-handheld {
     border-color: var(--color-border-outer);
     border-radius: var(--radius-md);
     color: var(--color-text);
-    decorator: ninepatch(frame-outer, frame-inner) border-box,
-               image(game://ui/panel_tile.png?tone=neutral repeat) padding-box;
+    decorator: var(--chrome-frame), var(--chrome-tile);
 }
 
 .ui-window,
@@ -83,7 +115,7 @@ body.layout-handheld {
     border-width: 2dp;
     border-color: var(--color-rule-inner);
     border-radius: var(--radius-none);
-    decorator: image(game://ui/panel_tile.png?tone=neutral repeat) padding-box;
+    decorator: var(--chrome-tile);
 }
 
 .ui-panel-header {
@@ -94,7 +126,7 @@ body.layout-handheld {
     border-color: var(--color-border-inner);
     padding-bottom: var(--space-xs);
     margin-bottom: var(--space-sm);
-    decorator: image(game://ui/dividers.png?tone=neutral repeat-x left bottom);
+    decorator: var(--chrome-header);
 }
 
 .ui-divider {
@@ -103,7 +135,7 @@ body.layout-handheld {
     height: 4dp;
     margin-top: var(--space-sm);
     margin-bottom: var(--space-sm);
-    decorator: image(game://ui/dividers.png?tone=neutral repeat-x left center);
+    decorator: var(--chrome-divider);
 }
 
 .ui-cursor {
@@ -112,7 +144,7 @@ body.layout-handheld {
     height: 16dp;
     margin-right: var(--space-xs);
     vertical-align: middle;
-    decorator: image(game://ui/cursor_hand.png?tone=neutral contain);
+    decorator: var(--chrome-hand);
 }
 
 .ui-icon {
@@ -167,7 +199,7 @@ body.layout-handheld {
     border-width: var(--border-focus);
     border-color: var(--color-focus);
     color: var(--color-accent);
-    decorator: image(game://ui/cursor_hand.png?tone=neutral scale-none left center);
+    decorator: var(--chrome-focus-hand);
 }
 
 .ui-row,
@@ -196,7 +228,7 @@ body.layout-handheld {
     border-width: var(--border-focus);
     border-color: var(--color-focus);
     color: var(--color-accent);
-    decorator: image(game://ui/cursor_hand.png?tone=neutral scale-none left center);
+    decorator: var(--chrome-focus-hand);
 }
 
 /* Status cards & portraits with disc corner ornaments. */
@@ -218,15 +250,14 @@ body.layout-handheld {
     border-color: var(--color-border-inner);
     border-radius: var(--radius-sm);
     min-width: var(--panel-min-width);
-    decorator: image(game://ui/panel_tile.png?tone=neutral repeat) padding-box,
-               ninepatch(frame-outer, frame-inner) border-box;
+    decorator: var(--chrome-tile), var(--chrome-frame);
 }
 
 .ui-status-card:focus,
 .ui-portrait-card:focus {
     border-width: var(--border-focus);
     border-color: var(--color-focus);
-    decorator: image(game://ui/cursor_hand.png?tone=neutral scale-none left center);
+    decorator: var(--chrome-focus-hand);
 }
 
 .ui-portrait-frame {
@@ -241,9 +272,7 @@ body.layout-handheld {
     border-width: var(--border-bevel);
     border-color: var(--color-border-outer);
     border-radius: var(--radius-sm);
-    decorator: image(game://ui/panel_tile.png?tone=neutral repeat) padding-box,
-               image(corner-top-left scale-none left top), image(corner-top-right scale-none right top),
-               image(corner-bottom-left scale-none left bottom), image(corner-bottom-right scale-none right bottom);
+    decorator: var(--chrome-tile), var(--chrome-corners);
 }
 
 .ui-portrait-img {
@@ -300,8 +329,7 @@ body.layout-handheld {
     border-width: var(--border-bevel);
     border-color: var(--color-boss);
     border-radius: var(--radius-sm);
-    decorator: image(game://ui/panel_tile.png?tone=neutral repeat) padding-box,
-               ninepatch(frame-outer, frame-inner) border-box;
+    decorator: var(--chrome-tile), var(--chrome-frame);
 }
 
 .ui-boss-bar-track {
@@ -354,7 +382,7 @@ body.layout-handheld {
     background-color: #0f0f0fe8;
     border-width: 0.416667vh;
     border-color: var(--color-rule-inner);
-    decorator: image(game://ui/panel_tile.png?tone=neutral repeat) padding-box;
+    decorator: var(--chrome-tile);
 }
 
 .ui-modal,
@@ -382,8 +410,7 @@ body.layout-handheld {
     border-radius: var(--radius-sm);
     background-color: var(--color-surface);
     border-color: var(--color-info);
-    decorator: image(game://ui/panel_tile.png?tone=neutral repeat) padding-box,
-               ninepatch(frame-outer, frame-inner) border-box;
+    decorator: var(--chrome-tile), var(--chrome-frame);
 }
 
 .ui-toast-error {
@@ -767,8 +794,7 @@ ui-glyph {
     border-width: var(--border-bevel);
     border-color: var(--color-border-outer);
     border-radius: var(--radius-sm);
-    decorator: image(game://ui/panel_tile.png?tone=neutral repeat) padding-box,
-               ninepatch(frame-outer, frame-inner) border-box;
+    decorator: var(--chrome-tile), var(--chrome-frame);
 }
 
 /* Strip decorative chrome under WCAG AAA high-contrast mode so >= 7:1 legibility stays unobstructed. */
@@ -821,8 +847,8 @@ body.high-contrast ui-progress {
 
 /* Centre the tallest tab once so changing tabs never moves navigation under the pointer. */
 #settings-anchor {
-    width: 640dp;
-    height: 572dp;
+    width: 700dp;
+    height: 648dp;
     max-width: 90%;
     max-height: 90%;
 }
@@ -863,6 +889,10 @@ body.high-contrast ui-progress {
     flex-grow: 1;
 }
 
+.settings-caption > div {
+    display: block;
+}
+
 #settings-menu .settings-caption .ui-muted {
     font-size: var(--font-size-sm);
     white-space: normal;
@@ -893,7 +923,7 @@ body.high-contrast ui-progress {
 }
 
 #settings-menu .ui-tab:focus {
-    decorator: image(game://ui/cursor_hand.png?tone=neutral scale-none left center);
+    decorator: var(--chrome-focus-hand);
 }
 
 body.high-contrast #settings-menu {

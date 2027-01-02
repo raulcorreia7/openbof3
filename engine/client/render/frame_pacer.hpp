@@ -116,7 +116,6 @@ public:
                                        u32 raw_repeated) noexcept;
 
     void SuppressMask(u32 mask) noexcept { m_suppressed_mask |= mask; }
-    [[nodiscard]] u32 SuppressedMask() const noexcept { return m_suppressed_mask; }
     void Reset() noexcept;
 
 private:

@@ -47,7 +47,6 @@ Source trees follow the same domain ownership: `engine/core/{format,image,jobs,j
 flowchart LR
     engine_archive --> engine_io
     engine_client --> engine_platform
-    engine_client --> engine_platform_host
     engine_client --> engine_rhi
     engine_client --> engine_sim
     engine_client --> engine_slang
@@ -79,7 +78,7 @@ flowchart LR
     engine_scaling_toml --> engine_text_codecs
     engine_sim --> engine_core
     engine_sim --> engine_game_sdk
-    engine_slang --> engine_core
+    engine_slang --> engine_platform_host
     engine_text_codecs --> engine_primitives
     host_android_bridge --> engine_core
     host_desktop --> engine_client
@@ -88,7 +87,7 @@ flowchart LR
     host_headless --> engine_platform
     host_headless --> engine_rhi_null
     host_headless --> engine_sim
-    host_launcher --> engine_core
+    host_launcher --> engine_client
     engine_game_sdk(["engine_game_sdk"])
     engine_pack(["engine_pack"])
 ```
@@ -97,9 +96,17 @@ flowchart LR
 
 ```mermaid
 flowchart LR
+    bof3_codecs_abi --> bof3_sdk_modern_abi
+    bof3_codecs_abi --> engine_archive
+    bof3_codecs_abi --> engine_core
+    bof3_codecs_abi --> engine_io
+    bof3_codecs_abi --> engine_text_codecs
+    bof3_sdk_modern_abi
+    engine_editor_ffi --> engine_client
     engine_editor_ffi --> engine_core
     engine_editor_ffi --> engine_game_sdk
     engine_editor_ffi --> engine_io
+    engine_editor_ffi --> engine_modding
     engine_editor_ffi --> engine_platform
     engine_editor_ffi --> engine_primitives
     engine_editor_ffi --> engine_sim
@@ -116,9 +123,11 @@ flowchart LR
     engine_sdk_client --> engine_client
     engine_sdk_client --> engine_sdk_api
     engine_sdk_client --> engine_slang
+    engine_archive(["engine_archive"])
     engine_client(["engine_client"])
     engine_core(["engine_core"])
     engine_io(["engine_io"])
+    engine_modding(["engine_modding"])
     engine_platform(["engine_platform"])
     engine_primitives(["engine_primitives"])
     engine_sim(["engine_sim"])
@@ -134,22 +143,48 @@ flowchart LR
     bof3_codecs --> engine_core
     bof3_codecs --> engine_io
     bof3_codecs --> engine_primitives
+    bof3_data --> bof3_formats
+    bof3_data --> content_localization
+    bof3_data --> engine_core
+    bof3_data --> engine_sim
     bof3_decomp_bridge --> bof3_code
     bof3_decomp_bridge --> bof3_psx_gpu
-    bof3_decomp_bridge --> bof3_systems
-    bof3_decomp_bridge --> engine_sdk_api
+    bof3_decomp_bridge --> bof3_view
     bof3_decomp_bridge --> psyq_compat
+    bof3_field_assets --> bof3_formats
+    bof3_field_assets --> bof3_schema
     bof3_game --> bof3_decomp_bridge
     bof3_gameplay --> engine_scalars
+    bof3_modern_game --> bof3_view
     bof3_psx_gpu --> bof3_psx_runtime
     bof3_psx_runtime --> engine_core
     bof3_schema --> bof3_gameplay
     bof3_schema --> engine_sdk_api
+    bof3_sim_battle --> bof3_data
+    bof3_sim_battle --> bof3_sim_rules
+    bof3_sim_field --> bof3_gameplay
+    bof3_sim_field --> bof3_sim_party
+    bof3_sim_field --> bof3_sim_world
+    bof3_sim_minigames --> bof3_data
+    bof3_sim_minigames --> bof3_sim_rules
+    bof3_sim_party --> bof3_data
+    bof3_sim_party --> bof3_sim_rules
+    bof3_sim_rules --> bof3_systems
+    bof3_sim_world --> bof3_data
+    bof3_sim_world --> bof3_sim_rules
     bof3_systems --> engine_core
     bof3_systems --> engine_sim
+    bof3_view --> bof3_field_assets
+    bof3_view --> bof3_sim_battle
+    bof3_view --> bof3_sim_field
+    bof3_view --> bof3_sim_minigames
+    bof3_view --> engine_modding
     psyq_compat
+    bof3_formats(["bof3_formats"])
+    content_localization(["content_localization"])
     engine_core(["engine_core"])
     engine_io(["engine_io"])
+    engine_modding(["engine_modding"])
     engine_primitives(["engine_primitives"])
     engine_scalars(["engine_scalars"])
     engine_sdk_api(["engine_sdk_api"])
@@ -160,6 +195,12 @@ flowchart LR
 
 ```mermaid
 flowchart LR
+    bof3_codecs_psx --> bof3_codecs
+    bof3_codecs_psx --> bof3_formats
+    bof3_codecs_psx --> bof3_sdk_legacy_psx_abi
+    bof3_codecs_psx --> engine_core
+    bof3_codecs_psx --> engine_io
+    bof3_codecs_psx --> engine_platform
     bof3_emi --> bof3_formats
     bof3_emi --> bof3_gameplay
     bof3_emi --> engine_io
@@ -167,21 +208,26 @@ flowchart LR
     bof3_formats --> engine_primitives
     bof3_importer --> bof3_codecs
     bof3_importer --> bof3_emi
+    bof3_importer --> bof3_field_assets
     bof3_importer --> bof3_schema
     bof3_importer --> engine_core
     bof3_importer --> engine_game_sdk
+    bof3_importer --> engine_pack
     bof3_importer --> engine_paths
     bof3_importer --> engine_platform
+    bof3_sdk_legacy_psx_abi
     content_data --> engine_scalars
     content_data --> engine_text_codecs
     content_localization --> engine_scalars
     openbof_ffi --> bof3_formats
     bof3_codecs(["bof3_codecs"])
+    bof3_field_assets(["bof3_field_assets"])
     bof3_gameplay(["bof3_gameplay"])
     bof3_schema(["bof3_schema"])
     engine_core(["engine_core"])
     engine_game_sdk(["engine_game_sdk"])
     engine_io(["engine_io"])
+    engine_pack(["engine_pack"])
     engine_paths(["engine_paths"])
     engine_platform(["engine_platform"])
     engine_primitives(["engine_primitives"])
@@ -246,7 +292,7 @@ The last column describes acceptance criteria. Keep a plain value type for a sin
 - The simulation thread controls the registry, input, script VM and the order in which effects become visible. Give independent systems separate [random streams](../../engine/core/random/rng.hpp). Capture each stream with its owning state. Preserve the provider's original draw order while matching a migrated rule.
 - The [job system](../../engine/core/jobs/jobs.hpp) can steal work. Workers may read immutable inputs and produce owned outputs. When order affects a tick, commit results in request order at the phase boundary. A completed job cannot use a retired module's function pointer.
 - In the BOF3 module, hardware SPU voice mixing, reverb, and CD-XA streams run inside [SPU](../../games/bof3/runtime/compat/spu/spu.h) and push stereo PCM spans across the flat `EngineAudio` sub-table from [DecompGameHost](../../games/bof3/bridge/host/decomp_module_host.cpp). [Media](../../hosts/client/media_playback.cpp) buffers these for the device. Keep register writes and snapshot capture on the simulation side. A second worker may prepare immutable samples. It must never borrow a live guest pointer.
-- Quiesce work, stop callbacks and release their inputs before destroying an owner. Unload the game before destroying its world and release provider-owned content before closing its adapter. Campaign code replacement stays disabled while suspended provider code can resume. F6 data reload has a different lifetime from native module replacement.
+- Quiesce work, stop callbacks and release their inputs before destroying an owner. Unload the game before destroying its world and release provider-owned content before closing its adapter. A campaign module can hand over control only at a resumable state. Ctrl+F6 reloads mutable content. Ctrl+F7 replaces the game module from a shadow copy.
 
 ### What informed these choices
 

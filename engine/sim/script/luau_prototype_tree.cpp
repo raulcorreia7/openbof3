@@ -1,5 +1,6 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/log/log.hpp>
+#include <engine/core/memory/string_map.hpp>
 #include <engine/core/sha256.hpp>
 #include <engine/sim/luau_host.hpp>
 
@@ -8,7 +9,9 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <memory>
 #include <span>
+#include <tuple>
 #include <utility>
 
 namespace sim {
@@ -192,12 +195,43 @@ const PrototypeNode* PrototypeRecord::FindNested(StrView field) const noexcept {
     return idx ? tree.NodeAt(*idx) : nullptr;
 }
 
+namespace {
+
+// Data stages, live edits and rollback share immutable rows until a writer changes their category.
+class PrototypeCategory {
+public:
+    using Records = core::StringMap<PrototypeRecord>;
+
+    const Records& Read() const noexcept { return *m_records; }
+
+    Records& Edit() {
+        if (m_records.use_count() > 1) m_records = std::make_shared<Records>(*m_records);
+        return *m_records;
+    }
+
+private:
+    std::shared_ptr<Records> m_records = std::make_shared<Records>();
+};
+
+using PrototypeCategories = core::StringMap<PrototypeCategory>;
+
+const PrototypeCategory::Records& CategoryRows(const PrototypeCategories& categories, StrView category) noexcept {
+    const auto found = categories.find(category);
+    if (found == categories.end()) {
+        static const PrototypeCategory::Records empty;
+        return empty;
+    }
+    return found->second.Read();
+}
+
+} // namespace
+
 struct PrototypeDb::Impl {
     bool frozen = false;
     bool has_baseline = false;
     u64 generation = 0u;
-    ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, PrototypeRecord>> categories;
-    ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, PrototypeRecord>> baseline_categories;
+    PrototypeCategories categories;
+    PrototypeCategories baseline_categories;
     std::vector<PrototypeCollision> collisions;
 };
 
@@ -220,7 +254,7 @@ PrototypeDb& PrototypeDb::operator=(PrototypeDb&&) noexcept = default;
 
 void PrototypeDb::Upsert(PrototypeRecord record, StrView writer) {
     if (m_impl->frozen || record.category.empty() || record.id.empty()) return;
-    auto& bucket = m_impl->categories[record.category];
+    auto& bucket = m_impl->categories[record.category].Edit();
     if (const auto existing_it = bucket.find(record.id); existing_it != bucket.end()) {
         const Str prev_owner = existing_it->second.writers.empty() ? Str("base") : existing_it->second.writers.back();
         const Str next_owner = writer.empty() ? Str("base") : Str(writer);
@@ -241,12 +275,11 @@ void PrototypeDb::Upsert(PrototypeRecord record, StrView writer) {
 
 bool PrototypeDb::Patch(StrView category, StrView id, const PrototypeRecord& delta, StrView writer) {
     if (m_impl->frozen) return false;
-    const auto cat_it = m_impl->categories.find(Str(category));
+    const auto cat_it = m_impl->categories.find(category);
     if (cat_it == m_impl->categories.end()) return false;
-    const auto it = cat_it->second.find(Str(id));
-    if (it == cat_it->second.end()) return false;
-
-    PrototypeRecord& dst = it->second;
+    const Str key{id};
+    if (!cat_it->second.Read().contains(key)) return false;
+    PrototypeRecord& dst = cat_it->second.Edit().at(key);
     bool needs_compact = false;
     const auto apply_scalar = [&](const auto& values, auto& target, auto& first, auto& second) {
         for (const auto& [key, value] : values) {
@@ -280,28 +313,26 @@ bool PrototypeDb::Patch(StrView category, StrView id, const PrototypeRecord& del
 
 bool PrototypeDb::Remove(StrView category, StrView id) {
     if (m_impl->frozen) return false;
-    const auto cat_it = m_impl->categories.find(Str(category));
+    const auto cat_it = m_impl->categories.find(category);
     if (cat_it == m_impl->categories.end()) return false;
-    const bool erased = cat_it->second.erase(Str(id)) > 0;
-    if (erased) {
-        if (cat_it->second.empty()) m_impl->categories.erase(cat_it);
-        ++m_impl->generation;
-    }
-    return erased;
+    const Str key{id};
+    if (!cat_it->second.Read().contains(key)) return false;
+    auto& rows = cat_it->second.Edit();
+    rows.erase(key);
+    if (rows.empty()) m_impl->categories.erase(cat_it);
+    ++m_impl->generation;
+    return true;
 }
 
 bool PrototypeDb::Restore(StrView category, StrView id) {
     if (m_impl->frozen || category.empty() || id.empty()) return false;
     const Str cat_key{category};
     const Str id_key{id};
-    if (m_impl->has_baseline) {
-        if (const auto bcat = m_impl->baseline_categories.find(cat_key); bcat != m_impl->baseline_categories.end()) {
-            if (const auto bit = bcat->second.find(id_key); bit != bcat->second.end()) {
-                m_impl->categories[cat_key][id_key] = bit->second;
-                ++m_impl->generation;
-                return true;
-            }
-        }
+    const auto& baseline = CategoryRows(m_impl->baseline_categories, cat_key);
+    if (const auto record = baseline.find(id_key); record != baseline.end()) {
+        m_impl->categories[cat_key].Edit()[id_key] = record->second;
+        ++m_impl->generation;
+        return true;
     }
     return Remove(category, id);
 }
@@ -319,16 +350,26 @@ void PrototypeDb::CaptureBaseline() {
     m_impl->has_baseline = true;
 }
 
+PrototypeDb PrototypeDb::BeginDataStage() const {
+    PrototypeDb stage;
+    stage.m_impl->categories = m_impl->categories;
+    stage.m_impl->generation = TotalCount();
+    stage.CaptureBaseline();
+    return stage;
+}
+
+bool PrototypeDb::SharesCategory(const PrototypeDb& other, StrView category) const {
+    return &CategoryRows(m_impl->categories, category) == &CategoryRows(other.m_impl->categories, category);
+}
+
 const PrototypeRecord* PrototypeDb::find(StrView category, StrView id) const noexcept {
-    const auto cat_it = m_impl->categories.find(Str(category));
-    if (cat_it == m_impl->categories.end()) return nullptr;
-    const auto it = cat_it->second.find(Str(id));
-    return it != cat_it->second.end() ? &it->second : nullptr;
+    const auto& rows = CategoryRows(m_impl->categories, category);
+    const auto it = rows.find(id);
+    return it != rows.end() ? &it->second : nullptr;
 }
 
 usize PrototypeDb::Count(StrView category) const noexcept {
-    const auto cat_it = m_impl->categories.find(Str(category));
-    return cat_it != m_impl->categories.end() ? cat_it->second.size() : 0u;
+    return CategoryRows(m_impl->categories, category).size();
 }
 
 std::vector<Str> PrototypeDb::Categories() const {
@@ -341,17 +382,16 @@ std::vector<Str> PrototypeDb::Categories() const {
 
 std::vector<Str> PrototypeDb::Ids(StrView category) const {
     std::vector<Str> keys;
-    const auto it = m_impl->categories.find(Str(category));
-    if (it == m_impl->categories.end()) return keys;
-    keys.reserve(it->second.size());
-    for (const auto& [id, _] : it->second) keys.push_back(id);
+    const auto& rows = CategoryRows(m_impl->categories, category);
+    keys.reserve(rows.size());
+    for (const auto& [id, _] : rows) keys.push_back(id);
     std::ranges::sort(keys);
     return keys;
 }
 
 usize PrototypeDb::TotalCount() const noexcept {
     usize total = 0;
-    for (const auto& [_, map] : m_impl->categories) total += map.size();
+    for (const auto& [_, map] : m_impl->categories) total += map.Read().size();
     return total;
 }
 
@@ -602,45 +642,24 @@ Expected<std::vector<core::byte>, Str> PrototypeDb::SerializeLiveMutations() con
     std::vector<std::pair<Str, Str>> removed;
     std::vector<const PrototypeRecord*> upserted;
 
-    std::vector<Str> cats;
-    if (m_impl->has_baseline) {
-        for (const auto& [cat, _] : m_impl->baseline_categories) cats.push_back(cat);
-    }
-    for (const auto& [cat, _] : m_impl->categories) {
-        if (!m_impl->has_baseline || !m_impl->baseline_categories.contains(cat)) cats.push_back(cat);
-    }
-    std::ranges::sort(cats);
-
-    for (const Str& cat : cats) {
-        const auto bit =
-            m_impl->has_baseline ? m_impl->baseline_categories.find(cat) : m_impl->baseline_categories.end();
-        const auto cit = m_impl->categories.find(cat);
-        if (m_impl->has_baseline && bit != m_impl->baseline_categories.end()) {
-            std::vector<Str> base_ids;
-            for (const auto& [id, _] : bit->second) base_ids.push_back(id);
-            std::ranges::sort(base_ids);
-            for (const Str& id : base_ids) {
-                if (cit == m_impl->categories.end() || !cit->second.contains(id)) {
-                    removed.emplace_back(cat, id);
-                }
-            }
-        }
-        if (cit != m_impl->categories.end()) {
-            std::vector<Str> cur_ids;
-            for (const auto& [id, _] : cit->second) cur_ids.push_back(id);
-            std::ranges::sort(cur_ids);
-            for (const Str& id : cur_ids) {
-                const PrototypeRecord& cur_rec = cit->second.at(id);
-                bool differs = true;
-                if (m_impl->has_baseline && bit != m_impl->baseline_categories.end()) {
-                    if (const auto base_it = bit->second.find(id); base_it != bit->second.end()) {
-                        differs = !SameCanonicalRecord(base_it->second, cur_rec);
-                    }
-                }
-                if (differs) upserted.push_back(&cur_rec);
-            }
+    for (const auto& [cat, base] : m_impl->baseline_categories) {
+        const auto& live = CategoryRows(m_impl->categories, cat);
+        if (&live == &base.Read()) continue;
+        for (const auto& [id, _] : base.Read()) {
+            if (!live.contains(id)) removed.emplace_back(cat, id);
         }
     }
+    for (const auto& [cat, live] : m_impl->categories) {
+        const auto& base = CategoryRows(m_impl->baseline_categories, cat);
+        if (&base == &live.Read()) continue;
+        for (const auto& [id, rec] : live.Read()) {
+            if (const auto it = base.find(id); it == base.end() || !SameCanonicalRecord(it->second, rec))
+                upserted.push_back(&rec);
+        }
+    }
+    std::ranges::sort(removed);
+    std::ranges::sort(upserted, {},
+                      [](const PrototypeRecord* record) { return std::tie(record->category, record->id); });
 
     std::vector<core::byte> out;
     core::AppendLe(out, kLiveProtoDeltaMagic);
@@ -661,7 +680,8 @@ Expected<std::vector<core::byte>, Str> PrototypeDb::SerializeLiveMutations() con
 }
 
 Expected<void, Str> PrototypeDb::DeserializeLiveMutations(core::ByteSpan encoded) {
-    if (encoded.size() < core::kSha256DigestSize + sizeof(u32) * 4u) {
+    constexpr usize kDeltaHeaderWords = 4u; // Magic, version, removal count and upsert count.
+    if (encoded.size() < core::kSha256DigestSize + sizeof(u32) * kDeltaHeaderWords) {
         return std::unexpected(Str{"live prototype delta truncated"});
     }
     const core::ByteSpan payload = encoded.subspan(0u, encoded.size() - core::kSha256DigestSize);
@@ -688,8 +708,8 @@ Expected<void, Str> PrototypeDb::DeserializeLiveMutations(core::ByteSpan encoded
             return std::unexpected(Str{"truncated live prototype removal entry"});
         }
         if (const auto cit = staged.find(cat); cit != staged.end()) {
-            cit->second.erase(id);
-            if (cit->second.empty()) staged.erase(cit);
+            cit->second.Edit().erase(id);
+            if (cit->second.Read().empty()) staged.erase(cit);
         }
     }
     const auto ups_count = r.Le<u32>();
@@ -697,7 +717,7 @@ Expected<void, Str> PrototypeDb::DeserializeLiveMutations(core::ByteSpan encoded
     for (u32 i = 0u; i < *ups_count; ++i) {
         PrototypeRecord rec{};
         if (!DecodeRecordCanonical(r, rec)) return std::unexpected(Str{"invalid live prototype record"});
-        staged[rec.category].insert_or_assign(rec.id, std::move(rec));
+        staged[rec.category].Edit().insert_or_assign(rec.id, std::move(rec));
     }
     if (r.Remaining() != 0u) return std::unexpected(Str{"trailing bytes in live prototype delta"});
 

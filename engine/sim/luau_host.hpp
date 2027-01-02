@@ -279,6 +279,8 @@ public:
     bool Restore(StrView category, StrView id);
     bool RestoreAll();
     void CaptureBaseline();
+    [[nodiscard]] PrototypeDb BeginDataStage() const;
+    [[nodiscard]] bool SharesCategory(const PrototypeDb& other, StrView category) const;
     [[nodiscard]] const PrototypeRecord* find(StrView category, StrView id) const noexcept;
     [[nodiscard]] usize Count(StrView category) const noexcept;
     [[nodiscard]] std::vector<Str> Categories() const;
