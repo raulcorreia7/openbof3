@@ -346,7 +346,9 @@ struct alignas(16) TailoredAuraRow {
 };
 
 static_assert(sizeof(sim::AuraSample) == 288u && offsetof(sim::AuraSample, pose) == 32u);
-static_assert(offsetof(sim::AuraSample, layer) == 96u && sizeof(TailoredAuraRow) == 256u);
+static_assert(offsetof(sim::AuraSample, guard) == 48u && offsetof(sim::AuraSample, limits) == 80u);
+static_assert(offsetof(sim::AuraSample, layer) == 96u && sizeof(sim::AuraSample::layer) == 192u);
+static_assert(sizeof(TailoredAuraRow) == 256u);
 
 [[nodiscard]] inline TailoredAuraRow PackTailoredAuraRow(sim::AuraSample sample, bool muted) noexcept {
     if (muted) {

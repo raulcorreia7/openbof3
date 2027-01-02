@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <contract/game_module.hpp>
+#include <cstddef>
 #include <numbers>
 #include <utility>
 
@@ -28,6 +29,12 @@ using ::core::u8;
 using ::core::usize;
 
 inline constexpr u32 kTailoredAuraAbiVersion = contract::kContractABIVersion;
+static_assert(sizeof(AuraSample) == 288u);
+static_assert(offsetof(AuraSample, pose) == 32u);
+static_assert(offsetof(AuraSample, guard) == 48u);
+static_assert(offsetof(AuraSample, limits) == 80u);
+static_assert(offsetof(AuraSample, layer) == 96u);
+static_assert(sizeof(AuraSample::layer) == 192u);
 inline constexpr f32 kSecondaryBudgetShareMax = 0.25f;
 enum class Bof3AuraMotif : u8 {
     None = 0u,

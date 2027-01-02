@@ -311,6 +311,34 @@ Opt<VfxAnomaly> CheckWorldShadowAnomaly(const WorldLightingState& baseline, cons
     return std::nullopt;
 }
 
+bool ValidateWorldCouplingMetrics(const WorldCouplingMetrics& metrics,
+                                  std::vector<VfxAnomaly>& out_anomalies) noexcept {
+    constexpr f32 kMaxHeightErr = 0.5f;
+    constexpr f32 kMaxHueDeltaDeg = 2.0f;
+    constexpr f32 kMinFadeAtWidth = 0.99f;
+    constexpr u32 kMaxFlashes = 3u;
+    const usize before = out_anomalies.size();
+    if (metrics.max_height_err > kMaxHeightErr) {
+        out_anomalies.push_back(
+            VfxAnomaly{VfxAnomalyKind::StrayFloatingRing, 0.0f, "world height parity exceeded 0.5 units"});
+    }
+    if (metrics.max_hue_delta_deg > kMaxHueDeltaDeg) {
+        out_anomalies.push_back(VfxAnomaly{VfxAnomalyKind::ClippedFade, 0.0f, "OKLCH hue drift exceeded 2.0 degrees"});
+    }
+    if (metrics.occluded_alpha > 0.0f || metrics.fade_at_zero > 0.0f || metrics.fade_at_width < kMinFadeAtWidth) {
+        out_anomalies.push_back(
+            VfxAnomaly{VfxAnomalyKind::ClippedFade, 0.0f, "depth occlusion or Beer-Lambert fade violated bounds"});
+    }
+    if (metrics.flashes_per_sec > kMaxFlashes) {
+        out_anomalies.push_back(
+            VfxAnomaly{VfxAnomalyKind::FlashHazard, 0.0f, "flash rate exceeded 3/s wall-clock cap"});
+    }
+    if (metrics.steady_heap_allocs > 0u) {
+        out_anomalies.push_back(VfxAnomaly{VfxAnomalyKind::StuckEffect, 0.0f, "steady-state frame allocated on heap"});
+    }
+    return out_anomalies.size() == before;
+}
+
 VfxValidationReport ValidateVfxEffectRun(const VfxCatalogEntry& entry,
                                          const WorldLightingState& baseline_world_lighting, UVec2 viewport) {
     const UVec2 safe_vp{std::max(1u, viewport.x), std::max(1u, viewport.y)};
