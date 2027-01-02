@@ -67,6 +67,13 @@ enum HostInputBits : u32 {
     HostInputRightStick = contract::kInputRightStick,
 };
 
+[[nodiscard]] inline Vec2 DigitalMoveAxes(u32 mask) noexcept {
+    const auto axis = [mask](u32 positive, u32 negative) noexcept {
+        return ((mask & positive) != 0u ? 1.0f : 0.0f) - ((mask & negative) != 0u ? 1.0f : 0.0f);
+    };
+    return {axis(HostInputRight, HostInputLeft), axis(HostInputDown, HostInputUp)};
+}
+
 struct InputSnapshot {
     u32 held_mask = HostInputNone;
     u32 pressed_mask = HostInputNone;
@@ -80,6 +87,15 @@ struct InputSnapshot {
     u32 repeated_mask = HostInputNone;
     std::vector<contract::ActionState> actions{};
     u8 input_glyph_family = 0u;
+
+    void SetDigitalMask(u32 mask) noexcept {
+        pressed_mask = mask & ~held_mask;
+        released_mask = held_mask & ~mask;
+        held_mask = mask;
+        const auto axes = DigitalMoveAxes(mask);
+        move_x = axes.x;
+        move_y = axes.y;
+    }
 };
 
 // Blend mode for 2D quads and triangles (maps logical blend modes to native GPU blend pipelines).
@@ -200,6 +216,30 @@ struct SceneScissorRect {
     bool enabled = false;
 };
 
+struct SceneTextureLayout {
+    usize row_bytes;
+    usize pitch;
+    usize byte_count;
+};
+
+// The C upload and the owned frame texture use the same row alignment, including padding on the final row.
+[[nodiscard]] constexpr SceneTextureLayout TextureLayout(const auto& texture) noexcept {
+    constexpr u64 kRgbaBytes = 4u;
+    constexpr u64 kMaxBytes = std::numeric_limits<usize>::max();
+    if (texture.width == 0u || texture.height == 0u) return {};
+    u64 row = texture.width;
+    if (texture.format == contract::kTextureFormatRGBA8) {
+        row *= kRgbaBytes;
+    } else if (texture.format != contract::kTextureFormatR8Indexed &&
+               texture.format != contract::kTextureFormatR8Indexed16) {
+        return {};
+    }
+    const u64 align = texture.row_pitch_align;
+    const u64 pitch = align > 1u ? ((row + align - 1u) / align) * align : row;
+    if (pitch > kMaxBytes || texture.height > kMaxBytes / pitch) return {};
+    return {static_cast<usize>(row), static_cast<usize>(pitch), static_cast<usize>(pitch * texture.height)};
+}
+
 struct SceneTexture {
     u64 id = 0u;
     u32 width = 0u;
@@ -212,6 +252,8 @@ struct SceneTexture {
 };
 
 struct SceneMesh {
+    [[nodiscard]] bool Assign(const contract::MeshDraw& src);
+
     std::vector<SceneVertex> vertices;
     std::vector<u32> indices;
     u64 texture_id = 0u;
@@ -228,6 +270,27 @@ struct SceneMesh {
     bool semi_transparent = false;
     SceneScissorRect scissor{};
 };
+
+// Desktop and web renderers must skip the same malformed and incomplete triangles.
+template <class Emit> void ForEachMeshTriangle(const SceneMesh& mesh, Emit emit) {
+    constexpr usize kTriangleVertexCount = 3u;
+    const auto& vertices = mesh.vertices;
+    const auto& indices = mesh.indices;
+    if (indices.empty()) {
+        for (usize i = 0; i + 2 < vertices.size(); i += kTriangleVertexCount) {
+            emit(vertices[i], vertices[i + 1], vertices[i + 2]);
+        }
+        return;
+    }
+    for (usize i = 0; i + 2 < indices.size(); i += kTriangleVertexCount) {
+        const u32 a = indices[i];
+        const u32 b = indices[i + 1];
+        const u32 c = indices[i + 2];
+        if (a < vertices.size() && b < vertices.size() && c < vertices.size()) {
+            emit(vertices[a], vertices[b], vertices[c]);
+        }
+    }
+}
 
 struct RetainedMeshDrawCmd {
     u64 mesh_handle = 0u;
@@ -252,6 +315,8 @@ using ShadowCaster = ::EngineShadowCaster;
 using UiActionEvent = ::EngineUiActionEvent;
 
 struct SceneSprite {
+    [[nodiscard]] bool Assign(const contract::SpriteDraw& src) noexcept;
+
     Vec3 position{0.0f};
     Vec2 size{1.0f};
     Vec2 pivot{0.5f, 1.0f};
@@ -337,12 +402,42 @@ struct UINotification {
     f32 ttl_sec = kDefaultNotificationTtlSec;
 };
 
+inline void ClearFrameQueues(auto&... queues) noexcept {
+    (queues.clear(), ...);
+}
+
 struct UIFrameCommands {
     std::vector<Str> show_screens;
     std::vector<Str> hide_screens;
     std::vector<UIBindingUpdate> bindings;
     std::vector<UINotification> notifications;
     std::vector<RenderLabel> text_draws;
+
+    // Keep ownership of submitted strings across the C boundary. Reuse by position, never by key identity.
+    [[nodiscard]] UIBindingUpdate NextBinding() noexcept {
+        UIBindingUpdate update;
+        if (bindings.size() < m_consumed.size()) {
+            auto& previous = m_consumed[bindings.size()];
+            update.key.swap(previous.key);
+            update.text.swap(previous.text);
+            update.text.clear();
+        }
+        return update;
+    }
+
+    void ClearBindings() noexcept {
+        if (bindings.empty()) return;
+        m_consumed.swap(bindings);
+        bindings.clear();
+    }
+
+    void ClearUpdates() noexcept {
+        ClearFrameQueues(hide_screens, show_screens, notifications);
+        ClearBindings();
+    }
+
+private:
+    std::vector<UIBindingUpdate> m_consumed;
 };
 
 struct RenderFrameOutput {
@@ -392,6 +487,12 @@ struct RenderFrameOutput {
     std::vector<std::pair<Str, usize>> counters;
     bool reload_safe = false;
     bool menu_editing = false;
+
+    // Hosts without a mixer must still drain the game's audio output each tick.
+    void DiscardUnmixedAudio() noexcept {
+        ClearFrameQueues(pcm_buffer, audio_banks, audio_synths, audio_triggers, audio_commands);
+    }
+
     [[nodiscard]] Opt<usize> Counter(core::StrView name) const {
         for (const auto& [key, value] : counters)
             if (name == key) return value;
@@ -513,6 +614,10 @@ struct HostBridge {
     Str last_rebind_status;
     // A renderer can advertise its representable batch size before the first tick.
     usize quad_capacity = std::numeric_limits<usize>::max();
+    // Set before GameHost construction. Forward-only renderers cannot replace authored contact shadows.
+    bool supports_shadow_casters = true;
+    // Set before GameHost construction. Only hosts consuming the UI command queue expose the UI service.
+    bool collect_ui_commands = true;
 };
 
 } // namespace sim

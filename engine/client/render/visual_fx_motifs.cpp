@@ -719,7 +719,13 @@ TransformShiftResult EmitTransformShiftChoreography(const TransformShiftSpec& sp
     return result;
 }
 
-VisualMotifDesc MakeAliveWorldCue(AliveWorldCue cue, Vec2 screen_pos, f32 /*view_z*/) noexcept {
+VisualMotifDesc MakeAliveWorldCue(AliveWorldCue cue, Vec2 screen_pos, f32 view_z) noexcept {
+    auto anchor = MapScreenToVisualCoord(screen_pos.x, screen_pos.y);
+    anchor.view_z = view_z;
+    return MakeAliveWorldCueAt(cue, anchor);
+}
+
+VisualMotifDesc MakeAliveWorldCueAt(AliveWorldCue cue, const VisualViewportCoord& anchor) noexcept {
     constexpr f32 kMaxAliveImpulsePeak = 0.35f;
     constexpr f32 kMaxAliveImpulseRadius = 48.0f;
     constexpr f32 kAliveWaveCap = 0.14f;
@@ -747,11 +753,10 @@ VisualMotifDesc MakeAliveWorldCue(AliveWorldCue cue, Vec2 screen_pos, f32 /*view
     const usize idx = std::min<usize>(static_cast<usize>(cue), kAliveCueTable.size() - 1u);
     const AliveCueSpec& spec = kAliveCueTable[idx];
 
-    VisualMotifDesc desc =
-        MakeCombatMotif(spec.motif, CombatMotifParams{
-                                        .anchor = {.screen_x = screen_pos.x, .screen_y = screen_pos.y, .in_view = true},
-                                        .intensity = spec.intensity,
-                                    });
+    VisualMotifDesc desc = MakeCombatMotif(spec.motif, CombatMotifParams{
+                                                           .anchor = anchor,
+                                                           .intensity = spec.intensity,
+                                                       });
     desc.use_preset_impulse = false;
     desc.preset_impulse_scale = 0.0f;
     desc.custom_impulse_peak = std::min(desc.custom_impulse_peak, kMaxAliveImpulsePeak);

@@ -7,7 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <cstring>
+#include <span>
 
 namespace client {
 
@@ -39,6 +39,8 @@ struct ClipTriangle {
     ClipVertex c{};
 };
 
+using TextureSlots = ankerl::unordered_dense::map<core::u64, core::u32>;
+
 struct TriangleEmitContext {
     core::f32 inv_w = 1.0f;
     core::f32 inv_h = 1.0f;
@@ -46,9 +48,29 @@ struct TriangleEmitContext {
     core::f32 tex_w = 1.0f;
     core::f32 tex_h = 1.0f;
     core::u32 layer = 0u;
+    sim::BlendMode blend = sim::BlendMode::PremultipliedAlpha;
+
+    void BindMaterial(const OverlayDrawCommand& cmd, const TextureSlots& slots, std::span<sim::RenderImage> images) {
+        if (cmd.blend_state == rhi::BlendState::Additive) blend = sim::BlendMode::Additive;
+        if (cmd.blend_state == rhi::BlendState::Alpha) blend = sim::BlendMode::Alpha;
+        if (cmd.texture_id == 0u) return;
+        const auto it = slots.find(cmd.texture_id);
+        if (it == slots.end()) return;
+
+        tex_slot = it->second;
+        auto& image = images[tex_slot - 1u];
+        // A shared image must repeat if any command tiles it.
+        image.repeat |= cmd.u_scale > 1.0f || cmd.v_scale > 1.0f;
+        tex_w = static_cast<core::f32>(image.width) * cmd.u_scale;
+        tex_h = static_cast<core::f32>(image.height) * cmd.v_scale;
+    }
 };
 
-[[nodiscard]] core::Vec4 PremultipliedVertexColor(const OverlayVertex& v) noexcept {
+[[nodiscard]] core::Vec4 OverlayVertexColor(const OverlayVertex& v, const OverlayDrawCommand& cmd) noexcept {
+    if (cmd.blend_state != rhi::BlendState::PremultipliedAlpha && v.a != 0u) {
+        const auto scale = 1.0f / static_cast<core::f32>(v.a);
+        return {v.r * scale, v.g * scale, v.b * scale, v.a * internal::kInvByte * cmd.opacity};
+    }
     return core::Vec4{
         static_cast<core::f32>(v.r) * internal::kInvByte,
         static_cast<core::f32>(v.g) * internal::kInvByte,
@@ -113,7 +135,10 @@ template <class SignedDistFn>
     return ScissorRectF{x0, y0, x1, y1, true, x1 <= x0 || y1 <= y0};
 }
 
-void AppendPremultipliedImage(const OverlayTexture& tex, core::u32 layer, sim::RenderFrameOutput& out_frame) {
+enum class ImageStorage : core::u8 { Owned, Borrowed };
+
+void AppendOverlayImage(const OverlayTexture& tex, core::u32 layer, sim::RenderFrameOutput& out_frame,
+                        ImageStorage storage) {
     sim::RenderImage img{};
     img.width = static_cast<core::u32>(std::max(0, tex.width));
     img.height = static_cast<core::u32>(std::max(0, tex.height));
@@ -122,8 +147,12 @@ void AppendPremultipliedImage(const OverlayTexture& tex, core::u32 layer, sim::R
     img.revision = tex.revision;
     img.repeat = tex.repeat;
     img.pixel_art = tex.pixel_art;
-    img.rgba.resize(tex.rgba.size());
-    if (!tex.rgba.empty()) std::memcpy(img.rgba.data(), tex.rgba.data(), tex.rgba.size());
+    const auto pixels = std::as_bytes(std::span{tex.rgba});
+    if (storage == ImageStorage::Borrowed) {
+        img.view = pixels;
+    } else {
+        img.rgba.assign(pixels.begin(), pixels.end());
+    }
     out_frame.images.push_back(std::move(img));
 }
 
@@ -138,7 +167,7 @@ void EmitTriangleToFrame(const ClipTriangle& src, const TriangleEmitContext& ctx
     tri.has_vertex_colors = true;
     tri.layer = ctx.layer;
     tri.texture = ctx.tex_slot;
-    tri.blend = sim::BlendMode::PremultipliedAlpha;
+    tri.blend = ctx.blend;
     if (ctx.tex_slot != 0u) {
         tri.uv_a = core::Vec2{src.a.u * ctx.tex_w, src.a.v * ctx.tex_h};
         tri.uv_b = core::Vec2{src.b.u * ctx.tex_w, src.b.v * ctx.tex_h};
@@ -148,9 +177,8 @@ void EmitTriangleToFrame(const ClipTriangle& src, const TriangleEmitContext& ctx
 }
 
 void EmitOverlayCommandQuads(const OverlayFrameOutput& rml_frame, const OverlayDrawCommand& cmd,
-                             const ankerl::unordered_dense::map<core::u64, core::u32>& tex_slots,
-                             core::i32 viewport_width, core::i32 viewport_height, core::u32 layer,
-                             sim::RenderFrameOutput& out_frame) {
+                             const TextureSlots& tex_slots, core::i32 viewport_width, core::i32 viewport_height,
+                             core::u32 layer, sim::RenderFrameOutput& out_frame) {
     if (cmd.index_count < kVerticesPerTriangle || cmd.vertex_count == 0u) return;
     if (cmd.vertex_offset + cmd.vertex_count > rml_frame.vertices.size()) return;
     if (cmd.index_offset + cmd.index_count > rml_frame.indices.size()) return;
@@ -158,33 +186,19 @@ void EmitOverlayCommandQuads(const OverlayFrameOutput& rml_frame, const OverlayD
     const ScissorRectF scissor = ClampScissorRect(cmd.scissor, viewport_width, viewport_height);
     if (scissor.empty) return;
 
-    core::u32 tex_slot = 0u;
-    core::f32 tex_w = 1.0f;
-    core::f32 tex_h = 1.0f;
-    if (cmd.texture_id != 0u) {
-        if (const auto it = tex_slots.find(cmd.texture_id); it != tex_slots.end()) {
-            tex_slot = it->second;
-            const auto& img = out_frame.images[tex_slot - 1u];
-            tex_w = static_cast<core::f32>(img.width);
-            tex_h = static_cast<core::f32>(img.height);
-        }
-    }
-
-    const TriangleEmitContext emit_ctx{
+    TriangleEmitContext emit_ctx{
         .inv_w = 1.0f / static_cast<core::f32>(viewport_width),
         .inv_h = 1.0f / static_cast<core::f32>(viewport_height),
-        .tex_slot = tex_slot,
-        .tex_w = tex_w,
-        .tex_h = tex_h,
         .layer = layer,
     };
+    emit_ctx.BindMaterial(cmd, tex_slots, out_frame.images);
     const auto make_clip = [&cmd](const OverlayVertex& v) noexcept {
         return ClipVertex{
             .x = v.x + cmd.translate_x,
             .y = v.y + cmd.translate_y,
             .u = v.u,
             .v = v.v,
-            .rgba = PremultipliedVertexColor(v),
+            .rgba = OverlayVertexColor(v, cmd),
         };
     };
 
@@ -211,16 +225,12 @@ void EmitOverlayCommandQuads(const OverlayFrameOutput& rml_frame, const OverlayD
     }
 }
 
-} // namespace
-
-void EmitOverlayFrameQuads(const OverlayFrameOutput& overlay_frame, core::i32 viewport_width, core::i32 viewport_height,
-                           core::u32 layer, sim::RenderFrameOutput& out_frame) {
-    if (viewport_width <= 0 || viewport_height <= 0) return;
-
-    ankerl::unordered_dense::map<core::u64, core::u32> tex_slots{};
+void EmitQuads(const OverlayFrameOutput& overlay_frame, core::i32 viewport_width, core::i32 viewport_height,
+               core::u32 layer, sim::RenderFrameOutput& out_frame, ImageStorage storage) {
+    TextureSlots tex_slots{};
     for (const OverlayTexture& tex : overlay_frame.textures) {
         if (tex.id == 0u || tex.width <= 0 || tex.height <= 0 || tex.rgba.empty()) continue;
-        AppendPremultipliedImage(tex, layer, out_frame);
+        AppendOverlayImage(tex, layer, out_frame, storage);
         tex_slots.emplace(tex.id, static_cast<core::u32>(out_frame.images.size()));
     }
 
@@ -229,22 +239,56 @@ void EmitOverlayFrameQuads(const OverlayFrameOutput& overlay_frame, core::i32 vi
     }
 }
 
-bool EmitOverlayFrame(IOverlayHost& host, OverlayFrameOutput& cache, core::i32 viewport_width,
-                      core::i32 viewport_height, bool has_focus, core::u32 layer, sim::RenderFrameOutput& out_frame) {
+bool EmitFrame(IOverlayHost& host, OverlayFrameOutput& cache, core::i32 viewport_width, core::i32 viewport_height,
+               bool has_focus, core::u32 layer, sim::RenderFrameOutput& out_frame, ImageStorage storage) {
     if (!host.IsInitialized() || viewport_width <= 0 || viewport_height <= 0) return false;
     const core::u64 generation = host.ContentGeneration();
-    if (cache.IsCacheValidFor(viewport_width, viewport_height, has_focus, generation)) {
-        EmitOverlayFrameQuads(cache, viewport_width, viewport_height, layer, out_frame);
-        return true;
+    const bool hit = cache.IsCacheValidFor(viewport_width, viewport_height, has_focus, generation);
+    if (!hit) {
+        if (cache.cached_viewport_width != viewport_width || cache.cached_viewport_height != viewport_height) {
+            host.Resize(viewport_width, viewport_height);
+        }
+        cache.InvalidateCache();
+        host.UpdateAndRender(cache);
+        cache.cached_has_focus = has_focus;
     }
-    if (cache.cached_viewport_width != viewport_width || cache.cached_viewport_height != viewport_height) {
-        host.Resize(viewport_width, viewport_height);
-    }
-    cache.InvalidateCache();
-    host.UpdateAndRender(cache);
-    cache.cached_has_focus = has_focus;
-    EmitOverlayFrameQuads(cache, viewport_width, viewport_height, layer, out_frame);
-    return false;
+    EmitQuads(cache, viewport_width, viewport_height, layer, out_frame, storage);
+    return hit;
+}
+
+} // namespace
+
+void EmitOverlayFrameQuads(const OverlayFrameOutput& overlay_frame, core::i32 viewport_width, core::i32 viewport_height,
+                           core::u32 layer, sim::RenderFrameOutput& out_frame) {
+    if (viewport_width <= 0 || viewport_height <= 0) return;
+    EmitQuads(overlay_frame, viewport_width, viewport_height, layer, out_frame, ImageStorage::Owned);
+}
+
+bool EmitOverlayFrame(IOverlayHost& host, OverlayFrameOutput& cache, core::i32 viewport_width,
+                      core::i32 viewport_height, bool has_focus, core::u32 layer, sim::RenderFrameOutput& out_frame) {
+    return EmitFrame(host, cache, viewport_width, viewport_height, has_focus, layer, out_frame, ImageStorage::Owned);
+}
+
+ScopedOverlayDraw::~ScopedOverlayDraw() {
+    RestoreScene();
+}
+
+void ScopedOverlayDraw::RestoreScene() noexcept {
+    if (!m_active) return;
+    m_scene.triangles.resize(m_triangle_count);
+    m_scene.images.resize(m_image_count);
+    m_active = false;
+}
+
+void ScopedOverlayDraw::Emit(IOverlayHost& host, OverlayFrameOutput& cache, core::UVec2 viewport, bool has_focus,
+                             core::u32 layer) {
+    // A second draw may refresh the cache and retire the first draw's pixels.
+    RestoreScene();
+    m_image_count = m_scene.images.size();
+    m_triangle_count = m_scene.triangles.size();
+    m_active = true;
+    EmitFrame(host, cache, static_cast<core::i32>(viewport.x), static_cast<core::i32>(viewport.y), has_focus, layer,
+              m_scene, ImageStorage::Borrowed);
 }
 
 } // namespace client

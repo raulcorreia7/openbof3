@@ -64,6 +64,9 @@ typedef struct engine_editor_session engine_editor_session_t;
 typedef struct engine_editor_config {
     uint32_t abi_version;
     uint32_t struct_size;
+    /* A standalone script pack, "disc:<source>" for data only, or
+       preview:{"disc":"<source>","pack":["<base>","<mod>"]} for explicitly selected game packs.
+       The pack field also accepts a single path. Disc sources never supply scripts. */
     const char* pack_path;
     const char* game_module_path;
     double fixed_dt;
@@ -260,6 +263,10 @@ ENGINE_EDITOR_API engine_editor_status_t engine_editor_query_domain_json(const e
                                                                          const char* domain_name, char* out_json,
                                                                          size_t json_cap, size_t* out_written);
 
+/* Loaded standalone sessions accept "editor.input <decimal uint32>". Each tick samples the held
+ * buttons and derives edges. Send zero to release all buttons. Stop and rewind clear the mask.
+ * "editor.renderer" reports software or gpu. Append either name to select that renderer.
+ * The default is software. An unavailable GPU returns an error and preserves the previous mode. */
 ENGINE_EDITOR_API engine_editor_status_t engine_editor_exec_command(engine_editor_session_t* session,
                                                                     const char* command_line, char* out_reply,
                                                                     size_t reply_cap, size_t* out_written);

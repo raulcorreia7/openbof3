@@ -7,15 +7,26 @@
 #include <cstring>
 #include <limits>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace bof3::view {
 
 namespace {
 
-inline constexpr usize kHeaderBytes = 48u; // magic(4) + version(4) + flags(4) + payload_size(4) + sha256(32)
+inline constexpr u32 kFlagFieldMotion = 1u << 1u;
+constexpr usize kVersionOffset = sizeof(u32);
+constexpr usize kFlagsOffset = kVersionOffset + sizeof(u32);
+constexpr usize kPayloadSizeOffset = kFlagsOffset + sizeof(u32);
+constexpr usize kPrefixBytes = kPayloadSizeOffset + sizeof(u32);
+constexpr usize kHeaderBytes = kPrefixBytes + ::core::kSha256DigestSize;
 inline constexpr usize kMaxVecCount = 131072u;
 inline constexpr usize kMaxStrLen = 65536u;
+// OBM3 v1 without this bit keeps its original layout. Battle saves append a versioned continuation.
+constexpr u32 kBattleContinuation = 1u << 2u;
+constexpr u32 kBattleContinuationVersion = 1u;
+constexpr u32 kCameraPan = 1u << 3u;
+constexpr u32 kFieldRoutes = 1u << 4u;
 
 class PodWriter {
 public:
@@ -51,10 +62,18 @@ public:
         }
     }
 
+    template <typename... T> void Fields(const T&... fields) { (Val(fields), ...); }
+
     template <usize N> void Bytes(const std::array<u8, N>& arr) { AppendRaw(arr.data(), N); }
 
 private:
     std::vector<::core::byte>& m_out;
+};
+
+struct RecordLimits {
+    usize minimum = 0u;
+    usize maximum = kMaxVecCount;
+    usize minimum_bytes = 1u;
 };
 
 class PodReader {
@@ -63,6 +82,23 @@ public:
 
     [[nodiscard]] bool Ok() const noexcept { return m_ok; }
     [[nodiscard]] usize Remaining() const noexcept { return m_r.Remaining(); }
+
+    // Each field consumes its own wire representation. Stop before touching the next destination on failure.
+    template <typename... T> bool Fields(T&... dst) { return (Val(dst) && ...); }
+
+    template <typename T, typename ReadRecord>
+    bool Records(std::vector<T>& records, ReadRecord read, RecordLimits limits = {}) {
+        u32 count = 0u;
+        if (!Val(count) || count < limits.minimum || count > limits.maximum ||
+            count > Remaining() / limits.minimum_bytes)
+            return false;
+        records.resize(count);
+        // The reader advances through the wire format in record order.
+        for (usize i = 0; i < records.size(); ++i) {
+            if (!read(*this, records[i])) return false;
+        }
+        return true;
+    }
 
     template <typename T> bool Val(T& dst) {
         if (!m_ok) return false;
@@ -78,28 +114,6 @@ public:
             const auto v = m_r.Le<u64>();
             if (!v) return Fail();
             dst = std::bit_cast<f64>(*v);
-        } else if constexpr (std::is_same_v<T, Str>) {
-            const auto len = m_r.Le<u32>();
-            if (!len || *len > kMaxStrLen) return Fail();
-            const auto sp = m_r.Take(*len);
-            if (!sp) return Fail();
-            dst.assign(reinterpret_cast<const char*>(sp->data()), sp->size());
-        } else if constexpr (std::is_same_v<T, std::vector<u32>>) {
-            const auto n = m_r.Le<u32>();
-            if (!n || *n > kMaxVecCount) return Fail();
-            dst.resize(*n);
-            for (u32& elem : dst) {
-                const auto v = m_r.Le<u32>();
-                if (!v) return Fail();
-                elem = *v;
-            }
-        } else if constexpr (std::is_same_v<T, std::vector<u8>>) {
-            const auto n = m_r.Le<u32>();
-            if (!n || *n > kMaxVecCount) return Fail();
-            const auto sp = m_r.Take(*n);
-            if (!sp) return Fail();
-            dst.resize(*n);
-            if (*n > 0u) std::memcpy(dst.data(), sp->data(), *n);
         } else {
             using U = std::make_unsigned_t<T>;
             const auto v = m_r.Le<U>();
@@ -109,6 +123,24 @@ public:
         return true;
     }
 
+    bool Val(Str& dst) { return ReadBlock(dst, kMaxStrLen); }
+    bool Val(std::vector<u8>& dst) { return ReadBlock(dst, kMaxVecCount); }
+
+    bool Val(std::vector<u32>& dst) {
+        return Records(dst, [](PodReader& reader, u32& word) { return reader.Val(word); }) || Fail();
+    }
+
+    template <typename T, usize N> bool Val(std::array<T, N>& dst) {
+        if constexpr (std::is_same_v<T, u8>) {
+            return Bytes(dst);
+        } else {
+            for (auto& field : dst) {
+                if (!Val(field)) return false;
+            }
+            return true;
+        }
+    }
+
     template <typename E> bool Enum(E& dst, E max_valid) noexcept {
         std::underlying_type_t<E> raw{};
         if (!Val(raw) || raw > static_cast<std::underlying_type_t<E>>(max_valid)) return Fail();
@@ -116,6 +148,7 @@ public:
         return true;
     }
 
+    // Fixed byte blocks are atomic even when the input ends partway through the block.
     template <usize N> bool Bytes(std::array<u8, N>& dst) noexcept {
         if (!m_ok) return false;
         const auto sp = m_r.Take(N);
@@ -125,6 +158,19 @@ public:
     }
 
 private:
+    template <typename T> bool ReadBlock(T& dst, usize limit) {
+        u32 count = 0u;
+        if (!Val(count) || count > limit) return Fail();
+        const auto bytes = m_r.Take(count);
+        if (!bytes) return Fail();
+        if constexpr (std::is_same_v<T, Str>) {
+            dst.assign(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+        } else {
+            dst.resize(count);
+            if (count > 0u) std::memcpy(dst.data(), bytes->data(), count);
+        }
+        return true;
+    }
     bool Fail() noexcept {
         m_ok = false;
         return false;
@@ -134,25 +180,27 @@ private:
     bool m_ok = true;
 };
 
+// OBM3 v1 stores these options in low-to-high bit order.
+constexpr std::array kPolicyBits{
+    &EnhancementPolicy::widescreen,
+    &EnhancementPolicy::hd_lighting,
+    &EnhancementPolicy::sprite_composition,
+    &EnhancementPolicy::mod_hooks,
+    &EnhancementPolicy::i18n,
+    &EnhancementPolicy::rmlui_overlay,
+    &EnhancementPolicy::extended_limits,
+    &EnhancementPolicy::cascaded_shadows,
+    &EnhancementPolicy::contact_ao_capsules,
+    &EnhancementPolicy::suppress_painted_ovals,
+    &EnhancementPolicy::pbr_materials,
+    &EnhancementPolicy::subtick_interpolation,
+    &EnhancementPolicy::low_gpu_fishing_fallback,
+};
+
 void WritePolicy(PodWriter& w, const EnhancementPolicy& p) {
     u32 flags = 0u;
-    const std::array<bool, 13u> bits{{
-        p.widescreen,
-        p.hd_lighting,
-        p.sprite_composition,
-        p.mod_hooks,
-        p.i18n,
-        p.rmlui_overlay,
-        p.extended_limits,
-        p.cascaded_shadows,
-        p.contact_ao_capsules,
-        p.suppress_painted_ovals,
-        p.pbr_materials,
-        p.subtick_interpolation,
-        p.low_gpu_fishing_fallback,
-    }};
-    for (usize i = 0u; i < bits.size(); ++i) {
-        if (bits[i]) flags |= 1u << static_cast<u32>(i);
+    for (usize i = 0u; i < kPolicyBits.size(); ++i) {
+        if (p.*kPolicyBits[i]) flags |= 1u << i;
     }
     w.Val(flags);
     w.Val(p.shadow_map_resolution);
@@ -165,24 +213,11 @@ void WritePolicy(PodWriter& w, const EnhancementPolicy& p) {
 
 bool ReadPolicy(PodReader& r, EnhancementPolicy& p) noexcept {
     u32 flags = 0u;
-    if (!r.Val(flags) || !r.Val(p.shadow_map_resolution) || !r.Val(p.shadow_cascade_count) ||
-        !r.Val(p.shadow_pcf_radius) || !r.Val(p.shadow_normal_offset_bias) || !r.Val(p.shadow_slope_depth_bias) ||
-        !r.Val(p.target_refresh_hz)) {
+    if (!r.Fields(flags, p.shadow_map_resolution, p.shadow_cascade_count, p.shadow_pcf_radius,
+                  p.shadow_normal_offset_bias, p.shadow_slope_depth_bias, p.target_refresh_hz)) {
         return false;
     }
-    p.widescreen = (flags & (1u << 0u)) != 0u;
-    p.hd_lighting = (flags & (1u << 1u)) != 0u;
-    p.sprite_composition = (flags & (1u << 2u)) != 0u;
-    p.mod_hooks = (flags & (1u << 3u)) != 0u;
-    p.i18n = (flags & (1u << 4u)) != 0u;
-    p.rmlui_overlay = (flags & (1u << 5u)) != 0u;
-    p.extended_limits = (flags & (1u << 6u)) != 0u;
-    p.cascaded_shadows = (flags & (1u << 7u)) != 0u;
-    p.contact_ao_capsules = (flags & (1u << 8u)) != 0u;
-    p.suppress_painted_ovals = (flags & (1u << 9u)) != 0u;
-    p.pbr_materials = (flags & (1u << 10u)) != 0u;
-    p.subtick_interpolation = (flags & (1u << 11u)) != 0u;
-    p.low_gpu_fishing_fallback = (flags & (1u << 12u)) != 0u;
+    for (usize i = 0u; i < kPolicyBits.size(); ++i) p.*kPolicyBits[i] = (flags & (1u << i)) != 0u;
     return true;
 }
 
@@ -298,49 +333,34 @@ void WritePartyState(PodWriter& w, const sim_party::PartySimulationState& p) {
     w.Bytes(p.script_vars);
 }
 
+bool ReadCharacter(PodReader& r, sim_party::CharacterRecord& c) {
+    return r.Fields(c.record_slot, c.character_id, c.name, c.level, c.exp, c.status, c.party_flags) &&
+           r.Fields(c.hp, c.ap, c.willpower, c.inoculations, c.fatigue, c.master_id, c.master_enroll_level) &&
+           r.Fields(c.master_mods.hp, c.master_mods.ap, c.master_mods.power, c.master_mods.defense,
+                    c.master_mods.agility, c.master_mods.intelligence) &&
+           r.Fields(c.equip.weapon, c.equip.shield, c.equip.helmet, c.equip.armor, c.equip.accessories) &&
+           ReadCharStats(r, c.base_stats) && ReadCharStats(r, c.derived_stats) &&
+           r.Fields(c.abilities.healing, c.abilities.assist, c.abilities.attack, c.abilities.skill);
+}
+
 bool ReadPartyState(PodReader& r, sim_party::PartySimulationState& p) {
-    u32 roster_n = 0u;
-    if (!r.Val(roster_n) || roster_n > kMaxVecCount) return false;
-    p.roster.resize(roster_n);
-    for (auto& c : p.roster) {
-        if (!r.Val(c.record_slot) || !r.Val(c.character_id) || !r.Val(c.name) || !r.Val(c.level) || !r.Val(c.exp) ||
-            !r.Val(c.status) || !r.Val(c.party_flags) || !r.Val(c.hp) || !r.Val(c.ap) || !r.Val(c.willpower) ||
-            !r.Val(c.inoculations) || !r.Val(c.fatigue) || !r.Val(c.master_id) || !r.Val(c.master_enroll_level) ||
-            !r.Val(c.master_mods.hp) || !r.Val(c.master_mods.ap) || !r.Val(c.master_mods.power) ||
-            !r.Val(c.master_mods.defense) || !r.Val(c.master_mods.agility) || !r.Val(c.master_mods.intelligence) ||
-            !r.Val(c.equip.weapon) || !r.Val(c.equip.shield) || !r.Val(c.equip.helmet) || !r.Val(c.equip.armor) ||
-            !r.Val(c.equip.accessories) || !ReadCharStats(r, c.base_stats) || !ReadCharStats(r, c.derived_stats) ||
-            !r.Val(c.abilities.healing) || !r.Val(c.abilities.assist) || !r.Val(c.abilities.attack) ||
-            !r.Val(c.abilities.skill)) {
+    if (!r.Records(p.roster, ReadCharacter) ||
+        !r.Fields(p.field_order, p.battle_order, p.formation, p.party_menu_flags, p.zenny, p.total_zenny_earned)) {
+        return false;
+    }
+    for (auto& category : p.inventory.categories) {
+        if (!r.Records(category,
+                       [](PodReader& reader, auto& stack) { return reader.Fields(stack.item_id, stack.count); }))
             return false;
-        }
     }
-    if (!r.Val(p.field_order) || !r.Val(p.battle_order) || !r.Val(p.formation) || !r.Val(p.party_menu_flags) ||
-        !r.Val(p.zenny) || !r.Val(p.total_zenny_earned)) {
-        return false;
-    }
-    for (auto& cat : p.inventory.categories) {
-        u32 n = 0u;
-        if (!r.Val(n) || n > kMaxVecCount) return false;
-        cat.resize(n);
-        for (auto& st : cat) {
-            if (!r.Val(st.item_id) || !r.Val(st.count)) return false;
-        }
-    }
-    if (!r.Val(p.inventory.vital_items) || !r.Val(p.inventory.ability_stock) || !r.Val(p.unlocked_genes_mask) ||
-        !r.Val(p.extra_unlocked_genes) || !r.Bytes(p.recorded_gene_combos) || !r.Bytes(p.masters_met) ||
-        !r.Bytes(p.masters_apprenticed) || !r.Val(p.master_battle_streak)) {
-        return false;
-    }
-    for (u32& word : p.learned_abilities_bits) {
-        if (!r.Val(word)) return false;
-    }
-    return r.Val(p.extra_learned_abilities) && r.Bytes(p.scene_event_flags) && r.Bytes(p.char_stat_bonuses) &&
-           r.Val(p.area_id) && r.Val(p.entry_x_fixed) && r.Val(p.entry_y_fixed) && r.Val(p.entry_facing) &&
-           r.Val(p.window_style) && r.Val(p.window_clut) && r.Val(p.emi_loaded_character_index) &&
-           r.Val(p.game_flags) && r.Val(p.play_hours) && r.Val(p.play_minutes) && r.Val(p.play_seconds) &&
-           r.Val(p.play_frames) && r.Val(p.battle_count) && r.Val(p.chests_opened) && r.Val(p.search_spots_found) &&
-           r.Val(p.fishing_sessions) && r.Bytes(p.script_vars);
+    return r.Fields(p.inventory.vital_items, p.inventory.ability_stock, p.unlocked_genes_mask,
+                    p.extra_unlocked_genes) &&
+           r.Fields(p.recorded_gene_combos, p.masters_met, p.masters_apprenticed, p.master_battle_streak) &&
+           r.Fields(p.learned_abilities_bits, p.extra_learned_abilities, p.scene_event_flags, p.char_stat_bonuses) &&
+           r.Fields(p.area_id, p.entry_x_fixed, p.entry_y_fixed, p.entry_facing) &&
+           r.Fields(p.window_style, p.window_clut, p.emi_loaded_character_index, p.game_flags) &&
+           r.Fields(p.play_hours, p.play_minutes, p.play_seconds, p.play_frames) &&
+           r.Fields(p.battle_count, p.chests_opened, p.search_spots_found, p.fishing_sessions, p.script_vars);
 }
 
 void WriteWorldState(PodWriter& w, const sim_world::WorldNavState& ws) {
@@ -375,15 +395,15 @@ void WriteWorldState(PodWriter& w, const sim_world::WorldNavState& ws) {
 }
 
 bool ReadWorldState(PodReader& r, sim_world::WorldNavState& ws) noexcept {
-    return r.Val(ws.current_area_id) && r.Val(ws.x_fixed) && r.Val(ws.y_fixed) && r.Val(ws.facing) &&
-           r.Val(ws.compass_heading) && r.Enum(ws.travel_mode, sim_world::TravelMode::DesertCrossing) &&
-           r.Val(ws.boat_unlocked) && r.Val(ws.has_sea_charts) && r.Val(ws.active_boat_route_id) &&
-           r.Val(ws.voyage_steps_remaining) && r.Val(ws.encounter_steps) && r.Val(ws.encounter_threshold) &&
-           r.Val(ws.encounters_disabled) && r.Val(ws.world_banner_state) && r.Val(ws.return_point.x_fixed) &&
-           r.Val(ws.return_point.y_fixed) && r.Val(ws.return_point.area_id) && r.Val(ws.return_point.facing) &&
-           r.Val(ws.return_point.pending) && r.Val(ws.desert.clock) && r.Val(ws.desert.days) &&
-           r.Val(ws.desert.water_reserve) && r.Val(ws.desert.drain_counter) && r.Val(ws.desert.fatigue_hits) &&
-           r.Val(ws.desert.hp_drain_ticks) && r.Val(ws.desert.is_night) && r.Val(ws.desert.manmo_triggered) &&
+    auto& point = ws.return_point;
+    auto& desert = ws.desert;
+    return r.Fields(ws.current_area_id, ws.x_fixed, ws.y_fixed, ws.facing, ws.compass_heading) &&
+           r.Enum(ws.travel_mode, sim_world::TravelMode::DesertCrossing) &&
+           r.Fields(ws.boat_unlocked, ws.has_sea_charts, ws.active_boat_route_id, ws.voyage_steps_remaining) &&
+           r.Fields(ws.encounter_steps, ws.encounter_threshold, ws.encounters_disabled, ws.world_banner_state) &&
+           r.Fields(point.x_fixed, point.y_fixed, point.area_id, point.facing, point.pending) &&
+           r.Fields(desert.clock, desert.days, desert.water_reserve, desert.drain_counter, desert.fatigue_hits,
+                    desert.hp_drain_ticks, desert.is_night, desert.manmo_triggered) &&
            ReadWorldFlags(r, ws.flags);
 }
 
@@ -484,57 +504,83 @@ void WriteBattleState(PodWriter& w, const sim_battle::BattleState& b) {
     }
 }
 
+bool ReadCombatant(PodReader& r, sim_battle::Combatant& c) {
+    auto& dragon = c.dragon;
+    return r.Val(c.slot) && r.Enum(c.side, sim_battle::CombatantSide::Enemy) &&
+           r.Fields(c.prototype_id, c.name, c.character_id, c.enemy_family, c.boss_special_id) &&
+           r.Fields(c.is_boss, c.active, c.escaped, c.identified, c.level, c.hp, c.max_hp, c.ap, c.max_ap, c.fatigue,
+                    c.willpower) &&
+           ReadBattlerStats(r, c.base) && ReadBattlerStats(r, c.stats) &&
+           r.Fields(c.stat_multipliers, c.status, c.weapon_elements, c.defending, c.examining, c.examine_target_slot) &&
+           r.Fields(c.choice_ai, c.event_flags, c.reward_exp, c.reward_zenny, c.ai_skills, c.known_abilities,
+                    c.learned_skills) &&
+           r.Fields(dragon.active, dragon.form_id, dragon.palette_id, dragon.initial_ap_cost,
+                    dragon.per_round_ap_upkeep, dragon.saved_max_hp, dragon.saved_max_ap) &&
+           ReadBattlerStats(r, dragon.saved_base) && r.Val(dragon.saved_abilities);
+}
+
 bool ReadBattleState(PodReader& r, sim_battle::BattleState& b) {
     u32 cursor = 0u;
-    if (!r.Val(b.encounter_id) || !r.Val(b.area_id) || !r.Val(b.scripted) || !r.Val(b.surprise) ||
-        !r.Enum(b.formation, sim_battle::PartyFormation::Refuge) || !r.Val(b.formation_applied) ||
-        !r.Val(b.has_midas_stone) || !r.Enum(b.phase, sim_battle::BattlePhase::Finished) ||
-        !r.Enum(b.outcome, sim_battle::BattleOutcome::Escaped) || !r.Val(b.round) || !r.Val(b.escape_attempts) ||
-        !r.Val(b.action_lock) || !r.Val(b.enemy_event_selector) ||
-        !r.Enum(b.ex_turn_mode, sim_battle::ExTurnMode::Both) || !r.Val(b.influence_active) ||
-        !r.Val(b.influence_battler_slot) || !r.Val(b.influence_target_slot) || !r.Val(b.initial_enemy_count) ||
-        !r.Val(b.living_party_count) || !r.Val(b.living_enemy_count) || !r.Val(b.reward_exp) ||
-        !r.Val(b.reward_zenny) || !r.Val(b.rng.state) || !r.Val(cursor) || !r.Val(b.turn_order) ||
-        !r.Val(b.learned_ability_bits)) {
+    if (!r.Fields(b.encounter_id, b.area_id, b.scripted, b.surprise) ||
+        !r.Enum(b.formation, sim_battle::PartyFormation::Refuge) || !r.Fields(b.formation_applied, b.has_midas_stone) ||
+        !r.Enum(b.phase, sim_battle::BattlePhase::Finished) || !r.Enum(b.outcome, sim_battle::BattleOutcome::Escaped) ||
+        !r.Fields(b.round, b.escape_attempts, b.action_lock, b.enemy_event_selector) ||
+        !r.Enum(b.ex_turn_mode, sim_battle::ExTurnMode::Both) ||
+        !r.Fields(b.influence_active, b.influence_battler_slot, b.influence_target_slot) ||
+        !r.Fields(b.initial_enemy_count, b.living_party_count, b.living_enemy_count, b.reward_exp, b.reward_zenny) ||
+        !r.Fields(b.rng.state, cursor, b.turn_order, b.learned_ability_bits)) {
         return false;
     }
     b.turn_cursor = cursor;
+    // Three stat blocks alone encode eight 64-bit stats each, even with no variable-length data.
+    constexpr usize kCombatantStatBytes = 3u * 8u * sizeof(i64);
+    return r.Records(b.drops, [](PodReader& reader, auto& drop) {
+        return reader.Fields(drop.item_id, drop.category, drop.count);
+    }) && r.Records(b.combatants, ReadCombatant, {.minimum_bytes = kCombatantStatBytes});
+}
 
-    u32 drop_n = 0u;
-    if (!r.Val(drop_n) || drop_n > kMaxVecCount) return false;
-    b.drops.resize(drop_n);
-    for (auto& d : b.drops) {
-        if (!r.Val(d.item_id) || !r.Val(d.category) || !r.Val(d.count)) return false;
+// Share the wire order for the mutable fields absent from the original OBM3 combatant.
+decltype(auto) VisitCombatFlags(auto& c, auto visit) {
+    return visit(c.weapon_demon_slayer, c.weapon_dragon_slayer, c.has_beast_spear, c.has_life_armor,
+                 c.regen_accessory_count, c.immune, c.damage_halved, c.forced_reprisal, c.power_boost, c.meditation,
+                 c.always_hits, c.charging, c.dragon_form_queued, c.dragon_form_new, c.berserk_kaiser,
+                 c.controlled_kaiser, c.selection_bonus, c.zero_holy_resist, c.zero_fire_resist, c.suppression_exempt,
+                 c.preemptive_turn, c.soul_gem_available, c.focus_counter, c.meditation_counter, c.charge_counter,
+                 c.status_counter, c.recovery_counter, c.triggered_reactions_mask, c.boss_phase_tier);
+}
+
+bool WriteBattleContinuation(PodWriter& w, const sim_battle::BattleState& battle) {
+    if (battle.combatants.size() > kMaxVecCount) return false;
+    const auto write = [&w](const auto&... fields) { (w.Val(fields), ...); };
+    w.Val(kBattleContinuationVersion);
+    for (const auto& c : battle.combatants) {
+        if (c.reactions.size() > kMaxVecCount) return false;
+        VisitCombatFlags(c, write);
+        for (const auto& drop : c.drops) write(drop.item_id, drop.category, drop.rate, drop.flags);
+        w.Val(static_cast<u32>(c.reactions.size()));
+        for (const auto& rx : c.reactions) {
+            write(rx.condition, rx.effect_type, rx.selector, rx.value, rx.choice_ai, rx.message_id);
+            for (const auto skill : rx.skills) w.Val(skill);
+        }
     }
+    return true;
+}
 
-    u32 comb_n = 0u;
-    if (!r.Val(comb_n) || comb_n > kMaxVecCount) return false;
-    b.combatants.resize(comb_n);
-    for (auto& c : b.combatants) {
-        if (!r.Val(c.slot) || !r.Enum(c.side, sim_battle::CombatantSide::Enemy) || !r.Val(c.prototype_id) ||
-            !r.Val(c.name) || !r.Val(c.character_id) || !r.Val(c.enemy_family) || !r.Val(c.boss_special_id) ||
-            !r.Val(c.is_boss) || !r.Val(c.active) || !r.Val(c.escaped) || !r.Val(c.identified) || !r.Val(c.level) ||
-            !r.Val(c.hp) || !r.Val(c.max_hp) || !r.Val(c.ap) || !r.Val(c.max_ap) || !r.Val(c.fatigue) ||
-            !r.Val(c.willpower) || !ReadBattlerStats(r, c.base) || !ReadBattlerStats(r, c.stats)) {
-            return false;
+bool ReadBattleContinuation(PodReader& r, sim_battle::BattleState& battle) {
+    u32 version{};
+    if (!r.Val(version) || version != kBattleContinuationVersion || battle.combatants.empty()) return false;
+    const auto read = [&r](auto&... fields) { return r.Fields(fields...); };
+    const auto read_reaction = [](PodReader& reader, sim_battle::EnemyReactionRule& rx) {
+        return reader.Fields(rx.condition, rx.effect_type, rx.selector, rx.value, rx.choice_ai, rx.message_id,
+                             rx.skills);
+    };
+    constexpr usize kReactionBytes = 5u + sizeof(i16) + sizeof(u32) * sim_battle::EnemyReactionRule{}.skills.size();
+    for (auto& c : battle.combatants) {
+        if (!VisitCombatFlags(c, read)) return false;
+        for (auto& drop : c.drops) {
+            if (!read(drop.item_id, drop.category, drop.rate, drop.flags)) return false;
         }
-        for (auto& sm : c.stat_multipliers) {
-            if (!r.Val(sm)) return false;
-        }
-        if (!r.Val(c.status) || !r.Val(c.weapon_elements) || !r.Val(c.defending) || !r.Val(c.examining) ||
-            !r.Val(c.examine_target_slot) || !r.Val(c.choice_ai) || !r.Val(c.event_flags) || !r.Val(c.reward_exp) ||
-            !r.Val(c.reward_zenny)) {
-            return false;
-        }
-        for (u32& sk : c.ai_skills) {
-            if (!r.Val(sk)) return false;
-        }
-        if (!r.Val(c.known_abilities) || !r.Val(c.learned_skills) || !r.Val(c.dragon.active) ||
-            !r.Val(c.dragon.form_id) || !r.Val(c.dragon.palette_id) || !r.Val(c.dragon.initial_ap_cost) ||
-            !r.Val(c.dragon.per_round_ap_upkeep) || !r.Val(c.dragon.saved_max_hp) || !r.Val(c.dragon.saved_max_ap) ||
-            !ReadBattlerStats(r, c.dragon.saved_base) || !r.Val(c.dragon.saved_abilities)) {
-            return false;
-        }
+        if (!r.Records(c.reactions, read_reaction, {.minimum_bytes = kReactionBytes})) return false;
     }
     return true;
 }
@@ -591,36 +637,22 @@ void WriteFishingState(PodWriter& w, const sim_minigames::FishingState& fs) {
 }
 
 bool ReadFishingState(PodReader& r, sim_minigames::FishingState& fs) {
-    if (!r.Enum(fs.phase, sim_minigames::FishingPhase::Escaped) || !r.Val(fs.rod_index) || !r.Val(fs.lure_index) ||
-        !r.Val(fs.lure_stock) || !r.Val(fs.frame_count) || !r.Val(fs.cast_gauge.pos) ||
-        !r.Val(fs.cast_gauge.step_delta) || !r.Val(fs.cast_gauge.quad_velocity) || !r.Val(fs.lure.pos_x) ||
-        !r.Val(fs.lure.pos_y) || !r.Val(fs.lure.target_y) || !r.Val(fs.gauge_center) || !r.Val(fs.gauge_vel) ||
-        !r.Val(fs.gauge_auto_timer) || !r.Val(fs.reel_selection) || !r.Val(fs.reel_burst_timer) ||
-        !r.Enum(fs.reel_mode, sim_minigames::FishingReelMode::Fast) ||
-        !r.Enum(fs.prev_reel_mode, sim_minigames::FishingReelMode::Fast) || !r.Val(fs.hooked_fish_index)) {
-        return false;
-    }
-    u32 fish_n = 0u;
-    if (!r.Val(fish_n) || fish_n > kMaxVecCount) return false;
-    fs.pond_fish.resize(fish_n);
-    for (auto& f : fs.pond_fish) {
-        if (!r.Val(f.active) || !r.Val(f.species_index) || !r.Val(f.fish_row) || !r.Val(f.heading) || !r.Val(f.pos_x) ||
-            !r.Val(f.pos_y) || !r.Val(f.depth_z) || !r.Val(f.vel_x) || !r.Val(f.vel_y) || !r.Val(f.pull_vel) ||
-            !r.Val(f.fight_depth) || !r.Val(f.reel_nudge) || !r.Val(f.tension_frames) || !r.Val(f.ai_timer) ||
-            !r.Val(f.fight_mode) || !r.Val(f.jump_frames) || !r.Val(f.stamina_delta) || !r.Val(f.stamina) ||
-            !r.Val(f.stamina_max) || !r.Val(f.length_cm)) {
-            return false;
-        }
-    }
-    for (u32& c : fs.best_catches) {
-        if (!r.Val(c)) return false;
-    }
-    for (u32& c : fs.caught_bag) {
-        if (!r.Val(c)) return false;
-    }
-    return r.Val(fs.last_caught_species) && r.Val(fs.last_caught_length) && r.Val(fs.last_catch_points) &&
-           r.Val(fs.last_catch_new_record) && r.Val(fs.total_catches) && r.Val(fs.sessions_completed) &&
-           r.Val(fs.equipped_rod_name) && r.Val(fs.equipped_lure_name);
+    const auto read_fish = [](PodReader& reader, sim_minigames::FishingFishState& f) {
+        return reader.Fields(f.active, f.species_index, f.fish_row, f.heading, f.pos_x, f.pos_y, f.depth_z) &&
+               reader.Fields(f.vel_x, f.vel_y, f.pull_vel, f.fight_depth, f.reel_nudge, f.tension_frames) &&
+               reader.Fields(f.ai_timer, f.fight_mode, f.jump_frames, f.stamina_delta, f.stamina, f.stamina_max,
+                             f.length_cm);
+    };
+    return r.Enum(fs.phase, sim_minigames::FishingPhase::Escaped) &&
+           r.Fields(fs.rod_index, fs.lure_index, fs.lure_stock, fs.frame_count) &&
+           r.Fields(fs.cast_gauge.pos, fs.cast_gauge.step_delta, fs.cast_gauge.quad_velocity, fs.lure.pos_x,
+                    fs.lure.pos_y, fs.lure.target_y) &&
+           r.Fields(fs.gauge_center, fs.gauge_vel, fs.gauge_auto_timer, fs.reel_selection, fs.reel_burst_timer) &&
+           r.Enum(fs.reel_mode, sim_minigames::FishingReelMode::Fast) &&
+           r.Enum(fs.prev_reel_mode, sim_minigames::FishingReelMode::Fast) && r.Val(fs.hooked_fish_index) &&
+           r.Records(fs.pond_fish, read_fish) && r.Fields(fs.best_catches, fs.caught_bag) &&
+           r.Fields(fs.last_caught_species, fs.last_caught_length, fs.last_catch_points, fs.last_catch_new_record) &&
+           r.Fields(fs.total_catches, fs.sessions_completed, fs.equipped_rod_name, fs.equipped_lure_name);
 }
 
 void WriteFairyVillageState(PodWriter& w, const sim_minigames::FairyVillageState& fv) {
@@ -661,37 +693,18 @@ void WriteFairyVillageState(PodWriter& w, const sim_minigames::FairyVillageState
 }
 
 bool ReadFairyVillageState(PodReader& r, sim_minigames::FairyVillageState& fv) {
-    if (!r.Val(fv.initialized) || !r.Val(fv.food_stock) || !r.Val(fv.culture) || !r.Val(fv.job_progress) ||
-        !r.Val(fv.clear_power) || !r.Val(fv.build_power) || !r.Val(fv.area_stage) || !r.Val(fv.last_battle_count)) {
-        return false;
-    }
-    for (u32& t : fv.group_timers) {
-        if (!r.Val(t)) return false;
-    }
-    for (auto& row : fv.fortune_messages) {
-        for (u16& m : row) {
-            if (!r.Val(m)) return false;
-        }
-    }
-    u32 f_n = 0u;
-    if (!r.Val(f_n) || f_n > kMaxVecCount) return false;
-    fv.fairies.resize(f_n);
-    for (auto& f : fv.fairies) {
-        if (!r.Val(f.active) || !r.Val(f.job_type) || !r.Val(f.record_state) || !r.Val(f.copy_slot_state) ||
-            !r.Val(f.progress_anchor) || !r.Val(f.archetype_index) || !r.Val(f.name) || !r.Bytes(f.stats)) {
-            return false;
-        }
-    }
-    u32 rm_n = 0u;
-    if (!r.Val(rm_n) || rm_n > kMaxVecCount) return false;
-    fv.rooms.resize(rm_n);
-    for (auto& rm : fv.rooms) {
-        if (!r.Enum(rm.type, sim_minigames::FairyRoomType::Copy) || !r.Val(rm.subtype) || !r.Val(rm.style) ||
-            !r.Val(rm.level) || !r.Val(rm.timer_anchor)) {
-            return false;
-        }
-    }
-    return r.Val(fv.inn_rest_count) && r.Val(fv.casino_games_played) && r.Val(fv.casino_net_zenny);
+    const auto read_job = [](PodReader& reader, sim_minigames::FairyJobRecord& f) {
+        return reader.Fields(f.active, f.job_type, f.record_state, f.copy_slot_state, f.progress_anchor,
+                             f.archetype_index, f.name, f.stats);
+    };
+    const auto read_room = [](PodReader& reader, sim_minigames::FairyRoomSlot& room) {
+        return reader.Enum(room.type, sim_minigames::FairyRoomType::Copy) &&
+               reader.Fields(room.subtype, room.style, room.level, room.timer_anchor);
+    };
+    return r.Fields(fv.initialized, fv.food_stock, fv.culture, fv.job_progress, fv.clear_power, fv.build_power,
+                    fv.area_stage, fv.last_battle_count) &&
+           r.Fields(fv.group_timers, fv.fortune_messages) && r.Records(fv.fairies, read_job) &&
+           r.Records(fv.rooms, read_room) && r.Fields(fv.inn_rest_count, fv.casino_games_played, fv.casino_net_zenny);
 }
 
 void WriteFieldState(PodWriter& w, const sim_field::FieldEngine& field) {
@@ -762,7 +775,40 @@ void WriteFieldState(PodWriter& w, const sim_field::FieldEngine& field) {
     }
 }
 
+// Appending the in-flight walk preserves the original field records in older OBM3 snapshots.
+void WriteFieldMotion(PodWriter& w, const sim_field::FieldEngine& field, u32 walk_ticks) {
+    w.Val(walk_ticks);
+    const auto& cam = field.Camera().State();
+    w.Val(cam.cam_x);
+    w.Val(cam.cam_y);
+    w.Val(cam.speed);
+    w.Val(cam.height_delta);
+    w.Val(cam.moving);
+    for (const auto& pm : field.PartyMembers()) {
+        w.Val(pm.vel_x);
+        w.Val(pm.vel_y);
+        w.Val(pm.vel_z);
+        w.Val(pm.timer);
+        w.Val(pm.wide_footprint);
+        w.Val(pm.height_offset_enabled);
+        w.Val(pm.poison_counter);
+        w.Val(pm.confusion_countdown);
+    }
+    for (const auto& actor : field.Actors().Values()) {
+        w.Val(actor.anim_script_id);
+        w.Val(actor.anim_pc);
+        w.Val(actor.interaction_flags);
+        w.Val(actor.option_flags);
+        w.Val(actor.record_type);
+        w.Val(actor.timer);
+        w.Val(actor.scale_flag);
+        w.Val(actor.scale_x);
+        w.Val(actor.scale_y);
+    }
+}
+
 struct StagedFieldData {
+    u32 walk_ticks = 0u;
     u16 area_id = 0u;
     u16 game_flags = 0u;
     sim_field::FieldMapGrid map{};
@@ -772,56 +818,150 @@ struct StagedFieldData {
     std::vector<sim_field::FieldActorRecord> actors{};
 };
 
-bool ReadFieldState(PodReader& r, StagedFieldData& out) {
+bool ReadFieldMotion(PodReader& r, StagedFieldData& field) {
+    auto& cam = field.cam;
+    if (!r.Fields(field.walk_ticks, cam.cam_x, cam.cam_y, cam.speed, cam.height_delta, cam.moving)) return false;
+    for (auto& pm : field.party_members) {
+        if (!r.Fields(pm.vel_x, pm.vel_y, pm.vel_z, pm.timer, pm.wide_footprint, pm.height_offset_enabled,
+                      pm.poison_counter, pm.confusion_countdown))
+            return false;
+    }
+    for (auto& actor : field.actors) {
+        if (!r.Fields(actor.anim_script_id, actor.anim_pc, actor.interaction_flags, actor.option_flags,
+                      actor.record_type, actor.timer, actor.scale_flag, actor.scale_x, actor.scale_y))
+            return false;
+    }
+    return true;
+}
+
+// Pan origins accumulate in signed 16.16. Zoom instead rounds and clamps after each camera step.
+bool CanResumePan(const sim_field::FieldCameraState& cam) noexcept {
+    const auto& p = cam.pan;
+    const auto fits = [&](i64 origin, i64 step) { return std::in_range<i32>(origin + step * p.remaining_frames); };
+    if (!fits(p.origin_x_fixed, p.step_x_fixed) || !fits(p.origin_y_fixed, p.step_y_fixed) ||
+        !fits(p.origin_z_fixed, p.step_z_fixed))
+        return false;
+    if (!p.with_zoom) return true;
+    i64 zoom = cam.offset_z;
+    for (u32 i = 0u; i < p.remaining_frames; ++i) {
+        const auto next = zoom * sim_field::kCoordOne + p.zoom_vel_fixed;
+        if (!std::in_range<i32>(next)) return false;
+        zoom = static_cast<i16>(static_cast<u32>(next) >> static_cast<u32>(sim_field::kCoordShift));
+        if (p.zoom_vel_fixed < 0)
+            zoom = std::max<i64>(zoom, p.target_offset_z);
+        else
+            zoom = std::min<i64>(zoom, p.target_offset_z);
+    }
+    return true;
+}
+
+bool TransferCameraPan(auto& archive, auto& cam) {
+    auto& p = cam.pan;
+    const auto fields = [&] {
+        return archive.Fields(p.with_zoom, p.remaining_frames, p.origin_x_fixed, p.origin_y_fixed, p.origin_z_fixed,
+                              p.step_x_fixed, p.step_y_fixed, p.step_z_fixed, p.target_angle.vx, p.target_angle.vy,
+                              p.target_angle.vz, p.target_offset_z, p.zoom_vel_fixed);
+    };
+    if constexpr (std::is_same_v<decltype(archive), PodWriter&>) {
+        if (!CanResumePan(cam)) return false;
+        fields();
+        return true;
+    } else {
+        // The final target snap occurs one step after the counter reaches zero.
+        p.active = true;
+        return fields() && CanResumePan(cam);
+    }
+}
+
+// A route references the mounted setup row. No overlay bytes are embedded in a save.
+bool ValidRoute(const sim_field::FieldActorRecord& a, const sim_field::FieldMapGrid& map) {
+    constexpr u8 kRouteMode = 4u;
+    constexpr u8 kLongestLeg = 32u;
+    constexpr i32 kHeightRange = std::numeric_limits<u16>::max();
+    if (a.is_party_actor || a.mode != kRouteMode || a.direction >= 2u * sim_field::kFacingCount ||
+        a.move_mode >= sim_field::kRouteSpeedScaleCount || !sim_field::kRouteSpeedScale[a.move_mode] ||
+        a.script_steps >= sim_field::kFacingCount || a.timer > kLongestLeg || a.route->setup_index >= kMaxVecCount)
+        return false;
+    const auto inside = [](i64 start, i64 velocity, i64 frames, i32 cells) {
+        const i64 end = start + velocity * frames;
+        return std::min(start, end) >= 0 && std::max(start, end) < cells * sim_field::kCoordOne;
+    };
+    return inside(a.x_fixed, a.vel_x, a.timer, map.Width()) && inside(a.y_fixed, a.vel_y, a.timer, map.Height()) &&
+           a.vel_z >= -kHeightRange && a.vel_z <= kHeightRange;
+}
+
+bool WriteRoutes(PodWriter& w, const sim_field::FieldEngine& field) {
+    for (const auto& a : field.Actors().Values()) {
+        w.Val(a.route.has_value());
+        if (!a.route) continue;
+        if (!ValidRoute(a, field.Map())) return false;
+        w.Val(a.route->setup_index);
+        w.Val(a.route->pose_ticks);
+        w.Val(a.mode);
+        w.Val(a.move_mode);
+        w.Val(a.script_index);
+        w.Val(a.script_cursor);
+        w.Val(a.script_steps);
+        w.Val(a.vel_x);
+        w.Val(a.vel_y);
+        w.Val(a.vel_z);
+        w.Val(a.message_id);
+        w.Val(a.target_direction);
+        w.Val(a.voice_flags);
+    }
+    return true;
+}
+
+bool ReadRoutes(PodReader& r, StagedFieldData& field) {
+    bool found = false;
+    for (auto& a : field.actors) {
+        bool active = false;
+        if (!r.Val(active)) return false;
+        if (!active) continue;
+        found = true;
+        auto& route = a.route.emplace();
+        if (!r.Fields(route.setup_index, route.pose_ticks, a.mode, a.move_mode, a.script_index, a.script_cursor,
+                      a.script_steps, a.vel_x, a.vel_y, a.vel_z, a.message_id, a.target_direction, a.voice_flags) ||
+            !ValidRoute(a, field.map))
+            return false;
+    }
+    return found;
+}
+
+bool ReadFieldMap(PodReader& r, sim_field::FieldMapGrid& map) {
     u8 width = 0u;
     u8 height = 0u;
     u16 scroll_seat = 0u;
-    if (!r.Val(out.area_id) || !r.Val(out.game_flags) || !r.Val(width) || !r.Val(height) || !r.Val(scroll_seat)) {
-        return false;
-    }
-    if (width > 0u && height > 0u) {
-        out.map.Resize(width, height);
-        out.map.SetScrollSeat(scroll_seat);
-        const u32 total = static_cast<u32>(width) * static_cast<u32>(height);
-        for (u32 idx = 0u; idx < total; ++idx) {
-            auto* t = out.map.TileAt(static_cast<i32>(idx % width), static_cast<i32>(idx / width));
-            if (t == nullptr) return false;
-            for (auto& c : t->corners) {
-                if (!r.Val(c)) return false;
-            }
-            if (!r.Val(t->code) || !r.Val(t->grid) || !r.Val(t->height_offset)) return false;
-        }
-    }
-    if (!r.Val(out.cam.angle.vx) || !r.Val(out.cam.angle.vy) || !r.Val(out.cam.angle.vz) ||
-        !r.Val(out.cam.scroll_x_fixed) || !r.Val(out.cam.scroll_y_fixed) || !r.Val(out.cam.height) ||
-        !r.Val(out.cam.offset_x) || !r.Val(out.cam.offset_y) || !r.Val(out.cam.offset_z) ||
-        !r.Val(out.scenario.scenario_id) || !r.Val(out.scenario.flags) || !r.Val(out.scenario.mode) ||
-        !r.Val(out.scenario.staged_actor_slot) || !r.Val(out.scenario.step) || !r.Val(out.scenario.sub_step) ||
-        !r.Val(out.scenario.timer) || !r.Val(out.scenario.last_encounter_steps)) {
-        return false;
-    }
-    u32 pm_n = 0u;
-    if (!r.Val(pm_n) || pm_n > kMaxVecCount) return false;
-    out.party_members.resize(pm_n);
-    for (auto& pm : out.party_members) {
-        if (!r.Val(pm.slot) || !r.Val(pm.character_id) || !r.Val(pm.x_fixed) || !r.Val(pm.y_fixed) ||
-            !r.Val(pm.z_fixed) || !r.Val(pm.facing) || !r.Val(pm.speed_index) ||
-            !r.Enum(pm.motion_mode, sim_field::MemberMotionMode::Falling) || !r.Val(pm.hidden) ||
-            !r.Val(pm.offscreen)) {
-            return false;
-        }
-    }
-    u32 act_n = 0u;
-    if (!r.Val(act_n) || act_n > kMaxVecCount) return false;
-    out.actors.resize(act_n);
-    for (auto& a : out.actors) {
-        if (!r.Val(a.slot_index) || !r.Val(a.scene_record_id) || !r.Val(a.flags) || !r.Val(a.direction) ||
-            !r.Val(a.x_fixed) || !r.Val(a.y_fixed) || !r.Val(a.z_fixed) || !r.Val(a.mirror) || !r.Val(a.half_width) ||
-            !r.Val(a.half_height) || !r.Val(a.is_party_actor) || !r.Val(a.character_id)) {
-            return false;
-        }
+    if (!r.Fields(width, height, scroll_seat)) return false;
+    if (width == 0u || height == 0u) return true;
+    map.Resize(width, height);
+    map.SetScrollSeat(scroll_seat);
+    const u32 total = static_cast<u32>(width) * static_cast<u32>(height);
+    for (u32 idx = 0u; idx < total; ++idx) {
+        auto* tile = map.TileAt(static_cast<i32>(idx % width), static_cast<i32>(idx / width));
+        if (!tile || !r.Fields(tile->corners, tile->code, tile->grid, tile->height_offset)) return false;
     }
     return true;
+}
+
+bool ReadFieldState(PodReader& r, StagedFieldData& out) {
+    const auto read_member = [](PodReader& reader, sim_field::FieldPartyMember& pm) {
+        return reader.Fields(pm.slot, pm.character_id, pm.x_fixed, pm.y_fixed, pm.z_fixed, pm.facing, pm.speed_index) &&
+               reader.Enum(pm.motion_mode, sim_field::MemberMotionMode::Falling) &&
+               reader.Fields(pm.hidden, pm.offscreen);
+    };
+    const auto read_actor = [](PodReader& reader, sim_field::FieldActorRecord& a) {
+        return reader.Fields(a.slot_index, a.scene_record_id, a.flags, a.direction, a.x_fixed, a.y_fixed, a.z_fixed) &&
+               reader.Fields(a.mirror, a.half_width, a.half_height, a.is_party_actor, a.character_id);
+    };
+    auto& cam = out.cam;
+    auto& sc = out.scenario;
+    return r.Fields(out.area_id, out.game_flags) && ReadFieldMap(r, out.map) &&
+           r.Fields(cam.angle.vx, cam.angle.vy, cam.angle.vz, cam.scroll_x_fixed, cam.scroll_y_fixed, cam.height,
+                    cam.offset_x, cam.offset_y, cam.offset_z) &&
+           r.Fields(sc.scenario_id, sc.flags, sc.mode, sc.staged_actor_slot, sc.step, sc.sub_step, sc.timer,
+                    sc.last_encounter_steps) &&
+           r.Records(out.party_members, read_member) && r.Records(out.actors, read_actor);
 }
 
 struct StagedDialogueData {
@@ -848,16 +988,10 @@ void WriteDialogueState(PodWriter& w, const sim_world::DialogueStepState& ds) {
 }
 
 bool ReadDialogueState(PodReader& r, StagedDialogueData& ds) {
-    u32 ch_n = 0u;
-    if (!r.Enum(ds.mode, sim_world::DialogueStepMode::Finished) || !r.Val(ds.dialogue_id) || !r.Val(ds.i18n_key) ||
-        !r.Val(ds.resolved_text) || !r.Val(ch_n) || ch_n > kMaxVecCount) {
-        return false;
-    }
-    ds.choices.resize(ch_n);
-    for (auto& ch : ds.choices) {
-        if (!r.Val(ch)) return false;
-    }
-    return r.Val(ds.current_page) && r.Val(ds.revealed_clusters) && r.Val(ds.selected_choice);
+    return r.Enum(ds.mode, sim_world::DialogueStepMode::Finished) &&
+           r.Fields(ds.dialogue_id, ds.i18n_key, ds.resolved_text) &&
+           r.Records(ds.choices, [](PodReader& reader, Str& choice) { return reader.Val(choice); }) &&
+           r.Fields(ds.current_page, ds.revealed_clusters, ds.selected_choice);
 }
 
 void RestoreDialogueStepper(sim_world::DialogueStepper& dst, const StagedDialogueData& src) {
@@ -886,6 +1020,15 @@ void RestoreDialogueStepper(sim_world::DialogueStepper& dst, const StagedDialogu
             (void)dst.SelectChoice(static_cast<usize>(src.selected_choice));
         }
         if (dst.State().mode != sim_world::DialogueStepMode::Finished) dst.Confirm();
+    }
+}
+
+void WritePhaseStack(PodWriter& w, Span<const sim_world::PhaseEntry> entries) {
+    w.Val(static_cast<u32>(entries.size()));
+    for (const auto& entry : entries) {
+        w.Val(entry.phase);
+        w.Val(entry.context_id);
+        w.Val(entry.flags);
     }
 }
 
@@ -925,21 +1068,6 @@ void WritePhaseStates(PodWriter& w, const TitlePhaseState& t, const CampPhaseSta
     w.Val(e.credits_complete);
 }
 
-bool ReadPhaseStates(PodReader& r, TitlePhaseState& t, CampPhaseState& c, ShopPhaseState& s, BattlePhaseState& b,
-                     WorldMapPhaseState& wm, FairyVillagePhaseState& f, CutscenePhaseState& cs,
-                     EndingPhaseState& e) noexcept {
-    return r.Val(t.menu_cursor) && r.Val(t.elapsed_ticks) && r.Val(t.new_game_started) && r.Val(c.menu_cursor) &&
-           r.Val(c.rest_count) && r.Val(c.elapsed_ticks) && r.Val(s.selected_stock_index) && r.Val(s.sell_mode) &&
-           r.Val(s.transactions_completed) && r.Val(s.last_zenny_delta) && r.Val(s.elapsed_ticks) &&
-           r.Val(b.command_cursor) && r.Val(b.rounds_stepped) && r.Val(b.elapsed_ticks) &&
-           r.Val(b.pending_finish_ticks) && r.Val(wm.steps_taken) && r.Val(wm.elapsed_ticks) &&
-           r.Val(wm.field_counter) && r.Val(wm.last_encounter_triggered) && r.Val(wm.last_boat_arrived) &&
-           r.Val(f.selected_fairy_slot) && r.Val(f.selected_room_index) && r.Val(f.elapsed_ticks) &&
-           r.Val(f.village_ticks_run) && r.Val(cs.elapsed_ticks) && r.Val(cs.steps_executed) && r.Val(cs.completed) &&
-           r.Val(e.credits_tick) && r.Val(e.total_credits_ticks) && r.Val(e.scroll_progress) &&
-           r.Val(e.credits_complete);
-}
-
 void WriteProps(PodWriter& w, Span<const ChrysmCrystalProp> chrysm, Span<const DragonGeneProp> genes) {
     w.Val(static_cast<u32>(chrysm.size()));
     for (const auto& p : chrysm) {
@@ -969,34 +1097,161 @@ void WriteProps(PodWriter& w, Span<const ChrysmCrystalProp> chrysm, Span<const D
 }
 
 bool ReadProps(PodReader& r, std::vector<ChrysmCrystalProp>& chrysm, std::vector<DragonGeneProp>& genes) {
-    u32 chrysm_n = 0u;
-    if (!r.Val(chrysm_n) || chrysm_n > kMaxVecCount) return false;
-    chrysm.resize(chrysm_n);
-    for (auto& p : chrysm) {
-        if (!r.Val(p.entity_id) || !r.Val(p.position.x) || !r.Val(p.position.y) || !r.Val(p.position.z) ||
-            !r.Val(p.half_extents.x) || !r.Val(p.half_extents.y) || !r.Val(p.half_extents.z) ||
-            !r.Val(p.broken_shard) || !r.Val(p.albedo_tex_id) || !r.Val(p.normal_tex_id)) {
+    const auto read_crystal = [](PodReader& reader, ChrysmCrystalProp& p) {
+        return reader.Fields(p.entity_id, p.position.x, p.position.y, p.position.z) &&
+               reader.Fields(p.half_extents.x, p.half_extents.y, p.half_extents.z, p.broken_shard, p.albedo_tex_id,
+                             p.normal_tex_id);
+    };
+    const auto read_gene = [](PodReader& reader, DragonGeneProp& p) {
+        return reader.Fields(p.entity_id, p.gene_id, p.position.x, p.position.y, p.position.z) &&
+               reader.Fields(p.radius, p.reactivity, p.albedo_tex_id, p.normal_tex_id);
+    };
+    return r.Records(chrysm, read_crystal) && r.Records(genes, read_gene);
+}
+
+struct SessionPayload {
+    ::core::ByteSpan bytes;
+    u32 flags;
+};
+
+[[nodiscard]] Opt<SessionPayload> VerifiedPayload(::core::ByteSpan bytes) {
+    if (bytes.size() < kHeaderBytes) return std::nullopt;
+    const auto prefix = bytes.first(kPrefixBytes);
+    const auto payload = bytes.subspan(kHeaderBytes);
+    const u32 flags = ::core::LoadLe<u32>(prefix.data() + kFlagsOffset);
+    if ((flags & ~(kModernStateFlagVanilla | kFlagFieldMotion | kBattleContinuation | kCameraPan | kFieldRoutes)) !=
+            0u ||
+        ::core::LoadLe<u32>(prefix.data()) != kModernStateMagic ||
+        ::core::LoadLe<u32>(prefix.data() + kVersionOffset) != kModernStateVersion ||
+        ::core::LoadLe<u32>(prefix.data() + kPayloadSizeOffset) != payload.size())
+        return std::nullopt;
+    ::core::SHA256Hasher hasher;
+    hasher.Update(prefix);
+    hasher.Update(payload);
+    const auto digest = hasher.Finalize();
+    const auto stored = bytes.subspan(kPrefixBytes, ::core::kSha256DigestSize);
+    if (!::core::ConstantTimeEqual(stored, std::as_bytes(std::span{digest}))) return std::nullopt;
+    return SessionPayload{payload, flags};
+}
+
+struct StagedSessionHeader {
+    u64 tick_count = 0u;
+    u64 cut_epoch = 1u;
+    f64 accum_sec = 0.0;
+    u32 active_shop_id = 0u;
+    f32 time_of_day = kInitialTimeOfDay;
+    bool interior = false;
+    u32 rng_state = 1u;
+    EnhancementPolicy policy{};
+    std::vector<sim_world::PhaseEntry> phases;
+    TitlePhaseState title{};
+    CampPhaseState camp{};
+    ShopPhaseState shop{};
+    BattlePhaseState battle{};
+    WorldMapPhaseState world_map{};
+    FairyVillagePhaseState village{};
+    CutscenePhaseState cutscene{};
+    EndingPhaseState ending{};
+
+    bool Read(PodReader& r) {
+        const auto read_phase = [](PodReader& reader, sim_world::PhaseEntry& entry) {
+            return reader.Enum(entry.phase, sim_world::GamePhase::Ending) &&
+                   reader.Fields(entry.context_id, entry.flags);
+        };
+        constexpr RecordLimits kPhaseDepth{.minimum = 1u, .maximum = sim_world::PhaseStack::kDefaultMaxDepth};
+        if (!r.Fields(tick_count, cut_epoch, accum_sec, active_shop_id, time_of_day, interior, rng_state) ||
+            !ReadPolicy(r, policy) || !r.Records(phases, read_phase, kPhaseDepth)) {
             return false;
         }
+        return r.Fields(title.menu_cursor, title.elapsed_ticks, title.new_game_started) &&
+               r.Fields(camp.menu_cursor, camp.rest_count, camp.elapsed_ticks) &&
+               r.Fields(shop.selected_stock_index, shop.sell_mode, shop.transactions_completed, shop.last_zenny_delta,
+                        shop.elapsed_ticks) &&
+               r.Fields(battle.command_cursor, battle.rounds_stepped, battle.elapsed_ticks,
+                        battle.pending_finish_ticks) &&
+               r.Fields(world_map.steps_taken, world_map.elapsed_ticks, world_map.field_counter,
+                        world_map.last_encounter_triggered, world_map.last_boat_arrived) &&
+               r.Fields(village.selected_fairy_slot, village.selected_room_index, village.elapsed_ticks,
+                        village.village_ticks_run) &&
+               r.Fields(cutscene.elapsed_ticks, cutscene.steps_executed, cutscene.completed) &&
+               r.Fields(ending.credits_tick, ending.total_credits_ticks, ending.scroll_progress,
+                        ending.credits_complete);
     }
-    u32 gene_n = 0u;
-    if (!r.Val(gene_n) || gene_n > kMaxVecCount) return false;
-    genes.resize(gene_n);
-    for (auto& p : genes) {
-        if (!r.Val(p.entity_id) || !r.Val(p.gene_id) || !r.Val(p.position.x) || !r.Val(p.position.y) ||
-            !r.Val(p.position.z) || !r.Val(p.radius) || !r.Val(p.reactivity) || !r.Val(p.albedo_tex_id) ||
-            !r.Val(p.normal_tex_id)) {
-            return false;
+
+    bool RestorePhases(sim_world::PhaseStack& stack) const {
+        const auto& root = phases.front();
+        if (root.flags != 0u) {
+            const auto replace =
+                stack.Execute({sim_world::PhaseTransitionOp::Replace, root.phase, root.context_id, root.flags});
+            if (!replace.executed) return false;
         }
+        for (usize i = 1u; i < phases.size(); ++i) {
+            const auto& entry = phases[i];
+            const auto push =
+                stack.Execute({sim_world::PhaseTransitionOp::Push, entry.phase, entry.context_id, entry.flags});
+            if (!push.executed) return false;
+        }
+        return true;
     }
-    return true;
+};
+
+struct StagedSessionBody {
+    sim_party::PartySimulationState party{};
+    sim_world::WorldNavState world{};
+    sim_battle::BattleState battle{};
+    sim_minigames::FishingState fishing{};
+    sim_minigames::FairyVillageState village{};
+    StagedFieldData field{};
+    StagedDialogueData dialogue{};
+    std::vector<ChrysmCrystalProp> chrysm{};
+    std::vector<DragonGeneProp> genes{};
+
+    bool Read(PodReader& r, u32 flags) {
+        return ReadPartyState(r, party) && ReadWorldState(r, world) && ReadBattleState(r, battle) &&
+               ReadFishingState(r, fishing) && ReadFairyVillageState(r, village) && ReadFieldState(r, field) &&
+               ReadDialogueState(r, dialogue) && ReadProps(r, chrysm, genes) &&
+               ((flags & kFlagFieldMotion) == 0u || ReadFieldMotion(r, field)) &&
+               ((flags & kBattleContinuation) == 0u || ReadBattleContinuation(r, battle)) &&
+               ((flags & kCameraPan) == 0u || TransferCameraPan(r, field.cam)) &&
+               ((flags & kFieldRoutes) == 0u || ((flags & kFlagFieldMotion) && ReadRoutes(r, field))) &&
+               r.Remaining() == 0u;
+    }
+
+    ActorCaptureContext ActorSources(const sim_field::FieldEngine& restored_field,
+                                     const data::PrototypeCatalog& catalog) const {
+        return {
+            .field = &restored_field,
+            .battle = &battle,
+            .fishing = &fishing,
+            .party = &party,
+            .world_nav = &world,
+            .fairy_village = &village,
+            .catalog = &catalog,
+        };
+    }
+};
+
+sim_field::FieldEngine RestoreField(StagedFieldData&& src) {
+    // Load without the previous area's services, pending events or actor limits.
+    sim_field::FieldEngine field{};
+    const i32 sx = src.party_members.empty() ? 0 : src.party_members[0u].x_fixed;
+    const i32 sy = src.party_members.empty() ? 0 : src.party_members[0u].y_fixed;
+    const u8 sf = src.party_members.empty() ? 0u : src.party_members[0u].facing;
+    (void)field.LoadArea(src.area_id, std::move(src.map), sx, sy, sf);
+    field.SetGameFlags(src.game_flags);
+    field.Camera().State() = src.cam;
+    field.Sequencer().State() = src.scenario;
+    field.PartyMembers() = std::move(src.party_members);
+    for (const auto& a : src.actors) (void)field.Actors().Spawn(a);
+    return field;
 }
 
 } // namespace
 
 bool ModernGameSession::SerializeModernState(std::vector<::core::byte>& out_bytes) const {
     std::vector<::core::byte> payload;
-    payload.reserve(2048u);
+    constexpr usize kInitialPayloadBytes = 2048u;
+    payload.reserve(kInitialPayloadBytes);
     PodWriter w(payload);
 
     // Leading tick_count matches DecompGameHost::LoadPodFallbackSnapshot('OBM3') header preview.
@@ -1009,14 +1264,7 @@ bool ModernGameSession::SerializeModernState(std::vector<::core::byte>& out_byte
     w.Val(m_rng.state);
     WritePolicy(w, m_policy);
 
-    const auto entries = m_phases.Entries();
-    w.Val(static_cast<u32>(entries.size()));
-    for (const auto& entry : entries) {
-        w.Val(entry.phase);
-        w.Val(entry.context_id);
-        w.Val(entry.flags);
-    }
-
+    WritePhaseStack(w, m_phases.Entries());
     WritePhaseStates(w, m_title_state, m_camp_state, m_shop_state, m_battle_state, m_world_map_state,
                      m_fairy_village_state, m_cutscene_state, m_ending_state);
     WritePartyState(w, m_party);
@@ -1027,14 +1275,29 @@ bool ModernGameSession::SerializeModernState(std::vector<::core::byte>& out_byte
     WriteFieldState(w, m_field);
     WriteDialogueState(w, m_dialogue.State());
     WriteProps(w, m_chrysm_props, m_dragon_gene_props);
+    WriteFieldMotion(w, m_field, m_walk_ticks);
+    u32 flags = kFlagFieldMotion | (m_policy.IsVanilla() ? kModernStateFlagVanilla : 0u);
+    if (!m_battle.State().combatants.empty()) {
+        flags |= kBattleContinuation;
+        if (!WriteBattleContinuation(w, m_battle.State())) return false;
+    }
+
+    if (m_field.Camera().State().pan.active) {
+        flags |= kCameraPan;
+        if (!TransferCameraPan(w, m_field.Camera().State())) return false;
+    }
+
+    if (std::ranges::any_of(m_field.Actors().Values(), [](const auto& a) { return a.route.has_value(); })) {
+        flags |= kFieldRoutes;
+        if (!WriteRoutes(w, m_field)) return false;
+    }
 
     if (payload.size() > std::numeric_limits<u32>::max()) return false;
-    std::array<::core::byte, 16u> prefix{};
-    const u32 flags = m_policy.IsVanilla() ? kModernStateFlagVanilla : 0u;
-    ::core::StoreLe<u32>(prefix.data() + 0u, kModernStateMagic);
-    ::core::StoreLe<u32>(prefix.data() + 4u, kModernStateVersion);
-    ::core::StoreLe<u32>(prefix.data() + 8u, flags);
-    ::core::StoreLe<u32>(prefix.data() + 12u, static_cast<u32>(payload.size()));
+    std::array<::core::byte, kPrefixBytes> prefix{};
+    ::core::StoreLe<u32>(prefix.data(), kModernStateMagic);
+    ::core::StoreLe<u32>(prefix.data() + kVersionOffset, kModernStateVersion);
+    ::core::StoreLe<u32>(prefix.data() + kFlagsOffset, flags);
+    ::core::StoreLe<u32>(prefix.data() + kPayloadSizeOffset, static_cast<u32>(payload.size()));
 
     ::core::SHA256Hasher hasher{};
     hasher.Update(::core::ByteSpan{prefix.data(), prefix.size()});
@@ -1051,126 +1314,71 @@ bool ModernGameSession::SerializeModernState(std::vector<::core::byte>& out_byte
 }
 
 bool ModernGameSession::DeserializeModernState(::core::Span<const ::core::byte> bytes) {
-    if (bytes.size() < kHeaderBytes) return false;
-    const u32 magic = ::core::LoadLe<u32>(bytes.data() + 0u);
-    const u32 version = ::core::LoadLe<u32>(bytes.data() + 4u);
-    const u32 payload_size = ::core::LoadLe<u32>(bytes.data() + 12u);
-    if (magic != kModernStateMagic || version != kModernStateVersion) return false;
-    if (static_cast<usize>(payload_size) != bytes.size() - kHeaderBytes) return false;
+    return DeserializeModernStateIf(bytes, {});
+}
 
-    const ::core::ByteSpan prefix = bytes.subspan(0u, 16u);
-    const ::core::ByteSpan stored_digest = bytes.subspan(16u, ::core::kSha256DigestSize);
-    const ::core::ByteSpan payload = bytes.subspan(kHeaderBytes, payload_size);
+bool ModernGameSession::DeserializeModernStateIf(::core::Span<const ::core::byte> bytes,
+                                                 const std::function<bool(u16)>& prepare_area) {
+    const auto payload = VerifiedPayload(bytes);
+    if (!payload) return false;
+    PodReader r(payload->bytes);
+    StagedSessionHeader header{};
+    if (!header.Read(r)) return false;
 
-    ::core::SHA256Hasher hasher{};
-    hasher.Update(prefix);
-    hasher.Update(payload);
-    const ::core::SHA256Digest computed = hasher.Finalize();
-    const ::core::ByteSpan computed_span{reinterpret_cast<const ::core::byte*>(computed.data()), computed.size()};
-    if (!::core::ConstantTimeEqual(stored_digest, computed_span)) return false;
+    StagedSessionBody body{};
+    if (!body.Read(r, payload->flags)) return false;
 
-    PodReader r(payload);
-    u64 tick_count = 0u;
-    u64 cut_epoch = 1u;
-    f64 accum_sec = 0.0;
-    u32 active_shop_id = 0u;
-    f32 time_of_day = 0.35f;
-    bool interior = false;
-    u32 rng_state = 1u;
-    EnhancementPolicy policy{};
-    if (!r.Val(tick_count) || !r.Val(cut_epoch) || !r.Val(accum_sec) || !r.Val(active_shop_id) || !r.Val(time_of_day) ||
-        !r.Val(interior) || !r.Val(rng_state) || !ReadPolicy(r, policy)) {
-        return false;
-    }
+    const auto& root = header.phases.front();
+    sim_world::PhaseStack staged_phases(root.phase, root.context_id);
+    if (!header.RestorePhases(staged_phases)) return false;
+    auto field = RestoreField(std::move(body.field));
+    auto dialogue = m_dialogue;
+    RestoreDialogueStepper(dialogue, body.dialogue);
+    auto context = body.ActorSources(field, m_catalog);
+    context.phase = staged_phases.Current();
+    if (header.policy.hd_lighting && context.phase == sim_world::GamePhase::Battle) context.field = nullptr;
+    context.tick = header.tick_count;
+    // A restore can replay the same tick before the next draw. Keep renderer history local to the live session.
+    context.cut_epoch = m_curr_actors.cut_epoch + 1u;
+    auto actors = SceneProjector::CaptureActors(context);
+    auto previous = actors;
+    if (prepare_area && !prepare_area(field.CurrentAreaId())) return false;
 
-    u32 phase_count = 0u;
-    if (!r.Val(phase_count) || phase_count == 0u || phase_count > sim_world::PhaseStack::kDefaultMaxDepth) return false;
-    std::vector<sim_world::PhaseEntry> phase_entries(phase_count);
-    for (auto& e : phase_entries) {
-        if (!r.Enum(e.phase, sim_world::GamePhase::Ending) || !r.Val(e.context_id) || !r.Val(e.flags)) return false;
-    }
-
-    TitlePhaseState title_s{};
-    CampPhaseState camp_s{};
-    ShopPhaseState shop_s{};
-    BattlePhaseState battle_s{};
-    WorldMapPhaseState world_map_s{};
-    FairyVillagePhaseState fairy_s{};
-    CutscenePhaseState cutscene_s{};
-    EndingPhaseState ending_s{};
-    sim_party::PartySimulationState party_s{};
-    sim_world::WorldNavState world_s{};
-    sim_battle::BattleState b_s{};
-    sim_minigames::FishingState f_s{};
-    sim_minigames::FairyVillageState fv_s{};
-    StagedFieldData field_s{};
-    StagedDialogueData dlg_s{};
-    std::vector<ChrysmCrystalProp> chrysm_s{};
-    std::vector<DragonGeneProp> gene_s{};
-
-    if (!ReadPhaseStates(r, title_s, camp_s, shop_s, battle_s, world_map_s, fairy_s, cutscene_s, ending_s) ||
-        !ReadPartyState(r, party_s) || !ReadWorldState(r, world_s) || !ReadBattleState(r, b_s) ||
-        !ReadFishingState(r, f_s) || !ReadFairyVillageState(r, fv_s) || !ReadFieldState(r, field_s) ||
-        !ReadDialogueState(r, dlg_s) || !ReadProps(r, chrysm_s, gene_s) || r.Remaining() != 0u) {
-        return false;
-    }
-
-    sim_world::PhaseStack staged_phases(phase_entries[0u].phase, phase_entries[0u].context_id);
-    if (phase_entries[0u].flags != 0u) {
-        const auto rep = staged_phases.Execute({sim_world::PhaseTransitionOp::Replace, phase_entries[0u].phase,
-                                                phase_entries[0u].context_id, phase_entries[0u].flags});
-        if (!rep.executed) return false;
-    }
-    for (usize i = 1u; i < phase_entries.size(); ++i) {
-        const auto push = staged_phases.Execute({sim_world::PhaseTransitionOp::Push, phase_entries[i].phase,
-                                                 phase_entries[i].context_id, phase_entries[i].flags});
-        if (!push.executed) return false;
-    }
-
-    m_policy = policy;
-    m_tick_count = tick_count;
-    m_cut_epoch = cut_epoch;
-    m_accumulator_sec = accum_sec;
-    m_active_shop_id = active_shop_id;
-    m_time_of_day = time_of_day;
-    m_interior = interior;
-    m_rng.Seed(rng_state);
+    m_policy = header.policy;
+    m_tick_count = header.tick_count;
+    m_cut_epoch = header.cut_epoch;
+    m_accumulator_sec = header.accum_sec;
+    m_active_shop_id = header.active_shop_id;
+    m_time_of_day = header.time_of_day;
+    m_interior = header.interior;
+    m_rng.Seed(header.rng_state);
     m_phases = std::move(staged_phases);
-    m_title_state = title_s;
-    m_camp_state = camp_s;
-    m_shop_state = shop_s;
-    m_battle_state = battle_s;
-    m_world_map_state = world_map_s;
-    m_fairy_village_state = fairy_s;
-    m_cutscene_state = cutscene_s;
-    m_ending_state = ending_s;
-    m_party = std::move(party_s);
-    m_world.State() = std::move(world_s);
-    m_battle.MutableState() = std::move(b_s);
-    m_fishing.MutableState() = std::move(f_s);
-    m_fairy_village.MutableState() = std::move(fv_s);
+    m_title_state = header.title;
+    m_camp_state = header.camp;
+    m_shop_state = header.shop;
+    m_battle_state = header.battle;
+    m_world_map_state = header.world_map;
+    m_fairy_village_state = header.village;
+    m_cutscene_state = header.cutscene;
+    m_ending_state = header.ending;
+    m_party = std::move(body.party);
+    m_world.State() = body.world;
+    m_battle.MutableState() = std::move(body.battle);
+    m_fishing.MutableState() = std::move(body.fishing);
+    m_fairy_village.MutableState() = std::move(body.village);
 
-    m_field.BindServices({});
-    const i32 sx = field_s.party_members.empty() ? 0 : field_s.party_members[0u].x_fixed;
-    const i32 sy = field_s.party_members.empty() ? 0 : field_s.party_members[0u].y_fixed;
-    const u8 sf = field_s.party_members.empty() ? 0u : field_s.party_members[0u].facing;
-    (void)m_field.LoadArea(field_s.area_id, std::move(field_s.map), sx, sy, sf);
-    m_field.SetGameFlags(field_s.game_flags);
-    m_field.Camera().State() = field_s.cam;
-    m_field.Sequencer().State() = field_s.scenario;
-    m_field.PartyMembers() = std::move(field_s.party_members);
-    m_field.Actors().Clear();
-    for (auto& a : field_s.actors) (void)m_field.Actors().Spawn(std::move(a));
+    m_walk_ticks = body.field.walk_ticks;
+    m_field = std::move(field);
+    m_dialogue = std::move(dialogue);
+    m_curr_actors = std::move(actors);
+    m_prev_actors = std::move(previous);
 
-    m_chrysm_props = std::move(chrysm_s);
-    m_dragon_gene_props = std::move(gene_s);
+    m_chrysm_props = std::move(body.chrysm);
+    m_dragon_gene_props = std::move(body.genes);
     m_pending_field_audio.clear();
     m_pending_fishing_audio.clear();
 
     SyncSubsystemPolicies();
-    RestoreDialogueStepper(m_dialogue, dlg_s);
-    RefreshActorSnapshot();
-    m_prev_actors = m_curr_actors;
     return true;
 }
 

@@ -5,12 +5,6 @@
 namespace bof3::bridge {
 namespace {
 
-// PresentationPhase values matching client renderer contracts.
-constexpr u8 kPhaseOverworld = 0u;
-constexpr u8 kPhaseBattle = 2u;
-constexpr u8 kPhaseCasting = 3u;
-constexpr u8 kPhaseCamp = 4u;
-
 constexpr u8 kWeatherDust = 5u;
 constexpr f32 kDesertDustIntensity = 0.30f;
 constexpr f32 kInteriorBattleMinZ = 0.22f;
@@ -103,13 +97,13 @@ BiomeLightingProfile ResolveBiomeLightingProfile(const FieldEnvironment& field) 
     auto out = kProfiles[static_cast<core::usize>(ResolveFamily(field))];
     out.interior = !psx::ReceivesSunlight(region);
     if (battle) {
-        out.phase = casting ? kPhaseCasting : kPhaseBattle;
+        out.phase = casting ? sdk::PresentationPhase::Casting : sdk::PresentationPhase::Battle;
         // A positive Z component keeps a raised silhouette on its support plane.
         out.sun_min_z = out.interior ? kInteriorBattleMinZ : kExteriorBattleMinZ;
     } else if (region == SceneMap) {
-        out.phase = kPhaseOverworld;
+        out.phase = sdk::PresentationPhase::Overworld;
     } else if (region == SceneCamp) {
-        out.phase = kPhaseCamp;
+        out.phase = sdk::PresentationPhase::Camp;
     } else if (region == SceneDesert) {
         out.weather_kind = kWeatherDust;
         out.weather_intensity = kDesertDustIntensity;

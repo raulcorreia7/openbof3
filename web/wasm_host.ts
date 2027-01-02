@@ -1,7 +1,16 @@
 // Typed bindings over the Emscripten `createEngine` module exported by host_web.js.
 import type { ArchiveVFS } from "./archive_extractor.ts";
 import type { RendererKind, SaveVFS } from "./sources_loader.ts";
-import { WEB_VERTEX_FLOATS, type ClearColor, type WebGpuFramePresenter } from "./webgpu_presenter.ts";
+import {
+  type ClearColor,
+  WEB_DRAW_WORDS,
+  WEB_LIGHT_FLOATS,
+  WEB_LIT_FLOATS,
+  WEB_SAMPLED_FLOATS,
+  WEB_TEXTURE_WORDS,
+  WEB_VERTEX_FLOATS,
+  type WebGpuFramePresenter,
+} from "./webgpu_presenter.ts";
 
 export interface EmscriptenWebFS extends ArchiveVFS, SaveVFS {
   analyzePath(path: string): { exists: boolean };
@@ -79,11 +88,16 @@ interface RawWebWasmModule {
   _host_web_sync_saves(): void;
   _host_web_shutdown(): void;
   _host_web_frame_vertices_ptr?: () => number;
+  _host_web_sampled_frame_ptr?: () => number;
+  _host_web_frame_lighting_ptr?: () => number;
+  _host_web_frame_scissor_ptr?: () => number;
   _host_web_frame_vertex_count?: () => number;
   _host_web_frame_clear_color_ptr?: () => number;
   _host_web_frame_batches_ptr?: () => number;
   _host_web_frame_batch_count?: () => number;
   _host_web_reset?: () => void;
+  _host_web_embed_reply?: () => number;
+  _host_web_mount_disc_image?: (size: number) => number;
   _host_web_quick_save?: (slot: number) => number;
   _host_web_quick_load?: (slot: number) => number;
   _host_web_set_muted?: (muted: number) => void;
@@ -129,36 +143,66 @@ function readClearColor(heap: Float32Array, ptr: number): ClearColor {
   return [heap[base] ?? 0.06, heap[base + 1] ?? 0.09, heap[base + 2] ?? 0.13, heap[base + 3] ?? 1.0];
 }
 
-function readVertices(heap: Float32Array, ptr: number, count: number): Float32Array {
-  if (ptr <= 0 || count <= 0) return new Float32Array(0);
-  const base = ptr >> 2;
-  return heap.subarray(base, base + count * WEB_VERTEX_FLOATS);
+// Each export can grow WASM memory. Resolve all pointers before borrowing either heap view.
+function renderColorFrame(
+  raw: RawWebWasmModule,
+  presenter: WebGpuFramePresenter,
+  { count, drawCount, clear }: { count: number; drawCount: number; clear: number },
+): boolean {
+  const colors = raw._host_web_frame_vertices_ptr?.();
+  const first = (raw._host_web_frame_batches_ptr?.() ?? 0) >>> 2;
+  const floats = raw.HEAPF32;
+  if (!floats || colors === undefined) return false;
+  const base = colors >>> 2;
+  return presenter.render(
+    floats.subarray(base, base + count * WEB_VERTEX_FLOATS),
+    count,
+    readClearColor(floats, clear),
+    first ? raw.HEAPU32?.subarray(first, first + drawCount * 3) : undefined,
+  );
 }
 
-function readBatches(raw: RawWebWasmModule): Uint32Array | undefined {
-  const heap = raw.HEAPU32;
-  const ptrFn = raw._host_web_frame_batches_ptr;
-  const countFn = raw._host_web_frame_batch_count;
-  if (!heap || !ptrFn || !countFn) return undefined;
-  const count = countFn();
-  const ptr = ptrFn();
-  if (ptr <= 0 || count <= 0) return undefined;
-  const base = ptr >> 2;
-  return heap.subarray(base, base + count * 3);
+function readSceneVertices(words: Uint32Array, floats: Float32Array, frame: number, lit: number, count: number) {
+  const start = words[lit || frame] >>> 2;
+  const stride = lit ? WEB_LIT_FLOATS : WEB_SAMPLED_FLOATS;
+  const end = start + count * stride;
+  if ((!start && count) || end > floats.length) return undefined;
+  const vertices = floats.subarray(start, end);
+  if (!lit) return { vertices };
+  const lights = words[lit + 1] >>> 2;
+  if (!lights || lights + WEB_LIGHT_FLOATS > floats.length) return undefined;
+  return { vertices, lighting: floats.subarray(lights, lights + WEB_LIGHT_FLOATS) };
 }
 
 function renderFrame(raw: RawWebWasmModule, presenter: WebGpuFramePresenter): boolean {
-  const heap = raw.HEAPF32;
-  const countFn = raw._host_web_frame_vertex_count;
-  const ptrFn = raw._host_web_frame_vertices_ptr;
-  const clearFn = raw._host_web_frame_clear_color_ptr;
-  if (!heap || !countFn || !ptrFn || !clearFn) return false;
-  const count = countFn();
+  const count = raw._host_web_frame_vertex_count?.();
+  const drawCount = raw._host_web_frame_batch_count?.() ?? 0;
+  const clear = raw._host_web_frame_clear_color_ptr?.();
+  if (count === undefined || clear === undefined) return false;
+  const frame = (raw._host_web_sampled_frame_ptr?.() ?? 0) >>> 2;
+  if (!frame) return renderColorFrame(raw, presenter, { count, drawCount, clear });
+  const clip = (raw._host_web_frame_scissor_ptr?.() ?? 0) >>> 2;
+  const lit = (raw._host_web_frame_lighting_ptr?.() ?? 0) >>> 2;
+  const floats = raw.HEAPF32;
+  const words = raw.HEAPU32;
+  if (!floats || !words || Math.max(frame + 4, clip + 4, lit + 2) > words.length) return false;
+  const scene = readSceneVertices(words, floats, frame, lit, count);
+  if (!scene) return false;
+  const draws = words[frame + 1] >>> 2;
+  const textures = words[frame + 2] >>> 2;
+  const textureWords = words[frame + 3] * WEB_TEXTURE_WORDS;
+  if (draws + drawCount * WEB_DRAW_WORDS > words.length || textures + textureWords > words.length) return false;
   return presenter.render(
-    readVertices(heap, ptrFn(), count),
+    scene.vertices,
     count,
-    readClearColor(heap, clearFn()),
-    readBatches(raw),
+    readClearColor(floats, clear),
+    {
+      draws: words.subarray(draws, draws + drawCount * WEB_DRAW_WORDS),
+      textures: words.subarray(textures, textures + textureWords),
+      heap: new Uint8Array(words.buffer),
+      scissor: clip ? words.subarray(clip, clip + 4) : undefined,
+      lighting: scene.lighting,
+    },
   );
 }
 
@@ -192,7 +236,13 @@ export function bindWasmModule(raw: RawWebWasmModule): WebHostBindings {
     syncSaves: () => raw._host_web_sync_saves(),
     statusJson: () => raw.UTF8ToString(raw._host_web_status_json()),
     renderToWebGpu: (presenter) => renderFrame(raw, presenter),
-    dispatchEmbed: (json) => callString(raw, "host_web_dispatch_embed_message", json, "{}"),
+    dispatchEmbed(json) {
+      const reply = callString(raw, "host_web_dispatch_embed_message", json, "");
+      if (reply) return reply;
+      // Retrieve the completed reply without executing a fiber-backed preview twice.
+      const ptr = raw._host_web_embed_reply?.();
+      return ptr ? raw.UTF8ToString(ptr) : "";
+    },
     execDevCommand: (command) => callString(raw, "host_web_exec_dev_command", command, "{}"),
     reset(): boolean {
       raw._host_web_reset?.();

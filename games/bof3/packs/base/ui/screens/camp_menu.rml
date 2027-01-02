@@ -3,72 +3,50 @@
     <title>Camp Menu</title>
     <link type="text/rcss" href="../styles/tokens.rcss" />
     <link type="text/rcss" href="../styles/overlay_skin.rcss" />
-    <link type="text/template" href="../components/panel.rml" />
-    <link type="text/template" href="../components/portrait_card.rml" />
-    <link type="text/template" href="../components/item_row.rml" />
-    <link type="text/template" href="../components/key_hint.rml" />
-    <link type="text/template" href="../components/toast_stack.rml" />
+    <style>
+        body { margin: 0; padding: 0; pointer-events: none; }
+        #camp-menu, #camp-menu img { position: absolute; top: 0; left: 0; }
+        #camp-menu img.dim { image-color: #7f7f7f; }
+        #camp-menu { left: 50%; margin-left: -66.666667vh; right: auto; bottom: auto; overflow: visible; }
+        #camp-panel { position: absolute; top: 5%; left: 0; right: 0; margin: auto; width: 864dp; max-width: 90%; max-height: 90%; overflow-y: auto; }
+        #camp-panel .ui-tab { padding: 8dp 24dp; }
+        #camp-panel .ui-meta-row { justify-content: space-between; }
+    </style>
 </head>
 <body data-model="bof3_ui">
-    <ui-focus-scope id="camp-scope">
-        <div id="camp-menu" class="ui-panel">
-            <div class="ui-help-bar">
-                <div class="ui-panel-header">{{camp.label.title}} - {{camp.active_tab}}</div>
-                <span class="ui-muted">{{camp.area_name}}</span>
-                <span class="ui-badge ui-numeric">{{field.label.zenny}}: {{camp.currency | comma}}</span>
-                <span class="ui-muted ui-numeric">{{camp.play_clock}}</span>
-            </div>
-            <div class="ui-actions-row">
-                <button id="camp-tab-party" data-action="camp.tab_status" class="ui-touch-target" nav-up="auto" nav-down="camp-party-grid" nav-left="camp-close" nav-right="camp-tab-items">{{camp.label.party}}</button>
-                <button id="camp-tab-items" data-action="camp.tab_item" class="ui-touch-target" nav-up="auto" nav-down="camp-item-list" nav-left="camp-tab-party" nav-right="camp-tab-genes">{{camp.label.items}}</button>
-                <button id="camp-tab-genes" data-action="camp.tab_skill" class="ui-touch-target" nav-up="auto" nav-down="camp-gene-list" nav-left="camp-tab-items" nav-right="camp-tab-saves">{{camp.label.genes}}</button>
-                <button id="camp-tab-saves" data-action="camp.tab_config" class="ui-touch-target" nav-up="auto" nav-down="camp-save-slots" nav-left="camp-tab-genes" nav-right="camp-close">{{camp.label.saves}}</button>
-                <button id="camp-close" data-action="camp.close" class="ui-touch-target" nav-up="auto" nav-down="camp-party-grid" nav-left="camp-tab-saves" nav-right="camp-tab-party">
-                    <ui-glyph action="cancel"></ui-glyph>{{camp.label.close}}
-                </button>
-            </div>
-
-            <div id="camp-party-grid" class="ui-roster-grid">
-                <div data-for="member : party" class="ui-portrait-card">
-                    <div class="ui-portrait-frame">
-                        <img class="ui-portrait-img" data-attr-src="member.portrait_src" data-if="member.portrait_src != ''" />
-                        <span data-if="member.portrait_src == ''">{{member.portrait_tag}}</span>
-                    </div>
-                    <div class="ui-stat-bar">
-                        <span>{{member.name}} (Lv.{{member.level}})</span>
-                        <span class="ui-muted ui-numeric">HP {{member.hp}} / {{member.max_hp}} | AP {{member.ap}} / {{member.max_ap}}</span>
-                        <ui-progress class="ui-progress-hp" data-attr-value="member.hp" data-attr-max="member.max_hp"></ui-progress>
-                        <ui-progress class="ui-progress-ap" data-attr-value="member.ap" data-attr-max="member.max_ap"></ui-progress>
-                    </div>
+    <div id="camp-menu" data-if="!menu.text_layout &amp;&amp; camp.ready">
+        <img data-for="tile : camp.tiles" data-attr-src="tile.src" data-attr-rect="tile.rect"
+             data-class-dim="tile.dim"
+             data-style-left="tile.x / 2.4 + 'vh'" data-style-top="tile.y / 2.4 + 'vh'"
+             data-style-width="tile.w / 2.4 + 'vh'" data-style-height="tile.h / 2.4 + 'vh'" />
+    </div>
+    <div id="camp-panel" class="ui-panel" data-if="menu.text_layout &amp;&amp; camp.ready">
+        <div class="ui-help-bar">
+            <span class="ui-panel-header">{{camp.label.title}}</span>
+            <span>{{camp.area_name}}</span>
+            <span class="ui-numeric">{{camp.currency | comma}} {{field.label.zenny}}</span>
+            <span class="ui-numeric">{{camp.play_clock}}</span>
+        </div>
+        <div class="ui-tab-list">
+            <span data-for="command : camp.commands" class="ui-tab"
+                  data-class-is-active="command.selected" data-class-ui-muted="command.disabled">{{command.name}}</span>
+        </div>
+        <div class="ui-roster-grid">
+            <div data-for="member : party" class="ui-portrait-card">
+                <div class="ui-stat-bar">
+                    <div class="ui-meta-row"><span>{{member.name}}</span><span>Lv {{member.level}}</span></div>
+                    <span class="ui-numeric">HP {{member.hp}} / {{member.max_hp}} | AP {{member.ap}} / {{member.max_ap}}</span>
                 </div>
-            </div>
-
-            <div id="camp-item-list">
-                <div class="ui-actions-row">
-                    <button data-action="camp.item_cat_0" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">{{camp.label.cat_0}}</button>
-                    <button data-action="camp.item_cat_1" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">{{camp.label.cat_1}}</button>
-                    <button data-action="camp.item_cat_2" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">{{camp.label.cat_2}}</button>
-                    <button data-action="camp.item_cat_3" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">{{camp.label.cat_3}}</button>
-                    <button data-action="camp.item_cat_4" class="ui-touch-target" nav-up="camp-tab-items" nav-down="auto" nav-left="auto" nav-right="auto">{{camp.label.cat_4}}</button>
-                </div>
-                <button data-for="item : camp.items" data-action="camp.confirm" data-attr-value="item.id" class="ui-item-row ui-touch-target" nav-up="camp-tab-items" nav-down="camp-gene-list" nav-left="auto" nav-right="auto">
-                    <span>{{item.name}}</span>
-                    <span class="ui-muted ui-numeric">x{{item.qty}}</span>
-                </button>
-            </div>
-
-            <div id="camp-gene-list" class="ui-roster-grid" data-if="camp.genes.size > 0">
-                <button data-for="gene : camp.genes" data-action="camp.confirm" data-attr-value="gene.id" class="ui-touch-target" nav-up="camp-tab-genes" nav-down="camp-save-slots" nav-left="auto" nav-right="auto">{{gene.name}} ({{gene.ap_cost}} AP)</button>
-            </div>
-
-            <div id="camp-save-slots">
-                <button data-for="slot : save_slots" data-action="camp-save-slot" data-attr-value="slot.index" class="ui-item-row ui-touch-target" nav-up="camp-tab-saves" nav-down="auto" nav-left="auto" nav-right="auto">
-                    <span>Slot {{slot.index}}: {{slot.label}}</span>
-                    <span class="ui-badge ui-save-diff-badge" data-if="slot.mod_diff_count > 0">Mod diff: {{slot.mod_diff_count}}</span>
-                </button>
             </div>
         </div>
-    </ui-focus-scope>
-    <ui-toast-stack id="camp-toasts" />
+        <div data-if="camp.genes.size > 0">
+            <div class="ui-panel-header">{{camp.label.genes}}</div>
+            <div class="ui-roster-grid"><span data-for="gene : camp.genes">{{gene.name}} ({{gene.ap_cost}} AP)</span></div>
+        </div>
+        <div data-if="camp.abilities.size > 0">
+            <div class="ui-panel-header">{{camp.label.stock}}</div>
+            <div class="ui-roster-grid"><span data-for="ability : camp.abilities">{{ability.name}} ({{ability.ap_cost}} AP)</span></div>
+        </div>
+    </div>
 </body>
 </rml>

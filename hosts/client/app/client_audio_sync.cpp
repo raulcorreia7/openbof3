@@ -346,6 +346,28 @@ void SyncNotifications(IOverlayHost& host, ui::NotificationQueue& queue, std::ve
     host.SyncBinding("notifications.size", IntToStr(queue.Size()));
 }
 
+// Keep launch overrides for values the menu did not change.
+struct MenuPostSettings {
+    bool precise_geometry;
+    bool fxaa;
+    bool reduced_motion;
+    bool flash_reduction;
+
+    explicit MenuPostSettings(const settings::ClientSettings& settings)
+        : precise_geometry(settings.video.precise_geometry), fxaa(settings.video.FxaaEnabled()),
+          reduced_motion(settings.video.reduced_motion), flash_reduction(settings.ui.flash_reduction) {}
+
+    void ApplyChanges(const settings::ClientSettings& settings, const Options& options, Hd2dPostConfig& post) const {
+        if (precise_geometry != settings.video.precise_geometry)
+            post.precise_geometry = settings.video.precise_geometry;
+        if (fxaa != settings.video.FxaaEnabled()) post.fxaa = settings.video.FxaaEnabled();
+        if (reduced_motion != settings.video.reduced_motion)
+            post.reduced_motion = options.reduced_motion || settings.video.reduced_motion;
+        if (flash_reduction != settings.ui.flash_reduction)
+            post.flash_reduction = options.flash_reduction || settings.ui.flash_reduction;
+    }
+};
+
 } // namespace
 
 void ShutdownClientPcmCapture(const Client& client) noexcept {
@@ -357,12 +379,17 @@ void ShutdownClientPcmCapture(const Client& client) noexcept {
     }
 }
 
-void Client::ApplySettingsBodyClasses() const {
-    auto* host = m_present.overlay_host.get();
-    if (host == nullptr || !host->IsInitialized()) return;
-    host->SetBodyClass("high-contrast", m_present.settings_ui.HighContrastEnabled());
-    host->SetBodyClass("reduced-motion", m_present.settings_ui.ReducedMotionEnabled());
-    host->SetBodyClass("safe-clamp-16x9", m_present.settings_ui.SafeClamp16x9Enabled());
+void Client::SetMenuBackend(bool document_ui_enabled) {
+    m_present.document_ui_enabled = document_ui_enabled;
+    m_present.settings.ui.menu_backend =
+        static_cast<i32>(document_ui_enabled ? settings::MenuBackend::Modern : settings::MenuBackend::Classic);
+    if (document_ui_enabled) return;
+
+    std::vector<Str> to_pop;
+    for (const auto& entry : m_present.ui_router.Stack().Entries()) {
+        if (entry.id != "settings_and_mods") to_pop.push_back(entry.id);
+    }
+    for (const Str& id : to_pop) (void)m_present.ui_router.PopScreen(id);
 }
 
 bool Client::HandleHostUiAction(const OverlayAction& action) {
@@ -370,6 +397,8 @@ bool Client::HandleHostUiAction(const OverlayAction& action) {
     if (host == nullptr) return false;
     if (action.action_id == "field-open-settings" || action.action_id == "title-settings" ||
         action.action_id == "settings.open") {
+        if (!host->HasDocumentLoaded("settings_and_mods")) return false;
+        if (!m_present.settings_open) m_present.menu_snapshot = m_present.settings;
         m_present.settings_open = true;
         m_present.settings_ui.SetViewport(m_present.spaces.platform_res);
         m_present.settings_ui.SyncViewModel(*host);
@@ -378,25 +407,21 @@ bool Client::HandleHostUiAction(const OverlayAction& action) {
         m_present.haptics.Trigger(HapticCueKind::UiTick);
         return true;
     }
+    const auto& settings = m_present.settings;
+    const MenuPostSettings before{settings};
     const auto res =
         m_present.settings_ui.HandleAction(action, m_present.preview, m_present.compare, m_present.spaces.platform_res);
     if (!res.handled) return false;
-    if (res.backend_toggled) {
-        m_present.document_ui_enabled = res.document_ui_enabled;
-        if (!m_present.document_ui_enabled) {
-            std::vector<Str> to_pop;
-            for (const auto& entry : m_present.ui_router.Stack().Entries()) {
-                if (entry.id != "settings_and_mods") to_pop.push_back(entry.id);
-            }
-            for (const Str& id : to_pop) (void)m_present.ui_router.PopScreen(id);
-        }
-    }
+    if (res.backend_toggled) SetMenuBackend(res.document_ui_enabled);
     if (res.close_requested) {
         m_present.settings_open = false;
         (void)m_present.ui_router.PopScreen("settings_and_mods");
         if (m_present.preview.Active()) ApplyPreviewAction({.action_id = "preview-discard"});
+        SaveMenuChanges();
     }
     if (res.settings_changed) {
+        m_sim.host.SetPreviewReframing(!m_sim.options.vanilla && !settings.video.camera_lock);
+        before.ApplyChanges(settings, m_sim.options, m_services.post_config);
         ApplySettingsBodyClasses();
         SyncViewportForFrame();
     }
@@ -427,26 +452,19 @@ void Client::SyncOverlayCommands(f32 dt) {
                 (void)m_present.ui_router.SetScreenActive(screen, true);
             }
         }
-        if (m_present.settings_open) {
-            m_present.settings_ui.SetViewport(m_present.spaces.platform_res);
-            m_present.settings_ui.SyncViewModel(*host);
-        }
         m_present.ui_router.SyncToHost(*host);
         if (m_present.preview.Active() && !host->HasActiveDocument()) {
             ApplyPreviewAction({.action_id = "preview-discard"});
         }
     }
-    commands.hide_screens.clear();
-    commands.show_screens.clear();
-    commands.bindings.clear();
-    commands.notifications.clear();
+    commands.ClearUpdates();
 }
 
 void Client::ApplyPreviewAction(const OverlayAction& action) {
     auto& preview = m_present.preview;
     auto& compare = m_present.compare;
     const auto& id = action.action_id;
-    if (id == "tab-display" && !preview.Active()) {
+    if (id == "preview-scale" && !preview.Active()) {
         preview.Begin(m_present.settings, m_present.spaces.platform_res);
         compare = {};
     }
@@ -563,11 +581,10 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
     bridge.frame.ui_replaced_screens_mask = ActiveReplacedUiScreensMask();
     if (!m_present.media.PlayingMovie()) {
         if (extract) {
-            m_sim.host.RenderExtract(bridge.present_alpha);
-        } else if (options.capture_only || HasActiveClientReplay(*this) || HasPendingClientSubstepInput(*this)) {
-            if (!SyncClientBridgeHudFromHost(m_sim.host, bridge)) {
-                m_sim.host.RenderExtract(bridge.present_alpha);
-            }
+            ExtractGameFrame();
+        } else if ((options.capture_only || HasActiveClientReplay(*this) || HasPendingClientSubstepInput(*this)) &&
+                   !SyncClientBridgeHudFromHost(m_sim.host, bridge)) {
+            ExtractGameFrame();
         }
     }
     bool wrote_direct_pcm = had_stream_pcm;
@@ -591,7 +608,8 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
     }
     m_present.media.ApplyFrameAudio(bridge.frame);
     if (update_media) {
-        m_present.media.Update(bridge.frame, dt, bridge.width, bridge.height);
+        const auto& audio = m_present.settings.audio;
+        m_present.media.Update(bridge.frame, dt, bridge.width, bridge.height, audio.muted ? 0.0f : audio.volume);
     } else {
         bridge.frame.audio_triggers.clear();
     }

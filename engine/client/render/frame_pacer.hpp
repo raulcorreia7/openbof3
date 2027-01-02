@@ -2,9 +2,10 @@
 
 // Zero-judder frame pacing, VRR display cadence tracking, and focus/reconnect input suppression.
 
-#include <engine/core/scalars.hpp>
+#include <engine/core/perf_config.hpp>
 
 #include <array>
+#include <contract/game_module.hpp>
 
 namespace client {
 
@@ -18,7 +19,7 @@ using core::usize;
 class DisplayCadence final {
 public:
     static constexpr f64 kMinPresentHz = 20.0;
-    static constexpr f64 kMaxPresentHz = 360.0;
+    static constexpr f64 kMaxPresentHz = core::RuntimePerfConfig::kMaxPresentHz;
     static constexpr f64 kDefaultNominalHz = 60.0;
     static constexpr f64 kMinPresentPeriodSec = 1.0 / kMaxPresentHz;
     static constexpr f64 kMaxPresentPeriodSec = 1.0 / kMinPresentHz;
@@ -126,19 +127,7 @@ private:
     bool m_was_minimized = false;
 };
 
-enum class PresentationPhase : core::u8 {
-    Overworld = 0,
-    Field = 1,
-    Battle = 2,
-    Casting = 3,
-    Camp = 4,
-    Menu = 5,
-    Cutscene = 6,
-    Shop = 7,
-    Fishing = 8,
-    DualPageMenu = 9,
-    Substate = 10,
-};
+using ::contract::PresentationPhase;
 
 struct ContinuitySnapshot {
     core::f32 exposure_ev = 0.0f;

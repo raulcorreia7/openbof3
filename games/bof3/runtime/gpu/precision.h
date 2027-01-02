@@ -29,8 +29,7 @@ struct ProjectionHooks {
 void SetProjectionHooks(ProjectionHooks hooks) noexcept;
 void InvalidateProjection() noexcept;
 void InvalidateTransientProjections() noexcept;
-void SetPrecision(bool enabled, bool track_motion = false) noexcept;
-bool PrecisionEnabled() noexcept;
+void SetProjectionTracking(bool enabled) noexcept;
 // A retained terrain packet carries the same signed input triplet as an RTPS/RTPT.
 [[nodiscard]] PreciseVertex ProjectSource(const MATRIX& matrix, std::uint32_t xy, std::uint16_t z, float focal,
                                           float cx, float cy) noexcept;

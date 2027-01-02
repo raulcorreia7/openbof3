@@ -1,6 +1,5 @@
-#include <bof3/assets/formats/area.hpp>
+#include <bof3/assets/import/field_tile_bake.hpp>
 
-#include "catalog.hpp"
 #include "field_actors_internal.hpp"
 #include "pixel_decode.hpp"
 
@@ -329,7 +328,7 @@ void AppendSpriteCellModel(u32 sprite_idx, u32 model_idx, Span<const u16> stage_
             quad.vertices[0] = Vec3{ox, height, oz};
             quad.vertices[1] = Vec3{ox, 0.0f, oz};
             quad.vertices[2] = Vec3{0.0f, height, 0.0f};
-            quad.vertices[3] = Vec3{0.0f, 0.0f, 0.0f};
+            quad.vertices.back() = Vec3{0.0f, 0.0f, 0.0f};
             quad.normal = Vec3{0.0f, 1.0f, 0.0f};
 
             RawQuad rq{model_idx, static_cast<u32>(model.quads.size()), tex_key, {}, {}};
@@ -375,21 +374,60 @@ void DecodeSpriteCellModels(const bof3::assets::formats::EmiArchive& archive, Sp
             bof3::Placement tree{};
             tree.kind = bof3::PlacementKind::Decoration;
             tree.id = kSpriteCellPlacementIdBase + placement_seq++;
-            tree.position = Vec2{std::max(0.0f, static_cast<f32>(cell.x) - 0.5f), static_cast<f32>(cell.y) + 0.5f};
+            // Area_DrawCellSpritePairs anchors both fins and the height sample at (x - 1, y).
+            tree.position = Vec2{std::max(0.0f, static_cast<f32>(cell.x) - 1.0f), static_cast<f32>(cell.y)};
             tree.direction = kSpriteCellIdentityFacing;
-            tree.model_index = *sprite_model_indices[sprite_idx];
+            tree.model_index = sprite_model_indices[sprite_idx];
             area.placements.push_back(std::move(tree));
+        }
+    }
+}
+
+void BindPanelUvs(FieldMap& area, Span<const RawQuad> raw_quads, const TexMap& tex_map,
+                  std::vector<field_bake::PanelSource>* panels) {
+    for (const auto& rq : raw_quads) {
+        const auto& b = tex_map.at(rq.tex_key);
+        auto& quad = area.models[rq.model_idx].quads[rq.quad_idx];
+        quad.texture = b.tex_index;
+        if (panels && rq.model_idx < panels->size()) {
+            const auto [left, right] = std::ranges::minmax(rq.u);
+            const auto [top, bottom] = std::ranges::minmax(rq.v);
+            (*panels)[rq.model_idx].faces.push_back({static_cast<u16>(b.clut), left, top, right, bottom});
+        }
+        for (usize j = 0; j < kQuadCornerCount; ++j) {
+            quad.uv[j] = Vec2{static_cast<f32>(rq.u[j] - b.min_u) + kUvTexelCenterOffset,
+                              static_cast<f32>(rq.v[j] - b.min_v) + kUvTexelCenterOffset};
         }
     }
 }
 
 } // namespace
 
+void DecodePanelActor(FieldMap& area, u32 family, usize offset, ByteSpan row, const FieldGuard& guard) {
+    // Def-row actors reference area-defined 3D PanelPiece models rather than 2D AreaSprites entries.
+    const Vec2 pos = ActorCoordinate(row, 2u);
+    if (!Inside(area, pos) || pos == Vec2{}) return;
+    const u16 talk_ref = Big(row, kPanelTalkRefOffset);
+    Placement prop{};
+    prop.position = pos;
+    prop.id = static_cast<u32>(offset);
+    prop.guard = guard;
+    prop.value = Octet(row, kPanelModelOffset);
+    prop.direction = static_cast<u8>(Octet(row, 0u) & kFacingMask);
+    prop.facing_left = prop.direction >= kFacingLeftMin;
+    if (prop.value < area.models.size() && !area.models[prop.value].quads.empty()) prop.model_index = prop.value;
+    const bool talks = talk_ref != kNoTalkRef;
+    prop.talk_ref = talk_ref;
+    if (family == kFamilyPanelMax && !talks && !prop.model_index) return;
+    prop.kind = talks ? PlacementKind::Actor : PlacementKind::Decoration;
+    area.placements.push_back(std::move(prop));
+}
+
 // Decodes all 3D AreaDefRow / PanelPiece models in the area overlay (or optional 0x80117000 panel block)
 // plus map-cell Area_DrawCellSpritePairs outdoor tree and foliage star-fin models from VRAM bank 3.
 void DecodeAreaModels(const bof3::assets::formats::EmiArchive& archive, ByteSpan module, ByteSpan header, usize hdr_off,
                       const bof3::assets::formats::WordGrid& stage_texture, Span<const u16> stage_palette,
-                      bof3::FieldMap& area) {
+                      bof3::FieldMap& area, std::vector<field_bake::PanelSource>* panels) {
     std::vector<RawQuad> raw_quads;
     TexMap tex_map;
 
@@ -420,6 +458,12 @@ void DecodeAreaModels(const bof3::assets::formats::EmiArchive& archive, ByteSpan
                 AppendPanelQuad(quad_bytes.data() + usize{qi} * kPanelQuadBytes, model_idx, semi, abr, stage_palette,
                                 model, raw_quads, tex_map);
             }
+            if (panels) {
+                auto& source = panels->emplace_back();
+                source.range = static_cast<u8>(Octet(module, off + 2u));
+                source.flags = flags;
+                source.faces.reserve(model.quads.size());
+            }
             area.models.push_back(std::move(model));
         }
     }
@@ -432,15 +476,43 @@ void DecodeAreaModels(const bof3::assets::formats::EmiArchive& archive, ByteSpan
         b.tex_index = static_cast<u32>(area.model_textures.size());
         area.model_textures.push_back(BakePanelTexture(b, stage_texture, stage_palette));
     }
-    for (const auto& rq : raw_quads) {
-        const auto& b = tex_map.at(rq.tex_key);
-        auto& quad = area.models[rq.model_idx].quads[rq.quad_idx];
-        quad.texture = b.tex_index;
-        for (usize j = 0; j < kQuadCornerCount; ++j) {
-            quad.uv[j] = Vec2{static_cast<f32>(rq.u[j] - b.min_u) + kUvTexelCenterOffset,
-                              static_cast<f32>(rq.v[j] - b.min_v) + kUvTexelCenterOffset};
-        }
-    }
+    BindPanelUvs(area, raw_quads, tex_map, panels);
 }
 
 } // namespace bof3::assets::import::actors
+
+namespace bof3::assets::import::field_bake {
+
+void DecodeFieldModels(const formats::EmiArchive& archive, ByteSpan executable, usize index,
+                       const FieldTexture& texture, FieldMap& area, std::vector<PanelSource>& panels) {
+    if (executable.empty()) return;
+    actors::VisitZones(executable, index,
+                       [&](ByteSpan, MusicZone zone) { area.music_zones.push_back(std::move(zone)); });
+    const auto module = formats::FindEntry(archive, actors::kOverlayBase, 0u);
+    if (module.empty()) return;
+    const auto offset = actors::HeaderOffset(executable, index);
+    const auto header = actors::Region(module, offset, actors::kFieldHeaderBytes);
+    actors::DecodeAreaModels(archive, module, header, offset, texture.image, texture.palette, area, &panels);
+    if (area.models.empty()) return;
+    actors::WalkActors(module, header, [&](usize at, ByteSpan row, const FieldGuard& guard) {
+        const auto family = actors::Octet(row, 0u) >> actors::kFamilyShiftBits;
+        if (family != actors::kFamilyPanelMin && family != actors::kFamilyPanelMax) return;
+        // Both def-row spawn handlers pass byte eight to Actor_SetOptionFlags.
+        // Hidden panels belong to a later script action, such as a shattered crystal.
+        constexpr usize kPanelOptions = 8u;
+        constexpr u8 kHiddenOnSpawn = 1u;
+        if ((actors::Octet(row, kPanelOptions) & kHiddenOnSpawn) != 0u) return;
+        const auto count = area.placements.size();
+        actors::DecodePanelActor(area, family, at, row, guard);
+        constexpr usize kPanelMode = 5u;
+        constexpr usize kPanelMoveMode = 6u;
+        constexpr u8 kRouteMode = 4u;
+        if (area.placements.size() != count && actors::Octet(row, kPanelMode) == kRouteMode &&
+            actors::Octet(row, kPanelMoveMode) != 0u) {
+            area.placements.back().script_program =
+                actors::ExtractActorScriptBytes(family, row, module, header, offset);
+        }
+    });
+}
+
+} // namespace bof3::assets::import::field_bake

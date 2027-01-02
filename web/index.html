@@ -82,7 +82,7 @@
 
     <main id="stage" class="stage">
       <section id="drop-zone" class="viewport-stage" aria-label="Game viewport">
-        <div id="canvas-wrap" class="canvas-wrap aspect-16-9">
+        <div id="canvas-wrap" class="canvas-wrap">
           <canvas id="canvas" width="1280" height="720" tabindex="0"></canvas>
         </div>
 
@@ -127,7 +127,7 @@
           </div>
         </div>
 
-        <div id="touch-pad" class="touch-pad hidden" inert aria-label="Touch gamepad">
+        <div id="touch-pad" class="touch-pad hidden" role="group" inert aria-label="Touch gamepad">
           <div class="touch-shoulders">
             <div class="touch-cluster-row">
               <button class="pad-btn pad-shoulder" type="button" data-pad="l2">L2</button>
@@ -139,7 +139,7 @@
             </div>
           </div>
           <div class="touch-main">
-            <div class="touch-dpad" aria-label="Directional pad">
+            <div class="touch-dpad" role="group" aria-label="Directional pad">
               <button class="pad-btn dpad-up" type="button" data-pad="up" aria-label="Up">&#9650;</button>
               <button class="pad-btn dpad-left" type="button" data-pad="left" aria-label="Left">&#9664;</button>
               <button class="pad-btn dpad-right" type="button" data-pad="right" aria-label="Right">&#9654;</button>
@@ -150,10 +150,10 @@
               <button class="pad-btn pad-pill" type="button" data-pad="menu">Start</button>
             </div>
             <div class="touch-face">
-              <button class="pad-btn face-n" type="button" data-pad="auxNorth" aria-label="Y / Triangle">Y</button>
-              <button class="pad-btn face-w" type="button" data-pad="auxWest" aria-label="X / Square">X</button>
-              <button class="pad-btn face-e" type="button" data-pad="cancel" aria-label="B / Circle">B</button>
-              <button class="pad-btn face-s" type="button" data-pad="confirm" aria-label="A / Cross">A</button>
+              <button class="pad-btn face-n" type="button" data-pad="auxNorth" aria-label="Triangle">△</button>
+              <button class="pad-btn face-w" type="button" data-pad="auxWest" aria-label="Square">□</button>
+              <button class="pad-btn face-e" type="button" data-pad="cancel" aria-label="Circle, cancel">○</button>
+              <button class="pad-btn face-s" type="button" data-pad="confirm" aria-label="Cross, confirm">×</button>
             </div>
           </div>
         </div>
@@ -239,14 +239,12 @@
         </section>
 
         <section class="card">
-          <h3>Display and renderer</h3>
+          <h3>Display</h3>
           <div class="field-grid">
             <label for="preset-select">Preset</label>
             <select id="preset-select" class="select">
               <option value="enhanced">Enhanced</option>
               <option value="vanilla">Vanilla</option>
-              <option value="smooth">Smooth</option>
-              <option value="modern-hd">Modern HD</option>
             </select>
 
             <label for="aspect-select">Aspect</label>
@@ -254,6 +252,8 @@
               <option value="16:9">16:9</option>
               <option value="4:3">4:3</option>
               <option value="16:10">16:10</option>
+              <option value="21:9">21:9</option>
+              <option value="32:9">32:9</option>
               <option value="auto">Auto</option>
             </select>
 
@@ -264,6 +264,15 @@
               <option value="webgl2">WebGL2</option>
             </select>
           </div>
+          <details id="display-effects">
+            <summary>Visual effects</summary>
+            <label class="checkbox-label"><input type="checkbox" name="geometryPrecision" checked /> Precise geometry</label>
+            <label class="checkbox-label"><input type="checkbox" name="textureFilter" checked /> Texture filtering</label>
+            <label class="checkbox-label"><input type="checkbox" name="sceneLighting" checked /> Scene lighting</label>
+            <label class="checkbox-label"><input type="checkbox" name="localLights" checked /> Local lights</label>
+            <label class="checkbox-label"><input type="checkbox" name="lightShadows" checked /> Local light shadows</label>
+            <label class="checkbox-label"><input type="checkbox" name="waterEffects" checked /> Water effects</label>
+          </details>
         </section>
 
         <section class="card" aria-label="Runtime status">
@@ -322,6 +331,7 @@
       <button id="m-btn-quick-save" class="m-btn" type="button" disabled>Save</button>
       <button id="m-btn-turbo" class="m-btn" type="button">1x</button>
       <button id="m-btn-mute" class="m-btn" type="button" aria-pressed="false">Mute</button>
+      <button id="m-btn-touch-pad" class="m-btn" type="button" aria-pressed="false" aria-label="Touch gamepad">Pad</button>
       <button id="m-btn-drawer" class="m-btn m-btn-primary" type="button" aria-controls="drawer">Drawer</button>
     </nav>
 
@@ -364,7 +374,8 @@
         <p id="gamepad-status" class="hint">Checking connected gamepads...</p>
         <div id="keymap-grid" class="keymap-grid"></div>
         <p class="hint">
-          Escape closes open dialogs (Host Menu only; never sent to gameplay). Standard USB and Bluetooth gamepads
+          During local BIN or ISO play, Escape or the controller Guide button pauses and resumes.
+          Escape closes open dialogs first. Standard USB and Bluetooth gamepads
           work automatically when focused, including L3/R3 and Right Stick Left/Right for L1/R1 camera rotation.
         </p>
       </div>

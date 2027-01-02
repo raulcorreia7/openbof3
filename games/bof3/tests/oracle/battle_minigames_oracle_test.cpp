@@ -1813,6 +1813,29 @@ TEST_CASE("Real-Disc Oracle: All 35 Authentic Bosses, Spells, Fishing Gear & Cop
     }
     CHECK(resolved_spells == 228u);
 
+    // Both Barrier records set BATTLER_ACTION_DAMAGE_HALVED. Compare the same Flare roll with and without it.
+    battle::BattleState baseline{};
+    for (const auto* name : {"ryu", "nina"}) {
+        const auto* hero = catalog.Characters().Find(name);
+        REQUIRE(hero);
+        baseline.combatants.push_back(MakePartyMember(hero->retail_index, static_cast<u8>(hero->retail_index),
+                                                      hero->name, hero->hp, hero->ap, hero->power, hero->defense,
+                                                      hero->agility, hero->intelligence));
+    }
+    for (const auto barrier : {ABILITY_BARRIER, ABILITY_BARRIER_SKILL}) {
+        auto control = baseline;
+        auto protected_party = control;
+        const auto target = battle::TargetSpec::SingleSlot(0u);
+        REQUIRE(spell_runner.Execute(protected_party, 1u, barrier, target).succeeded);
+        CHECK(protected_party.combatants.front().stats.power == control.combatants.front().stats.power);
+        const auto plain = spell_runner.Execute(control, 1u, ABILITY_FLARE, target);
+        const auto guarded = spell_runner.Execute(protected_party, 1u, ABILITY_FLARE, target);
+        REQUIRE(plain.hits.size() == 1u);
+        REQUIRE(guarded.hits.size() == 1u);
+        REQUIRE(plain.hits.front().hp_delta > 1);
+        CHECK(guarded.hits.front().hp_delta == plain.hits.front().hp_delta / 2);
+    }
+
     // 3. FishingSim resolves all 6 rods and 18 lures directly from real disc Accessories.
     minigames::FishingSim fsim{&catalog, RuleLimits::Classic1to1()};
     DeterministicRng rng{};

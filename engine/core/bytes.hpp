@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <vector>
 
 namespace core {
 
@@ -109,6 +110,13 @@ void AppendLe(Buf& out, T value) {
     const core::usize offset = out.size();
     out.resize(offset + sizeof(T));
     StoreLe(out.data() + offset, value);
+}
+
+// The caller chooses the wire width and ensures the input fits it and does not alias out.
+template <std::unsigned_integral Length>
+void AppendLengthPrefixed(std::vector<std::byte>& out, std::span<const std::byte> bytes) {
+    AppendLe(out, static_cast<Length>(bytes.size()));
+    out.insert(out.end(), bytes.begin(), bytes.end());
 }
 
 // Sequential bounded reader. A failed read leaves the position unchanged.

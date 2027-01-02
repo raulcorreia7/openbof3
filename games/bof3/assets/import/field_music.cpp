@@ -2,6 +2,7 @@
 
 #include "catalog.hpp"
 #include "disc_layout.hpp"
+#include "field_actors_internal.hpp"
 
 #include <algorithm>
 #include <array>
@@ -12,20 +13,14 @@ namespace {
 
 // SLUS_004.22 offsets include its EXE header. GAME + 0xac90 resolves a tile to
 // the first matching rectangle. GAME + 0xab80 evaluates conditional music.
-constexpr usize kRoomDirectory = 0xeb164;
 constexpr usize kVariations = 0xebe40;
 constexpr usize kScores = 0xebeb8;
 constexpr usize kScoreCount = 165u;
-constexpr usize kExeHeaderBytes = 2048u;
 constexpr usize kWordBytes = 4u;
 constexpr usize kVariationRowBytes = 8u;
 constexpr usize kVariationEntryBytes = 3u;
 constexpr u32 kNoMusicIndex = 255u;
 constexpr u32 kFlagsPerBank = 64u;
-constexpr usize kZoneRowBytes = 8u;
-constexpr usize kZoneEndYOffset = 3u;
-constexpr usize kZoneEncounterRateOffset = 4u;
-constexpr usize kZoneRoomOffset = 5u;
 constexpr usize kZoneMusicOffset = 6u;
 constexpr usize kZoneConditionalOffset = 7u;
 constexpr usize kScoreNameIndexOffset = 3u;
@@ -70,29 +65,21 @@ constexpr std::array<CanonicalBgmTrackRow, kScoreCount> kCanonicalBgmTracks{{
     {74u, 0u, 0u}, {75u, 0u, 0u}, {76u, 0u, 0u}, {77u, 0u, 0u}, {62u, 0u, 1u}, {76u, 0u, 3u}, {78u, 0u, 1u},
     {56u, 0u, 1u}, {70u, 0u, 0u}, {24u, 0u, 3u}, {36u, 0u, 1u},
 }};
-static_assert(kCanonicalBgmTracks[kBgmTitleIndex].bank_offset == 79u &&
+constexpr u32 kTitleBank = 79u;
+constexpr u32 kCommuBank = 54u;
+constexpr u32 kEndingBank = 78u;
+static_assert(kCanonicalBgmTracks[kBgmTitleIndex].bank_offset == kTitleBank &&
               kCanonicalBgmTracks[kBgmTitleIndex].sequence == 0u);
-static_assert(kCanonicalBgmTracks[kBgmCommu02Index].bank_offset == 54u &&
+static_assert(kCanonicalBgmTracks[kBgmCommu02Index].bank_offset == kCommuBank &&
               kCanonicalBgmTracks[kBgmCommu02Index].sequence == 2u);
-static_assert(kCanonicalBgmTracks[kBgmEndingPreludeIndex].bank_offset == 78u &&
+static_assert(kCanonicalBgmTracks[kBgmEndingPreludeIndex].bank_offset == kEndingBank &&
               kCanonicalBgmTracks[kBgmEndingPreludeIndex].sequence == 0u);
-static_assert(kCanonicalBgmTracks[kBgmEndingEpilogueIndex].bank_offset == 78u &&
+static_assert(kCanonicalBgmTracks[kBgmEndingEpilogueIndex].bank_offset == kEndingBank &&
               kCanonicalBgmTracks[kBgmEndingEpilogueIndex].sequence == 1u);
 
 ByteSpan Bytes(ByteSpan data, usize offset, usize size) {
     if (offset > data.size() || size > data.size() - offset) throw std::runtime_error("truncated music table");
     return data.subspan(offset, size);
-}
-
-u32 Word(ByteSpan data, usize at) {
-    return core::LoadLe<u32>(Bytes(data, at, kWordBytes).data());
-}
-
-usize Pointer(ByteSpan data, usize at) {
-    const auto address = Word(data, at);
-    const auto base = Word(data, 24);
-    if (address < base) throw std::runtime_error("invalid room data pointer");
-    return kExeHeaderBytes + usize{address - base};
 }
 
 u32 Octet(ByteSpan data, usize at) {
@@ -108,8 +95,9 @@ u32 Score(u32 index) {
 void Conditional(ByteSpan data, u32 index, MusicZone& zone) {
     const usize row = kVariations + index * kVariationRowBytes;
     if (row >= kScores) throw std::runtime_error("invalid conditional score");
-    const auto count = Octet(Bytes(data, row, kVariationRowBytes), kZoneEncounterRateOffset);
-    const auto list = Bytes(data, Pointer(data, row), count * kVariationEntryBytes + 1);
+    constexpr usize kVariationCountOffset = 4u;
+    const auto count = Octet(Bytes(data, row, kVariationRowBytes), kVariationCountOffset);
+    const auto list = Bytes(data, actors::Pointer(data, row), count * kVariationEntryBytes + 1);
     for (usize i = 0; i < count; ++i) {
         const u32 bank = Octet(list, i * kVariationEntryBytes + 1);
         const u32 bit = Octet(list, i * kVariationEntryBytes + 2);
@@ -123,25 +111,13 @@ void Conditional(ByteSpan data, u32 index, MusicZone& zone) {
 } // namespace
 
 void DecodeMusicZones(ByteSpan data, usize area, FieldMap& out) {
-    constexpr usize kAreas = 200;
-    if (area >= kAreas) throw std::runtime_error("invalid room directory index");
-    const auto start = Pointer(data, kRoomDirectory + area * kWordBytes);
-    const auto end = area + 1 == kAreas ? kRoomDirectory : Pointer(data, kRoomDirectory + (area + 1) * kWordBytes);
-    if (end < start || end > kRoomDirectory || (end - start) % kZoneRowBytes)
-        throw std::runtime_error("invalid room directory entry");
-    for (usize at = start; at < end; at += kZoneRowBytes) {
-        const auto row = Bytes(data, at, kZoneRowBytes);
-        MusicZone zone{};
-        zone.start = Vec2{Octet(row, 0), Octet(row, 1)};
-        zone.end = Vec2{Octet(row, 2) + 1, Octet(row, kZoneEndYOffset) + 1};
-        zone.encounter_rate = row.size() > kZoneEncounterRateOffset ? Octet(row, kZoneEncounterRateOffset) : 0u;
-        zone.room = Octet(row, kZoneRoomOffset);
+    actors::VisitZones(data, area, [&](ByteSpan row, MusicZone zone) {
         if (Octet(row, kZoneConditionalOffset))
             Conditional(data, Octet(row, kZoneMusicOffset), zone);
         else
             zone.music = Score(Octet(row, kZoneMusicOffset));
         out.music_zones.push_back(std::move(zone));
-    }
+    });
 }
 
 // SLUS + 0xcbbbc compares file numbers before loading a new package. Resolve

@@ -166,24 +166,34 @@ std::expected<void, io::VfsError> ForEachEntry(const directory_handle& parent, c
 }
 
 namespace {
-std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> OpenRegularFromFd(int raw_fd) {
+std::expected<OpenedFile, io::VfsError> OpenRegularFromFd(int raw_fd) {
     Descriptor file(raw_fd);
     if (file.get() < 0) return std::unexpected(ErrorOf(errno));
     struct stat status{};
     if (::fstat(file.get(), &status) != 0) return std::unexpected(ErrorOf(errno));
     if (!S_ISREG(status.st_mode) || status.st_size < 0) return std::unexpected(io::VfsError::Denied);
-    return std::make_unique<FileSource>(OpenedFile{std::move(file), static_cast<u64>(status.st_size)});
+    return OpenedFile{std::move(file), static_cast<u64>(status.st_size)};
+}
+
+std::expected<OpenedFile, io::VfsError> OpenChild(const directory_handle& parent, std::string_view name) {
+    if (!IsSafeComponent(name)) return std::unexpected(io::VfsError::Denied);
+    return OpenRegularFromFd(OpenAtRooted(parent.get(), std::string(name).c_str(), kOpenFlags | O_NONBLOCK));
 }
 
 std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> OpenAt(int directory, std::string_view name) {
-    return OpenRegularFromFd(::openat(directory, std::string(name).c_str(), kOpenFlags | O_NONBLOCK));
+    const int fd = ::openat(directory, std::string(name).c_str(), kOpenFlags | O_NONBLOCK);
+    return OwnFile<FileSource>(OpenRegularFromFd(fd));
 }
 } // namespace
 
 std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> OpenFile(const directory_handle& parent,
                                                                       std::string_view name) {
-    if (!IsSafeComponent(name)) return std::unexpected(io::VfsError::Denied);
-    return OpenRegularFromFd(OpenAtRooted(parent.get(), std::string(name).c_str(), kOpenFlags | O_NONBLOCK));
+    return OwnFile<FileSource>(OpenChild(parent, name));
+}
+
+std::expected<void, io::VfsError> WithFile(const directory_handle& parent, std::string_view name,
+                                           io::Mount::FileVisitor visit) {
+    return VisitFile<FileSource>(OpenChild(parent, name), visit);
 }
 
 namespace {

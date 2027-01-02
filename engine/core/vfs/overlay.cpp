@@ -31,9 +31,9 @@ struct Vfs::Claim {
 namespace {
 
 // Whether a file at one of path's ancestors hides it within this mount.
-core::Expected<bool, VfsError> UnderFile(const Mount& provider, const core::Str& path) {
+core::Expected<bool, VfsError> UnderFile(const Mount& provider, core::StrView path) {
     for (auto slash = path.find('/'); slash != core::Str::npos; slash = path.find('/', slash + 1)) {
-        const auto info = provider.Stat(core::StrView(path).substr(0, slash));
+        const auto info = provider.Stat(path.substr(0, slash));
         if (info && !info->directory) return true;
         if (!info && info.error() != VfsError::NotFound) return std::unexpected(info.error());
     }
@@ -84,13 +84,24 @@ core::Expected<void, VfsError> MergeLevelEntries(const std::vector<const Slot*>&
     return {};
 }
 
+std::shared_ptr<const std::vector<Vfs::Slot>> BuildTable(Span<Vfs::Slot> before, Opt<Vfs::Slot> added,
+                                                         Span<Vfs::Slot> after) {
+    auto next = std::make_shared<std::vector<Vfs::Slot>>();
+    next->reserve(before.size() + usize{added.has_value()} + after.size());
+    next->insert(next->end(), before.begin(), before.end());
+    if (added) next->push_back(std::move(*added));
+    next->insert(next->end(), after.begin(), after.end());
+    return next;
+}
+
 } // namespace
 
 Vfs::mount_id Vfs::insert(std::shared_ptr<const Mount> provider, i64 priority) {
-    const auto id = m_next_id++;
-    const auto position = std::ranges::find_if(m_slots, [&](const Slot& s) { return s.priority < priority; });
-    m_slots.insert(position, Slot{id, priority, std::move(provider)});
-    return id;
+    const auto slots = Mounts();
+    const auto position = std::ranges::find_if(slots, [&](const Slot& s) { return s.priority < priority; });
+    m_slots =
+        BuildTable({slots.begin(), position}, Slot{m_next_id, priority, std::move(provider)}, {position, slots.end()});
+    return m_next_id++;
 }
 
 Vfs::mount_id Vfs::Add(std::shared_ptr<const Mount> provider, i32 priority) {
@@ -98,22 +109,27 @@ Vfs::mount_id Vfs::Add(std::shared_ptr<const Mount> provider, i32 priority) {
 }
 
 Vfs::mount_id Vfs::Add(std::shared_ptr<const Mount> provider) {
-    if (m_slots.empty()) return insert(std::move(provider), 0);
-    const auto top = m_slots.front().priority;
+    if (empty()) return insert(std::move(provider), 0);
+    const auto top = Mounts().front().priority;
     if (top == std::numeric_limits<i64>::max())
         throw std::overflow_error("no priority level is left above the top mount");
     return insert(std::move(provider), top + 1);
 }
 
 bool Vfs::Remove(mount_id id) {
-    return std::erase_if(m_slots, [id](const Slot& s) { return s.id == id; }) != 0;
+    const auto slots = Mounts();
+    const auto found = std::ranges::find(slots, id, &Slot::id);
+    if (found == slots.end()) return false;
+    m_slots = BuildTable({slots.begin(), found}, std::nullopt, {found + 1, slots.end()});
+    return true;
 }
 
 // Calls visit(claim) for each priority level, highest first, until visit returns false.
-template <class Visit> core::Expected<void, VfsError> Vfs::ForEachLevel(const core::Str& path, Visit&& visit) const {
-    for (auto level = m_slots.begin(); level != m_slots.end();) {
+template <class Visit> core::Expected<void, VfsError> Vfs::ForEachLevel(core::StrView path, Visit&& visit) const {
+    const auto slots = Mounts();
+    for (auto level = slots.begin(); level != slots.end();) {
         const auto level_end =
-            std::ranges::find_if(level, m_slots.end(), [&](const Slot& s) { return s.priority != level->priority; });
+            std::ranges::find_if(level, slots.end(), [&](const Slot& s) { return s.priority != level->priority; });
         Claim result;
         for (auto it = level; it != level_end; ++it) {
             auto what = Claim::Kind::Directory; // every mount holds the root
@@ -148,13 +164,14 @@ template <class Visit> core::Expected<void, VfsError> Vfs::ForEachLevel(const co
 }
 
 core::Expected<Vfs::Resolution, VfsError> Vfs::Resolve(core::StrView path) const {
-    const auto canonical = NormalizePath(path);
+    PathBuffer buffer;
+    const auto canonical = buffer.Normalize(path);
     if (!canonical) return std::unexpected(VfsError::InvalidPath);
 
     return ResolveCanonical(*canonical);
 }
 
-core::Expected<Vfs::Resolution, VfsError> Vfs::ResolveCanonical(const core::Str& path) const {
+core::Expected<Vfs::Resolution, VfsError> Vfs::ResolveCanonical(core::StrView path) const {
     core::Expected<Resolution, VfsError> decided = std::unexpected(VfsError::NotFound);
     const auto walked = ForEachLevel(path, [&](const Claim& level) {
         if (level.what == Claim::Kind::Ambiguous) decided = std::unexpected(VfsError::Ambiguous);
@@ -169,14 +186,20 @@ core::Expected<EntryInfo, VfsError> Vfs::Stat(core::StrView path) const {
     return Resolve(path).transform([](const Resolution& found) { return found.info; });
 }
 
+core::Expected<Vfs::FileClaim, VfsError> Vfs::ResolveFile(core::StrView canonical) const {
+    const auto found = ResolveCanonical(canonical);
+    if (!found) return std::unexpected(found.error());
+    if (found->info.directory) return std::unexpected(VfsError::NotFound);
+    const auto winner = std::ranges::find(Mounts(), found->mount, &Slot::id);
+    return FileClaim{winner->provider, found->info.size};
+}
+
 core::Expected<Vfs::FileRef, VfsError> Vfs::SelectFile(core::StrView path) const {
     auto canonical = NormalizePath(path);
     if (!canonical) return std::unexpected(VfsError::InvalidPath);
-    const auto found = ResolveCanonical(*canonical);
-    if (!found) return std::unexpected(found.error());
-    if (found->info.directory) return std::unexpected(VfsError::NotFound);
-    const auto winner = std::ranges::find(m_slots, found->mount, &Slot::id);
-    return FileRef{winner->provider, std::move(*canonical), found->info.size};
+    auto file = ResolveFile(*canonical);
+    if (!file) return std::unexpected(file.error());
+    return FileRef{std::move(file->owner), std::move(*canonical), file->size};
 }
 
 core::Expected<std::unique_ptr<ByteSource>, VfsError> Vfs::FileRef::Open() const {
@@ -192,15 +215,29 @@ core::Expected<std::unique_ptr<ByteSource>, VfsError> Vfs::Open(core::StrView pa
     return file->Open();
 }
 
-core::Expected<usize, VfsError> Vfs::ReadRange(core::StrView path, u64 offset, core::MutByteSpan out) const {
-    const auto file = SelectFile(path);
+core::Expected<void, VfsError> Vfs::WithFile(core::StrView path, Mount::FileVisitor visit) const {
+    if (!visit) return std::unexpected(VfsError::Io);
+    PathBuffer buffer;
+    const auto canonical = buffer.Normalize(path);
+    if (!canonical) return std::unexpected(VfsError::InvalidPath);
+    const auto file = ResolveFile(*canonical);
     if (!file) return std::unexpected(file.error());
-    auto source = file->m_owner->Open(file->m_path);
-    if (!source) return std::unexpected(source.error());
-    if ((*source)->size() != file->m_size) return std::unexpected(VfsError::Io);
-    return (*source)->ReadAt(offset, out).transform_error([](ReadError error) {
-        return error == ReadError::OutOfRange ? VfsError::OutOfRange : VfsError::Io;
+    return file->owner->WithFile(*canonical, [&](const ByteSource& source) -> core::Expected<void, VfsError> {
+        if (source.size() != file->size) return std::unexpected(VfsError::Io);
+        return visit(source);
     });
+}
+
+core::Expected<usize, VfsError> Vfs::ReadRange(core::StrView path, u64 offset, core::MutByteSpan out) const {
+    usize count = 0u;
+    const auto result = WithFile(path, [&](const ByteSource& source) -> core::Expected<void, VfsError> {
+        const auto read = source.ReadAt(offset, out);
+        if (!read) return std::unexpected(read.error() == ReadError::OutOfRange ? VfsError::OutOfRange : VfsError::Io);
+        count = *read;
+        return {};
+    });
+    if (!result) return std::unexpected(result.error());
+    return count;
 }
 
 core::Expected<std::vector<DirEntry>, VfsError> Vfs::List(core::StrView directory) const {
@@ -234,7 +271,7 @@ core::Expected<std::vector<DirEntry>, VfsError> Vfs::List(core::StrView director
 
 core::Expected<std::vector<Vfs::Overlap>, VfsError> Vfs::Overlaps() const {
     std::set<core::Str> files;
-    for (const auto& s : m_slots) {
+    for (const auto& s : Mounts()) {
         auto result = detail::CollectFiles(*s.provider, "", [&](core::Str path) { files.insert(std::move(path)); });
         if (!result) return std::unexpected(result.error());
     }
@@ -242,7 +279,7 @@ core::Expected<std::vector<Vfs::Overlap>, VfsError> Vfs::Overlaps() const {
     std::vector<Overlap> report;
     for (const auto& path : files) {
         Overlap entry{path, {}, std::unexpected(VfsError::NotFound)};
-        for (const auto& s : m_slots) {
+        for (const auto& s : Mounts()) {
             const auto info = s.provider->Stat(path);
             if (info && !info->directory) entry.holders.push_back(s.id);
             if (!info && info.error() != VfsError::NotFound) return std::unexpected(info.error());

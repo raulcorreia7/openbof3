@@ -19,3 +19,10 @@ globals:
     any: true
   log:
     any: true
+  vfs.exists: &pack_path
+    args:
+      - type: string
+  vfs.file_size: *pack_path
+  vfs.is_directory: *pack_path
+  vfs.read_text: *pack_path
+  vfs.resolve_path: *pack_path

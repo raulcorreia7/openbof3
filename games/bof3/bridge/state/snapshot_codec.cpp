@@ -1,6 +1,7 @@
 #include "games/bof3/bridge/state/snapshot_codec.hpp"
 
 #include <engine/core/bytes.hpp>
+#include <engine/core/hash.hpp>
 #include <engine/core/log/log.hpp>
 
 #include "compat/bus/address_space.h"
@@ -27,10 +28,10 @@
 #include <vector>
 
 extern "C" {
-void CD_OnReady(unsigned char status, unsigned char* result);
-void CD_OnSync(int status, unsigned char* result);
-void SYS_Main(void);
-::core::i32 ResumeGameLoop(void);
+#include "engine/emi/loader/emi.h"
+#include "engine/sys/boot/boot.h"
+
+void ResumeGameLoop(void);
 }
 
 namespace bof3::bridge {
@@ -226,11 +227,11 @@ void SerializeResidentState(std::vector<u8>& out) {
                 const auto len = r.Le<u8>();
                 if (!len || !DecodeHostPtr(r, regions, target, is_term)) return false;
                 if (apply) {
-                    const u64 encoded =
-                        is_term ? psx::kGPUTermAddr
-                                : (target == nullptr
-                                       ? 0u
-                                       : (psx_ot_encode_addr(reinterpret_cast<uptr>(target)) & psx::kGPUTermAddr));
+                    u64 encoded = 0u;
+                    if (is_term)
+                        encoded = psx::kGPUTermAddr;
+                    else if (target)
+                        encoded = psx_ot_encode_addr(reinterpret_cast<uptr>(target)) & psx::kGPUTermAddr;
                     const u64 tag = (static_cast<u64>(*len) << psx::kGPULenShift) | encoded;
                     std::memcpy(base + off, &tag, sizeof(tag));
                 }
@@ -286,14 +287,6 @@ void ApplyOverlayImageIndices(OverlayRegistry& overlays, std::span<const u32> in
     }
 }
 
-void HashU64(u64& h, u64 value) noexcept {
-    constexpr u64 kPrime = 1099511628211ull;
-    for (u32 b = 0u; b < 8u; ++b) {
-        h ^= (value >> (b * 8u)) & 0xFFull;
-        h *= kPrime;
-    }
-}
-
 void SerializeModuleMeta(u64 tick_count, std::vector<u8>& out) {
     out.clear();
     out.reserve(kModuleMetaBytes);
@@ -321,27 +314,29 @@ void SerializeModuleMeta(u64 tick_count, std::vector<u8>& out) {
 } // namespace
 
 u64 ComputeModuleBuildFingerprint() {
-    u64 h = 14695981039346656037ull;
+    // Relative callback positions alone survive a uniform shift of the linked game code.
+    const auto anchor = reinterpret_cast<uptr>(&SYS_Main);
+    static const u64 image = psx::NativeImageLayout(anchor);
+    u64 h = ::core::Fnv1a64MixU64(::core::kFnv1a64OffsetBasis, image);
     const auto regions = NativeStateRegions();
     const auto spans = NativePointerSpans();
     const auto images = NativeProgramImages();
-    HashU64(h, static_cast<u64>(regions.size()));
-    for (const StateRegion& reg : regions) HashU64(h, static_cast<u64>(reg.ResolvedSize()));
-    HashU64(h, static_cast<u64>(spans.size()));
+    h = ::core::Fnv1a64MixU64(h, static_cast<u64>(regions.size()));
+    for (const StateRegion& reg : regions) h = ::core::Fnv1a64MixU64(h, static_cast<u64>(reg.ResolvedSize()));
+    h = ::core::Fnv1a64MixU64(h, static_cast<u64>(spans.size()));
     for (const StatePointerSpan& sp : spans) {
-        HashU64(h, sp.region_index);
-        HashU64(h, sp.base_offset);
-        HashU64(h, sp.stride);
-        HashU64(h, sp.count);
-        HashU64(h, sp.gpu_tag ? 1u : 0u);
+        h = ::core::Fnv1a64MixU64(h, sp.region_index);
+        h = ::core::Fnv1a64MixU64(h, sp.base_offset);
+        h = ::core::Fnv1a64MixU64(h, sp.stride);
+        h = ::core::Fnv1a64MixU64(h, sp.count);
+        h = ::core::Fnv1a64MixU64(h, sp.gpu_tag ? 1u : 0u);
     }
-    HashU64(h, static_cast<u64>(images.size()));
-    HashU64(h, static_cast<u64>(kDiscCatalog.size()));
-    HashU64(h, static_cast<u64>(sizeof(g_GfxNativePrimArena)));
-    const auto anchor = reinterpret_cast<uptr>(&SYS_Main);
-    HashU64(h, static_cast<u64>(reinterpret_cast<uptr>(&ResumeGameLoop) - anchor));
-    HashU64(h, static_cast<u64>(reinterpret_cast<uptr>(&CD_OnReady) - anchor));
-    HashU64(h, static_cast<u64>(reinterpret_cast<uptr>(&CD_OnSync) - anchor));
+    h = ::core::Fnv1a64MixU64(h, static_cast<u64>(images.size()));
+    h = ::core::Fnv1a64MixU64(h, static_cast<u64>(kDiscCatalog.size()));
+    h = ::core::Fnv1a64MixU64(h, static_cast<u64>(sizeof(g_GfxNativePrimArena)));
+    h = ::core::Fnv1a64MixU64(h, static_cast<u64>(reinterpret_cast<uptr>(&ResumeGameLoop) - anchor));
+    h = ::core::Fnv1a64MixU64(h, static_cast<u64>(reinterpret_cast<uptr>(&CD_OnReady) - anchor));
+    h = ::core::Fnv1a64MixU64(h, static_cast<u64>(reinterpret_cast<uptr>(&CD_OnSync) - anchor));
     return h;
 }
 
@@ -382,9 +377,8 @@ bool SaveDecompSnapshot(const ModuleSaveState& input, std::vector<byte>& out_byt
         }
         if (writer.AddChunk(psx::kChunkCoros, *sites) != psx::SnapshotError::Ok) return false;
         std::vector<u8> krnl_snap;
-        if (psx::CaptureVSyncSnapshot(krnl_snap)) {
-            if (writer.AddChunk(psx::kChunkKernel, krnl_snap) != psx::SnapshotError::Ok) return false;
-        }
+        if (!psx::CaptureVSyncSnapshot(krnl_snap)) return false;
+        if (writer.AddChunk(psx::kChunkKernel, krnl_snap) != psx::SnapshotError::Ok) return false;
         if (input.video.capture_vram_gpu != nullptr) {
             std::vector<u8> vram_snap;
             std::vector<u8> gpu_snap;
@@ -419,7 +413,7 @@ bool SaveDecompSnapshot(const ModuleSaveState& input, std::vector<byte>& out_byt
                 if (writer.AddChunk(psx::kChunkXa, xa_snap) != psx::SnapshotError::Ok) return false;
             }
             std::vector<u8> mcrd_snap;
-            if (console->memcards.CaptureSnapshot(mcrd_snap)) {
+            if (!input.external_cards && console->memcards.CaptureSnapshot(mcrd_snap)) {
                 if (writer.AddChunk(psx::kChunkMemCard, mcrd_snap) != psx::SnapshotError::Ok) return false;
             }
         }
@@ -458,8 +452,41 @@ struct ValidatedSnapshotHeader {
     bool has_staged_ext = false;
 };
 
+// Keep each optional device chunk paired with the bytes validated before committing the restore.
+struct DeviceChunks {
+    using Chunk = std::optional<psx::SnapshotChunkView>;
+    Chunk vram, gpu, gpu_ext, cd, xa, memcard, spu, snd;
+
+    [[nodiscard]] bool ValidateBuffers() const {
+        if (vram.has_value() != gpu.has_value()) return false;
+        if (vram && !psx::GPURegisters::Decode(vram->data, gpu->data)) return false;
+        return (!spu || spu->data.size() == psx::SPU::SnapshotSize()) &&
+               (!xa || psx::XaDecoder::ValidateSnapshot(xa->data)) &&
+               (!memcard || psx::MemoryCards::ValidateSnapshot(memcard->data));
+    }
+
+    [[nodiscard]] bool ValidateCallbacks() const {
+        return (!gpu_ext || psx::ValidateGPUGlobalsSnapshot(gpu_ext->data)) &&
+               (!cd || psx::CdDrive::ValidateSnapshot(cd->data)) && (!snd || psx::ValidateSndSnapshot(snd->data));
+    }
+
+    [[nodiscard]] bool RestoreAudioAndStorage(bool external_cards) const {
+        if (cd && !psx::RestoreCdSnapshot(cd->data)) return false;
+        auto& console = *psx::ActiveConsole();
+        if (xa && !console.xa.RestoreSnapshot(xa->data)) return false;
+        if (!external_cards && memcard && !console.memcards.RestoreSnapshot(memcard->data)) return false;
+        if (spu && !psx::RestoreSPUSnapshot(spu->data)) return false;
+        if (snd && !psx::RestoreSndSnapshot(snd->data)) return false;
+        psx::ClearStereoPcmRing();
+        return true;
+    }
+};
+
 struct StagedBootSnapshot {
+    DeviceChunks devices{};
     psx::ResumeSites saved_sites{};
+    std::span<const u8> kernel_chunk{};
+    std::function<void()> commit_scene{};
     std::vector<u32> overlay_indices{};
     bool has_overlays = false;
     std::span<const u8> resident_chunk{};
@@ -501,16 +528,21 @@ struct StagedBootSnapshot {
     return true;
 }
 
-[[nodiscard]] bool VerifySnapshotIntegrity(const psx::SnapshotReader& reader, const ModuleLoadTarget& ctx,
-                                           StagedBootSnapshot& out) {
-    const auto coro = reader.FindChunk(psx::kChunkCoros);
-    if (!coro.has_value() || coro->data.size() != sizeof(psx::ResumeSites)) {
-        ENGINE_LOG_CH_ERROR(::core::LogChannel::Game,
-                            "snapshot missing coroutine resume sites; refusing unresumable load");
-        return false;
-    }
-    std::memcpy(out.saved_sites.data(), coro->data.data(), out.saved_sites.size());
+[[nodiscard]] bool WithOptionalChunk(const psx::SnapshotReader& reader, psx::ChunkID id, auto operation) {
+    const auto chunk = reader.FindChunk(id);
+    return !chunk || operation(chunk->data);
+}
 
+[[nodiscard]] bool ValidateMachineBuffers(const psx::SnapshotReader& reader, const ModuleLoadTarget& ctx) {
+    const auto fits = [&](psx::ChunkID id, usize size) {
+        return WithOptionalChunk(reader, id, [size](std::span<const u8> data) { return data.size() == size; });
+    };
+    return fits(psx::kChunkLowRam, psx::LowGuestRam().size()) && fits(psx::kChunkScratch, ctx.scratchpad.size()) &&
+           fits(kChunkArenas, psx::MemoryArenas::SnapshotSize()) && fits(kChunkPrimArena, sizeof(g_GfxNativePrimArena));
+}
+
+[[nodiscard]] bool StageResidentState(const psx::SnapshotReader& reader, const ModuleLoadTarget& ctx,
+                                      StagedBootSnapshot& out) {
     if (ctx.overlays != nullptr) {
         if (const auto imgs = reader.FindChunk(psx::kChunkImages); imgs.has_value()) {
             if (!ParseOverlayImageIndices(imgs->data, out.overlay_indices)) return false;
@@ -523,13 +555,50 @@ struct StagedBootSnapshot {
         out.resident_chunk = rbss->data;
         out.has_resident = true;
     }
+    return true;
+}
 
-    if (const auto owners = reader.FindChunk(psx::kChunkSceneOwners);
-        owners.has_value() && psx::ValidateSceneOwners(owners->data)) {
+[[nodiscard]] bool StageSceneState(const psx::SnapshotReader& reader, const ModuleLoadTarget& ctx,
+                                   StagedBootSnapshot& out) {
+    if (const auto owners = reader.FindChunk(psx::kChunkSceneOwners); owners.has_value()) {
+        if (!psx::ValidateSceneOwners(owners->data)) return false;
         out.scene_owners_chunk = owners->data;
         out.has_scene_owners = true;
     }
+    if (const auto scene = reader.FindChunk(kChunkScene); scene.has_value()) {
+        if (ctx.video.stage_scene) out.commit_scene = ctx.video.stage_scene(ctx.video.user_data, scene->data);
+        if (!out.commit_scene) {
+            ENGINE_LOG_CH_ERROR(::core::LogChannel::Game, "snapshot scene rejected by the video backend");
+            return false;
+        }
+    }
     return true;
+}
+
+[[nodiscard]] bool StageBootSnapshot(const psx::SnapshotReader& reader, const ModuleLoadTarget& ctx,
+                                     StagedBootSnapshot& out) {
+    const auto coro = reader.FindChunk(psx::kChunkCoros);
+    if (!coro.has_value() || coro->data.size() != sizeof(psx::ResumeSites)) {
+        ENGINE_LOG_CH_ERROR(::core::LogChannel::Game,
+                            "snapshot missing coroutine resume sites; refusing unresumable load");
+        return false;
+    }
+    std::memcpy(out.saved_sites.data(), coro->data.data(), out.saved_sites.size());
+    if (!psx::ValidResumeSites(out.saved_sites) || !ValidateMachineBuffers(reader, ctx)) return false;
+    out.devices = {.vram = reader.FindChunk(psx::kChunkVRAM),
+                   .gpu = reader.FindChunk(psx::kChunkGPU),
+                   .gpu_ext = reader.FindChunk(psx::kChunkGPUExt),
+                   .cd = reader.FindChunk(psx::kChunkCd),
+                   .xa = reader.FindChunk(psx::kChunkXa),
+                   .memcard = reader.FindChunk(psx::kChunkMemCard),
+                   .spu = reader.FindChunk(psx::kChunkSPU),
+                   .snd = reader.FindChunk(psx::kChunkSnd)};
+    if (!out.devices.ValidateBuffers()) return false;
+    const auto kernel = reader.FindChunk(psx::kChunkKernel);
+    if (!kernel) return false;
+    out.kernel_chunk = kernel->data;
+
+    return StageResidentState(reader, ctx, out) && StageSceneState(reader, ctx, out);
 }
 
 [[nodiscard]] bool WarmupCoroutineResumeSite(const psx::ResumeSites& saved_sites, const ModuleLoadTarget& ctx) {
@@ -564,28 +633,24 @@ struct StagedBootSnapshot {
                                           const StagedBootSnapshot& staged) {
     if (!WarmupCoroutineResumeSite(staged.saved_sites, ctx)) return false;
 
-    if (const auto ram = reader.FindChunk(psx::kChunkLowRam); ram.has_value()) {
-        (void)psx::RestoreLowGuestRam(ram->data);
-    }
-    if (const auto sp = reader.FindChunk(psx::kChunkScratch);
-        sp.has_value() && sp->data.size() == ctx.scratchpad.size()) {
+    // Warmup registers the native callbacks. Resolve them before overwriting live machine state.
+    if (!psx::ValidateVSyncSnapshot(staged.kernel_chunk) || !staged.devices.ValidateCallbacks()) return false;
+
+    const auto arenas = reader.FindChunk(kChunkArenas);
+    if (arenas && psx::ActiveArenas()->HasBorrows()) return false;
+    if (!WithOptionalChunk(reader, psx::kChunkLowRam, psx::RestoreLowGuestRam)) return false;
+    if (const auto sp = reader.FindChunk(psx::kChunkScratch); sp && !sp->data.empty()) {
         std::memcpy(ctx.scratchpad.data(), sp->data.data(), sp->data.size());
     }
-    if (const auto arenas = reader.FindChunk(kChunkArenas); arenas.has_value()) {
-        (void)psx::ActiveArenas()->RestoreSnapshot(arenas->data);
-    }
+    if (arenas && !psx::ActiveArenas()->RestoreSnapshot(arenas->data)) return false;
     if (staged.has_overlays && ctx.overlays != nullptr) {
         ApplyOverlayImageIndices(*ctx.overlays, staged.overlay_indices);
     }
-    if (const auto krnl = reader.FindChunk(psx::kChunkKernel); krnl.has_value()) {
-        (void)psx::RestoreVSyncSnapshot(krnl->data);
-    }
-    return true;
+    return psx::RestoreVSyncSnapshot(staged.kernel_chunk);
 }
 
 [[nodiscard]] bool RelocateAreaCellPrims(const psx::SnapshotReader& reader, const StagedBootSnapshot& staged) {
-    if (const auto prim_arena = reader.FindChunk(kChunkPrimArena);
-        prim_arena.has_value() && prim_arena->data.size() == sizeof(g_GfxNativePrimArena)) {
+    if (const auto prim_arena = reader.FindChunk(kChunkPrimArena); prim_arena.has_value()) {
         std::memcpy(&g_GfxNativePrimArena[0][0], prim_arena->data.data(), prim_arena->data.size());
     }
     if (staged.has_resident) {
@@ -595,44 +660,31 @@ struct StagedBootSnapshot {
     return true;
 }
 
-void RestoreAudioAndVideoState(const psx::SnapshotReader& reader, const ModuleLoadTarget& ctx,
-                               const StagedBootSnapshot& staged) {
-    if (ctx.video.restore_vram_gpu != nullptr) {
-        const auto vram = reader.FindChunk(psx::kChunkVRAM);
-        const auto gpu = reader.FindChunk(psx::kChunkGPU);
-        if (vram.has_value() && gpu.has_value()) {
-            (void)ctx.video.restore_vram_gpu(ctx.video.user_data, vram->data, gpu->data);
-        }
+[[nodiscard]] bool RestoreAudioAndVideoState(const ModuleLoadTarget& ctx, const StagedBootSnapshot& staged) {
+    const auto& devices = staged.devices;
+    if (ctx.video.restore_vram_gpu != nullptr && devices.vram && devices.gpu) {
+        if (!ctx.video.restore_vram_gpu(ctx.video.user_data, devices.vram->data, devices.gpu->data)) return false;
     }
-    if (ctx.video.restore_scene != nullptr) {
-        if (const auto scene = reader.FindChunk(kChunkScene); scene.has_value()) {
-            ctx.video.restore_scene(ctx.video.user_data, scene->data);
-        }
+    if (devices.gpu_ext && !psx::RestoreGPUGlobalsSnapshot(devices.gpu_ext->data)) return false;
+    if (staged.has_scene_owners) psx::RestoreSceneOwners(staged.scene_owners_chunk);
+    return devices.RestoreAudioAndStorage(ctx.external_cards);
+}
+
+[[nodiscard]] bool RestoreRunningGame(const psx::SnapshotReader& reader, const ModuleLoadTarget& ctx) {
+    StagedBootSnapshot staged{};
+    if (!StageBootSnapshot(reader, ctx, staged)) return false;
+    if (!RestoreRamAndRegisters(reader, ctx, staged)) return false;
+    if (!RelocateAreaCellPrims(reader, staged)) return false;
+    if (!RestoreAudioAndVideoState(ctx, staged)) return false;
+
+    if (!psx::RestoreWorkers(staged.saved_sites, &ResumeGameLoop)) {
+        ENGINE_LOG_CH_ERROR(::core::LogChannel::Game, "snapshot worker restore failed");
+        return false;
     }
-    if (const auto gext = reader.FindChunk(psx::kChunkGPUExt); gext.has_value()) {
-        (void)psx::RestoreGPUGlobalsSnapshot(gext->data);
-    }
-    if (staged.has_scene_owners) {
-        psx::RestoreSceneOwners(staged.scene_owners_chunk);
-    }
-    if (const auto cd = reader.FindChunk(psx::kChunkCd); cd.has_value()) {
-        (void)psx::RestoreCdSnapshot(cd->data);
-    }
-    if (psx::Console* console = psx::ActiveConsole()) {
-        if (const auto xa = reader.FindChunk(psx::kChunkXa); xa.has_value()) {
-            (void)console->xa.RestoreSnapshot(xa->data);
-        }
-        if (const auto mcrd = reader.FindChunk(psx::kChunkMemCard); mcrd.has_value()) {
-            (void)console->memcards.RestoreSnapshot(mcrd->data);
-        }
-    }
-    if (const auto spu = reader.FindChunk(psx::kChunkSPU); spu.has_value()) {
-        (void)psx::RestoreSPUSnapshot(spu->data);
-    }
-    if (const auto snd = reader.FindChunk(psx::kChunkSnd); snd.has_value()) {
-        (void)psx::RestoreSndSnapshot(snd->data);
-    }
-    psx::ClearStereoPcmRing();
+    if (ctx.overlays != nullptr) ctx.overlays->NotifyAfterRestore();
+    if (staged.commit_scene) staged.commit_scene();
+    RebuildRestoredScenePackets();
+    return true;
 }
 
 } // namespace
@@ -641,20 +693,12 @@ bool LoadDecompSnapshot(std::span<const byte> bytes, const ModuleLoadTarget& ctx
     ValidatedSnapshotHeader header{};
     if (!ValidateSnapshotHeader(bytes, header)) return false;
 
-    if (ctx.booted != nullptr && *ctx.booted) {
-        StagedBootSnapshot staged{};
-        if (!VerifySnapshotIntegrity(header.reader, ctx, staged)) return false;
-        if (!RestoreRamAndRegisters(header.reader, ctx, staged)) return false;
-        if (!RelocateAreaCellPrims(header.reader, staged)) return false;
-        RestoreAudioAndVideoState(header.reader, ctx, staged);
-
-        if (!psx::RestoreWorkers(staged.saved_sites, &ResumeGameLoop)) {
-            ENGINE_LOG_CH_ERROR(::core::LogChannel::Game, "snapshot worker restore failed");
-            return false;
-        }
-        if (ctx.overlays != nullptr) ctx.overlays->NotifyAfterRestore();
-        RebuildRestoredScenePackets();
+    const bool running = ctx.booted != nullptr && *ctx.booted;
+    if (!running && (header.reader.FindChunk(psx::kChunkCoros) || header.reader.FindChunk(psx::kChunkLowRam))) {
+        ENGINE_LOG_CH_ERROR(::core::LogChannel::Game, "campaign snapshot requires a running game");
+        return false;
     }
+    if (running && !RestoreRunningGame(header.reader, ctx)) return false;
 
     if (header.has_staged_ext) ActiveExtendedState() = std::move(header.staged_ext);
     if (ctx.out_tick_count != nullptr) *ctx.out_tick_count = header.ticks;

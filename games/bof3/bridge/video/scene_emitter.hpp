@@ -43,6 +43,8 @@ struct EmitFrameContext {
     ::core::usize& last_primitive_count;
 };
 
+struct PageProjection;
+
 class SceneEmitter {
 public:
     static constexpr ::core::u8 kAutoPresentationPhase = 0xFFu;
@@ -71,6 +73,7 @@ public:
     void FlushToEngine(const sdk::HostServiceTable& services, VramTextureCache& vram, const EmitFrameContext& ctx);
 
 private:
+    struct PageBatch;
     struct MeshBatchSlice {
         ::core::usize vertex_offset = 0u;
         ::core::usize vertex_count = 0u;
@@ -83,11 +86,10 @@ private:
     void PushVisualDiagBindings(const sdk::HostServiceTable& services, const EnhancementPolicy& policy) noexcept;
     void SubmitAuraPage(const sdk::HostServiceTable& services, const DisplayPageBuffer& page, ::core::f32 wide_margin,
                         ::core::f32 vis_w, ::core::f32 base_h);
-    void SubmitEnvironmentAndAux(const sdk::HostServiceTable& services, const DisplayPageBuffer& page,
-                                 const FieldEnvironment& last_field_env, ::core::u32 viewport_w, ::core::u32 viewport_h,
-                                 const EnhancementPolicy& policy, bool widescreen_active, ::core::f32 wide_margin,
-                                 ::core::f32 vis_w, ::core::f32 base_h, ::core::u64 warp_epoch,
-                                 ::core::u64 frame_counter);
+    void SubmitEnvironmentAndAux(const sdk::HostServiceTable& services, const EmitFrameContext& ctx,
+                                 const EnhancementPolicy& policy, const PageProjection& view);
+    void FinalizeMeshes();
+    const SpriteCompositionRegistry* ActiveComposition(const EnhancementPolicy& policy) const;
 
     EnhancementPolicy m_policy = kEnhancedPolicy;
     VisualDiagnosticsConfig m_diag{};

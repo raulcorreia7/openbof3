@@ -122,6 +122,7 @@ private:
 };
 
 TEST_CASE("foundation_io_path: canonical, traversal, and directory security normalization") {
+    PathBuffer scratch;
     for (const auto& [in, exp] : std::array<std::pair<std::string_view, std::string_view>, 5>{{
              {"Data\\BIN//Field.DAT;1", "data/bin/field.dat"},
              {"./BIN/./WORLD00.DAT", "bin/world00.dat"},
@@ -130,6 +131,7 @@ TEST_CASE("foundation_io_path: canonical, traversal, and directory security norm
              {"caf\xc3\xa9.TXT", "caf\xc3\xa9.txt"},
          }}) {
         CHECK(NormalizePath(in) == std::string(exp));
+        CHECK(scratch.Normalize(in) == exp);
     }
     for (const auto& [in, err] : std::array<std::pair<std::string_view, PathError>, 12>{{
              {"", PathError::Empty},
@@ -146,7 +148,10 @@ TEST_CASE("foundation_io_path: canonical, traversal, and directory security norm
              {std::string_view("a\0b", 3u), PathError::InvalidCharacter},
          }}) {
         CHECK(NormalizePath(in) == std::unexpected(err));
+        CHECK(scratch.Normalize(in) == std::unexpected(err));
     }
+    const Str deep = Str(kMaxComponentSize, 'a') + "/asset.bin";
+    CHECK(scratch.Normalize(deep) == deep);
     CHECK(NormalizePath(std::string(kMaxComponentSize + 1u, 'a')) == std::unexpected(PathError::TooLong));
     CHECK(NormalizePath(std::string(kMaxPathSize + 1u, 'a')) == std::unexpected(PathError::TooLong));
     CHECK((NormalizeDirectory("Data\\Bin\\") == "data/bin" &&
@@ -241,6 +246,9 @@ TEST_CASE("foundation_io_vfs: priorities, conflicts, barriers, overlaps, slices,
     const Vfs snap = t;
     const auto rival = t.Add(Mem({{"bin/a.dat", ToBytes("rival")}}), 10);
     CHECK(t.Resolve("bin/a.dat") == std::unexpected(VfsError::Ambiguous));
+    std::array<byte, 4> tail{};
+    CHECK(t.ReadRange("bin/a.dat", 0u, tail) == std::unexpected(VfsError::Ambiguous));
+    CHECK(snap.ReadRange("bin/../a.dat", 0u, tail) == std::unexpected(VfsError::InvalidPath));
     CHECK((t.Remove(rival) && t.Remove(mod) && ReadAll(t, "bin/a.dat") == "base-a" &&
            ReadAll(snap, "bin/a.dat") == "mod-a"));
 
@@ -265,6 +273,9 @@ TEST_CASE("foundation_io_vfs: priorities, conflicts, barriers, overlaps, slices,
     Vfs st;
     st.Add(*sm);
     CHECK(ReadAll(st, "entry/alpha") == "alpha");
+    CHECK((st.ReadRange("ENTRY/alpha;1", 3u, tail) == 2u && tail[0] == byte{'h'} && tail[1] == byte{'a'}));
+    CHECK(st.ReadRange("entry/alpha", 5u, tail) == 0u);
+    CHECK(st.ReadRange("entry/alpha", 6u, tail) == std::unexpected(VfsError::OutOfRange));
 
     // Aliases: override isolation, traversal rejection, cycle rejection.
     auto bk = Mem({{"a.png", ToBytes("A")}, {"dir/sub.png", ToBytes("S")}});
@@ -279,14 +290,76 @@ TEST_CASE("foundation_io_vfs: priorities, conflicts, barriers, overlaps, slices,
            al.Remove(la) && ReadAll(al, "a.png") == "A"));
 }
 
-TEST_CASE("vfs_assets: off-main-thread streaming, zstd bomb cap, AssetSystem hot-reload, and provenance") {
+TEST_CASE("vfs: synchronous reads retain their selected mount during concurrent replacement") {
+    JobSystem jobs{1};
+    AsyncVFS mounted{jobs};
+    constexpr StrView kSpritePath = "level/actors/sprite.bin";
+    const auto id = mounted.AddMount(Mem({{Str{kSpritePath}, ToBytes("old")}}));
+    const auto saved = mounted.Snapshot();
+    auto latest = std::make_shared<MutableMemoryMount>();
+    latest->Set(Str{kSpritePath}, ToBytes("new"));
+    std::array<byte, 3> buffer{};
+    const auto visited = saved.WithFile(kSpritePath, [&](const ByteSource& pinned) -> Expected<void, VfsError> {
+        std::jthread replace([&] {
+            mounted.RemoveMount(id);
+            mounted.AddMount(latest);
+        });
+        replace.join();
+        if (!ReadExact(pinned, 0u, buffer)) return std::unexpected(VfsError::Io);
+        return {};
+    });
+    REQUIRE(visited);
+    CHECK(fixtures::ToText(buffer) == "old");
+    CHECK(ReadAll(saved, kSpritePath) == "old");
+    const auto current = mounted.Snapshot();
+    CHECK((current.ReadRange(kSpritePath, 0u, buffer) == buffer.size() && fixtures::ToText(buffer) == "new"));
+    const auto selected = current.SelectFile(kSpritePath);
+    REQUIRE(selected);
+    latest->Set(Str{kSpritePath}, ToBytes("resized"));
+    CHECK(selected->Open() == std::unexpected(VfsError::Io));
+    CHECK(ReadAll(current, kSpritePath) == "resized");
+}
+
+TEST_CASE("vfs: standard Zstd frames, stream completion and read-only legacy state") {
+    // zstd --no-check on stdin omits the content size. A truncated frame must never produce a partial asset.
+    constexpr u8 kStreamingFrame[]{0x28, 0xB5, 0x2F, 0xFD, 0x00, 0x58, 0x29, 0x00, 0x00, 'R', 'G', 'B', 'A', '8'};
+    const auto frame = std::as_bytes(std::span{kStreamingFrame});
+    const auto pixels = ToBytes("RGBA8");
+    CHECK(ZstdDecompress(frame, pixels.size()) == pixels);
+    CHECK(ZstdDecompress(frame.first(frame.size() - 1u)) == std::unexpected(ZstdError::CorruptFrame));
+
+    std::vector<byte> plain(usize{256} * 1024u);
+    for (usize i = 0u; i < plain.size(); ++i) plain[i] = static_cast<byte>(i % 13u);
+    const auto encoded = ZstdCompress(plain);
+    REQUIRE((encoded && encoded->size() < plain.size() / 10u));
+    CHECK(std::ranges::starts_with(*encoded, frame.first(4u)));
+    CHECK(ZstdDecompress(*encoded, plain.size()) == plain);
+    CHECK(ZstdDecompress(*encoded, usize{64} * 1024u) == std::unexpected(ZstdError::OutputTooLarge));
+
+    constexpr u8 kLegacyState[]{
+        'O',  'B',  'Z',  '1',  5u,   0u,   0u,   0u,   0u,   0u,   0u,   0u,   0x78,
+        0x5E, 0x0B, 0x72, 0x77, 0x72, 0xB4, 0x00, 0x00, 0x04, 0x3B, 0x01, 0x55,
+    };
+    const auto old_state = std::as_bytes(std::span{kLegacyState});
+    std::vector<byte> storage;
+    CHECK_FALSE(ZstdDecompress(old_state));
+    const auto restored = DecodeStatePayload(old_state, storage, pixels.size());
+    CHECK((restored && std::ranges::equal(*restored, pixels)));
+    CHECK(DecodeStatePayload(old_state, storage, pixels.size() - 1u) == std::unexpected(ZstdError::OutputTooLarge));
+    CHECK_FALSE(DecodeStatePayload(old_state.first(old_state.size() - 1u), storage));
+    const auto raw = DecodeStatePayload(pixels, storage);
+    CHECK((raw && raw->data() == pixels.data()));
+}
+
+TEST_CASE("vfs_assets: off-main-thread streaming, AssetSystem hot-reload, and provenance") {
     JobSystem jobs{3};
 
     // 1. Off-main-thread streaming.
     {
         constexpr u64 kLarge = u64{8} * 1024 * 1024;
         const auto main_tid = std::this_thread::get_id();
-        std::atomic<bool> saw_main{false}, done{false};
+        std::atomic<bool> saw_main{false};
+        std::atomic<bool> done{false};
         std::atomic<u64> bytes{0u};
         class LargeSrc final : public ByteSource {
         public:
@@ -338,15 +411,7 @@ TEST_CASE("vfs_assets: off-main-thread streaming, zstd bomb cap, AssetSystem hot
         CHECK((!saw_main.load() && bytes.load() == kLarge));
     }
 
-    // 2. Zstd roundtrip & zip-bomb cap.
-    std::vector<byte> plain(usize{256} * 1024u);
-    for (usize i = 0u; i < plain.size(); ++i) plain[i] = static_cast<byte>(i % 13u);
-    auto c3 = ZstdCompress(plain, 3);
-    REQUIRE((c3 && c3->size() < plain.size() / 10u));
-    CHECK((ZstdDecompress(*c3, plain.size()) == plain &&
-           ZstdDecompress(*c3, usize{64} * 1024u) == std::unexpected(ZstdError::OutputTooLarge)));
-
-    // 3. AssetSystem dedup, zstd, hot-reload, InvalidatePath, and Stat-only provenance.
+    // 2. AssetSystem dedup, zstd, hot-reload, InvalidatePath, and Stat-only provenance.
     AsyncVFS avfs{jobs};
     auto mount = std::make_shared<MutableMemoryMount>();
     const auto raw = ToBytes("hello_v1");
@@ -401,6 +466,41 @@ public:
         return {};
     }
 };
+
+TEST_CASE("StartupAssetCooker: identical pixels keep distinct paths and current texture descriptors") {
+    using namespace core::cook;
+    ListExtractor ext{"test.ext", "1.0.0", "original"};
+    RawExtractedAsset tile{};
+    tile.kind = AssetKind::Texture2D;
+    tile.width = 4u;
+    tile.height = 4u;
+    tile.raw_bytes = Seq(64u, 0u);
+    tile.virtual_path = "textures/a.rgba8";
+    ext.items.push_back(tile);
+    tile.virtual_path = "textures/b.rgba8";
+    ext.items.push_back(std::move(tile));
+
+    StartupAssetCooker cooker;
+    cooker.AddPostProcessor(std::make_unique<PixelFaithfulTexturePostProcessor>());
+    REQUIRE(cooker.RunStartupCook(ext));
+    CHECK(cooker.BuildReadOnlyMount());
+
+    auto& second = ext.items.back();
+    second.width = 8u;
+    second.height = 2u;
+    auto recooked = cooker.RecookAsset(ext, second.virtual_path, false);
+    REQUIRE(recooked);
+    CHECK(recooked->virtual_path == second.virtual_path);
+    CHECK(recooked->metadata.at("pixel_width") == "8");
+
+    ext.m_fp = "revised";
+    ext.items.front().metadata["usage"] = "mask";
+    second.virtual_path = "Textures\\B.rgba8";
+    auto revised = cooker.RunStartupCook(ext);
+    REQUIRE(revised);
+    CHECK(revised->cache_hit_count == 1u);
+    CHECK(cooker.InspectCatalog().front().metadata.at("usage") == "mask");
+}
 
 TEST_CASE("StartupAssetCooker: pipeline, OBCK v2 binary cache, corrupt-blob rejection, and 0-LSB audio") {
     using namespace core::cook;
@@ -549,25 +649,30 @@ TEST_CASE("core::Blake3 matches official test vectors across standard, keyed, de
 
 TEST_CASE("ChunkedRangeSource: SIEVE eviction, bounded read-ahead, and error propagation") {
     constexpr usize kChunkBytes = 64u * kBytesPerKiB;
-    constexpr u64 kDiscSize = u64{kChunkBytes} * 32u;
+    constexpr usize kTailBytes = 13u;
+    constexpr u64 kDiscSize = u64{kChunkBytes} * 32u + kTailBytes;
     usize fetches = 0u;
     usize max_fetch = 0u;
     bool fail_next = false;
+    bool oversized = false;
     io::ChunkedRangeSource src(
         kDiscSize,
         [&](u64 offset, MutByteSpan out) -> Expected<usize, io::ReadError> {
             if (fail_next) return std::unexpected(io::ReadError::SourceFailed);
             ++fetches;
             max_fetch = std::max(max_fetch, out.size());
-            for (usize i = 0u; i < out.size(); ++i) out[i] = static_cast<byte>((offset + i) & 0xFFu);
-            return out.size();
+            for (usize i = 0u; i < out.size(); ++i) out[i] = static_cast<byte>((offset + i) / kChunkBytes);
+            return out.size() + static_cast<usize>(oversized);
         },
         kChunkBytes, 4u, 2u);
 
     std::array<byte, 32u> buf{};
     // Hot chunk 0 survives sequential scan of 1..4 via SIEVE visited bit.
     REQUIRE((src.ReadAt(0u, buf) == buf.size() && src.ReadAt(0u, buf) == buf.size()));
-    for (u64 c = 1u; c <= 4u; ++c) REQUIRE(src.ReadAt(c * kChunkBytes, buf) == buf.size());
+    for (u64 c = 1u; c <= 4u; ++c) {
+        REQUIRE(src.ReadAt(c * kChunkBytes, buf) == buf.size());
+        CHECK(buf.front() == static_cast<byte>(c));
+    }
     const usize after_scan = fetches;
     REQUIRE(src.ReadAt(0u, buf) == buf.size());
     CHECK((fetches == after_scan && max_fetch == 2u * kChunkBytes && src.ChunkSize() == kChunkBytes &&
@@ -576,6 +681,24 @@ TEST_CASE("ChunkedRangeSource: SIEVE eviction, bounded read-ahead, and error pro
     CHECK(src.ReadAt(kDiscSize + 1u, buf) == std::unexpected(io::ReadError::OutOfRange));
     fail_next = true;
     CHECK(src.ReadAt(10u * kChunkBytes, buf) == std::unexpected(io::ReadError::SourceFailed));
+    fail_next = false;
+    oversized = true;
+    CHECK(src.ReadAt(10u * kChunkBytes, buf) == std::unexpected(io::ReadError::SourceFailed));
+    oversized = false;
+    REQUIRE(src.ReadAt(10u * kChunkBytes, buf) == buf.size());
+    CHECK(buf.front() == byte{10u});
+
+    // Both cold chunks are already in the requested interval, even without a sequential history.
+    const usize before_crossing = fetches;
+    REQUIRE(src.ReadAt(19u * kChunkBytes - 1u, buf) == buf.size());
+    CHECK((fetches == before_crossing + 1u && buf.front() == byte{18u} && buf.back() == byte{19u}));
+
+    // The final partial chunk can share a fetch with the preceding one.
+    for (u64 c = 29u; c <= 30u; ++c) REQUIRE(src.ReadAt(c * kChunkBytes, buf) == buf.size());
+    buf.fill(byte{0xFFu});
+    REQUIRE(src.ReadAt(kDiscSize - kTailBytes - 1u, buf) == kTailBytes + 1u);
+    CHECK((buf[0] == byte{31u} && buf[1] == byte{32u} && buf[kTailBytes] == byte{32u} &&
+           buf[kTailBytes + 1u] == byte{0xFFu} && src.Stats().cached_chunks == 4u));
 }
 
 TEST_CASE("RemoteRangeDiscSource & RemoteVfsMount: ETag fail-closed, caching, and traversal rejection") {

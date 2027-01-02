@@ -4,6 +4,9 @@
 #include <memory>
 #include <system_error>
 
+// The Win32 A/W selector would rename platform::ReplaceFile in this translation unit.
+#undef ReplaceFile
+
 using namespace core;
 
 namespace platform::backend {
@@ -83,25 +86,22 @@ std::wstring temporary_suffix(u64 instance, u64 sequence) {
            L"-" + std::to_wstring(sequence);
 }
 
+std::expected<opened_file, io::VfsError> OpenChild(const directory_handle& opened, std::string_view name) {
+    if (!opened) return std::unexpected(io::VfsError::Io);
+    return detail::component_name(name).and_then(
+        [&](const std::wstring& wide) { return detail::open_regular_at_path(detail::join_path(opened->path_, wide)); });
+}
+
 } // namespace
 
 std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> OpenFile(const directory_handle& opened,
                                                                       std::string_view name) {
-    if (!opened) return std::unexpected(io::VfsError::Io);
-    auto wide = detail::component_name(name);
-    if (!wide) return std::unexpected(wide.error());
-    const auto& node = *opened;
-    auto file = detail::open_regular_at_path(detail::join_path(node.path_, *wide));
-    if (!file) return std::unexpected(file.error());
-    return std::make_unique<file_source>(std::move(*file));
+    return OwnFile<file_source>(OpenChild(opened, name));
 }
 
-std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> OpenRelative(const directory_handle& root,
-                                                                          std::string_view path) {
-    const PathParts parts = Split(path);
-    auto parent = OpenDirectory(root, parts.parent, false);
-    if (!parent) return std::unexpected(parent.error());
-    return OpenFile(*parent, parts.name);
+std::expected<void, io::VfsError> WithFile(const directory_handle& parent, std::string_view name,
+                                           io::Mount::FileVisitor visit) {
+    return VisitFile<file_source>(OpenChild(parent, name), visit);
 }
 
 } // namespace platform::backend
@@ -201,7 +201,7 @@ void ReplaceFile(const std::filesystem::path& path, std::string_view bytes) {
     if (!native) throw_os_error(path, ERROR_ACCESS_DENIED);
     const auto instance = static_cast<u64>(::GetCurrentThreadId());
     const auto tick = static_cast<u64>(::GetTickCount64());
-    for (u64 attempt = 0; attempt < kMaxReplaceAttempts; ++attempt) {
+    for (u64 attempt = 0; attempt < backend::kMaxReplaceAttempts; ++attempt) {
         const auto temporary = backend::temporary_path(*native, instance, tick + attempt);
         const auto result = backend::detail::replace_file_native(*native, temporary, std::as_bytes(std::span(bytes)));
         if (result) return;
@@ -212,9 +212,7 @@ void ReplaceFile(const std::filesystem::path& path, std::string_view bytes) {
 }
 
 std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> OpenFileSource(const std::filesystem::path& path) {
-    auto file = backend::detail::open_path_file(path);
-    if (!file) return std::unexpected(file.error());
-    return std::make_unique<backend::file_source>(std::move(*file));
+    return backend::OwnFile<backend::file_source>(backend::detail::open_path_file(path));
 }
 
 } // namespace platform

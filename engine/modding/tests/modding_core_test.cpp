@@ -207,6 +207,16 @@ TEST_CASE("MountProvider ABI v1: short-table prefix compatibility and optional s
 
 TEST_CASE("Unified MountStack, SemanticVfs, TotalConversion, AssetsOnly, and MessageTable") {
     auto provider = MakeMount({{"assets/tex.bin", "PROV"}});
+    const auto disc = MakePrefixedMount("disc", provider);
+    const auto root = disc->Stat("disc");
+    const auto file = disc->Stat("disc/assets/tex.bin");
+    CHECK((root && root->directory && file && file->size == 4u && !disc->Stat("assets/tex.bin")));
+    CHECK((disc->Open("disc/assets/tex.bin") && !disc->Open("disc2/assets/tex.bin")));
+    const auto mod = MakePrefixedMount("mods/example", provider);
+    const auto mods = mod->List("mods");
+    const auto assets = mod->List("mods/example");
+    CHECK((mods && mods->size() == 1u && mods->front().name == "example"));
+    CHECK((assets && assets->size() == 1u && assets->front().name == "assets"));
     auto base_pack = MakeMount({
         {"pack.toml", "[pack]\nid = \"core.base\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"base\"\n"},
         {"assets/tex.bin", "BASE"},

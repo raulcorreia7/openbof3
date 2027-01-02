@@ -1,5 +1,7 @@
 #include "compat/cdrom/disc.h"
 
+#include <engine/core/vfs/source.hpp>
+
 #include "compat/cdrom/disc_catalog.h"
 #include "compat/compat_platform.hpp"
 
@@ -105,7 +107,7 @@ DiscFolder InspectFolder(StrView folder, StrView boot_exe) {
     };
 
 #if defined(_WIN32)
-    struct _finddata64_t fd{};
+    ::__finddata64_t fd{};
     const Str pattern = JoinPath(folder_str, "*");
     const iptr handle = ::_findfirst64(pattern.c_str(), &fd);
     if (handle == -1) return {};
@@ -182,6 +184,10 @@ bool FitsSerialAt(StrView text, usize at) noexcept {
 
 bool HoldsExtractedDisc(StrView folder, StrView boot_exe) {
     return InspectFolder(folder, boot_exe).complete;
+}
+
+std::unique_ptr<io::ByteSource> IDiscSource::OpenFileRange(StrView) {
+    return {};
 }
 
 std::optional<std::vector<u8>> IDiscSource::ReadFile(StrView path) {

@@ -198,6 +198,7 @@ if(CORE_BUILD_RUNTIME)
 		image/image.cpp
 		image/ktx2.cpp
 		image/png_encode.cpp
+		zstd/codec.cpp
 		log/log.cpp
 		log/filter.cpp
 	)
@@ -205,13 +206,11 @@ if(CORE_BUILD_RUNTIME)
 		list(APPEND _engine_core_sources
 			jobs/single_threaded.cpp
 			video/webm_stub.cpp
-			zstd/codec_zlib.cpp
 		)
 	else()
 		list(APPEND _engine_core_sources
 			jobs/jobs.cpp
 			jobs/dispatch.cpp
-			zstd/codec.cpp
 		)
 		if(ENGINE_ENABLE_AV1)
 			list(APPEND _engine_core_sources
@@ -293,6 +292,7 @@ if(CORE_BUILD_RUNTIME)
 			cgltf::cgltf
 			minizip::minizip
 			ZLIB::ZLIB
+			Zstd::Zstd
 			wuffs::wuffs
 			stb::stb
 		PRIVATE_DEFS ENGINE_HAS_WUFFS=1
@@ -309,17 +309,12 @@ if(CORE_BUILD_RUNTIME)
 		target_link_libraries(engine_core PRIVATE mimalloc-static)
 	endif()
 
-	if(EMSCRIPTEN)
-		target_link_libraries(engine_core PRIVATE ZLIB::ZLIB)
-	else()
-		target_link_libraries(engine_core PRIVATE PkgConfig::ENGINE_ZSTD)
-		if(ENGINE_ENABLE_AV1)
-			target_link_libraries(engine_core PRIVATE
-				PkgConfig::ENGINE_DAV1D
-				PkgConfig::ENGINE_OPUS
-			)
-			target_compile_definitions(engine_core PUBLIC ENGINE_HAS_AV1=1)
-		endif()
+	if(ENGINE_ENABLE_AV1)
+		target_link_libraries(engine_core PRIVATE
+			PkgConfig::ENGINE_DAV1D
+			PkgConfig::ENGINE_OPUS
+		)
+		target_compile_definitions(engine_core PUBLIC ENGINE_HAS_AV1=1)
 	endif()
 
 	engine_enable_pch(engine_core)

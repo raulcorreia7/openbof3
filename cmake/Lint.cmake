@@ -1,6 +1,7 @@
 # Cross-platform static analysis driver (ruff, ast-grep, docs, Luau, clang-tidy).
 # Usage:
 #   cmake -DSELF_TEST=1 -P cmake/Lint.cmake
+#   cmake -DBUILD_DIR=build/linux-dev -DTIDY_DB_ONLY=1 -P cmake/Lint.cmake
 #   cmake -DBUILD_DIR=build/linux-dev [-DJOBS=N] [-DTIDY_JOBS=N] [-DCHANGED_ONLY=1] [-DDIFF_BASE=origin/main] [-DROOT=<dir>] -P cmake/Lint.cmake
 
 if(NOT DEFINED ROOT)
@@ -48,6 +49,28 @@ if(NOT DEFINED TIDY_JOBS OR TIDY_JOBS LESS 1)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/ToolHelpers.cmake")
+
+if(NOT SELF_TEST AND NOT FAST_SCAN)
+	set(_db_src "${BUILD_DIR}/compile_commands.json")
+	if(NOT EXISTS "${_db_src}")
+		message(FATAL_ERROR "lint: missing ${_db_src}; configure the preset first")
+	endif()
+	set(_db_dir "${BUILD_DIR}/.clang-tidy-db")
+	file(MAKE_DIRECTORY "${_db_dir}")
+	file(READ "${_db_src}" _db_text)
+	foreach(_flag IN ITEMS "-fno-gnu-unique" "-gz=zstd" "-fpch-preprocess")
+		string(REPLACE " ${_flag}" "" _db_text "${_db_text}")
+		string(REPLACE "\"${_flag}\", " "" _db_text "${_db_text}")
+		string(REPLACE ", \"${_flag}\"" "" _db_text "${_db_text}")
+		string(REPLACE "\"${_flag}\"" "" _db_text "${_db_text}")
+	endforeach()
+	# Ask the Clang frontend to read the forced header directly. Its driver probes for an incompatible GCC .gch.
+	string(REPLACE " -Winvalid-pch -include " " -Xclang -include -Xclang " _db_text "${_db_text}")
+	file(WRITE "${_db_dir}/compile_commands.json" "${_db_text}")
+	if(TIDY_DB_ONLY)
+		return()
+	endif()
+endif()
 
 function(_lint_escape_regex input out_var)
 	string(REGEX REPLACE "([][\\\\.^$*+?(){}|])" "\\\\\\1" _escaped "${input}")
@@ -147,21 +170,6 @@ if(_fast_lower MATCHES "^(1|on|true|yes)$")
 endif()
 
 # 4. C/C++ clang-tidy across all repo TUs (third_party/ excluded)
-set(_db_src "${BUILD_DIR}/compile_commands.json")
-if(NOT EXISTS "${_db_src}")
-	message(FATAL_ERROR "lint: missing ${_db_src}; configure the preset first")
-endif()
-set(_db_dir "${BUILD_DIR}/.clang-tidy-db")
-file(MAKE_DIRECTORY "${_db_dir}")
-file(READ "${_db_src}" _db_text)
-foreach(_flag IN ITEMS "-fno-gnu-unique" "-gz=zstd")
-	string(REPLACE " ${_flag}" "" _db_text "${_db_text}")
-	string(REPLACE "\"${_flag}\", " "" _db_text "${_db_text}")
-	string(REPLACE ", \"${_flag}\"" "" _db_text "${_db_text}")
-	string(REPLACE "\"${_flag}\"" "" _db_text "${_db_text}")
-endforeach()
-file(WRITE "${_db_dir}/compile_commands.json" "${_db_text}")
-
 engine_resolve_tool(CLANG_TIDY "clang-tidy" _ct_cmd)
 if(NOT _ct_cmd)
 	message(FATAL_ERROR "lint: clang-tidy not found on PATH")
@@ -278,7 +286,6 @@ if(_run_ct_bin)
 				-j "${TIDY_JOBS}"
 				-quiet
 				-hide-progress
-				"-extra-arg=-Wno-ignored-gch"
 				"-config-file=${_tier_cfg}"
 				${_tier_patterns}
 			WORKING_DIRECTORY "${ROOT}"

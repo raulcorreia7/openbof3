@@ -793,6 +793,7 @@ void Console::Init() {
     xa.Reset();
     cd.SetXaDecoder(&xa);
     cd.Reset();
+    movie.Reset();
     events.Reset();
     memcards.Reset();
     arenas.Reset();
@@ -805,6 +806,7 @@ void Console::SoftReset() {
     spu.Reset(true);
     xa.Reset();
     cd.Reset();
+    movie.Reset();
     events.ResetVSyncState();
     memcards.Reset();
     arenas.Reset();
@@ -814,6 +816,7 @@ void Console::Shutdown() {
     memcards.FlushDirty();
     xa.Reset();
     cd.Reset();
+    movie.Reset();
     events.Reset();
 }
 

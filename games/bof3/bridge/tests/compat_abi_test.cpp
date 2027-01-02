@@ -1,13 +1,20 @@
 #include "compat/bus/console.h"
+#include "compat/cdrom/cd.h"
+#include "compat/cdrom/disc.h"
+#include "compat/cdrom/movie.h"
 #include "compat/compat_platform.hpp"
+#include "compat/kernel/kernel.h"
 #include "compat/psyq/kernel.h"
+#include "compat/psyq/libcd.h"
 #include "compat/psyq/libgte.h"
 #include "compat/psyq/libpress.h"
 #include "compat/psyq/libsnd.h"
 #include "compat/psyq/libspu.h"
 
 #include <array>
+#include <cstdlib>
 #include <doctest/doctest.h>
+#include <fixtures/allocation_counter.hpp>
 #include <type_traits>
 
 extern "C" void psyz_WaitEvent(i32 event);
@@ -24,6 +31,21 @@ static_assert(std::is_same_v<decltype(&SpuSetVoiceStartAddr), void (*)(int, psx_
 static_assert(std::is_same_v<decltype(&SsVabOpenHeadSticky), i16 (*)(u8*, i16, psx_ulong_t)>);
 static_assert(std::is_same_v<decltype(&DecDCTinCallback), void (*(*)(void (*)(void)))(void)>);
 static_assert(std::is_same_v<decltype(&DecDCToutCallback), void (*(*)(void (*)(void)))(void)>);
+
+TEST_CASE("XA location polling leaves the full VBlank available for reading") {
+    psx::CdDrive drive;
+    constexpr u8 kSingleSpeedXa = CdlModeRT;
+    REQUIRE(drive.ControlWrite(CdlSetmode, &kSingleSpeedXa, nullptr) == 0);
+    REQUIRE(drive.ControlWrite(CdlReadS, nullptr, nullptr) == 0);
+    const auto startup = drive.ReadDelayCycles();
+    const auto frame = psx::CdDrive::CyclesPerVBlank();
+    REQUIRE(startup > frame);
+    REQUIRE(drive.ControlWrite(CdlGetlocL, nullptr, nullptr, true) == 0);
+    REQUIRE(drive.Sync(nullptr) == CdlNoIntr);
+    drive.DeliverSectors();
+    CHECK(drive.Sync(nullptr) == CdlComplete);
+    CHECK(drive.ReadDelayCycles() == startup - frame);
+}
 
 TEST_CASE("compat psyq VectorNormal matches VectorNormalS return sq and normalized output") {
     constexpr std::array<VECTOR, 15> kCases = {{
@@ -101,4 +123,44 @@ TEST_CASE("compat psyq WaitEvent and psyz_WaitEvent share event kernel state") {
 
     CHECK(CloseEvent(ev) == 1);
     psx::SetActiveConsole(prev);
+}
+
+TEST_CASE("compat logo playback keeps warm ticks allocation free and clears a suspended movie") {
+    const char* source = std::getenv("BOF3_DISC");
+    if (!source || !*source) return;
+    auto disc = psx::OpenDiscImage(source);
+    if (!disc) {
+        MESSAGE("Logo sector playback requires a mounted disc image");
+        return;
+    }
+    static constexpr StrView kStream = "LOGO/CAPCOM30.STR";
+    static constexpr StrView kExe = "LOGO/LOGO.EXE";
+    REQUIRE(disc->Find(kStream));
+    REQUIRE(disc->Find(kExe));
+    psx::Console console{};
+    auto* previous = psx::SetActiveConsole(&console);
+    psx::AttachDisc(*disc);
+    CHECK(CdRead(1, nullptr, 0) == 0);
+    const auto play = [] {
+        auto& source_disc = *psx::AttachedDisc();
+        const auto file = source_disc.Find(kStream);
+        psx::PlayLogoMovie(source_disc, {.exe_path = kExe, .path = kStream, .sectors = file->size / psx::kSectorSize});
+    };
+    const bool started = psx::StartGame(play);
+    constexpr u32 kMaxTicks = 180u;
+    constexpr u32 kBufferedFrames = 3u;
+    fixtures::AllocationCounter playback;
+    for (u32 tick = 0u; started && tick < kMaxTicks && psx::LatestMovieFrame().frame_number < kBufferedFrames; ++tick) {
+        if (psx::PendingVBlanks() == 0 && !psx::ResumeGame()) break;
+        psx::DeliverCdSectors();
+        psx::ConsumeOneVBlank();
+    }
+    const auto allocations = playback.Finish();
+    CHECK(allocations == 0u);
+    CHECK(psx::LatestMovieFrame().active);
+    CHECK(psx::LatestMovieFrame().frame_number >= kBufferedFrames);
+    psx::ShutdownKernel();
+    CHECK_FALSE(psx::LatestMovieFrame().active);
+    psx::DetachDisc();
+    psx::SetActiveConsole(previous);
 }

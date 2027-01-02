@@ -180,6 +180,8 @@ set(_bridge_sources
 	"${CMAKE_CURRENT_SOURCE_DIR}/ext/text_i18n_bridge.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/ext/ui_action_router.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/ext/ui_rml_bridge.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/ext/ui_dialogue.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/ext/ui_gameplay.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/video/vram_texture_cache.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/video/gp0_decoder.cpp"
 	"${CMAKE_CURRENT_SOURCE_DIR}/video/scene_emitter.cpp"
@@ -192,6 +194,7 @@ set(_bridge_sources
 
 if(_bridge_sources)
 	add_library(bof3_decomp_bridge STATIC ${_bridge_sources} ${_generated_headers})
+	set_source_files_properties(scene/scene_hooks.cpp PROPERTIES COMPILE_DEFINITIONS "DECOMP_FEATURE_WIDESCREEN=1")
 	set_target_properties(bof3_decomp_bridge PROPERTIES
 		CXX_STANDARD 23
 		CXX_STANDARD_REQUIRED ON
@@ -248,28 +251,12 @@ if(_bridge_sources)
 		target_include_directories(game_bof3 PRIVATE "${PROJECT_SOURCE_DIR}")
 		target_link_libraries(game_bof3 PRIVATE bof3_decomp_bridge ${_rescan_libs} sdk::api engine::warnings)
 	else()
-		add_library(bof3_game SHARED "${CMAKE_CURRENT_SOURCE_DIR}/host/game_module.cpp")
-		set_target_properties(bof3_game PROPERTIES
-			PREFIX ""
-			OUTPUT_NAME game
-			RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
-			C_VISIBILITY_PRESET hidden
-			CXX_VISIBILITY_PRESET hidden
-			VISIBILITY_INLINES_HIDDEN ON
-		)
+		bof3_game_module(bof3_game game host/game_module.cpp)
 		target_include_directories(bof3_game PRIVATE "${PROJECT_SOURCE_DIR}")
 		if(UNIX AND NOT APPLE)
-			target_link_libraries(bof3_game PRIVATE "$<LINK_GROUP:RESCAN,bof3_decomp_bridge,${_rescan_libs}>" sdk::api engine::warnings)
+			target_link_libraries(bof3_game PRIVATE "$<LINK_GROUP:RESCAN,bof3_decomp_bridge,${_rescan_libs}>")
 		else()
-			target_link_libraries(bof3_game PRIVATE bof3_decomp_bridge ${_rescan_libs} sdk::api engine::warnings)
-		endif()
-		if(UNIX AND NOT APPLE)
-			target_compile_options(bof3_game PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
-			target_link_options(bof3_game PRIVATE
-				-Wl,-z,defs
-				-Wl,--exclude-libs,ALL
-				"-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/host/game_module.ver"
-			)
+			target_link_libraries(bof3_game PRIVATE bof3_decomp_bridge ${_rescan_libs})
 		endif()
 	endif()
 
@@ -278,6 +265,7 @@ if(_bridge_sources)
 			tests/bridge_runtime_test.cpp
 			tests/compat_abi_test.cpp
 			tests/dev_bridge_scriptable_test.cpp
+			"${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp"
 		)
 		target_link_libraries(bof3_bridge_tests PRIVATE
 			bof3_decomp_bridge

@@ -34,7 +34,6 @@ using core::usize;
 constexpr usize kMaxComponentPathChars = 512u;
 constexpr usize kMaxComponentIdChars = 64u;
 constexpr usize kDotSlashLen = 2u;
-constexpr core::u8 kMinPrintableAscii = 0x20u;
 
 constexpr std::array<StrView, 12u> kProtectedUserDataRoots{{
     "saves",

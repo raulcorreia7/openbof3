@@ -144,12 +144,15 @@ public:
     void ForgetAll();
     void NotifyAfterRestore();
     [[nodiscard]] std::span<const usize> Installed() const noexcept { return m_installed; }
+    [[nodiscard]] bool WasActivated(StrView name) const noexcept;
 
 private:
+    void ResetImageTracking();
     std::span<const ProgramImage> m_catalog{};
     SlotHooks m_hooks{};
     void (*m_after_restore)() = nullptr;
     std::vector<usize> m_installed{};
+    std::vector<bool> m_activated{};
     std::optional<usize> m_pending_index{};
 };
 
@@ -198,6 +201,7 @@ void ResetRestoredOrderingTables() noexcept;
 void RebuildRestoredScenePackets() noexcept;
 
 [[nodiscard]] WorldState ReadWorldState() noexcept;
+[[nodiscard]] ::core::u64 HashNativeProgress(::core::u64 hash) noexcept;
 [[nodiscard]] u16 ReadObservedArea() noexcept;
 [[nodiscard]] ScenePhase ReadScenePhase() noexcept;
 [[nodiscard]] bool ReadIsLoadingTransition() noexcept;

@@ -27,9 +27,9 @@ def collect_shaders(shader_dir: pathlib.Path) -> list[tuple[str, str]]:
         rel = path.relative_to(shader_dir).as_posix()
         entries.append((rel, path.read_text(encoding="utf-8")))
     # Validate the same expanded source that ships in the embedded shader library.
-    shared = dict(entries)["common/bloom.glsl"]
+    shared = dict(entries)["common/color.glsl"]
     return [
-        (key, source.replace('#include "common/bloom.glsl"', shared))
+        (key, source.replace('#include "common/color.glsl"', shared))
         for key, source in entries
     ]
 

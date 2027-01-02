@@ -4,6 +4,7 @@
 
 #include "internal.hpp"
 
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -321,6 +322,8 @@ SamplerHandle Device::CreateSampler(const SamplerDesc& desc) {
         info.min_filter = resolved.linear ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
         info.mag_filter = resolved.linear ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
         info.mipmap_mode = resolved.linear ? SDL_GPU_SAMPLERMIPMAPMODE_LINEAR : SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+        // A zero-initialized sampler clamps all minification to level zero.
+        info.max_lod = static_cast<f32>(std::numeric_limits<u32>::digits - 1);
         const auto addr =
             resolved.repeat ? SDL_GPU_SAMPLERADDRESSMODE_REPEAT : SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
         info.address_mode_u = addr;

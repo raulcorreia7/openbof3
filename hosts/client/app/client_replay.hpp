@@ -31,6 +31,8 @@ void CloseClientReplay(Client& client, const Options& options, sim::GameHost& ho
 [[nodiscard]] bool HasActiveClientReplay(const Client& client) noexcept;
 [[nodiscard]] bool ClientReplayReachedFrameLimit(const Client& client) noexcept;
 [[nodiscard]] bool StepClientReplayCommand(Client& client, const sim::HostBridge& bridge, Command& out_cmd);
+void FailClientReplay(const Client& client, core::StrView reason);
+void FinishClientRoute(const Client& client, const sim::HostBridge& bridge);
 [[nodiscard]] bool HasPendingClientSubstepInput(const Client& client) noexcept;
 void PrepareClientReplayInput(const Client& client, sim::InputSnapshot& input, const sim::HostBridge& bridge);
 void FinishClientReplayTick(const Client& client, sim::GameHost& host, const sim::HostBridge& bridge,

@@ -1,10 +1,15 @@
 #include <engine/core/i18n/text_metrics.hpp>
+#include <engine/core/utf8.hpp>
+#include <engine/core/vfs/path.hpp>
+#include <engine/sim/module/host_vfs_bridge.hpp>
 
 #include "game_host_services_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <span>
+#include <utility>
 #include <vector>
 
 namespace sim {
@@ -17,7 +22,69 @@ constexpr f32 kMinNoticeTtlSec = 0.1f;
 
 } // namespace
 
+void GameHost::SetPackVfs(io::Vfs files) {
+    m_pack_files = std::make_shared<const io::Vfs>(std::move(files));
+    if (m_pack_files->empty()) {
+        m_services.capability_flags &= ~contract::kServiceCapPackVFS;
+    } else {
+        m_services.capability_flags |= contract::kServiceCapPackVFS;
+    }
+}
+
+bool GameHost::SetProfileSaves(std::shared_ptr<ProfileSaves> saves) noexcept {
+    if (IsLoaded()) return false;
+    m_profile_saves = std::move(saves);
+    if (m_profile_saves)
+        m_services.capability_flags |= contract::kServiceCapProfileSaves;
+    else
+        m_services.capability_flags &= ~contract::kServiceCapProfileSaves;
+    return true;
+}
+
+bool GameHost::CbReadSave(void* host, u32 slot, u8* out, usize size, bool* present) noexcept {
+    if (!host || !present || !out || !size) return false;
+    auto& self = *static_cast<GameHost*>(host);
+    *present = false;
+    if (!self.IsLoaded() || !self.m_profile_saves) return false;
+    try {
+        return self.m_profile_saves->Read(slot, std::as_writable_bytes(std::span{out, size}), *present);
+    } catch (...) {
+        return false;
+    }
+}
+
+bool GameHost::CbWriteSave(void* host, u32 slot, const u8* image, usize size) noexcept {
+    if (!host || !image || !size) return false;
+    auto& self = *static_cast<GameHost*>(host);
+    // Loading a candidate module may read the profile. Only an activated module can publish a save.
+    if (!self.m_module_active || !self.m_profile_saves || ActiveStagingBridge(&self)) return false;
+    try {
+        return self.m_profile_saves->Write(slot, std::as_bytes(std::span{image, size}));
+    } catch (...) {
+        return false;
+    }
+}
+
+const io::Vfs* GameHost::PackFiles(void* host, cstr path) noexcept {
+    if (!host || !path) return nullptr;
+    const auto* packs = static_cast<GameHost*>(host)->m_pack_files.get();
+    if (!packs || (*path != 'm' && *path != 'M' && *path != '.')) return nullptr;
+    if (StrView{path}.starts_with("mods/")) return packs;
+    const auto normalized = io::NormalizeDirectory(path);
+    return normalized && (*normalized == "mods" || normalized->starts_with("mods/")) ? packs : nullptr;
+}
+
 bool GameHost::CbStatFile(void* host, cstr path, contract::FileStat* out) noexcept {
+    if (const auto* packs = PackFiles(host, path)) {
+        if (!out) return false;
+        *out = {};
+        const auto info = packs->Stat(path);
+        if (!info) return info.error() == io::VfsError::NotFound;
+        out->exists = true;
+        out->size = info->size;
+        out->is_directory = info->directory;
+        return true;
+    }
     auto* bridge = FindProviderBridge(host);
     if (!bridge || !path || !out || !bridge->vfs_provider.stat_file) return false;
     *out = {};
@@ -26,6 +93,7 @@ bool GameHost::CbStatFile(void* host, cstr path, contract::FileStat* out) noexce
 }
 
 bool GameHost::CbReadFile(void* host, cstr path, u8* out, usize capacity, usize* out_size) noexcept {
+    if (const auto* packs = PackFiles(host, path)) return VfsReadSnapshot(*packs, path, out, capacity, out_size);
     auto* bridge = FindProviderBridge(host);
     if (!bridge || !path || !out_size || (capacity > 0 && !out) || !bridge->vfs_provider.read_file) return false;
     *out_size = 0u;
@@ -33,6 +101,9 @@ bool GameHost::CbReadFile(void* host, cstr path, u8* out, usize capacity, usize*
 }
 
 bool GameHost::CbReadFileRange(void* host, cstr path, u64 offset, u8* out, usize capacity, usize* out_size) noexcept {
+    if (const auto* packs = PackFiles(host, path)) {
+        return VfsReadRangeSnapshot(*packs, path, offset, out, capacity, out_size);
+    }
     auto* bridge = FindProviderBridge(host);
     if (!bridge || !path || !out_size || (capacity > 0 && !out) || !bridge->vfs_provider.read_range) return false;
     *out_size = 0u;
@@ -40,6 +111,7 @@ bool GameHost::CbReadFileRange(void* host, cstr path, u64 offset, u8* out, usize
 }
 
 bool GameHost::CbPrefetchFile(void* host, cstr path) noexcept {
+    if (PackFiles(host, path)) return false;
     auto* bridge = FindProviderBridge(host);
     if (!bridge || !path || !bridge->vfs_provider.prefetch_file) return false;
     return bridge->vfs_provider.prefetch_file(bridge->vfs_provider.context, path);
@@ -79,7 +151,8 @@ bool GameHost::CbSetUIValue(void* host, cstr key, const contract::UIValue* value
     auto* bridge = FindActiveBridge(host);
     if (!bridge || !key || !value) return false;
     try {
-        UIBindingUpdate upd{};
+        auto& commands = bridge->frame.ui_commands;
+        auto upd = commands.NextBinding();
         upd.key.assign(key);
         switch (value->kind) {
         case contract::kUIBool:
@@ -102,7 +175,7 @@ bool GameHost::CbSetUIValue(void* host, cstr key, const contract::UIValue* value
         default:
             return false;
         }
-        bridge->frame.ui_commands.bindings.push_back(std::move(upd));
+        commands.bindings.push_back(std::move(upd));
         return true;
     } catch (...) {
         return false;
@@ -170,35 +243,23 @@ u8 CbPollUiAction(void* host, UiActionEvent* out_event) noexcept {
 
 namespace {
 
-[[nodiscard]] usize NextUtf8CharEnd(StrView s, usize pos) noexcept {
-    if (pos >= s.size()) return s.size();
-    const u8 lead = static_cast<u8>(s[pos]);
-    usize len = 1u;
-    if ((lead & 0xE0u) == 0xC0u) {
-        len = 2u;
-    } else if ((lead & 0xF0u) == 0xE0u) {
-        len = 3u;
-    } else if ((lead & 0xF8u) == 0xF0u) {
-        len = 4u;
-    }
-    return std::min(s.size(), pos + len);
-}
-
 [[nodiscard]] std::vector<StrView> WrapTextLines(StrView text, i32 max_width_px, i32 cell_w, i32 wide_w, i32 max_rows) {
     std::vector<StrView> lines{};
+    const auto has_room = [&] { return max_rows <= 0 || lines.size() < static_cast<usize>(max_rows); };
     usize start = 0u;
-    while (start < text.size() && (max_rows <= 0 || static_cast<i32>(lines.size()) < max_rows)) {
+    while (start < text.size() && has_room()) {
         const usize nl = text.find('\n', start);
         const StrView seg = nl == StrView::npos ? text.substr(start) : text.substr(start, nl - start);
         if (max_width_px <= 0 || core::i18n::EstimatePixelWidth(seg, cell_w, wide_w) <= max_width_px) {
             lines.push_back(seg);
         } else {
             usize cur = 0u;
-            while (cur < seg.size() && (max_rows <= 0 || static_cast<i32>(lines.size()) < max_rows)) {
+            while (cur < seg.size() && has_room()) {
                 usize end = cur;
                 usize last_space = StrView::npos;
                 while (end < seg.size()) {
-                    const usize next = NextUtf8CharEnd(seg, end);
+                    usize next = end;
+                    (void)core::DecodeUtf8Next(seg, next);
                     const StrView cand = seg.substr(cur, next - cur);
                     if (end > cur && core::i18n::EstimatePixelWidth(cand, cell_w, wide_w) > max_width_px) {
                         break;
@@ -210,7 +271,6 @@ namespace {
                     lines.push_back(seg.substr(cur, last_space - cur));
                     cur = last_space + 1u;
                 } else {
-                    if (end == cur) end = NextUtf8CharEnd(seg, cur);
                     lines.push_back(seg.substr(cur, end - cur));
                     cur = end;
                 }
@@ -246,8 +306,8 @@ bool CbDrawText(void* host, const contract::UiTextDraw* desc) noexcept {
                                                   : core::i18n::TextBoxMetrics::kViewportWidth};
     const core::i18n::TextBoxBounds bounds =
         metrics.BoundsFor(virtual_px ? static_cast<i32>(std::lround(desc->y)) : 0, style, family);
-    const f32 base_line_h =
-        desc->line_height > 0.0f ? desc->line_height : (virtual_px ? static_cast<f32>(bounds.line_height) : 0.04f);
+    const f32 default_line_h = virtual_px ? static_cast<f32>(bounds.line_height) : 0.04f;
+    const f32 base_line_h = desc->line_height > 0.0f ? desc->line_height : default_line_h;
     const f32 scaled_line_h = base_line_h * scale;
     const f32 norm_h = std::max(1e-4f, scaled_line_h * inv_h);
     const Vec4 color{std::clamp(desc->color.r, 0.0f, 1.0f), std::clamp(desc->color.g, 0.0f, 1.0f),

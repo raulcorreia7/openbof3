@@ -25,9 +25,10 @@ import {
   type CachedDiscManifest,
   type DiscCachePreferences,
 } from "./disc_cache.ts";
-import { installEmbedBridge, isEmbedMode } from "./embed.ts";
+import { type EmbedBridgeOptions, installEmbedBridge, isEmbedMode } from "./embed.ts";
 import {
   entriesFromHandles,
+  readTrackFile,
   forgetSavedSource,
   hasGrantedReadPermission,
   loadSavedSource,
@@ -35,6 +36,7 @@ import {
   pickSourceHandles,
   saveSourceHandles,
   type SavedSource,
+  type SourceHandle,
 } from "./handle_store.ts";
 import {
   createKeyboardInput,
@@ -83,6 +85,7 @@ interface WebCameraTelemetry {
 }
 
 interface WebRuntimeStatus {
+  tick_hz?: number;
   backend?: string;
   driver?: string;
   webgpu_supported?: boolean;
@@ -172,7 +175,9 @@ const ENABLE_ON_BOOT_IDS = [
   "m-btn-quick-save",
 ] as const;
 
-const ASPECT_CLASSES = ["aspect-16-9", "aspect-4-3", "aspect-16-10", "aspect-auto"] as const;
+// Browsers bind a canvas to one context type for its lifetime.
+let glCanvas: HTMLCanvasElement;
+let backendRequest = 0;
 
 function el<T extends HTMLElement = HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -237,6 +242,7 @@ function recordMountedSource(label: string): void {
 }
 
 function readStatus(): WebRuntimeStatus | null {
+  if (live) return live.status ?? null;
   if (!state.host) return null;
   try {
     return JSON.parse(state.host.statusJson()) as WebRuntimeStatus;
@@ -246,7 +252,7 @@ function readStatus(): WebRuntimeStatus | null {
 }
 
 function formatBackendLabel(st: WebRuntimeStatus): string {
-  if (st.webgpu_active || state.backend.backend === "webgpu") {
+  if (st.webgpu_active || (!live && state.backend.backend === "webgpu")) {
     return st.wgsl_ready || state.backend.wgslReady ? "WebGPU (WGSL)" : "WebGPU";
   }
   if (st.webgl_active) return "WebGL2";
@@ -286,6 +292,7 @@ function updateHud(): void {
 }
 
 function refreshFrame(): void {
+  if (live) return;
   const host = state.host;
   if (!host) return;
   const presenter = state.backend.presenter;
@@ -293,14 +300,18 @@ function refreshFrame(): void {
   updateHud();
 }
 
-function combinedInputMask(): number {
-  const keyMask = state.keyboard?.mask() ?? 0;
-  const touchMask = state.touchPad?.mask() ?? 0;
-  const pads = typeof navigator.getGamepads === "function" ? navigator.getGamepads() : [];
+function combinedInputMask(pads = navigator.getGamepads?.() ?? []): number {
+  const keyMask = (live ? state.keyboard?.consume() : state.keyboard?.mask()) ?? 0;
+  const touchMask = state.touchPad?.consume() ?? 0;
   return keyMask | touchMask | pollGamepadMask(pads);
 }
 
-function loopFrame(): void {
+function loopFrame(now: number): void {
+  if (live) {
+    pollPlayer(live, now);
+    state.rafId = requestAnimationFrame(loopFrame);
+    return;
+  }
   if (!state.running || !state.host) return;
   state.host.pushInput(combinedInputMask());
   state.host.stepTicks(state.turbo);
@@ -321,25 +332,47 @@ function enterTheaterMode(): void {
   setDrawerOpen(false);
 }
 
-function startLoop(): void {
-  if (state.running || !state.host) return;
-  state.running = true;
-  state.host.setPaused(false);
-  void state.audio?.start();
-  state.audio?.setPaused(false);
+function setRunning(running: boolean): void {
+  if (state.running === running || !state.host || (live && !live.status)) return;
+  state.running = running;
+  if (live) {
+    // The local worker's animation loop also polls the controller while paused.
+    live.previous = performance.now();
+    live.credit = 0;
+    live.blocked = combinedInputMask();
+    if (!running) {
+      controlPlayer(live, "pause");
+      state.audio?.reset();
+    }
+  } else {
+    state.host.setPaused(!running);
+    if (running) state.rafId = requestAnimationFrame(loopFrame);
+    else cancelAnimationFrame(state.rafId);
+  }
   syncRunButtons();
-  enterTheaterMode();
-  el<HTMLCanvasElement>("canvas").focus();
-  state.rafId = window.requestAnimationFrame(loopFrame);
+  syncPlayerFocus(running);
 }
 
-function stopLoop(): void {
-  if (!state.running) return;
-  state.running = false;
-  state.host?.setPaused(true);
-  state.audio?.setPaused(true);
-  window.cancelAnimationFrame(state.rafId);
-  syncRunButtons();
+let padEnabled = false;
+
+function syncPadVisibility(): void {
+  const blocked = document.body.classList.contains("drawer-open") || state.resetModal?.isOpen() || state.controlsModal?.isOpen();
+  const theater = document.body.classList.contains("theater-active");
+  const visible = padEnabled && theater && !blocked;
+  state.touchPad?.setVisible(visible && !state.running ? "paused" : visible);
+}
+
+function syncPlayerFocus(running: boolean): void {
+  if (running) {
+    if (!live?.studio) void state.audio?.start();
+    enterTheaterMode();
+    el("canvas").focus();
+  } else {
+    state.keyboard?.releaseAll();
+    syncPadVisibility();
+  }
+  state.audio?.setPaused(!running || Boolean(live?.studio));
+  if (running && live?.studio) reportPlayer(live);
 }
 
 function setDrawerOpen(open: boolean): void {
@@ -347,6 +380,7 @@ function setDrawerOpen(open: boolean): void {
   el("drawer").toggleAttribute("inert", !open);
   el("btn-drawer").setAttribute("aria-expanded", String(open));
   el("m-btn-drawer").classList.toggle("active", open);
+  syncPadVisibility();
 }
 
 function setBarRevealed(revealed: boolean): void {
@@ -433,50 +467,94 @@ function capturePngScreenshot(): void {
   download(canvas.toDataURL("image/png"), false);
 }
 
-function applyAspectClass(aspect: string): void {
-  const wrap = el("canvas-wrap");
-  wrap.classList.remove(...ASPECT_CLASSES);
-  const map: Record<string, string> = {
-    "4:3": "aspect-4-3",
-    "16:9": "aspect-16-9",
-    "16:10": "aspect-16-10",
-    auto: "aspect-auto",
-  };
-  wrap.classList.add(map[aspect] ?? "aspect-16-9");
-}
-
 async function selectGraphicsBackend(preferred: RendererKind | "auto"): Promise<void> {
-  const canvas = el<HTMLCanvasElement>("canvas");
+  const request = ++backendRequest;
+  const current = el<HTMLCanvasElement>("canvas");
+  const surface = glCanvas.cloneNode(false) as HTMLCanvasElement;
   const nav = navigator as Navigator & { gpu?: WebGpuInterfaceLike };
-  state.backend.presenter?.destroy();
-  state.backend = await probeWebGpuBackend({
+  const next = await probeWebGpuBackend({
     preferredRenderer: preferred,
     gpu: nav.gpu ?? null,
-    canvas: canvas as unknown as WebGpuCanvasLike,
+    canvas: surface as unknown as WebGpuCanvasLike,
   });
+  if (live || request !== backendRequest || !current.isConnected) {
+    next.presenter?.destroy();
+    return;
+  }
+  const canvas = next.presenter ? surface : glCanvas;
+  if (current !== canvas) current.replaceWith(canvas);
+  state.backend.presenter?.destroy();
+  state.backend = next;
   state.host?.setBackend(state.backend.backend, state.backend.wgslReady);
   refreshFrame();
   logLine(`Graphics backend: ${state.backend.backend} (${state.backend.reason}).`);
 }
 
-async function applyDisplaySettings(): Promise<void> {
-  const preset = el<HTMLSelectElement>("preset-select").value;
-  const aspect = el<HTMLSelectElement>("aspect-select").value;
-  const requested = el<HTMLSelectElement>("backend-select").value as RendererKind | "auto";
-  applyAspectClass(aspect);
-  await selectGraphicsBackend(requested);
-  if (state.host) {
-    state.host.dispatchEmbed(
-      JSON.stringify({
-        type: "embed:apply-settings",
-        preset,
-        aspect,
-        renderer: state.backend.backend,
-      }),
-    );
+const DISPLAY_PREFS = "openbof3.display.v1";
+
+function restoreDisplayPreferences(): void {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DISPLAY_PREFS) ?? "null");
+    if (!saved || typeof saved !== "object") return;
+    for (const key of ["preset", "aspect"]) {
+      const field = el<HTMLSelectElement>(key + "-select");
+      if (Array.from(field.options).some(option => option.value === saved[key])) field.value = saved[key];
+    }
+    for (const input of el("display-effects").querySelectorAll("input")) {
+      if (typeof saved[input.name] === "boolean") input.checked = saved[input.name];
+    }
+  } catch {
+    // The browser may block storage or hold an invalid record.
+    return;
   }
-  updateHud();
-  showToast(`Applied ${preset} / ${aspect} / ${state.backend.backend}`);
+  const options = displayOptions();
+  state.host?.dispatchEmbed(JSON.stringify({ type: "embed:apply-settings", ...options }));
+  refreshFrame();
+}
+
+function displayOptions() {
+  const preset = el<HTMLSelectElement>("preset-select").value;
+  const aspect = el<HTMLSelectElement>("aspect-select");
+  const effects = el("display-effects");
+  effects.hidden = preset === "vanilla";
+  aspect.classList.toggle("hidden", effects.hidden);
+  for (const label of aspect.labels) label.hidden = effects.hidden;
+  const lights = effects.querySelector<HTMLInputElement>('[name="localLights"]')!;
+  effects.querySelector<HTMLInputElement>('[name="lightShadows"]')!.disabled = !lights.checked;
+  const flags: Record<string, boolean> = {};
+  for (const input of effects.querySelectorAll("input")) flags[input.name] = input.checked;
+  return { preset, aspect: effects.hidden ? "4:3" : aspect.value, ...flags };
+}
+
+function showDisplayResult(reply: Record<string, unknown>): void {
+  if (!reply.ok) return showToast(String(reply.error ?? "Display settings unavailable"));
+  const message = reply.settingsApplied ? "Applied" : "Available settings";
+  showToast(`${message} · ${reply.preset} · ${reply.aspect} · ${reply.backend}`);
+}
+
+async function applyDisplaySettings(changeBackend: boolean): Promise<void> {
+  const options = displayOptions();
+  if (!changeBackend) {
+    try {
+      // Vanilla uses 4:3 temporarily. Remember the player's enhanced aspect.
+      const aspect = el<HTMLSelectElement>("aspect-select").value;
+      localStorage.setItem(DISPLAY_PREFS, JSON.stringify({ ...options, aspect }));
+    } catch (error) {
+      logLine(`Display preferences could not be saved: ${errorMessage(error)}`);
+    }
+  }
+  if (live) {
+    if (!live.status || live.studio) return;
+    live.busy = true;
+    live.worker.postMessage({ action: "display", serial: ++live.serial, settings: options });
+    return;
+  }
+  if (changeBackend) await selectGraphicsBackend(el<HTMLSelectElement>("backend-select").value as RendererKind | "auto");
+  if (!state.host || live) return;
+  const message = JSON.stringify({ type: "embed:apply-settings", ...options });
+  const reply = JSON.parse(state.host.dispatchEmbed(message));
+  refreshFrame();
+  showDisplayResult(reply);
 }
 
 async function waitForRuntimeReady(): Promise<boolean> {
@@ -515,7 +593,7 @@ function mountResolvedDisc(mount: MountedDiscResult): void {
   );
   if (ok) {
     recordMountedSource(`${mount.kind || mount.format}: ${target}`);
-    startLoop();
+    setRunning(true);
   }
   updateHud();
 }
@@ -618,11 +696,31 @@ async function mountUserEntries(entries: ArchiveEntry[], options: MountUserEntri
   }
 }
 
+function dataTrack<T extends { name: string }>(files: readonly T[]): T | undefined {
+  if (files.some((file) => !/\.(bin|iso|cue)$/i.test(file.name))) return;
+  const tracks = files.filter((file) => /\.(bin|iso)$/i.test(file.name));
+  if (tracks.length > 1) throw new Error("Select just the BIN or ISO data track.");
+  return tracks[0];
+}
+
+async function mountHandles(handles: readonly SourceHandle[], sourceName: string): Promise<void> {
+  const track = handles.every((h) => h.kind === "file") ? dataTrack(handles) : undefined;
+  if (track?.kind === "file") {
+    return openPlayer(await readTrackFile(track));
+  }
+  await mountUserEntries(await entriesFromHandles(handles), { sourceName });
+}
+
 async function mountUserFiles(fileList: FileList | null): Promise<void> {
   try {
+    if (fileList && !fileList[0]?.webkitRelativePath) {
+      const track = dataTrack(Array.from(fileList));
+      if (track) return openPlayer(track);
+    }
     await mountUserEntries(await collectEntriesFromFiles(fileList));
   } catch (err) {
     logLine(`File load failed: ${errorMessage(err)}`);
+    showToast(errorMessage(err));
   }
 }
 
@@ -668,7 +766,8 @@ function syncResumeBanner(): void {
 }
 
 function openChangeDiscOverlay(): void {
-  stopLoop();
+  closePlayer();
+  setRunning(false);
   document.body.classList.remove("theater-active");
   el("drop-overlay").classList.remove("hidden");
   setDrawerOpen(false);
@@ -700,11 +799,12 @@ async function pickWithHandleStore(kind: "files" | "directory", fallbackInputId:
       state.savedSource = await loadSavedSource();
       syncResumeBanner();
     }
-    const sourceName = handles.length === 1 ? handles[0]?.name : `${handles.length} disc files`;
-    await mountUserEntries(await entriesFromHandles(handles), { sourceName });
+    const sourceName = handles.length === 1 ? handles[0].name : `${handles.length} disc files`;
+    await mountHandles(handles, sourceName);
   } catch (err) {
     if (!(err instanceof Error) || err.name !== "AbortError") {
       logLine(`Source picker failed: ${errorMessage(err)}`);
+      showToast(errorMessage(err));
     }
   }
 }
@@ -729,8 +829,7 @@ async function resumeSavedSource(): Promise<void> {
   try {
     if (state.cachedManifest && (await mountFromOpfsCache(state.cachedManifest))) return;
     if (!state.savedSource) return;
-    const entries = await entriesFromHandles(state.savedSource.handles);
-    await mountUserEntries(entries, { sourceName: state.savedSource.name });
+    await mountHandles(state.savedSource.handles, state.savedSource.name);
   } catch (err) {
     logLine(`Resume failed: ${errorMessage(err)}`);
     showToast("Could not resume saved source");
@@ -756,8 +855,7 @@ async function runAutoResumeStartup(): Promise<void> {
     const granted = await hasGrantedReadPermission(state.savedSource.handles);
     if (granted) {
       try {
-        const entries = await entriesFromHandles(state.savedSource.handles);
-        await mountUserEntries(entries, { sourceName: state.savedSource.name });
+        await mountHandles(state.savedSource.handles, state.savedSource.name);
       } catch (err) {
         logLine(`Auto-resume from saved handle failed: ${errorMessage(err)}`);
       }
@@ -908,31 +1006,48 @@ function wireModals(): void {
   populateKeymapModal();
   state.resetModal = createModal(el("reset-modal"), {
     initialFocus: el("btn-reset-cancel"),
+    onOpen: syncPadVisibility,
+    onClose: syncPadVisibility,
   });
   state.controlsModal = createModal(el("controls-modal"), {
     initialFocus: el("btn-controls-close"),
-    onOpen: refreshGamepadStatus,
+    onOpen() {
+      refreshGamepadStatus();
+      syncPadVisibility();
+    },
+    onClose: syncPadVisibility,
   });
-  el("btn-reset").addEventListener("click", () => state.resetModal?.open(el("btn-reset")));
+  el("btn-reset").addEventListener("click", () => {
+    if (live) setRunning(false);
+    state.resetModal?.open(el("btn-reset"));
+  });
   el("btn-reset-close").addEventListener("click", () => state.resetModal?.close());
   el("btn-reset-cancel").addEventListener("click", () => state.resetModal?.close());
   el("btn-reset-confirm").addEventListener("click", () => {
     state.resetModal?.close();
     state.audio?.reset();
+    if (live) return controlPlayer(live, "reset");
     const ok = state.host?.reset() ?? false;
     refreshFrame();
     logLine(ok ? "Session reset complete." : "Reset export unavailable.");
     showToast(ok ? "Session reset" : "Reset unavailable");
   });
-  el("btn-controls").addEventListener("click", () => state.controlsModal?.open(el("btn-controls")));
+  el("btn-controls").addEventListener("click", () => {
+    if (live) setRunning(false);
+    state.controlsModal?.open(el("btn-controls"));
+  });
   el("btn-controls-close").addEventListener("click", () => state.controlsModal?.close());
 }
 
 function wireTransportControls(): void {
-  const toggleRun = (): void => (state.running ? stopLoop() : startLoop());
+  const toggleRun = (): void => setRunning(!state.running);
   el("btn-run").addEventListener("click", toggleRun);
   el("m-btn-run").addEventListener("click", toggleRun);
   el("btn-step").addEventListener("click", () => {
+    if (live) {
+      if (!state.running && !live.busy && live.status) advancePlayer(live, 1, 0);
+      return;
+    }
     state.host?.stepTicks(1);
     refreshFrame();
   });
@@ -973,8 +1088,8 @@ function wireSaveAndDisplayControls(): void {
   el<HTMLInputElement>("save-input").addEventListener("change", (ev) => {
     void importUserSaves((ev.target as HTMLInputElement | null)?.files ?? null);
   });
-  for (const id of ["preset-select", "aspect-select", "backend-select"]) {
-    el(id).addEventListener("change", () => void applyDisplaySettings());
+  for (const id of ["preset-select", "aspect-select", "backend-select", "display-effects"]) {
+    el(id).addEventListener("change", () => void applyDisplaySettings(id === "backend-select"));
   }
 }
 
@@ -986,7 +1101,9 @@ function wireSourceControls(): void {
   el("hero-select-folder").addEventListener("click", onSelectFolder);
   el("btn-select-folder").addEventListener("click", onSelectFolder);
   el<HTMLInputElement>("file-input").addEventListener("change", (ev) => {
-    void mountUserFiles((ev.target as HTMLInputElement | null)?.files ?? null);
+    const input = ev.target as HTMLInputElement;
+    void mountUserFiles(input.files);
+    input.value = "";
   });
   el<HTMLInputElement>("folder-input").addEventListener("change", (ev) => {
     void mountUserFiles((ev.target as HTMLInputElement | null)?.files ?? null);
@@ -1020,25 +1137,48 @@ function wireSourceControls(): void {
     ev.preventDefault();
     dropZone.classList.remove("drag-over");
     try {
+      if (live) return showToast("Use Change disc before loading a new source.");
+      const track = dataTrack(Array.from(ev.dataTransfer?.files ?? []));
+      if (track) return openPlayer(track);
       await mountUserEntries(await collectEntriesFromDataTransfer(ev.dataTransfer));
     } catch (err) {
       logLine(`Drop load failed: ${errorMessage(err)}`);
+      showToast(errorMessage(err));
     }
   });
 }
 
-function wireInputAndLogControls(): void {
+function wirePlayerInput(embedded: boolean): void {
+  window.addEventListener("blur", () => { if (live) setRunning(false); });
+  document.addEventListener("visibilitychange", () => { if (live && document.hidden) setRunning(false); });
+  window.addEventListener("keydown", (ev) => {
+    if (!live || ev.defaultPrevented || ev.code !== "Escape" || ev.repeat || state.resetModal?.isOpen() || state.controlsModal?.isOpen()) return;
+    ev.preventDefault();
+    if (!embedded || state.running) setRunning(!state.running);
+  });
   state.keyboard = createKeyboardInput(
     window,
-    () => Boolean(state.resetModal?.isOpen() || state.controlsModal?.isOpen()),
+    () => (embedded && (!live?.studio || !state.running || !document.hasFocus())) ||
+      Boolean(state.resetModal?.isOpen() || state.controlsModal?.isOpen()),
   );
+}
+
+function wireInputAndLogControls(): void {
+  wirePlayerInput(false);
   state.touchPad = createTouchPad(el("touch-pad"));
-  el("btn-touch-pad").addEventListener("click", () => {
-    const next = !(state.touchPad?.isVisible() ?? false);
-    state.touchPad?.setVisible(next);
-    el("btn-touch-pad").classList.toggle("active", next);
-    el("btn-touch-pad").setAttribute("aria-pressed", String(next));
-  });
+  const toggles = [el("btn-touch-pad"), el("m-btn-touch-pad")];
+  const setPadEnabled = (enabled: boolean): void => {
+    padEnabled = enabled;
+    for (const button of toggles) {
+      button.classList.toggle("active", enabled);
+      button.setAttribute("aria-pressed", String(enabled));
+    }
+    syncPadVisibility();
+  };
+  const coarsePointer = matchMedia("(pointer: coarse)").matches;
+  if (coarsePointer) setDrawerOpen(false);
+  setPadEnabled(coarsePointer);
+  for (const button of toggles) button.addEventListener("click", () => setPadEnabled(!padEnabled));
   window.addEventListener("gamepadconnected", (ev) => {
     refreshGamepadStatus();
     showToast(`Gamepad connected: ${ev.gamepad.id}`);
@@ -1072,11 +1212,237 @@ function wireDevConsole(): void {
   state.devConsole.loadQuickCommands();
 }
 
-function handleEmbedAction(action: string): void {
-  if (action === "play-slice" || action === "load-state") {
-    startLoop();
+type Player = ReturnType<typeof openDiscPreview> & {
+  studio?: {
+    report: (state: Record<string, unknown>) => void;
+    pending?: { requestId?: string };
+  };
+  status?: WebRuntimeStatus;
+  busy: boolean;
+  serial: number;
+  hz: number;
+  previous: number;
+  credit: number;
+  blocked: number;
+  guide: boolean;
+};
+
+let live: Player | undefined;
+let playerSampleRate = 48000;
+
+function controlPlayer(player: Player, action: "reset" | "pause"): void {
+  if (!player.status) return;
+  player.busy = true;
+  player.worker.postMessage({ action, serial: ++player.serial });
+}
+
+function advancePlayer(player: Player, ticks: number, mask: number): void {
+  player.busy = true;
+  player.worker.postMessage({
+    action: "advance", ticks, mask, serial: ++player.serial,
+    sampleRate: playerSampleRate, mute: Boolean(player.studio) || state.muted || !state.running || state.turbo !== 1,
+  });
+}
+
+function pollPlayer(player: Player, now: number): void {
+  if (player.studio && (!state.running || !document.hasFocus() || document.hidden)) {
+    setRunning(false);
+    return;
+  }
+  const pads = navigator.getGamepads?.() ?? [];
+  const guide = pads.some((pad) => pad?.buttons[16]?.pressed);
+  if (guide && !player.guide && document.hasFocus() && !state.resetModal?.isOpen() && !state.controlsModal?.isOpen()) {
+    setRunning(!state.running);
+  }
+  player.guide = guide;
+  if (!state.running) return;
+  // Keep one packet in flight and never replay a long stall's worth of old input.
+  const elapsed = Math.max(0, now - player.previous);
+  player.previous = now;
+  player.credit = Math.min(2, player.credit + elapsed * player.hz / 1000);
+  if (player.busy || player.credit < 1) return;
+  const ticks = Math.floor(player.credit);
+  player.credit -= ticks;
+  const input = combinedInputMask(pads);
+  player.blocked &= input;
+  advancePlayer(player, ticks * state.turbo, input & ~player.blocked);
+}
+
+function setPlayerControls(active: boolean): void {
+  // The main module's saves, packs and developer commands belong to a different world.
+  for (const id of [
+    "btn-quick-save", "btn-quick-load", "drawer-btn-quick-save", "drawer-btn-quick-load", "m-btn-quick-save",
+    "btn-sync", "btn-export", "save-input", "btn-load-url", "backend-select",
+    "btn-select-files", "btn-select-folder",
+  ]) el<HTMLButtonElement>(id).disabled = active;
+  el("dev-console-card").toggleAttribute("inert", active);
+}
+
+function closePlayer(): void {
+  if (!live) return;
+  const player = live;
+  live = undefined;
+  cancelAnimationFrame(state.rafId);
+  player.worker.terminate();
+  state.running = false;
+  syncPadVisibility();
+  state.keyboard?.releaseAll();
+  state.audio?.setPaused(true);
+  state.audio?.reset();
+  syncRunButtons();
+  if (!player.studio) {
+    setPlayerControls(false);
+    showToast("Data track unloaded");
+  }
+  setText("pill-disc", `Mounted: ${state.mountedSources.length}`);
+  player.restore();
+}
+
+function openPlayer(image: File): void {
+  const choice = el<HTMLSelectElement>("backend-select").value;
+  mountPlayer(image, choice === "auto" ? state.backend.backend : choice);
+}
+
+function reportPlayer(player: Player, error?: string, requestId?: string): void {
+  const studio = player.studio;
+  if (!studio) return;
+  const status = player.status;
+  if (!error) {
+    requestId = studio.pending?.requestId;
+    studio.pending = undefined;
+  }
+  studio.report({
+    ok: !error, requestId, error, running: state.running,
+    phase: status?.phase, ticks: status?.ticks, backend: status?.webgpu_active ? "webgpu" : "webgl2",
+  });
+}
+
+function controlError(player: Player, action: string): string | undefined {
+  if (player.studio?.pending) return "Player control in progress";
+  if (action === "play" && document.hidden) return "Player is hidden";
+  if (action === "step" && (state.running || player.busy)) return "Pause before stepping";
+  if (!["play", "pause", "step", "stop", "reset"].includes(action)) return "Unknown player control";
+  return undefined;
+}
+
+function studioControl(player: Player, action: string, requestId?: string): void {
+  const studio = player.studio;
+  if (!studio || player !== live) return;
+  const error = controlError(player, action);
+  if (error) return reportPlayer(player, error, requestId);
+  studio.pending = { requestId };
+  if (action === "step") return advancePlayer(player, 1, 0);
+  if (action === "reset" || action === "stop") {
+    setRunning(false);
+    return controlPlayer(player, "reset");
+  }
+  if (state.running === (action === "play")) {
+    if (!player.busy || state.running) reportPlayer(player);
+    return;
+  }
+  setRunning(action === "play");
+}
+
+const openStudioPlayer: NonNullable<EmbedBridgeOptions["openLive"]> = (image, backend, report) => {
+  const player = mountPlayer(image, backend, { report });
+  return {
+    control: (action, requestId) => studioControl(player, action, requestId),
+    dispose: () => { if (player === live) closePlayer(); },
+  };
+};
+
+function playerReady(player: Player, status: WebRuntimeStatus, image: Blob): void {
+  player.hz = status.tick_hz || 60;
+  enterTheaterMode();
+  if (!player.studio) {
+    if (image instanceof File) setText("pill-disc", image.name);
+    setBarRevealed(true);
+    el("canvas").focus();
+    showToast("Disc ready. Choose Start or press Escape. Saves are disabled.");
+  }
+  state.rafId = requestAnimationFrame(loopFrame);
+}
+
+function mountPlayer(image: Blob, backend: string, studio?: Player["studio"]): Player {
+  closePlayer();
+  const player: Player = {
+    ...openDiscPreview(), studio, busy: true, serial: 0, hz: 60,
+    previous: 0, credit: 0, blocked: 0, guide: false,
+  };
+  live = player;
+  if (!studio) setPlayerControls(true);
+  state.keyboard?.releaseAll();
+  const fail = (message: string): void => {
+    if (live !== player) return;
+    if (studio) {
+      studio.report({ ok: false, error: message, terminated: true, running: false, requestId: studio.pending?.requestId });
+      return;
+    }
+    openChangeDiscOverlay();
+    logLine(message);
+    showToast(message);
+  };
+  player.worker.onerror = () => fail("Local player stopped. Reopen the data track.");
+  player.worker.onmessage = ({ data }) => {
+    if (live !== player) return;
+    if (!data.ok) return fail(data.error);
+    if ((data.serial ?? 0) !== player.serial) return;
+    player.busy = false;
+    const status: WebRuntimeStatus = data.status;
+    if (!player.status) playerReady(player, status, image);
+    if (!studio && state.running && !state.muted && data.pcm) state.audio?.pumpPcm(() => data.pcm);
+    player.status = status;
+    updateHud();
+    if (data.display && !studio) showDisplayResult(data.display);
+    if (!state.running) reportPlayer(player);
+  };
+  try {
+    const settings = studio ? undefined : displayOptions();
+    player.worker.postMessage({ image, canvas: player.canvas, live: true, backend, settings }, [player.canvas]);
+  } catch (error) {
+    closePlayer();
+    throw error;
+  }
+  return player;
+}
+
+function openDiscPreview() {
+  setRunning(false);
+  state.audio?.reset();
+  const original = el<HTMLCanvasElement>("canvas");
+  const surface = original.cloneNode(false) as HTMLCanvasElement;
+  const canvas = surface.transferControlToOffscreen();
+  const worker = new Worker(new URL("./disc_worker.js", import.meta.url));
+  original.replaceWith(surface);
+  return {
+    worker,
+    canvas,
+    restore() {
+      surface.replaceWith(original);
+      refreshFrame();
+    },
+  };
+}
+
+function handleEmbedAction(action: string, reply: Record<string, unknown>): void {
+  if (action === "preview") {
+    if (live?.studio) return;
+    setRunning(false);
+    state.audio?.reset();
+    if (reply.ok !== true) return;
+    enterTheaterMode();
+    if (reply.discImage) {
+      setText("telemetry-pill", `${reply.phase} | ${reply.ticks}t`);
+      return;
+    }
+    refreshFrame();
+    if (reply.paused === false) setRunning(true);
+  } else if (action === "play-slice" || action === "load-state") {
+    setRunning(true);
+  } else if (action === "apply-settings" || action === "stage-scene") {
+    refreshFrame();
   } else if (action === "unload-state") {
-    stopLoop();
+    setRunning(false);
     refreshFrame();
   }
 }
@@ -1103,22 +1469,17 @@ async function applyQuerySources(): Promise<boolean> {
 }
 
 async function initEngine(): Promise<void> {
-  const canvas = el<HTMLCanvasElement>("canvas");
+  glCanvas = el<HTMLCanvasElement>("canvas");
   const factory = resolveEngineFactory(window);
-  const nav = navigator as Navigator & { gpu?: WebGpuInterfaceLike };
-  state.backend = await probeWebGpuBackend({
-    preferredRenderer: "auto",
-    gpu: nav.gpu ?? null,
-    canvas: canvas as unknown as WebGpuCanvasLike,
-  });
-  const rawMod = await factory({ canvas: state.backend.backend === "webgpu" ? null : canvas });
+  const rawMod = await factory({ canvas: glCanvas });
   state.host = bindWasmModule(rawMod);
-  state.host.init(1280, 720);
-  state.host.setBackend(state.backend.backend, state.backend.wgslReady);
+  state.host.init(glCanvas.width, glCanvas.height);
+  await selectGraphicsBackend("auto");
   state.audio?.destroy();
   state.audio = createWebAudioWorkletController({
     sampleRate: state.host.pcmSampleRate(),
     onSampleRateReady: (hz) => {
+      playerSampleRate = hz;
       state.host?.setOutputSampleRate(hz);
     },
   });
@@ -1144,8 +1505,12 @@ async function boot(): Promise<void> {
 
   if (embed && state.host) {
     const host = state.host;
+    wirePlayerInput(true);
+    const supported = typeof Worker === "function" && typeof HTMLCanvasElement.prototype.transferControlToOffscreen === "function";
     installEmbedBridge(window, {
       dispatch: (json) => host.dispatchEmbed(json),
+      openDisc: supported ? openDiscPreview : undefined,
+      openLive: supported ? openStudioPlayer : undefined,
       onAction: handleEmbedAction,
     });
   } else {
@@ -1153,6 +1518,7 @@ async function boot(): Promise<void> {
     syncCachePrefsUi();
     wireModals();
     wireTransportControls();
+    restoreDisplayPreferences();
     wireSaveAndDisplayControls();
     wireSourceControls();
     wireInputAndLogControls();
@@ -1166,6 +1532,7 @@ async function boot(): Promise<void> {
   }
 
   window.addEventListener("beforeunload", () => {
+    closePlayer();
     state.audio?.destroy();
     state.backend.presenter?.destroy();
     if (state.host) {

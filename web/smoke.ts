@@ -65,6 +65,7 @@ interface WebSmokeModule {
     writeFile(path: string, data: Uint8Array): void;
   };
   ccall(ident: string, returnType: string, argTypes: string[], args: unknown[]): number;
+  ccall(ident: string, returnType: "string", argTypes: string[], args: unknown[]): string;
   UTF8ToString(ptr: number): string;
   _host_web_init: (w: number, h: number) => number;
   _host_web_push_input: (mask: number) => void;
@@ -186,6 +187,73 @@ const resetStatus = JSON.parse(mod.UTF8ToString(mod._host_web_status_json())) as
 assert.equal(resetStatus.game_module_loaded, true, "game module unavailable after reset");
 assert.equal(resetStatus.ticks, 0, `expected ticks === 0 after host_web_reset(), got ${resetStatus.ticks}`);
 
+const preview = (steps: unknown[], preset = "hd2d", aspect = "16:9", flags = {}) =>
+  JSON.parse(mod.ccall("host_web_dispatch_embed_message", "string", ["string"], [
+    JSON.stringify({ type: "bof3:preview", requestId: "studio-test", steps, preset, aspect, ...flags }),
+  ]));
+const route = [{ input: 16, ticks: 6 }, { ticks: 12 }, { command: "status" }];
+const first = preview(route);
+assert.equal(first.ok, true);
+assert.equal(first.requestId, "studio-test");
+assert.equal(first.results[0].ok, true);
+assert.equal(first.ticks, 18);
+assert.equal(first.paused, true);
+assert.equal(first.fallback, true);
+assert.match(first.digest, /^[0-9a-f]{64}$/);
+assert.equal(first.settingsApplied, true);
+assert.equal(first.local_lighting, "unavailable");
+assert.equal(first.local_lights_active, 0);
+assert.equal(first.local_light_limit, 0);
+assert.equal(first.local_shadow_maps, false);
+assert.equal(first.ui_service, false);
+assert.equal(first.ui_replaced_screens_mask, 0);
+assert.equal(first.ui_meshes, 0);
+const classic = preview(route, "vanilla", "4:3");
+assert.equal(classic.settingsApplied, true);
+assert.equal(classic.hd_lighting, false);
+assert.deepEqual([classic.contentX, classic.contentY, classic.contentWidth, classic.contentHeight], [160, 0, 960, 720]);
+const forced = preview(route, "vanilla", "16:9");
+assert.equal(forced.aspectApplied, false);
+assert.equal(forced.digest, classic.digest);
+const enhanced = preview(route, "enhanced", "4:3");
+assert.notEqual(enhanced.digest, classic.digest);
+assert.equal(enhanced.hd_lighting, true);
+const features = ["textureFilter", "sceneLighting", "localLights", "lightShadows", "geometryPrecision", "waterEffects"];
+for (const key of features) {
+  assert.equal(classic[key], false);
+  assert.equal(enhanced[key], true);
+}
+const custom = preview(route, "enhanced", "4:3", { sceneLighting: false, localLights: false, geometryPrecision: false });
+assert.equal(custom.hd_lighting, false);
+assert.equal(custom.lightShadows, false);
+assert.equal(custom.geometryPrecision, false);
+assert.equal(custom.waterEffects, true);
+assert.equal(preview(route, "enhanced", "4:3", { textureFilter: 1 }).ok, false);
+const wide = preview(route, "enhanced", "21:9");
+assert.deepEqual([wide.contentX, wide.contentY, wide.contentWidth, wide.contentHeight], [0, 86, 1280, 548]);
+assert.notEqual(wide.digest, first.digest);
+const unavailable = preview(route, "balanced", "21:9");
+assert.equal(unavailable.preset, "enhanced");
+assert.equal(unavailable.presetApplied, false);
+assert.equal(unavailable.settingsApplied, false);
+assert.equal(unavailable.digest, wide.digest);
+assert.equal(preview(route, "unknown").ok, false);
+assert.equal(preview(route, "enhanced", "0:0").ok, false);
+assert.notEqual(preview([{ ticks: 18 }]).digest, first.digest);
+assert.equal(preview([{ ticks: 7201 }]).ok, false);
+assert.equal(preview([{ ticks: 1, input: -1 }]).ok, false);
+assert.equal(preview([{ ticks: 1, command: "status" }]).ok, false);
+assert.equal(preview(Array(65).fill({ command: "status" })).failedStep, 64);
+assert.equal(preview([{ ticks: 4 }, { command: "unknown-studio-command" }]).failedStep, 1);
+assert.deepEqual(preview(route), first);
+
+mod._host_web_shutdown();
+
+assert.equal(mod._host_web_init(390, 844), 1);
+const portrait = preview(route, "enhanced", "auto");
+assert.equal(portrait.settingsApplied, true);
+assert.equal(portrait.aspect, "4:3");
+assert.deepEqual([portrait.contentX, portrait.contentY, portrait.contentWidth, portrait.contentHeight], [0, 276, 390, 292]);
 mod._host_web_shutdown();
 
 const wasmBytes = fs.statSync(webWasm).size;

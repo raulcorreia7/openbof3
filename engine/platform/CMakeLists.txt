@@ -212,6 +212,7 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::platform)
 		engine_test(engine_platform_tests
 			SOURCES
 				tests/fs_mounts_test.cpp
+				${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
 			LIBS engine::platform engine::core engine::paths Threads::Threads
 		)
 		if(TARGET engine::archive)

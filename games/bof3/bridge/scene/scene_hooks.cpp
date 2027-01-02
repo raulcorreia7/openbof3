@@ -4,14 +4,19 @@
 #include "games/bof3/bridge/ext/hook_bridge.hpp"
 #include "games/bof3/bridge/host/port.h"
 #include "games/bof3/bridge/scene/scene_classifier.hpp"
+#include "gpu/precision.h"
 #include "gpu/scene.h"
 #include "gpu/video.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
+#include <limits>
+#include <optional>
 #include <span>
+#include <utility>
 
 extern "C" {
 #include "area/area.h"
@@ -28,6 +33,7 @@ extern "C" {
 #include "game/item.h"
 #include "game/state.h"
 #include "gfx/prim.h"
+#include "hooks/viewport/cells.h"
 #include "match/bss_aliases.h"
 #include "scenario/state.h"
 #include "slus/data.h"
@@ -39,8 +45,6 @@ extern "C" {
 
 #include <libgpu.h>
 #include <libgte.h>
-
-extern BattleEffect g_BattleEffects__emi_battle_battle_03[BATTLE_EFFECT_COUNT];
 }
 
 namespace bof3::bridge {
@@ -67,7 +71,7 @@ constexpr f64 kYawWrapLimit = kFullTurn * 512.0;
 constexpr f64 kPitchScreenScale = 180.0;
 constexpr u16 kBattleModeTurns = 3u;
 
-enum : u16 {
+enum : u8 {
     kFieldSurfaceTop = 1u,
     kFieldSurfaceEastWall = 2u,
     kFieldSurfaceSouthWall = 3u,
@@ -98,8 +102,6 @@ struct FieldOwner {
     const u8* end = nullptr;
     u32 address = 0u;
     i16 anchor[2]{};
-    f32 sub_x = 0.0f;
-    f32 sub_y = 0.0f;
     f32 world_x = 0.0f;
     f32 world_y = 0.0f;
     f32 world_z = 0.0f;
@@ -110,6 +112,9 @@ struct FieldOwner {
     u8 buffer = 0u;
     u16 pose = 0u;
     psx::SpriteState sprite{};
+    i32 scale_x = 0;
+    i32 scale_y = 0;
+    bool mirror = false;
     PaintedShadow shadow{};
     bool shadow_known = false;
 };
@@ -122,14 +127,14 @@ bool s_field_owner_open = false;
 const Actor* s_scaled_actor = nullptr;
 
 std::array<u32, DECOMP_CELL_STORAGE> s_field_surfaces{};
-u32 s_field_surfaces_frame = 0xFFFFFFFFu;
+u32 s_field_surfaces_frame = std::numeric_limits<u32>::max();
 
 const void* s_panel_tail = nullptr;
 const void* s_panel_start = nullptr;
 u32 s_panel_frame = 0u;
 u8 s_panel_buffer = 0u;
 
-u32 s_battle_role_frame = 0xFFFFFFFFu;
+u32 s_battle_role_frame = std::numeric_limits<u32>::max();
 i32 s_battle_role_buffer = -1;
 bool s_battle_role_blocked = false;
 u32 s_battle_party_begin = 0u;
@@ -181,81 +186,46 @@ struct ControlStatus {
     return {};
 }
 
-[[nodiscard]] u8 ResolveDebuffAura(u16 status_flags, u16 aura_flags, u32& out_rgb24, f32& out_intensity,
-                                   f32& out_secondary) noexcept {
-    if ((status_flags & STATUS_POISONED) != 0u) {
-        out_rgb24 = 0x68D858u;
-        out_intensity = 0.84f;
-        out_secondary = 0.75f;
-        return 5u;
-    }
-    if ((aura_flags & SceneAuraVulnCurse) != 0u) {
-        out_rgb24 = 0xB46CFFu;
-        out_intensity = 0.82f;
-        out_secondary = 0.70f;
-        return 5u;
-    }
-    if ((aura_flags & SceneAuraVulnFire) != 0u) {
-        out_rgb24 = 0xFF783Cu;
-        out_intensity = 0.80f;
-        out_secondary = 0.65f;
-        return 5u;
-    }
-    if ((aura_flags & SceneAuraStatDebuff) != 0u) {
-        out_rgb24 = 0xA070D8u;
-        out_intensity = 0.74f;
-        out_secondary = 0.55f;
-        return 5u;
-    }
-    if (const u32 ctrl_rgb = ResolveControlStatus(status_flags).legacy_rgb; ctrl_rgb != 0u) {
-        out_rgb24 = ctrl_rgb;
-        out_intensity = 0.72f;
-        out_secondary = 0.45f;
-        return 7u;
-    }
-    return 0u;
-}
+struct StatusAura {
+    u8 kind;
+    u32 rgb;
+    f32 intensity;
+    f32 secondary;
+};
 
-// Maps BOF3 status/battler flags to semantic organic aura kinds 1..7 (0 = no status aura).
-[[nodiscard]] u8 ResolveBof3StatusAura(u16 status_flags, u16 aura_flags, u8 hint, u32& out_rgb24, f32& out_intensity,
-                                       f32& out_secondary) noexcept {
-    if ((aura_flags & (SceneAuraDragonForm | SceneAuraWeretiger)) != 0u) {
-        out_rgb24 = ResolveTransformRgb24(hint);
-        out_intensity = 1.0f;
-        out_secondary = 1.0f;
-        return 3u;
-    }
-    if ((aura_flags & SceneAuraWardBarrier) != 0u) {
-        out_rgb24 = 0x8CE4FFu;
-        out_intensity = 0.92f;
-        out_secondary = 1.0f;
-        return 2u;
-    }
-    if ((aura_flags & SceneAuraStanceFocus) != 0u) {
-        out_rgb24 = (hint >= 10u) ? 0x7CEBFFu : 0xFFE694u;
-        out_intensity = 0.90f;
-        out_secondary = 0.92f;
-        return 1u;
-    }
-    if ((aura_flags & SceneAuraStatBuff) != 0u) {
-        out_rgb24 = kStatBuffAuraRgb24[hint < kStatBuffAuraRgb24.size() ? hint : 0u];
-        out_intensity = 0.85f;
-        out_secondary = 0.72f;
-        return 1u;
-    }
-    if ((status_flags & STATUS_REGEN_HALF) != 0u) {
-        out_rgb24 = 0xB8FFE0u;
-        out_intensity = 0.82f;
-        out_secondary = 0.85f;
-        return 6u;
-    }
-    if ((status_flags & STATUS_PARALYZED) != 0u) {
-        out_rgb24 = 0xFFD04Au;
-        out_intensity = 0.88f;
-        out_secondary = 0.90f;
-        return 4u;
-    }
-    return ResolveDebuffAura(status_flags, aura_flags, out_rgb24, out_intensity, out_secondary);
+[[nodiscard]] StatusAura ResolveBof3StatusAura(u16 status, u16 flags, u8 hint) noexcept {
+    constexpr StatusAura kTransformation{3u, 0u, 1.0f, 1.0f};
+    constexpr StatusAura kBarrier{2u, 0x8CE4FFu, 0.92f, 1.0f};
+    constexpr StatusAura kFocus{1u, 0xFFE694u, 0.90f, 0.92f};
+    constexpr StatusAura kBuff{1u, 0u, 0.85f, 0.72f};
+    constexpr StatusAura kRegen{6u, 0xB8FFE0u, 0.82f, 0.85f};
+    constexpr StatusAura kParalysis{4u, 0xFFD04Au, 0.88f, 0.90f};
+    constexpr StatusAura kPoison{5u, 0x68D858u, 0.84f, 0.75f};
+    constexpr StatusAura kCurse{5u, 0xB46CFFu, 0.82f, 0.70f};
+    constexpr StatusAura kFire{5u, 0xFF783Cu, 0.80f, 0.65f};
+    constexpr StatusAura kDebuff{5u, 0xA070D8u, 0.74f, 0.55f};
+    constexpr StatusAura kControl{7u, 0u, 0.72f, 0.45f};
+    constexpr u8 kCoolStanceStart = 10u;
+    constexpr u32 kCoolStanceColor = 0x7CEBFFu;
+    const auto tinted = [](StatusAura aura, u32 rgb) {
+        aura.rgb = rgb;
+        return aura;
+    };
+    if ((flags & (SceneAuraDragonForm | SceneAuraWeretiger)) != 0u)
+        return tinted(kTransformation, ResolveTransformRgb24(hint));
+    if ((flags & SceneAuraWardBarrier) != 0u) return kBarrier;
+    if ((flags & SceneAuraStanceFocus) != 0u)
+        return hint >= kCoolStanceStart ? tinted(kFocus, kCoolStanceColor) : kFocus;
+    if ((flags & SceneAuraStatBuff) != 0u)
+        return tinted(kBuff, kStatBuffAuraRgb24[hint < kStatBuffAuraRgb24.size() ? hint : 0u]);
+    if ((status & STATUS_REGEN_HALF) != 0u) return kRegen;
+    if ((status & STATUS_PARALYZED) != 0u) return kParalysis;
+    if ((status & STATUS_POISONED) != 0u) return kPoison;
+    if ((flags & SceneAuraVulnCurse) != 0u) return kCurse;
+    if ((flags & SceneAuraVulnFire) != 0u) return kFire;
+    if ((flags & SceneAuraStatDebuff) != 0u) return kDebuff;
+    const u32 control = ResolveControlStatus(status).legacy_rgb;
+    return control != 0u ? tinted(kControl, control) : StatusAura{};
 }
 
 [[nodiscard]] Bof3AuraState ResolveBof3AuraState(u16 status_flags, u16 aura_flags, u8 hint) noexcept {
@@ -360,7 +330,11 @@ void PushBattleAuraAnchor(BattleAuraAnchor anchor, u16 status, u16 flags, u8 hin
     pose.scene_generation = s_aura_encounter_gen;
     constexpr u32 kGenerationShift = 32u;
     pose.instance = (static_cast<u64>(s_aura_encounter_gen) << kGenerationShift) | anchor.stable_identity;
-    anchor.kind = ResolveBof3StatusAura(status, flags, hint, anchor.rgb24, anchor.intensity, anchor.secondary_strength);
+    const auto aura = ResolveBof3StatusAura(status, flags, hint);
+    anchor.kind = aura.kind;
+    anchor.rgb24 = aura.rgb;
+    anchor.intensity = aura.intensity;
+    anchor.secondary_strength = aura.secondary;
     s_battle_aura_anchors[s_battle_aura_count++] = anchor;
 }
 
@@ -464,8 +438,8 @@ bool ValidBattleScreenPos(i16 x, i16 y) noexcept {
 
 MATRIX CopyVolatileMatrix(const volatile MATRIX& src) noexcept {
     MATRIX dst{};
-    for (i32 r = 0; r < 3; ++r) {
-        for (i32 c = 0; c < 3; ++c) dst.m[r][c] = src.m[r][c];
+    for (usize r = 0; r < std::size(dst.m); ++r) {
+        for (usize c = 0; c < std::size(dst.m[r]); ++c) dst.m[r][c] = src.m[r][c];
         dst.t[r] = src.t[r];
     }
     return dst;
@@ -489,12 +463,17 @@ f32 ComputeWorldPosViewZ(i32 x_fixed, i32 y_fixed, i32 z_fixed) noexcept {
 }
 
 f32 FallbackDepthViewZ(i16 depth) noexcept {
-    return depth > 0 ? static_cast<f32>(depth) * 4.0f : 0.0f;
+    constexpr f32 kOrderingDepthScale = 4.0f;
+    return depth > 0 ? static_cast<f32>(depth) * kOrderingDepthScale : 0.0f;
+}
+
+bool IsFieldViewSuspended() noexcept {
+    return g_GameMode != GAME_MODE_FIELD ||
+           ((g_Game.walk_flags & (AREA_WALK_MENU_ACTIVE | AREA_WALK_TRANSITION | AREA_WALK_MAP_LOADING)) != 0u);
 }
 
 bool IsFieldEnvironmentPaused() noexcept {
-    return g_GameMode != GAME_MODE_FIELD || ((g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) != 0u) ||
-           ((g_Game.walk_flags & (AREA_WALK_MENU_ACTIVE | AREA_WALK_TRANSITION | AREA_WALK_MAP_LOADING)) != 0u);
+    return IsFieldViewSuspended() || (g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) != 0u;
 }
 
 bool IsAnyPartyMemberPoisoned() noexcept {
@@ -567,7 +546,8 @@ u16 ComputeBattlerAuraFlags(u8 slot, u32 action_flags, u32 damage_flags, u8 focu
 
 f32 ResolveNearestCombatantViewZ(const FieldEnvironment& env, i16 sx, i16 sy) noexcept {
     f32 best_z = 0.0f;
-    i32 best_dist = 1000000;
+    constexpr i32 kSearchDistanceLimit = 1000000;
+    i32 best_dist = kSearchDistanceLimit;
     for (u8 i = 0u; i < env.combatant_count; ++i) {
         const BattleCombatantVisual& c = env.combatants[i];
         if (c.view_z <= 0.0f || !std::isfinite(c.view_z)) continue;
@@ -829,13 +809,13 @@ void ResolveBattleFocusAnchors(FieldEnvironment* env) noexcept {
 }
 
 bool HasActiveBattleMagicEffect() noexcept {
-    return std::ranges::any_of(g_BattleEffects__emi_battle_battle_03, [](const BattleEffect& effect) noexcept {
+    return std::ranges::any_of(g_BattleEffects, [](const BattleEffect& effect) noexcept {
         return effect.header.flags != 0u && effect.slot_mode == BATTLE_EFFECT_MODE_MAGIC;
     });
 }
 
 bool HasActiveBattleSpellVisualEffect() noexcept {
-    return std::ranges::any_of(g_BattleEffects__emi_battle_battle_03, [](const BattleEffect& effect) noexcept {
+    return std::ranges::any_of(g_BattleEffects, [](const BattleEffect& effect) noexcept {
         return effect.header.flags != 0u &&
                (effect.slot_mode == BATTLE_EFFECT_MODE_MAGIC || effect.slot_mode == BATTLE_EFFECT_MODE_ACTION);
     });
@@ -947,6 +927,65 @@ const void* QueryOrderingTableWorldEnd(const void* root, FieldEnvironment* env) 
     return result;
 }
 
+constexpr usize kCellVertexCount = 4u;
+using CellCorners = std::array<PreciseVertex, kCellVertexCount>;
+
+// The wall strips copy the top edge, then project two more corners and a scratch coordinate.
+[[nodiscard]] CellCorners WallCorners(const CellCorners& top, const PreciseVertex* screen, u32 role) noexcept {
+    if (role == kFieldSurfaceEastWall) return {top.back(), top[1], screen[2], screen[1]};
+    return {top[2], top.back(), screen[1], screen[2]};
+}
+
+// Widescreen cells are repacked each draw. Recover their original tile and face
+// from the RTPS input so crossing into the retail grid preserves the same ID.
+struct ExtendedCell {
+    CellCorners corners{};
+    u32 surface = 0u;
+};
+std::array<ExtendedCell, VIEWPORT_EXT_CELL_CAPACITY * GFX_BUFFER_COUNT> s_extended_cells{};
+usize s_extended_top = s_extended_cells.size();
+
+[[nodiscard]] usize ExtendedOffset(const void* address) noexcept {
+    return reinterpret_cast<uptr>(address) - reinterpret_cast<uptr>(Area_GetExtendedPrims());
+}
+
+[[nodiscard]] u32 ExtendedTile(u64 source) noexcept {
+    const auto tile = [](u64 coord) {
+        return (static_cast<i16>(coord) + AREA_CELL_ORIGIN + AREA_CELL_HALF) / (2 * AREA_CELL_HALF);
+    };
+    const i32 x = tile(source);
+    const i32 y = tile(source >> 16u);
+    if (!source || x <= 0 || !std::in_range<u8>(x) || y <= 0 || !std::in_range<u8>(y)) return 0u;
+    return (static_cast<u32>(x) << std::numeric_limits<u8>::digits) | static_cast<u32>(y);
+}
+
+bool RecordExtendedCell(const void* first, const PreciseVertex* screen) noexcept {
+    const usize offset = ExtendedOffset(first);
+    const usize index = offset / sizeof(POLY_FT4);
+    if (index >= s_extended_cells.size()) return false;
+    auto& cell = s_extended_cells[index];
+    const usize field = offset % sizeof(POLY_FT4);
+    if (field == offsetof(POLY_FT4, x1)) {
+        const u32 tile = ExtendedTile(screen[0].source);
+        cell.surface = tile == 0u ? 0u : (tile << kFieldSurfaceRoleBits) | kFieldSurfaceTop;
+        std::copy_n(screen, cell.corners.size(), cell.corners.begin());
+        s_extended_top = index;
+        return true;
+    }
+    // The top and up to two walls occupy consecutive slots in one draw buffer.
+    constexpr usize kWallSlots = 2u;
+    cell = {};
+    if (index <= s_extended_top || index - s_extended_top > kWallSlots * GFX_BUFFER_COUNT ||
+        index % GFX_BUFFER_COUNT != s_extended_top % GFX_BUFFER_COUNT)
+        return true;
+    const auto& top = s_extended_cells[s_extended_top];
+    const u32 role = field == offsetof(POLY_FT4, x3) ? kFieldSurfaceEastWall : kFieldSurfaceSouthWall;
+    const u32 tile = top.surface >> kFieldSurfaceRoleBits;
+    cell.surface = tile == 0u ? 0u : (tile << kFieldSurfaceRoleBits) | role;
+    cell.corners = WallCorners(top.corners, screen, role);
+    return true;
+}
+
 void NameFieldSurface(u32 slot, const AreaCell* cell, u32 role) noexcept {
     if (slot == 0u || slot >= DECOMP_CELL_STORAGE) return;
     const u32 tile = (static_cast<u32>(cell->tile_x) << 8u) | cell->tile_y;
@@ -969,11 +1008,73 @@ void RefreshFieldSurfaces() noexcept {
     }
 }
 
+[[nodiscard]] std::optional<usize> CellPacketOffset(const void* packet) noexcept {
+    const usize offset = reinterpret_cast<uptr>(packet) - reinterpret_cast<uptr>(g_AreaCellPrims);
+    if (offset >= sizeof(g_AreaCellPrims)) return std::nullopt;
+    return offset;
+}
+
 u32 FieldSurface(const void* packet) noexcept {
-    const auto offset = static_cast<usize>(reinterpret_cast<uptr>(packet) - reinterpret_cast<uptr>(g_AreaCellPrims));
-    if (offset >= sizeof(g_AreaCellPrims)) return 0u;
+    const auto offset = CellPacketOffset(packet);
+    if (!offset) {
+        const usize index = ExtendedOffset(packet) / sizeof(POLY_FT4);
+        return index < s_extended_cells.size() ? s_extended_cells[index].surface : 0u;
+    }
     RefreshFieldSurfaces();
-    return s_field_surfaces[offset / sizeof(g_AreaCellPrims[0])];
+    return s_field_surfaces[*offset / sizeof(g_AreaCellPrims[0])];
+}
+
+// Area_CellDrawRing retains both packet banks. A stationary camera can reuse the same
+// packet long after the transient GTE address cache expires.
+constexpr usize kCellPackets = sizeof(g_AreaCellPrims) / sizeof(POLY_FT4);
+std::array<CellCorners, kCellPackets> s_cell_corners{};
+usize s_top_packet = kCellPackets;
+
+void RecordCellProjection(const void* first, const PreciseVertex* screen) noexcept {
+    if (first == nullptr) {
+        s_extended_cells.fill({});
+        s_extended_top = s_extended_cells.size();
+        s_top_packet = kCellPackets;
+        s_cell_corners.fill({});
+        return;
+    }
+    const auto offset = CellPacketOffset(first);
+    if (!offset) {
+        if (!RecordExtendedCell(first, screen)) s_top_packet = kCellPackets;
+        return;
+    }
+    const usize packet = *offset / sizeof(POLY_FT4);
+    const usize field = *offset % sizeof(POLY_FT4);
+    auto& corners = s_cell_corners[packet];
+    if (field == offsetof(POLY_FT4, x1)) {
+        std::copy_n(screen, corners.size(), corners.begin());
+        s_top_packet = packet;
+        return;
+    }
+    corners = {};
+    if (s_top_packet == kCellPackets || packet % GFX_BUFFER_COUNT != s_top_packet % GFX_BUFFER_COUNT) return;
+    const auto& links = g_AreaCellPrims[s_top_packet / GFX_BUFFER_COUNT][1];
+    const auto& top = s_cell_corners[s_top_packet];
+    const usize slot = packet / GFX_BUFFER_COUNT;
+    if (field == offsetof(POLY_FT4, x3) && links.pad1 == slot) {
+        corners = WallCorners(top, screen, kFieldSurfaceEastWall);
+    } else if (field == offsetof(POLY_FT4, x2) && links.pad2 == slot) {
+        corners = WallCorners(top, screen, kFieldSurfaceSouthWall);
+    }
+}
+
+const PreciseVertex* LookupCellProjection(const void* packet) noexcept {
+    const auto offset = CellPacketOffset(packet);
+    if (!offset) {
+        const usize extended = ExtendedOffset(packet);
+        const usize index = extended / sizeof(POLY_FT4);
+        if (index >= s_extended_cells.size() || extended % sizeof(POLY_FT4) != offsetof(POLY_FT4, r0)) return nullptr;
+        const auto& cell = s_extended_cells[index];
+        return cell.corners[0].source ? cell.corners.data() : nullptr;
+    }
+    if (*offset % sizeof(POLY_FT4) != offsetof(POLY_FT4, r0)) return nullptr;
+    const auto& corners = s_cell_corners[*offset / sizeof(POLY_FT4)];
+    return corners[0].source != 0u ? corners.data() : nullptr;
 }
 
 const FieldOwner* FindFieldOwner(const u8* packet) noexcept {
@@ -1019,7 +1120,8 @@ PaintedShadow ActorShadow(const Actor& actor) noexcept {
     PaintedShadow shadow = (actor.active_flags & kPartyBank) != 0u ? kDefaultPaintedShadow : AreaSpriteShadow(actor);
     if (shadow.min_y != PaintedShadow::kAnyRow && actor.scale_flag != 0u) {
         const auto scaled = (static_cast<::core::i64>(shadow.min_y) * actor.scale.y) >> 16;
-        shadow.min_y = static_cast<i16>(std::clamp<::core::i64>(scaled, -32767, 32767));
+        constexpr auto kRowLimit = std::numeric_limits<i16>::max();
+        shadow.min_y = static_cast<i16>(std::clamp<::core::i64>(scaled, -kRowLimit, kRowLimit));
     }
     return shadow;
 }
@@ -1064,7 +1166,8 @@ psx::SpriteState CaptureSpriteState(const Actor& actor) noexcept {
         if (actor.script_pc >= 2u && actor.script_pc <= (2u * actor.script_step_count) &&
             (script - start) < arena.size && ((script - start) + actor.script_pc) <= arena.size) {
             const u8 duration = actor.script[actor.script_pc - 2u];
-            if (duration < 128u && duration >= actor.anim_delay) {
+            constexpr u8 kScriptOpcodeStart = 128u;
+            if (duration < kScriptOpcodeStart && duration >= actor.anim_delay) {
                 tick = static_cast<u8>(duration - actor.anim_delay);
             }
         }
@@ -1121,7 +1224,7 @@ bool AnyBattleFormEffectPlaying() noexcept {
 
 u8 QueryBattleCombatantRole(u64 name) noexcept {
     if (g_GameMode != GAME_MODE_BATTLE || name == 0u) return 0u;
-    if (s_battle_role_frame != g_FrameCount || s_battle_role_buffer != static_cast<i32>(g_GfxBufferIndex)) {
+    if (s_battle_role_frame != g_FrameCount || std::cmp_not_equal(s_battle_role_buffer, g_GfxBufferIndex)) {
         s_battle_role_frame = g_FrameCount;
         s_battle_role_buffer = static_cast<i32>(g_GfxBufferIndex);
         s_battle_role_blocked = AnyBattleFormEffectPlaying();
@@ -1151,11 +1254,41 @@ u64 LookupPrimitiveOwner(const void* packet, const i16** anchor) noexcept {
     return name | static_cast<u32>(static_cast<const u8*>(packet) - owner->begin);
 }
 
+// Area_DrawObjectSprite rounds the origin and extent separately. Use the same signed 16.16
+// rounding for both endpoints so adjacent cells meet even at fractional and negative scales.
+i8 ScaleAdjustment(i8 origin, u8 span, i32 scale) noexcept {
+    const auto edge = [scale](i32 point) {
+        constexpr i32 kFractionBits = 16;
+        constexpr i32 kMask = (1 << kFractionBits) - 1;
+        return (static_cast<::core::i64>(point) * scale + (scale >= 0 ? kMask : 0)) >> kFractionBits;
+    };
+    return static_cast<i8>(edge(origin + span) - edge(origin) - edge(span));
+}
+
+psx::SpriteEdges CellEdges(const FieldOwner& owner, const void* packet) noexcept {
+    if (owner.scale_x == 0 && owner.scale_y == 0) return {};
+    const auto cells = owner.sprite.cells;
+    const usize count = cells.size() / sizeof(SpriteCell);
+    const auto start = reinterpret_cast<uptr>(owner.begin);
+    const usize offset = reinterpret_cast<uptr>(packet) - start - offsetof(POLY_FT4, r0);
+    if (count < 2u || reinterpret_cast<uptr>(owner.end) - start != count * sizeof(POLY_FT4) ||
+        offset % sizeof(POLY_FT4) != 0u || offset / sizeof(POLY_FT4) >= count)
+        return {};
+    SpriteCell cell{};
+    std::memcpy(&cell, cells.data() + (offset / sizeof(POLY_FT4)) * sizeof(cell), sizeof(cell));
+    const auto size = g_SpriteSizes[cell.size & GFX_SPRITE_SIZE_MASK];
+    const i8 dx = ScaleAdjustment(static_cast<i8>(cell.x), size.x, owner.scale_x);
+    psx::SpriteEdges edges{.bottom = ScaleAdjustment(static_cast<i8>(cell.y), size.y, owner.scale_y)};
+    if (owner.mirror)
+        edges.left = static_cast<i8>(-dx);
+    else
+        edges.right = dx;
+    return edges;
+}
+
 void FillSpritePlacement(const void* packet, psx::PrimitiveOwner* placement) noexcept {
     const FieldOwner* owner = FindFieldOwner(static_cast<const u8*>(packet));
     if (owner == nullptr || owner->anchored == 0u || placement == nullptr) return;
-    placement->sub_x = owner->sub_x;
-    placement->sub_y = owner->sub_y;
     placement->world_x = owner->world_x;
     placement->world_y = owner->world_y;
     placement->world_z = owner->world_z;
@@ -1164,6 +1297,7 @@ void FillSpritePlacement(const void* packet, psx::PrimitiveOwner* placement) noe
     placement->has_world_pos = owner->has_world_pos != 0u;
     placement->pose = owner->pose;
     placement->sprite = owner->sprite;
+    placement->edges = CellEdges(*owner, packet);
     placement->painted_shadow = CellShadow(*owner, packet);
 }
 
@@ -1278,6 +1412,7 @@ bool HasRecentFieldOwners() noexcept {
 
 void InstallFieldSceneHooks() noexcept {
     ResetFieldSceneCaches();
+    psx::SetProjectionHooks({.store = &RecordCellProjection, .lookup = &LookupCellProjection});
     psx::SetOrderingTableBuckets(&QueryOrderingTableBuckets);
     psx::SetOrderingTableWorldEnd(&QueryOrderingTableWorldEnd);
     psx::SetOrderingTableClip(&QueryOrderingTableClip);
@@ -1295,12 +1430,12 @@ void ResetFieldSceneCaches() noexcept {
     s_field_owner_open = false;
     s_scaled_actor = nullptr;
     s_field_surfaces.fill(0u);
-    s_field_surfaces_frame = 0xFFFFFFFFu;
+    s_field_surfaces_frame = std::numeric_limits<u32>::max();
     s_panel_tail = nullptr;
     s_panel_start = nullptr;
     s_panel_frame = 0u;
     s_panel_buffer = 0u;
-    s_battle_role_frame = 0xFFFFFFFFu;
+    s_battle_role_frame = std::numeric_limits<u32>::max();
     s_battle_role_buffer = -1;
     s_battle_role_blocked = false;
     s_battle_aura_count = 0u;
@@ -1347,7 +1482,13 @@ void FieldSceneEndDraw() {
     FieldOwner& owner = s_field_owners[s_field_owner_count];
     if (owner.begin != g_GfxPrimCursor) {
         owner.end = g_GfxPrimCursor;
-        if (s_scaled_actor != nullptr) owner.shadow = ActorShadow(*s_scaled_actor);
+        if (s_scaled_actor != nullptr) {
+            // Automatic scaling is finalized during the guest draw.
+            owner.shadow = ActorShadow(*s_scaled_actor);
+            owner.scale_x = s_scaled_actor->scale.x;
+            owner.scale_y = s_scaled_actor->scale.y;
+            owner.mirror = s_scaled_actor->mirror != 0;
+        }
         ++s_field_owner_count;
     }
     s_field_owner_open = false;
@@ -1358,6 +1499,10 @@ void FieldSceneUIPanelBegin() {
     s_panel_tail = g_GfxOTHeads[GFX_LAYER_UI];
 }
 
+bool HasScriptedFieldCamera(u16 area_id) noexcept {
+    return g_GameArea.area_id == area_id && !IsFieldViewSuspended() && (g_Game.flags & GAME_FLAG_SCRIPT_ACTIVE) != 0u;
+}
+
 f32 CurrentFieldCameraPitchRad() noexcept {
     constexpr f32 kDefaultIsoPitchRad = 0.48f;
     constexpr f32 kMinPitchRad = 0.30f;
@@ -1366,7 +1511,9 @@ f32 CurrentFieldCameraPitchRad() noexcept {
     // PS1 camera pitch angle.vx is 12-bit signed/wrapped (4096 = 2*pi).
     const i32 signed_ang = ((static_cast<i32>(s_field_view.pitch) + ANGLE_180) & ANGLE_MASK) - ANGLE_180;
     const f32 raw_rad = std::abs(static_cast<f32>(signed_ang) * static_cast<f32>(kFullTurn / 4096.0));
-    if (!(raw_rad >= 0.12f && raw_rad <= 1.25f) || !std::isfinite(raw_rad)) return kDefaultIsoPitchRad;
+    constexpr f32 kMinValidPitch = 0.12f;
+    constexpr f32 kMaxValidPitch = 1.25f;
+    if (raw_rad < kMinValidPitch || raw_rad > kMaxValidPitch || !std::isfinite(raw_rad)) return kDefaultIsoPitchRad;
     return std::clamp(raw_rad, kMinPitchRad, kMaxPitchRad);
 }
 

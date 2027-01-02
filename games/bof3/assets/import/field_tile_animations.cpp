@@ -31,6 +31,8 @@ constexpr u16 kGateClassCellType = 0xfd00u;
 constexpr u16 kGateClassSceneMode = 0xfe00u;
 constexpr u16 kGateClassSceneScript = 0xff00u;
 
+} // namespace
+
 // Preserves all 8 Area_TestCondition gate classes while keeping full raw 16-bit gates for special checks.
 void ApplyAnimGate(bof3::TileAnimation& animation, u16 gate) noexcept {
     const u16 cls = gate & kGateClassMask;
@@ -78,6 +80,8 @@ void ApplyAnimGate(bof3::TileAnimation& animation, u16 gate) noexcept {
         return;
     }
 }
+
+namespace {
 
 bool IsUnconditionalGate(u16 gate) noexcept {
     return gate == internal::kGateAlwaysPrimary || gate == internal::kGateAlwaysAlt;

@@ -322,7 +322,7 @@ float sampleSingleCascade(Sampler2D shadowMap, ShadowCascadeParams cascade, floa
 }
 
 // Evaluate cascaded/orthographic soft PCF shadow visibility in [0, 1] with smooth cascade blending
-// and smooth far-cascade fadeout to 1.0 (unshadowed) beyond the last cascade's far split.
+// and full visibility beyond the camera range.
 public float sampleCascadedShadowPcf(Sampler2D shadowMap, float3 worldPos, float3 worldNormal,
                                      float viewDepth, CascadedShadowUniforms ubo, float2 screenSeed)
 {
@@ -334,8 +334,7 @@ public float sampleCascadedShadowPcf(Sampler2D shadowMap, float3 worldPos, float
     float lastFar = ubo.cascades[count - 1u].splitDepthsAndTexel.y;
     if (viewDepth >= lastFar)
         return 1.0;
-    float lastMargin = max(ubo.cascades[count - 1u].splitDepthsAndTexel.w, max(lastFar * 0.10, 1e-4));
-    float farFade = 1.0 - smoothstep(lastFar - lastMargin, lastFar, viewDepth);
+
 
     float blendFactor = 0.0;
     uint idx = selectShadowCascade(viewDepth, ubo, blendFactor);
@@ -355,7 +354,7 @@ public float sampleCascadedShadowPcf(Sampler2D shadowMap, float3 worldPos, float
                                             rotationRad);
         vis = lerp(vis, nextVis, blendFactor);
     }
-    return lerp(1.0, vis, saturate(ubo.shadowParams.x) * farFade);
+    return lerp(1.0, vis, saturate(ubo.shadowParams.x));
 }
 
 // Analytic 3D capsule / contact AO primitive for grounded actor feet and low-GPU fallback.

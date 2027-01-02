@@ -1,4 +1,5 @@
 #version 450
+#include "common/color.glsl"
 layout(set = 2, binding = 0) uniform sampler2D u_hdr_scene;
 layout(set = 2, binding = 1) uniform sampler2D u_scene_receiver;
 layout(set = 2, binding = 2) uniform sampler2D u_rc_c0;
@@ -23,6 +24,7 @@ layout(std140, set = 3, binding = 0) uniform LightAoUniforms {
     vec4 cam_right_fy;       // xyz = world camera right, w = focal_y
     vec4 cam_up_near;        // xyz = world camera up, w = near_plane
     vec4 cam_fwd_far;        // xyz = world camera forward, w = far_plane
+    vec4 palette_balance;
 } u_light;
 struct ShadowCascadeParam {
     vec4 light_vp_row0;
@@ -40,6 +42,12 @@ layout(std140, set = 3, binding = 1) uniform ShadowCascadeHostUniforms {
 } u_shadow;
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 out_lit;
+
+vec4 sample_radiance(vec2 pos, vec4 receiver) {
+    bool palette_blend = (uint(u_light.flags_env.x + 0.5) & 16u) != 0u;
+    vec4 color = texture(u_hdr_scene, pos);
+    return vec4(scene_radiance(color.rgb, receiver, palette_blend, u_light.palette_balance.rgb), color.a);
+}
 
 float luma709(vec3 c) {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -317,7 +325,7 @@ vec3 eval_occlusion_reveal(vec2 sample_uv, vec3 wall_hdr, vec4 rcv) {
                 float w = (ring == 1) ? 1.0 : 0.6;
                 if (ring == 1) near_hit += 0.125;
                 else far_hit += 0.125;
-                actor_col_acc += max(texture(u_hdr_scene, tap_uv).rgb, vec3(0.0)) * w;
+                actor_col_acc += sample_radiance(tap_uv, t_rcv).rgb * w;
                 actor_col_w += w;
                 if (t_side == 1u) side_a_hits += w;
                 else if (t_side == 2u) side_b_hits += w;
@@ -405,11 +413,10 @@ vec2 reconstruct_world_xz(vec2 sample_uv, float depth) {
            fwd_xz * (centered.y * u_light.world_cam_anchor.w * depth_scale);
 }
 
-// World-anchored planar water & wet-floor mirror reflection with domain-warped organic ripples.
-vec3 eval_planar_reflection(vec2 sample_uv, vec3 base_hdr, vec4 rcv, bool is_water) {
-    float water_str = max(u_light.water_cloud_params.y, 0.0);
+// Wet floors only. Water never borrows a shifted screen sample.
+vec3 eval_wet_floor_reflection(vec2 sample_uv, vec3 base_hdr, vec4 rcv) {
     float wetness = clamp(u_light.water_cloud_params.w, 0.0, 1.0);
-    float refl_strength = is_water ? (water_str * 0.14) : (wetness * 0.12);
+    float refl_strength = wetness * 0.12;
     if (refl_strength <= 0.005 || rcv.a > 0.5) {
         return base_hdr;
     }
@@ -419,17 +426,15 @@ vec3 eval_planar_reflection(vec2 sample_uv, vec3 base_hdr, vec4 rcv, bool is_wat
     vec2 qp = wxz + warp;
     float wave = 0.65 * sin(qp.x * 3.1 + qp.y * 1.6 + anim_t * 2.4) +
                  0.35 * cos(qp.x * 1.9 - qp.y * 3.4 - anim_t * 1.9);
-    float ripple_dx = wave * (is_water ? 0.0035 : 0.0018);
-    float refl_span = is_water ? 0.14 : 0.09;
+    float ripple_dx = wave * 0.0018;
+    float refl_span = 0.09;
     vec2 refl_uv = vec2(clamp(sample_uv.x + ripple_dx, 0.0, 1.0), clamp(sample_uv.y - refl_span, 0.0, 1.0));
     vec4 refl_rcv = texture(u_scene_receiver, refl_uv);
-    uint refl_flags = uint(max(refl_rcv.b, 0.0) + 0.5);
-    bool refl_is_water = ((refl_flags & 2u) != 0u);
-    if (refl_rcv.r <= 0.0005 || (is_water && refl_is_water && refl_rcv.a < 0.5)) {
+    if (refl_rcv.r <= 0.0005) {
         return base_hdr;
     }
-    vec3 refl_hdr = max(texture(u_hdr_scene, refl_uv).rgb, vec3(0.0));
-    float fresnel = is_water ? mix(0.32, 0.78, clamp(sample_uv.y, 0.0, 1.0)) : 0.45;
+    vec3 refl_hdr = sample_radiance(refl_uv, refl_rcv).rgb;
+    float fresnel = 0.45;
     return mix(base_hdr, refl_hdr, clamp(refl_strength * fresnel, 0.0, 0.22));
 }
 
@@ -470,7 +475,7 @@ float projected_shadow(vec2 at) {
     return min(0.38, max(2.6 * coverage.r + 2.2 * coverage.g, 1.65 * coverage.b));
 }
 
-// Live host mirror of shadow_map_pbr.slang: exact per-texel Gather RPDB + cascade blend + far-cascade fadeout.
+// Live host mirror of shadow_map_pbr.slang: exact per-texel Gather RPDB + cascade blend.
 const uint kShadowFlagEnabled = 1u << 0u;
 const uint kShadowFlagPoissonPcf = 1u << 1u;
 const uint kShadowFlagCascadeBlend = 1u << 2u;
@@ -566,8 +571,9 @@ vec2 compute_receiver_plane_depth_gradient(vec3 world_normal, ShadowCascadeParam
     return vec2(dz_dx * (2.0 / atlas_scale.x), dz_dy * (-2.0 / atlas_scale.y));
 }
 
-float sample_shadow_bilinear_tap_rpdb(vec2 tap_uv, vec2 atlas_uv, float ref_z,
-                                      vec2 map_size, vec2 receiver_plane_grad) {
+// Blocker search and visibility must use the same subtexel footprint and receiver plane.
+vec4 shadow_depth_gaps(vec2 tap_uv, vec2 atlas_uv, float ref_z,
+                       vec2 map_size, vec2 receiver_plane_grad, out vec4 weights) {
     vec4 depths = textureGather(u_shadow_atlas, tap_uv, 0);
     vec2 texel_coord = tap_uv * map_size - vec2(0.5);
     vec2 base_idx = floor(texel_coord);
@@ -578,13 +584,15 @@ float sample_shadow_bilinear_tap_rpdb(vec2 tap_uv, vec2 atlas_uv, float ref_z,
     float base_z = ref_z + center_shift;
     vec2 delta_z = clamp(receiver_plane_grad / map_size, vec2(-0.0025), vec2(0.0025));
     vec4 plane_z = base_z + vec4(delta_z.y, delta_z.x + delta_z.y, delta_z.x, 0.0);
-    vec4 lit = vec4(plane_z.x <= depths.x ? 1.0 : 0.0,
-                    plane_z.y <= depths.y ? 1.0 : 0.0,
-                    plane_z.z <= depths.z ? 1.0 : 0.0,
-                    plane_z.w <= depths.w ? 1.0 : 0.0);
-    float top_row = mix(lit.w, lit.z, f.x);
-    float bot_row = mix(lit.x, lit.y, f.x);
-    return mix(top_row, bot_row, f.y);
+    weights = vec4(1.0 - f.x, f.x, f.x, 1.0 - f.x) * vec4(f.y, f.y, 1.0 - f.y, 1.0 - f.y);
+    return plane_z - depths;
+}
+
+float sample_shadow_bilinear_tap_rpdb(vec2 tap_uv, vec2 atlas_uv, float ref_z,
+                                      vec2 map_size, vec2 receiver_plane_grad) {
+    vec4 weights;
+    vec4 gaps = shadow_depth_gaps(tap_uv, atlas_uv, ref_z, map_size, receiver_plane_grad, weights);
+    return dot(weights, step(gaps, vec4(0.0)));
 }
 
 float sample_shadow_pcf_3x3(vec2 atlas_uv, vec2 atlas_min, vec2 atlas_max, float compare_depth,
@@ -633,16 +641,15 @@ float sample_shadow_pcss(vec2 atlas_uv, vec2 atlas_min, vec2 atlas_max, float co
     float blockers = 0.0;
     for (int i = 0; i < 8; ++i) {
         vec2 probe = clamp(atlas_uv + rotation * kPoisson[2*i+1] * inv_map_size * 4.0, atlas_min, atlas_max);
-        ivec2 pixel = ivec2(probe * map_size);
-        vec2 center = (vec2(pixel) + 0.5) * inv_map_size;
-        float offset = clamp(dot(center - atlas_uv, receiver_plane_grad), -0.006, 0.006);
-        float gap = compare_depth + offset - texelFetch(u_shadow_atlas, pixel, 0).r;
-        if (gap > 0.0) {
-            separation += gap;
-            blockers += 1.0;
-        }
+        vec4 weights;
+        vec4 gaps = shadow_depth_gaps(probe, atlas_uv, compare_depth, map_size, receiver_plane_grad, weights);
+        separation += dot(weights, max(gaps, vec4(0.0)));
+        blockers += dot(weights, vec4(greaterThan(gaps, vec4(0.0))));
     }
-    if (blockers == 0.0) return 1.0;
+    // A thin caster can fall between probes. Keep the central comparison and introduce
+    // the wider filter continuously as the projected blocker fills a texel.
+    float center = sample_shadow_bilinear_tap_rpdb(atlas_uv, atlas_uv, compare_depth, map_size, receiver_plane_grad);
+    if (blockers == 0.0) return center;
     // Orthographic light depth is linear. Project the angular sun radius onto this cascade.
     const float kSunSlope = 0.035;
     float radius = clamp(kSunSlope * depth_to_texels * separation / blockers, 1.0, 8.0);
@@ -653,7 +660,7 @@ float sample_shadow_pcss(vec2 atlas_uv, vec2 atlas_min, vec2 atlas_max, float co
         sum += sample_shadow_bilinear_tap_rpdb(tap_uv, atlas_uv, compare_depth, map_size,
                                                receiver_plane_grad);
     }
-    return clamp(sum * (1.0 / 16.0), 0.0, 1.0);
+    return mix(center, clamp(sum * (1.0 / 16.0), 0.0, 1.0), min(blockers, 1.0));
 }
 
 uint select_shadow_cascade(float view_depth, uint count, out float out_blend) {
@@ -717,9 +724,6 @@ float sample_cascaded_shadow_pcf(vec3 world_pos, vec3 world_normal, float view_d
     if (view_depth >= last_far) {
         return 1.0;
     }
-    float last_margin = max(u_shadow.cascades[count - 1u].split_depths_and_texel.w, max(last_far * 0.10, 1e-4));
-    float far_fade = 1.0 - smoothstep(last_far - last_margin, last_far, view_depth);
-
     float blend_factor = 0.0;
     uint idx = select_shadow_cascade(view_depth, count, blend_factor);
     vec3 light_dir = safe_normalize3(u_shadow.light_dir_and_count.xyz, vec3(0.4, 0.85, 0.35));
@@ -736,7 +740,7 @@ float sample_cascaded_shadow_pcf(vec3 world_pos, vec3 world_normal, float view_d
                                                inv_map_size, use_poisson, rotation_rad);
         vis = mix(vis, next_vis, blend_factor);
     }
-    return mix(1.0, vis, clamp(u_shadow.shadow_params.x, 0.0, 1.0) * far_fade);
+    return mix(1.0, vis, clamp(u_shadow.shadow_params.x, 0.0, 1.0));
 }
 
 // World-locked canopy/gobo light cookie modulation for outdoor daylight scenes (zero screen-space drift).
@@ -751,9 +755,9 @@ float eval_world_light_cookie(vec2 sample_uv, float mid_depth, float anim_t, flo
 }
 
 void main() {
-    vec4 base_hdr = texture(u_hdr_scene, uv);
-    vec3 hdr = max(base_hdr.rgb, vec3(0.0));
     vec4 rcv = texture(u_scene_receiver, uv);
+    vec4 base_hdr = sample_radiance(uv, rcv);
+    vec3 hdr = base_hdr.rgb;
     float mid_depth = rcv.r;
     float actor_mask = rcv.a;
     uint rcv_flags = uint(max(rcv.b, 0.0) + 0.5);
@@ -782,6 +786,7 @@ void main() {
     }
 
     bool diorama = (light_flags & 1u) != 0u;
+    bool additive_layer = rcv.b >= kAdditiveLayer;
     float ambient_vis = 1.0;
     if (actor_mask < 0.5 && mid_depth > 0.0005) {
         float outdoor_sky_lift = mix(1.0, diorama ? 0.92 : 0.72, day_factor);
@@ -807,7 +812,7 @@ void main() {
         uint csm_flags = floatBitsToUint(u_shadow.shadow_params.w);
         float csm_hw_depth = sample_precise_hw_depth(uv, mid_depth);
         if ((csm_flags & kShadowFlagEnabled) != 0u && u_light.depth_params.z > 0.5 &&
-            csm_hw_depth > 0.0001 && csm_hw_depth < 0.99999 && (rcv_flags & 3u) == 0u &&
+            csm_hw_depth > 0.0 && csm_hw_depth < 1.0 && (rcv_flags & 2u) == 0u &&
             u_light.cam_eye_fx.w > 1e-4) {
             float view_z = 0.0;
             vec3 world_pos = reconstruct_world_pos_from_uv(uv, csm_hw_depth, view_z);
@@ -847,7 +852,7 @@ void main() {
         }
         // Skip crevice horizon AO and wall occlusion reveal on open water pixels (saves 24 fetches/px).
         if (!(is_water && !is_battle)) {
-            if (diorama && modern_lighting && day_factor > 0.25 && u_light.depth_params.z > 0.5) {
+            if (diorama && !additive_layer && modern_lighting && day_factor > 0.25 && u_light.depth_params.z > 0.5) {
                 // Warm the sunlit midtones, leaving ink, saturated pigments and luminous peaks alone.
                 float value = luma709(hdr);
                 float mid = smoothstep(0.01, 0.12, value) * (1.0 - smoothstep(0.55, 0.85, value));
@@ -874,24 +879,26 @@ void main() {
                 float shoulder = mix(2.4, 3.0, chroma_focus);
                 vec3 rc_bounce = rc_raw / (vec3(1.0) + rc_raw * shoulder);
                 float emitter_gate = smoothstep(0.10, 0.40, rc_peak);
-                float bounce_gate = smoothstep(0.001, 0.020, max(hdr.r, max(hdr.g, hdr.b)));
+                float peak = max(hdr.r, max(hdr.g, hdr.b));
+                float bounce_gate = smoothstep(0.001, 0.020, peak);
                 vec3 unlit_cap = hdr * 0.05;
                 vec3 local_cap = vec3(0.12);
-                hdr += min(rc_bounce, mix(unlit_cap, local_cap, emitter_gate)) * bounce_gate;
+                vec3 bounce = min(rc_bounce, mix(unlit_cap, local_cap, emitter_gate)) * bounce_gate;
+                if (additive_layer) {
+                    // Bright emitters receive their own bounced light without a second color tint.
+                    float gain = min(luma709(bounce) / max(luma709(hdr), 1e-4), local_cap.r / max(peak, 1e-4));
+                    bounce = mix(bounce, hdr * gain, emitter_gate);
+                }
+                hdr += bounce;
             }
-            hdr = eval_planar_reflection(uv, hdr, rcv, false);
+            hdr = eval_wet_floor_reflection(uv, hdr, rcv);
             hdr = eval_occlusion_reveal(uv, hdr, rcv);
         } else {
             if (any_rc_signal) {
                 float eff_gi = gi_str * 0.72 * 0.55 * mix(1.0, 0.58, day_factor) * mix(1.0, ambient_vis, 0.55);
-                vec3 rc_raw = c0.rgb * eff_gi;
-                vec3 rc_bounce = rc_raw / (vec3(1.0) + rc_raw * 2.6);
-                float rc_peak = max(c0.r, max(c0.g, c0.b));
-                float emitter_gate = smoothstep(0.10, 0.40, rc_peak);
-                float bounce_gate = smoothstep(0.001, 0.020, max(hdr.r, max(hdr.g, hdr.b)));
-                hdr += min(rc_bounce, mix(hdr * 0.05, vec3(0.08), emitter_gate)) * bounce_gate;
+                // Incident light can brighten the native pigment but cannot paint a second image.
+                hdr *= 1.0 + min(luma709(c0.rgb) * eff_gi, 0.08);
             }
-            hdr = eval_planar_reflection(uv, hdr, rcv, true);
         }
     } else if (actor_mask > 0.5) {
         if (any_rc_signal) {

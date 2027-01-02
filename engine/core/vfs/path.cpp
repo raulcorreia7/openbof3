@@ -1,7 +1,6 @@
 #include <engine/core/vfs/path.hpp>
 
 #include <algorithm>
-#include <iterator>
 
 using namespace core;
 
@@ -55,7 +54,7 @@ bool IsInvalidComponentChar(char c) {
     return IsForbidden(c) || c == ';';
 }
 
-core::Expected<void, PathError> AppendComponent(core::StrView component, bool strip, core::Str& result) {
+core::Expected<core::StrView, PathError> FileComponent(core::StrView component, bool strip) {
     if (component == "..") return std::unexpected(PathError::Traversal);
     if (strip) {
         component = StripVersion(component);
@@ -64,38 +63,60 @@ core::Expected<void, PathError> AppendComponent(core::StrView component, bool st
     if (std::ranges::any_of(component, IsInvalidComponentChar)) return std::unexpected(PathError::InvalidCharacter);
     if (component.size() > kMaxComponentSize) return std::unexpected(PathError::TooLong);
 
-    if (!result.empty()) result += '/';
-    std::ranges::transform(component, std::back_inserter(result), FoldCase);
+    return component;
+}
+
+core::Expected<void, PathError> CheckRelativePath(core::StrView path, bool directory) {
+    if (!directory && !path.empty() && IsSeparator(path.back())) return std::unexpected(PathError::Empty);
+    if (path.size() > kMaxPathSize) return std::unexpected(PathError::TooLong);
+    if ((!path.empty() && IsSeparator(path.front())) || IsDrive(path)) return std::unexpected(PathError::Absolute);
     return {};
 }
 
-core::Expected<core::Str, PathError> Normalize(core::StrView path, bool directory) {
-    if (path.size() > kMaxPathSize) return std::unexpected(PathError::TooLong);
-    if ((!path.empty() && IsSeparator(path.front())) || IsDrive(path)) return std::unexpected(PathError::Absolute);
+core::Expected<core::StrView, PathError> NormalizeInto(core::StrView path, bool directory, core::Str& storage,
+                                                       core::MutSpan<char> scratch = {}) {
+    if (const auto valid = CheckRelativePath(path, directory); !valid) return std::unexpected(valid.error());
 
-    core::Str result;
-    result.reserve(path.size());
+    // Neither case folding nor collapsing path components increases the original byte count.
+    if (scratch.empty() || scratch.size() < path.size()) {
+        storage.resize(path.size());
+        scratch = storage;
+    }
+    auto next = scratch.begin();
     while (!path.empty()) {
         const auto end = std::ranges::find_if(path, IsSeparator) - path.begin();
         const auto component = path.substr(0, static_cast<usize>(end));
         path.remove_prefix(std::min(path.size(), static_cast<usize>(end) + 1));
         if (component.empty() || component == ".") continue;
-        if (const auto ok = AppendComponent(component, !directory && OnlyDots(path), result); !ok)
-            return std::unexpected(ok.error());
+        const auto name = FileComponent(component, !directory && OnlyDots(path));
+        if (!name) return std::unexpected(name.error());
+        if (next != scratch.begin()) *next++ = '/';
+        next = std::ranges::transform(*name, next, FoldCase).out;
     }
-    if (!directory && result.empty()) return std::unexpected(PathError::Empty);
+    if (!directory && next == scratch.begin()) return std::unexpected(PathError::Empty);
+    return core::StrView{scratch.begin(), next};
+}
+
+core::Expected<core::Str, PathError> NormalizeOwned(core::StrView path, bool directory) {
+    core::Str result;
+    const auto normalized = NormalizeInto(path, directory, result);
+    if (!normalized) return std::unexpected(normalized.error());
+    result.resize(normalized->size());
     return result;
 }
 
 } // namespace
 
 core::Expected<core::Str, PathError> NormalizePath(core::StrView path) {
-    if (!path.empty() && IsSeparator(path.back())) return std::unexpected(PathError::Empty);
-    return Normalize(path, false);
+    return NormalizeOwned(path, false);
+}
+
+core::Expected<core::StrView, PathError> PathBuffer::Normalize(core::StrView path) & {
+    return NormalizeInto(path, false, m_extended, m_local);
 }
 
 core::Expected<core::Str, PathError> NormalizeDirectory(core::StrView path) {
-    return Normalize(path, true);
+    return NormalizeOwned(path, true);
 }
 
 } // namespace io

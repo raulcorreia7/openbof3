@@ -47,7 +47,7 @@ inline constexpr ResumeSites kGameLoopSites{1, 7};
 [[nodiscard]] std::optional<ResumeSites> CurrentResumeSites() noexcept;
 [[nodiscard]] bool ValidResumeSites(const ResumeSites& sites) noexcept;
 [[nodiscard]] bool IsGameLoopSites(const ResumeSites& sites) noexcept;
-using WorkerEntry = i32 (*)();
+using WorkerEntry = void (*)();
 [[nodiscard]] bool CanResume(const ResumeSites& saved, WorkerEntry game_loop = nullptr) noexcept;
 
 [[nodiscard]] bool RestoreWorkers(const ResumeSites& saved, WorkerEntry game_loop);

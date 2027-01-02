@@ -40,6 +40,20 @@ using ::core::u32;
 
 constexpr u32 kMasterIdCount = static_cast<u32>(MASTER_MERYLEEP) + 1u;
 constexpr i64 kVanillaZennyCap = 999999;
+constexpr StrView kLimitPrefix = "limit.";
+
+[[nodiscard]] StrView LimitPipeline(StrView key) noexcept {
+    if (key == "damage") return "bof3.damage_limit";
+    if (key == "hp") return "bof3.stat_clamp_hp";
+    if (key == "ap") return "bof3.stat_clamp_ap";
+    if (key == "stat") return "bof3.stat_clamp_pwr";
+    if (key == "level") return "bof3.stat_clamp_level";
+    if (key == "gear_slots") return "bof3.gear_slot_limit";
+    if (key == "item" || key == "stack") return "bof3.stack_limit";
+    if (key == "zenny") return "bof3.zenny_limit";
+    if (key == "party") return "bof3.party_limit";
+    return {};
+}
 
 [[nodiscard]] bool EqualsIgnoreCase(StrView a, StrView b) noexcept {
     if (a.size() != b.size()) return false;
@@ -173,6 +187,35 @@ static_assert(kMaxHookFixId <= kToggleBitMaskBits && kMaxHookFeatureId <= kToggl
     return candidate;
 }
 
+[[nodiscard]] sim_rules::RuleEngine ActiveRuleEngine() noexcept {
+    const auto limits = HookSystem::Policy().extended_limits ? sim_rules::RuleLimits::UnlockedModern()
+                                                             : sim_rules::RuleLimits::Classic1to1();
+    return sim_rules::RuleEngine{s_host.rules, limits};
+}
+
+[[nodiscard]] i64 ApplyGameHook(StrView api, i64 current) noexcept {
+    if (s_host.luau == nullptr) return current;
+    const auto [next, handled] = s_host.luau->InvokeGameHook(api, static_cast<f64>(current));
+    if (!handled || !std::isfinite(next) || next < static_cast<f64>(std::numeric_limits<i64>::min()) ||
+        next >= -static_cast<f64>(std::numeric_limits<i64>::min()))
+        return current;
+    return static_cast<i64>(std::llround(next));
+}
+
+[[nodiscard]] i64 ApplyValueRule(const ModHook& hook, std::span<const i64> args, i64 value) noexcept {
+    if (s_host.rules == nullptr) return value;
+    const StrView pipeline = RulePipelineForHookApi(hook.api);
+    if (pipeline.empty()) return value;
+    std::array<std::pair<StrView, f64>, MOD_HOOK_MAX_ARGS> params{};
+    usize count = 0u;
+    for (usize i = 0u; i < args.size(); ++i) {
+        if (hook.args[i] != nullptr) params[count++] = {StrView{hook.args[i]}, static_cast<f64>(args[i])};
+    }
+    const i64 next =
+        ActiveRuleEngine().ApplyRulePipeline(StrID{pipeline}, value, hook.api, std::span{params.data(), count});
+    return ClampToRange(hook, args, next, value);
+}
+
 } // namespace
 
 const ModHook* FindModHook(i32 id) noexcept {
@@ -225,10 +268,7 @@ StrView RulePipelineForHookApi(StrView api) noexcept {
     if (api == "shop.price_buy") return "shop.buy_price";
     if (api == "shop.price_sell") return "shop.sell_price";
     if (api == "dragon.ap_cost" || api == "battle.dragon_ap_cost") return "dragon.ap_drain";
-    if (api == "limit.hp") return "bof3.stat_clamp_hp";
-    if (api == "limit.stat") return "bof3.stat_clamp_pwr";
-    if (api == "limit.item") return "bof3.stack_limit";
-    if (api == "limit.zenny") return "bof3.zenny_limit";
+    if (api.starts_with(kLimitPrefix)) return LimitPipeline(api.substr(kLimitPrefix.size()));
     return {};
 }
 
@@ -273,37 +313,17 @@ i64 DispatchModValue(i32 id, i64 value, std::va_list context) noexcept {
     const ModHook* hook = FindModHook(id);
     if (hook == nullptr || hook->kind != MOD_HOOK_VALUE || hook->api == nullptr) return value;
 
+    // Each decomp limit site wraps HOOK_CAP in HOOK_VALUE. Only limit.item has a distinct callback after limit.stack.
+    const StrView api = hook->api;
+    if (api.starts_with(kLimitPrefix)) return api == "limit.item" ? ApplyGameHook(api, value) : value;
+
     std::array<i64, MOD_HOOK_MAX_ARGS> args{};
     u8 argc = 0u;
     if (!UnpackModHookArgs(*hook, context, args, &argc)) return value;
     const std::span<const i64> arg_span{args.data(), argc};
 
-    i64 current = value;
-    const StrView pipeline = RulePipelineForHookApi(hook->api);
-    if (!pipeline.empty() && s_host.rules != nullptr) {
-        std::array<std::pair<StrView, f64>, MOD_HOOK_MAX_ARGS> params{};
-        usize param_count = 0u;
-        for (usize i = 0u; i < argc; ++i) {
-            if (hook->args[i] != nullptr) {
-                params[param_count++] = {StrView{hook->args[i]}, static_cast<f64>(args[i])};
-            }
-        }
-        const sim_rules::RuleLimits limits = s_host.policy.extended_limits ? sim_rules::RuleLimits::UnlockedModern()
-                                                                           : sim_rules::RuleLimits::Classic1to1();
-        const sim_rules::RuleEngine rule_engine{s_host.rules, limits};
-        const i64 next =
-            rule_engine.ApplyRulePipeline(StrID{pipeline}, current, hook->api, std::span{params.data(), param_count});
-        current = ClampToRange(*hook, arg_span, next, current);
-    }
-
-    if (s_host.luau != nullptr) {
-        const auto [next, handled] = s_host.luau->InvokeGameHook(hook->api, static_cast<f64>(current));
-        if (handled && std::isfinite(next)) {
-            current = ClampToRange(*hook, arg_span, static_cast<i64>(std::llround(next)), current);
-        }
-    }
-
-    return current;
+    const i64 current = ApplyValueRule(*hook, arg_span, value);
+    return ClampToRange(*hook, arg_span, ApplyGameHook(api, current), current);
 }
 
 i32 DispatchModEvent(i32 id, std::va_list context) noexcept {
@@ -330,33 +350,18 @@ i32 DispatchModEvent(i32 id, std::va_list context) noexcept {
 }
 
 i64 DispatchModCap(StrView key, i64 default_value) noexcept {
-    if (!s_host.policy.extended_limits && !s_host.policy.mod_hooks) return default_value;
-    i64 current =
-        s_host.policy.extended_limits ? ActiveExtendedState().ResolveLimit(key, default_value, false) : default_value;
-    if (!s_host.policy.mod_hooks) return current;
+    i64 current = HookSystem::Caps::Get(key, default_value);
+    if (!HookSystem::Policy().mod_hooks || key.empty()) return current;
     if (s_host.rules != nullptr) {
-        StrView pipe{};
-        if (key == "hp") pipe = "bof3.stat_clamp_hp";
-        if (key == "stat") pipe = "bof3.stat_clamp_pwr";
-        if (key == "stack") pipe = "bof3.stack_limit";
-        if (key == "zenny") pipe = "bof3.zenny_limit";
-        if (key == "party") pipe = "bof3.party_limit";
+        const StrView pipe = LimitPipeline(key);
         if (!pipe.empty()) {
-            const sim_rules::RuleLimits limits = s_host.policy.extended_limits ? sim_rules::RuleLimits::UnlockedModern()
-                                                                               : sim_rules::RuleLimits::Classic1to1();
-            const sim_rules::RuleEngine rule_engine{s_host.rules, limits};
-            const i64 next = rule_engine.ApplyRulePipeline(StrID{pipe}, current, key);
+            const i64 next = ActiveRuleEngine().ApplyRulePipeline(StrID{pipe}, current, key);
             if (next > 0) current = next;
         }
     }
-    if (s_host.luau != nullptr) {
-        const Str hook_name = std::format("limit.{}", key);
-        const auto [next, handled] = s_host.luau->InvokeGameHook(hook_name, static_cast<f64>(current));
-        if (handled && std::isfinite(next) && next > 0.0) {
-            current = static_cast<i64>(std::llround(next));
-        }
-    }
-    return current;
+    if (s_host.luau == nullptr) return current;
+    const i64 next = ApplyGameHook(std::format("limit.{}", key), current);
+    return next > 0 ? next : current;
 }
 
 void RegisterBof3GameLuauApi(sim::LuauHost& luau) {
@@ -405,7 +410,7 @@ void RegisterBof3GameLuauApi(sim::LuauHost& luau) {
             const Opt<u32> idx = ResolveMasterId(master_id);
             const Opt<usize> slot = ResolveCharacterSlot(args, 1u);
             if (!idx.has_value() || !slot.has_value()) return std::vector<sim::LuauScalar>{false};
-            const usize byte_idx = static_cast<usize>(*idx >> 3u);
+            const auto byte_idx = static_cast<usize>(*idx >> 3u);
             const u8 bit = static_cast<u8>(1u << (*idx & 7u));
             if (byte_idx < MASTER_FLAG_BYTES) {
                 g_SaveData.masters_met[byte_idx] |= bit;
@@ -467,11 +472,11 @@ void RegisterBof3GameLuauApi(sim::LuauHost& luau) {
             if (!HookSystem::Policy().mod_hooks) return std::vector<sim::LuauScalar>{false};
             const i32 enemy_id = static_cast<i32>(std::llround(ScalarToNumber(args, 0u, -1.0)));
             EnemyScaleSpec spec{};
-            spec.hp.mult = ScalarToNumber(args, 1u, 1.0);
-            spec.power.mult = ScalarToNumber(args, 2u, 1.0);
-            spec.defense.mult = ScalarToNumber(args, 3u, 1.0);
-            spec.exp_mult = ScalarToNumber(args, 4u, 1.0);
-            spec.zenny_mult = ScalarToNumber(args, 5u, 1.0);
+            const std::array multipliers{&spec.hp.mult, &spec.power.mult, &spec.defense.mult, &spec.exp_mult,
+                                         &spec.zenny_mult};
+            for (usize i = 0; i < multipliers.size(); ++i) {
+                *multipliers[i] = ScalarToNumber(args, i + 1u, 1.0);
+            }
             if (enemy_id < 0) {
                 ActiveExtendedState().SetGlobalEnemyScale(spec);
             } else {
@@ -484,11 +489,13 @@ void RegisterBof3GameLuauApi(sim::LuauHost& luau) {
         "bof3_game", "queue_enemy_spawn",
         [](StrView, std::span<const sim::LuauScalar> args) -> ::core::Expected<std::vector<sim::LuauScalar>, Str> {
             if (!HookSystem::Policy().mod_hooks) return std::vector<sim::LuauScalar>{0.0};
+            constexpr usize kSpawnX = 2u;
+            constexpr usize kSpawnY = 3u;
             EnemySpawnRequest req{};
             req.enemy_id = static_cast<u32>(std::max<i64>(0, static_cast<i64>(std::llround(ScalarToNumber(args, 0u)))));
             req.slot = static_cast<i32>(std::llround(ScalarToNumber(args, 1u, -1.0)));
-            req.x = static_cast<i32>(std::llround(ScalarToNumber(args, 2u, 0.0)));
-            req.y = static_cast<i32>(std::llround(ScalarToNumber(args, 3u, 0.0)));
+            req.x = static_cast<i32>(std::llround(ScalarToNumber(args, kSpawnX, 0.0)));
+            req.y = static_cast<i32>(std::llround(ScalarToNumber(args, kSpawnY, 0.0)));
             ActiveExtendedState().QueueEnemySpawn(req);
             return std::vector<sim::LuauScalar>{static_cast<f64>(ActiveExtendedState().PendingSpawns().size())};
         });

@@ -32,6 +32,12 @@ struct BatchDrawMeta {
     u64 emissive_tex_id = 0u;
 };
 
+struct ShadowBounds {
+    Vec3 low{};
+    Vec3 high{};
+    explicit ShadowBounds(Span<const Vertex> vertices) noexcept;
+};
+
 struct DrawMetaIndex {
     ankerl::unordered_dense::map<u64, const contract::DrawMeta*> by_id{};
     ankerl::unordered_dense::set<u64> claimed_non_sprite_ids{};
@@ -96,6 +102,11 @@ struct Renderer::Impl {
     bool shadow_atlas_is_depth = true;
     gfx::ShadowCascadeHostUniforms shadow_cascade_ubo{};
     bool shadow_atlas_has_casters = false;
+    bool enable_csm = false;
+    internal::DrawMetaIndex meta_idx;
+    std::vector<internal::Batch> split_world_batches;
+    std::vector<internal::u32> sorted_indices;
+    std::vector<internal::ResolvedSpriteMeta> sorted_sprite_meta;
     internal::u64 logged_shadow_cascade_state = ~internal::u64{0};
     struct ShadowAtlasCasterDraw {
         internal::BufferHandle vb{};
@@ -108,7 +119,15 @@ struct Renderer::Impl {
         bool has_indices = false;
     };
     std::vector<ShadowAtlasCasterDraw> shadow_atlas_casters;
+    struct ShadowCasterRange {
+        internal::u64 vertices;
+        internal::u64 indices;
+        internal::u32 count;
+        internal::ShadowBounds bounds;
+    };
+    std::vector<ShadowCasterRange> shadow_caster_ranges;
     std::vector<internal::Vertex> shadow_caster_verts;
+    bool shadow_caster_vb_dirty = false;
     internal::BufferHandle shadow_caster_vb{};
     internal::usize shadow_caster_vb_capacity = 0u;
     struct ShadowDraw {
@@ -133,6 +152,7 @@ struct Renderer::Impl {
     struct ShadowRoot {
         f32 left = std::numeric_limits<f32>::max();
         f32 right = std::numeric_limits<f32>::lowest();
+        f32 nearest_depth = 1.0f;
         CharacterShadowProjection light{};
         bool solved = false;
         bool world_space = false;
@@ -158,12 +178,14 @@ struct Renderer::Impl {
     internal::Scene scene;
     std::vector<internal::Texture> images;
     struct GpuRetainedMesh {
+        internal::ShadowBounds bounds;
         internal::BufferHandle vb{};
         internal::BufferHandle ib{};
         internal::u32 vertex_count = 0u;
         internal::u32 index_count = 0u;
         internal::u64 texture_id = 0u;
         internal::u64 brightmap_id = 0u;
+        internal::PaletteBinding palette{};
         internal::i32 layer = 1;
         sim::BlendMode blend = sim::BlendMode::Alpha;
         bool depth_test = true;
@@ -171,14 +193,16 @@ struct Renderer::Impl {
         bool flash = false;
         bool has_indices = false;
     };
-    ankerl::unordered_dense::map<internal::u64, internal::WorldTextureSlot> world_textures;
-    ankerl::unordered_dense::map<internal::u64, internal::WorldTextureSlot> sprite_ext_stash;
+    internal::WorldTextureMap world_textures;
+    internal::WorldTextureMap sprite_ext_stash;
     std::vector<internal::u64> sprite_ext_texture_ids;
     internal::u64 sprite_ext_tex_revision = 0u;
     ankerl::unordered_dense::map<internal::u64, GpuRetainedMesh> retained_gpu_meshes;
     std::vector<internal::Vertex> retained_upload_verts;
     internal::WorldCameraBasis active_world_cam{};
     bool has_world_cam = false;
+    bool particle_pan_applied = false;
+    internal::Opt<internal::Vec3> last_weather_motion{};
     internal::BufferHandle buffer{};
     internal::usize capacity = 0;
     internal::BufferHandle present_vb{};
@@ -219,6 +243,7 @@ struct Renderer::Impl {
     internal::Vec2 active_actor_focus_uv{-1.0f, -1.0f};
     internal::u8 active_actor_focus_side = 0u;
     internal::u64 last_fx_cut_epoch = 0u;
+    internal::u32 last_cue_sample = 0u;
     internal::u64 last_warp_epoch = 0u;
     internal::u8 last_presentation_phase = 0u;
     FrameGraph post_frame_graph{};
@@ -230,12 +255,14 @@ struct Renderer::Impl {
     internal::u64 scene_color_cache_hits = 0u;
     internal::u64 scene_color_cache_misses = 0u;
     using BatchDrawMeta = internal::BatchDrawMeta;
+    void UpdateEffectsCamera(const sim::RenderFrameOutput& frame, internal::UVec2 size);
     void DispatchFrameEffects(const sim::RenderFrameOutput& frame);
+    void DispatchFrameCues(const sim::RenderFrameOutput& frame);
     void BeginShadowFrame(const sim::RenderFrameOutput& frame);
     internal::SpriteShadow ResolveSpriteShadow(internal::usize idx, const contract::DrawMeta* meta,
                                                BatchDrawMeta& dm) const;
     void CollectMeshShadow(const internal::Batch& batch, const contract::DrawMeta& meta, BatchDrawMeta& dm);
-    void CollectShadow(const internal::Batch& batch, const internal::SpriteShadow& shadow);
+    void CollectShadow(const internal::Batch& batch, const internal::SpriteShadow& shadow, bool screen_actor = false);
     void CollectAuraSeedDraw(const internal::Batch& batch, internal::u64 draw_id, f32 support_y_norm);
     void FinalizeAuraSeedDraws();
     void SolveShadows(internal::UVec2 size, f32 shadow_dt);
@@ -262,18 +289,28 @@ struct Renderer::Impl {
         bool depthless_ui = false;
     };
 
+    struct BatchPipeline {
+        internal::PipelineHandle handle{};
+        bool preserve_receiver = false;
+    };
+
+    struct BatchUniformKey {
+        internal::u32 receiver_flags{};
+        internal::u8 actor_mode{};
+        bool brightmap{};
+        internal::NormalEncoding normal{};
+        bool orm{};
+        bool emissive{};
+
+        bool operator==(const BatchUniformKey&) const = default;
+    };
+
     struct DrawBatchState {
         internal::PipelineHandle bound_pipeline{};
         internal::BufferHandle bound_index_buffer{};
         bool custom_viewport = false;
         bool custom_scissor = false;
-        bool bound_brightmap_active = false;
-        bool bound_has_normal = false;
-        bool bound_has_orm = false;
-        bool bound_has_emissive = false;
-        internal::u8 bound_actor_mode = 0u;
-        internal::u32 bound_receiver_flags = 0u;
-        bool uniforms_bound = false;
+        internal::Opt<BatchUniformKey> uniforms;
     };
 
     struct DrawBatchArgs {
@@ -317,18 +354,20 @@ struct Renderer::Impl {
     void AppendRetainedMeshes(const sim::RenderFrameOutput& frame);
     bool UploadVramAndClutPages(const sim::RenderFrameOutput& frame, const sim::HostBridge* retained_bridge);
     void UploadMaterialAndLightUniforms(const sim::RenderFrameOutput& frame, internal::UVec2 size);
-    [[nodiscard]] std::vector<internal::ResolvedSpriteMeta>
-    BuildSortedSpriteMetaList(const sim::RenderFrameOutput& frame, const internal::DrawMetaIndex& idx) const;
+    void BuildSortedSpriteMetaList(const sim::RenderFrameOutput& frame);
     void EmitSplitSpriteBatchRuns(const internal::Batch& src_batch, internal::usize sprite_verts_start,
                                   internal::Span<const internal::ResolvedSpriteMeta> sorted_meta,
                                   std::vector<internal::Batch>& out_batches);
-    void CollectShadowAtlasMeshCasters(const sim::RenderFrameOutput& frame, const internal::DrawMetaIndex& meta_idx,
-                                       internal::usize retained_start, internal::usize world_start);
+    [[nodiscard]] internal::u32 SyncShadowCasterRange(const sim::SceneMesh& mesh, internal::usize index,
+                                                      internal::u32 offset);
+    void CollectShadowAtlasMeshCasters(const sim::RenderFrameOutput& frame, internal::usize retained_start,
+                                       internal::usize world_start);
     void LogShadowCascadeState();
     void UploadShadowAtlasPass(const sim::RenderFrameOutput& frame, internal::UVec2 size, f32 shadow_dt,
                                internal::usize quad_batch_start, internal::usize retained_batch_start,
                                internal::usize world_batch_start, internal::usize fx_batch_start);
     bool UploadOverlayAndUiBatches(const sim::RenderFrameOutput& frame, internal::UVec2 size, f32 shadow_dt);
+    bool UploadShadowCasterBuffer();
     bool UploadGeometryBuffers();
     bool PrepareUploads(const sim::RenderFrameOutput& frame, internal::UVec2 size,
                         const sim::HostBridge* retained_bridge);
@@ -340,6 +379,10 @@ struct Renderer::Impl {
                         internal::BufferHandle& bound_index_buffer);
     bool IssueRetainedDraw(internal::CommandListHandle cmd, const internal::Batch& batch,
                            internal::BufferHandle& bound_index_buffer);
+    [[nodiscard]] BatchPipeline SelectBatchPipeline(const internal::Batch& batch, const DrawBatchArgs& args);
+    [[nodiscard]] internal::SamplerHandle BatchSampler(const internal::Batch& batch) const noexcept;
+    bool BindHdrMaterial(internal::CommandListHandle cmd, const internal::Batch& batch, bool preserve_receiver,
+                         DrawBatchState& state);
     bool DrawBatch(internal::CommandListHandle cmd, const internal::Batch& batch, const DrawBatchArgs& args,
                    DrawBatchState& state);
     bool RenderBatchRange(internal::CommandListHandle cmd, const BatchRangeDesc& desc);
@@ -363,6 +406,20 @@ struct Renderer::Impl {
                              const Hd2dPassPlan& post_plan, internal::TextureHandle aura_resolved = {});
     bool RenderLdrScenePass(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,
                             DisplayRectPx rect, internal::Vec4 clear);
+    struct HdrSceneResources {
+        FGResourceHandle color;
+        FGResourceHandle receiver;
+        FGResourceHandle depth;
+        FGResourceHandle target;
+    };
+
+    [[nodiscard]] bool CanUseRadianceCascades() const noexcept;
+    [[nodiscard]] bool NeedsLightingPass(bool use_rc, bool palette_blend) const noexcept;
+    [[nodiscard]] bool CanRenderOrganicAura() const noexcept;
+    [[nodiscard]] HdrSceneResources ScheduleHdrScene(internal::TextureHandle target, internal::UVec2 extent,
+                                                     internal::Vec4 clear, bool* ok_ptr);
+    [[nodiscard]] FGResourceHandle ScheduleWorldLighting(const HdrSceneResources& resources, internal::UVec2 extent,
+                                                         bool use_rc, bool* ok_ptr);
     bool RenderWorldHdToTarget(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,
                                internal::Vec4 clear, bool use_bloom);
     bool RenderUiOverlayPass(internal::CommandListHandle cmd, internal::TextureHandle target, internal::UVec2 extent,

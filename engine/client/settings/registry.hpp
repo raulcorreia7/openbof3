@@ -200,7 +200,9 @@ private:
 
 [[nodiscard]] bool ParseSettingsToml(StrView toml_text, ClientSettings& out, Str* out_error = nullptr);
 [[nodiscard]] bool ParseSettingsToml(StrView toml_text, const ISettingsRegistry& registry, ClientSettings& out,
-                                     Str* out_error = nullptr);
+                                     Str* out_error = nullptr, bool* has_video_tuning = nullptr);
+[[nodiscard]] core::Expected<Str, Str> UpdateSettingsToml(StrView text, const ClientSettings& before,
+                                                          const ClientSettings& after);
 [[nodiscard]] Str SerializeSettingsToml(const ClientSettings& settings);
 [[nodiscard]] Str SerializeSettingsToml(const ClientSettings& settings, const ISettingsRegistry& registry);
 

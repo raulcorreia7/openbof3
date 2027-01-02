@@ -1,6 +1,7 @@
 #include <engine/core/json/json.hpp>
 #include <engine/core/raii/unique_resource.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <yyjson.h>
 
@@ -28,17 +29,27 @@ template <class MakeVal> void AppendMutValue(Str& out, MakeVal&& make_val, bool 
     out.append(emitted);
 }
 
-void AppendQuotedString(Str& out, StrView text) {
+void AppendString(Str& out, StrView text, bool strip_quotes = false) {
+    // Short keys and labels need no allocation. Let yyjson scan long values once and handle all escaping.
+    constexpr usize kShortAsciiBytes = 32u;
+    const auto plain = [](char ch) { return ch >= ' ' && ch <= '~' && ch != '"' && ch != '\\'; };
+    if (text.size() <= kShortAsciiBytes && std::ranges::all_of(text, plain)) {
+        const auto start = out.size();
+        out.append(text); // The source may be a view into out.
+        if (!strip_quotes) {
+            out.insert(start, 1u, '"');
+            out.push_back('"');
+        }
+        return;
+    }
     AppendMutValue(
-        out, [text](yyjson_mut_doc* d) { return yyjson_mut_strn(d, text.empty() ? "" : text.data(), text.size()); });
+        out, [text](yyjson_mut_doc* d) { return yyjson_mut_strn(d, text.data(), text.size()); }, strip_quotes);
 }
 
 } // namespace
 
 void AppendEscaped(Str& out, StrView text) {
-    AppendMutValue(
-        out, [text](yyjson_mut_doc* d) { return yyjson_mut_strn(d, text.empty() ? "" : text.data(), text.size()); },
-        true);
+    AppendString(out, text, true);
 }
 
 Str Escape(StrView text) {
@@ -111,7 +122,7 @@ Writer& Writer::Key(StrView name) {
         }
         top.expecting_value = true;
     }
-    AppendQuotedString(m_buf, name);
+    AppendString(m_buf, name);
     m_buf.push_back(':');
     return *this;
 }
@@ -162,7 +173,7 @@ Writer& Writer::value(f64 v) {
 
 Writer& Writer::value(StrView v) {
     BeginValue();
-    AppendQuotedString(m_buf, v);
+    AppendString(m_buf, v);
     return *this;
 }
 

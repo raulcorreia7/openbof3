@@ -19,7 +19,6 @@ using detail::DirClass;
 using detail::ScriptRun;
 
 constexpr f32 kFreeTypeFixedUnit = 64.0f;
-constexpr u32 kDefaultFontPixelSize = 24u;
 
 void ShapeScriptRun(hb_buffer_t* buf, hb_font_t* hb_font, StrView utf8_text, const ScriptRun& run, ShapedRun& out) {
     hb_buffer_clear_contents(buf);

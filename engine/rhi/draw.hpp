@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
+#include <bit>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -36,12 +37,21 @@ inline constexpr u32 kIndirectDispatchAlignBytes = 4u;
 inline constexpr u32 kRgbaBytesPerPixel = 4u;
 inline constexpr u32 kR8BytesPerPixel = 1u;
 
+[[nodiscard]] constexpr bool ValidTextureMipLevels(const TextureDesc& desc) noexcept {
+    return desc.mip_levels <= 1u ||
+           (desc.sample_count == 1u &&
+            std::cmp_less_equal(desc.mip_levels, std::bit_width(std::max(desc.width, desc.height))));
+}
+
 [[nodiscard]] constexpr bool ValidTextureRegion(const TextureDesc& desc, const TextureRegionUpload& region,
                                                 u32 bytes_per_pixel, usize byte_len) noexcept {
     if (region.width == 0u || region.height == 0u || bytes_per_pixel == 0u) return false;
+    if (region.mip_level >= std::max(1u, desc.mip_levels) || !ValidTextureMipLevels(desc)) return false;
+    const u32 width = std::max(1u, desc.width >> region.mip_level);
+    const u32 height = std::max(1u, desc.height >> region.mip_level);
     const auto end_x = core::CheckedAdd(region.dst_x, region.width);
     const auto end_y = core::CheckedAdd(region.dst_y, region.height);
-    if (!end_x || !end_y || *end_x > desc.width || *end_y > desc.height) return false;
+    if (!end_x || !end_y || *end_x > width || *end_y > height) return false;
     const auto pixels = core::CheckedMul(u64{region.width}, u64{region.height});
     if (!pixels) return false;
     const auto expected = core::CheckedMul(*pixels, u64{bytes_per_pixel});

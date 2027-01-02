@@ -16,7 +16,6 @@ using bof3::assets::formats::kUsaShops;
 using sim::PrototypeDb;
 using sim::PrototypeRecord;
 
-constexpr u8 kMaxDropRate = 7u;
 constexpr usize kEnemyPatternTableAddr = 0x800b51f8u;
 constexpr u8 kEnemyPatternCount = 35u;
 constexpr u8 kUnusedEnemyActionCondition = 99u;
@@ -26,10 +25,7 @@ constexpr usize kSpecialIdOffset = 3u;
 constexpr usize kActionPatternOffset = 3u;
 
 Loot EnemyLoot(bof3::assets::formats::EnemyItem item) {
-    const auto& sizes = kUsaShops.category_sizes;
-    if (item.category >= sizes.size() || item.index >= sizes[item.category] || item.rate > kMaxDropRate) {
-        throw std::runtime_error("invalid enemy item");
-    }
+    if (!item.ValidFor(kUsaShops.category_sizes)) throw std::runtime_error("invalid enemy item");
     return {item.index, item.category, item.rate, item.flags};
 }
 

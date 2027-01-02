@@ -366,6 +366,8 @@ struct LuauHost::Impl {
     lua_State* EnsureModVm(StrView mod_id);
     [[nodiscard]] lua_State* FindModState(StrView mod_id) const noexcept;
     [[nodiscard]] ModVm* FindModVm(StrView mod_id) const noexcept;
+    [[nodiscard]] const io::Mount* CurrentModMount() const noexcept;
+    [[nodiscard]] usize PackReadLimit() const noexcept;
     [[nodiscard]] u64 DerivedRngSeed(StrView mod_id) const noexcept;
     Expected<void, LuauError> CompileAndLoadChunk(lua_State* th, StrView chunk_name, StrView source) const;
     Expected<void, LuauError> RunLoadedChunk(StrView mod_id, lua_State* th);

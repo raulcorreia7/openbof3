@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <mutex>
+#include <ranges>
 #include <utility>
 
 namespace core::i18n {
@@ -252,19 +253,14 @@ Opt<StrView> StringTable::TryFind(StrView id) const noexcept {
 }
 
 bool StringTable::ContainsPrefix(StrView prefix) const noexcept {
-    for (const auto& [key, _] : m_entries) {
+    for (const auto& key : std::views::keys(m_entries)) {
         if (key.starts_with(prefix)) return true;
     }
     return false;
 }
 
 bool StringTable::operator==(const StringTable& other) const noexcept {
-    if (m_entries.size() != other.m_entries.size()) return false;
-    for (const auto& [key, value] : m_entries) {
-        const auto it = other.m_entries.find(key);
-        if (it == other.m_entries.end() || it->second != value) return false;
-    }
-    return true;
+    return m_entries == other.m_entries;
 }
 
 StrView CatalogSnapshot::Text(StrView id, StrView fallback) const noexcept {
@@ -332,41 +328,43 @@ void LocalizationCatalog::RebuildLocaleChainLocked(CatalogSnapshot& next) const 
     }
 }
 
-void LocalizationCatalog::SetScriptEntries(Span<const CatalogEntry> entries) {
+void LocalizationCatalog::PublishContentLocked(std::shared_ptr<CatalogSnapshot> next) {
+    next->content_revision = m_content_revision.fetch_add(1u, std::memory_order_acq_rel) + 1u;
+    m_snapshot = std::move(next);
+}
+
+void LocalizationCatalog::ReplaceLayer(Layer layer, StringTable strings) {
     std::unique_lock lock{m_mutex};
     auto next = std::make_shared<CatalogSnapshot>(*m_snapshot);
-    next->script_strings.AssignEntries(entries);
-    const u64 rev = m_content_revision.fetch_add(1u, std::memory_order_acq_rel) + 1u;
-    next->content_revision = rev;
-    m_snapshot = std::move(next);
+    (*next).*layer = std::move(strings);
+    PublishContentLocked(std::move(next));
+}
+
+Expected<void, Str> LocalizationCatalog::ApplyLayerToml(Layer layer, StrView data) {
+    StringTable parsed{};
+    if (!data.empty()) {
+        if (auto ok = parsed.ParseToml(data); !ok) return ok;
+    }
+    ReplaceLayer(layer, std::move(parsed));
+    return {};
+}
+
+void LocalizationCatalog::SetScriptEntries(Span<const CatalogEntry> entries) {
+    StringTable strings{};
+    strings.AssignEntries(entries);
+    ReplaceLayer(&CatalogSnapshot::script_strings, std::move(strings));
 }
 
 Expected<void, Str> LocalizationCatalog::ApplyModToml(StrView data) {
-    StringTable parsed{};
-    if (!data.empty()) {
-        if (auto ok = parsed.ParseToml(data); !ok) return ok;
-    }
-    std::unique_lock lock{m_mutex};
-    auto next = std::make_shared<CatalogSnapshot>(*m_snapshot);
-    next->mod_strings = std::move(parsed);
-    const u64 rev = m_content_revision.fetch_add(1u, std::memory_order_acq_rel) + 1u;
-    next->content_revision = rev;
-    m_snapshot = std::move(next);
-    return {};
+    return ApplyLayerToml(&CatalogSnapshot::mod_strings, data);
+}
+
+void LocalizationCatalog::SetModStrings(StringTable strings) {
+    ReplaceLayer(&CatalogSnapshot::mod_strings, std::move(strings));
 }
 
 Expected<void, Str> LocalizationCatalog::ApplyLocalToml(StrView data) {
-    StringTable parsed{};
-    if (!data.empty()) {
-        if (auto ok = parsed.ParseToml(data); !ok) return ok;
-    }
-    std::unique_lock lock{m_mutex};
-    auto next = std::make_shared<CatalogSnapshot>(*m_snapshot);
-    next->local_strings = std::move(parsed);
-    const u64 rev = m_content_revision.fetch_add(1u, std::memory_order_acq_rel) + 1u;
-    next->content_revision = rev;
-    m_snapshot = std::move(next);
-    return {};
+    return ApplyLayerToml(&CatalogSnapshot::local_strings, data);
 }
 
 Expected<void, Str> LocalizationCatalog::RegisterLocaleToml(const LocaleId& locale, StrView data) {
@@ -385,25 +383,13 @@ Expected<void, Str> LocalizationCatalog::RegisterLocaleToml(const LocaleId& loca
     if (!m_snapshot->active_locale.Empty()) {
         auto next = std::make_shared<CatalogSnapshot>(*m_snapshot);
         RebuildLocaleChainLocked(*next);
-        const u64 rev = m_content_revision.fetch_add(1u, std::memory_order_acq_rel) + 1u;
-        next->content_revision = rev;
-        m_snapshot = std::move(next);
+        PublishContentLocked(std::move(next));
     }
     return {};
 }
 
 Expected<void, Str> LocalizationCatalog::SetFallbackToml(StrView data) {
-    StringTable parsed{};
-    if (!data.empty()) {
-        if (auto ok = parsed.ParseToml(data); !ok) return ok;
-    }
-    std::unique_lock lock{m_mutex};
-    auto next = std::make_shared<CatalogSnapshot>(*m_snapshot);
-    next->fallback_strings = std::move(parsed);
-    const u64 rev = m_content_revision.fetch_add(1u, std::memory_order_acq_rel) + 1u;
-    next->content_revision = rev;
-    m_snapshot = std::move(next);
-    return {};
+    return ApplyLayerToml(&CatalogSnapshot::fallback_strings, data);
 }
 
 bool LocalizationCatalog::SetActiveLocale(const LocaleId& locale) {
@@ -413,9 +399,7 @@ bool LocalizationCatalog::SetActiveLocale(const LocaleId& locale) {
     next->active_locale = locale;
     next->active_locale_tag = locale.Canonical();
     RebuildLocaleChainLocked(*next);
-    const u64 rev = m_content_revision.fetch_add(1u, std::memory_order_acq_rel) + 1u;
-    next->content_revision = rev;
-    m_snapshot = std::move(next);
+    PublishContentLocked(std::move(next));
     return true;
 }
 

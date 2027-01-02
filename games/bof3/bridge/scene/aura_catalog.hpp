@@ -4,6 +4,7 @@
 // and 8 animation-phase photometric budgets producing the exact 288-byte EngineAuraSample POD.
 // Strictly game-owned data: zero engine/client headers or renderer dependencies.
 
+#include <bof3/view/spell_visuals.hpp>
 #include <engine/core/color.hpp>
 #include <engine/core/scalars.hpp>
 
@@ -461,7 +462,7 @@ inline void DecodeRgb24ToLinear(u32 rgb24, f32 (&out_rgb)[4]) noexcept {
     out_rgb[2] = ::core::SrgbToLinear(static_cast<f32>(rgb24 & 0xFFu) * kInv255);
 }
 
-enum class AuraAction : u8 { None, Strike, Cast, Heal, Guard, Focus, Breath, Transform, Restore, Beam, Kyrie, Recoil };
+using ::bof3::visuals::AuraAction;
 
 [[nodiscard]] AuraAction ResolveAuraAction(u16 ability_id) noexcept;
 

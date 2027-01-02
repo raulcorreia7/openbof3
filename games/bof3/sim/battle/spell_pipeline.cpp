@@ -1,4 +1,5 @@
 #include <bof3/sim/battle/spell_pipeline.hpp>
+#include <bof3/systems/battle/ability_rules.hpp>
 #include <bof3/systems/core/rule_pipelines.hpp>
 
 #include <algorithm>
@@ -22,78 +23,87 @@ constexpr std::array<StrView, 8u> kBattleScriptPipelines{{
     "spell.status_chance",
 }};
 
-[[nodiscard]] bool IsReviveAbilityId(u32 id) noexcept {
-    return id == 76u || id == 77u || id == 180u || id == 181u;
+constexpr u16 kAilmentElements = sim_rules::kElemStatus | sim_rules::kElemPsionic;
+constexpr u16 kSpecialElements = kAilmentElements | sim_rules::kElemDeath;
+constexpr i64 kPercent = 100;
+
+void ApplyBoost(bool& active, u8& counter) noexcept {
+    constexpr u8 kBoostLimit = 5u;
+    active = true;
+    if (counter < kBoostLimit) ++counter;
 }
 
-[[nodiscard]] bool IsBreathAbilityId(u32 id) noexcept {
-    return (id >= 46u && id <= 51u) || (id >= 120u && id <= 126u) || id == 131u || id == 132u ||
-           (id >= 218u && id <= 221u);
-}
+struct SpellDefaults {
+    Opt<SpellEffectKind> kind{};
+    u16 status = sim_rules::kStatusPoisoned;
+    u8 stat = 0u;
+    i16 delta = 10;
+};
 
-[[nodiscard]] bool IsStatusCureAbilityId(u32 id) noexcept {
-    return id == 75u || id == 115u || id == 179u || id == 215u;
-}
-
-[[nodiscard]] bool IsApDrainAbilityId(u32 id) noexcept {
-    return id == 78u || id == 79u || id == 142u || id == 182u || id == 183u;
-}
-
-[[nodiscard]] u16 InferStatusMask(u32 ability_id) noexcept {
-    switch (ability_id) {
-    case 8u:
-        return sim_rules::kStatusBlind;
-    case 9u:
-    case 51u:
-    case 130u:
-        return sim_rules::kStatusPoisoned;
-    case 27u:
-    case 48u:
-    case 107u:
-    case 209u:
-        return sim_rules::kStatusSleeping;
-    case 50u:
-    case 108u:
-    case 210u:
-        return sim_rules::kStatusConfused;
-    case 52u:
-        return sim_rules::kStatusEgg;
-    case 87u:
-    case 189u:
-        return sim_rules::kStatusSilenced;
-    case 139u:
-        return sim_rules::kStatusParalyzed;
-    default:
-        return sim_rules::kStatusPoisoned;
+// Only fixed effects bypass the prototype type and flags. IDs beyond the retail catalog use the same fallback.
+constexpr auto kRetailDefaults = [] {
+    std::array<SpellDefaults, battle::kRetailAbilityCount> defaults{};
+    defaults[kAbilityFocusId].kind = SpellEffectKind::FocusBoost;
+    defaults[kAbilityMeditationId].kind = SpellEffectKind::MeditationBoost;
+    defaults[kAbilityRestoreFormId].kind = SpellEffectKind::DragonRevert;
+    for (const u32 id : {86u, 188u}) defaults[id].kind = SpellEffectKind::Barrier;
+    for (const u32 id : {76u, 77u, 180u, 181u}) defaults[id].kind = SpellEffectKind::Revive;
+    for (const u32 id : {75u, 115u, 179u, 215u}) defaults[id].kind = SpellEffectKind::StatusCure;
+    for (const u32 id : {78u, 79u, 142u, 182u, 183u}) defaults[id].kind = SpellEffectKind::ApDrain;
+    for (const u32 id :
+         {46u, 47u, 48u, 49u, 50u, 51u, 120u, 121u, 122u, 123u, 124u, 125u, 126u, 131u, 132u, 218u, 219u, 220u, 221u}) {
+        defaults[id].kind = SpellEffectKind::BreathDamage;
     }
-}
 
-[[nodiscard]] std::pair<u8, i16> InferStatModifier(u32 ability_id) noexcept {
-    switch (ability_id) {
-    case 82u:
-    case 184u:
-        return {1u, 10}; // Protect: Defense +20%
-    case 83u:
-    case 185u:
-        return {1u, 15}; // Shield: Defense +30%
-    case 84u:
-    case 186u:
-        return {2u, 10}; // Speed: Agility +20%
-    case 85u:
-    case 187u:
-        return {0u, 10}; // Might: Power +20%
-    case 88u:
-    case 190u:
-        return {2u, -10}; // Slow: Agility -20%
-    case 89u:
-    case 191u:
-        return {0u, -10}; // Blunt: Power -20%
-    case 90u:
-    case 192u:
-        return {1u, -10}; // Weaken: Defense -20%
-    default:
-        return {0u, 10};
+    constexpr u32 kBlindId = 8u;
+    constexpr u32 kEggId = 52u;
+    constexpr u32 kParalyzerId = 139u;
+    defaults[kBlindId].status = sim_rules::kStatusBlind;
+    defaults[kEggId].status = sim_rules::kStatusEgg;
+    defaults[kParalyzerId].status = sim_rules::kStatusParalyzed;
+    for (const u32 id : {27u, 48u, 107u, 209u}) defaults[id].status = sim_rules::kStatusSleeping;
+    for (const u32 id : {50u, 108u, 210u}) defaults[id].status = sim_rules::kStatusConfused;
+    for (const u32 id : {87u, 189u}) defaults[id].status = sim_rules::kStatusSilenced;
+
+    // Multipliers in RescaleBattlerStats count two percentage points per step.
+    struct Modifier {
+        u32 id;
+        u32 alternate;
+        u8 stat;
+        i16 delta;
+    };
+    constexpr u8 kPower = 0u;
+    constexpr u8 kDefense = 1u;
+    constexpr u8 kAgility = 2u;
+    constexpr auto kModifiers = std::to_array<Modifier>({
+        {82u, 184u, kDefense, 10},
+        {83u, 185u, kDefense, 15},
+        {84u, 186u, kAgility, 10},
+        {85u, 187u, kPower, 10},
+        {88u, 190u, kAgility, -10},
+        {89u, 191u, kPower, -10},
+        {90u, 192u, kDefense, -10},
+    });
+    for (const auto& modifier : kModifiers) {
+        for (const u32 id : {modifier.id, modifier.alternate}) {
+            defaults[id].stat = modifier.stat;
+            defaults[id].delta = modifier.delta;
+        }
     }
+    return defaults;
+}();
+
+[[nodiscard]] SpellEffectKind ClassifySpell(const SpellSpec& spec) noexcept {
+    const u8 low_type = spec.ability_type & internal::kAbilityTypeMask;
+    if (low_type == 0u) return SpellEffectKind::Heal;
+    if (low_type == 1u) {
+        const bool modifies_stats = (spec.ability_flags & kAbilityFlagAffectsStats) != 0u;
+        if (modifies_stats || (spec.element_mask & kAilmentElements) == 0u) return SpellEffectKind::StatModifier;
+        return SpellEffectKind::StatusInflict;
+    }
+    if (spec.physical_pose) return SpellEffectKind::PhysicalSkill;
+    if ((spec.element_mask & kSpecialElements) != 0u && spec.power == 0) return SpellEffectKind::StatusInflict;
+    return SpellEffectKind::MagicDamage;
 }
 
 [[nodiscard]] i64 ClampHp(i64 hp, i64 max_hp) noexcept {
@@ -104,23 +114,299 @@ constexpr std::array<StrView, 8u> kBattleScriptPipelines{{
     return std::clamp<i64>(ap, 0, std::max<i64>(0, max_ap));
 }
 
-void RescaleCombatantStats(Combatant& c, const sim_rules::RuleLimits& limits) noexcept {
-    const sim_rules::StatRescaleRequest req{
-        .is_player = c.IsPlayer(),
-        .base = c.base,
-        .stat_multipliers = c.stat_multipliers,
-        .dragon_form_queued = c.dragon_form_queued,
-        .charging = c.charging,
-        .selection_bonus = c.selection_bonus,
-        .is_dragon_form = c.IsDragonForm(),
-        .dragon_form_id = c.dragon.form_id,
-        .zero_holy_resist = c.zero_holy_resist,
-        .zero_fire_resist = c.zero_fire_resist,
+[[nodiscard]] TargetScope ResolveScope(const SpellSpec& spec, TargetScope requested) noexcept {
+    if ((spec.targeting_flags & (kAbilityTargetAll | kAbilityTargetSelect)) != 0u) return requested;
+    switch (spec.kind) {
+    case SpellEffectKind::FocusBoost:
+    case SpellEffectKind::MeditationBoost:
+    case SpellEffectKind::DragonRevert:
+        return TargetScope::Self;
+    default:
+        return requested;
+    }
+}
+
+[[nodiscard]] bool CanTarget(const Combatant& target, SpellEffectKind kind) noexcept {
+    if (!target.active || target.escaped) return false;
+    return target.IsAlive() != (kind == SpellEffectKind::Revive);
+}
+
+[[nodiscard]] TargetScope ResolveFallbackSide(const Combatant& caster, const SpellSpec& spec) noexcept {
+    const bool enemy_side = caster.IsPlayer() == ((spec.targeting_flags & kAbilityTargetOpponent) != 0u);
+    return enemy_side ? TargetScope::EnemySide : TargetScope::PartySide;
+}
+
+[[nodiscard]] bool MatchesScope(const Combatant& member, TargetScope scope) noexcept {
+    if (scope == TargetScope::BothSides) return true;
+    return member.IsPlayer() ? scope == TargetScope::PartySide : scope == TargetScope::EnemySide;
+}
+
+enum class CasterRule : u8 { Power, APCost };
+
+[[nodiscard]] Opt<i64> EvaluateCasterRule(const sim_rules::RuleEngine* rules, const SpellSpec& spec,
+                                          const Combatant& caster, CasterRule rule) {
+    const bool power = rule == CasterRule::Power;
+    const i64 base = power ? spec.power : spec.ap_cost;
+    if (rules == nullptr || rules->Registry() == nullptr) return base;
+
+    const std::array<std::pair<StrView, f64>, 4u> params{{
+        {"ability_id", static_cast<f64>(spec.ability_id)},
+        {"caster_slot", static_cast<f64>(caster.slot)},
+        {power ? "caster_int" : "caster_ap", static_cast<f64>(power ? caster.stats.intelligence : caster.ap)},
+        {"element", static_cast<f64>(spec.element_mask)},
+    }};
+    const auto pipeline = power ? "spell.power"_id : "spell.ap_cost"_id;
+    const auto arguments = std::span(params).first(power ? params.size() : params.size() - 1u);
+    const auto result =
+        bof3::core::EvaluateLuauRule(rules->Registry(), pipeline, static_cast<f64>(base), spec.name, arguments);
+    if (result.cancelled) return std::nullopt;
+    if (!std::isfinite(result.value)) return base;
+    return std::max<i64>(0, static_cast<i64>(std::llround(result.value)));
+}
+
+void ApplyHpDelta(Combatant& target, i64 delta, TargetHitRecord& hit) noexcept {
+    hit.hp_delta = delta;
+    target.hp = ClampHp(target.hp - delta, target.max_hp);
+    if (target.hp == 0) {
+        target.status |= sim_rules::kStatusKo;
+        hit.defeated = true;
+    }
+}
+
+struct SpellCast {
+    BattleState& state;
+    Combatant& caster;
+    const SpellSpec& spec;
+    const sim_rules::RuleEngine* rules;
+    const sim_rules::RuleLimits& limits;
+    Span<const i64> party_defenses;
+
+    [[nodiscard]] Opt<f64> ApplyTargetRule(StrID pipeline, f64 value, u32 target_slot) const;
+    [[nodiscard]] i64 ComputeMagicDamage(const Combatant& target) const;
+    void ApplyPhysicalSkill(Combatant& target, TargetHitRecord& hit) const;
+    [[nodiscard]] i64 ComputeBreathDamage(const Combatant& target) const;
+    [[nodiscard]] i64 ComputeHeal(const Combatant& target) const;
+    void InflictStatus(Combatant& target, TargetHitRecord& hit) const;
+    void Revive(Combatant& target, TargetHitRecord& hit) const noexcept;
+    void DrainAP(Combatant& target, TargetHitRecord& hit) const noexcept;
+    void ApplyEffect(Combatant& target, TargetHitRecord& hit, SpellExecutionResult& result) const;
+};
+
+Opt<f64> SpellCast::ApplyTargetRule(StrID pipeline, f64 value, u32 target_slot) const {
+    if (rules == nullptr || rules->Registry() == nullptr) return std::nullopt;
+    const std::array<std::pair<StrView, f64>, 2u> params{{
+        {"ability_id", static_cast<f64>(spec.ability_id)},
+        {"target_slot", static_cast<f64>(target_slot)},
+    }};
+    const auto eval = bof3::core::EvaluateLuauRule(rules->Registry(), pipeline, value, spec.name, params);
+    if (eval.cancelled || !std::isfinite(eval.value)) return std::nullopt;
+    return eval.value;
+}
+
+i64 SpellCast::ComputeMagicDamage(const Combatant& target) const {
+    const sim_rules::MagicDamageRequest req{
+        .caster_intelligence = caster.stats.intelligence,
+        .target_intelligence = target.stats.intelligence,
+        .base_power = spec.power,
+        .element_mask = spec.element_mask,
+        .use_special_element_table = spec.use_special_element_table,
+        .target_is_player = target.IsPlayer(),
+        .party_formation = static_cast<u8>(state.formation),
+        .target_damage_halved = target.damage_halved,
+        .target_immune = target.immune,
+        .target_resistances = target.stats.resistances,
     };
-    c.stats = sim_rules::RescaleBattlerStats(req, limits);
+    return rules != nullptr ? rules->EvaluateMagicDamage(req, state.rng)
+                            : sim_rules::ComputeMagicDamage(req, state.rng, limits);
+}
+
+void SpellCast::ApplyPhysicalSkill(Combatant& target, TargetHitRecord& hit) const {
+    auto req = internal::BuildPhysicalAttack(caster, target, state.formation, party_defenses);
+    req.attacker_power += spec.power;
+    if (spec.element_mask != 0u) req.element_mask = spec.element_mask;
+    const auto phys = rules != nullptr ? rules->EvaluatePhysicalDamage(req, state.rng)
+                                       : sim_rules::ComputePhysicalDamage(req, state.rng, limits);
+    hit.hit_landed = phys.hit_landed;
+    hit.hp_delta = phys.damage;
+    hit.cured_statuses = phys.cured_statuses;
+    target.status &= static_cast<u16>(~phys.cured_statuses);
+    if (phys.hit_landed) ApplyHpDelta(target, phys.damage, hit);
+}
+
+i64 SpellCast::ComputeBreathDamage(const Combatant& target) const {
+    const sim_rules::BreathDamageRequest req{
+        .caster_hp = caster.hp,
+        .divisor = std::max<i64>(1, spec.breath_divisor),
+        .element_mask = spec.element_mask,
+        .target_immune = target.immune,
+        .target_resistances = target.stats.resistances,
+    };
+    return rules != nullptr ? rules->EvaluateBreathDamage(req, state.rng)
+                            : sim_rules::ComputeBreathDamage(req, state.rng, limits);
+}
+
+i64 SpellCast::ComputeHeal(const Combatant& target) const {
+    constexpr usize kHolyResistance = 5u;
+    const sim_rules::HealRequest req{
+        .caster_intelligence = caster.stats.intelligence,
+        .ability_power = spec.power,
+        .target_holy_resistance = target.stats.resistances[kHolyResistance],
+    };
+    const i64 delta = rules != nullptr ? rules->EvaluateHealDelta(req) : sim_rules::ComputeHealDelta(req, limits);
+    const auto override_delta = ApplyTargetRule("spell.heal"_id, static_cast<f64>(delta), target.slot);
+    return override_delta ? static_cast<i64>(std::llround(*override_delta)) : delta;
+}
+
+void SpellCast::InflictStatus(Combatant& target, TargetHitRecord& hit) const {
+    const sim_rules::StatusInflictionRequest req{
+        .caster_intelligence = caster.stats.intelligence,
+        .target_intelligence = target.stats.intelligence,
+        .element_mask = spec.element_mask != 0u ? spec.element_mask : sim_rules::kElemStatus,
+        .target_resistances = target.stats.resistances,
+    };
+    const bool resisted = sim_rules::RollStatusResisted(req, state.rng);
+    const auto chance =
+        ApplyTargetRule("spell.status_chance"_id, resisted ? 0.0 : static_cast<f64>(kPercent), target.slot);
+    hit.hit_landed = chance ? *chance > 0.0 : !resisted;
+    if (!hit.hit_landed) return;
+    target.status |= spec.status_mask;
+    hit.inflicted_statuses = spec.status_mask;
+    if ((spec.status_mask & sim_rules::kStatusKo) != 0u) {
+        target.hp = 0;
+        hit.defeated = true;
+    }
+}
+
+void SpellCast::Revive(Combatant& target, TargetHitRecord& hit) const noexcept {
+    target.status &= static_cast<u16>(~sim_rules::kStatusKo);
+    const i64 restored = std::max<i64>(1, spec.power > 0 ? (target.max_hp * std::min(spec.power, kPercent)) / kPercent
+                                                         : target.max_hp / 2);
+    target.hp = ClampHp(restored, target.max_hp);
+    hit.hp_delta = -restored;
+}
+
+void SpellCast::DrainAP(Combatant& target, TargetHitRecord& hit) const noexcept {
+    constexpr i64 kIntelligenceDivisor = 4;
+    const i64 drain =
+        std::min(target.ap, std::max<i64>(1, spec.power + caster.stats.intelligence / kIntelligenceDivisor));
+    target.ap = ClampAp(target.ap - drain, target.max_ap);
+    caster.ap = ClampAp(caster.ap + drain, caster.max_ap);
+    hit.ap_delta = drain;
+}
+
+void SpellCast::ApplyEffect(Combatant& target, TargetHitRecord& hit, SpellExecutionResult& result) const {
+    switch (spec.kind) {
+    case SpellEffectKind::MagicDamage:
+        ApplyHpDelta(target, ComputeMagicDamage(target), hit);
+        break;
+    case SpellEffectKind::PhysicalSkill:
+        ApplyPhysicalSkill(target, hit);
+        break;
+    case SpellEffectKind::BreathDamage:
+        ApplyHpDelta(target, ComputeBreathDamage(target), hit);
+        break;
+    case SpellEffectKind::Heal:
+        ApplyHpDelta(target, ComputeHeal(target), hit);
+        break;
+    case SpellEffectKind::Revive:
+        Revive(target, hit);
+        break;
+    case SpellEffectKind::StatusInflict:
+        InflictStatus(target, hit);
+        break;
+    case SpellEffectKind::StatusCure: {
+        constexpr u16 kCurableMask = sim_rules::kStatusParalyzed | sim_rules::kStatusBlind |
+                                     sim_rules::kStatusSilenced | sim_rules::kStatusConfused |
+                                     sim_rules::kStatusSleeping | sim_rules::kStatusPoisoned |
+                                     sim_rules::kStatusPetrified;
+        hit.cured_statuses = static_cast<u16>(target.status & kCurableMask);
+        target.status &= static_cast<u16>(~kCurableMask);
+        break;
+    }
+    case SpellEffectKind::StatModifier: {
+        const usize idx = std::min<usize>(spec.stat_index, target.stat_multipliers.size() - 1u);
+        target.stat_multipliers[idx] =
+            sim_rules::ClampStatMultiplierDelta(target.stat_multipliers[idx], spec.stat_delta);
+        internal::RescaleCombatantStats(target, limits);
+        break;
+    }
+    case SpellEffectKind::ApDrain:
+        DrainAP(target, hit);
+        break;
+    case SpellEffectKind::FocusBoost:
+        ApplyBoost(caster.power_boost, caster.focus_counter);
+        break;
+    case SpellEffectKind::MeditationBoost:
+        ApplyBoost(caster.meditation, caster.meditation_counter);
+        break;
+    case SpellEffectKind::DragonRevert:
+        result.dragon_reverted = true;
+        break;
+    case SpellEffectKind::Barrier:
+        target.damage_halved = true;
+        break;
+    case SpellEffectKind::NoOp:
+        break;
+    }
 }
 
 } // namespace
+
+namespace internal {
+
+PartyDefenses CollectPartyDefenses(const BattleState& state) {
+    PartyDefenses defenses;
+    for (const auto& member : state.combatants) {
+        if (member.IsPlayer() && member.active) defenses.push_back(member.stats.defense);
+    }
+    return defenses;
+}
+
+sim_rules::PhysicalDamageRequest BuildPhysicalAttack(const Combatant& attacker, const Combatant& target,
+                                                     PartyFormation formation, Span<const i64> defenses) {
+    return {
+        .attacker_is_player = attacker.IsPlayer(),
+        .target_is_player = target.IsPlayer(),
+        .attacker_power = attacker.stats.power,
+        .attacker_level = attacker.level,
+        .attacker_accuracy = attacker.stats.accuracy,
+        .attacker_status = attacker.status,
+        .attacker_power_boost = attacker.power_boost,
+        .attacker_focus_counter = attacker.focus_counter,
+        .attacker_always_hits = attacker.always_hits,
+        .demon_slayer_bonus = attacker.weapon_demon_slayer && target.enemy_family == kEnemyFamilyDemon,
+        .dragon_slayer_bonus = attacker.weapon_dragon_slayer && target.enemy_family == kEnemyFamilyDragon,
+        .target_defense = target.stats.defense,
+        .target_evasion = target.stats.evasion,
+        .target_status = target.status,
+        .target_defending = target.defending,
+        .target_immune = target.immune,
+        .target_enemy_evade_flag = !target.IsPlayer() && (target.event_flags & kEnemyFlagEvade) != 0u,
+        .target_resistances = target.stats.resistances,
+        .party_defenses = defenses,
+        .element_mask = attacker.weapon_elements,
+        .party_formation = static_cast<u8>(formation),
+    };
+}
+
+void RescaleCombatantStats(Combatant& combatant, const sim_rules::RuleLimits& limits) noexcept {
+    combatant.stats = sim_rules::RescaleBattlerStats(
+        {
+            .is_player = combatant.IsPlayer(),
+            .base = combatant.base,
+            .stat_multipliers = combatant.stat_multipliers,
+            .dragon_form_queued = combatant.dragon_form_queued,
+            .charging = combatant.charging,
+            .selection_bonus = combatant.selection_bonus,
+            .is_dragon_form = combatant.IsDragonForm(),
+            .dragon_form_id = combatant.dragon.form_id,
+            .zero_holy_resist = combatant.zero_holy_resist,
+            .zero_fire_resist = combatant.zero_fire_resist,
+        },
+        limits);
+}
+
+} // namespace internal
 
 void RegisterBattleScriptRulePipelines(sim::RulePipelineRegistry& registry) {
     for (const StrView name : kBattleScriptPipelines) {
@@ -134,60 +420,29 @@ SpellSpec BuildSpellSpecFromPrototype(const data::AbilityPrototype& proto) {
     spec.name = proto.name.empty() ? proto.id : proto.name;
     spec.ap_cost = proto.ap_cost;
     spec.power = proto.power;
-    spec.targeting_flags = static_cast<u8>(proto.flags & 0xFFu);
-    spec.ability_type = static_cast<u8>(proto.type & 0xFFu);
-    spec.ability_flags = static_cast<u8>(proto.ability_flags & 0xFFu);
-    spec.element_mask = static_cast<u16>((proto.elements & 0xFFu) |
-                                         ((spec.ability_flags & kAbilityFlagElementDeath) != 0u ? 0x100u : 0u));
+    spec.targeting_flags = static_cast<u8>(proto.flags);
+    spec.ability_type = static_cast<u8>(proto.type);
+    spec.ability_flags = static_cast<u8>(proto.ability_flags);
+    spec.element_mask = static_cast<u8>(proto.elements);
+    if ((spec.ability_flags & kAbilityFlagElementDeath) != 0u) spec.element_mask |= sim_rules::kElemDeath;
     spec.learnable = (spec.ability_flags & kAbilityFlagLearnable) != 0u;
     spec.silenceable = (spec.ability_flags & kAbilityFlagSilenceable) != 0u;
     spec.physical_pose = (spec.ability_flags & kAbilityFlagPhysical) != 0u;
 
-    const u8 low_type = static_cast<u8>(spec.ability_type & 0x03u);
-    if (proto.retail_index == kAbilityFocusId) {
-        spec.kind = SpellEffectKind::FocusBoost;
-    } else if (proto.retail_index == kAbilityMeditationId) {
-        spec.kind = SpellEffectKind::MeditationBoost;
-    } else if (proto.retail_index == kAbilityRestoreFormId) {
-        spec.kind = SpellEffectKind::DragonRevert;
-    } else if (IsReviveAbilityId(proto.retail_index)) {
-        spec.kind = SpellEffectKind::Revive;
-    } else if (IsStatusCureAbilityId(proto.retail_index)) {
-        spec.kind = SpellEffectKind::StatusCure;
-    } else if (IsApDrainAbilityId(proto.retail_index)) {
-        spec.kind = SpellEffectKind::ApDrain;
-    } else if (IsBreathAbilityId(proto.retail_index)) {
-        spec.kind = SpellEffectKind::BreathDamage;
-        spec.breath_divisor = std::max<i64>(1, proto.power > 0 ? (256 / std::max<i64>(16, proto.power)) : 2);
-    } else if (low_type == 0u) {
-        spec.kind = SpellEffectKind::Heal;
-    } else if (low_type == 1u) {
-        if ((spec.ability_flags & kAbilityFlagAffectsStats) != 0u) {
-            spec.kind = SpellEffectKind::StatModifier;
-            const auto [idx, delta] = InferStatModifier(proto.retail_index);
-            spec.stat_index = idx;
-            spec.stat_delta = delta;
-        } else if ((spec.element_mask & sim_rules::kElemStatus) != 0u ||
-                   (spec.element_mask & sim_rules::kElemPsionic) != 0u) {
-            spec.kind = SpellEffectKind::StatusInflict;
-            spec.status_mask = InferStatusMask(proto.retail_index);
-        } else {
-            spec.kind = SpellEffectKind::StatModifier;
-            const auto [idx, delta] = InferStatModifier(proto.retail_index);
-            spec.stat_index = idx;
-            spec.stat_delta = delta;
-        }
-    } else if (spec.physical_pose) {
-        spec.kind = SpellEffectKind::PhysicalSkill;
-    } else if ((spec.element_mask & (sim_rules::kElemStatus | sim_rules::kElemPsionic | sim_rules::kElemDeath)) != 0u &&
-               spec.power == 0) {
-        spec.kind = SpellEffectKind::StatusInflict;
-        spec.status_mask = InferStatusMask(proto.retail_index);
-    } else {
-        spec.kind = SpellEffectKind::MagicDamage;
+    const auto defaults = spec.ability_id < kRetailDefaults.size() ? kRetailDefaults[spec.ability_id] : SpellDefaults{};
+    spec.kind = defaults.kind ? *defaults.kind : ClassifySpell(spec);
+    if (spec.kind == SpellEffectKind::BreathDamage && spec.power > 0) {
+        constexpr i64 kBreathScale = 256;
+        constexpr i64 kMinimumBreathPower = 16;
+        spec.breath_divisor = std::max<i64>(1, kBreathScale / std::max(kMinimumBreathPower, spec.power));
+    } else if (spec.kind == SpellEffectKind::StatModifier) {
+        spec.stat_index = defaults.stat;
+        spec.stat_delta = defaults.delta;
+    } else if (spec.kind == SpellEffectKind::StatusInflict) {
+        spec.status_mask = defaults.status;
+    } else if (spec.kind == SpellEffectKind::MagicDamage) {
         spec.use_special_element_table =
-            (spec.element_mask & (sim_rules::kElemPsionic | sim_rules::kElemStatus | sim_rules::kElemDeath)) != 0u &&
-            (spec.element_mask & sim_rules::kElemFiveMask) == 0u;
+            (spec.element_mask & kSpecialElements) != 0u && (spec.element_mask & sim_rules::kElemFiveMask) == 0u;
     }
     return spec;
 }
@@ -245,84 +500,48 @@ Opt<SpellSpec> SpellPipelineRunner::ResolveSpec(u32 ability_id) const {
     return std::nullopt;
 }
 
-u32 SpellPipelineRunner::ResolveRandomAbility(u32 ability_id, sim_rules::DeterministicRng& rng) const noexcept {
+u32 SpellPipelineRunner::ResolveRandomAbility(u32 ability_id, sim_rules::DeterministicRng& rng) noexcept {
+    constexpr i32 kShuffleMask = static_cast<i32>(kRecallAbilityTable.size() - 1u);
+    static_assert(kRecallAbilityTable.size() == kMagicShuffleAbilityTable.size());
     if (ability_id == kAbilityRecallId) {
-        return kRecallAbilityTable[static_cast<usize>(rng.Mask(0x1F))];
+        return kRecallAbilityTable[static_cast<usize>(rng.Mask(kShuffleMask))];
     }
     if (ability_id == kAbilityMagicShuffleId || ability_id == kAbilityTrumpId) {
-        return kMagicShuffleAbilityTable[static_cast<usize>(rng.Mask(0x1F))];
+        return kMagicShuffleAbilityTable[static_cast<usize>(rng.Mask(kShuffleMask))];
     }
     return ability_id;
 }
 
 i64 SpellPipelineRunner::ComputeEffectiveApCost(const SpellSpec& spec, const Combatant& caster) const {
-    i64 cost = spec.ap_cost;
-    if (m_rules != nullptr && m_rules->Registry() != nullptr) {
-        const std::array<std::pair<StrView, f64>, 3u> params{{
-            {"ability_id", static_cast<f64>(spec.ability_id)},
-            {"caster_slot", static_cast<f64>(caster.slot)},
-            {"caster_ap", static_cast<f64>(caster.ap)},
-        }};
-        const auto res = bof3::core::EvaluateLuauRule(m_rules->Registry(), "spell.ap_cost"_id, static_cast<f64>(cost),
-                                                      spec.name, params);
-        if (!res.cancelled && std::isfinite(res.value)) {
-            cost = std::max<i64>(0, static_cast<i64>(std::llround(res.value)));
-        }
-    }
-    return std::max<i64>(0, cost);
+    const auto cost = EvaluateCasterRule(m_rules, spec, caster, CasterRule::APCost);
+    return std::max<i64>(0, cost.value_or(spec.ap_cost));
 }
 
 std::vector<u32> SpellPipelineRunner::ResolveTargets(const BattleState& state, const Combatant& caster,
-                                                     const SpellSpec& spec, const TargetSpec& requested) const {
-    std::vector<u32> out;
-    const bool allow_ko = spec.kind == SpellEffectKind::Revive;
-    const auto eligible = [allow_ko](const Combatant& c) noexcept {
-        if (!c.active || c.escaped) return false;
-        return allow_ko ? !c.IsAlive() : c.IsAlive();
-    };
-
-    const bool self_only = (spec.targeting_flags & (kAbilityTargetAll | kAbilityTargetSelect)) == 0u &&
-                           (spec.kind == SpellEffectKind::FocusBoost || spec.kind == SpellEffectKind::MeditationBoost ||
-                            spec.kind == SpellEffectKind::DragonRevert);
-    const TargetScope scope = self_only ? TargetScope::Self : requested.scope;
-
-    switch (scope) {
-    case TargetScope::Self:
-        if (eligible(caster)) out.push_back(caster.slot);
-        break;
-    case TargetScope::PartySide:
-        for (const auto& c : state.combatants) {
-            if (c.IsPlayer() && eligible(c)) out.push_back(c.slot);
-        }
-        break;
-    case TargetScope::EnemySide:
-        for (const auto& c : state.combatants) {
-            if (!c.IsPlayer() && eligible(c)) out.push_back(c.slot);
-        }
-        break;
-    case TargetScope::BothSides:
-        for (const auto& c : state.combatants) {
-            if (eligible(c)) out.push_back(c.slot);
-        }
-        break;
-    case TargetScope::Single: {
-        if (const auto* t = state.FindCombatant(requested.slot); t != nullptr && eligible(*t)) {
-            out.push_back(t->slot);
-            break;
-        }
-        // Fallback: retarget to first eligible combatant on the intended side.
-        const bool target_enemies =
-            (spec.targeting_flags & kAbilityTargetOpponent) != 0u ? caster.IsPlayer() : !caster.IsPlayer();
-        for (const auto& c : state.combatants) {
-            if (c.IsPlayer() != target_enemies && eligible(c)) {
-                out.push_back(c.slot);
-                break;
-            }
-        }
-        break;
+                                                     const SpellSpec& spec, const TargetSpec& requested) {
+    std::vector<u32> slots;
+    auto scope = ResolveScope(spec, requested.scope);
+    if (scope == TargetScope::Self) {
+        if (CanTarget(caster, spec.kind)) slots.push_back(caster.slot);
+        return slots;
     }
+
+    const bool single = scope == TargetScope::Single;
+    if (single) {
+        const auto* target = state.FindCombatant(requested.slot);
+        if (target != nullptr && CanTarget(*target, spec.kind)) return {target->slot};
+        // Retarget an invalid single selection to the first eligible member of the intended side.
+        scope = ResolveFallbackSide(caster, spec);
+    } else {
+        slots.reserve(state.combatants.size());
     }
-    return out;
+
+    for (const auto& member : state.combatants) {
+        if (!MatchesScope(member, scope) || !CanTarget(member, spec.kind)) continue;
+        slots.push_back(member.slot);
+        if (single) break;
+    }
+    return slots;
 }
 
 SpellExecutionResult SpellPipelineRunner::Execute(BattleState& state, u32 caster_slot, u32 ability_id,
@@ -332,236 +551,38 @@ SpellExecutionResult SpellPipelineRunner::Execute(BattleState& state, u32 caster
     if (caster == nullptr || !caster->CanAct()) return result;
 
     const u32 resolved_id = ResolveRandomAbility(ability_id, state.rng);
-    const auto spec_opt = ResolveSpec(resolved_id);
-    if (!spec_opt.has_value()) return result;
-    SpellSpec spec = *spec_opt;
+    auto spec = ResolveSpec(resolved_id);
+    if (!spec) return result;
     result.resolved_ability_id = resolved_id;
+    const auto power = EvaluateCasterRule(m_rules, *spec, *caster, CasterRule::Power);
+    if (!power) {
+        result.cancelled_by_rule = true;
+        return result;
+    }
 
-    // Optional Luau spell power / cancellation override via rules.add("spell.power", ...).
-    if (m_rules != nullptr && m_rules->Registry() != nullptr) {
-        const std::array<std::pair<StrView, f64>, 4u> params{{
-            {"ability_id", static_cast<f64>(spec.ability_id)},
-            {"caster_slot", static_cast<f64>(caster->slot)},
-            {"caster_int", static_cast<f64>(caster->stats.intelligence)},
-            {"element", static_cast<f64>(spec.element_mask)},
-        }};
-        const auto power_eval = bof3::core::EvaluateLuauRule(m_rules->Registry(), "spell.power"_id,
-                                                             static_cast<f64>(spec.power), spec.name, params);
-        if (power_eval.cancelled) {
-            result.cancelled_by_rule = true;
-            return result;
-        }
-        if (std::isfinite(power_eval.value)) {
-            spec.power = std::max<i64>(0, static_cast<i64>(std::llround(power_eval.value)));
+    spec->power = *power;
+    if (charge_ap) {
+        const i64 ap_cost = ComputeEffectiveApCost(*spec, *caster);
+        if (caster->ap < ap_cost) return result;
+        if (ap_cost > 0) {
+            caster->ap = ClampAp(caster->ap - ap_cost, caster->max_ap);
+            result.ap_spent = ap_cost;
         }
     }
 
-    const i64 ap_cost = charge_ap ? ComputeEffectiveApCost(spec, *caster) : 0;
-    if (charge_ap && caster->ap < ap_cost) return result;
-    if (charge_ap && ap_cost > 0) {
-        caster->ap = ClampAp(caster->ap - ap_cost, caster->max_ap);
-        result.ap_spent = ap_cost;
-    }
-
-    const sim_rules::RuleLimits limits =
-        m_rules != nullptr ? m_rules->Limits() : sim_rules::RuleLimits::UnlockedModern();
-    const auto targets = ResolveTargets(state, *caster, spec, target);
-
-    std::vector<i64> party_defenses;
-    for (const auto& c : state.combatants) {
-        if (c.IsPlayer() && c.active) party_defenses.push_back(c.stats.defense);
-    }
-
-    for (const u32 tslot : targets) {
-        Combatant* tgt = state.FindCombatant(tslot);
-        if (tgt == nullptr) continue;
-
-        TargetHitRecord hit{.target_slot = tslot};
-        switch (spec.kind) {
-        case SpellEffectKind::MagicDamage: {
-            const sim_rules::MagicDamageRequest req{
-                .caster_intelligence = caster->stats.intelligence,
-                .target_intelligence = tgt->stats.intelligence,
-                .base_power = spec.power,
-                .element_mask = spec.element_mask,
-                .use_special_element_table = spec.use_special_element_table,
-                .target_is_player = tgt->IsPlayer(),
-                .party_formation = static_cast<u8>(state.formation),
-                .target_damage_halved = tgt->damage_halved,
-                .target_immune = tgt->immune,
-                .target_resistances = tgt->stats.resistances,
-            };
-            const i64 dmg = m_rules != nullptr ? m_rules->EvaluateMagicDamage(req, state.rng)
-                                               : sim_rules::ComputeMagicDamage(req, state.rng, limits);
-            hit.hp_delta = dmg;
-            tgt->hp = ClampHp(tgt->hp - dmg, tgt->max_hp);
-            if (tgt->hp == 0) {
-                tgt->status |= sim_rules::kStatusKo;
-                hit.defeated = true;
-            }
-            break;
-        }
-        case SpellEffectKind::PhysicalSkill: {
-            const sim_rules::PhysicalDamageRequest req{
-                .attacker_is_player = caster->IsPlayer(),
-                .target_is_player = tgt->IsPlayer(),
-                .attacker_power = caster->stats.power + spec.power,
-                .attacker_level = caster->level,
-                .attacker_accuracy = caster->stats.accuracy,
-                .attacker_status = caster->status,
-                .attacker_power_boost = caster->power_boost,
-                .attacker_focus_counter = caster->focus_counter,
-                .attacker_always_hits = caster->always_hits,
-                .demon_slayer_bonus = caster->weapon_demon_slayer && tgt->enemy_family == kEnemyFamilyDemon,
-                .dragon_slayer_bonus = caster->weapon_dragon_slayer && tgt->enemy_family == kEnemyFamilyDragon,
-                .target_defense = tgt->stats.defense,
-                .target_evasion = tgt->stats.evasion,
-                .target_status = tgt->status,
-                .target_defending = tgt->defending,
-                .target_immune = tgt->immune,
-                .target_enemy_evade_flag = !tgt->IsPlayer() && (tgt->event_flags & kEnemyFlagEvade) != 0u,
-                .target_resistances = tgt->stats.resistances,
-                .party_defenses = party_defenses,
-                .element_mask = spec.element_mask != 0u ? spec.element_mask : caster->weapon_elements,
-                .party_formation = static_cast<u8>(state.formation),
-                .is_critical = false,
-            };
-            const auto phys = m_rules != nullptr ? m_rules->EvaluatePhysicalDamage(req, state.rng)
-                                                 : sim_rules::ComputePhysicalDamage(req, state.rng, limits);
-            hit.hit_landed = phys.hit_landed;
-            hit.hp_delta = phys.damage;
-            hit.cured_statuses = phys.cured_statuses;
-            if (phys.cured_statuses != 0u) tgt->status &= static_cast<u16>(~phys.cured_statuses);
-            if (phys.hit_landed) {
-                tgt->hp = ClampHp(tgt->hp - phys.damage, tgt->max_hp);
-                if (tgt->hp == 0) {
-                    tgt->status |= sim_rules::kStatusKo;
-                    hit.defeated = true;
-                }
-            }
-            break;
-        }
-        case SpellEffectKind::BreathDamage: {
-            const sim_rules::BreathDamageRequest req{
-                .caster_hp = caster->hp,
-                .divisor = std::max<i64>(1, spec.breath_divisor),
-                .element_mask = spec.element_mask,
-                .target_immune = tgt->immune,
-                .target_resistances = tgt->stats.resistances,
-            };
-            const i64 dmg = m_rules != nullptr ? m_rules->EvaluateBreathDamage(req, state.rng)
-                                               : sim_rules::ComputeBreathDamage(req, state.rng, limits);
-            hit.hp_delta = dmg;
-            tgt->hp = ClampHp(tgt->hp - dmg, tgt->max_hp);
-            if (tgt->hp == 0) {
-                tgt->status |= sim_rules::kStatusKo;
-                hit.defeated = true;
-            }
-            break;
-        }
-        case SpellEffectKind::Heal: {
-            const sim_rules::HealRequest req{
-                .caster_intelligence = caster->stats.intelligence,
-                .ability_power = spec.power,
-                .target_holy_resistance = tgt->stats.resistances[5u],
-            };
-            i64 delta = m_rules != nullptr ? m_rules->EvaluateHealDelta(req) : sim_rules::ComputeHealDelta(req, limits);
-            if (m_rules != nullptr && m_rules->Registry() != nullptr) {
-                const std::array<std::pair<StrView, f64>, 2u> params{{
-                    {"ability_id", static_cast<f64>(spec.ability_id)},
-                    {"target_slot", static_cast<f64>(tgt->slot)},
-                }};
-                const auto eval = bof3::core::EvaluateLuauRule(m_rules->Registry(), "spell.heal"_id,
-                                                               static_cast<f64>(delta), spec.name, params);
-                if (!eval.cancelled && std::isfinite(eval.value)) delta = static_cast<i64>(std::llround(eval.value));
-            }
-            hit.hp_delta = delta;
-            tgt->hp = ClampHp(tgt->hp - delta, tgt->max_hp);
-            if (tgt->hp == 0) {
-                tgt->status |= sim_rules::kStatusKo;
-                hit.defeated = true;
-            }
-            break;
-        }
-        case SpellEffectKind::Revive: {
-            tgt->status &= static_cast<u16>(~sim_rules::kStatusKo);
-            const i64 restored = std::max<i64>(1, spec.power > 0 ? (tgt->max_hp * std::min<i64>(spec.power, 100)) / 100
-                                                                 : tgt->max_hp / 2);
-            tgt->hp = ClampHp(restored, tgt->max_hp);
-            hit.hp_delta = -restored;
-            break;
-        }
-        case SpellEffectKind::StatusInflict: {
-            const sim_rules::StatusInflictionRequest sreq{
-                .caster_intelligence = caster->stats.intelligence,
-                .target_intelligence = tgt->stats.intelligence,
-                .element_mask = spec.element_mask != 0u ? spec.element_mask : sim_rules::kElemStatus,
-                .target_resistances = tgt->stats.resistances,
-            };
-            bool resisted = sim_rules::RollStatusResisted(sreq, state.rng);
-            if (m_rules != nullptr && m_rules->Registry() != nullptr) {
-                const std::array<std::pair<StrView, f64>, 2u> params{{
-                    {"ability_id", static_cast<f64>(spec.ability_id)},
-                    {"target_slot", static_cast<f64>(tgt->slot)},
-                }};
-                const auto eval = bof3::core::EvaluateLuauRule(m_rules->Registry(), "spell.status_chance"_id,
-                                                               resisted ? 0.0 : 100.0, spec.name, params);
-                if (!eval.cancelled && std::isfinite(eval.value)) {
-                    resisted = eval.value <= 0.0;
-                }
-            }
-            hit.hit_landed = !resisted;
-            if (!resisted) {
-                tgt->status |= spec.status_mask;
-                hit.inflicted_statuses = spec.status_mask;
-                if ((spec.status_mask & sim_rules::kStatusKo) != 0u) {
-                    tgt->hp = 0;
-                    hit.defeated = true;
-                }
-            }
-            break;
-        }
-        case SpellEffectKind::StatusCure: {
-            constexpr u16 kCurableMask = sim_rules::kStatusParalyzed | sim_rules::kStatusBlind |
-                                         sim_rules::kStatusSilenced | sim_rules::kStatusConfused |
-                                         sim_rules::kStatusSleeping | sim_rules::kStatusPoisoned |
-                                         sim_rules::kStatusPetrified;
-            hit.cured_statuses = static_cast<u16>(tgt->status & kCurableMask);
-            tgt->status &= static_cast<u16>(~kCurableMask);
-            break;
-        }
-        case SpellEffectKind::StatModifier: {
-            const usize idx = std::min<usize>(spec.stat_index, tgt->stat_multipliers.size() - 1u);
-            tgt->stat_multipliers[idx] =
-                sim_rules::ClampStatMultiplierDelta(tgt->stat_multipliers[idx], spec.stat_delta);
-            RescaleCombatantStats(*tgt, limits);
-            break;
-        }
-        case SpellEffectKind::ApDrain: {
-            const i64 drain = std::min<i64>(tgt->ap, std::max<i64>(1, spec.power + caster->stats.intelligence / 4));
-            tgt->ap = ClampAp(tgt->ap - drain, tgt->max_ap);
-            caster->ap = ClampAp(caster->ap + drain, caster->max_ap);
-            hit.ap_delta = drain;
-            break;
-        }
-        case SpellEffectKind::FocusBoost: {
-            caster->power_boost = true;
-            if (caster->focus_counter < 5u) ++caster->focus_counter;
-            break;
-        }
-        case SpellEffectKind::MeditationBoost: {
-            caster->meditation = true;
-            if (caster->meditation_counter < 5u) ++caster->meditation_counter;
-            break;
-        }
-        case SpellEffectKind::DragonRevert: {
-            result.dragon_reverted = true;
-            break;
-        }
-        case SpellEffectKind::NoOp:
-            break;
-        }
-        result.hits.push_back(hit);
+    // Snapshot target order before applying effects. A hit can change later eligibility.
+    const auto limits = m_rules != nullptr ? m_rules->Limits() : sim_rules::RuleLimits::UnlockedModern();
+    const auto targets = ResolveTargets(state, *caster, *spec, target);
+    const auto defenses = spec->kind == SpellEffectKind::PhysicalSkill && !caster->IsPlayer()
+                              ? internal::CollectPartyDefenses(state)
+                              : internal::PartyDefenses{};
+    const SpellCast cast{state, *caster, *spec, m_rules, limits, defenses};
+    result.hits.reserve(targets.size());
+    for (const u32 slot : targets) {
+        auto* recipient = state.FindCombatant(slot);
+        if (recipient == nullptr) continue;
+        auto& hit = result.hits.emplace_back(TargetHitRecord{.target_slot = slot});
+        cast.ApplyEffect(*recipient, hit, result);
     }
 
     state.RefreshLivingCounts();
@@ -571,7 +592,7 @@ SpellExecutionResult SpellPipelineRunner::Execute(BattleState& state, u32 caster
         m_event_bus->Trigger<SpellPipelineExecutedEvent>(SpellPipelineExecutedEvent{
             .caster_slot = caster_slot,
             .ability_id = resolved_id,
-            .spell_name = spec.name,
+            .spell_name = std::move(spec->name),
             .ap_cost = result.ap_spent,
             .target_count = static_cast<u32>(result.hits.size()),
         });

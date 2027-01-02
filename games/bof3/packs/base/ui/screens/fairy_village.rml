@@ -5,18 +5,16 @@
     <link type="text/rcss" href="../styles/overlay_skin.rcss" />
 </head>
 <body data-model="bof3_ui">
-    <div id="fairy-header" class="ui-panel">
+    <div data-if="fairy.menu" style="position: absolute; top: 0; left: 50%; margin-left: -66.666667vh;">
+        <img data-for="g : fairy.glyphs" src="game://ui/latin.png" data-attr-rect="g.rect" data-style-left="g.left" data-style-top="g.top" style="position: absolute; width: 3.333333vh; height: 5vh;" />
+    </div>
+    <div id="fairy-header" class="ui-panel" data-if="!fairy.native_layout">
         <div class="ui-panel-header">Fairy Village</div>
         <span class="ui-badge">Population: {{fairy.population}}</span>
         <span class="ui-muted">Culture: {{fairy.culture}}</span>
         <span class="ui-muted">Food: {{fairy.food}}</span>
-    </div>
-    <div id="fairy-roster" class="ui-panel">
-        <span class="ui-muted">Active Jobs: {{fairy.active_jobs}}</span>
+        <span class="ui-muted">Assigned: {{fairy.active_jobs}}</span>
         <span class="ui-muted">Expeditions: {{fairy.expeditions}}</span>
-        <button id="fairy-assign" class="ui-touch-target ui-cta-focal" nav-up="fairy-exit" nav-down="fairy-expedition" nav-left="auto" nav-right="auto">Assign Jobs</button>
-        <button id="fairy-expedition" class="ui-touch-target" nav-up="fairy-assign" nav-down="fairy-exit" nav-left="auto" nav-right="auto">Expeditions</button>
-        <button id="fairy-exit" class="ui-touch-target" nav-up="fairy-expedition" nav-down="fairy-assign" nav-left="auto" nav-right="auto">Exit</button>
     </div>
 </body>
 </rml>

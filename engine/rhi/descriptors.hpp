@@ -37,6 +37,7 @@ struct TextureRegionUpload {
     u32 dst_y = 0;
     u32 width = 0;
     u32 height = 0;
+    u32 mip_level = 0;
 };
 
 struct PipelineDesc {

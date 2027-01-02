@@ -30,6 +30,7 @@ void GameHost::InitServiceTables() noexcept {
         &internal::CbSubmitLocalLights,  &internal::CbSubmitShadowCasters,
         &internal::CbSubmitAuras,
     };
+    if (!m_runtime.Bridge().supports_shadow_casters) m_render_services.submit_shadow_casters = nullptr;
     m_audio_services = {
         contract::kContractABIVersion, static_cast<u32>(sizeof(contract::AudioServiceTable)),
         &GameHost::CbLoadBank,         &GameHost::CbPlayMusic,
@@ -43,7 +44,8 @@ void GameHost::InitServiceTables() noexcept {
         contract::kContractABIVersion, static_cast<u32>(sizeof(contract::VFSServiceTable)),
         &GameHost::CbStatFile,         &GameHost::CbReadFile,
         &GameHost::CbPrefetchFile,     &GameHost::CbGetContent,
-        &GameHost::CbReadFileRange,
+        &GameHost::CbReadFileRange,    &GameHost::CbReadSave,
+        &GameHost::CbWriteSave,
     };
     m_ui_services = {
         contract::kContractABIVersion, static_cast<u32>(sizeof(contract::UIServiceTable)),
@@ -74,8 +76,8 @@ GameHost::GameHost(SimRuntime& runtime, core::JobSystem* jobs, core::AssetSystem
         contract::kServiceCapLogging | contract::kServiceCapArenaTlsf | contract::kServiceCapPodEvents |
         contract::kServiceCapStateHandover | contract::kServiceCapInstanceStorage | contract::kServiceCapInput |
         contract::kServiceCapDraw2D | contract::kServiceCapSystemRegistration | contract::kServiceCapFrameHUD |
-        contract::kServiceCapRender | contract::kServiceCapAudio | contract::kServiceCapVFS | contract::kServiceCapUI |
-        contract::kServiceCapVideo;
+        contract::kServiceCapRender | contract::kServiceCapAudio | contract::kServiceCapVFS |
+        contract::kServiceCapVideo | contract::kServiceCapWeatherMotion;
     m_services.reserved = 0u;
     m_services.host = this;
     m_services.heap_alloc = &core::HeapAlloc;
@@ -102,7 +104,10 @@ GameHost::GameHost(SimRuntime& runtime, core::JobSystem* jobs, core::AssetSystem
     m_services.render = &m_render_services;
     m_services.audio = &m_audio_services;
     m_services.vfs = &m_vfs_services;
-    m_services.ui = &m_ui_services;
+    if (m_runtime.Bridge().collect_ui_commands) {
+        m_services.ui = &m_ui_services;
+        m_services.capability_flags |= contract::kServiceCapUI;
+    }
     m_services.video = &m_video_services;
     SyncActiveLocaleService();
 
@@ -127,7 +132,8 @@ StrView GameHost::ActiveGameId() const noexcept {
 f64 GameHost::NativeTickHz() const noexcept {
     if (m_game_module_api == nullptr) return 0.0;
     const f64 hz = contract::ModuleNativeTickHz(m_game_module_api, &m_services);
-    if (!std::isfinite(hz) || hz < 1.0 || hz > 1000.0) return 0.0;
+    constexpr f64 kMaxNativeTickHz = 1000.0;
+    if (!std::isfinite(hz) || hz < 1.0 || hz > kMaxNativeTickHz) return 0.0;
     return hz;
 }
 
@@ -162,7 +168,14 @@ void GameHost::Tick(f64 dt) {
     }
 }
 
-void GameHost::RenderExtract(f64 alpha) {
+void GameHost::SetPreviewReframing(bool enabled) noexcept {
+    if (enabled)
+        m_services.capability_flags |= contract::kServiceCapPreviewReframing;
+    else
+        m_services.capability_flags &= ~contract::kServiceCapPreviewReframing;
+}
+
+void GameHost::RenderExtract(f64 alpha, bool precise_geometry) {
     SyncActiveLocaleService();
     auto& frame = m_runtime.Bridge().frame;
     frame.auras.count = 0u;
@@ -180,7 +193,9 @@ void GameHost::RenderExtract(f64 alpha) {
     });
     const f64 clamped = std::clamp(alpha, 0.0, 1.0);
     if (m_game_module_api != nullptr && m_game_module_api->on_render_extract != nullptr) {
+        if (precise_geometry) m_services.capability_flags |= contract::kServiceCapPreciseGeometry;
         m_game_module_api->on_render_extract(&m_services, clamped);
+        m_services.capability_flags &= ~contract::kServiceCapPreciseGeometry;
     }
 }
 

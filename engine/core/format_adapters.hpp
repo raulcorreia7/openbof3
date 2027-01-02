@@ -78,9 +78,10 @@ struct DecodedKTX2Header {
     u32 face_count = 0;
     u32 level_count = 0;
     u32 supercompression_scheme = 0;
+    bool source_rg = false;
     std::vector<DecodedKTX2Level> levels;
-    // Populated for uncompressed R8/RG8/RGB8/BGR8/RGBA8/BGRA8 UNORM and SRGB textures
-    // (VkFormat 9/15, 16/22, 23/29, 30/36, 37/43, 44/50), expanded to tightly packed RGBA8.
+    // Single 2D R8/RG8/RGB8/BGR8/RGBA8/BGRA8 UNORM and SRGB levels, raw or Zstd.
+    // Top-left RGBA8 with KTXswizzle applied. Encoded values stay in the source color space.
     std::vector<byte> rgba8_level0;
     std::vector<DecodedTextureMip> additional_mips;
 };

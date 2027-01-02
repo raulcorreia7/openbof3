@@ -2,6 +2,7 @@
 #include <engine/core/crash_report.hpp>
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/jobs/jobs.hpp>
+#include <engine/core/profile.hpp>
 #include <engine/core/random/rng.hpp>
 #include <engine/core/save/archive.hpp>
 #include <engine/core/strings.hpp>
@@ -11,8 +12,10 @@
 #include <engine/modding/pack_planner.hpp>
 #include <engine/modding/provider_mount.hpp>
 #include <engine/platform/fs/directory_mount.hpp>
+#include <engine/platform/fs/source_mount.hpp>
 #include <engine/platform/zip/file_mount.hpp>
 #include <engine/rhi/rhi.hpp>
+#include <engine/sim/dev_command_registry.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/luau_host.hpp>
@@ -21,9 +24,10 @@
 #include <engine/sim/replay.hpp>
 #include <engine/sim/runtime.hpp>
 
+#include "../profile_cards.hpp"
 #include "options.hpp"
 
-#include <array>
+#include <algorithm>
 #include <atomic>
 #include <charconv>
 #include <cstdlib>
@@ -36,7 +40,7 @@
 #include <utility>
 #include <vector>
 
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#if !defined(ENGINE_SANITIZER_ALLOCATOR)
 namespace {
 thread_local bool g_count_steady_allocs = false;
 std::atomic<core::u64> g_steady_alloc_count{0};
@@ -69,7 +73,6 @@ namespace {
 using namespace core;
 namespace fs = std::filesystem;
 using headless::HostOptions;
-using headless::MountedPack;
 
 constexpr u64 kDummyPipelineHash = 0x1234ULL;
 constexpr u32 kSmokeHeightfieldDim = 16;
@@ -97,12 +100,46 @@ struct HeadlessReplayContext {
     bool replay_failed = false;
 
     // 60Hz/30Hz sub-step edge latch so 1-tick replay pulses are never dropped.
-    bool latch_active = false;
     u32 latch_held = 0u;
     u32 latch_pressed = 0u;
     u64 latch_start_sim_tick = 0u;
     u32 latch_host_ticks = 0u;
     u64 last_sim_tick = 0u;
+
+    void ApplyInput(sim::InputSnapshot& input, const sim::CanonicalInputFrame& frame) {
+        input = {};
+        input.held_mask = frame.held_mask | latch_held;
+        input.pressed_mask = frame.pressed_edges | latch_pressed;
+        input.move_x = sim::CanonicalInputFrame::DequantizeAxis(frame.move_x);
+        input.move_y = sim::CanonicalInputFrame::DequantizeAxis(frame.move_y);
+
+        if (input.pressed_mask != 0u) {
+            if (latch_pressed == 0u) {
+                latch_start_sim_tick = last_sim_tick;
+                latch_host_ticks = 0u;
+            }
+            latch_held = input.held_mask;
+            latch_pressed = input.pressed_mask;
+        }
+        if (record_enabled) {
+            sim::CanonicalInputFrame rec = frame;
+            rec.held_mask = input.held_mask;
+            rec.pressed_edges = input.pressed_mask;
+            recorder.RecordTick(rec);
+        }
+        if (flight_enabled) {
+            flight.RecordFrame(frame.tick, input.held_mask, input.pressed_mask, frame.move_x, frame.move_y,
+                               frame.cam_yaw, frame.cam_pitch);
+        }
+    }
+
+    void AdvanceLatch(Opt<u64> sim_tick) {
+        if (sim_tick) last_sim_tick = *sim_tick;
+        if ((sim_tick && *sim_tick > latch_start_sim_tick) || ++latch_host_ticks >= kMaxSubstepLatchTicks) {
+            latch_held = 0u;
+            latch_pressed = 0u;
+        }
+    }
 };
 
 Expected<std::vector<byte>, Str> ReadBinaryFile(const fs::path& path) {
@@ -172,13 +209,13 @@ bool RestoreSnapshotBytes(sim::GameHost& game_host, ByteSpan bytes, Str& out_err
         }
         const auto& slot = decoded->slots.front();
         std::vector<byte> decomp;
-        ByteSpan payload{slot.payload.data(), slot.payload.size()};
-        if (auto inflated = io::ZstdDecompress(payload); inflated.has_value()) {
-            decomp = std::move(*inflated);
-            payload = ByteSpan{decomp.data(), decomp.size()};
+        const auto payload = io::DecodeStatePayload(slot.payload, decomp);
+        if (!payload) {
+            out_err = "invalid compressed snapshot payload";
+            return false;
         }
-        if (game_host.RestoreModuleState(schema, payload)) return true;
-        if (slot.format_version != schema && game_host.RestoreModuleState(slot.format_version, payload)) return true;
+        if (game_host.RestoreModuleState(schema, *payload)) return true;
+        if (slot.format_version != schema && game_host.RestoreModuleState(slot.format_version, *payload)) return true;
         out_err = "game module rejected .obsv snapshot";
         return false;
     }
@@ -190,14 +227,15 @@ bool RestoreSnapshotBytes(sim::GameHost& game_host, ByteSpan bytes, Str& out_err
 Opt<u64> QuerySimTick(const sim::GameHost& game_host, const sim::HostBridge& bridge) {
     if (const auto c = bridge.frame.Counter("ticks"); c.has_value()) return static_cast<u64>(*c);
     if (!game_host.IsLoaded()) return std::nullopt;
-    Str world_json;
-    if (!game_host.QueryDomainJson("world", world_json)) return std::nullopt;
-    const auto field = sim::ExtractOracleJsonField(world_json, "ticks");
-    if (!field.has_value()) return std::nullopt;
-    u64 parsed = 0u;
-    const auto [ptr, ec] = std::from_chars(field->data(), field->data() + field->size(), parsed);
-    if (ec != std::errc{} || ptr != field->data() + field->size()) return std::nullopt;
-    return parsed;
+    Opt<u64> tick;
+    (void)game_host.VisitDomainJson("world", [&](StrView json) {
+        const auto field = sim::ExtractOracleJsonField(json, "ticks");
+        if (!field) return;
+        u64 parsed = 0u;
+        const auto [ptr, ec] = std::from_chars(field->data(), field->data() + field->size(), parsed);
+        if (ec == std::errc{} && ptr == field->data() + field->size()) tick = parsed;
+    });
+    return tick;
 }
 
 u32 ConfigureGameWorld(sim::SimRuntime& runtime, bool enable_physics) {
@@ -245,11 +283,8 @@ Str BuildOracleTraceLine(u32 tick, sim::GameHost& game_host, const sim::PhysicsW
 }
 
 void DumpHeadlessCrashBundle(const HostOptions& opts, const HeadlessReplayContext& replay, StrView reason) {
-    const Str crash_dir =
-        !opts.crash_dir.empty()
-            ? opts.crash_dir
-            : (!opts.save_dir.empty() ? core::PathToUtf8(core::PathFromUtf8(opts.save_dir) / "reports")
-                                      : Str{"reports"});
+    Str crash_dir = opts.crash_dir;
+    if (crash_dir.empty()) crash_dir = core::PathToUtf8(core::PathFromUtf8(opts.save_dir) / "reports");
     core::CrashReportInput in{};
     in.app_name = opts.executable_name;
     in.executable_name = opts.executable_name;
@@ -267,7 +302,13 @@ void DumpHeadlessCrashBundle(const HostOptions& opts, const HeadlessReplayContex
     in.emit_repro_directory = true;
     if (auto res = core::CreateCrashBundle(crash_dir, in); res.has_value()) {
         core::toml::Table ctx;
-        if (!opts.pack_dir.empty()) ctx.Set("pack", core::toml::Value{opts.pack_dir});
+        if (opts.pack_paths.size() == 1u) {
+            ctx.Set("pack", core::toml::Value{opts.pack_paths.front()});
+        } else {
+            core::toml::Array paths;
+            for (const auto& path : opts.pack_paths) paths.push_back({path});
+            ctx.Set("packs", core::toml::Value{std::move(paths)});
+        }
         if (!opts.game_lib.empty()) ctx.Set("game", core::toml::Value{opts.game_lib});
         if (!opts.disc_source.empty()) ctx.Set("disc", core::toml::Value{opts.disc_source});
         ctx.Set("vanilla", core::toml::Value{opts.vanilla});
@@ -277,6 +318,31 @@ void DumpHeadlessCrashBundle(const HostOptions& opts, const HeadlessReplayContex
         std::cerr << "headless: crash bundle: " << res->bundle_dir << "\nheadless: replay: " << res->replay_command
                   << '\n';
     }
+}
+
+bool RunReplayCommands(const sim::GameHost& host, Span<const sim::ReplayStatement> issued, u32 tick, Str& reply) {
+    constexpr StrView kGamePrefix = "game ";
+    for (const auto& statement : issued) {
+        const auto text = statement.Command();
+        if (!text) continue;
+        StrView command = *text;
+        if (command.starts_with(kGamePrefix)) command.remove_prefix(kGamePrefix.size());
+        if (!host.ExecDevCommand(command, reply)) {
+            std::cerr << "headless: replay command failed at tick " << tick << ": " << command << '\n';
+            return false;
+        }
+        auto result = sim::ParseDevEnvelope(reply);
+        if (!result) {
+            result = sim::DevCommandResult::FromText(std::move(reply));
+            reply = std::move(result->message);
+        }
+        if (!result->ok) {
+            std::cerr << "headless: replay command failed at tick " << tick << ": " << command << ": " << result->error
+                      << '\n';
+            return false;
+        }
+    }
+    return true;
 }
 
 u64 RunTickLoop(sim::SimRuntime& world, sim::GameHost& game_host, rhi::Device& rhi_device, rhi::PipelineHandle pso,
@@ -291,9 +357,20 @@ u64 RunTickLoop(sim::SimRuntime& world, sim::GameHost& game_host, rhi::Device& r
 
     auto& bridge = world.Bridge();
     out_executed_ticks = 0u;
+    Str mode;
+    Str area;
+    Str command_reply;
+    if (std::ranges::any_of(replay.player.Script().statements,
+                            [](const auto& stmt) { return stmt.Command().has_value(); })) {
+        command_reply.reserve(sim::GameHost::kMaxDevCommandReplyBytes);
+    }
+    const auto observe = [&] {
+        sim::QueryLiveReplayWorld(&game_host, bridge, mode, area);
+        return sim::ReplayWorldView{out_executed_ticks, mode, area, bridge.frame.status_banner, &game_host};
+    };
 
     for (u32 tick = 0; tick < tick_limit; ++tick) {
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#if !defined(ENGINE_SANITIZER_ALLOCATOR)
         if (opts.verify_zero_alloc && tick == kWarmupTicks) {
             g_steady_alloc_count.store(0, std::memory_order_relaxed);
             g_count_steady_allocs = true;
@@ -302,62 +379,16 @@ u64 RunTickLoop(sim::SimRuntime& world, sim::GameHost& game_host, rhi::Device& r
         sim::CanonicalInputFrame canonical{};
         canonical.tick = tick;
         if (replay_active) {
-            const sim::ReplayWorldView view{
-                .tick = tick,
-                .mode = bridge.frame.active_mode,
-                .area = bridge.frame.location,
-                .last_event = bridge.frame.status_banner,
-            };
-            const sim::ReplayTickAction act = replay.player.StepTick(view);
-            if (act.failed) {
-                std::cerr << "headless: replay failed: " << act.failure_reason << '\n';
+            const auto act = replay.player.StepTickView(observe());
+            if (act.failed || act.finished) break;
+            if (!RunReplayCommands(game_host, act.issued, tick, command_reply)) {
                 replay.replay_failed = true;
-                break;
-            }
-            for (const Str& raw_dev : act.dev_commands) {
-                StrView trimmed = raw_dev;
-                if (trimmed.starts_with("game ")) trimmed.remove_prefix(5u);
-                Str reply;
-                (void)game_host.ExecDevCommand(trimmed, reply);
-            }
-            if (act.finished && act.dev_commands.empty() && act.shots.empty() &&
-                act.input.held_mask == sim::HostInputNone && act.input.pressed_edges == sim::HostInputNone) {
                 break;
             }
             canonical = act.input;
         }
 
-        if (replay_active || replay.record_enabled || replay.flight_enabled) {
-            bridge.input = {};
-            bridge.input.held_mask = canonical.held_mask;
-            bridge.input.pressed_mask = canonical.pressed_edges;
-            bridge.input.move_x = sim::CanonicalInputFrame::DequantizeAxis(canonical.move_x);
-            bridge.input.move_y = sim::CanonicalInputFrame::DequantizeAxis(canonical.move_y);
-
-            if (replay.latch_active) {
-                bridge.input.held_mask |= replay.latch_held;
-                bridge.input.pressed_mask |= replay.latch_pressed;
-            }
-            if (bridge.input.pressed_mask != 0u) {
-                if (!replay.latch_active) {
-                    replay.latch_active = true;
-                    replay.latch_start_sim_tick = replay.last_sim_tick;
-                    replay.latch_host_ticks = 0u;
-                }
-                replay.latch_held |= bridge.input.held_mask;
-                replay.latch_pressed |= bridge.input.pressed_mask;
-            }
-            if (replay.record_enabled) {
-                sim::CanonicalInputFrame rec = canonical;
-                rec.held_mask = bridge.input.held_mask;
-                rec.pressed_edges = bridge.input.pressed_mask;
-                replay.recorder.RecordTick(rec);
-            }
-            if (replay.flight_enabled) {
-                replay.flight.RecordFrame(tick, bridge.input.held_mask, bridge.input.pressed_mask, canonical.move_x,
-                                          canonical.move_y, canonical.cam_yaw, canonical.cam_pitch);
-            }
-        }
+        if (replay_active || replay.record_enabled || replay.flight_enabled) replay.ApplyInput(bridge.input, canonical);
 
         world.BeginFrame(kDt);
         game_host.Tick(kDt);
@@ -376,23 +407,10 @@ u64 RunTickLoop(sim::SimRuntime& world, sim::GameHost& game_host, rhi::Device& r
         (void)rhi_device.Submit(cmd);
 
         world.EndFrame();
+        bridge.frame.DiscardUnmixedAudio();
         ++out_executed_ticks;
 
-        if (replay.latch_active) {
-            if (const auto sim_tick = QuerySimTick(game_host, bridge); sim_tick.has_value()) {
-                if (*sim_tick > replay.latch_start_sim_tick) {
-                    replay.latch_active = false;
-                    replay.latch_held = 0u;
-                    replay.latch_pressed = 0u;
-                }
-                replay.last_sim_tick = *sim_tick;
-            }
-            if (replay.latch_active && ++replay.latch_host_ticks >= kMaxSubstepLatchTicks) {
-                replay.latch_active = false;
-                replay.latch_held = 0u;
-                replay.latch_pressed = 0u;
-            }
-        }
+        if (replay.latch_pressed != 0u) replay.AdvanceLatch(QuerySimTick(game_host, bridge));
 
         if (replay.flight_enabled && tick > 0u && (tick % kFlightSnapshotInterval) == 0u) {
             if (auto snap = CaptureObsvSnapshot(game_host); snap.has_value()) {
@@ -423,7 +441,15 @@ u64 RunTickLoop(sim::SimRuntime& world, sim::GameHost& game_host, rhi::Device& r
         }
     }
 
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    if (replay_active && !replay.replay_failed && !replay.golden_failed) {
+        replay.player.Finish(observe());
+        if (replay.player.Failed()) {
+            std::cerr << "headless: replay failed: " << replay.player.FailureReason() << '\n';
+            replay.replay_failed = true;
+        }
+    }
+
+#if !defined(ENGINE_SANITIZER_ALLOCATOR)
     g_count_steady_allocs = false;
     return g_steady_alloc_count.load(std::memory_order_relaxed);
 #else
@@ -431,19 +457,7 @@ u64 RunTickLoop(sim::SimRuntime& world, sim::GameHost& game_host, rhi::Device& r
 #endif
 }
 
-void PrintTelemetry(const MountedPack& packed, const HostOptions& opts, const sim::LuauHost& luau,
-                    const sim::PhysicsWorld* physics, u32 body_id, u64 steady_allocs, u32 executed_ticks) {
-    const auto* final_body = physics ? physics->Character(body_id) : nullptr;
-    std::cout << "headless_telemetry"
-              << " pack_id=" << packed.pack_id << " pack_type=" << packed.pack_kind << " precision=" << opts.precision
-              << " ticks=" << executed_ticks << " prototypes=" << luau.Prototypes().TotalCount()
-              << " physics_hash=" << (physics ? physics->StateHash() : 0u)
-              << " body_y=" << (final_body ? final_body->position.y : 0.0f)
-              << " rhi_backend=" << static_cast<u32>(rhi::Device::Backend()) << " steady_state_allocs=" << steady_allocs
-              << '\n';
-}
-
-Str PackKindLabel(modding::PackKind kind) {
+constexpr StrView PackKindLabel(modding::PackKind kind) {
     switch (kind) {
     case modding::PackKind::Base:
         return "base";
@@ -457,7 +471,19 @@ Str PackKindLabel(modding::PackKind kind) {
     return "mod";
 }
 
-Opt<MountedPack> StageAndPublishHeadlessMounts(io::AsyncVFS& vfs, const HostOptions& opts) {
+void PrintTelemetry(const modding::PackManifest& pack, const HostOptions& opts, usize prototypes,
+                    const sim::PhysicsWorld* physics, u32 body_id, u64 steady_allocs, u32 executed_ticks) {
+    const auto* final_body = physics ? physics->Character(body_id) : nullptr;
+    std::cout << "headless_telemetry"
+              << " pack_id=" << pack.id << " pack_type=" << PackKindLabel(pack.kind) << " precision=" << opts.precision
+              << " ticks=" << executed_ticks << " prototypes=" << prototypes
+              << " physics_hash=" << (physics ? physics->StateHash() : 0u)
+              << " body_y=" << (final_body ? final_body->position.y : 0.0f)
+              << " rhi_backend=" << static_cast<u32>(rhi::Device::Backend()) << " steady_state_allocs=" << steady_allocs
+              << '\n';
+}
+
+Opt<modding::StagedMountStack> StageAndPublishHeadlessMounts(io::AsyncVFS& vfs, const HostOptions& opts) {
     std::vector<modding::MountStageInput> inputs;
     for (const StrView spec : opts.providers) {
         const usize eq = spec.find('=');
@@ -468,21 +494,30 @@ Opt<MountedPack> StageAndPublishHeadlessMounts(io::AsyncVFS& vfs, const HostOpti
             std::cerr << "headless: failed to mount provider " << lib << ": " << mounted.error() << '\n';
             return std::nullopt;
         }
-        inputs.push_back(modding::MountStageInput{modding::MountLayerKind::Provider, Str{"provider:"} + Str{lib},
-                                                  std::move(*mounted)});
+        inputs.push_back({modding::MountLayerKind::Provider, Str{"provider:"} + Str{lib}, std::move(*mounted)});
     }
 
-    const auto fs_path = core::PathFromUtf8(opts.pack_dir);
-    std::error_code ec;
-    const bool is_dir = std::filesystem::is_directory(fs_path, ec);
-    auto pack_mount = is_dir ? platform::MakeDirectoryMount(fs_path)
-                             : platform::MakeZipMount(fs_path, platform::ZipLimits::ModArchive());
-    if (!pack_mount) {
-        std::cerr << "headless: failed to mount pack: " << io::VfsErrorName(pack_mount.error()) << '\n';
-        return std::nullopt;
+    if (!opts.disc_source.empty()) {
+        auto source = platform::MakeSourceMount(core::PathFromUtf8(opts.disc_source));
+        if (!source) {
+            std::cerr << "headless: failed to mount disc: " << io::VfsErrorName(source.error()) << '\n';
+            return std::nullopt;
+        }
+        auto prefixed = modding::MakePrefixedMount("disc", std::move(*source));
+        inputs.push_back({modding::MountLayerKind::Provider, "provider:source-disc", std::move(prefixed)});
     }
-    inputs.push_back(
-        modding::MountStageInput{modding::MountLayerKind::DeclaredPack, opts.pack_dir, std::move(*pack_mount)});
+
+    for (const auto& path : modding::FilterSupersededLegacyArchives(opts.pack_paths)) {
+        const auto fs_path = core::PathFromUtf8(path);
+        std::error_code ec;
+        auto mount = fs::is_directory(fs_path, ec) ? platform::MakeDirectoryMount(fs_path)
+                                                   : platform::MakeZipMount(fs_path, platform::ZipLimits::ModArchive());
+        if (!mount) {
+            std::cerr << "headless: failed to mount pack " << path << ": " << io::VfsErrorName(mount.error()) << '\n';
+            return std::nullopt;
+        }
+        inputs.push_back({modding::MountLayerKind::DeclaredPack, path, std::move(*mount)});
+    }
 
     auto staged = modding::PackPlanner::StageMountStack(inputs, modding::SemVer{1, 0, 0}, true);
     if (!staged) {
@@ -492,18 +527,18 @@ Opt<MountedPack> StageAndPublishHeadlessMounts(io::AsyncVFS& vfs, const HostOpti
     }
     (void)modding::PackPlanner::PublishMountStack(vfs, *staged);
 
-    for (const modding::StagedMountEntry& entry : staged->entries) {
-        if (entry.layer_kind == modding::MountLayerKind::DeclaredPack && entry.manifest.has_value()) {
-            return MountedPack{entry.mount, entry.manifest->id, PackKindLabel(entry.manifest->kind)};
-        }
-    }
-    std::cerr << "headless: no active pack remained after staging\n";
-    return std::nullopt;
+    return std::move(*staged);
 }
 
 bool LoadHeadlessGameModule(sim::SimRuntime& world, sim::GameHost& game_host, io::AsyncVFS& vfs,
-                            const HostOptions& opts) {
+                            const HostOptions& opts, const modding::StagedMountStack& staged) {
     if (opts.game_lib.empty()) return true;
+    auto scripts = modding::PrepareScriptPacks(staged, !opts.vanilla && opts.launch_policy.allow_scripts);
+    if (!scripts) {
+        std::cerr << "headless: " << scripts.error() << '\n';
+        return false;
+    }
+    game_host.SetPackVfs(modding::PublishPackOrderMounts(vfs, *scripts));
     auto& bridge = world.Bridge();
     bridge.width = bridge.height = 0;
     if (!opts.save_dir.empty()) bridge.profile_dir = opts.save_dir;
@@ -528,23 +563,8 @@ bool InitializeHeadlessReplay(const HostOptions& opts, sim::GameHost& game_host,
     replay.flight_enabled = !opts.crash_dir.empty() || !opts.replay_crash_dir.empty();
     replay.flight.SetRngSeed(opts.seed);
 
-    if (!opts.mcr_file.empty()) {
-        auto bytes = ReadBinaryFile(core::PathFromUtf8(opts.mcr_file));
-        if (!bytes) {
-            std::cerr << "headless: " << bytes.error() << '\n';
-            return false;
-        }
-        if (!opts.save_dir.empty()) {
-            (void)WriteBinaryFile(core::PathFromUtf8(opts.save_dir) / "saves" / "card1.mcr",
-                                  ByteSpan{bytes->data(), bytes->size()});
-        }
-        if (game_host.IsLoaded()) {
-            Str ignored;
-            (void)RestoreSnapshotBytes(game_host, ByteSpan{bytes->data(), bytes->size()}, ignored);
-        }
-    }
-
-    for (const Str& load_path : {opts.load_save, opts.load_snapshot}) {
+    for (const auto load_path :
+         {hosts::ProfileCards::SnapshotSave(opts.load_save), core::StrView{opts.load_snapshot}}) {
         if (load_path.empty()) continue;
         auto bytes = ReadBinaryFile(core::PathFromUtf8(load_path));
         if (!bytes) {
@@ -610,8 +630,13 @@ bool InitializeHeadlessReplay(const HostOptions& opts, sim::GameHost& game_host,
 int RunHeadlessHost(const HostOptions& opts) {
     core::JobSystem jobs(2);
     io::AsyncVFS vfs(jobs);
-    const auto packed = StageAndPublishHeadlessMounts(vfs, opts);
-    if (!packed) return 2;
+    const auto staged = StageAndPublishHeadlessMounts(vfs, opts);
+    if (!staged) return 2;
+    const auto primary = std::ranges::find_if(staged->entries, &modding::StagedMountEntry::AllowsScripts);
+    if (primary == staged->entries.end() || !primary->manifest) {
+        std::cerr << "headless: no active pack remained after staging\n";
+        return 2;
+    }
 
     core::AssetSystem assets(vfs);
     core::FormatRegistry adapters;
@@ -624,31 +649,17 @@ int RunHeadlessHost(const HostOptions& opts) {
 
     core::RNGHub rng(opts.seed);
     sim::SimRuntime world;
+    world.Bridge().collect_ui_commands = false;
     const u32 body_id = ConfigureGameWorld(world, opts.physics);
 
-    constexpr sim::LuauQuotas kQuotas{};
-    sim::LuauHost luau(world, kQuotas);
-    std::array<sim::ModScriptSet, 1> ordered_mods{};
-    auto& mod_scripts = ordered_mods.front();
-    const bool allow_scripts = !opts.vanilla && opts.launch_policy.allow_scripts;
-    if (allow_scripts) {
-        if (!headless::LoadModScripts(*packed->mount, packed->pack_id, kQuotas.max_script_bytes, mod_scripts))
-            return kExitModLoadFailed;
-        if (auto s1 = luau.RunStage1Data(ordered_mods); !s1) {
-            std::cerr << "headless: data stage failed: " << s1.error().message << '\n';
-            return kExitModLoadFailed;
-        }
-    }
-    luau.Prototypes().Freeze();
-
+    Opt<sim::LuauHost> luau;
     sim::GameHost game_host(world, &jobs, &assets, &core::GlobalInterner(), &rng);
-    if (!LoadHeadlessGameModule(world, game_host, vfs, opts)) return kExitGameLoadFailed;
-    if (allow_scripts && !mod_scripts.control_luau.empty()) {
-        if (auto s2 = luau.RunStage2Control(ordered_mods); !s2) {
-            std::cerr << "headless: control.luau failed: " << s2.error().message << '\n';
-            return kExitModLoadFailed;
-        }
-    }
+    const auto cards = hosts::ProfileCards::Bind(game_host, opts.save_dir, opts.mcr_file, opts.load_save);
+    if (!LoadHeadlessGameModule(world, game_host, vfs, opts, *staged)) return kExitGameLoadFailed;
+    // A module with mod support owns its VM and bindings. Standalone and older modules use the host VM.
+    const bool host_scripts =
+        !opts.vanilla && opts.launch_policy.allow_scripts && !contract::ModuleSupportsReloadMods(game_host.ModuleApi());
+    if (host_scripts && !headless::LoadHostScripts(*staged, luau.emplace(world))) return kExitModLoadFailed;
 
     HeadlessReplayContext replay{};
     if (!InitializeHeadlessReplay(opts, game_host, replay)) return 2;
@@ -677,6 +688,7 @@ int RunHeadlessHost(const HostOptions& opts) {
         digest_ptr = &digest_stream;
     }
 
+    if (cards) cards->CommitImport();
     u32 executed_ticks = 0u;
     u64 steady_allocs = 0u;
     try {
@@ -712,7 +724,8 @@ int RunHeadlessHost(const HostOptions& opts) {
     }
 
     if (game_host.IsLoaded()) game_host.Unload();
-    PrintTelemetry(*packed, opts, luau, FindPhysics(world, opts.physics), body_id, steady_allocs, executed_ticks);
+    PrintTelemetry(*primary->manifest, opts, luau ? luau->Prototypes().TotalCount() : 0u,
+                   FindPhysics(world, opts.physics), body_id, steady_allocs, executed_ticks);
 
     if (replay.replay_failed) return kExitReplayFailed;
     if (replay.golden_failed) return kExitGoldenDivergence;

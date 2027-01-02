@@ -1,17 +1,23 @@
 #include <engine/core/raii/scope_exit.hpp>
+#include <engine/core/vfs/path.hpp>
 #include <engine/core/vfs/source.hpp>
+#include <engine/modding/pack_planner.hpp>
 #include <engine/modding/provider_mount.hpp>
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <cstddef>
 #include <cstring>
 #include <mutex>
+#include <span>
+#include <utility>
 #include <vector>
 
 namespace modding {
 
 namespace {
 
+constexpr i32 kPrefixedModMountPriority = 200;
 constexpr core::cstr kMountProviderSymbol = "engine_get_mount_provider";
 constexpr core::usize kMountProviderMinStructSize =
     offsetof(SdkMountProviderApi, free_bytes) + sizeof(SdkMountProviderApi::free_bytes);
@@ -77,6 +83,69 @@ void AppendChildEntry(std::string_view raw_path, std::string_view prefix, std::v
     if (name.empty()) return;
     out.push_back(io::DirEntry{.name = std::string{name}, .directory = is_dir});
 }
+
+class PrefixedMount final : public io::Mount {
+public:
+    PrefixedMount(core::Str prefix, std::shared_ptr<const io::Mount> inner)
+        : m_prefix(std::move(prefix)), m_inner(std::move(inner)) {}
+
+    core::Expected<io::EntryInfo, io::VfsError> Stat(core::StrView path) const override {
+        if (!m_inner) return std::unexpected(io::VfsError::NotFound);
+        if (path == m_prefix || (m_prefix.starts_with(path) && !path.empty() && m_prefix[path.size()] == '/')) {
+            return io::EntryInfo{.size = 0u, .directory = true};
+        }
+        const auto rel = StripPrefix(path);
+        if (!rel) return std::unexpected(io::VfsError::NotFound);
+        return m_inner->Stat(*rel);
+    }
+
+    core::Expected<std::unique_ptr<io::ByteSource>, io::VfsError> Open(core::StrView path) const override {
+        if (!m_inner) return std::unexpected(io::VfsError::NotFound);
+        const auto rel = StripPrefix(path);
+        if (!rel || rel->empty()) return std::unexpected(io::VfsError::NotFound);
+        return m_inner->Open(*rel);
+    }
+
+    core::Expected<void, io::VfsError> WithFile(core::StrView path, FileVisitor visit) const override {
+        const auto rel = StripPrefix(path);
+        if (!m_inner || !rel || rel->empty()) return std::unexpected(io::VfsError::NotFound);
+        return m_inner->WithFile(*rel, visit);
+    }
+
+    core::Expected<std::vector<io::DirEntry>, io::VfsError> List(core::StrView directory) const override {
+        if (!m_inner) return std::unexpected(io::VfsError::NotFound);
+        if (directory.empty()) {
+            const core::usize slash = m_prefix.find('/');
+            const core::StrView top =
+                slash == core::StrView::npos ? core::StrView{m_prefix} : core::StrView{m_prefix}.substr(0u, slash);
+            return std::vector<io::DirEntry>{io::DirEntry{.name = core::Str{top}, .directory = true}};
+        }
+        if (directory == m_prefix) {
+            return m_inner->List("");
+        }
+        if (m_prefix.starts_with(directory) && m_prefix[directory.size()] == '/') {
+            const core::StrView rest = core::StrView{m_prefix}.substr(directory.size() + 1u);
+            const core::usize slash = rest.find('/');
+            const core::StrView child = slash == core::StrView::npos ? rest : rest.substr(0u, slash);
+            return std::vector<io::DirEntry>{io::DirEntry{.name = core::Str{child}, .directory = true}};
+        }
+        const auto rel = StripPrefix(directory);
+        if (!rel) return std::unexpected(io::VfsError::NotFound);
+        return m_inner->List(*rel);
+    }
+
+private:
+    [[nodiscard]] core::Opt<core::StrView> StripPrefix(core::StrView path) const noexcept {
+        if (path == m_prefix) return core::StrView{};
+        if (path.size() > m_prefix.size() && path.starts_with(m_prefix) && path[m_prefix.size()] == '/') {
+            return path.substr(m_prefix.size() + 1u);
+        }
+        return std::nullopt;
+    }
+
+    core::Str m_prefix{};
+    std::shared_ptr<const io::Mount> m_inner{};
+};
 
 class MemoryByteSource final : public io::ByteSource {
 public:
@@ -206,6 +275,10 @@ OpenProviderLibrary(core::StrView library_path) {
 
 } // namespace
 
+std::shared_ptr<const io::Mount> MakePrefixedMount(core::Str prefix, std::shared_ptr<const io::Mount> inner) {
+    return std::make_shared<PrefixedMount>(std::move(prefix), std::move(inner));
+}
+
 core::Expected<LoadedProviderInfo, core::Str> ProbeMountProvider(core::StrView library_path,
                                                                  core::StrView source_path) {
     auto opened = OpenProviderLibrary(library_path);
@@ -290,6 +363,49 @@ core::Expected<DecodedProviderAsset, core::Str> DecodeWithMountProvider(core::St
     auto opened = OpenProviderLibrary(library_path);
     if (!opened) return std::unexpected(std::move(opened.error()));
     return DecodeWithProviderApi(opened->second, format_id, raw);
+}
+
+Expected<ScriptPacks, Str> PrepareScriptPacks(const StagedMountStack& staged, bool allow_scripts) {
+    ScriptPacks scripts;
+    if (!allow_scripts) return scripts;
+    Str order_manifest;
+    ankerl::unordered_dense::set<Str> seen;
+    for (const StagedMountEntry& entry : staged.entries) {
+        if (!entry.AllowsScripts()) continue;
+        const auto id = io::NormalizePath(entry.id);
+        if (!entry.mount || !id || entry.id.find_first_of("/\\;") != Str::npos || *id == ".pack_order" ||
+            id->starts_with(' ') || id->ends_with(' ') || !seen.insert(*id).second) {
+            return std::unexpected(Str{"invalid or duplicate script pack id: "} + entry.id);
+        }
+        const Str prefix = Str{"mods/"} + *id;
+        scripts.packs.emplace_back(prefix, MakePrefixedMount(prefix, entry.mount));
+        order_manifest += prefix;
+        order_manifest.push_back('\n');
+    }
+    const auto bytes = std::as_bytes(std::span{order_manifest});
+    auto order = io::MakeMemoryMount({io::NamedBytes{"mods/.pack_order", {bytes.begin(), bytes.end()}}});
+    if (!order) return std::unexpected(Str{"cannot create script pack order"});
+    scripts.order = std::move(*order);
+    return scripts;
+}
+
+io::Vfs ScriptPacks::Pin() const {
+    io::Vfs pinned;
+    for (const auto& pack : packs) pinned.Add(pack.second, kPrefixedModMountPriority);
+    if (order) pinned.Add(order, kPrefixedModMountPriority + 1);
+    return pinned;
+}
+
+io::Vfs PublishPackOrderMounts(io::AsyncVFS& vfs, const ScriptPacks& scripts, std::vector<io::Vfs::mount_id>* out_ids) {
+    for (const auto& [prefix, provider] : scripts.packs) {
+        const auto id = vfs.AddMount(provider, kPrefixedModMountPriority, prefix);
+        if (out_ids) out_ids->push_back(id);
+    }
+    if (scripts.order) {
+        const auto id = vfs.AddMount(scripts.order, kPrefixedModMountPriority + 1, "mods/.pack_order");
+        if (out_ids) out_ids->push_back(id);
+    }
+    return scripts.Pin();
 }
 
 } // namespace modding

@@ -65,6 +65,7 @@ public:
     virtual ~IDiscFileSystem() = default;
 
     [[nodiscard]] virtual std::vector<DiscFileEntry> Files() const = 0;
+    [[nodiscard]] virtual bool SupportsRange(StrView, u64) const { return true; }
     virtual usize ReadAt(StrView path, u64 offset, std::span<u8> out) = 0;
     [[nodiscard]] virtual Str Describe() const = 0;
 };
@@ -95,6 +96,8 @@ public:
     [[nodiscard]] virtual std::vector<u8> XaPcm(u32 /*lba*/, std::span<const u8> /*raw*/) const { return {}; }
 
     virtual std::optional<std::vector<u8>> ReadFile(StrView path);
+    // Optional borrowed view, valid while this disc is alive. Null retains whole-file reads.
+    [[nodiscard]] virtual std::unique_ptr<io::ByteSource> OpenFileRange(StrView path);
 };
 
 // Streaming VFS / ByteSource / callback disc factories (zero full-CD download).

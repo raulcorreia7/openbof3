@@ -57,6 +57,17 @@ struct PathParts {
 
 using entry_visitor = core::FnView<core::Expected<void, io::VfsError>(core::StrView, const EntryStatus&)>;
 
+template <class Source, class File>
+core::Expected<std::unique_ptr<io::ByteSource>, io::VfsError> OwnFile(core::Expected<File, io::VfsError> opened) {
+    return std::move(opened).transform(
+        [](File file) -> std::unique_ptr<io::ByteSource> { return std::make_unique<Source>(std::move(file)); });
+}
+
+template <class Source, class File>
+core::Expected<void, io::VfsError> VisitFile(core::Expected<File, io::VfsError> opened, io::Mount::FileVisitor visit) {
+    return std::move(opened).and_then([visit](File file) { return visit(Source{std::move(file)}); });
+}
+
 [[nodiscard]] core::Expected<directory_handle, io::VfsError> OpenRoot(const std::filesystem::path&, RootAccess);
 
 // Relative to a pinned directory. Each component refuses links. An empty path reopens the root.
@@ -68,6 +79,10 @@ using entry_visitor = core::FnView<core::Expected<void, io::VfsError>(core::StrV
                                                                                      core::StrView name);
 [[nodiscard]] core::Expected<std::unique_ptr<io::ByteSource>, io::VfsError> OpenRelative(const directory_handle&,
                                                                                          core::StrView path);
+[[nodiscard]] core::Expected<void, io::VfsError> WithFile(const directory_handle&, core::StrView name,
+                                                          io::Mount::FileVisitor visit);
+[[nodiscard]] core::Expected<void, io::VfsError> WithRelativeFile(const directory_handle&, core::StrView path,
+                                                                  io::Mount::FileVisitor visit);
 
 [[nodiscard]] core::Str TemporaryName(core::StrView name, core::u64 instance, core::u64 sequence);
 [[nodiscard]] core::Expected<void, io::VfsError> ReplaceFileContents(const directory_handle&, core::StrView name,

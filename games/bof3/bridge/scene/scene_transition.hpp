@@ -109,14 +109,15 @@ class SceneTransitionController {
 public:
     void Tick();
     void Clear() noexcept { m_pending = {}; }
+    void SetPreviewReframing(bool enabled) noexcept { m_preview_reframing = enabled; }
     void SetEnhancementPolicy(const EnhancementPolicy& policy) noexcept { m_policy = policy; }
     [[nodiscard]] const EnhancementPolicy& Policy() const noexcept { return m_policy; }
 
-    [[nodiscard]] bool CanAcceptFieldWarp() const noexcept;
-    [[nodiscard]] bool CanAcceptSandboxTransition() const noexcept;
+    [[nodiscard]] static bool CanAcceptFieldWarp() noexcept;
+    [[nodiscard]] static bool CanAcceptSandboxTransition() noexcept;
 
     // Read-only validation: inspects runtime preconditions without mutating any state.
-    [[nodiscard]] TransitionQueryResult Query(const SceneTransitionRequest& request) const noexcept;
+    [[nodiscard]] static TransitionQueryResult Query(const SceneTransitionRequest& request) noexcept;
 
     // Executes a transition strictly after Query() succeeds; failed queries leave all state untouched.
     [[nodiscard]] TransitionQueryResult Execute(const SceneTransitionRequest& request);
@@ -131,6 +132,7 @@ public:
 private:
     EnhancementPolicy m_policy = kEnhancedPolicy;
     PendingTransition m_pending{};
+    bool m_preview_reframing = false;
 };
 
 } // namespace bof3::bridge

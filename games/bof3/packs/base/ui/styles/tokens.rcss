@@ -1,7 +1,7 @@
 /* Canonical design tokens for the modernized classic Breath of Fire III UI skin.
  * Unified across bof3-enhanced and openbof3: dark woven charcoal/olive-slate panels,
- * antique-brass beveled 9-slice frames, crisp double-rule dialogue/help bars,
- * deep royal-navy + warm-gold focus highlights, and Okabe-Ito status/gauge accents.
+ * silver beveled 9-slice frames, crisp double-rule dialogue/help bars,
+ * charcoal + white focus highlights, and Okabe-Ito status/gauge accents.
  */
 body {
     --space-xs: 4dp;
@@ -62,30 +62,30 @@ body {
     --modal-width: 460dp;
     --panel-min-width: 196dp;
 
-    /* Unified BOF3 classic dark woven + antique-brass + royal-navy/warm-gold palette. */
-    --color-bg-backdrop: #080a08e8;
-    --color-surface: #0d0f0ce6;
-    --color-surface-alt: #141712ec;
-    --color-border-outer: #bab48cff;
-    --color-border-inner: #6c6852ff;
-    --color-border-subtle: #4c4a3cff;
-    --color-rule-outer: #8f9288ff;
-    --color-rule-inner: #d8d8ceff;
-    --color-text: #f6f3e8ff;
-    --color-text-muted: #b6cde6ff;
-    --color-accent: #f3dd5eff;
-    --color-focus: #e8ca7aff;
-    --color-focus-bg: #1f315ae8;
-    --color-hover-bg: #26251db8;
+    /* Unified BOF3 classic dark woven + silver + charcoal/white palette. */
+    --color-bg-backdrop: #090909e8;
+    --color-surface: #0e0e0ee6;
+    --color-surface-alt: #161616ec;
+    --color-border-outer: #b1b1b1ff;
+    --color-border-inner: #676767ff;
+    --color-border-subtle: #494949ff;
+    --color-rule-outer: #909090ff;
+    --color-rule-inner: #d7d7d7ff;
+    --color-text: #f2f2f2ff;
+    --color-text-muted: #d6d6d6ff;
+    --color-accent: #ffffffff;
+    --color-focus: #e6e6e6ff;
+    --color-focus-bg: #4e4e4ee8;
+    --color-hover-bg: #242424b8;
 
-    --color-cta-bg: #1f315af0;
-    --color-cta-text: #f3dd5eff;
-    --color-cta-border: #e8ca7aff;
-    --color-card-bg: #121510ec;
-    --color-card-border: #6c6852ff;
-    --color-card-text: #f6f3e8ff;
-    --color-meta-bg: #0d0f0ce6;
-    --color-meta-text: #b6cde6ff;
+    --color-cta-bg: #4e4e4ef0;
+    --color-cta-text: #ffffffff;
+    --color-cta-border: #e6e6e6ff;
+    --color-card-bg: #141414ec;
+    --color-card-border: #676767ff;
+    --color-card-text: #f2f2f2ff;
+    --color-meta-bg: #0e0e0ee6;
+    --color-meta-text: #d6d6d6ff;
 
     /* Okabe-Ito colorblind-safe HP / AP / Boss / Status gauges. */
     --color-hp: #009e73ff;
@@ -94,21 +94,21 @@ body {
     --color-boss: #d55e00ff;
     --color-boss-phase: #e69f00ff;
 
-    --color-info: #56b4e9ff;
-    --color-success: #009e73ff;
-    --color-warning: #e69f00ff;
-    --color-error: #d55e00ff;
-    --color-achievement: #f3dd5eff;
-    --color-fallback: #8f9288ff;
-    --color-affix: #cc79a7ff;
-    --color-diff: #56b4e9ff;
-    --color-disabled: #848880ff;
+    --color-info: #9e9e9eff;
+    --color-success: #6a6a6aff;
+    --color-warning: #a2a2a2ff;
+    --color-error: #777777ff;
+    --color-achievement: #ffffffff;
+    --color-fallback: #909090ff;
+    --color-affix: #979797ff;
+    --color-diff: #9e9e9eff;
+    --color-disabled: #868686ff;
 
-    --color-status-buff: #56b4e9ff;
-    --color-status-heal: #009e73ff;
-    --color-status-warn: #e69f00ff;
-    --color-status-danger: #d55e00ff;
-    --color-status-ailment: #cc79a7ff;
+    --color-status-buff: #9e9e9eff;
+    --color-status-heal: #6a6a6aff;
+    --color-status-warn: #a2a2a2ff;
+    --color-status-danger: #777777ff;
+    --color-status-ailment: #979797ff;
 
     --opacity-dim: 0.65;
     --opacity-full: 1.0;
@@ -117,15 +117,15 @@ body {
 /* WCAG AAA (>= 7:1) high-contrast token override toggled via body.high-contrast. */
 body.high-contrast {
     --color-bg-backdrop: #000000f5;
-    --color-surface: #050708fa;
-    --color-surface-alt: #0b1018ff;
+    --color-surface: #070707fa;
+    --color-surface-alt: #0f0f0fff;
     --color-border-outer: #ffffffff;
-    --color-border-inner: #fff266ff;
+    --color-border-inner: #ffffffff;
     --color-text: #ffffffff;
-    --color-text-muted: #eef4ffff;
-    --color-accent: #fff266ff;
+    --color-text-muted: #f3f3f3ff;
+    --color-accent: #ffffffff;
     --color-focus: #ffffffff;
-    --color-focus-bg: #0e2860ff;
+    --color-focus-bg: #3c3c3cff;
     --border-bevel: 3dp;
     --border-focus: 3dp;
 }

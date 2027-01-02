@@ -138,6 +138,14 @@ struct LogicalHitCoord {
     bool inside = false;
 };
 
+struct OverlayPointer {
+    Vec2 pixels{};
+    Vec2 logical{};
+    bool inside = false;
+};
+
+[[nodiscard]] OverlayPointer MapOverlayPointer(Vec2 screen_px, const DisplayRectPx& rect, Vec2 widget_size) noexcept;
+
 enum class PresentTargetKind : u8 {
     Gameplay3D = 0,
     FullscreenMovie,

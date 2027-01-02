@@ -1,8 +1,34 @@
 #include "platform.hpp"
 
+#include <engine/core/log/log.hpp>
+
 #include <emscripten/emscripten.h>
 
 namespace web {
+
+void InstallConsoleLogSink() noexcept {
+    core::SetStructuredLogSink([](const core::LogRecord& record, void*) {
+        core::i32 severity = EM_LOG_DEBUG;
+        switch (record.level) {
+        case core::LogLevel::Off:
+            return;
+        case core::LogLevel::Trace:
+        case core::LogLevel::Debug:
+            break;
+        case core::LogLevel::Info:
+            severity = EM_LOG_INFO;
+            break;
+        case core::LogLevel::Warn:
+            severity = EM_LOG_WARN;
+            break;
+        case core::LogLevel::Error:
+            severity = EM_LOG_ERROR;
+            break;
+        }
+        emscripten_log(EM_LOG_CONSOLE | severity, "[%s] [%s] %s", record.level_name.CStr(), record.channel_name.CStr(),
+                       record.message.CStr());
+    });
+}
 
 bool MountIdbfsSaves() noexcept {
     // clang-format off

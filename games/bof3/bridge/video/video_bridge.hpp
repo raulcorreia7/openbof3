@@ -10,11 +10,44 @@
 #include "games/bof3/bridge/video/scene_emitter.hpp"
 #include "games/bof3/bridge/video/vram_texture_cache.hpp"
 
+#include <ankerl/unordered_dense.h>
 #include <array>
+#include <functional>
 #include <span>
 #include <vector>
 
 namespace bof3::bridge {
+
+struct PresentationTime {
+    ::core::u64 tick = 0u;
+    ::core::f64 alpha = 1.0;
+};
+
+// Presentation history never participates in saved GPU state or gameplay.
+class FieldMotion {
+public:
+    void Reset() noexcept;
+    [[nodiscard]] DisplayPageBuffer& Sample(DisplayPageBuffer& page, PresentationTime time);
+
+private:
+    struct Offset {
+        ::core::f32 x;
+        ::core::f32 y;
+        ::core::f32 z = 0.0f;
+        ::core::f32 sub_x = 0.0f;
+        ::core::f32 sub_y = 0.0f;
+    };
+    void Advance(const DisplayPageBuffer& page, ::core::u64 tick);
+    void Match(const RecordedPrim& prim, const DisplayPageBuffer& page);
+
+    DisplayPageBuffer m_last;
+    DisplayPageBuffer m_sample;
+    ankerl::unordered_dense::map<::core::u64, ::core::usize> m_owners;
+    std::vector<Offset> m_offsets;
+    FieldEnvironment m_previous_environment{};
+    ::core::u64 m_tick = 0u;
+    ::core::u64 m_interval = 0u;
+};
 
 class VideoBridge final : public psx::IVideo {
 public:
@@ -53,6 +86,8 @@ public:
     void SetDrawBucket(psx::DrawBucket bucket) override { m_draw_bucket = bucket; }
     void CaptureScene(std::vector<::core::u8>& out) override;
     void RestoreScene(std::span<const ::core::u8> in) override;
+    // An empty result rejects the scene. The commit owns its decoded data and runs once while this bridge lives.
+    [[nodiscard]] std::function<void()> StageScene(std::span<const ::core::u8> in);
     void SetViewportClip(bool enabled) override { m_viewport_clip = enabled; }
     void SetAreaStart(::core::i32 x, ::core::i32 y) override {
         m_gpu.area_start_x = x;
@@ -113,7 +148,7 @@ public:
         if (m_restored_hold_frames > 0u) --m_restored_hold_frames;
     }
     void FlushToEngine(const sdk::HostServiceTable& services, ::core::u32 viewport_w, ::core::u32 viewport_h,
-                       const EnhancementPolicy& policy);
+                       const EnhancementPolicy& policy, PresentationTime time = {});
     void FlushToEngine(const sdk::HostServiceTable& services, ::core::u32 viewport_w, ::core::u32 viewport_h,
                        bool vanilla) {
         FlushToEngine(services, viewport_w, viewport_h, EnhancementPolicyForMode(vanilla));
@@ -131,6 +166,12 @@ public:
         m_vram.ReadVram(x, y, w, h, dst);
     }
     [[nodiscard]] ::core::Span<const ::core::u16> Vram() const noexcept { return m_vram.Vram(); }
+    [[nodiscard]] const DisplayPageBuffer& PresentPage() const noexcept {
+        return m_pages[static_cast<::core::usize>(SelectPresentPageIndex())];
+    }
+    [[nodiscard]] DisplayPageBuffer& PresentPage() noexcept {
+        return m_pages[static_cast<::core::usize>(SelectPresentPageIndex())];
+    }
 
     [[nodiscard]] const FieldEnvironment& LastFieldEnvironment() const noexcept { return m_last_field_env; }
     [[nodiscard]] ::core::u64 FrameCounter() const noexcept { return m_frame_counter; }
@@ -147,6 +188,7 @@ private:
     Gp0Decoder m_decoder{};
     std::array<AuraEventClock, kSceneMaxBattleCombatants> m_aura_clocks{};
     SceneEmitter m_emitter{};
+    FieldMotion m_motion;
     EnhancementPolicy m_policy = kEnhancedPolicy;
 
     std::array<DisplayPageBuffer, 2u> m_pages{};

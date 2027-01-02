@@ -4,7 +4,15 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
-#include <threads.h>
+/* Linux thrd_create bypasses the pthread hooks that register threads with sanitizers. */
+#if defined(__unix__) || defined(__APPLE__) || defined(__MINGW32__)
+  #define EDITOR_TEST_PTHREADS 1
+  #include <pthread.h>
+typedef void* ThreadResult;
+#else
+  #include <threads.h>
+typedef int ThreadResult;
+#endif
 
 /* Exact ABI v1 POD size & layout locks matching the C11 editor host contract. */
 _Static_assert(sizeof(engine_editor_timeline_t) == 64U, "engine_editor_timeline_t must stay 64 bytes");
@@ -50,7 +58,7 @@ typedef struct ThreadCheckArgs {
     const char* err_msg;
 } ThreadCheckArgs;
 
-static int WrongThreadWorker(void* raw) {
+static ThreadResult WrongThreadWorker(void* raw) {
     ThreadCheckArgs* a = (ThreadCheckArgs*)raw;
     a->step_status = engine_editor_step_ticks(a->session, 1U);
     engine_editor_timeline_t tl = {0};
@@ -103,10 +111,17 @@ static int TestAbiAndStructSizeValidation(void) {
 
     ThreadCheckArgs a = {0};
     a.session = s;
+#if defined(EDITOR_TEST_PTHREADS)
+    pthread_t worker;
+    void* worker_rc = &a;
+    CHECK_EQ(pthread_create(&worker, NULL, WrongThreadWorker, &a), 0);
+    CHECK(pthread_join(worker, &worker_rc) == 0 && worker_rc == NULL);
+#else
     thrd_t worker;
     int worker_rc = -1;
     CHECK_EQ(thrd_create(&worker, WrongThreadWorker, &a), thrd_success);
     CHECK(thrd_join(worker, &worker_rc) == thrd_success && worker_rc == 0);
+#endif
     CHECK(a.step_status == ENGINE_EDITOR_THREAD_ERROR && a.timeline_status == ENGINE_EDITOR_THREAD_ERROR &&
           a.vfs_status == ENGINE_EDITOR_THREAD_ERROR && a.err_msg && strstr(a.err_msg, "thread") != NULL);
 
@@ -267,6 +282,92 @@ static int TestRenderPieDocAndReflect(engine_editor_session_t* s) {
     return 0;
 }
 
+static int TestStandaloneDiscSource(const char* path) {
+    engine_editor_config_t cfg = {0};
+    cfg.abi_version = ENGINE_EDITOR_ABI_VERSION;
+    cfg.struct_size = (uint32_t)sizeof(cfg);
+    cfg.pack_path = "disc:";
+    engine_editor_session_t* session = NULL;
+    CHECK_EQ(engine_editor_create_standalone(&cfg, &session), ENGINE_EDITOR_INVALID_ARGUMENT);
+    CHECK(session == NULL);
+
+    cfg.pack_path = "preview:{\"disc\":\".\",\"pack\":[]}";
+    CHECK_EQ(engine_editor_create_standalone(&cfg, &session), ENGINE_EDITOR_INVALID_ARGUMENT);
+    CHECK(session == NULL);
+
+    const size_t size = sizeof("disc:") + strlen(path);
+    char* source = (char*)malloc(size);
+    CHECK(source != NULL);
+    (void)snprintf(source, size, "disc:%s", path);
+    cfg.pack_path = source;
+    const engine_editor_status_t status = engine_editor_create_standalone(&cfg, &session);
+    free(source);
+    CHECK(status == ENGINE_EDITOR_OK && session != NULL);
+    size_t bytes = 0U;
+    CHECK_EQ(engine_editor_vfs_read(session, "disc/pack.toml", NULL, 0U, &bytes), ENGINE_EDITOR_OK);
+    CHECK(bytes > 0U);
+    CHECK_EQ(engine_editor_vfs_read(session, "pack.toml", NULL, 0U, &bytes), ENGINE_EDITOR_NOT_FOUND);
+    engine_editor_destroy(session);
+    return 0;
+}
+
+static int TestEditorRenderer(engine_editor_session_t* session, engine_editor_session_t* attached) {
+    char reply[32];
+    size_t written = 0;
+    CHECK_EQ(engine_editor_exec_command(attached, "editor.renderer gpu", reply, sizeof(reply), &written),
+             ENGINE_EDITOR_INVALID_STATE);
+    CHECK_EQ(engine_editor_exec_command(session, "editor.renderer", reply, sizeof(reply), &written), ENGINE_EDITOR_OK);
+    CHECK(strcmp(reply, "software") == 0);
+    CHECK_EQ(engine_editor_exec_command(session, "editor.renderer unknown", reply, sizeof(reply), &written),
+             ENGINE_EDITOR_INVALID_ARGUMENT);
+#if defined(EDITOR_FFI_TEST_GPU)
+    CHECK_EQ(engine_editor_exec_command(session, "editor.renderer gpu", reply, sizeof(reply), &written),
+             ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_exec_command(session, "editor.renderer", reply, sizeof(reply), &written), ENGINE_EDITOR_OK);
+    CHECK(strcmp(reply, "gpu") == 0);
+    uint32_t w = 320, h = 180;
+    uint8_t pixels[320U * 180U * 4U] = {0};
+    CHECK_EQ(engine_editor_render_rgba(session, pixels, sizeof(pixels) - 1U, &w, &h), ENGINE_EDITOR_BUFFER_TOO_SMALL);
+    CHECK_EQ(engine_editor_render_rgba(session, pixels, sizeof(pixels), &w, &h), ENGINE_EDITOR_OK);
+    CHECK(pixels[3] == 255U && memcmp(pixels, pixels + 4, sizeof(pixels) - 4U) != 0);
+    w = 160;
+    h = 90;
+    CHECK_EQ(engine_editor_render_rgba(session, pixels, sizeof(pixels), &w, &h), ENGINE_EDITOR_OK);
+#endif
+    CHECK_EQ(engine_editor_exec_command(session, "editor.renderer software", reply, sizeof(reply), &written),
+             ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_exec_command(session, "editor.renderer", reply, sizeof(reply), &written), ENGINE_EDITOR_OK);
+    CHECK(strcmp(reply, "software") == 0);
+    return 0;
+}
+
+static int TestInputEdges(engine_editor_session_t* session, engine_editor_session_t* attached) {
+    char buf[512];
+    size_t written = 0;
+    CHECK_EQ(engine_editor_exec_command(attached, "editor.input 16", buf, sizeof(buf), &written),
+             ENGINE_EDITOR_INVALID_STATE);
+    CHECK_EQ(engine_editor_exec_command(session, "editor.input 16", buf, sizeof(buf), &written), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_step_ticks(session, 2U), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_query_domain_json(session, "state", buf, sizeof(buf), &written), ENGINE_EDITOR_OK);
+    CHECK(strstr(buf, "\"ticks\":1") && strstr(buf, "\"player_score\":0"));
+    CHECK_EQ(engine_editor_exec_command(session, "score_player", buf, sizeof(buf), &written), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_exec_command(session, "editor.input -1", buf, sizeof(buf), &written),
+             ENGINE_EDITOR_INVALID_ARGUMENT);
+    CHECK_EQ(engine_editor_exec_command(session, "editor.input 4294967296", buf, sizeof(buf), &written),
+             ENGINE_EDITOR_INVALID_ARGUMENT);
+    CHECK_EQ(engine_editor_exec_command(session, "editor.input 16", buf, sizeof(buf), &written), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_step_ticks(session, 1U), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_query_domain_json(session, "state", buf, sizeof(buf), &written), ENGINE_EDITOR_OK);
+    CHECK(strstr(buf, "\"player_score\":1"));
+    CHECK_EQ(engine_editor_exec_command(session, "editor.input 0", buf, sizeof(buf), &written), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_step_ticks(session, 1U), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_exec_command(session, "editor.input 16", buf, sizeof(buf), &written), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_step_ticks(session, 1U), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_query_domain_json(session, "state", buf, sizeof(buf), &written), ENGINE_EDITOR_OK);
+    CHECK(strstr(buf, "\"player_score\":0"));
+    return 0;
+}
+
 static int TestStandaloneAndAttachedWithGame(const char* module_path, const char* pack_path) {
     engine_editor_config_t cfg = {0};
     cfg.abi_version = ENGINE_EDITOR_ABI_VERSION;
@@ -385,6 +486,19 @@ static int TestStandaloneAndAttachedWithGame(const char* module_path, const char
     CHECK(engine_editor_vfs_read(exp_s, "pack.toml", exp_buf, sizeof(exp_buf), &exp_len) == ENGINE_EDITOR_OK &&
           exp_len > 0U);
     engine_editor_destroy(exp_s);
+
+    exp_cfg.pack_path = "preview:{\"disc\":\"editor_ffi_test_override_pack.zip\","
+                        "\"pack\":[\"editor_ffi_test_override_pack.zip\"]}";
+    exp_s = NULL;
+    CHECK(engine_editor_create_standalone(&exp_cfg, &exp_s) == ENGINE_EDITOR_OK && exp_s);
+    CHECK_EQ(engine_editor_vfs_read(exp_s, "disc/pack.toml", NULL, 0U, &exp_len), ENGINE_EDITOR_OK);
+    CHECK_EQ(engine_editor_vfs_read(exp_s, "mods/.pack_order", exp_buf, sizeof(exp_buf), &exp_len), ENGINE_EDITOR_OK);
+    CHECK(exp_len == strlen("mods/studio.override\n") && memcmp(exp_buf, "mods/studio.override\n", exp_len) == 0);
+    CHECK_EQ(engine_editor_vfs_read(exp_s, "mods/studio.override/assets/custom/widget.json", exp_buf, sizeof(exp_buf),
+                                    &exp_len),
+             ENGINE_EDITOR_OK);
+    CHECK(exp_len == strlen(asset) && memcmp(exp_buf, asset, exp_len) == 0);
+    engine_editor_destroy(exp_s);
     (void)remove(zip);
     CHECK_EQ(engine_editor_vfs_clear_override(attached, "assets/custom/widget.json"), ENGINE_EDITOR_OK);
 
@@ -411,6 +525,8 @@ static int TestStandaloneAndAttachedWithGame(const char* module_path, const char
 
     CHECK_EQ(TestPrototypesAndLuau(attached), 0);
     CHECK_EQ(TestRenderPieDocAndReflect(standalone), 0);
+    CHECK_EQ(TestInputEdges(standalone, attached), 0);
+    CHECK_EQ(TestEditorRenderer(standalone, attached), 0);
     CHECK_EQ(engine_editor_detach(attached), ENGINE_EDITOR_OK);
     CHECK_EQ(engine_editor_step_ticks(attached, 1U), ENGINE_EDITOR_INVALID_STATE);
     engine_editor_destroy(attached);
@@ -438,6 +554,7 @@ int main(int argc, char** argv) {
         (void)fputs(" <game_module_path> <pack_path>\n", stderr);
         return 2;
     }
+    if (TestStandaloneDiscSource(pack_path) != 0) return 1;
     if (TestStandaloneAndAttachedWithGame(module_path, pack_path) != 0) return 1;
     (void)puts("editor_ffi_c_test: PASS");
     return 0;

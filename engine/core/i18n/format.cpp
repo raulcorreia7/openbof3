@@ -1,7 +1,8 @@
 #include <engine/core/i18n/format.hpp>
 #include <engine/core/i18n/plural.hpp>
+#include <engine/core/strings.hpp>
 
-#include <charconv>
+#include <algorithm>
 #include <vector>
 
 namespace core::i18n {
@@ -22,27 +23,7 @@ struct PluralBranch {
 }
 
 [[nodiscard]] bool ValidArgName(StrView name) noexcept {
-    if (name.empty()) return false;
-    for (const c8 ch : name) {
-        if (!IsIdentChar(ch)) return false;
-    }
-    return true;
-}
-
-[[nodiscard]] Opt<i64> ParseI64Exact(StrView text) noexcept {
-    if (text.empty()) return std::nullopt;
-    i64 value = 0;
-    const auto* end = text.data() + text.size();
-    const auto [ptr, ec] = std::from_chars(text.data(), end, value);
-    if (ec != std::errc{} || ptr != end) return std::nullopt;
-    return value;
-}
-
-[[nodiscard]] const FormatArg* FindArg(Span<const FormatArg> args, StrView name) noexcept {
-    for (const auto& arg : args) {
-        if (arg.name == name) return &arg;
-    }
-    return nullptr;
+    return !name.empty() && std::ranges::all_of(name, IsIdentChar);
 }
 
 // Finds the matching '}' for a '{' at open_brace, skipping escaped \${, \#, and \} sequences.
@@ -92,7 +73,7 @@ struct PluralBranch {
         PluralBranch branch{};
         branch.body = body;
         if (selector.starts_with('=')) {
-            const auto parsed = ParseI64Exact(selector.substr(1u));
+            const auto parsed = ParseIntegerExact<i64>(selector.substr(1u));
             if (!parsed) return false;
             branch.is_exact = true;
             branch.exact_value = *parsed;
@@ -134,9 +115,10 @@ struct PluralBranch {
     usize pos = 0u;
     while (pos < pattern.size()) {
         if (pattern[pos] == '\\') {
-            if (pos + 2u < pattern.size() && pattern[pos + 1u] == '$' && pattern[pos + 2u] == '{') {
-                if (out != nullptr) out->append("${");
-                pos += 3u;
+            constexpr StrView kEscapedPlaceholder = "\\${";
+            if (pattern.substr(pos).starts_with(kEscapedPlaceholder)) {
+                if (out != nullptr) out->append(kEscapedPlaceholder.substr(1u));
+                pos += kEscapedPlaceholder.size();
                 continue;
             }
             if (pos + 1u < pattern.size() && (pattern[pos + 1u] == '#' || pattern[pos + 1u] == '}')) {
@@ -162,11 +144,12 @@ struct PluralBranch {
             pos = close + 1u;
 
             const usize comma = expr.find(',');
+            const StrView arg_name = core::TrimAscii(expr.substr(0u, comma));
+            if (!ValidArgName(arg_name)) return false;
+            const auto arg = out == nullptr ? args.end() : std::ranges::find(args, arg_name, &FormatArg::name);
+            if (out != nullptr && arg == args.end()) return false;
             if (comma == StrView::npos) {
-                if (!ValidArgName(expr)) return false;
                 if (out != nullptr) {
-                    const FormatArg* arg = FindArg(args, expr);
-                    if (arg == nullptr) return false;
                     if (arg->kind == FormatArg::Kind::String) {
                         out->append(arg->string_value);
                     } else {
@@ -176,8 +159,6 @@ struct PluralBranch {
                 continue;
             }
 
-            const StrView arg_name = core::TrimAscii(expr.substr(0u, comma));
-            if (!ValidArgName(arg_name)) return false;
             const StrView rest = expr.substr(comma + 1u);
             const usize second_comma = rest.find(',');
             if (second_comma == StrView::npos) return false;
@@ -195,8 +176,7 @@ struct PluralBranch {
             }
 
             if (out != nullptr) {
-                const FormatArg* arg = FindArg(args, arg_name);
-                if (arg == nullptr || arg->kind != FormatArg::Kind::Int) return false;
+                if (arg->kind != FormatArg::Kind::Int) return false;
                 const PluralBranch* selected = SelectBranch(branches, locale, arg->int_value);
                 if (selected == nullptr) return false;
                 if (!FormatSegment(selected->body, locale, args, arg->int_value, depth + 1u, out)) return false;

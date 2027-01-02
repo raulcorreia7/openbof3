@@ -93,17 +93,32 @@ public:
 
 private:
     void CheckBattleOutcome();
+    void FinishBattle(BattleOutcome outcome);
+    [[nodiscard]] bool RollPartyEscape();
     void HandleEnemyDefeat(Combatant& enemy);
     void RollEnemyDrops(Combatant& enemy);
     void ResetRoundTransients() noexcept;
-    void RescaleCombatant(Combatant& c) const noexcept;
-    [[nodiscard]] BattleAction ApplyConfusionOrBerserkRetarget(const BattleAction& action, Combatant& actor);
-    [[nodiscard]] TargetHitRecord ExecutePhysicalStrike(Combatant& attacker, Combatant& target, bool force_critical,
-                                                        bool is_reprisal);
+
+    [[nodiscard]] BattleAction ApplyConfusionOrBerserkRetarget(const BattleAction& action, const Combatant& actor);
+    [[nodiscard]] TargetSpec ChooseForcedTarget(const Combatant& actor, TargetSpec fallback);
+    void ExecuteCommand(Combatant& actor, const BattleAction& action, BattleTurnResult& result);
+    void ExecuteAttack(Combatant& actor, const BattleAction& action, BattleTurnResult& result);
+    void ExecuteAbility(Combatant& actor, const BattleAction& action, BattleTurnResult& result);
+    void ApplySpellReactions(const Combatant& actor, u16 element_mask, BattleTurnResult& result);
+    void TryReprisal(Combatant& counterattacker, Combatant& initiator, BattleTurnResult& result);
+    [[nodiscard]] bool ResolveLethalStrike(Combatant& target);
+    enum class StrikeKind : u8 { Normal, Critical, Reprisal };
+    [[nodiscard]] TargetHitRecord ExecutePhysicalStrike(Combatant& attacker, Combatant& target, StrikeKind kind);
     [[nodiscard]] bool TryExecuteEscape(Combatant& actor);
     [[nodiscard]] bool ExecuteDragonAccession(Combatant& actor, Span<const u8> genes, BattleTurnResult& out);
     void CancelTurnSlot(u32 slot) noexcept;
-    void DispatchLuauEvent(StrView name, Span<const std::pair<StrView, sim::LuauScalar>> fields) const;
+
+    void TickCountdowns(RoundEndSummary& summary);
+    void RecoverStatus(CombatantSide side, u16 status, u32& count);
+    void ApplyRoundHP(Combatant& member, i64 hp);
+    void ApplyPoison(RoundEndSummary& summary);
+    void ApplyRegeneration(RoundEndSummary& summary);
+    void ApplyDragonUpkeep(RoundEndSummary& summary);
 
     BattleState m_state{};
     sim_rules::RuleEngine m_rules{};

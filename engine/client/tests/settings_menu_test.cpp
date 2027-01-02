@@ -128,7 +128,7 @@ TEST_CASE("menu_registry: ordering, PageBuilder, cycle-safe ancestors, search, a
            sreg.FindContribution("p.tweak")->title == "Modern Bloom"));
 }
 
-TEST_CASE("settings_test: subscriptions, retired keys, TOML round-trip, bounds, and unknown key preservation") {
+TEST_CASE("settings_test: subscriptions, retired keys, TOML round-trip and bounds") {
     SettingsRegistry breg = SettingsRegistry::WithBuiltins();
     std::vector<Str> v_ev;
     const u64 vt = breg.Subscribe("video.", [&](StrView id) { v_ev.emplace_back(id); });
@@ -172,8 +172,46 @@ TEST_CASE("settings_test: subscriptions, retired keys, TOML round-trip, bounds, 
            cl.audio.volume == doctest::Approx(kMaxAudioVolume) && cl.ui.ui_scale_percent == kMaxUiScalePercent &&
            cl.ui.ui_font_scale == 75 && cl.assist.currency_multiplier == kMaxAssistMultiplier &&
            cl.assist.max_level == kUnlockedMaxLevel));
+}
 
-    // Dynamic owned specs + unknown TOML key preservation.
+TEST_CASE("settings_test: menu saves preserve unknown keys and exclude startup overrides") {
+    const auto& breg = DefaultSettingsRegistry();
+    Str err;
+    constexpr StrView kProfile = R"([video]
+precise_geometry = false
+depth_of_field = "subtle"
+water_effects = "off"
+light_intensity = 83
+[gameplay]
+fast_forward_speed = 2
+[custom]
+title = "Keep this"
+)";
+    ClientSettings opened{};
+    REQUIRE(ParseSettingsToml(kProfile, opened));
+    constexpr int kLaunchSpeed = 4;
+    opened.gameplay.fast_forward_speed = kLaunchSpeed;
+    auto adjusted = opened;
+    adjusted.audio.volume = 0.5f;
+    adjusted.ui.high_contrast = true;
+    const auto changed = UpdateSettingsToml(kProfile, opened, adjusted);
+    REQUIRE(changed);
+    ClientSettings reloaded{};
+    bool tuned = false;
+    REQUIRE(ParseSettingsToml(*changed, breg, reloaded, &err, &tuned));
+    CHECK((tuned && reloaded.video == opened.video && reloaded.audio.volume == 0.5f));
+    CHECK((reloaded.ui.high_contrast && reloaded.gameplay.fast_forward_speed == 2));
+    CHECK(reloaded.preserved_unknown_toml == opened.preserved_unknown_toml);
+    const auto fresh = UpdateSettingsToml("", opened, adjusted);
+    REQUIRE(fresh);
+    REQUIRE(ParseSettingsToml(*fresh, breg, reloaded, &err, &tuned));
+    CHECK_FALSE(tuned);
+    CHECK_FALSE(UpdateSettingsToml("[video", opened, adjusted));
+}
+
+TEST_CASE("settings_test: owned specs preserve unknown TOML keys across round trips") {
+    SettingsRegistry breg = SettingsRegistry::WithBuiltins();
+    Str err;
     REQUIRE(breg.RegisterOwnedSpec({.id = "mod_alpha.preset",
                                     .kind = SettingKind::Choice,
                                     .choices = {{"normal", "Normal", 0}, {"turbo", "Turbo", 1}},

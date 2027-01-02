@@ -103,6 +103,29 @@ const GameModuleApi* GetPlayModule() {
     return &api;
 }
 
+TEST_CASE("engine_contract: frame and scene arenas commit on demand within configured reserves") {
+    SimRuntime world;
+    GameHost host{world};
+    const auto& svc = host.Services();
+    auto& frame = world.FrameArena().Current();
+    auto& scene = world.SceneArena();
+    constexpr usize kScale = ENGINE_SIM_ARENA_SCALE;
+    CHECK(frame.Reserved() == kScale * kDefaultFrameReservePerBuffer);
+    CHECK(world.FrameArena().Previous().Reserved() == frame.Reserved());
+    CHECK(scene.Reserved() == kScale * kDefaultAreaReserveBytes);
+    CHECK((frame.Committed() == 0u && scene.Committed() == 0u));
+
+    // Fill the original reserves without touching every page, then cross each boundary via the ABI.
+    REQUIRE(frame.AllocBytesNoZero(kDefaultFrameReservePerBuffer) != nullptr);
+    REQUIRE(scene.AllocBytesNoZero(kDefaultAreaReserveBytes) != nullptr);
+    CHECK((svc.frame_alloc(svc.host, 1u, 1u) != nullptr) == (kScale > 1u));
+    CHECK((svc.scene_alloc(svc.host, 1u, 1u) != nullptr) == (kScale > 1u));
+    CHECK(svc.frame_alloc(svc.host, frame.Reserved() - frame.Used() + 1u, 1u) == nullptr);
+    CHECK(svc.scene_alloc(svc.host, scene.Reserved() - scene.Used() + 1u, 1u) == nullptr);
+    svc.scene_reset(svc.host, "test", true);
+    CHECK(scene.Committed() == 0u);
+}
+
 TEST_CASE("engine_contract: abi validation, static lifecycle, event bus, prefix compat, and play storage") {
     SimRuntime world;
     GameHost host{world};
@@ -234,7 +257,106 @@ TEST_CASE("engine_contract: aura pages copy valid rows atomically and reject mal
     CHECK(submit(svc.host, nullptr, 0u) == 1u);
 }
 
-TEST_CASE("engine_contract: draw_2d, v1.1 subtables, LRU caches, exec_dev_command, and submit_draw_meta") {
+TEST_CASE("engine_contract: submitted material maps outlive an idle texture under cache pressure") {
+    SimRuntime world;
+    GameHost host{world};
+    REQUIRE(host.LoadStatic(&GetPlayModule));
+    const contract::HostServices hs{&host.Services()};
+    auto& br = world.Bridge();
+    const std::array<u8, 4> dummy{};
+    EngineDrawMeta item{};
+    item.struct_size = sizeof(item);
+    br.texture_cache.max_entries = 4u;
+    for (u64 id = 1u; id <= 4u; ++id) {
+        REQUIRE(hs.Render().UploadTexture({id, 1u, 1u, dummy.data(), 4u, true}));
+    }
+    item.normal_tex_id = 1u;
+    item.orm_tex_id = 2u;
+    item.emissive_tex_id = 3u;
+    REQUIRE(hs.Render().SubmitDrawMeta(&item, 1u));
+    REQUIRE(hs.Render().UploadTexture({5u, 1u, 1u, dummy.data(), 4u, true}));
+    CHECK_FALSE(br.texture_cache.by_id.contains(4u));
+    CHECK(br.texture_cache.by_id.size() == 4u);
+}
+
+TEST_CASE("engine_contract: resubmitted meshes track edits to geometry and material in reused buffers") {
+    SimRuntime world;
+    GameHost host{world};
+    REQUIRE(host.LoadStatic(&GetPlayModule));
+    const contract::HostServices hs{&host.Services()};
+    auto& br = world.Bridge();
+    constexpr u32 kLastVertex = 256u;
+    std::array<EngineVertex, kLastVertex + 1u> vertices{};
+    vertices.front().color = {2, 4, 16, 1};
+    vertices[1].position.x = 1.0f;
+    vertices.back().position.y = 1.0f;
+    std::array<u32, 3> indices{0u, 1u, kLastVertex};
+    EngineMesh m{};
+    m.vertices = vertices.data();
+    m.vertex_count = vertices.size();
+    m.indices = indices.data();
+    m.index_count = indices.size();
+    REQUIRE(hs.Render().DrawMeshes(&m, 1u));
+    m.palette_id = 12u;
+    m.palette_row = 4u;
+    m.flash = true;
+    REQUIRE(hs.Render().DrawMeshes(&m, 1u));
+    auto& meshes = br.frame.world_meshes;
+    REQUIRE(meshes.size() == 1u);
+    CHECK((meshes[0].palette_id == 12u && meshes[0].palette_row == 4u && meshes[0].flash));
+    vertices.back().position.y = 2.0f;
+    indices = {0u, kLastVertex, 1u};
+    REQUIRE(hs.Render().DrawMeshes(&m, 1u));
+    CHECK((meshes[0].vertices.back().position.y == 2.0f && meshes[0].indices.back() == 1u));
+    vertices.back().color.r = 16.5f;
+    CHECK_FALSE(hs.Render().DrawMeshes(&m, 1u));
+    CHECK(meshes.empty());
+
+    vertices.back().color.r = 1.0f;
+    br.track_retired_meshes = true;
+    const u64 mh = hs.Render().CreateMesh(m);
+    REQUIRE(mh != 0u);
+    hs.Render().DestroyMesh(mh);
+    CHECK((br.retained_meshes.empty() && br.retired_mesh_ids == std::vector<u64>{mh}));
+}
+
+TEST_CASE("engine_contract: hosts without UI consumers retain play and frame HUD services") {
+    SimRuntime world;
+    world.Bridge().collect_ui_commands = false;
+    GameHost host{world};
+    REQUIRE(host.LoadStatic(&GetPlayModule));
+    const auto& services = host.Services();
+    CHECK((services.ui == nullptr && (services.capability_flags & contract::kServiceCapUI) == 0u));
+    CHECK_FALSE(contract::HostServices{&services}.UI().ShowScreen("preview"));
+    CHECK_FALSE(engine_supports_ui_actions(&services));
+    CHECK_FALSE(engine_supports_replaced_ui_screens(&services));
+    CHECK_FALSE(engine_supports_ui_draw_text(&services));
+    CHECK(engine_supports_frame_hud(&services));
+    host.Tick(1.0 / 60.0);
+    CHECK(PlayStorage(&services)->ticks == 1u);
+}
+
+TEST_CASE("engine_contract: UI bindings own their strings and clear prior values after consumption") {
+    SimRuntime world;
+    GameHost host{world};
+    REQUIRE(host.LoadStatic(&GetPlayModule));
+    const contract::HostServices hs{&host.Services()};
+    auto& commands = world.Bridge().frame.ui_commands;
+    Str text = "A label stored across the module boundary";
+    REQUIRE(hs.UI().SetValue("preview.label", {contract::kUIText, false, 0, 0.0, text.c_str()}));
+    text[0] = 'B';
+    REQUIRE(commands.bindings.size() == 1u);
+    CHECK(commands.bindings[0].text == "A label stored across the module boundary");
+    commands.ClearBindings();
+    CHECK(commands.bindings.empty());
+    REQUIRE(hs.UI().SetValue("preview.count", {contract::kUIInt, false, 7, 0.0, nullptr}));
+    REQUIRE(commands.bindings.size() == 1u);
+    const auto& binding = commands.bindings.front();
+    CHECK((binding.kind == UIBindingUpdate::Kind::Int && binding.key == "preview.count" && binding.integer == 7));
+    CHECK(binding.text.empty());
+}
+
+TEST_CASE("engine_contract: draw_2d, v1.1 subtables, exec_dev_command, and submit_draw_meta") {
     SimRuntime world;
     GameHost host{world};
     auto& br = world.Bridge();
@@ -253,7 +375,7 @@ TEST_CASE("engine_contract: draw_2d, v1.1 subtables, LRU caches, exec_dev_comman
     EngineDrawList bad_l{list.clear_color, &nan_q, 1u};
     CHECK_FALSE((svc.draw_2d(svc.host, &bad_l) || svc.draw_2d(svc.host, nullptr)));
 
-    // v1.1 texture overflow/pitch guards, overbright mesh [0..16], retained mesh, LRU eviction.
+    // v1.1 texture overflow/pitch guards.
     const std::array<u8, 64> dummy{};
     for (auto [w, h, fmt, align] :
          std::array{std::tuple{0x80000000u, 0x80000000u, ENGINE_TEXTURE_FORMAT_RGBA8, u16{1u}},
@@ -263,31 +385,6 @@ TEST_CASE("engine_contract: draw_2d, v1.1 subtables, LRU caches, exec_dev_comman
         bt.row_pitch_align = align;
         CHECK_FALSE(hs.Render().UploadTexture(bt));
     }
-    const EngineVertex mv[3] = {{{0, 0, 0}, {0, 0}, {2, 4, 16, 1}, {0, 1, 0}},
-                                {{1, 0, 0}, {1, 0}, {1, 1, 1, 1}, {0, 1, 0}},
-                                {{0, 1, 0}, {0, 1}, {1, 1, 1, 1}, {0, 1, 0}}};
-    const u32 mi[3]{0, 1, 2};
-    EngineMesh m{};
-    m.vertices = mv;
-    m.vertex_count = 3u;
-    m.indices = mi;
-    m.index_count = 3u;
-    REQUIRE(hs.Render().DrawMeshes(&m, 1u));
-    EngineVertex tb = mv[0];
-    tb.color.r = 16.5f;
-    EngineMesh bm = m;
-    bm.vertices = &tb;
-    bm.vertex_count = 1u;
-    bm.indices = nullptr;
-    bm.index_count = 0u;
-    CHECK_FALSE(hs.Render().DrawMeshes(&bm, 1u));
-
-    br.track_retired_meshes = true;
-    const u64 mh = hs.Render().CreateMesh(m);
-    REQUIRE(mh != 0u);
-    hs.Render().DestroyMesh(mh);
-    CHECK((br.retained_meshes.empty() && br.retired_mesh_ids == std::vector<u64>{mh}));
-
     // submit_draw_meta validation & backward compatibility.
     EngineDrawMeta item{};
     item.struct_size = static_cast<u32>(sizeof(EngineDrawMeta));
@@ -323,6 +420,9 @@ TEST_CASE("engine_contract: draw_2d, v1.1 subtables, LRU caches, exec_dev_comman
     EngineServices old_s = svc;
     old_s.render = &old_r;
     CHECK_FALSE(contract::SupportsDrawMeta(&old_s));
+    Str reply = "stale";
+    CHECK_FALSE(host.QueryDomainJson("world", reply));
+    CHECK(reply.empty());
     host.Unload();
 
     // v1.1 exec_dev_command single-invocation oversized reply guard.
@@ -337,6 +437,13 @@ TEST_CASE("engine_contract: draw_2d, v1.1 subtables, LRU caches, exec_dev_comman
         a.on_load = &PlayLoad;
         a.on_unload = &PlayUnload;
         a.on_tick = &PlayTick;
+        a.query_domain_json = [](const EngineServices*, EngineStrView c, char* out, usize cap, usize* size) {
+            const StrView domain{c.utf8, c.size};
+            if (domain == "unknown") return false;
+            *size = domain == "growing" ? cap + 1u : 8192u;
+            if (cap >= *size) std::memset(out, 'Q', *size);
+            return true;
+        };
         a.exec_dev_command = [](const EngineServices*, EngineStrView c, char* o, usize cap, usize* sz) {
             ++g_calls;
             const usize len = (StrView{c.utf8, c.size} == "ok") ? 8192u : 131072u;
@@ -348,7 +455,13 @@ TEST_CASE("engine_contract: draw_2d, v1.1 subtables, LRU caches, exec_dev_comman
     }();
     g_calls = 0u;
     REQUIRE(host.LoadStatic([] { return &v11_mod; }));
-    Str reply;
+    REQUIRE(host.QueryDomainJson("large", reply));
+    CHECK(reply == Str(8192u, 'Q'));
+    CHECK_FALSE(host.QueryDomainJson("growing", reply));
+    CHECK(reply.empty());
+    bool visited = false;
+    CHECK_FALSE(host.VisitDomainJson("unknown", [&](StrView) { visited = true; }));
+    CHECK_FALSE(visited);
     CHECK((host.ExecDevCommand("ok", reply) && reply.size() == 8192u && g_calls == 1u));
     CHECK((!host.ExecDevCommand("huge", reply) && reply.empty() && g_calls == 2u));
     host.Unload();

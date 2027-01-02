@@ -1,3 +1,4 @@
+#include <engine/core/bytes.hpp>
 #include <engine/core/format/format.hpp>
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/random/rng.hpp>
@@ -29,11 +30,6 @@ constexpr core::u32 kMaxHostRngStreams = 4096u;
 constexpr core::usize kMaxPayloadSectionBytes = core::usize{64} * 1024u * 1024u;
 
 thread_local core::u32 t_resimulation_depth = 0u;
-
-void AppendBytesSection(std::vector<core::byte>& out, core::ByteSpan bytes) {
-    core::AppendLe(out, static_cast<core::u32>(bytes.size()));
-    out.insert(out.end(), bytes.begin(), bytes.end());
-}
 
 [[nodiscard]] bool ReadBytesSection(core::ByteReader& reader, std::vector<core::byte>& out) {
     const auto len = reader.Le<core::u32>();
@@ -97,9 +93,9 @@ void EncodeSnapshotEnvelopeInto(core::u64 tick, core::u32 schema_version, core::
     const auto id_bytes = std::as_bytes(std::span{identity.digest});
     out.insert(out.end(), id_bytes.begin(), id_bytes.end());
 
-    AppendBytesSection(out, module_bytes);
-    AppendBytesSection(out, host_rng_state);
-    AppendBytesSection(out, mod_storage_bytes);
+    core::AppendLengthPrefixed<core::u32>(out, module_bytes);
+    core::AppendLengthPrefixed<core::u32>(out, host_rng_state);
+    core::AppendLengthPrefixed<core::u32>(out, mod_storage_bytes);
 }
 
 [[nodiscard]] bool DecodeSnapshotEnvelope(core::ByteSpan encoded, RestoredSnapshot& out) {

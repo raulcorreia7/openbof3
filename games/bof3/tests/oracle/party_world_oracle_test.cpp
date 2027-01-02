@@ -1315,6 +1315,25 @@ version = 1
     CHECK(stepper.State().mode == DialogueStepMode::Finished);
     CHECK(stepper.State().selected_choice == 1);
 
+    REQUIRE(i18n_cat
+                .ApplyModToml(R"(version = 1
+[game.dialogue.area003]
+8 = "Nova{NEWLINE}linha{PAGE}Fim{END}"
+)")
+                .has_value());
+    DialoguePrototype imported{
+        .id = "dlg_area003_8", .area_path = dproto.area_path, .message_slot = 8u, .text = "First\fLast"};
+    REQUIRE(stepper.Start(imported));
+    CHECK(stepper.State().translated);
+    CHECK(stepper.CurrentPageFullText() == "Nova\nlinha");
+    stepper.Confirm();
+    stepper.Confirm();
+    CHECK(stepper.CurrentPageFullText() == "Fim");
+    imported.text = "Short";
+    REQUIRE(stepper.Start(imported));
+    CHECK_FALSE(stepper.State().translated);
+    CHECK(stepper.CurrentPageFullText() == imported.text);
+
     // Strict --vanilla bypass preserves retail text & choices byte-for-byte verbatim.
     stepper.SetVanillaBypass(true);
     CHECK(stepper.IsVanillaBypass());
@@ -1459,6 +1478,28 @@ TEST_CASE("Real-Disc Differential Oracle (BOF3_DISC): compiled catalog vs bof3-d
     SeedRosterFromCatalog(sim, catalog);
     CHECK(sim.roster[0u].name == "Ryu");
     CHECK(sim.roster[0u].base_stats.max_hp > 0);
+
+    // Compare the seeded rates with STATUS.EMI through the decompiled record layout.
+    constexpr usize kCharacterTable = 0x1B114u;
+    const auto status = disc->ReadFile("BIN/ETC/STATUS.EMI");
+    REQUIRE(status.has_value());
+    for (const auto& proto : catalog.Characters().All()) {
+        if (!proto.active) continue;
+        const auto* member = sim.FindCharacterById(proto.retail_index);
+        REQUIRE(member != nullptr);
+        const usize offset = kCharacterTable + member->record_slot * sizeof(Character);
+        REQUIRE(offset + sizeof(Character) <= status->size());
+        Character source{};
+        std::memcpy(&source, status->data() + offset, sizeof(source));
+        REQUIRE(source.character_id == proto.retail_index);
+        CHECK(member->willpower == source.willpower);
+        CHECK(member->base_stats.willpower == source.stats.willpower);
+        CHECK(member->base_stats.surprise_chance == source.stats.surprise_chance);
+        CHECK(member->base_stats.reprisal_chance == source.stats.reprisal_chance);
+        CHECK(member->base_stats.critical_chance == source.stats.critical_chance);
+        CHECK(member->base_stats.evasion == source.stats.evasion);
+        CHECK(member->base_stats.accuracy == source.stats.accuracy);
+    }
 
     // Cross-check every compiled retail weapon, armor, and accessory through Char_RebuildStats.
     for (const auto& w : catalog.Weapons().All()) {

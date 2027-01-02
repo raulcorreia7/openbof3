@@ -20,6 +20,8 @@ bool RestoreLowGuestRam(std::span<const u8> bytes) noexcept;
 void ClearResidentRegions() noexcept;
 void RegisterResidentRegion(u8* host_base, usize size) noexcept;
 void SetStaticImageAnchor(const void* anchor) noexcept;
+// Compatibility of suspended native frames depends on the linked image, independent of its load address.
+[[nodiscard]] u64 NativeImageLayout(uptr anchor) noexcept;
 
 inline bool InRam(u32 address) {
     return address - kRamBase < kRamSize;

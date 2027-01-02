@@ -6,6 +6,7 @@
 
 namespace bof3 {
 
+inline constexpr StrView kCookedPackId{"bof3.cooked"};
 inline constexpr u32 kCookedEnemyAnimShardSize = 64u;
 inline constexpr StrView kCookedHeaderPath{"cooked/bof3/header.bin"};
 inline constexpr StrView kCookedCatalogPath{"cooked/bof3/catalog.bin"};

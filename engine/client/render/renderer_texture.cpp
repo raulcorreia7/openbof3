@@ -1,10 +1,14 @@
-#include <engine/core/checked.hpp>
+#include <engine/core/asset_store.hpp>
+#include <engine/core/math/pixel_simd.hpp>
 
 #include "renderer_internal.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstring>
 #include <limits>
+#include <utility>
 
 namespace client::internal {
 
@@ -209,6 +213,27 @@ constexpr f32 kCellBorderInnerEdge = 0.88f;
     return std::clamp(a * border, 0.0f, 1.0f);
 }
 
+[[nodiscard]] bool ValidTextureChain(UVec2 extent, ByteSpan data, TextureFormat format,
+                                     Span<const core::DecodedTextureMip> mips) noexcept {
+    constexpr u32 kRgbaBytesPerPixel = 4u;
+    constexpr u32 kR8BytesPerPixel = 1u;
+    const u32 bpp = format == TextureFormat::R8Unorm ? kR8BytesPerPixel : kRgbaBytesPerPixel;
+    const u64 pixels = u64{extent.x} * extent.y;
+    if (pixels == 0u || pixels > std::numeric_limits<u32>::max() / bpp || pixels * bpp != data.size()) return false;
+    if (mips.empty()) return true;
+    if (format != TextureFormat::RGBA8Unorm ||
+        std::cmp_greater_equal(mips.size(), std::bit_width(std::max(extent.x, extent.y)))) {
+        return false;
+    }
+    for (const auto& mip : mips) {
+        extent = {std::max(1u, extent.x / 2u), std::max(1u, extent.y / 2u)};
+        if (mip.width != extent.x || mip.height != extent.y || mip.rgba8.size() != extent.x * extent.y * bpp) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 void BuildProceduralParticleAtlasRgba8(std::vector<byte>& out_rgba, u32& out_w, u32& out_h) {
@@ -240,11 +265,12 @@ void BuildProceduralParticleAtlasRgba8(std::vector<byte>& out_rgba, u32& out_w, 
     }
 }
 
-bool Texture::Resize(Device& device, UVec2 extent, bool target, TextureFormat next_format) {
-    if (handle && size == extent && format == next_format) return true;
+bool Texture::Resize(Device& device, UVec2 extent, bool target, TextureFormat next_format, u32 levels) {
+    if (handle && size == extent && format == next_format && mip_levels == levels) return true;
     if (handle) device.DestroyTexture(handle);
     cached_key = {};
-    handle = device.CreateTexture({extent.x, extent.y, 1, next_format, target ? "capture" : "image", target, !target});
+    handle =
+        device.CreateTexture({extent.x, extent.y, levels, next_format, target ? "capture" : "image", target, !target});
     if (!device.Valid(handle)) {
         handle = {};
         size = {};
@@ -253,28 +279,26 @@ bool Texture::Resize(Device& device, UVec2 extent, bool target, TextureFormat ne
     }
     size = extent;
     format = next_format;
+    mip_levels = levels;
     return true;
 }
 
-bool Texture::UploadAsset(Device& device, TextureAssetKey key, UVec2 extent, ByteSpan data, TextureFormat next_format) {
-    constexpr u32 kRgbaBytesPerPixel = 4u;
-    constexpr u32 kR8BytesPerPixel = 1u;
-    const u32 bpp = next_format == TextureFormat::R8Unorm ? kR8BytesPerPixel : kRgbaBytesPerPixel;
-    const auto pixels = core::CheckedMul(u64{extent.x}, u64{extent.y});
-    if (!pixels || *pixels == 0u) return false;
-    const auto expected = core::CheckedMul(*pixels, u64{bpp});
-    if (!expected || *expected > std::numeric_limits<u32>::max() || data.size() != static_cast<usize>(*expected)) {
-        return false;
-    }
-    if (key.Valid() && handle && size == extent && format == next_format && cached_key == key) {
+bool Texture::UploadAsset(Device& device, TextureAssetKey key, UVec2 extent, ByteSpan data, TextureFormat next_format,
+                          Span<const core::DecodedTextureMip> additional_mips) {
+    if (!ValidTextureChain(extent, data, next_format, additional_mips)) return false;
+    const auto levels = 1u + static_cast<u32>(additional_mips.size());
+    if (key.Valid() && handle && size == extent && format == next_format && cached_key == key && mip_levels == levels) {
         return true;
     }
-    if (!Resize(device, extent, false, next_format)) return false;
+    if (!Resize(device, extent, false, next_format, levels)) return false;
+    cached_key = {};
     const bool ok = next_format == TextureFormat::R8Unorm ? device.UploadTextureR8(handle, data)
                                                           : device.UploadTextureRgba8(handle, data);
-    if (!ok) {
-        cached_key = {};
-        return false;
+    if (!ok) return false;
+    u32 level = 1u;
+    for (const auto& mip : additional_mips) {
+        if (!device.UploadTextureRegionRgba8(handle, {0u, 0u, mip.width, mip.height, level}, mip.rgba8)) return false;
+        ++level;
     }
     cached_key = key;
     return true;
@@ -288,6 +312,195 @@ bool Texture::Upload(Device& device, const sim::RenderImage& image) {
     repeat = image.repeat;
     pixel_art = image.pixel_art;
     return true;
+}
+
+void WorldTextureSlot::Release(Device& device) {
+    if (texture.handle) device.DestroyTexture(texture.handle);
+    for (const auto& row : rows) {
+        if (row.texture.handle) device.DestroyTexture(row.texture.handle);
+    }
+    *this = {};
+}
+
+TextureHandle LookupWorldTexture(const WorldTextureMap& map, u64 id, UVec2* out_size, PaletteBinding palette) noexcept {
+    if (id == 0u) return {};
+    const auto it = map.find(id);
+    if (it == map.end()) return {};
+    const auto& slot = it->second;
+    const Texture* texture = &slot.texture;
+    if (!slot.rows.empty()) {
+        const auto row = std::ranges::find(slot.rows, palette, &IndexedTextureRow::binding);
+        if (row == slot.rows.end()) return {};
+        texture = &row->texture;
+    }
+    if (out_size != nullptr) *out_size = texture->size;
+    return texture->handle;
+}
+
+namespace {
+
+constexpr usize kCompactPaletteWidth = 16u;
+constexpr usize kPaletteWidth = 256u;
+constexpr usize kRgbaStride = 4u;
+
+[[nodiscard]] Span<const u32> PaletteColors(const sim::RenderFrameOutput& frame, PaletteBinding binding, u8 format) {
+    const auto it = std::ranges::find(frame.palettes, binding.id, &std::pair<u64, std::vector<u32>>::first);
+    if (it == frame.palettes.end()) return {};
+    const Span<const u32> colors{it->second};
+    const usize width = format == contract::kTextureFormatR8Indexed16 ? kCompactPaletteWidth : kPaletteWidth;
+    const usize start = static_cast<usize>(binding.row) * width;
+    if (start >= colors.size()) return {};
+    return colors.subspan(start, std::min(width, colors.size() - start));
+}
+
+void ExpandPalette(const sim::SceneTexture& src, Span<const u32> colors, std::vector<byte>& pixels) {
+    // The SIMD gather always addresses a full byte. Missing entries in a compact palette are transparent.
+    std::array<u32, kPaletteWidth> table{};
+    std::ranges::copy(colors, table.begin());
+    const auto layout = sim::TextureLayout(src);
+    const usize count = static_cast<usize>(src.width) * src.height;
+    pixels.resize(count * kRgbaStride);
+    const auto* indices = reinterpret_cast<const u8*>(src.rgba8.data());
+    auto* rgba = reinterpret_cast<u8*>(pixels.data());
+    if (layout.pitch == layout.row_bytes) {
+        core::ExpandClut8ToRgba8(indices, table.data(), rgba, count);
+        return;
+    }
+    for (usize y = 0u; y < src.height; ++y) {
+        core::ExpandClut8ToRgba8(indices + y * layout.pitch, table.data(), rgba + y * src.width * kRgbaStride,
+                                 src.width);
+    }
+}
+
+[[nodiscard]] bool SameImage(const Texture& texture, const sim::SceneTexture& src) noexcept {
+    return texture.handle && texture.size == UVec2{src.width, src.height} &&
+           texture.cached_key == TextureAssetKey{src.id, src.revision};
+}
+
+struct WorldTextureSync {
+    Device& device;
+    WorldTextureMap& cache;
+    const sim::RenderFrameOutput& frame;
+    std::vector<byte> pixels{};
+    bool has_indexed = false;
+    TextureSync result = TextureSync::Unchanged;
+
+    [[nodiscard]] bool UploadColor(Texture& texture, const sim::SceneTexture& src, sim::SceneTextureLayout layout) {
+        if (SameImage(texture, src)) return true;
+        ByteSpan data{src.rgba8};
+        if (layout.pitch != layout.row_bytes) {
+            pixels.resize(layout.row_bytes * src.height);
+            for (usize y = 0u; y < src.height; ++y) {
+                std::memcpy(pixels.data() + y * layout.row_bytes, data.data() + y * layout.pitch, layout.row_bytes);
+            }
+            data = pixels;
+        }
+        result = TextureSync::Uploaded;
+        return texture.UploadAsset(device, {src.id, src.revision}, {src.width, src.height}, data);
+    }
+
+    [[nodiscard]] bool Stage(usize index) {
+        const auto& src = frame.textures[index];
+        const auto layout = sim::TextureLayout(src);
+        if (layout.byte_count == 0u || layout.byte_count != src.rgba8.size() ||
+            static_cast<u64>(src.width) * src.height > std::numeric_limits<u32>::max() / kRgbaStride) {
+            return false;
+        }
+        auto& slot = cache[src.id];
+        if (src.format == contract::kTextureFormatRGBA8) {
+            if (!slot.rows.empty()) slot.Release(device);
+            if (!UploadColor(slot.texture, src, layout)) return false;
+        } else {
+            if (slot.texture.handle) slot.Release(device);
+            has_indexed = true;
+            slot.upload_index = index;
+            for (auto& row : slot.rows) row.used = false;
+        }
+        slot.revision = src.revision;
+        slot.nearest = src.nearest;
+        return true;
+    }
+
+    [[nodiscard]] bool Bind(u64 id, PaletteBinding binding) {
+        const auto it = cache.find(id);
+        if (it == cache.end() || it->second.texture.handle) return true;
+        auto& slot = it->second;
+        auto row = std::ranges::find(slot.rows, binding, &IndexedTextureRow::binding);
+        if (row != slot.rows.end() && row->used) return true;
+        if (slot.upload_index >= frame.textures.size()) return false;
+        const auto& src = frame.textures[slot.upload_index];
+        if (src.id != id) return false;
+        const auto colors = PaletteColors(frame, binding, src.format);
+        if (colors.empty()) return false;
+        if (row == slot.rows.end()) {
+            slot.rows.emplace_back().binding = binding;
+            row = std::prev(slot.rows.end());
+        }
+        row->used = true;
+        if (SameImage(row->texture, src) && std::ranges::equal(row->colors, colors)) return true;
+        ExpandPalette(src, colors, pixels);
+        // A palette edit can change the image without changing the source index plane's revision.
+        row->texture.cached_key = {};
+        if (!row->texture.UploadAsset(device, {src.id, src.revision}, {src.width, src.height}, pixels)) return false;
+        result = TextureSync::Uploaded;
+        row->colors.assign(colors.begin(), colors.end());
+        return true;
+    }
+
+    [[nodiscard]] bool BindDraws(const sim::HostBridge* bridge) {
+        const auto bind = [&](const auto& draw) { return Bind(draw.texture_id, {draw.palette_id, draw.palette_row}); };
+        if (!std::ranges::all_of(frame.world_meshes, bind) || !std::ranges::all_of(frame.world_sprites, bind))
+            return false;
+        if (bridge == nullptr) return true;
+        return std::ranges::all_of(frame.retained_mesh_draws, [&](const sim::RetainedMeshDrawCmd& draw) {
+            const auto it = bridge->retained_meshes.find(draw.mesh_handle);
+            if (it == bridge->retained_meshes.end()) return true;
+            const auto& mesh = it->second;
+            const PaletteBinding palette{mesh.palette_id, mesh.palette_row};
+            return Bind(mesh.texture_id, palette.ForDraw(draw));
+        });
+    }
+};
+
+void EvictAbsentTextures(Device& device, WorldTextureMap& cache, Span<const sim::SceneTexture> uploads) {
+    for (const auto& src : uploads) {
+        if (src.id == 0u || src.width == 0u || src.height == 0u) continue;
+        if (auto it = cache.find(src.id); it != cache.end()) it->second.seen = true;
+    }
+    for (auto it = cache.begin(); it != cache.end();) {
+        if (!it->second.seen) {
+            it->second.Release(device);
+            it = cache.erase(it);
+        } else {
+            it->second.seen = false;
+            ++it;
+        }
+    }
+}
+
+} // namespace
+
+TextureSync SyncWorldTextures(Device& device, WorldTextureMap& cache, const sim::RenderFrameOutput& frame,
+                              const sim::HostBridge* retained_bridge) {
+    WorldTextureSync sync{device, cache, frame};
+    usize valid_count = 0u;
+    for (usize i = 0u; i < frame.textures.size(); ++i) {
+        const auto& src = frame.textures[i];
+        if (src.id == 0u || src.width == 0u || src.height == 0u) continue;
+        if (!sync.Stage(i)) return TextureSync::Failed;
+        ++valid_count;
+    }
+    if (cache.size() > valid_count) EvictAbsentTextures(device, cache, frame.textures);
+    if (!sync.has_indexed) return sync.result;
+    if (!sync.BindDraws(retained_bridge)) return TextureSync::Failed;
+    for (auto& [id, slot] : cache) {
+        std::erase_if(slot.rows, [&](const IndexedTextureRow& row) {
+            if (row.used) return false;
+            if (row.texture.handle) device.DestroyTexture(row.texture.handle);
+            return true;
+        });
+    }
+    return sync.result;
 }
 
 } // namespace client::internal

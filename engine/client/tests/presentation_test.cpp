@@ -82,6 +82,16 @@ TEST_CASE("display_layout: viewport plan, integer scaling, camera focals, and wi
                                                                      .scale_mode = DisplayScaleMode::Integer});
     CHECK((p_int.integer_scale == 4u && p_int.present_rect == DisplayRectPx{320, 60, 1280, 960}));
 
+    // Physical document pixels follow the active picture. Widget coordinates follow their logical layout.
+    const auto middle = MapOverlayPointer({640, 360}, p43.present_rect, {640, 360});
+    CHECK((middle.inside && middle.pixels == Vec2{480, 360} && middle.logical == Vec2{320, 180}));
+    const auto resized = MapOverlayPointer({960, 540}, p_int.present_rect, {640, 360});
+    CHECK((resized.inside && resized.pixels == Vec2{640, 480} && resized.logical == middle.logical));
+    for (const Vec2 point : {Vec2{319, 60}, Vec2{320, 59}, Vec2{1600, 60}, Vec2{320, 1020}}) {
+        const auto bar = MapOverlayPointer(point, p_int.present_rect, {640, 360});
+        CHECK((!bar.inside && bar.pixels == Vec2{-1.0f}));
+    }
+
     constexpr f32 kRef = 2000.0f / 240.0f;
     const Vec2 f169 = ResolveSceneCameraFocals(kRef, 16.0f / 9.0f);
     CHECK((f169.y == doctest::Approx(kRef) && f169.x == doctest::Approx(kRef / (16.0f / 9.0f))));

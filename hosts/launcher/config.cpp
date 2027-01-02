@@ -396,7 +396,8 @@ void AppendModStoreListOutput(const client::updater::ModStoreService& store, Str
     for (const auto& item : items) {
         const Str ver = item.entry.version.empty() ? Str{"-"} : ("v" + item.entry.version);
         const Str cat = item.entry.category.empty() ? Str{"general"} : item.entry.category;
-        const Str state_tag = item.installed ? (item.enabled ? " [Enabled]" : " [Disabled]") : Str{};
+        StrView state_tag{};
+        if (item.installed) state_tag = item.enabled ? " [Enabled]" : " [Disabled]";
         out += std::format("{} {} ({}) [{}] {} ({}){}\n", StatusBadge(item.status), item.entry.id, item.entry.name, cat,
                            ver, FormatHumanSize(item.entry.size_bytes), state_tag);
     }
@@ -556,7 +557,7 @@ std::vector<core::Str> BuildClientArgs(const LauncherConfig& cfg, core::StrView 
     push_kv("--preset", cfg.preset);
     push_kv("--difficulty", cfg.difficulty);
     if (!cfg.vsync.empty() && cfg.vsync != "adaptive") push_kv("--vsync", cfg.vsync);
-    if (!cfg.ui_backend.empty() && cfg.ui_backend != "overlay") push_kv("--ui-backend", cfg.ui_backend);
+    if (!cfg.ui_backend.empty()) push_kv("--ui-backend", cfg.ui_backend);
     if (cfg.dragon_tier >= 0) push_kv("--dragon-tier", std::to_string(cfg.dragon_tier));
     if (cfg.party_limit >= 0) push_kv("--party-limit", std::to_string(cfg.party_limit));
     if (cfg.encounter_rate >= 0) push_kv("--encounter-rate", std::to_string(cfg.encounter_rate));

@@ -81,6 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          submodules: recursive
           persist-credentials: false
 
       - name: Expose mise shims on self-hosted runners
@@ -103,19 +104,21 @@ jobs:
           fi
 
       - name: Configure ccache
-        run: |
-          echo "CCACHE_COMPRESS=1" >> "$GITHUB_ENV"
-          echo "CCACHE_COMPRESSLEVEL=1" >> "$GITHUB_ENV"
-          echo "CCACHE_DEPEND=1" >> "$GITHUB_ENV"
-          echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
-          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-          echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
-          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache/ccache ]; then
-            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
-          else
-            echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
-            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
-          fi
+        run: &configure-ccache |
+          {
+            echo "CCACHE_COMPRESS=1"
+            echo "CCACHE_COMPRESSLEVEL=1"
+            echo "CCACHE_DEPEND=1"
+            echo "CCACHE_NOHASHDIR=1"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime"
+            if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache/ccache ]; then
+              echo "CCACHE_DIR=/cache/ccache"
+            else
+              echo "CCACHE_MAXSIZE=2G"
+              echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache"
+            fi
+          } >> "$GITHUB_ENV"
 
       - name: Cache ccache
         if: runner.environment != 'self-hosted'
@@ -186,6 +189,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          submodules: recursive
           persist-credentials: false
 
       - name: Expose mise shims on self-hosted runners
@@ -257,19 +261,7 @@ jobs:
 
       - name: Configure ccache
         if: steps.cross.outputs.ready == 'true'
-        run: |
-          echo "CCACHE_COMPRESS=1" >> "$GITHUB_ENV"
-          echo "CCACHE_COMPRESSLEVEL=1" >> "$GITHUB_ENV"
-          echo "CCACHE_DEPEND=1" >> "$GITHUB_ENV"
-          echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
-          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-          echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
-          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache/ccache ]; then
-            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
-          else
-            echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
-            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
-          fi
+        run: *configure-ccache
 
       - name: Cache ccache
         if: steps.cross.outputs.ready == 'true' && runner.environment != 'self-hosted'

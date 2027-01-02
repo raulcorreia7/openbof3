@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <thread>
 
 #if defined(_WIN32)
@@ -36,25 +37,22 @@ namespace {
 
 using namespace core;
 using namespace replay_detail;
-namespace fs = std::filesystem;
 
 constexpr u64 kPeriodicSnapshotIntervalTicks = 300u;
 constexpr usize kSignalPathCap = 512u;
 constexpr usize kSignalTagCap = 128u;
 constexpr usize kSignalLaunchCtxCap = 4096u;
-constexpr usize kSignalSpanScratchCap = 512u;
-constexpr usize kSignalLogScratchCap = 8192u;
 constexpr usize kBacktraceMaxFrames = 64u;
 constexpr i64 kMaxWatchdogTimeoutSec = 3600;
 constexpr u64 kMsPerSecond = 1000ULL;
 constexpr i32 kWatchdogPollMs = 250;
 
 #if defined(_WIN32)
-constexpr StrView kPlatformName = "windows";
+constexpr char kPlatformName[] = "windows";
 #elif defined(__APPLE__)
-constexpr StrView kPlatformName = "macos";
+constexpr char kPlatformName[] = "macos";
 #else
-constexpr StrView kPlatformName = "linux";
+constexpr char kPlatformName[] = "linux";
 #endif
 
 struct SignalCrashMeta {
@@ -157,7 +155,7 @@ void FlightLogSink(const core::LogRecord& record, void* user_data) {
                 if (syms[i] != nullptr) out += syms[i];
                 out.push_back('\n');
             }
-            std::free(syms);
+            std::free(static_cast<void*>(syms));
         }
     }
 #endif
@@ -184,6 +182,11 @@ template <typename SourceT> [[nodiscard]] Str SerializeLaunchContextToml(const S
 }
 
 #if !defined(_WIN32)
+constexpr mode_t kCrashFileMode = S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH;
+constexpr mode_t kCrashDirMode = kCrashFileMode | S_IXUSR | S_IXGRP | S_IXOTH;
+constexpr int kSignalExitBase = 128;
+constexpr usize kSignalSpanScratchCap = 512u;
+constexpr usize kSignalLogScratchCap = 8192u;
 constexpr int kFatalPosixSignals[] = {
     SIGSEGV, SIGABRT, SIGFPE, SIGILL,
   #ifdef SIGBUS
@@ -219,14 +222,22 @@ void WriteTomlEscapedRaw(int fd, const char* text) noexcept {
     }
 }
 
-void WriteU64Raw(int fd, u64 value) noexcept {
-    std::array<char, 32u> buf{};
+using DecimalBuffer = std::array<char, std::numeric_limits<u64>::digits10 + 1u>;
+
+[[nodiscard]] StrView FormatSignalNumber(DecimalBuffer& buf, u64 value) noexcept {
+    constexpr u64 kRadix = 10u;
     usize idx = buf.size();
     do {
-        buf[--idx] = static_cast<char>('0' + (value % 10u));
-        value /= 10u;
-    } while (value != 0u && idx > 0u);
-    WriteAllRaw(fd, buf.data() + idx, buf.size() - idx);
+        buf[--idx] = static_cast<char>('0' + (value % kRadix));
+        value /= kRadix;
+    } while (value != 0u);
+    return {buf.data() + idx, buf.size() - idx};
+}
+
+void WriteU64Raw(int fd, u64 value) noexcept {
+    DecimalBuffer buf{};
+    const auto digits = FormatSignalNumber(buf, value);
+    WriteAllRaw(fd, digits.data(), digits.size());
 }
 
 void WriteTomlStringField(int fd, const char* key, const char* value) noexcept {
@@ -292,7 +303,7 @@ int OpenCrashFile(const char* bundle_dir, const char* leaf) noexcept {
     if (pos > 0u && path[pos - 1u] != '/' && pos + 1u < path.size()) path[pos++] = '/';
     append(leaf);
     path[pos] = '\0';
-    return ::open(path.data(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    return ::open(path.data(), O_WRONLY | O_CREAT | O_TRUNC, kCrashFileMode);
 }
 
 void WriteSignalInputScript(int fd, const SignalCrashMeta* meta, const core::FlightRecorder* rec, u64 snap_tick,
@@ -315,7 +326,7 @@ void WriteSignalInputScript(int fd, const SignalCrashMeta* meta, const core::Fli
         const u64 clipped_start = sp.start_tick > base_tick ? sp.start_tick : base_tick;
         const u64 rel_start = clipped_start - base_tick;
         const u64 rel_dur = sp_end - clipped_start;
-        if (rel_start + rel_dur > max_end) max_end = rel_start + rel_dur;
+        max_end = std::max(max_end, rel_start + rel_dur);
         const u32 effective_mask = sp.held_mask | sp.pressed_edges;
         if (effective_mask == 0u) continue;
         WriteStrRaw(fd, "at ");
@@ -349,7 +360,7 @@ void WriteSignalBundleMeta(const char* bundle_dir, const char* leaf, int sig, co
     if (const int fd = OpenCrashFile(bundle_dir, "crash_meta.toml"); fd >= 0) {
         WriteTomlStringField(fd, "bundle_id", leaf);
         WriteTomlStringField(fd, "app_name", exec_name);
-        WriteTomlStringField(fd, "platform", kPlatformName.data());
+        WriteTomlStringField(fd, "platform", kPlatformName);
         WriteTomlStringField(fd, "reason", reason_label != nullptr ? reason_label : "signal");
         WriteTomlU64Field(fd, "signal", sig >= 0 ? static_cast<u64>(sig) : 0u);
         WriteTomlU64Field(fd, "omitted_attachments", 0u);
@@ -380,22 +391,14 @@ void DumpSignalCrashBundlePosix(int sig, const char* reason_label) noexcept {
     if (g_signal_ctx.dumping.exchange(true, std::memory_order_acq_rel)) return;
     const SignalCrashMeta* meta = AcquireSignalMeta();
     const char* base_dir = (meta != nullptr && meta->crash_dir[0] != '\0') ? meta->crash_dir.data() : ".";
-    (void)::mkdir(base_dir, 0755);
+    (void)::mkdir(base_dir, kCrashDirMode);
 
-    std::array<char, 64u> leaf{};
-    {
-        usize p = 0u;
-        for (const char* s = "crash-sig"; *s != '\0' && p + 1u < leaf.size(); ++s) leaf[p++] = *s;
-        u64 val = sig >= 0 ? static_cast<u64>(sig) : 0u;
-        std::array<char, 16u> digits{};
-        usize di = digits.size();
-        do {
-            digits[--di] = static_cast<char>('0' + (val % 10u));
-            val /= 10u;
-        } while (val != 0u && di > 0u);
-        while (di < digits.size() && p + 1u < leaf.size()) leaf[p++] = digits[di++];
-        leaf[p] = '\0';
-    }
+    constexpr StrView kPrefix = "crash-sig";
+    DecimalBuffer digits{};
+    const auto number = FormatSignalNumber(digits, sig >= 0 ? static_cast<u64>(sig) : 0u);
+    std::array<char, kPrefix.size() + DecimalBuffer{}.size() + 1u> leaf{};
+    std::ranges::copy(kPrefix, leaf.begin());
+    std::ranges::copy(number, leaf.begin() + kPrefix.size());
     std::array<char, kSignalPathCap> bundle_dir{};
     usize pos = 0u;
     auto append = [&](const char* s) noexcept {
@@ -405,7 +408,7 @@ void DumpSignalCrashBundlePosix(int sig, const char* reason_label) noexcept {
     if (pos > 0u && bundle_dir[pos - 1u] != '/' && pos + 1u < bundle_dir.size()) bundle_dir[pos++] = '/';
     append(leaf.data());
     bundle_dir[pos] = '\0';
-    (void)::mkdir(bundle_dir.data(), 0755);
+    (void)::mkdir(bundle_dir.data(), kCrashDirMode);
 
     const core::FlightRecorder* rec = g_signal_ctx.active_recorder.load(std::memory_order_acquire);
     u64 snap_tick = 0u;
@@ -468,7 +471,7 @@ void PosixSignalHandler(int sig) noexcept {
     DumpSignalCrashBundlePosix(sig, name);
     std::signal(sig, SIG_DFL);
     (void)std::raise(sig);
-    ::_exit(128 + sig);
+    ::_exit(kSignalExitBase + sig);
 }
 #else
 LONG WINAPI WindowsUnhandledExceptionFilter(EXCEPTION_POINTERS*) {
@@ -587,8 +590,9 @@ void InstallClientCrashHandlers(const Options& options) {
   #if defined(__GLIBC__)
     // Warm up glibc backtrace() once before installing signal handlers so libgcc_s.so.1 is already
     // loaded and never calls dlopen() inside a fatal signal handler.
-    void* warmup_frames[4]{};
-    (void)backtrace(warmup_frames, 4);
+    constexpr int kWarmupFrameCount = 4;
+    void* warmup_frames[kWarmupFrameCount]{};
+    (void)backtrace(warmup_frames, kWarmupFrameCount);
   #endif
     struct sigaction sa{};
     sa.sa_handler = &PosixSignalHandler;
@@ -614,7 +618,7 @@ void InstallClientCrashHandlers(const Options& options) {
                         static_cast<u64>(timeout_s) * kMsPerSecond) {
 #if !defined(_WIN32)
                         DumpSignalCrashBundlePosix(SIGABRT, "watchdog hang timeout");
-                        ::_exit(134);
+                        ::_exit(kSignalExitBase + SIGABRT);
 #else
                         std::abort();
 #endif

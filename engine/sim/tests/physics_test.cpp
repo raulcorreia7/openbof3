@@ -1,3 +1,4 @@
+#include <engine/core/profile.hpp>
 #include <engine/core/random/rng.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/sim/physics.hpp>
@@ -14,7 +15,7 @@
 #include <new>
 #include <vector>
 
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#if !defined(ENGINE_SANITIZER_ALLOCATOR)
 namespace {
 thread_local bool g_track_spatial_allocs = false;
 std::atomic<core::u64> g_spatial_alloc_count{0u};
@@ -380,7 +381,7 @@ TEST_CASE("spatial_hash: brute-force oracle equivalence and zero steady-state al
     grid.QueryAabb(qb, got);
     grid.QuerySphere(qs, got);
     grid.Raycast(qr, kSpan * 2.0f, rgot);
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#if !defined(ENGINE_SANITIZER_ALLOCATOR)
     g_spatial_alloc_count.store(0u, std::memory_order_relaxed);
     g_track_spatial_allocs = true;
 #endif
@@ -389,7 +390,7 @@ TEST_CASE("spatial_hash: brute-force oracle equivalence and zero steady-state al
         grid.QuerySphere(qs, got);
         grid.Raycast(qr, kSpan * 2.0f, rgot);
     }
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#if !defined(ENGINE_SANITIZER_ALLOCATOR)
     g_track_spatial_allocs = false;
     CHECK(g_spatial_alloc_count.load(std::memory_order_relaxed) == 0u);
 #endif

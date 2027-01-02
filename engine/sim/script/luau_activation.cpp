@@ -1,6 +1,7 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/checked.hpp>
 #include <engine/core/log/log.hpp>
+#include <engine/core/raii/scope_exit.hpp>
 #include <engine/core/sha256.hpp>
 #include <engine/core/vfs/vfs.hpp>
 
@@ -153,25 +154,28 @@ Expected<void, LuauError> RunStagedPhases(LuauHost::Impl& target, Span<const Mod
     return {};
 }
 
-[[nodiscard]] Expected<void, LuauError> CollectControlScripts(const LuauHost::Impl& impl,
-                                                              Span<const ModScriptSet> ordered_mods,
-                                                              usize& script_count, usize& total_bytes,
-                                                              std::vector<Str>& owned_sources,
-                                                              std::vector<LuauHost::Impl::Script>& out_scripts) {
-    struct ResolvedSlot {
-        StrView mod_id{};
-        StrView inline_source{};
-        Opt<usize> owned_index{};
-    };
-    std::vector<ResolvedSlot> slots;
-    slots.reserve(ordered_mods.size());
-    owned_sources.reserve(ordered_mods.size());
+struct ControlScripts {
+    std::vector<Str> owned;
+    std::vector<LuauHost::Impl::Script> scripts;
+};
 
+[[nodiscard]] Expected<ControlScripts, LuauError>
+CollectControlScripts(const LuauHost::Impl& impl, Span<const ModScriptSet> ordered_mods, bool discover_controls) {
+    usize script_count = 0u;
+    usize total_bytes = 0u;
+    if (auto ok = ValidateModSetBudgets(impl.quotas, ordered_mods, script_count, total_bytes); !ok) {
+        return std::unexpected(std::move(ok.error()));
+    }
+    ControlScripts controls;
+    // At most one source per pack. Reserve first so views into short strings remain valid.
+    controls.owned.reserve(ordered_mods.size());
+    controls.scripts.reserve(ordered_mods.size());
     for (const ModScriptSet& mod : ordered_mods) {
         if (!mod.control_luau.empty()) {
-            slots.push_back(ResolvedSlot{mod.mod_id, mod.control_luau, std::nullopt});
+            controls.scripts.push_back({mod.mod_id, mod.control_luau});
             continue;
         }
+        if (!discover_controls) continue;
         const auto mit = impl.mod_mounts.find(mod.mod_id);
         if (mit == impl.mod_mounts.end() || mit->second == nullptr) continue;
         auto discovered = DiscoverControlScriptFromMount(*mit->second, impl.quotas.max_script_bytes);
@@ -180,21 +184,12 @@ Expected<void, LuauError> RunStagedPhases(LuauHost::Impl& target, Span<const Mod
         if (auto ok =
                 AccountScriptBudget(impl.quotas, mod.mod_id, "control.luau", **discovered, script_count, total_bytes);
             !ok) {
-            return ok;
+            return std::unexpected(std::move(ok.error()));
         }
-        const usize idx = owned_sources.size();
-        owned_sources.push_back(std::move(**discovered));
-        slots.push_back(ResolvedSlot{mod.mod_id, {}, idx});
+        controls.owned.push_back(std::move(**discovered));
+        controls.scripts.push_back({mod.mod_id, controls.owned.back()});
     }
-
-    out_scripts.clear();
-    out_scripts.reserve(slots.size());
-    for (const ResolvedSlot& slot : slots) {
-        const StrView src =
-            slot.owned_index.has_value() ? StrView{owned_sources[*slot.owned_index]} : slot.inline_source;
-        out_scripts.push_back(LuauHost::Impl::Script{slot.mod_id, src});
-    }
-    return {};
+    return controls;
 }
 
 Expected<ModSettingsStore, LuauError> RunStage0Scratch(const LuauHost::Impl& owner,
@@ -524,39 +519,28 @@ Expected<void, LuauError> LuauHost::RunStage1Data(const PrototypeDb& base_protot
 
 Expected<void, LuauError> LuauHost::RunStage2Control(Span<const ModScriptSet> ordered_mods,
                                                      const ControlActivation& activation) {
-    usize script_count = 0u;
-    usize total_bytes = 0u;
-    if (auto ok = ValidateModSetBudgets(m_impl->quotas, ordered_mods, script_count, total_bytes); !ok) {
-        return ok;
-    }
-    std::vector<Str> owned_sources;
-    std::vector<Impl::Script> scripts;
-    if (auto ok = CollectControlScripts(*m_impl, ordered_mods, script_count, total_bytes, owned_sources, scripts);
-        !ok) {
-        return ok;
-    }
+    auto controls = CollectControlScripts(*m_impl, ordered_mods, true);
+    if (!controls) return std::unexpected(std::move(controls.error()));
     m_impl->prototypes.Freeze();
-    return m_impl->Activate(scripts, activation);
+    return m_impl->Activate(controls->scripts, activation);
 }
 
 Expected<void, LuauError> LuauHost::RunAllStagesAtomic(const PrototypeDb& base_prototypes,
                                                        Span<const ModScriptSet> ordered_mods,
                                                        const ModSettingValues& setting_values,
                                                        const ControlActivation& activation) {
+    return RunAtomicStages(base_prototypes, ordered_mods, setting_values, activation, true);
+}
+
+Expected<void, LuauError> LuauHost::RunAtomicStages(const PrototypeDb& base_prototypes,
+                                                    Span<const ModScriptSet> ordered_mods,
+                                                    const ModSettingValues& setting_values,
+                                                    const ControlActivation& activation, bool discover_controls) {
     if (m_impl->pending || m_impl->CallbacksLive()) {
         return std::unexpected(LuauError{"Cannot run atomic stage load during dispatch"});
     }
-    usize script_count = 0u;
-    usize total_bytes = 0u;
-    if (auto ok = ValidateModSetBudgets(m_impl->quotas, ordered_mods, script_count, total_bytes); !ok) {
-        return ok;
-    }
-    std::vector<Str> owned_sources;
-    std::vector<Impl::Script> scripts;
-    if (auto ok = CollectControlScripts(*m_impl, ordered_mods, script_count, total_bytes, owned_sources, scripts);
-        !ok) {
-        return ok;
-    }
+    auto controls = CollectControlScripts(*m_impl, ordered_mods, discover_controls);
+    if (!controls) return std::unexpected(std::move(controls.error()));
     auto staged_settings = RunStage0Scratch(*m_impl, ordered_mods, setting_values);
     if (!staged_settings) return std::unexpected(std::move(staged_settings.error()));
 
@@ -591,7 +575,46 @@ Expected<void, LuauError> LuauHost::RunAllStagesAtomic(const PrototypeDb& base_p
         .pack_digests = std::move(pack_digests),
         .startup_settings_changed = (prev_startup != next_startup),
     };
-    return m_impl->Activate(scripts, activation, false, std::move(state));
+    return m_impl->Activate(controls->scripts, activation, false, std::move(state));
+}
+
+Expected<void, LuauError> LuauHost::RunMountedStagesAtomic(const PrototypeDb& base_prototypes,
+                                                           Span<const MountedScriptPack> ordered_packs) {
+    constexpr usize kMaxStageBytes = usize{32} * core::kBytesPerMiB;
+    constexpr std::array<StagePhaseSpec, 4> kStages{{
+        {&ModScriptSet::data_luau, "scripts/data.luau"},
+        {&ModScriptSet::data_updates_luau, "scripts/data-updates.luau"},
+        {&ModScriptSet::data_final_fixes_luau, "scripts/data-final-fixes.luau"},
+        {&ModScriptSet::control_luau, "scripts/control.luau"},
+    }};
+    usize remaining = kMaxStageBytes;
+    std::vector<ModScriptSet> scripts;
+    decltype(m_impl->mod_mounts) mounts;
+    scripts.reserve(ordered_packs.size());
+    for (const auto& pack : ordered_packs) {
+        if (!pack.files || pack.mod_id.empty() || !mounts.try_emplace(pack.mod_id, pack.files).second) {
+            return std::unexpected(LuauError{"Invalid or duplicate script pack: " + pack.mod_id});
+        }
+        auto& mod = scripts.emplace_back();
+        mod.mod_id = pack.mod_id;
+        for (const auto& stage : kStages) {
+            auto text = io::ReadText(*pack.files, stage.file, std::min(remaining, m_impl->PackReadLimit()));
+            if (!text && text.error() == io::VfsError::NotFound) continue;
+            if (!text) {
+                return std::unexpected(
+                    LuauError{pack.mod_id + "/" + stage.file + ": " + Str{io::VfsErrorName(text.error())}});
+            }
+            remaining -= text->size();
+            mod.*stage.source = std::move(*text);
+        }
+    }
+
+    mounts.swap(m_impl->mod_mounts);
+    core::raii::ScopeExit rollback{[&] { mounts.swap(m_impl->mod_mounts); }};
+    // Only the four declared entry points may run. A missing control never opts in a root-level helper.
+    auto result = RunAtomicStages(base_prototypes, scripts, {}, {}, false);
+    if (result) rollback.Release();
+    return result;
 }
 
 Expected<void, LuauError> LuauHost::SetRuntimeGlobalSetting(StrView id, ModSettingValue value) {

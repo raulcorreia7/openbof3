@@ -725,6 +725,18 @@ void main() {
     const auto rb1 = fx.Tex({kW, kH, 1u, TextureFormat::RGBA8Unorm, "mrt_rb1", true, true});
     const auto nearest = fx.Sampler({false, false});
 
+    // The full-screen blit minifies this odd-sized texture by 4x, selecting its authored third level.
+    const auto source = fx.Tex({4u * kW + 1u, 4u * kH + 3u, 3u, TextureFormat::RGBA8Unorm, "mips", false, true});
+    const auto reduced = fx.Tex({kW, kH, 1u, TextureFormat::RGBA8Unorm, "reduced", true, true});
+    const auto base = MakeRgba8Pattern(4u * kW + 1u, 4u * kH + 3u, 40u, 75u, 210u);
+    const auto half = MakeRgba8Pattern(2u * kW, 2u * kH + 1u, 80u, 90u, 110u);
+    const auto quarter = MakeRgba8Pattern(kW, kH, 120u, 30u, 70u);
+    dev.BeginUploadBatch();
+    REQUIRE(dev.UploadTextureRgba8(source, base));
+    REQUIRE(dev.UploadTextureRegionRgba8(source, {0u, 0u, 2u * kW, 2u * kH + 1u, 1u}, half));
+    REQUIRE(dev.UploadTextureRegionRgba8(source, {0u, 0u, kW, kH, 2u}, quarter));
+    REQUIRE(dev.EndUploadBatch());
+
     // Draw near center quad first (z = 0.25), then far fullscreen quad (z = 0.75) to prove depth testing.
     const std::array<MrtVert, 12> verts{{
         // Near center quad ([-0.5, 0.5], z = 0.25)
@@ -773,8 +785,11 @@ void main() {
     };
     blit_target(mrt0, rb0, "blit_mrt0");
     blit_target(mrt1, rb1, "blit_mrt1");
+    blit_target(source, reduced, "blit_mips");
     const FrameStats st = dev.Submit(cmd);
-    CHECK((st.pass_count == 3u && st.draw_calls == 3u));
+    CHECK((st.pass_count == 4u && st.draw_calls == 4u));
+    CHECK(fx.Download(reduced) == quarter);
+    CHECK(fx.Download(source) == base);
 
     const auto out0 = fx.Download(rb0);
     const auto out1 = fx.Download(rb1);

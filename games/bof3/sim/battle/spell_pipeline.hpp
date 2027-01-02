@@ -7,6 +7,7 @@
 #include <bof3/data/prototype_schema.hpp>
 #include <bof3/sim/battle/battle_types.hpp>
 #include <bof3/sim/rules/rule_engine.hpp>
+#include <engine/core/memory/small_vector.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/luau_host.hpp>
 
@@ -29,6 +30,7 @@ enum class SpellEffectKind : u8 {
     MeditationBoost = 10u,
     DragonRevert = 11u,
     NoOp = 12u,
+    Barrier = 13u,
 };
 
 struct SpellSpec {
@@ -71,6 +73,19 @@ inline constexpr std::array<u32, 32u> kMagicShuffleAbilityTable{{
     95u,  101u, 98u,  102u, 106u, 93u,  96u,  70u,  71u, 75u, 82u, 84u, 85u,  107u, 108u, 55u,
 }};
 
+namespace internal {
+
+inline constexpr u8 kAbilityTypeMask = 0x03u;
+inline constexpr usize kInlineSideSize = 8u;
+using PartyDefenses = ::core::SmallVector<i64, kInlineSideSize>;
+
+[[nodiscard]] PartyDefenses CollectPartyDefenses(const BattleState& state);
+[[nodiscard]] sim_rules::PhysicalDamageRequest BuildPhysicalAttack(const Combatant& attacker, const Combatant& target,
+                                                                   PartyFormation formation, Span<const i64> defenses);
+void RescaleCombatantStats(Combatant& combatant, const sim_rules::RuleLimits& limits) noexcept;
+
+} // namespace internal
+
 // Registers data-driven spell and boss AI Luau rule pipelines on `registry`.
 void RegisterBattleScriptRulePipelines(sim::RulePipelineRegistry& registry);
 
@@ -91,14 +106,14 @@ public:
     [[nodiscard]] Opt<SpellSpec> ResolveSpec(u32 ability_id) const;
 
     // Resolves Recall (36), Magic Shuffle (37), and Trump (140) using the retail 32-slot tables.
-    [[nodiscard]] u32 ResolveRandomAbility(u32 ability_id, sim_rules::DeterministicRng& rng) const noexcept;
+    [[nodiscard]] static u32 ResolveRandomAbility(u32 ability_id, sim_rules::DeterministicRng& rng) noexcept;
 
     // Computes effective AP cost after applying the Luau "spell.ap_cost" pipeline.
     [[nodiscard]] i64 ComputeEffectiveApCost(const SpellSpec& spec, const Combatant& caster) const;
 
     // Expands a TargetSpec into concrete living (or KO for revive) combatant slot IDs.
-    [[nodiscard]] std::vector<u32> ResolveTargets(const BattleState& state, const Combatant& caster,
-                                                  const SpellSpec& spec, const TargetSpec& requested) const;
+    [[nodiscard]] static std::vector<u32> ResolveTargets(const BattleState& state, const Combatant& caster,
+                                                         const SpellSpec& spec, const TargetSpec& requested);
 
     // Executes the complete declarative spell pipeline against `state`.
     [[nodiscard]] SpellExecutionResult Execute(BattleState& state, u32 caster_slot, u32 ability_id,

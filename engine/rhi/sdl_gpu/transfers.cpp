@@ -139,7 +139,8 @@ bool UploadStaging(ImplT& impl, u64 total_bytes, u32& out_offset, SDL_GPUTransfe
 }
 
 template <class ImplT, class RecordDownloadFn>
-bool ReadbackStaging(ImplT& impl, usize byte_size, RecordDownloadFn&& record_download, std::vector<byte>& out_bytes) {
+bool ReadbackStaging(ImplT& impl, MutByteSpan out_bytes, RecordDownloadFn&& record_download) {
+    const usize byte_size = out_bytes.size();
     if (!impl.EnsureReadbackCapacity(static_cast<u32>(byte_size))) return false;
     SDL_GPUTransferBuffer* transfer = impl.readback_buf;
     if (!RunOneShotCopyPass(impl.gpu, nullptr, [&](SDL_GPUCopyPass* cp) { record_download(cp, transfer); }, true)) {
@@ -147,7 +148,6 @@ bool ReadbackStaging(ImplT& impl, usize byte_size, RecordDownloadFn&& record_dow
     }
     const void* mapped = SDL_MapGPUTransferBuffer(impl.gpu, transfer, false);
     if (mapped == nullptr) return false;
-    out_bytes.resize(byte_size);
     std::memcpy(out_bytes.data(), mapped, byte_size);
     SDL_UnmapGPUTransferBuffer(impl.gpu, transfer);
     ReclaimTransferBufferIfOversized(impl.gpu, impl.readback_buf, impl.readback_cap, ImplT::kMaxRetainedStagingBytes);
@@ -343,6 +343,7 @@ void Device::Impl::EncodePendingUpload(SDL_GPUCopyPass* copy_pass, const Pending
         src.rows_per_layer = op.height;
         SDL_GPUTextureRegion dst{};
         dst.texture = rec->gpu_tex;
+        dst.mip_level = op.mip_level;
         dst.x = op.dst_x;
         dst.y = op.dst_y;
         dst.w = op.width;
@@ -483,33 +484,44 @@ void Device::ResetUploadStats() noexcept {
     m_impl->UpdateStagingCounters();
 }
 
-bool Device::DownloadTextureRgba8(TextureHandle h, std::vector<byte>& out_rgba) {
-    if (m_impl->gpu == nullptr) return false;
-    auto* rec = m_impl->textures.get(internal::ResourcePool<TextureRecord>::HandleType{h.index, h.generation});
+namespace {
+
+bool ReadRgba8(auto& impl, TextureHandle h, auto& out_rgba) {
+    if (impl.gpu == nullptr) return false;
+    auto* rec = impl.textures.get(internal::ResourcePool<TextureRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || rec->gpu_tex == nullptr || rec->desc.format != TextureFormat::RGBA8Unorm) return false;
     const u64 pixel_count = static_cast<u64>(rec->desc.width) * static_cast<u64>(rec->desc.height);
     if (pixel_count == 0u || pixel_count > std::numeric_limits<Uint32>::max() / kRgbaBytesPerPixel) return false;
     const auto byte_size = static_cast<usize>(pixel_count * kRgbaBytesPerPixel);
+    if constexpr (requires { out_rgba.resize(byte_size); }) out_rgba.resize(byte_size);
+    if (out_rgba.size() != byte_size) return false;
 
-    return ReadbackStaging(
-        *m_impl, byte_size,
-        [&](SDL_GPUCopyPass* cp, SDL_GPUTransferBuffer* transfer) {
-            SDL_GPUTextureRegion src{.texture = rec->gpu_tex,
-                                     .mip_level = 0u,
-                                     .layer = 0u,
-                                     .x = 0u,
-                                     .y = 0u,
-                                     .z = 0u,
-                                     .w = rec->desc.width,
-                                     .h = rec->desc.height,
-                                     .d = 1u};
-            SDL_GPUTextureTransferInfo dst{.transfer_buffer = transfer,
-                                           .offset = 0u,
-                                           .pixels_per_row = rec->desc.width,
-                                           .rows_per_layer = rec->desc.height};
-            SDL_DownloadFromGPUTexture(cp, &src, &dst);
-        },
-        out_rgba);
+    return ReadbackStaging(impl, out_rgba, [&](SDL_GPUCopyPass* cp, SDL_GPUTransferBuffer* transfer) {
+        SDL_GPUTextureRegion src{.texture = rec->gpu_tex,
+                                 .mip_level = 0u,
+                                 .layer = 0u,
+                                 .x = 0u,
+                                 .y = 0u,
+                                 .z = 0u,
+                                 .w = rec->desc.width,
+                                 .h = rec->desc.height,
+                                 .d = 1u};
+        SDL_GPUTextureTransferInfo dst{.transfer_buffer = transfer,
+                                       .offset = 0u,
+                                       .pixels_per_row = rec->desc.width,
+                                       .rows_per_layer = rec->desc.height};
+        SDL_DownloadFromGPUTexture(cp, &src, &dst);
+    });
+}
+
+} // namespace
+
+bool Device::DownloadTextureRgba8(TextureHandle h, std::vector<byte>& out_rgba) {
+    return ReadRgba8(*m_impl, h, out_rgba);
+}
+
+bool Device::DownloadTextureRgba8(TextureHandle h, MutByteSpan out_rgba) {
+    return ReadRgba8(*m_impl, h, out_rgba);
 }
 
 } // namespace rhi

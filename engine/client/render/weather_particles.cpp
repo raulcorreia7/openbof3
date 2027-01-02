@@ -1,7 +1,9 @@
+#include "renderer_types.hpp"
 #include "weather_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 namespace client {
 
@@ -54,9 +56,6 @@ constexpr f32 kColorEps = 1.0e-4f;
 
 constexpr f32 kSnowSwayFreq = 2.4f;
 constexpr f32 kSnowSwayAmp = 0.08f;
-constexpr f32 kFireflySwayFreqX = 1.8f;
-constexpr f32 kFireflySwayFreqY = 2.2f;
-constexpr f32 kFireflySwayAmp = 0.05f;
 constexpr f32 kRainSplashChanceRate = 4.5f;
 constexpr f32 kRainSplashInitW = 10.0f;
 constexpr f32 kRainSplashInitH = 5.0f;
@@ -202,6 +201,7 @@ struct EmitMotion {
     if (params.velocity_aligned) flags |= weather::kParticleFlagVelocityAligned;
     if (params.world_anchored) flags |= weather::kParticleFlagWorldAnchored;
     if (params.animated_lifetime) flags |= weather::kParticleFlagAnimatedLifetime;
+    if (params.sampled_cue) flags |= weather::kParticleFlagSampledCue;
     return flags;
 }
 
@@ -261,9 +261,9 @@ bool WeatherParticlePool::EnsureCapacity(usize needed) noexcept {
     try {
         usize next_cap = m_pos_x.empty() ? kInitialWeatherParticleCapacity : m_pos_x.size();
         while (next_cap < needed) next_cap *= 2u;
-        ForEachParticleField([next_cap](auto& vec) { vec.resize(next_cap); }, m_pos_x, m_pos_y, m_vel_x, m_vel_y,
-                             m_size_x, m_size_y, m_life, m_max_life, m_phase, m_r, m_g, m_b, m_end_r, m_end_g, m_end_b,
-                             m_a, m_emissive, m_gravity, m_drag, m_kind, m_layer, m_flags, m_light_candidates,
+        ForEachParticleField([next_cap](auto& vec) { vec.resize(next_cap); }, m_projection, m_pos_x, m_pos_y, m_vel_x,
+                             m_vel_y, m_size_x, m_size_y, m_life, m_max_life, m_phase, m_r, m_g, m_b, m_end_r, m_end_g,
+                             m_end_b, m_a, m_emissive, m_gravity, m_drag, m_kind, m_layer, m_flags, m_light_candidates,
                              m_light_intensities);
         return true;
     } catch (...) {
@@ -310,7 +310,7 @@ void WeatherParticlePool::PushParticle(const ParticleInit& init) noexcept {
     m_max_life[i] = std::max(weather::kMinLifeSec, init.life_sec);
     m_phase[i] = NextRange(0.0f, weather::kPi2);
 
-    const bool has_shift = init.end_rgb.x >= 0.0f && init.end_rgb.y >= 0.0f && init.end_rgb.z >= 0.0f;
+    const bool has_shift = init.HasColorShift();
     if (has_shift) {
         const OklabTriplet start_lab = SrgbToOklab(init.start_rgb);
         const OklabTriplet end_lab = SrgbToOklab(init.end_rgb);
@@ -332,40 +332,21 @@ void WeatherParticlePool::PushParticle(const ParticleInit& init) noexcept {
     m_kind[i] = static_cast<u8>(init.kind);
     m_layer[i] = static_cast<u8>(init.layer);
     m_flags[i] = has_shift ? static_cast<u8>(init.flags | weather::kParticleFlagOklabShift) : init.flags;
+    ResetProjection(i, init.view_z);
 }
 
 void WeatherParticlePool::RemoveAt(usize idx) noexcept {
     if (idx >= m_count) return;
     const usize last = m_count - 1u;
     if (idx != last) {
-        ForEachParticleField([idx, last](auto& arr) noexcept { arr[idx] = arr[last]; }, m_pos_x, m_pos_y, m_vel_x,
-                             m_vel_y, m_size_x, m_size_y, m_life, m_max_life, m_phase, m_r, m_g, m_b, m_end_r, m_end_g,
-                             m_end_b, m_a, m_emissive, m_gravity, m_drag, m_kind, m_layer, m_flags);
+        ForEachParticleField([idx, last](auto& arr) noexcept { arr[idx] = arr[last]; }, m_projection, m_pos_x, m_pos_y,
+                             m_vel_x, m_vel_y, m_size_x, m_size_y, m_life, m_max_life, m_phase, m_r, m_g, m_b, m_end_r,
+                             m_end_g, m_end_b, m_a, m_emissive, m_gravity, m_drag, m_kind, m_layer, m_flags);
     }
     --m_count;
 }
 
-bool WeatherParticlePool::StepOne(usize idx, f32 dt, f32 cam_dx_norm, f32 cam_dy_norm) noexcept {
-    m_life[idx] += dt;
-    if (m_life[idx] >= m_max_life[idx]) return false;
-
-    const auto kind = static_cast<ParticleKind>(m_kind[idx]);
-    if (cam_dx_norm != 0.0f || cam_dy_norm != 0.0f) {
-        if ((m_flags[idx] & weather::kParticleFlagWorldAnchored) != 0u) {
-            m_pos_x[idx] -= cam_dx_norm;
-            m_pos_y[idx] -= cam_dy_norm;
-        } else if (IsAmbientParallaxKind(kind)) {
-            const f32 parallax = (m_layer[idx] == static_cast<u8>(ParticleLayer::EffectFront))
-                                     ? kParallaxFrontLayerScale
-                                     : kParallaxMidLayerScale;
-            m_pos_x[idx] -= cam_dx_norm * parallax;
-            m_pos_y[idx] -= cam_dy_norm * parallax;
-            if (ShouldWrapParallaxKind(kind)) {
-                m_pos_x[idx] = WrapRange(m_pos_x[idx], kParallaxWrapMinX, kParallaxWrapMaxX, kParallaxWrapSpanX);
-                m_pos_y[idx] = WrapRange(m_pos_y[idx], kParallaxWrapMinY, kParallaxWrapMaxY, kParallaxWrapSpanY);
-            }
-        }
-    }
+void WeatherParticlePool::AdvanceMotion(usize idx, ParticleKind kind, f32 dt) noexcept {
     f32 vx = m_vel_x[idx];
     f32 vy = m_vel_y[idx] + (m_gravity[idx] * dt);
     if (m_drag[idx] > 0.0f) {
@@ -377,7 +358,9 @@ bool WeatherParticlePool::StepOne(usize idx, f32 dt, f32 cam_dx_norm, f32 cam_dy
         vx += std::sin((m_life[idx] * kSnowSwayFreq) + m_phase[idx]) * kSnowSwayAmp * dt;
     } else if (kind == ParticleKind::WindWisp) {
         // Divergence-free 2D curl-flow advection for whisper-thin air wisps (stilled in Reduced Motion).
-        if (std::abs(vx) > 1e-4f || std::abs(vy) > 1e-4f) {
+        constexpr f32 kMinWispSpeed = 1e-4f;
+        constexpr f32 kHorizontalCurlScale = 0.45f;
+        if (std::abs(vx) > kMinWispSpeed || std::abs(vy) > kMinWispSpeed) {
             constexpr f32 kWispCurlFreqX = 4.2f;
             constexpr f32 kWispCurlFreqY = 3.8f;
             constexpr f32 kWispCurlTimeFreq = 1.85f;
@@ -386,7 +369,7 @@ bool WeatherParticlePool::StepOne(usize idx, f32 dt, f32 cam_dx_norm, f32 cam_dy
             const f32 py = m_pos_y[idx] * kWispCurlFreqY + m_life[idx] * kWispCurlTimeFreq;
             const f32 curl_x = std::cos(py) * std::sin(px);
             const f32 curl_y = -std::sin(py) * std::cos(px);
-            vx += curl_x * (kWispCurlStrength * 0.45f) * dt;
+            vx += curl_x * (kWispCurlStrength * kHorizontalCurlScale) * dt;
             vy += curl_y * kWispCurlStrength * dt;
         }
     } else if (kind == ParticleKind::Firefly || kind == ParticleKind::Ember || kind == ParticleKind::DesertSand ||
@@ -404,11 +387,20 @@ bool WeatherParticlePool::StepOne(usize idx, f32 dt, f32 cam_dx_norm, f32 cam_dy
         vx += curl_x * kCurlStrength * dt;
         vy += curl_y * kCurlStrength * dt;
     }
+    if (Vec2{vx, vy} != Vec2{0.0f}) m_projection[idx].valid = false;
     m_pos_x[idx] += vx * dt;
     m_pos_y[idx] += vy * dt;
     m_vel_x[idx] = vx;
     m_vel_y[idx] = vy;
+}
 
+bool WeatherParticlePool::StepOne(usize idx, f32 dt) noexcept {
+    m_life[idx] += dt;
+    if (m_life[idx] >= m_max_life[idx]) return false;
+
+    if (m_projection[idx].clipped) return true;
+    const auto kind = static_cast<ParticleKind>(m_kind[idx]);
+    AdvanceMotion(idx, kind, dt);
     if (kind == ParticleKind::Rain && m_pos_y[idx] >= kSplashGroundMinY && m_pos_y[idx] <= kSplashGroundMaxY &&
         NextFloat01() < (dt * kRainSplashChanceRate)) {
         constexpr Vec3 kRainSplashRgb{0.82f, 0.91f, 1.0f};
@@ -429,11 +421,22 @@ bool WeatherParticlePool::StepOne(usize idx, f32 dt, f32 cam_dx_norm, f32 cam_dy
         m_size_x[idx] += kRainSplashGrowX * dt;
         m_size_y[idx] += kRainSplashGrowY * dt;
     }
+    if ((m_flags[idx] & weather::kParticleFlagWorldAnchored) != 0u) return true;
     return m_pos_y[idx] <= kBoundsMaxY && m_pos_y[idx] >= kBoundsMin && m_pos_x[idx] <= kBoundsMaxX &&
            m_pos_x[idx] >= kBoundsMin;
 }
 
 usize WeatherParticlePool::Emit(const ParticleEmitParams& params) noexcept {
+    return EmitParticles(params, ResolveEmitFlags(params), 0.0f);
+}
+
+usize WeatherParticlePool::EmitCue(const ParticleEmitParams& params, f32 view_z) noexcept {
+    u8 flags = ResolveEmitFlags(params);
+    if (!params.world_anchored) flags |= weather::kParticleFlagScreenCue;
+    return EmitParticles(params, flags, view_z);
+}
+
+usize WeatherParticlePool::EmitParticles(const ParticleEmitParams& params, u8 flags, f32 view_z) noexcept {
     if (m_vanilla_disabled || params.count == 0u) return 0u;
     if (!EnsureCapacity(m_count + params.count)) return 0u;
     const Vec3 color = UnpackRgb24(params.color_rgb);
@@ -444,7 +447,6 @@ usize WeatherParticlePool::Emit(const ParticleEmitParams& params) noexcept {
     const usize to_emit = params.count;
     const f32 size_scale = std::max(kEmitMinSizeScale, params.size);
     const bool use_cone = params.cone_half_angle_rad < kFullConeThreshold;
-    const u8 flags = ResolveEmitFlags(params);
     const f32 damping = std::max(0.0f, params.drag);
 
     for (usize n = 0u; n < to_emit; ++n) {
@@ -473,6 +475,7 @@ usize WeatherParticlePool::Emit(const ParticleEmitParams& params) noexcept {
             .gravity = params.gravity,
             .drag = damping,
             .flags = flags,
+            .view_z = view_z,
         });
     }
     return to_emit;
@@ -485,16 +488,15 @@ void WeatherParticlePool::Step(f32 dt_sec, WeatherPreset preset, f32 intensity, 
 
 void WeatherParticlePool::Step(f32 dt_sec, const WeatherConfig& config, f32 cam_dx_norm, f32 cam_dy_norm) noexcept {
     if (m_vanilla_disabled || dt_sec <= 0.0f) return;
+    ApplyCameraParallax(cam_dx_norm, cam_dy_norm);
     f32 remaining = dt_sec;
     for (u32 step = 0u; step < kMaxFxCatchUpSteps && remaining > 0.0f; ++step) {
         const f32 dt = std::min(remaining, weather::kMaxDtSec);
         remaining -= dt;
-        const f32 step_cam_dx = step == 0u ? cam_dx_norm : 0.0f;
-        const f32 step_cam_dy = step == 0u ? cam_dy_norm : 0.0f;
         StepSpawner(config, dt);
         usize i = 0u;
         while (i < m_count) {
-            if (!StepOne(i, dt, step_cam_dx, step_cam_dy)) {
+            if (!StepOne(i, dt)) {
                 RemoveAt(i);
                 continue;
             }
@@ -513,6 +515,7 @@ void WeatherParticlePool::ApplyCameraDelta(f32 dx_logical_px, f32 dy_logical_px,
     const f32 dy_norm = dy_logical_px / view_h;
     for (usize i = 0u; i < m_count; ++i) {
         if ((m_flags[i] & weather::kParticleFlagWorldAnchored) != 0u) {
+            m_projection[i].valid = false;
             m_pos_x[i] -= dx_norm;
             m_pos_y[i] -= dy_norm;
         }
@@ -526,27 +529,129 @@ void WeatherParticlePool::ApplyCameraParallax(f32 cam_dx_norm, f32 cam_dy_norm) 
     if (cam_dx_norm == 0.0f && cam_dy_norm == 0.0f) return;
 
     for (usize i = 0u; i < m_count; ++i) {
-        const auto kind = static_cast<ParticleKind>(m_kind[i]);
-        if ((m_flags[i] & weather::kParticleFlagWorldAnchored) != 0u) {
-            m_pos_x[i] -= cam_dx_norm;
-            m_pos_y[i] -= cam_dy_norm;
-        } else if (IsAmbientParallaxKind(kind)) {
-            const f32 parallax = (m_layer[i] == static_cast<u8>(ParticleLayer::EffectFront)) ? kParallaxFrontLayerScale
-                                                                                             : kParallaxMidLayerScale;
-            m_pos_x[i] -= cam_dx_norm * parallax;
-            m_pos_y[i] -= cam_dy_norm * parallax;
-            if (ShouldWrapParallaxKind(kind)) {
-                m_pos_x[i] = WrapRange(m_pos_x[i], kParallaxWrapMinX, kParallaxWrapMaxX, kParallaxWrapSpanX);
-                m_pos_y[i] = WrapRange(m_pos_y[i], kParallaxWrapMinY, kParallaxWrapMaxY, kParallaxWrapSpanY);
-            }
-        }
+        const f32 scale = ParallaxScale(i);
+        if (scale <= 0.0f || m_projection[i].clipped) continue;
+        m_projection[i].valid = false;
+        m_pos_x[i] -= cam_dx_norm * scale;
+        m_pos_y[i] -= cam_dy_norm * scale;
+        WrapAmbient(i);
+    }
+}
+
+f32 WeatherParticlePool::ParallaxScale(usize i) const noexcept {
+    if ((m_flags[i] & weather::kParticleFlagWorldAnchored) != 0u) return 1.0f;
+    if ((m_flags[i] & weather::kParticleFlagScreenCue) != 0u ||
+        !IsAmbientParallaxKind(static_cast<ParticleKind>(m_kind[i])))
+        return 0.0f;
+    return m_layer[i] == static_cast<u8>(ParticleLayer::EffectFront) ? kParallaxFrontLayerScale
+                                                                     : kParallaxMidLayerScale;
+}
+
+void WeatherParticlePool::WrapAmbient(usize i) noexcept {
+    if ((m_flags[i] & weather::kParticleFlagWorldAnchored) != 0u ||
+        !ShouldWrapParallaxKind(static_cast<ParticleKind>(m_kind[i])))
+        return;
+    const f32 x = WrapRange(m_pos_x[i], kParallaxWrapMinX, kParallaxWrapMaxX, kParallaxWrapSpanX);
+    const f32 y = WrapRange(m_pos_y[i], kParallaxWrapMinY, kParallaxWrapMaxY, kParallaxWrapSpanY);
+    if (x != m_pos_x[i] || y != m_pos_y[i]) m_projection[i].valid = false;
+    m_pos_x[i] = x;
+    m_pos_y[i] = y;
+}
+
+void WeatherParticlePool::ResetProjection(usize i, f32 view_z) noexcept {
+    // Layer parallax is inversely proportional to depth. Explicit cue depths are linear camera distances.
+    const f32 scale = ParallaxScale(i);
+    const f32 depth = scale > 0.0f ? m_camera_distance / scale : 0.0f;
+    m_projection[i] = {.view_z = view_z > 0.0f && std::isfinite(view_z) ? view_z : depth};
+}
+
+void WeatherParticlePool::Projection::Anchor(const internal::WorldCameraBasis& camera, Vec2 position) noexcept {
+    if (initial_span == 0.0f) initial_span = view_z / camera.half_focal_y;
+    if (valid) return;
+    const f32 x = (position.x - 0.5f) * view_z / camera.half_focal_x;
+    const f32 y = (0.5f - position.y) * view_z / camera.half_focal_y;
+    offset = camera.right * x + camera.up * y + camera.forward * (view_z - camera.distance);
+    valid = true;
+}
+
+void WeatherParticlePool::Reproject(usize i, const internal::WorldCameraBasis& previous,
+                                    const internal::WorldCameraBasis& current, Vec3 target_delta, Vec2 yaw) noexcept {
+    auto& p = m_projection[i];
+    p.Anchor(previous, {m_pos_x[i], m_pos_y[i]});
+    // A positive orbit rotates the stored point in the opposite direction around world up.
+    p.offset = {yaw.x * p.offset.x - yaw.y * p.offset.z, p.offset.y, yaw.y * p.offset.x + yaw.x * p.offset.z};
+    p.offset -= target_delta;
+    p.view_z = current.distance + core::math::Dot(p.offset, current.forward);
+    const bool in_depth_range = p.view_z >= current.near_plane && p.view_z <= current.far_plane;
+    p.clipped = !in_depth_range;
+    if (p.clipped) return;
+    // Ambient flakes keep their authored pixel sizes. World bursts and their light footprints zoom together.
+    if ((m_flags[i] & weather::kParticleFlagWorldAnchored) != 0u) {
+        p.magnification = p.initial_span * current.half_focal_y / p.view_z;
+    }
+    m_pos_x[i] = 0.5f + core::math::Dot(p.offset, current.right) * current.half_focal_x / p.view_z;
+    m_pos_y[i] = 0.5f - core::math::Dot(p.offset, current.up) * current.half_focal_y / p.view_z;
+    WrapAmbient(i);
+}
+
+namespace {
+
+[[nodiscard]] auto ProjectionKey(const internal::WorldCameraBasis& camera) noexcept {
+    const Vec2 focal{camera.half_focal_x, camera.half_focal_y};
+    const Vec2 clip{camera.near_plane, camera.far_plane};
+    return std::tuple{std::tie(camera.right, camera.up, camera.forward), camera.distance, focal, clip};
+}
+
+} // namespace
+
+void WeatherParticlePool::ResetCameraProjections(bool first_view) noexcept {
+    for (usize i = 0u; i < m_count; ++i) {
+        if (ParallaxScale(i) > 0.0f) ResetProjection(i, first_view ? m_projection[i].view_z : 0.0f);
+    }
+}
+
+void WeatherParticlePool::UpdateCamera(const internal::WorldCameraBasis* previous,
+                                       const internal::WorldCameraBasis* current, bool pan_applied) noexcept {
+    const bool first_view = m_camera_distance == 0.0f;
+    if (!current && first_view) return;
+    m_camera_distance = current ? current->distance : 0.0f;
+    if (m_count == 0u) return;
+    if (!previous || !current) {
+        ResetCameraProjections(first_view);
+        return;
+    }
+    const Vec3 delta = pan_applied ? Vec3{0.0f} : current->target - previous->target;
+    if (delta == Vec3{0.0f} && ProjectionKey(*previous) == ProjectionKey(*current)) return;
+    for (usize i = 0u; i < m_count; ++i) {
+        if (ParallaxScale(i) > 0.0f) Reproject(i, *previous, *current, delta);
+    }
+}
+
+void WeatherParticlePool::ApplyWeatherMotion(const internal::WorldCameraBasis& camera, Vec3 motion) noexcept {
+    if (m_count == 0u || std::abs(motion.x) >= kParallaxMaxStepNorm || std::abs(motion.y) >= kParallaxMaxStepNorm)
+        return;
+    const Vec3 scroll =
+        (camera.right * (motion.x / camera.half_focal_x) - camera.up * (motion.y / camera.half_focal_y)) *
+        camera.distance;
+    const Vec2 yaw{std::cos(motion.z), std::sin(motion.z)};
+    for (usize i = 0u; i < m_count; ++i) {
+        if ((m_flags[i] & weather::kParticleFlagWorldAnchored) != 0u || ParallaxScale(i) == 0.0f) continue;
+        Reproject(i, camera, camera, scroll, yaw);
     }
 }
 
 void WeatherParticlePool::EvictWorldAnchored() noexcept {
+    EvictFlagged(weather::kParticleFlagWorldAnchored);
+}
+
+void WeatherParticlePool::EvictSampledCues() noexcept {
+    EvictFlagged(weather::kParticleFlagSampledCue);
+}
+
+void WeatherParticlePool::EvictFlagged(u8 mask) noexcept {
     usize i = 0u;
     while (i < m_count) {
-        if ((m_flags[i] & weather::kParticleFlagWorldAnchored) != 0u) {
+        if ((m_flags[i] & mask) != 0u) {
             RemoveAt(i);
             continue;
         }
@@ -555,6 +660,7 @@ void WeatherParticlePool::EvictWorldAnchored() noexcept {
 }
 
 f32 WeatherParticlePool::EffectiveAlpha(usize idx) const noexcept {
+    if (m_projection[idx].clipped) return 0.0f;
     const f32 t = std::clamp(m_life[idx] / m_max_life[idx], 0.0f, 1.0f);
     const auto kind = static_cast<ParticleKind>(m_kind[idx]);
     if (IsTwinklingKind(kind)) {
@@ -590,7 +696,8 @@ void WeatherParticlePool::EmitLayer(u8 layer, MutSpan<WeatherParticleVertex> out
         if (alpha <= kMinVisibleAlpha) continue;
 
         const bool animated = (m_flags[i] & weather::kParticleFlagAnimatedLifetime) != 0u;
-        const f32 size_scale = animated ? std::max(1.0f, view_h / kDefaultWeatherViewH) : 1.0f;
+        const f32 size_scale =
+            m_projection[i].magnification * (animated ? std::max(1.0f, view_h / kDefaultWeatherViewH) : 1.0f);
         f32 encoded_kind = static_cast<f32>(m_kind[i]);
         if (animated) {
             const f32 age = m_max_life[i] > 0.0f ? std::clamp(m_life[i] / m_max_life[i], 0.0f, 1.0f) : 0.0f;
@@ -645,6 +752,15 @@ usize WeatherParticlePool::CollectLightCandidates() noexcept {
 }
 
 usize WeatherParticlePool::FillParticleLights(MutSpan<ParticleLight> out, f32 logical_view_w) noexcept {
+    // Logical coordinates keep the reference frame centered between the widescreen margins.
+    const f32 width = std::max(kDefaultWeatherViewW, logical_view_w);
+    const usize count = FillParticleLights(out, Vec2{width, kDefaultWeatherViewH});
+    const f32 margin = 0.5f * (width - kDefaultWeatherViewW);
+    for (usize i = 0u; i < count; ++i) out[i].x -= margin;
+    return count;
+}
+
+usize WeatherParticlePool::FillParticleLights(MutSpan<ParticleLight> out, Vec2 viewport_px) noexcept {
     if (m_vanilla_disabled || m_count == 0u || out.empty()) return 0u;
     const usize cand_count = CollectLightCandidates();
     if (cand_count == 0u) return 0u;
@@ -655,8 +771,6 @@ usize WeatherParticlePool::FillParticleLights(MutSpan<ParticleLight> out, f32 lo
                           m_light_candidates.begin() + static_cast<isize>(cand_count),
                           [this](usize a, usize b) { return m_light_intensities[a] > m_light_intensities[b]; });
     }
-    const f32 logical_w = logical_view_w >= kDefaultWeatherViewW ? logical_view_w : kDefaultWeatherViewW;
-    const f32 margin = 0.5f * (logical_w - kDefaultWeatherViewW);
     for (usize c = 0u; c < limit; ++c) {
         const usize idx = m_light_candidates[c];
         const f32 radius_scale =
@@ -664,9 +778,11 @@ usize WeatherParticlePool::FillParticleLights(MutSpan<ParticleLight> out, f32 lo
         out[c] = ParticleLight{
             .id = m_next_light_id + static_cast<u32>(c + 1u),
             .space = LightSpace::Screen,
-            .x = (m_pos_x[idx] * logical_w) - margin,
-            .y = m_pos_y[idx] * kDefaultWeatherViewH,
-            .radius = (kLightRadiusBase + (m_size_x[idx] * kLightRadiusSizeScale)) * radius_scale,
+            .x = m_pos_x[idx] * viewport_px.x,
+            .y = m_pos_y[idx] * viewport_px.y,
+            .view_z = m_projection[idx].view_z,
+            .radius = (kLightRadiusBase + (m_size_x[idx] * kLightRadiusSizeScale)) * radius_scale *
+                      m_projection[idx].magnification,
             .intensity = m_light_intensities[idx],
             .color_rgb = PackRgb24(SampleColor(idx)),
             .flicker_amp = 0.0f,

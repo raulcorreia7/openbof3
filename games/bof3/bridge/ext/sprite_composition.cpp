@@ -560,7 +560,7 @@ bool SpriteCompositionRegistry::LoadToml(StrView toml_text, Str* out_error) {
 
 void SpriteCompositionRegistry::Resolve(const SpriteComposeContext& ctx, ResolvedSpriteComposition& out) const {
     out.Clear();
-    if (!m_enabled || ctx.vanilla || m_rules.empty()) return;
+    if (!IsEnabled() || ctx.vanilla || m_rules.empty()) return;
 
     std::vector<const SpriteCompositionRule*> matching;
     for (const auto& rule : m_rules) {

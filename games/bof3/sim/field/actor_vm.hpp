@@ -155,6 +155,13 @@ struct FieldEventBatch {
     }
 };
 
+// The setup row owns the immutable program. Movement and animation phase belong to the live actor.
+struct FieldRoutePlayback {
+    u32 setup_index = 0u;
+    u32 pose_ticks = 0u;
+    [[nodiscard]] bool operator==(const FieldRoutePlayback&) const noexcept = default;
+};
+
 struct FieldActorRecord {
     u32 slot_index = 0u;
     u16 scene_record_id = 0u;
@@ -200,6 +207,7 @@ struct FieldActorRecord {
     u16 script_cursor = 0u;
     u16 anim_script_id = 0u;
     u16 anim_pc = 0u;
+    Opt<FieldRoutePlayback> route{};
     i16 half_width = 0;
     i16 half_height = 0;
     i32 walk_dest_x = 0;
@@ -210,9 +218,7 @@ struct FieldActorRecord {
     u32 character_id = 0u;
 
     [[nodiscard]] constexpr i16 PosZInt() const noexcept { return static_cast<i16>(z_fixed >> kCoordShift); }
-    void SetPosZInt(i16 z) noexcept {
-        z_fixed = static_cast<i32>(static_cast<u32>(static_cast<u16>(z)) << kCoordShift);
-    }
+    void SetPosZInt(i16 z) noexcept { z_fixed = static_cast<i32>(z) * kCoordOne; }
     [[nodiscard]] constexpr bool InUse() const noexcept { return (flags & kActorFlagInUse) != 0u; }
     [[nodiscard]] constexpr bool IsHidden() const noexcept { return (flags & kActorFlagHidden) != 0u; }
 };
@@ -325,6 +331,10 @@ public:
     // Exact Script_Run + Script_OpsUpdateFlow + all opcode families parity for one tick.
     // Returns the resulting facing (or kActorNoFacing).
     [[nodiscard]] static u8 Step(FieldActorRecord& actor, Span<const u8> bytecode, ScriptRuntimeContext& ctx);
+
+    // A compact walk consumes one opcode, then continues for the specified number of half cells.
+    [[nodiscard]] static bool IsRouteWalk(u8 opcode) noexcept;
+    static void AdvanceRoute(FieldActorRecord& actor, Span<const u8> program, ScriptRuntimeContext& ctx);
 
     // Exact retail opcode byte length table matching s_ActorScriptLengths[256].
     [[nodiscard]] static u8 OpcodeLength(u8 opcode) noexcept;

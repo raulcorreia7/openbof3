@@ -87,7 +87,7 @@ TEST_CASE("launcher: CLI flags override config and BuildClientArgs emits clean a
     CHECK(cfg.scale == 3u);
     CHECK(cfg.ui_backend == "document");
 
-    const auto args = launcher::BuildClientArgs(cfg, "/bin/client");
+    auto args = launcher::BuildClientArgs(cfg, "/bin/client");
     REQUIRE(!args.empty());
     CHECK(args.front() == "/bin/client");
     const auto has = [&](core::StrView tok) {
@@ -106,6 +106,11 @@ TEST_CASE("launcher: CLI flags override config and BuildClientArgs emits clean a
     CHECK(has_pair("--scale", "integer"));
     CHECK(has("--fullscreen"));
     CHECK(has_pair("--ui-backend", "document"));
+    cfg.ui_backend = "overlay";
+    args = launcher::BuildClientArgs(cfg, "/bin/client");
+    CHECK(has_pair("--ui-backend", "overlay"));
+    args = launcher::BuildClientArgs({}, "/bin/client");
+    CHECK_FALSE(has("--ui-backend"));
 }
 
 TEST_CASE("launcher: Win32 CreateProcessW argument quoting escapes spaces, quotes, and backslashes") {

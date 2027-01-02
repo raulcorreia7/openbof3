@@ -29,9 +29,11 @@ using ::core::u8;
 using ::core::usize;
 
 inline constexpr f32 kCellWorldSize = 1.0f;
+inline constexpr f32 kGroundContactTolerance = 0.12f;
 inline constexpr f32 kHeightUnitScale = 1.0f / 64.0f;
-inline constexpr f32 kFixedTickSeconds = 1.0f / 60.0f;
-inline constexpr f64 kFixedTickSecondsF64 = 1.0 / 60.0;
+inline constexpr u32 kSimulationHz = 60u;
+inline constexpr f32 kFixedTickSeconds = 1.0f / kSimulationHz;
+inline constexpr f64 kFixedTickSecondsF64 = 1.0 / kSimulationHz;
 inline constexpr f64 kMaxFrameAccumulatorSeconds = 0.25;
 inline constexpr u32 kDefaultShadowMapResolution = 2048u;
 inline constexpr u32 kDefaultShadowCascadeCount = 3u;
@@ -180,6 +182,15 @@ struct ActorVisualSnapshot {
     bool is_dragon_form = false;
     u8 dragon_form_id = 0u;
     u8 facing = 0u;
+    u16 scene_record_id = 0u;
+    u16 anim_script_id = 0u;
+    u16 anim_pc = 0u;
+    Opt<u32> route_ticks{};
+    Opt<u32> panel_index{};
+    sdk::Float2 pose_scale{1.0f, 1.0f};
+    bool walking = false;
+    bool scripted_actor = false;
+    bool unscaled = false;
     sdk::Float3 position{0.0f, 0.0f, 0.0f};
     f32 ground_y = 0.0f;
     f32 half_width = 0.45f;
@@ -195,6 +206,18 @@ struct ActorVisualSnapshot {
     sdk::ColorRGBA tint{1.0f, 1.0f, 1.0f, 1.0f};
 };
 
+struct SpellImpact {
+    u32 ability_id;
+    u32 caster_slot;
+    u32 target_slot;
+};
+
+struct SpellPresentation {
+    u64 start_tick = 0u;
+    std::vector<SpellImpact> hits{};
+    std::vector<ActorVisualSnapshot> prior_actors{};
+};
+
 struct SceneActorStateSnapshot {
     u64 tick = 0u;
     u64 cut_epoch = 0u;
@@ -202,7 +225,11 @@ struct SceneActorStateSnapshot {
     sdk::Float3 camera_target{0.0f, 0.0f, 0.0f};
     sdk::Float3 camera_angles{-0.52f, 0.0f, 0.785398f};
     f32 camera_distance = 12.0f;
+    static constexpr f32 kDefaultFocalPixels = 256.0f;
+    f32 camera_focal_pixels = kDefaultFocalPixels;
     std::vector<ActorVisualSnapshot> actors{};
+    // Transient visuals only. Snapshot rebuilds on cuts or restores start empty.
+    SpellPresentation spells{};
 };
 
 } // namespace bof3::view

@@ -3,94 +3,13 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <concepts>
 #include <format>
+#include <utility>
 
 namespace bof3::view {
 
-namespace {
-
-inline constexpr f32 kSmpteTitleSafeMarginPct = 5.0f;
-
-// Direct O(1) mapping from GamePhase ordinal to canonical UI screen identifier.
-inline constexpr std::array<StrView, 11u> kPhaseScreenIds{{
-    "title",
-    "field_hud",
-    "dialogue_box",
-    "camp_menu",
-    "shop_menu",
-    "battle_hud",
-    "world_map",
-    "fishing_hud",
-    "fairy_village",
-    "cutscene",
-    "ending",
-}};
-
-inline constexpr std::array<StrView, 3u> kTitleMenuOptions{{
-    "New Game",
-    "Continue",
-    "Options",
-}};
-
-[[nodiscard]] Str ResolveScreenId(sim_world::GamePhase phase) {
-    const auto idx = static_cast<usize>(phase);
-    return Str{idx < kPhaseScreenIds.size() ? kPhaseScreenIds[idx] : StrView{"field_hud"}};
-}
-
-[[nodiscard]] u32 CountUnlockedGenes(const sim_party::PartySimulationState& party) noexcept {
-    return static_cast<u32>(std::popcount(party.unlocked_genes_mask)) +
-           static_cast<u32>(party.extra_unlocked_genes.size());
-}
-
-void PushBannerText(UiViewSnapshot& ui, u32 viewport_w, u32 viewport_h, Str text, f32 y_frac, u32 layer) {
-    if (text.empty()) return;
-    const f32 vw = static_cast<f32>(std::max(viewport_w, 320u));
-    const f32 vh = static_cast<f32>(std::max(viewport_h, 240u));
-    const f32 safe_x = vw * (kSmpteTitleSafeMarginPct * 0.01f);
-    ui.text_commands.push_back(UiTextCommand{
-        .utf8 = std::move(text),
-        .x = safe_x,
-        .y = vh * y_frac,
-        .box_width = vw - safe_x * 2.0f,
-        .box_height = vh * 0.14f,
-        .font_scale = 1.0f,
-        .color = {0.96f, 0.96f, 0.98f, 1.0f},
-        .layer = layer,
-    });
-}
-
-[[nodiscard]] Str ResolveShopItemName(u32 category, u32 item_id, const data::PrototypeCatalog* catalog) {
-    if (catalog != nullptr) {
-        const auto lookup = [item_id](const auto& table) -> Str {
-            const auto all = table.All();
-            const auto it = std::find_if(all.begin(), all.end(), [item_id](const auto& rec) noexcept {
-                return rec.active && rec.retail_index == item_id && !rec.name.empty();
-            });
-            return it != all.end() ? it->name : Str{};
-        };
-        Str found{};
-        switch (static_cast<sim_party::ItemCategory>(category)) {
-        case sim_party::ItemCategory::Item:
-            found = lookup(catalog->Items());
-            break;
-        case sim_party::ItemCategory::Weapon:
-            found = lookup(catalog->Weapons());
-            break;
-        case sim_party::ItemCategory::Armor:
-            found = lookup(catalog->Armors());
-            break;
-        case sim_party::ItemCategory::Accessory:
-            found = lookup(catalog->Accessories());
-            break;
-        case sim_party::ItemCategory::Vital:
-            break;
-        }
-        if (!found.empty()) return found;
-    }
-    return std::format("item_{}_{}", category, item_id);
-}
-
-[[nodiscard]] const data::ShopPrototype* LookupActiveShop(const data::PrototypeCatalog* catalog, u32 shop_id) noexcept {
+const data::ShopPrototype* ResolveShopPrototype(const data::PrototypeCatalog* catalog, u32 shop_id) noexcept {
     if (catalog == nullptr) return nullptr;
     const data::ShopPrototype* fallback = nullptr;
     for (const auto& s : catalog->Shops().All()) {
@@ -101,30 +20,163 @@ void PushBannerText(UiViewSnapshot& ui, u32 viewport_w, u32 viewport_h, Str text
     return fallback;
 }
 
+namespace {
+
+[[nodiscard]] const char* ResolveScreenId(sim_world::GamePhase phase) noexcept {
+    const auto screens = UiViewSnapshot::ManagedScreens();
+    const auto index = std::to_underlying(phase);
+    return index < screens.size() ? screens[index] : "";
+}
+
+template <typename T> void Bind(UiViewSnapshot& ui, Str key, T value) {
+    auto& entry = ui.bindings.emplace_back();
+    entry.key = std::move(key);
+    if constexpr (std::same_as<T, bool>) {
+        entry.kind = sdk::kUIBool;
+        entry.flag_val = value;
+    } else if constexpr (std::integral<T>) {
+        entry.kind = sdk::kUIInt;
+        entry.int_val = static_cast<i64>(value);
+    } else if constexpr (std::floating_point<T>) {
+        entry.kind = sdk::kUIFloat;
+        entry.float_val = value;
+    } else {
+        entry.text_val = std::move(value);
+    }
+}
+
+[[nodiscard]] Str Label(const UiProjectionInput& input, const UiViewSnapshot& ui, StrView id, StrView fallback) {
+    return ui.i18n_active ? input.i18n_catalog->Resolve(id, fallback) : Str{fallback};
+}
+
+[[nodiscard]] Str AreaName(const UiProjectionInput& input, const UiViewSnapshot& ui) {
+    const u32 area = input.area_id.value_or(input.world_nav ? input.world_nav->current_area_id : ui.camp.area_id);
+    Str name = Label(input, ui, std::format("game.area.{}", area), {});
+    if (!name.empty()) return name;
+    return Label(input, ui, std::format("area.{}", area), std::format("Area {}", area));
+}
+
+void BindMember(UiViewSnapshot& ui, usize index, const auto& member) {
+    constexpr i64 kCriticalHealthDivisor = 10;
+    constexpr i64 kLowHealthDivisor = 4;
+    const Str key = std::format("party[{}].", index);
+    const bool low = member.hp <= member.max_hp / kLowHealthDivisor;
+    Bind(ui, key + "name", member.name);
+    Bind(ui, key + "portrait_src", "");
+    Bind(ui, key + "portrait_tag", member.name);
+    Bind(ui, key + "hp", member.hp);
+    Bind(ui, key + "max_hp", member.max_hp);
+    Bind(ui, key + "ap", member.ap);
+    Bind(ui, key + "max_ap", member.max_ap);
+    Bind(ui, key + "is_critical_hp", member.hp <= member.max_hp / kCriticalHealthDivisor);
+    const auto* status = low ? "Low HP" : "";
+    Bind(ui, key + "status_label", member.hp == 0 ? "KO" : status);
+}
+
+void BindFieldAndCamp(const UiProjectionInput& input, UiViewSnapshot& ui) {
+    const Str prefix = ui.camp.active ? "camp." : "field.";
+    Bind(ui, prefix + "area_name", AreaName(input, ui));
+    Bind(ui, prefix + "currency", ui.zenny);
+    Bind(ui, "field.label.zenny", Label(input, ui, "ui.field.zenny", "Zenny"));
+    if (!ui.camp.active) {
+        Bind(ui, "field.label.play_time", Label(input, ui, "ui.field.play_time", "Play Time"));
+        Bind(ui, "field.label.camp", Label(input, ui, "ui.field.camp", "Camp Menu"));
+        Bind(ui, "field.label.settings", Label(input, ui, "ui.field.settings", "Settings"));
+        Bind(ui, "field.can_camp", true);
+        Bind(ui, "field.camp_glyph", "menu");
+    }
+    usize count = 0u;
+    if (const auto* party = input.party) {
+        Bind(ui, prefix + "play_clock",
+             std::format("{:02}:{:02}:{:02}", party->play_hours, party->play_minutes, party->play_seconds));
+        for (u32 id : party->field_order) {
+            const auto card =
+                std::ranges::find(ui.party_cards, sim_party::ResolveCharacterSlot(id), &PartyMemberCardView::slot);
+            if (card == ui.party_cards.end()) continue;
+            BindMember(ui, count, *card);
+            Bind(ui, std::format("party[{}].level", count++), card->level);
+        }
+    }
+    Bind(ui, "party.size", count);
+    Bind(ui, prefix + "ready", true);
+}
+
+struct TextPlacement {
+    f32 y, height;
+    u32 layer;
+};
+constexpr TextPlacement kTitleBanner{0.65f, 0.14f, 110u}, kHudBanner{0.06f, 0.14f, 110u};
+constexpr TextPlacement kBattleBanner{0.06f, 0.14f, 115u}, kMenuBanner{0.08f, 0.14f, 115u};
+constexpr TextPlacement kDialogueBanner{0.72f, 0.22f, 120u}, kCutsceneBanner{0.80f, 0.14f, 115u};
+constexpr TextPlacement kCreditsBanner{0.45f, 0.14f, 115u};
+
+void PushBannerText(UiViewSnapshot& ui, Str text, TextPlacement placement) {
+    if (text.empty()) return;
+    const auto width = static_cast<f32>(ui.viewport_width);
+    const auto height = static_cast<f32>(ui.viewport_height);
+    const f32 margin = width * ui.title_safe_margin_pct * 0.01f;
+    ui.text_commands.push_back({
+        .utf8 = std::move(text),
+        .x = margin,
+        .y = height * placement.y,
+        .box_width = width - margin * 2.0f,
+        .box_height = height * placement.height,
+        .layer = placement.layer,
+    });
+}
+
+[[nodiscard]] Str ResolveShopItemName(u32 category, u32 item_id, const data::PrototypeCatalog& catalog) {
+    const auto fallback = [=] { return std::format("item_{}_{}", category, item_id); };
+    const auto lookup = [&](const auto& table) {
+        for (const auto& item : table.All()) {
+            if (!item.active || item.retail_index != item_id || item.name.empty()) continue;
+            if constexpr (requires { item.category_code; }) {
+                if (item.category_code != category) continue;
+            }
+            return item.name;
+        }
+        return fallback();
+    };
+    using enum sim_party::ItemCategory;
+    switch (static_cast<sim_party::ItemCategory>(category)) {
+    case Item:
+    case Vital:
+        return lookup(catalog.Items());
+    case Weapon:
+        return lookup(catalog.Weapons());
+    case Armor:
+        return lookup(catalog.Armors());
+    case Accessory:
+        return lookup(catalog.Accessories());
+    }
+    return fallback();
+}
+
 void ProjectTitleUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
     ui.title.active = (ui.active_phase == sim_world::GamePhase::Title);
-    ui.title.menu_cursor = input.title_cursor % static_cast<u32>(kTitleMenuOptions.size());
+    ui.title.menu_options = {"New Game", "Continue", "Options"};
+    ui.title.menu_cursor = input.title_cursor % static_cast<u32>(ui.title.menu_options.size());
     ui.title.elapsed_ticks = input.title_elapsed_ticks;
     ui.title.new_game_started = input.title_new_game_started;
-    ui.title.menu_options.reserve(kTitleMenuOptions.size());
-    for (StrView opt : kTitleMenuOptions) ui.title.menu_options.emplace_back(opt);
-
     if (!ui.title.active) return;
-    const Str selected{kTitleMenuOptions[ui.title.menu_cursor]};
-    ui.bindings.push_back({.key = "title.cursor", .kind = sdk::kUIInt, .int_val = ui.title.menu_cursor});
-    ui.bindings.push_back({.key = "title.elapsed_ticks", .kind = sdk::kUIInt, .int_val = ui.title.elapsed_ticks});
-    ui.bindings.push_back({.key = "title.selected_option", .kind = sdk::kUIText, .text_val = selected});
-    PushBannerText(ui, input.viewport_width, input.viewport_height, std::format("Title: {}", selected), 0.65f, 110u);
+    Bind(ui, "title.heading", Label(input, ui, "ui.title.heading", "Breath of Fire III"));
+    Bind(ui, "title.new_game", Label(input, ui, "ui.title.new_game", ui.title.menu_options[0]));
+    Bind(ui, "title.continue", Label(input, ui, "ui.title.continue", ui.title.menu_options[1]));
+    Bind(ui, "title.settings", Label(input, ui, "ui.field.settings", "Settings"));
+    Bind(ui, "title.has_save", false);
+    Bind(ui, "title.continue_selected", false);
+    Bind(ui, "title.ready", true);
+    PushBannerText(ui, std::format("Title: {}", ui.title.menu_options[ui.title.menu_cursor]), kTitleBanner);
 }
 
 void ProjectPartySummary(const sim_party::PartySimulationState& party, UiViewSnapshot& ui) {
     ui.zenny = party.zenny;
     ui.active_party_count = party.field_order.size();
-    ui.unlocked_genes_count = CountUnlockedGenes(party);
+    ui.party_cards.reserve(party.roster.size());
+    ui.unlocked_genes_count =
+        static_cast<usize>(std::popcount(party.unlocked_genes_mask)) + party.extra_unlocked_genes.size();
 
     for (const auto& rec : party.roster) {
-        const bool is_active =
-            std::find(party.field_order.begin(), party.field_order.end(), rec.record_slot) != party.field_order.end();
         ui.party_cards.push_back(PartyMemberCardView{
             .slot = rec.record_slot,
             .character_id = rec.character_id,
@@ -136,35 +188,77 @@ void ProjectPartySummary(const sim_party::PartySimulationState& party, UiViewSna
             .max_ap = rec.derived_stats.max_ap,
             .status_mask = rec.status,
             .master_id = rec.master_id,
-            .active_in_party = is_active,
+            .active_in_party =
+                std::ranges::contains(party.field_order, rec.record_slot, sim_party::ResolveCharacterSlot),
         });
     }
-
-    ui.bindings.push_back({.key = "party.zenny", .kind = sdk::kUIInt, .int_val = ui.zenny});
-    ui.bindings.push_back(
-        {.key = "party.active_count", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.active_party_count)});
-    ui.bindings.push_back(
-        {.key = "party.genes_unlocked", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.unlocked_genes_count)});
 }
 
-void ProjectBattleUi(const sim_battle::BattleState& battle, const UiProjectionInput& input, UiViewSnapshot& ui) {
-    ui.battle.active =
-        (battle.phase != sim_battle::BattlePhase::Uninitialized) || (ui.active_phase == sim_world::GamePhase::Battle);
-    ui.battle.encounter_id = battle.encounter_id;
-    ui.battle.round = battle.round;
-    ui.battle.command_cursor = input.battle_command_cursor;
-    ui.battle.rounds_stepped = input.battle_rounds_stepped;
-    ui.battle.elapsed_ticks = input.battle_elapsed_ticks;
-    ui.battle.phase = battle.phase;
-    ui.battle.outcome = battle.outcome;
-    ui.battle.ex_turn_mode = battle.ex_turn_mode;
-    ui.battle.reward_exp = battle.reward_exp;
-    ui.battle.reward_zenny = battle.reward_zenny;
-    ui.battle.turn_order = battle.turn_order;
+void BindBattle(const UiProjectionInput& input, UiViewSnapshot& ui) {
+    constexpr std::array<StrView, 4u> kCommands{"attack", "ability", "defend", "run"};
+    constexpr std::pair<StrView, StrView> kLabels[] = {
+        {"attack", "Attack"}, {"ability", "Ability"}, {"defend", "Defend"},   {"run", "Run"},
+        {"item", "Item"},     {"auto", "Auto"},       {"examine", "Examine"}, {"round", "Round"},
+    };
+    for (const auto& [id, name] : kLabels) {
+        Bind(ui, std::format("battle.label.{}", id), Label(input, ui, std::format("ui.battle.cmd.{}", id), name));
+    }
+    const auto& battle = ui.battle;
+    Bind(ui, "battle.round", battle.round);
+    Bind(ui, "battle.selected_command", Str{kCommands[battle.command_cursor % kCommands.size()]});
+    Bind(ui, "battle.active_member", -1);
+    Bind(ui, "party.size", battle.party_bars.size());
+    for (usize i = 0u; i < battle.party_bars.size(); ++i) {
+        const auto& member = battle.party_bars[i];
+        BindMember(ui, i, member);
+        const int body = member.is_dragon_form ? member.dragon_form_id : -1;
+        Bind(ui, std::format("party[{}].meter_id", i), std::format("{}:{}", member.character_id, body));
+    }
+    bool has_boss = false;
+    i64 selected = -1;
+    usize count = 0u;
+    for (const auto& enemy : battle.enemy_bars) {
+        if (!enemy.alive) continue;
+        if (selected < 0) selected = enemy.slot;
+        const bool boss = enemy.is_boss && !has_boss;
+        const Str prefix = boss ? "battle.boss." : std::format("battle.enemies[{}].", count++);
+        Bind(ui, prefix + "index", enemy.slot);
+        Bind(ui, prefix + "name", enemy.name);
+        Bind(ui, prefix + "meter_id", std::format("{}:{}", enemy.slot, enemy.character_id));
+        Bind(ui, prefix + "hp", enemy.hp);
+        Bind(ui, prefix + "max_hp", enemy.max_hp);
+        Bind(ui, prefix + "status_label", "");
+        has_boss |= boss;
+    }
+    Bind(ui, "battle.selected_enemy", selected);
+    Bind(ui, "battle.boss.active", has_boss);
+    Bind(ui, "battle.enemies.size", count);
+    ui.document_ready = !battle.party_bars.empty();
+    Bind(ui, "battle.ready", ui.document_ready);
+    PushBannerText(ui, std::format("Battle Round {} (Encounter {})", ui.battle.round, ui.battle.encounter_id),
+                   kBattleBanner);
+}
+
+[[nodiscard]] BattleUiView CaptureBattle(const UiProjectionInput& input, sim_world::GamePhase phase) {
+    const auto& battle = *input.battle;
+    BattleUiView view{};
+    view.active = (battle.phase != sim_battle::BattlePhase::Uninitialized) || (phase == sim_world::GamePhase::Battle);
+    view.encounter_id = battle.encounter_id;
+    view.round = battle.round;
+    view.command_cursor = input.battle_command_cursor;
+    view.rounds_stepped = input.battle_rounds_stepped;
+    view.elapsed_ticks = input.battle_elapsed_ticks;
+    view.phase = battle.phase;
+    view.outcome = battle.outcome;
+    view.ex_turn_mode = battle.ex_turn_mode;
+    view.reward_exp = battle.reward_exp;
+    view.reward_zenny = battle.reward_zenny;
+    view.turn_order = battle.turn_order;
 
     for (const auto& c : battle.combatants) {
         BattleCombatantBarView bar{
             .slot = c.slot,
+            .character_id = c.character_id,
             .name = c.name,
             .is_party = c.IsPlayer(),
             .is_boss = c.is_boss,
@@ -177,65 +271,73 @@ void ProjectBattleUi(const sim_battle::BattleState& battle, const UiProjectionIn
             .max_ap = c.max_ap,
             .status_mask = c.status,
         };
-        if (c.IsPlayer()) {
-            ui.battle.party_bars.push_back(std::move(bar));
-        } else {
-            ui.battle.enemy_bars.push_back(std::move(bar));
-        }
+        auto& bars = bar.is_party ? view.party_bars : view.enemy_bars;
+        bars.push_back(std::move(bar));
     }
-
-    ui.bindings.push_back({.key = "battle.round", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.battle.round)});
-    ui.bindings.push_back(
-        {.key = "battle.encounter_id", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.battle.encounter_id)});
-    ui.bindings.push_back(
-        {.key = "battle.command_cursor", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.battle.command_cursor)});
-    if (ui.active_phase == sim_world::GamePhase::Battle) {
-        PushBannerText(ui, input.viewport_width, input.viewport_height,
-                       std::format("Battle Round {} (Encounter {})", ui.battle.round, ui.battle.encounter_id), 0.06f,
-                       115u);
-    }
+    return view;
 }
 
-void ProjectShopUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
-    ui.shop.active = (ui.active_phase == sim_world::GamePhase::Shop);
-    ui.shop.shop_id = input.active_shop_id;
-    ui.shop.selected_index = input.shop_selected_index;
-    ui.shop.sell_mode = input.shop_sell_mode;
-    ui.shop.transactions_completed = input.shop_transactions;
-    ui.shop.last_zenny_delta = input.shop_last_zenny_delta;
-    ui.shop.elapsed_ticks = input.shop_elapsed_ticks;
-    if (input.party != nullptr) {
-        ui.shop.discount_percent = input.party->ComputeActiveShopDiscountPercent(input.active_shop_id);
-    }
-    if (const auto* found = LookupActiveShop(input.catalog, input.active_shop_id); found != nullptr) {
-        ui.shop.shop_id = found->retail_index;
+[[nodiscard]] ShopUiView CaptureShop(const UiProjectionInput& input, sim_world::GamePhase phase) {
+    ShopUiView shop{};
+    shop.active = (phase == sim_world::GamePhase::Shop);
+    shop.shop_id = input.active_shop_id;
+    shop.selected_index = input.shop_selected_index;
+    shop.sell_mode = input.shop_sell_mode;
+    shop.transactions_completed = input.shop_transactions;
+    shop.last_zenny_delta = input.shop_last_zenny_delta;
+    shop.elapsed_ticks = input.shop_elapsed_ticks;
+    if (!shop.active) return shop;
+    if (const auto* found = ResolveShopPrototype(input.catalog, input.active_shop_id)) {
+        shop.stock.reserve(found->stock.size());
+        shop.shop_id = found->retail_index;
+        const auto limits = input.party ? input.party->limits.rules : sim_rules::RuleLimits::UnlockedModern();
+        shop.discount_percent = input.party ? input.party->ComputeActiveShopDiscountPercent(shop.shop_id)
+                                            : sim_rules::ComputeShopDiscountPercent({});
         for (const auto& entry : found->stock) {
             const auto cat = static_cast<sim_party::ItemCategory>(entry.category);
             const i64 base_price = sim_party::LookupItemBasePrice(cat, entry.item_index, input.catalog);
-            const i64 discounted = base_price - (base_price * static_cast<i64>(ui.shop.discount_percent)) / 100;
             const i64 owned = input.party != nullptr
                                   ? sim_party::CountInventoryItem(input.party->inventory, cat, entry.item_index)
                                   : 0;
-            ui.shop.stock.push_back(ShopStockItemView{
+            shop.stock.push_back(ShopStockItemView{
                 .category = entry.category,
                 .item_id = entry.item_index,
-                .name = ResolveShopItemName(entry.category, entry.item_index, input.catalog),
-                .buy_price = discounted,
+                .name = ResolveShopItemName(entry.category, entry.item_index, *input.catalog),
+                .buy_price = sim_rules::ComputeShopBuyPrice(base_price, shop.discount_percent, limits),
+                .sell_price =
+                    sim_rules::ComputeShopSellPrice(base_price, entry.category, entry.item_index, false, limits),
                 .owned_count = owned,
             });
         }
     }
-    if (!ui.shop.active) return;
-    ui.bindings.push_back({.key = "shop.id", .kind = sdk::kUIInt, .int_val = ui.shop.shop_id});
-    ui.bindings.push_back({.key = "shop.cursor", .kind = sdk::kUIInt, .int_val = ui.shop.selected_index});
-    ui.bindings.push_back({.key = "shop.sell_mode", .kind = sdk::kUIBool, .flag_val = ui.shop.sell_mode});
-    ui.bindings.push_back(
-        {.key = "shop.stock_count", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.shop.stock.size())});
-    PushBannerText(ui, input.viewport_width, input.viewport_height,
-                   std::format("Shop {} ({})", ui.shop.shop_id, ui.shop.sell_mode ? "Sell" : "Buy"), 0.08f, 115u);
+    return shop;
 }
 
-void ProjectDialogueUi(const sim_world::DialogueStepper& dlg, u32 viewport_w, u32 viewport_h, UiViewSnapshot& ui) {
+void BindShop(const UiProjectionInput& input, UiViewSnapshot& ui) {
+    constexpr usize kShopValues = 7u;
+    constexpr usize kItemValues = 4u;
+    ui.bindings.reserve(ui.bindings.size() + kShopValues + kItemValues * ui.shop.stock.size());
+    ui.document_ready = ui.shop.selected_index < ui.shop.stock.size();
+    Bind(ui, "field.currency", ui.zenny);
+    Bind(ui, "field.label.zenny", Label(input, ui, "ui.field.zenny", "Zenny"));
+    Bind(ui, "shop.title",
+         ui.shop.sell_mode ? Label(input, ui, "ui.shop.sell", "Sell") : Label(input, ui, "ui.shop.buy", "Buy"));
+    Bind(ui, "shop.owned", Label(input, ui, "ui.shop.owned", "Owned"));
+    Bind(ui, "shop.quantity", 0);
+    Bind(ui, "shop.confirm_open", false);
+    Bind(ui, "shop.items.size", ui.shop.stock.size());
+    for (usize i = 0u; i < ui.shop.stock.size(); ++i) {
+        const auto& item = ui.shop.stock[i];
+        const Str prefix = std::format("shop.items[{}].", i);
+        Bind(ui, prefix + "name", item.name);
+        Bind(ui, prefix + "count", item.owned_count);
+        Bind(ui, prefix + "price", ui.shop.sell_mode ? item.sell_price : item.buy_price);
+        Bind(ui, prefix + "selected", i == ui.shop.selected_index);
+    }
+    PushBannerText(ui, std::format("Shop {} ({})", ui.shop.shop_id, ui.shop.sell_mode ? "Sell" : "Buy"), kMenuBanner);
+}
+
+void ProjectDialogueUi(const sim_world::DialogueStepper& dlg, const UiProjectionInput& input, UiViewSnapshot& ui) {
     const auto& st = dlg.State();
     ui.dialogue.active = (st.mode != sim_world::DialogueStepMode::Idle);
     ui.dialogue.dialogue_id = st.dialogue_id;
@@ -251,23 +353,46 @@ void ProjectDialogueUi(const sim_world::DialogueStepper& dlg, u32 viewport_w, u3
     ui.dialogue.fits_text_box = dlg.CurrentPageFitsBox();
     ui.dialogue.catalog_revision = st.catalog_revision;
 
-    if (!ui.dialogue.visible_text.empty()) {
-        const f32 vw = static_cast<f32>(std::max(viewport_w, 320u));
-        const f32 vh = static_cast<f32>(std::max(viewport_h, 240u));
-        const f32 safe_x = vw * (kSmpteTitleSafeMarginPct * 0.01f);
-        ui.text_commands.push_back(UiTextCommand{
-            .utf8 = ui.dialogue.visible_text,
-            .x = safe_x,
-            .y = vh * 0.72f,
-            .box_width = vw - safe_x * 2.0f,
-            .box_height = vh * 0.22f,
-            .font_scale = 1.0f,
-            .color = {0.96f, 0.96f, 0.98f, 1.0f},
-            .layer = 120u,
-        });
-        ui.bindings.push_back({.key = "dialogue.text", .kind = sdk::kUIText, .text_val = ui.dialogue.visible_text});
-        ui.bindings.push_back({.key = "dialogue.translated", .kind = sdk::kUIBool, .flag_val = ui.dialogue.translated});
+    if (ui.active_phase != sim_world::GamePhase::Dialogue) return;
+    const bool choosing = st.mode == sim_world::DialogueStepMode::WaitingChoice;
+    Bind(ui, "dialogue.body", ui.dialogue.visible_text);
+    Bind(ui, "dialogue.speaker", "");
+    Bind(ui, "dialogue.label.continue", Label(input, ui, "ui.dialogue.continue", "Continue"));
+    Bind(ui, "dialogue.label.skip", Label(input, ui, "ui.dialogue.skip", "Skip / Back"));
+    Bind(ui, "dialogue.choice_active", choosing);
+    Bind(ui, "dialogue.choice_index", ui.dialogue.selected_choice);
+    Bind(ui, "dialogue.choices.size", choosing ? st.choices.size() : 0u);
+    if (choosing) {
+        for (usize i = 0u; i < st.choices.size(); ++i) {
+            Bind(ui, std::format("dialogue.choices[{}]", i), st.choices[i]);
+        }
     }
+    ui.document_ready = choosing || !ui.dialogue.visible_text.empty();
+    Bind(ui, "dialogue.ready", ui.document_ready);
+    PushBannerText(ui, ui.dialogue.visible_text, kDialogueBanner);
+}
+
+void BindCampLists(const UiProjectionInput& input, UiViewSnapshot& ui) {
+    usize genes = 0u;
+    usize skills = 0u;
+    if (input.catalog && input.party) {
+        for (const auto& gene : input.catalog->DragonGenes().All()) {
+            if (!gene.active || !input.party->HasUnlockedGene(gene.retail_index)) continue;
+            const Str key = std::format("camp.genes[{}].", genes++);
+            Bind(ui, key + "name", gene.name);
+            Bind(ui, key + "ap_cost", gene.ap_cost);
+        }
+        for (const auto id : input.party->inventory.ability_stock) {
+            const auto abilities = input.catalog->Abilities().All();
+            const auto ability = std::ranges::find(abilities, id, &data::AbilityPrototype::retail_index);
+            if (ability == abilities.end() || !ability->active) continue;
+            const Str key = std::format("camp.abilities[{}].", skills++);
+            Bind(ui, key + "name", ability->name);
+            Bind(ui, key + "ap_cost", ability->ap_cost);
+        }
+    }
+    Bind(ui, "camp.genes.size", genes);
+    Bind(ui, "camp.abilities.size", skills);
 }
 
 void ProjectCampUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
@@ -278,19 +403,30 @@ void ProjectCampUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
     ui.camp.elapsed_ticks = input.camp_elapsed_ticks;
     ui.camp.unlocked_genes_count = ui.unlocked_genes_count;
     if (input.party != nullptr) {
-        ui.camp.area_id = input.party->area_id;
+        ui.camp.area_id = input.area_id.value_or(input.party->area_id);
         usize masters = 0u;
         for (u8 b : input.party->masters_met) masters += static_cast<usize>(std::popcount(b));
         ui.camp.known_masters_count = masters;
     }
     if (!ui.camp.active) return;
-    ui.bindings.push_back({.key = "camp.cursor", .kind = sdk::kUIInt, .int_val = ui.camp.menu_cursor});
-    ui.bindings.push_back({.key = "camp.rest_allowed", .kind = sdk::kUIBool, .flag_val = ui.camp.rest_allowed});
-    ui.bindings.push_back({.key = "camp.rest_count", .kind = sdk::kUIInt, .int_val = ui.camp.rest_count});
+    Bind(ui, "camp.label.title", Label(input, ui, "ui.camp.title", "Camp Menu"));
+    Bind(ui, "camp.label.genes", Label(input, ui, "ui.camp.genes", "Dragon Genes"));
+    Bind(ui, "camp.label.stock", Label(input, ui, "ui.camp.stock", "Skills"));
+    BindCampLists(input, ui);
+    StrView selected;
+    usize count = 0u;
+    for (const auto& [slot, label] : kCampCommands) {
+        const auto key = std::format("camp.commands[{}].", count++);
+        Bind(ui, key + "name", label);
+        Bind(ui, key + "disabled", slot == kCampRest.slot && !ui.camp.rest_allowed);
+        Bind(ui, key + "selected", slot == ui.camp.menu_cursor);
+        if (slot == ui.camp.menu_cursor) selected = label;
+    }
+    Bind(ui, "camp.active_tab", selected);
+    Bind(ui, "camp.commands.size", count);
     PushBannerText(
-        ui, input.viewport_width, input.viewport_height,
-        std::format("Camp (Genes: {}, Masters: {})", ui.camp.unlocked_genes_count, ui.camp.known_masters_count), 0.08f,
-        115u);
+        ui, std::format("Camp (Genes: {}, Masters: {})", ui.camp.unlocked_genes_count, ui.camp.known_masters_count),
+        kMenuBanner);
 }
 
 void ProjectWorldMapUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
@@ -309,13 +445,15 @@ void ProjectWorldMapUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
     ui.world_map.elapsed_ticks = input.world_map_elapsed_ticks;
     ui.world_map.last_encounter_triggered = input.world_map_last_encounter;
     if (!ui.world_map.active) return;
-    ui.bindings.push_back({.key = "world_map.area_id", .kind = sdk::kUIInt, .int_val = ui.world_map.area_id});
-    ui.bindings.push_back({.key = "world_map.compass", .kind = sdk::kUIInt, .int_val = ui.world_map.compass_heading});
-    ui.bindings.push_back({.key = "world_map.steps", .kind = sdk::kUIInt, .int_val = ui.world_map.steps_taken});
-    PushBannerText(ui, input.viewport_width, input.viewport_height,
+    Bind(ui, "world.region_name", AreaName(input, ui));
+    Bind(ui, "world.coords", std::format("{}, {}", ui.world_map.cell_x, ui.world_map.cell_y));
+    const bool desert = ui.world_map.travel_mode == sim_world::TravelMode::DesertCrossing;
+    Bind(ui, "world.desert_active", desert);
+    Bind(ui, "world.desert_water", desert ? input.world_nav->desert.water_reserve : 0u);
+    PushBannerText(ui,
                    std::format("World Map Region {} ({}, {})", ui.world_map.region_index, ui.world_map.cell_x,
                                ui.world_map.cell_y),
-                   0.06f, 110u);
+                   kHudBanner);
 }
 
 void ProjectFishingUi(const UiProjectionInput& input, bool unlocked_modern, UiViewSnapshot& ui) {
@@ -329,13 +467,40 @@ void ProjectFishingUi(const UiProjectionInput& input, bool unlocked_modern, UiVi
     ui.fishing.angler_rank = sim_minigames::ComputeFishingRank(ui.fishing.total_score);
     ui.fishing.hooked_fish_index = input.fishing->hooked_fish_index;
     if (!ui.fishing.active) return;
-    ui.bindings.push_back({.key = "fishing.phase", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.fishing.phase)});
-    ui.bindings.push_back({.key = "fishing.total_catches", .kind = sdk::kUIInt, .int_val = ui.fishing.total_catches});
-    ui.bindings.push_back(
-        {.key = "fishing.score", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.fishing.total_score)});
-    PushBannerText(ui, input.viewport_width, input.viewport_height,
-                   std::format("Fishing Rank {} (Score: {})", ui.fishing.angler_rank, ui.fishing.total_score), 0.06f,
-                   110u);
+    constexpr std::array<StrView, 8u> kStates{
+        "Ready", "Casting", "In flight", "Floating", "Hooked", "Landed", "Line broke", "Escaped",
+    };
+    const auto state = static_cast<usize>(ui.fishing.phase);
+    Bind(ui, "fishing.state", state < kStates.size() ? Str{kStates[state]} : Str{});
+    Bind(ui, "fishing.spot_name", AreaName(input, ui));
+    Bind(ui, "fishing.rod_name", input.fishing->equipped_rod_name);
+    Bind(ui, "fishing.lure_name", input.fishing->equipped_lure_name);
+    Bind(ui, "fishing.lure_count", input.fishing->lure_stock);
+    Bind(ui, "fishing.points", ui.fishing.total_score);
+    ui.document_ready = !input.fishing->equipped_rod_name.empty() && !input.fishing->equipped_lure_name.empty();
+    Bind(ui, "fishing.ready", ui.document_ready);
+    PushBannerText(ui, std::format("Fishing Rank {} (Score: {})", ui.fishing.angler_rank, ui.fishing.total_score),
+                   kHudBanner);
+}
+
+void BindVillageJobs(const sim_minigames::FairyVillageState& village, UiViewSnapshot& ui) {
+    constexpr u8 kFirstExtendedRoomJob = 12u;
+    constexpr u8 kOnExpedition = 1u;
+    usize active_jobs = 0u;
+    usize expeditions = 0u;
+    const auto& rooms = village.rooms;
+    for (const auto& fairy : village.fairies) {
+        if (!fairy.active || fairy.job_type == 0u) continue;
+        ++active_jobs;
+        if (fairy.record_state != kOnExpedition) continue;
+        if (fairy.job_type > sim_minigames::kFairyClassicRoomCount && fairy.job_type < kFirstExtendedRoomJob) continue;
+        const auto room = fairy.job_type < kFirstExtendedRoomJob
+                              ? fairy.job_type - 1u
+                              : sim_minigames::kFairyClassicRoomCount + fairy.job_type - kFirstExtendedRoomJob;
+        if (room < rooms.size() && rooms[room].type == sim_minigames::FairyRoomType::Explorer) ++expeditions;
+    }
+    Bind(ui, "fairy.active_jobs", active_jobs);
+    Bind(ui, "fairy.expeditions", expeditions);
 }
 
 void ProjectFairyVillageUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
@@ -353,15 +518,14 @@ void ProjectFairyVillageUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
     ui.fairy_village.selected_room_index = input.fairy_selected_room;
     ui.fairy_village.elapsed_ticks = input.fairy_elapsed_ticks;
     if (!ui.fairy_village.active) return;
-    ui.bindings.push_back(
-        {.key = "fairy_village.active_fairies", .kind = sdk::kUIInt, .int_val = ui.fairy_village.active_fairies});
-    ui.bindings.push_back({.key = "fairy_village.culture", .kind = sdk::kUIInt, .int_val = ui.fairy_village.culture});
-    ui.bindings.push_back(
-        {.key = "fairy_village.food_stock", .kind = sdk::kUIInt, .int_val = ui.fairy_village.food_stock});
-    PushBannerText(ui, input.viewport_width, input.viewport_height,
+    Bind(ui, "fairy.population", ui.fairy_village.active_fairies);
+    Bind(ui, "fairy.culture", ui.fairy_village.culture);
+    Bind(ui, "fairy.food", ui.fairy_village.food_stock);
+    BindVillageJobs(*input.fairy_village, ui);
+    PushBannerText(ui,
                    std::format("Fairy Village (Fairies: {}, Culture: {})", ui.fairy_village.active_fairies,
                                ui.fairy_village.culture),
-                   0.06f, 110u);
+                   kHudBanner);
 }
 
 void ProjectCutsceneUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
@@ -373,12 +537,10 @@ void ProjectCutsceneUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
     ui.cutscene.steps_executed = input.cutscene_steps_executed;
     ui.cutscene.completed = input.cutscene_completed;
     if (!ui.cutscene.active) return;
-    ui.bindings.push_back({.key = "cutscene.scenario_id", .kind = sdk::kUIInt, .int_val = ui.cutscene.scenario_id});
-    ui.bindings.push_back(
-        {.key = "cutscene.cursor", .kind = sdk::kUIInt, .int_val = static_cast<i64>(ui.cutscene.sequence_cursor)});
-    ui.bindings.push_back({.key = "cutscene.completed", .kind = sdk::kUIBool, .flag_val = ui.cutscene.completed});
-    PushBannerText(ui, input.viewport_width, input.viewport_height,
-                   std::format("Cutscene SCENA{:02}", ui.cutscene.scenario_id), 0.80f, 115u);
+    Bind(ui, "cutscene.scenario_id", ui.cutscene.scenario_id);
+    Bind(ui, "cutscene.cursor", ui.cutscene.sequence_cursor);
+    Bind(ui, "cutscene.completed", ui.cutscene.completed);
+    PushBannerText(ui, std::format("Cutscene SCENA{:02}", ui.cutscene.scenario_id), kCutsceneBanner);
 }
 
 void ProjectEndingUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
@@ -394,13 +556,26 @@ void ProjectEndingUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
         ui.ending.battles_won = input.party->battle_count;
     }
     if (!ui.ending.active) return;
-    ui.bindings.push_back({.key = "ending.credits_tick", .kind = sdk::kUIInt, .int_val = ui.ending.credits_tick});
-    ui.bindings.push_back(
-        {.key = "ending.scroll_progress", .kind = sdk::kUIFloat, .float_val = ui.ending.scroll_progress});
-    ui.bindings.push_back({.key = "ending.complete", .kind = sdk::kUIBool, .flag_val = ui.ending.credits_complete});
-    PushBannerText(ui, input.viewport_width, input.viewport_height,
-                   std::format("Ending Credits ({:.0f}%)", ui.ending.scroll_progress * 100.0f), 0.45f, 115u);
+    Bind(ui, "ending.credits_tick", ui.ending.credits_tick);
+    Bind(ui, "ending.scroll_progress", ui.ending.scroll_progress);
+    Bind(ui, "ending.complete", ui.ending.credits_complete);
+    constexpr float kPercentScale = 100.0f;
+    PushBannerText(ui, std::format("Ending Credits ({:.0f}%)", ui.ending.scroll_progress * kPercentScale),
+                   kCreditsBanner);
 }
+
+constexpr u32 kCueTickMs = 16u;
+constexpr u32 kMinFadeOutMs = 250u;
+constexpr u32 kSequenceFadeInMs = 400u;
+constexpr f32 kMaxCueVolume = 127.0f;
+constexpr f32 kMinCueGain = 0.05f;
+constexpr f32 kFieldCueGain = 0.90f;
+constexpr f32 kMusicGain = 0.85f;
+constexpr u64 kFishingSoundBase = 0x10000u;
+constexpr u64 kFishingSoundStride = 256u;
+constexpr f32 kTensionWarningGain = 0.95f;
+constexpr f32 kFishingCueGain = 0.80f;
+constexpr f32 kFastReelPitch = 1.15f;
 
 void AppendFieldAudioCue(const sim_field::AudioCue& cue, AudioProjectionResult& out) {
     if (cue.kind == sim_field::AudioCueKind::StopSequence) {
@@ -413,7 +588,7 @@ void AppendFieldAudioCue(const sim_field::AudioCue& cue, AudioProjectionResult& 
             .kind = MusicCommandKind::FadeOut,
             .track_id = cue.cue_id,
             .gain = 0.0f,
-            .fade_ms = std::max<u32>(static_cast<u32>(cue.arg0) * 16u, 250u),
+            .fade_ms = std::max<u32>(static_cast<u32>(cue.arg0) * kCueTickMs, kMinFadeOutMs),
             .loop = false,
         });
         return;
@@ -423,8 +598,8 @@ void AppendFieldAudioCue(const sim_field::AudioCue& cue, AudioProjectionResult& 
         sdk::SoundCue sc{};
         sc.sound_id = cue.cue_id;
         sc.gain = (cue.kind == sim_field::AudioCueKind::QueueSeVolume && cue.arg0 > 0u)
-                      ? std::clamp(static_cast<f32>(cue.arg0) / 127.0f, 0.05f, 1.0f)
-                      : 0.90f;
+                      ? std::clamp(static_cast<f32>(cue.arg0) / kMaxCueVolume, kMinCueGain, 1.0f)
+                      : kFieldCueGain;
         sc.pitch = 1.0f;
         sc.spatial = (cue.kind == sim_field::AudioCueKind::PlayDistanceCue);
         out.sounds.push_back(sc);
@@ -433,8 +608,8 @@ void AppendFieldAudioCue(const sim_field::AudioCue& cue, AudioProjectionResult& 
     out.music_commands.push_back({
         .kind = MusicCommandKind::Play,
         .track_id = cue.cue_id,
-        .gain = 0.85f,
-        .fade_ms = (cue.kind == sim_field::AudioCueKind::FadeInSequence) ? 400u : 0u,
+        .gain = kMusicGain,
+        .fade_ms = (cue.kind == sim_field::AudioCueKind::FadeInSequence) ? kSequenceFadeInMs : 0u,
         .loop = true,
     });
 }
@@ -443,8 +618,7 @@ void AppendFieldAudioCue(const sim_field::AudioCue& cue, AudioProjectionResult& 
 
 AudioProjectionResult AudioUiProjector::ProjectAudio(Span<const sim_field::AudioCue> field_cues,
                                                      Span<const sim_minigames::FishingAudioCue> fishing_cues,
-                                                     sim_world::GamePhase phase,
-                                                     const EnhancementPolicy& policy) const {
+                                                     sim_world::GamePhase phase, const EnhancementPolicy& policy) {
     AudioProjectionResult out{};
     const bool vanilla = policy.IsVanilla();
     out.vanilla_bypass = vanilla;
@@ -458,26 +632,55 @@ AudioProjectionResult AudioUiProjector::ProjectAudio(Span<const sim_field::Audio
     }
     for (const auto& fcue : fishing_cues) {
         if (fcue.bgm_id != 0u) {
-            out.music_commands.push_back(
-                {.kind = MusicCommandKind::Play, .track_id = fcue.bgm_id, .gain = 0.85f, .fade_ms = 0u, .loop = false});
+            out.music_commands.push_back({.kind = MusicCommandKind::Play,
+                                          .track_id = fcue.bgm_id,
+                                          .gain = kMusicGain,
+                                          .fade_ms = 0u,
+                                          .loop = false});
         }
         sdk::SoundCue sc{};
-        sc.sound_id = 0x10000u + static_cast<u64>(fcue.kind) * 256u + fcue.area_se_id;
-        sc.gain = (fcue.kind == sim_minigames::FishingAudioCueKind::TensionWarning) ? 0.95f : 0.80f;
-        sc.pitch = (fcue.kind == sim_minigames::FishingAudioCueKind::ReelFast) ? 1.15f : 1.0f;
+        sc.sound_id = kFishingSoundBase + static_cast<u64>(fcue.kind) * kFishingSoundStride + fcue.area_se_id;
+        sc.gain =
+            (fcue.kind == sim_minigames::FishingAudioCueKind::TensionWarning) ? kTensionWarningGain : kFishingCueGain;
+        sc.pitch = (fcue.kind == sim_minigames::FishingAudioCueKind::ReelFast) ? kFastReelPitch : 1.0f;
         out.sounds.push_back(sc);
     }
     return out;
 }
 
-UiViewSnapshot AudioUiProjector::ProjectUi(const UiProjectionInput& input, const EnhancementPolicy& policy) const {
+Span<const char* const> UiViewSnapshot::ManagedScreens() noexcept {
+    // The base pack has no document for cutscenes or credits.
+    static constexpr auto kDocuments = [] {
+        using enum sim_world::GamePhase;
+        std::array<const char*, std::to_underlying(Cutscene)> ids{};
+        ids[std::to_underlying(Title)] = "title_screen";
+        ids[std::to_underlying(Field)] = "field_hud";
+        ids[std::to_underlying(Dialogue)] = "dialogue_overlay";
+        ids[std::to_underlying(Camp)] = "camp_menu";
+        ids[std::to_underlying(Shop)] = "shop_menu";
+        ids[std::to_underlying(Battle)] = "battle_hud";
+        ids[std::to_underlying(WorldMap)] = "world_map";
+        ids[std::to_underlying(Fishing)] = "fishing_hud";
+        ids[std::to_underlying(FairyVillage)] = "fairy_village";
+        return ids;
+    }();
+    static_assert(!std::ranges::contains(kDocuments, nullptr));
+    return kDocuments;
+}
+
+StrView UiViewSnapshot::Document() const noexcept {
+    const StrView id = ResolveScreenId(active_phase);
+    return rmlui_overlay_enabled && document_ready && id == active_screen_id ? id : StrView{};
+}
+
+UiViewSnapshot AudioUiProjector::ProjectUi(const UiProjectionInput& input, const EnhancementPolicy& policy) {
     UiViewSnapshot ui{};
-    const bool vanilla = policy.IsVanilla();
     ui.tick = input.tick;
-    ui.vanilla_bypass = vanilla;
-    ui.i18n_active = !vanilla && policy.i18n && input.i18n_catalog != nullptr;
-    ui.rmlui_overlay_enabled = !vanilla && policy.rmlui_overlay;
-    ui.title_safe_margin_pct = kSmpteTitleSafeMarginPct;
+    ui.viewport_width = std::max(input.viewport_width, ui.viewport_width);
+    ui.viewport_height = std::max(input.viewport_height, ui.viewport_height);
+    ui.vanilla_bypass = policy.IsVanilla();
+    ui.i18n_active = !ui.vanilla_bypass && policy.i18n && input.i18n_catalog != nullptr;
+    ui.rmlui_overlay_enabled = !ui.vanilla_bypass && policy.rmlui_overlay;
 
     const Str active_tag = ui.i18n_active ? input.i18n_catalog->ActiveLocaleTag() : Str{};
     ui.locale_tag = active_tag.empty() ? Str{"en-US"} : active_tag;
@@ -488,19 +691,27 @@ UiViewSnapshot AudioUiProjector::ProjectUi(const UiProjectionInput& input, const
     }
     ui.phase_name = Str{sim_world::GamePhaseName(ui.active_phase)};
     ui.active_screen_id = ResolveScreenId(ui.active_phase);
+    constexpr usize kBaseValues = 16u;
+    ui.bindings.reserve(kBaseValues);
 
-    ui.bindings.push_back({.key = "phase.name", .kind = sdk::kUIText, .text_val = ui.phase_name});
-    ui.bindings.push_back({.key = "ui.locale", .kind = sdk::kUIText, .text_val = ui.locale_tag});
-    ui.bindings.push_back({.key = "ui.vanilla_bypass", .kind = sdk::kUIBool, .flag_val = ui.vanilla_bypass});
+    Bind(ui, "phase.name", ui.phase_name);
+    Bind(ui, "ui.locale", ui.locale_tag);
+    Bind(ui, "ui.vanilla_bypass", ui.vanilla_bypass);
+    Bind(ui, "menu.text_layout", ui.rmlui_overlay_enabled);
 
     ProjectTitleUi(input, ui);
     if (input.party != nullptr) ProjectPartySummary(*input.party, ui);
-    if (input.battle != nullptr) ProjectBattleUi(*input.battle, input, ui);
-    if (input.dialogue != nullptr) ProjectDialogueUi(*input.dialogue, input.viewport_width, input.viewport_height, ui);
-    ProjectShopUi(input, ui);
+    if (input.battle) {
+        ui.battle = CaptureBattle(input, ui.active_phase);
+        if (ui.active_phase == sim_world::GamePhase::Battle) BindBattle(input, ui);
+    }
+    if (input.dialogue != nullptr) ProjectDialogueUi(*input.dialogue, input, ui);
+    ui.shop = CaptureShop(input, ui.active_phase);
+    if (ui.shop.active) BindShop(input, ui);
     ProjectCampUi(input, ui);
+    if (ui.active_phase == sim_world::GamePhase::Field || ui.camp.active) BindFieldAndCamp(input, ui);
     ProjectWorldMapUi(input, ui);
-    ProjectFishingUi(input, !vanilla && policy.extended_limits, ui);
+    ProjectFishingUi(input, !ui.vanilla_bypass && policy.extended_limits, ui);
     ProjectFairyVillageUi(input, ui);
     ProjectCutsceneUi(input, ui);
     ProjectEndingUi(input, ui);
@@ -508,7 +719,7 @@ UiViewSnapshot AudioUiProjector::ProjectUi(const UiProjectionInput& input, const
 }
 
 bool AudioUiProjector::SubmitToAudio(const sdk::HostServiceTable& services,
-                                     const AudioProjectionResult& audio) const noexcept {
+                                     const AudioProjectionResult& audio) noexcept {
     if (!sdk::SupportsAudio(&services)) return false;
     const auto* a = services.audio;
     void* host = services.host;
@@ -532,44 +743,83 @@ bool AudioUiProjector::SubmitToAudio(const sdk::HostServiceTable& services,
     return ok;
 }
 
+namespace {
+
+bool SubmitValues(const sdk::HostServiceTable& services, const UiViewSnapshot& ui) noexcept {
+    if (!services.ui->set_value) return false;
+    for (const auto& b : ui.bindings) {
+        const sdk::UIValue val{b.kind, b.flag_val, b.int_val, b.float_val, b.text_val.c_str()};
+        if (!services.ui->set_value(services.host, b.key.c_str(), &val)) return false;
+    }
+    return true;
+}
+
+bool SubmitFallback(const sdk::HostServiceTable& services, const UiViewSnapshot& ui) noexcept {
+    if (!sdk::SupportsUiDrawText(&services)) return ui.text_commands.empty();
+    for (const auto& tc : ui.text_commands) {
+        sdk::UiTextDraw desc{};
+        desc.struct_size = static_cast<u32>(sizeof(sdk::UiTextDraw));
+        desc.flags = sdk::kUiTextFlagShadow | sdk::kUiTextFlagWrap;
+        desc.utf8 = tc.utf8.data();
+        desc.utf8_size = tc.utf8.size();
+        desc.x = tc.x;
+        desc.y = tc.y;
+        desc.box_width = tc.box_width;
+        desc.box_height = tc.box_height;
+        desc.font_scale = tc.font_scale;
+        desc.line_height = UiTextCommand::kLineHeight;
+        desc.viewport_w = ui.viewport_width;
+        desc.viewport_h = ui.viewport_height;
+        desc.color = tc.color;
+        desc.shadow_color = UiTextCommand::kShadowColor;
+        desc.layer = tc.layer;
+        if (!services.ui->draw_text(services.host, &desc)) return false;
+    }
+    return true;
+}
+
+} // namespace
+
+bool AudioUiProjector::SubmitUiBindings(const sdk::HostServiceTable& services,
+                                        const UiViewSnapshot& ui) const noexcept {
+    if (!sdk::SupportsUI(&services)) return false;
+    m_ui_host = services.host;
+    m_visible_screen = nullptr;
+    if (!ui.rmlui_overlay_enabled) return true;
+    if (!services.ui->set_value) return sdk::SupportsUiDrawText(&services);
+    // The host discovers data-model roots when it attaches the hidden pack documents.
+    constexpr const char* kInitialFields[] = {
+        "title.cursor",          "party.size",       "field.currency",   "battle.enemies.size", "camp.items.size",
+        "dialogue.choices.size", "shop.items.size",  "world.nodes.size", "fishing.points",      "fairy.population",
+        "save_slots.size",       "mod_widgets.size",
+    };
+    constexpr sdk::UIValue kZero{sdk::kUIInt, false, 0, 0.0, nullptr};
+    for (const char* key : kInitialFields) {
+        if (!services.ui->set_value(services.host, key, &kZero)) return false;
+    }
+    return SubmitValues(services, ui);
+}
+
 bool AudioUiProjector::SubmitToUi(const sdk::HostServiceTable& services, const UiViewSnapshot& ui) const noexcept {
     if (!sdk::SupportsUI(&services)) return false;
     const auto* u = services.ui;
-    void* host = services.host;
-    bool ok =
-        (!ui.rmlui_overlay_enabled || u->show_screen == nullptr || u->show_screen(host, ui.active_screen_id.c_str()));
-
-    if (u->set_value != nullptr) {
-        for (const auto& b : ui.bindings) {
-            sdk::UIValue val{};
-            val.kind = b.kind;
-            val.flag = b.flag_val;
-            val.integer = b.int_val;
-            val.number = b.float_val;
-            val.text = b.text_val.c_str();
-            ok = u->set_value(host, b.key.c_str(), &val) && ok;
-        }
+    const StrView target = u->show_screen && u->hide_screen && u->set_value ? ui.Document() : StrView{};
+    if (m_ui_host != services.host) {
+        m_ui_host = services.host;
+        m_visible_screen = nullptr;
     }
-    if (sdk::SupportsUiDrawText(&services)) {
-        for (const auto& tc : ui.text_commands) {
-            sdk::UiTextDraw desc{};
-            desc.struct_size = static_cast<u32>(sizeof(sdk::UiTextDraw));
-            desc.flags = sdk::kUiTextFlagShadow | sdk::kUiTextFlagWrap;
-            desc.utf8 = tc.utf8.data();
-            desc.utf8_size = tc.utf8.size();
-            desc.x = tc.x;
-            desc.y = tc.y;
-            desc.box_width = tc.box_width;
-            desc.box_height = tc.box_height;
-            desc.font_scale = tc.font_scale;
-            desc.line_height = 20.0f;
-            desc.color = tc.color;
-            desc.shadow_color = {0.04f, 0.04f, 0.06f, 0.85f};
-            desc.layer = tc.layer;
-            ok = u->draw_text(host, &desc) && ok;
-        }
+    if (m_visible_screen && m_visible_screen != target) {
+        if (!u->hide_screen || !u->hide_screen(services.host, m_visible_screen)) return false;
+        m_visible_screen = nullptr;
     }
-    return ok;
+    if (target.empty()) return SubmitFallback(services, ui);
+    if (!SubmitValues(services, ui)) return false;
+    if (m_visible_screen) return true;
+    if (!sdk::HostServices{&services}.UI().ShowScreen(ui.active_screen_id.c_str())) {
+        return !ui.text_commands.empty() && SubmitFallback(services, ui);
+    }
+    m_visible_screen = ResolveScreenId(ui.active_phase);
+    return true;
 }
 
 } // namespace bof3::view

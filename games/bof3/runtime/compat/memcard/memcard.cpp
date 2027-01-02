@@ -306,6 +306,9 @@ Str ParentPath(StrView path) {
 }
 
 bool MakeDirsRecursive(StrView dir) {
+#if !defined(_WIN32)
+    constexpr mode_t kSaveDirMode = S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH;
+#endif
     if (dir.empty()) return true;
     Str cur;
     cur.reserve(dir.size());
@@ -316,7 +319,7 @@ bool MakeDirsRecursive(StrView dir) {
 #if defined(_WIN32)
             (void)::_mkdir(cur.c_str());
 #else
-            (void)::mkdir(cur.c_str(), 0755);
+            (void)::mkdir(cur.c_str(), kSaveDirMode);
 #endif
         }
     }
@@ -325,7 +328,7 @@ bool MakeDirsRecursive(StrView dir) {
     struct _stat64 st{};
     return ::_stat64(cur.c_str(), &st) == 0 && (st.st_mode & _S_IFDIR) != 0;
 #else
-    (void)::mkdir(cur.c_str(), 0755);
+    (void)::mkdir(cur.c_str(), kSaveDirMode);
     struct stat st{};
     return ::stat(cur.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
 #endif
@@ -755,16 +758,14 @@ i32 MemoryCards::TransferCardFd(int fd, void* buf, usize count, bool is_write) {
 }
 
 void MemoryCards::Configure(StrView save_dir) {
+    FlushDirty();
     m_disk_store.SetSaveDir(save_dir);
-    SetStore(m_disk_store.Active() ? static_cast<ICardStore*>(&m_disk_store) : nullptr);
+    LoadStore(m_disk_store.Active() ? static_cast<ICardStore*>(&m_disk_store) : nullptr);
 }
 
 void MemoryCards::SetStore(ICardStore* store) {
-    m_store = store;
-    if (m_store != nullptr) {
-        m_store->EnsureReady();
-    }
-    Reset();
+    FlushDirty();
+    LoadStore(store);
 }
 
 void MemoryCards::SetCardName(int port, std::string_view name) {
@@ -818,7 +819,12 @@ void MemoryCards::FlushDirty() {
 }
 
 void MemoryCards::Reset() {
-    FlushDirty();
+    SetStore(m_store);
+}
+
+void MemoryCards::LoadStore(ICardStore* store) {
+    m_store = store;
+    if (m_store != nullptr) m_store->EnsureReady();
     CloseFiles();
     m_search = SearchState{};
     m_suppress_new = false;
@@ -1045,7 +1051,7 @@ bool MemoryCards::RestoreSnapshot(std::span<const u8> data) {
 Str ResolveSaveDir(StrView settings_dir, bool headless, StrView cli_override) {
     if (!cli_override.empty()) return Str(cli_override);
     if (const char* env_dir = std::getenv("BOF3_SAVE_DIR"); env_dir != nullptr && env_dir[0] != '\0') {
-        return Str(env_dir);
+        return {env_dir};
     }
     return (headless || settings_dir.empty()) ? Str{} : JoinPath(settings_dir, "saves");
 }

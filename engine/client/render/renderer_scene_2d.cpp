@@ -323,13 +323,13 @@ constexpr f32 kUiAdditiveFlashReducedScale = 0.18f;
 
 } // namespace
 
-void Scene::Begin(const SceneBeginDesc& desc) {
+void Scene::Begin(const SceneBeginDesc& desc, usize emitted) {
     Batch candidate{};
     candidate.layer = desc.layer;
     candidate.image = desc.image;
     candidate.brightmap = desc.brightmap;
-    candidate.start = desc.indexed_quads ? quad_vertices.size() : vertices.size();
-    candidate.count = 0u;
+    candidate.start = (desc.indexed_quads ? quad_vertices.size() : vertices.size()) - emitted;
+    candidate.count = emitted;
     candidate.indexed_quads = desc.indexed_quads;
     candidate.blend = desc.blend;
     candidate.depth_test = desc.depth_test;
@@ -342,7 +342,10 @@ void Scene::Begin(const SceneBeginDesc& desc) {
     candidate.source_world_mesh = desc.source_world_mesh;
     candidate.reorderable_opaque =
         IsReorderableOpaqueBatch(desc.blend, desc.depth_test, desc.depth_write, desc.solid_flash, false);
-    if (!batches.empty() && CanMergeAdjacentBatches(batches.back(), candidate)) return;
+    if (!batches.empty() && CanMergeAdjacentBatches(batches.back(), candidate)) {
+        batches.back().count += emitted;
+        return;
+    }
     candidate.order = next_batch_order++;
     batches.push_back(candidate);
 }

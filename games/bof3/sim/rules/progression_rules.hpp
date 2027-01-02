@@ -85,6 +85,8 @@ struct MasterGrowthModifiers {
     i64 defense = 0;
     i64 agility = 0;
     i64 intelligence = 0;
+
+    [[nodiscard]] bool operator==(const MasterGrowthModifiers&) const noexcept = default;
 };
 
 struct CharacterProgressionState {

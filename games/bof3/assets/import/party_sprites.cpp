@@ -1,5 +1,6 @@
 #include <bof3/assets/formats/addresses.hpp>
 
+#include "catalog.hpp"
 #include "sprite_raster.hpp"
 
 #include <array>
@@ -93,8 +94,6 @@ void AppendSafe(std::vector<RenderImage>& result, std::vector<BattleAnimation>* 
 void AssignPartyGroup(const CatalogSource& disc, std::vector<RenderImage>& result,
                       std::vector<BattleAnimation>* animations, const Str& suffix,
                       std::array<Opt<usize>, sprites::kPartyGroupSize> positions) {
-    // Right-facing battle stances in party order. Momo and Garr use different records.
-    constexpr std::array<usize, 7> kReadyRecords{4u, 4u, 4u, 4u, 8u, 4u, 5u};
     const auto packed = ReadPackedGroup(disc, "bin/plchar/pl" + suffix);
     const auto combat = ReadPackedGroup(disc, "bin/bplchar/bpld" + suffix);
     const auto parts = packed.Sprite().Sections();
@@ -112,10 +111,11 @@ void AssignPartyGroup(const CatalogSource& disc, std::vector<RenderImage>& resul
             result[slot] = Pose(parts[i], kStandRecord, 0u);
             result[kFieldStride + slot] = Pose(parts[i], walk, 2u, reverse);
             result[2u * kFieldStride + slot] = Pose(parts[i], walk, kWalkFrameRight, reverse);
-            result[kBattleBase + slot] = Pose(poses[i], kReadyRecords.at(slot), 0u);
+            const auto ready = sprites::ReadyRecord(suffix.at(i));
+            result[kBattleBase + slot] = Pose(poses[i], ready, 0u);
             if (animations) {
                 auto& action = animations->at(kBattleBase + slot);
-                action.idle = Movement(poses[i], kReadyRecords.at(slot));
+                action.idle = Movement(poses[i], ready);
                 action.attack = Movement(poses[i], kAttackRecord);
             }
         } catch (const std::exception& e) {

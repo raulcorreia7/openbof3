@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -48,6 +49,11 @@ struct EmiRelocation {
 };
 
 EmiArchive ParseEmiToc(std::span<const std::byte> header_sector, u64 file_size);
+[[nodiscard]] std::optional<std::span<const std::byte>> SliceEmiEntry(std::span<const std::byte> archive, u32 ram_ptr,
+                                                                      u16 file_type = 0u);
+// Payloads borrow the parsed archive until its entries are replaced or destroyed.
+[[nodiscard]] std::span<const std::byte> FindEntry(const EmiArchive& archive, u32 address, u16 type = 0) noexcept;
+[[nodiscard]] std::span<const std::byte> Entry(const EmiArchive& archive, u32 address, u16 type = 0);
 EmiArchive ParseEmi(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeEmi(const EmiArchive& archive);
 

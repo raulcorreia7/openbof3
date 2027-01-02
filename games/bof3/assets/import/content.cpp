@@ -7,6 +7,7 @@
 
 #include "area_sprites.hpp"
 #include "catalog.hpp"
+#include "field_routes.hpp"
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
@@ -32,25 +33,7 @@ namespace {
 
 constexpr usize kRemoteEnemyPreallocSlots = 1200u;
 constexpr usize kRemoteEnemyCatalogReserve = 512u;
-constexpr u32 kByteBits = 8u;
-constexpr u16 kNoActorId = 0xffffu;
-constexpr u8 kEmptySlot = 255u;
-constexpr usize kScriptFlagOffset = 3u;
-constexpr u16 kVariantReadyEnemyId = 1125u;
 constexpr u16 kMyriaEnemyId = 181u;
-constexpr u16 kDragonLordEnemyId = 425u;
-constexpr u32 kDragonLordEventOffset = 0x28d4u;
-constexpr u32 kDragonLordSignature = 0xa10bda52u;
-constexpr byte kDragonLordOpcode{0xcb};
-constexpr usize kDragonLordMinExtra = 7u;
-constexpr usize kDragonLordOpcodeOffset = 4u;
-constexpr usize kDragonLordActorOffset = 5u;
-constexpr usize kMyriaMinModuleSize = 0x1ce0u;
-constexpr usize kMyriaLayerTableOffset = 0x1cd4u;
-constexpr usize kMyriaLayerStride = 4u;
-constexpr usize kMyriaSetup0 = 0xf8cu;
-constexpr usize kMyriaSetup1 = 0x10ecu;
-
 io::Vfs OverlayFiles(Span<const Str> paths) {
     io::Vfs files;
     for (const auto& path : paths) {
@@ -63,57 +46,6 @@ io::Vfs OverlayFiles(Span<const Str> paths) {
         files.Add(std::move(*layer));
     }
     return files;
-}
-
-Opt<u16> ResolveRemoteEnemyActorId(const bof3::assets::formats::EncounterBlock& block, usize local,
-                                   const std::array<Opt<u16>, kMaxScriptedActors>& spawns) {
-    const auto& enemy = block.enemies.at(local);
-    const auto id = static_cast<u16>(enemy.unknown_15[1] | (u32{enemy.unknown_15[2]} << kByteBits));
-    if (id != kNoActorId) return id;
-    for (const auto& group : block.encounters) {
-        if (group.rate) continue;
-        for (usize i = 0u; i < group.enemies.size(); ++i) {
-            if (group.enemies[i] == local && spawns[i]) return spawns[i];
-        }
-    }
-    for (const auto& group : block.encounters) {
-        if (group.rate) continue;
-        for (usize i = 0u; i < group.enemies.size(); ++i) {
-            const auto other = group.enemies[i];
-            if (other != kEmptySlot && spawns[i] &&
-                block.enemies.at(other).unknown_81[kScriptFlagOffset] == enemy.unknown_81[kScriptFlagOffset]) {
-                return spawns[i];
-            }
-        }
-    }
-    return std::nullopt;
-}
-
-Opt<u16> TryResolveDragonLordActor(const bof3::assets::formats::EmiArchive& archive) {
-    const auto module = FindEntry(archive, bof3::assets::formats::kUsaAddresses.modules[6]);
-    if (module.size() < kDragonLordEventOffset + kDragonLordMinExtra) return std::nullopt;
-    if (core::ReadBe<u32>(module, kDragonLordEventOffset) != kDragonLordSignature ||
-        module[kDragonLordEventOffset + kDragonLordOpcodeOffset] != kDragonLordOpcode) {
-        return std::nullopt;
-    }
-    return core::LoadBe<u16>(module.data() + kDragonLordEventOffset + kDragonLordActorOffset);
-}
-
-Opt<bof3::BattleClip> TryBuildMyriaIdle(const CatalogSource& disc, const AreaSprites& sprites) {
-    try {
-        const auto boss = ReadArchive(disc, "bin/boss/boss055.emi");
-        const auto module = Entry(boss, bof3::assets::formats::kUsaAddresses.modules[1]);
-        if (module.size() < kMyriaMinModuleSize) return std::nullopt;
-        const auto word = [&](usize at) { return core::LoadLe<u16>(module.data() + at); };
-        const auto layer = [&](usize setup, usize slot, usize part) {
-            const usize offset = kMyriaLayerTableOffset + kMyriaLayerStride * part;
-            return SpriteLayer{word(setup), slot, static_cast<i16>(word(offset)), static_cast<i16>(word(offset + 2))};
-        };
-        const std::array layers{layer(kMyriaSetup0, 0u, 0u), layer(kMyriaSetup1, 0u, 2u), layer(kMyriaSetup1, 1u, 1u)};
-        return sprites.LayeredAnimation(layers);
-    } catch (...) {
-        return std::nullopt;
-    }
 }
 
 // Wraps the lazy area decoder in remote --disc-url mode so each visited area lazily hydrates
@@ -136,10 +68,7 @@ struct RemoteLazyEnemyLoader {
 
     static constexpr bool IsWorldMapRegionArea(u32 area_index) noexcept {
         constexpr std::array<u32, 11u> kWorldMapAreas{16u, 33u, 45u, 65u, 87u, 88u, 104u, 115u, 121u, 151u, 152u};
-        for (const u32 id : kWorldMapAreas) {
-            if (area_index == id) return true;
-        }
-        return false;
+        return std::ranges::contains(kWorldMapAreas, area_index);
     }
 
     void EnsureWorldMapLoaded() const {
@@ -158,8 +87,32 @@ struct RemoteLazyEnemyLoader {
                 world_map_loaded = true;
             }
         } catch (...) {
-            // Keep world_map empty if a remote region fetch fails transiently.
+            return; // A transient region failure leaves the world map available for retry.
         }
+    }
+
+    void StoreEnemy(const CatalogSource& disc, const AreaSprites& sprites, const EnemySpriteBinding& binding) const {
+        const usize slot = binding.enemy;
+        BattleAnimation anim{};
+        const auto layered_idle = [&]() -> BattleClip {
+            try {
+                return LoadMyriaIdle(disc, sprites);
+            } catch (const std::exception&) {
+                return {}; // Missing boss layers fall back to the same area pose as other enemies.
+            }
+        };
+        if (slot == kMyriaEnemyId) anim.idle = layered_idle();
+        auto img = anim.idle.frames.empty() ? sprites.Render(binding.actor, binding.ready) : anim.idle.frames.front();
+        if (anim.idle.frames.empty()) anim.idle = sprites.Animation(binding.actor, binding.ready);
+        if (binding.can_attack && sprites.Available(binding.actor, EnemySpriteBinding::kAttack))
+            anim.attack = sprites.Animation(binding.actor, EnemySpriteBinding::kAttack);
+
+        std::scoped_lock lock{mutex};
+        if (slot >= owner->enemies.size()) owner->enemies.resize(slot + 1u);
+        if (owner->enemies[slot].rgba.empty() && owner->enemies[slot].view.empty())
+            owner->enemies[slot] = std::move(img);
+        if (slot >= owner->enemy_animations.size()) owner->enemy_animations.resize(slot + 1u);
+        if (owner->enemy_animations[slot].idle.frames.empty()) owner->enemy_animations[slot] = std::move(anim);
     }
 
     void HydrateAreaEnemies(u32 area_index, const bof3::FieldMap& area) const {
@@ -167,11 +120,6 @@ struct RemoteLazyEnemyLoader {
         {
             std::scoped_lock lock{mutex};
             if (!hydrated_areas.insert(area_index).second) return;
-        }
-
-        // 1. Populate enemy_catalog immediately from area.units already decoded by LoadArea.
-        {
-            std::scoped_lock lock{mutex};
             for (const bof3::Enemy& unit : area.units) {
                 if (catalog_enemy_ids.insert(unit.id).second) {
                     owner->enemy_catalog.push_back(unit);
@@ -183,57 +131,23 @@ struct RemoteLazyEnemyLoader {
         const Str& emi_path = owner->area_manifest[area_index].emi_path;
         if (emi_path.empty()) return;
 
-        // 2. Lazily decode enemy sprites/animations from this area's already-cached EMI archive.
+        // Lazily decode enemy sprites/animations from this area's already-cached EMI archive.
         try {
             const CatalogSource disc(*reader, has_overlays ? &overlays : nullptr);
             const auto archive = ReadArchive(disc, emi_path);
             const auto enc_entry = FindEntry(archive, bof3::assets::formats::kUsaAddresses.encounters);
             if (enc_entry.empty()) return;
             const auto block = bof3::assets::formats::ParseEncounters(enc_entry);
-            const auto spawns = ScriptedActors(archive, ByteSpan{*executable}, area_index);
+            const auto bindings = ResolveEnemySprites(block, archive, *executable, area_index);
             Opt<AreaSprites> sprites{};
 
-            for (usize local = 0u; local < block.enemies.size(); ++local) {
-                const auto& enemy = block.enemies[local];
-                if (!enemy.hp) continue;
-                const auto actor = enemy.id == kDragonLordEnemyId ? TryResolveDragonLordActor(archive)
-                                                                  : ResolveRemoteEnemyActorId(block, local, spawns);
-                if (!actor) continue;
+            for (const auto& binding : bindings) {
+                if (!binding) continue;
                 if (!sprites) sprites.emplace(archive);
-                const usize ready = enemy.id == kVariantReadyEnemyId ? 1u : 0u;
-                bof3::BattleClip idle{};
-                sim::RenderImage img{};
-                if (enemy.id == kMyriaEnemyId) {
-                    if (auto myria = TryBuildMyriaIdle(disc, *sprites); myria && !myria->frames.empty()) {
-                        idle = std::move(*myria);
-                        img = idle.frames.front();
-                    } else {
-                        img = sprites->Render(*actor, ready);
-                    }
-                } else {
-                    img = sprites->Render(*actor, ready);
-                }
-
-                bof3::BattleAnimation anim{};
-                anim.idle = idle.frames.empty() ? sprites->Animation(*actor, ready) : std::move(idle);
-                if ((enemy.unknown_15[1] != kEmptySlot || enemy.id == kVariantReadyEnemyId) &&
-                    sprites->Available(*actor, 2u)) {
-                    anim.attack = sprites->Animation(*actor, 2u);
-                }
-
-                std::scoped_lock lock{mutex};
-                const usize slot = static_cast<usize>(enemy.id);
-                if (slot >= owner->enemies.size()) owner->enemies.resize(slot + 1u);
-                if (owner->enemies[slot].rgba.empty() && owner->enemies[slot].view.empty()) {
-                    owner->enemies[slot] = std::move(img);
-                }
-                if (slot >= owner->enemy_animations.size()) owner->enemy_animations.resize(slot + 1u);
-                if (owner->enemy_animations[slot].idle.frames.empty()) {
-                    owner->enemy_animations[slot] = std::move(anim);
-                }
+                StoreEnemy(disc, *sprites, *binding);
             }
         } catch (...) {
-            // Leave already-decoded catalog entries intact if an individual area lacks sprite actors.
+            return; // Keep previously decoded sprites when this area lacks an optional actor.
         }
     }
 

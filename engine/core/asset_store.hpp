@@ -257,11 +257,16 @@ struct DecodedTextureAsset {
     u32 mip_count = 1u;
     u32 vk_format = 0u;
     bool from_ktx2 = false;
+    // RG8 with an implicit blue channel. Explicit blue swizzles, even zero, are authored data.
+    bool source_rg = false;
     std::vector<byte> rgba8;
     // Decoded levels 1..N in descending resolution. Level zero stays in rgba8.
     std::vector<DecodedTextureMip> additional_mips;
 };
 
+// Success guarantees tightly packed RGBA8 pixels for every declared level.
+[[nodiscard]] Expected<DecodedTextureAsset, SemanticError>
+DecodeTextureBytes(ByteSpan bytes, StrView path, StrView pack_id = {}, StrView extension = {});
 [[nodiscard]] Expected<DecodedTextureAsset, SemanticError> LoadSemanticTexture(const SemanticVfs& vfs,
                                                                                StrView logical_id);
 

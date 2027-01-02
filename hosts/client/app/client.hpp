@@ -27,6 +27,10 @@
 #include <memory>
 #include <vector>
 
+namespace sim {
+class DevCommandRegistry;
+}
+
 namespace client {
 
 struct HotReloadDispatch {
@@ -171,7 +175,7 @@ private:
     core::Str m_game_filename{};
 };
 
-void StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options);
+[[nodiscard]] io::Vfs StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options);
 void RunClientStartupAssetCook(io::AsyncVFS& vfs, core::cook::StartupAssetCooker& cooker, const Options& options,
                                core::cook::CookRunSummary& out_summary);
 
@@ -202,10 +206,13 @@ private:
     void RecordFrameTime(std::chrono::steady_clock::time_point start) const;
     void CloseTelemetry();
     void OpenOverlay();
+    void LoadSettingsTranslations();
+    void SaveMenuChanges();
     void LoadPackOverlayScreens();
     void OpenStreamAndMedia();
     void SyncRendererActiveArea() noexcept;
     void HandleEditorCommand(core::StrView editor_cmd);
+    void RegisterDevCommands(sim::DevCommandRegistry& registry);
     void HandleDevCommand(const Command& cmd);
     void OpenPcmCapture(const core::Str& pcm_out, bool has_stream);
     [[nodiscard]] bool IsPcmCaptureOpen() const noexcept;
@@ -215,17 +222,20 @@ private:
     void ReloadModsAndShaders();
     void ResetFrameAfterRewind();
     void RecordRewindFrame(const sim::InputSnapshot& input);
-    void RenderOverlay(bool interpolated = false);
+    void ExtractGameFrame();
+    void RenderOverlay(ScopedOverlayDraw& draw, bool interpolated = false);
     void ForwardOverlayInput(sim::InputSnapshot& input);
     void ForwardOverlayPointer();
     void QueueWidgetEvent(const ui::ModWidgetEvent& event);
     void SyncOverlayCommands(core::f32 dt);
     void ApplyPreviewAction(const OverlayAction& action);
+    void SetMenuBackend(bool document_ui_enabled);
     bool HandleHostUiAction(const OverlayAction& action);
     void ApplySettingsBodyClasses() const;
     void UpdateHaptics(core::f32 dt);
     void RenderModWidgets();
     [[nodiscard]] bool OverlayEnabled() const noexcept;
+    [[nodiscard]] DisplayRectPx OverlayRect() const noexcept;
     void PresentFrame(const Command& cmd, bool extract_game, bool take_screenshot, core::cstr error_msg);
     void PresentSingleFrame(const Command& cmd, bool last, bool snapshot, std::chrono::steady_clock::time_point start);
     void RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot);
@@ -278,6 +288,7 @@ private:
         ui::UiRouter ui_router{};
         ui::UiSettingsController settings_ui{};
         settings::ClientSettings settings{};
+        core::Opt<settings::ClientSettings> menu_snapshot{};
         settings::DisplayPreviewSession preview{};
         ui::StudioPreviewCompare compare{};
         HapticFeedbackMixer haptics{};

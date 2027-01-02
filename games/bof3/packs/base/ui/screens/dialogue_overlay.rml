@@ -6,17 +6,69 @@
     <link type="text/template" href="../components/dialogue_box.rml" />
     <link type="text/template" href="../components/key_hint.rml" />
     <link type="text/template" href="../components/toast_stack.rml" />
+    <style>
+        #dialogue-body-text { white-space: pre-wrap; }
+        /* Two logical pixels per source pixel keep half-pixel line endpoints exact. */
+        .message-layer, .message-layer > *, .message-panel > * { position: absolute; pointer-events: none; }
+        .rules > div { position: absolute; background-color: #8c8c8c; }
+        .rules > .inner { background-color: #c8c8c8; }
+        .horizontal { height: 2px; left: 0; right: 0; }
+        .vertical { width: 2px; top: 0; bottom: 0; }
+        .horizontal.inner { left: -2px; right: -2px; }
+        .vertical.inner { top: -2px; bottom: -2px; }
+        .upper { top: -5px; }
+        .upper.inner { top: -3px; }
+        .lower { bottom: -5px; }
+        .lower.inner { bottom: -3px; }
+        .west { left: -5px; }
+        .west.inner { left: -3px; }
+        .east { right: -5px; }
+        .east.inner { right: -3px; }
+        .message-fill { background-color: #0000007f; }
+        .message-hand { width: 48px; height: 24px; }
+        .message-layer > .advance, .message-layer > .choice-hit { pointer-events: auto; }
+        .message-cell { width: 16px; height: 24px; }
+    </style>
 </head>
 <body data-model="bof3_ui">
-    <ui-focus-scope id="dialogue-scope">
-        <div id="dialogue-overlay" class="ui-dialogue-box">
+    <ui-pixel-stage width="640" height="480" class="message-layer" data-if="dialogue.pixel_panel">
+        <div class="message-panel" data-for="panel : dialogue.panels"
+             data-style-left="panel.x * 2 + 'px'" data-style-top="panel.y * 2 + 'px'">
+            <img class="message-fill" src="game://ui/dialogue_panel.png?blend=half" data-attr-rect="panel.rect"
+                 data-style-width="(panel.w + 1) * 2 + 'px'" data-style-height="(panel.h + 1) * 2 + 'px'"/>
+            <div class="rules" data-style-width="panel.w * 2 + 'px'" data-style-height="panel.h * 2 + 'px'">
+                <div class="horizontal upper"/><div class="horizontal lower"/>
+                <div class="vertical west"/><div class="vertical east"/>
+                <div class="horizontal upper inner"/><div class="horizontal lower inner"/>
+                <div class="vertical west inner"/><div class="vertical east inner"/>
+            </div>
+        </div>
+        <!-- Keep the font-page origin. The 8x8 marker repeats at sample time. -->
+        <img data-if="dialogue.marker" src="game://ui/wait_marker.png?blend=add" rect="208 248 8 8"
+             style="width: 16px; height: 16px;"
+             data-style-left="dialogue.marker_x * 2 + 'px'" data-style-top="dialogue.marker_y * 2 + 'px'"/>
+        <img class="message-cell" data-for="glyph : dialogue.glyphs" data-attr-src="dialogue.atlas" data-attr-rect="glyph.rect"
+             data-style-left="glyph.x * 2 + 'px'" data-style-top="glyph.y * 2 + 'px'"/>
+        <img class="message-hand" data-if="dialogue.preset" src="game://ui/cursor_hand.png"
+             data-style-left="dialogue.hand_x * 2 + 'px'" data-style-top="dialogue.hand_y * 2 + 'px'"/>
+        <div class="choice-hit" data-attr-aria-label="choice" data-for="choice : dialogue.choices" data-action="dialogue.choice_select" data-attr-value="it_index"
+             data-style-left="dialogue.choice_x * 2 + 'px'" data-style-width="dialogue.choice_w * 2 + 'px'"
+             data-style-top="(dialogue.choice_y + it_index * dialogue.choice_stride) * 2 + 'px'"
+             data-style-height="dialogue.choice_stride * 2 + 'px'">
+        </div>
+        <div class="advance" data-if="dialogue.can_advance" data-action="dialogue.advance"
+             data-style-left="dialogue.panel_x * 2 + 'px'" data-style-top="dialogue.panel_y * 2 + 'px'"
+             data-style-width="dialogue.panel_width * 2 + 'px'" data-style-height="dialogue.panel_height * 2 + 'px'"/>
+    </ui-pixel-stage>
+    <ui-focus-scope id="dialogue-scope" data-if="!dialogue.pixel_panel">
+        <div id="dialogue-overlay" data-if="dialogue.ready" class="ui-dialogue-box">
             <div class="ui-dialogue-inner">
                 <div class="ui-panel-header" data-if="dialogue.speaker != ''">{{dialogue.speaker}}</div>
-                <p id="dialogue-body-text">{{dialogue.body}}</p>
+                <p id="dialogue-body-text" data-if="!dialogue.choice_active">{{dialogue.body}}</p>
                 <div id="dialogue-choices" class="ui-actions-row" data-if="dialogue.choices.size > 0">
-                    <button data-for="choice : dialogue.choices" data-action="dialogue.choice_select" data-attr-value="it_index" class="ui-touch-target" nav-up="auto" nav-down="dialogue-next" nav-left="auto" nav-right="auto">{{choice}}</button>
+                    <button data-for="choice : dialogue.choices" data-action="dialogue.choice_select" data-attr-value="it_index" data-class-ui-row-selected="it_index == dialogue.choice_index" class="ui-touch-target" nav-up="auto" nav-down="auto" nav-left="auto" nav-right="auto">{{choice}}</button>
                 </div>
-                <div class="ui-actions-row">
+                <div class="ui-actions-row" data-if="!dialogue.choice_active">
                     <button id="dialogue-next" data-action="dialogue.advance" class="ui-touch-target ui-cta-focal" nav-up="dialogue-choices" nav-down="auto" nav-left="auto" nav-right="auto">
                         <ui-glyph action="confirm"></ui-glyph>{{dialogue.label.continue}}
                     </button>

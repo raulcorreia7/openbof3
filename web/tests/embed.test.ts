@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   acceptsEmbedEvent,
   createEmbedBridge,
+  type EmbedBridgeOptions,
   isAcceptedEmbedType,
   isEmbedMode,
   normalizeEmbedMessage,
@@ -10,6 +11,7 @@ import {
   serializeEmbedMessage,
 } from "../embed.ts";
 import {
+  createKeyboardInput,
   dpadMaskFromVector,
   gamepadMask,
   INPUT_BITS,
@@ -17,6 +19,7 @@ import {
   normalizeTurbo,
   pollGamepadMask,
 } from "../input.ts";
+import { TouchInput } from "../touch_pad.ts";
 import {
   probeWebGpuBackend,
   type WebGpuCanvasLike,
@@ -198,6 +201,134 @@ test("Studio receives the dispatcher reply followed by the matching completion a
   ]);
 });
 
+test("Studio previews require the same origin and send one correlated result", () => {
+  const origin = "https://studio.example";
+  const replies: unknown[] = [];
+  const parent = { postMessage: (message: unknown) => replies.push(message) };
+  const payload = {
+    requestId: "selection-2", steps: [{ ticks: 15 }, { command: "status" }], preset: "vanilla", aspect: "4:3",
+  };
+  const type = "bof3:preview";
+  const event = { source: parent, origin, data: { type, payload } };
+  let calls = 0;
+  const previewReply = (json: string): string => {
+    ++calls;
+    assert.deepEqual(JSON.parse(json), { type, ...payload });
+    return JSON.stringify({ type, ok: true, ticks: 15 });
+  };
+  createEmbedBridge({ parent, origin, runtimeOrigin: "https://runtime.example", dispatch: previewReply }).receive(event);
+  assert.equal(calls, 0);
+  assert.deepEqual(replies.splice(0), [
+    { type, requestId: payload.requestId, ok: false, error: "Preview requires a same-origin Studio" },
+  ]);
+  const bridge = createEmbedBridge({ parent, origin, runtimeOrigin: origin, dispatch: previewReply });
+  bridge.receive({ ...event, source: {} });
+  bridge.receive({ ...event, origin: "https://elsewhere.example" });
+  bridge.receive(event);
+  assert.equal(calls, 1);
+  assert.deepEqual(replies, [{ type, requestId: payload.requestId, ok: true, ticks: 15 }]);
+});
+
+test("Only a same-origin Studio can opt into a live track and control its current worker", () => {
+  const origin = "https://studio.example";
+  const replies: Record<string, unknown>[] = [];
+  const parent = { postMessage: (message: Record<string, unknown>) => replies.push(message) };
+  const mount = { type: "bof3:mount-inputs", discImage: new Blob(["track"]), live: true };
+  const play = { type: "bof3:live", action: "play", requestId: "start" };
+  const sessions: Array<(state: Record<string, unknown>) => void> = [];
+  let closed = 0;
+  const options: EmbedBridgeOptions = {
+    parent, origin, runtimeOrigin: origin,
+    dispatch: (json) => JSON.stringify({ type: JSON.parse(json).type, ok: true }),
+    openDisc: () => assert.fail("Live playback must have its own session"),
+    openLive(image, backend, report) {
+      assert.equal(image, mount.discImage);
+      assert.equal(backend, "webgl2");
+      sessions.push(report);
+      return {
+        control: (action, requestId) => report({ ok: true, requestId, running: action === "play" }),
+        dispose: () => { closed++; },
+      };
+    },
+  };
+  const remote = createEmbedBridge({ ...options, runtimeOrigin: "https://runtime.example" });
+  remote.send({ type: "bof3:ready" });
+  assert.equal(replies.at(-1)?.live, undefined);
+  remote.send(mount);
+  assert.equal(replies.at(-1)?.type, "bof3:error");
+  const bridge = createEmbedBridge(options);
+  bridge.send({ type: "bof3:ready" });
+  assert.equal(replies.at(-1)?.live, true);
+  bridge.receive({ source: {}, origin, data: mount });
+  bridge.send({ ...mount, backend: "other" });
+  assert.equal(sessions.length, 0);
+  bridge.receive({ source: parent, origin, data: mount });
+  bridge.send(play);
+  assert.equal(replies.at(-1)?.ok, false);
+  sessions[0]!({ ok: true, running: false });
+  assert.equal(replies.at(-2)?.type, "bof3:mounted");
+  assert.equal(replies.at(-2)?.live, true);
+  bridge.send({ ...play, requestId: "x".repeat(129) });
+  assert.equal(replies.at(-1)?.ok, false);
+  bridge.send(play);
+  assert.deepEqual(replies.at(-1), { type: "bof3:live-state", ok: true, requestId: "start", running: true });
+  bridge.send({ type: "bof3:preview", steps: [{ ticks: 1 }] });
+  assert.equal(replies.at(-1)?.ok, false);
+  bridge.send(mount);
+  const count = replies.length;
+  sessions[0]!({ ok: true, running: true });
+  assert.equal(replies.length, count);
+  sessions[1]!({ ok: true, running: false });
+  sessions[1]!({ ok: false, terminated: true });
+  assert.equal(replies.at(-1)?.terminated, true);
+  bridge.send(play);
+  assert.equal(replies.at(-1)?.ok, false);
+  assert.equal(closed, 2);
+});
+
+test("Local disc previews reject concurrent requests and ignore retired workers", () => {
+  const origin = "https://studio.example";
+  const replies: Record<string, unknown>[] = [];
+  const parent = { postMessage: (message: Record<string, unknown>) => replies.push(message) };
+  const sent: unknown[] = [];
+  let closed = false;
+  const worker = {
+    postMessage: (message: unknown) => sent.push(message),
+    terminate: () => { closed = true; },
+  } as unknown as Worker;
+  const bridge = createEmbedBridge({
+    parent, origin, runtimeOrigin: origin,
+    openDisc: () => ({ worker, canvas: {} as OffscreenCanvas, restore() {} }),
+    dispatch: () => JSON.stringify({ type: "bof3:mount-inputs", ok: true, fallback: true }),
+  });
+  const mount = { type: "bof3:mount-inputs", discImage: new Blob(["track"]), backend: "webgpu" };
+  bridge.receive({ source: {}, origin, data: mount });
+  bridge.send({ ...mount, backend: "vulkan" });
+  assert.deepEqual(replies.at(-1), { type: "bof3:error", message: "Requested disc renderer unavailable" });
+  assert.equal(sent.length, 0);
+  bridge.receive({ source: parent, origin, data: mount });
+  assert.equal(sent.length, 1);
+  assert.equal((sent[0] as { backend: string }).backend, "webgpu");
+  const finish = (data: unknown) => worker.onmessage?.(new MessageEvent("message", { data }));
+  finish({ ok: true, mounted: 1, fallback: false });
+  assert.deepEqual(replies.at(-1), { type: "bof3:mounted", discImage: true, mounted: 1, fallback: false });
+  const script = { type: "bof3:preview", requestId: "first", steps: [{ ticks: 10 }] };
+  bridge.send({ ...script, requestId: "live", paused: false, live: true });
+  assert.equal(replies.at(-1)?.error, "Disc mode supports paused previews only");
+  assert.equal(sent.length, 1);
+  bridge.send(script);
+  bridge.send({ ...script, requestId: "second" });
+  assert.equal(sent.length, 2);
+  assert.equal(replies.at(-1)?.requestId, "second");
+  assert.equal(replies.at(-1)?.ok, false);
+  bridge.send({ type: "bof3:mount-inputs", disc: { kind: "none" } });
+  assert.equal(closed, true);
+  const count = replies.length;
+  finish({ ok: true });
+  assert.equal(replies.length, count);
+  assert.equal(replies.filter((reply) => reply.requestId === "first" && reply.ok === false).length, 1);
+});
+
 test("dpadMaskFromVector maps deadzone, cardinals, and all four diagonals", () => {
   assert.equal(dpadMaskFromVector(2, 2, 10), 0);
   assert.equal(dpadMaskFromVector(25, 0, 5), INPUT_BITS.right);
@@ -208,6 +339,48 @@ test("dpadMaskFromVector maps deadzone, cardinals, and all four diagonals", () =
   assert.equal(dpadMaskFromVector(-20, -20, 5), INPUT_BITS.up | INPUT_BITS.left);
   assert.equal(dpadMaskFromVector(20, 20, 5), INPUT_BITS.down | INPUT_BITS.right);
   assert.equal(dpadMaskFromVector(-20, 20, 5), INPUT_BITS.down | INPUT_BITS.left);
+});
+
+test("worker input holds a short tap for one frame and drops pending input on blur or pause", () => {
+  const keys = new EventTarget();
+  const keyboard = createKeyboardInput(keys as Window, () => false);
+  const tap = () => {
+    keys.dispatchEvent(Object.assign(new Event("keydown"), { code: "KeyZ" }));
+    keys.dispatchEvent(Object.assign(new Event("keyup"), { code: "KeyZ" }));
+  };
+  tap();
+  assert.equal(keyboard.mask(), 0);
+  assert.equal(keyboard.consume(), INPUT_BITS.confirm);
+  assert.equal(keyboard.consume(), 0);
+  tap();
+  keys.dispatchEvent(new Event("blur"));
+  assert.equal(keyboard.consume(), 0);
+  tap();
+  keyboard.releaseAll();
+  assert.equal(keyboard.consume(), 0);
+});
+
+test("touch input keeps quick taps for one worker frame and releases each contact independently", () => {
+  const pad = new TouchInput();
+  const { right, up, left, confirm, previous, menu } = INPUT_BITS;
+  pad.press(1, right);
+  pad.press(1, right | up);
+  pad.press(2, confirm);
+  pad.press(3, previous);
+  pad.release(2, false);
+  assert.equal(pad.consume(), right | up | confirm | previous);
+  pad.press(1, left);
+  assert.equal(pad.consume(), left | previous);
+  pad.press(1, left);
+  pad.release(1, false);
+  assert.equal(pad.consume(), previous);
+  pad.press(4, menu);
+  pad.release(4, true);
+  assert.equal(pad.consume(), previous);
+  pad.press(5, confirm);
+  pad.release(5, false);
+  pad.clear();
+  assert.equal(pad.consume(), 0);
 });
 
 test("normalizeTurbo, keyCodeMask, and gamepadMask match engine ABI bits", () => {
@@ -299,6 +472,7 @@ test("WebGPU presenter creates 4 ABR blend pipelines and draws per-batch", async
                       currentPipeline = (p as { label: string }).label;
                     },
                     setVertexBuffer() {},
+                    setScissorRect() {},
                     draw(vertexCount, _inst, firstVertex) {
                       drawCalls.push({ pipeline: currentPipeline, count: vertexCount, first: firstVertex ?? 0 });
                     },

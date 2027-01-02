@@ -1,5 +1,6 @@
 #include <engine/client/audio/audio.hpp>
 #include <engine/core/audio_resampler.hpp>
+#include <engine/core/profile.hpp>
 
 #include <algorithm>
 #include <array>
@@ -15,7 +16,7 @@
 #include <thread>
 #include <vector>
 
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#if !defined(ENGINE_SANITIZER_ALLOCATOR)
 namespace {
 thread_local bool g_in_rt_audio = false;
 std::atomic<core::u64> g_rt_allocs{0};
@@ -45,18 +46,18 @@ using namespace client;
 
 struct RtAllocGuard {
     RtAllocGuard() {
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#if !defined(ENGINE_SANITIZER_ALLOCATOR)
         g_rt_allocs.store(0, std::memory_order_release);
         g_in_rt_audio = true;
 #endif
     }
     ~RtAllocGuard() {
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#if !defined(ENGINE_SANITIZER_ALLOCATOR)
         g_in_rt_audio = false;
 #endif
     }
     static void AssertZero(const char* msg = "RT audio thread performed heap allocations!") {
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#if !defined(ENGINE_SANITIZER_ALLOCATOR)
         g_in_rt_audio = false;
         REQUIRE_MESSAGE(g_rt_allocs.load(std::memory_order_acquire) == 0u, msg);
 #else

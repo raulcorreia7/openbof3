@@ -28,6 +28,17 @@ constexpr core::u8 kFallbackInnerBitsMask = 0x07u;
 constexpr core::u8 kFallbackSeedShiftA = 2u;
 constexpr core::u8 kFallbackSeedShiftB = 4u;
 
+// RmlUi retains line terminators in pre-wrapped runs. Layout already
+// advanced to the next baseline, so shaping must not emit a missing glyph.
+[[nodiscard]] core::StrView LineGlyphs(core::StrView line) noexcept {
+    const auto last = line.find_last_not_of("\r\n");
+    return last == core::StrView::npos ? line.substr(0u, 0u) : line.substr(0u, last + 1u);
+}
+
+void ScaleGlyphUvs(Rml::Mesh& mesh, Rml::Vector2f scale) {
+    for (auto& vertex : mesh.vertices) vertex.tex_coord *= scale;
+}
+
 [[nodiscard]] core::Str NormalizeFontFamily(core::StrView raw) {
     core::StrView trimmed = core::TrimAscii(raw);
     while (!trimmed.empty() && (trimmed.front() == '"' || trimmed.front() == '\'')) trimmed.remove_prefix(1u);
@@ -351,7 +362,7 @@ const Rml::FontMetrics& RmlFontBackend::GetFontMetrics(Rml::FontFaceHandle handl
 
 int RmlFontBackend::GetStringWidth(Rml::FontFaceHandle handle, Rml::StringView string, const Rml::TextShapingContext&,
                                    Rml::Character) {
-    const core::StrView text{string.begin(), string.size()};
+    const auto text = LineGlyphs({string.begin(), string.size()});
     if (text.empty()) return 0;
     const auto it = m_faces.find(handle);
     if (it == m_faces.end()) return MeasureUtf8(text, kDefaultFontSizePx);
@@ -368,19 +379,33 @@ int RmlFontBackend::GenerateString(Rml::RenderManager& render_manager, Rml::Font
                                    Rml::FontEffectsHandle, Rml::StringView string, Rml::Vector2f position,
                                    Rml::ColourbPremultiplied colour, float, const Rml::TextShapingContext&,
                                    Rml::TexturedMeshList& mesh_list) {
-    const core::StrView text{string.begin(), string.size()};
+    const auto text = LineGlyphs({string.begin(), string.size()});
     if (text.empty()) return 0;
 
     auto it = m_faces.find(face_handle);
     const core::i32 size_px = it != m_faces.end() ? it->second.size_px : kDefaultFontSizePx;
     const core::u32 face_id = it != m_faces.end() ? it->second.face_id : 0u;
+    const auto atlas_size = [this] {
+        return Rml::Vector2f{static_cast<core::f32>(m_atlas.Width()), static_cast<core::f32>(m_atlas.Height())};
+    };
+    const auto previous_size = atlas_size();
     Rml::Mesh mesh{};
     const core::i32 advance_px = (it != m_faces.end() && it->second.loaded_font && it->second.shaper)
                                      ? EmitShapedGlyphQuads(it->second, text, position, colour, mesh)
                                      : EmitFallbackGlyphQuads(face_id, size_px, text, position, colour, mesh);
     if (mesh.vertices.empty()) return advance_px;
 
-    mesh_list.push_back(Rml::TexturedMesh{std::move(mesh), m_atlas.ResolveTexture(render_manager)});
+    // Glyph insertion can grow the atlas mid-line. Earlier lines share the pending texture until draw.
+    const auto texture = m_atlas.ResolveTexture(render_manager);
+    const auto size = atlas_size();
+    if (size != previous_size) {
+        const auto scale = previous_size / size;
+        for (auto& line : mesh_list) {
+            if (line.texture == texture) ScaleGlyphUvs(line.mesh, scale);
+        }
+    }
+    ScaleGlyphUvs(mesh, Rml::Vector2f{1.0f, 1.0f} / size);
+    mesh_list.push_back(Rml::TexturedMesh{std::move(mesh), texture});
     return advance_px;
 }
 
@@ -412,6 +437,7 @@ void RmlFontBackend::Reset() {
 }
 
 core::i32 RmlFontBackend::MeasureUtf8(core::StrView text, core::i32 size_px) {
+    text = LineGlyphs(text);
     if (text.empty()) return 0;
     const core::i32 clamped = std::clamp(size_px, kMinFontSizePx, kMaxFontSizePx);
     if (!m_registered_fonts.empty()) {
@@ -494,14 +520,12 @@ void RmlFontBackend::ConfigureFaceShaper(FaceRecord& rec) {
 }
 
 void RmlFontBackend::AppendGlyphQuad(Rml::Mesh& mesh, const PackedGlyph& glyph, core::f32 x0, core::f32 y0,
-                                     Rml::ColourbPremultiplied colour) const {
+                                     Rml::ColourbPremultiplied colour) {
     if (glyph.width == 0u || glyph.height == 0u) return;
-    const core::f32 inv_aw = 1.0f / static_cast<core::f32>(m_atlas.Width());
-    const core::f32 inv_ah = 1.0f / static_cast<core::f32>(m_atlas.Height());
-    const core::f32 u0 = static_cast<core::f32>(glyph.x) * inv_aw;
-    const core::f32 v0 = static_cast<core::f32>(glyph.y) * inv_ah;
-    const core::f32 u1 = static_cast<core::f32>(glyph.x + static_cast<core::i32>(glyph.width)) * inv_aw;
-    const core::f32 v1 = static_cast<core::f32>(glyph.y + static_cast<core::i32>(glyph.height)) * inv_ah;
+    const auto u0 = static_cast<core::f32>(glyph.x);
+    const auto v0 = static_cast<core::f32>(glyph.y);
+    const auto u1 = u0 + static_cast<core::f32>(glyph.width);
+    const auto v1 = v0 + static_cast<core::f32>(glyph.height);
     const core::f32 x1 = x0 + static_cast<core::f32>(glyph.width);
     const core::f32 y1 = y0 + static_cast<core::f32>(glyph.height);
     const int base = static_cast<int>(mesh.vertices.size());

@@ -6,6 +6,9 @@ namespace web {
 
 using FrameCallback = void (*)(void* user_data);
 
+// Emscripten maps all stderr output to console.error regardless of severity.
+void InstallConsoleLogSink() noexcept;
+
 // Mounts /saves on IDBFS when running in a browser, falling back cleanly to MEMFS under Node.js.
 bool MountIdbfsSaves() noexcept;
 

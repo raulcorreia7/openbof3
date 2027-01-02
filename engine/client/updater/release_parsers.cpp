@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <format>
 #include <utility>
 
@@ -18,6 +17,7 @@ using core::i32;
 using core::IsAsciiDigit;
 using core::IsAsciiHex;
 using core::Opt;
+using core::ParseIntegerExact;
 using core::Str;
 using core::StrView;
 using core::ToLowerAscii;
@@ -46,12 +46,6 @@ constexpr usize kMinAssetPrefixLen = 2u;
     return text;
 }
 
-template <std::unsigned_integral T> [[nodiscard]] bool ParseUnsignedStrict(StrView text, T& out) noexcept {
-    if (text.empty() || !std::ranges::all_of(text, IsAsciiDigit)) return false;
-    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), out);
-    return ec == std::errc{} && ptr == text.data() + text.size();
-}
-
 [[nodiscard]] StrView NextDotSegment(StrView& rest) noexcept {
     const usize dot = rest.find('.');
     const StrView seg = rest.substr(0u, dot);
@@ -60,15 +54,13 @@ template <std::unsigned_integral T> [[nodiscard]] bool ParseUnsignedStrict(StrVi
 }
 
 [[nodiscard]] i32 ComparePrereleaseSegment(StrView lhs, StrView rhs) noexcept {
-    u64 lnum = 0u;
-    u64 rnum = 0u;
-    const bool lhs_num = ParseUnsignedStrict(lhs, lnum);
-    const bool rhs_num = ParseUnsignedStrict(rhs, rnum);
-    if (lhs_num && rhs_num) {
-        if (lnum == rnum) return 0;
-        return lnum < rnum ? -1 : 1;
+    const auto lnum = ParseIntegerExact<u64>(lhs);
+    const auto rnum = ParseIntegerExact<u64>(rhs);
+    if (lnum && rnum) {
+        if (*lnum == *rnum) return 0;
+        return *lnum < *rnum ? -1 : 1;
     }
-    if (lhs_num != rhs_num) return lhs_num ? -1 : 1;
+    if (lnum.has_value() != rnum.has_value()) return lnum ? -1 : 1;
     if (lhs == rhs) return 0;
     return lhs < rhs ? -1 : 1;
 }
@@ -416,7 +408,9 @@ Opt<SemanticVersion> ParseVersion(StrView text) {
         if (count >= kMaxVersionParts) return std::nullopt;
         const usize dot = text.find('.', pos);
         const StrView seg = dot == StrView::npos ? text.substr(pos) : text.substr(pos, dot - pos);
-        if (!ParseUnsignedStrict(seg, parts[count++])) return std::nullopt;
+        const auto part = ParseIntegerExact<u32>(seg);
+        if (!part) return std::nullopt;
+        parts[count++] = *part;
         if (dot == StrView::npos) break;
         pos = dot + 1u;
     }

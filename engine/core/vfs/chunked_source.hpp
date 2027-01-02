@@ -49,7 +49,6 @@ private:
         core::u64 index = 0u;
         core::u32 prev = kInvalidSlot;
         core::u32 next = kInvalidSlot;
-        bool occupied = false;
         bool visited = false;
         std::vector<core::byte> data;
     };
@@ -60,16 +59,21 @@ private:
         core::u8 state = kSlotEmpty;
     };
 
+    struct ChunkInterval {
+        core::u64 first;
+        core::u64 last; // Inclusive index of the last chunk requested by this read.
+    };
+
     [[nodiscard]] core::u32 FindSlotLocked(core::u64 chunk_index) const noexcept;
     void IndexInsertLocked(core::u64 chunk_index, core::u32 slot) const noexcept;
     void IndexEraseLocked(core::u64 chunk_index) const noexcept;
     void RebuildIndexLocked() const noexcept;
     void DetachLocked(core::u32 slot) const noexcept;
     void PushFrontLocked(core::u32 slot) const noexcept;
-    [[nodiscard]] core::u32 InsertOrEvictLocked(core::u64 chunk_index, std::vector<core::byte>&& data,
-                                                bool mark_visited) const noexcept;
+    [[nodiscard]] core::u32 CacheChunkLocked(core::u64 chunk_index, core::ByteSpan data) const;
+    [[nodiscard]] core::usize FetchChunkCountLocked(ChunkInterval request) const noexcept;
     [[nodiscard]] core::u32 SelectSieveVictimLocked() const noexcept;
-    [[nodiscard]] core::Expected<core::u32, ReadError> AcquireChunkLocked(core::u64 chunk_index) const;
+    [[nodiscard]] core::Expected<core::u32, ReadError> AcquireChunkLocked(ChunkInterval request) const;
 
     core::u64 m_total_size = 0u;
     core::usize m_chunk_size = kDefaultChunkSize;
@@ -79,13 +83,14 @@ private:
     mutable std::mutex m_mutex;
     mutable std::vector<CachedChunk> m_slots;
     mutable std::vector<IndexEntry> m_index;
-    mutable core::usize m_cached_count = 0u;
+    // One scratch span holds a whole fetch. Each cached slot retains at most one chunk.
+    mutable std::vector<core::byte> m_fetch_buffer;
     mutable core::usize m_tombstones = 0u;
     mutable core::u32 m_head = kInvalidSlot;
     mutable core::u32 m_tail = kInvalidSlot;
     mutable core::u32 m_hand = kInvalidSlot;
     mutable core::Opt<core::u64> m_last_miss_chunk;
-    mutable core::u32 m_sequential_streak = 0u;
+    mutable core::u32 m_streaming_streak = 0u;
     mutable core::u64 m_hits = 0u;
     mutable core::u64 m_misses = 0u;
     mutable core::u64 m_readahead_chunks = 0u;

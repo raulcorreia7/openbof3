@@ -16,6 +16,7 @@ namespace {
 
 constexpr Vec2 kWhite{0.5f, 0.5f};
 constexpr f32 kLabelMaxRightNorm = 0.99f;
+constexpr f32 kFallbackMonoAdvance = 0.6f;
 constexpr f32 kFallbackAscentRatio = 0.85f;
 constexpr f32 kLabelShadowLumaThreshold = 0.35f;
 constexpr f32 kParticleAdditiveEmissiveThreshold = 0.25f;
@@ -24,7 +25,9 @@ constexpr f32 kParticleAdditiveEmissiveThreshold = 0.25f;
     const bool is_ribbon = raw_kind == static_cast<i32>(ParticleKind::LightBeam) ||
                            raw_kind == static_cast<i32>(ParticleKind::LightningBolt) ||
                            raw_kind == static_cast<i32>(ParticleKind::SlashArc);
-    return is_ribbon ? (0.72f + 0.28f * (1.0f - std::abs(v * 2.0f - 1.0f))) : 1.0f;
+    constexpr f32 kEdgeOpacity = 0.72f;
+    constexpr f32 kCenterBoost = 0.28f;
+    return is_ribbon ? (kEdgeOpacity + kCenterBoost * (1.0f - std::abs(v * 2.0f - 1.0f))) : 1.0f;
 }
 
 void EmitWeatherParticleQuads(Scene& scene, WeatherParticlePool& pool, f32 view_w, f32 view_h) {
@@ -97,7 +100,7 @@ bool Scene::Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewpor
     f32 mono_advance = 0.0f;
     if (label.monospace) {
         for (const auto& shaped : run.glyphs) mono_advance = std::max(mono_advance, shaped.x_advance);
-        if (mono_advance <= 0.0f) mono_advance = 0.6f * static_cast<f32>(kFontSize);
+        if (mono_advance <= 0.0f) mono_advance = kFallbackMonoAdvance * static_cast<f32>(kFontSize);
     }
     const f32 effective_total_advance =
         label.monospace ? (mono_advance * static_cast<f32>(run.glyphs.size())) : run.total_advance_x;
@@ -158,7 +161,7 @@ void Scene::AppendFxGeometry(const VisualFxSystem& fx, WeatherParticlePool& pool
     }
     if (pool.HasActiveLights()) {
         std::array<ParticleLight, kMaxWeatherParticleLights> plights{};
-        const usize pcount = pool.FillParticleLights(plights, view_w);
+        const usize pcount = pool.FillParticleLights(plights, Vec2{view_w, view_h});
         for (usize i = 0u; i < pcount; ++i) {
             const Vec3 srgb = UnpackRgb24(plights[i].color_rgb);
             local_lights.Push(Vec4{plights[i].x, plights[i].y, plights[i].view_z, plights[i].radius},

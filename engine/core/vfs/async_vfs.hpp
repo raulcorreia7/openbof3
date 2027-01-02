@@ -52,6 +52,10 @@ inline constexpr usize kDefaultZstdMaxOutputBytes = usize{256} * kBytesPerMiB;
 [[nodiscard]] Expected<std::vector<byte>, ZstdError>
 ZstdDecompress(ByteSpan input, usize max_output_bytes = kDefaultZstdMaxOutputBytes);
 
+// Borrows raw input or the caller's storage after decoding a Zstd or legacy OBZ1 save/cache payload.
+[[nodiscard]] Expected<ByteSpan, ZstdError> DecodeStatePayload(ByteSpan input, std::vector<byte>& storage,
+                                                               usize limit = kDefaultZstdMaxOutputBytes);
+
 // OS-agnostic file watcher interface (implemented by host/client providers without leaking OS headers into
 // core).
 enum class WatchAssetKind : u8 {

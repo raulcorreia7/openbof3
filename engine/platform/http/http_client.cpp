@@ -1,11 +1,11 @@
 #include <engine/core/raii/scope_exit.hpp>
 #include <engine/core/raii/unique_resource.hpp>
 #include <engine/core/scalars.hpp>
+#include <engine/core/strings.hpp>
 #include <engine/platform/http/http_client.hpp>
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <limits>
 #include <utility>
 
@@ -29,7 +29,6 @@ using io::HttpRangeResponse;
 using io::ReadError;
 
 constexpr auto kFailed = std::unexpected(ReadError::SourceFailed);
-constexpr i32 kDecimal = 10;
 constexpr i32 kHexadecimal = 16;
 constexpr usize kReadBufferBytes = 16u * kBytesPerKiB;
 constexpr i32 kTimeoutSeconds = 15;
@@ -57,16 +56,6 @@ struct Endpoint {
     StrView target;
 };
 
-Opt<u64> ParseNumber(StrView text, i32 base = kDecimal) {
-    if (text.empty()) return std::nullopt;
-    u64 value{};
-    const auto* start = text.data();
-    const auto* end = start + text.size();
-    const auto [ptr, ec] = std::from_chars(start, end, value, base);
-    if (ec != std::errc{} || ptr != end) return std::nullopt;
-    return value;
-}
-
 Opt<Endpoint> ParseURL(StrView url) {
     constexpr StrView kScheme = "http://";
     constexpr char kDelete = 0x7f;
@@ -92,7 +81,7 @@ Opt<Endpoint> ParseURL(StrView url) {
     if (result.host.empty()) return std::nullopt;
     if (!host.empty()) {
         if (!host.starts_with(':')) return std::nullopt;
-        const auto port = ParseNumber(host.substr(1u));
+        const auto port = ParseIntegerExact<u64>(host.substr(1u));
         if (!port || !*port || *port > std::numeric_limits<u16>::max()) return std::nullopt;
         result.port = std::to_string(*port);
     }
@@ -205,7 +194,7 @@ private:
 
 bool ReadChunks(ResponseReader& reader, std::vector<byte>& body, u64 limit) {
     while (auto line = reader.Line()) {
-        const auto length = ParseNumber(TrimAscii(StrView{*line}.substr(0u, line->find(';'))), kHexadecimal);
+        const auto length = ParseIntegerExact<u64, kHexadecimal>(TrimAscii(StrView{*line}.substr(0u, line->find(';'))));
         if (!length || *length > limit - body.size()) return false;
         if (*length == 0u) {
             while (auto trailer = reader.Line()) {
@@ -239,7 +228,7 @@ Expected<HttpRangeResponse, ReadError> ReadResponse(Socket socket, Opt<HttpByteR
     constexpr StrView kPrefix = "HTTP/1.1 ";
     if (!line.starts_with(kPrefix) && !line.starts_with("HTTP/1.0 ")) return kFailed;
     const auto code = line.substr(kPrefix.size());
-    const auto status = ParseNumber(code.substr(0u, code.find(' ')));
+    const auto status = ParseIntegerExact<u64>(code.substr(0u, code.find(' ')));
     const bool ok_status = status == HttpRangeResponse::kOK || status == HttpRangeResponse::kPartialContent ||
                            (allow_precond_fail && status == HttpRangeResponse::kPreconditionFailed);
     if (!ok_status) return kFailed;
@@ -257,7 +246,7 @@ Expected<HttpRangeResponse, ReadError> ReadResponse(Socket socket, Opt<HttpByteR
         const auto value = TrimAscii(StrView{*header}.substr(colon + 1u));
         if (EqualsIgnoreCaseAscii(name, "Content-Length")) {
             if (length) return kFailed;
-            length = ParseNumber(value);
+            length = ParseIntegerExact<u64>(value);
             if (!length) return kFailed;
         } else if (EqualsIgnoreCaseAscii(name, "Transfer-Encoding")) {
             if (chunked || !EqualsIgnoreCaseAscii(value, "chunked")) return kFailed;

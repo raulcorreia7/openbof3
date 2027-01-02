@@ -3,6 +3,8 @@
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
+#include <memory>
+
 namespace psx {
 
 class IDiscSource;
@@ -29,6 +31,22 @@ struct MovieFrameView {
     u32 height = 0u;
     u32 frame_number = 0u;
     bool active = false;
+};
+
+// Suspended game fibers can be discarded without unwinding. The console owns the decoder and frame queue.
+class MoviePlayback {
+public:
+    MoviePlayback();
+    ~MoviePlayback();
+    void Reset() noexcept;
+
+private:
+    struct State;
+    std::unique_ptr<State> m_state;
+
+    friend MovieFrameView LatestMovieFrame() noexcept;
+    friend void ClearLatestMovieFrame() noexcept;
+    friend bool PlayLogoMovie(IDiscSource& disc, const LogoMovieSpec& spec);
 };
 
 // Returns the latest decoded RGBA8 movie frame (zero-allocation, valid until ClearLatestMovieFrame).

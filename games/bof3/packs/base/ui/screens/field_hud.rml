@@ -1,44 +1,8 @@
 <rml>
 <head>
     <title>Field HUD</title>
-    <link type="text/rcss" href="../styles/tokens.rcss" />
-    <link type="text/rcss" href="../styles/overlay_skin.rcss" />
-    <link type="text/template" href="../components/portrait_card.rml" />
-    <link type="text/template" href="../components/stat_bar.rml" />
-    <link type="text/template" href="../components/key_hint.rml" />
-    <link type="text/template" href="../components/toast_stack.rml" />
 </head>
-<body data-model="bof3_ui">
-    <div id="field-header" class="ui-panel">
-        <div class="ui-panel-header">{{field.area_name}}</div>
-        <span class="ui-muted ui-numeric">{{field.label.play_time}}: {{field.play_clock}}</span>
-        <span class="ui-badge ui-numeric">{{field.label.zenny}}: {{field.currency | comma}}</span>
-        <button id="field-open-camp" data-action="field.open_camp" class="ui-touch-target" nav-up="auto" nav-down="field-party-strip" nav-left="auto" nav-right="field-open-settings">
-            <ui-glyph action="aux_north"></ui-glyph>{{field.label.camp}}
-        </button>
-        <button id="field-open-settings" data-action="settings.open" class="ui-touch-target" nav-up="auto" nav-down="field-party-strip" nav-left="field-open-camp" nav-right="auto">
-            <ui-glyph action="menu"></ui-glyph>{{field.label.settings}}
-        </button>
-    </div>
-    <div id="field-party-strip" class="ui-roster-grid">
-        <div data-for="member : party" class="ui-portrait-card">
-            <div class="ui-portrait-frame">
-                <img class="ui-portrait-img" data-attr-src="member.portrait_src" data-if="member.portrait_src != ''" />
-                <span data-if="member.portrait_src == ''">{{member.portrait_tag}}</span>
-            </div>
-            <div class="ui-stat-bar">
-                <div class="ui-meta-row">
-                    <span>{{member.name}} (Lv.{{member.level}})</span>
-                    <span class="ui-badge ui-status-danger" data-if="member.is_critical_hp">{{member.status_label}}</span>
-                    <span class="ui-badge ui-status-warn" data-if="member.is_low_hp">{{member.status_label}}</span>
-                </div>
-                <span class="ui-muted ui-numeric">HP {{member.hp}} / {{member.max_hp}}</span>
-                <ui-progress class="ui-progress-hp" data-attr-value="member.hp" data-attr-max="member.max_hp"></ui-progress>
-                <span class="ui-muted ui-numeric">AP {{member.ap}} / {{member.max_ap}}</span>
-                <ui-progress class="ui-progress-ap" data-attr-value="member.ap" data-attr-max="member.max_ap"></ui-progress>
-            </div>
-        </div>
-    </div>
-    <ui-toast-stack id="field-toasts" />
+<body data-model="bof3_ui" style="pointer-events: none;">
+    <!-- Field exploration has no persistent party strip or camp prompt. The game owns the menu button. -->
 </body>
 </rml>

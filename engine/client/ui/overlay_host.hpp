@@ -1,9 +1,10 @@
 #pragma once
 
 // Backend-agnostic overlay document host interface emitting renderer-agnostic
-// premultiplied-alpha draw batches with glyph atlas textures, UVs, scissor
+// alpha-blended draw batches with glyph atlas textures, UVs, scissor
 // rects, refcounted runtime lifetime, and >60 Hz frame caching.
 
+#include <engine/core/math/vector.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/rhi/types.hpp>
@@ -102,7 +103,7 @@ struct OverlayTexture {
     core::u64 revision = 0u;
     bool repeat = false;
     bool pixel_art = false;
-    std::vector<core::u8> rgba{}; // Premultiplied RGBA8 texels.
+    std::vector<core::u8> rgba{}; // RGBA8 texels in the draw command's alpha convention.
 };
 
 struct OverlayDrawCommand {
@@ -116,6 +117,9 @@ struct OverlayDrawCommand {
     core::usize vertex_count = 0u;
     core::usize index_offset = 0u;
     core::usize index_count = 0u;
+    core::f32 opacity = 1.0f;
+    core::f32 u_scale = 1.0f;
+    core::f32 v_scale = 1.0f;
 };
 
 struct OverlayFrameOutput {
@@ -292,5 +296,24 @@ void EmitOverlayFrameQuads(const OverlayFrameOutput& overlay_frame, core::i32 vi
 // cleanly when viewport size, window focus, or content generation changes. Returns true on cache hit.
 bool EmitOverlayFrame(IOverlayHost& host, OverlayFrameOutput& cache, core::i32 viewport_width,
                       core::i32 viewport_height, bool has_focus, core::u32 layer, sim::RenderFrameOutput& out_frame);
+
+// Synchronous presentation borrows the cache's immutable pixels through Draw. Keep the
+// cache alive and unchanged until the scoped images and triangles leave the scene.
+class ScopedOverlayDraw {
+public:
+    explicit ScopedOverlayDraw(sim::RenderFrameOutput& scene) noexcept : m_scene(scene) {}
+    ~ScopedOverlayDraw();
+    ScopedOverlayDraw(const ScopedOverlayDraw&) = delete;
+    ScopedOverlayDraw& operator=(const ScopedOverlayDraw&) = delete;
+
+    void Emit(IOverlayHost& host, OverlayFrameOutput& cache, core::UVec2 viewport, bool has_focus, core::u32 layer);
+
+private:
+    void RestoreScene() noexcept;
+    sim::RenderFrameOutput& m_scene;
+    core::usize m_image_count{};
+    core::usize m_triangle_count{};
+    bool m_active{};
+};
 
 } // namespace client

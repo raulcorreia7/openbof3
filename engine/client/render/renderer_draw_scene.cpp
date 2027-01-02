@@ -1,5 +1,7 @@
 #include <engine/core/hash.hpp>
 #include <engine/core/log/log.hpp>
+#include <engine/core/math/color.hpp>
+#include <engine/core/math/matrix.hpp>
 #include <engine/core/math/vector.hpp>
 
 #include "renderer_impl.hpp"
@@ -11,6 +13,16 @@
 #include <format>
 
 namespace client::internal {
+
+ShadowBounds::ShadowBounds(Span<const Vertex> vertices) noexcept {
+    if (vertices.empty()) return;
+    low = high = vertices.front().position;
+    for (const auto& v : vertices) {
+        low = {std::min(low.x, v.position.x), std::min(low.y, v.position.y), std::min(low.z, v.position.z)};
+        high = {std::max(high.x, v.position.x), std::max(high.y, v.position.y), std::max(high.z, v.position.z)};
+    }
+}
+
 PipelineHandle CreateReceiverPreservingHdrPipeline(Device& device, Span<const byte> vertex_spirv,
                                                    Span<const byte> fragment_spirv, TextureFormat hdr_format,
                                                    TextureFormat depth_format, BlendState blend_state, bool depth_test,
@@ -62,6 +74,20 @@ constexpr u8 kDrawMetaFlagNoBloomBit = contract::kDrawMetaFlagNoBloom;
 constexpr u8 kDrawMetaFlagGroundedBit = contract::kDrawMetaFlagGrounded;
 constexpr u8 kDrawMetaFlagOccluderBit = contract::kDrawMetaFlagOccluder;
 constexpr usize kSpriteBatchVertexStride = 6u;
+constexpr u32 kBattleSideMask = 0x03u;
+
+[[nodiscard]] constexpr u8 BattleSideFromX(f32 x) noexcept {
+    return x < 0.5f ? u8{1u} : u8{2u};
+}
+
+// Retained draws own their buffers. CPU reads use the same stream as IssueBatchDraw.
+template <class Storage>
+[[nodiscard]] Storage BatchVertexStorage(const Batch& batch, Storage dynamic_vertices, Storage static_vertices,
+                                         Storage quads) noexcept {
+    if (batch.indexed_quads) return quads;
+    if (batch.use_static_vb) return static_vertices;
+    return dynamic_vertices;
+}
 
 constexpr u32 kReceiverFlagOccluder = 1u;
 constexpr u32 kReceiverFlagWater = 2u;
@@ -73,6 +99,8 @@ constexpr u32 kReceiverFlagShadowProp = 64u;
 constexpr u32 kReceiverFlagAbrEmissive = 128u;
 constexpr u32 kReceiverFlagAbrSubtractive = 256u;
 constexpr u32 kReceiverFlagRelief = 512u;
+constexpr u32 kMaterialPaletteBlend = 1024u;
+constexpr u32 kMaterialPaintedWater = 2048u;
 
 [[nodiscard]] constexpr bool EmptyScissor(ScissorRect rect) noexcept {
     return rect.width == 0u || rect.height == 0u;
@@ -111,12 +139,17 @@ constexpr u32 kReceiverFlagRelief = 512u;
 
 template <class MetaT>
 [[nodiscard]] i32 PackBatchReceiverSuborder(const MetaT& meta, bool is_shadow, bool preserve_receiver) noexcept {
-    u32 bits = 0u;
-    bits |= static_cast<u32>(meta.actor_mode & 3u);
-    if (meta.is_occluder) bits |= 1u << 2u;
-    if (meta.is_water) bits |= 1u << 3u;
-    if (meta.no_bloom) bits |= 1u << 4u;
-    bits |= static_cast<u32>(meta.battle_side & 3u) << 5u;
+    constexpr u32 kActorModeMask = 0x03u;
+    constexpr u32 kOccluderBit = 1u << 2u;
+    constexpr u32 kWaterBit = 1u << 3u;
+    constexpr u32 kNoBloomBit = 1u << 4u;
+    constexpr u32 kBattleSideShift = 5u;
+    constexpr u32 kMaterialTagShift = 7u;
+    u32 bits = meta.actor_mode & kActorModeMask;
+    if (meta.is_occluder) bits |= kOccluderBit;
+    if (meta.is_water) bits |= kWaterBit;
+    if (meta.no_bloom) bits |= kNoBloomBit;
+    bits |= (meta.battle_side & kBattleSideMask) << kBattleSideShift;
     if (meta.normal_tex_id != 0u || meta.orm_tex_id != 0u || meta.emissive_tex_id != 0u) {
         u64 mh = core::kFnv1a64OffsetBasis;
         constexpr u64 kPrime = 0x100000001B3ULL;
@@ -124,7 +157,7 @@ template <class MetaT>
         mh = (mh ^ meta.orm_tex_id) * kPrime;
         mh = (mh ^ meta.emissive_tex_id) * kPrime;
         const u32 mat_tag = static_cast<u32>((mh ^ (mh >> 32u)) & 0xFFFFFu);
-        bits |= (mat_tag == 0u ? 1u : mat_tag) << 7u;
+        bits |= (mat_tag == 0u ? 1u : mat_tag) << kMaterialTagShift;
     }
     constexpr u32 kReceiverFloorBit = 1u << 27u;
     constexpr u32 kReceiverPropBit = 1u << 30u;
@@ -178,12 +211,13 @@ constexpr ModelMatrix4 kIdentityModel4{
     1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
 };
 
-struct alignas(16) ShadowAtlasCasterUbo {
-    std::array<gfx::ShaderVec4, 4u> light_vp_rows{};
+struct alignas(gfx::ShaderVec4) ShadowAtlasCasterUbo {
+    decltype(gfx::ShadowCascadeParamUbo::light_view_proj) light_vp_rows{};
     Vec4 cutout_params{};
     ModelMatrix4 model{};
 };
-static_assert(sizeof(ShadowAtlasCasterUbo) == 144u);
+constexpr usize kShadowCasterStd140Bytes = 144u;
+static_assert(sizeof(ShadowAtlasCasterUbo) == kShadowCasterStd140Bytes);
 
 // The outdoor sun cascade never lights underground, cave, mine, or interior scenes; those keep their
 // authored lantern palette and contact shadows so dark rock is never crushed by a phantom sun.
@@ -198,13 +232,29 @@ static_assert(sizeof(ShadowAtlasCasterUbo) == 144u);
     const u32 desired = (caps.is_handheld_apu || caps.is_low_power_igpu || caps.is_constrained_backend)
                             ? kConstrainedAtlasRes
                             : kDesktopAtlasRes;
-    return std::min(desired, std::max(256u, caps.max_texture_dim));
+    constexpr u32 kMinAtlasResolution = 256u;
+    return std::min(desired, std::max(kMinAtlasResolution, caps.max_texture_dim));
+}
+
+struct NormalMapBinding {
+    TextureHandle texture{};
+    NormalEncoding encoding{};
+};
+
+[[nodiscard]] NormalMapBinding LookupNormalMap(const WorldTextureMap& textures, u64 id) noexcept {
+    if (id == 0u) return {};
+    const auto it = textures.find(id);
+    if (it == textures.end()) return {};
+    const auto& slot = it->second;
+    const auto texture = slot.rows.empty() ? slot.texture.handle : LookupWorldTexture(textures, id);
+    if (!texture) return {};
+    return {texture, slot.source_rg ? NormalEncoding::XY : NormalEncoding::XYZ};
 }
 
 [[nodiscard]] BatchDrawMeta BuildBatchDrawMeta(const contract::DrawMeta& m, bool is_battle, f32 hint_x) noexcept {
-    u8 side = static_cast<u8>(m.reserved & 3u);
+    u8 side = static_cast<u8>(m.reserved & kBattleSideMask);
     if (side == 0u && is_battle && hint_x >= 0.0f) {
-        side = hint_x < 0.5f ? u8{1u} : u8{2u};
+        side = BattleSideFromX(hint_x);
     }
     return BatchDrawMeta{
         .actor_mode = ClassifyDrawMetaActorMode(m),
@@ -217,6 +267,33 @@ static_assert(sizeof(ShadowAtlasCasterUbo) == 144u);
         .orm_tex_id = m.orm_tex_id,
         .emissive_tex_id = m.emissive_tex_id,
     };
+}
+
+[[nodiscard]] ResolvedSpriteMeta ResolveSpriteMaterial(const ProjectedSprite& sprite, const contract::DrawMeta* matched,
+                                                       bool battle,
+                                                       const modding::SpriteExtensionTile* extension) noexcept {
+    ResolvedSpriteMeta resolved{};
+    const f32 hint_x = 0.5f * (sprite.bl.x + sprite.br.x);
+    if (matched != nullptr) {
+        resolved.meta = BuildBatchDrawMeta(*matched, battle, hint_x);
+        resolved.preserve_receiver = matched->render_class == kDrawMetaRenderClassEffect &&
+                                     sprite.blend == sim::BlendMode::Alpha && !sprite.depth_write;
+    } else if (sprite.layer >= 2 && sprite.layer < kUiOverlayMinLayer && sprite.blend == sim::BlendMode::Alpha) {
+        resolved.meta.actor_mode = 1u;
+        if (battle && hint_x >= 0.0f) resolved.meta.battle_side = BattleSideFromX(hint_x);
+    }
+    if (extension == nullptr) return resolved;
+    const auto& tile = *extension;
+    auto& meta = resolved.meta;
+    const auto& material = tile.material;
+    const auto resolve = [&](StrView file, u64 inherited) {
+        if (file.empty() && material.inherit_pbr) return inherited;
+        return tile.TextureId(file);
+    };
+    meta.normal_tex_id = resolve(material.normal_map, meta.normal_tex_id);
+    meta.orm_tex_id = resolve(material.orm_map, meta.orm_tex_id);
+    meta.emissive_tex_id = resolve(material.emissive_map, meta.emissive_tex_id);
+    return resolved;
 }
 
 [[nodiscard]] const contract::DrawMeta* FindSpriteDrawMetaInIndex(const ProjectedSpriteMeta& pmeta,
@@ -262,12 +339,14 @@ static_assert(sizeof(ShadowAtlasCasterUbo) == 144u);
     return nullptr;
 }
 
-[[nodiscard]] DrawMetaIndex
-IndexQuadAndRetainedDrawMeta(const sim::RenderFrameOutput& frame, Scene& scene,
-                             ankerl::unordered_dense::map<u32, BatchDrawMeta>& batch_draw_meta, bool is_battle,
-                             usize quad_start, usize retained_start, usize world_start) {
-    DrawMetaIndex idx{};
-    if (frame.draw_meta.empty()) return idx;
+void IndexQuadAndRetainedDrawMeta(DrawMetaIndex& idx, const sim::RenderFrameOutput& frame, Scene& scene,
+                                  ankerl::unordered_dense::map<u32, BatchDrawMeta>& batch_draw_meta, bool is_battle,
+                                  usize quad_start, usize retained_start, usize world_start) {
+    idx.by_id.clear();
+    idx.claimed_non_sprite_ids.clear();
+    idx.dynamic_mesh_metas.clear();
+    idx.sprite_only_metas.clear();
+    if (frame.draw_meta.empty()) return;
     idx.by_id.reserve(frame.draw_meta.size());
     for (const auto& m : frame.draw_meta) idx.by_id[m.draw_id] = &m;
 
@@ -306,49 +385,54 @@ IndexQuadAndRetainedDrawMeta(const sim::RenderFrameOutput& frame, Scene& scene,
             idx.sprite_only_metas.push_back(&m);
         }
     }
-    return idx;
 }
 
-// Tightens shadow camera clip planes to the active dynamic caster depth span snapped to half-octave
-// steps so compact and large worlds both get crisp cascade texel density without split swimming.
-[[nodiscard]] ShadowCameraView FitShadowCameraToCasters(const WorldCameraBasis& cam,
-                                                        Span<const Vertex> caster_verts) noexcept {
-    ShadowCameraView view{
-        .eye = cam.eye,
-        .right = cam.right,
-        .up = cam.up,
-        .forward = cam.forward,
-        .focal_x = cam.focal_x,
-        .focal_y = cam.focal_y,
-        .near_plane = cam.near_plane,
-        .far_plane = cam.far_plane,
-    };
-    if (caster_verts.empty()) return view;
-    f32 min_z = cam.far_plane;
-    f32 max_z = 0.0f;
-    for (const Vertex& v : caster_verts) {
-        const f32 cz = core::math::Dot(v.position - cam.eye, cam.forward);
-        if (std::isfinite(cz) && cz > 0.0f) {
-            min_z = std::min(min_z, cz);
-            max_z = std::max(max_z, cz);
-        }
+// Project the entire transformed box, including vertices behind the eye. A
+// triangle straddling the near plane still occupies the first cascade.
+struct ShadowFit {
+    f32 nearest = std::numeric_limits<f32>::max();
+    f32 farthest = 0.0f;
+    f32 light_near = std::numeric_limits<f32>::max();
+
+    void Include(const ShadowBounds& bounds, const ModelMatrix4& m, const WorldCameraBasis& cam, Vec3 sun) noexcept {
+        const auto model = std::bit_cast<Mat4>(m);
+        for (f32 x : {bounds.low.x, bounds.high.x})
+            for (f32 y : {bounds.low.y, bounds.high.y})
+                for (f32 z : {bounds.low.z, bounds.high.z}) {
+                    const Vec3 point{core::math::Mul(model, Vec4{x, y, z, 1.0f})};
+                    const f32 depth = core::math::Dot(point - cam.eye, cam.forward);
+                    nearest = std::min(nearest, depth);
+                    farthest = std::max(farthest, depth);
+                    light_near = std::min(light_near, -core::math::Dot(point, sun));
+                }
     }
-    if (!(max_z > cam.near_plane)) return view;
-    const f32 safe_min = std::max(cam.near_plane, min_z * 0.90f);
-    const f32 safe_max = std::max(safe_min + 0.05f, max_z * 1.15f);
-    const f32 snapped_near = std::exp2(std::floor(std::log2(safe_min) * 2.0f) * 0.5f);
-    const f32 snapped_far = std::exp2(std::ceil(std::log2(safe_max) * 2.0f) * 0.5f);
-    view.near_plane = std::clamp(snapped_near, cam.near_plane, cam.far_plane);
-    view.far_plane = std::clamp(snapped_far, view.near_plane + 0.05f, cam.far_plane);
-    return view;
-}
+
+    [[nodiscard]] ShadowCameraView Camera(const WorldCameraBasis& cam) const noexcept {
+        // Quantize only outwards, retaining the actual clip range at both ends.
+        const f32 lo = std::max(cam.near_plane, nearest);
+        const f32 hi = std::max(lo, farthest);
+        const f32 near_z = std::exp2(std::floor(std::log2(lo) * 2.0f) * 0.5f);
+        const f32 far_z = std::exp2(std::ceil(std::log2(hi) * 2.0f) * 0.5f);
+        return {
+            .eye = cam.eye,
+            .right = cam.right,
+            .up = cam.up,
+            .forward = cam.forward,
+            .focal_x = cam.focal_x,
+            .focal_y = cam.focal_y,
+            .near_plane = std::clamp(near_z, cam.near_plane, cam.far_plane),
+            .far_plane = std::min(far_z, cam.far_plane),
+            .caster_near = light_near,
+        };
+    }
+};
 
 } // namespace
 
-std::vector<ResolvedSpriteMeta> Renderer::Impl::BuildSortedSpriteMetaList(const sim::RenderFrameOutput& frame,
-                                                                          const DrawMetaIndex& idx) const {
+void Renderer::Impl::BuildSortedSpriteMetaList(const sim::RenderFrameOutput& frame) {
+    const auto& idx = meta_idx;
     const usize n_sprites = scene.projected_sprites.size();
-    std::vector<u32> sorted_indices(n_sprites);
+    sorted_indices.resize(n_sprites);
     for (u32 k = 0u; k < static_cast<u32>(n_sprites); ++k) sorted_indices[k] = k;
     if (n_sprites > 1u) {
         std::ranges::sort(sorted_indices, [&](u32 a, u32 b) noexcept {
@@ -360,30 +444,18 @@ std::vector<ResolvedSpriteMeta> Renderer::Impl::BuildSortedSpriteMetaList(const 
         });
     }
     const bool exact_positional = has_draw_meta && idx.sprite_only_metas.size() == frame.world_sprites.size();
-    std::vector<ResolvedSpriteMeta> out(n_sprites);
+    sorted_sprite_meta.resize(n_sprites);
     for (usize k = 0u; k < n_sprites; ++k) {
         const u32 si = sorted_indices[k];
         const ProjectedSprite& sp = scene.projected_sprites[si];
-        const f32 hint_x = 0.5f * (sp.bl.x + sp.br.x);
-        const contract::DrawMeta* matched =
-            (has_draw_meta && si < scene.projected_sprite_meta.size())
-                ? FindSpriteDrawMetaInIndex(scene.projected_sprite_meta[si], idx, exact_positional)
-                : nullptr;
-        ResolvedSpriteMeta resolved{};
-        if (matched != nullptr) {
-            resolved.meta = BuildBatchDrawMeta(*matched, active_is_battle, hint_x);
-            resolved.preserve_receiver = matched->render_class == kDrawMetaRenderClassEffect &&
-                                         sp.blend == sim::BlendMode::Alpha && !sp.depth_write;
-        } else if (sp.layer >= 2 && sp.layer < kUiOverlayMinLayer && sp.blend == sim::BlendMode::Alpha) {
-            resolved.meta.actor_mode = 1u;
-            if (active_is_battle && hint_x >= 0.0f) {
-                resolved.meta.battle_side = hint_x < 0.5f ? u8{1u} : u8{2u};
-            }
-        }
+        const auto* meta = si < scene.projected_sprite_meta.size() ? &scene.projected_sprite_meta[si] : nullptr;
+        const auto* matched =
+            has_draw_meta && meta != nullptr ? FindSpriteDrawMetaInIndex(*meta, idx, exact_positional) : nullptr;
+        auto resolved =
+            ResolveSpriteMaterial(sp, matched, active_is_battle, meta != nullptr ? meta->extension : nullptr);
         resolved.shadow = ResolveSpriteShadow(si, matched, resolved.meta);
-        out[k] = resolved;
+        sorted_sprite_meta[k] = resolved;
     }
-    return out;
 }
 
 void Renderer::Impl::EmitSplitSpriteBatchRuns(const Batch& src_batch, usize sprite_verts_start,
@@ -422,30 +494,54 @@ void Renderer::Impl::EmitSplitSpriteBatchRuns(const Batch& src_batch, usize spri
     }
 }
 
-void Renderer::Impl::CollectShadowAtlasMeshCasters(const sim::RenderFrameOutput& frame, const DrawMetaIndex& meta_idx,
-                                                   usize retained_start, usize world_start) {
+u32 Renderer::Impl::SyncShadowCasterRange(const sim::SceneMesh& mesh, usize range_index, u32 offset) {
+    // A camera move only changes the cascade fit. Keep the unchanged prefix of
+    // world-space geometry resident and always resolve current palette bindings.
+    const u64 vertices = ankerl::unordered_dense::detail::hash_bytes(mesh.vertices.data(),
+                                                                     mesh.vertices.size() * sizeof(sim::SceneVertex));
+    const u64 indices =
+        mesh.indices.empty()
+            ? 0u
+            : ankerl::unordered_dense::detail::hash_bytes(mesh.indices.data(), mesh.indices.size() * sizeof(u32));
+    if (range_index >= shadow_caster_ranges.size() || shadow_caster_ranges[range_index].vertices != vertices ||
+        shadow_caster_ranges[range_index].indices != indices) {
+        shadow_caster_ranges.erase(shadow_caster_ranges.begin() + static_cast<core::isize>(range_index),
+                                   shadow_caster_ranges.end());
+        shadow_caster_verts.resize(offset);
+        ForEachMeshTriangle(mesh, [&](const auto& a, const auto& b, const auto& c) {
+            for (const auto* v : {&a, &b, &c}) {
+                shadow_caster_verts.push_back(Vertex{v->position, v->uv, v->color, v->normal});
+            }
+        });
+        const auto added = std::span{shadow_caster_verts}.subspan(offset);
+        shadow_caster_ranges.push_back({vertices, indices, static_cast<u32>(added.size()), ShadowBounds{added}});
+        shadow_caster_vb_dirty = true;
+    }
+    return shadow_caster_ranges[range_index].count;
+}
+
+void Renderer::Impl::CollectShadowAtlasMeshCasters(const sim::RenderFrameOutput& frame, usize retained_start,
+                                                   usize world_start) {
     shadow_atlas_casters.clear();
-    shadow_caster_verts.clear();
     shadow_atlas_has_casters = false;
 
-    const u32 csm_flags = std::bit_cast<u32>(shadow_cascade_ubo.shadow_params.w);
-    if ((csm_flags & gfx::kShadowFlagEnabled) == 0u || !has_world_cam) {
-        shadow_cascade_ubo.shadow_params.w = 0.0f;
-        return;
-    }
-
+    shadow_cascade_ubo = {};
+    if (!enable_csm) return;
+    ShadowFit fit;
+    shadow_atlas_casters.reserve(world_start - retained_start + frame.world_meshes.size());
+    shadow_caster_ranges.reserve(frame.world_meshes.size());
     for (usize i = retained_start; i < world_start; ++i) {
         const Batch& b = scene.batches[i];
         if (b.retained_draw_idx >= scene.retained_draws.size() || !b.depth_write || b.layer >= kUiOverlayMinLayer ||
             b.blend != sim::BlendMode::Alpha) {
             continue;
         }
-        if (const auto it = batch_draw_meta.find(b.order); it != batch_draw_meta.end()) {
-            if (it->second.is_water) continue;
-        }
+        if (const auto it = batch_draw_meta.find(b.order); it != batch_draw_meta.end() && it->second.is_water) continue;
         const RetainedDrawItem& item = scene.retained_draws[b.retained_draw_idx];
         const u32 count = item.has_indices ? item.index_count : item.vertex_count;
         if (!item.vb || count == 0u) continue;
+        fit.Include(retained_gpu_meshes.at(item.mesh_handle).bounds, item.model, active_world_cam,
+                    world_lighting.sun_direction);
         shadow_atlas_casters.push_back(ShadowAtlasCasterDraw{
             .vb = item.vb,
             .ib = item.ib,
@@ -458,8 +554,8 @@ void Renderer::Impl::CollectShadowAtlasMeshCasters(const sim::RenderFrameOutput&
         });
     }
 
-    const usize retained_caster_count = shadow_atlas_casters.size();
-
+    usize range_index = 0u;
+    u32 offset = 0u;
     for (usize mi = 0u; mi < frame.world_meshes.size(); ++mi) {
         const sim::SceneMesh& mesh = frame.world_meshes[mi];
         if (!mesh.depth_write || mesh.blend != sim::BlendMode::Alpha || mesh.layer >= kUiOverlayMinLayer ||
@@ -467,32 +563,23 @@ void Renderer::Impl::CollectShadowAtlasMeshCasters(const sim::RenderFrameOutput&
             continue;
         }
         if (mi < meta_idx.dynamic_mesh_metas.size()) {
-            const u8 rc = meta_idx.dynamic_mesh_metas[mi]->render_class;
+            const auto& meta = *meta_idx.dynamic_mesh_metas[mi];
+            const u8 rc = meta.render_class;
             if (rc == kDrawMetaRenderClassWater || rc == kDrawMetaRenderClassEffect) continue;
+            // Screen-supported billboards already project their silhouette from the feet.
+            // Their camera-facing planes have no physical depth in the sun atlas.
+            if ((meta.flags & contract::kDrawMetaFlagScreenSupport) != 0u &&
+                (rc == kDrawMetaRenderClassActor || rc == kDrawMetaRenderClassRaisedProp))
+                continue;
         }
-        const TextureHandle tex = LookupWorldTexture(world_textures, mesh.texture_id, nullptr);
-        const u32 start_vert = static_cast<u32>(shadow_caster_verts.size());
-        if (!mesh.indices.empty()) {
-            for (usize k = 0u; k + 2u < mesh.indices.size(); k += 3u) {
-                const u32 i0 = mesh.indices[k];
-                const u32 i1 = mesh.indices[k + 1u];
-                const u32 i2 = mesh.indices[k + 2u];
-                if (i0 >= mesh.vertices.size() || i1 >= mesh.vertices.size() || i2 >= mesh.vertices.size()) continue;
-                for (const u32 idx_v : {i0, i1, i2}) {
-                    const auto& v = mesh.vertices[idx_v];
-                    shadow_caster_verts.push_back(Vertex{v.position, v.uv, v.color, v.normal});
-                }
-            }
-        } else {
-            for (usize k = 0u; k + 2u < mesh.vertices.size(); k += 3u) {
-                for (usize j = 0u; j < 3u; ++j) {
-                    const auto& v = mesh.vertices[k + j];
-                    shadow_caster_verts.push_back(Vertex{v.position, v.uv, v.color, v.normal});
-                }
-            }
-        }
-        const u32 added = static_cast<u32>(shadow_caster_verts.size()) - start_vert;
+        const TextureHandle tex =
+            LookupWorldTexture(world_textures, mesh.texture_id, nullptr, {mesh.palette_id, mesh.palette_row});
+        const u32 start_vert = offset;
+        const u32 added = SyncShadowCasterRange(mesh, range_index++, offset);
+        offset += added;
         if (added == 0u) continue;
+        fit.Include(shadow_caster_ranges[range_index - 1u].bounds, kIdentityModel4, active_world_cam,
+                    world_lighting.sun_direction);
         shadow_atlas_casters.push_back(ShadowAtlasCasterDraw{
             .vb = {},
             .ib = {},
@@ -505,17 +592,15 @@ void Renderer::Impl::CollectShadowAtlasMeshCasters(const sim::RenderFrameOutput&
         });
     }
 
+    shadow_caster_ranges.erase(shadow_caster_ranges.begin() + static_cast<core::isize>(range_index),
+                               shadow_caster_ranges.end());
+    shadow_caster_verts.resize(offset);
     shadow_atlas_has_casters = !shadow_atlas_casters.empty();
-    if (!shadow_atlas_has_casters) {
-        shadow_cascade_ubo.shadow_params.w = 0.0f;
-        return;
-    }
-    if (retained_caster_count == 0u && !shadow_caster_verts.empty()) {
-        const bool use_poisson = (csm_flags & gfx::kShadowFlagPoissonPcf) != 0u;
-        const ShadowCameraView fitted_cam = FitShadowCameraToCasters(active_world_cam, shadow_caster_verts);
-        shadow_cascade_ubo = BuildShadowCascadeHostUniforms(fitted_cam, world_lighting,
-                                                            ResolveShadowAtlasResolution(caps), true, use_poisson);
-    }
+    if (!shadow_atlas_has_casters) return;
+    const bool use_poisson =
+        post_config.soft_shadows == LightingQuality::High || post_config.soft_shadows == LightingQuality::Ultra;
+    shadow_cascade_ubo = BuildShadowCascadeHostUniforms(fit.Camera(active_world_cam), world_lighting,
+                                                        ResolveShadowAtlasResolution(caps), true, use_poisson);
 }
 
 void Renderer::Impl::AppendRetainedMeshes(const sim::RenderFrameOutput& frame) {
@@ -531,7 +616,8 @@ void Renderer::Impl::AppendRetainedMeshes(const sim::RenderFrameOutput& frame) {
         const u32 count = gpu.has_indices ? gpu.index_count : gpu.vertex_count;
         if (count == 0u) continue;
         UVec2 tex_size{1u, 1u};
-        const TextureHandle tex = LookupWorldTexture(world_textures, gpu.texture_id, &tex_size);
+        const TextureHandle tex =
+            LookupWorldTexture(world_textures, gpu.texture_id, &tex_size, gpu.palette.ForDraw(draw));
         const TextureHandle brightmap = LookupWorldTexture(world_textures, gpu.brightmap_id, nullptr);
         const Vec2 uv_scale = tex ? Vec2{static_cast<f32>(tex_size.x), static_cast<f32>(tex_size.y)} : Vec2{1.0f, 1.0f};
         const usize draw_idx = scene.retained_draws.size();
@@ -616,20 +702,31 @@ void Renderer::Impl::CollectMeshShadow(const Batch& batch, const contract::DrawM
         dm.shadow_surface = kReceiverFlagShadowProp;
     else
         dm.actor_mode = 2u;
-    CollectShadow(batch, {meta.draw_id, meta.support_y, (meta.flags & kDrawMetaFlagGroundedBit) != 0u});
+    CollectShadow(batch, {meta.draw_id, meta.support_y, (meta.flags & kDrawMetaFlagGroundedBit) != 0u}, !raised);
 }
 
 // Retain each caster before color batches merge across owner boundaries.
-void Renderer::Impl::CollectShadow(const Batch& batch, const SpriteShadow& shadow) {
+void Renderer::Impl::CollectShadow(const Batch& batch, const SpriteShadow& shadow, bool screen_actor) {
     auto& root = shadow_roots[shadow.owner];
     root.world_space = shadow.world_space;
-    const auto vertices = std::span{scene.vertices}.subspan(batch.start, batch.count);
-    for (const auto& v : vertices) {
-        root.left = std::min(root.left, v.position.x);
-        root.right = std::max(root.right, v.position.x);
+    // A pose can be asymmetric. The projected support, not the animated
+    // silhouette or the depth-adjusted boot corners, anchors world contact.
+    if (shadow.world_space) {
+        root.left = root.right = shadow.support_x_depth.x;
+        root.nearest_depth = shadow.support_x_depth.y;
+    } else {
+        for (const auto& v : std::span{scene.vertices}.subspan(batch.start, batch.count)) {
+            root.left = std::min(root.left, v.position.x);
+            root.right = std::max(root.right, v.position.x);
+            root.nearest_depth = std::min(root.nearest_depth, v.position.z);
+        }
     }
-    shadow_draws.push_back({batch, shadow.owner, Vec4{0.0f, 0.0f, shadow.row, 0.0f},
-                            Vec4{0.0f, shadow.grounded ? 1.0f : 0.0f, 0.0f, 0.0f}});
+    shadow_draws.push_back({
+        batch,
+        shadow.owner,
+        Vec4{0.0f, 0.0f, shadow.row, 0.0f},
+        Vec4{0.0f, shadow.grounded ? 1.0f : 0.0f, 0.0f, screen_actor && shadow.grounded ? 1.0f : 0.0f},
+    });
 }
 
 void Renderer::Impl::CollectAuraSeedDraw(const Batch& batch, u64 draw_id, f32 support_y_norm) {
@@ -641,30 +738,30 @@ void Renderer::Impl::CollectAuraSeedDraw(const Batch& batch, u64 draw_id, f32 su
     const i32 row = aura_tracker.FindRow(owner_key);
     if (row < 0) return;
 
-    const auto& src_verts =
-        batch.use_static_vb ? scene.static_vertices : (batch.indexed_quads ? scene.quad_vertices : scene.vertices);
-    if (batch.start + batch.count > src_verts.size()) return;
+    constexpr f32 kMinAuraDepth = 0.0005f;
+    const auto src_verts =
+        BatchVertexStorage<Span<const Vertex>>(batch, scene.vertices, scene.static_vertices, scene.quad_vertices);
+    if (batch.start > src_verts.size() || batch.count > src_verts.size() - batch.start) return;
 
     auto& slot = aura_tracker.Slot(static_cast<usize>(row));
     const f32 lw = static_cast<f32>(std::max(1u, aura_logical_extent.x));
     const f32 lh = static_cast<f32>(std::max(1u, aura_logical_extent.y));
     f32 min_z = 1.0f;
     bool has_z = false;
-    for (usize vi = 0u; vi < batch.count; ++vi) {
-        const Vertex& v = src_verts[batch.start + vi];
+    for (const Vertex& v : src_verts.subspan(batch.start, batch.count)) {
         const f32 lx = v.position.x * lw;
         const f32 ly = v.position.y * lh;
         slot.bounds_px.x = std::min(slot.bounds_px.x, lx);
         slot.bounds_px.y = std::min(slot.bounds_px.y, ly);
         slot.bounds_px.z = std::max(slot.bounds_px.z, lx);
         slot.bounds_px.w = std::max(slot.bounds_px.w, ly);
-        if (v.position.z > 0.0005f && v.position.z <= 1.0f) {
+        if (v.position.z > kMinAuraDepth && v.position.z <= 1.0f) {
             min_z = std::min(min_z, v.position.z);
             has_z = true;
         }
     }
     if (has_z) {
-        slot.hw_depth = (slot.hw_depth <= 0.0005f) ? min_z : std::min(slot.hw_depth, min_z);
+        slot.hw_depth = (slot.hw_depth <= kMinAuraDepth) ? min_z : std::min(slot.hw_depth, min_z);
     }
     slot.visible_this_frame = true;
     aura_seed_draws.push_back(AuraSeedDraw{batch, owner_key, static_cast<u32>(row), support_y_norm});
@@ -692,7 +789,8 @@ void Renderer::Impl::FinalizeAuraSeedDraws() {
     for (u32 i = 0u; i < count; ++i) {
         const UnifiedLocalLight& l = lighting.local_lights[i];
         if (l.active && l.casts_shadow && l.priority != LightPriorityTier::PersistentWorld) {
-            return 0.025f;
+            constexpr f32 kTransientShadowSmoothTauSec = 0.025f;
+            return kTransientShadowSmoothTauSec;
         }
     }
     return kDefaultShadowSmoothTauSec;
@@ -708,6 +806,10 @@ void Renderer::Impl::SolveShadows(UVec2 size, f32 shadow_dt) {
             active_world_cam.half_focal_x, active_world_cam.half_focal_y);
     }
     const f32 smooth_tau = ResolveShadowSmoothTau(world_lighting);
+    constexpr f32 kMinPitch = 0.1f;
+    const f32 pitch = has_world_cam ? std::abs(active_world_cam.forward.y) : 0.0f;
+    const f32 aspect = static_cast<f32>(std::max(size.x, 1u)) / static_cast<f32>(std::max(size.y, 1u));
+    const f32 floor_scale = aspect * (pitch > kMinPitch ? pitch : kShadowIsoYScale);
     // Solve steering once per owner, independent of atlas splits and cell count.
     for (auto& draw : shadow_draws) {
         auto& root = shadow_roots.at(draw.owner);
@@ -716,8 +818,8 @@ void Renderer::Impl::SolveShadows(UVec2 size, f32 shadow_dt) {
                             draw.projection.z * static_cast<f32>(size.y)};
             // A unit-height projection gives a displacement per source pixel. The pose determines its actual length.
             constexpr f32 kUnitFootRadius = 0.15f;
-            root.light =
-                SolveCharacterShadow(foot, kUnitFootRadius, 1.0f, root.world_space ? sprite_lighting : world_lighting);
+            root.light = SolveCharacterShadow(foot, kUnitFootRadius, 1.0f,
+                                              root.world_space ? sprite_lighting : world_lighting, root.nearest_depth);
             if (shadow_dt > 0.0f) {
                 root.light = scene.shadow_smoother.Smooth(draw.owner, foot, root.light, shadow_dt, smooth_tau,
                                                           kDefaultShadowCutDistancePx, size);
@@ -725,20 +827,41 @@ void Renderer::Impl::SolveShadows(UVec2 size, f32 shadow_dt) {
             root.solved = true;
         }
         const auto& light = root.light;
-        const f32 length = std::clamp(light.cast_length_px, 0.0f, 0.95f);
-        draw.projection.x =
-            light.cast_dir_2d.x * length * static_cast<f32>(size.y) / static_cast<f32>(std::max(size.x, 1u));
+        const f32 length = light.cast_length_px;
+        draw.projection.x = light.cast_dir_2d.x * length / aspect;
         draw.projection.y = light.cast_dir_2d.y * length;
+        draw.projection.w = floor_scale;
         draw.opacity.x = light.cast_opacity;
         draw.opacity.y *= light.contact_opacity;
+        draw.opacity.z = 0.5f * (root.left + root.right);
+        draw.opacity.w *= root.nearest_depth;
     }
     legacy_contacts =
         std::ranges::any_of(batch_draw_meta, [](const auto& item) { return item.second.actor_mode == 1u; });
 }
 
+// Scroll accumulates in source pixels. Only the frame delta uses the current visible extent.
+[[nodiscard]] Vec3 WeatherMotionDelta(Span<const sim::VfxCue> cues, Opt<Vec3>& previous) noexcept {
+    const auto it = std::ranges::find(cues, ENGINE_VFX_CUE_KIND_WEATHER_MOTION, &sim::VfxCue::kind);
+    if (it == cues.end() || !(it->target_x > 0.0f) || !(it->target_y > 0.0f)) {
+        previous.reset();
+        return {};
+    }
+    const Vec3 sample{it->x, it->y, it->z};
+    const Vec3 delta = sample - previous.value_or(sample);
+    previous = sample;
+    return {delta.x / it->target_x, delta.y / it->target_y, delta.z};
+}
+
+[[nodiscard]] bool IsSampledCue(const sim::VfxCue& cue) noexcept {
+    constexpr u32 kCombatCue = 1u;
+    return cue.kind == kCombatCue && (cue.flags & ENGINE_VFX_CUE_FLAG_SAMPLED) != 0u;
+}
+
 void DispatchSingleFrameVfxCue(const sim::VfxCue& cue, VisualFxSystem& visual_fx,
                                WeatherParticlePool& weather_particles, std::vector<aura::DecodedAuraCue>& aura_cues,
                                const sim::AuraPage& poses) {
+    if (cue.kind == ENGINE_VFX_CUE_KIND_WEATHER_MOTION) return;
     if (cue.kind == aura::kVfxCueKindStatusAura) {
         const auto samples = poses.Samples();
         const bool resolved = std::ranges::find(samples, cue.motif_id, &sim::AuraSample::owner) != samples.end();
@@ -766,7 +889,8 @@ void DispatchSingleFrameVfxCue(const sim::VfxCue& cue, VisualFxSystem& visual_fx
         return visual_fx.MapScreen(x, y);
     };
     VisualMotifDesc desc{};
-    const VisualViewportCoord anchor = map_coord(cue.x, cue.y);
+    VisualViewportCoord anchor = map_coord(cue.x, cue.y);
+    anchor.view_z = cue.z;
     if (cue.kind == 1u) {
         const auto combat_id = static_cast<CombatMotifId>(cue.motif_id % static_cast<u32>(kCombatMotifCount));
         const VisualViewportCoord origin = map_coord(cue.target_x, cue.target_y);
@@ -784,49 +908,64 @@ void DispatchSingleFrameVfxCue(const sim::VfxCue& cue, VisualFxSystem& visual_fx
     } else {
         constexpr u32 kMaxAliveCue = static_cast<u32>(AliveWorldCue::FieldDoorOpen);
         const auto alive_cue = static_cast<AliveWorldCue>(std::min(cue.motif_id, kMaxAliveCue));
-        desc = MakeAliveWorldCue(alive_cue, Vec2{cue.x, cue.y}, cue.z);
-        desc.anchor = anchor;
+        desc = MakeAliveWorldCueAt(alive_cue, anchor);
     }
-    (void)visual_fx.Dispatch(desc, weather_particles);
+    const bool has_light = (cue.flags & ENGINE_VFX_CUE_FLAG_HAS_LIGHT) != 0u;
+    desc.primary.sampled_cue = desc.secondary.sampled_cue = desc.wave.sampled_cue = IsSampledCue(cue);
+    (void)visual_fx.Dispatch(desc, weather_particles, {.allow_impulses = !has_light});
+}
+
+[[nodiscard]] static LocalLightSlot MakeFrameLight(const sim::LocalLight& light, u32 id) noexcept {
+    const bool persistent = light.priority == ENGINE_LIGHT_PRIORITY_PERSISTENT_WORLD;
+    const bool world = (light.flags & ENGINE_LIGHT_FLAG_WORLD_SPACE) != 0u;
+    const bool has_depth = world || (light.flags & ENGINE_LIGHT_FLAG_VIEW_DEPTH) != 0u;
+    return {
+        .position = {light.x, light.y, has_depth ? light.z : 0.0f},
+        .radius = light.radius,
+        .linear_color = {light.r, light.g, light.b},
+        .intensity = light.intensity,
+        .source_id = id,
+        .priority = persistent ? LightPriorityTier::PersistentWorld : LightPriorityTier::SecondaryAccent,
+        .space = world ? LightSpace::World : LightSpace::Screen,
+        .casts_shadow = persistent || (light.flags & ENGINE_LIGHT_FLAG_CASTS_SHADOW) != 0u,
+        .frame_owned = true,
+        .active = true,
+    };
+}
+
+void Renderer::Impl::DispatchFrameCues(const sim::RenderFrameOutput& frame) {
+    const auto& cues = frame.vfx_cues;
+    const auto sampled = std::ranges::find_if(cues, IsSampledCue);
+    constexpr u32 kStampMask = ENGINE_VFX_CUE_SAMPLE_MASK | ENGINE_VFX_CUE_FLAG_SAMPLED;
+    const auto stamp = sampled == cues.end() ? 0u : sampled->flags & kStampMask;
+    if (last_cue_sample && !stamp) {
+        weather_particles.EvictSampledCues();
+        visual_fx.ClearSampledCues();
+    }
+    // Compare the entire burst once, so simultaneous hits survive and moving anchors do not respawn particles.
+    for (const auto& cue : cues) {
+        if (stamp == last_cue_sample && IsSampledCue(cue)) continue;
+        DispatchSingleFrameVfxCue(cue, visual_fx, weather_particles, aura_frame_cues, frame.auras);
+    }
+    last_cue_sample = stamp;
 }
 
 void Renderer::Impl::DispatchFrameEffects(const sim::RenderFrameOutput& frame) {
-    constexpr u32 kLocalLightFlagCastsShadow = 1u;
     aura_frame_cues.clear();
     // Refresh frame-owned local lights first so transient spell light pulses from vfx_cues
     // (both newly dispatched and decaying from prior frames) are retained for rendering and shadows.
-    if (!frame.local_lights.empty()) {
-        visual_fx.ClearFrameLocalLights();
-        frame_owned_local_lights = true;
-        for (usize i = 0u; i < frame.local_lights.size(); ++i) {
-            const auto& l = frame.local_lights[i];
-            const auto prio =
-                l.priority == 0u ? LightPriorityTier::PersistentWorld : LightPriorityTier::SecondaryAccent;
-            const bool casts_shadow =
-                prio == LightPriorityTier::PersistentWorld || (l.flags & kLocalLightFlagCastsShadow) != 0u;
-            (void)visual_fx.SubmitLocalLight(LocalLightSlot{
-                .position = Vec3{l.x, l.y, l.z},
-                .radius = l.radius,
-                .linear_color = Vec3{l.r, l.g, l.b},
-                .intensity = l.intensity,
-                .source_id = static_cast<u32>(i + 1u),
-                .priority = prio,
-                .casts_shadow = casts_shadow,
-                .frame_owned = true,
-                .active = true,
-            });
-        }
-    } else if (frame_owned_local_lights) {
-        visual_fx.ClearFrameLocalLights();
-        frame_owned_local_lights = false;
+    if (frame_owned_local_lights) visual_fx.ClearFrameLocalLights();
+    frame_owned_local_lights = !frame.local_lights.empty();
+    for (usize i = 0u; i < frame.local_lights.size(); ++i) {
+        (void)visual_fx.SubmitLocalLight(MakeFrameLight(frame.local_lights[i], static_cast<u32>(i + 1u)));
     }
-    for (const auto& cue : frame.vfx_cues) {
-        DispatchSingleFrameVfxCue(cue, visual_fx, weather_particles, aura_frame_cues, frame.auras);
-    }
+    DispatchFrameCues(frame);
     if (!frame.shadow_casters.empty()) {
         visual_fx.ClearShadowCasters();
         frame_owned_shadow_casters = true;
         for (const auto& c : frame.shadow_casters) {
+            // World capsules resolve with the visible sprite owners and camera in ApplySpriteLighting.
+            if ((c.flags & ENGINE_SHADOW_CASTER_FLAG_WORLD_SPACE) != 0u) continue;
             (void)visual_fx.SubmitShadowCaster(ShadowCasterDesc{
                 .anchor_pos = Vec3{c.x, c.y, c.z},
                 .foot_pos = Vec3{c.x, c.y, c.z},
@@ -859,7 +998,9 @@ bool Renderer::Impl::UploadVramAndClutPages(const sim::RenderFrameOutput& frame,
             }
         }
     }
-    const bool synced_world_tex = SyncWorldTextures(device, world_textures, frame.textures);
+    const auto texture_sync = SyncWorldTextures(device, world_textures, frame, retained_bridge);
+    // In-place uploads keep the handles used by the scene color cache key.
+    if (texture_sync != TextureSync::Unchanged) InvalidateSceneColorCache();
     for (auto it = sprite_ext_stash.begin(); it != sprite_ext_stash.end();) {
         if (!world_textures.contains(it->first)) {
             world_textures.emplace(it->first, std::move(it->second));
@@ -868,19 +1009,37 @@ bool Renderer::Impl::UploadVramAndClutPages(const sim::RenderFrameOutput& frame,
             ++it;
         }
     }
-    return SyncImages(frame.images) && synced_world_tex && SyncRetainedMeshes(frame, retained_bridge) &&
-           scene.Geometry(frame, images);
+    return texture_sync != TextureSync::Failed && SyncImages(frame.images) &&
+           SyncRetainedMeshes(frame, retained_bridge) && scene.Geometry(frame, images);
 }
 
-void Renderer::Impl::UploadMaterialAndLightUniforms(const sim::RenderFrameOutput& frame, UVec2 size) {
-    has_world_cam = frame.camera.active;
-    active_world_cam = has_world_cam ? BuildWorldCameraBasis(frame.camera, size) : WorldCameraBasis{};
-    if (frame.camera.cut_epoch != last_fx_cut_epoch) {
+void Renderer::Impl::UpdateEffectsCamera(const sim::RenderFrameOutput& frame, UVec2 size) {
+    const auto cam = frame.camera.active ? BuildWorldCameraBasis(frame.camera, size) : WorldCameraBasis{};
+    const bool cut = frame.camera.cut_epoch != last_fx_cut_epoch;
+    if (cut) {
         last_fx_cut_epoch = frame.camera.cut_epoch;
+        if (last_cue_sample) weather_particles.EvictSampledCues();
+        last_cue_sample = 0u;
         visual_fx.ClearOnSceneCut();
         weather_particles.EvictWorldAnchored();
         aura_tracker.Reset();
     }
+    const bool continuous =
+        has_world_cam && frame.camera.active && frame.environment.warp_epoch == last_warp_epoch && !cut;
+    weather_particles.UpdateCamera(continuous ? &active_world_cam : nullptr, frame.camera.active ? &cam : nullptr,
+                                   particle_pan_applied);
+    if (!continuous) last_weather_motion.reset();
+    const Vec3 motion = WeatherMotionDelta(frame.vfx_cues, last_weather_motion);
+    if (continuous && !particle_pan_applied && motion != Vec3{0.0f}) {
+        weather_particles.ApplyWeatherMotion(cam, motion);
+    }
+    particle_pan_applied = false;
+    has_world_cam = frame.camera.active;
+    active_world_cam = cam;
+}
+
+void Renderer::Impl::UploadMaterialAndLightUniforms(const sim::RenderFrameOutput& frame, UVec2 size) {
+    UpdateEffectsCamera(frame, size);
     VisualFxPolicy fx_policy = visual_fx.Policy();
     fx_policy.flash_reduction = post_config.flash_reduction;
     fx_policy.diorama_details = post_config.diorama_details;
@@ -900,7 +1059,8 @@ void Renderer::Impl::UploadMaterialAndLightUniforms(const sim::RenderFrameOutput
             .shadow_opacity = 1.0f,
             .weather_intensity = frame.environment.weather_intensity,
             .aspect_ratio = aspect,
-            .water_intensity = std::max(1.0f, EffectIntensityScale(post_config.water_effects)),
+            // ResolveWeatherAtmosphere applies the current water setting every frame.
+            .water_intensity = 1.0f,
             .grade_strength = 1.0f,
         };
         if (frame.environment.warp_epoch != last_warp_epoch) {
@@ -908,6 +1068,7 @@ void Renderer::Impl::UploadMaterialAndLightUniforms(const sim::RenderFrameOutput
             last_presentation_phase = frame.environment.presentation_phase;
             continuity.NotifySceneWarp(next_phase, env_target);
             aura_tracker.Reset();
+            scene.shadow_smoother.Reset();
         } else {
             last_presentation_phase = frame.environment.presentation_phase;
             const bool preserve = next_phase == PresentationPhase::Menu || next_phase == PresentationPhase::Camp ||
@@ -925,8 +1086,9 @@ void Renderer::Impl::UploadMaterialAndLightUniforms(const sim::RenderFrameOutput
     }
 
     DispatchFrameEffects(frame);
-    world_lighting =
-        BuildWorldLightingState(active_env, post_config, visual_fx, weather_particles, size, anim_time_sec);
+    if (has_world_cam) visual_fx.AnchorTimedLights(active_world_cam);
+    world_lighting = BuildWorldLightingState(active_env, post_config, visual_fx, weather_particles, size, anim_time_sec,
+                                             has_world_cam ? &active_world_cam : nullptr);
     if (continuity_active) {
         world_lighting.ambient_color *= std::max(0.0f, continuity_snapshot.ambient_scale);
         world_lighting.shadow_strength_scale *= std::max(0.0f, continuity_snapshot.shadow_opacity);
@@ -935,9 +1097,7 @@ void Renderer::Impl::UploadMaterialAndLightUniforms(const sim::RenderFrameOutput
         world_lighting.continuity_water_intensity =
             continuity_snapshot.water_intensity > 0.0f ? continuity_snapshot.water_intensity : 1.0f;
         world_lighting.continuity_grade_strength = continuity_snapshot.grade_strength;
-        if (continuity_snapshot.water_intensity > 0.0f) {
-            world_lighting.weather.water_ripple_strength *= continuity_snapshot.water_intensity;
-        }
+        world_lighting.weather.water_ripple_strength *= world_lighting.continuity_water_intensity;
     }
     active_occlusion_reveal = world_lighting.occlusion_reveal;
 
@@ -952,23 +1112,9 @@ void Renderer::Impl::UploadMaterialAndLightUniforms(const sim::RenderFrameOutput
         hd_post_active && !is_fishing && post_config.status_aura_fx != EffectIntensity::Off && aura_pipelines_ready;
     aura_tracker.UpdateFrame(aura_frame_cues, aura_enabled, anim_time_sec <= 0.0f, frame.auras.Samples());
     const bool has_shadow_atlas_pso = device.Valid(shadow_atlas_pso) || device.Valid(shadow_atlas_r32_pso);
-    const bool enable_csm = hd_post_active && has_world_cam && !is_fishing && ReceivesSunCascade(world_lighting) &&
-                            has_shadow_atlas_pso && world_lighting.shadows_enabled &&
-                            (post_config.modern_shadows || post_config.soft_shadows != LightingQuality::Off);
-    const ShadowCameraView shadow_cam{
-        .eye = active_world_cam.eye,
-        .right = active_world_cam.right,
-        .up = active_world_cam.up,
-        .forward = active_world_cam.forward,
-        .focal_x = active_world_cam.focal_x,
-        .focal_y = active_world_cam.focal_y,
-        .near_plane = active_world_cam.near_plane,
-        .far_plane = active_world_cam.far_plane,
-    };
-    const bool use_poisson =
-        post_config.soft_shadows == LightingQuality::High || post_config.soft_shadows == LightingQuality::Ultra;
-    shadow_cascade_ubo = BuildShadowCascadeHostUniforms(shadow_cam, world_lighting, ResolveShadowAtlasResolution(caps),
-                                                        enable_csm, use_poisson);
+    enable_csm = hd_post_active && has_world_cam && !is_fishing && ReceivesSunCascade(world_lighting) &&
+                 has_shadow_atlas_pso && world_lighting.shadows_enabled &&
+                 (post_config.modern_shadows || post_config.soft_shadows != LightingQuality::Off);
 }
 
 void Renderer::Impl::UploadShadowAtlasPass(const sim::RenderFrameOutput& frame, UVec2 size, f32 shadow_dt,
@@ -982,27 +1128,28 @@ void Renderer::Impl::UploadShadowAtlasPass(const sim::RenderFrameOutput& frame, 
         const f32 cy = 0.5f * (sp.tl.y + sp.bl.y);
         if (cx >= 0.0f && cx <= 1.0f && cy >= 0.0f && cy <= 1.0f) {
             active_actor_focus_uv = Vec2{cx, cy};
-            active_actor_focus_side = active_is_battle ? (cx < 0.5f ? u8{1u} : u8{2u}) : u8{0u};
+            if (active_is_battle) active_actor_focus_side = BattleSideFromX(cx);
             break;
         }
     }
 
-    const DrawMetaIndex meta_idx = IndexQuadAndRetainedDrawMeta(
-        frame, scene, batch_draw_meta, active_is_battle, quad_batch_start, retained_batch_start, world_batch_start);
+    IndexQuadAndRetainedDrawMeta(meta_idx, frame, scene, batch_draw_meta, active_is_battle, quad_batch_start,
+                                 retained_batch_start, world_batch_start);
 
     const usize total_sprite_verts = scene.projected_sprites.size() * kSpriteBatchVertexStride;
     const bool has_emitted_sprites =
         !frame.world_sprites.empty() && !scene.projected_sprites.empty() && total_sprite_verts <= scene.vertices.size();
     const usize sprite_verts_start =
         has_emitted_sprites ? (scene.vertices.size() - total_sprite_verts) : scene.vertices.size();
-    const std::vector<ResolvedSpriteMeta> sorted_sprite_meta =
-        has_emitted_sprites ? BuildSortedSpriteMetaList(frame, meta_idx) : std::vector<ResolvedSpriteMeta>{};
+    sorted_sprite_meta.clear();
+    if (has_emitted_sprites) BuildSortedSpriteMetaList(frame);
 
     aura_seed_draws.clear();
-    std::vector<Batch> split_world_batches{};
-    split_world_batches.reserve(fx_batch_start - world_batch_start + 8u);
+    split_world_batches.clear();
+    constexpr usize kSpriteSplitHeadroom = 8u;
+    split_world_batches.reserve(fx_batch_start - world_batch_start + kSpriteSplitHeadroom);
     usize dynamic_mesh_idx = 0u;
-    const auto resolve_dynamic_mesh_meta = [&](usize batch_idx, Batch& target_batch) noexcept {
+    const auto resolve_dynamic_mesh_meta = [&](usize batch_idx, Batch& target_batch) {
         const contract::DrawMeta* matched = nullptr;
         const usize src_mesh = target_batch.source_world_mesh;
         if (src_mesh != kInvalidWorldMesh && src_mesh < meta_idx.dynamic_mesh_metas.size()) {
@@ -1069,11 +1216,10 @@ void Renderer::Impl::UploadShadowAtlasPass(const sim::RenderFrameOutput& frame, 
         scene.batches.insert(scene.batches.begin() + static_cast<core::isize>(world_batch_start),
                              split_world_batches.begin(), split_world_batches.end());
     } else {
-        std::copy(split_world_batches.begin(), split_world_batches.end(),
-                  scene.batches.begin() + static_cast<core::isize>(world_batch_start));
+        std::ranges::copy(split_world_batches, scene.batches.begin() + static_cast<core::isize>(world_batch_start));
     }
 
-    CollectShadowAtlasMeshCasters(frame, meta_idx, retained_batch_start, world_batch_start);
+    CollectShadowAtlasMeshCasters(frame, retained_batch_start, world_batch_start);
     LogShadowCascadeState();
     SolveShadows(size, shadow_dt);
     FinalizeAuraSeedDraws();
@@ -1106,15 +1252,22 @@ bool Renderer::Impl::UploadOverlayAndUiBatches(const sim::RenderFrameOutput& fra
     return scene.Empty() || atlas.Upload(device);
 }
 
-bool Renderer::Impl::UploadGeometryBuffers() {
-    if (!shadow_caster_verts.empty()) {
+bool Renderer::Impl::UploadShadowCasterBuffer() {
+    if (!shadow_atlas_has_casters || shadow_caster_verts.empty()) return true;
+    if (shadow_caster_vb_dirty || !shadow_caster_vb) {
         if (!UploadVertexBuffer(shadow_caster_vb, shadow_caster_vb_capacity, shadow_caster_verts, "shadow_caster_vb")) {
             return false;
         }
-        for (ShadowAtlasCasterDraw& draw : shadow_atlas_casters) {
-            if (!draw.vb) draw.vb = shadow_caster_vb;
-        }
+        shadow_caster_vb_dirty = false;
     }
+    for (ShadowAtlasCasterDraw& draw : shadow_atlas_casters) {
+        if (!draw.vb) draw.vb = shadow_caster_vb;
+    }
+    return true;
+}
+
+bool Renderer::Impl::UploadGeometryBuffers() {
+    if (!UploadShadowCasterBuffer()) return false;
     if (scene.Empty()) return true;
     SortSceneBatches(scene);
     MergeAdjacentCompatibleBatches(scene);
@@ -1123,13 +1276,9 @@ bool Renderer::Impl::UploadGeometryBuffers() {
         scene.static_vb_dirty = false;
     }
     if (!scene.vertices.empty() && !UploadVertexBuffer(buffer, capacity, scene.vertices, "scene")) return false;
-    if (!scene.quad_vertices.empty()) {
-        if (!UploadVertexBuffer(quad_buffer, quad_capacity_bytes, scene.quad_vertices, "scene_quads") ||
-            !EnsureQuadIndexBuffer(MaxQuadBatchCount(scene.batches))) {
-            return false;
-        }
-    }
-    return true;
+    if (scene.quad_vertices.empty()) return true;
+    return UploadVertexBuffer(quad_buffer, quad_capacity_bytes, scene.quad_vertices, "scene_quads") &&
+           EnsureQuadIndexBuffer(MaxQuadBatchCount(scene.batches));
 }
 
 bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 size,
@@ -1137,6 +1286,7 @@ bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 s
     if (!UploadVramAndClutPages(frame, retained_bridge)) return false;
     UploadMaterialAndLightUniforms(frame, size);
 
+    scene.vanilla_mode = retained_bridge && retained_bridge->perf.vanilla_mode;
     BeginShadowFrame(frame);
     batch_draw_meta.clear();
     has_draw_meta = !frame.draw_meta.empty();
@@ -1240,60 +1390,109 @@ bool Renderer::Impl::IssueRetainedDraw(CommandListHandle cmd, const Batch& batch
 
 bool Renderer::Impl::IssueBatchDraw(CommandListHandle cmd, const Batch& batch, BufferHandle& bound_index_buffer) {
     if (batch.retained_draw_idx != kInvalidRetainedDraw) return IssueRetainedDraw(cmd, batch, bound_index_buffer);
+    const auto vertex_buffer = BatchVertexStorage(batch, buffer, static_buffer, quad_buffer);
     if (batch.indexed_quads) {
         const usize quad_count = batch.count / core::kQuadVertexCount;
         const usize index_count = quad_count * core::kQuadTriangleIndexCount;
         if (index_count == 0u || index_count > kMaxBufferBytes) return false;
-        device.CmdBindVertexBuffer(cmd, quad_buffer, 0u, static_cast<u32>(batch.start * sizeof(Vertex)));
+        device.CmdBindVertexBuffer(cmd, vertex_buffer, 0u, static_cast<u32>(batch.start * sizeof(Vertex)));
         if (bound_index_buffer != quad_index_buffer) {
             if (!device.CmdBindIndexBuffer(cmd, quad_index_buffer, IndexFormat::Uint32, 0u)) return false;
             bound_index_buffer = quad_index_buffer;
         }
         return device.CmdDrawIndexed(cmd, static_cast<u32>(index_count), 1u, 0u, 0);
     }
-    device.CmdBindVertexBuffer(cmd, batch.use_static_vb ? static_buffer : buffer, 0u,
-                               static_cast<u32>(batch.start * sizeof(Vertex)));
+    device.CmdBindVertexBuffer(cmd, vertex_buffer, 0u, static_cast<u32>(batch.start * sizeof(Vertex)));
     device.CmdDraw(cmd, static_cast<u32>(batch.count));
     return true;
 }
 
-bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, const DrawBatchArgs& args,
-                               DrawBatchState& state) {
-    const bool is_retained = batch.retained_draw_idx != kInvalidRetainedDraw;
-    const bool alpha_mask = !batch.image && atlas.IsR8Mask();
-    const bool preserve_receiver = args.hdr && !is_retained && !batch.present_image && !args.depthless_ui &&
-                                   batch.blend == sim::BlendMode::Alpha && !batch.depth_write &&
-                                   (batch.suborder & kSuborderPreserveReceiverBit) != 0;
+Renderer::Impl::BatchPipeline Renderer::Impl::SelectBatchPipeline(const Batch& batch, const DrawBatchArgs& args) {
+    if (batch.present_image) return {args.depthless_ui ? present_target_pipeline : present_pipeline};
+
     const PipelineQuery pquery{
         .blend = batch.blend,
         .depth_test = batch.depth_test,
         .depth_write = batch.depth_write,
         .solid_flash = batch.solid_flash,
         .hdr = args.hdr,
-        .alpha_mask = alpha_mask,
+        .alpha_mask = !batch.image && atlas.IsR8Mask(),
         .depthless_ui = args.depthless_ui,
     };
-    PipelineHandle desired{};
-    if (batch.present_image) {
-        desired = args.depthless_ui ? present_target_pipeline : present_pipeline;
-    } else if (is_retained) {
-        desired = EnsureWorldPipeline(pquery);
-    } else if (preserve_receiver) {
-        // Odd flash slots in hd_mask_pipelines are unused by CreateMaskPipeline (which ignores solid_flash)
-        // and automatically destroyed with DestroyHdHandles on shutdown / shader reload.
-        const usize slot = PipelineIndex(BlendState::Alpha, batch.depth_test, !alpha_mask, true);
-        if (!hd_mask_pipelines[slot]) {
-            const auto& frag_blob = alpha_mask || world_precise_shaders.frag_hd_normal.empty()
-                                        ? mask_shaders.frag_hd_mask
-                                        : world_precise_shaders.frag_hd_normal;
-            hd_mask_pipelines[slot] = CreateReceiverPreservingHdrPipeline(
-                device, mask_shaders.vertex, frag_blob, hdr_format, depth_format, BlendState::Alpha, batch.depth_test,
-                false, alpha_mask ? "scene_hd_shadow_mask" : "scene_hd_preserve_receiver");
-        }
-        desired = hd_mask_pipelines[slot];
-    } else {
-        desired = PipelineFor(pquery);
+    if (batch.retained_draw_idx != kInvalidRetainedDraw) return {EnsureWorldPipeline(pquery)};
+    const bool preserve_receiver = args.hdr && !args.depthless_ui && batch.blend == sim::BlendMode::Alpha &&
+                                   !batch.depth_write && (batch.suborder & kSuborderPreserveReceiverBit) != 0;
+    if (!preserve_receiver) return {PipelineFor(pquery)};
+
+    // Mask pipelines ignore solid flash, leaving odd slots for receiver-preserving variants.
+    const usize slot = PipelineIndex(BlendState::Alpha, batch.depth_test, !pquery.alpha_mask, true);
+    auto& pipeline = hd_mask_pipelines[slot];
+    if (!pipeline) {
+        const auto& frag_blob = pquery.alpha_mask || world_precise_shaders.frag_hd_normal.empty()
+                                    ? mask_shaders.frag_hd_mask
+                                    : world_precise_shaders.frag_hd_normal;
+        pipeline = CreateReceiverPreservingHdrPipeline(
+            device, mask_shaders.vertex, frag_blob, hdr_format, depth_format, BlendState::Alpha, batch.depth_test,
+            false, pquery.alpha_mask ? "scene_hd_shadow_mask" : "scene_hd_preserve_receiver");
     }
+    return {pipeline, true};
+}
+
+SamplerHandle Renderer::Impl::BatchSampler(const Batch& batch) const noexcept {
+    if (batch.use_nearest_sampler) return batch.use_repeat_sampler ? nearest_repeat : nearest;
+    return batch.use_repeat_sampler ? linear_repeat : linear;
+}
+
+bool Renderer::Impl::BindHdrMaterial(CommandListHandle cmd, const Batch& batch, bool preserve_receiver,
+                                     DrawBatchState& state) {
+    BatchDrawMeta meta{};
+    if (const auto it = batch_draw_meta.find(batch.order); it != batch_draw_meta.end()) meta = it->second;
+    // Zero actor alpha leaves the additive receiver attachment untouched.
+    if (preserve_receiver) meta.actor_mode = 0u;
+
+    const auto [normal, encoding] = LookupNormalMap(world_textures, meta.normal_tex_id);
+    const auto orm = LookupWorldTexture(world_textures, meta.orm_tex_id, nullptr);
+    const auto emissive = LookupWorldTexture(world_textures, meta.emissive_tex_id, nullptr);
+    u32 flags = PackBatchReceiverFlags(meta.is_occluder, meta.is_water, meta.no_bloom, meta.battle_side) |
+                meta.shadow_surface | PackAbrBlendFlags(batch.blend);
+    if (meta.is_water && !batch.depth_test) flags |= kMaterialPaintedWater;
+    if ((world_lighting.light_flags & kLightFlagPaletteBlend) != 0u) flags |= kMaterialPaletteBlend;
+    if (normal && batch.depth_write && post_config.pbr_micro_relief != EffectIntensity::Off) {
+        flags |= kReceiverFlagRelief;
+    }
+    const BatchUniformKey key{
+        .receiver_flags = flags,
+        .actor_mode = meta.actor_mode,
+        .brightmap = static_cast<bool>(batch.brightmap),
+        .normal = encoding,
+        .orm = static_cast<bool>(orm),
+        .emissive = static_cast<bool>(emissive),
+    };
+    if (state.uniforms != key) {
+        UnifiedSceneHdUniforms scene_u = BuildUnifiedSceneHdUniforms(world_lighting, key.brightmap);
+        scene_u.viewport_inv.w = static_cast<f32>(key.actor_mode);
+        scene_u.material_meta = Vec4{static_cast<f32>(key.normal), static_cast<f32>(key.orm),
+                                     static_cast<f32>(key.emissive), static_cast<f32>(key.receiver_flags)};
+        scene_u.battle_occlusion = Vec4{active_is_battle ? 1.0f : 0.0f, static_cast<f32>(meta.battle_side),
+                                        active_actor_focus_uv.x, active_actor_focus_uv.y};
+        if (!device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&scene_u, 1u}))) return false;
+        state.uniforms = key;
+    }
+
+    // Texture identities can change even when the uniform key is unchanged.
+    constexpr u32 kFirstMaterialSlot = 1u;
+    const std::array maps{batch.brightmap, normal, orm, emissive};
+    for (u32 i = 0; i < maps.size(); ++i) {
+        if (!device.CmdBindFragmentSampler(cmd, maps[i] ? maps[i] : black_tex, nearest, kFirstMaterialSlot + i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, const DrawBatchArgs& args,
+                               DrawBatchState& state) {
+    const auto [desired, preserve_receiver] = SelectBatchPipeline(batch, args);
     if (!desired) return false;
     if (desired != state.bound_pipeline) {
         device.CmdBindPipeline(cmd, desired);
@@ -1316,61 +1515,8 @@ bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, const 
         state.custom_scissor = false;
     }
     const auto texture = batch.image ? batch.image : atlas.texture.handle;
-    const auto sampler = batch.use_nearest_sampler ? (batch.use_repeat_sampler ? nearest_repeat : nearest)
-                                                   : (batch.use_repeat_sampler ? linear_repeat : linear);
-    if (!device.CmdBindFragmentSampler(cmd, texture, sampler, 0u)) return false;
-    if (args.hdr) {
-        const bool has_brightmap = static_cast<bool>(batch.brightmap);
-        BatchDrawMeta dmeta{};
-        if (const auto it = batch_draw_meta.find(batch.order); it != batch_draw_meta.end()) {
-            dmeta = it->second;
-        }
-        if (preserve_receiver) {
-            // Force actor_mode = 0 so out_receiver.a = 0 and Additive target-1 blending leaves scene_receiver
-            // untouched.
-            dmeta.actor_mode = 0u;
-        }
-        const TextureHandle normal_tex = LookupWorldTexture(world_textures, dmeta.normal_tex_id, nullptr);
-        const TextureHandle orm_tex = LookupWorldTexture(world_textures, dmeta.orm_tex_id, nullptr);
-        const TextureHandle emissive_tex = LookupWorldTexture(world_textures, dmeta.emissive_tex_id, nullptr);
-        const bool has_normal = static_cast<bool>(normal_tex);
-        const bool has_orm = static_cast<bool>(orm_tex);
-        const bool has_emissive = static_cast<bool>(emissive_tex);
-        const u32 rcv_flags =
-            PackBatchReceiverFlags(dmeta.is_occluder, dmeta.is_water, dmeta.no_bloom, dmeta.battle_side) |
-            dmeta.shadow_surface | PackAbrBlendFlags(batch.blend) |
-            (has_normal && batch.depth_write && post_config.pbr_micro_relief != EffectIntensity::Off
-                 ? kReceiverFlagRelief
-                 : 0u);
-        if (!state.uniforms_bound || has_brightmap != state.bound_brightmap_active ||
-            dmeta.actor_mode != state.bound_actor_mode || has_normal != state.bound_has_normal ||
-            has_orm != state.bound_has_orm || has_emissive != state.bound_has_emissive ||
-            rcv_flags != state.bound_receiver_flags) {
-            UnifiedSceneHdUniforms scene_u = BuildUnifiedSceneHdUniforms(world_lighting, has_brightmap);
-            scene_u.viewport_inv.w = static_cast<f32>(dmeta.actor_mode);
-            scene_u.material_meta = Vec4{has_normal ? 1.0f : 0.0f, has_orm ? 1.0f : 0.0f, has_emissive ? 1.0f : 0.0f,
-                                         static_cast<f32>(rcv_flags)};
-            scene_u.battle_occlusion = Vec4{active_is_battle ? 1.0f : 0.0f, static_cast<f32>(dmeta.battle_side),
-                                            active_actor_focus_uv.x, active_actor_focus_uv.y};
-            if (!device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&scene_u, 1u}))) return false;
-            state.bound_brightmap_active = has_brightmap;
-            state.bound_actor_mode = dmeta.actor_mode;
-            state.bound_has_normal = has_normal;
-            state.bound_has_orm = has_orm;
-            state.bound_has_emissive = has_emissive;
-            state.bound_receiver_flags = rcv_flags;
-            state.uniforms_bound = true;
-        }
-        constexpr u32 kNormalSlot = 2u;
-        constexpr u32 kOrmSlot = 3u;
-        constexpr u32 kEmissiveSlot = 4u;
-        if (!device.CmdBindFragmentSampler(cmd, has_brightmap ? batch.brightmap : black_tex, nearest, 1u) ||
-            !device.CmdBindFragmentSampler(cmd, has_normal ? normal_tex : black_tex, nearest, kNormalSlot) ||
-            !device.CmdBindFragmentSampler(cmd, has_orm ? orm_tex : black_tex, nearest, kOrmSlot) ||
-            !device.CmdBindFragmentSampler(cmd, has_emissive ? emissive_tex : black_tex, nearest, kEmissiveSlot)) {
-            return false;
-        }
-    }
+    if (!device.CmdBindFragmentSampler(cmd, texture, BatchSampler(batch), 0u)) return false;
+    if (args.hdr && !BindHdrMaterial(cmd, batch, preserve_receiver, state)) return false;
     return IssueBatchDraw(cmd, batch, state.bound_index_buffer);
 }
 
@@ -1437,19 +1583,9 @@ bool Renderer::Impl::RenderShadowMask(CommandListHandle cmd, UVec2 extent) {
         if (!ok) break;
         ok = device.CmdSetScissor(cmd, b.has_scissor ? b.scissor : full) &&
              device.CmdBindFragmentSampler(cmd, b.image, b.use_repeat_sampler ? nearest_repeat : nearest, 0u);
-        // A horizontal light collapses a billboard to a line. Blend two shallow projections through grazing angles.
-        constexpr f32 kGrazingSlope = 0.16f;
-        const f32 weight = std::clamp(0.5f + draw.projection.y / (2.0f * kGrazingSlope), 0.0f, 1.0f);
-        const auto project = [&](f32 slope, f32 strength) {
-            if (strength <= 0.0f || !ok) return;
-            std::array<Vec4, 2> uniforms{draw.projection, draw.opacity};
-            uniforms[0].y = slope;
-            uniforms[0].w = strength;
-            ok = device.CmdPushVertexUniform(cmd, 0u, std::as_bytes(std::span{uniforms})) &&
-                 IssueBatchDraw(cmd, b, index);
-        };
-        project(std::min(-kGrazingSlope, draw.projection.y), 1.0f - weight);
-        project(std::max(kGrazingSlope, draw.projection.y), weight);
+        const std::array<Vec4, 2> uniforms{draw.projection, draw.opacity};
+        ok = ok && device.CmdPushVertexUniform(cmd, 0u, std::as_bytes(std::span{uniforms})) &&
+             IssueBatchDraw(cmd, b, index);
     }
     device.CmdEndPass(cmd);
     return ok;
@@ -1476,7 +1612,9 @@ FGResourceHandle Renderer::Impl::ScheduleShadowMask(UVec2 extent, FGResourceHand
 }
 
 bool Renderer::Impl::RenderShadowAtlasPass(CommandListHandle cmd) {
-    if (!shadow_atlas_has_casters || !device.Valid(shadow_atlas) || shadow_atlas_size < 64u) return true;
+    constexpr u32 kMinDrawableAtlasSize = 64u;
+    if (!shadow_atlas_has_casters || !device.Valid(shadow_atlas) || shadow_atlas_size < kMinDrawableAtlasSize)
+        return true;
     const PipelineHandle pso = shadow_atlas_is_depth ? shadow_atlas_pso : shadow_atlas_r32_pso;
     if (!device.Valid(pso)) return true;
 
@@ -1608,47 +1746,53 @@ FGResourceHandle Renderer::Impl::ScheduleOrganicAuraPasses(UVec2 extent, FGResou
             if (!*ok_ptr) return;
             const TextureHandle v_tex = self->post_frame_graph.PhysicalTexture(fg_aura_v);
             const TextureHandle seed_tex = self->post_frame_graph.PhysicalTexture(fg_aura_seed);
-            const TextureHandle out_tex = self->post_frame_graph.PhysicalTexture(fg_aura_resolved);
-            *ok_ptr = *ok_ptr && self->RenderAuraResolvePass(c, out_tex, v_tex, seed_tex, lit_source_tex, aura_ext);
+            const TextureHandle target = self->post_frame_graph.PhysicalTexture(fg_aura_resolved);
+            *ok_ptr = self->RenderAuraResolvePass(c, target, v_tex, seed_tex, lit_source_tex, aura_ext);
         }));
     return fg_aura_resolved;
 }
 
-bool Renderer::Impl::RenderWorldHdToTarget(CommandListHandle cmd, TextureHandle target, UVec2 extent, Vec4 clear,
-                                           bool use_bloom) {
-    const Hd2dPassPlan post_plan = PlanHd2dPasses(post_config, extent.x, extent.y, caps);
-    last_post_pass_count = post_plan.passes.size();
+namespace {
 
-    bool plan_has_bloom_extract = false;
-    bool plan_has_bloom_blur = false;
-    for (const Hd2dPassDesc& p : post_plan.passes) {
-        if (p.kind == Hd2dPassKind::BloomExtract) plan_has_bloom_extract = true;
-        if (p.kind == Hd2dPassKind::BloomBlur) plan_has_bloom_blur = true;
+[[nodiscard]] bool HasBloomChain(const Hd2dPassPlan& plan) noexcept {
+    bool has_extract = false;
+    bool has_blur = false;
+    for (const Hd2dPassDesc& p : plan.passes) {
+        if (p.kind == Hd2dPassKind::BloomExtract) has_extract = true;
+        if (p.kind == Hd2dPassKind::BloomBlur) has_blur = true;
     }
-    const bool run_bloom = use_bloom && plan_has_bloom_extract && plan_has_bloom_blur;
+    return has_extract && has_blur;
+}
 
-    const bool is_fishing_phase =
-        static_cast<PresentationPhase>(std::min<u8>(
-            active_env.presentation_phase, static_cast<u8>(PresentationPhase::Substate))) == PresentationPhase::Fishing;
-    const bool use_rc = !is_fishing_phase && post_config.radiance_cascades != LightingQuality::Off &&
-                        caps.supports_compute && device.Valid(rc_compute_pso) && device.Valid(rc_c0) &&
-                        device.Valid(rc_c1) && rc_grid_size.x > 0u && rc_grid_size.y > 0u;
-    const bool use_lighting_pass =
-        !is_fishing_phase &&
-        (use_rc || post_config.ambient_occlusion != LightingQuality::Off || post_config.modern_shadows ||
-         post_config.soft_shadows != LightingQuality::Off || post_config.contact_shadows != EffectIntensity::Off ||
-         post_config.occlusion_reveal != 0u || post_config.water_effects != EffectIntensity::Off ||
-         post_config.pbr_shading != EffectIntensity::Off) &&
-        device.Valid(ao_shadow_pso) && device.Valid(hdr_lit);
+} // namespace
 
-    // Wire PlanHd2dPasses multi-pass post-FX through FrameGraph.
-    post_frame_graph.Reset();
+bool Renderer::Impl::CanUseRadianceCascades() const noexcept {
+    return post_config.radiance_cascades != LightingQuality::Off && caps.supports_compute &&
+           device.Valid(rc_compute_pso) && device.Valid(rc_c0) && device.Valid(rc_c1) && rc_grid_size.x > 0u &&
+           rc_grid_size.y > 0u;
+}
+
+bool Renderer::Impl::NeedsLightingPass(bool use_rc, bool palette_blend) const noexcept {
+    return (use_rc || palette_blend || post_config.ambient_occlusion != LightingQuality::Off ||
+            post_config.modern_shadows || post_config.soft_shadows != LightingQuality::Off ||
+            post_config.contact_shadows != EffectIntensity::Off || post_config.occlusion_reveal != 0u ||
+            post_config.pbr_shading != EffectIntensity::Off) &&
+           device.Valid(ao_shadow_pso) && device.Valid(hdr_lit);
+}
+
+bool Renderer::Impl::CanRenderOrganicAura() const noexcept {
+    return post_config.status_aura_fx != EffectIntensity::Off && aura_tracker.HasActive() && !aura_seed_draws.empty() &&
+           device.Valid(composite_aura_pso) && device.Valid(aura_seed_bg_pso) && device.Valid(aura_seed_actor_pso) &&
+           device.Valid(aura_field_pso) && device.Valid(aura_resolve_pso);
+}
+
+Renderer::Impl::HdrSceneResources Renderer::Impl::ScheduleHdrScene(TextureHandle target, UVec2 extent, Vec4 clear,
+                                                                   bool* ok_ptr) {
     const FGResourceHandle fg_hdr_color = post_frame_graph.ImportTexture(
         hdr_color, TextureDesc{extent.x, extent.y, 1u, hdr_format, "hdr_color", true, true});
     const FGResourceHandle fg_receiver = post_frame_graph.ImportTexture(
         scene_receiver, TextureDesc{extent.x, extent.y, 1u, TextureFormat::RGBA16Float, "scene_receiver", true, true});
-    const bool store_sampled_depth =
-        depth_format == TextureFormat::D32Float && caps.supports_sampled_depth && device.Valid(depth);
+    const bool store_sampled_depth = HasSampledSceneDepth();
     const FGResourceHandle fg_depth = post_frame_graph.ImportTexture(
         store_sampled_depth ? depth : black_tex,
         store_sampled_depth ? TextureDesc{extent.x, extent.y, 1u, depth_format, "scene_depth", false, true}
@@ -1656,124 +1800,137 @@ bool Renderer::Impl::RenderWorldHdToTarget(CommandListHandle cmd, TextureHandle 
     const FGResourceHandle fg_target = post_frame_graph.ImportTexture(
         target, TextureDesc{extent.x, extent.y, 1u, swapchain_format, "hd_target", true, true});
 
-    bool pass_ok = true;
-    Renderer::Impl* const self = this;
-    bool* const ok_ptr = &pass_ok;
-
     post_frame_graph.AddPass(
         "scene_hdr", {{fg_hdr_color, FGAccess::Write}, {fg_receiver, FGAccess::Write}, {fg_depth, FGAccess::Write}},
         false,
-        post_frame_graph.AllocCallback(
-            [self, ok_ptr, extent, clear, store_sampled_depth](Device& dev, CommandListHandle c) noexcept {
-                if (!*ok_ptr) return;
-                const UnifiedSceneHdUniforms scene_u = BuildUnifiedSceneHdUniforms(self->world_lighting, false);
-                const DisplayRectPx full_rect{0, 0, static_cast<i32>(extent.x), static_cast<i32>(extent.y)};
-                const std::array<ColorAttachmentDesc, 2> hdr_attach{{
-                    ColorAttachmentDesc{self->hdr_color, LoadOp::Clear, StoreOp::Store, clear, true},
-                    ColorAttachmentDesc{self->scene_receiver, LoadOp::Clear, StoreOp::Store,
-                                        Vec4{0.0f, 0.0f, 0.0f, 0.0f}, true},
-                }};
-                RenderPassDesc hdr_pass{};
-                hdr_pass.debug_name = "scene_hdr";
-                hdr_pass.color_attachments = hdr_attach;
-                hdr_pass.depth_attachment = DepthAttachmentDesc{
-                    self->depth, LoadOp::Clear, store_sampled_depth ? StoreOp::Store : StoreOp::DontCare, 1.0f, true};
-                dev.CmdBeginPass(c, hdr_pass);
-                const bool ok =
-                    dev.CmdPushFragmentUniform(c, 0u, std::as_bytes(std::span{&scene_u, 1u})) &&
-                    self->RenderBatchRange(
-                        c, BatchRangeDesc{.extent = extent, .present_dst = full_rect, .hdr = true, .only_world = true});
-                dev.CmdEndPass(c);
-                *ok_ptr = *ok_ptr && ok;
-            }));
+        post_frame_graph.AllocCallback([this, ok_ptr, extent, clear,
+                                        store_sampled_depth](Device& dev, CommandListHandle c) noexcept {
+            if (!*ok_ptr) return;
+            const UnifiedSceneHdUniforms scene_u = BuildUnifiedSceneHdUniforms(world_lighting, false);
+            const DisplayRectPx full_rect{0, 0, static_cast<i32>(extent.x), static_cast<i32>(extent.y)};
+            const std::array<ColorAttachmentDesc, 2> hdr_attach{{
+                ColorAttachmentDesc{hdr_color, LoadOp::Clear, StoreOp::Store, clear, true},
+                ColorAttachmentDesc{scene_receiver, LoadOp::Clear, StoreOp::Store, Vec4{0.0f, 0.0f, 0.0f, 0.0f}, true},
+            }};
+            RenderPassDesc hdr_pass{};
+            hdr_pass.debug_name = "scene_hdr";
+            hdr_pass.color_attachments = hdr_attach;
+            hdr_pass.depth_attachment = DepthAttachmentDesc{
+                depth, LoadOp::Clear, store_sampled_depth ? StoreOp::Store : StoreOp::DontCare, 1.0f, true};
+            dev.CmdBeginPass(c, hdr_pass);
+            const bool ok =
+                dev.CmdPushFragmentUniform(c, 0u, std::as_bytes(std::span{&scene_u, 1u})) &&
+                RenderBatchRange(
+                    c, BatchRangeDesc{.extent = extent, .present_dst = full_rect, .hdr = true, .only_world = true});
+            dev.CmdEndPass(c);
+            *ok_ptr = ok;
+        }));
+    return {fg_hdr_color, fg_receiver, fg_depth, fg_target};
+}
 
-    FGResourceHandle fg_lit_source = fg_hdr_color;
-    TextureHandle lit_source_tex = hdr_color;
+FGResourceHandle Renderer::Impl::ScheduleWorldLighting(const HdrSceneResources& resources, UVec2 extent, bool use_rc,
+                                                       bool* ok_ptr) {
+    const auto fg_shadow = ScheduleShadowMask(extent, resources.receiver, ok_ptr);
+    if (!fg_shadow.Valid()) return {};
+    const auto fg_shadow_atlas = ScheduleShadowAtlas(ok_ptr);
+    if (!fg_shadow_atlas.Valid()) return {};
+    const auto fg_hdr_lit =
+        post_frame_graph.ImportTexture(hdr_lit, TextureDesc{extent.x, extent.y, 1u, hdr_format, "hdr_lit", true, true});
+
+    constexpr usize kMaxLightingAccesses = 8u;
+    core::SmallVector<FGResourceAccess, kMaxLightingAccesses> accesses{{resources.color, FGAccess::Read},
+                                                                       {resources.receiver, FGAccess::Read}};
+    if (use_rc) {
+        const auto fg_rc0 = post_frame_graph.ImportTexture(rc_c0, TextureDesc{rc_grid_size.x, rc_grid_size.y, 1u,
+                                                                              TextureFormat::RGBA16Float, "rc_c0",
+                                                                              false, true, true, false});
+        const auto fg_rc1 = post_frame_graph.ImportTexture(rc_c1, TextureDesc{rc_grid_size.x, rc_grid_size.y, 1u,
+                                                                              TextureFormat::RGBA16Float, "rc_c1",
+                                                                              false, true, true, false});
+        post_frame_graph.AddPass(
+            "light_rc",
+            {{resources.color, FGAccess::Read},
+             {resources.receiver, FGAccess::Read},
+             {fg_rc0, FGAccess::Write},
+             {fg_rc1, FGAccess::Write}},
+            false, post_frame_graph.AllocCallback([this, ok_ptr, extent](Device&, CommandListHandle c) noexcept {
+                if (*ok_ptr) *ok_ptr = RenderRadianceCascadesPass(c, extent);
+            }));
+        accesses.push_back({fg_rc0, FGAccess::Read});
+        accesses.push_back({fg_rc1, FGAccess::Read});
+    }
+    accesses.push_back({fg_shadow, FGAccess::Read});
+    accesses.push_back({fg_shadow_atlas, FGAccess::Read});
+    accesses.push_back({resources.depth, FGAccess::Read});
+    accesses.push_back({fg_hdr_lit, FGAccess::Write});
+    post_frame_graph.AddPass(FGPassDesc{
+        "light_ao_shadow", Span<const FGResourceAccess>{accesses.data(), accesses.size()}, false,
+        post_frame_graph.AllocCallback([this, ok_ptr, extent, use_rc](Device&, CommandListHandle c) noexcept {
+            if (*ok_ptr) *ok_ptr = RenderLightingAoShadowPass(c, extent, use_rc);
+        })});
+    return fg_hdr_lit;
+}
+
+bool Renderer::Impl::RenderWorldHdToTarget(CommandListHandle cmd, TextureHandle target, UVec2 extent, Vec4 clear,
+                                           bool use_bloom) {
+    const Hd2dPassPlan post_plan = PlanHd2dPasses(post_config, extent.x, extent.y, caps);
+    last_post_pass_count = post_plan.passes.size();
+
+    const bool run_bloom = use_bloom && HasBloomChain(post_plan);
+    const auto phase = static_cast<PresentationPhase>(active_env.presentation_phase);
+    const bool is_fishing_phase = phase == PresentationPhase::Fishing;
+    const bool use_rc = !is_fishing_phase && CanUseRadianceCascades();
+    const bool palette_blend = !active_is_battle && phase != PresentationPhase::Battle &&
+                               phase != PresentationPhase::Casting &&
+                               std::ranges::any_of(scene.batches, [](const Batch& batch) {
+                                   return batch.count != 0u && batch.layer < kUiOverlayMinLayer &&
+                                          PackAbrBlendFlags(batch.blend) == kReceiverFlagAbrEmissive;
+                               });
+    const bool use_lighting_pass = !is_fishing_phase && NeedsLightingPass(use_rc, palette_blend);
+
+    if (palette_blend && use_lighting_pass) {
+        world_lighting.light_flags |= kLightFlagPaletteBlend;
+        clear = {core::LinearToSrgb(clear.x), core::LinearToSrgb(clear.y), core::LinearToSrgb(clear.z), clear.w};
+    }
+
+    // All callbacks finish in ExecuteInto before the plan and pass status go out of scope.
+    bool pass_ok = true;
+    bool* const ok_ptr = &pass_ok;
+    post_frame_graph.Reset();
+    const auto resources = ScheduleHdrScene(target, extent, clear, ok_ptr);
+    auto fg_lit_source = resources.color;
+    auto lit_source_tex = hdr_color;
     if (use_lighting_pass) {
-        const auto fg_shadow = ScheduleShadowMask(extent, fg_receiver, ok_ptr);
-        if (!fg_shadow.Valid()) return false;
-        const auto fg_shadow_atlas = ScheduleShadowAtlas(ok_ptr);
-        if (!fg_shadow_atlas.Valid()) return false;
-        const FGResourceHandle fg_hdr_lit = post_frame_graph.ImportTexture(
-            hdr_lit, TextureDesc{extent.x, extent.y, 1u, hdr_format, "hdr_lit", true, true});
-        if (use_rc) {
-            const FGResourceHandle fg_rc0 = post_frame_graph.ImportTexture(
-                rc_c0, TextureDesc{rc_grid_size.x, rc_grid_size.y, 1u, TextureFormat::RGBA16Float, "rc_c0", false, true,
-                                   true, false});
-            const FGResourceHandle fg_rc1 = post_frame_graph.ImportTexture(
-                rc_c1, TextureDesc{rc_grid_size.x, rc_grid_size.y, 1u, TextureFormat::RGBA16Float, "rc_c1", false, true,
-                                   true, false});
-            post_frame_graph.AddPass(
-                "light_rc",
-                {{fg_hdr_color, FGAccess::Read},
-                 {fg_receiver, FGAccess::Read},
-                 {fg_rc0, FGAccess::Write},
-                 {fg_rc1, FGAccess::Write}},
-                false, post_frame_graph.AllocCallback([self, ok_ptr, extent](Device&, CommandListHandle c) noexcept {
-                    if (!*ok_ptr) return;
-                    *ok_ptr = *ok_ptr && self->RenderRadianceCascadesPass(c, extent);
-                }));
-            post_frame_graph.AddPass(
-                "light_ao_shadow",
-                {{fg_hdr_color, FGAccess::Read},
-                 {fg_receiver, FGAccess::Read},
-                 {fg_rc0, FGAccess::Read},
-                 {fg_rc1, FGAccess::Read},
-                 {fg_shadow, FGAccess::Read},
-                 {fg_shadow_atlas, FGAccess::Read},
-                 {fg_depth, FGAccess::Read},
-                 {fg_hdr_lit, FGAccess::Write}},
-                false, post_frame_graph.AllocCallback([self, ok_ptr, extent](Device&, CommandListHandle c) noexcept {
-                    if (!*ok_ptr) return;
-                    *ok_ptr = *ok_ptr && self->RenderLightingAoShadowPass(c, extent, true);
-                }));
-        } else {
-            post_frame_graph.AddPass(
-                "light_ao_shadow",
-                {{fg_hdr_color, FGAccess::Read},
-                 {fg_receiver, FGAccess::Read},
-                 {fg_shadow, FGAccess::Read},
-                 {fg_shadow_atlas, FGAccess::Read},
-                 {fg_depth, FGAccess::Read},
-                 {fg_hdr_lit, FGAccess::Write}},
-                false, post_frame_graph.AllocCallback([self, ok_ptr, extent](Device&, CommandListHandle c) noexcept {
-                    if (!*ok_ptr) return;
-                    *ok_ptr = *ok_ptr && self->RenderLightingAoShadowPass(c, extent, false);
-                }));
-        }
-        fg_lit_source = fg_hdr_lit;
+        fg_lit_source = ScheduleWorldLighting(resources, extent, use_rc, ok_ptr);
+        if (!fg_lit_source.Valid()) return false;
         lit_source_tex = hdr_lit;
     }
 
     const auto fg_bloom_out =
-        run_bloom ? ScheduleBloomPasses(extent, fg_lit_source, fg_receiver, ok_ptr) : FGResourceHandle{};
-
-    const bool run_organic_aura =
-        !is_fishing_phase && post_config.status_aura_fx != EffectIntensity::Off && aura_tracker.HasActive() &&
-        !aura_seed_draws.empty() && device.Valid(composite_aura_pso) && device.Valid(aura_seed_bg_pso) &&
-        device.Valid(aura_seed_actor_pso) && device.Valid(aura_field_pso) && device.Valid(aura_resolve_pso);
+        run_bloom ? ScheduleBloomPasses(extent, fg_lit_source, resources.receiver, ok_ptr) : FGResourceHandle{};
+    const bool run_organic_aura = !is_fishing_phase && CanRenderOrganicAura();
     const FGResourceHandle fg_aura_resolved =
-        run_organic_aura ? ScheduleOrganicAuraPasses(extent, fg_receiver, fg_lit_source, lit_source_tex, ok_ptr)
+        run_organic_aura ? ScheduleOrganicAuraPasses(extent, resources.receiver, fg_lit_source, lit_source_tex, ok_ptr)
                          : FGResourceHandle{};
 
     const Hd2dPassPlan* const plan_ptr = &post_plan;
-    core::SmallVector<FGResourceAccess, 5u> comp_accesses;
+    constexpr usize kMaxCompositeAccesses = 5u;
+    core::SmallVector<FGResourceAccess, kMaxCompositeAccesses> comp_accesses;
     comp_accesses.push_back({fg_lit_source, FGAccess::Read});
     if (run_bloom) comp_accesses.push_back({fg_bloom_out, FGAccess::Read});
-    comp_accesses.push_back({fg_receiver, FGAccess::Read});
+    comp_accesses.push_back({resources.receiver, FGAccess::Read});
     if (run_organic_aura) comp_accesses.push_back({fg_aura_resolved, FGAccess::Read});
-    comp_accesses.push_back({fg_target, FGAccess::Write});
+    comp_accesses.push_back({resources.target, FGAccess::Write});
     post_frame_graph.AddPass(FGPassDesc{
         run_organic_aura ? "hd2d_composite_aura" : "hd2d_composite",
         Span<const FGResourceAccess>{comp_accesses.data(), comp_accesses.size()}, true,
-        post_frame_graph.AllocCallback([self, ok_ptr, target, lit_source_tex, fg_bloom_out, run_organic_aura,
+        post_frame_graph.AllocCallback([this, ok_ptr, target, lit_source_tex, fg_bloom_out, run_organic_aura,
                                         fg_aura_resolved, plan_ptr](Device&, CommandListHandle c) noexcept {
             if (!*ok_ptr) return;
             const TextureHandle aura_tex =
-                run_organic_aura ? self->post_frame_graph.PhysicalTexture(fg_aura_resolved) : TextureHandle{};
-            const auto bloom =
-                fg_bloom_out.Valid() ? self->post_frame_graph.PhysicalTexture(fg_bloom_out) : TextureHandle{};
-            *ok_ptr = self->RenderCompositePass(c, target, lit_source_tex, bloom, *plan_ptr, aura_tex);
+                run_organic_aura ? post_frame_graph.PhysicalTexture(fg_aura_resolved) : TextureHandle{};
+            const auto bloom = fg_bloom_out.Valid() ? post_frame_graph.PhysicalTexture(fg_bloom_out) : TextureHandle{};
+            *ok_ptr = RenderCompositePass(c, target, lit_source_tex, bloom, *plan_ptr, aura_tex);
         })});
 
     const FGCompileResult compiled = post_frame_graph.Compile();

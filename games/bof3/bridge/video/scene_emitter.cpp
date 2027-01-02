@@ -1,6 +1,10 @@
 #include "games/bof3/bridge/video/scene_emitter.hpp"
 
+#include <bof3/view/field_fixtures.hpp>
+#include <bof3/view/spell_visuals.hpp>
 #include <engine/core/hash.hpp>
+#include <engine/core/math/primitives_3d.hpp>
+#include <engine/core/quad_geometry.hpp>
 
 #include "games/bof3/bridge/ext/hook_bridge.hpp"
 #include "games/bof3/bridge/scene/biome_lighting.hpp"
@@ -9,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <span>
 
@@ -38,169 +43,36 @@ constexpr f32 kMinDepthNdc = 0.05f;
 constexpr f32 kMaxDepthNdc = 0.95f;
 constexpr f32 kPsxNearZ = 512.0f;
 constexpr f32 kPsxFarZ = 16384.0f;
+constexpr u32 kLayerWorld = 3u;
+constexpr u32 kAbrMask = 3u;
+constexpr u32 kBattleRoleMask = 3u;
+constexpr f32 kMinCameraPitch = 1e-4f;
+constexpr f32 kNearPlaneMargin = 1e-3f;
+constexpr u16 kKyrie = 105u;
 constexpr u32 kLayerInactive = 10u;
 constexpr u32 kLayerGameUi = 11u;
 constexpr u32 kLayerBackdrop = 1u;
-constexpr u32 kVfxCueKindCombat = 1u;
 constexpr u32 kVfxCueKindStatusAura = 2u;
-constexpr u32 kVfxCueFlagHasTrajectory = 1u << 2u;
-constexpr u32 kVfxCueFlagNormalizedCoords = 1u << 3u;
-constexpr u32 kLocalLightFlagCastsShadow = 1u;
 constexpr u32 kAuraOwnerKeyMask28 = 0x0FFF'FFFFu;
-constexpr usize kRetailAbilityCount = 228u;
-constexpr u8 kReservedSpellMotif = 0xFFu;
-
-struct SpellVisualRecipe {
-    u8 motif_id = kReservedSpellMotif;
-    sdk::ColorRGBA color{0.75f, 0.55f, 1.0f, 1.0f};
-    f32 radius_vh = 0.0f;
-    f32 intensity = 0.0f;
-    u8 level = 2u;
-    bool casts_shadow = false;
-    bool has_trajectory = false;
-    AuraAction action = AuraAction::Cast;
-};
-
-[[nodiscard]] consteval std::array<SpellVisualRecipe, kRetailAbilityCount> BuildSpellVisualRecipes() noexcept {
-    std::array<SpellVisualRecipe, kRetailAbilityCount> table{};
-    std::array<bool, kRetailAbilityCount> assigned{};
-    const auto set_one = [&](usize id, SpellVisualRecipe r) {
-        if (id < kRetailAbilityCount) {
-            table[id] = r;
-            assigned[id] = true;
-        }
-    };
-    const auto set_list = [&](std::initializer_list<usize> ids, SpellVisualRecipe r) {
-        for (usize id : ids) set_one(id, r);
-    };
-    const auto set_range = [&](usize lo, usize hi, SpellVisualRecipe r) {
-        for (usize id = lo; id <= hi; ++id) set_one(id, r);
-    };
-
-    constexpr SpellVisualRecipe kReserved{};
-    constexpr SpellVisualRecipe kHeavySlam{2u,    {0.92f, 0.72f, 0.38f, 1.0f}, 0.22f, 0.65f, 2u, true,
-                                           false, AuraAction::Strike};
-    constexpr SpellVisualRecipe kSlashArc{0u,   {1.00f, 0.86f, 0.58f, 1.0f}, 0.20f, 0.62f, 2u, false,
-                                          true, AuraAction::Strike};
-    constexpr SpellVisualRecipe kClawRend{1u,   {1.00f, 0.55f, 0.32f, 1.0f}, 0.22f, 0.72f, 2u, false,
-                                          true, AuraAction::Strike};
-    constexpr SpellVisualRecipe kParryFlash{
-        3u, {0.92f, 0.96f, 1.00f, 1.0f}, 0.16f, 0.55f, 1u, false, false, AuraAction::Guard};
-    constexpr SpellVisualRecipe kMindSpirit{4u, {0.78f, 0.52f, 1.00f, 1.0f}, 0.24f, 0.85f, 2u, true, true};
-    constexpr SpellVisualRecipe kStatusSpiral{21u, {0.74f, 0.52f, 0.96f, 1.0f}, 0.18f, 0.45f, 1u, false, false};
-    constexpr SpellVisualRecipe kVenomCloud{20u, {0.48f, 0.90f, 0.38f, 1.0f}, 0.20f, 0.42f, 1u, false, false};
-    constexpr SpellVisualRecipe kDrainSiphon{23u, {0.82f, 0.54f, 1.00f, 1.0f}, 0.24f, 0.78f, 2u, true, true};
-    constexpr SpellVisualRecipe kStanceFocus{
-        19u, {0.55f, 0.88f, 1.00f, 1.0f}, 0.0f, 0.0f, 1u, false, false, AuraAction::Focus};
-    constexpr SpellVisualRecipe kStatBuff{17u, {1.00f, 0.74f, 0.42f, 1.0f}, 0.20f, 0.52f, 1u, false, false};
-    constexpr SpellVisualRecipe kWardBarrier{
-        18u, {0.54f, 0.86f, 1.00f, 1.0f}, 0.22f, 0.60f, 2u, false, false, AuraAction::Guard};
-    constexpr SpellVisualRecipe kHealBloom{
-        15u, {0.56f, 1.00f, 0.76f, 1.0f}, 0.24f, 0.72f, 2u, false, false, AuraAction::Heal};
-    constexpr SpellVisualRecipe kRevivePillar{
-        16u, {1.00f, 0.96f, 0.78f, 1.0f}, 0.30f, 1.05f, 3u, true, false, AuraAction::Heal};
-    constexpr SpellVisualRecipe kFireBurst{5u, {1.00f, 0.46f, 0.14f, 1.0f}, 0.28f, 1.05f, 2u, true, true};
-    constexpr SpellVisualRecipe kInfernoPillar{6u, {1.00f, 0.52f, 0.16f, 1.0f}, 0.34f, 1.28f, 3u, true, false};
-    constexpr SpellVisualRecipe kIceNova{7u, {0.42f, 0.84f, 1.00f, 1.0f}, 0.28f, 0.96f, 2u, true, false};
-    constexpr SpellVisualRecipe kThunderStrike{8u, {1.00f, 0.92f, 0.42f, 1.0f}, 0.30f, 1.18f, 3u, true, true};
-    constexpr SpellVisualRecipe kWindCyclone{9u, {0.66f, 0.96f, 0.72f, 1.0f}, 0.26f, 0.78f, 2u, true, true};
-    constexpr SpellVisualRecipe kWarmWind{9u, {0.98f, 0.76f, 0.42f, 1.0f}, 0.28f, 0.88f, 2u, true, true};
-    constexpr SpellVisualRecipe kEarthQuake{10u, {0.88f, 0.66f, 0.34f, 1.0f}, 0.30f, 0.92f, 2u, true, false};
-    constexpr SpellVisualRecipe kTidalSurge{11u, {0.34f, 0.86f, 1.00f, 1.0f}, 0.28f, 0.90f, 2u, true, true};
-    constexpr SpellVisualRecipe kHolyRadiance{12u, {1.00f, 0.94f, 0.78f, 1.0f}, 0.32f, 1.32f, 3u, true, true};
-    constexpr SpellVisualRecipe kDarkVoid{13u, {0.68f, 0.42f, 0.98f, 1.0f}, 0.28f, 0.86f, 2u, true, false};
-    constexpr SpellVisualRecipe kBreathFire{14u,  {1.00f, 0.48f, 0.16f, 1.0f}, 0.30f, 1.12f, 3u, true,
-                                            true, AuraAction::Breath};
-    constexpr SpellVisualRecipe kBreathIce{14u,  {0.42f, 0.84f, 1.00f, 1.0f}, 0.30f, 1.04f, 3u, true,
-                                           true, AuraAction::Breath};
-    constexpr SpellVisualRecipe kBreathThunder{14u,  {1.00f, 0.92f, 0.44f, 1.0f}, 0.30f, 1.14f, 3u, true,
-                                               true, AuraAction::Breath};
-    constexpr SpellVisualRecipe kBreathHoly{14u,  {1.00f, 0.95f, 0.80f, 1.0f}, 0.32f, 1.24f, 3u, true,
-                                            true, AuraAction::Breath};
-    constexpr SpellVisualRecipe kBreathDark{14u,  {0.68f, 0.44f, 0.98f, 1.0f}, 0.28f, 0.92f, 3u, true,
-                                            true, AuraAction::Breath};
-    constexpr SpellVisualRecipe kBreathEarth{14u,  {0.88f, 0.68f, 0.36f, 1.0f}, 0.28f, 0.96f, 3u, true,
-                                             true, AuraAction::Breath};
-    constexpr SpellVisualRecipe kBreathGeneric{14u,  {0.72f, 0.94f, 0.76f, 1.0f}, 0.28f, 0.96f, 2u, true,
-                                               true, AuraAction::Breath};
-    constexpr SpellVisualRecipe kEyeBeam{
-        14u, {1.00f, 0.24f, 0.16f, 1.0f}, 0.30f, 1.26f, 3u, true, true, AuraAction::Beam};
-    constexpr SpellVisualRecipe kSonicPulse{22u, {0.68f, 0.90f, 1.00f, 1.0f}, 0.22f, 0.54f, 2u, false, false};
-    constexpr SpellVisualRecipe kTransformShift{24u,   {1.00f, 0.82f, 0.46f, 1.0f}, 0.32f, 1.18f, 3u, true,
-                                                false, AuraAction::Transform};
-    constexpr SpellVisualRecipe kMeteor{10u, {1.00f, 0.54f, 0.20f, 1.0f}, 0.36f, 1.34f, 3u, true, true};
-
-    set_list({0u, 25u, 80u, 127u}, kReserved);
-    set_range(111u, 113u, kReserved);
-    set_range(145u, 148u, kReserved);
-    set_range(213u, 214u, kReserved);
-
-    set_list({1u, 13u, 14u, 20u, 21u, 116u, 128u, 154u, 160u, 161u, 165u, 170u}, kHeavySlam);
-    set_list({2u, 3u, 11u, 12u, 15u, 16u, 45u, 57u, 119u, 140u, 141u, 164u}, kSlashArc);
-    set_range(133u, 136u, kClawRend);
-    set_one(26u, kParryFlash);
-    set_list({6u, 7u, 17u, 22u, 37u, 138u, 172u}, kMindSpirit);
-    set_list({8u, 10u, 27u, 30u, 31u, 44u, 52u, 69u, 139u, 152u, 158u, 159u, 173u, 225u}, kStatusSpiral);
-    set_range(87u, 90u, kStatusSpiral);
-    set_range(107u, 109u, kStatusSpiral);
-    set_range(189u, 192u, kStatusSpiral);
-    set_range(209u, 211u, kStatusSpiral);
-    set_list({9u, 50u, 130u}, kVenomCloud);
-    set_list({28u, 32u, 78u, 79u, 142u, 162u, 182u, 183u}, kDrainSiphon);
-    set_list({23u, 24u, 36u, 39u, 40u, 42u, 60u, 61u, 65u, 68u, 163u, 166u, 216u}, kStanceFocus);
-    set_list({18u, 19u, 34u, 35u, 41u, 62u, 84u, 85u, 167u, 186u, 187u}, kStatBuff);
-    set_list({43u, 58u, 82u, 83u, 86u, 153u, 184u, 185u, 188u}, kWardBarrier);
-    set_list({33u, 115u, 117u, 168u, 215u}, kHealBloom);
-    set_range(70u, 75u, kHealBloom);
-    set_range(174u, 179u, kHealBloom);
-    set_list({76u, 77u, 169u, 180u, 181u}, kRevivePillar);
-    set_list({5u, 55u, 91u, 92u, 114u, 118u, 155u, 193u, 194u, 222u}, kFireBurst);
-    set_list({53u, 93u, 137u, 144u, 195u}, kInfernoPillar);
-    set_list({49u, 67u, 94u, 95u, 96u, 196u, 197u, 198u}, kIceNova);
-    set_list({4u, 97u, 98u, 99u, 143u, 199u, 200u, 201u}, kThunderStrike);
-    set_list({29u, 59u, 100u, 101u, 202u, 203u, 223u, 224u}, kWindCyclone);
-    set_list({103u, 104u, 205u, 206u}, kWarmWind);
-    set_list({102u, 204u}, kEarthQuake);
-    set_list({66u, 149u}, kTidalSurge);
-    set_list({105u, 156u, 157u, 207u}, kHolyRadiance);
-    set_list({56u, 63u, 106u, 129u, 171u, 208u}, kDarkVoid);
-    set_list({46u, 122u, 219u}, kBreathFire);
-    set_list({47u, 123u}, kBreathIce);
-    set_one(124u, kBreathThunder);
-    set_one(125u, kBreathHoly);
-    set_list({126u, 132u}, kBreathDark);
-    set_list({220u, 221u}, kBreathEarth);
-    set_list({48u, 51u, 81u, 120u, 121u, 131u, 218u}, kBreathGeneric);
-    set_one(150u, kEyeBeam);
-    set_list({38u, 54u}, kSonicPulse);
-    set_list({64u, 151u, 217u}, kTransformShift);
-    set_list({110u, 212u, 226u, 227u}, kMeteor);
-
-    for (usize i = 0u; i < kRetailAbilityCount; ++i) {
-        if (!assigned[i]) {
-            // Trigger a compile error if any retail ability slot 0..227 is uncovered.
-            table[kRetailAbilityCount] = kReserved;
-        }
-    }
-    return table;
-}
-
-constexpr std::array<SpellVisualRecipe, kRetailAbilityCount> kSpellVisualRecipes = BuildSpellVisualRecipes();
-
-[[nodiscard]] SpellVisualRecipe ResolveSpellVisualRecipe(u16 ability_id) noexcept {
-    if (ability_id < kRetailAbilityCount) return kSpellVisualRecipes[ability_id];
-    return {};
-}
+using visuals::kReservedSpellMotif;
+using visuals::kRetailAbilityCount;
+using visuals::kSpellVisualRecipes;
+using visuals::SpellVisualRecipe;
 
 [[nodiscard]] f32 DeriveStableAuraPhase(u32 identity) noexcept {
     const u64 h =
         ::core::Fnv1a64MixU64(::core::kFnv1a64OffsetBasis, static_cast<u64>(identity) ^ 0x9E3779B97F4A7C15ULL);
-    constexpr double kInv24 = 1.0 / 16777216.0;
-    return static_cast<f32>((static_cast<double>(h & 0x00FF'FFFFULL) * kInv24) * (2.0 * std::numbers::pi));
+    constexpr u64 kPhaseMask = 0x00FF'FFFFULL;
+    constexpr double kInvPhaseRange = 1.0 / (kPhaseMask + 1u);
+    return static_cast<f32>((static_cast<double>(h & kPhaseMask) * kInvPhaseRange) * (2.0 * std::numbers::pi));
 }
 
 [[nodiscard]] u32 PackStatusAuraFlags(u32 rgb24, u8 kind, bool is_enemy) noexcept {
-    return (rgb24 & 0x00FF'FFFFu) | ((static_cast<u32>(kind) & 0x0Fu) << 24u) | (is_enemy ? (1u << 28u) : 0u);
+    constexpr u32 kColorMask = 0x00FF'FFFFu;
+    constexpr u32 kKindMask = 0x0Fu;
+    constexpr u32 kKindShift = 24u;
+    constexpr u32 kEnemyFlag = 1u << 28u;
+    return (rgb24 & kColorMask) | ((static_cast<u32>(kind) & kKindMask) << kKindShift) | (is_enemy ? kEnemyFlag : 0u);
 }
 
 [[nodiscard]] constexpr u64 ShadowOwner(const RecordedPrim& prim) noexcept;
@@ -247,7 +119,8 @@ struct ClipVert {
 };
 
 constexpr usize kClippedVertexCapacity = 16u;
-constexpr u8 kQuadVertices = 4u;
+constexpr u8 kQuadVertices = ::core::kQuadVertexCount;
+constexpr u8 kTriangleVertices = 3u;
 
 [[nodiscard]] usize ClipPolyToRect(std::array<ClipVert, kClippedVertexCapacity>& pts, usize count, f32 x0, f32 x1,
                                    f32 y0, f32 y1) noexcept {
@@ -266,10 +139,10 @@ constexpr u8 kQuadVertices = 4u;
                 const f32 r = q / p;
                 if (p < 0.0f) {
                     if (r > t1) return 0u;
-                    if (r > t0) t0 = r;
+                    t0 = std::max(t0, r);
                 } else {
                     if (r < t0) return 0u;
-                    if (r < t1) t1 = r;
+                    t1 = std::min(t1, r);
                 }
             }
         }
@@ -394,27 +267,50 @@ void AccumulateClippedEffectPrim(const DisplayPageBuffer& page, const RecordedPr
 [[nodiscard]] constexpr u8 MapAbrToBlend(u32 abr) noexcept {
     constexpr std::array<u8, 4u> kMap{sdk::kBlendAlpha, sdk::kBlendAdditive, sdk::kBlendSubtractive,
                                       sdk::kBlendQuarterAdditive};
-    return kMap[abr & 3u];
+    return kMap[abr & kAbrMask];
 }
 
 // Vertex alpha factor for PS1 semi-transparent ABR modes (0: 0.5*B+0.5*F, 1: B+F, 2: B-F, 3: B+0.25*F).
 // Note: BlendMode::QuarterAdditive applies the 0.25x factor in ApplyBlendColor, so mesh draws pass 1.0f
 // while sprite metadata (fade_alpha) uses SemiAbrEffectiveAlpha directly to avoid double-scaling to 0.0625f.
 [[nodiscard]] constexpr f32 SemiVertexAlpha(u32 abr) noexcept {
-    return (abr & 3u) == 0u ? 0.5f : 1.0f;
+    return (abr & kAbrMask) == 0u ? 0.5f : 1.0f;
 }
 
 [[nodiscard]] constexpr f32 SemiAbrEffectiveAlpha(u32 abr) noexcept {
     constexpr std::array<f32, 4u> kAlpha{0.5f, 1.0f, 1.0f, 0.25f};
-    return kAlpha[abr & 3u];
+    return kAlpha[abr & kAbrMask];
+}
+
+// The punctuation and its additive fade share a single row of the field sprite atlas.
+// Composite both below dialogue but after world lighting so neither feeds bloom or indirect light.
+[[nodiscard]] bool IsFieldReaction(const RecordedPrim& prim, const DisplayPageBuffer& page) noexcept {
+    constexpr u16 kMarkPage = 0x8B;
+    constexpr u16 kFadePage = 0xAB;
+    constexpr u16 kReactionPalette = 0x7C40;
+    if (prim.bucket != psx::DrawBucket::EffectFront || prim.clut != kReactionPalette ||
+        prim.tpage != (prim.semi ? kFadePage : kMarkPage) || !prim.textured || !prim.owner_sprite ||
+        prim.vertex_count != kQuadVertices || !page.has_field_env)
+        return false;
+    const auto& env = page.field_env;
+    if (env.region == SceneBattle || env.region == SceneOutdoorBattle || env.battle_visual_flags != 0u) return false;
+
+    // GP0 sprite UVs give exclusive right and bottom edges.
+    const auto vertices = std::span{page.vertices}.subspan(prim.first_vertex, prim.vertex_count);
+    return std::ranges::all_of(vertices, [](const RecordedVertex& v) {
+        constexpr f32 kStripRight = 48.0f;
+        constexpr f32 kStripTop = 224.0f;
+        constexpr f32 kStripBottom = 232.0f;
+        return v.u >= 0.0f && v.u <= kStripRight && (v.v == kStripTop || v.v == kStripBottom);
+    });
 }
 
 [[nodiscard]] constexpr u32 LayerForPrimitive(psx::DrawBucket bucket, psx::SceneLayer scene_layer) noexcept {
     constexpr std::array<u32, 8u> kBucketLayers{15u, kLayerGameUi, 6u, 5u, 4u, 3u, 2u, 1u};
     const auto idx = static_cast<usize>(bucket);
     if (idx < kBucketLayers.size()) return kBucketLayers[idx];
-    return scene_layer == psx::SceneLayer::Overlay ? kLayerGameUi
-                                                   : (scene_layer == psx::SceneLayer::World ? 3u : kLayerInactive);
+    if (scene_layer == psx::SceneLayer::Overlay) return kLayerGameUi;
+    return scene_layer == psx::SceneLayer::World ? kLayerWorld : kLayerInactive;
 }
 
 [[nodiscard]] constexpr bool SameScissor(const sdk::ScissorRect& a, const sdk::ScissorRect& b) noexcept {
@@ -424,7 +320,7 @@ void AccumulateClippedEffectPrim(const DisplayPageBuffer& page, const RecordedPr
 
 // Opaque world terrain, raised props, and actors write receiver depth for the cascaded sun shadows.
 // Depth testing stays off so the retail GP0 painter's order resolves coplanar decals and sprites; the
-// depth buffer then holds the frontmost painted surface. Backdrops, UI, effects, water, and every
+// depth buffer then holds the frontmost painted surface. Backdrops, UI, effects and every
 // semi-transparent pass never write depth, and vanilla (no HD lighting) never writes depth at all.
 [[nodiscard]] constexpr bool WritesSceneDepth(u32 layer, u8 blend, bool semi_flag, const sdk::DrawMeta& meta,
                                               bool hd_lighting) noexcept {
@@ -433,7 +329,7 @@ void AccumulateClippedEffectPrim(const DisplayPageBuffer& page, const RecordedPr
     }
     const auto render_class = static_cast<sdk::RenderClass>(meta.render_class);
     return render_class == sdk::RenderClass::Terrain || render_class == sdk::RenderClass::RaisedProp ||
-           render_class == sdk::RenderClass::Actor;
+           render_class == sdk::RenderClass::Actor || render_class == sdk::RenderClass::Water;
 }
 
 [[nodiscard]] constexpr bool SameMetaClass(const sdk::DrawMeta& a, const sdk::DrawMeta& b) noexcept {
@@ -457,9 +353,8 @@ void AccumulateClippedEffectPrim(const DisplayPageBuffer& page, const RecordedPr
 
 void ExtendSupport(const VramTextureCache& vram, const DisplayPageBuffer& page, const RecordedPrim& p, f32& row) {
     const auto* v = page.vertices.data() + p.first_vertex;
-    // A native origin can lie inside the torso. Scan only rows below the current support,
-    // respecting palette holes and the same mirrored UV endpoints as the color pass.
-    row = std::max(row, p.anchor_row);
+    // An animation pivot can lie inside the torso or below the boots. Follow the
+    // lowest visible texel across cells, including mirrored UVs and palette holes.
     constexpr u8 kCellCorners = 4u;
     if (!p.textured || p.vertex_count != kCellCorners || v[2].y <= row || v[2].y <= v[0].y || v[0].y != v[1].y ||
         v[2].y != v[kCellCorners - 1u].y)
@@ -508,7 +403,7 @@ struct BridgeCameraBasis {
 
 // Matches renderer_world_scene.cpp BuildCameraBasis for downward pitch_rad around +X.
 [[nodiscard]] BridgeCameraBasis BuildBridgeCameraBasis(f32 pitch_rad) noexcept {
-    if (!(pitch_rad > 1e-4f)) return {};
+    if (!(pitch_rad > kMinCameraPitch)) return {};
     const f32 c = std::cos(pitch_rad);
     const f32 s = std::sin(pitch_rad);
     const sdk::Float3 forward{0.0f, -s, -c};
@@ -520,13 +415,16 @@ struct BridgeCameraBasis {
     };
 }
 
-// Inverts renderer_world_scene.cpp WorldToCameraSpace + ProjectCameraSpacePoint exactly so vertices
-// round-trip to (sx, sy, depth_ndc) with 0-pixel error while preserving a horizontal ground plane.
-[[nodiscard]] sdk::Float3 UnprojectScreenToWorld(f32 sx, f32 sy, f32 depth_ndc, const CameraFocals& focals,
-                                                 const BridgeCameraBasis& basis) noexcept {
+[[nodiscard]] f32 CameraDepth(f32 depth_ndc) noexcept {
     const f32 d = std::clamp(depth_ndc, kMinDepthNdc, kMaxDepthNdc);
     const f32 denom = std::max(1e-4f, 1.0f - (d * ((kCameraFar - kCameraNear) / kCameraFar)));
-    const f32 cam_z = std::clamp(kCameraNear / denom, kCameraNear + 1e-3f, kCameraFar - 1.0f);
+    return std::clamp(kCameraNear / denom, kCameraNear + kNearPlaneMargin, kCameraFar - 1.0f);
+}
+
+// Inverts renderer_world_scene.cpp WorldToCameraSpace + ProjectCameraSpacePoint exactly so vertices
+// round-trip to (sx, sy, depth_ndc) with 0-pixel error while preserving a horizontal ground plane.
+[[nodiscard]] sdk::Float3 WorldAtDepth(f32 sx, f32 sy, f32 cam_z, const CameraFocals& focals,
+                                       const BridgeCameraBasis& basis) noexcept {
     const f32 cx = (sx - 0.5f) * cam_z / std::max(1e-5f, focals.half_focal_x);
     const f32 cy = (0.5f - sy) * cam_z / std::max(1e-5f, focals.half_focal_y);
     return {
@@ -534,6 +432,11 @@ struct BridgeCameraBasis {
         basis.eye.y + basis.right.y * cx + basis.up.y * cy + basis.forward.y * cam_z,
         basis.eye.z + basis.right.z * cx + basis.up.z * cy + basis.forward.z * cam_z,
     };
+}
+
+[[nodiscard]] sdk::Float3 UnprojectScreenToWorld(f32 sx, f32 sy, f32 depth_ndc, const CameraFocals& focals,
+                                                 const BridgeCameraBasis& basis) noexcept {
+    return WorldAtDepth(sx, sy, CameraDepth(depth_ndc), focals, basis);
 }
 
 [[nodiscard]] f32 MapViewZToDepthNdc(f32 view_z, f32 fallback_ndc) noexcept {
@@ -555,7 +458,8 @@ struct BridgeCameraBasis {
     for (const auto& [mask, col] : kElemColors) {
         if ((element_mask & mask) != 0u) return col;
     }
-    return {0.75f, 0.55f, 1.0f, 1.0f};
+    constexpr sdk::ColorRGBA kFallbackLight{0.75f, 0.55f, 1.0f, 1.0f};
+    return kFallbackLight;
 }
 
 [[nodiscard]] sdk::CameraView MakeScreenCamera(u64 cut_epoch, bool allow_widescreen, f32 pitch_rad = 0.0f) noexcept {
@@ -567,7 +471,7 @@ struct BridgeCameraBasis {
                         .far_plane = kCameraFar,
                         .cut_epoch = cut_epoch,
                         .allow_widescreen = allow_widescreen};
-    if (pitch_rad > 1e-4f) {
+    if (pitch_rad > kMinCameraPitch) {
         cam.rotation = {std::sin(half), 0.0f, 0.0f, std::cos(half)};
     }
     return cam;
@@ -593,157 +497,343 @@ struct BridgeCameraBasis {
                            .blend = sdk::kBlendAlpha};
 }
 
-[[nodiscard]] sdk::ScissorRect ResolvePrimScissor(const RecordedPrim& prim, i32 base_w, i32 base_h, u32 vw, u32 vh,
-                                                  bool wide_viewport, bool widescreen_active, bool force_4x3,
-                                                  f32 wide_margin, f32 vis_w, f32 base_hf, f32 sx_4x3_min,
-                                                  f32 sx_4x3_max) noexcept {
+} // namespace
+
+struct PageProjection {
+    i32 base_w, base_h;
+    f32 base_wf, base_hf;
+    u32 scissor_w, vh;
+    bool wide_viewport, widescreen_active, force_4x3;
+    f32 wide_margin, vis_w;
+    CameraFocals focals;
+    BridgeCameraBasis cam_basis;
+    f32 pitch;
+    u32 vw;
+};
+
+namespace {
+void AdvanceCameraEpoch(const EmitFrameContext& ctx) {
+    const auto& page = ctx.page;
+    if (page.has_field_env &&
+        (page.field_env.area_id != ctx.last_area_id || page.field_env.region != ctx.last_region)) {
+        ctx.last_area_id = page.field_env.area_id;
+        ctx.last_region = page.field_env.region;
+        ++ctx.warp_epoch;
+        ++ctx.camera_cut_epoch;
+    }
+}
+
+u32 VisibleDocumentMask(const sdk::HostServiceTable& services, const EnhancementPolicy& policy) {
+    if (!policy.rmlui_overlay || !engine_supports_replaced_ui_screens(&services)) return 0u;
+    return services.ui->get_replaced_ui_screens_mask(services.host);
+}
+
+struct PrimBounds {
+    f32 min_lx, min_ly, max_lx, max_ly;
+    f32 avg_vz;
+};
+
+struct PrimDraw {
+    const RecordedPrim& prim;
+    PrimBounds bounds;
+    u32 layer;
+    u8 abr;
+    bool ui_bucket;
+    bool is_actor;
+    bool is_additive_effect;
+    bool expand_wide_fade;
+    f32 fallback_depth;
+    sdk::ScissorRect scissor;
+    sdk::DrawMeta meta;
+};
+
+struct TexturePass {
+    u64 tex_id;
+    u8 blend = sdk::kBlendAlpha;
+    bool semi_flag = false;
+    u8 abr_mode = 0u;
+    f32 alpha = 1.0f;
+};
+
+[[nodiscard]] sdk::ScissorRect ResolvePrimScissor(const RecordedPrim& prim, const PageProjection& view) noexcept {
     const bool full_page_clip =
-        prim.clip_x0 <= 0 && prim.clip_x1 >= base_w - 1 && prim.clip_y0 <= 0 && prim.clip_y1 >= base_h - 1;
-    if ((prim.viewport_clip || force_4x3) && full_page_clip) {
-        if (wide_viewport) {
-            const i32 sx0 = static_cast<i32>(std::floor(sx_4x3_min * static_cast<f32>(vw)));
-            const i32 sx1 = static_cast<i32>(std::ceil(sx_4x3_max * static_cast<f32>(vw)));
+        prim.clip_x0 <= 0 && prim.clip_x1 >= view.base_w - 1 && prim.clip_y0 <= 0 && prim.clip_y1 >= view.base_h - 1;
+    if ((prim.viewport_clip || view.force_4x3) && full_page_clip) {
+        if (view.wide_viewport) {
+            const i32 sx0 =
+                static_cast<i32>(std::floor((view.wide_margin / view.vis_w) * static_cast<f32>(view.scissor_w)));
+            const i32 sx1 = static_cast<i32>(
+                std::ceil(((view.base_wf + view.wide_margin) / view.vis_w) * static_cast<f32>(view.scissor_w)));
             return {
-                std::clamp<i32>(sx0, 0, static_cast<i32>(vw)),
+                std::clamp<i32>(sx0, 0, static_cast<i32>(view.scissor_w)),
                 0,
-                std::max<i32>(0, std::min<i32>(sx1, static_cast<i32>(vw)) - sx0),
-                static_cast<i32>(vh),
+                std::max<i32>(0, std::min<i32>(sx1, static_cast<i32>(view.scissor_w)) - sx0),
+                static_cast<i32>(view.vh),
                 true,
             };
         }
-        return {0, 0, static_cast<i32>(vw), static_cast<i32>(vh), true};
+        return {0, 0, static_cast<i32>(view.scissor_w), static_cast<i32>(view.vh), true};
     }
     if (full_page_clip) return {};
-    const bool full_width = widescreen_active && !prim.viewport_clip && prim.clip_x0 <= 0 && prim.clip_x1 >= base_w - 1;
-    const f32 nx0 = full_width ? 0.0f : std::clamp((static_cast<f32>(prim.clip_x0) + wide_margin) / vis_w, 0.0f, 1.0f);
-    const f32 ny0 = std::clamp(static_cast<f32>(prim.clip_y0) / base_hf, 0.0f, 1.0f);
-    const f32 nx1 =
-        full_width ? 1.0f : std::clamp((static_cast<f32>(prim.clip_x1 + 1) + wide_margin) / vis_w, 0.0f, 1.0f);
-    const f32 ny1 = std::clamp(static_cast<f32>(prim.clip_y1 + 1) / base_hf, 0.0f, 1.0f);
-    const i32 px0 = static_cast<i32>(std::floor(nx0 * static_cast<f32>(vw)));
-    const i32 py0 = static_cast<i32>(std::floor(ny0 * static_cast<f32>(vh)));
-    const i32 px1 = static_cast<i32>(std::ceil(nx1 * static_cast<f32>(vw)));
-    const i32 py1 = static_cast<i32>(std::ceil(ny1 * static_cast<f32>(vh)));
+    const bool full_width =
+        view.widescreen_active && !prim.viewport_clip && prim.clip_x0 <= 0 && prim.clip_x1 >= view.base_w - 1;
+    const f32 nx0 =
+        full_width ? 0.0f : std::clamp((static_cast<f32>(prim.clip_x0) + view.wide_margin) / view.vis_w, 0.0f, 1.0f);
+    const f32 ny0 = std::clamp(static_cast<f32>(prim.clip_y0) / view.base_hf, 0.0f, 1.0f);
+    const f32 nx1 = full_width
+                        ? 1.0f
+                        : std::clamp((static_cast<f32>(prim.clip_x1 + 1) + view.wide_margin) / view.vis_w, 0.0f, 1.0f);
+    const f32 ny1 = std::clamp(static_cast<f32>(prim.clip_y1 + 1) / view.base_hf, 0.0f, 1.0f);
+    const i32 px0 = static_cast<i32>(std::floor(nx0 * static_cast<f32>(view.scissor_w)));
+    const i32 py0 = static_cast<i32>(std::floor(ny0 * static_cast<f32>(view.vh)));
+    const i32 px1 = static_cast<i32>(std::ceil(nx1 * static_cast<f32>(view.scissor_w)));
+    const i32 py1 = static_cast<i32>(std::ceil(ny1 * static_cast<f32>(view.vh)));
     return {px0, py0, std::max<i32>(0, px1 - px0), std::max<i32>(0, py1 - py0), true};
 }
 
-[[nodiscard]] sdk::DrawMeta BuildPrimDrawMeta(const RecordedPrim& prim, u32 layer, u32 abr, bool ui_bucket,
-                                              bool is_actor, bool is_additive_effect, bool widescreen_active,
-                                              f32 min_lx, f32 max_lx, f32 base_wf) noexcept {
+[[nodiscard]] bool IsEffect(const RecordedPrim& prim, u8 abr) noexcept {
+    return prim.bucket == psx::DrawBucket::Effect || prim.bucket == psx::DrawBucket::EffectFront ||
+           (prim.semi && (abr == 1u || abr == 2u));
+}
+
+[[nodiscard]] bool IsFieldWater(const RecordedPrim& prim, const DisplayPageBuffer& page) noexcept {
+    if (!page.has_field_env || prim.bucket != psx::DrawBucket::FieldScene || !prim.textured ||
+        prim.vertex_count != kQuadVertices || (prim.owner_raised && !prim.semi))
+        return false;
+    const auto& uv = page.vertices[prim.first_vertex];
+    return visuals::FieldWater(page.field_env.area_id, prim.tpage, prim.clut, prim.semi, uv.u, uv.v);
+}
+
+[[nodiscard]] sdk::DrawMeta BuildPrimDrawMeta(const PrimDraw& draw, const PageProjection& view,
+                                              const DisplayPageBuffer& page) noexcept {
+    const auto& prim = draw.prim;
+    const auto& bounds = draw.bounds;
     sdk::DrawMeta meta{};
     meta.struct_size = static_cast<u32>(sizeof(sdk::DrawMeta));
     const u64 fallback_id = ::core::Fnv1a64MixU64(
-        ::core::Fnv1a64MixU64(::core::Fnv1a64MixU64(static_cast<u64>(layer), static_cast<u64>(prim.bucket)),
+        ::core::Fnv1a64MixU64(::core::Fnv1a64MixU64(static_cast<u64>(draw.layer), static_cast<u64>(prim.bucket)),
                               (static_cast<u64>(prim.tpage) << 16u) | static_cast<u64>(prim.clut)),
         static_cast<u64>(prim.owner_raised ? 1u : 0u));
     meta.draw_id =
         kDynamicMeshDrawIdTag | ((prim.owner_name != 0u ? prim.owner_name : fallback_id) & kDrawIdPayloadMask);
-    meta.reserved = static_cast<u16>(prim.battle_role & 3u);
+    meta.reserved = static_cast<u16>(prim.battle_role & kBattleRoleMask);
     meta.support_y = prim.support_y;
 
-    if (ui_bucket) {
+    if (draw.ui_bucket) {
         meta.render_class = static_cast<u8>(sdk::RenderClass::UI);
         meta.flags = sdk::kDrawMetaFlagNoBloom;
-    } else if (prim.bucket == psx::DrawBucket::Effect || prim.bucket == psx::DrawBucket::EffectFront ||
-               (prim.semi && (abr == 1u || abr == 2u))) {
+    } else if (IsEffect(prim, draw.abr)) {
         meta.render_class = static_cast<u8>(sdk::RenderClass::Effect);
-        meta.flags = is_additive_effect ? sdk::kDrawMetaFlagNone : sdk::kDrawMetaFlagNoBloom;
-    } else if (is_actor) {
+        meta.flags = draw.is_additive_effect ? sdk::kDrawMetaFlagNone : sdk::kDrawMetaFlagNoBloom;
+    } else if (draw.is_actor) {
         meta.render_class = static_cast<u8>(sdk::RenderClass::Actor);
         meta.flags = sdk::kDrawMetaFlagGrounded | sdk::kDrawMetaFlagNoBloom;
+    } else if (IsFieldWater(prim, page)) {
+        // River overlays arrive as raised field quads even when their scroll step is zero.
+        meta.render_class = static_cast<u8>(sdk::RenderClass::Water);
+        meta.flags = sdk::kDrawMetaFlagNoBloom;
     } else if (prim.owner_raised) {
         meta.render_class = static_cast<u8>(sdk::RenderClass::RaisedProp);
         meta.flags = sdk::kDrawMetaFlagOccluder | sdk::kDrawMetaFlagNoBloom;
-    } else if (prim.is_scrolling_decal) {
-        meta.render_class = static_cast<u8>(sdk::RenderClass::Water);
-        meta.flags = sdk::kDrawMetaFlagNoBloom;
+        if (!(bounds.avg_vz > 0.0f)) meta.flags |= contract::kDrawMetaFlagPainterDepth;
     } else {
         meta.render_class = static_cast<u8>(sdk::RenderClass::Terrain);
         meta.flags = sdk::kDrawMetaFlagNoBloom;
     }
-    if (widescreen_active && !ui_bucket && (min_lx < 0.0f || max_lx > base_wf)) {
+    if (view.widescreen_active && !draw.ui_bucket && (bounds.min_lx < 0.0f || bounds.max_lx > view.base_wf)) {
         meta.flags = static_cast<u8>(meta.flags | contract::kDrawMetaFlagWidescreenStaged);
     }
     return meta;
 }
 
+[[nodiscard]] PrimBounds MeasurePrimitive(const RecordedPrim& prim, const DisplayPageBuffer& page) noexcept {
+    f32 min_lx = page.vertices[prim.first_vertex].x;
+    f32 max_lx = min_lx;
+    f32 min_ly = page.vertices[prim.first_vertex].y;
+    f32 max_ly = min_ly;
+    f32 avg_vz = page.vertices[prim.first_vertex].view_z;
+    for (u8 i = 1u; i < prim.vertex_count; ++i) {
+        const auto& v = page.vertices[static_cast<usize>(prim.first_vertex) + i];
+        min_lx = std::min(min_lx, v.x);
+        max_lx = std::max(max_lx, v.x);
+        min_ly = std::min(min_ly, v.y);
+        max_ly = std::max(max_ly, v.y);
+        avg_vz += v.view_z;
+    }
+    avg_vz /= static_cast<f32>(prim.vertex_count);
+
+    return {min_lx, min_ly, max_lx, max_ly, avg_vz};
+}
+
+[[nodiscard]] bool CoversWideViewport(const RecordedPrim& prim, const PrimBounds& bounds,
+                                      const PageProjection& view) noexcept {
+    return view.widescreen_active && !prim.textured && !prim.viewport_clip &&
+           (prim.bucket == psx::DrawBucket::TopFade || prim.bucket == psx::DrawBucket::Backdrop ||
+            prim.bucket == psx::DrawBucket::EffectFront || prim.bucket == psx::DrawBucket::Effect) &&
+           bounds.min_lx <= 1.0f && bounds.max_lx >= view.base_wf - 1.0f && bounds.min_ly <= 1.0f &&
+           bounds.max_ly >= view.base_hf - 1.0f;
+}
+
+[[nodiscard]] bool IsNativeUI(const RecordedPrim& prim) noexcept {
+    return prim.bucket == psx::DrawBucket::GameUI || (prim.bucket == psx::DrawBucket::TopFade && prim.textured) ||
+           (prim.bucket == psx::DrawBucket::Unknown && prim.scene_layer == psx::SceneLayer::Overlay);
+}
+void AppendWeatherMotion(const sdk::HostServiceTable& services, const sdk::SceneEnvironment& env,
+                         const FieldEnvironment& fe, f32 vis_w, f32 base_h, std::vector<sdk::VfxCue>& cues) {
+    // Older hosts dispatch unknown cue kinds as bursts. Only opt-in renderers receive weather motion.
+    if (!sdk::SupportsVfxCues(&services) || (services.capability_flags & sdk::kServiceCapWeatherMotion) == 0u) return;
+    if (env.weather_intensity <= 0.0f || env.interior) return;
+    // Field scripts can pan through visible dust while player input and the clock are locked.
+    if ((fe.flags & SceneEnvFlagPaused) != 0u && !HasScriptedFieldCamera(fe.area_id)) return;
+    if (!std::isfinite(fe.cam_x) || !std::isfinite(fe.cam_y) || !std::isfinite(fe.cam_yaw)) return;
+    auto& motion = cues.emplace_back();
+    motion.kind = ENGINE_VFX_CUE_KIND_WEATHER_MOTION;
+    motion.x = fe.cam_x;
+    motion.y = fe.cam_y;
+    motion.z = fe.cam_yaw;
+    motion.target_x = vis_w;
+    motion.target_y = base_h;
+}
+
 struct SpellEmitContext {
     const DisplayPageBuffer& page;
     const FieldEnvironment& fe;
-    f32 vwf = 1280.0f;
-    f32 vhf = 720.0f;
-    f32 wide_margin = 0.0f;
-    f32 vis_w = 320.0f;
-    f32 base_h = 240.0f;
+    const PageProjection& view;
+    std::span<const sdk::MeshDraw> meshes;
+    std::span<const sdk::DrawMeta> meta;
+    f32 vwf;
+    f32 vhf;
     u64 frame_counter = 0u;
 };
 
-void EmitActiveSpellEffects(const SpellEmitContext& sctx, std::vector<sdk::LocalLight>& out_lights,
-                            std::vector<sdk::VfxCue>& out_cues, u64& last_cue_frame, u16& last_cue_ability) {
-    const FieldEnvironment& fe = sctx.fe;
-    const bool has_ability = fe.active_ability_id > 0u && fe.active_ability_id < kRetailAbilityCount;
-    const SpellVisualRecipe recipe = ResolveSpellVisualRecipe(fe.active_ability_id);
-    if (has_ability && recipe.motif_id == kReservedSpellMotif) return;
+struct SpellAnchors {
+    sdk::Float3 head;
+    sdk::Float3 target;
+    sdk::Float3 caster;
+    bool live;
+};
 
+[[nodiscard]] bool CoversAnchor(const sdk::MeshDraw& mesh, i32 x, i32 y) noexcept {
+    const auto& clip = mesh.scissor;
+    return mesh.depth_write &&
+           (!clip.enabled || (x >= clip.x && y >= clip.y && x < clip.x + clip.w && y < clip.y + clip.h));
+}
+
+// Screen-only emitters use the painted floor. A target with a depth keeps it if its
+// light can reach any opaque receiver along the ray, including the target itself.
+// Only terrain can supply a replacement depth, never a foreground sprite panel.
+[[nodiscard]] f32 FloorDepth(const PageProjection& view, std::span<const sdk::MeshDraw> meshes,
+                             std::span<const sdk::DrawMeta> meta, sdk::Float3 anchor,
+                             f32 target_radius_vh = 0.0f) noexcept {
+    const auto vec = [](sdk::Float3 p) { return Vec3{p.x, p.y, p.z}; };
+    const Vec3 eye = vec(view.cam_basis.eye);
+    const auto point = UnprojectScreenToWorld(anchor.x, anchor.y, 0.5f, view.focals, view.cam_basis);
+    const Ray ray{eye, (vec(point) - eye) / CameraDepth(0.5f)};
+    const i32 x = static_cast<i32>(anchor.x * static_cast<f32>(view.scissor_w));
+    const i32 y = static_cast<i32>(anchor.y * static_cast<f32>(view.vh));
+    const f32 reach = target_radius_vh * anchor.z / view.focals.half_focal_y;
+    f32 nearest = kCameraFar;
+    f32 result = anchor.z;
+    for (usize i = meshes.size(); i > 0u; --i) {
+        const auto& mesh = meshes[i - 1u];
+        const bool terrain = meta[i - 1u].render_class == static_cast<u8>(sdk::RenderClass::Terrain);
+        if ((!terrain && reach == 0.0f) || !CoversAnchor(mesh, x, y)) continue;
+        const auto vertex = [&](usize j) { return vec(mesh.vertices[mesh.indices[j]].position); };
+        for (usize j = mesh.index_count; j >= kTriangleVertices; j -= kTriangleVertices) {
+            const Triangle3D tri{vertex(j - 3u), vertex(j - 2u), vertex(j - 1u)};
+            const auto depth = IntersectRayTriangle(ray, tri);
+            if (!depth || *depth < kCameraNear) continue;
+            if (reach == 0.0f) return *depth;
+            const f32 gap = std::abs(*depth - anchor.z);
+            if (gap <= reach) return anchor.z;
+            if (terrain && gap < nearest) {
+                nearest = gap;
+                result = *depth;
+            }
+        }
+    }
+    return result;
+}
+
+// Project both the cue and its light onto the same depth planes as the mesh vertices.
+[[nodiscard]] SpellAnchors ResolveSpellAnchors(const SpellEmitContext& sctx, f32 radius_vh) noexcept {
+    const FieldEnvironment& fe = sctx.fe;
     const bool has_target = (fe.battle_visual_flags & SceneBattleVisTargetActor) != 0u;
     const f32 caster_lx = static_cast<f32>(fe.active_actor_x);
     const f32 caster_ly = static_cast<f32>(fe.active_actor_y);
     const f32 target_lx = has_target ? static_cast<f32>(fe.target_actor_x) : caster_lx;
     const f32 target_ly = has_target ? static_cast<f32>(fe.target_actor_y) : caster_ly;
-    const LiveEffectCentroid live_fx =
-        MeasureLiveBattleEffectCentroid(sctx.page, -sctx.wide_margin, sctx.vis_w - sctx.wide_margin, 0.0f, sctx.base_h);
+    const LiveEffectCentroid live_fx = MeasureLiveBattleEffectCentroid(
+        sctx.page, -sctx.view.wide_margin, sctx.view.vis_w - sctx.view.wide_margin, 0.0f, sctx.view.base_hf);
     const f32 head_lx = live_fx.valid ? live_fx.x : target_lx;
     const f32 head_ly = live_fx.valid ? live_fx.y : target_ly;
-    const auto map_px = [&](f32 lx, f32 ly) noexcept -> sdk::Float2 {
-        return {std::clamp((lx + sctx.wide_margin) / sctx.vis_w, 0.0f, 1.0f) * sctx.vwf,
-                std::clamp(ly / sctx.base_h, 0.0f, 1.0f) * sctx.vhf};
+    const auto project = [&](f32 x, f32 y, f32 depth) -> sdk::Float3 {
+        return {std::clamp((x + sctx.view.wide_margin) / sctx.view.vis_w, 0.0f, 1.0f),
+                std::clamp(y / sctx.view.base_hf, 0.0f, 1.0f), CameraDepth(depth)};
     };
-    const auto head_px = map_px(head_lx, head_ly);
-    const auto target_px = map_px(target_lx, target_ly);
-
-    const sdk::ColorRGBA col = has_ability ? recipe.color : ElementLightColor(fe.active_element_mask);
-    const bool focused = fe.active_element_mask == 0u || (fe.active_element_mask & (0x04u | 0x20u)) != 0u;
-    const f32 radius_vh = has_ability ? recipe.radius_vh : (focused ? 0.24f : 0.28f);
-    const f32 intensity = has_ability ? recipe.intensity : 0.92f;
-    const u32 light_flags = (!has_ability || recipe.casts_shadow) ? kLocalLightFlagCastsShadow : 0u;
-
-    if (radius_vh > 0.0f && intensity > 0.0f) {
-        out_lights.push_back({head_px.x, head_px.y, 0.25f, radius_vh * sctx.vhf, col.r, col.g, col.b, intensity,
-                              sdk::kLightPrioritySecondaryAccent, light_flags});
-        if (fe.active_ability_id == 150u && has_target && live_fx.valid) {
-            out_lights.push_back({target_px.x, target_px.y, 0.25f, (radius_vh * 0.85f) * sctx.vhf, col.r, col.g, col.b,
-                                  intensity * 0.78f, sdk::kLightPrioritySecondaryAccent, light_flags});
-        } else if (fe.active_ability_id == 105u && live_fx.valid) {
-            out_lights.push_back({head_px.x, head_px.y, 0.25f, (radius_vh * 1.25f) * sctx.vhf, 0.58f, 0.86f, 1.00f,
-                                  intensity * 0.34f, sdk::kLightPrioritySecondaryAccent, 0u});
-        }
+    const f32 target_z = has_target && fe.target_actor_view_z > 0.0f ? fe.target_actor_view_z : fe.active_actor_view_z;
+    const f32 target_depth = MapViewZToDepthNdc(target_z, 0.5f);
+    const f32 head_depth = live_fx.valid ? MapViewZToDepthNdc(live_fx.view_z, target_depth) : target_depth;
+    auto head = project(head_lx, head_ly, head_depth);
+    if (live_fx.view_z <= 0.0f) {
+        const bool targeting = !live_fx.valid && has_target && fe.target_actor_view_z > 0.0f;
+        head.z = FloorDepth(sctx.view, sctx.meshes, sctx.meta, head, targeting ? radius_vh : 0.0f);
     }
+    return {head, project(target_lx, target_ly, target_depth),
+            project(caster_lx, caster_ly, MapViewZToDepthNdc(fe.active_actor_view_z, target_depth)), live_fx.valid};
+}
+
+void EmitSpellLights(const SpellEmitContext& sctx, const SpellAnchors& anchors, const SpellVisualRecipe& recipe,
+                     std::vector<sdk::LocalLight>& lights) {
+    const auto emit = [&](sdk::Float3 pos, f32 radius, sdk::ColorRGBA color, f32 intensity, bool shadow) {
+        const u32 flags = sdk::kLightFlagViewDepth | (shadow ? sdk::kLightFlagCastsShadow : 0u);
+        lights.push_back({pos.x * sctx.vwf, pos.y * sctx.vhf, pos.z, radius * sctx.vhf, color.r, color.g, color.b,
+                          intensity, sdk::kLightPrioritySecondaryAccent, flags});
+    };
+    emit(anchors.head, recipe.radius_vh, recipe.color, recipe.intensity, recipe.casts_shadow);
+    if (!anchors.live) return;
+    if (recipe.action == AuraAction::Beam && (sctx.fe.battle_visual_flags & SceneBattleVisTargetActor) != 0u) {
+        const f32 radius = recipe.radius_vh * 0.85f;
+        auto target = anchors.target;
+        target.z = FloorDepth(sctx.view, sctx.meshes, sctx.meta, target, radius);
+        constexpr f32 kBeamTargetStrength = 0.78f;
+        emit(target, radius, recipe.color, recipe.intensity * kBeamTargetStrength, recipe.casts_shadow);
+    } else if (sctx.fe.active_ability_id == kKyrie) {
+        constexpr sdk::ColorRGBA kKyrieLight{0.58f, 0.86f, 1.0f, 1.0f};
+        constexpr f32 kKyrieReach = 1.25f;
+        constexpr f32 kKyrieStrength = 0.34f;
+        emit(anchors.head, recipe.radius_vh * kKyrieReach, kKyrieLight, recipe.intensity * kKyrieStrength, false);
+    }
+}
+
+[[nodiscard]] SpellVisualRecipe ResolveSpellVisualRecipe(const FieldEnvironment& fe) noexcept {
+    if (fe.active_ability_id > 0u && fe.active_ability_id < kRetailAbilityCount)
+        return kSpellVisualRecipes[fe.active_ability_id];
+    constexpr f32 kFocusedRadius = 0.24f;
+    constexpr f32 kWideRadius = 0.28f;
+    constexpr f32 kFallbackIntensity = 0.92f;
+    const bool focused = fe.active_element_mask == 0u || (fe.active_element_mask & (0x04u | 0x20u)) != 0u;
+    return {.color = ElementLightColor(fe.active_element_mask),
+            .radius_vh = focused ? kFocusedRadius : kWideRadius,
+            .intensity = kFallbackIntensity,
+            .casts_shadow = true};
+}
+
+void EmitActiveSpellEffects(const SpellEmitContext& sctx, std::vector<sdk::LocalLight>& out_lights,
+                            std::vector<sdk::VfxCue>& out_cues, u64& last_cue_frame, u16& last_cue_ability) {
+    const FieldEnvironment& fe = sctx.fe;
+    const SpellVisualRecipe recipe = ResolveSpellVisualRecipe(fe);
+    if (recipe.motif_id == kReservedSpellMotif && recipe.intensity <= 0.0f) return;
+    const SpellAnchors anchors = ResolveSpellAnchors(sctx, recipe.radius_vh);
+    if (recipe.EmitsLight()) EmitSpellLights(sctx, anchors, recipe, out_lights);
 
     constexpr u64 kSpellCueCadenceFrames = 4u;
     const bool new_cast = (fe.active_ability_id != last_cue_ability) || (sctx.frame_counter < last_cue_frame) ||
                           ((sctx.frame_counter - last_cue_frame) >= kSpellCueCadenceFrames);
-    if (!has_ability || recipe.motif_id == kReservedSpellMotif || !new_cast) return;
+    if (recipe.motif_id == kReservedSpellMotif || !new_cast) return;
     last_cue_ability = fe.active_ability_id;
     last_cue_frame = sctx.frame_counter;
-    const f32 head_nx = std::clamp((head_lx + sctx.wide_margin) / sctx.vis_w, 0.0f, 1.0f);
-    const f32 head_ny = std::clamp(head_ly / sctx.base_h, 0.0f, 1.0f);
-    const f32 orig_nx = std::clamp((caster_lx + sctx.wide_margin) / sctx.vis_w, 0.0f, 1.0f);
-    const f32 orig_ny = std::clamp(caster_ly / sctx.base_h, 0.0f, 1.0f);
-    const u32 cue_flags = (static_cast<u32>(recipe.level) & 0x03u) |
-                          (recipe.has_trajectory ? kVfxCueFlagHasTrajectory : 0u) | kVfxCueFlagNormalizedCoords;
-    out_cues.push_back(sdk::VfxCue{
-        .kind = kVfxCueKindCombat,
-        .motif_id = recipe.motif_id,
-        .x = head_nx,
-        .y = head_ny,
-        .z = live_fx.valid ? live_fx.view_z : fe.target_actor_view_z,
-        .target_x = recipe.has_trajectory ? orig_nx : 0.0f,
-        .target_y = recipe.has_trajectory ? orig_ny : 0.0f,
-        .target_z = fe.active_actor_view_z,
-        .intensity = std::clamp(intensity, 0.35f, 1.45f),
-        .scale = 1.0f,
-        .flags = cue_flags,
-    });
+    out_cues.push_back(visuals::MakeSpellCue(recipe, anchors.head, anchors.caster));
 }
 
 [[nodiscard]] f32 ResolveBridgeCameraPitch(const EnhancementPolicy& policy, const DisplayPageBuffer& page) noexcept {
@@ -757,75 +847,102 @@ template <class DepthMap>
 void RecordSupportDepth(DepthMap& support_view_z, const RecordedPrim& p, f32 prim_vz, bool hd_lighting) {
     const u64 shadow_owner = ShadowOwner(p);
     if (!hd_lighting || !(prim_vz > 0.0f) || shadow_owner == 0u || p.semi) return;
-    if (!(p.owner_anchored || p.owner_sprite || p.battle_role != 0u)) return;
+    if (!p.owner_anchored && !p.owner_sprite && p.battle_role == 0u) return;
     if (p.bucket == psx::DrawBucket::Effect || p.bucket == psx::DrawBucket::EffectFront) return;
     auto [sit, sinserted] = support_view_z.try_emplace(shadow_owner, prim_vz);
     if (!sinserted) sit->second = std::max(sit->second, prim_vz);
 }
 
-void AppendComposedPartQuad(std::vector<sdk::MeshVertex>& out_verts, std::vector<u32>& out_indices, u32 local_base,
-                            f32 x0, f32 y0, f32 x1, f32 y1, f32 u0, f32 v0, f32 u1, f32 v1, f32 d_ndc,
-                            const sdk::ColorRGBA& col, f32 wide_margin, f32 vis_w, f32 base_hf,
-                            const CameraFocals& focals, const BridgeCameraBasis& basis) {
-    const sdk::Float3 n{0.0f, 0.35f, 0.94f};
-    const std::array<std::pair<sdk::Float2, sdk::Float2>, 4u> corners{{
-        {{x0, y0}, {u0, v0}},
-        {{x1, y0}, {u1, v0}},
-        {{x0, y1}, {u0, v1}},
-        {{x1, y1}, {u1, v1}},
-    }};
-    for (const auto& [xy, uv] : corners) {
-        out_verts.push_back(
-            {UnprojectScreenToWorld((xy.x + wide_margin) / vis_w, xy.y / base_hf, d_ndc, focals, basis), uv, col, n});
-    }
-    out_indices.insert(out_indices.end(), {local_base, local_base + 1u, local_base + 2u, local_base + 2u,
-                                           local_base + 1u, local_base + 3u});
+[[nodiscard]] PageProjection ProjectPage(const EmitFrameContext& ctx, const EnhancementPolicy& eff_policy, u32 vw,
+                                         u32 vh) {
+    const auto& page = ctx.page;
+    const i32 base_w = ctx.gpu.disp_w > 0 ? ctx.gpu.disp_w : psx::kRetailViewportWidth;
+    const i32 base_h = ctx.gpu.disp_h > 0 ? ctx.gpu.disp_h : psx::GPURegisters::kDefaultHeight;
+    const f32 base_wf = static_cast<f32>(base_w);
+    const f32 base_hf = static_cast<f32>(base_h);
+    const bool force_4x3 =
+        !eff_policy.widescreen || (page.has_field_env && (page.field_env.flags & SceneEnvFlagStandard4x3Scene) != 0u);
+    const f32 host_aspect = static_cast<f32>(vw) / static_cast<f32>(vh);
+    const bool wide_viewport = eff_policy.widescreen && host_aspect > (kStandard4x3Aspect * kWidescreenDeadzone);
+    const bool widescreen_active = !force_4x3 && wide_viewport;
+    const f32 effective_aspect = wide_viewport ? host_aspect : kStandard4x3Aspect;
+    const f32 vis_w = wide_viewport ? (base_hf * effective_aspect) : base_wf;
+    const f32 wide_margin = wide_viewport ? (0.5f * (vis_w - base_wf)) : 0.0f;
+    const u32 scissor_w =
+        wide_viewport
+            ? vw
+            : std::min<u32>(
+                  vw, std::max<u32>(1u, static_cast<u32>(std::lround(static_cast<f32>(vh) * kStandard4x3Aspect))));
+
+    const f32 pitch = ResolveBridgeCameraPitch(eff_policy, page);
+    return {.base_w = base_w,
+            .base_h = base_h,
+            .base_wf = base_wf,
+            .base_hf = base_hf,
+            .scissor_w = scissor_w,
+            .vh = vh,
+            .wide_viewport = wide_viewport,
+            .widescreen_active = widescreen_active,
+            .force_4x3 = force_4x3,
+            .wide_margin = wide_margin,
+            .vis_w = vis_w,
+            .focals = ComputeCameraHalfFocals(kCameraFocal, effective_aspect),
+            .cam_basis = BuildBridgeCameraBasis(pitch),
+            .pitch = pitch,
+            .vw = vw};
 }
 
 } // namespace
 
 AuraAction ResolveAuraAction(u16 ability_id) noexcept {
-    constexpr u16 kKyrie = 105u;
     constexpr u16 kEnemyKyrie = 207u;
     constexpr u16 kRestoreForm = 217u;
     if (ability_id == kKyrie || ability_id == kEnemyKyrie) return AuraAction::Kyrie;
     if (ability_id == kRestoreForm) return AuraAction::Restore;
-    const auto recipe = ResolveSpellVisualRecipe(ability_id);
+    if (ability_id >= kRetailAbilityCount) return AuraAction::None;
+    const auto& recipe = kSpellVisualRecipes[ability_id];
     return recipe.motif_id == kReservedSpellMotif ? AuraAction::None : recipe.action;
 }
 
 SceneEmitter::SceneEmitter() {
-    m_owner_view_z.reserve(64u);
-    m_support_view_z.reserve(64u);
-    m_flush_vertices.reserve(32768u);
-    m_flush_indices.reserve(49152u);
-    m_flush_slices.reserve(1024u);
-    m_flush_meshes.reserve(1024u);
-    m_flush_meta.reserve(1024u);
-    m_flush_sprites.reserve(16u);
-    m_flush_lights.reserve(16u);
-    m_flush_casters.reserve(16u);
-    m_flush_cues.reserve(16u);
+    constexpr usize kOwnerCount = 64u;
+    constexpr usize kQuads = 8192u;
+    constexpr usize kBatches = 1024u;
+    constexpr usize kAuxiliaryItems = 16u;
+    m_owner_view_z.reserve(kOwnerCount);
+    m_support_view_z.reserve(kOwnerCount);
+    m_flush_vertices.reserve(kQuads * kQuadVertices);
+    m_flush_indices.reserve(kQuads * ::core::kQuadTriangleIndexCount);
+    m_flush_slices.reserve(kBatches);
+    m_flush_meshes.reserve(kBatches);
+    m_flush_meta.reserve(kBatches);
+    m_flush_sprites.reserve(kAuxiliaryItems);
+    m_flush_lights.reserve(kAuxiliaryItems);
+    m_flush_casters.reserve(kAuxiliaryItems);
+    m_flush_cues.reserve(kAuxiliaryItems);
 }
 
 void SceneEmitter::PushVisualDiagBindings(const sdk::HostServiceTable& services,
                                           const EnhancementPolicy& policy) noexcept {
-    if (!m_diag_dirty || !policy.rmlui_overlay || !sdk::SupportsUI(&services) || services.ui->set_value == nullptr) {
+    const auto ui = contract::HostServices{&services}.UI();
+    if (!m_diag_dirty || !policy.rmlui_overlay || !ui.Available() || services.ui->set_value == nullptr) {
         return;
     }
     const auto set_b = [&](const char* k, bool v) noexcept {
         const sdk::UIValue val{contract::kUIBool, v, 0, 0.0, nullptr};
-        (void)services.ui->set_value(services.host, k, &val);
+        (void)ui.SetValue(k, val);
     };
     const auto set_i = [&](const char* k, i64 v) noexcept {
         const sdk::UIValue val{contract::kUIInt, false, v, 0.0, nullptr};
-        (void)services.ui->set_value(services.host, k, &val);
+        (void)ui.SetValue(k, val);
     };
-    set_i("video.occlusion_reveal", static_cast<i64>(std::min<u8>(m_diag.occlusion_mode, 7u)));
+    constexpr u8 kLastRevealMode = 7u;
+    constexpr f32 kPercentScale = 100.0f;
+    set_i("video.occlusion_reveal", static_cast<i64>(std::min<u8>(m_diag.occlusion_mode, kLastRevealMode)));
     set_i("video.occlusion_reveal_strength",
-          static_cast<i64>(std::lround(std::clamp(m_diag.occlusion_strength, 0.0f, 1.0f) * 100.0f)));
+          static_cast<i64>(std::lround(std::clamp(m_diag.occlusion_strength, 0.0f, 1.0f) * kPercentScale)));
     set_i("video.occlusion_reveal_softness",
-          static_cast<i64>(std::lround(std::clamp(m_diag.occlusion_softness, 0.0f, 1.0f) * 100.0f)));
+          static_cast<i64>(std::lround(std::clamp(m_diag.occlusion_softness, 0.0f, 1.0f) * kPercentScale)));
     set_b("video.modern_shadows", m_diag.shadows_enabled);
     set_b("video.modern_lighting", m_diag.lighting_enabled);
     m_diag_dirty = false;
@@ -868,68 +985,80 @@ void SceneEmitter::SubmitAuraPage(const sdk::HostServiceTable& services, const D
     if (tailored && !sdk::SubmitAuras(&services, std::span{samples}.first(count))) m_flush_cues.resize(first);
 }
 
-void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services, const DisplayPageBuffer& page,
-                                           const FieldEnvironment& last_field_env, u32 viewport_w, u32 viewport_h,
-                                           const EnhancementPolicy& policy, bool widescreen_active, f32 wide_margin,
-                                           f32 vis_w, f32 base_h, u64 warp_epoch, u64 frame_counter) {
-    const FieldEnvironment& fe = page.has_field_env ? page.field_env : last_field_env;
-    const f32 vwf = static_cast<f32>(viewport_w);
-    const f32 vhf = static_cast<f32>(viewport_h);
+namespace {
+void ApplySunlight(sdk::SceneEnvironment& env, const FieldEnvironment& fe, const BiomeLightingProfile& biome) {
+    env.interior = biome.interior;
+    if ((fe.flags & SceneEnvFlagHasClock) != 0u) {
+        constexpr f32 kHoursPerDay = 24.0f;
+        constexpr f32 kSecondsPerDay = 86400.0f;
+        env.time_of_day = std::fmod(static_cast<f32>(fe.clock_tick) * kHoursPerDay / kSecondsPerDay, kHoursPerDay);
+    }
+    const f32 sun_yaw = std::isfinite(fe.cam_yaw) ? fe.cam_yaw : 0.6f;
+    constexpr f32 kSunHorizontal = 0.48f;
+    constexpr f32 kBattleSunDepth = 0.42f;
+    const f32 raw_sun_z = std::sin(sun_yaw) * kSunHorizontal;
+    const f32 sun_z =
+        biome.sun_min_z > 0.0f ? std::max(biome.sun_min_z, std::abs(std::sin(sun_yaw)) * kBattleSunDepth) : raw_sun_z;
+    env.sun_direction = {std::cos(sun_yaw) * kSunHorizontal, biome.sun_elevation, sun_z};
 
+    env.ambient_color = biome.ambient;
+    env.sun_color = biome.sun;
+}
+
+void ApplyWeather(sdk::SceneEnvironment& env, const FieldEnvironment& fe, const BiomeLightingProfile& biome,
+                  WindMode wind, u8 phase_override) {
+    const bool auto_fishing =
+        (fe.region == SceneWater && fe.area_id == 0u && fe.light_atlas == SceneAtlasCommon && fe.combatant_count == 0u);
+    const bool paused_menu = (fe.flags & SceneEnvFlagPaused) != 0u;
+
+    env.presentation_phase = static_cast<u8>(auto_fishing ? sdk::PresentationPhase::Fishing : biome.phase);
+    if (biome.weather_kind != 0u) {
+        env.weather_kind = biome.weather_kind;
+        env.weather_intensity = (wind == WindMode::Off) ? 0.0f : biome.weather_intensity;
+    }
+    if (paused_menu) env.presentation_phase = static_cast<u8>(sdk::PresentationPhase::Menu);
+    if (phase_override != SceneEmitter::kAutoPresentationPhase) env.presentation_phase = phase_override;
+
+    const bool is_fishing = env.presentation_phase == static_cast<u8>(sdk::PresentationPhase::Fishing);
+    if (!env.interior && !paused_menu && !is_fishing && env.weather_kind == 0u) {
+        constexpr f32 kWindIntensity = 0.24f;
+        env.weather_intensity = wind == WindMode::On ? kWindIntensity : 0.0f;
+        if (wind == WindMode::Reduced) env.weather_intensity = kWindIntensity * 0.5f;
+    }
+}
+} // namespace
+void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services, const EmitFrameContext& ctx,
+                                           const EnhancementPolicy& policy, const PageProjection& view) {
+    const auto& page = ctx.page;
+    const auto& fe = page.has_field_env ? page.field_env : ctx.last_field_env;
+    const f32 vwf = static_cast<f32>(view.vw);
+    const f32 vhf = static_cast<f32>(view.vh);
     sdk::SceneEnvironment env = MakeNeutralEnv(page.clear_color);
-    env.sun_direction = {0.35f, 0.85f, 0.40f};
-    env.sun_color = {1.0f, 0.96f, 0.88f, 1.0f};
-    env.time_of_day = 12.0f;
-    env.widescreen_mode = (policy.widescreen && widescreen_active) ? 1u : 0u;
-    env.warp_epoch = warp_epoch;
+    constexpr sdk::Float3 kDefaultSunDirection{0.35f, 0.85f, 0.40f};
+    constexpr sdk::ColorRGBA kDefaultSunColor{1.0f, 0.96f, 0.88f, 1.0f};
+    constexpr f32 kNoon = 12.0f;
+    env.sun_direction = kDefaultSunDirection;
+    env.sun_color = kDefaultSunColor;
+    env.time_of_day = kNoon;
+    env.widescreen_mode = (policy.widescreen && view.widescreen_active) ? 1u : 0u;
+    env.warp_epoch = ctx.warp_epoch;
 
-    m_flush_lights.clear();
     m_flush_casters.clear();
     m_flush_cues.clear();
     PushVisualDiagBindings(services, policy);
 
-    if (policy.hd_lighting && !policy.IsVanilla() && page.has_field_env &&
-        (fe.region != SceneDefault || fe.light_atlas != SceneAtlasCommon)) {
+    const bool enhanced = policy.hd_lighting && !policy.IsVanilla() && page.has_field_env;
+    if (enhanced && (fe.region != SceneDefault || fe.light_atlas != SceneAtlasCommon)) {
         env.hd_lighting = m_diag.lighting_enabled;
         env.tonemap = sdk::kTonemapPbrNeutral;
         const bool spell_active = (fe.battle_visual_flags & SceneBattleVisSpellActive) != 0u;
         const BiomeLightingProfile biome = ResolveBiomeLightingProfile(fe);
-        env.interior = biome.interior;
-        if ((fe.flags & SceneEnvFlagHasClock) != 0u) {
-            env.time_of_day = std::fmod(static_cast<f32>(fe.clock_tick) * 24.0f / 86400.0f, 24.0f);
-        }
-        const f32 sun_yaw = std::isfinite(fe.cam_yaw) ? fe.cam_yaw : 0.6f;
-        constexpr f32 kSunHorizontal = 0.48f;
-        constexpr f32 kBattleSunDepth = 0.42f;
-        const f32 raw_sun_z = std::sin(sun_yaw) * kSunHorizontal;
-        const f32 sun_z = biome.sun_min_z > 0.0f
-                              ? std::max(biome.sun_min_z, std::abs(std::sin(sun_yaw)) * kBattleSunDepth)
-                              : raw_sun_z;
-        env.sun_direction = {std::cos(sun_yaw) * kSunHorizontal, biome.sun_elevation, sun_z};
 
-        const bool auto_fishing = (fe.region == SceneWater && fe.area_id == 0u && fe.light_atlas == SceneAtlasCommon &&
-                                   fe.combatant_count == 0u);
-        const bool paused_menu = (fe.flags & SceneEnvFlagPaused) != 0u;
-
-        env.ambient_color = biome.ambient;
-        env.sun_color = biome.sun;
-        constexpr u8 kFishingPhase = 8u;
-        env.presentation_phase = auto_fishing ? kFishingPhase : biome.phase;
-        if (biome.weather_kind != 0u) {
-            env.weather_kind = biome.weather_kind;
-            env.weather_intensity = (m_diag.wind_mode == WindMode::Off) ? 0.0f : biome.weather_intensity;
-        }
-        if (paused_menu) env.presentation_phase = 5u;
-        if (m_phase_override != kAutoPresentationPhase) env.presentation_phase = m_phase_override;
-
-        const bool is_fishing = (env.presentation_phase == kFishingPhase);
-        if (!env.interior && !paused_menu && !is_fishing && env.weather_kind == 0u) {
-            env.weather_intensity =
-                (m_diag.wind_mode == WindMode::On) ? 0.24f : (m_diag.wind_mode == WindMode::Reduced ? 0.12f : 0.0f);
-        }
-
+        ApplySunlight(env, fe, biome);
+        ApplyWeather(env, fe, biome, m_diag.wind_mode, m_phase_override);
+        const bool is_fishing = env.presentation_phase == static_cast<u8>(sdk::PresentationPhase::Fishing);
         if (m_diag.lighting_enabled && !is_fishing && spell_active && (fe.flags & SceneEnvFlagNoEffectLight) == 0u) {
-            const SpellEmitContext sctx{page, fe, vwf, vhf, wide_margin, vis_w, base_h, frame_counter};
+            const SpellEmitContext sctx{page, fe, view, m_flush_meshes, m_flush_meta, vwf, vhf, ctx.frame_counter};
             EmitActiveSpellEffects(sctx, m_flush_lights, m_flush_cues, m_last_spell_cue_frame,
                                    m_last_spell_cue_ability);
         }
@@ -938,12 +1067,12 @@ void SceneEmitter::SubmitEnvironmentAndAux(const sdk::HostServiceTable& services
     if (services.render->set_environment != nullptr) (void)services.render->set_environment(services.host, &env);
     (void)sdk::SubmitLocalLights(&services, m_flush_lights);
     (void)sdk::SubmitShadowCasters(&services, m_flush_casters);
-    const bool emit_auras = policy.hd_lighting && !policy.IsVanilla() && m_diag.lighting_enabled &&
-                            page.has_field_env && fe.region != SceneDefault && fe.region != SceneWater &&
-                            (fe.flags & SceneEnvFlagPaused) == 0u;
+    const bool emit_auras = enhanced && m_diag.lighting_enabled && fe.region != SceneDefault &&
+                            fe.region != SceneWater && (fe.flags & SceneEnvFlagPaused) == 0u;
     if (emit_auras && page.aura_count != 0u) {
-        SubmitAuraPage(services, page, wide_margin, vis_w, base_h);
+        SubmitAuraPage(services, page, view.wide_margin, view.vis_w, view.base_hf);
     }
+    AppendWeatherMotion(services, env, fe, view.vis_w, view.base_hf, m_flush_cues);
     (void)sdk::SubmitVfxCues(&services, m_flush_cues);
 }
 
@@ -993,13 +1122,16 @@ void SceneEmitter::SmoothSupports(u64 tick) {
             const auto& b = support.common[1];
             if (std::abs(a.y - b.y) > std::abs(a.x - b.x)) support.row = std::max(a.y, b.y);
         }
+        if (support.row == std::numeric_limits<f32>::lowest()) support.row = support.origin;
         support.tick = tick;
         support.offset = support.row - support.origin;
         if (const auto prev = m_last_support.find(id); prev != m_last_support.end() &&
                                                        support.tick >= prev->second.tick && support.origin != 0.0f &&
                                                        std::abs(support.offset - prev->second.offset) < kPoseCutRows) {
             const auto dt = static_cast<f32>(support.tick - prev->second.tick);
-            support.offset = std::lerp(prev->second.offset, support.offset, 1.0f - std::exp(-dt / kTrimTauFrames));
+            const f32 smoothed = std::lerp(prev->second.offset, support.offset, 1.0f - std::exp(-dt / kTrimTauFrames));
+            // A filtered contact cannot trail below the current boot as the pose lifts.
+            support.offset = support.faces == 0u ? std::min(smoothed, support.offset) : smoothed;
             support.row = support.origin + support.offset;
         }
     }
@@ -1124,12 +1256,526 @@ f32 SceneEmitter::SupportDepth(u64 shadow_owner, u64 owner, f32 depth) const {
     return OwnerDepth(owner, depth);
 }
 
+namespace {
+using visuals::FixtureCell;
+using visuals::FixtureMount;
+using visuals::Lamp;
+
+std::span<const FixtureCell> FieldFixtures(const DisplayPageBuffer& page, bool enabled) noexcept {
+    const auto& env = page.field_env;
+    if (!enabled || !page.has_field_env || (env.flags & SceneEnvFlagNoEffectLight) != 0u || env.region == SceneBattle ||
+        env.region == SceneOutdoorBattle || env.region == SceneWater || env.region == SceneMap ||
+        env.battle_visual_flags != 0u)
+        return {};
+    const u16 atlas = env.region == SceneCamp ? static_cast<u16>(SceneAtlasCamp) : env.light_atlas;
+    return visuals::FixtureCells(atlas);
+}
+
+bool BlackVertex(const RecordedVertex& v) noexcept {
+    return std::max({v.r, v.g, v.b}) == 0u;
+}
+
+bool VisibleTexel(u16 texel, const RecordedPrim& p, const TexturePass& pass) noexcept {
+    constexpr u16 kStp = 0x8000u;
+    return texel != 0u && (!p.semi || pass.semi_flag == ((texel & kStp) != 0u));
+}
+
+bool LitFixtureTexel(Lamp lamp, u16 texel, FixtureMount mount = FixtureMount::Surface) noexcept {
+    constexpr u32 kChannel = 31u;
+    constexpr u32 kGreenShift = 5u;
+    constexpr u32 kBlueShift = 10u;
+    constexpr u32 kFlameRed = 24u;
+    constexpr u32 kFlameGreen = 10u;
+    constexpr u32 kSignalRed = 22u;
+    constexpr u32 kCoolPeak = 16u;
+    constexpr u32 kSeparation = 4u;
+    const u32 color = texel;
+    const u32 r = color & kChannel;
+    const u32 g = (color >> kGreenShift) & kChannel;
+    const u32 b = (color >> kBlueShift) & kChannel;
+    // Additive campfire cores are near white in RGB555, unlike the opaque hearth embers.
+    constexpr u32 kFireRed = 20u;
+    if (mount == FixtureMount::Campfire) return r >= kFireRed && r > g && g >= b;
+    switch (lamp) {
+    case Lamp::Flame:
+        return r >= kFlameRed && g >= kFlameGreen && r > g && g >= b + kSeparation;
+    case Lamp::Red:
+        return r >= kSignalRed && r > 2u * std::max(g, b);
+    case Lamp::Cyan:
+        return std::min(g, b) >= kCoolPeak && std::min(g, b) > r + kSeparation;
+    case Lamp::Violet:
+        return b >= kCoolPeak && b >= r + 2u && r >= g;
+    }
+    return false;
+}
+
+struct FixtureLight {
+    u64 owner;
+    const FixtureCell* cell;
+    f32 x, y, depth;
+    u32 count;
+    bool lit;
+
+    sdk::LocalLight Project(const PageProjection& view, std::span<const sdk::MeshDraw> meshes,
+                            std::span<const sdk::DrawMeta> meta) const noexcept {
+        const f32 weight = 1.0f / static_cast<f32>(count);
+        // Transparent glass and additive flame panels illuminate the surface behind them.
+        const bool receiver_depth = cell->lamp == Lamp::Violet || cell->mount == FixtureMount::Campfire;
+        const sdk::Float3 anchor{x * weight, y * weight, CameraDepth(depth * weight)};
+        const f32 camera_z = receiver_depth ? FloorDepth(view, meshes, meta, anchor) : anchor.z;
+        const auto pos = WorldAtDepth(anchor.x, anchor.y, camera_z, view.focals, view.cam_basis);
+        // Tint and reach are independent of facet count. Only fire uses the world's flame flicker.
+        auto light = visuals::FixtureProfile(cell->lamp);
+        constexpr f32 kBonfireReach = 1.65f;
+        constexpr f32 kWickReach = 0.62f;
+        constexpr f32 kWickIntensity = 0.50f;
+        if (cell->mount == FixtureMount::Campfire) light.radius *= kBonfireReach;
+        if (cell->mount == FixtureMount::Candle || cell->mount == FixtureMount::Sconce) {
+            light.radius *= kWickReach;
+            light.intensity *= kWickIntensity;
+        }
+        light.x = pos.x;
+        light.y = pos.y;
+        light.z = pos.z;
+        light.radius *= camera_z / view.focals.half_focal_y;
+        return light;
+    }
+};
+
+bool InsideFixture(const FixtureCell& cell, const RecordedPrim& prim, std::span<const RecordedVertex> vertices) {
+    if (vertices.size() < kTriangleVertices || cell.page != prim.tpage || cell.clut != prim.clut ||
+        cell.semi != prim.semi)
+        return false;
+    const auto [left, right] = std::ranges::minmax_element(vertices, {}, &RecordedVertex::u);
+    const auto [top, bottom] = std::ranges::minmax_element(vertices, {}, &RecordedVertex::v);
+    return visuals::FixtureMatchesBounds(cell, left->u, top->v, right->u, bottom->v);
+}
+
+bool VisibleFixturePoint(const PageProjection& view, const sdk::ScissorRect& clip, f32 x, f32 y) noexcept {
+    const bool visible = x >= 0.0f && x < 1.0f && y >= 0.0f && y < 1.0f;
+    if (!visible) return false;
+    const auto px = static_cast<i32>(x * static_cast<f32>(view.scissor_w));
+    const auto py = static_cast<i32>(y * static_cast<f32>(view.vh));
+    return !clip.enabled || (px >= clip.x && px < clip.x + clip.w && py >= clip.y && py < clip.y + clip.h);
+}
+
+} // namespace
+
+struct SceneEmitter::PageBatch {
+    SceneEmitter& emitter;
+    const sdk::HostServiceTable& services;
+    VramTextureCache& vram;
+    const DisplayPageBuffer& page;
+    const PageProjection& view;
+    const SpriteCompositionRegistry* composition;
+    u64 frame_counter;
+    bool hd_lighting;
+    bool precise_geometry;
+
+    std::span<const FixtureCell> cells;
+    static constexpr usize kMaxFixtures = 8u;
+    std::array<FixtureLight, kMaxFixtures> fixtures{};
+    usize fixture_count = 0u;
+
+    // STP subpasses and crossed panels can share a lamp. Keep one source per model,
+    // even when a crystal is drawn as dozens of individually sorted facets.
+    void AddFixture(u64 owner, const FixtureCell& cell, sdk::Float3 point, bool lit) {
+        auto active = std::span{fixtures}.first(fixture_count);
+        auto it = std::ranges::find(active, owner, &FixtureLight::owner);
+        if (it != active.end()) {
+            it->x += point.x;
+            it->y += point.y;
+            it->depth += point.z;
+            it->lit |= lit;
+            ++it->count;
+        } else if (fixture_count < fixtures.size()) {
+            fixtures[fixture_count++] = {owner, &cell, point.x, point.y, point.z, 1u, lit};
+        }
+    }
+
+    void SampleFixture(const PrimDraw& draw, const TexturePass& pass, const FixtureCell& cell, const RecordedVertex& a,
+                       const RecordedVertex& b, const RecordedVertex& c) {
+        const auto& p = draw.prim;
+        const f32 area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        if (!(std::abs(area) >= 1.0f)) return;
+        if (!p.raw_tex && BlackVertex(a) && BlackVertex(b) && BlackVertex(c)) return;
+        const f32 x = ((a.x + b.x + c.x) / 3.0f + view.wide_margin) / view.vis_w;
+        const f32 y = (a.y + b.y + c.y) / (3.0f * view.base_hf);
+        if (!VisibleFixturePoint(view, draw.scissor, x, y)) return;
+        const u16 texel = vram.SampleTexelRgb555(p.tpage, p.clut, p.twin, (a.u + b.u + c.u) / 3.0f,
+                                                 (a.v + b.v + c.v) / 3.0f, p.painted_shadow);
+        if (!VisibleTexel(texel, p, pass)) return;
+        // A wick moves inside a fixed mount. On glass, only the amethyst facets contribute.
+        const bool lit = LitFixtureTexel(cell.lamp, texel);
+        if (cell.lamp == Lamp::Violet && !lit) return;
+        const f32 vz = emitter.OwnerDepth(p.owner_name, draw.bounds.avg_vz);
+        AddFixture(ShadowOwner(p), cell, {x, y, MapViewZToDepthNdc(vz, draw.fallback_depth)}, lit);
+    }
+
+    // The crossed fire planes sample different animation frames. The flame core can
+    // be dark for one frame, so check the wick neighborhood without moving the mount.
+    bool WickLit(const RecordedPrim& p, const TexturePass& pass, FixtureMount mount, f32 u, f32 v) const {
+        constexpr i32 kHalfWidth = 2;
+        const f32 center_u = std::round(u);
+        const f32 center_v = std::round(v);
+        for (i32 row = -kHalfWidth; row <= kHalfWidth; ++row) {
+            for (i32 col = -kHalfWidth; col <= kHalfWidth; ++col) {
+                const auto texel = vram.SampleTexelRgb555(p.tpage, p.clut, p.twin, center_u + static_cast<f32>(col),
+                                                          center_v + static_cast<f32>(row), p.painted_shadow);
+                if (VisibleTexel(texel, p, pass) && LitFixtureTexel(Lamp::Flame, texel, mount)) return true;
+            }
+        }
+        return false;
+    }
+
+    void SampleWick(const PrimDraw& draw, const TexturePass& pass, const FixtureCell& cell,
+                    std::span<const RecordedVertex> vertices) {
+        const auto& p = draw.prim;
+        if (vertices.size() != kQuadVertices) return;
+        const auto& a = vertices.front();
+        const auto& b = vertices[1];
+        const auto& c = vertices[2];
+        const auto& d = vertices.back();
+        if (!p.raw_tex && std::ranges::all_of(vertices, BlackVertex)) return;
+        const f32 area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        if (!(std::abs(area) >= 1.0f) || a.v != b.v || c.v != d.v || a.u != c.u || b.u != d.u) return;
+        const f32 mount = visuals::FixtureMountV(cell);
+        const f32 down = a.v < c.v ? mount : 1.0f - mount;
+        const f32 x = (0.5f * std::lerp(a.x + b.x, c.x + d.x, down) + view.wide_margin) / view.vis_w;
+        const f32 y = 0.5f * std::lerp(a.y + b.y, c.y + d.y, down) / view.base_hf;
+        if (!VisibleFixturePoint(view, draw.scissor, x, y)) return;
+        if (!WickLit(p, pass, cell.mount, 0.5f * (a.u + b.u), std::lerp(a.v, c.v, down))) return;
+        const f32 vz = emitter.OwnerDepth(p.owner_name, draw.bounds.avg_vz);
+        // Manor sconces are individual tiles. Model faces share one high-word identity.
+        const u64 owner = cell.mount == FixtureMount::Sconce ? p.owner_name : ShadowOwner(p);
+        AddFixture(owner, cell, {x, y, MapViewZToDepthNdc(vz, draw.fallback_depth)}, true);
+    }
+
+    void CollectFixture(const PrimDraw& draw, const TexturePass& pass) {
+        const auto& p = draw.prim;
+        if (cells.empty() || !p.owner_raised || draw.is_actor || !p.textured ||
+            p.bucket != psx::DrawBucket::FieldScene || p.twin != psx::GPURegisters::kDefaultWindow ||
+            p.owner_name == 0u)
+            return;
+        const auto vertices = std::span{page.vertices}.subspan(p.first_vertex, p.vertex_count);
+        for (const auto& cell : cells) {
+            if (!InsideFixture(cell, p, vertices)) continue;
+            if (cell.mount != FixtureMount::Sconce && ShadowOwner(p) == 0u) return;
+            if (visuals::HasWick(cell.mount)) {
+                SampleWick(draw, pass, cell, vertices);
+                return;
+            }
+            SampleFixture(draw, pass, cell, vertices[0], vertices[1], vertices[2]);
+            if (vertices.size() == kQuadVertices)
+                SampleFixture(draw, pass, cell, vertices[2], vertices[1], vertices.back());
+            return;
+        }
+    }
+
+    void EmitFixtures() {
+        auto active = std::span{fixtures}.first(fixture_count);
+        std::ranges::sort(active, {}, &FixtureLight::owner);
+        for (const auto& fixture : active) {
+            if (fixture.lit)
+                emitter.m_flush_lights.push_back(fixture.Project(view, emitter.m_flush_meshes, emitter.m_flush_meta));
+        }
+    }
+
+    MeshBatchSlice& BeginPass(const PrimDraw& draw, const TexturePass& pass, const sdk::DrawMeta& meta) {
+        const auto& scissor = draw.scissor;
+        const u32 layer = draw.layer;
+        const auto [tex_id, blend, semi_flag, abr_mode, alpha] = pass;
+        const bool can_merge = !emitter.m_flush_slices.empty() && emitter.m_flush_slices.back().proto.layer == layer &&
+                               emitter.m_flush_slices.back().proto.texture_id == tex_id &&
+                               emitter.m_flush_slices.back().proto.blend == blend &&
+                               emitter.m_flush_slices.back().proto.semi_transparent == semi_flag &&
+                               emitter.m_flush_slices.back().proto.abr_mode == abr_mode &&
+                               SameScissor(emitter.m_flush_slices.back().proto.scissor, scissor) &&
+                               SameMetaClass(emitter.m_flush_slices.back().meta, meta);
+        if (!can_merge) {
+            emitter.m_flush_slices.push_back(MeshBatchSlice{
+                .vertex_offset = emitter.m_flush_vertices.size(),
+                .index_offset = emitter.m_flush_indices.size(),
+                .proto = sdk::MeshDraw{.texture_id = tex_id,
+                                       .layer = layer,
+                                       .blend = blend,
+                                       .depth_write = WritesSceneDepth(layer, blend, semi_flag, meta, hd_lighting),
+                                       .abr_mode = abr_mode,
+                                       .semi_transparent = semi_flag,
+                                       .scissor = scissor},
+                .meta = meta,
+            });
+        }
+        return emitter.m_flush_slices.back();
+    }
+
+    void AppendQuadIndices(MeshBatchSlice& slice, u32 base) {
+        auto indices = ::core::QuadTriangleIndices(::core::QuadOrder::Strip);
+        std::array<u32, ::core::kQuadTriangleIndexCount> adjusted{};
+        std::ranges::transform(indices, adjusted.begin(), [base](u16 index) { return base + index; });
+        emitter.m_flush_indices.insert(emitter.m_flush_indices.end(), adjusted.begin(), adjusted.end());
+        slice.index_count += ::core::kQuadTriangleIndexCount;
+    }
+
+    void AppendPrimitive(const PrimDraw& draw, const TexturePass& pass) {
+        CollectFixture(draw, pass);
+        auto& slice = BeginPass(draw, pass, draw.meta);
+        const auto& prim = draw.prim;
+        const auto& meta = draw.meta;
+        const bool precise = precise_geometry && !draw.ui_bucket && (!draw.is_actor || prim.owner_anchored) &&
+                             !draw.expand_wide_fade && prim.scene_layer != psx::SceneLayer::Overlay;
+        const u32 local_base = static_cast<u32>(emitter.m_flush_vertices.size() - slice.vertex_offset);
+        const sdk::Float3 normal = (meta.render_class == static_cast<u8>(sdk::RenderClass::Actor))
+                                       ? sdk::Float3{0.0f, 0.35f, 0.94f}
+                                       : sdk::Float3{0.0f, 1.0f, 0.0f};
+
+        for (u8 i = 0u; i < prim.vertex_count; ++i) {
+            const RecordedVertex& rv = page.vertices[static_cast<usize>(prim.first_vertex) + i];
+            const f32 y = rv.y + (precise ? rv.sub_y : 0.0f);
+            f32 sx = (rv.x + (precise ? rv.sub_x : 0.0f) + view.wide_margin) / view.vis_w;
+            if (draw.expand_wide_fade) {
+                if (rv.x <= 1.0f)
+                    sx = 0.0f;
+                else if (rv.x >= view.base_wf - 1.0f)
+                    sx = 1.0f;
+            }
+            const f32 eff_vz = ((meta.flags & contract::kDrawMetaFlagScreenSupport) != 0u &&
+                                meta.render_class == static_cast<u8>(sdk::RenderClass::Actor))
+                                   ? emitter.SupportDepth(ShadowOwner(prim), prim.owner_name, rv.view_z)
+                                   : emitter.OwnerDepth(prim.owner_name, rv.view_z);
+            const sdk::Float3 world_pos = UnprojectScreenToWorld(
+                sx, y / view.base_hf, MapViewZToDepthNdc(eff_vz, draw.fallback_depth), view.focals, view.cam_basis);
+            const f32 inv_col = prim.textured ? (1.0f / 128.0f) : (1.0f / 255.0f);
+            const sdk::ColorRGBA col =
+                (prim.textured && prim.raw_tex)
+                    ? sdk::ColorRGBA{1.0f, 1.0f, 1.0f, pass.alpha}
+                    : sdk::ColorRGBA{static_cast<f32>(rv.r) * inv_col, static_cast<f32>(rv.g) * inv_col,
+                                     static_cast<f32>(rv.b) * inv_col, pass.alpha};
+            const sdk::Float2 uv =
+                prim.textured ? sdk::Float2{rv.u * kInvPageDim, rv.v * kInvPageDim} : sdk::Float2{0.5f, 0.5f};
+            emitter.m_flush_vertices.push_back(sdk::MeshVertex{world_pos, uv, col, normal});
+        }
+
+        if (prim.vertex_count == kTriangleVertices) {
+            emitter.m_flush_indices.insert(emitter.m_flush_indices.end(),
+                                           {local_base, local_base + 1u, local_base + 2u});
+            slice.index_count += kTriangleVertices;
+        } else {
+            AppendQuadIndices(slice, local_base);
+        }
+        slice.vertex_count += prim.vertex_count;
+    }
+    bool ResolveParts(const PrimDraw& draw, psx::HiddenSlots hidden) {
+        const auto& prim = draw.prim;
+        if (!composition || !draw.is_actor || !prim.textured || draw.ui_bucket || prim.vertex_count != kQuadVertices ||
+            prim.sprite_meta_idx >= page.sprite_metas.size())
+            return false;
+        const auto& bounds = draw.bounds;
+        const auto& sm = page.sprite_metas[prim.sprite_meta_idx];
+        const auto& v0 = page.vertices[prim.first_vertex];
+        const auto& v1 = page.vertices[prim.first_vertex + 1u];
+        const auto& v2 = page.vertices[prim.first_vertex + 2u];
+        const f32 tr = prim.raw_tex ? 1.0f : (static_cast<f32>(v0.r) / 128.0f);
+        const f32 tg = prim.raw_tex ? 1.0f : (static_cast<f32>(v0.g) / 128.0f);
+        const f32 tb = prim.raw_tex ? 1.0f : (static_cast<f32>(v0.b) / 128.0f);
+        const f32 owner_vz = emitter.OwnerDepth(prim.owner_name, bounds.avg_vz);
+        const SpriteComposeContext comp_ctx{
+            .state = sm.state,
+            .owner_name = prim.owner_name,
+            .tpage = prim.tpage,
+            .clut = prim.clut,
+            .parent_w = static_cast<i16>(std::lround(std::max(1.0f, bounds.max_lx - bounds.min_lx))),
+            .parent_h = static_cast<i16>(std::lround(std::max(1.0f, bounds.max_ly - bounds.min_ly))),
+            .flipped_x = (v1.u < v0.u),
+            .flipped_y = (v2.v < v0.v),
+            .vanilla = false,
+            .entity = SpriteEntityAttributes{
+                .owner_name = prim.owner_name,
+                .tpage = prim.tpage,
+                .clut = prim.clut,
+                .tint_r = tr,
+                .tint_g = tg,
+                .tint_b = tb,
+                .hit_flash = std::clamp((std::max({tr, tg, tb}) - 1.05f) * 0.85f, 0.0f, 1.0f),
+                .fade_alpha = prim.semi ? SemiAbrEffectiveAlpha(draw.abr) : 1.0f,
+                .view_z = owner_vz,
+                .support_y = prim.support_y,
+                .battle_role = prim.battle_role,
+                .flipped_x = (v1.u < v0.u),
+                .flipped_y = (v2.v < v0.v),
+                .painted_shadow = hidden,
+            }};
+        composition->Resolve(comp_ctx, emitter.m_resolved_comp);
+
+        return !emitter.m_resolved_comp.parts.empty() || emitter.m_resolved_comp.suppress_parent;
+    }
+
+    void AppendPart(const PrimDraw& draw, const ComposedSpritePart& part, u64 texture_id) {
+        auto part_meta = draw.meta;
+        if ((part.inherit_flags & kSpriteInheritShadow) == 0u) {
+            part_meta.flags &= static_cast<u8>(~(contract::kDrawMetaFlagScreenSupport | sdk::kDrawMetaFlagGrounded));
+        }
+        auto& s = BeginPass(draw, {texture_id}, part_meta);
+        const u32 lb = static_cast<u32>(emitter.m_flush_vertices.size() - s.vertex_offset);
+        const f32 x0 = draw.bounds.min_lx + part.draw_x;
+        const f32 y0 = draw.bounds.min_ly + part.draw_y;
+        const f32 x1 = x0 + static_cast<f32>(part.w);
+        const f32 y1 = y0 + static_cast<f32>(part.h);
+        const f32 u0 = static_cast<f32>(part.flipped_x ? (part.u + part.w) : part.u) * kInvPageDim;
+        const f32 u1 = static_cast<f32>(part.flipped_x ? part.u : (part.u + part.w)) * kInvPageDim;
+        const f32 v0 = static_cast<f32>(part.flipped_y ? (part.v + part.h) : part.v) * kInvPageDim;
+        const f32 v1 = static_cast<f32>(part.flipped_y ? part.v : (part.v + part.h)) * kInvPageDim;
+        const f32 fl = std::clamp(part.hit_flash, 0.0f, 1.0f);
+        const sdk::ColorRGBA c{part.tint_r + (1.0f - part.tint_r) * fl, part.tint_g + (1.0f - part.tint_g) * fl,
+                               part.tint_b + (1.0f - part.tint_b) * fl, std::clamp(part.alpha, 0.0f, 1.0f)};
+        const f32 d_ndc =
+            std::clamp(MapViewZToDepthNdc(part.view_z, draw.fallback_depth) - static_cast<f32>(part.z_bias) * 1e-4f,
+                       kMinDepthNdc, kMaxDepthNdc);
+        const sdk::Float3 n{0.0f, 0.35f, 0.94f};
+        const std::array<std::pair<sdk::Float2, sdk::Float2>, 4u> corners{{
+            {{x0, y0}, {u0, v0}},
+            {{x1, y0}, {u1, v0}},
+            {{x0, y1}, {u0, v1}},
+            {{x1, y1}, {u1, v1}},
+        }};
+        for (const auto& [xy, uv] : corners) {
+            emitter.m_flush_vertices.push_back(
+                {UnprojectScreenToWorld((xy.x + view.wide_margin) / view.vis_w, xy.y / view.base_hf, d_ndc, view.focals,
+                                        view.cam_basis),
+                 uv, c, n});
+        }
+        AppendQuadIndices(s, lb);
+        s.vertex_count += kQuadVertices;
+    }
+
+    void AppendParts(const PrimDraw& draw, psx::SpriteLayer layer) {
+        const auto& prim = draw.prim;
+        for (const auto& part : emitter.m_resolved_comp.parts) {
+            if (part.layer != layer || !part.w || !part.h) continue;
+            const auto slot = vram.ResolveTexture(services, part.tpage, part.clut, prim.twin, StpMaskMode::AllOpaque,
+                                                  part.painted_shadow, frame_counter);
+            if (slot) AppendPart(draw, part, slot->tex_id);
+        }
+    }
+
+    void AppendParent(const PrimDraw& draw, psx::HiddenSlots hidden) {
+        const auto& prim = draw.prim;
+        const auto resolve = [&](StpMaskMode mode) {
+            return vram.ResolveTexture(services, prim.tpage, prim.clut, prim.twin, mode, hidden, frame_counter);
+        };
+        const auto translucent = [&](u64 id) {
+            return TexturePass{id, MapAbrToBlend(draw.abr), true, draw.abr, SemiVertexAlpha(draw.abr)};
+        };
+        if (!prim.textured) {
+            AppendPrimitive(draw, prim.semi ? translucent(kWhiteTextureId)
+                                            : TexturePass{kWhiteTextureId, sdk::kBlendAlpha, false, draw.abr});
+            return;
+        }
+        if (!prim.semi) {
+            if (const auto slot = resolve(StpMaskMode::AllOpaque)) AppendPrimitive(draw, {slot->tex_id});
+            return;
+        }
+        const auto blended = resolve(StpMaskMode::Stp1Only);
+        if (!blended) return;
+        if (blended->has_stp0) {
+            if (const auto opaque = resolve(StpMaskMode::Stp0Only)) AppendPrimitive(draw, {opaque->tex_id});
+        }
+        if (blended->has_stp1) AppendPrimitive(draw, translucent(blended->tex_id));
+    }
+
+    PrimDraw Prepare(const RecordedPrim& prim, usize index) const {
+        const auto bounds = MeasurePrimitive(prim, page);
+        const u32 layer = hd_lighting && IsFieldReaction(prim, page) ? kLayerInactive
+                                                                     : LayerForPrimitive(prim.bucket, prim.scene_layer);
+        const u8 abr = static_cast<u8>((prim.tpage >> 5u) & 3u);
+        const usize total = page.prims.size();
+        const f32 order = total > 1u ? static_cast<f32>(index) / static_cast<f32>(total - 1u) : 0.0f;
+        constexpr f32 kPainterBack = 0.90f;
+        constexpr f32 kPainterRange = 0.80f;
+        PrimDraw draw{.prim = prim,
+                      .bounds = bounds,
+                      .layer = layer,
+                      .abr = abr,
+                      .ui_bucket = layer >= kLayerInactive,
+                      .is_actor = prim.owner_anchored || prim.owner_sprite || prim.battle_role != 0u,
+                      .is_additive_effect = layer < kLayerInactive && prim.semi && abr == 1u,
+                      .expand_wide_fade = CoversWideViewport(prim, bounds, view),
+                      .fallback_depth = kPainterBack - order * kPainterRange,
+                      .scissor = ResolvePrimScissor(prim, view),
+                      .meta = {}};
+        draw.meta = BuildPrimDrawMeta(draw, view, page);
+        if (hd_lighting) emitter.SetShadowMeta(draw.meta, prim, view.base_hf);
+        return draw;
+    }
+
+    void AppendBackground(const EmitFrameContext& ctx) {
+        const i32 bg_src_x = page.prims.empty() ? ctx.gpu.disp_x : 0;
+        const i32 bg_src_y = page.prims.empty() ? ctx.gpu.disp_y : page.origin_y;
+        if ((page.has_direct_vram_bg || page.prims.empty()) &&
+            vram.UploadDisplayTexture(services, false, bg_src_x, bg_src_y, view.base_w, view.base_h)) {
+            const u32 bg_layer = (page.prims.empty() && !page.has_field_env) ? kLayerGameUi : 0u;
+            emitter.m_flush_sprites.push_back(MakeScreenQuadSprite(
+                view.wide_margin / view.vis_w, view.base_wf / view.vis_w, kDisplayVramTextureId, bg_layer));
+        }
+    }
+
+    void AppendPage(bool projected, bool suppress_native_ui) {
+        auto next = projected ? page.projected_ui.begin() : page.projected_ui.end();
+        const bool replace_shadows = hd_lighting && sdk::SupportsShadowCasters(&services);
+        for (usize index = 0; index < page.prims.size(); ++index) {
+            if (next != page.projected_ui.end() && *next == index) {
+                ++next;
+                continue;
+            }
+            const auto& prim = page.prims[index];
+            if (prim.vertex_count < kTriangleVertices || prim.vertex_count > kQuadVertices ||
+                prim.first_vertex > page.vertices.size() ||
+                prim.vertex_count > page.vertices.size() - prim.first_vertex)
+                continue;
+            if (suppress_native_ui && IsNativeUI(prim)) continue;
+            const auto draw = Prepare(prim, index);
+            const auto hidden = replace_shadows ? prim.painted_shadow : psx::HiddenSlots{};
+            if (!ResolveParts(draw, hidden)) {
+                AppendParent(draw, hidden);
+                continue;
+            }
+            AppendParts(draw, psx::SpriteLayer::Behind);
+            if (!emitter.m_resolved_comp.suppress_parent) AppendParent(draw, hidden);
+            AppendParts(draw, psx::SpriteLayer::Replace);
+            AppendParts(draw, psx::SpriteLayer::Front);
+            AppendParts(draw, psx::SpriteLayer::Overlay);
+        }
+    }
+};
+
+void SceneEmitter::FinalizeMeshes() {
+    m_flush_meshes.reserve(m_flush_slices.size());
+    m_flush_meta.reserve(m_flush_slices.size());
+    for (const auto& slice : m_flush_slices) {
+        if (slice.vertex_count == 0u || slice.index_count == 0u) continue;
+        sdk::MeshDraw draw = slice.proto;
+        draw.vertices = m_flush_vertices.data() + slice.vertex_offset;
+        draw.vertex_count = slice.vertex_count;
+        draw.indices = m_flush_indices.data() + slice.index_offset;
+        draw.index_count = slice.index_count;
+        m_flush_meshes.push_back(draw);
+        m_flush_meta.push_back(slice.meta);
+    }
+}
+
+const SpriteCompositionRegistry* SceneEmitter::ActiveComposition(const EnhancementPolicy& policy) const {
+    if (!policy.sprite_composition || !m_diag.sprite_extensions_enabled) return nullptr;
+    const auto* registry = m_sprite_registry ? m_sprite_registry : &ActiveSpriteCompositionRegistry();
+    return registry->IsEnabled() && registry->RuleCount() > 0u ? registry : nullptr;
+}
+
 void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramTextureCache& vram,
                                  const EmitFrameContext& ctx) {
     if (!sdk::SupportsRender(&services)) return;
     const u32 vw = ctx.viewport_w > 0u ? ctx.viewport_w : 1280u;
     const u32 vh = ctx.viewport_h > 0u ? ctx.viewport_h : 720u;
 
+    m_flush_lights.clear();
     m_flush_vertices.clear();
     m_flush_indices.clear();
     m_flush_slices.clear();
@@ -1154,315 +1800,35 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
     DisplayPageBuffer& page = ctx.page;
     page.dirty_since_present = false;
 
-    const i32 base_w = ctx.gpu.disp_w > 0 ? ctx.gpu.disp_w : psx::kRetailViewportWidth;
-    const i32 base_h = ctx.gpu.disp_h > 0 ? ctx.gpu.disp_h : psx::GPURegisters::kDefaultHeight;
-    const f32 base_wf = static_cast<f32>(base_w);
-    const f32 base_hf = static_cast<f32>(base_h);
-    const EnhancementPolicy eff_policy = m_diag.vanilla ? kVanillaPolicy : ctx.policy;
-    const bool force_4x3 =
-        !eff_policy.widescreen || (page.has_field_env && (page.field_env.flags & SceneEnvFlagStandard4x3Scene) != 0u);
-    const f32 host_aspect = static_cast<f32>(vw) / static_cast<f32>(vh);
-    const bool wide_viewport = eff_policy.widescreen && host_aspect > (kStandard4x3Aspect * kWidescreenDeadzone);
-    const bool widescreen_active = !force_4x3 && wide_viewport;
-    const f32 effective_aspect = wide_viewport ? host_aspect : kStandard4x3Aspect;
-    const f32 vis_w = wide_viewport ? (base_hf * effective_aspect) : base_wf;
-    const f32 wide_margin = wide_viewport ? (0.5f * (vis_w - base_wf)) : 0.0f;
-    const u32 scissor_w =
-        wide_viewport
-            ? vw
-            : std::min<u32>(
-                  vw, std::max<u32>(1u, static_cast<u32>(std::lround(static_cast<f32>(vh) * kStandard4x3Aspect))));
-
-    if (page.has_field_env &&
-        (page.field_env.area_id != ctx.last_area_id || page.field_env.region != ctx.last_region)) {
-        ctx.last_area_id = page.field_env.area_id;
-        ctx.last_region = page.field_env.region;
-        ++ctx.warp_epoch;
-        ++ctx.camera_cut_epoch;
-    }
-
-    const f32 bridge_pitch = ResolveBridgeCameraPitch(eff_policy, page);
-    const BridgeCameraBasis cam_basis = BuildBridgeCameraBasis(bridge_pitch);
-    const sdk::CameraView cam = MakeScreenCamera(ctx.camera_cut_epoch, wide_viewport, bridge_pitch);
-    if (services.render->set_camera != nullptr) (void)services.render->set_camera(services.host, &cam);
+    const auto& policy = m_diag.vanilla ? kVanillaPolicy : ctx.policy;
+    AdvanceCameraEpoch(ctx);
+    const auto view = ProjectPage(ctx, policy, vw, vh);
+    const auto camera = MakeScreenCamera(ctx.camera_cut_epoch, view.wide_viewport, view.pitch);
+    if (services.render->set_camera) (void)services.render->set_camera(services.host, &camera);
     vram.EnsureWhiteTexture(services);
-
-    const i32 bg_src_x = page.prims.empty() ? ctx.gpu.disp_x : 0;
-    const i32 bg_src_y = page.prims.empty() ? ctx.gpu.disp_y : page.origin_y;
-    if ((page.has_direct_vram_bg || page.prims.empty()) &&
-        vram.UploadDisplayTexture(services, false, bg_src_x, bg_src_y, base_w, base_h)) {
-        const u32 bg_layer = (page.prims.empty() && !page.has_field_env) ? kLayerGameUi : 0u;
-        m_flush_sprites.push_back(
-            MakeScreenQuadSprite(wide_margin / vis_w, base_wf / vis_w, kDisplayVramTextureId, bg_layer));
-    }
-
-    const CameraFocals focals = ComputeCameraHalfFocals(kCameraFocal, effective_aspect);
-    const f32 sx_4x3_min = wide_margin / vis_w;
-    const f32 sx_4x3_max = (base_wf + wide_margin) / vis_w;
-    const usize prim_total = page.prims.size();
-
-    BuildOwnerSupports(vram, ctx, eff_policy.hd_lighting);
-
-    const SpriteCompositionRegistry* active_comp_reg =
-        (eff_policy.sprite_composition && m_diag.sprite_extensions_enabled)
-            ? (m_sprite_registry != nullptr ? m_sprite_registry : &ActiveSpriteCompositionRegistry())
-            : nullptr;
-    const bool compose_sprites =
-        active_comp_reg != nullptr && active_comp_reg->IsEnabled() && active_comp_reg->RuleCount() > 0u;
-
-    const auto ensure_slice = [&](u32 layer, u64 tex_id, u8 blend, bool semi_flag, u8 abr_mode,
-                                  const sdk::ScissorRect& scissor, const sdk::DrawMeta& meta) -> MeshBatchSlice& {
-        const bool can_merge = !m_flush_slices.empty() && m_flush_slices.back().proto.layer == layer &&
-                               m_flush_slices.back().proto.texture_id == tex_id &&
-                               m_flush_slices.back().proto.blend == blend &&
-                               m_flush_slices.back().proto.semi_transparent == semi_flag &&
-                               m_flush_slices.back().proto.abr_mode == abr_mode &&
-                               SameScissor(m_flush_slices.back().proto.scissor, scissor) &&
-                               SameMetaClass(m_flush_slices.back().meta, meta);
-        if (!can_merge) {
-            m_flush_slices.push_back(MeshBatchSlice{
-                .vertex_offset = m_flush_vertices.size(),
-                .index_offset = m_flush_indices.size(),
-                .proto = sdk::MeshDraw{.texture_id = tex_id,
-                                       .layer = layer,
-                                       .blend = blend,
-                                       .depth_write =
-                                           WritesSceneDepth(layer, blend, semi_flag, meta, eff_policy.hd_lighting),
-                                       .abr_mode = abr_mode,
-                                       .semi_transparent = semi_flag,
-                                       .scissor = scissor},
-                .meta = meta,
-            });
-        }
-        return m_flush_slices.back();
+    PageBatch batch{
+        *this,
+        services,
+        vram,
+        page,
+        view,
+        ActiveComposition(policy),
+        ctx.frame_counter,
+        policy.hd_lighting,
+        !policy.IsVanilla() && (services.capability_flags & sdk::kServiceCapPreciseGeometry) != 0u,
+        FieldFixtures(page, policy.hd_lighting && !policy.IsVanilla() && m_diag.lighting_enabled &&
+                                sdk::SupportsLocalLights(&services)),
     };
-
-    const auto append_prim_pass = [&](const RecordedPrim& prim, u64 tex_id, u8 blend, bool semi_flag, u8 abr_mode,
-                                      f32 alpha_val, u32 layer, const sdk::ScissorRect& scissor,
-                                      const sdk::DrawMeta& meta, f32 fallback_depth, bool expand_wide_fade) {
-        auto& slice = ensure_slice(layer, tex_id, blend, semi_flag, abr_mode, scissor, meta);
-        const u32 local_base = static_cast<u32>(m_flush_vertices.size() - slice.vertex_offset);
-        const sdk::Float3 normal = (meta.render_class == static_cast<u8>(sdk::RenderClass::Actor))
-                                       ? sdk::Float3{0.0f, 0.35f, 0.94f}
-                                       : sdk::Float3{0.0f, 1.0f, 0.0f};
-
-        for (u8 i = 0u; i < prim.vertex_count; ++i) {
-            const RecordedVertex& rv = page.vertices[static_cast<usize>(prim.first_vertex) + i];
-            f32 sx = (rv.x + wide_margin) / vis_w;
-            if (expand_wide_fade) {
-                if (rv.x <= 1.0f)
-                    sx = 0.0f;
-                else if (rv.x >= base_wf - 1.0f)
-                    sx = 1.0f;
-            }
-            const f32 eff_vz = ((meta.flags & contract::kDrawMetaFlagScreenSupport) != 0u &&
-                                meta.render_class == static_cast<u8>(sdk::RenderClass::Actor))
-                                   ? SupportDepth(ShadowOwner(prim), prim.owner_name, rv.view_z)
-                                   : OwnerDepth(prim.owner_name, rv.view_z);
-            const sdk::Float3 world_pos = UnprojectScreenToWorld(
-                sx, rv.y / base_hf, MapViewZToDepthNdc(eff_vz, fallback_depth), focals, cam_basis);
-            const f32 inv_col = prim.textured ? (1.0f / 128.0f) : (1.0f / 255.0f);
-            const sdk::ColorRGBA col =
-                (prim.textured && prim.raw_tex)
-                    ? sdk::ColorRGBA{1.0f, 1.0f, 1.0f, alpha_val}
-                    : sdk::ColorRGBA{static_cast<f32>(rv.r) * inv_col, static_cast<f32>(rv.g) * inv_col,
-                                     static_cast<f32>(rv.b) * inv_col, alpha_val};
-            const sdk::Float2 uv =
-                prim.textured ? sdk::Float2{rv.u * kInvPageDim, rv.v * kInvPageDim} : sdk::Float2{0.5f, 0.5f};
-            m_flush_vertices.push_back(sdk::MeshVertex{world_pos, uv, col, normal});
-        }
-
-        if (prim.vertex_count == 3u) {
-            m_flush_indices.insert(m_flush_indices.end(), {local_base, local_base + 1u, local_base + 2u});
-            slice.index_count += 3u;
-        } else {
-            m_flush_indices.insert(m_flush_indices.end(), {local_base, local_base + 1u, local_base + 2u,
-                                                           local_base + 2u, local_base + 1u, local_base + 3u});
-            slice.index_count += 6u;
-        }
-        slice.vertex_count += prim.vertex_count;
-    };
-
-    const u32 replaced_ui_mask = (eff_policy.rmlui_overlay && engine_supports_replaced_ui_screens(&services))
-                                     ? services.ui->get_replaced_ui_screens_mask(services.host)
-                                     : 0u;
-    const bool suppress_native_ui =
-        eff_policy.rmlui_overlay && HookSystem::ShouldSuppressNativeUiLayer(replaced_ui_mask);
-
-    for (usize pi = 0u; pi < prim_total; ++pi) {
-        const RecordedPrim& prim = page.prims[pi];
-        if (prim.vertex_count < 3u || prim.vertex_count > 4u ||
-            static_cast<usize>(prim.first_vertex) + prim.vertex_count > page.vertices.size()) {
-            continue;
-        }
-
-        if (suppress_native_ui &&
-            (prim.bucket == psx::DrawBucket::GameUI || (prim.bucket == psx::DrawBucket::TopFade && prim.textured) ||
-             (prim.bucket == psx::DrawBucket::Unknown && prim.scene_layer == psx::SceneLayer::Overlay))) {
-            continue;
-        }
-
-        const u32 layer = LayerForPrimitive(prim.bucket, prim.scene_layer);
-        const bool ui_bucket = layer >= kLayerInactive;
-        const u32 abr = (static_cast<u32>(prim.tpage) >> 5u) & 3u;
-        const bool is_actor = prim.owner_anchored || prim.owner_sprite || prim.battle_role != 0u;
-        const bool is_additive_effect = !ui_bucket && prim.semi && abr == 1u;
-
-        f32 min_lx = page.vertices[prim.first_vertex].x, max_lx = min_lx;
-        f32 min_ly = page.vertices[prim.first_vertex].y, max_ly = min_ly;
-        f32 avg_vz = page.vertices[prim.first_vertex].view_z;
-        for (u8 i = 1u; i < prim.vertex_count; ++i) {
-            const auto& v = page.vertices[static_cast<usize>(prim.first_vertex) + i];
-            min_lx = std::min(min_lx, v.x);
-            max_lx = std::max(max_lx, v.x);
-            min_ly = std::min(min_ly, v.y);
-            max_ly = std::max(max_ly, v.y);
-            avg_vz += v.view_z;
-        }
-        avg_vz /= static_cast<f32>(prim.vertex_count);
-
-        const bool expand_wide_fade =
-            widescreen_active && !prim.textured && !prim.viewport_clip &&
-            (prim.bucket == psx::DrawBucket::TopFade || prim.bucket == psx::DrawBucket::Backdrop ||
-             prim.bucket == psx::DrawBucket::EffectFront || prim.bucket == psx::DrawBucket::Effect) &&
-            min_lx <= 1.0f && max_lx >= base_wf - 1.0f && min_ly <= 1.0f && max_ly >= base_hf - 1.0f;
-        const sdk::ScissorRect scissor =
-            ResolvePrimScissor(prim, base_w, base_h, scissor_w, vh, wide_viewport, widescreen_active, force_4x3,
-                               wide_margin, vis_w, base_hf, sx_4x3_min, sx_4x3_max);
-        const f32 fallback_depth =
-            0.90f - ((prim_total > 1u ? static_cast<f32>(pi) / static_cast<f32>(prim_total - 1u) : 0.0f) * 0.80f);
-
-        sdk::DrawMeta meta = BuildPrimDrawMeta(prim, layer, abr, ui_bucket, is_actor, is_additive_effect,
-                                               widescreen_active, min_lx, max_lx, base_wf);
-        if (eff_policy.hd_lighting) SetShadowMeta(meta, prim, base_hf);
-        const psx::HiddenSlots hidden = eff_policy.hd_lighting ? prim.painted_shadow : psx::HiddenSlots{};
-
-        bool has_composed = false;
-        if (compose_sprites && is_actor && prim.textured && !ui_bucket && prim.vertex_count == 4u &&
-            prim.sprite_meta_idx < page.sprite_metas.size()) {
-            const auto& sm = page.sprite_metas[prim.sprite_meta_idx];
-            const auto& v0 = page.vertices[prim.first_vertex];
-            const auto& v1 = page.vertices[prim.first_vertex + 1u];
-            const auto& v2 = page.vertices[prim.first_vertex + 2u];
-            const f32 tr = prim.raw_tex ? 1.0f : (static_cast<f32>(v0.r) / 128.0f);
-            const f32 tg = prim.raw_tex ? 1.0f : (static_cast<f32>(v0.g) / 128.0f);
-            const f32 tb = prim.raw_tex ? 1.0f : (static_cast<f32>(v0.b) / 128.0f);
-            const f32 owner_vz = OwnerDepth(prim.owner_name, avg_vz);
-            const SpriteComposeContext comp_ctx{
-                .state = sm.state,
-                .owner_name = prim.owner_name,
-                .tpage = prim.tpage,
-                .clut = prim.clut,
-                .parent_w = static_cast<i16>(std::lround(std::max(1.0f, max_lx - min_lx))),
-                .parent_h = static_cast<i16>(std::lround(std::max(1.0f, max_ly - min_ly))),
-                .flipped_x = (v1.u < v0.u),
-                .flipped_y = (v2.v < v0.v),
-                .vanilla = false,
-                .entity = SpriteEntityAttributes{
-                    .owner_name = prim.owner_name,
-                    .tpage = prim.tpage,
-                    .clut = prim.clut,
-                    .tint_r = tr,
-                    .tint_g = tg,
-                    .tint_b = tb,
-                    .hit_flash = std::clamp((std::max({tr, tg, tb}) - 1.05f) * 0.85f, 0.0f, 1.0f),
-                    .fade_alpha = prim.semi ? SemiAbrEffectiveAlpha(abr) : 1.0f,
-                    .view_z = owner_vz,
-                    .support_y = prim.support_y,
-                    .battle_role = prim.battle_role,
-                    .flipped_x = (v1.u < v0.u),
-                    .flipped_y = (v2.v < v0.v),
-                    .painted_shadow = hidden,
-                }};
-            active_comp_reg->Resolve(comp_ctx, m_resolved_comp);
-            has_composed = !m_resolved_comp.parts.empty() || m_resolved_comp.suppress_parent;
-        }
-
-        const auto emit_composed_parts = [&](psx::SpriteLayer target_layer) {
-            if (!has_composed) return;
-            for (const ComposedSpritePart& part : m_resolved_comp.parts) {
-                if (part.layer != target_layer || part.w == 0u || part.h == 0u) continue;
-                const auto slot = vram.ResolveTexture(services, part.tpage, part.clut, prim.twin,
-                                                      StpMaskMode::AllOpaque, part.painted_shadow, ctx.frame_counter);
-                if (!slot.has_value()) continue;
-                auto part_meta = meta;
-                if ((part.inherit_flags & kSpriteInheritShadow) == 0u) {
-                    part_meta.flags &=
-                        static_cast<u8>(~(contract::kDrawMetaFlagScreenSupport | sdk::kDrawMetaFlagGrounded));
-                }
-                auto& s = ensure_slice(layer, slot->tex_id, sdk::kBlendAlpha, false, 0u, scissor, part_meta);
-                const u32 lb = static_cast<u32>(m_flush_vertices.size() - s.vertex_offset);
-                const f32 x0 = min_lx + part.draw_x, y0 = min_ly + part.draw_y;
-                const f32 x1 = x0 + static_cast<f32>(part.w), y1 = y0 + static_cast<f32>(part.h);
-                const f32 u0 = static_cast<f32>(part.flipped_x ? (part.u + part.w) : part.u) * kInvPageDim;
-                const f32 u1 = static_cast<f32>(part.flipped_x ? part.u : (part.u + part.w)) * kInvPageDim;
-                const f32 v0 = static_cast<f32>(part.flipped_y ? (part.v + part.h) : part.v) * kInvPageDim;
-                const f32 v1 = static_cast<f32>(part.flipped_y ? part.v : (part.v + part.h)) * kInvPageDim;
-                const f32 fl = std::clamp(part.hit_flash, 0.0f, 1.0f);
-                const sdk::ColorRGBA c{part.tint_r + (1.0f - part.tint_r) * fl, part.tint_g + (1.0f - part.tint_g) * fl,
-                                       part.tint_b + (1.0f - part.tint_b) * fl, std::clamp(part.alpha, 0.0f, 1.0f)};
-                const f32 d_ndc =
-                    std::clamp(MapViewZToDepthNdc(part.view_z, fallback_depth) - static_cast<f32>(part.z_bias) * 1e-4f,
-                               kMinDepthNdc, kMaxDepthNdc);
-                AppendComposedPartQuad(m_flush_vertices, m_flush_indices, lb, x0, y0, x1, y1, u0, v0, u1, v1, d_ndc, c,
-                                       wide_margin, vis_w, base_hf, focals, cam_basis);
-                s.vertex_count += 4u;
-                s.index_count += 6u;
-            }
-        };
-
-        emit_composed_parts(psx::SpriteLayer::Behind);
-        if (!(has_composed && m_resolved_comp.suppress_parent)) {
-            if (!prim.textured) {
-                append_prim_pass(prim, kWhiteTextureId, prim.semi ? MapAbrToBlend(abr) : sdk::kBlendAlpha, prim.semi,
-                                 static_cast<u8>(abr), prim.semi ? SemiVertexAlpha(abr) : 1.0f, layer, scissor, meta,
-                                 fallback_depth, expand_wide_fade);
-            } else if (!prim.semi) {
-                if (const auto slot = vram.ResolveTexture(services, prim.tpage, prim.clut, prim.twin,
-                                                          StpMaskMode::AllOpaque, hidden, ctx.frame_counter);
-                    slot.has_value()) {
-                    append_prim_pass(prim, slot->tex_id, sdk::kBlendAlpha, false, 0u, 1.0f, layer, scissor, meta,
-                                     fallback_depth, false);
-                }
-            } else if (const auto stp1 = vram.ResolveTexture(services, prim.tpage, prim.clut, prim.twin,
-                                                             StpMaskMode::Stp1Only, hidden, ctx.frame_counter);
-                       stp1.has_value()) {
-                if (stp1->has_stp0) {
-                    if (const auto stp0 = vram.ResolveTexture(services, prim.tpage, prim.clut, prim.twin,
-                                                              StpMaskMode::Stp0Only, hidden, ctx.frame_counter);
-                        stp0.has_value()) {
-                        append_prim_pass(prim, stp0->tex_id, sdk::kBlendAlpha, false, 0u, 1.0f, layer, scissor, meta,
-                                         fallback_depth, false);
-                    }
-                }
-                if (stp1->has_stp1) {
-                    append_prim_pass(prim, stp1->tex_id, MapAbrToBlend(abr), true, static_cast<u8>(abr),
-                                     SemiVertexAlpha(abr), layer, scissor, meta, fallback_depth, false);
-                }
-            }
-        }
-        emit_composed_parts(psx::SpriteLayer::Replace);
-        emit_composed_parts(psx::SpriteLayer::Front);
-        emit_composed_parts(psx::SpriteLayer::Overlay);
-    }
-
-    SubmitEnvironmentAndAux(services, page, ctx.last_field_env, vw, vh, eff_policy, widescreen_active, wide_margin,
-                            vis_w, base_hf, ctx.warp_epoch, ctx.frame_counter);
-
-    m_flush_meshes.reserve(m_flush_slices.size());
-    m_flush_meta.reserve(m_flush_slices.size());
-    for (const auto& slice : m_flush_slices) {
-        if (slice.vertex_count == 0u || slice.index_count == 0u) continue;
-        sdk::MeshDraw draw = slice.proto;
-        draw.vertices = m_flush_vertices.data() + slice.vertex_offset;
-        draw.vertex_count = slice.vertex_count;
-        draw.indices = m_flush_indices.data() + slice.index_offset;
-        draw.index_count = slice.index_count;
-        m_flush_meshes.push_back(draw);
-        m_flush_meta.push_back(slice.meta);
-    }
+    batch.AppendBackground(ctx);
+    BuildOwnerSupports(vram, ctx, policy.hd_lighting);
+    const u32 document_mask = VisibleDocumentMask(services, policy);
+    const bool projected = (document_mask & page.projected_ui_mask) != 0u;
+    batch.AppendPage(projected, !projected && HookSystem::ShouldSuppressNativeUiLayer(document_mask));
+    FinalizeMeshes();
+    batch.EmitFixtures();
+    SubmitEnvironmentAndAux(services, ctx, policy, view);
     SubmitLists(services, page.clear_color);
-    ctx.last_primitive_count = prim_total;
+    ctx.last_primitive_count = page.prims.size();
 }
 
 } // namespace bof3::bridge

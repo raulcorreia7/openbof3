@@ -19,6 +19,17 @@ never downloads these sources. To check upstream tarballs as well, save the byte
 `make vendors VENDOR_ARCHIVES=/path/to/archives`. Missing or mismatched archives fail this explicit
 check. Changing a tag URL to a commit URL can change its archive bytes.
 
+WebAssembly uses the [Zstandard v1.6.0](https://github.com/meta/zstd/tree/v1.6.0/build/single_file_libs)
+amalgamation under the [BSD license](notices/zstd.txt). Native builds use the system library.
+To reproduce the two files in `third_party/zstd/`, run these commands from the archive's
+`build/single_file_libs/` directory and copy the outputs with their paths intact.
+
+```sh
+mkdir -p src
+python3 combine.py -r ../../lib -x legacy/zstd_legacy.h -k zstd.h zstd-in.c | sed 's/[[:blank:]]*$//' > src/zstd.c
+python3 combine.py -r ../../lib ../../lib/zstd.h | sed 's/[[:blank:]]*$//' > zstd.h
+```
+
 | Destination                                                        | Source                              | Version / Tag                                         | Hash / License                                                                                                                                                                                                         |
 | ------------------------------------------------------------------ | ----------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `engine/core/` (`io/`, `archive/`, `platform/`, `paths/`)          | `libs/`                             | `9d17397fc4` (`main`)                                 | Portable I/O and host mounts (ZIP indexes over byte sources with system zlib)                                                                                                                                          |

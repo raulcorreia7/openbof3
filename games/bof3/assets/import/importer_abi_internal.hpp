@@ -14,6 +14,8 @@ extern "C" bool engine_load_content_with_mods(const char* source, core::Span<con
 
 namespace bof3::assets::import {
 
+void VerifyCookedPack(core::StrView zip_path);
+
 extern "C" bool engine_cook_pack(const char* source, core::Span<const core::Str> mods, const char* output_zip,
                                  core::Str* error);
 

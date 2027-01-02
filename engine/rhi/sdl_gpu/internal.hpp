@@ -74,6 +74,7 @@ struct PendingUpload {
     u32 dst_y = 0;
     u32 width = 0;
     u32 height = 0;
+    u32 mip_level = 0;
     u32 pixels_per_row = 0;
     bool is_texture = false;
     bool cycle_dst = false;

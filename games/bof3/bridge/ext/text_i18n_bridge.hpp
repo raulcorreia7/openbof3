@@ -6,14 +6,17 @@
 
 #include <engine/core/i18n/catalog.hpp>
 #include <engine/core/i18n/text_metrics.hpp>
-#include <engine/core/memory/string_map.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
 #include "games/bof3/bridge/ext/enhancement_policy.hpp"
 
+#include <ankerl/unordered_dense.h>
+#include <array>
 #include <cstdarg>
+#include <limits>
 #include <sdk/contract.hpp>
+#include <span>
 
 namespace bof3::bridge {
 
@@ -31,6 +34,7 @@ struct TextObservation {
     i32 group = 0;
     i32 slot = 0;
     i32 area = 0;
+    bool operator==(const TextObservation&) const = default;
 };
 
 struct TextDrawCell {
@@ -44,6 +48,34 @@ struct TextDrawCell {
 };
 
 using TextGlyphDrawFn = bool (*)(void* user_data, const TextDrawCell& cell);
+
+struct ImportedDialogue {
+    const u8* entry = nullptr;
+    const u8* next = nullptr;
+    Str text{};
+    ::core::usize start = 0u;
+};
+
+class DialogueCapture {
+public:
+    struct Cell {
+        i32 x, y;
+        u8 glyph;
+    };
+    void Record(const u8* entry, u32 frame, Cell cell, bool supported) noexcept;
+    [[nodiscard]] std::span<const Cell> Cells(const u8* entry, u32 frame) const noexcept;
+
+private:
+    static constexpr auto kMaxDialogueCells = std::numeric_limits<u8>::max();
+    struct DialogueRun {
+        const u8* entry = nullptr;
+        u32 frame = 0;
+        bool valid = true;
+        ::core::usize count = 0;
+        std::array<Cell, kMaxDialogueCells> cells{};
+    };
+    std::array<DialogueRun, 2> m_runs{};
+};
 
 class TextI18nBridge {
 public:
@@ -61,9 +93,8 @@ public:
     }
     // Sets the PS1 virtual coordinate space (320x240, or 320 + 2 * vis_extra by 240; never host window pixels).
     void SetViewportSize(i32 width_px, i32 height_px) noexcept {
-        m_viewport_right = width_px > 0 ? width_px : kDefaultViewportRight;
+        SetViewportRight(width_px);
         m_viewport_bottom = height_px > 0 ? height_px : kDefaultViewportBottom;
-        m_metrics.SetViewportWidth(m_viewport_right);
     }
     [[nodiscard]] i32 ViewportWidth() const noexcept { return m_viewport_right; }
     [[nodiscard]] i32 ViewportHeight() const noexcept { return m_viewport_bottom; }
@@ -84,23 +115,22 @@ public:
     [[nodiscard]] bool Draw(const u8* source, i32 x, i32 y, i32 glyph, i32 style, i32 palette, i32 layer);
     void Clear() noexcept;
 
-    // Live dialogue text captured from HOOK_TEXT_GET / HOOK_TEXT_DRAW or decoded from PS1 message bytes.
+    using DialogueCell = DialogueCapture::Cell;
+    [[nodiscard]] std::span<const DialogueCell> DialogueCells(const u8* entry, u32 frame) const noexcept;
+
     [[nodiscard]] static Str DecodeBof3MessageBytes(const u8* bytes, ::core::usize max_len);
-    void SetLiveDialogue(StrView speaker, StrView body);
-    void ClearLiveDialogue() noexcept;
-    [[nodiscard]] StrView LiveDialogueSpeaker() const noexcept { return m_live_dialogue_speaker; }
-    [[nodiscard]] StrView LiveDialogueBody() const noexcept { return m_live_dialogue_body; }
-    [[nodiscard]] bool HasLiveDialogue() const noexcept { return !m_live_dialogue_body.empty(); }
+    [[nodiscard]] StrView DialogueTranslation(const u8* source) const;
+    [[nodiscard]] StrView ImportedDialoguePage(const u8* entry, const u8* cursor, bool last_page);
 
     [[nodiscard]] bool TryDispatchValue(i32 id, i64 fallback, std::va_list args, i64& out);
     [[nodiscard]] bool TryDispatchEvent(i32 id, std::va_list args, i32& out);
 
 private:
+    DialogueCapture m_capture{};
+
     struct CachedSlot {
         TextObservation obs{};
         Str translated{};
-        u64 content_revision = 0u;
-        bool has_translation = false;
     };
 
     [[nodiscard]] const CachedSlot* Lookup(const u8* source) const;
@@ -115,10 +145,12 @@ private:
     i32 m_viewport_right = kDefaultViewportRight;
     i32 m_viewport_bottom = kDefaultViewportBottom;
     bool m_vanilla = false;
-    ::core::StringMap<CachedSlot> m_observed{};
+    ankerl::unordered_dense::map<u64, CachedSlot> m_observed{};
+    u64 m_observed_revision = 0u;
+    ImportedDialogue m_imported{};
+    bool m_has_imported_dialogue = false;
+    bool m_has_game_text = false;
     u64 m_last_source_key = 0u;
-    Str m_live_dialogue_speaker{};
-    Str m_live_dialogue_body{};
 };
 
 [[nodiscard]] TextI18nBridge& ActiveTextI18nBridge() noexcept;

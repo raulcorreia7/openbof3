@@ -6,6 +6,7 @@
 #include <array>
 #include <initializer_list>
 #include <limits>
+#include <span>
 
 extern "C" {
 #include "area/area.h"
@@ -131,81 +132,98 @@ constexpr auto kLightZones = [] {
          AREA_ID_FACTORY_OUTSIDE,
          AREA_ID_MOUNT_ZUBLO_ENTRANCE_ADULT},
         {.region = SceneOutdoor});
-    set({AREA_ID_MCNEIL, AREA_ID_MCNEIL_BEFORE_NUE}, {.region = SceneOutdoor, .right = 40, .bottom = 39});
-    zones[AREA_ID_DAUNA_MINE_ADULT] = {.region = SceneOutdoor, .elsewhere = SceneMine, .right = 58};
-    set({AREA_ID_CEDAR_WOODS_BUNYAN, AREA_ID_CEDAR_WOODS_BUNYAN_BEFORE_NUE}, {.region = SceneWoods, .right = 58});
+    struct AreaZone {
+        usize area;
+        LightZone zone;
+    };
+    constexpr auto kBoundedAreas = std::to_array<AreaZone>({
+        {AREA_ID_DAUNA_MINE_ADULT, {.region = SceneOutdoor, .elsewhere = SceneMine, .right = 58}},
+        {AREA_ID_MOUNT_GLAUS, {.region = SceneDefault, .elsewhere = SceneOutdoor, .left = 68, .bottom = 13}},
+        {AREA_ID_MCNEIL_MANOR_COURTYARD, {.region = SceneOutdoor, .left = 21}},
+        {AREA_ID_MCNEIL_MANOR_ROOF, {.region = SceneOutdoor, .bottom = 63}},
+        {AREA_ID_WYNDIA_LOWER, {.region = SceneOutdoor, .right = 61}},
+        {AREA_ID_WYNDIA_UPPER, {.region = SceneOutdoor, .right = 51}},
+        {AREA_ID_WYNDIA_CASTLE, {.region = SceneOutdoor, .left = 21, .top = 8, .right = 44, .bottom = 32}},
+        {AREA_ID_MOMO_TOWER_OUTSIDE, {.region = SceneOutdoor, .right = 47}},
+        {AREA_ID_MIKBA_CHECKPOINT, {.region = SceneOutdoor, .right = 50}},
+        {AREA_ID_RHAPALA_CHECKPOINT, {.region = SceneOutdoor, .right = 37}},
+        {AREA_ID_WYNDIA_HONEY_BALCONY, {.region = SceneDefault, .elsewhere = SceneOutdoor, .left = 80, .top = 36}},
+        {AREA_ID_MOMO_TOWER_TOP, {.region = SceneOutdoor, .left = 122}},
+        {AREA_ID_PLANT, {.region = SceneOutdoor, .bottom = 70}},
+        {AREA_ID_GENMEL, {.region = SceneOutdoor, .bottom = 77}},
+        {AREA_ID_DUMP, {.region = SceneOutdoor, .elsewhere = SceneMine, .right = 70}},
+        {AREA_ID_BEYD_TRAINING, {.region = SceneWater, .right = 52}},
+        {AREA_ID_RHAPALA_ENTRANCE, {.region = SceneWater, .right = 52}},
+        {AREA_ID_JUNK_TOWN, {.region = SceneOutdoor, .right = 44}},
+        {AREA_ID_DURANDAL, {.region = SceneOutdoor, .right = 56}},
+        {AREA_ID_BANDIT_HIDEOUT, {.region = SceneOutdoor, .right = 49}},
+        {AREA_ID_MAEKYSS_GORGE, {.region = SceneOutdoor, .bottom = 76}},
+        {AREA_ID_CAFE, {.region = SceneOutdoor, .bottom = 63}},
+        {AREA_ID_EYGNOCK_ROAD, {.region = SceneRoad, .right = 60}},
+        {AREA_ID_MOUNT_LEVETT, {.region = SceneOutdoor, .elsewhere = SceneMine, .right = 69}},
+        {AREA_ID_URKAN_TAPA, {.region = SceneOutdoor, .right = 64}},
+        {AREA_ID_STEEL_BEACH, {.region = SceneOutdoor, .bottom = 75}},
+        {AREA_ID_ANGEL_TOWER_OUTSIDE, {.region = SceneOutdoor, .bottom = 81}},
+        {AREA_ID_LIGHTHOUSE_INSIDE, {.region = SceneOutdoor, .left = 88, .bottom = 34}},
+        {AREA_ID_MOUNT_BOUMORE_FIRST, {.region = SceneMine, .elsewhere = SceneOutdoor, .right = 23, .bottom = 60}},
+        {AREA_ID_RELAY_POINT_A_PLATFORM, {.region = SceneOutdoor, .bottom = 32}},
+        {AREA_ID_WYNDIA_BASEMENT_TELEPORTER, {.region = SceneOutdoor, .elsewhere = SceneMine, .right = 56}},
+        {AREA_ID_LEGENDARY_MARINER_HUT, {.region = SceneWater, .right = 50}},
+        {AREA_ID_MASTER_FISHERMAN_HUT, {.region = SceneWater, .right = 53}},
+        {AREA_ID_EMITAI_HOUSE, {.region = SceneOutdoor, .right = 51}},
+        {AREA_ID_CLIFF_GAIST, {.region = SceneOutdoor, .elsewhere = SceneMine, .bottom = 33}},
+        {AREA_ID_STEEL_GRAVE, {.region = SceneOutdoor, .right = 68}},
+        {AREA_ID_MACHINE_GUILD_DOCK, {.region = SceneWater, .right = 68}},
+        {AREA_ID_PARCH, {.region = SceneWater, .bottom = 65}},
+        {AREA_ID_FACTORY_OUTSIDE_SECOND, {.region = SceneOutdoor, .right = 88, .bottom = 52}},
+        {AREA_ID_DRAGNIER_SURFACE, {.region = SceneOutdoor, .bottom = 63}},
+        {AREA_ID_COLONY_OUTSIDE, {.region = SceneOutdoor, .bottom = 52}},
+        {AREA_ID_CONTAINER_YARD, {.region = SceneOutdoor, .right = 46}},
+        {AREA_ID_OASIS, {.region = SceneOutdoor, .right = 42}},
+        {AREA_ID_KOMBINAT, {.region = SceneWater, .top = 13, .right = 63, .bottom = 68}},
+        {AREA_ID_DESERT_CAMP_FIRST, {.region = SceneCamp, .right = 51}},
+    });
+    for (const auto& entry : kBoundedAreas) zones[entry.area] = entry.zone;
+    constexpr LightZone kMcNeil = {.region = SceneOutdoor, .right = 40, .bottom = 39};
+    set({AREA_ID_MCNEIL, AREA_ID_MCNEIL_BEFORE_NUE}, kMcNeil);
+    constexpr LightZone kBunyan = {.region = SceneWoods, .right = 58};
+    set({AREA_ID_CEDAR_WOODS_BUNYAN, AREA_ID_CEDAR_WOODS_BUNYAN_BEFORE_NUE}, kBunyan);
+    constexpr LightZone kCedarHouse = {.region = SceneWoods, .right = 60};
     set({AREA_ID_CEDAR_WOODS_HOUSE, AREA_ID_CEDAR_WOODS_HOUSE_BEFORE_NUE, AREA_ID_CEDAR_WOODS_HOUSE_BALIO_SUNDER,
          AREA_ID_CEDAR_WOODS_HOUSE_AFTER_BALIO_SUNDER},
-        {.region = SceneWoods, .right = 60});
-    set({AREA_ID_FARM, AREA_ID_FARM_BEFORE_NUE}, {.region = SceneOutdoor, .bottom = 65});
-    set({AREA_ID_MCNEIL_MANOR_AREA, AREA_ID_MCNEIL_MANOR_AREA_BEFORE_NUE},
-        {.region = SceneDefault, .elsewhere = SceneOutdoor, .right = 10, .bottom = 11});
-    zones[AREA_ID_MOUNT_GLAUS] = {.region = SceneDefault, .elsewhere = SceneOutdoor, .left = 68, .bottom = 13};
-    zones[AREA_ID_MCNEIL_MANOR_COURTYARD] = {.region = SceneOutdoor, .left = 21};
-    zones[AREA_ID_MCNEIL_MANOR_ROOF] = {.region = SceneOutdoor, .bottom = 63};
-    set({AREA_ID_NO_SCRIPT_36, AREA_ID_GARR_DEIS_SCENE}, {.region = SceneOutdoor, .right = 42});
-    zones[AREA_ID_WYNDIA_LOWER] = {.region = SceneOutdoor, .right = 61};
-    zones[AREA_ID_WYNDIA_UPPER] = {.region = SceneOutdoor, .right = 51};
-    zones[AREA_ID_WYNDIA_CASTLE] = {.region = SceneOutdoor, .left = 21, .top = 8, .right = 44, .bottom = 32};
-    zones[AREA_ID_MOMO_TOWER_OUTSIDE] = {.region = SceneOutdoor, .right = 47};
-    zones[AREA_ID_MIKBA_CHECKPOINT] = {.region = SceneOutdoor, .right = 50};
-    zones[AREA_ID_RHAPALA_CHECKPOINT] = {.region = SceneOutdoor, .right = 37};
-    zones[AREA_ID_WYNDIA_HONEY_BALCONY] = {.region = SceneDefault, .elsewhere = SceneOutdoor, .left = 80, .top = 36};
-    zones[AREA_ID_MOMO_TOWER_TOP] = {.region = SceneOutdoor, .left = 122};
-    zones[AREA_ID_PLANT] = {.region = SceneOutdoor, .bottom = 70};
-    zones[AREA_ID_GENMEL] = {.region = SceneOutdoor, .bottom = 77};
-    zones[AREA_ID_DUMP] = {.region = SceneOutdoor, .elsewhere = SceneMine, .right = 70};
+        kCedarHouse);
+    constexpr LightZone kFarm = {.region = SceneOutdoor, .bottom = 65};
+    set({AREA_ID_FARM, AREA_ID_FARM_BEFORE_NUE}, kFarm);
+    constexpr LightZone kManor = {.region = SceneDefault, .elsewhere = SceneOutdoor, .right = 10, .bottom = 11};
+    set({AREA_ID_MCNEIL_MANOR_AREA, AREA_ID_MCNEIL_MANOR_AREA_BEFORE_NUE}, kManor);
+    constexpr LightZone kGarrDeis = {.region = SceneOutdoor, .right = 42};
+    set({AREA_ID_NO_SCRIPT_36, AREA_ID_GARR_DEIS_SCENE}, kGarrDeis);
+    constexpr LightZone kCamp = {.region = SceneCamp, .right = 30};
     set({AREA_ID_CAMP_BEFORE_ANGEL_TOWER, AREA_ID_CAMP_ANGEL_TOWER, AREA_ID_CAMP_MORE, AREA_ID_CAMP_EVEN_MORE,
          AREA_ID_DESERT_CAMP_SECOND, AREA_ID_KOMBINAT_CAMP},
-        {.region = SceneCamp, .right = 30});
-    zones[AREA_ID_BEYD_TRAINING] = {.region = SceneWater, .right = 52};
-    zones[AREA_ID_RHAPALA_ENTRANCE] = {.region = SceneWater, .right = 52};
-    zones[AREA_ID_JUNK_TOWN] = {.region = SceneOutdoor, .right = 44};
-    zones[AREA_ID_DURANDAL] = {.region = SceneOutdoor, .right = 56};
-    zones[AREA_ID_BANDIT_HIDEOUT] = {.region = SceneOutdoor, .right = 49};
-    zones[AREA_ID_MAEKYSS_GORGE] = {.region = SceneOutdoor, .bottom = 76};
-    zones[AREA_ID_CAFE] = {.region = SceneOutdoor, .bottom = 63};
-    zones[AREA_ID_EYGNOCK_ROAD] = {.region = SceneRoad, .right = 60};
-    zones[AREA_ID_MOUNT_LEVETT] = {.region = SceneOutdoor, .elsewhere = SceneMine, .right = 69};
-    zones[AREA_ID_URKAN_TAPA] = {.region = SceneOutdoor, .right = 64};
-    zones[AREA_ID_STEEL_BEACH] = {.region = SceneOutdoor, .bottom = 75};
-    zones[AREA_ID_ANGEL_TOWER_OUTSIDE] = {.region = SceneOutdoor, .bottom = 81};
-    zones[AREA_ID_LIGHTHOUSE_INSIDE] = {.region = SceneOutdoor, .left = 88, .bottom = 34};
-    zones[AREA_ID_MOUNT_BOUMORE_FIRST] = {.region = SceneMine, .elsewhere = SceneOutdoor, .right = 23, .bottom = 60};
-    zones[AREA_ID_RELAY_POINT_A_PLATFORM] = {.region = SceneOutdoor, .bottom = 32};
-    zones[AREA_ID_WYNDIA_BASEMENT_TELEPORTER] = {.region = SceneOutdoor, .elsewhere = SceneMine, .right = 56};
-    zones[AREA_ID_LEGENDARY_MARINER_HUT] = {.region = SceneWater, .right = 50};
-    zones[AREA_ID_MASTER_FISHERMAN_HUT] = {.region = SceneWater, .right = 53};
-    zones[AREA_ID_EMITAI_HOUSE] = {.region = SceneOutdoor, .right = 51};
-    zones[AREA_ID_CLIFF_GAIST] = {.region = SceneOutdoor, .elsewhere = SceneMine, .bottom = 33};
-    zones[AREA_ID_STEEL_GRAVE] = {.region = SceneOutdoor, .right = 68};
-    zones[AREA_ID_MACHINE_GUILD_DOCK] = {.region = SceneWater, .right = 68};
-    zones[AREA_ID_PARCH] = {.region = SceneWater, .bottom = 65};
-    set({AREA_ID_ZIG_BOAT, AREA_ID_BOAT_FROM_JUNK_TOWN, AREA_ID_BOAT_AFTER_BLACK_SHIP, AREA_ID_ADULT_CAMP},
-        {.region = SceneWater, .bottom = 64});
-    zones[AREA_ID_FACTORY_OUTSIDE_SECOND] = {.region = SceneOutdoor, .right = 88, .bottom = 52};
-    zones[AREA_ID_DRAGNIER_SURFACE] = {.region = SceneOutdoor, .bottom = 63};
-    zones[AREA_ID_COLONY_OUTSIDE] = {.region = SceneOutdoor, .bottom = 52};
-    zones[AREA_ID_CONTAINER_YARD] = {.region = SceneOutdoor, .right = 46};
-    zones[AREA_ID_OASIS] = {.region = SceneOutdoor, .right = 42};
-    zones[AREA_ID_KOMBINAT] = {.region = SceneWater, .top = 13, .right = 63, .bottom = 68};
+        kCamp);
+    constexpr LightZone kBoat = {.region = SceneWater, .bottom = 64};
+    set({AREA_ID_ZIG_BOAT, AREA_ID_BOAT_FROM_JUNK_TOWN, AREA_ID_BOAT_AFTER_BLACK_SHIP, AREA_ID_ADULT_CAMP}, kBoat);
+    constexpr LightZone kFairyVillage = {.region = SceneOutdoor, .bottom = 53};
     for (usize area = AREA_ID_FAIRY_VILLAGE_DOLPHIN; area <= AREA_ID_FAIRY_VILLAGE_185; ++area) {
-        zones[area] = {.region = SceneOutdoor, .bottom = 53};
+        zones[area] = kFairyVillage;
     }
-    zones[AREA_ID_DESERT_CAMP_FIRST] = {.region = SceneCamp, .right = 51};
     return zones;
 }();
 
 constexpr SceneEnvironment LightRegionAt(usize area, i32 x, i32 y) noexcept {
-    if (area == AREA_ID_FACTORY_OUTSIDE_SECOND && y < 17) return x < 24 ? SceneOutdoor : SceneDefault;
+    constexpr LightZone kFactoryEntrance = {.region = SceneOutdoor, .right = 24, .bottom = 17};
+    if (area == AREA_ID_FACTORY_OUTSIDE_SECOND && y < kFactoryEntrance.bottom)
+        return x < kFactoryEntrance.right ? SceneOutdoor : SceneDefault;
     return area < kLightZones.size() ? kLightZones[area].At(x, y) : SceneDefault;
 }
 
 } // namespace
 
 PaintedShadow PaintedShadowFor(u16 sprite) noexcept {
-    const auto it = std::ranges::lower_bound(kPaintedShadowRules, sprite, {}, &PaintedShadowRule::sprite);
-    return it != kPaintedShadowRules.end() && it->sprite == sprite ? it->shadow : kDefaultPaintedShadow;
+    const std::span rules{kPaintedShadowRules};
+    const auto it = std::ranges::lower_bound(rules, sprite, {}, &PaintedShadowRule::sprite);
+    return it != rules.end() && it->sprite == sprite ? it->shadow : kDefaultPaintedShadow;
 }
 
 SceneEnvironment FieldRegion() noexcept {
@@ -233,101 +251,8 @@ u8 FieldEnvironmentFlags(bool paused) noexcept {
 }
 
 u16 FieldLightAtlas(i32 area, SceneEnvironment region) noexcept {
-    switch (area) {
-    case AREA_ID_MCNEIL_MANOR:
-        return SceneAtlasManor;
-    case AREA_ID_PLANT:
-        return SceneAtlasPlant;
-    case AREA_ID_WYNDIA_LOWER:
-    case AREA_ID_WYNDIA_CASTLE:
-    case AREA_ID_RHAPALA_CHECKPOINT:
-    case AREA_ID_BANDIT_HIDEOUT:
-    case AREA_ID_EYGNOCK_ROAD:
-    case AREA_ID_MOUNT_BOUMORE_FIRST:
-    case AREA_ID_MASTER_FISHERMAN_HUT:
-    case AREA_ID_PARCH:
-    case AREA_ID_OASIS:
-    case AREA_ID_KOMBINAT:
-        return SceneAtlasTableLights;
-    case AREA_ID_MOMO_TOWER_TOP:
-        return SceneAtlasOilLamp;
-    case AREA_ID_DURANDAL:
-    case AREA_ID_RELAY_POINT_A_PORTAL:
-    case AREA_ID_EMITAI_HOUSE:
-    case AREA_ID_COLONY_OUTSIDE:
-    case AREA_ID_CONTAINER_YARD:
-        return SceneAtlasRelay;
-    case AREA_ID_WYNDIA_CASTLE_BASEMENT:
-    case AREA_ID_WYNDIA_BASEMENT_TELEPORTER:
-        return SceneAtlasWyndia;
-    case AREA_ID_MCNEIL:
-    case AREA_ID_MCNEIL_BEFORE_NUE:
-    case AREA_ID_CEDAR_WOODS_HOUSE:
-    case AREA_ID_CEDAR_WOODS_HOUSE_BEFORE_NUE:
-    case AREA_ID_CEDAR_WOODS_HOUSE_BALIO_SUNDER:
-    case AREA_ID_CEDAR_WOODS_HOUSE_AFTER_BALIO_SUNDER:
-    case AREA_ID_NO_SCRIPT_36:
-    case AREA_ID_GARR_DEIS_SCENE:
-        return SceneAtlasHearth;
-    case AREA_ID_CLIFF_GAIST:
-        return SceneAtlasForge;
-    case AREA_ID_ANGEL_TOWER_UPPER:
-    case AREA_ID_ANGEL_TOWER_LOWER:
-    case AREA_ID_ANGEL_TOWER_GARR_FIGHT:
-        return SceneAtlasAngelTower;
-    case AREA_ID_ANGEL_TOWER_OUTSIDE:
-        return region == SceneDefault ? SceneAtlasAngelTower : SceneAtlasCommon;
-    case AREA_ID_DUMP:
-    case AREA_ID_CONTEST_OUTER:
-    case AREA_ID_CONTEST_FIRST_FIGHT:
-    case AREA_ID_CONTEST_GARR_FIGHT:
-    case AREA_ID_CONTEST_EMITAI_FIGHT:
-        return SceneAtlasMagma;
-    case AREA_ID_MYRIA_STATION_WORKERS:
-    case AREA_ID_MYRIA_STATION_MAIN_HALL:
-    case AREA_ID_MYRIA_STATION_HEAL:
-    case AREA_ID_MYRIA_STATION_HE_SHELLS:
-    case AREA_ID_MYRIA_STATION_PLANT_ROOM:
-    case AREA_ID_MYRIA_STATION_AFTER_SAMPLES:
-    case AREA_ID_MYRIA_STATION_MYRIA_ROOM:
-    case AREA_ID_MYRIA_STATION_CHIMERA:
-    case AREA_ID_MYRIA_STATION_MYRIA_FIGHT:
-        return SceneAtlasStation;
-    case AREA_ID_UNUSED_190:
-        return SceneAtlasSanctuary;
-    case AREA_ID_RYU_DREAM_FIRST:
-    case AREA_ID_RYU_DREAM_LAST:
-        return SceneAtlasDream;
-    case AREA_ID_DAUNA_MINE_INTRO:
-    case AREA_ID_DAUNA_MINE_WORKER:
-    case AREA_ID_DAUNA_MINE_WHELP:
-    case AREA_ID_DAUNA_MINE_GARR:
-    case AREA_ID_DAUNA_MINE_BAIS:
-    case AREA_ID_DAUNA_MINE_ZOMBIE_DRAGON:
-    case AREA_ID_DAUNA_MINE_NO_TEXT:
-        return SceneAtlasWhelp;
-    case AREA_ID_MOUNT_ZUBLO_EARLY:
-    case AREA_ID_MOUNT_ZUBLO_GISSHAN:
-        return SceneAtlasVolcano;
-    case AREA_ID_SYN_CITY:
-        return SceneAtlasMarket;
-    case AREA_ID_CAER_XHAN_HONEY_ROOM:
-    case AREA_ID_CAER_XHAN_LIFT_AREA:
-    case AREA_ID_CAER_XHAN_LOCK:
-        return SceneAtlasLock;
-    case AREA_ID_BLACK_SHIP_EARLY:
-    case AREA_ID_BLACK_SHIP:
-    case AREA_ID_BLACK_SHIP_AMMONITE:
-    case AREA_ID_BLACK_SHIP_BOOST_COUNTER:
-    case AREA_ID_BLACK_SHIP_NO_TEXT:
-        return SceneAtlasBridge;
-    case AREA_ID_TIDAL_CAVES_OUTSIDE:
-    case AREA_ID_TIDAL_CAVES_INNER:
-    case AREA_ID_TIDAL_CAVES_INNER_TIDAL:
-        return SceneAtlasTidal;
-    default:
-        return SceneAtlasCommon;
-    }
+    if (area == AREA_ID_ANGEL_TOWER_OUTSIDE) return region == SceneDefault ? SceneAtlasAngelTower : SceneAtlasCommon;
+    return visuals::FieldAtlas(static_cast<usize>(area));
 }
 
 std::span<const u16> CanonicalBossEncounterIds() noexcept {
@@ -339,7 +264,7 @@ u32 CanonicalBossEncounterAt(u32 boss_index) noexcept {
 }
 
 bool IsBossEncounterId(u32 encounter_id) noexcept {
-    if (encounter_id == 0u || encounter_id > 0xFFFFu) return false;
+    if (encounter_id == 0u || encounter_id > std::numeric_limits<u16>::max()) return false;
     return std::ranges::binary_search(kCanonicalBossEncounterIds, static_cast<u16>(encounter_id));
 }
 

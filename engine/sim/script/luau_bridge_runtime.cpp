@@ -1,4 +1,7 @@
 #include <engine/core/log/log.hpp>
+#include <engine/core/vfs/mount.hpp>
+#include <engine/core/vfs/path.hpp>
+#include <engine/core/vfs/text.hpp>
 
 #include "luau_internal.hpp"
 #include "luau_values.hpp"
@@ -7,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace sim {
 
@@ -16,7 +20,7 @@ constexpr int kLuaTableRawSetIdx = -3;
 constexpr int kLuaDeepCopyHeadroom = 6;
 constexpr u32 kMaxDeepCopyDepth = 256u;
 
-StrView SaveString(lua_State* state, int index) {
+StrView StringArg(lua_State* state, int index) {
     usize length{};
     const char* data = luaL_checklstring(state, index, &length);
     return {data, length};
@@ -25,8 +29,8 @@ StrView SaveString(lua_State* state, int index) {
 int SavesSet(lua_State* l) {
     auto* host = GetHost(l);
     if (host->in_on_load) luaL_error(l, "Cannot mutate saves during script.on_load");
-    const auto key = SaveString(l, 1);
-    const auto val = SaveString(l, 2);
+    const auto key = StringArg(l, 1);
+    const auto val = StringArg(l, 2);
     auto& rt = host->EnsureModRuntime(host->current_mod_id);
     if (!rt.save_valid) luaL_error(l, "Cannot overwrite a malformed mod save");
     if (auto it = rt.save_kv.find(key); it != rt.save_kv.end()) {
@@ -51,7 +55,7 @@ int SavesSet(lua_State* l) {
 
 int SavesGet(lua_State* l) {
     auto* host = GetHost(l);
-    const auto key = SaveString(l, 1);
+    const auto key = StringArg(l, 1);
     const auto& rt = host->EnsureModRuntime(host->current_mod_id);
     const auto it = rt.save_kv.find(key);
     if (it == rt.save_kv.end())
@@ -208,6 +212,67 @@ int CapEmptyStr(lua_State* l) {
     return 1;
 }
 
+struct PackEntry {
+    Str path;
+    io::EntryInfo info;
+};
+
+[[nodiscard]] Opt<PackEntry> FindPackEntry(lua_State* l) {
+    luaL_checktype(l, 1, LUA_TSTRING);
+    const auto* mount = GetHost(l)->CurrentModMount();
+    if (!mount) return std::nullopt;
+    const StrView raw = StringArg(l, 1);
+    auto path = io::NormalizePath(raw);
+    const bool directory = !path && path.error() == io::PathError::Empty;
+    if (directory) path = io::NormalizeDirectory(raw);
+    if (!path) return std::nullopt;
+    // The mount itself is the root. Archive name tables index only its descendants.
+    if (path->empty()) return PackEntry{{}, {.directory = true}};
+    const auto info = mount->Stat(*path);
+    if (!info || (directory && !info->directory)) return std::nullopt;
+    return PackEntry{std::move(*path), *info};
+}
+
+int VfsExists(lua_State* l) {
+    const bool exists = FindPackEntry(l).has_value();
+    lua_pushboolean(l, exists);
+    return 1;
+}
+
+int VfsIsDirectory(lua_State* l) {
+    const auto entry = FindPackEntry(l);
+    lua_pushboolean(l, entry && entry->info.directory);
+    return 1;
+}
+
+int VfsFileSize(lua_State* l) {
+    constexpr u64 kMaxSafeInteger = (u64{1} << std::numeric_limits<f64>::digits) - 1u;
+    const auto entry = FindPackEntry(l);
+    if (!entry || entry->info.directory || entry->info.size > kMaxSafeInteger) return CapNil(l);
+    lua_pushnumber(l, static_cast<f64>(entry->info.size));
+    return 1;
+}
+
+int VfsResolvePath(lua_State* l) {
+    const auto entry = FindPackEntry(l);
+    if (!entry) return CapNil(l);
+    PushStrView(l, entry->path);
+    return 1;
+}
+
+int VfsReadText(lua_State* l) {
+    luaL_checktype(l, 1, LUA_TSTRING);
+    const auto& host = *GetHost(l);
+    const auto* mount = host.CurrentModMount();
+    if (!mount) return CapNil(l);
+    const auto path = io::NormalizePath(StringArg(l, 1));
+    if (!path) return CapNil(l);
+    const auto text = io::ReadText(*mount, *path, host.PackReadLimit());
+    if (!text) return CapNil(l);
+    PushStrView(l, *text);
+    return 1;
+}
+
 // --- Built-in deterministic timers.* registry ---
 
 template <bool Repeating> int TimersSchedule(lua_State* l) {
@@ -354,12 +419,11 @@ int GameHooksInvoke(lua_State* l) {
     if (!lua_isnoneornil(l, 2) && !ReadNumber(l, 2, value)) {
         luaL_error(l, "game_hooks.invoke value must be a finite number");
     }
+    constexpr int kTagArgument = 3;
     StrView tag{};
-    if (!lua_isnoneornil(l, 3)) {
-        luaL_checktype(l, 3, LUA_TSTRING);
-        usize len = 0;
-        const char* raw = lua_tolstring(l, 3, &len);
-        tag = StrView{raw, len};
+    if (!lua_isnoneornil(l, kTagArgument)) {
+        luaL_checktype(l, kTagArgument, LUA_TSTRING);
+        tag = StringArg(l, kTagArgument);
     }
     const auto [out_value, cancelled] = host.InvokeGameHookImpl(hook_id, value, tag);
     lua_pushnumber(l, out_value);
@@ -447,11 +511,11 @@ void RegisterLuauCapabilities(lua_State* l, LuauHost::Impl* host) {
         l, host, "haptics",
         {{"rumble", &CapFalse}, {"trigger_preset", &CapFalse}, {"stop", &CapNoOp}, {"is_supported", &CapFalse}});
     PushReadOnlyCapTable(l, host, "vfs",
-                         {{"exists", &CapFalse},
-                          {"read_text", &CapNil},
-                          {"file_size", &CapNil},
-                          {"is_directory", &CapFalse},
-                          {"resolve_path", &CapNil}});
+                         {{"exists", &VfsExists},
+                          {"read_text", &VfsReadText},
+                          {"file_size", &VfsFileSize},
+                          {"is_directory", &VfsIsDirectory},
+                          {"resolve_path", &VfsResolvePath}});
     PushReadOnlyCapTable(l, host, "sprite_ext",
                          {{"set_tint", &CapFalse},
                           {"set_scale", &CapFalse},

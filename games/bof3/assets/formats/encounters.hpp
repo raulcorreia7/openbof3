@@ -31,6 +31,11 @@ struct Encounter {
 
 struct EnemyItem {
     u8 index, category, rate, flags;
+
+    [[nodiscard]] constexpr bool ValidFor(std::span<const usize> category_sizes) const noexcept {
+        constexpr u8 kMaxDropRate = 7u;
+        return category < category_sizes.size() && index < category_sizes[category] && rate <= kMaxDropRate;
+    }
 };
 
 struct EnemyAction {

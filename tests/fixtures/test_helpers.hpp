@@ -96,6 +96,43 @@ inline void PutLe32(std::span<core::byte> buf, core::usize off, core::u32 v) {
     buf[off + 3u] = static_cast<core::byte>((v >> 24u) & 0xFFu);
 }
 
+using Ktx2Metadata = std::initializer_list<std::pair<std::string_view, std::string_view>>;
+
+struct Ktx2Extent {
+    core::u32 width = 1u;
+    core::u32 height = 1u;
+    core::u32 levels = 1u;
+};
+
+[[nodiscard]] inline std::vector<core::byte> Ktx2Header(core::u32 format, Ktx2Extent extent, core::u32 scheme,
+                                                        Ktx2Metadata metadata) {
+    auto image = ToBytes("\xABKTX 20\xBB\r\n\x1A\n");
+    const core::usize count = extent.levels == 0u ? 1u : extent.levels;
+    image.resize(80u + count * 24u);
+    PutLe32(image, 12u, format);
+    PutLe32(image, 16u, 1u);
+    PutLe32(image, 20u, extent.width);
+    PutLe32(image, 24u, extent.height);
+    PutLe32(image, 36u, 1u);
+    PutLe32(image, 40u, extent.levels);
+    PutLe32(image, 44u, scheme);
+    if (metadata.size() == 0u) return image;
+    const auto offset = image.size();
+    for (const auto& [key, value] : metadata) {
+        AppendLe32(image, static_cast<core::u32>(key.size() + value.size() + 2u));
+        for (auto text : {key, value}) {
+            const auto bytes = std::as_bytes(std::span{text});
+            image.insert(image.end(), bytes.begin(), bytes.end());
+            image.push_back(core::byte{});
+        }
+        constexpr auto kAlignment = sizeof(core::u32);
+        image.resize((image.size() + kAlignment - 1u) / kAlignment * kAlignment);
+    }
+    PutLe32(image, 56u, static_cast<core::u32>(offset));
+    PutLe32(image, 60u, static_cast<core::u32>(image.size() - offset));
+    return image;
+}
+
 inline void PutBe16(std::span<core::byte> buf, core::usize off, core::u16 v) {
     buf[off] = static_cast<core::byte>((v >> 8u) & 0xFFu);
     buf[off + 1u] = static_cast<core::byte>(v & 0xFFu);

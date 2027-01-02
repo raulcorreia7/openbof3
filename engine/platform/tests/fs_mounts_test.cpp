@@ -15,6 +15,7 @@
 #include <cstring>
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <fixtures/allocation_counter.hpp>
 #include <fixtures/test_helpers.hpp>
 #include <limits>
 #include <span>
@@ -371,7 +372,11 @@ TEST_CASE("foundation_host_directory_mount: overlay, symlink refusal, limits, Op
                lvfs.Stat("up/secret") == std::unexpected(VfsError::NotFound)));
         fs::remove(root / "tree/inside");
         fs::create_symlink(root / "secret", root / "tree/inside", ec);
-        if (!ec) CHECK(lvfs.Open("inside") == std::unexpected(VfsError::Denied));
+        if (!ec) {
+            CHECK(lvfs.Open("inside") == std::unexpected(VfsError::Denied));
+            std::array<byte, 8> out{};
+            CHECK(lvfs.ReadRange("inside", 0u, out) == std::unexpected(VfsError::Denied));
+        }
     }
 
     // 3. OpenFileSource pinning, truncation, special-file denial, and unicode.
@@ -450,6 +455,26 @@ TEST_CASE("foundation_host_writable_directory_and_path_confinement") {
         CHECK(platform::backend::OpenRelative(*rh, bad) == std::unexpected(VfsError::Denied));
 }
 
+void CheckStreamRanges(const Vfs& vfs, usize sector_size) {
+    constexpr StrView kStreamPath = "MEDIA//.\\CLIP.STR;1";
+    const auto expected = ReadAll(vfs, kStreamPath);
+    REQUIRE(expected.size() == 2u * sector_size);
+    std::array<byte, kMode2SectorBytes> out{};
+    const auto sector = MutByteSpan{out}.first(sector_size);
+    for (const usize offset : {usize{0}, sector_size}) {
+        const fixtures::AllocationCounter counter;
+        // Include the mount snapshot in the measured read.
+        const auto read = Vfs{vfs}.ReadRange(kStreamPath, offset, sector);
+        const auto allocations = counter.Finish();
+        REQUIRE(read == sector_size);
+        CHECK(allocations == 0u);
+        CHECK(std::ranges::equal(sector, AsBytes(expected).subspan(offset, sector_size)));
+    }
+    const auto cross = vfs.ReadRange(kStreamPath, sector_size - 1u, out);
+    REQUIRE(cross == std::min(out.size(), sector_size + 1u));
+    CHECK(std::ranges::equal(ByteSpan{out}.first(*cross), AsBytes(expected).subspan(sector_size - 1u, *cross)));
+}
+
 TEST_CASE("platform::MakeIsoMount and MakeSourceMount: 2048/2336/2352, CUE, lazy reads, hybrid, and security") {
     const fixtures::TemporaryDirectory tmp;
     const auto root = tmp.Path();
@@ -471,7 +496,11 @@ TEST_CASE("platform::MakeIsoMount and MakeSourceMount: 2048/2336/2352, CUE, lazy
         CHECK(ReadAll(**mount, "data/config.txt") == "alpha-beta");
         auto st = (*mount)->Stat("media/clip.str");
         REQUIRE(st);
-        CHECK(st->size == (fmt == SectorFormat::Iso2048 ? 2u * kIsoSectorBytes : 2u * kMode2SectorBytes));
+        const auto sector_size = fmt == SectorFormat::Iso2048 ? kIsoSectorBytes : kMode2SectorBytes;
+        CHECK(st->size == 2u * sector_size);
+        Vfs vfs;
+        vfs.Add(*mount);
+        CheckStreamRanges(vfs, sector_size);
     }
 
     // Lazy mount: Mode 2/2352 never eagerly reads untouched file sectors.
@@ -512,6 +541,15 @@ TEST_CASE("platform::MakeIsoMount and MakeSourceMount: 2048/2336/2352, CUE, lazy
     REQUIRE(platform::MountSourceIntoVfs(hvfs, hybrid, 10));
     CHECK((ReadAll(hvfs, "data/base.txt") == "base" && ReadAll(hvfs, "data/ov.txt") == "new" &&
            hvfs.Stat("base.iso") == std::unexpected(VfsError::NotFound)));
+    const auto raw = BuildSyntheticImage({{"CLIP.STR", stream_payload, true}}, SectorFormat::Mode22352);
+    WriteBinaryFile(root / "loose/MEDIA/CLIP.STR", ByteSpan{raw}.last(2u * kRawSectorBytes));
+    const auto loose = platform::MakeSourceMount(root / "loose");
+    REQUIRE(loose);
+    Vfs folder;
+    folder.Add(*loose);
+    std::array<byte, 2u * kMode2SectorBytes> normalized{};
+    REQUIRE(folder.ReadRange("media/clip.str", 0u, normalized) == normalized.size());
+    CHECK(ToText(normalized) == ReadAll(**lazy_m, "media/clip.str"));
 
     // CUE traversal & symlink escape security.
     const auto cdir = root / "cue_dir";

@@ -6,6 +6,18 @@ if(DEFINED ENGINE_RUNTIME_LIB_TYPE)
 	set(_engine_sim_lib_type "${ENGINE_RUNTIME_LIB_TYPE}")
 endif()
 
+set(ENGINE_SIM_ARENA_SCALE "2" CACHE STRING "64-bit native frame and scene reserve multiplier (1 through 4)")
+if(NOT ENGINE_SIM_ARENA_SCALE MATCHES "^[1-4]$")
+	message(FATAL_ERROR "ENGINE_SIM_ARENA_SCALE must be an integer from 1 through 4")
+endif()
+if(EMSCRIPTEN OR CMAKE_SIZEOF_VOID_P LESS 8)
+	# Web reservations consume linear memory and 32-bit hosts have limited address space.
+	set(ENGINE_SIM_ARENA_SCALE 1)
+endif()
+set_source_files_properties(runtime.cpp tests/engine_contract_test.cpp PROPERTIES
+	COMPILE_DEFINITIONS "ENGINE_SIM_ARENA_SCALE=${ENGINE_SIM_ARENA_SCALE}"
+)
+
 set(_engine_sim_sources
 	runtime.cpp
 	events.cpp

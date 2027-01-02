@@ -31,6 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          submodules: recursive
           persist-credentials: false
 
       - name: Expose mise shims on self-hosted runners
@@ -89,19 +90,21 @@ jobs:
           fi
 
       - name: Configure ccache
-        run: |
-          echo "CCACHE_COMPRESS=1" >> "$GITHUB_ENV"
-          echo "CCACHE_COMPRESSLEVEL=1" >> "$GITHUB_ENV"
-          echo "CCACHE_DEPEND=1" >> "$GITHUB_ENV"
-          echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
-          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-          echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
-          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache/ccache ]; then
-            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
-          else
-            echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
-            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
-          fi
+        run: &configure-ccache |
+          {
+            echo "CCACHE_COMPRESS=1"
+            echo "CCACHE_COMPRESSLEVEL=1"
+            echo "CCACHE_DEPEND=1"
+            echo "CCACHE_NOHASHDIR=1"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime"
+            if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache/ccache ]; then
+              echo "CCACHE_DIR=/cache/ccache"
+            else
+              echo "CCACHE_MAXSIZE=2G"
+              echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache"
+            fi
+          } >> "$GITHUB_ENV"
 
       - name: Cache ccache
         if: runner.environment != 'self-hosted'
@@ -160,6 +163,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          submodules: recursive
           persist-credentials: false
 
       - name: Expose mise shims on self-hosted runners
@@ -231,19 +235,7 @@ jobs:
 
       - name: Configure ccache
         if: steps.cross.outputs.ready == 'true'
-        run: |
-          echo "CCACHE_COMPRESS=1" >> "$GITHUB_ENV"
-          echo "CCACHE_COMPRESSLEVEL=1" >> "$GITHUB_ENV"
-          echo "CCACHE_DEPEND=1" >> "$GITHUB_ENV"
-          echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
-          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-          echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
-          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache/ccache ]; then
-            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
-          else
-            echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
-            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
-          fi
+        run: *configure-ccache
 
       - name: Cache ccache
         if: steps.cross.outputs.ready == 'true' && runner.environment != 'self-hosted'
@@ -259,12 +251,11 @@ jobs:
         if: steps.cross.outputs.ready == 'true'
         run: |
           cmake --preset windows-mingw-release \
-            -DENABLE_STRICT_WARNINGS=OFF \
             -DPKG_CONFIG_EXECUTABLE="${{ steps.cross.outputs.pkg_config }}" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build --preset windows-mingw-release \
-            --target host_desktop host_launcher bof3_game bof3_importer \
+            --target host_desktop host_launcher bof3_modules \
             -j "$(nproc)" -- -l "$(nproc)"
 
       - name: Package Windows x64 release
@@ -275,6 +266,7 @@ jobs:
           import pathlib
           import re
           import shutil
+          import subprocess
           import zipfile
 
           root = pathlib.Path.cwd()
@@ -292,32 +284,25 @@ jobs:
           stage = root / "dist" / name
           if stage.exists():
               shutil.rmtree(stage)
-          for folder in ("bin", "lib", "notices", "packs"):
-              (stage / folder).mkdir(parents=True, exist_ok=True)
-
-          for binary in ("openbof.exe", "openbof-launcher.exe"):
-              source = build / "bin" / binary
-              if not source.is_file():
-                  raise SystemExit(f"Missing Windows binary {source}")
-              shutil.copy2(source, stage / "bin" / binary)
-          dlls = sorted((build / "lib").glob("*.dll"))
-          if not dlls:
-              raise SystemExit("No Windows DLLs were produced under build/windows-mingw-release/lib")
-          for dll in dlls:
-              shutil.copy2(dll, stage / "bin" / dll.name)
-              shutil.copy2(dll, stage / "lib" / dll.name)
+          subprocess.run(
+              ["cmake", "--install", str(build), "--prefix", str(stage), "--component", "GameRuntime", "--strip"],
+              check=True,
+          )
+          modules = ("lib/game.dll", "lib/game_modern.dll")
+          if sum((stage / module).is_file() for module in modules) != 1:
+              raise SystemExit("Expected exactly one default Windows game module")
+          for file in (
+              "bin/openbof.exe",
+              "bin/openbof-launcher.exe",
+              "lib/bof3_importer.dll",
+              "packs/base/pack.toml",
+              "packs/catalog.toml",
+          ):
+              if not (stage / file).is_file():
+                  raise SystemExit(f"Missing Windows runtime file {file}")
+          (stage / "notices").mkdir(parents=True, exist_ok=True)
           for notice in sorted((root / "docs" / "notices").glob("*.txt")):
               shutil.copy2(notice, stage / "notices" / notice.name)
-          campaign_packs = ("base", "vanilla_caps", "enhanced_modern", "escape_rule", "menu_labels")
-          for pack in campaign_packs:
-              source = root / "games" / "bof3" / "packs" / pack
-              destination = stage / "packs" / pack
-              destination.mkdir(parents=True, exist_ok=True)
-              for item in sorted(source.rglob("*")):
-                  if item.is_file():
-                      target = destination / item.relative_to(source)
-                      target.parent.mkdir(parents=True, exist_ok=True)
-                      shutil.copy2(item, target)
           (stage / "README.txt").write_text(
               "OpenBOF Windows x64 build\n\n"
               "Run bin\\openbof.exe with --disc pointing at a legally obtained retail disc image.\n"

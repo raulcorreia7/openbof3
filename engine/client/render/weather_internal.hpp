@@ -17,5 +17,7 @@ inline constexpr u8 kParticleFlagVelocityAligned = 1u << 0u;
 inline constexpr u8 kParticleFlagWorldAnchored = 1u << 1u;
 inline constexpr u8 kParticleFlagOklabShift = 1u << 2u;
 inline constexpr u8 kParticleFlagAnimatedLifetime = 1u << 3u;
+inline constexpr u8 kParticleFlagScreenCue = 1u << 4u;
+inline constexpr u8 kParticleFlagSampledCue = 1u << 5u;
 
 } // namespace client::weather

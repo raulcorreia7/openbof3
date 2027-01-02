@@ -1,5 +1,6 @@
 #include <engine/rhi/rhi.hpp>
 
+#include <algorithm>
 #include <array>
 #include <doctest/doctest.h>
 
@@ -14,7 +15,6 @@ Device& SharedDevice() {
 
 TEST_CASE("rhi_nextgen: sampler anisotropy clamps cleanly against device capabilities") {
     Device& device = SharedDevice();
-    CHECK(device.BindlessSlotCount() == device.BindlessSlotCount());
     const bool aniso = Device::Capabilities().supports_anisotropy;
     struct Case {
         SamplerDesc desc;
@@ -90,6 +90,40 @@ TEST_CASE("rhi_nextgen: compute pass, indirect dispatch validation, and async qu
     device.DestroyPipeline(pso);
 }
 
+void CheckTextureTransfers(Device& device) {
+    // Regions use level-local coordinates. Updating a smaller level preserves the base pixels.
+    CHECK_FALSE(
+        device.Valid(device.CreateTexture({4u, 4u, 4u, TextureFormat::RGBA8Unorm, "excess_levels", false, true})));
+    const TextureHandle patch_tex =
+        device.CreateTexture({4u, 4u, 3u, TextureFormat::RGBA8Unorm, "patch_tex", false, true});
+    REQUIRE(device.Valid(patch_tex));
+    const std::vector<byte> init_pixels(64u, byte{0x11u});
+    REQUIRE(device.UploadTextureRgba8(patch_tex, init_pixels));
+    const std::array<byte, 4> texel{byte{0xCCu}};
+    CHECK_FALSE(device.UploadTextureRegionRgba8(patch_tex, {0u, 0u, 1u, 1u, 3u}, texel));
+    CHECK_FALSE(device.UploadTextureRegionRgba8(patch_tex, {1u, 0u, 1u, 1u, 2u}, texel));
+    REQUIRE(device.UploadTextureRegionRgba8(patch_tex, {0u, 0u, 1u, 1u, 2u}, texel));
+    std::array<byte, 66> storage{};
+    const auto pixels = MutByteSpan{storage}.subspan(1u, init_pixels.size());
+    CHECK_FALSE(device.DownloadTextureRgba8(patch_tex, pixels.first(pixels.size() - 1u)));
+    CHECK_FALSE(device.DownloadTextureRgba8(patch_tex, storage));
+    CHECK(std::ranges::all_of(storage, [](byte b) { return b == byte{}; }));
+    REQUIRE(device.DownloadTextureRgba8(patch_tex, pixels));
+    CHECK(std::ranges::equal(pixels, init_pixels));
+    CHECK((storage.front() == byte{} && storage.back() == byte{}));
+
+    // A base-level patch changes only the requested row.
+    std::array<byte, 16> row{};
+    row.fill(byte{0xEEu});
+    REQUIRE(device.UploadTextureRegionRgba8(patch_tex, {0u, 2u, 4u, 1u}, row));
+    std::vector<byte> readback;
+    REQUIRE(device.DownloadTextureRgba8(patch_tex, readback));
+    auto expected = init_pixels;
+    std::ranges::copy(row, expected.begin() + 2u * row.size());
+    CHECK(readback == expected);
+    device.DestroyTexture(patch_tex);
+}
+
 TEST_CASE("rhi_nextgen: feature_tier_hdr_format_and_max_texture_dim") {
     DeviceCapabilities hw{};
     hw.max_fragment_samplers = 16u;
@@ -132,6 +166,8 @@ TEST_CASE("rhi_nextgen: feature_tier_hdr_format_and_max_texture_dim") {
     oversized.format = TextureFormat::RGBA8Unorm;
     oversized.sampled = true;
     CHECK_FALSE(device.Valid(device.CreateTexture(oversized)));
+
+    CheckTextureTransfers(device);
 }
 
 TEST_CASE("rhi_nextgen: cycling_defaults_format_probing_shader_intersection_and_compute_samplers") {
@@ -183,20 +219,6 @@ TEST_CASE("rhi_nextgen: cycling_defaults_format_probing_shader_intersection_and_
     device.CmdEndComputePass(cmd);
     (void)device.Submit(cmd);
 
-    // Destination-offset dirty-row upload retains unchanged pixels.
-    const TextureHandle patch_tex =
-        device.CreateTexture({4u, 4u, 1u, TextureFormat::RGBA8Unorm, "patch_tex", false, true});
-    REQUIRE(device.Valid(patch_tex));
-    const std::vector<byte> init_pixels(64u, byte{0x11u});
-    REQUIRE(device.UploadTextureRgba8(patch_tex, init_pixels));
-    REQUIRE(device.UploadTextureRegionRgba8(patch_tex, {0u, 2u, 4u, 1u}, std::vector<byte>(16u, byte{0xEEu})));
-    std::vector<byte> readback;
-    REQUIRE(device.DownloadTextureRgba8(patch_tex, readback));
-    REQUIRE(readback.size() == 64u);
-    CHECK((readback[0u] == byte{0x11u} && readback[16u] == byte{0x11u} && readback[32u] == byte{0xEEu} &&
-           readback[48u] == byte{0x11u}));
-
-    device.DestroyTexture(patch_tex);
     device.DestroySampler(smp);
     device.DestroyTexture(sw_tex);
 }

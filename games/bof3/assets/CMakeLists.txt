@@ -127,6 +127,26 @@ target_sources(bof3_formats PUBLIC
 		formats/xa.hpp
 )
 
+# Field visuals consume parsed archives and executable bytes in both the game and importer.
+add_library(bof3_field_assets STATIC
+	import/field_tile_bake.cpp
+	import/field_tile_animations.cpp
+	import/field_cell_patches.cpp
+	import/map_geometry.cpp
+	import/field_sprites.cpp
+	import/field_area_models.cpp
+	import/field_scripts_routes.cpp
+)
+add_library(bof3::field_assets ALIAS bof3_field_assets)
+target_sources(bof3_field_assets PUBLIC FILE_SET HEADERS BASE_DIRS "${_games_root}" FILES
+	import/field_tile_bake.hpp
+	import/area_sprites.hpp
+)
+target_link_libraries(bof3_field_assets PUBLIC bof3::formats bof3::schema PRIVATE engine::warnings)
+if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+	target_compile_options(bof3_field_assets PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
+endif()
+
 # --- import (VFS disc/folder -> .zip & native C++ JSON/TOML/PNG/WAV importers) ---
 add_library(bof3_emi STATIC
 	import/virtual_emi.cpp
@@ -156,15 +176,9 @@ add_library(bof3_importer SHARED
 	import/cook_disc.cpp
 	import/system_messages.cpp
 	import/field_catalog.cpp
-	import/field_tile_bake.cpp
-	import/field_tile_animations.cpp
-	import/field_cell_patches.cpp
-	import/map_geometry.cpp
 	import/field_music.cpp
 	import/field_actors.cpp
-	import/field_scripts_routes.cpp
 	import/field_portals.cpp
-	import/field_area_models.cpp
 	import/enemy_sprites.cpp
 	import/ui_assets.cpp
 	import/ui_menu_chrome.cpp
@@ -173,7 +187,6 @@ add_library(bof3_importer SHARED
 	import/shop_catalog.cpp
 	import/minigames_catalog.cpp
 	import/streams.cpp
-	import/field_sprites.cpp
 	import/party_sprites.cpp
 	import/sound.cpp
 	import/sound_bank.cpp
@@ -218,8 +231,10 @@ target_link_libraries(bof3_importer
 		bof3::schema
 	PRIVATE
 		engine::game_abi
+		engine::pack
 		bof3::codecs
 		bof3::emi
+		bof3::field_assets
 		engine::platform
 		engine::paths
 		bof3::formats
@@ -248,15 +263,20 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	)
 	target_link_libraries(bof3_importer_tests PRIVATE
 		bof3::emi
+		bof3::field_assets
 		bof3::gameplay
 		bof3::importer
 		bof3::schema
 		content::localization
-		sdk::client
 		bof3::formats
+		engine::platform
 		engine::test_main
 		engine::warnings
 	)
+	if(TARGET sdk::client)
+		target_link_libraries(bof3_importer_tests PRIVATE sdk::client)
+		target_compile_definitions(bof3_importer_tests PRIVATE BOF3_TEST_AUDIO_CLIENT)
+	endif()
 	add_test(NAME bof3_importer_tests COMMAND bof3_importer_tests)
 	set_tests_properties(bof3_importer_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
@@ -270,9 +290,9 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	)
 	target_compile_definitions(bof3_mount_provider_tests PRIVATE
 		BOF3_DISC_PROVIDER_PATH="$<TARGET_FILE:bof3_importer>"
-		BOF3_GAME_MODULE_PATH="$<TARGET_FILE:bof3_game>"
+		BOF3_GAME_MODULE_PATH="$<TARGET_FILE:bof3::game>"
 	)
-	add_dependencies(bof3_mount_provider_tests bof3_importer bof3_game)
+	add_dependencies(bof3_mount_provider_tests bof3_modules)
 	add_test(NAME bof3_mount_provider_tests COMMAND bof3_mount_provider_tests)
 	set_tests_properties(bof3_mount_provider_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 endif()

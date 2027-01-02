@@ -166,24 +166,14 @@ PacedPlan FramePacer::PlanNextFrame(f64 now_sec, f64 display_hz, bool vrr_hint) 
         m_cadence.ObservePresentInterval(raw_dt, display_hz, vrr_hint);
     }
 
-    f64 step_dt = 0.0;
-    if (m_cadence.IsVrrActive()) {
-        step_dt = std::min(raw_dt, kMaxFrameDeltaSec);
-        m_planned_deadline_sec = safe_now;
-    } else {
-        const f64 nominal_period = m_cadence.NominalPeriodSec();
-        const f64 delta_from_planned = safe_now - m_planned_deadline_sec;
-        if (delta_from_planned > kMaxFrameDeltaSec) {
-            step_dt = kMaxFrameDeltaSec;
-            m_planned_deadline_sec = safe_now;
-        } else if (delta_from_planned >= 0.0) {
-            const f64 early_wake_slop = DisplayCadence::PresentToleranceSec(nominal_period);
-            const f64 intervals_f = std::floor((delta_from_planned + early_wake_slop) / nominal_period);
-            const u32 intervals = intervals_f > 0.0 ? static_cast<u32>(intervals_f) : 0u;
-            step_dt = static_cast<f64>(intervals) * nominal_period;
-            m_planned_deadline_sec += step_dt;
-        }
-    }
+    const f64 nominal = m_cadence.NominalPeriodSec();
+    const f64 phase = raw_dt > 0.0 ? safe_now - m_planned_deadline_sec : 0.0;
+    // Keep one sample per refresh through early and late wakes. A missed refresh
+    // starts a new phase instead of replaying expired display deadlines.
+    const bool locked = !m_cadence.IsVrrActive() && phase >= nominal * 0.5 &&
+                        phase < 2.0 * nominal - DisplayCadence::PresentToleranceSec(nominal);
+    const f64 step_dt = locked ? nominal : std::clamp(phase, 0.0, kMaxFrameDeltaSec);
+    m_planned_deadline_sec += locked ? nominal : std::max(0.0, phase);
 
     m_accumulator_sec += step_dt;
     u32 sim_ticks = 0u;
@@ -191,9 +181,11 @@ PacedPlan FramePacer::PlanNextFrame(f64 now_sec, f64 display_hz, bool vrr_hint) 
         m_accumulator_sec -= m_sim_tick_sec;
         ++sim_ticks;
     }
-    if (sim_ticks == m_max_catchup_ticks && m_accumulator_sec > m_sim_tick_sec) {
-        m_accumulator_sec = m_sim_tick_sec;
+    // Discard whole ticks beyond the catch-up budget, preserving only fractional time.
+    if (sim_ticks == m_max_catchup_ticks) {
+        m_accumulator_sec = std::fmod(m_accumulator_sec + kPhaseWrapEpsilonSec, m_sim_tick_sec) - kPhaseWrapEpsilonSec;
     }
+    m_accumulator_sec = std::max(0.0, m_accumulator_sec);
     m_total_sim_ticks += sim_ticks;
 
     const f64 motion_alpha = std::clamp(m_accumulator_sec / m_sim_tick_sec, 0.0, 1.0);

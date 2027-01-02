@@ -149,6 +149,17 @@ notice = "docs/notices/miniaudio.txt"
 path = "third_party/miniaudio"
 override_var = "ENGINE_MINIAUDIO_SOURCE_DIR"
 
+[zstd]
+version = "1.6.0"
+tag = "v1.6.0"
+archive_url = "https://codeload.github.com/meta/zstd/tar.gz/refs/tags/v1.6.0"
+archive_sha256 = "289bb207935e5b4f241239f9832e665fa6b9636c3f87f479e125371e13842b8e"
+tree_sha256 = "55700c5fcdea0a47e808e488e2e32e73d92440a580aaa4adb43226dae7a4fc9f"
+license = "BSD-3-Clause"
+notice = "docs/notices/zstd.txt"
+path = "third_party/zstd"
+override_var = "ENGINE_ZSTD_SOURCE_DIR"
+
 [minizip-ng]
 version = "4.2.2"
 tag = "4.2.2"

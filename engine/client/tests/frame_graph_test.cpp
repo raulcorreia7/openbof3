@@ -49,7 +49,11 @@ TEST_CASE("frame_graph_test: shader_pso_disk_cache, culling_aliasing_hd2d, and r
     CHECK((ldr.x > 0.0f && ldr.x <= 1.0f && pbr_mid.x == doctest::Approx(0.50f)));
 
     const TextureHandle atlas = dev.CreateTexture({2048, 2048, 1, TextureFormat::RGBA8Unorm, "atlas"});
+    REQUIRE(dev.Valid(atlas));
+    const usize slots_before = dev.BindlessSlotCount();
     const u32 slot = dev.BindTextureBindless(atlas);
+    CHECK(slot == slots_before);
+    CHECK(dev.BindlessSlotCount() == slots_before + 1u);
     const PipelineHandle terrain_pso = dev.CreatePipeline({"terrain"_id, 0x1111u, "terrain_pso"});
     const PipelineHandle sprite_pso = dev.CreatePipeline({"sprite"_id, 0x2222u, "sprite_pso"});
     const PipelineHandle agx_pso = dev.CreatePipeline({"agx"_id, 0x3333u, "agx_pso"});
@@ -338,7 +342,9 @@ TEST_CASE("frame_graph_test: vfx_validator_all_25_motifs_anomalies_and_wind_wisp
 
     // AliveWorld cues bounded + wind wisps outdoor/indoor/vanilla/dynamic >1024.
     for (u8 c = 0u; c <= static_cast<u8>(AliveWorldCue::FieldDoorOpen); ++c) {
-        const auto desc = MakeAliveWorldCue(static_cast<AliveWorldCue>(c), Vec2{160.0f, 120.0f}, 0.5f);
+        const auto desc = MakeAliveWorldCue(static_cast<AliveWorldCue>(c), Vec2{80.0f, 180.0f}, 0.5f);
+        CHECK((desc.primary.origin_x == 0.25f && desc.primary.origin_y == 0.75f));
+        CHECK((desc.secondary.origin_x == 0.25f && desc.secondary.origin_y == 0.75f));
         CHECK((desc.custom_impulse_peak <= 0.35f && desc.wave.intensity <= 0.14f));
     }
     const auto breeze = ResolveWindWispParams(0.25f, false, false, false);

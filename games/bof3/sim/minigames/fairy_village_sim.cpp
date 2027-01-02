@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace bof3::sim_minigames {
@@ -18,10 +19,47 @@ constexpr u8 kItemCategoryWeapon = 1u;
 constexpr u8 kItemCategoryArmor = 2u;
 constexpr u8 kItemCategoryAccessory = 3u;
 
+constexpr u32 kFirstExtraRoomJob = std::to_underlying(FairyJobCode::Build) + 1u;
+constexpr u32 kRollLimit = std::numeric_limits<u8>::max() + 1u;
+constexpr u32 kPercent = 100u;
+constexpr u32 kPercentRollMask = 0x7Fu;
+constexpr u32 kArchetypeMask = 0x3Fu;
+constexpr u8 kInitialMusicLevel = 5u;
+constexpr u8 kExplorerEmptyHanded = 3u;
+constexpr u8 kExplorerHasReward = 2u;
+constexpr u8 kCopyCategoryMask = 0x0Fu;
+constexpr u8 kCopyPending = 0x10u;
+constexpr u8 kCopySuccess = 0x20u;
+constexpr u8 kCopyReturned = 0x30u;
+constexpr u8 kCopyBroken = 0x40u;
+constexpr u32 kCardCount = CasinoHighLowResult{}.cards.size();
+constexpr u32 kCardMask = 0x0Fu;
+enum VillageTimer : u8 { Join = 1u, Loss, Food, Culture, Research };
+enum UpdateType : u8 {
+    MerchantUpdate = 0u,
+    MusicUpdate = 1u,
+    ExplorerUpdate = 2u,
+    CopyUpdate = 3u,
+    ResearchUpdate = 6u,
+    CultureUpdate = 7u
+};
+
+// The explorer subtracts a full percent range on overflow. Copy jobs subtract the excess range instead.
+u32 ExplorerRoll(sim_rules::DeterministicRng& rng) noexcept {
+    const u32 roll = static_cast<u32>(rng.NextRand()) & kPercentRollMask;
+    return roll > kPercent ? roll - kPercent : roll;
+}
+
+i32 CopyRoll(sim_rules::DeterministicRng& rng) noexcept {
+    constexpr u32 kExcess = kPercentRollMask + 1u - kPercent;
+    const u32 roll = static_cast<u32>(rng.NextRand()) & kPercentRollMask;
+    return static_cast<i32>(roll > kPercent ? roll - kExcess : roll);
+}
+
 u32 RollCardValue(u32 limit, sim_rules::DeterministicRng& rng) noexcept {
     if (limit == 0u) return 0u;
-    for (u32 tries = 0u; tries < 256u; ++tries) {
-        const u32 r = static_cast<u32>(rng.NextRand()) & 0x0Fu;
+    for (u32 tries = 0u; tries < kRollLimit; ++tries) {
+        const u32 r = static_cast<u32>(rng.NextRand()) & kCardMask;
         if (r != 0u && r <= limit) return r;
     }
     return 1u;
@@ -31,21 +69,26 @@ u32 RollCardValue(u32 limit, sim_rules::DeterministicRng& rng) noexcept {
 
 // Exact 60 retail fairy archetypes matching g_Fairies in commu00/00/fairy_events.c.
 const std::array<FairyArchetype, kFairyArchetypeCount> kFairyArchetypes{{
-    {"Palce", {3u, 2u, 2u, 3u}}, {"Serow", {0u, 1u, 2u, 5u}}, {"Candy", {4u, 4u, 1u, 1u}}, {"Jill", {2u, 2u, 5u, 0u}},
-    {"Chao", {4u, 2u, 1u, 3u}},  {"Pao", {5u, 4u, 0u, 0u}},   {"Jaluc", {2u, 3u, 4u, 3u}}, {"Dolia", {1u, 0u, 3u, 0u}},
-    {"Verne", {2u, 2u, 2u, 2u}}, {"Pooch", {0u, 5u, 2u, 4u}}, {"Quin", {4u, 5u, 4u, 5u}},  {"Coo", {3u, 3u, 4u, 3u}},
-    {"Alto", {3u, 2u, 0u, 0u}},  {"Soap", {1u, 0u, 1u, 1u}},  {"Tenor", {2u, 5u, 2u, 2u}}, {"Bass", {2u, 2u, 4u, 4u}},
-    {"Pasta", {4u, 5u, 4u, 0u}}, {"Chip", {0u, 5u, 2u, 4u}},  {"Pan", {0u, 2u, 0u, 4u}},   {"Kalen", {3u, 1u, 3u, 4u}},
-    {"Delta", {2u, 4u, 1u, 1u}}, {"Popo", {3u, 3u, 3u, 3u}},  {"Green", {1u, 0u, 0u, 5u}}, {"Pinky", {5u, 1u, 2u, 2u}},
-    {"Silvy", {2u, 3u, 4u, 2u}}, {"Spice", {0u, 4u, 0u, 0u}}, {"Marin", {3u, 3u, 2u, 2u}}, {"Alpha", {5u, 3u, 5u, 5u}},
-    {"Wink", {2u, 4u, 2u, 2u}},  {"Comet", {5u, 5u, 0u, 0u}}, {"Lily", {2u, 4u, 5u, 0u}},  {"Lemon", {1u, 3u, 0u, 4u}},
-    {"Moon", {5u, 4u, 0u, 4u}},  {"Chirp", {3u, 1u, 3u, 2u}}, {"Apple", {0u, 0u, 5u, 3u}}, {"Tulip", {5u, 2u, 3u, 3u}},
-    {"Rose", {2u, 5u, 1u, 1u}},  {"Mint", {1u, 2u, 4u, 2u}},  {"Olive", {5u, 0u, 0u, 2u}}, {"Pear", {3u, 3u, 3u, 3u}},
-    {"Sloth", {1u, 0u, 4u, 5u}}, {"Grape", {2u, 3u, 4u, 5u}}, {"Melon", {5u, 4u, 3u, 2u}}, {"Spitz", {3u, 0u, 3u, 0u}},
-    {"Berry", {1u, 1u, 2u, 2u}}, {"Wolke", {3u, 2u, 4u, 2u}}, {"Frau", {0u, 0u, 3u, 0u}},  {"Vogel", {2u, 5u, 5u, 1u}},
-    {"Sonia", {3u, 1u, 2u, 4u}}, {"Wald", {2u, 3u, 2u, 0u}},  {"Rebe", {4u, 2u, 0u, 3u}},  {"Yip", {5u, 2u, 2u, 5u}},
-    {"Scat", {2u, 2u, 3u, 2u}},  {"Pfau", {5u, 3u, 5u, 5u}},  {"Dr>K", {1u, 0u, 0u, 2u}},  {"Apfel", {5u, 3u, 1u, 4u}},
-    {"Mr>Q", {2u, 4u, 2u, 4u}},  {"Ein", {0u, 5u, 0u, 5u}},   {"Zwei", {3u, 3u, 0u, 5u}},  {"Drei", {2u, 4u, 5u, 0u}},
+    {{"Palce"}, {3u, 2u, 2u, 3u}}, {{"Serow"}, {0u, 1u, 2u, 5u}}, {{"Candy"}, {4u, 4u, 1u, 1u}},
+    {{"Jill"}, {2u, 2u, 5u, 0u}},  {{"Chao"}, {4u, 2u, 1u, 3u}},  {{"Pao"}, {5u, 4u, 0u, 0u}},
+    {{"Jaluc"}, {2u, 3u, 4u, 3u}}, {{"Dolia"}, {1u, 0u, 3u, 0u}}, {{"Verne"}, {2u, 2u, 2u, 2u}},
+    {{"Pooch"}, {0u, 5u, 2u, 4u}}, {{"Quin"}, {4u, 5u, 4u, 5u}},  {{"Coo"}, {3u, 3u, 4u, 3u}},
+    {{"Alto"}, {3u, 2u, 0u, 0u}},  {{"Soap"}, {1u, 0u, 1u, 1u}},  {{"Tenor"}, {2u, 5u, 2u, 2u}},
+    {{"Bass"}, {2u, 2u, 4u, 4u}},  {{"Pasta"}, {4u, 5u, 4u, 0u}}, {{"Chip"}, {0u, 5u, 2u, 4u}},
+    {{"Pan"}, {0u, 2u, 0u, 4u}},   {{"Kalen"}, {3u, 1u, 3u, 4u}}, {{"Delta"}, {2u, 4u, 1u, 1u}},
+    {{"Popo"}, {3u, 3u, 3u, 3u}},  {{"Green"}, {1u, 0u, 0u, 5u}}, {{"Pinky"}, {5u, 1u, 2u, 2u}},
+    {{"Silvy"}, {2u, 3u, 4u, 2u}}, {{"Spice"}, {0u, 4u, 0u, 0u}}, {{"Marin"}, {3u, 3u, 2u, 2u}},
+    {{"Alpha"}, {5u, 3u, 5u, 5u}}, {{"Wink"}, {2u, 4u, 2u, 2u}},  {{"Comet"}, {5u, 5u, 0u, 0u}},
+    {{"Lily"}, {2u, 4u, 5u, 0u}},  {{"Lemon"}, {1u, 3u, 0u, 4u}}, {{"Moon"}, {5u, 4u, 0u, 4u}},
+    {{"Chirp"}, {3u, 1u, 3u, 2u}}, {{"Apple"}, {0u, 0u, 5u, 3u}}, {{"Tulip"}, {5u, 2u, 3u, 3u}},
+    {{"Rose"}, {2u, 5u, 1u, 1u}},  {{"Mint"}, {1u, 2u, 4u, 2u}},  {{"Olive"}, {5u, 0u, 0u, 2u}},
+    {{"Pear"}, {3u, 3u, 3u, 3u}},  {{"Sloth"}, {1u, 0u, 4u, 5u}}, {{"Grape"}, {2u, 3u, 4u, 5u}},
+    {{"Melon"}, {5u, 4u, 3u, 2u}}, {{"Spitz"}, {3u, 0u, 3u, 0u}}, {{"Berry"}, {1u, 1u, 2u, 2u}},
+    {{"Wolke"}, {3u, 2u, 4u, 2u}}, {{"Frau"}, {0u, 0u, 3u, 0u}},  {{"Vogel"}, {2u, 5u, 5u, 1u}},
+    {{"Sonia"}, {3u, 1u, 2u, 4u}}, {{"Wald"}, {2u, 3u, 2u, 0u}},  {{"Rebe"}, {4u, 2u, 0u, 3u}},
+    {{"Yip"}, {5u, 2u, 2u, 5u}},   {{"Scat"}, {2u, 2u, 3u, 2u}},  {{"Pfau"}, {5u, 3u, 5u, 5u}},
+    {{"Dr>K"}, {1u, 0u, 0u, 2u}},  {{"Apfel"}, {5u, 3u, 1u, 4u}}, {{"Mr>Q"}, {2u, 4u, 2u, 4u}},
+    {{"Ein"}, {0u, 5u, 0u, 5u}},   {{"Zwei"}, {3u, 3u, 0u, 5u}},  {{"Drei"}, {2u, 4u, 5u, 0u}},
 }};
 
 const std::array<u16, kFairyCultureThresholdCount> kFairyCultureThresholds{{
@@ -244,18 +287,18 @@ i64 FairyVillageSim::MaxFoodStock() const noexcept {
     return base;
 }
 
-u32 FairyVillageSim::RoomSlotToJobCode(u32 room_index) const noexcept {
+u32 FairyVillageSim::RoomSlotToJobCode(u32 room_index) noexcept {
     // Retail rooms 0..7 map to job codes 1..8; extra modern rooms 8+ map to 12+.
     if (room_index < kFairyClassicRoomCount) return room_index + 1u;
-    return 12u + (room_index - kFairyClassicRoomCount);
+    return kFirstExtraRoomJob + (room_index - kFairyClassicRoomCount);
 }
 
 i32 FairyVillageSim::JobCodeToRoomIndex(u8 job_type) const noexcept {
     if (job_type >= 1u && job_type <= kFairyClassicRoomCount) {
         return static_cast<i32>(job_type - 1u);
     }
-    if (job_type >= 12u) {
-        const u32 room_idx = kFairyClassicRoomCount + static_cast<u32>(job_type - 12u);
+    if (job_type >= kFirstExtraRoomJob) {
+        const u32 room_idx = kFairyClassicRoomCount + static_cast<u32>(job_type - kFirstExtraRoomJob);
         if (room_idx < m_state.rooms.size()) return static_cast<i32>(room_idx);
     }
     return -1;
@@ -266,18 +309,18 @@ void FairyVillageSim::InitVillage(u32 battle_count, sim_rules::DeterministicRng&
     m_state.initialized = true;
     m_state.last_battle_count = battle_count;
     RollFortuneLabels(rng);
-    for (u32 i = 0u; i < 3u; ++i) {
+    constexpr u32 kFounders = 3u;
+    constexpr i64 kStartingFood = 10;
+    for (u32 i = 0u; i < kFounders; ++i) {
         JoinOneFairy(battle_count, rng);
     }
-    m_state.food_stock = 10;
+    m_state.food_stock = kStartingFood;
     m_state.group_timers[0] = 0u;
     m_state.job_progress = 1u;
     m_state.culture = 0u;
     m_state.clear_power = 0u;
     m_state.build_power = 0u;
-    for (u32 t = 1u; t <= 5u; ++t) {
-        m_state.group_timers[t] = battle_count;
-    }
+    std::ranges::fill(std::span{m_state.group_timers}.subspan(1), battle_count);
     PublishVillageEvent("village.initialized"_id, ActiveFairyCount(), m_state.food_stock);
 }
 
@@ -308,37 +351,30 @@ void FairyVillageSim::TickVillage(u32 battle_count, sim_rules::DeterministicRng&
 }
 
 void FairyVillageSim::RollFortuneLabels(sim_rules::DeterministicRng& rng) {
-    for (u32 row = 0u; row < 3u; ++row) {
-        m_state.fortune_messages[row].fill(0u);
-    }
-
-    for (u32 row = 0u; row < 3u; ++row) {
+    constexpr u32 kLabelMask = 0x1Fu;
+    constexpr u32 kReductionMask = 0x0Fu;
+    constexpr u16 kFirstLabel = 0x9Bu;
+    constexpr u16 kReservedLabel = 0x9Fu;
+    for (usize row = 0; row < m_state.fortune_messages.size(); ++row) {
+        auto& messages = m_state.fortune_messages[row];
+        messages.fill(0u);
+        const auto cap = kFairyFortuneLabelCaps[row];
         u32 count = 0u;
         u32 tries = 0u;
-        while (count < 3u) {
-            i32 value = static_cast<i32>(static_cast<u32>(rng.NextRand()) & 0x1Fu);
-            if (++tries > 255u) {
-                value = static_cast<i32>(tries % (static_cast<u32>(kFairyFortuneLabelCaps[row]) + 1u));
-            }
+        while (count < messages.size()) {
+            auto value = static_cast<u8>(static_cast<u32>(rng.NextRand()) & kLabelMask);
+            if (++tries >= kRollLimit) value = static_cast<u8>(tries % (cap + 1u));
             u32 reductions = 0u;
-            while (static_cast<u8>(value) > kFairyFortuneLabelCaps[row]) {
-                i32 dec = static_cast<i32>(static_cast<u32>(rng.NextRand()) & 0x0Fu);
-                if (++reductions > 255u) dec = 1;
-                value -= dec;
+            while (value > cap) {
+                auto dec = static_cast<u32>(rng.NextRand()) & kReductionMask;
+                if (++reductions >= kRollLimit) dec = 1u;
+                value = static_cast<u8>(value - dec);
             }
-            const u16 candidate = static_cast<u16>((value & 0xFF) + 0x9B);
-            bool duplicate = false;
-            for (u32 i = 0u; i < 3u; ++i) {
-                if (m_state.fortune_messages[row][i] == candidate) {
-                    duplicate = true;
-                    break;
-                }
-            }
-            if (static_cast<u32>(candidate - 0x9Fu) < 2u || duplicate) {
+            const auto candidate = static_cast<u16>(value + kFirstLabel);
+            if (candidate == kReservedLabel || candidate == kReservedLabel + 1u ||
+                std::ranges::contains(messages, candidate))
                 continue;
-            }
-            m_state.fortune_messages[row][count] = candidate;
-            ++count;
+            messages[count++] = candidate;
         }
     }
 }
@@ -354,25 +390,27 @@ void FairyVillageSim::SumClearBuildPower() noexcept {
             build_sum += fairy.stats[1];
         }
     }
-    m_state.clear_power = !m_limits.IsClassic() ? clear_sum : (clear_sum & 0xFFu);
-    m_state.build_power = !m_limits.IsClassic() ? build_sum : (build_sum & 0xFFu);
+    m_state.clear_power = !m_limits.IsClassic() ? clear_sum : static_cast<u8>(clear_sum);
+    m_state.build_power = !m_limits.IsClassic() ? build_sum : static_cast<u8>(build_sum);
 }
 
 void FairyVillageSim::UpdateFoodStock(u32 active_count, u32 battle_count) {
-    const u32 dec = (battle_count - m_state.group_timers[3]) / 5u;
-    if ((dec & 0xFFFFu) == 0u) return;
+    constexpr u32 kFoodInterval = 5u;
+    constexpr i64 kHunterBase = 3;
+    const auto dec = static_cast<u16>((battle_count - m_state.group_timers[Food]) / kFoodInterval);
+    if (dec == 0u) return;
 
     i64 hunter_total = 0;
     for (const auto& fairy : m_state.fairies) {
         if (fairy.active && fairy.job_type == static_cast<u8>(FairyJobCode::Hunt)) {
-            hunter_total += static_cast<i64>(fairy.stats[0]) + 3;
+            hunter_total += static_cast<i64>(fairy.stats[0]) + kHunterBase;
         }
     }
-    const i64 consumption = static_cast<i64>(!m_limits.IsClassic() ? active_count : (active_count & 0xFFu)) * 2;
-    const i64 net = (hunter_total - consumption) * static_cast<i64>(dec & 0xFFFFu);
+    const i64 consumption = static_cast<i64>(!m_limits.IsClassic() ? active_count : static_cast<u8>(active_count)) * 2;
+    const i64 net = (hunter_total - consumption) * dec;
     const i64 max_food = MaxFoodStock();
     m_state.food_stock = std::clamp<i64>(m_state.food_stock + net, 0, max_food);
-    m_state.group_timers[3] = battle_count;
+    m_state.group_timers[Food] = battle_count;
 }
 
 void FairyVillageSim::RaiseScholarCulture(u32 battle_count) {
@@ -386,21 +424,23 @@ void FairyVillageSim::RaiseScholarCulture(u32 battle_count) {
             for (const auto& fairy : m_state.fairies) {
                 if (fairy.active && fairy.job_type == job_code) {
                     ++count;
-                    total += fairy.stats[3];
+                    total += fairy.stats.back();
                 }
             }
         }
     }
     if (count == 0u) return;
 
+    constexpr u32 kCultureStep = 10u;
     const i64 threshold = (m_state.culture < kFairyCultureThresholdCount)
                               ? static_cast<i64>(kFairyCultureThresholds[m_state.culture])
-                              : static_cast<i64>(40 + (m_state.culture - 6u) * 10u);
+                              : kFairyCultureThresholds.back() +
+                                    static_cast<i64>(m_state.culture - kFairyCultureThresholdCount + 1u) * kCultureStep;
     const u32 wait = static_cast<u32>(std::max<i64>(1, threshold - total));
-    if (battle_count - m_state.group_timers[4] >= wait) {
+    if (battle_count - m_state.group_timers[Culture] >= wait) {
         ++m_state.culture;
-        m_state.group_timers[4] += wait;
-        m_state.last_updates.push_back(FairyVillageUpdateNote{7u, 0u});
+        m_state.group_timers[Culture] += wait;
+        m_state.last_updates.push_back(FairyVillageUpdateNote{CultureUpdate, 0u});
     }
 }
 
@@ -415,75 +455,63 @@ void FairyVillageSim::RaiseScholarJobProgress(u32 battle_count) {
             for (const auto& fairy : m_state.fairies) {
                 if (fairy.active && fairy.job_type == job_code) {
                     ++count;
-                    sum += fairy.stats[3];
+                    sum += fairy.stats.back();
                 }
             }
         }
     }
     if (count == 0u) return;
 
-    const u32 wait = static_cast<u32>(std::max<i64>(1, 20 - sum));
-    const u32 required_culture = (m_state.job_progress < kFairyJobProgressCapCount)
-                                     ? static_cast<u32>(kFairyJobProgressCaps[m_state.job_progress])
-                                     : (m_state.job_progress > 2u ? m_state.job_progress - 2u : 0u);
-    if (battle_count - m_state.group_timers[5] >= wait && m_state.culture >= required_culture) {
+    constexpr i64 kResearchInterval = 20;
+    const u32 wait = static_cast<u32>(std::max<i64>(1, kResearchInterval - sum));
+    const u32 required_culture = m_state.job_progress < kFairyJobProgressCapCount
+                                     ? kFairyJobProgressCaps[m_state.job_progress]
+                                     : m_state.job_progress - 2u;
+    if (battle_count - m_state.group_timers[Research] >= wait && m_state.culture >= required_culture) {
         ++m_state.job_progress;
-        m_state.group_timers[5] += wait;
-        m_state.last_updates.push_back(FairyVillageUpdateNote{6u, 0u});
+        m_state.group_timers[Research] += wait;
+        m_state.last_updates.push_back(FairyVillageUpdateNote{ResearchUpdate, 0u});
     }
 }
 
 void FairyVillageSim::RunPopulationUpkeep(u32 active_count, u32 battle_count, sim_rules::DeterministicRng& rng) {
     const u32 max_pop = MaxPopulation();
-    const u32 row = !m_limits.IsClassic() ? active_count : (active_count & 0xFFu);
+    const u32 row = !m_limits.IsClassic() ? active_count : static_cast<u8>(active_count);
 
-    if (static_cast<i64>(row * 4u) < m_state.food_stock) {
-        if (battle_count - m_state.group_timers[2] > 20u) {
-            m_state.group_timers[2] = battle_count - 20u;
-        }
-        if (row < max_pop) {
-            const i64 slots = ((m_state.food_stock - static_cast<i64>(row * 4u)) >> 2) + 1;
-            u32 count = (battle_count - m_state.group_timers[1]) / 10u;
-            if (slots < static_cast<i64>(count)) {
-                count = static_cast<u32>(std::max<i64>(0, slots));
-            }
-            if (count != 0u) {
-                for (u32 i = 0u; i < count; ++i) {
-                    if (row + i >= max_pop) break;
-                    JoinOneFairy(battle_count, rng);
-                }
-                m_state.group_timers[1] = battle_count;
-            }
-        }
-    } else if (m_state.food_stock == 0) {
-        if (battle_count - m_state.group_timers[1] > 10u) {
-            m_state.group_timers[1] = battle_count - 10u;
-        }
-        if (row >= 2u) {
-            const u32 count = (battle_count - m_state.group_timers[2]) / 20u;
-            if (count != 0u) {
-                for (u32 i = 0u; i < count; ++i) {
-                    if (row - i <= 1u) break;
-                    LoseOneFairy(rng);
-                }
-                m_state.group_timers[2] = battle_count;
-            }
-        }
-    } else {
-        if (battle_count - m_state.group_timers[1] > 10u) {
-            m_state.group_timers[1] = battle_count - 10u;
-        }
-        if (battle_count - m_state.group_timers[2] > 20u) {
-            m_state.group_timers[2] = battle_count - 20u;
-        }
+    constexpr u32 kJoinInterval = 10u;
+    constexpr u32 kLossInterval = 20u;
+    constexpr i64 kFoodPerResident = 4;
+    auto& join = m_state.group_timers[Join];
+    auto& loss = m_state.group_timers[Loss];
+    const i64 surplus = m_state.food_stock - row * kFoodPerResident;
+    if (surplus > 0) {
+        if (battle_count - loss > kLossInterval) loss = battle_count - kLossInterval;
+        if (row >= max_pop) return;
+        const i64 slots = surplus / kFoodPerResident + 1;
+        const auto count = std::min<i64>({slots, (battle_count - join) / kJoinInterval, max_pop - row});
+        for (i64 i = 0; i < count; ++i) JoinOneFairy(battle_count, rng);
+        if (count) join = battle_count;
+        return;
     }
+    if (battle_count - join > kJoinInterval) join = battle_count - kJoinInterval;
+    if (m_state.food_stock != 0) {
+        if (battle_count - loss > kLossInterval) loss = battle_count - kLossInterval;
+        return;
+    }
+    if (row < 2u) return;
+    const auto count = std::min((battle_count - loss) / kLossInterval, row - 1u);
+    for (u32 i = 0; i < count; ++i) LoseOneFairy(rng);
+    if (count) loss = battle_count;
 }
 
 void FairyVillageSim::ResolveExploreTrips(u32 battle_count, sim_rules::DeterministicRng& rng) {
     for (u32 r = 0u; r < m_state.rooms.size(); ++r) {
         if (m_state.rooms[r].type != FairyRoomType::Explorer) continue;
         const u8 subtype = std::min<u8>(m_state.rooms[r].subtype, static_cast<u8>(kFairyExploreTripCount - 1u));
-        const u32 trip_duration = (static_cast<u32>(subtype) + 1u) * 6u;
+        constexpr u32 kTripInterval = 6u;
+        constexpr u32 kBaseRisk = 10u;
+        constexpr u32 kExpeditionLoss = 0x80u;
+        const u32 trip_duration = (static_cast<u32>(subtype) + 1u) * kTripInterval;
         const u32 job_code = RoomSlotToJobCode(r);
 
         for (u32 idx = 0u; idx < m_state.fairies.size(); ++idx) {
@@ -493,23 +521,21 @@ void FairyVillageSim::ResolveExploreTrips(u32 battle_count, sim_rules::Determini
             if (battle_count - fairy.progress_anchor >= trip_duration) {
                 if (fairy.record_state < 2u) {
                     const u32 trip = static_cast<u32>(subtype) * 2u + 1u;
-                    const i32 death_chance = static_cast<i32>(trip * 10u) - static_cast<i32>(fairy.stats[0] * trip);
-                    u32 roll = static_cast<u32>(rng.NextRand()) & 0x7Fu;
-                    if (roll > 100u) roll -= 100u;
-
-                    if (death_chance > static_cast<i32>(roll)) {
+                    const i32 death_chance =
+                        static_cast<i32>(trip * kBaseRisk) - static_cast<i32>(fairy.stats[0] * trip);
+                    if (std::cmp_greater(death_chance, ExplorerRoll(rng))) {
                         if (ActiveFairyCount() >= 2u) {
                             fairy.active = false;
-                            m_state.lost_log.push_back(idx | 0x80u);
+                            m_state.lost_log.push_back(idx | kExpeditionLoss);
                             continue;
                         }
-                        fairy.record_state = 3u;
+                        fairy.record_state = kExplorerEmptyHanded;
                     } else {
-                        u32 reward_roll = static_cast<u32>(rng.NextRand()) & 0x7Fu;
-                        if (reward_roll > 100u) reward_roll -= 100u;
-                        fairy.record_state = (reward_roll < kFairyExploreSuccessRolls[subtype]) ? 3u : 2u;
+                        fairy.record_state = ExplorerRoll(rng) < kFairyExploreSuccessRolls[subtype]
+                                                 ? kExplorerEmptyHanded
+                                                 : kExplorerHasReward;
                     }
-                    m_state.last_updates.push_back(FairyVillageUpdateNote{2u, idx});
+                    m_state.last_updates.push_back(FairyVillageUpdateNote{ExplorerUpdate, idx});
                 }
             } else {
                 fairy.record_state = 1u;
@@ -519,7 +545,8 @@ void FairyVillageSim::ResolveExploreTrips(u32 battle_count, sim_rules::Determini
 }
 
 FairyVillageSim::ItemPriceFlags FairyVillageSim::LookupItemPriceAndFlags(u8 category, u8 item_index) const noexcept {
-    if (m_catalog == nullptr) return {100u, 0u};
+    constexpr ItemPriceFlags kMissingPrice{100u, 0u};
+    if (m_catalog == nullptr) return kMissingPrice;
     switch (category) {
     case kItemCategoryItem:
         for (const auto& rec : m_catalog->Items().All()) {
@@ -550,7 +577,7 @@ FairyVillageSim::ItemPriceFlags FairyVillageSim::LookupItemPriceAndFlags(u8 cate
         }
         break;
     }
-    return {100u, 0u};
+    return kMissingPrice;
 }
 
 void FairyVillageSim::ResolveCopyJobs(u32 battle_count, sim_rules::DeterministicRng& rng) {
@@ -561,13 +588,13 @@ void FairyVillageSim::ResolveCopyJobs(u32 battle_count, sim_rules::Deterministic
         for (u32 idx = 0u; idx < m_state.fairies.size(); ++idx) {
             auto& fairy = m_state.fairies[idx];
             if (!fairy.active || fairy.job_type != job_code) continue;
-            if ((fairy.copy_slot_state & 0xF0u) != 0x10u) continue;
+            if ((fairy.copy_slot_state & ~kCopyCategoryMask) != kCopyPending) continue;
 
-            const u8 category = fairy.copy_slot_state & 0x0Fu;
+            const u8 category = fairy.copy_slot_state & kCopyCategoryMask;
             const auto info = LookupItemPriceAndFlags(category, fairy.record_state);
             u32 class_idx = kFairyCopyClassCount - 1u;
             for (u32 c = 0u; c < kFairyCopyClassCount; ++c) {
-                if ((info.price & 0xFFFFu) <= kFairyCopyClasses[c].max_price) {
+                if (static_cast<u16>(info.price) <= kFairyCopyClasses[c].max_price) {
                     class_idx = c;
                     break;
                 }
@@ -575,30 +602,27 @@ void FairyVillageSim::ResolveCopyJobs(u32 battle_count, sim_rules::Deterministic
             const u32 wait = kFairyCopyClasses[class_idx].wait_battles;
             if (battle_count - fairy.progress_anchor < wait) continue;
 
-            fairy.copy_slot_state &= 0x0Fu;
+            fairy.copy_slot_state &= kCopyCategoryMask;
             if ((info.flags & kItemFlagUnsellable) != 0u) {
-                fairy.copy_slot_state |= 0x30u;
+                fairy.copy_slot_state |= kCopyReturned;
             } else {
-                const i32 base = static_cast<i32>(kFairyCopyClasses[class_idx].base_chance);
-                const i32 raw_chance = base + (base * static_cast<i32>(fairy.stats[3])) / 20;
-                const i32 chance = std::clamp(raw_chance, 0, 100);
-                i32 roll = static_cast<i32>(static_cast<u32>(rng.NextRand()) & 0x7Fu);
-                if (roll >= 101) roll -= 28;
-                if (chance > roll) {
-                    fairy.copy_slot_state |= 0x20u;
+                constexpr i32 kSkillDivisor = 20;
+                constexpr i32 kBaseBreakChance = 30;
+                const i32 base = kFairyCopyClasses[class_idx].base_chance;
+                const i32 skill = fairy.stats.back();
+                const i32 chance = std::clamp<i32>(base + base * skill / kSkillDivisor, 0, kPercent);
+                if (chance > CopyRoll(rng)) {
+                    fairy.copy_slot_state |= kCopySuccess;
                 } else {
-                    const i32 break_chance = 30 - static_cast<i32>(fairy.stats[3]) * 2;
-                    i32 roll2 = static_cast<i32>(static_cast<u32>(rng.NextRand()) & 0x7Fu);
-                    if (roll2 >= 101) roll2 -= 28;
-                    if (roll2 >= break_chance) {
-                        fairy.copy_slot_state |= 0x30u;
+                    if (CopyRoll(rng) >= kBaseBreakChance - skill * 2) {
+                        fairy.copy_slot_state |= kCopyReturned;
                     } else {
-                        fairy.copy_slot_state = 0x40u;
+                        fairy.copy_slot_state = kCopyBroken;
                         fairy.record_state = kFairyCopyBrokenItemId;
                     }
                 }
             }
-            m_state.last_updates.push_back(FairyVillageUpdateNote{3u, idx});
+            m_state.last_updates.push_back(FairyVillageUpdateNote{CopyUpdate, idx});
         }
     }
 }
@@ -636,7 +660,7 @@ void FairyVillageSim::ProgressMerchantRooms(u32 battle_count) {
         if (delta != 0u && room.level < culture_cap) {
             room.level = static_cast<u8>(std::min<u32>(culture_cap, static_cast<u32>(room.level) + delta));
             room.timer_anchor = battle_count;
-            m_state.last_updates.push_back(FairyVillageUpdateNote{0u, first_worker});
+            m_state.last_updates.push_back(FairyVillageUpdateNote{MerchantUpdate, first_worker});
         }
     }
 }
@@ -646,7 +670,7 @@ void FairyVillageSim::ProgressMusicRooms(u32 battle_count) {
         auto& room = m_state.rooms[r];
         if (room.type != FairyRoomType::Music) continue;
         if (room.level == 0u) {
-            room.level = 5u;
+            room.level = kInitialMusicLevel;
             room.timer_anchor = battle_count;
             continue;
         }
@@ -672,15 +696,14 @@ void FairyVillageSim::ProgressMusicRooms(u32 battle_count) {
         if (delta != 0u) {
             room.level = static_cast<u8>(std::min<u32>(cap, static_cast<u32>(room.level) + delta));
             room.timer_anchor = battle_count;
-            m_state.last_updates.push_back(FairyVillageUpdateNote{1u, first_worker});
+            m_state.last_updates.push_back(FairyVillageUpdateNote{MusicUpdate, first_worker});
         }
     }
 }
 
 void FairyVillageSim::JoinOneFairy(u32 battle_count, sim_rules::DeterministicRng& rng) {
     // Expand dynamic slots when UnlockedModern exceeds the 60 retail slots.
-    const bool has_free =
-        std::any_of(m_state.fairies.begin(), m_state.fairies.end(), [](const FairyJobRecord& f) { return !f.active; });
+    const bool has_free = std::ranges::any_of(m_state.fairies, [](const FairyJobRecord& f) { return !f.active; });
     if (!has_free) {
         if (m_limits.IsClassic()) return;
         const u32 new_slot = static_cast<u32>(m_state.fairies.size());
@@ -697,7 +720,7 @@ void FairyVillageSim::JoinOneFairy(u32 battle_count, sim_rules::DeterministicRng
         return;
     }
 
-    u32 index = static_cast<u32>(rng.NextRand()) & 0x3Fu;
+    u32 index = static_cast<u32>(rng.NextRand()) & kArchetypeMask;
     if (index >= kFairyArchetypeCount) {
         index -= kFairyArchetypeCount;
     }
@@ -722,7 +745,7 @@ void FairyVillageSim::JoinOneFairy(u32 battle_count, sim_rules::DeterministicRng
 }
 
 void FairyVillageSim::LoseOneFairy(sim_rules::DeterministicRng& rng) {
-    u32 index = static_cast<u32>(rng.NextRand()) & 0x3Fu;
+    u32 index = static_cast<u32>(rng.NextRand()) & kArchetypeMask;
     if (index >= kFairyArchetypeCount) {
         index -= kFairyArchetypeCount;
     }
@@ -760,7 +783,7 @@ u32 FairyVillageSim::QueryAntiqueStockCount(u32 room_index) const noexcept {
 CasinoHighLowResult FairyVillageSim::RunCasinoHighLow(i64 stake, Span<const u8> guesses, u8 payout_set,
                                                       sim_rules::DeterministicRng& rng) {
     CasinoHighLowResult res{};
-    if (stake <= 0 || guesses.empty() || guesses.size() > 8u) {
+    if (stake <= 0 || guesses.empty() || guesses.size() >= kCardCount) {
         return res;
     }
     const i64 capped_stake = !m_limits.IsClassic() ? stake : std::clamp<i64>(stake, 1, 100);
@@ -768,11 +791,11 @@ CasinoHighLowResult FairyVillageSim::RunCasinoHighLow(i64 stake, Span<const u8> 
     res.stake = capped_stake;
 
     // Shuffle 9 unique cards in 1..9 (matching FairyCasino_ShuffleCards).
-    res.cards[0] = static_cast<u8>(RollCardValue(9u, rng));
-    for (u32 i = 1u; i < 9u; ++i) {
+    res.cards[0] = static_cast<u8>(RollCardValue(kCardCount, rng));
+    for (u32 i = 1u; i < kCardCount; ++i) {
         u8 card = 1u;
-        for (u32 tries = 0u; tries < 256u; ++tries) {
-            card = static_cast<u8>(RollCardValue(9u, rng));
+        for (u32 tries = 0u; tries < kRollLimit; ++tries) {
+            card = static_cast<u8>(RollCardValue(kCardCount, rng));
             bool used = false;
             for (u32 j = 0u; j < i; ++j) {
                 if (res.cards[j] == card) {
@@ -781,8 +804,8 @@ CasinoHighLowResult FairyVillageSim::RunCasinoHighLow(i64 stake, Span<const u8> 
                 }
             }
             if (!used) break;
-            if (tries == 255u) {
-                for (u8 fallback = 1u; fallback <= 9u; ++fallback) {
+            if (tries + 1u == kRollLimit) {
+                for (u8 fallback = 1u; fallback <= kCardCount; ++fallback) {
                     bool seen = false;
                     for (u32 j = 0u; j < i; ++j) {
                         if (res.cards[j] == fallback) seen = true;
@@ -798,12 +821,17 @@ CasinoHighLowResult FairyVillageSim::RunCasinoHighLow(i64 stake, Span<const u8> 
     }
 
     // Optional bonus peek mask (matching FairyCasino_HighLowDealCards).
-    if ((static_cast<u32>(rng.NextRand()) & 3u) == 0u) {
-        const u32 r = static_cast<u32>(rng.NextRand()) & 0x0Fu;
-        u8 n = (r < 8u) ? 1u : (r < 14u ? 2u : 3u);
+    constexpr u32 kPeekMask = 3u;
+    constexpr std::array<u8, 2> kExtraPeekThresholds{8u, 14u};
+    if ((static_cast<u32>(rng.NextRand()) & kPeekMask) == 0u) {
+        const u32 roll = static_cast<u32>(rng.NextRand()) & kCardMask;
+        u8 n = 1u;
+        for (auto threshold : kExtraPeekThresholds) {
+            if (roll >= threshold) ++n;
+        }
         u32 tries = 0u;
-        while (n != 0u && tries < 256u) {
-            const u8 bit = static_cast<u8>(static_cast<u32>(rng.NextRand()) & 7u);
+        while (n != 0u && tries < kRollLimit) {
+            const u8 bit = static_cast<u8>(static_cast<u32>(rng.NextRand()) & (kCardCount - 2u));
             if (((static_cast<u32>(res.bonus_mask) >> bit) & 1u) == 0u) {
                 res.bonus_mask |= static_cast<u8>(1u << bit);
                 --n;
@@ -828,7 +856,7 @@ CasinoHighLowResult FairyVillageSim::RunCasinoHighLow(i64 stake, Span<const u8> 
     if (res.won) {
         const u8 set_idx = (payout_set != 0u) ? 1u : 0u;
         const u16 mult = kCasinoHighLowMultipliers[set_idx][res.streak - 1u];
-        res.payout = (capped_stake * static_cast<i64>(mult) + 50) / 100;
+        res.payout = (capped_stake * static_cast<i64>(mult) + kPercent / 2) / kPercent;
     } else {
         res.payout = 0;
     }
@@ -881,7 +909,7 @@ VillageActionValidation FairyVillageSim::Query(const VillageAction& action) cons
         if (action.fairy_slot >= m_state.fairies.size() || !m_state.fairies[action.fairy_slot].active) {
             return {false, "Copy worker slot inactive."};
         }
-        if (action.item_category > 3u) {
+        if (action.item_category > kItemCategoryAccessory) {
             return {false, "Invalid item category for copy shop."};
         }
         return {true, {}};
@@ -896,7 +924,7 @@ VillageActionValidation FairyVillageSim::Query(const VillageAction& action) cons
         if (action.casino_stake <= 0) {
             return {false, "Casino stake must be positive."};
         }
-        if (action.casino_guesses.empty() || action.casino_guesses.size() > 8u) {
+        if (action.casino_guesses.empty() || action.casino_guesses.size() >= kCardCount) {
             return {false, "Casino High/Low requires 1 to 8 guesses."};
         }
         return {true, {}};
@@ -944,9 +972,9 @@ VillageActionResult FairyVillageSim::Execute(const VillageAction& action, sim_ru
         room.type = action.room_type;
         room.subtype = action.room_subtype;
         room.style = action.room_style;
-        room.level = (action.room_type == FairyRoomType::Merchant) ? 1u
-                     : (action.room_type == FairyRoomType::Music)  ? 5u
-                                                                   : 0u;
+        room.level = 0u;
+        if (room.type == FairyRoomType::Merchant) room.level = 1u;
+        if (room.type == FairyRoomType::Music) room.level = kInitialMusicLevel;
         room.timer_anchor = action.battle_count;
         break;
     }
@@ -982,12 +1010,11 @@ VillageActionResult FairyVillageSim::Execute(const VillageAction& action, sim_ru
 
     case VillageActionKind::ClaimExploreReward: {
         auto& fairy = m_state.fairies[action.fairy_slot];
-        if (fairy.record_state == 3u) {
+        if (fairy.record_state == kExplorerEmptyHanded) {
             fairy.progress_anchor = action.battle_count;
             fairy.record_state = 0u;
-        } else if (fairy.record_state == 2u) {
-            u32 roll = static_cast<u32>(rng.NextRand()) & 0x7Fu;
-            if (roll >= 101u) roll = 100u;
+        } else if (fairy.record_state == kExplorerHasReward) {
+            u32 roll = std::min(static_cast<u32>(rng.NextRand()) & kPercentRollMask, kPercent);
             const i32 room_idx = JobCodeToRoomIndex(fairy.job_type);
             const u8 subtype = (room_idx >= 0 && static_cast<u32>(room_idx) < m_state.rooms.size())
                                    ? std::min<u8>(m_state.rooms[static_cast<u32>(room_idx)].subtype, 2u)
@@ -999,7 +1026,7 @@ VillageActionResult FairyVillageSim::Execute(const VillageAction& action, sim_ru
                 roll -= rr.base_roll;
             }
             u32 tier = 1u;
-            for (; tier < 3u; ++tier) {
+            for (; tier < rr.tier_weights.size(); ++tier) {
                 if (rr.tier_weights[tier - 1u] >= static_cast<u8>(roll)) break;
                 roll -= rr.tier_weights[tier - 1u];
             }
@@ -1021,7 +1048,7 @@ VillageActionResult FairyVillageSim::Execute(const VillageAction& action, sim_ru
     case VillageActionKind::SubmitCopyJob: {
         auto& fairy = m_state.fairies[action.fairy_slot];
         fairy.record_state = action.item_index;
-        fairy.copy_slot_state = static_cast<u8>(0x10u | (action.item_category & 0x0Fu));
+        fairy.copy_slot_state = static_cast<u8>(kCopyPending | (action.item_category & kCopyCategoryMask));
         fairy.progress_anchor = action.battle_count;
         break;
     }
@@ -1035,7 +1062,7 @@ VillageActionResult FairyVillageSim::Execute(const VillageAction& action, sim_ru
             result.message_id = outcome.message_id;
         } else if (action.bag_has_space) {
             result.reward_granted = true;
-            result.reward_category = fairy.copy_slot_state & 0x0Fu;
+            result.reward_category = fairy.copy_slot_state & kCopyCategoryMask;
             result.reward_item_index = fairy.record_state;
             result.reward_count = outcome.grant_count;
             result.message_id = outcome.message_id;
@@ -1061,8 +1088,8 @@ VillageActionResult FairyVillageSim::Execute(const VillageAction& action, sim_ru
         for (const auto& f : m_state.fairies) {
             if (f.active && f.job_type == job_code) ++workers;
         }
-        result.inn_hp_percent = 100;
-        result.inn_ap_percent = (workers > 0u) ? 100 : 50;
+        result.inn_hp_percent = kPercent;
+        result.inn_ap_percent = (workers > 0u) ? kPercent : kPercent / 2u;
         ++m_state.inn_rest_count;
         PublishVillageEvent("village.inn_rest"_id, action.room_index, result.inn_ap_percent);
         break;

@@ -15,9 +15,10 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <span>
-#include <vector>
 
 namespace {
 
@@ -43,7 +44,6 @@ constexpr i32 kClearHeight = 480;
 constexpr i32 kVSyncsPerFrame = 2;
 constexpr u8 kFullVolume = 128u;
 constexpr i32 kExeReadMode = 0x80; // CdlModeSpeed (2x)
-constexpr usize kSectorWords = psx::kSectorSize / sizeof(u32);
 constexpr usize kRgbaBytesPerPixel = 4u;
 constexpr usize kRgb24BytesPerPixel = 3u;
 constexpr usize kMovieRgbaBytes =
@@ -54,8 +54,6 @@ struct LatestMovieState {
     u32 frame_number = 0u;
     bool active = false;
 };
-
-LatestMovieState s_latest_movie{};
 
 struct FrameBuffer {
     u32 number = 0u;
@@ -93,18 +91,16 @@ public:
 
     void Prebuffer() {
         while (m_count < kQueueFrames) {
-            const usize slot = (m_head + m_count) % kQueueFrames;
-            if (!m_queue[slot]) m_queue[slot] = std::make_unique<FrameBuffer>();
-            if (!ReadOneFrame(*m_queue[slot])) break;
+            const usize slot = (m_current + 1u + m_count) % m_frames.size();
+            if (!ReadOneFrame(m_frames[slot])) break;
             ++m_count;
         }
     }
 
-    bool Next(std::unique_ptr<FrameBuffer>& frame) {
+    bool Next() {
         Prebuffer();
         if (m_count == 0u) return false;
-        std::swap(frame, m_queue[m_head]);
-        m_head = (m_head + 1u) % kQueueFrames;
+        m_current = (m_current + 1u) % m_frames.size();
         --m_count;
         Prebuffer();
         return true;
@@ -113,7 +109,8 @@ public:
     [[nodiscard]] u32 CurrentLba() const noexcept { return m_next; }
     [[nodiscard]] u32 SectorsConsumed() const noexcept { return m_next - m_start; }
 
-    bool ReadInitialFrame(FrameBuffer& frame) { return ReadOneFrame(frame); }
+    FrameBuffer& CurrentFrame() { return m_frames[m_current]; }
+    bool ReadInitialFrame() { return ReadOneFrame(CurrentFrame()); }
 
 private:
     bool ReadOneFrame(FrameBuffer& frame) {
@@ -141,9 +138,9 @@ private:
     u32 m_end;
     u8 m_audio_file;
     u8 m_audio_channel;
-    std::array<std::unique_ptr<FrameBuffer>, kQueueFrames> m_queue{};
+    std::array<FrameBuffer, kQueueFrames + 1u> m_frames{};
     std::array<u8, psx::kRawSectorSize> m_raw_scratch{};
-    usize m_head = 0u;
+    usize m_current = 0u;
     usize m_count = 0u;
 };
 
@@ -159,22 +156,21 @@ void PaceLogoExeLoad(psx::IDiscSource& disc, StrView exe_path) {
     if (exe_path.empty() || psx::IsFastCdLoadEnabled()) return;
     const auto exe = disc.Find(exe_path);
     if (!exe || exe->size == 0u) return;
-    const auto total_sectors = static_cast<i32>((exe->size + psx::kSectorSize - 1u) / psx::kSectorSize);
-    const i32 body_sectors = std::max(total_sectors - 1, 0);
-    std::vector<u32> scratch(static_cast<usize>(std::max(body_sectors, 1)) * kSectorWords, 0u);
+    const auto body_sectors = static_cast<i32>((exe->size - 1u) / psx::kSectorSize);
+    auto& drive = psx::ActiveConsole()->cd;
 
     CdlLOC loc{};
     CdIntToPos(static_cast<i32>(exe->lba), &loc);
     CdControl(CdlSetloc, reinterpret_cast<u8*>(&loc), nullptr);
-    CdRead(1, scratch.data(), kExeReadMode);
-    psx::ActiveConsole()->cd.IncludeFileLookup();
+    drive.ReadForTiming(1, kExeReadMode);
+    drive.IncludeFileLookup();
     while (CdReadSync(1, nullptr) > 0) {
         VSync(0);
     }
     if (body_sectors > 0) {
         CdIntToPos(static_cast<i32>(exe->lba + 1u), &loc);
         CdControlB(CdlSetloc, reinterpret_cast<u8*>(&loc), nullptr);
-        CdRead(body_sectors, scratch.data(), kExeReadMode);
+        drive.ReadForTiming(body_sectors, kExeReadMode);
         while (CdReadSync(1, nullptr) > 0) {
             VSync(0);
         }
@@ -211,7 +207,7 @@ void CopyRgb24SliceToRgba8(const u8* slice_rgb24, i32 pixel_x, u8* rgba8_out) no
             dst[0] = src[0];
             dst[1] = src[1];
             dst[2] = src[2];
-            dst[3] = 0xFFu;
+            dst[kRgb24BytesPerPixel] = std::numeric_limits<u8>::max();
             src += kRgb24BytesPerPixel;
             dst += kRgbaBytesPerPixel;
         }
@@ -219,6 +215,7 @@ void CopyRgb24SliceToRgba8(const u8* slice_rgb24, i32 pixel_x, u8* rgba8_out) no
 }
 
 struct MovieDecoder {
+    LatestMovieState latest{};
     std::array<DISPENV, 2> env{};
     std::array<std::array<u32, kRunLevelWords>, 2> runlevel{};
     std::array<u32, kSliceWords> slice{};
@@ -239,12 +236,12 @@ struct MovieDecoder {
         for (i32 x = 0; x < kRgb24Width; x += kSliceWidth, pixel_x += kSlicePixelWidth) {
             DecDCTout(reinterpret_cast<psyq_ulong_t*>(slice.data()), static_cast<i32>(kSliceWords));
             DecDCToutSync(0);
-            CopyRgb24SliceToRgba8(reinterpret_cast<const u8*>(slice.data()), pixel_x, s_latest_movie.rgba8.data());
+            CopyRgb24SliceToRgba8(reinterpret_cast<const u8*>(slice.data()), pixel_x, latest.rgba8.data());
             RECT rect{static_cast<i16>(x), static_cast<i16>(y), kSliceWidth, kScreenHeight};
             LoadImage(&rect, slice.data());
         }
-        s_latest_movie.frame_number = frame_number;
-        s_latest_movie.active = true;
+        latest.frame_number = frame_number;
+        latest.active = true;
         DrawSync(0);
     }
 
@@ -276,20 +273,38 @@ void PaceStreamStart(const Stream& stream, u32 file_lba, bool is_pal) {
 
 namespace psx {
 
+struct MoviePlayback::State {
+    std::optional<MovieDecoder> decoder;
+    std::optional<Stream> stream;
+};
+
+MoviePlayback::MoviePlayback() : m_state(std::make_unique<State>()) {}
+MoviePlayback::~MoviePlayback() = default;
+
+void MoviePlayback::Reset() noexcept {
+    m_state->stream.reset();
+    m_state->decoder.reset();
+}
+
 MovieFrameView LatestMovieFrame() noexcept {
-    if (!s_latest_movie.active) return {};
+    if (!HasActiveConsole()) return {};
+    const auto& decoder = ActiveConsole()->movie.m_state->decoder;
+    if (!decoder || !decoder->latest.active) return {};
     return MovieFrameView{
-        .rgba8 = s_latest_movie.rgba8.data(),
+        .rgba8 = decoder->latest.rgba8.data(),
         .width = kMovieFrameWidth,
         .height = kMovieFrameHeight,
-        .frame_number = s_latest_movie.frame_number,
+        .frame_number = decoder->latest.frame_number,
         .active = true,
     };
 }
 
 void ClearLatestMovieFrame() noexcept {
-    s_latest_movie.active = false;
-    s_latest_movie.frame_number = 0u;
+    if (!HasActiveConsole()) return;
+    auto& decoder = ActiveConsole()->movie.m_state->decoder;
+    if (!decoder) return;
+    decoder->latest.active = false;
+    decoder->latest.frame_number = 0u;
 }
 
 bool PlayLogoMovie(IDiscSource& disc, const LogoMovieSpec& spec) {
@@ -301,22 +316,22 @@ bool PlayLogoMovie(IDiscSource& disc, const LogoMovieSpec& spec) {
 
     PaceLogoExeLoad(disc, spec.exe_path);
 
-    auto decoder = std::make_unique<MovieDecoder>();
-    decoder->Init(spec.is_pal);
+    auto& movie = ActiveConsole()->movie;
+    auto& decoder = movie.m_state->decoder.emplace();
+    decoder.Init(spec.is_pal);
     XaReset();
     XaSetVolume({0, 0, 0, 0});
 
     constexpr u32 kSkipButtons = PADstart | PADRdown;
-    auto stream = std::make_unique<Stream>(disc, *file, spec);
-    auto frame = std::make_unique<FrameBuffer>();
-    bool have_frame = stream->ReadInitialFrame(*frame);
-    if (have_frame) PaceStreamStart(*stream, file->lba, spec.is_pal);
+    auto& stream = movie.m_state->stream.emplace(disc, *file, spec);
+    bool have_frame = stream.ReadInitialFrame();
+    if (have_frame) PaceStreamStart(stream, file->lba, spec.is_pal);
     XaSetVolume({kFullVolume, 0, kFullVolume, 0});
 
     while (have_frame && (PadRead(0) & kSkipButtons) == 0u) {
-        const bool keep_going = decoder->DecodeAndPresent(*frame, spec.last_frame);
-        ActiveConsole()->cd.SetHeadLba(stream->CurrentLba());
-        have_frame = keep_going && stream->Next(frame);
+        const bool keep_going = decoder.DecodeAndPresent(stream.CurrentFrame(), spec.last_frame);
+        ActiveConsole()->cd.SetHeadLba(stream.CurrentLba());
+        have_frame = keep_going && stream.Next();
     }
     ClearLatestMovieFrame();
     XaSetVolume({0, 0, 0, 0});
@@ -331,8 +346,9 @@ bool PlayLogoMovie(IDiscSource& disc, const LogoMovieSpec& spec) {
     RECT clear{0, 0, kClearWidth, kClearHeight};
     ClearImage(&clear, 0, 0, 0);
     DrawSync(0);
-    decoder->env[0].isrgb24 = 0;
-    PutDispEnv(decoder->env.data());
+    decoder.env[0].isrgb24 = 0;
+    PutDispEnv(decoder.env.data());
+    movie.Reset();
     return true;
 }
 

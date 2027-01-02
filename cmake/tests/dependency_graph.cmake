@@ -106,6 +106,11 @@ target_link_libraries(bof3_gameplay INTERFACE extra_objects)
 add_library(engine_sdk_client INTERFACE)
 target_link_libraries(engine_sdk_client INTERFACE engine_client)
 target_link_libraries(bof3_game PRIVATE engine_sdk_client)
+add_library(bof3_modern_game STATIC dummy.c)
+add_library(bof3_view STATIC dummy.c)
+add_library(bof3_decomp_bridge STATIC dummy.c)
+target_link_libraries(bof3_modern_game PRIVATE bof3_view)
+target_link_libraries(bof3_view PRIVATE bof3_decomp_bridge)
 add_library(host_headless STATIC dummy.c)
 target_link_libraries(host_headless PRIVATE engine_sdk_client)
 ]=])
@@ -178,6 +183,7 @@ engine_run_fixture(indirect FAIL EXPECT
 	"bof3_game -> bof3_importer"
 	"bof3_gameplay -> engine_sim"
 	"bof3_game reaches engine_client"
+	"bof3_modern_game reaches bof3_decomp_bridge"
 	"host_headless reaches engine_client"
 )
 engine_run_fixture(cycle FAIL

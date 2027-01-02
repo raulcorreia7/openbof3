@@ -6,12 +6,17 @@
 #include <engine/core/memory/spsc_ring.hpp>
 #include <engine/core/perf_config.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/core/vfs/source.hpp>
+#include <engine/platform/fs/writable_directory.hpp>
+#include <engine/platform/os.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/module/host_vfs_bridge.hpp>
 
+#include "../../profile_cards.hpp"
 #include "client_replay.hpp"
 #include "dev_script_runner.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -34,6 +39,7 @@ using core::PathFromUtf8;
 using core::PathToUtf8;
 namespace fs = std::filesystem;
 
+constexpr u32 kDefaultFastForward = 3u;
 constexpr f64 kMaxStreamTickRateHz = 1000.0;
 constexpr int kFramePrintPrecision = 9;
 constexpr usize kTraceNameMaxBytes = 64u;
@@ -185,45 +191,34 @@ void OnTraceEnd() {
     }
 
     settings::SettingsRegistry registry = settings::SettingsRegistry::WithBuiltins();
-    bool loaded_from_file = false;
+    loaded_settings.gameplay.fast_forward_speed = kDefaultFastForward;
+    bool has_video_tuning = false;
     const fs::path settings_path = PathFromUtf8(options.profile) / "settings.toml";
     if (fs::exists(settings_path)) {
         std::ifstream in(settings_path, std::ios::binary);
         if (in) {
             Str toml_text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
             Str parse_err;
-            if (settings::ParseSettingsToml(toml_text, registry, loaded_settings, &parse_err)) {
-                loaded_from_file = true;
-            } else {
+            if (!settings::ParseSettingsToml(toml_text, registry, loaded_settings, &parse_err, &has_video_tuning)) {
                 ENGINE_LOG_CH_WARN(core::LogChannel::Engine,
                                    "settings.toml parse error (using defaults): " + parse_err);
             }
         }
     }
 
-    Hd2dPostConfig post_cfg{};
-    if (!options.preset.empty()) {
-        if (TryApplyNamedPreset(options.preset, loaded_settings.video)) {
-            post_cfg = BuildHd2dPostConfigFromSettings(loaded_settings.video);
-        } else if (const Opt<Hd2dPresetId> legacy = TryParseLegacyPresetId(options.preset); legacy.has_value()) {
-            post_cfg = MakeHd2dPostPreset(*legacy);
-        } else {
-            post_cfg = loaded_from_file
-                           ? BuildHd2dPostConfigFromSettings(loaded_settings.video)
-                           : MakeHd2dPostPreset((gpu_caps.is_constrained_backend || gpu_caps.is_software_rasterizer)
-                                                    ? Hd2dPresetId::HandheldLowPower
-                                                    : Hd2dPresetId::Hd2dBalanced);
-        }
-    } else if (loaded_from_file) {
-        post_cfg = BuildHd2dPostConfigFromSettings(loaded_settings.video);
-    } else if (options.diorama) {
-        post_cfg = MakeHd2dPostPreset(Hd2dPresetId::Diorama);
-    } else {
-        post_cfg = MakeHd2dPostPreset((gpu_caps.is_constrained_backend || gpu_caps.is_software_rasterizer)
-                                          ? Hd2dPresetId::HandheldLowPower
-                                          : Hd2dPresetId::Hd2dBalanced);
-    }
-
+    auto& speed = loaded_settings.gameplay.fast_forward_speed;
+    speed = std::clamp(options.fast_forward.value_or(speed), settings::kMinFastForwardSpeed,
+                       ui::UiSettingsController::kMaxInteractiveSpeed);
+    const auto legacy = TryParseLegacyPresetId(options.preset);
+    const bool named = !options.preset.empty() && TryApplyNamedPreset(options.preset, loaded_settings.video);
+    const auto automatic = gpu_caps.is_constrained_backend || gpu_caps.is_software_rasterizer
+                               ? Hd2dPresetId::HandheldLowPower
+                               : Hd2dPresetId::Hd2dBalanced;
+    Hd2dPostConfig post_cfg = named || (!legacy && has_video_tuning)
+                                  ? BuildHd2dPostConfigFromSettings(loaded_settings.video)
+                                  : MakeHd2dPostPreset(legacy.value_or(automatic));
+    post_cfg.precise_geometry = loaded_settings.video.precise_geometry;
+    post_cfg.fxaa = loaded_settings.video.FxaaEnabled();
     post_cfg.diorama_details = post_cfg.diorama_details || options.diorama;
     post_cfg.reduced_motion = post_cfg.reduced_motion || options.reduced_motion || loaded_settings.video.reduced_motion;
     post_cfg.flash_reduction =
@@ -323,7 +318,7 @@ void Client::ConfigureBridgeAndPerf() {
         if (options.mods.size() == 1) bridge.mod_path = options.mods.front();
         if (options.mods.size() > 1) m_sim.mod_sources.emplace(ModSources{options.mods});
     }
-    StageAndPublishHostMounts(m_core.vfs, options);
+    m_sim.host.SetPackVfs(StageAndPublishHostMounts(m_core.vfs, options));
     sim::BindBridgeVfs(bridge, m_core.vfs);
     m_present.media.BindVideoProvider(bridge, &m_core.vfs);
 
@@ -450,14 +445,15 @@ void Client::SyncViewportForFrame() noexcept {
                                     ui::LayoutDensityStyle::Modern, scale);
     m_sim.bridge.width = spaces.game_res.x;
     m_sim.bridge.height = spaces.game_res.y;
-    if (!m_present.overlay_host) return;
-    if (m_present.overlay_viewport != spaces.platform_res) {
-        m_present.overlay_viewport = spaces.platform_res;
-        m_present.overlay_host->Resize(static_cast<i32>(spaces.platform_res.x),
-                                       static_cast<i32>(spaces.platform_res.y));
-        m_present.overlay_frame.InvalidateCache();
-    }
-    m_present.overlay_host->SetDpRatio(spaces.dp_ratio);
+    if (m_present.overlay_host) m_present.overlay_host->SetDpRatio(spaces.dp_ratio);
+}
+
+DisplayRectPx Client::OverlayRect() const noexcept {
+    // The camera can restrict widescreen during extraction. Use the same physical
+    // presentation area as Draw, independently of internal resolution scaling.
+    const auto& camera = m_sim.bridge.frame.camera;
+    const auto size = m_session.window_size;
+    return m_present.renderer.ResolveViewport(size.x, size.y, !camera.active || camera.allow_widescreen).present_rect;
 }
 
 void Client::OpenTelemetry() {
@@ -541,6 +537,7 @@ void Client::Open() {
     ConfigureBridgeAndPerf();
     if (!options.pcm_out.empty() && !options.offscreen)
         throw std::invalid_argument("stream capture requires an offscreen game module");
+    const auto cards = hosts::ProfileCards::Bind(m_sim.host, options.profile, options.mcr_file, options.load_save);
     OpenRuntimeModule();
     sim::ApplyRuntimeCliOverrides(m_sim.host, options, options.preset);
     if (!options.vanilla) {
@@ -570,6 +567,7 @@ void Client::Open() {
     const rhi::DeviceCapabilities gpu_caps = m_present.renderer.Caps();
     LogRuntimeCapabilities(m_present.renderer, gpu_caps);
     const Hd2dPostConfig post_cfg = ResolveHostPostConfig(options, gpu_caps, m_present.settings);
+    m_sim.host.SetPreviewReframing(!options.vanilla && !m_present.settings.video.camera_lock);
     m_services.post_config = ResolveEffectivePostConfig(post_cfg, gpu_caps);
     m_present.renderer.SetPostConfig(m_services.post_config);
     OpenOverlay();
@@ -588,6 +586,7 @@ void Client::Open() {
     OpenClientReplay(*this, m_sim.options, m_sim.host, m_sim.bridge, m_core.rng);
     OpenClientDevRunner(*this, m_sim.options, m_sim.host, m_sim.bridge, m_present.renderer, m_present.media,
                         [this](Command c) { Step(std::move(c)); });
+    if (cards) cards->CommitImport();
 }
 
 void Client::PrintFrame() const {
@@ -611,7 +610,33 @@ void Client::PrintFrame() const {
     std::cout << " banner=" << banner << '\n' << std::flush;
 }
 
+void Client::SaveMenuChanges() {
+    auto before = std::exchange(m_present.menu_snapshot, std::nullopt);
+    if (!before || *before == m_present.settings || m_sim.options.vanilla) return;
+    constexpr StrView kFile = "settings.toml";
+    auto profile = platform::WritableDirectory::OpenRoot(PathFromUtf8(m_sim.options.profile));
+    if (!profile) {
+        ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "Cannot open the profile for settings changes");
+        return;
+    }
+    const auto bytes = io::ReadBoundedFromMount(**profile, kFile, 0u);
+    if (!bytes && bytes.error() != io::VfsError::NotFound) {
+        ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "Cannot read settings.toml, leaving it untouched");
+        return;
+    }
+    StrView source;
+    if (bytes && !bytes->empty()) source = {reinterpret_cast<const char*>(bytes->data()), bytes->size()};
+    const auto text = settings::UpdateSettingsToml(source, *before, m_present.settings);
+    if (!text) {
+        ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "Leaving settings.toml untouched: " + text.error());
+        return;
+    }
+    if (!(*profile)->Replace(kFile, std::as_bytes(std::span{*text})))
+        ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "Cannot save settings.toml");
+}
+
 void Client::Close() {
+    SaveMenuChanges();
     m_session.hot_reload_watcher.Stop();
     CloseClientDevRunner(*this);
     CloseClientReplay(*this, m_sim.options, m_sim.host, m_sim.bridge);

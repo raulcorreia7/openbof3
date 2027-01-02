@@ -118,7 +118,8 @@ void EmitDirectedShadowQuad(Scene& scene, Vec2 foot_px, f32 radius_px, Vec2 dir_
 
 void EmitCharacterShadowQuads(Scene& scene, const CharacterShadowQuadParams& params,
                               const WorldLightingState& lighting) {
-    CharacterShadowProjection proj = SolveCharacterShadow(params.foot_px, params.radius_px, params.height_px, lighting);
+    CharacterShadowProjection proj =
+        SolveCharacterShadow(params.foot_px, params.radius_px, params.height_px, lighting, params.depth);
     if (params.entity_id != 0u && params.dt_sec > 0.0f) {
         proj = scene.shadow_smoother.Smooth(params.entity_id, params.foot_px, proj, params.dt_sec,
                                             kDefaultShadowSmoothTauSec, kDefaultShadowCutDistancePx, params.viewport);

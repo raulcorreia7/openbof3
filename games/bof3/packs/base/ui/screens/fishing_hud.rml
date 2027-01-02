@@ -5,19 +5,15 @@
     <link type="text/rcss" href="../styles/overlay_skin.rcss" />
 </head>
 <body data-model="bof3_ui">
-    <div id="fishing-header" class="ui-panel">
-        <div class="ui-panel-header">{{fishing.spot_name}}</div>
-        <span class="ui-muted">State: {{fishing.state}}</span>
-        <span class="ui-badge">Depth: {{fishing.depth}}</span>
-        <span class="ui-badge">Points: {{fishing.points}}</span>
+    <div data-if="fishing.menu" style="position: absolute; top: 0; left: 50%; margin-left: -66.666667vh;">
+        <img data-for="g : fishing.glyphs" src="game://ui/latin.png" data-attr-rect="g.rect" data-style-left="g.left" data-style-top="g.top" style="position: absolute; width: 3.333333vh; height: 5vh;" />
+        <img data-for="hand : fishing.hand" src="game://ui/cursor_hand.png" data-style-left="hand.left" data-style-top="hand.top" style="position: absolute; width: 10vh; height: 5vh;" />
     </div>
-    <div id="fishing-gear" class="ui-panel">
+    <div id="fishing-header" class="ui-panel" data-if="fishing.ready &amp;&amp; !fishing.native_layout">
+        <div class="ui-panel-header">{{fishing.spot_name}}</div>
+        <span class="ui-badge">{{fishing.state}}</span>
         <span class="ui-muted">Rod: {{fishing.rod_name}}</span>
-        <span class="ui-muted">Lure: {{fishing.lure_name}}</span>
-        <span class="ui-muted">Tension: {{fishing.tension}}</span>
-        <button id="fishing-cast" class="ui-touch-target ui-cta-focal" nav-up="fishing-exit" nav-down="fishing-lure" nav-left="auto" nav-right="auto">Cast</button>
-        <button id="fishing-lure" class="ui-touch-target" nav-up="fishing-cast" nav-down="fishing-exit" nav-left="auto" nav-right="auto">Change Lure</button>
-        <button id="fishing-exit" class="ui-touch-target" nav-up="fishing-lure" nav-down="fishing-cast" nav-left="auto" nav-right="auto">Exit</button>
+        <span class="ui-muted">Lure: {{fishing.lure_name}} × {{fishing.lure_count}}</span>
     </div>
 </body>
 </rml>

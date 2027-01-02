@@ -24,12 +24,14 @@ if(GENERATOR_TOOLSET)
 endif()
 if(CROSS)
 	list(APPEND platform_args "-DEngineSDK_DIR=${work}/relocated/share/cmake/EngineSDK")
+	if(HAS_EDITOR_FFI)
+		list(APPEND platform_args "-DEngineEditorFFI_DIR=${work}/relocated/share/cmake/EngineEditorFFI")
+	endif()
 endif()
 execute_process(COMMAND "${CMAKE_COMMAND}" --fresh -S "${CMAKE_CURRENT_LIST_DIR}/external" -B "${work}/build"
 	${platform_args} ${CONSUMER_PLATFORM}
 	"-DCMAKE_PREFIX_PATH=${work}/relocated" "-DREQUIRE_HOST=${REQUIRE_HOST}"
 	"-DHAS_EDITOR_FFI=${HAS_EDITOR_FFI}"
-	"-DENABLE_ASAN=${ENABLE_ASAN}"
 	"-DEDITOR_FFI_TEST_SRC=${CMAKE_CURRENT_LIST_DIR}/../ffi/tests/editor_ffi_c_test.c"
 	"-DCMAKE_BUILD_TYPE=${build_config}" "-DCMAKE_CONFIGURATION_TYPES=${build_config}"
 	COMMAND_ERROR_IS_FATAL ANY)
@@ -40,11 +42,23 @@ if(REQUIRE_HOST)
 endif()
 if(HOST)
 	file(READ "${work}/build/module-${build_config}.txt" module)
-	execute_process(COMMAND "${HOST}" --pack "${CMAKE_CURRENT_LIST_DIR}/external" --game "${module}"
+	# The C module has no reload_mods callback. Keep both its folder and an archive on the host VM.
+	file(MAKE_DIRECTORY "${work}/addon/scripts")
+	file(WRITE "${work}/addon/pack.toml" "[pack]\nid = \"starter.addon\"\ntype = \"mod\"\n")
+	file(WRITE "${work}/addon/scripts/data.luau" [=[
+assert(vfs.read_text("pack.toml"):find("starter.addon", 1, true))
+data.extend({{ type="test", id="loaded", amount=10 }})
+]=])
+	execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${work}/addon.zip" --format=zip pack.toml scripts
+		WORKING_DIRECTORY "${work}/addon" COMMAND_ERROR_IS_FATAL ANY)
+	execute_process(COMMAND "${HOST}" --pack "${work}/addon.zip" --pack "${CMAKE_CURRENT_LIST_DIR}/external" --game "${module}"
 		--ticks 120 --verify-zero-alloc OUTPUT_VARIABLE output COMMAND_ERROR_IS_FATAL ANY)
 	message("${output}")
 	if(NOT output MATCHES "external game tick")
 		message(FATAL_ERROR "Host never ticked the external C game")
+	endif()
+	if(NOT output MATCHES "pack_id=external.tc .*prototypes=1 ")
+		message(FATAL_ERROR "Missing folder or archive scripts on the fallback host VM")
 	endif()
 
 	file(READ "${work}/build/module_cpp-${build_config}.txt" module)
@@ -58,7 +72,9 @@ endif()
 if(HAS_EDITOR_FFI AND NOT CROSS)
 	file(READ "${work}/build/editor_proof-${build_config}.txt" editor_proof)
 	file(READ "${work}/build/module_cpp-${build_config}.txt" module)
+	# Both editor proofs export the same relative ZIP during parallel CTest runs.
 	execute_process(COMMAND "${editor_proof}" "${module}" "${CMAKE_CURRENT_LIST_DIR}/external"
+		WORKING_DIRECTORY "${work}"
 		OUTPUT_VARIABLE proof_out COMMAND_ERROR_IS_FATAL ANY)
 	message("${proof_out}")
 	if(NOT proof_out MATCHES "editor_ffi_c_test: PASS")

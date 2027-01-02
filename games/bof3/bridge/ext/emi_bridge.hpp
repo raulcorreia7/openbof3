@@ -23,6 +23,9 @@ using ::core::u32;
 using ::core::u8;
 using ::core::usize;
 
+inline constexpr usize kEmiTagOffset = 8u;
+inline constexpr StrView kEmiTag = "MATH_TBL";
+
 class OverlayRegistry;
 struct ProgramImage;
 

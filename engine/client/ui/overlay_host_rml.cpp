@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <limits>
 #include <mutex>
 #include <utility>
 
@@ -350,6 +351,7 @@ struct OverlayHost::Impl final : Rml::EventListener {
             }
             model.GetModelHandle().DirtyVariable(name);
         }
+        bindings_dirty = true;
         ++content_generation;
     }
 
@@ -357,9 +359,11 @@ struct OverlayHost::Impl final : Rml::EventListener {
     Rml::String context_name{};
     Rml::Context* context = nullptr;
     core::f64 elapsed = 0.0;
+    core::f64 next_update = std::numeric_limits<core::f64>::infinity();
     core::i32 viewport_width = 0;
     core::i32 viewport_height = 0;
     core::u64 content_generation = 0u;
+    bool bindings_dirty = false;
     bool initialized = false;
 };
 
@@ -598,6 +602,8 @@ void OverlayHost::ForwardInput(const OverlayInputEvent& ev) {
     std::scoped_lock lock{runtime.mutex};
     ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->tex_fallback, m_impl->elapsed};
     auto& context = *m_impl->context;
+    // Simulation can change the active controls between two presentations.
+    if (std::exchange(m_impl->bindings_dirty, false)) context.Update();
     using Kind = OverlayInputEvent::Kind;
     switch (ev.kind) {
     case Kind::Move:
@@ -629,7 +635,12 @@ std::vector<OverlayAction> OverlayHost::DrainActions() {
 }
 
 void OverlayHost::AdvanceClock(core::f64 dt_seconds) noexcept {
-    if (m_impl != nullptr && dt_seconds > 0.0) m_impl->elapsed += dt_seconds;
+    if (!m_impl || !(dt_seconds > 0.0)) return;
+    m_impl->elapsed += dt_seconds;
+    if (m_impl->elapsed >= m_impl->next_update) {
+        ++m_impl->content_generation;
+        m_impl->next_update = std::numeric_limits<core::f64>::infinity();
+    }
 }
 
 void OverlayHost::MarkContentDirty() noexcept {
@@ -753,14 +764,20 @@ core::i32 OverlayHost::MeasureTextWidth(core::StrView text, core::i32 font_size_
 }
 
 void OverlayHost::UpdateAndRender(OverlayFrameOutput& out_frame) {
-    out_frame.ClearFrame();
-    if (!IsInitialized() || m_impl->context == nullptr) return;
+    if (!IsInitialized() || m_impl->context == nullptr) {
+        out_frame.ClearFrame();
+        return;
+    }
+    out_frame.InvalidateCache();
     auto& runtime = GlobalRmlRuntime();
     std::scoped_lock lock{runtime.mutex};
     ScopedHostBindings bindings{runtime, m_impl->file_loader, m_impl->tex_fallback, m_impl->elapsed};
+    m_impl->bindings_dirty = false;
     m_impl->context->Update();
     runtime.render.BeginFrame(out_frame);
     m_impl->context->Render();
+    // A zero delay requests the next clock tick. Interpolated frames still share this render.
+    m_impl->next_update = m_impl->elapsed + m_impl->context->GetNextUpdateDelay();
     runtime.render.EndFrame(m_impl->viewport_width, m_impl->viewport_height, m_impl->content_generation);
     runtime.font.PurgeRetiredTextures(m_impl->context->GetRenderManager());
 }

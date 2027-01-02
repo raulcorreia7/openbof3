@@ -8,16 +8,34 @@
 #include <system_error>
 
 namespace platform {
+namespace backend {
+namespace {
 
-core::Expected<std::unique_ptr<io::ByteSource>, io::VfsError> backend::OpenRelative(const directory_handle& root,
-                                                                                    core::StrView path) {
+template <class Access>
+auto AccessRelative(const directory_handle& root, core::StrView path, Access access) -> decltype(access(root, path)) {
     if (path.empty() || path.front() == '/') return std::unexpected(io::VfsError::Denied);
     const auto [parent, name] = Split(path);
-    if (parent.empty()) return OpenFile(root, name);
+    if (parent.empty()) return access(root, name);
     auto directory = OpenDirectory(root, parent);
     if (!directory) return std::unexpected(directory.error());
-    return OpenFile(*directory, name);
+    return access(*directory, name);
 }
+
+} // namespace
+
+core::Expected<std::unique_ptr<io::ByteSource>, io::VfsError> OpenRelative(const directory_handle& root,
+                                                                           core::StrView path) {
+    return AccessRelative(root, path, OpenFile);
+}
+
+core::Expected<void, io::VfsError> WithRelativeFile(const directory_handle& root, core::StrView path,
+                                                    io::Mount::FileVisitor visit) {
+    return AccessRelative(root, path, [visit](const directory_handle& parent, core::StrView name) {
+        return WithFile(parent, name, visit);
+    });
+}
+
+} // namespace backend
 
 core::Str ReadFile(const std::filesystem::path& path, core::usize limit) {
     auto source = OpenFileSource(path);

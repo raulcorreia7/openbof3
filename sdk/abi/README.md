@@ -53,7 +53,13 @@ Call `engine_validate_services_abi` before using the original service table. Cal
 | `register_system` | Optional extension probed with `engine_supports_system_registration`. Registers a flat C callback (`EngineSimSystemFn`) into the host `PhaseScheduler` under the given `ENGINE_SIM_PHASE_*` phase and priority. Registered systems are automatically removed before module unload. |
 | `submit_hud` | Optional extension probed with `engine_supports_frame_hud`. Submits triangles, HUD text labels, mode/location banners, and named telemetry counters (`EngineFrameHud`) after `draw_2d`. The host copies all arrays and strings and preserves the previous HUD data on failure. |
 
+During `on_render_extract`, `ENGINE_SERVICE_CAP_PRECISE_GEOMETRY` signals that the host requests fractional world projections. Read this bit per extraction so settings changes take effect on a paused frame. Keep the simulation and serialized state independent of the bit.
+
+`ENGINE_SERVICE_CAP_PREVIEW_REFRAMING` opts developer previews into alternate camera framing. Its absence preserves the original viewpoint. Gameplay and scripted camera moves stay independent of this preference.
+
 Set `ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE` to opt in to F7. The example uses a versioned state writer and reader to move only simulation data. A failed activation restores the previous module. A reload always creates fresh storage. Never serialize host pointers or borrowed memory addresses.
+
+Set `ENGINE_GAME_MODULE_FLAG_DOCUMENT_UI` when the game uses document screens by default. The desktop host reads this flag after loading the module. A module can submit bindings and screen changes during a tick or render extraction. The desktop host applies both before drawing the corresponding frame. Explicit UI settings take precedence.
 
 ## Build in-tree or use the shared world
 

@@ -106,6 +106,7 @@ RUN --mount=type=cache,id=openbof-apt-cache,target=/var/cache/apt,sharing=locked
     && apt-get install -y --no-install-recommends ninja-build
 COPY CMakeLists.txt CMakePresets.json Makefile LICENSE README.md /src/
 COPY cmake /src/cmake
+COPY docs/notices/zstd.txt /src/docs/notices/zstd.txt
 COPY engine /src/engine
 COPY hosts /src/hosts
 COPY sdk /src/sdk

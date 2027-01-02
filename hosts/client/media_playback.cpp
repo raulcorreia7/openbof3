@@ -263,9 +263,9 @@ bool Media::PresentVideo(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 h
     return false;
 }
 
-void Media::Update(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height) {
+void Media::Update(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height, f32 volume) {
     m_last_trigger_count = 0u;
-    m_audio->SetBusMix(frame.audio_mix.master, frame.audio_mix.sfx, frame.audio_mix.mono);
+    m_audio->SetBusMix(frame.audio_mix.master * volume, frame.audio_mix.sfx, frame.audio_mix.mono);
     m_impl->playlist.music_gain.store(std::clamp(frame.audio_mix.music, 0.0f, 2.0f), std::memory_order_relaxed);
     (void)m_audio->SetListener(frame.audio_mix.listener_pos, frame.audio_mix.listener_right);
     m_impl->playlist.Update(frame);

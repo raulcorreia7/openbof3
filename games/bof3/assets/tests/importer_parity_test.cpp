@@ -8,19 +8,26 @@
 #include <bof3/assets/formats/sprite.hpp>
 #include <bof3/assets/formats/str.hpp>
 #include <bof3/assets/import/area_sprites.hpp>
+#include <bof3/assets/import/bof3_asset_extractor.hpp>
 #include <bof3/assets/import/catalog.hpp>
 #include <bof3/assets/import/importer_abi.h>
 #include <bof3/assets/import/retail_adapter.hpp>
 #include <bof3/assets/import/retail_tables.hpp>
 #include <bof3/assets/import/streams.hpp>
+#include <bof3/assets/import/ui_assets_internal.hpp>
 #include <bof3/assets/schema/content.hpp>
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <bof3/assets/schema/ui_art.hpp>
 #include <bof3/systems/battle/boss_rules.hpp>
 #include <content/localization/text.hpp>
-#include <engine/client/audio/audio.hpp>
+#ifdef BOF3_TEST_AUDIO_CLIENT
+  #include <engine/client/audio/audio.hpp>
+#endif
 #include <engine/core/bytes.hpp>
 #include <engine/core/hash.hpp>
+#include <engine/core/json/json.hpp>
+#include <engine/core/sha256.hpp>
+#include <engine/core/utf8.hpp>
 #include <engine/platform/fs/files.hpp>
 #include <engine/sim/host_bridge.hpp>
 
@@ -34,6 +41,7 @@
 #include <fixtures/test_helpers.hpp>
 #include <map>
 #include <memory>
+#include <span>
 #include <sstream>
 #include <utility>
 #include <vector>
@@ -129,6 +137,96 @@ bool TileHasPixel(const FieldMap& area, u32 slot, u32 cols, bool opaque_black) {
     return false;
 }
 
+// The menu importer floors channel values. The native VRAM renderer repeats the top bits.
+bool SameVramChannel(byte actual, byte channel) {
+    const auto five = std::to_integer<u32>(channel) >> 3u;
+    return std::to_integer<u32>(actual) == ((five << 3u) | (five >> 2u));
+}
+
+void CheckVramRegion(const DecodedUiAsset& atlas, const sim::RenderImage& image, usize x, usize y) {
+    REQUIRE((x + image.width <= atlas.width && y + image.height <= atlas.height));
+    const usize stride = image.width * 4u;
+    for (usize row = 0u; row < image.height; ++row) {
+        const auto pixels = std::span{atlas.rgba}.subspan(((y + row) * atlas.width + x) * 4u, stride);
+        CHECK(std::ranges::equal(pixels, std::span{image.rgba}.subspan(row * stride, stride), SameVramChannel));
+    }
+}
+
+void CheckUiChrome(const DiscCueReader& disc, const std::vector<sim::RenderImage>& art) {
+    const auto chrome = DecodeUiChromeAssets(CatalogSource{disc});
+    REQUIRE(chrome.has_value());
+    const auto find = [&](StrView path) -> const DecodedUiAsset& {
+        const auto it = std::ranges::find(*chrome, path, &DecodedUiAsset::virtual_path);
+        REQUIRE(it != chrome->end());
+        return *it;
+    };
+    CHECK(find("ui/chrome/panel_styles.png").rgba == art[std::to_underlying(UIArt::Window)].rgba);
+    CHECK(find("ui/chrome/style_colors.png").rgba == art[std::to_underlying(UIArt::StyleColors)].rgba);
+
+    const auto& panel = find("ui/chrome/dialogue_panel.png");
+    REQUIRE((panel.width == 16u && panel.height == 16u && panel.rgba.size() == 16u * 16u * 4u));
+    for (usize i = 3u; i < panel.rgba.size(); i += 4u) CHECK(panel.rgba[i] == byte{255});
+
+    const auto& system = find("ui/chrome/system_menu.png");
+    REQUIRE((system.width == 256u && system.height == 224u && system.rgba.size() == 256u * 224u * 4u));
+    CheckVramRegion(system, art[std::to_underlying(UIArt::NewGame)], 0u, 0u);
+    CheckVramRegion(system, art[std::to_underlying(UIArt::LoadGame)], 0u, 16u);
+    CheckVramRegion(system, art[std::to_underlying(UIArt::Cursor)], 204u, 212u);
+
+    const auto& cursor = find("ui/chrome/cursor_hand.png");
+    CHECK((cursor.width == 24u && cursor.height == 12u));
+    CHECK(std::ranges::equal(cursor.rgba, art[std::to_underlying(UIArt::Cursor)].rgba, SameVramChannel));
+
+    CHECK(std::ranges::equal(find("ui/chrome/menu_backdrop.png").rgba,
+                             art[std::to_underlying(UIArt::MenuBackdrop)].rgba, SameVramChannel));
+    constexpr std::array<StrView, 7> kPartyNames{"ryu", "nina", "rei", "teepo", "momo", "peco", "garr"};
+    for (usize i = 0; i < kPartyNames.size(); ++i) {
+        const auto& portrait = find("ui/chrome/portrait_" + Str{kPartyNames[i]} + ".png");
+        CHECK(std::ranges::equal(portrait.rgba, art[std::to_underlying(UIArt::Portraits) + i].rgba, SameVramChannel));
+    }
+
+    const auto& commands = find("ui/chrome/battle_commands.png");
+    REQUIRE((commands.width == 192u && commands.height == 80u && commands.rgba.size() == 192u * 80u * 4u));
+    for (usize i = 0; i < 14u; ++i) {
+        const auto& icon = art[std::to_underlying(UIArt::Commands) + i];
+        REQUIRE((icon.width == 24u && icon.height == 24u));
+        CheckVramRegion(commands, icon, i % 7u * 24u, i / 7u * 24u);
+    }
+
+    const auto& icons = find("ui/chrome/icons_8x8.png");
+    for (usize i = 0; i < 16u; ++i) CheckVramRegion(icons, art[std::to_underlying(UIArt::Icons8) + i], i * 8u, 0u);
+
+    const auto first = CatalogSource{disc}.Archive("bin/etc/first.emi");
+    const auto page = ui_assets::Texture(first, ui_assets::kFontUpload);
+    const auto palette = ui_assets::Palette(first, ui_assets::kTextPalette);
+    const ui_assets::Sheet font{page, palette, ui_assets::kBpp4};
+    const auto& marker = find("ui/chrome/wait_marker.png");
+    REQUIRE((marker.width == 8u && marker.height == 8u));
+    CheckVramRegion(marker, ui_assets::Region(font, 12u, 208u, 248u, 8u, 8u), 0u, 0u);
+
+    const auto& status = find("ui/chrome/battle_status.png");
+    REQUIRE((status.width == 256u && status.height == 712u));
+    CheckVramRegion(status, ui_assets::Region(font, 11u, 128u, 216u, 8u, 8u), 0u, 704u);
+    CheckVramRegion(status, ui_assets::Region(font, 14u, 144u, 216u, 8u, 8u), 8u, 704u);
+    CheckVramRegion(status, ui_assets::Region(font, 11u, 152u, 216u, 8u, 8u), 16u, 704u);
+
+    const auto& cells = find("ui/chrome/camp_cells.png");
+    REQUIRE((cells.width == 144u && cells.height == 32u && cells.rgba.size() == 144u * 32u * 4u));
+    CheckVramRegion(cells, ui_assets::Region(font, 0u, 120u, 0u, 96u, 8u), 16u, 8u);
+    CheckVramRegion(cells, ui_assets::Region(font, 12u, 216u, 248u, 16u, 8u), 40u, 0u);
+    CheckVramRegion(cells, ui_assets::Region(font, 0u, 80u, 0u, 136u, 8u), 0u, 16u);
+    CheckVramRegion(cells, ui_assets::Region(font, 7u, 80u, 0u, 136u, 8u), 0u, 24u);
+    CheckVramRegion(cells, ui_assets::Region(font, 7u, 208u, 8u, 8u, 8u), 136u, 24u);
+
+    const auto& atlas = find("ui/chrome/latin.png");
+    REQUIRE((atlas.width == 256u && atlas.height == 128u && atlas.rgba.size() == 256u * 128u * 4u));
+    CheckVramRegion(atlas, ui_assets::Region(font, 0u, 0u, 64u, 256u, 64u), 0u, 64u);
+    CheckVramRegion(atlas, ui_assets::Region(font, 7u, 0u, 64u, 256u, 64u), 0u, 0u);
+    // The catalog's packed menu font stays independent of the UI texture layout.
+    const auto& menu = art[std::to_underlying(UIArt::Latin)];
+    REQUIRE((menu.width == 248u && menu.height == 72u));
+}
+
 void CheckUiArt(const std::vector<sim::RenderImage>& art) {
     REQUIRE(art.size() == std::to_underlying(UIArt::Count));
     for (const auto& img : art) {
@@ -199,6 +297,68 @@ void CheckUiArt(const std::vector<sim::RenderImage>& art) {
         CHECK((wm == 0u && std::max({ar[s], ag[s], ab[s]}) >= 30u));
     }
     CHECK((ag[2] > ar[2] && ag[2] > ab[2] && ar[3] > ab[3]));
+}
+
+// Compare at the unchanged actor origin, including every opaque pixel under
+// the wing joints. An enlarged but empty canvas must also fail.
+bool PreservesPose(const sim::RenderImage& original, const sim::RenderImage& extended, usize dx, usize dy) {
+    if (original.width + dx > extended.width || original.height + dy > extended.height) return false;
+    for (usize y = 0; y < original.height; ++y) {
+        for (usize x = 0; x < original.width; ++x) {
+            const auto before = original.view.subspan((y * original.width + x) * 4u, 4u);
+            if (before.back() == byte{}) continue;
+            const auto after = extended.view.subspan(((y + dy) * extended.width + x + dx) * 4u, 4u);
+            if (!std::ranges::equal(before, after)) return false;
+        }
+    }
+    return true;
+}
+
+void CheckGuardianWings(const DiscCueReader& disc, StrView path) {
+    CAPTURE(path);
+    const AreaSprites actors(ReadArchive(disc, path));
+    // The open spar reaches 14 texels left. The far spine ends 25 above
+    // its hinge, and the lunging claw extends 19 above the front joint.
+    struct Pose {
+        u16 slot;
+        usize frames;
+        i32 left, top;
+        u32 width, height;
+    };
+    constexpr Pose poses[] = {{0u, 8u, 116, 119, 223u, 176u}, {2u, 17u, 132, 136, 253u, 185u}};
+    for (const auto& pose : poses) {
+        CAPTURE(pose.slot);
+        const auto* retail = actors.FieldClip(path, 464u, pose.slot);
+        REQUIRE(retail);
+        // A second lookup may evict the borrowed pose. Retain its pixel owner.
+        const auto original = *retail;
+        const auto* clip = actors.BattleSprite(path, 464u, pose.slot);
+        REQUIRE(clip);
+        REQUIRE((clip->origin_x == pose.left && clip->origin_y == pose.top));
+        REQUIRE((original.animation.frames.size() == pose.frames && clip->animation.frames.size() == pose.frames));
+        REQUIRE((pose.left > original.origin_x && pose.top > original.origin_y));
+        const auto dx = static_cast<usize>(pose.left - original.origin_x);
+        const auto dy = static_cast<usize>(pose.top - original.origin_y);
+        for (usize i = 0; i < pose.frames; ++i) {
+            CAPTURE(i);
+            const auto& frame = clip->animation.frames[i];
+            REQUIRE((frame.width == pose.width && frame.height == pose.height));
+            CHECK(PreservesPose(original.animation.frames[i], frame, dx, dy));
+            // Each independently moving tip must reach above the entire retail canvas.
+            const auto tips = frame.view.first(dy * frame.width * 4u);
+            const auto pivot = static_cast<usize>(pose.left);
+            bool near_tip = false;
+            bool far_tip = false;
+            for (usize pixel = 0; pixel < tips.size() / 4u; ++pixel) {
+                if (tips[4u * pixel + 3u] == byte{}) continue;
+                if (pixel % frame.width < pivot)
+                    near_tip = true;
+                else
+                    far_tip = true;
+            }
+            CHECK((near_tip && far_tip));
+        }
+    }
 }
 
 void CheckAreasCorpus(const char* source) {
@@ -379,14 +539,18 @@ void CheckMediaOverlaysAndFirstWords(const char* source, DiscCueReader& disc) {
     std::vector<sim::RenderImage> frames;
     f32 fps = 0;
     bool loop = false;
+    const auto has_signal = [](f32 v) { return std::abs(v) > 0.01f; };
     auto play = [&](u32 id) {
         REQUIRE_MESSAGE(engine_select_media(catalog.get(), id, &clip, &frames, &fps, &loop, &error), error);
+        CHECK(std::ranges::any_of(clip.pcm_interleaved, has_signal));
+#ifdef BOF3_TEST_AUDIO_CLIENT
         client::SoundWorld audio;
         REQUIRE(audio.PlayClip(&clip, Vec3{0}, 1.0f, loop));
         std::vector<f32> mixed(4096 * 2);
         for (usize i = 0; i < clip.pcm_interleaved.size() && !audio.AudibleFrames(); i += mixed.size())
             audio.RenderAudioFrames(mixed.data(), 4096, 2);
         CHECK(audio.AudibleFrames() > 0);
+#endif
     };
     for (const StrView n : {"Music  bgm002 / 0", "Music  battle / 0", "Music  boss002 / 0", "XA  voice / 3",
                             "XA  s_xa00 / 2", "Sample  area000 / 2 / 10"}) {
@@ -434,7 +598,7 @@ void CheckMediaOverlaysAndFirstWords(const char* source, DiscCueReader& disc) {
         if (i == 9)
             CHECK(std::ranges::all_of(clips[i].pcm_interleaved, [](f32 v) { return v == 0; }));
         else
-            CHECK(std::ranges::any_of(clips[i].pcm_interleaved, [](f32 v) { return std::abs(v) > 0.01f; }));
+            CHECK(std::ranges::any_of(clips[i].pcm_interleaved, has_signal));
     }
 
     std::vector<DiscFileEntry> archives;
@@ -469,6 +633,58 @@ void CheckMediaOverlaysAndFirstWords(const char* source, DiscCueReader& disc) {
 }
 
 } // namespace
+
+TEST_CASE("cooked zip verification checks each digest and decodes declared chunks") {
+    const fixtures::TemporaryDirectory temp;
+    const auto zip = temp.Path() / "pack.zip";
+    const auto path = core::PathToUtf8(zip);
+    const Str catalog{bof3::kCookedCatalogPath};
+    std::map<Str, std::vector<byte>> files{
+        {"pack.toml",
+         fixtures::ToBytes("[pack]\nid='bof3.cooked'\nversion='1.0.0'\nrequires_sdk='1.0.0'\ntype='base'\n")},
+        {Str{bof3::kCookedHeaderPath}, bof3::EncodeCookedHeader({.area_count = 1u})},
+        {catalog, bof3::EncodeCookedCatalog({})},
+        {Str{bof3::kCookedSpritesPath}, bof3::EncodeRenderImageTable({}, false)},
+        {Str{bof3::kCookedArtPath}, bof3::EncodeRenderImageTable({}, false)},
+        {Str{bof3::kCookedEnemiesPath}, bof3::EncodeRenderImageTable({}, true)},
+        {Str{bof3::kCookedPartyAnimPath}, std::vector<byte>(2u * sizeof(u32))},
+        {bof3::CookedAreaPath(0u), bof3::EncodeFieldMap({})},
+    };
+    const auto manifest = [&] {
+        core::SHA256Hasher digest;
+        core::json::Writer json;
+        json.BeginObject().Key("format_version").value(1u).Key("entries").BeginArray();
+        for (const auto& [name, data] : files) {
+            const auto sha = core::Sha256Hex(data);
+            digest.Update(name);
+            digest.Update(":");
+            digest.Update(sha);
+            digest.Update("\n");
+            json.BeginObject().Key("path").value(name).Key("sha256").value(sha).EndObject();
+        }
+        json.EndArray().Key("pack_sha256").value(digest.FinalizeHex()).EndObject();
+        return fixtures::ToBytes(json.Take());
+    };
+    const auto verify = [&](core::ByteSpan index) {
+        std::vector<fixtures::StoredZipEntry> entries{{"cook_manifest.json", index}};
+        for (const auto& [name, data] : files) entries.push_back({name, data});
+        fixtures::WriteStoredZip(zip, entries);
+        char error[256]{};
+        const bool ok = bof3_importer_verify_zip(path.c_str(), error, sizeof(error));
+        CHECK(ok == (error[0] == '\0'));
+        return Str{error};
+    };
+
+    const auto index = manifest();
+    REQUIRE(verify(index).empty());
+    files.at(catalog).clear();
+    CHECK(verify(index).contains("SHA-256 mismatch"));
+    CHECK(verify(manifest()).contains("corrupt cooked catalog"));
+    files.at(catalog) = bof3::EncodeCookedCatalog({});
+    files.erase(bof3::CookedAreaPath(0u));
+    CHECK(verify(index).contains("list each archive file"));
+    CHECK(verify(manifest()).contains(bof3::CookedAreaPath(0u)));
+}
 
 TEST_CASE("retail_adapter: negative ABI, malformed payloads, and invalid disc sources") {
     std::vector<FieldMap> areas(1);
@@ -618,12 +834,15 @@ TEST_CASE("retail_parity: full disc inventory, C11 ABI, tables, UI art, world ma
     std::vector<sim::RenderImage> art;
     REQUIRE_MESSAGE(engine_load_art(source, &art, &error), error);
     CheckUiArt(art);
+    CheckUiChrome(disc, art);
 
     bof3::GameContent wc;
     LoadWorldMap(disc, wc.world_map);
     CHECK((wc.world_map.regions.size() == 11 && wc.world_map.regions[0].area == 16 &&
            wc.world_map.regions[0].landmarks[1].area == 3));
 
+    CheckGuardianWings(disc, "bin/world04/area165.emi");
+    CheckGuardianWings(disc, "bin/world03/area120.emi");
     CheckAreasCorpus(source);
 
     sim::ContentPackage pkg{};

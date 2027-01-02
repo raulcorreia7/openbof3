@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -16,15 +18,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import package_linux as packager
 
 ROOT = Path(__file__).resolve().parents[2]
-GAME_BUILD = ROOT / "build/linux-release"
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+PREBUILT = "OPENBOF_TEST_BUILD" in os.environ
+GAME_MODULE = os.environ.get(
+    "OPENBOF_TEST_GAME", str(ROOT / "build/linux-release/lib/game.so")
+)
+GAME_BUILD = Path(os.environ.get("OPENBOF_TEST_BUILD", Path(GAME_MODULE).parent.parent))
 
 
 def _is_elf(path: Path) -> bool:
@@ -37,15 +35,63 @@ def _patchelf() -> str:
 
 
 class PackageLinuxTest(unittest.TestCase):
-    def test_relocated_game_bundle_runs_offline(self) -> None:
-        required = (
-            "bin/host_headless",
-            "bin/openbof",
-            "lib/game.so",
-            "lib/bof3_importer.so",
+    def _assert_file_metadata(self, path: Path, entry: dict) -> None:
+        self.assertEqual(path.stat().st_size, entry["size"], path)
+        with path.open("rb") as handle:
+            digest = hashlib.file_digest(handle, "sha256")
+        self.assertEqual(digest.hexdigest(), entry["sha256"], path)
+
+    def _assert_manifest(self, output: Path, required: set[str]) -> None:
+        manifest = json.loads((output / "manifest.json").read_bytes())
+        self.assertEqual(manifest["game_included"], bool(GAME_MODULE))
+        recorded = {entry["path"]: entry for entry in manifest["files"]}
+        if GAME_MODULE:
+            required = required | {
+                "lib/libexternal_game.so",
+                "lib/libexternal_game_cpp.so",
+            }
+            with (output / "packs/catalog.toml").open("rb") as source:
+                catalog = tomllib.load(source)
+            for pack in ["base", *(entry["url"] for entry in catalog["packs"])]:
+                self.assertIn(f"packs/{pack}/pack.toml", recorded)
+        else:
+            self.assertFalse((output / "packs").exists())
+            self.assertIn("example/game.c", recorded)
+            self.assertIn("example/game.cpp", recorded)
+
+        actual = {
+            path.relative_to(output).as_posix(): path
+            for path in output.rglob("*")
+            if path.is_file() and path.name != "manifest.json"
+        }
+        self.assertEqual(set(recorded), set(actual))
+        self.assertEqual(
+            {name for name in actual if name.startswith(("bin/", "lib/"))}, required
         )
-        if not all((GAME_BUILD / name).is_file() for name in required):
-            self.skipTest("build the release preset with make bundle first")
+        for rel, path in actual.items():
+            self._assert_file_metadata(path, recorded[rel])
+            if not _is_elf(path):
+                text = path.read_text(encoding="utf-8", errors="replace")
+                self.assertNotIn(str(ROOT), text, rel)
+                self.assertNotIn(str(output.parent), text, rel)
+
+    def test_relocated_game_bundle_runs_offline(self) -> None:
+        required = {
+            "bin/host_headless",
+            "lib/libengine_core.so",
+            "lib/libengine_sim.so",
+        }
+        if GAME_MODULE:
+            required.update(
+                {
+                    "bin/openbof",
+                    "bin/openbof-launcher",
+                    f"lib/{Path(GAME_MODULE).name}",
+                    "lib/bof3_importer.so",
+                }
+            )
+        if not PREBUILT and not all((GAME_BUILD / name).is_file() for name in required):
+            self.skipTest("build the Linux game and both hosts first")
         patchelf = _patchelf()
         if not Path(patchelf).is_file():
             self.skipTest("patchelf is missing")
@@ -58,61 +104,28 @@ class PackageLinuxTest(unittest.TestCase):
                 str(ROOT / "tools/package_linux.py"),
                 str(GAME_BUILD),
                 str(output),
-                "--game",
+                "--prebuilt",
             ]
+            if GAME_MODULE:
+                cmd.append("--game")
             proc = subprocess.run(cmd, text=True, capture_output=True, check=False)
             self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
 
-            manifest = json.loads(
-                (output / "manifest.json").read_text(encoding="utf-8")
+            self._assert_manifest(output, required)
+            for folder, expected in (("bin", "$ORIGIN/../lib"), ("lib", "$ORIGIN")):
+                for path in (output / folder).iterdir():
+                    rpath = subprocess.check_output(
+                        [patchelf, "--print-rpath", path], text=True
+                    )
+                    self.assertEqual(rpath.strip(), expected, path.name)
+
+            help_text = subprocess.check_output(
+                [output / "bin/host_headless", "--help"],
+                cwd=output,
+                text=True,
+                stderr=subprocess.STDOUT,
             )
-            self.assertTrue(manifest["game_included"])
-            recorded = {entry["path"]: entry for entry in manifest["files"]}
-            actual = {
-                path.relative_to(output).as_posix()
-                for path in output.rglob("*")
-                if path.is_file() and path.name != "manifest.json"
-            }
-            self.assertEqual(set(recorded), actual)
-            for path in output.rglob("*"):
-                if not path.is_file() or path.name == "manifest.json":
-                    continue
-                rel = path.relative_to(output).as_posix()
-                self.assertEqual(_sha256(path), recorded[rel]["sha256"], rel)
-                self.assertEqual(path.stat().st_size, recorded[rel]["size"], rel)
-                if not _is_elf(path):
-                    text = path.read_text(encoding="utf-8", errors="replace")
-                    self.assertNotIn(str(ROOT), text, rel)
-                    self.assertNotIn(str(temp_path), text, rel)
-
-            for name in (
-                "bin/host_headless",
-                "bin/openbof",
-                "bin/openbof-launcher",
-                "lib/game.so",
-                "lib/bof3_importer.so",
-                "lib/libexternal_game.so",
-                "lib/libexternal_game_cpp.so",
-            ):
-                self.assertTrue((output / name).is_file(), name)
-
-            for path in (output / "bin").iterdir():
-                rpath = subprocess.run(
-                    [patchelf, "--print-rpath", str(path)],
-                    text=True,
-                    capture_output=True,
-                    check=True,
-                ).stdout.strip()
-                self.assertEqual(rpath, "$ORIGIN/../lib", path.name)
-            for path in (output / "lib").iterdir():
-                rpath = subprocess.run(
-                    [patchelf, "--print-rpath", str(path)],
-                    text=True,
-                    capture_output=True,
-                    check=True,
-                ).stdout.strip()
-                self.assertEqual(rpath, "$ORIGIN", path.name)
-
+            self.assertIn("Usage:", help_text)
             again = subprocess.run(cmd, text=True, capture_output=True, check=False)
             self.assertNotEqual(again.returncode, 0)
             self.assertIn("already exists", again.stderr)
@@ -160,8 +173,7 @@ class PackageLinuxTest(unittest.TestCase):
                 binary = stage / rel_bin
                 debug_file = stage / entry["debug"]
                 self.assertTrue(debug_file.is_file(), entry["debug"])
-                self.assertEqual(_sha256(debug_file), entry["sha256"], rel_bin)
-                self.assertEqual(debug_file.stat().st_size, entry["size"], rel_bin)
+                self._assert_file_metadata(debug_file, entry)
 
                 link = subprocess.run(
                     [readelf, "--debug-dump=links", str(binary)],

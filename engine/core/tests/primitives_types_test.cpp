@@ -182,6 +182,13 @@ TEST_CASE("types_strings: SmallStr, ASCII, and multithreaded StringInterner with
            sm == "alpha_beta"));
     static_assert(TrimAscii(" \t\r\nhello \f\v ") == "hello" && EqualsIgnoreCaseAscii("EngineCore", "enginecore"));
 
+    CHECK(ParseIntegerExact<u16>("65535") == std::numeric_limits<u16>::max());
+    CHECK(ParseIntegerExact<i32>("-42") == -42);
+    CHECK((ParseIntegerExact<u32, 16>("fE") == 254u));
+    for (const StrView input : {"", "65536", "18x", "-1", "+2", " 3", "7 "}) {
+        CHECK_FALSE(ParseIntegerExact<u16>(input).has_value());
+    }
+
     StringInterner interner{usize{4} * 1024 * 1024};
     constexpr usize kThreads = 4u;
     constexpr usize kPer = 100u;

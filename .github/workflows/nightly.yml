@@ -28,7 +28,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential git cmake ninja-build ccache mold pkg-config python3 python3-yaml ripgrep \
+            build-essential git cmake ninja-build ccache mold pkg-config patchelf python3 python3-yaml ripgrep \
             zlib1g-dev libzstd-dev libopus-dev libdav1d-dev \
             libsdl3-dev libshaderc-dev libharfbuzz-dev libfreetype-dev fonts-dejavu-core \
             mesa-vulkan-drivers libvulkan1
@@ -40,13 +40,17 @@ jobs:
           make asan JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
       - name: Tier 3 property fuzz soak
         run: |
-          TRIALS=100000 SEED=1 make fuzz JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
+          set -o pipefail
+          TRIALS=100000 SEED=1 make fuzz JOBS="$(nproc)" LOAD_LIMIT="$(nproc)" 2>&1 | tee "$RUNNER_TEMP/fuzz.log"
       - name: Emit Tier 3 QA attestation
         if: always()
         run: |
           python3 tools/qa_attestation.py --tier tier3 \
-            --cmake-preset linux-asan --compiler clang \
-            --fuzz-executions 100000 --out build/qa/openbof.attestation.v1.json || true
+            --status "${{ job.status == 'success' && 'PASS' || 'FAIL' }}" \
+            --cmake-preset linux-asan --compiler "$(c++ --version | head -n 1)" --icd none \
+            --sanitizer-log "$RUNNER_TEMP/fuzz.log" \
+            --fuzz-executions "${{ job.status == 'success' && 100000 || 0 }}" \
+            --out build/qa/openbof.attestation.v1.json
       - name: Upload QA attestation
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

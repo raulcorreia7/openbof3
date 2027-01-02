@@ -71,6 +71,11 @@ struct LuauQuotas {
 
 using LuauLimits = LuauQuotas;
 
+struct MountedScriptPack {
+    Str mod_id;
+    std::shared_ptr<const io::Mount> files;
+};
+
 struct ModScriptSet {
     Str mod_id;
     Str version;
@@ -433,6 +438,10 @@ public:
                                                                const ModSettingValues& setting_values = {},
                                                                const ControlActivation& activation = {});
 
+    // Replace the pack mounts, data stages and controls as one generation.
+    [[nodiscard]] Expected<void, LuauError> RunMountedStagesAtomic(const PrototypeDb& base_prototypes,
+                                                                   Span<const MountedScriptPack> ordered_packs);
+
     // Transactional single-mod reload preserving saves.mods[mod_id] and world state.
     [[nodiscard]] Expected<void, LuauError> ReloadMod(StrView mod_id, StrView new_control_source);
 
@@ -498,6 +507,11 @@ public:
     struct Impl;
 
 private:
+    [[nodiscard]] Expected<void, LuauError> RunAtomicStages(const PrototypeDb& base_prototypes,
+                                                            Span<const ModScriptSet> ordered_mods,
+                                                            const ModSettingValues& setting_values,
+                                                            const ControlActivation& activation,
+                                                            bool discover_controls);
     core::HeapBox<Impl> m_impl;
 };
 

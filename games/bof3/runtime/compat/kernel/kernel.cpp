@@ -50,8 +50,6 @@ constexpr u8 kLastWorkerSite = 7;
 constexpr usize kStackSize = usize{128U} * 1024U;
 constexpr usize kMainStackSize = usize{1024U} * 1024U;
 
-using ThreadEntryFn = i32 (*)();
-
 #if PSX_KERNEL_USE_UCONTEXT
 struct Fiber {
     ucontext_t ctx{};
@@ -80,7 +78,7 @@ using UniqueCoro = std::unique_ptr<mco_coro, McoCoroDeleter>;
 
 struct KernelState {
     void (*main_fn)() = nullptr;
-    std::array<ThreadEntryFn, kMaxThreads> entry{};
+    std::array<psx::WorkerEntry, kMaxThreads> entry{};
 #if PSX_KERNEL_USE_UCONTEXT
     std::array<std::unique_ptr<Fiber>, kMaxThreads> coro{};
     Fiber* active_fiber = nullptr;
@@ -235,6 +233,7 @@ void ShutdownKernel() {
     s_kernel.current = 0;
     s_kernel.next = 0;
     s_kernel.at_vsync = false;
+    if (HasActiveConsole()) ActiveConsole()->movie.Reset();
 }
 
 bool ResumeGame() {
@@ -399,7 +398,8 @@ i32 OpenTh(i32 (*func)(), [[maybe_unused]] u32 sp, [[maybe_unused]] u32 gp) {
             continue;
         }
         s_kernel.resume_sites[slot] = 0;
-        s_kernel.entry[slot] = func;
+        // SYS_ThreadRun casts void callbacks to the PsyQ OpenTh signature. Restore their actual type for WASM.
+        s_kernel.entry[slot] = reinterpret_cast<psx::WorkerEntry>(func);
         if (!CreateFiber(i, kStackSize)) {
             break;
         }
@@ -435,7 +435,7 @@ i32 Exec(struct EXEC* header, [[maybe_unused]] i32 argc, [[maybe_unused]] char**
     if (s_kernel.program_runner == nullptr) {
         return 0;
     }
-    return static_cast<i32>(s_kernel.program_runner(*exec_header));
+    return s_kernel.program_runner(*exec_header);
 }
 
 u32 GetSp(void) {

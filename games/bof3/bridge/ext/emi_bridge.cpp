@@ -19,12 +19,10 @@ namespace bof3::bridge {
 namespace {
 
 constexpr u32 kEmiSectorMask = psx::kSectorSize - 1u;
-constexpr usize kEmiTagOffset = 8u;
 constexpr usize kEmiTocEntryBytes = 16u;
 constexpr usize kEmiOffLoadArg = 4u;
 constexpr usize kEmiOffFirstWord = 8u;
 constexpr usize kEmiOffType = 12u;
-constexpr StrView kEmiTag = "MATH_TBL";
 
 constexpr StrView kSepMagic = "pQES";
 constexpr usize kSepHeader = 6u;

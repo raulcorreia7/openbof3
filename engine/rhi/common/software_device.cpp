@@ -210,14 +210,24 @@ bool Device::UploadPixelRegion(TextureHandle h, TextureFormat format, const Text
 }
 
 bool Device::DownloadTextureRgba8(TextureHandle h, std::vector<byte>& out_rgba) {
-    return internal::SoftwareDownloadTextureRgba8<internal::TextureRecord>(*m_impl, h, out_rgba);
+    return m_impl->DownloadTextureRgba8(h, out_rgba);
+}
+
+bool Device::DownloadTextureRgba8(TextureHandle h, MutByteSpan out_rgba) {
+    return m_impl->DownloadTextureRgba8(h, out_rgba);
 }
 
 SamplerHandle Device::CreateSampler(const SamplerDesc& desc) {
-    return internal::SoftwareCreateSampler<internal::SamplerRecord>(*m_impl, desc);
+    internal::SamplerRecord rec{internal::ResolveSamplerDesc(desc, m_impl->cached_caps.supports_anisotropy)};
+    if (const auto create = internal::GetSoftwareBackendHooks().on_create_sampler) create(*m_impl, rec);
+    const auto raw = m_impl->samplers.Create(rec);
+    return {raw.index, raw.generation};
 }
 
 void Device::DestroySampler(SamplerHandle h) {
+    const auto& hooks = internal::GetSoftwareBackendHooks();
+    const auto* rec = m_impl->samplers.get({h.index, h.generation});
+    if (rec && hooks.on_destroy_sampler) hooks.on_destroy_sampler(*m_impl, *rec);
     internal::SoftwareDestroyHandle(m_impl->samplers, h);
 }
 
@@ -345,14 +355,26 @@ bool Device::CmdPushFragmentUniform(CommandListHandle cmd, u32 slot, ByteSpan da
     auto* cl = m_impl->cmd_lists.get(
         internal::ResourcePool<internal::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     const DeviceCapabilities& caps = m_impl->cached_caps;
-    return internal::SoftwarePushUniform(cl, caps.max_fragment_uniform_slots, caps.max_uniform_slot_bytes,
-                                         internal::kFragmentUniformTag, slot, data);
+    if (!internal::SoftwarePushUniform(cl, caps.max_fragment_uniform_slots, caps.max_uniform_slot_bytes,
+                                       internal::kFragmentUniformTag, slot, data))
+        return false;
+    if (const auto push = internal::GetSoftwareBackendHooks().on_push_fragment_uniform) push(*m_impl, slot, data);
+    return true;
 }
 
 bool Device::CmdBindFragmentSampler(CommandListHandle cmd, TextureHandle texture, SamplerHandle sampler, u32 slot) {
-    return internal::SoftwareBindFragmentSampler<internal::CommandListRecord, internal::TextureRecord,
-                                                 internal::SamplerRecord>(*m_impl, cmd, texture, sampler, slot,
-                                                                          m_impl->cached_caps.max_fragment_samplers);
+    auto* cl = m_impl->cmd_lists.get({cmd.index, cmd.generation});
+    if (!cl || !cl->in_pass || slot >= m_impl->cached_caps.max_fragment_samplers) return false;
+    const auto* tex = m_impl->textures.get({texture.index, texture.generation});
+    const auto* smp = m_impl->samplers.get({sampler.index, sampler.generation});
+    if (!tex || !smp) return false;
+    if (const auto bind = internal::GetSoftwareBackendHooks().on_bind_fragment_sampler) {
+        bind(*m_impl, *tex, *smp, slot);
+    }
+    internal::FnvMixU64(cl->stats.frame_hash, texture.Packed());
+    internal::FnvMixU64(cl->stats.frame_hash, sampler.Packed());
+    internal::FnvMixU64(cl->stats.frame_hash, slot);
+    return true;
 }
 
 void Device::CmdDraw(CommandListHandle cmd, u32 vertex_count, u32 instance_count) {

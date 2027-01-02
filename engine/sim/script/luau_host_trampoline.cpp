@@ -10,22 +10,19 @@ namespace sim {
 namespace {
 
 bool LuauSafeRequireImpl(lua_State* l, LuauHost::Impl* host, StrView path) {
-    if (host == nullptr || host->current_mod_id.empty()) {
-        return luau_sandbox::PushLuaErrorMessage(l, "sandbox: module not found");
-    }
-    const auto mount_it = host->mod_mounts.find(host->current_mod_id);
-    if (mount_it == host->mod_mounts.end() || !mount_it->second) {
-        return luau_sandbox::PushLuaErrorMessage(l, "sandbox: module not found");
-    }
+    const auto* mount = host ? host->CurrentModMount() : nullptr;
+    if (!mount) return luau_sandbox::PushLuaErrorMessage(l, "sandbox: module not found");
     auto& rt = host->EnsureModRuntime(host->current_mod_id);
     const luau_sandbox::SafeRequireContext ctx{
         .mod_id = host->current_mod_id,
-        .mount = mount_it->second.get(),
-        .max_script_bytes = host->quotas.max_script_bytes,
+        .mount = mount,
+        .max_script_bytes = host->PackReadLimit(),
         .require_cache = &rt.require_cache,
         .require_stack = &rt.require_stack,
-        .invoke = [](void* u, StrView mod_id, int nargs,
-                     int nresults) { return static_cast<LuauHost::Impl*>(u)->Invoke(mod_id, nargs, nresults); },
+        .invoke =
+            [](void* u, StrView mod_id, int nargs, int nresults) {
+                return static_cast<LuauHost::Impl*>(u)->Invoke(mod_id, nargs, nresults, false, nullptr, true);
+            },
         .user = host,
     };
     return luau_sandbox::ExecuteSafeRequire(l, ctx, path);
@@ -255,8 +252,30 @@ void LuauHost::RegisterHostFunction(StrView table_name, StrView fn_name, LuauHos
     m_impl->InstallHostFunction(table_name, fn_name);
 }
 
+const io::Mount* LuauHost::Impl::CurrentModMount() const noexcept {
+    if (current_mod_id.empty()) return nullptr;
+    if (const auto it = mod_mounts.find(current_mod_id); it != mod_mounts.end()) return it->second.get();
+    return nullptr;
+}
+
+usize LuauHost::Impl::PackReadLimit() const noexcept {
+    // Host-side input buffers are outside the VM allocator, even with unlimited script quotas.
+    constexpr usize kMaxPackReadBytes = usize{4} * core::kBytesPerMiB;
+    usize limit = kMaxPackReadBytes;
+    if (quotas.max_memory_bytes) limit = std::min(limit, quotas.max_memory_bytes);
+    if (quotas.max_script_bytes) limit = std::min(limit, quotas.max_script_bytes);
+    return limit;
+}
+
 void LuauHost::SetModMount(StrView mod_id, std::shared_ptr<const io::Mount> mount) {
     if (mod_id.empty()) return;
+    const auto old = m_impl->mod_mounts.find(mod_id);
+    if (old != m_impl->mod_mounts.end() && old->second == mount) return;
+    if (lua_State* state = m_impl->FindModState(mod_id)) {
+        auto& cache = m_impl->mods.at(mod_id).require_cache;
+        for (const auto& [_, ref] : cache) lua_unref(state, ref);
+        cache.clear();
+    }
     if (!mount) {
         m_impl->mod_mounts.erase(Str(mod_id));
         return;

@@ -408,7 +408,7 @@ Str LuauHost::EmitScriptDocsMarkdown(const SimRuntime& runtime, StrView module_t
     out += "| `audio` | Host-callback SFX, music, bus volume, and reverb preset hooks |\n";
     out += "| `input` | Host-callback action queries, axes, pointer position, context, and glyph lookups |\n";
     out += "| `haptics` | Host-callback rumble, preset triggers, stop, and capability queries |\n";
-    out += "| `vfs` | Host-callback virtual filesystem existence, text reads, sizes, and path resolution |\n";
+    out += "| `vfs` | Read-only file and directory queries and bounded text reads in the current mod's pack |\n";
     out += "| `sprite_ext` | Host-callback sprite tint, scale, shader parameter, animation, and override hooks |\n";
     out += "| `rmlui` | Host-callback retained UI document lifecycle, attributes, classes, text, and events |\n";
     out += "| `timers` | Deterministic tick-driven one-shot and repeating timers (`after`, `every`, `cancel`, "

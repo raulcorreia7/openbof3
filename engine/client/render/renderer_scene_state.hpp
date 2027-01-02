@@ -66,6 +66,8 @@ struct ProjectedSpriteMeta {
     bool is_composed_child = false;
     bool parent_suppressed = false;
     bool inherit_shadow = true;
+    // Borrowed from the registry between projection and batch submission in the same frame.
+    const modding::SpriteExtensionTile* extension = nullptr;
 };
 
 struct SpriteShadow {
@@ -73,7 +75,29 @@ struct SpriteShadow {
     f32 row = 0.0f;
     bool grounded = false;
     bool world_space = false;
+    Vec2 support_x_depth{};
     bool operator==(const SpriteShadow&) const = default;
+};
+
+// Only row indices survive between frames. The source metadata belongs to the current submission.
+class SpriteDrawIndex {
+public:
+    void Rebuild(Span<const contract::DrawMeta> rows, usize source_count);
+    [[nodiscard]] const contract::DrawMeta* Resolve(const ProjectedSpriteMeta& sprite,
+                                                    Span<const contract::DrawMeta> rows) const noexcept;
+
+private:
+    struct Candidates {
+        static constexpr usize kMissing = std::numeric_limits<usize>::max();
+        usize actor = kMissing;
+        usize exact = kMissing;
+        usize source = kMissing;
+    };
+    [[nodiscard]] const Candidates& Lookup(u64 id) const noexcept;
+    [[nodiscard]] usize MatchTexture(u64 texture_id) const noexcept;
+
+    ankerl::unordered_dense::map<u64, Candidates> m_by_id;
+    std::vector<usize> m_positional;
 };
 
 struct Scene {
@@ -85,18 +109,20 @@ struct Scene {
     std::vector<RetainedDrawItem> retained_draws;
     std::vector<ProjectedSprite> projected_sprites;
     std::vector<ProjectedSpriteMeta> projected_sprite_meta;
+    std::vector<modding::SpriteJointBox> sprite_joints;
+    modding::SpriteCompositionPlan sprite_composition;
+    SpriteDrawIndex sprite_draws;
     SceneLocalLightBlock local_lights{};
     TextureHandle particle_atlas_tex{};
+    bool vanilla_mode = false;
     bool project_sprite_shadows = false;
     std::vector<SpriteShadow> sprite_shadows;
     ankerl::unordered_dense::set<u64> explicit_shadow_ids;
+    ankerl::unordered_dense::set<u64> world_shadow_owners;
     ShadowTemporalSmoother shadow_smoother{};
     WidescreenWingRevealTracker wing_reveal{};
     u64 last_camera_cut_epoch = 0u;
     f32 last_anim_time_sec = 0.0f;
-    Vec3 last_camera_target{0.0f};
-    Vec2 last_camera_delta_norm{0.0f};
-    bool has_last_world_cam = false;
     u64 cached_static_hash = 0u;
     u64 cached_static_handle_hash = 0u;
     u64 static_geometry_generation = 0u;
@@ -122,7 +148,7 @@ struct Scene {
         static_geometry_dirty = true;
         ++static_geometry_generation;
     }
-    void Begin(const SceneBeginDesc& desc);
+    void Begin(const SceneBeginDesc& desc, usize emitted = 0u);
     void BeginQuads(i32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha,
                     bool has_scissor = false, ScissorRect scissor = {}, Opt<bool> use_nearest = std::nullopt,
                     bool use_repeat = false);
@@ -133,12 +159,38 @@ struct Scene {
                           const WorldLightingState* lighting = nullptr, f32 dt_sec = 0.0f);
 };
 
+struct PaletteBinding {
+    u64 id = 0u;
+    core::u16 row = 0u;
+    constexpr bool operator==(const PaletteBinding&) const noexcept = default;
+
+    [[nodiscard]] constexpr PaletteBinding ForDraw(const sim::RetainedMeshDrawCmd& draw) const noexcept {
+        return draw.palette_id == 0u ? *this : PaletteBinding{draw.palette_id, draw.palette_row};
+    }
+};
+
+struct IndexedTextureRow {
+    PaletteBinding binding{};
+    Texture texture{};
+    std::vector<u32> colors;
+    bool used = false;
+};
+
 struct WorldTextureSlot {
     Texture texture;
     u64 revision = 0u;
     bool nearest = true;
     bool seen = false;
+    bool source_rg = false;
+    usize upload_index = 0u;
+    std::vector<IndexedTextureRow> rows;
+
+    void Release(Device& device);
 };
+
+using WorldTextureMap = ankerl::unordered_dense::map<u64, WorldTextureSlot>;
+
+enum class NormalEncoding : u8 { None, XYZ, XY };
 
 struct CharacterShadowQuadParams {
     Vec2 foot_px{};
@@ -210,12 +262,13 @@ void EmitCharacterShadowQuads(Scene& scene, const CharacterShadowQuadParams& par
 [[nodiscard]] WorldCameraUniform BuildWorldCameraUniform(const WorldCameraBasis& cam, Vec2 uv_scale,
                                                          const ModelMatrix4& model) noexcept;
 void FillRetainedMeshVertices(const sim::SceneMesh& mesh, std::vector<Vertex>& out);
-[[nodiscard]] TextureHandle LookupWorldTexture(const ankerl::unordered_dense::map<u64, WorldTextureSlot>& map, u64 id,
-                                               UVec2* out_size = nullptr) noexcept;
-bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTextureSlot>& cache,
-                       Span<const sim::SceneTexture> uploads);
+[[nodiscard]] TextureHandle LookupWorldTexture(const WorldTextureMap& map, u64 id, UVec2* out_size = nullptr,
+                                               PaletteBinding palette = {}) noexcept;
+enum class TextureSync : core::u8 { Failed, Unchanged, Uploaded };
+[[nodiscard]] TextureSync SyncWorldTextures(Device& device, WorldTextureMap& cache, const sim::RenderFrameOutput& frame,
+                                            const sim::HostBridge* retained_bridge = nullptr);
 void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec2 viewport,
-                         const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures);
+                         const WorldTextureMap& world_textures);
 struct SpriteCompositionContext {
     const modding::SpriteExtensionRegistry* registry = nullptr;
     const modding::SpriteExtensionScriptHook* script_hook = nullptr;
@@ -224,8 +277,7 @@ struct SpriteCompositionContext {
 };
 
 void AppendWorldGeometryWithBasis(Scene& scene, const sim::RenderFrameOutput& frame, const WorldCameraBasis& cam,
-                                  bool has_cam,
-                                  const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures,
+                                  bool has_cam, const WorldTextureMap& world_textures,
                                   const WorldLightingState* lighting = nullptr,
                                   const SpriteCompositionContext* sprite_comp = nullptr);
 

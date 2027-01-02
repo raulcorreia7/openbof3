@@ -25,6 +25,8 @@ function(engine_configure_wasm_executable target)
 	set(options WEB)
 	cmake_parse_arguments(ARG "${options}" "" "" ${ARGN})
 	set_target_properties(${target} PROPERTIES SUFFIX ".js")
+	get_target_property(_output_dir ${target} RUNTIME_OUTPUT_DIRECTORY)
+	configure_file("${PROJECT_SOURCE_DIR}/docs/notices/zstd.txt" "${_output_dir}/zstd.txt" COPYONLY)
 
 	target_link_options(${target} PRIVATE
 		"-sUSE_ZLIB=1"
@@ -38,7 +40,7 @@ function(engine_configure_wasm_executable target)
 
 	if(ARG_WEB)
 		target_link_options(${target} PRIVATE
-			"-sENVIRONMENT=web,node"
+			"-sENVIRONMENT=web,worker,node"
 			"-sMODULARIZE=1"
 			"-sEXPORT_NAME=createEngine"
 			"-sMIN_WEBGL_VERSION=2"

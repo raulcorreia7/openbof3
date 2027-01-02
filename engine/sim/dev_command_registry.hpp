@@ -47,9 +47,16 @@ struct DevCommandResult {
 };
 
 struct DevCommandContext {
+    struct TextOutput {
+        core::MutSpan<char> buffer;
+        core::Opt<core::usize> formatted_bytes{}; // Full byte count if the handler wrote into the caller's buffer.
+    };
+
     core::StrView verb;
     core::StrView args; // command arguments with every `--json` token removed
     bool json = false;
+    bool include_data = true;          // Dispatch and JSON callers consume structured results.
+    TextOutput* text_output = nullptr; // Only available for synchronous plain-text execution.
 };
 
 using DevCommandHandler = std::function<DevCommandResult(const DevCommandContext&)>;
@@ -101,6 +108,8 @@ public:
     [[nodiscard]] DevCommandResult Dispatch(core::StrView command_line);
     // Plain-text reply, or the JSON envelope when the line carries `--json`.
     [[nodiscard]] core::Str Execute(core::StrView command_line);
+    // Executes once and always terminates a nonempty buffer. Returns the required bytes excluding the terminator.
+    [[nodiscard]] core::usize ExecuteInto(core::StrView command_line, core::MutSpan<char> buffer);
     // Always the JSON envelope.
     [[nodiscard]] core::Str ExecuteJson(core::StrView command_line);
 
@@ -111,6 +120,8 @@ private:
     };
 
     [[nodiscard]] Entry* Find(core::StrView name) noexcept;
+    [[nodiscard]] DevCommandResult Invoke(const DevCommandContext& ctx);
+    [[nodiscard]] core::Str ExecuteLine(core::StrView command_line, DevCommandContext::TextOutput* output);
     void RegisterBuiltins();
     [[nodiscard]] DevCommandResult RunAlias(core::StrView expansion, core::StrView args);
     [[nodiscard]] DevCommandResult HandleRegisterCommand(core::StrView args);

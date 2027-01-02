@@ -1,6 +1,7 @@
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -298,40 +299,31 @@ bool GameHost::ReloadMods(Span<const StrView> mod_paths) const {
     return m_game_module_api->reload_mods(&m_services, views.empty() ? nullptr : views.data(), views.size());
 }
 
-namespace {
-
-template <typename QueryFn>
-bool InvokeStringQuery(const contract::HostServiceTable& services, QueryFn fn, StrView input, Str& out) {
+bool GameHost::VisitDomainJson(StrView domain_name, core::FnView<void(StrView)> visit) const {
+    if (!visit || !contract::ModuleSupportsQueryDomainJson(m_game_module_api)) return false;
     constexpr usize kInitialQueryBytes = 4096u;
-    out.clear();
-    const contract::StrView in_view{input.data(), input.size()};
+    std::array<char, kInitialQueryBytes> buffer{};
+    const auto query = m_game_module_api->query_domain_json;
+    const contract::StrView domain{domain_name.data(), domain_name.size()};
     usize needed = 0u;
-    out.resize(kInitialQueryBytes);
-    if (fn(&services, in_view, out.data(), out.size(), &needed)) {
-        if (needed <= out.size()) {
-            out.resize(needed);
-            return true;
-        }
-        out.resize(needed);
-        if (fn(&services, in_view, out.data(), out.size(), &needed) && needed <= out.size()) {
-            out.resize(needed);
-            return true;
-        }
+    if (!query(&m_services, domain, buffer.data(), buffer.size(), &needed)) return false;
+    if (needed <= buffer.size()) {
+        visit({buffer.data(), needed});
+        return true;
     }
-    out.clear();
-    return false;
+    Str expanded(needed, '\0');
+    if (!query(&m_services, domain, expanded.data(), expanded.size(), &needed) || needed > expanded.size())
+        return false;
+    visit({expanded.data(), needed});
+    return true;
 }
-
-} // namespace
 
 bool GameHost::QueryDomainJson(StrView domain_name, Str& out_json) const {
     out_json.clear();
-    if (!contract::ModuleSupportsQueryDomainJson(m_game_module_api)) return false;
-    return InvokeStringQuery(m_services, m_game_module_api->query_domain_json, domain_name, out_json);
+    return VisitDomainJson(domain_name, [&](StrView json) { out_json.assign(json); });
 }
 
 bool GameHost::ExecDevCommand(StrView command_line, Str& out_reply) const {
-    constexpr usize kMaxDevCommandReplyBytes = 65536u;
     out_reply.clear();
     if (!contract::ModuleSupportsExecDevCommand(m_game_module_api)) return false;
     const contract::StrView in_view{command_line.data(), command_line.size()};

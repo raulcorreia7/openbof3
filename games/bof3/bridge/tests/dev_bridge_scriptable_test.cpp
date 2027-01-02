@@ -1,9 +1,15 @@
+#include <engine/core/jobs/jobs.hpp>
 #include <engine/core/json/json.hpp>
+#include <engine/sim/game_host.hpp>
 #include <engine/sim/luau_host.hpp>
+#include <engine/sim/module/host_vfs_bridge.hpp>
 #include <engine/sim/runtime.hpp>
 
+#include "games/bof3/bridge/host/decomp_module_host.hpp"
 #include "games/bof3/bridge/host/dev_bridge.hpp"
+#include "tests/fixtures/test_helpers.hpp"
 
+#include <algorithm>
 #include <array>
 #include <doctest/doctest.h>
 
@@ -45,6 +51,10 @@ TEST_CASE("DevBridge structured --json commands, panels, flags, and Luau binding
     const auto flag_set = ::core::json::ParseText(ExecReply(dev, "flag set event 42 --json"));
     REQUIRE((flag_set.has_value() && flag_set->IsObject()));
     CHECK(flag_set->find("data")->find("value")->AsBool() == true);
+    CHECK(ExecReply(dev, "flag get event 42") == "ok: flag event[42]=1");
+    const auto flag = dev.Registry().Dispatch("flag get event 42");
+    CHECK(flag.data_json == R"({"bank":"event","scenario_id":0,"bit":42,"value":true})");
+    CHECK(dev.Registry().ExecuteJson("flag get event 42") == ExecReply(dev, "flag get event 42 --json"));
     const auto flag_clr = ::core::json::ParseText(ExecReply(dev, "flag clear event 42 --json"));
     REQUIRE((flag_clr.has_value() && flag_clr->IsObject()));
     CHECK(flag_clr->find("data")->find("value")->AsBool() == false);
@@ -67,6 +77,147 @@ TEST_CASE("DevBridge structured --json commands, panels, flags, and Luau binding
     REQUIRE(luau.RunStage2Control(mods).has_value());
     CHECK_FALSE(dev.Diagnostics().shadows_enabled);
     CHECK(dev.Registry().FindPanel("mod_diag") != nullptr);
+}
+
+TEST_CASE("DevBridge reports full lengths and terminates short or overlapping replies") {
+    DevBridge dev;
+    std::array<char, 256> buf{};
+    for (const StrView cmd : {"flag get event 42", "flag get event 42 --json", "unknown"}) {
+        const Str expected = dev.Registry().Execute(cmd);
+        REQUIRE(expected.size() + 1u < buf.size());
+        usize length = 0u;
+        for (const usize cap : {usize{0}, usize{1}, expected.size(), expected.size() + 1u}) {
+            buf.fill('!');
+            CHECK(dev.Execute(cmd, buf.data(), cap, &length) == (cap > expected.size()));
+            CHECK((length == expected.size() && buf[cap] == '!'));
+            if (cap != 0u) {
+                CHECK(buf[cap - 1u] == '\0');
+                CHECK(StrView(buf.data(), cap - 1u) == StrView(expected).substr(0u, cap - 1u));
+            }
+        }
+        std::ranges::copy(cmd, buf.begin());
+        REQUIRE(dev.Execute({buf.data(), cmd.size()}, buf.data(), buf.size(), nullptr));
+        CHECK((buf[expected.size()] == '\0' && StrView(buf.data(), expected.size()) == expected));
+    }
+}
+
+TEST_CASE("Game scripts read only their declared pack and roll back failed activations") {
+    using fixtures::ToBytes;
+    ::core::JobSystem jobs{1u};
+    io::AsyncVFS overlay{jobs};
+    auto spoof = io::MakeMemoryMount({
+        {"mods/.pack_order", ToBytes("mods/loose\n")},
+        {"mods/loose/scripts/control.luau", ToBytes("legacy = not vfs.exists('data/name')")},
+        {"mods/loose/data/name", ToBytes("loose")},
+        {"mods/a/scripts/helper.luau", ToBytes("return 'shadow'")},
+        {"mods/a/scripts/absent.luau", ToBytes("return 'shadow'")},
+    });
+    REQUIRE(spoof);
+    overlay.AddMount(*spoof);
+    sim::SimRuntime runtime;
+    sim::BindBridgeVfs(runtime.Bridge(), overlay);
+    sim::GameHost host{runtime};
+    const auto& services = host.Services();
+    CHECK((services.capability_flags & sdk::kServiceCapPackVFS) == 0u);
+    CHECK_FALSE(sim::OpenScriptPack(&services, "mods/loose"));
+    DecompGameHost game;
+    REQUIRE(game.Load(&services, false));
+    REQUIRE(game.Luau()->EvalModChunk("mods/loose:control", "old host", "assert(legacy) legacy = false").has_value());
+
+    // A truncated order must not re-execute even a complete first entry.
+    auto incomplete = services;
+    auto legacy_files = *services.vfs;
+    legacy_files.stat_file = [](void* ctx, const char* path, sdk::FileStat* info) {
+        const auto& original = static_cast<sim::GameHost*>(ctx)->Services();
+        if (!original.vfs->stat_file(ctx, path, info)) return false;
+        if (StrView{path} == "mods/.pack_order") ++info->size;
+        return true;
+    };
+    incomplete.vfs = &legacy_files;
+    REQUIRE(game.ReloadMods(&incomplete, nullptr, 0u));
+    CHECK(game.Luau()->EvalModChunk("mods/loose:control", "short order", "assert(legacy == false)").has_value());
+
+    constexpr StrView kHelper = "return vfs.read_text('data/name')";
+    constexpr StrView kControl = R"(
+        name = require("helper")
+        assert(name == vfs.read_text("data/name"))
+        assert(not vfs.exists("../b/data/name") and not pcall(require, "absent"))
+    )";
+    auto files = io::MakeMemoryMount({
+        {"mods/.pack_order", ToBytes("mods/b\nmods/a\n")},
+        {"mods/a/scripts/control.luau", ToBytes(kControl)},
+        {"mods/a/scripts/helper.luau", ToBytes(kHelper)},
+        {"mods/a/data/name", ToBytes("alpha")},
+        {"mods/a/scripts/data.luau", ToBytes("data.extend({{type='item',id=require('helper'),power=1}})")},
+        {"mods/b/scripts/control.luau", ToBytes(kControl)},
+        {"mods/b/scripts/helper.luau", ToBytes(kHelper)},
+        {"mods/b/data/name", ToBytes("beta")},
+        {"mods/b/scripts/data-updates.luau", ToBytes("data.patch('item','alpha',{power=2})")},
+    });
+    REQUIRE(files);
+    io::Vfs pinned;
+    pinned.Add(*files);
+    host.SetPackVfs(pinned);
+    REQUIRE((services.capability_flags & sdk::kServiceCapPackVFS) != 0u);
+    sdk::FileStat shadow{};
+    CHECK(sdk::HostServices{&services}.VFS().StatFile("./MODS/loose/data/name", &shadow));
+    CHECK_FALSE(shadow.exists);
+    for (const StrView path : {"mods/loose", "mods/.pack_order", "mods/a/scripts", "mods/a/../b", "mods/"}) {
+        CHECK_FALSE(sim::OpenScriptPack(&services, path));
+    }
+    constexpr std::array<sdk::StrView, 2> kWrongOrder{{{"mods/a", 6u}, {"mods/b", 6u}}};
+    CHECK_FALSE(game.ReloadMods(&services, kWrongOrder.data(), kWrongOrder.size()));
+    auto short_read = services;
+    auto short_vfs = *services.vfs;
+    short_vfs.read_range = [](void*, const char*, ::core::u64, ::core::u8*, usize, usize* count) {
+        *count = 0u;
+        return true;
+    };
+    short_read.vfs = &short_vfs;
+    CHECK_FALSE(game.ReloadMods(&short_read, nullptr, 0u));
+    REQUIRE(game.ReloadMods(&services, nullptr, 0u));
+    auto& luau = *game.Luau();
+    REQUIRE(luau.Prototypes().find("item", "alpha"));
+    CHECK(luau.Prototypes().find("item", "alpha")->numbers.at("power") == 2.0);
+    REQUIRE(luau.EvalModChunk("mods/a:control", "a", "assert(name == 'alpha')").has_value());
+    REQUIRE(luau.EvalModChunk("mods/b:control", "b", "assert(name == 'beta')").has_value());
+
+    auto broken = io::MakeMemoryMount({
+        {"mods/.pack_order", ToBytes("mods/a\n")},
+        {"mods/a/scripts/control.luau", ToBytes("name = require('absent')")},
+    });
+    REQUIRE(broken);
+    io::Vfs replacement;
+    replacement.Add(*broken);
+    host.SetPackVfs(std::move(replacement));
+    CHECK_FALSE(game.ReloadMods(&services, nullptr, 0u));
+    host.SetPackVfs(pinned);
+    REQUIRE(luau.EvalModChunk("mods/b:control", "rollback", "assert(name == 'beta' and require('helper') == name)")
+                .has_value());
+    CHECK(luau.Prototypes().find("item", "alpha") != nullptr);
+
+    auto changed = io::MakeMemoryMount({
+        {"mods/.pack_order", ToBytes("mods/a\nmods/c\n")},
+        {"mods/a/scripts/control.luau", ToBytes(kControl)},
+        {"mods/a/scripts/helper.luau", ToBytes(kHelper)},
+        {"mods/a/data/name", ToBytes("new")},
+        {"mods/c/mod.luau", ToBytes("error('undeclared root script')")},
+    });
+    REQUIRE(changed);
+    io::Vfs next;
+    next.Add(*changed);
+    host.SetPackVfs(std::move(next));
+    REQUIRE(game.ReloadMods(&services, nullptr, 0u));
+    CHECK(luau.Prototypes().find("item", "alpha") == nullptr);
+    CHECK(luau.EvalModChunk("mods/a:control", "replace", "assert(name == 'new')").has_value());
+    CHECK(luau.EvalModChunk("mods/b:control", "removed", "assert(not vfs.exists('data/name'))").has_value());
+
+    host.SetPackVfs({});
+    CHECK((services.capability_flags & sdk::kServiceCapPackVFS) == 0u);
+    sdk::FileStat order{};
+    CHECK(sdk::HostServices{&services}.VFS().StatFile("mods/.pack_order", &order));
+    CHECK_FALSE(order.exists);
+    CHECK_FALSE(game.ReloadMods(&services, nullptr, 0u));
 }
 
 TEST_CASE("DevSpellCatalog covers all 228 retail spells, encounter_table.json camera_offset_y, and spell_preview") {

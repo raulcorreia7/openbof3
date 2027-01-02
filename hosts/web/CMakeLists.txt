@@ -82,6 +82,7 @@ set(_web_ts_sources
 	"${PROJECT_SOURCE_DIR}/web/audio_worklet_processor.ts"
 	"${PROJECT_SOURCE_DIR}/web/dev_console.ts"
 	"${PROJECT_SOURCE_DIR}/web/disc_cache.ts"
+	"${PROJECT_SOURCE_DIR}/web/disc_worker.ts"
 	"${PROJECT_SOURCE_DIR}/web/embed.ts"
 	"${PROJECT_SOURCE_DIR}/web/handle_store.ts"
 	"${PROJECT_SOURCE_DIR}/web/input.ts"
@@ -93,12 +94,13 @@ set(_web_ts_sources
 )
 set(_web_bundle_out "${PROJECT_BINARY_DIR}/web/app.js")
 set(_web_worklet_out "${PROJECT_BINARY_DIR}/web/audio_worklet_processor.js")
+set(_web_disc_out "${PROJECT_BINARY_DIR}/web/disc_worker.js")
 find_program(ESBUILD_EXECUTABLE NAMES esbuild HINTS "${PROJECT_SOURCE_DIR}/web/node_modules/.bin")
 find_program(TSC_EXECUTABLE NAMES tsc HINTS "${PROJECT_SOURCE_DIR}/web/node_modules/.bin")
 find_program(DENO_EXECUTABLE NAMES deno)
 if(ESBUILD_EXECUTABLE)
 	add_custom_command(
-		OUTPUT "${_web_bundle_out}" "${_web_worklet_out}"
+		OUTPUT "${_web_bundle_out}" "${_web_worklet_out}" "${_web_disc_out}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${PROJECT_BINARY_DIR}/web"
 		COMMAND "${ESBUILD_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/web/app.ts"
 			--bundle --format=esm --target=es2022 --platform=browser
@@ -106,13 +108,16 @@ if(ESBUILD_EXECUTABLE)
 		COMMAND "${ESBUILD_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/web/audio_worklet_processor.ts"
 			--bundle --format=esm --target=es2022 --platform=browser
 			"--outfile=${_web_worklet_out}"
+		COMMAND "${ESBUILD_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/web/disc_worker.ts"
+			--bundle --format=iife --target=es2022 --platform=browser
+			"--outfile=${_web_disc_out}"
 		DEPENDS ${_web_ts_sources}
-		COMMENT "Compiling web TypeScript bundles app.js and audio_worklet_processor.js with esbuild"
+		COMMENT "Compiling browser and worker bundles with esbuild"
 		VERBATIM
 	)
 elseif(TSC_EXECUTABLE)
 	add_custom_command(
-		OUTPUT "${_web_bundle_out}" "${_web_worklet_out}"
+		OUTPUT "${_web_bundle_out}" "${_web_worklet_out}" "${_web_disc_out}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${PROJECT_BINARY_DIR}/web"
 		COMMAND "${TSC_EXECUTABLE}" -p "${PROJECT_SOURCE_DIR}/web/tsconfig.json"
 			--noEmit false --rewriteRelativeImportExtensions
@@ -123,18 +128,20 @@ elseif(TSC_EXECUTABLE)
 	)
 elseif(DENO_EXECUTABLE)
 	add_custom_command(
-		OUTPUT "${_web_bundle_out}" "${_web_worklet_out}"
+		OUTPUT "${_web_bundle_out}" "${_web_worklet_out}" "${_web_disc_out}"
 		COMMAND "${CMAKE_COMMAND}" -E make_directory "${PROJECT_BINARY_DIR}/web"
 		COMMAND "${DENO_EXECUTABLE}" bundle --platform=browser --format=esm
 			"--output=${_web_bundle_out}" "${PROJECT_SOURCE_DIR}/web/app.ts"
 		COMMAND "${DENO_EXECUTABLE}" bundle --platform=browser --format=esm
 			"--output=${_web_worklet_out}" "${PROJECT_SOURCE_DIR}/web/audio_worklet_processor.ts"
+		COMMAND "${DENO_EXECUTABLE}" bundle --platform=browser --format=iife
+			"--output=${_web_disc_out}" "${PROJECT_SOURCE_DIR}/web/disc_worker.ts"
 		DEPENDS ${_web_ts_sources}
-		COMMENT "Compiling web TypeScript bundles app.js and audio_worklet_processor.js with deno"
+		COMMENT "Compiling browser and worker bundles with deno"
 		VERBATIM
 	)
 else()
 	message(FATAL_ERROR "Building host_web requires esbuild, tsc, or deno to compile web/*.ts into app.js")
 endif()
-add_custom_target(host_web_assets DEPENDS "${_web_bundle_out}" "${_web_worklet_out}" ${_web_wgsl_outputs})
+add_custom_target(host_web_assets DEPENDS "${_web_bundle_out}" "${_web_worklet_out}" "${_web_disc_out}" ${_web_wgsl_outputs})
 add_dependencies(host_web host_web_assets)

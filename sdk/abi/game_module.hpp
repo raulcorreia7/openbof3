@@ -70,6 +70,7 @@ inline constexpr std::uint32_t kModuleFlagNone = ENGINE_GAME_MODULE_FLAG_NONE;
 inline constexpr std::uint32_t kModuleFlagHotReloadable = ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE;
 inline constexpr std::uint32_t kModuleFlagStateHandover = ENGINE_GAME_MODULE_FLAG_STATE_HANDOVER;
 inline constexpr std::uint32_t kModuleFlagRenderExtract = ENGINE_GAME_MODULE_FLAG_RENDER_EXTRACT;
+inline constexpr std::uint32_t kModuleFlagDocumentUi = ENGINE_GAME_MODULE_FLAG_DOCUMENT_UI;
 
 // Host service capability bits.
 inline constexpr std::uint32_t kServiceCapNone = ENGINE_SERVICE_CAP_NONE;
@@ -84,9 +85,14 @@ inline constexpr std::uint32_t kServiceCapSystemRegistration = ENGINE_SERVICE_CA
 inline constexpr std::uint32_t kServiceCapFrameHUD = ENGINE_SERVICE_CAP_FRAME_HUD;
 inline constexpr std::uint32_t kServiceCapRender = ENGINE_SERVICE_CAP_RENDER;
 inline constexpr std::uint32_t kServiceCapAudio = ENGINE_SERVICE_CAP_AUDIO;
+inline constexpr std::uint32_t kServiceCapPackVFS = ENGINE_SERVICE_CAP_PACK_VFS;
+inline constexpr std::uint32_t kServiceCapProfileSaves = ENGINE_SERVICE_CAP_PROFILE_SAVES;
 inline constexpr std::uint32_t kServiceCapVFS = ENGINE_SERVICE_CAP_VFS;
 inline constexpr std::uint32_t kServiceCapUI = ENGINE_SERVICE_CAP_UI;
 inline constexpr std::uint32_t kServiceCapVideo = ENGINE_SERVICE_CAP_VIDEO;
+inline constexpr std::uint32_t kServiceCapPreciseGeometry = ENGINE_SERVICE_CAP_PRECISE_GEOMETRY;
+inline constexpr std::uint32_t kServiceCapPreviewReframing = ENGINE_SERVICE_CAP_PREVIEW_REFRAMING;
+inline constexpr std::uint32_t kServiceCapWeatherMotion = ENGINE_SERVICE_CAP_WEATHER_MOTION;
 
 // Simulation phases for register_system.
 inline constexpr std::uint8_t kSimPhasePreSim = ENGINE_SIM_PHASE_PRE_SIM;
@@ -157,6 +163,21 @@ inline constexpr std::uint8_t kReverbStudio = static_cast<std::uint8_t>(ENGINE_R
 
 inline constexpr std::uint8_t kTextureFormatRGBA8 = static_cast<std::uint8_t>(ENGINE_TEXTURE_FORMAT_RGBA8);
 inline constexpr std::uint8_t kTextureFormatR8Indexed = static_cast<std::uint8_t>(ENGINE_TEXTURE_FORMAT_R8_INDEXED);
+inline constexpr std::uint8_t kTextureFormatR8Indexed16 = ENGINE_TEXTURE_FORMAT_R8_INDEXED16;
+
+enum class PresentationPhase : std::uint8_t {
+    Overworld = ENGINE_PRESENTATION_OVERWORLD,
+    Field = ENGINE_PRESENTATION_FIELD,
+    Battle = ENGINE_PRESENTATION_BATTLE,
+    Casting = ENGINE_PRESENTATION_CASTING,
+    Camp = ENGINE_PRESENTATION_CAMP,
+    Menu = ENGINE_PRESENTATION_MENU,
+    Cutscene = ENGINE_PRESENTATION_CUTSCENE,
+    Shop = ENGINE_PRESENTATION_SHOP,
+    Fishing = ENGINE_PRESENTATION_FISHING,
+    DualPageMenu = ENGINE_PRESENTATION_DUAL_PAGE_MENU,
+    Substate = ENGINE_PRESENTATION_SUBSTATE,
+};
 
 enum class RenderClass : std::uint8_t {
     Unclassified = static_cast<std::uint8_t>(ENGINE_RENDER_CLASS_UNCLASSIFIED),
@@ -174,6 +195,7 @@ inline constexpr std::uint8_t kDrawMetaFlagGrounded = static_cast<std::uint8_t>(
 inline constexpr std::uint8_t kDrawMetaFlagOccluder = static_cast<std::uint8_t>(ENGINE_DRAW_META_FLAG_OCCLUDER);
 inline constexpr std::uint8_t kDrawMetaFlagScreenSupport = ENGINE_DRAW_META_FLAG_SCREEN_SUPPORT;
 inline constexpr std::uint8_t kDrawMetaFlagShadowReceiver = ENGINE_DRAW_META_FLAG_SHADOW_RECEIVER;
+inline constexpr std::uint8_t kDrawMetaFlagPainterDepth = ENGINE_DRAW_META_FLAG_PAINTER_DEPTH;
 inline constexpr std::uint8_t kDrawMetaFlagWidescreenStaged =
     static_cast<std::uint8_t>(ENGINE_DRAW_META_FLAG_WIDESCREEN_STAGED);
 
@@ -226,6 +248,9 @@ inline constexpr float kDefaultNotifyTtlSec = 3.0f;
 [[nodiscard]] inline bool SupportsVfsReadRange(const HostServiceTable* services) noexcept {
     return engine_supports_vfs_read_range(services);
 }
+[[nodiscard]] inline bool SupportsProfileSaves(const HostServiceTable* services) noexcept {
+    return engine_supports_profile_saves(services);
+}
 
 [[nodiscard]] inline bool SupportsUI(const HostServiceTable* services) noexcept {
     return engine_supports_ui(services);
@@ -245,6 +270,10 @@ inline constexpr float kDefaultNotifyTtlSec = 3.0f;
 
 [[nodiscard]] inline bool ValidateGameModuleABI(const GameModuleContract* module_api) noexcept {
     return engine_validate_game_module_abi(module_api);
+}
+
+[[nodiscard]] constexpr bool ModuleUsesDocumentUi(const GameModuleContract* module_api) noexcept {
+    return module_api != nullptr && (module_api->flags & kModuleFlagDocumentUi) != 0u;
 }
 
 [[nodiscard]] inline bool ModuleSupportsReloadMods(const GameModuleContract* module_api) noexcept {

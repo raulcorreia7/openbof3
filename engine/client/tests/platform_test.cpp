@@ -22,6 +22,12 @@ TEST_CASE("platform: frame schedule, RAM query, and module path resolution") {
            frames.Advance(start + 500 * dt) == FrameSchedule::kCatchUpLimit && frames.Deadline() == start + 501 * dt &&
            frames.Advance(start + 501 * dt) == 1));
 
+    FrameSchedule present(start, std::chrono::milliseconds{4});
+    present.BeginPresentation(start);
+    CHECK(present.SleepDuration(start + std::chrono::milliseconds{6}).count() == 0);
+    present.BeginPresentation(start + std::chrono::milliseconds{6});
+    CHECK(present.Deadline() == start + std::chrono::milliseconds{10});
+
     FrameSchedule pal(start, std::chrono::milliseconds{20});
     CHECK((pal.Advance(start + std::chrono::milliseconds{79}) == 4 &&
            pal.Deadline() == start + std::chrono::milliseconds{80} &&

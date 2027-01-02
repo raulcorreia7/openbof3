@@ -1,4 +1,6 @@
+#include <bof3/data/disc_content_compiler.hpp>
 #include <bof3/sim/world/dialogue_stepper.hpp>
+#include <engine/core/utf8.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -46,14 +48,6 @@ namespace {
     return pages;
 }
 
-[[nodiscard]] usize Utf8CharLen(u8 lead) noexcept {
-    if ((lead & 0x80u) == 0u) return 1u;
-    if ((lead & 0xE0u) == 0xC0u) return 2u;
-    if ((lead & 0xF0u) == 0xE0u) return 3u;
-    if ((lead & 0xF8u) == 0xF0u) return 4u;
-    return 1u;
-}
-
 // Extracts prefix containing up to max_clusters visible clusters while preserving
 // atomic {CONTROL} tokens and full UTF-8 codepoint sequences.
 [[nodiscard]] Str SliceVisibleClusters(StrView page, usize max_clusters) {
@@ -69,8 +63,7 @@ namespace {
             }
         }
         if (seen >= max_clusters) break;
-        const usize step = std::min(Utf8CharLen(static_cast<u8>(page[pos])), page.size() - pos);
-        pos += step;
+        (void)::core::DecodeUtf8Next(page, pos);
         ++seen;
     }
     return Str{page.substr(0u, pos)};
@@ -117,7 +110,22 @@ bool DialogueStepper::Start(const data::DialoguePrototype& proto, Span<const ::c
                             StrView override_i18n_key) {
     const Str canonical =
         override_i18n_key.empty() ? MakeCanonicalKey(proto.area_path, proto.message_slot) : Str{override_i18n_key};
-    return StartRaw(proto.id, canonical, proto.text, proto.choices, args);
+    if (!StartRaw(proto.id, canonical, proto.text, proto.choices, args)) return false;
+    if (m_state.translated || !override_i18n_key.empty() || m_config.vanilla_bypass || !m_catalog ||
+        !proto.choices.empty() || proto.area_path.empty())
+        return true;
+    const auto snapshot = m_catalog->Snapshot();
+    if (!snapshot || !snapshot->HasTranslations()) return true;
+    const auto alias = data::catalog_text::ImportedDialogueKey(proto.area_path, proto.message_slot);
+    auto display = data::catalog_text::DialogueDisplayText(snapshot->Text(alias));
+    if (display.empty()) return true;
+    auto pages = SplitPages(display);
+    if (pages.size() != m_state.pages.size()) return true;
+    m_state.resolved_text = std::move(display);
+    m_state.pages = std::move(pages);
+    m_state.translated = true;
+    PreparePage(0u);
+    return true;
 }
 
 bool DialogueStepper::StartRaw(StrView dialogue_id, StrView i18n_key, StrView retail_text,
@@ -172,7 +180,7 @@ void DialogueStepper::Tick(u32 ticks) {
         const bool is_last = (m_state.current_page + 1u >= m_state.pages.size());
         if (is_last && !m_state.choices.empty()) {
             m_state.mode = DialogueStepMode::WaitingChoice;
-            if (m_state.selected_choice < 0) m_state.selected_choice = 0;
+            m_state.selected_choice = std::max(m_state.selected_choice, 0);
         } else {
             m_state.mode = DialogueStepMode::WaitingPage;
         }
@@ -186,7 +194,7 @@ void DialogueStepper::Confirm() {
         const bool is_last = (m_state.current_page + 1u >= m_state.pages.size());
         if (is_last && !m_state.choices.empty()) {
             m_state.mode = DialogueStepMode::WaitingChoice;
-            if (m_state.selected_choice < 0) m_state.selected_choice = 0;
+            m_state.selected_choice = std::max(m_state.selected_choice, 0);
         } else {
             m_state.mode = DialogueStepMode::WaitingPage;
         }

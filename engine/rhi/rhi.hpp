@@ -62,6 +62,8 @@ public:
         return UploadPixelRegion(h, TextureFormat::R8Unorm, region, bytes);
     }
     [[nodiscard]] bool DownloadTextureRgba8(TextureHandle h, std::vector<byte>& out_rgba);
+    // The destination covers exactly the tightly packed base mip. A size mismatch leaves it untouched.
+    [[nodiscard]] bool DownloadTextureRgba8(TextureHandle h, MutByteSpan out_rgba);
 
     [[nodiscard]] PipelineHandle CreatePipeline(const PipelineDesc& desc);
     [[nodiscard]] PipelineHandle CreateGraphicsPipeline(const GraphicsPipelineDesc& desc);

@@ -5,6 +5,7 @@
 #include <engine/core/strings.hpp>
 #include <engine/sim/module/host_vfs_bridge.hpp>
 
+#include <optional>
 #include <vector>
 
 #ifndef DEFAULT_GAME_PATH
@@ -28,8 +29,8 @@ struct Options : sim::GameplayCliOptions {
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
     Str disc, disc_url, vfs_url, profile, config, pcm_out, log_file,
-        log_level = "info", movie, font, lang, shader_dir, cook_pack, compare_golden, ui_backend = "overlay",
-        ui_document, renderer = "auto", preset, vsync = "adaptive", trace_file, frametime_log, update_dir;
+        log_level = "info", movie, font, lang, shader_dir, cook_pack, compare_golden, ui_backend, ui_document,
+        renderer = "auto", preset, vsync = "adaptive", trace_file, frametime_log, update_dir;
     Str input_script, record_input, mcr_file, load_save, load_snapshot, save_snapshot, digest_log, crash_dir,
         replay_crash_dir, dev_script, dev_report;
     std::vector<Str> packs;
@@ -52,7 +53,7 @@ struct Options : sim::GameplayCliOptions {
     bool game_explicit = false;
     bool adapter_explicit = false;
     u32 present_hz = 60u;
-    u32 fast_forward = 3u;
+    std::optional<u32> fast_forward;
     u32 rewind_frames = 0u;
     u32 max_frames = 0u;
     bool help = false;

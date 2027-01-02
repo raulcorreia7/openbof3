@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <span>
 #include <utility>
 
 namespace sim {
@@ -23,21 +24,6 @@ inline constexpr u32 kAllSectionsMask = (1u << kSectionCount) - 1u;
 // Minimum encoded bytes per record: two u64 length prefixes (saves) or two u64 prefixes plus a u32 value.
 inline constexpr u64 kMinSaveRecordSize = 16u;
 inline constexpr u64 kMinSettingRecordSize = 20u;
-
-void AppendBytes(std::vector<byte>& out, const byte* data, usize size) {
-    if (size == 0) return;
-    out.insert(out.end(), data, data + size);
-}
-
-void AppendString(std::vector<byte>& out, StrView text) {
-    AppendLe(out, static_cast<u64>(text.size()));
-    AppendBytes(out, reinterpret_cast<const byte*>(text.data()), text.size());
-}
-
-void AppendBlob(std::vector<byte>& out, const std::vector<byte>& blob) {
-    AppendLe(out, static_cast<u64>(blob.size()));
-    AppendBytes(out, blob.data(), blob.size());
-}
 
 usize BeginSection(std::vector<byte>& out, u32 tag) {
     AppendLe(out, tag);
@@ -61,14 +47,6 @@ template <class Container> bool ReadLengthPrefixedBytes(ByteReader& ar, Containe
     return true;
 }
 
-bool ReadString(ByteReader& ar, Str& out) {
-    return ReadLengthPrefixedBytes(ar, out);
-}
-
-bool ReadBlob(ByteReader& ar, std::vector<byte>& out) {
-    return ReadLengthPrefixedBytes(ar, out);
-}
-
 void AppendSaveTable(std::vector<byte>& out, const ModSaveStore& saves) {
     std::vector<const Str*> keys;
     keys.reserve(saves.blobs.size());
@@ -77,8 +55,8 @@ void AppendSaveTable(std::vector<byte>& out, const ModSaveStore& saves) {
 
     AppendLe(out, static_cast<u64>(keys.size()));
     for (const Str* mod_id : keys) {
-        AppendString(out, *mod_id);
-        AppendBlob(out, saves.blobs.at(*mod_id));
+        AppendLengthPrefixed<u64>(out, std::as_bytes(std::span{*mod_id}));
+        AppendLengthPrefixed<u64>(out, saves.blobs.at(*mod_id));
     }
 }
 
@@ -96,8 +74,8 @@ void AppendSettingsTable(std::vector<byte>& out, Span<const ModSetting> settings
 
     AppendLe(out, static_cast<u64>(ordered.size()));
     for (const ModSetting* setting : ordered) {
-        AppendString(out, setting->mod_id);
-        AppendString(out, setting->id);
+        AppendLengthPrefixed<u64>(out, std::as_bytes(std::span{setting->mod_id}));
+        AppendLengthPrefixed<u64>(out, std::as_bytes(std::span{setting->id}));
         AppendLe(out, std::bit_cast<u32>(setting->value));
     }
 }
@@ -109,10 +87,10 @@ bool DecodeSaveTable(ByteReader& ar, ModSaveStore& out) {
 
     for (u64 i = 0; i < *count; ++i) {
         Str mod_id;
-        if (!ReadString(ar, mod_id)) return false;
+        if (!ReadLengthPrefixedBytes(ar, mod_id)) return false;
 
         std::vector<byte> blob;
-        if (!ReadBlob(ar, blob)) return false;
+        if (!ReadLengthPrefixedBytes(ar, blob)) return false;
 
         if (out.blobs.contains(mod_id)) return false;
         out.blobs.emplace(std::move(mod_id), std::move(blob));
@@ -127,7 +105,7 @@ bool DecodeSettingsTable(ByteReader& ar, std::vector<ModSetting>& out) {
 
     for (u64 i = 0; i < *count; ++i) {
         ModSetting setting;
-        if (!ReadString(ar, setting.mod_id) || !ReadString(ar, setting.id)) return false;
+        if (!ReadLengthPrefixedBytes(ar, setting.mod_id) || !ReadLengthPrefixedBytes(ar, setting.id)) return false;
 
         const auto value_bits = ar.Le<u32>();
         if (!value_bits) return false;

@@ -5,6 +5,7 @@
 // (zero C++ STL across DLL boundary, versioned serialized state handover, flat POD
 // event bridge, 5-tier arena/TLSF, and structured logging).
 
+#include <engine/core/fn_view.hpp>
 #include <engine/core/log/log.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/platform/dynlib.hpp>
@@ -23,7 +24,19 @@ class RNGHub;
 class StringInterner;
 } // namespace core
 
+namespace io {
+class Vfs;
+}
+
 namespace sim {
+
+// Native hosts retain the profile directory and define the slot count and exact image size.
+class ProfileSaves {
+public:
+    virtual ~ProfileSaves() = default;
+    [[nodiscard]] virtual bool Read(u32 slot, core::MutByteSpan image, bool& present) = 0;
+    [[nodiscard]] virtual bool Write(u32 slot, ByteSpan image) = 0;
+};
 
 class GameHost {
 public:
@@ -55,7 +68,8 @@ public:
     void Unload();
     void Tick(f64 dt);
     // Invokes interpolated render extraction (alpha in [0, 1]) for decoupled presentation.
-    void RenderExtract(f64 alpha);
+    void RenderExtract(f64 alpha, bool precise_geometry = false);
+    void SetPreviewReframing(bool enabled) noexcept;
 
     // Captures/restores flat binary module state across Play-In-Editor rollback snapshots.
     [[nodiscard]] bool SaveModuleState(u32& out_schema_version, std::vector<byte>& out_bytes) const;
@@ -63,7 +77,10 @@ public:
 
     // Optional v1.1 module callbacks (guarded by struct_size >= offsetof + sizeof).
     [[nodiscard]] bool ReloadMods(Span<const StrView> mod_paths) const;
+    // The reply is valid only during the callback, which runs once on success.
+    [[nodiscard]] bool VisitDomainJson(StrView domain_name, core::FnView<void(StrView)> visit) const;
     [[nodiscard]] bool QueryDomainJson(StrView domain_name, Str& out_json) const;
+    static constexpr usize kMaxDevCommandReplyBytes = 65536u;
     [[nodiscard]] bool ExecDevCommand(StrView command_line, Str& out_reply) const;
 
     // Engine-side typed helpers for sending/receiving flat C POD boundary events with GameModuleContract modules.
@@ -99,6 +116,9 @@ public:
         m_arena_frame_base = m_runtime.Memory().FrameBuffers().FrameIndex();
     }
     void SetActiveLocale(StrView bcp47);
+    // At a module load/reload boundary, reserve mods/ for declared prefixed mounts and the host's order file.
+    void SetPackVfs(io::Vfs files);
+    [[nodiscard]] bool SetProfileSaves(std::shared_ptr<ProfileSaves> saves) noexcept;
     [[nodiscard]] StrView ActiveLocale() const noexcept { return m_active_locale_cache; }
 
     // Linux dl_iterate_phdr / Win32 GetModuleHandleW verification that a shared library is no longer mapped.
@@ -172,9 +192,12 @@ private:
                                  const contract::Float3* position, bool spatial) noexcept;
     static bool CbAttachSynth(void* host, cstr name, contract::AudioSynthFn fn, void* user_data) noexcept;
 
+    [[nodiscard]] static const io::Vfs* PackFiles(void* host, cstr path) noexcept;
     static bool CbStatFile(void* host, cstr path, contract::FileStat* out) noexcept;
     static bool CbReadFile(void* host, cstr path, u8* out, usize capacity, usize* out_size) noexcept;
     static bool CbReadFileRange(void* host, cstr path, u64 offset, u8* out, usize capacity, usize* out_size) noexcept;
+    static bool CbReadSave(void* host, u32 slot, u8* out, usize size, bool* present) noexcept;
+    static bool CbWriteSave(void* host, u32 slot, const u8* image, usize size) noexcept;
     static bool CbPrefetchFile(void* host, cstr path) noexcept;
     static bool CbGetContent(void* host, u64* out_schema, const void** out_data) noexcept;
 
@@ -209,6 +232,8 @@ private:
     u64 m_logical_frame_base = 0u;
     u64 m_arena_frame_base = 0u;
     contract::HostServiceTable m_services{};
+    std::shared_ptr<const io::Vfs> m_pack_files;
+    std::shared_ptr<ProfileSaves> m_profile_saves;
     contract::RenderServiceTable m_render_services{};
     contract::AudioServiceTable m_audio_services{};
     contract::VFSServiceTable m_vfs_services{};

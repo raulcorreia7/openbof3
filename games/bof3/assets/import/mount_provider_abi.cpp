@@ -26,7 +26,6 @@ using core::u8;
 using core::usize;
 
 constexpr u32 kRgbaChannels = 4u;
-constexpr u32 kRgbChannels = 3u;
 constexpr u32 kAdpcmSampleRateHz = 44100u;
 constexpr usize kMdecDimHeaderBytes = 4u;
 constexpr u32 kMdecMacroblockSize = 16u;
@@ -73,7 +72,7 @@ bool DecodeTimToRgba(const u8* raw, usize raw_len, SdkDecodedAsset* out_asset) {
     } else if (tim.mode == TimMode::Direct15) {
         width = static_cast<u32>(tim.image.width);
     } else if (tim.mode == TimMode::Direct24) {
-        width = (static_cast<u32>(tim.image.width) * 2u) / kRgbChannels;
+        width = Direct24Width(tim.image);
     }
     const auto height = static_cast<u32>(tim.image.height);
     if (width == 0u || height == 0u) return false;
@@ -101,15 +100,9 @@ bool DecodeTimToRgba(const u8* raw, usize raw_len, SdkDecodedAsset* out_asset) {
             WritePsx15Rgba(word, rgba + dst_off);
             dst_off += kRgbaChannels;
         }
-    } else {
-        const auto bytes = std::as_bytes(std::span{tim.image.words});
-        const usize pixel_count = static_cast<usize>(width) * static_cast<usize>(height);
-        for (usize i = 0u; i < pixel_count && (i * kRgbChannels + 2u) < bytes.size(); ++i) {
-            rgba[i * kRgbaChannels + 0u] = static_cast<u8>(bytes[i * kRgbChannels + 0u]);
-            rgba[i * kRgbaChannels + 1u] = static_cast<u8>(bytes[i * kRgbChannels + 1u]);
-            rgba[i * kRgbaChannels + 2u] = static_cast<u8>(bytes[i * kRgbChannels + 2u]);
-            rgba[i * kRgbaChannels + kAlphaChannelIndex] = kAlphaOpaque;
-        }
+    } else if (!DecodeDirect24Rgba(tim.image, std::as_writable_bytes(std::span{rgba, total_bytes}))) {
+        std::free(rgba);
+        return false;
     }
     out_asset->width = width;
     out_asset->height = height;

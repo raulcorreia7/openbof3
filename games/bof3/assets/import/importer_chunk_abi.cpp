@@ -1,8 +1,6 @@
 #include <bof3/assets/import/disc_mount.hpp>
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <engine/core/memory/string_map.hpp>
-#include <engine/core/utf8.hpp>
-#include <engine/platform/zip/file_mount.hpp>
 
 #include "catalog.hpp"
 #include "importer_abi_internal.hpp"
@@ -291,41 +289,7 @@ bool bof3_importer_verify_zip(const char* zip_path, char* error_buf, usize error
         return false;
     }
     try {
-        auto mount = platform::MakeZipMount(core::PathFromUtf8(zip_path), platform::ZipLimits::Unlimited());
-        if (!mount) {
-            WriteAbiError(error_buf, error_capacity, "cannot open zip archive");
-            return false;
-        }
-        io::Vfs vfs;
-        vfs.Add(std::move(*mount));
-        const auto read_entry = [&](StrView rel_path) -> Opt<std::vector<byte>> {
-            const auto st = vfs.Stat(rel_path);
-            if (!st || st->directory) return std::nullopt;
-            std::vector<byte> data(static_cast<usize>(st->size));
-            if (st->size > 0u) {
-                const auto got = vfs.ReadRange(rel_path, 0u, std::span<byte>{data});
-                if (!got || *got != data.size()) return std::nullopt;
-            }
-            return data;
-        };
-        if (!read_entry("pack.toml")) {
-            WriteAbiError(error_buf, error_capacity, "zip missing pack.toml");
-            return false;
-        }
-        const auto hdr_bytes = read_entry(bof3::kCookedHeaderPath);
-        if (!hdr_bytes) {
-            WriteAbiError(error_buf, error_capacity, "zip missing cooked header");
-            return false;
-        }
-        const auto hdr = bof3::DecodeCookedHeader(*hdr_bytes);
-        if (!hdr) {
-            WriteAbiError(error_buf, error_capacity, hdr.error());
-            return false;
-        }
-        if (hdr->schema != bof3::GameContent::kSchema) {
-            WriteAbiError(error_buf, error_capacity, "zip cooked header schema mismatch");
-            return false;
-        }
+        bof3::assets::import::VerifyCookedPack(zip_path);
         return true;
     } catch (const std::exception& e) {
         WriteAbiError(error_buf, error_capacity, e.what());
