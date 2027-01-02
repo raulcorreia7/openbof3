@@ -207,6 +207,21 @@ inline constexpr std::uint8_t kDrawMetaFlagPainterDepth = ENGINE_DRAW_META_FLAG_
 inline constexpr std::uint8_t kDrawMetaFlagWidescreenStaged =
     static_cast<std::uint8_t>(ENGINE_DRAW_META_FLAG_WIDESCREEN_STAGED);
 
+// Screen actors reserve the low two bits for battle side. Zero in the upper bits means no pivot.
+inline constexpr std::uint16_t kDrawSideMask = 3u;
+inline constexpr unsigned kSupportShift = 2u;
+inline constexpr float kSupportScale = 16382.0f;
+
+constexpr void SetScreenSupportX(DrawMeta& meta, float x) noexcept {
+    if (!(x >= 0.0f && x <= 1.0f)) return;
+    const auto column = static_cast<unsigned>(x * kSupportScale + 0.5f) + 1u;
+    meta.reserved = static_cast<std::uint16_t>((column << kSupportShift) | (meta.reserved & kDrawSideMask));
+}
+
+[[nodiscard]] constexpr float ScreenSupportX(const DrawMeta& meta) noexcept {
+    return (static_cast<float>(meta.reserved >> kSupportShift) - 1.0f) / kSupportScale;
+}
+
 inline constexpr std::uint8_t kUIBool = static_cast<std::uint8_t>(ENGINE_UI_BOOL);
 inline constexpr std::uint8_t kUIInt = static_cast<std::uint8_t>(ENGINE_UI_INT);
 inline constexpr std::uint8_t kUIFloat = static_cast<std::uint8_t>(ENGINE_UI_FLOAT);

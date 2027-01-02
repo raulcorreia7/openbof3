@@ -74,7 +74,7 @@ constexpr u8 kDrawMetaFlagNoBloomBit = contract::kDrawMetaFlagNoBloom;
 constexpr u8 kDrawMetaFlagGroundedBit = contract::kDrawMetaFlagGrounded;
 constexpr u8 kDrawMetaFlagOccluderBit = contract::kDrawMetaFlagOccluder;
 constexpr usize kSpriteBatchVertexStride = 6u;
-constexpr u32 kBattleSideMask = 0x03u;
+constexpr u32 kBattleSideMask = contract::kDrawSideMask;
 
 [[nodiscard]] constexpr u8 BattleSideFromX(f32 x) noexcept {
     return x < 0.5f ? u8{1u} : u8{2u};
@@ -703,6 +703,12 @@ void Renderer::Impl::CollectMeshShadow(const Batch& batch, const contract::DrawM
     else
         dm.actor_mode = 2u;
     CollectShadow(batch, {meta.draw_id, meta.support_y, (meta.flags & kDrawMetaFlagGroundedBit) != 0u}, !raised);
+    // A field actor rotates around its projected foot even when a pose extends to one side.
+    const f32 pivot = contract::ScreenSupportX(meta);
+    if (!raised && pivot >= 0.0f) {
+        auto& root = shadow_roots.at(meta.draw_id);
+        root.left = root.right = pivot;
+    }
 }
 
 // Retain each caster before color batches merge across owner boundaries.

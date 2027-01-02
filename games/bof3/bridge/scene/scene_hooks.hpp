@@ -60,6 +60,7 @@ struct RecordedSpriteMeta {
     ::core::i16 anchor_x = 0;
     ::core::i16 anchor_y = 0;
     ::core::u16 pose = 0u;
+    ::core::f32 motion_x = 0.0f;
 };
 
 struct RecordedPrim {

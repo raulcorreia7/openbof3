@@ -278,7 +278,9 @@ void Gp0Decoder::PopulatePrimOwnerMeta(const Gp0DecodeContext& ctx, DisplayPageB
     prim.painted_shadow = owner.painted_shadow;
     if (owner.sprite.active || (owner.name != 0u && (owner.anchored || owner.pose != 0u))) {
         prim.sprite_meta_idx = static_cast<u32>(page.sprite_metas.size());
-        page.sprite_metas.push_back(RecordedSpriteMeta{owner.sprite, owner.anchor_x, owner.anchor_y, owner.pose});
+        const auto origin = ResolveOrigin(ctx.gpu, owner, page.origin_y);
+        const auto anchor_x = static_cast<i16>(owner.anchor_x + origin.x);
+        page.sprite_metas.push_back(RecordedSpriteMeta{owner.sprite, anchor_x, owner.anchor_y, owner.pose});
     }
 }
 

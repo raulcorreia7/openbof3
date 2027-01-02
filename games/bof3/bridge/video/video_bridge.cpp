@@ -572,8 +572,11 @@ DisplayPageBuffer& FieldMotion::Sample(DisplayPageBuffer& page, PresentationTime
     }
     for (usize i = 0; i < m_sample.prims.size(); ++i) {
         auto& p = m_sample.prims[i];
-        if (p.owner_anchored && p.vertex_count != 0u)
-            p.anchor_row = page.prims[i].anchor_row + m_offsets[p.first_vertex].y * weight;
+        if (!p.owner_anchored || p.vertex_count == 0u) continue;
+        const auto& delta = m_offsets[p.first_vertex];
+        p.anchor_row = page.prims[i].anchor_row + delta.y * weight;
+        if (p.sprite_meta_idx < m_sample.sprite_metas.size())
+            m_sample.sprite_metas[p.sprite_meta_idx].motion_x = delta.x * weight;
     }
     auto& sampled = m_sample.field_env;
     const auto& prev = m_previous_environment;

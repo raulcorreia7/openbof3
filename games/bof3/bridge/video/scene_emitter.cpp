@@ -45,7 +45,6 @@ constexpr f32 kPsxNearZ = 512.0f;
 constexpr f32 kPsxFarZ = 16384.0f;
 constexpr u32 kLayerWorld = 3u;
 constexpr u32 kAbrMask = 3u;
-constexpr u32 kBattleRoleMask = 3u;
 constexpr f32 kMinCameraPitch = 1e-4f;
 constexpr f32 kNearPlaneMargin = 1e-3f;
 constexpr u16 kKyrie = 105u;
@@ -616,7 +615,7 @@ struct TexturePass {
         static_cast<u64>(prim.owner_raised ? 1u : 0u));
     meta.draw_id =
         kDynamicMeshDrawIdTag | ((prim.owner_name != 0u ? prim.owner_name : fallback_id) & kDrawIdPayloadMask);
-    meta.reserved = static_cast<u16>(prim.battle_role & kBattleRoleMask);
+    meta.reserved = static_cast<u16>(prim.battle_role & contract::kDrawSideMask);
     meta.support_y = prim.support_y;
 
     if (draw.ui_bucket) {
@@ -1725,6 +1724,12 @@ struct SceneEmitter::PageBatch {
                       .meta = {}};
         draw.meta = BuildPrimDrawMeta(draw, view, page);
         if (hd_lighting) emitter.SetShadowMeta(draw.meta, prim, view.base_hf);
+        if ((draw.meta.flags & contract::kDrawMetaFlagScreenSupport) != 0u &&
+            prim.bucket == psx::DrawBucket::FieldScene && prim.owner_anchored &&
+            prim.sprite_meta_idx < page.sprite_metas.size()) {
+            const auto& sprite = page.sprite_metas[prim.sprite_meta_idx];
+            contract::SetScreenSupportX(draw.meta, (sprite.anchor_x + sprite.motion_x + view.wide_margin) / view.vis_w);
+        }
         return draw;
     }
 
