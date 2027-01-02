@@ -51,6 +51,38 @@ using ::core::i64;
 using ::core::u16;
 
 constexpr i32 kPositionFixedShift = 16;
+constexpr u32 kPositionFixedShiftU = 16u;
+constexpr u32 kI32Bits = 32u;
+constexpr u32 kScrollTargetShift = 8u;
+constexpr u32 kScrollTargetTileMask = 0x7FFFu;
+constexpr i32 kScrollTargetOrigin = 0x800000;
+constexpr u32 kOpcodeTypeShift = 4u;
+constexpr u32 kByteShift = 8u;
+
+[[nodiscard]] constexpr i32 ArithShiftRight(i32 value, u32 shift) noexcept {
+    const auto bits = static_cast<u32>(value);
+    const u32 shifted = bits >> shift;
+    const u32 sign_fill = value < 0 ? (~0u << (kI32Bits - shift)) : 0u;
+    return static_cast<i32>(shifted | sign_fill);
+}
+
+[[nodiscard]] constexpr i32 ShiftLeftSigned(i32 value, u32 shift = kPositionFixedShiftU) noexcept {
+    if (shift >= kI32Bits) return 0;
+    return static_cast<i32>(static_cast<u32>(value) << shift);
+}
+
+[[nodiscard]] constexpr i32 ToFixedTile(i32 fixed) noexcept {
+    return ArithShiftRight(fixed, kPositionFixedShiftU);
+}
+
+[[nodiscard]] constexpr i32 ComputeScrollTargetCoord(i32 scroll_target_fixed) noexcept {
+    const auto masked = static_cast<i32>(static_cast<u32>(scroll_target_fixed) & ~kScrollTargetTileMask);
+    return ArithShiftRight(kScrollTargetOrigin - masked, kScrollTargetShift);
+}
+
+template <class FieldT> constexpr void ClearFlagBits(FieldT& field, u32 mask) noexcept {
+    field = static_cast<FieldT>(static_cast<u32>(field) & ~mask);
+}
 constexpr i32 kPendingTimeoutTicks = 900;
 constexpr i32 kWarpBattleTimeoutTicks = 1800;
 constexpr u8 kBattleEntryType = 7u;
@@ -88,8 +120,9 @@ void StopCameraScrollScript() noexcept {
 
 void ClearWorldMapOverlay() noexcept {
     if ((g_GameArea.request_flags & AREA_LOAD_FLAG_WORLD_MAP) != 0u) {
-        g_GameArea.request_flags &= ~AREA_LOAD_FLAG_WORLD_MAP;
-        g_Game.walk_flags &= ~(AREA_WALK_MENU_ACTIVE | AREA_WALK_TRANSITION);
+        ClearFlagBits(g_GameArea.request_flags, AREA_LOAD_FLAG_WORLD_MAP);
+        ClearFlagBits(g_Game.walk_flags,
+                      static_cast<u32>(AREA_WALK_MENU_ACTIVE) | static_cast<u32>(AREA_WALK_TRANSITION));
         UI_PanelResetTasks();
     }
 }
@@ -107,7 +140,7 @@ void TeardownActiveSceneForWarp() noexcept {
     g_ScenarioState.step = 0;
     g_ScenarioState.sub_step = 0;
     g_ScenarioState.timer = 0u;
-    g_ScenarioState.flags_01 &= ~SCENARIO_STATE_CAMERA_MOVING;
+    ClearFlagBits(g_ScenarioState.flags_01, SCENARIO_STATE_CAMERA_MOVING);
     Game_ClearScriptActive();
     g_AreaCameraOffsetY = 0;
     if (g_GameMode == GAME_MODE_BATTLE || g_GameMode == GAME_MODE_MESSAGE) {
@@ -126,7 +159,8 @@ void TeardownActiveSceneForWarp() noexcept {
         g_GameEntrySubstate = 0;
         g_AreaDrawMode = GFX_LAYER_FIELD_SCENE;
         g_GameRequest = GAME_REQUEST_IDLE;
-        g_Game.walk_flags &= ~(AREA_WALK_MENU_ACTIVE | AREA_WALK_TRANSITION);
+        ClearFlagBits(g_Game.walk_flags,
+                      static_cast<u32>(AREA_WALK_MENU_ACTIVE) | static_cast<u32>(AREA_WALK_TRANSITION));
         g_Battle.encounter = 0;
         g_Battle.enemy_count = 0;
         g_Battle.living_enemy_count = 0;
@@ -137,8 +171,8 @@ void TeardownActiveSceneForWarp() noexcept {
 
 void DispatchAreaWarp(u32 area_id, i32 x, i32 z) {
     TeardownActiveSceneForWarp();
-    const u32 tx = static_cast<u32>((x >= 0 ? x : 16) << kPositionFixedShift);
-    const u32 tz = static_cast<u32>((z >= 0 ? z : 16) << kPositionFixedShift);
+    const u32 tx = static_cast<u32>(ShiftLeftSigned(x >= 0 ? x : 16));
+    const u32 tz = static_cast<u32>(ShiftLeftSigned(z >= 0 ? z : 16));
     Game_RequestAreaChange(static_cast<u16>(area_id), tx, tz, 0u);
 }
 
@@ -385,7 +419,7 @@ enum PartyLoadStage : u8 { PartyReady, PartyRequested, LoadingProgram, LoadingSp
             return nullptr;
         }
         if (op < kSetupControl) {
-            const u8 type = op >> 4;
+            const auto type = static_cast<u8>(static_cast<u32>(op) >> kOpcodeTypeShift);
             const u8 len = s_ScriptOpcodeLengths[type];
             if (len == 0u) {
                 hit_stream_end = true;
@@ -461,9 +495,10 @@ void FreezeFieldCutsceneActors() noexcept {
         Actor& actor = g_Actors[i];
         if ((actor.header.flags & ACTOR_FLAG_IN_USE) == 0u) continue;
         actor.timer = kFrozenTimer;
-        actor.interaction_flags &=
-            static_cast<u8>(~(ACTOR_INTERACTION_PENDING | ACTOR_INTERACTION_SCRIPT_REQUEST |
-                              ACTOR_INTERACTION_SCRIPT_PENDING | ACTOR_INTERACTION_SCRIPT_RUNNING));
+        ClearFlagBits(actor.interaction_flags, static_cast<u32>(ACTOR_INTERACTION_PENDING) |
+                                                   static_cast<u32>(ACTOR_INTERACTION_SCRIPT_REQUEST) |
+                                                   static_cast<u32>(ACTOR_INTERACTION_SCRIPT_PENDING) |
+                                                   static_cast<u32>(ACTOR_INTERACTION_SCRIPT_RUNNING));
         actor.tint.rgb.r = 0;
         actor.tint.rgb.g = 0;
         actor.tint.rgb.b = 0;
@@ -528,8 +563,8 @@ struct FieldSetupSearchContext {
     }
 
     constexpr i32 kMaxRadiusCells = 8;
-    const i32 ox = ctx.origin_x >> kPositionFixedShift;
-    const i32 oy = ctx.origin_y >> kPositionFixedShift;
+    const i32 ox = ToFixedTile(ctx.origin_x);
+    const i32 oy = ToFixedTile(ctx.origin_y);
     const bool angel_tower_garr = IsAngelTowerGarrEncounter(ctx.encounter_id);
     u8* best_rec = nullptr;
     i32 best_score = std::numeric_limits<i32>::max();
@@ -542,14 +577,14 @@ struct FieldSetupSearchContext {
             offset += step;
             continue;
         }
-        const u8 type = op >> 4;
+        const auto type = static_cast<u8>(static_cast<u32>(op) >> kOpcodeTypeShift);
         const u8 len = s_ScriptOpcodeLengths[type];
         if (len == 0u || offset + len > size) break;
         u8* const candidate = primary + offset;
         offset += len;
         if (type != 0u || len < assets::import::field::kActorRecords.front().size) continue;
         if (std::ranges::find(ctx.claimed_records, candidate) != ctx.claimed_records.end()) continue;
-        const u16 sid = static_cast<u16>((static_cast<u16>(candidate[1u]) << 8u) | candidate[2u]);
+        const auto sid = static_cast<u16>((static_cast<u32>(candidate[1u]) << kByteShift) | candidate[2u]);
         if (!HasSceneActorDef(sid)) continue;
         if (angel_tower_garr) {
             if (sid == kSceneIdAngelTowerGarr) return candidate;
@@ -598,8 +633,8 @@ struct BossStageAnchor {
 // stage (~5 tiles away from the party) using one shared group shift from the lead off-screen slot
 // so multi-enemy formations preserve exact relative spacing and authored lava-plane / relative Z.
 void EnsureBossActorOnStage(Actor& actor, BossStageAnchor& anchor) noexcept {
-    const i32 dx = std::abs((actor.pos.x.fixed >> kPositionFixedShift) - (anchor.check_x >> kPositionFixedShift));
-    const i32 dy = std::abs((actor.pos.y.fixed >> kPositionFixedShift) - (anchor.check_y >> kPositionFixedShift));
+    const i32 dx = std::abs(ToFixedTile(actor.pos.x.fixed) - ToFixedTile(anchor.check_x));
+    const i32 dy = std::abs(ToFixedTile(actor.pos.y.fixed) - ToFixedTile(anchor.check_y));
     if ((dx + dy) <= data::BossStage::kMaxRadius) return;
     if (!anchor.has_group_shift) {
         anchor.group_shift_x = anchor.reanchor_x - actor.pos.x.fixed;
@@ -607,8 +642,8 @@ void EnsureBossActorOnStage(Actor& actor, BossStageAnchor& anchor) noexcept {
         anchor.has_group_shift = true;
     }
     const i32 orig_z = actor.pos.z.fixed;
-    const i32 orig_ground_z = static_cast<i32>(Area_HeightSample(actor.pos.x.fixed, actor.pos.y.fixed))
-                              << kPositionFixedShift;
+    const i32 orig_ground_z =
+        ShiftLeftSigned(static_cast<i32>(Area_HeightSample(actor.pos.x.fixed, actor.pos.y.fixed)));
     const i32 stage_x = actor.pos.x.fixed + anchor.group_shift_x;
     const i32 stage_y = actor.pos.y.fixed + anchor.group_shift_y;
     actor.pos.x.fixed = stage_x;
@@ -620,7 +655,7 @@ void EnsureBossActorOnStage(Actor& actor, BossStageAnchor& anchor) noexcept {
     }
     const i32 z_delta = orig_z - orig_ground_z;
     const s16 ground_z = Area_HeightSample(stage_x, stage_y);
-    const i32 new_base_z = (ground_z != 0) ? (static_cast<i32>(ground_z) << kPositionFixedShift) : anchor.base_z;
+    const i32 new_base_z = (ground_z != 0) ? ShiftLeftSigned(static_cast<i32>(ground_z)) : anchor.base_z;
     actor.pos.z.fixed = new_base_z + z_delta;
 }
 
@@ -637,7 +672,8 @@ void FinalizeStagedBossFlags(Actor& actor, u8 slot, bool clear_semi_transparent)
     const u8 clear_mask =
         static_cast<u8>(ACTOR_FLAG_HIDDEN | (clear_semi_transparent ? ACTOR_FLAG_SEMI_TRANSPARENT : 0u));
     if (actor.range_54.table != nullptr) {
-        actor.header.flags = static_cast<u8>((actor.header.flags | ACTOR_FLAG_IN_USE) & ~clear_mask);
+        actor.header.flags =
+            static_cast<u8>((static_cast<u32>(actor.header.flags) | ACTOR_FLAG_IN_USE) & ~static_cast<u32>(clear_mask));
     } else {
         actor.header.flags = ACTOR_FLAG_IN_USE | ACTOR_FLAG_HIDDEN;
     }
@@ -656,16 +692,16 @@ struct SharedBossCloneContext {
 
 [[nodiscard]] bool IsStagePositionClear(i32 cand_x, i32 cand_y, const SharedBossCloneContext& ctx,
                                         i32 min_actor_dist_tiles) noexcept {
-    const i32 cx = cand_x >> kPositionFixedShift;
-    const i32 cy = cand_y >> kPositionFixedShift;
-    const i32 lx = ctx.leader_x >> kPositionFixedShift;
-    const i32 ly = ctx.leader_y >> kPositionFixedShift;
+    const i32 cx = ToFixedTile(cand_x);
+    const i32 cy = ToFixedTile(cand_y);
+    const i32 lx = ToFixedTile(ctx.leader_x);
+    const i32 ly = ToFixedTile(ctx.leader_y);
     if ((std::abs(cx - lx) + std::abs(cy - ly)) < kStageSpacing) return false;
     for (i32 i = 0; i < kBattleActorPoolLimit; ++i) {
         const Actor& other = g_Actors[i];
         if ((other.header.flags & ACTOR_FLAG_IN_USE) == 0u || other.vars[kActorTypeIndex] != kBattleEntryType) continue;
-        const i32 ox = other.pos.x.fixed >> kPositionFixedShift;
-        const i32 oy = other.pos.y.fixed >> kPositionFixedShift;
+        const i32 ox = ToFixedTile(other.pos.x.fixed);
+        const i32 oy = ToFixedTile(other.pos.y.fixed);
         if ((std::abs(cx - ox) + std::abs(cy - oy)) < min_actor_dist_tiles) return false;
     }
     return true;
@@ -690,16 +726,16 @@ struct SharedBossCloneContext {
     for (const i32 min_dist : {3, 2}) {
         for (const bool require_floor : {true, false}) {
             for (const auto [fwd, side] : kFormationOffsets) {
-                const i32 cand_x = donor.pos.x.fixed + ((fwd * ctx.unit_dx + side * perp_x) << kPositionFixedShift);
-                const i32 cand_y = donor.pos.y.fixed + ((fwd * ctx.unit_dy + side * perp_y) << kPositionFixedShift);
+                const i32 cand_x = donor.pos.x.fixed + ShiftLeftSigned(fwd * ctx.unit_dx + side * perp_x);
+                const i32 cand_y = donor.pos.y.fixed + ShiftLeftSigned(fwd * ctx.unit_dy + side * perp_y);
                 if (!IsStagePositionClear(cand_x, cand_y, ctx, min_dist)) continue;
                 if (require_floor && Area_HeightSample(cand_x, cand_y) == 0) continue;
                 return {cand_x, cand_y};
             }
         }
     }
-    return {donor.pos.x.fixed + ((perp_x * kStageSpacing) << kPositionFixedShift),
-            donor.pos.y.fixed + ((perp_y * kStageSpacing) << kPositionFixedShift)};
+    return {donor.pos.x.fixed + ShiftLeftSigned(perp_x * kStageSpacing),
+            donor.pos.y.fixed + ShiftLeftSigned(perp_y * kStageSpacing)};
 }
 
 // Clones scene art from an already-claimed field setup actor for a subsequent enemy slot without
@@ -709,8 +745,8 @@ void CloneSharedFieldBossActor(const Actor& donor, Actor& target, const SharedBo
     target = donor;
     const auto [chosen_x, chosen_y] = PickNonOverlappingFormationPos(donor, ctx);
     const i32 donor_z = donor.pos.z.fixed;
-    const i32 donor_ground_z = static_cast<i32>(Area_HeightSample(donor.pos.x.fixed, donor.pos.y.fixed))
-                               << kPositionFixedShift;
+    const i32 donor_ground_z =
+        ShiftLeftSigned(static_cast<i32>(Area_HeightSample(donor.pos.x.fixed, donor.pos.y.fixed)));
     target.pos.x.fixed = chosen_x;
     target.pos.y.fixed = chosen_y;
     target.walk_dest_x = chosen_x;
@@ -719,8 +755,7 @@ void CloneSharedFieldBossActor(const Actor& donor, Actor& target, const SharedBo
         target.pos.z.fixed = donor_z;
     } else {
         const s16 ground_z = Area_HeightSample(chosen_x, chosen_y);
-        const i32 new_base_z =
-            (ground_z != 0) ? (static_cast<i32>(ground_z) << kPositionFixedShift) : ctx.fallback_base_z;
+        const i32 new_base_z = (ground_z != 0) ? ShiftLeftSigned(static_cast<i32>(ground_z)) : ctx.fallback_base_z;
         target.pos.z.fixed = new_base_z + (donor_z - donor_ground_z);
     }
     target.direction = static_cast<u8>(ctx.scroll_dir ^ 2u);
@@ -744,7 +779,7 @@ void FreezeAndAnchorBossActor(Actor& actor, BossStageAnchor& anchor) noexcept {
     for (i32 i = 0; i < kBattleActorPoolLimit; ++i) {
         if (g_Actors[i].vars[kActorTypeIndex] != kBattleEntryType || g_Actors[i].fish_row != slot) continue;
         if ((g_Actors[i].header.flags & ACTOR_FLAG_IN_USE) != 0u && g_Actors[i].range_54.table != nullptr) {
-            g_Actors[i].header.flags &= ~ACTOR_FLAG_HIDDEN;
+            ClearFlagBits(g_Actors[i].header.flags, ACTOR_FLAG_HIDDEN);
             if (g_Actors[i].clut_select == 0u) g_Actors[i].clut_select = static_cast<u8>(kFallbackEnemyClutBase + slot);
             FreezeAndAnchorBossActor(g_Actors[i], anchor);
             return true;
@@ -766,16 +801,16 @@ void HideAngelTowerCutsceneDragon() noexcept {
 }
 
 void AlignAngelTowerGarrOnStage(Actor& actor, i32 base_x, i32 base_y, i32 base_z) noexcept {
-    const i32 dx = std::abs((actor.pos.x.fixed >> kPositionFixedShift) - (base_x >> kPositionFixedShift));
-    const i32 dy = std::abs((actor.pos.y.fixed >> kPositionFixedShift) - (base_y >> kPositionFixedShift));
+    const i32 dx = std::abs(ToFixedTile(actor.pos.x.fixed) - ToFixedTile(base_x));
+    const i32 dy = std::abs(ToFixedTile(actor.pos.y.fixed) - ToFixedTile(base_y));
     constexpr i32 kGarrStageRadius = 6;
     if ((dx + dy) > kGarrStageRadius) {
         const i32 stage_x = base_x;
-        const i32 stage_y = base_y + (1 << kPositionFixedShift);
+        const i32 stage_y = base_y + ShiftLeftSigned(1);
         actor.pos.x.fixed = stage_x;
         actor.pos.y.fixed = stage_y;
         const s16 ground_z = Area_HeightSample(stage_x, stage_y);
-        actor.pos.z.fixed = (ground_z != 0) ? (static_cast<i32>(ground_z) << kPositionFixedShift) : base_z;
+        actor.pos.z.fixed = (ground_z != 0) ? ShiftLeftSigned(static_cast<i32>(ground_z)) : base_z;
     }
     actor.mirror = 1u;
 }
@@ -849,14 +884,14 @@ struct FieldBossClaimTracker {
 void StageBossActors(u32 encounter_id, u8 scroll_dir) noexcept {
     const auto [dir_dx, dir_dy] = data::kBossStages[scroll_dir & 0x3u];
     constexpr i32 kOffStageReanchorTiles = data::BossStage::kAnchorDistance;
-    const i32 base_x = g_AreaCamera.scroll_x.fixed + (dir_dx << kPositionFixedShift);
-    const i32 base_y = g_AreaCamera.scroll_y.fixed + (dir_dy << kPositionFixedShift);
+    const i32 base_x = g_AreaCamera.scroll_x.fixed + ShiftLeftSigned(dir_dx);
+    const i32 base_y = g_AreaCamera.scroll_y.fixed + ShiftLeftSigned(dir_dy);
     const i32 base_z = g_Game.members[0].pos.z.fixed;
     BossStageAnchor stage_anchor{
         .check_x = base_x,
         .check_y = base_y,
-        .reanchor_x = g_Game.members[0].pos.x.fixed + (((dir_dx / 2) * kOffStageReanchorTiles) << kPositionFixedShift),
-        .reanchor_y = g_Game.members[0].pos.y.fixed + (((dir_dy / 2) * kOffStageReanchorTiles) << kPositionFixedShift),
+        .reanchor_x = g_Game.members[0].pos.x.fixed + ShiftLeftSigned((dir_dx / 2) * kOffStageReanchorTiles),
+        .reanchor_y = g_Game.members[0].pos.y.fixed + ShiftLeftSigned((dir_dy / 2) * kOffStageReanchorTiles),
         .base_z = base_z,
     };
     const u8 group = encounter_id < BATTLE_ENC_COUNT ? s_BattleEncounters[encounter_id].enemy_group : 0u;
@@ -898,8 +933,8 @@ void StageBossActors(u32 encounter_id, u8 scroll_dir) noexcept {
 
         Actor* const target = &g_Actors[target_idx];
         const i32 spread = static_cast<i32>(slot) - 1;
-        const i32 pos_x = base_x + ((dir_dy != 0 ? spread : 0) << kPositionFixedShift);
-        const i32 pos_y = base_y + ((dir_dx != 0 ? spread : 0) << kPositionFixedShift);
+        const i32 pos_x = base_x + ShiftLeftSigned(dir_dy != 0 ? spread : 0);
+        const i32 pos_y = base_y + ShiftLeftSigned(dir_dx != 0 ? spread : 0);
         auto* const saved_self = g_Self;
         auto* const saved_current = g_CurrentActor;
         g_Self = reinterpret_cast<std::remove_reference_t<decltype(g_Self)>>(target);
@@ -914,7 +949,7 @@ void StageBossActors(u32 encounter_id, u8 scroll_dir) noexcept {
         target->pos.x.fixed = pos_x;
         target->pos.y.fixed = pos_y;
         const s16 ground_z = Area_HeightSample(pos_x, pos_y);
-        target->pos.z.fixed = (ground_z != 0) ? (static_cast<i32>(ground_z) << kPositionFixedShift) : base_z;
+        target->pos.z.fixed = (ground_z != 0) ? ShiftLeftSigned(static_cast<i32>(ground_z)) : base_z;
         target->direction = static_cast<u8>(scroll_dir ^ 2u);
         target->header.mode = ACTOR_MODE_ROUTE;
         target->header.step = 0u;
@@ -928,7 +963,8 @@ void StageBossActors(u32 encounter_id, u8 scroll_dir) noexcept {
         g_Self = saved_self;
         g_CurrentActor = saved_current;
         if (!sprite_missing && target->range_54.table != nullptr) {
-            target->header.flags = static_cast<u8>((target->header.flags | ACTOR_FLAG_IN_USE) & ~ACTOR_FLAG_HIDDEN);
+            target->header.flags = static_cast<u8>((static_cast<u32>(target->header.flags) | ACTOR_FLAG_IN_USE) &
+                                                   ~static_cast<u32>(ACTOR_FLAG_HIDDEN));
             if (target->clut_select == 0u) target->clut_select = static_cast<u8>(kFallbackEnemyClutBase + slot);
         } else {
             target->header.flags = ACTOR_FLAG_IN_USE | ACTOR_FLAG_HIDDEN;
@@ -1005,8 +1041,8 @@ constexpr std::array<SandboxFramingTarget, 2> kSandboxFramingTargets{{
 }};
 
 [[nodiscard]] std::pair<i32, i32> ActorFramingTarget(const EncounterOrigin& origin, u8 scroll_dir) noexcept {
-    constexpr i32 kMaxVisibleRadiusFixed = 12 << kPositionFixedShift;
-    constexpr i32 kMaxCameraShiftFixed = 9 << (kPositionFixedShift - 1); // 4.5 tiles
+    constexpr i32 kMaxVisibleRadiusFixed = ShiftLeftSigned(12);
+    constexpr i32 kMaxCameraShiftFixed = ShiftLeftSigned(9, kPositionFixedShiftU - 1u); // 4.5 tiles
     i64 sum_x = 0;
     i64 sum_y = 0;
     i32 count = 0;
@@ -1034,7 +1070,7 @@ constexpr std::array<SandboxFramingTarget, 2> kSandboxFramingTargets{{
         return {origin.x_fixed + shift_x, origin.y_fixed + shift_y};
     }
     const auto [dx, dy] = data::kBossStages[scroll_dir & 0x3u];
-    return {origin.x_fixed + (dx << kPositionFixedShift), origin.y_fixed + (dy << kPositionFixedShift)};
+    return {origin.x_fixed + ShiftLeftSigned(dx), origin.y_fixed + ShiftLeftSigned(dy)};
 }
 
 // KEEP_CAMERA normally inherits the pre-entry scenario target. Only unlocked previews
@@ -1047,8 +1083,11 @@ void FrameSandboxBattleCamera(u32 encounter_id, u8 scroll_dir, const EncounterOr
 
     i32 target_x{};
     i32 target_y{};
-    const auto* framing = std::ranges::find(kSandboxFramingTargets, encounter_id, &SandboxFramingTarget::encounter_id);
-    if (reframe && framing != kSandboxFramingTargets.end()) {
+    const auto* const framing_end = kSandboxFramingTargets.data() + kSandboxFramingTargets.size();
+    const auto* const framing =
+        std::find_if(kSandboxFramingTargets.data(), framing_end,
+                     [encounter_id](const SandboxFramingTarget& entry) { return entry.encounter_id == encounter_id; });
+    if (reframe && framing != framing_end) {
         target_x = framing->camera_x_fixed;
         target_y = framing->camera_y_fixed;
     } else if (home != nullptr && home->camera_x_fixed != 0 && home->camera_y_fixed != 0) {
@@ -1074,12 +1113,12 @@ void FrameSandboxBattleCamera(u32 encounter_id, u8 scroll_dir, const EncounterOr
 void SyncSandboxLeaderAndCamera(const EncounterOrigin& origin) noexcept {
     const i32 leader_diff_x = std::abs(g_Game.members[0].pos.x.fixed - origin.x_fixed);
     const i32 leader_diff_y = std::abs(g_Game.members[0].pos.y.fixed - origin.y_fixed);
-    constexpr i32 kMaxLeaderDrift = 3 << kPositionFixedShift;
+    constexpr i32 kMaxLeaderDrift = ShiftLeftSigned(3);
     if (leader_diff_x > kMaxLeaderDrift || leader_diff_y > kMaxLeaderDrift) {
         g_Game.members[0].pos.x.fixed = origin.x_fixed;
         g_Game.members[0].pos.y.fixed = origin.y_fixed;
         const s16 ground_z = Area_HeightSample(origin.x_fixed, origin.y_fixed);
-        if (ground_z != 0) g_Game.members[0].pos.z.fixed = static_cast<i32>(ground_z) << kPositionFixedShift;
+        if (ground_z != 0) g_Game.members[0].pos.z.fixed = ShiftLeftSigned(static_cast<i32>(ground_z));
         g_AreaScrollTargetX = origin.x_fixed;
         g_AreaScrollTargetY = origin.y_fixed;
         Area_InitMapRenderer();
@@ -1089,9 +1128,9 @@ void SyncSandboxLeaderAndCamera(const EncounterOrigin& origin) noexcept {
     const i32 leader_y = g_Game.members[0].pos.y.fixed;
     const i32 drift_x = std::abs(g_AreaScrollTargetX - leader_x);
     const i32 drift_y = std::abs(g_AreaScrollTargetY - leader_y);
-    const i32 cur_target_x = ((0x800000 - (g_AreaScrollTargetX & ~0x7FFF)) >> 8) - 1;
-    const i32 cur_target_y = (0x800000 - (g_AreaScrollTargetY & ~0x7FFF)) >> 8;
-    constexpr i32 kMaxCameraDrift = kHomeTolerance << kPositionFixedShift;
+    const i32 cur_target_x = ComputeScrollTargetCoord(g_AreaScrollTargetX) - 1;
+    const i32 cur_target_y = ComputeScrollTargetCoord(g_AreaScrollTargetY);
+    constexpr i32 kMaxCameraDrift = ShiftLeftSigned(kHomeTolerance);
     constexpr i32 kMaxScrollDrift = 0x400;
     if (drift_x > kMaxCameraDrift || drift_y > kMaxCameraDrift ||
         std::abs(cur_target_x - g_AreaCameraX) > kMaxScrollDrift ||
@@ -1140,10 +1179,10 @@ void BeginAuthenticEncounter(u32 encounter_id, i32 caster_id, bool ensure_sandbo
     g_Battle.ui_mode = 0;
     for (auto& member : g_Game.members) member.param.vars = 0;
     g_GameRequest = GAME_REQUEST_IDLE;
-    g_Game.walk_flags &= ~AREA_WALK_TRANSITION;
+    ClearFlagBits(g_Game.walk_flags, AREA_WALK_TRANSITION);
     g_AreaCameraHeightDelta = 0;
-    const i32 target_x = ((0x800000 - (g_AreaScrollTargetX & ~0x7FFF)) >> 8) - 1;
-    const i32 target_y = (0x800000 - (g_AreaScrollTargetY & ~0x7FFF)) >> 8;
+    const i32 target_x = ComputeScrollTargetCoord(g_AreaScrollTargetX) - 1;
+    const i32 target_y = ComputeScrollTargetCoord(g_AreaScrollTargetY);
     const i32 delta_x = target_x - g_AreaCameraX;
     const i32 delta_y = target_y - static_cast<i32>(g_AreaCameraY);
     if (delta_x != 0 || delta_y != 0) {
@@ -1224,7 +1263,7 @@ void ArmSandboxSpell(i32 caster_id, u32 spell_id) {
             member_cmd.target = g_Game.members[i].slot;
         }
     }
-    g_Battle.flags &= ~BATTLE_STATE_COMMAND_ARMED;
+    ClearFlagBits(g_Battle.flags, BATTLE_STATE_COMMAND_ARMED);
     g_Battle.phase.mode = BATTLE_MODE_TURN_SETUP;
     g_Battle.phase.step = 0u;
     g_Battle.phase.sub_step = 0u;
@@ -1240,8 +1279,8 @@ void ArmSandboxSpell(i32 caster_id, u32 spell_id) {
     if (g_GameMode != GAME_MODE_FIELD || g_GameRequest != GAME_REQUEST_IDLE || g_GameArea.area_id != home.area_id) {
         return false;
     }
-    const i32 cur_x = g_Game.members[0].pos.x.fixed >> kPositionFixedShift;
-    const i32 cur_y = g_Game.members[0].pos.y.fixed >> kPositionFixedShift;
+    const i32 cur_x = ToFixedTile(g_Game.members[0].pos.x.fixed);
+    const i32 cur_y = ToFixedTile(g_Game.members[0].pos.y.fixed);
     return std::abs(cur_x - home.x) <= kHomeTolerance && std::abs(cur_y - home.z) <= kHomeTolerance;
 }
 
@@ -1249,8 +1288,8 @@ void ArmSandboxSpell(i32 caster_id, u32 spell_id) {
 
 i32 FindNearestAuthenticFieldBossActor(i32 origin_x, i32 origin_y, i32 dir_dx, i32 dir_dy, u32 encounter_id) noexcept {
     constexpr i32 kMaxRadiusCells = 8;
-    const i32 ox = origin_x >> kPositionFixedShift;
-    const i32 oy = origin_y >> kPositionFixedShift;
+    const i32 ox = ToFixedTile(origin_x);
+    const i32 oy = ToFixedTile(origin_y);
     const bool angel_tower_garr = IsAngelTowerGarrEncounter(encounter_id);
 
     if (angel_tower_garr) {
@@ -1261,8 +1300,8 @@ i32 FindNearestAuthenticFieldBossActor(i32 origin_x, i32 origin_y, i32 dir_dx, i
             if ((a.header.flags & ACTOR_FLAG_IN_USE) == 0u || a.range_54.table == nullptr) continue;
             if (a.vars[kActorTypeIndex] == kBattleEntryType) continue;
             if (ResolveActorSceneDefId(a) != kSceneIdAngelTowerGarr) continue;
-            const i32 dx = (a.pos.x.fixed >> kPositionFixedShift) - ox;
-            const i32 dy = (a.pos.y.fixed >> kPositionFixedShift) - oy;
+            const i32 dx = ToFixedTile(a.pos.x.fixed) - ox;
+            const i32 dy = ToFixedTile(a.pos.y.fixed) - oy;
             const i32 dist = std::abs(dx) + std::abs(dy);
             const i32 align_bonus = (dx * dir_dx + dy * dir_dy) > 0 ? -4 : 0;
             const i32 score = dist * 2 + align_bonus;
@@ -1280,8 +1319,8 @@ i32 FindNearestAuthenticFieldBossActor(i32 origin_x, i32 origin_y, i32 dir_dx, i
         const Actor& a = g_Actors[i];
         if ((a.header.flags & ACTOR_FLAG_IN_USE) == 0u || a.range_54.table == nullptr) continue;
         if (a.vars[kActorTypeIndex] == kBattleEntryType) continue;
-        const i32 dx = (a.pos.x.fixed >> kPositionFixedShift) - ox;
-        const i32 dy = (a.pos.y.fixed >> kPositionFixedShift) - oy;
+        const i32 dx = ToFixedTile(a.pos.x.fixed) - ox;
+        const i32 dy = ToFixedTile(a.pos.y.fixed) - oy;
         const i32 dist = std::abs(dx) + std::abs(dy);
         if (dist > kMaxRadiusCells) continue;
         // Prefer actors positioned along the battle scroll direction (in front of the party).
@@ -1636,8 +1675,8 @@ void SceneTransitionController::Tick() {
         }
         if ((g_GameMode == GAME_MODE_FIELD || (m_pending.saw_area_load && g_GameMode == GAME_MODE_MESSAGE)) &&
             g_GameRequest == GAME_REQUEST_IDLE && EMI_IsReady()) {
-            const i32 cur_x = g_Game.members[0].pos.x.fixed >> kPositionFixedShift;
-            const i32 cur_y = g_Game.members[0].pos.y.fixed >> kPositionFixedShift;
+            const i32 cur_x = ToFixedTile(g_Game.members[0].pos.x.fixed);
+            const i32 cur_y = ToFixedTile(g_Game.members[0].pos.y.fixed);
             const bool arrived = g_GameArea.area_id == m_pending.area_id &&
                                  (m_pending.saw_area_load || (std::abs(cur_x - m_pending.pos_x) <= kHomeTolerance &&
                                                               std::abs(cur_y - m_pending.pos_z) <= kHomeTolerance));

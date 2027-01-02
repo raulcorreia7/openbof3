@@ -1322,7 +1322,7 @@ void PopulateCameraAndEnvironment(const SceneProjectionInput& input, const Enhan
 }
 
 void FrameArenaWings(ProjectedSceneFrame& out, Vec3& eye) {
-    if (!out.arena || !out.arena->wing_extent.y) return;
+    if (!out.arena || out.arena->wing_extent.y == 0.0f) return;
     const auto& arena = *out.arena;
     const auto target = ToVec3(out.camera.target);
     const auto forward = SafeNormalize(target - eye, {0, 0, -1});
