@@ -9,7 +9,7 @@
 #include <cstdlib>
 #include <new>
 
-#if defined(_WIN32)
+#ifdef _WIN32
   #include <malloc.h>
 #endif
 
@@ -23,7 +23,7 @@ void RecordAllocation() noexcept {
 } // namespace
 
 #ifdef ENGINE_SANITIZER_ALLOCATOR
-  #if defined(_WIN32)
+  #ifdef _WIN32
     #define ALLOC_COUNTER_EXPORT __declspec(dllexport)
   #else
     #define ALLOC_COUNTER_EXPORT __attribute__((visibility("default")))
@@ -46,7 +46,7 @@ void* operator new(usize size, std::align_val_t align) {
     RecordAllocation();
     const usize a = std::max(static_cast<usize>(align), alignof(std::max_align_t));
     const usize bytes = size == 0u ? 1u : size;
-  #if defined(_WIN32)
+  #ifdef _WIN32
     void* const memory = _aligned_malloc(bytes, a);
   #else
     const usize rounded = (bytes + a - 1u) & ~(a - 1u);
@@ -77,7 +77,7 @@ void operator delete[](void* ptr, usize) noexcept {
 }
 
 void operator delete(void* ptr, std::align_val_t) noexcept {
-  #if defined(_WIN32)
+  #ifdef _WIN32
     _aligned_free(ptr);
   #else
     std::free(ptr);
@@ -104,13 +104,8 @@ AllocationCounter::AllocationCounter() noexcept
 
 u64 AllocationCounter::Finish() const noexcept {
     const u64 new_delta = allocations.load(std::memory_order_relaxed) - m_baseline_new;
-#ifdef ENGINE_SANITIZER_ALLOCATOR
-    // ASan/TSan __sanitizer_malloc_hook observes both operator new and aligned platform::memory::Alloc.
-    return new_delta;
-#else
     const u64 heap_delta = core::HeapAllocCount() - m_baseline_heap;
     return new_delta + heap_delta;
-#endif
 }
 
 bool AllocationCounter::VerifyHooked() noexcept {
