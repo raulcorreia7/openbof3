@@ -64,8 +64,10 @@ bool GameHost::ReplaceDynamic(StrView new_path_or_stem, cstr entry_symbol, Activ
     HandoverState handover{};
     const auto* previous_api = m_game_module_api;
     if (!SuspendModule(&handover)) return false;
-    ResolvedModule previous{std::move(m_dynlib), std::move(m_shadow_path), std::move(m_source_path),
-                            std::move(m_active_entry_symbol), previous_api};
+    ResolvedModule previous{
+        std::move(m_dynlib), std::move(m_shadow_path), std::move(m_source_path), std::move(m_active_entry_symbol),
+        previous_api,
+    };
     discard.Release();
     if (ActivateLoadedModule(std::move(next_mod), activation, &handover, &previous)) {
         if (!previous.shadow.empty()) platform::os::RemoveLibraryFile(previous.shadow);

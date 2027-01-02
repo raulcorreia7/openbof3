@@ -20,7 +20,7 @@
 #include <spirv/unified1/spirv.hpp11>
 #include <vector>
 
-#if !defined(_WIN32)
+#ifndef _WIN32
   #include <unistd.h>
 #endif
 
@@ -99,7 +99,7 @@ constexpr void FnvMixU64(u64& h, u64 v) noexcept {
 [[nodiscard]] bool IsExecutableFile(const fs::path& p) noexcept {
     std::error_code ec;
     if (p.empty() || !fs::exists(p, ec) || ec || !fs::is_regular_file(p, ec) || ec) return false;
-#if defined(_WIN32)
+#ifdef _WIN32
     return true;
 #else
     return ::access(p.c_str(), X_OK) == 0;
@@ -116,7 +116,7 @@ constexpr void FnvMixU64(u64& h, u64 v) noexcept {
     }
 
     std::vector<fs::path> search_dirs;
-#if defined(_WIN32)
+#ifdef _WIN32
     constexpr char kPathSep = ';';
     const Str exe_name = EndsWithNoCase(tool_name, ".exe") ? Str{tool_name} : (Str{tool_name} + ".exe");
     if (const char* up = std::getenv("USERPROFILE"); up != nullptr && *up != '\0') {
@@ -351,9 +351,16 @@ struct SlangInputs {
     inputs.manifest = std::move(*dependencies);
 
     if (!spirv_opt.empty()) {
-        const auto opt_res =
-            platform::RunTool({Str{spirv_opt}, "-O", "--strip-debug", "--strip-nonsemantic", "--target-env=vulkan1.1",
-                               core::PathToUtf8(tmp_spv), "-o", core::PathToUtf8(tmp_spv)});
+        const auto opt_res = platform::RunTool({
+            Str{spirv_opt},
+            "-O",
+            "--strip-debug",
+            "--strip-nonsemantic",
+            "--target-env=vulkan1.1",
+            core::PathToUtf8(tmp_spv),
+            "-o",
+            core::PathToUtf8(tmp_spv),
+        });
         if (!opt_res) {
             return std::unexpected(Str("spirv-opt failed: ") + opt_res.error());
         }

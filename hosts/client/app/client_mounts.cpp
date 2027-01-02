@@ -336,8 +336,11 @@ private:
         if (!mount) {
             return std::unexpected(Str{"failed to mount provider "} + Str{lib} + ": " + mount.error());
         }
-        out.push_back(modding::MountStageInput{modding::MountLayerKind::Provider, Str{"provider:"} + Str{lib},
-                                               std::move(*mount)});
+        out.push_back(modding::MountStageInput{
+            modding::MountLayerKind::Provider,
+            Str{"provider:"} + Str{lib},
+            std::move(*mount),
+        });
     }
     return {};
 }

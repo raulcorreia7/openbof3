@@ -10,16 +10,18 @@ namespace client::ui {
 namespace {
 
 void AddToggle(PageBuilder& page, core::Str id, core::Str label, core::Str help, bool* flag) {
-    page.Add(MenuRow{.kind = MenuRowKind::Value,
-                     .id = std::move(id),
-                     .label = std::move(label),
-                     .help = std::move(help),
-                     .toggle = true,
-                     .get = [flag] { return flag && *flag ? 1 : 0; },
-                     .set =
-                         [flag](core::i32 v) {
-                             if (flag) *flag = v != 0;
-                         }});
+    page.Add(MenuRow{
+        .kind = MenuRowKind::Value,
+        .id = std::move(id),
+        .label = std::move(label),
+        .help = std::move(help),
+        .toggle = true,
+        .get = [flag] { return flag && *flag ? 1 : 0; },
+        .set =
+            [flag](core::i32 v) {
+                if (flag) *flag = v != 0;
+            },
+    });
 }
 
 constexpr core::i32 kFullVolumePercent = 100;

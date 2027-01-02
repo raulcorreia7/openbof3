@@ -483,7 +483,8 @@ u16 MapInputMaskToPsxWireMask(u32 held_mask, ::core::f32 look_x, ::core::f32 loo
     const ::core::f32 abs_y = look_y < 0.0f ? -look_y : look_y;
     if (abs_x >= kRightStickRotateThreshold && abs_x >= abs_y) {
         // View uses a shoulder plus a direction. The other shoulder switches leader.
-        wire &= static_cast<u16>(~(psx::detail::kLeft | psx::detail::kRight));
+        constexpr u32 kHorizontal = psx::detail::kLeft | psx::detail::kRight;
+        wire &= static_cast<u16>(~kHorizontal);
         wire |= psx::detail::kR1;
         wire |= look_x < 0.0f ? psx::detail::kLeft : psx::detail::kRight;
     }

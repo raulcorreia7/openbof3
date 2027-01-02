@@ -3831,14 +3831,16 @@ TEST_CASE("renderer: live Slang swap preserves a working frame on failure and re
     const auto path = tmp.Path() / "slang" / "scene_present.frag.slang";
     const auto spv = path.parent_path() / "scene_present.frag.spv";
     constexpr StrView kValid = R"([shader("fragment")] float4 main() : SV_Target0 { return float4(1,0,0.5,1); })";
-    rhi::ShaderCompileRequest req{.shader_id = "scene_present"_id,
-                                  .source_path = PathToUtf8(path),
-                                  .source_code = Str{kValid},
-                                  .target = rhi::ShaderTarget::SpirV,
-                                  .stage = rhi::ShaderStage::Fragment,
-                                  .language = rhi::ShaderLanguage::Slang,
-                                  .include_dir = PathToUtf8(path.parent_path()),
-                                  .spv_fallback_path = PathToUtf8(spv)};
+    rhi::ShaderCompileRequest req{
+        .shader_id = "scene_present"_id,
+        .source_path = PathToUtf8(path),
+        .source_code = Str{kValid},
+        .target = rhi::ShaderTarget::SpirV,
+        .stage = rhi::ShaderStage::Fragment,
+        .language = rhi::ShaderLanguage::Slang,
+        .include_dir = PathToUtf8(path.parent_path()),
+        .spv_fallback_path = PathToUtf8(spv),
+    };
     const auto compiled = cache.CompileOrLoad(req);
     REQUIRE(compiled.has_value());
     CHECK(compiled->ir_blob.size() >= 20u);

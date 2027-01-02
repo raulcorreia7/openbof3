@@ -762,11 +762,14 @@ TEST_CASE("overlay_host: a late game HUD cannot steal keyboard focus from an ope
         {.id = "status", .document_path = "ui/screens/status.rml", .input_mode = ui::InputRoutingMode::GameOnly}));
     OverlayHost host;
     host.SetScreenRegistry(&registry);
-    host.SetFileLoader({.read = [](void*, StrView, Str& out) {
-        out = R"(<rml><head><style>button { display:block; tab-index:auto; }</style></head>
+    host.SetFileLoader({
+        .read =
+            [](void*, StrView, Str& out) {
+                out = R"(<rml><head><style>button { display:block; tab-index:auto; }</style></head>
                   <body><button id="first" autofocus></button><button id="second"></button></body></rml>)";
-        return true;
-    }});
+                return true;
+            },
+    });
     REQUIRE(host.Initialize(320, 200));
     host.SetScreenVisible("menu", true);
     REQUIRE(host.SetFocus("menu", "first"));
@@ -1571,8 +1574,15 @@ TEST_CASE("ui_test: layout_craft canonical skin WCAG contrast, non-stretchy solv
     CHECK(p.bg_surface.z > p.bg_surface.x);
     CHECK(p.accent.x > p.accent.z);
     const auto neutral = ResolveThemePalette(UiThemePreset::Neutral);
-    for (const auto& color : {neutral.bg_surface, neutral.bg_elevated, neutral.text_primary, neutral.text_secondary,
-                              neutral.accent, neutral.hairline_rgb, neutral.focus_pill_rgb}) {
+    for (const auto& color : {
+             neutral.bg_surface,
+             neutral.bg_elevated,
+             neutral.text_primary,
+             neutral.text_secondary,
+             neutral.accent,
+             neutral.hairline_rgb,
+             neutral.focus_pill_rgb,
+         }) {
         CHECK((color.x == color.y && color.y == color.z));
     }
     for (const auto& palette : {p, neutral}) {
