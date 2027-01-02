@@ -182,6 +182,7 @@ if(CORE_BUILD_RUNTIME)
 		rules/data_pipeline.cpp
 		rules/patch_operation.cpp
 		save/mod_bag_codec.cpp
+		save_share.cpp
 		achievements.cpp
 		asset_system.cpp
 		asset_semantic_vfs.cpp
@@ -244,6 +245,7 @@ if(CORE_BUILD_RUNTIME)
 			cook/asset_pipeline.hpp
 			cook/default_processors.hpp
 			qa_attestation.hpp
+			save_share.hpp
 			log/log.hpp
 			math/batch_simd.hpp
 			math/pixel_simd.hpp
@@ -293,6 +295,7 @@ if(CORE_BUILD_RUNTIME)
 			minizip::minizip
 			ZLIB::ZLIB
 			Zstd::Zstd
+			qrcodegen::qrcodegen
 			wuffs::wuffs
 			stb::stb
 		PRIVATE_DEFS ENGINE_HAS_WUFFS=1

@@ -95,6 +95,30 @@ if(NOT TARGET yyjson::yyjson)
 endif()
 
 # ---------------------------------------------------------------------------
+# qrcodegen 1.8.0 (MIT)
+# ---------------------------------------------------------------------------
+set(ENGINE_QRCODEGEN_SOURCE_DIR "" CACHE PATH "Offline local override for qrcodegen source tree")
+if(NOT TARGET qrcodegen::qrcodegen)
+	if(ENGINE_QRCODEGEN_SOURCE_DIR)
+		set(_qrcodegen_dir "${ENGINE_QRCODEGEN_SOURCE_DIR}")
+	else()
+		set(_qrcodegen_dir "${_vendors_tp}/qrcodegen")
+	endif()
+	if(NOT EXISTS "${_qrcodegen_dir}/qrcodegen.c" OR NOT EXISTS "${_qrcodegen_dir}/qrcodegen.h")
+		message(FATAL_ERROR "qrcodegen sources not found under '${_qrcodegen_dir}' (offline-first build; no network fetch)")
+	endif()
+	add_library(qrcodegen STATIC "${_qrcodegen_dir}/qrcodegen.c")
+	add_library(qrcodegen::qrcodegen ALIAS qrcodegen)
+	set_target_properties(qrcodegen PROPERTIES
+		C_STANDARD 99
+		C_STANDARD_REQUIRED ON
+		POSITION_INDEPENDENT_CODE ON
+	)
+	target_include_directories(qrcodegen SYSTEM PUBLIC $<BUILD_INTERFACE:${_qrcodegen_dir}>)
+	target_compile_options(qrcodegen PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/W0,-w>)
+endif()
+
+# ---------------------------------------------------------------------------
 # GLM 1.0.3 (MIT, header-only)
 # ---------------------------------------------------------------------------
 set(ENGINE_GLM_SOURCE_DIR "" CACHE PATH "Offline local override for GLM headers")

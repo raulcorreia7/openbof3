@@ -152,6 +152,8 @@ public:
     void SetTextInputEnabled(bool enabled) noexcept;
     [[nodiscard]] bool TextInputEnabled() const noexcept { return m_text_input_enabled; }
     [[nodiscard]] Str TakeTextInput();
+    [[nodiscard]] bool SetClipboardText(StrView text) const noexcept;
+    [[nodiscard]] core::Opt<Str> GetClipboardText() const;
     [[nodiscard]] std::vector<u32> DrainPressedScancodes();
     void Rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept;
     [[nodiscard]] MouseState CurrentMouseState() const noexcept { return m_mouse_state; }

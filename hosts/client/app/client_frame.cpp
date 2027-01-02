@@ -6,6 +6,7 @@
 
 #include "client.hpp"
 #include "client_replay.hpp"
+#include "client_save_share.hpp"
 
 #include <algorithm>
 #include <array>
@@ -568,6 +569,19 @@ void Client::RegisterDevCommands(sim::DevCommandRegistry& registry) {
                                        return MakeRewindDevResult(applied, m_sim.rewind.Size());
                                    });
 
+    RegisterSaveShareDevCommands(
+        registry,
+        SaveShareDevBindings{
+            .host = &m_sim.host,
+            .cards = m_sim.cards.get(),
+            .profile_dir = m_sim.options.profile,
+            .assembler = &m_session.qr_assembler,
+            .copy_cb = [](StrView text,
+                          void* raw) { return static_cast<Client*>(raw)->m_present.window.SetClipboardText(text); },
+            .notify_cb = [](Str text, bool err, void* raw) { static_cast<Client*>(raw)->Notify(std::move(text), err); },
+            .ctx = this,
+        });
+
     if (m_sim.options.dev_mode) {
         (void)registry.RegisterCommand({.name = "reload_shaders",
                                         .category = "render",
@@ -630,7 +644,7 @@ void Client::HandleDevCommand(const Command& cmd) {
     StrView rest = TrimAscii(StrView{cmd.dev_command});
     const StrView verb = sim::NextDevArg(rest);
     if (verb.empty()) return;
-    if (!m_sim.options.dev_mode && verb != "rewind") {
+    if (!m_sim.options.dev_mode && verb != "rewind" && verb != "save_export" && verb != "save_import") {
         FailClientReplay(*this, "dev command requires --dev-mode");
         return;
     }

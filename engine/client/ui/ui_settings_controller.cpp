@@ -31,6 +31,9 @@ constexpr core::i32 kControlsPageOrder = 40;
 constexpr core::i32 kSystemPageOrder = 50;
 constexpr core::i32 kVolumeStepPercent = 10;
 constexpr core::i32 kHapticsStepPercent = 10;
+constexpr core::i32 kMaxSaveShareScope = static_cast<core::i32>(SaveShareScope::SaveState);
+constexpr core::i32 kMaxSaveShareCard = 1;
+constexpr core::i32 kMaxSaveShareSlot = 15;
 
 [[nodiscard]] core::StrView RowKindName(const MenuRow& row) noexcept {
     if (row.kind == MenuRowKind::Header) return "header";
@@ -44,6 +47,47 @@ constexpr core::i32 kHapticsStepPercent = 10;
 
 void UiSettingsController::SetTranslations(core::i18n::StringTable translations) {
     if (!m_vanilla_locked) m_translations = std::move(translations);
+}
+
+void UiSettingsController::SetQrPreview(core::Str label, std::vector<core::Str> pages) {
+    m_qr_preview.label = std::move(label);
+    m_qr_preview.pages = std::move(pages);
+    m_qr_preview.page_index = 0;
+    ++m_qr_preview.generation;
+}
+
+SaveShareRequest UiSettingsController::CurrentSaveShareRequest() const noexcept {
+    return SaveShareRequest{
+        .scope = static_cast<SaveShareScope>(m_save_share_scope),
+        .card_index = static_cast<core::u32>(m_save_share_card),
+        .slot_1based =
+            m_save_share_slot > 0 ? core::Opt<core::u32>{static_cast<core::u32>(m_save_share_slot)} : std::nullopt,
+    };
+}
+
+core::StrView UiSettingsController::CurrentQrPayload() const noexcept {
+    if (m_qr_preview.pages.empty()) return {};
+    const auto idx = static_cast<core::usize>(
+        std::clamp<core::i32>(m_qr_preview.page_index, 0, static_cast<core::i32>(m_qr_preview.pages.size()) - 1));
+    return m_qr_preview.pages[idx];
+}
+
+void UiSettingsController::SyncQrViewModel(IOverlayHost& host, core::StrView active_page) const {
+    const bool visible = active_page == "system.saves" && !m_qr_preview.pages.empty();
+    host.SyncTypedBinding("settings.qr_visible", ViewModelValue::Bool(visible));
+    if (!visible) {
+        host.SyncTypedBinding("settings.qr_src", ViewModelValue::Text(""));
+        host.SyncTypedBinding("settings.qr_caption", ViewModelValue::Text(""));
+        return;
+    }
+    const core::i32 page_num = m_qr_preview.page_index + 1;
+    const auto total = static_cast<core::i32>(m_qr_preview.pages.size());
+    host.SyncTypedBinding("settings.qr_src", ViewModelValue::Text(std::format(
+                                                 "qr://save/{}/{}", m_qr_preview.generation, m_qr_preview.page_index)));
+    const core::Str caption = total <= 1
+                                  ? std::format("{} ({} chars)", m_qr_preview.label, m_qr_preview.pages.front().size())
+                                  : std::format("{} - QR Page {}/{}", m_qr_preview.label, page_num, total);
+    host.SyncTypedBinding("settings.qr_caption", ViewModelValue::Text(caption));
 }
 
 core::Str UiSettingsController::Text(core::StrView key, core::StrView fallback) const {
@@ -109,6 +153,7 @@ void UiSettingsController::RegisterBuiltinPages() {
                     Text("ui.settings.backend.label", "UI Mode"), {},
                     [this]() { return BackendName(m_document_ui_enabled); }, {},
                     Text("ui.settings.backend.help", "Switch between Classic Native and Modern Document UI."));
+                b.LinkPage("system.saves", Text("submenu.saves.label", "Save Sharing"), {}, "Export / Import");
             },
     });
 
@@ -336,8 +381,10 @@ void UiSettingsController::RegisterBuiltinPages() {
                            "WCAG AAA");
                 b.LinkPage("system.mods", Text("submenu.mods.label", "Mods"));
                 b.LinkPage("system.mod_store", Text("submenu.mod_store.label", "Mod Store"));
+                b.LinkPage("system.saves", Text("submenu.saves.label", "Save Sharing"), {}, "Export / Import");
             },
     });
+    RegisterSaveSharePage();
 
     m_registry.AddPage(PageSpec{
         .id = "system.accessibility",
@@ -363,6 +410,124 @@ void UiSettingsController::RegisterBuiltinPages() {
                 AddToggle(b, "row_neutral_theme", Text("ui.settings.neutral.label", "Neutral theme"),
                           Text("ui.settings.neutral.help", "Use monochrome panels, frames and pointers."),
                           m_settings ? &m_settings->ui.neutral_theme : nullptr);
+            },
+    });
+}
+
+void UiSettingsController::RegisterSaveSharePage() {
+    m_registry.AddPage(PageSpec{
+        .id = "system.saves",
+        .tab_id = "system",
+        .parent_id = "system",
+        .label_key = "submenu.saves.label",
+        .title = "Save Sharing",
+        .help = "Export or import individual saves, full memory cards, or multi-card bundles via clipboard.",
+        .order = 0,
+        .build =
+            [this](PageBuilder& b, MenuContext&) {
+                b.Add(MenuRow{
+                    .kind = MenuRowKind::Value,
+                    .id = "row_save_share_scope",
+                    .label = Text("ui.saves.scope.label", "Export Scope"),
+                    .help = Text("ui.saves.scope.help",
+                                 "Choose an individual save slot, full memory card, all cards, or save state."),
+                    .min_value = 0,
+                    .max_value = kMaxSaveShareScope,
+                    .step = 1,
+                    .get = [this]() { return m_save_share_scope; },
+                    .set = [this](core::i32 v) { m_save_share_scope = std::clamp(v, 0, kMaxSaveShareScope); },
+                    .options =
+                        {
+                            Text("ui.saves.scope.slot", "Individual Save"),
+                            Text("ui.saves.scope.card", "Full Memory Card"),
+                            Text("ui.saves.scope.cards", "All Memory Cards"),
+                            Text("ui.saves.scope.state", "Save State"),
+                        },
+                });
+                b.Add(MenuRow{
+                    .kind = MenuRowKind::Value,
+                    .id = "row_save_share_card",
+                    .label = Text("ui.saves.card.label", "Memory Card"),
+                    .help = Text("ui.saves.card.help", "Target card for single-card or slot export and import."),
+                    .min_value = 0,
+                    .max_value = kMaxSaveShareCard,
+                    .step = 1,
+                    .get = [this]() { return m_save_share_card; },
+                    .set = [this](core::i32 v) { m_save_share_card = std::clamp(v, 0, kMaxSaveShareCard); },
+                    .options =
+                        {
+                            Text("ui.saves.card.1", "Card 1"),
+                            Text("ui.saves.card.2", "Card 2"),
+                        },
+                });
+                b.Add(MenuRow{
+                    .kind = MenuRowKind::Value,
+                    .id = "row_save_share_slot",
+                    .label = Text("ui.saves.slot.label", "Save Slot"),
+                    .help = Text("ui.saves.slot.help",
+                                 "Auto uses the first occupied slot on export and first free slot on import."),
+                    .min_value = 0,
+                    .max_value = kMaxSaveShareSlot,
+                    .step = 1,
+                    .get = [this]() { return m_save_share_slot; },
+                    .set = [this](core::i32 v) { m_save_share_slot = std::clamp(v, 0, kMaxSaveShareSlot); },
+                    .format_value =
+                        [this](core::i32 v) {
+                            return v <= 0 ? Text("ui.saves.slot.auto", "Auto") : std::format("Slot {}", v);
+                        },
+                });
+                b.Add(MenuRow{
+                    .kind = MenuRowKind::Action,
+                    .id = "row_save_export_clipboard",
+                    .label = Text("ui.saves.export_copy.label", "Copy Save String & QR"),
+                    .help = Text("ui.saves.export_copy.help",
+                                 "Encode the selected save scope to clipboard and render a scannable offline QR code."),
+                    .enabled = static_cast<bool>(m_save_share_actions.export_clipboard),
+                    .detail = [this]() { return Text("ui.saves.export_copy.btn", "Export"); },
+                    .run =
+                        [this]() {
+                            if (m_save_share_actions.export_clipboard) {
+                                m_save_share_actions.export_clipboard(CurrentSaveShareRequest());
+                            }
+                        },
+                });
+                b.Add(MenuRow{
+                    .kind = MenuRowKind::Value,
+                    .id = "row_save_qr_page",
+                    .label = Text("ui.saves.qr_page.label", "QR Page"),
+                    .help = Text("ui.saves.qr_page.help", "Step through paged QR codes for multi-chunk saves."),
+                    .min_value = 0,
+                    .max_value = std::max<core::i32>(0, static_cast<core::i32>(m_qr_preview.pages.size()) - 1),
+                    .step = 1,
+                    .enabled = m_qr_preview.pages.size() > 1u,
+                    .get = [this]() { return m_qr_preview.page_index; },
+                    .set =
+                        [this](core::i32 v) {
+                            const auto hi =
+                                std::max<core::i32>(0, static_cast<core::i32>(m_qr_preview.pages.size()) - 1);
+                            m_qr_preview.page_index = std::clamp(v, 0, hi);
+                        },
+                    .format_value =
+                        [this](core::i32 v) {
+                            const auto total = static_cast<core::i32>(m_qr_preview.pages.size());
+                            return total <= 0 ? core::Str{"-"} : std::format("{} / {}", v + 1, total);
+                        },
+                });
+                b.Add(MenuRow{
+                    .kind = MenuRowKind::Action,
+                    .id = "row_save_import_clipboard",
+                    .label = Text("ui.saves.import.label", "Import from Clipboard"),
+                    .help = Text("ui.saves.import.help",
+                                 "Import a compressed save string from clipboard (creates .bak backup)."),
+                    .enabled = static_cast<bool>(m_save_share_actions.import_clipboard),
+                    .detail = [this]() { return Text("ui.saves.import.btn", "Import"); },
+                    .run =
+                        [this]() {
+                            if (m_save_share_actions.import_clipboard) {
+                                m_save_share_actions.import_clipboard(CurrentSaveShareRequest());
+                            }
+                        },
+                });
             },
     });
 }
@@ -448,6 +613,7 @@ void UiSettingsController::SyncViewModel(IOverlayHost& host, core::Span<const Se
     host.SyncTypedBinding("settings.tabs.size", ViewModelValue::Int(static_cast<core::i64>(tabs.size())));
 
     SyncSettingsRows(host, m_registry.BuildPage(active_page, ctx));
+    SyncQrViewModel(host, active_page);
 
     for (core::usize i = 0u; i < mods.size(); ++i) {
         const core::Str prefix = std::format("mods[{}].", i);

@@ -122,6 +122,9 @@ export interface WebHostBindings {
   renderToWebGpu(presenter: WebGpuFramePresenter): boolean;
   dispatchEmbed(json: string): string;
   execDevCommand(command: string): string;
+  exportSaveShare(scope: string, cardIndex: number, slot1Based: number, gameId: string): string;
+  importSaveShare(shareString: string, cardIndex: number, slot1Based: number, gameId: string): string;
+  encodeQrMatrix(payload: string): string;
   reset(): boolean;
   quickSave(slot: number): Promise<"saved" | "session" | "unavailable">;
   quickLoad(slot: number): boolean;
@@ -205,13 +208,23 @@ function renderFrame(raw: RawWebWasmModule, presenter: WebGpuFramePresenter): bo
   );
 }
 
-function callString(raw: RawWebWasmModule, ident: string, arg: string, fallbackJson: string): string {
+function callWasmString(
+  raw: RawWebWasmModule,
+  ident: string,
+  argTypes: string[],
+  args: unknown[],
+  fallbackJson: string,
+): string {
   try {
-    return String(raw.ccall(ident, "string", ["string"], [arg]) ?? fallbackJson);
+    return String(raw.ccall(ident, "string", argTypes, args) ?? fallbackJson);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return JSON.stringify({ ok: false, error: `${ident} unavailable: ${message}` });
   }
+}
+
+function callString(raw: RawWebWasmModule, ident: string, arg: string, fallbackJson: string): string {
+  return callWasmString(raw, ident, ["string"], [arg], fallbackJson);
 }
 
 function bindSaveSlots(raw: RawWebWasmModule): Pick<WebHostBindings, "syncSaves" | "quickSave" | "quickLoad"> {
@@ -228,10 +241,24 @@ function bindSaveSlots(raw: RawWebWasmModule): Pick<WebHostBindings, "syncSaves"
   };
 }
 
+function bindSaveShare(
+  raw: RawWebWasmModule,
+): Pick<WebHostBindings, "exportSaveShare" | "importSaveShare" | "encodeQrMatrix"> {
+  const sig = ["string", "number", "number", "string"];
+  return {
+    exportSaveShare: (scope, cardIndex, slot1Based, gameId) =>
+      callWasmString(raw, "host_web_save_export", sig, [scope, cardIndex, slot1Based, gameId], "{}"),
+    importSaveShare: (shareString, cardIndex, slot1Based, gameId) =>
+      callWasmString(raw, "host_web_save_import", sig, [shareString, cardIndex, slot1Based, gameId], "{}"),
+    encodeQrMatrix: (payload) => callString(raw, "host_web_qr_encode", payload, "{}"),
+  };
+}
+
 export function bindWasmModule(raw: RawWebWasmModule): WebHostBindings {
   return {
     FS: raw.FS,
     ...bindSaveSlots(raw),
+    ...bindSaveShare(raw),
     init: (w, h) => raw._host_web_init(w, h),
     mountPackFile: (path) => raw.ccall("host_web_mount_pack_file", "number", ["string"], [path]) === 1,
     setBackend(name, wgslReady): void {

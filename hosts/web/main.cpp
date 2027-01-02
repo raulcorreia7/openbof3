@@ -25,6 +25,7 @@
 
 #include "builtin_scene.hpp"
 #include "platform.hpp"
+#include "save_share.hpp"
 #include "scene_materials.hpp"
 
 #include <algorithm>
@@ -325,6 +326,8 @@ struct WebRuntime {
     std::string status_json;
     std::string embed_reply_json;
     std::string dev_reply_json;
+    std::string qr_reply_json;
+    core::SaveShareQrAssembler qr_assembler{};
 };
 
 core::memory::HeapBox<WebRuntime> g_runtime;
@@ -1920,6 +1923,35 @@ WEB_HOST_KEEPALIVE int host_web_quick_load(u32 slot) {
     SyncDisplayPolicy(*g_runtime, false);
     RefreshFrame(*g_runtime);
     return 1;
+}
+
+WEB_HOST_KEEPALIVE const char* host_web_save_export(const char* scope, u32 card_index, u32 slot_1based,
+                                                    const char* game_id) {
+    if (g_runtime == nullptr) return R"({"ok":false,"error":"not initialized"})";
+    g_runtime->dev_reply_json = web::WebExportSaveShareJson(
+        g_runtime->host.get(), scope != nullptr ? core::StrView{scope} : core::StrView{"card"}, card_index, slot_1based,
+        game_id != nullptr ? core::StrView{game_id} : core::StrView{});
+    return g_runtime->dev_reply_json.c_str();
+}
+
+WEB_HOST_KEEPALIVE const char* host_web_save_import(const char* share_string, u32 card_index, u32 slot_1based,
+                                                    const char* game_id) {
+    if (g_runtime == nullptr || share_string == nullptr) return R"({"ok":false,"error":"not initialized"})";
+    bool mutated = false;
+    g_runtime->dev_reply_json = web::WebImportSaveShareJson(
+        g_runtime->host.get(), g_runtime->qr_assembler, core::StrView{share_string}, card_index, slot_1based,
+        game_id != nullptr ? core::StrView{game_id} : core::StrView{}, mutated);
+    if (mutated) web::SyncSaveStorage(web::SaveSync::Persist);
+    return g_runtime->dev_reply_json.c_str();
+}
+
+WEB_HOST_KEEPALIVE const char* host_web_qr_encode(const char* payload) {
+    if (g_runtime == nullptr || payload == nullptr || *payload == '\0') {
+        return R"({"ok":false,"error":"empty qr payload"})";
+    }
+    auto encoded = web::WebEncodeQrJson(core::StrView{payload});
+    g_runtime->qr_reply_json.swap(encoded);
+    return g_runtime->qr_reply_json.c_str();
 }
 
 void host_web_shutdown() {

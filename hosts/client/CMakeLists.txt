@@ -11,6 +11,7 @@ add_executable(${ENGINE_CLIENT_TARGET}
 	app/client_shortcuts.cpp
 	app/client_reload.cpp
 	app/client_replay.cpp
+	app/client_save_share.cpp
 	app/client_oracle.cpp
 	app/client_crash.cpp
 	app/dev_script_runner.cpp
@@ -35,6 +36,7 @@ if(BUILD_TESTING)
 			app/client_mounts.cpp
 			app/options.cpp
 			app/command.cpp
+			app/client_save_share.cpp
 			app/dev_script_runner.cpp
 			tests/input_latch_test.cpp
 		LIBS

@@ -5,6 +5,7 @@
 #include <bof3/systems/party/character_stats.hpp>
 #include <bof3/systems/party/personal_actions.hpp>
 #include <bof3/systems/party/progression_rules.hpp>
+#include <engine/core/save_share.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/runtime.hpp>
 
@@ -828,6 +829,22 @@ TEST_CASE("CharacterStats, saturating math, LevelUp, Progression caps, and Perso
     CHECK((!PersonalActionRules::KickDebrisBonus(5) && PersonalActionRules::KickDebrisBonus(6) &&
            PersonalActionRules::MakeSpawnParams(false).z_offset == 0x100 &&
            PersonalActionRules::MakeSpawnParams(true).link == 1));
+}
+
+TEST_CASE("bof3 save share format matches cross-engine BOF3S1, BOF3P1, and B3SV wire contract") {
+    const ::core::SaveShareFormat fmt = ::core::SaveShareFormat::ForGameId("bof3.modern");
+    CHECK(fmt.prefix == "BOF3S1:");
+    CHECK(fmt.page_prefix == "BOF3P1:");
+    CHECK(fmt.magic == std::array<char, 4u>{'B', '3', 'S', 'V'});
+    std::vector<::core::byte> card(::core::kMemoryCardBytes);
+    ::core::FormatBlankMemoryCard(card);
+    const auto encoded = ::core::EncodeSaveString(::core::SaveShareKind::MemoryCard, card, fmt);
+    REQUIRE(encoded.has_value());
+    CHECK(encoded->starts_with("BOF3S1:"));
+    const auto pages = ::core::SplitSaveStringForQr(*encoded, fmt);
+    REQUIRE((pages && pages->size() == 1u && ::core::EncodeQrCode((*pages)[0u]).has_value()));
+    const auto decoded = ::core::DecodeSaveString(*encoded, fmt);
+    REQUIRE((decoded && decoded->kind == ::core::SaveShareKind::MemoryCard && decoded->raw_bytes == card));
 }
 
 } // namespace

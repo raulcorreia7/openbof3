@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
+import { renderQrMatrixToCanvas } from "../save_share.ts";
 import {
   DEFAULT_WEBGPU_SCENE_WGSL,
   probeWebGpuBackend,
@@ -424,4 +425,42 @@ test("WebGPU/WGSL backend probes capability, renders projected vertices, and fal
   assert.equal(fallback.backend, "webgl2");
   assert.equal(fallback.wgslReady, false);
   assert.match(fallback.reason, /wgsl-compile-error/);
+});
+
+test("save_share: renders crisp nearest-neighbor QR canvas with 4-module white quiet zone", () => {
+  const rects: Array<{ fill: string; x: number; y: number; w: number; h: number }> = [];
+  let smoothing = true;
+  let fillStyle = "";
+  const mockCtx = {
+    get fillStyle() {
+      return fillStyle;
+    },
+    set fillStyle(v: string) {
+      fillStyle = v;
+    },
+    get imageSmoothingEnabled() {
+      return smoothing;
+    },
+    set imageSmoothingEnabled(v: boolean) {
+      smoothing = v;
+    },
+    fillRect: (x: number, y: number, w: number, h: number) => {
+      rects.push({ fill: fillStyle, x, y, w, h });
+    },
+  };
+  const mockCanvas = {
+    width: 0,
+    height: 0,
+    getContext: () => mockCtx,
+  };
+  const ok = renderQrMatrixToCanvas(mockCanvas, { ok: true, size: 2, quiet_zone: 4, modules: "1001" }, 3);
+  assert.equal(ok, true);
+  assert.equal(smoothing, false);
+  assert.equal(mockCanvas.width, (2 + 8) * 3);
+  assert.equal(mockCanvas.height, (2 + 8) * 3);
+  assert.equal(rects[0]?.fill, "#ffffff");
+  assert.equal(rects.length, 3); // 1 background fill + 2 dark modules
+  assert.deepEqual(rects[1], { fill: "#000000", x: 12, y: 12, w: 3, h: 3 });
+  assert.deepEqual(rects[2], { fill: "#000000", x: 15, y: 15, w: 3, h: 3 });
+  assert.equal(renderQrMatrixToCanvas(mockCanvas, { ok: false }), false);
 });

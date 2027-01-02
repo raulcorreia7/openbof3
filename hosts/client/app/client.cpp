@@ -14,6 +14,7 @@
 
 #include "../../profile_cards.hpp"
 #include "client_replay.hpp"
+#include "client_save_share.hpp"
 #include "dev_script_runner.hpp"
 
 #include <algorithm>
@@ -546,6 +547,68 @@ void Client::OpenPresentation() {
     m_present.renderer.SetDisplayConfig(options.display);
 }
 
+void Client::BindSaveShareUi() {
+    if (m_present.overlay_host) {
+        m_present.overlay_host->SetTextureFallback(OverlayTextureFallback{
+            .ctx = &m_present.settings_ui,
+            .synthesize =
+                [](void* raw, core::StrView source, OverlayTexture& out_tex) {
+                    if (!source.starts_with("qr://save/")) return false;
+                    const auto* ctrl = static_cast<const ui::UiSettingsController*>(raw);
+                    const core::StrView payload = ctrl->CurrentQrPayload();
+                    if (payload.empty()) return false;
+                    const auto qr = core::EncodeQrCode(payload);
+                    if (!qr) return false;
+                    constexpr core::u32 kQrPixelScale = 2u;
+                    core::u32 w = 0u;
+                    core::u32 h = 0u;
+                    out_tex.rgba = core::RenderQrCodeRgba8(*qr, kQrPixelScale, w, h);
+                    out_tex.width = static_cast<core::i32>(w);
+                    out_tex.height = static_cast<core::i32>(h);
+                    out_tex.pixel_art = true;
+                    return true;
+                },
+        });
+    }
+    m_present.settings_ui.SetSaveShareActions(ui::SaveShareActions{
+        .export_clipboard =
+            [this](const ui::SaveShareRequest& req) {
+                const auto res = ExecuteSaveShareExport(m_sim.host, m_sim.cards.get(), m_sim.options.profile, req);
+                if (!res) {
+                    Notify("Save export failed: " + res.error(), true);
+                    return;
+                }
+                const core::Str label{core::SaveShareKindName(res->kind)};
+                const core::usize page_count = res->qr_pages.size();
+                m_present.settings_ui.SetQrPreview(label, res->qr_pages);
+                const bool copied = m_present.window.SetClipboardText(res->share_string);
+                Notify(copied ? std::format("Copied {} ({} chars, {} QR page{})", label, res->share_string.size(),
+                                            page_count, page_count == 1u ? "" : "s")
+                              : std::format("Exported {} ({} chars, {} QR page{})", label, res->share_string.size(),
+                                            page_count, page_count == 1u ? "" : "s"));
+            },
+        .import_clipboard =
+            [this](const ui::SaveShareRequest& req) {
+                const auto clip = m_present.window.GetClipboardText();
+                if (!clip || core::TrimAscii(*clip).empty()) {
+                    Notify("Clipboard is empty (copy a compressed save string first)", true);
+                    return;
+                }
+                const auto res = ExecuteSaveShareImport(m_sim.host, m_sim.cards.get(), m_sim.options.profile, *clip,
+                                                        req.card_index, req.slot_1based, &m_session.qr_assembler);
+                if (!res) {
+                    Notify("Save import failed: " + res.error(), true);
+                    return;
+                }
+                if (res->pending_qr_chunks) {
+                    Notify(std::format("QR chunk received ({}/{})", res->qr_received, res->qr_total));
+                    return;
+                }
+                Notify(std::format("Imported {} ({} bytes)", core::SaveShareKindName(res->kind), res->raw_bytes));
+            },
+    });
+}
+
 void Client::Open() {
     const auto& options = m_sim.options;
     auto& bridge = m_sim.bridge;
@@ -556,7 +619,7 @@ void Client::Open() {
     ConfigureBridgeAndPerf();
     if (!options.pcm_out.empty() && !options.offscreen)
         throw std::invalid_argument("stream capture requires an offscreen game module");
-    const auto cards = hosts::ProfileCards::Bind(m_sim.host, options.profile, options.mcr_file, options.load_save);
+    m_sim.cards = hosts::ProfileCards::Bind(m_sim.host, options.profile, options.mcr_file, options.load_save);
     OpenRuntimeModule();
     sim::ApplyRuntimeCliOverrides(m_sim.host, options, options.preset);
     OpenPresentation();
@@ -570,8 +633,10 @@ void Client::Open() {
     m_services.post_config = ResolveEffectivePostConfig(post_cfg, gpu_caps);
     m_present.renderer.SetPostConfig(m_services.post_config);
     OpenOverlay();
+    BindSaveShareUi();
     if (m_present.overlay_host) {
         // Flush initial module data-model bindings before mounting pack screens so dynamic styles bind cleanly.
+        m_present.settings_ui.SyncViewModel(*m_present.overlay_host);
         SyncOverlayCommands(0.0f);
         SyncTools();
         SyncControlHints();
@@ -587,7 +652,7 @@ void Client::Open() {
     OpenClientReplay(*this, m_sim.options, m_sim.host, m_sim.bridge, m_core.rng);
     OpenClientDevRunner(*this, m_sim.options, m_sim.host, m_sim.bridge, m_present.renderer, m_present.media,
                         [this](Command c) { Step(std::move(c)); });
-    if (cards) cards->CommitImport();
+    if (m_sim.cards) m_sim.cards->CommitImport();
 }
 
 void Client::PrintFrame() const {

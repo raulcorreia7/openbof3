@@ -30,11 +30,15 @@
                         <button data-if="row.is_value" data-attr-id="row.is_value ? 'setting-' + row.index : ''" data-action="settings-row-dec" data-attr-value="row.index" class="ui-touch-target">-</button>
                         <span data-if="row.is_value" class="settings-value">{{row.value}}</span>
                         <button data-if="row.is_value" data-action="settings-row-inc" data-attr-value="row.index" class="ui-touch-target">+</button>
-                        <button data-if="row.is_toggle || row.is_link || row.id == 'preview-compare'"
+                        <button data-if="row.is_toggle || row.is_link || row.kind == 'action'"
                                 data-attr-id="row.is_value ? '' : 'setting-' + row.index" data-action="settings-row-activate"
-                                data-attr-value="row.index" class="ui-touch-target settings-switch">{{row.is_link ? settings.open : (row.id == 'preview-compare' ? settings.compare : row.value)}}</button>
+                                data-attr-value="row.index" class="ui-touch-target settings-switch">{{row.is_link ? settings.open : (row.id == 'preview-compare' ? settings.compare : (row.value != '' ? row.value : row.label))}}</button>
                     </div>
                     <span data-if="!row.enabled" class="ui-muted">{{row.value != '' ? row.value : settings.unavailable}}</span>
+                </div>
+                <div data-if="settings.qr_visible" class="settings-qr-card" style="display: block; text-align: center; padding: 10dp 0dp;">
+                    <img data-attr-src="settings.qr_src" style="width: 224dp; height: 224dp;" />
+                    <div class="ui-muted">{{settings.qr_caption}}</div>
                 </div>
                 <div data-if="settings.active_tab == 'system'">
                     <div data-for="mod : mods" class="settings-row">

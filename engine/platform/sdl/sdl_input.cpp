@@ -250,6 +250,34 @@ Str SdlWindowHost::TakeTextInput() {
     return out;
 }
 
+bool SdlWindowHost::SetClipboardText(StrView text) const noexcept {
+#ifdef ENGINE_HAS_SDL3
+    if (m_window == nullptr) return false;
+    try {
+        const Str owned{text};
+        return SDL_SetClipboardText(owned.c_str());
+    } catch (...) {
+        return false;
+    }
+#else
+    (void)text;
+    return false;
+#endif
+}
+
+core::Opt<Str> SdlWindowHost::GetClipboardText() const {
+#ifdef ENGINE_HAS_SDL3
+    if (m_window == nullptr || !SDL_HasClipboardText()) return std::nullopt;
+    char* raw = SDL_GetClipboardText();
+    if (raw == nullptr) return std::nullopt;
+    Str text{raw};
+    SDL_free(raw);
+    return text;
+#else
+    return std::nullopt;
+#endif
+}
+
 std::vector<u32> SdlWindowHost::DrainPressedScancodes() {
     std::vector<u32> out;
     out.swap(m_pressed_scancodes);

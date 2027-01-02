@@ -2,6 +2,7 @@ set(ENGINE_WEB_GAME_MODULE_TARGET "" CACHE STRING "Optional static game module C
 
 add_executable(host_web
 	platform.cpp
+	save_share.cpp
 	main.cpp
 )
 set_target_properties(host_web PROPERTIES
@@ -87,6 +88,7 @@ set(_web_ts_sources
 	"${PROJECT_SOURCE_DIR}/web/handle_store.ts"
 	"${PROJECT_SOURCE_DIR}/web/input.ts"
 	"${PROJECT_SOURCE_DIR}/web/modal.ts"
+	"${PROJECT_SOURCE_DIR}/web/save_share.ts"
 	"${PROJECT_SOURCE_DIR}/web/sources_loader.ts"
 	"${PROJECT_SOURCE_DIR}/web/touch_pad.ts"
 	"${PROJECT_SOURCE_DIR}/web/wasm_host.ts"

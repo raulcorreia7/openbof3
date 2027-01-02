@@ -289,6 +289,8 @@ public:
     [[nodiscard]] bool TextInputEnabled() const noexcept { return m_host.TextInputEnabled(); }
     // Drains accumulated UTF-8 text input received during poll_events().
     [[nodiscard]] Str TakeTextInput();
+    [[nodiscard]] bool SetClipboardText(StrView text) const noexcept { return m_host.SetClipboardText(text); }
+    [[nodiscard]] Opt<Str> GetClipboardText() const { return m_host.GetClipboardText(); }
     // Drains scancodes pressed during poll_events() (includes key repeats while text input is enabled).
     [[nodiscard]] std::vector<u32> DrainPressedScancodes();
     // Triggers controller rumble on all connected gamepads (frequencies in [0, 1]).

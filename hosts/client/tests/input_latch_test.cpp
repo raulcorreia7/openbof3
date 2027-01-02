@@ -2,9 +2,11 @@
 #include <engine/client/render/frame_pacer.hpp>
 #include <engine/client/render/interpolation.hpp>
 #include <engine/core/asset_store.hpp>
+#include <engine/core/bytes.hpp>
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/jobs/jobs.hpp>
 #include <engine/core/json/json.hpp>
+#include <engine/core/save_share.hpp>
 #include <engine/core/vfs/source.hpp>
 #include <engine/core/vfs/text.hpp>
 #include <engine/sim/game_host.hpp>
@@ -13,12 +15,14 @@
 
 #include "../../profile_cards.hpp"
 #include "../app/client.hpp"
+#include "../app/client_save_share.hpp"
 #include "../app/dev_script_runner.hpp"
 #include "../app/options.hpp"
 #include "../media.hpp"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -566,4 +570,108 @@ TEST_CASE("hosts/client DevScriptRunner parses line/JSON, runs verbs, capture_al
         "{\"cmd\":\"help --json\"}\n{\"cmd\":\"assert\",\"field\":\"ok\",\"equals\":false}\n{\"cmd\":\"quit\"}\n");
     std::ostringstream ipc_out;
     CHECK((!runner.RunIpcLoop(ipc_in, ipc_out) && runner.Failed() && runner.QuitRequested()));
+}
+
+TEST_CASE("hosts/client save_export and save_import support slot, card, multi-card bundle, QR chunks, and backup") {
+    fixtures::TemporaryDirectory src_profile;
+    fixtures::TemporaryDirectory dst_profile;
+    sim::SimRuntime src_rt;
+    sim::SimRuntime dst_rt;
+    sim::GameHost src_host{src_rt};
+    sim::GameHost dst_host{dst_rt};
+    static const contract::GameModuleContract save_module = [] {
+        contract::GameModuleContract api{};
+        api.abi_version = contract::kContractABIVersion;
+        api.struct_size = sizeof(api);
+        api.game_id = "share4.test";
+        api.state_schema_version = 1u;
+        api.on_load = [](const contract::HostServiceTable*, bool) { return true; };
+        return api;
+    }();
+    auto src_cards = hosts::ProfileCards::Bind(src_host, src_profile.Path().string(), "", "");
+    auto dst_cards = hosts::ProfileCards::Bind(dst_host, dst_profile.Path().string(), "", "");
+    REQUIRE((src_host.LoadStatic([] { return &save_module; }) && dst_host.LoadStatic([] { return &save_module; })));
+
+    auto make_card = [](core::u32 slot_1based, core::u32 seed) {
+        std::vector<core::byte> card(core::kMemoryCardBytes);
+        core::FormatBlankMemoryCard(card);
+        std::vector<core::byte> slot_data(core::kMemoryCardSlotBytes, core::byte{0u});
+        core::StoreLe<core::u32>(slot_data.data(), 0x51u);
+        core::StoreLe<core::u32>(slot_data.data() + 4u, static_cast<core::u32>(core::kMemoryCardBlockBytes));
+        core::StoreLe<core::u16>(slot_data.data() + 8u, 0xFFFFu);
+        std::memcpy(slot_data.data() + 10u, "SLOT_TEST", 9u);
+        core::u8 sum = 0u;
+        for (core::usize i = 0u; i < core::kMemoryCardFrameBytes - 1u; ++i) {
+            sum = static_cast<core::u8>(sum ^ std::to_integer<core::u8>(slot_data[i]));
+        }
+        slot_data[core::kMemoryCardFrameBytes - 1u] = core::byte{sum};
+        core::u32 lcg = seed;
+        for (core::usize i = 0u; i < 4096u; ++i) {
+            lcg = lcg * 1664525u + 1013904223u;
+            slot_data[core::kMemoryCardFrameBytes + i] = static_cast<core::byte>((lcg >> 24u) & 0xFFu);
+        }
+        REQUIRE(core::InsertMemoryCardSlot(card, slot_data, slot_1based).has_value());
+        return card;
+    };
+
+    const auto card1 = make_card(3u, 0x11223344u);
+    const auto card2 = make_card(4u, 0x55667788u);
+    REQUIRE((src_cards->Write(0u, card1) && src_cards->Write(1u, card2)));
+
+    // 1. Single slot export -> import into dst Card 1 auto-picks Slot 1.
+    const auto slot_exp = client::HandleSaveExportDevCommand(src_host, src_cards.get(), src_profile.Path().string(),
+                                                             "slot 3", nullptr, nullptr);
+    REQUIRE(slot_exp.ok);
+    const auto slot_json = core::json::ParseText(slot_exp.data_json);
+    REQUIRE((slot_json && slot_json->find("share_string") != nullptr));
+    const core::Str slot_str{*slot_json->find("share_string")->AsString()};
+    const auto slot_imp =
+        client::HandleSaveImportDevCommand(dst_host, dst_cards.get(), dst_profile.Path().string(), slot_str);
+    REQUIRE(slot_imp.ok);
+
+    // 2. Corrupt import leaves existing dst card1 untouched.
+    std::vector<core::byte> before_corrupt(core::kMemoryCardBytes);
+    bool present = false;
+    REQUIRE((dst_cards->Read(0u, before_corrupt, present) && present));
+    const auto bad_imp = client::HandleSaveImportDevCommand(dst_host, dst_cards.get(), dst_profile.Path().string(),
+                                                            "SHARE4S1:corruptpayload");
+    CHECK_FALSE(bad_imp.ok);
+    std::vector<core::byte> after_corrupt(core::kMemoryCardBytes);
+    REQUIRE((dst_cards->Read(0u, after_corrupt, present) && present));
+    CHECK(after_corrupt == before_corrupt);
+
+    // 3. Full card import creates atomic .bak backup of previous card1.mcr.
+    const auto card_exp = client::HandleSaveExportDevCommand(src_host, src_cards.get(), src_profile.Path().string(),
+                                                             "card 1", nullptr, nullptr);
+    REQUIRE(card_exp.ok);
+    const auto card_json = core::json::ParseText(card_exp.data_json);
+    const core::Str card_str{*card_json->find("share_string")->AsString()};
+    const auto card_imp =
+        client::HandleSaveImportDevCommand(dst_host, dst_cards.get(), dst_profile.Path().string(), card_str);
+    REQUIRE(card_imp.ok);
+    CHECK(std::filesystem::exists(dst_profile.Path() / "saves/card1.mcr.bak"));
+
+    // 4. Multi-card bundle (Card 1 + Card 2) paged QR chunk export + out-of-order chunk import.
+    const auto bundle_exp = client::ExecuteSaveShareExport(
+        src_host, src_cards.get(), src_profile.Path().string(),
+        client::ui::SaveShareRequest{.scope = client::ui::SaveShareScope::AllMemoryCards});
+    REQUIRE((bundle_exp && bundle_exp->qr_pages.size() >= 2u));
+
+    core::SaveShareQrAssembler assembler;
+    for (core::usize rev = bundle_exp->qr_pages.size(); rev > 1u; --rev) {
+        const auto chunk_imp = client::HandleSaveImportDevCommand(
+            dst_host, dst_cards.get(), dst_profile.Path().string(), bundle_exp->qr_pages[rev - 1u], &assembler);
+        REQUIRE(chunk_imp.ok);
+    }
+    const auto final_imp = client::HandleSaveImportDevCommand(dst_host, dst_cards.get(), dst_profile.Path().string(),
+                                                              bundle_exp->qr_pages.front(), &assembler);
+    REQUIRE(final_imp.ok);
+
+    std::vector<core::byte> imported1(core::kMemoryCardBytes);
+    std::vector<core::byte> imported2(core::kMemoryCardBytes);
+    bool p1 = false;
+    bool p2 = false;
+    REQUIRE((dst_cards->Read(0u, imported1, p1) && dst_cards->Read(1u, imported2, p2) && p1 && p2));
+    CHECK(imported1 == card1);
+    CHECK(imported2 == card2);
 }
