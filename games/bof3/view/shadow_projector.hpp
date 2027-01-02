@@ -98,8 +98,6 @@ public:
 
     void ProjectInto(const ProjectedSceneFrame& scene, sim_world::GamePhase phase, const EnhancementPolicy& policy,
                      ProjectedShadowFrame& out) const;
-    [[nodiscard]] ProjectedShadowFrame Project(const ProjectedSceneFrame& scene, sim_world::GamePhase phase,
-                                               const EnhancementPolicy& policy) const;
 
     [[nodiscard]] static bool SubmitToRender(const sdk::HostServiceTable& services,
                                              const ProjectedShadowFrame& frame) noexcept;

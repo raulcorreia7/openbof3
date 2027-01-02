@@ -77,6 +77,7 @@ void operator delete[](void* ptr, usize) noexcept {
 }
 
 void operator delete(void* ptr, std::align_val_t) noexcept {
+    if (ptr == nullptr) return;
   #ifdef _WIN32
     _aligned_free(ptr);
   #else

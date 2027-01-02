@@ -493,7 +493,7 @@ TEST_CASE("engine_contract: canonical world_camera, retained materials, and wrap
     cam.near_m = 0.25f;
     cam.far_m = 200.0f;
     cam.cut_epoch = 7u;
-    REQUIRE(contract::SetWorldCamera(&svc, cam));
+    REQUIRE(svc.render->set_world_camera(svc.host, &cam));
     CHECK(br.frame.camera.active);
     CHECK(br.frame.camera.has_world_position);
     CHECK(br.frame.camera.position.x == doctest::Approx(1.5f));
@@ -505,16 +505,16 @@ TEST_CASE("engine_contract: canonical world_camera, retained materials, and wrap
 
     EngineWorldCamera bad_cam = cam;
     bad_cam.orientation = {0.0f, 0.0f, 0.0f, 0.0f};
-    CHECK_FALSE(contract::SetWorldCamera(&svc, bad_cam));
+    CHECK_FALSE(svc.render->set_world_camera(svc.host, &bad_cam));
     bad_cam = cam;
     bad_cam.vfov_rad = 0.0f;
-    CHECK_FALSE(contract::SetWorldCamera(&svc, bad_cam));
+    CHECK_FALSE(svc.render->set_world_camera(svc.host, &bad_cam));
     bad_cam = cam;
     bad_cam.near_m = 250.0f;
-    CHECK_FALSE(contract::SetWorldCamera(&svc, bad_cam));
+    CHECK_FALSE(svc.render->set_world_camera(svc.host, &bad_cam));
     bad_cam = cam;
     bad_cam.position.x = std::nanf("");
-    CHECK_FALSE(contract::SetWorldCamera(&svc, bad_cam));
+    CHECK_FALSE(svc.render->set_world_camera(svc.host, &bad_cam));
 
     // Retained EngineMaterialHandle lifecycle.
     EngineMaterialDesc mat{};
@@ -526,18 +526,18 @@ TEST_CASE("engine_contract: canonical world_camera, retained materials, and wrap
     mat.ior = 1.5f;
     mat.alpha_mode = ENGINE_MATERIAL_ALPHA_MASK;
     mat.alpha_cutoff = 0.5f;
-    const EngineMaterialHandle mh = contract::CreateMaterial(&svc, mat);
+    const EngineMaterialHandle mh = svc.render->create_material(svc.host, &mat);
     REQUIRE(mh != 0u);
     const auto mat_it = br.retained_materials.find(mh);
     REQUIRE(mat_it != br.retained_materials.end());
     CHECK(mat_it->second.base_color_tex == 42u);
     CHECK(mat_it->second.roughness == doctest::Approx(0.65f));
-    contract::DestroyMaterial(&svc, mh);
+    svc.render->destroy_material(svc.host, mh);
     CHECK(br.retained_materials.find(mh) == br.retained_materials.end());
 
     EngineMaterialDesc bad_mat = mat;
     bad_mat.roughness = std::nanf("");
-    CHECK(contract::CreateMaterial(&svc, bad_mat) == 0u);
+    CHECK(svc.render->create_material(svc.host, &bad_mat) == 0u);
 
     // Prefix compatibility probe for older EngineRender tables.
     EngineRender old_r = *svc.render;

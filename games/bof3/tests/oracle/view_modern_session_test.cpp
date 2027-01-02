@@ -965,7 +965,8 @@ void VerifyStandaloneFrame(ModernGameSession& session) {
     session.EmitFieldAudioCue(AudioCue{.kind = AudioCueKind::PlayBgm, .cue_id = 5u});
     session.EmitFieldAudioCue(AudioCue{.kind = AudioCueKind::PlaySe, .cue_id = 9u});
     session.EmitFieldAudioCue(AudioCue{.kind = AudioCueKind::PlayDistanceCue, .cue_id = 12u});
-    auto visual = session.RenderVisuals(1.0);
+    ModernRenderFrame visual{};
+    session.RenderVisualsInto(1.0, 1280u, 720u, visual);
     CHECK((visual.audio.sounds.empty() && visual.audio.music_commands.empty()));
     const auto full = session.BuildRenderFrameOutput(1.0);
     REQUIRE(full.audio_commands.size() == 4u);
@@ -1218,7 +1219,8 @@ TEST_CASE("view/shadow_projector: Option D texel-snapped cascades, normal-offset
     const auto& peak = pulse.local_lights.front();
     CHECK((peak.intensity > crystal.intensity && peak.intensity < crystal.intensity * 1.10f));
     CHECK((peak.r == crystal.r && peak.g == crystal.g && peak.b == crystal.b));
-    const auto shadows_a = shadow_proj.Project(scene_a, GamePhase::Field, kEnhancedPolicy);
+    ProjectedShadowFrame shadows_a{};
+    shadow_proj.ProjectInto(scene_a, GamePhase::Field, kEnhancedPolicy, shadows_a);
 
     REQUIRE(shadows_a.cascades.size() == kDefaultShadowCascadeCount);
     CHECK_FALSE(shadows_a.using_fishing_capsule_fallback);
@@ -1260,7 +1262,8 @@ TEST_CASE("view/shadow_projector: Option D texel-snapped cascades, normal-offset
     const f32 tiny_jitter = shadows_a.cascades[0u].texel_world_size * 0.1f;
     snap.camera_target.x += tiny_jitter;
     const auto scene_b = scene_proj.Project(sin, kEnhancedPolicy);
-    const auto shadows_b = shadow_proj.Project(scene_b, GamePhase::Field, kEnhancedPolicy);
+    ProjectedShadowFrame shadows_b{};
+    shadow_proj.ProjectInto(scene_b, GamePhase::Field, kEnhancedPolicy, shadows_b);
     CHECK(std::fabs(shadows_b.cascades[0u].snapped_light_origin.x - shadows_a.cascades[0u].snapped_light_origin.x) <=
           shadows_a.cascades[0u].texel_world_size + 1e-4f);
 }

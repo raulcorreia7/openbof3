@@ -1207,11 +1207,6 @@ f64 ModernGameSession::AdvanceTime(f64 frame_dt_sec, const SessionInput& input) 
     return std::clamp(m_accumulator_sec / kFixedTickSecondsF64, 0.0, 1.0);
 }
 
-void ModernGameSession::RenderInto(f64 alpha, u32 viewport_width, u32 viewport_height, ModernRenderFrame& out) const {
-    RenderVisualsInto(alpha, viewport_width, viewport_height, out);
-    ProjectAudioInto(out.audio);
-}
-
 void ModernGameSession::RenderVisualsInto(f64 alpha, u32 viewport_width, u32 viewport_height, ModernRenderFrame& frame,
                                           PreviewCamera preview_camera) const {
     const auto active_phase = m_phases.Current();
@@ -1267,15 +1262,9 @@ void ModernGameSession::RenderVisualsInto(f64 alpha, u32 viewport_width, u32 vie
 }
 
 ModernRenderFrame ModernGameSession::Render(f64 alpha, u32 viewport_width, u32 viewport_height) const {
-    ModernRenderFrame frame = RenderVisuals(alpha, viewport_width, viewport_height);
-    ProjectAudioInto(frame.audio);
-    return frame;
-}
-
-ModernRenderFrame ModernGameSession::RenderVisuals(f64 alpha, u32 viewport_width, u32 viewport_height,
-                                                   PreviewCamera preview_camera) const {
     ModernRenderFrame frame{};
-    RenderVisualsInto(alpha, viewport_width, viewport_height, frame, preview_camera);
+    RenderVisualsInto(alpha, viewport_width, viewport_height, frame);
+    ProjectAudioInto(frame.audio);
     return frame;
 }
 

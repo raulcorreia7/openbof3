@@ -1893,7 +1893,7 @@ bool SceneProjector::SubmitToRender(const sdk::HostServiceTable& services, const
         ok = r->set_camera(host, &frame.camera);
     } else if (sdk::SupportsWorldCamera(&services)) {
         const sdk::WorldCamera world_cam = adapter::BuildWorldCamera(frame.camera);
-        ok = sdk::SetWorldCamera(&services, world_cam);
+        ok = r->set_world_camera(host, &world_cam);
     }
     ok = (r->set_environment == nullptr || r->set_environment(host, &frame.environment)) && ok;
     if (r->draw_meshes != nullptr && !frame.meshes.empty()) {

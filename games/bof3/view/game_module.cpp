@@ -1130,9 +1130,9 @@ private:
             return CommandResult::Err("field_project X Y Z [MODEL_ID]");
         if (m_session->Phases().Current() != GamePhase::Field || !m_view.height || !m_view.width)
             return CommandResult::Err("render a mounted field first");
-        const auto frame =
-            m_session->RenderVisuals(m_view.alpha, m_view.width, m_view.height, {m_focus, m_view.reframe});
-        return ProjectField(frame.scene, at, model);
+        m_session->RenderVisualsInto(m_view.alpha, m_view.width, m_view.height, m_render_frame,
+                                     {m_focus, m_view.reframe});
+        return ProjectField(m_render_frame.scene, at, model);
     }
     CommandResult Pick(StrView args) {
         const auto* area = m_session->SceneView().AttachedArea(m_session->Field().CurrentAreaId());
@@ -1143,9 +1143,9 @@ private:
         if (!NextScalar(args, x) || !NextScalar(args, y) || !::core::TrimAscii(args).empty() || x < 0 || x > 1 ||
             y < 0 || y > 1)
             return CommandResult::Err("field_pick X Y (normalized viewport)");
-        const auto frame =
-            m_session->RenderVisuals(m_view.alpha, m_view.width, m_view.height, {m_focus, m_view.reframe});
-        return PickField(frame.scene, *area, x, y);
+        m_session->RenderVisualsInto(m_view.alpha, m_view.width, m_view.height, m_render_frame,
+                                     {m_focus, m_view.reframe});
+        return PickField(m_render_frame.scene, *area, x, y);
     }
 
     CommandResult SetFieldCamera(StrView args) {
@@ -1295,7 +1295,10 @@ template <class Fn> bool WithSession(const Host* host, Fn&& fn) noexcept {
         if (!session->Start(host)) return false;
         if (sdk::SupportsUI(host)) {
             auto& game = session->Game();
-            const auto frame = game.RenderVisuals(0.0);
+            constexpr u32 kInitialUiWidth = 1280u;
+            constexpr u32 kInitialUiHeight = 720u;
+            ModernRenderFrame frame{};
+            game.RenderVisualsInto(0.0, kInitialUiWidth, kInitialUiHeight, frame);
             if (!game.AudioUiView().SubmitUiBindings(*host, frame.ui)) return false;
         }
         std::construct_at(slot, std::move(session));

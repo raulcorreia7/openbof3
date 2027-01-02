@@ -255,19 +255,6 @@ inline constexpr float kDefaultNotifyTtlSec = 3.0f;
            r->create_material && r->destroy_material;
 }
 
-[[nodiscard]] inline bool SetWorldCamera(const HostServiceTable* services, const WorldCamera& camera) noexcept {
-    return SupportsWorldCamera(services) && services->render->set_world_camera(services->host, &camera);
-}
-
-[[nodiscard]] inline MaterialHandle CreateMaterial(const HostServiceTable* services,
-                                                   const MaterialDesc& desc) noexcept {
-    return SupportsMaterials(services) ? services->render->create_material(services->host, &desc) : 0u;
-}
-
-inline void DestroyMaterial(const HostServiceTable* services, MaterialHandle handle) noexcept {
-    if (SupportsMaterials(services)) services->render->destroy_material(services->host, handle);
-}
-
 [[nodiscard]] inline bool SupportsAudio(const HostServiceTable* services) noexcept {
     return engine_supports_audio(services);
 }

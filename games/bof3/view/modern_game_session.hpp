@@ -255,13 +255,10 @@ public:
     [[nodiscard]] f64 AdvanceTime(f64 frame_dt_sec, const SessionInput& input = {});
 
     // --- Pure read-only Plane 4 interpolated rendering (cannot mutate sim state) ---
-    void RenderInto(f64 alpha, u32 viewport_width, u32 viewport_height, ModernRenderFrame& out) const;
     void RenderVisualsInto(f64 alpha, u32 viewport_width, u32 viewport_height, ModernRenderFrame& frame,
                            PreviewCamera preview_camera = {}) const;
     void ProjectAudioInto(AudioProjectionResult& out) const;
     [[nodiscard]] ModernRenderFrame Render(f64 alpha, u32 viewport_width = 1280u, u32 viewport_height = 720u) const;
-    [[nodiscard]] ModernRenderFrame RenderVisuals(f64 alpha, u32 viewport_width = 1280u, u32 viewport_height = 720u,
-                                                  PreviewCamera preview_camera = {}) const;
     [[nodiscard]] sim::RenderFrameOutput BuildRenderFrameOutput(f64 alpha, u32 viewport_width = 1280u,
                                                                 u32 viewport_height = 720u) const;
     [[nodiscard]] bool SubmitVisuals(const sdk::HostServiceTable& services,

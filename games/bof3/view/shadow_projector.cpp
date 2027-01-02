@@ -235,13 +235,6 @@ void ShadowProjector::ProjectInto(const ProjectedSceneFrame& scene, sim_world::G
     }
 }
 
-ProjectedShadowFrame ShadowProjector::Project(const ProjectedSceneFrame& scene, sim_world::GamePhase phase,
-                                              const EnhancementPolicy& policy) const {
-    ProjectedShadowFrame out{};
-    ProjectInto(scene, phase, policy, out);
-    return out;
-}
-
 bool ShadowProjector::SubmitToRender(const sdk::HostServiceTable& services,
                                      const ProjectedShadowFrame& frame) noexcept {
     if (!sdk::SupportsShadowCasters(&services)) return false;
