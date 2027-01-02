@@ -9,6 +9,21 @@
 namespace client::ui {
 namespace {
 
+void AddToggle(PageBuilder& page, core::Str id, core::Str label, core::Str help, bool* flag) {
+    page.Add(MenuRow{
+        .kind = MenuRowKind::Value,
+        .id = std::move(id),
+        .label = std::move(label),
+        .help = std::move(help),
+        .toggle = true,
+        .get = [flag] { return flag && *flag ? 1 : 0; },
+        .set =
+            [flag](core::i32 v) {
+                if (flag) *flag = v != 0;
+            },
+    });
+}
+
 constexpr core::i32 kFullVolumePercent = 100;
 constexpr core::i32 kDisplayPageOrder = 20;
 constexpr core::i32 kAudioPageOrder = 30;
@@ -260,8 +275,7 @@ void UiSettingsController::RegisterBuiltinPages() {
                     .kind = MenuRowKind::Value,
                     .id = "row_fast_forward",
                     .label = Text("setting.qol.fast_forward_speed.label", "Fast-Forward Speed"),
-                    .help = Text("ui.settings.fast_forward.help",
-                                 "Simulation speed multiplier while holding fast-forward."),
+                    .help = Text("ui.settings.fast_forward.help", "Speed while turbo is active. Tab toggles it."),
                     .min_value = 1,
                     .max_value = kMaxInteractiveSpeed,
                     .step = 1,
@@ -278,18 +292,15 @@ void UiSettingsController::RegisterBuiltinPages() {
                         },
                     .format_value = [](core::i32 v) { return std::format("{}x", v); },
                 });
-                b.Add(MenuRow{
-                    .kind = MenuRowKind::Value,
-                    .id = "row_haptics_ui",
-                    .label = Text("setting.gameplay.vibration_ui.label", "Menu Vibration"),
-                    .help = Text("setting.gameplay.vibration_ui.help", "Subtle tactile click on menu actions."),
-                    .toggle = true,
-                    .get = [this]() { return (m_settings && m_settings->gameplay.vibration_ui) ? 1 : 0; },
-                    .set =
-                        [this](core::i32 v) {
-                            if (m_settings) m_settings->gameplay.vibration_ui = (v != 0);
-                        },
-                });
+                AddToggle(b, "row_classic_controls", Text("ui.settings.classic.label", "Classic emulator keys"),
+                          Text("ui.settings.classic.help", "Use arrows, Z/X/A/S and Q/W. P becomes Start."),
+                          m_settings ? &m_settings->gameplay.classic_controls : nullptr);
+                AddToggle(b, "row_swap_buttons", Text("ui.settings.swap.label", "Swap Confirm and Cancel"),
+                          Text("ui.settings.swap.help", "Swap the bottom and right gamepad buttons."),
+                          m_settings ? &m_settings->gameplay.swap_confirm_cancel : nullptr);
+                AddToggle(b, "row_haptics_ui", Text("setting.gameplay.vibration_ui.label", "Menu Vibration"),
+                          Text("setting.gameplay.vibration_ui.help", "Subtle tactile click on menu actions."),
+                          m_settings ? &m_settings->gameplay.vibration_ui : nullptr);
                 b.Add(MenuRow{
                     .kind = MenuRowKind::Value,
                     .id = "row_haptics_strength",
@@ -338,44 +349,20 @@ void UiSettingsController::RegisterBuiltinPages() {
         .order = 0,
         .build =
             [this](PageBuilder& b, MenuContext&) {
-                b.Add(MenuRow{
-                    .kind = MenuRowKind::Value,
-                    .id = "row_high_contrast",
-                    .label = Text("ui.settings.contrast.label", "High Contrast"),
-                    .help = Text("ui.settings.contrast.help", "Raises text and border contrast to >= 7:1."),
-                    .toggle = true,
-                    .get = [this]() { return HighContrastEnabled() ? 1 : 0; },
-                    .set =
-                        [this](core::i32 v) {
-                            if (m_settings) m_settings->ui.high_contrast = (v != 0);
-                        },
-                });
-                b.Add(MenuRow{
-                    .kind = MenuRowKind::Value,
-                    .id = "row_reduced_motion",
-                    .label = Text("setting.video.reduced_motion.label", "Reduced Motion"),
-                    .help = Text("ui.settings.reduced_motion.help",
-                                 "Disables animated UI transitions and damage bar trailing."),
-                    .toggle = true,
-                    .get = [this]() { return ReducedMotionEnabled() ? 1 : 0; },
-                    .set =
-                        [this](core::i32 v) {
-                            if (m_settings) m_settings->video.reduced_motion = (v != 0);
-                        },
-                });
-                b.Add(MenuRow{
-                    .kind = MenuRowKind::Value,
-                    .id = "row_flash_reduction",
-                    .label = Text("setting.video.flash_reduction.label", "Flash Reduction"),
-                    .help =
-                        Text("setting.video.flash_reduction.help", "Limits screen flashes per XAG 118 safety floors."),
-                    .toggle = true,
-                    .get = [this]() { return (m_settings && m_settings->ui.flash_reduction) ? 1 : 0; },
-                    .set =
-                        [this](core::i32 v) {
-                            if (m_settings) m_settings->ui.flash_reduction = (v != 0);
-                        },
-                });
+                AddToggle(b, "row_high_contrast", Text("ui.settings.contrast.label", "High Contrast"),
+                          Text("ui.settings.contrast.help", "Raises text and border contrast to >= 7:1."),
+                          m_settings ? &m_settings->ui.high_contrast : nullptr);
+                AddToggle(b, "row_reduced_motion", Text("setting.video.reduced_motion.label", "Reduced Motion"),
+                          Text("ui.settings.reduced_motion.help",
+                               "Disables animated UI transitions and damage bar trailing."),
+                          m_settings ? &m_settings->video.reduced_motion : nullptr);
+                AddToggle(
+                    b, "row_flash_reduction", Text("setting.video.flash_reduction.label", "Flash Reduction"),
+                    Text("setting.video.flash_reduction.help", "Limits screen flashes per XAG 118 safety floors."),
+                    m_settings ? &m_settings->ui.flash_reduction : nullptr);
+                AddToggle(b, "row_neutral_theme", Text("ui.settings.neutral.label", "Neutral theme"),
+                          Text("ui.settings.neutral.help", "Use monochrome panels, frames and pointers."),
+                          m_settings ? &m_settings->ui.neutral_theme : nullptr);
             },
     });
 }
@@ -422,6 +409,7 @@ void UiSettingsController::SyncViewModel(IOverlayHost& host, core::Span<const Se
     const PageSpec* spec = m_registry.FindPage(active_page);
     const core::StrView active_tab = spec != nullptr ? core::StrView{spec->tab_id} : core::StrView{"display"};
 
+    host.SetBodyClass("theme-neutral", m_settings && m_settings->ui.neutral_theme);
     host.SyncTypedBinding("settings.title", ViewModelValue::Text(Text("title.settings", "Settings")));
     host.SyncTypedBinding("settings.back", ViewModelValue::Text(Text("menu.hint.back", "Back")));
     host.SyncTypedBinding("settings.open", ViewModelValue::Text(Text("menu.hint.open", "Open")));

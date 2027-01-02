@@ -28,7 +28,6 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
-#include <mutex>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -324,47 +323,34 @@ private:
     std::vector<Str> m_precooked;
 };
 
-struct ActiveHostMountState {
-    modding::StagedMountStack staged{};
-    std::vector<io::Vfs::mount_id> mount_ids{};
-    modding::ScriptPacks scripts{};
-};
-
-struct HostMountTracker {
-    std::mutex mutex{};
-    ankerl::unordered_dense::map<const io::AsyncVFS*, ActiveHostMountState> by_vfs{};
-};
-
-HostMountTracker& GlobalHostMountTracker() {
-    static HostMountTracker tracker{};
-    return tracker;
+[[nodiscard]] Expected<void, Str> CollectCustomProviders(Span<const Str> specs,
+                                                         std::vector<modding::MountStageInput>& out) {
+    for (const StrView spec : specs) {
+        const usize eq = spec.find('=');
+        if (eq == StrView::npos || eq == 0u || eq + 1u >= spec.size()) {
+            return std::unexpected(Str{"malformed --provider spec: "} + Str{spec});
+        }
+        const StrView lib = spec.substr(0u, eq);
+        const StrView src = spec.substr(eq + 1u);
+        auto mount = modding::LoadMountProvider(lib, src);
+        if (!mount) {
+            return std::unexpected(Str{"failed to mount provider "} + Str{lib} + ": " + mount.error());
+        }
+        out.push_back(modding::MountStageInput{
+            modding::MountLayerKind::Provider,
+            Str{"provider:"} + Str{lib},
+            std::move(*mount),
+        });
+    }
+    return {};
 }
 
-[[nodiscard]] Expected<void, Str> CollectProviderStageInputs(Span<const Str> specs, StrView disc_path, bool standalone,
-                                                             bool allow_custom_providers,
-                                                             std::vector<modding::MountStageInput>& out) {
-    if (allow_custom_providers && !specs.empty()) {
-        for (const StrView spec : specs) {
-            const usize eq = spec.find('=');
-            if (eq == StrView::npos || eq == 0u || eq + 1u >= spec.size()) {
-                return std::unexpected(Str{"malformed --provider spec: "} + Str{spec});
-            }
-            const StrView lib = spec.substr(0u, eq);
-            const StrView src = spec.substr(eq + 1u);
-            auto mount = modding::LoadMountProvider(lib, src);
-            if (!mount) {
-                return std::unexpected(Str{"failed to mount provider "} + Str{lib} + ": " + mount.error());
-            }
-            out.push_back(modding::MountStageInput{modding::MountLayerKind::Provider, Str{"provider:"} + Str{lib},
-                                                   std::move(*mount)});
-        }
-        return {};
-    }
+void AppendDiscProvider(StrView disc_path, bool standalone, std::vector<modding::MountStageInput>& out) {
 #ifdef DEFAULT_PROVIDER_PATH
     constexpr StrView kDefaultProvider = DEFAULT_PROVIDER_PATH;
-    if (standalone || kDefaultProvider.empty() || disc_path.empty()) return {};
+    if (standalone || kDefaultProvider.empty() || disc_path.empty()) return;
     const auto probed = modding::ProbeMountProvider(kDefaultProvider, disc_path);
-    if (!probed || !probed->probed) return {};
+    if (!probed || !probed->probed) return;
     if (auto mount = modding::LoadMountProvider(kDefaultProvider, disc_path)) {
         out.push_back(
             modding::MountStageInput{modding::MountLayerKind::Provider, Str{"provider:default"}, std::move(*mount)});
@@ -372,8 +358,8 @@ HostMountTracker& GlobalHostMountTracker() {
 #else
     (void)disc_path;
     (void)standalone;
+    (void)out;
 #endif
-    return {};
 }
 
 [[nodiscard]] Expected<void, Str> CollectPathStageInputs(Span<const Str> paths, modding::MountLayerKind kind,
@@ -391,14 +377,10 @@ HostMountTracker& GlobalHostMountTracker() {
     return {};
 }
 
-[[nodiscard]] Expected<std::vector<modding::MountStageInput>, Str> CollectHostMountInputs(const Options& options) {
-    const bool allow_mods = !options.vanilla && options.launch_policy.allow_mods;
-    const bool allow_loose = !options.vanilla && options.launch_policy.allow_loose_overrides;
+[[nodiscard]] Expected<std::vector<modding::MountStageInput>, Str> OpenDiscSources(const Options& options) {
     std::vector<modding::MountStageInput> inputs;
-    if (auto ok = CollectProviderStageInputs(options.providers, options.disc, options.standalone, allow_mods, inputs);
-        !ok) {
-        return std::unexpected(std::move(ok.error()));
-    }
+    if (options.providers.empty() || options.vanilla || !options.launch_policy.allow_mods)
+        AppendDiscProvider(options.disc, options.standalone, inputs);
     if (!options.disc.empty() && !options.standalone) {
         if (auto source_mount = platform::MakeSourceMount(PathFromUtf8(options.disc)); source_mount) {
             auto prefixed = modding::MakePrefixedMount("disc", std::move(*source_mount));
@@ -413,6 +395,19 @@ HostMountTracker& GlobalHostMountTracker() {
         if (!mount) return std::unexpected(Str{"cannot mount remote disc: "} + Str{io::VfsErrorName(mount.error())});
         inputs.push_back({modding::MountLayerKind::Provider, "provider:remote-disc", std::move(*mount)});
     }
+    return inputs;
+}
+
+[[nodiscard]] Expected<std::vector<modding::MountStageInput>, Str>
+CollectHostMountInputs(const Options& options, Span<const modding::MountStageInput> disc) {
+    const bool allow_mods = !options.vanilla && options.launch_policy.allow_mods;
+    const bool allow_loose = !options.vanilla && options.launch_policy.allow_loose_overrides;
+    std::vector<modding::MountStageInput> inputs;
+    if (allow_mods) {
+        if (auto result = CollectCustomProviders(options.providers, inputs); !result)
+            return std::unexpected(std::move(result.error()));
+    }
+    inputs.insert(inputs.end(), disc.begin(), disc.end());
     if (!options.vfs_url.empty()) {
         auto mount = io::RemoteVfsMount::ConnectConditional(options.vfs_url, platform::HttpGetConditional);
         if (!mount) return std::unexpected(Str{"cannot mount remote VFS: "} + Str{io::VfsErrorName(mount.error())});
@@ -519,26 +514,50 @@ void ValidateAdapterContentSchema(const platform::os::DynLib& adapter, u64 schem
 
 } // namespace
 
-io::Vfs StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options) {
-    auto inputs = CollectHostMountInputs(options);
-    if (!inputs) {
-        throw std::runtime_error(inputs.error());
-    }
-    if (inputs->empty()) return {};
-
+Expected<ClientMounts::Layers, Str> ClientMounts::Stage(const Options& options) const {
+    auto inputs = CollectHostMountInputs(options, m_disc);
+    if (!inputs) return std::unexpected(std::move(inputs.error()));
+    if (inputs->empty()) return Layers{};
     auto staged = modding::PackPlanner::StageMountStack(*inputs, modding::SemVer{1, 0, 0}, true);
-    if (!staged) {
-        throw std::runtime_error("pack/mod staging failed for '" + staged.error().pack_id +
-                                 "': " + staged.error().detail);
-    }
+    if (!staged)
+        return std::unexpected(Str{"pack/mod staging failed for '"} + staged.error().pack_id +
+                               "': " + staged.error().detail);
     auto scripts = modding::PrepareScriptPacks(*staged, !options.vanilla && options.launch_policy.allow_scripts);
-    if (!scripts) throw std::runtime_error(scripts.error());
-    std::scoped_lock lock{GlobalHostMountTracker().mutex};
-    ActiveHostMountState& state = GlobalHostMountTracker().by_vfs[&vfs];
-    (void)modding::PackPlanner::PublishMountStack(vfs, *staged, &state.mount_ids);
-    state.scripts = std::move(*scripts);
-    state.staged = std::move(*staged);
-    return modding::PublishPackOrderMounts(vfs, state.scripts, &state.mount_ids);
+    if (!scripts) return std::unexpected(std::move(scripts.error()));
+    return Layers{std::move(*staged), std::move(*scripts)};
+}
+
+io::Vfs ClientMounts::Publish(io::AsyncVFS& vfs, Layers& layers) {
+    (void)modding::PackPlanner::PublishMountStack(vfs, layers.staged, &m_mount_ids);
+    return modding::PublishPackOrderMounts(vfs, layers.scripts, &m_mount_ids);
+}
+
+io::Vfs ClientMounts::Open(io::AsyncVFS& vfs, const Options& options) {
+    auto sources = OpenDiscSources(options);
+    if (!sources) throw std::runtime_error(sources.error());
+    m_disc = std::move(*sources);
+    auto layers = Stage(options);
+    if (!layers) throw std::runtime_error(layers.error());
+    m_active = std::move(*layers);
+    return Publish(vfs, m_active);
+}
+
+Expected<void, Str> ClientMounts::Reload(io::AsyncVFS& vfs, GameHost& host, const Options& options) {
+    if (options.vanilla || !options.launch_policy.allow_mods || !options.launch_policy.allow_scripts)
+        return std::unexpected(Str{"mod reload is disabled under --vanilla or locked launch policy"});
+    auto next = Stage(options);
+    if (!next) return std::unexpected(std::move(next.error()));
+
+    std::vector<StrView> entries;
+    entries.reserve(next->scripts.packs.size());
+    for (const auto& pack : next->scripts.packs) entries.emplace_back(pack.first);
+    host.SetPackVfs(Publish(vfs, *next));
+    if (!host.ReloadMods(entries)) {
+        host.SetPackVfs(Publish(vfs, m_active));
+        return std::unexpected(Str{"game module rejected mod reload"});
+    }
+    m_active = std::move(*next);
+    return {};
 }
 
 namespace {
@@ -607,58 +626,6 @@ void RunClientStartupAssetCook(io::AsyncVFS& vfs, core::cook::StartupAssetCooker
     if (auto cooked_mount = cooker.BuildReadOnlyMount(); cooked_mount != nullptr) {
         (void)vfs.AddMount(std::move(cooked_mount), kCookedOverlayMountPriority, "legacy_cooked");
     }
-}
-
-Expected<u64, Str> ReloadHostMountsAndMods(io::AsyncVFS& vfs, sim::GameHost& host, const Options& options) {
-    if (options.vanilla || !options.launch_policy.allow_mods || !options.launch_policy.allow_scripts) {
-        return std::unexpected(Str{"mod reload is disabled under --vanilla or locked launch policy"});
-    }
-    auto inputs = CollectHostMountInputs(options);
-    if (!inputs) {
-        return std::unexpected(std::move(inputs.error()));
-    }
-    auto staged = modding::PackPlanner::StageMountStack(*inputs, modding::SemVer{1, 0, 0}, true);
-    if (!staged) {
-        return std::unexpected(Str{"pack/mod staging failed for '"} + staged.error().pack_id +
-                               "': " + staged.error().detail);
-    }
-
-    auto scripts = modding::PrepareScriptPacks(*staged, !options.vanilla && options.launch_policy.allow_scripts);
-    if (!scripts) return std::unexpected(std::move(scripts.error()));
-    ActiveHostMountState previous{};
-    std::vector<io::Vfs::mount_id> active_ids;
-    {
-        std::scoped_lock lock{GlobalHostMountTracker().mutex};
-        if (const auto it = GlobalHostMountTracker().by_vfs.find(&vfs); it != GlobalHostMountTracker().by_vfs.end()) {
-            previous = it->second;
-            active_ids = previous.mount_ids;
-        }
-    }
-
-    (void)modding::PackPlanner::PublishMountStack(vfs, *staged, &active_ids);
-    host.SetPackVfs(modding::PublishPackOrderMounts(vfs, *scripts, &active_ids));
-
-    std::vector<StrView> mod_views;
-    mod_views.reserve(scripts->packs.size());
-    for (const auto& pack : scripts->packs) mod_views.emplace_back(pack.first);
-
-    if (!host.ReloadMods(mod_views)) {
-        // Restore the previous mount stack so both AsyncVFS and module state remain untouched on failure.
-        (void)modding::PackPlanner::PublishMountStack(vfs, std::as_const(previous.staged), &active_ids);
-        host.SetPackVfs(modding::PublishPackOrderMounts(vfs, previous.scripts, &active_ids));
-        previous.mount_ids = std::move(active_ids);
-        std::scoped_lock lock{GlobalHostMountTracker().mutex};
-        GlobalHostMountTracker().by_vfs[&vfs] = std::move(previous);
-        return std::unexpected(Str{"game module rejected mod reload"});
-    }
-
-    const u64 generation = staged->generation;
-    {
-        std::scoped_lock lock{GlobalHostMountTracker().mutex};
-        GlobalHostMountTracker().by_vfs[&vfs] =
-            ActiveHostMountState{std::move(*staged), std::move(active_ids), std::move(*scripts)};
-    }
-    return generation;
 }
 
 void Client::ApplySettingsBodyClasses() const {

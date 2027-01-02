@@ -28,33 +28,32 @@ constexpr f32 kMaxRumbleScale = 65535.0f;
 constexpr f32 kAxisNegativeFullScale = 32768.0f;
 constexpr f32 kAxisPositiveFullScale = 32767.0f;
 
-Str ResolveGamepadName(SDL_Gamepad* pad) {
-    if (pad != nullptr) {
-        if (const char* name = SDL_GetGamepadName(pad); name != nullptr && name[0] != '\0') return Str{name};
-    }
-    return Str{"Gamepad"};
+[[nodiscard]] GamepadLabel SouthLabel(SDL_Gamepad* pad) noexcept {
+    if (!pad) return GamepadLabel::Unknown;
+    static_assert(static_cast<int>(GamepadLabel::A) == SDL_GAMEPAD_BUTTON_LABEL_A);
+    static_assert(static_cast<int>(GamepadLabel::B) == SDL_GAMEPAD_BUTTON_LABEL_B);
+    static_assert(static_cast<int>(GamepadLabel::Cross) == SDL_GAMEPAD_BUTTON_LABEL_CROSS);
+    return static_cast<GamepadLabel>(SDL_GetGamepadButtonLabel(pad, SDL_GAMEPAD_BUTTON_SOUTH));
 }
 
-void OpenGamepadById(std::vector<void*>& pads, SDL_JoystickID id, Str& active_gamepad_name) {
+[[nodiscard]] u32 KeyChord(const SDL_KeyboardEvent& key) noexcept {
+    u32 chord = static_cast<u32>(key.scancode);
+    if ((key.mod & SDL_KMOD_CTRL) != 0) chord |= kKeyCtrl;
+    if ((key.mod & SDL_KMOD_ALT) != 0) chord |= kKeyAlt;
+    if ((key.mod & SDL_KMOD_GUI) != 0) chord |= kKeyMeta;
+    // Shift is an independent held action during movement.
+    const bool modified = (chord & kKeyModifiers) != 0u || key.scancode == SDL_SCANCODE_TAB;
+    if (modified && (key.mod & SDL_KMOD_SHIFT) != 0) chord |= kKeyShift;
+    return chord;
+}
+
+bool OpenGamepadById(std::vector<void*>& pads, SDL_JoystickID id) {
     const auto matches = [id](void* value) { return SDL_GetGamepadID(static_cast<SDL_Gamepad*>(value)) == id; };
-    if (std::ranges::any_of(pads, matches)) return;
-    if (auto* pad = SDL_OpenGamepad(id)) {
-        pads.push_back(pad);
-        if (active_gamepad_name.empty()) active_gamepad_name = ResolveGamepadName(pad);
-    }
-}
-
-void RemoveGamepadById(std::vector<void*>& pads, SDL_JoystickID id, Str& active_gamepad_name, bool& using_gamepad) {
-    std::erase_if(pads, [id](void* value) {
-        auto* pad = static_cast<SDL_Gamepad*>(value);
-        if (SDL_GetGamepadID(pad) != id) return false;
-        SDL_CloseGamepad(pad);
-        return true;
-    });
-    if (pads.empty()) {
-        active_gamepad_name.clear();
-        using_gamepad = false;
-    }
+    if (std::ranges::any_of(pads, matches)) return false;
+    auto* pad = SDL_OpenGamepad(id);
+    if (!pad) return false;
+    pads.push_back(pad);
+    return true;
 }
 
 f32 ReadGamepadAxis(SDL_Gamepad* pad, SDL_GamepadAxis axis) noexcept {
@@ -103,11 +102,14 @@ void HandleMouseEventSdl(const SDL_Event& ev, const DisplayMetrics& metrics, UVe
     }
 }
 
-RawGamepadState SampleGamepads(const std::vector<void*>& pads) noexcept {
+RawGamepadState SampleGamepads(const std::vector<void*>& pads, SDL_Gamepad*& active) noexcept {
     RawGamepadState out{};
     constexpr int kMaxButtons = std::min<int>(SDL_GAMEPAD_BUTTON_COUNT, static_cast<int>(kMaxGamepadButtonBits));
+    constexpr f32 kWakeAxis = 0.35f;
+    constexpr f32 kWakeTrigger = 0.25f;
     for (void* raw : pads) {
         auto* pad = static_cast<SDL_Gamepad*>(raw);
+        const auto before = out.buttons_down_mask;
         for (int b = 0; b < kMaxButtons; ++b) {
             if (SDL_GetGamepadButton(pad, static_cast<SDL_GamepadButton>(b))) {
                 out.buttons_down_mask |= (u64{1u} << static_cast<u32>(b));
@@ -117,8 +119,13 @@ RawGamepadState SampleGamepads(const std::vector<void*>& pads) noexcept {
         const Vec2 right{ReadGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX), ReadGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY)};
         if (std::hypot(left.x, left.y) > std::hypot(out.left_stick.x, out.left_stick.y)) out.left_stick = left;
         if (std::hypot(right.x, right.y) > std::hypot(out.right_stick.x, out.right_stick.y)) out.right_stick = right;
-        out.left_trigger = std::max(out.left_trigger, ReadGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER));
-        out.right_trigger = std::max(out.right_trigger, ReadGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+        const auto lt = ReadGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
+        const auto rt = ReadGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+        out.left_trigger = std::max(out.left_trigger, lt);
+        out.right_trigger = std::max(out.right_trigger, rt);
+        if (before != out.buttons_down_mask || std::max(lt, rt) > kWakeTrigger ||
+            std::max({std::abs(left.x), std::abs(left.y), std::abs(right.x), std::abs(right.y)}) > kWakeAxis)
+            active = pad;
     }
     return out;
 }
@@ -128,24 +135,19 @@ RawGamepadState SampleGamepads(const std::vector<void*>& pads) noexcept {
 void SdlWindowHost::OpenGamepads() {
     int count = 0;
     auto* ids = SDL_GetGamepads(&count);
-    for (int i = 0; i < count; ++i) OpenGamepadById(m_gamepads, ids[i], m_active_gamepad_name);
+    for (int i = 0; i < count; ++i) (void)OpenGamepadById(m_gamepads, ids[i]);
     SDL_free(ids);
 }
 
 void SdlWindowHost::UpdateGamepads() {
-    m_gamepad_state = m_has_focus ? SampleGamepads(m_gamepads) : RawGamepadState{};
-    if (m_gamepads.empty() || !m_has_focus) return;
-
-    constexpr f32 kGamepadWakeAxis = 0.35f;
-    const auto& pad = m_gamepad_state;
-    const bool stick_active = std::max(std::abs(pad.left_stick.x), std::abs(pad.left_stick.y)) > kGamepadWakeAxis ||
-                              std::max(std::abs(pad.right_stick.x), std::abs(pad.right_stick.y)) > kGamepadWakeAxis ||
-                              std::max(pad.left_trigger, pad.right_trigger) > kGamepadWakeAxis;
-    if (pad.buttons_down_mask == 0u && !stick_active) return;
-    m_using_gamepad = true;
-    if (m_active_gamepad_name.empty()) {
-        m_active_gamepad_name = ResolveGamepadName(static_cast<SDL_Gamepad*>(m_gamepads.front()));
+    SDL_Gamepad* active = nullptr;
+    m_gamepad_state = m_has_focus ? SampleGamepads(m_gamepads, active) : RawGamepadState{};
+    if (!active) return;
+    if (m_active_pad != active) {
+        m_active_pad = active;
+        m_south_label = SouthLabel(active);
     }
+    m_using_gamepad = true;
 }
 
 void SdlWindowHost::EventPump::HandleKey(const SDL_KeyboardEvent& key) const {
@@ -154,29 +156,47 @@ void SdlWindowHost::EventPump::HandleKey(const SDL_KeyboardEvent& key) const {
     if (scancode >= host.m_key_down.size()) return;
     if (key.down && (!key.repeat || host.m_text_input_enabled)) host.m_pressed_scancodes.push_back(scancode);
     if (key.repeat) return;
-    host.m_key_down[scancode] = key.down ? 1u : 0u;
+    const u32 chord = KeyChord(key);
+    if (key.down && (chord & kKeyShift) != 0u) {
+        // A Shift used as a shortcut modifier cannot stay latched as a movement action.
+        for (const auto shift : {SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT}) {
+            host.m_key_down[shift] = 0u;
+            std::erase(host.m_frame_pressed_keys, static_cast<u32>(shift));
+        }
+    }
+    host.m_key_down[scancode] = key.down ? chord : 0u;
     if (key.down) {
-        host.m_last_pressed_scancode = scancode;
-        host.m_frame_pressed_keys.push_back(scancode);
+        host.m_last_pressed_scancode = chord;
+        host.m_frame_pressed_keys.push_back(chord);
     }
 }
 
 void SdlWindowHost::EventPump::HandleInput(const SDL_Event& event) const {
     if (event.type == SDL_EVENT_GAMEPAD_ADDED) {
-        OpenGamepadById(host.m_gamepads, event.gdevice.which, host.m_active_gamepad_name);
+        if (OpenGamepadById(host.m_gamepads, event.gdevice.which)) ++host.m_gamepad_generation;
         return;
     }
     if (event.type == SDL_EVENT_GAMEPAD_REMOVED) {
-        RemoveGamepadById(host.m_gamepads, event.gdevice.which, host.m_active_gamepad_name, host.m_using_gamepad);
+        auto* pad = SDL_GetGamepadFromID(event.gdevice.which);
+        if (!pad || !std::erase(host.m_gamepads, pad)) return;
+        if (pad == host.m_active_pad) {
+            host.m_active_pad = nullptr;
+            host.m_using_gamepad = false;
+        }
+        SDL_CloseGamepad(pad);
+        ++host.m_gamepad_generation;
         return;
     }
     if (!host.m_has_focus) return;
     switch (event.type) {
-    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
         host.m_frame_pressed_gamepad_buttons.push_back(event.gbutton.button);
         host.m_using_gamepad = true;
-        host.m_active_gamepad_name = ResolveGamepadName(SDL_GetGamepadFromID(event.gbutton.which));
+        auto* pad = SDL_GetGamepadFromID(event.gbutton.which);
+        host.m_active_pad = pad;
+        host.m_south_label = SouthLabel(pad);
         break;
+    }
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
         HandleKey(event.key);
@@ -255,6 +275,11 @@ bool SdlWindowHost::IsKeyDown(u32 scancode) const noexcept {
     return scancode < m_key_down.size() && m_key_down[scancode] != 0u;
 }
 
+bool SdlWindowHost::IsChordDown(u32 chord) const noexcept {
+    const auto key = chord & ~kKeyModifiers;
+    return key < m_key_down.size() && chord != 0u && m_key_down[key] == chord;
+}
+
 Str ScancodeName(u32 scancode) {
 #ifdef ENGINE_HAS_SDL3
     if (const char* name = SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode)); name != nullptr && *name != '\0') {
@@ -269,13 +294,9 @@ Str ScancodeName(u32 scancode) {
 u32 ScancodeFromName(StrView name) {
     if (name.empty()) return 0u;
     if (name.starts_with("Key#")) {
-        constexpr u32 kDecimalRadix = 10u;
-        u32 value = 0u;
-        for (char c : name.substr(4u)) {
-            if (c < '0' || c > '9') return 0u;
-            value = value * kDecimalRadix + static_cast<u32>(c - '0');
-        }
-        return value;
+        name.remove_prefix(StrView{"Key#"}.size());
+        const auto value = core::ParseIntegerExact<u32>(name);
+        return (value && *value < kMaxScancodes) ? *value : 0u;
     }
 #ifdef ENGINE_HAS_SDL3
     const Str owned{name};

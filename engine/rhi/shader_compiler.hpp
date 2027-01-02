@@ -62,6 +62,10 @@ struct CompiledShader {
     bool from_cache = false;
 };
 
+// Overrides may drop unused inputs, but cannot change a binding or the outputs consumed by later stages.
+[[nodiscard]] Expected<void, Str> ValidateShaderOverride(const CompiledShader& original,
+                                                         const CompiledShader& candidate);
+
 // Content-hashed shader/PSO disk cache with optional IFileWatcher hot-reload invalidation.
 class ShaderCache {
 public:

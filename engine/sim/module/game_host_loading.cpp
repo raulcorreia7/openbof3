@@ -234,7 +234,8 @@ bool GameHost::OpenShadowLibrary(StrView shadow_path, StrView resolved_source, c
     return true;
 }
 
-bool GameHost::ActivateLoadedModule(ResolvedModule&& mod, Activation activation, const HandoverState* handover) {
+bool GameHost::ActivateLoadedModule(ResolvedModule&& mod, Activation activation, const HandoverState* handover,
+                                    ResolvedModule* previous) {
     const bool is_reload = activation != Activation::Load;
     m_dynlib = std::move(mod.lib);
     m_shadow_path = std::move(mod.shadow);
@@ -270,6 +271,13 @@ bool GameHost::ActivateLoadedModule(ResolvedModule&& mod, Activation activation,
         return abort_activation("game module deserialize_state returned false", true);
     }
 
+    // Keep the previous image mapped through deserialization. Neither its code nor a candidate's
+    // callbacks may survive a successful commit to the new generation.
+    if (previous != nullptr) {
+        previous->lib.Close();
+        const auto& image = previous->shadow.empty() ? previous->resolved_source : previous->shadow;
+        if (IsLibraryMapped(image)) return abort_activation("previous game module is still mapped", true);
+    }
     internal::PopStaging(staging);
     internal::CommitStaging(staging, m_runtime);
     m_module_active = true;
@@ -343,7 +351,7 @@ void GameHost::Unload() {
     if (m_runtime.Dispatching()) return;
     if (!IsLoaded() && !m_dynlib.IsLoaded() && m_shadow_dir.empty()) return;
 
-    QuiesceAndSnapshot(false);
+    (void)SuspendModule(nullptr);
     m_runtime.Bridge().frame.auras.count = 0u;
 
     m_dynlib.Close();

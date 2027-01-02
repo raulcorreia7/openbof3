@@ -30,7 +30,7 @@ struct Options : sim::GameplayCliOptions {
     Str adapter = DEFAULT_ADAPTER_PATH;
     Str disc, disc_url, vfs_url, profile, config, pcm_out, log_file,
         log_level = "info", movie, font, lang, shader_dir, cook_pack, compare_golden, ui_backend, ui_document,
-        renderer = "auto", preset, vsync = "adaptive", trace_file, frametime_log, update_dir;
+        watch_game, renderer = "auto", preset, vsync = "adaptive", trace_file, frametime_log, update_dir;
     Str input_script, record_input, mcr_file, load_save, load_snapshot, save_snapshot, digest_log, crash_dir,
         replay_crash_dir, dev_script, dev_report;
     std::vector<Str> packs;
@@ -45,6 +45,7 @@ struct Options : sim::GameplayCliOptions {
     bool capture_only = false;
     bool fluid = false;
     bool dev_mode = false;
+    bool hot_reload = false;
     bool dev_ipc = false;
     bool editor = false;
     bool gpu_debug = false;

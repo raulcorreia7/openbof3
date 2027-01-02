@@ -63,8 +63,6 @@ struct ExtraSceneShaderBlobs {
     std::vector<byte> frag_aura_seed_actor{};
     std::vector<byte> frag_aura_field{};
     std::vector<byte> frag_aura_resolve{};
-    std::vector<byte> slang_light_composite{};
-    std::vector<byte> slang_shadow_map_pbr{};
 };
 
 [[nodiscard]] SceneShaderSources BuildSceneShaderSources(PresentationFilter filter);

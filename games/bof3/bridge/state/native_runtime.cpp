@@ -532,6 +532,13 @@ u16 ReadObservedArea() noexcept {
     return g_GameArea.area_id;
 }
 
+bool AcceptsFieldInput() noexcept {
+    constexpr u32 kBlocked = u32{GAME_FLAG_MENU_LOCK} | u32{GAME_FLAG_SCRIPT_ACTIVE};
+    constexpr u32 kBusy = u32{AREA_WALK_BUSY_ALL} | u32{AREA_WALK_MENU_ACTIVE};
+    return g_SysThreads[0].entry == Game_UpdateMain && g_GameMode == GAME_MODE_FIELD &&
+           (g_Game.flags & kBlocked) == 0u && (g_Game.walk_flags & kBusy) == 0u;
+}
+
 ScenePhase ReadScenePhase() noexcept {
     constexpr u16 kDevRoomAreaId = 190u;
     if (g_SysThreads[0].entry != Game_UpdateMain) return ScenePhase::BootOrFrontend;

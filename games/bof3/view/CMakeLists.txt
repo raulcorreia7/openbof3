@@ -16,6 +16,7 @@ add_library(bof3_view STATIC
 	modern_state_codec.cpp
 )
 add_library(bof3::view ALIAS bof3_view)
+engine_enable_pch(bof3_view scene_projector.hpp)
 target_compile_features(bof3_view PUBLIC cxx_std_23)
 set_target_properties(bof3_view PROPERTIES POSITION_INDEPENDENT_CODE ON)
 

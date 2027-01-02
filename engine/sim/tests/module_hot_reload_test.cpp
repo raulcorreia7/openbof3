@@ -99,12 +99,16 @@ TEST_CASE("module_hot_reload: flat_c_abi_state_handover_pod_events_and_rollback"
     watch.TickFrames(3);
     watch.ExpectPing(2, 1u, 135, 3u);
 
-    // Failed reload onto bad-ABI rolls back cleanly to rev1 with versioned state restored.
+    // A bad export or ABI must never quiesce the current game or re-fire a load event.
+    const auto* original = host.ModuleApi();
+    CHECK_FALSE(host.ReloadDynamic(TEST_MODULE_V2_PATH, "MissingGameEntry"));
+    CHECK(host.ModuleApi() == original);
     CHECK_FALSE(host.ReloadDynamic(TEST_MODULE_BAD_ABI_PATH));
     REQUIRE(host.IsLoaded());
     CHECK(host.ActiveGameId() == "contract.module.rev1");
     CHECK(host.ReloadGeneration() == 1u);
-    CHECK(generations == std::vector<u64>{1, 1});
+    CHECK(generations == std::vector<u64>{1});
+    CHECK(host.ModuleApi() == original);
     watch.ExpectPing(1, 1u, 145, 3u);
 
     // Live shadow-copy hot-reload rev1 -> rev2 migrates all 64 unit records (schema 1 -> 2).
@@ -114,7 +118,7 @@ TEST_CASE("module_hot_reload: flat_c_abi_state_handover_pod_events_and_rollback"
     CHECK(GameHost::IsLibraryMapped(host.ShadowPath()));
     CHECK(host.ActiveGameId() == "contract.module.rev2");
     CHECK(host.ReloadGeneration() == 2u);
-    CHECK(generations == std::vector<u64>{1, 1, 2});
+    CHECK(generations == std::vector<u64>{1, 2});
 
     host.Tick(1.0 / 60.0);
     host.Tick(1.0 / 60.0);
@@ -165,7 +169,7 @@ TEST_CASE("module_hot_reload: same_path_rollback_and_invalid_module_recovery") {
     watch.TickFrames(3);
     watch.ExpectPing(2, 1u, 135, 3u);
 
-    // Same-path bad-ABI overwrite -> poll_hot_reload rolls back atomically.
+    // The source may change in place without invalidating the live shadow.
     std::filesystem::copy_file(TEST_MODULE_BAD_ABI_PATH, live_path, std::filesystem::copy_options::overwrite_existing,
                                ec);
     REQUIRE(!ec);
@@ -180,7 +184,7 @@ TEST_CASE("module_hot_reload: same_path_rollback_and_invalid_module_recovery") {
     CHECK(host.ShadowPath() == rev1_shadow);
     watch.ExpectPing(1, 1u, 145, 3u);
 
-    // Non-ELF and truncated ELF bytes at same path are rejected and rolled back.
+    // Reject partial writes before the active instance is disturbed.
     fixtures::WriteTextFile(live_path, "definitely not a shared object");
     CHECK_FALSE(host.ReloadDynamic(live_path.string()));
     CHECK(host.ActiveGameId() == "contract.module.rev1");
@@ -200,7 +204,7 @@ TEST_CASE("module_hot_reload: same_path_rollback_and_invalid_module_recovery") {
     REQUIRE(host.ReloadDynamic(live_path.string()));
     const f64 reload_ms =
         std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - reload_start).count();
-    CHECK_MESSAGE(reload_ms < 50.0, "F5 hot-reload exceeded 50 ms budget: " << reload_ms << " ms");
+    CHECK_MESSAGE(reload_ms < 50.0, "Game hot reload exceeded 50 ms budget: " << reload_ms << " ms");
     CHECK(host.ActiveGameId() == "contract.module.rev2");
     CHECK(host.ReloadGeneration() == gen + 1u);
     CHECK_FALSE(GameHost::IsLibraryMapped(rev1_shadow));
@@ -229,6 +233,10 @@ TEST_CASE("module_hot_reload: direct_load_skips_shadow_copy_until_reload") {
     CHECK(host.ShadowPath().empty());
     CHECK(std::filesystem::exists(TEST_MODULE_V1_PATH));
 
+    REQUIRE(host.RestartDynamic());
+    CHECK(host.ReloadGeneration() == 2u);
+    CHECK(host.ActiveGameId() == "contract.module.rev1");
+    CHECK_FALSE(host.ShadowPath().empty());
     REQUIRE(host.ReloadDynamic(TEST_MODULE_V2_PATH));
     CHECK(host.ActiveGameId() == "contract.module.rev2");
     REQUIRE_FALSE(host.ShadowPath().empty());

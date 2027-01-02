@@ -34,16 +34,14 @@ export interface RuntimeReadyState {
 export async function waitForRuntimeReady(options: RuntimeReadyOptions): Promise<RuntimeReadyState> {
   await options.runtimeInit;
   if (options.idbfsReady) {
-    await options.idbfsReady;
-    return { idbfsReady: true };
+    return { idbfsReady: (await options.idbfsReady) !== false };
   }
   if (!options.idbfsMounted || typeof options.fs?.syncfs !== "function") {
     return { idbfsReady: false };
   }
-  await new Promise<void>((resolve) => {
-    options.fs!.syncfs!(true, () => resolve());
+  return new Promise((resolve) => {
+    options.fs!.syncfs!(true, (error) => resolve({ idbfsReady: !error }));
   });
-  return { idbfsReady: true };
 }
 
 export interface RuntimeReadyGate {
@@ -76,7 +74,8 @@ type CcallType = "number" | "string" | null;
 
 interface RawWebWasmModule {
   FS: EmscriptenWebFS;
-  __idbfsReady?: Promise<unknown>;
+  __idbfsReady?: Promise<boolean>;
+  __idbfsSaved?: Promise<boolean>;
   HEAPF32?: Float32Array;
   HEAPU32?: Uint32Array;
   UTF8ToString(ptr: number): string;
@@ -118,13 +117,13 @@ export interface WebHostBindings {
   setBackend(name: RendererKind, wgslReady: boolean): void;
   pushInput(mask: number): void;
   stepTicks(ticks: number): void;
-  syncSaves(): void;
+  syncSaves(): Promise<boolean>;
   statusJson(): string;
   renderToWebGpu(presenter: WebGpuFramePresenter): boolean;
   dispatchEmbed(json: string): string;
   execDevCommand(command: string): string;
   reset(): boolean;
-  quickSave(slot: number): boolean;
+  quickSave(slot: number): Promise<"saved" | "session" | "unavailable">;
   quickLoad(slot: number): boolean;
   setMuted(muted: boolean): boolean;
   setPaused(paused: boolean): boolean;
@@ -215,13 +214,24 @@ function callString(raw: RawWebWasmModule, ident: string, arg: string, fallbackJ
   }
 }
 
-function callSlot(fn: ((slot: number) => number) | undefined, slot: number): boolean {
-  return fn ? fn(slot) === 1 : false;
+function bindSaveSlots(raw: RawWebWasmModule): Pick<WebHostBindings, "syncSaves" | "quickSave" | "quickLoad"> {
+  return {
+    async syncSaves() {
+      raw._host_web_sync_saves();
+      return (await raw.__idbfsSaved) === true;
+    },
+    async quickSave(slot) {
+      if (raw._host_web_quick_save?.(slot) !== 1) return "unavailable";
+      return (await raw.__idbfsSaved) ? "saved" : "session";
+    },
+    quickLoad: (slot) => raw._host_web_quick_load?.(slot) === 1,
+  };
 }
 
 export function bindWasmModule(raw: RawWebWasmModule): WebHostBindings {
   return {
     FS: raw.FS,
+    ...bindSaveSlots(raw),
     init: (w, h) => raw._host_web_init(w, h),
     mountPackFile: (path) => raw.ccall("host_web_mount_pack_file", "number", ["string"], [path]) === 1,
     setBackend(name, wgslReady): void {
@@ -233,7 +243,6 @@ export function bindWasmModule(raw: RawWebWasmModule): WebHostBindings {
     },
     pushInput: (mask) => raw._host_web_push_input(mask),
     stepTicks: (ticks) => raw._host_web_step_ticks(ticks),
-    syncSaves: () => raw._host_web_sync_saves(),
     statusJson: () => raw.UTF8ToString(raw._host_web_status_json()),
     renderToWebGpu: (presenter) => renderFrame(raw, presenter),
     dispatchEmbed(json) {
@@ -248,8 +257,6 @@ export function bindWasmModule(raw: RawWebWasmModule): WebHostBindings {
       raw._host_web_reset?.();
       return typeof raw._host_web_reset === "function";
     },
-    quickSave: (slot) => callSlot(raw._host_web_quick_save, slot),
-    quickLoad: (slot) => callSlot(raw._host_web_quick_load, slot),
     setMuted(muted): boolean {
       raw._host_web_set_muted?.(muted ? 1 : 0);
       return typeof raw._host_web_set_muted === "function";

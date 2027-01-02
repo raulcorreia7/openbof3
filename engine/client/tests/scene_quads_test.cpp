@@ -3608,7 +3608,7 @@ void CheckCascadeCoverage(const ShadowCameraView& view, const WorldLightingState
     }
 }
 
-TEST_CASE("lighting_and_shadows_s3: 32/64 local lights, live 3D shadow atlas, and runtime slang hot-reload") {
+TEST_CASE("lighting_and_shadows_s3: 32/64 local lights and live 3D shadow atlas") {
     // 1. 32 and 64 local lights flow cleanly into WorldLightingState & UnifiedSceneHdUniforms without truncation.
     {
         SceneEnvironment env{};
@@ -3808,100 +3808,83 @@ TEST_CASE("lighting_and_shadows_s3: 32/64 local lights, live 3D shadow atlas, an
             CHECK(vanilla_img.width == 160u);
         }
     }
-
-    // 4. Runtime .slang hot-reload: slangc -> spirv-opt -> spirv-val, atomic rollback on error, and .spv fallback.
-    {
-        const fixtures::TemporaryDirectory tmp;
-        const std::filesystem::path shader_dir = tmp.Path() / "dev_shaders";
-        const std::filesystem::path slang_dir = shader_dir / "slang";
-        std::filesystem::create_directories(slang_dir);
-
-        const StrView valid_slang = R"slang(
-struct VsOut {
-    float4 pos : SV_Position;
-    float2 uv  : TEXCOORD0;
-};
-[shader("fragment")]
-float4 main(VsOut input) : SV_Target0 {
-    return float4(input.uv, 0.25, 1.0);
 }
-)slang";
-        const StrView invalid_slang = R"slang(
-[shader("fragment")]
-float4 main() : SV_Target0 {
-    return this_symbol_does_not_exist(1.0);
+
+TEST_CASE("renderer: reject incompatible shader resource and varying changes before pipeline creation") {
+    const fixtures::TemporaryDirectory tmp;
+    const auto path = tmp.Path() / "scene_present.frag";
+    rhi::ShaderCache cache{PathToUtf8(tmp.Path() / "cache")};
+    const auto compile = [&](StrView body, StrView reason) {
+        fixtures::WriteTextFile(path, Str{"#version 450\nlayout(location=0) out vec4 pixel;\n"} + Str{body});
+        Str message;
+        const auto candidate =
+            CompileSceneShaders(PresentationFilter::Nearest, cache, PathToUtf8(tmp.Path()), &message);
+        CAPTURE(message);
+        CHECK(candidate.has_value() == reason.empty());
+        CHECK(message.contains(reason));
+    };
+    compile("layout(set=2,binding=0) uniform sampler2D s; void main(){ pixel=texture(s,vec2(0)); }", {});
+    compile("layout(set=2,binding=7) uniform sampler2D s; void main(){ pixel=texture(s,vec2(0)); }", "binding 7");
+    compile("layout(set=2,binding=0) uniform samplerCube s; void main(){ pixel=texture(s,vec3(1)); }", "binding 0");
+    compile("layout(location=0) in vec3 v; void main(){ pixel=vec4(v,1); }", "location 0");
 }
-)slang";
 
-        const std::filesystem::path valid_path = slang_dir / "hot_probe.frag.slang";
-        {
-            std::ofstream out(valid_path, std::ios::binary | std::ios::trunc);
-            out.write(valid_slang.data(), static_cast<std::streamsize>(valid_slang.size()));
-        }
+TEST_CASE("renderer: live Slang swap preserves a working frame on failure and restores the original on removal") {
+    rhi::ShaderCache cache;
+    if (!cache.HasSlangCompiler()) return;
+    const fixtures::TemporaryDirectory tmp;
+    const auto shader_dir = PathToUtf8(tmp.Path());
+    const auto path = tmp.Path() / "slang" / "scene_present.frag.slang";
+    const auto spv = path.parent_path() / "scene_present.frag.spv";
+    constexpr StrView kValid = R"([shader("fragment")] float4 main() : SV_Target0 { return float4(1,0,0.5,1); })";
+    rhi::ShaderCompileRequest req{
+        .shader_id = "scene_present"_id,
+        .source_path = PathToUtf8(path),
+        .source_code = Str{kValid},
+        .target = rhi::ShaderTarget::SpirV,
+        .stage = rhi::ShaderStage::Fragment,
+        .language = rhi::ShaderLanguage::Slang,
+        .include_dir = PathToUtf8(path.parent_path()),
+        .spv_fallback_path = PathToUtf8(spv),
+    };
+    const auto compiled = cache.CompileOrLoad(req);
+    REQUIRE(compiled.has_value());
+    CHECK(compiled->ir_blob.size() >= 20u);
+    fixtures::WriteBinaryFile(spv, compiled->ir_blob);
+    rhi::ShaderCache offline;
+    offline.SetSlangCompilerPath("");
+    CHECK_FALSE(offline.HasSlangCompiler());
+    const auto fallback = offline.CompileOrLoad(req);
+    REQUIRE(fallback.has_value());
+    CHECK(fallback->ir_blob == compiled->ir_blob);
 
-        rhi::ShaderCache cache;
-        if (cache.HasSlangCompiler()) {
-            const auto compiled = cache.CompileOrLoad(rhi::ShaderCompileRequest{
-                .shader_id = "hot_probe"_id,
-                .source_path = valid_path.string(),
-                .source_code = Str{valid_slang},
-                .entry_point = "main",
-                .target = rhi::ShaderTarget::SpirV,
-                .stage = rhi::ShaderStage::Fragment,
-                .language = rhi::ShaderLanguage::Slang,
-                .include_dir = slang_dir.string(),
-            });
-            REQUIRE(compiled.has_value());
-            CHECK(compiled->ir_blob.size() >= 20u);
-
-            // Write compiled .spv beside the .slang file and verify cached .spv fallback when slangc is absent.
-            const std::filesystem::path spv_path = slang_dir / "hot_probe.frag.spv";
-            {
-                std::ofstream spv_out(spv_path, std::ios::binary | std::ios::trunc);
-                spv_out.write(reinterpret_cast<const char*>(compiled->ir_blob.data()),
-                              static_cast<std::streamsize>(compiled->ir_blob.size()));
-            }
-            rhi::ShaderCache fallback_cache;
-            fallback_cache.SetSlangCompilerPath("");
-            CHECK_FALSE(fallback_cache.HasSlangCompiler());
-            const auto fallback = fallback_cache.CompileOrLoad(rhi::ShaderCompileRequest{
-                .shader_id = "hot_probe_fb"_id,
-                .source_path = valid_path.string(),
-                .source_code = Str{valid_slang},
-                .entry_point = "main",
-                .target = rhi::ShaderTarget::SpirV,
-                .stage = rhi::ShaderStage::Fragment,
-                .language = rhi::ShaderLanguage::Slang,
-                .include_dir = slang_dir.string(),
-                .spv_fallback_path = spv_path.string(),
-            });
-            REQUIRE(fallback.has_value());
-            CHECK(fallback->ir_blob == compiled->ir_blob);
-
-            // Renderer --shader-dir hot-reload + atomic rollback on invalid .slang edit.
-            Renderer r;
-            if (r.Open(nullptr, nullptr, PresentationFilter::Nearest, shader_dir.string().c_str())) {
-                const u64 before_ok = r.ShaderReloadCount();
-                CHECK(r.ReloadShaders(shader_dir.string().c_str()));
-                CHECK(r.ShaderReloadCount() == before_ok + 1u);
-                CHECK(r.LastShaderError().empty());
-
-                // Corrupt the .slang file; ReloadShaders() must fail and atomically preserve live pipelines.
-                {
-                    std::ofstream bad_out(valid_path, std::ios::binary | std::ios::trunc);
-                    bad_out.write(invalid_slang.data(), static_cast<std::streamsize>(invalid_slang.size()));
-                }
-                const u64 before_fail = r.ShaderReloadCount();
-                CHECK_FALSE(r.ReloadShaders(shader_dir.string().c_str()));
-                CHECK(r.ShaderReloadCount() == before_fail);
-                CHECK_FALSE(r.LastShaderError().empty());
-
-                RenderFrameOutput frame{};
-                frame.quads.push_back({.x = 0.0f, .y = 0.0f, .w = 1.0f, .h = 1.0f, .rgba = {0.2f, 0.5f, 0.8f, 1.0f}});
-                CHECK(r.Draw(frame, 160u, 120u));
-            }
-        }
+    Renderer renderer;
+    if (!renderer.Open(nullptr, nullptr, PresentationFilter::Nearest, shader_dir.c_str())) return;
+    RenderFrameOutput frame{};
+    frame.images.push_back({0, 0, 1, 1, 1u, 1u, {byte{0}, byte{64}, byte{255}, byte{255}}, kLayerBg});
+    const auto capture = [&] { return CaptureFrame(renderer, tmp, "output.png", frame).rgba8; };
+    const auto baseline = capture();
+    const u64 initial = renderer.ShaderReloadCount();
+    fixtures::WriteTextFile(path, kValid);
+    REQUIRE(renderer.ReloadShaders());
+    const auto edited = capture();
+    CHECK(edited != baseline);
+    CHECK(renderer.LastShaderError().empty());
+    for (
+        const StrView invalid : {
+            R"([shader("fragment")] float4 main() : SV_Target0 { return missing(); })",
+            R"([[vk::binding(7,2)]] Sampler2D s; [shader("fragment")] float4 main() : SV_Target0 {return s.Load(int3(0));})",
+        }) {
+        fixtures::WriteTextFile(path, invalid);
+        REQUIRE_FALSE(renderer.ReloadShaders());
+        CHECK(renderer.ShaderReloadCount() == initial + 1u);
+        CHECK_FALSE(renderer.LastShaderError().empty());
+        CHECK(capture() == edited);
     }
+    REQUIRE(std::filesystem::remove(path));
+    REQUIRE(renderer.ReloadShaders());
+    CHECK(renderer.ShaderReloadCount() == initial + 2u);
+    CHECK(capture() == baseline);
 }
 
 void CheckAuraPresentation() {

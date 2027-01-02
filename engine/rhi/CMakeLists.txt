@@ -7,7 +7,7 @@ if(ENGINE_BUILD_CLIENT AND ENABLE_SLANG)
 		SOURCES shader_compiler.cpp
 		HEADERS shader_compiler.hpp
 		PUBLIC_LIBS engine::core
-		PRIVATE_LIBS engine::platform_os PkgConfig::ENGINE_SHADERC
+		PRIVATE_LIBS engine::platform_host PkgConfig::ENGINE_SHADERC
 	)
 endif()
 

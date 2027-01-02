@@ -71,6 +71,8 @@ interface WebSmokeModule {
   _host_web_push_input: (mask: number) => void;
   _host_web_step_ticks: (ticks: number) => void;
   _host_web_reset?: () => void;
+  _host_web_quick_save: (slot: number) => number;
+  _host_web_quick_load: (slot: number) => number;
   _host_web_sync_saves: () => void;
   _host_web_status_json: () => number;
   _host_web_shutdown: () => void;
@@ -167,7 +169,8 @@ mod._host_web_push_input(0x15);
 mod._host_web_step_ticks(120);
 mod._host_web_sync_saves();
 
-const status = JSON.parse(mod.UTF8ToString(mod._host_web_status_json())) as WebSmokeStatus;
+const readStatus = () => JSON.parse(mod.UTF8ToString(mod._host_web_status_json())) as WebSmokeStatus;
+const status = readStatus();
 assert.equal(status.backend, "webgl2", `unexpected backend: ${status.backend}`);
 assert.equal(status.ticks, 120, `expected 120 ticks, got ${status.ticks}`);
 assert.ok(status.packs_mounted >= 1, `expected packs_mounted >= 1, got ${status.packs_mounted}`);
@@ -181,9 +184,24 @@ assert.ok((status.vertices ?? 0) > 0, `expected projected vertices > 0, got ${st
 assert.ok((status.draw_calls ?? 0) > 0, `expected draw_calls > 0, got ${status.draw_calls}`);
 assert.match(status.digest ?? "", /^[0-9a-f]{64}$/, `expected 64-hex SHA-256 digest, got ${status.digest}`);
 
+assert.equal(mod._host_web_quick_save(1), 1, "quick save did not commit before returning");
+const enterMenu = () => {
+  mod._host_web_push_input(0x40);
+  mod._host_web_step_ticks(1);
+  return readStatus();
+};
+const menu = enterMenu();
+assert.equal(menu.ticks, status.ticks + 1);
+assert.equal(menu.phase, "menu");
+assert.equal(mod._host_web_quick_load(1), 1, "quick save was not immediately readable");
+const loaded = readStatus();
+assert.equal(loaded.ticks, status.ticks);
+assert.equal(loaded.digest, status.digest);
+assert.equal(enterMenu().digest, menu.digest, "restored input should reproduce the same menu transition");
+
 assert.equal(typeof mod._host_web_reset, "function", "missing _host_web_reset export");
 mod._host_web_reset();
-const resetStatus = JSON.parse(mod.UTF8ToString(mod._host_web_status_json())) as WebSmokeStatus;
+const resetStatus = readStatus();
 assert.equal(resetStatus.game_module_loaded, true, "game module unavailable after reset");
 assert.equal(resetStatus.ticks, 0, `expected ticks === 0 after host_web_reset(), got ${resetStatus.ticks}`);
 

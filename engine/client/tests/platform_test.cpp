@@ -3,6 +3,7 @@
 #include <engine/core/utf8.hpp>
 #include <engine/platform/os.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <doctest/doctest.h>
 #include <filesystem>
@@ -59,79 +60,185 @@ TEST_CASE("platform: frame schedule, RAM query, and module path resolution") {
     CHECK(ResolveDefaultModulePath(StrView{nul.data(), nul.size()}, core::PathToUtf8(program)).empty());
 }
 
-TEST_CASE("platform: Enhanced/PS1 default key layout, Escape isolation, and L2/R2/L3/R3/Select TOML round-trip") {
-    constexpr std::pair<u32, u32> kExpectedPs1[] = {
-        {82u, InputKeyUp},        {81u, InputKeyDown},       {80u, InputKeyLeft},        {79u, InputKeyRight},
-        {29u, InputKeyConfirm},   {27u, InputKeyCancel},     {4u, InputKeyAuxWest},      {22u, InputKeyAuxNorth},
-        {20u, InputKeyPrevious},  {26u, InputKeyNext},       {30u, InputKeyLeftTrigger}, {31u, InputKeyRightTrigger},
-        {32u, InputKeyLeftStick}, {33u, InputKeyRightStick}, {40u, InputKeyMenu},        {42u, InputKeySelect},
-        {41u, InputKeyEscape},    {9u, InputKeyAction},      {15u, InputKeyLeader},
+TEST_CASE("platform: shared defaults and exclusive modern and classic keyboard presets") {
+    using namespace platform;
+    constexpr std::pair<u32, u32> kShared[] = {
+        {82u, InputKeyUp},
+        {81u, InputKeyDown},
+        {80u, InputKeyLeft},
+        {79u, InputKeyRight},
+        {40u, InputKeyConfirm},
+        {44u, InputKeyConfirm},
+        {29u, InputKeyConfirm},
+        {42u, InputKeyCancel},
+        {27u, InputKeyCancel},
+        {225u, InputKeyDash},
+        {229u, InputKeyDash},
+        {12u, InputKeyPartyMenu},
+        {6u, InputKeyPartyMenu},
+        {9u, InputKeyAction},
+        {25u, InputKeyAction},
+        {20u, InputKeyPrevious},
+        {75u, InputKeyPrevious},
+        {78u, InputKeyNext},
+        {30u, InputKeyLeftTrigger},
+        {31u, InputKeyRightTrigger},
+        {32u, InputKeyLeftStick},
+        {33u, InputKeyRightStick},
+        {23u, InputKeyMenu},
+        {88u, InputKeyMenu},
+        {16u, InputKeySelect},
+        {49u, InputKeySelect},
+        {15u, InputKeyLeader},
+        {62u, InputKeySave},
+        {66u, InputKeyLoad},
+        {69u, InputKeyScreenshot},
+        {kKeyCtrl | 63u, InputKeyReload},
+        {kKeyCtrl | 64u, InputKeyReloadGame},
+        {67u, InputKeyMods},
+        {kKeyCtrl | 66u, InputKeyMods},
+        {kKeyCtrl | 68u, InputKeyDevOverlay},
+        {53u, InputKeyDevConsole},
+        {kKeyCtrl | kKeyShift | 6u, InputKeyDevConsole},
     };
-    InputActionMap map;
-    for (const auto& [sc, bit] : kExpectedPs1) CHECK(map.ActionMaskForKey(sc) == bit);
-    CHECK((InputActionMap::ActionName(InputKeyLeftTrigger) == "left_trigger" &&
-           InputActionMap::ActionName(InputKeyRightTrigger) == "right_trigger" &&
-           InputActionMap::ActionName(InputKeyLeftStick) == "left_stick" &&
-           InputActionMap::ActionName(InputKeyRightStick) == "right_stick" &&
-           InputActionMap::ActionName(InputKeySelect) == "select"));
-    InputActionMap restored;
-    REQUIRE(restored.LoadToml(map.SerializeToml()));
-    for (const auto& [sc, bit] : kExpectedPs1) CHECK(restored.ActionMaskForKey(sc) == bit);
+    constexpr std::pair<u32, Shortcut> kHost[] = {
+        {41u, Shortcut::Back},
+        {10u, Shortcut::Radial},
+        {58u, Shortcut::Controls},
+        {63u, Shortcut::Guide},
+        {68u, Shortcut::Fullscreen},
+        {kKeyAlt | 40u, Shortcut::Fullscreen},
+        {kKeyAlt | 61u, Shortcut::Quit},
+        {kKeyCtrl | 20u, Shortcut::Quit},
+        {kKeyCtrl | 67u, Shortcut::Profiler},
+        {kKeyCtrl | 69u, Shortcut::Editor},
+        {kKeyAlt | 30u, Shortcut::Station1},
+        {kKeyAlt | 38u, Shortcut::Station9},
+    };
+    CHECK(ShortcutForKey(InputActionMap::ScancodeFromName("Alt+Enter")) == Shortcut::Fullscreen);
+    for (const auto profile : {InputProfile::Default, InputProfile::Classic}) {
+        InputActionMap map;
+        map.ResetDefaults(profile);
+        const bool classic = profile == InputProfile::Classic;
+        CHECK(map.ActionMaskForKey(26u) == (classic ? InputKeyNext : InputKeyUp));
+        CHECK(map.ActionMaskForKey(22u) == (classic ? InputKeyAction : InputKeyDown));
+        CHECK(map.ActionMaskForKey(4u) == (classic ? InputKeyPartyMenu : InputKeyLeft));
+        CHECK(map.ActionMaskForKey(7u) == (classic ? InputKeyNone : InputKeyRight));
+        CHECK(map.ActionMaskForKey(19u) == (classic ? InputKeyMenu : InputKeyPause));
+        CHECK(map.ActionMaskForKey(InputActionMap::ScancodeFromName("Enter")) == InputKeyConfirm);
+        CHECK(map.ActionMaskForKey(InputActionMap::ScancodeFromName("LShift")) == InputKeyDash);
+        CHECK(map.ActionMaskForKey(InputActionMap::ScancodeFromName("NumpadEnter")) == InputKeyMenu);
+        for (const auto& [sc, bit] : kShared) CHECK(map.ActionMaskForKey(sc) == bit);
+        for (const auto& [sc, command] : kHost) CHECK(ShortcutForKey(sc) == command);
+        InputActionMap restored;
+        REQUIRE(restored.ApplyOverrides(map.SerializeToml()));
+        for (const auto& [code, action] : map.KeyBindings()) {
+            CHECK(std::ranges::count(map.KeyBindings(), code, &std::pair<u32, u32>::first) == 1);
+            CHECK(ShortcutForKey(code) == Shortcut::None);
+            CHECK(restored.ActionMaskForKey(code) == action);
+        }
+        for (const auto& [button, action] : map.GamepadBindings()) {
+            CHECK(std::ranges::count(map.GamepadBindings(), button, &std::pair<u32, u32>::first) == 1);
+            CHECK(restored.ActionMaskForGamepadButton(button) == action);
+        }
+    }
 }
 
-TEST_CASE("platform: input action map rebind, eviction, host playback/mods keys, and TOML round-trip") {
+TEST_CASE("platform: printed labels follow the confirm button, camera and recovery chords stay separate") {
+    using Button = platform::GamepadButton;
+    using Label = platform::GamepadLabel;
+    using Glyph = sim::InputActionGlyph;
+    const auto mask = [](Button button) { return core::u64{1u} << static_cast<u32>(button); };
+    InputActionMap map;
+    const auto confirm = [&](Label label) {
+        return sim::ResolveButtonGlyph(map.GlyphFamily(label), Glyph::Confirm).text;
+    };
+    CHECK(confirm(Label::A) == "A");
+    CHECK(confirm(Label::B) == "B");
+    CHECK(confirm(Label::Cross) == "X");
+    map.SetSwapConfirmCancel(true);
+    CHECK(confirm(Label::A) == "B");
+    CHECK(confirm(Label::B) == "A");
+    CHECK(confirm(Label::Cross) == "O");
+    GamepadSampler sampler;
+    platform::RawGamepadState pad{};
+    pad.buttons_down_mask = mask(Button::East);
+    pad.right_stick.x = -1.0f;
+    pad.left_trigger = 0.25f;
+    pad.right_trigger = 0.26f;
+    const auto frame = sampler.Sample(pad, {}, map, 0.0);
+    CHECK(frame.held == (InputKeyConfirm | InputKeyRightTrigger));
+    CHECK(frame.look.x == -1.0f);
+    pad = {};
+    pad.buttons_down_mask = mask(Button::Start) | mask(Button::Back);
+    const auto first = sampler.Sample(pad, {}, map, 0.25);
+    CHECK(first.shortcut == Shortcut::Controls);
+    CHECK(first.held == 0u);
+    CHECK(sampler.Sample(pad, {}, map, 0.75).shortcut == Shortcut::HostMenu);
+    CHECK(sampler.Sample(pad, {}, map, 1.0).shortcut == Shortcut::None);
+    pad.buttons_down_mask = mask(Button::Start);
+    CHECK(sampler.Sample(pad, {}, map, 0.0).held == 0u);
+    pad.buttons_down_mask = mask(Button::LeftStick) | mask(Button::RightStick);
+    CHECK(sampler.Sample(pad, {}, map, 0.0).shortcut == Shortcut::HostMenu);
+    pad.buttons_down_mask = mask(Button::Back) | mask(Button::North);
+    CHECK(sampler.Sample(pad, {}, map, 0.0).shortcut == Shortcut::Guide);
+}
+
+TEST_CASE("platform: rebinding replaces aliases and evicts any previous owner") {
     InputActionMap map;
     CHECK(((map.ActionMaskForKey(29u) & InputKeyConfirm) != 0u && (map.ActionMaskForKey(9u) & InputKeyAction) != 0u));
 
-    map.RebindPrimaryKey(InputKeyConfirm, 13u);
+    REQUIRE(map.BindKey(InputKeyConfirm, 13u));
     CHECK(((map.ActionMaskForKey(13u) & InputKeyConfirm) != 0u && (map.ActionMaskForKey(29u) & InputKeyConfirm) == 0u));
-    map.RebindPrimaryKey(InputKeyAction, 13u);
+    REQUIRE(map.BindKey(InputKeyAction, 13u));
     CHECK(((map.ActionMaskForKey(13u) & InputKeyAction) != 0u && (map.ActionMaskForKey(13u) & InputKeyConfirm) == 0u));
 
-    map.RebindPrimaryKey(InputKeyCancel, 49u); // Backslash escaping in TOML.
+    REQUIRE(map.BindKey(InputKeyCancel, 49u)); // Backslash escaping in TOML.
     InputActionMap restored;
-    REQUIRE(restored.LoadToml(map.SerializeToml()));
+    REQUIRE(restored.ApplyOverrides(map.SerializeToml()));
     CHECK((restored.ActionMaskForKey(49u) == InputKeyCancel &&
            restored.ActionMaskForKey(13u) == map.ActionMaskForKey(13u)));
-    CHECK_FALSE(restored.LoadToml("[keyboard]\nconfirm = []\nconfirm = [\"Z\"]"));
+    CHECK_FALSE(restored.ApplyOverrides("[keyboard]\nconfirm = []\nconfirm = [\"Z\"]"));
     CHECK(restored.ActionMaskForKey(13u) == InputKeyAction);
     restored.ResetDefaults();
     CHECK((restored.ActionMaskForKey(29u) & InputKeyConfirm) != 0u);
+}
 
-    // Host playback controls & mods key isolation.
+TEST_CASE("platform: invalid controls reject both device changes atomically") {
+    InputActionMap map;
+    const auto original = map.SerializeToml();
+    CHECK_FALSE(map.BindKey(InputKeyConfirm, InputActionMap::ScancodeFromName("Escape")));
+    for (const auto* bad : {"Escape", "F6", "Ctrl+F10", "Key#512", "Key#4294967336", "Key#", "Key#40z"}) {
+        const auto result = map.ApplyOverrides(Str{"[keyboard]\nconfirm = [\""} + bad + "\"]");
+        REQUIRE_FALSE(result);
+        CHECK(result.error().contains(bad));
+    }
+    CHECK_FALSE(map.ApplyOverrides("[keyboard]\nconfirm = [\"J\"]\ncancel = [\"J\"]"));
+    CHECK_FALSE(
+        map.ApplyOverrides("[keyboard]\nconfirm = [\"J\"]\n[gamepad]\nconfirm = [\"east\"]\ncancel = [\"east\"]"));
+    CHECK(map.SerializeToml() == original);
+}
+
+TEST_CASE("platform: host controls stay isolated when loading partial overrides") {
     InputActionMap host;
     CHECK((InputKeyPause == (1u << 25u) && InputKeyFrameStep == (1u << 26u) && InputKeyFastForward == (1u << 27u) &&
            InputKeyScreenshot == (1u << 28u) && InputKeyMods == (1u << 29u)));
     CHECK((host.ActionName(InputKeyPause) == "pause" && host.ActionName(InputKeyFrameStep) == "frame_step" &&
            host.ActionName(InputKeyFastForward) == "fast_forward" &&
            host.ActionName(InputKeyScreenshot) == "screenshot" && host.ActionName(InputKeyMods) == "mods"));
-    CHECK(((host.ActionMaskForKey(19u) & InputKeyPause) != 0u &&
-           (host.ActionMaskForKey(55u) & InputKeyFrameStep) != 0u &&
-           (host.ActionMaskForKey(225u) & InputKeyFastForward) != 0u &&
-           (host.ActionMaskForKey(69u) & InputKeyScreenshot) != 0u && host.ActionMaskForKey(62u) == InputKeySave &&
-           host.ActionMaskForKey(63u) == InputKeyReload && host.ActionMaskForKey(64u) == InputKeyReloadGame &&
-           host.ActionMaskForKey(67u) == InputKeyMods));
-    for (const auto& [sc, bit] : host.KeyBindings())
-        if (sc == 67u) CHECK(bit == InputKeyMods);
     for (const auto& [bit, name] : host.SummaryLabels()) {
-        (void)name;
         CHECK(bit != InputKeyMods);
+        CHECK_FALSE(name.empty());
     }
-
-    InputActionMap round;
-    REQUIRE(round.LoadToml(host.SerializeToml()));
-    CHECK((round.ActionMaskForKey(62u) == InputKeySave && round.ActionMaskForKey(63u) == InputKeyReload &&
-           round.ActionMaskForKey(64u) == InputKeyReloadGame && round.ActionMaskForKey(67u) == InputKeyMods));
-
-    REQUIRE(host.LoadToml("[keyboard]\nconfirm = [\"Key#40\"]\n"));
+    REQUIRE(host.ApplyOverrides("[keyboard]\nconfirm = [\"Key#40\"]\n"));
     CHECK(((host.ActionMaskForKey(19u) & InputKeyPause) != 0u && host.ActionMaskForKey(62u) == InputKeySave &&
            host.ActionMaskForKey(67u) == InputKeyMods));
-    REQUIRE(host.LoadToml(
+    REQUIRE(host.ApplyOverrides(
         "[keyboard]\npause = [\"Key#70\"]\nframe_step = []\nfast_forward = [\"Key#71\"]\nscreenshot = [\"Key#72\"]\n"));
     CHECK((host.ActionMaskForKey(70u) == InputKeyPause && host.ActionMaskForKey(71u) == InputKeyFastForward &&
            host.ActionMaskForKey(72u) == InputKeyScreenshot && host.ActionMaskForKey(19u) == InputKeyNone &&
            host.ActionMaskForKey(55u) == InputKeyNone));
-    host.RebindPrimaryKey(InputKeyPause, 73u);
+    REQUIRE(host.BindKey(InputKeyPause, 73u));
     CHECK((host.ActionMaskForKey(73u) == InputKeyPause && host.ActionMaskForKey(70u) == InputKeyNone));
 }
 

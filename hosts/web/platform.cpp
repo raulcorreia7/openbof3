@@ -30,49 +30,39 @@ void InstallConsoleLogSink() noexcept {
     });
 }
 
-bool MountIdbfsSaves() noexcept {
+bool SyncSaveStorage(SaveSync operation) noexcept {
+    // IDBFS syncs the entire mount. Writes wait for hydration and the previous transaction.
     // clang-format off
-    const int mounted = EM_ASM_INT({
-        try {
-            if (!FS.analyzePath('/saves').exists) {
-                FS.mkdir('/saves');
-            }
-            if (typeof IDBFS !== 'undefined' && typeof indexedDB !== 'undefined') {
+    return EM_ASM_INT({
+        const sync = function(populate) {
+            return new Promise(function(resolve, reject) {
+                FS.syncfs(populate, function(err) {
+                    if (err) reject(err);
+                    else resolve(true);
+                });
+            }).catch(function(err) {
+                console.warn('Engine IDBFS sync failed:', err);
+                return false;
+            });
+        };
+        if ($0) {
+            try {
+                if (!FS.analyzePath('/saves').exists) FS.mkdir('/saves');
+                if (typeof IDBFS === 'undefined' || typeof indexedDB === 'undefined') return 0;
                 FS.mount(IDBFS, {}, '/saves');
-                Module.__idbfsReady = new Promise(function(resolve) {
-                    FS.syncfs(true, function(err) {
-                        if (err && typeof console !== 'undefined') {
-                            console.warn('Engine IDBFS initial sync failed:', err);
-                        }
-                        resolve();
-                    });
-                });
-                return 1;
+                Module.__idbfsReady = sync(true);
+            } catch (e) {
+                return 0;
             }
-        } catch (e) {
-            return 0;
+        } else {
+            if (!Module.__idbfsReady) return 0;
+            const prior = Promise.all([Module.__idbfsReady, Module.__idbfsSaved]);
+            Module.__idbfsSaved = prior.then(function([hydrated]) {
+                return hydrated && sync(false);
+            });
         }
-        return 0;
-    });
-    // clang-format on
-    return mounted != 0;
-}
-
-void SyncIdbfsSaves() noexcept {
-    // clang-format off
-    EM_ASM({
-        try {
-            if (typeof IDBFS !== 'undefined' && typeof indexedDB !== 'undefined') {
-                FS.syncfs(false, function(err) {
-                    if (err && typeof console !== 'undefined') {
-                        console.warn('Engine IDBFS persist failed:', err);
-                    }
-                });
-            }
-        } catch (e) {
-            if (typeof console !== 'undefined') console.warn('Engine IDBFS sync error:', e);
-        }
-    });
+        return 1;
+    }, operation == SaveSync::Load) != 0;
     // clang-format on
 }
 
@@ -90,7 +80,7 @@ bool DetectWebGpuSupport() noexcept {
 }
 
 void StartMainLoop(FrameCallback callback, void* user_data) noexcept {
-    emscripten_set_main_loop_arg(callback, user_data, 0, 0);
+    emscripten_set_main_loop_arg(callback, user_data, 0, false);
 }
 
 void StopMainLoop() noexcept {

@@ -140,6 +140,36 @@ TEST_CASE("platform::FileWatcher Win32 notify parser bounds checks and overflow 
 }
 
 #ifdef ENGINE_HAS_SDL3
+TEST_CASE("platform::SdlWindowHost owns the initial modifier chord through repeat and release") {
+    platform::SdlWindowHost host;
+    REQUIRE(host.Initialize({}));
+    const auto press = [&](SDL_Scancode code, SDL_Keymod mod, bool repeat = false, bool down = true) {
+        SDL_Event event{};
+        event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        event.key.scancode = code;
+        event.key.down = down;
+        event.key.mod = mod;
+        event.key.repeat = repeat;
+        REQUIRE(SDL_PushEvent(&event));
+        host.PollEvents();
+    };
+    constexpr u32 kEditor = platform::kKeyCtrl | SDL_SCANCODE_F12;
+    press(SDL_SCANCODE_F12, SDL_KMOD_CTRL);
+    CHECK(host.IsChordDown(kEditor));
+    press(SDL_SCANCODE_F12, SDL_KMOD_NONE, true);
+    CHECK(host.IsChordDown(kEditor));
+    CHECK_FALSE(host.IsChordDown(SDL_SCANCODE_F12));
+    press(SDL_SCANCODE_F12, SDL_KMOD_NONE, false, false);
+    CHECK_FALSE(host.IsChordDown(kEditor));
+    press(SDL_SCANCODE_LSHIFT, SDL_KMOD_LSHIFT);
+    press(SDL_SCANCODE_W, SDL_KMOD_LSHIFT);
+    CHECK(host.IsChordDown(SDL_SCANCODE_LSHIFT));
+    CHECK(host.IsChordDown(SDL_SCANCODE_W));
+    press(SDL_SCANCODE_TAB, SDL_KMOD_LSHIFT);
+    CHECK_FALSE(host.IsChordDown(SDL_SCANCODE_LSHIFT));
+    CHECK(host.IsChordDown(platform::kKeyShift | SDL_SCANCODE_TAB));
+}
+
 TEST_CASE("platform::SdlWindowHost preserves key repeat policy and clears queued input on focus loss") {
     platform::SdlWindowHost host;
     REQUIRE(host.Initialize({}));
@@ -190,7 +220,7 @@ TEST_CASE("platform::SdlWindowHost preserves key repeat policy and clears queued
     CHECK(host.IsKeyDown(kReturn));
 }
 
-TEST_CASE("platform::SdlWindowHost lifecycle, resize, refcount, and virtual gamepad") {
+TEST_CASE("platform::SdlWindowHost lifecycle, resize, and refcount") {
     platform::SdlWindowHost host;
     REQUIRE(host.Initialize({.title = "Platform Host Test", .width = 640u, .height = 360u, .headless = false}));
     REQUIRE(host.NativeWindow() != nullptr);
@@ -224,7 +254,9 @@ TEST_CASE("platform::SdlWindowHost lifecycle, resize, refcount, and virtual game
         REQUIRE(SDL_WasInit(SDL_INIT_VIDEO) == SDL_INIT_VIDEO);
         CHECK(SDL_GetWindowID(static_cast<SDL_Window*>(second.NativeWindow())) != 0u);
     }
+}
 
+TEST_CASE("platform::SdlWindowHost switches input prompts without suppressing the next press as a reconnect") {
     platform::SdlWindowHost gp_host;
     REQUIRE(gp_host.Initialize({}));
     SDL_VirtualJoystickDesc jdesc;
@@ -235,6 +267,7 @@ TEST_CASE("platform::SdlWindowHost lifecycle, resize, refcount, and virtual game
     const auto id = SDL_AttachVirtualJoystick(&jdesc);
     REQUIRE(id != 0);
     gp_host.PollEvents();
+    const auto connected = gp_host.GamepadGeneration();
     auto* pad = SDL_GetGamepadFromID(id);
     REQUIRE(pad != nullptr);
     auto* stick = SDL_GetGamepadJoystick(pad);
@@ -245,8 +278,25 @@ TEST_CASE("platform::SdlWindowHost lifecycle, resize, refcount, and virtual game
     CHECK((gp.buttons_down_mask & (u64{1u} << static_cast<u32>(platform::GamepadButton::South))) != 0u);
     constexpr f32 kMinStickTravel = 0.8f;
     CHECK(gp.left_stick.x > kMinStickTravel);
+    CHECK(gp_host.SouthButtonLabel().has_value());
+    REQUIRE(SDL_SetJoystickVirtualButton(stick, SDL_GAMEPAD_BUTTON_SOUTH, false));
+    REQUIRE(SDL_SetJoystickVirtualAxis(stick, SDL_GAMEPAD_AXIS_LEFTX, 0));
+    SDL_Event key{};
+    key.type = SDL_EVENT_KEY_DOWN;
+    key.key.down = true;
+    key.key.scancode = SDL_SCANCODE_W;
+    REQUIRE(SDL_PushEvent(&key));
+    gp_host.PollEvents();
+    CHECK_FALSE(gp_host.SouthButtonLabel().has_value());
+    CHECK(gp_host.GamepadGeneration() == connected);
+    REQUIRE(SDL_SetJoystickVirtualButton(stick, SDL_GAMEPAD_BUTTON_SOUTH, true));
+    gp_host.PollEvents();
+    CHECK(gp_host.SouthButtonLabel().has_value());
+    CHECK(gp_host.GamepadGeneration() == connected);
     REQUIRE(SDL_DetachVirtualJoystick(id));
     gp_host.PollEvents();
+    CHECK_FALSE(gp_host.SouthButtonLabel().has_value());
+    CHECK(gp_host.GamepadGeneration() != connected);
     CHECK(gp_host.CurrentGamepadState().buttons_down_mask == 0u);
 }
 #endif

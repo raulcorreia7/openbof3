@@ -25,6 +25,7 @@
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <fixtures/test_helpers.hpp>
+#include <format>
 #include <fstream>
 #include <initializer_list>
 #include <memory>
@@ -285,33 +286,7 @@ TEST_CASE("hosts/client Options CLI, strict --vanilla policy, and RewindBuffer")
     }
 }
 
-TEST_CASE("hosts/client InputActionMap, ChordCapture, CancelOpposingDirections, RecoveryHold, and FocusInputGuard") {
-    client::InputActionMap enh;
-    enh.ResetDefaults(client::InputProfile::Enhanced);
-    // Enhanced/PS1 parity + Escape isolation (never fires Start/Menu or Circle/Cancel).
-    CHECK(
-        (enh.ActionMaskForKey(82u) == client::InputKeyUp && enh.ActionMaskForKey(81u) == client::InputKeyDown &&
-         enh.ActionMaskForKey(80u) == client::InputKeyLeft && enh.ActionMaskForKey(79u) == client::InputKeyRight &&
-         enh.ActionMaskForKey(29u) == client::InputKeyConfirm && enh.ActionMaskForKey(27u) == client::InputKeyCancel &&
-         enh.ActionMaskForKey(4u) == client::InputKeyAuxWest && enh.ActionMaskForKey(22u) == client::InputKeyAuxNorth &&
-         enh.ActionMaskForKey(20u) == client::InputKeyPrevious && enh.ActionMaskForKey(26u) == client::InputKeyNext &&
-         enh.ActionMaskForKey(30u) == client::InputKeyLeftTrigger &&
-         enh.ActionMaskForKey(31u) == client::InputKeyRightTrigger &&
-         enh.ActionMaskForKey(32u) == client::InputKeyLeftStick &&
-         enh.ActionMaskForKey(33u) == client::InputKeyRightStick && enh.ActionMaskForKey(40u) == client::InputKeyMenu &&
-         enh.ActionMaskForKey(42u) == client::InputKeySelect && enh.ActionMaskForKey(41u) == client::InputKeyEscape));
-    enh.RebindGamepadButton(client::InputKeyConfirm, static_cast<core::u32>(platform::GamepadButton::East));
-    client::InputActionMap restored;
-    REQUIRE(restored.LoadToml(enh.SerializeToml()));
-    CHECK((restored.ActionMaskForGamepadButton(static_cast<core::u32>(platform::GamepadButton::East)) ==
-               client::InputKeyConfirm &&
-           restored.ActionMaskForKey(30u) == client::InputKeyLeftTrigger &&
-           restored.ActionMaskForKey(31u) == client::InputKeyRightTrigger &&
-           restored.ActionMaskForKey(32u) == client::InputKeyLeftStick &&
-           restored.ActionMaskForKey(33u) == client::InputKeyRightStick &&
-           restored.ActionMaskForKey(42u) == client::InputKeySelect &&
-           restored.ActionMaskForKey(41u) == client::InputKeyEscape));
-
+TEST_CASE("hosts/client ChordCapture, CancelOpposingDirections, RecoveryHold, and FocusInputGuard") {
     client::ChordCaptureState cap;
     cap.Begin();
     const std::array<core::u32, 1u> enter{40u};
@@ -399,8 +374,82 @@ TEST_CASE("hosts/client FramePacer bounds VRR drift and wake-up jitter") {
     }
 }
 
+TEST_CASE("hosts/client reload keeps the disc and rolls back both mutable mount views") {
+    const fixtures::TemporaryDirectory tmp;
+    const auto disc = tmp.Path() / "data";
+    fixtures::WriteTextFile(disc / "boot.bin", "original");
+    const auto mod = tmp.Path() / "patch";
+    const auto write_pack = [&](core::StrView name) {
+        fixtures::WriteTextFile(mod / "pack.toml",
+                                std::format("[pack]\nformat_version = 1\nid = \"{}\"\nversion = \"1.0.0\"\n"
+                                            "sdk_api_version = \"1.0\"\ntype = \"base\"\n",
+                                            name));
+        fixtures::WriteTextFile(mod / "item.txt", name);
+    };
+    write_pack("first");
+    client::Options options{};
+    options.disc = core::PathToUtf8(disc);
+    options.packs = {core::PathToUtf8(mod)};
+    core::JobSystem jobs{1u};
+    io::AsyncVFS vfs{jobs};
+    client::ClientMounts mounts;
+    sim::SimRuntime world;
+    sim::GameHost host{world};
+    host.SetPackVfs(mounts.Open(vfs, options));
+    const auto initial = vfs.Snapshot();
+    const auto disc_entry = initial.Resolve("disc/boot.bin");
+    REQUIRE(disc_entry.has_value());
+    const auto find_source = [](const io::Vfs& snapshot) {
+        const auto entry = snapshot.Resolve("disc/boot.bin");
+        REQUIRE(entry.has_value());
+        const auto slots = snapshot.Mounts();
+        const auto found = std::ranges::find(slots, entry->mount, &io::Vfs::Slot::id);
+        REQUIRE(found != slots.end());
+        return found->provider;
+    };
+    const auto first_source = find_source(initial);
+    const auto original_path = tmp.Path() / "original";
+    std::filesystem::rename(mod, original_path);
+    write_pack("second");
+    CHECK_FALSE(mounts.Reload(vfs, host, options));
+    CHECK(io::ReadText(vfs.Snapshot(), "item.txt", 32u) == "first");
+    CHECK(io::ReadText(vfs.Snapshot(), "mods/.pack_order", 32u) == "mods/first\n");
+    static const contract::GameModuleContract module = [] {
+        contract::GameModuleContract api{};
+        api.abi_version = contract::kContractABIVersion;
+        api.struct_size = sizeof(api);
+        api.game_id = "mount-test";
+        api.on_load = [](const contract::HostServiceTable*, bool) { return true; };
+        api.reload_mods = [](const contract::HostServiceTable*, const contract::StrView*, core::usize count) {
+            return count == 1u;
+        };
+        return api;
+    }();
+    REQUIRE(host.LoadStatic([] { return &module; }));
+    REQUIRE(mounts.Reload(vfs, host, options));
+    CHECK(find_source(vfs.Snapshot()) == first_source);
+    CHECK(io::ReadText(vfs.Snapshot(), "item.txt", 32u) == "second");
+    CHECK(io::ReadText(vfs.Snapshot(), "mods/.pack_order", 32u) == "mods/second\n");
+    fixtures::WriteTextFile(mod / "pack.toml", "invalid");
+    CHECK_FALSE(mounts.Reload(vfs, host, options));
+    CHECK(find_source(vfs.Snapshot()) == first_source);
+}
+
+TEST_CASE("hosts/client explicit hot reload excludes vanilla and deterministic replay") {
+    const auto live = ParseArgs({"client", "--standalone", "--game", "test.so", "--hot-reload", "--offscreen"});
+    CHECK(live.hot_reload);
+    const auto editor = ParseArgs({"client", "--standalone", "--game", "test.so", "--watch-game", "src"});
+    CHECK((editor.hot_reload && editor.watch_game == "src"));
+    const auto original = ParseArgs({"client", "--standalone", "--game", "test.so", "--hot-reload", "--vanilla"});
+    CHECK_FALSE(original.hot_reload);
+    const auto replay =
+        ParseArgs({"client", "--standalone", "--game", "test.so", "--hot-reload", "--input", "demo.txt"});
+    CHECK_FALSE(replay.hot_reload);
+}
+
 TEST_CASE("hosts/client LiveHotReloadWatcher debounces edits and excludes sibling files") {
     fixtures::TemporaryDirectory tmp;
+    using Kind = client::HotReloadDispatch::Kind;
     const auto shader_dir = tmp.Path() / "shaders";
     const auto bin_dir = tmp.Path() / "bin";
     const auto game_so = bin_dir / "game.so";
@@ -409,22 +458,45 @@ TEST_CASE("hosts/client LiveHotReloadWatcher debounces edits and excludes siblin
     fixtures::WriteTextFile(game_so, "so-v1");
     fixtures::WriteTextFile(unrelated, "u1");
     {
-        client::LiveHotReloadWatcher w(15u);
-        REQUIRE((w.WatchShaderDir(shader_dir.string()) && w.WatchGameModule(game_so.string())));
+        client::LiveHotReloadWatcher w;
+        REQUIRE((w.Watch(shader_dir.string(), Kind::Shader, 15u) && w.Watch(game_so.string(), Kind::Game, 15u)));
         fixtures::WriteTextFile(shader_dir / "s.slang", "// v2");
         fixtures::WriteTextFile(game_so, "so-v2");
         CHECK_FALSE(w.PollEvents().Any());
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
         const auto ev = w.PollEvents();
-        CHECK((ev.reload_shaders && ev.reload_game_module));
+        CHECK((ev.shaders && ev.game));
         w.Stop();
     }
     {
-        client::LiveHotReloadWatcher w(0u);
-        REQUIRE(w.WatchGameModule(game_so.string()));
+        client::LiveHotReloadWatcher w;
+        REQUIRE(w.Watch(game_so.string(), Kind::Game, 0u));
         fixtures::WriteTextFile(unrelated, "u2");
         CHECK_FALSE(w.PollEvents().Any());
+        const auto pack = tmp.Path() / "patch.zip";
+        fixtures::WriteTextFile(pack, "old");
+        REQUIRE(w.Watch(pack.string(), Kind::Archive, 0u));
+        fixtures::WriteTextFile(tmp.Path() / "next.zip", "new");
+        CHECK_FALSE(w.PollEvents().Any());
+        fixtures::WriteTextFile(pack, "updated");
+        CHECK(w.PollEvents().content);
+        REQUIRE(w.Watch(tmp.Path().string(), Kind::Source, 0u));
+        fixtures::WriteTextFile(tmp.Path() / "notes.md", "notes");
+        CHECK_FALSE(w.PollEvents().Any());
+        fixtures::WriteTextFile(tmp.Path() / "game.cpp", "v2");
+        CHECK(w.PollEvents().build);
+        const auto ui = tmp.Path() / "ui";
+        std::filesystem::create_directories(ui);
+        REQUIRE(w.Watch(ui.string(), Kind::Content, 0u));
+        for (const auto* name : {"menu.rml", "menu.rcss", "init.luau", "manifest.toml"}) {
+            fixtures::WriteTextFile(ui / name, "edit");
+            const auto update = w.PollEvents();
+            const bool document = core::StrView{name}.ends_with(".rml") || core::StrView{name}.ends_with(".rcss");
+            CHECK((update.documents == document && update.content != document));
+            CHECK_FALSE((update.shaders || update.game || update.build));
+        }
         w.Stop();
+        CHECK_FALSE(w.Active());
     }
 }
 

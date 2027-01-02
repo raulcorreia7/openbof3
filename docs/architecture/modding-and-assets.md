@@ -110,7 +110,7 @@ An EMI is a disc archive with numbered entries. Override one data slot by adding
 2. `The session loader` reads the original archives affected by the selection. [Virtual EMI](../../games/bof3/assets/import/virtual_emi.hpp) chooses a decoder from each original slot and validates the replacement with it. Known formats use their data decoders. Field edits also use the original map and module to identify eligible operands. Raw code changes, auxiliary modules, unidentified slots and ambiguous names such as `0.bin` with `00.bin` fail the load. Message and resource tables must keep every previously populated message slot. Mod authors remain responsible for cross-file references and scripted behaviour. Native code comes from the compiled provider.
 3. `The disc adapter` publishes the complete set before the first tick. It preserves the original sector addresses, headers, trailers and unrelated files. Each session owns its bytes. The base source stays untouched.
 
-The campaign requires each replacement to have exactly the original length. That preserves offsets used by streaming reads. Staged original archives and replacement payloads each have a 256 MiB budget for the full selection. F6 accepts the same effective archive bytes. Restart to add, change or remove an archive once the game has started. A rejected reload preserves the previous settings and media.
+The campaign requires each replacement to have exactly the original length. That preserves offsets used by streaming reads. Staged original archives and replacement payloads each have a 256 MiB budget for the full selection. Ctrl+F6 accepts the same effective archive bytes. Restart to add, change or remove an archive once the game has started. A rejected reload preserves the previous settings and media.
 
 ### Import field pack edits
 
@@ -267,7 +267,7 @@ if it cannot provide pixels. Check [Vulkan format support](https://docs.vulkan.o
 before choosing a GPU-specific format. Retain the lossless path for critical masks, glyphs and
 palette data.
 
-Within one layer, `.rgba` wins over `.png` for the same key. Any other duplicate format is ambiguous. Later selected layers win for the same key, missing keys retain native pixels, and all selected files are validated atomically. Limits are 16 MiB per encoded file, 1 GiB of encoded data per world, a 64 MiB decoded cache (1024 entries), and decoded images no larger than 16384 pixels per 4× axis or 256 MiB. F6 reloads the selection and keeps the previous generation on error.
+Within one layer, `.rgba` wins over `.png` for the same key. Any other duplicate format is ambiguous. Later selected layers win for the same key, missing keys retain native pixels, and all selected files are validated atomically. Limits are 16 MiB per encoded file, 1 GiB of encoded data per world, a 64 MiB decoded cache (1024 entries), and decoded images no larger than 16384 pixels per 4× axis or 256 MiB. Ctrl+F6 reloads the selection and keeps the previous generation on error.
 
 ```toml
 # textures.zip/pack.toml: SDK layer, non-PNG formats allowed
@@ -295,4 +295,4 @@ The [binary schema](../../games/bof3/assets/schema/cooked_content.hpp) covers th
 
 The [importer verifier](../../games/bof3/assets/import/importer_abi.h) checks file coverage, digests and the required binary chunks. The hosts check declared digests during mounting. See [campaign startup](client.md#cooked-assets-and-ui-backends) for the runtime source requirement.
 
-Higher-priority loose assets can override the mounted archive in development. F6 reloads scripts without cooking the archive again.
+Higher-priority loose assets can override the mounted archive in development. Ctrl+F6 reloads scripts without cooking the archive again.

@@ -44,7 +44,7 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 	WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml=" \
 	$(if $(ENGINE_DISC),BOF3_DISC=$(DISC_PATH))
 
-.PHONY: help doctor setup sync vendors dev build release game windows-mingw headless headers tests run run-dev run-headless test asan tsan fuzz bench sdk ffi ffi-sdk editor-ffi gameplay bundle docker-build extract graph hygiene format lint check-fast check clean distclean FORCE
+.PHONY: help doctor setup sync vendors dev dev-hot build release game windows-mingw headless headers tests run run-dev run-headless test asan tsan fuzz bench sdk ffi ffi-sdk editor-ffi gameplay bundle docker-build extract graph hygiene format lint check-fast check clean distclean FORCE
 
 ##@ Start
 help: ## Show available targets and variables.
@@ -173,6 +173,14 @@ run: build ## Launch the native game with DISC="<USA disc or folder>" or BOF3_DI
 		exit 1; \
 	fi
 	./$(BUILD_DIR)/bin/openbof --disc $(DISC_PATH) $(ARGS)
+
+HOT_GAME ?= game
+dev-hot: build/linux-dev/build.ninja ## Run with live code, shader, UI and mod reload. Set HOT_GAME=game_modern for the modern module.
+	@test -n "$$ENGINE_DISC" || { echo "Set DISC or BOF3_DISC to a disc or folder."; exit 1; }
+	cmake --build --preset linux-dev -j $(JOBS) --target host_desktop bof3_importer lib/$(HOT_GAME).so
+	./build/linux-dev/bin/openbof --dev-mode --hot-reload --watch-game games/bof3 \
+		--game build/linux-dev/lib/$(HOT_GAME).so --adapter build/linux-dev/lib/bof3_importer.so \
+		--shader-dir engine/client/shaders --pack games/bof3/packs/base --disc $(DISC_PATH) $(ARGS)
 
 run-dev: dev ## Launch the native client in --dev-mode (pass DISC/BOF3_DISC).
 	@if [ -z "$$ENGINE_DISC" ]; then \

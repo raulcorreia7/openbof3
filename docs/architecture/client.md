@@ -36,19 +36,31 @@ Enable `video.precise_geometry` to retain fractional screen positions on verifie
 
 Developer flags (`--shader-dir`, `--trace-file`, `--frametime-log`, `--gpu-debug`, `--update-dir`, `--dev-mode`, `--editor`, `--rewind-frames`, `--ui-backend document`, `--ui-document`, `--provider`) are listed by `--help-all`. Passing `--ui-backend document` enables the `IOverlayHost` / `OverlayHost` VFS document loader with stylesheet resolution. For saved TOML profiles and one-line launching, use `openbof-launcher --config profile.toml --save-config` (or `--print-command` for dry-run inspection). For deterministic per-tick trace dumps, run `host_headless --pack <dir> --game <lib> --seed <n> --oracle-trace <path>`. CLI flags always win over quiet `BOF3_DISC` / `ENGINE_DISC` environment fallbacks.
 
-| Control           | Keyboard                         | Controller                          |
-| ----------------- | -------------------------------- | ----------------------------------- |
-| Move              | Arrows                           | D-pad or left stick                 |
-| Confirm / Cancel  | Z or Space / X                   | South / East                        |
-| Square / Triangle | A or H / S or B                  | West / North                        |
-| Start / Select    | Enter, M or Tab / Backspace or R | Start / Back                        |
-| L1 / R1           | Q / W or E                       | Shoulders or horizontal right stick |
-| L2 / R2           | 1 or F / 2 or L                  | Triggers                            |
-| L3 / R3           | 3 / 4                            | Stick clicks                        |
+## Move and interact
 
-A profile's `input.toml` overrides the game defaults. For example, put `confirm = ["Z", "Space"]` under `[keyboard]`. A duplicate TOML key invalidates the override. A Start press skips the opening. Confirm leaves it running.
+| Action                        | Keyboard                             | Gamepad                                            |
+| ----------------------------- | ------------------------------------ | -------------------------------------------------- |
+| Move                          | WASD or arrows                       | D-pad or left stick                                |
+| Confirm                       | Enter, Space or Z                    | South                                              |
+| Cancel                        | Escape in menus, Backspace or X      | East                                               |
+| Dash in the field             | Hold either Shift                    | Hold the cancel button                             |
+| Camp                          | I or C                               | West in the campaign, North in the direct module   |
+| Field action                  | F or V                               | North in the campaign, West in the direct module   |
+| Switch leader or previous tab | Q or Page Up                         | Left shoulder                                      |
+| Orbit or next tab             | E or Page Down                       | Right shoulder or horizontal right stick for orbit |
+| Left and right triggers       | 1 or [ and 2 or ]                    | Triggers above 25%                                 |
+| Left and right stick clicks   | 3 and 4                              | L3 and R3                                          |
+| Start and Select              | T or Numpad Enter and M or backslash | Start and Back                                     |
 
-Use `make run` to play through Dauna Mine.
+Use Start to skip the opening. Use the right stick to orbit without switching leaders. Left-click
+activates a control and right-click goes back. Open **Controls** to swap the bottom and right
+gamepad buttons. The client reads printed button labels from SDL.
+
+Select **Classic emulator keys** in **Controls** to use arrows for movement, Z and X for confirm
+and cancel, A and S for camp and field action, Q and W for the shoulders and P for Start.
+Each preset has its own profile file, `input.toml` or `input.classic.toml`. To override just
+Confirm, put `confirm = ["Z", "Space"]` under `[keyboard]`. A repeated key, duplicate control
+or reserved host shortcut rejects the entire override.
 
 ## Output filters
 
@@ -58,14 +70,54 @@ For offscreen scripts with sound, the producer waits when the audio queue fills.
 
 ## Playback controls
 
-| Action                                                        | Key        | Profile binding |
-| ------------------------------------------------------------- | ---------- | --------------- |
-| Pause or resume                                               | P          | `pause`         |
-| Advance one tick and stay paused                              | Period     | `frame_step`    |
-| Fast-forward while held                                       | Left Shift | `fast_forward`  |
-| Save PNG under the current profile’s `screenshots/` directory | F12        | `screenshot`    |
+| Action                                               | Shortcut                                        |
+| ---------------------------------------------------- | ----------------------------------------------- |
+| Open the host menu or go back                        | Escape, L3+R3 or hold Start+Back for one second |
+| Open the shortcut wheel                              | G, then a direction and Confirm                 |
+| Show controls                                        | F1 or Back+Start                                |
+| Choose previous or next quick slot                   | F2 or F3                                        |
+| Rewind with history enabled                          | F4                                              |
+| Quick save or load                                   | F5 or F9                                        |
+| Open the pocket guide                                | F6 or Back+North                                |
+| Show frame metrics                                   | F8                                              |
+| Open Mods or the developer workbench                 | F10 or Ctrl+F9                                  |
+| Toggle fullscreen                                    | F11 or Alt+Enter                                |
+| Save a PNG to the profile’s `screenshots/` directory | F12                                             |
+| Pause or resume                                      | P in the modern preset, Pause in either preset  |
+| Advance one tick and stay paused                     | Period                                          |
+| Toggle turbo or change its speed                     | Tab or Shift+Tab                                |
+| Hold for turbo                                       | 3 or L3                                         |
+| Quit                                                 | Ctrl+Q or Alt+F4                                |
+
+Quick saves use `quick-<slot>.obsv` in the active profile. Wait for a safe point in the game
+if a snapshot is unavailable. Use the same game build to load a campaign snapshot.
 
 Fast-forward defaults to 3×. Use `--fast-forward 2` or `--fast-forward 4` to change it. The host runs extra fixed ticks with continuous game audio muted. Source PCM recordings still include every tick. External cores, host movie playback and `--vanilla` disable acceleration. A campaign screenshot uses the native image. A vector scene uses the window dimensions.
+
+## Reload while playing
+
+Run `make dev-hot JOBS=4` with `BOF3_DISC` set. Add `HOT_GAME=game_modern` to work on the direct
+module. The client watches the game source tree, shader directory, base pack and mounted mods.
+Saving a C++ source file starts an incremental Ninja build of the game module in the background.
+
+To watch an existing build, pass `--hot-reload` with `--shader-dir` and any loose packs or mods.
+Add `--watch-game DIR` to build source changes in a Ninja build tree. Automatic reload stays
+off for vanilla, recorded inputs and scripted replays.
+
+| Action                                 | Shortcut                                        |
+| -------------------------------------- | ----------------------------------------------- |
+| Reload mods, UI, assets and shaders    | Ctrl+F6                                         |
+| Reload the game module                 | Ctrl+F7                                         |
+| Jump to a registered workbench station | Alt+1 through Alt+9 while the workbench is open |
+| Toggle the developer console           | Grave or Ctrl+Shift+C                           |
+| Open the profiler, inspector or editor | Ctrl+F10, Ctrl+F11 or Ctrl+F12                  |
+| Restart the module in developer mode   | Ctrl+R                                          |
+
+The overlay reports elapsed milliseconds. A markup or stylesheet change reloads the documents
+and restores screen focus. The shader compiler follows the dependencies recorded by Slang.
+An invalid shader leaves the previous pipeline active. The host checks a new game module's
+exports and ABI in a separate library before handing over state. A failed restore returns
+control to the previous module. Edit disc archives between runs.
 
 ## Configure modern rules and classic caps
 
@@ -80,7 +132,7 @@ You can also select [individual rules](../MODDING.md#built-in-packs). To restore
 
 The loader reads the list from left to right, bringing each pack’s dependencies and any selected `load_after` predecessors forward. Within a data phase, the last write wins.
 
-Press **F6** to reload the selected packs. [Disc archive edits](modding-and-assets.md#import-field-pack-edits) require a restart. For other validation errors, correct the pack and press F6 again. Play continues with the last working settings. Duplicate IDs, dependency errors and invalid records reject the selection. The campaign accepts menu labels, timing, encounter rates, escape bonuses, [progression limits](modding-and-assets.md#progression-limits), replacement textures and dialogue `locales/` layers. It also runs [control scripts](../MODDING.md#try-a-live-mod). It does not replace the pack list during a session. Use `--vanilla` to ignore the selection.
+Press **Ctrl+F6** to reload the selected packs. [Disc archive edits](modding-and-assets.md#import-field-pack-edits) require a restart. For other validation errors, correct the pack and press Ctrl+F6 again. Play continues with the last working settings. Duplicate IDs, dependency errors and invalid records reject the selection. The campaign accepts menu labels, timing, encounter rates, escape bonuses, [progression limits](modding-and-assets.md#progression-limits), replacement textures and dialogue `locales/` layers. It also runs [control scripts](../MODDING.md#try-a-live-mod). It does not replace the pack list during a session. Use `--vanilla` to ignore the selection.
 
 A campaign data mod can combine these records in `scripts/data.luau` or a `.zip` with the same files at its root. To change timing, use one `timing` record named `campaign` with at least one setting. Omitted values use the game defaults.
 
@@ -94,11 +146,14 @@ A campaign data mod can combine these records in `scripts/data.luau` or a `.zip`
 
 Use whole numbers up to 4,294,967,295. Only reward duration accepts zero. The title updates every other display tick. Press Start during the banner to show the prompt early. Press Start again when the prompt is open to select it.
 
-Press F6 to apply an edit. A running title countdown finishes with its original duration. The next phase uses the new value. A held button completes its current countdown before using the new interval. The reward increment is calculated when a payout begins. A failed reload keeps the last working settings. With `--fluid`, directory changes also request a reload. Use `--vanilla` to ignore the pack completely.
+Press Ctrl+F6 to apply an edit. A running title countdown finishes with its original duration. The next phase uses the new value. A held button completes its current countdown before using the new interval. The reward increment is calculated when a payout begins. A failed reload keeps the last working settings. With `--fluid`, directory changes also request a reload. Use `--vanilla` to ignore the pack completely.
 
 ## Open settings
 
-Press **F10** with the default bindings or **F6** with the Enhanced bindings. Use the arrow keys to move, Z to select, and X to close. Display, Audio, Controls and System each show one group of settings. Classic and Vanilla keep the original interface.
+Press **F10** or open settings from the developer workbench. Use the arrows, Enter and Escape
+to navigate. The default theme uses indigo, brass and the original disc colors. Choose
+**System > Accessibility > Neutral theme** for monochrome panels and cursor, or set
+`neutral_theme = true` under `[ui]`. High contrast works with either palette.
 
 Display starts with Camera Lock and Precise Geometry on. Smooth Edges applies FXAA to the scene and sprite contours. It starts off. Use `camera_lock`, `precise_geometry` and `post_aa_mode = "fxaa"` under `[video]` to set these by hand.
 
@@ -136,7 +191,7 @@ build/linux-release/bin/openbof --disc "$BOF3_DISC" --mod "$packs/faithful-title
 
 A v1 texture ZIP archive has a root `mod.toml` with `api_version = 1`, `textures = true`, a name and an ID equal to the filename stem. Place RGB or RGBA PNGs under `media/render/<width>x<height>-<hash>.png`. Use the native dimensions in the key and exactly four times those dimensions in the image. The hash is 16 lowercase hex digits of FNV-1a64 over the native decoded RGBA bytes, including the palette choice and original mask bit. A raw, tightly packed 4× RGBA8 file with the same stem and `.rgba` extension wins over a PNG in the same pack.
 
-A later pack wins for the same key. Missing keys retain the original pixels. F6 validates the selected files and replaces the cache on success. A world holds at most 1 GiB of encoded texture data with a 16 MiB per-file limit and a 64 MiB decoded cache. Allow space for both generations while reloading. Without a display archive the renderer filters each 4×4 block to one native texel.
+A later pack wins for the same key. Missing keys retain the original pixels. Ctrl+F6 validates the selected files and replaces the cache on success. A world holds at most 1 GiB of encoded texture data with a 16 MiB per-file limit and a 64 MiB decoded cache. Allow space for both generations while reloading. Without a display archive the renderer filters each 4×4 block to one native texel.
 
 ### Use the 4x display profile
 
@@ -222,6 +277,11 @@ view. Compare `local_lights_submitted` and `local_lights_active` against `local_
 A light can be active without changing a quantized pixel.
 
 The standalone browser player remembers the preset, enhanced aspect and visual effects in local storage when available. Embedded previews use their own settings.
+
+When quick slots are enabled, F5 saves the current scene and F9 restores it. Wait for the
+saved message before closing the tab. It appears once IndexedDB confirms the write. If the
+browser reports a session-only copy, use Export saves before leaving. Local disc play
+disables quick slots.
 
 Browser previews and live settings accept the boolean options `geometryPrecision`,
 `textureFilter`, `sceneLighting`, `localLights`, `lightShadows` and `waterEffects`. All default to

@@ -31,7 +31,6 @@ using client::UIRect;
 using client::UIStyle;
 using core::AudioClip;
 using sim::ButtonGlyphSpec;
-using sim::DetectGlyphFamilyFromDeviceName;
 using sim::GlyphBadgeShape;
 using sim::InputActionGlyph;
 using sim::InputGlyphFamily;

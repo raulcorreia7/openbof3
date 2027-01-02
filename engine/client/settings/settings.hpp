@@ -304,6 +304,8 @@ struct GameplaySettings {
     i32 touch_stick_mode = 0;
     bool touch_haptics = true;
     bool touch_auto_dim = true;
+    bool classic_controls = false;
+    bool swap_confirm_cancel = false;
     bool input_display = false;
     bool info_panel = false;
     bool suspend_on_quit = false;
@@ -354,6 +356,7 @@ enum class MenuBackend : i32 { Auto, Classic, Modern };
 
 struct UiSettings {
     i32 menu_backend = static_cast<i32>(MenuBackend::Auto);
+    bool neutral_theme = false;
     bool high_contrast = false;
     bool safe_clamp_16x9 = false;
     bool flash_reduction = false;

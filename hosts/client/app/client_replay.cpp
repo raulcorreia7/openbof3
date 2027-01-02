@@ -2,10 +2,12 @@
 #include <engine/core/save/archive.hpp>
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/async_vfs.hpp>
+#include <engine/platform/fs/files.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include "../../profile_cards.hpp"
+#include "client.hpp"
 #include "client_replay_internal.hpp"
 #include "options.hpp"
 
@@ -154,7 +156,7 @@ Expected<std::vector<byte>, Str> CaptureObsvSnapshotBytes(const sim::GameHost& h
     u32 schema = kDefaultModuleSchema;
     std::vector<byte> raw{};
     if (!host.SaveModuleState(schema, raw) || raw.empty()) {
-        return std::unexpected(Str{"game module does not support state snapshot"});
+        return std::unexpected(Str{"Cannot save here. Wait for a safe point and try again."});
     }
     auto compressed = io::ZstdCompress(ByteSpan{raw.data(), raw.size()});
     if (!compressed) return std::unexpected(Str{"failed to compress snapshot payload"});
@@ -172,6 +174,39 @@ Expected<std::vector<byte>, Str> CaptureObsvSnapshotBytes(const sim::GameHost& h
 }
 
 } // namespace replay_detail
+
+void Client::QuickSnapshot(bool load) {
+    const auto slot = m_session.quick_slot;
+    const auto path = PathFromUtf8(m_sim.options.profile) / std::format("quick-{}.obsv", slot);
+    if (!load) {
+        const auto saved = CaptureObsvSnapshotBytes(m_sim.host);
+        if (!saved) {
+            Notify(saved.error());
+            return;
+        }
+        try {
+            platform::ReplaceFile(path, {reinterpret_cast<const char*>(saved->data()), saved->size()});
+        } catch (const std::exception& e) {
+            Notify(std::format("Quick save failed: {}", e.what()));
+            return;
+        }
+        Notify(std::format("Saved slot {}", slot));
+        return;
+    }
+    const auto saved = ReadBinaryHostFile(path);
+    if (!saved) {
+        Notify(std::format("Cannot read slot {}", slot));
+        return;
+    }
+    Str err;
+    if (!RestoreSnapshotBytes(m_sim.host, *saved, err)) {
+        Notify(std::move(err));
+        return;
+    }
+    m_sim.rewind.InvalidateHistory();
+    ResetFrameAfterRewind();
+    Notify(std::format("Loaded slot {}", slot));
+}
 
 int TakeClientReplayExitCode() noexcept {
     return Registry().exit_code.exchange(0, std::memory_order_acq_rel);

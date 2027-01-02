@@ -18,16 +18,28 @@ constexpr f32 kWcagLuminanceGreen = 0.7152f;
 constexpr f32 kWcagLuminanceBlue = 0.0722f;
 constexpr f32 kWcagContrastOffset = 0.05f;
 
-// Neutral chrome keeps the game palette separate from settings.
-constexpr Vec3 kChromeBgSurface{0.09f, 0.09f, 0.09f};
-constexpr Vec3 kChromeBgElevated{0.15f, 0.15f, 0.15f};
-constexpr Vec3 kChromeTextPrimary{1.0f, 1.0f, 1.0f};
-constexpr Vec3 kChromeTextSecondary{0.82f, 0.82f, 0.82f};
-constexpr Vec3 kChromeAccent{0.93f, 0.93f, 0.93f};
-constexpr Vec3 kChromeHairline{0.85f, 0.85f, 0.85f};
-constexpr f32 kChromeHairlineAlpha = 0.78f;
-constexpr Vec3 kChromeFocusPill{1.0f, 1.0f, 1.0f};
-constexpr f32 kChromeSurfaceAlpha = 0.95f;
+constexpr ThemePalette kRoyal{
+    .bg_surface = {0.06f, 0.16f, 0.44f},
+    .bg_elevated = {0.10f, 0.24f, 0.58f},
+    .text_primary = {1.0f, 1.0f, 1.0f},
+    .text_secondary = {0.86f, 0.91f, 0.98f},
+    .accent = {1.0f, 0.90f, 0.50f},
+    .hairline_rgb = {0.90f, 0.93f, 0.99f},
+    .hairline_alpha = 0.78f,
+    .focus_pill_rgb = {1.0f, 0.95f, 0.66f},
+    .surface_alpha = 0.95f,
+};
+constexpr ThemePalette kNeutral{
+    .bg_surface = {0.09f, 0.09f, 0.09f},
+    .bg_elevated = {0.15f, 0.15f, 0.15f},
+    .text_primary = {1.0f, 1.0f, 1.0f},
+    .text_secondary = {0.82f, 0.82f, 0.82f},
+    .accent = {0.93f, 0.93f, 0.93f},
+    .hairline_rgb = {0.85f, 0.85f, 0.85f},
+    .hairline_alpha = kRoyal.hairline_alpha,
+    .focus_pill_rgb = {1.0f, 1.0f, 1.0f},
+    .surface_alpha = kRoyal.surface_alpha,
+};
 
 // Surface geometry tokens per density.
 constexpr f32 kModernCornerRadiusPx = 10.0f;
@@ -209,16 +221,8 @@ f32 ComputeWcagContrastRatio(Vec3 fg_srgb, Vec3 bg_srgb) noexcept {
     return (lighter + kWcagContrastOffset) / (darker + kWcagContrastOffset);
 }
 
-ThemePalette ResolveThemePalette(UiThemePreset) noexcept {
-    return {.bg_surface = kChromeBgSurface,
-            .bg_elevated = kChromeBgElevated,
-            .text_primary = kChromeTextPrimary,
-            .text_secondary = kChromeTextSecondary,
-            .accent = kChromeAccent,
-            .hairline_rgb = kChromeHairline,
-            .hairline_alpha = kChromeHairlineAlpha,
-            .focus_pill_rgb = kChromeFocusPill,
-            .surface_alpha = kChromeSurfaceAlpha};
+ThemePalette ResolveThemePalette(UiThemePreset preset) noexcept {
+    return preset == UiThemePreset::Neutral ? kNeutral : kRoyal;
 }
 
 SurfaceStyleTokens ResolveSurfaceStyle(LayoutDensityStyle density, UiThemePreset theme) noexcept {

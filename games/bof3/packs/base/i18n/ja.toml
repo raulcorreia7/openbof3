@@ -50,6 +50,18 @@ open = "開く"
 compare = "比較"
 unavailable = "利用できません"
 
+[ui.settings.classic]
+label = "クラシック操作"
+help = "矢印キーと Z/X/A/S、Q/W を使用。P はスタート。"
+
+[ui.settings.swap]
+label = "決定とキャンセルの入れ替え"
+help = "ゲームパッドの下ボタンと右ボタンを入れ替えます。"
+
+[ui.settings.neutral]
+label = "モノクロテーマ"
+help = "ウィンドウ、枠、カーソルをモノクロで表示します。"
+
 [ui.settings.compare]
 label = "メニューサイズの比較"
 help = "変更前と現在のメニューサイズを切り替えます。"

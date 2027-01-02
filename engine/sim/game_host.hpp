@@ -58,6 +58,9 @@ public:
     // including when the source path was overwritten in place.
     [[nodiscard]] bool ReloadDynamic(StrView new_path_or_stem, cstr entry_symbol = nullptr);
 
+    [[nodiscard]] bool RestartDynamic();
+
+    [[nodiscard]] bool SourceChanged() const;
     // Polls the loaded source shared library mtime and triggers ReloadDynamic() if modified on disk.
     [[nodiscard]] bool PollHotReload();
 
@@ -220,10 +223,12 @@ private:
     [[nodiscard]] static bool OpenShadowLibrary(StrView shadow_path, StrView resolved_source, cstr entry_symbol,
                                                 ResolvedModule& out, bool is_shadow = true);
     enum class Activation : u8 { Load, Reload, Rollback };
-    [[nodiscard]] bool ActivateLoadedModule(ResolvedModule&& mod, Activation activation, const HandoverState* handover);
+    [[nodiscard]] bool ReplaceDynamic(StrView new_path_or_stem, cstr entry_symbol, Activation activation);
+    [[nodiscard]] bool ActivateLoadedModule(ResolvedModule&& mod, Activation activation, const HandoverState* handover,
+                                            ResolvedModule* previous = nullptr);
 
     void ClearModuleBindings() noexcept;
-    void QuiesceAndSnapshot(bool is_reload, HandoverState* out_handover = nullptr);
+    [[nodiscard]] bool SuspendModule(HandoverState* handover);
     void CleanupShadowFile() noexcept;
 
     SimRuntime& m_runtime;

@@ -593,6 +593,20 @@ TEST_CASE("UnlockedModern rules scale cleanly past retail limits and compose wit
     bof3::bridge::ClearModHost();
 }
 
+void CheckIncrementalSync(PrototypeCatalog& catalog, const sim::PrototypeDb& original) {
+    auto updated = original.BeginDataStage();
+    REQUIRE(updated.Remove("ability", "flare"));
+    const auto patched = catalog.Digest();
+    catalog.SyncFromPrototypeDb(updated, &original);
+    CHECK(catalog.Abilities().Find("flare") == nullptr);
+    CHECK(catalog.Items().Find("herb")->price == 99);
+    CHECK(catalog.Digest() != patched);
+    catalog.SyncFromPrototypeDb(original, &updated);
+    REQUIRE(catalog.Abilities().Find("flare") != nullptr);
+    CHECK(catalog.Abilities().Find("flare")->power == 77);
+    CHECK(catalog.Digest() == patched);
+}
+
 TEST_CASE("PrototypeCatalog enforces append-only tombstoned IDs, patching, restore, SHA-256, and Luau data.raw") {
     PrototypeCatalog catalog;
 
@@ -654,6 +668,8 @@ TEST_CASE("PrototypeCatalog enforces append-only tombstoned IDs, patching, resto
     CHECK(catalog.Items().Find("herb")->price == 99);
     CHECK(catalog.Abilities().Find("flare")->power == 77);
     CHECK(catalog.Digest() != d1);
+
+    CheckIncrementalSync(catalog, luau.Prototypes());
 }
 
 struct DirVfsBridge {

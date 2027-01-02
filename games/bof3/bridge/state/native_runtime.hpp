@@ -204,6 +204,7 @@ void RebuildRestoredScenePackets() noexcept;
 [[nodiscard]] ::core::u64 HashNativeProgress(::core::u64 hash) noexcept;
 [[nodiscard]] u16 ReadObservedArea() noexcept;
 [[nodiscard]] ScenePhase ReadScenePhase() noexcept;
+[[nodiscard]] bool AcceptsFieldInput() noexcept;
 [[nodiscard]] bool ReadIsLoadingTransition() noexcept;
 [[nodiscard]] CardSaveReadiness ReadCardSaveReadiness() noexcept;
 [[nodiscard]] bool TryOpenCardSave() noexcept;

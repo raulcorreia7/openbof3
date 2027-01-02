@@ -1,5 +1,7 @@
 #include <engine/core/hash.hpp>
+#include <engine/core/raii/scope_exit.hpp>
 #include <engine/core/utf8.hpp>
+#include <engine/platform/dynlib.hpp>
 #include <engine/platform/process.hpp>
 #include <engine/rhi/shader_compiler.hpp>
 
@@ -10,12 +12,15 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <shaderc/shaderc.hpp>
+#include <spirv/unified1/spirv.hpp11>
 #include <vector>
 
-#if !defined(_WIN32)
+#ifndef _WIN32
   #include <unistd.h>
 #endif
 
@@ -25,8 +30,7 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr u32 kSpirvMagic = 0x07230203u;
-constexpr u32 kShaderCacheFormatVersion = 4u;
+constexpr u32 kShaderCacheFormatVersion = 5u;
 constexpr usize kU64HexDigits = 16u;
 constexpr u64 kNibbleMask = 0xFu;
 constexpr u32 kBitsPerHexDigit = 4u;
@@ -95,7 +99,7 @@ constexpr void FnvMixU64(u64& h, u64 v) noexcept {
 [[nodiscard]] bool IsExecutableFile(const fs::path& p) noexcept {
     std::error_code ec;
     if (p.empty() || !fs::exists(p, ec) || ec || !fs::is_regular_file(p, ec) || ec) return false;
-#if defined(_WIN32)
+#ifdef _WIN32
     return true;
 #else
     return ::access(p.c_str(), X_OK) == 0;
@@ -112,7 +116,7 @@ constexpr void FnvMixU64(u64& h, u64 v) noexcept {
     }
 
     std::vector<fs::path> search_dirs;
-#if defined(_WIN32)
+#ifdef _WIN32
     constexpr char kPathSep = ';';
     const Str exe_name = EndsWithNoCase(tool_name, ".exe") ? Str{tool_name} : (Str{tool_name} + ".exe");
     if (const char* up = std::getenv("USERPROFILE"); up != nullptr && *up != '\0') {
@@ -148,69 +152,31 @@ constexpr void FnvMixU64(u64& h, u64 v) noexcept {
     return {};
 }
 
-struct ProcessResult {
-    int exit_code = -1;
-    Str output;
-};
-
-// Tool processes run through the platform layer; their diagnostics stream to the host's stderr.
-[[nodiscard]] ProcessResult RunProcess(const std::vector<Str>& argv) {
-    ProcessResult res{};
-    if (argv.empty()) return res;
-    auto status = platform::os::SpawnAndWait(argv);
-    if (!status) {
-        res.output = std::move(status.error());
-        return res;
+[[nodiscard]] Opt<std::vector<byte>> ReadShaderFile(const fs::path& path) {
+    std::error_code ec;
+    const auto size = fs::file_size(path, ec);
+    if (ec || size > std::numeric_limits<std::streamsize>::max()) return std::nullopt;
+    std::ifstream input(path, std::ios::binary);
+    if (!input) return std::nullopt;
+    std::vector<byte> bytes(static_cast<usize>(size));
+    if (size && !input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))) {
+        return std::nullopt;
     }
-    res.exit_code = *status;
-    if (res.exit_code != 0) res.output = argv.front() + " exited with code " + std::to_string(res.exit_code);
-    return res;
+    return bytes;
 }
 
 [[nodiscard]] Expected<std::vector<byte>, Str> ReadAndValidateSpirvFile(const fs::path& path) {
-    std::ifstream ifs(path, std::ios::binary | std::ios::ate);
-    if (!ifs) return std::unexpected(Str("failed to open SPIR-V file: ") + core::PathToUtf8(path));
-    const auto sz = ifs.tellg();
-    if (sz < static_cast<std::streamoff>(kSpirvHeaderWordCount * sizeof(u32)) ||
-        (sz % static_cast<std::streamoff>(sizeof(u32))) != 0) {
+    auto blob = ReadShaderFile(path);
+    if (!blob) return std::unexpected(Str("failed reading SPIR-V file: ") + core::PathToUtf8(path));
+    if (blob->size() < kSpirvHeaderWordCount * sizeof(u32) || blob->size() % sizeof(u32)) {
         return std::unexpected(Str("truncated or misaligned SPIR-V file: ") + core::PathToUtf8(path));
     }
-    ifs.seekg(0, std::ios::beg);
-    std::vector<byte> blob(static_cast<usize>(sz));
-    if (!ifs.read(reinterpret_cast<char*>(blob.data()), sz)) {
-        return std::unexpected(Str("failed reading SPIR-V file: ") + core::PathToUtf8(path));
-    }
     u32 magic = 0u;
-    std::memcpy(&magic, blob.data(), sizeof(u32));
-    if (magic != kSpirvMagic) {
+    std::memcpy(&magic, blob->data(), sizeof(u32));
+    if (magic != spv::MagicNumber) {
         return std::unexpected(Str("SPIR-V file missing magic 0x07230203: ") + core::PathToUtf8(path));
     }
-    return blob;
-}
-
-[[nodiscard]] u64 HashIncludeDirSlangFiles(StrView include_dir) noexcept {
-    if (include_dir.empty()) return 0u;
-    const fs::path dir = core::PathFromUtf8(include_dir);
-    std::error_code ec;
-    if (!fs::exists(dir, ec) || ec || !fs::is_directory(dir, ec) || ec) return 0u;
-    std::vector<fs::path> files;
-    for (const auto& entry : fs::directory_iterator(dir, ec)) {
-        if (ec) break;
-        if (!entry.is_regular_file(ec) || ec) continue;
-        const Str name = core::PathToUtf8(entry.path().filename());
-        if (EndsWithNoCase(name, ".slang")) files.push_back(entry.path());
-    }
-    std::ranges::sort(files);
-    u64 h = core::kFnv1a64OffsetBasis;
-    for (const fs::path& p : files) {
-        const Str name = core::PathToUtf8(p.filename());
-        FnvMixU64(h, core::HashStr64(name));
-        std::ifstream ifs(p, std::ios::binary);
-        if (!ifs) continue;
-        const Str body((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-        FnvMixU64(h, core::HashStr64(body));
-    }
-    return h;
+    return std::move(*blob);
 }
 
 [[nodiscard]] Expected<std::vector<byte>, Str> CompileGlslToSpirv(shaderc::Compiler& compiler,
@@ -240,7 +206,7 @@ struct ProcessResult {
     if (word_count < kSpirvHeaderWordCount) {
         return std::unexpected(Str("shaderc produced truncated SPIR-V module"));
     }
-    if (begin[0] != kSpirvMagic) {
+    if (begin[0] != spv::MagicNumber) {
         return std::unexpected(Str("shaderc output missing SPIR-V magic 0x07230203"));
     }
 
@@ -249,28 +215,43 @@ struct ProcessResult {
     return blob;
 }
 
-struct TempFileGuard {
-    std::vector<fs::path> paths;
-    ~TempFileGuard() {
-        std::error_code ec;
-        for (const fs::path& p : paths) {
-            if (!p.empty()) fs::remove(p, ec);
+// Slang emits a Make depfile. The first two words are the output and the temporary
+// source file. The request already hashes the actual source bytes.
+[[nodiscard]] Str NextPrerequisite(StrView& text) {
+    Str word;
+    while (!text.empty()) {
+        const auto ch = text.front();
+        text.remove_prefix(1u);
+        if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r') {
+            if (!word.empty()) break;
+            continue;
+        }
+        if (ch == '\\' && !text.empty() && StrView{" \\#:"}.contains(text.front())) {
+            word += text.front();
+            text.remove_prefix(1u);
+        } else {
+            word += ch;
         }
     }
-};
+    return word;
+}
 
-[[nodiscard]] fs::path ResolveScratchDir(StrView cache_dir, StrView include_dir) {
-    std::error_code ec;
-    if (!cache_dir.empty()) {
-        const fs::path d = core::PathFromUtf8(cache_dir);
-        fs::create_directories(d, ec);
-        if (!ec && fs::is_directory(d, ec)) return d;
+[[nodiscard]] Opt<u64> HashPrerequisites(u64 hash, const std::vector<byte>& manifest) {
+    if (manifest.empty()) return std::nullopt;
+    StrView text{reinterpret_cast<const char*>(manifest.data()), manifest.size()};
+    if (!NextPrerequisite(text).ends_with(':') || NextPrerequisite(text).empty()) return std::nullopt;
+    while (!text.empty()) {
+        const auto name = NextPrerequisite(text);
+        if (name.empty()) break;
+        const auto contents = ReadShaderFile(core::PathFromUtf8(name));
+        if (!contents) return std::nullopt;
+        FnvMixU64(hash, core::HashStr64(name));
+        if (!contents->empty()) {
+            const StrView body{reinterpret_cast<const char*>(contents->data()), contents->size()};
+            FnvMixU64(hash, core::HashStr64(body));
+        }
     }
-    if (!include_dir.empty()) {
-        const fs::path d = core::PathFromUtf8(include_dir);
-        if (fs::is_directory(d, ec)) return d;
-    }
-    return fs::temp_directory_path(ec);
+    return hash;
 }
 
 [[nodiscard]] Expected<std::vector<byte>, Str> TryLoadSpvFallback(const ShaderCompileRequest& req, StrView spirv_val) {
@@ -279,18 +260,16 @@ struct TempFileGuard {
         candidates.push_back(core::PathFromUtf8(req.spv_fallback_path));
     }
     if (!req.source_path.empty() && EndsWithNoCase(req.source_path, ".slang")) {
-        Str spv = req.source_path;
-        spv.replace(spv.size() - 6u, 6u, ".spv");
-        candidates.push_back(core::PathFromUtf8(spv));
+        auto spv = core::PathFromUtf8(req.source_path);
+        candidates.push_back(spv.replace_extension(".spv"));
     }
     std::error_code ec;
     for (const fs::path& cand : candidates) {
         if (!fs::exists(cand, ec) || ec || !fs::is_regular_file(cand, ec) || ec) continue;
         if (!spirv_val.empty()) {
-            const ProcessResult vres =
-                RunProcess({Str{spirv_val}, "--target-env", "vulkan1.1", core::PathToUtf8(cand)});
-            if (vres.exit_code != 0) {
-                return std::unexpected(Str("cached .spv fallback failed spirv-val: ") + vres.output);
+            const auto vres = platform::RunTool({Str{spirv_val}, "--target-env", "vulkan1.1", core::PathToUtf8(cand)});
+            if (!vres) {
+                return std::unexpected(Str("cached .spv fallback failed spirv-val: ") + vres.error());
             }
         }
         return ReadAndValidateSpirvFile(cand);
@@ -299,25 +278,26 @@ struct TempFileGuard {
                            (req.source_path.empty() ? Str("inline.slang") : req.source_path));
 }
 
-[[nodiscard]] Expected<std::vector<byte>, Str> CompileSlangToSpirv(const ShaderCompileRequest& req, StrView cache_dir,
-                                                                   StrView slangc, StrView spirv_opt, StrView spirv_val,
-                                                                   bool& out_from_fallback) {
-    out_from_fallback = false;
+struct SlangInputs {
+    std::vector<byte> manifest;
+    bool from_fallback = false;
+};
+
+[[nodiscard]] Expected<std::vector<byte>, Str> CompileSlangToSpirv(const ShaderCompileRequest& req, StrView slangc,
+                                                                   StrView spirv_opt, StrView spirv_val,
+                                                                   SlangInputs& inputs) {
     if (slangc.empty()) {
-        out_from_fallback = true;
+        inputs.from_fallback = true;
         return TryLoadSpvFallback(req, spirv_val);
     }
 
-    const fs::path scratch = ResolveScratchDir(cache_dir, req.include_dir);
-    if (scratch.empty()) {
-        return std::unexpected(Str("unable to determine scratch directory for slangc compilation"));
-    }
-
-    const u64 seq = g_tmp_counter.fetch_add(1u, std::memory_order_relaxed);
-    const Str tag = "slang_hot_" + std::to_string(seq);
-    const fs::path tmp_src = scratch / (tag + ".slang");
-    const fs::path tmp_spv = scratch / (tag + ".spv");
-    TempFileGuard cleanup{{tmp_src, tmp_spv}};
+    auto temp = platform::os::CreatePrivateTempDir("shader_");
+    if (!temp) return std::unexpected(std::move(temp.error()));
+    const auto cleanup = core::raii::MakeScopeExit([&] { platform::os::RemovePrivateTempDir(*temp); });
+    const auto scratch = core::PathFromUtf8(*temp);
+    const auto tmp_src = scratch / "source.slang";
+    const auto tmp_spv = scratch / "shader.spv";
+    const auto depfile = scratch / "shader.d";
 
     {
         std::ofstream ofs(tmp_src, std::ios::binary | std::ios::trunc);
@@ -337,45 +317,60 @@ struct TempFileGuard {
         "spirv",
         "-emit-spirv-directly",
         "-fvk-use-entrypoint-name",
+        "-depfile",
+        core::PathToUtf8(depfile),
         "-entry",
         entry,
         "-stage",
         ToSlangStageName(req.stage),
     };
     if (!req.include_dir.empty()) {
-        slang_cmd.push_back("-I");
+        slang_cmd.emplace_back("-I");
         slang_cmd.push_back(req.include_dir);
     }
     if (!req.source_path.empty()) {
         const fs::path src_dir = core::PathFromUtf8(req.source_path).parent_path();
         if (!src_dir.empty() && core::PathToUtf8(src_dir) != req.include_dir) {
-            slang_cmd.push_back("-I");
+            slang_cmd.emplace_back("-I");
             slang_cmd.push_back(core::PathToUtf8(src_dir));
         }
     }
     slang_cmd.push_back(core::PathToUtf8(tmp_src));
-    slang_cmd.push_back("-o");
+    slang_cmd.emplace_back("-o");
     slang_cmd.push_back(core::PathToUtf8(tmp_spv));
 
-    const ProcessResult compile_res = RunProcess(slang_cmd);
-    if (compile_res.exit_code != 0) {
-        return std::unexpected(Str("slangc compile failed: ") + compile_res.output);
+    auto compile_res = platform::RunTool(slang_cmd);
+    if (!compile_res) {
+        const Str temp_path = core::PathToUtf8(tmp_src);
+        const auto pos = compile_res.error().find(temp_path);
+        if (pos != Str::npos) compile_res.error().replace(pos, temp_path.size(), req.source_path);
+        return std::unexpected(Str("slangc compile failed: ") + compile_res.error());
     }
+    auto dependencies = ReadShaderFile(depfile);
+    if (!dependencies) return std::unexpected(Str{"Slang did not report shader dependencies"});
+    inputs.manifest = std::move(*dependencies);
 
     if (!spirv_opt.empty()) {
-        const ProcessResult opt_res =
-            RunProcess({Str{spirv_opt}, "-O", "--strip-debug", "--strip-nonsemantic", "--target-env=vulkan1.1",
-                        core::PathToUtf8(tmp_spv), "-o", core::PathToUtf8(tmp_spv)});
-        if (opt_res.exit_code != 0) {
-            return std::unexpected(Str("spirv-opt failed: ") + opt_res.output);
+        const auto opt_res = platform::RunTool({
+            Str{spirv_opt},
+            "-O",
+            "--strip-debug",
+            "--strip-nonsemantic",
+            "--target-env=vulkan1.1",
+            core::PathToUtf8(tmp_spv),
+            "-o",
+            core::PathToUtf8(tmp_spv),
+        });
+        if (!opt_res) {
+            return std::unexpected(Str("spirv-opt failed: ") + opt_res.error());
         }
     }
 
     if (!spirv_val.empty()) {
-        const ProcessResult val_res =
-            RunProcess({Str{spirv_val}, "--target-env", "vulkan1.1", core::PathToUtf8(tmp_spv)});
-        if (val_res.exit_code != 0) {
-            return std::unexpected(Str("spirv-val failed: ") + val_res.output);
+        const auto val_res =
+            platform::RunTool({Str{spirv_val}, "--target-env", "vulkan1.1", core::PathToUtf8(tmp_spv)});
+        if (!val_res) {
+            return std::unexpected(Str("spirv-val failed: ") + val_res.error());
         }
     }
 
@@ -411,52 +406,34 @@ struct TempFileGuard {
     return blob;
 }
 
-[[nodiscard]] Opt<std::vector<byte>> ReadDiskCache(StrView cache_dir, u64 hash) {
-    if (cache_dir.empty()) return std::nullopt;
-    const fs::path dir = core::PathFromUtf8(cache_dir);
-    if (dir.empty()) return std::nullopt;
-    const fs::path pso_path = dir / (HashToHex(hash) + ".pso");
-    std::error_code ec;
-    if (!fs::exists(pso_path, ec)) return std::nullopt;
-
-    std::ifstream ifs(pso_path, std::ios::binary | std::ios::ate);
-    if (!ifs) return std::nullopt;
-    const auto file_size = ifs.tellg();
-    if (file_size <= 0) return std::nullopt;
-
-    ifs.seekg(0, std::ios::beg);
-    std::vector<byte> blob(static_cast<usize>(file_size));
-    if (!ifs.read(reinterpret_cast<char*>(blob.data()), file_size)) return std::nullopt;
-    return blob;
-}
-
-void WriteDiskCacheAtomic(StrView cache_dir, u64 hash, const std::vector<byte>& blob) {
-    if (cache_dir.empty()) return;
-    const fs::path dir = core::PathFromUtf8(cache_dir);
-    if (dir.empty()) return;
-    const Str hex = HashToHex(hash);
-    const fs::path pso_path = dir / (hex + ".pso");
-    const u64 seq = g_tmp_counter.fetch_add(1u, std::memory_order_relaxed);
-    const fs::path tmp_path = dir / (hex + ".pso.tmp." + std::to_string(seq));
-    bool wrote = false;
-    {
-        std::ofstream ofs(tmp_path, std::ios::binary | std::ios::trunc);
-        if (ofs) {
-            ofs.write(reinterpret_cast<const char*>(blob.data()), static_cast<std::streamsize>(blob.size()));
-            ofs.flush();
-            wrote = static_cast<bool>(ofs);
-        }
+// Each entry has one immutable compiled artifact and, for Slang, a source-keyed dependency description.
+struct ShaderArtifact {
+    ShaderArtifact(StrView dir, u64 key, const char* extension) {
+        if (!dir.empty()) path = core::PathFromUtf8(dir) / (HashToHex(key) + extension);
     }
-    std::error_code ec;
-    if (wrote) {
-        fs::rename(tmp_path, pso_path, ec);
-        if (ec) {
-            fs::remove(tmp_path, ec);
-        }
-    } else {
-        fs::remove(tmp_path, ec);
+
+    [[nodiscard]] Opt<std::vector<byte>> Read() const {
+        if (path.empty()) return std::nullopt;
+        auto bytes = ReadShaderFile(path);
+        if (!bytes || bytes->empty()) return std::nullopt;
+        return bytes;
     }
-}
+
+    void Publish(core::ByteSpan bytes) const {
+        if (path.empty()) return;
+        auto temp = path;
+        temp += ".tmp." + std::to_string(g_tmp_counter.fetch_add(1u, std::memory_order_relaxed));
+        std::ofstream out(temp, std::ios::binary | std::ios::noreplace);
+        if (!out) return;
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        out.close();
+        std::error_code ec;
+        if (out) fs::rename(temp, path, ec);
+        if (!out || ec) fs::remove(temp, ec);
+    }
+
+    fs::path path;
+};
 
 [[nodiscard]] Opt<Str> ValidateCompileRequest(const ShaderCompileRequest& req, ShaderLanguage lang) {
     if (req.target == ShaderTarget::Dxil) return Str("Dxil compilation requires a DXC backend (not enabled)");
@@ -467,21 +444,155 @@ void WriteDiskCacheAtomic(StrView cache_dir, u64 hash, const std::vector<byte>& 
     return std::nullopt;
 }
 
+using Words = std::span<const u32>;
+using spv::Op;
+using spv::StorageClass;
+
+struct ShaderSlot {
+    StorageClass storage{};
+    u32 set{};
+    u32 index{};
+    u64 type{};
+
+    bool operator==(const ShaderSlot&) const = default;
+};
+
+// Compare the actual compiled interfaces. GLSL and Slang can number the same types and bindings differently.
+struct SpirvLayout {
+    // All word offsets include the op and word count at index zero.
+    static constexpr usize kOperand3 = 3;
+    static constexpr usize kOperand4 = 4;
+    static constexpr usize kUnaryStructWords = 3;
+    static constexpr usize kScalarConstantWords = 4;
+    static constexpr usize kMemberOffsetWords = 5;
+    struct Decoration {
+        u32 set{};
+        Opt<u32> index;
+        u64 layout{};
+    };
+
+    ankerl::unordered_dense::map<u32, Decoration> decorations;
+    ankerl::unordered_dense::map<u32, u64> types;
+    std::vector<ShaderSlot> slots;
+
+    void Decorate(Words words) {
+        auto& dst = decorations[words[1]];
+        switch (static_cast<spv::Decoration>(words[2])) {
+        case spv::Decoration::Binding:
+        case spv::Decoration::Location:
+            dst.index = words[kOperand3];
+            break;
+        case spv::Decoration::DescriptorSet:
+            dst.set = words[kOperand3];
+            break;
+        case spv::Decoration::ArrayStride:
+            FnvMixU64(dst.layout, words[kOperand3]);
+            break;
+        default:
+            break;
+        }
+    }
+
+    // SPIR-V types and array lengths precede their uses. Fold type references, never module-local IDs.
+    void DefineType(Op op, Words words) {
+        const auto id = words[1];
+        u64 hash = decorations[id].layout;
+        // A single field at byte zero, including Slang's array wrapper, has the layout of its payload.
+        if (op == Op::OpTypeStruct && words.size() == kUnaryStructWords && hash == 0) {
+            types[id] = types[words[2]];
+            return;
+        }
+        FnvMixU64(hash, words[0]);
+        for (usize i = 2; i < words.size(); ++i) {
+            // The Vulkan descriptor layout ignores the Depth operand. Slang emits unknown, GLSL emits zero.
+            constexpr usize kImageDepthOperand = 4;
+            if (op == Op::OpTypeImage && i == kImageDepthOperand) continue;
+            const bool type_ref = op == Op::OpTypeStruct || op == Op::OpTypeArray ||
+                                  (op == Op::OpTypePointer && i == kOperand3) ||
+                                  (i == 2 && op >= Op::OpTypeVector && op <= Op::OpTypeRuntimeArray);
+            FnvMixU64(hash, type_ref ? types[words[i]] : words[i]);
+        }
+        types[id] = hash;
+    }
+
+    bool Variable(Words words) {
+        const auto storage = static_cast<StorageClass>(words[kOperand3]);
+        if (storage == StorageClass::PushConstant) return false;
+        const auto it = decorations.find(words[2]);
+        if (it == decorations.end() || !it->second.index) return true;
+        const auto& slot = it->second;
+        slots.push_back({storage, slot.set, *slot.index, types[words[1]]});
+        return true;
+    }
+
+    void DecorateMember(Words words) {
+        const auto kind = static_cast<spv::Decoration>(words[kOperand3]);
+        if (kind == spv::Decoration::Offset && words.size() == kMemberOffsetWords && words[2] == 0 &&
+            words[kOperand4] == 0)
+            return;
+        auto& layout = decorations[words[1]].layout;
+        for (const u32 word : words.subspan(2)) FnvMixU64(layout, word);
+    }
+
+    bool Instruction(Op op, Words words) {
+        if (op == Op::OpDecorate && words.size() > kOperand3) {
+            Decorate(words);
+        } else if (op == Op::OpMemberDecorate && words.size() > kOperand3) {
+            DecorateMember(words);
+        } else if (op >= Op::OpTypeBool && op <= Op::OpTypePointer && words.size() >= 2) {
+            DefineType(op, words);
+        } else if (op == Op::OpConstant && words.size() == kScalarConstantWords) {
+            types[words[2]] = words[kOperand3];
+        } else if (op == Op::OpVariable) {
+            return words.size() > kOperand3 && Variable(words);
+        }
+        return true;
+    }
+
+    bool Read(const CompiledShader& shader) {
+        const auto bytes = shader.ir_blob.size();
+        if (bytes < kSpirvHeaderWordCount * sizeof(u32) || bytes % sizeof(u32)) return false;
+        std::vector<u32> buffer(bytes / sizeof(u32));
+        std::memcpy(buffer.data(), shader.ir_blob.data(), bytes);
+        if (buffer.front() != spv::MagicNumber) return false;
+        auto words = Words{buffer}.subspan(kSpirvHeaderWordCount);
+        while (!words.empty()) {
+            const auto op = static_cast<Op>(words.front() & spv::OpCodeMask);
+            if (op == Op::OpFunction) return true;
+            const usize count = words.front() >> spv::WordCountShift;
+            if (count == 0 || count > words.size() || !Instruction(op, words.first(count))) return false;
+            words = words.subspan(count);
+        }
+        return false;
+    }
+};
+
 } // namespace
 
-struct ShaderCache::Impl {
-    Str cache_dir;
-    io::IFileWatcher* watcher = nullptr;
-    std::unique_ptr<shaderc::Compiler> compiler;
+Expected<void, Str> ValidateShaderOverride(const CompiledShader& original, const CompiledShader& candidate) {
+    SpirvLayout before;
+    SpirvLayout after;
+    if (!before.Read(original) || !after.Read(candidate)) return std::unexpected(Str{"Unsupported SPIR-V interface"});
+    for (const auto& slot : after.slots) {
+        if (std::ranges::find(before.slots, slot) != before.slots.end()) continue;
+        if (slot.storage == StorageClass::Input || slot.storage == StorageClass::Output)
+            return std::unexpected(std::format("Incompatible shader location {}", slot.index));
+        return std::unexpected(std::format("Incompatible descriptor set {} binding {}", slot.set, slot.index));
+    }
+    for (const auto& slot : before.slots) {
+        if (slot.storage == StorageClass::Output && std::ranges::find(after.slots, slot) == after.slots.end())
+            return std::unexpected(std::format("Missing shader output location {}", slot.index));
+    }
+    return {};
+}
+
+namespace {
+struct ShaderTools {
     Opt<Str> slangc_override;
     Str discovered_slangc;
     Str discovered_spirv_opt;
     Str discovered_spirv_val;
     bool tools_probed = false;
-    ankerl::unordered_dense::map<u64, CompiledShader> memory_cache;
-    ankerl::unordered_dense::map<Str, std::vector<u64>> hashes_by_path;
-    u64 compile_count = 0;
-    u64 cache_hit_count = 0;
 
     void EnsureToolsProbed() {
         if (tools_probed) return;
@@ -495,6 +606,27 @@ struct ShaderCache::Impl {
         EnsureToolsProbed();
         if (slangc_override.has_value()) return *slangc_override;
         return discovered_slangc;
+    }
+};
+} // namespace
+
+struct ShaderCache::Impl {
+    Str cache_dir;
+    io::IFileWatcher* watcher = nullptr;
+    std::unique_ptr<shaderc::Compiler> compiler;
+    ShaderTools tools;
+    ankerl::unordered_dense::map<u64, CompiledShader> memory_cache;
+    ankerl::unordered_dense::map<Str, std::vector<u64>> hashes_by_path;
+    ankerl::unordered_dense::map<u64, std::vector<byte>> dependency_files;
+    u64 compile_count = 0;
+    u64 cache_hit_count = 0;
+
+    [[nodiscard]] Opt<u64> ResolveInputHash(u64 base) {
+        if (const auto it = dependency_files.find(base); it != dependency_files.end())
+            return HashPrerequisites(base, it->second);
+        auto manifest = ShaderArtifact(cache_dir, base, ".d").Read();
+        if (!manifest) return std::nullopt;
+        return HashPrerequisites(base, *manifest);
     }
 
     [[nodiscard]] CompiledShader Remember(const ShaderCompileRequest& req, CompiledShader shader) {
@@ -511,20 +643,37 @@ struct ShaderCache::Impl {
             return out;
         }
         // Disk cache hit: zero compile hitch across cold process restarts.
-        auto disk_blob = ReadDiskCache(cache_dir, hash);
+        auto disk_blob = ShaderArtifact(cache_dir, hash, ".pso").Read();
         if (!disk_blob) return std::nullopt;
         ++cache_hit_count;
         return Remember(req, CompiledShader{req.shader_id, hash, req.target, std::move(*disk_blob), true});
     }
 
-    [[nodiscard]] Expected<std::vector<byte>, Str> CompileSpirv(const ShaderCompileRequest& req, ShaderLanguage lang,
-                                                                bool& from_fallback) {
-        if (lang == ShaderLanguage::Slang) {
-            return CompileSlangToSpirv(req, cache_dir, ActiveSlangc(), discovered_spirv_opt, discovered_spirv_val,
-                                       from_fallback);
+    [[nodiscard]] Expected<CompiledShader, Str> BuildSlang(const ShaderCompileRequest& req, u64 base) {
+        SlangInputs inputs;
+        const auto slangc = tools.ActiveSlangc();
+        auto compiled =
+            CompileSlangToSpirv(req, slangc, tools.discovered_spirv_opt, tools.discovered_spirv_val, inputs);
+        if (!compiled) return std::unexpected(std::move(compiled.error()));
+        if (inputs.from_fallback) {
+            ++cache_hit_count;
+            return CompiledShader{req.shader_id, base, req.target, std::move(*compiled), true};
         }
+        const auto hash = HashPrerequisites(base, inputs.manifest);
+        if (!hash) return std::unexpected(Str{"Slang dependency unavailable during compilation"});
+        ShaderArtifact(cache_dir, base, ".d").Publish(inputs.manifest);
+        dependency_files.insert_or_assign(base, std::move(inputs.manifest));
+        return CompiledShader{req.shader_id, *hash, req.target, std::move(*compiled), false};
+    }
+
+    [[nodiscard]] Expected<CompiledShader, Str> BuildShader(const ShaderCompileRequest& req, u64 base, bool slang) {
+        if (slang) return BuildSlang(req, base);
+        if (req.target == ShaderTarget::NullIR)
+            return CompiledShader{req.shader_id, base, req.target, BuildDeterministicIrBlob(req, base), false};
         if (!compiler) compiler = std::make_unique<shaderc::Compiler>();
-        return CompileGlslToSpirv(*compiler, req);
+        auto compiled = CompileGlslToSpirv(*compiler, req);
+        if (!compiled) return std::unexpected(std::move(compiled.error()));
+        return CompiledShader{req.shader_id, base, req.target, std::move(*compiled), false};
     }
 };
 
@@ -544,12 +693,12 @@ ShaderCache::ShaderCache(ShaderCache&&) noexcept = default;
 ShaderCache& ShaderCache::operator=(ShaderCache&&) noexcept = default;
 
 void ShaderCache::SetSlangCompilerPath(Opt<Str> path) {
-    if (m_impl) m_impl->slangc_override = std::move(path);
+    if (m_impl) m_impl->tools.slangc_override = std::move(path);
 }
 
 bool ShaderCache::HasSlangCompiler() const {
     if (!m_impl) return false;
-    return !m_impl->ActiveSlangc().empty();
+    return !m_impl->tools.ActiveSlangc().empty();
 }
 
 StrView ShaderCache::CacheDir() const noexcept {
@@ -588,25 +737,21 @@ Expected<CompiledShader, Str> ShaderCache::CompileOrLoad(const ShaderCompileRequ
     const ShaderLanguage lang = ResolveShaderLanguage(req);
     if (auto rejected = ValidateCompileRequest(req, lang)) return std::unexpected(std::move(*rejected));
 
-    u64 hash = ComputeContentHash(req);
-    if (lang == ShaderLanguage::Slang && !req.include_dir.empty()) {
-        FnvMixU64(hash, HashIncludeDirSlangFiles(req.include_dir));
+    u64 base = ComputeContentHash(req);
+    const bool imports = lang == ShaderLanguage::Slang && req.target == ShaderTarget::SpirV;
+    if (imports) {
+        FnvMixU64(base, core::HashStr64(req.source_path));
+        FnvMixU64(base, core::HashStr64(req.include_dir));
     }
-    if (auto cached = m_impl->LoadCached(req, hash)) return std::move(*cached);
-
-    // Cache miss: compile the requested target and persist it atomically to the disk cache.
-    bool from_fallback = false;
-    std::vector<byte> blob;
-    if (req.target == ShaderTarget::SpirV) {
-        auto compiled = m_impl->CompileSpirv(req, lang, from_fallback);
-        if (!compiled.has_value()) return std::unexpected(std::move(compiled.error()));
-        blob = std::move(*compiled);
-    } else {
-        blob = BuildDeterministicIrBlob(req, hash);
+    const auto hash = imports ? m_impl->ResolveInputHash(base) : Opt<u64>{base};
+    if (hash) {
+        if (auto cached = m_impl->LoadCached(req, *hash)) return std::move(*cached);
     }
-    ++(from_fallback ? m_impl->cache_hit_count : m_impl->compile_count);
-    WriteDiskCacheAtomic(m_impl->cache_dir, hash, blob);
-    return m_impl->Remember(req, CompiledShader{req.shader_id, hash, req.target, std::move(blob), from_fallback});
+    auto result = m_impl->BuildShader(req, base, imports);
+    if (!result || result->from_cache) return result;
+    ++m_impl->compile_count;
+    ShaderArtifact(m_impl->cache_dir, result->content_hash, ".pso").Publish(result->ir_blob);
+    return m_impl->Remember(req, std::move(*result));
 }
 
 void ShaderCache::AttachWatcher(io::IFileWatcher* watcher) noexcept {

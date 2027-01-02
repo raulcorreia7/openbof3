@@ -282,7 +282,7 @@ constexpr std::array<BuiltinDef, 14u> kAudioSpecs = {{
     A::String<&AudioSettings::audio_device>("audio.audio_device"),
 }};
 
-constexpr std::array<BuiltinDef, 39u> kGameplaySpecs = {{
+constexpr auto kGameplaySpecs = std::to_array<BuiltinDef>({
     G::Int<&GameplaySettings::fast_forward_speed>("gameplay.fast_forward_speed", 0,
                                                   static_cast<i32>(kMaxFastForwardSpeed)),
     G::Bool<&GameplaySettings::fast_forward_toggle>("gameplay.fast_forward_toggle"),
@@ -304,6 +304,8 @@ constexpr std::array<BuiltinDef, 39u> kGameplaySpecs = {{
     G::Int<&GameplaySettings::touch_stick_mode>("gameplay.touch_stick_mode", 0, kMaxTouchStickMode),
     G::Bool<&GameplaySettings::touch_haptics>("gameplay.touch_haptics"),
     G::Bool<&GameplaySettings::touch_auto_dim>("gameplay.touch_auto_dim"),
+    G::Bool<&GameplaySettings::classic_controls>("gameplay.classic_controls"),
+    G::Bool<&GameplaySettings::swap_confirm_cancel>("gameplay.swap_confirm_cancel"),
     G::Bool<&GameplaySettings::input_display>("gameplay.input_display"),
     G::Bool<&GameplaySettings::info_panel>("gameplay.info_panel"),
     G::Bool<&GameplaySettings::suspend_on_quit>("gameplay.suspend_on_quit"),
@@ -324,15 +326,16 @@ constexpr std::array<BuiltinDef, 39u> kGameplaySpecs = {{
     G::Bool<&GameplaySettings::intro_fade>("gameplay.intro_fade"),
     G::String<&GameplaySettings::save_slot1>("gameplay.save_slot1"),
     G::String<&GameplaySettings::save_slot2>("gameplay.save_slot2"),
-}};
+});
 
 constexpr std::array<BuiltinChoiceDef, 3u> kMenuBackends = {{
     {"auto", "Auto", static_cast<i32>(MenuBackend::Auto)},
     {"classic", "Classic", static_cast<i32>(MenuBackend::Classic)},
     {"modern", "Modern", static_cast<i32>(MenuBackend::Modern)},
 }};
-constexpr std::array<BuiltinDef, 12u> kUiSpecs = {{
+constexpr auto kUiSpecs = std::to_array<BuiltinDef>({
     U::Choice<&UiSettings::menu_backend>("ui.menu_backend", kMenuBackends),
+    U::Bool<&UiSettings::neutral_theme>("ui.neutral_theme"),
     U::Bool<&UiSettings::high_contrast>("ui.high_contrast"),
     U::Bool<&UiSettings::safe_clamp_16x9>("ui.safe_clamp_16x9"),
     U::Bool<&UiSettings::flash_reduction>("ui.flash_reduction"),
@@ -344,7 +347,7 @@ constexpr std::array<BuiltinDef, 12u> kUiSpecs = {{
     U::Int<&UiSettings::ui_font_scale>("ui.ui_font_scale", kMinUiFontScale, kMaxUiFontScale),
     U::Int<&UiSettings::ui_scale_x>("ui.ui_scale_x", kMinUiAxisScale, kMaxUiAxisScale),
     U::Int<&UiSettings::ui_scale_y>("ui.ui_scale_y", kMinUiAxisScale, kMaxUiAxisScale),
-}};
+});
 
 constexpr std::array<BuiltinDef, 24u> kModSpecs = {{
     M::Bool<&ModSettings::achievements_enabled>("mods.achievements_enabled"),

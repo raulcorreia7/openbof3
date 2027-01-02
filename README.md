@@ -58,12 +58,12 @@ build/linux-dev/bin/openbof \
 You can also launch directly through Make with
 `make run DISC="/path/to/game.cue" ARGS="--widescreen on --fullscreen"`. For CI or shell scripts,
 `BOF3_DISC` (Make) and `ENGINE_DISC` (direct binary) remain available as fallbacks, and explicit
-CLI flags always win. Press Enter to skip the opening, arrows to move, Z to confirm, and X to
-cancel. See the [control map and CLI reference](docs/architecture/client.md) for all buttons and
+CLI flags always win. Press T to skip the opening, use WASD or arrows to move, Enter to confirm and
+Escape to go back. See the [control map and CLI reference](docs/architecture/client.md) for all buttons and
 flags.
 
 Run the [mod menu example](docs/MODDING.md#try-a-live-mod) to try live controls. F10 opens the
-menu. F6 reloads settings and scripts together. A failed reload keeps the previous selection.
+menu. Ctrl+F6 reloads the selection, including scripts, UI and shaders. A failed reload keeps the previous selection.
 Restart after changing [campaign archives](docs/architecture/modding-and-assets.md#replace-emi-data-in-a-campaign).
 
 | Command             | Result                                                                                                                          |
@@ -73,11 +73,12 @@ Restart after changing [campaign archives](docs/architecture/modding-and-assets.
 | `make game`         | Build the optimized release game client (`linux-release`).                                                                      |
 | `make run`          | Start the native game. Add `ARGS="--profile /path/to/profile"` for separate saves.                                              |
 | `make run-dev`      | Launch the `linux-dev` client in `--dev-mode` with `DISC` or `BOF3_DISC`.                                                       |
+| `make dev-hot`      | Watch game code, shaders, UI and mods while [running the client](docs/architecture/client.md#reload-while-playing).             |
 | `make extract`      | Verify your image and extract it to `build/disc/usa`. Existing files are checked and preserved.                                 |
 | `make headless`     | Build `build/linux-dev/bin/host_headless` and modules (pass `CMAKE_ARGS="-DENGINE_RHI_BACKEND=null"` to build without SDL GPU). |
 | `make run-headless` | Launch the headless simulation host (`build/linux-dev/bin/host_headless`).                                                      |
 
-Use P to pause, Period to step, Left Shift to fast-forward, and F12 to save a screenshot. See
+Use Shift to dash, Tab for turbo, P to pause, Period to step and F12 to save a screenshot. See
 [the pack examples](docs/architecture/client.md#configure-modern-rules-and-classic-caps) for
 modern balance rules and classic limits, [menu labels](docs/architecture/client.md#change-menu-labels)
 for localized commands, and [texture archives](docs/architecture/client.md#replace-textures)

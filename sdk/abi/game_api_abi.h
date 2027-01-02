@@ -35,7 +35,6 @@ extern "C" {
 #define ENGINE_LOG_LEVEL_ERROR 4u
 #define ENGINE_LOG_LEVEL_OFF 5u
 
-/* EngineServices capability flags. */
 #define ENGINE_SERVICE_CAP_NONE 0u
 #define ENGINE_SERVICE_CAP_LOGGING (1u << 0u)
 #define ENGINE_SERVICE_CAP_ARENA_TLSF (1u << 1u)
@@ -77,7 +76,7 @@ typedef void (*EngineSimSystemFn)(double dt, void* user_data);
 #define ENGINE_INPUT_CONFIRM (1u << 4u)
 #define ENGINE_INPUT_CANCEL (1u << 5u)
 #define ENGINE_INPUT_MENU (1u << 6u)
-#define ENGINE_INPUT_AUX_WEST (1u << 17u)
+#define ENGINE_INPUT_DASH (1u << 7u)
 #define ENGINE_INPUT_AUX_NORTH (1u << 8u)
 #define ENGINE_INPUT_SAVE (1u << 9u)
 #define ENGINE_INPUT_LOAD (1u << 10u)
@@ -85,6 +84,8 @@ typedef void (*EngineSimSystemFn)(double dt, void* user_data);
 #define ENGINE_INPUT_RELOAD (1u << 12u)
 #define ENGINE_INPUT_NEXT (1u << 13u)
 #define ENGINE_INPUT_PREVIOUS (1u << 14u)
+#define ENGINE_INPUT_PARTY_MENU (1u << 16u)
+#define ENGINE_INPUT_AUX_WEST (1u << 17u)
 #define ENGINE_INPUT_ACTION (1u << 18u)
 #define ENGINE_INPUT_LEADER (1u << 19u)
 #define ENGINE_INPUT_LEFT_TRIGGER (1u << 20u)
@@ -579,12 +580,12 @@ typedef struct EngineUI {
     bool (*draw_text)(void* host, const EngineUiTextDraw* desc) ENGINE_ABI_DEFAULT(NULL);
 } EngineUI;
 
-/* GameModuleApi capability flags. */
 #define ENGINE_GAME_MODULE_FLAG_NONE 0u
 #define ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE (1u << 0u)
 #define ENGINE_GAME_MODULE_FLAG_STATE_HANDOVER (1u << 1u)
 #define ENGINE_GAME_MODULE_FLAG_RENDER_EXTRACT (1u << 2u)
 #define ENGINE_GAME_MODULE_FLAG_DOCUMENT_UI (1u << 3u)
+#define ENGINE_GAME_MODULE_FLAG_WEST_MENU (1u << 4u) /* Display the west face button for menu prompts. */
 
 /* Pure C POD memory telemetry snapshot for the 5-tier arena + TLSF allocators. */
 typedef struct EngineMemoryTelemetry {

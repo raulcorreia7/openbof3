@@ -21,10 +21,11 @@ constexpr u32 kMaxIncludeDepth = 8u;
 constexpr u32 kCanonicalLogMagic = 0x4C52424Fu; // "OBRL"
 constexpr u32 kCanonicalLogVersion = 1u;
 
-constexpr u32 kAllLogicalButtons =
-    HostInputUp | HostInputDown | HostInputLeft | HostInputRight | HostInputConfirm | HostInputCancel | HostInputMenu |
-    HostInputAuxWest | HostInputAuxNorth | HostInputNext | HostInputPrevious | HostInputAction | HostInputLeader |
-    HostInputLeftTrigger | HostInputRightTrigger | HostInputSelect | HostInputLeftStick | HostInputRightStick;
+constexpr u32 kAllLogicalButtons = HostInputUp | HostInputDown | HostInputLeft | HostInputRight | HostInputConfirm |
+                                   HostInputCancel | HostInputMenu | HostInputDash | HostInputPartyMenu |
+                                   HostInputAuxWest | HostInputAuxNorth | HostInputNext | HostInputPrevious |
+                                   HostInputAction | HostInputLeader | HostInputLeftTrigger | HostInputRightTrigger |
+                                   HostInputSelect | HostInputLeftStick | HostInputRightStick;
 
 struct ButtonAlias {
     StrView name;
@@ -36,10 +37,11 @@ constexpr auto kButtonAliases = std::to_array<ButtonAlias>({
     {"down", HostInputDown},         {"left", HostInputLeft},
     {"right", HostInputRight},       {"confirm", HostInputConfirm},
     {"cross", HostInputConfirm},     {"a", HostInputConfirm},
-    {"cancel", HostInputCancel},     {"circle", HostInputCancel},
+    {"cancel", HostInputCancel},     {"circle", HostInputDash},
     {"b", HostInputCancel},          {"menu", HostInputMenu},
+    {"dash", HostInputDash},         {"party_menu", HostInputPartyMenu},
     {"triangle", HostInputAuxNorth}, {"start", HostInputMenu},
-    {"action", HostInputAction},     {"square", HostInputAction},
+    {"action", HostInputAction},     {"square", HostInputAuxWest},
     {"x", HostInputAction},          {"leader", HostInputLeader},
     {"aux_west", HostInputAuxWest},  {"aux_north", HostInputAuxNorth},
     {"previous", HostInputPrevious}, {"l1", HostInputPrevious},
@@ -60,6 +62,8 @@ constexpr auto kCanonicalFormatButtons = std::to_array<ButtonAlias>({
     {"cancel", HostInputCancel},
     {"menu", HostInputMenu},
     {"action", HostInputAction},
+    {"dash", HostInputDash},
+    {"party_menu", HostInputPartyMenu},
     {"leader", HostInputLeader},
     {"aux_west", HostInputAuxWest},
     {"aux_north", HostInputAuxNorth},

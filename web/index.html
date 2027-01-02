@@ -152,7 +152,7 @@
             <div class="touch-face">
               <button class="pad-btn face-n" type="button" data-pad="auxNorth" aria-label="Triangle">△</button>
               <button class="pad-btn face-w" type="button" data-pad="auxWest" aria-label="Square">□</button>
-              <button class="pad-btn face-e" type="button" data-pad="cancel" aria-label="Circle, cancel">○</button>
+              <button class="pad-btn face-e" type="button" data-pad="cancel" aria-label="Cancel or hold to dash">○</button>
               <button class="pad-btn face-s" type="button" data-pad="confirm" aria-label="Cross, confirm">×</button>
             </div>
           </div>
@@ -275,7 +275,7 @@
           </details>
         </section>
 
-        <section class="card" aria-label="Runtime status">
+        <section id="runtime-status" class="card" aria-label="Runtime status">
           <h3>Runtime telemetry</h3>
           <dl class="hud-grid">
             <div><dt>Backend</dt><dd id="stat-backend">-</dd></div>
@@ -371,12 +371,29 @@
           <h2 id="controls-title">Keyboard and Gamepad Controls</h2>
           <button id="btn-controls-close" class="btn" type="button">Close</button>
         </div>
+        <details id="pocket-guide">
+          <summary>Pocket Guide</summary>
+          <p>Open camp to check equipment, items and abilities. Change leaders to use a companion's field skill.
+            Hold the camera button and move sideways to look behind walls.</p>
+          <p>In battle, defend to reduce damage. Use Examine to learn an enemy skill when you see it in action.</p>
+        </details>
+        <label>Keyboard layout
+          <select class="select" id="key-preset">
+            <option value="modern">Modern</option>
+            <option value="classic">Classic Emulator</option>
+          </select>
+        </label>
+        <label><input id="swap-face" type="checkbox"> Swap controller Confirm and Cancel</label>
         <p id="gamepad-status" class="hint">Checking connected gamepads...</p>
         <div id="keymap-grid" class="keymap-grid"></div>
         <p class="hint">
-          During local BIN or ISO play, Escape or the controller Guide button pauses and resumes.
-          Escape closes open dialogs first. Standard USB and Bluetooth gamepads
-          work automatically when focused, including L3/R3 and Right Stick Left/Right for L1/R1 camera rotation.
+          Escape closes dialogs or pauses play. Move the right stick to orbit the camera.
+          L1 switches leader. Hold L3 for turbo. During play on the canvas, Tab toggles turbo and
+          Shift+Tab changes speed. Pause to resume keyboard navigation.
+          F1 opens controls, F6 opens the guide, F8 shows runtime status and F10 toggles the drawer.
+          F11 or Alt+Enter toggles fullscreen. F12 captures a screenshot.
+          Use F2 and F3 to pick a slot, then F5 to save or F9 to load when slots are available.
+          Browsers can reserve shortcuts. The toolbar also offers these actions.
         </p>
       </div>
     </div>

@@ -21,9 +21,6 @@ namespace client {
 using namespace core;
 using namespace sim;
 
-[[nodiscard]] Expected<u64, Str> ReloadHostMountsAndMods(io::AsyncVFS& vfs, sim::GameHost& host,
-                                                         const Options& options);
-
 namespace {
 
 using Clock = std::chrono::steady_clock;
@@ -272,29 +269,17 @@ struct QaAttestInputs {
 } // namespace
 
 void Client::HandleHostCommands(Command& cmd) {
-    auto& host = m_sim.host;
     const auto& options = m_sim.options;
-    const auto* module = host.ModuleApi();
-    const bool reloadable =
-        module ? (module->flags & contract::kModuleFlagHotReloadable) != 0 : m_sim.bridge.frame.reload_safe;
-    if ((cmd.input.pressed_mask & InputKeyReloadGame) && reloadable) {
-        m_sim.late_input.clear();
+    const auto keys = cmd.input.pressed_mask;
+    if (keys & (InputKeyReloadGame | InputKeyReload)) {
+        const bool content = (keys & InputKeyReload) != 0u;
+        Reload({.shaders = content, .content = content, .game = (keys & InputKeyReloadGame) != 0u});
         cmd.input = {};
-        const bool ok = host.PollHotReload() || host.ReloadDynamic(options.game);
-        if (!ok) {
-            if (!host.IsLoaded()) throw std::runtime_error("game module reload failed");
-            std::cerr << "Reload rejected. Continuing with the previous game module.\n";
-        }
     }
-    if ((cmd.input.pressed_mask & InputKeyReload) != 0u && !options.vanilla && options.launch_policy.allow_mods) {
-        m_sim.late_input.clear();
-        cmd.input.pressed_mask &= ~InputKeyReload;
-        cmd.input.repeated_mask &= ~InputKeyReload;
-        ReloadModsAndShaders();
-    }
-    if (cmd.input.pressed_mask & InputKeyShare) {
-        Report("Player diagnostic");
-        ++m_session.shares;
+    if ((cmd.input.pressed_mask & (InputKeySave | InputKeyLoad)) != 0u && !m_present.settings_open) {
+        const bool load = (cmd.input.pressed_mask & InputKeyLoad) != 0u;
+        QuickSnapshot(load);
+        if (load) cmd.frames = 0u;
     }
     if ((cmd.input.pressed_mask & InputKeyRewind) != 0u && !options.vanilla && m_sim.rewind.Capacity() > 0u &&
         !m_sim.rewind.Empty()) {
@@ -305,26 +290,6 @@ void Client::HandleHostCommands(Command& cmd) {
             cmd.frames = 0u;
             return;
         }
-    }
-}
-
-// Caller guarantees mods are allowed and the session is not vanilla.
-void Client::ReloadModsAndShaders() {
-    const auto& options = m_sim.options;
-    if (auto reloaded = ReloadHostMountsAndMods(m_core.vfs, m_sim.host, options); !reloaded) {
-        std::cerr << "Mod reload rejected: " << reloaded.error() << '\n';
-    } else {
-        m_sim.rewind.InvalidateHistory();
-        if (const auto ext_res = m_present.renderer.ReloadSpriteExtensions(m_core.vfs.Snapshot()); !ext_res) {
-            std::cerr << "Sprite extensions reload warning: " << ext_res.error() << '\n';
-        }
-        if (m_present.overlay_host && options.ui_document.empty()) {
-            LoadPackOverlayScreens();
-            m_present.ui_router.SyncToHost(*m_present.overlay_host);
-        }
-    }
-    if (!m_present.renderer.ReloadShaders()) {
-        std::cerr << "Shader reload rejected: " << m_present.renderer.LastShaderError() << '\n';
     }
 }
 
@@ -361,7 +326,7 @@ bool Client::OverlayEnabled() const noexcept {
     const auto* host = m_present.overlay_host.get();
     const bool widgets = !m_present.widgets.empty();
     const bool native = m_sim.options.vanilla || m_sim.bridge.perf.vanilla_mode || m_sim.options.preset == "classic";
-    const bool doc_allowed = m_present.document_ui_enabled || m_present.settings_open;
+    const bool doc_allowed = m_present.document_ui_enabled || m_present.settings_open || m_tools.visible;
     return ShouldRenderOverlayHost(widgets || (doc_allowed && host && host->IsInitialized()),
                                    widgets || (doc_allowed && host && host->HasActiveDocument()),
                                    m_present.media.PlayingMovie(), native);
@@ -445,6 +410,7 @@ void Client::ExtractGameFrame() {
 }
 
 void Client::RenderOverlay(ScopedOverlayDraw& draw, bool interpolated) {
+    UpdateTools();
     if (!OverlayEnabled()) return;
     RenderModWidgets();
     auto* host = m_present.overlay_host.get();
@@ -691,6 +657,11 @@ void Client::Step(Command cmd) {
         PresentFrame(cmd, true, false, "dev command presentation failed");
         return;
     }
+    if (cmd.shortcut != Shortcut::None) HandleShortcut(cmd.shortcut);
+    if (RouteTools(cmd)) {
+        PresentFrame(cmd, true, (cmd.input.pressed_mask & InputKeyScreenshot) != 0u, "host tools presentation failed");
+        return;
+    }
     const bool snapshot_requested = (cmd.input.pressed_mask & InputKeyScreenshot) != 0u;
     const bool had_frames = cmd.frames > 0u;
     HandleHostCommands(cmd);
@@ -702,14 +673,16 @@ void Client::Step(Command cmd) {
     const bool single = (cmd.input.pressed_mask & InputKeyFrameStep) != 0;
     if (single) m_session.paused = true;
     const bool snapshot = (cmd.input.pressed_mask & InputKeyScreenshot) != 0;
-    const bool fast_held = (cmd.input.held_mask & InputKeyFastForward) != 0;
+    const bool fast_held = !m_present.settings_open &&
+                           (m_session.turbo || (cmd.input.held_mask & (InputKeyLeftStick | InputKeyFastForward)) != 0u);
     constexpr bool kMultiplayerActive = false; // Wire live net session state here to lock fast-forward at 1x.
     const u32 speed = m_sim.options.vanilla ? 1u : m_present.settings.gameplay.fast_forward_speed;
     const u32 ff_mult = ResolveFastForwardMultiplier(speed, m_session.paused, m_present.media.PlayingMovie(), fast_held,
                                                      kMultiplayerActive);
     const bool fast = ff_mult > 1u;
-    constexpr u32 kHostKeys =
-        InputKeyPause | InputKeyFrameStep | InputKeyFastForward | InputKeyScreenshot | InputKeyRewind;
+    constexpr u32 kHostKeys = InputKeyPause | InputKeyFrameStep | InputKeyFastForward | InputKeyScreenshot |
+                              InputKeyRewind | InputKeyReload | InputKeyReloadGame | InputKeySave | InputKeyLoad |
+                              InputKeyDevConsole | InputKeyDevOverlay;
     cmd.input.held_mask &= ~kHostKeys;
     cmd.input.pressed_mask &= ~kHostKeys;
     cmd.input.repeated_mask &= ~kHostKeys;

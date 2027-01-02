@@ -195,6 +195,7 @@ set(_bridge_sources
 
 if(_bridge_sources)
 	add_library(bof3_decomp_bridge STATIC ${_bridge_sources} ${_generated_headers})
+	engine_enable_pch(bof3_decomp_bridge <sdk/game_api.hpp>)
 	set_source_files_properties(scene/scene_hooks.cpp PROPERTIES COMPILE_DEFINITIONS "DECOMP_FEATURE_WIDESCREEN=1")
 	set_target_properties(bof3_decomp_bridge PROPERTIES
 		CXX_STANDARD 23

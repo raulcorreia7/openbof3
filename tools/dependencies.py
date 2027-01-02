@@ -7,7 +7,12 @@ DOC = Path(__file__).resolve().parents[1] / "docs/architecture/subsystems.md"
 SECTIONS = {
     "Engine and hosts": {"base", "sim", "net", "devices", "client", "hosts"},
     "SDK and packs": {"contract", "pack", "package", "sdk"},
-    "Game modules and standalone libraries": {"gameplay", "schema", "game"},
+    "Game modules and standalone libraries": {
+        "gameplay",
+        "schema",
+        "field_assets",
+        "game",
+    },
     "Content and retail adapters": {"content", "retail", "adapters"},
 }
 

@@ -196,10 +196,7 @@ struct CampButton {
 // Menu_ConfigChooseButtons can swap the field menu with any face button or
 // shoulder.
 [[nodiscard]] CampButton ReadCampButton() noexcept {
-    if (g_SysThreads[0].entry != Game_UpdateMain || g_GameMode != GAME_MODE_FIELD ||
-        (g_Game.flags & (GAME_FLAG_MENU_LOCK | GAME_FLAG_SCRIPT_ACTIVE)) != 0u ||
-        (g_Game.walk_flags & (AREA_WALK_BUSY_ALL | AREA_WALK_MENU_ACTIVE)) != 0u)
-        return {};
+    if (!AcceptsFieldInput()) return {};
     switch (g_InputMasks[FIELD_INPUT_MENU]) {
     case PADRleft:
         return {sdk::kInputAuxWest, "aux_west"};
@@ -208,7 +205,7 @@ struct CampButton {
     case PADRdown:
         return {sdk::kInputConfirm, "confirm"};
     case PADRright:
-        return {sdk::kInputCancel, "cancel"};
+        return {sdk::kInputDash, "dash"};
     case PADL1:
         return {sdk::kInputPrevious, "previous"};
     case PADR1:

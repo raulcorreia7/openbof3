@@ -4615,7 +4615,8 @@ TEST_CASE("bof3/bridge MapInputMaskToPsxWireMask covers all PS1 inputs, action/l
     CHECK(MapInputMaskToPsxWireMask(sdk::kInputLeft) == psx::detail::kLeft);
     CHECK(MapInputMaskToPsxWireMask(sdk::kInputRight) == psx::detail::kRight);
     CHECK(MapInputMaskToPsxWireMask(sdk::kInputConfirm) == psx::detail::kCross);
-    CHECK(MapInputMaskToPsxWireMask(sdk::kInputCancel) == psx::detail::kCircle);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputCancel) == psx::detail::kTriangle);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputDash) == psx::detail::kCircle);
     CHECK(MapInputMaskToPsxWireMask(sdk::kInputMenu) == psx::detail::kStart);
     CHECK(MapInputMaskToPsxWireMask(sdk::kInputAuxWest) == psx::detail::kSquare);
     CHECK(MapInputMaskToPsxWireMask(sdk::kInputAuxNorth) == psx::detail::kTriangle);
@@ -4627,15 +4628,13 @@ TEST_CASE("bof3/bridge MapInputMaskToPsxWireMask covers all PS1 inputs, action/l
     CHECK(MapInputMaskToPsxWireMask(sdk::kInputLeftStick) == psx::detail::kL3);
     CHECK(MapInputMaskToPsxWireMask(sdk::kInputRightStick) == psx::detail::kR3);
 
-    // kInputAction maps to Square; kInputLeader maps to R2 without firing R2 when L2 is held.
-    CHECK(MapInputMaskToPsxWireMask(sdk::kInputAction) == psx::detail::kSquare);
-    CHECK(MapInputMaskToPsxWireMask(sdk::kInputLeader) == psx::detail::kR2);
-    CHECK(MapInputMaskToPsxWireMask(sdk::kInputLeftTrigger | sdk::kInputLeader) == psx::detail::kL2);
-    CHECK(MapInputMaskToPsxWireMask(sdk::kInputRightTrigger | sdk::kInputLeader) == psx::detail::kR2);
-
-    // Right Stick Left/Right maps to L1/R1 camera rotation; vertical or inside deadzone stays neutral.
-    CHECK(MapInputMaskToPsxWireMask(0u, -0.75f, 0.1f) == psx::detail::kL1);
-    CHECK(MapInputMaskToPsxWireMask(0u, 0.75f, -0.1f) == psx::detail::kR1);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputAction) == psx::detail::kTriangle);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputPartyMenu) == psx::detail::kSquare);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputLeader) == psx::detail::kL1);
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputLeftTrigger | sdk::kInputLeader) ==
+          (psx::detail::kL2 | psx::detail::kL1));
+    CHECK(MapInputMaskToPsxWireMask(sdk::kInputRight, -0.75f, 0.1f) == (psx::detail::kR1 | psx::detail::kLeft));
+    CHECK(MapInputMaskToPsxWireMask(0u, 0.75f, -0.1f) == (psx::detail::kR1 | psx::detail::kRight));
     CHECK(MapInputMaskToPsxWireMask(0u, 0.2f, 0.0f) == 0u);
     CHECK(MapInputMaskToPsxWireMask(0u, 0.4f, 0.9f) == 0u);
 }

@@ -23,8 +23,9 @@
 #include "options.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
-#include <functional>
+#include <future>
 #include <memory>
 #include <vector>
 
@@ -34,149 +35,87 @@ class DevCommandRegistry;
 
 namespace client {
 
-struct HotReloadDispatch {
-    bool reload_shaders = false;
-    bool reload_mods_and_assets = false;
-    bool reload_game_module = false;
-    std::vector<core::Str> changed_paths{};
+struct LiveCadence;
 
-    [[nodiscard]] bool Any() const noexcept { return reload_shaders || reload_mods_and_assets || reload_game_module; }
+struct HotReloadDispatch {
+    enum class Kind : core::u8 { Shader, Source, Content, Archive, Game };
+    bool shaders = false;
+    bool content = false;
+    bool documents = false;
+    bool game = false;
+    bool build = false;
+
+    [[nodiscard]] bool Any() const noexcept { return shaders || content || documents || game || build; }
+
+    void Collect(Kind kind, core::StrView path) noexcept {
+        constexpr core::StrView shader_extensions[]{".slang", ".glsl", ".vert", ".frag", ".comp", ".spv"};
+        constexpr core::StrView sources[]{".c", ".h", ".cpp", ".hpp", ".inl", ".inc", ".cmake"};
+        if (path.ends_with(".tmp") || path.ends_with(".swp") || path.ends_with('~')) return;
+        const auto matches = [path](core::StrView ext) { return path.ends_with(ext); };
+        switch (kind) {
+        case Kind::Game:
+            game = true;
+            break;
+        case Kind::Source:
+            build |= path.ends_with("CMakeLists.txt") || std::ranges::any_of(sources, matches);
+            break;
+        case Kind::Archive:
+        case Kind::Content:
+            if (path.ends_with(".rml") || path.ends_with(".rcss")) {
+                documents = true;
+                break;
+            }
+            content = true;
+            [[fallthrough]];
+        case Kind::Shader:
+            shaders |= std::ranges::any_of(shader_extensions, matches);
+            break;
+        }
+    }
 };
 
 class LiveHotReloadWatcher {
+    using Kind = HotReloadDispatch::Kind;
+
 public:
-    using WatcherFactory = std::function<std::unique_ptr<io::IFileWatcher>(core::u64)>;
-
-    explicit LiveHotReloadWatcher(core::u64 debounce_ms = platform::kDefaultFileWatcherDebounceMs,
-                                  WatcherFactory factory = nullptr)
-        : m_debounce_ms(debounce_ms),
-          m_factory(factory ? std::move(factory)
-                            : WatcherFactory{[](core::u64 ms) { return platform::MakeNativeFileWatcher(ms); }}) {}
-
-    bool WatchShaderDir(core::StrView dir) {
-        if (dir.empty()) return false;
-        if (!m_shader_watcher) m_shader_watcher = m_factory(m_debounce_ms);
-        return m_shader_watcher && m_shader_watcher->WatchDirectory(dir);
-    }
-
-    bool WatchModOrAssetPath(core::StrView path, bool is_file = false) {
+    [[nodiscard]] bool Watch(core::StrView path, Kind kind,
+                             core::u64 debounce_ms = platform::kDefaultFileWatcherDebounceMs) {
         if (path.empty()) return false;
-        if (!is_file) {
-            if (!m_mod_dir_watcher) m_mod_dir_watcher = m_factory(m_debounce_ms);
-            return m_mod_dir_watcher && m_mod_dir_watcher->WatchDirectory(path);
-        }
-        const core::StrView name = WatchParentDirectory(m_mod_file_watcher, path);
-        if (name.empty()) return false;
-        if (std::ranges::find(m_watched_mod_files, name) == m_watched_mod_files.end()) {
-            m_watched_mod_files.emplace_back(name);
-        }
-        return true;
-    }
-
-    bool WatchGameModule(core::StrView module_path) {
-        const core::StrView name = WatchParentDirectory(m_game_watcher, module_path);
-        if (name.empty()) return false;
-        m_game_filename = core::Str{name};
+        const bool file = kind == Kind::Game || kind == Kind::Archive;
+        const auto slash = path.find_last_of("/\\");
+        const auto name = file ? path.substr(slash + 1u) : core::StrView{};
+        if (file && name.empty()) return false;
+        const auto dir =
+            file ? (slash == core::StrView::npos ? "." : path.substr(0u, std::max<core::usize>(1u, slash))) : path;
+        auto watcher = platform::MakeNativeFileWatcher(debounce_ms);
+        if (!watcher || !watcher->WatchDirectory(dir)) return false;
+        m_watches.push_back({std::move(watcher), kind, core::Str{name}});
         return true;
     }
 
     [[nodiscard]] HotReloadDispatch PollEvents() {
         HotReloadDispatch dispatch{};
-        if (m_shader_watcher) {
-            for (const auto& ev : m_shader_watcher->PollChanges()) {
-                dispatch.reload_shaders = true;
-                dispatch.changed_paths.push_back(ev.path);
-            }
-        }
-        if (m_mod_dir_watcher) {
-            for (const auto& ev : m_mod_dir_watcher->PollChanges()) {
-                dispatch.reload_mods_and_assets = true;
-                if (IsShaderFilename(ev.path)) dispatch.reload_shaders = true;
-                dispatch.changed_paths.push_back(ev.path);
-            }
-        }
-        if (m_mod_file_watcher) {
-            for (const auto& ev : m_mod_file_watcher->PollChanges()) {
-                const core::StrView base = Basename(ev.path);
-                if (std::ranges::find(m_watched_mod_files, base) != m_watched_mod_files.end()) {
-                    dispatch.reload_mods_and_assets = true;
-                    dispatch.changed_paths.push_back(ev.path);
-                }
-            }
-        }
-        if (m_game_watcher && !m_game_filename.empty()) {
-            for (const auto& ev : m_game_watcher->PollChanges()) {
-                if (Basename(ev.path) == m_game_filename) {
-                    dispatch.reload_game_module = true;
-                    dispatch.changed_paths.push_back(ev.path);
-                }
+        for (auto& watch : m_watches) {
+            for (const auto& event : watch.watcher->PollChanges()) {
+                if (watch.file.empty() || watch.file == event.path) dispatch.Collect(watch.kind, event.path);
             }
         }
         return dispatch;
     }
 
-    void Stop() {
-        if (m_shader_watcher) m_shader_watcher->Stop();
-        if (m_mod_dir_watcher) m_mod_dir_watcher->Stop();
-        if (m_mod_file_watcher) m_mod_file_watcher->Stop();
-        if (m_game_watcher) m_game_watcher->Stop();
-        m_shader_watcher.reset();
-        m_mod_dir_watcher.reset();
-        m_mod_file_watcher.reset();
-        m_game_watcher.reset();
-        m_watched_mod_files.clear();
-        m_game_filename.clear();
-    }
-
-    [[nodiscard]] bool Active() const noexcept {
-        return m_shader_watcher != nullptr || m_mod_dir_watcher != nullptr || m_mod_file_watcher != nullptr ||
-               m_game_watcher != nullptr;
-    }
+    void Stop() { m_watches.clear(); }
+    [[nodiscard]] bool Active() const noexcept { return !m_watches.empty(); }
 
 private:
-    // Offset of the filename after the last '/' or '\\'; 0 for a bare filename.
-    [[nodiscard]] static core::usize FilenameOffset(core::StrView path) noexcept {
-        const core::usize sep = path.find_last_of("/\\");
-        return sep == core::StrView::npos ? 0u : sep + 1u;
-    }
+    struct Subscription {
+        std::unique_ptr<io::IFileWatcher> watcher;
+        Kind kind;
+        core::Str file{};
+    };
 
-    [[nodiscard]] static core::StrView Basename(core::StrView path) noexcept {
-        return path.substr(FilenameOffset(path));
-    }
-
-    // Watches the directory holding `path` ("." for a bare filename, "/" at the root) and returns the
-    // filename to match against change events, or an empty view when nothing can be watched.
-    [[nodiscard]] core::StrView WatchParentDirectory(std::unique_ptr<io::IFileWatcher>& watcher, core::StrView path) {
-        const core::usize name_at = FilenameOffset(path);
-        const core::StrView name = path.substr(name_at);
-        if (name.empty()) return {};
-        core::StrView dir{"."};
-        if (name_at == 1u) {
-            dir = "/";
-        } else if (name_at > 1u) {
-            dir = path.substr(0u, name_at - 1u);
-        }
-        if (!watcher) watcher = m_factory(m_debounce_ms);
-        if (!watcher || !watcher->WatchDirectory(dir)) return {};
-        return name;
-    }
-
-    [[nodiscard]] static bool IsShaderFilename(core::StrView path) noexcept {
-        return path.ends_with(".slang") || path.ends_with(".glsl") || path.ends_with(".vert") ||
-               path.ends_with(".frag") || path.ends_with(".comp") || path.ends_with(".spv");
-    }
-
-    core::u64 m_debounce_ms = platform::kDefaultFileWatcherDebounceMs;
-    WatcherFactory m_factory{};
-    std::unique_ptr<io::IFileWatcher> m_shader_watcher{};
-    std::unique_ptr<io::IFileWatcher> m_mod_dir_watcher{};
-    std::unique_ptr<io::IFileWatcher> m_mod_file_watcher{};
-    std::unique_ptr<io::IFileWatcher> m_game_watcher{};
-    std::vector<core::Str> m_watched_mod_files{};
-    core::Str m_game_filename{};
+    std::vector<Subscription> m_watches;
 };
 
-[[nodiscard]] io::Vfs StageAndPublishHostMounts(io::AsyncVFS& vfs, const Options& options);
 void RunClientStartupAssetCook(io::AsyncVFS& vfs, core::cook::StartupAssetCooker& cooker, const Options& options,
                                core::cook::CookRunSummary& out_summary);
 
@@ -204,7 +143,7 @@ private:
     void OpenHotReloadWatcher();
     void PollLiveHotReload();
     void OpenTelemetry();
-    void RecordFrameTime(std::chrono::steady_clock::time_point start) const;
+    void RecordFrameTime(std::chrono::steady_clock::time_point start);
     void CloseTelemetry();
     void OpenPresentation();
     void OpenOverlay();
@@ -221,7 +160,30 @@ private:
     void WritePcmCapture(core::Span<const core::i16> samples);
     void FlushPcmCapture();
     void HandleHostCommands(Command& cmd);
-    void ReloadModsAndShaders();
+    void HandleShortcut(Shortcut action);
+    bool PollShortcuts();
+    void QuickSnapshot(bool load);
+    void Notify(core::Str text, bool error = false);
+    void UpdateTools();
+    void SyncTools();
+    void SyncControlHints() const;
+    void HandleConsole();
+    void ShowHelp(bool guide);
+    void HandleToolAction(core::StrView id);
+    void HandleBack(Command& cmd);
+    void QuickControls(Shortcut key);
+    void SelectStation(Shortcut key);
+    void NavigateRadial(core::u32 keys);
+    core::Str MetricsText(bool detailed) const;
+    void ExecuteConsoleLine();
+    void ToggleConsole();
+    bool RouteTools(Command& cmd);
+    bool WantsCancel() const;
+    void SoftReset();
+    void Reload(HotReloadDispatch changes);
+    void ReloadDocuments();
+    [[nodiscard]] core::Expected<void, core::Str> ReloadContent();
+    void CheckGameBuild(HotReloadDispatch& changes);
     void ResetFrameAfterRewind();
     void RecordRewindFrame(const sim::InputSnapshot& input);
     void ExtractGameFrame();
@@ -232,6 +194,7 @@ private:
     void SyncOverlayCommands(core::f32 dt);
     void ApplyPreviewAction(const OverlayAction& action);
     void SetMenuBackend(bool document_ui_enabled);
+    bool OpenSettings();
     bool HandleHostUiAction(const OverlayAction& action);
     void ApplySettingsBodyClasses() const;
     void UpdateHaptics(core::f32 dt);
@@ -245,15 +208,18 @@ private:
     void ProcessPlaybackStream(bool fast);
     void ApplyResetBindings();
     void HandleRebinding();
-    void PollLiveInput(core::u32& suppressed);
-    void PresentDecoupledFrame(FixedTimestepClock& fixed_clock, core::f64 elapsed);
+    [[nodiscard]] bool Running() const;
+    void RunReplay();
+    void StepIdle();
+    void RunOffscreen();
+    void RunWindow();
+    void PollLiveInput(LiveCadence& cadence);
+    void PresentDecoupledFrame(LiveCadence& cadence);
     bool StepOffscreenCommand(core::Str& line);
-    void StepPacedFrame(FrameSchedule& schedule, FrameSchedule& present_schedule, FixedTimestepClock& fixed_clock,
-                        bool decoupled_present, core::f64& elapsed_out);
+    void StepPacedFrame(FrameSchedule& schedule, LiveCadence& cadence, bool interpolate);
     void SyncViewportForFrame() noexcept;
-    void ResetInputBindings();
-    void LoadInputBindings();
-    void SaveInputBindings();
+    enum class ProfileAction : core::u8 { Load, Rebind, Reset };
+    void SyncInputProfile(ProfileAction action);
 
     using CoreServices = ClientCoreServices;
     using CleanRoomServices = ClientCleanRoomServices;
@@ -268,7 +234,6 @@ private:
         core::u64 rewind_tick = 0u;
         sim::studio::DocumentStore studio_doc{};
         sim::studio::PieCoordinator pie{};
-        core::Opt<sim::InputDefaults> input_defaults{};
         core::Opt<sim::ModSources> mod_sources{};
         core::Opt<sim::PlaybackStream> playback_stream{};
 
@@ -314,6 +279,23 @@ private:
     struct PcmCapture;
     struct Telemetry;
 
+    struct Tools {
+        enum class Page : core::u8 { None, Controls, Guide, Console, Workbench, Radial };
+        Page page = Page::None;
+        bool metrics = false;
+        bool profile = false;
+        bool inspector = false;
+        bool visible = false;
+        core::StrView radial = "tools-close";
+        core::Str station;
+        core::Str line;
+        core::Str result;
+        core::Str toast;
+        bool error = false;
+        std::chrono::steady_clock::time_point expires{};
+        core::f64 frame_ms = 0.0;
+    } m_tools{};
+
     struct SessionState {
         SessionState();
         ~SessionState();
@@ -324,9 +306,15 @@ private:
         core::cook::CookRunSummary last_cook_summary{};
         bool cooker_initialized = false;
         LiveHotReloadWatcher hot_reload_watcher{};
+        std::future<core::Expected<void, core::Str>> build;
+        std::chrono::steady_clock::time_point build_start{};
+        bool rebuild_pending = false;
         core::UVec2 window_size{1280u, 720u};
         core::f64 tick_seconds = FrameSchedule::kSeconds;
         core::u64 shares = 0;
+        core::u32 quick_slot = 1u;
+        bool turbo = false;
+        bool back_pending = false;
         bool paused = false;
     };
 

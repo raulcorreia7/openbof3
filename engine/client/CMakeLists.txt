@@ -183,7 +183,7 @@ if(SLANGC_EXECUTABLE)
 				-std 2026 -profile spirv_1_3 -target spirv
 				-emit-spirv-directly -fvk-use-entrypoint-name
 				-entry "${_slang_entry}" -stage "${_slang_stage}"
-				-I "${_slang_shader_dir}" "${_slang_src}" -o "${_spv_out}"
+				-I "${_slang_shader_dir}" "${_slang_src}" -o "${_spv_out}" -depfile "${_spv_out}.d"
 		)
 		if(SPIRV_OPT_EXECUTABLE)
 			# Slang -O1 preserves valid Vulkan 1.1 SPIR-V vector OpSelect; apply full spirv-opt -O
@@ -202,7 +202,8 @@ if(SLANGC_EXECUTABLE)
 		add_custom_command(
 			OUTPUT "${_spv_out}"
 			${_slang_cmds}
-			DEPENDS ${ENGINE_CLIENT_SLANG_FILES}
+			DEPENDS "${_slang_src}"
+			DEPFILE "${_spv_out}.d"
 			COMMENT "Compiling Slang 2026 shader ${_slang_name} (Vulkan 1.1)"
 			VERBATIM
 		)
@@ -216,8 +217,9 @@ if(SLANGC_EXECUTABLE)
 			COMMAND "${SLANGC_EXECUTABLE}"
 				-std 2026 -target wgsl
 				-entry "${_slang_entry}" -stage "${_slang_stage}"
-				-I "${_slang_shader_dir}" "${_slang_src}" -o "${_wgsl_out}"
-			DEPENDS ${ENGINE_CLIENT_SLANG_FILES}
+				-I "${_slang_shader_dir}" "${_slang_src}" -o "${_wgsl_out}" -depfile "${_wgsl_out}.d"
+			DEPENDS "${_slang_src}"
+			DEPFILE "${_wgsl_out}.d"
 			COMMENT "Compiling Slang 2026 shader ${_slang_name} (WGSL)"
 			VERBATIM
 		)

@@ -709,15 +709,25 @@ body.drawer-open .drawer {
   margin-top: 1rem;
 }
 
+#controls-modal .modal-card {
+  max-width: 660px;
+}
+
+#controls-modal label {
+  display: block;
+  margin: 0.6rem 0;
+}
+
 .keymap-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
   gap: 0.45rem 0.65rem;
   margin: 0.85rem 0;
 }
 
 .keymap-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;

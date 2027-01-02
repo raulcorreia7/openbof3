@@ -156,6 +156,9 @@ TEST_CASE("settings_test: subscriptions, retired keys, TOML round-trip and bound
     orig.audio.volume = 0.75f;
     orig.gameplay.fast_forward_speed = 8u;
     orig.ui.ui_scale_percent = 125;
+    orig.ui.neutral_theme = true;
+    orig.gameplay.classic_controls = true;
+    orig.gameplay.swap_confirm_cancel = true;
     orig.mods.mod_catalog_urls = {"https://example.invalid/catalog.toml"};
     orig.assist.currency_multiplier = 3;
     ClientSettings restored{};

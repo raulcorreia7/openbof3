@@ -114,13 +114,9 @@ TEST_CASE("ui_test: flexbox responsive layouts, tight SpaceBetween, DebugHUD, an
            ResolveButtonGlyph(InputGlyphFamily::Xbox, InputActionGlyph::Confirm).text == "A" &&
            ResolveButtonGlyph(InputGlyphFamily::Xbox, InputActionGlyph::ShoulderPair).text == "LB/RB" &&
            ResolveButtonGlyph(InputGlyphFamily::Nintendo, InputActionGlyph::Confirm).text == "B" &&
-           ResolveButtonGlyph(InputGlyphFamily::Keyboard, InputActionGlyph::Start).text == "ENTER" &&
+           ResolveButtonGlyph(InputGlyphFamily::Keyboard, InputActionGlyph::Start).text == "T" &&
            ResolveButtonGlyph(InputGlyphFamily::Keyboard, InputActionGlyph::Confirm).shape == GlyphBadgeShape::Keycap));
-    CHECK((DetectGlyphFamilyFromDeviceName("") == InputGlyphFamily::Keyboard &&
-           DetectGlyphFamilyFromDeviceName("Sony DualSense Wireless Controller") == InputGlyphFamily::DualSymbols &&
-           DetectGlyphFamilyFromDeviceName("Nintendo Switch Pro Controller") == InputGlyphFamily::Nintendo &&
-           DetectGlyphFamilyFromDeviceName("Xbox Series X Controller") == InputGlyphFamily::Xbox &&
-           ParseGlyphFamily("xbox") == InputGlyphFamily::Xbox &&
+    CHECK((ParseGlyphFamily("xbox") == InputGlyphFamily::Xbox &&
            ParseGlyphFamily("nintendo") == InputGlyphFamily::Nintendo &&
            ParseGlyphFamily("dualsense") == InputGlyphFamily::DualSymbols &&
            ParsePromptGlyphToken("[L1/R1]") == InputActionGlyph::ShoulderPair &&
@@ -758,6 +754,36 @@ TEST_CASE("overlay_host: dynamic list buttons dispatch bound indices and action 
     const auto resized = ClickOverlay(host, static_cast<i32>(pointer.pixels.y), static_cast<i32>(pointer.pixels.x));
     REQUIRE(resized.size() == 1u);
     CHECK((resized.front().action_id == "choose" && resized.front().value == "1"));
+}
+
+TEST_CASE("overlay_host: a late game HUD cannot steal keyboard focus from an open menu") {
+    ui::ScreenRegistry registry;
+    REQUIRE(registry.Register(
+        {.id = "status", .document_path = "ui/screens/status.rml", .input_mode = ui::InputRoutingMode::GameOnly}));
+    OverlayHost host;
+    host.SetScreenRegistry(&registry);
+    host.SetFileLoader({
+        .read =
+            [](void*, StrView, Str& out) {
+                out = R"(<rml><head><style>button { display:block; tab-index:auto; }</style></head>
+                  <body><button id="first" autofocus></button><button id="second"></button></body></rml>)";
+                return true;
+            },
+    });
+    REQUIRE(host.Initialize(320, 200));
+    host.SetScreenVisible("menu", true);
+    REQUIRE(host.SetFocus("menu", "first"));
+    using Kind = OverlayInputEvent::Kind;
+    for (const auto key : {Kind::Next, Kind::Previous}) {
+        host.SetScreenVisible("status", true);
+        host.ForwardInput({key});
+        host.ForwardInput({Kind::Confirm});
+        const auto actions = host.DrainActions();
+        REQUIRE(actions.size() == 1u);
+        CHECK(actions.front().screen_id == "menu");
+        CHECK(actions.front().action_id == (key == Kind::Next ? "second" : "first"));
+        host.SetScreenVisible("status", false);
+    }
 }
 
 TEST_CASE("overlay_host: only visible documents claim screens and dispatch bound actions") {
@@ -1544,21 +1570,29 @@ TEST_CASE("ui_test: layout_craft canonical skin WCAG contrast, non-stretchy solv
           "handheld legibility") {
     using namespace client::ui;
 
-    // 1. Neutral chrome with WCAG AA contrast.
-    CHECK(UiThemePreset{} == UiThemePreset::ClassicRoyalBlue);
     const ThemePalette p = ResolveThemePalette();
-    for (const auto& color :
-         {p.bg_surface, p.bg_elevated, p.text_primary, p.text_secondary, p.accent, p.hairline_rgb, p.focus_pill_rgb}) {
+    CHECK(p.bg_surface.z > p.bg_surface.x);
+    CHECK(p.accent.x > p.accent.z);
+    const auto neutral = ResolveThemePalette(UiThemePreset::Neutral);
+    for (const auto& color : {
+             neutral.bg_surface,
+             neutral.bg_elevated,
+             neutral.text_primary,
+             neutral.text_secondary,
+             neutral.accent,
+             neutral.hairline_rgb,
+             neutral.focus_pill_rgb,
+         }) {
         CHECK((color.x == color.y && color.y == color.z));
     }
-    CHECK(ComputeWcagContrastRatio(p.text_primary, p.bg_surface) >= 4.5f);
-    CHECK(ComputeWcagContrastRatio(p.text_primary, p.bg_elevated) >= 4.5f);
-    CHECK(ComputeWcagContrastRatio(p.text_secondary, p.bg_surface) >= 4.5f);
-    CHECK(ComputeWcagContrastRatio(p.text_secondary, p.bg_elevated) >= 4.5f);
-    CHECK(ComputeWcagContrastRatio(p.accent, p.bg_surface) >= 3.0f);
-    CHECK(ComputeWcagContrastRatio(p.accent, p.bg_elevated) >= 3.0f);
-    CHECK(ComputeWcagContrastRatio(p.focus_pill_rgb, p.bg_surface) >= 3.0f);
-    CHECK(ComputeWcagContrastRatio(p.focus_pill_rgb, p.bg_elevated) >= 3.0f);
+    for (const auto& palette : {p, neutral}) {
+        for (const auto& background : {palette.bg_surface, palette.bg_elevated}) {
+            CHECK(ComputeWcagContrastRatio(palette.text_primary, background) >= 4.5f);
+            CHECK(ComputeWcagContrastRatio(palette.text_secondary, background) >= 4.5f);
+            CHECK(ComputeWcagContrastRatio(palette.accent, background) >= 4.5f);
+            CHECK(ComputeWcagContrastRatio(palette.focus_pill_rgb, background) >= 3.0f);
+        }
+    }
 
     const SurfaceStyleTokens modern = ResolveSurfaceStyle(LayoutDensityStyle::Modern);
     const SurfaceStyleTokens compact = ResolveSurfaceStyle(LayoutDensityStyle::Compact);
@@ -1978,15 +2012,30 @@ cancel_closes = true
     CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "settings-row-dec", .value = "0"}, preview, compare, vp)
               .settings_changed);
     CHECK(client_cfg.gameplay.fast_forward_speed == settings::kDefaultFastForwardSpeed - 1u);
+    for (const auto* row : {"1", "2"})
+        REQUIRE(settings_ctrl
+                    .HandleAction(OverlayAction{.action_id = "settings-row-inc", .value = row}, preview, compare, vp)
+                    .settings_changed);
+    CHECK(client_cfg.gameplay.classic_controls);
+    CHECK(client_cfg.gameplay.swap_confirm_cancel);
     CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "tab-system"}, preview, compare, vp).handled);
     REQUIRE(settings_ctrl
                 .HandleAction(OverlayAction{.action_id = "settings-row-activate", .value = "0"}, preview, compare, vp)
                 .handled);
     REQUIRE(settings_ctrl.NavStack().Current()->page_id == "system.accessibility");
-    CHECK(settings_ctrl
-              .HandleAction(OverlayAction{.action_id = "settings-row-activate", .value = "2"}, preview, compare, vp)
-              .settings_changed);
+    const auto activate = [&](Str row) {
+        REQUIRE(settings_ctrl
+                    .HandleAction(OverlayAction{.action_id = "settings-row-activate", .value = std::move(row)}, preview,
+                                  compare, vp)
+                    .settings_changed);
+    };
+    activate("2");
     CHECK(client_cfg.ui.flash_reduction);
+    CHECK_FALSE(client_cfg.ui.neutral_theme);
+    activate("3");
+    CHECK(client_cfg.ui.neutral_theme);
+    activate("3");
+    CHECK_FALSE(client_cfg.ui.neutral_theme);
     CHECK(settings_ctrl.HandleAction(OverlayAction{.action_id = "settings-backend-switch"}, preview, compare, vp)
               .backend_toggled);
     CHECK_FALSE(settings_ctrl.DocumentUiEnabled());

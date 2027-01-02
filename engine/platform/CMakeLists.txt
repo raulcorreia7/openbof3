@@ -175,6 +175,7 @@ if(ENGINE_BUILD_CLIENT)
 			image_io.cpp
 			sdl/sdl_window.cpp
 			sdl/sdl_input.cpp
+			sdl/tool.cpp
 			sdl/audio_device.cpp
 			watch/file_watcher_common.cpp
 			${_platform_watch_os_source}

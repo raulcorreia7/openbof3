@@ -393,23 +393,29 @@ void Client::SetMenuBackend(bool document_ui_enabled) {
     for (const Str& id : to_pop) (void)m_present.ui_router.PopScreen(id);
 }
 
+bool Client::OpenSettings() {
+    auto* host = m_present.overlay_host.get();
+    if (!host || !host->HasDocumentLoaded("settings_and_mods")) return false;
+    if (!m_present.settings_open) m_present.menu_snapshot = m_present.settings;
+    m_present.settings_open = true;
+    m_present.settings_ui.SetViewport(m_present.spaces.platform_res);
+    m_present.settings_ui.SyncViewModel(*host);
+    (void)m_present.ui_router.PushScreen("settings_and_mods");
+    m_present.ui_router.SyncToHost(*host);
+    m_present.haptics.Trigger(HapticCueKind::UiTick);
+    return true;
+}
+
 bool Client::HandleHostUiAction(const OverlayAction& action) {
     auto* host = m_present.overlay_host.get();
-    if (host == nullptr) return false;
+    if (!host) return false;
     if (action.action_id == "field-open-settings" || action.action_id == "title-settings" ||
-        action.action_id == "settings.open") {
-        if (!host->HasDocumentLoaded("settings_and_mods")) return false;
-        if (!m_present.settings_open) m_present.menu_snapshot = m_present.settings;
-        m_present.settings_open = true;
-        m_present.settings_ui.SetViewport(m_present.spaces.platform_res);
-        m_present.settings_ui.SyncViewModel(*host);
-        (void)m_present.ui_router.PushScreen("settings_and_mods");
-        m_present.ui_router.SyncToHost(*host);
-        m_present.haptics.Trigger(HapticCueKind::UiTick);
-        return true;
-    }
+        action.action_id == "settings.open")
+        return OpenSettings();
     const auto& settings = m_present.settings;
     const MenuPostSettings before{settings};
+    const auto classic = settings.gameplay.classic_controls;
+    const auto swap = settings.gameplay.swap_confirm_cancel;
     const auto res =
         m_present.settings_ui.HandleAction(action, m_present.preview, m_present.compare, m_present.spaces.platform_res);
     if (!res.handled) return false;
@@ -421,6 +427,9 @@ bool Client::HandleHostUiAction(const OverlayAction& action) {
         SaveMenuChanges();
     }
     if (res.settings_changed) {
+        if (classic != settings.gameplay.classic_controls || swap != settings.gameplay.swap_confirm_cancel) {
+            SyncInputProfile(ProfileAction::Load);
+        }
         m_sim.host.SetPreviewReframing(!m_sim.options.vanilla && !settings.video.camera_lock);
         before.ApplyChanges(settings, m_sim.options, m_services.post_config);
         ApplySettingsBodyClasses();
@@ -435,11 +444,12 @@ bool Client::HandleHostUiAction(const OverlayAction& action) {
 void Client::SyncOverlayCommands(f32 dt) {
     auto& commands = m_sim.bridge.frame.ui_commands;
     if (auto* host = m_present.overlay_host.get(); host && host->IsInitialized()) {
-        if (!m_sim.options.offscreen) {
+        {
             const u8 glyph_fam = static_cast<u8>(m_present.window.ActiveInputGlyphFamily());
             if (glyph_fam != m_present.last_glyph_family) {
                 m_present.last_glyph_family = glyph_fam;
                 host->SetInputGlyphFamily(glyph_fam);
+                SyncControlHints();
             }
         }
         for (const auto& binding : commands.bindings) SyncValue(*host, binding);

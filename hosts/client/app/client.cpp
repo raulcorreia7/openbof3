@@ -318,7 +318,7 @@ void Client::ConfigureBridgeAndPerf() {
         if (options.mods.size() == 1) bridge.mod_path = options.mods.front();
         if (options.mods.size() > 1) m_sim.mod_sources.emplace(ModSources{options.mods});
     }
-    m_sim.host.SetPackVfs(StageAndPublishHostMounts(m_core.vfs, options));
+    m_sim.host.SetPackVfs(m_core.mounts.Open(m_core.vfs, options));
     sim::BindBridgeVfs(bridge, m_core.vfs);
     m_present.media.BindVideoProvider(bridge, &m_core.vfs);
 
@@ -330,9 +330,7 @@ void Client::ConfigureBridgeAndPerf() {
     perf_cfg.deterministic_mode = options.offscreen;
     perf_cfg.vanilla_mode = options.vanilla;
     bridge.perf = perf_cfg.Effective();
-    if (options.vanilla) {
-        bridge.perf.mod_live_reload = false;
-    }
+    bridge.perf.mod_live_reload = options.hot_reload;
     m_sim.rewind = sim::RewindBuffer(sim::RewindConfig{.capacity = options.vanilla ? 0u : options.rewind_frames});
 
     using core::operator""_id;
@@ -371,40 +369,30 @@ void Client::OpenRuntimeModule() {
 }
 
 void Client::OpenHotReloadWatcher() {
-    m_session.hot_reload_watcher.Stop();
+    using Kind = HotReloadDispatch::Kind;
+    auto& watches = m_session.hot_reload_watcher;
+    watches.Stop();
     const auto& options = m_sim.options;
-    if (options.vanilla) return;
-    const bool interactive_or_dev = !options.offscreen || options.dev_mode || options.editor;
-    if (!interactive_or_dev) return;
+    if (!options.hot_reload) return;
+    if (!options.watch_game.empty() && !watches.Watch(options.watch_game, Kind::Source))
+        throw std::invalid_argument("cannot watch game source directory");
 
-    std::error_code ec;
-    if (!options.shader_dir.empty() && fs::is_directory(PathFromUtf8(options.shader_dir), ec) && !ec) {
-        (void)m_session.hot_reload_watcher.WatchShaderDir(options.shader_dir);
-    }
-    auto watch_entry = [&](const Str& path_str) {
-        if (path_str.empty()) return;
-        std::error_code entry_ec;
-        const fs::path p = PathFromUtf8(path_str);
-        if (fs::is_directory(p, entry_ec) && !entry_ec) {
-            (void)m_session.hot_reload_watcher.WatchModOrAssetPath(path_str, false);
-        } else if (fs::is_regular_file(p, entry_ec) && !entry_ec) {
-            (void)m_session.hot_reload_watcher.WatchModOrAssetPath(path_str, true);
-        }
+    const auto attach = [&](const Str& path, Kind kind) {
+        if (path.empty()) return;
+        std::error_code ec;
+        const auto status = fs::status(PathFromUtf8(path), ec);
+        if (ec || !fs::exists(status)) return;
+        if (kind == Kind::Content && fs::is_regular_file(status)) kind = Kind::Archive;
+        if (!watches.Watch(path, kind)) ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "Cannot watch " + path);
     };
+    attach(options.shader_dir, Kind::Shader);
     if (options.launch_policy.allow_mods) {
-        for (const Str& mod_path : options.mods) watch_entry(mod_path);
-        for (const Str& pack_path : options.packs) watch_entry(pack_path);
+        for (const Str& mod : options.mods) attach(mod, Kind::Content);
+        for (const Str& pack : options.packs) attach(pack, Kind::Content);
     }
-    for (const Str& asset_dir : options.asset_dirs) watch_entry(asset_dir);
-
-    const Str& game_source = !m_sim.host.SourcePath().empty() ? m_sim.host.SourcePath() : options.game;
-    if (!game_source.empty()) {
-        std::error_code game_ec;
-        const fs::path gp = PathFromUtf8(game_source);
-        if (fs::is_regular_file(gp, game_ec) && !game_ec) {
-            (void)m_session.hot_reload_watcher.WatchGameModule(game_source);
-        }
-    }
+    for (const Str& dir : options.asset_dirs) attach(dir, Kind::Content);
+    attach(options.ui_document, Kind::Content);
+    attach(m_sim.host.SourcePath(), Kind::Game);
 }
 
 void Client::OpenStreamAndMedia() {
@@ -484,7 +472,11 @@ void Client::OpenTelemetry() {
     }
 }
 
-void Client::RecordFrameTime(std::chrono::steady_clock::time_point start) const {
+void Client::RecordFrameTime(std::chrono::steady_clock::time_point start) {
+    if (m_tools.profile || m_tools.metrics) {
+        const auto dt = std::chrono::steady_clock::now() - start;
+        m_tools.frame_ms = std::chrono::duration<f64, std::milli>(dt).count();
+    }
     if (!m_session.telemetry) return;
     if (m_session.telemetry->trace_installed) DrainTraceSink(m_session.telemetry->drained_events);
     if (!m_session.telemetry->frametime_csv.is_open()) return;
@@ -540,7 +532,6 @@ void Client::OpenPresentation() {
             {DEFAULT_WINDOW_TITLE, m_session.window_size.x, m_session.window_size.y, false, options.fullscreen}))
         throw std::runtime_error("window creation failed");
     m_present.window.SetVSyncMode(ParseVSyncMode(options.vsync));
-    LoadInputBindings();
     rhi::Device::ConfigureDevicePreferences(options.renderer, options.gpu_debug);
     const Str shader_cache_dir = PathToUtf8(PathFromUtf8(options.profile) / "shader_cache");
     if (!m_present.renderer.Open(
@@ -574,6 +565,7 @@ void Client::Open() {
     const rhi::DeviceCapabilities gpu_caps = m_present.renderer.Caps();
     LogRuntimeCapabilities(m_present.renderer, gpu_caps);
     const Hd2dPostConfig post_cfg = ResolveHostPostConfig(options, gpu_caps, m_present.settings);
+    SyncInputProfile(ProfileAction::Load);
     m_sim.host.SetPreviewReframing(!options.vanilla && !m_present.settings.video.camera_lock);
     m_services.post_config = ResolveEffectivePostConfig(post_cfg, gpu_caps);
     m_present.renderer.SetPostConfig(m_services.post_config);
@@ -581,6 +573,8 @@ void Client::Open() {
     if (m_present.overlay_host) {
         // Flush initial module data-model bindings before mounting pack screens so dynamic styles bind cleanly.
         SyncOverlayCommands(0.0f);
+        SyncTools();
+        SyncControlHints();
         if (options.ui_document.empty()) {
             LoadPackOverlayScreens();
             m_present.overlay_host->HideAllDocuments();

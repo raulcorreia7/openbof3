@@ -20,6 +20,7 @@ enum class LayoutDensityStyle : u8 {
 
 enum class UiThemePreset : u8 {
     ClassicRoyalBlue = 0u,
+    Neutral,
 };
 
 enum class MotionFeelProfile : u8 {

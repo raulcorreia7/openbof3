@@ -26,7 +26,7 @@ To install only the headers and CMake package, run `cmake -S sdk -B build/header
 
 ## Input, drawing and state
 
-The [C example](../tests/external/game.c) moves a marker with the arrow keys or a stick. Confirm centers it. The [C++ example](../tests/external/game.cpp) plays a paddle match. Move the gold paddle with Up and Down. First to seven wins. Confirm restarts play. F7 reloads the C++ module and restores the current match.
+The [C example](../tests/external/game.c) moves a marker with the arrow keys or a stick. Confirm centers it. The [C++ example](../tests/external/game.cpp) plays a paddle match. Move the gold paddle with Up and Down. First to seven wins. Confirm restarts play. Ctrl+F7 reloads the C++ module and restores the current match.
 
 From a graphical package, launch either example directly.
 
@@ -35,7 +35,7 @@ bin/openbof --standalone --game ./lib/libexternal_game.so
 bin/openbof --standalone --game ./lib/libexternal_game_cpp.so
 ```
 
-To change the match, edit `example/game.cpp` and build that directory against the extracted SDK. Run `cmake --build example-build` again after editing. Press F7 in the running client.
+To change the match, edit `example/game.cpp` and build that directory against the extracted SDK. Run `cmake --build example-build` again after editing. Press Ctrl+F7 in the running client.
 
 ```sh
 cmake -S example -B example-build -G Ninja -DCMAKE_PREFIX_PATH="$PWD"
@@ -57,7 +57,7 @@ During `on_render_extract`, `ENGINE_SERVICE_CAP_PRECISE_GEOMETRY` signals that t
 
 `ENGINE_SERVICE_CAP_PREVIEW_REFRAMING` opts developer previews into alternate camera framing. Its absence preserves the original viewpoint. Gameplay and scripted camera moves stay independent of this preference.
 
-Set `ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE` to opt in to F7. The example uses a versioned state writer and reader to move only simulation data. A failed activation restores the previous module. A reload always creates fresh storage. Never serialize host pointers or borrowed memory addresses.
+Set `ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE` to opt in to Ctrl+F7. The example uses a versioned state writer and reader to move only simulation data. A failed activation restores the previous module. A reload always creates fresh storage. Never serialize host pointers or borrowed memory addresses.
 
 Set `ENGINE_GAME_MODULE_FLAG_DOCUMENT_UI` when the game uses document screens by default. The desktop host reads this flag after loading the module. A module can submit bindings and screen changes during a tick or render extraction. The desktop host applies both before drawing the corresponding frame. Explicit UI settings take precedence.
 

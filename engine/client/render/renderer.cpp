@@ -531,8 +531,14 @@ bool Renderer::Impl::RebuildPipelines(TextureFormat next_format, StrView next_sh
         return false;
     }
     PipelineSet old = CollectPipelineSet(*this);
-    DestroyPipelineSet(device, old);
+    if ((old.hd_ready && !next.hd_ready) || (old.composite_aura_pso && !next.composite_aura_pso)) {
+        DestroyPipelineSet(device, next);
+        last_shader_error = fail_msg;
+        return false;
+    }
     AssignPipelineSet(*this, next, *shaders, *extra);
+    // SDL releases the retired pipelines once the GPU has finished using them.
+    DestroyPipelineSet(device, old);
     InvalidateSceneColorCache();
     hdr_failed_extent = {};
     return true;

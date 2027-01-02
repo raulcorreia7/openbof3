@@ -9,15 +9,22 @@ export const INPUT_BITS = {
   confirm: 1 << 4,
   cancel: 1 << 5,
   menu: 1 << 6,
+  dash: 1 << 7,
   auxNorth: 1 << 8,
   next: 1 << 13,
   previous: 1 << 14,
+  partyMenu: 1 << 16,
   auxWest: 1 << 17,
+  action: 1 << 18,
+  leader: 1 << 19,
   l2: 1 << 20,
   r2: 1 << 21,
   select: 1 << 22,
   l3: 1 << 23,
   r3: 1 << 24,
+  // InputSnapshot decodes these into look_x and strips them from button edges.
+  lookLeft: 1 << 25,
+  lookRight: 1 << 26,
 } as const;
 
 export type InputName = keyof typeof INPUT_BITS;
@@ -29,33 +36,50 @@ export interface KeyBinding {
   readonly keys: string;
 }
 
-// Single source of truth for keyboard handling and the Controls modal keymap.
-// Matches the Enhanced/PS1 desktop layout; Escape is reserved for Host Menu / dialogs only.
-export const KEY_BINDINGS: readonly KeyBinding[] = [
-  { input: "up", label: "D-pad Up", codes: ["ArrowUp"], keys: "Up" },
-  { input: "down", label: "D-pad Down", codes: ["ArrowDown"], keys: "Down" },
-  { input: "left", label: "D-pad Left", codes: ["ArrowLeft"], keys: "Left" },
-  { input: "right", label: "D-pad Right", codes: ["ArrowRight"], keys: "Right" },
-  { input: "confirm", label: "Cross (Confirm)", codes: ["KeyZ"], keys: "Z" },
-  { input: "cancel", label: "Circle (Cancel)", codes: ["KeyX"], keys: "X" },
-  { input: "auxWest", label: "Square", codes: ["KeyA"], keys: "A" },
-  { input: "auxNorth", label: "Triangle", codes: ["KeyS"], keys: "S" },
-  { input: "previous", label: "L1 (Rotate Left)", codes: ["KeyQ"], keys: "Q" },
-  { input: "next", label: "R1 (Rotate Right)", codes: ["KeyW"], keys: "W" },
-  { input: "l2", label: "L2", codes: ["Digit1"], keys: "1" },
-  { input: "r2", label: "R2", codes: ["Digit2"], keys: "2" },
-  { input: "l3", label: "L3", codes: ["Digit3"], keys: "3" },
-  { input: "r3", label: "R3", codes: ["Digit4"], keys: "4" },
-  { input: "menu", label: "Start", codes: ["Enter"], keys: "Enter" },
-  { input: "select", label: "Select", codes: ["Backspace"], keys: "Backspace" },
-];
+export type KeyPreset = "modern" | "classic";
 
-const KEY_BITS: ReadonlyMap<string, number> = new Map(
-  KEY_BINDINGS.flatMap((binding) => binding.codes.map((code) => [code, INPUT_BITS[binding.input]] as const)),
-);
+const KEY_CAPS: Readonly<Record<string, string>> = {
+  NumpadEnter: "Num Enter", ShiftLeft: "L Shift", ShiftRight: "R Shift",
+  BracketLeft: "[", BracketRight: "]", Backslash: "\\",
+};
 
-export function keyCodeMask(code: string): number {
-  return KEY_BITS.get(code) ?? 0;
+function keyboard(preset: KeyPreset) {
+  const classic = preset === "classic";
+  const directions = (arrow: string, key: string) => classic ? [arrow] : [key, arrow];
+  const bind = (input: InputName, label: string, ...codes: string[]): KeyBinding => ({
+    input,
+    label,
+    codes,
+    keys: codes.map((code) => KEY_CAPS[code] ?? code.replace(/^(Key|Digit|Arrow)/, "")).join(" / "),
+  });
+  const bindings = [
+    bind("up", "Up", ...directions("ArrowUp", "KeyW")),
+    bind("down", "Down", ...directions("ArrowDown", "KeyS")),
+    bind("left", "Left", ...directions("ArrowLeft", "KeyA")),
+    bind("right", "Right", ...directions("ArrowRight", "KeyD")),
+    bind("confirm", "Confirm", "Enter", "Space", "KeyZ"),
+    bind("cancel", "Cancel", "Backspace", "KeyX"),
+    bind("dash", "Dash", "ShiftLeft", "ShiftRight"),
+    bind("partyMenu", "Camp", "KeyI", "KeyC", ...(classic ? ["KeyA"] : [])),
+    bind("action", "Field action", "KeyF", "KeyV", ...(classic ? ["KeyS"] : [])),
+    bind("previous", "Leader / Previous", "KeyQ", "PageUp"),
+    bind("next", "Camera / Next", classic ? "KeyW" : "KeyE", "PageDown"),
+    bind("leader", "Switch leader", "KeyL"),
+    bind("l2", "L2", "Digit1", "BracketLeft"),
+    bind("r2", "R2", "Digit2", "BracketRight"),
+    bind("l3", "L3", "Digit3"),
+    bind("r3", "R3", "Digit4", "End"),
+    bind("menu", "Start", "KeyT", "NumpadEnter", ...(classic ? ["KeyP"] : [])),
+    bind("select", "Select", "KeyM", "Backslash"),
+  ];
+  const byCode = new Map(bindings.flatMap(({ codes, input }) => codes.map((code) => [code, INPUT_BITS[input]] as const)));
+  return { bindings, byCode };
+}
+
+const keyboards = { modern: keyboard("modern"), classic: keyboard("classic") };
+
+export function keyCodeMask(code: string, preset: KeyPreset = "modern"): number {
+  return keyboards[preset].byCode.get(code) ?? 0;
 }
 
 // W3C "standard" Gamepad mapping button index -> engine input.
@@ -100,11 +124,22 @@ function stickMask(axes: readonly number[]): number {
     if (Math.abs(ly) >= axisThreshold) mask |= ly < 0 ? INPUT_BITS.up : INPUT_BITS.down;
     if (Math.abs(lx) >= axisThreshold) mask |= lx < 0 ? INPUT_BITS.left : INPUT_BITS.right;
   }
-  const rlen = Math.hypot(rx, ry);
-  if (rlen >= RIGHT_STICK_DEADZONE && Math.abs(rx) >= Math.abs(ry)) {
-    mask |= rx < 0 ? INPUT_BITS.previous : INPUT_BITS.next;
+  if (Math.abs(rx) >= RIGHT_STICK_DEADZONE && Math.abs(rx) >= Math.abs(ry)) {
+    mask |= rx < 0 ? INPUT_BITS.lookLeft : INPUT_BITS.lookRight;
   }
   return mask;
+}
+
+export function playerShortcut(pads: Iterable<GamepadLike | null>, embedded: boolean) {
+  for (const pad of pads) {
+    if (!pad) continue;
+    const buttons = pad.buttons;
+    if (buttons[16]?.pressed || (buttons[10]?.pressed && buttons[11]?.pressed)) return "menu";
+    if (embedded || !buttons[8]?.pressed) continue;
+    if (buttons[9]?.pressed) return "controls";
+    if (buttons[3]?.pressed) return "guide";
+  }
+  return undefined;
 }
 
 export function gamepadMask(pad: GamepadLike): number {
@@ -115,18 +150,21 @@ export function gamepadMask(pad: GamepadLike): number {
     const isTrigger = index === 6 || index === 7;
     const active =
       Boolean(btn?.pressed) ||
-      (isTrigger && typeof btn?.value === "number" && btn.value >= TRIGGER_DEADZONE);
+      (isTrigger && typeof btn?.value === "number" && btn.value > TRIGGER_DEADZONE);
     if (active) mask |= INPUT_BITS[input];
   });
   return mask;
 }
 
-export function pollGamepadMask(pads: Iterable<GamepadLike | null>): number {
+export function pollGamepadMask(pads: Iterable<GamepadLike | null>, swap = false): number {
   let mask = 0;
   for (const pad of pads) {
     if (pad) mask |= gamepadMask(pad);
   }
-  return mask;
+  const pair = INPUT_BITS.confirm | INPUT_BITS.cancel;
+  const pressed = mask & pair;
+  // A single face press changes sides. Both or neither stay unchanged.
+  return swap && pressed && pressed !== pair ? mask ^ pair : mask;
 }
 
 // Eight 45-degree sectors clockwise from +X (screen coordinates: +Y points down).
@@ -157,12 +195,6 @@ export function normalizeTurbo(raw: unknown): TurboFactor {
   return TURBO_FACTORS.find((factor) => factor === value) ?? 1;
 }
 
-export interface KeyboardInput {
-  mask(): number;
-  consume(): number;
-  releaseAll(): void;
-}
-
 const INTERACTIVE_SELECTOR = "input, textarea, select, button, a[href], summary, [contenteditable]";
 
 function isInteractiveTarget(target: EventTarget | null): boolean {
@@ -170,37 +202,54 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
   return typeof el?.closest === "function" && el.closest(INTERACTIVE_SELECTOR) !== null;
 }
 
-// Tracks held game keys; ignores typing in form controls and anything `isBlocked` vetoes (open modals).
-export function createKeyboardInput(target: Window, isBlocked: () => boolean): KeyboardInput {
-  let held = 0;
-  let pressed = 0;
-  const onDown = (ev: KeyboardEvent): void => {
-    const bit = keyCodeMask(ev.code);
-    if (!bit || isBlocked() || isInteractiveTarget(ev.target)) return;
-    if (!ev.repeat) pressed |= bit;
-    held |= bit;
-    ev.preventDefault();
-  };
-  const onUp = (ev: KeyboardEvent): void => {
-    held &= ~keyCodeMask(ev.code);
-  };
-  target.addEventListener("keydown", onDown);
-  target.addEventListener("keyup", onUp);
-  target.addEventListener("blur", () => {
-    held = pressed = 0;
-  });
-  return {
-    mask: () => held,
-    consume() {
-      // Retain a short tap until a worker frame can accept it.
-      const mask = held | pressed;
-      pressed = 0;
-      return mask;
-    },
-    releaseAll: () => {
-      held = pressed = 0;
-    },
-  };
+export class KeyboardInput {
+  private readonly down = new Map<string, number>();
+  private held = 0;
+  private pressed = 0;
+  private preset: KeyPreset = "modern";
+
+  constructor(target: Window, isBlocked: () => boolean, shortcut?: (event: KeyboardEvent) => void) {
+    target.addEventListener("keydown", (ev) => {
+      if (ev.defaultPrevented || isBlocked() || isInteractiveTarget(ev.target)) return;
+      if (!ev.repeat) shortcut?.(ev);
+      if (ev.defaultPrevented || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+      const bit = keyCodeMask(ev.code, this.preset);
+      if (!bit) return;
+      ev.preventDefault();
+      if (ev.repeat) return;
+      this.down.set(ev.code, bit);
+      this.pressed |= bit;
+      this.held |= bit;
+    });
+    target.addEventListener("keyup", (ev) => {
+      if (!this.down.delete(ev.code)) return;
+      // Simultaneous physical keys may own the same action.
+      this.held = 0;
+      for (const bit of this.down.values()) this.held |= bit;
+    });
+    target.addEventListener("blur", () => this.releaseAll());
+  }
+
+  get bindings(): readonly KeyBinding[] { return keyboards[this.preset].bindings; }
+
+  setPreset(preset: KeyPreset): void {
+    this.releaseAll();
+    this.preset = preset;
+  }
+
+  mask(): number { return this.held; }
+
+  consume(): number {
+    // Retain a short tap until a worker frame can accept it.
+    const mask = this.held | this.pressed;
+    this.pressed = 0;
+    return mask;
+  }
+
+  releaseAll(): void {
+    this.down.clear();
+    this.held = this.pressed = 0;
+  }
 }
 
 export function describeGamepads(pads: Iterable<(GamepadLike & { id: string; connected: boolean }) | null>): string {

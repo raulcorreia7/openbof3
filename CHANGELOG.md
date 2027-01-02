@@ -12,6 +12,9 @@ releases use SemVer prerelease tags and sections here.
 
 ### Added
 
+- Reload native code, Slang shaders, documents and loose mods with
+  [live reload](docs/architecture/client.md#reload-while-playing).
+- Choose modern or classic controls, swap gamepad confirm and cancel, and use F1 to see active bindings.
 - Inspect mounted fields, the mine opening and seeded battles with the optional
   [direct game module](docs/architecture/modern-4plane-and-pbr.md). The campaign remains the default.
 - Run [paused browser previews](docs/architecture/client.md#browser-preview-sessions) from a
@@ -21,6 +24,8 @@ releases use SemVer prerelease tags and sections here.
 
 ### Changed
 
+- Restore the original colors for menus and the hand cursor. Select Neutral theme in Accessibility for monochrome.
+- Use Ctrl+F6 to reload content and Ctrl+F7 to reload the game module. F6 opens the pocket guide.
 - Project verified dialogue, choices, HUD and menu elements using the original palette and
   layout in RmlUi. Unsupported art, grids and overlapping elements retain native drawing.
 - Load the disc catalog through bounded range reads. Reuse unchanged terrain geometry,

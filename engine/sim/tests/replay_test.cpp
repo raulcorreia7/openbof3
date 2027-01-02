@@ -10,6 +10,26 @@ namespace {
 using namespace core;
 using namespace sim;
 
+TEST_CASE("sim::InputSnapshot: digital orbit has its own axis and never presses a shoulder") {
+    sim::InputSnapshot input;
+    using enum sim::HostInputBits;
+    input.SetDigitalMask(HostInputLeft | sim::InputSnapshot::kLookRight);
+    CHECK(input.pressed_mask == HostInputLeft);
+    CHECK(input.move_x == -1.0f);
+    CHECK(input.look_x == 1.0f);
+    input.SetDigitalMask(HostInputLeft | sim::InputSnapshot::kLookLeft);
+    CHECK(input.look_x == -1.0f);
+    CHECK(input.pressed_mask == 0u);
+    CHECK(input.released_mask == 0u);
+    input.SetDigitalMask(sim::InputSnapshot::kLookRight | sim::InputSnapshot::kLookLeft);
+    CHECK(input.look_x == 0.0f);
+    CHECK(input.held_mask == 0u);
+    CHECK(input.released_mask == HostInputLeft);
+    input.SetDigitalMask(HostInputPrevious);
+    CHECK(input.look_x == 0.0f);
+    CHECK(input.pressed_mask == HostInputPrevious);
+}
+
 TEST_CASE("sim::Replay: parses engine and legacy replay headers, statements, aliases, and includes") {
     constexpr StrView kIncluded = R"(
 # shared-replay-v1
@@ -50,10 +70,12 @@ press confirm every 4 for 8
 
     // Verify button token aliases and chord formatting.
     CHECK(ParseReplayButtonToken("cross") == Opt<u32>{HostInputConfirm});
-    CHECK(ParseReplayButtonToken("circle") == Opt<u32>{HostInputCancel});
+    CHECK(ParseReplayButtonToken("circle") == Opt<u32>{HostInputDash});
     CHECK(ParseReplayButtonToken("triangle") == Opt<u32>{HostInputAuxNorth});
     CHECK(ParseReplayButtonToken("start") == Opt<u32>{HostInputMenu});
-    CHECK(ParseReplayButtonToken("square") == Opt<u32>{HostInputAction});
+    CHECK(ParseReplayButtonToken("square") == Opt<u32>{HostInputAuxWest});
+    CHECK(ParseReplayButtonToken("cancel") == Opt<u32>{HostInputCancel});
+    CHECK(FormatReplayButtonMask(HostInputPartyMenu | HostInputDash) == "dash+party_menu");
     CHECK(ParseReplayButtonToken("l1") == Opt<u32>{HostInputPrevious});
     CHECK(ParseReplayButtonToken("r1") == Opt<u32>{HostInputNext});
     CHECK(ParseReplayButtonToken("right+down+confirm") == Opt<u32>{HostInputRight | HostInputDown | HostInputConfirm});
