@@ -6,17 +6,16 @@ add_subdirectory("${PROJECT_SOURCE_DIR}/third_party" "${CMAKE_CURRENT_BINARY_DIR
 # Clean-room fixed-width PsyQ compatibility headers (header-only INTERFACE target).
 add_library(psyq_compat INTERFACE)
 target_include_directories(psyq_compat SYSTEM INTERFACE
-	$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/compat/psyq>
+	$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/psyq>
 )
 
 file(GLOB _psx_runtime_sources CONFIGURE_DEPENDS
-	"${CMAKE_CURRENT_SOURCE_DIR}/compat/bus/*.cpp"
-	"${CMAKE_CURRENT_SOURCE_DIR}/compat/cdrom/*.cpp"
-	"${CMAKE_CURRENT_SOURCE_DIR}/compat/kernel/*.cpp"
-	"${CMAKE_CURRENT_SOURCE_DIR}/compat/memcard/*.cpp"
-	"${CMAKE_CURRENT_SOURCE_DIR}/compat/pad/*.cpp"
-	"${CMAKE_CURRENT_SOURCE_DIR}/compat/spu/*.cpp"
-	"${CMAKE_CURRENT_SOURCE_DIR}/compat/state/*.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/bus/*.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/cdrom/*.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/kernel/*.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/memcard/*.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/spu/*.cpp"
+	"${CMAKE_CURRENT_SOURCE_DIR}/state/*.cpp"
 )
 list(FILTER _psx_runtime_sources EXCLUDE REGEX "(/tests/|/spu/libsnd\\.c$)")
 
@@ -46,7 +45,7 @@ if(_psx_runtime_sources)
 		target_compile_options(bof3_psx_runtime PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 	endif()
 else()
-	message(STATUS "bof3_psx_runtime: waiting for games/bof3/runtime/compat/**/*.cpp")
+	message(STATUS "bof3_psx_runtime: waiting for games/bof3/runtime/**/*.cpp")
 endif()
 
 file(GLOB _psx_gpu_sources CONFIGURE_DEPENDS

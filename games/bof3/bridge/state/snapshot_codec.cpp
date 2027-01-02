@@ -4,22 +4,22 @@
 #include <engine/core/hash.hpp>
 #include <engine/core/log/log.hpp>
 
-#include "compat/bus/address_space.h"
-#include "compat/bus/arena.h"
-#include "compat/bus/console.h"
-#include "compat/cdrom/cd.h"
-#include "compat/kernel/kernel.h"
-#include "compat/kernel/psyq_ext.h"
-#include "compat/kernel/vsync.h"
-#include "compat/spu/audio.h"
-#include "compat/spu/snd_snapshot.h"
-#include "compat/state/snapshot.h"
+#include "bus/address_space.h"
+#include "bus/arena.h"
+#include "bus/console.h"
+#include "cdrom/cd.h"
 #include "games/bof3/bridge/host/port.h"
 #include "games/bof3/bridge/state/extended_state.hpp"
 #include "games/bof3/bridge/state/native_runtime.hpp"
 #include "games/bof3/disc_catalog.h"
 #include "gpu/gpu_tag.h"
 #include "gpu/video.h"
+#include "kernel/kernel.h"
+#include "kernel/psyq_ext.h"
+#include "kernel/vsync.h"
+#include "spu/audio.h"
+#include "spu/snd_snapshot.h"
+#include "state/snapshot.h"
 
 #include <algorithm>
 #include <cstring>

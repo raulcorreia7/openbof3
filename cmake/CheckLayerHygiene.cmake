@@ -23,7 +23,7 @@ endif()
 
 set(violations 0)
 
-# 0. Directory depth <= 4 (exempting packs/ and tests/fixtures/) and zero stutter include dirs.
+# 0. Directory depth <= 4 (exempting packs/, tests/poison/, and games/bof3/runtime/psyq/sys/) and zero stutter include dirs.
 foreach(dir IN ITEMS engine hosts sdk games)
 	if(NOT EXISTS "${ROOT}/${dir}")
 		continue()
@@ -38,7 +38,7 @@ foreach(dir IN ITEMS engine hosts sdk games)
 			message(STATUS "layer-hygiene: stutter include directory '${rel_dir}'")
 			math(EXPR violations "${violations} + 1")
 		endif()
-		if(rel_dir MATCHES "(^|/)packs(/|$)" OR rel_dir MATCHES "(^|/)tests/fixtures(/|$)" OR rel_dir MATCHES "(^|/)games/bof3/runtime/compat(/|$)")
+		if(rel_dir MATCHES "(^|/)packs(/|$)" OR rel_dir MATCHES "(^|/)tests/poison(/|$)" OR rel_dir MATCHES "(^|/)games/bof3/runtime/psyq/sys(/|$)")
 			continue()
 		endif()
 		string(REPLACE "/" ";" parts "${rel_dir}")
@@ -94,7 +94,7 @@ set(_plat_hdr_re "(${_plat_hdr_names})[.]h[>\"]")
 # Path-only checks (fast in CMake for any repo size).
 foreach(file IN LISTS files)
 	file(RELATIVE_PATH path "${ROOT}" "${file}")
-	if(path MATCHES "(^|/)tests/fixtures/poison/")
+	if(path MATCHES "(^|/)tests/poison/")
 		continue()
 	endif()
 	string(TOLOWER "${path}" lower_path)
@@ -118,7 +118,7 @@ if(NOT _rg_bin)
 endif()
 
 # Fast batched ripgrep path (< 150ms).
-set(_src_globs -g "*.c" -g "*.cpp" -g "*.h" -g "*.hpp" -g "*.inl" -g "!**/tests/fixtures/poison/**")
+set(_src_globs -g "*.c" -g "*.cpp" -g "*.h" -g "*.hpp" -g "*.inl" -g "!**/tests/poison/**")
 
 function(_rg_check label extra_args pattern)
 	set(_dirs ${ARGN})
@@ -161,7 +161,7 @@ endfunction()
 	_rg_check("game-specific prefix in sdk/ffi/ffi.h" "-i" "(^|[^a-z0-9])bof3" sdk/ffi/ffi.h)
 	_rg_check("forbidden lore token in sdk" "-i" "${_sdk_lore_re}" sdk/abi sdk/content sdk/ffi)
 	_rg_check("forbidden decomp/compat/psyq reference in engine, hosts, or sdk" "-i"
-		"bof3[-_]decomp|psyq|psyz|minicoro|native_game_widescreen|compat/(psx|gpu)|runtime/compat"
+		"bof3[-_]decomp|psyq|psyz|minicoro|native_game_widescreen|compat/(psx|gpu)|runtime/compat|games/bof3/runtime"
 		engine hosts sdk)
 
 	# 3. SDL / GPU / OS-I/O / platform header isolation
@@ -246,7 +246,7 @@ endfunction()
 			COMMAND "${_rg_bin}" --no-config --no-ignore --files-with-matches -i
 				-g "!build/**" -g "!third_party/**"
 				-g "!cmake/CheckLayerHygiene.cmake" -g "!cmake/tests/layer_hygiene.cmake"
-				-g "!**/tests/fixtures/poison/**"
+				-g "!**/tests/poison/**"
 				-e "${_privacy_re}" ${_privacy_targets}
 			WORKING_DIRECTORY "${ROOT}"
 			OUTPUT_VARIABLE _cr_out

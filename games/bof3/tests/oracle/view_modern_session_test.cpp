@@ -26,7 +26,7 @@
 #include <engine/core/math.hpp>
 #include <engine/sim/game_host.hpp>
 
-#include "compat/cdrom/disc.h"
+#include "cdrom/disc.h"
 #include "games/bof3/bridge/host/decomp_module_host.hpp"
 #include "games/bof3/bridge/host/port.h"
 #include "games/bof3/bridge/state/extended_state.hpp"
@@ -696,7 +696,7 @@ TEST_CASE("view/modern_session: full 4-Plane walkthrough Title -> Ending with lo
         .count = 3,
     });
     diff.ExpectEqualBool("shop_buy", "executed", true, buy_delta.executed);
-    const i32 oracle_buy_unit = oracle.RunShopApplyPercent(20, 100);
+    const i32 oracle_buy_unit = DecompOracle::RunShopApplyPercent(20, 100);
     diff.ExpectEqualI64("shop_buy", "zenny_delta", -static_cast<i64>(oracle_buy_unit) * 3, buy_delta.zenny_delta);
 
     const auto sell_delta = session.ExecutePartyAction(ShopSellPayload{
@@ -705,7 +705,7 @@ TEST_CASE("view/modern_session: full 4-Plane walkthrough Title -> Ending with lo
         .count = 1,
         .is_antique_shop = false,
     });
-    const u32 oracle_sell_unit = oracle.RunShopGetSellPrice(0u, 1, 20u, false);
+    const u32 oracle_sell_unit = DecompOracle::RunShopGetSellPrice(0u, 1, 20u, false);
     diff.ExpectEqualBool("shop_sell", "executed", true, sell_delta.executed);
     diff.ExpectEqualI64("shop_sell", "zenny_delta", static_cast<i64>(oracle_sell_unit), sell_delta.zenny_delta);
     REQUIRE(session.TransitionPhase({PhaseTransitionOp::Pop}));
@@ -790,7 +790,7 @@ TEST_CASE("view/modern_session: full 4-Plane walkthrough Title -> Ending with lo
         .base_agility = ryu.base.agility,
         .base_intelligence = ryu.base.intelligence,
     };
-    const auto oracle_splice = oracle.RunBattleEnterDragonForm(splice_req, 777u);
+    const auto oracle_splice = DecompOracle::RunBattleEnterDragonForm(splice_req, 777u);
     DeterministicRng splice_rng{777u};
     const auto sim_splice = ResolveDragonSplice(splice_req, splice_rng, RuleLimits::Classic1to1());
     diff.ExpectEqualI64("dragon_splice", "form_id", oracle_splice.form_id, sim_splice.form_id);
@@ -2094,7 +2094,7 @@ TEST_CASE("view/modern_session: real retail disc (BOF3_DISC) 4-Plane projection 
                                    .base_defense = 25,
                                    .base_agility = 20,
                                    .base_intelligence = 18};
-    const auto o_splice = oracle.RunBattleEnterDragonForm(dreq, 123u);
+    const auto o_splice = DecompOracle::RunBattleEnterDragonForm(dreq, 123u);
     DeterministicRng disc_rng{123u};
     const auto s_splice = ResolveDragonSplice(dreq, disc_rng, RuleLimits::Classic1to1());
     diff.ExpectEqualI64("disc_dragon", "form_id", o_splice.form_id, s_splice.form_id);

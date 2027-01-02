@@ -2,12 +2,12 @@
 #include <engine/core/types.hpp>
 #include <engine/sim/mod_gui.hpp>
 
-#include "compat/memcard/memcard.h"
 #include "games/bof3/bridge/ext/text_i18n_bridge.hpp"
 #include "games/bof3/bridge/ext/ui_bindings.hpp"
 #include "games/bof3/bridge/host/port.h"
 #include "games/bof3/bridge/scene/scene_classifier.hpp"
 #include "games/bof3/bridge/scene/scene_hooks.hpp"
+#include "memcard/memcard.h"
 
 #include <algorithm>
 #include <array>

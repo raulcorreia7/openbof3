@@ -61,7 +61,7 @@ if(EXISTS "${PSYZ_ROOT}/include/psyz.h" AND NOT TARGET psyz_headers)
 	add_library(psx_backend_headers ALIAS psyz_headers)
 endif()
 
-set(_psyz_runtime_dir "${PROJECT_SOURCE_DIR}/games/bof3/runtime/compat")
+set(_psyz_runtime_dir "${PROJECT_SOURCE_DIR}/games/bof3/runtime")
 set(_psyz_libsnd_c "${_psyz_runtime_dir}/spu/libsnd.c")
 set(_psyz_renames_h "${_psyz_runtime_dir}/kernel/psyz_renames.h")
 

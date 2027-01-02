@@ -1,6 +1,6 @@
 #include "games/bof3/bridge/scene/scene_hooks.hpp"
 
-#include "compat/bus/arena.h"
+#include "bus/arena.h"
 #include "games/bof3/bridge/ext/hook_bridge.hpp"
 #include "games/bof3/bridge/host/port.h"
 #include "games/bof3/bridge/scene/scene_classifier.hpp"

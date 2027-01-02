@@ -81,7 +81,8 @@ write_fixture("${LAYER_ROOT}" "games/bof3/systems/battle.cpp" "#include <games/b
 write_fixture("${LAYER_ROOT}" "games/bof3/story/act1.cpp" "#include <games/bof3/systems/battle.hpp>\n")
 write_fixture("${LAYER_ROOT}" "engine/core/math/vector.hpp" "#pragma once\n#include <glm/vec3.hpp>\n")
 write_fixture("${LAYER_ROOT}" "games/bof3/packs/mod_a/scripts/deep/init.luau" "-- exempted pack subtree\n")
-write_fixture("${LAYER_ROOT}" "engine/core/tests/fixtures/poison/SDL3/SDL.h" "// exempted fixture subtree\n")
+write_fixture("${LAYER_ROOT}" "engine/core/tests/poison/SDL3/SDL.h" "// exempted fixture subtree\n")
+write_fixture("${LAYER_ROOT}" "games/bof3/runtime/psyq/sys/types.h" "// exempted sys/types subtree\n")
 write_fixture("${LAYER_ROOT}" "engine/core/jobs/internal.hpp" "#pragma once\n#include <condition_variable>\n")
 write_fixture("${LAYER_ROOT}" "engine/client/ui/overlay_host_rml.cpp" "#include <RmlUi/Core.h>\n")
 openbof_run_layer(allowed)
@@ -147,5 +148,12 @@ new_fixture(too_deep_dir)
 write_fixture("${LAYER_ROOT}" "engine/core/base.cpp" "int answer = 42;\n")
 write_fixture("${LAYER_ROOT}" "engine/core/a/b/c/x.hpp" "#pragma once\n")
 openbof_run_layer(too_deep_dir FAIL EXPECT "directory exceeds max depth 4 (depth=5): engine/core/a/b/c")
+
+new_fixture(too_deep_runtime_dir)
+write_fixture("${LAYER_ROOT}" "engine/core/base.cpp" "int answer = 42;\n")
+write_fixture("${LAYER_ROOT}" "games/bof3/runtime/bus/nested/x.hpp" "#pragma once\n")
+openbof_run_layer(too_deep_runtime_dir FAIL EXPECT "directory exceeds max depth 4 (depth=5): games/bof3/runtime/bus/nested")
+
+openbof_forbidden_fixture(runtime_in_engine "engine/core/bad_rt.cpp" "#include \"games/bof3/runtime/bus/console.h\"\n")
 
 message(STATUS "layer-hygiene tests passed")

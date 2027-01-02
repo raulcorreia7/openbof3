@@ -2,7 +2,7 @@
 
 #include <engine/core/hash.hpp>
 
-#include "compat/compat_platform.hpp"
+#include "compat_platform.hpp"
 
 #include <algorithm>
 #include <array>

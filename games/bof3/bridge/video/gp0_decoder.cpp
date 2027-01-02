@@ -1,6 +1,6 @@
 #include "games/bof3/bridge/video/gp0_decoder.hpp"
 
-#include "compat/compat_platform.hpp"
+#include "compat_platform.hpp"
 #include "games/bof3/bridge/video/vram_texture_cache.hpp"
 #include "gpu/precision.h"
 

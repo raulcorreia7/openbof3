@@ -1,11 +1,11 @@
-#include "compat/psyq/precision.h"
+#include "psyq/precision.h"
 
-#include "compat/compat_platform.hpp"
-#include "compat/psyq/_abi.h"
-#include "compat/psyq/_backend.h"
-#include "compat/psyq/inline_c.h" // NOLINT(misc-include-cleaner)
-#include "compat/psyq/libgte.h"
+#include "compat_platform.hpp"
 #include "gpu/precision.h"
+#include "psyq/_abi.h"
+#include "psyq/_backend.h"
+#include "psyq/inline_c.h" // NOLINT(misc-include-cleaner)
+#include "psyq/libgte.h"
 
 #include <array>
 #include <cmath>

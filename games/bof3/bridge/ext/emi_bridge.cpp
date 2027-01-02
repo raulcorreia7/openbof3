@@ -3,8 +3,8 @@
 #include <engine/core/bytes.hpp>
 #include <engine/core/log/log.hpp>
 
-#include "compat/bus/address_space.h"
-#include "compat/cdrom/disc.h"
+#include "bus/address_space.h"
+#include "cdrom/disc.h"
 #include "games/bof3/bridge/ext/hook_bridge.hpp"
 #include "games/bof3/bridge/state/extended_state.hpp"
 #include "games/bof3/bridge/state/native_runtime.hpp"

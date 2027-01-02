@@ -18,13 +18,8 @@
 #include <engine/sim/replay.hpp>
 #include <engine/sim/runtime.hpp>
 
-#include "compat/bus/arena.h"
-#include "compat/bus/console.h"
-#include "compat/kernel/kernel.h"
-#include "compat/pad/pad_bits.h"
-#include "compat/psyq/inline_c.h"
-#include "compat/psyq/libetc.h"
-#include "compat/state/snapshot.h"
+#include "bus/arena.h"
+#include "bus/console.h"
 #include "games/bof3/bridge/ext/emi_bridge.hpp"
 #include "games/bof3/bridge/ext/enhancement_policy.hpp"
 #include "games/bof3/bridge/ext/hook_bridge.hpp"
@@ -47,6 +42,11 @@
 #include "games/bof3/disc_catalog.h"
 #include "games/bof3/mod_hook_table.h"
 #include "gpu/precision.h"
+#include "kernel/kernel.h"
+#include "pad_bits.h"
+#include "psyq/inline_c.h"
+#include "psyq/libetc.h"
+#include "state/snapshot.h"
 
 #include <algorithm>
 #include <array>

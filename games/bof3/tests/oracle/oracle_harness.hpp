@@ -95,49 +95,49 @@ public:
 
     // Resets PSX arenas, guest RAM, and bof3-decomp static state cleanly.
     void ResetState();
-    void SeedRng(u32 seed) noexcept;
+    static void SeedRng(u32 seed) noexcept;
 
-    [[nodiscard]] OracleTableView ReadCompiledTables() const noexcept;
-    [[nodiscard]] std::array<u8, 3u> ReadCompiledDragonRecipe(usize row) const noexcept;
-    [[nodiscard]] std::array<i8, 14u> ReadCompiledGeneAffinities(usize gene) const noexcept;
-    [[nodiscard]] std::array<u8, 5u> ReadCompiledSpecialFormMults(usize slot) const noexcept;
-    [[nodiscard]] std::array<u8, 9u> ReadCompiledSpecialFormResistances(usize slot) const noexcept;
+    [[nodiscard]] static OracleTableView ReadCompiledTables() noexcept;
+    [[nodiscard]] static std::array<u8, 3u> ReadCompiledDragonRecipe(usize row) noexcept;
+    [[nodiscard]] static std::array<i8, 14u> ReadCompiledGeneAffinities(usize gene) noexcept;
+    [[nodiscard]] static std::array<u8, 5u> ReadCompiledSpecialFormMults(usize slot) noexcept;
+    [[nodiscard]] static std::array<u8, 9u> ReadCompiledSpecialFormResistances(usize slot) noexcept;
 
     // --- Direct in-process calls into real bof3-decomp combat functions ---
-    [[nodiscard]] sim_rules::PhysicalDamageResult RunBattleCalcDamage(const sim_rules::PhysicalDamageRequest& req,
-                                                                      u32 rng_seed);
-    [[nodiscard]] i16 RunBattleRollActionDamage(const sim_rules::MagicDamageRequest& req, u32 rng_seed);
-    [[nodiscard]] i16 RunBattleSumElementDamage(const std::array<u8, 9u>& resistances, u16 element_mask,
-                                                bool target_is_player);
-    [[nodiscard]] i16 RunBattleRollHpDamage(const sim_rules::BreathDamageRequest& req, u32 rng_seed);
-    [[nodiscard]] i32 RunBattleCalcHeal(const sim_rules::HealRequest& req, bool target_is_player);
-    [[nodiscard]] i16 RunBattleScaleStat(i32 stat, i32 percent);
-    [[nodiscard]] i16 RunBattleScaleByPercent(i32 base, i32 percent);
-    [[nodiscard]] i16 RunBattleScaleRate(i32 base, i32 percent);
-    [[nodiscard]] sim_rules::BattlerBaseStats RunBattleRescaleStats(const sim_rules::StatRescaleRequest& req);
-    [[nodiscard]] OracleExTurnOutput RunBattleFlagPreemptiveTurns(Span<const u16> party_agilities,
-                                                                  Span<const u16> enemy_agilities);
-    [[nodiscard]] OracleTurnOrderOutput RunBattleBuildTurnOrder(Span<const sim_rules::TurnSpeedEntry> entries,
-                                                                u32 rng_seed);
-    [[nodiscard]] i16 RunBattleSetPoisonDamage(u16 hp, bool is_player);
-    [[nodiscard]] bool RunBattleRollStatusRecovery(u8 counter, u8 status_res, bool is_player, u32 rng_seed);
-    [[nodiscard]] bool RunBattleRollStatusHit(const sim_rules::StatusInflictionRequest& req, bool target_is_player,
-                                              u32 rng_seed);
-    [[nodiscard]] bool RunBattleRollElementHit(const sim_rules::StatusInflictionRequest& req, bool target_is_player,
-                                               u32 rng_seed);
+    [[nodiscard]] static sim_rules::PhysicalDamageResult
+    RunBattleCalcDamage(const sim_rules::PhysicalDamageRequest& req, u32 rng_seed);
+    [[nodiscard]] static i16 RunBattleRollActionDamage(const sim_rules::MagicDamageRequest& req, u32 rng_seed);
+    [[nodiscard]] static i16 RunBattleSumElementDamage(const std::array<u8, 9u>& resistances, u16 element_mask,
+                                                       bool target_is_player);
+    [[nodiscard]] static i16 RunBattleRollHpDamage(const sim_rules::BreathDamageRequest& req, u32 rng_seed);
+    [[nodiscard]] static i32 RunBattleCalcHeal(const sim_rules::HealRequest& req, bool target_is_player);
+    [[nodiscard]] static i16 RunBattleScaleStat(i32 stat, i32 percent);
+    [[nodiscard]] static i16 RunBattleScaleByPercent(i32 base, i32 percent);
+    [[nodiscard]] static i16 RunBattleScaleRate(i32 base, i32 percent);
+    [[nodiscard]] static sim_rules::BattlerBaseStats RunBattleRescaleStats(const sim_rules::StatRescaleRequest& req);
+    [[nodiscard]] static OracleExTurnOutput RunBattleFlagPreemptiveTurns(Span<const u16> party_agilities,
+                                                                         Span<const u16> enemy_agilities);
+    [[nodiscard]] static OracleTurnOrderOutput RunBattleBuildTurnOrder(Span<const sim_rules::TurnSpeedEntry> entries,
+                                                                       u32 rng_seed);
+    [[nodiscard]] static i16 RunBattleSetPoisonDamage(u16 hp, bool is_player);
+    [[nodiscard]] static bool RunBattleRollStatusRecovery(u8 counter, u8 status_res, bool is_player, u32 rng_seed);
+    [[nodiscard]] static bool RunBattleRollStatusHit(const sim_rules::StatusInflictionRequest& req,
+                                                     bool target_is_player, u32 rng_seed);
+    [[nodiscard]] static bool RunBattleRollElementHit(const sim_rules::StatusInflictionRequest& req,
+                                                      bool target_is_player, u32 rng_seed);
 
     // --- Direct in-process calls into real bof3-decomp progression/shop/dragon functions ---
-    [[nodiscard]] std::array<u32, 3u> RunBattleGivePartyExp(const std::array<u32, 3u>& initial_exp,
-                                                            const std::array<bool, 3u>& eligible, i32 exp_gain);
-    [[nodiscard]] sim_rules::CharacterProgressionState
+    [[nodiscard]] static std::array<u32, 3u> RunBattleGivePartyExp(const std::array<u32, 3u>& initial_exp,
+                                                                   const std::array<bool, 3u>& eligible, i32 exp_gain);
+    [[nodiscard]] static sim_rules::CharacterProgressionState
     RunCharApplyLevelUps(const sim_rules::CharacterProgressionState& state,
                          Span<const sim_rules::LevelGrowthEntry> growth_table);
-    [[nodiscard]] sim_rules::ZennyUpdateResult RunPartyAddZenny(u32 initial_zenny, i32 amount);
-    [[nodiscard]] sim_rules::ZennyUpdateResult RunPartySpendZenny(u32 initial_zenny, u32 amount);
-    [[nodiscard]] i32 RunShopApplyPercent(i32 value, i32 percent);
-    [[nodiscard]] u32 RunShopGetSellPrice(u8 category, i32 item_id, u16 base_price, bool antique_shop);
-    [[nodiscard]] sim_rules::DragonSpliceResult RunBattleEnterDragonForm(const sim_rules::DragonSpliceRequest& req,
-                                                                         u32 rng_seed);
+    [[nodiscard]] static sim_rules::ZennyUpdateResult RunPartyAddZenny(u32 initial_zenny, i32 amount);
+    [[nodiscard]] static sim_rules::ZennyUpdateResult RunPartySpendZenny(u32 initial_zenny, u32 amount);
+    [[nodiscard]] static i32 RunShopApplyPercent(i32 value, i32 percent);
+    [[nodiscard]] static u32 RunShopGetSellPrice(u8 category, i32 item_id, u16 base_price, bool antique_shop);
+    [[nodiscard]] static sim_rules::DragonSpliceResult
+    RunBattleEnterDragonForm(const sim_rules::DragonSpliceRequest& req, u32 rng_seed);
 
 private:
     std::vector<u8> m_psx_arenas{};
