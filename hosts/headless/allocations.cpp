@@ -1,3 +1,4 @@
+#include <engine/core/profile.hpp>
 #include <engine/core/scalars.hpp>
 
 #include <cstdlib>
