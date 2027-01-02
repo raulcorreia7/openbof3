@@ -16,7 +16,7 @@
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/runtime.hpp>
 
-#include "compat/cdrom/disc.h"
+#include "cdrom/disc.h"
 #include "games/bof3/bridge/host/port.h"
 #include "games/bof3/disc_catalog.h"
 #include "games/bof3/tests/oracle/oracle_harness.hpp"
@@ -28,6 +28,7 @@
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <format>
+#include <utility>
 #include <vector>
 
 extern "C" {
@@ -78,62 +79,22 @@ typedef struct {
 } OracleGameLocaleChoice;
 
 // Real compiled bof3-decomp functions in bof3_code.
-s16 Area_HeightSample(s32 x, s32 y);
-s32 Area_HeightGet(s32 x, s32 y, u8 mode);
-u8 Area_CellIsBlocked(u16 cell_x, u16 cell_y);
-s32 Area_IsStepTooHighAt(s32 x, s32 y);
-u8 Game_TestMapCells(s32 pos_x, s32 pos_y, s32 flag, s32 wanted_code, u8 mask_cells);
-u8 Area_CellTestCorners(s32 pos_x, s32 pos_y, s32 flag, s32 wanted_code, u8 mask_cells);
-s32 Game_TestPlacement(s32 pos_x, s32 pos_y, s32 probe_flag, s16 probe_range);
-void Area_SetWalkVelocity(void);
-void Area_ScrollUpdateWalk(void);
-void Area_ScrollAdvance(s16 height);
-void Area_CheckWalkStepHeight(void);
-bool Area_RequestLinkAtCell(s32 cell_x, s32 cell_y);
-void Area_PickEntryRequestType(void);
-u8 Camera_StepX(s16 target, s8 step);
-u8 Camera_StepY(s16 target, s8 step);
-u8 Camera_StepZ(s16 target, s8 step);
-s32 Camera_TurnX(s16 target_degrees, s8 step_degrees);
-s32 Camera_TurnY(s16 target_degrees, s8 step_degrees);
-s32 Camera_TurnZ(s16 target_degrees, s8 step_degrees);
-void Camera_PanAngleStart(void);
-void Camera_PanAngleStep(void);
-void Camera_PanAngleEnd(void);
-void Camera_PanZoomStart(void);
-void Camera_PanZoomStep(void);
-void Camera_PanZoomEnd(void);
-void Game_CameraOrbitByPad(void);
-void Game_EaseCameraToRest(void);
-u8 Actor_IsInRange(s32 pos_x, s32 pos_y, s16 z, s32 reach, Actor* record);
-s8 Actor_FindInRange(s32 pos_x, s32 pos_y, s32 range_mode);
-void Area_RunSetupStream(u8* cursor);
-s32 Script_ReadValue(u32 type);
-u16 Script_FindLabel(ScriptState* state, u8 wanted_id, ScriptStream base);
-u8 Script_Run(ScriptState* sub, ScriptStream target);
-s8 Game_FindAreaTrigger(u8* entry, u8 count, u16 x, u16 y);
-void Scene_RequestChapterAdvance(void);
-void Party_JumpStart(void);
-void Party_JumpLaunch(void);
-void Party_JumpTravel(void);
-void Party_JumpFall(void);
-void Area_ClimbUp(void);
-void Area_ClimbDown(void);
-void Area_ClimbJumpOff(void);
-void Game_GatherStepFollow(void);
-void Party_FloorDamageApply(u8 damage_index);
-void Party_TickConfusion(void);
-void Party_RegenHPByEquipment(void);
-void SYS_SetFlag(void* bits, u32 bit_index);
-s32 SYS_TestFlag(void* bits, s32 bit_index);
+s32 AreaIsStepTooHighAt(s32 x, s32 y) PSYQ_SYMBOL("Area_IsStepTooHighAt");
+u8 GameTestMapCells(s32 pos_x, s32 pos_y, s32 flag, s32 wanted_code, u8 mask_cells) PSYQ_SYMBOL("Game_TestMapCells");
+s32 GameTestPlacement(s32 pos_x, s32 pos_y, s32 probe_flag, s16 probe_range) PSYQ_SYMBOL("Game_TestPlacement");
+void AreaCheckWalkStepHeight(void) PSYQ_SYMBOL("Area_CheckWalkStepHeight");
+bool AreaRequestLinkAtCell(s32 cell_x, s32 cell_y) PSYQ_SYMBOL("Area_RequestLinkAtCell");
+void AreaPickEntryRequestType(void) PSYQ_SYMBOL("Area_PickEntryRequestType");
+s32 CameraTurnY(s16 target_degrees, s8 step_degrees) PSYQ_SYMBOL("Camera_TurnY");
+void GameCameraOrbitByPad(void) PSYQ_SYMBOL("Game_CameraOrbitByPad");
+s8 GameFindAreaTrigger(u8* entry, u8 count, u16 x, u16 y) PSYQ_SYMBOL("Game_FindAreaTrigger");
+void SceneRequestChapterAdvance(void) PSYQ_SYMBOL("Scene_RequestChapterAdvance");
+void GameGatherStepFollow(void) PSYQ_SYMBOL("Game_GatherStepFollow");
+void PartyRegenHpByEquipment(void) PSYQ_SYMBOL("Party_RegenHPByEquipment");
 
 // Compiled globals in bof3_code.
 extern u16 g_AreaTileRemainderX;
-extern u16 g_AreaTileRemainderY;
-extern u8 s_ScriptOpcodeLengths[SETUP_SCRIPT_OPCODE_COUNT];
-extern u8 s_ActorScriptLengths[BYTE_VALUE_COUNT];
-extern const ScriptOpCallback g_AreaScriptTests[AREA_SCRIPT_TEST_COUNT];
-extern u16 g_InputMasks[];
+extern const ScriptOpCallback kAreaScriptTests[AREA_SCRIPT_TEST_COUNT] PSYQ_SYMBOL("g_AreaScriptTests");
 extern s32 g_SndBankHeaders[];
 }
 
@@ -331,9 +292,10 @@ TEST_CASE("oracle/field_scenario: height sampling, slopes, stairs, collision, pl
     for (i32 off_en = 0; off_en <= 1; ++off_en) {
         g_AreaHeightOffsetEnabled = static_cast<u8>(off_en);
         const bool offset_on = off_en != 0;
-        for (i32 cy = -1; cy <= static_cast<i32>(kH); ++cy) {
-            for (i32 cx = -1; cx <= static_cast<i32>(kW); ++cx) {
-                if ((cx < 0 || cy < 0 || cx >= kW || cy >= kH) && (cx != -1 && cy != -1 && cx != kW && cy != kH)) {
+        for (i32 cy = -1; std::cmp_less_equal(cy, kH); ++cy) {
+            for (i32 cx = -1; std::cmp_less_equal(cx, kW); ++cx) {
+                if ((cx < 0 || cy < 0 || std::cmp_greater_equal(cx, kW) || std::cmp_greater_equal(cy, kH)) &&
+                    (cx != -1 && cy != -1 && std::cmp_not_equal(cx, kW) && std::cmp_not_equal(cy, kH))) {
                     continue;
                 }
                 for (i32 fx : fracs) {
@@ -388,7 +350,7 @@ TEST_CASE("oracle/field_scenario: height sampling, slopes, stairs, collision, pl
                 const i32 py = (cy << 16) | ((half & 2u) != 0u ? 0x8000 : 0);
                 for (u8 dir = 0u; dir < 8u; ++dir) {
                     SELF(Actor)->direction = dir;
-                    const bool exp_too_high = Area_IsStepTooHighAt(px, py) != 0;
+                    const bool exp_too_high = AreaIsStepTooHighAt(px, py) != 0;
                     const bool act_too_high = grid.IsStepTooHigh(px, py, dir, false);
                     diff.ExpectEqualBool("step_too_high", std::format("c{}_{}_h{}_d{}", cx, cy, half, dir),
                                          exp_too_high, act_too_high);
@@ -396,7 +358,7 @@ TEST_CASE("oracle/field_scenario: height sampling, slopes, stairs, collision, pl
 
                 for (int wide = 0; wide <= 1; ++wide) {
                     const u8 test_code = static_cast<u8>((cx + cy) & 1 ? 0x10u : 0x80u);
-                    const bool exp_mc = Game_TestMapCells(px, py, wide, test_code, 1u) != 0u;
+                    const bool exp_mc = GameTestMapCells(px, py, wide, test_code, 1u) != 0u;
                     const bool act_mc = grid.TestMapCells(px, py, wide != 0, test_code, true);
                     diff.ExpectEqualBool("test_map_cells", std::format("c{}_{}_h{}_w{}", cx, cy, half, wide), exp_mc,
                                          act_mc);
@@ -407,7 +369,7 @@ TEST_CASE("oracle/field_scenario: height sampling, slopes, stairs, collision, pl
                                          act_cc);
 
                     const i16 probe_z = Area_HeightSample(px, py);
-                    const bool exp_pl = Game_TestPlacement(px, py, wide, probe_z) != 0;
+                    const bool exp_pl = GameTestPlacement(px, py, wide, probe_z) != 0;
                     const bool act_pl = grid.TestPlacementBlocked(px, py, wide != 0, probe_z, false);
                     diff.ExpectEqualBool("test_placement", std::format("c{}_{}_h{}_w{}", cx, cy, half, wide), exp_pl,
                                          act_pl);
@@ -435,7 +397,7 @@ TEST_CASE("oracle/field_scenario: height sampling, slopes, stairs, collision, pl
             g_Game.current->u.field.counter.unsigned_value = speed;
 
             Area_SetWalkVelocity();
-            Area_CheckWalkStepHeight();
+            AreaCheckWalkStepHeight();
 
             FieldPartyMember m = *engine.Leader();
             m.x_fixed = 5 << 16;
@@ -606,7 +568,7 @@ TEST_CASE("oracle/field_scenario: party gather, jump, ladder climb, floor hazard
     g_Game.members[2].header.flags = ACTOR_FLAG_IN_USE | ACTOR_FLAG_HIDDEN;
 
     (void)engine.LoadArea(1u, grid, 5 << 16, 5 << 16, static_cast<u8>(FieldFacing::Down));
-    Game_GatherStepFollow();
+    GameGatherStepFollow();
     const auto g1 = engine.StepGather();
     diff.ExpectEqualI64("gather_step0", "member_index", g_Game.gather.member_index, g1.next);
     diff.ExpectEqualBool("gather_step0", "leader_visible", (g_Game.members[0].header.flags & ACTOR_FLAG_HIDDEN) == 0u,
@@ -615,7 +577,7 @@ TEST_CASE("oracle/field_scenario: party gather, jump, ladder climb, floor hazard
     // Move leader > 1 cell away so followers release.
     g_Game.members[0].pos.x.fixed = 7 << 16;
     engine.Leader()->x_fixed = 7 << 16;
-    Game_GatherStepFollow();
+    GameGatherStepFollow();
     const auto g2 = engine.StepGather();
     diff.ExpectEqualI64("gather_step1", "member_index", g_Game.gather.member_index, g2.next);
     diff.ExpectEqualBool("gather_step1", "active", g_Game.gather.active != 0u, engine.GatherState().active);
@@ -666,7 +628,7 @@ TEST_CASE("oracle/field_scenario: party gather, jump, ladder climb, floor hazard
     // Equipment HP regen parity (Cupid's Lyre).
     g_SaveData.characters[0].hp = 50u;
     g_SaveData.characters[0].equip.accessories[0] = ACCESSORY_CUPIDS_LYRE;
-    Party_RegenHPByEquipment();
+    PartyRegenHpByEquipment();
     party.roster[0u].hp = 50;
     party.roster[0u].equip.accessories = {sim_party::kAccessoryCupidsLyreId, 0u};
     engine.EvaluateFloorAndStatusStep(0u, hazard_events);
@@ -817,7 +779,7 @@ TEST_CASE("oracle/field_scenario: camera scroll, turn, pan, zoom, orbit/ease, sh
 
     // Degree-based TurnX/Y/Z.
     diff.ExpectEqualI64("turn_x", "ret", Camera_TurnX(30, 5), cam.TurnX(30, 5));
-    diff.ExpectEqualI64("turn_y", "ret", Camera_TurnY(45, 5), cam.TurnY(45, 5));
+    diff.ExpectEqualI64("turn_y", "ret", CameraTurnY(45, 5), cam.TurnY(45, 5));
     diff.ExpectEqualI64("turn_z", "ret", Camera_TurnZ(90, 10), cam.TurnZ(90, 10));
 
     // 3. Camera_PanAngle + Camera_PanZoom parity.
@@ -860,13 +822,13 @@ TEST_CASE("oracle/field_scenario: camera scroll, turn, pan, zoom, orbit/ease, sh
 
     for (u32 f = 0u; f < 10u; ++f) {
         g_PadStates[0].held = static_cast<u16>(view_mask | PADLup | PADLright);
-        Game_CameraOrbitByPad();
+        GameCameraOrbitByPad();
         CHECK_FALSE(cam.OrbitByInput(true, true, false, false, true));
         diff.ExpectEqualI64(std::format("orbit_f{}", f), "vx", g_AreaCamera.angle.vx, cam.State().angle.vx);
         diff.ExpectEqualI64(std::format("orbit_f{}", f), "vz", g_AreaCamera.angle.vz, cam.State().angle.vz);
     }
     g_PadStates[0].held = 0u;
-    Game_CameraOrbitByPad();
+    GameCameraOrbitByPad();
     CHECK(cam.OrbitByInput(false, false, false, false, false));
 
     for (u32 f = 0u; f < 20u; ++f) {
@@ -980,7 +942,7 @@ TEST_CASE(
             if (tid == 15u && arg >= 8u) continue;
             u8 arg_byte = arg;
             u8* ptr = &arg_byte;
-            const bool exp_res = g_AreaScriptTests[tid](&ptr) != 0u;
+            const bool exp_res = kAreaScriptTests[tid](&ptr) != 0u;
             const bool act_res = AreaSetupVm::EvaluateTest(tid, arg, sctx);
             diff.ExpectEqualBool("script_test", std::format("t{}_a{}", tid, arg), exp_res, act_res);
         }
@@ -1002,7 +964,7 @@ TEST_CASE(
     for (const auto& [tid, arg] : hit_pairs) {
         u8 arg_byte = arg;
         u8* ptr = &arg_byte;
-        const bool exp_res = g_AreaScriptTests[tid](&ptr) != 0u;
+        const bool exp_res = kAreaScriptTests[tid](&ptr) != 0u;
         const bool act_res = AreaSetupVm::EvaluateTest(tid, arg, sctx);
         diff.ExpectEqualBool("script_test_hit", std::format("t{}_a{}", tid, arg), exp_res, act_res);
     }
@@ -1320,7 +1282,7 @@ TEST_CASE("oracle/field_scenario: portals across compiled AreaLoads, SCENA00..SC
         for (usize i = 0u; i < exit_count; ++i) {
             const i32 cx = exits[i].cx;
             const i32 cy = exits[i].cy;
-            const bool dec_none = Area_RequestLinkAtCell(cx, cy);
+            const bool dec_none = AreaRequestLinkAtCell(cx, cy);
             const auto sim_portal = pgrid.ResolvePortalAtCell(cx, cy, pflags);
             diff.ExpectEqualBool("portal_found", std::format("a{}_e{}", area_id, i), !dec_none, sim_portal.has_value());
             if (!dec_none && sim_portal.has_value()) {
@@ -1393,7 +1355,7 @@ TEST_CASE("oracle/field_scenario: portals across compiled AreaLoads, SCENA00..SC
                      {13u, 14u},
                      {0u, 0u},
                  }}) {
-                const s8 exp_idx = Game_FindAreaTrigger(raw_triggers.data(), 3u, tx, ty);
+                const s8 exp_idx = GameFindAreaTrigger(raw_triggers.data(), 3u, tx, ty);
                 const i32 act_idx = MatchAreaTriggerTable(sim_triggers, aid, tx, ty, facing);
                 diff.ExpectEqualI64("area_trigger", std::format("a{}_f{}_{}_{}", aid, facing, tx, ty), exp_idx,
                                     act_idx);
@@ -1421,7 +1383,7 @@ TEST_CASE("oracle/field_scenario: portals across compiled AreaLoads, SCENA00..SC
         // Compare chapter-advance rule against decomp Scene_RequestChapterAdvance + Game_EnterArea skip-16 rule.
         g_ScenarioState.scenario_id = static_cast<s8>(cur);
         g_ScenarioState.flags_01 = 0u;
-        Scene_RequestChapterAdvance();
+        SceneRequestChapterAdvance();
         u8 exp_next = static_cast<u8>(g_ScenarioState.scenario_id + 1);
         if (exp_next == SCENARIO_TITLE) exp_next = SCENARIO_ENDING;
 
@@ -1625,8 +1587,8 @@ TEST_CASE("oracle/field_scenario: real retail disc (BOF3_DISC) area maps & catal
 
         const i32 step_x = std::max<i32>(1, grid.Width() / 8);
         const i32 step_y = std::max<i32>(1, grid.Height() / 8);
-        for (i32 cy = 0; cy < static_cast<i32>(grid.Height()); cy += step_y) {
-            for (i32 cx = 0; cx < static_cast<i32>(grid.Width()); cx += step_x) {
+        for (i32 cy = 0; std::cmp_less(cy, grid.Height()); cy += step_y) {
+            for (i32 cx = 0; std::cmp_less(cx, grid.Width()); cx += step_x) {
                 for (u32 half = 0u; half < 4u; ++half) {
                     const i32 px = (cx << 16) | ((half & 1u) != 0u ? 0x8000 : 0);
                     const i32 py = (cy << 16) | ((half & 2u) != 0u ? 0x8000 : 0);
@@ -1650,7 +1612,7 @@ TEST_CASE("oracle/field_scenario: real retail disc (BOF3_DISC) area maps & catal
 
                     if (cx > 0 && cy > 0 && cx + 1 < static_cast<i32>(grid.Width()) &&
                         cy + 1 < static_cast<i32>(grid.Height())) {
-                        const bool exp_pl = Game_TestPlacement(px, py, 0, exp_h) != 0;
+                        const bool exp_pl = GameTestPlacement(px, py, 0, exp_h) != 0;
                         const bool act_pl = grid.TestPlacementBlocked(px, py, false, exp_h, false);
                         diff.ExpectEqualBool(ctx_tag, "placement", exp_pl, act_pl);
                     }

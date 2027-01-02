@@ -11,7 +11,7 @@
 #include <bof3/sim/world/world_navigation.hpp>
 #include <engine/core/i18n/catalog.hpp>
 
-#include "compat/cdrom/disc.h"
+#include "cdrom/disc.h"
 #include "games/bof3/bridge/host/port.h"
 #include "games/bof3/disc_catalog.h"
 #include "games/bof3/tests/oracle/oracle_harness.hpp"
@@ -623,14 +623,14 @@ TEST_CASE("Shop, Master, Level-Up, Dragon Gene & Camp Rest Oracle vs bof3-decomp
         const u32 init_z = prng.Range(0u, 9'999'999u);
         const i32 add_z = static_cast<i32>(prng.Range(1u, 500'000u));
         sim.zenny = init_z;
-        const auto exp_add = oracle.RunPartyAddZenny(init_z, add_z);
+        const auto exp_add = DecompOracle::RunPartyAddZenny(init_z, add_z);
         const auto act_add = GameAction(ctx, AddZennyPayload{.amount = add_z, .skip_earned = false}).Execute();
         diff.ExpectEqualI64(std::format("zenny_add#{}", i), "zenny", exp_add.zenny, sim.zenny);
         diff.ExpectEqualBool(std::format("zenny_add#{}", i), "ok", exp_add.succeeded, act_add.executed);
 
         const u32 spend_z = prng.Range(1u, 200'000u);
         const u32 z_before = static_cast<u32>(sim.zenny);
-        const auto exp_sp = oracle.RunPartySpendZenny(z_before, spend_z);
+        const auto exp_sp = DecompOracle::RunPartySpendZenny(z_before, spend_z);
         const auto act_sp = GameAction(ctx, SpendZennyPayload{.amount = spend_z}).Execute();
         diff.ExpectEqualI64(std::format("zenny_spend#{}", i), "zenny", exp_sp.zenny, sim.zenny);
         diff.ExpectEqualBool(std::format("zenny_spend#{}", i), "ok", exp_sp.succeeded, act_sp.executed);
@@ -651,7 +651,8 @@ TEST_CASE("Shop, Master, Level-Up, Dragon Gene & Camp Rest Oracle vs bof3-decomp
 
         const u32 disc_pct = sim.ComputeActiveShopDiscountPercent(shop_id);
         const i64 base_price = LookupItemBasePrice(cat, item_id, &catalog);
-        const i32 exp_unit_buy = oracle.RunShopApplyPercent(static_cast<i32>(base_price), static_cast<i32>(disc_pct));
+        const i32 exp_unit_buy =
+            DecompOracle::RunShopApplyPercent(static_cast<i32>(base_price), static_cast<i32>(disc_pct));
         const i64 count = static_cast<i64>(prng.Range(1u, 5u));
         sim.zenny = 500'000;
 
@@ -674,7 +675,8 @@ TEST_CASE("Shop, Master, Level-Up, Dragon Gene & Camp Rest Oracle vs bof3-decomp
                                  });
         const ActionValidation sval = sell_act.Query();
         if (IsItemSellable(cat, item_id, &catalog)) {
-            const u32 exp_sell = oracle.RunShopGetSellPrice(cat_u8, item_id, static_cast<u16>(base_price), is_antique);
+            const u32 exp_sell =
+                DecompOracle::RunShopGetSellPrice(cat_u8, item_id, static_cast<u16>(base_price), is_antique);
             const ActionDelta sdelta = sell_act.Execute();
             diff.ExpectEqualBool(std::format("shop_sell#{}", i), "allowed", true, sval.allowed);
             diff.ExpectEqualI64(std::format("shop_sell#{}", i), "zenny_delta", static_cast<i64>(exp_sell),
@@ -730,7 +732,7 @@ TEST_CASE("Shop, Master, Level-Up, Dragon Gene & Camp Rest Oracle vs bof3-decomp
             .base_intelligence = sim.roster[0u].base_stats.intelligence,
             .master_mods = sim.roster[0u].master_mods,
         };
-        const auto exp_lv = oracle.RunCharApplyLevelUps(pre_state, growth);
+        const auto exp_lv = DecompOracle::RunCharApplyLevelUps(pre_state, growth);
         const auto lv_delta = GameAction(ctx,
                                          GrantExpPayload{
                                              .character_slot = 0u,
@@ -1062,7 +1064,7 @@ TEST_CASE("World Map, Boat, Encounter Counter, Flags, Phase Stack & i18n Dialogu
         g_EncounterStepThreshold = init_thresh;
         world_zone->rate = rate;
 
-        oracle.SeedRng(seed);
+        DecompOracle::SeedRng(seed);
         Area_EncounterRollThreshold(keep_armed ? 1u : 0u);
         const u16 exp_thresh = g_EncounterStepThreshold;
 
@@ -1541,7 +1543,7 @@ TEST_CASE("Real-Disc Differential Oracle (BOF3_DISC): compiled catalog vs bof3-d
             if (entry.item_index == 0u || entry.category >= 4u) continue;
             const auto cat = static_cast<SimCategory>(entry.category);
             const i64 base_price = LookupItemBasePrice(cat, entry.item_index, &catalog);
-            const i32 exp_buy = oracle.RunShopApplyPercent(static_cast<i32>(base_price), 80);
+            const i32 exp_buy = DecompOracle::RunShopApplyPercent(static_cast<i32>(base_price), 80);
             const i64 act_buy = classic_rules.EvaluateShopBuyPrice(base_price, 80u, entry.category, entry.item_index);
             diff.ExpectEqualI64(std::format("disc_shop_{}", shop.retail_index),
                                 std::format("buy_{}_{}", entry.category, entry.item_index), exp_buy, act_buy);
@@ -1580,7 +1582,7 @@ TEST_CASE("Real-Disc Differential Oracle (BOF3_DISC): compiled catalog vs bof3-d
             .base_agility = lv_sim.roster[slot].base_stats.agility,
             .base_intelligence = lv_sim.roster[slot].base_stats.intelligence,
         };
-        const auto exp_lv = oracle.RunCharApplyLevelUps(pre, gtable);
+        const auto exp_lv = DecompOracle::RunCharApplyLevelUps(pre, gtable);
         REQUIRE(GameAction(lv_ctx, GrantExpPayload{.character_slot = slot, .exp_gain = 15000}).Execute().executed);
         diff.ExpectEqualI64(std::format("disc_char_{}", ch.id), "level", exp_lv.level, lv_sim.roster[slot].level);
         diff.ExpectEqualI64(std::format("disc_char_{}", ch.id), "hp", exp_lv.base_max_hp,

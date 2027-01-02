@@ -1,6 +1,6 @@
-#include "compat/compat_platform.hpp"
-#include "compat/psyq/libgpu.h"
+#include "compat_platform.hpp"
 #include "gpu/gpu_tag.h"
+#include "psyq/libgpu.h"
 
 namespace {
 

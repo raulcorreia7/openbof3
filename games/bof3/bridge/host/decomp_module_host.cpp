@@ -12,19 +12,12 @@
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/module/host_vfs_bridge.hpp>
 
-#include "compat/bus/address_space.h"
-#include "compat/bus/arena.h"
-#include "compat/bus/console.h"
-#include "compat/cdrom/cd.h"
-#include "compat/cdrom/disc.h"
-#include "compat/cdrom/movie.h"
-#include "compat/kernel/kernel.h"
-#include "compat/kernel/psyq_ext.h"
-#include "compat/kernel/vsync.h"
-#include "compat/memcard/memcard.h"
-#include "compat/pad/pad_bits.h"
-#include "compat/spu/audio.h"
-#include "compat/spu/snd_snapshot.h"
+#include "bus/address_space.h"
+#include "bus/arena.h"
+#include "bus/console.h"
+#include "cdrom/cd.h"
+#include "cdrom/disc.h"
+#include "cdrom/movie.h"
 #include "games/bof3/bridge/ext/emi_bridge.hpp"
 #include "games/bof3/bridge/ext/hook_bridge.hpp"
 #include "games/bof3/bridge/ext/mod_hook_bridge.hpp"
@@ -39,6 +32,13 @@
 #include "gpu/gpu_tag.h"
 #include "gpu/precision.h"
 #include "gpu/video.h"
+#include "kernel/kernel.h"
+#include "kernel/psyq_ext.h"
+#include "kernel/vsync.h"
+#include "memcard/memcard.h"
+#include "pad_bits.h"
+#include "spu/audio.h"
+#include "spu/snd_snapshot.h"
 
 #include <algorithm>
 #include <bit>

@@ -1,6 +1,6 @@
 #include "games/bof3/bridge/video/video_bridge.hpp"
 
-#include "compat/compat_platform.hpp"
+#include "compat_platform.hpp"
 
 #include <algorithm>
 #include <bit>

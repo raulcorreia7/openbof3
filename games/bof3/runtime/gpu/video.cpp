@@ -1,7 +1,7 @@
 #include "gpu/video.h"
 
-#include "compat/bus/address_space.h"
-#include "compat/compat_platform.hpp"
+#include "bus/address_space.h"
+#include "compat_platform.hpp"
 
 #include <array>
 #include <atomic>

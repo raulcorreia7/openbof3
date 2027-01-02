@@ -1,14 +1,14 @@
-#include "compat/bus/address_space.h"
-#include "compat/bus/console.h"
-#include "compat/compat_platform.hpp"
-#include "compat/kernel/vsync.h"
-#include "compat/psyq/libetc.h"
-#include "compat/psyq/libgpu.h"
-#include "compat/psyq/libgte.h"
+#include "bus/address_space.h"
+#include "bus/console.h"
+#include "compat_platform.hpp"
 #include "gpu/gpu_tag.h"
 #include "gpu/precision.h"
 #include "gpu/scene.h"
 #include "gpu/video.h"
+#include "kernel/vsync.h"
+#include "psyq/libetc.h"
+#include "psyq/libgpu.h"
+#include "psyq/libgte.h"
 
 #include <algorithm>
 #include <array>
@@ -423,8 +423,9 @@ u32 DispatchGp0Command(psx::IVideo& video, const u32* words, u32 remaining) {
         return kVRAMCopyWords;
     }
     constexpr u8 kOpLoadImage = 0xA0U;
+    constexpr usize kLoadImageHeaderWords = 3U;
     if (code == kOpLoadImage) {
-        if (remaining < 3U) {
+        if (remaining < kLoadImageHeaderWords) {
             return remaining;
         }
         const psx::VideoRect rect{
@@ -432,14 +433,14 @@ u32 DispatchGp0Command(psx::IVideo& video, const u32* words, u32 remaining) {
             static_cast<i16>(words[2] & kHalfMask), static_cast<i16>((words[2] >> kCoordHighShift) & kHalfMask)};
         const usize pixel_words =
             (rect.w > 0 && rect.h > 0) ? (((static_cast<usize>(rect.w) * static_cast<usize>(rect.h)) + 1U) / 2U) : 0U;
-        if (pixel_words > static_cast<usize>(remaining) - 3U) {
+        if (pixel_words > static_cast<usize>(remaining) - kLoadImageHeaderWords) {
             return remaining;
         }
         if (pixel_words > 0U) {
             psx::NoteGPUCycles(static_cast<u32>(pixel_words));
-            video.LoadImage(rect, words + 3U);
+            video.LoadImage(rect, words + kLoadImageHeaderWords);
         }
-        return static_cast<u32>(3U + pixel_words);
+        return static_cast<u32>(kLoadImageHeaderWords + pixel_words);
     }
     psx::NoteGPUCycles(kGPUStateOpCycles);
     return DispatchGp0StateOp(video, code, op);

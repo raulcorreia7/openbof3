@@ -1,4 +1,4 @@
-#include "compat/compat_platform.hpp"
+#include "compat_platform.hpp"
 #include "gpu/video.h"
 
 #include <algorithm>

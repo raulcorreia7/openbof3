@@ -1,10 +1,10 @@
 #include <engine/core/types.hpp>
 
-#include "compat/psyq/libetc.h"
 #include "games/bof3/bridge/ext/ui_bindings.hpp"
 #include "games/bof3/bridge/host/port.h"
 #include "games/bof3/bridge/scene/scene_classifier.hpp"
 #include "games/bof3/bridge/scene/scene_hooks.hpp"
+#include "psyq/libetc.h"
 
 #include <algorithm>
 #include <array>

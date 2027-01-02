@@ -176,7 +176,7 @@ core simulation logic, public domain headers, or hot loops.
   reserved for genuinely complex state machines, binary codecs, parsers, and dispatchers. Split
   large functions along domain boundaries rather than introducing pass-through wrappers.
 - Place tests strictly under the owning module's `tests/` directory, shared game fixtures in
-  `games/bof3/tests/fixtures/`, cross-module property tests in `tests/properties/`, and benchmarks
+  `tests/fixtures/`, cross-module property tests in `tests/properties/`, and benchmarks
   in `benchmarks/`.
 
 ## `SlotMap` and `SimRuntime` data layout

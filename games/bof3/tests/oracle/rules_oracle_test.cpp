@@ -7,7 +7,7 @@
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/runtime.hpp>
 
-#include "compat/cdrom/disc.h"
+#include "cdrom/disc.h"
 #include "games/bof3/bridge/ext/enhancement_policy.hpp"
 #include "games/bof3/bridge/ext/hook_bridge.hpp"
 #include "games/bof3/bridge/ext/mod_hook_bridge.hpp"
@@ -70,7 +70,7 @@ std::array<u8, 9u> RandomResistances(TestPrng& prng) noexcept {
 
 TEST_CASE("Differential Oracle: compiled bof3-decomp constant tables match bof3_sim_rules 1:1") {
     DecompOracle oracle;
-    const auto tables = oracle.ReadCompiledTables();
+    const auto tables = DecompOracle::ReadCompiledTables();
     GameStateDiff diff;
 
     for (usize i = 0u; i < 8u; ++i) {
@@ -155,7 +155,7 @@ TEST_CASE("Differential Oracle: 120,000+ randomized Classic1to1 comparisons vs b
         req.party_formation = static_cast<u8>(prng.Range(0u, 5u));
         req.is_critical = prng.Chance(20u);
 
-        const auto expected = oracle.RunBattleCalcDamage(req, seed);
+        const auto expected = DecompOracle::RunBattleCalcDamage(req, seed);
         DeterministicRng rng{seed};
         const auto actual = ComputePhysicalDamage(req, rng, classic);
         const Str ctx = std::format("phys#{}", i);
@@ -179,7 +179,7 @@ TEST_CASE("Differential Oracle: 120,000+ randomized Classic1to1 comparisons vs b
         req.target_immune = prng.Chance(5u);
         req.target_resistances = RandomResistances(prng);
 
-        const i16 expected = oracle.RunBattleRollActionDamage(req, seed);
+        const i16 expected = DecompOracle::RunBattleRollActionDamage(req, seed);
         DeterministicRng rng{seed};
         const i64 actual = ComputeMagicDamage(req, rng, classic);
         diff.ExpectEqualI64(std::format("magic#{}", i), "damage", expected, actual);
@@ -195,7 +195,7 @@ TEST_CASE("Differential Oracle: 120,000+ randomized Classic1to1 comparisons vs b
         req.target_immune = prng.Chance(8u);
         req.target_resistances = RandomResistances(prng);
 
-        const i16 expected = oracle.RunBattleRollHpDamage(req, seed);
+        const i16 expected = DecompOracle::RunBattleRollHpDamage(req, seed);
         DeterministicRng rng{seed};
         const i64 actual = ComputeBreathDamage(req, rng, classic);
         diff.ExpectEqualI64(std::format("breath#{}", i), "damage", expected, actual);
@@ -206,7 +206,7 @@ TEST_CASE("Differential Oracle: 120,000+ randomized Classic1to1 comparisons vs b
         req.ability_power = static_cast<i64>(prng.Range(0u, 255u));
         req.target_holy_resistance = static_cast<u8>(prng.Range(0u, 7u));
         const bool is_player = prng.Chance(50u);
-        const i32 expected = oracle.RunBattleCalcHeal(req, is_player);
+        const i32 expected = DecompOracle::RunBattleCalcHeal(req, is_player);
         const i64 actual = ComputeHealDelta(req, classic);
         diff.ExpectEqualI64(std::format("heal#{}", i), "delta", expected, actual);
     }
@@ -216,7 +216,8 @@ TEST_CASE("Differential Oracle: 120,000+ randomized Classic1to1 comparisons vs b
         const auto res = RandomResistances(prng);
         const u16 mask = static_cast<u16>(prng.Range(0u, kElemAllMask));
         const bool is_player = prng.Chance(50u);
-        diff.ExpectEqualI64(std::format("elem#{}", i), "sum", oracle.RunBattleSumElementDamage(res, mask, is_player),
+        diff.ExpectEqualI64(std::format("elem#{}", i), "sum",
+                            DecompOracle::RunBattleSumElementDamage(res, mask, is_player),
                             SumElementDamageMultiplier(res, mask));
 
         const u32 seed = static_cast<u32>(prng.NextU64());
@@ -228,33 +229,35 @@ TEST_CASE("Differential Oracle: 120,000+ randomized Classic1to1 comparisons vs b
         };
         DeterministicRng rng_s{seed};
         diff.ExpectEqualBool(std::format("status_hit#{}", i), "resisted",
-                             oracle.RunBattleRollStatusHit(sreq, is_player, seed), RollStatusResisted(sreq, rng_s));
+                             DecompOracle::RunBattleRollStatusHit(sreq, is_player, seed),
+                             RollStatusResisted(sreq, rng_s));
 
         sreq.element_mask = mask;
         DeterministicRng rng_e{seed};
         diff.ExpectEqualBool(std::format("elem_hit#{}", i), "resisted",
-                             oracle.RunBattleRollElementHit(sreq, is_player, seed), RollStatusResisted(sreq, rng_e));
+                             DecompOracle::RunBattleRollElementHit(sreq, is_player, seed),
+                             RollStatusResisted(sreq, rng_e));
 
         const u8 counter = static_cast<u8>(prng.Range(0u, 6u));
         DeterministicRng rng_r{seed};
         diff.ExpectEqualBool(std::format("status_rec#{}", i), "recovered",
-                             oracle.RunBattleRollStatusRecovery(counter, res[7u], is_player, seed),
+                             DecompOracle::RunBattleRollStatusRecovery(counter, res[7u], is_player, seed),
                              RollStatusRecovery(counter, res[7u], rng_r));
 
         const u16 hp = static_cast<u16>(prng.Range(0u, 9999u));
-        diff.ExpectEqualI64(std::format("poison#{}", i), "damage", oracle.RunBattleSetPoisonDamage(hp, is_player),
-                            ComputePoisonDamage(hp));
+        diff.ExpectEqualI64(std::format("poison#{}", i), "damage",
+                            DecompOracle::RunBattleSetPoisonDamage(hp, is_player), ComputePoisonDamage(hp));
     }
 
     // 5. Stat scaling, buff/debuff rescaling, EX turns, turn initiative (15,000+ assertions).
     for (u32 i = 0u; i < 2000u; ++i) {
         const i32 stat = prng.SignedRange(-50, 1200);
         const i32 pct = prng.SignedRange(0, 300);
-        diff.ExpectEqualI64(std::format("scale#{}", i), "stat", oracle.RunBattleScaleStat(stat, pct),
+        diff.ExpectEqualI64(std::format("scale#{}", i), "stat", DecompOracle::RunBattleScaleStat(stat, pct),
                             ScaleStatValue(stat, pct, classic));
-        diff.ExpectEqualI64(std::format("scale#{}", i), "percent", oracle.RunBattleScaleByPercent(stat, pct),
+        diff.ExpectEqualI64(std::format("scale#{}", i), "percent", DecompOracle::RunBattleScaleByPercent(stat, pct),
                             ScalePercentValue(stat, pct, classic));
-        diff.ExpectEqualI64(std::format("scale#{}", i), "rate", oracle.RunBattleScaleRate(stat, pct),
+        diff.ExpectEqualI64(std::format("scale#{}", i), "rate", DecompOracle::RunBattleScaleRate(stat, pct),
                             ScaleRateValue(stat, pct));
 
         StatRescaleRequest rreq{};
@@ -277,7 +280,7 @@ TEST_CASE("Differential Oracle: 120,000+ randomized Classic1to1 comparisons vs b
         rreq.zero_holy_resist = prng.Chance(20u);
         rreq.zero_fire_resist = prng.Chance(20u);
 
-        const auto exp_s = oracle.RunBattleRescaleStats(rreq);
+        const auto exp_s = DecompOracle::RunBattleRescaleStats(rreq);
         const auto act_s = RescaleBattlerStats(rreq, classic);
         const Str ctx = std::format("rescale#{}", i);
         diff.ExpectEqualI64(ctx, "power", exp_s.power, act_s.power);
@@ -305,7 +308,7 @@ TEST_CASE("Differential Oracle: 120,000+ randomized Classic1to1 comparisons vs b
             eagis[j] = static_cast<u16>(prng.Range(1u, 999u));
             eagis64[j] = eagis[j];
         }
-        const auto exp_ex = oracle.RunBattleFlagPreemptiveTurns(pagis, eagis);
+        const auto exp_ex = DecompOracle::RunBattleFlagPreemptiveTurns(pagis, eagis);
         const auto enemy_thresh = ComputeExTurnThresholds(eagis64, classic);
         const auto party_thresh = ComputeExTurnThresholds(pagis64, classic);
         for (usize j = 0u; j < pcnt; ++j) {
@@ -338,7 +341,7 @@ TEST_CASE("Differential Oracle: 120,000+ randomized Classic1to1 comparisons vs b
                 .level = static_cast<i64>(prng.Range(1u, 98u)),
             });
         }
-        const auto exp_ord = oracle.RunBattleBuildTurnOrder(entries, seed);
+        const auto exp_ord = DecompOracle::RunBattleBuildTurnOrder(entries, seed);
         DeterministicRng rng{seed};
         std::vector<TurnOrderRank> ranks;
         ranks.reserve(entries.size());
@@ -373,7 +376,7 @@ TEST_CASE("Differential Oracle: 120,000+ randomized Classic1to1 comparisons vs b
                                            prng.Range(0u, 9999999u)};
         const std::array<bool, 3u> elig{prng.Chance(75u), prng.Chance(75u), prng.Chance(75u)};
         const i32 gain = static_cast<i32>(prng.Range(0u, 500000u));
-        const auto exp_res = oracle.RunBattleGivePartyExp(init_exp, elig, gain);
+        const auto exp_res = DecompOracle::RunBattleGivePartyExp(init_exp, elig, gain);
         for (usize m = 0u; m < 3u; ++m) {
             const i64 act = elig[m] ? ApplyExpGain(init_exp[m], gain, classic) : static_cast<i64>(init_exp[m]);
             diff.ExpectEqualI64(std::format("exp#{}_{}", i, m), "exp", exp_res[m], act);
@@ -381,13 +384,13 @@ TEST_CASE("Differential Oracle: 120,000+ randomized Classic1to1 comparisons vs b
 
         const u32 z0 = prng.Range(0u, 9999999u);
         const i32 zdelta = static_cast<i32>(prng.Range(0u, 2000000u));
-        const auto exp_zadd = oracle.RunPartyAddZenny(z0, zdelta);
+        const auto exp_zadd = DecompOracle::RunPartyAddZenny(z0, zdelta);
         const auto act_zadd = ApplyZennyAdd(z0, zdelta, classic);
         diff.ExpectEqualI64(std::format("zadd#{}", i), "zenny", exp_zadd.zenny, act_zadd.zenny);
         diff.ExpectEqualBool(std::format("zadd#{}", i), "ok", exp_zadd.succeeded, act_zadd.succeeded);
 
         const u32 zspend = prng.Range(0u, 9999999u);
-        const auto exp_zsp = oracle.RunPartySpendZenny(z0, zspend);
+        const auto exp_zsp = DecompOracle::RunPartySpendZenny(z0, zspend);
         const auto act_zsp = TrySpendZenny(z0, zspend);
         diff.ExpectEqualI64(std::format("zspend#{}", i), "zenny", exp_zsp.zenny, act_zsp.zenny);
         diff.ExpectEqualBool(std::format("zspend#{}", i), "ok", exp_zsp.succeeded, act_zsp.succeeded);
@@ -395,14 +398,15 @@ TEST_CASE("Differential Oracle: 120,000+ randomized Classic1to1 comparisons vs b
         const u16 price = static_cast<u16>(prng.Range(0u, 50000u));
         u32 pct = 70u;
         if (!prng.Chance(33u)) pct = prng.Chance(50u) ? 80u : 100u;
-        diff.ExpectEqualI64(std::format("buy#{}", i), "price", oracle.RunShopApplyPercent(price, static_cast<i32>(pct)),
+        diff.ExpectEqualI64(std::format("buy#{}", i), "price",
+                            DecompOracle::RunShopApplyPercent(price, static_cast<i32>(pct)),
                             ComputeShopBuyPrice(price, pct, classic));
 
         const u8 cat = prng.Chance(70u) ? 0u : 1u;
         const i32 item_id = static_cast<i32>(prng.Range(1u, cat == 0u ? 91u : 82u));
         const bool antique = prng.Chance(40u);
         diff.ExpectEqualI64(std::format("sell#{}", i), "price",
-                            oracle.RunShopGetSellPrice(cat, item_id, price, antique),
+                            DecompOracle::RunShopGetSellPrice(cat, item_id, price, antique),
                             ComputeShopSellPrice(price, cat, static_cast<u32>(item_id), antique, classic));
 
         CharacterProgressionState st{};
@@ -422,7 +426,7 @@ TEST_CASE("Differential Oracle: 120,000+ randomized Classic1to1 comparisons vs b
             .agility = prng.SignedRange(-4, 4),
             .intelligence = prng.SignedRange(-4, 4),
         };
-        const auto exp_lv = oracle.RunCharApplyLevelUps(st, synth_growth);
+        const auto exp_lv = DecompOracle::RunCharApplyLevelUps(st, synth_growth);
         const auto act_lv = ApplyCharacterLevelUps(st, synth_growth, classic).updated;
         const Str lctx = std::format("lvl#{}", i);
         diff.ExpectEqualI64(lctx, "level", exp_lv.level, act_lv.level);
@@ -437,7 +441,7 @@ TEST_CASE("Differential Oracle: 120,000+ randomized Classic1to1 comparisons vs b
     // 7. Dragon Gene Splicing: exhaustive 18 single genes + 3,000 randomized 1-3 gene splices + Fusion (25,000+
     // assertions).
     const auto check_splice = [&](const Str& ctx, const DragonSpliceRequest& dreq, u32 seed) {
-        const auto exp_d = oracle.RunBattleEnterDragonForm(dreq, seed);
+        const auto exp_d = DecompOracle::RunBattleEnterDragonForm(dreq, seed);
         DeterministicRng rng{seed};
         const auto act_d = ResolveDragonSplice(dreq, rng, classic);
         diff.ExpectEqualI64(ctx, "form_id", exp_d.form_id, act_d.form_id);
@@ -764,13 +768,13 @@ TEST_CASE("Real-disc DiscContentCompiler and DecompGameHost verification (gated 
 
     // 2. Cross-verify real-disc extracted tables 1:1 against compiled bof3-decomp tables!
     DecompOracle oracle;
-    const auto tables = oracle.ReadCompiledTables();
+    const auto tables = DecompOracle::ReadCompiledTables();
     GameStateDiff diff;
 
     for (const auto& gene : cat_a->DragonGenes().All()) {
         if (!gene.active) continue;
         diff.ExpectEqualI64(gene.id, "ap_cost", tables.gene_ap_costs[gene.retail_index], gene.ap_cost);
-        const auto exp_aff = oracle.ReadCompiledGeneAffinities(gene.retail_index);
+        const auto exp_aff = DecompOracle::ReadCompiledGeneAffinities(gene.retail_index);
         for (usize j = 0u; j < 14u; ++j) {
             diff.ExpectEqualI64(gene.id, std::format("aff[{}]", j), exp_aff[j], gene.affinities[j]);
         }
@@ -778,8 +782,8 @@ TEST_CASE("Real-disc DiscContentCompiler and DecompGameHost verification (gated 
     for (const auto& splice : cat_a->DragonSplices().All()) {
         if (!splice.active || splice.is_basic) continue;
         const usize slot = splice.retail_index - 4u;
-        const auto exp_m = oracle.ReadCompiledSpecialFormMults(slot);
-        const auto exp_r = oracle.ReadCompiledSpecialFormResistances(slot);
+        const auto exp_m = DecompOracle::ReadCompiledSpecialFormMults(slot);
+        const auto exp_r = DecompOracle::ReadCompiledSpecialFormResistances(slot);
         diff.ExpectEqualI64(splice.id, "hp_mult", exp_m[0u], splice.hp_mult_tenths);
         diff.ExpectEqualI64(splice.id, "pwr_mult", exp_m[1u], splice.power_mult_tenths);
         diff.ExpectEqualI64(splice.id, "def_mult", exp_m[2u], splice.defense_mult_tenths);
@@ -839,7 +843,7 @@ TEST_CASE("Real-disc DiscContentCompiler and DecompGameHost verification (gated 
                         .intelligence = master.intelligence_mod,
                     },
             };
-            const auto exp_lv = oracle.RunCharApplyLevelUps(st, table);
+            const auto exp_lv = DecompOracle::RunCharApplyLevelUps(st, table);
             const auto act_lv = ApplyCharacterLevelUps(st, table, classic).updated;
             const Str ctx = std::format("{}+{}", ch.id, master.id);
             diff.ExpectEqualI64(ctx, "level", exp_lv.level, act_lv.level);

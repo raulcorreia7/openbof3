@@ -14,8 +14,8 @@
 #include <engine/sim/rule_pipeline.hpp>
 #include <engine/sim/runtime.hpp>
 
-#include "compat/bus/address_space.h"
-#include "compat/cdrom/disc.h"
+#include "bus/address_space.h"
+#include "cdrom/disc.h"
 #include "games/bof3/bridge/host/port.h"
 #include "games/bof3/disc_catalog.h"
 #include "games/bof3/tests/oracle/oracle_harness.hpp"
@@ -716,7 +716,7 @@ TEST_CASE("Differential Oracle: Battle Formations, Reprisals & Enemy AI vs bof3-
         g_Battle.flags = static_cast<u16>(already_reprisal ? static_cast<u32>(BATTLE_STATE_REPRISAL_PENDING) : 0u);
         g_Battle.action_lock = 0u;
 
-        oracle.SeedRng(seed);
+        DecompOracle::SeedRng(seed);
         const bool exp_counter = BattleCanPartyReprisal() != 0u;
 
         battle::BattleMachine bm{RuleLimits::Classic1to1(), &synth_cat};
@@ -781,7 +781,7 @@ TEST_CASE("Differential Oracle: Battle Formations, Reprisals & Enemy AI vs bof3-
         g_Abilities[97].targeting_flags = battle::kAbilityTargetOpponent | battle::kAbilityTargetSelect;
         g_Abilities[100].targeting_flags = battle::kAbilityTargetOpponent | battle::kAbilityTargetAll;
 
-        oracle.SeedRng(seed);
+        DecompOracle::SeedRng(seed);
         BattleChooseEnemyAction(0u);
         const u8 exp_cmd = g_Battle.action_type;
         const u16 exp_skill = eb.turn.command.id;
@@ -944,7 +944,7 @@ TEST_CASE("Differential Oracle: Battle Formations, Reprisals & Enemy AI vs bof3-
             BIT_ARRAY_SET(g_SaveData.learned_abilities, ability_id);
         }
 
-        oracle.SeedRng(seed);
+        DecompOracle::SeedRng(seed);
         const bool exp_learned = BattlePickLearner() != 0;
 
         battle::BattleMachine bm{RuleLimits::Classic1to1(), &learn_cat};
@@ -1415,7 +1415,7 @@ TEST_CASE("Differential Oracle: Fairy Village Init, Food, Upkeep, Rooms, Explore
     const u32 seed = 0x1234'5678u;
     oracle.ResetState();
     prep_fairy_actors();
-    oracle.SeedRng(seed);
+    DecompOracle::SeedRng(seed);
     g_GameArea.area_id = 176u;
     g_GameArea.last_area_id = 0u;
     g_SaveData.battle_count = 10u;
@@ -1492,7 +1492,7 @@ TEST_CASE("Differential Oracle: Fairy Village Init, Food, Upkeep, Rooms, Explore
     vsim.MutableState().fairies[active_slots[2]].job_type = 3u;
 
     const u32 tick_seed = 0x9988'7766u;
-    oracle.SeedRng(tick_seed);
+    DecompOracle::SeedRng(tick_seed);
     g_GameArea.area_id = 176u;
     g_GameArea.last_area_id = 175u;
     g_SaveData.battle_count = 50u;
@@ -1528,7 +1528,7 @@ TEST_CASE("Differential Oracle: Fairy Village Init, Food, Upkeep, Rooms, Explore
     vsim.MutableState().food_stock = 99;
 
     const u32 copy_seed = 0x4242'1010u;
-    oracle.SeedRng(copy_seed);
+    DecompOracle::SeedRng(copy_seed);
     g_GameArea.area_id = 176u;
     g_GameArea.last_area_id = 174u;
     g_SaveData.battle_count = 80u;
@@ -1592,7 +1592,7 @@ TEST_CASE("Differential Oracle: Fairy Village Init, Food, Upkeep, Rooms, Explore
         const u32 init_seed = static_cast<u32>(vprng.NextU64());
         oracle.ResetState();
         prep_fairy_actors();
-        oracle.SeedRng(init_seed);
+        DecompOracle::SeedRng(init_seed);
         g_GameArea.area_id = 176u;
         g_GameArea.last_area_id = 0u;
         g_SaveData.battle_count = 0u;
@@ -1647,7 +1647,7 @@ TEST_CASE("Differential Oracle: Fairy Village Init, Food, Upkeep, Rooms, Explore
 
         const u32 step_battles = vprng.Range(15u, 60u);
         const u32 step_seed = static_cast<u32>(vprng.NextU64());
-        oracle.SeedRng(step_seed);
+        DecompOracle::SeedRng(step_seed);
         g_GameArea.area_id = 176u;
         g_GameArea.last_area_id = 175u;
         g_SaveData.battle_count = step_battles;
@@ -1865,7 +1865,7 @@ TEST_CASE("Real-Disc Oracle: All 35 Authentic Bosses, Spells, Fishing Gear & Cop
 
         minigames::FairyVillageSim vsim{&catalog, RuleLimits::Classic1to1()};
         const u32 cseed = 0x55AA0000u + it.retail_index;
-        oracle.SeedRng(cseed);
+        DecompOracle::SeedRng(cseed);
         g_GameArea.area_id = 176u;
         g_GameArea.last_area_id = 0u;
         g_SaveData.battle_count = 0u;
@@ -1895,7 +1895,7 @@ TEST_CASE("Real-Disc Oracle: All 35 Authentic Bosses, Spells, Fishing Gear & Cop
         vsim.MutableState().fairies[worker].progress_anchor = 0u;
 
         const u32 tseed = 0x77110000u + it.retail_index;
-        oracle.SeedRng(tseed);
+        DecompOracle::SeedRng(tseed);
         g_GameArea.area_id = 176u;
         g_GameArea.last_area_id = 175u;
         g_SaveData.battle_count = 30u;

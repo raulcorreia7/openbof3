@@ -332,7 +332,7 @@ if(BUILD_TESTING AND TARGET engine::test_main AND CORE_BUILD_RUNTIME)
 
 	# A host or OS header reached from a primitive or io header resolves to poison and fails that build.
 	add_library(core_purity OBJECT EXCLUDE_FROM_ALL tests/purity.cpp ${engine_io_sources})
-	target_include_directories(core_purity BEFORE PRIVATE tests/fixtures/poison)
+	target_include_directories(core_purity BEFORE PRIVATE tests/poison)
 	target_link_libraries(core_purity PRIVATE engine::primitives)
 	if(CMAKE_CONFIGURATION_TYPES)
 		set(_core_purity_config_args --config "$<CONFIG>")

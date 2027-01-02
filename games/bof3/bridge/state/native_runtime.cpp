@@ -4,9 +4,9 @@
 #include <engine/core/log/log.hpp>
 #include <engine/core/memory/small_vector.hpp>
 
-#include "compat/bus/console.h"
-#include "compat/cdrom/disc.h"
-#include "compat/compat_platform.hpp"
+#include "bus/console.h"
+#include "cdrom/disc.h"
+#include "compat_platform.hpp"
 #include "games/bof3/bridge/host/port.h"
 #include "gpu/gpu_tag.h"
 

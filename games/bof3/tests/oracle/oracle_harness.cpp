@@ -1,13 +1,13 @@
 #include "games/bof3/tests/oracle/oracle_harness.hpp"
 
-#include "compat/bus/address_space.h"
-#include "compat/bus/arena.h"
-#include "compat/bus/console.h"
-#include "compat/kernel/psyq_ext.h"
+#include "bus/address_space.h"
+#include "bus/arena.h"
+#include "bus/console.h"
 #include "games/bof3/bridge/ext/hook_bridge.hpp"
 #include "games/bof3/bridge/ext/mod_hook_bridge.hpp"
 #include "games/bof3/bridge/host/port.h"
 #include "games/bof3/bridge/state/native_runtime.hpp"
+#include "kernel/psyq_ext.h"
 
 #include <algorithm>
 #include <cstring>
@@ -37,31 +37,30 @@ extern "C" {
 #undef g_Weapons
 #undef g_LevelGrowth
 
-void PsxBackend_Srand(unsigned int seed);
-
 // Real compiled bof3-decomp functions in bof3_code.
-s16 Battle_CalcDamage(u8 attacker_slot, u8 target_slot, u16 element_id);
-s16 Battle_RollActionDamage(u8 unused, u8 battler_index, u16 base_value, u8 element_flag);
-s16 Battle_SumElementDamage(u8 battler_index, u16 element_mask);
-s16 Battle_RollHPDamage(s32 divisor);
-s32 Battle_CalcHeal(u8 unused, u8 battler_index);
-s16 Battle_ScaleStat(s32 stat, s32 percent);
-s16 Battle_ScaleByPercent__emi_battle_battle_03(s32 base, s32 percent);
-s16 Battle_ScaleRate(s32 base, s32 percent);
-void Battle_RescaleStats__emi_battle_battle_15(u8 slot);
-u8 Battle_FlagPreemptiveTurns(void);
-void Battle_BuildTurnOrder__emi_battle_battle_03(void);
-void Battle_SetPoisonDamage(u32 battler_index);
-u8 Battle_RollStatusRecovery(u32 battler_index);
-u8 Battle_RollStatusHit__emi_battle_battle_15(u8 battler_index, u8 selection_type);
-u8 Battle_RollElementHit(u8 battler_index, u8 selection_type, u16 input_mask);
-s32 Battle_GivePartyExp__emi_battle_battle_03(s32 exp_gain);
-void Char_ApplyLevelUps(s32 char_id);
-s32 Party_AddZenny(s32 amount, s32 skip_earned);
-u8 Party_SpendZenny(u32 amount, s32 unused);
-s32 Shop_ApplyPercent(s32 value, s32 percent);
-u32 Shop_GetSellPrice(u8 category, s32 item_id, s32 antique_shop);
-void Battle_EnterDragonForm__emi_battle_battle_15(void);
+s16 BattleCalcDamage(u8 attacker_slot, u8 target_slot, u16 element_id) PSYQ_SYMBOL("Battle_CalcDamage");
+s16 BattleRollActionDamage(u8 unused, u8 battler_index, u16 base_value, u8 element_flag)
+    PSYQ_SYMBOL("Battle_RollActionDamage");
+s16 BattleSumElementDamage(u8 battler_index, u16 element_mask) PSYQ_SYMBOL("Battle_SumElementDamage");
+s16 BattleRollHpDamage(s32 divisor) PSYQ_SYMBOL("Battle_RollHPDamage");
+s32 BattleCalcHeal(u8 unused, u8 battler_index) PSYQ_SYMBOL("Battle_CalcHeal");
+s16 BattleScaleStat(s32 stat, s32 percent) PSYQ_SYMBOL("Battle_ScaleStat");
+s16 BattleScaleByPercent(s32 base, s32 percent) PSYQ_SYMBOL("Battle_ScaleByPercent__emi_battle_battle_03");
+s16 BattleScaleRate(s32 base, s32 percent) PSYQ_SYMBOL("Battle_ScaleRate");
+void BattleRescaleStats(u8 slot) PSYQ_SYMBOL("Battle_RescaleStats__emi_battle_battle_15");
+u8 BattleFlagPreemptiveTurns(void) PSYQ_SYMBOL("Battle_FlagPreemptiveTurns");
+void BattleBuildTurnOrder(void) PSYQ_SYMBOL("Battle_BuildTurnOrder__emi_battle_battle_03");
+void BattleSetPoisonDamage(u32 battler_index) PSYQ_SYMBOL("Battle_SetPoisonDamage");
+u8 BattleRollStatusRecovery(u32 battler_index) PSYQ_SYMBOL("Battle_RollStatusRecovery");
+u8 BattleRollStatusHit(u8 battler_index, u8 selection_type) PSYQ_SYMBOL("Battle_RollStatusHit__emi_battle_battle_15");
+u8 BattleRollElementHit(u8 battler_index, u8 selection_type, u16 input_mask) PSYQ_SYMBOL("Battle_RollElementHit");
+s32 BattleGivePartyExp(s32 exp_gain) PSYQ_SYMBOL("Battle_GivePartyExp__emi_battle_battle_03");
+void CharApplyLevelUps(s32 char_id) PSYQ_SYMBOL("Char_ApplyLevelUps");
+s32 PartyAddZenny(s32 amount, s32 skip_earned) PSYQ_SYMBOL("Party_AddZenny");
+u8 PartySpendZenny(u32 amount, s32 unused) PSYQ_SYMBOL("Party_SpendZenny");
+s32 ShopApplyPercent(s32 value, s32 percent) PSYQ_SYMBOL("Shop_ApplyPercent");
+u32 ShopGetSellPrice(u8 category, s32 item_id, s32 antique_shop) PSYQ_SYMBOL("Shop_GetSellPrice");
+void BattleEnterDragonForm(void) PSYQ_SYMBOL("Battle_EnterDragonForm__emi_battle_battle_15");
 
 // Real compiled bof3-decomp constant & state tables in bof3_code.
 typedef struct {
@@ -93,8 +92,6 @@ extern s16 g_BattleHolyHitRates[8];
 extern s16 g_BattleHealRates[8];
 extern s16 g_BattleDamageVariance[8];
 extern OracleDamageSpread g_BattleDamageSpread;
-extern u16 g_BattleTurnPriorityMultipliers[6];
-extern volatile u8 g_BattleLevelThresholds[12];
 extern u8 g_GeneAffinityRows[18][14];
 extern u8 g_DragonBaseMultipliers[4][5];
 extern OracleDragonFormStats g_DragonFormStats[21];
@@ -197,7 +194,7 @@ void DecompOracle::SeedRng(u32 seed) noexcept {
     PsxBackend_Srand(seed);
 }
 
-OracleTableView DecompOracle::ReadCompiledTables() const noexcept {
+OracleTableView DecompOracle::ReadCompiledTables() noexcept {
     return OracleTableView{
         .physical_damage_multipliers = Span<const i32>{g_BattleDamageMultipliers, 8u},
         .holy_resistance_rates = Span<const i16>{g_BattleResistanceRates, 8u},
@@ -214,23 +211,23 @@ OracleTableView DecompOracle::ReadCompiledTables() const noexcept {
     };
 }
 
-std::array<u8, 3u> DecompOracle::ReadCompiledDragonRecipe(usize row) const noexcept {
+std::array<u8, 3u> DecompOracle::ReadCompiledDragonRecipe(usize row) noexcept {
     return {g_DragonFormRecipes[row][0u], g_DragonFormRecipes[row][1u], g_DragonFormRecipes[row][2u]};
 }
 
-std::array<i8, 14u> DecompOracle::ReadCompiledGeneAffinities(usize gene) const noexcept {
+std::array<i8, 14u> DecompOracle::ReadCompiledGeneAffinities(usize gene) noexcept {
     std::array<i8, 14u> out{};
     for (usize i = 0u; i < 14u; ++i) out[i] = static_cast<i8>(g_GeneAffinityRows[gene][i]);
     return out;
 }
 
-std::array<u8, 5u> DecompOracle::ReadCompiledSpecialFormMults(usize slot) const noexcept {
+std::array<u8, 5u> DecompOracle::ReadCompiledSpecialFormMults(usize slot) noexcept {
     std::array<u8, 5u> out{};
     for (usize i = 0u; i < 5u; ++i) out[i] = g_DragonFormStats[slot].multipliers[i];
     return out;
 }
 
-std::array<u8, 9u> DecompOracle::ReadCompiledSpecialFormResistances(usize slot) const noexcept {
+std::array<u8, 9u> DecompOracle::ReadCompiledSpecialFormResistances(usize slot) noexcept {
     std::array<u8, 9u> out{};
     for (usize i = 0u; i < 9u; ++i) out[i] = g_DragonFormStats[slot].resistances[i];
     return out;
@@ -247,8 +244,12 @@ sim_rules::PhysicalDamageResult DecompOracle::RunBattleCalcDamage(const sim_rule
     g_SaveData.party.formation = req.party_formation;
 
     const u8 attacker_slot = req.attacker_is_player ? 0u : 3u;
-    const u8 target_slot =
-        req.target_is_player ? (req.attacker_is_player ? 1u : 0u) : (req.attacker_is_player ? 3u : 4u);
+    u8 target_slot = 0u;
+    if (req.target_is_player) {
+        target_slot = req.attacker_is_player ? 1u : 0u;
+    } else {
+        target_slot = req.attacker_is_player ? 3u : 4u;
+    }
 
     g_Battle.flags = static_cast<u16>(Flag(req.is_critical, BATTLE_STATE_CRITICAL));
     g_Battle.party_count = static_cast<u8>(std::min<usize>(req.party_defenses.size(), 3u));
@@ -309,7 +310,7 @@ sim_rules::PhysicalDamageResult DecompOracle::RunBattleCalcDamage(const sim_rule
     }
 
     SeedRng(rng_seed);
-    const s16 dmg = Battle_CalcDamage(attacker_slot, target_slot, req.element_mask);
+    const s16 dmg = BattleCalcDamage(attacker_slot, target_slot, req.element_mask);
     const u8 tflags = req.target_is_player ? g_Game.members[target_slot].u.turn.target_flags
                                            : g_BattleEnemyBattlers[target_slot - 3u].turn.target_flags;
     return sim_rules::PhysicalDamageResult{
@@ -331,7 +332,8 @@ i16 DecompOracle::RunBattleRollActionDamage(const sim_rules::MagicDamageRequest&
     const u8 target_slot = req.target_is_player ? 0u : 3u;
     g_Battle.target = target_slot;
     g_Battle.action_id = 1u;
-    g_AbilityTraits[1u].mask = req.element_mask;
+    g_Abilities[1u].element = static_cast<u8>(req.element_mask & 0xFFu);
+    g_Abilities[1u].ability_flags = static_cast<u8>((req.element_mask >> 8u) & 0xFFu);
     g_BattleCalcStats[1].intelligence = static_cast<u16>(req.caster_intelligence);
     g_BattleCalcStats[0].intelligence = static_cast<u16>(req.target_intelligence);
 
@@ -348,8 +350,8 @@ i16 DecompOracle::RunBattleRollActionDamage(const sim_rules::MagicDamageRequest&
     }
 
     SeedRng(rng_seed);
-    return Battle_RollActionDamage(0u, target_slot, static_cast<u16>(req.base_power),
-                                   req.use_special_element_table ? 1u : 0u);
+    return BattleRollActionDamage(0u, target_slot, static_cast<u16>(req.base_power),
+                                  req.use_special_element_table ? 1u : 0u);
 }
 
 i16 DecompOracle::RunBattleSumElementDamage(const std::array<u8, 9u>& resistances, u16 element_mask,
@@ -360,7 +362,7 @@ i16 DecompOracle::RunBattleSumElementDamage(const std::array<u8, 9u>& resistance
     } else {
         for (usize i = 0u; i < 9u; ++i) g_BattleEnemyBattlers[0].stats.resistances[i] = resistances[i];
     }
-    return Battle_SumElementDamage(slot, element_mask);
+    return BattleSumElementDamage(slot, element_mask);
 }
 
 i16 DecompOracle::RunBattleRollHpDamage(const sim_rules::BreathDamageRequest& req, u32 rng_seed) {
@@ -375,7 +377,7 @@ i16 DecompOracle::RunBattleRollHpDamage(const sim_rules::BreathDamageRequest& re
     g_BattleEnemyBattlers[0].turn.damage_flags.value = Flag(req.target_immune, BATTLER_DAMAGE_IMMUNE);
     for (usize i = 0u; i < 9u; ++i) g_BattleEnemyBattlers[0].stats.resistances[i] = req.target_resistances[i];
     SeedRng(rng_seed);
-    return Battle_RollHPDamage(static_cast<s32>(req.divisor));
+    return BattleRollHpDamage(static_cast<s32>(req.divisor));
 }
 
 i32 DecompOracle::RunBattleCalcHeal(const sim_rules::HealRequest& req, bool target_is_player) {
@@ -390,19 +392,19 @@ i32 DecompOracle::RunBattleCalcHeal(const sim_rules::HealRequest& req, bool targ
     } else {
         g_BattleEnemyBattlers[0].stats.resistances[5] = req.target_holy_resistance;
     }
-    return Battle_CalcHeal(0u, slot);
+    return BattleCalcHeal(0u, slot);
 }
 
 i16 DecompOracle::RunBattleScaleStat(i32 stat, i32 percent) {
-    return Battle_ScaleStat(stat, percent);
+    return BattleScaleStat(stat, percent);
 }
 
 i16 DecompOracle::RunBattleScaleByPercent(i32 base, i32 percent) {
-    return Battle_ScaleByPercent__emi_battle_battle_03(base, percent);
+    return BattleScaleByPercent(base, percent);
 }
 
 i16 DecompOracle::RunBattleScaleRate(i32 base, i32 percent) {
-    return Battle_ScaleRate(base, percent);
+    return BattleScaleRate(base, percent);
 }
 
 sim_rules::BattlerBaseStats DecompOracle::RunBattleRescaleStats(const sim_rules::StatRescaleRequest& req) {
@@ -453,7 +455,7 @@ sim_rules::BattlerBaseStats DecompOracle::RunBattleRescaleStats(const sim_rules:
         e.turn.action_flags.value = aflags;
     }
 
-    Battle_RescaleStats__emi_battle_battle_15(slot);
+    BattleRescaleStats(slot);
 
     sim_rules::BattlerBaseStats out{};
     const Stats& s = req.is_player ? g_Game.members[0].chr.stats : g_BattleEnemyBattlers[0].stats;
@@ -487,7 +489,7 @@ OracleExTurnOutput DecompOracle::RunBattleFlagPreemptiveTurns(Span<const u16> pa
     }
 
     OracleExTurnOutput out{};
-    out.party_flag = Battle_FlagPreemptiveTurns();
+    out.party_flag = BattleFlagPreemptiveTurns();
     for (usize i = 0u; i < pcount; ++i) {
         out.party_preemptive[i] = (g_Game.members[i].u.turn.action_flags.value & BATTLER_ACTION_PREEMPTIVE_TURN) != 0u;
     }
@@ -522,7 +524,7 @@ OracleTurnOrderOutput DecompOracle::RunBattleBuildTurnOrder(Span<const sim_rules
     }
 
     SeedRng(rng_seed);
-    Battle_BuildTurnOrder__emi_battle_battle_03();
+    BattleBuildTurnOrder();
 
     OracleTurnOrderOutput out{};
     out.order.reserve(g_Battle.turn_count);
@@ -539,13 +541,13 @@ i16 DecompOracle::RunBattleSetPoisonDamage(u16 hp, bool is_player) {
         g_Game.members[0].chr.status = sim_rules::kStatusPoisoned;
         g_Game.members[0].chr.hp = hp;
         g_Game.members[0].u.turn.hp_change = 0;
-        Battle_SetPoisonDamage(0u);
+        BattleSetPoisonDamage(0u);
         return g_Game.members[0].u.turn.hp_change;
     }
     g_BattleEnemyBattlers[0].status = sim_rules::kStatusPoisoned;
     g_BattleEnemyBattlers[0].hp = hp;
     g_BattleEnemyBattlers[0].turn.hp_change = 0;
-    Battle_SetPoisonDamage(3u);
+    BattleSetPoisonDamage(3u);
     return g_BattleEnemyBattlers[0].turn.hp_change;
 }
 
@@ -558,7 +560,7 @@ bool DecompOracle::RunBattleRollStatusRecovery(u8 counter, u8 status_res, bool i
         g_BattleEnemyBattlers[0].stats.resistances[7] = status_res;
     }
     SeedRng(rng_seed);
-    return Battle_RollStatusRecovery(is_player ? 0u : 3u) != 0u;
+    return BattleRollStatusRecovery(is_player ? 0u : 3u) != 0u;
 }
 
 bool DecompOracle::RunBattleRollStatusHit(const sim_rules::StatusInflictionRequest& req, bool target_is_player,
@@ -573,7 +575,7 @@ bool DecompOracle::RunBattleRollStatusHit(const sim_rules::StatusInflictionReque
         for (usize i = 0u; i < 9u; ++i) g_BattleEnemyBattlers[0].stats.resistances[i] = req.target_resistances[i];
     }
     SeedRng(rng_seed);
-    return Battle_RollStatusHit__emi_battle_battle_15(0u, slot) != 0u;
+    return BattleRollStatusHit(0u, slot) != 0u;
 }
 
 bool DecompOracle::RunBattleRollElementHit(const sim_rules::StatusInflictionRequest& req, bool target_is_player,
@@ -588,7 +590,7 @@ bool DecompOracle::RunBattleRollElementHit(const sim_rules::StatusInflictionRequ
         for (usize i = 0u; i < 9u; ++i) g_BattleEnemyBattlers[0].stats.resistances[i] = req.target_resistances[i];
     }
     SeedRng(rng_seed);
-    return Battle_RollElementHit(0u, slot, req.element_mask) != 0u;
+    return BattleRollElementHit(0u, slot, req.element_mask) != 0u;
 }
 
 std::array<u32, 3u> DecompOracle::RunBattleGivePartyExp(const std::array<u32, 3u>& initial_exp,
@@ -602,7 +604,7 @@ std::array<u32, 3u> DecompOracle::RunBattleGivePartyExp(const std::array<u32, 3u
         const u8 char_slot = g_CharSlot[i];
         g_SaveData.characters[char_slot].exp = initial_exp[i];
     }
-    (void)Battle_GivePartyExp__emi_battle_battle_03(exp_gain);
+    (void)BattleGivePartyExp(exp_gain);
     std::array<u32, 3u> out{};
     for (u8 i = 0u; i < 3u; ++i) {
         out[i] = g_SaveData.characters[g_CharSlot[i]].exp;
@@ -647,7 +649,7 @@ DecompOracle::RunCharApplyLevelUps(const sim_rules::CharacterProgressionState& s
     chr.level_up_modifiers[4] = static_cast<s8>(state.master_mods.agility);
     chr.level_up_modifiers[5] = static_cast<s8>(state.master_mods.intelligence);
 
-    Char_ApplyLevelUps(kCharId);
+    CharApplyLevelUps(kCharId);
 
     sim_rules::CharacterProgressionState out = state;
     out.level = chr.level;
@@ -663,7 +665,7 @@ DecompOracle::RunCharApplyLevelUps(const sim_rules::CharacterProgressionState& s
 
 sim_rules::ZennyUpdateResult DecompOracle::RunPartyAddZenny(u32 initial_zenny, i32 amount) {
     g_SaveData.zenny = initial_zenny;
-    const s32 ret = Party_AddZenny(amount, 1);
+    const s32 ret = PartyAddZenny(amount, 1);
     return sim_rules::ZennyUpdateResult{
         .zenny = static_cast<i64>(g_SaveData.zenny),
         .succeeded = ret != 0,
@@ -673,7 +675,7 @@ sim_rules::ZennyUpdateResult DecompOracle::RunPartyAddZenny(u32 initial_zenny, i
 
 sim_rules::ZennyUpdateResult DecompOracle::RunPartySpendZenny(u32 initial_zenny, u32 amount) {
     g_SaveData.zenny = initial_zenny;
-    const u8 ok = Party_SpendZenny(amount, 0);
+    const u8 ok = PartySpendZenny(amount, 0);
     return sim_rules::ZennyUpdateResult{
         .zenny = static_cast<i64>(g_SaveData.zenny),
         .succeeded = ok != 0u,
@@ -682,7 +684,7 @@ sim_rules::ZennyUpdateResult DecompOracle::RunPartySpendZenny(u32 initial_zenny,
 }
 
 i32 DecompOracle::RunShopApplyPercent(i32 value, i32 percent) {
-    return Shop_ApplyPercent(value, percent);
+    return ShopApplyPercent(value, percent);
 }
 
 u32 DecompOracle::RunShopGetSellPrice(u8 category, i32 item_id, u16 base_price, bool antique_shop) {
@@ -691,7 +693,7 @@ u32 DecompOracle::RunShopGetSellPrice(u8 category, i32 item_id, u16 base_price, 
     } else if (category == 1u && item_id >= 0 && item_id < WEAPON_COUNT) {
         g_Weapons[item_id].price = base_price;
     }
-    return Shop_GetSellPrice(category, item_id, antique_shop ? 1 : 0);
+    return ShopGetSellPrice(category, item_id, antique_shop ? 1 : 0);
 }
 
 sim_rules::DragonSpliceResult DecompOracle::RunBattleEnterDragonForm(const sim_rules::DragonSpliceRequest& req,
@@ -729,7 +731,7 @@ sim_rules::DragonSpliceResult DecompOracle::RunBattleEnterDragonForm(const sim_r
     }
 
     SeedRng(rng_seed);
-    Battle_EnterDragonForm__emi_battle_battle_15();
+    BattleEnterDragonForm();
 
     sim_rules::DragonSpliceResult out{};
     out.form_id = g_Battle.dragon_form;

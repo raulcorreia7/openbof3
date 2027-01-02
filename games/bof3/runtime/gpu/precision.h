@@ -1,7 +1,7 @@
 #pragma once
 
-#include "compat/psyq/libgte.h"
-#include "compat/psyq/precision.h"
+#include "psyq/libgte.h"
+#include "psyq/precision.h"
 
 #include <cstddef>
 #include <cstdint>

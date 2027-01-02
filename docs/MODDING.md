@@ -56,11 +56,11 @@ referenced key before anything is installed.
 ## Try a live mod
 
 Set `BOF3_DISC` to your own USA disc image or extracted folder. Run this from the checkout root to
-try the [sample controls](../games/bof3/tests/fixtures/campaign_control/scripts/control.luau) in a
+try the [sample controls](../tests/fixtures/campaign_control/scripts/control.luau) in a
 separate profile.
 
 ```sh
-make run ARGS="--mod games/bof3/tests/fixtures/campaign_control --profile build/control-demo"
+make run ARGS="--mod tests/fixtures/campaign_control --profile build/control-demo"
 ```
 
 1. Press **F10** to pause the campaign and open **Mods**. Use Up and Down to select a row. Left and
@@ -79,7 +79,7 @@ JSON. Use a JSON encoder for paths, especially on Windows. The sample controls a
 base pack, so request both explicitly.
 
 ```text
-preview:{"disc":"<your disc source>","pack":["games/bof3/packs/base","games/bof3/tests/fixtures/campaign_control"]}
+preview:{"disc":"<your disc source>","pack":["games/bof3/packs/base","tests/fixtures/campaign_control"]}
 ```
 
 The `pack` field accepts a directory or ZIP path, or a nonempty array of paths. Select only local
