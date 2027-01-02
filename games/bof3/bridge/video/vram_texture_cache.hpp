@@ -95,6 +95,22 @@ public:
                                                              psx::HiddenSlots hidden_slots, ::core::u64 frame_counter);
     [[nodiscard]] bool UploadDisplayTexture(const sdk::HostServiceTable& services, bool rgb24, ::core::i32 disp_x,
                                             ::core::i32 disp_y, ::core::i32 disp_w, ::core::i32 disp_h);
+    struct IndexedCell {
+        const ::core::u8* pixels;
+        const ::core::u16* palette;
+        ::core::i32 clut_x;
+        bool packed;
+        [[nodiscard]] ::core::u8 Index(::core::i32 x, ::core::i32 y) const noexcept {
+            const auto* row = pixels + y * (2 * kVramW);
+            if (!packed) return row[x];
+            return static_cast<::core::u8>((static_cast<::core::u32>(row[x / 2]) >> ((x & 1) * 4)) & 0xFu);
+        }
+        [[nodiscard]] ::core::u16 Color(::core::u8 index) const noexcept {
+            return palette[(clut_x + index) & kVramXMask];
+        }
+    };
+    [[nodiscard]] std::optional<IndexedCell> Indexed(::core::u16 tpage, ::core::u16 clut, ::core::u32 twin,
+                                                     ::core::f32 left, ::core::f32 right) const noexcept;
     [[nodiscard]] ::core::u16 SampleTexelRgb555(::core::u16 tpage, ::core::u16 clut, ::core::u32 twin, ::core::f32 u_f,
                                                 ::core::f32 v_f, psx::HiddenSlots hidden = {}) const noexcept;
 

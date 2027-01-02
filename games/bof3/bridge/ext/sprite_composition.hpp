@@ -73,7 +73,6 @@ struct SpriteEntityAttributes {
     u8 battle_role = 0u;
     bool flipped_x = false;
     bool flipped_y = false;
-    psx::HiddenSlots painted_shadow{};
 };
 
 struct SpriteComposeContext {
@@ -209,7 +208,6 @@ struct ComposedSpritePart {
     f32 support_y = 0.0f;
     u64 owner_name = 0u;
     u8 battle_role = 0u;
-    psx::HiddenSlots painted_shadow{};
     usize frame_index = 0u;
 };
 

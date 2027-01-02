@@ -55,11 +55,18 @@ struct RecordedVertex {
     ::core::f32 sub_y = 0.0f;
 };
 
+struct ShadowInk {
+    ::core::f32 left, right, top, bottom;
+    psx::HiddenSlots slots;
+};
+
 struct RecordedSpriteMeta {
     psx::SpriteState state{};
     ::core::i16 anchor_x = 0;
     ::core::i16 anchor_y = 0;
     ::core::u16 pose = 0u;
+    ::core::f32 motion_x = 0.0f;
+    ShadowInk ink{};
 };
 
 struct RecordedPrim {

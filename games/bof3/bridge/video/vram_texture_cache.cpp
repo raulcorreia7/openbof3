@@ -360,6 +360,22 @@ void VramTextureCache::DecodeTexturePageRgba8(u16 tpage, u16 clut, u32 twin, Stp
     }
 }
 
+std::optional<VramTextureCache::IndexedCell> VramTextureCache::Indexed(u16 tpage, u16 clut, u32 twin, f32 left,
+                                                                       f32 right) const noexcept {
+    const u32 bpp = (tpage >> 7u) & 3u;
+    if (bpp >= 2u || twin != psx::GPURegisters::kDefaultWindow || left < 0.f || right > kPageDim) return {};
+    if (left != static_cast<f32>(static_cast<i32>(left)) || right != static_cast<f32>(static_cast<i32>(right)))
+        return {};
+    const i32 page_x = static_cast<i32>(tpage & 0x0Fu) * 64;
+    const i32 page_y = static_cast<i32>((tpage >> 4u) & 1u) * kPageDim;
+    if (bpp == 1u && right > static_cast<f32>((kVramW - page_x) * 2)) return {};
+    const auto* page = m_vram.data() + page_y * kVramW + page_x;
+    constexpr auto kClutShift = std::countr_zero(kClutRowSlots);
+    const auto* palette = m_vram.data() + static_cast<usize>((clut >> kClutShift) & kVramYMask) * kVramW;
+    return IndexedCell{reinterpret_cast<const u8*>(page), palette,
+                       static_cast<i32>((clut & (kClutRowSlots - 1u)) * kSlotsPerFullClut), bpp == 0u};
+}
+
 u16 VramTextureCache::SampleTexelRgb555(u16 tpage, u16 clut, u32 twin, f32 u_f, f32 v_f,
                                         psx::HiddenSlots hidden) const noexcept {
     const i32 page_x = static_cast<i32>(tpage & 0x0Fu) * 64;

@@ -1100,7 +1100,6 @@ PaintedShadow AreaSpriteShadow(const Actor& actor) noexcept {
     if (g_SceneActorDefs == nullptr) return {};
     constexpr usize kMaxSceneRecords = 255u;
     const usize count = std::min<usize>(static_cast<usize>(g_AreaSceneRecordCount), kMaxSceneRecords);
-    const AreaActorDef* found = nullptr;
     for (usize i = 0u; i < count; ++i) {
         const AreaActorDef& def = g_SceneActorDefs[i];
         if (def.texture_page != actor.sheet_page || def.texture_v != actor.sheet_row ||
@@ -1108,9 +1107,8 @@ PaintedShadow AreaSpriteShadow(const Actor& actor) noexcept {
             continue;
         }
         if (static_cast<u8>(def.clut_select) == actor.clut_select) return PaintedShadowFor(def.id);
-        if (found == nullptr) found = &def;
     }
-    return found != nullptr ? PaintedShadowFor(found->id) : PaintedShadow{};
+    return {};
 }
 
 PaintedShadow ActorShadow(const Actor& actor) noexcept {
@@ -1308,9 +1306,25 @@ bool ShouldWrapBattleGauges() noexcept {
     return g_GameArea.area_id == AREA_ID_CLIFF_GAIST || g_GameArea.area_id == AREA_ID_BOSS_LOOKALIKE_SAMPLE_9;
 }
 
+bool IsGroundedFieldMember(const Actor* sprite) noexcept {
+    if (g_GameMode != GAME_MODE_FIELD) return false;
+    // Both leader and follower dispatch regular walking and idle in mode 1.
+    constexpr u8 kRunMode = 1u;
+    constexpr u8 kMoveMode = 2u;
+    for (const PartyMember& member : g_Game.members) {
+        if (static_cast<const void*>(&member) != sprite) continue;
+        if (member.header.mode == kRunMode) return true;
+        if (member.header.mode != kMoveMode) return false;
+        return member.header.step == PARTY_MOVE_STEP_CELL_WALK || member.header.step == PARTY_MOVE_STEP_WALK_TRANSIT ||
+               member.header.step == PARTY_MOVE_STEP_SCRIPT_WALK;
+    }
+    return false;
+}
+
 void SetActorSupport(FieldOwner& entry, const Actor* sprite, f64 wz) {
-    // Screen-space actors do not have a terrain sample. For field actors, use the same height
-    // convention as the grid projection and avoid sampling outside the loaded map.
+    // Walking interpolates between half-cell samples. Resampling the floor turns uphill steps into jumps.
+    if (IsGroundedFieldMember(sprite)) return;
+
     const auto x = sprite->pos.x.fixed;
     const auto y = sprite->pos.y.fixed;
     constexpr u32 kCellFractionBits = 16u;

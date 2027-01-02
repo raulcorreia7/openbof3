@@ -57,8 +57,8 @@ private:
     };
 
     [[nodiscard]] static DisplayPageBuffer& PreparePageForDraw(Gp0DecodeContext& ctx) noexcept;
-    static void PopulatePrimOwnerMeta(const Gp0DecodeContext& ctx, DisplayPageBuffer& page, RecordedPrim& prim,
-                                      const psx::PrimitiveOwner& owner) noexcept;
+    static void RecordOwnedPrim(const Gp0DecodeContext& ctx, DisplayPageBuffer& page, RecordedPrim& prim,
+                                const psx::PrimitiveOwner& owner) noexcept;
 
     static ::core::i32 DecodePolygon(Gp0DecodeContext& ctx, std::span<const ::core::u32> words);
     static ::core::i32 DecodeRect(Gp0DecodeContext& ctx, std::span<const ::core::u32> words);
