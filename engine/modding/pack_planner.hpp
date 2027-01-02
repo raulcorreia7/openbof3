@@ -123,7 +123,6 @@ struct MountedPackInfo {
 enum class MountLayerKind : u8 {
     Provider = 0,   // Base disc/archive providers (suppressed by exclusive TotalConversion)
     DeclaredPack,   // Declared pack or mod (--pack / --mod): MUST declare a valid pack.toml or mod.toml
-    AssetsOnly,     // Manifestless visual/audio/media ZIP or directory: data files ONLY, never executes scripts
     LooseDirectory, // Explicit loose override directory (--asset-dir)
 };
 
@@ -212,7 +211,7 @@ public:
     [[nodiscard]] static Opt<Str> FindPackScript(const io::Mount& mount, StrView stage_stem,
                                                  usize max_bytes = usize{4} << 20u);
 
-    // Resolves scripts only for DeclaredPack entries; AssetsOnly/Provider/LooseDirectory never execute scripts.
+    // Resolves scripts only for DeclaredPack entries; Provider/LooseDirectory never execute scripts.
     [[nodiscard]] static Opt<Str> FindPackScript(const StagedMountEntry& entry, StrView stage_stem,
                                                  usize max_bytes = usize{4} << 20u);
 };

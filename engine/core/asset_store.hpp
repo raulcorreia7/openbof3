@@ -241,6 +241,9 @@ struct VfsSemanticHit {
 [[nodiscard]] Expected<VfsSemanticHit, SemanticError>
 ResolveSemanticPath(const io::Vfs& vfs, SemanticNamespace ns, StrView logical_id, MovieResolveOptions movie_opts = {});
 
+[[nodiscard]] Expected<VfsSemanticHit, SemanticError> ResolveSemanticPath(const io::Vfs& vfs,
+                                                                          Span<const SemanticCandidate> candidates);
+
 struct DecodedTextureMip {
     u32 width = 0u;
     u32 height = 0u;

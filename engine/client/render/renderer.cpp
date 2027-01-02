@@ -600,12 +600,13 @@ ViewportPlan Renderer::ResolveViewport(u32 width, u32 height, bool camera_allow_
                                           m_impl->caps.max_texture_dim);
 }
 
-bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cstr shader_override_dir,
+bool Renderer::Open(void* window, const UiFonts* fonts, PresentationFilter filter, cstr shader_override_dir,
                     core::JobSystem* jobs, cstr shader_cache_dir) {
     if (m_impl || Device::Backend() == RHIBackendKind::Null) return false;
     auto state = std::make_unique<Impl>();
     auto& device = state->device;
-    if (!device.IsReady() || !state->atlas.Load(font_path)) return false;
+    if (!device.IsReady() || !state->atlas.shaper.SetFonts(fonts ? *fonts : ResolveUiAssets({}).fonts, kFontSize))
+        return false;
     if (window != nullptr && !device.ClaimWindow(rhi::WindowHandle{window})) return false;
     state->window = window;
     state->filter = filter;

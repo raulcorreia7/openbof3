@@ -17,10 +17,31 @@ constexpr usize kManifestCount = 5u;
 constexpr StrView kFirstArchive = "bin/etc/first.emi";
 constexpr StrView kStartArchive = "bin/etc/start.emi";
 constexpr auto kChromeSlots = std::to_array<StrView>({
-    "window_frame_9slice", "corner_ornaments", "cursor_hand",   "hp_ap_gauge",   "dividers",     "icons_8x8",
-    "panel_tile",          "menu_backdrop",    "portrait_ryu",  "portrait_nina", "portrait_rei", "portrait_teepo",
-    "portrait_momo",       "portrait_peco",    "portrait_garr", "latin",         "panel_styles", "style_colors",
-    "dialogue_panel",      "battle_commands",  "battle_status", "system_menu",   "camp_cells",   "wait_marker",
+    "window_frame_9slice",
+    "corner_ornaments",
+    "cursor_hand",
+    "hp_ap_gauge",
+    "dividers",
+    "icons_8x8",
+    "panel_tile",
+    "menu_backdrop",
+    "portrait_ryu",
+    "portrait_nina",
+    "portrait_rei",
+    "portrait_teepo",
+    "portrait_momo",
+    "portrait_peco",
+    "portrait_garr",
+    "latin",
+    "panel_styles",
+    "style_colors",
+    "dialogue_panel",
+    "battle_commands",
+    "battle_status",
+    "system_menu",
+    "camp_cells",
+    "wait_marker",
+    "text_ink",
 });
 constexpr u32 kSwatch = 16u;
 constexpr u32 kWindowRow = 240u;
@@ -209,6 +230,28 @@ struct WindowAtlas {
 
 // Half-texel ties can sample either side of a cell. Keep a complete strip
 // including its neighbours at the original page UVs for the normal palette.
+// Pick the foreground of the same numeral in each text style, excluding its shadow.
+RenderImage TextInk(ui_assets::Sheet sheet) {
+    constexpr u32 kStyles = 8;
+    constexpr u32 kNumeralWidth = 8;
+    constexpr u32 kNumeralHeight = 12;
+    constexpr u32 kNumeralTop = 72;
+    auto ink = Canvas(kStyles, 1);
+    for (u32 style = 0; style < kStyles; ++style) {
+        const auto numeral = ui_assets::Region(sheet, style, 0, kNumeralTop, kNumeralWidth, kNumeralHeight);
+        u32 peak = 0;
+        for (usize i = 0; i < numeral.rgba.size(); i += ui_assets::kRgbaBytesPerPixel) {
+            const u32 value = static_cast<u32>(numeral.rgba[i]) + static_cast<u32>(numeral.rgba[i + 1]) +
+                              static_cast<u32>(numeral.rgba[i + 2]);
+            if (value <= peak) continue;
+            peak = value;
+            std::copy_n(numeral.rgba.data() + i, ui_assets::kRgbaBytesPerPixel,
+                        ink.rgba.data() + style * ui_assets::kRgbaBytesPerPixel);
+        }
+    }
+    return ink;
+}
+
 [[nodiscard]] RenderImage DialogueLetters(ui_assets::Sheet font) {
     constexpr u32 kPageWidth = 256u;
     constexpr u32 kStrip = 64u;
@@ -342,6 +385,7 @@ struct WindowAtlas {
         DecodeSystemMenu(start, font_sheet),
         CampCells({face_tex, text, kBpp4}, font_sheet),
         WaitMarker(font_sheet),
+        TextInk(font_sheet),
     };
     static_assert(images.size() == kChromeSlots.size());
     return images;

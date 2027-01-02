@@ -29,6 +29,7 @@ set(_client_core_headers
 	ui/ui_settings_controller.hpp
 	ui/ui_viewmodel.hpp
 	ui/ui.hpp
+	ui/ui_assets.hpp
 	updater/mod_store.hpp
 	updater/mod_store_service.hpp
 	updater/updater.hpp
@@ -85,6 +86,7 @@ engine_library(engine_client
 		ui/ui_settings_controller.cpp
 		ui/ui_viewmodel.cpp
 		ui/ui.cpp
+		ui/ui_assets.cpp
 		ui/text_shaper.cpp
 		ui/text_bidi.cpp
 		updater/mod_store.cpp

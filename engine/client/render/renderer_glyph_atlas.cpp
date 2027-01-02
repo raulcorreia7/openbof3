@@ -1,40 +1,11 @@
-#include <engine/platform/system_fonts.hpp>
-
 #include "renderer_internal.hpp"
 
 #include <algorithm>
 #include <bit>
-#include <filesystem>
 #include <span>
 #include <vector>
 
 namespace client::internal {
-
-bool GlyphAtlas::Load(cstr path) {
-    const platform::SystemFontPaths font_paths = platform::DefaultSystemFontPaths();
-
-    Str primary_loaded;
-    if (path != nullptr) {
-        if (!shaper.LoadFontFile(path, kFontSize)) return false;
-        primary_loaded = path;
-    } else {
-        for (const Str& font : font_paths.primary) {
-            if (shaper.LoadFontFile(font, kFontSize)) {
-                primary_loaded = font;
-                break;
-            }
-        }
-        if (primary_loaded.empty()) return false;
-    }
-
-    std::error_code ec;
-    for (const Str& fb : font_paths.fallbacks) {
-        if (primary_loaded == fb) continue;
-        if (!std::filesystem::exists(fb, ec) || ec) continue;
-        (void)shaper.AddFallbackFont(fb);
-    }
-    return true;
-}
 
 Opt<Glyph> GlyphAtlas::Find(u32 id, u32 font_index) {
     constexpr u32 kFontIndexShift = 32u;

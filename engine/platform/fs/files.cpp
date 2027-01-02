@@ -1,11 +1,13 @@
 #include <engine/core/utf8.hpp>
 #include <engine/core/vfs/source.hpp>
 #include <engine/platform/fs/files.hpp>
+#include <engine/platform/system_fonts.hpp>
 
 #include "backend.hpp"
 
 #include <stdexcept>
 #include <system_error>
+#include <utility>
 
 namespace platform {
 namespace backend {
@@ -50,6 +52,14 @@ core::Str ReadFile(const std::filesystem::path& path, core::usize limit) {
     core::Str bytes(static_cast<core::usize>(size), '\0');
     if (!io::ReadExact(**source, 0, std::as_writable_bytes(std::span(bytes))))
         throw std::runtime_error("File truncated during read");
+    return bytes;
+}
+
+std::shared_ptr<const std::vector<core::byte>> ReadFontBytes(core::StrView name) {
+    auto source = OpenFileSource(core::PathFromUtf8(name));
+    if (!source || !(*source)->size() || !std::in_range<core::usize>((*source)->size())) return {};
+    auto bytes = std::make_shared<std::vector<core::byte>>(static_cast<core::usize>((*source)->size()));
+    if (!io::ReadExact(**source, 0, *bytes)) return {};
     return bytes;
 }
 

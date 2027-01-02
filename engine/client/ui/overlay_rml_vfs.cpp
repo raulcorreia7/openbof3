@@ -8,19 +8,22 @@
 #include <filesystem>
 #include <utility>
 
-#if defined(ENGINE_HAS_RMLUI)
+#ifdef ENGINE_HAS_RMLUI
 
 namespace client::internal {
 
 core::Opt<core::Str> ResolveGameUiChromeFilename(core::StrView raw) {
     constexpr core::StrView kScheme = "game://ui/";
-    const core::usize pos = raw.find(kScheme);
+    const core::StrView prefix = raw.contains(kScheme) ? kScheme : "ui/chrome/";
+    const core::usize pos = raw.find(prefix);
     if (pos == core::StrView::npos) return std::nullopt;
-    core::StrView slot = raw.substr(pos + kScheme.size());
+    core::StrView slot = raw.substr(pos + prefix.size());
     if (const core::usize q = slot.find_first_of("?#"); q != core::StrView::npos) slot = slot.substr(0u, q);
-    if (slot.empty() || slot.contains("..") || slot.contains('/') || slot.contains('\\') || slot.contains('\0')) {
+    if (slot.empty() || slot.contains("..") || slot.starts_with('/') || slot.contains("//") || slot.contains('\\') ||
+        slot.contains('\0')) {
         return std::nullopt;
     }
+    if (slot.ends_with(".webp") || slot.ends_with(".ktx2")) slot = slot.substr(0, slot.rfind('.'));
     if (slot == "window_frame") return core::Str{"window_frame_9slice.png"};
     if (!slot.contains('.')) return core::Str{slot} + ".png";
     return core::Str{slot};
@@ -30,6 +33,50 @@ void RmlFileBackend::Reset() {
     m_loader = {};
     m_open_files.clear();
     m_next_handle = 1u;
+}
+
+namespace {
+Rml::FileHandle OpenTexture(Rml::FileInterface& files, const Rml::String& source, core::i32& scale) {
+    Rml::FileHandle fh{};
+    if (const auto slot = ResolveGameUiChromeFilename(source)) {
+        const auto target = "ui/resolved/" + slot->substr(0, slot->rfind('.'));
+        fh = files.Open(target + ".image");
+        if (fh) {
+            if (const auto density = files.Open(target + ".scale")) {
+                core::u8 value{};
+                if (files.Read(&value, 1, density) == 1 && value) scale = value;
+                files.Close(density);
+            }
+        }
+    }
+    if (!fh) fh = files.Open(source);
+    return fh;
+}
+[[nodiscard]] std::vector<core::byte> ReadTextureBytes(const Rml::String& source, core::i32& scale) {
+    auto* file_iface = Rml::GetFileInterface();
+    if (file_iface == nullptr || source.empty()) return {};
+    const Rml::FileHandle fh = OpenTexture(*file_iface, source, scale);
+    if (fh == 0u) return {};
+
+    const core::usize len = file_iface->Length(fh);
+    if (len == 0u) {
+        file_iface->Close(fh);
+        return {};
+    }
+    std::vector<core::byte> raw(len);
+    const core::usize read_n = file_iface->Read(raw.data(), len, fh);
+    file_iface->Close(fh);
+    if (read_n != len) return {};
+    return raw;
+}
+} // namespace
+
+Rml::TextureHandle RmlRenderBackend::LoadTexture(Rml::Vector2i& dimensions, const Rml::String& source) {
+    core::i32 scale = 1;
+    const auto bytes = ReadTextureBytes(source, scale);
+    auto texture = ResolveTexture(source, bytes, scale);
+    dimensions = {texture.width / scale, texture.height / scale};
+    return StoreTexture(std::move(texture));
 }
 
 Rml::FileHandle RmlFileBackend::Open(const Rml::String& path) {

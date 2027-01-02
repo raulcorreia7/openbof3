@@ -14,6 +14,10 @@
 #include <engine/client/updater/mod_store_service.hpp>
 #include <engine/core/format_adapters.hpp>
 #include <engine/core/sha256.hpp>
+#include <engine/core/vfs/overlay.hpp>
+#include <engine/core/vfs/source.hpp>
+#include <engine/core/vfs/text.hpp>
+#include <engine/core/zip/mount.hpp>
 #include <engine/core/zip/writer.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/input_glyphs.hpp>
@@ -125,24 +129,115 @@ TEST_CASE("ui_test: flexbox responsive layouts, tight SpaceBetween, DebugHUD, an
            ParsePromptGlyphToken("[Menu]") == InputActionGlyph::Menu));
 }
 
+TEST_CASE("ui_test: layered ZIP page, loose sheet and individual icon preserve logical cells across disable") {
+    constexpr StrView kRecipe = R"(
+[font_page]
+width=6
+height=3
+[icons]
+page="font_page"
+width=4
+height=2
+x=1
+y=1
+icons="2x2"
+cell_width=2
+cell_height=2
+)";
+    const auto solid = [](u32 w, u32 h, core::byte v) {
+        return core::EncodePNG(w, h, std::vector<core::byte>(w * h * 4, v)).value();
+    };
+    auto page = solid(6, 3, core::byte{1});
+    auto sheet = solid(8, 4, core::byte{2});
+    auto cell = solid(8, 8, core::byte{3});
+    io::Vfs files;
+    const auto add = [&](StrView path, core::ByteSpan data) {
+        const std::array<io::ZipWriteEntry, 1> entries{{{path, data}}};
+        auto zip = io::WriteZipBytes(entries).value();
+        return files.Add(io::MakeZipMount(std::make_shared<io::MemorySource>(std::move(zip))).value());
+    };
+    add("ui/atlas.toml", std::as_bytes(std::span{kRecipe}));
+    add("ui/font_page.png", page);
+    const auto middle = files.Add(io::MakeMemoryMount({{"assets/sprites/ui/icons.png", sheet}}).value());
+    const auto top = add("ui/icons/2x2/1.png", cell);
+    const auto check = [&](u32 scale, u8 first, u8 last) {
+        const auto assets = ResolveUiAssets(files);
+        REQUIRE(assets.images);
+        const auto bytes = io::ReadBoundedFromMount(*assets.images, "ui/resolved/icons.image", 4096);
+        REQUIRE(bytes);
+        auto image = core::DecodeImage(*bytes);
+        REQUIRE(image);
+        CHECK(image->width == 4 * scale);
+        CHECK(image->height == 2 * scale);
+        CHECK(image->rgba8.front() == core::byte{first});
+        CHECK(image->rgba8.back() == core::byte{last});
+    };
+    check(4, 2, 3);
+    const auto higher = add("ui/font_page.png", page);
+    check(1, 1, 1);
+    REQUIRE(files.Remove(higher));
+    REQUIRE(files.Remove(top));
+    check(2, 2, 2);
+    REQUIRE(files.Remove(middle));
+    check(1, 1, 1);
+    CHECK_FALSE(ResolveUiAssets(files, {}, true).images);
+}
+
+TEST_CASE("overlay_host: a 4x cursor retains its logical size") {
+    if (!OverlayHost::IsAvailable()) return;
+    const auto png = core::EncodePNG(28, 12, std::vector<core::byte>(28 * 12 * 4, core::byte{255})).value();
+    constexpr StrView kRecipe = "[cursor_hand]\nwidth=7\nheight=3\n";
+    const auto data = std::as_bytes(std::span{kRecipe});
+    io::Vfs files;
+    files.Add(
+        io::MakeMemoryMount({{"ui/atlas.toml", {data.begin(), data.end()}}, {"ui/cursor_hand.png", png}}).value());
+    const auto assets = ResolveUiAssets(files);
+    REQUIRE(assets.images);
+    files.Add(assets.images);
+    OverlayHost host;
+    host.SetFileLoader({.ctx = &files,
+                        .read =
+                            [](void* ctx, StrView path, Str& out) {
+                                auto raw = io::ReadText(*static_cast<io::Vfs*>(ctx), path, 4096);
+                                if (!raw) return false;
+                                out = std::move(*raw);
+                                return true;
+                            },
+                        .fonts = &assets.fonts});
+    REQUIRE(host.Initialize(640, 480, "density"));
+    REQUIRE(host.LoadDefaultSystemFonts());
+    REQUIRE(host.LoadDocumentFromMemory(R"(<rml><head/><body><img src="game://ui/cursor_hand.png"/></body></rml>)"));
+    OverlayFrameOutput frame{};
+    host.UpdateAndRender(frame);
+    REQUIRE(frame.textures.size() == 1);
+    CHECK(frame.textures[0].width == 28);
+    CHECK(frame.textures[0].height == 12);
+    REQUIRE(frame.vertices.size() == 4);
+    const auto [left, right] = std::ranges::minmax_element(frame.vertices, {}, &OverlayVertex::x);
+    const auto [top, bottom] = std::ranges::minmax_element(frame.vertices, {}, &OverlayVertex::y);
+    CHECK(right->x - left->x == 7);
+    CHECK(bottom->y - top->y == 3);
+}
+
 TEST_CASE("ui_test: 13-language HarfBuzz/FreeType shaping, memory font, and RTL") {
     const Str font_path = FindSystemFont();
     REQUIRE_FALSE(font_path.empty());
+    const auto raw = fixtures::ReadHostFile(font_path);
+    REQUIRE_FALSE(raw.empty());
+    const std::array<io::ZipWriteEntry, 2> faces{{{"assets/fonts/test.otf", raw}, {"fonts/ui_bold.ttf", raw}}};
+    io::Vfs files;
+    auto zip = io::WriteZipBytes(faces).value();
+    files.Add(io::MakeZipMount(std::make_shared<io::MemorySource>(std::move(zip))).value());
+    const auto fonts = ResolveUiAssets(files).fonts;
+    REQUIRE((fonts.overridden && fonts.bold && *fonts.bold == raw && *fonts.regular == raw));
     TextShaper shaper;
-    REQUIRE(shaper.LoadFontFile(font_path, 24));
-    for (const char* fb :
-         {"/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", "/usr/share/fonts/noto/NotoSansArabic-Regular.ttf",
-          "/usr/share/fonts/noto/NotoSansHebrew-Regular.ttf", "/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf",
-          "/usr/share/fonts/noto/NotoSansThai-Regular.ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf"})
-        if (std::filesystem::exists(fb)) (void)shaper.AddFallbackFont(fb);
+    REQUIRE(shaper.SetFonts(fonts, 24));
 
     const auto letter = shaper.ShapeUtf8("A");
     REQUIRE(letter.glyphs.size() == 1u);
     const FontMetrics fm = shaper.Metrics();
     CHECK((fm.ascent > 0.0f && fm.descent > 0.0f && fm.line_height >= fm.ascent && fm.x_height > 0.0f));
 
-    const auto raw = fixtures::ReadHostFile(font_path);
-    REQUIRE_FALSE(raw.empty());
     TextShaper mem;
     REQUIRE(mem.LoadFontMemory(raw, 24u));
     const auto mrun = mem.ShapeUtf8("Engine Font");

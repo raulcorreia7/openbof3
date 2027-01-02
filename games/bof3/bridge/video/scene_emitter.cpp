@@ -1369,6 +1369,7 @@ struct SceneEmitter::PageBatch {
     const PageProjection& view;
     const SpriteCompositionRegistry* composition;
     u64 frame_counter;
+    bool use_ui;
     bool hd_lighting;
     bool precise_geometry;
 
@@ -1517,7 +1518,8 @@ struct SceneEmitter::PageBatch {
         slice.index_count += ::core::kQuadTriangleIndexCount;
     }
 
-    void AppendPrimitive(const PrimDraw& draw, const TexturePass& pass) {
+    void AppendPrimitive(const PrimDraw& draw, const TexturePass& pass, const UiSheet* sheet = nullptr) {
+        const auto tint = sheet ? sheet->Tint(draw.prim.clut) : sdk::Float3{1, 1, 1};
         CollectFixture(draw, pass);
         auto& slice = BeginPass(draw, pass, draw.meta);
         const auto& prim = draw.prim;
@@ -1546,13 +1548,17 @@ struct SceneEmitter::PageBatch {
             const sdk::Float3 world_pos = UnprojectScreenToWorld(
                 sx, y / view.base_hf, MapViewZToDepthNdc(eff_vz, draw.fallback_depth), view.focals, view.cam_basis);
             const f32 inv_col = prim.textured ? (1.0f / 128.0f) : (1.0f / 255.0f);
-            const sdk::ColorRGBA col =
+            sdk::ColorRGBA col =
                 (prim.textured && prim.raw_tex)
                     ? sdk::ColorRGBA{1.0f, 1.0f, 1.0f, pass.alpha}
                     : sdk::ColorRGBA{static_cast<f32>(rv.r) * inv_col, static_cast<f32>(rv.g) * inv_col,
                                      static_cast<f32>(rv.b) * inv_col, pass.alpha};
-            const sdk::Float2 uv =
+            col.r *= tint.x;
+            col.g *= tint.y;
+            col.b *= tint.z;
+            sdk::Float2 uv =
                 prim.textured ? sdk::Float2{rv.u * kInvPageDim, rv.v * kInvPageDim} : sdk::Float2{0.5f, 0.5f};
+            if (sheet) uv = sheet->Map(rv);
             emitter.m_flush_vertices.push_back(sdk::MeshVertex{world_pos, uv, col, normal});
         }
 
@@ -1658,6 +1664,15 @@ struct SceneEmitter::PageBatch {
         }
     }
 
+    bool AppendUi(const PrimDraw& draw) {
+        if (!use_ui || !draw.ui_bucket) return false;
+        if (!emitter.m_ui_loaded) emitter.LoadUi(services);
+        const auto* sheet = emitter.FindUi(page, draw.prim);
+        if (!sheet) return false;
+        AppendPrimitive(draw, {sheet->texture}, sheet);
+        return true;
+    }
+
     void AppendParent(const PrimDraw& draw, psx::HiddenSlots hidden) {
         const auto& prim = draw.prim;
         const auto resolve = [&](StpMaskMode mode) {
@@ -1671,6 +1686,7 @@ struct SceneEmitter::PageBatch {
                                             : TexturePass{kWhiteTextureId, sdk::kBlendAlpha, false, draw.abr});
             return;
         }
+        if (AppendUi(draw)) return;
         if (!prim.semi) {
             if (const auto slot = resolve(StpMaskMode::AllOpaque)) AppendPrimitive(draw, {slot->tex_id});
             return;
@@ -1814,6 +1830,7 @@ void SceneEmitter::FlushToEngine(const sdk::HostServiceTable& services, VramText
         view,
         ActiveComposition(policy),
         ctx.frame_counter,
+        !policy.IsVanilla(),
         policy.hd_lighting,
         !policy.IsVanilla() && (services.capability_flags & sdk::kServiceCapPreciseGeometry) != 0u,
         FieldFixtures(page, policy.hd_lighting && !policy.IsVanilla() && m_diag.lighting_enabled &&

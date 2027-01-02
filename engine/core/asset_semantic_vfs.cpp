@@ -393,13 +393,18 @@ SemanticVfs::ResolveConfinedOverlayAsset(const SemanticResolution& overlay_doc, 
 Expected<VfsSemanticHit, SemanticError> ResolveSemanticPath(const io::Vfs& vfs, SemanticNamespace ns,
                                                             StrView logical_id, MovieResolveOptions movie_opts) {
     auto candidates = BuildSemanticCandidates(ns, logical_id, movie_opts);
-    if (!candidates) return std::unexpected(candidates.error());
+    return candidates.and_then([&](const auto& paths) { return ResolveSemanticPath(vfs, paths); });
+}
 
+Expected<VfsSemanticHit, SemanticError> ResolveSemanticPath(const io::Vfs& vfs,
+                                                            Span<const SemanticCandidate> candidates) {
+    for (const auto& candidate : candidates) {
+        if (!IsSafeConfinedRelativeRef(candidate.path)) return std::unexpected(SemanticError::InvalidPath);
+    }
     // Unified mount-first precedence: highest-priority mount wins regardless of extension;
     // within a winning mount, preferred extension order selects the asset.
     auto hit = ResolveMountFirst(
-        vfs.Mounts(), Span<const SemanticCandidate>{*candidates},
-        [](const io::Vfs::Slot& s) noexcept { return s.priority; },
+        vfs.Mounts(), candidates, [](const io::Vfs::Slot& s) noexcept { return s.priority; },
         [](const io::Vfs::Slot& s) noexcept -> const std::shared_ptr<const io::Mount>& { return s.provider; },
         [](const io::Vfs::Slot& s, const SemanticCandidate& cand, u64 size) {
             return VfsSemanticHit{cand.path, cand.extension, s.id, size};

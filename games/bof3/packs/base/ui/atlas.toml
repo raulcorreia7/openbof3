@@ -1,0 +1,90 @@
+# Coordinates are logical layout units. Each source selects a game draw material.
+[font_page]
+width = 256
+height = 256
+
+[cursor_hand]
+width = 24
+height = 12
+page = "font_page"
+x = 204
+y = 156
+sources = [15]
+palettes = [30722]
+
+[icons_8x8]
+width = 184
+height = 8
+page = "font_page"
+x = 56
+y = 248
+sources = [15]
+palettes = [30732, 30734]
+icons = "8x8"
+cell_width = 8
+cell_height = 8
+chrome_columns = 16
+
+[icons_16x16]
+page = "font_page"
+x = 56
+y = 232
+sources = [15]
+palettes = [30728, 30729]
+width = 192
+height = 16
+icons = "16x16"
+cell_width = 16
+cell_height = 16
+
+[latin]
+width = 256
+height = 128
+page = "font_page"
+sources = [15, 47]
+palettes = [30720, 30721, 30722, 30723, 30724, 30725, 30726, 30727]
+top = 72
+muted_top = 8
+muted_style = 7
+band_y = 0
+bottom = 120
+columns = 31
+cell_width = 8
+cell_height = 12
+baseline = 10
+glyphs = "0123456789(),-.?@ABCDEFGHIJKLMNOPQRSTUVWXYZ ?!   abcdefghijklmnopqrstuvwxyz                + ,':"
+
+[small]
+width = 248
+height = 32
+page = "font_page"
+sources = [15, 47]
+palettes = [30720, 30721, 30722, 30723, 30724, 30725, 30726, 30727]
+y = 120
+band_y = 48
+columns = 31
+cell_width = 8
+cell_height = 8
+baseline = 7
+glyphs = "0123456789(),-.?@ABCDEFGHIJKLMNOPQRSTUVWXYZ ?!   abcdefghijklmnopqrstuvwxyz                + ,':"
+
+[window_frame_9slice]
+width = 40
+height = 40
+
+[corner_ornaments]
+width = 32
+height = 32
+
+[panel_tile]
+width = 16
+height = 16
+
+[hp_ap_gauge]
+width = 16
+height = 16
+
+[battle_status]
+width = 256
+height = 712
+band_height = 88

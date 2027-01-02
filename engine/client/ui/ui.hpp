@@ -4,6 +4,7 @@
 // 13-language HarfBuzz + FreeType2 complex shaping + MSDF/SDF glyph metrics + bitmap PNG font support,
 // SDL_Gamepad input seam, and DebugHUDRegistry.
 
+#include <engine/client/ui/ui_assets.hpp>
 #include <engine/core/math/primitives_2d.hpp>
 #include <engine/core/math/vector.hpp>
 #include <engine/core/memory/arena.hpp>
@@ -77,30 +78,9 @@ struct UINode {
 // Computes Flexbox layout for the tree rooted at `root` within [0, viewport_w] x [0, viewport_h].
 void ComputeFlexboxLayout(UINode& root, f32 viewport_w, f32 viewport_h);
 
-// --- Complex Text Shaping (HarfBuzz + FreeType2 + MSDF/SDF metrics + Bitmap PNG font descriptor) ---
-
-struct ShapedGlyph {
-    u32 glyph_id = 0;
-    u32 cluster = 0;
-    f32 x_advance = 0.0f;
-    f32 y_advance = 0.0f;
-    f32 x_offset = 0.0f;
-    f32 y_offset = 0.0f;
-    f32 sdf_width = 0.0f;
-    f32 sdf_height = 0.0f;
-    u32 font_index = 0;
-};
-
-struct ShapedRun {
-    std::vector<ShapedGlyph> glyphs;
-    f32 total_advance_x = 0.0f;
-    bool rtl = false;
-};
-
 inline constexpr u32 kDefaultBitmapFontCellWidthPx = 8u;
 inline constexpr u32 kDefaultBitmapFontCellHeightPx = 16u;
 inline constexpr u32 kDefaultBitmapFontFirstCodepoint = 32u;
-inline constexpr u32 kDefaultFontPixelSizePx = 24u;
 inline constexpr usize kDefaultArenaQuadCapacity = 4096u;
 inline constexpr usize kInitialArenaQuadChunk = 256u;
 inline constexpr usize kArenaQuadGrowthFactor = 2u;
@@ -111,42 +91,6 @@ struct BitmapFontDesc {
     u32 cell_width = kDefaultBitmapFontCellWidthPx;
     u32 cell_height = kDefaultBitmapFontCellHeightPx;
     u32 first_codepoint = kDefaultBitmapFontFirstCodepoint;
-};
-
-struct GlyphBitmap {
-    i32 left = 0;
-    i32 top = 0;
-    u32 width = 0;
-    u32 height = 0;
-    std::vector<u8> coverage;
-};
-
-struct FontMetrics {
-    f32 ascent = 0.0f;
-    f32 descent = 0.0f;
-    f32 line_height = 0.0f;
-    f32 x_height = 0.0f;
-};
-
-class TextShaper {
-public:
-    TextShaper();
-    ~TextShaper();
-
-    TextShaper(const TextShaper&) = delete;
-    TextShaper& operator=(const TextShaper&) = delete;
-
-    [[nodiscard]] bool LoadFontFile(StrView ttf_path, u32 pixel_size = kDefaultFontPixelSizePx);
-    [[nodiscard]] bool LoadFontMemory(core::ByteSpan font_bytes, u32 pixel_size = kDefaultFontPixelSizePx);
-    [[nodiscard]] bool AddFallbackFont(StrView ttf_path);
-    [[nodiscard]] bool AddFallbackFontMemory(core::ByteSpan font_bytes);
-    [[nodiscard]] FontMetrics Metrics() const noexcept;
-    [[nodiscard]] Opt<GlyphBitmap> RasterizeGlyph(u32 glyph_id, u32 font_index = 0) const;
-    [[nodiscard]] ShapedRun ShapeUtf8(StrView utf8_text, bool rtl = false) const;
-
-private:
-    struct Impl;
-    std::unique_ptr<Impl> m_impl;
 };
 
 // --- Debug HUD Panel Registry (Dear ImGui-compatible diagnostic seam) ---

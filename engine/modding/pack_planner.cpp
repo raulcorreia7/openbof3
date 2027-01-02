@@ -617,7 +617,6 @@ Expected<StagedMountStack, PackProblem> PackPlanner::StageMountStack(Span<const 
                                                                      SemVer current_sdk_version, bool verify_digests,
                                                                      io::PackageOrder order, i32 base_priority) {
     std::vector<const MountStageInput*> providers;
-    std::vector<const MountStageInput*> assets_only;
     std::vector<const MountStageInput*> loose_dirs;
     std::vector<PackMountInput> declared_packs;
 
@@ -628,8 +627,6 @@ Expected<StagedMountStack, PackProblem> PackPlanner::StageMountStack(Span<const 
         }
         if (in.kind == MountLayerKind::Provider) {
             providers.push_back(&in);
-        } else if (in.kind == MountLayerKind::AssetsOnly) {
-            assets_only.push_back(&in);
         } else if (in.kind == MountLayerKind::LooseDirectory) {
             loose_dirs.push_back(&in);
         } else {
@@ -670,12 +667,6 @@ Expected<StagedMountStack, PackProblem> PackPlanner::StageMountStack(Span<const 
                                                           next_priority, staged);
         !ok) {
         return std::unexpected(std::move(ok.error()));
-    }
-
-    for (const MountStageInput* asset_pack : assets_only) {
-        staged.entries.push_back(StagedMountEntry{MountLayerKind::AssetsOnly, asset_pack->source_label, std::nullopt,
-                                                  asset_pack->mount, next_priority});
-        next_priority = core::SaturatingAdd(next_priority, kDefaultMountPriorityStep);
     }
 
     for (const MountStageInput* dir : loose_dirs) {

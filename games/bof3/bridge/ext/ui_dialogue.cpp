@@ -86,7 +86,7 @@ struct DialoguePage {
             // HOOK_TextDrawCell places the sprite one pixel below the message pen.
             if (c != STRING_SPACE) {
                 result.glyphs.push_back({x, y + 1, c - TEXT_FONT_FIRST_CHAR, palette});
-                result.colored |= palette != 0;
+                result.colored |= palette != 0 && palette != kMutedClut - kNormalClut;
             }
             x += TEXT_GLYPH_WIDTH;
         }
@@ -404,11 +404,13 @@ void BindDialogueLayout(const ScreenBindings& ui, const DialogueFrame& frame) {
         const Str prefix = std::format("dialogue.glyphs[{}].", i);
         BindInt(ui, prefix + "x", glyph.x);
         BindInt(ui, prefix + "y", glyph.y);
-        BindText(ui, prefix + "rect",
-                 std::format("{} {} {} {}", glyph.tile % TEXT_FONT_COLS * TEXT_GLYPH_WIDTH,
-                             (frame.colored ? glyph.palette * kStatusBand : LatinRow(ui.latin, kLetterTop)) +
-                                 glyph.tile / TEXT_FONT_COLS * TEXT_GLYPH_HEIGHT,
-                             TEXT_GLYPH_WIDTH, TEXT_GLYPH_HEIGHT));
+        BindText(
+            ui, prefix + "rect",
+            std::format("{} {} {} {}", glyph.tile % TEXT_FONT_COLS * TEXT_GLYPH_WIDTH,
+                        (frame.colored ? glyph.palette * kStatusBand
+                                       : LatinRow(ui.latin, kLetterTop, glyph.palette == kMutedClut - kNormalClut)) +
+                            glyph.tile / TEXT_FONT_COLS * TEXT_GLYPH_HEIGHT,
+                        TEXT_GLYPH_WIDTH, TEXT_GLYPH_HEIGHT));
     }
     BindInt(ui, "dialogue.glyphs.size", static_cast<i64>(frame.glyphs.size()));
 }

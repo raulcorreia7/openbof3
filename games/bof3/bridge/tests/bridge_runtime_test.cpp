@@ -948,6 +948,50 @@ struct CellCapture {
     }
 };
 
+TEST_CASE_FIXTURE(CellCapture, "Game UI resolves logical quads from a scaled sheet and restores original draws") {
+    static constexpr StrView kRecipe = "[test]\nwidth=6\nheight=5\nx=10\ny=20\nsources=[0]\npalettes=[0]\n";
+    static const auto image =
+        ::core::EncodePNG(24, 20, std::vector<::core::byte>(24 * 20 * 4, ::core::byte{255})).value();
+    struct Files {
+        static ::core::ByteSpan Read(StrView path) {
+            if (path == "ui/atlas.toml") return std::as_bytes(std::span{kRecipe});
+            if (path == "ui/resolved/test.image") return image;
+            return {};
+        }
+    };
+    sdk::VFSServiceTable vfs{};
+    vfs.abi_version = sdk::kContractABIVersion;
+    vfs.struct_size = sizeof(vfs);
+    vfs.stat_file = [](void*, const char* path, sdk::FileStat* info) {
+        const auto bytes = Files::Read(path);
+        *info = {bytes.size(), false, !bytes.empty()};
+        return info->exists;
+    };
+    vfs.read_file = [](void*, const char* path, u8* out, usize size, usize* read) {
+        const auto bytes = Files::Read(path);
+        if (bytes.empty() || bytes.size() > size) return false;
+        std::memcpy(out, bytes.data(), bytes.size());
+        *read = bytes.size();
+        return true;
+    };
+    services.capability_flags |= sdk::kServiceCapVFS;
+    services.vfs = &vfs;
+    video.BeginFrame();
+    video.SetDrawBucket(psx::DrawBucket::GameUI);
+    constexpr std::array<u32, 4> kQuad{0x64808080u, 0x00140014u, 0x0000140au, 0x00050006u};
+    REQUIRE(video.PushPrim(kQuad.data(), kQuad.size()) == 4);
+    video.EndFrame();
+    const auto draw = [&](bool vanilla) {
+        uv = {};
+        video.FlushToEngine(&services, 1280, 720, vanilla);
+        REQUIRE(uv.verts == 4u);
+        return std::pair{uv.min_u, uv.max_u};
+    };
+    const auto original = draw(true);
+    CHECK((draw(false) == std::pair{0.0f, 1.0f}));
+    CHECK(draw(true) == original);
+}
+
 TEST_CASE_FIXTURE(CellCapture, "Retained GTE terrain and wall depths preserve GP0 corners across both draw buffers") {
     DecompGameHost host;
     REQUIRE(host.Init(nullptr));
@@ -3313,8 +3357,10 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
         i64 panels = 0, hand_x = 0, hand_y = 0;
         bool pixel_panel = false, can_advance = false, marker = false;
         i64 marker_x = 0, marker_y = 0;
-        std::vector<::core::byte> latin, panel, hand, wait, status;
+        std::vector<::core::byte> latin, panel, hand, wait, status, page, scale;
         const auto& Image(StrView path) const {
+            if (path == "ui/resolved/latin.image") return page;
+            if (path == "ui/resolved/latin.scale") return scale;
             if (path.ends_with("battle_status.png")) return status;
             if (path.ends_with("wait_marker.png")) return wait;
             if (path.ends_with("cursor_hand.png")) return hand;
@@ -3426,7 +3472,7 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
     vfs.abi_version = sdk::kContractABIVersion;
     vfs.struct_size = sizeof(vfs);
     vfs.stat_file = [](void* host, const char* path, sdk::FileStat* info) {
-        info->exists = StrView{path}.starts_with("legacy-cooked/");
+        info->exists = StrView{path}.starts_with("legacy-cooked/") || StrView{path}.starts_with("ui/resolved/latin.");
         info->size = static_cast<Prompt*>(host)->Image(path).size();
         return true;
     };
@@ -3519,6 +3565,24 @@ TEST_CASE("Live dialogue follows native rows, commits the chosen row before conf
     next_frame();
     present();
     CHECK((prompt.ready && prompt.atlas == "game://ui/latin.png" && prompt.rect == "176 12 8 12"));
+    prompt.page = ::core::EncodePNG(1024, 512, std::vector<::core::byte>(1024 * 512 * 4)).value();
+    prompt.scale = {::core::byte{4}};
+    bridge.Attach(nullptr);
+    next_frame();
+    next_frame();
+    present();
+    CHECK((prompt.ready && prompt.rect == "176 84 8 12"));
+    highlighted[2] = 7;
+    accent.clut = 0x7807;
+    g_UIMessageState.entry = highlighted.data();
+    next_frame();
+    next_frame();
+    present();
+    CHECK((prompt.ready && prompt.atlas == "game://ui/latin.png" && prompt.rect == "176 20 8 12"));
+    accent.clut = 0x7800;
+    g_UIMessageState.entry = end.data();
+    next_frame();
+    next_frame();
 
     g_UIMessageState.state = MESSAGE_STATE_BOX_END;
     tick();
