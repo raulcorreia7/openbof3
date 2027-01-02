@@ -75,6 +75,8 @@ struct WebSessionSnapshot {
     f32 camera_distance = 12.0f;
     std::array<Vec3, 4u> actor_positions{};
     std::array<u32, 4u> actor_hp{};
+    // The full object is serialized and hashed, including the final alignment word.
+    u32 reserved = 0u;
 };
 
 struct WebSceneSession {

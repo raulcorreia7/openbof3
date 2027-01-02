@@ -433,7 +433,6 @@ function runQuickSlot(mode: "save" | "load"): void {
   if (!state.host) return;
   const slot = selectedSlot();
   const ok = mode === "save" ? state.host.quickSave(slot) : state.host.quickLoad(slot);
-  if (ok && mode === "save") state.host.syncSaves();
   if (ok && mode === "load") refreshFrame();
   const msg =
     mode === "save"

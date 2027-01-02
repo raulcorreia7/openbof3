@@ -216,7 +216,13 @@ std::expected<void, i32> WriteFd(int fd, std::span<const byte> bytes) {
 }
 
 std::expected<void, i32> FlushFd(int fd) {
+#ifdef __EMSCRIPTEN__
+    // MEMFS writes are synchronous. IDBFS persists the mount after rename.
+    // Per-descriptor fsync would suspend this export and publish a temporary file.
+    static_cast<void>(fd);
+#else
     if (::fsync(fd) != 0) return std::unexpected(static_cast<i32>(errno));
+#endif
     return {};
 }
 

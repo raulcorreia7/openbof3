@@ -333,6 +333,11 @@ core::memory::HeapBox<WebRuntime> g_runtime;
     return rt.game_module_loaded && rt.host && rt.host->IsLoaded();
 }
 
+// A loaded module can be idle while the built-in scene owns the displayed session.
+[[nodiscard]] bool ModuleOwnsSession(const WebRuntime& rt) noexcept {
+    return ModuleActive(rt) && (rt.disc_mounted || !rt.fallback);
+}
+
 void SyncDisplayPolicy(WebRuntime& rt, bool apply) {
     auto& display = rt.display;
     if (ModuleActive(rt)) {
@@ -796,7 +801,7 @@ void UpdateDigestAndRewind(WebRuntime& rt, bool preview = false) {
         hasher.Update(FrameVertexBytes(rt));
         hasher.Update(std::as_bytes(std::span{rt.frame_batches}));
         rt.snapshot_ok = false;
-    } else if (ModuleActive(rt)) {
+    } else if (ModuleOwnsSession(rt)) {
         rt.snapshot_ok = rt.rewind.Push(rt.ticks, *rt.host);
         u32 schema = 0u;
         std::vector<byte> mod_bytes;
@@ -1439,7 +1444,7 @@ struct QuickSaveHeader {
 }
 
 [[nodiscard]] bool CaptureSessionState(const WebRuntime& rt, u32& schema, std::vector<byte>& bytes) {
-    if (ModuleActive(rt)) return rt.host->SaveModuleState(schema, bytes);
+    if (ModuleOwnsSession(rt)) return rt.host->SaveModuleState(schema, bytes);
     const WebSessionSnapshot snap = rt.builtin_session.CaptureSnapshot(rt.ticks, rt.input_mask);
     const auto* raw = reinterpret_cast<const byte*>(&snap);
     schema = kWebSessionSchemaVersion;
@@ -1448,11 +1453,12 @@ struct QuickSaveHeader {
 }
 
 [[nodiscard]] bool RestoreSessionState(WebRuntime& rt, u32 schema, core::ByteSpan bytes) {
-    if (ModuleActive(rt)) return rt.host->RestoreModuleState(schema, bytes);
+    if (ModuleOwnsSession(rt)) return rt.host->RestoreModuleState(schema, bytes);
     if (schema != kWebSessionSchemaVersion || bytes.size() != sizeof(WebSessionSnapshot)) return false;
     WebSessionSnapshot snap{};
     std::memcpy(&snap, bytes.data(), sizeof(snap));
     rt.builtin_session.ApplySnapshot(snap);
+    rt.input_mask = snap.input_mask;
     return true;
 }
 
@@ -1491,6 +1497,7 @@ struct QuickSaveHeader {
                               static_cast<usize>(header.size)};
     if (!RestoreSessionState(rt, header.schema, body)) return false;
     rt.ticks = header.tick;
+    rt.rewind.Clear();
     return true;
 }
 
