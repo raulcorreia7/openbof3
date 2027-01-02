@@ -213,3 +213,30 @@ valid:
   - 'openbof::modding::Registry r{};'
 invalid:
   - 'bof3::Game g{};'
+---
+id: portable-range-api
+valid:
+  - 'v.insert(v.end(), entries.begin(), entries.end());'
+  - 'name.starts_with("prefix");'
+invalid:
+  - 'v.append_range(entries);'
+  - 'v->append_range(entries);'
+  - 'std::ranges::starts_with(bytes, magic);'
+  - '::std::ranges::starts_with(a,b);'
+---
+id: portable-find-iterator
+valid:
+  - 'const auto it = std::ranges::find(items, value);'
+  - 'auto* p = items.data();'
+invalid:
+  - 'const auto* it = std::ranges::find(items, value, &Item::key);'
+  - 'auto* it = std::find_if(begin, end, predicate);'
+  - 'const auto *it = std::find(begin, end, value);'
+---
+id: explicit-vector-zero
+valid:
+  - 'if (!out.arena || out.arena->wing_extent.y == 0.0f) return;'
+  - 'if (!v.enabled) return;'
+invalid:
+  - 'if (!out.arena || !out.arena->wing_extent.y) return;'
+  - 'if (!p->x) return;'

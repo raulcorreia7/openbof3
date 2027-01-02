@@ -12,6 +12,7 @@ add_library(bof3_view STATIC
 	scene_terrain.cpp
 	shadow_projector.cpp
 	audio_ui_projector.cpp
+	ui_action_router.cpp
 	modern_game_session.cpp
 	modern_state_codec.cpp
 )
@@ -30,6 +31,7 @@ target_sources(bof3_view PUBLIC
 		scene_presentation.hpp
 		shadow_projector.hpp
 		audio_ui_projector.hpp
+		ui_action_router.hpp
 		modern_game_session.hpp
 )
 

@@ -208,9 +208,9 @@ SortAndValidatePostPassGraph(const std::vector<PostPassEntry>& passes, Span<cons
 } // namespace
 
 Opt<StrView> FindEmbeddedShader(StrView key) noexcept {
-    const auto& all = embedded_shaders::kAllShaders;
-    const auto* const it = std::ranges::find_if(all, [key](const auto& entry) { return entry.key == key; });
-    if (it == all.end()) return std::nullopt;
+    const auto shaders = std::span{embedded_shaders::kAllShaders};
+    const auto it = std::ranges::find_if(shaders, [key](const auto& entry) { return entry.key == key; });
+    if (it == shaders.end()) return std::nullopt;
     return it->source;
 }
 

@@ -434,6 +434,8 @@ struct CachedEmiAreaAsset {
     u32 tile_count = 0u;
     u32 cell_count = 0u;
     std::shared_ptr<const CachedFieldTerrain> terrain{};
+    assets::import::FieldTravel travel{};
+    [[nodiscard]] Span<const MusicZone> Zones() const;
     std::vector<FieldModelPose> placements{};
     std::vector<Opt<ProjectedAreaMesh>> model_overrides{};
     Opt<assets::import::ScrollRamp> scroll{};

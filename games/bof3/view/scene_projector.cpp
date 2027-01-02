@@ -1896,13 +1896,13 @@ bool SceneProjector::SubmitToRender(const sdk::HostServiceTable& services, const
         ok = r->set_world_camera(host, &world_cam);
     }
     ok = (r->set_environment == nullptr || r->set_environment(host, &frame.environment)) && ok;
-    if (r->draw_meshes != nullptr && !frame.meshes.empty()) {
+    if (r->draw_meshes != nullptr) {
         ok = r->draw_meshes(host, frame.meshes.data(), frame.meshes.size()) && ok;
     }
-    if (r->draw_sprites != nullptr && !frame.sprites.empty()) {
+    if (r->draw_sprites != nullptr) {
         ok = r->draw_sprites(host, frame.sprites.data(), frame.sprites.size()) && ok;
     }
-    if (sdk::SupportsDrawMeta(&services) && !frame.draw_metas.empty()) {
+    if (sdk::SupportsDrawMeta(&services)) {
         ok = r->submit_draw_meta(host, frame.draw_metas.data(), frame.draw_metas.size()) && ok;
     }
     // Both channels replace the previous frame, including after the last emitter expires.

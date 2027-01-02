@@ -10,7 +10,6 @@
 #include <engine/sim/runtime.hpp>
 
 #include "games/bof3/bridge/ext/enhancement_policy.hpp"
-#include "games/bof3/bridge/ext/ui_action_router.hpp"
 #include "games/bof3/bridge/ext/ui_rml_bridge.hpp"
 #include "games/bof3/bridge/host/dev_bridge.hpp"
 #include "games/bof3/bridge/state/native_runtime.hpp"
@@ -49,8 +48,6 @@ using ::core::usize;
 inline constexpr u32 kDecompStateSchemaVersion = 2u;
 inline constexpr u32 kPodSnapshotMagic = 0x4F425033u; // "OBP3"
 inline constexpr u32 kPodSnapshotVersion = 1u;
-inline constexpr u32 kModernSessionSnapshotMagic = 0x4F424D33u; // "OBM3"
-inline constexpr u32 kModernSessionSnapshotVersion = 1u;
 inline constexpr usize kDecompPcmCapacityFrames = 2048u;
 inline constexpr u32 kDefaultDecompViewportW = 1280u;
 inline constexpr u32 kDefaultDecompViewportH = 720u;
@@ -141,7 +138,7 @@ private:
     mutable bool m_disc_catalog_pending = false;
     ::core::i18n::LocalizationCatalog m_i18n{};
     OverlayRegistry m_overlays{};
-    UiActionRouter m_ui_actions{};
+    UiActionRouter m_ui_actions = UiRmlBridge::MakeActionRouter();
     UiRmlBridge m_ui_bridge{};
     DevBridge m_dev_bridge{};
     std::unique_ptr<psx::IDiscSource> m_disc{};

@@ -1,4 +1,5 @@
 #include <bof3/view/audio_ui_projector.hpp>
+#include <bof3/view/ui_action_router.hpp>
 
 #include <algorithm>
 #include <array>
@@ -98,7 +99,8 @@ void BindMember(UiViewSnapshot& ui, usize index, const auto& member) {
     std::array<char, kKeyBufSize> key_buf{};
     const bool low = member.hp <= member.max_hp / kLowHealthDivisor;
     Bind(ui, FormatStackKey(key_buf, base, "name"), StrView{member.name});
-    Bind(ui, FormatStackKey(key_buf, base, "portrait_src"), StrView{});
+    Bind(ui, FormatStackKey(key_buf, base, "portrait_src"),
+         member.character_id < kPartyPortraitSrc.size() ? kPartyPortraitSrc[member.character_id] : StrView{});
     Bind(ui, FormatStackKey(key_buf, base, "portrait_tag"), StrView{member.name});
     Bind(ui, FormatStackKey(key_buf, base, "hp"), member.hp);
     Bind(ui, FormatStackKey(key_buf, base, "max_hp"), member.max_hp);
@@ -242,32 +244,28 @@ void ProjectPartySummary(const sim_party::PartySimulationState& party, UiViewSna
     }
 }
 
-void BindBattle(const UiProjectionInput& input, UiViewSnapshot& ui) {
-    constexpr std::array<StrView, 4u> kCommands{"attack", "ability", "defend", "run"};
-    constexpr std::pair<StrView, StrView> kLabels[] = {
-        {"attack", "Attack"}, {"ability", "Ability"}, {"defend", "Defend"},   {"run", "Run"},
-        {"item", "Item"},     {"auto", "Auto"},       {"examine", "Examine"}, {"round", "Round"},
+Str BattleOptionName(const UiProjectionInput& input, StrView command) {
+    if (!input.catalog) return {};
+    if (command == "item" && input.battle_option) return ResolveShopItemName(0, input.battle_option, *input.catalog);
+    const auto name = [&](const auto& table) -> Str {
+        for (const auto& entry : table.All())
+            if (entry.active && entry.retail_index == input.battle_option) return entry.name;
+        return {};
     };
-    for (const auto& [id, name] : kLabels) {
-        Bind(ui, std::format("battle.label.{}", id), Label(input, ui, std::format("ui.battle.cmd.{}", id), name));
-    }
+    if (command == "gene") return name(input.catalog->DragonGenes());
+    if (command == "ability") return name(input.catalog->Abilities());
+    return {};
+}
+
+void BindEnemyRoster(const UiProjectionInput& input, UiViewSnapshot& ui) {
     const auto& battle = ui.battle;
-    Bind(ui, "battle.round", battle.round);
-    Bind(ui, "battle.selected_command", Str{kCommands[battle.command_cursor % kCommands.size()]});
-    Bind(ui, "battle.active_member", -1);
-    Bind(ui, "party.size", battle.party_bars.size());
-    for (usize i = 0u; i < battle.party_bars.size(); ++i) {
-        const auto& member = battle.party_bars[i];
-        BindMember(ui, i, member);
-        const int body = member.is_dragon_form ? member.dragon_form_id : -1;
-        Bind(ui, std::format("party[{}].meter_id", i), std::format("{}:{}", member.character_id, body));
-    }
     bool has_boss = false;
     i64 selected = -1;
     usize count = 0u;
     for (const auto& enemy : battle.enemy_bars) {
         if (!enemy.alive) continue;
-        if (selected < 0) selected = enemy.slot;
+        if ((selected < 0 && input.battle_target < 0) || std::cmp_equal(input.battle_target, enemy.slot))
+            selected = enemy.slot;
         const bool boss = enemy.is_boss && !has_boss;
         const Str prefix = boss ? "battle.boss." : std::format("battle.enemies[{}].", count++);
         Bind(ui, prefix + "index", enemy.slot);
@@ -281,6 +279,34 @@ void BindBattle(const UiProjectionInput& input, UiViewSnapshot& ui) {
     Bind(ui, "battle.selected_enemy", selected);
     Bind(ui, "battle.boss.active", has_boss);
     Bind(ui, "battle.enemies.size", count);
+}
+
+void BindBattle(const UiProjectionInput& input, UiViewSnapshot& ui) {
+    constexpr std::pair<StrView, StrView> kLabels[] = {
+        {"attack", "Attack"},    {"ability", "Ability"}, {"defend", "Defend"},   {"run", "Run"},     {"item", "Item"},
+        {"gene", "Splice Gene"}, {"auto", "Auto"},       {"examine", "Examine"}, {"round", "Round"},
+    };
+    const auto& battle = ui.battle;
+    const auto selected_command = kBattleCommands[battle.command_cursor % kBattleCommands.size()];
+    const auto option = BattleOptionName(input, selected_command);
+    for (const auto& [id, name] : kLabels) {
+        const auto text = Label(input, ui, std::format("ui.battle.cmd.{}", id), name);
+        Bind(ui, std::format("battle.label.{}", id), id == selected_command && !option.empty() ? option : Str{text});
+    }
+    Bind(ui, "battle.round", battle.round);
+    Bind(ui, "battle.selected_command", Str{selected_command});
+    Bind(ui, "battle.active_member", input.active_actor);
+    Bind(ui, "battle.option", input.battle_option);
+    Bind(ui, "battle.target", input.battle_target);
+    Bind(ui, "party.size", battle.party_bars.size());
+    for (usize i = 0u; i < battle.party_bars.size(); ++i) {
+        const auto& member = battle.party_bars[i];
+        BindMember(ui, i, member);
+        Bind(ui, std::format("party[{}].slot", i), member.slot);
+        const int body = member.is_dragon_form ? member.dragon_form_id : -1;
+        Bind(ui, std::format("party[{}].meter_id", i), std::format("{}:{}", member.character_id, body));
+    }
+    BindEnemyRoster(input, ui);
     ui.document_ready = !battle.party_bars.empty();
     Bind(ui, "battle.ready", ui.document_ready);
     PushBannerText(ui, std::format("Battle Round {} (Encounter {})", ui.battle.round, ui.battle.encounter_id),
@@ -342,7 +368,7 @@ void CaptureShopInto(const UiProjectionInput& input, sim_world::GamePhase phase,
         const auto limits = input.party ? input.party->limits.rules : sim_rules::RuleLimits::UnlockedModern();
         shop.discount_percent = input.party ? input.party->ComputeActiveShopDiscountPercent(shop.shop_id)
                                             : sim_rules::ComputeShopDiscountPercent({});
-        for (const auto& entry : found->stock) {
+        VisitShopStock(*found, input.party, shop.sell_mode, [&](const auto& entry) {
             const auto cat = static_cast<sim_party::ItemCategory>(entry.category);
             const i64 base_price = sim_party::LookupItemBasePrice(cat, entry.item_index, input.catalog);
             const i64 owned = input.party != nullptr
@@ -357,7 +383,7 @@ void CaptureShopInto(const UiProjectionInput& input, sim_world::GamePhase phase,
                     sim_rules::ComputeShopSellPrice(base_price, entry.category, entry.item_index, false, limits),
                 .owned_count = owned,
             });
-        }
+        });
     }
 }
 
@@ -371,7 +397,7 @@ void BindShop(const UiProjectionInput& input, UiViewSnapshot& ui) {
     Bind(ui, "shop.title",
          ui.shop.sell_mode ? Label(input, ui, "ui.shop.sell", "Sell") : Label(input, ui, "ui.shop.buy", "Buy"));
     Bind(ui, "shop.owned", Label(input, ui, "ui.shop.owned", "Owned"));
-    Bind(ui, "shop.quantity", 0);
+    Bind(ui, "shop.quantity", input.shop_quantity);
     Bind(ui, "shop.confirm_open", false);
     Bind(ui, "shop.items.size", ui.shop.stock.size());
     for (usize i = 0u; i < ui.shop.stock.size(); ++i) {
@@ -449,6 +475,15 @@ void BindCampLists(const UiProjectionInput& input, UiViewSnapshot& ui) {
     Bind(ui, "camp.abilities.size", skills);
 }
 
+Str SelectedCampItem(const UiProjectionInput& input) {
+    if (input.camp_cursor != kCampItem.slot || !input.camp_item || !input.party || !input.catalog ||
+        input.camp_member >= input.party->field_order.size())
+        return {};
+    const auto* member = input.party->FindCharacterById(input.party->field_order[input.camp_member]);
+    if (!member) return {};
+    return std::format("{} / {}", ResolveShopItemName(0, input.camp_item, *input.catalog), member->name);
+}
+
 void ProjectCampUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
     ui.camp.active = (ui.active_phase == sim_world::GamePhase::Camp);
     ui.camp.rest_allowed = !input.camp_rest_blocked;
@@ -467,11 +502,12 @@ void ProjectCampUi(const UiProjectionInput& input, UiViewSnapshot& ui) {
     Bind(ui, "camp.label.genes", Label(input, ui, "ui.camp.genes", "Dragon Genes"));
     Bind(ui, "camp.label.stock", Label(input, ui, "ui.camp.stock", "Skills"));
     BindCampLists(input, ui);
+    const auto item = SelectedCampItem(input);
     StrView selected;
     usize count = 0u;
     for (const auto& [slot, label] : kCampCommands) {
         const auto key = std::format("camp.commands[{}].", count++);
-        Bind(ui, key + "name", label);
+        Bind(ui, key + "name", slot == kCampItem.slot && !item.empty() ? StrView{item} : label);
         Bind(ui, key + "disabled", slot == kCampRest.slot && !ui.camp.rest_allowed);
         Bind(ui, key + "selected", slot == ui.camp.menu_cursor);
         if (slot == ui.camp.menu_cursor) selected = label;

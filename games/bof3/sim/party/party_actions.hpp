@@ -116,6 +116,11 @@ struct RemoveItemPayload {
     i64 count = 1;
 };
 
+struct UseItemPayload {
+    u32 character_slot;
+    u32 item_id;
+};
+
 struct EquipItemPayload {
     u32 character_slot = 0u;
     u32 equip_slot = 0u;
@@ -191,9 +196,9 @@ struct CampRestPayload {
 
 using ActionPayload =
     std::variant<JoinPartyPayload, AddPartyMemberPayload, RemovePartyMemberPayload, SwapPartyOrderPayload,
-                 SwapWithStandbyPayload, SetFormationPayload, AddItemPayload, RemoveItemPayload, EquipItemPayload,
-                 UnequipItemPayload, AddZennyPayload, SpendZennyPayload, ShopBuyPayload, ShopSellPayload,
-                 EnrollMasterPayload, QuitMasterPayload, ClaimMasterLessonsPayload, GrantExpPayload,
+                 SwapWithStandbyPayload, SetFormationPayload, AddItemPayload, RemoveItemPayload, UseItemPayload,
+                 EquipItemPayload, UnequipItemPayload, AddZennyPayload, SpendZennyPayload, ShopBuyPayload,
+                 ShopSellPayload, EnrollMasterPayload, QuitMasterPayload, ClaimMasterLessonsPayload, GrantExpPayload,
                  UnlockDragonGenePayload, CampRestPayload>;
 
 class GameAction {

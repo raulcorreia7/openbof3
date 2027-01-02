@@ -3126,11 +3126,11 @@ TEST_CASE("renderer: spawned weather follows quaternion pitch with simulation pa
     decltype(before) after{};
     const usize count = pool.FillParticleVertices(before, 320.0f, 240.0f);
     REQUIRE(count >= kVerticesPerWeatherParticle);
-    const auto* const dust = std::find_if(before.data(), before.data() + count, [](const auto& v) {
-        return v.kind == static_cast<f32>(ParticleKind::DesertSand);
-    });
-    REQUIRE(dust != before.data() + count);
-    const auto first = static_cast<usize>(dust - before.data());
+    const auto emitted = std::span{before}.first(count);
+    const auto dust =
+        std::ranges::find(emitted, static_cast<f32>(ParticleKind::DesertSand), &WeatherParticleVertex::kind);
+    REQUIRE(dust != emitted.end());
+    const auto first = static_cast<usize>(dust - emitted.begin());
     pitch(0.58f);
     REQUIRE(pool.FillParticleVertices(after, 320.0f, 240.0f) == count);
     CHECK(std::abs(after[first].y - before[first].y) > 1.0f);

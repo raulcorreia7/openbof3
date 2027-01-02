@@ -4,12 +4,12 @@
 // (games/bof3/packs/base/ui/screens/*.rml). Syncs EngineUI's replaced screen mask into
 // HookSystem so HOOK_UI_SUPPRESS guarantees strict 1:1 UI exclusivity with zero overlap.
 
+#include <bof3/view/ui_action_router.hpp>
 #include <engine/core/i18n/catalog.hpp>
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 
 #include "games/bof3/bridge/ext/enhancement_policy.hpp"
-#include "games/bof3/bridge/ext/ui_action_router.hpp"
 #include "games/bof3/bridge/state/native_runtime.hpp"
 
 #include <array>
@@ -21,6 +21,8 @@ class ModGuiTree;
 }
 
 namespace bof3::bridge {
+using view::UiActionRouter;
+using view::UiActionRouterState;
 
 using ::core::f64;
 using ::core::i64;
@@ -38,6 +40,7 @@ public:
     void SetEnhancementPolicy(const EnhancementPolicy& policy) noexcept { m_vanilla = !policy.rmlui_overlay; }
     void SetVanillaMode(bool vanilla) noexcept { m_vanilla = vanilla; }
     [[nodiscard]] static u32 FieldCampInput() noexcept;
+    [[nodiscard]] static UiActionRouter MakeActionRouter();
     [[nodiscard]] static bool SelectDialogueChoice(i64 index) noexcept;
     void SetViewportSize(u32 width, u32 height) noexcept;
 
@@ -99,5 +102,12 @@ private:
     bool m_auxiliary_art_ready = false;
     bool m_seeded = false;
 };
+
+inline UiActionRouter UiRmlBridge::MakeActionRouter() {
+    UiActionRouter router;
+    router.camp_input = []() noexcept { return FieldCampInput(); };
+    router.select_choice = [](i64 index) noexcept { return SelectDialogueChoice(index); };
+    return router;
+}
 
 } // namespace bof3::bridge

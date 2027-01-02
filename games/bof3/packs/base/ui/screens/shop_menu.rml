@@ -22,7 +22,7 @@
     </div>
     <div id="shop-quote" class="ui-panel" data-if="menu.text_layout &amp;&amp; shop.items.size > 0">
         <div class="ui-meta-row">
-            <span class="ui-panel-header">{{shop.title}}</span>
+            <span class="ui-panel-header">{{shop.title}}<span data-if="shop.quantity > 0"> x {{shop.quantity}}</span></span>
             <span class="ui-numeric">{{field.currency | comma}} {{field.label.zenny}}</span>
         </div>
         <div data-for="item : shop.items">

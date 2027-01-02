@@ -357,6 +357,10 @@ namespace {
     return {.allowed = true};
 }
 
+sim_rules::ItemRecovery ItemEffect(const Combatant& target, u32 item) {
+    return sim_rules::ResolveRecovery(item, {target.hp, target.ap, target.max_hp, target.max_ap, target.status});
+}
+
 [[nodiscard]] ActionValidation ValidateTarget(const BattleAction& action, const BattleState& state) noexcept {
     if (action.command == BattleCommandType::Examine) {
         const auto* target = state.FindCombatant(action.target.slot);
@@ -391,8 +395,15 @@ namespace {
     case BattleCommandType::Examine:
     case BattleCommandType::Attack:
         return ValidateTarget(action, state);
+    case BattleCommandType::Item: {
+        const auto* recipient = state.FindCombatant(action.target.slot);
+        if (!recipient || !recipient->active || recipient->escaped || recipient->side != actor.side)
+            return Reject(ActionRejectReason::InvalidTargetSlot, "invalid item target");
+        if (action.item_category != 0 || !ItemEffect(*recipient, action.item_id).Effective())
+            return Reject(ActionRejectReason::InvalidCommand, "item has no effect");
+        break;
+    }
     case BattleCommandType::Defend:
-    case BattleCommandType::Item:
         break;
     }
     return {.allowed = true};
@@ -870,22 +881,13 @@ void ConsumeBoosts(Combatant& actor, u32 ability_id) noexcept {
     return nullptr;
 }
 
-void ApplyItem(BattleState& state, const data::PrototypeCatalog* catalog, const BattleAction& action,
-               BattleTurnResult& result) {
-    constexpr i64 kDefaultHeal = 40;
-    constexpr i64 kMinimumHeal = 20;
-    auto* target = state.FindCombatant(action.target.slot);
-    if (target == nullptr || target->IsBlocked()) return;
-
-    i64 heal_amount = kDefaultHeal;
-    if (catalog != nullptr) {
-        if (const auto* item = catalog->Items().Find(std::format("item_{}", action.item_id))) {
-            heal_amount = std::max(kMinimumHeal, item->price * 2);
-        }
-    }
-    target->hp = std::min(target->max_hp, target->hp + heal_amount);
-    RefreshLowHpFlag(*target);
-    result.hits.push_back(TargetHitRecord{.target_slot = target->slot, .hp_delta = -heal_amount});
+TargetHitRecord RecoverTarget(Combatant& target, u32 item) {
+    const auto effect = ItemEffect(target, item);
+    target.hp += effect.hp;
+    target.ap += effect.ap;
+    target.status &= static_cast<u16>(~effect.cured);
+    RefreshLowHpFlag(target);
+    return {.target_slot = target.slot, .hp_delta = -effect.hp, .ap_delta = -effect.ap, .cured_statuses = effect.cured};
 }
 
 } // namespace
@@ -1010,7 +1012,7 @@ void BattleMachine::ExecuteCommand(Combatant& actor, const BattleAction& action,
         ExecuteAbility(actor, action, result);
         break;
     case BattleCommandType::Item:
-        ApplyItem(m_state, m_catalog, action, result);
+        result.hits.push_back(RecoverTarget(*m_state.FindCombatant(action.target.slot), action.item_id));
         break;
     case BattleCommandType::None:
     default:

@@ -7,6 +7,15 @@
 namespace bof3::sim_party {
 namespace {
 
+constexpr u32 kLastArmorSlot = 3u;
+constexpr u8 kSkillPanel = 3u;
+constexpr u32 kFullParty = 3u;
+constexpr u8 kFirstTrioFormation = 3u;
+constexpr i64 kMasterLessonLevels = 3;
+constexpr u8 kBaisFormation = 1u << 3u;
+constexpr u8 kLeeFormation = 1u << 4u;
+constexpr u8 kWynnFormation = 1u << 5u;
+constexpr u32 kMasterBitsPerByte = std::numeric_limits<u8>::digits;
 constexpr u32 kMasterBais = 11u;
 constexpr u32 kMasterLang = 12u;
 constexpr u32 kMasterLee = 13u;
@@ -30,7 +39,7 @@ constexpr u8 kFahlStreakLimit = 30u;
 
 [[nodiscard]] ItemCategory CategoryForEquipSlot(u32 equip_slot) noexcept {
     if (equip_slot == 0u) return ItemCategory::Weapon;
-    if (equip_slot <= 3u) return ItemCategory::Armor;
+    if (equip_slot <= kLastArmorSlot) return ItemCategory::Armor;
     return ItemCategory::Accessory;
 }
 
@@ -61,11 +70,11 @@ constexpr u8 kFahlStreakLimit = 30u;
 }
 
 [[nodiscard]] u8 LookupAbilityGroup(const data::PrototypeCatalog* catalog, u32 ability_id) noexcept {
-    if (catalog == nullptr) return 3u; // default skill panel
+    if (catalog == nullptr) return kSkillPanel; // default skill panel
     for (const auto& ab : catalog->Abilities().All()) {
-        if (ab.active && ab.retail_index == ability_id) return static_cast<u8>(ab.type & 3u);
+        if (ab.active && ab.retail_index == ability_id) return static_cast<u8>(ab.type & kSkillPanel);
     }
-    return 3u;
+    return kSkillPanel;
 }
 
 [[nodiscard]] bool AddAbilityToCharacter(CharacterRecord& rec, u32 ability_id, const data::PrototypeCatalog* catalog,
@@ -92,24 +101,15 @@ constexpr u8 kFahlStreakLimit = 30u;
     return true;
 }
 
-void MarkLearnedAbility(PartySimulationState& state, u32 ability_id) {
-    const u32 word = ability_id >> 5u;
-    if (word < state.learned_abilities_bits.size()) {
-        state.learned_abilities_bits[word] |= (u32{1u} << (ability_id & 31u));
-    } else if (!std::ranges::contains(state.extra_learned_abilities, ability_id)) {
-        state.extra_learned_abilities.push_back(ability_id);
-    }
-}
-
 void SetMasterBit(std::array<u8, kRetailMasterFlagBytes>& bits, u32 master_id) noexcept {
-    const u32 byte_idx = (master_id & 0xFFu) >> 3u;
-    if (byte_idx < bits.size()) bits[byte_idx] |= static_cast<u8>(1u << (master_id & 7u));
+    const u32 byte_idx = master_id / kMasterBitsPerByte;
+    if (byte_idx < bits.size()) bits[byte_idx] |= static_cast<u8>(1u << (master_id % kMasterBitsPerByte));
 }
 
 [[nodiscard]] bool TestMasterBit(const std::array<u8, kRetailMasterFlagBytes>& bits, u32 master_id) noexcept {
-    const u32 byte_idx = (master_id & 0xFFu) >> 3u;
+    const u32 byte_idx = master_id / kMasterBitsPerByte;
     if (byte_idx >= bits.size()) return false;
-    return ((static_cast<u32>(bits[byte_idx]) >> (master_id & 7u)) & 1u) != 0u;
+    return ((static_cast<u32>(bits[byte_idx]) >> (master_id % kMasterBitsPerByte)) & 1u) != 0u;
 }
 
 [[nodiscard]] ActionValidation Reject(ActionRejectReason reason, Str detail = {}) {
@@ -130,7 +130,7 @@ void SetMasterBit(std::array<u8, kRetailMasterFlagBytes>& bits, u32 master_id) n
         out_added = 1;
         return true;
     }
-    const usize cat_idx = static_cast<usize>(category);
+    const auto cat_idx = static_cast<usize>(category);
     auto& slots = state.inventory.categories[cat_idx];
     const i64 stack_cap = state.limits.max_item_stack;
 
@@ -179,7 +179,7 @@ void SetMasterBit(std::array<u8, kRetailMasterFlagBytes>& bits, u32 master_id) n
         state.inventory.vital_items.erase(it);
         return true;
     }
-    const usize cat_idx = static_cast<usize>(category);
+    const auto cat_idx = static_cast<usize>(category);
     auto& slots = state.inventory.categories[cat_idx];
     for (auto& slot : slots) {
         if (slot.item_id == item_id) {
@@ -195,7 +195,7 @@ void SetMasterBit(std::array<u8, kRetailMasterFlagBytes>& bits, u32 master_id) n
 [[nodiscard]] std::vector<sim_rules::LevelGrowthEntry>
 BuildGrowthTable(const data::CharacterPrototype* char_proto, Span<const sim_rules::LevelGrowthEntry> override_growth) {
     if (!override_growth.empty()) {
-        return std::vector<sim_rules::LevelGrowthEntry>(override_growth.begin(), override_growth.end());
+        return {override_growth.begin(), override_growth.end()};
     }
     std::vector<sim_rules::LevelGrowthEntry> table;
     if (char_proto == nullptr) return table;
@@ -313,7 +313,7 @@ BuildGrowthTable(const data::CharacterPrototype* char_proto, Span<const sim_rule
         if (n <= 1u && p.formation != 0u) {
             return Reject(ActionRejectReason::InvalidFormation, "solo party requires formation 0");
         }
-        if (n == 2u && p.formation >= 3u) {
+        if (n == 2u && p.formation >= kFirstTrioFormation) {
             return Reject(ActionRejectReason::InvalidFormation, "two-member party requires formation < 3");
         }
     }
@@ -331,7 +331,7 @@ BuildGrowthTable(const data::CharacterPrototype* char_proto, Span<const sim_rule
         }
         return ActionValidation{.allowed = true, .projected_item_delta = 1};
     }
-    const usize cat_idx = static_cast<usize>(p.category);
+    const auto cat_idx = static_cast<usize>(p.category);
     const auto& slots = state.inventory.categories[cat_idx];
     const i64 cap = state.limits.max_item_stack;
     bool has_empty = false;
@@ -365,6 +365,18 @@ BuildGrowthTable(const data::CharacterPrototype* char_proto, Span<const sim_rule
         return Reject(ActionRejectReason::InsufficientStock, "not enough items in inventory");
     }
     return ActionValidation{.allowed = true, .projected_item_delta = -p.count};
+}
+
+sim_rules::ItemRecovery Recovery(const CharacterRecord& member, u32 item) {
+    return sim_rules::ResolveRecovery(
+        item, {member.hp, member.ap, member.derived_stats.max_hp, member.derived_stats.max_ap, member.status});
+}
+
+[[nodiscard]] ActionValidation QueryPayload(const PartyActionContext& ctx, const UseItemPayload& p) {
+    const auto* member = ctx.state->FindCharacterBySlot(p.character_slot);
+    if (!member) return Reject(ActionRejectReason::InvalidCharacter, "unknown party member");
+    if (!Recovery(*member, p.item_id).Effective()) return Reject(ActionRejectReason::InvalidItem, "item has no effect");
+    return QueryPayload(ctx, RemoveItemPayload{.item_id = p.item_id});
 }
 
 [[nodiscard]] ActionValidation QueryPayload(const PartyActionContext& ctx, const EquipItemPayload& p) {
@@ -437,7 +449,7 @@ BuildGrowthTable(const data::CharacterPrototype* char_proto, Span<const sim_rule
         return Reject(ActionRejectReason::InsufficientFunds, "not enough zenny for purchase");
     }
 
-    const ActionValidation inv_val =
+    ActionValidation inv_val =
         QueryPayload(ctx, AddItemPayload{.category = p.category, .item_id = p.item_id, .count = p.count});
     if (!inv_val.allowed) return inv_val;
 
@@ -640,7 +652,7 @@ BuildGrowthTable(const data::CharacterPrototype* char_proto, Span<const sim_rule
     state.battle_order.erase(bit);
 
     // Retail Party_MemberRemove formation downgrade rules.
-    if (prev_size == 3u && state.formation >= 3u) state.formation = 0u;
+    if (prev_size == kFullParty && state.formation >= kFirstTrioFormation) state.formation = 0u;
     if (prev_size == 2u) state.formation = 0u;
 
     delta.executed = true;
@@ -694,6 +706,18 @@ BuildGrowthTable(const data::CharacterPrototype* char_proto, Span<const sim_rule
     delta.executed = true;
     delta.item_count_delta = (p.category == ItemCategory::Vital) ? -1 : -p.count;
     return delta;
+}
+
+[[nodiscard]] ActionDelta ExecutePayload(PartyActionContext& ctx, const UseItemPayload& p) {
+    auto& member = *ctx.state->FindCharacterBySlot(p.character_slot);
+    const auto effect = Recovery(member, p.item_id);
+    const auto result = ExecutePayload(ctx, RemoveItemPayload{.item_id = p.item_id});
+    if (result.executed) {
+        member.hp += effect.hp;
+        member.ap += effect.ap;
+        member.status &= static_cast<u16>(~effect.cured);
+    }
+    return result;
 }
 
 [[nodiscard]] ActionDelta ExecutePayload(PartyActionContext& ctx, const EquipItemPayload& p) {
@@ -866,11 +890,11 @@ BuildGrowthTable(const data::CharacterPrototype* char_proto, Span<const sim_rule
     if (diff < 0) return delta;
 
     // Special 3-level master unlocks matching Master_LessonGrant in sisyou/00/master.c.
-    if (p.master_id == kMasterBais && diff >= 3 && (state.party_menu_flags & (1u << 3u)) == 0u) {
-        state.party_menu_flags |= (1u << 3u);
+    if (p.master_id == kMasterBais && diff >= kMasterLessonLevels && (state.party_menu_flags & kBaisFormation) == 0u) {
+        state.party_menu_flags |= kBaisFormation;
         return delta;
     }
-    if (p.master_id == kMasterLang && diff >= 3 && !state.TestEventFlag(kLangLyreEventFlag)) {
+    if (p.master_id == kMasterLang && diff >= kMasterLessonLevels && !state.TestEventFlag(kLangLyreEventFlag)) {
         bool clamped = false;
         i64 added = 0;
         if (TryAddInventoryStack(state, ItemCategory::Accessory, kAccessoryCupidsLyreId, 1, clamped, added)) {
@@ -880,12 +904,12 @@ BuildGrowthTable(const data::CharacterPrototype* char_proto, Span<const sim_rule
         }
         return delta;
     }
-    if (p.master_id == kMasterLee && diff >= 3 && (state.party_menu_flags & (1u << 4u)) == 0u) {
-        state.party_menu_flags |= (1u << 4u);
+    if (p.master_id == kMasterLee && diff >= kMasterLessonLevels && (state.party_menu_flags & kLeeFormation) == 0u) {
+        state.party_menu_flags |= kLeeFormation;
         return delta;
     }
-    if (p.master_id == kMasterWynn && diff >= 3 && (state.party_menu_flags & (1u << 5u)) == 0u) {
-        state.party_menu_flags |= (1u << 5u);
+    if (p.master_id == kMasterWynn && diff >= kMasterLessonLevels && (state.party_menu_flags & kWynnFormation) == 0u) {
+        state.party_menu_flags |= kWynnFormation;
         return delta;
     }
 
@@ -893,10 +917,10 @@ BuildGrowthTable(const data::CharacterPrototype* char_proto, Span<const sim_rule
     if (master == nullptr) return delta;
 
     for (const auto& milestone : master->milestones) {
-        if (diff < static_cast<i64>(milestone.levels_required)) continue;
+        if (std::cmp_less(diff, milestone.levels_required)) continue;
         if (state.HasLearnedAbility(milestone.ability_index)) continue;
         if (!AddAbilityToCharacter(*rec, milestone.ability_index, ctx.catalog, state.limits)) continue;
-        MarkLearnedAbility(state, milestone.ability_index);
+        state.MarkLearnedAbility(milestone.ability_index);
         delta.learned_abilities.push_back(milestone.ability_index);
         if (!p.teach_all_available) break;
     }
@@ -951,7 +975,7 @@ BuildGrowthTable(const data::CharacterPrototype* char_proto, Span<const sim_rule
 
 [[nodiscard]] ActionDelta ExecutePayload(PartyActionContext& ctx, const UnlockDragonGenePayload& p) {
     auto& state = *ctx.state;
-    if (p.gene_id < 64u) {
+    if (p.gene_id < std::numeric_limits<u64>::digits) {
         state.unlocked_genes_mask |= (u64{1u} << p.gene_id);
     } else if (!std::ranges::contains(state.extra_unlocked_genes, p.gene_id)) {
         state.extra_unlocked_genes.push_back(p.gene_id);

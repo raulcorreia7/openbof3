@@ -5,12 +5,20 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
+#include <ranges>
 
 namespace bof3::sim_field {
 namespace {
 
 constexpr usize kBundleHeaderBytes = 48u;
 constexpr usize kWordBytes = 4u;
+constexpr usize kCorners = 4u;
+constexpr u32 kLastCorner = kCorners - 1;
+constexpr i32 kHeightUnit = 32;
+constexpr u8 kCellClassMask = 0xf0u;
+constexpr u8 kExitBarrier = 0xa2u;
+constexpr u8 kFacingMask = kFacingCount - 1u;
 
 [[nodiscard]] constexpr i32 FixInt(i32 fixed) noexcept {
     return fixed >> kCoordShift;
@@ -47,7 +55,7 @@ struct RockMapBridge {
     static i32 Probe(void* ctx, i32 x, i32 y, u32 direction) noexcept {
         bool is_step = false;
         const i16 h = static_cast<const RockMapBridge*>(ctx)->map->SampleHeightStep(
-            x, y, static_cast<u8>(direction & 7u), false, is_step);
+            x, y, static_cast<u8>(direction & kFacingMask), false, is_step);
         return (is_step && h > kMaxWalkStepRise) ? 1 : 0;
     }
 };
@@ -73,7 +81,7 @@ Expected<FieldMapGrid, Str> FieldMapGrid::ParseMapBundleBytes(Span<const byte> b
     const u16 scroll_seat = ::core::LoadLe<u16>(bytes.data() + 30u);
     const usize height_off = static_cast<usize>(::core::LoadLe<u16>(bytes.data() + 42u)) * kWordBytes;
 
-    const usize corners_end = kBundleHeaderBytes + count * 4u;
+    const usize corners_end = kBundleHeaderBytes + count * kCorners;
     if (corners_end > bytes.size() || code_off + count > bytes.size() || grid_off + count * 2u > bytes.size()) {
         return std::unexpected(Str{"area map bundle section offsets exceed buffer size"});
     }
@@ -83,8 +91,8 @@ Expected<FieldMapGrid, Str> FieldMapGrid::ParseMapBundleBytes(Span<const byte> b
     const bool has_heights = height_off + count <= bytes.size() && height_off < bytes.size();
     for (usize i = 0u; i < count; ++i) {
         FieldTile& t = grid.m_tiles[i];
-        for (usize c = 0u; c < 4u; ++c) {
-            t.corners[c] = static_cast<i8>(std::to_integer<u8>(bytes[kBundleHeaderBytes + i * 4u + c]));
+        for (usize c = 0u; c < kCorners; ++c) {
+            t.corners[c] = static_cast<i8>(std::to_integer<u8>(bytes[kBundleHeaderBytes + i * kCorners + c]));
         }
         t.code = std::to_integer<u8>(bytes[code_off + i]);
         t.grid = ::core::LoadLe<u16>(bytes.data() + grid_off + i * 2u);
@@ -144,60 +152,51 @@ i16 FieldMapGrid::SampleHeight(i32 x_fixed, i32 y_fixed, bool offset_enabled) co
 
     const i32 sx = x_fixed & ~0x7FFF;
     const i32 sy = y_fixed & ~0x7FFF;
-    const usize col = static_cast<usize>(FixInt(sx));
-    const usize row = static_cast<usize>(FixInt(sy));
+    const auto col = static_cast<usize>(FixInt(sx));
+    const auto row = static_cast<usize>(FixInt(sy));
     const usize row_start = row * static_cast<usize>(width);
     const FieldTile& t0 = m_tiles[row_start + col];
 
     if (((static_cast<u32>(sx) | static_cast<u32>(sy)) & kCoordFracMask) == 0u) {
         const i32 lift = offset_enabled ? static_cast<i32>(t0.height_offset) : 0;
         return static_cast<i16>((static_cast<i32>(t0.corners[1u]) + lift + static_cast<i32>(t0.corners[2u]) + lift) *
-                                16);
+                                (kHeightUnit / 2));
     }
 
     if (IsHalfCellOob(sx, sy, whole_x, whole_y, width, height)) return 0;
 
     const u16 fx = static_cast<u16>(sx);
     const u16 fy = static_cast<u16>(sy);
-    std::array<i8, 4u> corner{};
+    std::array<i8, kCorners> corner{};
     if (fx != fy) {
         if (fx != 0u) {
             const FieldTile& t1 = m_tiles[row_start + col + 1u];
             corner[0u] = LiftedCorner(t0, 1u, offset_enabled);
-            corner[1u] = LiftedCorner(t0, 3u, offset_enabled);
+            corner[1u] = LiftedCorner(t0, kLastCorner, offset_enabled);
             corner[2u] = LiftedCorner(t1, 0u, offset_enabled);
-            corner[3u] = LiftedCorner(t1, 2u, offset_enabled);
+            corner[kLastCorner] = LiftedCorner(t1, 2u, offset_enabled);
         } else {
             const FieldTile& tb = m_tiles[row_start + static_cast<usize>(width) + col];
             corner[0u] = LiftedCorner(t0, 2u, offset_enabled);
-            corner[1u] = LiftedCorner(t0, 3u, offset_enabled);
+            corner[1u] = LiftedCorner(t0, kLastCorner, offset_enabled);
             corner[2u] = LiftedCorner(tb, 0u, offset_enabled);
-            corner[3u] = LiftedCorner(tb, 1u, offset_enabled);
+            corner[kLastCorner] = LiftedCorner(tb, 1u, offset_enabled);
         }
         const i32 upper = static_cast<i32>(corner[0u]) + static_cast<i32>(corner[1u]);
-        const i32 lower = static_cast<i32>(corner[2u]) + static_cast<i32>(corner[3u]);
-        return static_cast<i16>((lower < upper ? upper : lower) * 16);
+        const i32 lower = static_cast<i32>(corner[2u]) + static_cast<i32>(corner[kLastCorner]);
+        return static_cast<i16>((lower < upper ? upper : lower) * (kHeightUnit / 2));
     }
 
     const FieldTile& t1 = m_tiles[row_start + col + 1u];
     const FieldTile& tb = m_tiles[row_start + static_cast<usize>(width) + col];
     const FieldTile& tn = m_tiles[row_start + static_cast<usize>(width) + col + 1u];
-    corner[0u] = LiftedCorner(t0, 3u, offset_enabled);
+    corner[0u] = LiftedCorner(t0, kLastCorner, offset_enabled);
     corner[1u] = LiftedCorner(t1, 2u, offset_enabled);
     corner[2u] = LiftedCorner(tn, 0u, offset_enabled);
-    corner[3u] = LiftedCorner(tb, 1u, offset_enabled);
+    corner[kLastCorner] = LiftedCorner(tb, 1u, offset_enabled);
 
-    i8 best = corner[0u];
-    if (corner[0u] >= corner[1u] && corner[0u] >= corner[2u] && corner[0u] >= corner[3u]) {
-        best = corner[0u];
-    } else if (corner[1u] >= corner[2u] && corner[1u] >= corner[3u]) {
-        best = corner[1u];
-    } else if (corner[2u] < corner[3u]) {
-        best = corner[3u];
-    } else {
-        best = corner[2u];
-    }
-    return static_cast<i16>(static_cast<i32>(best) * 32);
+    const auto best = std::ranges::max(corner);
+    return static_cast<i16>(static_cast<i32>(best) * kHeightUnit);
 }
 
 i16 FieldMapGrid::SampleHeightStep(i32 x_fixed, i32 y_fixed, u8 facing_mode, bool offset_enabled,
@@ -213,8 +212,8 @@ i16 FieldMapGrid::SampleHeightStep(i32 x_fixed, i32 y_fixed, u8 facing_mode, boo
 
     const i32 sx = x_fixed & ~0x7FFF;
     const i32 sy = y_fixed & ~0x7FFF;
-    const usize col = static_cast<usize>(FixInt(sx));
-    const usize row = static_cast<usize>(FixInt(sy));
+    const auto col = static_cast<usize>(FixInt(sx));
+    const auto row = static_cast<usize>(FixInt(sy));
     const usize row_start = row * static_cast<usize>(width);
     const FieldTile& t0 = m_tiles[row_start + col];
 
@@ -222,7 +221,7 @@ i16 FieldMapGrid::SampleHeightStep(i32 x_fixed, i32 y_fixed, u8 facing_mode, boo
         out_is_step = false;
         const i32 lift = offset_enabled ? static_cast<i32>(t0.height_offset) : 0;
         return static_cast<i16>((static_cast<i32>(t0.corners[1u]) + lift + static_cast<i32>(t0.corners[2u]) + lift) *
-                                16);
+                                (kHeightUnit / 2));
     }
 
     if (IsHalfCellOob(sx, sy, whole_x, whole_y, width, height)) {
@@ -232,65 +231,65 @@ i16 FieldMapGrid::SampleHeightStep(i32 x_fixed, i32 y_fixed, u8 facing_mode, boo
 
     const u16 fx = static_cast<u16>(sx);
     const u16 fy = static_cast<u16>(sy);
-    std::array<i8, 4u> corner{};
+    std::array<i8, kCorners> corner{};
     if (fx != fy) {
         if (fx != 0u) {
             const FieldTile& t1 = m_tiles[row_start + col + 1u];
             corner[0u] = LiftedCorner(t0, 1u, offset_enabled);
-            corner[1u] = LiftedCorner(t0, 3u, offset_enabled);
+            corner[1u] = LiftedCorner(t0, kLastCorner, offset_enabled);
             corner[2u] = LiftedCorner(t1, 0u, offset_enabled);
-            corner[3u] = LiftedCorner(t1, 2u, offset_enabled);
+            corner[kLastCorner] = LiftedCorner(t1, 2u, offset_enabled);
         } else {
             const FieldTile& tb = m_tiles[row_start + static_cast<usize>(width) + col];
             corner[0u] = LiftedCorner(t0, 2u, offset_enabled);
-            corner[1u] = LiftedCorner(t0, 3u, offset_enabled);
+            corner[1u] = LiftedCorner(t0, kLastCorner, offset_enabled);
             corner[2u] = LiftedCorner(tb, 0u, offset_enabled);
-            corner[3u] = LiftedCorner(tb, 1u, offset_enabled);
+            corner[kLastCorner] = LiftedCorner(tb, 1u, offset_enabled);
         }
-        if (corner[0u] == corner[2u] && corner[1u] == corner[3u]) {
+        if (corner[0u] == corner[2u] && corner[1u] == corner[kLastCorner]) {
             out_is_step = false;
-            return static_cast<i16>((static_cast<i32>(corner[0u]) + static_cast<i32>(corner[1u])) * 16);
+            return static_cast<i16>((static_cast<i32>(corner[0u]) + static_cast<i32>(corner[1u])) * (kHeightUnit / 2));
         }
         out_is_step = true;
         const i32 upper = static_cast<i32>(corner[0u]) + static_cast<i32>(corner[1u]);
-        const i32 lower = static_cast<i32>(corner[2u]) + static_cast<i32>(corner[3u]);
-        return static_cast<i16>(std::abs(upper - lower) * 16);
+        const i32 lower = static_cast<i32>(corner[2u]) + static_cast<i32>(corner[kLastCorner]);
+        return static_cast<i16>(std::abs(upper - lower) * (kHeightUnit / 2));
     }
 
     const FieldTile& t1 = m_tiles[row_start + col + 1u];
     const FieldTile& tb = m_tiles[row_start + static_cast<usize>(width) + col];
     const FieldTile& tn = m_tiles[row_start + static_cast<usize>(width) + col + 1u];
-    corner[0u] = LiftedCorner(t0, 3u, offset_enabled);
+    corner[0u] = LiftedCorner(t0, kLastCorner, offset_enabled);
     corner[1u] = LiftedCorner(t1, 2u, offset_enabled);
     corner[2u] = LiftedCorner(tn, 0u, offset_enabled);
-    corner[3u] = LiftedCorner(tb, 1u, offset_enabled);
-    if (corner[0u] == corner[1u] && corner[0u] == corner[2u] && corner[0u] == corner[3u]) {
+    corner[kLastCorner] = LiftedCorner(tb, 1u, offset_enabled);
+    if (corner[0u] == corner[1u] && corner[0u] == corner[2u] && corner[0u] == corner[kLastCorner]) {
         out_is_step = false;
-        return static_cast<i16>(static_cast<i32>(corner[0u]) * 32);
+        return static_cast<i16>(static_cast<i32>(corner[0u]) * kHeightUnit);
     }
     out_is_step = true;
-    const u32 side = static_cast<u32>(facing_mode >> 1u) & 3u;
+    const u32 side = static_cast<u32>(facing_mode >> 1u) & kLastCorner;
     if ((facing_mode & 1u) != 0u) {
         i8 top = corner[side];
-        if (corner[side] < corner[(side + 1u) & 3u]) top = corner[(side + 1u) & 3u];
-        const i32 drop = static_cast<i32>(top) - static_cast<i32>(corner[(side + 2u) & 3u]);
-        return static_cast<i16>(std::abs(drop) * 32);
+        if (corner[side] < corner[(side + 1u) & kLastCorner]) top = corner[(side + 1u) & kLastCorner];
+        const i32 drop = static_cast<i32>(top) - static_cast<i32>(corner[(side + 2u) & kLastCorner]);
+        return static_cast<i16>(std::abs(drop) * kHeightUnit);
     }
-    const i32 drop = static_cast<i32>(corner[side]) - static_cast<i32>(corner[(side + 2u) & 3u]);
-    return static_cast<i16>(std::abs(drop) * 32);
+    const i32 drop = static_cast<i32>(corner[side]) - static_cast<i32>(corner[(side + 2u) & kLastCorner]);
+    return static_cast<i16>(std::abs(drop) * kHeightUnit);
 }
 
 bool FieldMapGrid::IsCellBlocked(i32 cell_x, i32 cell_y) const noexcept {
-    const u8 code_type = GetCellCode(cell_x, cell_y) & 0xF0u;
+    const u8 code_type = GetCellCode(cell_x, cell_y) & kCellClassMask;
     switch (code_type) {
-    case 0x10u:
-    case 0x20u:
-    case 0x30u:
-    case 0x40u:
-    case 0x50u:
-    case 0xA0u:
-    case 0xB0u:
-    case 0xF0u:
+    case std::to_underlying(CellType::Solid):
+    case std::to_underlying(CellType::SplitLayer):
+    case std::to_underlying(CellType::Counter):
+    case std::to_underlying(CellType::Blocked40):
+    case std::to_underlying(CellType::Examine):
+    case std::to_underlying(CellType::Exit):
+    case std::to_underlying(CellType::Ladder):
+    case std::to_underlying(CellType::Prop):
         return true;
     default:
         return false;
@@ -299,7 +298,7 @@ bool FieldMapGrid::IsCellBlocked(i32 cell_x, i32 cell_y) const noexcept {
 
 bool FieldMapGrid::IsStepTooHigh(i32 x_fixed, i32 y_fixed, u8 facing, bool offset_enabled) const noexcept {
     bool is_step = false;
-    const i16 h = SampleHeightStep(x_fixed, y_fixed, facing & 7u, offset_enabled, is_step);
+    const i16 h = SampleHeightStep(x_fixed, y_fixed, facing & kFacingMask, offset_enabled, is_step);
     return is_step && h > kMaxWalkStepRise;
 }
 
@@ -309,7 +308,7 @@ bool FieldMapGrid::TestMapCells(i32 x_fixed, i32 y_fixed, bool wide, u8 wanted_c
     const i32 y = FixInt(y_fixed);
     const auto read = [&](i32 cx, i32 cy) noexcept -> u8 {
         const u8 c = GetCellCode(cx, cy);
-        return mask_high_nibble ? static_cast<u8>(c & 0xF0u) : c;
+        return mask_high_nibble ? static_cast<u8>(c & kCellClassMask) : c;
     };
     const bool fx = FixFrac(x_fixed) != 0u;
     const bool fy = FixFrac(y_fixed) != 0u;
@@ -338,8 +337,9 @@ bool FieldMapGrid::CellTestCornersClear(i32 x_fixed, i32 y_fixed, bool wide, u8 
     const i32 y = FixInt(y_fixed);
     const auto read_norm = [&](i32 cx, i32 cy, bool apply_split_norm) noexcept -> u8 {
         u8 c = GetCellCode(cx, cy);
-        if (apply_split_norm && (c & 0xF0u) == 0x20u) c &= 0x21u;
-        if (mask_high_nibble) c &= 0xF0u;
+        if (apply_split_norm && (c & kCellClassMask) == std::to_underlying(CellType::SplitLayer))
+            c &= std::to_underlying(CellType::SplitLayerAlt);
+        if (mask_high_nibble) c &= std::to_underlying(CellType::Prop);
         return c;
     };
     const bool fx = FixFrac(x_fixed) != 0u;
@@ -371,17 +371,19 @@ bool FieldMapGrid::TestPlacementCellsBlocked(i32 x_fixed, i32 y_fixed, bool wide
     for (const u8 code : kPlacementBlockedHighNibbles) {
         if (!CellTestCornersClear(x_fixed, y_fixed, wide, code, true)) return true;
     }
-    if (!CellTestCornersClear(x_fixed, y_fixed, wide, 0x10u, false)) return true;
-    if (!offset_enabled && !CellTestCornersClear(x_fixed, y_fixed, wide, 0x11u, false)) return true;
-    if (!CellTestCornersClear(x_fixed, y_fixed, wide, 0x20u, false) &&
-        !CellTestCornersClear(x_fixed, y_fixed, wide, 0x21u, false)) {
+    if (!CellTestCornersClear(x_fixed, y_fixed, wide, std::to_underlying(CellType::Solid), false)) return true;
+    if (!offset_enabled &&
+        !CellTestCornersClear(x_fixed, y_fixed, wide, std::to_underlying(CellType::PushBlock), false))
+        return true;
+    if (!CellTestCornersClear(x_fixed, y_fixed, wide, std::to_underlying(CellType::SplitLayer), false) &&
+        !CellTestCornersClear(x_fixed, y_fixed, wide, std::to_underlying(CellType::SplitLayerAlt), false)) {
         return true;
     }
-    if (!CellTestCornersClear(x_fixed, y_fixed, wide, 0xC0u, false) &&
-        !CellTestCornersClear(x_fixed, y_fixed, wide, 0xA0u, true)) {
+    if (!CellTestCornersClear(x_fixed, y_fixed, wide, std::to_underlying(CellType::Threshold), false) &&
+        !CellTestCornersClear(x_fixed, y_fixed, wide, std::to_underlying(CellType::Exit), true)) {
         return true;
     }
-    return !CellTestCornersClear(x_fixed, y_fixed, wide, 0xA2u, false);
+    return !CellTestCornersClear(x_fixed, y_fixed, wide, kExitBarrier, false);
 }
 
 bool FieldMapGrid::TestPlacementBlocked(i32 x_fixed, i32 y_fixed, bool wide, i16 probe_z, bool offset_enabled,
@@ -409,13 +411,13 @@ bool FieldMapGrid::TestPlacementBlocked(i32 x_fixed, i32 y_fixed, bool wide, i16
         };
         const auto whole = [](i32 c) noexcept -> i32 { return static_cast<i32>(static_cast<u32>(c) << kCoordShift); };
 
-        if (step_blocked(half(ix), half(iy), 4u)) return true;
-        if (step_blocked(half(ix), whole(iy), 3u)) return true;
-        if (step_blocked(whole(ix), half(iy), 5u)) return true;
+        if (step_blocked(half(ix), half(iy), std::to_underlying(Facing::DownRight))) return true;
+        if (step_blocked(half(ix), whole(iy), std::to_underlying(Facing::Right))) return true;
+        if (step_blocked(whole(ix), half(iy), std::to_underlying(Facing::Down))) return true;
         if (!fx) {
-            if (step_blocked(half(ix - 1), whole(iy), 7u)) return true;
-            if (step_blocked(half(ix - 1), whole(iy + 1), 7u)) return true;
-            if (step_blocked(half(ix), whole(iy + 1), 7u)) return true;
+            if (step_blocked(half(ix - 1), whole(iy), std::to_underlying(Facing::Left))) return true;
+            if (step_blocked(half(ix - 1), whole(iy + 1), std::to_underlying(Facing::Left))) return true;
+            if (step_blocked(half(ix), whole(iy + 1), std::to_underlying(Facing::Left))) return true;
             if (step_blocked(whole(ix - 1), half(iy), 1u)) return true;
             if (step_blocked(whole(ix + 1), half(iy), 1u)) return true;
         }
@@ -423,8 +425,8 @@ bool FieldMapGrid::TestPlacementBlocked(i32 x_fixed, i32 y_fixed, bool wide, i16
             if (step_blocked(whole(ix), half(iy - 1), 1u)) return true;
             if (step_blocked(whole(ix + 1), half(iy - 1), 1u)) return true;
             if (step_blocked(whole(ix + 1), half(iy), 1u)) return true;
-            if (step_blocked(half(ix), whole(iy - 1), 3u)) return true;
-            if (step_blocked(half(ix), whole(iy + 1), 3u)) return true;
+            if (step_blocked(half(ix), whole(iy - 1), std::to_underlying(Facing::Right))) return true;
+            if (step_blocked(half(ix), whole(iy + 1), std::to_underlying(Facing::Right))) return true;
         }
         if (!fx && !fy && step_blocked(half(ix - 1), half(iy - 1), 0u)) return true;
     }
@@ -472,49 +474,36 @@ bool FieldMapGrid::TestRockPointBlocked(i32 x_fixed, i32 y_fixed, i32 rock_z, i3
 
 Opt<PortalResolution> FieldMapGrid::ResolvePortalAtCell(i32 cell_x, i32 cell_y,
                                                         const sim_world::WorldFlagStore& flags) const noexcept {
-    const u8 qx = static_cast<u8>(cell_x & 0xFF);
-    const u8 qy = static_cast<u8>(cell_y & 0xFF);
-
-    for (usize idx = m_portals.size(); idx > 0u; --idx) {
-        const PortalExitSpec& link = m_portals[idx - 1u];
-        bool matched = false;
-        for (i32 i = static_cast<i32>(link.span) - 1; i >= 0; --i) {
-            if (link.vertical_mode != 0u) {
-                if (qx == link.cx && qy == static_cast<u8>(link.cy + i)) {
-                    matched = true;
-                    break;
-                }
-            } else if (qx == static_cast<u8>(link.cx + i) && qy == link.cy) {
-                matched = true;
-                break;
-            }
-        }
-        if (!matched) continue;
-
+    for (const auto& link : m_portals | std::views::reverse) {
+        const i64 dx = static_cast<i64>(cell_x) - link.cx;
+        const i64 dy = static_cast<i64>(cell_y) - link.cy;
+        if (link.vertical_mode ? (dx != 0 || dy < 0 || dy >= link.span) : (dy != 0 || dx < 0 || dx >= link.span))
+            continue;
         PortalResolution out{};
-        if (link.target_area_id == 0xFFFFu) {
-            if (link.choice_list_index >= m_conditional_exits.size()) return std::nullopt;
+        PortalConditionalChoice destination{.area_id = link.target_area_id,
+                                            .x_raw = link.dest_x_raw,
+                                            .y_raw = link.dest_y_raw,
+                                            .facing = link.dest_facing};
+        if (link.target_area_id == std::numeric_limits<u16>::max()) {
+            if (link.choice_list_index >= m_conditional_exits.size()) return {};
             const auto& list = m_conditional_exits[link.choice_list_index];
-            if (list.empty()) return std::nullopt;
-            const PortalConditionalChoice* picked = &list.back();
-            for (const auto& ch : list) {
-                if (flags.TestScenarioFlag(ch.flag_row, ch.flag_bit)) {
-                    picked = &ch;
+            if (list.empty()) return {};
+            destination = list.back();
+            for (const auto& choice : list) {
+                if (flags.TestScenarioFlag(choice.flag_row, choice.flag_bit)) {
+                    destination = choice;
                     break;
                 }
             }
-            out.target_area_id = picked->area_id;
-            out.dest_x_fixed = static_cast<i32>((static_cast<u32>(picked->x_raw) << 8u) & 0xFF8000u);
-            out.dest_y_fixed = static_cast<i32>((static_cast<u32>(picked->y_raw) << 8u) & 0xFF8000u);
-            out.entry_style = static_cast<u8>((static_cast<u32>(picked->facing) >> 4u) & 7u);
-            out.dest_facing = static_cast<u8>(picked->facing & 0x8Fu);
-        } else {
-            out.target_area_id = link.target_area_id;
-            out.dest_x_fixed = static_cast<i32>((static_cast<u32>(link.dest_x_raw) << 8u) & 0xFF8000u);
-            out.dest_y_fixed = static_cast<i32>((static_cast<u32>(link.dest_y_raw) << 8u) & 0xFF8000u);
-            out.entry_style = static_cast<u8>((static_cast<u32>(link.dest_facing) >> 4u) & 7u);
-            out.dest_facing = static_cast<u8>(link.dest_facing & 0x8Fu);
         }
+        constexpr i32 kPortalUnit = kCoordOne / 256;
+        constexpr u8 kStyleShift = 4u;
+        constexpr u8 kOrientationMask = 0x8fu;
+        out.target_area_id = destination.area_id;
+        out.dest_x_fixed = (destination.x_raw * kPortalUnit) & ~(kCoordOne / 2 - 1);
+        out.dest_y_fixed = (destination.y_raw * kPortalUnit) & ~(kCoordOne / 2 - 1);
+        out.entry_style = static_cast<u8>((destination.facing >> kStyleShift) & kFacingMask);
+        out.dest_facing = destination.facing & kOrientationMask;
         out.is_world_map = sim_world::FindWorldMapRegion(out.target_area_id) < sim_world::kWorldMapRegionCount;
         return out;
     }
@@ -523,7 +512,9 @@ Opt<PortalResolution> FieldMapGrid::ResolvePortalAtCell(i32 cell_x, i32 cell_y,
 
 SearchPickupSpec* FieldMapGrid::FindPickupAt(i32 cell_x, i32 cell_y) noexcept {
     for (auto& p : m_pickups) {
-        if (FixInt(p.x_fixed) == cell_x && FixInt(p.y_fixed) == cell_y) return &p;
+        const i64 dx = static_cast<i64>(cell_x) - FixInt(p.x_fixed);
+        const i64 dy = static_cast<i64>(cell_y) - FixInt(p.y_fixed);
+        if (dx >= 0 && dx < p.width && dy >= 0 && dy < p.height) return &p;
     }
     return nullptr;
 }

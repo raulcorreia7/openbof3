@@ -75,20 +75,7 @@ constexpr std::array<StrView, 11> kPartyTags{{
     "WH",
 }};
 
-constexpr std::array<StrView, 11> kPartyPortraitSrc{{
-    "game://ui/portrait_ryu.png",
-    "game://ui/portrait_nina.png",
-    "game://ui/portrait_garr.png",
-    "game://ui/portrait_teepo.png",
-    "game://ui/portrait_rei.png",
-    "game://ui/portrait_momo.png",
-    "game://ui/portrait_peco.png",
-    "game://ui/portrait_ryu.png",
-    "game://ui/portrait_nina.png",
-    "game://ui/portrait_ryu.png",
-    {}, // The mounted portrait set has no Whelp slot. Use the party tag.
-}};
-
+using view::kPartyPortraitSrc;
 struct GeneCatalogRow {
     StrView name{};
     i64 ap_cost = 0;
@@ -433,6 +420,7 @@ struct BattleHUDState {
         BindText(hud, prefix + "name", name);
         BindText(hud, prefix + "portrait_tag", tag);
         BindText(hud, prefix + "portrait_src", portrait_src);
+        BindInt(hud, prefix + "slot", i);
         BindInt(hud, prefix + "level", m.level);
         if (world.has_battle) BindText(hud, prefix + "meter_id", std::format("{}:{}", m.id, BattleBody(m.id)));
         BindInt(hud, prefix + "hp", m.hp);
@@ -758,6 +746,7 @@ bool BindBattleHud(const ScreenBindings& hud, const UiRmlBridge& bridge, const a
     BindText(hud, "battle.command_phase", Str{command.phase});
     BindText(hud, "battle.selected_command", Str{command.command});
     BindInt(hud, "battle.active_member", command.actor);
+    BindInt(hud, "battle.target", -1);
     BindInt(hud, "battle.selected_enemy", command.enemy);
 
     BindBattleLists(hud, command.phase);

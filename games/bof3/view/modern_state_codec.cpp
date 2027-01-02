@@ -1035,37 +1035,19 @@ void WritePhaseStack(PodWriter& w, Span<const sim_world::PhaseEntry> entries) {
 void WritePhaseStates(PodWriter& w, const TitlePhaseState& t, const CampPhaseState& c, const ShopPhaseState& s,
                       const BattlePhaseState& b, const WorldMapPhaseState& wm, const FairyVillagePhaseState& f,
                       const CutscenePhaseState& cs, const EndingPhaseState& e) {
-    w.Val(t.menu_cursor);
-    w.Val(t.elapsed_ticks);
-    w.Val(t.new_game_started);
-    w.Val(c.menu_cursor);
-    w.Val(c.rest_count);
-    w.Val(c.elapsed_ticks);
-    w.Val(s.selected_stock_index);
-    w.Val(s.sell_mode);
-    w.Val(s.transactions_completed);
-    w.Val(s.last_zenny_delta);
-    w.Val(s.elapsed_ticks);
-    w.Val(b.command_cursor);
-    w.Val(b.rounds_stepped);
-    w.Val(b.elapsed_ticks);
-    w.Val(b.pending_finish_ticks);
-    w.Val(wm.steps_taken);
-    w.Val(wm.elapsed_ticks);
-    w.Val(wm.field_counter);
-    w.Val(wm.last_encounter_triggered);
-    w.Val(wm.last_boat_arrived);
-    w.Val(f.selected_fairy_slot);
-    w.Val(f.selected_room_index);
-    w.Val(f.elapsed_ticks);
-    w.Val(f.village_ticks_run);
-    w.Val(cs.elapsed_ticks);
-    w.Val(cs.steps_executed);
-    w.Val(cs.completed);
-    w.Val(e.credits_tick);
-    w.Val(e.total_credits_ticks);
-    w.Val(e.scroll_progress);
-    w.Val(e.credits_complete);
+    w.Fields(t.menu_cursor, t.elapsed_ticks, t.new_game_started);
+    w.Fields(c.menu_cursor, c.item, c.member, c.rest_count, c.elapsed_ticks);
+    w.Fields(s.selected_stock_index, s.sell_mode, s.quantity, s.transactions_completed, s.last_zenny_delta,
+             s.elapsed_ticks);
+    w.Fields(b.command_cursor, b.option, b.target, static_cast<u32>(b.orders.size()));
+    for (const auto& a : b.orders)
+        w.Fields(a.actor_slot, a.command, a.target.scope, a.target.slot, a.ability_id, a.item_id, a.item_category,
+                 a.dragon_genes, a.force_critical);
+    w.Fields(b.rounds_stepped, b.elapsed_ticks, b.pending_finish_ticks);
+    w.Fields(wm.steps_taken, wm.elapsed_ticks, wm.field_counter, wm.last_encounter_triggered, wm.last_boat_arrived);
+    w.Fields(f.selected_fairy_slot, f.selected_room_index, f.elapsed_ticks, f.village_ticks_run);
+    w.Fields(cs.elapsed_ticks, cs.steps_executed, cs.completed);
+    w.Fields(e.credits_tick, e.total_credits_ticks, e.scroll_progress, e.credits_complete);
 }
 
 void WriteProps(PodWriter& w, Span<const ChrysmCrystalProp> chrysm, Span<const DragonGeneProp> genes) {
@@ -1134,6 +1116,17 @@ struct SessionPayload {
     return SessionPayload{payload, flags};
 }
 
+bool ReadOrders(PodReader& r, BattlePhaseState& battle) {
+    const auto read = [](PodReader& reader, sim_battle::BattleAction& a) {
+        return reader.Val(a.actor_slot) && reader.Enum(a.command, sim_battle::BattleCommandType::DragonRevert) &&
+               reader.Enum(a.target.scope, sim_battle::TargetScope::BothSides) &&
+               reader.Fields(a.target.slot, a.ability_id, a.item_id, a.item_category, a.dragon_genes, a.force_critical);
+    };
+    return r.Fields(battle.command_cursor, battle.option, battle.target) &&
+           battle.command_cursor < kBattleCommands.size() && r.Records(battle.orders, read) &&
+           r.Fields(battle.rounds_stepped, battle.elapsed_ticks, battle.pending_finish_ticks);
+}
+
 struct StagedSessionHeader {
     u64 tick_count = 0u;
     u64 cut_epoch = 1u;
@@ -1164,11 +1157,10 @@ struct StagedSessionHeader {
             return false;
         }
         return r.Fields(title.menu_cursor, title.elapsed_ticks, title.new_game_started) &&
-               r.Fields(camp.menu_cursor, camp.rest_count, camp.elapsed_ticks) &&
-               r.Fields(shop.selected_stock_index, shop.sell_mode, shop.transactions_completed, shop.last_zenny_delta,
-                        shop.elapsed_ticks) &&
-               r.Fields(battle.command_cursor, battle.rounds_stepped, battle.elapsed_ticks,
-                        battle.pending_finish_ticks) &&
+               r.Fields(camp.menu_cursor, camp.item, camp.member, camp.rest_count, camp.elapsed_ticks) &&
+               r.Fields(shop.selected_stock_index, shop.sell_mode, shop.quantity, shop.transactions_completed,
+                        shop.last_zenny_delta, shop.elapsed_ticks) &&
+               shop.quantity > 0 && shop.quantity <= std::numeric_limits<i32>::max() && ReadOrders(r, battle) &&
                r.Fields(world_map.steps_taken, world_map.elapsed_ticks, world_map.field_counter,
                         world_map.last_encounter_triggered, world_map.last_boat_arrived) &&
                r.Fields(village.selected_fairy_slot, village.selected_room_index, village.elapsed_ticks,

@@ -1,0 +1,39 @@
+id: portable-range-api
+language: Cpp
+severity: error
+message: Use iterator insertion or a prefix comparison supported by all target standard libraries.
+files: ["engine/**", "games/**", "sdk/**", "hosts/**", "tests/**"]
+rule:
+  any:
+    - pattern: $V.append_range($$$ARGS)
+    - pattern: $V->append_range($$$ARGS)
+    - pattern: $FN($$$ARGS)
+constraints:
+  FN:
+    regex: "^(::)?std::ranges::starts_with$"
+---
+id: portable-find-iterator
+language: Cpp
+severity: error
+message: Deduce the iterator with auto. libc++ can wrap contiguous iterators.
+files: ["engine/**", "games/**", "sdk/**", "hosts/**", "tests/**"]
+rule:
+  any:
+    - pattern: const auto* $IT = $FN($$$ARGS);
+    - pattern: auto* $IT = $FN($$$ARGS);
+constraints:
+  FN:
+    regex: '^(::)?std::(ranges::)?find(_if)?$'
+---
+id: explicit-vector-zero
+language: Cpp
+severity: error
+message: Compare numeric vector components explicitly with zero.
+files: ["engine/**", "games/**", "sdk/**", "hosts/**", "tests/**"]
+rule:
+  any:
+    - pattern: '!$V.$AXIS'
+    - pattern: '!$V->$AXIS'
+constraints:
+  AXIS:
+    regex: '^[xyzw]$'

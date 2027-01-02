@@ -405,6 +405,15 @@ bool PartySimulationState::HasUnlockedGene(u32 gene_id) const noexcept {
     return std::ranges::contains(extra_unlocked_genes, gene_id);
 }
 
+void PartySimulationState::MarkLearnedAbility(u32 ability_id) {
+    const u32 word = ability_id >> 5u;
+    if (word < learned_abilities_bits.size()) {
+        learned_abilities_bits[word] |= (u32{1u} << (ability_id % kAbilityWordBits));
+    } else if (!std::ranges::contains(extra_learned_abilities, ability_id)) {
+        extra_learned_abilities.push_back(ability_id);
+    }
+}
+
 bool PartySimulationState::HasLearnedAbility(u32 ability_id) const noexcept {
     const u32 word = ability_id / kAbilityWordBits;
     if (word < learned_abilities_bits.size()) {

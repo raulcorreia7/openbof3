@@ -3,6 +3,7 @@
 #include <bof3/assets/schema/cooked_content.hpp>
 #include <bof3/data/disc_content_compiler.hpp>
 #include <bof3/systems/core/rule_pipelines.hpp>
+#include <bof3/view/modern_game_session.hpp>
 #include <engine/core/bytes.hpp>
 #include <engine/core/hash.hpp>
 #include <engine/core/log/log.hpp>
@@ -1344,10 +1345,10 @@ bool DecompGameHost::LoadPodFallbackSnapshot(ByteSpan bytes) {
     const u32 magic = ::core::LoadLe<u32>(bytes.data());
 
     // Direct zero-pointer ModernGameSession ('OBM3') POD handover envelope.
-    if (magic == kModernSessionSnapshotMagic) {
+    if (magic == view::kModernStateMagic) {
         u32 flags = 0u;
         ByteSpan payload{};
-        if (!VerifyPodEnvelope(bytes, kModernSessionSnapshotMagic, kModernSessionSnapshotVersion, flags, payload)) {
+        if (!VerifyPodEnvelope(bytes, view::kModernStateMagic, view::kModernStateVersion, flags, payload)) {
             return false;
         }
         ::core::ByteReader r(payload);
@@ -1384,7 +1385,7 @@ bool DecompGameHost::LoadPodFallbackSnapshot(ByteSpan bytes) {
     if (!modern_span->empty()) {
         u32 nested_flags = 0u;
         ByteSpan nested_payload{};
-        if (!VerifyPodEnvelope(*modern_span, kModernSessionSnapshotMagic, kModernSessionSnapshotVersion, nested_flags,
+        if (!VerifyPodEnvelope(*modern_span, view::kModernStateMagic, view::kModernStateVersion, nested_flags,
                                nested_payload)) {
             return false;
         }
@@ -1428,7 +1429,7 @@ bool DecompGameHost::SaveModuleState(std::vector<byte>& out_bytes) const {
 bool DecompGameHost::LoadModuleState(ByteSpan bytes) {
     if (bytes.size() >= sizeof(u32)) {
         const u32 magic = ::core::LoadLe<u32>(bytes.data());
-        if (magic == kPodSnapshotMagic || magic == kModernSessionSnapshotMagic) {
+        if (magic == kPodSnapshotMagic || magic == view::kModernStateMagic) {
             return m_pod_snapshot_fallback && LoadPodFallbackSnapshot(bytes);
         }
     }

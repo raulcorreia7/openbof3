@@ -1,6 +1,9 @@
 #include "field_actors_internal.hpp"
 #include "field_conditions.hpp"
+#include "field_routes.hpp"
+#include "world_map_layout.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace bof3::assets::import::actors {
@@ -30,6 +33,8 @@ constexpr usize kPortalRowBytes = 12u;
 constexpr usize kPortalDestXOffset = 4u;
 constexpr usize kPortalDestYOffset = 6u;
 constexpr usize kPortalAxisOffset = 8u;
+constexpr usize kWarpFacingOffset = 8u;
+constexpr usize kPortalFacingOffset = 10u;
 constexpr usize kPortalLengthOffset = 9u;
 constexpr u32 kConditionalWarpTarget = 0xFFFFu;
 constexpr usize kInteractionHeaderOffset = 44u;
@@ -60,6 +65,7 @@ void WarpOptions(FieldMap& area, ByteSpan module, ByteSpan header, usize index, 
     const auto count = Octet(Region(module, counts + index, 1u), 0u);
     for (u32 i = 0; i <= count; ++i) {
         const auto row = Region(module, list + i * kWarpOptionRowBytes, kWarpOptionRowBytes);
+        warp.direction = static_cast<u8>(Octet(row, kWarpFacingOffset));
         warp.value = Little(row, 0u);
         warp.destination =
             Vec2{Little(row, kWarpOptionDestXOffset), Little(row, kWarpOptionDestYOffset)} / kDestCoordScale;
@@ -99,6 +105,7 @@ void DecodePortals(FieldMap& area, ByteSpan module, ByteSpan header) {
             WarpOptions(area, module, header, Little(row, kPortalDestXOffset), warp);
             continue;
         }
+        warp.direction = static_cast<u8>(Octet(row, kPortalFacingOffset));
         warp.value = target;
         warp.destination = Vec2{Little(row, kPortalDestXOffset), Little(row, kPortalDestYOffset)} / kDestCoordScale;
         area.placements.push_back(std::move(warp));
@@ -130,3 +137,42 @@ void DecodeInteractions(FieldMap& area, ByteSpan module, ByteSpan header) {
 }
 
 } // namespace bof3::assets::import::actors
+
+namespace bof3::assets::import {
+std::vector<RegionalPoint> RegionalPoints(ByteSpan module, ByteSpan header, usize area) {
+    const RegionLayout* layout = std::ranges::find(kRegions, area, &RegionLayout::area);
+    if (layout == std::end(kRegions)) return {};
+    constexpr usize kRowSize = 4u;
+    constexpr usize kSea = 121u;
+    constexpr usize kDesert = 152u;
+    constexpr usize kSpotIndex = 3u;
+    const auto start =
+        actors::OffsetOf(actors::Region(header, 0, actors::kFieldHeaderBytes), actors::kPortalHeaderOffset);
+    const auto count = layout->labels + layout->fishing;
+    if (start < count * kRowSize || start > module.size()) throw std::runtime_error("invalid regional portal table");
+    std::vector<RegionalPoint> points;
+    for (usize i = 0; i < count; ++i) {
+        const auto row = actors::Region(module, start - (count - i) * kRowSize, kRowSize);
+        if (i < layout->labels)
+            points.push_back({actors::Little(row, 0), actors::Little(row, 2)});
+        else if (area != kSea && area != kDesert)
+            points.push_back({static_cast<u16>(actors::Octet(row, 2)), 0, actors::Octet(row, kSpotIndex) + 1u,
+                              Vec2{actors::Octet(row, 0), actors::Octet(row, 1)} + Vec2{.5f}});
+    }
+    return points;
+}
+
+FieldTravel DecodeTravel(const formats::EmiArchive& archive, ByteSpan executable, usize index,
+                         const FieldMap& terrain) {
+    if (executable.empty()) return {};
+    const auto module = formats::FindEntry(archive, actors::kOverlayBase, 0u);
+    if (module.empty()) return {};
+    const auto header = actors::Region(module, actors::HeaderOffset(executable, index), actors::kFieldHeaderBytes);
+    FieldMap travel{};
+    travel.width = terrain.width;
+    travel.height = terrain.height;
+    actors::DecodePortals(travel, module, header);
+    actors::DecodeInteractions(travel, module, header);
+    return {std::move(travel.placements), RegionalPoints(module, header, index)};
+}
+} // namespace bof3::assets::import

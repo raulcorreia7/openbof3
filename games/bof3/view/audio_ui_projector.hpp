@@ -125,6 +125,22 @@ struct DialogueUiView {
 [[nodiscard]] const data::ShopPrototype* ResolveShopPrototype(const data::PrototypeCatalog* catalog,
                                                               u32 shop_id) noexcept;
 
+template <class Visitor>
+void VisitShopStock(const data::ShopPrototype& shop, const sim_party::PartySimulationState* party, bool sell,
+                    Visitor visit) {
+    if (!sell) {
+        for (const auto& item : shop.stock) visit(item);
+        return;
+    }
+    if (!party) return;
+    const auto& categories = party->inventory.categories;
+    for (usize i = 0; i < categories.size(); ++i)
+        for (const auto& stack : categories[i])
+            if (stack.count > 0 && stack.item_id) visit(data::ShopStockEntry{static_cast<u32>(i), stack.item_id});
+}
+inline constexpr auto kBattleCommands =
+    std::to_array<StrView>({"attack", "ability", "defend", "run", "item", "gene", "examine"});
+
 struct ShopStockItemView {
     u32 category = 0u;
     u32 item_id = 0u;
@@ -154,8 +170,10 @@ struct CampCommand {
 // Saves hold the original cursor slots. The visible commands share their order with navigation.
 inline constexpr CampCommand kCampRest{0u, "Rest"};
 inline constexpr CampCommand kCampFormation{1u, "Formation"};
+inline constexpr CampCommand kCampItem{2u, "Items"};
+inline constexpr CampCommand kCampSave{3u, "Save / Load"};
 inline constexpr CampCommand kCampLeave{4u, "Leave"};
-inline constexpr std::array kCampCommands{kCampRest, kCampFormation, kCampLeave};
+inline constexpr std::array kCampCommands{kCampRest, kCampFormation, kCampItem, kCampSave, kCampLeave};
 
 struct CampUiView {
     bool active = false;
@@ -322,10 +340,16 @@ struct UiProjectionInput {
     u32 title_elapsed_ticks = 0u;
     bool title_new_game_started = false;
     u32 camp_cursor = 0u;
+    u32 camp_member{};
+    u32 camp_item{};
     u32 camp_rest_count = 0u;
     u32 camp_elapsed_ticks = 0u;
     u32 shop_selected_index = 0u;
     bool shop_sell_mode = false;
+    i64 shop_quantity = 1;
+    i64 active_actor = -1;
+    u32 battle_option{};
+    i32 battle_target = -1;
     u32 shop_transactions = 0u;
     i64 shop_last_zenny_delta = 0;
     u32 shop_elapsed_ticks = 0u;
